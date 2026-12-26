@@ -65,7 +65,8 @@ const duckdb::Expression& PeelSortKey(const duckdb::Expression& expr) {
   if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_FUNCTION) {
     return expr;
   }
-  const auto& func = irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
+  const auto& func =
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
   if (func.Function().GetName().GetIdentifierName() != kSortKeyFunction ||
       func.GetChildren().size() != 1) {
     return PeelCidrCast(expr);

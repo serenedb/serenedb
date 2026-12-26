@@ -190,7 +190,8 @@ class QueryResult : public BaseQueryResult {
   //! Throws when FORMAT is not the result's format
   template<typename FORMAT>
   const typename FORMAT::GlobalState& FormatState() const {
-    return downCast<typename FORMAT::GlobalState>(CheckedFormatState(FORMAT::NAME));
+    return downCast<typename FORMAT::GlobalState>(
+      CheckedFormatState(FORMAT::NAME));
   }
   //! Get the rowcount of the result. Will materialize the full result if it
   //! hadn't yet.

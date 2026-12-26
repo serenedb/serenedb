@@ -267,7 +267,8 @@ struct SortKeyLeastGreatest {
   static constexpr bool IS_STRING = false;
 
   static DataChunk& Prepare(DataChunk& args, ExpressionState& state) {
-    auto& lstate = downCast<LeastGreatestSortKeyState>(*ExecuteFunctionState::GetFunctionState(state));
+    auto& lstate = downCast<LeastGreatestSortKeyState>(
+      *ExecuteFunctionState::GetFunctionState(state));
     lstate.sort_keys.Reset();
     lstate.intermediate.Reset();
     for (idx_t c_idx = 0; c_idx < args.ColumnCount(); c_idx++) {
@@ -278,13 +279,15 @@ struct SortKeyLeastGreatest {
   }
 
   static Vector& TargetVector(Vector& result, ExpressionState& state) {
-    auto& lstate = downCast<LeastGreatestSortKeyState>(*ExecuteFunctionState::GetFunctionState(state));
+    auto& lstate = downCast<LeastGreatestSortKeyState>(
+      *ExecuteFunctionState::GetFunctionState(state));
     return lstate.intermediate.data[0];
   }
 
   static void FinalizeResult(idx_t rows, bool result_has_value[],
                              Vector& result, ExpressionState& state) {
-    auto& lstate = downCast<LeastGreatestSortKeyState>(*ExecuteFunctionState::GetFunctionState(state));
+    auto& lstate = downCast<LeastGreatestSortKeyState>(
+      *ExecuteFunctionState::GetFunctionState(state));
     auto result_keys =
       FlatVector::GetData<string_t>(lstate.intermediate.data[0]);
     auto& result_mask = FlatVector::ValidityMutable(result);
@@ -380,7 +383,8 @@ void GatherCollatedWinners(DataChunk& args, LeastGreatestCollatedState& lstate,
 template<typename OP>
 void CollatedLeastGreatestFunction(DataChunk& args, ExpressionState& state,
                                    Vector& result) {
-  auto& lstate = downCast<LeastGreatestCollatedState>(*ExecuteFunctionState::GetFunctionState(state));
+  auto& lstate = downCast<LeastGreatestCollatedState>(
+    *ExecuteFunctionState::GetFunctionState(state));
   PickCollatedWinners<OP>(args, lstate);
   GatherCollatedWinners(args, lstate, result);
 }

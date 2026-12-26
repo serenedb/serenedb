@@ -52,8 +52,8 @@ static void StructKeysFunction(DataChunk& args, ExpressionState& state,
   const auto& input = args.data[0];
   const idx_t count = args.size();
 
-  auto& data = downCast<StructKeysBindData>(*downCast<BoundFunctionExpression>(state.expr)
-                 .BindInfo());
+  auto& data = downCast<StructKeysBindData>(
+    *downCast<BoundFunctionExpression>(state.expr).BindInfo());
   auto& keys_vector = data.keys_vector;
 
   // If the input is a constant, we must return a CONSTANT_VECTOR

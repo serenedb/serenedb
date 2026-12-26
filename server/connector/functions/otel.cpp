@@ -954,7 +954,8 @@ void SourceExecute(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
                    duckdb::DataChunk& output) {
   const auto& data = irs::utils::downCast<SourceBindData>(*input.bind_data);
   auto& state = irs::utils::downCast<SourceState<Source>>(*input.global_state);
-  auto& local = irs::utils::downCast<SourceLocalState<Source>>(*input.local_state);
+  auto& local =
+    irs::utils::downCast<SourceLocalState<Source>>(*input.local_state);
   PrepareChunk(output);
   Out out{output, data};
   duckdb::idx_t row = 0;

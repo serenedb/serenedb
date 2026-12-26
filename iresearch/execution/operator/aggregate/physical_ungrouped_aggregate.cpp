@@ -528,7 +528,8 @@ void LocalUngroupedAggregateState::Sink(DataChunk& payload_chunk,
 //===--------------------------------------------------------------------===//
 void PhysicalUngroupedAggregate::CombineDistinct(
   ExecutionContext& context, OperatorSinkCombineInput& input) const {
-  auto& gstate = downCast<UngroupedAggregateGlobalSinkState>(input.global_state);
+  auto& gstate =
+    downCast<UngroupedAggregateGlobalSinkState>(input.global_state);
   auto& lstate = downCast<UngroupedAggregateLocalSinkState>(input.local_state);
 
   if (!distinct_data) {
@@ -548,7 +549,8 @@ void PhysicalUngroupedAggregate::CombineDistinct(
 
 SinkCombineResultType PhysicalUngroupedAggregate::Combine(
   ExecutionContext& context, OperatorSinkCombineInput& input) const {
-  auto& gstate = downCast<UngroupedAggregateGlobalSinkState>(input.global_state);
+  auto& gstate =
+    downCast<UngroupedAggregateGlobalSinkState>(input.global_state);
   auto& lstate = downCast<UngroupedAggregateLocalSinkState>(input.local_state);
   D_ASSERT(!gstate.finished);
 
@@ -706,7 +708,8 @@ UngroupedDistinctAggregateFinalizeTask::AggregateDistinct() {
   ThreadContext thread_context(executor.context);
   ExecutionContext execution_context(executor.context, thread_context, nullptr);
 
-  auto& finalize_event = downCast<UngroupedDistinctAggregateFinalizeEvent>(*event);
+  auto& finalize_event =
+    downCast<UngroupedDistinctAggregateFinalizeEvent>(*event);
 
   // Now loop through the distinct aggregates, scanning the distinct HTs
 
@@ -750,9 +753,10 @@ UngroupedDistinctAggregateFinalizeTask::AggregateDistinct() {
       distinct_data.grouped_aggregate_data[table_idx]->group_types);
     payload_chunk.SetChildCardinality(0);
 
-    const idx_t payload_cnt = downCast<BoundAggregateExpression>(*aggregates[agg_idx])
-                                .GetChildren()
-                                .size();
+    const idx_t payload_cnt =
+      downCast<BoundAggregateExpression>(*aggregates[agg_idx])
+        .GetChildren()
+        .size();
 
     while (true) {
       output_chunk.Reset();
@@ -809,7 +813,8 @@ SinkFinalizeType PhysicalUngroupedAggregate::FinalizeDistinct(
 SinkFinalizeType PhysicalUngroupedAggregate::Finalize(
   Pipeline& pipeline, Event& event, ClientContext& context,
   OperatorSinkFinalizeInput& input) const {
-  auto& gstate = downCast<UngroupedAggregateGlobalSinkState>(input.global_state);
+  auto& gstate =
+    downCast<UngroupedAggregateGlobalSinkState>(input.global_state);
 
   if (distinct_data) {
     return FinalizeDistinct(pipeline, event, context, input.global_state);

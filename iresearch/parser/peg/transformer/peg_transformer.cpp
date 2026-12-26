@@ -184,8 +184,8 @@ void PEGTransformer::RegisterWindowClause(const Identifier& window_name,
   if (named_windows->contains(window_name)) {
     throw ParserException("window %s is already defined", window_name);
   }
-  (*named_windows)[window_name] = {
-    downCast<WindowExpression>(window.Copy()), height};
+  (*named_windows)[window_name] = {downCast<WindowExpression>(window.Copy()),
+                                   height};
 }
 
 std::unique_ptr<WindowExpression> PEGTransformer::GetWindowClause(

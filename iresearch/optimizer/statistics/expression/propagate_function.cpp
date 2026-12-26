@@ -297,8 +297,8 @@ std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateInvoke(
   lambda_columns = outer_columns;
   std::shared_ptr<Expression> shared_body = std::move(body);
   lambda.SetLambdaExpr(shared_body);
-  downCast<LambdaFunctionData>(*invoke.BindInfoMutable()).SetLambdaExpression(
-    std::move(shared_body));
+  downCast<LambdaFunctionData>(*invoke.BindInfoMutable())
+    .SetLambdaExpression(std::move(shared_body));
   return result;
 }
 

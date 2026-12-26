@@ -40,8 +40,8 @@ std::unique_ptr<FunctionLocalState> GeometryLocalState::InitCast(
 }
 
 GeometryLocalState& GeometryLocalState::ResetAndGet(ExpressionState& state) {
-  auto& local_state =
-    downCast<GeometryLocalState>(*ExecuteFunctionState::GetFunctionState(state));
+  auto& local_state = downCast<GeometryLocalState>(
+    *ExecuteFunctionState::GetFunctionState(state));
   local_state.arena.Reset();
   return local_state;
 }

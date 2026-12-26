@@ -85,8 +85,10 @@ class PhysicalPgWireCollector final : public duckdb::PhysicalResultCollector {
   duckdb::SinkResultType Sink(duckdb::ExecutionContext& context,
                               duckdb::DataChunk& chunk,
                               duckdb::OperatorSinkInput& input) const override {
-    auto& ctx = *irs::utils::downCast<PgWireCollectorGlobalState>(input.global_state).ctx;
-    auto& lstate = irs::utils::downCast<PgWireCollectorLocalState>(input.local_state);
+    auto& ctx =
+      *irs::utils::downCast<PgWireCollectorGlobalState>(input.global_state).ctx;
+    auto& lstate =
+      irs::utils::downCast<PgWireCollectorLocalState>(input.local_state);
     if (!lstate.encoder) {
       lstate.encoder.emplace(context.client, ctx, types);
       if (ctx.row_encoding != RowEncoding::DataRow) {
@@ -148,8 +150,10 @@ class PhysicalPgWireCollector final : public duckdb::PhysicalResultCollector {
   duckdb::SinkCombineResultType Combine(
     duckdb::ExecutionContext& context,
     duckdb::OperatorSinkCombineInput& input) const override {
-    auto& ctx = *irs::utils::downCast<PgWireCollectorGlobalState>(input.global_state).ctx;
-    auto& lstate = irs::utils::downCast<PgWireCollectorLocalState>(input.local_state);
+    auto& ctx =
+      *irs::utils::downCast<PgWireCollectorGlobalState>(input.global_state).ctx;
+    auto& lstate =
+      irs::utils::downCast<PgWireCollectorLocalState>(input.local_state);
     if (lstate.encoder) {
       Seal(ctx, lstate);
     }

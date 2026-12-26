@@ -292,8 +292,9 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
                                 std::unique_ptr<LogicalOperator>& input_plan) {
   const auto index = GenerateTableIndex();
   const auto& alias =
-    ref.alias.empty() ? downCast<FunctionExpression>(*ref.function).FunctionName()
-                      : ref.alias;
+    ref.alias.empty()
+      ? downCast<FunctionExpression>(*ref.function).FunctionName()
+      : ref.alias;
   const std::span<const Identifier> aliases{ref.column_name_alias};
   const bool with_ordinality =
     ref.with_ordinality == OrdinalityType::WITH_ORDINALITY;

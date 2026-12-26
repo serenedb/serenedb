@@ -277,7 +277,8 @@ struct ScopedScope {
 //! variable in front of it
 static bool IsClassifier(const ParsedExpression& expr) {
   return expr.GetExpressionType() == ExpressionType::FUNCTION &&
-         MatchRecognizeCall(downCast<FunctionExpression>(expr)) == "CLASSIFIER" &&
+         MatchRecognizeCall(downCast<FunctionExpression>(expr)) ==
+           "CLASSIFIER" &&
          downCast<FunctionExpression>(expr).GetArguments().size() <= 1;
 }
 
@@ -286,8 +287,9 @@ static bool IsClassifier(const ParsedExpression& expr) {
 static bool IsClassifierField(const ParsedExpression& expr) {
   return expr.GetExpressionType() == ExpressionType::COLUMN_REF &&
          downCast<ColumnRefExpression>(expr).ColumnNames().size() == 1 &&
-         downCast<ColumnRefExpression>(expr).GetColumnName().GetIdentifierName() ==
-           MATCH_RECOGNIZE_CLASSIFIER_FIELD;
+         downCast<ColumnRefExpression>(expr)
+             .GetColumnName()
+             .GetIdentifierName() == MATCH_RECOGNIZE_CLASSIFIER_FIELD;
 }
 
 //! The classifier read off a row, whether the variable in front of it has been
@@ -1097,7 +1099,8 @@ BindResult MatchRecognizeMeasureBinder::BindExpression(
     return BindGenerated(expr_ptr, depth, root_expression);
   }
   if (expr.GetExpressionType() == ExpressionType::COLUMN_REF && !scoped &&
-      !IsLambdaParameter(downCast<ColumnRefExpression>(expr).ColumnNames()[0])) {
+      !IsLambdaParameter(
+        downCast<ColumnRefExpression>(expr).ColumnNames()[0])) {
     auto& colref = downCast<ColumnRefExpression>(expr);
     auto& names = colref.ColumnNames();
     auto entry = names.size() >= 2 ? symbols.find(names[0].GetIdentifierName())

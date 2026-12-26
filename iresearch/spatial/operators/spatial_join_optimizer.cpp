@@ -149,8 +149,8 @@ static bool TryGetProbeColumnBinding(const Expression& expr,
                                      ColumnBinding& binding) {
   std::reference_wrapper<const Expression> current = expr;
   while (BoundCastExpression::IsCast(current.get())) {
-    auto& child =
-      BoundCastExpression::Child(downCast<BoundFunctionExpression>(current.get()));
+    auto& child = BoundCastExpression::Child(
+      downCast<BoundFunctionExpression>(current.get()));
     if (child.GetReturnType().id() != LogicalTypeId::GEOMETRY) {
       return false;
     }

@@ -92,8 +92,7 @@ bool Binder::DebugAggregateStateExportVerify(
   FunctionBinder function_binder(*this);
   for (idx_t aggr_idx = 0; aggr_idx < statement.aggregates.size(); aggr_idx++) {
     auto& aggr = statement.aggregates[aggr_idx];
-    auto aggr_expr =
-      downCast<BoundAggregateExpression>(std::move(aggr));
+    auto aggr_expr = downCast<BoundAggregateExpression>(std::move(aggr));
     aggr = ExportAggregateFunction::Bind(std::move(aggr_expr));
 
     // create a reference to the exported aggregate state

@@ -275,7 +275,8 @@ static LogicalPlanSQLExportResult ExportJoin(
   }
   join->left =
     left_plain
-      ? std::move(downCast<SelectNode>(*left.GetValue().relation.query).from_table)
+      ? std::move(
+          downCast<SelectNode>(*left.GetValue().relation.query).from_table)
       : LogicalPlanSQLExportHelpers::CreateSubquery(std::move(left.GetValue()));
   join->right =
     right_plain

@@ -111,8 +111,8 @@ void CountUses(const Expression& expr, std::vector<ColumnUse>& uses) {
         !function.Function().GetLazyArguments()) {
       for (idx_t i = 2; i < children.size(); i++) {
         if (children[i]->GetExpressionClass() == ExpressionClass::BOUND_REF) {
-          uses[downCast<BoundReferenceExpression>(*children[i]).Index()].captured =
-            true;
+          uses[downCast<BoundReferenceExpression>(*children[i]).Index()]
+            .captured = true;
         }
       }
     }
@@ -342,9 +342,10 @@ std::unique_ptr<Expression> InvokeInliningRule::Apply(
       case ParameterAction::SUBSTITUTE:
         break;
       case ParameterAction::SPLIT: {
-        auto elements = downCast<BoundFunctionExpression>(*children[parameter + 1])
-                          .GetChildren()
-                          .size();
+        auto elements =
+          downCast<BoundFunctionExpression>(*children[parameter + 1])
+            .GetChildren()
+            .size();
         for (idx_t i = 0; i < elements; i++) {
           names.emplace_back(
             absl::StrCat(old_names[parameter].GetIdentifierName(), "_", i + 1));
@@ -400,8 +401,9 @@ std::unique_ptr<Expression> InvokeInliningRule::Apply(
       case ParameterAction::SUBSTITUTE:
         break;
       case ParameterAction::SPLIT:
-        for (auto& element : downCast<BoundFunctionExpression>(*children[parameter + 1])
-                               .GetChildrenMutable()) {
+        for (auto& element :
+             downCast<BoundFunctionExpression>(*children[parameter + 1])
+               .GetChildrenMutable()) {
           parameters.push_back(std::move(element));
         }
         break;
@@ -422,15 +424,15 @@ void InvokeInliningRule::InlinePredicate(
   std::unique_ptr<Expression>& predicate) {
   switch (predicate->GetExpressionClass()) {
     case ExpressionClass::BOUND_CONJUNCTION:
-      for (auto& child :
-           downCast<BoundConjunctionExpression>(*predicate).GetChildrenMutable()) {
+      for (auto& child : downCast<BoundConjunctionExpression>(*predicate)
+                           .GetChildrenMutable()) {
         InlinePredicate(child);
       }
       break;
     case ExpressionClass::BOUND_OPERATOR:
       if (predicate->GetExpressionType() == ExpressionType::OPERATOR_NOT) {
-        InlinePredicate(
-          downCast<BoundOperatorExpression>(*predicate).GetChildrenMutable()[0]);
+        InlinePredicate(downCast<BoundOperatorExpression>(*predicate)
+                          .GetChildrenMutable()[0]);
       }
       break;
     case ExpressionClass::BOUND_FUNCTION: {

@@ -56,9 +56,10 @@ TEST(OwnerRoleTest, DistinguishesIdentifiersFromRoleKeywords) {
       SCOPED_TRACE(sql);
       parser.ParseQuery(sql);
       ASSERT_EQ(parser.statements.size(), 1);
-      const auto& alter =
-        irs::utils::downCast<duckdb::AlterStatement>(*parser.statements.front());
-      const auto& change = irs::utils::downCast<duckdb::SetOwnerInfo>(*alter.info);
+      const auto& alter = irs::utils::downCast<duckdb::AlterStatement>(
+        *parser.statements.front());
+      const auto& change =
+        irs::utils::downCast<duckdb::SetOwnerInfo>(*alter.info);
       EXPECT_EQ(change.owner.ToString(), expected);
     }
     auto parser = duckdb::Parser::GetBuiltinParser();
@@ -69,7 +70,8 @@ TEST(OwnerRoleTest, DistinguishesIdentifiersFromRoleKeywords) {
     ASSERT_EQ(parser.statements.size(), 1);
     const auto& create =
       irs::utils::downCast<duckdb::CreateStatement>(*parser.statements.front());
-    const auto& tablespace = irs::utils::downCast<duckdb::CreateTablespaceInfo>(*create.info);
+    const auto& tablespace =
+      irs::utils::downCast<duckdb::CreateTablespaceInfo>(*create.info);
     EXPECT_EQ(tablespace.owner.ToString(), expected);
   }
 }

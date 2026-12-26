@@ -360,8 +360,8 @@ static double ReadSingleJSONFileProgress(
   if (!global_state) {
     return 0;
   }
-  return 100.0 *
-         downCast<ReadSingleJSONFileGlobalState>(*global_state).global->Progress();
+  return 100.0 * downCast<ReadSingleJSONFileGlobalState>(*global_state)
+                   .global->Progress();
 }
 
 static std::unique_ptr<NodeStatistics> ReadSingleJSONFileCardinality(

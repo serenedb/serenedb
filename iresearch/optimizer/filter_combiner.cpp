@@ -1620,7 +1620,8 @@ FilterResult FilterCombiner::AddTransitiveFilters(
         ExpressionType::BOUND_COLUMN_REF) {
       break;
     }
-    auto& col_ref = downCast<BoundColumnRefExpression>(BoundCastExpression::Child(bound_cast_expr));
+    auto& col_ref = downCast<BoundColumnRefExpression>(
+      BoundCastExpression::Child(bound_cast_expr));
     for (auto& stored_exp : stored_expressions) {
       std::reference_wrapper<const Expression> expr = stored_exp.first;
       if (expr.get().GetExpressionType() == ExpressionType::OPERATOR_CAST) {
@@ -1770,7 +1771,8 @@ std::unique_ptr<Expression> FilterCombiner::FindTransitiveFilter(
   }
   for (idx_t i = 0; i < remaining_filters.size(); i++) {
     if (BoundComparisonExpression::IsComparison(*remaining_filters[i])) {
-      auto& comparison = downCast<BoundFunctionExpression>(*remaining_filters[i]);
+      auto& comparison =
+        downCast<BoundFunctionExpression>(*remaining_filters[i]);
       auto& right = BoundComparisonExpression::Right(comparison);
       if (expr.Equals(right) &&
           comparison.GetExpressionType() != ExpressionType::COMPARE_NOTEQUAL) {

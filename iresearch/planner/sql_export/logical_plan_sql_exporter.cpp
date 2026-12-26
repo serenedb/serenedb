@@ -259,7 +259,8 @@ LogicalPlanSQLExportContext::ExportExpression(
   std::unique_ptr<Expression> restored;
   if (expression.GetExpressionClass() == ExpressionClass::BOUND_AGGREGATE &&
       op.children.size() == 1) {
-    auto& arguments = downCast<BoundAggregateExpression>(expression).GetChildren();
+    auto& arguments =
+      downCast<BoundAggregateExpression>(expression).GetChildren();
     for (idx_t i = 0; i < arguments.size(); i++) {
       if (arguments[i]->GetExpressionClass() ==
           ExpressionClass::BOUND_CONSTANT) {

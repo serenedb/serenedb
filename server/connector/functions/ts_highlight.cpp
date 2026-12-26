@@ -89,8 +89,9 @@ std::unique_ptr<duckdb::FunctionLocalState> InitTsHighlightLocalState(
 }
 
 const TsHighlightBindData& GetBindData(duckdb::ExpressionState& state) {
-  return irs::utils::downCast<TsHighlightBindData>(*irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr)
-    .BindInfo());
+  return irs::utils::downCast<TsHighlightBindData>(
+    *irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr)
+       .BindInfo());
 }
 
 // Sliding-window pick of the max_words tokens with the most hits.
@@ -463,7 +464,8 @@ void RenderChunk(HighlightState& state, duckdb::DataChunk& args,
 // rewrite into this at bind time via the hooks below.
 void TsHighlightOffsets(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                         duckdb::Vector& result) {
-  auto& local_state = irs::utils::downCast<TsHighlightLocalState>(*duckdb::ExecuteFunctionState::GetFunctionState(state));
+  auto& local_state = irs::utils::downCast<TsHighlightLocalState>(
+    *duckdb::ExecuteFunctionState::GetFunctionState(state));
   auto& bind = GetBindData(state);
   RenderChunk(local_state.state, args, bind.options, result);
 }

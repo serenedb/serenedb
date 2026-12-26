@@ -145,8 +145,8 @@ RecursiveCTEState::RecursiveCTEState(ClientContext& context,
       for (idx_t payload_idx = 0; can_reuse_new_group_candidates &&
                                   payload_idx < op.payload_types.size();
            payload_idx++) {
-        auto& aggregate =
-          downCast<BoundAggregateExpression>(*op.payload_aggregates[payload_idx]);
+        auto& aggregate = downCast<BoundAggregateExpression>(
+          *op.payload_aggregates[payload_idx]);
         auto& children = aggregate.GetChildren();
         can_reuse_new_group_candidates =
           aggregate.Function().HasSingleValueIdentity() && !children.empty() &&
@@ -1458,7 +1458,8 @@ SourceResultType PhysicalRecursiveCTEStateScan::GetDataInternal(
   if (!recursive_cte || !recursive_cte->sink_state) {
     throw InternalException("USING KEY state scan has no recursive state");
   }
-  auto& recursive_state = downCast<RecursiveCTEState>(*recursive_cte->sink_state);
+  auto& recursive_state =
+    downCast<RecursiveCTEState>(*recursive_cte->sink_state);
   if (!recursive_state.GetMetrics().Enabled()) {
     return GetDataFromState(chunk, input, recursive_state);
   }
@@ -1649,7 +1650,8 @@ SourceResultType RecursiveCTEState::GetData(ExecutionContext& context,
     source_phase = RecursiveCTESourcePhase::RECURSING_KEY;
   }
   return GetUsingKeyData(
-    context, chunk, downCast<RecursiveCTEGlobalSourceState>(input.global_state));
+    context, chunk,
+    downCast<RecursiveCTEGlobalSourceState>(input.global_state));
 }
 
 SourceResultType RecursiveCTEState::GetUsingKeyData(

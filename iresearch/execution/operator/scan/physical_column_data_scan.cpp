@@ -192,7 +192,8 @@ std::unique_ptr<LocalSourceState> PhysicalColumnDataScan::GetLocalSourceState(
 SourceResultType PhysicalColumnDataScan::GetDataInternal(
   ExecutionContext& context, DataChunk& chunk,
   OperatorSourceInput& input) const {
-  auto& gstate = downCast<PhysicalColumnDataGlobalScanState>(input.global_state);
+  auto& gstate =
+    downCast<PhysicalColumnDataGlobalScanState>(input.global_state);
   auto& lstate = downCast<PhysicalColumnDataLocalScanState>(input.local_state);
   if (lstate.entry_index >= lstate.entries.size() &&
       !lstate.AssignTask(*collection, gstate)) {

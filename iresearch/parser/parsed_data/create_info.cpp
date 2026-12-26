@@ -300,8 +300,9 @@ std::string ParsedIndexKey::ToString() const {
   const bool stands_alone = [&] {
     switch (expression->GetExpressionClass()) {
       case ExpressionClass::COLUMN_REF:
-        return downCast<ColumnRefExpression>(*expression).ColumnNames().size() ==
-               1;
+        return downCast<ColumnRefExpression>(*expression)
+                 .ColumnNames()
+                 .size() == 1;
       case ExpressionClass::FUNCTION:
         return !downCast<FunctionExpression>(*expression).IsOperator();
       default:

@@ -340,10 +340,12 @@ duckdb::PhysicalOperator& PlanTableWrite(duckdb::ClientContext& context,
   switch (write.type) {
     case duckdb::LogicalOperatorType::LOGICAL_INSERT:
       return PlanInsert(context, planner, table,
-                        irs::utils::downCast<duckdb::LogicalInsert>(write), child);
+                        irs::utils::downCast<duckdb::LogicalInsert>(write),
+                        child);
     case duckdb::LogicalOperatorType::LOGICAL_UPDATE:
       return PlanUpdate(context, planner, table,
-                        irs::utils::downCast<duckdb::LogicalUpdate>(write), child);
+                        irs::utils::downCast<duckdb::LogicalUpdate>(write),
+                        child);
     case duckdb::LogicalOperatorType::LOGICAL_DELETE:
       return planner.Make<SereneDBSearchDelete>(
         table, irs::utils::downCast<duckdb::LogicalDelete>(write), child);
@@ -447,9 +449,10 @@ std::unique_ptr<duckdb::MergeIntoOperator> PlanMergeAction(
       insert.return_chunk = merge.return_chunk;
       plan(insert, source);
       if (std::holds_alternative<LocalRelation>(merge.relation)) {
-        irs::utils::downCast<SereneDBSearchInsert>(*result->op).MarkMergeInsert(
-          action.on_conflict_update ? search::KeyConflict::UpsertUpdate
-                                    : search::KeyConflict::Upsert);
+        irs::utils::downCast<SereneDBSearchInsert>(*result->op)
+          .MarkMergeInsert(action.on_conflict_update
+                             ? search::KeyConflict::UpsertUpdate
+                             : search::KeyConflict::Upsert);
       }
       break;
     }

@@ -839,8 +839,8 @@ GenerateJoinRelation QueryGraphManager::GenerateJoins(
     if (result_operator->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
         downCast<LogicalComparisonJoin>(*result_operator).join_type ==
           JoinType::INNER) {
-      downCast<LogicalComparisonJoin>(*result_operator).conditions.emplace_back(
-        std::move(combined));
+      downCast<LogicalComparisonJoin>(*result_operator)
+        .conditions.emplace_back(std::move(combined));
     } else {
       result_operator =
         PushFilter(std::move(result_operator), std::move(combined));

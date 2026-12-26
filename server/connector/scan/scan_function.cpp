@@ -561,29 +561,32 @@ void IResearchScanFunction(duckdb::ClientContext& context,
       RunTsDictScan(context, g, *data.local_state, out);
       break;
     case ScanShape::Count:
-      RunCountScan(data, g, irs::utils::downCast<CountLocalState>(*data.local_state), out);
+      RunCountScan(
+        data, g, irs::utils::downCast<CountLocalState>(*data.local_state), out);
       break;
     case ScanShape::TopK:
-      RunTopKScan(context, data, g, irs::utils::downCast<TopKLocalState>(*data.local_state),
-                  out);
+      RunTopKScan(context, data, g,
+                  irs::utils::downCast<TopKLocalState>(*data.local_state), out);
       break;
     case ScanShape::Ann:
-      RunAnnScan(context, data, g, irs::utils::downCast<AnnLocalState>(*data.local_state),
-                 out);
+      RunAnnScan(context, data, g,
+                 irs::utils::downCast<AnnLocalState>(*data.local_state), out);
       break;
     case ScanShape::ColScan:
-      RunColScan(context, data, g, irs::utils::downCast<ColScanLocalState>(*data.local_state),
+      RunColScan(context, data, g,
+                 irs::utils::downCast<ColScanLocalState>(*data.local_state),
                  out);
       break;
     case ScanShape::Stream:
       if (g.ScanScore()) {
-        RunStreamScan<true>(context, data, g,
-                            irs::utils::downCast<StreamLocalState<true>>(*data.local_state),
-                            out);
+        RunStreamScan<true>(
+          context, data, g,
+          irs::utils::downCast<StreamLocalState<true>>(*data.local_state), out);
       } else {
-        RunStreamScan<false>(context, data, g,
-                             irs::utils::downCast<StreamLocalState<false>>(*data.local_state),
-                             out);
+        RunStreamScan<false>(
+          context, data, g,
+          irs::utils::downCast<StreamLocalState<false>>(*data.local_state),
+          out);
       }
       break;
   }

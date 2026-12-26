@@ -1041,13 +1041,13 @@ class AddRules final : public Command {
   }
 
   void Take(GlobalSinkState& state, DataChunk&) const final {
-    downCast<ViolationState>(state).found.store(
-      true, std::memory_order_relaxed);
+    downCast<ViolationState>(state).found.store(true,
+                                                std::memory_order_relaxed);
   }
 
   void Run(ClientContext& context, GlobalSinkState* taken) const final {
-    const bool found = downCast<ViolationState>(*taken).found.load(
-      std::memory_order_relaxed);
+    const bool found =
+      downCast<ViolationState>(*taken).found.load(std::memory_order_relaxed);
     context.Transaction().Writes().VerifyRules(context, _after, _rules, !found);
     Change change{context, _scope.get()};
     change.Put(change.Get(_after.header.oid), _after.definition);

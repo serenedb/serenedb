@@ -213,7 +213,8 @@ void WindowConstantAggregator::Sink(ExecutionContext& context,
                                     DataChunk& coll_chunk, idx_t input_idx,
                                     optional_ptr<SelectionVector> filter_sel,
                                     idx_t filtered, OperatorSinkInput& sink) {
-  auto& lastate = downCast<WindowConstantAggregatorLocalState>(sink.local_state);
+  auto& lastate =
+    downCast<WindowConstantAggregatorLocalState>(sink.local_state);
 
   lastate.Sink(context, sink_chunk, coll_chunk, input_idx, filter_sel,
                filtered);
@@ -318,8 +319,10 @@ void WindowConstantAggregator::Finalize(ExecutionContext& context,
                                         CollectionPtr collection,
                                         const FrameStats& stats,
                                         OperatorSinkInput& sink) {
-  auto& gastate = downCast<WindowConstantAggregatorGlobalState>(sink.global_state);
-  auto& lastate = downCast<WindowConstantAggregatorLocalState>(sink.local_state);
+  auto& gastate =
+    downCast<WindowConstantAggregatorGlobalState>(sink.global_state);
+  auto& lastate =
+    downCast<WindowConstantAggregatorLocalState>(sink.local_state);
 
   // Single-threaded combine
   absl::MutexLock finalize_guard(gastate.lock);
@@ -341,13 +344,15 @@ void WindowConstantAggregator::Evaluate(ExecutionContext& context,
                                         const DataChunk& bounds, Vector& result,
                                         idx_t count, idx_t row_idx,
                                         OperatorSinkInput& sink) const {
-  auto& gasink = downCast<WindowConstantAggregatorGlobalState>(sink.global_state);
+  auto& gasink =
+    downCast<WindowConstantAggregatorGlobalState>(sink.global_state);
   const auto& partition_offsets = gasink.partition_offsets;
   const auto& results = *gasink.results;
 
   auto begins = FlatVector::GetData<const idx_t>(bounds.data[FRAME_BEGIN]);
   // Chunk up the constants and copy them one at a time
-  auto& lcstate = downCast<WindowConstantAggregatorLocalState>(sink.local_state);
+  auto& lcstate =
+    downCast<WindowConstantAggregatorLocalState>(sink.local_state);
   idx_t matched = 0;
   idx_t target_offset = 0;
   for (idx_t i = 0; i < count; ++i) {

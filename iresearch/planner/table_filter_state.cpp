@@ -1592,7 +1592,8 @@ static std::unique_ptr<ExpressionFilterExecutor> TryCreateFunctionExecutor(
     if (!child) {
       return nullptr;
     }
-    auto& data = downCast<SelectivityOptionalFilterFunctionData>(*func.BindInfo());
+    auto& data =
+      downCast<SelectivityOptionalFilterFunctionData>(*func.BindInfo());
     return std::make_unique<SelectivityOptionalFilterExecutor>(
       std::move(child), data.n_vectors_to_check, data.selectivity_threshold);
   }
@@ -1621,8 +1622,8 @@ static std::unique_ptr<ExpressionFilterExecutor> TryCreateFastExecutor(
   switch (expression.GetExpressionClass()) {
     case ExpressionClass::BOUND_FUNCTION:
       return TryCreateFunctionExecutor(
-        downCast<BoundFunctionExpression>(expression), inside_selectivity_optional,
-        reorder);
+        downCast<BoundFunctionExpression>(expression),
+        inside_selectivity_optional, reorder);
     case ExpressionClass::BOUND_OPERATOR: {
       auto& op = downCast<BoundOperatorExpression>(expression);
       if (op.GetExpressionType() == ExpressionType::COMPARE_IN) {

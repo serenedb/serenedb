@@ -112,7 +112,8 @@ std::unique_ptr<LocalTableFunctionState> InitLocal(
 void Function(ClientContext& context, TableFunctionInput& input,
               DataChunk& output) {
   auto& bind_data = downCast<ArrowKvMetadataBindData>(*input.bind_data);
-  auto& global_state = downCast<ArrowKvMetadataGlobalState>(*input.global_state);
+  auto& global_state =
+    downCast<ArrowKvMetadataGlobalState>(*input.global_state);
   auto& state = downCast<ArrowKvMetadataLocalState>(*input.local_state);
   while (state.next_row == state.rows.size()) {
     OpenFileInfo file;

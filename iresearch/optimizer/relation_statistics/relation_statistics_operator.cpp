@@ -215,7 +215,8 @@ std::optional<RelationStats> RelationStatisticsHelper::ExtractOperatorStats(
       return ExtractAggregationStats(downCast<LogicalAggregate>(op),
                                      child_stats[0].get());
     case LogicalOperatorType::LOGICAL_WINDOW:
-      return ExtractWindowStats(downCast<LogicalWindow>(op), child_stats[0].get());
+      return ExtractWindowStats(downCast<LogicalWindow>(op),
+                                child_stats[0].get());
     case LogicalOperatorType::LOGICAL_DISTINCT:
       return ExtractDistinctStats(downCast<LogicalDistinct>(op),
                                   child_stats[0].get());

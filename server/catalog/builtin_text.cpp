@@ -86,8 +86,8 @@ void MarkRelation(std::unique_ptr<duckdb::TableRef>& node) {
   if (node->type != duckdb::TableReferenceType::TABLE_FUNCTION) {
     return;
   }
-  auto& call = irs::utils::downCast<duckdb::FunctionExpression>(*irs::utils::downCast<duckdb::TableFunctionRef>(*node)
-                 .function);
+  auto& call = irs::utils::downCast<duckdb::FunctionExpression>(
+    *irs::utils::downCast<duckdb::TableFunctionRef>(*node).function);
   call.reference.builtin =
     FirstKind(call.FunctionName(), Type::TableMacro, {Kind::TableFunction});
 }

@@ -180,7 +180,8 @@ struct ApproxQuantileScalarOperation : public ApproxQuantileOperation {
     D_ASSERT(state.h);
     D_ASSERT(finalize_data.input.bind_data);
     state.h->compress();
-    auto& bind_data = downCast<ApproximateQuantileBindData>(*finalize_data.input.bind_data);
+    auto& bind_data =
+      downCast<ApproximateQuantileBindData>(*finalize_data.input.bind_data);
     D_ASSERT(bind_data.quantiles.size() == 1);
     const auto source = state.h->quantile(bind_data.quantiles[0]);
     ApproxQuantileCoding::Decode(source, target);
@@ -491,7 +492,8 @@ struct ApproxQuantileListOperation : public ApproxQuantileOperation {
     }
 
     D_ASSERT(finalize_data.input.bind_data);
-    auto& bind_data = downCast<ApproximateQuantileBindData>(*finalize_data.input.bind_data);
+    auto& bind_data =
+      downCast<ApproximateQuantileBindData>(*finalize_data.input.bind_data);
 
     auto& result = ListVector::GetChildMutable(finalize_data.result);
     auto ridx = ListVector::GetListSize(finalize_data.result);

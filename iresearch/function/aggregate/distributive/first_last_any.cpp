@@ -32,8 +32,7 @@ std::unique_ptr<Expression> RewriteOrderedFirst(AggregateRewriteInput& input) {
   if (!input.aggregate.GetOrderBys()) {
     return nullptr;
   }
-  auto aggregate =
-    downCast<BoundAggregateExpression>(input.aggregate.Copy());
+  auto aggregate = downCast<BoundAggregateExpression>(input.aggregate.Copy());
 
   FunctionBinder binder(input.context);
   std::vector<std::unique_ptr<Expression>> sort_children;

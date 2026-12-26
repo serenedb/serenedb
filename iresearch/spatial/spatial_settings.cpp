@@ -48,8 +48,8 @@ std::unique_ptr<FunctionData> AxisOrder::Bind(BindScalarFunctionInput& input) {
 }
 
 const AxisOrder& AxisOrder::Get(const ExpressionState& state) {
-  return downCast<AxisOrder>(*downCast<BoundFunctionExpression>(state.expr)
-    .BindInfo());
+  return downCast<AxisOrder>(
+    *downCast<BoundFunctionExpression>(state.expr).BindInfo());
 }
 
 std::unique_ptr<FunctionData> AxisOrder::Copy() const {

@@ -511,7 +511,8 @@ void ExpressionExecutor::Execute(const Expression& expr, ExpressionState* state,
   }
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::BOUND_REF:
-      Execute(downCast<BoundReferenceExpression>(expr), state, sel, count, result);
+      Execute(downCast<BoundReferenceExpression>(expr), state, sel, count,
+              result);
       break;
     case ExpressionClass::BOUND_CASE:
       Execute(downCast<BoundCaseExpression>(expr), state, sel, count, result);
@@ -521,19 +522,23 @@ void ExpressionExecutor::Execute(const Expression& expr, ExpressionState* state,
               result);
       break;
     case ExpressionClass::BOUND_CONSTANT:
-      Execute(downCast<BoundConstantExpression>(expr), state, sel, count, result);
+      Execute(downCast<BoundConstantExpression>(expr), state, sel, count,
+              result);
       break;
     case ExpressionClass::BOUND_FUNCTION:
-      Execute(downCast<BoundFunctionExpression>(expr), state, sel, count, result);
+      Execute(downCast<BoundFunctionExpression>(expr), state, sel, count,
+              result);
       break;
     case ExpressionClass::BOUND_LAMBDA:
       Execute(downCast<BoundLambdaExpression>(expr), state, sel, count, result);
       break;
     case ExpressionClass::BOUND_OPERATOR:
-      Execute(downCast<BoundOperatorExpression>(expr), state, sel, count, result);
+      Execute(downCast<BoundOperatorExpression>(expr), state, sel, count,
+              result);
       break;
     case ExpressionClass::BOUND_PARAMETER:
-      Execute(downCast<BoundParameterExpression>(expr), state, sel, count, result);
+      Execute(downCast<BoundParameterExpression>(expr), state, sel, count,
+              result);
       break;
     default:
       throw InternalException(
@@ -559,8 +564,8 @@ idx_t ExpressionExecutor::Select(const Expression& expr, ExpressionState* state,
   D_ASSERT(expr.GetReturnType().id() == LogicalTypeId::BOOLEAN);
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::BOUND_CONJUNCTION:
-      return Select(downCast<BoundConjunctionExpression>(expr), state, sel, count,
-                    true_sel, false_sel);
+      return Select(downCast<BoundConjunctionExpression>(expr), state, sel,
+                    count, true_sel, false_sel);
     case ExpressionClass::BOUND_FUNCTION:
       return Select(downCast<BoundFunctionExpression>(expr), state, sel, count,
                     true_sel,

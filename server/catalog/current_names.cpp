@@ -192,11 +192,14 @@ const duckdb::BaseTableRef* TargetOf(const duckdb::QueryNode& node) {
   switch (node.type) {
     using enum duckdb::QueryNodeType;
     case UPDATE_QUERY_NODE:
-      return AsTable(irs::utils::downCast<duckdb::UpdateQueryNode>(node).table.get());
+      return AsTable(
+        irs::utils::downCast<duckdb::UpdateQueryNode>(node).table.get());
     case DELETE_QUERY_NODE:
-      return AsTable(irs::utils::downCast<duckdb::DeleteQueryNode>(node).table.get());
+      return AsTable(
+        irs::utils::downCast<duckdb::DeleteQueryNode>(node).table.get());
     case MERGE_QUERY_NODE:
-      return AsTable(irs::utils::downCast<duckdb::MergeQueryNode>(node).target.get());
+      return AsTable(
+        irs::utils::downCast<duckdb::MergeQueryNode>(node).target.get());
     default:
       return nullptr;
   }
@@ -225,9 +228,12 @@ size_t CountItems(const duckdb::TableRef& node) {
       return CountItems(*join.left) + CountItems(*join.right);
     }
     case PIVOT:
-      return CountItems(*irs::utils::downCast<duckdb::PivotRef>(node).source) + 1;
+      return CountItems(*irs::utils::downCast<duckdb::PivotRef>(node).source) +
+             1;
     case MATCH_RECOGNIZE:
-      return CountItems(*irs::utils::downCast<duckdb::MatchRecognizeRef>(node).input) + 1;
+      return CountItems(
+               *irs::utils::downCast<duckdb::MatchRecognizeRef>(node).input) +
+             1;
     case EMPTY_FROM:
       return 0;
     default:
@@ -276,7 +282,9 @@ void ForEachReference(
 void RenameParameter(duckdb::ParsedExpression& node, const Identifier& before,
                      const Identifier& now) {
   if (node.GetExpressionClass() == duckdb::ExpressionClass::LAMBDA &&
-      irs::utils::downCast<duckdb::LambdaExpression>(node).ParameterNames().contains(before)) {
+      irs::utils::downCast<duckdb::LambdaExpression>(node)
+        .ParameterNames()
+        .contains(before)) {
     return;
   }
   if (node.GetExpressionClass() == duckdb::ExpressionClass::COLUMN_REF) {
@@ -428,7 +436,8 @@ class CurrentNames final {
              : _around;
   }
   bool IsRenamed(const duckdb::TableFunctionRef& ref) const {
-    const auto& call = irs::utils::downCast<duckdb::FunctionExpression>(*ref.function);
+    const auto& call =
+      irs::utils::downCast<duckdb::FunctionExpression>(*ref.function);
     return NameOf(_printer, call.reference, call.GetQualifiedName()).name !=
            call.FunctionName();
   }
@@ -557,7 +566,8 @@ bool CurrentNames::NameOutputs(const duckdb::QueryNode& tree,
   if (node->type != duckdb::QueryNodeType::SELECT_NODE) {
     return false;
   }
-  const auto& outputs = irs::utils::downCast<duckdb::SelectNode>(*node).select_list;
+  const auto& outputs =
+    irs::utils::downCast<duckdb::SelectNode>(*node).select_list;
   if (outputs.size() != columns ||
       absl::c_any_of(
         outputs, [](const auto& output) { return ContainsStar(*output); })) {
@@ -735,20 +745,23 @@ void CurrentNames::Leave(const duckdb::QueryNode& node) {
     if (item.GetExpressionClass() != duckdb::ExpressionClass::COLUMN_REF) {
       return;
     }
-    const auto it = _use_of.find(&irs::utils::downCast<duckdb::ColumnRefExpression>(item));
+    const auto it =
+      _use_of.find(&irs::utils::downCast<duckdb::ColumnRefExpression>(item));
     if (it != _use_of.end() && it->first->ColumnNames().size() == 1) {
       _uses[it->second].is_order = true;
     }
   };
   for (const auto& modifier : node.modifiers) {
     if (modifier->type == duckdb::ResultModifierType::ORDER_MODIFIER) {
-      for (const auto& item : irs::utils::downCast<duckdb::OrderModifier>(*modifier).orders) {
+      for (const auto& item :
+           irs::utils::downCast<duckdb::OrderModifier>(*modifier).orders) {
         order(*item.expression);
       }
     } else if (modifier->type ==
                duckdb::ResultModifierType::DISTINCT_MODIFIER) {
       for (const auto& target :
-           irs::utils::downCast<duckdb::DistinctModifier>(*modifier).distinct_on_targets) {
+           irs::utils::downCast<duckdb::DistinctModifier>(*modifier)
+             .distinct_on_targets) {
         order(*target);
       }
     }
@@ -833,7 +846,8 @@ void CurrentNames::Read(const duckdb::ParsedExpression& node) {
       Read(irs::utils::downCast<duckdb::StarExpression>(node));
       break;
     case duckdb::ExpressionClass::LAMBDA: {
-      const auto names = irs::utils::downCast<duckdb::LambdaExpression>(node).ParameterNames();
+      const auto names =
+        irs::utils::downCast<duckdb::LambdaExpression>(node).ParameterNames();
       ForEachReference(node, [&](const auto& reference) {
         const auto it = _use_of.find(&reference);
         if (it != _use_of.end() && reference.column == 0 &&
@@ -908,14 +922,16 @@ void CurrentNames::Read(const duckdb::TableRef& node) {
     case EMPTY_FROM:
       return;
     case SUBQUERY: {
-      const auto& subquery = *irs::utils::downCast<duckdb::SubqueryRef>(node).subquery->node;
+      const auto& subquery =
+        *irs::utils::downCast<duckdb::SubqueryRef>(node).subquery->node;
       Show(AddItem(&node, node.alias), ShownBy(subquery),
            node.column_name_alias);
       return;
     }
     case TABLE_FUNCTION: {
       const auto& ref = irs::utils::downCast<duckdb::TableFunctionRef>(node);
-      const auto& call = irs::utils::downCast<duckdb::FunctionExpression>(*ref.function);
+      const auto& call =
+        irs::utils::downCast<duckdb::FunctionExpression>(*ref.function);
       Show(
         AddItem(&node, node.alias.empty() ? call.FunctionName() : node.alias),
         ref.seen, node.column_name_alias);
@@ -1372,7 +1388,8 @@ bool CurrentNames::IsCaughtByOutput(const Use& use, std::string_view name,
     const auto column = use.reference->column;
     return column == 0 ||
            output.GetExpressionClass() != duckdb::ExpressionClass::COLUMN_REF ||
-           irs::utils::downCast<duckdb::ColumnRefExpression>(output).column != column;
+           irs::utils::downCast<duckdb::ColumnRefExpression>(output).column !=
+             column;
   }
   return false;
 }
@@ -1499,7 +1516,8 @@ std::unique_ptr<duckdb::ParsedExpression> CurrentNames::ConditionOf(
   const auto sources = std::span{scope.items}.subspan(1);
   std::vector<std::unique_ptr<duckdb::ParsedExpression>> equal;
   for (const auto& name :
-       irs::utils::downCast<duckdb::MergeQueryNode>(*scope.query).using_columns) {
+       irs::utils::downCast<duckdb::MergeQueryNode>(*scope.query)
+         .using_columns) {
     const auto source = absl::c_find_if(sources, [&](const Item* item) {
       return item->until == kForever &&
              (ColumnKnownAs(*item, name) || item->names.contains(name));
@@ -1588,7 +1606,8 @@ std::unique_ptr<duckdb::TableRef> CurrentNames::ListOf(
       outputs.push_back(std::move(row));
     }
   } else {
-    const auto& call = irs::utils::downCast<duckdb::TableFunctionRef>(*relation);
+    const auto& call =
+      irs::utils::downCast<duckdb::TableFunctionRef>(*relation);
     is_lateral = !call.function->IsScalar();
     if (call.with_ordinality == duckdb::OrdinalityType::WITH_ORDINALITY) {
       outputs.push_back(std::make_unique<duckdb::ColumnRefExpression>(
@@ -1617,7 +1636,8 @@ void CurrentNames::Write(duckdb::TableFunctionRef& ref) const {
     return;
   }
   const auto& name = item->known_name;
-  const auto& call = irs::utils::downCast<duckdb::FunctionExpression>(*ref.function);
+  const auto& call =
+    irs::utils::downCast<duckdb::FunctionExpression>(*ref.function);
   const bool is_renamed = call.FunctionName() != name;
   const bool is_taken =
     absl::c_any_of(item->scope->items, [&](const Item* other) {
@@ -1639,8 +1659,8 @@ void CurrentNames::Write(std::unique_ptr<duckdb::TableRef>& node) {
     return;
   }
   if (node->type == duckdb::TableReferenceType::MATCH_RECOGNIZE) {
-    _printer.Shorten(
-      irs::utils::downCast<duckdb::MatchRecognizeRef>(*node).config->order_by_expressions);
+    _printer.Shorten(irs::utils::downCast<duckdb::MatchRecognizeRef>(*node)
+                       .config->order_by_expressions);
     return;
   }
   if (node->type != duckdb::TableReferenceType::BASE_TABLE) {
@@ -1909,7 +1929,8 @@ void CurrentNames::Write(std::vector<Identifier>& columns,
 void CurrentNames::Write(duckdb::QueryNode& node) {
   for (auto& modifier : node.modifiers) {
     if (modifier->type == duckdb::ResultModifierType::ORDER_MODIFIER) {
-      _printer.Shorten(irs::utils::downCast<duckdb::OrderModifier>(*modifier).orders);
+      _printer.Shorten(
+        irs::utils::downCast<duckdb::OrderModifier>(*modifier).orders);
     }
   }
   switch (node.type) {
@@ -1942,7 +1963,8 @@ void CurrentNames::Write(duckdb::QueryNode& node) {
     }
     case UPDATE_QUERY_NODE:
       if (const auto* target = TargetOf(node)) {
-        Write(irs::utils::downCast<duckdb::UpdateQueryNode>(node).set_info, target->seen);
+        Write(irs::utils::downCast<duckdb::UpdateQueryNode>(node).set_info,
+              target->seen);
       }
       break;
     case MERGE_QUERY_NODE: {

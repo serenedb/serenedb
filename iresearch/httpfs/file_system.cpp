@@ -1155,13 +1155,15 @@ void RemoteFileSystem::ReadBuffered(RemoteHandle& handle, char* out,
 void RemoteFileSystem::ReadScattered(
   duckdb::FileHandle& handle, std::span<const duckdb::FileReadTarget> targets,
   duckdb::idx_t location) {
-  ReadAt(irs::utils::downCast<RemoteHandle>(handle), targets, location, nullptr);
+  ReadAt(irs::utils::downCast<RemoteHandle>(handle), targets, location,
+         nullptr);
 }
 
 void RemoteFileSystem::ReadStreamed(
   duckdb::FileHandle& handle, std::span<const duckdb::FileReadTarget> targets,
   duckdb::idx_t location, duckdb::FileReadProgress& progress) {
-  ReadAt(irs::utils::downCast<RemoteHandle>(handle), targets, location, &progress);
+  ReadAt(irs::utils::downCast<RemoteHandle>(handle), targets, location,
+         &progress);
 }
 
 int64_t RemoteFileSystem::Read(duckdb::FileHandle& handle, void* buffer,
@@ -1206,8 +1208,8 @@ void RemoteFileSystem::WriteHeld(duckdb::FileHandle& handle,
                                  duckdb::idx_t nr_bytes, duckdb::idx_t location,
                                  uint32_t crc32c,
                                  std::unique_ptr<duckdb::FileWriteHold> hold) {
-  WriteAt(irs::utils::downCast<RemoteHandle>(handle), buffer, nr_bytes, location, crc32c,
-          std::move(hold));
+  WriteAt(irs::utils::downCast<RemoteHandle>(handle), buffer, nr_bytes,
+          location, crc32c, std::move(hold));
 }
 
 void RemoteFileSystem::WriteAt(RemoteHandle& handle,
@@ -1256,7 +1258,8 @@ duckdb::FileWriteMode RemoteFileSystem::GetWriteMode(
 }
 
 int64_t RemoteFileSystem::GetFileSize(duckdb::FileHandle& handle) {
-  return static_cast<int64_t>(irs::utils::downCast<RemoteHandle>(handle).meta.size);
+  return static_cast<int64_t>(
+    irs::utils::downCast<RemoteHandle>(handle).meta.size);
 }
 
 duckdb::timestamp_t RemoteFileSystem::GetLastModifiedTime(

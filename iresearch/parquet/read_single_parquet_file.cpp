@@ -367,7 +367,8 @@ static void LoadClaimedRowGroup(ClientContext& context,
 
 static bool ReadSingleParquetFileClaimBatch(ClientContext& context,
                                             TableFunctionInput& input) {
-  auto& gstate = downCast<ReadSingleParquetFileGlobalState>(*input.global_state);
+  auto& gstate =
+    downCast<ReadSingleParquetFileGlobalState>(*input.global_state);
   auto& lstate = downCast<ReadSingleParquetFileLocalState>(*input.local_state);
   // our caller hands out the row groups, so we must not claim the next one
   // ourselves
@@ -379,16 +380,17 @@ static void ReadSingleParquetFilePrepareBatch(ClientContext& context,
                                               TableFunctionInput& input) {
   auto& lstate = downCast<ReadSingleParquetFileLocalState>(*input.local_state);
   lstate.state.scan_state.filter_order = input.filter_order;
-  PrepareRowGroup(context,
-                  downCast<ReadSingleParquetFileGlobalState>(*input.global_state),
-                  lstate);
+  PrepareRowGroup(
+    context, downCast<ReadSingleParquetFileGlobalState>(*input.global_state),
+    lstate);
 }
 
 //! Pre-open the handle the scan reads the file through, so that claiming a row
 //! group does not have to open the file
 static void ReadSingleParquetFilePrepareReadAhead(ClientContext& context,
                                                   TableFunctionInput& input) {
-  auto& gstate = downCast<ReadSingleParquetFileGlobalState>(*input.global_state);
+  auto& gstate =
+    downCast<ReadSingleParquetFileGlobalState>(*input.global_state);
   gstate.reader->PrepareReadAhead(context, gstate.state);
 }
 
@@ -402,7 +404,8 @@ static bool ReadSingleParquetFileSupportsReadAhead(
 //! Load the data of the claimed row group
 static AsyncResult ReadSingleParquetFileScheduleIO(ClientContext& context,
                                                    TableFunctionInput& input) {
-  auto& gstate = downCast<ReadSingleParquetFileGlobalState>(*input.global_state);
+  auto& gstate =
+    downCast<ReadSingleParquetFileGlobalState>(*input.global_state);
   auto& lstate = downCast<ReadSingleParquetFileLocalState>(*input.local_state);
   lstate.state.scan_state.filter_order = input.filter_order;
   if (!lstate.has_row_group) {
@@ -421,7 +424,8 @@ static void ReadSingleParquetFileFinishBatch(ClientContext& context,
 static void ReadSingleParquetFileFunction(ClientContext& context,
                                           TableFunctionInput& input,
                                           DataChunk& output) {
-  auto& gstate = downCast<ReadSingleParquetFileGlobalState>(*input.global_state);
+  auto& gstate =
+    downCast<ReadSingleParquetFileGlobalState>(*input.global_state);
   auto& lstate = downCast<ReadSingleParquetFileLocalState>(*input.local_state);
   lstate.state.scan_state.filter_order = input.filter_order;
   auto& scanned = gstate.CanRemoveFilterColumns() ? lstate.all_columns : output;
@@ -487,7 +491,8 @@ static void ReadSingleParquetFileFunction(ClientContext& context,
 static void ReadSingleParquetFileLookup(ClientContext& context,
                                         TableFunctionInput& input,
                                         DataChunk& output) {
-  auto& gstate = downCast<ReadSingleParquetFileGlobalState>(*input.global_state);
+  auto& gstate =
+    downCast<ReadSingleParquetFileGlobalState>(*input.global_state);
   auto& lstate = downCast<ReadSingleParquetFileLocalState>(*input.local_state);
   lstate.state.scan_state.filter_order = input.filter_order;
   auto& reader = *gstate.reader;
@@ -545,7 +550,8 @@ static void ReadSingleParquetFileGetMetrics(
   if (!input.global_state) {
     return;
   }
-  auto& gstate = downCast<ReadSingleParquetFileGlobalState>(*input.global_state);
+  auto& gstate =
+    downCast<ReadSingleParquetFileGlobalState>(*input.global_state);
   // the row groups scanned are drained, so each is reported once; the number to
   // scan is the size of this file, which our caller reports as-is
   input.operator_metrics.row_groups_scanned +=

@@ -274,8 +274,8 @@ void SetRowCount(const SqlRead& read, uint64_t rows, duckdb::DataChunk& out) {
 catalog::RemoteObject SqlSession::Planned(catalog::RemoteCall&,
                                           const duckdb::SQLStatement& create,
                                           const catalog::RemotePath& target) {
-  const auto& table = irs::utils::downCast<duckdb::CreateTableInfo>(*irs::utils::downCast<duckdb::CreateStatement>(create)
-                        .info);
+  const auto& table = irs::utils::downCast<duckdb::CreateTableInfo>(
+    *irs::utils::downCast<duckdb::CreateStatement>(create).info);
   catalog::RemoteObject planned{.path = target};
   planned.columns.reserve(table.columns.size());
   for (const auto& column : table.columns) {

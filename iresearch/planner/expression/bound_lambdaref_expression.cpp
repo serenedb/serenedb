@@ -10,7 +10,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/planner/expression/bound_lambdaref_expression.hpp"
-#include "iresearch/utils/down_cast.hpp"
 
 #include <absl/strings/str_cat.h>
 

@@ -752,8 +752,8 @@ void ReadReaches(const DataChunk& args, const irs::DistanceBatch& batch,
 template<typename OnNull>
 void ComputeAnswers(DataChunk& args, ExpressionState& state, bool* answers,
                     OnNull&& on_null) {
-  const auto& check = downCast<DistanceCheckData>(*downCast<BoundFunctionExpression>(state.expr)
-                        .BindInfo());
+  const auto& check = downCast<DistanceCheckData>(
+    *downCast<BoundFunctionExpression>(state.expr).BindInfo());
   const Condition condition{check};
   const auto& measure = *check.function.measure;
   WithValidRows(

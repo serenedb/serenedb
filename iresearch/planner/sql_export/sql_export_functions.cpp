@@ -263,7 +263,8 @@ BoundExpressionSQLExportState::ExportScalarFunction(
   for (idx_t child_index = 0; child_index < sql_argument_count; child_index++) {
     auto child =
       lambda_index == child_index
-        ? ExportLambda(downCast<BoundLambdaExpression>(*expression.GetChildren()[child_index]),
+        ? ExportLambda(downCast<BoundLambdaExpression>(
+                         *expression.GetChildren()[child_index]),
                        expression, sql_argument_count,
                        SQLExportHelpers::ChildPath(path, child_index))
         : Export(*expression.GetChildren()[child_index],

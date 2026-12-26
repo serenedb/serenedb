@@ -4869,7 +4869,8 @@ SourceResultType PhysicalCopyToFile::GetDataInternal(
   gstate.WaitForLifecycleTasks();
   absl::MutexLock global_guard(gstate.lock);
   if (return_type == CopyFunctionReturnType::WRITTEN_FILE_STATISTICS) {
-    auto& source_state = downCast<CopyToFileGlobalSourceState>(input.global_state);
+    auto& source_state =
+      downCast<CopyToFileGlobalSourceState>(input.global_state);
     idx_t next_end = std::min<idx_t>(source_state.offset + STANDARD_VECTOR_SIZE,
                                      gstate.output_files.WrittenFileCount());
     idx_t count = next_end - source_state.offset;

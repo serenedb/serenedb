@@ -110,9 +110,8 @@ class LogicalJob final : public duckdb::LogicalExtensionOperator {
     auto& rows = catalog::Project(
       planner, planner.CreatePlan(*children.front()), std::move(expressions));
     const auto layout = _job->Layout(context);
-    auto& files = irs::utils::downCast<JobFiles>(planner
-                    .Make<JobFiles>(_job, std::move(layout->function),
-                                    rows.estimated_cardinality));
+    auto& files = irs::utils::downCast<JobFiles>(planner.Make<JobFiles>(
+      _job, std::move(layout->function), rows.estimated_cardinality));
     catalog::PlanFiles(context, planner, sink, files, *layout, rows);
     return sink;
   }

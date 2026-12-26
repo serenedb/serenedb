@@ -76,8 +76,7 @@ MultiFileBindData::~MultiFileBindData() = default;
 std::unique_ptr<FunctionData> MultiFileBindData::Copy() const {
   auto result = std::make_unique<MultiFileBindData>();
   if (bind_data) {
-    result->bind_data =
-      downCast<TableFunctionData>(bind_data->Copy());
+    result->bind_data = downCast<TableFunctionData>(bind_data->Copy());
   }
   result->file_list = file_list;
   result->multi_file_reader = multi_file_reader->Copy();

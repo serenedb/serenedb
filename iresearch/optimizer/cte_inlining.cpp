@@ -203,7 +203,8 @@ CTEInlining::SubtreeInfo CTEInlining::TryInlining(
   std::unique_ptr<LogicalOperator>& op, bool collect_volatility) {
   // traverse children first, so we can inline the deepest CTEs first
   if (op->type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
-    auto entry = cte_scans.find(downCast<LogicalMaterializedCTE>(*op).table_index);
+    auto entry =
+      cte_scans.find(downCast<LogicalMaterializedCTE>(*op).table_index);
     auto collect_definition_volatility =
       collect_volatility ||
       (entry != cte_scans.end() && entry->second.size() > 1);

@@ -94,8 +94,8 @@ std::vector<ColumnBinding> LateMaterialization::ConstructRHS(
             absl::c_find_if(proj.expressions, [&](const auto& expr) {
               return expr->GetExpressionClass() ==
                        ExpressionClass::BOUND_COLUMN_REF &&
-                     downCast<BoundColumnRefExpression>(*expr)
-                         .Binding() == bindings[c];
+                     downCast<BoundColumnRefExpression>(*expr).Binding() ==
+                       bindings[c];
             });
           if (existing != proj.expressions.end()) {
             bindings[c] = ColumnBinding(

@@ -132,8 +132,8 @@ std::unique_ptr<FunctionLocalState> ListAggregatesInitLocalState(
   if (!bind_data) {
     return std::move(result);
   }
-  auto& aggr = downCast<BoundAggregateExpression>(*downCast<ListAggregatesBindData>(*bind_data)
-                 .aggr_expr);
+  auto& aggr = downCast<BoundAggregateExpression>(
+    *downCast<ListAggregatesBindData>(*bind_data).aggr_expr);
   auto& aggr_children = aggr.GetChildren();
   std::vector<LogicalType> result_types;
   for (idx_t child_idx = 1; child_idx < aggr_children.size(); child_idx++) {
@@ -282,7 +282,8 @@ void ListAggregatesFunction(DataChunk& args, ExpressionState& state,
   auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
   auto& info = downCast<ListAggregatesBindData>(*func_expr.BindInfo());
   auto& aggr = downCast<BoundAggregateExpression>(*info.aggr_expr);
-  auto& local_state = downCast<ListAggregatesLocalState>(*ExecuteFunctionState::GetFunctionState(state));
+  auto& local_state = downCast<ListAggregatesLocalState>(
+    *ExecuteFunctionState::GetFunctionState(state));
   auto& allocator = local_state.arena;
   allocator.Reset();
   AggregateFinalizeInputData aggr_input_data(aggr, allocator);

@@ -89,7 +89,8 @@ static bool IsEffectfulSemanticExpression(const Expression& expression) {
       return stability == FunctionStability::VOLATILE;
     }
     case ExpressionClass::BOUND_SUBQUERY: {
-      auto& plan = downCast<BoundSubqueryExpression>(expression).Subquery().plan;
+      auto& plan =
+        downCast<BoundSubqueryExpression>(expression).Subquery().plan;
       return plan && plan->HasVolatileExpressions();
     }
     default:
@@ -206,8 +207,8 @@ static bool HasChunkSensitiveConsumer(ClientContext& context,
       }
       break;
     case LogicalOperatorType::LOGICAL_DISTINCT:
-      order_required |=
-        downCast<LogicalDistinct>(op).distinct_type == DistinctType::DISTINCT_ON;
+      order_required |= downCast<LogicalDistinct>(op).distinct_type ==
+                        DistinctType::DISTINCT_ON;
       break;
     case LogicalOperatorType::LOGICAL_GET:
       if (!op.children.empty()) {

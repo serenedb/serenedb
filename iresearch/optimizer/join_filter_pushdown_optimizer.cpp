@@ -750,7 +750,8 @@ void FilterTargetFinder::FindWindowFilterTargets(
       filter.probe_column_index.table_index != window.window_index;
     for (auto& expr : window.expressions) {
       bool found = false;
-      for (auto& partition : downCast<BoundWindowExpression>(*expr).Partitions()) {
+      for (auto& partition :
+           downCast<BoundWindowExpression>(*expr).Partitions()) {
         if (partition->GetExpressionClass() !=
             ExpressionClass::BOUND_COLUMN_REF) {
           continue;

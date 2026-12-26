@@ -85,7 +85,7 @@ class QueryNode {
   void CopyProperties(QueryNode& other) const;
 
  public:
-  template <typename T>
+  template<typename T>
   bool AllowsDownCast() const {
     return type == T::TYPE;
   }

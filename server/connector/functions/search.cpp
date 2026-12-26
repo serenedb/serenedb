@@ -75,7 +75,9 @@ namespace {
                                duckdb::ExpressionState& state,
                                duckdb::Vector& /*result*/) {
   const auto& fn_name =
-    irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr).Function().GetName();
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr)
+      .Function()
+      .GetName();
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                   ERR_MSG(fn_name.GetIdentifierName(),
                           "() requires an inverted index scan in the same "

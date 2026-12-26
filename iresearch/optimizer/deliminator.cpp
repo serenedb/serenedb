@@ -219,7 +219,8 @@ bool Deliminator::RemoveJoinWithDelimGet(LogicalComparisonJoin& delim_join,
     }
   }
 
-  auto& delim_get = downCast<LogicalDelimGet>(*(filter ? filter->children[0] : join->children[delim_idx]));
+  auto& delim_get = downCast<LogicalDelimGet>(
+    *(filter ? filter->children[0] : join->children[delim_idx]));
   if (comparison_join.conditions.size() != delim_get.chunk_types.size()) {
     return false;  // Joining with DelimGet adds new information
   }
@@ -300,7 +301,8 @@ bool FindAndReplaceBindings(
       return false;  // Didn't find / can't deal with non-colref
     }
 
-    auto& colref = downCast<BoundColumnRefExpression>(*expressions[current_idx]);
+    auto& colref =
+      downCast<BoundColumnRefExpression>(*expressions[current_idx]);
     binding = colref.Binding();
   }
   return true;

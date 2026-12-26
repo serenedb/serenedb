@@ -174,9 +174,10 @@ BindResult ExpressionBinder::BindGroupingInEnclosingScope(
     // them, so bind a copy and leave the original intact for the scopes further
     // out
     auto attempt = op.Copy();
-    auto result = ScopeAt(scope.GetIndex())
-                    .BindGroupingFunction(downCast<OperatorExpression>(*attempt),
-                                          depth + scope.GetIndex());
+    auto result =
+      ScopeAt(scope.GetIndex())
+        .BindGroupingFunction(downCast<OperatorExpression>(*attempt),
+                              depth + scope.GetIndex());
     if (!result.HasError()) {
       ExtractCorrelatedExpressions(binder, *result.expression);
       return result;

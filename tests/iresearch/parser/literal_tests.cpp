@@ -270,7 +270,9 @@ TEST(LiteralTest, CopiedConstantHoldsTheSameLiteral) {
     "a string longer than the inline buffer holds");
   const auto text_copy = text->Copy();
   EXPECT_TRUE(text_copy->Equals(*text));
-  EXPECT_EQ(irs::utils::downCast<duckdb::ConstantExpression>(*text_copy).GetLiteral().text,
+  EXPECT_EQ(irs::utils::downCast<duckdb::ConstantExpression>(*text_copy)
+              .GetLiteral()
+              .text,
             "a string longer than the inline buffer holds");
 }
 

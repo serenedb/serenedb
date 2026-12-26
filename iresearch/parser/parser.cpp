@@ -150,7 +150,8 @@ static void VerifyCreateDepth(const CreateInfo& info,
       break;
     }
     case sdb::catalog::Kind::Function:
-      for (const auto& overload : downCast<CreateFunctionInfo>(info).overloads) {
+      for (const auto& overload :
+           downCast<CreateFunctionInfo>(info).overloads) {
         std::visit(
           absl::Overload{
             [](std::string_view) {},

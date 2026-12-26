@@ -81,7 +81,8 @@ inline duckdb::ScalarFunction SessionScalar(
 }
 
 inline const Session& SessionOf(duckdb::ExpressionState& state) {
-  return irs::utils::downCast<SessionState>(*duckdb::ExecuteFunctionState::GetFunctionState(state))
+  return irs::utils::downCast<SessionState>(
+           *duckdb::ExecuteFunctionState::GetFunctionState(state))
     .session;
 }
 

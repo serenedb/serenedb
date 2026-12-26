@@ -264,13 +264,15 @@ void Prepare(benchmark::State& state, std::string sql) {
 void BindLiterals(benchmark::State& state, std::string sql) {
   duckdb::Connection con;
   auto stmts = con.ExtractStatements(sql);
-  const auto& select_list = irs::utils::downCast<duckdb::SelectNode>(*irs::utils::downCast<duckdb::SelectStatement>(*stmts[0])
-                              .node)
-                              .select_list;
+  const auto& select_list =
+    irs::utils::downCast<duckdb::SelectNode>(
+      *irs::utils::downCast<duckdb::SelectStatement>(*stmts[0]).node)
+      .select_list;
   for (auto _ : state) {
     for (const auto& expr : select_list) {
-      auto value =
-        irs::utils::downCast<duckdb::ConstantExpression>(*expr).GetLiteral().ToValue();
+      auto value = irs::utils::downCast<duckdb::ConstantExpression>(*expr)
+                     .GetLiteral()
+                     .ToValue();
       benchmark::DoNotOptimize(value);
     }
   }

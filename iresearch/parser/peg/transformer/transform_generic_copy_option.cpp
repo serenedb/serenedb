@@ -75,7 +75,8 @@ static void SetGenericCopyOptionExpression(
   } else if (expression->GetExpressionType() == ExpressionType::OPERATOR_CAST) {
     auto& cast_expr = downCast<CastExpression>(*expression);
     if (cast_expr.Child().GetExpressionClass() == ExpressionClass::CONSTANT) {
-      auto& literal = downCast<ConstantExpression>(cast_expr.Child()).GetLiteral();
+      auto& literal =
+        downCast<ConstantExpression>(cast_expr.Child()).GetLiteral();
       if (literal.kind == LiteralKind::STRING && literal.text == "t") {
         copy_option.children.push_back(Value(true));
       } else if (literal.kind == LiteralKind::STRING && literal.text == "f") {

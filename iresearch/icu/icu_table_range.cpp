@@ -102,8 +102,9 @@ struct ICUTableRange {
   struct ICURangeLocalState : public LocalTableFunctionState {
     explicit ICURangeLocalState(
       optional_ptr<GlobalTableFunctionState> global_state)
-      : global_state(global_state ? &downCast<ICURangeGlobalState>(*global_state)
-                                  : nullptr) {}
+      : global_state(global_state
+                       ? &downCast<ICURangeGlobalState>(*global_state)
+                       : nullptr) {}
 
     optional_ptr<ICURangeGlobalState> global_state;
 

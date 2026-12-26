@@ -1152,7 +1152,8 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
   auto verdict = duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE;
   if constexpr (std::is_integral_v<typename R::Value>) {
     const auto& checker =
-      *utils::downCast<duckdb::ExpressionFilterState>(filter_state).zonemap_checker;
+      *utils::downCast<duckdb::ExpressionFilterState>(filter_state)
+         .zonemap_checker;
     if (checker.IsFullyCompiled()) {
       verdict = FramesVerdict(scan, segment.stats.GetType(), start,
                               start + vector_count, checker);

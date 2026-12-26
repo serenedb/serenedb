@@ -1232,7 +1232,8 @@ std::unique_ptr<LocalTableFunctionState> ParquetMetaDataOperator::InitLocal(
 void ParquetMetaDataOperator::Function(ClientContext& context,
                                        TableFunctionInput& data_p,
                                        DataChunk& output) {
-  auto& global_state = downCast<ParquetMetadataGlobalState>(*data_p.global_state);
+  auto& global_state =
+    downCast<ParquetMetadataGlobalState>(*data_p.global_state);
   auto& local_state = downCast<ParquetMetadataLocalState>(*data_p.local_state);
 
   idx_t output_count = 0;

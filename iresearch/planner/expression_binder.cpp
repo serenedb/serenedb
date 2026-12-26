@@ -117,7 +117,8 @@ BindResult ExpressionBinder::BindExpression(
     case ExpressionClass::POSITIONAL_REFERENCE:
       return BindPositionalReference(expr, depth, root_expression);
     case ExpressionClass::STAR:
-      return BindStar(downCast<StarExpression>(expr_ref), depth, root_expression);
+      return BindStar(downCast<StarExpression>(expr_ref), depth,
+                      root_expression);
     case ExpressionClass::WINDOW:
       // a binder that does not handle windows itself reports that they are
       // unsupported here

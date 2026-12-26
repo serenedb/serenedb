@@ -1169,11 +1169,11 @@ bool AltersInstance(const duckdb::AlterInfo& info) {
     case Subscription:
       return true;
     case Rename:
-      return IsOfInstance(
-        duckdb::KindOf(irs::utils::downCast<duckdb::RenameInfo>(info).target.type));
+      return IsOfInstance(duckdb::KindOf(
+        irs::utils::downCast<duckdb::RenameInfo>(info).target.type));
     case Comment:
-      return IsOfInstance(
-        duckdb::KindOf(irs::utils::downCast<duckdb::CommentInfo>(info).target.type));
+      return IsOfInstance(duckdb::KindOf(
+        irs::utils::downCast<duckdb::CommentInfo>(info).target.type));
     default:
       return false;
   }
@@ -1182,12 +1182,14 @@ bool AltersInstance(const duckdb::AlterInfo& info) {
 bool IsOfInstance(const duckdb::SQLStatement& statement) {
   switch (statement.type) {
     case duckdb::StatementType::CREATE_STATEMENT:
-      return IsOfInstance(irs::utils::downCast<duckdb::CreateStatement>(statement).info->kind);
-    case duckdb::StatementType::ALTER_STATEMENT:
-      return AltersInstance(*irs::utils::downCast<duckdb::AlterStatement>(statement).info);
-    case duckdb::StatementType::DROP_STATEMENT:
       return IsOfInstance(
-        duckdb::KindOf(irs::utils::downCast<duckdb::DropStatement>(statement).info.type));
+        irs::utils::downCast<duckdb::CreateStatement>(statement).info->kind);
+    case duckdb::StatementType::ALTER_STATEMENT:
+      return AltersInstance(
+        *irs::utils::downCast<duckdb::AlterStatement>(statement).info);
+    case duckdb::StatementType::DROP_STATEMENT:
+      return IsOfInstance(duckdb::KindOf(
+        irs::utils::downCast<duckdb::DropStatement>(statement).info.type));
     default:
       return false;
   }

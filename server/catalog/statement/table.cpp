@@ -139,7 +139,8 @@ void RenameIn(StoredExpression& tree, Oid column, std::string_view name) {
                       duckdb::ExpressionClass::COLUMN_REF) {
                     return;
                   }
-                  auto& reference = irs::utils::downCast<duckdb::ColumnRefExpression>(node);
+                  auto& reference =
+                    irs::utils::downCast<duckdb::ColumnRefExpression>(node);
                   if (reference.column == column) {
                     reference.ColumnNamesMutable()[reference.ColumnPart()] =
                       duckdb::Identifier{name};

@@ -212,7 +212,8 @@ std::unique_ptr<GlobalFunctionData> InitGlobal(ClientContext& context,
 std::unique_ptr<LocalFunctionData> InitLocal(ExecutionContext& context,
                                              FunctionData& bind_data) {
   auto l = std::make_unique<CopyRowsLocal>();
-  l->encoder = downCast<CopyRowsBindData>(bind_data).MakeEncoder(context.client);
+  l->encoder =
+    downCast<CopyRowsBindData>(bind_data).MakeEncoder(context.client);
   return std::move(l);
 }
 

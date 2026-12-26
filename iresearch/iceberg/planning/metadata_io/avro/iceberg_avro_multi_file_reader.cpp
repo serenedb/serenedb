@@ -788,7 +788,8 @@ void IcebergAvroMultiFileReader::FinalizeChunk(
   auto& metadata = scan_info->metadata;
   switch (scan_info->type) {
     case AvroScanInfoType::MANIFEST_FILE: {
-      auto& manifest_scan_info = downCast<IcebergManifestFileScanInfo>(*scan_info);
+      auto& manifest_scan_info =
+        downCast<IcebergManifestFileScanInfo>(*scan_info);
       auto manifest_file_idx =
         manifest_scan_info.GetManifestIndex(reader.file_list_idx.GetIndex());
       auto& manifest_file =
@@ -846,7 +847,8 @@ void IcebergAvroMultiFileReader::FinalizeChunk(
       break;
     }
     case AvroScanInfoType::MANIFEST_LIST: {
-      auto& manifest_scan_info = downCast<IcebergManifestListScanInfo>(*scan_info);
+      auto& manifest_scan_info =
+        downCast<IcebergManifestListScanInfo>(*scan_info);
       manifest_list::ManifestListReader::ReadChunk(
         output_chunk, metadata.iceberg_version, manifest_scan_info.result);
       break;
@@ -875,7 +877,8 @@ std::shared_ptr<MultiFileList> IcebergAvroMultiFileReader::CreateFileList(
     file_info.extended_info->etag = std::string();
     file_info.extended_info->last_modified = timestamp_t(0);
   } else {
-    auto& manifest_files_scan = downCast<IcebergManifestFileScanInfo>(*scan_info);
+    auto& manifest_files_scan =
+      downCast<IcebergManifestFileScanInfo>(*scan_info);
     auto& manifest_files = manifest_files_scan.manifest_files;
     auto& options = manifest_files_scan.options;
     auto& iceberg_path = manifest_files_scan.iceberg_path;

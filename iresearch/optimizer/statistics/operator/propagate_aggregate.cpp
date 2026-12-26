@@ -462,7 +462,8 @@ void StatisticsPropagator::TryExecuteAggregates(
     auto proj_index = optimizer.binder.GenerateTableIndex();
     std::vector<std::unique_ptr<Expression>> proj_expressions;
     for (idx_t i = 0; i < aggr.expressions.size(); i++) {
-      auto& aggr_expr = downCast<BoundAggregateExpression>(*aggr.expressions[i]);
+      auto& aggr_expr =
+        downCast<BoundAggregateExpression>(*aggr.expressions[i]);
       auto& fun_name = aggr_expr.Function().GetName();
 
       // Reference to the aggregate output column

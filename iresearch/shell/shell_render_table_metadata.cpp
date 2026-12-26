@@ -49,7 +49,8 @@ bool ShellState::UseDescribeRenderMode(const duckdb::SQLStatement& statement,
   if (select_node.from_table->type != duckdb::TableReferenceType::SHOW_REF) {
     return false;
   }
-  auto& showref = irs::utils::downCast<duckdb::ShowRef>(*select_node.from_table);
+  auto& showref =
+    irs::utils::downCast<duckdb::ShowRef>(*select_node.from_table);
   // DESCRIBE always uses the compact describe rendering. Note that a bareword
   // "SHOW name" may instead resolve to a setting value at execution time; that
   // is a regular (non-describe) result, which ExecuteStatement detects from the
@@ -64,10 +65,12 @@ bool ShellState::UseDescribeRenderMode(const duckdb::SQLStatement& statement,
     describe_table_name = showref.name.name.GetIdentifierName();
   } else if (showref.query &&
              showref.query->type == duckdb::QueryNodeType::SELECT_NODE) {
-    auto& show_select = irs::utils::downCast<duckdb::SelectNode>(*showref.query);
+    auto& show_select =
+      irs::utils::downCast<duckdb::SelectNode>(*showref.query);
     if (show_select.from_table->type ==
         duckdb::TableReferenceType::BASE_TABLE) {
-      auto& base_table = irs::utils::downCast<duckdb::BaseTableRef>(*show_select.from_table);
+      auto& base_table =
+        irs::utils::downCast<duckdb::BaseTableRef>(*show_select.from_table);
       describe_table_name = base_table.Table().GetIdentifierName();
     }
   }

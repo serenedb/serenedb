@@ -576,9 +576,11 @@ AIExecution Execution(duckdb::ClientContext& context, const EndpointRef& ref) {
 
 void AIExecute(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                duckdb::Vector& result) {
-  const auto& bind = irs::utils::downCast<AIFunctionData>(*irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr)
-                       .BindInfo());
-  const auto& exec = irs::utils::downCast<AILocalState>(*duckdb::ExecuteFunctionState::GetFunctionState(state))
+  const auto& bind = irs::utils::downCast<AIFunctionData>(
+    *irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr)
+       .BindInfo());
+  const auto& exec = irs::utils::downCast<AILocalState>(
+                       *duckdb::ExecuteFunctionState::GetFunctionState(state))
                        .exec;
   auto work = bind.Start(exec, args);
   RunWork(exec, *work);
@@ -589,7 +591,8 @@ std::unique_ptr<duckdb::FunctionLocalState> AIInitLocal(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression&,
   duckdb::FunctionData* bind_data) {
   return std::make_unique<AILocalState>(
-    state.GetContext(), irs::utils::downCast<AIFunctionData>(*bind_data).endpoint);
+    state.GetContext(),
+    irs::utils::downCast<AIFunctionData>(*bind_data).endpoint);
 }
 
 }  // namespace

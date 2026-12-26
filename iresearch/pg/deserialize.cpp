@@ -682,7 +682,8 @@ PgDecimalRead PgDecimalMagnitude(const DeserializeContext& context,
   if (value.sign == kNumericNaN && context.numeric_nan_as_null) {
     return PgDecimalRead::Null;
   }
-  const auto& decimal = irs::utils::downCast<duckdb::DecimalTypeInfo>(type.GetTypeInfo());
+  const auto& decimal =
+    irs::utils::downCast<duckdb::DecimalTypeInfo>(type.GetTypeInfo());
   const auto& limit = duckdb::Hugeint::POWERS_OF_TEN[decimal.width];
   if (!IsFinite(value) ||
       !PgNumericMagnitude(value, decimal.scale, magnitude) ||

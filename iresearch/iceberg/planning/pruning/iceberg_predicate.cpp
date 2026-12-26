@@ -385,7 +385,8 @@ static bool MatchBoundsExpression(ClientContext& context,
                 ExpressionClass::BOUND_CONSTANT) {
               return true;
             }
-            auto& value = downCast<BoundConstantExpression>(*bound_operator_expr.GetChildren()[i])
+            auto& value = downCast<BoundConstantExpression>(
+                            *bound_operator_expr.GetChildren()[i])
                             .GetValue();
             if (MatchBoundsConstant(value, ExpressionType::COMPARE_EQUAL, stats,
                                     transform)) {

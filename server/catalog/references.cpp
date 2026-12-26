@@ -58,15 +58,16 @@ concept Is = std::same_as<std::remove_const_t<T>, D>;
 void VisitNode(auto& expression, auto& visitor) {
   switch (expression.GetExpressionClass()) {
     case duckdb::ExpressionClass::FUNCTION:
-      visitor.Refer(
-        irs::utils::downCast<duckdb::FunctionExpression>(expression).reference.oid);
+      visitor.Refer(irs::utils::downCast<duckdb::FunctionExpression>(expression)
+                      .reference.oid);
       break;
     case duckdb::ExpressionClass::WINDOW:
-      visitor.Refer(
-        irs::utils::downCast<duckdb::WindowExpression>(expression).reference.oid);
+      visitor.Refer(irs::utils::downCast<duckdb::WindowExpression>(expression)
+                      .reference.oid);
       break;
     case duckdb::ExpressionClass::CONSTANT: {
-      auto& constant = irs::utils::downCast<duckdb::ConstantExpression>(expression);
+      auto& constant =
+        irs::utils::downCast<duckdb::ConstantExpression>(expression);
       if constexpr (requires { constant.GetLiteralMutable(); }) {
         visitor.Refer(constant.GetLiteralMutable().named_oid);
       } else {
@@ -111,7 +112,8 @@ void VisitRelation(auto& relation, auto& visitor) {
       break;
     case EXPRESSION_LIST:
       for (auto& type :
-           irs::utils::downCast<duckdb::ExpressionListRef>(relation).expected_types) {
+           irs::utils::downCast<duckdb::ExpressionListRef>(relation)
+             .expected_types) {
         visitor.TypeOfDay(type);
       }
       break;

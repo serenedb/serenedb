@@ -222,7 +222,8 @@ LimitSQLExporter::LimitExpressionResult LimitSQLExporter::ExportLimitExpression(
     [&](std::unique_ptr<ParsedExpression>& expr) {
       if (expr->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
         for (auto& entry : replacements) {
-          if (downCast<ColumnRefExpression>(*expr).ColumnNames() == entry.first) {
+          if (downCast<ColumnRefExpression>(*expr).ColumnNames() ==
+              entry.first) {
             expr = entry.second->Copy();
             return;
           }

@@ -117,8 +117,9 @@ duckdb::ObjectType TypeOf(const duckdb::CreateInfo& info) {
     case Kind::Index:
       return ObjectType::Index;
     case Kind::Type:
-      return irs::utils::downCast<duckdb::CreateTypeInfo>(info).domain ? ObjectType::Domain
-                                                        : ObjectType::Type;
+      return irs::utils::downCast<duckdb::CreateTypeInfo>(info).domain
+               ? ObjectType::Domain
+               : ObjectType::Type;
     case Kind::Function:
       return irs::utils::downCast<duckdb::CreateFunctionInfo>(info).type ==
                  catalog::FunctionDefinition::Type::Procedure
@@ -202,24 +203,29 @@ std::string_view AlterTag(const duckdb::AlterInfo& info) {
     case Comment:
       return "COMMENT";
     case Grant:
-      return irs::utils::downCast<duckdb::GrantInfo>(info).grant.revoke ? "REVOKE" : "GRANT";
+      return irs::utils::downCast<duckdb::GrantInfo>(info).grant.revoke
+               ? "REVOKE"
+               : "GRANT";
     case DefaultPrivileges:
       return "ALTER DEFAULT PRIVILEGES";
     case Membership: {
-      const auto& membership = irs::utils::downCast<duckdb::MembershipInfo>(info);
+      const auto& membership =
+        irs::utils::downCast<duckdb::MembershipInfo>(info);
       if (membership.group) {
         return "ALTER ROLE";
       }
       return membership.revoke ? "REVOKE ROLE" : "GRANT ROLE";
     }
     case Settings: {
-      const auto& settings = irs::utils::downCast<duckdb::AlterSettingsInfo>(info);
+      const auto& settings =
+        irs::utils::downCast<duckdb::AlterSettingsInfo>(info);
       return settings.role.empty() && !settings.all_roles ? "ALTER DATABASE"
                                                           : "ALTER ROLE";
     }
     case Owned:
-      return irs::utils::downCast<duckdb::AlterOwnedInfo>(info).new_owner ? "REASSIGN OWNED"
-                                                           : "DROP OWNED";
+      return irs::utils::downCast<duckdb::AlterOwnedInfo>(info).new_owner
+               ? "REASSIGN OWNED"
+               : "DROP OWNED";
   }
   SDB_UNREACHABLE();
 }
@@ -261,9 +267,11 @@ CommandTag BuildCommandTag(const duckdb::SQLStatement& statement,
     case StatementType::PREPARE_STATEMENT:
       return make("PREPARE");
     case StatementType::EXECUTE_STATEMENT:
-      return ExecuteTag(irs::utils::downCast<duckdb::ExecuteStatement>(statement), context);
+      return ExecuteTag(
+        irs::utils::downCast<duckdb::ExecuteStatement>(statement), context);
     case StatementType::DEALLOCATE_STATEMENT:
-      return make(irs::utils::downCast<duckdb::DeallocateStatement>(statement).name.empty()
+      return make(irs::utils::downCast<duckdb::DeallocateStatement>(statement)
+                      .name.empty()
                     ? "DEALLOCATE ALL"
                     : "DEALLOCATE");
     case StatementType::EXPLAIN_STATEMENT:
@@ -284,10 +292,11 @@ CommandTag BuildCommandTag(const duckdb::SQLStatement& statement,
     case StatementType::USE_STATEMENT:
       return make("USE");
     case StatementType::SET_STATEMENT:
-      return make(irs::utils::downCast<duckdb::SetStatement>(statement).set_type ==
-                      duckdb::SetType::RESET
-                    ? "RESET"
-                    : "SET");
+      return make(
+        irs::utils::downCast<duckdb::SetStatement>(statement).set_type ==
+            duckdb::SetType::RESET
+          ? "RESET"
+          : "SET");
     case StatementType::VARIABLE_SET_STATEMENT:
       return make("SET");
     case StatementType::CALL_STATEMENT:
@@ -295,8 +304,8 @@ CommandTag BuildCommandTag(const duckdb::SQLStatement& statement,
     case StatementType::CHECKPOINT_STATEMENT:
       return make("CHECKPOINT");
     case StatementType::DISCARD_STATEMENT:
-      return make(
-        DiscardTag(irs::utils::downCast<duckdb::DiscardStatement>(statement).target));
+      return make(DiscardTag(
+        irs::utils::downCast<duckdb::DiscardStatement>(statement).target));
     case StatementType::EXECUTE_JOB_STATEMENT:
       return make("EXECUTE JOB");
     case StatementType::PRAGMA_STATEMENT:
@@ -306,18 +315,23 @@ CommandTag BuildCommandTag(const duckdb::SQLStatement& statement,
     case StatementType::IMPORT_STATEMENT:
       return make("IMPORT DATABASE");
     case StatementType::CREATE_STATEMENT: {
-      const auto& info = *irs::utils::downCast<duckdb::CreateStatement>(statement).info;
-      const bool from_query = info.kind == catalog::Kind::Table &&
-                              irs::utils::downCast<duckdb::CreateTableInfo>(info).query;
+      const auto& info =
+        *irs::utils::downCast<duckdb::CreateStatement>(statement).info;
+      const bool from_query =
+        info.kind == catalog::Kind::Table &&
+        irs::utils::downCast<duckdb::CreateTableInfo>(info).query;
       return make(from_query ? "CREATE TABLE AS" : TagsOf(TypeOf(info)).create);
     }
     case StatementType::DROP_STATEMENT:
       return make(
-        TagsOf(irs::utils::downCast<duckdb::DropStatement>(statement).info.type).drop);
+        TagsOf(irs::utils::downCast<duckdb::DropStatement>(statement).info.type)
+          .drop);
     case StatementType::ALTER_STATEMENT:
-      return make(AlterTag(*irs::utils::downCast<duckdb::AlterStatement>(statement).info));
+      return make(AlterTag(
+        *irs::utils::downCast<duckdb::AlterStatement>(statement).info));
     case StatementType::TRANSACTION_STATEMENT:
-      switch (irs::utils::downCast<duckdb::TransactionStatement>(statement).info.type) {
+      switch (irs::utils::downCast<duckdb::TransactionStatement>(statement)
+                .info.type) {
         case duckdb::TransactionType::BEGIN_TRANSACTION:
           return make("BEGIN");
         case duckdb::TransactionType::COMMIT:

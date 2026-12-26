@@ -261,38 +261,46 @@ void LogicalOperatorVisitor::VisitExpression(
   std::unique_ptr<Expression> result;
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::BOUND_AGGREGATE:
-      result = VisitReplace(downCast<BoundAggregateExpression>(expr), expression);
+      result =
+        VisitReplace(downCast<BoundAggregateExpression>(expr), expression);
       break;
     case ExpressionClass::BOUND_CASE:
       result = VisitReplace(downCast<BoundCaseExpression>(expr), expression);
       break;
     case ExpressionClass::BOUND_COLUMN_REF:
-      result = VisitReplace(downCast<BoundColumnRefExpression>(expr), expression);
+      result =
+        VisitReplace(downCast<BoundColumnRefExpression>(expr), expression);
       break;
     case ExpressionClass::BOUND_CONJUNCTION:
       result =
         VisitReplace(downCast<BoundConjunctionExpression>(expr), expression);
       break;
     case ExpressionClass::BOUND_CONSTANT:
-      result = VisitReplace(downCast<BoundConstantExpression>(expr), expression);
+      result =
+        VisitReplace(downCast<BoundConstantExpression>(expr), expression);
       break;
     case ExpressionClass::BOUND_FUNCTION:
-      result = VisitReplace(downCast<BoundFunctionExpression>(expr), expression);
+      result =
+        VisitReplace(downCast<BoundFunctionExpression>(expr), expression);
       break;
     case ExpressionClass::BOUND_LAMBDA:
       result = VisitReplace(downCast<BoundLambdaExpression>(expr), expression);
       break;
     case ExpressionClass::BOUND_SUBQUERY:
-      result = VisitReplace(downCast<BoundSubqueryExpression>(expr), expression);
+      result =
+        VisitReplace(downCast<BoundSubqueryExpression>(expr), expression);
       break;
     case ExpressionClass::BOUND_OPERATOR:
-      result = VisitReplace(downCast<BoundOperatorExpression>(expr), expression);
+      result =
+        VisitReplace(downCast<BoundOperatorExpression>(expr), expression);
       break;
     case ExpressionClass::BOUND_PARAMETER:
-      result = VisitReplace(downCast<BoundParameterExpression>(expr), expression);
+      result =
+        VisitReplace(downCast<BoundParameterExpression>(expr), expression);
       break;
     case ExpressionClass::BOUND_REF:
-      result = VisitReplace(downCast<BoundReferenceExpression>(expr), expression);
+      result =
+        VisitReplace(downCast<BoundReferenceExpression>(expr), expression);
       break;
     case ExpressionClass::BOUND_DEFAULT:
       result = VisitReplace(downCast<BoundDefaultExpression>(expr), expression);

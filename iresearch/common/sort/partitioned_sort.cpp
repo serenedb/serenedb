@@ -323,7 +323,8 @@ const PartitionedSort::ChunkRows& PartitionedSort::GetHashGroups(
 SourceResultType PartitionedSort::MaterializeColumnData(
   ExecutionContext& execution, idx_t hash_bin,
   OperatorSourceInput& source) const {
-  auto& gsource = downCast<PartitionedSortGlobalSourceState>(source.global_state);
+  auto& gsource =
+    downCast<PartitionedSortGlobalSourceState>(source.global_state);
   auto& child_strategy = gsource.gsink.child_strategy;
 
   OperatorSourceInput child_source{*gsource.child_sources[hash_bin],
@@ -336,7 +337,8 @@ SourceResultType PartitionedSort::MaterializeColumnData(
 //===--------------------------------------------------------------------===//
 PartitionedSort::HashGroupPtr PartitionedSort::GetColumnData(
   idx_t hash_bin, OperatorSourceInput& source) const {
-  auto& gsource = downCast<PartitionedSortGlobalSourceState>(source.global_state);
+  auto& gsource =
+    downCast<PartitionedSortGlobalSourceState>(source.global_state);
   auto& child_strategy = gsource.gsink.child_strategy;
 
   OperatorSourceInput child_source{*gsource.child_sources[hash_bin],
@@ -350,7 +352,8 @@ PartitionedSort::HashGroupPtr PartitionedSort::GetColumnData(
 SourceResultType PartitionedSort::MaterializeSortedRun(
   ExecutionContext& context, idx_t hash_bin,
   OperatorSourceInput& source) const {
-  auto& gsource = downCast<PartitionedSortGlobalSourceState>(source.global_state);
+  auto& gsource =
+    downCast<PartitionedSortGlobalSourceState>(source.global_state);
 
   auto& child_strategy = gsource.gsink.child_strategy;
 
@@ -364,7 +367,8 @@ SourceResultType PartitionedSort::MaterializeSortedRun(
 //===--------------------------------------------------------------------===//
 PartitionedSort::SortedRunPtr PartitionedSort::GetSortedRun(
   ClientContext& client, idx_t hash_bin, OperatorSourceInput& source) const {
-  auto& gsource = downCast<PartitionedSortGlobalSourceState>(source.global_state);
+  auto& gsource =
+    downCast<PartitionedSortGlobalSourceState>(source.global_state);
   auto& child_strategy = gsource.gsink.child_strategy;
 
   OperatorSourceInput child_source{*gsource.child_sources[hash_bin],

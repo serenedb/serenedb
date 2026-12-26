@@ -168,8 +168,8 @@ struct ICUDateCount : public ICUDateFunc {
   static void Function(DataChunk& args, ExpressionState& state,
                        Vector& result) {
     D_ASSERT(args.ColumnCount() == 3);
-    const auto& info =
-      downCast<BindData>(*downCast<BoundFunctionExpression>(state.expr).BindInfo());
+    const auto& info = downCast<BindData>(
+      *downCast<BoundFunctionExpression>(state.expr).BindInfo());
     const auto* zone = info.zone.get();
     CalendarPtr calendar(info.calendar->Copy());
     DatePartReader parts;

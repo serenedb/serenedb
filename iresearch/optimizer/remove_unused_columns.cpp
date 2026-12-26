@@ -849,7 +849,8 @@ void RemoveUnusedColumns::PruneOperator(
       if (analyze || everything_referenced) {
         break;
       }
-      auto source_index = downCast<LogicalLookupJoin>(op).GetSource().table_index;
+      auto source_index =
+        downCast<LogicalLookupJoin>(op).GetSource().table_index;
       if (absl::c_any_of(column_references, [&](const auto& entry) {
             return entry.first.table_index == source_index;
           })) {

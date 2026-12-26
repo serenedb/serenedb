@@ -218,8 +218,7 @@ PEGTransformerFactory::TransformBaseExpression(
   bool prev_indirection_was_cast = false;
   for (auto& indirection_expr : *indirection_list) {
     if (indirection_expr->GetExpressionClass() == ExpressionClass::CAST) {
-      auto cast_expr =
-        downCast<CastExpression>(std::move(indirection_expr));
+      auto cast_expr = downCast<CastExpression>(std::move(indirection_expr));
       cast_expr->ChildMutable() = std::move(expr);
       expr = std::move(cast_expr);
       prev_indirection_was_cast = true;
@@ -281,8 +280,7 @@ PEGTransformerFactory::TransformBaseExpression(
       prev_indirection_was_cast = false;
     } else if (indirection_expr->GetExpressionClass() ==
                ExpressionClass::STAR) {
-      auto star_expr =
-        downCast<StarExpression>(std::move(indirection_expr));
+      auto star_expr = downCast<StarExpression>(std::move(indirection_expr));
       star_expr->ExpressionMutable() = std::move(expr);
       expr = std::move(star_expr);
       prev_indirection_was_cast = false;
@@ -727,8 +725,7 @@ PEGTransformerFactory::TransformArrayParensSelect(
   // push ORDER BY modifiers into the array_agg
   for (auto& modifier : subquery_expr->SubqueryMutable()->node->modifiers) {
     if (modifier->type == ResultModifierType::ORDER_MODIFIER) {
-      aggr->OrderByMutable() =
-        downCast<OrderModifier>(modifier->Copy());
+      aggr->OrderByMutable() = downCast<OrderModifier>(modifier->Copy());
       break;
     }
   }
@@ -958,16 +955,14 @@ static std::unique_ptr<ParsedExpression> ApplyIsTest(
   std::unique_ptr<ParsedExpression> expr,
   std::unique_ptr<ParsedExpression> is_expr) {
   if (is_expr->GetExpressionClass() == ExpressionClass::COMPARISON) {
-    auto compare_expr =
-      downCast<ComparisonExpression>(std::move(is_expr));
+    auto compare_expr = downCast<ComparisonExpression>(std::move(is_expr));
     compare_expr->LeftMutable() =
       std::make_unique<CastExpression>(LogicalType::BOOLEAN, std::move(expr));
     return std::move(compare_expr);
   }
   if (is_expr->GetExpressionClass() == ExpressionClass::OPERATOR &&
       is_expr->GetExpressionType() != ExpressionType::OPERATOR_NOT) {
-    auto operator_expr =
-      downCast<OperatorExpression>(std::move(is_expr));
+    auto operator_expr = downCast<OperatorExpression>(std::move(is_expr));
     operator_expr->GetChildrenMutable().insert(
       operator_expr->GetChildrenMutable().begin(), std::move(expr));
     return std::move(operator_expr);
@@ -977,7 +972,8 @@ static std::unique_ptr<ParsedExpression> ApplyIsTest(
       ? *downCast<OperatorExpression>(*is_expr).GetChildrenMutable()[0]
       : *is_expr;
   if (document.GetExpressionClass() == ExpressionClass::FUNCTION) {
-    auto& arguments = downCast<FunctionExpression>(document).GetArgumentsMutable();
+    auto& arguments =
+      downCast<FunctionExpression>(document).GetArgumentsMutable();
     arguments.insert(arguments.begin(), FunctionArgument(std::move(expr)));
     return is_expr;
   }
@@ -1385,7 +1381,8 @@ static std::unique_ptr<ParsedExpression> ApplyBetweenInLikeOperator(
       downCast<SubqueryExpression>(*result).GetChildMutable() = std::move(expr);
       break;
     default: {
-      auto& children = downCast<OperatorExpression>(*result).GetChildrenMutable();
+      auto& children =
+        downCast<OperatorExpression>(*result).GetChildrenMutable();
       children.insert(children.begin(), std::move(expr));
     }
   }
@@ -3011,8 +3008,7 @@ PEGTransformerFactory::TransformColumnsExpression(
   bool unpack = has_result;
   auto result = std::make_unique<StarExpression>();
   if (expression->GetExpressionType() == ExpressionType::STAR) {
-    auto star_expr =
-      downCast<StarExpression>(std::move(expression));
+    auto star_expr = downCast<StarExpression>(std::move(expression));
     if (star_expr->IsColumns()) {
       result->ExpressionMutable() = std::move(star_expr);
     } else {

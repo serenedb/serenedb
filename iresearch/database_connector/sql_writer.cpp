@@ -98,7 +98,8 @@ std::string SubjectOf(const SqlDialect& dialect, std::string_view column,
     case duckdb::ExpressionClass::BOUND_COLUMN_REF:
       return std::string{column};
     case duckdb::ExpressionClass::BOUND_FUNCTION: {
-      const auto& function = irs::utils::downCast<duckdb::BoundFunctionExpression>(expression);
+      const auto& function =
+        irs::utils::downCast<duckdb::BoundFunctionExpression>(expression);
       duckdb::idx_t field = 0;
       if (!duckdb::TryGetStructExtractChildIndex(function, field) ||
           function.GetChildren().empty()) {
@@ -240,10 +241,12 @@ class ConflictWriter {
     switch (expression.GetExpressionClass()) {
       case duckdb::ExpressionClass::CONSTANT:
         return Literal(
-          irs::utils::downCast<duckdb::ConstantExpression>(expression).GetLiteral());
+          irs::utils::downCast<duckdb::ConstantExpression>(expression)
+            .GetLiteral());
       case duckdb::ExpressionClass::COLUMN_REF:
         return Column(
-          irs::utils::downCast<duckdb::ColumnRefExpression>(expression).ColumnNames());
+          irs::utils::downCast<duckdb::ColumnRefExpression>(expression)
+            .ColumnNames());
       case duckdb::ExpressionClass::COMPARISON: {
         const auto& comparison =
           irs::utils::downCast<duckdb::ComparisonExpression>(expression);
@@ -266,9 +269,11 @@ class ConflictWriter {
                Text(")");
       }
       case duckdb::ExpressionClass::OPERATOR:
-        return Operator(irs::utils::downCast<duckdb::OperatorExpression>(expression));
+        return Operator(
+          irs::utils::downCast<duckdb::OperatorExpression>(expression));
       case duckdb::ExpressionClass::FUNCTION:
-        return Function(irs::utils::downCast<duckdb::FunctionExpression>(expression));
+        return Function(
+          irs::utils::downCast<duckdb::FunctionExpression>(expression));
       case duckdb::ExpressionClass::CASE:
         return Case(irs::utils::downCast<duckdb::CaseExpression>(expression));
       case duckdb::ExpressionClass::DEFAULT:
@@ -437,7 +442,8 @@ std::string AndNamed(const SqlDialect& dialect, std::string_view column,
 bool AppendFilter(const SqlDialect& dialect, std::string& out,
                   std::string_view column, const duckdb::Expression& filter) {
   if (duckdb::BoundComparisonExpression::IsComparison(filter)) {
-    const auto& comparison = irs::utils::downCast<duckdb::BoundFunctionExpression>(filter);
+    const auto& comparison =
+      irs::utils::downCast<duckdb::BoundFunctionExpression>(filter);
     const auto& left = duckdb::BoundComparisonExpression::Left(comparison);
     const auto& right = duckdb::BoundComparisonExpression::Right(comparison);
     const bool flipped =
@@ -449,7 +455,8 @@ bool AppendFilter(const SqlDialect& dialect, std::string& out,
     }
     const auto subject = SubjectOf(dialect, column, flipped ? right : left);
     const auto& value =
-      irs::utils::downCast<duckdb::BoundConstantExpression>(constant).GetValue();
+      irs::utils::downCast<duckdb::BoundConstantExpression>(constant)
+        .GetValue();
     const auto type = comparison.GetExpressionType();
     return !subject.empty() && HasLiteral(value.type()) &&
            AppendComparison(
@@ -462,11 +469,13 @@ bool AppendFilter(const SqlDialect& dialect, std::string& out,
   }
   switch (filter.GetExpressionClass()) {
     case duckdb::ExpressionClass::BOUND_CONJUNCTION:
-      return AppendAll(dialect, out, column,
-                       irs::utils::downCast<duckdb::BoundConjunctionExpression>(filter));
+      return AppendAll(
+        dialect, out, column,
+        irs::utils::downCast<duckdb::BoundConjunctionExpression>(filter));
     case duckdb::ExpressionClass::BOUND_OPERATOR: {
       const std::span children{
-        irs::utils::downCast<duckdb::BoundOperatorExpression>(filter).GetChildren()};
+        irs::utils::downCast<duckdb::BoundOperatorExpression>(filter)
+          .GetChildren()};
       if (children.empty()) {
         return false;
       }

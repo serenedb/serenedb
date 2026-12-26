@@ -1247,8 +1247,8 @@ void CreateSortKeyHelpers::CreateSortKeyWithValidity(
 
 static void CreateSortKeyFunction(DataChunk& args, ExpressionState& state,
                                   Vector& result) {
-  auto& bind_data = downCast<SortKeyBindData>(*downCast<BoundFunctionExpression>(state.expr)
-                      .BindInfo());
+  auto& bind_data = downCast<SortKeyBindData>(
+    *downCast<BoundFunctionExpression>(state.expr).BindInfo());
 
   // prepare the sort key data
   std::vector<std::unique_ptr<SortKeyVectorData>> sort_key_data;
@@ -1650,8 +1650,8 @@ void CreateSortKeyHelpers::DecodeSortKey(
 
 static void DecodeSortKeyFunction(DataChunk& args, ExpressionState& state,
                                   Vector& result) {
-  auto& bind_data = downCast<SortKeyBindData>(*downCast<BoundFunctionExpression>(state.expr)
-                      .BindInfo());
+  auto& bind_data = downCast<SortKeyBindData>(
+    *downCast<BoundFunctionExpression>(state.expr).BindInfo());
 
   const auto count = args.size();
   const auto& sort_key_vec = args.data[0];

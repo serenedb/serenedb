@@ -44,7 +44,8 @@ void FilterPartialIndexScan(duckdb::ClientContext& context,
   if (!IsSereneDBScan(get)) {
     return;
   }
-  const auto& relation = irs::utils::downCast<ScanBindData>(*get.bind_data).relation;
+  const auto& relation =
+    irs::utils::downCast<ScanBindData>(*get.bind_data).relation;
   if (relation.kind != ScanKind::TableIndex || !relation.index->predicate) {
     return;
   }
@@ -60,7 +61,9 @@ void FilterPartialIndexScan(duckdb::ClientContext& context,
     predicate, duckdb::ExpressionClass::BOUND_REF,
     [&](std::unique_ptr<duckdb::Expression>& reference) {
       const auto column =
-        positions[irs::utils::downCast<duckdb::BoundReferenceExpression>(*reference).Index()];
+        positions[irs::utils::downCast<duckdb::BoundReferenceExpression>(
+                    *reference)
+                    .Index()];
       auto projected = get.TryGetProjectionIndex(column);
       if (!projected.IsValid()) {
         projected = get.AddColumnId(column);

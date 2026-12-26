@@ -177,7 +177,8 @@ static void RegexpMatchesFunction(DataChunk& args, ExpressionState& state,
         return OP::Operation(CreateStringPiece(input), lstate.constant_pattern);
       });
   } else {
-    auto& cache = downCast<RegexPatternCacheState>(*ExecuteFunctionState::GetFunctionState(state))
+    auto& cache = downCast<RegexPatternCacheState>(
+                    *ExecuteFunctionState::GetFunctionState(state))
                     .cache;
     BinaryExecutor::Execute<string_t, string_t, bool>(
       strings, patterns, result,
@@ -422,7 +423,8 @@ static void RegexReplaceFunction(DataChunk& args, ExpressionState& state,
         return replace_row(input, lstate.constant_pattern, replace);
       });
   } else {
-    auto& cache = downCast<RegexPatternCacheState>(*ExecuteFunctionState::GetFunctionState(state))
+    auto& cache = downCast<RegexPatternCacheState>(
+                    *ExecuteFunctionState::GetFunctionState(state))
                     .cache;
     TernaryExecutor::Execute<string_t, string_t, string_t, string_t>(
       strings, patterns, replaces, result,
@@ -483,7 +485,8 @@ static void RegexExtractFunction(DataChunk& args, ExpressionState& state,
                                    info.no_match_returns_input);
       });
   } else {
-    auto& cache = downCast<RegexPatternCacheState>(*ExecuteFunctionState::GetFunctionState(state))
+    auto& cache = downCast<RegexPatternCacheState>(
+                    *ExecuteFunctionState::GetFunctionState(state))
                     .cache;
     BinaryExecutor::Execute<string_t, string_t, string_t>(
       strings, patterns, result,
@@ -527,7 +530,8 @@ static void RegexSubstringFunction(DataChunk& args, ExpressionState& state,
         return ExtractSubstring(input, lstate.constant_pattern);
       });
   } else {
-    auto& cache = downCast<RegexPatternCacheState>(*ExecuteFunctionState::GetFunctionState(state))
+    auto& cache = downCast<RegexPatternCacheState>(
+                    *ExecuteFunctionState::GetFunctionState(state))
                     .cache;
     BinaryExecutor::Execute<string_t, string_t, string_t>(
       strings, patterns, result,

@@ -1143,7 +1143,8 @@ static std::shared_ptr<DynamicFilterData> TryGetRootDynamicFilterData(
 static std::shared_ptr<DynamicFilterData> TryGetOptionalDynamicFilterData(
   const Expression& expr) {
   if (expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
-    for (auto& child : downCast<BoundConjunctionExpression>(expr).GetChildren()) {
+    for (auto& child :
+         downCast<BoundConjunctionExpression>(expr).GetChildren()) {
       auto filter_data = TryGetOptionalDynamicFilterData(*child);
       if (filter_data) {
         return filter_data;

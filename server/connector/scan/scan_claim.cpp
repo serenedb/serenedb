@@ -741,7 +741,8 @@ void BuildMultiColumnChecks(const ScanGlobalState& g,
   }
   const auto& bind = g.Bind();
   for (const auto& filter : g.pushed_filters->GetMultiColumnFilters()) {
-    const auto& expression = irs::utils::downCast<duckdb::ExpressionFilter>(*filter);
+    const auto& expression =
+      irs::utils::downCast<duckdb::ExpressionFilter>(*filter);
     MultiColumnCheck check{.filter = &expression};
     for (const auto projection : expression.column_indexes) {
       const auto proj = projection.GetIndex();

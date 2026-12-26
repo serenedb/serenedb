@@ -72,7 +72,8 @@ void FromCompound(BoolTarget parent, const FilterContext& ctx,
         return;
       }
       if (arg.GetExpressionClass() == duckdb::ExpressionClass::BOUND_FUNCTION) {
-        const auto& fn = irs::utils::downCast<duckdb::BoundFunctionExpression>(arg);
+        const auto& fn =
+          irs::utils::downCast<duckdb::BoundFunctionExpression>(arg);
         const auto& fn_name = fn.Function().GetName().GetIdentifierName();
         if (fn_name != "list_value" && fn_name != "array_value") {
           THROW_SQL_ERROR(

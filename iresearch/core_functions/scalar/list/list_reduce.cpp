@@ -460,8 +460,9 @@ void LambdaFunctions::ListReduceFunction(DataChunk& args,
   const bool lazy = state.root.executor->lazy_columns;
   if (lazy) {
     auto& bind_info = downCast<BoundFunctionExpression>(state.expr).BindInfo();
-    ExecuteArguments(args, state,
-                     downCast<ListLambdaBindData>(*bind_info).has_initial ? 3 : 2);
+    ExecuteArguments(
+      args, state,
+      downCast<ListLambdaBindData>(*bind_info).has_initial ? 3 : 2);
   }
   // Initializes the left slice from the list entries, active rows, the
   // expression executor and the input types
@@ -471,8 +472,8 @@ void LambdaFunctions::ListReduceFunction(DataChunk& args,
     return;
   }
 
-  auto& local_state =
-    downCast<ListReduceLocalState>(*ExecuteFunctionState::GetFunctionState(state));
+  auto& local_state = downCast<ListReduceLocalState>(
+    *ExecuteFunctionState::GetFunctionState(state));
   ReduceExecuteInfo execute_info(info, state.GetContext(),
                                  local_state.expr_executor);
   local_state.expr_executor.lazy_columns =

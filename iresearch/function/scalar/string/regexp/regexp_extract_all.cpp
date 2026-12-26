@@ -129,7 +129,8 @@ void RegexpExtractAll::Execute(DataChunk& args, ExpressionState& state,
   optional_ptr<re2::RE2> stored_re;
   if (!info.constant_pattern) {
     non_const_args = std::make_unique<RegexStringPieceArgs>();
-    cache = &downCast<RegexPatternCacheState>(*ExecuteFunctionState::GetFunctionState(state))
+    cache = &downCast<RegexPatternCacheState>(
+               *ExecuteFunctionState::GetFunctionState(state))
                .cache;
   }
 
@@ -156,7 +157,8 @@ void RegexpExtractAll::Execute(DataChunk& args, ExpressionState& state,
     }
     auto& re = GetPattern(info, state, stored_re);
     auto& groups = info.constant_pattern
-                     ? downCast<RegexLocalState>(*ExecuteFunctionState::GetFunctionState(state))
+                     ? downCast<RegexLocalState>(
+                         *ExecuteFunctionState::GetFunctionState(state))
                          .group_buffer
                      : *non_const_args;
     auto& string_val = string_entry.GetValue();

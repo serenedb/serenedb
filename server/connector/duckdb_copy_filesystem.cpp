@@ -162,7 +162,8 @@ std::unique_ptr<duckdb::FileHandle> SereneDBCopyFileSystem::OpenFile(
 
 int64_t SereneDBCopyFileSystem::Read(duckdb::FileHandle& handle, void* buffer,
                                      int64_t nr_bytes) {
-  return irs::utils::downCast<CopyInFileHandle>(handle).DoRead(buffer, nr_bytes);
+  return irs::utils::downCast<CopyInFileHandle>(handle).DoRead(buffer,
+                                                               nr_bytes);
 }
 
 void SereneDBCopyFileSystem::Read(duckdb::FileHandle& handle, void* buffer,

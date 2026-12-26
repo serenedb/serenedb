@@ -44,7 +44,7 @@ class IcebergAvroScanInfo : public TableFunctionInfo {
   const IcebergSnapshotScanInfo& snapshot_info;
 
  public:
-  template <typename T>
+  template<typename T>
   bool AllowsDownCast() const {
     return type == T::TYPE;
   }

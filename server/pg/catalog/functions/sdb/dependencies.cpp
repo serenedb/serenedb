@@ -233,8 +233,9 @@ class Dependencies final {
     input.scope = _scope;
     _state = _scan.function.init_global(context, input);
     if (_chunk.ColumnCount() == 0) {
-      _chunk.Initialize(
-        context, irs::utils::downCast<SystemTableInfo>(*_scan.function.function_info).types);
+      _chunk.Initialize(context, irs::utils::downCast<SystemTableInfo>(
+                                   *_scan.function.function_info)
+                                   .types);
     }
   }
 

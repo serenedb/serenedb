@@ -107,8 +107,8 @@ std::unique_ptr<duckdb::GlobalSourceState> TableWrite::GetGlobalSourceState(
   duckdb::ClientContext&) const {
   auto state = std::make_unique<TableWriteSourceState>();
   if (_return_chunk) {
-    irs::utils::downCast<TableWriteState>(*sink_state).written.returned->InitializeScan(
-      state->scan);
+    irs::utils::downCast<TableWriteState>(*sink_state)
+      .written.returned->InitializeScan(state->scan);
   }
   return state;
 }
@@ -119,7 +119,8 @@ duckdb::SourceResultType TableWrite::GetDataInternal(
   auto& written = irs::utils::downCast<TableWriteState>(*sink_state).written;
   if (_return_chunk) {
     written.returned->Scan(
-      irs::utils::downCast<TableWriteSourceState>(input.global_state).scan, chunk);
+      irs::utils::downCast<TableWriteSourceState>(input.global_state).scan,
+      chunk);
     return chunk.size() == 0 ? duckdb::SourceResultType::FINISHED
                              : duckdb::SourceResultType::HAVE_MORE_OUTPUT;
   }

@@ -339,8 +339,8 @@ struct Listing {
 
   static double Progress(ClientContext&, const FunctionData*,
                          const GlobalTableFunctionState* global_state) {
-    return downCast<State>(*global_state).progress.load(
-      std::memory_order_relaxed);
+    return downCast<State>(*global_state)
+      .progress.load(std::memory_order_relaxed);
   }
 };
 

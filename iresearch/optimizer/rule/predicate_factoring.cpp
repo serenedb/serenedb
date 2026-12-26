@@ -106,8 +106,8 @@ static void ExtractDisjunctedPredicates(
     binding_map) {
   if (expression.GetExpressionClass() == ExpressionClass::BOUND_CONJUNCTION &&
       expression.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
-    ExtractConjunctedPredicates(downCast<BoundConjunctionExpression>(expression),
-                                binding_map);
+    ExtractConjunctedPredicates(
+      downCast<BoundConjunctionExpression>(expression), binding_map);
   } else {
     ColumnBinding single_binding;
     if (GetSingleColumnBinding(expression, single_binding)) {

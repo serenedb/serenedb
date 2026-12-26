@@ -420,7 +420,8 @@ std::optional<std::string> TextConstant(const duckdb::Expression& expr) {
   if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
     return std::nullopt;
   }
-  const auto& value = irs::utils::downCast<duckdb::BoundConstantExpression>(expr).GetValue();
+  const auto& value =
+    irs::utils::downCast<duckdb::BoundConstantExpression>(expr).GetValue();
   if (value.IsNull() || value.type().id() != duckdb::LogicalTypeId::VARCHAR) {
     return std::nullopt;
   }
@@ -431,7 +432,8 @@ bool IsPath(const duckdb::LogicalGet& get, const duckdb::Expression& expr) {
   if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_COLUMN_REF) {
     return false;
   }
-  const auto& binding = irs::utils::downCast<duckdb::BoundColumnRefExpression>(expr).Binding();
+  const auto& binding =
+    irs::utils::downCast<duckdb::BoundColumnRefExpression>(expr).Binding();
   const auto& ids = get.GetColumnIds();
   if (binding.table_index != get.table_index ||
       binding.column_index >= ids.size()) {
@@ -447,7 +449,8 @@ std::optional<std::vector<std::string>> EqualPaths(
       expr.GetExpressionType() != duckdb::ExpressionType::COMPARE_EQUAL) {
     return std::nullopt;
   }
-  const auto& comparison = irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
+  const auto& comparison =
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
   const auto& left = duckdb::BoundComparisonExpression::Left(comparison);
   const auto& right = duckdb::BoundComparisonExpression::Right(comparison);
   const auto value = IsPath(get, left)    ? TextConstant(right)
@@ -486,7 +489,8 @@ std::optional<std::string> PathPrefix(const duckdb::LogicalGet& get,
   if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_FUNCTION) {
     return std::nullopt;
   }
-  const auto& function = irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
+  const auto& function =
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
   const auto& name = function.Function().GetName().GetIdentifierName();
   const auto& children = function.GetChildren();
   if ((name != "prefix" && name != "starts_with") || children.size() != 2 ||

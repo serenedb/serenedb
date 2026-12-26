@@ -10,7 +10,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/utils/down_cast.hpp"
 
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/utils/down_cast.hpp"

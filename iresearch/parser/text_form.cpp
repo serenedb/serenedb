@@ -57,8 +57,9 @@ ExpressionType TypeOf(const ParsedExpression& expression) {
   if (expression.GetExpressionClass() != ExpressionClass::WINDOW) {
     return expression.GetExpressionType();
   }
-  const auto* function = Builtins::Get().Find(
-    Kind::WindowFunction, downCast<WindowExpression>(expression).FunctionName());
+  const auto* function =
+    Builtins::Get().Find(Kind::WindowFunction,
+                         downCast<WindowExpression>(expression).FunctionName());
   return function ? function->As<catalog::WindowFunctionDefinition>()
                       .functions.functions.front()
                       ->window_enum

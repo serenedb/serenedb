@@ -71,7 +71,8 @@ IcebergTransform IcebergTransform::FromExpression(
   auto expr_type = expr.GetExpressionType();
   switch (expr_type) {
     case ExpressionType::COLUMN_REF: {
-      const auto path = PathInSchema(schema, downCast<ColumnRefExpression>(expr));
+      const auto path =
+        PathInSchema(schema, downCast<ColumnRefExpression>(expr));
       auto column_lookup = schema.GetFromPath(path, nullptr);
       if (!column_lookup) {
         auto column_name = absl::StrJoin(path, ".", IdentifierNameFormatter());

@@ -604,7 +604,8 @@ void TableBuilder::SetSort(std::span<const ParsedSortKey> sort) {
                       ERR_MSG("SORTED BY takes column names, not \"",
                               expression.ToString(), "\""));
     }
-    const auto& name = downCast<ColumnRefExpression>(expression).GetColumnName();
+    const auto& name =
+      downCast<ColumnRefExpression>(expression).GetColumnName();
     const auto& column = RequireColumn(*_definition, name);
     if (column.IsGenerated()) {
       THROW_SQL_ERROR(

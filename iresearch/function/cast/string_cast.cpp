@@ -184,7 +184,8 @@ static idx_t CountListParts(const string_t& input,
   if (CUSTOM_DELIMITER) {
     return VectorStringToList::CountPartsList(
       input,
-      downCast<StringToListBoundCastData>(*parameters.cast_data).array_delimiter,
+      downCast<StringToListBoundCastData>(*parameters.cast_data)
+        .array_delimiter,
       parameters);
   }
   return VectorStringToList::CountPartsList(input, parameters);
@@ -197,7 +198,8 @@ static bool SplitListParts(const string_t& input, string_t* child_data,
   if (CUSTOM_DELIMITER) {
     return VectorStringToList::SplitStringList(
       input,
-      downCast<StringToListBoundCastData>(*parameters.cast_data).array_delimiter,
+      downCast<StringToListBoundCastData>(*parameters.cast_data)
+        .array_delimiter,
       child_data, child_start, child, parameters);
   }
   return VectorStringToList::SplitStringList(input, child_data, child_start,
@@ -641,8 +643,9 @@ BoundCastInfo DefaultCasts::StringToListCast(BindCastInput& input,
     input.GetCastFunction(LogicalType::VARCHAR, ListType::GetChildType(target));
   if (child_cast.UsesFunction(
         &StringToNestedTypeCast<VectorStringToDelimitedList>)) {
-    array_delimiter = downCast<StringToListBoundCastData>(*child_cast.GetCastData())
-                        .array_delimiter;
+    array_delimiter =
+      downCast<StringToListBoundCastData>(*child_cast.GetCastData())
+        .array_delimiter;
   }
   if (array_delimiter == ',') {
     return BoundCastInfo(

@@ -54,7 +54,8 @@ struct GeoCheckState final : duckdb::FunctionLocalState {
 
 void CheckGeo(duckdb::DataChunk& args, duckdb::ExpressionState& state,
               duckdb::Vector& result) {
-  auto& local = irs::utils::downCast<GeoCheckState>(*duckdb::ExecuteFunctionState::GetFunctionState(state));
+  auto& local = irs::utils::downCast<GeoCheckState>(
+    *duckdb::ExecuteFunctionState::GetFunctionState(state));
   std::visit(
     [&](const auto& parser, const auto& acceptor) {
       duckdb::UnaryExecutor::Execute<duckdb::string_t, bool>(

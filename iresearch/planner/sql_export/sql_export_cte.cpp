@@ -66,9 +66,9 @@ LogicalPlanSQLExportResult LogicalMaterializedCTE::ToSQL(
   }
   if (producer.GetValue().relation.query->type ==
       QueryNodeType::RECURSIVE_CTE_NODE) {
-    for (auto& key : downCast<RecursiveCTENode>(*producer.GetValue()
-                       .relation.query)
-                       .key_targets) {
+    for (auto& key :
+         downCast<RecursiveCTENode>(*producer.GetValue().relation.query)
+           .key_targets) {
       info->key_targets.push_back(key->Copy());
     }
   }
@@ -292,7 +292,8 @@ LogicalPlanSQLExportResult LogicalRecursiveCTE::ToSQL(
     return recursive;
   }
   auto info = std::make_unique<CommonTableExpressionInfo>();
-  info->aliases = downCast<RecursiveCTENode>(*recursive.GetValue().query).aliases;
+  info->aliases =
+    downCast<RecursiveCTENode>(*recursive.GetValue().query).aliases;
   for (auto& key :
        downCast<RecursiveCTENode>(*recursive.GetValue().query).key_targets) {
     info->key_targets.push_back(key->Copy());

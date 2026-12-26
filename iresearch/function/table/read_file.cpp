@@ -429,8 +429,8 @@ void ReadFileReopen(ClientContext&, TableFunctionInput& input) {
 }
 
 bool ReadFileClaim(ClientContext&, TableFunctionInput& input) {
-  return !downCast<ReadFileGlobalState>(*input.global_state).claimed.exchange(
-    true, std::memory_order_relaxed);
+  return !downCast<ReadFileGlobalState>(*input.global_state)
+            .claimed.exchange(true, std::memory_order_relaxed);
 }
 
 bool ReadFileReadsAhead(optional_ptr<const FunctionData> bind_data) {
@@ -506,8 +506,8 @@ void ReadFileLookup(ClientContext& context, TableFunctionInput& input,
   OpenedFile opened;
   AllocatedData content;
   if (!EmitRow(context, state, opened,
-               downCast<ReadFileLocalState>(*input.local_state).filters, content,
-               output)) {
+               downCast<ReadFileLocalState>(*input.local_state).filters,
+               content, output)) {
     return;
   }
   input.pk_survivors[0] = NumericCast<idx_t>(row - input.pk_lookups.begin());

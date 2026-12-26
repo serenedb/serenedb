@@ -59,7 +59,8 @@ void BoundSetting(DataChunk& args, ExpressionState& state, Vector& result) {
 
 void SettingOfRow(DataChunk& args, ExpressionState& state, Vector& result) {
   auto& context = state.GetContext();
-  const auto* scope = downCast<BoundFunctionExpression>(state.expr).Scope().get();
+  const auto* scope =
+    downCast<BoundFunctionExpression>(state.expr).Scope().get();
   auto writer = FlatVector::Writer<string_t>(result, args.size());
   for (const auto name : args.data[0].Values<string_t>()) {
     if (!name.IsValid()) {

@@ -7828,7 +7828,8 @@ TEST(DeferredCheckTest, wildcard_check_copies_and_compares) {
   ASSERT_NE(nullptr, wildcard->options().matcher);
   const auto check =
     sdb::connector::MakeWildcardCheck(*wildcard, 1, duckdb::LogicalType::BLOB);
-  const auto& original = irs::utils::downCast<duckdb::ExpressionFilter>(*check.check);
+  const auto& original =
+    irs::utils::downCast<duckdb::ExpressionFilter>(*check.check);
   const auto copy = original.Copy();
   EXPECT_TRUE(copy->Equals(original));
 }

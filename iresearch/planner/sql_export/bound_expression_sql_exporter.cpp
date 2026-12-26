@@ -204,22 +204,28 @@ BoundExpressionSQLExportResult BoundExpressionSQLExportState::ExportInternal(
   StackDepth::Check();
   switch (expression.GetExpressionClass()) {
     case ExpressionClass::BOUND_CONSTANT:
-      return ExportConstant(downCast<BoundConstantExpression>(expression), path);
+      return ExportConstant(downCast<BoundConstantExpression>(expression),
+                            path);
     case ExpressionClass::BOUND_COLUMN_REF:
-      return ExportColumnRef(downCast<BoundColumnRefExpression>(expression), path);
+      return ExportColumnRef(downCast<BoundColumnRefExpression>(expression),
+                             path);
     case ExpressionClass::BOUND_REF:
-      return ExportReference(downCast<BoundReferenceExpression>(expression), path);
+      return ExportReference(downCast<BoundReferenceExpression>(expression),
+                             path);
     case ExpressionClass::BOUND_FUNCTION:
-      return ExportFunction(downCast<BoundFunctionExpression>(expression), path);
+      return ExportFunction(downCast<BoundFunctionExpression>(expression),
+                            path);
     case ExpressionClass::BOUND_CONJUNCTION:
       return ExportConjunction(downCast<BoundConjunctionExpression>(expression),
                                path);
     case ExpressionClass::BOUND_CASE:
       return ExportCase(downCast<BoundCaseExpression>(expression), path);
     case ExpressionClass::BOUND_OPERATOR:
-      return ExportOperator(downCast<BoundOperatorExpression>(expression), path);
+      return ExportOperator(downCast<BoundOperatorExpression>(expression),
+                            path);
     case ExpressionClass::BOUND_AGGREGATE:
-      return ExportAggregate(downCast<BoundAggregateExpression>(expression), path);
+      return ExportAggregate(downCast<BoundAggregateExpression>(expression),
+                             path);
     case ExpressionClass::BOUND_DEFAULT:
     case ExpressionClass::BOUND_PARAMETER:
     case ExpressionClass::BOUND_SUBQUERY:

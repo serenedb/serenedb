@@ -150,7 +150,8 @@ SourceResultType PhysicalReservoirSample::GetDataInternal(
   if (state.total_rows == 0) {
     auto remaining =
       options->is_percentage
-        ? downCast<ReservoirSamplePercentage>(*sink.sample).GetActiveSampleCount()
+        ? downCast<ReservoirSamplePercentage>(*sink.sample)
+            .GetActiveSampleCount()
         : downCast<ReservoirSample>(*sink.sample).GetActiveSampleCount();
     state.total_rows = sample_chunk->size() + remaining;
   }

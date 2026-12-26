@@ -475,11 +475,12 @@ TEST(PegGrammarTest, TransformHasToFitItsRule) {
             "No transform is registered for rule 'Words'");
   Match match{without_transform, "a b"};
   duckdb::PEGTransformer transformer{options, match.iterator.Tokens()};
-  EXPECT_EQ(ErrorOf([&] {
-              transformer.Transform<bool>(
-                irs::utils::downCast<ListParseResult>(*match.result).GetChild(1));
-            }),
-            "No transform is registered for rule ''");
+  EXPECT_EQ(
+    ErrorOf([&] {
+      transformer.Transform<bool>(
+        irs::utils::downCast<ListParseResult>(*match.result).GetChild(1));
+    }),
+    "No transform is registered for rule ''");
 
   auto grammar = SmallGrammar(kRules);
   grammar.SetTransform(

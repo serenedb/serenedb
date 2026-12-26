@@ -435,7 +435,8 @@ class AliasResolver {
       ExpressionSlot slot;
       for (idx_t depth = 0; depth < MAX_DEPTH; depth++) {
         if (node.get().type != LogicalOperatorType::LOGICAL_PROJECTION ||
-            column >= downCast<LogicalProjection>(node.get()).expressions.size()) {
+            column >=
+              downCast<LogicalProjection>(node.get()).expressions.size()) {
           slot = nullptr;
           break;
         }
@@ -448,7 +449,8 @@ class AliasResolver {
               LogicalOperatorType::LOGICAL_PROJECTION) {
           break;
         }
-        const auto& inner = downCast<BoundColumnRefExpression>(**slot).Binding();
+        const auto& inner =
+          downCast<BoundColumnRefExpression>(**slot).Binding();
         if (inner.table_index !=
             downCast<LogicalProjection>(*projection.children[0]).table_index) {
           break;

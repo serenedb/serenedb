@@ -637,7 +637,8 @@ std::optional<std::string> RenderTSQueryExpression(
       return RenderConstant(
         irs::utils::downCast<duckdb::BoundConstantExpression>(expr).GetValue());
     case duckdb::ExpressionClass::BOUND_FUNCTION: {
-      const auto& func = irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
+      const auto& func =
+        irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
       if (duckdb::BoundCastExpression::IsCast(func)) {
         if (IsTSQueryishType(func.GetReturnType()) ||
             IsTSQueryishType(

@@ -198,8 +198,8 @@ double ReadSingleAvroFileProgress(
   if (!global_state) {
     return 0;
   }
-  return 100.0 *
-         downCast<ReadSingleAvroFileGlobalState>(*global_state).global->Progress();
+  return 100.0 * downCast<ReadSingleAvroFileGlobalState>(*global_state)
+                   .global->Progress();
 }
 
 void ReadSingleAvroFileLookup(ClientContext& context, TableFunctionInput& input,

@@ -50,7 +50,8 @@ const duckdb::Value* TryGetConstantValue(const duckdb::Expression& expr) {
   if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
     return nullptr;
   }
-  return &irs::utils::downCast<duckdb::BoundConstantExpression>(expr).GetValue();
+  return &irs::utils::downCast<duckdb::BoundConstantExpression>(expr)
+            .GetValue();
 }
 
 std::optional<irs::ScorerOptions> ExtractScorer(
@@ -251,7 +252,8 @@ irs::ScorerOptions ParseScorerExpression(duckdb::ClientContext* context,
           ERR_MSG("'", what, "' scorer args must be constants: '", input, "'"),
           ERR_HINT("Use e.g. 'tfidf()' or 'bm25(1.2, 0.75)'"));
       }
-      values.push_back(irs::utils::downCast<ConstantExpression>(expr).GetLiteral().ToValue());
+      values.push_back(
+        irs::utils::downCast<ConstantExpression>(expr).GetLiteral().ToValue());
     }
     std::vector<const Value*> literals;
     literals.reserve(values.size());

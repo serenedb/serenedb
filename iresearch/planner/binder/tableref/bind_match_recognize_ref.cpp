@@ -78,8 +78,9 @@ static std::unique_ptr<MatchRecognizePattern> BuildPattern(
       // a leaf carries an index into the symbols rather than the name
       auto result = std::make_unique<MatchRecognizePattern>(
         MatchRecognizePatternType::SYMBOL);
-      auto entry = symbol_index.find(
-        downCast<ColumnRefExpression>(expr).GetColumnName().GetIdentifierName());
+      auto entry = symbol_index.find(downCast<ColumnRefExpression>(expr)
+                                       .GetColumnName()
+                                       .GetIdentifierName());
       if (entry == symbol_index.end()) {
         throw InternalException(
           "MATCH_RECOGNIZE pattern symbol %s has no condition",
@@ -758,7 +759,8 @@ static MatchRecognizeReportedNames CollectReportedNames(
     if (expr.GetExpressionType() != ExpressionType::COLUMN_REF) {
       return {};
     }
-    return input_columns.Find(downCast<ColumnRefExpression>(expr).GetColumnName());
+    return input_columns.Find(
+      downCast<ColumnRefExpression>(expr).GetColumnName());
   };
   for (auto& expr : config.partition_expressions) {
     const auto column =

@@ -38,7 +38,8 @@ struct ListSearchState : public FunctionLocalState {
   }
 
   static ListSearchState& Get(ExpressionState& state) {
-    return downCast<ListSearchState>(*ExecuteFunctionState::GetFunctionState(state));
+    return downCast<ListSearchState>(
+      *ExecuteFunctionState::GetFunctionState(state));
   }
 
   bool UseMap(const Vector& list_vec, const PhysicalType type,

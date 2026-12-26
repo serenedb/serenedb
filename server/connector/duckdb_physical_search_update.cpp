@@ -93,8 +93,9 @@ SereneDBSearchUpdate::SereneDBSearchUpdate(duckdb::PhysicalPlan& plan,
   }
   for (size_t i = 0; i != update.columns.size(); ++i) {
     const auto index = update.columns[i].index;
-    const auto input =
-      irs::utils::downCast<duckdb::BoundReferenceExpression>(*update.expressions[i]).Index();
+    const auto input = irs::utils::downCast<duckdb::BoundReferenceExpression>(
+                         *update.expressions[i])
+                         .Index();
     if (_patch && i < update.update_column_count) {
       const auto& column = *columns[index];
       _patched.emplace_back(column.storage, column.type, input, column.name);
@@ -165,8 +166,10 @@ std::unique_ptr<duckdb::LocalSinkState> SereneDBSearchUpdate::GetLocalSinkState(
 duckdb::SinkResultType SereneDBSearchUpdate::Sink(
   duckdb::ExecutionContext& context, duckdb::DataChunk& chunk,
   duckdb::OperatorSinkInput& input) const {
-  auto& gstate = irs::utils::downCast<SearchUpdateGlobalState>(input.global_state);
-  auto& lstate = irs::utils::downCast<SearchUpdateLocalState>(input.local_state);
+  auto& gstate =
+    irs::utils::downCast<SearchUpdateGlobalState>(input.global_state);
+  auto& lstate =
+    irs::utils::downCast<SearchUpdateLocalState>(input.local_state);
   if (!gstate.removed.Register(chunk, _row_id)) {
     return duckdb::SinkResultType::NEED_MORE_INPUT;
   }
@@ -230,8 +233,10 @@ duckdb::SinkResultType SereneDBSearchUpdate::Sink(
 duckdb::SinkCombineResultType SereneDBSearchUpdate::Combine(
   duckdb::ExecutionContext& context,
   duckdb::OperatorSinkCombineInput& input) const {
-  auto& gstate = irs::utils::downCast<SearchUpdateGlobalState>(input.global_state);
-  auto& lstate = irs::utils::downCast<SearchUpdateLocalState>(input.local_state);
+  auto& gstate =
+    irs::utils::downCast<SearchUpdateGlobalState>(input.global_state);
+  auto& lstate =
+    irs::utils::downCast<SearchUpdateLocalState>(input.local_state);
   if (lstate.patches && !lstate.patches->Empty()) {
     context.client.Transaction().Writes().AddPatches(
       gstate.table.store, std::move(*lstate.patches).Finish());
@@ -246,7 +251,8 @@ duckdb::SinkCombineResultType SereneDBSearchUpdate::Combine(
 duckdb::SinkFinalizeType SereneDBSearchUpdate::Finalize(
   duckdb::Pipeline&, duckdb::Event&, duckdb::ClientContext& context,
   duckdb::OperatorSinkFinalizeInput& input) const {
-  auto& gstate = irs::utils::downCast<SearchUpdateGlobalState>(input.global_state);
+  auto& gstate =
+    irs::utils::downCast<SearchUpdateGlobalState>(input.global_state);
   auto& writes = context.Transaction().Writes();
   FinishSearchSink(context, gstate.table);
   if (!_patch) {

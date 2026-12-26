@@ -358,7 +358,8 @@ WindowGlobalSinkState::WindowGlobalSinkState(const PhysicalWindow& op,
       break;
     }
     collected_ids.emplace_back(
-      sort_strategy->scan_ids[downCast<BoundReferenceExpression>(*expr).Index()]);
+      sort_strategy
+        ->scan_ids[downCast<BoundReferenceExpression>(*expr).Index()]);
   }
 }
 

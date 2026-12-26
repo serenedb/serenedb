@@ -36,7 +36,8 @@ void ExpressionDepthCheck::Verify(const ParsedExpression& expression,
     expression,
     [&](const ParsedExpression& child) { Verify(child, depth + 1); });
   if (expression.GetExpressionClass() == ExpressionClass::SUBQUERY) {
-    Verify(*downCast<SubqueryExpression>(expression).Subquery()->node, depth + 1);
+    Verify(*downCast<SubqueryExpression>(expression).Subquery()->node,
+           depth + 1);
   }
 }
 

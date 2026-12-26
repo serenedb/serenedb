@@ -763,7 +763,8 @@ class NestedLoopJoinLocalScanState : public LocalSourceState {
 
 ProgressData PhysicalNestedLoopJoin::GetProgress(
   ClientContext& context, GlobalSourceState& gstate) const {
-  return downCast<NestedLoopJoinGlobalScanState>(gstate).scan_state.GetProgress();
+  return downCast<NestedLoopJoinGlobalScanState>(gstate)
+    .scan_state.GetProgress();
 }
 
 std::unique_ptr<GlobalSourceState> PhysicalNestedLoopJoin::GetGlobalSourceState(

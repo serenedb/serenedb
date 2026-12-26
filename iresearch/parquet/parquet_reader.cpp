@@ -1678,7 +1678,8 @@ static bool TryGetNestedBloomFilterLeaf(
   // Handle MAP value extraction.
   if (leaf_reader->Type().id() == LogicalTypeId::MAP &&
       function.Function().GetName() == "map_extract_value") {
-    auto& entry_reader = downCast<ListColumnReader>(*leaf_reader).GetChildReader();
+    auto& entry_reader =
+      downCast<ListColumnReader>(*leaf_reader).GetChildReader();
     if (!StructType::IsStruct(entry_reader.Type())) {
       return false;
     }

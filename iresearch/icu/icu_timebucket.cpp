@@ -418,8 +418,8 @@ struct ICUTimeBucket : public ICUDateFunc {
 
     auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
     auto& info = downCast<BindData>(*func_expr.BindInfo());
-    auto& cache =
-      downCast<CalendarCacheState>(*ExecuteFunctionState::GetFunctionState(state));
+    auto& cache = downCast<CalendarCacheState>(
+      *ExecuteFunctionState::GetFunctionState(state));
     const auto& bucket_width_arg = args.data[0];
     const auto& ts_arg = args.data[1];
     if (ICUTimeBucketFast::TryBinary(args, result)) {
@@ -489,8 +489,8 @@ struct ICUTimeBucket : public ICUDateFunc {
 
     auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
     auto& info = downCast<BindData>(*func_expr.BindInfo());
-    auto& cache =
-      downCast<CalendarCacheState>(*ExecuteFunctionState::GetFunctionState(state));
+    auto& cache = downCast<CalendarCacheState>(
+      *ExecuteFunctionState::GetFunctionState(state));
     const auto& bucket_width_arg = args.data[0];
     const auto& ts_arg = args.data[1];
     const auto& offset_arg = args.data[2];
@@ -568,8 +568,8 @@ struct ICUTimeBucket : public ICUDateFunc {
 
     auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
     auto& info = downCast<BindData>(*func_expr.BindInfo());
-    auto& cache =
-      downCast<CalendarCacheState>(*ExecuteFunctionState::GetFunctionState(state));
+    auto& cache = downCast<CalendarCacheState>(
+      *ExecuteFunctionState::GetFunctionState(state));
     const auto& bucket_width_arg = args.data[0];
     const auto& ts_arg = args.data[1];
     const auto& origin_arg = args.data[2];
@@ -656,8 +656,8 @@ struct ICUTimeBucket : public ICUDateFunc {
 
     auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
     auto& info = downCast<BindData>(*func_expr.BindInfo());
-    auto& cache =
-      downCast<CalendarCacheState>(*ExecuteFunctionState::GetFunctionState(state));
+    auto& cache = downCast<CalendarCacheState>(
+      *ExecuteFunctionState::GetFunctionState(state));
     const auto& bucket_width_arg = args.data[0];
     const auto& ts_arg = args.data[1];
     const auto& tz_arg = args.data[2];
@@ -745,8 +745,8 @@ struct ICUTimeBucket : public ICUDateFunc {
 
     auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
     auto& info = downCast<BindData>(*func_expr.BindInfo());
-    auto& cache =
-      downCast<CalendarCacheState>(*ExecuteFunctionState::GetFunctionState(state));
+    auto& cache = downCast<CalendarCacheState>(
+      *ExecuteFunctionState::GetFunctionState(state));
     if (ICUTimeBucketFast::TryTimeZoneOrigin(args, result)) {
       return;
     }

@@ -278,8 +278,9 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalCTERef& op) {
   auto planning_entry = recursive_cte_planning.find(op.cte_index);
   if (op.is_recurring && planning_entry != recursive_cte_planning.end() &&
       planning_entry->second.using_key) {
-    auto& state_scan = downCast<PhysicalRecursiveCTEStateScan>(Make<PhysicalRecursiveCTEStateScan>(
-                         op.chunk_types, op.estimated_cardinality, op.cte_index));
+    auto& state_scan = downCast<PhysicalRecursiveCTEStateScan>(
+      Make<PhysicalRecursiveCTEStateScan>(
+        op.chunk_types, op.estimated_cardinality, op.cte_index));
     state_scan.distinct_idx = planning_entry->second.distinct_indices;
     state_scan.payload_idx = planning_entry->second.payload_indices;
     state_scan.hash_key_types = planning_entry->second.hash_key_types;

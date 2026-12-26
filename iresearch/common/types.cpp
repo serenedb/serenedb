@@ -196,7 +196,8 @@ static bool TryGetPhysicalType(LogicalTypeId id, const LogicalTypeInfo& info,
       if (info.type != LogicalTypeInfoType::ENUM_TYPE_INFO) {
         break;
       }
-      result = EnumTypeInfo::DictType(downCast<EnumTypeInfo>(info).GetDictSize());
+      result =
+        EnumTypeInfo::DictType(downCast<EnumTypeInfo>(info).GetDictSize());
       return true;
     default:
       break;
@@ -1972,7 +1973,8 @@ LogicalType LogicalType::ENUM(const Vector& ordered_data, idx_t size) {
 
 const std::string EnumType::GetValue(const Value& val) {
   auto& info = val.type().GetTypeInfo();
-  auto& values_insert_order = downCast<EnumTypeInfo>(info).GetValuesInsertOrder();
+  auto& values_insert_order =
+    downCast<EnumTypeInfo>(info).GetValuesInsertOrder();
   return StringValue::Get(
     values_insert_order.GetValue(val.GetValue<uint32_t>()));
 }

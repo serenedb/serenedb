@@ -418,7 +418,8 @@ static void CollectMarkerReferences(
                                  simple_filter_markers.end());
   }
   if (op.type == LogicalOperatorType::LOGICAL_PROJECTION) {
-    AddProjectionMarkerBindings(downCast<LogicalProjection>(op), marker_bindings);
+    AddProjectionMarkerBindings(downCast<LogicalProjection>(op),
+                                marker_bindings);
   }
 }
 
@@ -892,7 +893,8 @@ static bool FindAndReplaceBindings(
       return false;
     }
 
-    auto& colref = downCast<BoundColumnRefExpression>(*expressions[current_idx]);
+    auto& colref =
+      downCast<BoundColumnRefExpression>(*expressions[current_idx]);
     binding = colref.Binding();
   }
   return true;

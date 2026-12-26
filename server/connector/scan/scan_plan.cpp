@@ -94,7 +94,8 @@ std::unique_ptr<duckdb::TableFilter> MakeNotNullReplacement(
     filter, "MakeNotNullReplacement");
   if (expr_filter.expr->GetExpressionType() ==
       duckdb::ExpressionType::BOUND_FUNCTION) {
-    auto& func = irs::utils::downCast<duckdb::BoundFunctionExpression>(*expr_filter.expr);
+    auto& func =
+      irs::utils::downCast<duckdb::BoundFunctionExpression>(*expr_filter.expr);
     if (duckdb::ConstantOrNull::IsConstantOrNull(
           func, duckdb::Value::BOOLEAN(true))) {
       for (auto child = ++func.GetChildren().begin();
@@ -121,7 +122,8 @@ std::unique_ptr<duckdb::Expression> EvaluateDynamicFilters(
     auto result = std::make_unique<duckdb::BoundConjunctionExpression>(
       duckdb::ExpressionType::CONJUNCTION_AND);
     for (const auto& child :
-         irs::utils::downCast<duckdb::BoundConjunctionExpression>(expr).GetChildren()) {
+         irs::utils::downCast<duckdb::BoundConjunctionExpression>(expr)
+           .GetChildren()) {
       result->GetChildrenMutable().push_back(EvaluateDynamicFilters(*child));
     }
     return result;
@@ -409,7 +411,8 @@ float StaticScoreFloor(const duckdb::Expression& expr, bool& exact) {
     float floor = kNone;
     bool all_exact = true;
     for (const auto& child :
-         irs::utils::downCast<duckdb::BoundConjunctionExpression>(expr).GetChildren()) {
+         irs::utils::downCast<duckdb::BoundConjunctionExpression>(expr)
+           .GetChildren()) {
       bool child_exact = false;
       floor = std::max(floor, StaticScoreFloor(*child, child_exact));
       all_exact &= child_exact;
@@ -445,7 +448,8 @@ float StaticScoreFloor(const duckdb::Expression& expr, bool& exact) {
       cst->GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
     return kNone;
   }
-  const auto& val = irs::utils::downCast<duckdb::BoundConstantExpression>(*cst).GetValue();
+  const auto& val =
+    irs::utils::downCast<duckdb::BoundConstantExpression>(*cst).GetValue();
   if (val.IsNull() || !val.type().IsNumeric()) {
     return kNone;
   }

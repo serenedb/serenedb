@@ -53,7 +53,8 @@ DistinctAggregateState::DistinctAggregateState(
 
   idx_t aggregate_count = data.info.aggregates.size();
   for (idx_t i = 0; i < aggregate_count; i++) {
-    auto& aggregate = downCast<BoundAggregateExpression>(*data.info.aggregates[i]);
+    auto& aggregate =
+      downCast<BoundAggregateExpression>(*data.info.aggregates[i]);
 
     // Initialize the child executor and get the payload types for every
     // aggregate

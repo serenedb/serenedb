@@ -381,8 +381,8 @@ void CountPartsFunction(DataChunk& args, ExpressionState&, Vector& result) {
 template<typename Counter, typename T>
 void CountZonedPartsFunction(DataChunk& args, ExpressionState& state,
                              Vector& result) {
-  const auto& info = downCast<ICUDateFunc::BindData>(*downCast<BoundFunctionExpression>(state.expr)
-                       .BindInfo());
+  const auto& info = downCast<ICUDateFunc::BindData>(
+    *downCast<BoundFunctionExpression>(state.expr).BindInfo());
   CountParts<Counter, T>(args, result, ZonedCount{info.zone.get()});
 }
 
@@ -397,7 +397,8 @@ scalar_function_t ZonedFunction(LogicalTypeId type) {
 template<typename Counter, DatePartSpecifier PART, typename T>
 std::unique_ptr<BaseStatistics> PropagateZonedCount(
   ClientContext&, FunctionStatisticsInput& input) {
-  const auto* zone = downCast<ICUDateFunc::BindData>(*input.bind_data).zone.get();
+  const auto* zone =
+    downCast<ICUDateFunc::BindData>(*input.bind_data).zone.get();
   const auto start = LocalRange::TryGet<T>(input.child_stats[1], zone);
   const auto end = LocalRange::TryGet<T>(input.child_stats[2], zone);
   if (!start || !end) {

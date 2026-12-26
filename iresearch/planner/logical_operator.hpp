@@ -134,7 +134,7 @@ class LogicalOperator {
     std::unique_ptr<LogicalOperator> copy) const;
 
  public:
-  template <typename T>
+  template<typename T>
   bool AllowsDownCast() const {
     return T::TYPE == LogicalOperatorType::LOGICAL_INVALID || type == T::TYPE;
   }

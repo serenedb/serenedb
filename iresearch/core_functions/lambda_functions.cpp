@@ -355,7 +355,8 @@ std::unique_ptr<FunctionData> ListLambdaBindData::Deserialize(
                                         ExpressionClass::BOUND_LAMBDA,
              "a function over a list was written without its lambda");
   return std::make_unique<ListLambdaBindData>(
-    return_type, downCast<BoundLambdaExpression>(*arguments[1]).SharedLambdaExpr(),
+    return_type,
+    downCast<BoundLambdaExpression>(*arguments[1]).SharedLambdaExpr(),
     has_index, has_initial);
 }
 

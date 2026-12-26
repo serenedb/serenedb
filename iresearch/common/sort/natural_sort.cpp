@@ -10,7 +10,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/common/sorting/natural_sort.hpp"
-#include "iresearch/utils/down_cast.hpp"
 
 #include <absl/synchronization/mutex.h>
 

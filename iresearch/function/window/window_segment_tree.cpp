@@ -463,7 +463,8 @@ void WindowSegmentTree::Evaluate(ExecutionContext& context,
                                  const DataChunk& bounds, Vector& result,
                                  idx_t count, idx_t row_idx,
                                  OperatorSinkInput& sink) const {
-  const auto& gtstate = downCast<WindowSegmentTreeGlobalState>(sink.global_state);
+  const auto& gtstate =
+    downCast<WindowSegmentTreeGlobalState>(sink.global_state);
   auto& ltstate = downCast<WindowSegmentTreeLocalState>(sink.local_state);
   ltstate.Evaluate(context, gtstate, bounds, result, count, row_idx);
 }

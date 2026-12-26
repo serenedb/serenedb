@@ -47,7 +47,8 @@ struct SearchDeleteLocalState final : duckdb::LocalSinkState {
 };
 
 duckdb::idx_t InputOf(const duckdb::Expression& expression) {
-  return irs::utils::downCast<duckdb::BoundReferenceExpression>(expression).Index();
+  return irs::utils::downCast<duckdb::BoundReferenceExpression>(expression)
+    .Index();
 }
 
 }  // namespace
@@ -108,8 +109,10 @@ std::unique_ptr<duckdb::LocalSinkState> SereneDBSearchDelete::GetLocalSinkState(
 duckdb::SinkResultType SereneDBSearchDelete::Sink(
   duckdb::ExecutionContext& context, duckdb::DataChunk& chunk,
   duckdb::OperatorSinkInput& input) const {
-  auto& gstate = irs::utils::downCast<SearchDeleteGlobalState>(input.global_state);
-  auto& lstate = irs::utils::downCast<SearchDeleteLocalState>(input.local_state);
+  auto& gstate =
+    irs::utils::downCast<SearchDeleteGlobalState>(input.global_state);
+  auto& lstate =
+    irs::utils::downCast<SearchDeleteLocalState>(input.local_state);
   if (!gstate.removed.Register(chunk, _row_id)) {
     return duckdb::SinkResultType::NEED_MORE_INPUT;
   }
@@ -138,8 +141,10 @@ duckdb::SinkResultType SereneDBSearchDelete::Sink(
 
 duckdb::SinkCombineResultType SereneDBSearchDelete::Combine(
   duckdb::ExecutionContext&, duckdb::OperatorSinkCombineInput& input) const {
-  auto& gstate = irs::utils::downCast<SearchDeleteGlobalState>(input.global_state);
-  auto& lstate = irs::utils::downCast<SearchDeleteLocalState>(input.local_state);
+  auto& gstate =
+    irs::utils::downCast<SearchDeleteGlobalState>(input.global_state);
+  auto& lstate =
+    irs::utils::downCast<SearchDeleteLocalState>(input.local_state);
   absl::MutexLock lock{&gstate.mutex};
   gstate.removed.Take(lstate.positions);
   gstate.written.Take(lstate.written);
@@ -149,7 +154,8 @@ duckdb::SinkCombineResultType SereneDBSearchDelete::Combine(
 duckdb::SinkFinalizeType SereneDBSearchDelete::Finalize(
   duckdb::Pipeline&, duckdb::Event&, duckdb::ClientContext& context,
   duckdb::OperatorSinkFinalizeInput& input) const {
-  auto& gstate = irs::utils::downCast<SearchDeleteGlobalState>(input.global_state);
+  auto& gstate =
+    irs::utils::downCast<SearchDeleteGlobalState>(input.global_state);
   gstate.removed.Remove(context, gstate.store);
   context.Transaction().Writes().CheckKeys(context, *gstate.store,
                                            search::KeyConflict::Unique);

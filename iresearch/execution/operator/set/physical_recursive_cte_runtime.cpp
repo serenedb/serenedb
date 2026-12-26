@@ -838,7 +838,8 @@ static bool InvariantRecursiveBuildsRemainReusable(
     if (!sink || sink->type != PhysicalOperatorType::HASH_JOIN) {
       continue;
     }
-    if (!downCast<PhysicalHashJoin>(*sink).CanPreserveBuildForRecursiveReuse()) {
+    if (!downCast<PhysicalHashJoin>(*sink)
+           .CanPreserveBuildForRecursiveReuse()) {
       return false;
     }
   }

@@ -320,8 +320,8 @@ struct ICUBucket : public ICUDateFunc {
   }
 
   static const BindData& GetBucketBindData(ExpressionState& state) {
-    auto& info =
-      downCast<BindData>(*downCast<BoundFunctionExpression>(state.expr).BindInfo());
+    auto& info = downCast<BindData>(
+      *downCast<BoundFunctionExpression>(state.expr).BindInfo());
     if (!info.lut || !info.lut->IsValid()) {
       throw InvalidInputException(
         "Time zone bucket functions need a Gregorian calendar");
@@ -732,7 +732,8 @@ struct ICUBucket : public ICUDateFunc {
         children[0]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
       return nullptr;
     }
-    const auto& part = downCast<BoundConstantExpression>(*children[0]).GetValue();
+    const auto& part =
+      downCast<BoundConstantExpression>(*children[0]).GetValue();
     DatePartSpecifier specifier;
     BucketSpec spec;
     if (part.IsNull() ||

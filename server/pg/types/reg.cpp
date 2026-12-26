@@ -65,7 +65,8 @@ std::unique_ptr<duckdb::FunctionLocalState> InitRegOutput(
 template<RegKind Kind>
 bool TextToReg(duckdb::Vector& source, duckdb::Vector& result,
                duckdb::idx_t count, duckdb::CastParameters& parameters) {
-  const auto& session = irs::utils::downCast<RegInputState>(*parameters.local_state).session;
+  const auto& session =
+    irs::utils::downCast<RegInputState>(*parameters.local_state).session;
   irs::pg::SqlErrorData error;
   bool converted = true;
   duckdb::UnaryExecutor::Execute<duckdb::string_t, int64_t>(
@@ -85,7 +86,8 @@ bool TextToReg(duckdb::Vector& source, duckdb::Vector& result,
 template<RegKind Kind>
 bool RegToText(duckdb::Vector& source, duckdb::Vector& result,
                duckdb::idx_t count, duckdb::CastParameters& parameters) {
-  auto& texts = irs::utils::downCast<RegOutputState>(*parameters.local_state).texts;
+  auto& texts =
+    irs::utils::downCast<RegOutputState>(*parameters.local_state).texts;
   duckdb::UnaryExecutor::Execute<int64_t, duckdb::string_t>(
     source, result, count, [&](int64_t oid) {
       return duckdb::StringVector::AddString(

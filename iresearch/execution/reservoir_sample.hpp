@@ -129,7 +129,7 @@ class BlockingSample {
   idx_t GetPriorityQueueSize();
 
  public:
-  template <typename T>
+  template<typename T>
   bool AllowsDownCast() const {
     return T::TYPE == SampleType::BLOCKING_SAMPLE || type == T::TYPE;
   }

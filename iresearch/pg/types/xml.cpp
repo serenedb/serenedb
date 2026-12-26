@@ -400,9 +400,11 @@ std::unique_ptr<duckdb::FunctionLocalState> InitXmlInput(
 
 bool TextToXml(duckdb::Vector& source, duckdb::Vector& result,
                duckdb::idx_t count, duckdb::CastParameters& parameters) {
-  const auto option = irs::utils::downCast<XmlCastData>(*parameters.cast_data).option;
+  const auto option =
+    irs::utils::downCast<XmlCastData>(*parameters.cast_data).option;
   SDB_ASSERT(parameters.local_state);
-  auto& parser = irs::utils::downCast<XmlInputState>(*parameters.local_state).parser;
+  auto& parser =
+    irs::utils::downCast<XmlInputState>(*parameters.local_state).parser;
   bool converted = true;
   auto& heap = duckdb::StringVector::GetStringHeap(result);
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
@@ -458,7 +460,8 @@ std::unique_ptr<duckdb::FunctionLocalState> InitXmlFunction(
 }
 
 XmlParser& ParserOf(duckdb::ExpressionState& state) {
-  return irs::utils::downCast<XmlFunctionState>(*duckdb::ExecuteFunctionState::GetFunctionState(state))
+  return irs::utils::downCast<XmlFunctionState>(
+           *duckdb::ExecuteFunctionState::GetFunctionState(state))
     .parser;
 }
 

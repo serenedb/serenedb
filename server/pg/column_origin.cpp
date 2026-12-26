@@ -146,8 +146,8 @@ class Origins final {
         case LogicalOperatorType::LOGICAL_MERGE_INTO:
           return At(op, column);
         case LogicalOperatorType::LOGICAL_CTE_REF: {
-          const auto query =
-            _makers.find(irs::utils::downCast<duckdb::LogicalCTERef>(op).cte_index);
+          const auto query = _makers.find(
+            irs::utils::downCast<duckdb::LogicalCTERef>(op).cte_index);
           return query == _makers.end() ? ColumnOrigin{}
                                         : At(*query->second, column);
         }
@@ -155,7 +155,8 @@ class Origins final {
           shown = op.expressions[column].get();
           break;
         case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
-          const auto& aggregate = irs::utils::downCast<duckdb::LogicalAggregate>(op);
+          const auto& aggregate =
+            irs::utils::downCast<duckdb::LogicalAggregate>(op);
           if (binding.table_index != aggregate.group_index) {
             return {};
           }
@@ -174,7 +175,8 @@ class Origins final {
           duckdb::ExpressionClass::BOUND_COLUMN_REF) {
         return {};
       }
-      binding = irs::utils::downCast<duckdb::BoundColumnRefExpression>(*shown).Binding();
+      binding = irs::utils::downCast<duckdb::BoundColumnRefExpression>(*shown)
+                  .Binding();
     }
   }
 

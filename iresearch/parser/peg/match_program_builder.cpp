@@ -140,7 +140,8 @@ bool HasCommaListShape(const ListMatcher& list) {
     return false;
   }
   auto& tail = downCast<OptionalMatcher>(children[1].get()).GetChildMatcher();
-  auto& separator = downCast<OptionalMatcher>(children[2].get()).GetChildMatcher();
+  auto& separator =
+    downCast<OptionalMatcher>(children[2].get()).GetChildMatcher();
   if (tail.Type() != MatcherType::REPEAT ||
       separator.Type() != MatcherType::KEYWORD) {
     return false;
@@ -521,16 +522,16 @@ class MatchProgramBuilder {
         }
         break;
       case MatcherType::OPTIONAL:
-        ends = begin |
-               ContinueName(downCast<OptionalMatcher>(matcher).GetChildMatcher(),
-                            begin, match);
+        ends = begin | ContinueName(
+                         downCast<OptionalMatcher>(matcher).GetChildMatcher(),
+                         begin, match);
         break;
       case MatcherType::REPEAT: {
         uint8_t repeated = 0;
         for (uint8_t next = begin; next; next = ends & ~repeated) {
           repeated |= next;
-          ends |= ContinueName(downCast<RepeatMatcher>(matcher).GetChildMatcher(),
-                               next, match);
+          ends |= ContinueName(
+            downCast<RepeatMatcher>(matcher).GetChildMatcher(), next, match);
         }
         break;
       }
@@ -653,7 +654,8 @@ class MatchProgramBuilder {
         continue;
       }
       levels.push_back(number);
-      entry.nested_level = NestedLevel(downCast<ListMatcher>(entry.matcher.get()));
+      entry.nested_level =
+        NestedLevel(downCast<ListMatcher>(entry.matcher.get()));
       if (entry.nested_level != NONE) {
         is_nested[entry.nested_level] = true;
       }

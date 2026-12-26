@@ -471,7 +471,8 @@ struct ICUToNaiveTimestamp : public ICUDateFunc {
   template<typename SRC, typename DST>
   static bool CastToNaiveFixed(Vector& source, Vector& result, idx_t count,
                                CastParameters& parameters) {
-    auto& info = downCast<BindData>(*downCast<CastData>(*parameters.cast_data).info);
+    auto& info =
+      downCast<BindData>(*downCast<CastData>(*parameters.cast_data).info);
     ICUZoneCasts::FixedShiftCast<SRC, DST>(*info.lut, source, result, count);
     return true;
   }
@@ -480,7 +481,8 @@ struct ICUToNaiveTimestamp : public ICUDateFunc {
   static std::unique_ptr<BaseStatistics> CastToNaiveStatistics(
     CastStatisticsInput& input) {
     input.SetFunction(CastToNaive<SRC, DST>);
-    auto& info = downCast<BindData>(*downCast<CastData>(*input.CastData()).info);
+    auto& info =
+      downCast<BindData>(*downCast<CastData>(*input.CastData()).info);
     if (!info.lut ||
         !ICUZoneCasts::FixedShiftFits<SRC, DST>(*info.lut, input.child_stats)) {
       return nullptr;
@@ -820,8 +822,8 @@ struct ICUTimeZoneFunc : public ICUDateFunc {
   template<typename OP, typename SRC, typename DST>
   static void Execute(DataChunk& input, ExpressionState& state,
                       Vector& result) {
-    auto& cache =
-      downCast<CalendarCacheState>(*ExecuteFunctionState::GetFunctionState(state));
+    auto& cache = downCast<CalendarCacheState>(
+      *ExecuteFunctionState::GetFunctionState(state));
 
     // Two cases: constant TZ, variable TZ
     D_ASSERT(input.ColumnCount() == 2);

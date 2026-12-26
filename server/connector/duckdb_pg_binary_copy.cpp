@@ -191,7 +191,8 @@ std::unique_ptr<duckdb::FunctionData> BindRead(
 
 std::unique_ptr<duckdb::GlobalTableFunctionState> InitGlobalRead(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
-  const auto& bind = irs::utils::downCast<ReadPgBinaryBindData>(*input.bind_data);
+  const auto& bind =
+    irs::utils::downCast<ReadPgBinaryBindData>(*input.bind_data);
   auto file = bind.TakeFile();
   if (!file) {
     file = OpenCopyFromFile(context, bind.path);
@@ -237,7 +238,8 @@ duckdb::TableFunctionSet ReadPgBinaryFunction() {
   settings.lookup = LookupCopyFrom;
   settings.supports_lookup =
     [](duckdb::optional_ptr<const duckdb::FunctionData> bind_data) {
-      return bind_data && irs::utils::downCast<ReadPgBinaryBindData>(*bind_data).seekable;
+      return bind_data &&
+             irs::utils::downCast<ReadPgBinaryBindData>(*bind_data).seekable;
     };
   settings.row_storage = true;
   settings.row_id_names = {"file_index", "file_offset"};

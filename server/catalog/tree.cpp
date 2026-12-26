@@ -173,7 +173,8 @@ class Walk {
     switch (node.type) {
       using enum duckdb::TableReferenceType;
       case BASE_TABLE:
-        if (auto& at = irs::utils::downCast<duckdb::BaseTableRef>(node).at_clause) {
+        if (auto& at =
+              irs::utils::downCast<duckdb::BaseTableRef>(node).at_clause) {
           Expression(at->GetExpression());
         }
         return;
@@ -189,7 +190,8 @@ class Walk {
         Query(irs::utils::downCast<duckdb::SubqueryRef>(node).subquery);
         return;
       case TABLE_FUNCTION:
-        Expression(irs::utils::downCast<duckdb::TableFunctionRef>(node).function);
+        Expression(
+          irs::utils::downCast<duckdb::TableFunctionRef>(node).function);
         return;
       case EXPRESSION_LIST:
         for (auto& row :

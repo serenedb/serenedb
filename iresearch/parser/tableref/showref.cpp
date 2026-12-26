@@ -19,7 +19,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/parser/tableref/showref.hpp"
-#include "iresearch/utils/down_cast.hpp"
 
 #include <absl/strings/str_cat.h>
 

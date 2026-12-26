@@ -75,7 +75,8 @@ void Clear(duckdb::ClientContext& context, duckdb::TableFunctionInput& input,
     return;
   }
   auto lookup = SessionLookup(context);
-  if (const auto& name = irs::utils::downCast<ClearedServer>(*input.bind_data).name;
+  if (const auto& name =
+        irs::utils::downCast<ClearedServer>(*input.bind_data).name;
       !name.empty()) {
     const duckdb::QualifiedName asked{duckdb::Identifier{name}};
     const auto& server =

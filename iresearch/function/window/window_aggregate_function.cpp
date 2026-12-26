@@ -187,7 +187,8 @@ void WindowAggregateExecutor::Sink(ExecutionContext& context,
                                    DataChunk& sink_chunk, DataChunk& coll_chunk,
                                    const idx_t input_idx,
                                    OperatorSinkInput& sink) const {
-  auto& gastate = downCast<WindowAggregateExecutorGlobalState>(sink.global_state);
+  auto& gastate =
+    downCast<WindowAggregateExecutorGlobalState>(sink.global_state);
   auto& lastate = downCast<WindowAggregateExecutorLocalState>(sink.local_state);
   auto& filter_sel = lastate.filter_sel;
   auto& filter_executor = lastate.filter_executor;
@@ -280,7 +281,8 @@ void WindowAggregateExecutor::Finalize(ExecutionContext& context,
                                        OperatorSinkInput& sink) const {
   WindowExecutor::Finalize(context, collection, sink);
 
-  auto& gastate = downCast<WindowAggregateExecutorGlobalState>(sink.global_state);
+  auto& gastate =
+    downCast<WindowAggregateExecutorGlobalState>(sink.global_state);
   auto& gsink = gastate.gsink;
   D_ASSERT(aggregator);
 
@@ -310,7 +312,8 @@ void WindowAggregateExecutor::EvaluateInternal(ExecutionContext& context,
                                                DataChunk& bounds,
                                                Vector& result, idx_t row_idx,
                                                OperatorSinkInput& sink) const {
-  auto& gastate = downCast<WindowAggregateExecutorGlobalState>(sink.global_state);
+  auto& gastate =
+    downCast<WindowAggregateExecutorGlobalState>(sink.global_state);
   auto& lastate = downCast<WindowAggregateExecutorLocalState>(sink.local_state);
   auto& gsink = gastate.gsink;
   D_ASSERT(aggregator);

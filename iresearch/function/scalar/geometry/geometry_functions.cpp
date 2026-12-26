@@ -476,7 +476,8 @@ static auto VertexExtractStats(ClientContext& context,
 static auto VertexExtractFunction(DataChunk& input, ExpressionState& state,
                                   Vector& result) {
   const auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
-  const auto& bind_data = downCast<VertexExtractBindData>(*func_expr.BindInfo());
+  const auto& bind_data =
+    downCast<VertexExtractBindData>(*func_expr.BindInfo());
 
   UnaryExecutor::Execute<string_t, double>(
     input.data[0], result, [&](const string_t& geom_str) {

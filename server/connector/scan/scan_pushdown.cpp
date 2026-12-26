@@ -55,7 +55,8 @@ duckdb::TableFilterPushdown HandleScoreFilter(ScanBindData& bind,
       expr_filter.expr->GetExpressionType() ==
         duckdb::ExpressionType::CONJUNCTION_AND) {
     conjuncts =
-      std::move(irs::utils::downCast<duckdb::BoundConjunctionExpression>(*expr_filter.expr)
+      std::move(irs::utils::downCast<duckdb::BoundConjunctionExpression>(
+                  *expr_filter.expr)
                   .GetChildrenMutable());
   } else {
     conjuncts.push_back(std::move(expr_filter.expr));

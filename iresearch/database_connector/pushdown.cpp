@@ -86,13 +86,15 @@ std::optional<uint32_t> ColumnOf(const duckdb::Expression& expression,
         duckdb::ExpressionClass::BOUND_COLUMN_REF) {
       return std::nullopt;
     }
-    const auto& column = irs::utils::downCast<duckdb::BoundColumnRefExpression>(key.get());
+    const auto& column =
+      irs::utils::downCast<duckdb::BoundColumnRefExpression>(key.get());
     if (column.Depth() > 0) {
       return std::nullopt;
     }
     const auto& binding = column.Binding();
     if (current.get().type == duckdb::LogicalOperatorType::LOGICAL_PROJECTION) {
-      auto& projection = irs::utils::downCast<duckdb::LogicalProjection>(current.get());
+      auto& projection =
+        irs::utils::downCast<duckdb::LogicalProjection>(current.get());
       if (binding.table_index != projection.table_index) {
         return std::nullopt;
       }
@@ -140,7 +142,8 @@ void KeepUsed(duckdb::LogicalGet& get, duckdb::LogicalProjection& projection) {
     if (expression.GetExpressionClass() ==
         duckdb::ExpressionClass::BOUND_COLUMN_REF) {
       const auto& binding =
-        irs::utils::downCast<duckdb::BoundColumnRefExpression>(expression).Binding();
+        irs::utils::downCast<duckdb::BoundColumnRefExpression>(expression)
+          .Binding();
       if (!absl::c_linear_search(used, binding.column_index)) {
         used.push_back(binding.column_index);
       }

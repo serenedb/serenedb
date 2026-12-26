@@ -316,7 +316,8 @@ BoundStatement Binder::Bind(CreateStatement& statement) {
     case Server:
       return BindCreateServer(*this, downCast<CreateServerInfo>(info));
     case Subscription:
-      return BindCreateSubscription(*this, downCast<CreateSubscriptionInfo>(info));
+      return BindCreateSubscription(*this,
+                                    downCast<CreateSubscriptionInfo>(info));
     case Table:
       return BindCreateTable(*this, downCast<CreateTableInfo>(info));
     case Tablespace:

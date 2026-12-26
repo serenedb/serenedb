@@ -102,7 +102,8 @@ struct StorageCastState final : duckdb::FunctionLocalState {
 std::unique_ptr<duckdb::FunctionLocalState> InitStorageCast(
   duckdb::CastLocalStateParameters& parameters) {
   auto state = std::make_unique<StorageCastState>();
-  const auto& convert = irs::utils::downCast<StorageCastData>(*parameters.cast_data).convert;
+  const auto& convert =
+    irs::utils::downCast<StorageCastData>(*parameters.cast_data).convert;
   if (convert.HasInitLocalState()) {
     duckdb::CastLocalStateParameters child{parameters, convert.GetCastData()};
     state->convert = convert.InitLocalState(child);
@@ -112,11 +113,13 @@ std::unique_ptr<duckdb::FunctionLocalState> InitStorageCast(
 
 bool StorageCast(duckdb::Vector& source, duckdb::Vector& result,
                  duckdb::idx_t count, duckdb::CastParameters& parameters) {
-  const auto& data = irs::utils::downCast<StorageCastData>(*parameters.cast_data);
+  const auto& data =
+    irs::utils::downCast<StorageCastData>(*parameters.cast_data);
   duckdb::Vector storage{data.storage, count};
   duckdb::CastParameters convert{
     parameters, data.convert.GetCastData(),
-    irs::utils::downCast<StorageCastState>(*parameters.local_state).convert.get()};
+    irs::utils::downCast<StorageCastState>(*parameters.local_state)
+      .convert.get()};
   const bool converted = data.convert.Cast(source, storage, count, convert);
   duckdb::CastParameters check{parameters, nullptr, nullptr};
   return data.check(storage, result, count, check) && converted;
@@ -193,7 +196,8 @@ void InputError(irs::pg::SqlErrorData&& error,
   if (!parameters.local_state) {
     return;
   }
-  if (auto& state = irs::utils::downCast<InputState>(*parameters.local_state); !state.error) {
+  if (auto& state = irs::utils::downCast<InputState>(*parameters.local_state);
+      !state.error) {
     state.error = std::move(error);
   }
 }

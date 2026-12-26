@@ -113,9 +113,9 @@ class AvgRewriteRule : public AggregateRewriteRule {
     FunctionBinder function_binder(optimizer.context);
 
     // Move the child out of AVG(x)
-    auto avg_child = std::move(downCast<BoundAggregateExpression>(bindings[0]
-                                 .get())
-                                 .GetChildrenMutable()[0]);
+    auto avg_child =
+      std::move(downCast<BoundAggregateExpression>(bindings[0].get())
+                  .GetChildrenMutable()[0]);
 
     // Replace AVG(x) with SUM(x)
     auto sum_fun = GetBuiltinAggregateFunction(optimizer.context, "sum",

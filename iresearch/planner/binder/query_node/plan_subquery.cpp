@@ -202,8 +202,9 @@ static std::unique_ptr<Expression> PlanExtremumRewrite(
   std::unique_ptr<Expression> x_is_null =
     std::make_unique<BoundOperatorExpression>(ExpressionType::OPERATOR_IS_NULL,
                                               LogicalType::BOOLEAN);
-  downCast<BoundOperatorExpression>(*x_is_null).GetChildrenMutable().push_back(
-    x_expr.Copy());
+  downCast<BoundOperatorExpression>(*x_is_null)
+    .GetChildrenMutable()
+    .push_back(x_expr.Copy());
   current_else = std::make_unique<BoundCaseExpression>(
     std::move(x_is_null), null_val->Copy(), std::move(current_else));
 
@@ -896,8 +897,8 @@ BindingReplacementGraph RecursiveDependentJoinPlanner::PlanOperator(
     if (HasJoinConditionExpressions(op_ptr->type)) {
       PlanJoinExpressions(*op_ptr);
     } else if (op_ptr->type != LogicalOperatorType::LOGICAL_FILTER ||
-               !PlanSubqueryConjunctsSeparately(downCast<LogicalFilter>(*op_ptr),
-                                                plan_conjunct)) {
+               !PlanSubqueryConjunctsSeparately(
+                 downCast<LogicalFilter>(*op_ptr), plan_conjunct)) {
       for (idx_t i = 0; i < op_ptr->children.size(); i++) {
         root = std::move(op_ptr->children[i]);
         D_ASSERT(root);

@@ -709,8 +709,8 @@ void LikeEscapeFunction(DataChunk& args, ExpressionState& state,
       !ConstantVector::IsNull(escape)) {
     auto escape_str = *ConstantVector::GetData<string_t>(escape);
     if (escape_str.GetSize() <= 1) {
-      auto& lstate =
-        downCast<LikeLocalState>(*ExecuteFunctionState::GetFunctionState(state));
+      auto& lstate = downCast<LikeLocalState>(
+        *ExecuteFunctionState::GetFunctionState(state));
       LikeMatchPatterns<INVERT, BYTES>(
         lstate, str, pattern, escape_str.GetSize() == 1,
         GetEscapeChar(escape_str, BYTES), result);
@@ -884,7 +884,8 @@ FilterPropagateResult PatternFilterPrune(
   if (!column_stats->CanHaveNoNull()) {
     return FilterPropagateResult::FILTER_ALWAYS_FALSE;
   }
-  auto& pattern_value = downCast<BoundConstantExpression>(*children[1]).GetValue();
+  auto& pattern_value =
+    downCast<BoundConstantExpression>(*children[1]).GetValue();
   if (pattern_value.IsNull()) {
     return FilterPropagateResult::FILTER_ALWAYS_FALSE;
   }

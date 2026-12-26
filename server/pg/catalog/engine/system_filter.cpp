@@ -70,7 +70,8 @@ std::optional<T> Constant(const duckdb::Expression& expr) {
   if (expr.GetExpressionType() != duckdb::ExpressionType::VALUE_CONSTANT) {
     return std::nullopt;
   }
-  const auto& value = irs::utils::downCast<duckdb::BoundConstantExpression>(expr).GetValue();
+  const auto& value =
+    irs::utils::downCast<duckdb::BoundConstantExpression>(expr).GetValue();
   if (value.IsNull()) {
     return std::nullopt;
   }
@@ -86,7 +87,8 @@ std::optional<SystemRange> RangeOf(const duckdb::Expression& expr) {
   if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_FUNCTION) {
     return std::nullopt;
   }
-  const auto& function = irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
+  const auto& function =
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
   const auto& name = function.Function().GetName();
   if (name != "prefix" && name != "starts_with" && name != "^@") {
     return std::nullopt;
@@ -95,7 +97,8 @@ std::optional<SystemRange> RangeOf(const duckdb::Expression& expr) {
   SDB_ASSERT(children.size() == 2);
   const auto* column = children[0].get();
   if (duckdb::BoundCastExpression::IsCast(*column)) {
-    const auto& cast = irs::utils::downCast<duckdb::BoundFunctionExpression>(*column);
+    const auto& cast =
+      irs::utils::downCast<duckdb::BoundFunctionExpression>(*column);
     SDB_ASSERT(cast.GetReturnType().id() == duckdb::LogicalTypeId::VARCHAR);
     if (duckdb::BoundCastExpression::SourceType(cast).id() !=
         duckdb::LogicalTypeId::VARCHAR) {
@@ -119,7 +122,8 @@ std::optional<bool> BooleanOf(const duckdb::Expression& expr) {
   const bool negated =
     expr.GetExpressionType() == duckdb::ExpressionType::OPERATOR_NOT;
   const auto& operand =
-    negated ? *irs::utils::downCast<duckdb::BoundOperatorExpression>(expr).GetChildren()[0]
+    negated ? *irs::utils::downCast<duckdb::BoundOperatorExpression>(expr)
+                 .GetChildren()[0]
             : expr;
   if (!duckdb::ExpressionFilter::IsSimpleFilterColumnRef(operand)) {
     return std::nullopt;
@@ -133,7 +137,8 @@ std::optional<bool> NullCheckOf(const duckdb::Expression& expr) {
   if ((type != duckdb::ExpressionType::OPERATOR_IS_NULL &&
        type != duckdb::ExpressionType::OPERATOR_IS_NOT_NULL) ||
       !duckdb::ExpressionFilter::IsSimpleFilterColumnRef(
-        *irs::utils::downCast<duckdb::BoundOperatorExpression>(expr).GetChildren()[0])) {
+        *irs::utils::downCast<duckdb::BoundOperatorExpression>(expr)
+           .GetChildren()[0])) {
     return std::nullopt;
   }
   return type == duckdb::ExpressionType::OPERATOR_IS_NULL;
@@ -144,7 +149,8 @@ bool IsVisibility(const duckdb::Expression& expr,
   if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_FUNCTION) {
     return false;
   }
-  const auto& function = irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
+  const auto& function =
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
   if (function.Function().GetName() != visibility.function) {
     return false;
   }
@@ -222,7 +228,8 @@ bool Capture(const duckdb::Expression& expr, SystemCondition<T>& condition) {
         return false;
       }
       const auto& value =
-        irs::utils::downCast<duckdb::BoundConstantExpression>(*child).GetValue();
+        irs::utils::downCast<duckdb::BoundConstantExpression>(*child)
+          .GetValue();
       if (!value.IsNull()) {
         set.emplace_back(Constant<T>(value));
       } else if (type == duckdb::ExpressionType::COMPARE_NOT_IN) {
@@ -240,7 +247,8 @@ bool Capture(const duckdb::Expression& expr, SystemCondition<T>& condition) {
     auto comparison = duckdb::ExpressionType::INVALID;
     const auto constant =
       duckdb::ExpressionFilter::TryGetColumnConstantComparison(
-        irs::utils::downCast<duckdb::BoundFunctionExpression>(expr), comparison);
+        irs::utils::downCast<duckdb::BoundFunctionExpression>(expr),
+        comparison);
     if (!constant) {
       return false;
     }
@@ -249,7 +257,8 @@ bool Capture(const duckdb::Expression& expr, SystemCondition<T>& condition) {
   }
   if (expr.GetExpressionClass() == duckdb::ExpressionClass::BOUND_CONJUNCTION) {
     const auto& children =
-      irs::utils::downCast<duckdb::BoundConjunctionExpression>(expr).GetChildren();
+      irs::utils::downCast<duckdb::BoundConjunctionExpression>(expr)
+        .GetChildren();
     if (type == duckdb::ExpressionType::CONJUNCTION_AND) {
       return absl::c_all_of(
         children, [&](const std::unique_ptr<duckdb::Expression>& child) {
@@ -298,7 +307,8 @@ bool Capture(const duckdb::Expression& expr, SystemCondition<T>& condition) {
   }
   if (type == duckdb::ExpressionType::OPERATOR_NOT) {
     const auto& child =
-      *irs::utils::downCast<duckdb::BoundOperatorExpression>(expr).GetChildren()[0];
+      *irs::utils::downCast<duckdb::BoundOperatorExpression>(expr)
+         .GetChildren()[0];
     bool nulls = false;
     duckdb::ExpressionIterator::VisitExpression<
       duckdb::BoundConstantExpression>(
@@ -347,13 +357,15 @@ SystemClaim Claim(const SystemTableInfo& info, duckdb::column_t column,
       IsVisibility(expr, *visibility)) {
     return {
       .claimed = true,
-      .visibility = &irs::utils::downCast<duckdb::BoundFunctionExpression>(expr),
+      .visibility =
+        &irs::utils::downCast<duckdb::BoundFunctionExpression>(expr),
     };
   }
   if (expr.GetExpressionType() == duckdb::ExpressionType::CONJUNCTION_AND) {
     SystemClaim claim{.claimed = true};
     for (const auto& child :
-         irs::utils::downCast<duckdb::BoundConjunctionExpression>(expr).GetChildren()) {
+         irs::utils::downCast<duckdb::BoundConjunctionExpression>(expr)
+           .GetChildren()) {
       const auto part = Claim(info, column, *child, compiled);
       claim.claimed =
         claim.claimed &&

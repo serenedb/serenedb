@@ -64,7 +64,8 @@ struct PhraseCheckState final : duckdb::FunctionLocalState {
 
 void CheckPhrase(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                  duckdb::Vector& result) {
-  auto& check = irs::utils::downCast<PhraseCheckState>(*duckdb::ExecuteFunctionState::GetFunctionState(state))
+  auto& check = irs::utils::downCast<PhraseCheckState>(
+                  *duckdb::ExecuteFunctionState::GetFunctionState(state))
                   .check;
   check.Bind(args.data[0], args.size());
   auto* out = duckdb::FlatVector::GetDataMutable<bool>(result);

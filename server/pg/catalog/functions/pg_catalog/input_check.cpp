@@ -66,7 +66,8 @@ std::unique_ptr<duckdb::FunctionLocalState> InitInputCheck(
 }
 
 InputCheck& InputCheckOf(duckdb::ExpressionState& state) {
-  return irs::utils::downCast<InputCheck>(*duckdb::ExecuteFunctionState::GetFunctionState(state));
+  return irs::utils::downCast<InputCheck>(
+    *duckdb::ExecuteFunctionState::GetFunctionState(state));
 }
 
 void InputIsValidFunction(duckdb::DataChunk& args,

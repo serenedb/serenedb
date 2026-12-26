@@ -1901,8 +1901,8 @@ struct ST_DistanceWithin {
   //------------------------------------------------------------------------------------------------------------------
   static void Execute(DataChunk& args, ExpressionState& state, Vector& result) {
     auto& lstate = GeometryLocalState::ResetAndGet(state);
-    const auto& bind_data =
-      downCast<BindData>(*downCast<BoundFunctionExpression>(state.expr).BindInfo());
+    const auto& bind_data = downCast<BindData>(
+      *downCast<BoundFunctionExpression>(state.expr).BindInfo());
 
     const auto is_within = [](const std::optional<double>& distance,
                               double limit) {
@@ -3033,9 +3033,10 @@ struct ST_GeomFromText {
   // Execute
   //------------------------------------------------------------------------------------------------------------------
   static void Execute(DataChunk& args, ExpressionState& state, Vector& result) {
-    const auto ignore_invalid = downCast<BindData>(*downCast<BoundFunctionExpression>(state.expr)
-                                  .BindInfo())
-                                  .ignore_invalid;
+    const auto ignore_invalid =
+      downCast<BindData>(
+        *downCast<BoundFunctionExpression>(state.expr).BindInfo())
+        .ignore_invalid;
     auto& heap = StringVector::GetStringHeap(result);
 
     std::string error;

@@ -469,9 +469,11 @@ void ConnectionContext::OnBoundPlan(duckdb::Binder& binder,
   auto* shown = [&] {
     switch (plan.type) {
       case duckdb::LogicalOperatorType::LOGICAL_PREPARE:
-        return irs::utils::downCast<duckdb::LogicalPrepare>(plan).prepared.get();
+        return irs::utils::downCast<duckdb::LogicalPrepare>(plan)
+          .prepared.get();
       case duckdb::LogicalOperatorType::LOGICAL_EXECUTE:
-        return irs::utils::downCast<duckdb::LogicalExecute>(plan).prepared.get();
+        return irs::utils::downCast<duckdb::LogicalExecute>(plan)
+          .prepared.get();
       default:
         return &prepared;
     }

@@ -442,7 +442,8 @@ bool IcebergManifestStore::TryGetNextBatch(IcebergDataViewCursor& cursor) {
   }
   auto& scan_state = *data_manifest_read_state;
   if (!prefetching) {
-    auto& claims = downCast<MultiFileGlobalState>(*scan_state.scan->global_state);
+    auto& claims =
+      downCast<MultiFileGlobalState>(*scan_state.scan->global_state);
     while (true) {
       const auto files = ReadTaskCount();
       claims.claim_budget = files;

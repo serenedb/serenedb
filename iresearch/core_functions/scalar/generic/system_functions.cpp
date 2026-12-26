@@ -46,8 +46,8 @@ namespace {
 namespace catalog = sdb::catalog;
 
 catalog::Lookup LookupOf(ClientContext& context, const Expression& call) {
-  return catalog::RunLookup(context,
-                            downCast<BoundFunctionExpression>(call).Scope().get());
+  return catalog::RunLookup(
+    context, downCast<BoundFunctionExpression>(call).Scope().get());
 }
 
 Value NameValue(std::string_view name) {

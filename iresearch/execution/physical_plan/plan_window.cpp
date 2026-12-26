@@ -314,8 +314,8 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalWindow& op) {
 
     // Chain the new window operator on top of the plan
     if (i >= special_count) {
-      auto& window = downCast<PhysicalWindow>(Make<PhysicalWindow>(types, std::move(select_list),
-                                          op.estimated_cardinality));
+      auto& window = downCast<PhysicalWindow>(Make<PhysicalWindow>(
+        types, std::move(select_list), op.estimated_cardinality));
       auto& wexpr =
         downCast<BoundWindowExpression>(*window.select_list[window.order_idx]);
       const auto batches = OperatorPartitionInfo::BatchesInAnyOrder();

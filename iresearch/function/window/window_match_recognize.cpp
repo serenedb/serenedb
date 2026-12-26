@@ -271,7 +271,8 @@ void WindowMatchRecognizeExecutor::GetBounds(
 
 void WindowMatchRecognizeExecutor::GetSharing(WindowExecutor& executor,
                                               WindowSharedExpressions& shared) {
-  auto& config = downCast<MatchRecognizeFunctionData>(*executor.wexpr.BindInfo());
+  auto& config =
+    downCast<MatchRecognizeFunctionData>(*executor.wexpr.BindInfo());
   // the conditions are evaluated per chunk as the rows arrive
   for (auto& child : executor.wexpr.GetChildren()) {
     executor.child_idx.emplace_back(shared.RegisterSink(child));

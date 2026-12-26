@@ -187,13 +187,16 @@ class ExpressionIterator {
           callback);
       case ExpressionClass::BOUND_FUNCTION:
         return VisitAllUntil(
-          downCast<BoundFunctionExpression>(expr).GetChildrenMutable(), callback);
+          downCast<BoundFunctionExpression>(expr).GetChildrenMutable(),
+          callback);
       case ExpressionClass::BOUND_OPERATOR:
         return VisitAllUntil(
-          downCast<BoundOperatorExpression>(expr).GetChildrenMutable(), callback);
+          downCast<BoundOperatorExpression>(expr).GetChildrenMutable(),
+          callback);
       case ExpressionClass::BOUND_SUBQUERY:
         return VisitAllUntil(
-          downCast<BoundSubqueryExpression>(expr).GetChildrenMutable(), callback);
+          downCast<BoundSubqueryExpression>(expr).GetChildrenMutable(),
+          callback);
       case ExpressionClass::BOUND_WINDOW: {
         auto& window_expr = downCast<BoundWindowExpression>(expr);
         if (VisitAllUntil(window_expr.PartitionsMutable(), callback)) {

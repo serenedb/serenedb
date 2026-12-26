@@ -34,7 +34,8 @@ struct ParseLogMessageData : FunctionData {
     return std::make_unique<ParseLogMessageData>(log_type);
   }
   bool Equals(const FunctionData& other_p) const override {
-    return log_type.name == downCast<ParseLogMessageData>(other_p).log_type.name;
+    return log_type.name ==
+           downCast<ParseLogMessageData>(other_p).log_type.name;
   }
 };
 

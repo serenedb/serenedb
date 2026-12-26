@@ -897,7 +897,9 @@ static CompileResult CompileNot(const BoundOperatorExpression& op,
     auto& in_children = downCast<BoundOperatorExpression>(child).GetChildren();
     if (in_children.size() == 2 &&
         in_children[1]->GetExpressionType() == ExpressionType::VALUE_CONSTANT &&
-        downCast<BoundConstantExpression>(*in_children[1]).GetValue().IsNull()) {
+        downCast<BoundConstantExpression>(*in_children[1])
+          .GetValue()
+          .IsNull()) {
       return FilterPropagateResult::FILTER_FALSE_OR_NULL;
     }
   }
@@ -1120,9 +1122,11 @@ static CompileResult CompileChecker(const Expression& expr, bool use_context) {
       }
     }
     case ExpressionClass::BOUND_OPERATOR:
-      return CompileOperator(downCast<BoundOperatorExpression>(expr), use_context);
+      return CompileOperator(downCast<BoundOperatorExpression>(expr),
+                             use_context);
     case ExpressionClass::BOUND_FUNCTION:
-      return CompileFunction(downCast<BoundFunctionExpression>(expr), use_context);
+      return CompileFunction(downCast<BoundFunctionExpression>(expr),
+                             use_context);
     case ExpressionClass::BOUND_REF:
       if (IsColumnRef(expr) &&
           expr.GetReturnType().id() == LogicalTypeId::BOOLEAN) {

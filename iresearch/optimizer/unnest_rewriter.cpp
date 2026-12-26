@@ -724,7 +724,8 @@ bool UnnestRewriter::RewriteCandidate(
   D_ASSERT(curr_op.get()->type == LogicalOperatorType::LOGICAL_UNNEST);
   auto& unnest = downCast<LogicalUnnest>(*curr_op.get());
   D_ASSERT(unnest.children[0]->type == LogicalOperatorType::LOGICAL_DELIM_GET);
-  overwritten_tbl_idx = downCast<LogicalDelimGet>(*unnest.children[0]).table_index;
+  overwritten_tbl_idx =
+    downCast<LogicalDelimGet>(*unnest.children[0]).table_index;
 
   D_ASSERT(!unnest.children.empty());
   auto& delim_get = downCast<LogicalDelimGet>(*unnest.children[0]);

@@ -292,7 +292,9 @@ struct DecimalBinCore {
   static Bound Bind(SerializationContext&, const RUVF& vdata) {
     return {
       duckdb::UnifiedVectorFormat::GetDataUnsafe<PhysicalType>(vdata.unified),
-      irs::utils::downCast<duckdb::DecimalTypeInfo>(vdata.logical_type.GetTypeInfo()).scale};
+      irs::utils::downCast<duckdb::DecimalTypeInfo>(
+        vdata.logical_type.GetTypeInfo())
+        .scale};
   }
 };
 

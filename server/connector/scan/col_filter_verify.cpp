@@ -98,7 +98,8 @@ double ColFilterVerify::Share() const {
   for (const auto& spec : _active) {
     if (spec.stats) {
       share *= EstimateShare(
-        *irs::utils::downCast<duckdb::ExpressionFilter>(*spec.filter).expr, *spec.stats);
+        *irs::utils::downCast<duckdb::ExpressionFilter>(*spec.filter).expr,
+        *spec.stats);
     }
   }
   return share;
@@ -161,8 +162,8 @@ void ClassifySegmentColFilters(
     }
     const auto& stats = reader->MergedStatistics();
     const auto verdict =
-      irs::utils::downCast<duckdb::ExpressionFilter>(*spec.filter).CheckStatistics(
-        stats, states.State(*g.client_context, *spec.filter));
+      irs::utils::downCast<duckdb::ExpressionFilter>(*spec.filter)
+        .CheckStatistics(stats, states.State(*g.client_context, *spec.filter));
     switch (verdict) {
       case duckdb::FilterPropagateResult::FILTER_ALWAYS_FALSE:
       case duckdb::FilterPropagateResult::FILTER_FALSE_OR_NULL:

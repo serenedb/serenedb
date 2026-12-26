@@ -298,7 +298,8 @@ static bool ModifiersReferenceColumns(const SetOperationNode& statement) {
   for (auto& modifier : statement.modifiers) {
     switch (modifier->type) {
       case ResultModifierType::DISTINCT_MODIFIER:
-        if (!downCast<DistinctModifier>(*modifier).distinct_on_targets.empty()) {
+        if (!downCast<DistinctModifier>(*modifier)
+               .distinct_on_targets.empty()) {
           return true;
         }
         break;

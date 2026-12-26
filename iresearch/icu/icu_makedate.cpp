@@ -180,8 +180,8 @@ struct ICUMakeTimestampTZFunc : public ICUDateFunc {
   template<typename T>
   static void Execute(DataChunk& input, ExpressionState& state,
                       Vector& result) {
-    auto& cache =
-      downCast<CalendarCacheState>(*ExecuteFunctionState::GetFunctionState(state));
+    auto& cache = downCast<CalendarCacheState>(
+      *ExecuteFunctionState::GetFunctionState(state));
 
     // Three cases: no TZ, constant TZ, variable TZ
     if (input.ColumnCount() == 6) {

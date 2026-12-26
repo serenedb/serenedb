@@ -341,8 +341,7 @@ bool GroupingSetsOptimizer::TryRewriteGroupingSets(
       }
       // bind the aggregates
       for (auto& expr : aggr.expressions) {
-        auto aggregate_copy =
-          downCast<BoundAggregateExpression>(expr->Copy());
+        auto aggregate_copy = downCast<BoundAggregateExpression>(expr->Copy());
         auto export_aggregate =
           ExportAggregateFunction::Bind(std::move(aggregate_copy));
         if (!export_aggregate->GetReturnType().IsAggregateState()) {

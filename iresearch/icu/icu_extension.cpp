@@ -172,8 +172,9 @@ static void ICUCollateFunction(DataChunk& args, ExpressionState& state,
   // function
   auto& collator = info.collator;
 
-  auto& buffer = downCast<CollatorLocalState>(*ExecuteFunctionState::GetFunctionState(state))
-                   .buffer;
+  auto& buffer =
+    downCast<CollatorLocalState>(*ExecuteFunctionState::GetFunctionState(state))
+      .buffer;
   UnaryExecutor::Execute<string_t, string_t>(
     args.data[0], result, [&](string_t input) {
       // create a sort key from the string, the trailing null byte is not part

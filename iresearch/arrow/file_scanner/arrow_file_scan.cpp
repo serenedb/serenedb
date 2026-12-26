@@ -393,8 +393,7 @@ void ArrowFile::OpenBlockReader(ArrowFileLocalState& lstate,
   {
     absl::MutexLock guard(reader_lock);
     if (!StreamClaims() && factory->reader) {
-      adopted =
-        downCast<IPCFileStreamReader>(std::move(factory->reader));
+      adopted = downCast<IPCFileStreamReader>(std::move(factory->reader));
     }
   }
   lstate.block_reader = adopted ? std::move(adopted) : factory->OpenReader();

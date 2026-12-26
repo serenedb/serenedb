@@ -147,10 +147,11 @@ LogicalPlanSQLExportHelpers::CreateBindingContext(
     for (idx_t i = 0; i < child.relation.fields.size(); i++) {
       auto& field = child.relation.fields[i];
       auto names =
-        plain ? downCast<ColumnRefExpression>(*plain->select_list[i]).ColumnNames()
-              : std::vector<Identifier>{
-                  child.relation_alias,
-                  LogicalPlanSQLExportHelpers::FieldIdentifier(i)};
+        plain
+          ? downCast<ColumnRefExpression>(*plain->select_list[i]).ColumnNames()
+          : std::vector<Identifier>{
+              child.relation_alias,
+              LogicalPlanSQLExportHelpers::FieldIdentifier(i)};
       entries.emplace(field.source_binding,
                       ResolvedSQLColumnReference{std::move(names), field.type,
                                                  field.optimizer_type});

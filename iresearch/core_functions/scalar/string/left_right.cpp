@@ -80,7 +80,8 @@ static std::unique_ptr<BaseStatistics> LeftPropagateStats(
   if (children[1]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
     return nullptr;
   }
-  auto& length_value = downCast<BoundConstantExpression>(*children[1]).GetValue();
+  auto& length_value =
+    downCast<BoundConstantExpression>(*children[1]).GetValue();
   if (length_value.IsNull()) {
     return nullptr;
   }

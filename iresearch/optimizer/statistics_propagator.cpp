@@ -76,7 +76,8 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
       result = PropagateStatistics(downCast<LogicalCopyToFile>(node), node_ptr);
       break;
     case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
-      result = PropagateStatistics(downCast<LogicalCrossProduct>(node), node_ptr);
+      result =
+        PropagateStatistics(downCast<LogicalCrossProduct>(node), node_ptr);
       break;
     case LogicalOperatorType::LOGICAL_CTE_REF:
       result = PropagateStatistics(downCast<LogicalCTERef>(node), node_ptr);
@@ -114,7 +115,8 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
     case LogicalOperatorType::LOGICAL_UNION:
     case LogicalOperatorType::LOGICAL_EXCEPT:
     case LogicalOperatorType::LOGICAL_INTERSECT:
-      result = PropagateStatistics(downCast<LogicalSetOperation>(node), node_ptr);
+      result =
+        PropagateStatistics(downCast<LogicalSetOperation>(node), node_ptr);
       break;
     case LogicalOperatorType::LOGICAL_ORDER_BY:
       result = PropagateStatistics(downCast<LogicalOrder>(node), node_ptr);

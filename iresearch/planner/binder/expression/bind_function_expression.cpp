@@ -142,7 +142,8 @@ LogicalType ListReduceBindLambdaOverride(
   const idx_t parameter_idx,
   optional_ptr<BindLambdaContext> bind_lambda_context) {
   D_ASSERT(bind_lambda_context);
-  auto bind_context = downCast<ListReduceBindLambdaContext>(*bind_lambda_context);
+  auto bind_context =
+    downCast<ListReduceBindLambdaContext>(*bind_lambda_context);
 
   auto list_child_type = function_child_types[0];
   if (list_child_type.id() != LogicalTypeId::SQLNULL &&
@@ -435,7 +436,8 @@ void ExpressionBinder::RejectArrowLambda(const ParsedExpression& expr,
                                          bool takes_value) {
   if (expr.GetExpressionType() == ExpressionType::ARROW &&
       ReadsAsParameterNames(
-        *downCast<OperatorExpression>(expr).GetChildren().front(), takes_value)) {
+        *downCast<OperatorExpression>(expr).GetChildren().front(),
+        takes_value)) {
     auto extra_info = Exception::InitializeExtraInfo(expr);
     extra_info["hint"] = LAMBDA_SYNTAX_HINT;
     throw BinderException(extra_info,
@@ -1034,8 +1036,8 @@ BindResult ExpressionBinder::BindLambdaFunction(
   // the lambda expression stays in the children, so that the argument positions
   // do not shift. it has no runtime value - the expression executor fills its
   // slot with a constant placeholder
-  auto& bound_lambda =
-    downCast<BoundLambdaExpression>(*bound_function_expr.GetChildrenMutable()[lambda_expr_idx]);
+  auto& bound_lambda = downCast<BoundLambdaExpression>(
+    *bound_function_expr.GetChildrenMutable()[lambda_expr_idx]);
 
   // push back (in reverse order) any nested lambda parameters so that we can
   // later use them in the lambda expression (rhs). This happens after we bound

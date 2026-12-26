@@ -186,7 +186,8 @@ std::unique_ptr<Expression> RegexOptimizationRule::Apply(
       return nullptr;
     }
   }
-  auto regexp_bind_data = downCast<RegexpMatchesBindData>(*root.BindInfo().get());
+  auto regexp_bind_data =
+    downCast<RegexpMatchesBindData>(*root.BindInfo().get());
 
   auto constant_value =
     ExpressionExecutor::EvaluateScalar(GetContext(), constant_expr);
@@ -309,7 +310,8 @@ std::unique_ptr<Expression> RegexpReplaceExtractRule::Apply(
     return nullptr;
   }
 
-  const auto& replace_const = downCast<BoundConstantExpression>(bindings[3].get());
+  const auto& replace_const =
+    downCast<BoundConstantExpression>(bindings[3].get());
   if (replace_const.GetValue().IsNull() ||
       replace_const.GetValue().type().id() != LogicalTypeId::VARCHAR) {
     return nullptr;

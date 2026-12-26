@@ -187,8 +187,10 @@ std::unique_ptr<duckdb::FunctionLocalState> InitOffsetsLocalState(
 
 void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                      duckdb::Vector& result) {
-  auto& expr = irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr);
-  if (!expr.BindInfo() || !irs::utils::downCast<OffsetsBindData>(*expr.BindInfo()).filter) {
+  auto& expr =
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr);
+  if (!expr.BindInfo() ||
+      !irs::utils::downCast<OffsetsBindData>(*expr.BindInfo()).filter) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("ts_offsets() requires an inverted index scan in the same "
@@ -198,7 +200,8 @@ void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                "form."));
   }
   auto& bind = irs::utils::downCast<OffsetsBindData>(*expr.BindInfo());
-  auto& local_state = irs::utils::downCast<OffsetsLocalState>(*duckdb::ExecuteFunctionState::GetFunctionState(state));
+  auto& local_state = irs::utils::downCast<OffsetsLocalState>(
+    *duckdb::ExecuteFunctionState::GetFunctionState(state));
   const auto count = args.size();
 
   result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);

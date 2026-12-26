@@ -86,8 +86,8 @@ std::string ScannedBy(const catalog::Object& view, const std::string& name) {
           if (relation.type != duckdb::TableReferenceType::TABLE_FUNCTION) {
             return;
           }
-          const auto& call = irs::utils::downCast<duckdb::FunctionExpression>(*irs::utils::downCast<duckdb::TableFunctionRef>(relation)
-                               .function);
+          const auto& call = irs::utils::downCast<duckdb::FunctionExpression>(
+            *irs::utils::downCast<duckdb::TableFunctionRef>(relation).function);
           const auto& arguments = call.GetArguments();
           if (call.FunctionName() != kIcebergScan || arguments.empty()) {
             return;
@@ -98,7 +98,8 @@ std::string ScannedBy(const catalog::Object& view, const std::string& name) {
             return;
           }
           const auto& literal =
-            irs::utils::downCast<duckdb::ConstantExpression>(argument).GetLiteral();
+            irs::utils::downCast<duckdb::ConstantExpression>(argument)
+              .GetLiteral();
           if (literal.kind == duckdb::LiteralKind::STRING) {
             location = &literal.text;
           }

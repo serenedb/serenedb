@@ -98,7 +98,8 @@ class WindowPeerLocalState : public WindowExecutorLocalState {
 void WindowPeerLocalState::Sinker(ExecutionContext& context,
                                   DataChunk& sink_chunk, DataChunk& coll_chunk,
                                   idx_t input_idx, OperatorSinkInput& sink) {
-  auto& local_tree = downCast<WindowPeerLocalState>(sink.local_state).local_tree;
+  auto& local_tree =
+    downCast<WindowPeerLocalState>(sink.local_state).local_tree;
   if (local_tree) {
     auto& local_tokens = downCast<WindowMergeSortTreeLocalState>(*local_tree);
     local_tokens.Sink(context, sink_chunk, input_idx, nullptr, 0,
@@ -109,7 +110,8 @@ void WindowPeerLocalState::Sinker(ExecutionContext& context,
 void WindowPeerLocalState::Finalizer(ExecutionContext& context,
                                      CollectionPtr collection,
                                      OperatorSinkInput& sink) {
-  auto& local_tree = downCast<WindowPeerLocalState>(sink.local_state).local_tree;
+  auto& local_tree =
+    downCast<WindowPeerLocalState>(sink.local_state).local_tree;
   if (local_tree) {
     auto& local_tokens = downCast<WindowMergeSortTreeLocalState>(*local_tree);
     local_tokens.Finalize(context, sink.interrupt_state);

@@ -448,7 +448,8 @@ int64_t MemoryFileSystem::Read(FileHandle& handle_p, void* buffer,
 
 int64_t MemoryFileSystem::GetFileSize(FileHandle& handle) {
   return NumericCast<int64_t>(
-    downCast<MemoryFileHandle>(handle).file->size.load(std::memory_order_acquire));
+    downCast<MemoryFileHandle>(handle).file->size.load(
+      std::memory_order_acquire));
 }
 
 timestamp_t MemoryFileSystem::GetLastModifiedTime(FileHandle& handle) {

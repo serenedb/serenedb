@@ -186,7 +186,8 @@ struct QuantileScalarOperation : public QuantileOperation {
       return;
     }
     D_ASSERT(finalize_data.input.bind_data);
-    auto& bind_data = downCast<QuantileBindData>(*finalize_data.input.bind_data);
+    auto& bind_data =
+      downCast<QuantileBindData>(*finalize_data.input.bind_data);
     D_ASSERT(bind_data.quantiles.size() == 1);
     auto& flattened =
       FlattenedQuantileValues<typename STATE::InputType>::Flatten(
@@ -348,7 +349,8 @@ struct QuantileScalarFallback : QuantileOperation {
       return;
     }
     D_ASSERT(finalize_data.input.bind_data);
-    auto& bind_data = downCast<QuantileBindData>(*finalize_data.input.bind_data);
+    auto& bind_data =
+      downCast<QuantileBindData>(*finalize_data.input.bind_data);
     D_ASSERT(bind_data.quantiles.size() == 1);
     auto& flattened = FlattenedQuantileValues<string_t>::Flatten(
       finalize_data, state.linked_list);
@@ -376,7 +378,8 @@ struct QuantileListOperation : QuantileOperation {
     }
 
     D_ASSERT(finalize_data.input.bind_data);
-    auto& bind_data = downCast<QuantileBindData>(*finalize_data.input.bind_data);
+    auto& bind_data =
+      downCast<QuantileBindData>(*finalize_data.input.bind_data);
 
     auto& result = ListVector::GetChildMutable(finalize_data.result);
     auto ridx = ListVector::GetListSize(finalize_data.result);
@@ -474,7 +477,8 @@ struct QuantileListFallback : QuantileOperation {
     }
 
     D_ASSERT(finalize_data.input.bind_data);
-    auto& bind_data = downCast<QuantileBindData>(*finalize_data.input.bind_data);
+    auto& bind_data =
+      downCast<QuantileBindData>(*finalize_data.input.bind_data);
 
     auto& result = ListVector::GetChildMutable(finalize_data.result);
     auto ridx = ListVector::GetListSize(finalize_data.result);

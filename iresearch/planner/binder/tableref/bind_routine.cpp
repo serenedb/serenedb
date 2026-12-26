@@ -370,7 +370,8 @@ BoundStatement Binder::BindRoutine(TableFunctionRef& ref,
   binding->node = node;
   binding->row_is_value = gives_value && !with_ordinality;
   if (ref.alias.empty()) {
-    binding->function = downCast<FunctionExpression>(*ref.function).FunctionName();
+    binding->function =
+      downCast<FunctionExpression>(*ref.function).FunctionName();
   }
   if (!column.empty()) {
     binding->AddColumnAlias(column, 0);

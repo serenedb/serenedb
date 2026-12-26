@@ -129,9 +129,9 @@ void ReadArrowFileScan(ClientContext& context, TableFunctionInput& input,
 
 void ReadArrowFileLookup(ClientContext& context, TableFunctionInput& input,
                          DataChunk& output) {
-  FileOf(input).Lookup(context, downCast<ArrowFileLocalState>(*input.local_state),
-                       input.filter_order, input.pk_lookups, input.pk_survivors,
-                       output);
+  FileOf(input).Lookup(
+    context, downCast<ArrowFileLocalState>(*input.local_state),
+    input.filter_order, input.pk_lookups, input.pk_survivors, output);
 }
 
 }  // namespace

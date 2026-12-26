@@ -55,7 +55,8 @@ static bool ShowsInputOrder(LogicalOperator& op,
     case LogicalOperatorType::LOGICAL_FILL_TABLE:
       return false;
     case LogicalOperatorType::LOGICAL_DISTINCT:
-      return downCast<LogicalDistinct>(op).distinct_type != DistinctType::DISTINCT;
+      return downCast<LogicalDistinct>(op).distinct_type !=
+             DistinctType::DISTINCT;
     case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
       return absl::c_any_of(op.expressions, DependsOnInputOrder);
     case LogicalOperatorType::LOGICAL_INSERT: {

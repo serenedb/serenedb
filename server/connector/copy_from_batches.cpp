@@ -518,7 +518,8 @@ std::unique_ptr<duckdb::ScanFile> OpenCopyFromFile(
 }
 
 double CopyFromProgress(const duckdb::GlobalTableFunctionState& state) {
-  return 100.0 * irs::utils::downCast<CopyFromGlobalState>(state).ranges->Progress();
+  return 100.0 *
+         irs::utils::downCast<CopyFromGlobalState>(state).ranges->Progress();
 }
 
 std::unique_ptr<duckdb::GlobalTableFunctionState> InitCopyFromGlobal(

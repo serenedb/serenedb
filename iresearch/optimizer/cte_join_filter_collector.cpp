@@ -165,7 +165,8 @@ void CTEJoinFilterCollector::PushFilter(
     case LogicalOperatorType::LOGICAL_ORDER_BY:
       break;
     case LogicalOperatorType::LOGICAL_DISTINCT:
-      if (downCast<LogicalDistinct>(op).distinct_type != DistinctType::DISTINCT) {
+      if (downCast<LogicalDistinct>(op).distinct_type !=
+          DistinctType::DISTINCT) {
         return;
       }
       break;

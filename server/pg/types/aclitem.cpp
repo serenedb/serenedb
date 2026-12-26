@@ -50,7 +50,8 @@ std::unique_ptr<duckdb::FunctionLocalState> InitAclitemInput(
 
 bool TextToAclitem(duckdb::Vector& source, duckdb::Vector& result,
                    duckdb::idx_t count, duckdb::CastParameters& parameters) {
-  const auto& view = irs::utils::downCast<AclitemInputState>(*parameters.local_state).view;
+  const auto& view =
+    irs::utils::downCast<AclitemInputState>(*parameters.local_state).view;
   bool converted = true;
   std::string text;
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(

@@ -359,7 +359,8 @@ struct ReplSourceBindData final : public duckdb::FunctionData {
     return r;
   }
   bool Equals(const duckdb::FunctionData& other) const override {
-    return return_types == irs::utils::downCast<ReplSourceBindData>(other).return_types;
+    return return_types ==
+           irs::utils::downCast<ReplSourceBindData>(other).return_types;
   }
 };
 

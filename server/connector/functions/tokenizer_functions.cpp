@@ -191,7 +191,8 @@ struct TokenizerFunctionLocalState final : public duckdb::FunctionLocalState {
 std::unique_ptr<duckdb::FunctionLocalState> InitLocalState(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression& expr,
   duckdb::FunctionData* bind_data) {
-  const auto& data = irs::utils::downCast<TokenizerFunctionBindData>(*bind_data);
+  const auto& data =
+    irs::utils::downCast<TokenizerFunctionBindData>(*bind_data);
   auto local = std::make_unique<TokenizerFunctionLocalState>();
   local->wrapper = irs::analysis::TokenizerPool::Acquire(
     data.pool,
@@ -200,7 +201,8 @@ std::unique_ptr<duckdb::FunctionLocalState> InitLocalState(
 }
 
 TokenizerFunctionLocalState& LocalState(duckdb::ExpressionState& state) {
-  return irs::utils::downCast<TokenizerFunctionLocalState>(*duckdb::ExecuteFunctionState::GetFunctionState(state));
+  return irs::utils::downCast<TokenizerFunctionLocalState>(
+    *duckdb::ExecuteFunctionState::GetFunctionState(state));
 }
 
 template<duckdb::idx_t ValueArg>
@@ -447,7 +449,8 @@ std::unique_ptr<duckdb::FunctionData> ApplyPool(
 void SerializeLexize(duckdb::Serializer& serializer,
                      const duckdb::optional_ptr<duckdb::FunctionData> bind_data,
                      const duckdb::BoundScalarFunction& /*fn*/) {
-  const auto& data = irs::utils::downCast<TokenizerFunctionBindData>(*bind_data);
+  const auto& data =
+    irs::utils::downCast<TokenizerFunctionBindData>(*bind_data);
   serializer.WriteProperty(100, "needs_context", data.needs_context);
   serializer.WriteProperty(101, "tokenizer",
                            search::BoundPoolKey(data.pool->Config()));
@@ -574,9 +577,11 @@ const std::shared_ptr<duckdb::ScalarFunctionInfo>& ConstructorInfo() {
 void ConstructTokenizer(duckdb::DataChunk& /*args*/,
                         duckdb::ExpressionState& state,
                         duckdb::Vector& result) {
-  const auto& value = irs::utils::downCast<TokenizerValueBindData>(*irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr)
-                        .BindInfo())
-                        .value;
+  const auto& value =
+    irs::utils::downCast<TokenizerValueBindData>(
+      *irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr)
+         .BindInfo())
+      .value;
   result.SetVectorType(duckdb::VectorType::CONSTANT_VECTOR);
   duckdb::ConstantVector::GetData<duckdb::string_t>(result)[0] =
     duckdb::StringVector::AddString(result, value.definition);
@@ -711,7 +716,8 @@ bool IsColumn(const duckdb::ParsedExpression& expr, std::string_view name) {
   if (expr.GetExpressionClass() != duckdb::ExpressionClass::COLUMN_REF) {
     return false;
   }
-  const auto& names = irs::utils::downCast<duckdb::ColumnRefExpression>(expr).ColumnNames();
+  const auto& names =
+    irs::utils::downCast<duckdb::ColumnRefExpression>(expr).ColumnNames();
   return names.size() == 1 && names[0].GetIdentifierName() == name;
 }
 
@@ -775,7 +781,8 @@ TokenizerValue LambdaStage(duckdb::Binder& binder,
   constexpr std::string_view kSubject = "a lambda stage";
   const auto referring = source.Copy();
   duckdb::ReferToTypes(binder, *referring);
-  const auto& lambda = irs::utils::downCast<duckdb::LambdaExpression>(*referring);
+  const auto& lambda =
+    irs::utils::downCast<duckdb::LambdaExpression>(*referring);
   const auto body = CompileLambda(
     lambda, kSubject,
     "the parameter is the value being analyzed, as in ... | (lambda x: "
@@ -843,7 +850,8 @@ TokenizerValue BindDefinition(duckdb::Binder& binder,
 
 bool HoldsLambdaSource(const duckdb::Expression& expr) {
   if (expr.GetExpressionClass() == duckdb::ExpressionClass::BOUND_FUNCTION) {
-    const auto& call = irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
+    const auto& call =
+      irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
     return duckdb::BoundCastExpression::IsCast(call) &&
            HoldsLambdaSource(duckdb::BoundCastExpression::Child(call));
   }
@@ -1093,9 +1101,10 @@ std::unique_ptr<duckdb::Expression> RewriteLambdaCall(
   auto& children = input.children;
   SDB_ASSERT(children.size() == 2);
   const std::string name = input.bound_function.GetName().GetIdentifierName();
-  const auto& type = irs::utils::downCast<duckdb::BoundLambdaExpression>(*children[1])
-                       .LambdaExpr()
-                       ->GetReturnType();
+  const auto& type =
+    irs::utils::downCast<duckdb::BoundLambdaExpression>(*children[1])
+      .LambdaExpr()
+      ->GetReturnType();
   if (type != duckdb::LogicalType::BOOLEAN) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(name, "(): the lambda must return BOOLEAN, got ",
@@ -1392,7 +1401,8 @@ TokenizerValue SqlCallStage(duckdb::Binder& binder,
       (DictionaryExists(binder, fn) || !FunctionExists(binder, fn))) {
     ThrowUnknownStage(binder, fn);
   }
-  auto& args = irs::utils::downCast<duckdb::FunctionExpression>(*call).GetArgumentsMutable();
+  auto& args = irs::utils::downCast<duckdb::FunctionExpression>(*call)
+                 .GetArgumentsMutable();
   args.insert(
     args.begin(),
     duckdb::FunctionArgument{std::make_unique<duckdb::ColumnRefExpression>(
@@ -1426,7 +1436,8 @@ void PrepareStage(std::unique_ptr<duckdb::ParsedExpression>& expr) {
                "(lambda x: x || '!')"));
   }
   if (AsListLiteral(*expr)) {
-    auto& args = irs::utils::downCast<duckdb::FunctionExpression>(*expr).GetArgumentsMutable();
+    auto& args = irs::utils::downCast<duckdb::FunctionExpression>(*expr)
+                   .GetArgumentsMutable();
     if (args.empty() ||
         !absl::c_all_of(args, [](const duckdb::FunctionArgument& arg) {
           return !arg.HasName() && IsStage(arg.GetExpression());
@@ -1477,7 +1488,8 @@ std::string Spelled(const duckdb::ColumnRefExpression& ref) {
 void CheckOptionValue(std::string_view name,
                       const duckdb::ParsedExpression& value) {
   if (value.GetExpressionClass() == duckdb::ExpressionClass::COLUMN_REF) {
-    const auto spelled = Spelled(irs::utils::downCast<duckdb::ColumnRefExpression>(value));
+    const auto spelled =
+      Spelled(irs::utils::downCast<duckdb::ColumnRefExpression>(value));
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_SYNTAX_ERROR),
       ERR_MSG(name, "(): argument \"", spelled, "\" is not a constant"),
@@ -1598,10 +1610,12 @@ TokenizerValue BindTokenizer(duckdb::Binder& parent,
                              std::string_view operation) {
   duckdb::ExpressionBinder::RejectArrowLambda(*parsed);
   if (parsed->GetExpressionClass() == duckdb::ExpressionClass::LAMBDA) {
-    return LambdaStage(parent, irs::utils::downCast<duckdb::LambdaExpression>(*parsed));
+    return LambdaStage(parent,
+                       irs::utils::downCast<duckdb::LambdaExpression>(*parsed));
   }
   if (IsSqlStage(*parsed)) {
-    return SqlCallStage(parent, irs::utils::downCast<duckdb::FunctionExpression>(*parsed));
+    return SqlCallStage(
+      parent, irs::utils::downCast<duckdb::FunctionExpression>(*parsed));
   }
   PrepareStage(parsed);
   const auto binder = duckdb::Binder::CreateBinder(parent.context, &parent);
@@ -1617,7 +1631,8 @@ bool NamesFile(const duckdb::FunctionArgument& argument) {
     return false;
   }
   const auto& path =
-    irs::utils::downCast<duckdb::ConstantExpression>(argument.GetExpression()).GetLiteral();
+    irs::utils::downCast<duckdb::ConstantExpression>(argument.GetExpression())
+      .GetLiteral();
   return path.kind == duckdb::LiteralKind::STRING && !path.text.empty();
 }
 
@@ -1690,7 +1705,8 @@ std::shared_ptr<const duckdb::ParsedExpression> ParseStages(
       .expression =
         [&](duckdb::ParsedExpression& node) {
           if (node.GetExpressionClass() == duckdb::ExpressionClass::FUNCTION) {
-            StoreWords(binder, irs::utils::downCast<duckdb::FunctionExpression>(node));
+            StoreWords(binder,
+                       irs::utils::downCast<duckdb::FunctionExpression>(node));
           }
         },
       .relation = [](std::unique_ptr<duckdb::TableRef>&) {},

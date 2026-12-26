@@ -241,8 +241,9 @@ std::unique_ptr<LogicalProjection> BuildDerivedProjection(
     }
     auto base_post =
       group_binding_map.at(ColumnBinding(original_group_index, r.target_idx));
-    const auto& base_source = downCast<BoundColumnRefExpression>(*aggr.groups[base_post.column_index])
-                                .Binding();
+    const auto& base_source =
+      downCast<BoundColumnRefExpression>(*aggr.groups[base_post.column_index])
+        .Binding();
     rebinder.replacement_bindings.clear();
     rebinder.replacement_bindings.emplace_back(base_source, base_post);
     rebinder.VisitExpression(&r.derived_expr);

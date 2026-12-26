@@ -113,7 +113,8 @@ std::unique_ptr<ParsedExpression> StructField(
   size_t part) {
   const auto& parts = written.ColumnNames();
   auto access = StructField(std::move(base), parts[part]);
-  auto& field = *downCast<OperatorExpression>(*access).GetChildrenMutable().back();
+  auto& field =
+    *downCast<OperatorExpression>(*access).GetChildrenMutable().back();
   field.node = written.node;
   field.parts_behind = static_cast<uint16_t>(parts.size() - 1 - part);
   return access;
@@ -650,8 +651,8 @@ const LogicalType* ColumnQualifier::TypeOf(
   if (!type || children[1]->GetExpressionClass() != ExpressionClass::CONSTANT) {
     return nullptr;
   }
-  const auto field =
-    FindField(*type, downCast<ConstantExpression>(*children[1]).GetLiteral().text);
+  const auto field = FindField(
+    *type, downCast<ConstantExpression>(*children[1]).GetLiteral().text);
   return field ? &StructType::GetChildType(*type, field.position) : nullptr;
 }
 

@@ -258,8 +258,8 @@ bool RegexLiteral::MatchAt(const re2::StringPiece& input, idx_t found,
 
 RegexRowPattern::RegexRowPattern(ExpressionState& state) {
   auto& local = *ExecuteFunctionState::GetFunctionState(state);
-  if (downCast<RegexpBaseBindData>(*downCast<BoundFunctionExpression>(state.expr)
-        .BindInfo())
+  if (downCast<RegexpBaseBindData>(
+        *downCast<BoundFunctionExpression>(state.expr).BindInfo())
         .constant_pattern) {
     auto& regex = downCast<RegexLocalState>(local);
     constant = &regex.constant_pattern;

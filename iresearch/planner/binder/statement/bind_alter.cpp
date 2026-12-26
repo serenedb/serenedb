@@ -398,7 +398,8 @@ BoundStatement Binder::Bind(AlterStatement& statement) {
     case Grant:
       return BindGrant(*this, downCast<GrantInfo>(info));
     case DefaultPrivileges:
-      return BindDefaultPrivileges(*this, downCast<DefaultPrivilegesInfo>(info));
+      return BindDefaultPrivileges(*this,
+                                   downCast<DefaultPrivilegesInfo>(info));
     case Membership:
       return BindMembership(*this, downCast<MembershipInfo>(info));
     case Role:
@@ -426,7 +427,8 @@ BoundStatement Binder::Bind(AlterStatement& statement) {
     case Server:
       return BindAlterServer(*this, downCast<AlterServerInfo>(info));
     case Subscription:
-      return BindAlterSubscription(*this, downCast<AlterSubscriptionInfo>(info));
+      return BindAlterSubscription(*this,
+                                   downCast<AlterSubscriptionInfo>(info));
   }
   SDB_ASSERT(false);
   return {};

@@ -54,29 +54,31 @@ void ExpectBuiltinCall(const auto& call, std::span<const Oid> path) {
 }
 
 void ExpectBuiltinTree(const auto& tree, std::span<const Oid> path) {
-  VisitTree(tree, TreeReader{
-                    .expression =
-                      [&](const duckdb::ParsedExpression& node) {
-                        EXPECT_FALSE(node.HasQueryLocation());
-                        switch (node.GetExpressionClass()) {
-                          case duckdb::ExpressionClass::FUNCTION:
-                            ExpectBuiltinCall(
-                              irs::utils::downCast<duckdb::FunctionExpression>(node), path);
-                            break;
-                          case duckdb::ExpressionClass::WINDOW:
-                            ExpectBuiltinCall(
-                              irs::utils::downCast<duckdb::WindowExpression>(node), path);
-                            break;
-                          default:
-                            break;
-                        }
-                      },
-                    .relation =
-                      [](const duckdb::TableRef& node) {
-                        EXPECT_FALSE(node.query_location.IsValid());
-                      },
-                    .query = [](const duckdb::QueryNode&) {},
-                  });
+  VisitTree(
+    tree,
+    TreeReader{
+      .expression =
+        [&](const duckdb::ParsedExpression& node) {
+          EXPECT_FALSE(node.HasQueryLocation());
+          switch (node.GetExpressionClass()) {
+            case duckdb::ExpressionClass::FUNCTION:
+              ExpectBuiltinCall(
+                irs::utils::downCast<duckdb::FunctionExpression>(node), path);
+              break;
+            case duckdb::ExpressionClass::WINDOW:
+              ExpectBuiltinCall(
+                irs::utils::downCast<duckdb::WindowExpression>(node), path);
+              break;
+            default:
+              break;
+          }
+        },
+      .relation =
+        [](const duckdb::TableRef& node) {
+          EXPECT_FALSE(node.query_location.IsValid());
+        },
+      .query = [](const duckdb::QueryNode&) {},
+    });
 }
 
 TEST(BuiltinTest, EveryTextIsATreeThatCallsBuiltins) {

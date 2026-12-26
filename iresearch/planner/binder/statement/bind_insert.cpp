@@ -240,7 +240,8 @@ bool ReadsOnly(const ParsedExpression& expression, const WriteTarget& target,
     case ExpressionClass::SUBQUERY:
       return everything();
     case ExpressionClass::COLUMN_REF: {
-      const auto& names = downCast<ColumnRefExpression>(expression).ColumnNames();
+      const auto& names =
+        downCast<ColumnRefExpression>(expression).ColumnNames();
       bool is_column = false;
       for (size_t i = 0; i < names.size(); ++i) {
         const auto column = target.Find(names[i]);

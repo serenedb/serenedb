@@ -168,7 +168,8 @@ SequenceState* StateOf(DataChunk& args, ExpressionState& state,
     return nullptr;
   }
   result.SetVectorType(VectorType::FLAT_VECTOR);
-  return &downCast<SequenceState>(*ExecuteFunctionState::GetFunctionState(state));
+  return &downCast<SequenceState>(
+    *ExecuteFunctionState::GetFunctionState(state));
 }
 
 void ExecuteNext(DataChunk& args, ExpressionState& state, Vector& result) {

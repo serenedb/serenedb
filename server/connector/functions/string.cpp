@@ -659,9 +659,11 @@ void PgFormatFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   auto count = args.size();
   auto ncols = args.ColumnCount();
   const auto& bind_info =
-    irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr).BindInfo();
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr)
+      .BindInfo();
   const auto* constant =
-    bind_info ? &irs::utils::downCast<FormatBindData>(*bind_info).pieces : nullptr;
+    bind_info ? &irs::utils::downCast<FormatBindData>(*bind_info).pieces
+              : nullptr;
 
   // Flatten all vectors
   std::vector<duckdb::UnifiedVectorFormat> vdata(ncols);

@@ -57,7 +57,7 @@ class TableRef {
   static std::unique_ptr<TableRef> Deserialize(Deserializer& deserializer);
 
  public:
-  template <typename T>
+  template<typename T>
   bool AllowsDownCast() const {
     return T::TYPE == TableReferenceType::INVALID || type == T::TYPE;
   }

@@ -183,11 +183,11 @@ bool PhysicalResultSink::HandOver(ResultSinkGlobalState& gstate,
                                   std::unique_ptr<ResultUnit> unit,
                                   const InterruptState& interrupt) const {
   if (BatchOrdered()) {
-    return downCast<BatchedBufferedData>(*gstate.buffered_data).AppendOrBlock(
-      std::move(unit), lstate.current_batch, interrupt);
+    return downCast<BatchedBufferedData>(*gstate.buffered_data)
+      .AppendOrBlock(std::move(unit), lstate.current_batch, interrupt);
   }
-  return downCast<SimpleBufferedData>(*gstate.buffered_data).AppendOrBlock(
-    std::move(unit), interrupt);
+  return downCast<SimpleBufferedData>(*gstate.buffered_data)
+    .AppendOrBlock(std::move(unit), interrupt);
 }
 
 SinkResultType PhysicalResultSink::SinkDraining(
@@ -200,8 +200,8 @@ SinkResultType PhysicalResultSink::SinkDraining(
   } else {
     if (BatchOrdered()) {
       lstate.current_batch = lstate.partition_info.batch_index.GetIndex();
-      downCast<BatchedBufferedData>(*gstate.buffered_data).UpdateMinBatchIndex(
-        lstate.partition_info.min_batch_index.GetIndex());
+      downCast<BatchedBufferedData>(*gstate.buffered_data)
+        .UpdateMinBatchIndex(lstate.partition_info.min_batch_index.GetIndex());
     }
     AppendChunk(gstate, lstate, chunk);
   }
@@ -229,8 +229,8 @@ SinkCombineResultType PhysicalResultSink::CombineDraining(
   ResultSinkGlobalState& gstate, ResultSinkLocalState& lstate) const {
   if (BatchOrdered()) {
     auto min_batch_index = lstate.partition_info.min_batch_index.GetIndex();
-    downCast<BatchedBufferedData>(*gstate.buffered_data).UpdateMinBatchIndex(
-      min_batch_index);
+    downCast<BatchedBufferedData>(*gstate.buffered_data)
+      .UpdateMinBatchIndex(min_batch_index);
   }
   return SinkCombineResultType::FINISHED;
 }
@@ -304,8 +304,8 @@ SinkNextBatchType PhysicalResultSink::UpdateMinBatchIndex(
   }
   auto min_batch_index =
     input.local_state.partition_info.min_batch_index.GetIndex();
-  downCast<BatchedBufferedData>(*gstate.buffered_data).UpdateMinBatchIndex(
-    min_batch_index);
+  downCast<BatchedBufferedData>(*gstate.buffered_data)
+    .UpdateMinBatchIndex(min_batch_index);
   return SinkNextBatchType::READY;
 }
 

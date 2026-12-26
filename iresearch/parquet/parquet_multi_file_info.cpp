@@ -196,8 +196,9 @@ static std::vector<PartitionStatistics> ParquetMultiFileGetPartitionStats(
   // without the bind of a file we do not know the key the files are encrypted
   // with - encrypted files are then not answered from their metadata
   std::shared_ptr<ParquetEncryptionConfig> encryption_config;
-  auto& file_bind_data = downCast<TableFunctionMultiFileData>(*bind_data.bind_data)
-                           .options.schema_bind_data;
+  auto& file_bind_data =
+    downCast<TableFunctionMultiFileData>(*bind_data.bind_data)
+      .options.schema_bind_data;
   if (file_bind_data) {
     encryption_config =
       ParquetScanFunction::GetFileOptions(*file_bind_data).encryption_config;

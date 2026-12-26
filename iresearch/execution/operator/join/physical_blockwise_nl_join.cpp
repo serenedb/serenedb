@@ -314,7 +314,8 @@ class BlockwiseNLJoinLocalScanState : public LocalSourceState {
 
 ProgressData PhysicalBlockwiseNLJoin::GetProgress(
   ClientContext& context, GlobalSourceState& gstate) const {
-  return downCast<BlockwiseNLJoinGlobalScanState>(gstate).scan_state.GetProgress();
+  return downCast<BlockwiseNLJoinGlobalScanState>(gstate)
+    .scan_state.GetProgress();
 }
 
 std::unique_ptr<GlobalSourceState>

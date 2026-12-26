@@ -231,8 +231,9 @@ static void TryTransformStarLike(std::unique_ptr<ParsedExpression>& root,
   };
   // detect "* LIKE [literal]" and similar expressions
   bool inverse = root->GetExpressionType() == ExpressionType::OPERATOR_NOT;
-  auto& expr =
-    inverse ? downCast<OperatorExpression>(*root).GetChildrenMutable()[0] : root;
+  auto& expr = inverse
+                 ? downCast<OperatorExpression>(*root).GetChildrenMutable()[0]
+                 : root;
   if (!expr) {
     return;
   }
@@ -278,7 +279,8 @@ static void TryTransformStarLike(std::unique_ptr<ParsedExpression>& root,
   auto& right = function.GetArgumentsMutable()[1];
   if (function.FunctionName() == "regexp_full_match" &&
       right.GetExpression().GetExpressionClass() == ExpressionClass::FUNCTION) {
-    auto& prefixed = downCast<FunctionExpression>(*right.GetExpressionMutable());
+    auto& prefixed =
+      downCast<FunctionExpression>(*right.GetExpressionMutable());
     if (prefixed.FunctionName() == "||" &&
         prefixed.GetArguments().size() == 2) {
       belongs_to_star(prefixed);

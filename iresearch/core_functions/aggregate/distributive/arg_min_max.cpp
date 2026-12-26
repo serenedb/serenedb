@@ -741,7 +741,8 @@ template<typename STATE>
 void ArgMinMaxNUpdate(Vector inputs[], AggregateInputData& aggr_input,
                       idx_t input_count, Vector& state_vector, idx_t count) {
   D_ASSERT(aggr_input.bind_data);
-  const auto& bind_data = downCast<ArgMinMaxFunctionData>(*aggr_input.bind_data);
+  const auto& bind_data =
+    downCast<ArgMinMaxFunctionData>(*aggr_input.bind_data);
 
   auto& val_vector = inputs[0];
   auto& arg_vector = inputs[1];

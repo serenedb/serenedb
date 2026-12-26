@@ -81,8 +81,9 @@ JobSchedule BindSchedule(Binder& binder, const ParsedSchedule& written) {
 const QueryNode* QueryOf(const SQLStatement& statement) {
   if (statement.type == StatementType::CREATE_STATEMENT) {
     const auto& info = *downCast<CreateStatement>(statement).info;
-    return info.kind == Kind::Table ? downCast<CreateTableInfo>(info).query.get()
-                                    : nullptr;
+    return info.kind == Kind::Table
+             ? downCast<CreateTableInfo>(info).query.get()
+             : nullptr;
   }
   const QueryNode* query = nullptr;
   VisitQuery(statement, [&](const auto& node) { query = node.get(); });

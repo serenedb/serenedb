@@ -52,8 +52,8 @@ bool IsWhole(const std::vector<std::unique_ptr<duckdb::Expression>>& columns,
   duckdb::idx_t next = 0;
   return absl::c_all_of(columns, [&](const auto& column) {
     return column->GetExpressionType() == duckdb::ExpressionType::BOUND_REF &&
-           irs::utils::downCast<duckdb::BoundReferenceExpression>(*column).Index() ==
-             next++;
+           irs::utils::downCast<duckdb::BoundReferenceExpression>(*column)
+               .Index() == next++;
   });
 }
 
@@ -157,7 +157,8 @@ duckdb::SinkResultType WriteSink::Sink(duckdb::ExecutionContext& context,
 
 duckdb::SinkCombineResultType WriteSink::Combine(
   duckdb::ExecutionContext&, duckdb::OperatorSinkCombineInput& input) const {
-  if (auto& sink = irs::utils::downCast<ThreadSinkState>(input.local_state).sink) {
+  if (auto& sink =
+        irs::utils::downCast<ThreadSinkState>(input.local_state).sink) {
     sink->Finish();
   }
   return duckdb::SinkCombineResultType::FINISHED;
@@ -177,7 +178,8 @@ duckdb::SinkFinalizeType WriteSink::Finalize(
 duckdb::SourceResultType WriteSink::GetDataInternal(
   duckdb::ExecutionContext&, duckdb::DataChunk& chunk,
   duckdb::OperatorSourceInput&) const {
-  Answer(chunk, sink_state ? irs::utils::downCast<SinkState>(*sink_state).done : 0);
+  Answer(chunk,
+         sink_state ? irs::utils::downCast<SinkState>(*sink_state).done : 0);
   chunk.SetChildCardinality(1);
   return duckdb::SourceResultType::FINISHED;
 }

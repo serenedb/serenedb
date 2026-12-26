@@ -277,12 +277,16 @@ std::unique_ptr<Expression> EnumCompareSimplificationRule::Apply(
   idx_t cast_idx = 0;
   if (BoundComparisonExpression::Left(expr).GetExpressionClass() ==
       ExpressionClass::BOUND_CONSTANT) {
-    cast_expr = downCast<BoundFunctionExpression>(*BoundComparisonExpression::RightMutable(expr));
-    const_expr = downCast<BoundConstantExpression>(*BoundComparisonExpression::LeftMutable(expr));
+    cast_expr = downCast<BoundFunctionExpression>(
+      *BoundComparisonExpression::RightMutable(expr));
+    const_expr = downCast<BoundConstantExpression>(
+      *BoundComparisonExpression::LeftMutable(expr));
     cast_idx = 1;
   } else {
-    cast_expr = downCast<BoundFunctionExpression>(*BoundComparisonExpression::LeftMutable(expr));
-    const_expr = downCast<BoundConstantExpression>(*BoundComparisonExpression::RightMutable(expr));
+    cast_expr = downCast<BoundFunctionExpression>(
+      *BoundComparisonExpression::LeftMutable(expr));
+    const_expr = downCast<BoundConstantExpression>(
+      *BoundComparisonExpression::RightMutable(expr));
   }
 
   auto& enum_expr = BoundCastExpression::Child(*cast_expr);

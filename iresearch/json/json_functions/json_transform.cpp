@@ -528,8 +528,8 @@ static bool TransformFunctionInternal(const Vector& input, const idx_t count,
 template<bool strict>
 static void TransformFunction(DataChunk& args, ExpressionState& state,
                               Vector& result) {
-  auto& lstate =
-    downCast<JSONTransformLocalState>(JSONFunctionLocalState::ResetAndGet(state));
+  auto& lstate = downCast<JSONTransformLocalState>(
+    JSONFunctionLocalState::ResetAndGet(state));
 
   JSONTransformOptions options(strict, strict, strict, false);
   options.parameters.context = &state.GetContext();

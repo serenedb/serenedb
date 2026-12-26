@@ -366,7 +366,8 @@ bool TryGetTimeBucketSpec(
   if (children[2]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
     return false;
   }
-  const auto& third = downCast<BoundConstantExpression>(*children[2]).GetValue();
+  const auto& third =
+    downCast<BoundConstantExpression>(*children[2]).GetValue();
   if (third.IsNull()) {
     return false;
   }

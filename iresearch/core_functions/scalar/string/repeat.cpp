@@ -111,7 +111,8 @@ static std::unique_ptr<BaseStatistics> RepeatStringStats(
       !StringStats::HasMaxStringLength(input.child_stats[0])) {
     return nullptr;
   }
-  auto& count_value = downCast<BoundConstantExpression>(*children[1]).GetValue();
+  auto& count_value =
+    downCast<BoundConstantExpression>(*children[1]).GetValue();
   if (count_value.IsNull()) {
     return nullptr;
   }

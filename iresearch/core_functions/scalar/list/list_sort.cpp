@@ -272,8 +272,8 @@ static void ListSortFunction(DataChunk& args, ExpressionState& state,
 
   auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
   auto& info = downCast<ListSortBindData>(*func_expr.BindInfo());
-  auto& lstate =
-    downCast<ListSortLocalState>(*ExecuteFunctionState::GetFunctionState(state));
+  auto& lstate = downCast<ListSortLocalState>(
+    *ExecuteFunctionState::GetFunctionState(state));
   auto& child = ListVector::GetChild(input_lists);
   auto list_entries = input_lists.Values<list_entry_t>();
 

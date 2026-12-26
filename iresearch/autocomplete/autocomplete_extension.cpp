@@ -502,9 +502,10 @@ std::unique_ptr<FunctionData> BindFormatSQL(BindScalarFunctionInput& input) {
 }
 
 void FormatStatements(DataChunk& args, ExpressionState& state, Vector& result) {
-  const auto& config = downCast<FormatSQLBindData>(*downCast<BoundFunctionExpression>(state.expr)
-                         .BindInfo())
-                         .config;
+  const auto& config =
+    downCast<FormatSQLBindData>(
+      *downCast<BoundFunctionExpression>(state.expr).BindInfo())
+      .config;
   auto& heap = StringVector::GetStringHeap(result);
   UnaryExecutor::Execute<string_t, string_t>(
     args.data[0], result, [&](string_t sql) {

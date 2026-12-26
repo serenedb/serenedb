@@ -207,7 +207,8 @@ bool SyncSession::CopyTable(const SyncTable& table, bool binary) {
   _connection_ctx->SetSideChannel(&batches);
   auto statement = BuildCopyFromStdin(table.name, table.columns, binary);
   irs::pg::CopyInStreamOffer offer{
-    *_connection_ctx, irs::utils::downCast<duckdb::CopyStatement>(*statement).info->file_path,
+    *_connection_ctx,
+    irs::utils::downCast<duckdb::CopyStatement>(*statement).info->file_path,
     batches, irs::pg::kCopyBatchesInFlight};
   absl::Mutex mutex;
   bool woken = false;

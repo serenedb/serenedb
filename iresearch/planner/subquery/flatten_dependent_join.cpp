@@ -624,7 +624,8 @@ std::vector<optional_idx> FlattenDependentJoins::GetCTERefCorrelatedPositions(
       cteref.cte_index.index, cteref.correlated_columns,
       cteref.chunk_types.size(), correlated_columns.size());
   }
-  auto& cte_corr_cols = downCast<LogicalCTE>(*rec_cte->second).correlated_columns;
+  auto& cte_corr_cols =
+    downCast<LogicalCTE>(*rec_cte->second).correlated_columns;
   if (cteref.correlated_columns > cte_corr_cols.size() ||
       cteref.correlated_columns > cteref.chunk_types.size()) {
     throw InternalException(

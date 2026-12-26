@@ -124,7 +124,8 @@ void TableFilterSet::ClearFilters() {
 std::unique_ptr<TableFilterSet> TableFilterSet::Copy() const {
   auto copy = std::make_unique<TableFilterSet>();
   for (auto& it : filters) {
-    copy->filters.emplace(it.first, downCast<ExpressionFilter>(*it.second).Copy());
+    copy->filters.emplace(it.first,
+                          downCast<ExpressionFilter>(*it.second).Copy());
   }
   for (const auto& filter : multi_column_filters) {
     copy->multi_column_filters.push_back(
@@ -163,9 +164,10 @@ void TableFilterSet::PushFilter(ProjectionIndex col_idx,
     auto& children =
       downCast<BoundConjunctionExpression>(*existing.expr).GetChildrenMutable();
     if (IsConjunctionAnd(*new_filter.expr)) {
-      children.append_range(downCast<BoundConjunctionExpression>(*new_filter.expr)
-                              .GetChildrenMutable() |
-                            std::views::as_rvalue);
+      children.append_range(
+        downCast<BoundConjunctionExpression>(*new_filter.expr)
+          .GetChildrenMutable() |
+        std::views::as_rvalue);
     } else {
       children.push_back(std::move(new_filter.expr));
     }
@@ -304,8 +306,9 @@ std::unique_ptr<TableFilterSet> DynamicTableFilterSet::GetFinalTableFilters(
   auto result = std::make_unique<TableFilterSet>();
   if (existing_filters) {
     for (auto& filter_entry : *existing_filters) {
-      result->PushFilter(filter_entry.GetIndex(),
-                         downCast<ExpressionFilter>(filter_entry.Filter()).Copy());
+      result->PushFilter(
+        filter_entry.GetIndex(),
+        downCast<ExpressionFilter>(filter_entry.Filter()).Copy());
     }
     for (const auto& filter : existing_filters->GetMultiColumnFilters()) {
       result->PushMultiColumnFilter(
@@ -316,8 +319,9 @@ std::unique_ptr<TableFilterSet> DynamicTableFilterSet::GetFinalTableFilters(
   }
   for (auto& entry : filters) {
     for (auto& filter_entry : *entry.second) {
-      result->PushFilter(filter_entry.GetIndex(),
-                         downCast<ExpressionFilter>(filter_entry.Filter()).Copy());
+      result->PushFilter(
+        filter_entry.GetIndex(),
+        downCast<ExpressionFilter>(filter_entry.Filter()).Copy());
     }
   }
   for (auto& group : disjunctions) {

@@ -115,8 +115,8 @@ std::unique_ptr<SQLStatement> RoundTrip(SQLStatement& statement) {
   BinarySerializer::Serialize(node, stream);
   stream.Rewind();
   auto result = std::make_unique<Statement>();
-  result->node = downCast<Node>(
-    BinaryDeserializer::Deserialize<QueryNode>(stream));
+  result->node =
+    downCast<Node>(BinaryDeserializer::Deserialize<QueryNode>(stream));
   return result;
 }
 

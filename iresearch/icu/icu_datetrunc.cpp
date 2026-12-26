@@ -113,8 +113,8 @@ struct ICUDateTrunc : public ICUDateFunc {
   static void DateTruncFunction(DataChunk& args, ExpressionState& state,
                                 Vector& result) {
     D_ASSERT(args.ColumnCount() == 2);
-    const auto& info =
-      downCast<BindData>(*downCast<BoundFunctionExpression>(state.expr).BindInfo());
+    const auto& info = downCast<BindData>(
+      *downCast<BoundFunctionExpression>(state.expr).BindInfo());
     const auto* zone = info.zone.get();
     DatePartSpecifier part;
     if (ICUConstantArgs::TryGetPart(args.data[0], part) &&

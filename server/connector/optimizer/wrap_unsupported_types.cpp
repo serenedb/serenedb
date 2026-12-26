@@ -149,7 +149,8 @@ void WrapVariantOutputs(duckdb::PlannerPassInput& input,
     return;
   }
   if (statement.plan->type == duckdb::LogicalOperatorType::LOGICAL_EXPLAIN) {
-    auto& explain = irs::utils::downCast<duckdb::LogicalExplain>(*statement.plan);
+    auto& explain =
+      irs::utils::downCast<duckdb::LogicalExplain>(*statement.plan);
     SDB_ASSERT(!explain.children.empty());
     explain.children[0]->ResolveOperatorTypes();
     if (!AnyNeedsClientCast(explain.children[0]->types)) {

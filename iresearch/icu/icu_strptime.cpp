@@ -209,8 +209,8 @@ struct ICUStrptime : public ICUDateFunc {
 
     auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
     auto& info = downCast<ICUStrptimeBindData>(*func_expr.BindInfo());
-    auto& cache =
-      downCast<CalendarCacheState>(*ExecuteFunctionState::GetFunctionState(state));
+    auto& cache = downCast<CalendarCacheState>(
+      *ExecuteFunctionState::GetFunctionState(state));
     CalendarPtr calendar_ptr(info.calendar->Copy());
     auto calendar = calendar_ptr.get();
 
@@ -277,8 +277,8 @@ struct ICUStrptime : public ICUDateFunc {
 
     auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
     auto& info = downCast<ICUStrptimeBindData>(*func_expr.BindInfo());
-    auto& cache =
-      downCast<CalendarCacheState>(*ExecuteFunctionState::GetFunctionState(state));
+    auto& cache = downCast<CalendarCacheState>(
+      *ExecuteFunctionState::GetFunctionState(state));
     CalendarPtr calendar_ptr(info.calendar->Copy());
     auto calendar = calendar_ptr.get();
 

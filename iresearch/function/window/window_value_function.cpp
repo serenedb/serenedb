@@ -393,7 +393,8 @@ void WindowLeadLagLocalState::Sinker(ExecutionContext& context,
   WindowValueLocalState::Sinker(context, sink_chunk, coll_chunk, input_idx,
                                 sink);
 
-  auto& local_row = downCast<WindowLeadLagLocalState>(sink.local_state).local_row;
+  auto& local_row =
+    downCast<WindowLeadLagLocalState>(sink.local_state).local_row;
   if (local_row) {
     idx_t filtered = 0;
     optional_ptr<SelectionVector> filter_sel;
@@ -409,7 +410,8 @@ void WindowLeadLagLocalState::Finalizer(ExecutionContext& context,
                                         OperatorSinkInput& sink) {
   WindowValueLocalState::Finalizer(context, collection, sink);
 
-  auto& local_row = downCast<WindowLeadLagLocalState>(sink.local_state).local_row;
+  auto& local_row =
+    downCast<WindowLeadLagLocalState>(sink.local_state).local_row;
   if (local_row) {
     auto& row_state = downCast<WindowMergeSortTreeLocalState>(*local_row);
     row_state.Finalize(context, sink.interrupt_state);
@@ -647,8 +649,8 @@ struct WindowLeadLagExecutor : public WindowValueExecutor {
   static void StreamData(ExecutionContext& context, DataChunk& input,
                          DataChunk& delayed, idx_t delayed_capacity,
                          Vector& result, WindowExecutorStreamingState& state) {
-    downCast<WindowLeadLagStreamingState>(state).Execute(context, input, delayed,
-                                                      delayed_capacity, result);
+    downCast<WindowLeadLagStreamingState>(state).Execute(
+      context, input, delayed, delayed_capacity, result);
   }
 };
 
@@ -1285,7 +1287,7 @@ struct WindowNthValueExecutor : public WindowValueExecutor {
                          DataChunk& delayed, idx_t delayed_capacity,
                          Vector& result, WindowExecutorStreamingState& state) {
     downCast<WindowNthValueStreamingState>(state).StreamData(context, input,
-                                                          result);
+                                                             result);
   }
 };
 

@@ -1082,7 +1082,8 @@ void AlpFilter(const ColumnSegment& segment, ColumnScanState& state,
                duckdb::TableFilterState& filter_state) {
   auto& scan_state = utils::downCast<AlpScanState<T>>(*state.scan_state);
   const auto& checker =
-    *utils::downCast<duckdb::ExpressionFilterState>(filter_state).zonemap_checker;
+    *utils::downCast<duckdb::ExpressionFilterState>(filter_state)
+       .zonemap_checker;
   auto verdict = duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE;
   if (checker.IsFullyCompiled()) {
     if (!scan_state.filter_group_stats) {

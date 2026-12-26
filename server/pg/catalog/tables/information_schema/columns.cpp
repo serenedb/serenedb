@@ -332,7 +332,8 @@ class InfoColumns final : public SystemTableScan<kInfoColumnsSql> {
 
   void Row(const Object& object,
            const catalog::SystemTableDefinition& definition) {
-    const auto& info = irs::utils::downCast<SystemTableInfo>(*definition.scan.function_info);
+    const auto& info =
+      irs::utils::downCast<SystemTableInfo>(*definition.scan.function_info);
     const auto& columns = info.table.Sql().columns;
     const auto schema = SchemaNameOf(object);
     for (size_t i = 0; i < columns.size(); ++i) {

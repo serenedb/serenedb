@@ -103,11 +103,14 @@ bool HasDefault(const catalog::Column& column) {
   }
   const auto* expression = column.value.get();
   while (expression->GetExpressionClass() == duckdb::ExpressionClass::CAST) {
-    expression = &irs::utils::downCast<duckdb::CastExpression>(*expression).Child();
+    expression =
+      &irs::utils::downCast<duckdb::CastExpression>(*expression).Child();
   }
   return expression->GetExpressionClass() !=
            duckdb::ExpressionClass::CONSTANT ||
-         !irs::utils::downCast<duckdb::ConstantExpression>(*expression).GetLiteral().IsNull();
+         !irs::utils::downCast<duckdb::ConstantExpression>(*expression)
+            .GetLiteral()
+            .IsNull();
 }
 
 std::string DefaultText(const catalog::Printer& printer,
@@ -118,8 +121,9 @@ std::string DefaultText(const catalog::Printer& printer,
     return text;
   }
   if (value.GetExpressionClass() == duckdb::ExpressionClass::CONSTANT) {
-    return irs::utils::downCast<duckdb::ConstantExpression>(value).GetLiteral().kind ==
-               duckdb::LiteralKind::STRING
+    return irs::utils::downCast<duckdb::ConstantExpression>(value)
+                 .GetLiteral()
+                 .kind == duckdb::LiteralKind::STRING
              ? absl::StrCat(text, "::", printer.SqlType(column.type))
              : text;
   }

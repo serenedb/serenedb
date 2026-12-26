@@ -769,7 +769,8 @@ void DefinitionRecorder::WriteNode(std::unique_ptr<TableRef>& node) {
       break;
     }
     case TableReferenceType::MATCH_RECOGNIZE:
-      WriteOrders(downCast<MatchRecognizeRef>(*node).config->order_by_expressions);
+      WriteOrders(
+        downCast<MatchRecognizeRef>(*node).config->order_by_expressions);
       break;
     default:
       break;

@@ -135,8 +135,8 @@ struct ICUDatePart : public ICUDateFunc {
   template<typename RESULT_TYPE, typename EXTRACT>
   static scalar_function_t CalendarFunction(EXTRACT extract) {
     return [extract](DataChunk& args, ExpressionState& state, Vector& result) {
-      const auto& info =
-        downCast<BindData>(*downCast<BoundFunctionExpression>(state.expr).BindInfo());
+      const auto& info = downCast<BindData>(
+        *downCast<BoundFunctionExpression>(state.expr).BindInfo());
       CalendarPtr calendar(info.calendar->Copy());
       UnaryExecutor::Execute<timestamp_tz_t, RESULT_TYPE>(
         args.data.back(), result,
@@ -202,8 +202,8 @@ struct ICUDatePart : public ICUDateFunc {
   static void BinaryFunction(DataChunk& args, ExpressionState& state,
                              Vector& result) {
     D_ASSERT(args.ColumnCount() == 2);
-    const auto& info =
-      downCast<BindData>(*downCast<BoundFunctionExpression>(state.expr).BindInfo());
+    const auto& info = downCast<BindData>(
+      *downCast<BoundFunctionExpression>(state.expr).BindInfo());
     CalendarPtr calendar;
     if (!info.IsGregorian()) {
       calendar = info.calendar->Copy();
@@ -260,8 +260,8 @@ struct ICUDatePart : public ICUDateFunc {
 
   static void StructFunction(DataChunk& args, ExpressionState& state,
                              Vector& result) {
-    const auto& info = downCast<BindStructData>(*downCast<BoundFunctionExpression>(state.expr)
-                         .BindInfo());
+    const auto& info = downCast<BindStructData>(
+      *downCast<BoundFunctionExpression>(state.expr).BindInfo());
 
     // the part list is folded into the bind data during the bind - only the
     // trailing temporal argument is read. plans written by versions that erased

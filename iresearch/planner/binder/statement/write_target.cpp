@@ -81,12 +81,12 @@ class GeneratedValues final {
   GeneratedValues(Binder& binder, const WriteTarget& target)
     : _table{*std::get<LocalRelation>(target.relation).object},
       _binder{Binder::CreateBinder(binder.context, binder)},
-      _row{downCast<TableBinding>(_binder->bind_context
-             .AddBinding(std::make_unique<TableBinding>(
-               QualifiedName{target.name}, TypesOf(target.columns),
-               NamesOfNow(target.columns), binder.GenerateTableIndex(), _read,
-               target.relation, target.columns, virtual_column_map_t{},
-               std::vector<column_t>{})))},
+      _row{downCast<TableBinding>(
+        _binder->bind_context.AddBinding(std::make_unique<TableBinding>(
+          QualifiedName{target.name}, TypesOf(target.columns),
+          NamesOfNow(target.columns), binder.GenerateTableIndex(), _read,
+          target.relation, target.columns, virtual_column_map_t{},
+          std::vector<column_t>{})))},
       _expressions{*_binder, binder.context} {
     _binder->Enter(RunsIn(*_binder, binder.View().PlaceOf(_table)));
   }
@@ -364,7 +364,8 @@ void Binder::NoteWritten(const WriteTarget& target,
 
 std::unique_ptr<Expression> Binder::ReadColumn(const LogicalGet& get,
                                                column_t column) {
-  auto& table = downCast<TableBinding>(*bind_context.GetBinding(get.table_index));
+  auto& table =
+    downCast<TableBinding>(*bind_context.GetBinding(get.table_index));
   const auto virtual_column = table.virtual_columns.find(column);
   const bool is_virtual = virtual_column != table.virtual_columns.end();
   return std::make_unique<BoundColumnRefExpression>(
@@ -712,8 +713,8 @@ TableBinding& Binder::AddRows(const Object& relation,
     .object = &relation,
   };
   auto columns = sdb::connector::ColumnsOf(context, local);
-  return downCast<TableBinding>(bind_context
-    .AddBinding(std::make_unique<TableBinding>(
+  return downCast<TableBinding>(
+    bind_context.AddBinding(std::make_unique<TableBinding>(
       QualifiedName{relation.header.name}, TypesOf(columns),
       NamesOfNow(columns), GenerateTableIndex(), read, local,
       std::move(columns), sdb::connector::VirtualColumnsOf(local),

@@ -209,7 +209,8 @@ static FilterPropagateResult ContainsFilterPrune(
     return FilterPropagateResult::FILTER_ALWAYS_FALSE;
   }
 
-  auto& needle_value = downCast<BoundConstantExpression>(*children[1]).GetValue();
+  auto& needle_value =
+    downCast<BoundConstantExpression>(*children[1]).GetValue();
   if (needle_value.IsNull()) {
     return FilterPropagateResult::FILTER_ALWAYS_FALSE;
   }

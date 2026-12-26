@@ -469,7 +469,8 @@ IRS_FORCE_INLINE duckdb::idx_t ColFilterChain::EvaluateRow(Row& row,
     }
   }
   chunk.SetChildCardinality(count);
-  auto& executor = *utils::downCast<duckdb::ExpressionFilterState>(*row.state).executor;
+  auto& executor =
+    *utils::downCast<duckdb::ExpressionFilterState>(*row.state).executor;
   return executor.SelectExpression(chunk, _row_sel);
 }
 

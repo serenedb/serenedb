@@ -177,7 +177,8 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression& aggr,
                                            idx_t depth) {
   auto count_star = binder.TryRewriteQualifiedCountStar(aggr, nullptr);
   if (count_star) {
-    return BindAggregate(downCast<FunctionExpression>(*count_star), func, depth);
+    return BindAggregate(downCast<FunctionExpression>(*count_star), func,
+                         depth);
   }
   if (inside_try) {
     throw BinderException(

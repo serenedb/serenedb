@@ -491,7 +491,8 @@ class TSQueryFoldVisitor final : public duckdb::LogicalOperatorVisitor {
     const duckdb::BoundFunctionExpression* call = nullptr;
     if ((*slot)->GetExpressionClass() ==
         duckdb::ExpressionClass::BOUND_FUNCTION) {
-      const auto& func = irs::utils::downCast<duckdb::BoundFunctionExpression>(**slot);
+      const auto& func =
+        irs::utils::downCast<duckdb::BoundFunctionExpression>(**slot);
       const auto& name = func.Function().GetName().GetIdentifierName();
       const auto op = ClassifyTSQueryFunction(name);
       if (irs::pg::IsTsquery(func.GetReturnType()) &&
@@ -544,8 +545,9 @@ class ScoredPredicateGuard final : public duckdb::LogicalOperatorVisitor {
  private:
   void GuardConjuncts(duckdb::Expression& expr) {
     if (expr.GetExpressionType() == duckdb::ExpressionType::CONJUNCTION_AND) {
-      for (auto& child : irs::utils::downCast<duckdb::BoundConjunctionExpression>(expr)
-                           .GetChildrenMutable()) {
+      for (auto& child :
+           irs::utils::downCast<duckdb::BoundConjunctionExpression>(expr)
+             .GetChildrenMutable()) {
         GuardConjuncts(*child);
       }
       return;
@@ -561,8 +563,9 @@ class ScoredPredicateGuard final : public duckdb::LogicalOperatorVisitor {
              std::vector<optimizer::GuardMark>& marks) {
     if (expr.GetExpressionClass() ==
         duckdb::ExpressionClass::BOUND_CONJUNCTION) {
-      for (auto& child : irs::utils::downCast<duckdb::BoundConjunctionExpression>(expr)
-                           .GetChildrenMutable()) {
+      for (auto& child :
+           irs::utils::downCast<duckdb::BoundConjunctionExpression>(expr)
+             .GetChildrenMutable()) {
         Guard(*child, false, marks);
       }
       return;
@@ -1416,7 +1419,8 @@ void RecordWrittenMinMatchBranches(duckdb::Expression& expr) {
 uint32_t WrittenMinMatchBranches(const duckdb::BoundFunctionExpression& cast) {
   const auto data =
     duckdb::BoundCastExpression::GetBoundCast(cast).GetCastData();
-  return data ? irs::utils::downCast<TSQueryCastData>(*data).written_branches : 0;
+  return data ? irs::utils::downCast<TSQueryCastData>(*data).written_branches
+              : 0;
 }
 
 void RegisterTSQueryFunctions(duckdb::BuiltinFunctions& loader) {

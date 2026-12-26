@@ -31,13 +31,13 @@ namespace {
 void AppendKeywords(ParseResult& parse_result, std::string& out) {
   switch (parse_result.type) {
     case ParseResultType::KEYWORD:
-      absl::StrAppend(
-        &out, out.empty() ? "" : " ",
-        absl::AsciiStrToUpper(downCast<KeywordParseResult>(parse_result).keyword));
+      absl::StrAppend(&out, out.empty() ? "" : " ",
+                      absl::AsciiStrToUpper(
+                        downCast<KeywordParseResult>(parse_result).keyword));
       return;
     case ParseResultType::CHOICE:
-      return AppendKeywords(downCast<ChoiceParseResult>(parse_result).GetResult(),
-                            out);
+      return AppendKeywords(
+        downCast<ChoiceParseResult>(parse_result).GetResult(), out);
     case ParseResultType::OPTIONAL:
       if (auto& optional = downCast<OptionalParseResult>(parse_result);
           optional.HasResult()) {

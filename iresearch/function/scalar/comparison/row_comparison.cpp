@@ -206,8 +206,8 @@ void CompareRows(DataChunk& args, ExpressionState& state, uint64_t* holds,
   D_ASSERT(width != 0);
   const auto count = args.size();
   const auto words = (count + 63) / 64;
-  auto& lstate =
-    downCast<RowComparisonState>(*ExecuteFunctionState::GetFunctionState(state));
+  auto& lstate = downCast<RowComparisonState>(
+    *ExecuteFunctionState::GetFunctionState(state));
   auto& executor = *state.root.executor;
   alignas(64) uint64_t tied[ROW_MASK_WORDS];
   alignas(64) uint64_t ordered[ROW_MASK_WORDS];
@@ -287,8 +287,8 @@ void RowComparisonFunction(DataChunk& args, ExpressionState& state,
   const auto width = args.ColumnCount() / 2;
   D_ASSERT(width != 0);
   const auto count = args.size();
-  auto& lstate =
-    downCast<RowComparisonState>(*ExecuteFunctionState::GetFunctionState(state));
+  auto& lstate = downCast<RowComparisonState>(
+    *ExecuteFunctionState::GetFunctionState(state));
   auto& executor = *state.root.executor;
   auto& tied_result = lstate.scratch.data[2];
   idx_t pair = 0;
@@ -424,10 +424,10 @@ std::string RowComparisonToString(FunctionToStringInput& input) {
     const auto begin = input.children.begin() + first;
     return absl::StrJoin(begin, begin + width, ", ", ToStringFormatter());
   };
-  return absl::StrCat(
-    "(ROW(", row(0), ") ",
-    ExpressionTypeToOperator(downCast<RowComparisonData>(*input.bind_data).type),
-    " ROW(", row(width), "))");
+  return absl::StrCat("(ROW(", row(0), ") ",
+                      ExpressionTypeToOperator(
+                        downCast<RowComparisonData>(*input.bind_data).type),
+                      " ROW(", row(width), "))");
 }
 
 std::unique_ptr<FunctionData> RowComparisonBind(

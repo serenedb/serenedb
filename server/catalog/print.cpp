@@ -302,7 +302,8 @@ duckdb::RoleSpec RoleOf(const CatalogView& view, Oid role) {
 
 void WriteValueAsKeyword(std::unique_ptr<duckdb::ParsedExpression>& node) {
   if (node->GetExpressionClass() == duckdb::ExpressionClass::COLUMN_REF) {
-    const auto& names = irs::utils::downCast<duckdb::ColumnRefExpression>(*node).ColumnNames();
+    const auto& names =
+      irs::utils::downCast<duckdb::ColumnRefExpression>(*node).ColumnNames();
     if (names.size() == 1 && names.front() == "value") {
       node = duckdb::ConstantExpression::FromLiteral(
         {duckdb::LiteralKind::NUMERIC, "VALUE"});

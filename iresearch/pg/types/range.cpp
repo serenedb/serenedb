@@ -265,7 +265,8 @@ bool RangeToText(duckdb::Vector& source, duckdb::Vector& result,
 std::unique_ptr<duckdb::FunctionLocalState> InitRangeCast(
   duckdb::CastLocalStateParameters& parameters) {
   auto state = std::make_unique<RangeCastState>();
-  const auto& element = irs::utils::downCast<RangeCastData>(*parameters.cast_data).element;
+  const auto& element =
+    irs::utils::downCast<RangeCastData>(*parameters.cast_data).element;
   if (element.HasInitLocalState()) {
     duckdb::CastLocalStateParameters element_parameters{parameters,
                                                         element.GetCastData()};
@@ -276,7 +277,8 @@ std::unique_ptr<duckdb::FunctionLocalState> InitRangeCast(
 
 bool CastElements(duckdb::Vector& source, duckdb::Vector& result,
                   duckdb::idx_t count, duckdb::CastParameters& parameters) {
-  const auto& element = irs::utils::downCast<RangeCastData>(*parameters.cast_data).element;
+  const auto& element =
+    irs::utils::downCast<RangeCastData>(*parameters.cast_data).element;
   SDB_ASSERT(parameters.local_state);
   auto& state = irs::utils::downCast<RangeCastState>(*parameters.local_state);
   duckdb::CastParameters element_parameters{parameters, element.GetCastData(),

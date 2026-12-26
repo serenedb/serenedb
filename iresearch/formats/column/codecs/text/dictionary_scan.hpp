@@ -595,8 +595,8 @@ struct DictionaryScan final : SegmentScanState {
           return Resolve(*child, out);
         }
         return entries.header.sorted != 0 &&
-               ResolveComparison(utils::downCast<duckdb::BoundFunctionExpression>(expr),
-                                 out);
+               ResolveComparison(
+                 utils::downCast<duckdb::BoundFunctionExpression>(expr), out);
       case duckdb::ExpressionClass::BOUND_CONJUNCTION: {
         const auto& conjunction =
           utils::downCast<duckdb::BoundConjunctionExpression>(expr);
@@ -637,8 +637,8 @@ struct DictionaryScan final : SegmentScanState {
           duckdb::ExpressionClass::BOUND_CONSTANT) {
         return false;
       }
-      const auto* value =
-        StringConstant(utils::downCast<duckdb::BoundConstantExpression>(*child));
+      const auto* value = StringConstant(
+        utils::downCast<duckdb::BoundConstantExpression>(*child));
       if (!value) {
         return false;
       }
@@ -665,7 +665,8 @@ struct DictionaryScan final : SegmentScanState {
   bool ResolveBound(const duckdb::Expression& expr,
                     std::shared_ptr<duckdb::DynamicFilterData> data,
                     EntryRanges& out) {
-    const auto& fn = utils::downCast<duckdb::BoundFunctionExpression>(*duckdb::ExpressionFilter::GetOptionalFilterChild(expr));
+    const auto& fn = utils::downCast<duckdb::BoundFunctionExpression>(
+      *duckdb::ExpressionFilter::GetOptionalFilterChild(expr));
     if (!duckdb::ExpressionFilter::IsSimpleFilterColumnRef(
           *fn.GetChildren()[0])) {
       return false;
@@ -835,8 +836,8 @@ struct DictionaryScan final : SegmentScanState {
     const auto dict_count = entries.header.entry_count;
     const bool dense = sel_count * 4 >= vector_count;
     if (verdicts.Empty() || BoundMoved()) {
-      if (EntryRanges ranges;
-          Resolve(*utils::downCast<duckdb::ExpressionFilter>(filter).expr, ranges)) {
+      if (EntryRanges ranges; Resolve(
+            *utils::downCast<duckdb::ExpressionFilter>(filter).expr, ranges)) {
         verdicts.Accept(ranges, dict_count);
       } else {
         bound = nullptr;

@@ -56,7 +56,8 @@ FilterPropagateResult SuffixFilterPrune(
     return FilterPropagateResult::FILTER_ALWAYS_FALSE;
   }
 
-  auto& suffix_value = downCast<BoundConstantExpression>(*children[1]).GetValue();
+  auto& suffix_value =
+    downCast<BoundConstantExpression>(*children[1]).GetValue();
   if (suffix_value.IsNull()) {
     return FilterPropagateResult::FILTER_ALWAYS_FALSE;
   }

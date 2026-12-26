@@ -565,8 +565,9 @@ std::string LastOfEachKey(std::string_view rows,
     if (part->GetExpressionClass() != duckdb::ExpressionClass::COLUMN_REF) {
       return std::string{rows};
     }
-    const auto& name =
-      irs::utils::downCast<duckdb::ColumnRefExpression>(*part).ColumnNames().back();
+    const auto& name = irs::utils::downCast<duckdb::ColumnRefExpression>(*part)
+                         .ColumnNames()
+                         .back();
     const auto it = absl::c_find_if(given, [&](uint32_t column) {
       return name == object.columns[column].name;
     });

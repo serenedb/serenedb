@@ -57,7 +57,10 @@ irs::analysis::TokenizerPool::Lease AcquireForRows(
   const duckdb::LogicalType& element) {
   auto& ctx = state.GetContext();
   const auto* dictionary = FindDictionary(
-    ctx, irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr).Scope().get(),
+    ctx,
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr)
+      .Scope()
+      .get(),
     dict_name);
   if (!dictionary) {
     ThrowNoDictionary(dict_name);

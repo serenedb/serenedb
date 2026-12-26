@@ -178,7 +178,8 @@ SystemTableInfo::SystemTableInfo(const SystemTable& table) : table{table} {
 }
 
 const SystemTable& TableOf(const catalog::SystemTableDefinition& definition) {
-  return irs::utils::downCast<SystemTableInfo>(*definition.scan.function_info).table;
+  return irs::utils::downCast<SystemTableInfo>(*definition.scan.function_info)
+    .table;
 }
 
 duckdb::TableFunction MakeTableScan(const SystemTable& table) {
@@ -202,7 +203,8 @@ connector::RelationScan ScanOf(duckdb::ClientContext&,
   return {
     .function = scan,
     .bind_data = std::make_unique<SystemTableBindData>(
-      irs::utils::downCast<SystemTableInfo>(*scan.function_info), relation.place),
+      irs::utils::downCast<SystemTableInfo>(*scan.function_info),
+      relation.place),
   };
 }
 

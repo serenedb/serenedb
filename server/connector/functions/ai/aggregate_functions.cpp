@@ -379,7 +379,8 @@ void AggFinalize(duckdb::Vector& states,
                  duckdb::Vector& result, duckdb::idx_t count,
                  duckdb::idx_t offset) {
   const auto& bind = irs::utils::downCast<AggBindData>(*input.bind_data);
-  const auto& exec = irs::utils::downCast<AILocalState>(*input.local_state).exec;
+  const auto& exec =
+    irs::utils::downCast<AILocalState>(*input.local_state).exec;
   const bool constant =
     states.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR;
   auto* const* data = constant

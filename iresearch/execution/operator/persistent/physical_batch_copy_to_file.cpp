@@ -449,8 +449,9 @@ class RepartitionedFlushTask : public BatchCopyTask {
 
   void Execute(const PhysicalBatchCopyToFile& op, ClientContext& context,
                GlobalSinkState& gstate_p) override {
-    op.FlushBatchData(context, gstate_p,
-                      downCast<FixedBatchCopyGlobalState>(gstate_p).output_gate);
+    op.FlushBatchData(
+      context, gstate_p,
+      downCast<FixedBatchCopyGlobalState>(gstate_p).output_gate);
   }
 };
 

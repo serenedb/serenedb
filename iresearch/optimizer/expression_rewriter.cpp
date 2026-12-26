@@ -205,8 +205,8 @@ bool ExpressionRewriter::RewriteLambdaBody(LogicalOperator& op,
     return false;
   }
   lambda.SetLambdaExpr(body);
-  downCast<LambdaFunctionData>(*function.BindInfoMutable()).SetLambdaExpression(
-    std::move(body));
+  downCast<LambdaFunctionData>(*function.BindInfoMutable())
+    .SetLambdaExpression(std::move(body));
   return true;
 }
 

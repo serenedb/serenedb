@@ -208,7 +208,8 @@ class PgAttribute final : public SystemTableScan<kPgAttributeSql> {
 
   void Row(const Object& object,
            const catalog::SystemTableDefinition& definition) {
-    const auto& info = irs::utils::downCast<SystemTableInfo>(*definition.scan.function_info);
+    const auto& info =
+      irs::utils::downCast<SystemTableInfo>(*definition.scan.function_info);
     const auto& sql = info.table.Sql();
     for (size_t i = 0; i < sql.columns.size(); ++i) {
       const auto& column = sql.columns[i];

@@ -464,7 +464,8 @@ void PhysicalHashAggregate::SinkDistinctGrouping(ExecutionContext& context,
                                                  OperatorSinkInput& input,
                                                  idx_t grouping_idx) const {
   auto& sink = downCast<HashAggregateLocalSinkState>(input.local_state);
-  auto& global_sink = downCast<HashAggregateGlobalSinkState>(input.global_state);
+  auto& global_sink =
+    downCast<HashAggregateGlobalSinkState>(input.global_state);
 
   auto& grouping_gstate = global_sink.grouping_states[grouping_idx];
   auto& grouping_lstate = sink.grouping_states[grouping_idx];
@@ -480,8 +481,8 @@ void PhysicalHashAggregate::SinkDistinctGrouping(ExecutionContext& context,
   std::vector<idx_t> empty_filter;
 
   for (idx_t& idx : distinct_info.indices) {
-    auto& aggregate =
-      downCast<BoundAggregateExpression>(*grouped_aggregate_data.aggregates[idx]);
+    auto& aggregate = downCast<BoundAggregateExpression>(
+      *grouped_aggregate_data.aggregates[idx]);
 
     D_ASSERT(distinct_info.table_map.count(idx));
     idx_t table_idx = distinct_info.table_map[idx];
@@ -564,7 +565,8 @@ SinkResultType PhysicalHashAggregate::Sink(ExecutionContext& context,
                                            DataChunk& chunk,
                                            OperatorSinkInput& input) const {
   auto& local_state = downCast<HashAggregateLocalSinkState>(input.local_state);
-  auto& global_state = downCast<HashAggregateGlobalSinkState>(input.global_state);
+  auto& global_state =
+    downCast<HashAggregateGlobalSinkState>(input.global_state);
 
   if (distinct_collection_info) {
     SinkDistinct(context, chunk, input);
@@ -627,7 +629,8 @@ SinkResultType PhysicalHashAggregate::Sink(ExecutionContext& context,
 //===--------------------------------------------------------------------===//
 void PhysicalHashAggregate::CombineDistinct(
   ExecutionContext& context, OperatorSinkCombineInput& input) const {
-  auto& global_sink = downCast<HashAggregateGlobalSinkState>(input.global_state);
+  auto& global_sink =
+    downCast<HashAggregateGlobalSinkState>(input.global_state);
   auto& sink = downCast<HashAggregateLocalSinkState>(input.local_state);
 
   if (!distinct_collection_info) {

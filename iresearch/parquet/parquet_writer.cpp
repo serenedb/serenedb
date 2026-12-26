@@ -1255,7 +1255,8 @@ static void GetStatsUnifier(const ColumnWriter& column_writer,
     if (IsVariantMetadataField(column_writer)) {
       //! Stamp the 'metadata' field of the VARIANT with the internal layout of
       //! the VARIANT
-      auto& variant_writer = downCast<VariantColumnWriter>(*column_writer.parent);
+      auto& variant_writer =
+        downCast<VariantColumnWriter>(*column_writer.parent);
       unifier->variant_type = variant_writer.TransformedType().ToString();
     }
     accumulator.stats_unifiers.push_back(std::move(unifier));

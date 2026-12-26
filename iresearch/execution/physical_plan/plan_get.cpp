@@ -123,7 +123,8 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalGet& op) {
       std::move(projection_indices), std::move(table_filters),
       op.estimated_cardinality, std::move(op.projected_input));
     table_in_out.children.push_back(child);
-    auto& cast_table_in_out = downCast<PhysicalTableInOutFunction>(table_in_out);
+    auto& cast_table_in_out =
+      downCast<PhysicalTableInOutFunction>(table_in_out);
     cast_table_in_out.ordinality_idx = ordinality_idx;
     cast_table_in_out.scope = op.scope;
     return table_in_out;

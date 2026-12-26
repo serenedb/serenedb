@@ -10,7 +10,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/parser/query_node/delete_query_node.hpp"
-#include "iresearch/utils/down_cast.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>

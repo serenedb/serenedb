@@ -10,7 +10,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/parser/tableref/column_data_ref.hpp"
-#include "iresearch/utils/down_cast.hpp"
 
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/utils/down_cast.hpp"

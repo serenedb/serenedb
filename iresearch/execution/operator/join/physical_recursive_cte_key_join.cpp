@@ -642,8 +642,8 @@ OperatorResultType PhysicalRecursiveCTEKeyJoin::ExecuteInternal(
   }
   auto& recursive_state =
     downCast<RecursiveCTEState>(*state_scan.recursive_cte->sink_state);
-  return downCast<RecursiveCTEKeyJoinState>(state_p).Execute(input, chunk, layout,
-                                                          recursive_state);
+  return downCast<RecursiveCTEKeyJoinState>(state_p).Execute(
+    input, chunk, layout, recursive_state);
 }
 
 std::string PhysicalRecursiveCTEKeyJoin::GetName() const {

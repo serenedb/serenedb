@@ -227,7 +227,8 @@ std::unique_ptr<FunctionLocalState> JSONFunctionLocalState::InitCastLocalState(
 
 JSONFunctionLocalState& JSONFunctionLocalState::ResetAndGet(
   ExpressionState& state) {
-  auto& lstate = downCast<JSONFunctionLocalState>(*ExecuteFunctionState::GetFunctionState(state));
+  auto& lstate = downCast<JSONFunctionLocalState>(
+    *ExecuteFunctionState::GetFunctionState(state));
   lstate.arena.Reset();
   lstate.results->Reset();
   return lstate;

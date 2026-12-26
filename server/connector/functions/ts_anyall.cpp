@@ -199,7 +199,8 @@ void ExtractAnyAllOfArgs(
   if (list_expr.GetExpressionClass() ==
       duckdb::ExpressionClass::BOUND_CONSTANT) {
     const auto& val =
-      irs::utils::downCast<duckdb::BoundConstantExpression>(list_expr).GetValue();
+      irs::utils::downCast<duckdb::BoundConstantExpression>(list_expr)
+        .GetValue();
     if (val.IsNull()) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("list arg must not be NULL"),
@@ -215,7 +216,8 @@ void ExtractAnyAllOfArgs(
     }
   } else if (list_expr.GetExpressionClass() ==
              duckdb::ExpressionClass::BOUND_FUNCTION) {
-    const auto& list_fn = irs::utils::downCast<duckdb::BoundFunctionExpression>(list_expr);
+    const auto& list_fn =
+      irs::utils::downCast<duckdb::BoundFunctionExpression>(list_expr);
     const auto& list_fn_name = list_fn.Function().GetName().GetIdentifierName();
     if (list_fn_name != "list_value" && list_fn_name != "array_value") {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -262,7 +264,9 @@ void FromAnyAllOf(BoolTarget parent, const FilterContext& ctx,
       IsTokenizeListCall(*func.GetChildren()[0])) {
     FromTokenizeListInAnyAllOf(
       parent, ctx, column_info, func,
-      irs::utils::downCast<duckdb::BoundFunctionExpression>(*func.GetChildren()[0]), is_any);
+      irs::utils::downCast<duckdb::BoundFunctionExpression>(
+        *func.GetChildren()[0]),
+      is_any);
     return;
   }
   std::vector<const duckdb::Expression*> args;

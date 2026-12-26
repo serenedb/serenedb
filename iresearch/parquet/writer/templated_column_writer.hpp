@@ -188,7 +188,8 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
 
   void FlushPageState(WriteStream& temp_writer,
                       ColumnWriterPageState* state_p) override {
-    auto& page_state = downCast<StandardWriterPageState<SRC, TGT, OP>>(*state_p);
+    auto& page_state =
+      downCast<StandardWriterPageState<SRC, TGT, OP>>(*state_p);
     switch (page_state.encoding) {
       case duckdb_parquet::Encoding::DELTA_BINARY_PACKED:
         if (!page_state.dbp_initialized) {

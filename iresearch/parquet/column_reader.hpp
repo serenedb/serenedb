@@ -449,7 +449,7 @@ class ColumnReader {
   ResizeableBuffer encoding_buffers[2];
 
  public:
-  template <typename T>
+  template<typename T>
   bool AllowsDownCast() const {
     return T::TYPE == PhysicalType::INVALID || Type().InternalType() == T::TYPE;
   }

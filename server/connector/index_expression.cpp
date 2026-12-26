@@ -70,7 +70,8 @@ void ClearSource(duckdb::Expression& expr) {
     lambda.SetParameterNames({});
   } else if (expr.GetExpressionClass() ==
              duckdb::ExpressionClass::BOUND_FUNCTION) {
-    irs::utils::downCast<duckdb::BoundFunctionExpression>(expr).IsOperatorMutable() = false;
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(expr)
+      .IsOperatorMutable() = false;
   }
 }
 
@@ -157,10 +158,11 @@ void ExpandStoredExpressions(std::unique_ptr<duckdb::Expression>& expr,
                              const search::IndexConfig& stored_expressions,
                              duckdb::ClientContext& context) {
   if (expr->GetExpressionClass() == duckdb::ExpressionClass::BOUND_COLUMN_REF) {
-    const auto stored = stored_expressions.StoredExpression(
-      static_cast<ColumnId>(irs::utils::downCast<duckdb::BoundColumnRefExpression>(*expr)
-                              .Binding()
-                              .column_index.GetIndex()));
+    const auto stored =
+      stored_expressions.StoredExpression(static_cast<ColumnId>(
+        irs::utils::downCast<duckdb::BoundColumnRefExpression>(*expr)
+          .Binding()
+          .column_index.GetIndex()));
     if (!stored.empty()) {
       expr = DeserializeBoundExpression(stored, context);
     }
@@ -245,7 +247,8 @@ bool ComputedFromRowAlone(const duckdb::Expression& expr) {
       *irs::utils::downCast<duckdb::BoundLambdaExpression>(expr).LambdaExpr());
   }
   if (expr.GetExpressionClass() == duckdb::ExpressionClass::BOUND_FUNCTION) {
-    const auto& func = irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
+    const auto& func =
+      irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
     if (DependsOnSession(func.GetReturnType()) ||
         (!PinsTimeZone(func) &&
          absl::c_any_of(func.GetChildren(), [](const auto& arg) {

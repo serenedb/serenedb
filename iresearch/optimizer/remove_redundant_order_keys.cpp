@@ -264,7 +264,8 @@ void ApplyFunctionalDependencies::VisitPartitioning(
     if (expr->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
       continue;
     }
-    partition_bindings.insert(downCast<BoundColumnRefExpression>(*expr).Binding());
+    partition_bindings.insert(
+      downCast<BoundColumnRefExpression>(*expr).Binding());
   }
 
   // Find the smallest unique set that is covered by the bindings

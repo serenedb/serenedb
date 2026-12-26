@@ -274,14 +274,14 @@ inline bool IsTransaction(const duckdb::SQLStatement* statement) {
 
 inline bool IsCommit(const duckdb::SQLStatement* statement) {
   return IsTransaction(statement) &&
-         irs::utils::downCast<duckdb::TransactionStatement>(*statement).info.type ==
-           duckdb::TransactionType::COMMIT;
+         irs::utils::downCast<duckdb::TransactionStatement>(*statement)
+             .info.type == duckdb::TransactionType::COMMIT;
 }
 
 inline bool EndsBlock(const duckdb::SQLStatement* statement) {
   return IsTransaction(statement) &&
-         irs::utils::downCast<duckdb::TransactionStatement>(*statement).info.type !=
-           duckdb::TransactionType::BEGIN_TRANSACTION;
+         irs::utils::downCast<duckdb::TransactionStatement>(*statement)
+             .info.type != duckdb::TransactionType::BEGIN_TRANSACTION;
 }
 
 inline void ResetSlot(StatementPtr& statement) {

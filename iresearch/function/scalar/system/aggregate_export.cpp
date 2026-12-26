@@ -505,7 +505,8 @@ void ExportAggregateFinalize(Vector& state,
 // own bind data, so we forward it here
 void CombineAggrStateCombine(Vector& source, Vector& target,
                              AggregateInputData& aggr_input_data, idx_t count) {
-  auto& bind_data = downCast<ExportAggregateBindData>(*aggr_input_data.bind_data);
+  auto& bind_data =
+    downCast<ExportAggregateBindData>(*aggr_input_data.bind_data);
   AggregateInputData combine_input(bind_data.aggr, bind_data.bind_data.get(),
                                    aggr_input_data.allocator,
                                    aggr_input_data.combine_type);
@@ -519,7 +520,8 @@ void CombineAggrStateCombine(Vector& source, Vector& target,
 // heap (e.g. approx_top_k's hash map, approx_quantile's t-digest) would leak
 void CombineAggrStateDestroy(Vector& state, AggregateInputData& aggr_input_data,
                              idx_t count) {
-  auto& bind_data = downCast<ExportAggregateBindData>(*aggr_input_data.bind_data);
+  auto& bind_data =
+    downCast<ExportAggregateBindData>(*aggr_input_data.bind_data);
   AggregateInputData destroy_input(bind_data.aggr, bind_data.bind_data.get(),
                                    aggr_input_data.allocator);
   bind_data.aggr.GetStateDestructorCallback()(state, destroy_input, count);
@@ -552,7 +554,8 @@ void CombineAggrUpdate(Vector inputs[], AggregateInputData& aggr_input_data,
                        idx_t input_count, Vector& states, idx_t count) {
   D_ASSERT(input_count == 1 || input_count == 2);
 
-  auto& bind_data = downCast<ExportAggregateBindData>(*aggr_input_data.bind_data);
+  auto& bind_data =
+    downCast<ExportAggregateBindData>(*aggr_input_data.bind_data);
   auto& underlying_aggr = bind_data.aggr;
 
   auto layout = GetLayout(underlying_aggr, bind_data.bind_data.get());
@@ -597,7 +600,8 @@ void CombineAggrUpdate(Vector inputs[], AggregateInputData& aggr_input_data,
 void CombineAggrFinalize(Vector& state,
                          AggregateFinalizeInputData& aggr_input_data,
                          Vector& result, idx_t count, idx_t offset) {
-  auto& bind_data = downCast<ExportAggregateBindData>(*aggr_input_data.bind_data);
+  auto& bind_data =
+    downCast<ExportAggregateBindData>(*aggr_input_data.bind_data);
   auto& underlying_aggr = bind_data.aggr;
 
   auto layout = GetLayout(underlying_aggr, bind_data.bind_data.get());

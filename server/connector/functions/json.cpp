@@ -276,7 +276,8 @@ bool ValidatingCast(const duckdb::Expression& expr) {
   if (!duckdb::BoundCastExpression::IsCast(expr)) {
     return false;
   }
-  const auto& cast = irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
+  const auto& cast =
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
   return !duckdb::BoundCastExpression::IsDefaultCast(cast) &&
          duckdb::BoundCastExpression::Child(cast).GetReturnType() ==
            duckdb::LogicalType::VARCHAR;
@@ -305,7 +306,8 @@ struct JsonFunctionState final : duckdb::FunctionLocalState {
   }
 
   static JsonFunctionState& Get(duckdb::ExpressionState& state) {
-    return irs::utils::downCast<JsonFunctionState>(*duckdb::ExecuteFunctionState::GetFunctionState(state));
+    return irs::utils::downCast<JsonFunctionState>(
+      *duckdb::ExecuteFunctionState::GetFunctionState(state));
   }
 
   duckdb::ArenaAllocator& Results(duckdb::Vector& vector) {
@@ -372,8 +374,9 @@ void JsonExtractFunction(duckdb::DataChunk& args,
                          duckdb::ExpressionState& state,
                          duckdb::Vector& result) {
   auto& local = JsonFunctionState::Get(state);
-  const auto& bind = irs::utils::downCast<PgPathData>(*irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr)
-                       .BindInfo());
+  const auto& bind = irs::utils::downCast<PgPathData>(
+    *irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr)
+       .BindInfo());
   auto& matches = local.texts;
   local.Results(result);
   const auto count = args.size();
@@ -1306,7 +1309,8 @@ std::unique_ptr<duckdb::LocalTableFunctionState> InitJsonRecordState(
   duckdb::ExecutionContext& context, duckdb::TableFunctionInitInput& input,
   duckdb::GlobalTableFunctionState*) {
   return std::make_unique<JsonRecordState>(
-    context.client, irs::utils::downCast<JsonRecordBindData>(*input.bind_data).layout);
+    context.client,
+    irs::utils::downCast<JsonRecordBindData>(*input.bind_data).layout);
 }
 
 simdjson::error_code ParseRecords(ondemand::document& doc,
@@ -1360,7 +1364,8 @@ duckdb::OperatorResultType JsonPopulateRecordsetFunction(
   duckdb::ExecutionContext&, duckdb::TableFunctionInput& data,
   duckdb::DataChunk& input, duckdb::DataChunk& output) {
   auto& state = irs::utils::downCast<JsonRecordState>(*data.local_state);
-  const auto& layout = irs::utils::downCast<JsonRecordBindData>(*data.bind_data).layout;
+  const auto& layout =
+    irs::utils::downCast<JsonRecordBindData>(*data.bind_data).layout;
   duckdb::UnifiedVectorFormat json;
   input.data[1].ToUnifiedFormat(json);
   const auto* jsons =
@@ -1469,16 +1474,20 @@ std::unique_ptr<duckdb::FunctionLocalState> InitJsonPopulateRecordState(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression&,
   duckdb::FunctionData* bind_data) {
   return std::make_unique<JsonPopulateRecordState>(
-    state.GetContext(), irs::utils::downCast<JsonRecordBindData>(*bind_data).layout);
+    state.GetContext(),
+    irs::utils::downCast<JsonRecordBindData>(*bind_data).layout);
 }
 
 void JsonPopulateRecordFunction(duckdb::DataChunk& args,
                                 duckdb::ExpressionState& state,
                                 duckdb::Vector& result) {
-  auto& local = irs::utils::downCast<JsonPopulateRecordState>(*duckdb::ExecuteFunctionState::GetFunctionState(state));
-  const auto& layout = irs::utils::downCast<JsonRecordBindData>(*irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr)
-                         .BindInfo())
-                         .layout;
+  auto& local = irs::utils::downCast<JsonPopulateRecordState>(
+    *duckdb::ExecuteFunctionState::GetFunctionState(state));
+  const auto& layout =
+    irs::utils::downCast<JsonRecordBindData>(
+      *irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr)
+         .BindInfo())
+      .layout;
   const auto count = args.size();
   auto& base = args.data[0];
   base.Flatten();

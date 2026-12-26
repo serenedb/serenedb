@@ -137,7 +137,9 @@ int64_t PEGTransformerFactory::TransformSquareBracketsArray(
   const auto& expression = **size;
   int64_t result = 0;
   if (expression.GetExpressionClass() != ExpressionClass::CONSTANT ||
-      !downCast<ConstantExpression>(expression).GetLiteral().TryGetInt64(result)) {
+      !downCast<ConstantExpression>(expression)
+         .GetLiteral()
+         .TryGetInt64(result)) {
     const auto text = ConstantText(expression);
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG("Expected an integer as array bound instead of ",

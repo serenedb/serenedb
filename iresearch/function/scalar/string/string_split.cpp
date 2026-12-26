@@ -322,7 +322,8 @@ void StringSplitRegexFunction(DataChunk& args, ExpressionState& state,
       args, state, result,
       [&](const string_t&) -> void* { return &lstate.constant_pattern; });
   } else {
-    auto& cache = downCast<RegexPatternCacheState>(*ExecuteFunctionState::GetFunctionState(state))
+    auto& cache = downCast<RegexPatternCacheState>(
+                    *ExecuteFunctionState::GetFunctionState(state))
                     .cache;
     StringSplitExecutor<RegexpStringSplit>(
       args, state, result, [&](const string_t& delim) -> void* {

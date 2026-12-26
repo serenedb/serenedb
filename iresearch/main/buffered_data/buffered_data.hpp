@@ -131,7 +131,7 @@ class BufferedData {
   void Close() { context.reset(); }
 
  public:
-  template <typename T>
+  template<typename T>
   bool AllowsDownCast() const {
     return T::TYPE == type;
   }

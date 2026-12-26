@@ -43,8 +43,8 @@ namespace {
 constexpr std::string_view kParquet = "parquet_scan";
 
 IcebergScanPlanner& PlannerOf(FunctionData& bind_data) {
-  return downCast<IcebergMultiFileList>(*downCast<MultiFileBindData>(bind_data)
-    .file_list)
+  return downCast<IcebergMultiFileList>(
+           *downCast<MultiFileBindData>(bind_data).file_list)
     .GetScanPlanner();
 }
 

@@ -84,8 +84,8 @@ bool RuntimeFilterCastUtil::RuntimeFilterUsesTryCast(
     *column.input_expression, ExpressionClass::BOUND_FUNCTION,
     [&](const Expression& expr) {
       if (BoundCastExpression::IsCast(expr)) {
-        result |=
-          RuntimeFilterCastNeedsTryCast(downCast<BoundFunctionExpression>(expr));
+        result |= RuntimeFilterCastNeedsTryCast(
+          downCast<BoundFunctionExpression>(expr));
       }
     });
   return result;

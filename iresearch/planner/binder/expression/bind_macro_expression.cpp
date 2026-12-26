@@ -778,7 +778,8 @@ void ExpressionBinder::ShareAliasReferences(
          .original_expressions[bind_state.alias_map.FindExactly(name).position];
     ParsedExpressionIterator::VisitExpressionClass(
       aliased, ExpressionClass::COLUMN_REF, [&](const ParsedExpression& child) {
-        auto& column_name = downCast<ColumnRefExpression>(child).GetColumnName();
+        auto& column_name =
+          downCast<ColumnRefExpression>(child).GetColumnName();
         captured |= parameter.lambda_names.count(column_name) > 0;
       });
     if (!captured) {
@@ -2109,8 +2110,8 @@ BindResult ExpressionBinder::BindMacro(
       child_types.push_back(value->GetReturnType());
       children.push_back(std::move(value));
     }
-    auto& lambda = downCast<LambdaExpression>(*invoke.GetArgumentsMutable()[0]
-                     .GetExpressionMutable());
+    auto& lambda = downCast<LambdaExpression>(
+      *invoke.GetArgumentsMutable()[0].GetExpressionMutable());
     const auto* builtin = sdb::catalog::Builtins::Get().Find(
       Kind::ScalarFunction, invoke.FunctionName());
     return BindLambdaFunction(invoke, *builtin, lambda, 0, std::move(children),

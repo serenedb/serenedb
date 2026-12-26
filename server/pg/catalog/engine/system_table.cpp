@@ -99,7 +99,8 @@ std::strong_ordering operator<=>(const SystemConcatText& text,
 SystemScan::SystemScan(duckdb::ClientContext& context,
                        const duckdb::TableFunctionInitInput& input)
   : _context{context},
-    _table{irs::utils::downCast<SystemTableBindData>(*input.bind_data).info.table},
+    _table{
+      irs::utils::downCast<SystemTableBindData>(*input.bind_data).info.table},
     _scope{input.scope},
     _role{catalog::RunRole(context, input.scope)},
     _place{irs::utils::downCast<SystemTableBindData>(*input.bind_data).place} {
@@ -107,7 +108,8 @@ SystemScan::SystemScan(duckdb::ClientContext& context,
     _place = context.Session().Place();
   }
   AddAreas();
-  const auto& info = irs::utils::downCast<SystemTableBindData>(*input.bind_data).info;
+  const auto& info =
+    irs::utils::downCast<SystemTableBindData>(*input.bind_data).info;
   const auto& ids = input.column_ids;
   if (input.filters) {
     for (const auto& entry : *input.filters) {

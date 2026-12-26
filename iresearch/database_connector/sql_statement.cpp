@@ -142,8 +142,8 @@ class Localizer final {
             if (relation->type != duckdb::TableReferenceType::BASE_TABLE) {
               return;
             }
-            auto& name =
-              irs::utils::downCast<duckdb::BaseTableRef>(*relation).GetQualifiedNameMutable();
+            auto& name = irs::utils::downCast<duckdb::BaseTableRef>(*relation)
+                           .GetQualifiedNameMutable();
             if (!name.schema.empty() || !ctes.contains(name.name)) {
               LocalizeRelation(_call, name);
             }
@@ -175,18 +175,21 @@ class Localizer final {
         return;
       case duckdb::ExpressionClass::TYPE:
         Localize(_call.server,
-                 irs::utils::downCast<duckdb::TypeExpression>(node).GetQualifiedNameMutable());
+                 irs::utils::downCast<duckdb::TypeExpression>(node)
+                   .GetQualifiedNameMutable());
         return;
       case duckdb::ExpressionClass::COLUMN_REF:
         if (auto& names =
-              irs::utils::downCast<duckdb::ColumnRefExpression>(node).ColumnNamesMutable();
+              irs::utils::downCast<duckdb::ColumnRefExpression>(node)
+                .ColumnNamesMutable();
             _of_table && names.size() > 1) {
           names.erase(names.begin(), names.end() - 1);
         }
         return;
       case duckdb::ExpressionClass::CONSTANT:
         if (auto& literal =
-              irs::utils::downCast<duckdb::ConstantExpression>(node).GetLiteralMutable();
+              irs::utils::downCast<duckdb::ConstantExpression>(node)
+                .GetLiteralMutable();
             literal.kind == duckdb::LiteralKind::STRING &&
             _escape == Escape::Backslash) {
           absl::StrReplaceAll({{"\\", "\\\\"}}, &literal.text);
@@ -219,7 +222,8 @@ bool IsConstant(const duckdb::ParsedExpression& expression) {
             case duckdb::ExpressionClass::TYPE:
               return;
             case duckdb::ExpressionClass::FUNCTION:
-              constant &= irs::utils::downCast<duckdb::FunctionExpression>(node).IsOperator();
+              constant &= irs::utils::downCast<duckdb::FunctionExpression>(node)
+                            .IsOperator();
               return;
             default:
               constant = false;
@@ -265,14 +269,16 @@ class StatementWriter final {
         Alter(*irs::utils::downCast<duckdb::AlterStatement>(statement).info);
         break;
       case duckdb::StatementType::DROP_STATEMENT: {
-        const auto& drop = irs::utils::downCast<duckdb::DropStatement>(statement).info;
+        const auto& drop =
+          irs::utils::downCast<duckdb::DropStatement>(statement).info;
         Add("DROP ", Noun(drop.type), drop.if_exists ? " IF EXISTS " : " ");
         Path(_target);
         Add(drop.cascade && _syntax.cascades ? " CASCADE" : "");
         break;
       }
       case duckdb::StatementType::TRUNCATE_STATEMENT: {
-        const auto& truncate = irs::utils::downCast<duckdb::TruncateStatement>(statement);
+        const auto& truncate =
+          irs::utils::downCast<duckdb::TruncateStatement>(statement);
         Add("TRUNCATE TABLE ");
         Path(_target);
         Add(truncate.restart_identity && _syntax.serials ? " RESTART IDENTITY"
@@ -410,7 +416,8 @@ class StatementWriter final {
   void Create(const duckdb::CreateInfo& info) {
     switch (info.kind) {
       case Kind::Schema: {
-        const auto& schema = irs::utils::downCast<duckdb::CreateSchemaInfo>(info);
+        const auto& schema =
+          irs::utils::downCast<duckdb::CreateSchemaInfo>(info);
         Require(schema.owner.empty() && schema.options.empty(),
                 "create a schema with options");
         Require(

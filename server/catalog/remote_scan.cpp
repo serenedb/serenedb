@@ -222,8 +222,8 @@ double ProgressOf(duckdb::ClientContext&, const duckdb::FunctionData* bind_data,
   if (!rows || *rows == 0) {
     return -1;
   }
-  const auto read =
-    irs::utils::downCast<ScanState>(*global).rows.load(std::memory_order_relaxed);
+  const auto read = irs::utils::downCast<ScanState>(*global).rows.load(
+    std::memory_order_relaxed);
   return std::min(
     100.0 * static_cast<double>(read) / static_cast<double>(*rows), 100.0);
 }

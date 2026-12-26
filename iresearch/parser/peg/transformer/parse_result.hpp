@@ -146,7 +146,7 @@ class ParseResult {
   ParseResult(const ParseResult&) = delete;
   ParseResult& operator=(const ParseResult&) = delete;
 
-  template <typename T>
+  template<typename T>
   bool AllowsDownCast() const {
     return T::TYPE == ParseResultType::INVALID || type == T::TYPE;
   }

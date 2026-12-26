@@ -3101,7 +3101,8 @@ struct FormattingState final : duckdb::FunctionLocalState {
 };
 
 FormattingState& GetFormattingState(duckdb::ExpressionState& state) {
-  return irs::utils::downCast<FormattingState>(*duckdb::ExecuteFunctionState::GetFunctionState(state));
+  return irs::utils::downCast<FormattingState>(
+    *duckdb::ExecuteFunctionState::GetFunctionState(state));
 }
 
 std::unique_ptr<duckdb::FunctionLocalState> InitFormattingState(
@@ -3114,7 +3115,8 @@ std::unique_ptr<duckdb::FunctionLocalState> InitZonedFormattingState(
   duckdb::ExpressionState&, const duckdb::BoundFunctionExpression&,
   duckdb::FunctionData* bind_data) {
   auto state = std::make_unique<FormattingState>();
-  state->zone.emplace(irs::utils::downCast<duckdb::ICUDateFunc::BindData>(*bind_data));
+  state->zone.emplace(
+    irs::utils::downCast<duckdb::ICUDateFunc::BindData>(*bind_data));
   return state;
 }
 

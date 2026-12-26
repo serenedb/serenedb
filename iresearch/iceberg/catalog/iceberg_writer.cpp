@@ -137,8 +137,10 @@ class IcebergSink final : public catalog::RemoteSink {
       _session{session},
       _table{table},
       _kind{request.kind},
-      _scan{request.read ? &irs::utils::downCast<duckdb::IcebergMultiFileList>(*irs::utils::downCast<duckdb::MultiFileBindData>(*request.read)
-                              .file_list)
+      _scan{request.read ? &irs::utils::downCast<duckdb::IcebergMultiFileList>(
+                             *irs::utils::downCast<duckdb::MultiFileBindData>(
+                                *request.read)
+                                .file_list)
                          : nullptr} {}
 
   std::unique_ptr<catalog::RemoteSink> Another() final {

@@ -370,8 +370,9 @@ RemoteObject IcebergSession::Planned(RemoteCall& call,
                                      const RemotePath& target) {
   auto table = std::make_unique<IcebergTable>();
   table->metadata =
-    DraftTable(call.session, irs::utils::downCast<duckdb::CreateTableInfo>(*irs::utils::downCast<duckdb::CreateStatement>(create)
-                               .info));
+    DraftTable(call.session,
+               irs::utils::downCast<duckdb::CreateTableInfo>(
+                 *irs::utils::downCast<duckdb::CreateStatement>(create).info));
   return DescribeTable(target, std::move(table), nullptr);
 }
 
@@ -522,15 +523,19 @@ void IcebergSession::Change(RemoteCall& call,
   switch (statement.type) {
     case duckdb::StatementType::CREATE_STATEMENT: {
       absl::MutexLock changing{&_changing};
-      Create(call, *irs::utils::downCast<duckdb::CreateStatement>(statement).info, target);
+      Create(call,
+             *irs::utils::downCast<duckdb::CreateStatement>(statement).info,
+             target);
       return;
     }
     case duckdb::StatementType::ALTER_STATEMENT:
-      Alter(call, *irs::utils::downCast<duckdb::AlterStatement>(statement).info, target);
+      Alter(call, *irs::utils::downCast<duckdb::AlterStatement>(statement).info,
+            target);
       return;
     case duckdb::StatementType::DROP_STATEMENT: {
       absl::MutexLock changing{&_changing};
-      Drop(call, irs::utils::downCast<duckdb::DropStatement>(statement).info, target);
+      Drop(call, irs::utils::downCast<duckdb::DropStatement>(statement).info,
+           target);
       return;
     }
     case duckdb::StatementType::TRUNCATE_STATEMENT: {
@@ -551,8 +556,8 @@ void IcebergSession::Create(RemoteCall& call, const duckdb::CreateInfo& info,
                             const RemotePath& target) {
   if (info.on_conflict == duckdb::OnCreateConflict::REPLACE_ON_CONFLICT) {
     if (info.kind == catalog::Kind::Table) {
-      std::ignore =
-        DraftTable(call.session, irs::utils::downCast<duckdb::CreateTableInfo>(info));
+      std::ignore = DraftTable(
+        call.session, irs::utils::downCast<duckdb::CreateTableInfo>(info));
     }
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -568,7 +573,8 @@ void IcebergSession::Create(RemoteCall& call, const duckdb::CreateInfo& info,
                            catalog::NameExists(NameSet::Schemas, name));
       return;
     }
-    CreateSchema(call, irs::utils::downCast<duckdb::CreateSchemaInfo>(info), name);
+    CreateSchema(call, irs::utils::downCast<duckdb::CreateSchemaInfo>(info),
+                 name);
     return;
   }
   const bool view = info.kind == catalog::Kind::View;
@@ -593,13 +599,15 @@ void IcebergSession::Create(RemoteCall& call, const duckdb::CreateInfo& info,
       catalog::NameMissing(NameSet::Schemas, target.front()));
   }
   if (!view) {
-    CreateTable(call, irs::utils::downCast<duckdb::CreateTableInfo>(info), target);
+    CreateTable(call, irs::utils::downCast<duckdb::CreateTableInfo>(info),
+                target);
     return;
   }
   if (!_rest.Can(IcebergCan::CreateView)) {
     catalog::ThrowRemoteCannot(call.server, "create views");
   }
-  auto draft = DraftView(call, irs::utils::downCast<duckdb::CreateViewInfo>(info), target);
+  auto draft =
+    DraftView(call, irs::utils::downCast<duckdb::CreateViewInfo>(info), target);
   absl::MutexLock lock{&_mutex};
   _created_views.push_back(std::move(draft));
 }
@@ -740,12 +748,13 @@ void IcebergSession::Alter(RemoteCall& call, const duckdb::AlterInfo& info,
   switch (info.type) {
     case duckdb::AlterType::Rename:
       Rename(call, table,
-             {target.front(),
-              irs::utils::downCast<duckdb::RenameInfo>(info).new_name.GetIdentifierName()});
+             {target.front(), irs::utils::downCast<duckdb::RenameInfo>(info)
+                                .new_name.GetIdentifierName()});
       return;
     case duckdb::AlterType::SetSchema:
       Rename(call, table,
-             {irs::utils::downCast<duckdb::SetSchemaInfo>(info).schema.GetIdentifierName(),
+             {irs::utils::downCast<duckdb::SetSchemaInfo>(info)
+                .schema.GetIdentifierName(),
               target.back()});
       return;
     case duckdb::AlterType::Comment:
@@ -755,7 +764,8 @@ void IcebergSession::Alter(RemoteCall& call, const duckdb::AlterInfo& info,
       return;
     case duckdb::AlterType::Table:
       ChangeTable(call, table, [&](IcebergChange& change) {
-        AlterTable(call.session, change, irs::utils::downCast<duckdb::AlterTableInfo>(info));
+        AlterTable(call.session, change,
+                   irs::utils::downCast<duckdb::AlterTableInfo>(info));
       });
       return;
     default:

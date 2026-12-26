@@ -66,7 +66,8 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalProjection& op) {
     bool omit_projection = true;
     for (idx_t i = 0; i < op.types.size(); i++) {
       if (op.expressions[i]->GetExpressionType() == ExpressionType::BOUND_REF) {
-        auto& bound_ref = downCast<BoundReferenceExpression>(*op.expressions[i]);
+        auto& bound_ref =
+          downCast<BoundReferenceExpression>(*op.expressions[i]);
         if (bound_ref.Index() == i) {
           continue;
         }

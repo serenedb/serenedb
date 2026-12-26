@@ -167,7 +167,8 @@ ColumnBinding GetRowNumberColumnBinding(
               ProjectionIndex(projection.types.size() - 1)};
     }
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
-      D_ASSERT(!downCast<LogicalComparisonJoin>(*op).right_projection_map.empty());
+      D_ASSERT(
+        !downCast<LogicalComparisonJoin>(*op).right_projection_map.empty());
       const auto child_bindings = op->GetColumnBindings();
       return child_bindings[child_bindings.size() - 1];
     }
@@ -230,7 +231,8 @@ bool IsRecreatableByLateMaterialization(const Expression& expr) {
     return true;
   }
   if (BoundCastExpression::IsCast(expr) &&
-      !BoundCastExpression::IsTryCast(downCast<BoundFunctionExpression>(expr))) {
+      !BoundCastExpression::IsTryCast(
+        downCast<BoundFunctionExpression>(expr))) {
     return BoundCastExpression::Child(downCast<BoundFunctionExpression>(expr))
              .GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF;
   }
@@ -987,8 +989,9 @@ TopNWindowElimination::ExtractOptimizerParameters(
 
   auto& filter_expr = downCast<BoundFunctionExpression>(*filter.expressions[0]);
   auto& limit_expr = BoundComparisonExpression::Right(filter_expr);
-  params.limit =
-    downCast<BoundConstantExpression>(limit_expr).GetValue().GetValue<int64_t>();
+  params.limit = downCast<BoundConstantExpression>(limit_expr)
+                   .GetValue()
+                   .GetValue<int64_t>();
   if (filter_expr.GetExpressionType() == ExpressionType::COMPARE_LESSTHAN) {
     --params.limit;
   }

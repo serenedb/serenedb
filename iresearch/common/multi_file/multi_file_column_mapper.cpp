@@ -1244,7 +1244,8 @@ static std::unique_ptr<Expression> TryCastFilterExpression(
               return nullptr;
             }
             auto constant =
-              downCast<BoundConstantExpression>(*op.GetChildren()[i]).GetValue();
+              downCast<BoundConstantExpression>(*op.GetChildren()[i])
+                .GetValue();
             if (!TryCastConstant(constant, *lhs.type)) {
               return nullptr;
             }

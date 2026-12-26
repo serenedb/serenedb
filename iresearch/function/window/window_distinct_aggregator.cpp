@@ -474,7 +474,8 @@ void WindowDistinctAggregator::Sink(ExecutionContext& context,
                            filter_sel, filtered, sink);
   }
 
-  auto& ldstate = downCast<WindowDistinctAggregatorLocalState>(sink.local_state);
+  auto& ldstate =
+    downCast<WindowDistinctAggregatorLocalState>(sink.local_state);
   ldstate.Sink(context, sink_chunk, coll_chunk, input_idx, filter_sel, filtered,
                sink.interrupt_state);
 }
@@ -693,8 +694,10 @@ void WindowDistinctAggregator::Finalize(ExecutionContext& context,
                                         CollectionPtr collection,
                                         const FrameStats& stats,
                                         OperatorSinkInput& sink) {
-  auto& gdsink = downCast<WindowDistinctAggregatorGlobalState>(sink.global_state);
-  auto& ldstate = downCast<WindowDistinctAggregatorLocalState>(sink.local_state);
+  auto& gdsink =
+    downCast<WindowDistinctAggregatorGlobalState>(sink.global_state);
+  auto& ldstate =
+    downCast<WindowDistinctAggregatorLocalState>(sink.local_state);
   ldstate.Finalize(context, gdsink, collection);
 
   if (gdsink.links_by_key) {
@@ -1082,7 +1085,8 @@ void WindowDistinctAggregator::Evaluate(ExecutionContext& context,
                                         OperatorSinkInput& sink) const {
   const auto& gdstate =
     downCast<WindowDistinctAggregatorGlobalState>(sink.global_state);
-  auto& ldstate = downCast<WindowDistinctAggregatorLocalState>(sink.local_state);
+  auto& ldstate =
+    downCast<WindowDistinctAggregatorLocalState>(sink.local_state);
   if (counts_links) {
     ldstate.CountLinks(bounds, result, count);
     return;

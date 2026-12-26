@@ -10,7 +10,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/parser/query_node/recursive_cte_node.hpp"
-#include "iresearch/utils/down_cast.hpp"
 
 #include <absl/strings/str_cat.h>
 

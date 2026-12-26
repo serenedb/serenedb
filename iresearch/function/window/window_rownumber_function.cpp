@@ -161,7 +161,8 @@ struct WindowRowNumberExecutor {
   static void StreamData(ExecutionContext& context, DataChunk& input,
                          DataChunk& delayed, idx_t delayed_capacity,
                          Vector& result, WindowExecutorStreamingState& state) {
-    downCast<WindowRowNumberStreamingState>(state).Evaluate(input.size(), result);
+    downCast<WindowRowNumberStreamingState>(state).Evaluate(input.size(),
+                                                            result);
   }
 };
 

@@ -135,7 +135,8 @@ class InvokeArguments final : public LazyColumns {
     const auto column_count = expr.GetChildren().size() - 1;
     std::vector<bool> read(column_count, false);
     MarkUnconditionalReads(
-      *downCast<BoundLambdaExpression>(*expr.GetChildren()[0]).LambdaExpr(), read);
+      *downCast<BoundLambdaExpression>(*expr.GetChildren()[0]).LambdaExpr(),
+      read);
     arguments.reserve(column_count);
     std::vector<LogicalType> types;
     types.reserve(column_count);

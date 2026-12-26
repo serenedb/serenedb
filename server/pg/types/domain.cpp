@@ -87,7 +87,8 @@ struct DomainCastState final : duckdb::FunctionLocalState {
 
 std::unique_ptr<duckdb::FunctionLocalState> InitDomainCast(
   duckdb::CastLocalStateParameters& parameters) {
-  const auto& data = irs::utils::downCast<DomainCastData>(*parameters.cast_data);
+  const auto& data =
+    irs::utils::downCast<DomainCastData>(*parameters.cast_data);
   auto state = std::make_unique<DomainCastState>();
   if (data.base_cast.HasInitLocalState()) {
     duckdb::CastLocalStateParameters base{parameters,
@@ -158,7 +159,8 @@ std::vector<duckdb::idx_t> CheckValues(const DomainCastData& data,
 
 bool DomainCast(duckdb::Vector& source, duckdb::Vector& result,
                 duckdb::idx_t count, duckdb::CastParameters& parameters) {
-  const auto& data = irs::utils::downCast<DomainCastData>(*parameters.cast_data);
+  const auto& data =
+    irs::utils::downCast<DomainCastData>(*parameters.cast_data);
   auto& state = irs::utils::downCast<DomainCastState>(*parameters.local_state);
 
   duckdb::CastParameters base{parameters, data.base_cast.GetCastData(),

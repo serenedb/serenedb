@@ -123,9 +123,10 @@ void JoinElimination::OptimizeChildren(LogicalOperator& op,
           ExpressionType::BOUND_COLUMN_REF) {
         break;
       }
-      auto table_idx = downCast<BoundColumnRefExpression>(*distinct.distinct_targets[0])
-                         .Binding()
-                         .table_index;
+      auto table_idx =
+        downCast<BoundColumnRefExpression>(*distinct.distinct_targets[0])
+          .Binding()
+          .table_index;
       bool can_add = true;
       for (auto& target : distinct.distinct_targets) {
         if (target->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {

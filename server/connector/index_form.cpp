@@ -85,7 +85,8 @@ bool ReadsCatalog(const duckdb::Expression& expression) {
   if (expression.GetExpressionClass() ==
       duckdb::ExpressionClass::BOUND_LAMBDA) {
     return ReadsCatalog(
-      *irs::utils::downCast<duckdb::BoundLambdaExpression>(expression).LambdaExpr());
+      *irs::utils::downCast<duckdb::BoundLambdaExpression>(expression)
+         .LambdaExpr());
   }
   bool reads = false;
   duckdb::ExpressionIterator::EnumerateChildren(
@@ -100,7 +101,8 @@ void EvaluateConstants(duckdb::ClientContext& context,
   if (expression.GetExpressionClass() ==
       duckdb::ExpressionClass::BOUND_LAMBDA) {
     EvaluateConstants(
-      context, *irs::utils::downCast<duckdb::BoundLambdaExpression>(expression).LambdaExpr());
+      context, *irs::utils::downCast<duckdb::BoundLambdaExpression>(expression)
+                  .LambdaExpr());
     return;
   }
   if (expression.IsFoldable()) {

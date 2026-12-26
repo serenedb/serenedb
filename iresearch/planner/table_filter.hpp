@@ -42,7 +42,7 @@ class TableFilter {
   virtual void Serialize(Serializer& serializer) const;
 
  public:
-  template <typename T>
+  template<typename T>
   bool AllowsDownCast() const {
     return filter_type == T::TYPE;
   }

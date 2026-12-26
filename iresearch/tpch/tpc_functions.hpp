@@ -175,10 +175,10 @@ class TpcFunctions final {
 
   static double Progress(ClientContext&, const FunctionData*,
                          const GlobalTableFunctionState* state) {
-    const auto* generator =
-      state ? downCast<GenerateState>(*state).started.load(
-                std::memory_order_acquire)
-            : nullptr;
+    const auto* generator = state
+                              ? downCast<GenerateState>(*state).started.load(
+                                  std::memory_order_acquire)
+                              : nullptr;
     return generator ? generator->Progress() : 0.0;
   }
 

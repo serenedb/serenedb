@@ -120,8 +120,10 @@ std::unique_ptr<LocalSinkState> PhysicalPartitionedAggregate::GetLocalSinkState(
 //===--------------------------------------------------------------------===//
 SinkResultType PhysicalPartitionedAggregate::Sink(
   ExecutionContext& context, DataChunk& chunk, OperatorSinkInput& input) const {
-  auto& gstate = downCast<PartitionedAggregateGlobalSinkState>(input.global_state);
-  auto& lstate = downCast<PartitionedAggregateLocalSinkState>(input.local_state);
+  auto& gstate =
+    downCast<PartitionedAggregateGlobalSinkState>(input.global_state);
+  auto& lstate =
+    downCast<PartitionedAggregateLocalSinkState>(input.local_state);
   if (!lstate.state) {
     // the local state is not yet initialized for this partition
     // initialize the partition
@@ -154,8 +156,10 @@ SinkResultType PhysicalPartitionedAggregate::Sink(
 SinkNextBatchType PhysicalPartitionedAggregate::NextBatch(
   ExecutionContext& context, OperatorSinkNextBatchInput& input) const {
   // flush the local state
-  auto& gstate = downCast<PartitionedAggregateGlobalSinkState>(input.global_state);
-  auto& lstate = downCast<PartitionedAggregateLocalSinkState>(input.local_state);
+  auto& gstate =
+    downCast<PartitionedAggregateGlobalSinkState>(input.global_state);
+  auto& lstate =
+    downCast<PartitionedAggregateLocalSinkState>(input.local_state);
 
   // finalize and reset the current state (if any)
   gstate.Combine(context.client, lstate);
@@ -167,8 +171,10 @@ SinkNextBatchType PhysicalPartitionedAggregate::NextBatch(
 //===--------------------------------------------------------------------===//
 SinkCombineResultType PhysicalPartitionedAggregate::Combine(
   ExecutionContext& context, OperatorSinkCombineInput& input) const {
-  auto& gstate = downCast<PartitionedAggregateGlobalSinkState>(input.global_state);
-  auto& lstate = downCast<PartitionedAggregateLocalSinkState>(input.local_state);
+  auto& gstate =
+    downCast<PartitionedAggregateGlobalSinkState>(input.global_state);
+  auto& lstate =
+    downCast<PartitionedAggregateLocalSinkState>(input.local_state);
   gstate.Combine(context.client, lstate);
   return SinkCombineResultType::FINISHED;
 }
@@ -179,7 +185,8 @@ SinkCombineResultType PhysicalPartitionedAggregate::Combine(
 SinkFinalizeType PhysicalPartitionedAggregate::Finalize(
   Pipeline& pipeline, Event& event, ClientContext& context,
   OperatorSinkFinalizeInput& input) const {
-  auto& gstate = downCast<PartitionedAggregateGlobalSinkState>(input.global_state);
+  auto& gstate =
+    downCast<PartitionedAggregateGlobalSinkState>(input.global_state);
   ColumnDataAppendState append_state;
   gstate.aggregate_result.InitializeAppend(append_state);
   // finalize each of the partitions and append to a ColumnDataCollection

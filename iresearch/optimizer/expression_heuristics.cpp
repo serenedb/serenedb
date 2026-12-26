@@ -247,8 +247,8 @@ idx_t ExpressionHeuristics::ExpressionCost(
     cost_children += Cost(*child);
   }
   if (expr.Function().HasBindLambdaCallback() && expr.BindInfo()) {
-    if (auto lambda =
-          downCast<LambdaFunctionData>(*expr.BindInfo()).GetLambdaExpression()) {
+    if (auto lambda = downCast<LambdaFunctionData>(*expr.BindInfo())
+                        .GetLambdaExpression()) {
       cost_children += Cost(*lambda);
     }
   }

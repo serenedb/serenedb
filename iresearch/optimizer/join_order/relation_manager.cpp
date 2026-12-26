@@ -86,8 +86,9 @@ bool RelationManager::AddRelation(LogicalOperator& op,
 
   irs::containers::NodeHashSet<TableIndex> relation_bindings;
   auto table_indexes = op.GetTableIndex();
-  auto is_mark = op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
-                 downCast<LogicalComparisonJoin>(op).join_type == JoinType::MARK;
+  auto is_mark =
+    op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
+    downCast<LogicalComparisonJoin>(op).join_type == JoinType::MARK;
   if (table_indexes.empty() || is_mark) {
     LogicalJoin::GetTableReferences(op, relation_bindings);
   } else {

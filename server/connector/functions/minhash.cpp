@@ -50,7 +50,8 @@ struct MinHashBindData final : public duckdb::FunctionData {
     return std::make_unique<MinHashBindData>(*this);
   }
   bool Equals(const duckdb::FunctionData& other) const final {
-    return num_hashes == irs::utils::downCast<MinHashBindData>(other).num_hashes;
+    return num_hashes ==
+           irs::utils::downCast<MinHashBindData>(other).num_hashes;
   }
 };
 
@@ -93,7 +94,8 @@ std::unique_ptr<duckdb::FunctionLocalState> InitMinHashLocalState(
 void MinHashFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                      duckdb::Vector& result) {
   const auto count = args.size();
-  auto& sketch = irs::utils::downCast<MinHashLocalState>(*duckdb::ExecuteFunctionState::GetFunctionState(state))
+  auto& sketch = irs::utils::downCast<MinHashLocalState>(
+                   *duckdb::ExecuteFunctionState::GetFunctionState(state))
                    .sketch;
 
   auto lists = args.data[0].Values<duckdb::VectorListType<duckdb::string_t>>();

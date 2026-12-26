@@ -104,7 +104,8 @@ struct FloatingPointOperator : public BaseParquetOperator {
   template<typename SRC, typename TGT>
   static void HandleStats(ColumnWriterStatistics* stats, TGT target_value) {
     auto& numeric_stats =
-      downCast<FloatingPointStatisticsState<SRC, TGT, BaseParquetOperator>>(*stats);
+      downCast<FloatingPointStatisticsState<SRC, TGT, BaseParquetOperator>>(
+        *stats);
     if (Value::IsNan(target_value)) {
       numeric_stats.nan_count++;
       return;

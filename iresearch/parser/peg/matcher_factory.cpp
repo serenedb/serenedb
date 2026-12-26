@@ -139,8 +139,9 @@ Matcher& MatcherFactory::CreateMatcher(
   }
   // Named matchers are registered before any bodies are constructed so
   // recursive references can resolve immediately.
-  auto& matcher =
-    is_function_call ? List() : downCast<ListMatcher>(matcher_entry->second.get());
+  auto& matcher = is_function_call
+                    ? List()
+                    : downCast<ListMatcher>(matcher_entry->second.get());
 
   // fill the matcher from the given set of rules
   // look up the rule
@@ -292,31 +293,33 @@ KeywordMatcher& MatcherFactory::Keyword(std::string_view keyword) const {
   auto entry = keyword_overrides.find(keyword);
   const auto info =
     entry == keyword_overrides.end() ? KeywordInfo(0, ' ') : entry->second;
-  auto& result =
-    downCast<KeywordMatcher>(allocator
-      .Allocate(std::make_unique<KeywordMatcher>(
-        std::string(keyword), info, TokenSymbol::FromLiteral(literal_id))));
+  auto& result = downCast<KeywordMatcher>(
+    allocator.Allocate(std::make_unique<KeywordMatcher>(
+      std::string(keyword), info, TokenSymbol::FromLiteral(literal_id))));
   keywords.emplace(keyword, result);
   return result;
 }
 
 ListMatcher& MatcherFactory::List(
   std::vector<std::reference_wrapper<Matcher>> matchers) const {
-  return downCast<ListMatcher>(allocator.Allocate(std::make_unique<ListMatcher>(std::move(matchers))));
+  return downCast<ListMatcher>(
+    allocator.Allocate(std::make_unique<ListMatcher>(std::move(matchers))));
 }
 
 ChoiceMatcher& MatcherFactory::Choice(
   std::vector<std::reference_wrapper<Matcher>>&& matchers) const {
-  return downCast<ChoiceMatcher>(allocator
-    .Allocate(std::make_unique<ChoiceMatcher>(std::move(matchers))));
+  return downCast<ChoiceMatcher>(
+    allocator.Allocate(std::make_unique<ChoiceMatcher>(std::move(matchers))));
 }
 
 OptionalMatcher& MatcherFactory::Optional(Matcher& matcher) const {
-  return downCast<OptionalMatcher>(allocator.Allocate(std::make_unique<OptionalMatcher>(matcher)));
+  return downCast<OptionalMatcher>(
+    allocator.Allocate(std::make_unique<OptionalMatcher>(matcher)));
 }
 
 RepeatMatcher& MatcherFactory::Repeat(Matcher& matcher) const {
-  return downCast<RepeatMatcher>(allocator.Allocate(std::make_unique<RepeatMatcher>(matcher)));
+  return downCast<RepeatMatcher>(
+    allocator.Allocate(std::make_unique<RepeatMatcher>(matcher)));
 }
 
 Matcher& MatcherFactory::CreateMatcher(string_t rule_name) {

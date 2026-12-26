@@ -385,8 +385,8 @@ void WindowNaiveAggregator::Finalize(ExecutionContext& context,
 
   auto& arg_order = downCast<WindowNaiveLocalState>(sink.local_state).arg_order;
   if (arg_order) {
-    downCast<WindowMergeSortTreeLocalState>(*arg_order).Finalize(
-      context, sink.interrupt_state);
+    downCast<WindowMergeSortTreeLocalState>(*arg_order)
+      .Finalize(context, sink.interrupt_state);
   }
 }
 

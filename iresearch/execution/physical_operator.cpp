@@ -563,9 +563,9 @@ static void SeedDictCache(CachingOperatorState& state, DataChunk& source) {
       continue;
     }
     auto& slot = state.dict_columns[col_idx];
-    slot.entry = downCast<DictionaryBuffer>(source.data[col_idx]
-                   .BufferMutable())
-                   .GetEntryPtr();
+    slot.entry =
+      downCast<DictionaryBuffer>(source.data[col_idx].BufferMutable())
+        .GetEntryPtr();
     slot.accumulated_sel.Initialize(STANDARD_VECTOR_SIZE);
   }
   state.dict_cache_active = true;

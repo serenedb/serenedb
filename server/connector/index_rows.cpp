@@ -245,7 +245,9 @@ std::optional<IndexRows> BindIndexRows(duckdb::Binder& binder,
     auto& scan = ScanOf(*rows.plan);
     if (IsFilePkSpec(source->pk_spec) && !changed) {
       result.manifest = CaptureManifest(
-        context, *irs::utils::downCast<duckdb::MultiFileBindData>(*scan.bind_data).file_list);
+        context,
+        *irs::utils::downCast<duckdb::MultiFileBindData>(*scan.bind_data)
+           .file_list);
     }
     if (form.pk == search::PkColumnKind::Has) {
       for (const auto column : BackfillPkVirtualColumns(*source)) {

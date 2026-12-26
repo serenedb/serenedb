@@ -309,7 +309,7 @@ class PhysicalOperator {
   virtual void BuildPipelines(Pipeline& current, MetaPipeline& meta_pipeline);
 
  public:
-  template <typename T>
+  template<typename T>
   bool AllowsDownCast() const {
     return T::TYPE == PhysicalOperatorType::INVALID || type == T::TYPE;
   }

@@ -264,8 +264,8 @@ struct DatePart {
   template<typename TR, typename OP>
   static void ZonedFunction(DataChunk& input, ExpressionState& state,
                             Vector& result) {
-    const auto& info = downCast<ICUDateFunc::BindData>(*downCast<BoundFunctionExpression>(state.expr)
-                         .BindInfo());
+    const auto& info = downCast<ICUDateFunc::BindData>(
+      *downCast<BoundFunctionExpression>(state.expr).BindInfo());
     UnaryExecutor::Execute<timestamp_tz_t, TR>(
       input.data.back(), result,
       [zone = info.zone.get()](timestamp_tz_t instant) -> std::optional<TR> {
@@ -1042,7 +1042,8 @@ struct DatePart {
 template<typename OP, typename T>
 void DatePartCachedFunction(DataChunk& args, ExpressionState& state,
                             Vector& result) {
-  auto& lstate = downCast<DateCacheLocalState<OP>>(*ExecuteFunctionState::GetFunctionState(state));
+  auto& lstate = downCast<DateCacheLocalState<OP>>(
+    *ExecuteFunctionState::GetFunctionState(state));
   UnaryExecutor::Execute<T, int64_t>(args.data[0], result, [&](T input) {
     return lstate.cache.ExtractElement(input);
   });

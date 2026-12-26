@@ -216,8 +216,10 @@ void CompressedMaterialization::CompressComparisonJoin(
         // condition. Else it gets messy with the stats if one column shows up
         // in multiple conditions. check if either side is referenced in
         // residual predicate
-        auto& lhs_colref = downCast<BoundColumnRefExpression>(condition.GetLHS());
-        auto& rhs_colref = downCast<BoundColumnRefExpression>(condition.GetRHS());
+        auto& lhs_colref =
+          downCast<BoundColumnRefExpression>(condition.GetLHS());
+        auto& rhs_colref =
+          downCast<BoundColumnRefExpression>(condition.GetRHS());
         bool lhs_referenced =
           referenced_bindings.count(lhs_colref.Binding()) > 0;
         bool rhs_referenced =

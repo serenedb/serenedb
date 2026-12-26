@@ -352,8 +352,8 @@ static bool FindLiftPlacement(
     auto& op = ancestor.op.get();
     if (op.type == LogicalOperatorType::LOGICAL_PROJECTION) {
       column_binding_set_t projected_bindings;
-      if (!TraceProjectionResult(downCast<LogicalProjection>(op), current_bindings,
-                                 projected_bindings)) {
+      if (!TraceProjectionResult(downCast<LogicalProjection>(op),
+                                 current_bindings, projected_bindings)) {
         break;
       }
       current_bindings = std::move(projected_bindings);

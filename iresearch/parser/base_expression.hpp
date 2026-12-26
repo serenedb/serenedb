@@ -127,7 +127,7 @@ class BaseExpression {
   virtual void Verify() const;
 
  public:
-  template <typename T>
+  template<typename T>
   bool AllowsDownCast() const {
     return expression_class == T::TYPE;
   }

@@ -592,7 +592,8 @@ bool IsPhraseSeqNode(const duckdb::Expression& expr) {
       duckdb::ExpressionClass::BOUND_FUNCTION) {
     return false;
   }
-  const auto& f = irs::utils::downCast<duckdb::BoundFunctionExpression>(unwrapped);
+  const auto& f =
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(unwrapped);
   const auto& f_name = f.Function().GetName().GetIdentifierName();
   return f_name == kTSQueryPhraseSeq || f_name == kTsqueryPhrase;
 }
@@ -643,7 +644,8 @@ void FlattenPhraseSeq(const duckdb::Expression& expr, PhraseSeq& seq) {
     seq.parts.push_back(&unwrapped);
     return;
   }
-  const auto& func = irs::utils::downCast<duckdb::BoundFunctionExpression>(unwrapped);
+  const auto& func =
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(unwrapped);
   if (func.Function().GetName().GetIdentifierName() == kTsqueryPhrase) {
     SDB_ASSERT(func.GetChildren().size() == 2 ||
                func.GetChildren().size() == 3);

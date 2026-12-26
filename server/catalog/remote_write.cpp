@@ -198,7 +198,9 @@ class PassToRemote final : public duckdb::PhysicalOperator {
     return duckdb::OperatorFinalizeResultType::FINISHED;
   }
 
-  RemoteSink& SharedSink() const { return *irs::utils::downCast<PassedState>(*op_state).sink; }
+  RemoteSink& SharedSink() const {
+    return *irs::utils::downCast<PassedState>(*op_state).sink;
+  }
 
  private:
   const WriteTarget& _target;
@@ -345,9 +347,8 @@ duckdb::PhysicalOperator& Fill(duckdb::ClientContext& context,
     return write;
   }
   auto& copy =
-    irs::utils::downCast<CopyToRemoteFiles>(planner
-      .Make<CopyToRemoteFiles>(write.target, std::move(layout->function),
-                               rows.estimated_cardinality));
+    irs::utils::downCast<CopyToRemoteFiles>(planner.Make<CopyToRemoteFiles>(
+      write.target, std::move(layout->function), rows.estimated_cardinality));
   PlanFiles(context, planner, write, copy, *layout, rows);
   return write;
 }
@@ -368,8 +369,8 @@ duckdb::PhysicalOperator& PlanInsert(duckdb::ClientContext& context,
   target.given =
     target.source->fill ? AllOf(*relation.object) : Positions(insert.columns);
   target.on_conflict = std::move(insert.on_conflict);
-  auto& write =
-    irs::utils::downCast<WriteToRemote>(planner.Make<WriteToRemote>(std::move(target)));
+  auto& write = irs::utils::downCast<WriteToRemote>(
+    planner.Make<WriteToRemote>(std::move(target)));
   return Fill(context, planner, write, child);
 }
 
@@ -391,7 +392,8 @@ duckdb::PhysicalOperator& PlanUpdate(duckdb::ClientContext& context,
   std::vector<duckdb::idx_t> values;
   values.reserve(update.columns.size());
   const auto value_of = [&](size_t i) {
-    return irs::utils::downCast<duckdb::BoundReferenceExpression>(*update.expressions[i])
+    return irs::utils::downCast<duckdb::BoundReferenceExpression>(
+             *update.expressions[i])
       .Index();
   };
   if (!target.source->update_needs_whole_row) {
@@ -405,8 +407,8 @@ duckdb::PhysicalOperator& PlanUpdate(duckdb::ClientContext& context,
       target.given.push_back(column);
       values.push_back(value_of(i));
     }
-    auto& write =
-      irs::utils::downCast<WriteToRemote>(planner.Make<WriteToRemote>(std::move(target)));
+    auto& write = irs::utils::downCast<WriteToRemote>(
+      planner.Make<WriteToRemote>(std::move(target)));
     write.columns = std::move(row_ids);
     write.columns.insert(write.columns.end(), values.begin(), values.end());
     write.children.push_back(child);
@@ -424,12 +426,11 @@ duckdb::PhysicalOperator& PlanUpdate(duckdb::ClientContext& context,
   for (const auto value : values) {
     types.push_back(child.GetTypes()[value]);
   }
-  auto& write =
-    irs::utils::downCast<WriteToRemote>(planner.Make<WriteToRemote>(std::move(target)));
-  auto& passed =
-    irs::utils::downCast<PassToRemote>(planner
-      .Make<PassToRemote>(write.target, std::move(types), std::move(values),
-                          std::move(row_ids), child.estimated_cardinality));
+  auto& write = irs::utils::downCast<WriteToRemote>(
+    planner.Make<WriteToRemote>(std::move(target)));
+  auto& passed = irs::utils::downCast<PassToRemote>(planner.Make<PassToRemote>(
+    write.target, std::move(types), std::move(values), std::move(row_ids),
+    child.estimated_cardinality));
   passed.children.push_back(child);
   write.passed = &passed;
   return Fill(context, planner, write, passed);
@@ -440,13 +441,15 @@ duckdb::PhysicalOperator& PlanDelete(duckdb::PhysicalPlanGenerator& planner,
                                      duckdb::LogicalDelete& remove,
                                      duckdb::PhysicalOperator& child) {
   RefuseReturning(remove.return_chunk, relation);
-  auto& write =
-    irs::utils::downCast<WriteToRemote>(planner.Make<WriteToRemote>(TargetOf(relation, WriteKind::Delete, child)));
+  auto& write = irs::utils::downCast<WriteToRemote>(
+    planner.Make<WriteToRemote>(TargetOf(relation, WriteKind::Delete, child)));
   const auto ids = relation.object->row_id_columns.size();
   write.columns.reserve(ids);
   for (size_t i = 0; i != ids; ++i) {
     write.columns.push_back(
-      irs::utils::downCast<duckdb::BoundReferenceExpression>(*remove.expressions[i]).Index());
+      irs::utils::downCast<duckdb::BoundReferenceExpression>(
+        *remove.expressions[i])
+        .Index());
   }
   write.parallel = write.target.source->parallel_deletes;
   write.children.push_back(child);
@@ -463,7 +466,8 @@ duckdb::PhysicalOperator& WriteRemote(duckdb::ClientContext& context,
   switch (write.type) {
     case duckdb::LogicalOperatorType::LOGICAL_INSERT:
       return PlanInsert(context, planner, relation,
-                        irs::utils::downCast<duckdb::LogicalInsert>(write), child);
+                        irs::utils::downCast<duckdb::LogicalInsert>(write),
+                        child);
     case duckdb::LogicalOperatorType::LOGICAL_UPDATE:
     case duckdb::LogicalOperatorType::LOGICAL_DELETE:
       break;
@@ -480,8 +484,10 @@ duckdb::PhysicalOperator& WriteRemote(duckdb::ClientContext& context,
   }
   return write.type == duckdb::LogicalOperatorType::LOGICAL_UPDATE
            ? PlanUpdate(context, planner, relation,
-                        irs::utils::downCast<duckdb::LogicalUpdate>(write), child)
-           : PlanDelete(planner, relation, irs::utils::downCast<duckdb::LogicalDelete>(write),
+                        irs::utils::downCast<duckdb::LogicalUpdate>(write),
+                        child)
+           : PlanDelete(planner, relation,
+                        irs::utils::downCast<duckdb::LogicalDelete>(write),
                         child);
 }
 
@@ -495,18 +501,18 @@ duckdb::PhysicalOperator& CreateRemote(
     session.Planned(call, *create, target));
   auto& rows = Cast(context, planner, child, *planned);
   auto given = AllOf(*planned);
-  auto& write = irs::utils::downCast<WriteToRemote>(planner
-                  .Make<WriteToRemote>(WriteTarget{
-                    .source = &SourceKindOf(server),
-                    .server = server.header.oid,
-                    .object = std::move(planned),
-                    .creation =
-                      Creation{
-                        .statement = std::move(create),
-                        .target = std::move(target),
-                      },
-                    .given = std::move(given),
-                  }));
+  auto& write =
+    irs::utils::downCast<WriteToRemote>(planner.Make<WriteToRemote>(WriteTarget{
+      .source = &SourceKindOf(server),
+      .server = server.header.oid,
+      .object = std::move(planned),
+      .creation =
+        Creation{
+          .statement = std::move(create),
+          .target = std::move(target),
+        },
+      .given = std::move(given),
+    }));
   return Fill(context, planner, write, rows);
 }
 

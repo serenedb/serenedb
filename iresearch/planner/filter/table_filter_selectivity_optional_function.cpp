@@ -192,7 +192,8 @@ FilterPropagateResult SelectivityOptionalFilterScalarFun::FilterPrune(
   if (!input.bind_data) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
-  auto& data = downCast<SelectivityOptionalFilterFunctionData>(*input.bind_data);
+  auto& data =
+    downCast<SelectivityOptionalFilterFunctionData>(*input.bind_data);
   if (!data.child_filter_expr) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }

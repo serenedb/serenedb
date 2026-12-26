@@ -46,8 +46,8 @@ struct JSONExecutors {
   static void ExecutePath(DataChunk& args, ExpressionState& state,
                           Vector& result) {
     using T = typename JSONPathResult<OUTPUT>::T;
-    const auto& info = downCast<JSONReadFunctionData>(*downCast<BoundFunctionExpression>(state.expr)
-                         .BindInfo());
+    const auto& info = downCast<JSONReadFunctionData>(
+      *downCast<BoundFunctionExpression>(state.expr).BindInfo());
     auto& lstate = JSONFunctionLocalState::ResetAndGet(state);
     auto& matches = lstate.Matches<OUTPUT>();
     if (info.constant && info.tree.Wildcard()) {
@@ -101,8 +101,8 @@ struct JSONExecutors {
   static void ExecutePaths(DataChunk& args, ExpressionState& state,
                            Vector& result) {
     using T = typename JSONPathResult<OUTPUT>::T;
-    const auto& info = downCast<JSONReadManyFunctionData>(*downCast<BoundFunctionExpression>(state.expr)
-                         .BindInfo());
+    const auto& info = downCast<JSONReadManyFunctionData>(
+      *downCast<BoundFunctionExpression>(state.expr).BindInfo());
     auto& lstate = JSONFunctionLocalState::ResetAndGet(state);
     auto& matches = lstate.Matches<OUTPUT>();
     const idx_t num_paths = info.paths.size();

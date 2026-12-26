@@ -211,7 +211,8 @@ inline string_t StringDecompress(const uint8_t& input,
 template<typename INPUT_TYPE>
 void StringDecompressFunction(DataChunk& args, ExpressionState& state,
                               Vector& result) {
-  auto& allocator = downCast<StringDecompressLocalState>(*ExecuteFunctionState::GetFunctionState(state))
+  auto& allocator = downCast<StringDecompressLocalState>(
+                      *ExecuteFunctionState::GetFunctionState(state))
                       .allocator;
   allocator.Reset();
   UnaryExecutor::Execute<INPUT_TYPE, string_t>(

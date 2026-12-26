@@ -245,7 +245,8 @@ CopyKind ClassifyCopy(const duckdb::SQLStatement& statement) {
   if (statement.type != duckdb::StatementType::COPY_STATEMENT) {
     return {};
   }
-  const auto& info = *irs::utils::downCast<duckdb::CopyStatement>(statement).info;
+  const auto& info =
+    *irs::utils::downCast<duckdb::CopyStatement>(statement).info;
   CopyFormat format = CopyFormat::Other;
   const bool encoded_out =
     !info.is_from && sdb::connector::HasEncodingOption(info);
@@ -316,7 +317,8 @@ CopiedTable FindCopiedTable(ConnectionContext& context,
 void StagePendingCopyProgress(ConnectionContext& context,
                               const duckdb::SQLStatement& statement) {
   if (statement.type == duckdb::StatementType::CREATE_STATEMENT) {
-    const auto& info = *irs::utils::downCast<duckdb::CreateStatement>(statement).info;
+    const auto& info =
+      *irs::utils::downCast<duckdb::CreateStatement>(statement).info;
     if (info.kind == catalog::Kind::Table &&
         irs::utils::downCast<duckdb::CreateTableInfo>(info).query) {
       context.pending_copy_command = sdb::pg::ProgressCommand::CreateTableAs;
@@ -326,7 +328,8 @@ void StagePendingCopyProgress(ConnectionContext& context,
   if (statement.type != duckdb::StatementType::COPY_STATEMENT) {
     return;
   }
-  const auto& info = *irs::utils::downCast<duckdb::CopyStatement>(statement).info;
+  const auto& info =
+    *irs::utils::downCast<duckdb::CopyStatement>(statement).info;
   context.pending_copy_command = info.is_from
                                    ? sdb::pg::ProgressCommand::CopyFrom
                                    : sdb::pg::ProgressCommand::CopyTo;
@@ -1280,7 +1283,8 @@ yaclib::Task<> PgWireSession::RunCopyFromStdin(
   _connection_ctx->copy_stdin_open_count = 0;
   // CopyInResponse's column count: the explicit COPY column list, else the
   // target table's column count (PG sends natts + one per-column format code).
-  const auto& copy_info = *irs::utils::downCast<duckdb::CopyStatement>(*statement).info;
+  const auto& copy_info =
+    *irs::utils::downCast<duckdb::CopyStatement>(*statement).info;
   const auto bound_info =
     sdb::connector::BindCopyOptions(*_connection_ctx, copy_info);
   if (IsNativeCopyFormat(format)) {

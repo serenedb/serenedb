@@ -81,7 +81,8 @@ std::vector<std::string> NamesOfUniqueKey(duckdb::ClientContext& context,
 
 void CollectReads(const duckdb::Expression& expr, std::vector<KeyRead>& reads) {
   if (expr.GetExpressionClass() == duckdb::ExpressionClass::BOUND_COLUMN_REF) {
-    const auto& ref = irs::utils::downCast<duckdb::BoundColumnRefExpression>(expr);
+    const auto& ref =
+      irs::utils::downCast<duckdb::BoundColumnRefExpression>(expr);
     const auto column =
       static_cast<ColumnId>(ref.Binding().column_index.GetIndex());
     if (absl::c_none_of(

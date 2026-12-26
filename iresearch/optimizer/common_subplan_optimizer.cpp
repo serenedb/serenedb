@@ -202,10 +202,12 @@ class PlanSignatureTableIndexMap {
         ConvertTableIndex<TYPE>(downCast<LogicalGet>(op).table_index, 0);
         break;
       case LogicalOperatorType::LOGICAL_CHUNK_GET:
-        ConvertTableIndex<TYPE>(downCast<LogicalColumnDataGet>(op).table_index, 0);
+        ConvertTableIndex<TYPE>(downCast<LogicalColumnDataGet>(op).table_index,
+                                0);
         break;
       case LogicalOperatorType::LOGICAL_EXPRESSION_GET:
-        ConvertTableIndex<TYPE>(downCast<LogicalExpressionGet>(op).table_index, 0);
+        ConvertTableIndex<TYPE>(downCast<LogicalExpressionGet>(op).table_index,
+                                0);
         break;
       case LogicalOperatorType::LOGICAL_DUMMY_SCAN:
         ConvertTableIndex<TYPE>(downCast<LogicalDummyScan>(op).table_index, 0);
@@ -245,7 +247,8 @@ class PlanSignatureTableIndexMap {
       case LogicalOperatorType::LOGICAL_UNION:
       case LogicalOperatorType::LOGICAL_EXCEPT:
       case LogicalOperatorType::LOGICAL_INTERSECT:
-        ConvertTableIndex<TYPE>(downCast<LogicalSetOperation>(op).table_index, 0);
+        ConvertTableIndex<TYPE>(downCast<LogicalSetOperation>(op).table_index,
+                                0);
         break;
       default:
         break;

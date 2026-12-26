@@ -215,7 +215,8 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
     }
     using INPUT_TYPE = typename STATE::InputType;
     D_ASSERT(finalize_data.input.bind_data);
-    auto& bind_data = downCast<QuantileBindData>(*finalize_data.input.bind_data);
+    auto& bind_data =
+      downCast<QuantileBindData>(*finalize_data.input.bind_data);
     D_ASSERT(bind_data.quantiles.size() == 1);
     const auto& q = bind_data.quantiles[0];
     auto& flattened = FlattenedQuantileValues<INPUT_TYPE>::Flatten(

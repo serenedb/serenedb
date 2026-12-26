@@ -422,8 +422,9 @@ static bool LiftProjectionThroughTopN(
   // Sort on the projection's inputs directly (the col-refs the keys passed
   // through).
   for (auto& order : topn.orders) {
-    auto col =
-      downCast<BoundColumnRefExpression>(*order.expression).Binding().column_index;
+    auto col = downCast<BoundColumnRefExpression>(*order.expression)
+                 .Binding()
+                 .column_index;
     order.expression = proj.expressions[col]->Copy();
   }
 

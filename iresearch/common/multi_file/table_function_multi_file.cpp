@@ -456,7 +456,8 @@ void TableFunctionFileReader::PrepareScan(ClientContext& context,
   if (!settings.prepare_batch) {
     return;
   }
-  auto input = FunctionInput(downCast<TableFunctionMultiFileLocalState>(lstate_p));
+  auto input =
+    FunctionInput(downCast<TableFunctionMultiFileLocalState>(lstate_p));
   settings.prepare_batch(context, input);
 }
 
@@ -741,8 +742,7 @@ optional_idx TableFunctionMultiFileWrapper::MaxThreads(
     // wants
     return optional_idx();
   }
-  return downCast<TableFunctionFileReader>(*global_state.readers[0]
-    ->reader)
+  return downCast<TableFunctionFileReader>(*global_state.readers[0]->reader)
     .MaxThreads(context, *global_state.global_state);
 }
 
@@ -808,7 +808,8 @@ void TableFunctionMultiFileWrapper::FinalizeBindData(
   if (!multi_file_data.file_options.schema.empty()) {
     // the schema was given up front, so BindReader never ran to find out
     // whether the scan reads several files
-    auto& data = downCast<TableFunctionMultiFileData>(*multi_file_data.bind_data);
+    auto& data =
+      downCast<TableFunctionMultiFileData>(*multi_file_data.bind_data);
     data.options.multi_file_scan =
       multi_file_data.file_list->GetExpandResult() ==
       FileExpandResult::MULTIPLE_FILES;
@@ -932,7 +933,7 @@ void TableFunctionMultiFileWrapper::CollectMetrics(ClientContext& context,
                       : reader_data->closed_reader.lock();
       if (reader) {
         downCast<TableFunctionFileReader>(*reader).CollectMetrics(context,
-                                                               scan_state);
+                                                                  scan_state);
       }
     }
   }
@@ -975,8 +976,8 @@ void TableFunctionMultiFileWrapper::FinishReading(
   if (!lstate.reader || !lstate.local_state) {
     return;
   }
-  downCast<TableFunctionFileReader>(*lstate.reader).FinishBatch(
-    context, *lstate.local_state);
+  downCast<TableFunctionFileReader>(*lstate.reader)
+    .FinishBatch(context, *lstate.local_state);
 }
 
 std::shared_ptr<BaseFileReader> TableFunctionMultiFileWrapper::CreateReader(

@@ -438,8 +438,8 @@ static bool BindPushdownAggregates(
   FunctionBinder function_binder(context);
 
   for (idx_t i = 0; i < aggr.expressions.size(); i++) {
-    auto aggregate_copy = downCast<BoundAggregateExpression>(
-      aggr.expressions[i]->Copy());
+    auto aggregate_copy =
+      downCast<BoundAggregateExpression>(aggr.expressions[i]->Copy());
     auto lower_aggregate =
       ExportAggregateFunction::Bind(std::move(aggregate_copy));
     auto lower_type = lower_aggregate->GetReturnType();

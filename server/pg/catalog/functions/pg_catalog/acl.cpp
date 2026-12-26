@@ -691,9 +691,9 @@ class PrivilegeCheck final : public duckdb::FunctionLocalState {
                  const duckdb::BoundFunctionExpression& expr)
     : _session{context, expr.Scope().get()},
       _view{_session.View()},
-      _kind{
-        irs::utils::downCast<PrivilegeKindInfo>(expr.Function().GetExtraFunctionInfo()).kind} {
-  }
+      _kind{irs::utils::downCast<PrivilegeKindInfo>(
+              expr.Function().GetExtraFunctionInfo())
+              .kind} {}
 
   void Execute(duckdb::DataChunk& args, duckdb::Vector& result) {
     _role_name.reset();
@@ -903,7 +903,8 @@ class PrivilegeCheck final : public duckdb::FunctionLocalState {
 void ExecutePrivilegeCheck(duckdb::DataChunk& args,
                            duckdb::ExpressionState& state,
                            duckdb::Vector& result) {
-  irs::utils::downCast<PrivilegeCheck>(*duckdb::ExecuteFunctionState::GetFunctionState(state))
+  irs::utils::downCast<PrivilegeCheck>(
+    *duckdb::ExecuteFunctionState::GetFunctionState(state))
     .Execute(args, result);
 }
 

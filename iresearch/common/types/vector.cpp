@@ -942,7 +942,8 @@ void Vector::FlattenAndSetConstant() {
   // constant struct vector can still contain non-flat descendants, e.g. after
   // slicing a list of structs, so normalize only those descendants first.
   if (GetType().InternalType() == PhysicalType::STRUCT) {
-    downCast<VectorStructBuffer>(BufferMutable()).PrepareChildrenForSetConstant();
+    downCast<VectorStructBuffer>(BufferMutable())
+      .PrepareChildrenForSetConstant();
   }
   SetVectorType(VectorType::CONSTANT_VECTOR);
 }

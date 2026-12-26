@@ -221,9 +221,8 @@ std::unique_ptr<Expression> CastCollect::VisitReplace(
     }
   } else if (it->second == nullptr ||
              it->second->GetReturnType() != expr.GetReturnType() ||
-             BoundCastExpression::IsTryCast(
-               downCast<BoundFunctionExpression>(*it->second)) !=
-               BoundCastExpression::IsTryCast(expr)) {
+             BoundCastExpression::IsTryCast(downCast<BoundFunctionExpression>(
+               *it->second)) != BoundCastExpression::IsTryCast(expr)) {
     // Different target type, or already a conflict.
     // If reader can push CAST but not TRY_CAST or vice versa, we can't
     // pretend thery are the same

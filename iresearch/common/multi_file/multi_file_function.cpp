@@ -1354,8 +1354,8 @@ class MultiFileFunction : public TableFunction {
                           MultiFileScanJobState& job, OpenFileInfo file,
                           idx_t file_index) {
     if (gstate.shares_mapping && job.own_data) {
-      downCast<TableFunctionFileReader>(*job.reader).Reopen(
-        context, std::move(file), file_index);
+      downCast<TableFunctionFileReader>(*job.reader)
+        .Reopen(context, std::move(file), file_index);
     } else {
       auto own_data = std::make_unique<MultiFileReaderData>(std::move(file));
       if (TrySkipFileFromFilters(context, bind_data, gstate, *own_data,
@@ -2252,9 +2252,8 @@ class MultiFileFunction : public TableFunction {
       }
       return acquired;
     }
-    lstate.job =
-      downCast<ScanReadAheadJobWrapper<MultiFileScanJobState>>(
-        std::move(claimed));
+    lstate.job = downCast<ScanReadAheadJobWrapper<MultiFileScanJobState>>(
+      std::move(claimed));
     if (lstate.job->waits_for) {
       lstate.job->waits_for = nullptr;
       return ScheduleClaimedJob(context, data_p, lstate, gstate);

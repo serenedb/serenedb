@@ -121,7 +121,8 @@ std::unique_ptr<duckdb::FunctionLocalState> RandomNormalInitLocalState(
 void RandomNormalFunction(duckdb::DataChunk& args,
                           duckdb::ExpressionState& state,
                           duckdb::Vector& result) {
-  auto& lstate = irs::utils::downCast<RandomNormalLocalState>(*duckdb::ExecuteFunctionState::GetFunctionState(state));
+  auto& lstate = irs::utils::downCast<RandomNormalLocalState>(
+    *duckdb::ExecuteFunctionState::GetFunctionState(state));
   const auto count = args.size();
   std::array<duckdb::UnifiedVectorFormat, 2> params;
   for (duckdb::idx_t p = 0; p < args.ColumnCount(); ++p) {
@@ -574,15 +575,17 @@ std::unique_ptr<duckdb::Expression> BindDateSubtract(
 }
 
 duckdb::TZCalendar SessionCalendar(duckdb::ExpressionState& state) {
-  const auto& info = irs::utils::downCast<duckdb::ICUDateFunc::BindData>(*irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr)
-                       .BindInfo());
+  const auto& info = irs::utils::downCast<duckdb::ICUDateFunc::BindData>(
+    *irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr)
+       .BindInfo());
   return {*info.calendar, info.cal_setting};
 }
 
 void DateSubtractInZoneFunction(duckdb::DataChunk& args,
                                 duckdb::ExpressionState& state,
                                 duckdb::Vector& result) {
-  auto& zones = irs::utils::downCast<duckdb::ICUDateFunc::CalendarCacheState>(*duckdb::ExecuteFunctionState::GetFunctionState(state));
+  auto& zones = irs::utils::downCast<duckdb::ICUDateFunc::CalendarCacheState>(
+    *duckdb::ExecuteFunctionState::GetFunctionState(state));
   auto calendar = SessionCalendar(state);
   const auto subtract = [&](duckdb::timestamp_tz_t instant,
                             duckdb::interval_t span) {
@@ -610,7 +613,8 @@ void DateSubtractInZoneFunction(duckdb::DataChunk& args,
 void DateTruncInZoneFunction(duckdb::DataChunk& args,
                              duckdb::ExpressionState& state,
                              duckdb::Vector& result) {
-  auto& zones = irs::utils::downCast<duckdb::ICUDateFunc::CalendarCacheState>(*duckdb::ExecuteFunctionState::GetFunctionState(state));
+  auto& zones = irs::utils::downCast<duckdb::ICUDateFunc::CalendarCacheState>(
+    *duckdb::ExecuteFunctionState::GetFunctionState(state));
   duckdb::DatePartReader parts;
   duckdb::TernaryExecutor::Execute<duckdb::string_t, duckdb::timestamp_tz_t,
                                    duckdb::string_t, duckdb::timestamp_tz_t>(
@@ -838,7 +842,8 @@ std::unique_ptr<duckdb::FunctionLocalState> ClampSortKeyInit(
 void ClampSortKeyFunction(duckdb::DataChunk& args,
                           duckdb::ExpressionState& state,
                           duckdb::Vector& result) {
-  auto& local = irs::utils::downCast<ClampSortKeyState>(*duckdb::ExecuteFunctionState::GetFunctionState(state));
+  auto& local = irs::utils::downCast<ClampSortKeyState>(
+    *duckdb::ExecuteFunctionState::GetFunctionState(state));
   local.keys.Reset();
   auto result_type = duckdb::VectorType::CONSTANT_VECTOR;
   std::array<duckdb::UnifiedVectorFormat, 3> formats;

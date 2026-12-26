@@ -283,7 +283,8 @@ StructToMapBoundCastData::InitStructToMapCastLocalState(
 static bool StructToMapCast(Vector& source, Vector& result, idx_t count,
                             CastParameters& parameters) {
   auto& cast_data = downCast<StructToMapBoundCastData>(*parameters.cast_data);
-  auto& local_state = downCast<StructToMapCastLocalState>(*parameters.local_state);
+  auto& local_state =
+    downCast<StructToMapCastLocalState>(*parameters.local_state);
 
   // Grab all struct columns
   auto& source_children = StructVector::GetEntries(source);

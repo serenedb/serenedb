@@ -532,6 +532,22 @@ def test_bulk_bare_url_with_line_index(conn, index):
     assert body["error"]["type"] == "illegal_argument_exception"
 
 
+def test_invalid_utf8_in_path(conn, index):
+    status, body = _request(conn, "GET", f"/{index}/_doc/%FF")
+    assert status == 404
+    assert body["found"] is False
+
+    status, body = _request(conn, "GET", f"/{index}%FF/_doc/1")
+    assert status == 404
+    assert body["error"]["type"] == "index_not_found_exception"
+
+    status, _ = _request(conn, "PUT", f"/{index}/_doc/a%C3%A9%FFb", {"title": "x"})
+    assert status == 201
+    status, body = _request(conn, "GET", f"/{index}/_doc/a%C3%A9%EF%BF%BDb")
+    assert status == 200
+    assert body["_id"] == "aé\ufffdb"
+
+
 def test_doc_lifecycle(conn, index):
     doc = {"title": "The Client", "year": 1993, "rating": None}
     status, body = _request(conn, "PUT", f"/{index}/_doc/4", doc)

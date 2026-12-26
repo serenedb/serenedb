@@ -41,7 +41,7 @@ CREATE TABLE b.foo(name text);
 statement error
 SELECT * FROM foo;
 ----
-<slt:ignore>Did you mean "a.foo or b.foo"?<slt:ignore>
+<REGEX>:(?s).*Did you mean ("a\.foo or b\.foo"|"a\.foo" or "b\.foo")\?.*
 
 
 statement ok
@@ -53,10 +53,10 @@ CREATE TABLE c.foo(name text);
 statement error
 SELECT * FROM foo;
 ----
-<slt:ignore>Did you mean "a.foo, b.foo, or c.foo"?<slt:ignore>
+<REGEX>:(?s).*Did you mean ("a\.foo, b\.foo, or c\.foo"|"a\.foo", "b\.foo" or "c\.foo")\?.*
 
 
 statement error
 SELECT * FROM a.fooo;
 ----
-<slt:ignore>Did you mean "foo"?<slt:ignore>
+<REGEX>:(?s).*Did you mean "(a\.)?foo"\?.*

@@ -44,7 +44,10 @@ public:
 	static constexpr const ExpressionClass TYPE = ExpressionClass::WINDOW;
 
 public:
-	WindowExpression(const std::string &catalog_name, const std::string &schema, const std::string &function_name);
+	explicit WindowExpression(QualifiedName function_name);
+	static std::unique_ptr<WindowExpression> Builtin(Identifier name, sdb::catalog::Kind kind);
+
+	Reference reference;
 
 public:
 	bool IsWindow() const override {
@@ -62,11 +65,6 @@ public:
 	void Serialize(Serializer &serializer) const override;
 	static std::unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);
 
-	static std::string ExpressionTypeToWindow(ExpressionType expression_type);
-	void SetFunctionName(const std::string &function_name);
-
-	static ExpressionType WindowToExpressionType(const std::string &fun_name);
-
 public:
 	const QualifiedName &GetQualifiedName() const {
 		return qualified_name;
@@ -77,11 +75,11 @@ public:
 	void SetQualifiedName(QualifiedName name) {
 		qualified_name = std::move(name);
 	}
-	void SetQualifiedName(Identifier catalog, Identifier schema, Identifier name) {
-		qualified_name = QualifiedName(std::move(catalog), std::move(schema), std::move(name));
-	}
 	const Identifier &FunctionName() const {
-		return qualified_name.Name();
+		return qualified_name.name;
+	}
+	bool IsBuiltin() const {
+		return reference.builtin != sdb::catalog::Kind::None;
 	}
 	const std::vector<std::unique_ptr<ParsedExpression>> &Partitions() const {
 		return partitions;
@@ -176,7 +174,7 @@ public:
 	}
 
 	template <typename T>
-	static std::string ToString(const T &entry, std::string_view qualification, std::string_view function_name) {
+	static std::string ToString(const T &entry, std::string_view function_name) {
 		const auto &arguments = [&]() -> const auto & {
 			if constexpr (std::is_same_v<T, WindowExpression>) {
 				return entry.GetArguments();
@@ -291,9 +289,8 @@ public:
 
 		const bool has_frame = !from.empty() || !to.empty();
 		const bool has_range = !from.empty() && !to.empty();
-		// Start with function call - the qualification (if any) already ends in a "."
 		//	Only one DISTINCT is allowed (on the first argument)
-		return absl::StrCat(qualification, function_name, "(",
+		return absl::StrCat(function_name, "(",
 		                    entry.Distinct() && !arguments.empty() ? "DISTINCT " : "",
 		                    absl::StrJoin(arguments, ", ", ToStringFormatter()), arg_orders.empty() ? "" : " ORDER BY ",
 		                    arg_orders.empty() ? std::string() : absl::StrJoin(arg_orders, ", ", ToStringFormatter()),
@@ -314,7 +311,6 @@ public:
 	}
 
 private:
-	//! Qualified name of the aggregate function (catalog.schema.name)
 	QualifiedName qualified_name;
 	//! The child expression of the main window function
 	std::vector<FunctionArgument> arguments;

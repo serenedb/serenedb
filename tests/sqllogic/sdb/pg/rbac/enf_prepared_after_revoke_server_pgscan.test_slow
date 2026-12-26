@@ -58,7 +58,7 @@ connection c_eprs user=eprs_vedernikoff password=eprs_pw
 statement error
 EXECUTE eprs_server_q;
 ----
-db error: ERROR: Table with name "eprs_srv_<slt:ignore>
+db error: ERROR: relation "eprs_srv_<slt:ignore>.docs" does not exist<slt:ignore>
 
 
 connection c_eprs user=eprs_vedernikoff password=eprs_pw

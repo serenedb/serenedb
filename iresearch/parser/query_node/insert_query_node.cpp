@@ -14,31 +14,29 @@
 namespace duckdb {
 
 InsertQueryNode::InsertQueryNode()
-    : QueryNode(QueryNodeType::INSERT_QUERY_NODE), qualified_name({Identifier::DefaultSchema()}, Identifier()),
-      column_order(InsertColumnOrder::INSERT_BY_POSITION) {
+    : QueryNode(QueryNodeType::INSERT_QUERY_NODE), column_order(InsertColumnOrder::INSERT_BY_POSITION) {
 }
 
 namespace {
 
 std::string OnConflictToString(const OnConflictInfo &conflict_info) {
-	const bool has_target = !conflict_info.indexed_columns.empty();
+	const bool has_target = !conflict_info.target.empty();
 	const auto *set_info = conflict_info.set_info.get();
 	D_ASSERT(!set_info || conflict_info.action_type == OnConflictAction::UPDATE);
 	D_ASSERT(!set_info || set_info->columns.size() == set_info->expressions.size());
 	const bool has_set_condition = set_info && set_info->condition;
 	return absl::StrCat(
-	    " ON CONFLICT ", has_target ? "(" : "",
-	    absl::StrJoin(conflict_info.indexed_columns, ", ",
-	                  [](std::string *out, const Identifier &column) {
-		                  out->append(SQLIdentifier::ToString(column.GetIdentifierName(), false));
-	                  }),
-	    has_target ? ")" : "", conflict_info.condition ? " WHERE " : "",
+	    " ON CONFLICT", has_target ? " (" : "",
+	    absl::StrJoin(conflict_info.target, ", ",
+	                  [](std::string *out, const auto &part) { absl::StrAppend(out, part->ToString()); }),
+	    has_target ? ")" : "",
+	    conflict_info.condition ? " WHERE " : "",
 	    conflict_info.condition ? conflict_info.condition->ToString() : std::string(), " ",
 	    OnConflictInfo::ActionToString(conflict_info.action_type), set_info ? " SET " : "",
 	    absl::StrJoin(std::views::iota(size_t {0}, set_info ? set_info->columns.size() : 0), ", ",
 	                  [&](std::string *out, size_t i) {
-		                  absl::StrAppend(out, SQLIdentifier::ToString(set_info->columns[i].GetIdentifierName(), false),
-		                                  " = ", set_info->expressions[i]->ToString());
+		                  absl::StrAppend(out, SQLIdentifier::ToString(set_info->columns[i]), " = ",
+		                                  set_info->expressions[i]->ToString());
 	                  }),
 	    has_set_condition ? " WHERE " : "", has_set_condition ? set_info->condition->ToString() : std::string());
 }
@@ -48,19 +46,15 @@ std::string OnConflictToString(const OnConflictInfo &conflict_info) {
 std::string InsertQueryNode::ToString() const {
 	const bool or_replace_shorthand_set =
 	    on_conflict_info && on_conflict_info->action_type == OnConflictAction::REPLACE;
-	const bool has_alias = table_ref && !table_ref->alias.empty();
 	const bool has_conflict = !or_replace_shorthand_set && on_conflict_info;
-	auto values_list = GetValuesList();
-	D_ASSERT(default_values == (!values_list && !select_statement));
+	D_ASSERT(default_values == !select_statement);
 	return absl::StrCat(cte_map.ToString(), "INSERT", or_replace_shorthand_set ? " OR REPLACE" : "", " INTO ",
-	                    qualified_name.ToString(), has_alias ? " AS " : "",
-	                    has_alias ? SQLIdentifier::ToString(table_ref->alias) : std::string(),
+	                    qualified_name.ToString(), alias.empty() ? "" : " AS ",
+	                    alias.empty() ? std::string() : SQLIdentifier::ToString(alias),
 	                    column_order == InsertColumnOrder::INSERT_BY_NAME ? " BY NAME" : "",
 	                    columns.empty() ? "" : " (", absl::StrJoin(columns, ", ", SQLIdentifierFormatter()),
 	                    columns.empty() ? " " : ") ",
-	                    values_list        ? values_list->ValuesToString()
-	                    : select_statement ? select_statement->ToString()
-	                                       : "DEFAULT VALUES",
+	                    select_statement ? select_statement->ToString() : "DEFAULT VALUES",
 	                    has_conflict ? OnConflictToString(*on_conflict_info) : std::string(),
 	                    returning_list.empty() ? "" : " RETURNING ", SelectListToString(returning_list));
 }
@@ -73,7 +67,7 @@ bool InsertQueryNode::Equals(const QueryNode *other_p) const {
 		return false;
 	}
 	auto &other = other_p->Cast<InsertQueryNode>();
-	if (qualified_name != other.qualified_name) {
+	if (qualified_name != other.qualified_name || alias != other.alias) {
 		return false;
 	}
 	if (columns != other.columns) {
@@ -85,9 +79,6 @@ bool InsertQueryNode::Equals(const QueryNode *other_p) const {
 	if (column_order != other.column_order) {
 		return false;
 	}
-	if (!TableRef::Equals(table_ref, other.table_ref)) {
-		return false;
-	}
 	// compare select_statement
 	if (select_statement && other.select_statement) {
 		if (!select_statement->Equals(*other.select_statement)) {
@@ -96,23 +87,17 @@ bool InsertQueryNode::Equals(const QueryNode *other_p) const {
 	} else if (select_statement || other.select_statement) {
 		return false;
 	}
-	if (!OnConflictInfo::Equals(on_conflict_info, other.on_conflict_info)) {
-		return false;
-	}
-	if (returning_list.size() != other.returning_list.size()) {
-		return false;
-	}
-	for (idx_t i = 0; i < returning_list.size(); i++) {
-		if (!ParsedExpression::Equals(returning_list[i], other.returning_list[i])) {
-			return false;
-		}
-	}
-	return true;
+	return OnConflictInfo::Equals(on_conflict_info, other.on_conflict_info) &&
+	       ParsedExpression::NamedListEquals(returning_list, other.returning_list);
 }
 
 std::unique_ptr<QueryNode> InsertQueryNode::Copy() const {
 	auto result = std::make_unique<InsertQueryNode>();
 	result->qualified_name = qualified_name;
+	result->alias = alias;
+	result->reference = reference;
+	result->seen = seen;
+	result->node = node;
 	result->columns = columns;
 	result->default_values = default_values;
 	result->column_order = column_order;
@@ -122,9 +107,6 @@ std::unique_ptr<QueryNode> InsertQueryNode::Copy() const {
 	for (auto &expr : returning_list) {
 		result->returning_list.push_back(expr->Copy());
 	}
-	if (table_ref) {
-		result->table_ref = table_ref->Copy();
-	}
 	if (on_conflict_info) {
 		result->on_conflict_info = on_conflict_info->Copy();
 	}
@@ -133,32 +115,11 @@ std::unique_ptr<QueryNode> InsertQueryNode::Copy() const {
 }
 
 optional_ptr<ExpressionListRef> InsertQueryNode::GetValuesList() const {
-	if (!select_statement) {
+	if (!select_statement || select_statement->node->type != QueryNodeType::SELECT_NODE ||
+	    !select_statement->node->cte_map.map.empty()) {
 		return nullptr;
 	}
-	if (select_statement->node->type != QueryNodeType::SELECT_NODE) {
-		return nullptr;
-	}
-	auto &node = select_statement->node->Cast<SelectNode>();
-	if (node.where_clause || node.qualify || node.having) {
-		return nullptr;
-	}
-	if (!node.cte_map.map.empty()) {
-		return nullptr;
-	}
-	if (!node.groups.grouping_sets.empty()) {
-		return nullptr;
-	}
-	if (node.aggregate_handling != AggregateHandling::STANDARD_HANDLING) {
-		return nullptr;
-	}
-	if (node.select_list.size() != 1 || node.select_list[0]->GetExpressionType() != ExpressionType::STAR) {
-		return nullptr;
-	}
-	if (!node.from_table || node.from_table->type != TableReferenceType::EXPRESSION_LIST) {
-		return nullptr;
-	}
-	return &node.from_table->Cast<ExpressionListRef>();
+	return select_statement->node->Cast<SelectNode>().GetValuesList();
 }
 
 } // namespace duckdb

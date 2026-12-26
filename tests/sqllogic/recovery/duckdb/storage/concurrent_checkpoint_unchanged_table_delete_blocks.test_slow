@@ -11,23 +11,23 @@ statement ok
 CREATE DATABASE db WITH (BLOCK_SIZE = 16384, ROW_GROUP_SIZE = 1048576);
 
 statement ok
-CREATE TABLE db.test AS SELECT i, 'str' || i AS s FROM range(400000) t(i)
+CREATE TABLE db.public.test AS SELECT i, 'str' || i AS s FROM range(400000) t(i)
 
 statement ok
-CREATE SEQUENCE db.marker
+CREATE SEQUENCE db.public.marker
 
 statement ok
 CHECKPOINT db
 
 # half of every vector deleted, persisted by this checkpoint as full bitmasks
 statement ok
-DELETE FROM db.test WHERE i % 2 = 0
+DELETE FROM db.public.test WHERE i % 2 = 0
 
 statement ok
 CHECKPOINT db
 
 query
-SELECT COUNT(*) FROM db.test
+SELECT COUNT(*) FROM db.public.test
 ----
 200000
 
@@ -49,13 +49,13 @@ BEGIN TRANSACTION
 
 onlyif threadid=1
 query
-SELECT COUNT(*) FROM db.test
+SELECT COUNT(*) FROM db.public.test
 ----
 200000
 
 onlyif threadid=1
 statement ok
-DELETE FROM db.test WHERE i % 4 = 1
+DELETE FROM db.public.test WHERE i % 4 = 1
 
 sleep 1000ms
 
@@ -63,7 +63,7 @@ sleep 1000ms
 # transaction; it writes no table, so that the checkpoint pauses only for the table under test
 onlyif threadid=0
 statement ok
-SELECT nextval('db.marker')
+SELECT nextval('db.public.marker')
 
 onlyif threadid=0
 statement ok
@@ -78,17 +78,17 @@ COMMIT
 endloop
 
 query
-SELECT COUNT(*) FROM db.test
+SELECT COUNT(*) FROM db.public.test
 ----
 100000
 
 # an append of two full row groups, written to free blocks before the commit: a delete block the checkpoint freed while
 # the reused metadata still referenced it is overwritten here
 statement ok
-CREATE TABLE db.filler (i BIGINT, j BIGINT)
+CREATE TABLE db.public.filler (i BIGINT, j BIGINT)
 
 statement ok
-INSERT INTO db.filler SELECT range, range FROM range(2100000)
+INSERT INTO db.public.filler SELECT range, range FROM range(2100000)
 
 statement ok
 SET sdb_faults = 'shutdown_on_packet';
@@ -100,11 +100,11 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 query
-SELECT COUNT(*) FROM db.test
+SELECT COUNT(*) FROM db.public.test
 ----
 100000
 
 query
-SELECT COUNT(*) FROM db.filler
+SELECT COUNT(*) FROM db.public.filler
 ----
 2100000

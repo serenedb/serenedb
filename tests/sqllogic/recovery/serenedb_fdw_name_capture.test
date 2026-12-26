@@ -31,7 +31,7 @@ connection c_sfnc_tenant user=sfnc_tenant password=sfnc_pw
 statement error
 CREATE DATABASE sfnc_archive;
 ----
-db error: ERROR: database "sfnc_archive" already exists
+db error: ERROR: server "sfnc_archive" already exists
 
 
 connection c_sfnc_tenant user=sfnc_tenant password=sfnc_pw
@@ -42,7 +42,7 @@ connection c_sfnc_tenant user=sfnc_tenant password=sfnc_pw
 statement error
 CREATE DATABASE sfnc_archive;
 ----
-db error: ERROR: database "sfnc_archive" already exists
+db error: ERROR: server "sfnc_archive" already exists
 
 
 connection c_sfnc_tenant user=sfnc_tenant password=sfnc_pw

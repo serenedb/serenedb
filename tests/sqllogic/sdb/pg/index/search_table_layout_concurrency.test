@@ -1,7 +1,7 @@
-# A transaction that changes a search table's indexes or definition holds the
+# A transaction that changes the indexes, columns or keys of a table holds the
 # table until it ends: another transaction's CREATE [OR REPLACE] INDEX, DROP
-# INDEX, ALTER TABLE or DROP TABLE on it is refused meanwhile. Reads, writes
-# and other tables go on.
+# INDEX, ALTER TABLE of a column or DROP TABLE on it is refused meanwhile.
+# Reads, writes, options and other tables go on.
 
 statement ok
 CREATE TABLE lc (id INT PRIMARY KEY, body TEXT)
@@ -37,6 +37,7 @@ statement error
 CREATE INDEX lc_b ON lc USING inverted (id)
 ----
 db error: ERROR: table "lc" is being changed by another transaction
+DETAIL: Process <slt:ignore> is changing it.
 HINT: Retry once that transaction commits or rolls back.
 
 
@@ -45,6 +46,7 @@ statement error
 CREATE OR REPLACE INDEX lc_x ON lc USING inverted (body, id)
 ----
 db error: ERROR: table "lc" is being changed by another transaction
+DETAIL: Process <slt:ignore> is changing it.
 HINT: Retry once that transaction commits or rolls back.
 
 
@@ -53,14 +55,16 @@ statement error
 DROP INDEX lc_x
 ----
 db error: ERROR: table "lc" is being changed by another transaction
+DETAIL: Process <slt:ignore> is changing it.
 HINT: Retry once that transaction commits or rolls back.
 
 
 connection b
 statement error
-ALTER TABLE lc SET (compaction_interval = 500)
+ALTER TABLE lc ADD COLUMN extra INT
 ----
 db error: ERROR: table "lc" is being changed by another transaction
+DETAIL: Process <slt:ignore> is changing it.
 HINT: Retry once that transaction commits or rolls back.
 
 
@@ -69,6 +73,7 @@ statement error
 DROP TABLE lc
 ----
 db error: ERROR: table "lc" is being changed by another transaction
+DETAIL: Process <slt:ignore> is changing it.
 HINT: Retry once that transaction commits or rolls back.
 
 
@@ -83,6 +88,11 @@ SELECT count(*) AS n FROM lc
 ----
 n
 201
+
+
+connection b
+statement ok
+ALTER TABLE lc SET (compaction_interval = 500)
 
 
 connection b
@@ -131,6 +141,7 @@ statement error
 CREATE INDEX lc_c ON lc USING inverted (body)
 ----
 db error: ERROR: table "lc" is being changed by another transaction
+DETAIL: Process <slt:ignore> is changing it.
 HINT: Retry once that transaction commits or rolls back.
 
 
@@ -158,7 +169,56 @@ n
 1
 
 
-# --- ALTER TABLE holds it ---
+# --- ALTER TABLE of a column holds it ---
+
+connection a
+statement ok
+BEGIN
+
+
+connection a
+statement ok
+ALTER TABLE lc ADD COLUMN extra INT
+
+
+connection b
+statement error
+CREATE INDEX lc_d ON lc USING inverted (body)
+----
+db error: ERROR: table "lc" is being changed by another transaction
+DETAIL: Process <slt:ignore> is changing it.
+HINT: Retry once that transaction commits or rolls back.
+
+
+connection b
+statement error
+ALTER TABLE lc ADD COLUMN extra TEXT
+----
+db error: ERROR: table "lc" is being changed by another transaction
+DETAIL: Process <slt:ignore> is changing it.
+HINT: Retry once that transaction commits or rolls back.
+
+
+connection a
+statement ok
+COMMIT
+
+
+query
+SELECT count(*) AS n, count(extra) AS extras FROM lc
+----
+n	extras
+201	0
+
+
+query
+SELECT reloptions[1] AS compaction FROM pg_class WHERE relname = 'lc'
+----
+compaction
+compaction_interval=500
+
+
+# --- Two changes of its options: the first commit wins ---
 
 connection a
 statement ok
@@ -171,24 +231,25 @@ ALTER TABLE lc SET (compaction_interval = 700)
 
 
 connection b
-statement error
-CREATE INDEX lc_d ON lc USING inverted (body)
-----
-db error: ERROR: table "lc" is being changed by another transaction
-HINT: Retry once that transaction commits or rolls back.
+statement ok
+BEGIN
 
 
 connection b
-statement error
+statement ok
 ALTER TABLE lc SET (compaction_interval = 900)
-----
-db error: ERROR: table "lc" is being changed by another transaction
-HINT: Retry once that transaction commits or rolls back.
 
 
 connection a
 statement ok
 COMMIT
+
+
+connection b
+statement error
+COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update of "lc"
 
 
 query
@@ -215,6 +276,7 @@ statement error
 CREATE INDEX lc_e ON lc USING inverted (body)
 ----
 db error: ERROR: table "lc" is being changed by another transaction
+DETAIL: Process <slt:ignore> is changing it.
 HINT: Retry once that transaction commits or rolls back.
 
 
@@ -260,11 +322,16 @@ statement ok
 COMMIT
 
 
-# --- A failed statement keeps the table held until the transaction ends ---
+# --- A failed statement gives the table back at once ---
 
 connection a
 statement ok
 BEGIN
+
+
+connection a
+statement ok
+CREATE INDEX lc_lost ON lc USING inverted (body)
 
 
 connection a
@@ -275,21 +342,13 @@ db error: ERROR: Could not convert string <slt:ignore> to INT32
 
 
 connection b
-statement error
+statement ok
 CREATE INDEX lc_g ON lc USING inverted (body)
-----
-db error: ERROR: table "lc" is being changed by another transaction
-HINT: Retry once that transaction commits or rolls back.
 
 
 connection a
 statement ok
 ROLLBACK
-
-
-connection b
-statement ok
-CREATE INDEX lc_g ON lc USING inverted (body)
 
 
 # --- A statement outside a transaction block holds it only while it runs ---
@@ -349,6 +408,7 @@ statement error
 DROP SCHEMA lcs CASCADE
 ----
 db error: ERROR: table "t" is being changed by another transaction
+DETAIL: Process <slt:ignore> is changing it.
 HINT: Retry once that transaction commits or rolls back.
 
 

@@ -13,6 +13,8 @@
 #include "iresearch/common/types/timestamp_base.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 
+#include <absl/base/internal/endian.h>
+
 #include <limits>
 
 namespace duckdb {
@@ -47,9 +49,6 @@ struct interval_t { // NOLINT
 		right.Normalize(rmonths, rdays, rmicros);
 
 		return lmonths == rmonths && ldays == rdays && lmicros == rmicros;
-	}
-	inline bool operator!=(const interval_t &right) const {
-		return !(*this == right);
 	}
 
 	inline bool operator>(const interval_t &right) const {
@@ -140,15 +139,15 @@ public:
 
 	static interval_t FromMonthDayMillis(const_data_ptr_t input) {
 		constexpr auto limit = static_cast<uint32_t>(std::numeric_limits<int32_t>::max());
-		const auto months = LoadLE<uint32_t>(input);
-		const auto days = LoadLE<uint32_t>(input + sizeof(uint32_t));
+		const auto months = absl::little_endian::Load32(input);
+		const auto days = absl::little_endian::Load32(input + sizeof(uint32_t));
 		if (months > limit || days > limit) {
 			ThrowMonthDayMillisRange();
 		}
 		interval_t result;
 		result.months = static_cast<int32_t>(months);
 		result.days = static_cast<int32_t>(days);
-		result.micros = static_cast<int64_t>(LoadLE<uint32_t>(input + 2 * sizeof(uint32_t))) * MICROS_PER_MSEC;
+		result.micros = static_cast<int64_t>(absl::little_endian::Load32(input + 2 * sizeof(uint32_t))) * MICROS_PER_MSEC;
 		return result;
 	}
 	[[noreturn, gnu::noinline]] DUCKDB_API static void ThrowMonthDayMillisRange();
@@ -260,10 +259,10 @@ void interval_t::Normalize(int64_t &months, int64_t &days, int64_t &micros) cons
 }
 
 void interval_t::Borrow(const int64_t msf, int64_t &lsf, int32_t &f, const int64_t scale) {
-	if (msf > NumericLimits<int32_t>::Maximum()) {
-		f = NumericLimits<int32_t>::Maximum();
-	} else if (msf < NumericLimits<int32_t>::Minimum()) {
-		f = NumericLimits<int32_t>::Minimum();
+	if (msf > std::numeric_limits<int32_t>::max()) {
+		f = std::numeric_limits<int32_t>::max();
+	} else if (msf < std::numeric_limits<int32_t>::min()) {
+		f = std::numeric_limits<int32_t>::min();
 	} else {
 		f = UnsafeNumericCast<int32_t>(msf);
 		return;
@@ -272,11 +271,11 @@ void interval_t::Borrow(const int64_t msf, int64_t &lsf, int32_t &f, const int64
 	//	The borrowed amount is not always representable, so saturate instead of overflowing.
 	//	Normalize leaves lsf in [0, scale), so the headroom below keeps the addition in range as well.
 	const int64_t remainder = msf - f;
-	const int64_t max_units = NumericLimits<int64_t>::Maximum() / scale - 1;
+	const int64_t max_units = std::numeric_limits<int64_t>::max() / scale - 1;
 	if (remainder > max_units) {
-		lsf = NumericLimits<int64_t>::Maximum();
+		lsf = std::numeric_limits<int64_t>::max();
 	} else if (remainder < -max_units) {
-		lsf = NumericLimits<int64_t>::Minimum();
+		lsf = std::numeric_limits<int64_t>::min();
 	} else {
 		lsf += remainder * scale;
 	}

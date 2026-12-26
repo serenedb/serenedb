@@ -8,10 +8,10 @@ statement ok
 CREATE DATABASE source_${version};
 
 statement ok
-CREATE OR REPLACE TABLE source_${version}.tbl AS SELECT * FROM range(10) t(i);
+CREATE OR REPLACE TABLE source_${version}.public.tbl AS SELECT * FROM range(10) t(i);
 
 query
-SELECT sum(i) AS total FROM source_${version}.tbl;
+SELECT sum(i) AS total FROM source_${version}.public.tbl;
 ----
 total
 45
@@ -39,7 +39,7 @@ statement ok
 COPY FROM DATABASE source_${version} TO stage_${version};
 
 statement ok
-COPY stage_${version}.tbl TO '${__TEST_DIR__}/encrypted_${version}.parquet'
+COPY stage_${version}.public.tbl TO '${__TEST_DIR__}/encrypted_${version}.parquet'
     (PARQUET_VERSION '${version}', ENCRYPTION_CONFIG {footer_key: 'copy_key'});
 
 # The return copy must use the encrypted file even if the original table survives.
@@ -79,11 +79,11 @@ statement ok
 CREATE DATABASE stage_${version};
 
 statement ok
-CREATE TABLE stage_${version}.tbl AS
+CREATE TABLE stage_${version}.public.tbl AS
 SELECT * FROM read_parquet('${__TEST_DIR__}/encrypted_${version}.parquet', encryption_config = {footer_key: 'copy_key'});
 
 query
-SELECT sum(i) AS total FROM stage_${version}.tbl;
+SELECT sum(i) AS total FROM stage_${version}.public.tbl;
 ----
 total
 45
@@ -95,7 +95,7 @@ endloop
 
 # An encryption configuration must still be rejected for an unencrypted file.
 statement ok
-COPY plain_v2.tbl TO '${__TEST_DIR__}/plain.parquet';
+COPY plain_v2.public.tbl TO '${__TEST_DIR__}/plain.parquet';
 
 statement error
 SELECT * FROM read_parquet('${__TEST_DIR__}/plain.parquet', encryption_config = {footer_key: 'copy_key'});
@@ -123,7 +123,7 @@ plain_v2	16384
 foreach version v1 v2
 
 query
-SELECT sum(i) AS total FROM plain_${version}.tbl;
+SELECT sum(i) AS total FROM plain_${version}.public.tbl;
 ----
 total
 45

@@ -49,7 +49,22 @@ CREATE TABLE jt_serene.public.jt_log (src text);
 
 
 statement ok
-CREATE JOB jt_serene.public.jt_babsky AFTER 1 HOUR AS INSERT INTO jt_log VALUES ('attached');
+CREATE JOB jt_serene.public.jt_babsky AFTER 1 HOUR AS INSERT INTO jt_log VALUES ('unqualified');
+
+
+statement ok
+EXECUTE JOB jt_serene.public.jt_babsky;
+
+
+query
+SELECT (SELECT string_agg(src, ',') FROM jt_log) AS here, (SELECT count(*) FROM jt_serene.public.jt_log) AS there;
+----
+here	there
+unqualified	0
+
+
+statement ok
+CREATE OR REPLACE JOB jt_serene.public.jt_babsky AFTER 1 HOUR AS INSERT INTO jt_serene.public.jt_log VALUES ('qualified');
 
 
 statement ok
@@ -60,7 +75,7 @@ query
 SELECT src FROM jt_serene.public.jt_log;
 ----
 src
-attached
+qualified
 
 
 statement ok
@@ -88,17 +103,17 @@ CREATE TABLE jt_serene.jt_arelav_space.jt_mine (src text);
 
 
 statement ok
-CREATE JOB jt_serene.jt_arelav_space.jt_peek AFTER 1 HOUR AS INSERT INTO jt_mine SELECT 'leak' FROM jt_serene.public.jt_secret;
+CREATE JOB jt_serene.jt_arelav_space.jt_peek AFTER 1 HOUR AS INSERT INTO jt_serene.jt_arelav_space.jt_mine SELECT 'leak' FROM jt_serene.public.jt_secret;
 
 
 statement error
 EXECUTE JOB jt_serene.jt_arelav_space.jt_peek;
 ----
-db error: ERROR: Table with name jt_secret does not exist!<slt:ignore>
+db error: ERROR: relation "<slt:ignore>jt_secret" does not exist<slt:ignore>
 
 
 statement ok
-CREATE JOB jt_serene.jt_arelav_space.jt_fine AFTER 1 HOUR AS INSERT INTO jt_mine VALUES ('fine');
+CREATE JOB jt_serene.jt_arelav_space.jt_fine AFTER 1 HOUR AS INSERT INTO jt_serene.jt_arelav_space.jt_mine VALUES ('fine');
 
 
 statement ok

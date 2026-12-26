@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <iresearch/common/allocator.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/number_of_cores.hpp>
 #include <utility>
 
@@ -57,10 +58,8 @@ size_t TokenizerPool::MaxIdle() noexcept {
   return std::max<size_t>(4, CountLogicalCores());
 }
 
-TokenizerPool::TokenizerPool(duckdb::DatabaseInstance& db,
-                             BoundTokenizerOptions config, size_t max_idle)
-  : _db{db.shared_from_this()},
-    _config{std::move(config)},
+TokenizerPool::TokenizerPool(BoundTokenizerOptions config, size_t max_idle)
+  : _config{std::move(config)},
     _max_idle{max_idle},
     _reservation{duckdb::BufferAllocator::Get().Budget(),
                  duckdb::MemoryTag::OBJECT_CACHE} {
@@ -82,9 +81,8 @@ TokenizerPool::Lease TokenizerPool::Acquire(
     }
   }
   if (!tokenizer) {
-    const auto db = pool->_db.lock();
-    SDB_ASSERT(db);
-    tokenizer = CreateTokenizer(pool->_config, db->GetSharedObjectCache());
+    tokenizer =
+      CreateTokenizer(pool->_config, irs::Runtime::Get().SharedObjects());
   }
   Lease lease{tokenizer.release(), Deleter{pool}};
   if (context) {
@@ -97,8 +95,8 @@ void TokenizerPool::Release(const std::shared_ptr<TokenizerPool>& pool,
                             Tokenizer::ptr tokenizer) noexcept {
   SDB_ASSERT(tokenizer);
   tokenizer->Unbind();
-  const auto db = pool->_db.lock();
-  if (!db) {
+  auto* runtime = Runtime::Find();
+  if (!runtime) {
     return;
   }
   const auto bytes = tokenizer->MemoryUsage();
@@ -113,7 +111,7 @@ void TokenizerPool::Release(const std::shared_ptr<TokenizerPool>& pool,
       return;
     }
   }
-  duckdb::GlobalObjectCache::Get().Put(duckdb::GlobalObjectCache::Handle{*db},
+  duckdb::GlobalObjectCache::Get().Put(runtime->Objects(),
                                        absl::StrCat(absl::Hex(pool.get())),
                                        std::make_shared<IdleEntry>(pool));
 }

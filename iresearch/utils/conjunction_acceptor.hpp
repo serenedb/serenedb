@@ -34,9 +34,11 @@
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/levenshtein_acceptor.hpp"
 #include "iresearch/utils/regexp_acceptor.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/text_unit.hpp"
 
 namespace irs {
 
@@ -254,12 +256,17 @@ class FuzzyConjunction {
 
   bool Matches(bytes_view term, PayloadType& payload) const;
 
+  bool HasPatterns() const noexcept { return _size != 0; }
+
+  template<typename F>
+  IRS_FORCE_INLINE decltype(auto) Visit(F&& f) const;
+
  protected:
   FuzzyConjunction(
     std::span<const std::shared_ptr<const RegexpAcceptor>> patterns,
     bytes_view lower, const KeyBytes& bytes,
     const std::array<uint8_t, 256>& fuzzy_bytemap, size_t max_mem,
-    bool starts_with, bool byte_mode);
+    bool starts_with, TextUnit unit);
 
   void InternStart();
 
@@ -290,7 +297,7 @@ class FuzzyConjunction {
   uint32_t Range(Row& row) const;
 
   bool _starts_with;
-  bool _byte_mode;
+  TextUnit _unit;
   std::array<uint8_t, RegexpAcceptor::kMaxLabel + 1> _bytemap{};
   uint32_t _classes{0};
   bytes_view _lower;
@@ -308,13 +315,11 @@ class FuzzyConjunctionOf final : public FuzzyConjunction {
     std::span<const std::shared_ptr<const RegexpAcceptor>> patterns,
     std::shared_ptr<const A> fuzzy,
     size_t max_mem = RegexpAcceptor::kDefaultMaxDfaMem)
-    : FuzzyConjunction{patterns,
-                       fuzzy->LowerBound(),
-                       fuzzy->Bytes(),
-                       fuzzy->Bytemap(),
-                       max_mem,
-                       std::is_base_of_v<LevenshteinPrefixAcceptor, A>,
-                       A::kByteMode},
+    : FuzzyConjunction{
+        patterns,       fuzzy->LowerBound(),
+        fuzzy->Bytes(), fuzzy->Bytemap(),
+        max_mem,        std::is_base_of_v<LevenshteinPrefixAcceptor, A>,
+        A::kUnit},
       _fuzzy{std::move(fuzzy)} {
     InternStart();
   }
@@ -330,6 +335,8 @@ class FuzzyConjunctionOf final : public FuzzyConjunction {
     }
     return dfa;
   }
+
+  const A& Fuzzy() const noexcept { return *_fuzzy; }
 
   State StartLocked() const;
   IRS_FORCE_INLINE State StepMissed(State from, uint8_t c) const;
@@ -356,5 +363,20 @@ class FuzzyConjunctionOf final : public FuzzyConjunction {
   std::shared_ptr<const A> _fuzzy;
   mutable containers::NodeHashMap<Key, Row*> _rows;
 };
+
+template<typename F>
+IRS_FORCE_INLINE decltype(auto) FuzzyConjunction::Visit(F&& f) const {
+  return Resolve(
+    _starts_with, [&]<bool kStartsWith> IRS_FORCE_INLINE -> decltype(auto) {
+      return Resolve<FuzzyUnitAxis>(
+        _unit, [&]<TextUnit kUnit> IRS_FORCE_INLINE -> decltype(auto) {
+          using Fuzzy =
+            std::conditional_t<kStartsWith,
+                               BasicLevenshteinPrefixAcceptor<kUnit>,
+                               BasicLevenshteinAcceptor<kUnit>>;
+          return f(static_cast<const FuzzyConjunctionOf<Fuzzy>&>(*this));
+        });
+    });
+}
 
 }  // namespace irs

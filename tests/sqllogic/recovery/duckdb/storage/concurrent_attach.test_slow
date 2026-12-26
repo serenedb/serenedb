@@ -11,12 +11,12 @@ statement ok
 CREATE DATABASE ${name};
 
 statement ok
-create table ${name}.${name}(${name} bigint)
+create table ${name}.public.${name}(${name} bigint)
 
 loop i 0 1000
 
 statement ok
-insert into ${name}.${name} select sum(i) from range((random()*1000000.0)::INT) r(i)
+insert into ${name}.public.${name} select sum(i) from range((random()*1000000.0)::INT) r(i)
 
 statement ok
 checkpoint ${name}
@@ -24,7 +24,7 @@ checkpoint ${name}
 endloop
 
 query
-select count(*) FROM ${name}.${name}
+select count(*) FROM ${name}.public.${name}
 ----
 1000
 

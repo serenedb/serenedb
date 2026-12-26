@@ -1,5 +1,5 @@
 CopyStatement <- 'COPY' CopyVariations
-CopyVariations <- CopyTable / CopySelect / CopyFromDatabase
+CopyVariations <- CopyTable / CopySelect / CopyFile / CopyFromDatabase
 
 CopyTable <- BaseTableName InsertColumnList? FromOrTo CopyFileName CopyOptions? WhereClause?
 FromOrTo <- CopyFrom / CopyTo
@@ -7,6 +7,7 @@ CopyFrom <- 'FROM'
 CopyTo <- 'TO'
 
 CopySelect <- Parens(SelectStatementInternal) 'TO' CopyFileName CopyOptions?
+CopyFile <- StringLiteral InsertColumnList? 'TO' CopyFileName CopyOptions?
 
 CopyFileName <- CopyFileNameExpression / CopyFileNameStringLiteral / CopyFileNameIdentifierColId / CopyFileNameIdentifier
 CopyFileNameExpression <- Parameter / ParensExpression
@@ -57,10 +58,7 @@ GenericCopyOptionExpression <- Expression
 GenericCopyOptionKeyword <- ColLabel
 GenericCopyOptionParenthesizedExpressionList <- Parens(OrderByExpressionList)
 
-CopyFromDatabase <- CopyFromDatabaseWithFlag / CopyFromDatabaseWithoutFlag
-CopyFromDatabaseWithFlag <- 'FROM' 'DATABASE' ColId 'TO' ColId CopyDatabaseFlag
-CopyFromDatabaseWithoutFlag <- 'FROM' 'DATABASE' ColId 'TO' ColId
-
+CopyFromDatabase <- 'FROM' 'DATABASE' PlaceName 'TO' PlaceName CopyDatabaseFlag?
 CopyDatabaseFlag <- Parens(SchemaOrData)
 SchemaOrData <- CopySchema / CopyData
 CopySchema <- 'SCHEMA'

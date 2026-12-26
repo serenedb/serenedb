@@ -38,6 +38,8 @@
 namespace sdb::catalog {
 
 struct ObjectName {
+  bool operator==(const ObjectName&) const = default;
+
   NameKey key;
   Oid oid = 0;
 };

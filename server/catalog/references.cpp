@@ -36,6 +36,7 @@
 #include <iresearch/parser/tableref/basetableref.hpp>
 #include <iresearch/parser/tableref/expressionlistref.hpp>
 #include <iresearch/parser/tableref/table_function_ref.hpp>
+#include <iresearch/utils/containers/sort_unique.hpp>
 #include <iresearch/utils/dispatch.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <ranges>
@@ -495,6 +496,20 @@ class Renumber {
   absl::FunctionRef<Oid(Oid)> _number;
 };
 
+class TypeFinder : public NothingReader {
+ public:
+  explicit TypeFinder(Oid type) : _type{type} {}
+
+  void Type(const duckdb::LogicalType& type) {
+    found = found || HoldsType(type, _type);
+  }
+
+  bool found = false;
+
+ private:
+  Oid _type;
+};
+
 class Retype : public NothingReader {
  public:
   explicit Retype(const duckdb::LogicalType& row) : _row{row} {}
@@ -504,22 +519,12 @@ class Retype : public NothingReader {
       type = Rebuilt(type, std::identity{}, [&](const auto& part) {
         return part.Oid() == _row.Oid() ? &_row : nullptr;
       });
-      changed = true;
     }
   }
-
-  bool changed = false;
 
  private:
   const duckdb::LogicalType& _row;
 };
-
-template<typename T>
-void SortUnique(std::vector<T>& values) {
-  absl::c_sort(values);
-  const auto repeated = std::ranges::unique(values);
-  values.erase(repeated.begin(), repeated.end());
-}
 
 std::vector<Oid> Referenced(const std::vector<Use>& uses) {
   std::vector<Oid> referenced;
@@ -527,7 +532,7 @@ std::vector<Oid> Referenced(const std::vector<Use>& uses) {
   for (const auto& use : uses) {
     referenced.push_back(use.referenced);
   }
-  SortUnique(referenced);
+  irs::containers::SortUnique(referenced);
   return referenced;
 }
 
@@ -547,7 +552,7 @@ std::vector<Use> UsesOf(const Object& object) {
   std::erase_if(uses, [&](const Use& use) {
     return absl::c_binary_search(reader.own, use.referenced);
   });
-  SortUnique(uses);
+  irs::containers::SortUnique(uses);
   return uses;
 }
 
@@ -572,11 +577,14 @@ std::shared_ptr<const Definition> Retyped(const Object& object,
                                           const duckdb::LogicalType& row) {
   std::shared_ptr<const Definition> retyped;
   irs::Resolve<StoredDefinition>(object.header.kind, [&]<typename D> {
-    auto definition = std::make_shared<D>(object.As<D>());
-    Retype retype{row};
-    Visit(*definition, retype);
-    if (retype.changed) {
-      retyped = std::move(definition);
+    const auto& before = object.As<D>();
+    TypeFinder finder{row.Oid()};
+    Visit(before, finder);
+    if (finder.found) {
+      auto after = std::make_shared<D>(before);
+      Retype retype{row};
+      Visit(*after, retype);
+      retyped = std::move(after);
     }
   });
   return retyped;

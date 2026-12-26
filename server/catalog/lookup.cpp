@@ -35,6 +35,7 @@
 #include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/sort_unique.hpp>
 #include <iresearch/utils/dispatch.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -339,16 +340,15 @@ std::string_view Search::OtherSpelling(const CatalogVersion& version, Oid scope,
   std::string_view found;
   bool is_exact = false;
   bool is_ambiguous = false;
-  version.ForEachIn(
-    scope, set, [&](std::string_view name, const ObjectPtr& object) {
-      if (is_exact || name == found || !absl::EqualsIgnoreCase(name, written) ||
-          !Sees(*object)) {
-        return;
-      }
-      is_exact = name == written;
-      is_ambiguous |= !found.empty();
-      found = name;
-    });
+  version.ForEachNameIn(scope, set, [&](std::string_view name, Oid oid) {
+    if (is_exact || name == found || !absl::EqualsIgnoreCase(name, written) ||
+        !Sees(*version.Find(oid))) {
+      return;
+    }
+    is_exact = name == written;
+    is_ambiguous |= !found.empty();
+    found = name;
+  });
   return is_ambiguous && !is_exact ? std::string_view{} : found;
 }
 
@@ -1317,8 +1317,7 @@ std::string Search::Suggestions(NameSet set, std::string_view written,
       name = absl::StrCat("\"", name, "\"");
     }
   }
-  absl::c_sort(names);
-  names.erase(std::ranges::unique(names).begin(), names.end());
+  irs::containers::SortUnique(names);
   auto last = std::move(names.back());
   names.pop_back();
   return absl::StrCat("Did you mean ", absl::StrJoin(names, ", "),

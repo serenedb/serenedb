@@ -46,6 +46,11 @@ class MergeSlot : private util::Noncopyable {
 
   T* operator->() const noexcept { return &**this; }
 
+  std::unique_ptr<T> Release() noexcept {
+    auto part = Take();
+    return part ? std::move(part->value) : nullptr;
+  }
+
   void Add(std::unique_ptr<T> value, size_t weight = 1) {
     auto part = std::make_unique<Part>(std::move(value), weight);
     while (!Put(part)) {

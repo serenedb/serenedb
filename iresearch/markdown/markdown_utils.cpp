@@ -1449,13 +1449,13 @@ idx_t WriteLineStart(char*& out, std::string_view text) {
   const auto indent =
     text.substr(0, std::min(text.find_first_not_of(kBlanks), text.size()));
   const bool is_code = indent.size() > 3 || indent.contains('\t');
-  out = std::ranges::copy(is_code ? std::string_view(" ") : indent, out).out;
+  out = absl::c_copy(is_code ? std::string_view(" ") : indent, out);
   const auto line = text.substr(indent.size());
   const auto marker = FindBlockMarker(line);
   if (marker == std::string_view::npos) {
     return indent.size();
   }
-  out = std::ranges::copy(line.substr(0, marker), out).out;
+  out = absl::c_copy(line.substr(0, marker), out);
   *out++ = '\\';
   *out++ = line[marker];
   return indent.size() + marker + 1;
@@ -1478,25 +1478,24 @@ void AppendEscaped(std::string& out, std::string_view text,
     return;
   }
   const auto at = out.size();
-  out.resize_and_overwrite(at + kAmpersand.size() * text.size(), [&](char* data,
-                                                                     size_t) {
-    const char* end =
-      RewriteSpecials(data + at, text, markup, [&](char*& cursor, idx_t i) {
-        if (text[i] == '\r' || text[i] == '\n') {
-          return JoinLines(text, i, data + at, cursor, ' ');
-        }
-        if (text[i] == '&') {
-          cursor = std::ranges::copy(
-                     IsEntity(text, i) ? kAmpersand : text.substr(i, 1), cursor)
-                     .out;
-        } else {
-          *cursor++ = '\\';
-          *cursor++ = text[i];
-        }
-        return i + 1;
-      });
-    return static_cast<size_t>(end - data);
-  });
+  out.resize_and_overwrite(
+    at + kAmpersand.size() * text.size(), [&](char* data, size_t) {
+      const char* end =
+        RewriteSpecials(data + at, text, markup, [&](char*& cursor, idx_t i) {
+          if (text[i] == '\r' || text[i] == '\n') {
+            return JoinLines(text, i, data + at, cursor, ' ');
+          }
+          if (text[i] == '&') {
+            cursor = absl::c_copy(
+              IsEntity(text, i) ? kAmpersand : text.substr(i, 1), cursor);
+          } else {
+            *cursor++ = '\\';
+            *cursor++ = text[i];
+          }
+          return i + 1;
+        });
+      return static_cast<size_t>(end - data);
+    });
 }
 
 std::string MarkdownFence(std::string_view code, char mark, idx_t shortest) {

@@ -93,10 +93,6 @@ class ClientBufferManager final : public BufferManager {
                    std::shared_ptr<BlockHandle>& block) final {
     return _shared.Pin(context, block);
   }
-  void Prefetch(QueryContext context,
-                std::vector<std::shared_ptr<BlockHandle>>& blocks) final {
-    _shared.Prefetch(context, blocks);
-  }
   void Unpin(BlockMemory& memory) final { _shared.Unpin(memory); }
   BufferHandle LoadClaimed(const QueryContext& context,
                            std::shared_ptr<BlockHandle>& block) final {

@@ -32,10 +32,10 @@
 #include <system_error>
 #include <utility>
 
-#include "catalog/lookup.h"
-#include "catalog/search_path.h"
-#include "catalog/session.h"
-#include "catalog/transaction.h"
+#include "catalog/lookup.hpp"
+#include "catalog/search_path.hpp"
+#include "catalog/session.hpp"
+#include "catalog/transaction.hpp"
 #include "iresearch/common/enums/optimizer_type.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/heap.hpp"
@@ -57,8 +57,8 @@
 #include "iresearch/storage/storage_info.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "query/config.h"
-#include "query/login_settings.h"
+#include "query/config.hpp"
+#include "query/login_settings.hpp"
 
 namespace duckdb {
 namespace {
@@ -226,7 +226,8 @@ Value AllowedConfigsSetting::GetGlobal(const RuntimeConfig& config) {
   return TextList(names);
 }
 
-void AllowedConfigsSetting::SetGlobal(RuntimeConfig& config, const Value& input) {
+void AllowedConfigsSetting::SetGlobal(RuntimeConfig& config,
+                                      const Value& input) {
   irs::containers::FlatHashSet<uint32_t> allowed;
   for (const auto& child : ListValue::GetChildren(input)) {
     const auto name = child.ToString();
@@ -238,7 +239,8 @@ void AllowedConfigsSetting::SetGlobal(RuntimeConfig& config, const Value& input)
       ThrowInvalid("Unknown configuration option \"", name,
                    "\" in allowed_configs");
     }
-    if (option->name == Name || option->name == LockConfigurationSetting::Name) {
+    if (option->name == Name ||
+        option->name == LockConfigurationSetting::Name) {
       ThrowInvalid("Cannot include \"", name, "\" in allowed_configs");
     }
     allowed.insert(option->index);
@@ -268,7 +270,8 @@ void AllowedPathsSetting::SetGlobal(RuntimeConfig& config, const Value& input) {
 void AsyncThreadsSetting::OnSet(SettingCallbackInfo& info, Value& input) {
   const auto threads = BigIntValue::Get(input);
   if (threads < -1) {
-    ThrowInvalid("async_threads must be -1 (automatic), 0 or a positive number");
+    ThrowInvalid(
+      "async_threads must be -1 (automatic), 0 or a positive number");
   }
   if (info.scope == SetScope::GLOBAL && irs::Runtime::Find()) {
     irs::http::SetPoolCapacity(info.config.GetHTTPPoolCapacity(threads));
@@ -330,16 +333,16 @@ void DefaultNullOrderSetting::OnSet(SettingCallbackInfo&, Value& input) {
   const auto spelled = absl::c_find_if(kSpellings, [&](const auto& spelling) {
     return absl::EqualsIgnoreCase(spelling.name, text);
   });
-  const auto order =
-    spelled != std::end(kSpellings)
-      ? spelled->value
-      : magic_enum::enum_cast<DefaultOrderByNullType>(
-          text, magic_enum::case_insensitive);
+  const auto order = spelled != std::end(kSpellings)
+                       ? spelled->value
+                       : magic_enum::enum_cast<DefaultOrderByNullType>(
+                           text, magic_enum::case_insensitive);
   if (!order) {
-    ThrowInvalid("Unrecognized parameter for option NULL_ORDER \"",
-                 absl::AsciiStrToLower(text),
-                 "\", expected either NULLS FIRST, NULLS LAST, SQLite, MySQL or "
-                 "Postgres");
+    ThrowInvalid(
+      "Unrecognized parameter for option NULL_ORDER \"",
+      absl::AsciiStrToLower(text),
+      "\", expected either NULLS FIRST, NULLS LAST, SQLite, MySQL or "
+      "Postgres");
   }
   input = Value{magic_enum::enum_name(*order)};
 }
@@ -362,7 +365,8 @@ void DefaultTransactionIsolationSetting::OnSet(SettingCallbackInfo&,
     EnumFromString<TransactionIsolationLevel>(StringValue::Get(input)));
 }
 
-Value DisabledCompressionMethodsSetting::GetGlobal(const RuntimeConfig& config) {
+Value DisabledCompressionMethodsSetting::GetGlobal(
+  const RuntimeConfig& config) {
   return Value{absl::StrJoin(config.GetDisabledCompressionMethods(), ",",
                              [](std::string* out, CompressionType type) {
                                absl::StrAppend(out,
@@ -416,9 +420,8 @@ uint64_t DisabledOptimizersSetting::Number(const Value& value) {
 void DisabledOptimizersSetting::OnSet(SettingCallbackInfo&, Value& input) {
   std::vector<std::string_view> names;
   for (auto disabled = Number(input); disabled != 0; disabled &= disabled - 1) {
-    names.push_back(
-      OptimizerTypeToString(static_cast<OptimizerType>(
-        std::countr_zero(disabled))));
+    names.push_back(OptimizerTypeToString(
+      static_cast<OptimizerType>(std::countr_zero(disabled))));
   }
   input = Value{absl::StrJoin(names, ",")};
 }
@@ -531,8 +534,7 @@ void ExternalFileCacheRemoteMinBlockSizeSetting::OnSet(SettingCallbackInfo&,
   const auto bytes = UBigIntValue::Get(input);
   if (bytes < ExternalFileCache::MIN_BLOCK_SIZE ||
       bytes > ExternalFileCache::MAX_BLOCK_SIZE) {
-    ThrowInvalid("Invalid option for ", Name,
-                 ": block size must be between ",
+    ThrowInvalid("Invalid option for ", Name, ": block size must be between ",
                  ExternalFileCache::MIN_BLOCK_SIZE, " and ",
                  ExternalFileCache::MAX_BLOCK_SIZE, " bytes, got ", bytes);
   }
@@ -554,7 +556,8 @@ void ExternalFileCacheMinMemorySetting::ResetGlobal(RuntimeConfig& config) {
   BufferPool::Get().SetExternalFileCacheMinMemory(DConstants::INVALID_INDEX);
 }
 
-Value ExternalFileCacheSpillSizeSetting::GetGlobal(const RuntimeConfig& config) {
+Value ExternalFileCacheSpillSizeSetting::GetGlobal(
+  const RuntimeConfig& config) {
   if (const auto bytes = config.options.external_file_cache_spill_size;
       bytes != DConstants::INVALID_INDEX) {
     return Size(bytes);
@@ -773,8 +776,8 @@ Value ProfilingRendererSettingsSetting::GetLocal(const ClientContext& context) {
   std::vector<Value> values;
   values.reserve(names.size());
   for (const auto& name : names) {
-    values.push_back(settings.at(StringValue::Get(name))
-                       .DefaultCastAs(LogicalType::VARCHAR));
+    values.push_back(
+      settings.at(StringValue::Get(name)).DefaultCastAs(LogicalType::VARCHAR));
   }
   return Value::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR,
                     std::move(names), std::move(values));
@@ -837,11 +840,11 @@ void SchemaSetting::SetLocal(ClientContext& context, const Value& input,
   const auto& text = StringValue::Get(input);
   auto path = sdb::catalog::ParseSearchPath(text);
   if (path.entries.size() != 1) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("invalid value for parameter \"", Name, "\": \"",
-                            text, "\""),
-                    ERR_DETAIL("One schema is expected."),
-                    ERR_HINT("search_path takes several."));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("invalid value for parameter \"", Name, "\": \"", text, "\""),
+      ERR_DETAIL("One schema is expected."),
+      ERR_HINT("search_path takes several."));
   }
   UsePath(context,
           std::make_shared<const sdb::catalog::SearchPath>(std::move(path)),
@@ -885,7 +888,8 @@ Value TempDirectorySetting::GetGlobal(const RuntimeConfig& config) {
   return Value{config.options.temporary_directory};
 }
 
-void TempDirectorySetting::SetGlobal(RuntimeConfig& config, const Value& input) {
+void TempDirectorySetting::SetGlobal(RuntimeConfig& config,
+                                     const Value& input) {
   if (!Settings::Get<EnableExternalAccessSetting>(config)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
                     ERR_MSG("Modifying the temp_directory has been disabled by "

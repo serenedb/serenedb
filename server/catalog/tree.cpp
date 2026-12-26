@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/tree.h"
+#include "catalog/tree.hpp"
 
 #include <iresearch/common/stack_depth.hpp>
 #include <iresearch/parser/expression/cast_expression.hpp>

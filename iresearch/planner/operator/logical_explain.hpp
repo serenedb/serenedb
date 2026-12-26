@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/planner/operator/logical_explain.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -15,30 +18,34 @@
 namespace duckdb {
 
 class LogicalExplain : public LogicalOperator {
-public:
-	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_EXPLAIN;
+ public:
+  static constexpr const LogicalOperatorType TYPE =
+    LogicalOperatorType::LOGICAL_EXPLAIN;
 
-public:
-	LogicalExplain(std::unique_ptr<LogicalOperator> plan, ExplainType explain_type, const ProfilerPrintFormat &format,
-	               ExplainFormatShape output_shape);
+ public:
+  LogicalExplain(std::unique_ptr<LogicalOperator> plan,
+                 ExplainType explain_type, const ProfilerPrintFormat& format,
+                 ExplainFormatShape output_shape);
 
-	ExplainType explain_type;
-	ProfilerPrintFormat format;
-	ExplainFormatShape output_shape = ExplainFormatShape::CLI;
-	std::string physical_plan;
-	std::string logical_plan_unopt;
-	std::string logical_plan_opt;
-	std::vector<Identifier> sql_output_names;
-	bool allow_unsupported_sql = false;
+  ExplainType explain_type;
+  ProfilerPrintFormat format;
+  ExplainFormatShape output_shape = ExplainFormatShape::CLI;
+  std::string physical_plan;
+  std::string logical_plan_unopt;
+  std::string logical_plan_opt;
+  std::vector<Identifier> sql_output_names;
+  bool allow_unsupported_sql = false;
 
-public:
-	std::unique_ptr<LogicalOperator> CreateSQLResult(ClientContext &context, TableIndex table_index);
+ public:
+  std::unique_ptr<LogicalOperator> CreateSQLResult(ClientContext& context,
+                                                   TableIndex table_index);
 
-	idx_t EstimateCardinality(ClientContext &context) override;
-	bool SupportSerialization() const final { return false; }
+  idx_t EstimateCardinality(ClientContext& context) override;
+  bool SupportSerialization() const final { return false; }
 
-protected:
-	void ResolveTypes() override;
-	std::vector<ColumnBinding> GetColumnBindings() override;
+ protected:
+  void ResolveTypes() override;
+  std::vector<ColumnBinding> GetColumnBindings() override;
 };
-} // namespace duckdb
+
+}  // namespace duckdb

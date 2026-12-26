@@ -1,0 +1,72 @@
+control substitution on
+
+# An ORDER BY that PostgreSQL does leaves the plan, and with it the columns only it read, also when the optimizer pass
+# that drops unused columns is off.
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pg_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CREATE SCHEMA pg_${__DATABASE__}.s${__DATABASE__}_unused;
+
+statement ok
+CREATE TABLE pg_${__DATABASE__}.s${__DATABASE__}_unused.items (a INTEGER, b INTEGER, c TEXT, d INTEGER);
+
+statement count 4
+INSERT INTO pg_${__DATABASE__}.s${__DATABASE__}_unused.items VALUES
+  (1, 9, 'v1', 100), (2, 8, 'v2', 200), (3, 7, 'v3', 300), (4, 6, 'v4', 400);
+
+foreach disabled unused_columns none
+
+onlyif disabled=unused_columns
+statement ok
+SET disabled_optimizers = 'unused_columns';
+
+query
+SELECT a FROM pg_${__DATABASE__}.s${__DATABASE__}_unused.items ORDER BY b;
+----
+a
+4
+3
+2
+1
+
+query
+EXPLAIN (FORMAT compact)
+SELECT x, s FROM (
+  SELECT y + y AS x, s || s AS s, b
+  FROM (SELECT d + 1 AS unused, a * 2 AS y, c || '-' AS s, b FROM pg_${__DATABASE__}.s${__DATABASE__}_unused.items)
+) ORDER BY b;
+----
+QUERY PLAN
+<REGEX>: *PROJECTION .* Projections: #0, #1
+<REGEX>: *PROJECTION .* Projections: x, s, b
+<REGEX>: *PROJECTION .* Projections: y, s, b
+<REGEX>: *POSTGRES_SCAN .* Projections: a, c, b
+
+query
+SELECT x, s FROM (
+  SELECT y + y AS x, s || s AS s, b
+  FROM (SELECT d + 1 AS unused, a * 2 AS y, c || '-' AS s, b FROM pg_${__DATABASE__}.s${__DATABASE__}_unused.items)
+) ORDER BY b;
+----
+x	s
+16	v4-v4-
+12	v3-v3-
+8	v2-v2-
+4	v1-v1-
+
+onlyif disabled=unused_columns
+statement ok
+RESET disabled_optimizers;
+
+endloop
+
+statement ok
+DROP TABLE pg_${__DATABASE__}.s${__DATABASE__}_unused.items;
+
+statement ok
+DROP SCHEMA pg_${__DATABASE__}.s${__DATABASE__}_unused;
+
+statement ok
+DETACH pg_${__DATABASE__};

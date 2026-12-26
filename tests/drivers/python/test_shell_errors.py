@@ -114,3 +114,16 @@ def test_query_failing_before_its_first_row_prints_nothing(shell, mode):
 def test_empty_result_still_prints_its_header(shell, mode, expected):
     result = ShellTest(shell, [mode, "-c", "SELECT 42 AS x WHERE false"]).run()
     assert result.stdout == expected
+
+def test_an_aborted_transaction_takes_no_statement_until_rollback(shell):
+    test = (
+        ShellTest(shell, ["-csv", "-noheader"])
+        .statement("BEGIN")
+        .statement("SELECT * FROM missing_table")
+        .statement("SELECT 'inside'")
+        .statement("ROLLBACK")
+        .statement("SELECT 'after'")
+    )
+    result = test.run()
+    result.check_stderr("current transaction is aborted, commands ignored until end of transaction block")
+    assert result.stdout == "after"

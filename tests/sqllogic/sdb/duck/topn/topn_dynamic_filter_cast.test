@@ -187,3 +187,31 @@ statement error
 SELECT CAST(k AS TINYINT) AS x FROM tint ORDER BY x NULLS LAST LIMIT 5;
 ----
 <REGEX>:.*out of range for the destination type INT8.*
+
+
+# negative: the same casts under one that cannot fail
+query
+EXPLAIN SELECT CAST(TRY_CAST(k AS TINYINT) AS BIGINT) AS x FROM tint ORDER BY x LIMIT 5;
+----
+physical_plan	<!REGEX>:(?s).*Dynamic Filter.*
+
+query
+EXPLAIN SELECT CAST(CAST(k AS TINYINT) AS BIGINT) AS x FROM tint ORDER BY x NULLS LAST LIMIT 5;
+----
+physical_plan	<!REGEX>:(?s).*Dynamic Filter.*
+
+# positive: a chain of casts that cannot fail
+statement ok
+CREATE TABLE tsmall AS SELECT (i % 30000)::SMALLINT AS k FROM range(0, 204800) t(i);
+
+query
+EXPLAIN SELECT CAST(CAST(k AS INTEGER) AS BIGINT) AS x FROM tsmall ORDER BY x LIMIT 5;
+----
+physical_plan	<REGEX>:(?s).*Dynamic Filter.*
+
+query
+SELECT CAST(CAST(k AS INTEGER) AS BIGINT) AS x, count(*) FROM tsmall GROUP BY x ORDER BY x LIMIT 3;
+----
+0	7
+1	7
+2	7

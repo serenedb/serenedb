@@ -8,7 +8,7 @@ from typing import List
 from shell_harness import ShellTest, shell  # noqa: F401
 
 
-@pytest.mark.parametrize("command", [".sh ls", "!ls", "! ls", ".cd ..", ".log file", ".import file.csv tbl", ".output out", ".once out", ".excel out", ".read myfile.sql", ".pager more", ".edit"])
+@pytest.mark.parametrize("command", [".sh ls", "!ls", "! ls", ".cd ..", ".log file", ".import file.csv tbl", ".output out", ".once out", ".excel out", ".read myfile.sql", ".pager more", ".edit", ".web"])
 def test_safe_mode_command(shell, command):
     test = (
         ShellTest(shell, ['-safe'])
@@ -63,6 +63,26 @@ def test_an_opener_gets_the_output_outside_safe_mode(shell, tmp_path):
     )
     test.run()
     assert '42' in opened.read_text()
+
+
+def test_web_opens_the_last_profile(shell, tmp_path):
+    opened = tmp_path / "opened.html"
+    test = (
+        ShellTest(shell)
+        .env_var("PATH", fake_openers(tmp_path, f'cp "$1" "{opened}"'))
+        .env_var("TEMP", str(tmp_path))
+        .statement('EXPLAIN ANALYZE SELECT 42 AS answer')
+        .statement('.web')
+    )
+    result = test.run()
+    result.check_stdout('Opening query profile in browser: ')
+    assert 'answer' in opened.read_text()
+
+
+def test_web_without_a_profile(shell):
+    result = ShellTest(shell).statement('.web').run()
+    assert result.status_code == 1
+    result.check_stderr('No query profile available - run EXPLAIN ANALYZE first.')
 
 def test_safe_mode_database_basic(shell):
     test = (

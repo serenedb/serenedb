@@ -1,0 +1,47 @@
+control substitution on
+
+statement ok
+SET threads = 4
+
+statement ok
+CREATE TABLE skewed AS
+SELECT
+    k,
+    k % 2 = 0 AS c_boolean,
+    (k % 200)::UTINYINT AS c_utinyint,
+    (k % 30000)::SMALLINT AS c_smallint,
+    (k % 60000)::USMALLINT AS c_usmallint,
+    k::UINTEGER AS c_uinteger,
+    k * 100000000000000000000::HUGEINT AS c_hugeint,
+    k::FLOAT AS c_float,
+    k * 0.5::DOUBLE AS c_double,
+    to_days(k::INTEGER) AS c_interval,
+    'a key longer than twelve bytes ' || k AS c_varchar
+FROM (
+    SELECT j AS k FROM range(40) h(j), range(24000) r(x) WHERE x < 20000 + j * 100
+    UNION ALL
+    SELECT 1000 + i AS k FROM range(200000) r(i)
+) source
+
+statement ok
+CREATE TABLE heavy AS SELECT DISTINCT * FROM skewed WHERE k < 40
+
+foreach column c_boolean c_utinyint c_smallint c_usmallint c_uinteger c_hugeint c_float c_double c_interval c_varchar
+
+query
+SELECT count(*) AS groups, min(n) AS least, max(n) AS most
+FROM (SELECT k, ${column}, count(*) AS n FROM skewed GROUP BY k, ${column} ORDER BY n DESC LIMIT 3) top
+JOIN heavy USING (k, ${column})
+----
+groups	least	most
+3	23700	23900
+
+query
+SELECT count(*) AS groups, min(n) AS least, max(n) AS most
+FROM (SELECT k, ${column}, count(*) AS n FROM skewed GROUP BY k, ${column} HAVING count(*) > 23000) top
+JOIN heavy USING (k, ${column})
+----
+groups	least	most
+9	23100	23900
+
+endloop

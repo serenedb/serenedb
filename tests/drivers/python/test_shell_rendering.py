@@ -37,6 +37,27 @@ def test_right_align(shell):
     result.check_stdout("│   100 │")
 
 @pytest.mark.parametrize("dot_command", [
+    ".mode table",
+    ""
+])
+def test_table(shell, dot_command):
+    args = ['-table'] if len(dot_command) == 0 else []
+    test = (
+        ShellTest(shell, args)
+        .statement(dot_command)
+        .statement("select 42 a, 'hello' str")
+    )
+
+    result = test.run()
+    result.check_stdout([
+        "+----+-------+",
+        "| a  |  str  |",
+        "+----+-------+",
+        "| 42 | hello |",
+        "+----+-------+",
+    ])
+
+@pytest.mark.parametrize("dot_command", [
     ".mode markdown",
     ""
 ])

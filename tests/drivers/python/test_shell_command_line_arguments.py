@@ -51,14 +51,22 @@ def test_command_unterminated_block_comment(shell):
     assert result.stdout == ""
     result.check_stderr('Parser Error: unterminated /* comment at or near "/*;"')
 
-@pytest.mark.skip(reason="the version text is SereneDB's own")
 def test_version(shell):
     test = (
         ShellTest(shell)
         .add_argument("-version")
     )
     result = test.run()
-    result.check_stdout("v")
+    result.check_stdout("SereneDB ")
+
+def test_secrets_are_shown_only_with_unredacted(shell):
+    query = "SELECT secret_string FROM sdb_secrets(redact=false)"
+    secret = "CREATE SECRET shown (TYPE s3, KEY_ID 'some_id', SECRET 'some_secret')"
+    result = ShellTest(shell).statement(secret).statement(query).run()
+    assert result.status_code == 1
+    result.check_stderr("Displaying unredacted secrets is disabled")
+    result = ShellTest(shell).add_argument("-unredacted").statement(secret).statement(query).run()
+    result.check_stdout("secret=some_secret")
 
 def test_csv_options(shell):
     test = (

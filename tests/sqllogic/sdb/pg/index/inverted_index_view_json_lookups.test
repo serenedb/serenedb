@@ -99,6 +99,35 @@ statement ok
 DROP VIEW vjlk;
 
 
+# With records = false every line is one value, objects and plain values alike.
+statement ok
+COPY (SELECT ('"red fox"' || chr(10) || '{"a":"blue fox"}' || chr(10) || '"red dog"' || chr(10) || '17' || chr(10) || '["red cat"]' || chr(10))::BLOB) TO '${__TEST_DIR__}/vjlk_values.json' (FORMAT BLOB);
+
+statement ok
+CREATE VIEW vjlk_values AS SELECT * FROM read_json('${__TEST_DIR__}/vjlk_values.json', records := false, format := 'newline_delimited', file_row_number := true);
+
+statement ok
+CREATE INDEX vjlk_values_idx ON vjlk_values USING inverted ((json::VARCHAR) vjlk_en);
+
+query
+SELECT json FROM vjlk_values_idx WHERE json::VARCHAR @@ 'red' ORDER BY file_row_number;
+----
+json
+"red fox"
+"red dog"
+["red cat"]
+
+query
+SELECT json FROM vjlk_values_idx WHERE json::VARCHAR @@ '17' OR json::VARCHAR @@ 'blue' ORDER BY file_row_number;
+----
+json
+{"a":"blue fox"}
+17
+
+statement ok
+DROP VIEW vjlk_values;
+
+
 # A value outside the index that does not convert fails the lookup as it fails a scan, instead of reading as NULL.
 statement ok
 COPY (SELECT ('{"id": 1, "name": "red fox", "qty": 5}' || chr(10) || '{"id": 2, "name": "red fox", "qty": "abc"}' || chr(10) || '{"id": 3, "name": "blue cat", "qty": 7}' || chr(10))::BLOB)

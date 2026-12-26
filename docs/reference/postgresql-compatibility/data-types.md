@@ -15,7 +15,7 @@ sidebar_position: 2
 - 🟡 Supported, with the differences described in Details
 - 🔴 Not supported: the type is in `pg_type` and its name resolves (`'point'::regtype`, `format_type(600, NULL)`), but no value, cast or column can use it
 
-The array type of each type, `<type>[]`, has the same support as the type, and the column shorthands `smallserial`, `serial` and `bigserial` work as in PostgreSQL. An array type has a fixed number of dimensions, where a PostgreSQL array type takes any: `int4[]` holds one-dimensional arrays and `int4[][]` two-dimensional ones, so `'{{1,2},{3,4}}'::int4[]`, or a two-dimensional array a client sends for an `int4[]` parameter, is an error. A call of a type's name with one argument, such as `int4('42')` or `text(123)`, is not a cast and fails: write `CAST('42' AS int4)` or `'42'::int4`. These calls work:
+The array type of each type, `<type>[]` or, by its name in the catalog, `_<type>`, has the same support as the type, and the column shorthands `smallserial`, `serial` and `bigserial` work as in PostgreSQL. An array type has a fixed number of dimensions, where a PostgreSQL array type takes any: `int4[]` holds one-dimensional arrays and `int4[][]` two-dimensional ones, so `'{{1,2},{3,4}}'::int4[]`, or a two-dimensional array a client sends for an `int4[]` parameter, is an error. A call of a type's name with one argument, such as `int4('42')` or `text(123)`, is not a cast and fails: write `CAST('42' AS int4)` or `'42'::int4`. These calls work:
 
 - `date`, `interval` and `macaddr` return the value, as in `date('2020-01-01')`.
 - `json` returns the value without its whitespace, which the cast keeps: `json('{"a":   1 }')` is `{"a":1}`.

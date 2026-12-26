@@ -71,13 +71,13 @@ element1	TUPLE(INTEGER)
 statement error
 SELECT column_name, column_type FROM (DESCRIBE SELECT unnest([{'a': 12, 'b': {'': {'': 12}}}], max_depth := 3));
 ----
-<REGEX>:.*No function matches.*struct_pack\(INTEGER_LITERAL\).*
+<REGEX>:.*(No function matches.*struct_pack\(INTEGER_LITERAL\)|zero-length delimited identifier).*
 
 
 statement error
 SELECT column_name, column_type FROM (DESCRIBE SELECT unnest([{'': {'': 12}}], recursive := true, keep_parent_names := true));
 ----
-<REGEX>:.*No function matches.*struct_pack\(INTEGER_LITERAL\).*
+<REGEX>:.*(No function matches.*struct_pack\(INTEGER_LITERAL\)|zero-length delimited identifier).*
 
 
 # Test empty structs or lists

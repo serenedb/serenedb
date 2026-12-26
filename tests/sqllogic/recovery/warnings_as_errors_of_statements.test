@@ -1,0 +1,108 @@
+# What the client of a statement gets as a WARNING is in the log, and an error with warnings_as_errors. A NOTICE is neither.
+statement ok
+SET logging_storage = 'memory';
+
+
+statement ok
+CREATE TABLE wae (a INT);
+
+
+statement ok
+COMMIT;
+
+
+statement ok
+CREATE TABLE IF NOT EXISTS wae (a INT);
+
+
+query
+SELECT scope, log_level, message, connection_id IS NOT NULL AS of_session FROM sdb_logs
+WHERE message LIKE '%transaction in progress' OR message LIKE '%skipping' ORDER BY timestamp;
+----
+scope	log_level	message	of_session
+CONNECTION	WARNING	there is no transaction in progress	t
+
+
+statement ok
+SET warnings_as_errors = true;
+
+
+statement error
+COMMIT;
+----
+db error: ERROR: there is no transaction in progress
+
+
+statement error
+SELECT pg_cancel_backend(424242);
+----
+db error: ERROR: PID 424242 is not a PostgreSQL backend process
+
+
+statement error
+SET LOCAL integer_division = false;
+----
+db error: ERROR: SET LOCAL can only be used in transaction blocks
+
+
+statement error
+SET lock_timeout = '5s';
+----
+db error: ERROR: parameter "lock_timeout" is accepted for compatibility but is not enforced by serened
+
+
+statement ok
+CREATE JOB wae_job AFTER 1 HOUR SUSPENDED AS SELECT pg_cancel_backend(424242);
+
+
+statement error
+EXECUTE JOB wae_job;
+----
+db error: ERROR: job "wae_job": PID 424242 is not a PostgreSQL backend process<slt:ignore>
+
+
+statement ok
+DROP JOB wae_job;
+
+
+statement ok
+CREATE TABLE IF NOT EXISTS wae (a INT);
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+INSERT INTO wae VALUES (1);
+
+
+statement error
+BEGIN;
+----
+db error: ERROR: there is already a transaction in progress
+
+
+statement error
+SELECT 1;
+----
+db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT count(*) AS n FROM wae;
+----
+n
+0
+
+
+statement ok
+SET warnings_as_errors = false;
+
+
+statement ok
+COMMIT;

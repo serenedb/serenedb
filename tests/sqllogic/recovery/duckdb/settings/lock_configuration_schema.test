@@ -10,16 +10,16 @@ statement ok
 create schema s2;
 
 statement ok
-use s1;
+SET search_path = s1;
 
 statement ok
-use s2;
+SET search_path = s2;
 
 statement ok
 SET lock_configuration=true;
 
 statement ok
-use s1;
+SET search_path = s1;
 
 statement ok
 reset schema;

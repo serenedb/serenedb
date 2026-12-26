@@ -7,18 +7,18 @@ statement ok
 CREATE DATABASE db1;
 
 statement ok
-CREATE TABLE db1.tbl AS SELECT 42 AS x, 3 AS y;
+CREATE TABLE db1.public.tbl AS SELECT 42 AS x, 3 AS y;
 
 statement ok
-CREATE MACRO db1.two_x_plus_y(x, y) AS 2 * x + y;
+CREATE MACRO db1.public.two_x_plus_y(x, y) AS 2 * x + y;
 
 query
-SELECT db1.two_x_plus_y(x, y) FROM db1.tbl;
+SELECT db1.public.two_x_plus_y(x, y) FROM db1.public.tbl;
 ----
 87
 
 query
-SELECT db1.public.two_x_plus_y(x, y) FROM db1.tbl;
+SELECT db1.public.two_x_plus_y(x, y) FROM db1.public.tbl;
 ----
 87
 
@@ -26,6 +26,6 @@ statement ok
 USE db1
 
 query
-SELECT two_x_plus_y(x, y) FROM db1.tbl;
+SELECT two_x_plus_y(x, y) FROM db1.public.tbl;
 ----
 87

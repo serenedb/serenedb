@@ -29,37 +29,37 @@ PREPARE repro_exec_p(bigint) AS SELECT $1 AS v;
 statement error
 SELECT setval('repro_exec_seq', 5000);
 ----
-db error: ERROR: Sequence with name repro_exec_seq does not exist!<slt:ignore>
+db error: ERROR: relation "repro_exec_seq" does not exist<slt:ignore>
 
 
 statement error
 EXECUTE repro_exec_p(setval('repro_exec_seq', 5000));
 ----
-db error: ERROR: Sequence with name repro_exec_seq does not exist!<slt:ignore>
+db error: ERROR: relation "repro_exec_seq" does not exist<slt:ignore>
 
 
 statement error
 EXECUTE repro_exec_p(nextval('repro_exec_seq'));
 ----
-db error: ERROR: Sequence with name repro_exec_seq does not exist!<slt:ignore>
+db error: ERROR: relation "repro_exec_seq" does not exist<slt:ignore>
 
 
 statement error
 EXECUTE repro_exec_p(repro_exec_fn());
 ----
-db error: ERROR: Scalar Function with name repro_exec_fn does not exist!<slt:ignore>
+db error: ERROR: function "repro_exec_fn" does not exist<slt:ignore>
 
 
 statement error
 SELECT count(*) FROM range(setval('repro_exec_seq', 8000));
 ----
-db error: ERROR: Sequence with name repro_exec_seq does not exist!<slt:ignore>
+db error: ERROR: relation "repro_exec_seq" does not exist<slt:ignore>
 
 
 statement error
 SELECT count(*) FROM generate_series(1, nextval('repro_exec_seq'));
 ----
-db error: ERROR: Sequence with name repro_exec_seq does not exist!<slt:ignore>
+db error: ERROR: relation "repro_exec_seq" does not exist<slt:ignore>
 
 
 statement ok

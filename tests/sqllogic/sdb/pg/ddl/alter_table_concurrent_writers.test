@@ -36,8 +36,7 @@ connection atcw_one
 statement error
 COMMIT;
 ----
-db error: ERROR: table "atcw_a" was altered by a concurrent transaction
-HINT: Retry the transaction.
+db error: ERROR: could not serialize access due to concurrent update of "atcw_a"
 
 
 connection atcw_two
@@ -75,8 +74,7 @@ connection atcw_one
 statement error
 COMMIT;
 ----
-db error: ERROR: table "atcw_b" was altered by a concurrent transaction
-HINT: Retry the transaction.
+db error: ERROR: could not serialize access due to concurrent update of "atcw_b"
 
 
 query

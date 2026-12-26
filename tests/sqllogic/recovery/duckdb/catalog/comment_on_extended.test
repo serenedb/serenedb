@@ -67,9 +67,9 @@ select comment from sdb_tables() where table_name='t2';
 ----
 very gezellige table 2
 
-# db.table
+# db.schema.table
 statement ok
-COMMENT ON TABLE db2.t2 IS 'another very gezellige table 2'
+COMMENT ON TABLE db2.s2.t2 IS 'another very gezellige table 2'
 
 query
 select comment from sdb_tables() where table_name='t2';
@@ -94,9 +94,9 @@ select comment from sdb_indexes() where index_name='test_index' and database_nam
 ----
 very gezellige index 1
 
-# db.index
+# db.schema.index
 statement ok
-COMMENT ON INDEX db2.test_index IS 'very gezellige index 2'
+COMMENT ON INDEX db2.s2.test_index IS 'very gezellige index 2'
 
 query
 select database_name, schema_name, comment from sdb_indexes() where index_name='test_index' order by comment;
@@ -105,7 +105,7 @@ db1	s1	very gezellige index 1
 db2	s2	very gezellige index 2
 
 ### Fully qualified column
-statement error Invalid column reference: col1
+statement error column name must be qualified
 COMMENT ON COLUMN col1 IS 'no bueno'
 
 # DUCKDB_ERROR: <REGEX>:(.*Parser Error.*Invalid column reference.*'galaxy.db."schema"."table".col1', too many dots.*|Parser Error.*Too many qualifications found.*|.*does not exist.*)
@@ -113,7 +113,7 @@ statement error
 COMMENT ON COLUMN galaxy.db.schema.table.col1 IS 'no bueno'
 
 
-statement error Table with name table_blablabla does not exist!
+statement error relation "table_blablabla" does not exist
 COMMENT ON COLUMN table_blablabla.col1 IS 'bla'
 
 statement ok
@@ -124,9 +124,9 @@ select database_name, schema_name, table_name, comment from sdb_columns() where 
 ----
 db1	s1	t1	very gezellige column 1
 
-# Using db.tbl.col
+# Using db.schema.tbl.col
 statement ok
-COMMENT ON COLUMN db2.t2.c2 IS 'very gezellige column 2'
+COMMENT ON COLUMN db2.s2.t2.c2 IS 'very gezellige column 2'
 
 query
 select database_name, schema_name, table_name, comment from sdb_columns() where column_name='c2' order by comment;

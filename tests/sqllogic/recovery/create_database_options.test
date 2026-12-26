@@ -43,7 +43,7 @@ SELECT (SELECT reloptions FROM opt_db.pg_catalog.pg_class WHERE relname = 't') A
        (SELECT reloptions FROM plain_db.pg_catalog.pg_class WHERE relname = 't') AS plain_options;
 ----
 opt_options	plain_options
-{row_group_size=1048576,block_size=16384}	NULL
+{block_size=16384,row_group_size=1048576}	NULL
 
 
 query
@@ -56,15 +56,19 @@ opt_rows	plain_rows	opt_cuts_text_finer
 300000	122880	t
 
 
-statement error option "storage_version" not recognized
+statement error unrecognized parameter "storage_version"
 CREATE DATABASE bad_db WITH (STORAGE_VERSION = 'sdb_v1');
 
 
-statement error CREATE DATABASE option "row_group_size" must be a constant
+statement error option "segment_memory_max" belongs to a table
+CREATE DATABASE bad_db WITH (SEGMENT_MEMORY_MAX = 1000000);
+
+
+statement error Could not convert string 'big' to UINT32
 CREATE DATABASE bad_db WITH (ROW_GROUP_SIZE = big);
 
 
-statement error CREATE DATABASE option "row_group_size" needs a value
+statement error invalid value for parameter "row_group_size": "1" \(must be a positive multiple of the vector size 2048\)
 CREATE DATABASE bad_db WITH (ROW_GROUP_SIZE);
 
 
@@ -133,4 +137,4 @@ SELECT (SELECT reloptions FROM opt_db.pg_catalog.pg_class WHERE relname = 'after
        (SELECT count(*) FROM opt_db.public.t) AS opt_rows;
 ----
 opt_options	plain_options	opt_rows
-{row_group_size=1048576,block_size=16384}	NULL	300000
+{block_size=16384,row_group_size=1048576}	NULL	300000

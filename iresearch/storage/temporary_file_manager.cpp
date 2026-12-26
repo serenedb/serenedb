@@ -3,6 +3,8 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
+#include <algorithm>
+
 #include "iresearch/common/exception.hpp"
 
 #include "iresearch/utils/containers/node_hash_set.hpp"
@@ -560,7 +562,7 @@ idx_t TemporaryFileManager::GetTotalUsedSpaceInBytes() const {
 }
 
 optional_idx TemporaryFileManager::GetMaxSwapSpace() const {
-	return max_swap_space;
+	return max_swap_space.load(std::memory_order_relaxed);
 }
 
 static idx_t GetDefaultMax(const std::string &path) {
@@ -586,6 +588,9 @@ void TemporaryFileManager::SetMaxSwapSpace(optional_idx limit) {
 	}
 
 	auto current_size_on_disk = GetTotalUsedSpaceInBytes();
+	if (copies) {
+		current_size_on_disk -= std::min(current_size_on_disk, copies->Bytes());
+	}
 	if (current_size_on_disk > new_limit) {
 		auto used = StringUtil::BytesToHumanReadableString(current_size_on_disk);
 		auto max = StringUtil::BytesToHumanReadableString(new_limit);
@@ -596,11 +601,14 @@ To get usage information of the temp_directory, use 'CALL sdb_temporary_files();
 		)",
 		    used, max);
 	}
-	max_swap_space = new_limit;
+	max_swap_space.store(new_limit, std::memory_order_relaxed);
+	if (copies) {
+		copies->MakeRoom(0);
+	}
 }
 
 void TemporaryFileManager::IncreaseSizeOnDisk(idx_t bytes) {
-	if (copies && GetTotalUsedSpaceInBytes() + bytes > max_swap_space) {
+	if (copies && GetTotalUsedSpaceInBytes() + bytes > max_swap_space.load(std::memory_order_relaxed)) {
 		copies->MakeRoom(bytes);
 	}
 	ReserveSizeOnDisk(bytes);
@@ -608,9 +616,10 @@ void TemporaryFileManager::IncreaseSizeOnDisk(idx_t bytes) {
 
 void TemporaryFileManager::ReserveSizeOnDisk(idx_t bytes) {
 	auto current_size_on_disk = GetTotalUsedSpaceInBytes();
-	if (current_size_on_disk + bytes > max_swap_space) {
+	const auto limit = max_swap_space.load(std::memory_order_relaxed);
+	if (current_size_on_disk + bytes > limit) {
 		auto used = StringUtil::BytesToHumanReadableString(current_size_on_disk);
-		auto max = StringUtil::BytesToHumanReadableString(max_swap_space);
+		auto max = StringUtil::BytesToHumanReadableString(limit);
 		auto data_size = StringUtil::BytesToHumanReadableString(bytes);
 		throw OutOfMemoryException(R"(failed to offload data block of size %s (%s/%s used).
 This limit was set by the 'max_temp_directory_size' setting.

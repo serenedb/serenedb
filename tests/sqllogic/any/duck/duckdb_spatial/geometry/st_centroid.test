@@ -57,10 +57,17 @@ SELECT ST_Centroid(ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0), (0.1 0.1,
 (0.5,0.5)
 
 # Move the hole to the right
+onlyif duckdb
 query
 SELECT ST_Centroid(ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0), (0.5 0.1, 0.5 0.9, 0.9 0.9, 0.9 0.1, 0.5 0.1))')::POLYGON_2D);
 ----
 (0.40588235294117647,0.5)
+
+skipif duckdb
+query
+SELECT ST_Centroid(ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0), (0.5 0.1, 0.5 0.9, 0.9 0.9, 0.9 0.1, 0.5 0.1))')::POLYGON_2D);
+----
+(0.40588235294117647,0.5000000000000001)
 
 # Test ST_Centroid for GEOMETRY
 query

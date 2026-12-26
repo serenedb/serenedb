@@ -144,6 +144,29 @@ t
 
 
 statement ok
+CREATE TABLE topn_long (id INTEGER PRIMARY KEY, t TEXT)
+  WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO topn_long
+SELECT v * 2048 + r, CASE WHEN r = 2047 THEN lpad(v::TEXT, 3, '0') || repeat('x', 4000) ELSE lpad(v::TEXT, 3, '0') END
+FROM range(60) a(v), range(2048) b(r)
+ORDER BY 1;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) topn_long;
+
+
+query
+SELECT left(t, 3) AS head, length(t) AS len FROM topn_long ORDER BY t DESC LIMIT 1;
+----
+head	len
+059	4003
+
+
+statement ok
 RESET threads
 
 

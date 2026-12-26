@@ -12,6 +12,7 @@
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/enums/expression_type.hpp"
 #include "iresearch/common/enums/filter_propagate_result.hpp"
+#include "iresearch/common/published_value.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/function/scalar/tablefilter_functions.hpp"
 #include "iresearch/function/scalar_function.hpp"
@@ -265,18 +266,29 @@ struct PrefixRangeFunctionData : public FunctionData {
 	bool Equals(const FunctionData &other) const override;
 };
 
+inline idx_t PublishedBytes(const Value &value) {
+	return value.type().InternalType() == PhysicalType::VARCHAR ? StringValue::Get(value).capacity() : 0;
+}
+
 //! Runtime dynamic-filter state shared by internal tablefilter functions.
 struct DynamicFilterData {
 public:
-	DynamicFilterData(ExpressionType comparison_type, Value constant);
+	explicit DynamicFilterData(ExpressionType comparison_type);
 
-	absl::Mutex lock;
 	ExpressionType comparison_type;
-	Value constant;
-	std::atomic<idx_t> version = {0};
 
+	idx_t Version() const {
+		return constant.Version();
+	}
+	template <class F>
+	idx_t Read(F &&f) const {
+		return constant.Read(std::forward<F>(f));
+	}
 	void SetValue(Value val);
 	void Reset();
+
+private:
+	PublishedValue<Value> constant;
 };
 
 //! FunctionData for dynamic filter internal function

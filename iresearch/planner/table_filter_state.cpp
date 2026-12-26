@@ -661,16 +661,16 @@ public:
 
 private:
 	void Refresh() {
-		if (filter_data->version.load(std::memory_order_acquire) == version) {
+		if (filter_data->Version() == version) {
 			return;
 		}
 		Value constant;
-		{
-			absl::ReaderMutexLock guard(filter_data->lock);
-			constant = filter_data->constant;
-			version = filter_data->version.load(std::memory_order_relaxed);
-		}
-		if (version == 0 || constant.type() != column_type) {
+		version = filter_data->Read([&](const Value *value) {
+			if (value) {
+				constant = *value;
+			}
+		});
+		if (constant.type() != column_type) {
 			comparison.reset();
 		} else if (comparison) {
 			comparison->SetConstant(std::move(constant));

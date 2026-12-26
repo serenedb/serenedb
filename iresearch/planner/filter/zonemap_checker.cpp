@@ -469,16 +469,15 @@ public:
 	}
 
 	FilterPropagateResult Check(const BaseStatistics &stats, optional_ptr<ClientContext> context) const final {
-		const auto version = filter_data->version.load(std::memory_order_acquire);
-		if (version == 0) {
-			return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-		}
-		if (version != cached_version) {
-			absl::ReaderMutexLock lock(filter_data->lock);
-			cached_version = filter_data->version.load(std::memory_order_relaxed);
-			cached_constant = filter_data->constant;
+		if (filter_data->Version() != compiled_version) {
 			compiled.reset();
-			if (cached_version != 0 && cached_constant.type() == column_type) {
+			cached_constant = Value();
+			compiled_version = filter_data->Read([&](const Value *value) {
+				if (value) {
+					cached_constant = *value;
+				}
+			});
+			if (cached_constant.type() == column_type) {
 				compiled = CompileComparison(filter_data->comparison_type, cached_constant);
 			}
 		}
@@ -488,7 +487,7 @@ public:
 private:
 	std::shared_ptr<DynamicFilterData> filter_data;
 	LogicalType column_type;
-	mutable idx_t cached_version = 0;
+	mutable idx_t compiled_version = 0;
 	mutable Value cached_constant;
 	mutable std::unique_ptr<ZonemapChecker> compiled;
 };

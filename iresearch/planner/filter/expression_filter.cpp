@@ -992,7 +992,7 @@ bool ExpressionFilter::IsRootNonSelectivityOptionalFilter(const TableFilter &fil
 	return IsOptionalExpressionInternal(*expr_filter.expr, false, false);
 }
 
-static std::shared_ptr<DynamicFilterData> TryGetRootDynamicFilterData(const Expression &expr) {
+static const std::shared_ptr<DynamicFilterData> *TryGetRootDynamicFilterData(const Expression &expr) {
 	if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
 		return nullptr;
 	}
@@ -1000,14 +1000,14 @@ static std::shared_ptr<DynamicFilterData> TryGetRootDynamicFilterData(const Expr
 	if (func.Function().GetName() != DynamicFilterScalarFun::NAME || !func.BindInfo()) {
 		return nullptr;
 	}
-	return func.BindInfo()->Cast<DynamicFilterFunctionData>().filter_data;
+	return &func.BindInfo()->Cast<DynamicFilterFunctionData>().filter_data;
 }
 
-static std::shared_ptr<DynamicFilterData> TryGetOptionalDynamicFilterData(const Expression &expr) {
+static const std::shared_ptr<DynamicFilterData> *TryGetOptionalDynamicFilterData(const Expression &expr) {
 	if (expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
 		for (auto &child : expr.Cast<BoundConjunctionExpression>().GetChildren()) {
 			auto filter_data = TryGetOptionalDynamicFilterData(*child);
-			if (filter_data) {
+			if (filter_data && *filter_data) {
 				return filter_data;
 			}
 		}
@@ -1019,11 +1019,17 @@ static std::shared_ptr<DynamicFilterData> TryGetOptionalDynamicFilterData(const 
 
 std::shared_ptr<DynamicFilterData> ExpressionFilter::GetOptionalDynamicFilterData(const TableFilter &filter) {
 	auto &expr_filter = GetExpressionFilter(filter, "ExpressionFilter::GetOptionalDynamicFilterData");
-	return TryGetOptionalDynamicFilterData(*expr_filter.expr);
+	return GetOptionalDynamicFilterData(*expr_filter.expr);
 }
 
 std::shared_ptr<DynamicFilterData> ExpressionFilter::GetOptionalDynamicFilterData(const Expression &expr) {
-	return TryGetOptionalDynamicFilterData(expr);
+	const auto filter_data = TryGetOptionalDynamicFilterData(expr);
+	return filter_data ? *filter_data : nullptr;
+}
+
+optional_ptr<DynamicFilterData> ExpressionFilter::FindOptionalDynamicFilterData(const Expression &expr) {
+	const auto filter_data = TryGetOptionalDynamicFilterData(expr);
+	return filter_data ? filter_data->get() : nullptr;
 }
 
 std::string ExpressionFilter::InternalFunctionToString(const std::string &func_name, optional_ptr<FunctionData> bind_data,

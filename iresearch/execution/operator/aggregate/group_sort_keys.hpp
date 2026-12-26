@@ -228,11 +228,12 @@ public:
 	}
 
 	void Finish(const SortKeyBoundary &boundary) {
-		std::string boundary_bytes;
-		if (boundary.Get(boundary_bytes)) {
-			const auto last = codec.FromBytes(string_t(boundary_bytes));
-			std::erase_if(keys, [&](const Key &key) { return last < key; });
-		}
+		boundary.Read([&](const std::string *bytes) {
+			if (bytes) {
+				const auto last = codec.FromBytes(string_t(*bytes));
+				std::erase_if(keys, [&](const Key &key) { return last < key; });
+			}
+		});
 		KeepSmallestKeys(keys, limit, may_repeat);
 		duckdb_pdqsort::pdqsort_branchless(keys.begin(), keys.end());
 		full = keys.size() == limit;

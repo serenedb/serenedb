@@ -47,6 +47,7 @@ public:
 	//! The shared runtime bound of an optional-wrapped dynamic filter expression, null when the
 	//! expression is not one.
 	static std::shared_ptr<DynamicFilterData> GetOptionalDynamicFilterData(const Expression &expr);
+	static optional_ptr<DynamicFilterData> FindOptionalDynamicFilterData(const Expression &expr);
 	//! Build a COMPARE_IN expression over a single-column filter subject.
 	static std::unique_ptr<Expression> CreateInExpression(std::unique_ptr<Expression> column, std::vector<Value> values);
 	//! Build an IS NULL/IS NOT NULL expression over a single-column filter subject.

@@ -9,6 +9,7 @@
 #pragma once
 
 #include <absl/synchronization/mutex.h>
+#include "iresearch/common/published_value.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/types/selection_vector.hpp"
 #include "iresearch/common/types/vector_cache.hpp"
@@ -23,9 +24,12 @@ public:
 	                std::shared_ptr<DynamicFilterData> dynamic_filter);
 
 	idx_t Version() const {
-		return version.load(std::memory_order_acquire);
+		return key.Version();
 	}
-	bool Get(std::string &result) const;
+	template <class F>
+	idx_t Read(F &&f) const {
+		return key.Read(std::forward<F>(f));
+	}
 	bool Update(string_t key);
 	struct Quantile {
 		std::string key;
@@ -43,13 +47,11 @@ private:
 		idx_t rows;
 	};
 
-	mutable absl::Mutex lock;
-	std::string key ABSL_GUARDED_BY(lock);
-	bool is_set ABSL_GUARDED_BY(lock) = false;
+	PublishedValue<std::string> key;
+	absl::Mutex lock;
 	std::vector<std::vector<Quantile>> reports ABSL_GUARDED_BY(lock);
 	std::vector<Point> points ABSL_GUARDED_BY(lock);
 	std::atomic<idx_t> producers {0};
-	std::atomic<idx_t> version {0};
 	const std::shared_ptr<DynamicFilterData> dynamic_filter;
 	const OrderModifiers first_modifiers;
 	Vector first_value ABSL_GUARDED_BY(lock);

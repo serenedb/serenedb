@@ -73,6 +73,7 @@ add_library_unity(
   types.cpp
   bignum.cpp
   clustered_aggregate.cpp
+  hazard_pointer.cpp
   virtual_file_system.cpp
   windows_util.cpp)
 sdb_instantiation_axis(

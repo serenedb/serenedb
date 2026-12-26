@@ -29,10 +29,10 @@
 #include <optional>
 #include <utility>
 
-#include "connector/optimizer/plan_index.h"
-#include "connector/scan/scan_bind.h"
+#include "connector/optimizer/plan_index.hpp"
+#include "connector/scan/scan_bind.hpp"
 #include "connector/search_filter_builder.hpp"
-#include "search/index_form.h"
+#include "search/index_form.hpp"
 
 namespace sdb::optimizer {
 

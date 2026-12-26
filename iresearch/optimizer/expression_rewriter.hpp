@@ -15,7 +15,6 @@
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/optimizer/rule.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {
 
@@ -26,10 +25,6 @@ class ClientContext;
 class ExpressionRewriter : public LogicalOperatorVisitor {
  public:
   explicit ExpressionRewriter(ClientContext& context) : context(context) {}
-
- public:
-  //! The set of rules as known by the Expression Rewriter
-  std::vector<std::unique_ptr<Rule>> rules;
 
   ClientContext& context;
 
@@ -54,22 +49,14 @@ class ExpressionRewriter : public LogicalOperatorVisitor {
   void MarkNotFoldable() { not_foldable = true; }
 
  private:
-  struct RuleSet {
-    std::vector<std::reference_wrapper<Rule>> rules;
-    identifier_map_t<std::vector<std::reference_wrapper<Rule>>> function_rules;
-  };
-
   //! Apply a set of rules to a specific expression
   std::unique_ptr<Expression> ApplyRules(LogicalOperator& op,
                                          std::unique_ptr<Expression> expr,
                                          bool& changes_made,
                                          bool is_root = false);
+  bool ApplyRule(LogicalOperator& op, std::unique_ptr<Expression>& expr,
+                 bool is_root);
   bool RewriteLambdaBody(LogicalOperator& op, Expression& expr);
-  const std::vector<std::reference_wrapper<Rule>>& RulesFor(
-    const Expression& expr);
-  std::vector<std::reference_wrapper<Rule>> SelectRules(
-    ExpressionClass expression_class, ExpressionType expression_type,
-    optional_ptr<const Identifier> function_name) const;
 
   optional_ptr<LogicalOperator> op;
   optional_ptr<Expression> current_parent;
@@ -79,8 +66,6 @@ class ExpressionRewriter : public LogicalOperatorVisitor {
   bool child_not_foldable = false;
   bool not_foldable = false;
   bool derives_filters = true;
-  irs::containers::NodeHashMap<uint16_t, RuleSet> rule_sets;
-  idx_t rule_sets_rule_count = 0;
 };
 
 }  // namespace duckdb

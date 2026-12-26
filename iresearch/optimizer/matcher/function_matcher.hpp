@@ -16,57 +16,61 @@
 #include <memory>
 #include <span>
 #include <string_view>
+#include <vector>
 
-#include "iresearch/common/common.hpp"
 #include "iresearch/common/identifier.hpp"
+#include "iresearch/common/types.hpp"
+#include "iresearch/planner/expression.hpp"
 
 namespace duckdb {
 
-//! The FunctionMatcher class contains a set of matchers that can be used to
-//! pattern match specific functions
+class BoundFunctionExpression;
+
+//! The name of the function that an alias such as add stands for, or the
+//! function's own name
+std::string_view PrimaryName(const BoundFunctionExpression& function);
+
+//! Matches the overloads of some functions, under any of their names, whose
+//! first arguments have the given types, LogicalTypeId::ANY for any type
 class FunctionMatcher {
  public:
-  virtual ~FunctionMatcher() = default;
+  FunctionMatcher(std::span<const std::string_view> names,
+                  std::span<const LogicalTypeId> arguments);
 
-  virtual bool Match(const Identifier& name) = 0;
+  FunctionMatcher&& Or(std::span<const std::string_view> names,
+                       std::span<const LogicalTypeId> arguments) &&;
 
-  static bool Match(std::unique_ptr<FunctionMatcher>& matcher,
-                    const Identifier& name) {
-    if (!matcher) {
-      return true;
+  std::vector<std::string_view> Names() const;
+
+  bool Match(const Identifier& name,
+             std::span<const std::unique_ptr<Expression>> arguments) const {
+    return absl::c_any_of(_overloads, [&](const Overloads& overloads) {
+      return overloads.Take(arguments) && overloads.Named(name);
+    });
+  }
+
+ private:
+  struct Overloads {
+    std::vector<std::string_view> names;
+    std::vector<LogicalTypeId> types;
+
+    bool Named(const Identifier& name) const {
+      return absl::c_any_of(
+        names, [&](std::string_view known) { return name == known; });
     }
-    return matcher->Match(name);
-  }
-};
 
-//! The SpecificFunctionMatcher class matches a single specified function name
-class SpecificFunctionMatcher : public FunctionMatcher {
- public:
-  explicit SpecificFunctionMatcher(Identifier name_p)
-    : name(std::move(name_p)) {}
+    bool Take(std::span<const std::unique_ptr<Expression>> arguments) const {
+      return arguments.size() >= types.size() &&
+             absl::c_equal(types, arguments.first(types.size()),
+                           [](LogicalTypeId type,
+                              const std::unique_ptr<Expression>& argument) {
+                             return type == LogicalTypeId::ANY ||
+                                    type == argument->GetReturnType().id();
+                           });
+    }
+  };
 
-  bool Match(const Identifier& matched_name) override {
-    return matched_name == this->name;
-  }
-
- private:
-  Identifier name;
-};
-
-//! The ManyFunctionMatcher class matches a set of functions.
-//! It only references the set - pass storage that outlives the matcher (e.g. a
-//! function-local static).
-class ManyFunctionMatcher : public FunctionMatcher {
- public:
-  explicit ManyFunctionMatcher(std::span<const std::string_view> names_p)
-    : names(names_p) {}
-
-  bool Match(const Identifier& name) override {
-    return absl::c_linear_search(names, std::string_view{name});
-  }
-
- private:
-  std::span<const std::string_view> names;
+  std::vector<Overloads> _overloads;
 };
 
 }  // namespace duckdb

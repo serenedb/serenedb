@@ -22,8 +22,7 @@
 
 namespace duckdb {
 
-PredicateFactoringRule::PredicateFactoringRule(ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
+PredicateFactoringRule::PredicateFactoringRule() {
   // Match on a ConjunctionExpression that has at least one
   // ConjunctionExpression as a child
   auto op = std::make_unique<ConjunctionExpressionMatcher>();
@@ -164,9 +163,9 @@ GetDisjunctedPredicateMap(Expression& expression) {
 }
 
 std::unique_ptr<Expression> PredicateFactoringRule::Apply(
-  LogicalOperator& op,
+  ExpressionRewriter& rewriter, LogicalOperator& op,
   std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  bool is_root) const {
   // Only applies to top-level FILTER expressions
   if ((op.type != LogicalOperatorType::LOGICAL_FILTER &&
        op.type != LogicalOperatorType::LOGICAL_ANY_JOIN) ||

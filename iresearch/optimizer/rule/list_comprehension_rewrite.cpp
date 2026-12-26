@@ -11,11 +11,12 @@
 
 #include "iresearch/optimizer/rule/list_comprehension_rewrite.hpp"
 
-#include "catalog/builtin.hpp"
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/function/lambda_functions.hpp"
+#include "iresearch/optimizer/expression_rewriter.hpp"
+#include "iresearch/optimizer/matcher/function_matcher.hpp"
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
@@ -34,18 +35,7 @@ bool IsTargetListFunction(const BoundFunctionExpression& expr,
         ExpressionClass::BOUND_LAMBDA) {
     return false;
   }
-  if (expr.Function().GetName() == target_name) {
-    D_ASSERT(
-      expr.GetChildren()[0]->GetReturnType().id() == LogicalTypeId::LIST ||
-      expr.GetChildren()[0]->GetReturnType().id() == LogicalTypeId::SQLNULL);
-    return true;
-  }
-
-  const auto* builtin = sdb::catalog::Builtins::Get().Find(
-    sdb::catalog::Kind::ScalarFunction, expr.Function().GetName());
-  return builtin &&
-         builtin->As<sdb::catalog::ScalarFunctionDefinition>().alias_of ==
-           target_name;
+  return PrimaryName(expr) == target_name;
 }
 
 bool IsStructPack(const BoundFunctionExpression& expr) {
@@ -335,21 +325,20 @@ std::unique_ptr<Expression> BuildListComprehensionRewrite(
 
 }  // namespace
 
-ListComprehensionRewriteRule::ListComprehensionRewriteRule(
-  ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
+ListComprehensionRewriteRule::ListComprehensionRewriteRule() {
   root = std::make_unique<ExpressionMatcher>(ExpressionClass::BOUND_FUNCTION);
 }
 
 std::unique_ptr<Expression> ListComprehensionRewriteRule::Apply(
-  LogicalOperator&, std::vector<std::reference_wrapper<Expression>>& bindings,
-  bool&, bool) {
+  ExpressionRewriter& rewriter, LogicalOperator&,
+  std::vector<std::reference_wrapper<Expression>>& bindings, bool&,
+  bool) const {
   auto& root = bindings[0].get().Cast<BoundFunctionExpression>();
   auto match = MatchListComprehensionRewrite(root);
   if (!match) {
     return nullptr;
   }
-  return BuildListComprehensionRewrite(GetContext(), *match);
+  return BuildListComprehensionRewrite(rewriter.context, *match);
 }
 
 }  // namespace duckdb

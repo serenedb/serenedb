@@ -149,8 +149,6 @@ struct MonotoneFunction {
 constexpr MonotoneFunction MONOTONE_FUNCTIONS[] = {
   {"date_trunc", 1, 2, std::numeric_limits<idx_t>::max(),
    InfinityRule::PRESERVED},
-  {"datetrunc", 1, 2, std::numeric_limits<idx_t>::max(),
-   InfinityRule::PRESERVED},
   {"date_bin", 1, 2, std::numeric_limits<idx_t>::max(),
    InfinityRule::PRESERVED},
   {"time_bucket", 1, 2, 4, InfinityRule::PRESERVED},
@@ -292,7 +290,7 @@ optional_idx StepInput(const Expression& expr, InfinityRule& infinity,
   }
   auto& func = expr.Cast<BoundFunctionExpression>();
   auto& children = func.GetChildren();
-  const std::string_view name = func.Function().GetName().GetIdentifierName();
+  const auto name = PrimaryName(func);
   auto monotone = absl::c_find_if(
     MONOTONE_FUNCTIONS,
     [&](const MonotoneFunction& entry) { return name == entry.name; });
@@ -309,7 +307,7 @@ optional_idx StepInput(const Expression& expr, InfinityRule& infinity,
     infinity = monotone->infinity;
     return function_step(optional_idx(monotone->input_index));
   }
-  if (NameIn(name, {"date_part", "datepart"})) {
+  if (name == "date_part") {
     if (children.size() != 2 ||
         !MonotoneDatePart(*children[0], IsGregorian(func, *children[1]))) {
       return optional_idx();
@@ -317,7 +315,7 @@ optional_idx StepInput(const Expression& expr, InfinityRule& infinity,
     infinity = InfinityRule::NULLED;
     return function_step(optional_idx(1));
   }
-  if (NameIn(name, {"floor", "ceil", "ceiling", "trunc", "round"})) {
+  if (NameIn(name, {"floor", "ceil", "trunc", "round"})) {
     if (children.empty() || children.size() > 2 ||
         !OthersFoldable(children, 0)) {
       return optional_idx();
@@ -1074,17 +1072,15 @@ class MonotonePredicateMatcher : public ExpressionMatcher {
  public:
   bool Match(
     Expression& expr,
-    std::vector<std::reference_wrapper<Expression>>& bindings) override {
-    if (!CanMatch(expr.GetExpressionClass(), expr.GetExpressionType(),
-                  nullptr)) {
+    std::vector<std::reference_wrapper<Expression>>& bindings) const override {
+    if (!CanMatch(expr.GetExpressionClass(), expr.GetExpressionType())) {
       return false;
     }
     bindings.push_back(expr);
     return true;
   }
   bool CanMatch(ExpressionClass expression_class,
-                ExpressionType expression_type,
-                optional_ptr<const Identifier> function_name) const override {
+                ExpressionType expression_type) const override {
     switch (expression_class) {
       case ExpressionClass::BOUND_FUNCTION:
         return BoundComparisonExpression::IsComparison(expression_type) ||
@@ -1101,25 +1097,24 @@ class MonotonePredicateMatcher : public ExpressionMatcher {
 
 }  // namespace
 
-MonotonePredicateRule::MonotonePredicateRule(ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
+MonotonePredicateRule::MonotonePredicateRule() {
   root = std::make_unique<MonotonePredicateMatcher>();
 }
 
 std::unique_ptr<Expression> MonotonePredicateRule::Apply(
-  LogicalOperator& op,
+  ExpressionRewriter& rewriter, LogicalOperator& op,
   std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  bool is_root) const {
   auto& expr = bindings[0].get();
   const bool filter_context =
     is_root && op.type == LogicalOperatorType::LOGICAL_FILTER;
-  Rewriter rewriter(GetContext(), filter_context);
+  Rewriter predicate_rewriter(rewriter.context, filter_context);
   if (filter_context &&
       expr.GetExpressionClass() == ExpressionClass::BOUND_CONJUNCTION) {
-    return RewriteConjunction(rewriter,
+    return RewriteConjunction(predicate_rewriter,
                               expr.Cast<BoundConjunctionExpression>());
   }
-  return rewriter.Rewrite(expr);
+  return predicate_rewriter.Rewrite(expr);
 }
 
 }  // namespace duckdb

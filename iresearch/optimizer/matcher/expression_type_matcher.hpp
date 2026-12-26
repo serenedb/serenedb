@@ -26,7 +26,7 @@ class ExpressionTypeMatcher {
  public:
   virtual ~ExpressionTypeMatcher() = default;
 
-  virtual bool Match(ExpressionType type) = 0;
+  virtual bool Match(ExpressionType type) const = 0;
 };
 
 //! The SpecificExpressionTypeMatcher class matches a single specified
@@ -35,7 +35,7 @@ class SpecificExpressionTypeMatcher : public ExpressionTypeMatcher {
  public:
   explicit SpecificExpressionTypeMatcher(ExpressionType type) : type(type) {}
 
-  bool Match(ExpressionType type) override { return type == this->type; }
+  bool Match(ExpressionType type) const override { return type == this->type; }
 
  private:
   ExpressionType type;
@@ -47,7 +47,7 @@ class ManyExpressionTypeMatcher : public ExpressionTypeMatcher {
   explicit ManyExpressionTypeMatcher(std::vector<ExpressionType> types)
     : types(std::move(types)) {}
 
-  bool Match(ExpressionType type) override {
+  bool Match(ExpressionType type) const override {
     return absl::c_linear_search(types, type);
   }
 
@@ -58,7 +58,7 @@ class ManyExpressionTypeMatcher : public ExpressionTypeMatcher {
 //! The ComparisonExpressionTypeMatcher class matches a comparison expression
 class ComparisonExpressionTypeMatcher : public ExpressionTypeMatcher {
  public:
-  bool Match(ExpressionType type) override {
+  bool Match(ExpressionType type) const override {
     return type == ExpressionType::COMPARE_EQUAL ||
            type == ExpressionType::COMPARE_GREATERTHANOREQUALTO ||
            type == ExpressionType::COMPARE_LESSTHANOREQUALTO ||

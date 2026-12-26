@@ -38,10 +38,10 @@ class SetMatcher {
   };
 
   template<typename T, typename MATCHER>
-  static bool MatchRecursive(std::vector<std::unique_ptr<MATCHER>>& matchers,
-                             std::vector<std::unique_ptr<T>>& entries,
-                             std::vector<std::reference_wrapper<T>>& bindings,
-                             idx_t m_idx) {
+  static bool MatchRecursive(
+    const std::vector<std::unique_ptr<MATCHER>>& matchers,
+    std::vector<std::unique_ptr<T>>& entries,
+    std::vector<std::reference_wrapper<T>>& bindings, idx_t m_idx) {
     if (m_idx == matchers.size()) {
       return true;
     }
@@ -81,7 +81,7 @@ class SetMatcher {
   }
 
   template<typename T, typename MATCHER>
-  static bool MatchTwo(std::vector<std::unique_ptr<MATCHER>>& matchers,
+  static bool MatchTwo(const std::vector<std::unique_ptr<MATCHER>>& matchers,
                        const std::vector<std::unique_ptr<T>>& entries,
                        std::vector<std::reference_wrapper<T>>& bindings) {
     auto previous_binding_count = NumericCast<int64_t>(bindings.size());
@@ -104,7 +104,7 @@ class SetMatcher {
   }
 
   template<typename T, typename MATCHER>
-  static bool Match(std::vector<std::unique_ptr<MATCHER>>& matchers,
+  static bool Match(const std::vector<std::unique_ptr<MATCHER>>& matchers,
                     std::vector<std::unique_ptr<T>>& entries,
                     std::vector<std::reference_wrapper<T>>& bindings,
                     Policy policy) {

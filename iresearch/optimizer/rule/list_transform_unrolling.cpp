@@ -34,28 +34,24 @@ bool IsConstantExtract(optional_ptr<Expression> parent) {
     return false;
   }
   auto& extract = parent->Cast<BoundFunctionExpression>();
-  auto& name = extract.Function().GetName();
+  const auto name = PrimaryName(extract);
   return (name == "list_extract" || name == "array_extract") &&
          extract.GetChildren()[1]->IsFoldable();
 }
 
 }  // namespace
 
-ListTransformUnrollingRule::ListTransformUnrollingRule(
-  ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
-  auto func = std::make_unique<FunctionExpressionMatcher>();
-  static constexpr std::string_view kFunctions[]{
-    "list_transform", "array_transform", "list_apply", "array_apply", "apply"};
-  func->function = std::make_unique<ManyFunctionMatcher>(kFunctions);
+ListTransformUnrollingRule::ListTransformUnrollingRule() {
+  auto func = std::make_unique<FunctionExpressionMatcher>(FunctionMatcher{
+    {"list_transform"}, {LogicalTypeId::LIST, LogicalTypeId::ANY}});
   func->policy = SetMatcher::Policy::SOME;
   root = std::move(func);
 }
 
 std::unique_ptr<Expression> ListTransformUnrollingRule::Apply(
-  LogicalOperator& op,
+  ExpressionRewriter& rewriter, LogicalOperator& op,
   std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  bool is_root) const {
   auto& transform = bindings[0].get().Cast<BoundFunctionExpression>();
   auto& children = transform.GetChildrenMutable();
   if (children[0]->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
@@ -63,7 +59,7 @@ std::unique_ptr<Expression> ListTransformUnrollingRule::Apply(
   }
   auto& list = children[0]->Cast<BoundFunctionExpression>();
   auto& elements = list.GetChildrenMutable();
-  if (list.Function().GetName() != "list_value" || elements.empty() ||
+  if (PrimaryName(list) != "list_value" || elements.empty() ||
       (elements.size() != 1 && !IsConstantExtract(rewriter.CurrentParent()))) {
     return nullptr;
   }
@@ -87,15 +83,15 @@ std::unique_ptr<Expression> ListTransformUnrollingRule::Apply(
       arguments.push_back(std::make_unique<BoundConstantExpression>(
         Value::BIGINT(NumericCast<int64_t>(i + 1))));
     }
-    auto invoke = BindBuiltinScalarFunction(GetContext(), InvokeFun::Name,
+    auto invoke = BindBuiltinScalarFunction(rewriter.context, InvokeFun::Name,
                                             std::move(arguments));
     for (idx_t extra = 2; extra < children.size(); extra++) {
       invoke->GetChildrenMutable().push_back(children[extra]->Copy());
     }
     results.push_back(std::move(invoke));
   }
-  auto result =
-    BindBuiltinScalarFunction(GetContext(), "list_value", std::move(results));
+  auto result = BindBuiltinScalarFunction(rewriter.context, "list_value",
+                                          std::move(results));
   D_ASSERT(result->GetReturnType() == transform.GetReturnType());
   return std::move(result);
 }

@@ -26,14 +26,13 @@
 
 namespace duckdb {
 
-MonotonePreimageRule::MonotonePreimageRule(ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
+MonotonePreimageRule::MonotonePreimageRule() {
   // match a comparison between a foldable constant and a unary function of some
   // expression
   auto op = std::make_unique<ComparisonExpressionMatcher>();
   op->policy = SetMatcher::Policy::UNORDERED;
   op->matchers.push_back(std::make_unique<FoldableConstantMatcher>());
-  auto func = std::make_unique<FunctionExpressionMatcher>();
+  auto func = std::make_unique<FunctionExpressionMatcher>(std::nullopt);
   func->matchers.push_back(std::make_unique<ExpressionMatcher>());
   func->policy = SetMatcher::Policy::ORDERED;
   op->matchers.push_back(std::move(func));
@@ -178,9 +177,9 @@ static std::unique_ptr<Expression> MakeColComparison(
 }
 
 std::unique_ptr<Expression> MonotonePreimageRule::Apply(
-  LogicalOperator& op,
+  ExpressionRewriter& rewriter, LogicalOperator& op,
   std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  bool is_root) const {
   auto& comparison = bindings[0].get().Cast<BoundFunctionExpression>();
   auto& constant_expr = bindings[1].get();
   auto& func = bindings[2].get().Cast<BoundFunctionExpression>();
@@ -221,7 +220,7 @@ std::unique_ptr<Expression> MonotonePreimageRule::Apply(
   // evaluate the constant and cast it to the function's return type for the
   // corner comparisons
   Value c;
-  if (!ExpressionExecutor::TryEvaluateFoldable(GetContext(), constant_expr,
+  if (!ExpressionExecutor::TryEvaluateFoldable(rewriter.context, constant_expr,
                                                c) ||
       c.IsNull()) {
     return nullptr;
@@ -255,7 +254,7 @@ std::unique_ptr<Expression> MonotonePreimageRule::Apply(
       return nullptr;
   }
 
-  auto& context = GetContext();
+  auto& context = rewriter.context;
   bool ok = true;
   auto ge = [&](int64_t i, bool& v, bool& okref) {
     Value fv;
@@ -357,7 +356,7 @@ std::unique_ptr<Expression> MonotonePreimageRule::Apply(
     if (has_infinity) {
       return nullptr;
     }
-    return ExpressionRewriter::ConstantOrNull(GetContext(), col.Copy(),
+    return ExpressionRewriter::ConstantOrNull(rewriter.context, col.Copy(),
                                               Value::BOOLEAN(false));
   }
 

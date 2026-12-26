@@ -23,12 +23,12 @@ namespace duckdb {
 //! boundary cannot be established the rule leaves the expression untouched.
 class MonotonePreimageRule : public Rule {
  public:
-  explicit MonotonePreimageRule(ExpressionRewriter& rewriter);
+  MonotonePreimageRule();
 
   std::unique_ptr<Expression> Apply(
-    LogicalOperator& op,
+    ExpressionRewriter& rewriter, LogicalOperator& op,
     std::vector<std::reference_wrapper<Expression>>& bindings,
-    bool& changes_made, bool is_root) override;
+    bool& changes_made, bool is_root) const override;
 };
 
 }  // namespace duckdb

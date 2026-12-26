@@ -19,24 +19,24 @@ namespace duckdb {
 // if we have an expression x + 1 = 5000 then this will turn it into x = 4999.
 class MoveConstantsRule : public Rule {
  public:
-  explicit MoveConstantsRule(ExpressionRewriter& rewriter);
+  MoveConstantsRule();
 
   std::unique_ptr<Expression> Apply(
-    LogicalOperator& op,
+    ExpressionRewriter& rewriter, LogicalOperator& op,
     std::vector<std::reference_wrapper<Expression>>& bindings,
-    bool& changes_made, bool is_root) override;
+    bool& changes_made, bool is_root) const override;
 };
 
 // The MoveUnaryMinusRule moves constants across a unary minus, e.g. -x < -5
 // becomes x > 5.
 class MoveUnaryMinusRule : public Rule {
  public:
-  explicit MoveUnaryMinusRule(ExpressionRewriter& rewriter);
+  MoveUnaryMinusRule();
 
   std::unique_ptr<Expression> Apply(
-    LogicalOperator& op,
+    ExpressionRewriter& rewriter, LogicalOperator& op,
     std::vector<std::reference_wrapper<Expression>>& bindings,
-    bool& changes_made, bool is_root) override;
+    bool& changes_made, bool is_root) const override;
 };
 
 }  // namespace duckdb

@@ -17,12 +17,12 @@ namespace duckdb {
 
 class ListExtractListValueFoldingRule : public Rule {
  public:
-  explicit ListExtractListValueFoldingRule(ExpressionRewriter& rewriter);
+  ListExtractListValueFoldingRule();
 
   std::unique_ptr<Expression> Apply(
-    LogicalOperator& op,
+    ExpressionRewriter& rewriter, LogicalOperator& op,
     std::vector<std::reference_wrapper<Expression>>& bindings,
-    bool& changes_made, bool is_root) override;
+    bool& changes_made, bool is_root) const override;
 };
 
 }  // namespace duckdb

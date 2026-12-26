@@ -30,12 +30,12 @@ class MonotonePredicateRule : public Rule {
                                       int64_t to,
                                       std::vector<int64_t>& transitions);
 
-  explicit MonotonePredicateRule(ExpressionRewriter& rewriter);
+  MonotonePredicateRule();
 
   std::unique_ptr<Expression> Apply(
-    LogicalOperator& op,
+    ExpressionRewriter& rewriter, LogicalOperator& op,
     std::vector<std::reference_wrapper<Expression>>& bindings,
-    bool& changes_made, bool is_root) override;
+    bool& changes_made, bool is_root) const override;
 
   static zone_transitions_t zone_transitions;
 };

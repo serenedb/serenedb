@@ -15,6 +15,7 @@
 #include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
+#include "iresearch/optimizer/expression_rewriter.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
@@ -22,18 +23,17 @@
 
 namespace duckdb {
 
-LikeOptimizationRule::LikeOptimizationRule(ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
+LikeOptimizationRule::LikeOptimizationRule() {
   // match on a FunctionExpression that has a foldable ConstantExpression
-  auto func = std::make_unique<FunctionExpressionMatcher>();
-  func->matchers.push_back(std::make_unique<ExpressionMatcher>());
-  func->matchers.push_back(std::make_unique<ConstantExpressionMatcher>());
-  func->policy = SetMatcher::Policy::ORDERED;
   // we match on LIKE ("~~"), NOT LIKE ("!~~"), GLOB ("~~~"), NOT GLOB ("!~~~"),
   // ILIKE ("~~*"), and NOT ILIKE ("!~~*")
-  static constexpr std::string_view kLikeFunctions[]{"!~~", "~~",  "!~~~",
-                                                     "~~~", "~~*", "!~~*"};
-  func->function = std::make_unique<ManyFunctionMatcher>(kLikeFunctions);
+  auto func = std::make_unique<FunctionExpressionMatcher>(
+    FunctionMatcher{{"!~~", "~~", "!~~~", "~~~", "~~*", "!~~*"},
+                    {LogicalTypeId::ANY, LogicalTypeId::ANY}});
+  func->matchers.push_back(std::make_unique<ExpressionMatcher>());
+  func->matchers.push_back(
+    std::make_unique<ConstantExpressionMatcher>(NullConstant::Match));
+  func->policy = SetMatcher::Policy::ORDERED;
   root = std::move(func);
 }
 
@@ -155,9 +155,9 @@ static bool PatternIsContains(const std::string& pattern,
 }
 
 std::unique_ptr<Expression> LikeOptimizationRule::Apply(
-  LogicalOperator& op,
+  ExpressionRewriter& rewriter, LogicalOperator& op,
   std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  bool is_root) const {
   auto& root = bindings[0].get().Cast<BoundFunctionExpression>();
   auto& constant_expr = bindings[2].get().Cast<BoundConstantExpression>();
   D_ASSERT(root.GetChildren().size() == 2);
@@ -179,7 +179,7 @@ std::unique_ptr<Expression> LikeOptimizationRule::Apply(
   }
 
   Value constant_value;
-  if (!ExpressionExecutor::TryEvaluateFoldable(GetContext(), constant_expr,
+  if (!ExpressionExecutor::TryEvaluateFoldable(rewriter.context, constant_expr,
                                                constant_value)) {
     return nullptr;
   }
@@ -204,22 +204,26 @@ std::unique_ptr<Expression> LikeOptimizationRule::Apply(
     return nullptr;
   } else if (PatternIsPrefix(patt_str, match_type)) {
     // Prefix LIKE pattern : [^%_]*[%]+, ignoring underscore
-    return ApplyRule(root, "prefix", patt_str, is_not_like, match_type);
+    return ApplyRule(rewriter.context, root, "prefix", patt_str, is_not_like,
+                     match_type);
   } else if (PatternIsSuffix(patt_str, match_type)) {
     // Suffix LIKE pattern: [%]+[^%_]*, ignoring underscore
-    return ApplyRule(root, "suffix", patt_str, is_not_like, match_type);
+    return ApplyRule(rewriter.context, root, "suffix", patt_str, is_not_like,
+                     match_type);
   } else if (PatternIsContains(patt_str, match_type)) {
     // Contains LIKE pattern: [%]+[^%_]*[%]+, ignoring underscore
-    return ApplyRule(root, "contains", patt_str, is_not_like, match_type);
+    return ApplyRule(rewriter.context, root, "contains", patt_str, is_not_like,
+                     match_type);
   }
   return nullptr;
 }
 
 std::unique_ptr<Expression> LikeOptimizationRule::ApplyRule(
-  BoundFunctionExpression& expr, const Identifier& function_name,
-  std::string pattern, bool is_not_like, PatternMatchType match_type) const {
+  ClientContext& context, BoundFunctionExpression& expr,
+  const Identifier& function_name, std::string pattern, bool is_not_like,
+  PatternMatchType match_type) {
   // replace LIKE by an optimized function
-  auto result = BindBuiltinScalarFunction(GetContext(), function_name,
+  auto result = BindBuiltinScalarFunction(context, function_name,
                                           std::move(expr.GetChildrenMutable()));
 
   // removing wildcard from the pattern

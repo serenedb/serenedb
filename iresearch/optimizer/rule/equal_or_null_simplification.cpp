@@ -31,9 +31,7 @@ static bool IsPredicateRoot(LogicalOperator& op, bool is_root) {
   }
 }
 
-EqualOrNullSimplification::EqualOrNullSimplification(
-  ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
+EqualOrNullSimplification::EqualOrNullSimplification() {
   // match on OR conjunction
   auto op = std::make_unique<ConjunctionExpressionMatcher>();
   op->expr_type = std::make_unique<SpecificExpressionTypeMatcher>(
@@ -122,9 +120,9 @@ static std::unique_ptr<Expression> TryRewriteEqualOrIsNull(
 }
 
 std::unique_ptr<Expression> EqualOrNullSimplification::Apply(
-  LogicalOperator& op,
+  ExpressionRewriter& rewriter, LogicalOperator& op,
   std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  bool is_root) const {
   if (!IsPredicateRoot(op, is_root)) {
     return nullptr;
   }

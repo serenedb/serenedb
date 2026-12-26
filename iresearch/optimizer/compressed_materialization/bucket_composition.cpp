@@ -39,6 +39,7 @@
 #include "iresearch/function/scalar/date_bucket_rewrite.hpp"
 #include "iresearch/function/scalar/operators.hpp"
 #include "iresearch/icu/icu_datefunc.hpp"
+#include "iresearch/optimizer/matcher/function_matcher.hpp"
 #include "iresearch/planner/expression/bound_case_expression.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
@@ -238,10 +239,7 @@ bool TryGetInteger(const Value& value, int64_t& result) {
 }
 
 std::string_view FunctionName(const Expression& expr) {
-  return expr.Cast<BoundFunctionExpression>()
-    .Function()
-    .GetName()
-    .GetIdentifierName();
+  return PrimaryName(expr.Cast<BoundFunctionExpression>());
 }
 
 std::unique_ptr<Expression> ReplaceColumn(
@@ -266,10 +264,10 @@ class NumericBucketRewrite : public BucketRewrite {
       expr(expr_p.Copy()),
       column(column_p),
       type(expr_p.GetReturnType()),
-      signed_zero(
-        type.IsFloating() &&
-        expr_p.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
-        NameIn(FunctionName(expr_p), {"ceil", "ceiling", "trunc", "round"})) {}
+      signed_zero(type.IsFloating() &&
+                  expr_p.GetExpressionClass() ==
+                    ExpressionClass::BOUND_FUNCTION &&
+                  NameIn(FunctionName(expr_p), {"ceil", "trunc", "round"})) {}
 
   idx_t InputIndex() const override { return 0; }
   optional_ptr<Expression> CustomInput() const override { return &column; }
@@ -443,9 +441,8 @@ bool IsMonotone(const Folder& folder, Expression& expr,
         return false;
       }
       if (children.size() == 1 &&
-          NameIn(name,
-                 {"-", "floor", "ceil", "ceiling", "trunc", "round", "ln",
-                  "log", "log2", "log10", "sqrt", "exp", "cbrt", "sign"})) {
+          NameIn(name, {"-", "floor", "ceil", "trunc", "round", "ln", "log",
+                        "log2", "log10", "sqrt", "exp", "cbrt", "sign"})) {
         return IsMonotone(folder, *children[0], column, columns);
       }
       return false;
@@ -464,7 +461,7 @@ bool IntegerValued(const Folder& folder, const Expression& expr) {
   }
   auto& children = expr.Cast<BoundFunctionExpression>().GetChildren();
   const auto& name = FunctionName(expr);
-  if (NameIn(name, {"floor", "ceil", "ceiling", "sign"})) {
+  if (NameIn(name, {"floor", "ceil", "sign"})) {
     return true;
   }
   if (NameIn(name, {"round", "trunc"})) {

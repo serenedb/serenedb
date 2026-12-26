@@ -16,12 +16,9 @@
 
 namespace duckdb {
 
-LeastGreatestSimplificationRule::LeastGreatestSimplificationRule(
-  ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
-  auto function = std::make_unique<FunctionExpressionMatcher>();
-  static constexpr std::string_view kFunctions[]{"least", "greatest"};
-  function->function = std::make_unique<ManyFunctionMatcher>(kFunctions);
+LeastGreatestSimplificationRule::LeastGreatestSimplificationRule() {
+  auto function = std::make_unique<FunctionExpressionMatcher>(FunctionMatcher{
+    {"least", "greatest"}, {LogicalTypeId::ANY, LogicalTypeId::ANY}});
   function->matchers.push_back(std::make_unique<ExpressionMatcher>());
   function->matchers.push_back(std::make_unique<ExpressionMatcher>());
   function->policy = SetMatcher::Policy::ORDERED;
@@ -29,9 +26,9 @@ LeastGreatestSimplificationRule::LeastGreatestSimplificationRule(
 }
 
 std::unique_ptr<Expression> LeastGreatestSimplificationRule::Apply(
-  LogicalOperator& op,
+  ExpressionRewriter& rewriter, LogicalOperator& op,
   std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  bool is_root) const {
   auto& root = bindings[0].get().Cast<BoundFunctionExpression>();
   auto& children = root.GetChildrenMutable();
   D_ASSERT(children.size() == 2);

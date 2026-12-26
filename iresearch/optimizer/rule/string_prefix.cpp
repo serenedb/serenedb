@@ -38,51 +38,53 @@ static std::unique_ptr<BoundConstantExpression> RewriteAsNull(
     Value(comparison.GetReturnType()));
 }
 
-StringPrefixRule::StringPrefixRule(ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
+StringPrefixRule::StringPrefixRule() {
   auto op = std::make_unique<ComparisonExpressionMatcher>();
   op->expr_type = std::make_unique<SpecificExpressionTypeMatcher>(
     ExpressionType::COMPARE_EQUAL);
   op->policy = SetMatcher::Policy::UNORDERED;
 
-  auto func = std::make_unique<FunctionExpressionMatcher>();
-  static constexpr std::string_view kSliceFunctions[]{
-    "left", "array_slice", "list_slice", "substring", "substr"};
-  func->function = std::make_unique<ManyFunctionMatcher>(kSliceFunctions);
+  auto func = std::make_unique<FunctionExpressionMatcher>(FunctionMatcher{
+    {"left", "substring", "substr"},
+    {LogicalTypeId::VARCHAR, LogicalTypeId::BIGINT}}.Or({"list_slice"},
+                                                        {LogicalTypeId::VARCHAR,
+                                                         LogicalTypeId::ANY,
+                                                         LogicalTypeId::ANY}));
   func->type = std::make_unique<TypeMatcherId>(LogicalTypeId::VARCHAR);
 
   func->matchers.push_back(std::make_unique<ExpressionMatcher>());
-  func->matchers.push_back(std::make_unique<ConstantExpressionMatcher>());
+  func->matchers.push_back(
+    std::make_unique<ConstantExpressionMatcher>(NullConstant::Match));
 
   // Allow both two-argument and three-argument prefix extraction functions
   func->policy = SetMatcher::Policy::SOME_ORDERED;
   op->matchers.push_back(std::move(func));
 
-  auto constant = std::make_unique<ConstantExpressionMatcher>();
+  auto constant =
+    std::make_unique<ConstantExpressionMatcher>(NullConstant::Match);
   constant->type = std::make_unique<TypeMatcherId>(LogicalTypeId::VARCHAR);
   op->matchers.push_back(std::move(constant));
 
   root = std::move(op);
 }
 
-InstrPrefixRule::InstrPrefixRule(ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
+InstrPrefixRule::InstrPrefixRule() {
   auto op = std::make_unique<ComparisonExpressionMatcher>();
   op->expr_type = std::make_unique<SpecificExpressionTypeMatcher>(
     ExpressionType::COMPARE_EQUAL);
   op->policy = SetMatcher::Policy::UNORDERED;
 
-  auto func = std::make_unique<FunctionExpressionMatcher>();
-  static constexpr std::string_view kPositionFunctions[]{"instr", "position",
-                                                         "strpos"};
-  func->function = std::make_unique<ManyFunctionMatcher>(kPositionFunctions);
+  auto func = std::make_unique<FunctionExpressionMatcher>(FunctionMatcher{
+    {"instr"}, {LogicalTypeId::VARCHAR, LogicalTypeId::VARCHAR}});
   func->type = std::make_unique<TypeMatcherId>(LogicalTypeId::BIGINT);
   func->matchers.push_back(std::make_unique<ExpressionMatcher>());
-  func->matchers.push_back(std::make_unique<ConstantExpressionMatcher>());
+  func->matchers.push_back(
+    std::make_unique<ConstantExpressionMatcher>(NullConstant::Skip));
   func->policy = SetMatcher::Policy::ORDERED;
   op->matchers.push_back(std::move(func));
 
-  auto constant = std::make_unique<ConstantExpressionMatcher>();
+  auto constant =
+    std::make_unique<ConstantExpressionMatcher>(NullConstant::Skip);
   constant->type = std::make_unique<TypeMatcherId>(LogicalTypeId::BIGINT);
   op->matchers.push_back(std::move(constant));
 
@@ -90,9 +92,9 @@ InstrPrefixRule::InstrPrefixRule(ExpressionRewriter& rewriter)
 }
 
 std::unique_ptr<Expression> StringPrefixRule::Apply(
-  LogicalOperator& op,
+  ExpressionRewriter& rewriter, LogicalOperator& op,
   std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  bool is_root) const {
   const auto& comparison = bindings[0].get().Cast<BoundFunctionExpression>();
   auto& func = bindings[1].get().Cast<BoundFunctionExpression>();
   const auto& constant = bindings[4].get().Cast<BoundConstantExpression>();
@@ -184,7 +186,7 @@ std::unique_ptr<Expression> StringPrefixRule::Apply(
   // only be FALSE
   if (constant_length > num_characters) {
     return ExpressionRewriter::ConstantOrNull(
-      GetContext(), std::move(children[0]), Value::BOOLEAN(false));
+      rewriter.context, std::move(children[0]), Value::BOOLEAN(false));
   }
 
   // A prefix extraction can only return fewer than n characters if it returns
@@ -198,21 +200,20 @@ std::unique_ptr<Expression> StringPrefixRule::Apply(
   prefix_children.emplace_back(std::move(children[0]));
   prefix_children.emplace_back(
     std::make_unique<BoundConstantExpression>(constant.GetValue()));
-  return BindBuiltinScalarFunction(GetContext(), PrefixFun::Name,
+  return BindBuiltinScalarFunction(rewriter.context, PrefixFun::Name,
                                    std::move(prefix_children));
 }
 
 std::unique_ptr<Expression> InstrPrefixRule::Apply(
-  LogicalOperator& op,
+  ExpressionRewriter& rewriter, LogicalOperator& op,
   std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  bool is_root) const {
   auto& func = bindings[1].get().Cast<BoundFunctionExpression>();
   auto& needle = bindings[3].get().Cast<BoundConstantExpression>();
   auto& position = bindings[4].get().Cast<BoundConstantExpression>();
 
   // If requested position is 1, rewrite as prefix comparison.
-  if (position.GetValue().IsNull() ||
-      position.GetValue().GetValue<int64_t>() != 1) {
+  if (position.GetValue().GetValue<int64_t>() != 1) {
     return nullptr;
   }
 
@@ -222,7 +223,7 @@ std::unique_ptr<Expression> InstrPrefixRule::Apply(
   prefix_children.emplace_back(std::move(children[0]));
   prefix_children.emplace_back(
     std::make_unique<BoundConstantExpression>(needle.GetValue()));
-  return BindBuiltinScalarFunction(GetContext(), PrefixFun::Name,
+  return BindBuiltinScalarFunction(rewriter.context, PrefixFun::Name,
                                    std::move(prefix_children));
 }
 

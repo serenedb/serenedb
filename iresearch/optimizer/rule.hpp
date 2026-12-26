@@ -12,7 +12,6 @@
 #pragma once
 
 #include "iresearch/optimizer/matcher/expression_matcher.hpp"
-#include "iresearch/optimizer/matcher/logical_operator_matcher.hpp"
 
 namespace duckdb {
 
@@ -20,19 +19,15 @@ class ExpressionRewriter;
 
 class Rule {
  public:
-  explicit Rule(ExpressionRewriter& rewriter) : rewriter(rewriter) {}
   virtual ~Rule() = default;
 
-  //! The expression rewriter this rule belongs to
-  ExpressionRewriter& rewriter;
   //! The expression matcher of the rule
-  std::unique_ptr<ExpressionMatcher> root;
+  std::unique_ptr<const ExpressionMatcher> root;
 
-  ClientContext& GetContext() const;
   virtual std::unique_ptr<Expression> Apply(
-    LogicalOperator& op,
+    ExpressionRewriter& rewriter, LogicalOperator& op,
     std::vector<std::reference_wrapper<Expression>>& bindings,
-    bool& fixed_point, bool is_root) = 0;
+    bool& fixed_point, bool is_root) const = 0;
 };
 
 }  // namespace duckdb

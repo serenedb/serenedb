@@ -22,12 +22,8 @@
 
 namespace duckdb {
 
-OrderedAggregateOptimizer::OrderedAggregateOptimizer(
-  ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
-  // we match on an OR expression within a LogicalFilter node
-  root = std::make_unique<ExpressionMatcher>();
-  root->expr_class = ExpressionClass::BOUND_AGGREGATE;
+OrderedAggregateOptimizer::OrderedAggregateOptimizer() {
+  root = std::make_unique<ExpressionMatcher>(ExpressionClass::BOUND_AGGREGATE);
 }
 
 std::unique_ptr<Expression> OrderedAggregateOptimizer::Apply(
@@ -65,9 +61,9 @@ std::unique_ptr<Expression> OrderedAggregateOptimizer::Apply(
 }
 
 std::unique_ptr<Expression> OrderedAggregateOptimizer::Apply(
-  LogicalOperator& op,
+  ExpressionRewriter& rewriter, LogicalOperator& op,
   std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  bool is_root) const {
   auto& aggr = bindings[0].get().Cast<BoundAggregateExpression>();
 
   // only apply to LogicalAggregate nodes

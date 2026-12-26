@@ -19,12 +19,12 @@ namespace duckdb {
 // into a specialized function (e.g. date_part('year', x) => year(x))
 class DatePartSimplificationRule : public Rule {
  public:
-  explicit DatePartSimplificationRule(ExpressionRewriter& rewriter);
+  DatePartSimplificationRule();
 
   std::unique_ptr<Expression> Apply(
-    LogicalOperator& op,
+    ExpressionRewriter& rewriter, LogicalOperator& op,
     std::vector<std::reference_wrapper<Expression>>& bindings,
-    bool& changes_made, bool is_root) override;
+    bool& changes_made, bool is_root) const override;
 };
 
 }  // namespace duckdb

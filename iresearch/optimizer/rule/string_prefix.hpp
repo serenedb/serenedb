@@ -19,23 +19,23 @@ namespace duckdb {
 // prefix comparisons, which can be pushed into the scan as range filters.
 class StringPrefixRule : public Rule {
  public:
-  explicit StringPrefixRule(ExpressionRewriter& rewriter);
+  StringPrefixRule();
 
   std::unique_ptr<Expression> Apply(
-    LogicalOperator& op,
+    ExpressionRewriter& rewriter, LogicalOperator& op,
     std::vector<std::reference_wrapper<Expression>>& bindings,
-    bool& changes_made, bool is_root) override;
+    bool& changes_made, bool is_root) const override;
 };
 
 //! Rewrite instr(string, constant) = 1 into prefix(string, constant).
 class InstrPrefixRule : public Rule {
  public:
-  explicit InstrPrefixRule(ExpressionRewriter& rewriter);
+  InstrPrefixRule();
 
   std::unique_ptr<Expression> Apply(
-    LogicalOperator& op,
+    ExpressionRewriter& rewriter, LogicalOperator& op,
     std::vector<std::reference_wrapper<Expression>>& bindings,
-    bool& changes_made, bool is_root) override;
+    bool& changes_made, bool is_root) const override;
 };
 
 }  // namespace duckdb

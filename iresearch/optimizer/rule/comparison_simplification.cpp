@@ -165,9 +165,7 @@ static std::unique_ptr<Expression> CreateNullCheckExpression(
   return std::move(result);
 }
 
-ComparisonSimplificationRule::ComparisonSimplificationRule(
-  ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
+ComparisonSimplificationRule::ComparisonSimplificationRule() {
   // match on a ComparisonExpression that has a ConstantExpression as a check
   auto op = std::make_unique<ComparisonExpressionMatcher>();
   op->matchers.push_back(std::make_unique<FoldableConstantMatcher>());
@@ -175,9 +173,7 @@ ComparisonSimplificationRule::ComparisonSimplificationRule(
   root = std::move(op);
 }
 
-RowComparisonSimplificationRule::RowComparisonSimplificationRule(
-  ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
+RowComparisonSimplificationRule::RowComparisonSimplificationRule() {
   auto comparison = std::make_unique<ComparisonExpressionMatcher>();
   comparison->expr_type = std::make_unique<SpecificExpressionTypeMatcher>(
     ExpressionType::COMPARE_EQUAL);
@@ -189,9 +185,9 @@ RowComparisonSimplificationRule::RowComparisonSimplificationRule(
 }
 
 std::unique_ptr<Expression> RowComparisonSimplificationRule::Apply(
-  LogicalOperator& op,
+  ExpressionRewriter& rewriter, LogicalOperator& op,
   std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  bool is_root) const {
   if (!is_root || op.type != LogicalOperatorType::LOGICAL_FILTER) {
     return nullptr;
   }
@@ -229,9 +225,9 @@ std::unique_ptr<Expression> RowComparisonSimplificationRule::Apply(
 }
 
 std::unique_ptr<Expression> ComparisonSimplificationRule::Apply(
-  LogicalOperator& op,
+  ExpressionRewriter& rewriter, LogicalOperator& op,
   std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  bool is_root) const {
   auto& expr = bindings[0].get().Cast<BoundFunctionExpression>();
   auto& constant_expr = bindings[1].get();
   auto& left = BoundComparisonExpression::LeftMutable(expr);
@@ -242,7 +238,7 @@ std::unique_ptr<Expression> ComparisonSimplificationRule::Apply(
   // use an ExpressionExecutor to execute the expression
   D_ASSERT(constant_expr.IsFoldable());
   Value constant_value;
-  if (!ExpressionExecutor::TryEvaluateFoldable(GetContext(), constant_expr,
+  if (!ExpressionExecutor::TryEvaluateFoldable(rewriter.context, constant_expr,
                                                constant_value)) {
     return nullptr;
   }
@@ -306,7 +302,7 @@ std::unique_ptr<Expression> ComparisonSimplificationRule::Apply(
 
     // Is the constant cast invertible?
     std::unique_ptr<Expression> replacement;
-    if (!ConstantCastIsInvertible(GetContext(), expr, cast_expression,
+    if (!ConstantCastIsInvertible(rewriter.context, expr, cast_expression,
                                   constant_value, cast_constant, target_type,
                                   column_ref_left, replacement)) {
       return nullptr;

@@ -18,15 +18,15 @@ namespace duckdb {
 // The Conjunction Simplification rule rewrites conjunctions with a constant
 class ConjunctionSimplificationRule : public Rule {
  public:
-  explicit ConjunctionSimplificationRule(ExpressionRewriter& rewriter);
+  ConjunctionSimplificationRule();
 
   std::unique_ptr<Expression> Apply(
-    LogicalOperator& op,
+    ExpressionRewriter& rewriter, LogicalOperator& op,
     std::vector<std::reference_wrapper<Expression>>& bindings,
-    bool& changes_made, bool is_root) override;
+    bool& changes_made, bool is_root) const override;
 
-  std::unique_ptr<Expression> RemoveExpression(BoundConjunctionExpression& conj,
-                                               const Expression& expr);
+  static std::unique_ptr<Expression> RemoveExpression(
+    BoundConjunctionExpression& conj, const Expression& expr);
 };
 
 }  // namespace duckdb

@@ -21,7 +21,7 @@ class TypeMatcher {
  public:
   virtual ~TypeMatcher() = default;
 
-  virtual bool Match(const LogicalType& type) = 0;
+  virtual bool Match(const LogicalType& type) const = 0;
 };
 
 //! The SpecificTypeMatcher class matches only a single specified type
@@ -29,7 +29,7 @@ class SpecificTypeMatcher : public TypeMatcher {
  public:
   explicit SpecificTypeMatcher(LogicalType type) : type(std::move(type)) {}
 
-  bool Match(const LogicalType& type_p) override {
+  bool Match(const LogicalType& type_p) const override {
     return type_p == this->type;
   }
 
@@ -42,7 +42,7 @@ class SetTypesMatcher : public TypeMatcher {
   explicit SetTypesMatcher(std::vector<LogicalType> types_p)
     : types(std::move(types_p)) {}
 
-  bool Match(const LogicalType& type_p) override {
+  bool Match(const LogicalType& type_p) const override {
     for (auto& type : types) {
       if (type == type_p) {
         return true;
@@ -59,14 +59,18 @@ class SetTypesMatcher : public TypeMatcher {
 //! etc...)
 class NumericTypeMatcher : public TypeMatcher {
  public:
-  bool Match(const LogicalType& type) override { return type.IsNumeric(); }
+  bool Match(const LogicalType& type) const override {
+    return type.IsNumeric();
+  }
 };
 
 //! The IntegerTypeMatcher class matches only integer types (INTEGER, SMALLINT,
 //! TINYINT, BIGINT)
 class IntegerTypeMatcher : public TypeMatcher {
  public:
-  bool Match(const LogicalType& type) override { return type.IsIntegral(); }
+  bool Match(const LogicalType& type) const override {
+    return type.IsIntegral();
+  }
 };
 
 }  // namespace duckdb

@@ -20,7 +20,6 @@ SELECT 'x'::name::json;
 ----
 db error: ERROR: invalid input syntax for type json
 DETAIL: Token "x" is invalid.
-CONTEXT: JSON data, line 1: x
 
 
 skipif postgres

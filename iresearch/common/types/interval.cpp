@@ -290,6 +290,12 @@ private:
 		return AddIntervalPart(input, result, part, name, whole, fraction, error_message);
 	}
 
+	[[gnu::always_inline]] bool AddWhole(DatePartSpecifier part, int64_t whole) {
+		bool added;
+		[[clang::always_inline]] added = AddIntervalPart(input, result, part, {}, whole, 0, error_message);
+		return added;
+	}
+
 	bool ReadWords() {
 		while (SkipSeparators()) {
 			if (IsNumberPart(*at) || *at == '+') {
@@ -467,7 +473,7 @@ private:
 			}
 			auto part = PartOf(Next(), in_time);
 			if (part && digits != 0) {
-				if (!AddPart(*part, negative ? -whole : whole)) {
+				if (!AddWhole(*part, negative ? -whole : whole)) {
 					return false;
 				}
 			} else {
@@ -642,7 +648,7 @@ bool Interval::FromCString(const char *str, idx_t len, interval_t &result, std::
 	result.micros = 0;
 	result.months = 0;
 	dtime_t time;
-	if (TryConvertTime(input, time)) {
+	if (len != 0 && absl::ascii_isdigit(str[0]) && TryConvertTime(input, time)) {
 		result.micros = time.value;
 		return true;
 	}

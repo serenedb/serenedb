@@ -22,6 +22,8 @@
 
 #pragma once
 
+#include <absl/base/nullability.h>
+
 #include "iresearch/utils/type_id.hpp"
 
 namespace irs {

@@ -1,0 +1,297 @@
+# Where a new object goes: into the first schema of the path that exists, which
+# can be pg_temp, and what a transaction does with the path.
+
+statement ok
+CREATE SCHEMA ptp_s;
+
+
+statement ok
+SET search_path = pg_temp, public;
+
+
+statement ok
+CREATE TABLE ptp_t (i INT);
+
+
+statement ok
+CREATE TABLE pg_temp.ptp_t2 (i INT);
+
+
+statement ok
+CREATE VIEW ptp_v AS SELECT 1 AS a;
+
+
+statement ok
+CREATE SEQUENCE ptp_q;
+
+
+query
+SELECT relname, relpersistence FROM pg_class WHERE relname LIKE 'ptp\_%' ORDER BY relname;
+----
+relname	relpersistence
+ptp_q	t
+ptp_t	t
+ptp_t2	t
+ptp_v	t
+
+
+connection other
+query
+SELECT to_regclass('ptp_t') IS NULL AS not_there;
+----
+not_there
+t
+
+
+statement ok
+DROP TABLE ptp_t, pg_temp.ptp_t2;
+
+
+statement ok
+DROP VIEW ptp_v;
+
+
+statement ok
+DROP SEQUENCE ptp_q;
+
+
+# Behind other schemas pg_temp is looked at last, without being named first.
+statement ok
+SET search_path = ptp_s, pg_temp;
+
+
+statement ok
+CREATE TABLE ptp_t (stored INT);
+
+
+statement ok
+CREATE TEMP TABLE ptp_t (mine INT);
+
+
+query
+SELECT * FROM ptp_t;
+----
+stored
+
+
+query
+SELECT array_to_string(current_schemas(true), ',') LIKE 'pg_catalog,ptp_s,pg_temp%' AS last;
+----
+last
+t
+
+
+statement ok
+SET search_path = ptp_s;
+
+
+query
+SELECT * FROM ptp_t;
+----
+mine
+
+
+query
+SELECT array_to_string(current_schemas(true), ',') LIKE 'pg_temp%,pg_catalog,ptp_s' AS first, current_schemas(false) AS named;
+----
+first	named
+t	{ptp_s}
+
+
+statement ok
+RESET search_path;
+
+
+statement error cannot create temporary relation in non-temporary schema
+CREATE TEMP TABLE ptp_s.ptp_x (a INT);
+
+
+statement ok
+CREATE TEMP TABLE pg_temp.ptp_z (a INT);
+
+
+query
+SELECT relpersistence FROM pg_class WHERE relname = 'ptp_z';
+----
+relpersistence
+t
+
+
+statement ok
+SET search_path = nosuch;
+
+
+statement error no schema has been selected to create in
+CREATE TABLE ptp_n (a INT);
+
+
+query
+SELECT current_schema() IS NULL AS none;
+----
+none
+t
+
+
+statement ok
+SET search_path = nosuch, ptp_s;
+
+
+statement ok
+CREATE TABLE ptp_n (a INT);
+
+
+query
+SELECT relnamespace::regnamespace AS schema FROM pg_class WHERE relname = 'ptp_n';
+----
+schema
+ptp_s
+
+
+statement ok
+SET search_path = '';
+
+
+statement error no schema has been selected to create in
+CREATE TABLE ptp_e (a INT);
+
+
+statement error relation "ptp_n" does not exist
+SELECT count(*) FROM ptp_n;
+
+
+query
+SELECT abs(-1) AS builtin;
+----
+builtin
+1
+
+
+statement ok
+RESET search_path;
+
+
+# The path belongs to the session, a transaction gives it back when it fails.
+statement ok
+CREATE SCHEMA ptp_1;
+
+
+statement ok
+CREATE SCHEMA ptp_2;
+
+
+statement ok
+SET search_path = ptp_1;
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET SCHEMA 'ptp_2';
+
+
+query
+SELECT current_schema() AS schema;
+----
+schema
+ptp_2
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT current_schema() AS schema;
+----
+schema
+ptp_1
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET SCHEMA 'ptp_2';
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT current_schema() AS schema;
+----
+schema
+ptp_2
+
+
+statement ok
+SET search_path = ptp_1;
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET LOCAL search_path = ptp_2;
+
+
+query
+SELECT current_schema() AS schema, current_setting('search_path') AS path;
+----
+schema	path
+ptp_2	ptp_2
+
+
+statement ok
+COMMIT;
+
+
+query
+SHOW search_path;
+----
+search_path
+ptp_1
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET LOCAL search_path = ptp_2;
+
+
+statement ok
+SET search_path = public;
+
+
+statement ok
+COMMIT;
+
+
+query
+SHOW search_path;
+----
+search_path
+public
+
+
+statement ok
+RESET search_path;
+
+
+statement ok
+DROP SCHEMA ptp_s CASCADE;
+
+
+statement ok
+DROP SCHEMA ptp_1;
+
+
+statement ok
+DROP SCHEMA ptp_2;

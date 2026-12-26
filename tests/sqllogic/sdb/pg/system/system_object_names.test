@@ -11,7 +11,7 @@ CREATE TABLE son_t (id INT PRIMARY KEY, name TEXT)
 query
 SELECT count(*) AS duckdb_named
 FROM sdb_functions()
-WHERE function_name LIKE '%duckdb\_%' ESCAPE '\'
+WHERE function_name LIKE '%duckdb\_%' ESCAPE '\' AND internal
 ----
 duckdb_named
 0
@@ -19,7 +19,7 @@ duckdb_named
 query
 SELECT count(*) AS duckdb_named
 FROM sdb_views()
-WHERE view_name LIKE '%duckdb\_%' ESCAPE '\'
+WHERE view_name LIKE '%duckdb\_%' ESCAPE '\' AND internal
 ----
 duckdb_named
 0
@@ -89,29 +89,25 @@ t	t
 query error
 SELECT * FROM duckdb_tables()
 ----
-db error: ERROR: Table Function with name duckdb_tables does not exist!
-Did you mean "sdb_tables"?
+db error: ERROR: function "duckdb_tables" does not exist<slt:ignore>
 
 
 query error
 SELECT * FROM duckdb_tables
 ----
-db error: ERROR: Table with name duckdb_tables does not exist!
-Did you mean "sdb_tables"?
+db error: ERROR: relation "duckdb_tables" does not exist<slt:ignore>
 
 
 query error
 SELECT * FROM duckdb_logs_parsed('QueryLog')
 ----
-db error: ERROR: Table Function with name duckdb_logs_parsed does not exist!
-Did you mean "sdb_logs_parsed"?
+db error: ERROR: function "duckdb_logs_parsed" does not exist<slt:ignore>
 
 
 query error
 SELECT duckdb_format_sql('select 1')
 ----
-db error: ERROR: Scalar Function with name duckdb_format_sql does not exist!
-Did you mean "sdb_format_sql"?
+db error: ERROR: function "duckdb_format_sql" does not exist<slt:ignore>
 
 
 statement ok

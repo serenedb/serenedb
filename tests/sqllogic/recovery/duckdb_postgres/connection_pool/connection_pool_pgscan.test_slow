@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Test that the connection pool correctly limits the number of connections
@@ -11,14 +8,9 @@ ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admi
 statement ok
 CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
 
+# set the connection limit very low
 statement ok
-DETACH pg_admin_${__DATABASE__};
-
-statement ok
-SET pg_pool_max_connections=1000
-
-statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES);
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, MAX_CONNECTIONS 4);
 
 statement ok
 USE s
@@ -31,10 +23,6 @@ SET threads=1000
 statement ok
 SET pg_pages_per_task=1
 
-# set the connection limit very low
-statement ok
-SELECT * FROM postgres_configure_pool(catalog_name='s', max_connections=4)
-
 statement ok
 CREATE OR REPLACE TABLE connection_pool(i INTEGER);
 
@@ -46,21 +34,30 @@ INSERT INTO connection_pool FROM range(1000000)
 query
 SELECT COUNT(*) FROM connection_pool
 ----
+count
 1000000
 
-statement ok
-SELECT * FROM postgres_configure_pool(catalog_name='s', max_connections=1000)
+query
+FROM postgres_query('pg_admin_${__DATABASE__}', 'SELECT count(*) BETWEEN 1 AND 4 AS limited FROM pg_stat_activity WHERE datname = ''${__DATABASE__}''')
+----
+limited
+t
 
 statement ok
-SELECT * FROM postgres_configure_pool(catalog_name='s', max_connections=1)
-
-statement ok
-SELECT * FROM postgres_configure_pool(catalog_name='s', max_connections=4)
+ALTER SERVER s OPTIONS (SET max_connections '1')
 
 query
 SELECT COUNT(*) FROM connection_pool
 ----
+count
 1000000
+
+# the pool with the old limit is gone with its connections
+query ok retry 40 backoff 250ms
+FROM postgres_query('pg_admin_${__DATABASE__}', 'SELECT count(*) AS connections FROM pg_stat_activity WHERE datname = ''${__DATABASE__}''')
+----
+connections
+1
 
 statement ok
 RESET threads
@@ -71,68 +68,8 @@ USE ${__DATABASE__}
 statement ok
 DETACH s
 
-statement ok
-SET pg_pool_enable_thread_local_cache = FALSE
-
-statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES);
-
-statement ok
-USE s;
-
-query
-SELECT catalog_name, available_connections, thread_local_cache_enabled
-FROM postgres_configure_pool(catalog_name='s')
+query ok retry 40 backoff 250ms
+FROM postgres_query('pg_admin_${__DATABASE__}', 'SELECT count(*) AS connections FROM pg_stat_activity WHERE datname = ''${__DATABASE__}''')
 ----
-s	1	f
-
-statement ok
-RESET GLOBAL pg_pool_enable_thread_local_cache
-
-statement ok
-SELECT catalog_name, health_check_query
-FROM postgres_configure_pool(catalog_name='s', health_check_query='SELECT FAIL')
-
-query
-SELECT catalog_name, health_check_query
-FROM postgres_configure_pool(catalog_name='s')
-----
-s	SELECT FAIL
-
-statement ok
-CREATE OR REPLACE TABLE duckdb_connection_pool_test1(col1 INT)
-
-statement ok
-SELECT catalog_name, available_connections
-FROM postgres_configure_pool(catalog_name='s', enable_thread_local_cache=FALSE)
-
-query
-SELECT catalog_name, available_connections
-FROM postgres_configure_pool(catalog_name='s')
-----
-s	0
-
-statement ok
-SELECT catalog_name, health_check_query
-FROM postgres_configure_pool(catalog_name='s', health_check_query='SELECT 42')
-
-query
-SELECT catalog_name, health_check_query
-FROM postgres_configure_pool(catalog_name='s')
-----
-s	SELECT 42
-
-statement ok
-DROP TABLE duckdb_connection_pool_test1
-
-query
-SELECT catalog_name, available_connections
-FROM postgres_configure_pool(catalog_name='s')
-----
-s	1
-
-statement ok
-USE ${__DATABASE__}
-
-statement ok
-DETACH s
+connections
+0

@@ -51,9 +51,10 @@
 #include <limits>
 #include <vector>
 
-#include "app/embedded.h"
-#include "gtest_command.h"
+#include "app/embedded.hpp"
+#include "gtest_command.hpp"
 #include "index/doc_generator.hpp"
+#include "test_functions.hpp"
 #include "test_resources.hpp"
 #include "tests_config.hpp"
 #include "tests_shared.hpp"
@@ -104,6 +105,7 @@ uint32_t IterationTracker::gSIteration = (std::numeric_limits<uint32_t>::max)();
 
 const std::string kIresOutputPath("ires_output_path");
 const std::string kIresResourceDir("ires_resource_dir");
+constexpr std::string_view kTemporaryDir = "temporary";
 
 }  // namespace
 
@@ -225,6 +227,8 @@ int TestEnv::initialize(int argc, char* argv[],
   if (!prepare()) {
     return -1;
   }
+  irs::Runtime::Get().Config().SetOptionByName(
+    "temp_directory", duckdb::Value{(gResDir / kTemporaryDir).string()});
 
   ::testing::AddGlobalTestEnvironment(new IterationTracker());
   ::testing::InitGoogleTest(&gArgc, gArgv);
@@ -287,18 +291,19 @@ bool IsLoadTest(std::string_view file) {
 
 int RunIResearchTests(int argc, char* argv[], const char* command,
                       bool (*mine)(std::string_view file)) {
-  // SDB_* needs a Logger installed before it fires. irs::Runtime wires
-  // duckdb::LogManager into the shim during Initialize(). Tear it down
-  // before the command returns -- duckdb's BlockAllocator dtor reads a
-  // thread_local cache that libc destroys *before* static dtors, so any
-  // duckdb::DuckDB whose lifetime extends to the static-dtor phase trips
-  // heap-use-after-free.
+  // SDB_* needs a Logger installed before it fires, and irs::Runtime
+  // installs it. Tear it down before the command returns -- the
+  // BlockAllocator dtor reads a thread_local cache that libc destroys
+  // *before* static dtors, so a runtime whose lifetime extends to the
+  // static-dtor phase trips heap-use-after-free.
+  sdb::test::AddTestFunctions();
   sdb::app::StartEmbedded(true);
 
   auto args = sdb::test::CommandArgv(argc, argv, command);
   const int code =
     TestEnv::initialize(static_cast<int>(args.size()) - 1, args.data(), mine);
   tests::CloseEngineContext();
+  std::filesystem::remove_all(TestEnv::test_results_dir() / kTemporaryDir);
   if (code < 0) {
     sdb::app::StopEmbedded();
     return EXIT_FAILURE;

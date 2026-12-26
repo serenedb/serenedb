@@ -4,7 +4,7 @@ control comparemode duckdb
 # description: Test autoloading based on setting
 
 statement ok
-SET pg_pool_max_connections=0
+SET pg_pages_per_task=1
 
 statement ok
-RESET pg_pool_max_connections
+RESET pg_pages_per_task

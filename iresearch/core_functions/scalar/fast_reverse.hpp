@@ -25,7 +25,7 @@
 namespace duckdb {
 
 struct FastReverse {
-	static void Reverse(const char *input, idx_t size, char *output);
+  static void Reverse(const char* input, idx_t size, char* output);
 };
 
-} // namespace duckdb
+}  // namespace duckdb

@@ -1,0 +1,112 @@
+# DROP and ALTER name a routine as it is written. Without a list of arguments
+# only routines of the wanted kind count.
+statement ok
+CREATE SCHEMA raw_s;
+
+statement ok
+CREATE FUNCTION raw_s.f(x int) RETURNS int LANGUAGE sql AS 'SELECT x';
+
+statement ok
+CREATE FUNCTION raw_s.f(x text) RETURNS int LANGUAGE sql AS 'SELECT 1';
+
+statement ok
+CREATE PROCEDURE raw_s.p(x int) LANGUAGE sql AS 'SELECT 1';
+
+statement ok
+CREATE FUNCTION raw_s.both(x int) RETURNS int LANGUAGE sql AS 'SELECT x';
+
+statement ok
+CREATE PROCEDURE raw_s.both(x text) LANGUAGE sql AS 'SELECT 1';
+
+statement error
+DROP FUNCTION raw_s.f;
+----
+db error: ERROR: function name "raw_s.f" is not unique
+HINT: Specify the argument list to select the function unambiguously.
+
+
+statement error
+DROP FUNCTION raw_s.f(int, text);
+----
+db error: ERROR: function raw_s.f(integer, text) does not exist
+
+
+statement error
+DROP FUNCTION raw_s.nosuch;
+----
+db error: ERROR: could not find a function named "raw_s.nosuch"
+
+
+statement error
+DROP FUNCTION raw_s.nosuch(int);
+----
+db error: ERROR: function raw_s.nosuch(integer) does not exist
+
+
+statement error
+DROP PROCEDURE raw_s.f(int);
+----
+db error: ERROR: raw_s.f(integer) is not a procedure
+
+
+statement error
+DROP PROCEDURE raw_s.f;
+----
+db error: ERROR: could not find a procedure named "raw_s.f"
+
+
+statement error
+DROP FUNCTION raw_s.p(int);
+----
+db error: ERROR: raw_s.p(integer) is not a function
+
+
+statement error
+DROP FUNCTION raw_s.p;
+----
+db error: ERROR: could not find a function named "raw_s.p"
+
+
+statement error
+ALTER PROCEDURE raw_s.f(text) RENAME TO g;
+----
+db error: ERROR: raw_s.f(text) is not a procedure
+
+
+statement error
+ALTER FUNCTION raw_s.f RENAME TO g;
+----
+db error: ERROR: function name "raw_s.f" is not unique
+HINT: Specify the argument list to select the function unambiguously.
+
+
+statement ok
+DROP FUNCTION IF EXISTS raw_s.nosuch;
+
+statement error
+DROP ROUTINE raw_s.both;
+----
+db error: ERROR: routine name "raw_s.both" is not unique
+HINT: Specify the argument list to select the routine unambiguously.
+
+
+statement ok
+DROP FUNCTION raw_s.both;
+
+query
+SELECT prokind FROM pg_proc WHERE proname = 'both';
+----
+prokind
+p
+
+statement ok
+DROP PROCEDURE raw_s.both;
+
+statement ok
+DROP FUNCTION raw_s.f(int), raw_s.f(text);
+
+statement ok
+DROP PROCEDURE raw_s.p;
+
+statement ok
+DROP SCHEMA raw_s;

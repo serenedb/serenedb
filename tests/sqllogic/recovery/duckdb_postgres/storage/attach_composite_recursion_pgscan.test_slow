@@ -5,11 +5,8 @@ control substitution on
 
 # description: Composite type referencing another composite with HIGHER oid
 
-# Reproduces the self-deadlock when LoadEntries on PostgresTypeSet hits a
-# composite row whose field references a not-yet-loaded composite, and
-# GetEntry's SupportReload path tries to re-acquire load_lock on the same
-# thread. Without the loader_state==self short-circuit in GetEntry the
-# bulk load deadlocks.
+# Reading all types meets a field whose own type hasn't been read yet, and must
+# not wait for itself.
 
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
@@ -40,8 +37,7 @@ CALL postgres_execute('s', 'CREATE TYPE forward_inner AS (b TEXT)')
 statement ok
 CALL postgres_execute('s', 'ALTER TYPE forward_outer ADD ATTRIBUTE inner_field forward_inner')
 
-# Detach and re-attach to force a fresh LoadEntries that exercises the
-# forward-reference path.
+# Detach and attach again, so that all types are read anew.
 statement ok
 DETACH s
 

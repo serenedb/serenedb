@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/file_manifest.h"
+#include "connector/file_manifest.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -100,26 +100,29 @@ std::vector<duckdb::OpenFileInfo> ListSourceFiles(
   return files;
 }
 
-search::FileManifest CaptureManifest(duckdb::ClientContext& context,
-                                     duckdb::MultiFileBindData& bind) {
-  auto files = ListSourceFiles(*bind.file_list);
-  search::FileManifest manifest;
-  manifest.entries.reserve(files.size());
-  auto* iceberg_list =
-    dynamic_cast<duckdb::IcebergMultiFileList*>(bind.file_list.get());
-  if (iceberg_list) {
-    if (const auto& info = iceberg_list->GetScanPlanner().GetSnapshot();
-        info.snapshot) {
-      manifest.version = info.snapshot->snapshot_id.value_or(0);
-    }
+int64_t SnapshotOf(const duckdb::MultiFileList& list) {
+  const auto* iceberg =
+    dynamic_cast<const duckdb::IcebergMultiFileList*>(&list);
+  if (!iceberg) {
+    return 0;
   }
-  for (size_t i = 0; i < files.size(); ++i) {
-    auto& entry = manifest.entries[i];
+  const auto& snapshot = iceberg->GetScanPlanner().GetSnapshot().snapshot;
+  return snapshot ? snapshot->snapshot_id.value_or(0) : 0;
+}
+
+std::shared_ptr<const search::FileManifest> CaptureManifest(
+  duckdb::ClientContext& context, const duckdb::MultiFileList& list) {
+  auto files = ListSourceFiles(list);
+  auto manifest = std::make_shared<search::FileManifest>();
+  manifest->version = SnapshotOf(list);
+  manifest->entries.reserve(files.size());
+  for (size_t i = 0; i != files.size(); ++i) {
+    auto& entry = manifest->entries[i];
     entry.file_id = i;
-    entry.path = files[i].path;
-    if (!iceberg_list) {
+    if (manifest->version == 0) {
       FillFileIdentity(context, files[i], entry);
     }
+    entry.path = std::move(files[i].path);
   }
   return manifest;
 }

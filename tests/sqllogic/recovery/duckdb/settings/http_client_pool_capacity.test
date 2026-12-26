@@ -20,12 +20,15 @@ t
 
 endloop
 
-foreach capacity 0 -1 NULL
+foreach capacity 0 -1
 
 statement error positive integer
 SET http_client_pool_capacity = ${capacity}
 
 endloop
+
+statement error http_client_pool_capacity setting cannot be NULL
+SET http_client_pool_capacity = NULL
 
 statement ok
 SET GLOBAL async_threads = 0

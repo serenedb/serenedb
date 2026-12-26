@@ -277,7 +277,7 @@ class FamilyIndex {
  protected:
   void Open() { _reader = _dir.Read(); }
 
-  IndexDir _dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  IndexDir _dir{TestEnv::MemoryRoot()};
 
  private:
   irs::doc_id_t End(size_t segment) const {

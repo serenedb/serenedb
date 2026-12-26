@@ -181,9 +181,13 @@ class Certificate final : public cloud::TokenSource {
         path);
     }
     const auto size = i2d_X509(certificate.get(), nullptr);
-    std::string der(static_cast<size_t>(size), '\0');
-    auto* out = reinterpret_cast<unsigned char*>(der.data());
-    i2d_X509(certificate.get(), &out);
+    std::string der;
+    der.resize_and_overwrite(
+      static_cast<size_t>(size), [&](char* data, size_t n) {
+        auto* out = reinterpret_cast<unsigned char*>(data);
+        i2d_X509(certificate.get(), &out);
+        return n;
+      });
     Sha1 hash;
     hash.Update(der);
     _thumbprint = absl::WebSafeBase64Escape(AsChars(hash.Finish()));

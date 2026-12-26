@@ -71,13 +71,13 @@ untyped
 statement error
 DROP MACRO named(unknown[]);
 ----
-<REGEX>:.*Type with name unknown does not exist.*
+db error: ERROR: type "unknown" does not exist<slt:ignore>
 
 
 statement error
 DROP MACRO named(unknown(3));
 ----
-<REGEX>:.*Type with name unknown does not exist.*
+db error: ERROR: type "unknown" does not exist<slt:ignore>
 
 
 # a list of table macros, with and without a signature
@@ -93,7 +93,7 @@ DROP MACRO TABLE rows_a, rows_b(ANY);
 statement error
 DROP MACRO TABLE rows_a, rows_b(ANY);
 ----
-db error: ERROR: could not find a function named "rows_a"
+db error: ERROR: could not find a macro named "rows_a"
 
 
 query
@@ -108,4 +108,4 @@ DROP MACRO TABLE IF EXISTS rows_a, rows_b(ANY), rows_b(INTEGER);
 statement error
 DROP MACRO TABLE rows_b(INTEGER);
 ----
-db error: ERROR: function rows_b(INTEGER) does not exist
+db error: ERROR: macro rows_b(integer) does not exist

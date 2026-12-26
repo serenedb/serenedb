@@ -100,7 +100,7 @@ sql	<REGEX>:.*ORDER BY r[0-9]+[.]c1 ASC NULLS LAST, r[0-9]+[.]c0 ASC NULLS LAST$
 query
 EXPLAIN (SQL) SELECT k,count(*) FROM (SELECT NULL k FROM composition_input) q GROUP BY k;
 ----
-sql	<REGEX>:^SELECT CAST[(]NULL AS VARCHAR[)] AS k, .*GROUP BY NULL$
+sql	<REGEX>:^SELECT CAST[(]NULL AS varchar[)] AS k, .*GROUP BY NULL$
 
 # Ordering must retain the reference: ORDER BY NULL can be rejected by the binder.
 # serened sends an untyped NULL to a client as text, as PostgreSQL does, so a cast to VARCHAR wraps the ordered query

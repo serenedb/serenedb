@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "server/utils/stack_trace.h"
+#include "server/utils/stack_trace.hpp"
 
 #ifdef __linux__
 

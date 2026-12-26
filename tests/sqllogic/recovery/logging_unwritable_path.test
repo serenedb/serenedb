@@ -1,0 +1,63 @@
+control substitution on
+
+# A regular file stands where the log's directory would be, so the log cannot be written
+statement ok
+COPY (SELECT 1) TO '${__TEST_DIR__}/log_blocker' (FORMAT csv);
+
+
+statement ok
+CREATE TABLE logged (a INT);
+
+
+statement ok
+CALL enable_logging('QueryLog', storage => 'memory');
+
+
+statement error
+CALL enable_logging('QueryLog', storage_path => '${__TEST_DIR__}/log_blocker/log.csv');
+----
+db error: ERROR: Failed to create directory "<slt:ignore>/log_blocker": File exists
+
+
+statement ok
+INSERT INTO logged VALUES (1);
+
+
+statement ok
+INSERT INTO logged VALUES (2);
+
+
+# A directory path writes the entries and their contexts to files of their own
+statement error
+CALL enable_logging('QueryLog', storage_path => '${__TEST_DIR__}/log_blocker/logs');
+----
+db error: ERROR: Failed to create directory "<slt:ignore>/log_blocker": File exists
+
+
+statement ok
+INSERT INTO logged VALUES (3);
+
+
+# The log stays where it was
+query
+SELECT message FROM sdb_logs WHERE message LIKE 'INSERT INTO logged%' ORDER BY timestamp;
+----
+message
+INSERT INTO logged VALUES (1);
+INSERT INTO logged VALUES (2);
+INSERT INTO logged VALUES (3);
+
+
+statement ok
+CALL disable_logging();
+
+
+statement ok
+INSERT INTO logged VALUES (4);
+
+
+query
+SELECT count(*) AS n FROM logged;
+----
+n
+4

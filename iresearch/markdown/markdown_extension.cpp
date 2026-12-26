@@ -1,38 +1,31 @@
-#include "iresearch/duckdb.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/function/scalar_function.hpp"
-#include "iresearch/function/copy_function.hpp"
-#include "iresearch/main/config.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2024-2026 Teague Sterling
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/markdown/LICENSE
+///
+/// Copyright holder is Teague Sterling
+////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/markdown/markdown_extension.hpp"
-#include "iresearch/markdown/markdown_reader.hpp"
-#include "iresearch/markdown/markdown_types.hpp"
-#include "iresearch/markdown/markdown_scalar_functions.hpp"
-#include "iresearch/markdown/markdown_extraction_functions.hpp"
-#include "iresearch/markdown/md_block_functions.hpp"
 #include "iresearch/main/builtins.hpp"
+#include "iresearch/markdown/markdown_copy.hpp"
+#include "iresearch/markdown/markdown_extraction_functions.hpp"
+#include "iresearch/markdown/markdown_reader.hpp"
+#include "iresearch/markdown/markdown_scalar_functions.hpp"
+#include "iresearch/markdown/markdown_types.hpp"
+#include "iresearch/markdown/md_block_functions.hpp"
 
 namespace duckdb {
 
-void RegisterMarkdown(BuiltinFunctions &loader) {
-	// Register Markdown reader
-	MarkdownReader::RegisterFunction(loader);
-
-	// Register Markdown functions
-	MarkdownFunctions::Register(loader);
-
-	// Register Markdown extraction functions
-	MarkdownExtractionFunctions::Register(loader);
-
-	// Register md_block conversion functions
-	MdBlockFunctions::Register(loader);
-
-	// Register Markdown types
-	MarkdownTypes::Register(loader);
-
-	// Register Markdown copy functions
-	RegisterMarkdownCopyFunctions(loader);
+void RegisterMarkdown(BuiltinFunctions& loader) {
+  MarkdownReader::RegisterFunction(loader);
+  MarkdownFunctions::Register(loader);
+  MarkdownExtractionFunctions::Register(loader);
+  MdBlockFunctions::Register(loader);
+  MarkdownTypes::Register(loader);
+  MarkdownCopyFunction::Register(loader);
 }
 
-} // namespace duckdb
+}  // namespace duckdb

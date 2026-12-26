@@ -124,10 +124,10 @@ A connection pool keeps connections to the server open and hands them to its cli
 
 - **Connections:** the server accepts any number of connections by default. `--max_connections`, or `max_connections=` on one endpoint, caps them, and a connection over the cap fails with `too many connections` (SQLSTATE `53300`). Keep the pool's size under the cap.
 - **Idle connections:** the server does not close a connection for being idle.
-- **A reset:** [`DISCARD ALL`](../reference/sql/statements/discard.md) returns a session to the state it started in. It drops the session's prepared statements and temporary tables, and resets the settings the session changed. A pool runs it before it hands a connection to the next client. It cannot run inside a transaction block.
+- **A reset:** [`DISCARD ALL`](../reference/sql/statements/discard.md) returns a session to the state it started in. It drops the session's prepared statements, temporary tables and temporary secrets, and resets the settings the session changed. A pool runs it before it hands a connection to the next client. It cannot run inside a transaction block.
 - **Cancellation:** the server cancels a running statement on a cancel request, which `psql` sends on Ctrl+C. The statement fails with `canceling statement due to user request`. A pool between the client and the server has to pass such requests on.
 
-A pool that gives a client a connection for one transaction at a time shares the session among its clients. Settings changed with `SET`, prepared statements and temporary tables then stay with the connection for the next client. `SET LOCAL` changes a setting only until the transaction ends.
+A pool that gives a client a connection for one transaction at a time shares the session among its clients. Settings changed with `SET`, prepared statements, temporary tables and temporary secrets then stay with the connection for the next client. `SET LOCAL` changes a setting only until the transaction ends.
 
 [Best practices for using connections](../analytics/performance/index.md#best-practices-for-using-connections) tells when more connections help.
 

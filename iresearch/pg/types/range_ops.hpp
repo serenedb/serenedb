@@ -71,8 +71,8 @@ using Multirange = std::vector<Range<T>>;
 
 struct Int4Range {
   using Element = int32_t;
-  static constexpr std::string_view kName = kInt4rangeAlias;
-  static constexpr std::string_view kMultirangeName = kInt4multirangeAlias;
+  static constexpr std::string_view kName = "int4range";
+  static constexpr std::string_view kMultirangeName = "int4multirange";
   static constexpr bool kDiscrete = true;
   static duckdb::LogicalType Type() { return INT4RANGE(); }
   static duckdb::LogicalType MultirangeType() { return INT4MULTIRANGE(); }
@@ -88,8 +88,8 @@ struct Int4Range {
 
 struct Int8Range {
   using Element = int64_t;
-  static constexpr std::string_view kName = kInt8rangeAlias;
-  static constexpr std::string_view kMultirangeName = kInt8multirangeAlias;
+  static constexpr std::string_view kName = "int8range";
+  static constexpr std::string_view kMultirangeName = "int8multirange";
   static constexpr bool kDiscrete = true;
   static duckdb::LogicalType Type() { return INT8RANGE(); }
   static duckdb::LogicalType MultirangeType() { return INT8MULTIRANGE(); }
@@ -105,8 +105,8 @@ struct Int8Range {
 
 struct NumRange {
   using Element = int64_t;
-  static constexpr std::string_view kName = kNumrangeAlias;
-  static constexpr std::string_view kMultirangeName = kNummultirangeAlias;
+  static constexpr std::string_view kName = "numrange";
+  static constexpr std::string_view kMultirangeName = "nummultirange";
   static constexpr bool kDiscrete = false;
   static duckdb::LogicalType Type() { return NUMRANGE(); }
   static duckdb::LogicalType MultirangeType() { return NUMMULTIRANGE(); }
@@ -114,8 +114,8 @@ struct NumRange {
 
 struct DateRange {
   using Element = duckdb::date_t;
-  static constexpr std::string_view kName = kDaterangeAlias;
-  static constexpr std::string_view kMultirangeName = kDatemultirangeAlias;
+  static constexpr std::string_view kName = "daterange";
+  static constexpr std::string_view kMultirangeName = "datemultirange";
   static constexpr bool kDiscrete = true;
   static duckdb::LogicalType Type() { return DATERANGE(); }
   static duckdb::LogicalType MultirangeType() { return DATEMULTIRANGE(); }
@@ -131,8 +131,8 @@ struct DateRange {
 
 struct TsRange {
   using Element = duckdb::timestamp_t;
-  static constexpr std::string_view kName = kTsrangeAlias;
-  static constexpr std::string_view kMultirangeName = kTsmultirangeAlias;
+  static constexpr std::string_view kName = "tsrange";
+  static constexpr std::string_view kMultirangeName = "tsmultirange";
   static constexpr bool kDiscrete = false;
   static duckdb::LogicalType Type() { return TSRANGE(); }
   static duckdb::LogicalType MultirangeType() { return TSMULTIRANGE(); }
@@ -140,8 +140,8 @@ struct TsRange {
 
 struct TstzRange {
   using Element = duckdb::timestamp_tz_t;
-  static constexpr std::string_view kName = kTstzrangeAlias;
-  static constexpr std::string_view kMultirangeName = kTstzmultirangeAlias;
+  static constexpr std::string_view kName = "tstzrange";
+  static constexpr std::string_view kMultirangeName = "tstzmultirange";
   static constexpr bool kDiscrete = false;
   static duckdb::LogicalType Type() { return TSTZRANGE(); }
   static duckdb::LogicalType MultirangeType() { return TSTZMULTIRANGE(); }

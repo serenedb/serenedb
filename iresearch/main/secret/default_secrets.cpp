@@ -1,117 +1,86 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/main/secret/default_secrets.hpp"
-#include "iresearch/main/secret/secret_manager.hpp"
 
 #include <absl/strings/ascii.h>
 
+#include <cstdlib>
+#include <memory>
+#include <string_view>
+#include <utility>
+
+#include "catalog/secret.hpp"
+#include "iresearch/main/secret/secret.hpp"
+
 namespace duckdb {
+namespace {
 
-std::vector<SecretType> CreateHTTPSecretFunctions::GetDefaultSecretTypes() {
-	std::vector<SecretType> result;
+constexpr const char* kProxyOptions[] = {
+  "http_proxy",
+  "http_proxy_password",
+  "http_proxy_username",
+};
 
-	// HTTP secret
-	SecretType secret_type;
-	secret_type.name = "http";
-	secret_type.deserializer = KeyValueSecret::Deserialize<KeyValueSecret>;
-	secret_type.default_provider = "config";
-	result.push_back(std::move(secret_type));
-
-	return result;
+const char* FromEnvironment(const char* name) {
+  const auto* value = std::getenv(name);
+  return value ? value : std::getenv(absl::AsciiStrToUpper(name).c_str());
 }
 
-//! Get the default secret functions
-std::vector<CreateSecretFunction> CreateHTTPSecretFunctions::GetDefaultSecretFunctions() {
-	std::vector<CreateSecretFunction> result;
-
-	// HTTP secret CONFIG provider
-	CreateSecretFunction http_config_fun;
-	http_config_fun.secret_type = "http";
-	http_config_fun.provider = "config";
-	http_config_fun.function = CreateHTTPSecretFromConfig;
-
-	http_config_fun.named_parameters["verify_ssl"] = LogicalType::BOOLEAN;
-	http_config_fun.named_parameters["http_proxy"] = LogicalType::VARCHAR;
-	http_config_fun.named_parameters["http_proxy_password"] = LogicalType::VARCHAR;
-	http_config_fun.named_parameters["http_proxy_username"] = LogicalType::VARCHAR;
-
-	http_config_fun.named_parameters["extra_http_headers"] =
-	    LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR);
-	http_config_fun.named_parameters["bearer_token"] = LogicalType::VARCHAR;
-	result.push_back(std::move(http_config_fun));
-
-	// HTTP secret ENV provider
-	CreateSecretFunction http_env_fun;
-	http_env_fun.secret_type = "http";
-	http_env_fun.provider = "env";
-	http_env_fun.function = CreateHTTPSecretFromEnv;
-
-	http_env_fun.named_parameters["verify_ssl"] = LogicalType::BOOLEAN;
-	http_env_fun.named_parameters["http_proxy"] = LogicalType::VARCHAR;
-	http_env_fun.named_parameters["http_proxy_password"] = LogicalType::VARCHAR;
-	http_env_fun.named_parameters["http_proxy_username"] = LogicalType::VARCHAR;
-
-	http_env_fun.named_parameters["extra_http_headers"] = LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR);
-	http_env_fun.named_parameters["bearer_token"] = LogicalType::VARCHAR;
-	result.push_back(std::move(http_env_fun));
-
-	return result;
+template<bool Environment>
+std::unique_ptr<KeyValueSecret> Create(ClientContext& context,
+                                       CreateSecretInput& input) {
+  auto secret = std::make_unique<KeyValueSecret>(input.scope, input.type,
+                                                 input.provider, input.name);
+  for (const auto* option : kProxyOptions) {
+    if constexpr (Environment) {
+      if (const auto* value = FromEnvironment(option)) {
+        secret->secret_map[option] = Value{value};
+      }
+    }
+    secret->TrySetValue(option, input);
+  }
+  for (const auto* option :
+       {"verify_ssl", "extra_http_headers", "bearer_token"}) {
+    secret->TrySetValue(option, input);
+  }
+  secret->redact_keys = {"http_proxy_password", "bearer_token"};
+  return secret;
 }
 
-static const char *TryGetEnv(const char *name) {
-	const char *res = std::getenv(name);
-	if (res) {
-		return res;
-	}
-	return std::getenv(absl::AsciiStrToUpper(name).c_str());
+}  // namespace
+
+void RegisterHttpSecrets(BuiltinFunctions& loader) {
+  named_parameter_type_map_t parameters{
+    {"verify_ssl", LogicalType::BOOLEAN},
+    {"extra_http_headers",
+     LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR)},
+    {"bearer_token", LogicalType::VARCHAR},
+  };
+  for (const auto* option : kProxyOptions) {
+    parameters.emplace(option, LogicalType::VARCHAR);
+  }
+  auto type = std::make_shared<sdb::catalog::SecretTypeDefinition>();
+  type->providers.emplace_back("config", &Create<false>, parameters);
+  type->providers.emplace_back("env", &Create<true>, std::move(parameters));
+  loader.Add(sdb::catalog::Kind::SecretType, "http", std::move(type));
 }
 
-std::unique_ptr<BaseSecret> CreateHTTPSecretFunctions::CreateHTTPSecretFromEnv(ClientContext &context,
-                                                                          CreateSecretInput &input) {
-	auto secret = std::make_unique<KeyValueSecret>(input.scope, input.type, input.provider, input.name);
-
-	auto http_proxy = TryGetEnv("http_proxy");
-	if (http_proxy) {
-		secret->secret_map["http_proxy"] = Value(http_proxy);
-	}
-	auto http_proxy_password = TryGetEnv("http_proxy_password");
-	if (http_proxy_password) {
-		secret->secret_map["http_proxy_password"] = Value(http_proxy_password);
-	}
-	auto http_proxy_username = TryGetEnv("http_proxy_username");
-	if (http_proxy_username) {
-		secret->secret_map["http_proxy_username"] = Value(http_proxy_username);
-	}
-
-	// Allow overwrites
-	secret->TrySetValue("verify_ssl", input);
-	secret->TrySetValue("http_proxy", input);
-	secret->TrySetValue("http_proxy_password", input);
-	secret->TrySetValue("http_proxy_username", input);
-
-	secret->TrySetValue("extra_http_headers", input);
-	secret->TrySetValue("bearer_token", input);
-
-	//! Set redact keys
-	secret->redact_keys = {"http_proxy_password", "bearer_token"};
-
-	return std::move(secret);
-}
-
-std::unique_ptr<BaseSecret> CreateHTTPSecretFunctions::CreateHTTPSecretFromConfig(ClientContext &context,
-                                                                             CreateSecretInput &input) {
-	auto secret = std::make_unique<KeyValueSecret>(input.scope, input.type, input.provider, input.name);
-
-	secret->TrySetValue("verify_ssl", input);
-	secret->TrySetValue("http_proxy", input);
-	secret->TrySetValue("http_proxy_password", input);
-	secret->TrySetValue("http_proxy_username", input);
-
-	secret->TrySetValue("extra_http_headers", input);
-	secret->TrySetValue("bearer_token", input);
-
-	//! Set redact keys
-	secret->redact_keys = {"http_proxy_password", "bearer_token"};
-
-	return std::move(secret);
-}
-
-} // namespace duckdb
+}  // namespace duckdb

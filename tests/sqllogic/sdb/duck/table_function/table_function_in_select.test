@@ -1,12 +1,12 @@
 show-column-names false
 control comparemode duckdb
 
-# description: A table function in a select list returns its first column, and its rows when expanded or read by field; a table macro its rows
+# description: A table function or table macro in a select list returns its rows as records, or as values when it has one column
 
 query
-SELECT count(*) FROM (SELECT sdb_keywords() AS k) WHERE k = 'select'
+SELECT k FROM (SELECT sdb_keywords() AS k) WHERE (k).keyword_name = 'select'
 ----
-1
+(select,reserved)
 
 query
 SELECT * FROM (SELECT (sdb_keywords()).keyword_name AS n, (sdb_keywords()).keyword_category AS c) WHERE n = 'select'
@@ -26,3 +26,26 @@ SELECT (pairs(2)).i, (pairs(2)).j
 ----
 0	0
 1	10
+
+query rowsort
+SELECT pairs(2)
+----
+(0,0)
+(1,10)
+
+statement ok
+CREATE MACRO ones(n) AS TABLE SELECT i FROM range(n) t(i)
+
+query rowsort
+SELECT ones(2) + 1
+----
+1
+2
+
+# the row of a table macro in FROM is a record also when it has one column
+
+query rowsort
+SELECT o FROM ones(2) AS o
+----
+(0)
+(1)

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/otel.h"
+#include "connector/functions/otel.hpp"
 
 #include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
@@ -27,30 +27,32 @@
 #include <array>
 #include <atomic>
 #include <compare>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry_retriever.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/vector/list_vector.hpp>
 #include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/main/database_manager.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <optional>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
-#include "connector/common.h"
-#include "otel/mapper.h"
-#include "otel/protobuf.h"
-#include "otel/protojson.h"
-#include "otel/schema_sql.h"
-#include "pg/connection_context.h"
+#include "catalog/definition.hpp"
+#include "catalog/lookup.hpp"
+#include "catalog/relation.hpp"
+#include "connector/common.hpp"
+#include "otel/mapper.hpp"
+#include "otel/protobuf.hpp"
+#include "otel/protojson.hpp"
+#include "otel/schema_sql.hpp"
+#include "pg/connection_context.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -67,31 +69,27 @@ void BindTarget(duckdb::ClientContext& context,
                 TargetColumns& data,
                 std::vector<duckdb::LogicalType>& return_types,
                 std::vector<duckdb::Identifier>& names) {
-  const duckdb::EntryLookupInfo lookup{
-    duckdb::CatalogType::TABLE_ENTRY,
-    duckdb::QualifiedName{duckdb::DatabaseManager::GetDefaultDatabase(context),
-                          duckdb::Identifier{schema_name},
-                          duckdb::Identifier{table_name}}};
-  duckdb::CatalogEntryRetriever own{context};
-  auto table = (binder ? binder->EntryRetriever() : own)
-                 .GetEntry(duckdb::AclMode::NoRights, lookup,
-                           duckdb::OnEntryNotFound::RETURN_NULL);
-  if (!table || table->type != duckdb::CatalogType::TABLE_ENTRY) {
+  duckdb::QualifiedName name{duckdb::Identifier{table_name}};
+  name.schema = duckdb::Identifier{schema_name};
+  const auto found =
+    (binder ? binder->GetLookup() : catalog::SessionLookup(context))
+      .FindRelation({.name = name});
+  const auto* table =
+    found ? std::get_if<catalog::LocalRelation>(&*found) : nullptr;
+  if (!table || table->object->header.kind != catalog::Kind::Table) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
                     ERR_MSG("relation \"", schema_name, ".", table_name,
                             "\" does not exist; create the OpenTelemetry "
                             "schema first"));
   }
-  const auto& columns = table->Cast<duckdb::TableCatalogEntry>().GetColumns();
-  irs::containers::ReserveMore(return_types, columns.LogicalColumnCount());
-  irs::containers::ReserveMore(names, columns.LogicalColumnCount());
-  irs::containers::ReserveMore(data.columns, columns.LogicalColumnCount());
-  size_t index = 0;
-  for (const auto& column : columns.Logical()) {
-    return_types.push_back(column.Type());
-    names.emplace_back(column.Name().GetIdentifierName());
-    data.columns.emplace(column.Name().GetIdentifierName(), index);
-    ++index;
+  const auto& columns = table->object->As<catalog::TableDefinition>().columns;
+  irs::containers::ReserveMore(return_types, columns.size());
+  irs::containers::ReserveMore(names, columns.size());
+  irs::containers::ReserveMore(data.columns, columns.size());
+  for (size_t i = 0; i != columns.size(); ++i) {
+    return_types.push_back(columns[i].type);
+    names.emplace_back(columns[i].name);
+    data.columns.emplace(columns[i].name, i);
   }
 }
 
@@ -909,7 +907,7 @@ struct SourceState final : duckdb::GlobalTableFunctionState {
     duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
     using Request = const typename Source::Request;
     auto state = std::make_unique<SourceState>();
-    const auto& data = input.bind_data->Cast<SourceBindData>();
+    const auto& data = irs::utils::downCast<SourceBindData>(*input.bind_data);
     const auto* request =
       data.request != nullptr
         ? static_cast<Request*>(data.request)
@@ -954,9 +952,10 @@ std::unique_ptr<duckdb::FunctionData> SourceBind(
 template<typename Source>
 void SourceExecute(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
                    duckdb::DataChunk& output) {
-  const auto& data = input.bind_data->Cast<SourceBindData>();
-  auto& state = input.global_state->Cast<SourceState<Source>>();
-  auto& local = input.local_state->Cast<SourceLocalState<Source>>();
+  const auto& data = irs::utils::downCast<SourceBindData>(*input.bind_data);
+  auto& state = irs::utils::downCast<SourceState<Source>>(*input.global_state);
+  auto& local =
+    irs::utils::downCast<SourceLocalState<Source>>(*input.local_state);
   PrepareChunk(output);
   Out out{output, data};
   duckdb::idx_t row = 0;
@@ -1033,9 +1032,7 @@ std::unique_ptr<duckdb::FunctionData> ParseBind(
 
 }  // namespace
 
-void RegisterOtelFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::BuiltinFunctions loader{db};
-
+void RegisterOtelFunctions(duckdb::BuiltinFunctions& loader) {
   const auto add = [&]<typename Source>(const char* name) {
     for (auto arguments :
          {std::vector<duckdb::LogicalType>{duckdb::LogicalType::VARCHAR},

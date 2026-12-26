@@ -6,17 +6,17 @@ control comparemode duckdb
 statement ok
 CREATE DATABASE new_database;
 
-# new_database.s1.xxx is now a nested schema (xxx inside parent schema s1) - s1 does not exist yet
+# serened has no schemas in schemas, as PostgreSQL
 statement error
 CREATE SCHEMA new_database.s1.xxx;
 ----
-<REGEX>:.*"s1" is not a catalog or schema.*
+db error: ERROR: improper qualified name (too many dotted names): new_database.s1.xxx
 
 
 statement error
 CREATE SCHEMA IF NOT EXISTS new_database.s1.xxx;
 ----
-<REGEX>:.*"s1" is not a catalog or schema.*
+db error: ERROR: improper qualified name (too many dotted names): new_database.s1.xxx
 
 
 statement ok

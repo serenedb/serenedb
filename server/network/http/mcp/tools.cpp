@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/mcp/tools.h"
+#include "network/http/mcp/tools.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -33,10 +33,8 @@
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/connection.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/main/query_result.hpp>
 #include <iresearch/parser/sql_statement.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <optional>
 #include <string>
@@ -45,10 +43,10 @@
 #include <vector>
 #include <yaclib/lazy/make.hpp>
 
-#include "connector/functions/markdown_render.h"
-#include "docs/docs_search.h"
-#include "network/http/common.h"
-#include "network/http/result_texts.h"
+#include "connector/functions/markdown_render.hpp"
+#include "docs/docs_search.hpp"
+#include "network/http/common.hpp"
+#include "network/http/result_texts.hpp"
 
 namespace sdb::network::http::mcp {
 namespace {
@@ -110,8 +108,7 @@ yaclib::Task<ToolResult> ReadDoc(RequestContext& ctx, const ToolArgs& args) {
   if (!args.path || args.path->empty()) {
     co_return Error("read_doc: path is required");
   }
-  auto& db = irs::Runtime::Get().Db();
-  const auto resolved = docs::ResolveLink(db, *args.path);
+  const auto resolved = docs::ResolveLink(*args.path);
   if (!resolved) {
     co_return Error(absl::StrCat("No documentation at path: ", *args.path,
                                  ". Use list_docs or search_docs to find "
@@ -145,7 +142,7 @@ yaclib::Task<ToolResult> ReadDoc(RequestContext& ctx, const ToolArgs& args) {
     content.resize(cut == std::string::npos ? kMaxDocChars : cut);
     absl::StrAppend(&content, "\n\n(Cut at ", content.size(), " of ", total,
                     " characters. Read one of its sections instead:");
-    for (const auto& child : docs::Children(db, path)) {
+    for (const auto& child : docs::Children(path)) {
       absl::StrAppend(&content, "\n", child.path, " - ", child.title);
     }
     content.push_back(')');
@@ -447,7 +444,7 @@ yaclib::Task<ToolResult> CheckSql(RequestContext& ctx, const ToolArgs& args) {
   try {
     auto& connection = ctx.Connection();
     context = connection.context.get();
-    statements = connection.ExtractStatements(sql, nullptr, false);
+    statements = connection.ExtractStatements(sql);
   } catch (const std::exception& e) {
     invalid.emplace(e);
   }

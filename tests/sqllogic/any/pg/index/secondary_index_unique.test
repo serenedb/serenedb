@@ -1295,7 +1295,7 @@ query
 EXPLAIN (FORMAT compact) SELECT pid, tag FROM babsky_uniq_in WHERE code IN (100, 300);
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Table: babsky_uniq_in; Projections: pid, tag
+IRESEARCH_SCAN (est=2) Table: babsky_uniq_in; Projections: pid, tag
   Index Filter:
     Or
       Terms {Field: code(numeric); Values: 100, 300}

@@ -19,7 +19,8 @@ USE db2;
 statement error
 COPY FROM DATABASE db1 TO db2;
 ----
-db error: ERROR: CHECK constraint failed on table "source_only" with expression CHECK((current_database() = 'db1'))
+db error: ERROR: new row for relation "source_only" violates check constraint "source_only_check"
+DETAIL: Failing row contains (1).
 
 
 query

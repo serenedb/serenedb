@@ -16,8 +16,8 @@ db error: ERROR: duplicate key value violates unique constraint "t_pkey"
 DETAIL: Key (b)=(42) already exists.
 
 
-# serened words this error as DuckDB does: https://github.com/serenedb/serenedb/issues/2851
 statement error
 INSERT INTO t VALUES (3, NULL);
 ----
-<REGEX>:.*(null value in column "b" of relation "t" violates not-null constraint|NOT NULL constraint failed: t\.b).*
+db error: ERROR: null value in column "b" of relation "t" violates not-null constraint
+DETAIL: Failing row contains (3, null).

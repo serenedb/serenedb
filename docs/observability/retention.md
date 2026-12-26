@@ -28,6 +28,6 @@ A job deletes the expired rows of a [cold table](./hot-and-cold-data.md#cold-dat
 
 ## Parquet files
 
-`DELETE` removes rows from tables only: on a view over the [Parquet files of an archive](./hot-and-cold-data.md#cold-data-in-parquet-files-on-s3), it fails with `Can only delete from base table`. Delete expired files with an S3 lifecycle rule on the archive's prefix, which deletes each file a set number of days after it was written. The job writes the files of a day once its rows are 7 days old, so a rule of 358 days keeps the rows of each day about a year in total.
+`DELETE` removes rows from tables only: on a view over the [Parquet files of an archive](./hot-and-cold-data.md#cold-data-in-parquet-files-on-s3), it fails with `cannot delete from view`. Delete expired files with an S3 lifecycle rule on the archive's prefix, which deletes each file a set number of days after it was written. The job writes the files of a day once its rows are 7 days old, so a rule of 358 days keeps the rows of each day about a year in total.
 
 Give the rule the archive's prefix only, ending in a slash, as `otel_logs/`: S3 matches a prefix as plain text, so `otel_logs` would also match `otel_logs_cold/`. A rule that covers the location of a tablespace deletes the files of the tables and indexes in it.

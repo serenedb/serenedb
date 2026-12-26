@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/execution/operator/filter/physical_filter.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -17,30 +20,36 @@ namespace duckdb {
 //! from the result. Note that it does not physically change the data, it only
 //! adds a selection vector to the chunk.
 class PhysicalFilter : public CachingPhysicalOperator {
-public:
-	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::FILTER;
+ public:
+  static constexpr const PhysicalOperatorType TYPE =
+    PhysicalOperatorType::FILTER;
 
-public:
-	PhysicalFilter(PhysicalPlan &physical_plan, std::vector<LogicalType> types, std::vector<std::unique_ptr<Expression>> select_list,
-	               idx_t estimated_cardinality);
+ public:
+  PhysicalFilter(PhysicalPlan& physical_plan, std::vector<LogicalType> types,
+                 std::vector<std::unique_ptr<Expression>> select_list,
+                 idx_t estimated_cardinality);
 
-	//! The filter expression
-	std::unique_ptr<Expression> expression;
+  //! The filter expression
+  std::unique_ptr<Expression> expression;
 
-public:
-	std::unique_ptr<OperatorState> GetOperatorState(ExecutionContext &context) const override;
+ public:
+  std::unique_ptr<OperatorState> GetOperatorState(
+    ExecutionContext& context) const override;
 
-	bool ParallelOperator() const override {
-		return !expression->RequiresOrderedExecution();
-	}
-	PipelineExternalInputSupport GetExternalInputSupport() const override {
-		return PipelineExternalInputSupport::SUPPORTED;
-	}
+  bool ParallelOperator() const override {
+    return !expression->RequiresOrderedExecution();
+  }
+  PipelineExternalInputSupport GetExternalInputSupport() const override {
+    return PipelineExternalInputSupport::SUPPORTED;
+  }
 
-	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
+  InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 
-protected:
-	OperatorResultType ExecuteInternal(ExecutionContext &context, DataChunk &input, DataChunk &chunk,
-	                                   GlobalOperatorState &gstate, OperatorState &state) const override;
+ protected:
+  OperatorResultType ExecuteInternal(ExecutionContext& context,
+                                     DataChunk& input, DataChunk& chunk,
+                                     GlobalOperatorState& gstate,
+                                     OperatorState& state) const override;
 };
-} // namespace duckdb
+
+}  // namespace duckdb

@@ -14,21 +14,30 @@ statement ok
 CREATE INDEX mehod_orders_idx ON mehod_other.public.mehod_orders (a)
 
 
+statement ok
+CREATE TABLE mehod_ord (a INTEGER)
+
+
+# The hint names a relation of this database, never the nearer one of another.
 statement error
 SELECT * FROM mehod_order
 ----
-db error: ERROR: Table with name mehod_order does not exist!
-Did you mean "pg_trigger"?
+db error: ERROR: relation "mehod_order" does not exist
+HINT: Did you mean "mehod_ord"?
 
 
 statement error
 DROP INDEX mehod_orders_ix
 ----
-db error: ERROR: Index with name mehod_orders_ix does not exist!
+db error: ERROR: index "mehod_orders_ix" does not exist
 
 
 statement ok
 SELECT count(*) FROM mehod_other.public.mehod_orders
+
+
+statement ok
+DROP TABLE mehod_ord
 
 
 statement ok

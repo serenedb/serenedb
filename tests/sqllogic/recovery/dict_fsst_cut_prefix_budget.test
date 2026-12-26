@@ -18,39 +18,39 @@ CREATE DATABASE dfb;
 
 
 statement ok
-CREATE TABLE dfb.k0002 AS SELECT i, 'g'||lpad((i//2)::VARCHAR,7,'0')||'|'||md5(i::VARCHAR) AS s FROM range(60000) t(i) ORDER BY i;
+CREATE TABLE dfb.public.k0002 AS SELECT i, 'g'||lpad((i//2)::VARCHAR,7,'0')||'|'||md5(i::VARCHAR) AS s FROM range(60000) t(i) ORDER BY i;
 
 
 statement ok
-CREATE TABLE dfb.k0003 AS SELECT i, 'g'||lpad((i//3)::VARCHAR,7,'0')||'|'||md5(i::VARCHAR) AS s FROM range(60000) t(i) ORDER BY i;
+CREATE TABLE dfb.public.k0003 AS SELECT i, 'g'||lpad((i//3)::VARCHAR,7,'0')||'|'||md5(i::VARCHAR) AS s FROM range(60000) t(i) ORDER BY i;
 
 
 statement ok
-CREATE TABLE dfb.k0012 AS SELECT i, 'g'||lpad((i//12)::VARCHAR,7,'0')||'|'||md5(i::VARCHAR) AS s FROM range(60000) t(i) ORDER BY i;
+CREATE TABLE dfb.public.k0012 AS SELECT i, 'g'||lpad((i//12)::VARCHAR,7,'0')||'|'||md5(i::VARCHAR) AS s FROM range(60000) t(i) ORDER BY i;
 
 
 statement ok
-CREATE TABLE dfb.k0024 AS SELECT i, 'g'||lpad((i//24)::VARCHAR,7,'0')||'|'||md5(i::VARCHAR) AS s FROM range(60000) t(i) ORDER BY i;
+CREATE TABLE dfb.public.k0024 AS SELECT i, 'g'||lpad((i//24)::VARCHAR,7,'0')||'|'||md5(i::VARCHAR) AS s FROM range(60000) t(i) ORDER BY i;
 
 
 statement ok
-CREATE TABLE dfb.k0048 AS SELECT i, 'g'||lpad((i//48)::VARCHAR,7,'0')||'|'||md5(i::VARCHAR) AS s FROM range(60000) t(i) ORDER BY i;
+CREATE TABLE dfb.public.k0048 AS SELECT i, 'g'||lpad((i//48)::VARCHAR,7,'0')||'|'||md5(i::VARCHAR) AS s FROM range(60000) t(i) ORDER BY i;
 
 
 statement ok
-CREATE TABLE dfb.k0096 AS SELECT i, 'g'||lpad((i//96)::VARCHAR,7,'0')||'|'||md5(i::VARCHAR) AS s FROM range(60000) t(i) ORDER BY i;
+CREATE TABLE dfb.public.k0096 AS SELECT i, 'g'||lpad((i//96)::VARCHAR,7,'0')||'|'||md5(i::VARCHAR) AS s FROM range(60000) t(i) ORDER BY i;
 
 
 statement ok
-CREATE TABLE dfb.k0194 AS SELECT i, 'g'||lpad((i//194)::VARCHAR,7,'0')||'|'||md5(i::VARCHAR) AS s FROM range(60000) t(i) ORDER BY i;
+CREATE TABLE dfb.public.k0194 AS SELECT i, 'g'||lpad((i//194)::VARCHAR,7,'0')||'|'||md5(i::VARCHAR) AS s FROM range(60000) t(i) ORDER BY i;
 
 
 statement ok
-CREATE TABLE dfb.k1024 AS SELECT i, 'g'||lpad((i//1024)::VARCHAR,7,'0')||'|'||md5(i::VARCHAR) AS s FROM range(60000) t(i) ORDER BY i;
+CREATE TABLE dfb.public.k1024 AS SELECT i, 'g'||lpad((i//1024)::VARCHAR,7,'0')||'|'||md5(i::VARCHAR) AS s FROM range(60000) t(i) ORDER BY i;
 
 
 statement ok
-CREATE TABLE dfb.k0001 AS SELECT i, md5(i::VARCHAR)||md5((i*7)::VARCHAR) AS s FROM range(60000) t(i) ORDER BY i;
+CREATE TABLE dfb.public.k0001 AS SELECT i, md5(i::VARCHAR)||md5((i*7)::VARCHAR) AS s FROM range(60000) t(i) ORDER BY i;
 
 
 statement ok
@@ -59,15 +59,15 @@ CHECKPOINT dfb;
 
 # every row of every shape still carries the exact bytes it was built from
 query
-SELECT 'k0002' AS shape, count(*) AS n, bool_and(s = 'g'||lpad((i//2)::VARCHAR,7,'0')||'|'||md5(i::VARCHAR)) AS rows_match FROM dfb.k0002
-UNION ALL SELECT 'k0003', count(*), bool_and(s = 'g'||lpad((i//3)::VARCHAR,7,'0')||'|'||md5(i::VARCHAR)) FROM dfb.k0003
-UNION ALL SELECT 'k0012', count(*), bool_and(s = 'g'||lpad((i//12)::VARCHAR,7,'0')||'|'||md5(i::VARCHAR)) FROM dfb.k0012
-UNION ALL SELECT 'k0024', count(*), bool_and(s = 'g'||lpad((i//24)::VARCHAR,7,'0')||'|'||md5(i::VARCHAR)) FROM dfb.k0024
-UNION ALL SELECT 'k0048', count(*), bool_and(s = 'g'||lpad((i//48)::VARCHAR,7,'0')||'|'||md5(i::VARCHAR)) FROM dfb.k0048
-UNION ALL SELECT 'k0096', count(*), bool_and(s = 'g'||lpad((i//96)::VARCHAR,7,'0')||'|'||md5(i::VARCHAR)) FROM dfb.k0096
-UNION ALL SELECT 'k0194', count(*), bool_and(s = 'g'||lpad((i//194)::VARCHAR,7,'0')||'|'||md5(i::VARCHAR)) FROM dfb.k0194
-UNION ALL SELECT 'k1024', count(*), bool_and(s = 'g'||lpad((i//1024)::VARCHAR,7,'0')||'|'||md5(i::VARCHAR)) FROM dfb.k1024
-UNION ALL SELECT 'k0001', count(*), bool_and(s = md5(i::VARCHAR)||md5((i*7)::VARCHAR)) FROM dfb.k0001
+SELECT 'k0002' AS shape, count(*) AS n, bool_and(s = 'g'||lpad((i//2)::VARCHAR,7,'0')||'|'||md5(i::VARCHAR)) AS rows_match FROM dfb.public.k0002
+UNION ALL SELECT 'k0003', count(*), bool_and(s = 'g'||lpad((i//3)::VARCHAR,7,'0')||'|'||md5(i::VARCHAR)) FROM dfb.public.k0003
+UNION ALL SELECT 'k0012', count(*), bool_and(s = 'g'||lpad((i//12)::VARCHAR,7,'0')||'|'||md5(i::VARCHAR)) FROM dfb.public.k0012
+UNION ALL SELECT 'k0024', count(*), bool_and(s = 'g'||lpad((i//24)::VARCHAR,7,'0')||'|'||md5(i::VARCHAR)) FROM dfb.public.k0024
+UNION ALL SELECT 'k0048', count(*), bool_and(s = 'g'||lpad((i//48)::VARCHAR,7,'0')||'|'||md5(i::VARCHAR)) FROM dfb.public.k0048
+UNION ALL SELECT 'k0096', count(*), bool_and(s = 'g'||lpad((i//96)::VARCHAR,7,'0')||'|'||md5(i::VARCHAR)) FROM dfb.public.k0096
+UNION ALL SELECT 'k0194', count(*), bool_and(s = 'g'||lpad((i//194)::VARCHAR,7,'0')||'|'||md5(i::VARCHAR)) FROM dfb.public.k0194
+UNION ALL SELECT 'k1024', count(*), bool_and(s = 'g'||lpad((i//1024)::VARCHAR,7,'0')||'|'||md5(i::VARCHAR)) FROM dfb.public.k1024
+UNION ALL SELECT 'k0001', count(*), bool_and(s = md5(i::VARCHAR)||md5((i*7)::VARCHAR)) FROM dfb.public.k0001
 ORDER BY shape;
 ----
 shape	n	rows_match
@@ -84,15 +84,15 @@ k1024	60000	t
 
 # every shape is stored as fsst, one entry per row: no value repeats
 query
-SELECT 'k0002' AS shape, bool_and(compression = 'FSST') AS fsst FROM pragma_storage_info('dfb.k0002', include_segment_info=true) WHERE column_name='s' AND segment_type='VARCHAR'
-UNION ALL SELECT 'k0003', bool_and(compression = 'FSST') FROM pragma_storage_info('dfb.k0003', include_segment_info=true) WHERE column_name='s' AND segment_type='VARCHAR'
-UNION ALL SELECT 'k0012', bool_and(compression = 'FSST') FROM pragma_storage_info('dfb.k0012', include_segment_info=true) WHERE column_name='s' AND segment_type='VARCHAR'
-UNION ALL SELECT 'k0024', bool_and(compression = 'FSST') FROM pragma_storage_info('dfb.k0024', include_segment_info=true) WHERE column_name='s' AND segment_type='VARCHAR'
-UNION ALL SELECT 'k0048', bool_and(compression = 'FSST') FROM pragma_storage_info('dfb.k0048', include_segment_info=true) WHERE column_name='s' AND segment_type='VARCHAR'
-UNION ALL SELECT 'k0096', bool_and(compression = 'FSST') FROM pragma_storage_info('dfb.k0096', include_segment_info=true) WHERE column_name='s' AND segment_type='VARCHAR'
-UNION ALL SELECT 'k0194', bool_and(compression = 'FSST') FROM pragma_storage_info('dfb.k0194', include_segment_info=true) WHERE column_name='s' AND segment_type='VARCHAR'
-UNION ALL SELECT 'k1024', bool_and(compression = 'FSST') FROM pragma_storage_info('dfb.k1024', include_segment_info=true) WHERE column_name='s' AND segment_type='VARCHAR'
-UNION ALL SELECT 'k0001', bool_and(compression = 'FSST') FROM pragma_storage_info('dfb.k0001', include_segment_info=true) WHERE column_name='s' AND segment_type='VARCHAR'
+SELECT 'k0002' AS shape, bool_and(compression = 'FSST') AS fsst FROM pragma_storage_info('dfb.public.k0002', include_segment_info=true) WHERE column_name='s' AND segment_type='VARCHAR'
+UNION ALL SELECT 'k0003', bool_and(compression = 'FSST') FROM pragma_storage_info('dfb.public.k0003', include_segment_info=true) WHERE column_name='s' AND segment_type='VARCHAR'
+UNION ALL SELECT 'k0012', bool_and(compression = 'FSST') FROM pragma_storage_info('dfb.public.k0012', include_segment_info=true) WHERE column_name='s' AND segment_type='VARCHAR'
+UNION ALL SELECT 'k0024', bool_and(compression = 'FSST') FROM pragma_storage_info('dfb.public.k0024', include_segment_info=true) WHERE column_name='s' AND segment_type='VARCHAR'
+UNION ALL SELECT 'k0048', bool_and(compression = 'FSST') FROM pragma_storage_info('dfb.public.k0048', include_segment_info=true) WHERE column_name='s' AND segment_type='VARCHAR'
+UNION ALL SELECT 'k0096', bool_and(compression = 'FSST') FROM pragma_storage_info('dfb.public.k0096', include_segment_info=true) WHERE column_name='s' AND segment_type='VARCHAR'
+UNION ALL SELECT 'k0194', bool_and(compression = 'FSST') FROM pragma_storage_info('dfb.public.k0194', include_segment_info=true) WHERE column_name='s' AND segment_type='VARCHAR'
+UNION ALL SELECT 'k1024', bool_and(compression = 'FSST') FROM pragma_storage_info('dfb.public.k1024', include_segment_info=true) WHERE column_name='s' AND segment_type='VARCHAR'
+UNION ALL SELECT 'k0001', bool_and(compression = 'FSST') FROM pragma_storage_info('dfb.public.k0001', include_segment_info=true) WHERE column_name='s' AND segment_type='VARCHAR'
 ORDER BY shape;
 ----
 shape	fsst
@@ -109,8 +109,8 @@ k1024	t
 
 # Shared prefixes buy room: grouped shapes pack MORE rows per segment than the ungrouped control.
 query
-SELECT (SELECT round(avg(count)) FROM pragma_storage_info('dfb.k0024', include_segment_info=true) WHERE column_name='s' AND segment_type='VARCHAR')
-       > (SELECT round(avg(count)) FROM pragma_storage_info('dfb.k0001', include_segment_info=true) WHERE column_name='s' AND segment_type='VARCHAR') AS grouped_packs_better;
+SELECT (SELECT round(avg(count)) FROM pragma_storage_info('dfb.public.k0024', include_segment_info=true) WHERE column_name='s' AND segment_type='VARCHAR')
+       > (SELECT round(avg(count)) FROM pragma_storage_info('dfb.public.k0001', include_segment_info=true) WHERE column_name='s' AND segment_type='VARCHAR') AS grouped_packs_better;
 ----
 grouped_packs_better
 t

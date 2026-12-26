@@ -21,10 +21,10 @@ VACUUM;
 statement ok
 VACUUM ANALYSE;
 
-statement error Table with name test does not exist
+statement error relation "test" does not exist
 VACUUM test;
 
-statement error Table with name test does not exist
+statement error relation "test" does not exist
 ANALYZE test;
 
 statement ok
@@ -39,7 +39,8 @@ ANALYSE test;
 statement ok
 CREATE VIEW testview AS SELECT * FROM test;
 
-statement error Can only vacuum or analyze base tables
+# serened skips a view with a warning, as PostgreSQL does
+statement ok
 ANALYZE testview;
 
 statement ok

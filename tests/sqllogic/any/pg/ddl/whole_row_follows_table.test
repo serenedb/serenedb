@@ -1,0 +1,135 @@
+# The name of a table as a value is the whole row. In a view, or in the body of a
+# function that is a statement, it is the row that the table has now, unlike a
+# star, which keeps the columns of the day when it was made.
+
+statement ok
+CREATE TABLE wrf_t (a INT, b TEXT, gone INT);
+
+
+statement ok
+INSERT INTO wrf_t VALUES (1, 'x', 0);
+
+
+statement ok
+CREATE VIEW wrf_json AS SELECT a, to_json(wrf_t) AS j FROM wrf_t;
+
+
+statement ok
+CREATE VIEW wrf_alias AS SELECT to_json(x)::text AS j FROM wrf_t AS x WHERE x IS NOT NULL;
+
+
+statement ok
+CREATE VIEW wrf_aggregates AS SELECT count(wrf_t) AS n, max(to_json(wrf_t)::text) AS m FROM wrf_t;
+
+
+statement ok
+CREATE VIEW wrf_field AS SELECT (wrf_t).b AS b FROM wrf_t;
+
+
+statement ok
+CREATE VIEW wrf_view AS SELECT v.a, to_json(v) AS j FROM wrf_json v;
+
+
+statement ok
+CREATE FUNCTION wrf_atomic() RETURNS SETOF text LANGUAGE sql BEGIN ATOMIC SELECT to_json(wrf_t)::text FROM wrf_t; END;
+
+
+statement ok
+CREATE FUNCTION wrf_return() RETURNS text LANGUAGE sql RETURN (SELECT to_json(wrf_t)::text FROM wrf_t);
+
+
+query
+SELECT * FROM wrf_json;
+----
+a	j
+1	{"a":1,"b":"x","gone":0}
+
+
+# Nothing but whole rows uses this column.
+statement ok
+ALTER TABLE wrf_t DROP COLUMN gone;
+
+
+statement ok
+ALTER TABLE wrf_t ADD COLUMN c INT DEFAULT 5;
+
+
+statement ok
+ALTER TABLE wrf_t RENAME COLUMN b TO bb;
+
+
+query
+SELECT * FROM wrf_json;
+----
+a	j
+1	{"a":1,"bb":"x","c":5}
+
+
+query
+SELECT * FROM wrf_alias;
+----
+j
+{"a":1,"bb":"x","c":5}
+
+
+query
+SELECT * FROM wrf_aggregates;
+----
+n	m
+1	{"a":1,"bb":"x","c":5}
+
+
+query
+SELECT * FROM wrf_field;
+----
+b
+x
+
+
+query
+SELECT * FROM wrf_atomic() AS j;
+----
+j
+{"a":1,"bb":"x","c":5}
+
+
+query
+SELECT wrf_return() AS j;
+----
+j
+{"a":1,"bb":"x","c":5}
+
+
+query
+SELECT * FROM wrf_view;
+----
+a	j
+1	{"a":1,"j":{"a":1,"bb":"x","c":5}}
+
+
+statement ok
+CREATE OR REPLACE VIEW wrf_json AS SELECT a, to_json(wrf_t) AS j, 7 AS k FROM wrf_t;
+
+
+query
+SELECT * FROM wrf_view;
+----
+a	j
+1	{"a":1,"j":{"a":1,"bb":"x","c":5},"k":7}
+
+
+# A field of a whole row is a use of the column.
+statement error cannot drop column bb of table wrf_t because other objects depend on it
+ALTER TABLE wrf_t DROP COLUMN bb;
+
+
+statement ok
+DROP FUNCTION wrf_atomic, wrf_return;
+
+
+statement ok
+DROP VIEW wrf_view, wrf_field, wrf_aggregates, wrf_alias, wrf_json;
+
+
+statement ok
+DROP TABLE wrf_t;

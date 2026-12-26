@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "index_builder.h"
+#include "index_builder.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_format.h>
@@ -30,7 +30,6 @@
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_list.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
 #include <iresearch/store/storage.hpp>
@@ -42,8 +41,8 @@
 
 namespace bench {
 
-static std::string MakeDirectory(duckdb::FileSystem& fs,
-                                 std::string_view path) {
+static std::string MakeDirectory(std::string_view path) {
+  auto& fs = irs::Runtime::Get().Files();
   std::string root{path};
   if (!fs.DirectoryExists(root)) {
     fs.CreateDirectory(root);
@@ -56,10 +55,7 @@ IndexBuilder::IndexBuilder(std::string_view path,
                            const BenchConfig& config)
   : _opts{opts},
     _scorer{irs::BM25::Make(irs::BM25::Options{})},
-    _dir{
-      ::irs::Runtime::Get().Db(),
-      MakeDirectory(
-        duckdb::FileSystem::GetFileSystem(::irs::Runtime::Get().Db()), path)},
+    _dir{MakeDirectory(path)},
     _options{
       .scorer = _scorer.get(),
       .fields = tests::FieldOptions({}, opts.row_group_size),

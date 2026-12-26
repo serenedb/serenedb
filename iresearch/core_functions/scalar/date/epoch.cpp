@@ -1,78 +1,97 @@
-#include "iresearch/core_functions/scalar/date_functions.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/common/vector_operations/unary_executor.hpp"
+#include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/core_functions/scalar/date_functions.hpp"
 
 namespace duckdb {
-
 namespace {
 
 struct EpochSecOperator {
-	template <class INPUT_TYPE, class RESULT_TYPE>
-	static RESULT_TYPE Operation(INPUT_TYPE sec) {
-		int64_t result;
-		if (!TryCast::Operation(sec * Interval::MICROS_PER_SEC, result)) {
-			throw ConversionException("Epoch seconds out of range for TIMESTAMP WITH TIME ZONE");
-		}
-		return timestamp_t(result);
-	}
+  template<typename INPUT_TYPE, typename RESULT_TYPE>
+  static RESULT_TYPE Operation(INPUT_TYPE sec) {
+    int64_t result;
+    if (!TryCast::Operation(sec * Interval::MICROS_PER_SEC, result)) {
+      throw ConversionException(
+        "Epoch seconds out of range for TIMESTAMP WITH TIME ZONE");
+    }
+    return timestamp_t(result);
+  }
 };
 
-void EpochSecFunction(DataChunk &input, ExpressionState &state, Vector &result) {
-	D_ASSERT(input.ColumnCount() == 1);
+void EpochSecFunction(DataChunk& input, ExpressionState& state,
+                      Vector& result) {
+  D_ASSERT(input.ColumnCount() == 1);
 
-	UnaryExecutor::Execute<double, timestamp_t, EpochSecOperator>(input.data[0], result);
+  UnaryExecutor::Execute<double, timestamp_t, EpochSecOperator>(input.data[0],
+                                                                result);
 }
 
 struct NormalizedIntervalOperator {
-	template <typename INPUT_TYPE, typename RESULT_TYPE>
-	static RESULT_TYPE Operation(INPUT_TYPE input) {
-		return input.Normalize();
-	}
+  template<typename INPUT_TYPE, typename RESULT_TYPE>
+  static RESULT_TYPE Operation(INPUT_TYPE input) {
+    return input.Normalize();
+  }
 };
 
-void NormalizedIntervalFunction(DataChunk &input, ExpressionState &state, Vector &result) {
-	D_ASSERT(input.ColumnCount() == 1);
+void NormalizedIntervalFunction(DataChunk& input, ExpressionState& state,
+                                Vector& result) {
+  D_ASSERT(input.ColumnCount() == 1);
 
-	UnaryExecutor::Execute<interval_t, interval_t, NormalizedIntervalOperator>(input.data[0], result);
+  UnaryExecutor::Execute<interval_t, interval_t, NormalizedIntervalOperator>(
+    input.data[0], result);
 }
 
 struct TimeTZSortKeyOperator {
-	template <typename INPUT_TYPE, typename RESULT_TYPE>
-	static RESULT_TYPE Operation(INPUT_TYPE input) {
-		return input.sort_key();
-	}
+  template<typename INPUT_TYPE, typename RESULT_TYPE>
+  static RESULT_TYPE Operation(INPUT_TYPE input) {
+    return input.sort_key();
+  }
 };
 
-void TimeTZSortKeyFunction(DataChunk &input, ExpressionState &state, Vector &result) {
-	D_ASSERT(input.ColumnCount() == 1);
+void TimeTZSortKeyFunction(DataChunk& input, ExpressionState& state,
+                           Vector& result) {
+  D_ASSERT(input.ColumnCount() == 1);
 
-	UnaryExecutor::Execute<dtime_tz_t, uint64_t, TimeTZSortKeyOperator>(input.data[0], result);
+  UnaryExecutor::Execute<dtime_tz_t, uint64_t, TimeTZSortKeyOperator>(
+    input.data[0], result);
 }
 
-} // namespace
+}  // namespace
 
 ScalarFunction ToTimestampFun::GetFunction() {
-	// to_timestamp is an alias from Postgres that converts the time in seconds to a timestamp
-	ScalarFunction func({}, LogicalType::TIMESTAMP_TZ, EpochSecFunction);
-	func.GetSignature().AddParameter("sec", LogicalType::DOUBLE);
-	// throws if the epoch seconds are out of range for a timestamp
-	func.SetFallible();
-	func.SetUnaryArgProperties(ArgProperties().NonDecreasing());
-	return func;
+  // to_timestamp is an alias from Postgres that converts the time in seconds to
+  // a timestamp
+  ScalarFunction func({}, LogicalType::TIMESTAMP_TZ, EpochSecFunction);
+  func.GetSignature().AddParameter("sec", LogicalType::DOUBLE);
+  // throws if the epoch seconds are out of range for a timestamp
+  func.SetFallible();
+  func.SetUnaryArgProperties(ArgProperties().NonDecreasing());
+  return func;
 }
 
 ScalarFunction NormalizedIntervalFun::GetFunction() {
-	ScalarFunction function({}, LogicalType::INTERVAL, NormalizedIntervalFunction);
-	function.GetSignature().AddParameter("interval", LogicalType::INTERVAL);
-	function.SetUnaryArgProperties(ArgProperties().NonDecreasing());
-	return function;
+  ScalarFunction function({}, LogicalType::INTERVAL,
+                          NormalizedIntervalFunction);
+  function.GetSignature().AddParameter("interval", LogicalType::INTERVAL);
+  function.SetUnaryArgProperties(ArgProperties().NonDecreasing());
+  return function;
 }
 
 ScalarFunction TimeTZSortKeyFun::GetFunction() {
-	ScalarFunction func({}, LogicalType::UBIGINT, TimeTZSortKeyFunction);
-	func.GetSignature().AddParameter("time_tz", LogicalType::TIME_TZ);
-	return func;
+  ScalarFunction func({}, LogicalType::UBIGINT, TimeTZSortKeyFunction);
+  func.GetSignature().AddParameter("time_tz", LogicalType::TIME_TZ);
+  return func;
 }
-} // namespace duckdb
+
+}  // namespace duckdb

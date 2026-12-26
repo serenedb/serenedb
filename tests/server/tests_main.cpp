@@ -21,12 +21,15 @@
 #include <gtest/gtest.h>
 
 #include <cstdlib>
-#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/main/connection.hpp>
 #include <iresearch/utils/command.hpp>
+#include <memory>
 
-#include "app/embedded.h"
-#include "engine_context.h"
-#include "gtest_command.h"
+#include "app/embedded.hpp"
+#include "catalog/test_source.hpp"
+#include "engine_context.hpp"
+#include "gtest_command.hpp"
+#include "test_functions.hpp"
 
 namespace sdb::test {
 namespace {
@@ -42,8 +45,10 @@ int RunTests(int argc, char** argv) {
       })) {
     return EXIT_FAILURE;
   }
+  catalog::test::AddTestSource();
+  AddTestFunctions();
   app::StartEmbedded(true);
-  auto connection = irs::Runtime::Get().CreateConnection();
+  auto connection = std::make_unique<duckdb::Connection>();
   gEngineConnection = connection.get();
   const int rc = RUN_ALL_TESTS();
   gEngineConnection = nullptr;

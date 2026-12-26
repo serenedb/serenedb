@@ -1,18 +1,17 @@
 control substitution on
 
-# A REINDEX whose source table cannot be resolved leaves the index as it is.
-# With the Iceberg catalog missing the source resolves to nothing and REINDEX
-# takes the full rebuild. The rebuild used to commit a remove-all before its
-# pass bound the view; the pass then failed to bind and the index stayed empty
-# -- on every periodic tick, for as long as the catalog was missing (a foreign
-# server that failed to re-attach at boot). The pass now commits the
-# remove-all itself, once it has bound the view.
+# A REINDEX whose source table is gone leaves the index as it is: it fails before
+# anything is removed. The table is dropped through another server with the same
+# options, so the one of the view keeps its name.
 
 statement ok retry 20 backoff 250ms
 ${ICEBERG_BOOTSTRAP}
 
 statement ok
 CREATE SERVER vsm_${__DATABASE__} FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS});
+
+statement ok
+CREATE SERVER vsm_other_${__DATABASE__} FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS});
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY vsm_en AS
@@ -40,11 +39,20 @@ SELECT count(*) AS n FROM vsm_idx WHERE body @@ ts_phrase('pudge');
 n
 3
 
-statement ok
-DETACH vsm_${__DATABASE__};
+statement error
+DROP SERVER vsm_${__DATABASE__};
+----
+db error: ERROR: cannot drop server vsm_<slt:ignore> because other objects depend on it<slt:ignore>
 
-statement error Table with name "vsm_.*vsm_t" does not exist
+
+statement ok
+DROP TABLE vsm_other_${__DATABASE__}.${__DATABASE__}.vsm_t;
+
+statement error
 REINDEX INDEX vsm_idx;
+----
+db error: ERROR: relation "vsm_<slt:ignore>.vsm_t" does not exist<slt:ignore>
+
 
 query
 SELECT count(*) AS n FROM vsm_idx WHERE body @@ ts_phrase('pudge');
@@ -59,4 +67,10 @@ statement ok
 DROP VIEW vsm_v;
 
 statement ok
+DROP SCHEMA vsm_${__DATABASE__}.${__DATABASE__};
+
+statement ok
 DROP SERVER vsm_${__DATABASE__};
+
+statement ok
+DROP SERVER vsm_other_${__DATABASE__};

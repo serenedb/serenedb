@@ -32,11 +32,11 @@ GRANT USAGE ON FOREIGN SERVER eso_${__DATABASE__} TO eso_vedernikoff;
 query
 SELECT option_name, option_value
 FROM information_schema.foreign_server_options
-WHERE foreign_server_name = 'eso_${__DATABASE__}' AND option_name IN ('database', 'password')
+WHERE foreign_server_name = 'eso_${__DATABASE__}' AND option_name IN ('dbname', 'password')
 ORDER BY option_name;
 ----
 option_name	option_value
-database	postgres
+dbname	postgres
 password	eso_not_a_secret
 
 
@@ -47,11 +47,11 @@ SET ROLE eso_vedernikoff;
 query
 SELECT option_name, option_value
 FROM information_schema.foreign_server_options
-WHERE foreign_server_name = 'eso_${__DATABASE__}' AND option_name IN ('database', 'password')
+WHERE foreign_server_name = 'eso_${__DATABASE__}' AND option_name IN ('dbname', 'password')
 ORDER BY option_name;
 ----
 option_name	option_value
-database	NULL
+dbname	NULL
 password	NULL
 
 

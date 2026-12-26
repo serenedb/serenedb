@@ -23,7 +23,7 @@ OffsetLimitClause <- OffsetClause LimitClause?
 OffsetFetchClause <- OffsetClause FetchClause
 FetchOffsetClause <- FetchClause OffsetClause
 FetchOnlyClause <- FetchClause
-TableStatement <- 'TABLE' BaseTableName
+TableStatement <- 'TABLE' DescribeTarget
 OptionalParensSimpleSelect <- SimpleSelectParens / SimpleSelect
 SimpleSelectParens <- Parens(SimpleSelect)
 SimpleSelect <- SelectFrom WhereClause? GroupByClause? HavingClause? WindowClause? QualifyClause? SelectSampleClause?
@@ -49,7 +49,7 @@ DistinctAll <- 'ALL'
 DistinctOn <- 'DISTINCT' DistinctOnTargets?
 DistinctOnTargets <- 'ON' Parens(List(Expression))
 
-InnerTableRef <- ValuesRef / TableFunction / TableSubquery / BaseTableRef / ParensTableRef
+InnerTableRef <- ValuesRef / TableFunction / TableSubquery / FileTableRef / BaseTableRef / ParensTableRef
 
 TableRef <- InnerTableRef JoinOrPivot*
 TableSubquery <- TableAliasColon? Lateral? SubqueryReference TableAlias? SampleClause?
@@ -59,6 +59,7 @@ TableSubquery <- TableAliasColon? Lateral? SubqueryReference TableAlias? SampleC
 # after AT, so trying it FIRST cannot accidentally win on a bare AT alias
 # (e.g. `tbl at ORDER BY at.x`) because the `(` won't match.
 BaseTableRef <- TableAliasColon? BaseTableName AtClause? TableAlias? AtClause? SampleClause?
+FileTableRef <- TableAliasColon? StringLiteral TableAlias? SampleClause?
 TableAliasColon <- ColIdOrString ':'
 ValuesRef <- TableAliasColon? ValuesClause TableAlias? SampleClause?
 ParensTableRef <- TableAliasColon? Parens(JoinedTableRef) TableAlias? SampleClause?
@@ -91,8 +92,9 @@ SchemaReservedTable <- SchemaQualification ReservedTableName
 CatalogReservedSchemaTable <- CatalogQualification ReservedSchemaQualification+ ReservedTableName
 
 TableFunction <- TableFunctionLateralOpt / TableFunctionAliasColon
-TableFunctionLateralOpt <- Lateral? QualifiedTableFunction TableFunctionArguments WithOrdinality? TableAlias? SampleClause?
-TableFunctionAliasColon <- TableAliasColon QualifiedTableFunction TableFunctionArguments WithOrdinality? SampleClause?
+TableFunctionLateralOpt <- Lateral? TableFunctionCall WithOrdinality? TableAlias? SampleClause?
+TableFunctionAliasColon <- TableAliasColon TableFunctionCall WithOrdinality? SampleClause?
+TableFunctionCall <- QualifiedTableFunction TableFunctionArguments
 WithOrdinality <- 'WITH' 'ORDINALITY'
 QualifiedTableFunction <- CatalogReservedSchemaTableFunctionName / TableFunctionNameAsQualifiedName
 CatalogReservedSchemaTableFunctionName <- CatalogQualification SchemaQualification* ReservedTableFunctionName
@@ -122,9 +124,10 @@ JoinClause <- JoinByClause / RegularJoinClause / JoinWithoutOnClause / NearestJo
 NearestJoinClause <- NearestJoinBare / NearestJoinAliased
 NearestJoinAliased <- JoinType? 'JOIN' TableRef ApproxOrExact? 'NEAREST' NumberLiteral? 'BY' DistanceOrSimilarity Expression
 NearestJoinBare <- JoinType? 'JOIN' NearestBareTableRef ApproxOrExact? 'NEAREST' NumberLiteral? 'BY' DistanceOrSimilarity Expression
-NearestBareTableRef <- NearestValuesRef / NearestTableFunction / NearestTableSubquery / NearestBaseTableRef / NearestParensTableRef
+NearestBareTableRef <- NearestValuesRef / NearestTableFunction / NearestTableSubquery / NearestFileRef / NearestBaseTableRef / NearestParensTableRef
+NearestFileRef <- TableAliasColon? StringLiteral SampleClause?
 NearestValuesRef <- TableAliasColon? ValuesClause
-NearestTableFunction <- Lateral? QualifiedTableFunction TableFunctionArguments WithOrdinality?
+NearestTableFunction <- Lateral? TableFunctionCall WithOrdinality?
 NearestTableSubquery <- TableAliasColon? Lateral? SubqueryReference
 NearestBaseTableRef <- TableAliasColon? BaseTableName AtClause? SampleClause?
 NearestParensTableRef <- TableAliasColon? Parens(JoinedTableRef) SampleClause?

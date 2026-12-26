@@ -1,0 +1,467 @@
+control substitution on
+
+statement ok
+CREATE TABLE cities (id INT, city TEXT);
+
+
+statement ok
+INSERT INTO cities VALUES (1, 'Berlin'), (2, 'Bonn'), (3, 'Mainz');
+
+
+statement ok
+COPY (SELECT 2 AS "ID", 'bonn' AS "City" UNION ALL SELECT 3, 'mainz') TO '${__TEST_DIR__}/any_case.parquet' (FORMAT parquet);
+
+
+query
+SELECT id, city FROM '${__TEST_DIR__}/any_case.parquet' ORDER BY id;
+----
+ID	City
+2	bonn
+3	mainz
+
+
+statement error column reference "id" is ambiguous
+SELECT id FROM cities WHERE id IN (SELECT id FROM '${__TEST_DIR__}/any_case.parquet') ORDER BY id;
+
+
+query
+SELECT id FROM cities WHERE id IN (SELECT f.id FROM '${__TEST_DIR__}/any_case.parquet' f) ORDER BY id;
+----
+id
+2
+3
+
+
+query
+SELECT upper(city) AS city FROM '${__TEST_DIR__}/any_case.parquet' WHERE city = 'bonn';
+----
+city
+BONN
+
+
+query
+SELECT c.city FROM cities c JOIN '${__TEST_DIR__}/any_case.parquet' f USING (id) ORDER BY id;
+----
+city
+Bonn
+Mainz
+
+
+statement ok
+COPY (SELECT 7 AS "ID", 'x' AS note) TO '${__TEST_DIR__}/any_case.csv' (FORMAT csv, HEADER);
+
+
+query
+SELECT id, pg_typeof(id) AS type FROM read_csv('${__TEST_DIR__}/any_case.csv', types = {'id': 'VARCHAR'});
+----
+ID	type
+7	text
+
+
+statement ok
+COPY (SELECT 8 AS id, 'y' AS "Note") TO '${__TEST_DIR__}/any_case_2.csv' (FORMAT csv, HEADER);
+
+
+query
+SELECT id, note FROM read_csv(['${__TEST_DIR__}/any_case.csv', '${__TEST_DIR__}/any_case_2.csv'], union_by_name = true) ORDER BY id;
+----
+ID	note
+7	x
+8	y
+
+
+# The header of a file belongs to the columns that the reader is told, and to
+# those of a table.
+query
+SELECT * FROM read_csv('${__TEST_DIR__}/any_case.csv', columns = {ID: 'VARCHAR', note: 'VARCHAR'});
+----
+id	note
+7	x
+
+
+statement ok
+CREATE TABLE notes (id TEXT, note TEXT);
+
+
+statement ok
+COPY notes FROM '${__TEST_DIR__}/any_case.csv' (FORMAT csv, HEADER);
+
+
+query
+SELECT * FROM notes;
+----
+id	note
+7	x
+
+
+query
+SELECT id AS n, 42 AS k, count(*) FROM cities GROUP BY 1, k HAVING k > 10 AND n > 1 ORDER BY n;
+----
+n	k	count
+2	42	1
+3	42	1
+
+
+query
+SELECT id AS k, count(*) FROM cities GROUP BY 1, k HAVING k > 1 ORDER BY k;
+----
+k	count
+2	1
+3	1
+
+
+query
+SELECT ({'Name': 5}).name AS g;
+----
+g
+5
+
+
+query
+SELECT '{"Num": 5}'::JSON::UNION(num INT, str TEXT) AS u, '{"Num": 5}'::JSON::STRUCT(num INT) AS s;
+----
+u	s
+5	(5)
+
+
+query
+SELECT ST_CRS(ST_SetCRS('POINT(1 2)'::GEOMETRY, 'ogc:crs84')) = ST_CRS(ST_SetCRS('POINT(1 2)'::GEOMETRY, 'OGC:CRS84')) AS same;
+----
+same
+t
+
+
+query
+SELECT to_json(struct_pack(*COLUMNS(*))) AS r FROM (SELECT 1 AS "A", 2 AS a);
+----
+r
+{"A":1,"a":2}
+
+
+statement ok
+COPY (SELECT 2026 AS "Year", 1 AS v) TO '${__TEST_DIR__}/any_case_path' (FORMAT parquet, PARTITION_BY (year), PARTITION_PATH 'y' || year);
+
+
+query
+SELECT replace(file, '${__TEST_DIR__}/any_case_path/', '') AS file FROM glob('${__TEST_DIR__}/any_case_path/**');
+----
+file
+y2026/data_0.parquet
+
+
+statement ok
+CREATE TABLE variants ("V" VARIANT);
+
+
+statement ok
+INSERT INTO variants VALUES (1::VARIANT);
+
+
+statement ok
+COPY variants TO '${__TEST_DIR__}/variants.parquet' (FORMAT parquet, SHREDDING {v: 'BIGINT'});
+
+
+query
+SELECT type FROM parquet_schema('${__TEST_DIR__}/variants.parquet') WHERE name = 'typed_value';
+----
+type
+INT64
+
+
+# Tables, schemas, functions and types of a query are found in any case too, when
+# none has the exact name.
+
+statement ok
+CREATE SCHEMA "Shop";
+
+
+statement ok
+CREATE TABLE "Shop"."Orders" ("Id" INT, note TEXT);
+
+
+statement count 2
+INSERT INTO shop.orders VALUES (1, 'one'), (2, 'two');
+
+
+query
+SELECT orders.id, o.note FROM Shop.Orders, shop.orders o WHERE orders.id = o.id ORDER BY 1;
+----
+Id	note
+1	one
+2	two
+
+
+query
+SELECT shop.orders.id, "ORDERS".note FROM "SHOP"."ORDERS" WHERE id = 1;
+----
+Id	note
+1	one
+
+
+query
+SELECT orders FROM shop.orders ORDER BY orders.id;
+----
+Orders
+(1,one)
+(2,two)
+
+
+query
+SELECT orders.* EXCLUDE (id), count(orders.*) OVER () AS n FROM shop.orders ORDER BY note;
+----
+note	n
+one	2
+two	2
+
+
+query
+SELECT * EXCLUDE (ORDERS.ID, n.a) RENAME (orders.NOTE AS text) FROM shop.orders, (SELECT 5 AS a, 6 AS b) "N" ORDER BY text;
+----
+text	b
+one	6
+two	6
+
+
+# Both tables differ from the written name only in case.
+statement error column reference "AB" is ambiguous
+SELECT * EXCLUDE ("AB".x) FROM (SELECT 1 AS x) "Ab", (SELECT 2 AS x) "aB";
+
+
+query
+SELECT * EXCLUDE ("aB".x) FROM (SELECT 1 AS x) "Ab", (SELECT 2 AS x) "aB";
+----
+x
+1
+
+
+statement error Column "Orders"."nothing" in EXCLUDE list not found
+SELECT * EXCLUDE ("Orders".nothing) FROM shop.orders;
+
+
+statement count 1
+UPDATE shop.orders SET note = 'zwei' WHERE orders.id = 2;
+
+
+statement count 1
+DELETE FROM shop.orders WHERE id = 1;
+
+
+query
+MERGE INTO shop.orders USING (VALUES (2, 'dos'), (3, 'tres')) AS "New"("Id", "Text") ON orders.id = new.id WHEN MATCHED THEN UPDATE SET note = new.text WHEN NOT MATCHED THEN INSERT VALUES (new.id, new.text) RETURNING orders.id, orders.note;
+----
+Id	note
+2	dos
+3	tres
+
+
+query
+SELECT count(*) FROM pg_catalog."PG_CLASS" WHERE relname = 'Orders';
+----
+count
+1
+
+
+query
+WITH "Recent" AS (SELECT max(id) AS "Last" FROM shop.orders) SELECT recent.last, r.last AS again FROM recent, RECENT r;
+----
+Last	again
+3	3
+
+
+query
+WITH "Recent" AS (SELECT 1 AS n) SELECT (WITH "Next" AS (SELECT n + 1 AS n FROM recent) SELECT next.n + recent.n FROM next, recent) AS a;
+----
+a
+3
+
+
+query
+WITH "Recent" AS (SELECT 1 AS n) SELECT recent FROM recent;
+----
+Recent
+(1)
+
+
+statement ok
+CREATE VIEW recent_orders AS WITH "Recent" AS (SELECT max(id) AS "Last" FROM shop.orders) SELECT recent.last, r.last AS again FROM recent, RECENT r;
+
+
+query
+SELECT * FROM recent_orders;
+----
+Last	again
+3	3
+
+
+query
+SELECT pg_get_viewdef('recent_orders'::regclass) AS text;
+----
+text
+WITH "Recent" AS (SELECT max("Id") AS "Last" FROM "Shop"."Orders") SELECT "Recent"."Last", r."Last" AS again FROM "Recent" , "Recent" AS r;
+
+
+statement ok
+DROP VIEW recent_orders;
+
+
+query
+SELECT t.a FROM (SELECT 1 AS a) "T";
+----
+a
+1
+
+
+statement ok
+CREATE FUNCTION "Shop"."Twice"(n INT) RETURNS INT LANGUAGE sql RETURN n * 2;
+
+
+query
+SELECT shop.twice(3) AS a, "Upper"('x') AS b, 'abc'."UPPER"() AS c, (SELECT "SUM"(n) FROM (VALUES (1), (2)) t(n)) AS d;
+----
+a	b	c	d
+6	X	ABC	3
+
+
+query
+SELECT *, twice, shop.twice(5), "UPPER"('x') FROM shop.TWICE(4);
+----
+Twice	Twice	Twice	upper
+8	8	10	X
+
+
+query
+SELECT row_number() OVER w AS a, "Sum"(id) OVER w AS b FROM shop.orders WINDOW w AS (ORDER BY id);
+----
+a	b
+1	2
+2	5
+
+
+statement ok
+CREATE TYPE "Shop"."Mood" AS ENUM ('sad', 'happy');
+
+
+query
+SELECT 'sad'::shop.mood AS a, CAST('1' AS "INTEGER") AS b, '2'::"Int4" AS c;
+----
+a	b	c
+sad	1	2
+
+
+# The exact name goes first, wherever it is.
+
+statement ok
+CREATE TABLE "Shop".orders (id INT);
+
+
+query
+SELECT (SELECT count(*) FROM shop.orders) AS exact, (SELECT count(*) FROM shop."Orders") AS other;
+----
+exact	other
+0	2
+
+
+query
+SELECT (SELECT orders.id FROM (SELECT 7 AS id) "Orders") AS outer_one, (SELECT "Orders".id FROM (SELECT 7 AS id) "Orders") AS inner_one FROM (SELECT 1 AS id) orders;
+----
+outer_one	inner_one
+1	7
+
+
+statement ok
+DROP TABLE "Shop".orders;
+
+
+# Several names in other cases.
+
+statement ok
+CREATE TABLE "Shop"."ORDERS" (id INT);
+
+
+statement error
+SELECT * FROM shop.orders;
+----
+db error: ERROR: relation "shop.orders" does not exist
+HINT: Did you mean "Shop"."ORDERS" or "Shop"."Orders"?
+
+
+statement error Ambiguous reference to table "ab"
+SELECT ab.a FROM (SELECT 1 AS a) "Ab", (SELECT 2 AS a) "aB";
+
+
+statement ok
+DROP TABLE "Shop"."ORDERS";
+
+
+# What creates, changes or drops an object matches exactly, and so does a name in
+# a string.
+
+statement error schema "shop" does not exist
+CREATE TABLE shop.other (id INT);
+
+
+statement error
+ALTER TABLE "Shop".orders ADD COLUMN x INT;
+----
+db error: ERROR: relation "Shop.orders" does not exist
+HINT: Did you mean "Shop"."Orders"?
+
+
+statement ok
+DROP TABLE IF EXISTS "Shop".orders;
+
+
+statement error type "shop.mood" does not exist
+CREATE TABLE moods (m shop.mood);
+
+
+statement error
+DROP FUNCTION shop.twice(INT);
+----
+db error: ERROR: function shop.twice(integer) does not exist
+
+
+statement error does not exist
+SELECT 'shop.orders'::regclass;
+
+
+query
+SELECT to_regclass('shop.orders') AS a, to_regclass('"Shop"."Orders"') AS b;
+----
+a	b
+NULL	"Shop"."Orders"
+
+
+# What is stored names what was found.
+
+statement ok
+CREATE VIEW "Shop".latest AS WITH "Last" AS (SELECT max(id) AS "Id" FROM shop.orders) SELECT orders.id, shop.twice(orders.id) AS double, 'sad'::shop.mood AS mood FROM shop.orders JOIN last ON last.id = orders.id;
+
+
+query
+SELECT * FROM shop.latest;
+----
+Id	double	mood
+3	6	sad
+
+
+query
+SELECT view_definition LIKE '%"Shop"."Orders"%' AS table_name, view_definition LIKE '%"Shop"."Twice"("Orders"."Id")%' AS function_name, view_definition LIKE '%"Last"."Id" = "Orders"."Id"%' AS qualifiers FROM information_schema.views WHERE table_name = 'latest';
+----
+table_name	function_name	qualifiers
+t	t	t
+
+
+statement ok
+CREATE TABLE "Shop".orders (id INT);
+
+
+query
+SELECT id, double FROM shop.latest;
+----
+Id	double
+3	6
+
+
+statement ok
+DROP SCHEMA "Shop" CASCADE;

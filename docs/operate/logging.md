@@ -51,7 +51,7 @@ The log level can be set using:
 
 At the default `INFO` level the log holds the server's timeline and what needs attention. The timeline is a few lines per lifecycle step: `starting SereneDB <version>`, one `listening on …` line per endpoint, a recovery summary when recovery replayed the WAL, the ready line, and at shutdown `received shutdown signal` and `SereneDB is shut down`. The first start of a server directory adds the lines for what it creates, such as the server directory, the initial password from `POSTGRES_PASSWORD` and the OpenTelemetry schema. What needs attention is warnings and errors from background work, such as index refresh and compaction, checkpoints, recovery and cleanup, and failures that no statement reports. Routine events are logged at `DEBUG`, among them per-index recovery when nothing was replayed, the authentication mode and credential refreshes.
 
-A warning about a client's own statement, such as a deprecated setting or a file a reader skipped, is sent to that client as a PostgreSQL `WARNING` notice instead of being written to the log.
+A warning about a client's own statement, such as a `COMMIT` outside a transaction or a file a reader skipped, is sent to that client as a PostgreSQL `WARNING` notice and is written to the log too. Its `NOTICE` messages, such as the one of a `DROP TABLE IF EXISTS` that finds no table, are only sent to the client. A job and a subscription have no client: their warnings are in the log with the name of the job or subscription in front, and so are their notices, at the level `INFO`.
 
 ## Log Types
 
@@ -138,7 +138,9 @@ or using the equivalent shorthand:
 
 <SqlLogicTest id="operate/logging/example_011" />
 
-Log files must be on a local disk: a path in S3, Azure or another remote store is refused.
+Log files must be on a local disk: a path in S3, Azure or another remote store is refused. So is a path whose directory or file cannot be created, and logging then goes on as it was configured before.
+
+When the log cannot be written, for example because the disk is full, statements are not affected: the entries that cannot be written are dropped, and SereneDB prints the error to its standard error once, and again only after a write succeeds or the log storage is configured anew.
 
 ## Advanced Usage
 

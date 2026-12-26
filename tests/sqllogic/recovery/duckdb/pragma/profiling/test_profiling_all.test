@@ -41,7 +41,7 @@ statement ok
 SET profiling_coverage='ALL';
 
 statement ok
-CREATE TABLE profile_attach.tbl AS SELECT range AS id FROM range(10000);
+CREATE TABLE profile_attach.public.tbl AS SELECT range AS id FROM range(10000);
 
 statement ok
 PRAGMA disable_profiling;
@@ -66,7 +66,7 @@ statement ok
 SET profiling_coverage='ALL';
 
 statement ok
-INSERT INTO profile_attach.tbl SELECT range + 20000 FROM range(10000);
+INSERT INTO profile_attach.public.tbl SELECT range + 20000 FROM range(10000);
 
 statement ok
 PRAGMA disable_profiling;
@@ -91,7 +91,7 @@ statement ok
 SET profiling_coverage='ALL';
 
 statement ok
-CREATE INDEX idx ON profile_attach.tbl(id);
+CREATE INDEX idx ON profile_attach.public.tbl(id);
 
 statement ok
 PRAGMA disable_profiling;

@@ -27,7 +27,6 @@
 #include <iresearch/common/file_opener.hpp>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/httpfs/store.hpp>
-#include <iresearch/main/client_context_state.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <memory>
@@ -72,29 +71,7 @@ class FileState {
   std::atomic<Ranges> _support = Ranges::Unknown;
 };
 
-class QueryState final : public duckdb::ClientContextState {
- public:
-  static std::shared_ptr<QueryState> Get(
-    duckdb::optional_ptr<duckdb::FileOpener> opener);
-
-  std::shared_ptr<FileState> File(const std::string& path);
-  void Forget(const std::string& path);
-
-  http::Stats stats;
-  http::Stats azure;
-  std::atomic<bool> stats_used = false;
-  std::atomic<bool> azure_used = false;
-
-  void QueryEnd(duckdb::ClientContext& context) final;
-  void WriteProfilingInformation(std::string* out) final;
-
- private:
-  absl::Mutex _mutex;
-  containers::FlatHashMap<std::string, std::shared_ptr<FileState>> _files
-    ABSL_GUARDED_BY(_mutex);
-};
-
-class MetadataCache final : public duckdb::ClientContextState {
+class MetadataCache final {
  public:
   explicit MetadataCache(bool global) noexcept : _global{global} {}
 
@@ -102,13 +79,34 @@ class MetadataCache final : public duckdb::ClientContextState {
   bool Find(const std::string& path, ObjectMeta& meta);
   void Insert(const std::string& path, const ObjectMeta& meta);
   void Erase(std::string_view path);
-
-  void QueryEnd(duckdb::ClientContext& context) final;
+  void Clear();
 
  private:
   const bool _global;
   absl::Mutex _mutex;
   containers::NodeHashMap<std::string, ObjectMeta> _entries
+    ABSL_GUARDED_BY(_mutex);
+};
+
+class QueryState final {
+ public:
+  static std::shared_ptr<QueryState> Get(
+    duckdb::optional_ptr<duckdb::FileOpener> opener);
+
+  std::shared_ptr<FileState> File(const std::string& path);
+  void Forget(const std::string& path);
+  void QueryEnd();
+  void WriteProfilingInformation(std::string* out) const;
+
+  http::Stats stats;
+  http::Stats azure;
+  std::atomic<bool> stats_used = false;
+  std::atomic<bool> azure_used = false;
+  MetadataCache metadata{false};
+
+ private:
+  absl::Mutex _mutex;
+  containers::FlatHashMap<std::string, std::shared_ptr<FileState>> _files
     ABSL_GUARDED_BY(_mutex);
 };
 

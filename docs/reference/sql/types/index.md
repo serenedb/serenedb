@@ -80,7 +80,7 @@ A nested type holds several values in one field. SereneDB has seven of them, and
 
 ### Rules for Case Sensitivity
 
-Upper and lower case matter in the keys of a `MAP`. They don't matter in the field names of a `STRUCT` or a `UNION`. [Keys in nested values](../identifiers-and-keywords.md#case-sensitivity-of-keys-in-nested-data-structures) has examples.
+Upper and lower case matter in the keys of a `MAP`. The field names of a `STRUCT` and the tags of a `UNION` follow the rules for names: without quotes they fold to lowercase. [Keys in nested values](../identifiers-and-keywords.md#case-sensitivity-of-keys-in-nested-data-structures) has examples.
 
 ## Nesting
 

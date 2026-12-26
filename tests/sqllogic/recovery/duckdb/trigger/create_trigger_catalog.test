@@ -74,7 +74,7 @@ CREATE TRIGGER update_body_trigger AFTER INSERT ON t_upd_body UPDATE log_table S
 query
 SELECT trigger_name, sql FROM sdb_triggers() WHERE trigger_name = 'update_body_trigger';
 ----
-update_body_trigger	CREATE TRIGGER update_body_trigger AFTER INSERT ON t_upd_body FOR EACH STATEMENT UPDATE public.log_table SET id = 99 WHERE (log_table.id = 1);
+update_body_trigger	CREATE TRIGGER update_body_trigger AFTER INSERT ON public.t_upd_body FOR EACH STATEMENT UPDATE public.log_table SET id = 99 WHERE (log_table.id = 1);
 
 # --- Trigger with DELETE body ---
 statement ok
@@ -87,7 +87,7 @@ CREATE TRIGGER delete_body_trigger BEFORE DELETE ON t_del_body DELETE FROM log_t
 query
 SELECT trigger_name, sql FROM sdb_triggers() WHERE trigger_name = 'delete_body_trigger';
 ----
-delete_body_trigger	CREATE TRIGGER delete_body_trigger BEFORE DELETE ON t_del_body FOR EACH STATEMENT DELETE FROM public.log_table WHERE (log_table.id = 1);
+delete_body_trigger	CREATE TRIGGER delete_body_trigger BEFORE DELETE ON public.t_del_body FOR EACH STATEMENT DELETE FROM public.log_table WHERE (log_table.id = 1);
 
 # --- Trigger with INSERT ... SELECT body ---
 statement ok
@@ -100,7 +100,7 @@ CREATE TRIGGER insert_select_trigger AFTER UPDATE ON t_ins_sel INSERT INTO log_t
 query
 SELECT trigger_name, sql FROM sdb_triggers() WHERE trigger_name = 'insert_select_trigger';
 ----
-insert_select_trigger	CREATE TRIGGER insert_select_trigger AFTER UPDATE ON t_ins_sel FOR EACH STATEMENT INSERT INTO public.log_table SELECT id FROM public.t_ins_sel;
+insert_select_trigger	CREATE TRIGGER insert_select_trigger AFTER UPDATE ON public.t_ins_sel FOR EACH STATEMENT INSERT INTO public.log_table SELECT id FROM public.t_ins_sel;
 
 # Trigger with an INSERT ... ON CONFLICT body whose names need quoting or have mixed case
 statement ok
@@ -115,7 +115,7 @@ CREATE TRIGGER upsert_trigger AFTER INSERT ON t_upsert_src INSERT INTO "t upsert
 query
 SELECT trigger_name, sql FROM sdb_triggers() WHERE trigger_name = 'upsert_trigger';
 ----
-upsert_trigger	CREATE TRIGGER upsert_trigger AFTER INSERT ON t_upsert_src FOR EACH STATEMENT INSERT INTO public."t upsert" (VALUES (1, 1, 1, 1)) ON CONFLICT ("Two Words") DO UPDATE SET "V v" = ("t upsert"."V v" + 1), "select" = excluded."select", mixedcase = 2 WHERE ("t upsert"."V v" < 10);
+upsert_trigger	CREATE TRIGGER upsert_trigger AFTER INSERT ON public.t_upsert_src FOR EACH STATEMENT INSERT INTO public."t upsert" VALUES (1, 1, 1, 1) ON CONFLICT ("Two Words") DO UPDATE SET "V v" = ("t upsert"."V v" + 1), "select" = excluded."select", mixedcase = 2 WHERE ("t upsert"."V v" < 10);
 
 # The stored text creates the same trigger again
 statement ok
@@ -127,7 +127,7 @@ CREATE TRIGGER upsert_trigger AFTER INSERT ON t_upsert_src FOR EACH STATEMENT IN
 query
 SELECT sql FROM sdb_triggers() WHERE trigger_name = 'upsert_trigger';
 ----
-CREATE TRIGGER upsert_trigger AFTER INSERT ON t_upsert_src FOR EACH STATEMENT INSERT INTO public."t upsert" (VALUES (1, 1, 1, 1)) ON CONFLICT ("Two Words") DO UPDATE SET "V v" = ("t upsert"."V v" + 1), "select" = excluded."select", mixedcase = 2 WHERE ("t upsert"."V v" < 10);
+CREATE TRIGGER upsert_trigger AFTER INSERT ON public.t_upsert_src FOR EACH STATEMENT INSERT INTO public."t upsert" VALUES (1, 1, 1, 1) ON CONFLICT ("Two Words") DO UPDATE SET "V v" = ("t upsert"."V v" + 1), "select" = excluded."select", mixedcase = 2 WHERE ("t upsert"."V v" < 10);
 
 statement ok
 INSERT INTO t_upsert_src VALUES (1), (2);
@@ -220,36 +220,36 @@ statement ok
 CREATE DATABASE trig_cat;
 
 statement ok
-CREATE TABLE trig_cat.t_base (id INTEGER);
+CREATE TABLE trig_cat.public.t_base (id INTEGER);
 
 statement ok
-CREATE TABLE trig_cat.t_audit (msg VARCHAR);
+CREATE TABLE trig_cat.public.t_audit (msg VARCHAR);
 
 # `trig_cat.t_base` is a catalog-qualified reference; it must not be misread as schema.table
 statement ok
-CREATE TRIGGER cat_qualified_trigger AFTER INSERT ON trig_cat.t_base FOR EACH STATEMENT
-    INSERT INTO trig_cat.t_audit VALUES ('fired');
+CREATE TRIGGER cat_qualified_trigger AFTER INSERT ON trig_cat.public.t_base FOR EACH STATEMENT
+    INSERT INTO trig_cat.public.t_audit VALUES ('fired');
 
-# The base table reference is preserved exactly as written
+# serened prints a definition for the trigger's own database
 query
 SELECT trigger_name, sql FROM sdb_triggers() WHERE trigger_name = 'cat_qualified_trigger';
 ----
-cat_qualified_trigger	CREATE TRIGGER cat_qualified_trigger AFTER INSERT ON trig_cat.t_base FOR EACH STATEMENT INSERT INTO trig_cat.t_audit (VALUES ('fired'));
+cat_qualified_trigger	CREATE TRIGGER cat_qualified_trigger AFTER INSERT ON public.t_base FOR EACH STATEMENT INSERT INTO public.t_audit VALUES ('fired');
 
 # The trigger fires
 statement ok
-INSERT INTO trig_cat.t_base VALUES (1);
+INSERT INTO trig_cat.public.t_base VALUES (1);
 
 query
-SELECT msg FROM trig_cat.t_audit;
+SELECT msg FROM trig_cat.public.t_audit;
 ----
 fired
 
 statement ok
-DROP TABLE trig_cat.t_base CASCADE;
+DROP TABLE trig_cat.public.t_base CASCADE;
 
 statement ok
-DROP TABLE trig_cat.t_audit;
+DROP TABLE trig_cat.public.t_audit;
 
 statement ok
 DROP DATABASE trig_cat;

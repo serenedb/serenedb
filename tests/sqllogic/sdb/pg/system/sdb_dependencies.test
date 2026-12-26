@@ -1,0 +1,171 @@
+statement ok
+DROP SCHEMA IF EXISTS dep_src CASCADE;
+
+
+statement ok
+DROP DATABASE IF EXISTS sdbdep_far;
+
+
+statement ok
+DROP ROLE IF EXISTS sdbdep_reader;
+
+
+statement ok
+CREATE SCHEMA dep_src;
+
+
+statement ok
+CREATE TYPE dep_src.mood AS ENUM ('ok', 'bad');
+
+
+statement ok
+CREATE SEQUENCE dep_src.numbers;
+
+
+statement ok
+CREATE TABLE dep_src.items (id INTEGER PRIMARY KEY, nr BIGINT DEFAULT nextval('dep_src.numbers'), m dep_src.mood);
+
+
+statement ok
+CREATE TABLE dep_src.parts (item INTEGER CONSTRAINT parts_item_fkey REFERENCES dep_src.items (id));
+
+
+statement ok
+CREATE VIEW dep_src.names AS SELECT id FROM dep_src.items;
+
+
+statement ok
+CREATE INDEX items_nr ON dep_src.items (nr);
+
+
+query
+SELECT object_type, object_name, part_name, referenced_object_type, referenced_object_name, referenced_part_name, dependency_type
+FROM sdb_dependencies()
+WHERE database_name = current_database() AND schema_name = 'dep_src'
+ORDER BY object_type, object_name, referenced_object_name, referenced_part_name;
+----
+object_type	object_name	part_name	referenced_object_type	referenced_object_name	referenced_part_name	dependency_type
+index	items_nr	NULL	table	items	nr	AUTO
+sequence	numbers	NULL	schema	dep_src	NULL	NORMAL
+table	items	NULL	schema	dep_src	NULL	NORMAL
+table	items	m	type	mood	NULL	NORMAL
+table	items	nr	sequence	numbers	NULL	NORMAL
+table	parts	NULL	schema	dep_src	NULL	NORMAL
+table	parts	parts_item_fkey	table	items	id	NORMAL
+table	parts	parts_item_fkey	table	items	items_pkey	NORMAL
+type	mood	NULL	schema	dep_src	NULL	NORMAL
+view	names	NULL	schema	dep_src	NULL	NORMAL
+view	names	NULL	table	items	id	NORMAL
+
+
+query
+SELECT database_name = current_database() AS here, database_oid = (SELECT oid FROM pg_database WHERE datname = current_database()) AS database_matches,
+  schema_oid = 'dep_src'::regnamespace AS schema_matches, object_oid = 'dep_src.names'::regclass AS object_matches,
+  referenced_schema_name, referenced_schema_oid = schema_oid AS same_schema, referenced_object_oid = 'dep_src.items'::regclass AS referenced_matches
+FROM sdb_dependencies()
+WHERE database_name = current_database() AND object_name = 'names' AND referenced_object_type = 'table';
+----
+here	database_matches	schema_matches	object_matches	referenced_schema_name	same_schema	referenced_matches
+t	t	t	t	dep_src	t	t
+
+
+query
+SELECT
+  (SELECT count(*) FROM pg_depend WHERE refobjid = 'dep_src'::regnamespace) AS in_pg_depend,
+  (SELECT count(*) FROM sdb_dependencies() WHERE referenced_object_oid = 'dep_src'::regnamespace) AS listed,
+  (SELECT count(*) FROM pg_depend d JOIN sdb_dependencies() s ON s.object_oid = d.objid AND s.referenced_object_oid = d.refobjid
+   WHERE d.refobjid = 'dep_src'::regnamespace) AS in_both;
+----
+in_pg_depend	listed	in_both
+5	5	5
+
+
+statement ok
+CREATE TEMP VIEW dep_short AS SELECT id FROM dep_src.items;
+
+
+query
+SELECT database_name, schema_name, object_type, referenced_database_name = current_database() AS here, referenced_schema_name, referenced_object_name, referenced_part_name
+FROM sdb_dependencies()
+WHERE object_name = 'dep_short' AND referenced_object_type = 'table';
+----
+database_name	schema_name	object_type	here	referenced_schema_name	referenced_object_name	referenced_part_name
+pg_temp	pg_temp	view	t	dep_src	items	id
+
+
+statement ok
+CREATE DATABASE sdbdep_far;
+
+
+connection far database=sdbdep_far
+statement ok
+CREATE TABLE public.far (a INTEGER, b INTEGER);
+
+
+connection far database=sdbdep_far
+statement ok
+CREATE VIEW public.near AS SELECT b FROM public.far;
+
+
+connection default
+statement ok
+CREATE VIEW dep_src.reads_far AS SELECT a FROM sdbdep_far.public.far;
+
+
+query
+SELECT database_name = current_database() AS here, object_name, referenced_database_name = 'sdbdep_far' AS there, referenced_schema_name, referenced_object_name, referenced_part_name
+FROM sdb_dependencies()
+WHERE referenced_object_name = 'far' AND referenced_database_name = 'sdbdep_far'
+ORDER BY object_name;
+----
+here	object_name	there	referenced_schema_name	referenced_object_name	referenced_part_name
+f	near	t	public	far	b
+t	reads_far	t	public	far	a
+
+
+query
+SELECT DISTINCT database_name = 'sdbdep_far' AS there
+FROM sdb_dependencies()
+WHERE database_name = 'sdbdep_far';
+----
+there
+t
+
+
+statement ok
+CREATE ROLE sdbdep_reader LOGIN PASSWORD 'dep_pw';
+
+
+connection reader user=sdbdep_reader password=dep_pw
+statement error
+SELECT count(*) FROM sdb_dependencies();
+----
+db error: ERROR: permission denied for function sdb_dependencies
+
+
+connection default
+statement ok
+DROP VIEW dep_src.reads_far;
+
+
+query
+SELECT count(*) FILTER (WHERE pg_terminate_backend(pid)) AS terminated FROM pg_stat_activity WHERE datname = 'sdbdep_far';
+----
+terminated
+1
+
+
+statement ok
+DROP DATABASE sdbdep_far;
+
+
+statement ok
+DROP VIEW pg_temp.dep_short;
+
+
+statement ok
+DROP SCHEMA dep_src CASCADE;
+
+
+statement ok
+DROP ROLE sdbdep_reader;

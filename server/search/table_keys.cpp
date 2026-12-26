@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "search/table_keys.h"
+#include "search/table_keys.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -26,18 +26,16 @@
 #include <iresearch/common/vector_size.hpp>
 #include <iresearch/formats/posting/reader.hpp>
 #include <iresearch/index/docs_mask/docs_mask.hpp>
-#include <iresearch/parser/constraints/foreign_key_constraint.hpp>
-#include <iresearch/parser/constraints/unique_constraint.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/type_limits.hpp>
+#include <memory>
 #include <numeric>
+#include <utility>
 
-#include "catalog/base_catalog.h"
-#include "catalog/dependency.h"
-#include "catalog/entry/search_table.h"
-#include "connector/column_id.h"
-#include "connector/constraint_keys.h"
-#include "search/store.h"
+#include "catalog/definition.hpp"
+#include "connector/constraint_keys.hpp"
+#include "connector/table_columns.hpp"
+#include "search/index_form.hpp"
 
 namespace sdb::search {
 namespace {
@@ -60,292 +58,54 @@ const irs::TermReader* KeyField(const irs::SegmentView& sub,
   return nullptr;
 }
 
-const catalog::SearchTableEntry* TableByOid(
-  const catalog::SearchTableEntry& table, duckdb::idx_t oid,
-  duckdb::CatalogTransaction transaction) {
-  if (!oid) {
-    return nullptr;
-  }
-  const auto entry =
-    table.catalog.Cast<catalog::BaseCatalog>().Oids().Find(transaction, oid);
-  if (!entry || !catalog::IsSearchTable(*entry)) {
-    return nullptr;
-  }
-  return &entry->Cast<catalog::SearchTableEntry>();
-}
-
-const catalog::SearchTableEntry* ReferencedTable(
-  const catalog::SearchTableEntry& table,
-  const duckdb::ForeignKeyConstraint& fk,
-  duckdb::CatalogTransaction transaction) {
-  if (fk.info.type == duckdb::ForeignKeyType::FK_TYPE_SELF_REFERENCE_TABLE) {
-    return &table;
-  }
-  return TableByOid(table, catalog::ReferencedTableOid(table, fk), transaction);
-}
-
-const duckdb::Constraint* ReferencedKey(
-  const catalog::SearchTableEntry& parent,
-  std::span<const duckdb::Identifier> columns) {
-  const auto& parent_columns = parent.GetColumns();
-  for (const auto& constraint : parent.GetConstraints()) {
-    if (constraint->type != duckdb::ConstraintType::UNIQUE) {
-      continue;
-    }
-    const auto indexes =
-      constraint->Cast<duckdb::UniqueConstraint>().GetLogicalIndexes(
-        parent_columns);
-    if (indexes.size() == columns.size() &&
-        absl::c_all_of(columns, [&](const duckdb::Identifier& name) {
-          return parent_columns.ColumnExists(name) &&
-                 absl::c_linear_search(
-                   indexes, parent_columns.GetColumn(name).Logical());
-        })) {
-      return constraint.get();
+bool Names(const ConflictTarget& target, const UniqueForm& key) {
+  const auto in = [](const auto& parts) {
+    return [&](const auto& part) { return absl::c_linear_search(parts, part); };
+  };
+  for (size_t i = 0; i != key.columns.size(); ++i) {
+    const bool is_column =
+      key.expressions.empty() || key.expressions[i].empty();
+    if (!(is_column ? in(target.columns)(key.columns[i])
+                    : in(target.expressions)(key.expressions[i]))) {
+      return false;
     }
   }
-  return nullptr;
+  return absl::c_all_of(target.columns, in(key.columns)) &&
+         absl::c_all_of(target.expressions, in(key.expressions)) &&
+         absl::c_all_of(key.predicate, in(target.predicate));
 }
 
 }  // namespace
 
-TableKeys ResolveTableKeys(const catalog::SearchTableEntry& table,
-                           duckdb::CatalogTransaction transaction) {
-  TableKeys keys;
-  const auto& columns = table.GetColumns();
-  const auto add_column = [&](KeySpec& spec,
-                              const duckdb::ColumnDefinition& column) {
-    spec.key.columns.push_back(connector::TableColumnId(column));
-    spec.names.push_back(column.Name().GetIdentifierName());
-    spec.types.push_back(column.Type());
+std::vector<ConflictKey> ConflictKeys(const catalog::CatalogView& view,
+                                      const catalog::Object& table,
+                                      const ConflictTarget& target) {
+  const auto is_meant = [&](const UniqueForm& key) {
+    return target.Empty() || Names(target, key);
   };
-  for (const auto& constraint : table.GetConstraints()) {
-    if (constraint->type == duckdb::ConstraintType::UNIQUE) {
-      const auto& unique = constraint->Cast<duckdb::UniqueConstraint>();
-      KeySpec spec{.kind = KeyKind::Unique,
-                   .key = {.field = constraint->oid},
-                   .constraint = constraint->constraint_name,
-                   .deferred = unique.IsDeferred()};
-      for (const auto index : unique.GetLogicalIndexes(columns)) {
-        add_column(spec, columns.GetColumn(index));
-      }
-      keys.specs.push_back(std::move(spec));
+  const auto oid = table.header.oid;
+  const auto& definition = table.As<catalog::TableDefinition>();
+  std::vector<ConflictKey> keys;
+  for (const auto& constraint : definition.constraints) {
+    if (!constraint.IsKey() || constraint.IsDeferred()) {
       continue;
     }
-    if (constraint->type != duckdb::ConstraintType::FOREIGN_KEY) {
-      continue;
+    UniqueForm key;
+    key.columns.reserve(constraint.columns.size());
+    for (const auto column : constraint.columns) {
+      key.columns.push_back(catalog::ColumnOf(definition, column)->storage);
     }
-    const auto& fk = constraint->Cast<duckdb::ForeignKeyConstraint>();
-    if (!fk.info.IsAppendConstraint()) {
-      continue;
+    if (is_meant(key)) {
+      keys.push_back({.field = constraint.oid, .constraint = &constraint});
     }
-    KeySpec spec{.kind = KeyKind::Reference,
-                 .key = {.field = constraint->oid},
-                 .constraint = constraint->constraint_name,
-                 .referenced = fk.info.table};
-    const auto* parent = ReferencedTable(table, fk, transaction);
-    const auto* referenced =
-      parent ? ReferencedKey(*parent, fk.pk_columns) : nullptr;
-    if (parent && !referenced) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_FOREIGN_KEY),
-        ERR_MSG("there is no unique constraint matching given keys for "
-                "referenced table \"",
-                parent->name.GetIdentifierName(), "\""));
-    }
-    if (!referenced) {
-      for (const auto& name : fk.fk_columns) {
-        add_column(spec, columns.GetColumn(name));
-      }
-      keys.specs.push_back(std::move(spec));
-      continue;
-    }
-    spec.self_reference =
-      fk.info.type == duckdb::ForeignKeyType::FK_TYPE_SELF_REFERENCE_TABLE;
-    spec.referenced_table = parent->oid;
-    spec.referenced_field = referenced->oid;
-    const auto& parent_columns = parent->GetColumns();
-    const auto indexes =
-      referenced->Cast<duckdb::UniqueConstraint>().GetLogicalIndexes(
-        parent_columns);
-    spec.key.columns.reserve(indexes.size());
-    spec.names.reserve(indexes.size());
-    spec.types.reserve(indexes.size());
-    std::vector<duckdb::LogicalType> own_types;
-    own_types.reserve(indexes.size());
-    for (const auto index : indexes) {
-      const auto& parent_column = parent_columns.GetColumn(index);
-      const auto at =
-        absl::c_find_if(fk.pk_columns,
-                        [&](const auto& name) {
-                          return parent_columns.GetColumn(name).Logical() ==
-                                 index;
-                        }) -
-        fk.pk_columns.begin();
-      const auto& column = columns.GetColumn(fk.fk_columns[at]);
-      spec.key.columns.push_back(connector::TableColumnId(column));
-      spec.names.push_back(column.Name().GetIdentifierName());
-      spec.types.push_back(parent_column.Type());
-      own_types.push_back(column.Type());
-    }
-    if (!absl::c_equal(own_types, spec.types,
-                       [](const auto& own, const auto& referenced) {
-                         return own == referenced &&
-                                duckdb::StringType::GetCollation(own) ==
-                                  duckdb::StringType::GetCollation(referenced);
-                       })) {
-      spec.key.types = spec.types;
-    }
-    auto referencing = std::make_shared<const Referencing>(
-      Referencing{.table = table.Storage()->GetId(),
-                  .field = spec.key.field,
-                  .referenced = spec.referenced_field});
-    parent->Storage()->AddReferencing(referencing);
-    keys.referencing.push_back(std::move(referencing));
-    keys.specs.push_back(std::move(spec));
   }
+  view.VersionOf(oid).ForEachIndex(oid, [&](const catalog::Object& index) {
+    const auto& unique = index.As<catalog::IndexDefinition>().form->unique;
+    if (unique && is_meant(*unique)) {
+      keys.push_back({.field = unique->field, .index = &index});
+    }
+  });
   return keys;
-}
-
-const catalog::SearchTableEntry* ReferencedTable(
-  const catalog::SearchTableEntry& table, const KeySpec& spec,
-  duckdb::CatalogTransaction transaction) {
-  return TableByOid(table,
-                    spec.self_reference ? table.oid : spec.referenced_table,
-                    transaction);
-}
-
-std::vector<ReferencingKey> LiveReferencing(
-  const catalog::SearchTableEntry& table,
-  std::span<const std::shared_ptr<const Referencing>> referencing,
-  irs::field_id field, duckdb::CatalogTransaction transaction) {
-  std::vector<ReferencingKey> live;
-  auto& oids = table.catalog.Cast<catalog::BaseCatalog>().Oids();
-  for (const auto& reference : referencing) {
-    if (reference->referenced != field ||
-        absl::c_any_of(live, [&](const ReferencingKey& key) {
-          return key.table->oid == reference->table &&
-                 key.spec->key.field == reference->field;
-        })) {
-      continue;
-    }
-    auto entry = oids.Find(transaction, reference->table);
-    if (!entry || !catalog::IsSearchTable(*entry)) {
-      continue;
-    }
-    auto& child = entry->Cast<catalog::SearchTableEntry>();
-    const auto& specs = child.KeySpecs();
-    const auto spec = absl::c_find_if(specs, [&](const KeySpec& candidate) {
-      return candidate.kind == KeyKind::Reference &&
-             candidate.key.field == reference->field &&
-             candidate.referenced_field == field;
-    });
-    if (spec == specs.end()) {
-      continue;
-    }
-    const auto* referenced = ReferencedTable(child, *spec, transaction);
-    if (referenced && referenced->Storage() == table.Storage()) {
-      live.push_back({.table = &child, .spec = &*spec});
-    }
-  }
-  return live;
-}
-
-KeySpec UniqueIndexKey(const catalog::SearchTableEntry& table,
-                       irs::field_id field, std::string name,
-                       std::span<const UniqueIndexPart> parts) {
-  KeySpec spec{.kind = KeyKind::Unique,
-               .key = {.field = field},
-               .constraint = std::move(name)};
-  for (const auto& part : parts) {
-    if (!part.expression.empty()) {
-      spec.key.columns.push_back(irs::field_limits::invalid());
-      spec.names.push_back(part.text);
-      spec.types.push_back(part.type);
-      continue;
-    }
-    const auto& column = table.GetColumns().GetColumn(part.column);
-    spec.key.columns.push_back(connector::TableColumnId(column));
-    spec.names.push_back(column.Name().GetIdentifierName());
-    spec.types.push_back(column.Type());
-  }
-  if (absl::c_any_of(parts, [](const UniqueIndexPart& part) {
-        return !part.expression.empty();
-      })) {
-    irs::containers::ReserveMore(spec.key.expressions, parts.size());
-    for (const auto& part : parts) {
-      spec.key.expressions.push_back(part.expression);
-    }
-  }
-  return spec;
-}
-
-std::optional<KeySpec> IndexKeySpec(const catalog::SearchTableEntry& table,
-                                    const catalog::ConstraintKey& key,
-                                    duckdb::CatalogTransaction transaction) {
-  const auto entry = table.catalog.Cast<catalog::BaseCatalog>().Oids().Find(
-    transaction, key.field);
-  if (!entry || entry->type != duckdb::CatalogType::INDEX_ENTRY) {
-    return std::nullopt;
-  }
-  KeySpec spec{.kind = KeyKind::Unique,
-               .key = key,
-               .constraint = entry->name.GetIdentifierName()};
-  const auto& config = entry->Cast<catalog::InvertedIndexEntry>().Config();
-  for (size_t i = 0; i != key.columns.size(); ++i) {
-    if (i < key.expressions.size() && !key.expressions[i].empty()) {
-      const auto found =
-        absl::c_find_if(config->keys, [&](const catalog::InvertedIndexKey& k) {
-          return k.normalized_expression == key.expressions[i];
-        });
-      SDB_ASSERT(found != config->keys.end());
-      spec.names.push_back(found->expression_text);
-      spec.types.push_back(found->type);
-      continue;
-    }
-    for (const auto& column : table.GetColumns().Logical()) {
-      if (connector::TableColumnId(column) == key.columns[i]) {
-        spec.names.push_back(column.Name().GetIdentifierName());
-        spec.types.push_back(column.Type());
-      }
-    }
-  }
-  return spec;
-}
-
-std::vector<irs::field_id> ConflictArbiters(
-  const catalog::SearchTableEntry& table,
-  std::span<const connector::ColumnId> target,
-  duckdb::CatalogTransaction transaction) {
-  const auto within = [](std::span<const connector::ColumnId> columns,
-                         std::span<const connector::ColumnId> of) {
-    return absl::c_all_of(columns, [&](connector::ColumnId column) {
-      return absl::c_linear_search(of, column);
-    });
-  };
-  const auto arbitrates = [&](const catalog::ConstraintKey& key) {
-    return target.empty() ||
-           (key.expressions.empty() && within(key.columns, target) &&
-            within(target, key.columns));
-  };
-  std::vector<irs::field_id> arbiters;
-  const auto& specs = table.KeySpecs();
-  for (const auto& spec : specs) {
-    if (spec.kind == KeyKind::Unique && !spec.deferred &&
-        arbitrates(spec.key)) {
-      arbiters.push_back(spec.key.field);
-    }
-  }
-  auto& oids = table.catalog.Cast<catalog::BaseCatalog>().Oids();
-  for (const auto& key : table.Storage()->Config()->constraint_keys) {
-    if (absl::c_none_of(
-          specs,
-          [&](const KeySpec& spec) { return spec.key.field == key.field; }) &&
-        arbitrates(key) && oids.Find(transaction, key.field)) {
-      arbiters.push_back(key.field);
-    }
-  }
-  return arbiters;
 }
 
 void KeyProbe::Add(const Segment& segment) {

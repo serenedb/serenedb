@@ -213,11 +213,19 @@ struct DictionaryFetch final : SegmentScanState {
     return 2 * uint64_t{frames.header.entry_count} > frames.header.row_count;
   }
 
+  bool MeasuresWhole(const_data_ptr_t base) {
+    if constexpr (Sorted(Leaf::kCodec)) {
+      return LengthsPayWhole<Leaf>(frames.header,
+                                   frames.leaf.Walked() + frames.order.size());
+    } else {
+      return DecodesWhole(*this, base);
+    }
+  }
+
   template<ColumnOutput O>
-  const int64_t* WholeLengths(const ColumnSegment& segment) {
-    if (!lengths &&
-        LengthsPayWhole<Leaf>(frames.header,
-                              frames.leaf.Walked() + frames.order.size())) {
+  const int64_t* WholeLengths(const ColumnSegment& segment,
+                              const_data_ptr_t base) {
+    if (!lengths && MeasuresWhole(base)) {
       lengths = Outputs<Leaf, O>{segment, segment.Pin()}.Whole();
     }
     return lengths ? duckdb::FlatVector::GetData<int64_t>(lengths->data)

@@ -77,7 +77,7 @@ public:
 		const auto from = last;
 		if (at > from) {
 			const auto gap = at - from;
-			(gap < PageResidency::PAGE_SIZE ? refill.run : refill.skipped) += gap;
+			(gap < PageResidency::kPageSize ? refill.run : refill.skipped) += gap;
 		}
 		last = at;
 		if (at + refill.window / 2 >= end && end < stop) [[unlikely]] {
@@ -85,7 +85,7 @@ public:
 		}
 	}
 	void Landed(idx_t at) noexcept requires DOUBLING {
-		if (at >= end && at >= last + PageResidency::PAGE_SIZE) {
+		if (at >= end && at >= last + PageResidency::kPageSize) {
 			last = at;
 			StartOver(at);
 		}
@@ -136,7 +136,7 @@ private:
 		return {from, size};
 	}
 	[[gnu::noinline]] void Step(const InputFile &file, idx_t from, idx_t at) noexcept {
-		if (at >= end && at >= from + PageResidency::PAGE_SIZE) {
+		if (at >= end && at >= from + PageResidency::kPageSize) {
 			Land(file, at);
 		} else {
 			Grow(file, at);
@@ -175,7 +175,7 @@ private:
 		return range;
 	}
 	void Grow(const InputFile &file, idx_t at) noexcept {
-		if (refill.window == 0 || refill.run < PageResidency::PAGE_SIZE || 2 * refill.run < refill.skipped) {
+		if (refill.window == 0 || refill.run < PageResidency::kPageSize || 2 * refill.run < refill.skipped) {
 			return;
 		}
 		auto max = InputFile::MAX_HINT;

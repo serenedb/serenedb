@@ -328,7 +328,7 @@ static void TokenizeWord(TokenizerBehavior &behavior, const std::array<bool, 256
 
 template <class MATCH>
 static idx_t SkipToSpecial(std::string_view sql, idx_t pos, const MATCH &match) {
-	return std::min(FindSpecial(sql, pos, match), sql.size() - 1);
+	return std::min<idx_t>(FindSpecial(sql, pos, match), sql.size() - 1);
 }
 
 static bool ContinuesString(const TokenizerBehavior &behavior, idx_t string_end, idx_t pos) {

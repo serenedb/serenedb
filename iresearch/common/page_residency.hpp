@@ -22,7 +22,7 @@ namespace duckdb {
 //! call, so readers remember the pages they saw or asked for, and trust that until the process may have lost
 //! pages: every map's knowledge belongs to an epoch, which ends when a thread sees a major page fault
 struct PageResidency {
-	static constexpr idx_t PAGE_SIZE = 4ULL * 1024;
+	static constexpr idx_t kPageSize = 4ULL * 1024;
 
 	//! Asks the kernel whether every page of [addr, addr + size) is in memory
 	DUCKDB_API static bool IsResident(const void *addr, idx_t size) noexcept;

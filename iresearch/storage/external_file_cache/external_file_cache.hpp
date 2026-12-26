@@ -378,13 +378,13 @@ private:
 		if (offset >= length || !residency.Valid(PageResidency::Epoch())) {
 			return 0;
 		}
-		const auto first = offset / PageResidency::PAGE_SIZE;
-		const auto last = (std::min(offset + nr_bytes, length) - 1) / PageResidency::PAGE_SIZE;
+		const auto first = offset / PageResidency::kPageSize;
+		const auto last = (std::min(offset + nr_bytes, length) - 1) / PageResidency::kPageSize;
 		const auto pages = residency.Test(first, last);
 		if (pages > last - first) {
 			return nr_bytes;
 		}
-		const auto warm = (first + pages) * PageResidency::PAGE_SIZE;
+		const auto warm = (first + pages) * PageResidency::kPageSize;
 		return warm - std::min(warm, offset);
 	}
 	//! Whether the residency map of a paged file has every one of the bytes and the calling thread still trusts it

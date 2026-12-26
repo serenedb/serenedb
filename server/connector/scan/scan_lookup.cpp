@@ -25,14 +25,14 @@
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/planner/operator/logical_get.hpp>
 
-#include "connector/column_id.h"
-#include "connector/index_source_factory.h"
-#include "connector/row_position.h"
-#include "connector/scan/scan_bind.h"
-#include "connector/scan/scan_function.h"
-#include "connector/scan/scan_plan.h"
-#include "connector/scan/scan_state.h"
-#include "connector/view_fast_path.h"
+#include "connector/column_id.hpp"
+#include "connector/index_source_factory.hpp"
+#include "connector/row_position.hpp"
+#include "connector/scan/scan_bind.hpp"
+#include "connector/scan/scan_function.hpp"
+#include "connector/scan/scan_plan.hpp"
+#include "connector/scan/scan_state.hpp"
+#include "connector/view_fast_path.hpp"
 
 namespace sdb::connector {
 namespace {

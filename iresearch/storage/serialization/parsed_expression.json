@@ -282,7 +282,8 @@
     ],
     "constructor": [
       "type"
-    ]
+    ],
+    "verify": "VerifyType"
   },
   {
     "class": "ConjunctionExpression",
@@ -299,7 +300,8 @@
     ],
     "constructor": [
       "type"
-    ]
+    ],
+    "verify": "VerifyType"
   },
   {
     "class": "ConstantExpression",

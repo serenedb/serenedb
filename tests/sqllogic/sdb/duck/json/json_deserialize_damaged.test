@@ -126,3 +126,21 @@ ORDER BY element;
 without
 SELECT a
 SELECT sum(a) OVER ()
+
+
+statement error
+SELECT * FROM json_execute_serialized_sql(replace(json_serialize_sql('SELECT a FROM (VALUES (1)) t(a) WHERE a = 1')::VARCHAR, '"class":"COMPARISON","type":"COMPARE_EQUAL"', '"class":"COMPARISON","type":"CONJUNCTION_AND"'));
+----
+db error: ERROR: A comparison can't be of type CONJUNCTION_AND
+
+
+statement error
+SELECT json_deserialize_sql(replace(json_serialize_sql('SELECT a AND b')::VARCHAR, '"class":"CONJUNCTION","type":"CONJUNCTION_AND"', '"class":"CONJUNCTION","type":"COMPARE_EQUAL"')::JSON);
+----
+db error: ERROR: A conjunction can't be of type COMPARE_EQUAL
+
+
+statement error
+SELECT json_deserialize_sql(replace(json_serialize_sql('SELECT a IS NULL')::VARCHAR, '"class":"OPERATOR","type":"OPERATOR_IS_NULL"', '"class":"OPERATOR","type":"COMPARE_EQUAL"')::JSON);
+----
+db error: ERROR: An operator can't be of type COMPARE_EQUAL

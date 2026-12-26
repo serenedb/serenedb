@@ -11,6 +11,8 @@
 
 #include "iresearch/parser/expression/operator_expression.hpp"
 
+#include <magic_enum/magic_enum.hpp>
+
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
@@ -72,12 +74,18 @@ void OperatorExpression::VerifyChildCount(
         return count == 1;
       case ExpressionType::ARROW:
       case ExpressionType::ARRAY_EXTRACT:
+      case ExpressionType::OPERATOR_NULLIF:
       case ExpressionType::STRUCT_EXTRACT:
         return count == 2;
       case ExpressionType::ARRAY_SLICE:
         return count == 3 || count == 4;
+      case ExpressionType::ARRAY_CONSTRUCTOR:
+      case ExpressionType::GROUPING_FUNCTION:
+      case ExpressionType::OPERATOR_COALESCE:
+        return true;
       default:
-        return ExpressionTypeToOperator(type).empty() || count == 2;
+        deserializer.ThrowInvalid(absl::StrCat("An operator can't be of type ",
+                                               magic_enum::enum_name(type)));
     }
   }();
   if (!expected) {

@@ -3,7 +3,6 @@
 #include "iresearch/function/aggregate/distributive_functions.hpp"
 #include "iresearch/function/aggregate/distributive_function_utils.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
-#include "iresearch/common/type_visitor.hpp"
 #include "iresearch/main/client_config.hpp"
 #include "iresearch/optimizer/expression_heuristics.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
@@ -26,12 +25,10 @@
 #include "iresearch/planner/operator/logical_any_join.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
-#include "iresearch/planner/operator/logical_unnest.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
 #include "iresearch/planner/joinside.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
 #include "iresearch/function/function_binder.hpp"
-#include "iresearch/planner/subquery/equal_outer_values.hpp"
 #include "iresearch/planner/subquery/flatten_dependent_join.hpp"
 #include "iresearch/planner/subquery/has_volatile_expressions.hpp"
 #include "iresearch/common/enums/logical_operator_type.hpp"
@@ -418,8 +415,8 @@ static bool CanDeduplicate(const LogicalType &type) {
 }
 
 static bool DeduplicateCorrelatedColumns(Binder &binder, CorrelatedColumns &correlated_columns,
-                                         bool needs_every_row) {
-	if (!needs_every_row && (!Settings::Get<EnableOptimizerSetting>(binder.context) ||
+                                         bool dependent_plan_is_volatile) {
+	if (!dependent_plan_is_volatile && (!Settings::Get<EnableOptimizerSetting>(binder.context) ||
 	                                    absl::c_all_of(correlated_columns, [](const CorrelatedColumnInfo &column) {
 		                                    return CanDeduplicate(column.type);
 	                                    }))) {
@@ -428,39 +425,6 @@ static bool DeduplicateCorrelatedColumns(Binder &binder, CorrelatedColumns &corr
 	const auto binding = ColumnBinding(binder.GenerateTableIndex(), ProjectionIndex(0));
 	correlated_columns.AddRowNumber(CorrelatedColumnInfo(binding, LogicalType::BIGINT, "row_number", 0));
 	return false;
-}
-
-static bool GroupByRepresentation(ClientContext &context, Binder &binder, CorrelatedColumns &correlated_columns,
-                                  std::unique_ptr<LogicalOperator> &outer) {
-	const auto outer_bindings = outer->GetColumnBindings();
-	std::vector<CorrelatedColumnInfo> columns;
-	for (auto &column : correlated_columns) {
-		if (!CanDeduplicate(column.type) || TypeVisitor::Contains(column.type, LogicalTypeId::VARIANT)) {
-			return false;
-		}
-		if (!HasSeveralRepresentations(column.type)) {
-			continue;
-		}
-		if (!absl::c_linear_search(outer_bindings, column.binding)) {
-			return false;
-		}
-		columns.push_back(column);
-	}
-	auto representations = std::make_unique<LogicalUnnest>(binder.GenerateTableIndex());
-	for (auto &column : columns) {
-		std::vector<std::unique_ptr<Expression>> values;
-		values.push_back(BoundCastExpression::AddCastToType(
-		    context, std::make_unique<BoundColumnRefExpression>(column.type, column.binding), LogicalType::VARCHAR));
-		auto unnest = std::make_unique<BoundUnnestExpression>(LogicalType::VARCHAR);
-		unnest->ChildMutable() = BindBuiltinScalarFunction(context, "list_value", std::move(values));
-		const ColumnBinding binding(representations->unnest_index,
-		                            ColumnBinding::PushExpression(representations->expressions, std::move(unnest)));
-		correlated_columns.AddColumnToBack(
-		    CorrelatedColumnInfo(binding, LogicalType::VARCHAR, "representation", column.depth));
-	}
-	representations->children.push_back(std::move(outer));
-	outer = std::move(representations);
-	return true;
 }
 
 namespace {
@@ -657,12 +621,10 @@ static std::unique_ptr<Expression> PlanCorrelatedSubquery(Binder &binder, BoundS
 	// Deterministic ANY queries run once per distinct outer key. Volatile ANY queries require
 	// row identity for the same reason as other correlated subqueries: sharing one result between equal outer values
 	// changes their evaluation cardinality.
-	const bool needs_every_row = !expr.IsCorrelated() || HasVolatileExpressionsIgnoringError(*plan) ||
-	                             (TellsEqualValuesApart(correlated_columns, *plan) &&
-	                              !GroupByRepresentation(binder.context, binder, correlated_columns, root));
-	bool deduplicate = expr.GetSubqueryType() == SubqueryType::ANY && !needs_every_row
+	const bool plan_is_volatile = !expr.IsCorrelated() || HasVolatileExpressionsIgnoringError(*plan);
+	bool deduplicate = expr.GetSubqueryType() == SubqueryType::ANY && !plan_is_volatile
 	                       ? true
-	                       : DeduplicateCorrelatedColumns(binder, correlated_columns, needs_every_row);
+	                       : DeduplicateCorrelatedColumns(binder, correlated_columns, plan_is_volatile);
 	D_ASSERT(expr.IsCorrelated());
 	// correlated subquery
 	// for a more in-depth explanation of this code, read the paper "Unnesting Arbitrary Subqueries"
@@ -1491,10 +1453,7 @@ std::unique_ptr<LogicalOperator> Binder::PlanLateralJoin(std::unique_ptr<Logical
 	}
 
 	auto deduplicate = DeduplicateCorrelatedColumns(
-	    *this, correlated,
-	    HasVolatileExpressionsIgnoringError(*right) || (condition && condition->IsVolatile()) ||
-	        (TellsEqualValuesApart(correlated, *right, condition.get()) &&
-	         !GroupByRepresentation(context, *this, correlated, left)));
+	    *this, correlated, HasVolatileExpressionsIgnoringError(*right) || (condition && condition->IsVolatile()));
 	auto dependent_join = CreateDependentJoin(correlated, join_type, std::move(left), deduplicate, false);
 
 	// Store all information required to perform UNNESTING later.

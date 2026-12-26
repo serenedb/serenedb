@@ -18,7 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-
 #include "iresearch/planner/subquery/equal_outer_values.hpp"
 
 #include <absl/algorithm/container.h>
@@ -26,8 +25,7 @@
 #include <string_view>
 
 #include "iresearch/common/type_visitor.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/column_binding_map.hpp"
+#include "iresearch/planner/column_binding.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
@@ -39,7 +37,7 @@
 namespace duckdb {
 namespace {
 
-bool TellsApart(const LogicalOperator& op, const column_binding_set_t& columns);
+bool TellsApart(const LogicalOperator& op, IsOuterColumn is_outer);
 
 bool ComparesValues(const Expression& expr) {
   const auto type = expr.GetExpressionType();
@@ -59,30 +57,29 @@ bool ComparesValues(const Expression& expr) {
   return name == "normalized_interval" || name == "variant_comparator";
 }
 
-bool IsColumn(const Expression& expr, const column_binding_set_t& columns) {
+bool IsColumn(const Expression& expr, IsOuterColumn is_outer) {
   return expr.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF &&
-         columns.contains(expr.Cast<BoundColumnRefExpression>().Binding());
+         is_outer(expr.Cast<BoundColumnRefExpression>().Binding());
 }
 
-bool TellsApart(const Expression& expr, const column_binding_set_t& columns) {
-  if (IsColumn(expr, columns)) {
+bool TellsApart(const Expression& expr, IsOuterColumn is_outer) {
+  if (IsColumn(expr, is_outer)) {
     return true;
   }
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_SUBQUERY) {
     const auto& plan = expr.Cast<BoundSubqueryExpression>().Subquery().plan;
-    if (!plan || TellsApart(*plan, columns)) {
+    if (!plan || TellsApart(*plan, is_outer)) {
       return true;
     }
   }
   const bool compares = ComparesValues(expr);
   return ExpressionIterator::AnyChild(expr, [&](const Expression& child) {
-    return !(compares && IsColumn(child, columns)) &&
-           TellsApart(child, columns);
+    return !(compares && IsColumn(child, is_outer)) &&
+           TellsApart(child, is_outer);
   });
 }
 
-bool TellsApart(const LogicalOperator& op,
-                const column_binding_set_t& columns) {
+bool TellsApart(const LogicalOperator& op, IsOuterColumn is_outer) {
   const bool compares =
     op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
     op.type == LogicalOperatorType::LOGICAL_ASOF_JOIN;
@@ -90,11 +87,11 @@ bool TellsApart(const LogicalOperator& op,
   LogicalOperatorVisitor::EnumerateExpressions(
     op, [&](const std::unique_ptr<Expression>* expression) {
       tells_apart =
-        tells_apart || (!(compares && IsColumn(**expression, columns)) &&
-                        TellsApart(**expression, columns));
+        tells_apart || (!(compares && IsColumn(**expression, is_outer)) &&
+                        TellsApart(**expression, is_outer));
     });
   return tells_apart || absl::c_any_of(op.children, [&](const auto& child) {
-           return child && TellsApart(*child, columns);
+           return child && TellsApart(*child, is_outer);
          });
 }
 
@@ -107,18 +104,10 @@ bool HasSeveralRepresentations(const LogicalType& type) {
   });
 }
 
-bool TellsEqualValuesApart(const CorrelatedColumns& columns,
-                           const LogicalOperator& plan,
+bool TellsEqualValuesApart(IsOuterColumn is_outer, const LogicalOperator& plan,
                            optional_ptr<const Expression> condition) {
-  column_binding_set_t bindings;
-  for (const auto& column : columns) {
-    if (HasSeveralRepresentations(column.type)) {
-      bindings.insert(column.binding);
-    }
-  }
-  return !bindings.empty() &&
-         (TellsApart(plan, bindings) ||
-          (condition && TellsApart(*condition, bindings)));
+  return TellsApart(plan, is_outer) ||
+         (condition && TellsApart(*condition, is_outer));
 }
 
 }  // namespace duckdb

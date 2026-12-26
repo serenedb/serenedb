@@ -145,14 +145,14 @@ query
 EXPLAIN (FORMAT compact) SELECT id, (SELECT count(*) FROM crp_repeated i WHERE make_interval(days => i.k) > o.iv) AS n FROM crp_outer o;
 ----
 QUERY PLAN
-CTE (est=50) CTE Name: __correlated_rows_21; Table Index: 21; Execution Mode: PIPELINE_DEPENDENT
+CTE (est=50) CTE Name: __correlated_rows_22; Table Index: 22; Execution Mode: PIPELINE_DEPENDENT
   IRESEARCH_SCAN (est=50) Table: crp_outer; Projections: id, iv
-  CTE (est=50) CTE Name: __correlated_keys_14; Table Index: 14; Execution Mode: PIPELINE_DEPENDENT
+  CTE (est=50) CTE Name: __correlated_keys_15; Table Index: 15; Execution Mode: PIPELINE_DEPENDENT
     HASH_GROUP_BY (est=25) Groups: #0
       PROJECTION (est=50) Projections: #[0.1]
-        CTE_SCAN (est=50) CTE Index: 21
+        CTE_SCAN (est=50) CTE Index: 22
     HASH_JOIN (est=50) Join Type: SINGLE; Conditions: iv IS NOT DISTINCT FROM iv
-      CTE_SCAN (est=50) CTE Index: 21
+      CTE_SCAN (est=50) CTE Index: 22
       PROJECTION (est=1842) Projections: CASE  WHEN ((#1 IS NULL)) THEN (#3) ELSE count_star() END, iv
         CROSS_PRODUCT
           HASH_JOIN (est=1842) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM iv
@@ -160,8 +160,8 @@ CTE (est=50) CTE Name: __correlated_rows_21; Table Index: 21; Execution Mode: PI
               PROJECTION (est=3684) Projections: iv
                 PIECEWISE_MERGE_JOIN (est=3684) Join Type: INNER; Conditions: normalized_interval((('00:00:00'::INTERVAL + to_days(CAST(k AS BIGINT))) + '00:00:00'::INTERVAL)) > iv
                   IRESEARCH_SCAN (est=2000) Table: crp_repeated; Projections: k
-                  CTE_SCAN (est=25) CTE Index: 14
-            CTE_SCAN (est=25) CTE Index: 14
+                  CTE_SCAN (est=25) CTE Index: 15
+            CTE_SCAN (est=25) CTE Index: 15
           UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
             EMPTY_RESULT
 
@@ -170,15 +170,15 @@ query
 EXPLAIN (FORMAT compact) SELECT id, (SELECT count(*) FROM crp_repeated i WHERE TIMESTAMP '2024-02-02' + make_interval(days => i.k) > o.ts + o.iv) AS n FROM crp_outer o;
 ----
 QUERY PLAN
-CTE (est=50) CTE Name: __correlated_rows_22; Table Index: 22; Execution Mode: PIPELINE_DEPENDENT
-  UNNEST
+CTE (est=50) CTE Name: __correlated_rows_23; Table Index: 23; Execution Mode: PIPELINE_DEPENDENT
+  PROJECTION (est=50) Projections: #0, #1, #2, __internal_interval_parts(#2)
     IRESEARCH_SCAN (est=50) Table: crp_outer; Projections: id, ts, iv
-  CTE (est=50) CTE Name: __correlated_keys_15; Table Index: 15; Execution Mode: PIPELINE_DEPENDENT
+  CTE (est=50) CTE Name: __correlated_keys_16; Table Index: 16; Execution Mode: PIPELINE_DEPENDENT
     HASH_GROUP_BY (est=25) Groups: #0, #1, #2
-      PROJECTION (est=50) Projections: #[0.2], #[0.1], #[14.0]
-        CTE_SCAN (est=50) CTE Index: 22
+      PROJECTION (est=50) Projections: #[15.2], #[15.1], #[15.3]
+        CTE_SCAN (est=50) CTE Index: 23
     HASH_JOIN (est=50) Join Type: SINGLE; Conditions: iv IS NOT DISTINCT FROM iv, ts IS NOT DISTINCT FROM ts, representation IS NOT DISTINCT FROM representation
-      CTE_SCAN (est=50) CTE Index: 22
+      CTE_SCAN (est=50) CTE Index: 23
       PROJECTION (est=1842) Projections: CASE  WHEN ((#3 IS NULL)) THEN (#7) ELSE count_star() END, iv, ts, representation
         CROSS_PRODUCT
           HASH_JOIN (est=1842) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM iv, #1 IS NOT DISTINCT FROM ts, #2 IS NOT DISTINCT FROM representation
@@ -186,8 +186,8 @@ CTE (est=50) CTE Name: __correlated_rows_22; Table Index: 22; Execution Mode: PI
               PROJECTION (est=3684) Projections: iv, ts, representation
                 PIECEWISE_MERGE_JOIN (est=3684) Join Type: INNER; Conditions: ('2024-02-02 00:00:00'::TIMESTAMP + (('00:00:00'::INTERVAL + to_days(CAST(k AS BIGINT))) + '00:00:00'::INTERVAL)) > (ts + iv)
                   IRESEARCH_SCAN (est=2000) Table: crp_repeated; Projections: k
-                  CTE_SCAN (est=25) CTE Index: 15
-            CTE_SCAN (est=25) CTE Index: 15
+                  CTE_SCAN (est=25) CTE Index: 16
+            CTE_SCAN (est=25) CTE Index: 16
           UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
             EMPTY_RESULT
 

@@ -307,15 +307,6 @@ std::unique_ptr<LogicalOperator> Binder::WithOpenCTEs(
   return plan;
 }
 
-void Binder::DependOnRows(LogicalOperator& source) {
-  if (const auto& uses = context.uses; uses && ReadsKnownData(source, *uses) &&
-                                 LogicalSubtreeIsRepeatable(source)) {
-    uses->DependsOnData();
-  } else {
-    SetAlwaysRequireRebind();
-  }
-}
-
 static bool ReadsSource(const LogicalOperator& op) {
   if (op.type == LogicalOperatorType::LOGICAL_GET) {
     const auto& get = op.Cast<LogicalGet>();
@@ -326,6 +317,16 @@ static bool ReadsSource(const LogicalOperator& op) {
   }
   return absl::c_any_of(
     op.children, [](const auto& child) { return ReadsSource(*child); });
+}
+
+void Binder::DependOnRows(LogicalOperator& source) {
+  if (const auto& uses = context.uses; uses && ReadsKnownData(source, *uses) &&
+                                 LogicalSubtreeIsRepeatable(source) &&
+                                 !ReadsSource(source)) {
+    uses->DependsOnData();
+  } else {
+    SetAlwaysRequireRebind();
+  }
 }
 
 std::unique_ptr<LogicalOperator> Binder::ReadAgain(BoundStatement& rows,

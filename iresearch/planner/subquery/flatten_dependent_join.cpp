@@ -1,5 +1,7 @@
 #include "iresearch/planner/unique_keys.hpp"
 #include "iresearch/planner/subquery/flatten_dependent_join.hpp"
+#include "iresearch/core_functions/scalar/date_functions.hpp"
+#include "iresearch/planner/subquery/equal_outer_values.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/planner/subquery/dependent_join_cte_rewriter.hpp"
@@ -400,6 +402,7 @@ FlattenDependentJoins::DecorrelateSubtreeInternal(std::unique_ptr<LogicalOperato
 		// Phase 1: prepare the left side in the current flattener context.
 		auto outer_state = PrepareDependentJoinLeft(plan, propagate_null_values, std::move(state));
 		NarrowStructKeys(op, outer_state);
+		KeyByRepresentation(op, outer_state);
 		// Phase 2: push the active correlated state through the right subtree in a child flattener.
 		FlattenDependentJoins child_flatten(binder, op.correlated_columns, op.deduplicate, op.any_join, this);
 		child_flatten.per_outer_row = per_outer_row || op.right_per_outer_row;
@@ -847,6 +850,66 @@ void FlattenDependentJoins::NarrowStructKeys(LogicalDependentJoin &op, Unnesting
 		}
 	}
 	columns = std::move(keys);
+}
+
+void FlattenDependentJoins::KeyByRepresentation(LogicalDependentJoin &op, UnnestingState &outer_state) {
+	auto &columns = op.correlated_columns;
+	const auto is_ambiguous = [](const CorrelatedColumnInfo &column) {
+		return HasSeveralRepresentations(column.type);
+	};
+	if (!op.deduplicate || absl::c_none_of(columns, is_ambiguous)) {
+		return;
+	}
+	FlattenDependentJoins aliases(binder, columns, op.deduplicate, op.any_join, this);
+	aliases.AddReplacementAliases(outer_state.replacement_graph);
+	const auto is_outer = [&](const ColumnBinding &binding) {
+		return aliases.GetCorrelatedBase(binding) && is_ambiguous(columns[aliases.GetCorrelatedIndex(binding).GetIndex()]);
+	};
+	if (!TellsEqualValuesApart(is_outer, *op.children[1], op.condition.get())) {
+		return;
+	}
+	const auto left_bindings = op.children[0]->GetColumnBindings();
+	std::vector<ColumnBinding> sources;
+	std::vector<std::optional<ColumnBinding>> bases;
+	for (auto &column : columns) {
+		if (is_ambiguous(column) && !absl::c_linear_search(left_bindings, column.binding)) {
+			return;
+		}
+		sources.push_back(column.binding);
+		const auto base = GetCorrelatedBase(column.binding);
+		bases.push_back(base ? std::optional(*base) : std::nullopt);
+	}
+	auto &projection = ProjectLeft(op, outer_state);
+	const auto add_key = [&](std::unique_ptr<Expression> representation, idx_t depth) {
+		const auto type = representation->GetReturnType();
+		const ColumnBinding binding(projection.table_index,
+		                            ColumnBinding::PushExpression(projection.expressions, std::move(representation)));
+		columns.AddColumnToBack(CorrelatedColumnInfo(binding, type, "representation", depth));
+	};
+	const auto call = [&](const Identifier &function, std::unique_ptr<Expression> value) {
+		std::vector<std::unique_ptr<Expression>> arguments;
+		arguments.push_back(std::move(value));
+		return BindBuiltinScalarFunction(binder.context, function, std::move(arguments));
+	};
+	for (idx_t i = 0; i < sources.size(); i++) {
+		if (bases[i]) {
+			correlated_aliases.emplace(columns[i].binding, *bases[i]);
+		}
+		if (!is_ambiguous(columns[i])) {
+			continue;
+		}
+		const auto type = columns[i].type;
+		const auto depth = columns[i].depth;
+		auto value = std::make_unique<BoundColumnRefExpression>(type, sources[i]);
+		if (type.id() == LogicalTypeId::INTERVAL) {
+			add_key(call(IntervalPartsFun::Name, std::move(value)), depth);
+			continue;
+		}
+		if (type.id() == LogicalTypeId::VARIANT) {
+			add_key(call("variant_typeof", value->Copy()), depth);
+		}
+		add_key(BoundCastExpression::AddCastToType(binder.context, std::move(value), LogicalType::VARCHAR), depth);
+	}
 }
 
 void FlattenDependentJoins::MaterializeCorrelatedAggregateRewrites(LogicalDependentJoin &op,

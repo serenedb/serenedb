@@ -18,8 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-
 #pragma once
+
+#include <absl/functional/function_ref.h>
 
 #include "iresearch/common/optional_ptr.hpp"
 
@@ -27,13 +28,14 @@ namespace duckdb {
 
 class Expression;
 class LogicalOperator;
-struct CorrelatedColumns;
+struct ColumnBinding;
 struct LogicalType;
 
 bool HasSeveralRepresentations(const LogicalType& type);
 
-bool TellsEqualValuesApart(const CorrelatedColumns& columns,
-                           const LogicalOperator& plan,
-                           optional_ptr<const Expression> condition = nullptr);
+using IsOuterColumn = absl::FunctionRef<bool(const ColumnBinding&)>;
+
+bool TellsEqualValuesApart(IsOuterColumn is_outer, const LogicalOperator& plan,
+                           optional_ptr<const Expression> condition);
 
 }  // namespace duckdb

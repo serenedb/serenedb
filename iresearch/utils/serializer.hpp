@@ -397,7 +397,7 @@ bool IsSame(const T& value, const T& base) {
 }
 
 template<typename Sink, typename T, typename Write>
-void WriteFields(Sink& sink, const T& value, const T& base, Write&& write) {
+void WriteProperties(Sink& sink, const T& value, const T& base, Write&& write) {
   sink.OnObjectBegin();
   const auto fields = FieldsOf(value);
   const auto base_fields = FieldsOf(base);
@@ -422,7 +422,7 @@ void WriteFields(Sink& sink, const T& value, const T& base, Write&& write) {
 }
 
 template<typename Source, typename T, typename Read>
-void ReadFields(Source& source, T& value, Read&& read) {
+void ReadProperties(Source& source, T& value, Read&& read) {
   source.OnObjectBegin();
   auto fields = FieldsOf(value);
   [&]<size_t... I>(std::index_sequence<I...>) {
@@ -533,7 +533,8 @@ void ReadTuple(Source& src, U& out, const A& arg = {}) {
       }
     } else if constexpr (kIsFieldObject<T>) {
       value = T{};
-      detail::ReadFields(src, value, [&](auto& field) { self(field, src); });
+      detail::ReadProperties(src, value,
+                             [&](auto& field) { self(field, src); });
     } else if constexpr (!std::is_empty_v<T>) {
       const size_t count = src.OnListBegin();
       absl::Cleanup end_list = [&] { src.OnListEnd(); };
@@ -633,8 +634,9 @@ void WriteTuple(Sink& b, const U& in, const A& arg = {}) {
     } else if constexpr (kIsReference<T>) {
       self(value.get());
     } else if constexpr (kIsFieldObject<T>) {
-      detail::WriteFields(b, value, detail::DefaultValue<T>(),
-                          [&](const auto& field, const auto&) { self(field); });
+      detail::WriteProperties(
+        b, value, detail::DefaultValue<T>(),
+        [&](const auto& field, const auto&) { self(field); });
     } else if constexpr (kIsNullable<T>) {
       bool present = false;
       if constexpr (!std::is_empty_v<T>) {
@@ -770,19 +772,19 @@ void Apply(ListChange<T> change, std::vector<T>& list) {
 
 template<typename Sink, typename T>
 void WriteTupleChange(Sink& sink, const T& value, const T& base) {
-  detail::WriteFields(sink, value, base,
-                      [&]<typename F>(const F& field, const F& base_field) {
-                        if constexpr (detail::IsListByOid<F>) {
-                          WriteTuple(sink, detail::ChangeOf(field, base_field));
-                        } else {
-                          WriteTuple(sink, field);
-                        }
-                      });
+  detail::WriteProperties(
+    sink, value, base, [&]<typename F>(const F& field, const F& base_field) {
+      if constexpr (detail::IsListByOid<F>) {
+        WriteTuple(sink, detail::ChangeOf(field, base_field));
+      } else {
+        WriteTuple(sink, field);
+      }
+    });
 }
 
 template<typename Source, typename T>
 void ReadTupleChange(Source& source, T& value) {
-  detail::ReadFields(source, value, [&]<typename F>(F& field) {
+  detail::ReadProperties(source, value, [&]<typename F>(F& field) {
     if constexpr (detail::IsListByOid<F>) {
       detail::ListChange<typename F::value_type> change;
       ReadTuple(source, change);

@@ -25,6 +25,7 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/planner/filter/table_filter_function_helpers.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "pdqsort.h"
 
 namespace duckdb {
@@ -98,12 +99,6 @@ class TopNHeap {
 
   bool CheckBoundaryValues(DataChunk& sort_chunk, DataChunk& payload,
                            const SortKeyBoundary& boundary);
-
-  template<typename TARGET>
-  TARGET& Cast() {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<TARGET&>(*this);
-  }
 
  public:
   idx_t ReduceThreshold() const {
@@ -465,7 +460,7 @@ void TopNHeap::Sink(DataChunk& input,
 
 template<SortKeyType SORT_KEY_TYPE>
 void TopNKeyHeap<SORT_KEY_TYPE>::Combine(TopNHeap& other_p) {
-  auto& other = other_p.Cast<TopNKeyHeap>();
+  auto& other = downCast<TopNKeyHeap>(other_p);
   // "other" is sorted at this point
   idx_t match_count = 0;
   // merge the heap of other into this
@@ -606,8 +601,8 @@ std::unique_ptr<GlobalSinkState> PhysicalTopN::GetGlobalSinkState(
 SinkResultType PhysicalTopN::Sink(ExecutionContext& context, DataChunk& chunk,
                                   OperatorSinkInput& input) const {
   // append to the local sink state
-  auto& gstate = input.global_state.Cast<TopNGlobalSinkState>();
-  auto& sink = input.local_state.Cast<TopNLocalSinkState>();
+  auto& gstate = downCast<TopNGlobalSinkState>(input.global_state);
+  auto& sink = downCast<TopNLocalSinkState>(input.local_state);
   sink.heap->Sink(chunk, &gstate.boundary_value);
   sink.heap->Reduce();
   return SinkResultType::NEED_MORE_INPUT;
@@ -618,8 +613,8 @@ SinkResultType PhysicalTopN::Sink(ExecutionContext& context, DataChunk& chunk,
 //===--------------------------------------------------------------------===//
 SinkCombineResultType PhysicalTopN::Combine(
   ExecutionContext& context, OperatorSinkCombineInput& input) const {
-  auto& gstate = input.global_state.Cast<TopNGlobalSinkState>();
-  auto& lstate = input.local_state.Cast<TopNLocalSinkState>();
+  auto& gstate = downCast<TopNGlobalSinkState>(input.global_state);
+  auto& lstate = downCast<TopNLocalSinkState>(input.local_state);
 
   // scan the local top N and append it to the global heap
   lstate.heap->Finalize();
@@ -635,7 +630,7 @@ SinkCombineResultType PhysicalTopN::Combine(
 SinkFinalizeType PhysicalTopN::Finalize(
   Pipeline& pipeline, Event& event, ClientContext& context,
   OperatorSinkFinalizeInput& input) const {
-  auto& gstate = input.global_state.Cast<TopNGlobalSinkState>();
+  auto& gstate = downCast<TopNGlobalSinkState>(input.global_state);
   // global finalize: compute the final top N
   gstate.heap->Finalize();
   return SinkFinalizeType::READY;
@@ -679,12 +674,12 @@ class TopNGlobalSourceState : public GlobalSourceState {
 std::unique_ptr<GlobalSourceState> PhysicalTopN::GetGlobalSourceState(
   ClientContext& context) const {
   return std::make_unique<TopNGlobalSourceState>(
-    this->sink_state->Cast<TopNGlobalSinkState>());
+    downCast<TopNGlobalSinkState>(*this->sink_state));
 }
 
 ProgressData PhysicalTopN::GetProgress(ClientContext& context,
                                        GlobalSourceState& gstate) const {
-  auto& state = gstate.Cast<TopNGlobalSourceState>();
+  auto& state = downCast<TopNGlobalSourceState>(gstate);
   if (state.total_rows == 0) {
     return ProgressData{1.0, 1.0, false};
   }
@@ -703,9 +698,9 @@ SourceResultType PhysicalTopN::GetDataInternal(
   if (limit == 0) {
     return SourceResultType::FINISHED;
   }
-  auto& sink = sink_state->Cast<TopNGlobalSinkState>();
-  auto& gstate = input.global_state.Cast<TopNGlobalSourceState>();
-  auto& lstate = input.local_state.Cast<TopNLocalSourceState>();
+  auto& sink = downCast<TopNGlobalSinkState>(*sink_state);
+  auto& gstate = downCast<TopNGlobalSourceState>(input.global_state);
+  auto& lstate = downCast<TopNLocalSourceState>(input.local_state);
 
   if (lstate.pos == lstate.end) {
     // Obtain new scan indices from the global state
@@ -731,7 +726,7 @@ OperatorPartitionData PhysicalTopN::GetPartitionData(
     throw InternalException(
       "PhysicalOrder::GetPartitionData: partition columns not supported");
   }
-  auto& lstate = lstate_p.Cast<TopNLocalSourceState>();
+  auto& lstate = downCast<TopNLocalSourceState>(lstate_p);
   return OperatorPartitionData(lstate.batch_index);
 }
 

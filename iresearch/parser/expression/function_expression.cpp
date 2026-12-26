@@ -34,6 +34,7 @@
 #include "iresearch/function/match_recognize.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -88,7 +89,7 @@ const std::vector<FunctionArgument>* ArgumentsOf(
   if (expression.GetExpressionClass() != ExpressionClass::FUNCTION) {
     return nullptr;
   }
-  const auto& call = expression.Cast<FunctionExpression>();
+  const auto& call = downCast<FunctionExpression>(expression);
   return call.FunctionName() == function ? &call.GetArguments() : nullptr;
 }
 

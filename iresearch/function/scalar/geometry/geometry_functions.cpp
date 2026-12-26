@@ -24,6 +24,7 @@
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/geometry_stats.hpp"
 #include "iresearch/storage/statistics/string_stats.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -352,7 +353,7 @@ struct VertexExtractBindData final : public FunctionData {
   }
 
   auto Equals(const FunctionData& other) const -> bool override {
-    auto& other_bind = other.Cast<VertexExtractBindData>();
+    auto& other_bind = downCast<VertexExtractBindData>(other);
     return vertex_index == other_bind.vertex_index;
   }
 };
@@ -385,7 +386,7 @@ static auto VertexExtractStats(ClientContext& context,
                                FunctionStatisticsInput& input)
   -> std::unique_ptr<BaseStatistics> {
   const auto& child_stats = input.child_stats;
-  const auto& bind_data = input.bind_data->Cast<VertexExtractBindData>();
+  const auto& bind_data = downCast<VertexExtractBindData>(*input.bind_data);
 
   const auto& extent = GeometryStats::GetExtent(child_stats[0]);
   const auto& types = GeometryStats::GetTypes(child_stats[0]);
@@ -474,8 +475,9 @@ static auto VertexExtractStats(ClientContext& context,
 
 static auto VertexExtractFunction(DataChunk& input, ExpressionState& state,
                                   Vector& result) {
-  const auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-  const auto& bind_data = func_expr.BindInfo()->Cast<VertexExtractBindData>();
+  const auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  const auto& bind_data =
+    downCast<VertexExtractBindData>(*func_expr.BindInfo());
 
   UnaryExecutor::Execute<string_t, double>(
     input.data[0], result, [&](const string_t& geom_str) {

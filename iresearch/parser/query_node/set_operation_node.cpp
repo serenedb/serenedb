@@ -18,6 +18,7 @@
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/stack_depth.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -63,7 +64,7 @@ bool SetOperationNode::Equals(const QueryNode* other_p) const {
   if (this == other_p) {
     return true;
   }
-  auto& other = other_p->Cast<SetOperationNode>();
+  auto& other = downCast<SetOperationNode>(*other_p);
   if (setop_type != other.setop_type) {
     return false;
   }

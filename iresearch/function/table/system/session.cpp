@@ -34,6 +34,7 @@
 #include "iresearch/main/prepared_statement_data.hpp"
 #include "iresearch/main/secret/secret.hpp"
 #include "iresearch/main/settings.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -102,7 +103,7 @@ constexpr std::tuple kSecretColumns{
 
 ListedRows<ListedSecret> ListSecrets(ClientContext& context,
                                      TableFunctionInitInput& input) {
-  const auto display = input.bind_data->Cast<SecretsBindData>().display;
+  const auto display = downCast<SecretsBindData>(*input.bind_data).display;
   std::vector<ListedSecret> rows;
   const auto add = [&](std::string_view, const catalog::ObjectPtr& secret) {
     rows.push_back({secret.get(), display});
@@ -136,7 +137,7 @@ constexpr std::tuple kWhichSecretColumns{
 
 ListedRows<catalog::ObjectPtr> ListWhichSecret(ClientContext& context,
                                                TableFunctionInitInput& input) {
-  const auto& data = input.bind_data->Cast<WhichSecretBindData>();
+  const auto& data = downCast<WhichSecretBindData>(*input.bind_data);
   std::vector<catalog::ObjectPtr> rows;
   if (auto secret = catalog::FindSecret(&context, catalog::SecretsOf::Session,
                                         data.type, data.path)) {
@@ -303,7 +304,7 @@ constexpr std::tuple kSettingColumns{
 ListedRows<ListedSetting> ListSettings(ClientContext& context,
                                        TableFunctionInitInput& input) {
   static const auto kNames = RuntimeConfig::GetOptionNames();
-  const auto& data = input.bind_data->Cast<SettingsBindData>();
+  const auto& data = downCast<SettingsBindData>(*input.bind_data);
   const auto& role = catalog::RunRole(context, input.scope);
   std::vector<ListedSetting> rows;
   for (const std::string_view name : kNames) {

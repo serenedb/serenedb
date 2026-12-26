@@ -83,11 +83,11 @@ CREATE SECURE VIEW sbs_first AS SELECT tenant, url FROM sbs WHERE id < 30000;
 
 # Keys that repeat for more rows than a look at them remembers, and change inside their blocks.
 statement ok
-CREATE TABLE sbs_long (id INTEGER, part INTEGER, title TEXT USING COMPRESSION fsst, n INTEGER, pair STRUCT(a INTEGER)) WITH (compaction_interval = 0);
+CREATE TABLE sbs_long (id INTEGER, part INTEGER, title TEXT USING COMPRESSION fsst, n INTEGER, pair STRUCT(a INTEGER), late INTEGER) WITH (compaction_interval = 0);
 
 
 statement ok
-INSERT INTO sbs_long SELECT i, i // 90000, 'title ' || repeat('x', i % 40) || i, i % 1000, {'a': i % 3} FROM range(300000) r(i) ORDER BY i;
+INSERT INTO sbs_long SELECT i, i // 90000, 'title ' || repeat('x', i % 40) || i, i % 1000, {'a': i % 3}, CASE WHEN i < 5000 THEN i % 400 WHEN i > 200000 AND i % 9 = 0 THEN NULL ELSE 1000 + i % 400 END FROM range(300000) r(i) ORDER BY i;
 
 
 statement ok
@@ -484,6 +484,17 @@ part	s	first	c
 1	941667	90001	30000
 2	945000	180001	30000
 3	315000	270001	10000
+
+
+# A filter that can fail is computed over the rows of a whole vector, also over those of a block it was not needed for.
+query
+SELECT part, count(late) AS c, count(*) AS rows FROM sbs_long WHERE late::SMALLINT > 500 GROUP BY part ORDER BY part;
+----
+part	c	rows
+0	85000	85000
+1	90000	90000
+2	82223	82223
+3	26666	26666
 
 
 query

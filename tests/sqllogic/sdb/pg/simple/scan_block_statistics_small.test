@@ -113,6 +113,16 @@ SELECT part, sum(octet_length(reverse(word))) AS s, avg(octet_length(reverse(wor
 
 
 statement ok
+CREATE VIEW sbw_kept AS
+SELECT part, count(word) AS w, max(octet_length(note)) AS hi, count(*) AS c FROM sbw WHERE octet_length(word) > 100 GROUP BY part;
+
+
+statement ok
+CREATE VIEW sbw_kept_read AS
+SELECT part, count(word) AS w, max(octet_length(reverse(note))) AS hi, count(*) AS c FROM sbw WHERE octet_length(reverse(word)) > 100 GROUP BY part;
+
+
+statement ok
 CREATE VIEW sbw_long AS
 SELECT part, sum(octet_length(note)) AS s, min(octet_length(tag)) AS lo, max(octet_length(tag)) AS hi, sum(octet_length(tag)) AS t, sum(octet_length(body)) AS b, min(id) AS i1, max(id) AS i2 FROM sbw WHERE octet_length(body) >= 300 GROUP BY part;
 
@@ -157,6 +167,7 @@ SELECT sbw_differing('sbw_sums', 'sbw_sums_read') AS sums,
        sbw_differing('sbw_chapters', 'sbw_chapters_read') AS chapters,
        sbw_differing('sbw_filled', 'sbw_filled_read') AS filled,
        sbw_differing('sbw_words', 'sbw_words_read') AS words,
+       sbw_differing('sbw_kept', 'sbw_kept_read') AS kept,
        sbw_differing('sbw_long', 'sbw_long_read') AS long,
        sbw_differing('sbw_short', 'sbw_short_read') AS short,
        sbw_differing('sbw_all', 'sbw_all_read') AS total;

@@ -15,6 +15,7 @@
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/execution/base_aggregate_hashtable.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 
 namespace duckdb {
 
@@ -75,7 +76,7 @@ class PerfectAggregateHashTable : public BaseAggregateHashTable {
   ClusteredAggrState clustered_state;
 
   std::string dictionary_id;
-  std::vector<uintptr_t> dictionary_groups;
+  irs::ScratchVector<uintptr_t> dictionary_groups;
   std::vector<uintptr_t> dictionary_addresses;
 
  private:
@@ -83,7 +84,6 @@ class PerfectAggregateHashTable : public BaseAggregateHashTable {
   bool FindDictionaryStates(const Vector& group);
   void FindGroupIds(DataChunk& groups, idx_t count);
   void FindGroupStates(idx_t count);
-  uintptr_t FindState(idx_t group, data_ptr_t* new_states, idx_t& new_count);
   data_ptr_t SetGroup(idx_t group, data_ptr_t* new_states, idx_t& new_count) {
     const auto state = data + group * tuple_size;
     if (!group_is_set[group]) {

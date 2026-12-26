@@ -120,6 +120,7 @@ struct DictionaryFetch final : SegmentScanState {
 
   void Reset(const ColumnSegment& segment) {
     code_frames.reset();
+    lengths.clear();
     frames.decoded = CachedDictionary(segment.cache_slot);
     room = duckdb::GlobalObjectCache::Get().CanAdmit(
       segment.cache_slot.cache, DictionaryBytes(frames.header));
@@ -206,7 +207,25 @@ struct DictionaryFetch final : SegmentScanState {
     return 2 * uint64_t{frames.header.entry_count} > frames.header.row_count;
   }
 
+  template<ColumnOutput O>
+  bool MeasureWhenWorth(const ColumnSegment& segment) {
+    const uint32_t entries = frames.header.entry_count;
+    if (lengths.empty() &&
+        frames.leaf.Walked() + frames.order.size() >= entries) {
+      lengths.resize(entries);
+      EntryFrames<kShape, Leaf> whole{segment, segment.Pin()};
+      constexpr auto kFirst = decltype(whole)::kFirstEntry;
+      whole.template Lengths<O>(entries - kFirst, EntryRun{kFirst},
+                                [&](idx_t i, uint64_t length) IRS_FORCE_INLINE {
+                                  lengths[kFirst + i] =
+                                    static_cast<int64_t>(length);
+                                });
+    }
+    return !lengths.empty();
+  }
+
   FetchFrames<Leaf> frames;
+  ScratchVector<int64_t> lengths;
   bool room = false;
   std::optional<RowCodes> code_frames;
 };

@@ -24,6 +24,8 @@ SHAPES = [
     ("every row", "TRUE"),
 ]
 
+HITS = [("a few hits of an index", "few", "i % 5000 = 7"), ("hits in every fifth row", "some", "i % 5 = 0")]
+
 READS = [
     ("The object cache has no room, so every read starts from the encoded dictionaries.",
      "SET GLOBAL sdb_object_cache_size = 1"),
@@ -49,6 +51,15 @@ t.statement("CREATE TABLE encoded (i INT, "
             + f") WITH (row_group_size = {BLOCK}, compaction_interval = 0)")
 t.statement("INSERT INTO encoded SELECT i, " + ", ".join(name for _, _, name in columns) + " FROM plain")
 t.statement("VACUUM (FLUSH_TABLE) encoded")
+t.statement("CREATE TEXT SEARCH DICTIONARY hit_words AS split_text(case := 'lower') WITH (frequency)")
+t.statement("CREATE TABLE hits (i INT PRIMARY KEY, tag TEXT, " + ", ".join(f"{column} TEXT" for column, _, _ in columns)
+            + ") WITH (compaction_interval = 0)")
+t.statement("CREATE INDEX hits_idx ON hits USING inverted (i, tag hit_words) INCLUDE ("
+            + ", ".join(f"{column} included (compression = '{codec}')" for column, codec, _ in columns) + ")")
+t.statement("INSERT INTO hits SELECT i, 'all' || "
+            + " || ".join(f"CASE WHEN {where} THEN ' {word}' ELSE '' END" for _, word, where in HITS) + ", "
+            + ", ".join(name for _, _, name in columns) + " FROM plain")
+t.statement("VACUUM (FLUSH_TABLE) hits")
 for about, setting in READS:
     t.section(about)
     if setting:
@@ -57,6 +68,11 @@ for about, setting in READS:
         t.section(f"{shape[0].upper()}{shape[1:]}.")
         for form in FORMS:
             agree(columns, lambda name, table: f"(SELECT sum(hash(i, {form.format(name)})) FROM {table} WHERE {where})")
+    for shape, word, where in HITS:
+        t.section(f"{shape[0].upper()}{shape[1:]}, read one by one.")
+        rows = {"encoded": f"hits_idx WHERE tag @@ '{word}'", "plain": f"plain WHERE {where}"}
+        for form in FORMS:
+            agree(columns, lambda name, table: f"(SELECT sum(hash(i, {form.format(name)})) FROM {rows[table]})")
     t.section("The first rows in the order of a column with empty strings, found with a bound that ends at them.")
     agree([column for column in columns if column[2] == "few"], lambda name, table:
           f"(SELECT string_agg(i || ':' || {name}, ',' ORDER BY i) FROM (SELECT i, {name} FROM {table} "

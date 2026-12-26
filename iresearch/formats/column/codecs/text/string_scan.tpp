@@ -242,7 +242,7 @@ struct EntryFrames {
       ForEachFrame(
         count, entry_at,
         [&](idx_t i, const string_t& value) IRS_FORCE_INLINE {
-          if constexpr (kDedup) {
+          if (kDedup && value.GetSize() > args.uncut) {
             slices.Write(i, value.AsView());
           } else {
             out[i] = OutputOf<O>(value, args);
@@ -638,22 +638,29 @@ void FetchLengths(const ColumnSegment& segment, ColumnFetchState& state,
   auto& fetch = OpenFetch<typename Scan::Fetch>(segment, state, base);
   auto& frames = fetch.frames;
   fetch.Read(base, rows, count, result, result_sel, result_offset);
+  const auto& order = frames.order;
+  auto* lengths = duckdb::FlatVector::GetDataMutable<int64_t>(result);
   if constexpr (Scan::kShape == Shape::Dictionary &&
                 !Scan::Leaf::kStoredSizes) {
-    DecodeWhenWorth<Scan>(segment, fetch, base);
+    if (fetch.room) {
+      DecodeWhenWorth<Scan>(segment, fetch, base);
+    } else if (!frames.decoded && fetch.template MeasureWhenWorth<O>(segment)) {
+      for (const auto& [entry, at] : order) {
+        lengths[at] = fetch.lengths[entry];
+      }
+      return;
+    }
   }
-  auto* lengths = duckdb::FlatVector::GetDataMutable<int64_t>(result);
   const auto write = [&](idx_t at, uint64_t bytes) IRS_FORCE_INLINE {
     lengths[at] = static_cast<int64_t>(
       O == ColumnOutput::NonZeroLength ? bytes != 0 : bytes);
   };
   if (frames.decoded) {
-    ForEachDecoded(*frames.decoded, frames.order,
+    ForEachDecoded(*frames.decoded, order,
                    [&](idx_t at, const string_t& value)
                      IRS_FORCE_INLINE { write(at, value.GetSize()); });
     return;
   }
-  const auto& order = frames.order;
   for (size_t i = 0; i < order.size(); ++i) {
     if (i != 0 && order[i].entry == order[i - 1].entry) {
       lengths[order[i].at] = lengths[order[i - 1].at];

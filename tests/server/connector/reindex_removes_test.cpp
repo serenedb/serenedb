@@ -38,9 +38,9 @@
 #include <utility>
 #include <vector>
 
-#include "../search_test_utils.h"
-#include "connector/reindex_removes.h"
-#include "connector/view_fast_path.h"
+#include "../search_test_utils.hpp"
+#include "connector/reindex_removes.hpp"
+#include "connector/view_fast_path.hpp"
 #include "gtest/gtest.h"
 
 namespace {

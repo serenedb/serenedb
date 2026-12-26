@@ -58,7 +58,8 @@ bool KeepsDigits(const duckdb::LogicalType& parameter,
                  const duckdb::LogicalType& value) {
   const auto& element = *Array{value}.element;
   return irs::pg::Type2Oid(*Array{parameter}.element) == irs::pg::kNumeric &&
-         (element.IsNumeric() || element.id() == duckdb::LogicalTypeId::VARCHAR);
+         (element.IsNumeric() ||
+          element.id() == duckdb::LogicalTypeId::VARCHAR);
 }
 
 duckdb::Vector ArrayOf(duckdb::Vector& values, duckdb::idx_t count) {

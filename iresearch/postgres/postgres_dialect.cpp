@@ -77,10 +77,10 @@ bool AppendConstant(std::string& out, const duckdb::Value& value) {
       if (const auto number = duckdb::DoubleValue::Get(value);
           !std::isfinite(number) || (number == 0 && std::signbit(number))) {
         absl::StrAppend(&out,
-                        std::isnan(number)  ? "'nan'"
-                        : number == 0       ? "'-0'"
-                        : number < 0        ? "'-inf'"
-                                            : "'inf'",
+                        std::isnan(number) ? "'nan'"
+                        : number == 0      ? "'-0'"
+                        : number < 0       ? "'-inf'"
+                                           : "'inf'",
                         "::DOUBLE PRECISION");
         return true;
       }

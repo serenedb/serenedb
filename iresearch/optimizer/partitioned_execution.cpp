@@ -24,6 +24,7 @@
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/planner/logical_operator_deep_copy.hpp"
 #include "iresearch/planner/operator/list.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -49,7 +50,7 @@ struct PartitionedExecutionColumn {
     idx_t original_idx_p, Expression& expr,
     OrderType order_type_p = OrderType::ASCENDING)
     : original_idx(original_idx_p),
-      column_binding(expr.Cast<BoundColumnRefExpression>().Binding()),
+      column_binding(downCast<BoundColumnRefExpression>(expr).Binding()),
       order_type(order_type_p) {}
 
   idx_t original_idx;
@@ -63,7 +64,7 @@ static bool PartitionedExecutionGetColumns(
   LogicalOperator& op, std::vector<PartitionedExecutionColumn>& columns) {
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
-      const auto& agg = op.Cast<LogicalAggregate>();
+      const auto& agg = downCast<LogicalAggregate>(op);
       if (agg.grouping_sets.size() > 1 || !agg.grouping_functions.empty() ||
           agg.groups.empty()) {
         return false;  // Only regular grouped aggregations
@@ -77,7 +78,7 @@ static bool PartitionedExecutionGetColumns(
       return true;
     }
     case LogicalOperatorType::LOGICAL_ORDER_BY: {
-      auto& order = op.Cast<LogicalOrder>();
+      auto& order = downCast<LogicalOrder>(op);
       for (auto& order_by_node : order.orders) {
         if (order_by_node.expression->GetExpressionClass() !=
             ExpressionClass::BOUND_COLUMN_REF) {
@@ -89,10 +90,10 @@ static bool PartitionedExecutionGetColumns(
       return true;
     }
     case LogicalOperatorType::LOGICAL_WINDOW: {
-      const auto& expr = op.expressions[0]->Cast<BoundWindowExpression>();
+      const auto& expr = downCast<BoundWindowExpression>(*op.expressions[0]);
       for (idx_t expr_idx = 1; expr_idx < op.expressions.size(); expr_idx++) {
         if (!expr.PartitionsAreEquivalent(
-              op.expressions[expr_idx]->Cast<BoundWindowExpression>())) {
+              downCast<BoundWindowExpression>(*op.expressions[expr_idx]))) {
           return false;
         }
       }
@@ -140,13 +141,13 @@ static optional_ptr<LogicalGet> PartitionedExecutionTraceColumns(
   while (child_ref.get().type != LogicalOperatorType::LOGICAL_GET) {
     switch (child_ref.get().type) {
       case LogicalOperatorType::LOGICAL_PROJECTION: {
-        auto& proj = child_ref.get().Cast<LogicalProjection>();
+        auto& proj = downCast<LogicalProjection>(child_ref.get());
         for (auto it = columns.begin(); it != columns.end();) {
           auto& expr =
             *proj.expressions[it->column_binding.column_index.GetIndex()];
           if (expr.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
             it->column_binding =
-              expr.Cast<BoundColumnRefExpression>().Binding();
+              downCast<BoundColumnRefExpression>(expr).Binding();
             it++;
           } else {
             it = PartitionedExecutionHandleColumnRemoval(op.type, columns, it);
@@ -167,7 +168,7 @@ static optional_ptr<LogicalGet> PartitionedExecutionTraceColumns(
   if (!child_ref.get().children.empty()) {
     return nullptr;  // Table in/out, unsupported
   }
-  auto& get = child_ref.get().Cast<LogicalGet>();
+  auto& get = downCast<LogicalGet>(child_ref.get());
 
   if ((!get.function.statistics && !get.function.statistics_extended) ||
       !get.function.get_partition_stats) {

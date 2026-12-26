@@ -34,6 +34,7 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -195,7 +196,7 @@ struct SortedAggregateBindData : public FunctionData {
   }
 
   bool Equals(const FunctionData& other_p) const override {
-    auto& other = other_p.Cast<SortedAggregateBindData>();
+    auto& other = downCast<SortedAggregateBindData>(other_p);
     if (bind_info && other.bind_info) {
       if (!bind_info->Equals(*other.bind_info)) {
         return false;
@@ -288,7 +289,7 @@ struct SortedAggregateFinalizeState : FunctionLocalState {
   static std::unique_ptr<FunctionLocalState> Init(
     const BoundAggregateFunction&, optional_ptr<FunctionData> bind_data) {
     return std::make_unique<SortedAggregateFinalizeState>(
-      bind_data->Cast<SortedAggregateBindData>());
+      downCast<SortedAggregateBindData>(*bind_data));
   }
 
   //! The execution context for the sort operator
@@ -314,7 +315,7 @@ struct SortedAggregateFinalizeState : FunctionLocalState {
 
 struct SortedAggregateFunction {
   static LogicalType GetElementType(AggregateInputData& aggr_input_data) {
-    return aggr_input_data.bind_data->Cast<SortedAggregateBindData>()
+    return downCast<SortedAggregateBindData>(*aggr_input_data.bind_data)
       .buffered_struct_type;
   }
 
@@ -327,7 +328,7 @@ struct SortedAggregateFunction {
     // Pack the buffered columns into a single struct vector and append the rows
     // through the list update
     const auto& order_bind =
-      aggr_input_data.bind_data->Cast<SortedAggregateBindData>();
+      downCast<SortedAggregateBindData>(*aggr_input_data.bind_data);
     const auto& buffered_cols = order_bind.buffered_cols;
     D_ASSERT(buffered_cols.size() ==
              StructType::GetChildCount(order_bind.buffered_struct_type));
@@ -441,7 +442,7 @@ struct SortedAggregateFunction {
                        AggregateFinalizeInputData& finalize_input_data,
                        Vector& result, idx_t count, const idx_t offset) {
     auto& order_bind =
-      finalize_input_data.bind_data->Cast<SortedAggregateBindData>();
+      downCast<SortedAggregateBindData>(*finalize_input_data.bind_data);
     auto& client = order_bind.context;
 
     // The local state holds the chunks and contexts - callers can keep it alive
@@ -449,7 +450,7 @@ struct SortedAggregateFunction {
     // finalize call
     D_ASSERT(finalize_input_data.local_state);
     auto& finalize_state =
-      finalize_input_data.local_state->Cast<SortedAggregateFinalizeState>();
+      downCast<SortedAggregateFinalizeState>(*finalize_input_data.local_state);
     auto& scanned = finalize_state.scanned;
     auto& sliced = finalize_state.sliced;
     auto& agg_state = finalize_state.agg_state;
@@ -613,7 +614,7 @@ struct SortedAggregateFunction {
 //! The exported state of a sorted aggregate is its buffer of values: a
 //! LIST<buffered_struct>.
 AggregateStateLayout SortedAggregateGetStateType(AggregateLayoutInput& input) {
-  auto& bind_data = input.bind_data->Cast<SortedAggregateBindData>();
+  auto& bind_data = downCast<SortedAggregateBindData>(*input.bind_data);
   AggregateStateLayout layout;
   layout.type = LogicalType::LIST(bind_data.buffered_struct_type);
   layout.total_state_size = AlignValue<idx_t>(sizeof(SortedAggregateState));

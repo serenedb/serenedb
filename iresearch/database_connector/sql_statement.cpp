@@ -48,6 +48,7 @@
 #include <iresearch/parser/tableref/basetableref.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/binder/statement/ddl.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
@@ -141,8 +142,8 @@ class Localizer final {
             if (relation->type != duckdb::TableReferenceType::BASE_TABLE) {
               return;
             }
-            auto& name =
-              relation->Cast<duckdb::BaseTableRef>().GetQualifiedNameMutable();
+            auto& name = irs::utils::downCast<duckdb::BaseTableRef>(*relation)
+                           .GetQualifiedNameMutable();
             if (!name.schema.empty() || !ctes.contains(name.name)) {
               LocalizeRelation(_call, name);
             }
@@ -167,25 +168,28 @@ class Localizer final {
   void LocalizeNode(duckdb::ParsedExpression& node) const {
     switch (node.GetExpressionClass()) {
       case duckdb::ExpressionClass::FUNCTION:
-        LocalizeCall(node.Cast<duckdb::FunctionExpression>());
+        LocalizeCall(irs::utils::downCast<duckdb::FunctionExpression>(node));
         return;
       case duckdb::ExpressionClass::WINDOW:
-        LocalizeCall(node.Cast<duckdb::WindowExpression>());
+        LocalizeCall(irs::utils::downCast<duckdb::WindowExpression>(node));
         return;
       case duckdb::ExpressionClass::TYPE:
         Localize(_call.server,
-                 node.Cast<duckdb::TypeExpression>().GetQualifiedNameMutable());
+                 irs::utils::downCast<duckdb::TypeExpression>(node)
+                   .GetQualifiedNameMutable());
         return;
       case duckdb::ExpressionClass::COLUMN_REF:
         if (auto& names =
-              node.Cast<duckdb::ColumnRefExpression>().ColumnNamesMutable();
+              irs::utils::downCast<duckdb::ColumnRefExpression>(node)
+                .ColumnNamesMutable();
             _of_table && names.size() > 1) {
           names.erase(names.begin(), names.end() - 1);
         }
         return;
       case duckdb::ExpressionClass::CONSTANT:
         if (auto& literal =
-              node.Cast<duckdb::ConstantExpression>().GetLiteralMutable();
+              irs::utils::downCast<duckdb::ConstantExpression>(node)
+                .GetLiteralMutable();
             literal.kind == duckdb::LiteralKind::STRING &&
             _escape == Escape::Backslash) {
           absl::StrReplaceAll({{"\\", "\\\\"}}, &literal.text);
@@ -218,7 +222,8 @@ bool IsConstant(const duckdb::ParsedExpression& expression) {
             case duckdb::ExpressionClass::TYPE:
               return;
             case duckdb::ExpressionClass::FUNCTION:
-              constant &= node.Cast<duckdb::FunctionExpression>().IsOperator();
+              constant &= irs::utils::downCast<duckdb::FunctionExpression>(node)
+                            .IsOperator();
               return;
             default:
               constant = false;
@@ -258,20 +263,22 @@ class StatementWriter final {
   std::string Text(const duckdb::SQLStatement& statement) {
     switch (statement.type) {
       case duckdb::StatementType::CREATE_STATEMENT:
-        Create(*statement.Cast<duckdb::CreateStatement>().info);
+        Create(*irs::utils::downCast<duckdb::CreateStatement>(statement).info);
         break;
       case duckdb::StatementType::ALTER_STATEMENT:
-        Alter(*statement.Cast<duckdb::AlterStatement>().info);
+        Alter(*irs::utils::downCast<duckdb::AlterStatement>(statement).info);
         break;
       case duckdb::StatementType::DROP_STATEMENT: {
-        const auto& drop = statement.Cast<duckdb::DropStatement>().info;
+        const auto& drop =
+          irs::utils::downCast<duckdb::DropStatement>(statement).info;
         Add("DROP ", Noun(drop.type), drop.if_exists ? " IF EXISTS " : " ");
         Path(_target);
         Add(drop.cascade && _syntax.cascades ? " CASCADE" : "");
         break;
       }
       case duckdb::StatementType::TRUNCATE_STATEMENT: {
-        const auto& truncate = statement.Cast<duckdb::TruncateStatement>();
+        const auto& truncate =
+          irs::utils::downCast<duckdb::TruncateStatement>(statement);
         Add("TRUNCATE TABLE ");
         Path(_target);
         Add(truncate.restart_identity && _syntax.serials ? " RESTART IDENTITY"
@@ -409,7 +416,8 @@ class StatementWriter final {
   void Create(const duckdb::CreateInfo& info) {
     switch (info.kind) {
       case Kind::Schema: {
-        const auto& schema = info.Cast<duckdb::CreateSchemaInfo>();
+        const auto& schema =
+          irs::utils::downCast<duckdb::CreateSchemaInfo>(info);
         Require(schema.owner.empty() && schema.options.empty(),
                 "create a schema with options");
         Require(
@@ -421,20 +429,20 @@ class StatementWriter final {
       }
       case Kind::Table:
         Head(info, ObjectType::Table, {.replace = _syntax.replaces_tables});
-        Table(info.Cast<duckdb::CreateTableInfo>());
+        Table(irs::utils::downCast<duckdb::CreateTableInfo>(info));
         return;
       case Kind::View:
         if (_syntax.conditional_views ||
             !Skips(info, catalog::NameSet::Relations)) {
-          View(info.Cast<duckdb::CreateViewInfo>());
+          View(irs::utils::downCast<duckdb::CreateViewInfo>(info));
         }
         return;
       case Kind::Index:
-        Index(info.Cast<duckdb::CreateIndexInfo>());
+        Index(irs::utils::downCast<duckdb::CreateIndexInfo>(info));
         return;
       case Kind::Type:
         if (!Skips(info, catalog::NameSet::Types)) {
-          Type(info.Cast<duckdb::CreateTypeInfo>());
+          Type(irs::utils::downCast<duckdb::CreateTypeInfo>(info));
         }
         return;
       default:
@@ -678,7 +686,7 @@ class StatementWriter final {
   void Alter(const duckdb::AlterInfo& info) {
     switch (info.type) {
       case duckdb::AlterType::Rename: {
-        const auto& rename = info.Cast<duckdb::RenameInfo>();
+        const auto& rename = irs::utils::downCast<duckdb::RenameInfo>(info);
         if (_syntax.renames_by_path) {
           auto path = _target;
           path.back() = rename.new_name;
@@ -691,7 +699,7 @@ class StatementWriter final {
         return;
       }
       case duckdb::AlterType::SetSchema: {
-        const auto& move = info.Cast<duckdb::SetSchemaInfo>();
+        const auto& move = irs::utils::downCast<duckdb::SetSchemaInfo>(info);
         if (_syntax.renames_by_path) {
           RenameTo(move.target.type,
                    {move.schema.GetIdentifierName(), _target.back()});
@@ -703,10 +711,10 @@ class StatementWriter final {
         return;
       }
       case duckdb::AlterType::Comment:
-        Comment(info.Cast<duckdb::CommentInfo>());
+        Comment(irs::utils::downCast<duckdb::CommentInfo>(info));
         return;
       case duckdb::AlterType::Table: {
-        const auto& table = info.Cast<Info>();
+        const auto& table = irs::utils::downCast<Info>(info);
         AlterHead(table.target.type);
         List(table.actions, [&](const auto& action) { Action(action); });
         return;

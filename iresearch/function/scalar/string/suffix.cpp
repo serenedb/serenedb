@@ -16,6 +16,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/string_stats.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -55,7 +56,8 @@ FilterPropagateResult SuffixFilterPrune(
     return FilterPropagateResult::FILTER_ALWAYS_FALSE;
   }
 
-  auto& suffix_value = children[1]->Cast<BoundConstantExpression>().GetValue();
+  auto& suffix_value =
+    downCast<BoundConstantExpression>(*children[1]).GetValue();
   if (suffix_value.IsNull()) {
     return FilterPropagateResult::FILTER_ALWAYS_FALSE;
   }

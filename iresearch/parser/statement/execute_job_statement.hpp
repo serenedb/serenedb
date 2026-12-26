@@ -1,25 +1,46 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
 #pragma once
 
+#include <absl/strings/str_cat.h>
+
+#include <string>
+#include <utility>
+
 #include "iresearch/parser/qualified_name.hpp"
-#include "iresearch/parser/sql_statement.hpp"
+#include "iresearch/parser/statement/statement_of.hpp"
 
 namespace duckdb {
 
-class ExecuteJobStatement : public SQLStatement {
-public:
-	static constexpr const StatementType TYPE = StatementType::EXECUTE_JOB_STATEMENT;
+class ExecuteJobStatement final
+  : public StatementOf<ExecuteJobStatement,
+                       StatementType::EXECUTE_JOB_STATEMENT> {
+ public:
+  explicit ExecuteJobStatement(QualifiedName job) : job{std::move(job)} {}
 
-public:
-	explicit ExecuteJobStatement(QualifiedName job);
+  std::string ToString() const final {
+    return absl::StrCat("EXECUTE JOB ", job.ToString(), ";");
+  }
 
-	QualifiedName job;
-
-protected:
-	ExecuteJobStatement(const ExecuteJobStatement &other);
-
-public:
-	std::unique_ptr<SQLStatement> Copy() const override;
-	std::string ToString() const override;
+  QualifiedName job;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

@@ -599,7 +599,7 @@ VariantDecimalProperties ParquetVariantNode::GetDecimalProperties() const {
 	}
 	}
 	//! The scale can exceed the digits of the unscaled value (e.g. 0.005), the width must cover it
-	return VariantDecimalProperties(MaxValue<uint32_t>(width, scale), scale);
+	return VariantDecimalProperties(std::max<uint32_t>(width, scale), scale);
 }
 
 ParquetObjectIterator ParquetVariantNode::GetObjectChildren(VariantIterationOrder order) const {

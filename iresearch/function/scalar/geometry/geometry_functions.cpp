@@ -5,6 +5,7 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/spatial/spatial_types.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/geometry_stats.hpp"
 #include "iresearch/storage/statistics/string_stats.hpp"
@@ -48,26 +49,20 @@ static auto FromWKBStats(ClientContext &context, FunctionStatisticsInput &input)
 	const auto *header = min_blob.data();
 	const auto meta = header[0] == 1 ? absl::little_endian::Load32(header + 1) : absl::big_endian::Load32(header + 1);
 
-	const auto type_id = (meta & 0x0000FFFF) % 1000;
-	const auto flag_id = (meta & 0x0000FFFF) / 1000;
-	if (type_id < 1 || type_id > 7 || flag_id > 3) {
+	const WKBTypeCode type_code(meta);
+	if (!type_code.HasValidType() || !type_code.HasValidVertexType()) {
 		// Unsupported or invalid geometry type, we can't say anything about the types
 		return result.ToUnique();
 	}
-
-	// Z/M may also be signalled through the Extended-WKB high bits (matching Geometry::FromBinary)
-	const auto has_z = ((flag_id & 0x01) != 0) || ((meta & 0x80000000) != 0);
-	const auto has_m = ((flag_id & 0x02) != 0) || ((meta & 0x40000000) != 0);
-
-	const auto geom_type = static_cast<GeometryType>(type_id);
-	const auto vert_type = static_cast<VertexType>((has_z ? 1 : 0) | (has_m ? 2 : 0));
+	const auto geom_type = type_code.GetType();
+	const auto vert_type = type_code.GetVertexType();
 
 	// The single inferred type implies a minimum body length: a POINT serializes all of its ordinates inline
 	// (even when empty, encoded as NaNs); every other type serializes at least a 4-byte element count. If the
 	// shortest row (the exact minimum over all rows) can't hold that, the column has a truncated blob, so bail.
-	const idx_t vert_dims = 2 + (has_z ? 1 : 0) + (has_m ? 1 : 0);
-	const auto min_valid_size = geom_type == GeometryType::POINT ? WKB_HEADER_SIZE + vert_dims * sizeof(double)
-	                                                             : WKB_HEADER_SIZE + sizeof(uint32_t);
+	const auto min_valid_size = geom_type == GeometryType::POINT
+	                                ? WKB_HEADER_SIZE + GetDimensions(vert_type) * sizeof(double)
+	                                : WKB_HEADER_SIZE + sizeof(uint32_t);
 
 	const auto min_len = StringStats::MinStringLength(child_stats);
 	if (!min_len.IsValid() || min_len.GetIndex() < min_valid_size) {
@@ -177,7 +172,7 @@ static FilterPropagateResult IntersectsExtentFilterPrune(const FunctionStatistic
 	}
 
 	const auto &const_extent = GeometryStats::GetExtent(*constant_stats);
-	if (!const_extent.CanPruneXY()) {
+	if (const_extent.IsEmptyXY()) {
 		// An empty constant geometry never intersects anything.
 		return FilterPropagateResult::FILTER_ALWAYS_FALSE;
 	}
@@ -198,13 +193,21 @@ static FilterPropagateResult IntersectsExtentFilterPrune(const FunctionStatistic
 	return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 }
 
-ScalarFunction StIntersectsExtentFun::GetFunction() {
-	ScalarFunction function({}, LogicalType::BOOLEAN, IntersectsExtentFunction);
+static ScalarFunction IntersectsExtent(bind_scalar_function_t bind) {
+	ScalarFunction function({}, LogicalType::BOOLEAN, IntersectsExtentFunction, bind);
 	function.GetSignature()
 	    .AddParameter("geom1", LogicalType::GEOMETRY())
 	    .AddParameter("geom2", LogicalType::GEOMETRY());
 	function.SetFilterPruneCallback(IntersectsExtentFilterPrune);
 	return function;
+}
+
+ScalarFunction StIntersectsExtentFun::GetFunction() {
+	return IntersectsExtent(GeoTypes::PropagateCRS);
+}
+
+ScalarFunction ExtentsOverlapFun::GetFunction() {
+	return IntersectsExtent(nullptr);
 }
 
 static Value GetCRSValue(const LogicalType &logical_type) {
@@ -253,7 +256,6 @@ ScalarFunction StCrsFun::GetFunction() {
 }
 
 static std::unique_ptr<FunctionData> SetCRSBind(BindScalarFunctionInput &input) {
-	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
 
 	// Check if the CRS is set in the second argument
@@ -265,7 +267,7 @@ static std::unique_ptr<FunctionData> SetCRSBind(BindScalarFunctionInput &input) 
 	const auto &crs_str = StringValue::Get(crs_val);
 
 	// Try to convert to identify
-	const auto lookup = CoordinateReferenceSystem::TryIdentify(context, crs_str);
+	const auto lookup = CoordinateReferenceSystem::TryIdentify(crs_str);
 	if (lookup) {
 		bound_function.SetReturnType(LogicalType::GEOMETRY(lookup->GetDefinition()));
 	} else {
@@ -413,15 +415,12 @@ static auto VertexExtractFunction(DataChunk &input, ExpressionState &state, Vect
 	UnaryExecutor::Execute<string_t, double>(input.data[0], result, [&](const string_t &geom_str) {
 		const auto data = const_data_ptr_cast(geom_str.GetData());
 		const auto size = geom_str.GetSize();
-		const auto meta = LoadLE<uint32_t>(data + sizeof(uint8_t));
-
-		const auto type_id = (meta & 0x0000FFFF) % 1000;
-		const auto flag_id = (meta & 0x0000FFFF) / 1000;
-		const auto has_z = ((flag_id & 0x01) != 0);
-		const auto has_m = ((flag_id & 0x02) != 0);
+		const WKBTypeCode type_code(absl::little_endian::Load32(data + sizeof(uint8_t)));
+		const auto has_z = HasZ(type_code.GetVertexType());
+		const auto has_m = HasM(type_code.GetVertexType());
 
 		const auto index = bind_data.vertex_index;
-		if (type_id != 1 || (index == 2 && !has_z) || (index == 3 && !has_m)) {
+		if (type_code.GetType() != GeometryType::POINT || (index == 2 && !has_z) || (index == 3 && !has_m)) {
 			return std::optional<double>();
 		}
 
@@ -431,7 +430,7 @@ static auto VertexExtractFunction(DataChunk &input, ExpressionState &state, Vect
 			return std::optional<double>();
 		}
 
-		const auto value = LoadLE<double>(data + offset);
+		const auto value = absl::little_endian::Load<double>(data + offset);
 		if (std::isnan(value)) {
 			return std::optional<double>();
 		}

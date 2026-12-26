@@ -1,0 +1,22 @@
+# A parameter that the body names with its function stays the parameter when the function gets another name.
+
+statement ok
+CREATE FUNCTION arq_f(x INTEGER) RETURNS INTEGER RETURN arq_f.x + 1;
+
+
+query
+SELECT arq_f(1) AS v;
+----
+v
+2
+
+
+statement ok
+ALTER FUNCTION arq_f(INTEGER) RENAME TO arq_g;
+
+
+query
+SELECT arq_g(1) AS v;
+----
+v
+2

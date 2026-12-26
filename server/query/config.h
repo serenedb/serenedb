@@ -20,16 +20,11 @@
 
 #pragma once
 
-#include <absl/algorithm/container.h>
-
-#include <atomic>
+#include <cstdint>
 #include <iresearch/common/enums/set_scope.hpp>
+#include <iresearch/common/enums/trigger_type.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/main/setting_info.hpp>
-#include <iresearch/parser/parsed_data/transaction_info.hpp>
-#include <iresearch/transaction/meta_transaction.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <string>
@@ -39,7 +34,7 @@
 namespace duckdb {
 
 class ClientContext;
-struct DBConfig;
+struct RuntimeConfig;
 
 }  // namespace duckdb
 namespace sdb {
@@ -49,12 +44,23 @@ enum class PasswordEncryption : uint8_t {
   ScramSha256,
 };
 
+enum class MessageLevel : uint8_t {
+  Debug5,
+  Debug4,
+  Debug3,
+  Debug2,
+  Debug1,
+  Log,
+  Info,
+  Notice,
+  Warning,
+  Error,
+};
+
 enum class Rendering : uint8_t {
   Postgres,
   Duckdb,
 };
-
-using IsolationLevel = duckdb::TransactionIsolationLevel;
 
 struct CreateroleSelfGrant {
   bool inherit = false;
@@ -63,55 +69,22 @@ struct CreateroleSelfGrant {
 
 CreateroleSelfGrant GetCreateroleSelfGrant(duckdb::ClientContext& context);
 
-duckdb::Value GetGlobalSetting(const duckdb::DBConfig& config,
+duckdb::ReplicationRole GetReplicationRole(duckdb::ClientContext& context);
+
+duckdb::Value GetGlobalSetting(const duckdb::RuntimeConfig& config,
                                std::string_view name);
-
-using SetVariableCallback = void (*)(duckdb::ClientContext& context,
-                                     duckdb::SetScope scope,
-                                     duckdb::Value& parameter);
-using ResetVariableCallback = void (*)(duckdb::ClientContext& context,
-                                       duckdb::SetScope scope);
-
-struct VariableDescription {
-  duckdb::SettingAccess access;
-  duckdb::LogicalTypeId type;
-  std::string_view description;
-  duckdb::Value (*default_value)() = nullptr;
-  SetVariableCallback set_callback = nullptr;
-  ResetVariableCallback reset_callback = nullptr;
-  duckdb::SetScope scope = duckdb::SetScope::AUTOMATIC;
-  bool rebind = false;
-};
-
-const VariableDescription* FindVariable(std::string_view name);
-
-std::string_view GetOriginalName(std::string_view name);
 
 int64_t ParseDurationMillis(std::string_view name, std::string_view text,
                             double unitless_ms);
+std::string FormatDuration(int64_t ms);
 
-bool IsNonTransactionalSetting(std::string_view name);
+std::vector<duckdb::ConfigurationOption> ServerSettings();
 
 namespace connector {
 
 duckdb::Value ValidateSetting(duckdb::ClientContext& context,
                               std::string_view name,
                               const duckdb::Value& value);
-
-template<typename Options>
-std::vector<std::string_view> SortedOptionNames(const Options& options) {
-  std::vector<std::string_view> names;
-  names.reserve(options.size());
-  for (const auto& option : options) {
-    if constexpr (requires { option.GetIdentifierName(); }) {
-      names.push_back(option.GetIdentifierName());
-    } else {
-      names.push_back(option.first);
-    }
-  }
-  absl::c_sort(names);
-  return names;
-}
 
 }  // namespace connector
 }  // namespace sdb

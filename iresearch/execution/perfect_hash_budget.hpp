@@ -23,10 +23,11 @@
 #include <absl/numeric/bits.h>
 
 #include "iresearch/common/helper.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/function/aggregate_state.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
+
+#include <limits>
 
 namespace duckdb {
 
@@ -45,12 +46,12 @@ struct PerfectHashBudget {
 			auto &aggregate = expr->Cast<BoundAggregateExpression>();
 			auto &function = aggregate.Function();
 			if (!function.HasStateSizeCallback()) {
-				return NumericLimits<idx_t>::Maximum();
+				return std::numeric_limits<idx_t>::max();
 			}
 			AggregateStateInput state_input(function, aggregate.BindInfo().get());
 			total += AlignValue(function.GetStateSizeCallback()(state_input));
 		}
-		return MaxValue<idx_t>(total, 1);
+		return std::max<idx_t>(total, 1);
 	}
 
 	static idx_t MaxBits(ClientContext &context, const std::vector<std::unique_ptr<Expression>> &aggregates) {
@@ -59,7 +60,7 @@ struct PerfectHashBudget {
 			return bits;
 		}
 		const auto bytes = StateBytes(aggregates);
-		if (bytes == NumericLimits<idx_t>::Maximum()) {
+		if (bytes == std::numeric_limits<idx_t>::max()) {
 			return bits;
 		}
 		while (bits < MAX_BITS && (idx_t(1) << (bits + 1)) * bytes <= BYTES_PER_THREAD) {

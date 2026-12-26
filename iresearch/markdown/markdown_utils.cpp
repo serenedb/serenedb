@@ -97,7 +97,7 @@ public:
 			return ptr;
 		}
 		auto result = Allocate(size);
-		memcpy(result, ptr, MinValue(old_size, size));
+		memcpy(result, ptr, std::min(old_size, size));
 		return result;
 	}
 
@@ -146,8 +146,8 @@ private:
 			chunks[current].used = 0;
 			return;
 		}
-		const size_t grown = chunks.empty() ? FIRST_CHUNK_BYTES : MinValue(chunks.back().size * 2, MAX_CHUNK_BYTES);
-		const size_t size = MaxValue(total, grown);
+		const size_t grown = chunks.empty() ? FIRST_CHUNK_BYTES : std::min(chunks.back().size * 2, MAX_CHUNK_BYTES);
+		const size_t size = std::max(total, grown);
 		Chunk chunk {static_cast<uint8_t *>(Chunks().calloc(1, size)), size, 0};
 		retained += size;
 		if (next < chunks.size()) {
@@ -660,8 +660,12 @@ MarkdownStats CalculateStats(std::string_view markdown_str_in, bool exact) {
 	}
 
 	stats.char_count = markdown_str.length();
-	stats.line_count =
-	    markdown_str.empty() ? 0 : static_cast<idx_t>(absl::c_count(markdown_str, '\n')) + 1;
+	stats.line_count = markdown_str.ends_with('\n') || markdown_str.ends_with('\r') ? 1 : 0;
+	size_t line_position = 0;
+	std::string_view line;
+	while (NextLine(markdown_str, line_position, line)) {
+		stats.line_count++;
+	}
 
 	// Exact mode: the three structural counts come from cmark's AST instead of
 	// the scanners below. Everything above (word/char/line) is textual and the
@@ -680,11 +684,9 @@ MarkdownStats CalculateStats(std::string_view markdown_str_in, bool exact) {
 	stats.heading_count = 0;
 	{
 		bool in_fence = false;
-		size_t line_start = 0;
-		while (line_start < markdown_str.size()) {
-			const size_t line_end = std::min(markdown_str.find('\n', line_start), markdown_str.size());
-			const std::string_view heading_line = markdown_str.substr(line_start, line_end - line_start);
-			line_start = line_end + 1;
+		size_t position = 0;
+		std::string_view heading_line;
+		while (NextLine(markdown_str, position, heading_line)) {
 			if (IsCodeFenceLine(heading_line)) {
 				in_fence = !in_fence;
 				continue;

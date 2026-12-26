@@ -8,12 +8,12 @@
 
 namespace duckdb {
 
-DictionaryBuffer::DictionaryBuffer(const SelectionVector &sel, idx_t sel_count_p, buffer_ptr<DictionaryEntry> entry_p)
+DictionaryBuffer::DictionaryBuffer(const SelectionVector &sel, idx_t sel_count_p, std::shared_ptr<DictionaryEntry> entry_p)
     : VectorBuffer(VectorType::DICTIONARY_VECTOR, VectorBufferType::DICTIONARY_BUFFER, count_t(sel_count_p)),
       sel_vector(sel), entry(std::move(entry_p)) {
 }
-DictionaryBuffer::DictionaryBuffer(buffer_ptr<SelectionData> data, idx_t sel_count_p,
-                                   buffer_ptr<DictionaryEntry> entry_p)
+DictionaryBuffer::DictionaryBuffer(std::shared_ptr<SelectionData> data, idx_t sel_count_p,
+                                   std::shared_ptr<DictionaryEntry> entry_p)
     : VectorBuffer(VectorType::DICTIONARY_VECTOR, VectorBufferType::DICTIONARY_BUFFER, count_t(sel_count_p)),
       sel_vector(std::move(data)), entry(std::move(entry_p)) {
 }
@@ -65,17 +65,17 @@ void DictionaryBuffer::ToUnifiedFormat(UnifiedVectorFormat &format) const {
 	format.validity = FlatVector::ValidityMutable(entry->data);
 }
 
-buffer_ptr<VectorBuffer> DictionaryBuffer::SliceWithCache(SelCache &cache, const LogicalType &type,
+std::shared_ptr<VectorBuffer> DictionaryBuffer::SliceWithCache(SelCache &cache, const LogicalType &type,
                                                           const SelectionVector &sel, idx_t count) {
 	// dictionary vector: need to merge dictionaries
 	// check if we have a cached entry
 	auto target_data = sel_vector.data();
 	auto cache_entry = cache.cache.find(target_data);
-	buffer_ptr<VectorBuffer> result;
+	std::shared_ptr<VectorBuffer> result;
 	if (cache_entry != cache.cache.end()) {
 		// cached entry exists: use the cached selection vector with our dictionary entry
 		auto &cached_dict = cache_entry->second->Cast<DictionaryBuffer>();
-		result = make_buffer<DictionaryBuffer>(cached_dict.GetSelVector(), count, entry);
+		result = std::make_shared<DictionaryBuffer>(cached_dict.GetSelVector(), count, entry);
 	} else {
 		// no cached entry - perform the slice and store the result
 		result = Slice(type, sel, count);
@@ -84,7 +84,7 @@ buffer_ptr<VectorBuffer> DictionaryBuffer::SliceWithCache(SelCache &cache, const
 	return result;
 }
 
-buffer_ptr<VectorBuffer> DictionaryBuffer::SliceInternal(const LogicalType &type, idx_t offset, idx_t end) {
+std::shared_ptr<VectorBuffer> DictionaryBuffer::SliceInternal(const LogicalType &type, idx_t offset, idx_t end) {
 	// dictionary vector slice: slice the dictionary instead of stacking dictionaries
 	if (type.InternalType() == PhysicalType::STRUCT) {
 		throw InternalException("Struct vectors cannot be dictionary vectors");
@@ -109,14 +109,14 @@ buffer_ptr<VectorBuffer> DictionaryBuffer::SliceInternal(const LogicalType &type
 	return result;
 }
 
-buffer_ptr<VectorBuffer> DictionaryBuffer::SliceInternal(const LogicalType &type, const SelectionVector &sel,
+std::shared_ptr<VectorBuffer> DictionaryBuffer::SliceInternal(const LogicalType &type, const SelectionVector &sel,
                                                          idx_t count) {
 	// dictionary vector slice: slice the dictionary instead of stacking dictionaries
 	if (type.InternalType() == PhysicalType::STRUCT) {
 		throw InternalException("Struct vectors cannot be dictionary vectors");
 	}
 	auto sliced_dictionary = GetSelVector().Slice(sel, count);
-	auto new_buffer = make_buffer<DictionaryBuffer>(std::move(sliced_dictionary), count, entry);
+	auto new_buffer = std::make_shared<DictionaryBuffer>(std::move(sliced_dictionary), count, entry);
 	return new_buffer;
 }
 
@@ -128,12 +128,12 @@ Value DictionaryBuffer::GetValue(const LogicalType &type, idx_t index) const {
 	return entry->data.GetValue(resolved_index);
 }
 
-buffer_ptr<VectorBuffer> DictionaryBuffer::Flatten(const LogicalType &type) const {
+std::shared_ptr<VectorBuffer> DictionaryBuffer::Flatten(const LogicalType &type) const {
 	// flatten the child based on the selection vector stored in the dictionary
 	return entry->data.Buffer().FlattenSlice(type, sel_vector, Size());
 }
 
-buffer_ptr<VectorBuffer> DictionaryBuffer::FlattenSliceInternal(const LogicalType &type,
+std::shared_ptr<VectorBuffer> DictionaryBuffer::FlattenSliceInternal(const LogicalType &type,
                                                                 const SelectionVector &input_sel, idx_t count) const {
 	// get the selection vector to push into the child
 	// if input_sel is set, we slice the dictionary by input_sel, otherwise we pass in the dict directly
@@ -153,14 +153,14 @@ buffer_ptr<VectorBuffer> DictionaryBuffer::FlattenSliceInternal(const LogicalTyp
 	return entry->data.BufferMutable().FlattenSlice(type, sel, count);
 }
 
-buffer_ptr<DictionaryEntry> DictionaryVector::CreateReusableDictionary(const LogicalType &type, const idx_t &size) {
-	auto entry = make_buffer<DictionaryEntry>(Vector(type, size));
+std::shared_ptr<DictionaryEntry> DictionaryVector::CreateReusableDictionary(const LogicalType &type, const idx_t &size) {
+	auto entry = std::make_shared<DictionaryEntry>(Vector(type, size));
 	FlatVector::SetSize(entry->data, size);
 	entry->id = UUID::ToString(UUID::GenerateRandomUUID());
 	return entry;
 }
 
-buffer_ptr<DictionaryEntry> DictionaryVector::CreateReusableGlobalDictionary(const LogicalType &type,
+std::shared_ptr<DictionaryEntry> DictionaryVector::CreateReusableGlobalDictionary(const LogicalType &type,
                                                                              const idx_t &size) {
 	auto entry = CreateReusableDictionary(type, size);
 	entry->global_dictionary = true;
@@ -224,12 +224,12 @@ bool DictionaryBuffer::TrySerialize(Serializer &serializer, const LogicalType &t
 	return true;
 }
 
-buffer_ptr<VectorBuffer> DictionaryBuffer::Deserialize(Deserializer &deserializer, const LogicalType &type,
+std::shared_ptr<VectorBuffer> DictionaryBuffer::Deserialize(Deserializer &deserializer, const LogicalType &type,
                                                        idx_t count) {
 	SelectionVector sel(count);
 	deserializer.ReadProperty(91, "sel_vector", reinterpret_cast<data_ptr_t>(sel.data()), sizeof(sel_t) * count);
 	const auto dict_count = deserializer.ReadProperty<idx_t>(92, "dict_count");
-	Vector dict(type, MaxValue<idx_t>(dict_count, STANDARD_VECTOR_SIZE));
+	Vector dict(type, std::max<idx_t>(dict_count, STANDARD_VECTOR_SIZE));
 	dict.Deserialize(deserializer, dict_count);
 	FlatVector::SetSize(dict, dict_count);
 	dict.Slice(sel, count);

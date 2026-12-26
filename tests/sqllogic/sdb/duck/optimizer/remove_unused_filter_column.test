@@ -6,7 +6,7 @@ control substitution on
 # description: Test removal of filter columns that are unused in the remainder of a query plan
 
 #statement ok
-#PRAGMA explain_output = OPTIMIZED_ONLY;
+#SET explain_output = OPTIMIZED_ONLY;
 
 skipif postgres
 statement ok

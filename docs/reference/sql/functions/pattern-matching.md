@@ -2,7 +2,8 @@
 redirect_from:
     - /docs/sql/functions/pattern_matching
     - /docs/sql/functions/regular_expressions
-title: Pattern matching
+title: "Pattern matching: LIKE and regex in SQL"
+sidebar_label: Pattern matching
 description: "Test text against a pattern with LIKE, SIMILAR TO, GLOB or a regex, and extract, replace or split text with regular expression functions."
 sidebar_position: 4
 split: headings
@@ -14,12 +15,27 @@ import RailroadSource from './pattern-matching.diagram.js';
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 import DocCallout from "@site/src/components/DocCallout";
 
-SereneDB tests text against a pattern in four ways:
+## Regular expressions in SQL
+
+A regular expression, or regex, is a pattern that describes text. In SQL, `text ~ 'pattern'` tests whether the text contains a match and `~*` does the same ignoring letter case, `regexp_matches` gives the same test as a function, `regexp_extract` returns the part that matches, and `regexp_replace` replaces it:
+
+<SqlLogicTest id="reference/sql/functions/pattern-matching/overview" />
+
+In these patterns, `\d` stands for a digit and `+` for one or more of them, and `$` for the end of the text. [Regular expression syntax](#regular-expression-syntax) lists more elements. The option `'g'` tells `regexp_replace` to replace every match.
+
+Parentheses make a capture group. `regexp_extract` with a group number returns only that group, and `\1` to `\9` in a `regexp_replace` replacement insert the groups, for example to reorder the parts of a date or a name:
+
+<SqlLogicTest id="reference/sql/functions/pattern-matching/overview_groups" />
+
+Every regex function and option is described under [Regular expressions](#regular-expressions) below.
+
+SereneDB also tests text against a pattern in three other ways:
 
 - the [`LIKE` operator](#like) of standard SQL, with `%` and `_` wildcards
 - the [`SIMILAR TO` operator](#similar-to) of the SQL:1999 standard, which adds regex operators to `LIKE` wildcards
 - the [`GLOB` operator](#glob), with the wildcards of file names
-- [regular expressions](#regular-expressions), with operators such as `~` and functions such as `regexp_extract`
+
+**`LIKE` or regex?** `LIKE` is enough for a fixed prefix, suffix or substring, such as `'Order%'`, and works in any SQL database. A regex is needed for character classes, repetition, alternatives and capture groups, such as `'ORD-\d{4}'`; [Speed of regex filters](#speed-of-regex-filters) shows which regex filters run as fast as `LIKE`.
 
 ## `LIKE`
 
@@ -187,11 +203,7 @@ The operators `LIKE`, `SIMILAR TO` and `GLOB` above also test text against a pat
 | `~*`     | `regexp_matches(string, regex, 'i')` |
 | `!~*`    | `NOT regexp_matches(string, regex, 'i')` |
 
-A regular expression, or regex, is a pattern that describes text. In SQL, `text ~ 'pattern'` tests whether the text contains a match, `regexp_extract` returns the part that matches, and `regexp_replace` replaces it:
-
-<SqlLogicTest id="reference/sql/functions/pattern-matching/overview" />
-
-In these patterns, `\d` stands for a digit and `+` for one or more of them. [Regular expression syntax](#regular-expression-syntax) lists more elements. The option `'g'` tells `regexp_replace` to replace every match.
+[Regular expressions in SQL](#regular-expressions-in-sql) at the top of the page shows them at work.
 
 ### Regular expression functions {#functions}
 
@@ -199,7 +211,7 @@ In these patterns, `\d` stands for a digit and `+` for one or more of them. [Reg
 | --- | --- |
 | Test whether text contains a match | [`~`, `~*`, `!~` and `!~*`](#test-whether-text-matches-a-regex), [`regexp_like`](#regexp_likestring-regex-options), [`regexp_matches`](#regexp_matchesstring-pattern-options) |
 | Test whether the whole text matches | [`regexp_full_match`](#regexp_full_matchstring-regex-options) |
-| Get the first match, or its groups | [`regexp_extract`](#regexp_extractstring-pattern-group--0-options), [`regexp_match`](#regexp_matchstring-regex), [`regexp_substr`](#regexp_substrstring-regex-start) |
+| Get the first match, or its groups | [`regexp_extract`](#regexp_extractstring-pattern-group--0-options), [`regexp_match`](#regexp_matchstring-regex), [`regexp_substr`](#regexp_substrstring-regex-start-n) |
 | Get every match | [`regexp_extract_all`](#regexp_extract_allstring-regex-group--0-options) |
 | Replace matches | [`regexp_replace`](#regexp_replacestring-pattern-replacement-options) |
 | Split text at the matches | [`regexp_split_to_array`](#regexp_split_to_arraystring-regex-options), [`regexp_split_to_table`](#regexp_split_to_tablestring-regex-options) |
@@ -329,9 +341,11 @@ Returns the groups of the first match as a text array. If the pattern has no gro
 
 `regexp_match` takes no options. To ignore letter case, start the pattern with `(?i)`.
 
-#### `regexp_substr(string, regex[, start])`
+<a id="regexp_substrstring-regex-start"></a>
 
-Returns the first match, or `NULL` if nothing matches. `start` is the position of the character where the search begins. [`substring(string FROM regex)`](text.md#substringstring-pattern) is similar, and returns the first group if the pattern has one:
+#### `regexp_substr(string, regex[, start[, n]])`
+
+Returns the first match, or match number `n`, or `NULL` if there is none. `start` is the position of the character where the search begins, and `^` still matches only at the start of the string. Both count from `1`, and a smaller number is an error. [`substring(string FROM regex)`](text.md#substringstring-pattern) is similar, and returns the first group if the pattern has one:
 
 <SqlLogicTest id="reference/sql/functions/pattern-matching/regexp_substr" />
 
@@ -397,11 +411,11 @@ Returns one row for each part, with the same parts as `regexp_split_to_array`. I
 
 #### `regexp_count(string, regex[, start])`
 
-Returns the number of matches, which don't overlap. `start` is the position of the character where the search begins.
+Returns the number of matches, which don't overlap. `start` works as in [`regexp_substr`](#regexp_substrstring-regex-start-n).
 
-#### `regexp_instr(string, regex[, start, n])`
+#### `regexp_instr(string, regex[, start[, n]])`
 
-Returns the position of the first character of the match, or `0` if nothing matches. The first character of the string has the position `1`. With `start` and `n`, the search begins at the character `start` and returns the position of match number `n`.
+Returns the position of the first character of the match, or `0` if nothing matches. The first character of the string has the position `1`. `start` and `n` work as in [`regexp_substr`](#regexp_substrstring-regex-start-n).
 
 ### Regex options {#options-for-regular-expression-functions}
 

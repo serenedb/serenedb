@@ -11,22 +11,26 @@
 #include <string>
 
 #include <string_view>
+#include <vector>
+
+#include "iresearch/common/identifier.hpp"
 
 namespace duckdb {
-
-class Identifier;
 
 class SQLIdentifier {
 public:
 	//! Emits an optionally quoted identifier including required escapes (i.e. ident -> ident, table -> "table")
-	static std::string ToString(std::string_view identifier, bool allow_caps = true);
-	static std::string ToString(const Identifier &identifier);
+	static std::string ToString(std::string_view identifier);
+};
+
+class SQLLabel {
+public:
+	static std::string ToString(std::string_view label);
 };
 
 class SQLQuotedIdentifier {
 public:
 	static std::string ToString(std::string_view identifier);
-	static std::string ToString(const Identifier &identifier);
 };
 
 class SQLString {
@@ -37,12 +41,12 @@ public:
 
 struct SQLIdentifierFormatter {
 	void operator()(std::string *out, std::string_view identifier) const;
-	void operator()(std::string *out, const Identifier &identifier) const;
 };
+
+std::string IdentifierPathToSQL(const std::vector<Identifier> &path);
 
 struct SQLStringFormatter {
 	void operator()(std::string *out, std::string_view literal) const;
-	void operator()(std::string *out, const Identifier &literal) const;
 };
 
 } // namespace duckdb

@@ -40,14 +40,12 @@ inline constexpr std::string_view kInputColumn = "input";
 
 class BoundSqlExpression final : private util::Noncopyable {
  public:
-  explicit BoundSqlExpression(
-    std::string bytes, std::unique_ptr<duckdb::Expression> expr = nullptr);
+  explicit BoundSqlExpression(std::string bytes);
   ~BoundSqlExpression();
 
   std::string_view Bytes() const noexcept { return _bytes; }
 
-  const duckdb::Expression& Get(duckdb::ClientContext& ctx,
-                                std::string_view owner);
+  const duckdb::Expression& Get(std::string_view owner);
 
  private:
   std::string _bytes;

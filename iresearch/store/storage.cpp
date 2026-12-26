@@ -28,7 +28,7 @@
 #include <iresearch/common/open_file_info.hpp>
 #include <iresearch/common/path.hpp>
 #include <iresearch/common/types/value.hpp>
-#include <iresearch/main/database_file_opener.hpp>
+#include <iresearch/runtime/runtime_files.hpp>
 #include <iterator>
 #include <utility>
 #include <vector>
@@ -146,7 +146,7 @@ std::unique_ptr<duckdb::FileHandle> OpenWhole(duckdb::FileSystem& fs,
                                               const std::string& path,
                                               bool missing_ok) {
   duckdb::OpenFileInfo file{path};
-  if (duckdb::DatabaseFileSystem::IsRemote(path)) {
+  if (duckdb::RuntimeFileSystem::IsRemote(path)) {
     file.extended_info = std::make_shared<duckdb::ExtendedOpenFileInfo>();
     file.extended_info->options.emplace("force_full_download",
                                         duckdb::Value::BOOLEAN(true));
@@ -202,6 +202,16 @@ void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
   fs.MoveFile(target, path);
   std::move(drop_temp).Cancel();
   fs.SyncDirectory(fs.JoinPath(path, ".."));
+}
+
+void CreateWhole(duckdb::FileSystem& fs, const std::string& path,
+                 absl::FunctionRef<void(duckdb::FileHandle&)> write) {
+  const auto handle =
+    fs.OpenFile(path, duckdb::FileFlags::FILE_FLAGS_WRITE |
+                        duckdb::FileFlags::FILE_FLAGS_FILE_CREATE |
+                        duckdb::FileFlags::FILE_FLAGS_EXCLUSIVE_CREATE);
+  write(*handle);
+  handle->Close();
 }
 
 bool RemoveIndexFiles(duckdb::FileSystem& fs, std::string_view root,

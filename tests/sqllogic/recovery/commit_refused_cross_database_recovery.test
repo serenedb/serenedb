@@ -39,8 +39,7 @@ connection t1
 statement error
 INSERT INTO crx_local VALUES (3, 3);
 ----
-db error: ERROR: table "crx_local" was altered by a concurrent transaction
-HINT: Retry the transaction.
+db error: ERROR: could not serialize access due to concurrent update of "crx_local"
 
 
 connection t1

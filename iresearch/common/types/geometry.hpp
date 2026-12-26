@@ -8,12 +8,16 @@
 
 #pragma once
 
-#include "iresearch/common/bswap.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/types.hpp"
+#include <algorithm>
 #include <utility>
 #include "iresearch/common/query_location.hpp"
+#include "iresearch/utils/shared.hpp"
+
+#include <absl/base/internal/endian.h>
+
 #include <limits>
 #include <cmath>
 
@@ -98,6 +102,20 @@ struct VertexXYZM {
 	}
 };
 
+constexpr bool HasZ(VertexType type) {
+	return type == VertexType::XYZ || type == VertexType::XYZM;
+}
+
+constexpr bool HasM(VertexType type) {
+	return type == VertexType::XYM || type == VertexType::XYZM;
+}
+
+constexpr uint32_t GetDimensions(VertexType type) {
+	return 2 + HasZ(type) + HasM(type);
+}
+
+enum class NanOrdinate : uint8_t { UNKNOWN, MISSING };
+
 class GeometryExtent {
 public:
 	static constexpr auto UNKNOWN_MIN = -std::numeric_limits<double>::infinity();
@@ -154,52 +172,27 @@ public:
 		return std::isfinite(m_min) && std::isfinite(m_max);
 	}
 
-	void Extend(const VertexXY &vertex) {
-		x_min = MinValue(x_min, vertex.x);
-		x_max = MaxValue(x_max, vertex.x);
-		y_min = MinValue(y_min, vertex.y);
-		y_max = MaxValue(y_max, vertex.y);
+	bool IsEmptyXY() const {
+		return !(x_min <= x_max && y_min <= y_max);
 	}
 
-	void Extend(const VertexXYZ &vertex) {
-		x_min = MinValue(x_min, vertex.x);
-		x_max = MaxValue(x_max, vertex.x);
-		y_min = MinValue(y_min, vertex.y);
-		y_max = MaxValue(y_max, vertex.y);
-		z_min = MinValue(z_min, vertex.z);
-		z_max = MaxValue(z_max, vertex.z);
-	}
-
-	void Extend(const VertexXYM &vertex) {
-		x_min = MinValue(x_min, vertex.x);
-		x_max = MaxValue(x_max, vertex.x);
-		y_min = MinValue(y_min, vertex.y);
-		y_max = MaxValue(y_max, vertex.y);
-		m_min = MinValue(m_min, vertex.m);
-		m_max = MaxValue(m_max, vertex.m);
-	}
-
-	void Extend(const VertexXYZM &vertex) {
-		x_min = MinValue(x_min, vertex.x);
-		x_max = MaxValue(x_max, vertex.x);
-		y_min = MinValue(y_min, vertex.y);
-		y_max = MaxValue(y_max, vertex.y);
-		z_min = MinValue(z_min, vertex.z);
-		z_max = MaxValue(z_max, vertex.z);
-		m_min = MinValue(m_min, vertex.m);
-		m_max = MaxValue(m_max, vertex.m);
+	template <NanOrdinate NAN_ORDINATE = NanOrdinate::UNKNOWN, typename VERTEX>
+	void Extend(const VERTEX &vertex) {
+		ExtendAxis<NAN_ORDINATE>(x_min, x_max, vertex.x);
+		ExtendAxis<NAN_ORDINATE>(y_min, y_max, vertex.y);
+		if constexpr (VERTEX::HAS_Z) {
+			ExtendAxis<NAN_ORDINATE>(z_min, z_max, vertex.z);
+		}
+		if constexpr (VERTEX::HAS_M) {
+			ExtendAxis<NAN_ORDINATE>(m_min, m_max, vertex.m);
+		}
 	}
 
 	void Merge(const GeometryExtent &other) {
-		x_min = MinValue(x_min, other.x_min);
-		y_min = MinValue(y_min, other.y_min);
-		z_min = MinValue(z_min, other.z_min);
-		m_min = MinValue(m_min, other.m_min);
-
-		x_max = MaxValue(x_max, other.x_max);
-		y_max = MaxValue(y_max, other.y_max);
-		z_max = MaxValue(z_max, other.z_max);
-		m_max = MaxValue(m_max, other.m_max);
+		MergeAxis(x_min, x_max, other.x_min, other.x_max);
+		MergeAxis(y_min, y_max, other.y_min, other.y_max);
+		MergeAxis(z_min, z_max, other.z_min, other.z_max);
+		MergeAxis(m_min, m_max, other.m_min, other.m_max);
 	}
 
 	bool IntersectsXY(const GeometryExtent &other) const {
@@ -215,6 +208,31 @@ public:
 		return x_min <= other.x_min && x_max >= other.x_max && y_min <= other.y_min && y_max >= other.y_max;
 	}
 
+private:
+	template <NanOrdinate NAN_ORDINATE>
+	static void ExtendAxis(double &min, double &max, double ordinate) {
+		if constexpr (NAN_ORDINATE == NanOrdinate::UNKNOWN) {
+			if (std::isnan(ordinate)) {
+				min = UNKNOWN_MIN;
+				max = UNKNOWN_MAX;
+				return;
+			}
+		}
+		min = std::min(min, ordinate);
+		max = std::max(max, ordinate);
+	}
+
+	static void MergeAxis(double &min, double &max, double other_min, double other_max) {
+		if (std::isnan(other_min) || std::isnan(other_max)) {
+			min = UNKNOWN_MIN;
+			max = UNKNOWN_MAX;
+			return;
+		}
+		min = std::min(min, other_min);
+		max = std::max(max, other_max);
+	}
+
+public:
 	double x_min;
 	double y_min;
 	double z_min;
@@ -262,11 +280,48 @@ enum class GeometryStorageType : uint8_t {
 	MULTIPOLYGON_XYZM = 102,
 };
 
+enum class MixedDimensions : uint8_t { REJECT, FILL };
+
+struct WKBTypeCode {
+	static constexpr uint32_t EXTENDED_Z = 0x80000000;
+	static constexpr uint32_t EXTENDED_M = 0x40000000;
+	static constexpr uint32_t EXTENDED_SRID = 0x20000000;
+
+	static constexpr uint32_t Encode(GeometryType type, VertexType vertex_type) {
+		return static_cast<uint32_t>(type) + 1000 * static_cast<uint32_t>(vertex_type);
+	}
+
+	explicit constexpr WKBTypeCode(uint32_t code) : type_id(code), vertex_type_id(0), has_srid(false) {
+		if (code >= 1000) {
+			type_id = (code & 0xFFFF) % 1000;
+			vertex_type_id = (code & 0xFFFF) / 1000 | (code & EXTENDED_Z ? 1 : 0) | (code & EXTENDED_M ? 2 : 0);
+			has_srid = (code & EXTENDED_SRID) != 0;
+		}
+	}
+
+	constexpr bool HasValidType() const {
+		return type_id >= 1 && type_id <= 7;
+	}
+	constexpr bool HasValidVertexType() const {
+		return vertex_type_id <= 3;
+	}
+	constexpr GeometryType GetType() const {
+		return static_cast<GeometryType>(type_id);
+	}
+	constexpr VertexType GetVertexType() const {
+		return static_cast<VertexType>(vertex_type_id);
+	}
+
+	uint32_t type_id;
+	uint32_t vertex_type_id;
+	bool has_srid;
+};
+
 class WKBWriter {
 public:
 	template <class T>
 	void Write(const T &value) {
-		auto le_value = BSwapIfBE(value);
+		auto le_value = absl::little_endian::FromHost(value);
 		auto ptr = reinterpret_cast<const char *>(&le_value);
 		buffer.insert(buffer.end(), ptr, ptr + sizeof(T));
 	}
@@ -289,9 +344,12 @@ public:
 		if (reserved.offset + sizeof(T) > buffer.size()) {
 			throw InternalException("Write out of bounds in BinaryWriter");
 		}
-		auto le_value = BSwapIfBE(reserved.value);
-		auto ptr = reinterpret_cast<const char *>(&le_value);
-		memcpy(buffer.data() + reserved.offset, ptr, sizeof(T));
+		absl::little_endian::Store(buffer.data() + reserved.offset, reserved.value);
+	}
+
+	void WriteHeader(GeometryType type, VertexType vertex_type) {
+		Write<uint8_t>(1);
+		Write<uint32_t>(WKBTypeCode::Encode(type, vertex_type));
 	}
 
 	const std::vector<char> &GetBuffer() const {
@@ -312,53 +370,34 @@ public:
 	}
 
 	template <class T>
-	T Read(const bool le) {
-		if (le) {
-			return Read<T, true>();
-		} else {
-			return Read<T, false>();
-		}
-	}
-
-	template <class T, bool LE = true>
 	T Read() {
-		if (pos + sizeof(T) > end) {
-			throw InvalidInputException("Unexpected end of binary data at position %zu", pos - beg);
+		if (pos + sizeof(T) > end) [[unlikely]] {
+			ThrowEnd("Unexpected");
 		}
-		T value;
-		memcpy(&value, pos, sizeof(T));
-		value = LE ? BSwapIfBE(value) : BSwapIfLE(value);
+		const auto value = absl::little_endian::Load<T>(pos);
 		pos += sizeof(T);
 		return value;
 	}
 
-	std::pair<GeometryType, VertexType> ReadHeader() {
+	IRS_FORCE_INLINE std::pair<GeometryType, VertexType> ReadHeader() {
 		const auto byte_order = Read<uint8_t>();
-		if (byte_order != 1) {
-			throw InvalidInputException("Unsupported byte order %d in WKB", byte_order);
+		const WKBTypeCode type_code(Read<uint32_t>());
+		if (byte_order != 1 || !type_code.HasValidType() || !type_code.HasValidVertexType()) [[unlikely]] {
+			ThrowInvalidHeader(byte_order, type_code);
 		}
-		const auto meta = Read<uint32_t>();
-		const auto type_id = (meta & 0x0000FFFF) % 1000;
-		const auto flag_id = (meta & 0x0000FFFF) / 1000;
-		if (type_id < 1 || type_id > 7) {
-			throw InvalidInputException("Unsupported geometry type %d in WKB", type_id);
-		}
-		if (flag_id > 3) {
-			throw InvalidInputException("Unsupported geometry flag %d in WKB", flag_id);
-		}
-		return {static_cast<GeometryType>(type_id), static_cast<VertexType>(flag_id)};
+		return {type_code.GetType(), type_code.GetVertexType()};
 	}
 
 	void Skip(size_t size) {
-		if (pos + size > end) {
-			throw InvalidInputException("Skipping beyond end of binary data at position %zu", pos - beg);
+		if (pos + size > end) [[unlikely]] {
+			ThrowEnd("Skipping beyond");
 		}
 		pos += size;
 	}
 
 	const char *Reserve(size_t size) {
-		if (pos + size > end) {
-			throw InvalidInputException("Reserving beyond end of binary data at position %zu", pos - beg);
+		if (pos + size > end) [[unlikely]] {
+			ThrowEnd("Reserving beyond");
 		}
 		auto current_pos = pos;
 		pos += size;
@@ -377,11 +416,21 @@ public:
 		return pos >= end;
 	}
 
-	void Reset() {
-		pos = beg;
+private:
+	[[noreturn]] IRS_NO_INLINE void ThrowEnd(const char *action) const {
+		throw InvalidInputException("%s end of binary data at position %zu", action, pos - beg);
 	}
 
-private:
+	[[noreturn]] IRS_NO_INLINE static void ThrowInvalidHeader(uint8_t byte_order, WKBTypeCode type_code) {
+		if (byte_order != 1) {
+			throw InvalidInputException("Unsupported byte order %d in WKB", byte_order);
+		}
+		if (!type_code.HasValidType()) {
+			throw InvalidInputException("Unsupported geometry type %d in WKB", type_code.type_id);
+		}
+		throw InvalidInputException("Unsupported geometry flag %d in WKB", type_code.vertex_type_id);
+	}
+
 	const char *beg;
 	const char *pos;
 	const char *end;
@@ -389,13 +438,13 @@ private:
 
 class Geometry {
 public:
+	static bool TryFromWKT(const string_t &wkt, string_t &result, StringHeap &heap, std::string &error_message);
 	//! Convert from WKT or the hexadecimal form of WKB, returns false and sets error_message if the text is neither
-	DUCKDB_API static bool TryFromString(const string_t &wkt_text, string_t &result, StringHeap &heap,
+	DUCKDB_API static bool TryFromString(const string_t &text, string_t &result, StringHeap &heap,
 	                                     std::string &error_message);
 	//! Convert from WKT or the hexadecimal form of WKB
-	DUCKDB_API static bool FromString(const string_t &wkt_text, string_t &result, StringHeap &heap, bool strict,
+	DUCKDB_API static bool FromString(const string_t &text, string_t &result, StringHeap &heap, bool strict,
 	                                  QueryLocation query_location);
-	DUCKDB_API static bool FromString(const string_t &wkt_text, string_t &result, Vector &result_vector, bool strict);
 
 	//! Convert to WKT
 	DUCKDB_API static string_t ToString(StringHeap &heap, const string_t &geom);
@@ -405,6 +454,11 @@ public:
 	//! Convert from WKB
 	DUCKDB_API static bool FromBinary(const string_t &wkb, string_t &result, StringHeap &heap, bool strict);
 	DUCKDB_API static bool FromBinary(const Vector &source, Vector &result, idx_t count, bool strict);
+	static bool TryFromBinary(const string_t &wkb, string_t &result, StringHeap &heap, std::string &error_message);
+	static bool TryFromHexBinary(const string_t &hex, string_t &result, StringHeap &heap,
+	                             MixedDimensions mixed_dimensions, std::string &error_message);
+	static bool TryNormalizeBinary(const string_t &wkb, string_t &result, StringHeap &heap,
+	                               MixedDimensions mixed_dimensions, std::string &error_message);
 
 	//! Convert to WKB
 	DUCKDB_API static void ToBinary(const Vector &source, Vector &result);
@@ -413,8 +467,13 @@ public:
 	DUCKDB_API static std::pair<GeometryType, VertexType> GetType(const string_t &wkb);
 
 	//! Update the bounding box, return number of vertices processed
-	DUCKDB_API static uint32_t GetExtent(const string_t &wkb, GeometryExtent &extent);
-	DUCKDB_API static uint32_t GetExtent(const string_t &wkb, GeometryExtent &extent, bool &has_any_empty);
+	static uint32_t GetExtent(const string_t &wkb, GeometryExtent &extent,
+	                          NanOrdinate nan_ordinate = NanOrdinate::UNKNOWN) {
+		bool has_any_empty = false;
+		return GetExtent(wkb, extent, has_any_empty, nan_ordinate);
+	}
+	DUCKDB_API static uint32_t GetExtent(const string_t &wkb, GeometryExtent &extent, bool &has_any_empty,
+	                                     NanOrdinate nan_ordinate = NanOrdinate::UNKNOWN);
 };
 
 } // namespace duckdb

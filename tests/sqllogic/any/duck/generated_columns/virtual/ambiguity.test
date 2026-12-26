@@ -10,6 +10,7 @@ CREATE TABLE unit (
 );
 
 # Not allowed to have qualified (tbl.name) column references
+onlyif duckdb
 statement error
 CREATE TABLE unit2 (
 	price INTEGER,
@@ -17,6 +18,26 @@ CREATE TABLE unit2 (
 	total_profit AS (price / amount_sold),
 	profit_total AS (unit2.price * unit2.amount_sold)
 );
+
+# SereneDB takes the table's own name there, as PostgreSQL does
+skipif duckdb
+statement ok
+CREATE TABLE unit3 (
+	price INTEGER,
+	amount_sold INTEGER,
+	total_profit AS (price / amount_sold),
+	profit_total AS (unit3.price * unit3.amount_sold)
+);
+
+skipif duckdb
+statement ok
+INSERT INTO unit3 VALUES (100, 4)
+
+skipif duckdb
+query
+SELECT profit_total FROM unit3
+----
+400
 
 statement ok
 CREATE TABLE unit2 (

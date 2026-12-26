@@ -116,6 +116,17 @@ def _wal_owner(node: Path) -> tuple[bytes, bytes]:
     return owner[:16], owner[16:]
 
 
+def _wait_parked(conn: psycopg.Connection, point: str) -> None:
+    deadline = time.monotonic() + 30
+    while True:
+        try:
+            conn.execute(f"SET sdb_faults = '-{point}:parked'")
+            return
+        except psycopg.Error:
+            assert time.monotonic() < deadline, f"nothing parked at {point}"
+            time.sleep(0.05)
+
+
 @pytest.mark.faults
 def test_a_server_moves_between_wal_directories_after_a_handover_stop(
         tmp_path: Path) -> None:
@@ -262,7 +273,9 @@ def test_an_untidy_handover_stop_exits_with_failure_and_keeps_the_owner(
                 conn.execute("VACUUM (FLUSH_ALL)")
                 conn.execute("CHECKPOINT")
                 conn.execute("SET sdb_faults = 'storage_removal_fails'")
+                conn.execute("SET sdb_faults = 'pause_failed_removal'")
                 conn.execute("DROP TABLE dropped")
+                _wait_parked(conn, "pause_failed_removal")
                 conn.execute("SET sdb_faults = 'handover_at_stop'")
         finally:
             code = first.stop()
@@ -322,6 +335,32 @@ def test_a_lost_wal_directory_is_abandoned_by_name(tmp_path: Path) -> None:
             assert _count(again) == 2
         finally:
             assert again.stop() == 0, again.output()
+
+
+def test_a_wal_directory_that_lost_its_files_is_refused(tmp_path: Path) -> None:
+    with FakeS3() as fake:
+        url = f"s3://bucket/gone-{tmp_path.name}"
+        env = _environment(fake, {"AWS_ACCESS_KEY_ID": "key",
+                                  "AWS_SECRET_ACCESS_KEY": "secret"})
+        server = _Server(url, tmp_path / "a", env)
+        try:
+            assert server.wait_ready(), server.output()
+            with server.connect() as conn:
+                conn.execute("CREATE TABLE t (a INT)")
+                conn.execute("INSERT INTO t VALUES (1)")
+        finally:
+            server.kill()
+        for path in (tmp_path / "a" / "wal").iterdir():
+            if path.name != "OWNER":
+                path.unlink()
+
+        refused = _Server(url, tmp_path / "a", env)
+        try:
+            assert not refused.wait_ready(timeout=30)
+            assert refused.proc.wait(timeout=30) != 0
+            assert "which is missing" in refused.output()
+        finally:
+            refused.kill()
 
 
 def test_a_wal_directory_of_another_server_is_refused(tmp_path: Path) -> None:
@@ -419,6 +458,24 @@ def _segment_bytes(fake: FakeS3, prefix: str) -> int:
     return total
 
 
+def _scan(conn: psycopg.Connection) -> int:
+    return conn.execute("SELECT sum(length(body)) FROM t").fetchone()[0]
+
+
+def _evict_a_table(conn: psycopg.Connection) -> int:
+    """Creates t and evicts its blocks, which keep copies; what _scan gives."""
+    conn.execute("CREATE TABLE t (id INT, body TEXT) "
+                 "WITH (compaction_interval = 0)")
+    conn.execute(
+        "INSERT INTO t SELECT i, concat_ws(' ', md5(i::VARCHAR), "
+        "md5((i + 1000000)::VARCHAR)) FROM range(1000000) r(i)")
+    conn.execute("CHECKPOINT")
+    expected = _scan(conn)
+    conn.execute("SET GLOBAL memory_limit = '16MiB'")
+    conn.execute("RESET GLOBAL memory_limit")
+    return expected
+
+
 def test_a_restarted_server_reads_evicted_blocks_from_its_temporary_directory(
         tmp_path: Path) -> None:
     with FakeS3() as fake:
@@ -426,21 +483,11 @@ def test_a_restarted_server_reads_evicted_blocks_from_its_temporary_directory(
                                   "AWS_SECRET_ACCESS_KEY": "secret"})
         prefix = f"copies-{tmp_path.name}"
         url = f"s3://bucket/{prefix}"
-        scan = "SELECT sum(length(body)) FROM t"
         first = _Server(url, tmp_path / "a", env)
         try:
             assert first.wait_ready(), first.output()
             with first.connect() as conn:
-                conn.execute("CREATE TABLE t (id INT, body TEXT) "
-                             "WITH (compaction_interval = 0)")
-                conn.execute(
-                    "INSERT INTO t SELECT i, concat_ws(' ', md5(i::VARCHAR), "
-                    "md5((i + 1000000)::VARCHAR)) FROM range(1000000) r(i)")
-                conn.execute("CHECKPOINT")
-                expected = conn.execute(scan).fetchone()[0]
-                # what the lower limit evicts keeps a copy
-                conn.execute("SET GLOBAL memory_limit = '16MiB'")
-                conn.execute("RESET GLOBAL memory_limit")
+                expected = _evict_a_table(conn)
         finally:
             assert first.stop() == 0, first.output()
         copies = tmp_path / "a" / "temp" / "external_file_cache"
@@ -453,7 +500,7 @@ def test_a_restarted_server_reads_evicted_blocks_from_its_temporary_directory(
             assert again.wait_ready(), again.output()
             with again.connect() as conn:
                 fake.log = []
-                assert conn.execute(scan).fetchone()[0] == expected
+                assert _scan(conn) == expected
                 fetched = _segment_bytes(fake, prefix)
                 fake.log = None
                 read_back = conn.execute(
@@ -463,6 +510,31 @@ def test_a_restarted_server_reads_evicted_blocks_from_its_temporary_directory(
             assert again.stop() == 0, again.output()
         assert read_back > 0
         assert fetched < stored / 2, (fetched, stored)
+
+
+def test_a_lower_temporary_directory_limit_removes_copies(
+        tmp_path: Path) -> None:
+    with FakeS3() as fake:
+        env = _environment(fake, {"AWS_ACCESS_KEY_ID": "key",
+                                  "AWS_SECRET_ACCESS_KEY": "secret"})
+        server = _Server(f"s3://bucket/limit-{tmp_path.name}", tmp_path / "a",
+                         env)
+        copies = tmp_path / "a" / "temp" / "external_file_cache"
+
+        def stored() -> int:
+            return sum(copy.stat().st_size for copy in copies.iterdir())
+
+        limit = 1 << 20
+        try:
+            assert server.wait_ready(), server.output()
+            with server.connect() as conn:
+                expected = _evict_a_table(conn)
+                assert stored() > limit
+                conn.execute("SET GLOBAL max_temp_directory_size = '1MiB'")
+                assert stored() <= limit
+                assert _scan(conn) == expected
+        finally:
+            assert server.stop() == 0, server.output()
 
 
 def test_a_clean_restart_asks_for_no_directory_and_for_each_file_once(
@@ -493,8 +565,7 @@ def test_a_clean_restart_asks_for_no_directory_and_for_each_file_once(
             assert again.stop() == 0, again.output()
     asked = sorted((entry["method"], entry["key"].removeprefix(f"{prefix}/"))
                    for entry in trace)
-    assert asked == [("HEAD", "snapshot"), ("HEAD", "subscriptions.hold"),
-                     ("LIST", "backups/")], trace
+    assert asked == [("HEAD", "snapshot"), ("LIST", "backups/")], trace
     whole = [entry["key"].removeprefix(f"{prefix}/") for entry in read
              if entry["range"] is None]
     assert sorted(whole) == ["OWNER", "snapshot"], read

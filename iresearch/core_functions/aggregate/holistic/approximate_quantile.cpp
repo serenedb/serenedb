@@ -6,6 +6,7 @@
 #include "t_digest.hpp"
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
+#include "iresearch/common/types/time.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 
@@ -42,27 +43,14 @@ struct ApproxQuantileCoding {
 
 template <>
 double ApproxQuantileCoding::Encode(const dtime_tz_t &input) {
-	return Encode<uint64_t, double>(input.sort_key());
+	return Encode<int64_t, double>(Time::NormalizeTimeTZ(input).value);
 }
 
 template <>
 bool ApproxQuantileCoding::Decode(const double &source, dtime_tz_t &target) {
-	uint64_t sort_key;
-	const auto decoded = Decode<double, uint64_t>(source, sort_key);
-	if (decoded) {
-		//	We can invert the sort key because its offset was not touched.
-		auto offset = dtime_tz_t::decode_offset(sort_key);
-		auto micros = dtime_tz_t::decode_micros(sort_key);
-		micros -= int64_t(dtime_tz_t::encode_offset(offset) * dtime_tz_t::OFFSET_MICROS);
-		target = dtime_tz_t(dtime_t(micros), offset);
-	} else if (source < 0) {
-		static const auto minimum = Value::MinimumValue(LogicalTypeId::TIME_TZ).GetValue<dtime_tz_t>();
-		target = minimum;
-	} else {
-		static const auto maximum = Value::MaximumValue(LogicalTypeId::TIME_TZ).GetValue<dtime_tz_t>();
-		target = maximum;
-	}
-
+	int64_t micros;
+	const auto decoded = Decode<double, int64_t>(source, micros);
+	target = dtime_tz_t(dtime_t(micros), 0);
 	return decoded;
 }
 

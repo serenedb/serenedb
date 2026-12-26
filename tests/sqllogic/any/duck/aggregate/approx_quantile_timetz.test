@@ -1,0 +1,20 @@
+# The approximate quantile of a TIMETZ is one of its times in UTC
+query
+SELECT approx_quantile(t, 0.5) FROM (VALUES ('12:00:00.123456+01'::TIMETZ)) v(t);
+----
+11:00:00.123456+00
+
+query
+SELECT approx_quantile(t, 0.5) FROM (VALUES ('12:00:00+00'::TIMETZ)) v(t);
+----
+12:00:00+00
+
+query
+SELECT approx_quantile(t, [0.1, 0.5, 0.9]) FROM (SELECT ('12:00:00+0' || (i % 8))::TIMETZ AS t FROM range(100) r(i));
+----
+[05:00:00+00, 09:00:00+00, 12:00:00+00]
+
+query
+SELECT approx_quantile(t, 0.5) FROM (VALUES ('00:00:00+15:59:59'::TIMETZ)) v(t);
+----
+08:00:01+00

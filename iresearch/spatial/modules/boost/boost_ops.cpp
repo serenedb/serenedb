@@ -815,7 +815,7 @@ BoostMultiPoint PointsOfOddCount(const BoostMultiPoint& points) {
        order | std::views::chunk_by([&](const size_t left, const size_t right) {
          return ComparePoints(points[left], points[right]) == 0;
        })) {
-    if (std::ranges::distance(same) % 2 != 0) {
+    if (absl::c_distance(same) % 2 != 0) {
       odd.push_back(same.back());
     }
   }

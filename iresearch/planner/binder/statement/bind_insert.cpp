@@ -1064,10 +1064,8 @@ BoundStatement Binder::BindNode(InsertQueryNode& node) {
 }
 
 BoundStatement Binder::BindInsert(InsertQueryNode& node, WriteTarget target) {
-  if (node.default_values && target.rows.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                    ERR_MSG("cannot insert into table \"", target.name,
-                            "\" with no columns"));
+  if (node.default_values) {
+    target.RequireStoredColumn();
   }
   if (auto expanded = TryExpandTriggers(node, target)) {
     return std::move(*expanded);
@@ -1136,6 +1134,7 @@ BoundStatement Binder::BindInsert(InsertQueryNode& node, WriteTarget target) {
   auto indexes = IndexesOf(target, columns);
   if (values) {
     BindValuesList(*values, target, columns, indexes);
+    target.RequireStoredColumn();
   } else if (node.select_statement) {
     for (const auto column : columns) {
       if (target.IsGenerated(column)) {

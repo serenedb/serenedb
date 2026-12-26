@@ -258,6 +258,7 @@ void Binder::BindMergeInsert(MergeIntoAction& action, const MergeRows& rows,
     }
     given[i] = rows.Project(binder.Bind(expression));
   }
+  target.RequireStoredColumn();
   auto& row = result.expressions;
   row = BindInsertedRow(
     target, indexes, [&](idx_t position) { return std::move(given[position]); },

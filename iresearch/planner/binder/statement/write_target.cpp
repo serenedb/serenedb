@@ -254,6 +254,14 @@ void WriteTarget::RefuseInsert(uint32_t column) const {
     ERR_DETAIL("Column \"", generated, "\" is a generated column."));
 }
 
+void WriteTarget::RequireStoredColumn() const {
+  if (rows.empty()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("cannot insert into table \"", name, "\" with no columns"));
+  }
+}
+
 void WriteTarget::RefuseValues(size_t expected, size_t given) const {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                   ERR_MSG("table \"", name, "\" has ", expected,

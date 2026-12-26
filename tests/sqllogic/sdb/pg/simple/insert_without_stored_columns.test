@@ -1,0 +1,74 @@
+# A table without stored columns takes no rows, and says so in every form of the insert.
+statement ok
+CREATE TABLE iws_t(g int GENERATED ALWAYS AS (1) VIRTUAL);
+
+
+statement error
+INSERT INTO iws_t(g) VALUES (DEFAULT);
+----
+db error: ERROR: cannot insert into table "iws_t" with no columns
+
+
+statement error
+INSERT INTO iws_t VALUES (DEFAULT), (DEFAULT) RETURNING g;
+----
+db error: ERROR: cannot insert into table "iws_t" with no columns
+
+
+statement error
+INSERT INTO iws_t(g) VALUES (DEFAULT) ON CONFLICT DO NOTHING;
+----
+db error: ERROR: cannot insert into table "iws_t" with no columns
+
+
+statement error
+INSERT INTO iws_t DEFAULT VALUES;
+----
+db error: ERROR: cannot insert into table "iws_t" with no columns
+
+
+statement error
+MERGE INTO iws_t USING (SELECT 1 AS x) s ON false WHEN NOT MATCHED THEN INSERT (g) VALUES (DEFAULT);
+----
+db error: ERROR: cannot insert into table "iws_t" with no columns
+
+
+statement error
+MERGE INTO iws_t USING (SELECT 1 AS x) s ON false WHEN NOT MATCHED THEN INSERT DEFAULT VALUES;
+----
+db error: ERROR: cannot insert into table "iws_t" with no columns
+
+
+statement error
+INSERT INTO iws_t(g) VALUES (1);
+----
+db error: ERROR: cannot insert a non-DEFAULT value into column "g"
+DETAIL: Column "g" is a generated column.
+
+
+statement ok
+ALTER TABLE iws_t ADD COLUMN a int DEFAULT 7;
+
+
+query
+INSERT INTO iws_t(g) VALUES (DEFAULT), (DEFAULT) RETURNING *;
+----
+g	a
+1	7
+1	7
+
+
+statement ok
+ALTER TABLE iws_t DROP COLUMN a;
+
+
+query
+DELETE FROM iws_t RETURNING 1 AS one;
+----
+one
+1
+1
+
+
+statement ok
+DROP TABLE iws_t;

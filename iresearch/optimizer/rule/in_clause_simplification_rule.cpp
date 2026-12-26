@@ -9,10 +9,13 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
+#include <ranges>
+
 #include "iresearch/common/string_map_set.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/optimizer/expression_rewriter.hpp"
-#include "iresearch/optimizer/matcher/type_matcher_id.hpp"
 #include "iresearch/optimizer/rule/in_clause_simplification.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/expression/list.hpp"
@@ -21,19 +24,9 @@
 
 namespace duckdb {
 
-InClauseSimplificationRule::InClauseSimplificationRule(
-  ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
-  // match on InClauseExpression that has a ConstantExpression as a check
-  auto op = std::make_unique<InClauseExpressionMatcher>();
-  op->policy = SetMatcher::Policy::SOME;
-  root = std::move(op);
-}
-
 std::unique_ptr<Expression> InClauseSimplificationRule::Apply(
-  LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  ExpressionRewriter& rewriter, LogicalOperator& op,
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& expr = downCast<BoundOperatorExpression>(bindings[0].get());
   if (!BoundCastExpression::IsCast(*expr.GetChildrenMutable()[0])) {
     return nullptr;
@@ -62,7 +55,7 @@ std::unique_ptr<Expression> InClauseSimplificationRule::Apply(
     }
     D_ASSERT(expr.GetChildrenMutable()[i]->IsFoldable());
     auto constant_value = ExpressionExecutor::EvaluateScalar(
-      GetContext(), *expr.GetChildrenMutable()[i]);
+      rewriter.context, *expr.GetChildrenMutable()[i]);
     if (!BoundCastExpression::CastIsInvertible(constant_value.type(),
                                                target_type)) {
       return nullptr;
@@ -88,62 +81,13 @@ std::unique_ptr<Expression> InClauseSimplificationRule::Apply(
   return nullptr;
 }
 
-class EnumInProbeMatcher : public ExpressionMatcher {
- public:
-  EnumInProbeMatcher() : ExpressionMatcher() {}
-
-  bool Match(
-    Expression& expr,
-    std::vector<std::reference_wrapper<Expression>>& bindings) override {
-    // Support both enum_col IN (...) and enum_col::VARCHAR IN (...).
-    if (expr.GetReturnType().id() == LogicalTypeId::ENUM) {
-      bindings.push_back(expr);
-      return true;
-    }
-    if (!BoundCastExpression::IsCast(expr) ||
-        expr.GetReturnType() != LogicalType::VARCHAR) {
-      return false;
-    }
-    auto& cast_expr = downCast<BoundFunctionExpression>(expr);
-    if (BoundCastExpression::Child(cast_expr).GetReturnType().id() !=
-        LogicalTypeId::ENUM) {
-      return false;
-    }
-    bindings.push_back(expr);
-    return true;
-  }
-};
-
-class EnumInConstantMatcher : public ExpressionMatcher {
- public:
-  EnumInConstantMatcher()
-    : ExpressionMatcher(ExpressionClass::BOUND_CONSTANT) {}
-
-  bool Match(
-    Expression& expr,
-    std::vector<std::reference_wrapper<Expression>>& bindings) override {
-    if (!ExpressionMatcher::Match(expr, bindings)) {
-      return false;
-    }
-    auto& constant = downCast<BoundConstantExpression>(expr).GetValue();
-    if (constant.IsNull() || constant.type().id() == LogicalTypeId::VARCHAR ||
-        constant.type().id() == LogicalTypeId::ENUM) {
-      return true;
-    }
-    bindings.pop_back();
+static bool IsEnumText(const std::unique_ptr<Expression>& expr) {
+  if (expr->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
     return false;
   }
-};
-
-InEnumSimplificationRule::InEnumSimplificationRule(ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
-  // match enum IN constants and enum::VARCHAR IN constants
-  auto op = std::make_unique<InUniformExpressionMatcher>();
-
-  op->probe_matcher = std::make_unique<EnumInProbeMatcher>();
-  op->child_matcher = std::make_unique<EnumInConstantMatcher>();
-
-  root = std::move(op);
+  const auto& constant = downCast<BoundConstantExpression>(*expr).GetValue();
+  return constant.IsNull() || constant.type().id() == LogicalTypeId::VARCHAR ||
+         constant.type().id() == LogicalTypeId::ENUM;
 }
 
 static optional_ptr<const Expression> GetEnumInProbe(const Expression& expr) {
@@ -163,13 +107,13 @@ static optional_ptr<const Expression> GetEnumInProbe(const Expression& expr) {
 }
 
 std::unique_ptr<Expression> InEnumSimplificationRule::Apply(
-  LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  ExpressionRewriter& rewriter, LogicalOperator& op,
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& expr = downCast<BoundOperatorExpression>(bindings[0].get());
   auto& children = expr.GetChildrenMutable();
   auto enum_expr = GetEnumInProbe(*children[0]);
-  if (enum_expr == nullptr) {
+  if (!enum_expr || children.size() < 2 ||
+      !absl::c_all_of(children | std::views::drop(1), IsEnumText)) {
     return nullptr;
   }
   auto& enum_type = enum_expr->GetReturnType();
@@ -218,7 +162,7 @@ std::unique_ptr<Expression> InEnumSimplificationRule::Apply(
   if (matched_enum_values.size() == EnumType::GetSize(enum_type)) {
     const bool in_clause =
       (expr.GetExpressionType() == ExpressionType::COMPARE_IN);
-    return rewriter.ConstantOrNull(GetContext(), in_children[0]->Copy(),
+    return rewriter.ConstantOrNull(rewriter.context, in_children[0]->Copy(),
                                    Value::BOOLEAN(in_clause));
   } else if (in_children.size() > 1) {
     children.swap(in_children);
@@ -226,50 +170,16 @@ std::unique_ptr<Expression> InEnumSimplificationRule::Apply(
     // constant_or_null(not_in, child[0])
     const bool not_in =
       (expr.GetExpressionType() == ExpressionType::COMPARE_NOT_IN);
-    return rewriter.ConstantOrNull(GetContext(), in_children[0]->Copy(),
+    return rewriter.ConstantOrNull(rewriter.context, in_children[0]->Copy(),
                                    Value::BOOLEAN(not_in));
   }
 
   return nullptr;
 }
 
-EnumCompareSimplificationRule::EnumCompareSimplificationRule(
-  ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
-  // match enum::VARCHAR = string literal
-  auto op = std::make_unique<ComparisonExpressionMatcher>();
-  std::vector<ExpressionType> types;
-  types.emplace_back(ExpressionType::COMPARE_EQUAL);
-  types.emplace_back(ExpressionType::COMPARE_NOTEQUAL);
-  types.emplace_back(ExpressionType::COMPARE_DISTINCT_FROM);
-  types.emplace_back(ExpressionType::COMPARE_NOT_DISTINCT_FROM);
-  op->expr_type = std::make_unique<ManyExpressionTypeMatcher>(types);
-
-  // One side must be enum::VARCHAR
-  auto cast_matcher = std::make_unique<CastExpressionMatcher>();
-  cast_matcher->type =
-    std::make_unique<SpecificTypeMatcher>(LogicalType::VARCHAR);
-  auto enum_matcher = std::make_unique<ExpressionMatcher>();
-  enum_matcher->type = std::make_unique<TypeMatcherId>(LogicalTypeId::ENUM);
-  cast_matcher->matcher = std::move(enum_matcher);
-  op->matchers.emplace_back(std::move(cast_matcher));
-
-  // The other must must be a constant string
-  auto const_matcher =
-    std::make_unique<ExpressionMatcher>(ExpressionClass::BOUND_CONSTANT);
-  const_matcher->type =
-    std::make_unique<SpecificTypeMatcher>(LogicalType::VARCHAR);
-  op->matchers.emplace_back(std::move(const_matcher));
-
-  op->policy = SetMatcher::Policy::UNORDERED;
-
-  root = std::move(op);
-}
-
 std::unique_ptr<Expression> EnumCompareSimplificationRule::Apply(
-  LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  ExpressionRewriter& rewriter, LogicalOperator& op,
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& expr = downCast<BoundFunctionExpression>(bindings[0].get());
 
   optional_ptr<BoundFunctionExpression> cast_expr;
@@ -327,11 +237,11 @@ std::unique_ptr<Expression> EnumCompareSimplificationRule::Apply(
     // Not in the domain, so rewrite as ConstantOrNull(enum, ne)
     switch (expr.GetExpressionType()) {
       case ExpressionType::COMPARE_EQUAL:
-        return rewriter.ConstantOrNull(GetContext(), std::move(cmp_children[0]),
-                                       Value::BOOLEAN(false));
+        return rewriter.ConstantOrNull(
+          rewriter.context, std::move(cmp_children[0]), Value::BOOLEAN(false));
       case ExpressionType::COMPARE_NOTEQUAL:
-        return rewriter.ConstantOrNull(GetContext(), std::move(cmp_children[0]),
-                                       Value::BOOLEAN(true));
+        return rewriter.ConstantOrNull(
+          rewriter.context, std::move(cmp_children[0]), Value::BOOLEAN(true));
       case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
       case ExpressionType::COMPARE_DISTINCT_FROM:
         if (enum_expr.IsVolatile()) {

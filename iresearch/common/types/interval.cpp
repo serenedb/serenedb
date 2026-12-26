@@ -67,8 +67,10 @@ bool IntervalTryAddition(std::string_view input, T &target, int64_t value, int64
 	return true;
 }
 
-static bool AddIntervalPart(std::string_view input, interval_t &result, DatePartSpecifier specifier,
-                            std::string_view specifier_str, int64_t number, double fraction, std::string *error_message) {
+[[gnu::always_inline]] static inline bool AddIntervalPart(std::string_view input, interval_t &result,
+                                                          DatePartSpecifier specifier, std::string_view specifier_str,
+                                                          int64_t number, double fraction,
+                                                          std::string *error_message) {
 	switch (specifier) {
 	case DatePartSpecifier::MILLENNIUM:
 		if (!IntervalTryAddition<int32_t>(input, result.months, number, Interval::MONTHS_PER_MILLENIUM, error_message,
@@ -291,9 +293,7 @@ private:
 	}
 
 	[[gnu::always_inline]] bool AddWhole(DatePartSpecifier part, int64_t whole) {
-		bool added;
-		[[clang::always_inline]] added = AddIntervalPart(input, result, part, {}, whole, 0, error_message);
-		return added;
+		return AddIntervalPart(input, result, part, {}, whole, 0, error_message);
 	}
 
 	bool ReadWords() {

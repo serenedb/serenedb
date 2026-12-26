@@ -2,13 +2,14 @@
 query
 SELECT text, text::interval::text AS value FROM (VALUES
   ('.5 days'), ('- 1 day'), ('1 day; 2 hours'), ('1 day, 2 hours'), ('3 4 hours'), ('1 day 2'), ('1 day 2.5'), ('5 1:02'),
-  ('04:05:06 1 day'), ('1 day 04:05:06 ago'), ('04:05:06 ago'), ('1 mon -2 days +3:04'), ('@ 1 year 2 mons ago')
+  ('04:05:06 1 day'), ('04:05:06 1.5 days'), ('1.5 days 04:05:06'), ('1 day 04:05:06 ago'), ('04:05:06 ago'), ('1 mon -2 days +3:04'), ('@ 1 year 2 mons ago')
 ) AS t(text) ORDER BY text COLLATE "C";
 ----
 text	value
 - 1 day	-1 days
 .5 days	12:00:00
 04:05:06 1 day	1 day 04:05:06
+04:05:06 1.5 days	1 day 04:05:06
 04:05:06 ago	-04:05:06
 1 day 04:05:06 ago	-1 days -04:05:06
 1 day 2	1 day 00:00:02
@@ -16,6 +17,7 @@ text	value
 1 day, 2 hours	1 day 02:00:00
 1 day; 2 hours	1 day 02:00:00
 1 mon -2 days +3:04	1 mon -2 days +03:04:00
+1.5 days 04:05:06	1 day 16:05:06
 3 4 hours	3 days 04:00:00
 5 1:02	5 days 01:02:00
 @ 1 year 2 mons ago	-1 years -2 mons

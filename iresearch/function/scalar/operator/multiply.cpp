@@ -1,6 +1,5 @@
 #include "iresearch/common/operator/multiply.hpp"
 
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/types/hugeint.hpp"
@@ -8,6 +7,7 @@
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
 
+#include <limits>
 #include <utility>
 
 namespace duckdb {
@@ -64,13 +64,13 @@ static inline double PGTimestampRound(const double &j) {
 template <typename Scale>
 static bool TryScaleInterval(interval_t left, Scale scale, interval_t &result) {
 	double d = scale(left.months);
-	if (std::isnan(d) || d < NumericLimits<int32_t>::Minimum() || d > NumericLimits<int32_t>::Maximum()) {
+	if (std::isnan(d) || d < std::numeric_limits<int32_t>::min() || d > std::numeric_limits<int32_t>::max()) {
 		return false;
 	}
 	result.months = LossyNumericCast<int32_t>(d);
 
 	d = scale(left.days);
-	if (std::isnan(d) || d < NumericLimits<int32_t>::Minimum() || d > NumericLimits<int32_t>::Maximum()) {
+	if (std::isnan(d) || d < std::numeric_limits<int32_t>::min() || d > std::numeric_limits<int32_t>::max()) {
 		return false;
 	}
 	result.days = LossyNumericCast<int32_t>(d);

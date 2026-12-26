@@ -67,17 +67,17 @@ void CheckParsedConstant(std::string_view sql, const Value& value) {
 }
 
 TEST(LiteralConversionTest, ExpressionsPreserveVariantPayloadsAndSignedZero) {
-  duckdb::Connection connection{tests::Database()};
+  duckdb::Connection connection;
   // IEEE division makes the two signs of zero yield opposite infinities.
   const auto result = connection.Query("SET ieee_floating_point_ops = true");
   ASSERT_FALSE(result->HasError()) << result->GetError();
-  connection.BeginTransaction();
-  absl::Cleanup rollback = [&] { connection.Rollback(); };
 
   // Client results convert VARIANT to JSON, losing the original payload types.
   auto& context = *connection.context;
   Parser parser{context};
   const auto evaluate = [&](std::string_view sql) {
+    tests::BeginStatement(context);
+    absl::Cleanup rollback = [&] { connection.Rollback(); };
     auto expression = parser.ParseSingleExpression(sql);
     auto binder = duckdb::Binder::CreateBinder(context);
     duckdb::ConstantBinder constants{*binder, context, "test"};

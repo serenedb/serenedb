@@ -12,10 +12,10 @@
 #include "iresearch/common/optional_ptr.hpp"
 
 namespace duckdb {
+
 class ClientContext;
 class Executor;
 class Task;
-class DatabaseInstance;
 struct ProducerToken;
 
 enum class TaskExecutionMode : uint8_t { PROCESS_ALL, PROCESS_PARTIAL };
@@ -25,8 +25,7 @@ enum class TaskExecutionResult : uint8_t { TASK_FINISHED, TASK_NOT_FINISHED, TAS
 //! Generic parallel task
 class Task : public std::enable_shared_from_this<Task> {
 public:
-	virtual ~Task() {
-	}
+	virtual ~Task() = default;
 
 public:
 	//! Execute the task in the specified execution mode

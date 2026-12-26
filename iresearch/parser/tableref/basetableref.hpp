@@ -1,65 +1,67 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/parser/tableref/basetableref.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/main/table_description.hpp"
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <utility>
+
+#include "iresearch/parser/qualified_name.hpp"
+#include "iresearch/parser/reference.hpp"
 #include "iresearch/parser/tableref.hpp"
 #include "iresearch/parser/tableref/at_clause.hpp"
-#include "iresearch/parser/qualified_name.hpp"
 
 namespace duckdb {
 
-//! Represents a TableReference to a base table in a catalog and schema.
-class BaseTableRef : public TableRef {
-public:
-	static constexpr const TableReferenceType TYPE = TableReferenceType::BASE_TABLE;
+class BaseTableRef final : public TableRef {
+ public:
+  static constexpr auto TYPE = TableReferenceType::BASE_TABLE;
 
-public:
-	BaseTableRef() : TableRef(TableReferenceType::BASE_TABLE) {
-	}
-	explicit BaseTableRef(const TableDescription &description)
-	    : TableRef(TableReferenceType::BASE_TABLE), qualified_name(description.qualified_name) {
-	}
+  BaseTableRef() : TableRef{TYPE} {}
+  explicit BaseTableRef(QualifiedName name)
+    : TableRef{TYPE}, qualified_name{std::move(name)} {}
 
-	//! The timestamp/version at which to read this table entry (if any)
-	std::unique_ptr<AtClause> at_clause;
+  const QualifiedName& GetQualifiedName() const noexcept {
+    return qualified_name;
+  }
+  QualifiedName& GetQualifiedNameMutable() noexcept { return qualified_name; }
+  void SetQualifiedName(QualifiedName name) {
+    qualified_name = std::move(name);
+  }
+  const Identifier& Table() const noexcept { return qualified_name.name; }
 
-public:
-	const QualifiedName &GetQualifiedName() const {
-		return qualified_name;
-	}
-	QualifiedName &GetQualifiedNameMutable() {
-		return qualified_name;
-	}
-	void SetQualifiedName(QualifiedName name) {
-		qualified_name = std::move(name);
-	}
-	void SetQualifiedName(Identifier catalog, Identifier schema, Identifier name) {
-		qualified_name = QualifiedName(std::move(catalog), std::move(schema), std::move(name));
-	}
-	const Identifier &Table() const {
-		return qualified_name.Name();
-	}
-	void SetTable(Identifier table) {
-		qualified_name = qualified_name.WithName(std::move(table));
-	}
+  std::string ToString() const final;
+  bool Equals(const TableRef& other) const final;
+  std::unique_ptr<TableRef> Copy() final;
+  void Serialize(Serializer& serializer) const final;
+  static std::unique_ptr<TableRef> Deserialize(Deserializer& deserializer);
 
-public:
-	std::string ToString() const override;
-	bool Equals(const TableRef &other_p) const override;
-	std::unique_ptr<TableRef> Copy() override;
-	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<TableRef> Deserialize(Deserializer &source);
+  Reference reference;
+  SeenRelation seen;
+  uint32_t in_text = 0;
+  std::unique_ptr<AtClause> at_clause;
 
-private:
-	//! Qualified name of the base table (catalog.schema.table).
-	QualifiedName qualified_name;
+ private:
+  QualifiedName qualified_name;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

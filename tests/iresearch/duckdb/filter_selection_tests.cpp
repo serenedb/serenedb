@@ -28,7 +28,6 @@
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/formats/column/filter_selection.hpp>
 #include <iresearch/main/connection.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/planner/expression/bound_comparison_expression.hpp>
 #include <iresearch/planner/expression/bound_conjunction_expression.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
@@ -43,7 +42,6 @@
 #include <utility>
 #include <vector>
 
-#include "test_resources.hpp"
 #include "tests_shared.hpp"
 
 namespace {
@@ -64,8 +62,7 @@ constexpr idx_t kCounts[]{STANDARD_VECTOR_SIZE, 1000};
 
 class FilterSelectionTest : public ::testing::Test {
  protected:
-  duckdb::DuckDB _db = tests::NewInstance();
-  duckdb::Connection _connection{_db};
+  duckdb::Connection _connection;
   duckdb::ClientContext& _context = *_connection.context;
 };
 

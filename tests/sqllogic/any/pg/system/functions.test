@@ -41,16 +41,6 @@ current_schemas
 {pg_catalog,public,some_schema}
 
 
-# search_path_canonical() exposes the catalog-qualified form
-onlyif serenedb
-query
-SELECT (search_path_canonical() = current_database() || '.public, ' || current_database() || '.some_schema')::text AS r;
-----
-r
-true
-
-
-# SHOW search_path strips catalog prefix and only shows current-DB entries
 query
 SHOW search_path;
 ----
@@ -112,7 +102,7 @@ current_schemas
 {pg_catalog}
 
 
-# Multiple bare names in SET (PG list syntax — comma + optional whitespace)
+# Multiple bare names in SET (PG list syntax -- comma + optional whitespace)
 statement ok
 SET search_path TO public,some_schema;
 
@@ -135,7 +125,7 @@ search_path
 "public,some_schema"
 
 
-# Single double-quoted identifier with a comma — one atomic entry.
+# Single double-quoted identifier with a comma -- one atomic entry.
 statement ok
 SET search_path TO "a,b";
 
@@ -147,15 +137,7 @@ search_path
 "a,b"
 
 
-onlyif serenedb
-query
-SELECT (search_path_canonical() = current_database() || '."a,b"')::text AS r;
-----
-r
-true
-
-
-# Multi-arg of quoted identifiers, each with a comma — two atomic entries.
+# Multi-arg of quoted identifiers, each with a comma -- two atomic entries.
 statement ok
 SET search_path TO "a,b", "c,d";
 
@@ -167,15 +149,7 @@ search_path
 "a,b", "c,d"
 
 
-onlyif serenedb
-query
-SELECT (search_path_canonical() = current_database() || '."a,b", ' || current_database() || '."c,d"')::text AS r;
-----
-r
-true
-
-
-# Mix of quoted-with-comma and bare — three entries.
+# Mix of quoted-with-comma and bare -- three entries.
 statement ok
 SET search_path TO "a,b", z, "c,d";
 
@@ -185,14 +159,6 @@ SHOW search_path;
 ----
 search_path
 "a,b", z, "c,d"
-
-
-onlyif serenedb
-query
-SELECT (search_path_canonical() = current_database() || '."a,b", ' || current_database() || '.z, ' || current_database() || '."c,d"')::text AS r;
-----
-r
-true
 
 
 statement ok
@@ -218,14 +184,6 @@ current_schemas
 {}
 
 
-onlyif serenedb
-query
-SELECT (search_path_canonical() = '')::text AS r;
-----
-r
-true
-
-
 # SET ... TO DEFAULT maps to RESET, restoring the connection default.
 statement ok
 SET search_path TO DEFAULT;
@@ -236,15 +194,6 @@ SHOW search_path;
 ----
 search_path
 "$user", public
-
-
-onlyif serenedb
-query
-SELECT (search_path_canonical() LIKE current_database() || '.%, ' || current_database() || '.public'
-   AND search_path_canonical() NOT LIKE '%$user%')::text AS r;
-----
-r
-true
 
 
 # Single bare identifier with uppercase needs quoting on display.
@@ -259,18 +208,7 @@ search_path
 "A,b"
 
 
-onlyif serenedb
-query
-SELECT (search_path_canonical() = current_database() || '."A,b"')::text AS r;
-----
-r
-true
-
-
-# Catalog-qualified entries: SHOW strips the current DB prefix, so entries
-# qualified with the current DB show as bare schema names. These tests assume
-# the connection's current_database is `postgres` (the default in both PG
-# and our test harness).
+# An entry can name the database of its schema, and is shown as it was written.
 onlyif serenedb
 statement ok
 SET search_path TO postgres.public;
@@ -281,18 +219,10 @@ query
 SHOW search_path;
 ----
 search_path
-public
+postgres.public
 
 
-onlyif serenedb
-query
-SELECT (search_path_canonical() = current_database() || '.public')::text AS r;
-----
-r
-true
-
-
-# Catalog-qualified with a quoted schema containing a comma -> one entry.
+# A database and a quoted schema with a comma -> one entry.
 onlyif serenedb
 statement ok
 SET search_path TO postgres."a,b";
@@ -303,18 +233,9 @@ query
 SHOW search_path;
 ----
 search_path
-"a,b"
+postgres."a,b"
 
 
-onlyif serenedb
-query
-SELECT (search_path_canonical() = current_database() || '."a,b"')::text AS r;
-----
-r
-true
-
-
-# Two catalog-qualified quoted-comma entries -> two entries.
 onlyif serenedb
 statement ok
 SET search_path TO postgres."a,b", postgres."c,d";
@@ -325,18 +246,9 @@ query
 SHOW search_path;
 ----
 search_path
-"a,b", "c,d"
+postgres."a,b", postgres."c,d"
 
 
-onlyif serenedb
-query
-SELECT (search_path_canonical() = current_database() || '."a,b", ' || current_database() || '."c,d"')::text AS r;
-----
-r
-true
-
-
-# Mix: qualified-with-comma, bare, qualified -> three entries.
 onlyif serenedb
 statement ok
 SET search_path TO postgres."a,b", z, postgres.public;
@@ -347,15 +259,7 @@ query
 SHOW search_path;
 ----
 search_path
-"a,b", z, public
-
-
-onlyif serenedb
-query
-SELECT (search_path_canonical() = current_database() || '."a,b", ' || current_database() || '.z, ' || current_database() || '.public')::text AS r;
-----
-r
-true
+postgres."a,b", z, postgres.public
 
 
 # Mix of valid and invalid: only valid reported, but invalid kept in path
@@ -377,17 +281,7 @@ current_schemas
 {public}
 
 
-# search_path_canonical shows raw form including invalid entries
-onlyif serenedb
-query
-SELECT (search_path_canonical() = current_database() || '.bogus, ' || current_database() || '.public')::text AS r;
-----
-r
-true
-
-
-# Explicit catalog.schema with unknown catalog still errors (avoids
-# the lookup short-circuit bug for unqualified names)
+# A string is the name of one schema, also with a dot in it.
 statement ok
 SET search_path TO 'badcat.public';
 
@@ -401,7 +295,6 @@ SET search_path TO public,some_schema;
 # $user resolution in search_path
 # ----------------------------------------------------------------------
 
-# $user resolves to session user in search_path_canonical
 skipif postgres
 statement ok
 SET search_path TO "$user", public;
@@ -413,17 +306,6 @@ SHOW search_path;
 ----
 search_path
 "$user", public
-
-
-# search_path_canonical expands "$user" (no longer shows "$user" literal) and
-# ends with the public entry qualified by the current DB.
-skipif postgres
-query
-SELECT search_path_canonical() LIKE current_database() || '.%, ' || current_database() || '.public'
-   AND search_path_canonical() NOT LIKE '%$user%';
-----
-?column?
-t
 
 
 # current_schema falls through to public when no schema named after the user exists
@@ -477,21 +359,9 @@ query
 SHOW search_path;
 ----
 search_path
-"$user", public
+postgres."$user", public
 
 
-# Canonical expands $user for the postgres-qualified entry too; still no
-# "$user" literal in the resolved form, public remains current-DB qualified.
-skipif postgres
-query
-SELECT (search_path_canonical() LIKE current_database() || '.%, ' || current_database() || '.public'
-   AND search_path_canonical() NOT LIKE '%$user%')::text AS r;
-----
-r
-true
-
-
-# Explicit DB on both entries — SHOW strips current-DB prefix consistently.
 skipif postgres
 statement ok
 SET search_path TO postgres."$user", postgres.public;
@@ -502,7 +372,7 @@ query
 SHOW search_path;
 ----
 search_path
-"$user", public
+postgres."$user", postgres.public
 
 
 # Sole entry is DB-qualified $user.
@@ -516,16 +386,7 @@ query
 SHOW search_path;
 ----
 search_path
-"$user"
-
-
-skipif postgres
-query
-SELECT (search_path_canonical() LIKE current_database() || '.%'
-   AND search_path_canonical() NOT LIKE '%$user%')::text AS r;
-----
-r
-true
+postgres."$user"
 
 
 # Schema named after the session user (created under explicit DB) is

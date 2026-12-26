@@ -4,8 +4,6 @@
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
 
-#include "iresearch/common/likely.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/text_parse.hpp"
@@ -13,6 +11,7 @@
 
 #include "iresearch/common/types/null_value.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/function/cast/cast_statistics.hpp"
 #include "iresearch/function/cast/vector_cast_helpers.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/expression.hpp"
@@ -30,11 +29,9 @@ void CastParameters::InterruptCheck() const {
 	}
 }
 
-BindCastInfo::~BindCastInfo() {
-}
+BindCastInfo::~BindCastInfo() = default;
 
-BoundCastData::~BoundCastData() {
-}
+BoundCastData::~BoundCastData() = default;
 
 CastStatisticsInput::CastStatisticsInput(BoundCastInfo &bound_cast_p, const LogicalType &source_type_p,
                                          const LogicalType &target_type_p, const BaseStatistics &child_stats_p,
@@ -169,6 +166,14 @@ static bool NullTypeCast(Vector &source, Vector &result, idx_t count, CastParame
 	// cast a NULL to another type, just copy the properties and change the type
 	ConstantVector::SetNull(result, count_t(count));
 	return true;
+}
+
+BoundCastInfo DefaultCasts::Reinterpreting(BoundCastInfo cast) {
+	if (cast.IsNopCast()) {
+		cast.SetFunction(ReinterpretCast);
+		cast.SetStatisticsCallback(CastStatistics::Propagate);
+	}
+	return cast;
 }
 
 BoundCastInfo DefaultCasts::GetDefaultCastFunction(BindCastInput &input, const LogicalType &source,

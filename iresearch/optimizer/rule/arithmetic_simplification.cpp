@@ -14,8 +14,8 @@ ArithmeticSimplificationRule::ArithmeticSimplificationRule(ExpressionRewriter &r
 	op->matchers.push_back(std::make_unique<ConstantExpressionMatcher>());
 	op->matchers.push_back(std::make_unique<ExpressionMatcher>());
 	op->policy = SetMatcher::Policy::SOME;
-	static const case_insensitive_set_view_t arithmetic_functions {"+", "-", "*", "/", "//"};
-	op->function = std::make_unique<ManyFunctionMatcher>(&arithmetic_functions);
+	static constexpr std::string_view kArithmeticFunctions[] {"+", "-", "*", "/", "//"};
+	op->function = std::make_unique<ManyFunctionMatcher>(kArithmeticFunctions);
 	// and only with numeric results
 	op->type = std::make_unique<NumericTypeMatcher>();
 	op->matchers[0]->type = std::make_unique<NumericTypeMatcher>();

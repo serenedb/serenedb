@@ -14,7 +14,7 @@ CREATE DATABASE dfc;
 
 # --- row order: row-order neighbours share the 'cNNNNNNN<US>' prefix, all values unique ----------
 statement ok
-CREATE TABLE dfc.row_dup AS
+CREATE TABLE dfc.public.row_dup AS
   SELECT ord, CASE WHEN ord = 25000
                    THEN 'c'||lpad('0',7,'0')||chr(31)||substr(md5('0'),1,12)
                    ELSE 'c'||lpad((ord//8)::VARCHAR,7,'0')||chr(31)||substr(md5(ord::VARCHAR),1,12) END AS s
@@ -22,7 +22,7 @@ CREATE TABLE dfc.row_dup AS
 
 
 statement ok
-CREATE TABLE dfc.row_null AS
+CREATE TABLE dfc.public.row_null AS
   SELECT ord, CASE WHEN ord = 25000 THEN NULL
                    ELSE 'c'||lpad((ord//8)::VARCHAR,7,'0')||chr(31)||substr(md5(ord::VARCHAR),1,12) END AS s
   FROM range(25001) t(ord) ORDER BY ord;
@@ -30,7 +30,7 @@ CREATE TABLE dfc.row_null AS
 
 # the flip lands EARLY
 statement ok
-CREATE TABLE dfc.row_early_flip AS
+CREATE TABLE dfc.public.row_early_flip AS
   SELECT ord, CASE WHEN ord = 12000
                    THEN 'c'||lpad('0',7,'0')||chr(31)||substr(md5('0'),1,12)
                    ELSE 'c'||lpad((ord//8)::VARCHAR,7,'0')||chr(31)||substr(md5(ord::VARCHAR),1,12) END AS s
@@ -40,7 +40,7 @@ CREATE TABLE dfc.row_early_flip AS
 # --- sorted order: the prefix families exist only in sorted order --------------------------------
 # ord is shuffled by hash so consecutive rows land in different families
 statement ok
-CREATE TABLE dfc.sorted_dup AS
+CREATE TABLE dfc.public.sorted_dup AS
   SELECT ord, CASE WHEN ord = 25000
                    THEN 'c'||lpad('0',7,'0')||chr(31)||substr(md5('0'),1,12)
                    ELSE 'c'||lpad((ord%3000)::VARCHAR,7,'0')||chr(31)||substr(md5(ord::VARCHAR),1,12) END AS s
@@ -48,7 +48,7 @@ CREATE TABLE dfc.sorted_dup AS
 
 
 statement ok
-CREATE TABLE dfc.sorted_null AS
+CREATE TABLE dfc.public.sorted_null AS
   SELECT ord, CASE WHEN ord = 25000 THEN NULL
                    ELSE 'c'||lpad((ord%3000)::VARCHAR,7,'0')||chr(31)||substr(md5(ord::VARCHAR),1,12) END AS s
   FROM range(25001) t(ord) ORDER BY hash(ord);
@@ -59,11 +59,11 @@ CHECKPOINT dfc;
 
 
 query
-SELECT 'row_dup' AS shape, count(*) AS n, bool_and(s IS NOT DISTINCT FROM CASE WHEN ord = 25000 THEN 'c'||lpad('0',7,'0')||chr(31)||substr(md5('0'),1,12) ELSE 'c'||lpad((ord//8)::VARCHAR,7,'0')||chr(31)||substr(md5(ord::VARCHAR),1,12) END) AS rows_match FROM dfc.row_dup
-UNION ALL SELECT 'row_null', count(*), bool_and(s IS NOT DISTINCT FROM CASE WHEN ord = 25000 THEN NULL ELSE 'c'||lpad((ord//8)::VARCHAR,7,'0')||chr(31)||substr(md5(ord::VARCHAR),1,12) END) FROM dfc.row_null
-UNION ALL SELECT 'row_early_flip', count(*), bool_and(s IS NOT DISTINCT FROM CASE WHEN ord = 12000 THEN 'c'||lpad('0',7,'0')||chr(31)||substr(md5('0'),1,12) ELSE 'c'||lpad((ord//8)::VARCHAR,7,'0')||chr(31)||substr(md5(ord::VARCHAR),1,12) END) FROM dfc.row_early_flip
-UNION ALL SELECT 'sorted_dup', count(*), bool_and(s IS NOT DISTINCT FROM CASE WHEN ord = 25000 THEN 'c'||lpad('0',7,'0')||chr(31)||substr(md5('0'),1,12) ELSE 'c'||lpad((ord%3000)::VARCHAR,7,'0')||chr(31)||substr(md5(ord::VARCHAR),1,12) END) FROM dfc.sorted_dup
-UNION ALL SELECT 'sorted_null', count(*), bool_and(s IS NOT DISTINCT FROM CASE WHEN ord = 25000 THEN NULL ELSE 'c'||lpad((ord%3000)::VARCHAR,7,'0')||chr(31)||substr(md5(ord::VARCHAR),1,12) END) FROM dfc.sorted_null
+SELECT 'row_dup' AS shape, count(*) AS n, bool_and(s IS NOT DISTINCT FROM CASE WHEN ord = 25000 THEN 'c'||lpad('0',7,'0')||chr(31)||substr(md5('0'),1,12) ELSE 'c'||lpad((ord//8)::VARCHAR,7,'0')||chr(31)||substr(md5(ord::VARCHAR),1,12) END) AS rows_match FROM dfc.public.row_dup
+UNION ALL SELECT 'row_null', count(*), bool_and(s IS NOT DISTINCT FROM CASE WHEN ord = 25000 THEN NULL ELSE 'c'||lpad((ord//8)::VARCHAR,7,'0')||chr(31)||substr(md5(ord::VARCHAR),1,12) END) FROM dfc.public.row_null
+UNION ALL SELECT 'row_early_flip', count(*), bool_and(s IS NOT DISTINCT FROM CASE WHEN ord = 12000 THEN 'c'||lpad('0',7,'0')||chr(31)||substr(md5('0'),1,12) ELSE 'c'||lpad((ord//8)::VARCHAR,7,'0')||chr(31)||substr(md5(ord::VARCHAR),1,12) END) FROM dfc.public.row_early_flip
+UNION ALL SELECT 'sorted_dup', count(*), bool_and(s IS NOT DISTINCT FROM CASE WHEN ord = 25000 THEN 'c'||lpad('0',7,'0')||chr(31)||substr(md5('0'),1,12) ELSE 'c'||lpad((ord%3000)::VARCHAR,7,'0')||chr(31)||substr(md5(ord::VARCHAR),1,12) END) FROM dfc.public.sorted_dup
+UNION ALL SELECT 'sorted_null', count(*), bool_and(s IS NOT DISTINCT FROM CASE WHEN ord = 25000 THEN NULL ELSE 'c'||lpad((ord%3000)::VARCHAR,7,'0')||chr(31)||substr(md5(ord::VARCHAR),1,12) END) FROM dfc.public.sorted_null
 ORDER BY shape;
 ----
 shape	n	rows_match
@@ -76,8 +76,8 @@ sorted_null	25001	t
 
 # both shapes are stored with an fsst codec
 query
-SELECT (SELECT bool_and(compression IN ('DICT_FSST', 'FSST')) FROM pragma_storage_info('dfc.row_dup', include_segment_info=true) WHERE column_name='s' AND segment_type='VARCHAR') AS row_fsst,
-       (SELECT bool_and(compression IN ('DICT_FSST', 'FSST')) FROM pragma_storage_info('dfc.sorted_dup', include_segment_info=true) WHERE column_name='s' AND segment_type='VARCHAR') AS sorted_fsst;
+SELECT (SELECT bool_and(compression IN ('DICT_FSST', 'FSST')) FROM pragma_storage_info('dfc.public.row_dup', include_segment_info=true) WHERE column_name='s' AND segment_type='VARCHAR') AS row_fsst,
+       (SELECT bool_and(compression IN ('DICT_FSST', 'FSST')) FROM pragma_storage_info('dfc.public.sorted_dup', include_segment_info=true) WHERE column_name='s' AND segment_type='VARCHAR') AS sorted_fsst;
 ----
 row_fsst	sorted_fsst
 t	t
@@ -86,8 +86,8 @@ t	t
 # the duplicated value appears exactly twice and the NULL exactly once: a segment end that dropped
 # or double-counted rows shows up here even when the byte comparison passes
 query
-SELECT (SELECT count(*) FROM dfc.row_dup WHERE s = 'c'||lpad('0',7,'0')||chr(31)||substr(md5('0'),1,12)) AS row_dup_hits,
-       (SELECT count(*) FROM dfc.row_null WHERE s IS NULL) AS row_nulls;
+SELECT (SELECT count(*) FROM dfc.public.row_dup WHERE s = 'c'||lpad('0',7,'0')||chr(31)||substr(md5('0'),1,12)) AS row_dup_hits,
+       (SELECT count(*) FROM dfc.public.row_null WHERE s IS NULL) AS row_nulls;
 ----
 row_dup_hits	row_nulls
 2	1

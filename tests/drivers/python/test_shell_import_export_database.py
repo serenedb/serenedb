@@ -13,6 +13,8 @@ def test_profiling_json(shell, tmp_path):
         ShellTest(shell)
         .statement(".mode csv")
         .statement(".changes off")
+        .statement("CREATE DATABASE numbers;")
+        .statement("USE numbers;")
         .statement("CREATE TABLE integers(i INTEGER);")
         .statement("CREATE TABLE integers2(i INTEGER);")
         .statement("INSERT INTO integers SELECT * FROM range(100);")

@@ -13,14 +13,63 @@ SET max_execution_time=200
 
 # serened words a timeout as PostgreSQL's statement_timeout does
 statement error
-SELECT levenshtein(repeat('a', 300000), repeat('b', 300000))
+SELECT levenshtein(repeat('a', 1000000), repeat('b', 1000000))
 ----
 db error: ERROR: canceling statement due to statement timeout
 
 
 # as above
 statement error
-SELECT damerau_levenshtein(repeat('a', 16000), repeat('b', 16000))
+SELECT damerau_levenshtein(repeat('a', 1000000), repeat('b', 1000000))
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+# as above
+statement error
+SELECT levenshtein(repeat('д', 1000000), repeat('ж', 1000000))
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+# The same for every other distance that takes the product of the two lengths: other edits, costs, swaps with costs, a similarity and a condition
+statement error
+SELECT lcs_distance(repeat('a', 1000000), repeat('b', 1000000))
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+# as above
+statement error
+SELECT osa_distance(repeat('a', 1000000), repeat('b', 1000000))
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+# as above
+statement error
+SELECT edit_distance(repeat('a', 1000000), repeat('b', 1000000), ins_cost := 2)
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+# as above
+statement error
+SELECT edit_distance(repeat('a', 1000000), repeat('b', 1000000), sub_cost := 3, swap_cost := 2)
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+# as above
+statement error
+SELECT levenshtein_similarity(repeat('a', 1000000), repeat('b', 1000000))
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+# as above
+statement error
+SELECT count(*) FROM (SELECT repeat('a', 1000000 + i::INT) AS s FROM range(3) r(i)) t WHERE levenshtein(s, repeat('b', 1000000)) <= 900000
 ----
 db error: ERROR: canceling statement due to statement timeout
 
@@ -31,5 +80,65 @@ RESET max_execution_time
 statement ok
 SET memory_limit='256MB'
 
-statement error
+query
 SELECT damerau_levenshtein(repeat('a', 30000), repeat('b', 30000))
+----
+30000
+
+statement error
+SELECT damerau_levenshtein(repeat('a', 60000000), repeat('b', 60000000))
+----
+db error: ERROR: failed to allocate data of size <slt:ignore>
+
+
+statement error
+SELECT levenshtein(repeat('a', 60000000), repeat('b', 60000000))
+----
+db error: ERROR: failed to allocate data of size <slt:ignore>
+
+
+query
+SELECT lcs_distance(repeat('a', 30000), repeat('b', 30000)), osa_distance(repeat('a', 30000), repeat('b', 30000)), edit_distance(repeat('a', 3000), repeat('b', 3000), ins_cost := 2), edit_distance(repeat('a', 3000), repeat('b', 3000), sub_cost := 3, swap_cost := 2)
+----
+60000	30000	3000	6000
+
+statement error
+SELECT lcs_distance(repeat('a', 60000000), repeat('b', 60000000))
+----
+db error: ERROR: failed to allocate data of size <slt:ignore>
+
+
+statement error
+SELECT osa_distance(repeat('a', 60000000), repeat('b', 60000000))
+----
+db error: ERROR: failed to allocate data of size <slt:ignore>
+
+
+statement error
+SELECT edit_distance(repeat('a', 60000000), repeat('b', 60000000), ins_cost := 2)
+----
+db error: ERROR: failed to allocate data of size <slt:ignore>
+
+
+statement error
+SELECT edit_distance(repeat('a', 60000000), repeat('b', 60000000), sub_cost := 3, swap_cost := 2)
+----
+db error: ERROR: failed to allocate data of size <slt:ignore>
+
+
+statement error
+SELECT levenshtein_similarity(repeat('a', 60000000), repeat('b', 60000000))
+----
+db error: ERROR: failed to allocate data of size <slt:ignore>
+
+
+statement error
+SELECT jaro_similarity(repeat('a', 60000000), repeat('b', 60000000))
+----
+db error: ERROR: failed to allocate data of size <slt:ignore>
+
+
+statement error
+SELECT count(*) FROM (SELECT repeat('a', 60000000 + i::INT) AS s FROM range(1) r(i)) t WHERE levenshtein(s, repeat('b', 60000000)) <= 50000000
+----
+db error: ERROR: failed to allocate data of size <slt:ignore>

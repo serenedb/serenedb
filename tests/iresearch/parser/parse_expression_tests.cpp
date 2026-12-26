@@ -18,30 +18,26 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/common/exception/parser_exception.hpp>
 #include <iresearch/common/query_location.hpp>
 #include <iresearch/main/connection.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
 #include <iresearch/parser/expression/function_expression.hpp>
 #include <iresearch/parser/parser.hpp>
+#include <iresearch/utils/pg/sql_exception.hpp>
 #include <string_view>
 #include <type_traits>
 
-#include "test_resources.hpp"
 #include "tests_shared.hpp"
 
 namespace {
 
 using duckdb::ColumnRefExpression;
 using duckdb::FunctionExpression;
-using duckdb::IdentifierCaseMode;
 using duckdb::Parser;
 using duckdb::ParserOptions;
 using duckdb::QueryLocation;
 
 static_assert(!std::is_default_constructible_v<Parser>);
-static_assert(!std::is_default_constructible_v<ParserOptions>);
 
 TEST(ParseExpressionTest, QueryLocationConversionsAndMerge) {
   EXPECT_FALSE(QueryLocation{}.IsValid());
@@ -92,7 +88,7 @@ TEST(ParseExpressionTest, RejectsQueryClauses) {
         "first(x) AS x QUALIFY x", "first(x) AS x USING SAMPLE 1 ROWS",
         "first(x) AS x GROUP BY x", "first(x) AS x ORDER BY x", "x LIMIT 1"}) {
     SCOPED_TRACE(input);
-    EXPECT_THROW(parser.ParseExpressionList(input), duckdb::ParserException);
+    EXPECT_THROW(parser.ParseExpressionList(input), irs::SqlException);
   }
 }
 
@@ -104,17 +100,12 @@ std::string_view ColumnName(const duckdb::ParsedExpression& expression) {
 
 const duckdb::Identifier& FunctionName(
   const duckdb::ParsedExpression& expression) {
-  return expression.Cast<FunctionExpression>().GetQualifiedName().Name();
+  return expression.Cast<FunctionExpression>().GetQualifiedName().name;
 }
 
 TEST(ParseExpressionTest, ParserKeepsItsOriginalSettings) {
-  auto db = tests::NewInstance();
-  duckdb::Connection connection{db};
-  for (auto* sql : {"SET integer_division = true",
-                    "SET preserve_identifier_case = 'lowercase'"}) {
-    const auto result = connection.Query(sql);
-    ASSERT_FALSE(result->HasError()) << sql << " " << result->GetError();
-  }
+  duckdb::Connection connection;
+  connection.Query("SET integer_division = true")->ThrowIfError();
 
   // SereneDB always gives ~ PostgreSQL's partial-match semantics. SIMILAR TO
   // keeps the full-match check without DuckDB's regex_match_operator_semantics.
@@ -130,7 +121,7 @@ TEST(ParseExpressionTest, ParserKeepsItsOriginalSettings) {
 
   expressions = Parser::GetBuiltinParser().ParseExpressionList(kInput);
   ASSERT_EQ(expressions.size(), 4);
-  EXPECT_EQ(ColumnName(*expressions[0]), "MixedCase");
+  EXPECT_EQ(ColumnName(*expressions[0]), "mixedcase");
   EXPECT_EQ(FunctionName(*expressions[1]), "/");
   EXPECT_EQ(FunctionName(*expressions[2]), "regexp_matches");
   EXPECT_EQ(FunctionName(*expressions[3]), "regexp_full_match");
@@ -143,21 +134,14 @@ TEST(ParseExpressionTest, ParserKeepsItsOriginalSettings) {
   expressions = Parser(*connection.context).ParseExpressionList("3 / 2");
   ASSERT_EQ(expressions.size(), 1);
   EXPECT_EQ(FunctionName(*expressions.front()), "/");
-
-  expressions = Parser(*connection.context, IdentifierCaseMode::PRESERVE_CASE)
-                  .ParseExpressionList("MixedCase");
-  ASSERT_EQ(expressions.size(), 1);
-  EXPECT_EQ(ColumnName(*expressions.front()), "MixedCase");
 }
 
 TEST(ParseExpressionTest, CustomStandaloneOptions) {
-  auto options = ParserOptions::Builtin();
-  options.integer_division = true;
-  options.identifier_case_mode = IdentifierCaseMode::UPPERCASE;
+  const ParserOptions options{.integer_division = true};
   const auto expressions =
     Parser(options).ParseExpressionList("MixedCase, 3 / 2");
   ASSERT_EQ(expressions.size(), 2);
-  EXPECT_EQ(ColumnName(*expressions[0]), "MIXEDCASE");
+  EXPECT_EQ(ColumnName(*expressions[0]), "mixedcase");
   EXPECT_EQ(FunctionName(*expressions[1]), "//");
 }
 

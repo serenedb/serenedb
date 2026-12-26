@@ -30,6 +30,12 @@ ICUDateFunc::BindData::BindData(ClientContext &context) : cal_setting("gregorian
 	InitCalendar();
 }
 
+std::unique_ptr<ICUDateFunc::BindData> ICUDateFunc::BindData::Gregorian(ClientContext &context) {
+	std::string tz_setting;
+	context.TryGetCurrentSetting("TimeZone", tz_setting);
+	return std::make_unique<BindData>(tz_setting, "gregorian");
+}
+
 void ICUDateFunc::BindData::InitCalendar() {
 	//	Postgres always assumes times are given in the proleptic Gregorian calendar,
 	//	which is what our Gregorian calendar implements.
@@ -59,6 +65,10 @@ std::unique_ptr<FunctionData> ICUDateFunc::BindData::Copy() const {
 
 std::unique_ptr<FunctionData> ICUDateFunc::Bind(BindScalarFunctionInput &input) {
 	return std::make_unique<BindData>(input.GetClientContext());
+}
+
+std::unique_ptr<FunctionData> ICUDateFunc::BindGregorian(BindScalarFunctionInput &input) {
+	return BindData::Gregorian(input.GetClientContext());
 }
 
 const ICUDateFunc::CalendarCacheState::CacheEntry &ICUDateFunc::CalendarCacheState::GetEntry(const string_t &tz_id) {

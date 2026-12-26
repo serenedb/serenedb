@@ -245,7 +245,7 @@ struct ICUFromNaiveTimestamp : public ICUDateFunc {
 
 	template <typename SRC>
 	static BoundCastInfo BindCastFromNaiveType(BindCastInput &input, const LogicalType &target) {
-		auto cast_data = std::make_unique<CastData>(std::make_unique<BindData>(*input.context));
+		auto cast_data = std::make_unique<CastData>(BindData::Gregorian(*input.context));
 		switch (target.id()) {
 		case LogicalTypeId::TIMESTAMP_TZ:
 			return BoundCastInfo(CastFromNaive<SRC, timestamp_tz_t>, std::move(cast_data));
@@ -452,7 +452,7 @@ struct ICUToNaiveTimestamp : public ICUDateFunc {
 			                      magic_enum::enum_name(target.id()));
 		}
 
-		auto cast_data = std::make_unique<CastData>(std::make_unique<BindData>(*input.context));
+		auto cast_data = std::make_unique<CastData>(BindData::Gregorian(*input.context));
 
 		switch (source.id()) {
 		case LogicalTypeId::TIMESTAMP_TZ:
@@ -540,7 +540,7 @@ struct ICULocalTimestampFunc : public ICUDateFunc {
 
 	static void AddFunction(const Identifier &name, BuiltinFunctions &loader) {
 		ScalarFunctionSet set {name};
-		set.AddFunction(WithinQuery(ScalarFunction({}, LogicalType::TIMESTAMP, Execute, Bind)));
+		set.AddFunction(WithinQuery(ScalarFunction({}, LogicalType::TIMESTAMP, Execute, BindGregorian)));
 		loader.AddFunction(set);
 	}
 };
@@ -557,7 +557,7 @@ struct ICULocalTimeFunc : public ICUDateFunc {
 	static void AddFunction(const Identifier &name, BuiltinFunctions &loader) {
 		ScalarFunctionSet set {name};
 		set.AddFunction(
-		    ICULocalTimestampFunc::WithinQuery(ScalarFunction({}, LogicalType::TIME, Execute, Bind)));
+		    ICULocalTimestampFunc::WithinQuery(ScalarFunction({}, LogicalType::TIME, Execute, BindGregorian)));
 		loader.AddFunction(set);
 	}
 };
@@ -664,7 +664,7 @@ BoundCastInfo ICUToTimeTZ::BindCastToTimeTZ(BindCastInput &input, const LogicalT
 		throw InternalException("Missing context for TIMESTAMPTZ to TIMETZ cast.");
 	}
 
-	auto cast_data = std::make_unique<CastData>(std::make_unique<BindData>(*input.context));
+	auto cast_data = std::make_unique<CastData>(BindData::Gregorian(*input.context));
 
 	if (source.id() == LogicalTypeId::TIMESTAMP_TZ_NS) {
 		return BoundCastInfo(CastToTimeTZNs, std::move(cast_data));
@@ -737,7 +737,7 @@ BoundCastInfo ICUToTimeTZ::BindCastFromTime(BindCastInput &input, const LogicalT
 		throw InternalException("Missing context for TIME to TIMETZ cast.");
 	}
 
-	auto cast_data = std::make_unique<CastData>(std::make_unique<BindData>(*input.context));
+	auto cast_data = std::make_unique<CastData>(BindData::Gregorian(*input.context));
 
 	switch (source.id()) {
 	case LogicalTypeId::TIME:
@@ -785,8 +785,7 @@ struct ICUTimeZoneFunc : public ICUDateFunc {
 				throw InternalException("ICUTimeZone called with constant NULL tz");
 			}
 			auto calendar = cache.GetCalendar(*ConstantVector::GetData<string_t>(tz_vec));
-			const auto lut =
-			    std::string_view(calendar->GetType()) == "gregorian" ? ZoneLUT::Get(calendar->GetTimeZone()) : nullptr;
+			const auto lut = ZoneLUT::Get(calendar->GetTimeZone());
 			UnaryExecutor::Execute<SRC, DST>(ts_vec, result, [&](SRC ts) {
 				DST converted;
 				if (lut && ICUZoneCasts::Try(*lut, ts, converted)) {
@@ -807,19 +806,19 @@ struct ICUTimeZoneFunc : public ICUDateFunc {
 
 	static std::unique_ptr<FunctionData> BindDate(BindScalarFunctionInput &input) {
 		input.GetBoundFunction().GetArguments()[1] = LogicalType::TIMESTAMP_TZ;
-		return Bind(input);
+		return BindGregorian(input);
 	}
 
 	static void AddFunction(const Identifier &name, BuiltinFunctions &loader) {
 		ScalarFunctionSet set {name};
 		ScalarFunction ts_fun({}, LogicalType::TIMESTAMP_TZ,
-		                      Execute<ICUFromNaiveTimestamp, timestamp_t, timestamp_tz_t>, Bind);
+		                      Execute<ICUFromNaiveTimestamp, timestamp_t, timestamp_tz_t>, BindGregorian);
 		ts_fun.GetSignature()
 		    .AddParameter("timezone", LogicalType::VARCHAR)
 		    .AddParameter("timestamp", LogicalType::TIMESTAMP);
 		set.AddFunction(ts_fun);
 		ScalarFunction tstz_fun({}, LogicalType::TIMESTAMP, Execute<ICUToNaiveTimestamp, timestamp_tz_t, timestamp_t>,
-		                        Bind);
+		                        BindGregorian);
 		tstz_fun.GetSignature()
 		    .AddParameter("timezone", LogicalType::VARCHAR)
 		    .AddParameter("timestamp", LogicalType::TIMESTAMP_TZ);
@@ -832,21 +831,21 @@ struct ICUTimeZoneFunc : public ICUDateFunc {
 		    .AddParameter("timestamp", LogicalType::DATE);
 		set.AddFunction(date_fun);
 
-		ScalarFunction timetz_fun({}, LogicalType::TIME_TZ, Execute<ICUToTimeTZ, dtime_tz_t, dtime_tz_t>, Bind);
+		ScalarFunction timetz_fun({}, LogicalType::TIME_TZ, Execute<ICUToTimeTZ, dtime_tz_t, dtime_tz_t>, BindGregorian);
 		timetz_fun.GetSignature()
 		    .AddParameter("timezone", LogicalType::VARCHAR)
 		    .AddParameter("timestamp", LogicalType::TIME_TZ);
 		set.AddFunction(timetz_fun);
 
 		ScalarFunction timens_fun({}, LogicalType::TIMESTAMP_TZ_NS,
-		                          Execute<ICUFromNaiveTimestamp, timestamp_ns_t, timestamp_tz_ns_t>, Bind);
+		                          Execute<ICUFromNaiveTimestamp, timestamp_ns_t, timestamp_tz_ns_t>, BindGregorian);
 		timens_fun.GetSignature()
 		    .AddParameter("timezone", LogicalType::VARCHAR)
 		    .AddParameter("timestamp", LogicalType::TIMESTAMP_NS);
 		set.AddFunction(timens_fun);
 
 		ScalarFunction timetzns_fun({}, LogicalType::TIMESTAMP_NS,
-		                            Execute<ICUToNaiveTimestamp, timestamp_tz_ns_t, timestamp_ns_t>, Bind);
+		                            Execute<ICUToNaiveTimestamp, timestamp_tz_ns_t, timestamp_ns_t>, BindGregorian);
 		timetzns_fun.GetSignature()
 		    .AddParameter("timezone", LogicalType::VARCHAR)
 		    .AddParameter("timestamp", LogicalType::TIMESTAMP_TZ_NS);

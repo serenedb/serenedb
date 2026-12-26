@@ -39,8 +39,7 @@ date_t ICUMakeDate::Operation(Calendar *calendar, timestamp_tz_t instant) {
 }
 
 date_t ICUMakeDate::ToDate(ClientContext &context, timestamp_tz_t instant) {
-	ICUDateFunc::BindData data(context);
-	return Operation(data.calendar.get(), instant);
+	return Operation(BindData::Gregorian(context)->calendar.get(), instant);
 }
 
 bool ICUMakeDate::CastToDate(Vector &source, Vector &result, idx_t count, CastParameters &parameters) {
@@ -86,7 +85,7 @@ static std::unique_ptr<ICUDateFunc::CastData> BindCastToDateData(BindCastInput &
 		throw BinderException("Casting from TIMESTAMP WITH TIME ZONE to DATE without an explicit time zone "
 		                      "has been disabled  - use \"AT TIME ZONE ...\"");
 	}
-	return std::make_unique<ICUDateFunc::CastData>(std::make_unique<ICUDateFunc::BindData>(*input.context));
+	return std::make_unique<ICUDateFunc::CastData>(ICUDateFunc::BindData::Gregorian(*input.context));
 }
 
 BoundCastInfo ICUMakeDate::BindCastToDate(BindCastInput &input, const LogicalType &source, const LogicalType &target) {

@@ -1,0 +1,50 @@
+control substitution on
+
+# A prepared call of a function is planned once, also when the choice between overloads
+# gives its parameter a type.
+
+statement ok
+CREATE FUNCTION pck_one(x int) RETURNS int LANGUAGE sql AS 'SELECT x + 1';
+
+statement ok
+CREATE FUNCTION pck_twice(x int) RETURNS int LANGUAGE sql AS 'SELECT x + x';
+
+statement ok
+CREATE FUNCTION pck_two(int) RETURNS text LANGUAGE sql AS 'SELECT pg_typeof($1)::text';
+
+statement ok
+CREATE FUNCTION pck_two(text) RETURNS text LANGUAGE sql AS 'SELECT pg_typeof($1)::text';
+
+statement ok
+CREATE FUNCTION pck_rows(x int) RETURNS SETOF int LANGUAGE sql AS 'SELECT x';
+
+statement ok
+CREATE MACRO pck_macro(x) AS x + 1;
+
+foreach call pck_one($1) pck_twice($1) pck_one(pck_one($1)) pck_two($1) pck_macro($1::int) pck_rows($1)
+
+statement ok
+PREPARE pck AS SELECT * FROM (SELECT ${call}) t;
+
+statement ok
+EXECUTE pck(1);
+
+statement ok
+EXECUTE pck(2);
+
+query
+SELECT generic_plans, custom_plans FROM pg_prepared_statements WHERE name = 'pck';
+----
+generic_plans	custom_plans
+2	0
+
+statement ok
+DEALLOCATE pck;
+
+endloop
+
+statement ok
+DROP FUNCTION pck_one, pck_twice, pck_two(int), pck_two(text), pck_rows;
+
+statement ok
+DROP MACRO pck_macro;

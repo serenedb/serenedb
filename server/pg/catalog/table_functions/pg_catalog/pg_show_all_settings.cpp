@@ -29,7 +29,7 @@
 #include <string_view>
 #include <vector>
 
-#include "pg/catalog/tables/tables.h"
+#include "pg/catalog/tables/tables.hpp"
 
 namespace sdb::pg {
 namespace {

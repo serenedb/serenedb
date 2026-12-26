@@ -1,0 +1,65 @@
+statement ok
+CREATE TYPE fec_mood AS ENUM ('sad', 'ok', 'happy');
+
+statement ok
+CREATE TYPE fec_short AS ENUM ('happy', 'sad');
+
+statement ok
+CREATE TYPE fec_long AS ENUM ('happy', 'ok', 'sad');
+
+statement ok
+CREATE TABLE fec AS SELECT * FROM (VALUES (1, 'sad'::fec_mood, ['sad'::fec_mood]), (2, 'ok', ['ok'::fec_mood]), (3, 'happy', ['happy'::fec_mood])) v(id, x, l);
+
+statement error value ok can't be cast to the destination type fec_short
+SELECT x::fec_short FROM fec;
+
+query
+SELECT id FROM fec WHERE x::fec_short = 'sad';
+----
+id
+1
+
+query
+SELECT id FROM fec WHERE x::fec_short <> 'sad' ORDER BY id;
+----
+id
+2
+3
+
+query
+SELECT id FROM fec WHERE x::fec_short IN ('sad', 'happy') ORDER BY id;
+----
+id
+1
+3
+
+query
+SELECT id FROM fec WHERE l::fec_short[] = ['sad']::fec_short[];
+----
+id
+1
+
+query
+SELECT id FROM fec WHERE TRY_CAST(x AS fec_short) <> 'sad' ORDER BY id;
+----
+id
+3
+
+query
+SELECT id FROM fec WHERE x::fec_long < 'sad'::fec_long ORDER BY id;
+----
+id
+2
+3
+
+statement ok
+DROP TABLE fec;
+
+statement ok
+DROP TYPE fec_long;
+
+statement ok
+DROP TYPE fec_short;
+
+statement ok
+DROP TYPE fec_mood;

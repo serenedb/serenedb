@@ -1,0 +1,70 @@
+show-column-names false
+
+statement ok
+CREATE TABLE frc (id INT, t TIME, tn TIME_NS);
+
+statement ok
+INSERT INTO frc VALUES (1, '12:00:00', '12:00:00.0000002'), (2, '02:00:00', '12:00:00.0000008'), (3, '12:00:00.000001', '12:00:00.000001');
+
+query
+SELECT id, tn::TIME FROM frc ORDER BY id;
+----
+1	12:00:00
+2	12:00:00.000001
+3	12:00:00.000001
+
+query
+SELECT id FROM frc WHERE tn::TIME = '12:00:00.000001' ORDER BY id;
+----
+2
+3
+
+query
+SELECT id FROM frc WHERE tn::TIME IN ('12:00', '13:00') ORDER BY id;
+----
+1
+
+query
+SELECT id FROM frc WHERE t::TIME_NS > '12:00:00.0000005'::TIME_NS ORDER BY id;
+----
+3
+
+query
+SELECT id FROM frc WHERE t::TIME_NS <= '12:00:00.0000005'::TIME_NS ORDER BY id;
+----
+1
+2
+
+statement ok
+CREATE TABLE frc_far (id INT, d DATE);
+
+statement ok
+INSERT INTO frc_far VALUES (1, '2024-01-01'), (2, '5000-01-01');
+
+query
+SELECT id FROM frc_far WHERE TRY_CAST(d AS TIMESTAMP_NS) >= '2024-01-01'::TIMESTAMP_NS ORDER BY id;
+----
+1
+
+query
+SELECT id FROM frc_far WHERE d::TIMESTAMP >= '2024-01-01'::TIMESTAMP ORDER BY id;
+----
+1
+2
+
+statement error Could not convert Timestamp to higher precision
+SELECT '5000-01-01'::TIMESTAMP_S::TIMESTAMPTZ_NS;
+
+statement error Could not convert Timestamp to higher precision
+SELECT '5000-01-01'::TIMESTAMP_MS::TIMESTAMPTZ_NS;
+
+query
+SELECT TRY_CAST('5000-01-01'::TIMESTAMP_S AS TIMESTAMPTZ_NS), TRY_CAST('5000-01-01'::TIMESTAMP_MS AS TIMESTAMPTZ_NS);
+----
+NULL	NULL
+
+statement ok
+DROP TABLE frc_far;
+
+statement ok
+DROP TABLE frc;

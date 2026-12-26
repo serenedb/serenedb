@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "iresearch/common/bignum.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/type_util.hpp"
@@ -20,10 +21,7 @@ namespace duckdb {
 
 struct ConvertToString {
   template<typename SRC>
-  static inline std::string Operation(SRC input) {
-    throw InternalException("Unrecognized type for ConvertToString %s",
-                            GetTypeId<SRC>());
-  }
+  static std::string Operation(SRC input) = delete;
 };
 
 template<>
@@ -59,6 +57,14 @@ std::string ConvertToString::Operation(date_t input);
 template<>
 std::string ConvertToString::Operation(dtime_t input);
 template<>
+std::string ConvertToString::Operation(dtime_ns_t input);
+template<>
+std::string ConvertToString::Operation(dtime_tz_t input);
+template<>
+std::string ConvertToString::Operation(timestamp_sec_t input);
+template<>
+std::string ConvertToString::Operation(timestamp_ms_t input);
+template<>
 std::string ConvertToString::Operation(timestamp_t input);
 template<>
 std::string ConvertToString::Operation(timestamp_ns_t input);
@@ -68,5 +74,7 @@ template<>
 std::string ConvertToString::Operation(timestamp_tz_ns_t input);
 template<>
 std::string ConvertToString::Operation(string_t input);
+template<>
+std::string ConvertToString::Operation(bignum_t input);
 
 }  // namespace duckdb

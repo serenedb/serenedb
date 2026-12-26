@@ -11,6 +11,7 @@
 
 #include "iresearch/function/cast/cast_statistics.hpp"
 
+#include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/storage/statistics/array_stats.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/list_stats.hpp"
@@ -47,109 +48,14 @@ static std::unique_ptr<BaseStatistics> StatisticsOperationsNumericNumericCast(
   return result.ToUnique();
 }
 
-static bool IsPlainTimestamp(const LogicalTypeId id) {
-  switch (id) {
-    case LogicalTypeId::TIMESTAMP:
-    case LogicalTypeId::TIMESTAMP_SEC:
-    case LogicalTypeId::TIMESTAMP_MS:
-    case LogicalTypeId::TIMESTAMP_NS:
-      return true;
-    default:
-      return false;
-  }
-}
-
-static bool IsTzTimestamp(const LogicalTypeId id) {
-  return id == LogicalTypeId::TIMESTAMP_TZ ||
-         id == LogicalTypeId::TIMESTAMP_TZ_NS;
-}
-
 bool CastStatistics::CanPropagate(const LogicalType& source,
                                   const LogicalType& target) {
   if (source == target) {
     return true;
   }
-  if (source.id() == LogicalTypeId::ENUM ||
-      target.id() == LogicalTypeId::ENUM) {
-    return false;
-  }
-  // we can only propagate numeric -> numeric
-  switch (source.InternalType()) {
-    case PhysicalType::INT8:
-    case PhysicalType::INT16:
-    case PhysicalType::INT32:
-    case PhysicalType::INT64:
-    case PhysicalType::INT128:
-    case PhysicalType::UINT8:
-    case PhysicalType::UINT16:
-    case PhysicalType::UINT32:
-    case PhysicalType::UINT64:
-    case PhysicalType::UINT128:
-    case PhysicalType::FLOAT:
-    case PhysicalType::DOUBLE:
-      break;
-    default:
-      return false;
-  }
-  switch (target.InternalType()) {
-    case PhysicalType::INT8:
-    case PhysicalType::INT16:
-    case PhysicalType::INT32:
-    case PhysicalType::INT64:
-    case PhysicalType::INT128:
-    case PhysicalType::UINT8:
-    case PhysicalType::UINT16:
-    case PhysicalType::UINT32:
-    case PhysicalType::UINT64:
-    case PhysicalType::UINT128:
-    case PhysicalType::FLOAT:
-    case PhysicalType::DOUBLE:
-      break;
-    default:
-      return false;
-  }
-  // for time/timestamps/dates - there are various limitations on what we can
-  // propagate Downcasting timestamps to times is not a truncation operation
-  switch (target.id()) {
-    case LogicalTypeId::TIME:
-    case LogicalTypeId::TIME_NS: {
-      if (IsPlainTimestamp(source.id()) || IsTzTimestamp(source.id())) {
-        return false;
-      }
-      break;
-    }
-    case LogicalTypeId::TIMESTAMP:
-    case LogicalTypeId::TIMESTAMP_SEC:
-    case LogicalTypeId::TIMESTAMP_MS:
-    case LogicalTypeId::TIMESTAMP_NS: {
-      if (IsTzTimestamp(source.id())) {
-        return false;
-      }
-      break;
-    }
-    case LogicalTypeId::TIMESTAMP_TZ:
-    case LogicalTypeId::TIMESTAMP_TZ_NS: {
-      if (IsPlainTimestamp(source.id())) {
-        return false;
-      }
-      break;
-    }
-    case LogicalTypeId::TIME_TZ: {
-      // Casts to TIMETZ from TIME or TIMESTAMPTZ are session-TimeZone dependent
-      // (the ICU extension overrides them at execution time) but
-      // Value::DefaultTryCastAs uses the static, UTC-only operator, so
-      // propagated min/max would diverge from runtime values. See issue #22235.
-      if (source.id() == LogicalTypeId::TIME || IsPlainTimestamp(source.id()) ||
-          IsTzTimestamp(source.id())) {
-        return false;
-      }
-      break;
-    }
-    default:
-      break;
-  }
-  // we can propagate!
-  return true;
+  return TypeIsNumeric(source.InternalType()) &&
+         TypeIsNumeric(target.InternalType()) &&
+         BoundCastExpression::CastKeepsOrder(source, target);
 }
 
 static std::unique_ptr<BaseStatistics> StatisticsPropagateVariant(

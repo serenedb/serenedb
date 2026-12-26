@@ -90,38 +90,32 @@ class Bignum {
                                  string_t& out);
   //! ----------------------------------- Double Cast
   //! ----------------------------------- //
-  static bool BignumToDouble(const bignum_t& blob, double& result,
-                             bool& strict);
+  static bool BignumToDouble(const bignum_t& blob, double& result);
+  static bool BignumToMagnitude(const bignum_t& blob, uhugeint_t& magnitude,
+                                bool& is_negative);
   template<typename T>
-  static bool BignumToInt(const bignum_t& blob, T& result, bool& strict) {
-    auto data_byte_size = blob.data.GetSize() - BIGNUM_HEADER_SIZE;
-    auto data = blob.data.GetData();
-    bool is_negative = (data[0] & 0x80) == 0;
-
-    uhugeint_t abs_value = 0;
-    for (idx_t i = 0; i < data_byte_size; ++i) {
-      uint8_t byte = static_cast<uint8_t>(data[Bignum::BIGNUM_HEADER_SIZE + i]);
-      if (is_negative) {
-        byte = static_cast<uint8_t>(~byte);
-      }
-      abs_value = (abs_value << 8) | byte;
+  static bool BignumToInt(const bignum_t& blob, T& result) {
+    uhugeint_t magnitude;
+    bool is_negative;
+    if (!BignumToMagnitude(blob, magnitude, is_negative)) {
+      return false;
     }
-
-    if (is_negative) {
-      if (abs_value >
-          static_cast<uhugeint_t>(std::numeric_limits<T>::max()) + 1) {
-        ThrowIntRange(true);
+    const auto max = static_cast<uhugeint_t>(NumericLimits<T>::Maximum());
+    if (!is_negative || magnitude == 0) {
+      if (magnitude > max) {
+        return false;
       }
-      result = static_cast<T>(-static_cast<hugeint_t>(abs_value));
-    } else {
-      if (abs_value > static_cast<uhugeint_t>(std::numeric_limits<T>::max())) {
-        ThrowIntRange(false);
-      }
-      result = static_cast<T>(abs_value);
+      result = static_cast<T>(magnitude);
+      return true;
     }
+    if (!NumericLimits<T>::IsSigned() || magnitude > max + 1) {
+      return false;
+    }
+    result = magnitude > max
+               ? NumericLimits<T>::Minimum()
+               : static_cast<T>(-static_cast<hugeint_t>(magnitude));
     return true;
   }
-  [[noreturn, gnu::noinline]] static void ThrowIntRange(bool negative);
 };
 
 //! ----------------------------------- (u)Integral Cast
@@ -171,15 +165,15 @@ struct BignumCastToVarchar {
 
 struct BignumToDoubleCast {
   template<typename SRC, typename DST>
-  static inline bool Operation(SRC input, DST& result, bool strict = false) {
-    return Bignum::BignumToDouble(input, result, strict);
+  static bool Operation(SRC input, DST& result) {
+    return Bignum::BignumToDouble(input, result);
   }
 };
 
 struct BignumToIntCast {
   template<typename SRC, typename DST>
-  static inline bool Operation(SRC input, DST& result, bool strict = false) {
-    return Bignum::BignumToInt(input, result, strict);
+  static bool Operation(SRC input, DST& result) {
+    return Bignum::BignumToInt(input, result);
   }
 };
 

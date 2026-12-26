@@ -80,6 +80,14 @@ static std::string CastExceptionText(SRC input) {
     return CastStringExceptionText(ConvertToString::Operation<SRC>(input),
                                    magic_enum::enum_name(GetTypeId<DST>()));
   }
+  if constexpr (std::is_same_v<SRC, bignum_t> && std::is_same_v<DST, double>) {
+    return absl::StrCat("Could not convert bignum '",
+                        ConvertToString::Operation(input), "' to Double");
+  } else if constexpr (std::is_same_v<SRC, bignum_t>) {
+    return absl::StrCat("BIGNUM value ", ConvertToString::Operation(input),
+                        " is out of range for type ",
+                        magic_enum::enum_name(GetTypeId<DST>()));
+  }
   if (TypeIsNumber<SRC>() && TypeIsNumber<DST>()) {
     return absl::StrCat("Type ", magic_enum::enum_name(GetTypeId<SRC>()),
                         " with value ", ConvertToString::Operation<SRC>(input),

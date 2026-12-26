@@ -22,6 +22,7 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -173,7 +174,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalWindow& op) {
   std::vector<idx_t> degenerate_frames;
   std::vector<Columns> partitioned_columns;
   for (idx_t expr_idx = 0; expr_idx < op.expressions.size(); expr_idx++) {
-    auto& wexpr = op.expressions[expr_idx]->Cast<BoundWindowExpression>();
+    auto& wexpr = downCast<BoundWindowExpression>(*op.expressions[expr_idx]);
     Columns partition_columns;
     if (HasDegenerateFrame(context, wexpr)) {
       degenerate_frames.emplace_back(expr_idx);
@@ -242,7 +243,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalWindow& op) {
     for (const auto& expr_idx : remaining) {
       D_ASSERT(op.expressions[expr_idx]->GetExpressionClass() ==
                ExpressionClass::BOUND_WINDOW);
-      auto& wexpr = op.expressions[expr_idx]->Cast<BoundWindowExpression>();
+      auto& wexpr = downCast<BoundWindowExpression>(*op.expressions[expr_idx]);
 
       // Just record the first one (it defines the partition)
       if (over_idx == expr_idx) {
@@ -252,7 +253,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalWindow& op) {
 
       // If it is in a different partition, skip it
       const auto& over_expr =
-        op.expressions[over_idx]->Cast<BoundWindowExpression>();
+        downCast<BoundWindowExpression>(*op.expressions[over_idx]);
       if (!over_expr.PartitionsAreEquivalent(wexpr)) {
         unprocessed.emplace_back(expr_idx);
         continue;
@@ -265,7 +266,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalWindow& op) {
         for (idx_t i = 0; i < matching.size(); ++i) {
           const auto match_idx = matching[i];
           auto& match_expr =
-            op.expressions[match_idx]->Cast<BoundWindowExpression>();
+            downCast<BoundWindowExpression>(*op.expressions[match_idx]);
           if (wexpr.Equals(match_expr)) {
             projection_map[input_width + expr_idx] = output_pos + i;
             cse = true;
@@ -313,11 +314,10 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalWindow& op) {
 
     // Chain the new window operator on top of the plan
     if (i >= special_count) {
-      auto& window = Make<PhysicalWindow>(types, std::move(select_list),
-                                          op.estimated_cardinality)
-                       .Cast<PhysicalWindow>();
+      auto& window = downCast<PhysicalWindow>(Make<PhysicalWindow>(
+        types, std::move(select_list), op.estimated_cardinality));
       auto& wexpr =
-        window.select_list[window.order_idx]->Cast<BoundWindowExpression>();
+        downCast<BoundWindowExpression>(*window.select_list[window.order_idx]);
       const auto batches = OperatorPartitionInfo::BatchesInAnyOrder();
       if ((!wexpr.Partitions().empty() || !wexpr.OrderBy().empty()) &&
           TaskScheduler::QueryThreads(context) > 1 &&
@@ -365,7 +365,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalWindow& op) {
   const std::vector<LogicalType> input_types(
     op.types.begin(), op.types.begin() + NumericCast<int64_t>(input_width));
   for (const auto& expr_idx : degenerate_frames) {
-    auto& wexpr = op.expressions[expr_idx]->Cast<BoundWindowExpression>();
+    auto& wexpr = downCast<BoundWindowExpression>(*op.expressions[expr_idx]);
     select_list[input_width + expr_idx] =
       binder.BindScalarWindowFunction(wexpr, input_types);
   }

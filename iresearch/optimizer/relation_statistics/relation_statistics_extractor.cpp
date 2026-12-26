@@ -14,6 +14,7 @@
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/optimizer/relation_statistics/relation_statistics_helper.hpp"
 #include "iresearch/planner/operator/logical_cteref.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -52,7 +53,7 @@ optional_ptr<const RelationStats> RelationStatsExtractor::Extract(
 std::optional<RelationStats> RelationStatsExtractor::ExtractInternal(
   LogicalOperator& op) {
   if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
-    return ExtractCTERef(op.Cast<LogicalCTERef>());
+    return ExtractCTERef(downCast<LogicalCTERef>(op));
   }
   if (op.type == LogicalOperatorType::LOGICAL_EXPLAIN) {
     return RelationStatisticsHelper::ExtractExplainStats(op);

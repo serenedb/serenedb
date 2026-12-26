@@ -32,6 +32,7 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
 #include "iresearch/planner/subquery/recursive_dependent_join_planner.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -94,7 +95,7 @@ static void CollectPairDependentBindings(
   column_binding_set_t& left_references,
   column_binding_set_t& right_references) {
   if (expression.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-    auto& colref = expression.Cast<BoundColumnRefExpression>();
+    auto& colref = downCast<BoundColumnRefExpression>(expression);
     if (colref.Depth() == 0) {
       AddCurrentJoinBinding(colref.Binding(), left_bindings, right_bindings,
                             left_references, right_references);
@@ -102,7 +103,7 @@ static void CollectPairDependentBindings(
     return;
   }
   if (expression.GetExpressionClass() == ExpressionClass::BOUND_SUBQUERY) {
-    auto& subquery = expression.Cast<BoundSubqueryExpression>();
+    auto& subquery = downCast<BoundSubqueryExpression>(expression);
     for (auto& column : subquery.GetBinder()->correlated_columns) {
       if (column.depth == 1) {
         AddCurrentJoinBinding(column.binding, left_bindings, right_bindings,

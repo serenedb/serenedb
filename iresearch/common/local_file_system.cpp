@@ -48,6 +48,7 @@
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/posix.hpp"
 
 #ifndef _WIN32
@@ -580,7 +581,7 @@ std::unique_ptr<FileHandle> LocalFileSystem::OpenFile(
 }
 
 void LocalFileSystem::SetFilePointer(FileHandle& handle, idx_t location) {
-  int fd = handle.Cast<UnixFileHandle>().fd;
+  int fd = downCast<UnixFileHandle>(handle).fd;
   off_t offset = lseek(fd, UnsafeNumericCast<off_t>(location), SEEK_SET);
   if (offset == (off_t)-1) {
     throw IOException({{"errno", absl::StrCat(errno)}},
@@ -590,7 +591,7 @@ void LocalFileSystem::SetFilePointer(FileHandle& handle, idx_t location) {
 }
 
 idx_t LocalFileSystem::GetFilePointer(FileHandle& handle) {
-  int fd = handle.Cast<UnixFileHandle>().fd;
+  int fd = downCast<UnixFileHandle>(handle).fd;
   off_t position = lseek(fd, 0, SEEK_CUR);
   if (position == (off_t)-1) {
     throw IOException({{"errno", absl::StrCat(errno)}},
@@ -604,7 +605,7 @@ bool LocalFileSystem::TryReadWithoutWaiting(FileHandle& handle, void* buffer,
                                             idx_t nr_bytes, idx_t location) {
 #if defined(__linux__) && defined(RWF_NOWAIT)
   SDB_IF_FAILURE("slow_local_file_io") { return false; }
-  auto& unix_handle = handle.Cast<UnixFileHandle>();
+  auto& unix_handle = downCast<UnixFileHandle>(handle);
   const auto bytes_to_read = nr_bytes;
   const auto start = location;
   auto read_buffer = char_ptr_cast(buffer);
@@ -630,7 +631,7 @@ void LocalFileSystem::Read(FileHandle& handle, void* buffer, int64_t nr_bytes,
                            idx_t location) {
   DelayIfSlow();
   auto bytes_to_read = nr_bytes;
-  auto& unix_handle = handle.Cast<UnixFileHandle>();
+  auto& unix_handle = downCast<UnixFileHandle>(handle);
   int fd = unix_handle.fd;
   auto read_buffer = char_ptr_cast(buffer);
   while (nr_bytes > 0) {
@@ -661,7 +662,7 @@ void LocalFileSystem::ReadScattered(FileHandle& handle,
                                     std::span<const FileReadTarget> targets,
                                     idx_t location) {
   DelayIfSlow();
-  auto& unix_handle = handle.Cast<UnixFileHandle>();
+  auto& unix_handle = downCast<UnixFileHandle>(handle);
   iovec vectors[IOV_MAX];
   for (idx_t next = 0; next < targets.size();) {
     if (!targets[next].data || targets[next].size == 0) {
@@ -711,7 +712,7 @@ void LocalFileSystem::ReadScattered(FileHandle& handle,
 int64_t LocalFileSystem::Read(FileHandle& handle, void* buffer,
                               int64_t nr_bytes) {
   DelayIfSlow();
-  auto& unix_handle = handle.Cast<UnixFileHandle>();
+  auto& unix_handle = downCast<UnixFileHandle>(handle);
   int fd = unix_handle.fd;
   int64_t bytes_read = read(fd, buffer, UnsafeNumericCast<size_t>(nr_bytes));
   if (bytes_read == -1) {
@@ -729,7 +730,7 @@ int64_t LocalFileSystem::Read(FileHandle& handle, void* buffer,
 void LocalFileSystem::Write(FileHandle& handle, void* buffer, int64_t nr_bytes,
                             idx_t location) {
   DelayIfSlow();
-  auto& unix_handle = handle.Cast<UnixFileHandle>();
+  auto& unix_handle = downCast<UnixFileHandle>(handle);
   int fd = unix_handle.fd;
   auto write_buffer = char_ptr_cast(buffer);
 
@@ -762,7 +763,7 @@ void LocalFileSystem::Write(FileHandle& handle, void* buffer, int64_t nr_bytes,
 int64_t LocalFileSystem::Write(FileHandle& handle, void* buffer,
                                int64_t nr_bytes) {
   DelayIfSlow();
-  auto& unix_handle = handle.Cast<UnixFileHandle>();
+  auto& unix_handle = downCast<UnixFileHandle>(handle);
   int fd = unix_handle.fd;
 
   auto bytes_to_write = nr_bytes;
@@ -799,7 +800,7 @@ bool LocalFileSystem::Trim(FileHandle& handle, idx_t offset_bytes,
 #if __GLIBC__ < 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ < 18)
   // Nothing
 #else
-  int fd = handle.Cast<UnixFileHandle>().fd;
+  int fd = downCast<UnixFileHandle>(handle).fd;
   int res = fallocate(fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE,
                       UnsafeNumericCast<int64_t>(offset_bytes),
                       UnsafeNumericCast<int64_t>(length_bytes));
@@ -810,11 +811,11 @@ bool LocalFileSystem::Trim(FileHandle& handle, idx_t offset_bytes,
 }
 
 int64_t LocalFileSystem::GetFileSize(FileHandle& handle) {
-  return handle.Cast<UnixFileHandle>().Stats().file_size;
+  return downCast<UnixFileHandle>(handle).Stats().file_size;
 }
 
 timestamp_t LocalFileSystem::GetLastModifiedTime(FileHandle& handle) {
-  return handle.Cast<UnixFileHandle>().Stats().last_modification_time;
+  return downCast<UnixFileHandle>(handle).Stats().last_modification_time;
 }
 
 FileMetadata UnixFileHandle::Stats() {
@@ -829,11 +830,11 @@ FileType UnixFileHandle::Type() {
 }
 
 FileType LocalFileSystem::GetFileType(FileHandle& handle) {
-  return handle.Cast<UnixFileHandle>().Type();
+  return downCast<UnixFileHandle>(handle).Type();
 }
 
 FileMetadata LocalFileSystem::Stats(FileHandle& handle) {
-  auto file_metadata = handle.Cast<UnixFileHandle>().Stats();
+  auto file_metadata = downCast<UnixFileHandle>(handle).Stats();
   file_metadata.version_tag = VersionTagFromMetadata(file_metadata);
   return file_metadata;
 }
@@ -861,7 +862,7 @@ std::optional<FileMetadata> LocalFileSystem::GetStatsIfExists(
 }
 
 void LocalFileSystem::Truncate(FileHandle& handle, int64_t new_size) {
-  int fd = handle.Cast<UnixFileHandle>().fd;
+  int fd = downCast<UnixFileHandle>(handle).fd;
   if (ftruncate(fd, new_size) != 0) {
     throw IOException({{"errno", absl::StrCat(errno)}},
                       "Could not truncate file \"%s\": %s", handle.path,
@@ -1101,7 +1102,7 @@ bool LocalFileSystem::ListFilesExtended(
 }
 
 void LocalFileSystem::FileSync(FileHandle& handle) {
-  auto& unix_handle = handle.Cast<UnixFileHandle>();
+  auto& unix_handle = downCast<UnixFileHandle>(handle);
   auto fsync_mode = SyncMode();
   if (fsync_mode == FileSyncMode::NONE) {
     return;
@@ -1133,7 +1134,7 @@ void LocalFileSystem::FileSync(FileHandle& handle) {
 void LocalFileSystem::HintWriteback(FileHandle& handle, idx_t location,
                                     idx_t nr_bytes) {
 #ifdef __linux__
-  auto& unix_handle = handle.Cast<UnixFileHandle>();
+  auto& unix_handle = downCast<UnixFileHandle>(handle);
   if (SyncMode() == FileSyncMode::NONE) {
     return;
   }
@@ -1167,7 +1168,7 @@ void LocalFileSystem::SyncDirectory(const std::string& directory,
 FileSyncParallelism LocalFileSystem::SyncParallelism(FileHandle& handle) {
 #if defined(__linux__)
   struct statfs fs_info;
-  if (fstatfs(handle.Cast<UnixFileHandle>().fd, &fs_info) != 0) {
+  if (fstatfs(downCast<UnixFileHandle>(handle).fd, &fs_info) != 0) {
     return FileSyncParallelism::SERIAL;
   }
   static constexpr uint32_t NFS_MAGIC = 0x6969;
@@ -1205,7 +1206,7 @@ FileSyncParallelism LocalFileSystem::SyncParallelism(FileHandle& handle) {
   }
 #elif defined(__APPLE__)
   struct statfs fs_info;
-  if (fstatfs(handle.Cast<UnixFileHandle>().fd, &fs_info) != 0) {
+  if (fstatfs(downCast<UnixFileHandle>(handle).fd, &fs_info) != 0) {
     return FileSyncParallelism::SERIAL;
   }
   const std::string_view fs_name(fs_info.f_fstypename);
@@ -1851,7 +1852,7 @@ std::unique_ptr<FileHandle> LocalFileSystem::OpenFile(
 }
 
 void LocalFileSystem::SetFilePointer(FileHandle& handle, idx_t location) {
-  auto& whandle = handle.Cast<WindowsFileHandle>();
+  auto& whandle = downCast<WindowsFileHandle>(handle);
   whandle.position = location;
   LARGE_INTEGER wlocation;
   wlocation.QuadPart = location;
@@ -1859,7 +1860,7 @@ void LocalFileSystem::SetFilePointer(FileHandle& handle, idx_t location) {
 }
 
 idx_t LocalFileSystem::GetFilePointer(FileHandle& handle) {
-  return handle.Cast<WindowsFileHandle>().position;
+  return downCast<WindowsFileHandle>(handle).position;
 }
 
 static DWORD FSInternalRead(FileHandle& handle, HANDLE hFile, void* buffer,
@@ -1907,8 +1908,8 @@ void LocalFileSystem::ReadScattered(FileHandle& handle,
 
 int64_t LocalFileSystem::Read(FileHandle& handle, void* buffer,
                               int64_t nr_bytes) {
-  HANDLE hFile = handle.Cast<WindowsFileHandle>().fd;
-  auto& pos = handle.Cast<WindowsFileHandle>().position;
+  HANDLE hFile = downCast<WindowsFileHandle>(handle).fd;
+  auto& pos = downCast<WindowsFileHandle>(handle).position;
   auto n =
     std::min<idx_t>(std::max<idx_t>(GetFileSize(handle), pos) - pos, nr_bytes);
   auto bytes_read = FSInternalRead(handle, hFile, buffer, n, pos);
@@ -1959,7 +1960,7 @@ static int64_t FSWrite(FileHandle& handle, HANDLE hFile, void* buffer,
 
 void LocalFileSystem::Write(FileHandle& handle, void* buffer, int64_t nr_bytes,
                             idx_t location) {
-  HANDLE hFile = handle.Cast<WindowsFileHandle>().fd;
+  HANDLE hFile = downCast<WindowsFileHandle>(handle).fd;
   auto bytes_written = FSWrite(handle, hFile, buffer, nr_bytes, location);
   if (bytes_written != nr_bytes) {
     throw IOException(
@@ -1971,8 +1972,8 @@ void LocalFileSystem::Write(FileHandle& handle, void* buffer, int64_t nr_bytes,
 
 int64_t LocalFileSystem::Write(FileHandle& handle, void* buffer,
                                int64_t nr_bytes) {
-  HANDLE hFile = handle.Cast<WindowsFileHandle>().fd;
-  auto& pos = handle.Cast<WindowsFileHandle>().position;
+  HANDLE hFile = downCast<WindowsFileHandle>(handle).fd;
+  auto& pos = downCast<WindowsFileHandle>(handle).position;
   auto bytes_written = FSWrite(handle, hFile, buffer, nr_bytes, pos);
   pos += bytes_written;
   DUCKDB_LOG_FILE_SYSTEM_WRITE(handle, bytes_written, pos - bytes_written);
@@ -1996,7 +1997,7 @@ timestamp_t LocalFileSystem::GetLastModifiedTime(FileHandle& handle) {
 }
 
 void LocalFileSystem::Truncate(FileHandle& handle, int64_t new_size) {
-  HANDLE hFile = handle.Cast<WindowsFileHandle>().fd;
+  HANDLE hFile = downCast<WindowsFileHandle>(handle).fd;
   // seek to the location
   SetFilePointer(handle, new_size);
   // now set the end of file position
@@ -2243,7 +2244,7 @@ bool LocalFileSystem::ListFilesExtended(
 }
 
 void LocalFileSystem::FileSync(FileHandle& handle) {
-  auto& windows_handle = handle.Cast<WindowsFileHandle>();
+  auto& windows_handle = downCast<WindowsFileHandle>(handle);
   auto fsync_mode = SyncMode();
   if (fsync_mode == FileSyncMode::NONE) {
     return;
@@ -2347,7 +2348,7 @@ FileType LocalFileSystem::GetFileType(FileHandle& handle) {
 }
 
 FileMetadata LocalFileSystem::Stats(FileHandle& handle) {
-  HANDLE hFile = handle.Cast<WindowsFileHandle>().fd;
+  HANDLE hFile = downCast<WindowsFileHandle>(handle).fd;
   auto file_metadata = StatsInternal(hFile, handle.GetPath());
   file_metadata.version_tag = VersionTagFromMetadata(file_metadata);
   return file_metadata;

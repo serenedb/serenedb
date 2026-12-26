@@ -22,6 +22,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/event.hpp"
 #include "iresearch/parallel/thread_context.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -163,7 +164,7 @@ class MergeJoinLocalState : public LocalSinkState {
   bool SupportsReuse() const override { return true; }
 
   void Reset(ExecutionContext& context, GlobalSinkState& gstate_p) override {
-    auto& gstate = gstate_p.Cast<MergeJoinGlobalState>();
+    auto& gstate = downCast<MergeJoinGlobalState>(gstate_p);
     table.ResetForReuse(context);
     ResetState(gstate);
   }
@@ -177,7 +178,7 @@ std::unique_ptr<GlobalSinkState> PhysicalPiecewiseMergeJoin::GetGlobalSinkState(
 std::unique_ptr<LocalSinkState> PhysicalPiecewiseMergeJoin::GetLocalSinkState(
   ExecutionContext& context) const {
   // We only sink the RHS
-  auto& gstate = sink_state->Cast<MergeJoinGlobalState>();
+  auto& gstate = downCast<MergeJoinGlobalState>(*sink_state);
   return std::make_unique<MergeJoinLocalState>(context, gstate, 1U);
 }
 
@@ -189,8 +190,8 @@ void MergeJoinGlobalState::Sink(ExecutionContext& context, DataChunk& input,
 
 SinkResultType PhysicalPiecewiseMergeJoin::Sink(
   ExecutionContext& context, DataChunk& chunk, OperatorSinkInput& input) const {
-  auto& gstate = input.global_state.Cast<MergeJoinGlobalState>();
-  auto& lstate = input.local_state.Cast<MergeJoinLocalState>();
+  auto& gstate = downCast<MergeJoinGlobalState>(input.global_state);
+  auto& lstate = downCast<MergeJoinLocalState>(input.local_state);
 
   gstate.Sink(context, chunk, lstate);
 
@@ -203,8 +204,8 @@ SinkResultType PhysicalPiecewiseMergeJoin::Sink(
 
 SinkCombineResultType PhysicalPiecewiseMergeJoin::Combine(
   ExecutionContext& context, OperatorSinkCombineInput& input) const {
-  auto& gstate = input.global_state.Cast<MergeJoinGlobalState>();
-  auto& lstate = input.local_state.Cast<MergeJoinLocalState>();
+  auto& gstate = downCast<MergeJoinGlobalState>(input.global_state);
+  auto& lstate = downCast<MergeJoinLocalState>(input.local_state);
   gstate.table->Combine(context, lstate.table);
   auto& client_profiler = QueryProfiler::Get(context.client);
 
@@ -224,7 +225,7 @@ SinkCombineResultType PhysicalPiecewiseMergeJoin::Combine(
 SinkFinalizeType PhysicalPiecewiseMergeJoin::Finalize(
   Pipeline& pipeline, Event& event, ClientContext& client,
   OperatorSinkFinalizeInput& input) const {
-  auto& gstate = input.global_state.Cast<MergeJoinGlobalState>();
+  auto& gstate = downCast<MergeJoinGlobalState>(input.global_state);
   if (filter_pushdown && !gstate.skip_filter_pushdown) {
     filter_pushdown->Finalize(client, *gstate.global_filter_state, *this);
   }
@@ -288,7 +289,7 @@ class PiecewiseMergeJoinState : public CachingOperatorState {
     rhs_keys.Initialize(client, condition_types);
     rhs_input.Initialize(client, op.children[1].get().GetTypes());
 
-    auto& gsink = op.sink_state->Cast<MergeJoinGlobalState>();
+    auto& gsink = downCast<MergeJoinGlobalState>(*op.sink_state);
     InitializeRightScanState(gsink);
 
     if (op.predicate) {
@@ -515,8 +516,8 @@ static idx_t MergeJoinSimpleBlocks(PiecewiseMergeJoinState& lstate,
 void PhysicalPiecewiseMergeJoin::ResolveSimpleJoin(
   ExecutionContext& context, DataChunk& input, DataChunk& chunk,
   OperatorState& state_p) const {
-  auto& state = state_p.Cast<PiecewiseMergeJoinState>();
-  auto& gstate = sink_state->Cast<MergeJoinGlobalState>();
+  auto& state = downCast<PiecewiseMergeJoinState>(state_p);
+  auto& gstate = downCast<MergeJoinGlobalState>(*sink_state);
 
   state.ResolveJoinKeys(context, input);
   if (!state.rhs_iterator) {
@@ -687,8 +688,8 @@ static idx_t MergeJoinComplexBlocks(const SortKeyType& sort_key_type,
 OperatorResultType PhysicalPiecewiseMergeJoin::ResolveComplexJoin(
   ExecutionContext& context, DataChunk& input, DataChunk& chunk,
   OperatorState& state_p) const {
-  auto& state = state_p.Cast<PiecewiseMergeJoinState>();
-  auto& gstate = sink_state->Cast<MergeJoinGlobalState>();
+  auto& state = downCast<PiecewiseMergeJoinState>(state_p);
+  auto& gstate = downCast<MergeJoinGlobalState>(*sink_state);
   const auto left_cols = input.ColumnCount();
   const auto tail_cols = conditions.size() - 1;
 
@@ -837,7 +838,7 @@ OperatorResultType PhysicalPiecewiseMergeJoin::ResolveComplexJoin(
 OperatorResultType PhysicalPiecewiseMergeJoin::ExecuteInternal(
   ExecutionContext& context, DataChunk& input, DataChunk& chunk,
   GlobalOperatorState& gstate_p, OperatorState& state) const {
-  auto& gstate = sink_state->Cast<MergeJoinGlobalState>();
+  auto& gstate = downCast<MergeJoinGlobalState>(*sink_state);
 
   if (gstate.Count() == 0) {
     // empty RHS
@@ -913,14 +914,14 @@ class PiecewiseJoinLocalScanState : public LocalSourceState {
 
 std::unique_ptr<GlobalSourceState>
 PhysicalPiecewiseMergeJoin::GetGlobalSourceState(ClientContext& context) const {
-  auto& gsink = sink_state->Cast<MergeJoinGlobalState>();
+  auto& gsink = downCast<MergeJoinGlobalState>(*sink_state);
   return std::make_unique<PiecewiseJoinGlobalScanState>(
     *gsink.table->sorted->payload_data);
 }
 
 ProgressData PhysicalPiecewiseMergeJoin::GetProgress(
   ClientContext& context, GlobalSourceState& gstate) const {
-  auto& state = gstate.Cast<PiecewiseJoinGlobalScanState>();
+  auto& state = downCast<PiecewiseJoinGlobalScanState>(gstate);
   const auto total = state.payload.Count();
   if (total == 0) {
     return ProgressData{1.0, 1.0, false};
@@ -932,7 +933,7 @@ std::unique_ptr<LocalSourceState>
 PhysicalPiecewiseMergeJoin::GetLocalSourceState(
   ExecutionContext& context, GlobalSourceState& gstate) const {
   return std::make_unique<PiecewiseJoinLocalScanState>(
-    gstate.Cast<PiecewiseJoinGlobalScanState>());
+    downCast<PiecewiseJoinGlobalScanState>(gstate));
 }
 
 SourceResultType PhysicalPiecewiseMergeJoin::GetDataInternal(
@@ -941,8 +942,8 @@ SourceResultType PhysicalPiecewiseMergeJoin::GetDataInternal(
   D_ASSERT(PropagatesBuildSide(join_type));
   // check if we need to scan any unmatched tuples from the RHS for the
   // full/right outer join
-  auto& gsink = sink_state->Cast<MergeJoinGlobalState>();
-  auto& gsource = source.global_state.Cast<PiecewiseJoinGlobalScanState>();
+  auto& gsink = downCast<MergeJoinGlobalState>(*sink_state);
+  auto& gsource = downCast<PiecewiseJoinGlobalScanState>(source.global_state);
 
   // RHS was empty, so nothing to do?
   if (!gsink.table->count) {
@@ -953,7 +954,7 @@ SourceResultType PhysicalPiecewiseMergeJoin::GetDataInternal(
   // for any chunks we still need to output
   const auto found_match = gsink.table->found_match.get();
 
-  auto& lsource = source.local_state.Cast<PiecewiseJoinLocalScanState>();
+  auto& lsource = downCast<PiecewiseJoinLocalScanState>(source.local_state);
   auto& rhs_chunk = lsource.rhs_chunk;
   auto& rsel = lsource.rsel;
   for (;;) {

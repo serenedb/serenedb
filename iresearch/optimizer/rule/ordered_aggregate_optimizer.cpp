@@ -19,6 +19,7 @@
 #include "iresearch/optimizer/matcher/expression_matcher.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -68,7 +69,7 @@ std::unique_ptr<Expression> OrderedAggregateOptimizer::Apply(
   LogicalOperator& op,
   std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
   bool is_root) {
-  auto& aggr = bindings[0].get().Cast<BoundAggregateExpression>();
+  auto& aggr = downCast<BoundAggregateExpression>(bindings[0].get());
 
   // only apply to LogicalAggregate nodes
   if (op.type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
@@ -80,8 +81,8 @@ std::unique_ptr<Expression> OrderedAggregateOptimizer::Apply(
     return nullptr;
   }
 
-  return Apply(rewriter.context, aggr, op.Cast<LogicalAggregate>().groups,
-               op.Cast<LogicalAggregate>().grouping_sets, changes_made);
+  return Apply(rewriter.context, aggr, downCast<LogicalAggregate>(op).groups,
+               downCast<LogicalAggregate>(op).grouping_sets, changes_made);
 }
 
 }  // namespace duckdb

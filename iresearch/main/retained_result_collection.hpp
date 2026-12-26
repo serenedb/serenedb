@@ -22,6 +22,7 @@
 #include "iresearch/common/types/column/column_data_scan_states.hpp"
 #include "iresearch/main/result_format.hpp"
 #include "iresearch/main/result_unit.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -40,18 +41,6 @@ class RetainedResultCollection {
   //! Rows stored so far; a format's unfinished partial unit counts once Combine
   //! flushes it
   virtual idx_t Count() const = 0;
-
-  template<typename TARGET>
-  TARGET& Cast() {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<TARGET&>(*this);
-  }
-
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<const TARGET&>(*this);
-  }
 };
 
 //! The chunk format's retained deposit: a ColumnDataCollection (unordered or
@@ -146,7 +135,7 @@ class DefaultRetainedCollection : public RetainedResultCollection {
   }
 
   void Combine(RetainedResultCollection& local_p) override {
-    auto& local = local_p.Cast<DefaultRetainedCollection<FORMAT>>();
+    auto& local = downCast<DefaultRetainedCollection<FORMAT>>(local_p);
     local.FlushPartial();
     for (auto& entry : local.entries) {
       entries.push_back(std::move(entry));
@@ -244,8 +233,7 @@ struct CollectionOf<FORMAT, std::void_t<typename FORMAT::Collection>> {
 }  // namespace result_format_detail
 
 //! The concrete RetainedResultCollection a format's retained data is stored in,
-//! reached from the handle by
-//! RetainedResultCollection::Cast<RetainedCollectionOf<FORMAT>>()
+//! reached from the handle by downCast<RetainedCollectionOf<FORMAT>>()
 template<typename FORMAT>
 using RetainedCollectionOf =
   typename result_format_detail::CollectionOf<FORMAT>::type;

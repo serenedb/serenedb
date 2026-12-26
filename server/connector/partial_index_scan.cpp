@@ -26,6 +26,7 @@
 #include <iresearch/planner/expression_iterator.hpp>
 #include <iresearch/planner/operator/logical_filter.hpp>
 #include <iresearch/planner/operator/logical_get.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -39,11 +40,12 @@ namespace {
 
 void FilterPartialIndexScan(duckdb::ClientContext& context,
                             std::unique_ptr<duckdb::LogicalOperator>& op) {
-  auto& get = op->Cast<duckdb::LogicalGet>();
+  auto& get = irs::utils::downCast<duckdb::LogicalGet>(*op);
   if (!IsSereneDBScan(get)) {
     return;
   }
-  const auto& relation = get.bind_data->Cast<ScanBindData>().relation;
+  const auto& relation =
+    irs::utils::downCast<ScanBindData>(*get.bind_data).relation;
   if (relation.kind != ScanKind::TableIndex || !relation.index->predicate) {
     return;
   }
@@ -59,7 +61,9 @@ void FilterPartialIndexScan(duckdb::ClientContext& context,
     predicate, duckdb::ExpressionClass::BOUND_REF,
     [&](std::unique_ptr<duckdb::Expression>& reference) {
       const auto column =
-        positions[reference->Cast<duckdb::BoundReferenceExpression>().Index()];
+        positions[irs::utils::downCast<duckdb::BoundReferenceExpression>(
+                    *reference)
+                    .Index()];
       auto projected = get.TryGetProjectionIndex(column);
       if (!projected.IsValid()) {
         projected = get.AddColumnId(column);

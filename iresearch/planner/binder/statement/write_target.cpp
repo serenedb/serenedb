@@ -58,6 +58,7 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/string_distance.hpp"
@@ -80,13 +81,12 @@ class GeneratedValues final {
   GeneratedValues(Binder& binder, const WriteTarget& target)
     : _table{*std::get<LocalRelation>(target.relation).object},
       _binder{Binder::CreateBinder(binder.context, binder)},
-      _row{_binder->bind_context
-             .AddBinding(std::make_unique<TableBinding>(
-               QualifiedName{target.name}, TypesOf(target.columns),
-               NamesOfNow(target.columns), binder.GenerateTableIndex(), _read,
-               target.relation, target.columns, virtual_column_map_t{},
-               std::vector<column_t>{}))
-             .Cast<TableBinding>()},
+      _row{downCast<TableBinding>(
+        _binder->bind_context.AddBinding(std::make_unique<TableBinding>(
+          QualifiedName{target.name}, TypesOf(target.columns),
+          NamesOfNow(target.columns), binder.GenerateTableIndex(), _read,
+          target.relation, target.columns, virtual_column_map_t{},
+          std::vector<column_t>{})))},
       _expressions{*_binder, binder.context} {
     _binder->Enter(RunsIn(*_binder, binder.View().PlaceOf(_table)));
   }
@@ -309,7 +309,7 @@ WriteTarget Binder::TargetOf(const BoundStatement& scan,
                              const TableRef& written, std::string_view verb) {
   const auto& binding = *bind_context.GetBinding(scan.plan->GetRootIndex());
   CheckWritable(verb, *binding.GetRelation());
-  const auto& table = binding.Cast<TableBinding>();
+  const auto& table = downCast<TableBinding>(binding);
   const SeenRelation nothing;
   WriteTarget target{
     *table.relation,
@@ -318,7 +318,7 @@ WriteTarget Binder::TargetOf(const BoundStatement& scan,
     written.alias.empty() ? table.GetBindingAlias()
                           : QualifiedName{written.alias},
     written.type == TableReferenceType::BASE_TABLE
-      ? written.Cast<BaseTableRef>().seen
+      ? downCast<BaseTableRef>(written).seen
       : nothing,
     table.node,
   };
@@ -364,7 +364,8 @@ void Binder::NoteWritten(const WriteTarget& target,
 
 std::unique_ptr<Expression> Binder::ReadColumn(const LogicalGet& get,
                                                column_t column) {
-  auto& table = bind_context.GetBinding(get.table_index)->Cast<TableBinding>();
+  auto& table =
+    downCast<TableBinding>(*bind_context.GetBinding(get.table_index));
   const auto virtual_column = table.virtual_columns.find(column);
   const bool is_virtual = virtual_column != table.virtual_columns.end();
   return std::make_unique<BoundColumnRefExpression>(
@@ -377,7 +378,7 @@ std::unique_ptr<Expression> Binder::ReadColumn(const LogicalGet& get,
 void Binder::BindRowId(const LogicalGet& get,
                        std::vector<std::unique_ptr<Expression>>& expressions) {
   const auto& table =
-    bind_context.GetBinding(get.table_index)->Cast<TableBinding>();
+    downCast<TableBinding>(*bind_context.GetBinding(get.table_index));
   for (const auto column : table.row_id_columns) {
     expressions.push_back(ReadColumn(get, column));
   }
@@ -712,13 +713,12 @@ TableBinding& Binder::AddRows(const Object& relation,
     .object = &relation,
   };
   auto columns = sdb::connector::ColumnsOf(context, local);
-  return bind_context
-    .AddBinding(std::make_unique<TableBinding>(
+  return downCast<TableBinding>(
+    bind_context.AddBinding(std::make_unique<TableBinding>(
       QualifiedName{relation.header.name}, TypesOf(columns),
       NamesOfNow(columns), GenerateTableIndex(), read, local,
       std::move(columns), sdb::connector::VirtualColumnsOf(local),
-      sdb::connector::RowIdOf(local)))
-    .Cast<TableBinding>();
+      sdb::connector::RowIdOf(local))));
 }
 
 }  // namespace duckdb

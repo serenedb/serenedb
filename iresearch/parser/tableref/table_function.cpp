@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "iresearch/parser/tableref/table_function_ref.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -30,7 +31,7 @@ bool TableFunctionRef::Equals(const TableRef& other_p) const {
   if (!TableRef::Equals(other_p)) {
     return false;
   }
-  auto& other = other_p.Cast<TableFunctionRef>();
+  auto& other = downCast<TableFunctionRef>(other_p);
   return bind_info == other.bind_info &&
          with_ordinality == other.with_ordinality &&
          function->Equals(*other.function);

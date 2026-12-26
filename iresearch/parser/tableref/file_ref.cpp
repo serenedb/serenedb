@@ -21,6 +21,7 @@
 #include "iresearch/parser/tableref/file_ref.hpp"
 
 #include "iresearch/common/sql_identifier.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -29,7 +30,8 @@ std::string FileRef::ToString() const {
 }
 
 bool FileRef::Equals(const TableRef& other_ref) const {
-  return TableRef::Equals(other_ref) && path == other_ref.Cast<FileRef>().path;
+  return TableRef::Equals(other_ref) &&
+         path == downCast<FileRef>(other_ref).path;
 }
 
 std::unique_ptr<TableRef> FileRef::Copy() {

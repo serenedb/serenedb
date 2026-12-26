@@ -24,6 +24,7 @@
 #include "iresearch/function/table/read_csv.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -166,7 +167,7 @@ static std::unique_ptr<FunctionData> ReadSingleCSVFileBind(
     // start from the options it was determined with, so that this file is read
     // with the same dialect
     schema_source =
-      file_input.expected_bind_data->Cast<ReadSingleCSVFileData>();
+      downCast<ReadSingleCSVFileData>(*file_input.expected_bind_data);
     options = schema_source->options;
     options.force_not_null.clear();
   } else {
@@ -305,7 +306,7 @@ static std::unique_ptr<FunctionData> ReadSingleCSVFileCombineSchema(
     // the columns of the files were unified by name - the options that name
     // columns apply to the result of that
     auto& options =
-      input.bind_data[0].get().Cast<ReadSingleCSVFileData>().options;
+      downCast<ReadSingleCSVFileData>(input.bind_data[0].get()).options;
     VerifyColumnOptions(options, names);
     if (!options.sql_types_per_column.empty()) {
       const auto exception =
@@ -325,7 +326,7 @@ static std::unique_ptr<FunctionData> ReadSingleCSVFileCombineSchema(
     // bound
     return nullptr;
   }
-  auto& first = input.bind_data[0].get().Cast<ReadSingleCSVFileData>();
+  auto& first = downCast<ReadSingleCSVFileData>(input.bind_data[0].get());
   if (!first.options.auto_detect) {
     VerifyColumnOptions(first.options, names);
     auto result = std::make_unique<ReadSingleCSVFileData>();
@@ -340,7 +341,7 @@ static std::unique_ptr<FunctionData> ReadSingleCSVFileCombineSchema(
   optional_ptr<const ReadSingleCSVFileData> first_file;
   CSVSchema best_schema;
   for (auto& bind_data : input.bind_data) {
-    auto& csv_data = bind_data.get().Cast<ReadSingleCSVFileData>();
+    auto& csv_data = downCast<ReadSingleCSVFileData>(bind_data.get());
     if (csv_data.csv_schema.Empty()) {
       // the schema of this file was not sniffed - fall back to combining the
       // types
@@ -457,7 +458,7 @@ static std::unique_ptr<LocalTableFunctionState> ReadSingleCSVFileInitLocal(
   ExecutionContext& context, TableFunctionInitInput& input,
   GlobalTableFunctionState* global_state) {
   auto result = std::make_unique<ReadSingleCSVFileLocalState>();
-  auto& gstate = global_state->Cast<ReadSingleCSVFileGlobalState>();
+  auto& gstate = downCast<ReadSingleCSVFileGlobalState>(*global_state);
   if (gstate.scan) {
     result->scan = std::make_unique<CsvScan>(*gstate.scan);
   }
@@ -542,8 +543,8 @@ static bool ClaimNextPart(ReadSingleCSVFileGlobalState& gstate,
 
 static bool ReadSingleCSVFileClaimBatch(ClientContext& context,
                                         TableFunctionInput& input) {
-  auto& gstate = input.global_state->Cast<ReadSingleCSVFileGlobalState>();
-  auto& lstate = input.local_state->Cast<ReadSingleCSVFileLocalState>();
+  auto& gstate = downCast<ReadSingleCSVFileGlobalState>(*input.global_state);
+  auto& lstate = downCast<ReadSingleCSVFileLocalState>(*input.local_state);
   lstate.claimed_externally = true;
   return ClaimNextPart(gstate, lstate);
 }
@@ -553,7 +554,7 @@ static bool ReadSingleCSVFileSupportsRandomAccess(
   if (!bind_data) {
     return false;
   }
-  auto& csv_data = bind_data->Cast<ReadSingleCSVFileData>();
+  auto& csv_data = downCast<ReadSingleCSVFileData>(*bind_data);
   return csv_data.buffer_manager && csv_data.buffer_manager->file_handle &&
          csv_data.buffer_manager->file_handle->HasKnownBufferRanges();
 }
@@ -561,15 +562,15 @@ static bool ReadSingleCSVFileSupportsRandomAccess(
 static bool ReadSingleCSVFileSupportsLookup(
   optional_ptr<const FunctionData> bind_data) {
   return ReadSingleCSVFileSupportsRandomAccess(bind_data) &&
-         !bind_data->Cast<ReadSingleCSVFileData>()
+         !downCast<ReadSingleCSVFileData>(*bind_data)
             .options.ignore_errors.GetValue();
 }
 
 static void ReadSingleCSVFileFunction(ClientContext& context,
                                       TableFunctionInput& input,
                                       DataChunk& output) {
-  auto& gstate = input.global_state->Cast<ReadSingleCSVFileGlobalState>();
-  auto& lstate = input.local_state->Cast<ReadSingleCSVFileLocalState>();
+  auto& gstate = downCast<ReadSingleCSVFileGlobalState>(*input.global_state);
+  auto& lstate = downCast<ReadSingleCSVFileLocalState>(*input.local_state);
   while (true) {
     if (!lstate.scanning) {
       if (lstate.claimed_externally) {
@@ -602,7 +603,7 @@ static double ReadSingleCSVFileProgress(
   if (!global_state) {
     return 0;
   }
-  auto& gstate = global_state->Cast<ReadSingleCSVFileGlobalState>();
+  auto& gstate = downCast<ReadSingleCSVFileGlobalState>(*global_state);
   // the buffers of the file are released when the last part of it is handed out
   // - hold the lock so we do not read them while that happens
   absl::MutexLock guard(gstate.lock);
@@ -614,7 +615,7 @@ static double ReadSingleCSVFileProgress(
 
 static std::unique_ptr<NodeStatistics> ReadSingleCSVFileCardinality(
   ClientContext& context, const FunctionData* bind_data) {
-  auto& csv_data = bind_data->Cast<ReadSingleCSVFileData>();
+  auto& csv_data = downCast<ReadSingleCSVFileData>(*bind_data);
   // determined through the scientific method as the average amount of rows in a
   // CSV file
   if (csv_data.buffer_manager && csv_data.buffer_manager->file_handle) {
@@ -627,8 +628,8 @@ static std::unique_ptr<NodeStatistics> ReadSingleCSVFileCardinality(
 static void ReadSingleCSVFileLookup(ClientContext& context,
                                     TableFunctionInput& input,
                                     DataChunk& output) {
-  auto& gstate = input.global_state->Cast<ReadSingleCSVFileGlobalState>();
-  auto& lstate = input.local_state->Cast<ReadSingleCSVFileLocalState>();
+  auto& gstate = downCast<ReadSingleCSVFileGlobalState>(*input.global_state);
+  auto& lstate = downCast<ReadSingleCSVFileLocalState>(*input.local_state);
   if (!lstate.scan) {
     lstate.scan = std::make_unique<CsvScan>(*gstate.scan);
   }

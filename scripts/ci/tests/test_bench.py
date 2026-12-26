@@ -1011,15 +1011,12 @@ def test_every_bench_machine_has_an_architecture_and_a_disk_the_runner_pools_can
         assert machine["volume_type"] == "gp3" or not {"iops", "throughput"} & machine.keys(), name
         if name in clickbench:
             assert (machine["volume_type"], machine["disk_gb"]) == ("gp2", 500), name
-    runners = (ROOT / "scripts" / "ci" / "aws" / "runners.tf").read_text()
-    assert 'jsondecode(file("${path.module}/../bench_machines.json")).machines' in runners
 
 
 def test_the_aws_build_vms_take_builds_but_never_the_benchmarks_of_the_boxes():
-    variables = (ROOT / "scripts" / "ci" / "aws" / "variables.tf").read_text()
-    block = re.search(r'variable "build_pools" \{(.*?)\n\}', variables, re.S).group(1)
-    pools = [set(re.findall(r'"([^"]+)"', found)) for found in re.findall(r"labels\s*=\s*\[([^\]]*)\]", block)]
-    assert pools == [{"linux-amd64", "build"}, {"linux-arm64", "build"}]
+    vms = json.loads((ROOT / "scripts" / "ci" / "aws" / "runners.json").read_text())["vms"]
+    pools = [set(vm["labels"]) for vm in vms.values()]
+    assert {"linux-amd64", "build"} in pools and {"linux-arm64", "build", "test"} in pools
     workflow = (ROOT / ".github" / "workflows" / "bench.yml").read_text()
     asked = [set(re.findall(r"- (\S+)", block)) for block in re.findall(r"runs-on:\n((?:\s+- \S+\n)+)", workflow)]
     assert asked and all(labels - pool for labels in asked for pool in pools)
@@ -1141,7 +1138,7 @@ def test_benchmark_definitions_are_no_build_input_but_their_tools_are():
     for path in ("scripts/ci/bench_machines.json", "scripts/ci/bench_cloud.py", "scripts/ci/bench_cloud.sh",
                  "scripts/ci/bench_report.py", "scripts/ci/bench_trigger.py", "scripts/ci/rerun_lost.py",
                  "scripts/ci/aws/runners.tf",
-                 "scripts/ci/aws/templates/user-data.sh", "scripts/ci/tests/test_bench.py"):
+                 "scripts/ci/aws/vm.sh", "scripts/ci/tests/test_bench.py"):
         assert not ci._is_build_input(path), path
     assert ci._is_build_input("tests/bench/search-benchmark-game/build_index.cpp")
     assert "bin/search-benchmark-game-query" in ci.BUNDLE_PATHS

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/backup.h"
+#include "connector/functions/backup.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -36,9 +36,9 @@
 #include <string_view>
 #include <utility>
 
-#include "backup/backup_label.h"
-#include "backup/backup_session.h"
-#include "pg/connection_context.h"
+#include "backup/backup_label.hpp"
+#include "backup/backup_session.hpp"
+#include "pg/connection_context.hpp"
 
 namespace sdb::connector {
 namespace {

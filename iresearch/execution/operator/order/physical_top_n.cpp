@@ -289,7 +289,11 @@ template <SortKeyType SORT_KEY_TYPE>
 void TopNKeyHeap<SORT_KEY_TYPE>::PublishBoundary(SortKeyBoundary &boundary) {
 	D_ASSERT(!heap.empty());
 	if (heap.size() >= heap_size) {
-		boundary.Update(KeyBytes(heap.front()));
+		const auto key = KeyBytes(heap.front());
+		const auto &known = boundary_filter->Key();
+		if (known.empty() || key < string_t(known)) {
+			boundary.Update(key);
+		}
 	} else if (heap_size > 8 * STANDARD_VECTOR_SIZE && heap.size() >= next_contribution) {
 		if (producer == DConstants::INVALID_INDEX) {
 			producer = boundary.NewProducer();

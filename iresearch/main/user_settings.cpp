@@ -1,164 +1,102 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/main/user_settings.hpp"
-#include "iresearch/main/settings.hpp"
-#include "iresearch/common/types/uuid.hpp"
-#ifdef __MVS__
-#include <zos-tls.h>
-#endif
+
+#include <absl/algorithm/container.h>
+
+#include <iresearch/utils/assert.hpp>
+#include <utility>
+
+#include "iresearch/main/config.hpp"
 
 namespace duckdb {
+namespace {
 
-void UserSettingsMap::SetUserSetting(idx_t setting_index, Value target_value) {
-	if (setting_index >= settings.size()) {
-		settings.resize(setting_index + 1);
-	}
-	auto &generic_setting = settings[setting_index];
-	generic_setting.is_set = true;
-	generic_setting.value = std::move(target_value);
+const ConfigurationOption& OptionAt(uint32_t index) {
+  return RuntimeConfig::GetOptions()[index];
 }
 
-void UserSettingsMap::ClearSetting(idx_t setting_index) {
-	if (setting_index >= settings.size()) {
-		// never set
-		return;
-	}
-	auto &generic_setting = settings[setting_index];
-	generic_setting.is_set = false;
-	generic_setting.value = Value();
+StoredSetting Typed(const ConfigurationOption& option, Value value) {
+  if (value.IsNull()) {
+    return {Value{option.type}, option.initial.number};
+  }
+  if (value.type() != option.type) {
+    value = value.DefaultCastAs(option.type);
+  }
+  const auto number = option.number ? option.number(value) : 0;
+  return {std::move(value), number};
 }
 
-bool UserSettingsMap::IsSet(idx_t setting_index) const {
-	if (setting_index >= settings.size()) {
-		// never set
-		return false;
-	}
-	return settings[setting_index].is_set;
+}  // namespace
+
+GlobalUserSettings::GlobalUserSettings()
+  : _current(RuntimeConfig::GetOptions().size()), _used(_current.size()) {
+  SDB_ASSERT(_current.size() <= kMaxSettings);
+  for (const auto& option : RuntimeConfig::GetOptions()) {
+    _current[option.index].store(&option.initial, std::memory_order_relaxed);
+  }
 }
 
-bool UserSettingsMap::TryGetSetting(idx_t setting_index, Value &result_value) const {
-	if (setting_index >= settings.size()) {
-		// never set
-		return false;
-	}
-	auto &generic_setting = settings[setting_index];
-	if (!generic_setting.is_set) {
-		return false;
-	}
-	result_value = generic_setting.value;
-	return true;
+bool GlobalUserSettings::IsSet(uint32_t index) const noexcept {
+  return &Get(index) != &OptionAt(index).initial;
 }
 
-//===--------------------------------------------------------------------===//
-// GlobalUserSettings
-//===--------------------------------------------------------------------===//
-GlobalUserSettings::GlobalUserSettings() : settings_version(0), uuid(UUID::GenerateRandomUUID()) {
+void GlobalUserSettings::Publish(uint32_t index, const StoredSetting& value) {
+  _current[index].store(&value, std::memory_order_release);
+  _version.fetch_add(1, std::memory_order_release);
 }
 
-GlobalUserSettings::GlobalUserSettings(const GlobalUserSettings &other)
-    : settings_map(other.settings_map), settings_version(other.settings_version.load()),
-      uuid(UUID::GenerateRandomUUID()) {
+void GlobalUserSettings::Set(uint32_t index, Value value) {
+  auto typed = Typed(OptionAt(index), std::move(value));
+  absl::MutexLock lock{_mutex};
+  auto& used = _used[index];
+  const auto same = absl::c_find_if(used, [&](const StoredSetting& before) {
+    return Value::NotDistinctFrom(before.value, typed.value);
+  });
+  Publish(index,
+          same != used.end() ? *same : used.emplace_front(std::move(typed)));
 }
 
-GlobalUserSettings &GlobalUserSettings::operator=(const GlobalUserSettings &other) {
-	settings_map = other.settings_map;
-	settings_version = other.settings_version.load();
-	return *this;
+void GlobalUserSettings::Clear(uint32_t index) {
+  absl::MutexLock lock{_mutex};
+  Publish(index, OptionAt(index).initial);
 }
 
-void GlobalUserSettings::SetUserSetting(idx_t setting_index, Value target_value) {
-	absl::MutexLock guard(lock);
-	settings_map.SetUserSetting(setting_index, std::move(target_value));
-	++settings_version;
+void LocalUserSettings::Set(uint32_t index, Value value) {
+  auto typed = Typed(OptionAt(index), std::move(value));
+  const auto rank = Rank(index);
+  if (IsSet(index)) {
+    _values[rank] = std::move(typed);
+    return;
+  }
+  _values.insert(_values.begin() + rank, std::move(typed));
+  _set[index / kBits] |= uint64_t{1} << (index % kBits);
 }
 
-void GlobalUserSettings::ClearSetting(idx_t setting_index) {
-	absl::MutexLock guard(lock);
-	settings_map.ClearSetting(setting_index);
-	++settings_version;
+void LocalUserSettings::Clear(uint32_t index) {
+  if (!IsSet(index)) {
+    return;
+  }
+  _values.erase(_values.begin() + Rank(index));
+  _set[index / kBits] &= ~(uint64_t{1} << (index % kBits));
 }
 
-bool GlobalUserSettings::IsSet(idx_t setting_index) const {
-	absl::MutexLock guard(lock);
-	return settings_map.IsSet(setting_index);
-}
-
-SettingLookupResult GlobalUserSettings::TryGetSetting(idx_t setting_index, Value &result_value) const {
-#ifndef __MINGW32__
-	// look-up in global settings
-	const auto &cache = GetSettings();
-	if (cache.settings.TryGetSetting(setting_index, result_value)) {
-		return SettingLookupResult(SettingScope::GLOBAL);
-	}
-#else
-	absl::MutexLock guard(lock);
-	if (settings_map.TryGetSetting(setting_index, result_value)) {
-		return SettingLookupResult(SettingScope::GLOBAL);
-	}
-#endif
-
-	return SettingLookupResult();
-}
-
-#ifndef __MINGW32__
-CachedGlobalSettings &GlobalUserSettings::GetSettings() const {
-// Cache of global settings - used to allow lock-free access to global settings in a thread-safe manner
-#ifdef __MVS__
-	static __tlssim<CachedGlobalSettings> current_cache_impl;
-#define current_cache (*current_cache_impl.access())
-#else
-	thread_local CachedGlobalSettings current_cache;
-#endif
-
-	const auto current_version = settings_version.load(std::memory_order_acquire);
-	if (!current_cache.global_user_settings || this != current_cache.global_user_settings.get() ||
-	    current_cache.uuid != uuid || current_cache.version != current_version) {
-		// out-of-date, refresh the cache
-		absl::MutexLock guard(lock);
-		current_cache = CachedGlobalSettings(*this, settings_version, settings_map);
-	}
-	return current_cache;
-#ifdef __MVS__
-#undef current_cache
-#endif
-}
-
-hugeint_t GlobalUserSettings::GetUUID() const {
-	return uuid;
-}
-
-CachedGlobalSettings::CachedGlobalSettings() : version(0), uuid(0) {
-}
-
-CachedGlobalSettings::CachedGlobalSettings(const GlobalUserSettings &global_user_settings_p, idx_t version,
-                                           UserSettingsMap settings_p)
-    : global_user_settings(global_user_settings_p), version(version), settings(std::move(settings_p)),
-      uuid(global_user_settings_p.GetUUID()) {
-}
-#endif
-
-//===--------------------------------------------------------------------===//
-// LocalUserSettings
-//===--------------------------------------------------------------------===//
-LocalUserSettings::~LocalUserSettings() = default;
-
-void LocalUserSettings::SetUserSetting(idx_t setting_index, Value target_value) {
-	settings_map.SetUserSetting(setting_index, std::move(target_value));
-}
-
-void LocalUserSettings::ClearSetting(idx_t setting_index) {
-	settings_map.ClearSetting(setting_index);
-}
-
-bool LocalUserSettings::IsSet(idx_t setting_index) const {
-	return settings_map.IsSet(setting_index);
-}
-
-SettingLookupResult LocalUserSettings::TryGetSetting(const GlobalUserSettings &global_settings, idx_t setting_index,
-                                                     Value &result_value) const {
-	if (settings_map.TryGetSetting(setting_index, result_value)) {
-		return SettingLookupResult(SettingScope::LOCAL);
-	}
-	// look-up in global settings
-	return global_settings.TryGetSetting(setting_index, result_value);
-}
-
-} // namespace duckdb
+}  // namespace duckdb

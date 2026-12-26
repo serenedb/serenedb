@@ -43,7 +43,7 @@ t	t	t
 statement error
 REINDEX INDEX ddc_missing_idx;
 ----
-db error: ERROR: index "ddc_missing_idx" does not exist
+db error: ERROR: relation "ddc_missing_idx" does not exist<slt:ignore>
 
 
 statement ok

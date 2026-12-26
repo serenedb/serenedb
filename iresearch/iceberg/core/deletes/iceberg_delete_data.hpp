@@ -20,6 +20,11 @@ struct RoaringIteratorFree {
 	}
 };
 
+using IcebergRowSet = std::unique_ptr<roaring::api::roaring64_bitmap_t, RoaringBitmapFree>;
+using IcebergRowIterator = std::unique_ptr<roaring::api::roaring64_iterator_t, RoaringIteratorFree>;
+
+IcebergRowIterator IterateRows(const roaring::api::roaring64_bitmap_t &rows);
+
 struct IcebergDeleteData : public std::enable_shared_from_this<IcebergDeleteData> {
 public:
 	explicit IcebergDeleteData(IcebergDeleteType type)
@@ -41,14 +46,9 @@ public:
 		// A union can replace containers referenced by the insertion context.
 		insert_context = {};
 	}
-	void RunLengthEncode() {
-		roaring::api::roaring64_bitmap_run_optimize(invalid_rows.get());
-		insert_context = {};
-	}
 	idx_t RowCount() const {
 		return roaring::api::roaring64_bitmap_get_cardinality(invalid_rows.get());
 	}
-	std::unique_ptr<roaring::api::roaring64_iterator_t, RoaringIteratorFree> CreateIterator() const;
 	std::unique_ptr<DeleteFilter> ToFilter() const;
 
 public:
@@ -56,7 +56,7 @@ public:
 	//! Original file identities retained for invalidation when replacing a deletion vector.
 	std::vector<IcebergFileIdentity> source_files;
 	//! Compressed positions retaining all 64 bits of each row ID.
-	std::unique_ptr<roaring::api::roaring64_bitmap_t, RoaringBitmapFree> invalid_rows;
+	IcebergRowSet invalid_rows;
 
 private:
 	//! Reuse the container lookup across adjacent positions while loading deletes.

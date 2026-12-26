@@ -39,25 +39,25 @@ CREATE DATABASE cdb;
 
 # build-side keys 0 and 2000000 span a range > 1 << 20 - too wide for a Perfect Hash Join
 statement ok
-CREATE OR REPLACE TABLE cdb.dim_i (k INTEGER PRIMARY KEY, name VARCHAR)
+CREATE OR REPLACE TABLE cdb.public.dim_i (k INTEGER PRIMARY KEY, name VARCHAR)
 
 statement ok
-INSERT INTO cdb.dim_i VALUES (0,'zero'), (2000000,'twomillion')
+INSERT INTO cdb.public.dim_i VALUES (0,'zero'), (2000000,'twomillion')
 
 # fact_num.k is physically clustered: each 122880-row group (the row group size) holds a
 # single value, so the segment is constant-compressed and scanned as a CONSTANT_VECTOR
 statement ok
-CREATE OR REPLACE TABLE cdb.fact_num (k INTEGER)
+CREATE OR REPLACE TABLE cdb.public.fact_num (k INTEGER)
 
 statement ok
-INSERT INTO cdb.fact_num SELECT (i // 122880) * 2000000 FROM range(245760) t(i)
+INSERT INTO cdb.public.fact_num SELECT (i // 122880) * 2000000 FROM range(245760) t(i)
 
 # fact_num_miss.k is clustered to values that bracket the build keys but match none of them
 statement ok
-CREATE OR REPLACE TABLE cdb.fact_num_miss (k INTEGER)
+CREATE OR REPLACE TABLE cdb.public.fact_num_miss (k INTEGER)
 
 statement ok
-INSERT INTO cdb.fact_num_miss SELECT (i // 122880) * 2200000 - 100000 FROM range(245760) t(i)
+INSERT INTO cdb.public.fact_num_miss SELECT (i // 122880) * 2200000 - 100000 FROM range(245760) t(i)
 
 # flush to storage so the clustered segments are constant-compressed
 statement ok
@@ -65,14 +65,14 @@ CHECKPOINT cdb
 
 # numeric constant probe key - hit (every row group's value is a build-side key)
 query
-SELECT count(*) FROM cdb.fact_num f JOIN cdb.dim_i d ON f.k = d.k
+SELECT count(*) FROM cdb.public.fact_num f JOIN cdb.public.dim_i d ON f.k = d.k
 ----
 245760
 
 # numeric constant probe key - miss (no row group's value is a build-side key); a LEFT
 # join keeps every probe row, so the constant keys still reach TryProbeConstant
 query
-SELECT count(*) FROM cdb.fact_num_miss f LEFT JOIN cdb.dim_i d ON f.k = d.k WHERE d.k IS NULL
+SELECT count(*) FROM cdb.public.fact_num_miss f LEFT JOIN cdb.public.dim_i d ON f.k = d.k WHERE d.k IS NULL
 ----
 245760
 

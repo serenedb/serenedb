@@ -31,9 +31,9 @@
 #include <string_view>
 #include <vector>
 
-#include "catalog/transaction.h"
-
 namespace sdb::network::pg {
+
+inline constinit std::atomic<uint64_t> gPublishedRules{0};
 
 struct AuthToken {
   std::string value;
@@ -134,9 +134,11 @@ class AuthConfig {
 
   void Publish(T value) {
     auto live = std::make_shared<const T>(std::move(value));
-    absl::MutexLock lock{&_live_mutex};
-    _live.swap(live);
-    catalog::Transactions::Get().AdvanceAuthEpoch();
+    {
+      absl::MutexLock lock{&_live_mutex};
+      _live.swap(live);
+    }
+    gPublishedRules.fetch_add(1, std::memory_order_release);
   }
 
   std::string_view _what;

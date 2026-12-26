@@ -9,15 +9,15 @@ statement ok
 CREATE DATABASE db${j};
 
 statement ok
-CREATE TABLE db${j}.tbl (key INTEGER PRIMARY KEY);
+CREATE TABLE db${j}.public.tbl (key INTEGER PRIMARY KEY);
 
 concurrentloop i 0 20
 
 statement ok
-INSERT INTO db${j}.tbl VALUES (${i})
+INSERT INTO db${j}.public.tbl VALUES (${i})
 
 query
-SELECT COUNT(*) FROM db${j}.tbl where key = ${i}
+SELECT COUNT(*) FROM db${j}.public.tbl where key = ${i}
 ----
 1
 

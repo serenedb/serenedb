@@ -176,36 +176,31 @@ content
 statement error
 COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/cfx_none.xlsx';
 ----
-db error: ERROR: Copy Function with name xlsx does not exist!
-Did you mean "<slt:ignore>"?
+db error: ERROR: COPY format "xlsx" does not exist
 
 
 statement error
 COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/cfx_none.xlsx.gz';
 ----
-db error: ERROR: Copy Function with name xlsx does not exist!
-Did you mean "<slt:ignore>"?
+db error: ERROR: COPY format "xlsx" does not exist
 
 
 statement error
 COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/cfx_none.shp';
 ----
-db error: ERROR: Copy Function with name shp does not exist!
-Did you mean "<slt:ignore>"?
+db error: ERROR: COPY format "shp" does not exist
 
 
 statement error
 COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/cfx_none.gpkg';
 ----
-db error: ERROR: Copy Function with name gpkg does not exist!
-Did you mean "<slt:ignore>"?
+db error: ERROR: COPY format "gpkg" does not exist
 
 
 statement error
 COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/cfx_none.fgb';
 ----
-db error: ERROR: Copy Function with name fgb does not exist!
-Did you mean "<slt:ignore>"?
+db error: ERROR: COPY format "fgb" does not exist
 
 
 query

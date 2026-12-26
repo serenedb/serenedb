@@ -82,6 +82,11 @@ uint64_t TakeAhead(const SequenceDefinition& sequence, CounterValue& value,
                           up ? definition.max : definition.min, ")"));
 }
 
+const Object& NewestOf(duckdb::ClientContext& context, const Object& sequence) {
+  const auto* newest = context.Transaction().Newest(sequence.header.oid);
+  return newest ? *newest : sequence;
+}
+
 [[noreturn]] void ThrowNotDefined(std::string_view what) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
                   ERR_MSG(what, " is not yet defined in this session"));
@@ -231,8 +236,9 @@ int64_t SequenceCache::Next(duckdb::ClientContext& context,
   return runs.runs.front().first;
 }
 
-void SequenceCache::Next(duckdb::ClientContext& context, const Object& sequence,
+void SequenceCache::Next(duckdb::ClientContext& context, const Object& seen,
                          uint64_t count, SequenceRuns& runs) {
+  const auto& sequence = NewestOf(context, seen);
   const auto increment =
     static_cast<uint64_t>(sequence.As<SequenceDefinition>().increment);
   const auto after = [&](const SequenceRun& run, uint64_t steps) {
@@ -280,8 +286,9 @@ int64_t SequenceCache::Last(duckdb::ClientContext& context) const {
   return *it->second.last;
 }
 
-void SequenceCache::Set(duckdb::ClientContext& context, const Object& sequence,
+void SequenceCache::Set(duckdb::ClientContext& context, const Object& seen,
                         int64_t value, bool called) {
+  const auto& sequence = NewestOf(context, seen);
   auto& counter = sequence.RunningAs<Counter>();
   absl::MutexLock lock{&_mutex};
   context.Transaction().Took(

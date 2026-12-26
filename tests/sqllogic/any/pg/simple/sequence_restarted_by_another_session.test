@@ -1,0 +1,189 @@
+# A sequence isn't part of a snapshot: every transaction uses the counter as another session's RESTART left it.
+statement ok
+CREATE SEQUENCE srbas_s;
+
+
+connection first
+statement ok
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+
+
+connection first
+query
+SELECT 1 AS one;
+----
+one
+1
+
+
+statement ok
+ALTER SEQUENCE srbas_s RESTART WITH 1000;
+
+
+connection first
+query
+SELECT setval('srbas_s', 5000) AS v;
+----
+v
+5000
+
+
+connection first
+statement ok
+ROLLBACK;
+
+
+query
+SELECT nextval('srbas_s') AS v;
+----
+v
+5001
+
+
+connection first
+statement ok
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+
+
+connection first
+query
+SELECT 1 AS one;
+----
+one
+1
+
+
+statement ok
+ALTER SEQUENCE srbas_s RESTART WITH 1000;
+
+
+connection first
+query
+SELECT setval('srbas_s', 7000) AS v;
+----
+v
+7000
+
+
+connection first
+statement ok
+COMMIT;
+
+
+query
+SELECT nextval('srbas_s') AS v;
+----
+v
+7001
+
+
+connection first
+statement ok
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+
+
+connection first
+query
+SELECT 1 AS one;
+----
+one
+1
+
+
+statement ok
+ALTER SEQUENCE srbas_s RESTART WITH 1000;
+
+
+connection first
+query
+SELECT nextval('srbas_s') AS v;
+----
+v
+1000
+
+
+connection first
+statement ok
+COMMIT;
+
+
+query
+SELECT nextval('srbas_s') AS v;
+----
+v
+1001
+
+
+connection first
+statement ok
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+
+
+connection first
+query
+SELECT 1 AS one;
+----
+one
+1
+
+
+statement ok
+ALTER SEQUENCE srbas_s RESTART WITH 1000;
+
+
+connection first
+query
+SELECT nextval('srbas_s') AS v;
+----
+v
+1000
+
+
+connection first
+statement ok
+ROLLBACK;
+
+
+query
+SELECT nextval('srbas_s') AS v;
+----
+v
+1001
+
+
+connection first
+statement ok
+BEGIN;
+
+
+connection first
+statement ok
+CREATE TABLE srbas_t (a INT);
+
+
+statement ok
+ALTER SEQUENCE srbas_s RESTART WITH 1000;
+
+
+connection first
+query
+SELECT setval('srbas_s', 5000) AS v;
+----
+v
+5000
+
+
+connection first
+statement ok
+ROLLBACK;
+
+
+query
+SELECT nextval('srbas_s') AS v;
+----
+v
+5001
+
+
+statement ok
+DROP SEQUENCE srbas_s;

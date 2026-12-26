@@ -561,11 +561,12 @@ struct TextParse {
   }
 
   template<typename FORM>
-  static TextParsed Blob(const char* value, idx_t size, char* out,
-                         idx_t& bytes) {
+  static TextParsed Blob(const char* value, idx_t size, char* out, idx_t& bytes,
+                         idx_t plain = 0) {
     if constexpr (POSTGRES_FORM<FORM>) {
-      return PostgresHexBlob(value, size) ? HexBlob(value, 2, size, out, bytes)
-                                          : EscapeBlob(value, size, out, bytes);
+      return PostgresHexBlob(value, size)
+               ? HexBlob(value, 2, size, out, bytes)
+               : EscapeBlob(value, size, out, bytes, plain);
     } else {
       return BlobScan<FORM, true>(value, size, out, bytes);
     }
@@ -597,9 +598,10 @@ struct TextParse {
   }
 
   static TextParsed EscapeBlob(const char* value, idx_t size, char* out,
-                               idx_t& bytes) {
-    idx_t written = 0;
-    for (idx_t i = 0; i < size;) {
+                               idx_t& bytes, idx_t plain = 0) {
+    memcpy(out, value, plain);
+    idx_t written = plain;
+    for (idx_t i = plain; i < size;) {
       const auto* slash =
         static_cast<const char*>(memchr(value + i, '\\', size - i));
       const idx_t next = slash ? static_cast<idx_t>(slash - value) : size;

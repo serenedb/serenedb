@@ -111,8 +111,6 @@ static std::unique_ptr<FunctionData> PropagateTypesInternal(ClientContext &conte
 						    "Cannot call function %s with geometries of different coordinate reference systems "
 						    "(CRS).\n"
 						    "First geometry type is in '%s' which is not compatible with '%s'.\n"
-						    " * Use 'ST_Transform' to convert geometries to the same CRS before passing them to this "
-						    "function.\n"
 						    " * Use 'ST_SetCRS' to explicitly override the CRS of a geometry expression, without "
 						    "performing a "
 						    "transformation.\n",

@@ -24,77 +24,88 @@ struct WindowSharedExpressions;
 class WindowExecutor;
 
 class WindowExecutorGlobalState : public GlobalSinkState {
-public:
-	using CollectionPtr = optional_ptr<WindowCollection>;
+ public:
+  using CollectionPtr = optional_ptr<WindowCollection>;
 
-	WindowExecutorGlobalState(ClientContext &client, const WindowExecutor &executor, const idx_t payload_count,
-	                          const ValidityMask &partition_mask, const ValidityMask &order_mask);
+  WindowExecutorGlobalState(ClientContext& client,
+                            const WindowExecutor& executor,
+                            const idx_t payload_count,
+                            const ValidityMask& partition_mask,
+                            const ValidityMask& order_mask);
 
-	ClientContext &client;
-	const WindowExecutor &executor;
+  ClientContext& client;
+  const WindowExecutor& executor;
 
-	const idx_t payload_count;
-	const ValidityMask &partition_mask;
-	const ValidityMask &order_mask;
-	std::vector<LogicalType> arg_types;
+  const idx_t payload_count;
+  const ValidityMask& partition_mask;
+  const ValidityMask& order_mask;
+  std::vector<LogicalType> arg_types;
 };
 
 class WindowExecutorLocalState : public LocalSinkState {
-public:
-	using CollectionPtr = optional_ptr<WindowCollection>;
+ public:
+  using CollectionPtr = optional_ptr<WindowCollection>;
 
-	WindowExecutorLocalState(ExecutionContext &context, const WindowExecutorGlobalState &gstate);
+  WindowExecutorLocalState(ExecutionContext& context,
+                           const WindowExecutorGlobalState& gstate);
 
-	virtual void Sink(ExecutionContext &context, DataChunk &sink_chunk, DataChunk &coll_chunk, idx_t input_idx,
-	                  OperatorSinkInput &sink);
-	virtual void Finalize(ExecutionContext &context, CollectionPtr collection, OperatorSinkInput &sink);
+  virtual void Sink(ExecutionContext& context, DataChunk& sink_chunk,
+                    DataChunk& coll_chunk, idx_t input_idx,
+                    OperatorSinkInput& sink);
+  virtual void Finalize(ExecutionContext& context, CollectionPtr collection,
+                        OperatorSinkInput& sink);
 
-	WindowBoundariesState state;
+  WindowBoundariesState state;
 };
 
 class WindowExecutor {
-public:
-	using CollectionPtr = optional_ptr<WindowCollection>;
+ public:
+  using CollectionPtr = optional_ptr<WindowCollection>;
 
-	WindowExecutor(BoundWindowExpression &wexpr, WindowSharedExpressions &shared);
-	virtual ~WindowExecutor() = default;
+  WindowExecutor(BoundWindowExpression& wexpr, WindowSharedExpressions& shared);
+  virtual ~WindowExecutor() = default;
 
-	virtual std::unique_ptr<GlobalSinkState> GetGlobalState(ClientContext &client, const idx_t payload_count,
-	                                                   const ValidityMask &partition_mask,
-	                                                   const ValidityMask &order_mask) const;
-	virtual std::unique_ptr<LocalSinkState> GetLocalState(ExecutionContext &context, const GlobalSinkState &gstate) const;
+  virtual std::unique_ptr<GlobalSinkState> GetGlobalState(
+    ClientContext& client, const idx_t payload_count,
+    const ValidityMask& partition_mask, const ValidityMask& order_mask) const;
+  virtual std::unique_ptr<LocalSinkState> GetLocalState(
+    ExecutionContext& context, const GlobalSinkState& gstate) const;
 
-	virtual void Sink(ExecutionContext &context, DataChunk &sink_chunk, DataChunk &coll_chunk, const idx_t input_idx,
-	                  OperatorSinkInput &sink) const;
+  virtual void Sink(ExecutionContext& context, DataChunk& sink_chunk,
+                    DataChunk& coll_chunk, const idx_t input_idx,
+                    OperatorSinkInput& sink) const;
 
-	virtual void Finalize(ExecutionContext &context, CollectionPtr collection, OperatorSinkInput &sink) const;
+  virtual void Finalize(ExecutionContext& context, CollectionPtr collection,
+                        OperatorSinkInput& sink) const;
 
-	void Evaluate(ExecutionContext &context, idx_t row_idx, DataChunk &eval_chunk, Vector &result,
-	              OperatorSinkInput &sink, idx_t count) const;
+  void Evaluate(ExecutionContext& context, idx_t row_idx, DataChunk& eval_chunk,
+                Vector& result, OperatorSinkInput& sink, idx_t count) const;
 
-	// The function
-	const BoundWindowExpression &wexpr;
+  // The function
+  const BoundWindowExpression& wexpr;
 
-	// evaluate frame expressions, if needed
-	column_t boundary_start_idx = DConstants::INVALID_INDEX;
-	column_t boundary_end_idx = DConstants::INVALID_INDEX;
+  // evaluate frame expressions, if needed
+  column_t boundary_start_idx = DConstants::INVALID_INDEX;
+  column_t boundary_end_idx = DConstants::INVALID_INDEX;
 
-	// evaluate RANGE expressions, if needed
-	optional_ptr<Expression> range_expr;
-	column_t range_idx = DConstants::INVALID_INDEX;
+  // evaluate RANGE expressions, if needed
+  optional_ptr<Expression> range_expr;
+  column_t range_idx = DConstants::INVALID_INDEX;
 
-	//! The column indices of any argument expressions
-	std::vector<column_t> child_idx;
+  //! The column indices of any argument expressions
+  std::vector<column_t> child_idx;
 
-	//! The column indices of any ORDER BY argument expressions
-	std::vector<column_t> arg_order_idx;
+  //! The column indices of any ORDER BY argument expressions
+  std::vector<column_t> arg_order_idx;
 
-	//! The column indices of any other expressions the function may need
-	std::vector<column_t> aux_idx;
+  //! The column indices of any other expressions the function may need
+  std::vector<column_t> aux_idx;
 
-protected:
-	virtual void EvaluateInternal(ExecutionContext &context, DataChunk &eval_chunk, DataChunk &bounds, Vector &result,
-	                              idx_t row_idx, OperatorSinkInput &sink) const;
+ protected:
+  virtual void EvaluateInternal(ExecutionContext& context,
+                                DataChunk& eval_chunk, DataChunk& bounds,
+                                Vector& result, idx_t row_idx,
+                                OperatorSinkInput& sink) const;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

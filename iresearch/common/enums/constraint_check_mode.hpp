@@ -15,6 +15,10 @@
 
 namespace duckdb {
 
-enum class ConstraintCheckMode : uint8_t { DEFAULT, IMMEDIATE, DEFERRED };
+enum class ConstraintCheckMode : uint8_t {
+  DEFAULT,
+  IMMEDIATE,
+  DEFERRED,
+};
 
-} // namespace duckdb
+}  // namespace duckdb

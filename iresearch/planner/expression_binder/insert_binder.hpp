@@ -15,16 +15,17 @@
 
 namespace duckdb {
 
-//! The INSERT binder is responsible for binding expressions within the VALUES of an INSERT statement
+//! The INSERT binder is responsible for binding expressions within the VALUES
+//! of an INSERT statement
 class InsertBinder : public ExpressionBinder {
-public:
-	InsertBinder(Binder &binder, ClientContext &context);
+ public:
+  InsertBinder(Binder& binder, ClientContext& context);
 
-protected:
-	BindResult BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,
-	                          bool root_expression = false) override;
+ protected:
+  BindResult BindExpression(std::unique_ptr<ParsedExpression>& expr_ptr,
+                            idx_t depth, bool root_expression = false) override;
 
-	std::string UnsupportedAggregateMessage() override;
+  std::string UnsupportedAggregateMessage() override;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

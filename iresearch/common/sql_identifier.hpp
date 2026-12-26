@@ -21,7 +21,6 @@
 #pragma once
 
 #include <string>
-
 #include <string_view>
 #include <vector>
 
@@ -30,35 +29,37 @@
 namespace duckdb {
 
 class SQLIdentifier {
-public:
-	//! Emits an optionally quoted identifier including required escapes (i.e. ident -> ident, table -> "table")
-	static std::string ToString(std::string_view identifier);
+ public:
+  //! Emits an optionally quoted identifier including required escapes (i.e.
+  //! ident -> ident, table -> "table")
+  static std::string ToString(std::string_view identifier);
 };
 
 class SQLLabel {
-public:
-	static std::string ToString(std::string_view label);
+ public:
+  static std::string ToString(std::string_view label);
 };
 
 class SQLQuotedIdentifier {
-public:
-	static std::string ToString(std::string_view identifier);
+ public:
+  static std::string ToString(std::string_view identifier);
 };
 
 class SQLString {
-public:
-	//! Emits a quoted string literal including required escapes (i.e. ident -> 'ident')
-	static std::string ToString(std::string_view literal);
+ public:
+  //! Emits a quoted string literal including required escapes (i.e. ident ->
+  //! 'ident')
+  static std::string ToString(std::string_view literal);
 };
 
 struct SQLIdentifierFormatter {
-	void operator()(std::string *out, std::string_view identifier) const;
+  void operator()(std::string* out, std::string_view identifier) const;
 };
 
-std::string IdentifierPathToSQL(const std::vector<Identifier> &path);
+std::string IdentifierPathToSQL(const std::vector<Identifier>& path);
 
 struct SQLStringFormatter {
-	void operator()(std::string *out, std::string_view literal) const;
+  void operator()(std::string* out, std::string_view literal) const;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

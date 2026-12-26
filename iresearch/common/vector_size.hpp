@@ -27,4 +27,4 @@ namespace duckdb {
 #error The vector size must be a power of two
 #endif
 
-} // namespace duckdb
+}  // namespace duckdb

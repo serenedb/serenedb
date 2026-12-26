@@ -11,21 +11,22 @@
 
 #pragma once
 
-#include "iresearch/function/table/arrow.hpp"
 #include "iresearch/arrow/ipc/stream_factory.hpp"
+#include "iresearch/function/table/arrow.hpp"
 
 namespace duckdb {
 namespace ext_arrow {
+
 //! Our FunctionData is the same as the ArrowScanFunctionData, which keeps the
 //! ArrowIPCStreamFactory alive, with typed access to it
 struct ArrowIPCFunctionData : public ArrowScanFunctionData {
-	explicit ArrowIPCFunctionData(std::shared_ptr<ArrowIPCStreamFactory> factory)
-	    : ArrowScanFunctionData(std::move(factory)) {
-	}
+  explicit ArrowIPCFunctionData(std::shared_ptr<ArrowIPCStreamFactory> factory)
+    : ArrowScanFunctionData(std::move(factory)) {}
 
-	ArrowIPCStreamFactory &IPCFactory() const {
-		return factory->Cast<ArrowIPCStreamFactory>();
-	}
+  ArrowIPCStreamFactory& IPCFactory() const {
+    return factory->Cast<ArrowIPCStreamFactory>();
+  }
 };
-} // namespace ext_arrow
-} // namespace duckdb
+
+}  // namespace ext_arrow
+}  // namespace duckdb

@@ -47,4 +47,4 @@ class BoundWindowExpression;
 class BoundJoinRef;
 class BoundMergeIntoAction;
 
-} // namespace duckdb
+}  // namespace duckdb

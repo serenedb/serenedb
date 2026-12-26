@@ -15,18 +15,20 @@
 
 namespace duckdb {
 
-//! The Constant binder can bind ONLY constant foldable expressions (i.e. no subqueries, column refs, etc)
+//! The Constant binder can bind ONLY constant foldable expressions (i.e. no
+//! subqueries, column refs, etc)
 class ConstantBinder : public ExpressionBinder {
-public:
-	ConstantBinder(Binder &binder, ClientContext &context, std::string clause);
+ public:
+  ConstantBinder(Binder& binder, ClientContext& context, std::string clause);
 
-	//! The location where this binder is used, used for error messages
-	std::string clause;
+  //! The location where this binder is used, used for error messages
+  std::string clause;
 
-protected:
-	BindResult BindExpression(std::unique_ptr<ParsedExpression> &expr, idx_t depth, bool root_expression = false) override;
+ protected:
+  BindResult BindExpression(std::unique_ptr<ParsedExpression>& expr,
+                            idx_t depth, bool root_expression = false) override;
 
-	std::string UnsupportedAggregateMessage() override;
+  std::string UnsupportedAggregateMessage() override;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

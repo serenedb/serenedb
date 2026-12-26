@@ -24,8 +24,16 @@
 
 namespace duckdb {
 
-enum class JobScheduleKind : uint8_t { EVERY = 0, AFTER = 1 };
+enum class JobScheduleKind : uint8_t {
+  EVERY = 0,
+  AFTER = 1,
+};
 
-enum class AlterJobType : uint8_t { SUSPEND = 0, RESUME = 1, SET_SCHEDULE = 2, RENAME = 3 };
+enum class AlterJobType : uint8_t {
+  SUSPEND = 0,
+  RESUME = 1,
+  SET_SCHEDULE = 2,
+  RENAME = 3,
+};
 
-} // namespace duckdb
+}  // namespace duckdb

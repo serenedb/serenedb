@@ -10,333 +10,369 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/common/exception.hpp"
+
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
+
 #include "iresearch/common/query_location.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types.hpp"
+#include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/parser/query_error_context.hpp"
 #include "iresearch/parser/tableref.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/planner/expression.hpp"
 
 #ifdef DUCKDB_CRASH_ON_ASSERT
-#include "iresearch/common/printer.hpp"
 #include <stdio.h>
 #include <stdlib.h>
+
+#include "iresearch/common/printer.hpp"
 #endif
 #include "iresearch/common/stacktrace.hpp"
 
 namespace duckdb {
 
 Exception::Exception(ExceptionType exception_type, std::string_view message)
-    : std::runtime_error(ToJSON(exception_type, message)) {
-}
+  : std::runtime_error(ToJSON(exception_type, message)) {}
 
-Exception::Exception(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, ExceptionType exception_type,
-                     std::string_view message)
-    : std::runtime_error(ToJSON(extra_info, exception_type, message)) {
-}
+Exception::Exception(
+  const irs::containers::NodeHashMap<std::string, std::string>& extra_info,
+  ExceptionType exception_type, std::string_view message)
+  : std::runtime_error(ToJSON(extra_info, exception_type, message)) {}
 
 std::string Exception::ToJSON(ExceptionType type, std::string_view message) {
-	irs::containers::NodeHashMap<std::string, std::string> extra_info;
-	return ToJSON(extra_info, type, message);
+  irs::containers::NodeHashMap<std::string, std::string> extra_info;
+  return ToJSON(extra_info, type, message);
 }
 
-std::string Exception::ToJSON(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, ExceptionType type,
-                         std::string_view message) {
+std::string Exception::ToJSON(
+  const irs::containers::NodeHashMap<std::string, std::string>& extra_info,
+  ExceptionType type, std::string_view message) {
 #ifndef DUCKDB_DEBUG_STACKTRACE
-	// by default we only enable stack traces for internal exceptions
-	if (type == ExceptionType::INTERNAL)
+  // by default we only enable stack traces for internal exceptions
+  if (type == ExceptionType::INTERNAL)
 #endif
-	{
-		auto extended_extra_info = extra_info;
-		// We only want to add the stack trace pointers if they are not already present, otherwise the original
-		// stack traces are lost
-		if (extended_extra_info.find("stack_trace_pointers") == extended_extra_info.end() &&
-		    extended_extra_info.find("stack_trace") == extended_extra_info.end()) {
-			extended_extra_info["stack_trace_pointers"] = StackTrace::GetStacktracePointers();
-		}
-		return StringUtil::ExceptionToJSONMap(type, message, extended_extra_info);
-	}
-	return StringUtil::ExceptionToJSONMap(type, message, extra_info);
+  {
+    auto extended_extra_info = extra_info;
+    // We only want to add the stack trace pointers if they are not already
+    // present, otherwise the original stack traces are lost
+    if (extended_extra_info.find("stack_trace_pointers") ==
+          extended_extra_info.end() &&
+        extended_extra_info.find("stack_trace") == extended_extra_info.end()) {
+      extended_extra_info["stack_trace_pointers"] =
+        StackTrace::GetStacktracePointers();
+    }
+    return StringUtil::ExceptionToJSONMap(type, message, extended_extra_info);
+  }
+  return StringUtil::ExceptionToJSONMap(type, message, extra_info);
 }
 
 bool Exception::UncaughtException() {
 #if __cplusplus >= 201703L
-	return std::uncaught_exceptions() > 0;
+  return std::uncaught_exceptions() > 0;
 #else
-	return std::uncaught_exception();
+  return std::uncaught_exception();
 #endif
 }
 
-std::string Exception::FormatMessage(std::string_view msg, std::span<const ExceptionFormatValue> values) {
+std::string Exception::FormatMessage(
+  std::string_view msg, std::span<const ExceptionFormatValue> values) {
 #ifdef DEBUG
-	// Verify that we have the required amount of values for the message
-	idx_t parameter_count = 0;
-	for (idx_t i = 0; i + 1 < msg.size(); i++) {
-		if (msg[i] != '%') {
-			continue;
-		}
-		if (msg[i + 1] == '%') {
-			i++;
-			continue;
-		}
-		parameter_count++;
-	}
-	if (parameter_count != values.size()) {
-		throw InternalException("Primary exception: %s\nSecondary exception in FormatMessage: Expected %d "
-		                        "parameters, received %d",
-		                        msg, parameter_count, values.size());
-	}
+  // Verify that we have the required amount of values for the message
+  idx_t parameter_count = 0;
+  for (idx_t i = 0; i + 1 < msg.size(); i++) {
+    if (msg[i] != '%') {
+      continue;
+    }
+    if (msg[i + 1] == '%') {
+      i++;
+      continue;
+    }
+    parameter_count++;
+  }
+  if (parameter_count != values.size()) {
+    throw InternalException(
+      "Primary exception: %s\nSecondary exception in FormatMessage: Expected "
+      "%d "
+      "parameters, received %d",
+      msg, parameter_count, values.size());
+  }
 
 #endif
-	return ExceptionFormatValue::Format(msg, values);
+  return ExceptionFormatValue::Format(msg, values);
 }
 
 struct ExceptionEntry {
-	ExceptionType type;
-	char text[48];
+  ExceptionType type;
+  char text[48];
 };
 
-static constexpr ExceptionEntry EXCEPTION_MAP[] = {{ExceptionType::INVALID, "Invalid"},
-                                                   {ExceptionType::OUT_OF_RANGE, "Out of Range"},
-                                                   {ExceptionType::CONVERSION, "Conversion"},
-                                                   {ExceptionType::UNKNOWN_TYPE, "Unknown Type"},
-                                                   {ExceptionType::DECIMAL, "Decimal"},
-                                                   {ExceptionType::MISMATCH_TYPE, "Mismatch Type"},
-                                                   {ExceptionType::DIVIDE_BY_ZERO, "Divide by Zero"},
-                                                   {ExceptionType::OBJECT_SIZE, "Object Size"},
-                                                   {ExceptionType::INVALID_TYPE, "Invalid type"},
-                                                   {ExceptionType::SERIALIZATION, "Serialization"},
-                                                   {ExceptionType::NOT_IMPLEMENTED, "Not implemented"},
-                                                   {ExceptionType::EXPRESSION, "Expression"},
-                                                   {ExceptionType::PARSER, "Parser"},
-                                                   {ExceptionType::BINDER, "Binder"},
-                                                   {ExceptionType::PLANNER, "Planner"},
-                                                   {ExceptionType::SCHEDULER, "Scheduler"},
-                                                   {ExceptionType::EXECUTOR, "Executor"},
-                                                   {ExceptionType::CONSTRAINT, "Constraint"},
-                                                   {ExceptionType::INDEX, "Index"},
-                                                   {ExceptionType::STAT, "Stat"},
-                                                   {ExceptionType::CONNECTION, "Connection"},
-                                                   {ExceptionType::SYNTAX, "Syntax"},
-                                                   {ExceptionType::SETTINGS, "Settings"},
-                                                   {ExceptionType::OPTIMIZER, "Optimizer"},
-                                                   {ExceptionType::NULL_POINTER, "NullPointer"},
-                                                   {ExceptionType::IO, "IO"},
-                                                   {ExceptionType::INTERRUPT, "INTERRUPT"},
-                                                   {ExceptionType::FATAL, "FATAL"},
-                                                   {ExceptionType::INTERNAL, "INTERNAL"},
-                                                   {ExceptionType::INVALID_INPUT, "Invalid Input"},
-                                                   {ExceptionType::OUT_OF_MEMORY, "Out of Memory"},
-                                                   {ExceptionType::PERMISSION, "Permission"},
-                                                   {ExceptionType::PARAMETER_NOT_RESOLVED, "Parameter Not Resolved"},
-                                                   {ExceptionType::PARAMETER_NOT_ALLOWED, "Parameter Not Allowed"},
-                                                   {ExceptionType::HTTP, "HTTP"},
-                                                   {ExceptionType::INVALID_CONFIGURATION, "Invalid Configuration"},
-                                                   {ExceptionType::DATA_CORRUPTION, "Data Corruption"}};
+static constexpr ExceptionEntry EXCEPTION_MAP[] = {
+  {ExceptionType::INVALID, "Invalid"},
+  {ExceptionType::OUT_OF_RANGE, "Out of Range"},
+  {ExceptionType::CONVERSION, "Conversion"},
+  {ExceptionType::UNKNOWN_TYPE, "Unknown Type"},
+  {ExceptionType::DECIMAL, "Decimal"},
+  {ExceptionType::MISMATCH_TYPE, "Mismatch Type"},
+  {ExceptionType::DIVIDE_BY_ZERO, "Divide by Zero"},
+  {ExceptionType::OBJECT_SIZE, "Object Size"},
+  {ExceptionType::INVALID_TYPE, "Invalid type"},
+  {ExceptionType::SERIALIZATION, "Serialization"},
+  {ExceptionType::NOT_IMPLEMENTED, "Not implemented"},
+  {ExceptionType::EXPRESSION, "Expression"},
+  {ExceptionType::PARSER, "Parser"},
+  {ExceptionType::BINDER, "Binder"},
+  {ExceptionType::PLANNER, "Planner"},
+  {ExceptionType::SCHEDULER, "Scheduler"},
+  {ExceptionType::EXECUTOR, "Executor"},
+  {ExceptionType::CONSTRAINT, "Constraint"},
+  {ExceptionType::INDEX, "Index"},
+  {ExceptionType::STAT, "Stat"},
+  {ExceptionType::CONNECTION, "Connection"},
+  {ExceptionType::SYNTAX, "Syntax"},
+  {ExceptionType::SETTINGS, "Settings"},
+  {ExceptionType::OPTIMIZER, "Optimizer"},
+  {ExceptionType::NULL_POINTER, "NullPointer"},
+  {ExceptionType::IO, "IO"},
+  {ExceptionType::INTERRUPT, "INTERRUPT"},
+  {ExceptionType::FATAL, "FATAL"},
+  {ExceptionType::INTERNAL, "INTERNAL"},
+  {ExceptionType::INVALID_INPUT, "Invalid Input"},
+  {ExceptionType::OUT_OF_MEMORY, "Out of Memory"},
+  {ExceptionType::PERMISSION, "Permission"},
+  {ExceptionType::PARAMETER_NOT_RESOLVED, "Parameter Not Resolved"},
+  {ExceptionType::PARAMETER_NOT_ALLOWED, "Parameter Not Allowed"},
+  {ExceptionType::HTTP, "HTTP"},
+  {ExceptionType::INVALID_CONFIGURATION, "Invalid Configuration"},
+  {ExceptionType::DATA_CORRUPTION, "Data Corruption"}};
 
 std::string_view Exception::ExceptionTypeToString(ExceptionType type) {
-	for (auto &e : EXCEPTION_MAP) {
-		if (e.type == type) {
-			return e.text;
-		}
-	}
-	return "Unknown";
+  for (auto& e : EXCEPTION_MAP) {
+    if (e.type == type) {
+      return e.text;
+    }
+  }
+  return "Unknown";
 }
 
 ExceptionType Exception::StringToExceptionType(std::string_view type) {
-	for (auto &e : EXCEPTION_MAP) {
-		if (e.text == type) {
-			return e.type;
-		}
-	}
-	return ExceptionType::INVALID;
+  for (auto& e : EXCEPTION_MAP) {
+    if (e.text == type) {
+      return e.type;
+    }
+  }
+  return ExceptionType::INVALID;
 }
 
-irs::containers::NodeHashMap<std::string, std::string> Exception::InitializeExtraInfo(const Expression &expr) {
-	return InitializeExtraInfo(expr.GetQueryLocation());
+irs::containers::NodeHashMap<std::string, std::string>
+Exception::InitializeExtraInfo(const Expression& expr) {
+  return InitializeExtraInfo(expr.GetQueryLocation());
 }
 
-irs::containers::NodeHashMap<std::string, std::string> Exception::InitializeExtraInfo(const ParsedExpression &expr) {
-	return InitializeExtraInfo(expr.GetQueryLocation());
+irs::containers::NodeHashMap<std::string, std::string>
+Exception::InitializeExtraInfo(const ParsedExpression& expr) {
+  return InitializeExtraInfo(expr.GetQueryLocation());
 }
 
-irs::containers::NodeHashMap<std::string, std::string> Exception::InitializeExtraInfo(const QueryErrorContext &error_context) {
-	return InitializeExtraInfo(error_context.query_location);
+irs::containers::NodeHashMap<std::string, std::string>
+Exception::InitializeExtraInfo(const QueryErrorContext& error_context) {
+  return InitializeExtraInfo(error_context.query_location);
 }
 
-irs::containers::NodeHashMap<std::string, std::string> Exception::InitializeExtraInfo(const TableRef &ref) {
-	return InitializeExtraInfo(ref.query_location);
+irs::containers::NodeHashMap<std::string, std::string>
+Exception::InitializeExtraInfo(const TableRef& ref) {
+  return InitializeExtraInfo(ref.query_location);
 }
 
-irs::containers::NodeHashMap<std::string, std::string> Exception::InitializeExtraInfo(QueryLocation error_location) {
-	irs::containers::NodeHashMap<std::string, std::string> result;
-	SetQueryLocation(error_location, result);
-	return result;
+irs::containers::NodeHashMap<std::string, std::string>
+Exception::InitializeExtraInfo(QueryLocation error_location) {
+  irs::containers::NodeHashMap<std::string, std::string> result;
+  SetQueryLocation(error_location, result);
+  return result;
 }
 
 bool Exception::IsExecutionError(ExceptionType type) {
-	switch (type) {
-	case ExceptionType::INVALID_INPUT:
-	case ExceptionType::OUT_OF_RANGE:
-	case ExceptionType::CONVERSION:
-	case ExceptionType::DIVIDE_BY_ZERO:
-		return true;
-	default:
-		return false;
-	}
+  switch (type) {
+    case ExceptionType::INVALID_INPUT:
+    case ExceptionType::OUT_OF_RANGE:
+    case ExceptionType::CONVERSION:
+    case ExceptionType::DIVIDE_BY_ZERO:
+      return true;
+    default:
+      return false;
+  }
 }
 
-irs::containers::NodeHashMap<std::string, std::string> Exception::InitializeExtraInfo(std::string_view subtype, QueryLocation error_location) {
-	irs::containers::NodeHashMap<std::string, std::string> result;
-	result["error_subtype"].assign(subtype);
-	SetQueryLocation(error_location, result);
-	return result;
+irs::containers::NodeHashMap<std::string, std::string>
+Exception::InitializeExtraInfo(std::string_view subtype,
+                               QueryLocation error_location) {
+  irs::containers::NodeHashMap<std::string, std::string> result;
+  result["error_subtype"].assign(subtype);
+  SetQueryLocation(error_location, result);
+  return result;
 }
 
-void Exception::SetQueryLocation(QueryLocation error_location, irs::containers::NodeHashMap<std::string, std::string> &extra_info) {
-	if (error_location.IsValid()) {
-		// "position" is the start offset (kept for backwards compatibility with existing consumers)
-		extra_info["position"] = absl::StrCat(error_location.offset);
-		// "location" is the structured [start, length] source range
-		extra_info["location"] = absl::StrCat("[", error_location.offset, ",", error_location.length, "]");
-	}
+void Exception::SetQueryLocation(
+  QueryLocation error_location,
+  irs::containers::NodeHashMap<std::string, std::string>& extra_info) {
+  if (error_location.IsValid()) {
+    // "position" is the start offset (kept for backwards compatibility with
+    // existing consumers)
+    extra_info["position"] = absl::StrCat(error_location.offset);
+    // "location" is the structured [start, length] source range
+    extra_info["location"] =
+      absl::StrCat("[", error_location.offset, ",", error_location.length, "]");
+  }
 }
 
-InvalidTypeException::InvalidTypeException(const LogicalType &type, std::string_view msg)
-    : Exception(ExceptionType::INVALID_TYPE, absl::StrCat("Invalid Type [", type.ToString(), "]: ", msg)) {
-}
+InvalidTypeException::InvalidTypeException(const LogicalType& type,
+                                           std::string_view msg)
+  : Exception(ExceptionType::INVALID_TYPE,
+              absl::StrCat("Invalid Type [", type.ToString(), "]: ", msg)) {}
 
-InvalidTypeException::InvalidTypeException(std::string_view msg) : Exception(ExceptionType::INVALID_TYPE, msg) {
-}
+InvalidTypeException::InvalidTypeException(std::string_view msg)
+  : Exception(ExceptionType::INVALID_TYPE, msg) {}
 
-TypeMismatchException::TypeMismatchException(const LogicalType &type_1, const LogicalType &type_2, std::string_view msg)
-    : TypeMismatchException(QueryLocation(), type_1, type_2, msg) {
-}
+TypeMismatchException::TypeMismatchException(const LogicalType& type_1,
+                                             const LogicalType& type_2,
+                                             std::string_view msg)
+  : TypeMismatchException(QueryLocation(), type_1, type_2, msg) {}
 
-TypeMismatchException::TypeMismatchException(QueryLocation error_location, const LogicalType &type_1,
-                                             const LogicalType &type_2, std::string_view msg)
-    : Exception(Exception::InitializeExtraInfo(error_location), ExceptionType::MISMATCH_TYPE,
-                absl::StrCat("Type ", type_1.ToString(), " does not match with ", type_2.ToString(), ". ", msg)) {
-}
+TypeMismatchException::TypeMismatchException(QueryLocation error_location,
+                                             const LogicalType& type_1,
+                                             const LogicalType& type_2,
+                                             std::string_view msg)
+  : Exception(Exception::InitializeExtraInfo(error_location),
+              ExceptionType::MISMATCH_TYPE,
+              absl::StrCat("Type ", type_1.ToString(), " does not match with ",
+                           type_2.ToString(), ". ", msg)) {}
 
 NotImplementedException::NotImplementedException(std::string_view msg)
-    : Exception(ExceptionType::NOT_IMPLEMENTED, msg) {
-}
+  : Exception(ExceptionType::NOT_IMPLEMENTED, msg) {}
 
-OutOfRangeException::OutOfRangeException(std::string_view msg) : Exception(ExceptionType::OUT_OF_RANGE, msg) {
-}
+OutOfRangeException::OutOfRangeException(std::string_view msg)
+  : Exception(ExceptionType::OUT_OF_RANGE, msg) {}
 
-ObjectSizeException::ObjectSizeException(std::string_view msg) : Exception(ExceptionType::OBJECT_SIZE, msg) {
-}
+ObjectSizeException::ObjectSizeException(std::string_view msg)
+  : Exception(ExceptionType::OBJECT_SIZE, msg) {}
 
-OutOfRangeException::OutOfRangeException(const double value, const PhysicalType orig_type, const PhysicalType new_type)
-    : Exception(ExceptionType::OUT_OF_RANGE,
-                absl::StrFormat("Type %s with value %f can't be cast because the value is out of range for the "
-                                "destination type %s",
-                                magic_enum::enum_name(orig_type), value, magic_enum::enum_name(new_type))) {
-}
+OutOfRangeException::OutOfRangeException(const double value,
+                                         const PhysicalType orig_type,
+                                         const PhysicalType new_type)
+  : Exception(ExceptionType::OUT_OF_RANGE,
+              absl::StrFormat("Type %s with value %f can't be cast because the "
+                              "value is out of range for the "
+                              "destination type %s",
+                              magic_enum::enum_name(orig_type), value,
+                              magic_enum::enum_name(new_type))) {}
 
-ConnectionException::ConnectionException(std::string_view msg) : Exception(ExceptionType::CONNECTION, msg) {
-}
+ConnectionException::ConnectionException(std::string_view msg)
+  : Exception(ExceptionType::CONNECTION, msg) {}
 
-PermissionException::PermissionException(std::string_view msg) : Exception(ExceptionType::PERMISSION, msg) {
-}
+PermissionException::PermissionException(std::string_view msg)
+  : Exception(ExceptionType::PERMISSION, msg) {}
 
-PermissionException::PermissionException(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, std::string_view msg)
-    : Exception(extra_info, ExceptionType::PERMISSION, msg) {
-}
+PermissionException::PermissionException(
+  const irs::containers::NodeHashMap<std::string, std::string>& extra_info,
+  std::string_view msg)
+  : Exception(extra_info, ExceptionType::PERMISSION, msg) {}
 
-SyntaxException::SyntaxException(std::string_view msg) : Exception(ExceptionType::SYNTAX, msg) {
-}
+SyntaxException::SyntaxException(std::string_view msg)
+  : Exception(ExceptionType::SYNTAX, msg) {}
 
-SyntaxException::SyntaxException(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, std::string_view msg)
-    : Exception(extra_info, ExceptionType::SYNTAX, msg) {
-}
+SyntaxException::SyntaxException(
+  const irs::containers::NodeHashMap<std::string, std::string>& extra_info,
+  std::string_view msg)
+  : Exception(extra_info, ExceptionType::SYNTAX, msg) {}
 
-ConstraintException::ConstraintException(std::string_view msg) : Exception(ExceptionType::CONSTRAINT, msg) {
-}
+ConstraintException::ConstraintException(std::string_view msg)
+  : Exception(ExceptionType::CONSTRAINT, msg) {}
 
-IOException::IOException(std::string_view msg) : Exception(ExceptionType::IO, msg) {
-}
+IOException::IOException(std::string_view msg)
+  : Exception(ExceptionType::IO, msg) {}
 
-IOException::IOException(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, std::string_view msg)
-    : Exception(extra_info, ExceptionType::IO, msg) {
-}
+IOException::IOException(
+  const irs::containers::NodeHashMap<std::string, std::string>& extra_info,
+  std::string_view msg)
+  : Exception(extra_info, ExceptionType::IO, msg) {}
 
 DataCorruptionException::DataCorruptionException(std::string_view msg)
-    : Exception(ExceptionType::DATA_CORRUPTION, msg) {
+  : Exception(ExceptionType::DATA_CORRUPTION, msg) {}
+
+NotImplementedException::NotImplementedException(
+  const irs::containers::NodeHashMap<std::string, std::string>& extra_info,
+  std::string_view msg)
+  : Exception(extra_info, ExceptionType::NOT_IMPLEMENTED, msg) {}
+
+SerializationException::SerializationException(std::string_view msg)
+  : Exception(ExceptionType::SERIALIZATION, msg) {}
+
+InterruptException::InterruptException()
+  : Exception(ExceptionType::INTERRUPT, INTERRUPT_MESSAGE) {}
+
+InterruptException::InterruptException(const std::string& message)
+  : Exception(ExceptionType::INTERRUPT, message) {}
+
+FatalException::FatalException(ExceptionType type, std::string_view msg)
+  : Exception(type, msg) {
+  // FIXME: Make any log context available to add error logging.
 }
 
-NotImplementedException::NotImplementedException(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, std::string_view msg)
-    : Exception(extra_info, ExceptionType::NOT_IMPLEMENTED, msg) {
-}
-
-SerializationException::SerializationException(std::string_view msg) : Exception(ExceptionType::SERIALIZATION, msg) {
-}
-
-InterruptException::InterruptException() : Exception(ExceptionType::INTERRUPT, INTERRUPT_MESSAGE) {
-}
-
-InterruptException::InterruptException(const std::string &message) : Exception(ExceptionType::INTERRUPT, message) {
-}
-
-FatalException::FatalException(ExceptionType type, std::string_view msg) : Exception(type, msg) {
-	// FIXME: Make any log context available to add error logging.
-}
-
-InternalException::InternalException(std::string_view msg) : Exception(ExceptionType::INTERNAL, msg) {
-	// FIXME: Make any log context available to add error logging.
+InternalException::InternalException(std::string_view msg)
+  : Exception(ExceptionType::INTERNAL, msg) {
+  // FIXME: Make any log context available to add error logging.
 #ifdef DUCKDB_CRASH_ON_ASSERT
-	Printer::Print(absl::StrCat("ABORT THROWN BY INTERNAL EXCEPTION: ", msg, "\n", StackTrace::GetStackTrace()));
-	abort();
+  Printer::Print(absl::StrCat("ABORT THROWN BY INTERNAL EXCEPTION: ", msg, "\n",
+                              StackTrace::GetStackTrace()));
+  abort();
 #endif
 }
 
-InternalException::InternalException(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, std::string_view msg)
-    : Exception(extra_info, ExceptionType::INTERNAL, msg) {
-}
+InternalException::InternalException(
+  const irs::containers::NodeHashMap<std::string, std::string>& extra_info,
+  std::string_view msg)
+  : Exception(extra_info, ExceptionType::INTERNAL, msg) {}
 
-InvalidInputException::InvalidInputException(std::string_view msg) : Exception(ExceptionType::INVALID_INPUT, msg) {
-}
+InvalidInputException::InvalidInputException(std::string_view msg)
+  : Exception(ExceptionType::INVALID_INPUT, msg) {}
 
-InvalidInputException::InvalidInputException(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, std::string_view msg)
-    : Exception(extra_info, ExceptionType::INVALID_INPUT, msg) {
-}
+InvalidInputException::InvalidInputException(
+  const irs::containers::NodeHashMap<std::string, std::string>& extra_info,
+  std::string_view msg)
+  : Exception(extra_info, ExceptionType::INVALID_INPUT, msg) {}
 
-InvalidConfigurationException::InvalidConfigurationException(std::string_view msg)
-    : Exception(ExceptionType::INVALID_CONFIGURATION, msg) {
-}
+InvalidConfigurationException::InvalidConfigurationException(
+  std::string_view msg)
+  : Exception(ExceptionType::INVALID_CONFIGURATION, msg) {}
 
-InvalidConfigurationException::InvalidConfigurationException(const irs::containers::NodeHashMap<std::string, std::string> &extra_info,
-                                                             std::string_view msg)
-    : Exception(extra_info, ExceptionType::INVALID_CONFIGURATION, msg) {
-}
+InvalidConfigurationException::InvalidConfigurationException(
+  const irs::containers::NodeHashMap<std::string, std::string>& extra_info,
+  std::string_view msg)
+  : Exception(extra_info, ExceptionType::INVALID_CONFIGURATION, msg) {}
 
 OutOfMemoryException::OutOfMemoryException(std::string_view msg)
-    : Exception(ExceptionType::OUT_OF_MEMORY, ExtendOutOfMemoryError(msg)) {
-}
+  : Exception(ExceptionType::OUT_OF_MEMORY, ExtendOutOfMemoryError(msg)) {}
 
 std::string OutOfMemoryException::ExtendOutOfMemoryError(std::string_view msg) {
-	if (absl::StrContains(msg, "Possible solutions:")) {
-		// already extended
-		return std::string(msg);
-	}
-	return absl::StrCat(msg, "\n\nPossible solutions:\n"
-	                         "* Reducing the number of threads (SET threads=X)\n"
-	                         "* Disabling insertion-order preservation (SET preserve_insertion_order=false)\n"
-	                         "* Increasing the memory limit (SET memory_limit='...GB')");
+  if (absl::StrContains(msg, "Possible solutions:")) {
+    // already extended
+    return std::string(msg);
+  }
+  return absl::StrCat(
+    msg,
+    "\n\nPossible solutions:\n"
+    "* Reducing the number of threads (SET threads=X)\n"
+    "* Disabling insertion-order preservation (SET "
+    "preserve_insertion_order=false)\n"
+    "* Increasing the memory limit (SET memory_limit='...GB')");
 }
 
 ParameterNotAllowedException::ParameterNotAllowedException(std::string_view msg)
-    : Exception(ExceptionType::PARAMETER_NOT_ALLOWED, msg) {
-}
+  : Exception(ExceptionType::PARAMETER_NOT_ALLOWED, msg) {}
 
 ParameterNotResolvedException::ParameterNotResolvedException()
-    : Exception(ExceptionType::PARAMETER_NOT_RESOLVED, "Parameter types could not be resolved") {
-}
+  : Exception(ExceptionType::PARAMETER_NOT_RESOLVED,
+              "Parameter types could not be resolved") {}
 
-} // namespace duckdb
+}  // namespace duckdb

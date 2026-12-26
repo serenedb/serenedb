@@ -19,59 +19,67 @@ namespace duckdb {
 
 //! The PhysicalColumnDataScan scans a ColumnDataCollection
 class PhysicalColumnDataScan : public PhysicalOperator {
-public:
-	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::INVALID;
+ public:
+  static constexpr const PhysicalOperatorType TYPE =
+    PhysicalOperatorType::INVALID;
 
-public:
-	PhysicalColumnDataScan(PhysicalPlan &physical_plan, std::vector<LogicalType> types, PhysicalOperatorType op_type,
-	                       idx_t estimated_cardinality, optionally_owned_ptr<ColumnDataCollection> collection);
-	PhysicalColumnDataScan(PhysicalPlan &physical_plan, std::vector<LogicalType> types, PhysicalOperatorType op_type,
-	                       idx_t estimated_cardinality, optionally_owned_ptr<ColumnDataCollection> collection,
-	                       std::vector<column_t> column_ids);
+ public:
+  PhysicalColumnDataScan(PhysicalPlan& physical_plan,
+                         std::vector<LogicalType> types,
+                         PhysicalOperatorType op_type,
+                         idx_t estimated_cardinality,
+                         optionally_owned_ptr<ColumnDataCollection> collection);
+  PhysicalColumnDataScan(PhysicalPlan& physical_plan,
+                         std::vector<LogicalType> types,
+                         PhysicalOperatorType op_type,
+                         idx_t estimated_cardinality,
+                         optionally_owned_ptr<ColumnDataCollection> collection,
+                         std::vector<column_t> column_ids);
 
-	PhysicalColumnDataScan(PhysicalPlan &physical_plan, std::vector<LogicalType> types, PhysicalOperatorType op_type,
-	                       idx_t estimated_cardinality, TableIndex cte_index);
+  PhysicalColumnDataScan(PhysicalPlan& physical_plan,
+                         std::vector<LogicalType> types,
+                         PhysicalOperatorType op_type,
+                         idx_t estimated_cardinality, TableIndex cte_index);
 
-	//! (optionally owned) column data collection to scan
-	optionally_owned_ptr<ColumnDataCollection> collection;
-	optional_ptr<PhysicalOperator> cte_source;
-	//! Column ids scanned from the underlying collection
-	std::vector<column_t> column_ids;
+  //! (optionally owned) column data collection to scan
+  optionally_owned_ptr<ColumnDataCollection> collection;
+  optional_ptr<PhysicalOperator> cte_source;
+  //! Column ids scanned from the underlying collection
+  std::vector<column_t> column_ids;
 
-	TableIndex cte_index;
-	optional_idx delim_index;
+  TableIndex cte_index;
+  optional_idx delim_index;
 
-public:
-	std::unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const override;
-	std::unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context,
-	                                                   const OperatorPartitionInfo &partition_info) const override;
-	std::unique_ptr<LocalSourceState> GetLocalSourceState(ExecutionContext &context,
-	                                                 GlobalSourceState &gstate) const override;
-	SourceResultType GetDataInternal(ExecutionContext &context, DataChunk &chunk,
-	                                 OperatorSourceInput &input) const override;
-	ProgressData GetProgress(ClientContext &context, GlobalSourceState &gstate) const override;
-	OperatorPartitionData GetPartitionData(ExecutionContext &context, DataChunk &chunk, GlobalSourceState &gstate,
-	                                       LocalSourceState &lstate,
-	                                       const OperatorPartitionInfo &partition_info) const override;
+ public:
+  std::unique_ptr<GlobalSourceState> GetGlobalSourceState(
+    ClientContext& context) const override;
+  std::unique_ptr<GlobalSourceState> GetGlobalSourceState(
+    ClientContext& context,
+    const OperatorPartitionInfo& partition_info) const override;
+  std::unique_ptr<LocalSourceState> GetLocalSourceState(
+    ExecutionContext& context, GlobalSourceState& gstate) const override;
+  SourceResultType GetDataInternal(ExecutionContext& context, DataChunk& chunk,
+                                   OperatorSourceInput& input) const override;
+  ProgressData GetProgress(ClientContext& context,
+                           GlobalSourceState& gstate) const override;
+  OperatorPartitionData GetPartitionData(
+    ExecutionContext& context, DataChunk& chunk, GlobalSourceState& gstate,
+    LocalSourceState& lstate,
+    const OperatorPartitionInfo& partition_info) const override;
 
-	bool IsSource() const override {
-		return true;
-	}
-	bool SupportsPartitioning(const OperatorPartitionInfo &partition_info) const override;
+  bool IsSource() const override { return true; }
+  bool SupportsPartitioning(
+    const OperatorPartitionInfo& partition_info) const override;
 
-	OrderPreservationType SourceOrder() const override {
-		return source_order;
-	}
+  OrderPreservationType SourceOrder() const override { return source_order; }
 
-	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
-	bool ParallelSource() const override {
-		return true;
-	}
+  InsertionOrderPreservingMap<std::string> ParamsToString() const override;
+  bool ParallelSource() const override { return true; }
 
-	OrderPreservationType source_order = OrderPreservationType::INSERTION_ORDER;
+  OrderPreservationType source_order = OrderPreservationType::INSERTION_ORDER;
 
-public:
-	void BuildPipelines(Pipeline &current, MetaPipeline &meta_pipeline) override;
+ public:
+  void BuildPipelines(Pipeline& current, MetaPipeline& meta_pipeline) override;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

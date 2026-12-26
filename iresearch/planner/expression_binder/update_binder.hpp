@@ -15,16 +15,17 @@
 
 namespace duckdb {
 
-//! The UPDATE binder is responsible for binding an expression within an UPDATE statement
+//! The UPDATE binder is responsible for binding an expression within an UPDATE
+//! statement
 class UpdateBinder : public ExpressionBinder {
-public:
-	UpdateBinder(Binder &binder, ClientContext &context);
+ public:
+  UpdateBinder(Binder& binder, ClientContext& context);
 
-protected:
-	BindResult BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,
-	                          bool root_expression = false) override;
+ protected:
+  BindResult BindExpression(std::unique_ptr<ParsedExpression>& expr_ptr,
+                            idx_t depth, bool root_expression = false) override;
 
-	std::string UnsupportedAggregateMessage() override;
+  std::string UnsupportedAggregateMessage() override;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

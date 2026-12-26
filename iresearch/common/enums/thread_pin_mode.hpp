@@ -15,6 +15,10 @@
 
 namespace duckdb {
 
-enum class ThreadPinMode : uint8_t { OFF = 0, ON = 1, AUTO = 2 };
+enum class ThreadPinMode : uint8_t {
+  OFF = 0,
+  ON = 1,
+  AUTO = 2,
+};
 
-} // namespace duckdb
+}  // namespace duckdb

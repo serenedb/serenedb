@@ -17,10 +17,11 @@
 #include "iresearch/common/enums/physical_operator_type.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/execution/execution_context.hpp"
-#include "iresearch/parallel/interrupt.hpp"
 #include "iresearch/execution/partition_info.hpp"
+#include "iresearch/parallel/interrupt.hpp"
 
 namespace duckdb {
+
 class Event;
 class Executor;
 class PhysicalOperator;
@@ -31,205 +32,189 @@ class InterruptState;
 
 // LCOV_EXCL_START
 class OperatorState {
-public:
-	virtual ~OperatorState() = default;
+ public:
+  virtual ~OperatorState() = default;
 
-	virtual void Finalize(const PhysicalOperator &op, ExecutionContext &context) {
-	}
+  virtual void Finalize(const PhysicalOperator& op, ExecutionContext& context) {
+  }
 
-	virtual bool SupportsReuse() const {
-		return false;
-	}
+  virtual bool SupportsReuse() const { return false; }
 
-	virtual void Reset() {
-	}
+  virtual void Reset() {}
 
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
-	}
+  template<typename TARGET>
+  TARGET& Cast() {
+    DynamicCastCheck<TARGET>(this);
+    return reinterpret_cast<TARGET&>(*this);
+  }
+  template<typename TARGET>
+  const TARGET& Cast() const {
+    DynamicCastCheck<TARGET>(this);
+    return reinterpret_cast<const TARGET&>(*this);
+  }
 };
 
 class GlobalOperatorState {
-public:
-	virtual ~GlobalOperatorState() = default;
+ public:
+  virtual ~GlobalOperatorState() = default;
 
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
-	}
+  template<typename TARGET>
+  TARGET& Cast() {
+    DynamicCastCheck<TARGET>(this);
+    return reinterpret_cast<TARGET&>(*this);
+  }
+  template<typename TARGET>
+  const TARGET& Cast() const {
+    DynamicCastCheck<TARGET>(this);
+    return reinterpret_cast<const TARGET&>(*this);
+  }
 
-	virtual idx_t MaxThreads(idx_t source_max_threads) {
-		return source_max_threads;
-	}
+  virtual idx_t MaxThreads(idx_t source_max_threads) {
+    return source_max_threads;
+  }
 };
 
 class GlobalSinkState : public StateWithBlockableTasks {
-public:
-	GlobalSinkState() : state(SinkFinalizeType::READY) {
-	}
-	virtual ~GlobalSinkState() = default;
+ public:
+  GlobalSinkState() : state(SinkFinalizeType::READY) {}
+  virtual ~GlobalSinkState() = default;
 
-	SinkFinalizeType state;
+  SinkFinalizeType state;
 
-	virtual bool SupportsReuse() const {
-		return false;
-	}
+  virtual bool SupportsReuse() const { return false; }
 
-	virtual void Reset(ClientContext &context) {
-		absl::MutexLock guard(lock);
-		ResetBlocking();
-		state = SinkFinalizeType::READY;
-	}
+  virtual void Reset(ClientContext& context) {
+    absl::MutexLock guard(lock);
+    ResetBlocking();
+    state = SinkFinalizeType::READY;
+  }
 
-	virtual void ResetForThreads(ClientContext &context, idx_t thread_count) {
-		Reset(context);
-	}
+  virtual void ResetForThreads(ClientContext& context, idx_t thread_count) {
+    Reset(context);
+  }
 
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
-	}
+  template<typename TARGET>
+  TARGET& Cast() {
+    DynamicCastCheck<TARGET>(this);
+    return reinterpret_cast<TARGET&>(*this);
+  }
+  template<typename TARGET>
+  const TARGET& Cast() const {
+    DynamicCastCheck<TARGET>(this);
+    return reinterpret_cast<const TARGET&>(*this);
+  }
 
-	virtual idx_t MaxThreads(idx_t source_max_threads) {
-		return source_max_threads;
-	}
+  virtual idx_t MaxThreads(idx_t source_max_threads) {
+    return source_max_threads;
+  }
 };
 
 class LocalSinkState {
-public:
-	virtual ~LocalSinkState() = default;
+ public:
+  virtual ~LocalSinkState() = default;
 
-	//! Source partition info
-	SourcePartitionInfo partition_info;
+  //! Source partition info
+  SourcePartitionInfo partition_info;
 
-	virtual bool SupportsReuse() const {
-		return false;
-	}
+  virtual bool SupportsReuse() const { return false; }
 
-	virtual void Reset(ExecutionContext &context, GlobalSinkState &gstate) {
-	}
+  virtual void Reset(ExecutionContext& context, GlobalSinkState& gstate) {}
 
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
-	}
+  template<typename TARGET>
+  TARGET& Cast() {
+    DynamicCastCheck<TARGET>(this);
+    return reinterpret_cast<TARGET&>(*this);
+  }
+  template<typename TARGET>
+  const TARGET& Cast() const {
+    DynamicCastCheck<TARGET>(this);
+    return reinterpret_cast<const TARGET&>(*this);
+  }
 };
 
 class GlobalSourceState : public StateWithBlockableTasks {
-public:
-	virtual ~GlobalSourceState() = default;
+ public:
+  virtual ~GlobalSourceState() = default;
 
-	virtual idx_t MaxThreads() {
-		return 1;
-	}
+  virtual idx_t MaxThreads() { return 1; }
 
-	virtual bool SupportsReuse() const {
-		return false;
-	}
+  virtual bool SupportsReuse() const { return false; }
 
-	virtual void Reset(ClientContext &context) {
-		enough_rows = false;
-		absl::MutexLock guard(lock);
-		ResetBlocking();
-	}
+  virtual void Reset(ClientContext& context) {
+    enough_rows = false;
+    absl::MutexLock guard(lock);
+    ResetBlocking();
+  }
 
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
-	}
+  template<typename TARGET>
+  TARGET& Cast() {
+    DynamicCastCheck<TARGET>(this);
+    return reinterpret_cast<TARGET&>(*this);
+  }
+  template<typename TARGET>
+  const TARGET& Cast() const {
+    DynamicCastCheck<TARGET>(this);
+    return reinterpret_cast<const TARGET&>(*this);
+  }
 
-	std::atomic<bool> enough_rows {false};
+  std::atomic<bool> enough_rows{false};
 };
 
 class LocalSourceState {
-public:
-	virtual ~LocalSourceState() = default;
+ public:
+  virtual ~LocalSourceState() = default;
 
-	virtual bool SupportsReuse() const {
-		return false;
-	}
+  virtual bool SupportsReuse() const { return false; }
 
-	virtual void Reset(ExecutionContext &context, GlobalSourceState &gstate) {
-	}
+  virtual void Reset(ExecutionContext& context, GlobalSourceState& gstate) {}
 
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
-	}
+  template<typename TARGET>
+  TARGET& Cast() {
+    DynamicCastCheck<TARGET>(this);
+    return reinterpret_cast<TARGET&>(*this);
+  }
+  template<typename TARGET>
+  const TARGET& Cast() const {
+    DynamicCastCheck<TARGET>(this);
+    return reinterpret_cast<const TARGET&>(*this);
+  }
 };
 
 struct OperatorSinkInput {
-	GlobalSinkState &global_state;
-	LocalSinkState &local_state;
-	InterruptState &interrupt_state;
+  GlobalSinkState& global_state;
+  LocalSinkState& local_state;
+  InterruptState& interrupt_state;
 };
 
 struct OperatorSourceInput {
-	GlobalSourceState &global_state;
-	LocalSourceState &local_state;
-	InterruptState &interrupt_state;
-	SourceBatchIndexState batch_index_state = SourceBatchIndexState::UNCHANGED;
+  GlobalSourceState& global_state;
+  LocalSourceState& local_state;
+  InterruptState& interrupt_state;
+  SourceBatchIndexState batch_index_state = SourceBatchIndexState::UNCHANGED;
 };
 
 struct OperatorSinkCombineInput {
-	GlobalSinkState &global_state;
-	LocalSinkState &local_state;
-	InterruptState &interrupt_state;
+  GlobalSinkState& global_state;
+  LocalSinkState& local_state;
+  InterruptState& interrupt_state;
 };
 
 struct OperatorSinkFinalizeInput {
-	GlobalSinkState &global_state;
-	InterruptState &interrupt_state;
+  GlobalSinkState& global_state;
+  InterruptState& interrupt_state;
 };
 
 struct OperatorFinalizeInput {
-	GlobalOperatorState &global_state;
-	InterruptState &interrupt_state;
+  GlobalOperatorState& global_state;
+  InterruptState& interrupt_state;
 };
 
 struct OperatorSinkNextBatchInput {
-	GlobalSinkState &global_state;
-	LocalSinkState &local_state;
-	InterruptState &interrupt_state;
+  GlobalSinkState& global_state;
+  LocalSinkState& local_state;
+  InterruptState& interrupt_state;
 };
 
 // LCOV_EXCL_STOP
 
-} // namespace duckdb
+}  // namespace duckdb

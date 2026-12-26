@@ -18,30 +18,33 @@
 namespace duckdb {
 
 std::string SubqueryRef::ToString() const {
-	return BaseToString(absl::StrCat(lateral ? "LATERAL (" : "(", subquery->ToString(), ")"), column_name_alias);
+  return BaseToString(
+    absl::StrCat(lateral ? "LATERAL (" : "(", subquery->ToString(), ")"),
+    column_name_alias);
 }
 
-SubqueryRef::SubqueryRef() : TableRef(TableReferenceType::SUBQUERY) {
+SubqueryRef::SubqueryRef() : TableRef(TableReferenceType::SUBQUERY) {}
+
+SubqueryRef::SubqueryRef(std::unique_ptr<SelectStatement> subquery_p,
+                         Identifier alias_p)
+  : TableRef(TableReferenceType::SUBQUERY), subquery(std::move(subquery_p)) {
+  this->alias = std::move(alias_p);
 }
 
-SubqueryRef::SubqueryRef(std::unique_ptr<SelectStatement> subquery_p, Identifier alias_p)
-    : TableRef(TableReferenceType::SUBQUERY), subquery(std::move(subquery_p)) {
-	this->alias = std::move(alias_p);
-}
-
-bool SubqueryRef::Equals(const TableRef &other_p) const {
-	if (!TableRef::Equals(other_p)) {
-		return false;
-	}
-	auto &other = other_p.Cast<SubqueryRef>();
-	return lateral == other.lateral && subquery->Equals(*other.subquery);
+bool SubqueryRef::Equals(const TableRef& other_p) const {
+  if (!TableRef::Equals(other_p)) {
+    return false;
+  }
+  auto& other = other_p.Cast<SubqueryRef>();
+  return lateral == other.lateral && subquery->Equals(*other.subquery);
 }
 
 std::unique_ptr<TableRef> SubqueryRef::Copy() {
-	auto copy = std::make_unique<SubqueryRef>(irs::utils::downCast<SelectStatement>(subquery->Copy()), alias);
-	copy->lateral = lateral;
-	CopyProperties(*copy);
-	return std::move(copy);
+  auto copy = std::make_unique<SubqueryRef>(
+    irs::utils::downCast<SelectStatement>(subquery->Copy()), alias);
+  copy->lateral = lateral;
+  CopyProperties(*copy);
+  return std::move(copy);
 }
 
-} // namespace duckdb
+}  // namespace duckdb

@@ -13,8 +13,6 @@
 
 namespace duckdb {
 
-idx_t LogicalPragma::EstimateCardinality(ClientContext &context) {
-	return 1;
-}
+idx_t LogicalPragma::EstimateCardinality(ClientContext& context) { return 1; }
 
-} // namespace duckdb
+}  // namespace duckdb

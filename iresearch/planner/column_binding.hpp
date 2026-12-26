@@ -11,32 +11,35 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include <string>
-#include "iresearch/common/table_index.hpp"
-#include "iresearch/common/projection_index.hpp"
-
 #include <functional>
+#include <string>
+
+#include "iresearch/common/common.hpp"
+#include "iresearch/common/projection_index.hpp"
+#include "iresearch/common/table_index.hpp"
 
 namespace duckdb {
+
 class Serializer;
 class Deserializer;
 
 struct ColumnBinding {
-	ColumnBinding();
-	ColumnBinding(TableIndex table, ProjectionIndex column);
+  ColumnBinding();
+  ColumnBinding(TableIndex table, ProjectionIndex column);
 
-	TableIndex table_index;
-	ProjectionIndex column_index;
+  TableIndex table_index;
+  ProjectionIndex column_index;
 
-public:
-	std::string ToString() const;
+ public:
+  std::string ToString() const;
 
-	bool operator==(const ColumnBinding &rhs) const = default;
-	static ProjectionIndex PushExpression(std::vector<std::unique_ptr<Expression>> &expressions, std::unique_ptr<Expression> new_expr);
+  bool operator==(const ColumnBinding& rhs) const = default;
+  static ProjectionIndex PushExpression(
+    std::vector<std::unique_ptr<Expression>>& expressions,
+    std::unique_ptr<Expression> new_expr);
 
-	void Serialize(Serializer &serializer) const;
-	static ColumnBinding Deserialize(Deserializer &deserializer);
+  void Serialize(Serializer& serializer) const;
+  static ColumnBinding Deserialize(Deserializer& deserializer);
 };
 
-} // namespace duckdb
+}  // namespace duckdb

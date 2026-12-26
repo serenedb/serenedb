@@ -15,13 +15,16 @@
 
 namespace duckdb {
 
-// The Enum Comparison rule rewrites cases where two Enums are compared on an equality check
+// The Enum Comparison rule rewrites cases where two Enums are compared on an
+// equality check
 class EnumComparisonRule : public Rule {
-public:
-	explicit EnumComparisonRule(ExpressionRewriter &rewriter);
+ public:
+  explicit EnumComparisonRule(ExpressionRewriter& rewriter);
 
-	std::unique_ptr<Expression> Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings, bool &changes_made,
-	                             bool is_root) override;
+  std::unique_ptr<Expression> Apply(
+    LogicalOperator& op,
+    std::vector<std::reference_wrapper<Expression>>& bindings,
+    bool& changes_made, bool is_root) override;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

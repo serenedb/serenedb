@@ -11,72 +11,73 @@
 
 #pragma once
 
+#include <cmath>
+#include <cstring>
+#include <limits>
+
 #include "iresearch/common/common.hpp"
-#include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/interval.hpp"
-
-#include <limits>
-#include <cstring>
-#include <cmath>
+#include "iresearch/common/types/string_type.hpp"
 
 namespace duckdb {
 
 //! Placeholder to insert in Vectors or to use for hashing NULLs
-template <class T>
+template<typename T>
 inline T NullValue() {
-	return std::numeric_limits<T>::min();
+  return std::numeric_limits<T>::min();
 }
 
 //! This could be two bytes but then GCC gives a warning when it's copied
 constexpr const char str_nil[4] = {'\200', '\0', '\0', '\0'};
 
-template <>
-inline const char *NullValue() {
-	D_ASSERT(str_nil[0] == '\200' && str_nil[1] == '\0' && str_nil[2] == '\0' && str_nil[3] == '\0');
-	return str_nil;
+template<>
+inline const char* NullValue() {
+  D_ASSERT(str_nil[0] == '\200' && str_nil[1] == '\0' && str_nil[2] == '\0' &&
+           str_nil[3] == '\0');
+  return str_nil;
 }
 
-template <>
+template<>
 inline string_t NullValue() {
-	return string_t(NullValue<const char *>());
+  return string_t(NullValue<const char*>());
 }
 
-template <>
-inline char *NullValue() {
-	return (char *)NullValue<const char *>(); // NOLINT
+template<>
+inline char* NullValue() {
+  return (char*)NullValue<const char*>();  // NOLINT
 }
 
-template <>
+template<>
 inline std::string NullValue() {
-	return std::string(NullValue<const char *>());
+  return std::string(NullValue<const char*>());
 }
 
-template <>
+template<>
 inline interval_t NullValue() {
-	interval_t null_value;
-	null_value.days = NullValue<int32_t>();
-	null_value.months = NullValue<int32_t>();
-	null_value.micros = NullValue<int64_t>();
-	return null_value;
+  interval_t null_value;
+  null_value.days = NullValue<int32_t>();
+  null_value.months = NullValue<int32_t>();
+  null_value.micros = NullValue<int64_t>();
+  return null_value;
 }
 
-template <>
+template<>
 inline hugeint_t NullValue() {
-	hugeint_t min;
-	min.lower = 0;
-	min.upper = std::numeric_limits<int64_t>::min();
-	return min;
+  hugeint_t min;
+  min.lower = 0;
+  min.upper = std::numeric_limits<int64_t>::min();
+  return min;
 }
 
-template <>
+template<>
 inline float NullValue() {
-	return NAN;
+  return NAN;
 }
 
-template <>
+template<>
 inline double NullValue() {
-	return NAN;
+  return NAN;
 }
 
-} // namespace duckdb
+}  // namespace duckdb

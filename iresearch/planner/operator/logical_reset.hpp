@@ -18,26 +18,26 @@
 namespace duckdb {
 
 class LogicalReset : public LogicalOperator {
-public:
-	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_RESET;
+ public:
+  static constexpr const LogicalOperatorType TYPE =
+    LogicalOperatorType::LOGICAL_RESET;
 
-public:
-	LogicalReset(Identifier name_p, SetScope scope_p)
-	    : LogicalOperator(LogicalOperatorType::LOGICAL_RESET), name(std::move(name_p)), scope(scope_p) {
-	}
+ public:
+  LogicalReset(Identifier name_p, SetScope scope_p)
+    : LogicalOperator(LogicalOperatorType::LOGICAL_RESET),
+      name(std::move(name_p)),
+      scope(scope_p) {}
 
-	Identifier name;
-	SetScope scope;
+  Identifier name;
+  SetScope scope;
 
-public:
-	bool SupportSerialization() const final { return false; }
+ public:
+  bool SupportSerialization() const final { return false; }
 
-	idx_t EstimateCardinality(ClientContext &context) override;
+  idx_t EstimateCardinality(ClientContext& context) override;
 
-protected:
-	void ResolveTypes() override {
-		types.emplace_back(LogicalType::BOOLEAN);
-	}
+ protected:
+  void ResolveTypes() override { types.emplace_back(LogicalType::BOOLEAN); }
 };
 
-} // namespace duckdb
+}  // namespace duckdb

@@ -16,95 +16,100 @@
 #include "iresearch/spatial/util/function_builder.hpp"
 
 namespace duckdb {
-
 namespace {
 
 //------------------------------------------------------------------------
 // ENVELOPE AGG
 //------------------------------------------------------------------------
 struct ExtentAggFunction {
-	template <class STATE>
-	static void Initialize(STATE &state) {
-		state = GeometryExtent::Empty();
-	}
+  template<typename STATE>
+  static void Initialize(STATE& state) {
+    state = GeometryExtent::Empty();
+  }
 
-	template <class STATE, class OP>
-	static void Combine(const STATE &source, STATE &target, AggregateInputData &) {
-		target.Merge(source);
-	}
+  template<typename STATE, typename OP>
+  static void Combine(const STATE& source, STATE& target, AggregateInputData&) {
+    target.Merge(source);
+  }
 
-	template <class INPUT_TYPE, class STATE, class OP>
-	static void Operation(STATE &state, const INPUT_TYPE &input, AggregateUnaryInput &) {
-		Geometry::GetExtent(input, state, NanOrdinate::MISSING);
-	}
+  template<typename INPUT_TYPE, typename STATE, typename OP>
+  static void Operation(STATE& state, const INPUT_TYPE& input,
+                        AggregateUnaryInput&) {
+    Geometry::GetExtent(input, state, NanOrdinate::MISSING);
+  }
 
-	template <class INPUT_TYPE, class STATE, class OP>
-	static void ConstantOperation(STATE &state, const INPUT_TYPE &input, AggregateUnaryInput &agg, idx_t) {
-		Operation<INPUT_TYPE, STATE, OP>(state, input, agg);
-	}
+  template<typename INPUT_TYPE, typename STATE, typename OP>
+  static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
+                                AggregateUnaryInput& agg, idx_t) {
+    Operation<INPUT_TYPE, STATE, OP>(state, input, agg);
+  }
 
-	template <class T, class STATE>
-	static void Finalize(STATE &state, T &target, AggregateFinalizeData &finalize_data) {
-		if (state.IsEmptyXY()) {
-			finalize_data.ReturnNull();
-			return;
-		}
+  template<typename T, typename STATE>
+  static void Finalize(STATE& state, T& target,
+                       AggregateFinalizeData& finalize_data) {
+    if (state.IsEmptyXY()) {
+      finalize_data.ReturnNull();
+      return;
+    }
 
-		target = GeometryLocalState::Serialize(finalize_data.result,
-		                                       sgl::box_polygon(state.x_min, state.y_min, state.x_max, state.y_max));
-	}
+    target = GeometryLocalState::Serialize(
+      finalize_data.result,
+      sgl::box_polygon(state.x_min, state.y_min, state.x_max, state.y_max));
+  }
 
-	static bool IgnoreNull() {
-		return true;
-	}
+  static bool IgnoreNull() { return true; }
 };
 
 //------------------------------------------------------------------------------
 // Documentation
 //------------------------------------------------------------------------------
-// static constexpr DocTag DOC_TAGS[] = {{"ext", "spatial"}, {"category", "construction"}};
-static constexpr const char *DOC_DESCRIPTION = R"(
+// static constexpr DocTag DOC_TAGS[] = {{"ext", "spatial"}, {"category",
+// "construction"}};
+static constexpr const char* DOC_DESCRIPTION = R"(
     Computes the minimal-bounding-box polygon containing the set of input geometries
 )";
-static constexpr const char *DOC_EXAMPLE = R"(
+static constexpr const char* DOC_EXAMPLE = R"(
 	SELECT ST_Extent_Agg(geom) FROM UNNEST([ST_Point(1,1), ST_Point(5,5)]) AS _(geom);
 	-- POLYGON ((1 1, 1 5, 5 5, 5 1, 1 1))
 )";
 
-static constexpr const char *DOC_ALIAS_DESCRIPTION = R"(
+static constexpr const char* DOC_ALIAS_DESCRIPTION = R"(
 	Alias for [ST_Extent_Agg](#st_extent_agg).
 
 	Computes the minimal-bounding-box polygon containing the set of input geometries.
 )";
 
-} // namespace
+}  // namespace
 
 //------------------------------------------------------------------------
 // Register
 //------------------------------------------------------------------------
-void RegisterSpatialAggregateFunctions(BuiltinFunctions &loader) {
-	auto agg = AggregateFunction::UnaryAggregate<GeometryExtent, string_t, string_t, ExtentAggFunction>(
-	    LogicalType::GEOMETRY(), LogicalType::GEOMETRY());
+void RegisterSpatialAggregateFunctions(BuiltinFunctions& loader) {
+  auto agg = AggregateFunction::UnaryAggregate<GeometryExtent, string_t,
+                                               string_t, ExtentAggFunction>(
+    LogicalType::GEOMETRY(), LogicalType::GEOMETRY());
 
-	agg.SetBindCallback(GeoTypes::PropagateCRS);
+  agg.SetBindCallback(GeoTypes::PropagateCRS);
 
-	FunctionBuilder::RegisterAggregate(loader, "ST_Extent_Agg", [&](AggregateFunctionBuilder &func) {
-		func.SetFunction(agg);
-		func.SetDescription(DOC_DESCRIPTION);
-		func.SetExample(DOC_EXAMPLE);
-		func.CanThrowErrors();
+  FunctionBuilder::RegisterAggregate(loader, "ST_Extent_Agg",
+                                     [&](AggregateFunctionBuilder& func) {
+                                       func.SetFunction(agg);
+                                       func.SetDescription(DOC_DESCRIPTION);
+                                       func.SetExample(DOC_EXAMPLE);
+                                       func.CanThrowErrors();
 
-		func.SetCategory("construction");
-	});
+                                       func.SetCategory("construction");
+                                     });
 
-	FunctionBuilder::RegisterAggregate(loader, "ST_Envelope_Agg", [&](AggregateFunctionBuilder &func) {
-		func.SetFunction(agg);
-		func.SetDescription(DOC_ALIAS_DESCRIPTION);
-		func.SetExample(DOC_EXAMPLE);
-		func.CanThrowErrors();
+  FunctionBuilder::RegisterAggregate(
+    loader, "ST_Envelope_Agg", [&](AggregateFunctionBuilder& func) {
+      func.SetFunction(agg);
+      func.SetDescription(DOC_ALIAS_DESCRIPTION);
+      func.SetExample(DOC_EXAMPLE);
+      func.CanThrowErrors();
 
-		func.SetCategory("construction");
-	});
+      func.SetCategory("construction");
+    });
 }
 
-} // namespace duckdb
+}  // namespace duckdb

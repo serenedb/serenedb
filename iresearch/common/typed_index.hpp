@@ -11,27 +11,23 @@
 
 #pragma once
 
-#include "iresearch/common/constants.hpp"
-
 #include <compare>
+
+#include "iresearch/common/constants.hpp"
 
 namespace duckdb {
 
 //! CRTP base for strongly typed index wrappers
-template <class T>
+template<typename T>
 struct TypedIndex {
-	TypedIndex() : index(DConstants::INVALID_INDEX) {
-	}
-	explicit TypedIndex(idx_t index) : index(index) {
-	}
+  TypedIndex() : index(DConstants::INVALID_INDEX) {}
+  explicit TypedIndex(idx_t index) : index(index) {}
 
-	idx_t index;
+  idx_t index;
 
-	bool IsValid() const {
-		return index != DConstants::INVALID_INDEX;
-	}
+  bool IsValid() const { return index != DConstants::INVALID_INDEX; }
 
-	auto operator<=>(const TypedIndex &rhs) const = default;
+  auto operator<=>(const TypedIndex& rhs) const = default;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

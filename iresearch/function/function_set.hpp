@@ -40,9 +40,8 @@ class ScalarFunctionSet : public FunctionSet<ScalarFunction> {
     });
   }
   void SetArgProperties(const std::vector<ArgProperties>& properties) {
-    ApplyToFunctions([&](ScalarFunction& function) {
-      function.SetArgProperties(properties);
-    });
+    ApplyToFunctions(
+      [&](ScalarFunction& function) { function.SetArgProperties(properties); });
   }
   void SetUnaryArgProperties(ArgProperties properties) {
     ApplyToFunctions([&](ScalarFunction& function) {

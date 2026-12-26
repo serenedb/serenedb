@@ -11,10 +11,10 @@
 
 #pragma once
 
-#include "iresearch/icu/datetime/calendar.hpp"
-#include "iresearch/common/string_util.hpp"
-
 #include <absl/strings/match.h>
+
+#include "iresearch/common/string_util.hpp"
+#include "iresearch/icu/datetime/calendar.hpp"
 
 namespace duckdb {
 
@@ -56,25 +56,20 @@ static constexpr int32_t CAL_JANUARY = 0;
 using CalendarPtr = std::unique_ptr<Calendar>;
 
 struct TZCalendar {
-	TZCalendar(Calendar &calendar_p, const std::string &cal_setting)
-	    : calendar(calendar_p.Copy()),
-	      is_gregorian(cal_setting.empty() || absl::EqualsIgnoreCase(cal_setting, "gregorian")),
-	      supports_intervals(calendar->GetMaximum(CAL_MONTH) < 12) { // 0-based
-	}
+  TZCalendar(Calendar& calendar_p, const std::string& cal_setting)
+    : calendar(calendar_p.Copy()),
+      is_gregorian(cal_setting.empty() ||
+                   absl::EqualsIgnoreCase(cal_setting, "gregorian")),
+      supports_intervals(calendar->GetMaximum(CAL_MONTH) < 12) {  // 0-based
+  }
 
-	Calendar *GetCalendar() {
-		return calendar.get();
-	}
-	bool IsGregorian() const {
-		return is_gregorian;
-	}
-	bool SupportsIntervals() const {
-		return supports_intervals;
-	}
+  Calendar* GetCalendar() { return calendar.get(); }
+  bool IsGregorian() const { return is_gregorian; }
+  bool SupportsIntervals() const { return supports_intervals; }
 
-	CalendarPtr calendar;
-	const bool is_gregorian;
-	const bool supports_intervals;
+  CalendarPtr calendar;
+  const bool is_gregorian;
+  const bool supports_intervals;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

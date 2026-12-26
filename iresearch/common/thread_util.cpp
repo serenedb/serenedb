@@ -9,30 +9,32 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/common/thread.hpp"
 #include <chrono>
+
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/helper.hpp"
+#include "iresearch/common/thread.hpp"
 #include "iresearch/common/time_point.hpp"
 #include "iresearch/main/client_context.hpp"
 
 namespace duckdb {
 
 void ThreadUtil::SleepMs(idx_t sleep_ms, optional_ptr<ClientContext> context) {
-	auto start_time = TimePoint::Tick();
-	static constexpr idx_t DEFAULT_SLEEP_INTERVAL_MS = 100;
+  auto start_time = TimePoint::Tick();
+  static constexpr idx_t DEFAULT_SLEEP_INTERVAL_MS = 100;
 
-	while (true) {
-		if (context) {
-			context->InterruptCheck();
-		}
-		auto elapsed_ms = static_cast<idx_t>(start_time.ElapsedMillis());
-		if (elapsed_ms >= sleep_ms) {
-			break;
-		}
-		auto remaining_ms = sleep_ms - elapsed_ms;
-		std::this_thread::sleep_for(std::chrono::milliseconds(std::min(remaining_ms, DEFAULT_SLEEP_INTERVAL_MS)));
-	}
+  while (true) {
+    if (context) {
+      context->InterruptCheck();
+    }
+    auto elapsed_ms = static_cast<idx_t>(start_time.ElapsedMillis());
+    if (elapsed_ms >= sleep_ms) {
+      break;
+    }
+    auto remaining_ms = sleep_ms - elapsed_ms;
+    std::this_thread::sleep_for(std::chrono::milliseconds(
+      std::min(remaining_ms, DEFAULT_SLEEP_INTERVAL_MS)));
+  }
 }
 
-} // namespace duckdb
+}  // namespace duckdb

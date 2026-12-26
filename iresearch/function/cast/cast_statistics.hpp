@@ -16,10 +16,12 @@
 namespace duckdb {
 
 struct CastStatistics {
-	static bool CanPropagate(const LogicalType &source, const LogicalType &target);
-	static std::unique_ptr<BaseStatistics> TryPropagate(const BaseStatistics &stats, const LogicalType &source,
-	                                               const LogicalType &target);
-	static std::unique_ptr<BaseStatistics> Propagate(CastStatisticsInput &input);
+  static bool CanPropagate(const LogicalType& source,
+                           const LogicalType& target);
+  static std::unique_ptr<BaseStatistics> TryPropagate(
+    const BaseStatistics& stats, const LogicalType& source,
+    const LogicalType& target);
+  static std::unique_ptr<BaseStatistics> Propagate(CastStatisticsInput& input);
 };
 
-} // namespace duckdb
+}  // namespace duckdb

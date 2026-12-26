@@ -11,62 +11,70 @@
 
 #pragma once
 
-#include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/planner/column_binding.hpp"
+#include "iresearch/planner/column_binding_map.hpp"
 
 namespace duckdb {
 
-enum class DistinctCountSource : uint8_t { CARDINALITY, MIN_MAX, HLL, EXACT };
+enum class DistinctCountSource : uint8_t {
+  CARDINALITY,
+  MIN_MAX,
+  HLL,
+  EXACT,
+};
 
 struct DistinctCount {
-public:
-	DistinctCount(idx_t distinct_count, DistinctCountSource source);
+ public:
+  DistinctCount(idx_t distinct_count, DistinctCountSource source);
 
-public:
-	idx_t distinct_count;
-	DistinctCountSource source;
+ public:
+  idx_t distinct_count;
+  DistinctCountSource source;
 };
 
 struct RelationColumnStats {
-public:
-	RelationColumnStats(ColumnBinding binding, DistinctCount distinct_count, Identifier name);
+ public:
+  RelationColumnStats(ColumnBinding binding, DistinctCount distinct_count,
+                      Identifier name);
 
-public:
-	ColumnBinding binding;
-	DistinctCount distinct_count;
-	Identifier name;
+ public:
+  ColumnBinding binding;
+  DistinctCount distinct_count;
+  Identifier name;
 };
 
 struct RelationStats {
-public:
-	RelationStats();
+ public:
+  RelationStats();
 
-public:
-	optional_idx FindColumn(ColumnBinding binding) const;
-	optional_ptr<const RelationColumnStats> GetColumnStats(ColumnBinding binding) const;
-	bool MatchesBindings(const std::vector<ColumnBinding> &bindings) const;
-	void Verify(const std::vector<ColumnBinding> &bindings) const;
+ public:
+  optional_idx FindColumn(ColumnBinding binding) const;
+  optional_ptr<const RelationColumnStats> GetColumnStats(
+    ColumnBinding binding) const;
+  bool MatchesBindings(const std::vector<ColumnBinding>& bindings) const;
+  void Verify(const std::vector<ColumnBinding>& bindings) const;
 
-public:
-	std::vector<RelationColumnStats> columns;
-	idx_t cardinality;
-	double filter_strength = 1;
-	bool stats_initialized = false;
-	Identifier table_name;
+ public:
+  std::vector<RelationColumnStats> columns;
+  idx_t cardinality;
+  double filter_strength = 1;
+  bool stats_initialized = false;
+  Identifier table_name;
 };
 
 class RelationColumnLookup {
-public:
-	explicit RelationColumnLookup(const RelationStats &stats);
+ public:
+  explicit RelationColumnLookup(const RelationStats& stats);
 
-	optional_ptr<const RelationColumnStats> GetColumnStats(ColumnBinding binding) const;
+  optional_ptr<const RelationColumnStats> GetColumnStats(
+    ColumnBinding binding) const;
 
-private:
-	const RelationStats &stats;
-	column_binding_map_t<idx_t> positions;
+ private:
+  const RelationStats& stats;
+  column_binding_map_t<idx_t> positions;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

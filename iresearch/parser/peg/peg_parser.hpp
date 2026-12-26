@@ -11,71 +11,69 @@
 
 #pragma once
 
+#include <string>
+#include <vector>
+
 #include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/string_map_set.hpp"
-#include <vector>
-#include <string>
 
 namespace duckdb {
 
 struct PEGExpression {
-	enum class Type : uint8_t {
-		LITERAL,         // keyword/string literal
-		REFERENCE,       // reference to a parameter or another rule
-		FUNCTION_CALL,   // function-call marker wrapping a child
-		SEQUENCE,        // ordered "AND" of children
-		CHOICE,          // "OR" between children ('/')
-		OPTIONAL,        // child?
-		REPEAT,          // child+  (one or more)
-		OPTIONAL_REPEAT, // child*  (zero or more)
-		REGEX            // regex
-	};
+  enum class Type : uint8_t {
+    LITERAL,          // keyword/string literal
+    REFERENCE,        // reference to a parameter or another rule
+    FUNCTION_CALL,    // function-call marker wrapping a child
+    SEQUENCE,         // ordered "AND" of children
+    CHOICE,           // "OR" between children ('/')
+    OPTIONAL,         // child?
+    REPEAT,           // child+  (one or more)
+    OPTIONAL_REPEAT,  // child*  (zero or more)
+    REGEX,            // regex
+  };
 
-public:
-	explicit PEGExpression(Type type_p) : type(type_p), text(string_t("")) {
-	}
-	PEGExpression(Type type_p, string_t text_p) : type(type_p), text(text_p) {
-	}
+ public:
+  explicit PEGExpression(Type type_p) : type(type_p), text(string_t("")) {}
+  PEGExpression(Type type_p, string_t text_p) : type(type_p), text(text_p) {}
 
-public:
-	Type type;
-	//! literal text / reference name / function name
-	string_t text;
-	//! used by SEQUENCE, CHOICE, OPTIONAL, REPEAT*, FUNCTION_CALL
-	std::vector<PEGExpression> children;
+ public:
+  Type type;
+  //! literal text / reference name / function name
+  string_t text;
+  //! used by SEQUENCE, CHOICE, OPTIONAL, REPEAT*, FUNCTION_CALL
+  std::vector<PEGExpression> children;
 };
 
 struct PEGRule {
-public:
-	PEGRule(string_map_t<idx_t> &&parameters, PEGExpression &&expression)
-	    : parameters(std::move(parameters)), expression(std::move(expression)) {
-	}
+ public:
+  PEGRule(string_map_t<idx_t>&& parameters, PEGExpression&& expression)
+    : parameters(std::move(parameters)), expression(std::move(expression)) {}
 
-public:
-	string_map_t<idx_t> parameters;
-	PEGExpression expression;
+ public:
+  string_map_t<idx_t> parameters;
+  PEGExpression expression;
 };
 
 struct PEGParser {
-public:
-	void ParseRules(const char *grammar);
+ public:
+  void ParseRules(const char* grammar);
 
-	std::vector<std::pair<string_t, PEGRule>> rules;
+  std::vector<std::pair<string_t, PEGRule>> rules;
 };
 
 inline bool IsPEGOperator(char c) {
-	switch (c) {
-	case '/':
-	case '?':
-	case '(':
-	case ')':
-	case '*':
-	case '+':
-	case '!':
-		return true;
-	default:
-		return false;
-	}
+  switch (c) {
+    case '/':
+    case '?':
+    case '(':
+    case ')':
+    case '*':
+    case '+':
+    case '!':
+      return true;
+    default:
+      return false;
+  }
 }
 
-} // namespace duckdb
+}  // namespace duckdb

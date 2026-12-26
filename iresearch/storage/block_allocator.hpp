@@ -11,11 +11,13 @@
 
 #pragma once
 
-#include "iresearch/common/atomic.hpp"
 #include <absl/base/no_destructor.h>
 #include <absl/synchronization/mutex.h>
-#include "iresearch/common/optional_idx.hpp"
+
 #include <memory>
+
+#include "iresearch/common/atomic.hpp"
+#include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/typedefs.hpp"
 
 namespace duckdb {
@@ -23,78 +25,81 @@ namespace duckdb {
 struct BlockQueue;
 
 class BlockAllocator {
-	friend class absl::NoDestructor<BlockAllocator>;
-	friend class BlockAllocatorThreadLocalState;
-	friend class BufferPool;
+  friend class absl::NoDestructor<BlockAllocator>;
+  friend class BlockAllocatorThreadLocalState;
+  friend class BufferPool;
 
-	BlockAllocator(idx_t block_size, idx_t virtual_memory_size);
-	void ValidateSize(idx_t bytes) const;
-	void Resize(idx_t bytes, bool grow_only);
+  BlockAllocator(idx_t block_size, idx_t virtual_memory_size);
+  void ValidateSize(idx_t bytes) const;
+  void Resize(idx_t bytes, bool grow_only);
 
-public:
-	static BlockAllocator &Get();
+ public:
+  static BlockAllocator& Get();
 
-	static data_ptr_t AllocateUnpooled(idx_t size);
-	static void FreeUnpooled(data_ptr_t pointer);
-	static data_ptr_t ReallocateUnpooled(data_ptr_t pointer, idx_t new_size);
+  static data_ptr_t AllocateUnpooled(idx_t size);
+  static void FreeUnpooled(data_ptr_t pointer);
+  static data_ptr_t ReallocateUnpooled(data_ptr_t pointer, idx_t new_size);
 
-	//! Resize physical memory (can only be increased)
-	void Resize(idx_t new_physical_memory_size);
-	idx_t GetPhysicalMemorySize() const;
+  //! Resize physical memory (can only be increased)
+  void Resize(idx_t new_physical_memory_size);
+  idx_t GetPhysicalMemorySize() const;
 
-	//! Allocation functions (same API as Allocator)
-	data_ptr_t AllocateData(idx_t size) const;
-	void FreeData(data_ptr_t pointer, idx_t size) const;
-	data_ptr_t ReallocateData(data_ptr_t pointer, idx_t old_size, idx_t new_size) const;
+  //! Allocation functions (same API as Allocator)
+  data_ptr_t AllocateData(idx_t size) const;
+  void FreeData(data_ptr_t pointer, idx_t size) const;
+  data_ptr_t ReallocateData(data_ptr_t pointer, idx_t old_size,
+                            idx_t new_size) const;
 
-	//! Flush outstanding allocations
-	bool SupportsFlush() const;
-	void ThreadFlush(bool allocator_background_threads, idx_t threshold, idx_t thread_count) const;
-	void FlushAll(optional_idx extra_memory = optional_idx()) const;
-	//! Memory freed since the last flush, which the allocator may still hold
-	idx_t GetDeallocatedSinceFlush() const;
-	idx_t ClaimDeallocated(idx_t threshold) const;
-	void AddDeallocated(idx_t size) const;
+  //! Flush outstanding allocations
+  bool SupportsFlush() const;
+  void ThreadFlush(bool allocator_background_threads, idx_t threshold,
+                   idx_t thread_count) const;
+  void FlushAll(optional_idx extra_memory = optional_idx()) const;
+  //! Memory freed since the last flush, which the allocator may still hold
+  idx_t GetDeallocatedSinceFlush() const;
+  idx_t ClaimDeallocated(idx_t threshold) const;
+  void AddDeallocated(idx_t size) const;
 
-private:
-	bool IsActive() const;
-	bool IsEnabled() const;
-	bool IsInPool(data_ptr_t pointer) const;
+ private:
+  bool IsActive() const;
+  bool IsEnabled() const;
+  bool IsInPool(data_ptr_t pointer) const;
 
-	idx_t ModuloBlockSize(idx_t n) const;
-	idx_t DivBlockSize(idx_t n) const;
+  idx_t ModuloBlockSize(idx_t n) const;
+  idx_t DivBlockSize(idx_t n) const;
 
-	uint32_t GetBlockID(data_ptr_t pointer) const;
-	data_ptr_t GetPointer(uint32_t block_id) const;
+  uint32_t GetBlockID(data_ptr_t pointer) const;
+  data_ptr_t GetPointer(uint32_t block_id) const;
 
-	void VerifyBlockID(uint32_t block_id) const;
+  void VerifyBlockID(uint32_t block_id) const;
 
-	void FreeInternal(idx_t extra_memory) const;
-	void FreeContiguousBlocks(uint32_t block_id_start, uint32_t block_id_end_including) const;
+  void FreeInternal(idx_t extra_memory) const;
+  void FreeContiguousBlocks(uint32_t block_id_start,
+                            uint32_t block_id_end_including) const;
 
-private:
-	//! Memory freed since the last flush
-	mutable std::atomic<idx_t> deallocated_since_flush {0};
+ private:
+  //! Memory freed since the last flush
+  mutable std::atomic<idx_t> deallocated_since_flush{0};
 
-	//! Block size (power of two)
-	const idx_t block_size;
-	//! Shift for dividing by block size
-	const idx_t block_size_div_shift;
+  //! Block size (power of two)
+  const idx_t block_size;
+  //! Shift for dividing by block size
+  const idx_t block_size_div_shift;
 
-	//! Size of the virtual memory
-	const idx_t virtual_memory_size;
-	//! Pointer to the start of the virtual memory
-	std::atomic<data_ptr_t> virtual_memory_space;
+  //! Size of the virtual memory
+  const idx_t virtual_memory_size;
+  //! Pointer to the start of the virtual memory
+  std::atomic<data_ptr_t> virtual_memory_space;
 
-	//! Mutex for modifying physical memory size
-	absl::Mutex physical_memory_lock;
-	//! Size of the physical memory
-	std::atomic<idx_t> physical_memory_size;
+  //! Mutex for modifying physical memory size
+  absl::Mutex physical_memory_lock;
+  //! Size of the physical memory
+  std::atomic<idx_t> physical_memory_size;
 
-	//! Untouched block IDs
-	std::unique_ptr<BlockQueue> untouched;
-	//! Touched by block IDs
-	std::unique_ptr<BlockQueue> touched;
+  //! Untouched block IDs
+  std::unique_ptr<BlockQueue> untouched;
+  //! Touched by block IDs
+  std::unique_ptr<BlockQueue> touched;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

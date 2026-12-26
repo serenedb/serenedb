@@ -20,112 +20,116 @@
 
 #pragma once
 
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/compressed_file_system.hpp"
 #include <absl/synchronization/mutex.h>
-#include <mutex>
-#include "iresearch/common/serializer/async_file_writer.hpp"
-#include "iresearch/function/copy_function.hpp"
 
 #include <exception>
+#include <mutex>
 #include <span>
+
+#include "iresearch/common/atomic.hpp"
+#include "iresearch/common/compressed_file_system.hpp"
+#include "iresearch/common/serializer/async_file_writer.hpp"
+#include "iresearch/function/copy_function.hpp"
 
 namespace duckdb {
 
 class CopyFileWriter {
-public:
-	static constexpr idx_t MAX_QUEUED_BYTES = idx_t(32) << 20;
+ public:
+  static constexpr idx_t MAX_QUEUED_BYTES = idx_t(32) << 20;
 
-	class Batch final : public WriteStream {
-	public:
-		explicit Batch(CopyFileWriter &writer);
-		Batch(const Batch &) = delete;
-		Batch &operator=(const Batch &) = delete;
-		~Batch() override;
+  class Batch final : public WriteStream {
+   public:
+    explicit Batch(CopyFileWriter& writer);
+    Batch(const Batch&) = delete;
+    Batch& operator=(const Batch&) = delete;
+    ~Batch() override;
 
-		using WriteStream::WriteData;
-		void WriteData(std::unique_ptr<AsyncWritePayload> payload);
-		idx_t GetTotalWritten() const {
-			return writer.written.load(std::memory_order_relaxed);
-		}
-		void Finish();
+    using WriteStream::WriteData;
+    void WriteData(std::unique_ptr<AsyncWritePayload> payload);
+    idx_t GetTotalWritten() const {
+      return writer.written.load(std::memory_order_relaxed);
+    }
+    void Finish();
 
-	protected:
-		void Overflow(const_data_ptr_t buffer, idx_t write_size) override;
+   protected:
+    void Overflow(const_data_ptr_t buffer, idx_t write_size) override;
 
-	private:
-		[[noreturn]] void Fail();
+   private:
+    [[noreturn]] void Fail();
 
-		CopyFileWriter &writer;
-		std::unique_lock<absl::Mutex> guard;
-		std::unique_ptr<AsyncFileWriter::BatchGuard> file_batch;
-	};
+    CopyFileWriter& writer;
+    std::unique_lock<absl::Mutex> guard;
+    std::unique_ptr<AsyncFileWriter::BatchGuard> file_batch;
+  };
 
-	CopyFileWriter(ClientContext &context, const std::string &path, const FileCompressionType &compression, std::string separator,
-	               std::optional<int64_t> level = std::nullopt, bool async_local_writes = false);
-	CopyFileWriter(ClientContext &context, FileSystem &fs, const std::string &path, const FileCompressionType &compression,
-	               std::string separator, std::optional<int64_t> level = std::nullopt, bool async_local_writes = false);
-	~CopyFileWriter();
+  CopyFileWriter(ClientContext& context, const std::string& path,
+                 const FileCompressionType& compression, std::string separator,
+                 std::optional<int64_t> level = std::nullopt,
+                 bool async_local_writes = false);
+  CopyFileWriter(ClientContext& context, FileSystem& fs,
+                 const std::string& path,
+                 const FileCompressionType& compression, std::string separator,
+                 std::optional<int64_t> level = std::nullopt,
+                 bool async_local_writes = false);
+  ~CopyFileWriter();
 
-	bool Pieced() const {
-		return pieced != nullptr;
-	}
-	void WriteFrame(const_data_ptr_t data, idx_t size);
-	std::unique_ptr<CompressedPiece> Compress(std::span<const std::span<const data_t>> rows,
-	                                     std::unique_ptr<PieceCompressor> &compressor) const;
-	void WriteRows(std::unique_ptr<CompressedPiece> rows);
-	void WriteRows(std::vector<std::unique_ptr<AsyncWritePayload>> rows);
-	Batch StartBatch() {
-		return Batch(*this);
-	}
-	bool OverwritesInPlace();
-	void Overwrite(const_data_ptr_t data, idx_t size, idx_t offset);
-	idx_t FileSize();
-	void SetWrittenStatistics(CopyFunctionFileStatistics &statistics) {
-		written_stats = statistics;
-	}
-	optional_ptr<CopyFunctionFileStatistics> WrittenStatistics() const {
-		return written_stats;
-	}
-	void AddRows(idx_t count) {
-		rows.fetch_add(count, std::memory_order_relaxed);
-	}
-	idx_t Close();
+  bool Pieced() const { return pieced != nullptr; }
+  void WriteFrame(const_data_ptr_t data, idx_t size);
+  std::unique_ptr<CompressedPiece> Compress(
+    std::span<const std::span<const data_t>> rows,
+    std::unique_ptr<PieceCompressor>& compressor) const;
+  void WriteRows(std::unique_ptr<CompressedPiece> rows);
+  void WriteRows(std::vector<std::unique_ptr<AsyncWritePayload>> rows);
+  Batch StartBatch() { return Batch(*this); }
+  bool OverwritesInPlace();
+  void Overwrite(const_data_ptr_t data, idx_t size, idx_t offset);
+  idx_t FileSize();
+  void SetWrittenStatistics(CopyFunctionFileStatistics& statistics) {
+    written_stats = statistics;
+  }
+  optional_ptr<CopyFunctionFileStatistics> WrittenStatistics() const {
+    return written_stats;
+  }
+  void AddRows(idx_t count) {
+    rows.fetch_add(count, std::memory_order_relaxed);
+  }
+  idx_t Close();
 
-private:
-	void AwaitIdle();
-	void Separate();
-	void Enqueue(std::unique_ptr<AsyncWritePayload> payload);
-	void EnqueueBytes(const_data_ptr_t data, idx_t size);
-	void EnqueuePiece(std::unique_ptr<CompressedPiece> piece);
-	void Drain(std::unique_lock<absl::Mutex> &guard);
-	void Write(std::unique_lock<absl::Mutex> &guard, const_data_ptr_t data, idx_t size);
+ private:
+  void AwaitIdle();
+  void Separate();
+  void Enqueue(std::unique_ptr<AsyncWritePayload> payload);
+  void EnqueueBytes(const_data_ptr_t data, idx_t size);
+  void EnqueuePiece(std::unique_ptr<CompressedPiece> piece);
+  void Drain(std::unique_lock<absl::Mutex>& guard);
+  void Write(std::unique_lock<absl::Mutex>& guard, const_data_ptr_t data,
+             idx_t size);
 
-	absl::Mutex lock;
-	const std::unique_ptr<PiecedFile> pieced;
-	const bool stream_compressed;
-	std::unique_ptr<AsyncFileWriter> file;
-	std::unique_ptr<PieceCompressor> compressor;
-	std::unique_ptr<CompressedPiece> separator_piece;
-	const std::string separator;
-	std::vector<std::unique_ptr<AsyncWritePayload>> queued;
-	idx_t queued_bytes = 0;
-	std::atomic<idx_t> written {0};
-	std::atomic<idx_t> rows {0};
-	optional_ptr<CopyFunctionFileStatistics> written_stats;
-	bool writing = false;
-	bool wrote_rows = false;
-	std::exception_ptr error;
+  absl::Mutex lock;
+  const std::unique_ptr<PiecedFile> pieced;
+  const bool stream_compressed;
+  std::unique_ptr<AsyncFileWriter> file;
+  std::unique_ptr<PieceCompressor> compressor;
+  std::unique_ptr<CompressedPiece> separator_piece;
+  const std::string separator;
+  std::vector<std::unique_ptr<AsyncWritePayload>> queued;
+  idx_t queued_bytes = 0;
+  std::atomic<idx_t> written{0};
+  std::atomic<idx_t> rows{0};
+  optional_ptr<CopyFunctionFileStatistics> written_stats;
+  bool writing = false;
+  bool wrote_rows = false;
+  std::exception_ptr error;
 };
 
 class CopyFileGlobalState : public GlobalFunctionData {
-public:
-	virtual CopyFileWriter &File() = 0;
-	virtual void SetWrittenStatistics(CopyFunctionFileStatistics &statistics) {
-		File().SetWrittenStatistics(statistics);
-	}
+ public:
+  virtual CopyFileWriter& File() = 0;
+  virtual void SetWrittenStatistics(CopyFunctionFileStatistics& statistics) {
+    File().SetWrittenStatistics(statistics);
+  }
 };
 
-void SetCopyFileCallbacks(CopyFunction &function);
+void SetCopyFileCallbacks(CopyFunction& function);
 
-} // namespace duckdb
+}  // namespace duckdb

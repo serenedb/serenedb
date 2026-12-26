@@ -18,25 +18,30 @@ namespace duckdb {
 //! LogicalUnconditionalJoin represents a join between two relations
 //! where the join condition is implicit (cross product, position, etc.)
 class LogicalUnconditionalJoin : public LogicalOperator {
-public:
-	LogicalPlanSQLExportResult ToSQL(LogicalPlanSQLExportContext &context,
-	                                 const LogicalPlanVerificationPath &path) override;
+ public:
+  LogicalPlanSQLExportResult ToSQL(
+    LogicalPlanSQLExportContext& context,
+    const LogicalPlanVerificationPath& path) override;
 
-	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_INVALID;
+  static constexpr const LogicalOperatorType TYPE =
+    LogicalOperatorType::LOGICAL_INVALID;
 
-public:
-	explicit LogicalUnconditionalJoin(LogicalOperatorType logical_type) : LogicalOperator(logical_type) {};
+ public:
+  explicit LogicalUnconditionalJoin(LogicalOperatorType logical_type)
+    : LogicalOperator(logical_type) {};
 
-public:
-	LogicalUnconditionalJoin(LogicalOperatorType logical_type, std::unique_ptr<LogicalOperator> left,
-	                         std::unique_ptr<LogicalOperator> right);
+ public:
+  LogicalUnconditionalJoin(LogicalOperatorType logical_type,
+                           std::unique_ptr<LogicalOperator> left,
+                           std::unique_ptr<LogicalOperator> right);
 
-public:
-	std::vector<ColumnBinding> GetColumnBindings() override;
+ public:
+  std::vector<ColumnBinding> GetColumnBindings() override;
 
-protected:
-	void ResolveTypes() override;
-	optional_ptr<LogicalOperator> GetBindingChild() override;
-	void DeriveColumnBindings(std::vector<ColumnBinding> &bindings) override;
+ protected:
+  void ResolveTypes() override;
+  optional_ptr<LogicalOperator> GetBindingChild() override;
+  void DeriveColumnBindings(std::vector<ColumnBinding>& bindings) override;
 };
-} // namespace duckdb
+
+}  // namespace duckdb

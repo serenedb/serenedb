@@ -9,8 +9,6 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/core_functions/aggregate/histogram_helpers.hpp"
-#include "iresearch/core_functions/aggregate/nested_functions.hpp"
 #include "iresearch/common/owning_string_map.hpp"
 #include "iresearch/common/string_map_set.hpp"
 #include "iresearch/common/types/sql_value_map.hpp"
@@ -18,6 +16,8 @@
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/map_vector.hpp"
+#include "iresearch/core_functions/aggregate/histogram_helpers.hpp"
+#include "iresearch/core_functions/aggregate/nested_functions.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/scalar/nested_functions.hpp"
 #include "iresearch/optimizer/aggregate_rewrite.hpp"
@@ -26,255 +26,277 @@
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 
 namespace duckdb {
-
 namespace {
-template <typename Map>
+
+template<typename Map>
 struct HistogramFunction {
-	template <class STATE>
-	static void Destroy(STATE &state, AggregateInputData &) {
-		if (state.hist) {
-			delete state.hist;
-		}
-	}
+  template<typename STATE>
+  static void Destroy(STATE& state, AggregateInputData&) {
+    if (state.hist) {
+      delete state.hist;
+    }
+  }
 
-	static bool IgnoreNull() {
-		return true;
-	}
+  static bool IgnoreNull() { return true; }
 
-	template <class STATE, class OP>
-	static void Combine(const STATE &source, STATE &target, AggregateInputData &input_data) {
-		if (!source.hist) {
-			return;
-		}
-		if (!target.hist) {
-			target.hist = Map::CreateEmpty(input_data.allocator);
-		}
-		for (auto &entry : *source.hist) {
-			(*target.hist)[entry.first] += entry.second;
-		}
-	}
+  template<typename STATE, typename OP>
+  static void Combine(const STATE& source, STATE& target,
+                      AggregateInputData& input_data) {
+    if (!source.hist) {
+      return;
+    }
+    if (!target.hist) {
+      target.hist = Map::CreateEmpty(input_data.allocator);
+    }
+    for (auto& entry : *source.hist) {
+      (*target.hist)[entry.first] += entry.second;
+    }
+  }
 };
 
-template <class TYPE>
+template<typename TYPE>
 struct DefaultMapType {
-	using Type = TYPE;
+  using Type = TYPE;
 
-	static TYPE *CreateEmpty(ArenaAllocator &) {
-		return new TYPE();
-	}
+  static TYPE* CreateEmpty(ArenaAllocator&) { return new TYPE(); }
 };
 
-template <class TYPE>
+template<typename TYPE>
 struct StringMapType {
-	using Type = TYPE;
+  using Type = TYPE;
 
-	static TYPE *CreateEmpty(ArenaAllocator &allocator) {
-		return new TYPE(allocator);
-	}
+  static TYPE* CreateEmpty(ArenaAllocator& allocator) {
+    return new TYPE(allocator);
+  }
 };
 
-template <typename OP, typename T, typename Map>
-void HistogramUpdateFunction(Vector inputs[], AggregateInputData &aggr_input, idx_t input_count, Vector &state_vector,
+template<typename OP, typename T, typename Map>
+void HistogramUpdateFunction(Vector inputs[], AggregateInputData& aggr_input,
+                             idx_t input_count, Vector& state_vector,
                              idx_t count) {
-	D_ASSERT(input_count == 1);
+  D_ASSERT(input_count == 1);
 
-	auto &input = inputs[0];
+  auto& input = inputs[0];
 
-	auto extra_state = OP::CreateExtraState();
-	UnifiedVectorFormat input_data;
-	OP::PrepareData(input, extra_state, input_data);
+  auto extra_state = OP::CreateExtraState();
+  UnifiedVectorFormat input_data;
+  OP::PrepareData(input, extra_state, input_data);
 
-	auto states = state_vector.Values<HistogramAggState<T, typename Map::Type> *>();
-	auto input_values = UnifiedVectorFormat::GetData<T>(input_data);
-	for (idx_t i = 0; i < count; i++) {
-		auto idx = input_data.sel->get_index(i);
-		if (!input_data.validity.RowIsValid(idx)) {
-			continue;
-		}
-		auto &state = *states[i].GetValue();
-		if (!state.hist) {
-			state.hist = Map::CreateEmpty(aggr_input.allocator);
-		}
-		auto &input_value = input_values[idx];
-		++(*state.hist)[input_value];
-	}
+  auto states =
+    state_vector.Values<HistogramAggState<T, typename Map::Type>*>();
+  auto input_values = UnifiedVectorFormat::GetData<T>(input_data);
+  for (idx_t i = 0; i < count; i++) {
+    auto idx = input_data.sel->get_index(i);
+    if (!input_data.validity.RowIsValid(idx)) {
+      continue;
+    }
+    auto& state = *states[i].GetValue();
+    if (!state.hist) {
+      state.hist = Map::CreateEmpty(aggr_input.allocator);
+    }
+    auto& input_value = input_values[idx];
+    ++(*state.hist)[input_value];
+  }
 }
 
-template <typename OP, typename T, typename Map>
-void HistogramFinalizeFunction(Vector &state_vector, AggregateFinalizeInputData &, Vector &result, idx_t count,
-                               idx_t offset) {
-	using HIST_STATE = HistogramAggState<T, typename Map::Type>;
+template<typename OP, typename T, typename Map>
+void HistogramFinalizeFunction(Vector& state_vector,
+                               AggregateFinalizeInputData&, Vector& result,
+                               idx_t count, idx_t offset) {
+  using HIST_STATE = HistogramAggState<T, typename Map::Type>;
 
-	auto states = state_vector.Values<HIST_STATE *>();
+  auto states = state_vector.Values<HIST_STATE*>();
 
-	auto &mask = FlatVector::ValidityMutable(result);
-	auto old_len = ListVector::GetListSize(result);
-	idx_t new_entries = 0;
-	// figure out how much space we need
-	for (idx_t i = 0; i < count; i++) {
-		auto &state = *states[i].GetValue();
-		if (!state.hist) {
-			continue;
-		}
-		new_entries += state.hist->size();
-	}
-	// reserve space in the list vector
-	ListVector::Reserve(result, old_len + new_entries);
-	auto &keys = MapVector::GetKeys(result);
-	auto &values = MapVector::GetValues(result);
-	auto list_entries = FlatVector::GetDataMutable<list_entry_t>(result);
-	auto count_entries = FlatVector::GetDataMutable<uint64_t>(values);
+  auto& mask = FlatVector::ValidityMutable(result);
+  auto old_len = ListVector::GetListSize(result);
+  idx_t new_entries = 0;
+  // figure out how much space we need
+  for (idx_t i = 0; i < count; i++) {
+    auto& state = *states[i].GetValue();
+    if (!state.hist) {
+      continue;
+    }
+    new_entries += state.hist->size();
+  }
+  // reserve space in the list vector
+  ListVector::Reserve(result, old_len + new_entries);
+  auto& keys = MapVector::GetKeys(result);
+  auto& values = MapVector::GetValues(result);
+  auto list_entries = FlatVector::GetDataMutable<list_entry_t>(result);
+  auto count_entries = FlatVector::GetDataMutable<uint64_t>(values);
 
-	idx_t current_offset = old_len;
-	for (idx_t i = 0; i < count; i++) {
-		const auto rid = i + offset;
-		auto &state = *states[i].GetValue();
-		if (!state.hist) {
-			mask.SetInvalid(rid);
-			continue;
-		}
+  idx_t current_offset = old_len;
+  for (idx_t i = 0; i < count; i++) {
+    const auto rid = i + offset;
+    auto& state = *states[i].GetValue();
+    if (!state.hist) {
+      mask.SetInvalid(rid);
+      continue;
+    }
 
-		auto &list_entry = list_entries[rid];
-		list_entry.offset = current_offset;
-		for (auto &entry : *state.hist) {
-			OP::template HistogramFinalize<T>(entry.first, keys, current_offset);
-			count_entries[current_offset] = entry.second;
-			current_offset++;
-		}
-		list_entry.length = current_offset - list_entry.offset;
-	}
-	D_ASSERT(current_offset == old_len + new_entries);
-	ListVector::SetListSize(result, current_offset);
-	result.Verify();
+    auto& list_entry = list_entries[rid];
+    list_entry.offset = current_offset;
+    for (auto& entry : *state.hist) {
+      OP::template HistogramFinalize<T>(entry.first, keys, current_offset);
+      count_entries[current_offset] = entry.second;
+      current_offset++;
+    }
+    list_entry.length = current_offset - list_entry.offset;
+  }
+  D_ASSERT(current_offset == old_len + new_entries);
+  ListVector::SetListSize(result, current_offset);
+  result.Verify();
 }
 
-template <typename OP, typename T, typename Map>
-AggregateFunction GetHistogramFunction(const LogicalType &type) {
-	using STATE_TYPE = HistogramAggState<T, typename Map::Type>;
-	using HIST_FUNC = HistogramFunction<Map>;
+template<typename OP, typename T, typename Map>
+AggregateFunction GetHistogramFunction(const LogicalType& type) {
+  using STATE_TYPE = HistogramAggState<T, typename Map::Type>;
+  using HIST_FUNC = HistogramFunction<Map>;
 
-	auto struct_type = LogicalType::MAP(type, LogicalType::UBIGINT);
-	auto function = AggregateFunction(
-	    "histogram", {}, struct_type, AggregateFunction::StateSize<STATE_TYPE>,
-	    AggregateFunction::StateInitialize<STATE_TYPE, HIST_FUNC>, HistogramUpdateFunction<OP, T, Map>,
-	    AggregateFunction::StateCombine<STATE_TYPE, HIST_FUNC>, HistogramFinalizeFunction<OP, T, Map>, nullptr,
-	    nullptr, AggregateFunction::StateDestroy<STATE_TYPE, HIST_FUNC>);
-	function.GetSignature().AddParameter("arg", type);
-	function.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
-	return function;
+  auto struct_type = LogicalType::MAP(type, LogicalType::UBIGINT);
+  auto function = AggregateFunction(
+    "histogram", {}, struct_type, AggregateFunction::StateSize<STATE_TYPE>,
+    AggregateFunction::StateInitialize<STATE_TYPE, HIST_FUNC>,
+    HistogramUpdateFunction<OP, T, Map>,
+    AggregateFunction::StateCombine<STATE_TYPE, HIST_FUNC>,
+    HistogramFinalizeFunction<OP, T, Map>, nullptr, nullptr,
+    AggregateFunction::StateDestroy<STATE_TYPE, HIST_FUNC>);
+  function.GetSignature().AddParameter("arg", type);
+  function.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
+  return function;
 }
 
-template <class OP, class T, bool IS_ORDERED>
-AggregateFunction GetMapType(const LogicalType &type) {
-	if (IS_ORDERED) {
-		return GetHistogramFunction<OP, T, DefaultMapType<sql_value_ordered_map_t<T, idx_t>>>(type);
-	}
-	return GetHistogramFunction<OP, T, DefaultMapType<sql_value_map_t<T, idx_t>>>(type);
+template<typename OP, typename T, bool IS_ORDERED>
+AggregateFunction GetMapType(const LogicalType& type) {
+  if (IS_ORDERED) {
+    return GetHistogramFunction<
+      OP, T, DefaultMapType<sql_value_ordered_map_t<T, idx_t>>>(type);
+  }
+  return GetHistogramFunction<OP, T, DefaultMapType<sql_value_map_t<T, idx_t>>>(
+    type);
 }
 
-template <class OP, bool IS_ORDERED>
-AggregateFunction GetStringMapType(const LogicalType &type) {
-	if (IS_ORDERED) {
-		return GetHistogramFunction<OP, string_t, StringMapType<OrderedOwningStringMap<idx_t>>>(type);
-	} else {
-		return GetHistogramFunction<OP, string_t, StringMapType<OwningStringMap<idx_t>>>(type);
-	}
+template<typename OP, bool IS_ORDERED>
+AggregateFunction GetStringMapType(const LogicalType& type) {
+  if (IS_ORDERED) {
+    return GetHistogramFunction<OP, string_t,
+                                StringMapType<OrderedOwningStringMap<idx_t>>>(
+      type);
+  } else {
+    return GetHistogramFunction<OP, string_t,
+                                StringMapType<OwningStringMap<idx_t>>>(type);
+  }
 }
 
-template <bool IS_ORDERED = true>
-AggregateFunction GetHistogramFunction(const LogicalType &type) {
-	switch (type.InternalType()) {
-	case PhysicalType::BOOL:
-		return GetMapType<HistogramFunctor, bool, IS_ORDERED>(type);
-	case PhysicalType::UINT8:
-		return GetMapType<HistogramFunctor, uint8_t, IS_ORDERED>(type);
-	case PhysicalType::UINT16:
-		return GetMapType<HistogramFunctor, uint16_t, IS_ORDERED>(type);
-	case PhysicalType::UINT32:
-		return GetMapType<HistogramFunctor, uint32_t, IS_ORDERED>(type);
-	case PhysicalType::UINT64:
-		return GetMapType<HistogramFunctor, uint64_t, IS_ORDERED>(type);
-	case PhysicalType::INT8:
-		return GetMapType<HistogramFunctor, int8_t, IS_ORDERED>(type);
-	case PhysicalType::INT16:
-		return GetMapType<HistogramFunctor, int16_t, IS_ORDERED>(type);
-	case PhysicalType::INT32:
-		return GetMapType<HistogramFunctor, int32_t, IS_ORDERED>(type);
-	case PhysicalType::INT64:
-		return GetMapType<HistogramFunctor, int64_t, IS_ORDERED>(type);
-	case PhysicalType::FLOAT:
-		return GetMapType<HistogramFunctor, float, IS_ORDERED>(type);
-	case PhysicalType::DOUBLE:
-		return GetMapType<HistogramFunctor, double, IS_ORDERED>(type);
-	case PhysicalType::VARCHAR:
-		return GetStringMapType<HistogramStringFunctor, IS_ORDERED>(type);
-	default:
-		return GetStringMapType<HistogramGenericFunctor, IS_ORDERED>(type);
-	}
+template<bool IS_ORDERED = true>
+AggregateFunction GetHistogramFunction(const LogicalType& type) {
+  switch (type.InternalType()) {
+    case PhysicalType::BOOL:
+      return GetMapType<HistogramFunctor, bool, IS_ORDERED>(type);
+    case PhysicalType::UINT8:
+      return GetMapType<HistogramFunctor, uint8_t, IS_ORDERED>(type);
+    case PhysicalType::UINT16:
+      return GetMapType<HistogramFunctor, uint16_t, IS_ORDERED>(type);
+    case PhysicalType::UINT32:
+      return GetMapType<HistogramFunctor, uint32_t, IS_ORDERED>(type);
+    case PhysicalType::UINT64:
+      return GetMapType<HistogramFunctor, uint64_t, IS_ORDERED>(type);
+    case PhysicalType::INT8:
+      return GetMapType<HistogramFunctor, int8_t, IS_ORDERED>(type);
+    case PhysicalType::INT16:
+      return GetMapType<HistogramFunctor, int16_t, IS_ORDERED>(type);
+    case PhysicalType::INT32:
+      return GetMapType<HistogramFunctor, int32_t, IS_ORDERED>(type);
+    case PhysicalType::INT64:
+      return GetMapType<HistogramFunctor, int64_t, IS_ORDERED>(type);
+    case PhysicalType::FLOAT:
+      return GetMapType<HistogramFunctor, float, IS_ORDERED>(type);
+    case PhysicalType::DOUBLE:
+      return GetMapType<HistogramFunctor, double, IS_ORDERED>(type);
+    case PhysicalType::VARCHAR:
+      return GetStringMapType<HistogramStringFunctor, IS_ORDERED>(type);
+    default:
+      return GetStringMapType<HistogramGenericFunctor, IS_ORDERED>(type);
+  }
 }
 
-static FrequencyAggregateFinalizeResult FinalizeHistogramRewrite(FrequencyAggregateFinalizeInput &input) {
-	auto &context = input.rewrite_input.context;
-	auto frequency = BoundCastExpression::AddCastToType(context, std::move(input.frequency), LogicalType::UBIGINT);
-	std::vector<std::unique_ptr<Expression>> entry_children;
-	entry_children.push_back(std::move(input.value));
-	entry_children.push_back(std::move(frequency));
-	auto entry = BindBuiltinScalarExpression(context, "row", std::move(entry_children));
+static FrequencyAggregateFinalizeResult FinalizeHistogramRewrite(
+  FrequencyAggregateFinalizeInput& input) {
+  auto& context = input.rewrite_input.context;
+  auto frequency = BoundCastExpression::AddCastToType(
+    context, std::move(input.frequency), LogicalType::UBIGINT);
+  std::vector<std::unique_ptr<Expression>> entry_children;
+  entry_children.push_back(std::move(input.value));
+  entry_children.push_back(std::move(frequency));
+  auto entry =
+    BindBuiltinScalarExpression(context, "row", std::move(entry_children));
 
-	std::vector<std::unique_ptr<Expression>> list_children;
-	list_children.push_back(std::move(entry));
-	auto list = BindBuiltinAggregate(context, "list", std::move(list_children), std::move(input.filter));
-	auto list_type = list->GetReturnType();
+  std::vector<std::unique_ptr<Expression>> list_children;
+  list_children.push_back(std::move(entry));
+  auto list = BindBuiltinAggregate(context, "list", std::move(list_children),
+                                   std::move(input.filter));
+  auto list_type = list->GetReturnType();
 
-	FrequencyAggregateFinalizeResult result;
-	result.aggregates.push_back(std::move(list));
-	auto list_ref = std::make_unique<BoundColumnRefExpression>(
-	    list_type, ColumnBinding(input.aggregate_index, ProjectionIndex(result.aggregates.size() - 1)));
-	std::vector<std::unique_ptr<Expression>> sort_children;
-	sort_children.push_back(std::move(list_ref));
-	auto sorted_entries = BindBuiltinScalarExpression(context, "list_sort", std::move(sort_children));
-	std::vector<std::unique_ptr<Expression>> map_children;
-	map_children.push_back(std::move(sorted_entries));
-	result.result = BindBuiltinScalarExpression(context, "map_from_entries", std::move(map_children));
-	D_ASSERT(result.result->GetReturnType() == input.rewrite_input.aggregate.GetReturnType());
-	return result;
+  FrequencyAggregateFinalizeResult result;
+  result.aggregates.push_back(std::move(list));
+  auto list_ref = std::make_unique<BoundColumnRefExpression>(
+    list_type, ColumnBinding(input.aggregate_index,
+                             ProjectionIndex(result.aggregates.size() - 1)));
+  std::vector<std::unique_ptr<Expression>> sort_children;
+  sort_children.push_back(std::move(list_ref));
+  auto sorted_entries =
+    BindBuiltinScalarExpression(context, "list_sort", std::move(sort_children));
+  std::vector<std::unique_ptr<Expression>> map_children;
+  map_children.push_back(std::move(sorted_entries));
+  result.result = BindBuiltinScalarExpression(context, "map_from_entries",
+                                              std::move(map_children));
+  D_ASSERT(result.result->GetReturnType() ==
+           input.rewrite_input.aggregate.GetReturnType());
+  return result;
 }
 
-static std::unique_ptr<AggregateRewritePlan> RewriteHistogram(AggregateRewriteInput &input) {
-	return FrequencyAggregateRewrite::Create(input, true, false, FinalizeHistogramRewrite);
+static std::unique_ptr<AggregateRewritePlan> RewriteHistogram(
+  AggregateRewriteInput& input) {
+  return FrequencyAggregateRewrite::Create(input, true, false,
+                                           FinalizeHistogramRewrite);
 }
 
-template <bool IS_ORDERED = true>
-std::unique_ptr<FunctionData> HistogramBindFunction(BindAggregateFunctionInput &input) {
-	auto &function = input.GetBoundFunction();
-	auto &arguments = input.GetArguments();
-	D_ASSERT(arguments.size() == 1);
+template<bool IS_ORDERED = true>
+std::unique_ptr<FunctionData> HistogramBindFunction(
+  BindAggregateFunctionInput& input) {
+  auto& function = input.GetBoundFunction();
+  auto& arguments = input.GetArguments();
+  D_ASSERT(arguments.size() == 1);
 
-	if (arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-		throw ParameterNotResolvedException();
-	}
-	function.ReplaceImplementation(GetHistogramFunction<IS_ORDERED>(arguments[0]->GetReturnType()));
-	function.SetRewriteCallback(RewriteHistogram, AggregateRewritePolicy::MANDATORY);
-	return std::make_unique<VariableReturnBindData>(function.GetReturnType());
+  if (arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
+    throw ParameterNotResolvedException();
+  }
+  function.ReplaceImplementation(
+    GetHistogramFunction<IS_ORDERED>(arguments[0]->GetReturnType()));
+  function.SetRewriteCallback(RewriteHistogram,
+                              AggregateRewritePolicy::MANDATORY);
+  return std::make_unique<VariableReturnBindData>(function.GetReturnType());
 }
 
-} // namespace
+}  // namespace
 
 AggregateFunctionSet HistogramFun::GetFunctions() {
-	AggregateFunctionSet fun;
-	AggregateFunction histogram_function("histogram", {}, LogicalTypeId::MAP, nullptr, nullptr, nullptr, nullptr,
-	                                     nullptr, nullptr, HistogramBindFunction, nullptr);
-	histogram_function.GetSignature().AddParameter("arg", LogicalType::ANY);
-	fun.AddFunction(HistogramFun::BinnedHistogramFunction());
-	fun.AddFunction(histogram_function);
-	return fun;
+  AggregateFunctionSet fun;
+  AggregateFunction histogram_function(
+    "histogram", {}, LogicalTypeId::MAP, nullptr, nullptr, nullptr, nullptr,
+    nullptr, nullptr, HistogramBindFunction, nullptr);
+  histogram_function.GetSignature().AddParameter("arg", LogicalType::ANY);
+  fun.AddFunction(HistogramFun::BinnedHistogramFunction());
+  fun.AddFunction(histogram_function);
+  return fun;
 }
 
-AggregateFunction HistogramFun::GetHistogramUnorderedMap(LogicalType &type) {
-	AggregateFunction function("histogram", {}, LogicalTypeId::MAP, nullptr, nullptr, nullptr, nullptr, nullptr,
-	                           nullptr, HistogramBindFunction<false>, nullptr);
-	function.GetSignature().AddParameter("arg", LogicalType::ANY);
-	return function;
+AggregateFunction HistogramFun::GetHistogramUnorderedMap(LogicalType& type) {
+  AggregateFunction function("histogram", {}, LogicalTypeId::MAP, nullptr,
+                             nullptr, nullptr, nullptr, nullptr, nullptr,
+                             HistogramBindFunction<false>, nullptr);
+  function.GetSignature().AddParameter("arg", LogicalType::ANY);
+  return function;
 }
 
-} // namespace duckdb
+}  // namespace duckdb

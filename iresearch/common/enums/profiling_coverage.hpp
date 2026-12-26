@@ -15,6 +15,9 @@
 
 namespace duckdb {
 
-enum class ProfilingCoverage : uint8_t { SELECT = 0, ALL = 1 };
+enum class ProfilingCoverage : uint8_t {
+  SELECT = 0,
+  ALL = 1,
+};
 
-} // namespace duckdb
+}  // namespace duckdb

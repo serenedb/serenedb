@@ -17,27 +17,31 @@ namespace duckdb {
 
 class ColumnAliasBinder;
 
-//! The WHERE binder is responsible for binding an expression within the WHERE clause of a SQL statement
+//! The WHERE binder is responsible for binding an expression within the WHERE
+//! clause of a SQL statement
 class WhereBinder : public ExpressionBinder {
-public:
-	WhereBinder(Binder &binder, ClientContext &context, optional_ptr<ColumnAliasBinder> column_alias_binder = nullptr);
+ public:
+  WhereBinder(Binder& binder, ClientContext& context,
+              optional_ptr<ColumnAliasBinder> column_alias_binder = nullptr);
 
-protected:
-	BindResult BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,
-	                          bool root_expression = false) override;
+ protected:
+  BindResult BindExpression(std::unique_ptr<ParsedExpression>& expr_ptr,
+                            idx_t depth, bool root_expression = false) override;
 
-	std::string UnsupportedAggregateMessage() override;
+  std::string UnsupportedAggregateMessage() override;
 
-	bool TryResolveAliasReference(ColumnRefExpression &colref, idx_t depth, bool root_expression, BindResult &result,
-	                              std::unique_ptr<ParsedExpression> &expr_ptr) override;
+  bool TryResolveAliasReference(
+    ColumnRefExpression& colref, idx_t depth, bool root_expression,
+    BindResult& result, std::unique_ptr<ParsedExpression>& expr_ptr) override;
 
-private:
-	BindResult BindColumnRef(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression);
+ private:
+  BindResult BindColumnRef(std::unique_ptr<ParsedExpression>& expr_ptr,
+                           idx_t depth, bool root_expression);
 
-	optional_ptr<ColumnAliasBinder> column_alias_binder;
+  optional_ptr<ColumnAliasBinder> column_alias_binder;
 
-public:
-	bool ClaimsAlias(ColumnRefExpression &colref) override;
+ public:
+  bool ClaimsAlias(ColumnRefExpression& colref) override;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

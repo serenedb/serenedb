@@ -15,6 +15,10 @@
 
 namespace duckdb {
 
-enum class CollationType { ALL_COLLATIONS, COMBINABLE_COLLATIONS, EQUALITY_COLLATIONS };
+enum class CollationType {
+  ALL_COLLATIONS,
+  COMBINABLE_COLLATIONS,
+  EQUALITY_COLLATIONS,
+};
 
-} // namespace duckdb
+}  // namespace duckdb

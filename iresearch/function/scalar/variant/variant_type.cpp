@@ -15,22 +15,25 @@
 
 namespace duckdb {
 
-static void WriteTypeResult(const std::optional<VariantNode> &node, VectorWriter<string_t> &types_writer) {
-	if (!node) {
-		types_writer.WriteNull();
-		return;
-	}
+static void WriteTypeResult(const std::optional<VariantNode>& node,
+                            VectorWriter<string_t>& types_writer) {
+  if (!node) {
+    types_writer.WriteNull();
+    return;
+  }
 
-	const auto type = node->GetTypeId();
-	types_writer.WriteValue(string_t(magic_enum::enum_name(type)));
+  const auto type = node->GetTypeId();
+  types_writer.WriteValue(string_t(magic_enum::enum_name(type)));
 }
 
-static void VariantTypeFunction(DataChunk &input, ExpressionState &state, Vector &result) {
-	VariantPathFunction::Execute<string_t>(input, state, result, WriteTypeResult);
+static void VariantTypeFunction(DataChunk& input, ExpressionState& state,
+                                Vector& result) {
+  VariantPathFunction::Execute<string_t>(input, state, result, WriteTypeResult);
 }
 
 ScalarFunctionSet VariantTypeFun::GetFunctions() {
-	return VariantPathFunction::CreateFunctionSet("variant_type", VariantTypeFunction, LogicalType::VARCHAR);
+  return VariantPathFunction::CreateFunctionSet(
+    "variant_type", VariantTypeFunction, LogicalType::VARCHAR);
 }
 
-} // namespace duckdb
+}  // namespace duckdb

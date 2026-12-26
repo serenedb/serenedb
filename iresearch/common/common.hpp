@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <vector>
+
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/helper.hpp"
-#include <vector>

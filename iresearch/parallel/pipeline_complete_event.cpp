@@ -10,21 +10,21 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/parallel/pipeline_complete_event.hpp"
+
 #include "iresearch/execution/executor.hpp"
 
 namespace duckdb {
 
-PipelineCompleteEvent::PipelineCompleteEvent(Executor &executor, bool complete_pipeline_p)
-    : Event(executor), complete_pipeline(complete_pipeline_p) {
-}
+PipelineCompleteEvent::PipelineCompleteEvent(Executor& executor,
+                                             bool complete_pipeline_p)
+  : Event(executor), complete_pipeline(complete_pipeline_p) {}
 
-void PipelineCompleteEvent::Schedule() {
-}
+void PipelineCompleteEvent::Schedule() {}
 
 void PipelineCompleteEvent::FinalizeFinish() {
-	if (complete_pipeline) {
-		executor.CompletePipeline();
-	}
+  if (complete_pipeline) {
+    executor.CompletePipeline();
+  }
 }
 
-} // namespace duckdb
+}  // namespace duckdb

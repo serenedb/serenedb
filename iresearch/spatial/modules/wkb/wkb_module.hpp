@@ -15,6 +15,6 @@ namespace duckdb {
 
 class BuiltinFunctions;
 
-void RegisterWKBModule(BuiltinFunctions &loader);
+void RegisterWKBModule(BuiltinFunctions& loader);
 
-} // namespace duckdb
+}  // namespace duckdb

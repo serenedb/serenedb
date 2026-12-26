@@ -56,8 +56,8 @@
 #include <tuple>
 #include <vector>
 
-#include "engine_context.h"
-#include "server/utils/stack_trace.h"
+#include "engine_context.hpp"
+#include "server/utils/stack_trace.hpp"
 
 extern "C" void SdbBadCfiSpin(const std::atomic<bool>* stop);
 extern "C" void SdbHeldCfiSpin(const std::atomic<uint64_t>* hold,

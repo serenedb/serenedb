@@ -27,9 +27,9 @@
 namespace duckdb {
 
 struct ReadAvro {
-	static TableFunction GetSingleFileFunction();
-	static TableFunctionMultiFileSettings GetMultiFileSettings();
-	static TableFunctionSet GetFunctionSet();
+  static TableFunction GetSingleFileFunction();
+  static TableFunctionMultiFileSettings GetMultiFileSettings();
+  static TableFunctionSet GetFunctionSet();
 };
 
-} // namespace duckdb
+}  // namespace duckdb

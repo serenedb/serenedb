@@ -16,7 +16,7 @@
 namespace duckdb {
 namespace ext_arrow {
 
-void RegisterArrowKvMetadata(BuiltinFunctions &loader);
+void RegisterArrowKvMetadata(BuiltinFunctions& loader);
 
-} // namespace ext_arrow
-} // namespace duckdb
+}  // namespace ext_arrow
+}  // namespace duckdb

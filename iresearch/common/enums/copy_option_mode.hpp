@@ -15,6 +15,10 @@
 
 namespace duckdb {
 
-enum class CopyOptionMode { WRITE_ONLY, READ_ONLY, READ_WRITE };
+enum class CopyOptionMode {
+  WRITE_ONLY,
+  READ_ONLY,
+  READ_WRITE,
+};
 
-} // namespace duckdb
+}  // namespace duckdb

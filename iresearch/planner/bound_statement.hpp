@@ -15,7 +15,7 @@
 #include <memory>
 #include <vector>
 
-#include "catalog/oid.h"
+#include "catalog/oid.hpp"
 #include "iresearch/common/enums/set_operation_type.hpp"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/types.hpp"

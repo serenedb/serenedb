@@ -30,8 +30,8 @@
 #include <string>
 #include <vector>
 
-#include "catalog/log.h"
-#include "catalog/pins.h"
+#include "catalog/log.hpp"
+#include "catalog/pins.hpp"
 
 namespace sdb::catalog {
 namespace {

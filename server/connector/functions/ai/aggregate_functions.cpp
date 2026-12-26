@@ -39,8 +39,8 @@
 #include <utility>
 #include <vector>
 
-#include "connector/functions/ai/chat.h"
-#include "connector/functions/ai/common.h"
+#include "connector/functions/ai/chat.hpp"
+#include "connector/functions/ai/common.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
 namespace sdb::connector::ai {

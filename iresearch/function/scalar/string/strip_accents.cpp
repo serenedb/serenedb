@@ -9,65 +9,69 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/common/exception.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
-#include "iresearch/common/exception.hpp"
 #include "iresearch/icu/text/text_normalizer.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
 
-idx_t DecodeCodepoint(const char *input, idx_t size, int32_t &codepoint) {
-	D_ASSERT(size > 0);
-	uint32_t decoded;
-	const auto bytes = irs::utf8_utils::DecodeWellFormed(input, size, decoded);
-	if (bytes == 0) {
-		throw InternalException("Invalid UTF-8 encountered in DecodeCodepoint");
-	}
-	codepoint = static_cast<int32_t>(decoded);
-	return bytes;
+idx_t DecodeCodepoint(const char* input, idx_t size, int32_t& codepoint) {
+  D_ASSERT(size > 0);
+  uint32_t decoded;
+  const auto bytes = irs::utf8_utils::DecodeWellFormed(input, size, decoded);
+  if (bytes == 0) {
+    throw InternalException("Invalid UTF-8 encountered in DecodeCodepoint");
+  }
+  codepoint = static_cast<int32_t>(decoded);
+  return bytes;
 }
 
 namespace {
 
-IRS_NO_INLINE string_t StripAccents(const string_t &input, StringHeap &heap) {
-	const auto view = input.AsView();
-	if (irs::utf8_utils::IsAscii(view.data(), view.size())) {
-		return input;
-	}
-	bool unchanged = false;
-	auto stripped =
-	    WriteBoundedString(heap, view.size(), text::Normalizer::StripMarksBound(view.size()), [&](char *output) {
-		    const auto length = text::Normalizer::StripMarks(view, output);
-		    unchanged = std::string_view {output, length} == view;
-		    return unchanged ? 0 : length;
-	    });
-	return unchanged ? input : stripped;
+IRS_NO_INLINE string_t StripAccents(const string_t& input, StringHeap& heap) {
+  const auto view = input.AsView();
+  if (irs::utf8_utils::IsAscii(view.data(), view.size())) {
+    return input;
+  }
+  bool unchanged = false;
+  auto stripped = WriteBoundedString(
+    heap, view.size(), text::Normalizer::StripMarksBound(view.size()),
+    [&](char* output) {
+      const auto length = text::Normalizer::StripMarks(view, output);
+      unchanged = std::string_view{output, length} == view;
+      return unchanged ? 0 : length;
+    });
+  return unchanged ? input : stripped;
 }
 
 struct StripAccentsOperator {
-	template <typename INPUT_TYPE, typename RESULT_TYPE>
-	static RESULT_TYPE Operation(const INPUT_TYPE &input, StringHeap &heap) {
-		const auto &leads = text::UNSAFE_LEAD_CLASSES[text::STRIP_MODE];
-		if (input.IsInlined() && !irs::analysis::classify::HasLead(input, leads)) {
-			return input;
-		}
-		return StripAccents(input, heap);
-	}
+  template<typename INPUT_TYPE, typename RESULT_TYPE>
+  static RESULT_TYPE Operation(const INPUT_TYPE& input, StringHeap& heap) {
+    const auto& leads = text::UNSAFE_LEAD_CLASSES[text::STRIP_MODE];
+    if (input.IsInlined() && !irs::analysis::classify::HasLead(input, leads)) {
+      return input;
+    }
+    return StripAccents(input, heap);
+  }
 };
 
-void StripAccentsFunction(DataChunk &args, ExpressionState &state, Vector &result) {
-	D_ASSERT(args.ColumnCount() == 1);
-	UnaryExecutor::ExecuteString<string_t, string_t, StripAccentsOperator>(args.data[0], result);
-	StringVector::AddHeapReference(result, args.data[0]);
+void StripAccentsFunction(DataChunk& args, ExpressionState& state,
+                          Vector& result) {
+  D_ASSERT(args.ColumnCount() == 1);
+  UnaryExecutor::ExecuteString<string_t, string_t, StripAccentsOperator>(
+    args.data[0], result);
+  StringVector::AddHeapReference(result, args.data[0]);
 }
 
-} // namespace
+}  // namespace
 
 ScalarFunction StripAccentsFun::GetFunction() {
-	ScalarFunction fun("strip_accents", {}, LogicalType::VARCHAR, StripAccentsFunction);
-	fun.GetSignature().AddParameter("string", LogicalType::VARCHAR);
-	return fun;
+  ScalarFunction fun("strip_accents", {}, LogicalType::VARCHAR,
+                     StripAccentsFunction);
+  fun.GetSignature().AddParameter("string", LogicalType::VARCHAR);
+  return fun;
 }
 
-} // namespace duckdb
+}  // namespace duckdb

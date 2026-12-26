@@ -11,9 +11,10 @@
 
 #pragma once
 
-#include "iresearch/planner/logical_operator_visitor.hpp"
-#include "iresearch/planner/column_binding_map.hpp"
 #include <vector>
+
+#include "iresearch/planner/column_binding_map.hpp"
+#include "iresearch/planner/logical_operator_visitor.hpp"
 
 namespace duckdb {
 
@@ -21,31 +22,32 @@ namespace duckdb {
 //! (table_index, column_index) into physical indices into the DataChunks that
 //! are used within the execution engine
 class ColumnBindingResolver : public LogicalOperatorVisitor {
-public:
-	explicit ColumnBindingResolver(bool verify_only = false);
-	DUCKDB_API ColumnBindingResolver(std::vector<ColumnBinding> bindings, std::vector<LogicalType> types);
+ public:
+  explicit ColumnBindingResolver(bool verify_only = false);
+  ColumnBindingResolver(std::vector<ColumnBinding> bindings,
+                        std::vector<LogicalType> types);
 
-	void VisitOperator(LogicalOperator &op) override;
+  void VisitOperator(LogicalOperator& op) override;
 
-protected:
-	std::unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expr, std::unique_ptr<Expression> *expr_ptr) override;
+ protected:
+  std::unique_ptr<Expression> VisitReplace(
+    BoundColumnRefExpression& expr,
+    std::unique_ptr<Expression>* expr_ptr) override;
 
-	const std::vector<ColumnBinding> &Bindings() const {
-		return bindings;
-	}
-	const std::vector<LogicalType> &Types() const {
-		return types;
-	}
-	optional_idx FindBinding(ColumnBinding binding);
+  const std::vector<ColumnBinding>& Bindings() const { return bindings; }
+  const std::vector<LogicalType>& Types() const { return types; }
+  optional_idx FindBinding(ColumnBinding binding);
 
-private:
-	void SetBindings(std::vector<ColumnBinding> new_bindings, std::vector<LogicalType> new_types);
+ private:
+  void SetBindings(std::vector<ColumnBinding> new_bindings,
+                   std::vector<LogicalType> new_types);
 
-	std::vector<ColumnBinding> bindings;
-	std::vector<LogicalType> types;
-	idx_t external_binding_updates = 0;
-	bool verify_only;
-	bool binding_positions_valid = false;
-	column_binding_map_t<idx_t> binding_positions;
+  std::vector<ColumnBinding> bindings;
+  std::vector<LogicalType> types;
+  idx_t external_binding_updates = 0;
+  bool verify_only;
+  bool binding_positions_valid = false;
+  column_binding_map_t<idx_t> binding_positions;
 };
-} // namespace duckdb
+
+}  // namespace duckdb

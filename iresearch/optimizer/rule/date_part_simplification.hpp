@@ -15,14 +15,16 @@
 
 namespace duckdb {
 
-// The DatePart Simplification rule rewrites date_part with a constant specifier into a specialized function (e.g.
-// date_part('year', x) => year(x))
+// The DatePart Simplification rule rewrites date_part with a constant specifier
+// into a specialized function (e.g. date_part('year', x) => year(x))
 class DatePartSimplificationRule : public Rule {
-public:
-	explicit DatePartSimplificationRule(ExpressionRewriter &rewriter);
+ public:
+  explicit DatePartSimplificationRule(ExpressionRewriter& rewriter);
 
-	std::unique_ptr<Expression> Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings, bool &changes_made,
-	                             bool is_root) override;
+  std::unique_ptr<Expression> Apply(
+    LogicalOperator& op,
+    std::vector<std::reference_wrapper<Expression>>& bindings,
+    bool& changes_made, bool is_root) override;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

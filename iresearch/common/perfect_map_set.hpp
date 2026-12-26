@@ -11,14 +11,14 @@
 
 #pragma once
 
+#include <functional>
+
 #include "iresearch/common/types.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 
-#include <functional>
-
 namespace duckdb {
 
-template <typename T>
+template<typename T>
 using perfect_map_t = irs::containers::NodeHashMap<idx_t, T, std::identity>;
 
-} // namespace duckdb
+}  // namespace duckdb

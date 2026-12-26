@@ -17,18 +17,24 @@ namespace duckdb {
 
 //! LogicalCrossProduct represents a cross product between two relations
 class LogicalCrossProduct : public LogicalUnconditionalJoin {
-	LogicalCrossProduct() : LogicalUnconditionalJoin(LogicalOperatorType::LOGICAL_CROSS_PRODUCT) {};
+  LogicalCrossProduct()
+    : LogicalUnconditionalJoin(LogicalOperatorType::LOGICAL_CROSS_PRODUCT) {};
 
-public:
-	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_CROSS_PRODUCT;
+ public:
+  static constexpr const LogicalOperatorType TYPE =
+    LogicalOperatorType::LOGICAL_CROSS_PRODUCT;
 
-public:
-	LogicalCrossProduct(std::unique_ptr<LogicalOperator> left, std::unique_ptr<LogicalOperator> right);
+ public:
+  LogicalCrossProduct(std::unique_ptr<LogicalOperator> left,
+                      std::unique_ptr<LogicalOperator> right);
 
-public:
-	static std::unique_ptr<LogicalOperator> Create(std::unique_ptr<LogicalOperator> left, std::unique_ptr<LogicalOperator> right);
+ public:
+  static std::unique_ptr<LogicalOperator> Create(
+    std::unique_ptr<LogicalOperator> left,
+    std::unique_ptr<LogicalOperator> right);
 
-	void Serialize(Serializer &serializer) const override;
-	std::unique_ptr<LogicalOperator> Copy() const final;
+  void Serialize(Serializer& serializer) const override;
+  std::unique_ptr<LogicalOperator> Copy() const final;
 };
-} // namespace duckdb
+
+}  // namespace duckdb

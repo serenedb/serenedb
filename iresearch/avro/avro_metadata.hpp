@@ -16,7 +16,7 @@
 namespace duckdb {
 
 struct AvroMetadata {
-	static TableFunction GetFunction();
+  static TableFunction GetFunction();
 };
 
-} // namespace duckdb
+}  // namespace duckdb

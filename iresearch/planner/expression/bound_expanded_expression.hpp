@@ -15,30 +15,32 @@
 
 namespace duckdb {
 
-//! BoundExpandedExpression is an intermediate dummy expression used by the binder.
-//! It holds a set of expressions that will be "expanded" in the select list of a query
+//! BoundExpandedExpression is an intermediate dummy expression used by the
+//! binder. It holds a set of expressions that will be "expanded" in the select
+//! list of a query
 class BoundExpandedExpression : public Expression {
-public:
-	static constexpr const ExpressionClass TYPE = ExpressionClass::BOUND_EXPANDED;
+ public:
+  static constexpr const ExpressionClass TYPE = ExpressionClass::BOUND_EXPANDED;
 
-public:
-	explicit BoundExpandedExpression(std::vector<std::unique_ptr<Expression>> expanded_expressions);
+ public:
+  explicit BoundExpandedExpression(
+    std::vector<std::unique_ptr<Expression>> expanded_expressions);
 
-public:
-	const std::vector<std::unique_ptr<Expression>> &GetChildren() const {
-		return children;
-	}
-	std::vector<std::unique_ptr<Expression>> &GetChildrenMutable() {
-		return children;
-	}
-	std::string ToString() const override;
+ public:
+  const std::vector<std::unique_ptr<Expression>>& GetChildren() const {
+    return children;
+  }
+  std::vector<std::unique_ptr<Expression>>& GetChildrenMutable() {
+    return children;
+  }
+  std::string ToString() const override;
 
-	bool Equals(const BaseExpression &other) const override;
+  bool Equals(const BaseExpression& other) const override;
 
-	std::unique_ptr<Expression> Copy() const override;
+  std::unique_ptr<Expression> Copy() const override;
 
-private:
-	std::vector<std::unique_ptr<Expression>> children;
+ private:
+  std::vector<std::unique_ptr<Expression>> children;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

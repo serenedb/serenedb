@@ -14,17 +14,18 @@
 #include "iresearch/parallel/event.hpp"
 
 namespace duckdb {
+
 class Executor;
 
 class PipelineCompleteEvent : public Event {
-public:
-	PipelineCompleteEvent(Executor &executor, bool complete_pipeline_p);
+ public:
+  PipelineCompleteEvent(Executor& executor, bool complete_pipeline_p);
 
-	bool complete_pipeline;
+  bool complete_pipeline;
 
-public:
-	void Schedule() override;
-	void FinalizeFinish() override;
+ public:
+  void Schedule() override;
+  void FinalizeFinish() override;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

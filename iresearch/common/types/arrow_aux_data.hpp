@@ -11,17 +11,17 @@
 
 #pragma once
 
-#include "iresearch/common/types/vector_buffer.hpp"
 #include "iresearch/common/arrow/arrow_wrapper.hpp"
+#include "iresearch/common/types/vector_buffer.hpp"
 
 namespace duckdb {
 
 struct ArrowAuxiliaryData : public AuxiliaryDataHolder {
-	explicit ArrowAuxiliaryData(std::shared_ptr<ArrowArrayWrapper> arrow_array_p) : arrow_array(std::move(arrow_array_p)) {
-	}
-	~ArrowAuxiliaryData() override = default;
+  explicit ArrowAuxiliaryData(std::shared_ptr<ArrowArrayWrapper> arrow_array_p)
+    : arrow_array(std::move(arrow_array_p)) {}
+  ~ArrowAuxiliaryData() override = default;
 
-	std::shared_ptr<ArrowArrayWrapper> arrow_array;
+  std::shared_ptr<ArrowArrayWrapper> arrow_array;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

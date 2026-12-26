@@ -28,14 +28,15 @@ namespace duckdb {
 namespace text {
 
 struct PropertyRange {
-	uint32_t first;
-	uint32_t last;
+  uint32_t first;
+  uint32_t last;
 };
 
 class UnicodeProperties {
-public:
-	static bool Lookup(std::string_view expression, std::vector<PropertyRange> &ranges);
+ public:
+  static bool Lookup(std::string_view expression,
+                     std::vector<PropertyRange>& ranges);
 };
 
-} // namespace text
-} // namespace duckdb
+}  // namespace text
+}  // namespace duckdb

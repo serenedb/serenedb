@@ -31,19 +31,23 @@ namespace duckdb {
 using block_id_t = int64_t;
 
 struct Storage {
-	//! The size of a hard disk sector, only really needed for Direct IO
-	constexpr static idx_t SECTOR_SIZE = 4096U;
-	//! The minimum block allocation size. This is the minimum size we test in our nightly tests.
-	constexpr static idx_t MIN_BLOCK_ALLOC_SIZE = 16384ULL;
-	//! The maximum block allocation size. This is the maximum size currently supported by duckdb.
-	constexpr static idx_t MAX_BLOCK_ALLOC_SIZE = 262144ULL;
-	//! The default block header size for blocks written to storage.
-	constexpr static idx_t DEFAULT_BLOCK_HEADER_SIZE = sizeof(idx_t);
-	//! The default block size.
-	constexpr static idx_t DEFAULT_BLOCK_SIZE = DEFAULT_BLOCK_ALLOC_SIZE - DEFAULT_BLOCK_HEADER_SIZE;
+  //! The size of a hard disk sector, only really needed for Direct IO
+  constexpr static idx_t SECTOR_SIZE = 4096U;
+  //! The minimum block allocation size. This is the minimum size we test in our
+  //! nightly tests.
+  constexpr static idx_t MIN_BLOCK_ALLOC_SIZE = 16384ULL;
+  //! The maximum block allocation size. This is the maximum size currently
+  //! supported by duckdb.
+  constexpr static idx_t MAX_BLOCK_ALLOC_SIZE = 262144ULL;
+  //! The default block header size for blocks written to storage.
+  constexpr static idx_t DEFAULT_BLOCK_HEADER_SIZE = sizeof(idx_t);
+  //! The default block size.
+  constexpr static idx_t DEFAULT_BLOCK_SIZE =
+    DEFAULT_BLOCK_ALLOC_SIZE - DEFAULT_BLOCK_HEADER_SIZE;
 
-	//! Ensures that a user-provided block allocation size matches all requirements.
-	static void VerifyBlockAllocSize(const idx_t block_alloc_size);
+  //! Ensures that a user-provided block allocation size matches all
+  //! requirements.
+  static void VerifyBlockAllocSize(const idx_t block_alloc_size);
 };
 
 //! Detect mismatching constant values when compiling
@@ -58,4 +62,4 @@ struct Storage {
 #error The default block allocation size must be a power of two
 #endif
 
-} // namespace duckdb
+}  // namespace duckdb

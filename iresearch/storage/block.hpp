@@ -20,14 +20,16 @@ class BlockAllocator;
 class BlockManager;
 
 class Block : public FileBuffer {
-public:
-	Block(BlockAllocator &allocator, const block_id_t id, const idx_t block_size, const idx_t block_header_size);
-	Block(BlockAllocator &allocator, const block_id_t id, BlockManager &block_manager);
-	Block(BlockAllocator &allocator, block_id_t id, MemoryMappedFile &handle, uint64_t location, idx_t block_size,
-	      idx_t block_header_size);
-	Block(FileBuffer &source, block_id_t id, idx_t block_header_size);
+ public:
+  Block(BlockAllocator& allocator, const block_id_t id, const idx_t block_size,
+        const idx_t block_header_size);
+  Block(BlockAllocator& allocator, const block_id_t id,
+        BlockManager& block_manager);
+  Block(BlockAllocator& allocator, block_id_t id, MemoryMappedFile& handle,
+        uint64_t location, idx_t block_size, idx_t block_header_size);
+  Block(FileBuffer& source, block_id_t id, idx_t block_header_size);
 
-	block_id_t id;
+  block_id_t id;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

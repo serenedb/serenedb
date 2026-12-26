@@ -14,9 +14,9 @@
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/winapi.hpp"
 
 namespace duckdb {
+
 struct RuntimeConfig;
 class Allocator;
 class ClientContext;
@@ -45,142 +45,155 @@ enum class DebugVerificationMode : uint8_t;
    selection vector that underlying vectors can point to.
 */
 class DataChunk {
-public:
-	//! Creates an empty DataChunk
-	DUCKDB_API DataChunk();
-	DUCKDB_API ~DataChunk();
+ public:
+  //! Creates an empty DataChunk
+  DataChunk();
+  ~DataChunk();
 
-	//! The vectors owned by the DataChunk.
-	std::vector<Vector> data;
+  //! The vectors owned by the DataChunk.
+  std::vector<Vector> data;
 
-public:
-	inline idx_t size() const {
-		if (count.IsValid()) {
-			return count.GetIndex();
-		}
-		if (!data.empty() && data[0].GetBufferRef()) {
-			return data[0].size();
-		}
-		return DeriveSize();
-	}
-	inline idx_t ColumnCount() const {
-		return data.size();
-	}
-	//! The number of rows the vectors of this chunk were initialized to hold
-	DUCKDB_API idx_t GetCapacity() const;
-	//! Verify all child vectors have the expected cardinality
-	void CheckCardinality(idx_t count_p);
-	//! Sets the cardinality of all child vectors of this chunk
-	void SetChildCardinality(idx_t count_p);
-	//! Sets only the logical cardinality; child vector sizes must be synchronized separately.
-	void SetCardinalityUnsafe(idx_t count_p) {
-		this->count = count_p;
-	}
+ public:
+  inline idx_t size() const {
+    if (count.IsValid()) {
+      return count.GetIndex();
+    }
+    if (!data.empty() && data[0].GetBufferRef()) {
+      return data[0].size();
+    }
+    return DeriveSize();
+  }
+  inline idx_t ColumnCount() const { return data.size(); }
+  //! The number of rows the vectors of this chunk were initialized to hold
+  idx_t GetCapacity() const;
+  //! Verify all child vectors have the expected cardinality
+  void CheckCardinality(idx_t count_p);
+  //! Sets the cardinality of all child vectors of this chunk
+  void SetChildCardinality(idx_t count_p);
+  //! Sets only the logical cardinality; child vector sizes must be synchronized
+  //! separately.
+  void SetCardinalityUnsafe(idx_t count_p) { this->count = count_p; }
 
-	DUCKDB_API Value GetValue(idx_t col_idx, idx_t index) const;
+  Value GetValue(idx_t col_idx, idx_t index) const;
 
-	//! Returns the uncompressed size of the data elements stored in this data chunk
-	idx_t GetDataSize() const;
-	//! Returns the size of the allocated data by this data chunk
-	idx_t GetAllocationSize() const;
+  //! Returns the uncompressed size of the data elements stored in this data
+  //! chunk
+  idx_t GetDataSize() const;
+  //! Returns the size of the allocated data by this data chunk
+  idx_t GetAllocationSize() const;
 
-	//! Returns true if all vectors in the DataChunk are constant
-	DUCKDB_API bool AllConstant() const;
+  //! Returns true if all vectors in the DataChunk are constant
+  bool AllConstant() const;
 
-	//! Set the DataChunk to reference another data chunk
-	DUCKDB_API void Reference(DataChunk &chunk);
-	//! Set the DataChunk to own the data of data chunk, destroying the other chunk in the process
-	DUCKDB_API void Move(DataChunk &chunk);
+  //! Set the DataChunk to reference another data chunk
+  void Reference(DataChunk& chunk);
+  //! Set the DataChunk to own the data of data chunk, destroying the other
+  //! chunk in the process
+  void Move(DataChunk& chunk);
 
-	//! Initializes a DataChunk with the given types and without any vector data allocation.
-	DUCKDB_API void InitializeEmpty(std::span<const LogicalType> types);
+  //! Initializes a DataChunk with the given types and without any vector data
+  //! allocation.
+  void InitializeEmpty(std::span<const LogicalType> types);
 
-	//! Initializes a DataChunk with the given types. Then, if the corresponding boolean in the initialize-vector is
-	//! true, it initializes the vector for that data type.
-	DUCKDB_API void Initialize(ClientContext &context, std::span<const LogicalType> types,
-	                           idx_t capacity = STANDARD_VECTOR_SIZE);
-	DUCKDB_API void Initialize(Allocator &allocator, std::span<const LogicalType> types,
-	                           idx_t capacity = STANDARD_VECTOR_SIZE);
-	DUCKDB_API void Initialize(ClientContext &context, std::span<const LogicalType> types,
-	                           const std::vector<bool> &initialize, idx_t capacity = STANDARD_VECTOR_SIZE);
-	DUCKDB_API void Initialize(Allocator &allocator, std::span<const LogicalType> types, const std::vector<bool> &initialize,
-	                           idx_t capacity = STANDARD_VECTOR_SIZE);
+  //! Initializes a DataChunk with the given types. Then, if the corresponding
+  //! boolean in the initialize-vector is true, it initializes the vector for
+  //! that data type.
+  void Initialize(ClientContext& context, std::span<const LogicalType> types,
+                  idx_t capacity = STANDARD_VECTOR_SIZE);
+  void Initialize(Allocator& allocator, std::span<const LogicalType> types,
+                  idx_t capacity = STANDARD_VECTOR_SIZE);
+  void Initialize(ClientContext& context, std::span<const LogicalType> types,
+                  const std::vector<bool>& initialize,
+                  idx_t capacity = STANDARD_VECTOR_SIZE);
+  void Initialize(Allocator& allocator, std::span<const LogicalType> types,
+                  const std::vector<bool>& initialize,
+                  idx_t capacity = STANDARD_VECTOR_SIZE);
 
-	//! Append the other DataChunk to this one. The column count and types of
-	//! the two DataChunks have to match exactly. Throws an exception if there
-	//! is not enough space in the chunk and resize is not allowed.
-	DUCKDB_API void Append(const DataChunk &other, VectorAppendMode append_mode = VectorAppendMode::ERROR_ON_NO_SPACE);
-	DUCKDB_API void Append(const DataChunk &other, const SelectionVector &sel, idx_t sel_count,
-	                       VectorAppendMode append_mode = VectorAppendMode::ERROR_ON_NO_SPACE);
+  //! Append the other DataChunk to this one. The column count and types of
+  //! the two DataChunks have to match exactly. Throws an exception if there
+  //! is not enough space in the chunk and resize is not allowed.
+  void Append(const DataChunk& other, VectorAppendMode append_mode =
+                                        VectorAppendMode::ERROR_ON_NO_SPACE);
+  void Append(
+    const DataChunk& other, const SelectionVector& sel, idx_t sel_count,
+    VectorAppendMode append_mode = VectorAppendMode::ERROR_ON_NO_SPACE);
 
-	//! Destroy all data and columns owned by this DataChunk
-	DUCKDB_API void Destroy();
+  //! Destroy all data and columns owned by this DataChunk
+  void Destroy();
 
-	//! Copies the data from this chunk to another chunk.
-	DUCKDB_API void Copy(DataChunk &other, idx_t offset = 0) const;
-	DUCKDB_API void Copy(DataChunk &other, const SelectionVector &sel, const idx_t source_count,
-	                     const idx_t offset = 0) const;
+  //! Copies the data from this chunk to another chunk.
+  void Copy(DataChunk& other, idx_t offset = 0) const;
+  void Copy(DataChunk& other, const SelectionVector& sel,
+            const idx_t source_count, const idx_t offset = 0) const;
 
-	//! Splits the DataChunk in two
-	DUCKDB_API void Split(DataChunk &other, idx_t split_idx);
+  //! Splits the DataChunk in two
+  void Split(DataChunk& other, idx_t split_idx);
 
-	//! Fuses a DataChunk onto the right of this one, and destroys the other. Inverse of Split.
-	DUCKDB_API void Fuse(DataChunk &other);
+  //! Fuses a DataChunk onto the right of this one, and destroys the other.
+  //! Inverse of Split.
+  void Fuse(DataChunk& other);
 
-	//! Makes this DataChunk reference the specified columns in the other DataChunk
-	DUCKDB_API void ReferenceColumns(DataChunk &other, const std::vector<column_t> &column_ids);
+  //! Makes this DataChunk reference the specified columns in the other
+  //! DataChunk
+  void ReferenceColumns(DataChunk& other,
+                        const std::vector<column_t>& column_ids);
 
-	//! Turn all the vectors from the chunk into flat vectors
-	DUCKDB_API void Flatten();
+  //! Turn all the vectors from the chunk into flat vectors
+  void Flatten();
 
-	DUCKDB_API std::unique_ptr<UnifiedVectorFormat[]> ToUnifiedFormat();
+  std::unique_ptr<UnifiedVectorFormat[]> ToUnifiedFormat();
 
-	DUCKDB_API void Slice(const SelectionVector &sel_vector, idx_t count);
+  void Slice(const SelectionVector& sel_vector, idx_t count);
 
-	//! Slice all Vectors from other.data[i] to data[i + 'col_offset']
-	//! Turning all Vectors into Dictionary Vectors, using 'sel'
-	DUCKDB_API void Slice(const DataChunk &other, const SelectionVector &sel, idx_t count, idx_t col_offset = 0);
-	//! Slice all vectors from other.data from "offset..end"
-	DUCKDB_API void Slice(const DataChunk &other, idx_t offset, idx_t end);
+  //! Slice all Vectors from other.data[i] to data[i + 'col_offset']
+  //! Turning all Vectors into Dictionary Vectors, using 'sel'
+  void Slice(const DataChunk& other, const SelectionVector& sel, idx_t count,
+             idx_t col_offset = 0);
+  //! Slice all vectors from other.data from "offset..end"
+  void Slice(const DataChunk& other, idx_t offset, idx_t end);
 
-	//! Slice a DataChunk from "offset" to "offset + count"
-	DUCKDB_API void Slice(idx_t offset, idx_t count);
+  //! Slice a DataChunk from "offset" to "offset + count"
+  void Slice(idx_t offset, idx_t count);
 
-	//! Resets the DataChunk to its state right after the DataChunk::Initialize
-	//! function was called. This sets the count to 0, the capacity to initial_capacity and resets each member
-	//! Vector to point back to the data owned by this DataChunk.
-	DUCKDB_API void Reset();
-	DUCKDB_API void ResetColumn(idx_t column_idx);
+  //! Resets the DataChunk to its state right after the DataChunk::Initialize
+  //! function was called. This sets the count to 0, the capacity to
+  //! initial_capacity and resets each member Vector to point back to the data
+  //! owned by this DataChunk.
+  void Reset();
+  void ResetColumn(idx_t column_idx);
 
-	DUCKDB_API void Serialize(Serializer &serializer, bool compressed_serialization = true) const;
-	DUCKDB_API void Deserialize(Deserializer &source);
+  void Serialize(Serializer& serializer,
+                 bool compressed_serialization = true) const;
+  void Deserialize(Deserializer& source);
 
-	//! Hashes the DataChunk to the target vector
-	DUCKDB_API void Hash(Vector &result);
+  //! Hashes the DataChunk to the target vector
+  void Hash(Vector& result);
 
-	//! Returns a list of types of the vectors of this data chunk
-	DUCKDB_API std::vector<LogicalType> GetTypes() const;
+  //! Returns a list of types of the vectors of this data chunk
+  std::vector<LogicalType> GetTypes() const;
 
-	//! Converts this DataChunk to a printable string representation
-	DUCKDB_API std::string ToString() const;
+  //! Converts this DataChunk to a printable string representation
+  std::string ToString() const;
 
-	DataChunk(const DataChunk &) = delete;
+  DataChunk(const DataChunk&) = delete;
 
-	//! Verify that the DataChunk is in a consistent, not corrupt state. DEBUG
-	//! FUNCTION ONLY!
-	DUCKDB_API void Verify();
+  //! Verify that the DataChunk is in a consistent, not corrupt state. DEBUG
+  //! FUNCTION ONLY!
+  void Verify();
 
-private:
-	optional_idx count;
+ private:
+  optional_idx count;
 
-private:
-	//! Vector caches, used to store data when ::Initialize is called
-	std::vector<VectorCache> vector_caches;
+ private:
+  //! Vector caches, used to store data when ::Initialize is called
+  std::vector<VectorCache> vector_caches;
 
-private:
-	void VerifyInternal(DebugVerificationMode mode);
-	//! Derives the cardinality from the child vectors when no explicit count is set.
-	//! Kept out-of-line so that ::size() inlines down to a load and a branch.
-	DUCKDB_API idx_t DeriveSize() const;
+ private:
+  void VerifyInternal(DebugVerificationMode mode);
+  //! Derives the cardinality from the child vectors when no explicit count is
+  //! set. Kept out-of-line so that ::size() inlines down to a load and a
+  //! branch.
+  idx_t DeriveSize() const;
 };
-} // namespace duckdb
+
+}  // namespace duckdb

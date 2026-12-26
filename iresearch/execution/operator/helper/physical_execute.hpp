@@ -17,25 +17,29 @@
 namespace duckdb {
 
 class PhysicalExecute : public PhysicalOperator {
-public:
-	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::EXECUTE;
+ public:
+  static constexpr const PhysicalOperatorType TYPE =
+    PhysicalOperatorType::EXECUTE;
 
-public:
-	PhysicalExecute(PhysicalPlan &physical_plan, PhysicalOperator &plan, std::shared_ptr<PreparedStatementData> prepared,
-	                PreparedStatementEntry &statement, bool custom_plan);
+ public:
+  PhysicalExecute(PhysicalPlan& physical_plan, PhysicalOperator& plan,
+                  std::shared_ptr<PreparedStatementData> prepared,
+                  PreparedStatementEntry& statement, bool custom_plan);
 
-	PhysicalOperator &plan;
-	//! The prepared statement we are executing - kept alive here because it can own the plan we refer to
-	std::shared_ptr<PreparedStatementData> prepared;
-	PreparedStatementEntry &statement;
-	bool custom_plan;
+  PhysicalOperator& plan;
+  //! The prepared statement we are executing - kept alive here because it can
+  //! own the plan we refer to
+  std::shared_ptr<PreparedStatementData> prepared;
+  PreparedStatementEntry& statement;
+  bool custom_plan;
 
-public:
-	void CountExecution() const;
-	std::vector<std::reference_wrapper<const PhysicalOperator>> GetChildren() const override;
+ public:
+  void CountExecution() const;
+  std::vector<std::reference_wrapper<const PhysicalOperator>> GetChildren()
+    const override;
 
-public:
-	void BuildPipelines(Pipeline &current, MetaPipeline &meta_pipeline) override;
+ public:
+  void BuildPipelines(Pipeline& current, MetaPipeline& meta_pipeline) override;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

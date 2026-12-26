@@ -11,71 +11,72 @@
 
 #include "iresearch/common/types/hyperloglog.hpp"
 
+#include <math.h>
+
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
-
-#include <math.h>
 
 namespace duckdb {
 
 //! Taken from redis code
 double HyperLogLogBase::HLLSigma(double x) {
-	if (x == 1.) {
-		return std::numeric_limits<double>::infinity();
-	}
-	double z_prime;
-	double y = 1;
-	double z = x;
-	do {
-		x *= x;
-		z_prime = z;
-		z += x * y;
-		y += y;
-	} while (z_prime != z);
-	return z;
+  if (x == 1.) {
+    return std::numeric_limits<double>::infinity();
+  }
+  double z_prime;
+  double y = 1;
+  double z = x;
+  do {
+    x *= x;
+    z_prime = z;
+    z += x * y;
+    y += y;
+  } while (z_prime != z);
+  return z;
 }
 
 //! Taken from redis code
 double HyperLogLogBase::HLLTau(double x) {
-	if (x == 0. || x == 1.) {
-		return 0.;
-	}
-	double z_prime;
-	double y = 1.0;
-	double z = 1 - x;
-	do {
-		x = sqrt(x);
-		z_prime = z;
-		y *= 0.5;
-		z -= pow(1 - x, 2) * y;
-	} while (z_prime != z);
-	return z / 3;
+  if (x == 0. || x == 1.) {
+    return 0.;
+  }
+  double z_prime;
+  double y = 1.0;
+  double z = 1 - x;
+  do {
+    x = sqrt(x);
+    z_prime = z;
+    y *= 0.5;
+    z -= pow(1 - x, 2) * y;
+  } while (z_prime != z);
+  return z / 3;
 }
 
 std::unique_ptr<HyperLogLog> HyperLogLog::Copy() const {
-	auto result = std::make_unique<HyperLogLog>();
-	memcpy(result->k, this->k, sizeof(k));
-	D_ASSERT(result->Count() == Count());
-	return result;
+  auto result = std::make_unique<HyperLogLog>();
+  memcpy(result->k, this->k, sizeof(k));
+  D_ASSERT(result->Count() == Count());
+  return result;
 }
 
-void HyperLogLog::Serialize(Serializer &serializer) const {
-	serializer.WriteProperty(100, "type", HLLStorageType::HLL_V1);
-	serializer.WriteProperty(101, "data", k, sizeof(k));
+void HyperLogLog::Serialize(Serializer& serializer) const {
+  serializer.WriteProperty(100, "type", HLLStorageType::HLL_V1);
+  serializer.WriteProperty(101, "data", k, sizeof(k));
 }
 
-std::unique_ptr<HyperLogLog> HyperLogLog::Deserialize(Deserializer &deserializer) {
-	auto result = std::make_unique<HyperLogLog>();
-	auto storage_type = deserializer.ReadProperty<HLLStorageType>(100, "type");
-	switch (storage_type) {
-	case HLLStorageType::HLL_V1:
-		deserializer.ReadProperty(101, "data", result->k, sizeof(k));
-		break;
-	default:
-		throw SerializationException("Unknown HyperLogLog storage type!");
-	}
-	return result;
+std::unique_ptr<HyperLogLog> HyperLogLog::Deserialize(
+  Deserializer& deserializer) {
+  auto result = std::make_unique<HyperLogLog>();
+  auto storage_type = deserializer.ReadProperty<HLLStorageType>(100, "type");
+  switch (storage_type) {
+    case HLLStorageType::HLL_V1:
+      deserializer.ReadProperty(101, "data", result->k, sizeof(k));
+      break;
+    default:
+      throw SerializationException("Unknown HyperLogLog storage type!");
+  }
+  return result;
 }
 
-} // namespace duckdb
+}  // namespace duckdb

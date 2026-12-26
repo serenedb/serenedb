@@ -13,9 +13,10 @@
 
 namespace duckdb {
 
-SourceResultType PhysicalEmptyResult::GetDataInternal(ExecutionContext &context, DataChunk &chunk,
-                                                      OperatorSourceInput &input) const {
-	return SourceResultType::FINISHED;
+SourceResultType PhysicalEmptyResult::GetDataInternal(
+  ExecutionContext& context, DataChunk& chunk,
+  OperatorSourceInput& input) const {
+  return SourceResultType::FINISHED;
 }
 
-} // namespace duckdb
+}  // namespace duckdb

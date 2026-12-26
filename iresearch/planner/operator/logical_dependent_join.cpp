@@ -14,7 +14,6 @@
 namespace duckdb {
 
 LogicalDependentJoin::LogicalDependentJoin(JoinType join_type)
-    : LogicalJoin(join_type, LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
-}
+  : LogicalJoin(join_type, LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {}
 
-} // namespace duckdb
+}  // namespace duckdb

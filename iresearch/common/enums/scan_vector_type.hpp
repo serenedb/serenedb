@@ -15,6 +15,9 @@
 
 namespace duckdb {
 
-enum class ScanVectorType { SCAN_ENTIRE_VECTOR, SCAN_FLAT_VECTOR };
+enum class ScanVectorType {
+  SCAN_ENTIRE_VECTOR,
+  SCAN_FLAT_VECTOR,
+};
 
-} // namespace duckdb
+}  // namespace duckdb

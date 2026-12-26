@@ -19,11 +19,11 @@
 namespace duckdb {
 
 ParameterExpression::ParameterExpression()
-    : ParsedExpression(ExpressionType::VALUE_PARAMETER, ExpressionClass::PARAMETER) {
-}
+  : ParsedExpression(ExpressionType::VALUE_PARAMETER,
+                     ExpressionClass::PARAMETER) {}
 
 std::string ParameterExpression::ToString() const {
-	return absl::StrCat("$", identifier.GetIdentifierName());
+  return absl::StrCat("$", identifier.GetIdentifierName());
 }
 
-} // namespace duckdb
+}  // namespace duckdb

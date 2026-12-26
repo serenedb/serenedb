@@ -14,16 +14,16 @@
 
 namespace duckdb {
 
-std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalOrder &order,
-                                                                     std::unique_ptr<LogicalOperator> &node_ptr) {
-	// first propagate to the child
-	node_stats = PropagateStatistics(order.children[0]);
+std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
+  LogicalOrder& order, std::unique_ptr<LogicalOperator>& node_ptr) {
+  // first propagate to the child
+  node_stats = PropagateStatistics(order.children[0]);
 
-	// then propagate to each of the order expressions
-	for (auto &bound_order : order.orders) {
-		bound_order.stats = PropagateExpression(bound_order.expression);
-	}
-	return std::move(node_stats);
+  // then propagate to each of the order expressions
+  for (auto& bound_order : order.orders) {
+    bound_order.stats = PropagateExpression(bound_order.expression);
+  }
+  return std::move(node_stats);
 }
 
-} // namespace duckdb
+}  // namespace duckdb

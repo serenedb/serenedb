@@ -11,15 +11,15 @@
 
 #pragma once
 
+#include <memory>
 #include <string>
 
-#include "iresearch/common/serializer/buffered_file_writer.hpp"
-#include "iresearch/common/types/variant.hpp"
 #include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/common/serializer/buffered_file_writer.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/value.hpp"
+#include "iresearch/common/types/variant.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include <memory>
 
 namespace duckdb {
 
@@ -27,33 +27,35 @@ struct ShreddingType;
 class ClientContext;
 
 struct ChildShreddingTypes {
-public:
-	ChildShreddingTypes();
+ public:
+  ChildShreddingTypes();
 
-public:
-	ChildShreddingTypes Copy() const;
+ public:
+  ChildShreddingTypes Copy() const;
 
-public:
-	std::unique_ptr<irs::containers::NodeHashMap<std::string, ShreddingType>> types;
+ public:
+  std::unique_ptr<irs::containers::NodeHashMap<std::string, ShreddingType>>
+    types;
 };
 
 struct ShreddingType {
-public:
-	ShreddingType();
-	explicit ShreddingType(const LogicalType &type);
+ public:
+  ShreddingType();
+  explicit ShreddingType(const LogicalType& type);
 
-public:
-	ShreddingType Copy() const;
+ public:
+  ShreddingType Copy() const;
 
-public:
-	static ShreddingType GetShreddingTypes(const Value &val, ClientContext &context);
-	void AddChild(const Identifier &name, ShreddingType &&child);
-	optional_ptr<const ShreddingType> GetChild(const Identifier &name) const;
+ public:
+  static ShreddingType GetShreddingTypes(const Value& val,
+                                         ClientContext& context);
+  void AddChild(const Identifier& name, ShreddingType&& child);
+  optional_ptr<const ShreddingType> GetChild(const Identifier& name) const;
 
-public:
-	bool set = false;
-	LogicalType type;
-	ChildShreddingTypes children;
+ public:
+  bool set = false;
+  LogicalType type;
+  ChildShreddingTypes children;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

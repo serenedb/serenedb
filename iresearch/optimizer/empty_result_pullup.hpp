@@ -15,16 +15,18 @@
 
 namespace duckdb {
 
-//! The EmptyResultPullup Optimizer traverses the logical operator tree and Pulls up empty operators when possible
+//! The EmptyResultPullup Optimizer traverses the logical operator tree and
+//! Pulls up empty operators when possible
 class EmptyResultPullup : LogicalOperatorVisitor {
-public:
-	EmptyResultPullup() {
-	}
+ public:
+  EmptyResultPullup() {}
 
-	std::unique_ptr<LogicalOperator> Optimize(std::unique_ptr<LogicalOperator> op);
+  std::unique_ptr<LogicalOperator> Optimize(
+    std::unique_ptr<LogicalOperator> op);
 
-private:
-	std::unique_ptr<LogicalOperator> PullUpEmptyJoinChildren(std::unique_ptr<LogicalOperator> op);
+ private:
+  std::unique_ptr<LogicalOperator> PullUpEmptyJoinChildren(
+    std::unique_ptr<LogicalOperator> op);
 };
 
-} // namespace duckdb
+}  // namespace duckdb

@@ -21,7 +21,6 @@
 #pragma once
 
 #include <absl/cleanup/cleanup.h>
-#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include <absl/hash/hash.h>
 
 #include <cstddef>
@@ -32,6 +31,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
@@ -146,9 +146,7 @@ class InsertionOrderPreservingMap {
 
   struct Probe {
     Probe(const std::vector<value_type>& entries, std::string_view key)
-      : entries{entries},
-        key{key},
-        hash{absl::Hash<std::string_view>{}(key)} {}
+      : entries{entries}, key{key}, hash{absl::Hash<std::string_view>{}(key)} {}
 
     const std::vector<value_type>& entries;
     std::string_view key;

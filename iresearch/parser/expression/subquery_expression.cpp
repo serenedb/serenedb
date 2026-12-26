@@ -18,31 +18,33 @@
 namespace duckdb {
 
 SubqueryExpression::SubqueryExpression()
-    : ParsedExpression(ExpressionType::SUBQUERY, ExpressionClass::SUBQUERY), subquery_type(SubqueryType::INVALID),
-      comparison_type(ExpressionType::INVALID) {
-}
+  : ParsedExpression(ExpressionType::SUBQUERY, ExpressionClass::SUBQUERY),
+    subquery_type(SubqueryType::INVALID),
+    comparison_type(ExpressionType::INVALID) {}
 
-std::unique_ptr<SubqueryExpression> SubqueryExpression::Scalar(std::unique_ptr<QueryNode> node) {
-	auto result = std::make_unique<SubqueryExpression>();
-	result->subquery_type = SubqueryType::SCALAR;
-	result->subquery = std::make_unique<SelectStatement>(std::move(node));
-	return result;
+std::unique_ptr<SubqueryExpression> SubqueryExpression::Scalar(
+  std::unique_ptr<QueryNode> node) {
+  auto result = std::make_unique<SubqueryExpression>();
+  result->subquery_type = SubqueryType::SCALAR;
+  result->subquery = std::make_unique<SelectStatement>(std::move(node));
+  return result;
 }
 
 std::string SubqueryExpression::ToString() const {
-	switch (subquery_type) {
-	case SubqueryType::ANY:
-		return absl::StrCat("(", child->ToString(), " ", ExpressionTypeToOperator(comparison_type), " ANY(",
-		                    subquery->ToString(), "))");
-	case SubqueryType::EXISTS:
-		return absl::StrCat("EXISTS(", subquery->ToString(), ")");
-	case SubqueryType::NOT_EXISTS:
-		return absl::StrCat("NOT EXISTS(", subquery->ToString(), ")");
-	case SubqueryType::SCALAR:
-		return absl::StrCat("(", subquery->ToString(), ")");
-	default:
-		throw InternalException("Unrecognized type for subquery");
-	}
+  switch (subquery_type) {
+    case SubqueryType::ANY:
+      return absl::StrCat("(", child->ToString(), " ",
+                          ExpressionTypeToOperator(comparison_type), " ANY(",
+                          subquery->ToString(), "))");
+    case SubqueryType::EXISTS:
+      return absl::StrCat("EXISTS(", subquery->ToString(), ")");
+    case SubqueryType::NOT_EXISTS:
+      return absl::StrCat("NOT EXISTS(", subquery->ToString(), ")");
+    case SubqueryType::SCALAR:
+      return absl::StrCat("(", subquery->ToString(), ")");
+    default:
+      throw InternalException("Unrecognized type for subquery");
+  }
 }
 
-} // namespace duckdb
+}  // namespace duckdb

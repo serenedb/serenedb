@@ -24,6 +24,9 @@
 
 namespace duckdb {
 
-enum class IntegerOverflowMode : uint8_t { ERROR = 0, WRAP = 1 };
+enum class IntegerOverflowMode : uint8_t {
+  ERROR = 0,
+  WRAP = 1,
+};
 
-} // namespace duckdb
+}  // namespace duckdb

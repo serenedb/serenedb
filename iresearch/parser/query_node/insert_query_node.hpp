@@ -12,12 +12,13 @@
 #pragma once
 
 #include "iresearch/common/identifier.hpp"
-#include "iresearch/parser/query_node.hpp"
-#include "iresearch/parser/qualified_name.hpp"
-#include "iresearch/parser/reference.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
+#include "iresearch/parser/qualified_name.hpp"
+#include "iresearch/parser/query_node.hpp"
+#include "iresearch/parser/reference.hpp"
 
 namespace duckdb {
+
 class Serializer;
 class Deserializer;
 class OnConflictInfo;
@@ -29,45 +30,47 @@ enum class InsertColumnOrder : uint8_t;
 //! InsertQueryNode represents an INSERT DML statement as a QueryNode,
 //! enabling serialization and use as a CTE body.
 class InsertQueryNode : public QueryNode {
-public:
-	static constexpr const QueryNodeType TYPE = QueryNodeType::INSERT_QUERY_NODE;
+ public:
+  static constexpr const QueryNodeType TYPE = QueryNodeType::INSERT_QUERY_NODE;
 
-public:
-	InsertQueryNode();
+ public:
+  InsertQueryNode();
 
-	//! The select statement to insert from
-	std::unique_ptr<SelectStatement> select_statement;
-	//! Column names to insert into
-	std::vector<Identifier> columns;
+  //! The select statement to insert from
+  std::unique_ptr<SelectStatement> select_statement;
+  //! Column names to insert into
+  std::vector<Identifier> columns;
 
-	QualifiedName qualified_name;
-	Identifier alias;
-	Reference reference;
-	SeenRelation seen;
-	uint32_t node = 0;
+  QualifiedName qualified_name;
+  Identifier alias;
+  Reference reference;
+  SeenRelation seen;
+  uint32_t node = 0;
 
-	//! keep track of optional returningList if statement contains a RETURNING keyword
-	std::vector<std::unique_ptr<ParsedExpression>> returning_list;
+  //! keep track of optional returningList if statement contains a RETURNING
+  //! keyword
+  std::vector<std::unique_ptr<ParsedExpression>> returning_list;
 
-	std::unique_ptr<OnConflictInfo> on_conflict_info;
+  std::unique_ptr<OnConflictInfo> on_conflict_info;
 
-	//! Whether or not this a DEFAULT VALUES
-	bool default_values = false;
+  //! Whether or not this a DEFAULT VALUES
+  bool default_values = false;
 
-	//! INSERT BY POSITION or INSERT BY NAME
-	InsertColumnOrder column_order;
+  //! INSERT BY POSITION or INSERT BY NAME
+  InsertColumnOrder column_order;
 
-public:
-	std::string ToString() const override;
-	bool Equals(const QueryNode *other) const override;
-	std::unique_ptr<QueryNode> Copy() const override;
+ public:
+  std::string ToString() const override;
+  bool Equals(const QueryNode* other) const override;
+  std::unique_ptr<QueryNode> Copy() const override;
 
-	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<QueryNode> Deserialize(Deserializer &deserializer);
+  void Serialize(Serializer& serializer) const override;
+  static std::unique_ptr<QueryNode> Deserialize(Deserializer& deserializer);
 
-	//! If the INSERT statement is inserted DIRECTLY from a values list (i.e. INSERT INTO tbl VALUES (...)) this returns
-	//! the expression list Otherwise, this returns NULL
-	optional_ptr<ExpressionListRef> GetValuesList() const;
+  //! If the INSERT statement is inserted DIRECTLY from a values list (i.e.
+  //! INSERT INTO tbl VALUES (...)) this returns the expression list Otherwise,
+  //! this returns NULL
+  optional_ptr<ExpressionListRef> GetValuesList() const;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

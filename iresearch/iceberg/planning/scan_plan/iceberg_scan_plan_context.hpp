@@ -11,25 +11,25 @@
 
 #pragma once
 
-#include "iresearch/iceberg/planning/snapshot/iceberg_scan_info.hpp"
 #include "iresearch/iceberg/iceberg_options.hpp"
+#include "iresearch/iceberg/planning/snapshot/iceberg_scan_info.hpp"
 
 namespace duckdb {
 
 struct IcebergDeleteFileReference {
-	idx_t manifest_idx;
-	idx_t entry_idx;
+  idx_t manifest_idx;
+  idx_t entry_idx;
 };
 
 struct IcebergScanPlanContext {
-	ClientContext &context;
-	FileSystem &fs;
-	const std::string &path;
-	const IcebergOptions &options;
-	const IcebergSnapshotScanInfo &snapshot;
-	const IcebergTableMetadata &metadata;
-	const IcebergTableSchema &schema;
-	const sdb::remote::IcebergPending *pending;
+  ClientContext& context;
+  FileSystem& fs;
+  const std::string& path;
+  const IcebergOptions& options;
+  const IcebergSnapshotScanInfo& snapshot;
+  const IcebergTableMetadata& metadata;
+  const IcebergTableSchema& schema;
+  const sdb::remote::IcebergPending* pending;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

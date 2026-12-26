@@ -28,12 +28,12 @@
 
 namespace duckdb {
 
-void RegisterArrow(BuiltinFunctions &loader) {
-	ext_arrow::RegisterReadArrowStream(loader);
-	ext_arrow::RegisterArrowKvMetadata(loader);
-	ext_arrow::RegisterArrowStreamCopyFunction(loader);
-	ext_arrow::ScanArrowIPC::RegisterReadArrowStream(loader);
-	ext_arrow::ToArrowIPCFunction::RegisterToIPCFunction(loader);
+void RegisterArrow(BuiltinFunctions& loader) {
+  ext_arrow::RegisterReadArrowStream(loader);
+  ext_arrow::RegisterArrowKvMetadata(loader);
+  ext_arrow::RegisterArrowStreamCopyFunction(loader);
+  ext_arrow::ScanArrowIPC::RegisterReadArrowStream(loader);
+  ext_arrow::ToArrowIPCFunction::RegisterToIPCFunction(loader);
 }
 
-} // namespace duckdb
+}  // namespace duckdb

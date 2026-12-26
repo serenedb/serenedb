@@ -19,67 +19,75 @@
 
 namespace duckdb {
 
-template <class T>
+template<typename T>
 struct EnumTypeInfoTemplated : public EnumTypeInfo {
-	explicit EnumTypeInfoTemplated(const Vector &values_insert_order_p, idx_t size_p)
-	    : EnumTypeInfo(values_insert_order_p, size_p) {
-		D_ASSERT(values_insert_order_p.GetType().InternalType() == PhysicalType::VARCHAR);
+  explicit EnumTypeInfoTemplated(const Vector& values_insert_order_p,
+                                 idx_t size_p)
+    : EnumTypeInfo(values_insert_order_p, size_p) {
+    D_ASSERT(values_insert_order_p.GetType().InternalType() ==
+             PhysicalType::VARCHAR);
 
-		UnifiedVectorFormat vdata;
-		values_insert_order.ToUnifiedFormat(vdata);
+    UnifiedVectorFormat vdata;
+    values_insert_order.ToUnifiedFormat(vdata);
 
-		auto data = UnifiedVectorFormat::GetData<string_t>(vdata);
-		auto positions = std::make_shared<string_map_t<T>>();
-		positions->reserve(size_p);
-		for (idx_t i = 0; i < size_p; i++) {
-			auto idx = vdata.sel->get_index(i);
-			if (!vdata.validity.RowIsValid(idx)) {
-				throw InternalException("Attempted to create ENUM type with NULL value");
-			}
-			if (!positions->try_emplace(data[idx], UnsafeNumericCast<T>(i)).second) {
-				throw InvalidInputException("Attempted to create ENUM type with duplicate value %s",
-				                            data[idx].AsView());
-			}
-		}
-		values = std::move(positions);
-	}
+    auto data = UnifiedVectorFormat::GetData<string_t>(vdata);
+    auto positions = std::make_shared<string_map_t<T>>();
+    positions->reserve(size_p);
+    for (idx_t i = 0; i < size_p; i++) {
+      auto idx = vdata.sel->get_index(i);
+      if (!vdata.validity.RowIsValid(idx)) {
+        throw InternalException(
+          "Attempted to create ENUM type with NULL value");
+      }
+      if (!positions->try_emplace(data[idx], UnsafeNumericCast<T>(i)).second) {
+        throw InvalidInputException(
+          "Attempted to create ENUM type with duplicate value %s",
+          data[idx].AsView());
+      }
+    }
+    values = std::move(positions);
+  }
 
-	std::unique_ptr<LogicalTypeInfo> Share() const {
-		return std::unique_ptr<LogicalTypeInfo>(new EnumTypeInfoTemplated(values_insert_order, GetDictSize(), values));
-	}
+  std::unique_ptr<LogicalTypeInfo> Share() const {
+    return std::unique_ptr<LogicalTypeInfo>(
+      new EnumTypeInfoTemplated(values_insert_order, GetDictSize(), values));
+  }
 
-	static std::unique_ptr<EnumTypeInfoTemplated> Deserialize(Deserializer &deserializer, uint32_t size) {
-		Vector values_insert_order(LogicalType::VARCHAR, size);
-		auto strings = FlatVector::ScatterWriter<string_t>(values_insert_order);
+  static std::unique_ptr<EnumTypeInfoTemplated> Deserialize(
+    Deserializer& deserializer, uint32_t size) {
+    Vector values_insert_order(LogicalType::VARCHAR, size);
+    auto strings = FlatVector::ScatterWriter<string_t>(values_insert_order);
 
-		idx_t read_count = 0;
-		deserializer.ReadList(201, "values", [&](Deserializer::List &list, idx_t i) {
-			if (i >= size) {
-				throw SerializationException("Corrupted enum: string value index %llu exceeds enum size %u", i, size);
-			}
-			strings[i] = list.ReadElement<std::string>();
-			read_count++;
-		});
-		if (read_count != size) {
-			throw SerializationException("Corrupted enum: expected %u values, but found %llu", size, read_count);
-		}
-		return std::make_unique<EnumTypeInfoTemplated>(values_insert_order, size);
-	}
+    idx_t read_count = 0;
+    deserializer.ReadList(
+      201, "values", [&](Deserializer::List& list, idx_t i) {
+        if (i >= size) {
+          throw SerializationException(
+            "Corrupted enum: string value index %llu exceeds enum size %u", i,
+            size);
+        }
+        strings[i] = list.ReadElement<std::string>();
+        read_count++;
+      });
+    if (read_count != size) {
+      throw SerializationException(
+        "Corrupted enum: expected %u values, but found %llu", size, read_count);
+    }
+    return std::make_unique<EnumTypeInfoTemplated>(values_insert_order, size);
+  }
 
-	const string_map_t<T> &GetValues() const {
-		return *values;
-	}
+  const string_map_t<T>& GetValues() const { return *values; }
 
-	EnumTypeInfoTemplated(const EnumTypeInfoTemplated &) = delete;
-	EnumTypeInfoTemplated &operator=(const EnumTypeInfoTemplated &) = delete;
+  EnumTypeInfoTemplated(const EnumTypeInfoTemplated&) = delete;
+  EnumTypeInfoTemplated& operator=(const EnumTypeInfoTemplated&) = delete;
 
-private:
-	EnumTypeInfoTemplated(const Vector &values_insert_order_p, idx_t size_p,
-	                      std::shared_ptr<const string_map_t<T>> values_p)
-	    : EnumTypeInfo(values_insert_order_p, size_p), values(std::move(values_p)) {
-	}
+ private:
+  EnumTypeInfoTemplated(const Vector& values_insert_order_p, idx_t size_p,
+                        std::shared_ptr<const string_map_t<T>> values_p)
+    : EnumTypeInfo(values_insert_order_p, size_p),
+      values(std::move(values_p)) {}
 
-	std::shared_ptr<const string_map_t<T>> values;
+  std::shared_ptr<const string_map_t<T>> values;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

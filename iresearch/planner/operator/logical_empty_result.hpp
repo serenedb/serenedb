@@ -15,39 +15,39 @@
 
 namespace duckdb {
 
-//! LogicalEmptyResult returns an empty result. This is created by the optimizer if it can reason that certain parts of
-//! the tree will always return an empty result.
+//! LogicalEmptyResult returns an empty result. This is created by the optimizer
+//! if it can reason that certain parts of the tree will always return an empty
+//! result.
 class LogicalEmptyResult : public LogicalOperator {
-	LogicalEmptyResult();
+  LogicalEmptyResult();
 
-public:
-	LogicalPlanSQLExportResult ToSQL(LogicalPlanSQLExportContext &context,
-	                                 const LogicalPlanVerificationPath &path) override;
+ public:
+  LogicalPlanSQLExportResult ToSQL(
+    LogicalPlanSQLExportContext& context,
+    const LogicalPlanVerificationPath& path) override;
 
-	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_EMPTY_RESULT;
+  static constexpr const LogicalOperatorType TYPE =
+    LogicalOperatorType::LOGICAL_EMPTY_RESULT;
 
-public:
-	explicit LogicalEmptyResult(std::unique_ptr<LogicalOperator> op);
-	LogicalEmptyResult(std::vector<LogicalType> return_types, std::vector<ColumnBinding> bindings);
+ public:
+  explicit LogicalEmptyResult(std::unique_ptr<LogicalOperator> op);
+  LogicalEmptyResult(std::vector<LogicalType> return_types,
+                     std::vector<ColumnBinding> bindings);
 
-	//! The set of return types of the empty result
-	std::vector<LogicalType> return_types;
-	//! The columns that would be bound at this location (if the subtree was not optimized away)
-	std::vector<ColumnBinding> bindings;
+  //! The set of return types of the empty result
+  std::vector<LogicalType> return_types;
+  //! The columns that would be bound at this location (if the subtree was not
+  //! optimized away)
+  std::vector<ColumnBinding> bindings;
 
-public:
-	std::vector<ColumnBinding> GetColumnBindings() override {
-		return bindings;
-	}
-	void Serialize(Serializer &serializer) const override;
-	std::unique_ptr<LogicalOperator> Copy() const final;
-	idx_t EstimateCardinality(ClientContext &context) override {
-		return 0;
-	}
+ public:
+  std::vector<ColumnBinding> GetColumnBindings() override { return bindings; }
+  void Serialize(Serializer& serializer) const override;
+  std::unique_ptr<LogicalOperator> Copy() const final;
+  idx_t EstimateCardinality(ClientContext& context) override { return 0; }
 
-protected:
-	void ResolveTypes() override {
-		this->types = return_types;
-	}
+ protected:
+  void ResolveTypes() override { this->types = return_types; }
 };
-} // namespace duckdb
+
+}  // namespace duckdb

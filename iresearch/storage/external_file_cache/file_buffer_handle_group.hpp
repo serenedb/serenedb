@@ -11,31 +11,35 @@
 
 #pragma once
 
-#include "iresearch/common/typedefs.hpp"
 #include <vector>
+
+#include "iresearch/common/typedefs.hpp"
 #include "iresearch/storage/external_file_cache/external_file_cache.hpp"
 
 namespace duckdb {
 
 // A group of FilePins that together represent contiguous file content.
-// For example, ZSTD supports stream-based decompression, which doesn't require to prepare a contiguous buffer;
-// instead users are able to iterate all handles and decompress them on the fly.
+// For example, ZSTD supports stream-based decompression, which doesn't require
+// to prepare a contiguous buffer; instead users are able to iterate all handles
+// and decompress them on the fly.
 class FileBufferHandleGroup {
-public:
-	FileBufferHandleGroup() = default;
-	explicit FileBufferHandleGroup(std::vector<FilePin> handles_p);
+ public:
+  FileBufferHandleGroup() = default;
+  explicit FileBufferHandleGroup(std::vector<FilePin> handles_p);
 
-	// Read-only access to the underlying handles.
-	const std::vector<FilePin> &GetHandles() const;
+  // Read-only access to the underlying handles.
+  const std::vector<FilePin>& GetHandles() const;
 
-	//! Another pin of the [size] bytes at [offset] of pin [index]; empty where that pin does not own its bytes
-	FilePin Share(idx_t index, idx_t offset, idx_t size);
+  //! Another pin of the [size] bytes at [offset] of pin [index]; empty where
+  //! that pin does not own its bytes
+  FilePin Share(idx_t index, idx_t offset, idx_t size);
 
-	// Util function to copy from the start of the group to the destination address for the requested number of bytes
-	void CopyTo(data_ptr_t dest, idx_t nr_bytes) const;
+  // Util function to copy from the start of the group to the destination
+  // address for the requested number of bytes
+  void CopyTo(data_ptr_t dest, idx_t nr_bytes) const;
 
-private:
-	std::vector<FilePin> handles;
+ private:
+  std::vector<FilePin> handles;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

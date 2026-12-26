@@ -19,7 +19,7 @@
 /// Copyright holder is ArangoDB GmbH, Cologne, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "app/server.h"
+#include "app/server.hpp"
 
 #include <absl/flags/flag.h>
 
@@ -37,18 +37,18 @@
 #include <memory>
 #include <utility>
 
-#include "app/command.h"
-#include "app/process.h"
-#include "connector/duckdb_copy_filesystem.h"
-#include "jobs/scheduler.h"
-#include "network/cancel_registry.h"
-#include "network/server.h"
-#include "query/server_engine.h"
-#include "replication/subscription_engine.h"
+#include "app/command.hpp"
+#include "app/process.hpp"
+#include "connector/duckdb_copy_filesystem.hpp"
+#include "jobs/scheduler.hpp"
+#include "network/cancel_registry.hpp"
+#include "network/server.hpp"
+#include "query/server_engine.hpp"
+#include "replication/subscription_engine.hpp"
 #include "server/utils/build.hpp"
-#include "server/utils/init.h"
-#include "server/utils/signals.h"
-#include "storage/storage.h"
+#include "server/utils/init.hpp"
+#include "server/utils/signals.hpp"
+#include "storage/storage.hpp"
 
 ABSL_FLAG(bool, remap_executable, SDB_REMAP_EXECUTABLE,
           "Copy the server's machine code into anonymous huge-page memory at "

@@ -12,67 +12,74 @@
 #pragma once
 
 #include <absl/synchronization/mutex.h>
+
+#include "iresearch/arrow/writer/column_data_collection_serializer.hpp"
 #include "iresearch/function/copy_function.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/arrow/writer/column_data_collection_serializer.hpp"
 
 namespace duckdb {
 namespace ext_arrow {
 
 struct ArrowFieldMetadata {
-	idx_t column_index;
-	std::vector<std::pair<std::string, std::string>> metadata;
+  idx_t column_index;
+  std::vector<std::pair<std::string, std::string>> metadata;
 };
 
 struct ArrowStreamWriter {
-	ArrowStreamWriter(const ClientProperties &options, FileSystem &fs, const std::string &file_path,
-	                  const std::vector<LogicalType> &logical_types, const ArrowSchema &schema,
-	                  const std::vector<std::pair<std::string, std::string>> &metadata, const std::vector<ArrowFieldMetadata> &field_metadata,
-	                  const ArrowIpcCompressionOptions &compression, bool file_format, bool size_metadata);
+  ArrowStreamWriter(
+    const ClientProperties& options, FileSystem& fs,
+    const std::string& file_path, const std::vector<LogicalType>& logical_types,
+    const ArrowSchema& schema,
+    const std::vector<std::pair<std::string, std::string>>& metadata,
+    const std::vector<ArrowFieldMetadata>& field_metadata,
+    const ArrowIpcCompressionOptions& compression, bool file_format,
+    bool size_metadata);
 
-	void InitSchema(const ArrowSchema &schema, const std::vector<std::pair<std::string, std::string>> &metadata,
-	                const std::vector<ArrowFieldMetadata> &field_metadata);
+  void InitSchema(
+    const ArrowSchema& schema,
+    const std::vector<std::pair<std::string, std::string>>& metadata,
+    const std::vector<ArrowFieldMetadata>& field_metadata);
 
-	void InitOutputFile(FileSystem &fs, const std::string &file_path);
+  void InitOutputFile(FileSystem& fs, const std::string& file_path);
 
-	void WriteSchema();
+  void WriteSchema();
 
-	std::unique_ptr<ColumnDataCollectionSerializer> NewSerializer() const;
+  std::unique_ptr<ColumnDataCollectionSerializer> NewSerializer() const;
 
-	void Flush(ColumnDataCollectionSerializer &serializer);
+  void Flush(ColumnDataCollectionSerializer& serializer);
 
-	void Finalize();
+  void Finalize();
 
-	CopyFileWriter &File() {
-		return *file;
-	}
+  CopyFileWriter& File() { return *file; }
 
-	static bool IsSizeMetadataKey(const std::string &key);
+  static bool IsSizeMetadataKey(const std::string& key);
 
-	//! Describes the type of every field, nested children included, under the
-	//! <type_metadata_namespace>:type keys
-	static void SetTypeMetadata(ArrowSchema &schema, const std::vector<LogicalType> &types,
-	                            const std::string &type_metadata_namespace);
-	static bool IsTypeMetadataKey(const std::string &key, const std::string &type_metadata_namespace);
+  //! Describes the type of every field, nested children included, under the
+  //! <type_metadata_namespace>:type keys
+  static void SetTypeMetadata(ArrowSchema& schema,
+                              const std::vector<LogicalType>& types,
+                              const std::string& type_metadata_namespace);
+  static bool IsTypeMetadataKey(const std::string& key,
+                                const std::string& type_metadata_namespace);
 
-private:
-	void WriteFooter();
+ private:
+  void WriteFooter();
 
-	ClientProperties options;
-	Allocator &allocator;
-	ArrowIpcCompressionOptions compression;
-	std::vector<LogicalType> logical_types;
-	bool file_format;
-	bool size_metadata;
-	absl::Mutex lock;
-	std::unique_ptr<CopyFileWriter> file;
-	std::vector<ArrowIpcBlock> blocks;
-	idx_t schema_message_size = 0;
-	//! The record batch totals SIZE_METADATA writes and RETURN_STATS reports
-	ArrowBatchStats batch_stats {};
-	Value footer_size_bytes;
-	ArrowSchemaWrapper schema;
+  ClientProperties options;
+  Allocator& allocator;
+  ArrowIpcCompressionOptions compression;
+  std::vector<LogicalType> logical_types;
+  bool file_format;
+  bool size_metadata;
+  absl::Mutex lock;
+  std::unique_ptr<CopyFileWriter> file;
+  std::vector<ArrowIpcBlock> blocks;
+  idx_t schema_message_size = 0;
+  //! The record batch totals SIZE_METADATA writes and RETURN_STATS reports
+  ArrowBatchStats batch_stats{};
+  Value footer_size_bytes;
+  ArrowSchemaWrapper schema;
 };
 
-} // namespace ext_arrow
-} // namespace duckdb
+}  // namespace ext_arrow
+}  // namespace duckdb

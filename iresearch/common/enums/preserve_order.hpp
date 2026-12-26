@@ -15,6 +15,10 @@
 
 namespace duckdb {
 
-enum class PreserveOrderType : uint8_t { AUTOMATIC = 0, PRESERVE_ORDER = 1, DONT_PRESERVE_ORDER = 2 };
+enum class PreserveOrderType : uint8_t {
+  AUTOMATIC = 0,
+  PRESERVE_ORDER = 1,
+  DONT_PRESERVE_ORDER = 2,
+};
 
-} // namespace duckdb
+}  // namespace duckdb

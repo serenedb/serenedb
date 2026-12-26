@@ -24,6 +24,6 @@ namespace duckdb {
 
 class BuiltinFunctions;
 
-void RegisterBoostModule(BuiltinFunctions &loader);
+void RegisterBoostModule(BuiltinFunctions& loader);
 
-} // namespace duckdb
+}  // namespace duckdb

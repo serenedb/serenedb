@@ -9,18 +9,18 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/parser/statement/set_statement.hpp"
+#include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/execution/operator/helper/physical_set.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/setting_info.hpp"
 #include "iresearch/main/settings.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/operator/logical_set.hpp"
-#include "iresearch/planner/operator/logical_reset.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/planner/expression_binder/constant_binder.hpp"
-#include "iresearch/parser/tableref/emptytableref.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
+#include "iresearch/parser/statement/set_statement.hpp"
+#include "iresearch/parser/tableref/emptytableref.hpp"
+#include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/expression_binder/constant_binder.hpp"
+#include "iresearch/planner/operator/logical_reset.hpp"
+#include "iresearch/planner/operator/logical_set.hpp"
 
 namespace duckdb {
 
@@ -39,41 +39,42 @@ static void CheckSetAccess(ClientContext& context,
   }
 }
 
-BoundStatement Binder::Bind(SetVariableStatement &stmt) {
-	BoundStatement result;
-	result.types = {LogicalType::BOOLEAN};
-	result.names = {"Success"};
+BoundStatement Binder::Bind(SetVariableStatement& stmt) {
+  BoundStatement result;
+  result.types = {LogicalType::BOOLEAN};
+  result.names = {"Success"};
 
-	// evaluate the scalar value
-	Value value;
-	std::unique_ptr<LogicalOperator> op;
-	if (stmt.scope != SetScope::VARIABLE) {
-		CheckSetAccess(context, CheckAs(), stmt.name, stmt.scope, "SET LOCAL");
-		ConstantBinder default_binder(*this, context, "SET value");
-		auto bound_value = default_binder.Bind(stmt.value);
-		if (bound_value->HasParameter()) {
-			throw NotImplementedException("SET statements cannot have parameters");
-		}
-		value = ExpressionExecutor::EvaluateScalar(context, *bound_value, true);
-	} else {
-		auto select_node = std::make_unique<SelectNode>();
-		select_node->select_list.push_back(std::move(stmt.value));
-		select_node->from_table = std::make_unique<EmptyTableRef>();
-		auto bound_select = Bind(*select_node);
-		if (bound_select.types.size() > 1) {
-			throw BinderException("SET variable expected a single input");
-		}
-		op = std::move(bound_select.plan);
-	}
-	absl::InlinedVector<SettingValue, 1> values;
-	values.emplace_back(stmt.name, std::move(value));
-	result.plan = std::make_unique<LogicalSet>(std::move(values), stmt.scope, "SET LOCAL");
-	if (op) {
-		result.plan->children.push_back(std::move(op));
-	}
-	auto &properties = GetStatementProperties();
-	properties.return_type = StatementReturnType::NOTHING;
-	return result;
+  // evaluate the scalar value
+  Value value;
+  std::unique_ptr<LogicalOperator> op;
+  if (stmt.scope != SetScope::VARIABLE) {
+    CheckSetAccess(context, CheckAs(), stmt.name, stmt.scope, "SET LOCAL");
+    ConstantBinder default_binder(*this, context, "SET value");
+    auto bound_value = default_binder.Bind(stmt.value);
+    if (bound_value->HasParameter()) {
+      throw NotImplementedException("SET statements cannot have parameters");
+    }
+    value = ExpressionExecutor::EvaluateScalar(context, *bound_value, true);
+  } else {
+    auto select_node = std::make_unique<SelectNode>();
+    select_node->select_list.push_back(std::move(stmt.value));
+    select_node->from_table = std::make_unique<EmptyTableRef>();
+    auto bound_select = Bind(*select_node);
+    if (bound_select.types.size() > 1) {
+      throw BinderException("SET variable expected a single input");
+    }
+    op = std::move(bound_select.plan);
+  }
+  absl::InlinedVector<SettingValue, 1> values;
+  values.emplace_back(stmt.name, std::move(value));
+  result.plan =
+    std::make_unique<LogicalSet>(std::move(values), stmt.scope, "SET LOCAL");
+  if (op) {
+    result.plan->children.push_back(std::move(op));
+  }
+  auto& properties = GetStatementProperties();
+  properties.return_type = StatementReturnType::NOTHING;
+  return result;
 }
 
 BoundStatement Binder::Bind(SetTransactionStatement& statement) {
@@ -107,36 +108,36 @@ BoundStatement Binder::Bind(SetTransactionStatement& statement) {
   };
 }
 
-BoundStatement Binder::Bind(ResetVariableStatement &stmt) {
-	BoundStatement result;
-	result.types = {LogicalType::BOOLEAN};
-	result.names = {"Success"};
+BoundStatement Binder::Bind(ResetVariableStatement& stmt) {
+  BoundStatement result;
+  result.types = {LogicalType::BOOLEAN};
+  result.names = {"Success"};
 
-	if (stmt.scope != SetScope::VARIABLE && !stmt.name.empty()) {
-		CheckSetAccess(context, CheckAs(), stmt.name, stmt.scope, "RESET LOCAL");
-	}
-	result.plan = std::make_unique<LogicalReset>(stmt.name, stmt.scope);
+  if (stmt.scope != SetScope::VARIABLE && !stmt.name.empty()) {
+    CheckSetAccess(context, CheckAs(), stmt.name, stmt.scope, "RESET LOCAL");
+  }
+  result.plan = std::make_unique<LogicalReset>(stmt.name, stmt.scope);
 
-	auto &properties = GetStatementProperties();
-	properties.return_type = StatementReturnType::NOTHING;
-	return result;
+  auto& properties = GetStatementProperties();
+  properties.return_type = StatementReturnType::NOTHING;
+  return result;
 }
 
-BoundStatement Binder::Bind(SetStatement &stmt) {
-	switch (stmt.set_type) {
-	case SetType::SET: {
-		auto &set_stmt = stmt.Cast<SetVariableStatement>();
-		return Bind(set_stmt);
-	}
-	case SetType::TRANSACTION:
-		return Bind(stmt.Cast<SetTransactionStatement>());
-	case SetType::RESET: {
-		auto &set_stmt = stmt.Cast<ResetVariableStatement>();
-		return Bind(set_stmt);
-	}
-	default:
-		throw NotImplementedException("Type not implemented for SetType");
-	}
+BoundStatement Binder::Bind(SetStatement& stmt) {
+  switch (stmt.set_type) {
+    case SetType::SET: {
+      auto& set_stmt = stmt.Cast<SetVariableStatement>();
+      return Bind(set_stmt);
+    }
+    case SetType::TRANSACTION:
+      return Bind(stmt.Cast<SetTransactionStatement>());
+    case SetType::RESET: {
+      auto& set_stmt = stmt.Cast<ResetVariableStatement>();
+      return Bind(set_stmt);
+    }
+    default:
+      throw NotImplementedException("Type not implemented for SetType");
+  }
 }
 
-} // namespace duckdb
+}  // namespace duckdb

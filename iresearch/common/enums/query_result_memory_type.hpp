@@ -16,6 +16,9 @@
 namespace duckdb {
 
 //! Where a retained result keeps its rows
-enum class QueryResultMemoryType : uint8_t { IN_MEMORY, BUFFER_MANAGED };
+enum class QueryResultMemoryType : uint8_t {
+  IN_MEMORY,
+  BUFFER_MANAGED,
+};
 
-} // namespace duckdb
+}  // namespace duckdb

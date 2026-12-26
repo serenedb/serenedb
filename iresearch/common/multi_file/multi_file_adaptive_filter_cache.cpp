@@ -17,31 +17,33 @@
 
 namespace duckdb {
 
-AdaptiveFilter &MultiFileAdaptiveFilterCache::InitializeAdaptiveFilter(ClientContext &context,
-                                                                       const BaseFileReader &reader) {
-	identities.clear();
-	identities.reserve(reader.filter_global_indices.size());
-	for (const auto &global_index : reader.filter_global_indices) {
-		identities.push_back(global_index.GetIndex());
-	}
-	if (previous && !filter->WasMeasured()) {
-		filter = std::move(previous);
-	}
-	if (!filter || !filter->Remap(*reader.filters, identities)) {
-		previous = std::move(filter);
-		filter = std::make_unique<AdaptiveFilter>(*reader.filters, identities);
-	}
-	filter->SetLogger(context.logger, reader.GetFileName(),
-	                  filter->WasMeasured() ? AdaptiveFilterSource::SEEDED : AdaptiveFilterSource::INITIAL);
-	return *filter;
+AdaptiveFilter& MultiFileAdaptiveFilterCache::InitializeAdaptiveFilter(
+  ClientContext& context, const BaseFileReader& reader) {
+  identities.clear();
+  identities.reserve(reader.filter_global_indices.size());
+  for (const auto& global_index : reader.filter_global_indices) {
+    identities.push_back(global_index.GetIndex());
+  }
+  if (previous && !filter->WasMeasured()) {
+    filter = std::move(previous);
+  }
+  if (!filter || !filter->Remap(*reader.filters, identities)) {
+    previous = std::move(filter);
+    filter = std::make_unique<AdaptiveFilter>(*reader.filters, identities);
+  }
+  filter->SetLogger(context.logger, reader.GetFileName(),
+                    filter->WasMeasured() ? AdaptiveFilterSource::SEEDED
+                                          : AdaptiveFilterSource::INITIAL);
+  return *filter;
 }
 
-AdaptiveFilter &MultiFileAdaptiveFilterCache::GetAdaptiveFilter() const {
-	if (!filter) {
-		throw InternalException(
-		    "Filter from MultiFileAdaptiveFilterCache must be initialized by 'InitializeAdaptiveFilter' first.");
-	}
-	return *filter;
+AdaptiveFilter& MultiFileAdaptiveFilterCache::GetAdaptiveFilter() const {
+  if (!filter) {
+    throw InternalException(
+      "Filter from MultiFileAdaptiveFilterCache must be initialized by "
+      "'InitializeAdaptiveFilter' first.");
+  }
+  return *filter;
 }
 
-} // namespace duckdb
+}  // namespace duckdb

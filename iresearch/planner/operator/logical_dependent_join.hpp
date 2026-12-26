@@ -24,20 +24,22 @@
 namespace duckdb {
 
 class LogicalDependentJoin : public LogicalJoin {
-public:
-	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_DEPENDENT_JOIN;
+ public:
+  static constexpr const LogicalOperatorType TYPE =
+    LogicalOperatorType::LOGICAL_DEPENDENT_JOIN;
 
-public:
-	explicit LogicalDependentJoin(JoinType type);
+ public:
+  explicit LogicalDependentJoin(JoinType type);
 
-	//! The condition of the dependent join, if any
-	std::unique_ptr<Expression> condition;
-	//! The list of columns that have correlations with the right
-	CorrelatedColumns correlated_columns;
+  //! The condition of the dependent join, if any
+  std::unique_ptr<Expression> condition;
+  //! The list of columns that have correlations with the right
+  CorrelatedColumns correlated_columns;
 
-	bool perform_delim = true;
-	bool any_join = false;
-	bool propagate_null_values = true;
-	bool left_per_outer_row = false;
+  bool perform_delim = true;
+  bool any_join = false;
+  bool propagate_null_values = true;
+  bool left_per_outer_row = false;
 };
-} // namespace duckdb
+
+}  // namespace duckdb

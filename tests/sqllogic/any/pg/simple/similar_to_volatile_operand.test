@@ -32,3 +32,30 @@ calls
 
 statement ok
 DROP SEQUENCE stvo_seq;
+
+
+# The operand is not read for rows that another condition excludes
+statement ok
+CREATE TABLE stvo (a INT, b INT);
+
+
+statement ok
+INSERT INTO stvo VALUES (1, 1), (2, 3);
+
+
+query
+SELECT a FROM stvo WHERE a <> b AND (100 / (b - a))::text SIMILAR TO '1%';
+----
+a
+2
+
+
+query
+SELECT a FROM stvo WHERE a <> b AND (100 / (b - a))::text ~ '^1';
+----
+a
+2
+
+
+statement ok
+DROP TABLE stvo;

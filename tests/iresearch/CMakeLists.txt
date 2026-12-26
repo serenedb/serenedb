@@ -191,6 +191,7 @@ add_library(
     search/match/phrase_slop_matcher_test.cpp
     search/match/token_phrase_test.cpp
     search/match/verified_batch_test.cpp
+    search/match/wide_phrase_test.cpp
     search/maxsim_test.cpp
     search/merge_consistency_test.cpp
     search/parser/lucene_parser_test.cpp

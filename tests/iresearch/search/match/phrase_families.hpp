@@ -27,8 +27,10 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <memory>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "iresearch/index/iterators.hpp"
@@ -47,6 +49,7 @@
 #include "tests/iresearch/formats/column/test_helpers.hpp"
 #include "tests/iresearch/index_dir.hpp"
 #include "tests/iresearch/search/filters/test_case_base.hpp"
+#include "tests/iresearch/tests_param.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
 namespace tests {
@@ -121,6 +124,10 @@ inline void ExpectFamilies(const Families& expected, const Families& actual) {
 
 class FamilyIndex {
  public:
+  explicit FamilyIndex(
+    std::shared_ptr<IndexDir> files = MemoryDirectory(nullptr))
+    : _files{std::move(files)} {}
+
   const tests::Reader& Reader() const noexcept { return _reader; }
 
   std::vector<irs::doc_id_t> Docs(const irs::Filter& filter) const {
@@ -277,7 +284,8 @@ class FamilyIndex {
  protected:
   void Open() { _reader = _dir.Read(); }
 
-  IndexDir _dir{TestEnv::MemoryRoot()};
+  std::shared_ptr<IndexDir> _files;
+  IndexDir& _dir = *_files;
 
  private:
   irs::doc_id_t End(size_t segment) const {

@@ -255,8 +255,9 @@ class PrunedPhrase : public Root {
   IRS_NO_INLINE void RaiseLeastFreq(score_t threshold) {
     if (_bound.Bounded()) {
       for (; _least_freq != kLeastFreqCap; ++_least_freq) {
-        _least_score = _bound.ScoreOf(
-          {.freq = _least_freq, .norm = _normed ? _least_freq : 1});
+        _least_score =
+          _bound.ScoreOf({.freq = _least_freq,
+                          .norm = _normed ? _slots.LeastNorm(_least_freq) : 1});
         if (_least_score > threshold) {
           return;
         }

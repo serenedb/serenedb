@@ -464,13 +464,9 @@ yaclib::Task<ToolResult> CheckSql(RequestContext& ctx, const ToolArgs& args) {
       "and never runs it");
   }
   const auto explain = absl::StrCat("EXPLAIN ", sql);
-  bool has_plan = true;
   try {
     ctx.Connection().ExtractStatements(explain);
   } catch (const std::exception&) {
-    has_plan = false;
-  }
-  if (!has_plan) {
     co_return ToolResult{
       "Valid syntax. EXPLAIN does not take this kind of statement, so the "
       "names in it were not checked."};

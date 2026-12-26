@@ -22,6 +22,7 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_top_n.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -38,7 +39,7 @@ static void LimitPerfectHash(PhysicalPerfectHashAggregate& aggregate,
     return;
   }
   const auto source = PhysicalHashAggregate::AggregateColumn(
-    plan, order.expression->Cast<BoundReferenceExpression>().Index());
+    plan, downCast<BoundReferenceExpression>(*order.expression).Index());
   if (source.column.IsValid() && !source.recoded) {
     aggregate.LimitGroups(limit, source.column.GetIndex(),
                           OrderModifiers(order.type, order.null_order));
@@ -53,7 +54,7 @@ static bool TryLimitGroups(ClientContext& context, PhysicalOperator& plan,
   }
   if (auto& input = PhysicalProjection::InputOf(plan);
       input.type == PhysicalOperatorType::PERFECT_HASH_GROUP_BY) {
-    LimitPerfectHash(input.Cast<PhysicalPerfectHashAggregate>(), plan, limit,
+    LimitPerfectHash(downCast<PhysicalPerfectHashAggregate>(input), plan, limit,
                      op.orders[0]);
     return false;
   }
@@ -71,7 +72,7 @@ static bool TryLimitGroups(ClientContext& context, PhysicalOperator& plan,
       return false;
     }
     const auto source = PhysicalHashAggregate::AggregateColumn(
-      plan, order.expression->Cast<BoundReferenceExpression>().Index());
+      plan, downCast<BoundReferenceExpression>(*order.expression).Index());
     if (!source.column.IsValid()) {
       return false;
     }
@@ -119,7 +120,7 @@ static std::vector<idx_t> RebaseColumns(
        node = *node.get().children[0]) {
     auto& expressions = node.get().expressions;
     for (auto& i : result) {
-      i = expressions[i]->Cast<BoundReferenceExpression>().Index();
+      i = downCast<BoundReferenceExpression>(*expressions[i]).Index();
     }
   }
   return result;

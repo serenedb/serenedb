@@ -23,6 +23,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/event.hpp"
 #include "iresearch/parallel/meta_pipeline.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -186,7 +187,7 @@ class AsOfLocalSinkState : public LocalSinkState {
   bool SupportsReuse() const override { return true; }
 
   void Reset(ExecutionContext& context, GlobalSinkState& gstate_p) override {
-    auto& gstate = gstate_p.Cast<AsOfGlobalSinkState>();
+    auto& gstate = downCast<AsOfGlobalSinkState>(gstate_p);
     if (local_partition) {
       auto& sort_strategy = gstate.sort_strategies[gstate.child];
       local_partition = sort_strategy->GetLocalSinkState(context);
@@ -209,7 +210,7 @@ std::unique_ptr<GlobalSinkState> PhysicalAsOfJoin::GetGlobalSinkState(
 //===--------------------------------------------------------------------===//
 std::unique_ptr<LocalSinkState> PhysicalAsOfJoin::GetLocalSinkState(
   ExecutionContext& context) const {
-  auto& gsink = sink_state->Cast<AsOfGlobalSinkState>();
+  auto& gsink = downCast<AsOfGlobalSinkState>(*sink_state);
   return std::make_unique<AsOfLocalSinkState>(context, gsink);
 }
 
@@ -234,8 +235,8 @@ SinkNextBatchType PhysicalAsOfJoin::NextBatch(
     return PhysicalOperator::NextBatch(context, batch);
   }
 
-  auto& gstate = batch.global_state.Cast<AsOfGlobalSinkState>();
-  auto& lstate = batch.local_state.Cast<AsOfLocalSinkState>();
+  auto& gstate = downCast<AsOfGlobalSinkState>(batch.global_state);
+  auto& lstate = downCast<AsOfLocalSinkState>(batch.local_state);
 
   // Transfer the partition key (if any) to the strategy state
   lstate.local_partition->partition_info.batch_index =
@@ -257,8 +258,8 @@ SinkNextBatchType PhysicalAsOfJoin::NextBatch(
 SinkResultType PhysicalAsOfJoin::Sink(ExecutionContext& context,
                                       DataChunk& chunk,
                                       OperatorSinkInput& sink) const {
-  auto& gstate = sink.global_state.Cast<AsOfGlobalSinkState>();
-  auto& lstate = sink.local_state.Cast<AsOfLocalSinkState>();
+  auto& gstate = downCast<AsOfGlobalSinkState>(sink.global_state);
+  auto& lstate = downCast<AsOfLocalSinkState>(sink.local_state);
 
   auto& sort_strategy = *gstate.sort_strategies[gstate.child];
   auto& strategy_sink = *gstate.strategy_sinks[gstate.child];
@@ -273,8 +274,8 @@ SinkResultType PhysicalAsOfJoin::Sink(ExecutionContext& context,
 //===--------------------------------------------------------------------===//
 SinkCombineResultType PhysicalAsOfJoin::Combine(
   ExecutionContext& context, OperatorSinkCombineInput& combine) const {
-  auto& gstate = combine.global_state.Cast<AsOfGlobalSinkState>();
-  auto& lstate = combine.local_state.Cast<AsOfLocalSinkState>();
+  auto& gstate = downCast<AsOfGlobalSinkState>(combine.global_state);
+  auto& lstate = downCast<AsOfLocalSinkState>(combine.local_state);
 
   auto& sort_strategy = *gstate.sort_strategies[gstate.child];
   auto& strategy_sink = *gstate.strategy_sinks[gstate.child];
@@ -290,7 +291,7 @@ SinkCombineResultType PhysicalAsOfJoin::Combine(
 SinkFinalizeType PhysicalAsOfJoin::Finalize(
   Pipeline& pipeline, Event& event, ClientContext& client,
   OperatorSinkFinalizeInput& finalize) const {
-  auto& gstate = finalize.global_state.Cast<AsOfGlobalSinkState>();
+  auto& gstate = downCast<AsOfGlobalSinkState>(finalize.global_state);
   auto& sort_strategy = *gstate.sort_strategies[gstate.child];
 
   // The data is all in so we can synchronise the two partitionings.
@@ -721,7 +722,7 @@ AsOfGlobalSourceState::AsOfGlobalSourceState(ClientContext& client,
                                              const PhysicalAsOfJoin& op)
   : op(op), next_group(0), started(0), finished(0), stopped(false) {
   //  Take ownership of the hash groups
-  auto& gsink = op.sink_state->Cast<AsOfGlobalSinkState>();
+  auto& gsink = downCast<AsOfGlobalSinkState>(*op.sink_state);
 
   using ChunkRow = SortStrategy::ChunkRow;
   using ChunkRows = SortStrategy::ChunkRows;
@@ -800,7 +801,7 @@ void AsOfHashGroup::StartMerges(ClientContext& client) {
   if (merges_started) {
     return;
   }
-  auto& gsink = op.sink_state->Cast<AsOfGlobalSinkState>();
+  auto& gsink = downCast<AsOfGlobalSinkState>(*op.sink_state);
   const std::array<idx_t, 2> chunks{LeftChunks(), RightChunks()};
   std::array<std::optional<SortStrategy::SortedGroup>, 2> groups;
   std::vector<irs::KeyRange> ranges;
@@ -1290,7 +1291,7 @@ void AsOfLocalSourceState::EndRightScan() {
 
 std::unique_ptr<LocalSourceState> PhysicalAsOfJoin::GetLocalSourceState(
   ExecutionContext& context, GlobalSourceState& gstate) const {
-  auto& gsource = gstate.Cast<AsOfGlobalSourceState>();
+  auto& gsource = downCast<AsOfGlobalSourceState>(gstate);
   return std::make_unique<AsOfLocalSourceState>(context, gsource, *this);
 }
 
@@ -1407,7 +1408,7 @@ void AsOfLocalSourceState::ExecuteSortTask(ExecutionContext& context,
 
   // Left or right?
   const idx_t child = task_local.begin_idx >= asof_group.LeftChunks();
-  auto& gsink = gsource.op.sink_state->Cast<AsOfGlobalSinkState>();
+  auto& gsink = downCast<AsOfGlobalSinkState>(*gsource.op.sink_state);
   auto& sort_strategy = *gsink.sort_strategies[child];
   auto& hashed_sink = gsink.strategy_sinks[child];
 
@@ -1447,7 +1448,7 @@ void AsOfLocalSourceState::ExecuteLeftTask(ExecutionContext& context,
 
 ProgressData PhysicalAsOfJoin::GetProgress(ClientContext& context,
                                            GlobalSourceState& gsource_p) const {
-  auto& gsource = gsource_p.Cast<AsOfGlobalSourceState>();
+  auto& gsource = downCast<AsOfGlobalSourceState>(gsource_p);
   const auto count = gsource.total_tasks;
   if (!count) {
     ProgressData res;
@@ -1460,8 +1461,8 @@ ProgressData PhysicalAsOfJoin::GetProgress(ClientContext& context,
 SourceResultType PhysicalAsOfJoin::GetDataInternal(
   ExecutionContext& context, DataChunk& chunk,
   OperatorSourceInput& input) const {
-  auto& gsource = input.global_state.Cast<AsOfGlobalSourceState>();
-  auto& lsource = input.local_state.Cast<AsOfLocalSourceState>();
+  auto& gsource = downCast<AsOfGlobalSourceState>(input.global_state);
+  auto& lsource = downCast<AsOfLocalSourceState>(input.local_state);
 
   // Any call to GetData must produce tuples, otherwise the pipeline executor
   // thinks that we're done Therefore, we loop until we've produced tuples, or

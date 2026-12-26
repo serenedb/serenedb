@@ -30,6 +30,7 @@
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/math_utils.hpp"
 
 namespace duckdb {
@@ -160,7 +161,7 @@ GlobalSourceState& FullSortGlobalSinkState::GetSortSource(
 
 SinkFinalizeType FullSort::Finalize(ClientContext& client,
                                     OperatorSinkFinalizeInput& finalize) const {
-  auto& gsink = finalize.global_state.Cast<FullSortGlobalSinkState>();
+  auto& gsink = downCast<FullSortGlobalSinkState>(finalize.global_state);
 
   // Did we get any data?
   if (!gsink.count) {
@@ -189,7 +190,7 @@ SinkFinalizeType FullSort::Finalize(ClientContext& client,
 
 ProgressData FullSort::GetSinkProgress(
   const GlobalSinkState& gstate, const ProgressData& source_progress) const {
-  const auto& gsink = gstate.Cast<FullSortGlobalSinkState>();
+  const auto& gsink = downCast<FullSortGlobalSinkState>(gstate);
   return gsink.ordered
            ? source_progress
            : sort->GetSinkProgress(*gsink.sort_global, source_progress);
@@ -197,7 +198,7 @@ ProgressData FullSort::GetSinkProgress(
 
 void FullSort::SortColumnData(ExecutionContext& context, hash_t hash_bin,
                               OperatorSinkFinalizeInput& finalize) const {
-  auto& gsink = finalize.global_state.Cast<FullSortGlobalSinkState>();
+  auto& gsink = downCast<FullSortGlobalSinkState>(finalize.global_state);
   if (!gsink.unsorted) {
     return;
   }
@@ -638,8 +639,8 @@ class FullSortLocalSinkState : public LocalSinkState {
 
 SinkNextBatchType FullSort::NextBatch(ExecutionContext& context,
                                       OperatorSinkNextBatchInput& batch) const {
-  auto& gstate = batch.global_state.Cast<FullSortGlobalSinkState>();
-  auto& lstate = batch.local_state.Cast<FullSortLocalSinkState>();
+  auto& gstate = downCast<FullSortGlobalSinkState>(batch.global_state);
+  auto& lstate = downCast<FullSortLocalSinkState>(batch.local_state);
   lstate.FinishRuns(gstate);
   if (lstate.partition_info.batch_index.IsValid()) {
     lstate.StartBatch(lstate.partition_info.batch_index.GetIndex());
@@ -648,18 +649,18 @@ SinkNextBatchType FullSort::NextBatch(ExecutionContext& context,
 }
 
 bool FullSort::IsOrdered(const GlobalSinkState& gstate) const {
-  return gstate.Cast<FullSortGlobalSinkState>().ordered;
+  return downCast<FullSortGlobalSinkState>(gstate).ordered;
 }
 
 idx_t FullSort::GetCollectedSize(const LocalSinkState& lstate) const {
-  return lstate.Cast<FullSortLocalSinkState>().collector->CollectedSize();
+  return downCast<FullSortLocalSinkState>(lstate).collector->CollectedSize();
 }
 
 std::vector<FullSort::Run> FullSort::TakeRuns(
   GlobalSinkState& sink, optional_ptr<LocalSinkState> owner) const {
-  auto& gstate = sink.Cast<FullSortGlobalSinkState>();
+  auto& gstate = downCast<FullSortGlobalSinkState>(sink);
   if (owner) {
-    owner->Cast<FullSortLocalSinkState>().FinishRuns(gstate);
+    downCast<FullSortLocalSinkState>(*owner).FinishRuns(gstate);
   }
 
   std::vector<Run> taken;
@@ -680,12 +681,12 @@ std::vector<FullSort::Run> FullSort::TakeRuns(
 
 DataChunk& FullSort::ComputePayload(DataChunk& input_chunk,
                                     LocalSinkState& lstate) const {
-  return lstate.Cast<FullSortLocalSinkState>().payload.Compute(input_chunk);
+  return downCast<FullSortLocalSinkState>(lstate).payload.Compute(input_chunk);
 }
 
 bool FullSort::TryCollect(OperatorSinkInput& sink) const {
-  auto& gstate = sink.global_state.Cast<FullSortGlobalSinkState>();
-  auto& lstate = sink.local_state.Cast<FullSortLocalSinkState>();
+  auto& gstate = downCast<FullSortGlobalSinkState>(sink.global_state);
+  auto& lstate = downCast<FullSortLocalSinkState>(sink.local_state);
   if (!gstate.ordered) {
     return false;
   }
@@ -703,8 +704,8 @@ SinkResultType FullSort::Sink(ExecutionContext& context, DataChunk& input_chunk,
   if (TryCollect(sink)) {
     return SinkResultType::NEED_MORE_INPUT;
   }
-  auto& gstate = sink.global_state.Cast<FullSortGlobalSinkState>();
-  auto& lstate = sink.local_state.Cast<FullSortLocalSinkState>();
+  auto& gstate = downCast<FullSortGlobalSinkState>(sink.global_state);
+  auto& lstate = downCast<FullSortLocalSinkState>(sink.local_state);
   lstate.FinishRuns(gstate);
 
   // OVER(ORDER BY...)
@@ -723,8 +724,8 @@ SinkResultType FullSort::Sink(ExecutionContext& context, DataChunk& input_chunk,
 
 SinkCombineResultType FullSort::Combine(
   ExecutionContext& context, OperatorSinkCombineInput& combine) const {
-  auto& gstate = combine.global_state.Cast<FullSortGlobalSinkState>();
-  auto& lstate = combine.local_state.Cast<FullSortLocalSinkState>();
+  auto& gstate = downCast<FullSortGlobalSinkState>(combine.global_state);
+  auto& lstate = downCast<FullSortLocalSinkState>(combine.local_state);
 
   // OVER(ORDER BY...)
   gstate.count += lstate.count;
@@ -799,18 +800,18 @@ std::unique_ptr<LocalSinkState> FullSort::GetLocalSinkState(
 std::unique_ptr<GlobalSourceState> FullSort::GetGlobalSourceState(
   ClientContext& client, GlobalSinkState& sink) const {
   return std::make_unique<FullSortGlobalSourceState>(
-    sink.Cast<FullSortGlobalSinkState>());
+    downCast<FullSortGlobalSinkState>(sink));
 }
 
 const FullSort::ChunkRows& FullSort::GetChunkRows(
   GlobalSourceState& gstate) const {
-  auto& gsource = gstate.Cast<FullSortGlobalSourceState>();
+  auto& gsource = downCast<FullSortGlobalSourceState>(gstate);
   return gsource.chunk_rows;
 }
 
 void FullSort::MaterializeColumnData(ExecutionContext& context, idx_t hash_bin,
                                      OperatorSourceInput& source) const {
-  auto& gsink = source.global_state.Cast<FullSortGlobalSourceState>().gsink;
+  auto& gsink = downCast<FullSortGlobalSourceState>(source.global_state).gsink;
   if (gsink.ordered) {
     return;
   }
@@ -822,7 +823,7 @@ void FullSort::MaterializeColumnData(ExecutionContext& context, idx_t hash_bin,
 
 FullSort::HashGroupPtr FullSort::GetColumnData(
   idx_t hash_bin, OperatorSourceInput& source) const {
-  auto& gsink = source.global_state.Cast<FullSortGlobalSourceState>().gsink;
+  auto& gsink = downCast<FullSortGlobalSourceState>(source.global_state).gsink;
 
   D_ASSERT(hash_bin == 0);
   if (gsink.ordered) {
@@ -840,7 +841,7 @@ FullSort::HashGroupPtr FullSort::GetColumnData(
 SortStrategy::SortedGroup FullSort::GetSortedGroup(
   idx_t hash_bin, GlobalSinkState& gstate) const {
   D_ASSERT(hash_bin == 0);
-  return {*sort, *gstate.Cast<FullSortGlobalSinkState>().sort_global,
+  return {*sort, *downCast<FullSortGlobalSinkState>(gstate).sort_global,
           partition_key_count};
 }
 

@@ -14,6 +14,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include "iresearch/common/types/column/column_data_collection.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -54,15 +55,15 @@ std::unique_ptr<LocalSinkState> NaturalSort::GetLocalSinkState(
 
 SinkResultType NaturalSort::Sink(ExecutionContext&, DataChunk& input_chunk,
                                  OperatorSinkInput& sink) const {
-  auto& lstate = sink.local_state.Cast<NaturalSortLocalSinkState>();
+  auto& lstate = downCast<NaturalSortLocalSinkState>(sink.local_state);
   lstate.columns->Append(lstate.append, input_chunk);
   return SinkResultType::NEED_MORE_INPUT;
 }
 
 SinkCombineResultType NaturalSort::Combine(
   ExecutionContext&, OperatorSinkCombineInput& combine) const {
-  auto& gstate = combine.global_state.Cast<NaturalSortGlobalSinkState>();
-  auto& lstate = combine.local_state.Cast<NaturalSortLocalSinkState>();
+  auto& gstate = downCast<NaturalSortGlobalSinkState>(combine.global_state);
+  auto& lstate = downCast<NaturalSortLocalSinkState>(combine.local_state);
 
   // Only one partition, so need a global lock.
   absl::MutexLock glock(gstate.lock);
@@ -76,7 +77,7 @@ SinkCombineResultType NaturalSort::Combine(
 
 SinkFinalizeType NaturalSort::Finalize(
   ClientContext&, OperatorSinkFinalizeInput& finalize) const {
-  auto& gsink = finalize.global_state.Cast<NaturalSortGlobalSinkState>();
+  auto& gsink = downCast<NaturalSortGlobalSinkState>(finalize.global_state);
 
   // Did we get any data?
   return gsink.Count() ? SinkFinalizeType::READY
@@ -106,12 +107,12 @@ NaturalSort::NaturalSort(const Types& input_types)
 std::unique_ptr<GlobalSourceState> NaturalSort::GetGlobalSourceState(
   ClientContext&, GlobalSinkState& sink) const {
   return std::make_unique<NaturalSortGlobalSourceState>(
-    sink.Cast<NaturalSortGlobalSinkState>());
+    downCast<NaturalSortGlobalSinkState>(sink));
 }
 
 const NaturalSort::ChunkRows& NaturalSort::GetChunkRows(
   GlobalSourceState& gstate) const {
-  return gstate.Cast<NaturalSortGlobalSourceState>().chunk_rows;
+  return downCast<NaturalSortGlobalSourceState>(gstate).chunk_rows;
 }
 
 NaturalSort::HashGroupPtr NaturalSort::GetColumnData(
@@ -119,7 +120,7 @@ NaturalSort::HashGroupPtr NaturalSort::GetColumnData(
   // OVER()
   D_ASSERT(hash_bin == 0);
   return std::move(
-    source.global_state.Cast<NaturalSortGlobalSourceState>().gsink.columns);
+    downCast<NaturalSortGlobalSourceState>(source.global_state).gsink.columns);
 }
 
 }  // namespace duckdb

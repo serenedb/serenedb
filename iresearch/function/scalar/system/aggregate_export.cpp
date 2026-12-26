@@ -39,6 +39,7 @@
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -62,7 +63,7 @@ struct ExportAggregateBindData : public FunctionData {
   }
 
   bool Equals(const FunctionData& other_p) const override {
-    auto& other = other_p.Cast<ExportAggregateBindData>();
+    auto& other = downCast<ExportAggregateBindData>(other_p);
     if (bind_data.get() != other.bind_data.get()) {
       if (!bind_data || !other.bind_data) {
         return false;
@@ -75,8 +76,8 @@ struct ExportAggregateBindData : public FunctionData {
   }
 
   static ExportAggregateBindData& GetFrom(ExpressionState& state) {
-    auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-    return func_expr.BindInfo()->Cast<ExportAggregateBindData>();
+    auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+    return downCast<ExportAggregateBindData>(*func_expr.BindInfo());
   }
 };
 
@@ -139,7 +140,7 @@ struct CombineState : public FunctionLocalState {
 std::unique_ptr<FunctionLocalState> InitCombineState(
   ExpressionState& state, const BoundFunctionExpression& expr,
   FunctionData* bind_data_p) {
-  auto& bind_data = bind_data_p->Cast<ExportAggregateBindData>();
+  auto& bind_data = downCast<ExportAggregateBindData>(*bind_data_p);
   return std::make_unique<CombineState>(bind_data);
 }
 
@@ -164,7 +165,7 @@ struct FinalizeState : public FunctionLocalState {
 std::unique_ptr<FunctionLocalState> InitFinalizeState(
   ExpressionState& state, const BoundFunctionExpression& expr,
   FunctionData* bind_data_p) {
-  auto& bind_data = bind_data_p->Cast<ExportAggregateBindData>();
+  auto& bind_data = downCast<ExportAggregateBindData>(*bind_data_p);
   return std::make_unique<FinalizeState>(bind_data);
 }
 
@@ -172,7 +173,7 @@ void AggregateStateFinalize(DataChunk& input, ExpressionState& state_p,
                             Vector& result) {
   auto& bind_data = ExportAggregateBindData::GetFrom(state_p);
   auto& local_state =
-    ExecuteFunctionState::GetFunctionState(state_p)->Cast<FinalizeState>();
+    downCast<FinalizeState>(*ExecuteFunctionState::GetFunctionState(state_p));
   local_state.allocator.Reset();
 
   D_ASSERT(bind_data.state_size ==
@@ -212,7 +213,7 @@ void AggregateStateCombine(DataChunk& input, ExpressionState& state_p,
                            Vector& result) {
   auto& bind_data = ExportAggregateBindData::GetFrom(state_p);
   auto& local_state =
-    ExecuteFunctionState::GetFunctionState(state_p)->Cast<CombineState>();
+    downCast<CombineState>(*ExecuteFunctionState::GetFunctionState(state_p));
   local_state.allocator.Reset();
 
   D_ASSERT(bind_data.state_size ==
@@ -552,7 +553,8 @@ void ExportAggregateFinalize(Vector& state,
 // own bind data, so we forward it here
 void CombineAggrStateCombine(Vector& source, Vector& target,
                              AggregateInputData& aggr_input_data, idx_t count) {
-  auto& bind_data = aggr_input_data.bind_data->Cast<ExportAggregateBindData>();
+  auto& bind_data =
+    downCast<ExportAggregateBindData>(*aggr_input_data.bind_data);
   AggregateInputData combine_input(bind_data.aggr, bind_data.bind_data.get(),
                                    aggr_input_data.allocator,
                                    aggr_input_data.combine_type);
@@ -566,7 +568,8 @@ void CombineAggrStateCombine(Vector& source, Vector& target,
 // heap (e.g. approx_top_k's hash map, approx_quantile's t-digest) would leak
 void CombineAggrStateDestroy(Vector& state, AggregateInputData& aggr_input_data,
                              idx_t count) {
-  auto& bind_data = aggr_input_data.bind_data->Cast<ExportAggregateBindData>();
+  auto& bind_data =
+    downCast<ExportAggregateBindData>(*aggr_input_data.bind_data);
   AggregateInputData destroy_input(bind_data.aggr, bind_data.bind_data.get(),
                                    aggr_input_data.allocator);
   bind_data.aggr.GetStateDestructorCallback()(state, destroy_input, count);
@@ -599,7 +602,8 @@ void CombineAggrUpdate(Vector inputs[], AggregateInputData& aggr_input_data,
                        idx_t input_count, Vector& states, idx_t count) {
   D_ASSERT(input_count == 1 || input_count == 2);
 
-  auto& bind_data = aggr_input_data.bind_data->Cast<ExportAggregateBindData>();
+  auto& bind_data =
+    downCast<ExportAggregateBindData>(*aggr_input_data.bind_data);
   auto& underlying_aggr = bind_data.aggr;
 
   auto layout = GetLayout(underlying_aggr, bind_data.bind_data.get());
@@ -653,7 +657,8 @@ void CombineAggrUpdate(Vector inputs[], AggregateInputData& aggr_input_data,
 void CombineAggrFinalize(Vector& state,
                          AggregateFinalizeInputData& aggr_input_data,
                          Vector& result, idx_t count, idx_t offset) {
-  auto& bind_data = aggr_input_data.bind_data->Cast<ExportAggregateBindData>();
+  auto& bind_data =
+    downCast<ExportAggregateBindData>(*aggr_input_data.bind_data);
   auto& underlying_aggr = bind_data.aggr;
 
   auto layout = GetLayout(underlying_aggr, bind_data.bind_data.get());

@@ -20,6 +20,7 @@
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/error_mapping.hpp"
 
 namespace duckdb {
@@ -170,7 +171,7 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression& expr,
     if (children.size() < 2) {
       throw InvalidInputException("IN needs at least two children");
     }
-    auto& in_state = state->Cast<InState>();
+    auto& in_state = downCast<InState>(*state);
     if (!in_state.initialized) {
       in_state.Initialize(expr);
     }
@@ -239,7 +240,7 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression& expr,
       result.Reference(intermediate);
     }
   } else if (expression_type == ExpressionType::OPERATOR_COALESCE) {
-    auto& coalesce_state = state->Cast<CoalesceState>();
+    auto& coalesce_state = downCast<CoalesceState>(*state);
     coalesce_state.Reserve(count);
     auto& sel_a = coalesce_state.sel_a;
     auto& sel_b = coalesce_state.sel_b;

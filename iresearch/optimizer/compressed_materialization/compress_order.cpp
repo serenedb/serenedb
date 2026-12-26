@@ -16,6 +16,7 @@
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"
 #include "iresearch/planner/operator/logical_top_n.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -23,8 +24,8 @@ void CompressedMaterialization::CompressOrder(
   std::unique_ptr<LogicalOperator>& op) {
   auto& order = *op;
   const auto is_top_n = order.type == LogicalOperatorType::LOGICAL_TOP_N;
-  auto& orders = is_top_n ? order.Cast<LogicalTopN>().orders
-                          : order.Cast<LogicalOrder>().orders;
+  auto& orders = is_top_n ? downCast<LogicalTopN>(order).orders
+                          : downCast<LogicalOrder>(order).orders;
 
   // Find all bindings referenced by non-colref expressions in the order nodes
   // These are excluded from compression by projection
@@ -42,10 +43,10 @@ void CompressedMaterialization::CompressOrder(
     GetReferencedBindings(order_expression, referenced_bindings);
   }
   const auto keeps_first_key =
-    is_top_n
-      ? order.Cast<LogicalTopN>().dynamic_filter != nullptr
-      : PartitionedExecution::SplitsWithin(context, order.Cast<LogicalOrder>(),
-                                           std::numeric_limits<idx_t>::max());
+    is_top_n ? downCast<LogicalTopN>(order).dynamic_filter != nullptr
+             : PartitionedExecution::SplitsWithin(
+                 context, downCast<LogicalOrder>(order),
+                 std::numeric_limits<idx_t>::max());
   if (keeps_first_key) {
     GetReferencedBindings(*orders[0].expression, referenced_bindings);
   }
@@ -77,7 +78,7 @@ void CompressedMaterialization::UpdateOrderStats(
         ExpressionType::BOUND_COLUMN_REF) {
       continue;
     }
-    auto& colref = order_expression.Cast<BoundColumnRefExpression>();
+    auto& colref = downCast<BoundColumnRefExpression>(order_expression);
     auto it = statistics_map.find(colref.Binding());
     if (it != statistics_map.end() && it->second) {
       bound_order.stats = it->second->ToUnique();

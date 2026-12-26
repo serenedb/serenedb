@@ -13,6 +13,7 @@
 
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/expression/operator_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -28,7 +29,7 @@ bool BoundOperatorExpression::Equals(const BaseExpression& other_p) const {
   if (!Expression::Equals(other_p)) {
     return false;
   }
-  auto& other = other_p.Cast<BoundOperatorExpression>();
+  auto& other = downCast<BoundOperatorExpression>(other_p);
   if (!Expression::ListEquals(children, other.children)) {
     return false;
   }

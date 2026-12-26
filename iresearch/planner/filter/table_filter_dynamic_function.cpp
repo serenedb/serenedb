@@ -19,6 +19,7 @@
 #include "iresearch/planner/filter/table_filter_function_helpers.hpp"
 #include "iresearch/planner/filter/table_filter_functions.hpp"
 #include "iresearch/planner/filter/zonemap_checker.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -51,7 +52,7 @@ std::unique_ptr<FunctionData> DynamicFilterFunctionData::Copy() const {
 }
 
 bool DynamicFilterFunctionData::Equals(const FunctionData& other_p) const {
-  auto& other = other_p.Cast<DynamicFilterFunctionData>();
+  auto& other = downCast<DynamicFilterFunctionData>(other_p);
   return filter_data.get() == other.filter_data.get();
 }
 
@@ -100,8 +101,8 @@ static idx_t DynamicFilterSelect(DataChunk& args, ExpressionState& state,
                                  optional_ptr<const SelectionVector> sel,
                                  optional_ptr<SelectionVector> true_sel,
                                  optional_ptr<SelectionVector> false_sel) {
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-  auto& func_data = func_expr.BindInfo()->Cast<DynamicFilterFunctionData>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  auto& func_data = downCast<DynamicFilterFunctionData>(*func_expr.BindInfo());
   auto count = args.size();
   if (!func_data.filter_data) {
     return SetAllTrueSelection(count, sel, true_sel, false_sel);
@@ -112,7 +113,7 @@ static idx_t DynamicFilterSelect(DataChunk& args, ExpressionState& state,
   DynamicFilterLocalState call_state;
   auto local_state_ptr = ExecuteFunctionState::GetFunctionState(state);
   auto& local = local_state_ptr
-                  ? local_state_ptr->Cast<DynamicFilterLocalState>()
+                  ? downCast<DynamicFilterLocalState>(*local_state_ptr)
                   : call_state;
   if (local.newest.TryRefresh(filter_data.Constant())) {
     local.constant.reset();
@@ -153,7 +154,7 @@ FilterPropagateResult DynamicFilterScalarFun::FilterPrune(
   if (!input.bind_data) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
-  auto& data = input.bind_data->Cast<DynamicFilterFunctionData>();
+  auto& data = downCast<DynamicFilterFunctionData>(*input.bind_data);
   if (!data.filter_data) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }

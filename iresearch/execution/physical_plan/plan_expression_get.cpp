@@ -14,6 +14,7 @@
 #include "iresearch/execution/operator/scan/physical_expression_scan.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/planner/operator/logical_expression_get.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -25,7 +26,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalExpressionGet& op) {
     op.types, std::move(op.expressions), op.estimated_cardinality);
   expr_scan.children.push_back(plan);
 
-  auto& cast_expr_scan = expr_scan.Cast<PhysicalExpressionScan>();
+  auto& cast_expr_scan = downCast<PhysicalExpressionScan>(expr_scan);
   if (!cast_expr_scan.IsFoldable()) {
     return expr_scan;
   }
@@ -38,7 +39,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalExpressionGet& op) {
     op.types, PhysicalOperatorType::COLUMN_DATA_SCAN,
     cast_expr_scan.expressions.size(),
     std::make_unique<ColumnDataCollection>(context, op.types));
-  auto& cast_chunk_scan = chunk_scan.Cast<PhysicalColumnDataScan>();
+  auto& cast_chunk_scan = downCast<PhysicalColumnDataScan>(chunk_scan);
 
   DataChunk chunk;
   chunk.Initialize(allocator, op.types);

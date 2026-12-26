@@ -36,6 +36,7 @@
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/filter/table_filter_functions.hpp"
 #include "iresearch/planner/filter/zonemap_checker.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -113,7 +114,7 @@ std::unique_ptr<TableFilterCache> ExpressionFilterExecutor::CreateCache(
 std::unique_ptr<TableFilterCache> TableFilterState::CreateCache(Vector& values,
                                                                 idx_t count) {
   D_ASSERT(can_cache);
-  auto& state = Cast<ExpressionFilterState>();
+  auto& state = downCast<ExpressionFilterState>(*this);
   std::unique_ptr<TableFilterCache> result;
   if (state.can_cache_result) {
     SelectionVector selected;
@@ -139,7 +140,7 @@ struct FilterCacheProperties {
 static FilterCacheProperties GetCacheProperties(const Expression& expression) {
   FilterCacheProperties result;
   if (expression.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
-    auto& function = expression.Cast<BoundFunctionExpression>();
+    auto& function = downCast<BoundFunctionExpression>(expression);
     const auto& name = function.Function().GetName();
     if (name == DynamicFilterScalarFun::NAME) {
       result.safe = false;
@@ -160,12 +161,12 @@ static FilterCacheProperties GetCacheProperties(const Expression& expression) {
         return result;
       }
       if (name == BloomFilterScalarFun::NAME) {
-        auto& data = function.BindInfo()->Cast<BloomFilterFunctionData>();
+        auto& data = downCast<BloomFilterFunctionData>(*function.BindInfo());
         result.safe =
           data.filter && data.filter->IsSealed() && data.filter->IsPublished();
         result.adaptive = data.n_vectors_to_check != 0;
       } else {
-        auto& data = function.BindInfo()->Cast<PrefixRangeFunctionData>();
+        auto& data = downCast<PrefixRangeFunctionData>(*function.BindInfo());
         result.safe = data.filter && data.filter->IsInitialized() &&
                       data.filter->IsPublished();
         result.adaptive = data.n_vectors_to_check != 0;
@@ -1412,7 +1413,7 @@ static bool IsColumnReferenceFunction(const BoundFunctionExpression& func) {
       children[0]->GetExpressionClass() != ExpressionClass::BOUND_REF) {
     return false;
   }
-  auto& ref = children[0]->Cast<BoundReferenceExpression>();
+  auto& ref = downCast<BoundReferenceExpression>(*children[0]);
   return ref.Index() == 0;
 }
 
@@ -1420,7 +1421,7 @@ static bool IsColumnReferenceExpression(const Expression& expr) {
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_REF) {
     return false;
   }
-  auto& ref = expr.Cast<BoundReferenceExpression>();
+  auto& ref = downCast<BoundReferenceExpression>(expr);
   return ref.Index() == 0;
 }
 
@@ -1469,12 +1470,12 @@ static std::unique_ptr<ExpressionFilterExecutor> TryCreateComparisonExecutor(
   if (IsColumnReferenceExpression(left) &&
       right.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
     column = &left;
-    constant = &right.Cast<BoundConstantExpression>();
+    constant = &downCast<BoundConstantExpression>(right);
   } else if (IsColumnReferenceExpression(right) &&
              left.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
     column = &right;
     comparison_type = FlipComparisonExpression(comparison_type);
-    constant = &left.Cast<BoundConstantExpression>();
+    constant = &downCast<BoundConstantExpression>(left);
   }
   if (!constant) {
     return nullptr;
@@ -1505,7 +1506,7 @@ static std::unique_ptr<ExpressionFilterExecutor> TryCreateBetweenExecutor(
     if (bound.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
       return false;
     }
-    const auto& constant = bound.Cast<BoundConstantExpression>().GetValue();
+    const auto& constant = downCast<BoundConstantExpression>(bound).GetValue();
     if (constant.type().InternalType() != column_type) {
       return false;
     }
@@ -1539,7 +1540,7 @@ static std::unique_ptr<ExpressionFilterExecutor> TryCreateInExecutor(
       return nullptr;
     }
     const auto& constant =
-      expressions[i]->Cast<BoundConstantExpression>().GetValue();
+      downCast<BoundConstantExpression>(*expressions[i]).GetValue();
     if (constant.type().InternalType() != type) {
       return nullptr;
     }
@@ -1576,7 +1577,7 @@ static std::unique_ptr<ExpressionFilterExecutor> TryCreateFunctionExecutor(
       return nullptr;
     }
     auto& filter_data =
-      func.BindInfo()->Cast<DynamicFilterFunctionData>().filter_data;
+      downCast<DynamicFilterFunctionData>(*func.BindInfo()).filter_data;
     const auto& column_type = func.GetChildren()[0]->GetReturnType();
     if (!filter_data ||
         !IsSupportedComparisonType(column_type.InternalType())) {
@@ -1593,7 +1594,8 @@ static std::unique_ptr<ExpressionFilterExecutor> TryCreateFunctionExecutor(
     if (!child) {
       return nullptr;
     }
-    auto& data = func.BindInfo()->Cast<SelectivityOptionalFilterFunctionData>();
+    auto& data =
+      downCast<SelectivityOptionalFilterFunctionData>(*func.BindInfo());
     return std::make_unique<SelectivityOptionalFilterExecutor>(
       std::move(child), data.n_vectors_to_check, data.selectivity_threshold);
   }
@@ -1602,7 +1604,7 @@ static std::unique_ptr<ExpressionFilterExecutor> TryCreateFunctionExecutor(
       return nullptr;
     }
     return std::make_unique<BloomFilterExecutor>(
-      func.BindInfo()->Cast<BloomFilterFunctionData>(),
+      downCast<BloomFilterFunctionData>(*func.BindInfo()),
       inside_selectivity_optional);
   }
   if (func_name == PrefixRangeScalarFun::NAME) {
@@ -1610,7 +1612,7 @@ static std::unique_ptr<ExpressionFilterExecutor> TryCreateFunctionExecutor(
       return nullptr;
     }
     return std::make_unique<PrefixRangeFilterExecutor>(
-      func.BindInfo()->Cast<PrefixRangeFunctionData>(),
+      downCast<PrefixRangeFunctionData>(*func.BindInfo()),
       inside_selectivity_optional);
   }
   return nullptr;
@@ -1622,10 +1624,10 @@ static std::unique_ptr<ExpressionFilterExecutor> TryCreateFastExecutor(
   switch (expression.GetExpressionClass()) {
     case ExpressionClass::BOUND_FUNCTION:
       return TryCreateFunctionExecutor(
-        expression.Cast<BoundFunctionExpression>(), inside_selectivity_optional,
-        reorder);
+        downCast<BoundFunctionExpression>(expression),
+        inside_selectivity_optional, reorder);
     case ExpressionClass::BOUND_OPERATOR: {
-      auto& op = expression.Cast<BoundOperatorExpression>();
+      auto& op = downCast<BoundOperatorExpression>(expression);
       if (op.GetExpressionType() == ExpressionType::COMPARE_IN) {
         return TryCreateInExecutor(op);
       }
@@ -1647,7 +1649,7 @@ static std::unique_ptr<ExpressionFilterExecutor> TryCreateFastExecutor(
           expression.GetExpressionType() != ExpressionType::CONJUNCTION_OR) {
         return nullptr;
       }
-      auto& conjunction = expression.Cast<BoundConjunctionExpression>();
+      auto& conjunction = downCast<BoundConjunctionExpression>(expression);
       struct FilterCost {
         std::unique_ptr<ExpressionFilterExecutor> executor;
         idx_t cost;

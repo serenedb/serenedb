@@ -15,6 +15,7 @@
 #include "iresearch/function/window/window_tree_states.hpp"
 #include "iresearch/parallel/shared_steps.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -189,7 +190,7 @@ void WindowSegmentTree::Finalize(ExecutionContext& context,
                                  OperatorSinkInput& sink) {
   WindowAggregator::Finalize(context, collection, stats, sink);
 
-  auto& gasink = sink.global_state.Cast<WindowSegmentTreeGlobalState>();
+  auto& gasink = downCast<WindowSegmentTreeGlobalState>(sink.global_state);
   ++gasink.finalized;
 }
 
@@ -405,7 +406,7 @@ void WindowSegmentTreeLocalState::Finalize(ExecutionContext& context,
   WindowAggregatorLocalState::Finalize(context, gastate, collection);
 
   // Single part for constructing the tree
-  auto& gstate = gastate.Cast<WindowSegmentTreeGlobalState>();
+  auto& gstate = downCast<WindowSegmentTreeGlobalState>(gastate);
   auto cursor =
     std::make_unique<WindowCursor>(*collection, gastate.aggregator.child_idx);
   const auto leaf_count = collection->size();
@@ -476,8 +477,9 @@ void WindowSegmentTree::Evaluate(ExecutionContext& context,
                                  const DataChunk& bounds, Vector& result,
                                  idx_t count, idx_t row_idx,
                                  OperatorSinkInput& sink) const {
-  const auto& gtstate = sink.global_state.Cast<WindowSegmentTreeGlobalState>();
-  auto& ltstate = sink.local_state.Cast<WindowSegmentTreeLocalState>();
+  const auto& gtstate =
+    downCast<WindowSegmentTreeGlobalState>(sink.global_state);
+  auto& ltstate = downCast<WindowSegmentTreeLocalState>(sink.local_state);
   ltstate.Evaluate(context, gtstate, bounds, result, count, row_idx);
 }
 

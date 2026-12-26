@@ -22,6 +22,7 @@
 #include "iresearch/common/sorting/partitioned_sort.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/system_compiler.hpp"
 
 namespace duckdb {
@@ -113,7 +114,7 @@ void SortStrategy::AddSortColumns(std::vector<BoundOrderByNode>& orders) {
   for (auto& order : orders) {
     if (order.expression->GetExpressionClass() == ExpressionClass::BOUND_REF) {
       sort_ids.push_back(
-        order.expression->Cast<BoundReferenceExpression>().Index());
+        downCast<BoundReferenceExpression>(*order.expression).Index());
       continue;
     }
     const auto type = order.expression->GetReturnType();

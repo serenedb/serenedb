@@ -21,6 +21,7 @@
 #include "iresearch/core_functions/aggregate/distributive_functions.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -42,7 +43,7 @@ struct StringAggBindData : public FunctionData {
     return std::make_unique<StringAggBindData>(sep);
   }
   bool Equals(const FunctionData& other_p) const override {
-    auto& other = other_p.Cast<StringAggBindData>();
+    auto& other = downCast<StringAggBindData>(other_p);
     return sep == other.sep;
   }
 };
@@ -109,7 +110,7 @@ struct StringAggFunction {
   static inline void PerformOperation(StringAggState& state,
                                       ArenaAllocator& allocator, string_t str,
                                       optional_ptr<FunctionData> data_p) {
-    auto& data = data_p->Cast<StringAggBindData>();
+    auto& data = downCast<StringAggBindData>(*data_p);
     PerformOperation(state, allocator, str.GetData(), data.sep.c_str(),
                      str.GetSize(), data.sep.size());
   }
@@ -125,7 +126,8 @@ struct StringAggFunction {
     }
     auto& state = **ConstantVector::GetData<StringAggState*>(states);
     const auto texts = inputs[0].Values<string_t>();
-    const std::string_view sep = input.bind_data->Cast<StringAggBindData>().sep;
+    const std::string_view sep =
+      downCast<StringAggBindData>(*input.bind_data).sep;
     idx_t size = state.value.GetSize();
     for (idx_t i = 0; i < count && state.alloc_size == 0; ++i) {
       size += texts[i].IsValid()
@@ -176,7 +178,8 @@ struct StringAggFunction {
     }
     const auto sources = source.Values<const StringAggState*>();
     const auto targets = target.Values<StringAggState*>();
-    const std::string_view sep = input.bind_data->Cast<StringAggBindData>().sep;
+    const std::string_view sep =
+      downCast<StringAggBindData>(*input.bind_data).sep;
     for (idx_t begin = 0, end = 0; begin < count; begin = end) {
       auto& into = *targets[begin].GetValueUnsafe();
       idx_t size = into.value.GetSize();
@@ -224,7 +227,7 @@ std::unique_ptr<FunctionData> StringAggBind(BindAggregateFunctionInput& input) {
 void StringAggSerialize(Serializer& serializer,
                         const optional_ptr<FunctionData> bind_data_p,
                         const BoundAggregateFunction& function) {
-  auto bind_data = bind_data_p->Cast<StringAggBindData>();
+  auto bind_data = downCast<StringAggBindData>(*bind_data_p);
   serializer.WriteProperty(100, "separator", bind_data.sep);
 }
 
@@ -245,7 +248,7 @@ AggregateStateLayout StringAggStateType(AggregateLayoutInput& input) {
   if (function.GetArguments().size() == 2) {
     // record the value of the separator if explicitly provided
     layout.constant_parameters.emplace(
-      1, Value(input.bind_data->Cast<StringAggBindData>().sep));
+      1, Value(downCast<StringAggBindData>(*input.bind_data).sep));
   }
   return layout;
 }

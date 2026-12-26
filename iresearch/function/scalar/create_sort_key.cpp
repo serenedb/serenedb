@@ -31,6 +31,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -40,7 +41,7 @@ struct SortKeyBindData : public FunctionData {
   bool all_constant = false;
 
   bool Equals(const FunctionData& other_p) const override {
-    auto& other = other_p.Cast<SortKeyBindData>();
+    auto& other = downCast<SortKeyBindData>(other_p);
     return modifiers == other.modifiers && all_constant == other.all_constant;
   }
   std::unique_ptr<FunctionData> Copy() const override {
@@ -1269,9 +1270,8 @@ void CreateSortKeyHelpers::CopyValidity(const Vector& input, idx_t count,
 
 static void CreateSortKeyFunction(DataChunk& args, ExpressionState& state,
                                   Vector& result) {
-  auto& bind_data = state.expr.Cast<BoundFunctionExpression>()
-                      .BindInfo()
-                      ->Cast<SortKeyBindData>();
+  auto& bind_data = downCast<SortKeyBindData>(
+    *downCast<BoundFunctionExpression>(state.expr).BindInfo());
 
   // prepare the sort key data
   std::vector<std::unique_ptr<SortKeyVectorData>> sort_key_data;

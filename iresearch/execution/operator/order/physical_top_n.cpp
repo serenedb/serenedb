@@ -22,6 +22,7 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/execution/top_n_rows.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -90,7 +91,7 @@ class TopNLocalSinkState : public LocalSinkState {
 std::unique_ptr<LocalSinkState> PhysicalTopN::GetLocalSinkState(
   ExecutionContext& context) const {
   return std::make_unique<TopNLocalSinkState>(
-    context.client, *this, sink_state->Cast<TopNGlobalSinkState>());
+    context.client, *this, downCast<TopNGlobalSinkState>(*sink_state));
 }
 
 std::unique_ptr<GlobalSinkState> PhysicalTopN::GetGlobalSinkState(
@@ -103,8 +104,8 @@ std::unique_ptr<GlobalSinkState> PhysicalTopN::GetGlobalSinkState(
 //===--------------------------------------------------------------------===//
 SinkResultType PhysicalTopN::Sink(ExecutionContext&, DataChunk& chunk,
                                   OperatorSinkInput& input) const {
-  auto& gstate = input.global_state.Cast<TopNGlobalSinkState>();
-  auto& lstate = input.local_state.Cast<TopNLocalSinkState>();
+  auto& gstate = downCast<TopNGlobalSinkState>(input.global_state);
+  auto& lstate = downCast<TopNLocalSinkState>(input.local_state);
   if (!lstate.top) {
     return SinkResultType::NEED_MORE_INPUT;
   }
@@ -122,8 +123,8 @@ SinkResultType PhysicalTopN::Sink(ExecutionContext&, DataChunk& chunk,
 //===--------------------------------------------------------------------===//
 SinkCombineResultType PhysicalTopN::Combine(
   ExecutionContext&, OperatorSinkCombineInput& input) const {
-  auto& gstate = input.global_state.Cast<TopNGlobalSinkState>();
-  auto& lstate = input.local_state.Cast<TopNLocalSinkState>();
+  auto& gstate = downCast<TopNGlobalSinkState>(input.global_state);
+  auto& lstate = downCast<TopNLocalSinkState>(input.local_state);
   if (lstate.top) {
     gstate.merge.Add(std::move(lstate.top));
   }
@@ -135,7 +136,7 @@ SinkCombineResultType PhysicalTopN::Combine(
 //===--------------------------------------------------------------------===//
 SinkFinalizeType PhysicalTopN::Finalize(
   Pipeline&, Event&, ClientContext&, OperatorSinkFinalizeInput& input) const {
-  auto& gstate = input.global_state.Cast<TopNGlobalSinkState>();
+  auto& gstate = downCast<TopNGlobalSinkState>(input.global_state);
   gstate.top = gstate.merge.Take();
   if (gstate.top) {
     gstate.order = gstate.top->Sort();
@@ -163,8 +164,8 @@ ProgressData PhysicalTopN::GetProgress(ClientContext&,
 
 SourceResultType PhysicalTopN::GetDataInternal(
   ExecutionContext&, DataChunk& chunk, OperatorSourceInput& input) const {
-  auto& sink = sink_state->Cast<TopNGlobalSinkState>();
-  auto& gstate = input.global_state.Cast<TopNGlobalSourceState>();
+  auto& sink = downCast<TopNGlobalSinkState>(*sink_state);
+  auto& gstate = downCast<TopNGlobalSourceState>(input.global_state);
   if (gstate.finished || sink.order.size() <= offset) {
     return SourceResultType::FINISHED;
   }

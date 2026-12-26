@@ -21,6 +21,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -71,10 +72,10 @@ std::unique_ptr<Expression> MoveConstantsRule::Apply(
   LogicalOperator& op,
   std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
   bool is_root) {
-  auto& comparison = bindings[0].get().Cast<BoundFunctionExpression>();
-  auto& outer_constant = bindings[1].get().Cast<BoundConstantExpression>();
-  auto& arithmetic = bindings[2].get().Cast<BoundFunctionExpression>();
-  auto& inner_constant = bindings[3].get().Cast<BoundConstantExpression>();
+  auto& comparison = downCast<BoundFunctionExpression>(bindings[0].get());
+  auto& outer_constant = downCast<BoundConstantExpression>(bindings[1].get());
+  auto& arithmetic = downCast<BoundFunctionExpression>(bindings[2].get());
+  auto& inner_constant = downCast<BoundConstantExpression>(bindings[3].get());
   D_ASSERT(arithmetic.GetReturnType().IsIntegral());
   D_ASSERT(arithmetic.GetChildren()[0]->GetReturnType().IsIntegral());
   if (inner_constant.GetValue().IsNull() ||
@@ -304,9 +305,9 @@ std::unique_ptr<Expression> MoveUnaryMinusRule::Apply(
   LogicalOperator& op,
   std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
   bool is_root) {
-  auto& comparison = bindings[0].get().Cast<BoundFunctionExpression>();
-  auto& outer_constant = bindings[1].get().Cast<BoundConstantExpression>();
-  auto& negation = bindings[2].get().Cast<BoundFunctionExpression>();
+  auto& comparison = downCast<BoundFunctionExpression>(bindings[0].get());
+  auto& outer_constant = downCast<BoundConstantExpression>(bindings[1].get());
+  auto& negation = downCast<BoundFunctionExpression>(bindings[2].get());
 
   // Unsigned values cannot be negated
   if (negation.GetReturnType().IsUnsigned()) {

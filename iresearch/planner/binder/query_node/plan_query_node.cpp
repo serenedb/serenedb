@@ -15,6 +15,7 @@
 #include "iresearch/planner/operator/logical_distinct.hpp"
 #include "iresearch/planner/operator/logical_limit.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -24,7 +25,7 @@ std::unique_ptr<LogicalOperator> Binder::VisitQueryNode(
   for (auto& mod : node.modifiers) {
     switch (mod->type) {
       case ResultModifierType::DISTINCT_MODIFIER: {
-        auto& bound = mod->Cast<BoundDistinctModifier>();
+        auto& bound = downCast<BoundDistinctModifier>(*mod);
         if (bound.target_distincts.empty()) {
           break;
         }
@@ -35,9 +36,9 @@ std::unique_ptr<LogicalOperator> Binder::VisitQueryNode(
         break;
       }
       case ResultModifierType::ORDER_MODIFIER: {
-        auto& bound = mod->Cast<BoundOrderModifier>();
+        auto& bound = downCast<BoundOrderModifier>(*mod);
         if (root->type == LogicalOperatorType::LOGICAL_DISTINCT) {
-          auto& distinct = root->Cast<LogicalDistinct>();
+          auto& distinct = downCast<LogicalDistinct>(*root);
           if (distinct.distinct_type == DistinctType::DISTINCT_ON) {
             auto order_by = std::make_unique<BoundOrderModifier>();
             for (auto& order_node : bound.orders) {
@@ -52,7 +53,7 @@ std::unique_ptr<LogicalOperator> Binder::VisitQueryNode(
         break;
       }
       case ResultModifierType::LIMIT_MODIFIER: {
-        auto& bound = mod->Cast<BoundLimitModifier>();
+        auto& bound = downCast<BoundLimitModifier>(*mod);
         auto limit = std::make_unique<LogicalLimit>(
           std::move(bound.limit_val), std::move(bound.offset_val));
         limit->AddChild(std::move(root));

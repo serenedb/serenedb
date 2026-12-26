@@ -19,6 +19,7 @@
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/planner/expression/bound_case_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -49,7 +50,7 @@ void ExpressionExecutor::Execute(const BoundCaseExpression& expr,
                                  ExpressionState* state_p,
                                  const SelectionVector* sel, idx_t count,
                                  Vector& result) {
-  auto& state = state_p->Cast<CaseExpressionState>();
+  auto& state = downCast<CaseExpressionState>(*state_p);
 
   state.intermediate_chunk.Reset();
 

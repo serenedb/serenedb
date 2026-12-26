@@ -32,6 +32,7 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/free_memory.hpp"
 #include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -417,14 +418,15 @@ void WindowDistinctAggregator::Sink(ExecutionContext& context,
     // To handle FILTER clauses we make the missing elements
     // point to themselves so they won't be counted.
     auto& prev_idcs =
-      sink.global_state.Cast<WindowDistinctAggregatorGlobalState>()
+      downCast<WindowDistinctAggregatorGlobalState>(sink.global_state)
         .zipped_tree.LowestLevel();
     for (auto i = input_idx; i < input_idx + coll_chunk.size(); ++i) {
       prev_idcs[i] = {i + 1, i};
     }
   }
 
-  auto& ldstate = sink.local_state.Cast<WindowDistinctAggregatorLocalState>();
+  auto& ldstate =
+    downCast<WindowDistinctAggregatorLocalState>(sink.local_state);
   ldstate.Sink(context, coll_chunk, input_idx, filter_sel, filtered,
                sink.interrupt_state);
 }
@@ -480,8 +482,10 @@ void WindowDistinctAggregator::Finalize(ExecutionContext& context,
                                         CollectionPtr collection,
                                         const FrameStats& stats,
                                         OperatorSinkInput& sink) {
-  auto& gdsink = sink.global_state.Cast<WindowDistinctAggregatorGlobalState>();
-  auto& ldstate = sink.local_state.Cast<WindowDistinctAggregatorLocalState>();
+  auto& gdsink =
+    downCast<WindowDistinctAggregatorGlobalState>(sink.global_state);
+  auto& ldstate =
+    downCast<WindowDistinctAggregatorLocalState>(sink.local_state);
   ldstate.Finalize(context, gdsink, collection);
 
   // These are a parallel implementations,
@@ -794,7 +798,7 @@ void WindowDistinctAggregatorLocalState::Evaluate(
 
 std::unique_ptr<LocalSinkState> WindowDistinctAggregator::GetLocalState(
   ExecutionContext& context, const GlobalSinkState& gstate) const {
-  auto& gdstate = gstate.Cast<const WindowDistinctAggregatorGlobalState>();
+  auto& gdstate = downCast<const WindowDistinctAggregatorGlobalState>(gstate);
   return std::make_unique<WindowDistinctAggregatorLocalState>(context, gdstate);
 }
 
@@ -803,8 +807,9 @@ void WindowDistinctAggregator::Evaluate(ExecutionContext& context,
                                         idx_t count, idx_t row_idx,
                                         OperatorSinkInput& sink) const {
   const auto& gdstate =
-    sink.global_state.Cast<WindowDistinctAggregatorGlobalState>();
-  auto& ldstate = sink.local_state.Cast<WindowDistinctAggregatorLocalState>();
+    downCast<WindowDistinctAggregatorGlobalState>(sink.global_state);
+  auto& ldstate =
+    downCast<WindowDistinctAggregatorLocalState>(sink.local_state);
   if (counts_links) {
     ldstate.CountLinks(bounds, result, count);
     return;

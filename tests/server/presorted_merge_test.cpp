@@ -29,6 +29,7 @@
 #include <iresearch/duckdb.hpp>
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/table_function.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <limits>
 #include <random>
 #include <string>
@@ -185,7 +186,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> RowsInInit(
 
 void RowsInScan(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
                 duckdb::DataChunk& output) {
-  auto& state = input.global_state->Cast<RowsInState>();
+  auto& state = irs::utils::downCast<RowsInState>(*input.global_state);
   const auto keys = gLoaded.keys.size();
   idx_t count = 0;
   while (count != STANDARD_VECTOR_SIZE &&

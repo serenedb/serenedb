@@ -34,6 +34,7 @@
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/table_filter_state.hpp"
 #include "iresearch/storage/caching_mode.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
@@ -388,7 +389,7 @@ std::unique_ptr<FunctionData> ReadFileBind(
 
 std::unique_ptr<GlobalTableFunctionState> ReadFileInitGlobal(
   ClientContext&, TableFunctionInitInput& input) {
-  auto& bind = input.bind_data->Cast<ReadFileBindData>();
+  auto& bind = downCast<ReadFileBindData>(*input.bind_data);
   auto& file_input = TableFunctionFileInitInput::Get(input);
   auto result = std::make_unique<ReadFileGlobalState>(
     file_input.file ? *file_input.file : bind.file, bind.content_type,
@@ -420,7 +421,7 @@ std::unique_ptr<LocalTableFunctionState> ReadFileInitLocal(
 }
 
 void ReadFileReopen(ClientContext&, TableFunctionInput& input) {
-  auto& state = input.global_state->Cast<ReadFileGlobalState>();
+  auto& state = downCast<ReadFileGlobalState>(*input.global_state);
   state.remote = FileSystem::IsRemoteFile(state.file.path);
   state.opened = OpenedFile();
   state.claimed.store(false, std::memory_order_relaxed);
@@ -428,12 +429,12 @@ void ReadFileReopen(ClientContext&, TableFunctionInput& input) {
 }
 
 bool ReadFileClaim(ClientContext&, TableFunctionInput& input) {
-  return !input.global_state->Cast<ReadFileGlobalState>().claimed.exchange(
-    true, std::memory_order_relaxed);
+  return !downCast<ReadFileGlobalState>(*input.global_state)
+            .claimed.exchange(true, std::memory_order_relaxed);
 }
 
 bool ReadFileReadsAhead(optional_ptr<const FunctionData> bind_data) {
-  return bind_data && bind_data->Cast<ReadFileBindData>().remote;
+  return bind_data && downCast<ReadFileBindData>(*bind_data).remote;
 }
 
 bool OpenAhead(ClientContext& context, ReadFileGlobalState& state) {
@@ -443,11 +444,11 @@ bool OpenAhead(ClientContext& context, ReadFileGlobalState& state) {
 
 void ReadFilePrepareReadAhead(ClientContext& context,
                               TableFunctionInput& input) {
-  OpenAhead(context, input.global_state->Cast<ReadFileGlobalState>());
+  OpenAhead(context, downCast<ReadFileGlobalState>(*input.global_state));
 }
 
 idx_t ReadFileHeldBytes(ClientContext& context, TableFunctionInput& input) {
-  auto& state = input.global_state->Cast<ReadFileGlobalState>();
+  auto& state = downCast<ReadFileGlobalState>(*input.global_state);
   return OpenAhead(context, state) && state.reads_content
            ? state.opened.handle->GetFileSize()
            : 0;
@@ -455,7 +456,7 @@ idx_t ReadFileHeldBytes(ClientContext& context, TableFunctionInput& input) {
 
 AsyncResult ReadFileScheduleIO(ClientContext& context,
                                TableFunctionInput& input) {
-  auto& state = input.global_state->Cast<ReadFileGlobalState>();
+  auto& state = downCast<ReadFileGlobalState>(*input.global_state);
   if (!state.remote || !OpenAhead(context, state) || !state.reads_content) {
     return SourceResultType::HAVE_MORE_OUTPUT;
   }
@@ -486,11 +487,11 @@ AsyncResult ReadFileScheduleIO(ClientContext& context,
 
 void ReadFileScan(ClientContext& context, TableFunctionInput& input,
                   DataChunk& output) {
-  auto& state = input.global_state->Cast<ReadFileGlobalState>();
+  auto& state = downCast<ReadFileGlobalState>(*input.global_state);
   if (state.done.load(std::memory_order_relaxed)) {
     return;
   }
-  auto& local = input.local_state->Cast<ReadFileLocalState>();
+  auto& local = downCast<ReadFileLocalState>(*input.local_state);
   EmitRow(context, state, state.opened, local.filters, local.content, output);
   state.done.store(true, std::memory_order_relaxed);
 }
@@ -501,12 +502,12 @@ void ReadFileLookup(ClientContext& context, TableFunctionInput& input,
   if (row == input.pk_lookups.end()) {
     return;
   }
-  auto& state = input.global_state->Cast<ReadFileGlobalState>();
+  auto& state = downCast<ReadFileGlobalState>(*input.global_state);
   OpenedFile opened;
   AllocatedData content;
   if (!EmitRow(context, state, opened,
-               input.local_state->Cast<ReadFileLocalState>().filters, content,
-               output)) {
+               downCast<ReadFileLocalState>(*input.local_state).filters,
+               content, output)) {
     return;
   }
   input.pk_survivors[0] = NumericCast<idx_t>(row - input.pk_lookups.begin());
@@ -546,7 +547,7 @@ std::unique_ptr<NodeStatistics> ReadFileCardinality(ClientContext&,
 
 double ReadFileProgress(ClientContext&, const FunctionData*,
                         const GlobalTableFunctionState* state) {
-  return state && state->Cast<ReadFileGlobalState>().done.load(
+  return state && downCast<ReadFileGlobalState>(*state).done.load(
                     std::memory_order_relaxed)
            ? 100.0
            : 0.0;

@@ -36,6 +36,7 @@
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -65,7 +66,7 @@ UngroupedAggregateState::UngroupedAggregateState(
     auto& aggregate = aggregate_expressions[i];
     D_ASSERT(aggregate->GetExpressionClass() ==
              ExpressionClass::BOUND_AGGREGATE);
-    auto& aggr = aggregate->Cast<BoundAggregateExpression>();
+    auto& aggr = downCast<BoundAggregateExpression>(*aggregate);
     AggregateStateInput state_input(aggr.Function(), aggr.BindInfo().get());
     auto state = std::make_unique_for_overwrite<data_t[]>(
       aggr.Function().GetStateSizeCallback()(state_input));
@@ -268,7 +269,7 @@ UngroupedAggregateExecuteState::UngroupedAggregateExecuteState(
   for (auto& aggregate : aggregates) {
     D_ASSERT(aggregate->GetExpressionClass() ==
              ExpressionClass::BOUND_AGGREGATE);
-    auto& aggr = aggregate->Cast<BoundAggregateExpression>();
+    auto& aggr = downCast<BoundAggregateExpression>(*aggregate);
     // initialize the payload chunk
     for (auto& child : aggr.GetChildren()) {
       if (child->GetExpressionClass() != ExpressionClass::BOUND_REF) {
@@ -300,7 +301,7 @@ void UngroupedAggregateExecuteState::Sink(LocalUngroupedAggregateState& state,
   idx_t next_payload_idx = 0;
 
   for (idx_t aggr_idx = 0; aggr_idx < aggregates.size(); aggr_idx++) {
-    auto& aggregate = aggregates[aggr_idx]->Cast<BoundAggregateExpression>();
+    auto& aggregate = downCast<BoundAggregateExpression>(*aggregates[aggr_idx]);
 
     payload_idx = next_payload_idx;
     next_payload_idx = payload_idx + aggregate.GetChildren().size();
@@ -353,14 +354,14 @@ class UngroupedAggregateLocalSinkState : public LocalSinkState {
     : op(op),
       state(std::make_unique<LocalUngroupedAggregateState>(gstate_p.state)),
       execute_state(context.client, op.aggregates, child_types) {
-    auto& gstate = gstate_p.Cast<UngroupedAggregateGlobalSinkState>();
+    auto& gstate = downCast<UngroupedAggregateGlobalSinkState>(gstate_p);
     InitializeDistinctAggregates(op, gstate, context);
   }
 
   bool SupportsReuse() const override { return true; }
 
   void Reset(ExecutionContext& context, GlobalSinkState& gstate_p) override {
-    auto& gstate = gstate_p.Cast<UngroupedAggregateGlobalSinkState>();
+    auto& gstate = downCast<UngroupedAggregateGlobalSinkState>(gstate_p);
     state = std::make_unique<LocalUngroupedAggregateState>(gstate.state);
     execute_state.Reset();
     radix_states.clear();
@@ -420,7 +421,7 @@ std::unique_ptr<GlobalSinkState> PhysicalUngroupedAggregate::GetGlobalSinkState(
 std::unique_ptr<LocalSinkState> PhysicalUngroupedAggregate::GetLocalSinkState(
   ExecutionContext& context) const {
   D_ASSERT(sink_state);
-  auto& gstate = sink_state->Cast<UngroupedAggregateGlobalSinkState>();
+  auto& gstate = downCast<UngroupedAggregateGlobalSinkState>(*sink_state);
   return std::make_unique<UngroupedAggregateLocalSinkState>(
     *this, children[0].get().GetTypes(), gstate, context);
 }
@@ -428,9 +429,9 @@ std::unique_ptr<LocalSinkState> PhysicalUngroupedAggregate::GetLocalSinkState(
 void PhysicalUngroupedAggregate::SinkDistinct(ExecutionContext& context,
                                               DataChunk& chunk,
                                               OperatorSinkInput& input) const {
-  auto& sink = input.local_state.Cast<UngroupedAggregateLocalSinkState>();
+  auto& sink = downCast<UngroupedAggregateLocalSinkState>(input.local_state);
   auto& global_sink =
-    input.global_state.Cast<UngroupedAggregateGlobalSinkState>();
+    downCast<UngroupedAggregateGlobalSinkState>(input.global_state);
   D_ASSERT(distinct_data);
   auto& distinct_state = *global_sink.distinct_state;
   auto& distinct_info = *distinct_collection_info;
@@ -441,7 +442,7 @@ void PhysicalUngroupedAggregate::SinkDistinct(ExecutionContext& context,
   auto& distinct_filter = distinct_info.Indices();
 
   for (auto& idx : distinct_indices) {
-    auto& aggregate = aggregates[idx]->Cast<BoundAggregateExpression>();
+    auto& aggregate = downCast<BoundAggregateExpression>(*aggregates[idx]);
 
     idx_t table_idx = distinct_info.table_map[idx];
     if (!distinct_data->radix_tables[table_idx]) {
@@ -475,7 +476,7 @@ void PhysicalUngroupedAggregate::SinkDistinct(ExecutionContext& context,
 
 SinkResultType PhysicalUngroupedAggregate::Sink(
   ExecutionContext& context, DataChunk& chunk, OperatorSinkInput& input) const {
-  auto& sink = input.local_state.Cast<UngroupedAggregateLocalSinkState>();
+  auto& sink = downCast<UngroupedAggregateLocalSinkState>(input.local_state);
 
   // perform the aggregation inside the local state
   sink.execute_state.Reset();
@@ -523,8 +524,9 @@ void LocalUngroupedAggregateState::Sink(DataChunk& payload_chunk,
 //===--------------------------------------------------------------------===//
 void PhysicalUngroupedAggregate::CombineDistinct(
   ExecutionContext& context, OperatorSinkCombineInput& input) const {
-  auto& gstate = input.global_state.Cast<UngroupedAggregateGlobalSinkState>();
-  auto& lstate = input.local_state.Cast<UngroupedAggregateLocalSinkState>();
+  auto& gstate =
+    downCast<UngroupedAggregateGlobalSinkState>(input.global_state);
+  auto& lstate = downCast<UngroupedAggregateLocalSinkState>(input.local_state);
 
   if (!distinct_data) {
     return;
@@ -543,8 +545,9 @@ void PhysicalUngroupedAggregate::CombineDistinct(
 
 SinkCombineResultType PhysicalUngroupedAggregate::Combine(
   ExecutionContext& context, OperatorSinkCombineInput& input) const {
-  auto& gstate = input.global_state.Cast<UngroupedAggregateGlobalSinkState>();
-  auto& lstate = input.local_state.Cast<UngroupedAggregateLocalSinkState>();
+  auto& gstate =
+    downCast<UngroupedAggregateGlobalSinkState>(input.global_state);
+  auto& lstate = downCast<UngroupedAggregateLocalSinkState>(input.local_state);
   D_ASSERT(!gstate.finished);
 
   // finalize: combine the local state into the global state
@@ -701,7 +704,8 @@ UngroupedDistinctAggregateFinalizeTask::AggregateDistinct() {
   ThreadContext thread_context(executor.context);
   ExecutionContext execution_context(executor.context, thread_context, nullptr);
 
-  auto& finalize_event = event->Cast<UngroupedDistinctAggregateFinalizeEvent>();
+  auto& finalize_event =
+    downCast<UngroupedDistinctAggregateFinalizeEvent>(*event);
 
   // Now loop through the distinct aggregates, scanning the distinct HTs
 
@@ -745,10 +749,10 @@ UngroupedDistinctAggregateFinalizeTask::AggregateDistinct() {
       distinct_data.grouped_aggregate_data[table_idx]->group_types);
     payload_chunk.SetChildCardinality(0);
 
-    const idx_t payload_cnt = aggregates[agg_idx]
-                                ->Cast<BoundAggregateExpression>()
-                                .GetChildren()
-                                .size();
+    const idx_t payload_cnt =
+      downCast<BoundAggregateExpression>(*aggregates[agg_idx])
+        .GetChildren()
+        .size();
 
     while (true) {
       output_chunk.Reset();
@@ -786,7 +790,7 @@ UngroupedDistinctAggregateFinalizeTask::AggregateDistinct() {
 SinkFinalizeType PhysicalUngroupedAggregate::FinalizeDistinct(
   Pipeline& pipeline, Event& event, ClientContext& context,
   GlobalSinkState& gstate_p) const {
-  auto& gstate = gstate_p.Cast<UngroupedAggregateGlobalSinkState>();
+  auto& gstate = downCast<UngroupedAggregateGlobalSinkState>(gstate_p);
   D_ASSERT(distinct_data);
   auto& distinct_state = *gstate.distinct_state;
 
@@ -805,7 +809,8 @@ SinkFinalizeType PhysicalUngroupedAggregate::FinalizeDistinct(
 SinkFinalizeType PhysicalUngroupedAggregate::Finalize(
   Pipeline& pipeline, Event& event, ClientContext& context,
   OperatorSinkFinalizeInput& input) const {
-  auto& gstate = input.global_state.Cast<UngroupedAggregateGlobalSinkState>();
+  auto& gstate =
+    downCast<UngroupedAggregateGlobalSinkState>(input.global_state);
 
   if (distinct_data) {
     return FinalizeDistinct(pipeline, event, context, input.global_state);
@@ -831,7 +836,7 @@ PhysicalUngroupedAggregate::GetGlobalSourceState(ClientContext& context) const {
 
 ProgressData PhysicalUngroupedAggregate::GetProgress(
   ClientContext& context, GlobalSourceState& gstate) const {
-  auto& state = gstate.Cast<UngroupedAggregateGlobalSourceState>();
+  auto& state = downCast<UngroupedAggregateGlobalSourceState>(gstate);
   return ProgressData{state.finished ? 1.0 : 0.0, 1.0, false};
 }
 
@@ -843,7 +848,7 @@ void VerifyNullHandling(
     return;
   }
   for (idx_t aggr_idx = 0; aggr_idx < aggregates.size(); aggr_idx++) {
-    auto& aggr = aggregates[aggr_idx]->Cast<BoundAggregateExpression>();
+    auto& aggr = downCast<BoundAggregateExpression>(*aggregates[aggr_idx]);
     if (state.counts[aggr_idx] == 0 &&
         aggr.Function().GetNullHandling() ==
           FunctionNullHandling::DEFAULT_NULL_HANDLING) {
@@ -884,13 +889,13 @@ void GlobalUngroupedAggregateState::Finalize(DataChunk& result,
 SourceResultType PhysicalUngroupedAggregate::GetDataInternal(
   ExecutionContext& context, DataChunk& chunk,
   OperatorSourceInput& input) const {
-  auto& gstate = sink_state->Cast<UngroupedAggregateGlobalSinkState>();
+  auto& gstate = downCast<UngroupedAggregateGlobalSinkState>(*sink_state);
   D_ASSERT(gstate.finished);
 
   // initialize the result chunk with the aggregate values
   gstate.state.Finalize(chunk);
   VerifyNullHandling(chunk, gstate.state.state, aggregates);
-  input.global_state.Cast<UngroupedAggregateGlobalSourceState>().finished =
+  downCast<UngroupedAggregateGlobalSourceState>(input.global_state).finished =
     true;
 
   return SourceResultType::FINISHED;

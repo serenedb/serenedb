@@ -816,7 +816,7 @@ void BuildRowGroupChecks(const ScanGlobalState& g,
     }
     checks.columns.push_back({
       .reader = reader,
-      .filter = &spec.filter->Cast<duckdb::ExpressionFilter>(),
+      .filter = &irs::utils::downCast<duckdb::ExpressionFilter>(*spec.filter),
       .state = &states.State(context, *spec.filter),
       .window = {},
     });
@@ -832,7 +832,8 @@ void BuildMultiColumnChecks(const ScanGlobalState& g,
   }
   const auto& bind = g.Bind();
   for (const auto& filter : g.pushed_filters->GetMultiColumnFilters()) {
-    const auto& expression = filter->Cast<duckdb::ExpressionFilter>();
+    const auto& expression =
+      irs::utils::downCast<duckdb::ExpressionFilter>(*filter);
     MultiColumnCheck check{.filter = &expression};
     for (const auto projection : expression.column_indexes) {
       const auto proj = projection.GetIndex();

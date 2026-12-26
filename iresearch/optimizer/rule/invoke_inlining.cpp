@@ -34,6 +34,7 @@
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -66,7 +67,7 @@ bool IsConstructor(const Expression& expr) {
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return false;
   }
-  auto& function = expr.Cast<BoundFunctionExpression>();
+  auto& function = downCast<BoundFunctionExpression>(expr);
   auto& name = function.Function().GetName();
   return (name == "list_value" || name == "struct_pack") &&
          !function.GetChildren().empty();
@@ -76,12 +77,12 @@ bool IsInvokedConstructor(const Expression& expr) {
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return false;
   }
-  auto& function = expr.Cast<BoundFunctionExpression>();
+  auto& function = downCast<BoundFunctionExpression>(expr);
   if (function.Function().GetName() != InvokeFun::Name) {
     return false;
   }
   return IsConstructor(
-    *function.GetChildren()[0]->Cast<BoundLambdaExpression>().LambdaExpr());
+    *downCast<BoundLambdaExpression>(*function.GetChildren()[0]).LambdaExpr());
 }
 
 bool IsConstantExtract(const BoundFunctionExpression& function) {
@@ -94,24 +95,24 @@ bool IsConstantExtract(const BoundFunctionExpression& function) {
 
 void CountUses(const Expression& expr, std::vector<ColumnUse>& uses) {
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_REF) {
-    auto index = expr.Cast<BoundReferenceExpression>().Index();
+    auto index = downCast<BoundReferenceExpression>(expr).Index();
     D_ASSERT(index < uses.size());
     uses[index].references++;
     return;
   }
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
-    auto& function = expr.Cast<BoundFunctionExpression>();
+    auto& function = downCast<BoundFunctionExpression>(expr);
     auto& children = function.GetChildren();
     if (IsConstantExtract(function) &&
         children[0]->GetExpressionClass() == ExpressionClass::BOUND_REF) {
-      uses[children[0]->Cast<BoundReferenceExpression>().Index()].extracts++;
+      uses[downCast<BoundReferenceExpression>(*children[0]).Index()].extracts++;
     }
     if (function.Function().HasBindLambdaCallback() &&
         !function.Function().GetLazyArguments()) {
       for (idx_t i = 2; i < children.size(); i++) {
         if (children[i]->GetExpressionClass() == ExpressionClass::BOUND_REF) {
-          uses[children[i]->Cast<BoundReferenceExpression>().Index()].captured =
-            true;
+          uses[downCast<BoundReferenceExpression>(*children[i]).Index()]
+            .captured = true;
         }
       }
     }
@@ -122,7 +123,7 @@ void CountUses(const Expression& expr, std::vector<ColumnUse>& uses) {
 
 bool CapturesArgument(const BoundFunctionExpression& invoke) {
   auto& children = invoke.GetChildren();
-  auto& lambda = children[0]->Cast<BoundLambdaExpression>();
+  auto& lambda = downCast<BoundLambdaExpression>(*children[0]);
   const auto parameter_count = lambda.ParameterCount();
   std::vector<ColumnUse> uses(children.size() - 1);
   CountUses(*lambda.LambdaExpr(), uses);
@@ -161,12 +162,12 @@ std::unique_ptr<Expression> BindInvoke(
 
 std::unique_ptr<Expression> Inline(const BoundFunctionExpression& invoke) {
   auto& children = invoke.GetChildren();
-  auto& lambda = children[0]->Cast<BoundLambdaExpression>();
+  auto& lambda = downCast<BoundLambdaExpression>(*children[0]);
   const idx_t parameter_count = lambda.ParameterCount();
   auto result = lambda.LambdaExpr()->Copy();
   ExpressionIterator::VisitExpressionClassMutable(
     result, ExpressionClass::BOUND_REF, [&](std::unique_ptr<Expression>& ref) {
-      const auto column = ref->Cast<BoundReferenceExpression>().Index();
+      const auto column = downCast<BoundReferenceExpression>(*ref).Index();
       ref = children[column < parameter_count ? parameter_count - column
                                               : column + 1]
               ->Copy();
@@ -188,9 +189,9 @@ std::unique_ptr<Expression> InvokeInliningRule::Apply(
   LogicalOperator& op,
   std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
   bool is_root) {
-  auto& invoke = bindings[0].get().Cast<BoundFunctionExpression>();
+  auto& invoke = downCast<BoundFunctionExpression>(bindings[0].get());
   auto& children = invoke.GetChildrenMutable();
-  auto& lambda = children[0]->Cast<BoundLambdaExpression>();
+  auto& lambda = downCast<BoundLambdaExpression>(*children[0]);
   const idx_t parameter_count = lambda.ParameterCount();
   auto& body = *lambda.LambdaExpr();
   std::vector<ColumnUse> uses(children.size() - 1);
@@ -231,7 +232,7 @@ std::unique_ptr<Expression> InvokeInliningRule::Apply(
                IsConstructor(argument)) {
       actions[parameter] = ParameterAction::SPLIT;
       new_count +=
-        argument.Cast<BoundFunctionExpression>().GetChildren().size();
+        downCast<BoundFunctionExpression>(argument).GetChildren().size();
       changed = true;
     } else {
       new_count++;
@@ -258,9 +259,9 @@ std::unique_ptr<Expression> InvokeInliningRule::Apply(
           !IsInvokedConstructor(*children[parameter + 1])) {
         continue;
       }
-      auto& inner = children[parameter + 1]->Cast<BoundFunctionExpression>();
+      auto& inner = downCast<BoundFunctionExpression>(*children[parameter + 1]);
       auto& inner_children = inner.GetChildrenMutable();
-      auto& inner_lambda = inner_children[0]->Cast<BoundLambdaExpression>();
+      auto& inner_lambda = downCast<BoundLambdaExpression>(*inner_children[0]);
       const idx_t inner_parameter_count = inner_lambda.ParameterCount();
       const idx_t inner_columns = inner_children.size() - 1;
       std::vector<std::unique_ptr<Expression>> captures;
@@ -341,10 +342,10 @@ std::unique_ptr<Expression> InvokeInliningRule::Apply(
       case ParameterAction::SUBSTITUTE:
         break;
       case ParameterAction::SPLIT: {
-        auto elements = children[parameter + 1]
-                          ->Cast<BoundFunctionExpression>()
-                          .GetChildren()
-                          .size();
+        auto elements =
+          downCast<BoundFunctionExpression>(*children[parameter + 1])
+            .GetChildren()
+            .size();
         for (idx_t i = 0; i < elements; i++) {
           names.emplace_back(
             absl::StrCat(old_names[parameter].GetIdentifierName(), "_", i + 1));
@@ -358,7 +359,7 @@ std::unique_ptr<Expression> InvokeInliningRule::Apply(
   ExpressionIterator::VisitExpressionClassMutable(
     new_body, ExpressionClass::BOUND_REF,
     [&](std::unique_ptr<Expression>& ref_expr) {
-      auto& ref = ref_expr->Cast<BoundReferenceExpression>();
+      auto& ref = downCast<BoundReferenceExpression>(*ref_expr);
       const auto column = ref.Index();
       if (column >= parameter_count) {
         ref.IndexMutable() = extra_columns[column - parameter_count].GetIndex();
@@ -374,7 +375,7 @@ std::unique_ptr<Expression> InvokeInliningRule::Apply(
           ref_expr = argument.Copy();
           return;
         case ParameterAction::SPLIT: {
-          auto& constructor = argument.Cast<BoundFunctionExpression>();
+          auto& constructor = downCast<BoundFunctionExpression>(argument);
           auto& elements = constructor.GetChildren();
           std::vector<std::unique_ptr<Expression>> references;
           references.reserve(elements.size());
@@ -400,9 +401,9 @@ std::unique_ptr<Expression> InvokeInliningRule::Apply(
       case ParameterAction::SUBSTITUTE:
         break;
       case ParameterAction::SPLIT:
-        for (auto& element : children[parameter + 1]
-                               ->Cast<BoundFunctionExpression>()
-                               .GetChildrenMutable()) {
+        for (auto& element :
+             downCast<BoundFunctionExpression>(*children[parameter + 1])
+               .GetChildrenMutable()) {
           parameters.push_back(std::move(element));
         }
         break;
@@ -423,19 +424,19 @@ void InvokeInliningRule::InlinePredicate(
   std::unique_ptr<Expression>& predicate) {
   switch (predicate->GetExpressionClass()) {
     case ExpressionClass::BOUND_CONJUNCTION:
-      for (auto& child :
-           predicate->Cast<BoundConjunctionExpression>().GetChildrenMutable()) {
+      for (auto& child : downCast<BoundConjunctionExpression>(*predicate)
+                           .GetChildrenMutable()) {
         InlinePredicate(child);
       }
       break;
     case ExpressionClass::BOUND_OPERATOR:
       if (predicate->GetExpressionType() == ExpressionType::OPERATOR_NOT) {
-        InlinePredicate(
-          predicate->Cast<BoundOperatorExpression>().GetChildrenMutable()[0]);
+        InlinePredicate(downCast<BoundOperatorExpression>(*predicate)
+                          .GetChildrenMutable()[0]);
       }
       break;
     case ExpressionClass::BOUND_FUNCTION: {
-      auto& function = predicate->Cast<BoundFunctionExpression>();
+      auto& function = downCast<BoundFunctionExpression>(*predicate);
       auto& children = function.GetChildren();
       if (function.Function().GetName() == InvokeFun::Name &&
           absl::c_none_of(std::span{children}.subspan(1),

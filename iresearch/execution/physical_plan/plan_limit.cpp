@@ -26,6 +26,7 @@
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/operator/logical_limit.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -35,7 +36,7 @@ static optional_ptr<PhysicalTableScan> FindUnfilteredScan(
   if (child.type != PhysicalOperatorType::TABLE_SCAN) {
     return nullptr;
   }
-  auto& scan = child.Cast<PhysicalTableScan>();
+  auto& scan = downCast<PhysicalTableScan>(child);
   if (scan.table_filters && scan.table_filters->HasFilters()) {
     return nullptr;
   }
@@ -104,7 +105,7 @@ static void TrySetGroupLimit(ClientContext& context, PhysicalOperator& plan,
                              idx_t limit) {
   if (auto& child = PhysicalProjection::InputOf(plan);
       child.type == PhysicalOperatorType::PERFECT_HASH_GROUP_BY) {
-    child.Cast<PhysicalPerfectHashAggregate>().LimitGroups(limit);
+    downCast<PhysicalPerfectHashAggregate>(child).LimitGroups(limit);
     return;
   }
   auto aggregate = PhysicalHashAggregate::GetLimitable(plan);
@@ -133,7 +134,7 @@ static void TrySetGroupLimit(ClientContext& context, PhysicalOperator& plan,
 PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalLimit& op) {
   D_ASSERT(op.children.size() == 1);
   if (op.children[0]->type == LogicalOperatorType::LOGICAL_ORDER_BY) {
-    auto& order = op.children[0]->Cast<LogicalOrder>();
+    auto& order = downCast<LogicalOrder>(*op.children[0]);
     if (auto consumed =
           TryConsumeTopN(*order.children[0], order.orders.size(),
                          order.projection_map, op.limit_val, op.offset_val)) {

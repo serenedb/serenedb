@@ -15,6 +15,7 @@
 
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -56,7 +57,7 @@ bool AggregateObject::AnyDependsOnOrder(
   const std::vector<std::unique_ptr<Expression>>& aggregates) {
   return absl::c_any_of(
     aggregates, [](const std::unique_ptr<Expression>& expr) {
-      return expr->Cast<BoundAggregateExpression>()
+      return downCast<BoundAggregateExpression>(*expr)
                .Function()
                .GetOrderDependent() == AggregateOrderDependent::ORDER_DEPENDENT;
     });

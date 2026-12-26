@@ -42,6 +42,7 @@
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/numeric_stats.hpp"
 #include "iresearch/storage/statistics/string_stats.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -713,7 +714,7 @@ static CompileResult CompileChecker(const Expression& expr, bool use_context);
 
 static bool IsColumnRef(const Expression& expr) {
   return expr.GetExpressionClass() == ExpressionClass::BOUND_REF &&
-         expr.Cast<BoundReferenceExpression>().Index() == 0;
+         downCast<BoundReferenceExpression>(expr).Index() == 0;
 }
 
 static bool MayDeriveStats(const Expression& expr) {
@@ -726,7 +727,7 @@ static bool MayDeriveStats(const Expression& expr) {
       return true;
     case ExpressionClass::BOUND_OPERATOR:
       return expr.GetExpressionType() == ExpressionType::OPERATOR_COALESCE &&
-             !expr.Cast<BoundOperatorExpression>().GetChildren().empty();
+             !downCast<BoundOperatorExpression>(expr).GetChildren().empty();
     default:
       return false;
   }
@@ -747,10 +748,10 @@ static CompileResult CompileComparison(const BoundFunctionExpression& func) {
   optional_ptr<const BoundConstantExpression> constant_expr;
   if (right.GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
     input = &left;
-    constant_expr = &right.Cast<BoundConstantExpression>();
+    constant_expr = &downCast<BoundConstantExpression>(right);
   } else if (left.GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
     input = &right;
-    constant_expr = &left.Cast<BoundConstantExpression>();
+    constant_expr = &downCast<BoundConstantExpression>(left);
     comparison = FlipComparisonExpression(comparison);
   } else {
     if (MayDeriveStats(left) && MayDeriveStats(right)) {
@@ -800,8 +801,8 @@ static CompileResult CompileBetween(const BoundFunctionExpression& between) {
       upper.GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
-  auto& lower_value = lower.Cast<BoundConstantExpression>().GetValue();
-  auto& upper_value = upper.Cast<BoundConstantExpression>().GetValue();
+  auto& lower_value = downCast<BoundConstantExpression>(lower).GetValue();
+  auto& upper_value = downCast<BoundConstantExpression>(upper).GetValue();
   if (lower_value.IsNull() || upper_value.IsNull()) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
@@ -849,7 +850,7 @@ static CompileResult CompileIn(const BoundOperatorExpression& op) {
     if (child.GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
       return FilterPropagateResult::NO_PRUNING_POSSIBLE;
     }
-    auto& value = child.Cast<BoundConstantExpression>().GetValue();
+    auto& value = downCast<BoundConstantExpression>(child).GetValue();
     if (value.type() != input_type) {
       return FilterPropagateResult::NO_PRUNING_POSSIBLE;
     }
@@ -884,10 +885,12 @@ static CompileResult CompileNot(const BoundOperatorExpression& op,
   }
   auto& child = *op.GetChildren()[0];
   if (child.GetExpressionType() == ExpressionType::COMPARE_IN) {
-    auto& in_children = child.Cast<BoundOperatorExpression>().GetChildren();
+    auto& in_children = downCast<BoundOperatorExpression>(child).GetChildren();
     if (in_children.size() == 2 &&
         in_children[1]->GetExpressionType() == ExpressionType::VALUE_CONSTANT &&
-        in_children[1]->Cast<BoundConstantExpression>().GetValue().IsNull()) {
+        downCast<BoundConstantExpression>(*in_children[1])
+          .GetValue()
+          .IsNull()) {
       return FilterPropagateResult::FILTER_FALSE_OR_NULL;
     }
   }
@@ -956,21 +959,21 @@ static CompileResult CompilePruneCallback(const BoundFunctionExpression& func) {
     }
     return CompileOptionalFilter(
       func,
-      bind_info->Cast<OptionalFilterFunctionData>().child_filter_expr.get());
+      downCast<OptionalFilterFunctionData>(*bind_info).child_filter_expr.get());
   }
   if (callback == SelectivityOptionalFilterScalarFun::FilterPrune) {
     if (!bind_info) {
       return FilterPropagateResult::NO_PRUNING_POSSIBLE;
     }
     return CompileOptionalFilter(
-      func, bind_info->Cast<SelectivityOptionalFilterFunctionData>()
+      func, downCast<SelectivityOptionalFilterFunctionData>(*bind_info)
               .child_filter_expr.get());
   }
   if (callback == DynamicFilterScalarFun::FilterPrune) {
     if (!bind_info) {
       return FilterPropagateResult::NO_PRUNING_POSSIBLE;
     }
-    auto& data = bind_info->Cast<DynamicFilterFunctionData>();
+    auto& data = downCast<DynamicFilterFunctionData>(*bind_info);
     if (!data.filter_data || func.GetChildren().empty()) {
       return FilterPropagateResult::NO_PRUNING_POSSIBLE;
     }
@@ -992,7 +995,7 @@ static CompileResult CompilePruneCallback(const BoundFunctionExpression& func) {
       column_children.push_back(child_idx);
     } else if (child.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
       child_stats = BaseStatistics::FromConstant(
-                      child.Cast<BoundConstantExpression>().GetValue())
+                      downCast<BoundConstantExpression>(child).GetValue())
                       .ToUnique();
     } else if (MayDeriveStats(child)) {
       return {};
@@ -1035,7 +1038,7 @@ static bool CollectConjunctionChildren(
     }
     if (child->GetExpressionType() == conj.GetExpressionType()) {
       if (!CollectConjunctionChildren<IS_AND>(
-            child->Cast<BoundConjunctionExpression>(), use_context, children,
+            downCast<BoundConjunctionExpression>(*child), use_context, children,
             folded, stop_verdict)) {
         return false;
       }
@@ -1099,7 +1102,7 @@ static CompileResult CompileConjunction(const BoundConjunctionExpression& conj,
 static CompileResult CompileChecker(const Expression& expr, bool use_context) {
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::BOUND_CONJUNCTION: {
-      auto& conj = expr.Cast<BoundConjunctionExpression>();
+      auto& conj = downCast<BoundConjunctionExpression>(expr);
       switch (conj.GetExpressionType()) {
         case ExpressionType::CONJUNCTION_AND:
           return CompileConjunction<true>(conj, use_context);
@@ -1110,9 +1113,11 @@ static CompileResult CompileChecker(const Expression& expr, bool use_context) {
       }
     }
     case ExpressionClass::BOUND_OPERATOR:
-      return CompileOperator(expr.Cast<BoundOperatorExpression>(), use_context);
+      return CompileOperator(downCast<BoundOperatorExpression>(expr),
+                             use_context);
     case ExpressionClass::BOUND_FUNCTION:
-      return CompileFunction(expr.Cast<BoundFunctionExpression>(), use_context);
+      return CompileFunction(downCast<BoundFunctionExpression>(expr),
+                             use_context);
     case ExpressionClass::BOUND_REF:
       if (IsColumnRef(expr) &&
           expr.GetReturnType().id() == LogicalTypeId::BOOLEAN) {

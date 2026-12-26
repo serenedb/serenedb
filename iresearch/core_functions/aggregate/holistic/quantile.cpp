@@ -29,6 +29,7 @@
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -131,7 +132,7 @@ std::unique_ptr<FunctionData> QuantileBindData::Copy() const {
 }
 
 bool QuantileBindData::Equals(const FunctionData& other_p) const {
-  auto& other = other_p.Cast<QuantileBindData>();
+  auto& other = downCast<QuantileBindData>(other_p);
   return desc == other.desc && quantiles == other.quantiles &&
          order == other.order;
 }
@@ -139,7 +140,7 @@ bool QuantileBindData::Equals(const FunctionData& other_p) const {
 void QuantileBindData::Serialize(Serializer& serializer,
                                  const optional_ptr<FunctionData> bind_data_p,
                                  const BoundAggregateFunction& function) {
-  auto& bind_data = bind_data_p->Cast<QuantileBindData>();
+  auto& bind_data = downCast<QuantileBindData>(*bind_data_p);
   std::vector<Value> raw;
   for (const auto& q : bind_data.quantiles) {
     raw.emplace_back(q.val);
@@ -212,7 +213,7 @@ struct QuantileScalarOperation : public QuantileOperation {
     QuantileIncluded<INPUT_TYPE> included(fmask, data);
 
     D_ASSERT(aggr_input_data.bind_data);
-    auto& bind_data = aggr_input_data.bind_data->Cast<QuantileBindData>();
+    auto& bind_data = downCast<QuantileBindData>(*aggr_input_data.bind_data);
 
     auto rdata = FlatVector::GetDataMutable<RESULT_TYPE>(result);
     auto& rmask = FlatVector::ValidityMutable(result);
@@ -303,7 +304,7 @@ static void DecodeQuantileSortKey(AggregateFinalizeData& finalize_data,
   const OrderModifiers modifiers;
   if (COLLATED) {
     auto& key =
-      finalize_data.input.local_state->Cast<CollatedQuantileValues>().key;
+      downCast<CollatedQuantileValues>(*finalize_data.input.local_state).key;
     key.Reset();
     const auto key_size =
       CreateSortKeyHelpers::DecodeSortKey(sort_key, key.data[0], 0, modifiers);
@@ -351,7 +352,8 @@ struct QuantileListOperation : QuantileOperation {
     }
 
     D_ASSERT(finalize_data.input.bind_data);
-    auto& bind_data = finalize_data.input.bind_data->Cast<QuantileBindData>();
+    auto& bind_data =
+      downCast<QuantileBindData>(*finalize_data.input.bind_data);
 
     auto& result = ListVector::GetChildMutable(finalize_data.result);
     auto ridx = ListVector::GetListSize(finalize_data.result);
@@ -385,7 +387,7 @@ struct QuantileListOperation : QuantileOperation {
     const auto& fmask = partition.filter_mask;
 
     D_ASSERT(aggr_input_data.bind_data);
-    auto& bind_data = aggr_input_data.bind_data->Cast<QuantileBindData>();
+    auto& bind_data = downCast<QuantileBindData>(*aggr_input_data.bind_data);
 
     QuantileIncluded<INPUT_TYPE> included(fmask, data);
 
@@ -439,7 +441,8 @@ struct QuantileListFallback : QuantileOperation {
     }
 
     D_ASSERT(finalize_data.input.bind_data);
-    auto& bind_data = finalize_data.input.bind_data->Cast<QuantileBindData>();
+    auto& bind_data =
+      downCast<QuantileBindData>(*finalize_data.input.bind_data);
 
     auto& result = ListVector::GetChildMutable(finalize_data.result);
     auto ridx = ListVector::GetListSize(finalize_data.result);
@@ -939,7 +942,7 @@ struct DiscreteQuantileFunction {
   static std::unique_ptr<FunctionData> Deserialize(
     Deserializer& deserializer, BoundAggregateFunction& function) {
     auto bind_data = QuantileBindData::Deserialize(deserializer, function);
-    auto& quantile_data = bind_data->Cast<QuantileBindData>();
+    auto& quantile_data = downCast<QuantileBindData>(*bind_data);
 
     auto& input_type = function.GetArguments()[0];
     if (quantile_data.quantiles.size() == 1) {

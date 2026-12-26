@@ -36,6 +36,7 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/math_utils.hpp"
 #include "iresearch/utils/ordering/select.hpp"
 #include "iresearch/utils/wavelet_matrix.hpp"
@@ -379,7 +380,8 @@ class QuantileSortTree final : public WindowIndexSort {
     // only the leading input column is sorted on - see QuantileCursor
     D_ASSERT(!partition.column_ids.empty());
     const auto& type = partition.inputs->Types()[partition.column_ids[0]];
-    const auto& bind_data = aggr_input_data.bind_data->Cast<QuantileBindData>();
+    const auto& bind_data =
+      downCast<QuantileBindData>(*aggr_input_data.bind_data);
     std::vector<BoundOrderByNode> orders;
     orders.emplace_back(
       bind_data.desc ? OrderType::DESCENDING : OrderType::ASCENDING,

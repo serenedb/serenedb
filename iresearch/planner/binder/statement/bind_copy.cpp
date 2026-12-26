@@ -48,6 +48,7 @@
 #include "iresearch/planner/operator/logical_copy_to_file.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -479,11 +480,11 @@ class PartitionPathBinder : public ExpressionBinder {
         return BindResult(BinderException::Unsupported(
           expr, "cannot use subquery in PARTITION_PATH"));
       case ExpressionClass::COLUMN_REF:
-        if (IsArgumentReference(expr.Cast<ColumnRefExpression>())) {
+        if (IsArgumentReference(downCast<ColumnRefExpression>(expr))) {
           return ExpressionBinder::BindExpression(expr_ptr, depth,
                                                   root_expression);
         }
-        return BindColumnReference(expr.Cast<ColumnRefExpression>());
+        return BindColumnReference(downCast<ColumnRefExpression>(expr));
       default:
         return ExpressionBinder::BindExpression(expr_ptr, depth,
                                                 root_expression);
@@ -875,7 +876,7 @@ std::vector<Value> BindCopyOption(ClientContext& context,
     return result;
   }
   if (expr->GetExpressionType() == ExpressionType::STAR) {
-    auto& star = expr->Cast<StarExpression>();
+    auto& star = downCast<StarExpression>(*expr);
     // for compatibility with previous copy implementation - turn a raw * into a
     // * string literal
     if (star.RelationName().empty() && star.ExcludeList().empty() &&

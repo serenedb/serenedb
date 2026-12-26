@@ -22,6 +22,7 @@
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/operator/list.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -30,7 +31,7 @@ bool ExpressionBecomesNull(
   const std::function<bool(const BoundColumnRefExpression&)>&
     column_becomes_null) {
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-    auto& column = expr.Cast<BoundColumnRefExpression>();
+    auto& column = downCast<BoundColumnRefExpression>(expr);
     return column_becomes_null(column);
   }
   if (!expr.PropagatesNullValues()) {
@@ -52,7 +53,7 @@ static bool GetColumnRefBinding(const Expression& expr,
   if (expr.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
     return false;
   }
-  auto& colref = expr.Cast<BoundColumnRefExpression>();
+  auto& colref = downCast<BoundColumnRefExpression>(expr);
   if (colref.Depth() != 0) {
     return false;
   }
@@ -63,7 +64,7 @@ static bool GetColumnRefBinding(const Expression& expr,
 static bool FilterRejectsNull(const Expression& filter,
                               const Expression& expr) {
   if (filter.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
-    auto& conjunction = filter.Cast<BoundConjunctionExpression>();
+    auto& conjunction = downCast<BoundConjunctionExpression>(filter);
     for (auto& child : conjunction.GetChildren()) {
       if (FilterRejectsNull(*child, expr)) {
         return true;
@@ -72,7 +73,7 @@ static bool FilterRejectsNull(const Expression& filter,
     return false;
   }
   if (filter.GetExpressionType() == ExpressionType::CONJUNCTION_OR) {
-    auto& conjunction = filter.Cast<BoundConjunctionExpression>();
+    auto& conjunction = downCast<BoundConjunctionExpression>(filter);
     if (conjunction.GetChildren().empty()) {
       return false;
     }
@@ -84,7 +85,7 @@ static bool FilterRejectsNull(const Expression& filter,
     return true;
   }
   if (filter.GetExpressionType() == ExpressionType::OPERATOR_IS_NOT_NULL) {
-    auto& op = filter.Cast<BoundOperatorExpression>();
+    auto& op = downCast<BoundOperatorExpression>(filter);
     return !op.GetChildren().empty() &&
            Expression::Equals(*op.GetChildren()[0], expr);
   }
@@ -92,7 +93,7 @@ static bool FilterRejectsNull(const Expression& filter,
       ComparisonAcceptsNulls(filter.GetExpressionType())) {
     return false;
   }
-  auto& comparison = filter.Cast<BoundFunctionExpression>();
+  auto& comparison = downCast<BoundFunctionExpression>(filter);
   return Expression::Equals(BoundComparisonExpression::Left(comparison),
                             expr) ||
          Expression::Equals(BoundComparisonExpression::Right(comparison), expr);
@@ -131,8 +132,8 @@ optional_ptr<LogicalCTE> NotNullExpressionAnalyzer::FindCTE(
     auto& op = operators.back().get();
     operators.pop_back();
     if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE &&
-        op.Cast<LogicalCTE>().table_index == cte_index) {
-      return op.Cast<LogicalCTE>();
+        downCast<LogicalCTE>(op).table_index == cte_index) {
+      return downCast<LogicalCTE>(op);
     }
     for (auto& child : op.children) {
       operators.push_back(*child);
@@ -146,7 +147,7 @@ bool NotNullExpressionAnalyzer::IsNotNull(LogicalOperator& op,
                                           std::vector<TableIndex>& seen_ctes) {
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_PROJECTION: {
-      auto& projection = op.Cast<LogicalProjection>();
+      auto& projection = downCast<LogicalProjection>(op);
       if (projection.children.size() != 1) {
         return false;
       }
@@ -164,7 +165,7 @@ bool NotNullExpressionAnalyzer::IsNotNull(LogicalOperator& op,
       return false;
     }
     case LogicalOperatorType::LOGICAL_FILTER: {
-      auto& filter = op.Cast<LogicalFilter>();
+      auto& filter = downCast<LogicalFilter>(op);
       for (auto& filter_expr : filter.expressions) {
         if (FilterRejectsNull(*filter_expr, expr)) {
           return true;
@@ -174,7 +175,7 @@ bool NotNullExpressionAnalyzer::IsNotNull(LogicalOperator& op,
              IsNotNull(*filter.children[0], expr, seen_ctes);
     }
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
-      auto& join = op.Cast<LogicalComparisonJoin>();
+      auto& join = downCast<LogicalComparisonJoin>(op);
       if (join.children.size() != 2) {
         return false;
       }
@@ -210,7 +211,7 @@ bool NotNullExpressionAnalyzer::IsNotNull(LogicalOperator& op,
       if (!GetColumnRefBinding(expr, binding)) {
         return false;
       }
-      auto& get = op.Cast<LogicalGet>();
+      auto& get = downCast<LogicalGet>(op);
       if (binding.table_index != get.table_index) {
         return false;
       }
@@ -240,7 +241,7 @@ bool NotNullExpressionAnalyzer::IsNotNull(LogicalOperator& op,
       if (!GetColumnRefBinding(expr, binding)) {
         return false;
       }
-      auto& cte_ref = op.Cast<LogicalCTERef>();
+      auto& cte_ref = downCast<LogicalCTERef>(op);
       if (binding.table_index != cte_ref.table_index ||
           absl::c_linear_search(seen_ctes, cte_ref.cte_index)) {
         return false;

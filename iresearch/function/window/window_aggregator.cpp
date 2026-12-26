@@ -14,6 +14,7 @@
 #include "iresearch/function/window/window_collection.hpp"
 #include "iresearch/function/window/window_shared_expressions.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -76,8 +77,8 @@ void WindowAggregator::Sink(ExecutionContext& context, DataChunk& sink_chunk,
                             DataChunk& coll_chunk, idx_t input_idx,
                             optional_ptr<SelectionVector> filter_sel,
                             idx_t filtered, OperatorSinkInput& sink) {
-  auto& gastate = sink.global_state.Cast<WindowAggregatorGlobalState>();
-  auto& lastate = sink.local_state.Cast<WindowAggregatorLocalState>();
+  auto& gastate = downCast<WindowAggregatorGlobalState>(sink.global_state);
+  auto& lastate = downCast<WindowAggregatorLocalState>(sink.local_state);
   lastate.Sink(context, gastate, sink_chunk, coll_chunk, input_idx);
   if (filter_sel) {
     auto& filter_mask = gastate.filter_mask;
@@ -119,8 +120,8 @@ void WindowAggregator::Finalize(ExecutionContext& context,
                                 CollectionPtr collection,
                                 const FrameStats& stats,
                                 OperatorSinkInput& sink) {
-  auto& gasink = sink.global_state.Cast<WindowAggregatorGlobalState>();
-  auto& lastate = sink.local_state.Cast<WindowAggregatorLocalState>();
+  auto& gasink = downCast<WindowAggregatorGlobalState>(sink.global_state);
+  auto& lastate = downCast<WindowAggregatorLocalState>(sink.local_state);
   lastate.Finalize(context, gasink, collection);
 }
 

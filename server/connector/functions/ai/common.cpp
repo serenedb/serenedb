@@ -45,6 +45,7 @@
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/free_memory.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -576,11 +577,11 @@ AIExecution Execution(duckdb::ClientContext& context, const EndpointRef& ref) {
 
 void AIExecute(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                duckdb::Vector& result) {
-  const auto& bind = state.expr.Cast<duckdb::BoundFunctionExpression>()
-                       .BindInfo()
-                       ->Cast<AIFunctionData>();
-  const auto& exec = duckdb::ExecuteFunctionState::GetFunctionState(state)
-                       ->Cast<AILocalState>()
+  const auto& bind = irs::utils::downCast<AIFunctionData>(
+    *irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr)
+       .BindInfo());
+  const auto& exec = irs::utils::downCast<AILocalState>(
+                       *duckdb::ExecuteFunctionState::GetFunctionState(state))
                        .exec;
   auto work = bind.Start(exec, args);
   RunWork(exec, *work);
@@ -591,7 +592,8 @@ std::unique_ptr<duckdb::FunctionLocalState> AIInitLocal(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression&,
   duckdb::FunctionData* bind_data) {
   return std::make_unique<AILocalState>(
-    state.GetContext(), bind_data->Cast<AIFunctionData>().endpoint);
+    state.GetContext(),
+    irs::utils::downCast<AIFunctionData>(*bind_data).endpoint);
 }
 
 }  // namespace

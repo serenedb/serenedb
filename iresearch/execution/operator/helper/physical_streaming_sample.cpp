@@ -19,6 +19,7 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/random_engine.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -77,7 +78,7 @@ class StreamingSampleOperatorState : public OperatorState {
 void PhysicalStreamingSample::SystemSamplePercent(
   DataChunk& input, DataChunk& result, OperatorState& state_p) const {
   // system sampling: we throw one dice per vector
-  auto& state = state_p.Cast<StreamingSampleOperatorState>();
+  auto& state = downCast<StreamingSampleOperatorState>(state_p);
   if (!sample_options->repeatable) {
     if (state.random.NextRandom() <= percentage) {
       result.Reference(input);
@@ -131,7 +132,7 @@ void PhysicalStreamingSample::SystemSampleRows(DataChunk& input,
   // floating-point drift where repeated additions of rate never quite reach
   // a whole number (e.g. 10000 * 0.0001 < 1.0). The phase makes seeds affect
   // where the systematic sample starts.
-  auto& state = state_p.Cast<StreamingSampleOperatorState>();
+  auto& state = downCast<StreamingSampleOperatorState>(state_p);
   idx_t result_count = 0;
   SelectionVector sel(input.size());
   for (idx_t i = 0; i < input.size(); i++) {
@@ -156,7 +157,7 @@ void PhysicalStreamingSample::BernoulliSample(DataChunk& input,
                                               OperatorState& state_p) const {
   // bernoulli sampling: we throw one dice per tuple
   // then slice the result chunk
-  auto& state = state_p.Cast<StreamingSampleOperatorState>();
+  auto& state = downCast<StreamingSampleOperatorState>(state_p);
   idx_t result_count = 0;
   SelectionVector sel(STANDARD_VECTOR_SIZE);
   for (idx_t i = 0; i < input.size(); i++) {

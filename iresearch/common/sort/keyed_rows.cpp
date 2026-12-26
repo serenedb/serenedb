@@ -39,6 +39,7 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/storage/statistics/string_stats.hpp"
 #include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/ordering/text_words.hpp"
 
 namespace irs {
@@ -161,7 +162,8 @@ KeyedRows::KeyedRows(std::span<const duckdb::BoundOrderByNode> orders,
     const auto& type = expression.GetReturnType();
     std::optional<size_t> input;
     if (expression.GetExpressionType() == duckdb::ExpressionType::BOUND_REF) {
-      input = expression.Cast<duckdb::BoundReferenceExpression>().Index();
+      input = irs::utils::downCast<duckdb::BoundReferenceExpression>(expression)
+                .Index();
     }
     const duckdb::OrderModifiers modifiers{order.type, order.null_order};
     const bool has_null =

@@ -43,6 +43,7 @@
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/routine.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/string_distance.hpp"
@@ -153,7 +154,7 @@ bool FoldInputs(ClientContext& context, Expression& expr, bool foldable) {
           input->GetReturnType().id() == LogicalTypeId::LAMBDA ||
           (BoundCastExpression::IsCast(*input) &&
            IsConstant(BoundCastExpression::Child(
-             input->Cast<BoundFunctionExpression>())))) {
+             downCast<BoundFunctionExpression>(*input))))) {
         return;
       }
       Value value;
@@ -178,7 +179,7 @@ bool FoldsToNull(ClientContext& context, Expression& argument, bool keep) {
     return true;
   }
   if (IsConstant(argument)) {
-    return argument.Cast<BoundConstantExpression>().GetValue().IsNull();
+    return downCast<BoundConstantExpression>(argument).GetValue().IsNull();
   }
   if (type.id() == LogicalTypeId::LAMBDA || !argument.IsFoldable()) {
     return false;
@@ -232,7 +233,7 @@ LogicalType WithoutAny(const LogicalType& type) {
 
 Value FoldArgument(ClientContext& context, const Expression& argument) {
   return IsConstant(argument)
-           ? argument.Cast<BoundConstantExpression>().GetValue()
+           ? downCast<BoundConstantExpression>(argument).GetValue()
            : ExpressionExecutor::EvaluateScalar(context, argument, true);
 }
 
@@ -992,7 +993,7 @@ std::unique_ptr<Expression> BindChosen(
   if (bound->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return bound;
   }
-  auto& scalar = bound->Cast<BoundFunctionExpression>();
+  auto& scalar = downCast<BoundFunctionExpression>(*bound);
   if (scalar.Function().GetNullHandling() ==
         FunctionNullHandling::DEFAULT_NULL_HANDLING &&
       absl::c_any_of(scalar.GetChildrenMutable(), [&](const auto& argument) {

@@ -17,6 +17,7 @@
 
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -45,7 +46,7 @@ bool GroupedAggregateData::CanLimitGroups(
     return false;
   }
   for (auto& aggregate : aggregates) {
-    auto& bound = aggregate->Cast<BoundAggregateExpression>();
+    auto& bound = downCast<BoundAggregateExpression>(*aggregate);
     if (bound.IsDistinct() || bound.GetOrderBys()) {
       return false;
     }
@@ -110,7 +111,7 @@ void GroupedAggregateData::InitializeGroupby(
   for (auto& expr : expressions) {
     D_ASSERT(expr->GetExpressionClass() == ExpressionClass::BOUND_AGGREGATE);
     D_ASSERT(expr->IsAggregate());
-    auto& aggr = expr->Cast<BoundAggregateExpression>();
+    auto& aggr = downCast<BoundAggregateExpression>(*expr);
     bindings.push_back(&aggr);
 
     aggregate_return_types.push_back(aggr.GetReturnType());
@@ -136,7 +137,7 @@ void GroupedAggregateData::InitializeGroupby(
 void GroupedAggregateData::InitializeDistinct(
   const std::unique_ptr<Expression>& aggregate,
   const std::vector<std::unique_ptr<Expression>>* groups_p) {
-  auto& aggr = aggregate->Cast<BoundAggregateExpression>();
+  auto& aggr = downCast<BoundAggregateExpression>(*aggregate);
   D_ASSERT(aggr.IsDistinct());
 
   // Add the (empty in ungrouped case) groups of the aggregates

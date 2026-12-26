@@ -25,6 +25,7 @@
 #include "iresearch/function/window/window_counted_rows.hpp"
 #include "iresearch/function/window/window_shared_expressions.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/wavelet_matrix.hpp"
 
 namespace duckdb {
@@ -93,7 +94,7 @@ void WindowCountAggregator::Sink(ExecutionContext& context,
                                  optional_ptr<SelectionVector> filter_sel,
                                  const idx_t filtered,
                                  OperatorSinkInput& sink) {
-  auto& gstate = sink.global_state.Cast<WindowCountGlobalState>();
+  auto& gstate = downCast<WindowCountGlobalState>(sink.global_state);
   if (gstate.counts_all) {
     return;
   }
@@ -109,7 +110,7 @@ void WindowCountAggregator::Finalize(ExecutionContext& context,
                                      CollectionPtr collection,
                                      const FrameStats& stats,
                                      OperatorSinkInput& sink) {
-  auto& gstate = sink.global_state.Cast<WindowCountGlobalState>();
+  auto& gstate = downCast<WindowCountGlobalState>(sink.global_state);
   absl::MutexLock guard(gstate.lock);
   if (!gstate.finalized && !gstate.counts_all) {
     gstate.counted.Finish();
@@ -121,7 +122,7 @@ void WindowCountAggregator::Evaluate(ExecutionContext& context,
                                      const DataChunk& bounds, Vector& result,
                                      const idx_t count, const idx_t row_idx,
                                      OperatorSinkInput& sink) const {
-  const auto& gstate = sink.global_state.Cast<WindowCountGlobalState>();
+  const auto& gstate = downCast<WindowCountGlobalState>(sink.global_state);
   const auto begins =
     FlatVector::GetData<const idx_t>(bounds.data[FRAME_BEGIN]);
   const auto ends = FlatVector::GetData<const idx_t>(bounds.data[FRAME_END]);

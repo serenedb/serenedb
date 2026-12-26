@@ -31,6 +31,7 @@
 #include "iresearch/parallel/meta_pipeline.hpp"
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/parallel/thread_context.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -52,7 +53,7 @@ PhysicalLookupJoin::PhysicalLookupJoin(
 }
 
 const PhysicalTableScan& PhysicalLookupJoin::Source() const {
-  return children[1].get().Cast<PhysicalTableScan>();
+  return downCast<PhysicalTableScan>(children[1].get());
 }
 
 class LookupJoinGlobalSinkState : public GlobalSinkState {
@@ -98,7 +99,7 @@ std::unique_ptr<LocalSinkState> PhysicalLookupJoin::GetLocalSinkState(
 SinkResultType PhysicalLookupJoin::Sink(ExecutionContext& context,
                                         DataChunk& chunk,
                                         OperatorSinkInput& input) const {
-  auto& local = input.local_state.Cast<LookupJoinLocalSinkState>();
+  auto& local = downCast<LookupJoinLocalSinkState>(input.local_state);
   auto copy = std::make_unique<DataChunk>();
   copy->Initialize(context.client, children[0].get().GetTypes(), chunk.size());
   chunk.Copy(*copy);
@@ -109,8 +110,8 @@ SinkResultType PhysicalLookupJoin::Sink(ExecutionContext& context,
 
 SinkCombineResultType PhysicalLookupJoin::Combine(
   ExecutionContext&, OperatorSinkCombineInput& input) const {
-  auto& sink = input.global_state.Cast<LookupJoinGlobalSinkState>();
-  auto& local = input.local_state.Cast<LookupJoinLocalSinkState>();
+  auto& sink = downCast<LookupJoinGlobalSinkState>(input.global_state);
+  auto& local = downCast<LookupJoinLocalSinkState>(input.local_state);
   absl::MutexLock guard(sink.lock);
   sink.count += local.count;
   sink.input.insert(sink.input.end(),
@@ -176,7 +177,7 @@ class LookupJoinFetchEvent : public BasePipelineEvent {
 SinkFinalizeType PhysicalLookupJoin::Finalize(
   Pipeline& pipeline, Event& event, ClientContext& context,
   OperatorSinkFinalizeInput& input) const {
-  auto& sink = input.global_state.Cast<LookupJoinGlobalSinkState>();
+  auto& sink = downCast<LookupJoinGlobalSinkState>(input.global_state);
   if (sink.count == 0) {
     return SinkFinalizeType::READY;
   }
@@ -219,7 +220,7 @@ SinkFinalizeType PhysicalLookupJoin::Finalize(
 
 void PhysicalLookupJoin::FetchBatches(ExecutionContext& context,
                                       GlobalSinkState& sink_p) const {
-  auto& sink = sink_p.Cast<LookupJoinGlobalSinkState>();
+  auto& sink = downCast<LookupJoinGlobalSinkState>(sink_p);
   auto& source = Source();
   std::unique_ptr<LocalTableFunctionState> local_state;
   if (lookup.init_local) {
@@ -279,8 +280,8 @@ std::unique_ptr<GlobalSourceState> PhysicalLookupJoin::GetGlobalSourceState(
 SourceResultType PhysicalLookupJoin::GetDataInternal(
   ExecutionContext& context, DataChunk& chunk,
   OperatorSourceInput& input) const {
-  auto& sink = sink_state->Cast<LookupJoinGlobalSinkState>();
-  auto& state = input.global_state.Cast<LookupJoinGlobalSourceState>();
+  auto& sink = downCast<LookupJoinGlobalSinkState>(*sink_state);
+  auto& state = downCast<LookupJoinGlobalSourceState>(input.global_state);
   while (state.chunk_index < sink.input.size()) {
     auto& ids = *sink.input[state.chunk_index++];
     idx_t found = 0;

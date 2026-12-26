@@ -24,6 +24,7 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -42,7 +43,7 @@ struct ScalarWindowBindData : public FunctionData {
   }
 
   bool Equals(const FunctionData& other_p) const override {
-    auto& other = other_p.Cast<ScalarWindowBindData>();
+    auto& other = downCast<ScalarWindowBindData>(other_p);
     if (!wexpr->Equals(*other.wexpr)) {
       return false;
     }
@@ -67,9 +68,9 @@ idx_t DegenerateFrameWidth(const BoundWindowExpression& wexpr) {
 
 void AggregateScalarFunc(DataChunk& args, ExpressionState& state,
                          Vector& result) {
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-  auto& scalar_info = func_expr.BindInfo()->Cast<ScalarWindowBindData>();
-  auto& wexpr = scalar_info.wexpr->Cast<BoundWindowExpression>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  auto& scalar_info = downCast<ScalarWindowBindData>(*func_expr.BindInfo());
+  auto& wexpr = downCast<BoundWindowExpression>(*scalar_info.wexpr);
   auto bind_info = wexpr.BindInfo().get();
 
   // Is the frame empty?
@@ -155,9 +156,9 @@ void AggregateScalarFunc(DataChunk& args, ExpressionState& state,
 }
 
 void WindowScalarFunc(DataChunk& args, ExpressionState& state, Vector& result) {
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-  auto& scalar_info = func_expr.BindInfo()->Cast<ScalarWindowBindData>();
-  auto& wexpr = scalar_info.wexpr->Cast<BoundWindowExpression>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  auto& scalar_info = downCast<ScalarWindowBindData>(*func_expr.BindInfo());
+  auto& wexpr = downCast<BoundWindowExpression>(*scalar_info.wexpr);
 
   // Is the frame empty?
   const idx_t width = DegenerateFrameWidth(wexpr);

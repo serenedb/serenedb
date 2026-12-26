@@ -13,6 +13,7 @@
 
 #include "iresearch/arrow/ipc/stream_factory.hpp"
 #include "iresearch/function/table/arrow.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace ext_arrow {
@@ -24,7 +25,7 @@ struct ArrowIPCFunctionData : public ArrowScanFunctionData {
     : ArrowScanFunctionData(std::move(factory)) {}
 
   ArrowIPCStreamFactory& IPCFactory() const {
-    return factory->Cast<ArrowIPCStreamFactory>();
+    return downCast<ArrowIPCStreamFactory>(*factory);
   }
 };
 

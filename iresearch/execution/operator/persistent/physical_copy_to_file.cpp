@@ -55,6 +55,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/operator/logical_copy_to_file.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -3240,7 +3241,7 @@ class PartitionedCopyFinalizeTask : public ExecutorTask {
   TaskExecutionResult ExecuteTask(TaskExecutionMode mode) override {
     ExecutionContext execution_context(
       event->GetClientContext(), *thread_context,
-      event->Cast<BasePipelineEvent>().pipeline);
+      downCast<BasePipelineEvent>(*event).pipeline);
     InterruptState interrupt_state(shared_from_this());
     if (!partitioned_copy.TryFinishFlush(execution_context, interrupt_state)) {
       return TaskExecutionResult::TASK_BLOCKED;
@@ -4442,15 +4443,15 @@ std::unique_ptr<GlobalSinkState> PhysicalCopyToFile::GetGlobalSinkState(
 
 std::unique_ptr<LocalSinkState> PhysicalCopyToFile::GetLocalSinkState(
   ExecutionContext& context) const {
-  auto& gstate = sink_state->Cast<CopyToFileGlobalState>();
+  auto& gstate = downCast<CopyToFileGlobalState>(*sink_state);
   return std::make_unique<CopyToFileLocalState>(*this, context, gstate);
 }
 
 SinkResultType PhysicalCopyToFile::Sink(ExecutionContext& context,
                                         DataChunk& chunk,
                                         OperatorSinkInput& input) const {
-  auto& gstate = input.global_state.Cast<CopyToFileGlobalState>();
-  auto& lstate = input.local_state.Cast<CopyToFileLocalState>();
+  auto& gstate = downCast<CopyToFileGlobalState>(input.global_state);
+  auto& lstate = downCast<CopyToFileLocalState>(input.local_state);
 
   if (gstate.output_gate && input.interrupt_state.CanCallback() &&
       gstate.output_gate->BlockSink(input.interrupt_state)) {
@@ -4554,8 +4555,8 @@ static std::unique_ptr<ColumnDataCollection> TopUpBatch(
 
 SinkCombineResultType PhysicalCopyToFile::Combine(
   ExecutionContext& context, OperatorSinkCombineInput& input) const {
-  auto& gstate = input.global_state.Cast<CopyToFileGlobalState>();
-  auto& lstate = input.local_state.Cast<CopyToFileLocalState>();
+  auto& gstate = downCast<CopyToFileGlobalState>(input.global_state);
+  auto& lstate = downCast<CopyToFileLocalState>(input.local_state);
   if (partition_output) {
     if (lstate.total_rows_copied) {
       gstate.rows_copied += lstate.total_rows_copied;
@@ -4637,7 +4638,7 @@ SinkCombineResultType PhysicalCopyToFile::Combine(
 SinkFinalizeType PhysicalCopyToFile::Finalize(
   Pipeline& pipeline, Event& event, ClientContext& context,
   OperatorSinkFinalizeInput& input) const {
-  auto& gstate = input.global_state.Cast<CopyToFileGlobalState>();
+  auto& gstate = downCast<CopyToFileGlobalState>(input.global_state);
 
   if (partition_output) {
     gstate.partitioned_copy->Finalize(pipeline, event, input.interrupt_state);
@@ -4732,7 +4733,7 @@ static void FlushLegacyCopyBatch(ClientContext& context,
       "Legacy copy function is missing required sink/combine callbacks");
   }
 
-  auto& legacy_batch = prepared_batch.Cast<LegacyCopyPreparedBatch>();
+  auto& legacy_batch = downCast<LegacyCopyPreparedBatch>(prepared_batch);
   ThreadContext thread_context(context);
   ExecutionContext execution_context(context, thread_context, nullptr);
   if (!file_state.legacy_local) {
@@ -4754,7 +4755,7 @@ PhysicalCopyToFile::PrepareBatch(
   FileStateHandle& file_state,
   const std::function<void(FileStateHandle&)>& create_file_state_fun,
   std::unique_ptr<ColumnDataCollection> batch) const {
-  auto& gstate = gstate_p.Cast<CopyToFileGlobalState>();
+  auto& gstate = downCast<CopyToFileGlobalState>(gstate_p);
   const CopyFunctionBatchAnalyzer batch_analyzer(*batch, batch_size,
                                                  batch_size_bytes);
 
@@ -4773,7 +4774,7 @@ void PhysicalCopyToFile::FlushBatch(
   const std::function<void(FileStateHandle&)>& create_file_state_fun,
   const CopyFunctionBatchAnalyzer& batch_analyzer,
   std::unique_ptr<PreparedBatchData> prepared_batch) const {
-  auto& gstate = gstate_p.Cast<CopyToFileGlobalState>();
+  auto& gstate = downCast<CopyToFileGlobalState>(gstate_p);
 
   while (true) {
     gstate.EnsureFileStateReady(file_state, create_file_state_fun);
@@ -4856,11 +4857,12 @@ std::unique_ptr<GlobalSourceState> PhysicalCopyToFile::GetGlobalSourceState(
 SourceResultType PhysicalCopyToFile::GetDataInternal(
   ExecutionContext& context, DataChunk& chunk,
   OperatorSourceInput& input) const {
-  auto& gstate = sink_state->Cast<CopyToFileGlobalState>();
+  auto& gstate = downCast<CopyToFileGlobalState>(*sink_state);
   gstate.WaitForLifecycleTasks();
   absl::MutexLock global_guard(gstate.lock);
   if (return_type == CopyFunctionReturnType::WRITTEN_FILE_STATISTICS) {
-    auto& source_state = input.global_state.Cast<CopyToFileGlobalSourceState>();
+    auto& source_state =
+      downCast<CopyToFileGlobalSourceState>(input.global_state);
     idx_t next_end = std::min<idx_t>(source_state.offset + STANDARD_VECTOR_SIZE,
                                      gstate.output_files.WrittenFileCount());
     idx_t count = next_end - source_state.offset;

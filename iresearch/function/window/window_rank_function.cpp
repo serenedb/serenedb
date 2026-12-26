@@ -17,6 +17,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -97,7 +98,8 @@ class WindowPeerLocalState : public WindowExecutorLocalState {
 void WindowPeerLocalState::Sinker(ExecutionContext& context,
                                   DataChunk& sink_chunk, DataChunk& coll_chunk,
                                   idx_t input_idx, OperatorSinkInput& sink) {
-  auto& local_tree = sink.local_state.Cast<WindowPeerLocalState>().local_tree;
+  auto& local_tree =
+    downCast<WindowPeerLocalState>(sink.local_state).local_tree;
   if (local_tree) {
     local_tree->Sink(context, sink_chunk, input_idx, nullptr, 0,
                      sink.interrupt_state);
@@ -107,7 +109,8 @@ void WindowPeerLocalState::Sinker(ExecutionContext& context,
 void WindowPeerLocalState::Finalizer(ExecutionContext& context,
                                      CollectionPtr collection,
                                      OperatorSinkInput& sink) {
-  auto& token_tree = sink.global_state.Cast<WindowPeerGlobalState>().token_tree;
+  auto& token_tree =
+    downCast<WindowPeerGlobalState>(sink.global_state).token_tree;
   if (token_tree) {
     token_tree->Build(context, sink.interrupt_state);
   }
@@ -163,7 +166,7 @@ struct WindowPeerExecutor : public WindowExecutor {
   static void StreamData(ExecutionContext& context, DataChunk& input,
                          DataChunk& delayed, idx_t delayed_capacity,
                          Vector& result, WindowExecutorStreamingState& state) {
-    state.Cast<WindowPeerStreamingState>().Evaluate(result);
+    downCast<WindowPeerStreamingState>(state).Evaluate(result);
   }
 };
 
@@ -242,15 +245,15 @@ WindowFunction RankFun::GetFunction() {
 std::unique_ptr<LocalSinkState> WindowRankExecutor::GetLocal(
   ExecutionContext& context, const GlobalSinkState& gstate) {
   return std::make_unique<WindowRankLocalState>(
-    context, gstate.Cast<WindowPeerGlobalState>());
+    context, downCast<WindowPeerGlobalState>(gstate));
 }
 
 void WindowRankExecutor::GetData(ExecutionContext& context,
                                  DataChunk& eval_chunk, DataChunk& bounds,
                                  Vector& result, idx_t row_idx,
                                  OperatorSinkInput& sink) {
-  auto& gpeer = sink.global_state.Cast<WindowPeerGlobalState>();
-  auto& lpeer = sink.local_state.Cast<WindowPeerLocalState>();
+  auto& gpeer = downCast<WindowPeerGlobalState>(sink.global_state);
+  auto& lpeer = downCast<WindowPeerLocalState>(sink.local_state);
   const auto count = bounds.size();
   auto rdata = FlatVector::Writer<int64_t>(result, count);
 
@@ -341,15 +344,15 @@ WindowFunction DenseRankFun::GetFunction() {
 std::unique_ptr<LocalSinkState> WindowDenseRankExecutor::GetLocal(
   ExecutionContext& context, const GlobalSinkState& gstate) {
   return std::make_unique<WindowDenseRankLocalState>(
-    context, gstate.Cast<WindowPeerGlobalState>());
+    context, downCast<WindowPeerGlobalState>(gstate));
 }
 
 void WindowDenseRankExecutor::GetData(ExecutionContext& context,
                                       DataChunk& eval_chunk, DataChunk& bounds,
                                       Vector& result, idx_t row_idx,
                                       OperatorSinkInput& sink) {
-  auto& gpeer = sink.global_state.Cast<WindowPeerGlobalState>();
-  auto& lpeer = sink.local_state.Cast<WindowPeerLocalState>();
+  auto& gpeer = downCast<WindowPeerGlobalState>(sink.global_state);
+  auto& lpeer = downCast<WindowPeerLocalState>(sink.local_state);
   const auto count = bounds.size();
 
   auto& order_mask = gpeer.order_mask;
@@ -473,7 +476,7 @@ WindowFunction PercentRankFun::GetFunction() {
 std::unique_ptr<LocalSinkState> WindowPercentRankExecutor::GetLocal(
   ExecutionContext& context, const GlobalSinkState& gstate) {
   return std::make_unique<WindowPercentRankLocalState>(
-    context, gstate.Cast<WindowPeerGlobalState>());
+    context, downCast<WindowPeerGlobalState>(gstate));
 }
 
 static inline double PercentRank(const idx_t begin, const idx_t end,
@@ -490,8 +493,8 @@ void WindowPercentRankExecutor::GetData(ExecutionContext& context,
                                         DataChunk& bounds, Vector& result,
                                         idx_t row_idx,
                                         OperatorSinkInput& sink) {
-  auto& gpeer = sink.global_state.Cast<WindowPeerGlobalState>();
-  auto& lpeer = sink.local_state.Cast<WindowPeerLocalState>();
+  auto& gpeer = downCast<WindowPeerGlobalState>(sink.global_state);
+  auto& lpeer = downCast<WindowPeerLocalState>(sink.local_state);
   const auto count = bounds.size();
   auto rdata = FlatVector::Writer<double>(result, count);
 
@@ -586,7 +589,7 @@ WindowFunction CumeDistFun::GetFunction() {
 std::unique_ptr<LocalSinkState> WindowCumeDistExecutor::GetLocal(
   ExecutionContext& context, const GlobalSinkState& gstate) {
   return std::make_unique<WindowCumeDistLocalState>(
-    context, gstate.Cast<WindowPeerGlobalState>());
+    context, downCast<WindowPeerGlobalState>(gstate));
 }
 
 static inline double CumeDist(const idx_t begin, const idx_t end,
@@ -604,7 +607,7 @@ void WindowCumeDistExecutor::GetData(ExecutionContext& context,
                                      DataChunk& eval_chunk, DataChunk& bounds,
                                      Vector& result, idx_t row_idx,
                                      OperatorSinkInput& sink) {
-  auto& gpeer = sink.global_state.Cast<WindowPeerGlobalState>();
+  auto& gpeer = downCast<WindowPeerGlobalState>(sink.global_state);
   const auto count = bounds.size();
   auto rdata = FlatVector::Writer<double>(result, count);
 

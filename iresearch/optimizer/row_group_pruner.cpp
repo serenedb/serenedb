@@ -36,6 +36,7 @@
 #include "iresearch/planner/operator/logical_limit.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"
 #include "iresearch/storage/table/row_group_reorderer.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -64,12 +65,13 @@ std::unique_ptr<LogicalOperator> RowGroupPruner::Optimize(
 
 static bool ReturnsEveryGroup(const LogicalOperator& op) {
   if (op.type == LogicalOperatorType::LOGICAL_DISTINCT) {
-    return op.Cast<LogicalDistinct>().distinct_type == DistinctType::DISTINCT;
+    return downCast<LogicalDistinct>(op).distinct_type ==
+           DistinctType::DISTINCT;
   }
   if (op.type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
     return false;
   }
-  const auto& aggregate = op.Cast<LogicalAggregate>();
+  const auto& aggregate = downCast<LogicalAggregate>(op);
   return GroupedAggregateData::CanLimitGroups(
     aggregate.groups, aggregate.expressions, aggregate.grouping_sets,
     !aggregate.grouping_functions.empty());
@@ -135,7 +137,7 @@ idx_t RowGroupPruner::CostAboveScan(const LogicalAggregate& aggregate,
     [](const idx_t sum, const std::unique_ptr<Expression>& expression) {
       return std::saturating_add(
         sum,
-        CostOf(expression->Cast<BoundAggregateExpression>().GetChildren()));
+        CostOf(downCast<BoundAggregateExpression>(*expression).GetChildren()));
     });
 }
 
@@ -146,11 +148,11 @@ static idx_t CostOfKeptRows(ClientContext& context, LogicalOperator& groups,
   if (groups.type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
     return 0;
   }
-  auto& aggregate = groups.Cast<LogicalAggregate>();
+  auto& aggregate = downCast<LogicalAggregate>(groups);
   auto cost = RowGroupPruner::CostAboveScan(aggregate, scan);
   for (const auto& expression : aggregate.expressions) {
     const auto& function =
-      expression->Cast<BoundAggregateExpression>().Function();
+      downCast<BoundAggregateExpression>(*expression).Function();
     cost = std::saturating_add(cost, function.HasStateDestructorCallback()
                                        ? COST_OF_OWN_MEMORY
                                        : COST_OF_UPDATE);
@@ -187,7 +189,7 @@ bool RowGroupPruner::TryOptimize(LogicalOperator& op) const {
     return false;
   }
 
-  auto& logical_limit = op.Cast<LogicalLimit>();
+  auto& logical_limit = downCast<LogicalLimit>(op);
   GetLimitAndOffset(logical_limit, row_limit, row_offset);
   auto logical_order = FindLogicalOrder(logical_limit);
   if (!logical_order) {
@@ -229,7 +231,7 @@ bool RowGroupPruner::TryOptimize(LogicalOperator& op) const {
 
   ColumnIndex column_index;
   const auto& order_key =
-    logical_order->orders[0].expression->Cast<BoundColumnRefExpression>();
+    downCast<BoundColumnRefExpression>(*logical_order->orders[0].expression);
   const auto scans = JoinFilterPushdownOptimizer::GetPushdownFilterTargets(
     *logical_order->children[0], order_key.Binding(), true);
   auto logical_get = FindOrderedScan(scans, column_index);
@@ -294,7 +296,7 @@ optional_ptr<LogicalOrder> RowGroupPruner::FindLogicalOrder(
     return nullptr;
   }
 
-  auto& logical_order = current_op.get().Cast<LogicalOrder>();
+  auto& logical_order = downCast<LogicalOrder>(current_op.get());
   auto order_column_type = logical_order.orders[0].expression->GetReturnType();
   if (!order_column_type.IsNumeric() && !order_column_type.IsTemporal() &&
       order_column_type != LogicalType::VARCHAR) {
@@ -620,7 +622,7 @@ RowGroupPruner::CreateRowGroupReordererOptions(
   LogicalLimit& logical_limit, const bool single_order_key,
   const bool push_limit) const {
   const auto& colref =
-    primary_order.expression->Cast<BoundColumnRefExpression>();
+    downCast<BoundColumnRefExpression>(*primary_order.expression);
   const auto column_type = colref.GetReturnType() == LogicalType::VARCHAR
                              ? OrderByColumnType::STRING
                              : OrderByColumnType::NUMERIC;

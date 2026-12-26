@@ -68,17 +68,6 @@ struct MultiFileReaderGlobalState {
   bool RequiresExtraColumns() const {
     return !extra_columns.empty() || supports_local_extra_columns;
   }
-
-  template<typename TARGET>
-  TARGET& Cast() {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<TARGET&>(*this);
-  }
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<const TARGET&>(*this);
-  }
 };
 
 struct MultiFileBindData : public TableFunctionData {

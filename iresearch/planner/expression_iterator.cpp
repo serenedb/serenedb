@@ -12,6 +12,7 @@
 #include "iresearch/planner/expression_iterator.hpp"
 
 #include "iresearch/planner/expression/bound_lambda_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -42,14 +43,14 @@ bool ExpressionIterator::CapturesErrors(const Expression& expr,
     return true;
   }
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_LAMBDA) {
-    auto lambda_expr = expr.Cast<BoundLambdaExpression>().LambdaExpr();
+    auto lambda_expr = downCast<BoundLambdaExpression>(expr).LambdaExpr();
     return lazy_arguments && lambda_expr &&
            CapturesErrors(*lambda_expr, lazy_arguments);
   }
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
     lazy_arguments =
       lazy_arguments ||
-      expr.Cast<BoundFunctionExpression>().Function().GetLazyArguments();
+      downCast<BoundFunctionExpression>(expr).Function().GetLazyArguments();
   }
   return AnyChild(expr, [&](const Expression& child) {
     return CapturesErrors(child, lazy_arguments);

@@ -29,6 +29,7 @@
 #include "iresearch/parallel/shared_steps.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/math_utils.hpp"
 
 namespace duckdb {
@@ -379,8 +380,10 @@ void WindowConstantAggregator::Sink(ExecutionContext& context,
                                     DataChunk& coll_chunk, idx_t input_idx,
                                     optional_ptr<SelectionVector> filter_sel,
                                     idx_t filtered, OperatorSinkInput& sink) {
-  auto& gastate = sink.global_state.Cast<WindowConstantAggregatorGlobalState>();
-  auto& lastate = sink.local_state.Cast<WindowConstantAggregatorLocalState>();
+  auto& gastate =
+    downCast<WindowConstantAggregatorGlobalState>(sink.global_state);
+  auto& lastate =
+    downCast<WindowConstantAggregatorLocalState>(sink.local_state);
 
   lastate.Sink(gastate, sink_chunk, input_idx, filter_sel, filtered);
 }
@@ -389,21 +392,23 @@ void WindowConstantAggregator::Finalize(ExecutionContext& context,
                                         CollectionPtr collection,
                                         const FrameStats& stats,
                                         OperatorSinkInput& sink) {
-  sink.global_state.Cast<WindowConstantAggregatorGlobalState>().Finish();
+  downCast<WindowConstantAggregatorGlobalState>(sink.global_state).Finish();
 }
 
 std::unique_ptr<LocalSinkState> WindowConstantAggregator::GetLocalState(
   ExecutionContext& context, const GlobalSinkState& gstate) const {
   return std::make_unique<WindowConstantAggregatorLocalState>(
-    context, gstate.Cast<WindowConstantAggregatorGlobalState>());
+    context, downCast<WindowConstantAggregatorGlobalState>(gstate));
 }
 
 void WindowConstantAggregator::Evaluate(ExecutionContext& context,
                                         const DataChunk& bounds, Vector& result,
                                         idx_t count, idx_t row_idx,
                                         OperatorSinkInput& sink) const {
-  auto& gastate = sink.global_state.Cast<WindowConstantAggregatorGlobalState>();
-  auto& lastate = sink.local_state.Cast<WindowConstantAggregatorLocalState>();
+  auto& gastate =
+    downCast<WindowConstantAggregatorGlobalState>(sink.global_state);
+  auto& lastate =
+    downCast<WindowConstantAggregatorLocalState>(sink.local_state);
 
   lastate.Evaluate(gastate, row_idx, count, result);
 }

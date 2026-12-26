@@ -459,7 +459,7 @@ SinkCombineResultType PhysicalUngroupedAggregate::Combine(
                                           input.interrupt_state};
   CombineDistinct(context, distinct_input);
 
-  gstate.state.combined.Add(std::move(lstate.state->state));
+  gstate.state.Combine(*lstate.state);
 
   auto& client_profiler = QueryProfiler::Get(context.client);
   context.thread.profiler.Flush(*this);
@@ -683,7 +683,7 @@ UngroupedDistinctAggregateFinalizeTask::AggregateDistinct() {
 
   // After scanning the distinct HTs, we can combine the thread-local agg states
   // with the thread-global
-  gstate.state.combined.Add(std::move(state.state));
+  gstate.state.Combine(state);
   finalize_event.FinalizeTask();
   return TaskExecutionResult::TASK_FINISHED;
 }
@@ -768,20 +768,29 @@ void VerifyNullHandling(
   }
 }
 
+void GlobalUngroupedAggregateState::Combine(
+  LocalUngroupedAggregateState& other) {
+  merge.Add({std::move(other.state)},
+            irs::WeightedPart<UngroupedAggregateState>::Merge);
+}
+
 void GlobalUngroupedAggregateState::Finalize(DataChunk& result,
                                              idx_t column_offset) {
-  if (!combined) {
-    combined.Add(CreateState());
+  if (!state) {
+    state = merge.Take().value;
+  }
+  if (!state) {
+    state = CreateState();
   }
   result.SetChildCardinality(1);
   for (idx_t aggr_idx = 0; aggr_idx < aggregates->size(); aggr_idx++) {
     auto& aggregate = (*aggregates)[aggr_idx];
     auto& func = aggregate.function;
     Vector state_vector(
-      Value::POINTER(CastPointerToValue(combined->aggregate_data[aggr_idx])),
+      Value::POINTER(CastPointerToValue(state->aggregate_data[aggr_idx])),
       count_t(1));
     AggregateFinalizeInputData aggr_input_data(
-      func, aggregate.GetFunctionData(), combined->arena);
+      func, aggregate.GetFunctionData(), state->arena);
     func.GetStateFinalizeCallback()(state_vector, aggr_input_data,
                                     result.data[column_offset + aggr_idx], 1,
                                     0);
@@ -797,7 +806,7 @@ SourceResultType PhysicalUngroupedAggregate::GetDataInternal(
 
   // initialize the result chunk with the aggregate values
   gstate.state.Finalize(chunk);
-  VerifyNullHandling(chunk, *gstate.state.combined, aggregates);
+  VerifyNullHandling(chunk, *gstate.state.state, aggregates);
   input.global_state.Cast<UngroupedAggregateGlobalSourceState>().finished =
     true;
 

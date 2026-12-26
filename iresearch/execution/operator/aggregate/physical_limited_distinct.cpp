@@ -18,6 +18,8 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/execution/operator/aggregate/aggregate_object.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
+#include "iresearch/utils/pairwise_merge.hpp"
+#include "iresearch/utils/weighted_part.hpp"
 
 namespace duckdb {
 
@@ -61,19 +63,9 @@ PhysicalLimitedDistinct::PhysicalLimitedDistinct(
 // Sink
 //===--------------------------------------------------------------------===//
 struct LimitedDistinctGlobalSinkState : public GlobalSinkState {
-  LimitedDistinctGlobalSinkState(const PhysicalLimitedDistinct& op,
-                                 ClientContext& context)
-    : limit_reached(false) {
-    auto aggregate_objects = GetAggregateObjects(op.aggregates);
-    auto payload_types = GetPayloadTypes(op.aggregates);
-    ht = std::make_unique<GroupedAggregateHashTable>(
-      context, Allocator::Get(context), op.group_types, payload_types,
-      aggregate_objects);
-  }
-
-  std::atomic<bool> limit_reached;
+  std::atomic<bool> limit_reached = false;
+  irs::PairwiseMerge<irs::WeightedPart<GroupedAggregateHashTable>> merge;
   std::unique_ptr<GroupedAggregateHashTable> ht;
-  absl::Mutex combine_lock;
 };
 
 struct LimitedDistinctLocalSinkState : public LocalSinkState {
@@ -106,6 +98,7 @@ struct LimitedDistinctLocalSinkState : public LocalSinkState {
   }
 
   std::unique_ptr<GroupedAggregateHashTable> ht;
+  bool reached_limit = false;
   ExpressionExecutor group_executor;
   ExpressionExecutor payload_executor;
   DataChunk group_chunk;
@@ -114,7 +107,7 @@ struct LimitedDistinctLocalSinkState : public LocalSinkState {
 
 std::unique_ptr<GlobalSinkState> PhysicalLimitedDistinct::GetGlobalSinkState(
   ClientContext& context) const {
-  return std::make_unique<LimitedDistinctGlobalSinkState>(*this, context);
+  return std::make_unique<LimitedDistinctGlobalSinkState>();
 }
 
 std::unique_ptr<LocalSinkState> PhysicalLimitedDistinct::GetLocalSinkState(
@@ -155,7 +148,7 @@ SinkResultType PhysicalLimitedDistinct::Sink(ExecutionContext& context,
 
   // Check if we have enough groups for early termination
   if (limit > 0 && lstate.ht->Count() >= limit) {
-    gstate.limit_reached = true;
+    lstate.reached_limit = !gstate.limit_reached.exchange(true);
     return SinkResultType::FINISHED;
   }
 
@@ -167,9 +160,10 @@ SinkCombineResultType PhysicalLimitedDistinct::Combine(
   auto& gstate = input.global_state.Cast<LimitedDistinctGlobalSinkState>();
   auto& lstate = input.local_state.Cast<LimitedDistinctLocalSinkState>();
 
-  if (lstate.ht->Count() > 0) {
-    absl::MutexLock guard(gstate.combine_lock);
-    gstate.ht->Combine(*lstate.ht);
+  if (lstate.ht->Count() > 0 &&
+      (lstate.reached_limit || !gstate.limit_reached)) {
+    gstate.merge.Add({std::move(lstate.ht)},
+                     irs::WeightedPart<GroupedAggregateHashTable>::Merge);
   }
   return SinkCombineResultType::FINISHED;
 }
@@ -177,6 +171,8 @@ SinkCombineResultType PhysicalLimitedDistinct::Combine(
 SinkFinalizeType PhysicalLimitedDistinct::Finalize(
   Pipeline& pipeline, Event& event, ClientContext& context,
   OperatorSinkFinalizeInput& input) const {
+  auto& gstate = input.global_state.Cast<LimitedDistinctGlobalSinkState>();
+  gstate.ht = gstate.merge.Take().value;
   return SinkFinalizeType::READY;
 }
 
@@ -186,10 +182,10 @@ SinkFinalizeType PhysicalLimitedDistinct::Finalize(
 struct LimitedDistinctGlobalSourceState : public GlobalSourceState {
   LimitedDistinctGlobalSourceState(const PhysicalLimitedDistinct& op,
                                    ClientContext& context)
-    : initialized(false),
-      total_rows(
-        op.sink_state->Cast<LimitedDistinctGlobalSinkState>().ht->Count()),
-      rows_scanned(0) {
+    : initialized(false), rows_scanned(0) {
+    if (auto& ht = op.sink_state->Cast<LimitedDistinctGlobalSinkState>().ht) {
+      total_rows = ht->Count();
+    }
     group_chunk.Initialize(Allocator::Get(context), op.group_types);
 
     std::vector<LogicalType> payload_types;
@@ -204,7 +200,7 @@ struct LimitedDistinctGlobalSourceState : public GlobalSourceState {
 
   AggregateHTScanState scan_state;
   bool initialized;
-  const idx_t total_rows;
+  idx_t total_rows = 0;
   std::atomic<idx_t> rows_scanned;
   DataChunk group_chunk;
   DataChunk payload_chunk;
@@ -245,6 +241,9 @@ SourceResultType PhysicalLimitedDistinct::GetDataInternal(
   auto& gstate_source =
     input.global_state.Cast<LimitedDistinctGlobalSourceState>();
 
+  if (gstate_source.total_rows == 0) {
+    return SourceResultType::FINISHED;
+  }
   if (!gstate_source.initialized) {
     gstate_sink.ht->InitializeScan(gstate_source.scan_state);
     gstate_source.initialized = true;

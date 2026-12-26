@@ -93,14 +93,17 @@ class StateWithBlockableTasks {
     can_block = false;
   }
 
-  //! Let no task block from now on, returns the ones to wake up
-  [[nodiscard]] std::vector<InterruptState> StopBlocking() {
+  void StopBlocking() {
     if (!can_block) {
-      return {};
+      return;
     }
-    absl::MutexLock guard(lock);
-    PreventBlocking();
-    return TakeBlockedTasks();
+    std::vector<InterruptState> woken_tasks;
+    {
+      absl::MutexLock guard(lock);
+      PreventBlocking();
+      woken_tasks = TakeBlockedTasks();
+    }
+    CallbackAll(woken_tasks);
   }
 
   void ResetBlocking() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {

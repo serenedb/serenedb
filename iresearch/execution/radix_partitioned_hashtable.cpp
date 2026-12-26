@@ -34,7 +34,8 @@
 #include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/temporary_memory_manager.hpp"
-#include "iresearch/utils/merge_slot.hpp"
+#include "iresearch/utils/pairwise_merge.hpp"
+#include "iresearch/utils/weighted_part.hpp"
 #include "pdqsort.h"
 
 namespace duckdb {
@@ -375,7 +376,7 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   //! Uncombined exported data, aligned one-to-one with the partitions of
   //! uncombined_data
   std::vector<std::unique_ptr<ColumnDataCollection>> uncombined_exported_data;
-  irs::MergeSlot<FinishedThreads> finished_threads;
+  irs::PairwiseMerge<irs::WeightedPart<FinishedThreads>> finished_threads;
   std::vector<std::unique_ptr<PartitionedTupleData>> local_data;
   std::vector<std::unique_ptr<PartitionedTupleData>> spare_data
     ABSL_GUARDED_BY(lock);
@@ -461,7 +462,7 @@ idx_t RadixHTGlobalSinkState::MinimumReservation() const {
 }
 
 void RadixHTGlobalSinkState::CollectThreads() {
-  if (const auto threads = finished_threads.Release()) {
+  if (const auto threads = finished_threads.Take().value) {
     local_data = std::move(threads->data);
     stored_allocators = std::move(threads->allocators);
     stored_allocators_size = threads->allocators_size;
@@ -1523,7 +1524,8 @@ void RadixPartitionedHashTable::Combine(ExecutionContext& context,
     thread->allocators_size = aggregate_allocator->AllocationSize();
     thread->allocators.push_back(std::move(aggregate_allocator));
   }
-  gstate.finished_threads.Add(std::move(thread));
+  gstate.finished_threads.Add({std::move(thread)},
+                              irs::WeightedPart<FinishedThreads>::Merge);
   if (!lstate.abandoned_exported_data.empty()) {
     const absl::MutexLock guard{gstate.lock};
     if (gstate.uncombined_exported_data.empty()) {

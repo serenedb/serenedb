@@ -152,7 +152,7 @@ class Table {
                              Corrupted();
                            }
                            if (off + kMaxToken > capacity) {
-                             std::memcpy(out + off, from, len);
+                             std::copy_n(from, len, out + off);
                              off += len;
                              return;
                            }

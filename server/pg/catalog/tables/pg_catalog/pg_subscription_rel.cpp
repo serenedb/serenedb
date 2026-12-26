@@ -18,61 +18,71 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/entry/subscription.h"
-#include "catalog/transaction.h"
-#include "pg/catalog/tables/tables.h"
-#include "pg/catalog/utils/lookup.h"
+#include <optional>
+
+#include "pg/catalog/tables/tables.hpp"
+#include "pg/catalog/utils/lookup.hpp"
+
+using sdb::catalog::NameSet;
+using sdb::catalog::NameView;
+using sdb::catalog::Object;
+using sdb::catalog::Oid;
 
 namespace sdb::pg {
 namespace {
 
+constexpr SystemIndex kIndexes[] = {
+  {kPgSubscriptionRelSql["srsubid"], SystemLookup::Object},
+};
+
 struct SubscribedRelation {
-  duckdb::idx_t subscription;
-  duckdb::idx_t relation;
-  char state;
-  uint64_t lsn;
+  Oid subscription = 0;
+  Oid relation = 0;
+  const catalog::TableProgress& progress;
 };
 
 class PgSubscriptionRel final : public SystemTableScan<kPgSubscriptionRelSql> {
  public:
   using SystemTableScan::SystemTableScan;
 
-  static constexpr std::tuple kSources{CatalogSetSource{
-    SystemCatalog::Database, duckdb::CatalogType::SUBSCRIPTION_ENTRY, {}}};
+  static constexpr std::tuple kSources{CatalogSource{
+    .scope = SystemScope::Place,
+    .kinds = kSubscriptions,
+    .indexes = kIndexes,
+  }};
 
   static constexpr auto kRelation = Shape<kSql, const SubscribedRelation>(
     Col<"srsubid">(&SubscribedRelation::subscription),
     Col<"srrelid">(&SubscribedRelation::relation),
-    Col<"srsubstate">(&SubscribedRelation::state),
+    Col<"srsubstate">([](const auto& row) { return row.progress.state; }),
     Col<"srsublsn">([](const auto& row) {
-      return row.lsn == 0 ? std::nullopt : std::optional<uint64_t>{row.lsn};
+      const auto position = row.progress.position;
+      return position == 0 ? std::nullopt : std::optional{position};
     }));
 
-  void Row(const catalog::SubscriptionCatalogEntry& subscription) {
-    for (const auto& relation : subscription.Relations(
-           catalog::SessionOf(Context(), Database()).Snapshot())) {
-      auto schema =
-        Database().GetSchema(Transaction(), duckdb::Identifier{relation.schema},
-                             duckdb::OnEntryNotFound::RETURN_NULL);
-      if (!schema) {
-        continue;
+  void Row(const Object& object, const catalog::SubscriptionDefinition&) {
+    const auto progress = ProgressOf(Context(), object);
+    if (!progress.tables) {
+      return;
+    }
+    const auto& version = Version();
+    for (const auto& table : *progress.tables) {
+      const auto schema = version.Find(
+        NameView{object.header.parent, NameSet::Schemas, table.table.schema});
+      const auto relation =
+        schema == 0 ? Oid{0}
+                    : version.Find(
+                        NameView{schema, NameSet::Relations, table.table.name});
+      if (relation != 0) {
+        Emit<kRelation>({object.header.oid, relation, table});
       }
-      auto table =
-        FindMember(Transaction(), *schema, duckdb::CatalogType::TABLE_ENTRY,
-                   duckdb::Identifier{relation.table});
-      if (!table) {
-        continue;
-      }
-      Emit<kRelation>({.subscription = subscription.oid,
-                       .relation = table->oid,
-                       .state = static_cast<char>(relation.state),
-                       .lsn = relation.lsn});
     }
   }
 };
 
 }  // namespace
 
-SystemTable gPgSubscriptionRel = SystemTableOf<PgSubscriptionRel>();
+constinit const SystemTable gPgSubscriptionRel =
+  SystemTableOf<PgSubscriptionRel>();
 
 }  // namespace sdb::pg

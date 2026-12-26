@@ -108,6 +108,83 @@ statement_timeout
 7min
 
 
+statement ok
+SET statement_timeout = '1.0001min';
+
+
+query
+SHOW statement_timeout;
+----
+statement_timeout
+1min
+
+
+statement ok
+SET statement_timeout = '0.0001h';
+
+
+query
+SHOW statement_timeout;
+----
+statement_timeout
+0
+
+
+statement ok
+SET statement_timeout = '1.5min';
+
+
+query
+SHOW statement_timeout;
+----
+statement_timeout
+90s
+
+
+statement ok
+SET statement_timeout = '1.51h';
+
+
+query
+SHOW statement_timeout;
+----
+statement_timeout
+91min
+
+
+statement ok
+SET statement_timeout = '0.51d';
+
+
+query
+SHOW statement_timeout;
+----
+statement_timeout
+12h
+
+
+statement ok
+SET statement_timeout = '1.0004s';
+
+
+query
+SHOW statement_timeout;
+----
+statement_timeout
+1s
+
+
+statement ok
+SET statement_timeout = '2000.6ms';
+
+
+query
+SHOW statement_timeout;
+----
+statement_timeout
+2001ms
+
+
 skipif postgres
 statement ok
 SET statement_timeout = '09s';

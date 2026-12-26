@@ -35,35 +35,12 @@
 #include <iresearch/search/lead/make.hpp>
 
 #include "index/index_tests.hpp"
-
-#ifdef SERENEDB_HAVE_JEMALLOC
-#include <jemalloc/jemalloc.h>
-#endif
+#include "utils/thread_allocated_bytes.hpp"
 
 namespace {
 
-#ifdef SERENEDB_HAVE_JEMALLOC
-// jemalloc counts per thread and never resets, so only deltas mean anything.
-// `thread.allocated` is bytes requested; `nmalloc` under `thread` is not
-// exposed, so the count comes from the arena-independent bin totals being
-// unavailable -- bytes is what this instrument reports.
-uint64_t ThreadAllocatedBytes() {
-  uint64_t allocated = 0;
-  size_t size = sizeof(allocated);
-  // A refresh is needed before every read: the value is cached per thread.
-  uint64_t epoch = 1;
-  size_t epoch_size = sizeof(epoch);
-  mallctl("epoch", &epoch, &epoch_size, &epoch, sizeof(epoch));
-  if (mallctl("thread.allocated", &allocated, &size, nullptr, 0) != 0) {
-    return 0;
-  }
-  return allocated;
-}
-constexpr bool kHaveCounter = true;
-#else
-uint64_t ThreadAllocatedBytes() { return 0; }
-constexpr bool kHaveCounter = false;
-#endif
+using tests::kHaveCounter;
+using tests::ThreadAllocatedBytes;
 
 class PostingAllocTestCase : public tests::IndexTestBase {};
 

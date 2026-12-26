@@ -39,19 +39,19 @@ explain select * from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testin
 
 # verify min/max stats on timestamp cols work
 query nosort empty
-explain select * from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/timestamp.parquet') where time < '2020-10-04';
+explain select * from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/timestamp.parquet') where "Time" < '2020-10-04';
 ----
 
 query nosort empty
-explain select * from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/timestamp.parquet') where time > '2020-10-06';
+explain select * from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/timestamp.parquet') where "Time" > '2020-10-06';
 ----
 
 query nosort empty
-explain select * from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/timestamp-ms.parquet') where time < '2020-10-04';
+explain select * from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/timestamp-ms.parquet') where "Time" < '2020-10-04';
 ----
 
 query nosort empty
-explain select * from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/timestamp-ms.parquet') where time > '2020-10-06';
+explain select * from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/timestamp-ms.parquet') where "Time" > '2020-10-06';
 ----
 
 query nosort empty
@@ -75,7 +75,7 @@ explain select * from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testin
 # see if stats work correctly for globs
 
 query nosort nostats
-explain select time from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/timestamp*.parquet') where time > '2020-10-06'
+explain select "Time" from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/timestamp*.parquet') where "Time" > '2020-10-06'
 ----
 
 statement ok
@@ -85,13 +85,13 @@ SET parquet_metadata_cache=true;
 
 # no stats since there are two files and the cache is on but we have not read all files yet
 query nosort nostats
-explain select time from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/timestamp*.parquet') where time > '2020-10-06'
+explain select "Time" from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/timestamp*.parquet') where "Time" > '2020-10-06'
 ----
 
 statement ok
-select time from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/timestamp*.parquet') where time > '2020-10-06'
+select "Time" from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/timestamp*.parquet') where "Time" > '2020-10-06'
 
 # but now we should have them
 query nosort nostats
-explain select time from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/timestamp*.parquet') where time > '2020-10-06'
+explain select "Time" from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/timestamp*.parquet') where "Time" > '2020-10-06'
 ----

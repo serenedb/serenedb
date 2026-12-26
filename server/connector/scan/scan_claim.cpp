@@ -40,8 +40,8 @@
 #include <tuple>
 #include <vector>
 
-#include "connector/scan/scan_function.h"
-#include "connector/scan/scan_state.h"
+#include "connector/scan/scan_function.hpp"
+#include "connector/scan/scan_state.hpp"
 
 namespace sdb::connector {
 
@@ -660,9 +660,7 @@ bool MultiColumnDead(duckdb::ClientContext& context, RowGroupChecks& checks,
       }
     }
     if (irs::ZoneDead(duckdb::ExpressionFilter::CheckExpressionStatistics(
-          context, *check.filter->expr,
-          duckdb::array_ptr<const duckdb::BaseStatistics>(
-            check.stats.data(), check.stats.size())))) {
+          context, *check.filter->expr, check.stats))) {
       return true;
     }
   }
@@ -727,7 +725,7 @@ void BuildRowGroupChecks(const ScanGlobalState& g,
     }
     checks.columns.push_back({
       .reader = reader,
-      .filter = &spec.filter->Cast<duckdb::ExpressionFilter>(),
+      .filter = &irs::utils::downCast<duckdb::ExpressionFilter>(*spec.filter),
       .state = &states.State(context, *spec.filter),
       .window = {},
     });
@@ -743,7 +741,8 @@ void BuildMultiColumnChecks(const ScanGlobalState& g,
   }
   const auto& bind = g.Bind();
   for (const auto& filter : g.pushed_filters->GetMultiColumnFilters()) {
-    const auto& expression = filter->Cast<duckdb::ExpressionFilter>();
+    const auto& expression =
+      irs::utils::downCast<duckdb::ExpressionFilter>(*filter);
     MultiColumnCheck check{.filter = &expression};
     for (const auto projection : expression.column_indexes) {
       const auto proj = projection.GetIndex();

@@ -49,7 +49,8 @@ create table C (
 statement ok
 insert into C values ([true]);
 
+# serened names the type that the user made, as PostgreSQL's pg_typeof does
 query
 select typeof(vis) from C;
 ----
-BOOLEAN[]
+bar[]

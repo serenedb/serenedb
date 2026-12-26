@@ -101,6 +101,61 @@ def test_the_comment_above_a_statement_names_its_case():
     assert cases[1].check == "count"
 
 
+class Upstream:
+    def __init__(self, monkeypatch, tmp_path, files):
+        self.files, self.fetched = files, []
+        monkeypatch.setattr(api, "UPSTREAM_CACHE", tmp_path / "cache")
+        monkeypatch.setattr(api.urllib.request, "urlopen", self.urlopen)
+
+    def urlopen(self, url, timeout):
+        self.fetched.append(url)
+        return contextlib.nullcontext(SimpleNamespace(read=lambda: self.files[url].encode()))
+
+
+def git(repo, *argv):
+    return subprocess.run(["git", "-C", str(repo), *argv], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def test_a_side_reads_the_queries_its_own_revision_pins_once(tmp_path, monkeypatch):
+    old, new = "a" * 40, "b" * 40
+    up = Upstream(monkeypatch, tmp_path, {f"https://raw.githubusercontent.com/o/r/{old}/q.sql": "SELECT 1;",
+                                          f"https://raw.githubusercontent.com/o/r/{new}/q.sql": "SELECT 2;"})
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "-q")
+    (repo / "queries.pin").write_text(f"o/r@{old}:q.sql\n")
+    git(repo, "add", "queries.pin")
+    git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "pin")
+    base = api.Side("base", None, repo, rev=git(repo, "rev-parse", "HEAD"))
+    (repo / "queries.pin").write_text(f"o/r@{new}:q.sql\n")
+    head = api.Side("head", None, repo)
+    assert [base.upstream(repo / "queries.pin"), head.upstream(repo / "queries.pin")] == ["SELECT 1;", "SELECT 2;"]
+    assert head.upstream(repo / "queries.pin") == "SELECT 2;" and len(up.fetched) == 2
+    (repo / "queries.pin").write_text("o/r@main:q.sql\n")
+    with pytest.raises(ValueError, match="must name <owner>/<repo>@<40-digit commit>:<path>"):
+        head.upstream(repo / "queries.pin")
+
+
+def test_clickbench_and_searchbench_run_the_queries_their_repositories_publish(tmp_path, monkeypatch):
+    found = {b.name: b for b in bench.discover(ROOT)}
+    urls = {}
+    for name in ("clickbench", "searchbench"):
+        pin = api.UPSTREAM.fullmatch((ROOT / "tests" / "bench" / name / "queries.pin").read_text().strip())
+        assert pin.group(3) == "serenedb/queries.sql", name
+        urls[name] = api.UPSTREAM_URL.format(*pin.groups())
+    Upstream(monkeypatch, tmp_path, {urls["clickbench"]: "SELECT COUNT(*) FROM hits;\n" + "".join(
+                                         f"SELECT {i};\n" for i in range(2, 13)),
+                                     urls["searchbench"]: "-- Q01 task=count\nSELECT 1;\n-- Q02 task=top_k\nSELECT 2;\n"})
+    side = api.Side("head", None, ROOT)
+    clickbench = found["clickbench"].cases(side)
+    assert [(c.id, c.sql, c.check) for c in clickbench[:2]] == [("Q01", "SELECT COUNT(*) FROM hits", "sorted"),
+                                                                ("Q02", "SELECT 2", "sorted")]
+    assert (clickbench[-1].id, clickbench[-1].tags, clickbench[-1].check) == ("Q12", {"check": "count"}, "count")
+    searchbench = found["searchbench"].cases(side)
+    assert [(c.id, c.tags["task"], c.check) for c in searchbench] == [("Q01", "count", "sorted"),
+                                                                      ("Q02", "top_k", "count")]
+
+
 @pytest.mark.parametrize("text, error", [
     ("SELECT 1;\n-- Q01\nSELECT 2;", "before the first case"),
     ("-- Q01\nSELECT 1;\n-- Q01\nSELECT 2;", "defined twice"),
@@ -956,15 +1011,12 @@ def test_every_bench_machine_has_an_architecture_and_a_disk_the_runner_pools_can
         assert machine["volume_type"] == "gp3" or not {"iops", "throughput"} & machine.keys(), name
         if name in clickbench:
             assert (machine["volume_type"], machine["disk_gb"]) == ("gp2", 500), name
-    runners = (ROOT / "scripts" / "ci" / "aws" / "runners.tf").read_text()
-    assert 'jsondecode(file("${path.module}/../bench_machines.json")).machines' in runners
 
 
 def test_the_aws_build_vms_take_builds_but_never_the_benchmarks_of_the_boxes():
-    variables = (ROOT / "scripts" / "ci" / "aws" / "variables.tf").read_text()
-    block = re.search(r'variable "build_pools" \{(.*?)\n\}', variables, re.S).group(1)
-    pools = [set(re.findall(r'"([^"]+)"', found)) for found in re.findall(r"labels\s*=\s*\[([^\]]*)\]", block)]
-    assert pools == [{"linux-amd64", "build"}, {"linux-arm64", "build"}]
+    vms = json.loads((ROOT / "scripts" / "ci" / "aws" / "runners.json").read_text())["vms"]
+    pools = [set(vm["labels"]) for vm in vms.values()]
+    assert {"linux-amd64", "build"} in pools and {"linux-arm64", "build", "test"} in pools
     workflow = (ROOT / ".github" / "workflows" / "bench.yml").read_text()
     asked = [set(re.findall(r"- (\S+)", block)) for block in re.findall(r"runs-on:\n((?:\s+- \S+\n)+)", workflow)]
     assert asked and all(labels - pool for labels in asked for pool in pools)
@@ -1078,13 +1130,15 @@ def test_the_merge_base_builds_clean_with_the_build_scripts_of_the_head(tmp_path
 
 
 def test_benchmark_definitions_are_no_build_input_but_their_tools_are():
-    assert not ci._is_build_input("tests/bench/clickbench/queries.sql")
+    assert not ci._is_build_input("tests/bench/clickbench/create.sql")
+    assert not ci._is_build_input("tests/bench/clickbench/queries.pin")
     assert not ci._is_build_input("tests/bench/search-benchmark-game/bench.py")
     assert not ci._is_build_input("tests/bench/README.md")
     assert not ci._is_build_input("scripts/ci/bench.sh")
     for path in ("scripts/ci/bench_machines.json", "scripts/ci/bench_cloud.py", "scripts/ci/bench_cloud.sh",
-                 "scripts/ci/bench_trigger.py", "scripts/ci/rerun_lost.py", "scripts/ci/aws/runners.tf",
-                 "scripts/ci/aws/templates/user-data.sh", "scripts/ci/tests/test_bench.py"):
+                 "scripts/ci/bench_report.py", "scripts/ci/bench_trigger.py", "scripts/ci/rerun_lost.py",
+                 "scripts/ci/aws/runners.tf",
+                 "scripts/ci/aws/vm.sh", "scripts/ci/tests/test_bench.py"):
         assert not ci._is_build_input(path), path
     assert ci._is_build_input("tests/bench/search-benchmark-game/build_index.cpp")
     assert "bin/search-benchmark-game-query" in ci.BUNDLE_PATHS
@@ -1166,6 +1220,25 @@ def test_a_published_driver_measures_this_build_and_keeps_its_result(tmp_path, m
     assert (tmp_path / "out" / "bench" / "clickbench" / "driver.log").read_text() == log
     checkout = tmp_path / "data" / "clickbench" / "published" / "ClickBench"
     assert (checkout / "serenedb").is_dir() and not (checkout / "umbra").exists()
+    path = "serenedb/queries.sql"
+    assert json.loads((tmp_path / "out" / "bench" / "clickbench" / "source.json").read_text()) == {
+        "repo": "serenedb/ClickBench", "commit": _git(tmp_path / "origin" / "ClickBench.git", "rev-parse", "main"),
+        "queries": {"Q0": {"path": path, "line": 1, "sql": "SELECT 1;"},
+                    "Q1": {"path": path, "line": 3, "sql": "SELECT 2;"}}}
+
+
+def test_searchbench_names_the_line_and_the_statements_under_each_query_header(tmp_path):
+    (tmp_path / "serenedb").mkdir()
+    (tmp_path / "serenedb" / "queries.sql").write_text(
+        "-- notes about the file\n\n-- Q01 task=count\nSELECT count(*)\nFROM t;\n\n-- Q02 task=top_k\n"
+        "SET a = 1;\n-- a comment\nSELECT 2;\n")
+    found = {b.name: b for b in bench.discover(ROOT)}
+    path = "serenedb/queries.sql"
+    assert found["searchbench"].query_sources(tmp_path) == {
+        "Q01": {"path": path, "line": 3, "sql": "SELECT count(*) FROM t;"},
+        "Q02": {"path": path, "line": 7, "sql": "SET a = 1; SELECT 2;"}}
+    assert found["tpch"].query_sources(ROOT)["Q01"]["path"] == "third_party/dbgen/queries/q01.sql"
+    assert found["tpcds"].query_sources(ROOT)["Q99"]["path"] == "third_party/dsdgen/queries/99.sql"
 
 
 @pytest.mark.parametrize("argv, detail", [

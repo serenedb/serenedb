@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/tables/tables.h"
+#include "pg/catalog/tables/tables.hpp"
 
 namespace sdb::pg {
 namespace {
@@ -50,6 +50,7 @@ constexpr auto kPart = Shape<kInfoSqlPartsSql, const SqlPart>(
 
 }  // namespace
 
-SystemTable gInfoSqlParts = SystemTableOf<StaticTable<kPart, kParts>>();
+constinit const SystemTable gInfoSqlParts =
+  SystemTableOf<StaticTable<kPart, kParts>>();
 
 }  // namespace sdb::pg

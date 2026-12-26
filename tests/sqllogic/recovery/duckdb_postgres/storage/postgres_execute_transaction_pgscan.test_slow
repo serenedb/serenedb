@@ -15,7 +15,7 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
 
 statement ok
-CREATE OR REPLACE TABLE s.postgres_execute_attempt(i INTEGER);
+CREATE OR REPLACE TABLE s.public.postgres_execute_attempt(i INTEGER);
 
 statement ok
 BEGIN
@@ -33,7 +33,7 @@ statement ok
 ROLLBACK
 
 query
-FROM s.postgres_execute_attempt
+FROM s.public.postgres_execute_attempt
 ----
 i
 
@@ -53,7 +53,7 @@ statement ok
 COMMIT
 
 query rowsort
-FROM s.postgres_execute_attempt
+FROM s.public.postgres_execute_attempt
 ----
 i
 42
@@ -63,10 +63,11 @@ statement ok
 CALL enable_logging('PostgresQueryLog', storage='memory');
 
 statement ok
-CALL pg_clear_cache();
+CALL sdb_clear_server_cache();
 
+# A listing asks the server more than once, all in one transaction.
 statement ok
-DESCRIBE
+SELECT * FROM sdb_tables() WHERE database_name = 's'
 
 query
 SELECT count(*) FROM sdb_logs_parsed('PostgresQueryLog') WHERE query LIKE 'BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ%'

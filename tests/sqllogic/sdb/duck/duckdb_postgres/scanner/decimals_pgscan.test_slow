@@ -14,7 +14,10 @@ statement ok
 DETACH pg_admin_${__DATABASE__};
 
 statement ok
-CALL postgres_attach('host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}', sink_schema='${__DATABASE__}');
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES);
+
+statement ok
+USE s;
 
 query rowsort
 SELECT * FROM dec_0_1

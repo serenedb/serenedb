@@ -2,4 +2,5 @@ CreateSchemaStmt <- 'SCHEMA' IfNotExists? QualifiedName? SchemaAuthorization? Wi
 
 SchemaAuthorization <- 'AUTHORIZATION' OwnerRoleSpec
 
-WithOptionList <- 'WITH' RelOptionList
+WithOptionList <- 'WITH' OptionList
+OptionList <- Parens(List(RelOption))

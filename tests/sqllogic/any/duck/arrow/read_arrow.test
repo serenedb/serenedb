@@ -20,7 +20,7 @@ SELECT * FROM read_arrow('${__TEST_DIR__}/test.arrows');
 
 # Check that the replacement scan works
 query
-SELECT * FROM "${__TEST_DIR__}/test.arrows";
+SELECT * FROM '${__TEST_DIR__}/test.arrows';
 ----
 42	string
 
@@ -52,6 +52,6 @@ ARROW-1: Initial Arrow Code Commit
 
 # Check a filter that has to select from multiple batches
 query
-SELECT count(*) from "${TEST_RESOURCES}/duckdb/data/arrow/test.arrows" WHERE dayname(time::TIMESTAMP) = 'Wednesday';
+SELECT count(*) from '${TEST_RESOURCES}/duckdb/data/arrow/test.arrows' WHERE dayname(time::TIMESTAMP) = 'Wednesday';
 ----
 2927

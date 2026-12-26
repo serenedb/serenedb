@@ -1,9 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/optimizer/rule/list_comprehension_rewrite.hpp
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -11,13 +15,22 @@
 
 namespace duckdb {
 
-//! Rewrites list comprehensions that use struct_pack for filter/result into list_filter + list_apply
-class ListComprehensionRewriteRule : public Rule {
-public:
-	explicit ListComprehensionRewriteRule(ExpressionRewriter &rewriter);
+//! Rewrites list comprehensions that use struct_pack for filter/result into
+//! list_filter + list_apply
+class ListComprehensionRewriteRule final : public Rule {
+ public:
+  constexpr ListComprehensionRewriteRule() : Rule{kPattern} {}
 
-	std::unique_ptr<Expression> Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings, bool &fixed_point,
-	                             bool is_root) override;
+  std::unique_ptr<Expression> Apply(ExpressionRewriter& rewriter,
+                                    LogicalOperator& op,
+                                    ExpressionBindings& bindings,
+                                    bool& fixed_point,
+                                    bool is_root) const final;
+
+ private:
+  static constexpr ExpressionPattern kPattern{
+    .classes = Classes(ExpressionClass::BOUND_FUNCTION),
+  };
 };
 
-} // namespace duckdb
+}  // namespace duckdb

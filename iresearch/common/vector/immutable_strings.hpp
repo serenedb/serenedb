@@ -27,13 +27,15 @@
 namespace duckdb {
 
 struct ImmutableStrings {
-	DUCKDB_API static bool Certified(const AuxiliaryDataSet &set);
-	DUCKDB_API static std::unique_ptr<AuxiliaryDataHolder> Reference(buffer_ptr<AuxiliaryDataSet> set);
-	DUCKDB_API static void Copy(const Vector &source, Vector &target, idx_t source_count, idx_t source_offset,
-	                            idx_t target_offset);
-	DUCKDB_API static void Copy(const Vector &source, Vector &target, const SelectionVector &sel, idx_t source_count,
-	                            idx_t source_offset, idx_t target_offset);
-	DUCKDB_API static void Append(Vector &list, const Vector &source, idx_t count);
+  static bool Certified(const AuxiliaryDataSet& set);
+  static std::unique_ptr<AuxiliaryDataHolder> Reference(
+    std::shared_ptr<AuxiliaryDataSet> set);
+  static void Copy(const Vector& source, Vector& target, idx_t source_count,
+                   idx_t source_offset, idx_t target_offset);
+  static void Copy(const Vector& source, Vector& target,
+                   const SelectionVector& sel, idx_t source_count,
+                   idx_t source_offset, idx_t target_offset);
+  static void Append(Vector& list, const Vector& source, idx_t count);
 };
 
-} // namespace duckdb
+}  // namespace duckdb

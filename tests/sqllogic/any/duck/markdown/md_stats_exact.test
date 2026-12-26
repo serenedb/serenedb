@@ -1,6 +1,6 @@
 show-column-names false
 
-# description: md_stats(doc, exact) — opt-in cmark-derived structural counts (#21)
+# description: md_stats(doc, exact) -- opt-in cmark-derived structural counts (#21)
 
 onlyif duckdb
 statement ok
@@ -12,7 +12,7 @@ LOAD markdown
 # code, count images as links, and miss reference links, autolinks, setext
 # headings, indented code blocks and ~~~ fences.
 #
-# md_stats(doc) is NOT changed — same return type, same values. The second
+# md_stats(doc) is NOT changed -- same return type, same values. The second
 # argument opts into counts taken from cmark's AST, which by construction agree
 # with this extension's own extractors (md_extract_links,
 # md_extract_code_blocks) instead of giving a second opinion on the same doc.
@@ -27,27 +27,24 @@ CREATE TEMPORARY MACRO doc() AS (E'# Title\nInline [a](http://a) and image ![i](
 # The headline divergence. The scanner finds five "[text](target)" matches: the
 # real link, the image, the one in a code span and the two inside the fence. It
 # finds neither the reference link nor the autolink. cmark sees three links.
-# the temporary macro is named with temp: serened, as PostgreSQL, finds a temporary function only by a qualified name
 query
-SELECT (md_stats(temp.doc())).link_count, (md_stats(temp.doc(), true)).link_count;
+SELECT (md_stats(doc())).link_count, (md_stats(doc(), true)).link_count;
 ----
 5	3
 
-# Exact mode agrees with the extractors — that is the contract, not a
+# Exact mode agrees with the extractors -- that is the contract, not a
 # coincidence of this document.
-# as above
 query
-SELECT (md_stats(temp.doc(), true)).link_count = len(md_extract_links(temp.doc())),
-       (md_stats(temp.doc(), true)).code_block_count = len(md_extract_code_blocks(temp.doc()));
+SELECT (md_stats(doc(), true)).link_count = len(md_extract_links(doc())),
+       (md_stats(doc(), true)).code_block_count = len(md_extract_code_blocks(doc()));
 ----
 t	t
 
 # An image is not a link. It is counted by the scanner and not by exact mode,
 # and md_extract_images finds exactly the one the scanner over-counted.
-# as above
 query
-SELECT (md_stats(temp.doc())).link_count - (md_stats(temp.doc(), true)).link_count
-       >= len(md_extract_images(temp.doc()));
+SELECT (md_stats(doc())).link_count - (md_stats(doc(), true)).link_count
+       >= len(md_extract_images(doc()));
 ----
 t
 
@@ -60,9 +57,8 @@ t
 # Newer DuckDB rejects named arguments on functions that do not declare them,
 # which is the correct behaviour. The contract asserted here -- exact mode
 # takes link_count from cmark -- is unchanged; only the spelling is.
-# as above
 query
-SELECT (md_stats(temp.doc(), true)).link_count;
+SELECT (md_stats(doc(), true)).link_count;
 ----
 3
 
@@ -97,7 +93,7 @@ SELECT (md_stats(E'    indented code')).code_block_count,
 0	1
 
 # markdown_security_regression.test: a document where the two agree. Exact mode
-# is not a general shift in the numbers — it only moves where the scanners were
+# is not a general shift in the numbers -- it only moves where the scanners were
 # wrong.
 query
 SELECT (md_stats(E'# H1\n## H2\ntext [a](b) and [c](d)\n```\ncode\n```', true)).heading_count,
@@ -114,23 +110,21 @@ SELECT (md_stats(repeat('a', 5) || '[' || repeat('b', 300000), true)).link_count
 0
 
 # =============================================================================
-# The textual fields are the same under both modes — "exact" is scoped to the
+# The textual fields are the same under both modes -- "exact" is scoped to the
 # three structural counts and claims nothing about word or character counting.
 # =============================================================================
 
-# as above
 query
-SELECT (md_stats(temp.doc())).word_count = (md_stats(temp.doc(), true)).word_count
-   AND (md_stats(temp.doc())).char_count = (md_stats(temp.doc(), true)).char_count
-   AND (md_stats(temp.doc())).line_count = (md_stats(temp.doc(), true)).line_count
-   AND (md_stats(temp.doc())).reading_time_minutes = (md_stats(temp.doc(), true)).reading_time_minutes;
+SELECT (md_stats(doc())).word_count = (md_stats(doc(), true)).word_count
+   AND (md_stats(doc())).char_count = (md_stats(doc(), true)).char_count
+   AND (md_stats(doc())).line_count = (md_stats(doc(), true)).line_count
+   AND (md_stats(doc())).reading_time_minutes = (md_stats(doc(), true)).reading_time_minutes;
 ----
 t
 
 # exact := false is exactly the one-argument function.
-# as above
 query
-SELECT md_stats(temp.doc(), false) = md_stats(temp.doc());
+SELECT md_stats(doc(), false) = md_stats(doc());
 ----
 t
 
@@ -151,9 +145,8 @@ SELECT (md_stats('', true)).link_count, (md_stats('', true)).code_block_count;
 0	0
 
 # The flag does not have to be a constant: it is read per row.
-# as above
 query
-SELECT f, (md_stats(temp.doc(), f)).link_count FROM (VALUES (false), (true)) t(f) ORDER BY f;
+SELECT f, (md_stats(doc(), f)).link_count FROM (VALUES (false), (true)) t(f) ORDER BY f;
 ----
 f	5
 t	3

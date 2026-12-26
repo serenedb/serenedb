@@ -1,17 +1,7 @@
 # ROLLBACK of CREATE INDEX ... USING inverted.
 #
-# Kept apart from the other index-rollback files because it is the one index
-# rollback with two compensators that have to agree. The backfill registers a
-# transaction_abort_cleanup on the session state (see
-# SereneDBPhysicalCreateIndex) which drops the uncommitted index's store half
-# and its iresearch directory; duckdb's undo walk then calls
-# DuckIndexEntry::Rollback on the version that created the entry, which takes
-# the index off the relation's TableIndexList. Before the catalog split only the
-# first of those existed, and it only ran when a client state was present.
-#
-# What is pinned: nothing of the index survives, the relation is unharmed, and
-# the name is free -- both the catalog name and the physical half behind it,
-# which is what a second CREATE under the same name actually proves.
+# Nothing of the index survives, the relation is unharmed, and the name is free,
+# which a second CREATE under the same name proves.
 
 
 statement ok
@@ -50,7 +40,7 @@ n
 statement error
 SELECT id FROM ixci_idx;
 ----
-db error: ERROR: Table with name ixci_idx does not exist!<slt:ignore>
+db error: ERROR: relation "ixci_idx" does not exist<slt:ignore>
 
 
 # The relation is unharmed: it still reads, and it still takes writes.

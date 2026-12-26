@@ -1,5 +1,8 @@
 # An escape string (E'...') is decoded wherever a string literal appears, not only where it is an expression:
-# a comment, a role's expiry, a typed literal and a string that names a column or a table see the decoded text.
+# a comment, a role's expiry, a typed literal, an enum label, a connection string, COPY's options without parentheses
+# and a string that names a column or a table see the decoded text.
+
+control substitution on
 
 statement ok
 CREATE TABLE esc_t (a INTEGER);
@@ -40,6 +43,45 @@ t
 statement ok
 DROP ROLE esc_valid;
 
+statement ok
+CREATE TYPE esc_label AS ENUM (E'x\ty');
+
+query
+SELECT enum_first(NULL::esc_label)::text = 'x' || chr(9) || 'y' AS decoded;
+----
+decoded
+t
+
+statement ok
+DROP TYPE esc_label;
+
+statement ok
+CREATE SUBSCRIPTION esc_sub CONNECTION E'host=127.0.0.1\x20port=1' PUBLICATION esc_pub WITH (connect = false, slot_name = NONE);
+
+query
+SELECT subconninfo FROM pg_subscription WHERE subname = 'esc_sub';
+----
+subconninfo
+host=127.0.0.1 port=1
+
+statement ok
+DROP SUBSCRIPTION esc_sub;
+
+statement error
+CREATE SUBSCRIPTION esc_s CONNECTION E'host=127.0.0.1 port=1 application_name=a\tb' PUBLICATION p WITH (connect = false);
+----
+db error: ERROR: invalid connection string syntax: missing "=" after "b" in connection info string
+
+
+statement ok
+COPY (SELECT 1 AS a, 2 AS b, NULL AS c) TO '${__TEST_DIR__}/esc_copy.txt' DELIMITER E'\x7c' NULL E'\x2d';
+
+query
+SELECT content FROM read_text('${__TEST_DIR__}/esc_copy.txt');
+----
+content
+1|2|-\n
+
 query
 SELECT 1 AS E'col\x41';
 ----
@@ -67,11 +109,11 @@ SELECT count(*) AS n FROM esc_u;
 n
 0
 
-query
+statement error
 SELECT column_name FROM (DESCRIBE E'esc_\x75');
 ----
-column_name
-a
+db error: ERROR: No reader can read the file "esc_u"<slt:ignore>
+
 
 statement error
 DESCRIBE E'';

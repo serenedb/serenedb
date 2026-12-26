@@ -1,0 +1,137 @@
+# The rows that were there before a foreign key with NOT VALID may have no
+# parent. Who changes such a row and keeps its key isn't stopped, not by the
+# commit either, which looks again when somebody has changed the parents.
+
+statement ok
+CREATE TABLE fnv_p (id INT PRIMARY KEY);
+
+
+statement ok
+INSERT INTO fnv_p VALUES (1), (2);
+
+
+statement ok
+CREATE TABLE fnv_c (id INT PRIMARY KEY, p_id INT, note TEXT);
+
+
+statement ok
+INSERT INTO fnv_c (id, p_id) VALUES (1, 1), (2, 7);
+
+
+statement ok
+ALTER TABLE fnv_c ADD CONSTRAINT fnv_fk FOREIGN KEY (p_id) REFERENCES fnv_p (id) NOT VALID;
+
+
+connection s1
+statement ok
+BEGIN;
+
+
+connection s1
+statement count 1
+UPDATE fnv_c SET note = 'kept', p_id = p_id WHERE id = 2;
+
+
+connection s1
+statement ok
+INSERT INTO fnv_c (id, p_id) VALUES (3, 1);
+
+
+connection s2
+statement ok
+INSERT INTO fnv_p VALUES (3);
+
+
+connection s1
+statement ok
+COMMIT;
+
+
+connection s1
+statement ok
+BEGIN;
+
+
+connection s1
+statement count 1
+UPDATE fnv_c SET note = 'kept again' WHERE id = 2;
+
+
+connection s1
+statement ok
+INSERT INTO fnv_c (id, p_id) VALUES (4, 2);
+
+
+connection s2
+statement ok
+DELETE FROM fnv_p WHERE id = 2;
+
+
+connection s1
+statement error
+COMMIT;
+----
+db error: ERROR: insert or update on table "fnv_c" violates foreign key constraint "fnv_fk"
+DETAIL: Key (p_id)=(2) is not present in table "fnv_p".
+
+
+query
+SELECT * FROM fnv_c ORDER BY id;
+----
+id	p_id	note
+1	1	NULL
+2	7	kept
+3	1	NULL
+
+
+# The same with rows that the statement writes into files itself, and with a key
+# of two columns, one of another type than the one it refers to.
+statement ok
+CREATE TABLE fnv_p2 (a BIGINT, b TEXT, PRIMARY KEY (b, a));
+
+
+statement ok
+INSERT INTO fnv_p2 VALUES (1, 'x');
+
+
+statement ok
+CREATE TABLE fnv_big (id INT PRIMARY KEY, a INT, b TEXT, pad TEXT) WITH (compaction_floor_segment_bytes = 10000);
+
+
+statement ok
+INSERT INTO fnv_big SELECT i, 1 + i % 3, CASE WHEN i % 5 = 0 THEN NULL ELSE 'x' END, repeat(i::TEXT, 20) FROM range(20000) r(i);
+
+
+statement ok
+ALTER TABLE fnv_big ADD CONSTRAINT fnv_big_fk FOREIGN KEY (a, b) REFERENCES fnv_p2 (a, b) NOT VALID;
+
+
+statement count 20000
+UPDATE fnv_big SET a = a, b = b, id = id + 100000;
+
+
+statement count 20000
+UPDATE fnv_big SET id = id - 100000;
+
+
+statement error
+UPDATE fnv_big SET a = CASE id WHEN 0 THEN 2 WHEN 3 THEN 2 ELSE a END, id = id + 100000;
+----
+db error: ERROR: insert or update on table "fnv_big" violates foreign key constraint "fnv_big_fk"
+DETAIL: Key (a, b)=(2, x) is not present in table "fnv_p2".
+
+
+# Row 0 has no key, a part of it is NULL.
+statement count 20000
+UPDATE fnv_big SET a = CASE id WHEN 0 THEN 2 ELSE a END, id = id + 100000;
+
+
+query
+SELECT count(*) AS n, count(DISTINCT id) AS ids, min(id) AS first, sum(a) AS a FROM fnv_big;
+----
+n	ids	first	a
+20000	20000	100000	40000
+
+
+statement ok
+DROP TABLE fnv_big, fnv_p2, fnv_c, fnv_p;

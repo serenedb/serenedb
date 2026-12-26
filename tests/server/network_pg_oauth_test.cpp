@@ -24,7 +24,7 @@
 #include <cstdint>
 #include <optional>
 
-#include "network/pg/oauth.h"
+#include "network/pg/oauth.hpp"
 
 namespace sdb::network::pg {
 namespace {

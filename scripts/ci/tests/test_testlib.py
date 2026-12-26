@@ -442,6 +442,23 @@ def test_every_instance_of_a_service_keeps_its_log(monkeypatch, tmp_path):
     assert [(tmp_path / f"{name}.log").read_text() for name in names] == [f"log of {name}\n" for name in names]
 
 
+@pytest.mark.parametrize("start", [
+    lambda s: s.run("minio", "image"), lambda s: s.oneshot("minio", "image", []), lambda s: s.pod("minio", [])])
+@pytest.mark.parametrize("here", [True, False])
+def test_an_image_the_machine_lacks_has_hours_to_download_before_its_container_starts(monkeypatch, start, here):
+    calls = []
+
+    def docker(*args, timeout=600, **kwargs):
+        calls.append((args, timeout))
+        return SimpleNamespace(stdout=b"", stderr=b"", returncode=int(args[0] == "image" and not here))
+
+    monkeypatch.setattr(services, "_docker", docker)
+    monkeypatch.setattr(services, "POD_IMAGE", "image")
+    start(services.ServiceSet())
+    assert [args[0] for args, _ in calls if args[0] in ("pull", "run")] == (["run"] if here else ["pull", "run"])
+    assert [call for call in calls if call[0][0] == "pull"] == ([] if here else [(("pull", "image"), 7200)])
+
+
 def test_a_service_that_fails_to_start_goes_with_its_volatile_volume(monkeypatch, tmp_path):
     calls = []
 
@@ -763,22 +780,77 @@ def alive(pid):
     return state != "Z"
 
 
+def wait_until(condition, timeout=60.0):
+    deadline = time.monotonic() + timeout
+    while not condition() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    return condition()
+
+
+def run_unit(tmp_path, test, *args, **limits):
+    return proc.run([sys.executable, "-c", test, *args], env=dict(os.environ), cwd=tmp_path,
+                    log_path=tmp_path / "log.txt", stack_dir=tmp_path / "stacks", **limits)
+
+
+def is_written(path):
+    return path.exists() and path.stat().st_size > 0
+
+
+SERVER_IN_ITS_OWN_SESSION = ("import subprocess, sys, time\n"
+                             "server = subprocess.Popen(['sleep', '600'], start_new_session=True)\n"
+                             "open(sys.argv[1], 'w').write(str(server.pid))\n"
+                             "time.sleep(600)\n")
+
+SERVER_THAT_GETS_ITS_SESSION_LATE = ("import os, sys, time\n"
+                                     "from pathlib import Path\n"
+                                     "pid_file, dumping, done = map(Path, sys.argv[1:])\n"
+                                     "server = os.fork()\n"
+                                     "if server:\n"
+                                     "    pid_file.write_text(str(server))\n"
+                                     "else:\n"
+                                     "    while not dumping.exists():\n"
+                                     "        time.sleep(0.01)\n"
+                                     "    os.setsid()\n"
+                                     "    done.touch()\n"
+                                     "time.sleep(600)\n")
+
+
 @pytest.mark.skipif(not Path("/proc").is_dir(), reason="reads /proc")
 def test_a_stuck_unit_dumps_and_kills_the_server_its_test_started_in_its_own_session(tmp_path):
     pid_file = tmp_path / "server.pid"
-    test = ("import subprocess, sys, time\n"
-            "server = subprocess.Popen(['sleep', '600'], start_new_session=True)\n"
-            "open(sys.argv[1], 'w').write(str(server.pid))\n"
-            "time.sleep(600)\n")
-    result = proc.run([sys.executable, "-c", test, pid_file], env=dict(os.environ), cwd=tmp_path,
-                      log_path=tmp_path / "log.txt", timeout=3.0, stack_dir=tmp_path / "stacks")
+    result = run_unit(tmp_path, SERVER_IN_ITS_OWN_SESSION, pid_file, timeout=0.0,
+                      stalled=lambda: 0.0 if is_written(pid_file) else 60.0)
     server = int(pid_file.read_text())
     assert result.stuck
     assert any(path.name.endswith(f"-{server}.txt") for path in result.stacks)
-    deadline = time.monotonic() + 10
-    while alive(server) and time.monotonic() < deadline:
-        time.sleep(0.05)
-    assert not alive(server)
+    assert wait_until(lambda: not alive(server))
+
+
+@pytest.mark.skipif(not Path("/proc").is_dir(), reason="reads /proc")
+def test_a_stuck_unit_kills_a_server_that_gets_its_own_session_while_the_stacks_are_dumped(monkeypatch, tmp_path):
+    pid_file, dumping, done = (tmp_path / name for name in ("server.pid", "dumping", "done"))
+
+    def dump(pids, out_dir):
+        dumping.touch()
+        assert wait_until(done.exists)
+        return []
+
+    monkeypatch.setattr(proc, "dump_all_stacks", dump)
+    result = run_unit(tmp_path, SERVER_THAT_GETS_ITS_SESSION_LATE, pid_file, dumping, done, timeout=0.0,
+                      stalled=lambda: 0.0 if is_written(pid_file) else 60.0)
+    server = int(pid_file.read_text())
+    assert result.stuck
+    assert wait_until(lambda: not alive(server))
+
+
+@pytest.mark.skipif(not Path("/proc").is_dir(), reason="reads /proc")
+def test_a_cancelled_unit_kills_the_server_its_test_started_in_its_own_session(tmp_path):
+    pid_file = tmp_path / "server.pid"
+    result = run_unit(tmp_path, SERVER_IN_ITS_OWN_SESSION, pid_file, timeout=60.0,
+                      cancelled=lambda: is_written(pid_file))
+    server = int(pid_file.read_text())
+    assert not result.stuck
+    assert wait_until(lambda: not alive(server))
 
 
 def test_the_shard_count_follows_the_work_whatever_box_built_the_config():

@@ -7,17 +7,17 @@ statement ok
 CREATE DATABASE geo_wal;
 
 statement ok
-create table geo_wal.t1(g GEOMETRY);
+create table geo_wal.public.t1(g GEOMETRY);
 
 statement ok
-INSERT INTO geo_wal.t1 VALUES ('POINT(1 2)'::GEOMETRY);
+INSERT INTO geo_wal.public.t1 VALUES ('POINT(1 2)'::GEOMETRY);
 
 statement ok
-INSERT INTO geo_wal.t1 VALUES ('POINT(1 2)'::GEOMETRY);
+INSERT INTO geo_wal.public.t1 VALUES ('POINT(1 2)'::GEOMETRY);
 
 # serened sends a GEOMETRY to the client as hexadecimal WKB, as its docs on the type say
 query rowsort
-select * from geo_wal.t1;
+select * from geo_wal.public.t1;
 ----
 0101000000000000000000F03F0000000000000040
 0101000000000000000000F03F0000000000000040
@@ -33,7 +33,7 @@ SELECT 1;
 
 # as above
 query rowsort
-select * from geo_wal.t1;
+select * from geo_wal.public.t1;
 ----
 0101000000000000000000F03F0000000000000040
 0101000000000000000000F03F0000000000000040

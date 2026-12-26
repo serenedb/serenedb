@@ -13,6 +13,15 @@ statement count 1
 INSERT INTO t VALUES (1, 5);
 
 statement ok
+CREATE TYPE my_ip AS inet;
+
+statement ok
+CREATE TABLE hosts (ip my_ip);
+
+statement count 1
+INSERT INTO hosts VALUES ('10.0.0.1');
+
+statement ok
 SET sdb_faults = 'crash_on_packet';
 
 query error connection closed
@@ -29,10 +38,18 @@ SELECT 1;
 
 connection after_crash
 query
+SELECT ip, host(ip) AS host, pg_typeof(ip) AS type FROM hosts;
+----
+ip	host	type
+10.0.0.1	10.0.0.1	my_ip
+
+
+connection after_crash
+query
 SELECT id, v, pg_typeof(v) FROM t;
 ----
 id	v	pg_typeof
-1	5	integer
+1	5	d
 
 
 connection after_crash
@@ -89,3 +106,10 @@ SELECT 1;
 connection after_checkpoint
 statement error
 SELECT (-1)::d_ckpt;
+
+connection after_checkpoint
+query
+SELECT ip, host(ip) AS host, pg_typeof(ip) AS type FROM hosts;
+----
+ip	host	type
+10.0.0.1	10.0.0.1	my_ip

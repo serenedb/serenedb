@@ -1,13 +1,11 @@
+control substitution on
+
 statement ok
 RESET sdb_faults;
 
 
 statement ok
-SET enable_logging = true;
-
-
-statement ok
-SET logging_storage = 'memory';
+CALL enable_logging(storage_path => '${__TEST_DIR__}/jtf_logs');
 
 
 statement ok
@@ -16,7 +14,7 @@ CREATE JOB jtf_notices AFTER 1 HOUR SUSPENDED
 
 
 statement ok
-SET sdb_faults = 'log_notice_fails';
+SET sdb_faults = 'log_write_fails';
 
 
 statement ok

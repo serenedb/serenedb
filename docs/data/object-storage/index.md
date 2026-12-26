@@ -40,6 +40,8 @@ SereneDB reads and writes files in Amazon S3 and in other storage services with 
 
 <SqlLogicTest id="data/object-storage/index_s3/first_query" />
 
+`PERSISTENT` makes the secret serve every session and [view](#query-files-through-a-view), and keeps it across restarts. Without it, a secret serves only the session that created it: see [Temporary and persistent secrets](./credentials.md#persistent-secrets).
+
 The examples on this page use a bucket with two files of orders, `orders/2025-01.parquet` and `orders/2025-02.parquet`, and a `cities.csv` file.
 
 <a id="google-cloud-storage-gcs-and-cloudflare-r2"></a>
@@ -74,7 +76,7 @@ An `s3` secret without `SCOPE` also serves `s3a://` and `s3n://` paths, which wo
 
 ### Query files through a view
 
-A view reads the files each time a query uses it, so files added to the bucket later appear in the next query:
+A view reads the files each time a query uses it, so files added to the bucket later appear in the next query. It finds only persistent secrets, since other sessions can use it too:
 
 <SqlLogicTest id="data/object-storage/index_s3/view" />
 
@@ -219,7 +221,7 @@ A secret serves the paths that start with its `SCOPE`. When several secrets matc
 
 <SqlLogicTest id="data/object-storage/index/scope" />
 
-Secrets serve every session and database on the server until it stops. `CREATE PERSISTENT SECRET` keeps a secret across restarts: see [Secrets manager](./credentials.md).
+[Secrets manager](./credentials.md) has the rules, and describes the secrets of the other services.
 
 ## Secret options
 
@@ -258,7 +260,7 @@ Reading an `s3://` path takes a superuser or a member of `pg_read_server_files`.
 
 Only a superuser's queries use secrets. A role that is not a superuser reads without them, also as a member of `pg_read_server_files`.
 
-To share private files with other roles, a superuser creates a view over the files and grants `SELECT` on it. The view reads the files with its owner's secrets:
+To share private files with other roles, a superuser creates a view over the files and grants `SELECT` on it. The view reads the files with the rights of its owner and the persistent secrets of the server:
 
 <SqlLogicTest id="data/object-storage/index_s3/view_grant" />
 

@@ -7,7 +7,7 @@ statement ok
 CREATE DATABASE tmp;
 
 statement ok
-CREATE TABLE tmp.t1(id int);
+CREATE TABLE tmp.public.t1(id int);
 
 statement ok
-CREATE INDEX idx ON tmp.t1(id);
+CREATE INDEX idx ON tmp.public.t1(id);

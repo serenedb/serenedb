@@ -1,8 +1,5 @@
 control substitution on
 
-# Postgres tells "a" and "A" apart, SereneDB does not: the later column of a
-# remote table gets the first numbered name that no other column has.
-
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS dcn_${__DATABASE__} (TYPE postgres);
 
@@ -23,13 +20,13 @@ CALL postgres_execute('dcn_${__DATABASE__}',
 query
 SELECT * FROM dcn_${__DATABASE__}.s${__DATABASE__}_dcn.docs;
 ----
-a_1	a	A_2	b	B_1
+a_1	a	A	b	B
 1	2	3	pudge	mid
 
 query
-SELECT a_2, b_1 FROM dcn_${__DATABASE__}.s${__DATABASE__}_dcn.docs WHERE a_2 = 3 AND a = 2;
+SELECT "A", "B" FROM dcn_${__DATABASE__}.s${__DATABASE__}_dcn.docs WHERE "A" = 3 AND a = 2;
 ----
-A_2	B_1
+A	B
 3	mid
 
 statement ok

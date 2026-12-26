@@ -1,12 +1,9 @@
 add_library(
-  database_connector STATIC
-  attached/attached_catalog.cpp
-  attached/attached_table.cpp
-  functions/configure_pool.cpp
-  optimizer/aggregate_optimizer.cpp
-  optimizer/optimizer_util.cpp
-  optimizer/order_by_and_limit_optimizer.cpp
-  query/query_writer.cpp
-  table_scan/filter_pushdown.cpp
-  table_scan/filter_util.cpp)
-target_link_libraries(database_connector PUBLIC duckdb_static)
+    database_connector
+    STATIC
+    pushdown.cpp
+    sql_session.cpp
+    sql_statement.cpp
+    sql_writer.cpp
+)
+target_link_libraries(database_connector PUBLIC iresearch)

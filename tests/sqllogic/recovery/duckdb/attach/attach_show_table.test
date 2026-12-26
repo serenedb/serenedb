@@ -10,10 +10,10 @@ statement ok
 CREATE DATABASE db2;
 
 statement ok
-CREATE TABLE db1.table_in_db1(i int);
+CREATE TABLE db1.public.table_in_db1(i int);
 
 statement ok
-CREATE TABLE db2.table_in_db2(i int);
+CREATE TABLE db2.public.table_in_db2(i int);
 
 statement ok
 CREATE SCHEMA db2.test_schema;
@@ -71,8 +71,8 @@ table_in_db2_test_schema
 statement error
 FROM table_in_db2
 ----
-db error: ERROR: Table with name table_in_db2 does not exist!
-Did you mean "public.table_in_db2"?
+db error: ERROR: relation "table_in_db2" does not exist
+HINT: Did you mean "public.table_in_db2"?
 
 
 statement ok

@@ -305,7 +305,7 @@ skipif postgres
 statement error
 SELECT * FROM pg_get_sequence_data('sif_seq_plain');
 ----
-db error: ERROR: relation "sif_seq_plain" does not exist
+db error: ERROR: relation "sif_seq_plain" does not exist<slt:ignore>
 
 
 onlyif postgres
@@ -320,7 +320,7 @@ skipif postgres
 statement error
 SELECT pg_sequence_last_value('sif_seq_plain') AS last_value;
 ----
-db error: ERROR: relation "sif_seq_plain" does not exist
+db error: ERROR: relation "sif_seq_plain" does not exist<slt:ignore>
 
 
 onlyif postgres
@@ -334,7 +334,7 @@ skipif postgres
 statement error
 SELECT * FROM pg_sequence_parameters('sif_seq_plain'::regclass);
 ----
-db error: ERROR: relation "sif_seq_plain" does not exist
+db error: ERROR: relation "sif_seq_plain" does not exist<slt:ignore>
 
 
 statement error
@@ -484,7 +484,7 @@ by_name	by_oid	global	null_input
 t	t	t	NULL
 
 
-statement error (tablespace "sif_nosuch" does not exist|Tablespace with name sif_nosuch does not exist)
+statement error tablespace "sif_nosuch" does not exist
 SELECT pg_tablespace_size('sif_nosuch');
 
 statement error

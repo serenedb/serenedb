@@ -65,11 +65,10 @@ ALTER TABLE test_default RENAME s.a TO c
 statement ok
 INSERT INTO test_default DEFAULT VALUES
 
-# the default still names field a, so the renamed field gets NULL: https://github.com/serenedb/serenedb/issues/3668
 query rowsort
 SELECT s FROM test_default
 ----
-(,2)
+(1,2)
 (1,2)
 
 # rename updates struct default field names through a cast
@@ -85,8 +84,7 @@ ALTER TABLE test_cast_default RENAME s.a TO c
 statement ok
 INSERT INTO test_cast_default DEFAULT VALUES
 
-# the default still names field a, so the renamed field gets NULL: https://github.com/serenedb/serenedb/issues/3668
 query
 SELECT s FROM test_cast_default
 ----
-(,2)
+(1,2)

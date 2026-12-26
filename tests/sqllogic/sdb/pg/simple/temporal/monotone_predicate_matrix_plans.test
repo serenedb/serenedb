@@ -84,4 +84,4 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM zt WHERE date_trunc('hour', tstz) 
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  IRESEARCH_SCAN (est=2306) Table: zt; Output: row-count only; Column Filter: ((tstz >= '2025-10-26 00:00:00+00'::TIMESTAMP WITH TIME ZONE) AND (tstz < '2025-10-26 02:00:00+00'::TIMESTAMP WITH TIME ZONE))
+  IRESEARCH_SCAN (est=2306) Table: zt; Output: row-count only; Column Filter: ((tstz >= '2025-10-26 01:00:00+00'::TIMESTAMP WITH TIME ZONE) AND (tstz < '2025-10-26 02:00:00+00'::TIMESTAMP WITH TIME ZONE))

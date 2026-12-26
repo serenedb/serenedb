@@ -11,7 +11,7 @@ CREATE DATABASE new_database;
 statement ok
 CREATE SCHEMA new_database.s1;
 
-foreach prefix new_database.s1 new_database
+foreach prefix new_database.s1 new_database.public
 
 statement ok
 CREATE TABLE ${prefix}.integers(i INTEGER)

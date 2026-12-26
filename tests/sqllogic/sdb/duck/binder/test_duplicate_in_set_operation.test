@@ -32,4 +32,4 @@ from (
 	from t2
 ) d;
 ----
-physical_plan	<REGEX>:.* Aggregates: .*\"first\"\(\#1\).*
+physical_plan	<REGEX>:.* Aggregates: .*first\(\#1\).*

@@ -38,7 +38,7 @@ insert into my_datalake.default_${__DATABASE__}.test_not_null VALUES (
 	MAP {'age': '30', 'membership': 'gold'}
 );
 ----
-<REGEX>:.*NOT NULL.*
+db error: ERROR: null value in column "address.street" of relation "test_not_null" violates not-null constraint
 
 
 # cannot insert NULL into primitive type marked NOT NULL
@@ -51,4 +51,4 @@ insert into my_datalake.default_${__DATABASE__}.test_not_null VALUES (
 	MAP {'age': '30', 'membership': 'gold'}
 );
 ----
-<REGEX>:.*NOT NULL.*
+db error: ERROR: null value in column "name" of relation "test_not_null" violates not-null constraint

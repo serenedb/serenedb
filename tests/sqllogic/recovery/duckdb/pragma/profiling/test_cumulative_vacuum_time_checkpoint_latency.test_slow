@@ -7,8 +7,7 @@ control substitution on
 statement error
 PRAGMA disable_checkpoint_on_shutdown;
 ----
-db error: ERROR: Pragma Function with name disable_checkpoint_on_shutdown does not exist!
-Did you mean "disable_optimizer"?
+db error: ERROR: pragma "disable_checkpoint_on_shutdown" does not exist
 
 
 statement ok
@@ -33,7 +32,7 @@ statement ok
 CREATE DATABASE single_thread_vacuum WITH (ROW_GROUP_SIZE = 2048);
 
 statement ok
-CREATE TABLE single_thread_vacuum.tbl AS
+CREATE TABLE single_thread_vacuum.public.tbl AS
 SELECT
 	i AS id,
 	i % 1024 AS group_id,
@@ -44,7 +43,7 @@ statement ok
 CHECKPOINT single_thread_vacuum;
 
 statement ok
-DELETE FROM single_thread_vacuum.tbl WHERE id % 2 = 0;
+DELETE FROM single_thread_vacuum.public.tbl WHERE id % 2 = 0;
 
 statement ok
 SET enable_profiling = 'json';

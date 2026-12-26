@@ -25,12 +25,12 @@ CREATE TEMP SEQUENCE t1;
 statement error
 ALTER TABLE t1 ADD c0 INT;
 ----
-db error: ERROR: Table with name t1 does not exist!
-Did you mean "pg_tables"?
+db error: ERROR: ALTER action ADD COLUMN cannot be performed on relation "t1"
+DETAIL: This operation is not supported for sequences.
 
 
 statement ok
-DROP SEQUENCE temp.t1
+DROP SEQUENCE pg_temp.t1
 
 statement ok
 SET sdb_faults = 'shutdown_on_packet';
@@ -45,5 +45,4 @@ SELECT 1;
 statement error
 INSERT INTO t1 VALUES (1,1);
 ----
-db error: ERROR: Table with name t1 does not exist!
-Did you mean "pg_tables"?
+db error: ERROR: cannot change sequence "t1"

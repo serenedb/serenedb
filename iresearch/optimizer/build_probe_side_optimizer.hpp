@@ -1,57 +1,66 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/optimizer/build_side_probe_side_optimizer.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/common/reference_map.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
 #include <vector>
+
+#include "iresearch/common/reference_map.hpp"
 #include "iresearch/planner/logical_operator.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 
 namespace duckdb {
 
 struct BuildSize {
-	double left_side;
-	double right_side;
+  double left_side;
+  double right_side;
 
-	// Initialize with 1 so the build side is just the cardinality if types aren't
-	// known.
-	BuildSize() : left_side(1), right_side(1) {
-	}
+  // Initialize with 1 so the build side is just the cardinality if types aren't
+  // known.
+  BuildSize() : left_side(1), right_side(1) {}
 };
 
-enum class RecursiveProbeSidePreference : uint8_t { NONE, KEEP, SWAP };
+enum class RecursiveProbeSidePreference : uint8_t {
+  NONE,
+  KEEP,
+  SWAP,
+};
 
 class BuildProbeSideOptimizer : LogicalOperatorVisitor {
-private:
-	static constexpr idx_t COLUMN_COUNT_PENALTY = 2;
-	static constexpr double PREFER_RIGHT_DEEP_PENALTY = 0.15;
+ private:
+  static constexpr idx_t COLUMN_COUNT_PENALTY = 2;
+  static constexpr double PREFER_RIGHT_DEEP_PENALTY = 0.15;
 
-public:
-	explicit BuildProbeSideOptimizer(ClientContext &context, LogicalOperator &op);
-	void VisitOperator(LogicalOperator &op) override;
-	void VisitExpression(std::unique_ptr<Expression> *expression) override {};
+ public:
+  explicit BuildProbeSideOptimizer(ClientContext& context, LogicalOperator& op);
+  void VisitOperator(LogicalOperator& op) override;
+  void VisitExpression(std::unique_ptr<Expression>* expression) override {};
 
-private:
-	bool TryFlipJoinChildren(LogicalOperator &op);
-	static bool ChildHasJoins(LogicalOperator &op);
-	bool ContainsActiveRecursiveReference(const LogicalOperator &op) const;
-	bool ContainsCorrelationSensitiveOperators(const LogicalOperator &op) const;
-	RecursiveProbeSidePreference GetRecursiveProbeSidePreference(const LogicalOperator &op) const;
+ private:
+  bool TryFlipJoinChildren(LogicalOperator& op);
+  static bool ChildHasJoins(LogicalOperator& op);
+  bool ContainsActiveRecursiveReference(const LogicalOperator& op) const;
+  bool ContainsCorrelationSensitiveOperators(const LogicalOperator& op) const;
+  RecursiveProbeSidePreference GetRecursiveProbeSidePreference(
+    const LogicalOperator& op) const;
 
-	static BuildSize GetBuildSizes(const LogicalOperator &op, idx_t lhs_cardinality, idx_t rhs_cardinality);
-	static double GetBuildSize(std::vector<LogicalType> types, idx_t cardinality);
+  static BuildSize GetBuildSizes(const LogicalOperator& op,
+                                 idx_t lhs_cardinality, idx_t rhs_cardinality);
+  static double GetBuildSize(std::vector<LogicalType> types, idx_t cardinality);
 
-private:
-	ClientContext &context;
-	std::vector<ColumnBinding> preferred_on_probe_side;
-	std::vector<TableIndex> active_recursive_cte_indexes;
-	reference_map_t<const LogicalOperator, bool> filtering;
+ private:
+  ClientContext& context;
+  std::vector<ColumnBinding> preferred_on_probe_side;
+  std::vector<TableIndex> active_recursive_cte_indexes;
+  reference_map_t<const LogicalOperator, bool> filtering;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

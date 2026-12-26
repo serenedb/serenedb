@@ -29,6 +29,7 @@
 #include <iresearch/duckdb.hpp>
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/table_function.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <limits>
 #include <random>
 #include <string>
@@ -36,7 +37,7 @@
 #include <utility>
 #include <vector>
 
-#include "app/embedded.h"
+#include "test_functions.hpp"
 
 namespace {
 
@@ -150,7 +151,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> RowsInInit(
 
 void RowsInScan(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
                 duckdb::DataChunk& output) {
-  auto& state = input.global_state->Cast<RowsInState>();
+  auto& state = irs::utils::downCast<RowsInState>(*input.global_state);
   const auto keys = gLoaded.keys.size();
   idx_t count = 0;
   while (count != STANDARD_VECTOR_SIZE &&
@@ -172,14 +173,15 @@ void RowsInScan(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
   output.SetCardinalityUnsafe(count);
 }
 
+void RegisterRowsIn(duckdb::BuiltinFunctions& loader) {
+  loader.AddFunction(
+    duckdb::TableFunction("rows_in", {}, RowsInScan, RowsInBind, RowsInInit));
+}
+
+SDB_TEST_FUNCTIONS kRowsIn{"rows in", &RegisterRowsIn};
+
 class PresortedMergeTest : public ::testing::Test {
  protected:
-  PresortedMergeTest() {
-    duckdb::BuiltinFunctions builtins{*_db.instance};
-    builtins.AddFunction(
-      duckdb::TableFunction("rows_in", {}, RowsInScan, RowsInBind, RowsInInit));
-  }
-
   std::string Ordering(const std::vector<Key>& keys) const {
     std::string sql;
     for (size_t k = 0; k != keys.size(); ++k) {
@@ -285,8 +287,7 @@ class PresortedMergeTest : public ::testing::Test {
     EXPECT_EQ(Expected(keys, inputs), Expand(MergeAll(*merge)));
   }
 
-  duckdb::DuckDB _db = sdb::app::NewInstance();
-  duckdb::Connection _con{_db};
+  duckdb::Connection _con;
 };
 
 duckdb::Value RandomValue(const duckdb::LogicalType& type, std::mt19937_64& rng,

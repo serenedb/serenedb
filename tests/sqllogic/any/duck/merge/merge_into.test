@@ -117,6 +117,6 @@ WHEN NOT MATCHED THEN ERROR;
 statement ok
 CREATE VIEW my_view AS SELECT 42 item_id
 
-statement error base tables
+statement error (base tables|cannot merge into view "my_view")
 MERGE INTO my_view USING Sale ON my_view.item_id = Sale.item_id
 WHEN NOT MATCHED THEN INSERT

@@ -8,7 +8,7 @@ CREATE OR REPLACE TABLE t(
 	x VARCHAR USING COMPRESSION Dictionary
 );
 ----
-db error: ERROR: Column "x": unknown compression 'Dictionary'
+db error: ERROR: Column "x": unknown compression 'dictionary'
 
 
 # dict_fsst is one of serened's text codecs (docs/data/compression.md)

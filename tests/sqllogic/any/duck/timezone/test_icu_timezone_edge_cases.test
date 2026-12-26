@@ -113,7 +113,6 @@ statement ok
 SET TimeZone='America/Los_Angeles'
 
 # read as text: over the extended protocol the runner prints a value before 1 AD itself, in PostgreSQL's style
-# strftime prints the offset's seconds, which serened's ::VARCHAR drops (https://github.com/serenedb/serenedb/issues/1965)
 query rowsort
 SELECT ts::VARCHAR, strftime(ts::TIMESTAMPTZ, '%Y-%m-%d %H:%M:%S%z') FROM (VALUES
   ('4000-01-01 (BC) 00:00:00'::TIMESTAMP), ('0001-01-01 00:00:00'),
@@ -281,7 +280,7 @@ SELECT make_timestamptz(2024, 1, 1, 25, 70, 90.5, 'UTC')
 ----
 2024-01-01 21:11:30.5-05
 
-# read as text with strftime: over the extended protocol the runner prints a value before 1 AD itself, and serened's ::VARCHAR drops the offset's seconds (https://github.com/serenedb/serenedb/issues/1965)
+# read as text with strftime: over the extended protocol the runner prints a value before 1 AD itself
 query
 SELECT strftime(make_timestamptz(0, 1, 1, 0, 0, 0.0, 'UTC'), '%Y-%m-%d %H:%M:%S%z')
 ----

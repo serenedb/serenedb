@@ -5,7 +5,7 @@ keeps a second copy of the DDL; the two forms other tools need are generated:
 
 | Artifact | Made by | Used by |
 |---|---|---|
-| `otel/schema_sql.h` | `scripts/otel/schema.py embed`, at build time | the server, to create the schema at startup |
+| `otel/schema_sql.hpp` | `scripts/otel/schema.py embed`, at build time | the server, to create the schema at startup |
 | `tests/sqllogic/sdb/pg/otel/schema.inc` | `scripts/otel/schema.py generate`, by hand | the sqllogic contract test |
 
 `scripts/otel/schema.py check` fails on drift and runs in CI.
@@ -26,7 +26,7 @@ Attributes are promoted columns (`service_name`, `severity_text`, `span_kind`,
 OTLP/HTTP on a listener with `?api=otel`: `POST /v1/logs`, `/v1/traces`,
 `/v1/metrics`, in either `application/x-protobuf` or `application/json`.
 
-Both decoders fill the model in `server/otel/model.h`: `protobuf.cpp` reads
+Both decoders fill the model in `server/otel/model.hpp`: `protobuf.cpp` reads
 the wire format with the duckdb fork's `duckdb/formats/protobuf.hpp`, `protojson.cpp` reads ProtoJSON
 through the reflective serializer (`iresearch/utils/serializer.hpp` over
 simdjson), with overloads only for the ProtoJSON deviations.

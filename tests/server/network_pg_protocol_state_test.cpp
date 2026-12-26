@@ -22,7 +22,7 @@
 
 #include <memory>
 
-#include "network/pg/protocol_state.h"
+#include "network/pg/protocol_state.hpp"
 
 using namespace sdb::network::pg;
 

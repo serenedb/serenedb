@@ -33,7 +33,7 @@
 #include <iresearch/common/exception/http_exception.hpp>
 #include <iresearch/httpfs/glob.hpp>
 #include <iresearch/httpfs/settings.hpp>
-#include <iresearch/main/secret/secret_manager.hpp>
+#include <iresearch/main/secret/secret.hpp>
 
 namespace irs::httpfs {
 namespace {
@@ -98,18 +98,11 @@ HfUrl ParseHf(std::string_view path,
 }
 
 http::Options HfOptions(duckdb::optional_ptr<duckdb::FileOpener> opener,
-                        const std::string& path) {
-  duckdb::FileOpenerInfo info{path};
-  auto options = HttpOptions(opener, info, kHttpSecret);
-  auto manager = duckdb::FileOpener::TryGetSecretManager(opener);
-  auto transaction = duckdb::FileOpener::TryGetCatalogTransaction(opener);
-  if (manager && transaction) {
-    auto match = manager->LookupSecret(*transaction, path, "huggingface");
-    if (match.HasMatch()) {
-      const auto& secret =
-        match.secret_entry->secret->Cast<duckdb::KeyValueSecret>();
-      options.bearer_token = secret.TryGetValue("token", true).ToString();
-    }
+                        std::string_view path) {
+  auto options = HttpOptions(opener, path, kHttpSecret);
+  if (opener) {
+    duckdb::KeyValueSecretReader reader{*opener, path, "huggingface"};
+    reader.TryGetSecretKey("token", options.bearer_token);
   }
   return options;
 }
@@ -151,9 +144,8 @@ std::vector<duckdb::OpenFileInfo> HttpFileSystem::Glob(
 std::unique_ptr<RemoteHandle> HttpFileSystem::CreateHandle(
   const duckdb::OpenFileInfo& file, duckdb::FileOpenFlags flags,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
-  duckdb::FileOpenerInfo info{file.path};
   auto store = std::make_shared<HttpStore>(
-    file.path, file.path, HttpOptions(opener, info, kHttpSecret));
+    file.path, file.path, HttpOptions(opener, file.path, kHttpSecret));
   return std::make_unique<RemoteHandle>(*this, file, flags, std::move(store),
                                         file.path);
 }

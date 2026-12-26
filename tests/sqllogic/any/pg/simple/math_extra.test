@@ -255,6 +255,56 @@ lcm
 24
 
 
+# gcd and lcm of the smallest integers
+
+query
+SELECT gcd('-2147483648'::int, 1) AS a, gcd(-12, '-2147483648'::int) AS b,
+       gcd('-9223372036854775808'::bigint, (-6)::bigint) AS c, lcm(-4, 6) AS d, lcm('-2147483648'::int, 0) AS e;
+----
+a	b	c	d	e
+1	4	2	12	0
+
+
+statement error
+SELECT gcd('-2147483648'::int, '-2147483648'::int);
+----
+db error: ERROR: integer out of range
+
+
+statement error
+SELECT lcm('-2147483648'::int, 1);
+----
+db error: ERROR: integer out of range
+
+
+# log of an exact power
+
+query
+SELECT log(10, 1000) = 3 AS a, log(3, 243) = 5 AS b, log(2, 1024) = 10 AS c, log(5, 125) = 3 AS d,
+       log(100, 1000000) = 3 AS e, log(0.5, 8) = -3 AS f, floor(log(3, 243)) AS g;
+----
+a	b	c	d	e	f	g
+t	t	t	t	t	t	5
+
+
+statement error
+SELECT log(0, -1);
+----
+db error: ERROR: cannot take logarithm of zero
+
+
+statement error
+SELECT log(-1, 0);
+----
+db error: ERROR: cannot take logarithm of a negative number
+
+
+statement error
+SELECT log(1, -1);
+----
+db error: ERROR: cannot take logarithm of a negative number
+
+
 query
 SELECT cotd(0) AS zero, cotd('NaN'::float8) AS nan;
 ----

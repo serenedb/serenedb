@@ -73,9 +73,7 @@ struct ByWildcardFilterOptions {
   explicit ByWildcardFilterOptions(bytes_view pattern, bool bytes = false)
     : term{pattern}, bytes{bytes} {}
 
-  bool operator==(const ByWildcardFilterOptions& rhs) const noexcept {
-    return term == rhs.term && bytes == rhs.bytes;
-  }
+  bool operator==(const ByWildcardFilterOptions& rhs) const noexcept = default;
 };
 
 struct ByWildcardOptions : ByWildcardFilterOptions {

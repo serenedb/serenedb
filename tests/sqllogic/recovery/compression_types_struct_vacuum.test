@@ -24,19 +24,19 @@ CREATE DATABASE cv;
 
 
 statement ok
-CREATE TYPE cw.mood AS ENUM ('ok', 'warn', 'crit', 'dead');
+CREATE TYPE cw.public.mood AS ENUM ('ok', 'warn', 'crit', 'dead');
 
 
 # UUID twice: u2 is pure sequential-hex (int128 values a constant step apart); u adds ONE far-off
 # value, which keeps its row group in the same codec, stored as two 64-bit halves -- both are
 # pinned below. ENUM rides its small integer index alongside.
 statement ok
-CREATE TABLE cw.uuid_enum AS
+CREATE TABLE cw.public.uuid_enum AS
   SELECT ord,
          CASE WHEN ord = 580000 THEN 'ffffffff-ffff-4fff-8fff-ffffffffffff'::UUID
               ELSE ('00000000-0000-4000-8000-' || lpad(to_hex(ord), 12, '0'))::UUID END AS u,
          ('00000000-0000-4000-8000-' || lpad(to_hex(ord), 12, '0'))::UUID AS u2,
-         (['ok','warn','crit','dead'][1 + ord % 4])::cw.mood AS m
+         (['ok','warn','crit','dead'][1 + ord % 4])::cw.public.mood AS m
   FROM range(600000) t(ord) ORDER BY ord;
 
 
@@ -51,7 +51,7 @@ SET force_compression='dict_fsst';
 # STRUCT: the `name` field carries unique digests with a flip every ~900 rows, `kind` is low-card;
 # MAP: low-card keys against mixed unique/duplicate values -- four independent VARCHAR child trees
 statement ok
-CREATE TABLE cw.struct_map AS
+CREATE TABLE cw.public.struct_map AS
   SELECT ord,
          {'name': CASE WHEN ord % 900 < 800 THEN md5(ord::VARCHAR) ELSE 'flip' END,
           'kind': 'k' || (ord % 30)::VARCHAR} AS st,
@@ -70,31 +70,31 @@ SET threads = 1;
 
 
 statement ok
-CREATE TABLE cv.vac AS
+CREATE TABLE cv.public.vac AS
   SELECT ord, 'g' || lpad((ord // 8)::VARCHAR, 7, '0') || md5(ord::VARCHAR) AS v
   FROM range(0, 120000) t(ord) ORDER BY ord;
 
 
 statement ok
-INSERT INTO cv.vac
+INSERT INTO cv.public.vac
   SELECT ord, 'g' || lpad((ord // 8)::VARCHAR, 7, '0') || md5(ord::VARCHAR)
   FROM range(120000, 240000) t(ord) ORDER BY ord;
 
 
 statement ok
-INSERT INTO cv.vac
+INSERT INTO cv.public.vac
   SELECT ord, 'g' || lpad((ord // 8)::VARCHAR, 7, '0') || md5(ord::VARCHAR)
   FROM range(240000, 360000) t(ord) ORDER BY ord;
 
 
 statement ok
-INSERT INTO cv.vac
+INSERT INTO cv.public.vac
   SELECT ord, 'g' || lpad((ord // 8)::VARCHAR, 7, '0') || md5(ord::VARCHAR)
   FROM range(360000, 480000) t(ord) ORDER BY ord;
 
 
 statement ok
-INSERT INTO cv.vac
+INSERT INTO cv.public.vac
   SELECT ord, 'g' || lpad((ord // 8)::VARCHAR, 7, '0') || md5(ord::VARCHAR)
   FROM range(480000, 600000) t(ord) ORDER BY ord;
 
@@ -104,14 +104,14 @@ CHECKPOINT cv;
 
 
 query
-SELECT count(DISTINCT row_group_id) AS rgs_before FROM pragma_storage_info('cv.vac', include_segment_info=true);
+SELECT count(DISTINCT row_group_id) AS rgs_before FROM pragma_storage_info('cv.public.vac', include_segment_info=true);
 ----
 rgs_before
 5
 
 
 statement ok
-DELETE FROM cv.vac WHERE ord % 10 != 0 OR (ord >= 300000 AND ord < 400000);
+DELETE FROM cv.public.vac WHERE ord % 10 != 0 OR (ord >= 300000 AND ord < 400000);
 
 
 statement ok
@@ -119,12 +119,12 @@ CHECKPOINT cv;
 
 
 statement ok
-VACUUM (COMPACT_TABLE) cv.vac;
+VACUUM (COMPACT_TABLE) cv.public.vac;
 
 
 # the merge happened and the survivors are intact to the byte
 query
-SELECT count(DISTINCT row_group_id) AS rgs_after FROM pragma_storage_info('cv.vac', include_segment_info=true);
+SELECT count(DISTINCT row_group_id) AS rgs_after FROM pragma_storage_info('cv.public.vac', include_segment_info=true);
 ----
 rgs_after
 1
@@ -135,16 +135,16 @@ SELECT 'struct_map' AS shape, count(*) AS n,
        bool_and(st = {'name': CASE WHEN ord % 900 < 800 THEN md5(ord::VARCHAR) ELSE 'flip' END,
                       'kind': 'k' || (ord % 30)::VARCHAR}
             AND mp = MAP(['a', 'b'], [md5((ord * 3)::VARCHAR), 'v' || (ord % 20)::VARCHAR])) AS rows_match
-  FROM cw.struct_map
+  FROM cw.public.struct_map
 UNION ALL SELECT 'uuid_enum', count(*),
        bool_and(u = CASE WHEN ord = 580000 THEN 'ffffffff-ffff-4fff-8fff-ffffffffffff'::UUID
                     ELSE ('00000000-0000-4000-8000-' || lpad(to_hex(ord), 12, '0'))::UUID END
             AND u2 = ('00000000-0000-4000-8000-' || lpad(to_hex(ord), 12, '0'))::UUID
-            AND m = (['ok','warn','crit','dead'][1 + ord % 4])::cw.mood)
-  FROM cw.uuid_enum
+            AND m = (['ok','warn','crit','dead'][1 + ord % 4])::cw.public.mood)
+  FROM cw.public.uuid_enum
 UNION ALL SELECT 'vac', count(*),
        bool_and(v = 'g' || lpad((ord // 8)::VARCHAR, 7, '0') || md5(ord::VARCHAR))
-  FROM cv.vac
+  FROM cv.public.vac
 ORDER BY shape;
 ----
 shape	n	rows_match
@@ -156,7 +156,7 @@ vac	50000	t
 # exactly the intended survivors: every tenth ord outside the deleted band
 query
 SELECT min(ord) AS lo, max(ord) AS hi, count(*) FILTER (ord >= 300000 AND ord < 400000) AS band_left
-  FROM cv.vac;
+  FROM cv.public.vac;
 ----
 lo	hi	band_left
 0	599990	0
@@ -167,12 +167,12 @@ lo	hi	band_left
 # (struct.name, struct.kind, map.key, map.value) landed in DICT_FSST, and the vacuumed survivors
 # were RE-compressed into DICT_FSST after the merge
 query
-SELECT 'uuid_clean_delta' AS combo, (SELECT bool_and(compression = 'BitPacking') FROM pragma_storage_info('cw.uuid_enum', include_segment_info=true) WHERE column_name='u2' AND segment_type NOT IN ('VALIDITY')) AS ok
-UNION ALL SELECT 'uuid_spike_delta', (SELECT bool_and(compression = 'BitPacking') AND bool_or(segment_info LIKE '%wide: halves%') FROM pragma_storage_info('cw.uuid_enum', include_segment_info=true) WHERE column_name='u' AND segment_type NOT IN ('VALIDITY'))
-UNION ALL SELECT 'enum_numeric', (SELECT bool_and(compression IN ('BitPacking', 'LZ4', 'ZSTD', 'DELTA', 'DELTA_LZ4', 'DELTA_ZSTD', 'RLE', 'RLE_LZ4', 'RLE_ZSTD', 'DICT', 'DICT_LZ4', 'DICT_ZSTD')) FROM pragma_storage_info('cw.uuid_enum', include_segment_info=true) WHERE column_name='m' AND segment_type NOT IN ('VALIDITY'))
-UNION ALL SELECT 'struct_children_dict_fsst', (SELECT count(DISTINCT column_path) = 2 FROM pragma_storage_info('cw.struct_map', include_segment_info=true) WHERE column_name='st' AND segment_type='VARCHAR' AND compression='DICT_FSST')
-UNION ALL SELECT 'map_children_dict_fsst', (SELECT count(DISTINCT column_path) = 2 FROM pragma_storage_info('cw.struct_map', include_segment_info=true) WHERE column_name='mp' AND segment_type='VARCHAR' AND compression='DICT_FSST')
-UNION ALL SELECT 'vacuumed_dict_fsst', (SELECT bool_or(compression = 'DICT_FSST') FROM pragma_storage_info('cv.vac', include_segment_info=true) WHERE column_name='v' AND segment_type='VARCHAR')
+SELECT 'uuid_clean_delta' AS combo, (SELECT bool_and(compression = 'BitPacking') FROM pragma_storage_info('cw.public.uuid_enum', include_segment_info=true) WHERE column_name='u2' AND segment_type NOT IN ('VALIDITY')) AS ok
+UNION ALL SELECT 'uuid_spike_delta', (SELECT bool_and(compression = 'BitPacking') AND bool_or(segment_info LIKE '%wide: halves%') FROM pragma_storage_info('cw.public.uuid_enum', include_segment_info=true) WHERE column_name='u' AND segment_type NOT IN ('VALIDITY'))
+UNION ALL SELECT 'enum_numeric', (SELECT bool_and(compression IN ('BitPacking', 'LZ4', 'ZSTD', 'DELTA', 'DELTA_LZ4', 'DELTA_ZSTD', 'RLE', 'RLE_LZ4', 'RLE_ZSTD', 'DICT', 'DICT_LZ4', 'DICT_ZSTD')) FROM pragma_storage_info('cw.public.uuid_enum', include_segment_info=true) WHERE column_name='m' AND segment_type NOT IN ('VALIDITY'))
+UNION ALL SELECT 'struct_children_dict_fsst', (SELECT count(DISTINCT column_path) = 2 FROM pragma_storage_info('cw.public.struct_map', include_segment_info=true) WHERE column_name='st' AND segment_type='VARCHAR' AND compression='DICT_FSST')
+UNION ALL SELECT 'map_children_dict_fsst', (SELECT count(DISTINCT column_path) = 2 FROM pragma_storage_info('cw.public.struct_map', include_segment_info=true) WHERE column_name='mp' AND segment_type='VARCHAR' AND compression='DICT_FSST')
+UNION ALL SELECT 'vacuumed_dict_fsst', (SELECT bool_or(compression = 'DICT_FSST') FROM pragma_storage_info('cv.public.vac', include_segment_info=true) WHERE column_name='v' AND segment_type='VARCHAR')
 ORDER BY combo;
 ----
 combo	ok

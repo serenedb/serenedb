@@ -432,7 +432,7 @@ statement ok
 create schema tpch;
 
 statement ok
-use tpch;
+SET search_path = tpch;
 
 statement ok
 call dbgen(sf=0.01, schema='tpch');

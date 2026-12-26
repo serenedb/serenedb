@@ -28,7 +28,6 @@
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/function/table/arrow.hpp>
 #include <iresearch/main/connection.hpp>
-#include <iresearch/main/database.hpp>
 #include <memory>
 #include <random>
 #include <vector>
@@ -169,8 +168,7 @@ TEST(validity_mask_test, arrow_slice_reads_only_its_bitmap_bytes) {
 }
 
 TEST(validity_mask_test, arrow_dictionary_with_unknown_null_count) {
-  auto db = duckdb::DuckDB::CreateEmpty();
-  duckdb::Connection connection{*db};
+  duckdb::Connection connection;
   duckdb::ArrowArrayScanState state{*connection.context};
   state.owned_data = std::make_shared<duckdb::ArrowArrayWrapper>();
   const int32_t values[] = {10, 20, 30};

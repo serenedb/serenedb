@@ -80,11 +80,10 @@ select '1582-06-01 10:40:43+01'::timestamptz
 
 # BC
 # read as text: over the extended protocol the runner prints a value before 1 AD itself, in PostgreSQL's style
-# serened's text drops the seconds of the local mean time offset (https://github.com/serenedb/serenedb/issues/1965)
 query
 select '0044-03-13 (BC) 10:33:41+01'::timestamptz::VARCHAR
 ----
-0044-03-13 (BC) 01:40:43-07:52
+0044-03-13 (BC) 01:40:43-07:52:58
 
 query
 SELECT '1582-10-10'::TIMESTAMPTZ AS ts;

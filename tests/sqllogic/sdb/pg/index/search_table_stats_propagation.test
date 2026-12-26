@@ -150,4 +150,56 @@ c
 
 
 statement ok
+CREATE DOMAIN stp_positive AS BIGINT CHECK (VALUE >= 0);
+
+
+statement ok
+CREATE DOMAIN stp_label AS TEXT;
+
+
+statement ok
+CREATE DOMAIN stp_day AS DATE;
+
+
+statement ok
+CREATE TABLE stp_domains (d stp_positive, l stp_label, t stp_day)
+  WITH (compaction_interval=0);
+
+
+statement ok
+INSERT INTO stp_domains SELECT i, 'r' || i, DATE '2024-01-01' + i::int
+  FROM generate_series(100, 199) g(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT min(d), max(d), min(l), max(l), min(t), max(t) FROM stp_domains;
+----
+QUERY PLAN
+COLUMN_DATA_SCAN (est=1)
+
+
+query
+SELECT min(d), max(d), min(l), max(l), min(t), max(t) FROM stp_domains;
+----
+min	max	min	max	min	max
+100	199	r100	r199	2024-04-10	2024-07-18
+
+
+statement ok
+DROP TABLE stp_domains;
+
+
+statement ok
+DROP DOMAIN stp_positive;
+
+
+statement ok
+DROP DOMAIN stp_label;
+
+
+statement ok
+DROP DOMAIN stp_day;
+
+
+statement ok
 DROP TABLE stp;

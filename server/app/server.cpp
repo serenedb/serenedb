@@ -19,7 +19,7 @@
 /// Copyright holder is ArangoDB GmbH, Cologne, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "app/server.h"
+#include "app/server.hpp"
 
 #include <absl/flags/flag.h>
 
@@ -28,24 +28,27 @@
 #include <exception>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/file_system.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/main/builtins.hpp>
+#include <iresearch/runtime/async_runtime.hpp>
 #include <iresearch/utils/crash_handler.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/number_of_cores.hpp>
 #include <iresearch/utils/remap_executable.hpp>
+#include <memory>
 #include <utility>
 
-#include "app/command.h"
-#include "app/process.h"
-#include "connector/duckdb_copy_filesystem.h"
-#include "jobs/scheduler.h"
-#include "network/server.h"
-#include "query/server_engine.h"
-#include "replication/subscription_engine.h"
-#include "server/utils/build.h"
-#include "server/utils/init.h"
-#include "server/utils/signals.h"
-#include "storage/storage.h"
+#include "app/command.hpp"
+#include "app/process.hpp"
+#include "connector/duckdb_copy_filesystem.hpp"
+#include "jobs/scheduler.hpp"
+#include "network/cancel_registry.hpp"
+#include "network/server.hpp"
+#include "query/server_engine.hpp"
+#include "replication/subscription_engine.hpp"
+#include "server/utils/build.hpp"
+#include "server/utils/init.hpp"
+#include "server/utils/signals.hpp"
+#include "storage/storage.hpp"
 
 ABSL_FLAG(bool, remap_executable, SDB_REMAP_EXECUTABLE,
           "Copy the server's machine code into anonymous huge-page memory at "
@@ -70,12 +73,13 @@ SDB_COMMAND kServer{"server", &RunServer};
 
 int Serve() {
   auto server_config = ReadServerConfig();
-  auto& runtime = irs::Runtime::Get();
+  auto& runtime = irs::AsyncRuntime::Get();
   Storage storage{runtime, ReadStorageConfig()};
   {
+    network::CancelRegistry cancel;
     replication::SubscriptionEngine subscriptions;
-    JobScheduler jobs{runtime};
-    Server network{runtime.IoPool(), std::move(server_config)};
+    JobScheduler jobs{runtime, &cancel};
+    Server network{runtime.IoPool(), std::move(server_config), cancel};
     SDB_INFO(STARTUP, "SereneDB is ready for business. Have fun!");
     irs::CrashHandler::SetState("running");
     WaitForShutdown();
@@ -89,11 +93,12 @@ int RunWithEngine(int argc, char* argv[], absl::FunctionRef<int()> body) {
   const auto remap =
     irs::RemapExecutable(absl::GetFlag(FLAGS_remap_executable),
                          static_cast<size_t>(irs::CountLogicalCores()));
-  irs::Runtime runtime{&server::query::ConfigureServerDBConfig};
+  duckdb::RegisterBuiltins(false);
+  irs::AsyncRuntime runtime{&server::query::ConfigureServer};
   SDB_INFO(STARTUP, "starting SereneDB ", SERENEDB_VERSION);
-  server::query::RegisterServerExtensions(runtime.Db());
-  duckdb::FileSystem::GetFileSystem(runtime.Db())
-    .RegisterSubSystem(std::make_unique<connector::SereneDBCopyFileSystem>());
+  duckdb::SetupModules();
+  runtime.Files().RegisterSubSystem(
+    std::make_unique<connector::SereneDBCopyFileSystem>());
 
   InitProcess(argv[0]);
   SDB_DEBUG(STARTUP, "executable memory: ", remap.remapped >> 20,

@@ -3,13 +3,6 @@
 # transaction's catalog changes are visible to that transaction and to nobody
 # else until it commits, and a ROLLBACK leaves no trace of them.
 #
-# Both relation shapes are asserted, because they used to fail differently
-# under the old statement-committed DDL: a rolled-back facade table left a
-# pg_class row naming a store table that had rolled back with the statement
-# (`Table with name t<id> does not exist!` on any read), while a rolled-back
-# search table left a readable, empty one -- it owns its storage and has no
-# store table to be missing.
-#
 # Hosted under recovery/ because the cross-session assertions below need a
 # server nobody else is creating objects on; that harness runs each file
 # against its own serened instance.
@@ -17,7 +10,7 @@
 
 
 # ----------------------------------------------------------------------
-# Facade table: ROLLBACK
+# A table with a key: ROLLBACK
 # ----------------------------------------------------------------------
 
 statement ok
@@ -62,12 +55,11 @@ n
 statement error
 SELECT count(*) FROM ddl_txn_t1;
 ----
-db error: ERROR: Table with name ddl_txn_t1 does not exist!
-<slt:ignore>
+db error: ERROR: relation "ddl_txn_t1" does not exist<slt:ignore>
 
 
 # ----------------------------------------------------------------------
-# Facade table: COMMIT
+# A table with a key: COMMIT
 # ----------------------------------------------------------------------
 
 statement ok
@@ -94,8 +86,7 @@ id	v
 
 
 # ----------------------------------------------------------------------
-# Search table: ROLLBACK. The shape that used to leave a readable, empty
-# table behind rather than an unusable one.
+# A table without a key: ROLLBACK
 # ----------------------------------------------------------------------
 
 statement ok
@@ -131,12 +122,11 @@ n
 statement error
 SELECT count(*) FROM ddl_txn_s1;
 ----
-db error: ERROR: Table with name ddl_txn_s1 does not exist!
-<slt:ignore>
+db error: ERROR: relation "ddl_txn_s1" does not exist<slt:ignore>
 
 
 # ----------------------------------------------------------------------
-# Search table: COMMIT
+# A table without a key: COMMIT
 # ----------------------------------------------------------------------
 
 statement ok
@@ -191,8 +181,8 @@ id	v
 
 
 # ----------------------------------------------------------------------
-# Create and cascade-drop inside one transaction: the dependency edge of an
-# object this transaction created is its own to see.
+# Create and cascade-drop inside one transaction: what an object this
+# transaction created depends on is its own to see.
 # ----------------------------------------------------------------------
 
 statement ok
@@ -251,8 +241,7 @@ connection observer
 statement error
 SELECT count(*) FROM ddl_txn_vis;
 ----
-db error: ERROR: Table with name ddl_txn_vis does not exist!
-<slt:ignore>
+db error: ERROR: relation "ddl_txn_vis" does not exist<slt:ignore>
 
 
 statement ok
@@ -287,12 +276,11 @@ statement ok
 DROP TABLE ddl_txn_drp;
 
 
-# Gone for this transaction ...
+# Gone for this transaction, which the error ends ...
 statement error
 SELECT count(*) FROM ddl_txn_drp;
 ----
-db error: ERROR: Table with name ddl_txn_drp does not exist!
-<slt:ignore>
+db error: ERROR: relation "ddl_txn_drp" does not exist<slt:ignore>
 
 
 # ... and untouched for everybody else.

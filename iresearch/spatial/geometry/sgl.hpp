@@ -1,29 +1,36 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
 #pragma once
 
 #include "iresearch/spatial/sgl/sgl.hpp"
-
 #include "iresearch/storage/arena_allocator.hpp"
 
 namespace duckdb {
 
 // sgl::allocator that uses a DuckDB ArenaAllocator to allocate memory
 class GeometryAllocator final : public sgl::allocator {
-public:
-	explicit GeometryAllocator(ArenaAllocator &arena_p) : arena(arena_p) {
-	}
+ public:
+  explicit GeometryAllocator(ArenaAllocator& arena_p) : arena(arena_p) {}
 
-	void *alloc(size_t size) override {
-		return arena.AllocateAligned(size);
-	}
-	void dealloc(void *ptr, size_t size) override {
-		arena.ReallocateAligned(data_ptr_cast(ptr), size, 0);
-	}
-	void *realloc(void *ptr, size_t old_size, size_t new_size) override {
-		return arena.ReallocateAligned(data_ptr_cast(ptr), old_size, new_size);
-	}
+  void* alloc(size_t size) override { return arena.AllocateAligned(size); }
+  void dealloc(void* ptr, size_t size) override {
+    arena.ReallocateAligned(data_ptr_cast(ptr), size, 0);
+  }
+  void* realloc(void* ptr, size_t old_size, size_t new_size) override {
+    return arena.ReallocateAligned(data_ptr_cast(ptr), old_size, new_size);
+  }
 
-private:
-	ArenaAllocator &arena;
+ private:
+  ArenaAllocator& arena;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

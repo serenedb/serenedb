@@ -107,7 +107,7 @@ EXPLAIN (FORMAT compact) SELECT DISTINCT ON (date_trunc('hour', ts)) ts FROM g O
 QUERY PLAN
 ORDER_BY (est=50001) Order By: #1 ASC
   PROJECTION (est=50001) Projections: #1, #0
-    HASH_GROUP_BY (est=50001) Groups: #0; Aggregates: "\\"first\\"(#1)"
+    HASH_GROUP_BY (est=50001) Groups: #0; Aggregates: first(#1)
       PROJECTION (est=50001) Projections: #1, #0
         PROJECTION (est=50001) Projections: ts, date_trunc('hour', ts)
           IRESEARCH_SCAN (est=50001) Table: g; Projections: ts

@@ -64,7 +64,7 @@ t	t
 # A fence the SQL tokenizer cannot parse still renders.
 connection docs database=postgres
 query
-SELECT length(sdb_md_to_ansi(E'```sql\nSELECT <placeholder> FROM …\n```', 80, true, NULL)) > 0;
+SELECT length(sdb_md_to_ansi(E'```sql\nSELECT <placeholder> FROM ...\n```', 80, true, NULL)) > 0;
 ----
 ?column?
 t
@@ -160,4 +160,4 @@ connection docs database=postgres
 statement error
 DROP FUNCTION sdb_md_to_ansi(TEXT, INTEGER, BOOLEAN, TEXT);
 ----
-db error: ERROR: Cannot drop internal catalog entry "sdb_md_to_ansi"!
+db error: ERROR: cannot drop function sdb_md_to_ansi<slt:ignore> because it is required by the database system

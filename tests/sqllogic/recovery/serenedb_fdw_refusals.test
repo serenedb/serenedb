@@ -66,67 +66,73 @@ CREATE SERVER sfx_snap FOREIGN DATA WRAPPER serenedb_fdw OPTIONS (path '${__TEST
 statement error
 INSERT INTO sfx_snap.public.sfx_docs VALUES (3, 'delta');
 ----
-db error: ERROR: Cannot execute statement of type "INSERT" on database "sfx_snap" which is attached in read-only mode!
+db error: ERROR: cannot write to foreign table "sfx_docs"
+DETAIL: Its server reads the directory of another instance.
 
 
 statement error
 UPDATE sfx_snap.public.sfx_docs SET body = 'changed' WHERE id = 1;
 ----
-db error: ERROR: Cannot execute statement of type "UPDATE" on database "sfx_snap" which is attached in read-only mode!
+db error: ERROR: cannot write to foreign table "sfx_docs"
+DETAIL: Its server reads the directory of another instance.
 
 
 statement error
 DELETE FROM sfx_snap.public.sfx_docs WHERE id = 1;
 ----
-db error: ERROR: Cannot execute statement of type "DELETE" on database "sfx_snap" which is attached in read-only mode!
+db error: ERROR: cannot write to foreign table "sfx_docs"
+DETAIL: Its server reads the directory of another instance.
 
 
 statement error
 INSERT INTO sfx_snap.public.sfx_notes VALUES (2, 'delta');
 ----
-db error: ERROR: Cannot execute statement of type "INSERT" on database "sfx_snap" which is attached in read-only mode!
+db error: ERROR: cannot write to foreign table "sfx_notes"
+DETAIL: Its server reads the directory of another instance.
 
 
 statement error
 DELETE FROM sfx_snap.public.sfx_notes;
 ----
-db error: ERROR: Cannot execute statement of type "DELETE" on database "sfx_snap" which is attached in read-only mode!
+db error: ERROR: cannot write to foreign table "sfx_notes"
+DETAIL: Its server reads the directory of another instance.
 
 
 statement error
 TRUNCATE sfx_snap.public.sfx_notes;
 ----
-db error: ERROR: Cannot execute statement of type "DELETE" on database "sfx_snap" which is attached in read-only mode!
+db error: ERROR: "sfx_snap.public.sfx_notes" belongs to the directory of another instance and is read only
 
 
 statement error
 CREATE TABLE sfx_snap.public.sfx_more(a INTEGER);
 ----
-db error: ERROR: Cannot execute statement of type "CREATE" on database "sfx_snap" which is attached in read-only mode!
+db error: ERROR: cannot create objects on server "sfx_snap"
+DETAIL: Foreign-data wrapper serenedb_fdw does not support this.
 
 
 statement error
 CREATE INDEX sfx_more_idx ON sfx_snap.public.sfx_docs USING inverted(body);
 ----
-db error: ERROR: cannot run CREATE INDEX on database "sfx_snap": it is attached read-only
+db error: ERROR: "sfx_snap.public.sfx_docs" belongs to the directory of another instance and is read only
 
 
 statement error
 DROP TABLE sfx_snap.public.sfx_docs;
 ----
-db error: ERROR: Cannot execute statement of type "DROP" on database "sfx_snap" which is attached in read-only mode!
+db error: ERROR: "sfx_snap.public.sfx_docs" belongs to the directory of another instance and is read only
 
 
 statement error
 ALTER TABLE sfx_snap.public.sfx_docs ADD COLUMN extra INTEGER;
 ----
-db error: ERROR: Cannot execute statement of type "ALTER" on database "sfx_snap" which is attached in read-only mode!
+db error: ERROR: "sfx_snap.public.sfx_docs" belongs to the directory of another instance and is read only
 
 
 statement error
 SELECT nextval('sfx_snap.public.sfx_seq');
 ----
-db error: ERROR: Cannot execute statement of type "SELECT" on database "sfx_snap" which is attached in read-only mode!
+db error: ERROR: cannot execute nextval() on "sfx_seq" of another instance
 
 
 system ok
@@ -135,25 +141,27 @@ echo 3,delta > $__TEST_DIR__/sfx_rows.csv
 statement error
 COPY sfx_snap.public.sfx_docs FROM '${__TEST_DIR__}/sfx_rows.csv';
 ----
-db error: ERROR: Cannot execute statement of type "COPY" on database "sfx_snap" which is attached in read-only mode!
+db error: ERROR: cannot write to foreign table "sfx_docs"
+DETAIL: Its server reads the directory of another instance.
 
 
 statement error
 VACUUM (COMPACT_TABLE) sfx_snap.public.sfx_docs;
 ----
-db error: ERROR: cannot run VACUUM (compact_table) on database "sfx_snap": it is attached read-only
+db error: ERROR: "sfx_snap.public.sfx_docs" belongs to the directory of another instance and is read only
 
 
 statement error
 VACUUM (COMPACT_DATABASE) sfx_snap;
 ----
-db error: ERROR: cannot run VACUUM (compact_database) on database "sfx_snap": it is attached read-only
+db error: ERROR: cannot run VACUUM (compact_database) on server "sfx_snap"
+DETAIL: Foreign-data wrapper serenedb_fdw does not support this.
 
 
 statement error
 REINDEX INDEX sfx_snap.public.sfx_view_idx;
 ----
-db error: ERROR: cannot run REINDEX on database "sfx_snap": it is attached read-only
+db error: ERROR: "sfx_snap.public.sfx_view_idx" belongs to the directory of another instance and is read only
 
 
 query
@@ -180,13 +188,14 @@ db error: ERROR: cannot run es_refresh on database "sfx_snap": it is attached re
 statement error
 CALL es_create_index('sfx_more_logs', '{"mappings":{"properties":{"msg":{"type":"text"}}}}');
 ----
-db error: ERROR: Cannot execute statement of type "CALL" on database "sfx_snap" which is attached in read-only mode!
+db error: ERROR: cannot create objects on server "sfx_snap"
+DETAIL: Foreign-data wrapper serenedb_fdw does not support this.
 
 
 statement error
 CALL es_drop_index('sfx_logs');
 ----
-db error: ERROR: Cannot execute statement of type "CALL" on database "sfx_snap" which is attached in read-only mode!
+db error: ERROR: "es.sfx_logs" belongs to the directory of another instance and is read only
 
 
 query

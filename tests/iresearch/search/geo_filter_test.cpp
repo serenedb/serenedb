@@ -262,7 +262,7 @@ TEST(GeoFilterTest, check_reads_the_stored_shape) {
     }
     dir.Commit(writer);
   };
-  const ::tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  const ::tests::IndexDir dir{TestEnv::MemoryRoot()};
   write(dir, true);
   const auto reader = dir.Read();
   ASSERT_EQ(1, reader.size());
@@ -305,8 +305,7 @@ TEST(GeoFilterTest, check_reads_the_stored_shape) {
   q.mutable_options()->store_field_id = kGeo;
   EXPECT_EQ(std::set<std::string>{"Q"}, execute(q));
 
-  const ::tests::IndexDir unstored_dir{irs::Runtime::Get().Db(),
-                                       TestEnv::MemoryRoot()};
+  const ::tests::IndexDir unstored_dir{TestEnv::MemoryRoot()};
   write(unstored_dir, false);
   const auto unstored_reader = unstored_dir.Read();
   ::tests::PreparedFilter unstored{q, unstored_reader};
@@ -387,7 +386,7 @@ TEST(GeoFilterTest, query) {
     { "name": "2", "geometry": { "type": "Point", "coordinates": [ 37.525177, 55.802825 ] } }
   ])");
 
-  ::tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  ::tests::IndexDir dir{TestEnv::MemoryRoot()};
   ::tests::Reader reader;
 
   // index data
@@ -739,7 +738,7 @@ TEST(GeoFilterTest, checkScorer) {
     { "name": "2", "geometry": { "type": "Point", "coordinates": [ 37.525177, 55.802825 ] } }
   ])");
 
-  ::tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  ::tests::IndexDir dir{TestEnv::MemoryRoot()};
   ::tests::Reader reader;
 
   // index data
@@ -972,7 +971,7 @@ TEST(GeoFilterTest, per_node_scorer_override) {
     { "name": "C", "geometry": { "type": "Point", "coordinates": [ 37.75589,  55.798193 ] } }
   ])");
 
-  ::tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  ::tests::IndexDir dir{TestEnv::MemoryRoot()};
   ::tests::Reader reader;
   {
     GeoField geo_field;

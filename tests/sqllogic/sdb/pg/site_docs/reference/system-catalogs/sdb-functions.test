@@ -111,13 +111,12 @@ OGC:CRS84	OGC
 # DOCS_TEST_BODY
 
 query
-SELECT database_name, internal
+SELECT database_name, type, readonly
 FROM sdb_databases()
-WHERE internal
-ORDER BY database_name;
+WHERE database_name = 'postgres';
 ----
-database_name	internal
-temp	t
+database_name	type	readonly
+postgres	serenedb	f
 
 # DOCS_TEST: example_011
 
@@ -410,6 +409,22 @@ WHERE database_name = current_database() AND trigger_name = 'demo_trigger';
 ----
 trigger_name	table_name	action_timing	event_manipulation
 demo_trigger	metadata_demo	AFTER	INSERT
+
+# DOCS_TEST: example_037
+
+# DOCS_TEST_BODY
+
+query
+SELECT object_name, object_type, referenced_part_name, dependency_type
+FROM sdb_dependencies()
+WHERE database_name = current_database()
+  AND referenced_object_name = 'metadata_demo'
+  AND object_type = 'view'
+ORDER BY referenced_part_name;
+----
+object_name	object_type	referenced_part_name	dependency_type
+metadata_demo_v	view	id	NORMAL
+metadata_demo_v	view	name	NORMAL
 
 # DOCS_TEST_END
 

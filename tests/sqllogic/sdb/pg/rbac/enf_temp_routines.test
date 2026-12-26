@@ -33,25 +33,18 @@ forged	qualified
 f	forged
 
 
-statement error
-SELECT etr_only(1);
+query
+SELECT etr_only(1) AS n, pg_temp.etr_only(1) AS qualified;
 ----
-db error: ERROR: Scalar Function with name etr_only does not exist!
-Did you mean "pg_temp.etr_only"?
+n	qualified
+2	2
 
 
 query
-SELECT pg_temp.etr_only(1) AS n;
-----
-n
-2
-
-
-statement error
 SELECT n FROM etr_rows();
 ----
-db error: ERROR: Table Function with name etr_rows does not exist!
-Did you mean "pg_temp.etr_rows"?
+n
+7
 
 
 query
@@ -59,6 +52,21 @@ SELECT n FROM pg_temp.etr_rows();
 ----
 n
 7
+
+
+statement ok
+CREATE MACRO etr_only(x) AS x + 100;
+
+
+query
+SELECT etr_only(1) AS n, pg_temp.etr_only(1) AS qualified;
+----
+n	qualified
+101	2
+
+
+statement ok
+DROP MACRO public.etr_only;
 
 
 statement ok

@@ -1,0 +1,66 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <atomic>
+#include <cstdint>
+#include <iresearch/network/io_thread_pool.hpp>
+#include <memory>
+#include <vector>
+#include <yaclib/algo/wait_group.hpp>
+
+#include "network/acceptor.hpp"
+#include "network/cancel_registry.hpp"
+#include "network/listen_spec.hpp"
+#include "network/tls_context.hpp"
+
+namespace sdb {
+
+struct ServerConfig {
+  std::vector<network::ListenSpec> listeners;
+  network::TlsOptions tls;
+  std::uint32_t max_connections = 0;
+};
+
+ServerConfig ReadServerConfig();
+
+class Server final {
+ public:
+  Server(irs::network::IoThreadPool& pool, ServerConfig config,
+         network::CancelRegistry& cancel);
+  ~Server();
+
+ private:
+  void StartListeners();
+
+  irs::network::IoThreadPool& _pool;
+  const ServerConfig _config;
+
+  network::CancelRegistry& _cancel;
+  std::atomic<std::uint32_t> _active{0};
+  // Every accepted session's Run() future; the slot is taken by the acceptor
+  // at spawn and the initial hold is released by ~Server().
+  yaclib::WaitGroup<> _sessions{1};
+
+  std::vector<std::unique_ptr<network::AcceptorBase>> _listeners;
+};
+
+}  // namespace sdb

@@ -1,11 +1,9 @@
 # The life of a schema inside transactions, seen from more than one connection.
 #
-# CREATE SCHEMA and DROP SCHEMA are entries in the schemas CatalogSet on the
-# writer's own transaction, and the schema's contents (tables, indexes, views,
-# sequences, macros) are entries in the sets that schema owns. So a schema built
-# and filled in one transaction shows up for everybody else in one piece at
-# COMMIT, disappears without a trace at ROLLBACK, and a pending DROP keeps the
-# schema and everything in it readable for the other sessions until it commits.
+# A schema built and filled (tables, indexes, views, sequences, macros) in one
+# transaction shows up for everybody else in one piece at COMMIT, disappears
+# without a trace at ROLLBACK, and a pending DROP keeps the schema and everything
+# in it readable and writable for the other sessions until it commits.
 
 
 # ---------------------------------------------------------------------------
@@ -77,7 +75,9 @@ connection s2
 statement error
 SELECT * FROM cst_a.t
 ----
-db error: ERROR: Table with name "cst_a.t" does not exist because schema "cst_a" does not exist.
+db error: ERROR: relation "cst_a.t" does not exist
+DETAIL: There is no schema, server or database "cst_a" here.
+HINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
 
 
 connection s1
@@ -299,13 +299,9 @@ via_view	indexes
 2	1
 
 
-# A write into a table whose schema another transaction is dropping is refused
-# at its own commit, the way a write into a table under a pending DROP TABLE is.
 connection s2
-statement error
+statement ok
 INSERT INTO cst_d.t VALUES (3, 'z')
-----
-db error: ERROR: Attempting to write to table t but another transaction is dropping it
 
 
 connection s1
@@ -320,11 +316,15 @@ SELECT a FROM cst_d.t ORDER BY 1
 a
 1
 2
+3
 
 
 connection s2
-statement ok
+statement error
 INSERT INTO cst_d.t VALUES (3, 'z')
+----
+db error: ERROR: duplicate key value violates unique constraint "t_pkey"
+DETAIL: Key (a)=(3) already exists.
 
 
 connection s2
@@ -354,8 +354,8 @@ schemas	tables	indexes	sequences
 
 
 # ---------------------------------------------------------------------------
-# Two sessions creating the same schema name: the second is refused while the
-# first is pending, and lands (or hits the committed schema) afterwards.
+# Two transactions creating the same schema name: neither waits for or sees the
+# other, and the first commit wins.
 
 
 connection s1
@@ -368,21 +368,30 @@ statement ok
 CREATE SCHEMA cst_dup
 
 
+connection s1
+statement ok
+CREATE TABLE cst_dup.lost(a INTEGER)
+
+
 connection s2
-statement error
+statement ok
 CREATE SCHEMA cst_dup
+
+
+connection s1
+statement error
+COMMIT
 ----
 db error: ERROR: could not serialize access due to concurrent update of "cst_dup"
 
 
-connection s1
-statement ok
-ROLLBACK
-
-
 connection s2
-statement ok
-CREATE SCHEMA cst_dup
+query
+SELECT (SELECT count(*) FROM pg_namespace WHERE nspname = 'cst_dup') AS schemas,
+       (SELECT count(*) FROM sdb_tables() WHERE schema_name = 'cst_dup') AS tables
+----
+schemas	tables
+1	0
 
 
 connection s1
@@ -396,15 +405,25 @@ CREATE SCHEMA cst_dup2
 
 
 connection s2
-statement error
-CREATE SCHEMA cst_dup2
-----
-db error: ERROR: could not serialize access due to concurrent update of "cst_dup2"
+statement ok
+BEGIN
+
+
+connection s2
+statement ok
+CREATE SCHEMA IF NOT EXISTS cst_dup2
 
 
 connection s1
 statement ok
 COMMIT
+
+
+connection s2
+statement error
+COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update of "cst_dup2"
 
 
 connection s2
@@ -569,7 +588,7 @@ connection s2
 statement error
 SELECT a FROM cst_g.old
 ----
-db error: ERROR: Table with name old does not exist!<slt:ignore>
+db error: ERROR: relation "cst_g.old" does not exist<slt:ignore>
 
 
 statement ok
@@ -612,8 +631,7 @@ DROP TABLE cst_h_oid
 
 
 # ---------------------------------------------------------------------------
-# A table created in a schema whose DROP commits underneath it cannot commit:
-# the dependency on the schema is verified at COMMIT.
+# A table created in a schema whose DROP commits underneath it cannot commit.
 
 
 statement ok
@@ -639,7 +657,7 @@ connection s2
 statement error
 COMMIT
 ----
-db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "cst_j" has been deleted
+db error: ERROR: could not serialize access due to concurrent update of "cst_j"
 
 
 connection s2

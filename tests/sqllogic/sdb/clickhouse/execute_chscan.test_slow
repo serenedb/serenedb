@@ -1,7 +1,7 @@
 control substitution on
 
 # clickhouse_execute(connstr, sql): run a side-effecting statement (DDL/DML/
-# OPTIMIZE) against the server and return a single BOOLEAN "Success" row --
+# OPTIMIZE) against the server and return a single BOOLEAN "success" row --
 # the postgres_execute analog. Unlike clickhouse_query it does not DESCRIBE the
 # statement, so it accepts statements that return no result set. vedernikoff
 # theme. Start from a clean slate for re-run safety.

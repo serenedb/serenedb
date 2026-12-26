@@ -1,0 +1,73 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+query
+SELECT ST_Equals(ST_LocateAlong('LINESTRING M (0 0 0, 10 0 10)'::geometry, 5), 'POINT(5 0)'::geometry) AS ascending,
+       ST_Equals(ST_LocateAlong('LINESTRING M (0 0 10, 10 0 0)'::geometry, 5), 'POINT(5 0)'::geometry) AS descending,
+       ST_Equals(ST_LocateAlong('LINESTRING M (0 0 0, 10 0 10, 20 0 0)'::geometry, 5), 'MULTIPOINT((5 0), (15 0))'::geometry) AS both_ways,
+       ST_Equals(ST_LocateAlong('LINESTRING M (0 0 0, 10 0 10, 20 0 0)'::geometry, 10), 'POINT(10 0)'::geometry) AS at_the_turn,
+       ST_Equals(ST_LocateAlong('LINESTRING M (0 0 10, 10 0 0)'::geometry, 5, 2), 'POINT(5 2)'::geometry) AS left_side,
+       ST_Equals(ST_LocateAlong('LINESTRING M (0 0 10, 10 0 0)'::geometry, 5, -2), 'POINT(5 -2)'::geometry) AS right_side,
+       ST_IsEmpty(ST_LocateAlong('LINESTRING M (0 0 10, 10 0 0)'::geometry, 11)) AS out_of_range;
+----
+ascending	descending	both_ways	at_the_turn	left_side	right_side	out_of_range
+t	t	t	t	t	t	t
+
+query
+SELECT ST_ZMin(ST_LocateAlong('LINESTRING ZM (0 0 1 10, 10 0 3 0)'::geometry, 5)) AS z;
+----
+z
+2
+
+query
+SELECT ST_Equals(ST_LocateBetween('LINESTRING M (0 0 0, 10 0 10)'::geometry, 2, 4), 'LINESTRING(2 0, 4 0)'::geometry) AS ascending,
+       ST_Equals(ST_LocateBetween('LINESTRING M (0 0 10, 10 0 0)'::geometry, 2, 4), 'LINESTRING(6 0, 8 0)'::geometry) AS descending,
+       ST_Equals(ST_LocateBetween('LINESTRING M (0 0 0, 10 0 10, 20 0 0)'::geometry, 2, 4), 'MULTILINESTRING((2 0, 4 0), (16 0, 18 0))'::geometry) AS both_ways,
+       ST_Equals(ST_LocateBetween('LINESTRING M (0 0 0, 10 0 10, 20 0 0)'::geometry, 8, 20), 'LINESTRING(8 0, 10 0, 12 0)'::geometry) AS around_the_turn,
+       ST_Equals(ST_LocateBetween('LINESTRING M (0 0 0, 10 0 5, 20 0 10, 30 0 0)'::geometry, 0, 5), 'MULTILINESTRING((0 0, 10 0), (25 0, 30 0))'::geometry) AS leaves_at_a_vertex,
+       ST_Equals(ST_LocateBetween('LINESTRING M (0 0 0, 10 0 5, 10 0 5)'::geometry, 2, 9), 'LINESTRING(4 0, 10 0)'::geometry) AS repeated_last_vertex,
+       ST_Equals(ST_LocateBetween('LINESTRING M (0 0 10, 10 0 0)'::geometry, 2, 4, 1), 'LINESTRING(6 1, 8 1)'::geometry) AS left_side,
+       ST_Equals(ST_LocateBetween('LINESTRING M (0 0 10, 10 0 0)'::geometry, 2, 4, -1), 'LINESTRING(6 -1, 8 -1)'::geometry) AS right_side,
+       ST_IsEmpty(ST_LocateBetween('LINESTRING M (0 0 10, 10 0 0)'::geometry, 20, 30)) AS out_of_range;
+----
+ascending	descending	both_ways	around_the_turn	leaves_at_a_vertex	repeated_last_vertex	left_side	right_side	out_of_range
+t	t	t	t	t	t	t	t	t
+
+query
+SELECT ST_InterpolatePoint('LINESTRING M (0 0 0, 10 0 10)'::geometry, 'POINT(5 3)'::geometry) AS ascending,
+       ST_InterpolatePoint('LINESTRING M (0 0 10, 10 0 0)'::geometry, 'POINT(2 3)'::geometry) AS descending,
+       ST_InterpolatePoint('LINESTRING M (0 0 0, 0 0 5, 10 0 10)'::geometry, 'POINT(5 0)'::geometry) AS repeated_first_vertex,
+       ST_InterpolatePoint('LINESTRING M (0 0 1, 10 0 2, 10 0 7)'::geometry, 'POINT(12 0)'::geometry) AS repeated_last_vertex;
+----
+ascending	descending	repeated_first_vertex	repeated_last_vertex
+5	8	7.5	2
+
+query
+SELECT id, ST_NPoints(part) AS points, ST_Equals(part, expected::geometry) AS equal
+FROM (SELECT id, ST_LineSubstring('LINESTRING(0 0, 4 0, 8 0, 12 0, 16 0)'::geometry, first, last) AS part, expected
+      FROM (VALUES (1, 0.25, 0.375, 'LINESTRING(4 0, 6 0)'), (2, 0.125, 0.25, 'LINESTRING(2 0, 4 0)'), (3, 0.25, 0.75, 'LINESTRING(4 0, 12 0)'), (4, 0, 0.25, 'LINESTRING(0 0, 4 0)'), (5, 0.75, 1, 'LINESTRING(12 0, 16 0)')) v(id, first, last, expected)) t
+ORDER BY id;
+----
+id	points	equal
+1	2	t
+2	2	t
+3	3	t
+4	2	t
+5	2	t
+
+query
+SELECT ST_LineLocatePoint('LINESTRING Z (0 0 0, 10 0 100, 20 0 -5)'::geometry, 'POINT(5 3)'::geometry) AS z,
+       ST_LineLocatePoint('LINESTRING M (0 0 1, 10 0 2, 20 0 4)'::geometry, 'POINT(15 0)'::geometry) AS m,
+       ST_LineLocatePoint('LINESTRING ZM (0 0 1e300 -1e300, 10 0 1e300 -1e300, 20 0 1e300 -1e300)'::geometry, 'POINT(5 3)'::geometry) AS zm;
+----
+z	m	zm
+0.25	0.75	0.25
+
+query
+SELECT ST_LineLocatePoint(ST_GeomFromText('LINESTRING ZM (' || string_agg(i || ' ' || i % 7 || ' 1e300 -1e300', ',' ORDER BY i) || ')'), 'POINT(500 3)'::geometry)
+     = ST_LineLocatePoint(ST_GeomFromText('LINESTRING (' || string_agg(i || ' ' || i % 7, ',' ORDER BY i) || ')'), 'POINT(500 3)'::geometry) AS same_as_without_z_and_m
+FROM generate_series(0, 999) i;
+----
+same_as_without_z_and_m
+t

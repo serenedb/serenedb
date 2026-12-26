@@ -904,6 +904,21 @@ constexpr bool kListValued<VectorArrayCore<Core, ElementOID>> = true;
 template<>
 constexpr bool kListValued<MultirangeBinCore> = true;
 
+inline constexpr uint32_t kUnknownSize = std::numeric_limits<uint32_t>::max();
+
+void SetDimension(uint8_t* dimension, duckdb::idx_t size) {
+  const auto known = absl::big_endian::Load32(dimension);
+  if (known == kUnknownSize) {
+    absl::big_endian::Store32(dimension, static_cast<uint32_t>(size));
+    absl::big_endian::Store32(dimension + 4, 1);
+  } else if (known != size) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("cannot represent a ragged array in the binary format; inner "
+              "dimensions must all have the same length"));
+  }
+}
+
 template<typename Core>
 IRS_FORCE_INLINE bool IsDimensionOf(const duckdb::LogicalType& type) {
   if constexpr (kListValued<Core>) {
@@ -927,16 +942,13 @@ void FlattenArray(SerializationContext& context, const RUVF& vdata,
                   duckdb::idx_t source_row, uint64_t& leaf_oid, bool& has_null,
                   uint8_t* dim_sizes_data, int32_t depth) {
   auto [array_size, array_offset] = GetSliceResolved(vdata, source_row);
-  absl::big_endian::Store32(dim_sizes_data + depth * 8,
-                            static_cast<int32_t>(array_size));
-  absl::big_endian::Store32(dim_sizes_data + depth * 8 + 4, 1);
+  SetDimension(dim_sizes_data + depth * 8, array_size);
   auto& child_vdata = vdata.children[0];
   if (array_size == 0) {
     const auto* leaf = &child_vdata.logical_type;
     int32_t deeper = depth + 1;
     while (IsDimensionOf<Core>(*leaf)) {
-      absl::big_endian::Store32(dim_sizes_data + deeper * 8, 0);
-      absl::big_endian::Store32(dim_sizes_data + deeper * 8 + 4, 1);
+      SetDimension(dim_sizes_data + deeper * 8, 0);
       ++deeper;
       leaf = &ChildOf(*leaf);
     }
@@ -950,22 +962,12 @@ void FlattenArray(SerializationContext& context, const RUVF& vdata,
     return;
   }
   // A PG multi-dimensional array is rectangular and has no NULL sub-arrays.
-  duckdb::idx_t sub_size = 0;
   for (duckdb::idx_t i = 0; i < array_size; ++i) {
     const auto child_row = child_vdata.unified.sel->get_index(array_offset + i);
     if (!child_vdata.unified.validity.RowIsValid(child_row)) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                       ERR_MSG("cannot represent a NULL sub-array in a binary "
                               "multi-dimensional array; use the text format"));
-    }
-    const auto cur_size = GetSliceResolved(child_vdata, child_row).size;
-    if (i == 0) {
-      sub_size = cur_size;
-    } else if (cur_size != sub_size) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("cannot represent a ragged array in the binary format; inner "
-                "dimensions must all have the same length"));
     }
     FlattenArray<Core>(context, child_vdata, child_row, leaf_oid, has_null,
                        dim_sizes_data, depth + 1);
@@ -1002,6 +1004,7 @@ struct MultiDimArrayCore {
     // 12-byte top header (ndim, flags, elemtype) followed by ndim*8 bytes of
     // {dim_size, lbound} pairs, then element bytes.
     auto* prefix_data = context.writer->Alloc(12 + ndim * 8);
+    std::memset(prefix_data + 12, 0xFF, ndim * 8);
     uint64_t leaf_oid = ElementOID;
     bool has_null = false;
     const auto* remote = std::exchange(context.remote, leaf);

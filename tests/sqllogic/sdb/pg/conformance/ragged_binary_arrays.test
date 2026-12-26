@@ -1,0 +1,52 @@
+control substitution on
+
+
+# PostgreSQL's binary format needs inner lists of one length at every level, not only beside each other.
+
+onlyif pg-wire-extended
+query error
+SELECT [[[2, 3, 1]], [[4, 1]]] AS l;
+----
+db error: ERROR: cannot represent a ragged array in the binary format; inner dimensions must all have the same length
+
+
+onlyif pg-wire-extended
+query error
+SELECT [[[1]], [[]]] AS l;
+----
+db error: ERROR: cannot represent a ragged array in the binary format; inner dimensions must all have the same length
+
+
+onlyif pg-wire-extended
+query error
+SELECT [[[[1], [2]]], [[[3]]]] AS l;
+----
+db error: ERROR: cannot represent a ragged array in the binary format; inner dimensions must all have the same length
+
+
+onlyif pg-wire-extended
+query error
+SELECT [[1, 2], [3]] AS l;
+----
+db error: ERROR: cannot represent a ragged array in the binary format; inner dimensions must all have the same length
+
+
+onlyif pg-wire-simple
+query
+SELECT [[[2, 3, 1]], [[4, 1]]] AS third, [[[1]], [[]]] AS empty, [[[[1], [2]]], [[[3]]]] AS fourth, [[1, 2], [3]] AS second;
+----
+third	empty	fourth	second
+{{{2,3,1}},{{4,1}}}	{{{1}},{{}}}	{{{{1},{2}}},{{{3}}}}	{{1,2},{3}}
+
+
+statement error
+COPY (SELECT [[[2, 3, 1]], [[4, 1]]] AS l) TO '${__TEST_DIR__}/ragged.bin' (FORMAT binary);
+----
+db error: ERROR: cannot represent a ragged array in the binary format; inner dimensions must all have the same length
+
+
+query
+SELECT [[[1, 2]], [[3, 4]]] AS a, [[[1], [2]], [[3], [4]]] AS b, [[[NULL, 2]], [[3, NULL]]]::INT[][][] AS d;
+----
+a	b	d
+{{{1,2}},{{3,4}}}	{{{1},{2}},{{3},{4}}}	{{{NULL,2}},{{3,NULL}}}

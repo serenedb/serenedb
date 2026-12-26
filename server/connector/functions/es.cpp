@@ -18,49 +18,68 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/es.h"
+#include "connector/functions/es.hpp"
 
-#include <iresearch/main/database_manager.hpp>
+#include <iresearch/planner/binder.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <utility>
+#include <variant>
 
-#include "connector/functions/es_common.h"
+#include "catalog/object.hpp"
+#include "connector/functions/es_common.hpp"
 
 namespace sdb::connector {
 
-duckdb::optional_ptr<duckdb::TableCatalogEntry> FindEsTable(
-  duckdb::AclMode use, duckdb::CatalogEntryRetriever& retriever,
-  std::string_view index) {
-  auto entry = retriever.GetEntry(
-    use,
-    duckdb::EntryLookupInfo{
-      duckdb::CatalogType::TABLE_ENTRY,
-      duckdb::QualifiedName{
-        duckdb::DatabaseManager::GetDefaultDatabase(retriever.GetContext()),
-        duckdb::Identifier{kEsSchema}, duckdb::Identifier{index}}},
-    duckdb::OnEntryNotFound::RETURN_NULL);
-  if (!entry || entry->type != duckdb::CatalogType::TABLE_ENTRY) {
-    return nullptr;
+duckdb::QualifiedName InEsSchema(std::string_view name) {
+  duckdb::QualifiedName result{duckdb::Identifier{name}};
+  result.schema = duckdb::Identifier{kEsSchema};
+  return result;
+}
+
+std::optional<catalog::LocalRelation> FindEsTable(const catalog::Lookup& lookup,
+                                                  std::string_view index,
+                                                  catalog::AclMode use) {
+  const auto name = InEsSchema(index);
+  auto found = lookup.FindRelation({.name = name, .use = use});
+  auto* table = found ? std::get_if<catalog::LocalRelation>(&*found) : nullptr;
+  if (!table || table->object->header.kind != catalog::Kind::Table) {
+    return std::nullopt;
   }
-  return &entry->Cast<duckdb::TableCatalogEntry>();
+  return std::move(*table);
+}
+
+catalog::LocalRelation GetEsTable(const catalog::Lookup& lookup,
+                                  std::string_view index,
+                                  catalog::AclMode use) {
+  auto table = FindEsTable(lookup, index, use);
+  if (!table) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
+                    ERR_MSG("no such index [", index, "]"));
+  }
+  return *std::move(table);
 }
 
 std::unique_ptr<duckdb::FunctionData> BindEsIndexArgs(
-  duckdb::TableFunctionBindInput& input) {
+  duckdb::ClientContext&, duckdb::TableFunctionBindInput& input) {
   auto data = std::make_unique<EsIndexBindData>();
-  if (input.inputs[0].IsNull()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("index name cannot be NULL"));
+  if (!input.inputs.empty()) {
+    if (input.inputs[0].IsNull()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("index name cannot be NULL"));
+    }
+    data->index = input.inputs[0].GetValue<std::string>();
   }
-  data->index = input.inputs[0].GetValue<std::string>();
   if (input.inputs.size() >= 2 && !input.inputs[1].IsNull()) {
     data->body = input.inputs[1].GetValue<std::string>();
+  }
+  if (input.binder) {
+    data->scope = input.binder->GetRunScope();
   }
   return data;
 }
 
-void RegisterEsFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::BuiltinFunctions loader{db};
+void RegisterEsFunctions(duckdb::BuiltinFunctions& loader) {
   RegisterEsIndexFunctions(loader);
   RegisterEsDoc(loader);
   RegisterEsBulk(loader);

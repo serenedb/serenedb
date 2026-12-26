@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/es/handlers.h"
+#include "network/http/es/handlers.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
@@ -47,18 +47,18 @@
 #include <yaclib/coro/task.hpp>
 #include <yaclib/lazy/make.hpp>
 
-#include "connector/functions/es.h"
-#include "connector/functions/es_bulk.h"
-#include "connector/functions/es_write.h"
-#include "network/http/common.h"
-#include "network/http/es/common.h"
-#include "network/http/es/dsl.h"
-#include "network/http/handler.h"
-#include "network/http/prepared_source.h"
-#include "network/http/result_texts.h"
-#include "pg/connection_context.h"
-#include "server/utils/simdjson_sink.h"
-#include "utils/json_builder.h"
+#include "connector/functions/es.hpp"
+#include "connector/functions/es_bulk.hpp"
+#include "connector/functions/es_write.hpp"
+#include "network/http/common.hpp"
+#include "network/http/es/common.hpp"
+#include "network/http/es/dsl.hpp"
+#include "network/http/handler.hpp"
+#include "network/http/prepared_source.hpp"
+#include "network/http/result_texts.hpp"
+#include "pg/connection_context.hpp"
+#include "server/utils/simdjson_sink.hpp"
+#include "utils/json_builder.hpp"
 
 namespace sdb::network::http::es {
 namespace {

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/otel/handlers.h"
+#include "network/http/otel/handlers.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/escaping.h>
@@ -45,18 +45,18 @@
 #include <type_traits>
 #include <variant>
 
-#include "connector/functions/otel.h"
-#include "network/http/common.h"
-#include "network/http/handler.h"
-#include "network/http/otel/schema.h"
-#include "network/http/prepared_source.h"
-#include "network/pg/wire_frames.h"
-#include "otel/model.h"
-#include "otel/protobuf.h"
-#include "otel/protojson.h"
-#include "pg/connection_context.h"
-#include "pg/sql_utils.h"
-#include "utils/json_builder.h"
+#include "connector/functions/otel.hpp"
+#include "network/http/common.hpp"
+#include "network/http/handler.hpp"
+#include "network/http/otel/schema.hpp"
+#include "network/http/prepared_source.hpp"
+#include "network/pg/wire_frames.hpp"
+#include "otel/model.hpp"
+#include "otel/protobuf.hpp"
+#include "otel/protojson.hpp"
+#include "pg/connection_context.hpp"
+#include "pg/sql_utils.hpp"
+#include "utils/json_builder.hpp"
 
 // Endpoint paths, response shapes and status codes follow the OTLP/HTTP spec:
 // https://opentelemetry.io/docs/specs/otlp/#otlphttp

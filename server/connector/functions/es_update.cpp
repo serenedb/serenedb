@@ -26,6 +26,7 @@
 #include <iresearch/common/vector/unified_vector_format.hpp>
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -33,9 +34,9 @@
 #include <optional>
 #include <utility>
 
-#include "connector/functions/es_common.h"
-#include "connector/functions/es_doc.h"
-#include "connector/functions/es_write.h"
+#include "connector/functions/es_common.hpp"
+#include "connector/functions/es_doc.hpp"
+#include "connector/functions/es_write.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -297,7 +298,7 @@ struct EsUpdateState final : duckdb::GlobalTableFunctionState {
 
   static std::unique_ptr<duckdb::GlobalTableFunctionState> Init(
     duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
-    const auto& bind = input.bind_data->Cast<EsWriteBindData>();
+    const auto& bind = irs::utils::downCast<EsWriteBindData>(*input.bind_data);
     return std::make_unique<EsUpdateState>(
       bind, EsRequest(context, bind, "es_update_source"));
   }
@@ -351,7 +352,7 @@ duckdb::OperatorResultType EsUpdateExecute(duckdb::ExecutionContext&,
                                            duckdb::TableFunctionInput& input,
                                            duckdb::DataChunk& stored,
                                            duckdb::DataChunk& output) {
-  auto& state = input.global_state->Cast<EsUpdateState>();
+  auto& state = irs::utils::downCast<EsUpdateState>(*input.global_state);
   duckdb::UnifiedVectorFormat ids;
   stored.data[0].ToUnifiedFormat(ids);
   duckdb::UnifiedVectorFormat sources;
@@ -376,7 +377,7 @@ duckdb::OperatorResultType EsUpdateExecute(duckdb::ExecutionContext&,
 duckdb::OperatorFinalizeResultType EsUpdateFinish(
   duckdb::ExecutionContext&, duckdb::TableFunctionInput& input,
   duckdb::DataChunk& output) {
-  auto& state = input.global_state->Cast<EsUpdateState>();
+  auto& state = irs::utils::downCast<EsUpdateState>(*input.global_state);
   const auto items = state.request.group;
   duckdb::idx_t row = 0;
   for (; state.next != items.size() && row != STANDARD_VECTOR_SIZE;

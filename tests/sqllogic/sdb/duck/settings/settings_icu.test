@@ -35,12 +35,14 @@ Calendar	coptic	The current calendar	VARCHAR	LOCAL
 statement error islamic
 SET Calendar='muslim';
 
-# the server's TimeZone setting names itself in lower case in this error
+# both errors have the name of the statement, which the parser has lowered
 statement error
 SET TimeZone = NULL;
 ----
 db error: ERROR: timezone setting cannot be NULL
 
 
-statement error Calendar setting cannot be NULL
+statement error
 SET Calendar = NULL;
+----
+db error: ERROR: calendar setting cannot be NULL

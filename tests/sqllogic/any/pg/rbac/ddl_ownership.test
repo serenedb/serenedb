@@ -40,7 +40,7 @@ connection c_ved user=ddlo_vedernikoff password=ddlo_vedernikoff_pw
 statement error
 DROP TABLE ddlo_kostya;
 ----
-db error: ERROR: Table with name ddlo_kostya does not exist!<slt:ignore>
+db error: ERROR: table "ddlo_kostya" does not exist
 
 
 onlyif postgres
@@ -56,7 +56,7 @@ connection c_ved user=ddlo_vedernikoff password=ddlo_vedernikoff_pw
 statement error
 ALTER TABLE ddlo_kostya ADD COLUMN sneaky int;
 ----
-db error: ERROR: Table with name ddlo_kostya does not exist!<slt:ignore>
+db error: ERROR: relation "ddlo_kostya" does not exist<slt:ignore>
 
 
 onlyif postgres
@@ -72,7 +72,7 @@ connection c_ved user=ddlo_vedernikoff password=ddlo_vedernikoff_pw
 statement error
 ALTER TABLE ddlo_kostya RENAME TO ddlo_pwned;
 ----
-db error: ERROR: Table with name ddlo_kostya does not exist!<slt:ignore>
+db error: ERROR: relation "ddlo_kostya" does not exist<slt:ignore>
 
 
 # Note: CREATE INDEX by a non-owner is also refused, but on serenedb the

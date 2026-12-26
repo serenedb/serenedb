@@ -21,12 +21,10 @@
 #include <simdjson.h>
 
 #include <algorithm>
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/common/enums/database_modification_type.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/main/database_manager.hpp>
 #include <iresearch/planner/binder.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/enum_name.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
@@ -35,16 +33,15 @@
 #include <string_view>
 #include <utility>
 
-#include "connector/common.h"
-#include "connector/functions/es_bulk.h"
-#include "connector/functions/es_common.h"
-#include "connector/functions/es_write.h"
+#include "connector/common.hpp"
+#include "connector/functions/es_bulk.hpp"
+#include "connector/functions/es_common.hpp"
+#include "connector/functions/es_write.hpp"
 
 namespace sdb::connector {
 namespace {
 
 struct EsActionsState final : duckdb::GlobalTableFunctionState {
-  duckdb::optional_idx role;
   EsBatch batch;
   std::vector<int64_t> starts;
   size_t position = 0;
@@ -52,7 +49,7 @@ struct EsActionsState final : duckdb::GlobalTableFunctionState {
   template<bool Apply>
   static std::unique_ptr<duckdb::GlobalTableFunctionState> Init(
     duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
-    const auto& data = input.bind_data->Cast<EsIndexBindData>();
+    const auto& data = irs::utils::downCast<EsIndexBindData>(*input.bind_data);
     auto state = std::make_unique<EsActionsState>();
     const std::string_view padded{data.body};
     state->batch.Parse(
@@ -60,7 +57,6 @@ struct EsActionsState final : duckdb::GlobalTableFunctionState {
       padded.substr(0, padded.size() - simdjson::SIMDJSON_PADDING),
       padded.size());
     if constexpr (Apply) {
-      state->role = input.bound_role;
       return state;
     }
     auto& items = state->batch.items;
@@ -88,12 +84,13 @@ std::unique_ptr<duckdb::FunctionData> EsActionsBind(
   duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input,
   std::vector<duckdb::LogicalType>& return_types,
   std::vector<duckdb::Identifier>& names) {
-  auto data = BindEsIndexArgs(input);
+  auto data = BindEsIndexArgs(context, input);
   if (input.inputs[1].IsNull()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("bulk body cannot be NULL"));
   }
-  data->Cast<EsIndexBindData>().body.append(simdjson::SIMDJSON_PADDING, ' ');
+  irs::utils::downCast<EsIndexBindData>(*data).body.append(
+    simdjson::SIMDJSON_PADDING, ' ');
   if constexpr (!Apply) {
     names = {"ordinal", "action",      "_index", "_id",
              "_source", "batch_start", "error"};
@@ -106,13 +103,7 @@ std::unique_ptr<duckdb::FunctionData> EsActionsBind(
   if (input.binder) {
     auto& properties = input.binder->GetStatementProperties();
     properties.parallel_unsafe = true;
-    properties.RegisterDBModify(
-      duckdb::Catalog::GetCatalog(
-        context, duckdb::DatabaseManager::GetDefaultDatabase(context)),
-      context,
-      duckdb::DatabaseModificationType::INSERT_DATA |
-        duckdb::DatabaseModificationType::UPDATE_DATA |
-        duckdb::DatabaseModificationType::DELETE_DATA);
+    properties.Writes(0);
   }
   names = {"ordinal", "action", "_index", "_id", "result", "error"};
   return_types = {duckdb::LogicalType::BIGINT,  duckdb::LogicalType::VARCHAR,
@@ -125,10 +116,10 @@ template<bool Apply>
 void EsActionsExecute(duckdb::ClientContext& context,
                       duckdb::TableFunctionInput& input,
                       duckdb::DataChunk& output) {
-  auto& state = input.global_state->Cast<EsActionsState>();
+  auto& state = irs::utils::downCast<EsActionsState>(*input.global_state);
   if (Apply && state.position == 0) {
-    const auto& data = input.bind_data->Cast<EsIndexBindData>();
-    ApplyEsWrites(context, duckdb::Role(context, state.role), state.batch.items,
+    const auto& data = irs::utils::downCast<EsIndexBindData>(*input.bind_data);
+    ApplyEsWrites(context, data.scope.get(), state.batch.items,
                   data.body.data() + data.body.size());
   }
   const auto& items = state.batch.items;

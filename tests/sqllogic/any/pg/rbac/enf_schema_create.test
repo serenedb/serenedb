@@ -52,7 +52,7 @@ connection c_sc user=enf_sc_vedernikoff password=enf_sc_vedernikoff_pw
 statement error
 CREATE TABLE enf_sc_mop.intruder (x int);
 ----
-db error: ERROR: Schema with name enf_sc_mop does not exist!<slt:ignore>
+db error: ERROR: schema "enf_sc_mop" does not exist<slt:ignore>
 
 
 # Non-owner CREATE in public is refused (PG >= 15 does not grant CREATE on

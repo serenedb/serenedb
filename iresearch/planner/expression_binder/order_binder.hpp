@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/planner/expression_binder/order_binder.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -14,42 +17,50 @@
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 
 namespace duckdb {
+
 class Binder;
 class Expression;
 class SelectNode;
 struct SelectBindState;
 
-//! The ORDER binder is responsible for binding an expression within the ORDER BY clause of a SQL statement
+//! The ORDER binder is responsible for binding an expression within the ORDER
+//! BY clause of a SQL statement
 class OrderBinder {
-public:
-	OrderBinder(std::vector<std::reference_wrapper<Binder>> binders, SelectBindState &bind_state);
-	OrderBinder(std::vector<std::reference_wrapper<Binder>> binders, SelectNode &node, SelectBindState &bind_state);
+ public:
+  static constexpr std::string_view kPosition = "position";
+  static constexpr std::string_view kItem = "item";
 
-public:
-	std::unique_ptr<Expression> Bind(std::unique_ptr<ParsedExpression> expr);
+  OrderBinder(std::vector<std::reference_wrapper<Binder>> binders,
+              SelectBindState& bind_state);
+  OrderBinder(std::vector<std::reference_wrapper<Binder>> binders,
+              SelectNode& node, SelectBindState& bind_state);
 
-	bool HasExtraList() const {
-		return extra_list;
-	}
-	const std::vector<std::reference_wrapper<Binder>> &GetBinders() const {
-		return binders;
-	}
+ public:
+  std::unique_ptr<Expression> Bind(std::unique_ptr<ParsedExpression> expr);
 
-	std::unique_ptr<Expression> CreateExtraReference(std::unique_ptr<ParsedExpression> expr);
+  bool HasExtraList() const { return extra_list; }
+  const std::vector<std::reference_wrapper<Binder>>& GetBinders() const {
+    return binders;
+  }
 
-	//! Sets the query component, for error messages
-	void SetQueryComponent(std::string component = std::string());
+  std::unique_ptr<Expression> CreateExtraReference(
+    std::unique_ptr<ParsedExpression> expr);
 
-private:
-	std::unique_ptr<Expression> CreateProjectionReference(ParsedExpression &expr, const idx_t index);
-	std::unique_ptr<Expression> BindConstant(ParsedExpression &expr);
-	optional_idx TryGetProjectionReference(ParsedExpression &expr) const;
+  //! Sets the query component, for error messages
+  void SetQueryComponent(std::string component = std::string());
 
-private:
-	std::vector<std::reference_wrapper<Binder>> binders;
-	optional_ptr<std::vector<std::unique_ptr<ParsedExpression>>> extra_list;
-	SelectBindState &bind_state;
-	std::string query_component = "ORDER BY";
+ private:
+  std::unique_ptr<Expression> CreateProjectionReference(ParsedExpression& expr,
+                                                        const idx_t index);
+  std::unique_ptr<Expression> CreateTarget(ParsedExpression& expr,
+                                           std::string_view collation) const;
+  optional_idx TryGetProjectionReference(ParsedExpression& expr) const;
+
+ private:
+  std::vector<std::reference_wrapper<Binder>> binders;
+  optional_ptr<std::vector<std::unique_ptr<ParsedExpression>>> extra_list;
+  SelectBindState& bind_state;
+  std::string query_component = "ORDER BY";
 };
 
-} // namespace duckdb
+}  // namespace duckdb

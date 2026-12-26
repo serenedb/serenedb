@@ -9,7 +9,7 @@ statement ok
 INSERT INTO test VALUES (1, 1), (2, 2)
 
 # cannot drop column which does not exist
-statement error Table "test" does not have a column with name "blabla"
+statement error column "blabla" of relation "test" does not exist
 ALTER TABLE test DROP COLUMN blabla
 
 # unless IF EXISTS is specified
@@ -24,38 +24,36 @@ ALTER TABLE test DROP COLUMN i
 statement ok
 ALTER TABLE test DROP COLUMN j
 
-# cannot drop column that is part of a multi-column unique constraint
+# a dropped column takes the constraints that use it along, as in PostgreSQL
 statement ok
 CREATE TABLE test2 (id INT PRIMARY KEY, name TEXT, surname TEXT, age INT, UNIQUE(surname, age))
 
-# a column of a UNIQUE constraint can't be dropped, as documented; serened words the error otherwise
-statement error
+statement ok
 ALTER TABLE test2 DROP COLUMN surname
+
+query
+SELECT conname FROM pg_constraint WHERE conrelid = 'test2'::regclass AND contype IN ('p', 'u')
 ----
-db error: ERROR: Cannot drop column surname because there is a UNIQUE constraint that depends on it
+test2_pkey
 
-
-# a column of a UNIQUE constraint can't be dropped, as documented; serened words the error otherwise
-statement error
+statement ok
 ALTER TABLE test2 DROP COLUMN age
-----
-db error: ERROR: Cannot drop column age because there is a UNIQUE constraint that depends on it
 
-
-# dropping a single-column PRIMARY KEY reports the PRIMARY KEY constraint
-# serened's message leaves the column name unquoted
-statement error
+statement ok
 ALTER TABLE test2 DROP COLUMN id
+
+query
+SELECT count(*) FROM pg_constraint WHERE conrelid = 'test2'::regclass
 ----
-db error: ERROR: Cannot drop column id because there is a PRIMARY KEY constraint that depends on it
+0
 
-
-# dropping a column of a multi-column PRIMARY KEY reports the PRIMARY KEY constraint
 statement ok
 CREATE TABLE test3 (a INT, b INT, c INT, PRIMARY KEY(a, b))
 
-# a column of a PRIMARY KEY can't be dropped, as documented; serened words the error otherwise
-statement error
+statement ok
 ALTER TABLE test3 DROP COLUMN a
+
+query
+SELECT count(*) FROM pg_constraint WHERE conrelid = 'test3'::regclass AND contype = 'p'
 ----
-db error: ERROR: Cannot drop column a because there is a PRIMARY KEY constraint that depends on it
+0

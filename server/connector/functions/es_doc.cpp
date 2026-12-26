@@ -18,13 +18,10 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/es_doc.h"
+#include "connector/functions/es_doc.hpp"
 
 #include <simdjson.h>
 
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry_retriever.hpp>
-#include <iresearch/catalog/permissions.hpp>
 #include <iresearch/common/text_parse.hpp>
 #include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/common/types/vector_buffer.hpp>
@@ -34,14 +31,17 @@
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/shared.hpp>
 #include <limits>
 
-#include "connector/common.h"
-#include "connector/functions/es_common.h"
-#include "pg/connection_context.h"
+#include "catalog/definition.hpp"
+#include "catalog/lookup.hpp"
+#include "connector/common.hpp"
+#include "connector/functions/es_common.hpp"
+#include "pg/connection_context.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -246,16 +246,25 @@ std::unique_ptr<duckdb::FunctionData> EsDocBind(
   return data;
 }
 
+struct EsDocState final : duckdb::GlobalTableFunctionState {
+  static std::unique_ptr<duckdb::GlobalTableFunctionState> Init(
+    duckdb::ClientContext&, duckdb::TableFunctionInitInput&) {
+    return std::make_unique<EsDocState>();
+  }
+
+  bool done = false;
+};
+
 void EsDocExecute(duckdb::ClientContext& context,
                   duckdb::TableFunctionInput& input,
                   duckdb::DataChunk& output) {
-  auto& state = input.global_state->Cast<EsOnceState>();
+  auto& state = irs::utils::downCast<EsDocState>(*input.global_state);
   if (state.done) {
     output.SetChildCardinality(0);
     return;
   }
   state.done = true;
-  auto& data = input.bind_data->Cast<EsWriteBindData>();
+  auto& data = irs::utils::downCast<EsWriteBindData>(*input.bind_data);
 
   const auto& body = duckdb::StringValue::Get(*data.sql_body);
   utils::JsonParser json;
@@ -278,24 +287,19 @@ std::unique_ptr<EsWriteBindData> BindEsWriteTarget(
   auto data = std::make_unique<EsWriteBindData>();
   data->index = std::move(index);
 
-  duckdb::CatalogEntryRetriever own{context};
-  auto table =
-    FindEsTable(duckdb::AclMode::NoRights,
-                binder ? binder->EntryRetriever() : own, data->index);
-  if (!table) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
-                    ERR_MSG("no such index [", data->index, "]"));
-  }
-  irs::containers::ReserveMore(return_types,
-                               table->GetColumns().LogicalColumnCount());
-  irs::containers::ReserveMore(names, table->GetColumns().LogicalColumnCount());
-  size_t i = 0;
+  const auto table =
+    GetEsTable(binder ? binder->GetLookup() : catalog::SessionLookup(context),
+               data->index, catalog::AclMode::NoRights);
+  const auto& columns = table.object->As<catalog::TableDefinition>().columns;
+  irs::containers::ReserveMore(return_types, columns.size());
+  irs::containers::ReserveMore(names, columns.size());
   std::optional<size_t> id;
   std::optional<size_t> source;
-  for (const auto& column : table->GetColumns().Logical()) {
-    const auto name = column.Name().GetIdentifierName();
-    const bool text = column.Type().id() == duckdb::LogicalTypeId::VARCHAR;
-    return_types.push_back(column.Type());
+  for (size_t i = 0; i != columns.size(); ++i) {
+    const auto& name = columns[i].name;
+    const auto& type = columns[i].type;
+    const bool text = type.id() == duckdb::LogicalTypeId::VARCHAR;
+    return_types.push_back(type);
     names.emplace_back(name);
     if (text && name == kEsIdColumn) {
       id = i;
@@ -304,7 +308,6 @@ std::unique_ptr<EsWriteBindData> BindEsWriteTarget(
     } else {
       data->field_columns.emplace(name, i);
     }
-    ++i;
   }
   if (!id || !source) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -330,7 +333,8 @@ std::unique_ptr<EsWriteBindData> BindEsWriteTarget(
     BindEsWriteTarget(context, input.binder, index_arg.GetValue<std::string>(),
                       return_types, names);
   if (input.ref.bind_info) {
-    data->group = &input.ref.bind_info->Cast<EsGroupedSource>().input;
+    data->group =
+      &irs::utils::downCast<EsGroupedSource>(*input.ref.bind_info).input;
   }
   return data;
 }
@@ -456,7 +460,7 @@ void RegisterEsDoc(duckdb::BuiltinFunctions& loader) {
                                            {kVarchar, kVarchar, kVarchar},
                                            EsDocExecute,
                                            EsDocBind,
-                                           EsOnceState::Init});
+                                           EsDocState::Init});
 }
 
 }  // namespace sdb::connector

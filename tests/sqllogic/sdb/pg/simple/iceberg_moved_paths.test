@@ -119,3 +119,19 @@ a
 42
 
 endloop
+
+# The directory of a new table can also be the one for its metadata.
+statement count 1
+COPY (SELECT 42::BIGINT AS a) TO '${__TEST_DIR__}/flat' (FORMAT ICEBERG, "write.metadata.path" '${__TEST_DIR__}/flat');
+
+statement error
+COPY (SELECT 43::BIGINT AS a) TO '${__TEST_DIR__}/flat' (FORMAT ICEBERG, "write.metadata.path" '${__TEST_DIR__}/flat');
+----
+db error: ERROR: Cannot COPY to "<slt:ignore>/flat": an Iceberg table already exists at this location, and COPY ... (FORMAT ICEBERG) only creates new tables
+
+
+query
+SELECT (SELECT count(*) FROM glob('${__TEST_DIR__}/flat/*.metadata.json')) AS metadata, (SELECT count(*) FROM glob('${__TEST_DIR__}/flat/data/*.parquet')) AS data;
+----
+metadata	data
+1	1

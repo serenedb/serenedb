@@ -22,9 +22,11 @@
 
 #include <absl/algorithm/container.h>
 
+#include <algorithm>
 #include <array>
 #include <memory>
 #include <utility>
+#include <vector>
 
 #include "iresearch/formats/index/term_dict_reader.hpp"
 #include "iresearch/formats/posting/reader.hpp"
@@ -33,6 +35,7 @@
 #include "iresearch/utils/levenshtein_acceptor.hpp"
 #include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/regexp_acceptor.hpp"
+#include "iresearch/utils/string.hpp"
 
 namespace irs {
 namespace {
@@ -42,36 +45,6 @@ enum class Position : uint8_t {
   At,
   After,
 };
-
-struct TermBound {
-  size_t offset;
-  bool exact = false;
-};
-
-TermBound SeekTerm(const PieceTermReader& field, bytes_view term,
-                   size_t near = 0) noexcept {
-  bool exact = false;
-  const auto below = [&](size_t i) {
-    const auto order = field.TermOf(i) <=> term;
-    exact |= order == 0;
-    return order < 0;
-  };
-  size_t lo = 0;
-  size_t hi = field.size();
-  if (near != 0) {
-    lo = GallopIndex(near, hi, below);
-    return {lo, exact};
-  }
-  while (lo < hi) {
-    const auto middle = lo + (hi - lo) / 2;
-    if (below(middle)) {
-      lo = middle + 1;
-    } else {
-      hi = middle;
-    }
-  }
-  return {lo, exact};
-}
 
 template<bool kHasPayload>
 class PieceTermIterator : public SeekTermIterator {
@@ -124,17 +97,13 @@ class PieceTermIterator : public SeekTermIterator {
                               return _field->TermOf(entry) < term;
                             }) -
         _matches.begin());
-      if (!Stand()) {
-        return SeekResult::End;
-      }
-      return _term.value == target ? SeekResult::Found : SeekResult::NotFound;
+    } else {
+      _at = _field->LowerBound(target);
     }
-    const auto bound = SeekTerm(*_field, target);
-    _at = bound.offset;
     if (!Stand()) {
       return SeekResult::End;
     }
-    return bound.exact ? SeekResult::Found : SeekResult::NotFound;
+    return _term.value == target ? SeekResult::Found : SeekResult::NotFound;
   }
 
   bool seek(bytes_view target) final {
@@ -176,6 +145,17 @@ class PieceTermIterator : public SeekTermIterator {
   Position _position = Position::Before;
 };
 
+template<bool kHasPayload>
+SeekTermIterator::ptr Only(const PieceTermReader& field,
+                           std::vector<uint32_t> matches,
+                           std::vector<byte_type> payloads) {
+  if (matches.empty()) {
+    return SeekTermIterator::empty();
+  }
+  return std::make_unique<PieceTermIterator<kHasPayload>>(
+    field, std::move(matches), std::move(payloads));
+}
+
 template<typename A>
 SeekTermIterator::ptr Filtered(const PieceTermReader& field, const A& a) {
   std::vector<uint32_t> matches;
@@ -191,11 +171,47 @@ SeekTermIterator::ptr Filtered(const PieceTermReader& field, const A& a) {
       matches.push_back(static_cast<uint32_t>(i));
     }
   }
-  if (matches.empty()) {
-    return SeekTermIterator::empty();
+  return Only<A::kHasPayload>(field, std::move(matches), std::move(payloads));
+}
+
+template<typename A>
+SeekTermIterator::ptr Walk(const PieceTermReader& field, const A& a) {
+  std::vector<uint32_t> matches;
+  std::vector<byte_type> payloads;
+  std::vector<typename A::State> states{a.Start()};
+  const bytes_view prefix = a.LowerBound();
+  bytes_view walked;
+  for (size_t i = field.LowerBound(prefix); i != field.size();) {
+    const bytes_view term = field.TermOf(i);
+    const size_t shared = CommonPrefixLength(walked, term);
+    walked = term;
+    states.resize(std::max(states.size(), term.size() + 1));
+    auto state = states[shared];
+    size_t alive = shared;
+    for (; alive != term.size(); ++alive) {
+      state = a.Step(state, term[alive]);
+      if (!A::Alive(state)) {
+        break;
+      }
+      states[alive + 1] = state;
+    }
+    if (alive < std::min(prefix.size(), term.size())) {
+      break;
+    }
+    typename A::PayloadType payload{};
+    if (alive == term.size() && a.Accept(state, payload)) {
+      matches.push_back(static_cast<uint32_t>(i));
+      payloads.push_back(payload);
+    }
+    ++i;
+    if (alive != term.size()) {
+      const bytes_view dead = term.substr(0, alive + 1);
+      i = GallopIndex(i, field.size(), [&](size_t at) IRS_FORCE_INLINE {
+        return field.TermOf(at).starts_with(dead);
+      });
+    }
   }
-  return std::make_unique<PieceTermIterator<A::kHasPayload>>(
-    field, std::move(matches), std::move(payloads));
+  return Only<true>(field, std::move(matches), std::move(payloads));
 }
 
 }  // namespace
@@ -221,12 +237,22 @@ void PieceTermReader::Seal(uint64_t docs, uint64_t total_freq) {
 }
 
 size_t PieceTermReader::LowerBound(bytes_view term) const noexcept {
-  return SeekTerm(*this, term).offset;
+  size_t lo = 0;
+  size_t hi = _entries.size();
+  while (lo < hi) {
+    const auto mid = lo + (hi - lo) / 2;
+    if (TermOf(mid) < term) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo;
 }
 
 size_t PieceTermReader::Find(bytes_view term) const noexcept {
-  const auto bound = SeekTerm(*this, term);
-  return bound.exact ? bound.offset : _entries.size();
+  const auto i = LowerBound(term);
+  return i != _entries.size() && TermOf(i) == term ? i : _entries.size();
 }
 
 SeekTermIterator::ptr PieceTermReader::iterator() const {
@@ -239,12 +265,12 @@ SeekTermIterator::ptr PieceTermReader::iterator(const RegexpAcceptor& a) const {
 
 SeekTermIterator::ptr PieceTermReader::iterator(
   const LevenshteinAcceptor& a) const {
-  return a.Visit([&](const auto& typed) { return Filtered(*this, typed); });
+  return a.Visit([&](const auto& typed) { return Walk(*this, typed); });
 }
 
 SeekTermIterator::ptr PieceTermReader::iterator(
   const LevenshteinPrefixAcceptor& a) const {
-  return a.Visit([&](const auto& typed) { return Filtered(*this, typed); });
+  return a.Visit([&](const auto& typed) { return Walk(*this, typed); });
 }
 
 SeekTermIterator::ptr PieceTermReader::iterator(
@@ -254,7 +280,10 @@ SeekTermIterator::ptr PieceTermReader::iterator(
 
 SeekTermIterator::ptr PieceTermReader::iterator(
   const FuzzyConjunction& a) const {
-  return Filtered(*this, a);
+  if (a.HasPatterns()) {
+    return Filtered(*this, a);
+  }
+  return a.Visit([&](const auto& dfa) { return Walk(*this, dfa.Fuzzy()); });
 }
 
 PostingMeta PieceTermReader::Lookup(bytes_view term) const {
@@ -264,36 +293,10 @@ PostingMeta PieceTermReader::Lookup(bytes_view term) const {
 
 void PieceTermReader::LookupBatch(size_t count, TermAt term,
                                   FoundTerm found) const {
-  constexpr size_t kNear = 8;
-  constexpr size_t kDense = 64;
-  if (_entries.empty()) {
-    return;
-  }
-  const bool dense = _entries.size() < count * kDense;
-  size_t next = 0;
-  bool near = false;
   for (size_t i = 0; i != count; ++i) {
-    const auto key = term(i);
-    SDB_ASSERT(i == 0 || term(i - 1) <= key);
-    const auto order = TermOf(next) <=> key;
-    if (order > 0) {
-      i = GallopIndex(i + 1, count,
-                      [&](size_t j) { return term(j) < TermOf(next); }) -
-          1;
-      continue;
+    if (const auto at = Find(term(i)); at != _entries.size()) {
+      found(i, MetaAt(at), [&] { return PositionsAt(at); });
     }
-    if (order < 0) {
-      const auto bound = SeekTerm(*this, key, near ? next + 1 : 0);
-      near = dense || bound.offset - next < kNear;
-      next = bound.offset;
-      if (next == _entries.size()) {
-        return;
-      }
-      if (!bound.exact) {
-        continue;
-      }
-    }
-    found(i, MetaAt(next), [&] { return PositionsAt(next); });
   }
 }
 

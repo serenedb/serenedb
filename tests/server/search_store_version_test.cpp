@@ -36,8 +36,8 @@
 
 #include "hook_file_system.hpp"
 #include "insert_field.hpp"
-#include "search/store_version.h"
-#include "search_test_utils.h"
+#include "search/store_version.hpp"
+#include "search_test_utils.hpp"
 
 namespace sdb::test {
 namespace {
@@ -79,7 +79,7 @@ TEST(StoreVersionStatsTest, TermRangesSpanSegments) {
   constexpr irs::field_id kFirst = 8;
   constexpr irs::field_id kAbsent = 9;
   constexpr auto kFeatures = irs::IndexFeatures::Freq | irs::IndexFeatures::Pos;
-  ::tests::IndexDir dir{EngineDb(), MemoryRoot("term_ranges")};
+  ::tests::IndexDir dir{MemoryRoot("term_ranges")};
   const auto add = [&](irs::SegmentSession& session, std::string_view both,
                        std::string_view first) {
     auto doc = session.Insert();
@@ -122,7 +122,7 @@ TEST(StoreVersionStatsTest, TermRangesSpanSegments) {
 }
 
 TEST(StoreVersionStatsTest, LoadsStatsOnFirstUse) {
-  ::tests::IndexDir dir{EngineDb(), MemoryRoot("stats_on_first_use")};
+  ::tests::IndexDir dir{MemoryRoot("stats_on_first_use")};
   CommitNames(dir, {"B", "D"});
   CommitNames(dir, {"A", "A"});
   ASSERT_EQ(2, dir.Read().size());
@@ -150,7 +150,7 @@ TEST(StoreVersionStatsTest, LoadsStatsOnFirstUse) {
 }
 
 TEST(StoreVersionStatsTest, BuildsNoStatsFromUnopenedSegments) {
-  ::tests::IndexDir dir{EngineDb(), MemoryRoot("stats_unopened")};
+  ::tests::IndexDir dir{MemoryRoot("stats_unopened")};
   CommitNames(dir, {"B", "D"});
   CommitNames(dir, {"A", "A"});
 

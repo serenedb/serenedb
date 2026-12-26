@@ -7,16 +7,17 @@ statement ok
 ATTACH getvariable('trigger_dsn') AS sqlite_db (TYPE POSTGRES);
 
 statement ok
-CREATE TABLE sqlite_db.my_ext_table (id INTEGER);
+CREATE TABLE sqlite_db.public.my_ext_table (id INTEGER);
 
 statement ok
-CREATE TABLE sqlite_db.my_ext_audit (msg VARCHAR);
+CREATE TABLE sqlite_db.public.my_ext_audit (msg VARCHAR);
 
 statement error
-CREATE TRIGGER trg_on_sqlite AFTER INSERT ON sqlite_db.my_ext_table FOR EACH STATEMENT
-    INSERT INTO sqlite_db.my_ext_audit VALUES ('inserted');
+CREATE TRIGGER trg_on_sqlite AFTER INSERT ON sqlite_db.public.my_ext_table FOR EACH STATEMENT
+    INSERT INTO sqlite_db.public.my_ext_audit VALUES ('inserted');
 ----
-db error: ERROR: Triggers are not supported for this table type
+db error: ERROR: cannot have triggers on server "sqlite_db"
+DETAIL: Foreign-data wrapper postgres_fdw does not support this.
 
 
 statement ok

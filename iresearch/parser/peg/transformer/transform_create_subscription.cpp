@@ -1,172 +1,137 @@
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/parsed_data/alter_subscription_info.hpp"
-#include "iresearch/parser/parsed_data/alter_table_info.hpp"
-#include "iresearch/parser/parsed_data/create_subscription_info.hpp"
-#include "iresearch/parser/parsed_data/drop_info.hpp"
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
-#include "iresearch/parser/statement/alter_statement.hpp"
-#include "iresearch/parser/statement/create_statement.hpp"
-#include "iresearch/parser/statement/drop_statement.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/strings/ascii.h>
+#include "iresearch/parser/parsed_data/alter_object_info.hpp"
+#include "iresearch/parser/parsed_data/create_subscription_info.hpp"
+#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
+#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
+namespace {
 
-static ParseResult &SubscriptionUnwrap(ParseResult &node) {
-	auto *current = &node;
-	for (;;) {
-		if (current->type == ParseResultType::CHOICE) {
-			current = &current->Cast<ChoiceParseResult>().GetResult();
-		} else if (current->type == ParseResultType::LIST &&
-		           current->Cast<ListParseResult>().GetChildren().size() == 1) {
-			current = &current->Cast<ListParseResult>().GetChild(0);
-		} else {
-			return *current;
-		}
-	}
+using Action = AlterSubscriptionInfo::Action;
+
+sdb::catalog::Options OptionsOf(const std::optional<ParsedOptions>& options) {
+  if (!options) {
+    return {};
+  }
+  auto values = PEGTransformerFactory::ValuesOf(*options);
+  for (auto& [name, value] : values) {
+    if (value.IsNull()) {
+      value = Value{"none"};
+    }
+  }
+  return values;
 }
 
-static std::string SubscriptionKeyword(ParseResult &node) {
-	auto &unwrapped = SubscriptionUnwrap(node);
-	if (unwrapped.type == ParseResultType::LIST) {
-		return SubscriptionKeyword(unwrapped.Cast<ListParseResult>().GetChild(0));
-	}
-	return absl::AsciiStrToLower(unwrapped.Cast<KeywordParseResult>().keyword);
+std::unique_ptr<AlterSubscriptionInfo> Alter(Action action) {
+  auto info = std::make_unique<AlterSubscriptionInfo>();
+  info->action = action;
+  return info;
 }
 
-static Value SubscriptionOptionValue(PEGTransformer &transformer, ParseResult &def_arg) {
-	auto expr = transformer.Transform<std::unique_ptr<ParsedExpression>>(def_arg);
-	if (expr->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
-		auto &column_ref = expr->Cast<ColumnRefExpression>();
-		if (!column_ref.IsQualified()) {
-			return Value(column_ref.GetColumnName().GetIdentifierName());
-		}
-	}
-	if (expr->GetExpressionClass() != ExpressionClass::CONSTANT) {
-		throw ParserException("subscription option value must be a constant");
-	}
-	auto value = expr->Cast<ConstantExpression>().GetLiteral().ToValue();
-	if (value.IsNull()) {
-		return Value("none");
-	}
-	return value;
+}  // namespace
+
+std::unique_ptr<CreateInfo>
+PEGTransformerFactory::TransformCreateSubscriptionStmt(
+  PEGTransformer& transformer, const Identifier& name, std::string connection,
+  const std::vector<Identifier>& publications,
+  const std::optional<ParsedOptions>& options) {
+  auto info = std::make_unique<CreateSubscriptionInfo>();
+  info->name = name;
+  info->connection = std::move(connection);
+  info->publications = IdentifiersToStrings(publications);
+  info->options = OptionsOf(options);
+  return info;
 }
 
-static void SubscriptionOptionInto(PEGTransformer &transformer, ParseResult &option,
-                                   case_insensitive_map_t<Value> &options) {
-	auto &option_list = option.Cast<ListParseResult>();
-	auto name = absl::AsciiStrToLower(transformer.Transform<std::string>(option_list.GetChild(0)));
-	auto &arg = option_list.Child<OptionalParseResult>(1);
-	auto value = arg.HasResult()
-	                 ? SubscriptionOptionValue(transformer, arg.GetResult().Cast<ListParseResult>().GetChild(1))
-	                 : Value::BOOLEAN(true);
-	if (!options.emplace(name, std::move(value)).second) {
-		throw ParserException("conflicting or redundant options: \"%s\" specified more than once", name);
-	}
+std::unique_ptr<AlterInfo>
+PEGTransformerFactory::TransformAlterSubscriptionStmt(
+  PEGTransformer& transformer, const QualifiedName& name,
+  std::unique_ptr<AlterInfo> action) {
+  downCast<AlterSubscriptionInfo>(*action).target =
+    TargetOf(ObjectType::Subscription, false, name);
+  return action;
 }
 
-static void SubscriptionOptionListInto(PEGTransformer &transformer, ParseResult &parens,
-                                       case_insensitive_map_t<Value> &options) {
-	auto &list_inside = PEGTransformerFactory::ExtractResultFromParens(parens);
-	for (auto &option : PEGTransformerFactory::ExtractParseResultsFromList(list_inside)) {
-		SubscriptionOptionInto(transformer, option.get(), options);
-	}
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformSubscriptionEnable(
+  PEGTransformer& transformer) {
+  return Alter(Action::Enable);
 }
 
-static void SubscriptionWithInto(PEGTransformer &transformer, OptionalParseResult &with,
-                                 case_insensitive_map_t<Value> &options) {
-	if (!with.HasResult()) {
-		return;
-	}
-	SubscriptionOptionListInto(transformer, with.GetResult().Cast<ListParseResult>().GetChild(1), options);
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformSubscriptionDisable(
+  PEGTransformer& transformer) {
+  return Alter(Action::Disable);
 }
 
-static std::vector<std::string> SubscriptionPublications(PEGTransformer &transformer, ParseResult &list) {
-	std::vector<std::string> result;
-	for (auto &publication : PEGTransformerFactory::ExtractParseResultsFromList(list)) {
-		result.push_back(transformer.Transform<std::string>(publication.get()));
-	}
-	return result;
+std::unique_ptr<AlterInfo>
+PEGTransformerFactory::TransformSubscriptionConnection(
+  PEGTransformer& transformer, std::string connection) {
+  auto info = Alter(Action::SetConnection);
+  info->connection = std::move(connection);
+  return info;
 }
 
-std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCreateSubscriptionStatement(PEGTransformer &transformer,
-                                                                                     ParseResult &parse_result) {
-	auto &list_pr = parse_result.Cast<ListParseResult>();
-	auto info = std::make_unique<CreateSubscriptionInfo>();
-	info->SetName(Identifier(transformer.Transform<std::string>(list_pr.GetChild(2))));
-	info->conninfo = transformer.Transform<std::string>(list_pr.GetChild(4));
-	info->publications = SubscriptionPublications(transformer, list_pr.GetChild(6));
-	SubscriptionWithInto(transformer, list_pr.Child<OptionalParseResult>(7), info->options);
-	auto result = std::make_unique<CreateStatement>();
-	result->info = std::move(info);
-	return std::move(result);
+std::unique_ptr<AlterInfo>
+PEGTransformerFactory::TransformSubscriptionPublication(
+  PEGTransformer& transformer, std::string_view change,
+  const std::vector<Identifier>& publications,
+  const std::optional<ParsedOptions>& options) {
+  auto info = Alter(change == "set"   ? Action::SetPublication
+                    : change == "add" ? Action::AddPublication
+                                      : Action::DropPublication);
+  info->publications = IdentifiersToStrings(publications);
+  info->options = OptionsOf(options);
+  return info;
 }
 
-std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformDropSubscriptionStatement(PEGTransformer &transformer,
-                                                                                   ParseResult &parse_result) {
-	auto &list_pr = parse_result.Cast<ListParseResult>();
-	auto info = std::make_unique<DropInfo>();
-	info->type = CatalogType::SUBSCRIPTION_ENTRY;
-	if (list_pr.Child<OptionalParseResult>(2).HasResult()) {
-		info->if_not_found = OnEntryNotFound::RETURN_NULL;
-	}
-	transformer.TransformOptional<bool>(list_pr, 4, info->cascade);
-	return MakeDropStatement(std::move(info),
-	                         {QualifiedName(Identifier(transformer.Transform<std::string>(list_pr.GetChild(3))))});
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformSubscriptionRefresh(
+  PEGTransformer& transformer, const std::optional<ParsedOptions>& options) {
+  auto info = Alter(Action::RefreshPublication);
+  info->options = OptionsOf(options);
+  return info;
 }
 
-std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformAlterSubscriptionStatement(PEGTransformer &transformer,
-                                                                                    ParseResult &parse_result) {
-	auto &list_pr = parse_result.Cast<ListParseResult>();
-	Identifier name(transformer.Transform<std::string>(list_pr.GetChild(2)));
-	auto result = std::make_unique<AlterStatement>();
-	auto &action = SubscriptionUnwrap(list_pr.GetChild(3));
-	if (action.type == ParseResultType::KEYWORD) {
-		result->info = std::make_unique<AlterSubscriptionInfo>(
-		    SubscriptionKeyword(action) == "enable" ? AlterSubscriptionType::ENABLE : AlterSubscriptionType::DISABLE,
-		    name);
-		return std::move(result);
-	}
-	auto &action_list = action.Cast<ListParseResult>();
-	if (action_list.Name() == "SubscriptionOwnerAction") {
-		auto info = std::make_unique<AlterPermissionsInfo>(CatalogType::SUBSCRIPTION_ENTRY, QualifiedName());
-		info->objects.push_back(ObjectReference {QualifiedName(name)});
-		info->new_owner = TransformOwnerRoleSpec(transformer, action_list.GetChild(2));
-		result->info = std::move(info);
-		return std::move(result);
-	}
-	std::unique_ptr<AlterSubscriptionInfo> info;
-	if (action_list.Name() == "SubscriptionConnectionAction") {
-		info = std::make_unique<AlterSubscriptionInfo>(AlterSubscriptionType::SET_CONNECTION, name);
-		info->connection = transformer.Transform<std::string>(action_list.GetChild(1));
-	} else if (action_list.Name() == "SubscriptionPublicationAction") {
-		auto mode = SubscriptionKeyword(action_list.GetChild(0));
-		info = std::make_unique<AlterSubscriptionInfo>(mode == "set"   ? AlterSubscriptionType::SET_PUBLICATION
-		                                        : mode == "add" ? AlterSubscriptionType::ADD_PUBLICATION
-		                                                        : AlterSubscriptionType::DROP_PUBLICATION,
-		                                        name);
-		info->publications = SubscriptionPublications(transformer, action_list.GetChild(2));
-		SubscriptionWithInto(transformer, action_list.Child<OptionalParseResult>(3), info->options);
-	} else if (action_list.Name() == "SubscriptionRefreshAction") {
-		info = std::make_unique<AlterSubscriptionInfo>(AlterSubscriptionType::REFRESH_PUBLICATION, name);
-		SubscriptionWithInto(transformer, action_list.Child<OptionalParseResult>(2), info->options);
-	} else if (action_list.Name() == "SubscriptionSkipAction") {
-		info = std::make_unique<AlterSubscriptionInfo>(AlterSubscriptionType::SKIP, name);
-		SubscriptionOptionInto(transformer, PEGTransformerFactory::ExtractResultFromParens(action_list.GetChild(1)),
-		                       info->options);
-	} else if (action_list.Name() == "SubscriptionRenameAction") {
-		info = std::make_unique<AlterSubscriptionInfo>(AlterSubscriptionType::RENAME, name);
-		info->new_name = Identifier(transformer.Transform<std::string>(action_list.GetChild(2)));
-	} else {
-		info = std::make_unique<AlterSubscriptionInfo>(AlterSubscriptionType::SET_OPTIONS, name);
-		SubscriptionOptionListInto(transformer, action_list.GetChild(1), info->options);
-	}
-	result->info = std::move(info);
-	return std::move(result);
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformSubscriptionSkip(
+  PEGTransformer& transformer, OptionClause option) {
+  auto info = Alter(Action::Skip);
+  info->options =
+    OptionsOf(TransformOptionList(transformer, {{std::move(option)}}));
+  return info;
 }
 
-} // namespace duckdb
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformSubscriptionOptions(
+  PEGTransformer& transformer, ParsedOptions options) {
+  auto info = Alter(Action::SetOptions);
+  info->options = OptionsOf(std::move(options));
+  return info;
+}
+
+std::unique_ptr<CreateInfo>
+PEGTransformerFactory::TransformCreatePublicationStmt(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG("CREATE PUBLICATION is not supported by SereneDB yet"));
+}
+
+}  // namespace duckdb

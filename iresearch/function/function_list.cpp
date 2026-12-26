@@ -1,94 +1,151 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/function/function_list.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_split.h>
+
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "iresearch/common/string_util.hpp"
 #include "iresearch/function/aggregate/distributive_functions.hpp"
+#include "iresearch/function/scalar/comparison_functions.hpp"
 #include "iresearch/function/scalar/compressed_materialization_functions.hpp"
 #include "iresearch/function/scalar/date_functions.hpp"
 #include "iresearch/function/scalar/generic_functions.hpp"
 #include "iresearch/function/scalar/geometry_functions.hpp"
 #include "iresearch/function/scalar/list_functions.hpp"
 #include "iresearch/function/scalar/map_functions.hpp"
-#include "iresearch/function/scalar/variant_functions.hpp"
 #include "iresearch/function/scalar/operator_functions.hpp"
 #include "iresearch/function/scalar/sequence_functions.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/function/scalar/struct_functions.hpp"
 #include "iresearch/function/scalar/system_functions.hpp"
 #include "iresearch/function/scalar/tablefilter_functions.hpp"
+#include "iresearch/function/scalar/variant_functions.hpp"
 #include "iresearch/function/window/match_recognize_functions.hpp"
 #include "iresearch/function/window/ranking_functions.hpp"
 #include "iresearch/function/window/rows_functions.hpp"
 #include "iresearch/function/window/value_functions.hpp"
-#include "iresearch/function/scalar/comparison_functions.hpp"
-#include "iresearch/parser/parsed_data/create_aggregate_function_info.hpp"
-#include "iresearch/parser/parsed_data/create_scalar_function_info.hpp"
+#include "iresearch/main/config.hpp"
 
 namespace duckdb {
+namespace {
 
-// Scalar Function
-#define DUCKDB_SCALAR_FUNCTION_BASE(_PARAM, _NAME, _ALIAS_OF)                                                          \
-	{                                                                                                                  \
-		_NAME, _ALIAS_OF, _PARAM::Parameters, _PARAM::Description, _PARAM::Example, _PARAM::Categories,                \
-		    _PARAM::GetFunction, nullptr, nullptr, nullptr, nullptr, nullptr                                           \
-	}
-#define DUCKDB_SCALAR_FUNCTION(_PARAM) DUCKDB_SCALAR_FUNCTION_BASE(_PARAM, _PARAM::Name, _PARAM::Name)
-#define DUCKDB_SCALAR_FUNCTION_ALIAS(_PARAM)                                                                           \
-	DUCKDB_SCALAR_FUNCTION_BASE(_PARAM::ALIAS, _PARAM::Name, _PARAM::ALIAS::Name)
-// Scalar Function Set
-#define DUCKDB_SCALAR_FUNCTION_SET_BASE(_PARAM, _NAME, _ALIAS_OF)                                                      \
-	{                                                                                                                  \
-		_NAME, _ALIAS_OF, _PARAM::Parameters, _PARAM::Description, _PARAM::Example, _PARAM::Categories, nullptr,       \
-		    _PARAM::GetFunctions, nullptr, nullptr, nullptr, nullptr                                                   \
-	}
-#define DUCKDB_SCALAR_FUNCTION_SET(_PARAM) DUCKDB_SCALAR_FUNCTION_SET_BASE(_PARAM, _PARAM::Name, _PARAM::Name)
-#define DUCKDB_SCALAR_FUNCTION_SET_ALIAS(_PARAM)                                                                       \
-	DUCKDB_SCALAR_FUNCTION_SET_BASE(_PARAM::ALIAS, _PARAM::Name, _PARAM::ALIAS::Name)
-// Aggregate Function
-#define DUCKDB_AGGREGATE_FUNCTION_BASE(_PARAM, _NAME, _ALIAS_OF)                                                       \
-	{                                                                                                                  \
-		_NAME, _ALIAS_OF, _PARAM::Parameters, _PARAM::Description, _PARAM::Example, _PARAM::Categories, nullptr,       \
-		    nullptr, _PARAM::GetFunction, nullptr, nullptr, nullptr                                                    \
-	}
-#define DUCKDB_AGGREGATE_FUNCTION(_PARAM) DUCKDB_AGGREGATE_FUNCTION_BASE(_PARAM, _PARAM::Name, _PARAM::Name)
-#define DUCKDB_AGGREGATE_FUNCTION_ALIAS(_PARAM)                                                                        \
-	DUCKDB_AGGREGATE_FUNCTION_BASE(_PARAM::ALIAS, _PARAM::Name, _PARAM::ALIAS::Name)
-// Aggregate Function Set
-#define DUCKDB_AGGREGATE_FUNCTION_SET_BASE(_PARAM, _NAME, _ALIAS_OF)                                                   \
-	{                                                                                                                  \
-		_NAME, _ALIAS_OF, _PARAM::Parameters, _PARAM::Description, _PARAM::Example, _PARAM::Categories, nullptr,       \
-		    nullptr, nullptr, _PARAM::GetFunctions, nullptr, nullptr                                                   \
-	}
-#define DUCKDB_AGGREGATE_FUNCTION_SET(_PARAM) DUCKDB_AGGREGATE_FUNCTION_SET_BASE(_PARAM, _PARAM::Name, _PARAM::Name)
-#define DUCKDB_AGGREGATE_FUNCTION_SET_ALIAS(_PARAM)                                                                    \
-	DUCKDB_AGGREGATE_FUNCTION_SET_BASE(_PARAM::ALIAS, _PARAM::Name, _PARAM::ALIAS::Name)
-// Window Function
-#define DUCKDB_WINDOW_FUNCTION_BASE(_PARAM, _NAME, _ALIAS_OF)                                                          \
-	{                                                                                                                  \
-		_NAME, _ALIAS_OF, _PARAM::Parameters, _PARAM::Description, _PARAM::Example, _PARAM::Categories, nullptr,       \
-		    nullptr, nullptr, nullptr, _PARAM::GetFunction, nullptr                                                    \
-	}
-#define DUCKDB_WINDOW_FUNCTION(_PARAM) DUCKDB_WINDOW_FUNCTION_BASE(_PARAM, _PARAM::Name, _PARAM::Name)
-#define DUCKDB_WINDOW_FUNCTION_ALIAS(_PARAM)                                                                           \
-	DUCKDB_WINDOW_FUNCTION_BASE(_PARAM::ALIAS, _PARAM::Name, _PARAM::ALIAS::Name)
-// Window Function Set
-#define DUCKDB_WINDOW_FUNCTION_SET_BASE(_PARAM, _NAME, _ALIAS_OF)                                                      \
-	{                                                                                                                  \
-		_NAME, _ALIAS_OF, _PARAM::Parameters, _PARAM::Description, _PARAM::Example, _PARAM::Categories, nullptr,       \
-		    nullptr, nullptr, nullptr, nullptr, _PARAM::GetFunctions                                                   \
-	}
-#define DUCKDB_WINDOW_FUNCTION_SET(_PARAM) DUCKDB_WINDOW_FUNCTION_SET_BASE(_PARAM, _PARAM::Name, _PARAM::Name)
-#define DUCKDB_WINDOW_FUNCTION_SET_ALIAS(_PARAM)                                                                       \
-	DUCKDB_WINDOW_FUNCTION_SET_BASE(_PARAM::ALIAS, _PARAM::Name, _PARAM::ALIAS::Name)
-// Final Function
-#define FINAL_FUNCTION                                                                                                 \
-	{ nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr }
+using sdb::catalog::FunctionDescription;
 
-static const StaticFunctionDefinition function[] = {
+constexpr StaticFunction kFunctions[] = {
 #include "iresearch/function/function_list.gen.inc"
-	FINAL_FUNCTION
 };
 
-const StaticFunctionDefinition *FunctionList::GetInternalFunctionList() {
-	return function;
+std::vector<std::string_view> SplitParts(std::string_view text,
+                                         char separator) {
+  return text.empty() ? std::vector<std::string_view>{}
+                      : absl::StrSplit(text, separator);
 }
 
-} // namespace duckdb
+bool IsWord(std::string_view name) {
+  return !name.empty() && absl::ascii_isalpha(name.front());
+}
+
+std::string_view PartOf(const std::vector<std::string_view>& parts,
+                        size_t variant) {
+  return variant < parts.size() ? parts[variant]
+         : parts.size() == 1    ? parts.front()
+                                : std::string_view{};
+}
+
+std::vector<std::string> ExamplesOf(const StaticFunction& function,
+                                    std::string_view text) {
+  const auto all = SplitParts(text, '\2');
+  std::vector<std::string> examples;
+  for (const auto example : all) {
+    if (example.starts_with(function.name) ||
+        (!IsWord(function.name) && example.contains(function.name))) {
+      examples.emplace_back(example);
+    }
+  }
+  if (examples.empty() && IsWord(function.alias_of) && IsWord(function.name)) {
+    for (const auto example : all) {
+      if (example.starts_with(function.alias_of)) {
+        examples.push_back(absl::StrCat(
+          function.name, example.substr(function.alias_of.size())));
+      }
+    }
+  }
+  if (examples.empty()) {
+    examples.assign(all.begin(), all.end());
+  }
+  return examples;
+}
+
+FunctionDescription Describe(const StaticFunction& function,
+                             std::string_view parameters, size_t variant) {
+  FunctionDescription result;
+  for (const auto& parameter :
+       StringUtil::SplitWithParentheses(parameters, ',')) {
+    const std::pair<std::string_view, std::string_view> parts =
+      absl::StrSplit(parameter, absl::MaxSplits("::", 1));
+    result.parameter_types.push_back(
+      parts.second.empty() ? LogicalType::ANY
+                           : RuntimeConfig::ParseLogicalType(parts.second));
+  }
+  result.description = PartOf(SplitParts(function.description, '\1'), variant);
+  result.examples =
+    ExamplesOf(function, PartOf(SplitParts(function.example, '\1'), variant));
+  for (const auto category : SplitParts(
+         PartOf(SplitParts(function.categories, '\1'), variant), ',')) {
+    result.categories.emplace_back(category);
+  }
+  return result;
+}
+
+}  // namespace
+
+void RegisterFunctions(BuiltinFunctions& builtins,
+                       std::span<const StaticFunction> functions) {
+  for (const auto& function : functions) {
+    std::visit(
+      [&](auto make) {
+        auto made = make();
+        made.name = function.name;
+        auto& definition = builtins.AddFunction(std::move(made));
+        definition.alias_of = function.alias_of;
+        auto variants = SplitParts(function.parameters, '\1');
+        if (variants.empty()) {
+          variants.emplace_back();
+        }
+        for (size_t i = 0; i < variants.size(); ++i) {
+          definition.descriptions.push_back(Describe(function, variants[i], i));
+        }
+      },
+      function.make);
+  }
+}
+
+void RegisterInternalFunctions(BuiltinFunctions& builtins) {
+  RegisterFunctions(builtins, kFunctions);
+}
+
+}  // namespace duckdb

@@ -23,7 +23,7 @@
 #include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 
-#include "engine_context.h"
+#include "engine_context.hpp"
 
 namespace {
 

@@ -72,7 +72,7 @@ USE ${__DATABASE__};
 statement error
 VACUUM (COMPACT_TABLE) docs;
 ----
-db error: ERROR: relation "docs" does not exist
+db error: ERROR: relation "docs" does not exist<slt:ignore>
 
 
 statement ok

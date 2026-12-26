@@ -29,8 +29,7 @@
 #include <string_view>
 #include <vector>
 
-#include "pg/catalog/engine/system_table.h"
-#include "pg/catalog/tables/tables.h"
+#include "pg/catalog/tables/tables.hpp"
 
 namespace sdb::pg {
 namespace {
@@ -56,60 +55,37 @@ std::optional<std::string> Display(duckdb::ClientContext& context,
   return duckdb::Settings::FormatDisplayValue(context, value).ToString();
 }
 
-SystemRows<duckdb::Identifier> LoadSettings(SystemScan&) {
-  static const auto names = [] {
-    auto result = duckdb::DBConfig::GetOptionNames();
-    absl::c_sort(result);
-    return result;
-  }();
-  return std::span<const duckdb::Identifier>{names};
+SystemRows<duckdb::Identifier> LoadSettings(duckdb::ClientContext&) {
+  static const auto kNames = duckdb::RuntimeConfig::GetOptionNames();
+  return std::span<const duckdb::Identifier>{kNames};
+}
+
+void FindNamed(const SystemRows<duckdb::Identifier>& rows,
+               const SystemFilter& filter,
+               std::vector<const duckdb::Identifier*>& picked) {
+  for (const auto& name : rows.Rows()) {
+    if (absl::c_linear_search(*filter.texts.keys, name.GetIdentifierName())) {
+      picked.push_back(&name);
+    }
+  }
 }
 
 constexpr ArrayKey<duckdb::Identifier> kKeys[] = {
-  {kPgShowAllSettingsSql["name"],
-   SortedBy<duckdb::Identifier, std::identity{}>},
+  {kPgShowAllSettingsSql["name"], FindNamed},
 };
 
 struct Setting {
   duckdb::ClientContext& context;
+  const catalog::RunScope* scope;
   const duckdb::Identifier& name;
   const duckdb::ConfigurationOption& option;
-  mutable std::optional<std::optional<std::string>> boot;
   mutable std::optional<duckdb::Value> current;
-  mutable std::optional<std::optional<std::string>> displayed;
-  mutable bool session = false;
-
-  const std::optional<std::string>& Boot() const {
-    if (!boot) {
-      duckdb::Value initial;
-      duckdb::DBConfig::TryGetDefaultValue(&option, initial);
-      boot.emplace(Display(context, initial));
-    }
-    return *boot;
-  }
 
   const duckdb::Value& Current() const {
     if (!current) {
-      auto& value = current.emplace();
-      if (option.get_setting) {
-        value = option.get_setting(context);
-      } else if (auto lookup = context.TryGetCurrentSetting(name, value)) {
-        session = lookup.GetScope() == duckdb::SettingScope::LOCAL;
-      }
+      duckdb::Settings::Read(context, scope, option, current.emplace());
     }
     return *current;
-  }
-
-  const std::optional<std::string>& Displayed() const {
-    if (!displayed) {
-      displayed.emplace(Display(context, Current()));
-    }
-    return *displayed;
-  }
-
-  bool Session() const {
-    Current();
-    return session;
   }
 };
 
@@ -126,16 +102,24 @@ class PgShowAllSettings final : public SystemTableScan<kPgShowAllSettingsSql> {
 
   static constexpr auto kSetting = Shape<kSql, const Setting>(
     Col<"name">([](const auto& row) -> const auto& { return row.name; }),
-    Col<"short_desc">(
-      [](const auto& row) { return std::string_view{row.option.description}; }),
+    Col<"short_desc">([](const auto& row) { return row.option.description; }),
     Col<"source">([](const auto& row) {
-      return std::string_view{row.Session() ? "session" : "default"};
+      return std::string_view{
+        duckdb::Settings::IsOfSession(row.context, row.option, row.Current())
+          ? "session"
+          : "default"};
     }),
-    Col<"pending_restart">([](const auto&) { return false; }),
-    Col<"setting">(
-      [](const auto& row) -> const auto& { return row.Displayed(); }),
-    Col<"boot_val">([](const auto& row) -> const auto& { return row.Boot(); }),
-    Col<"reset_val">([](const auto& row) -> const auto& { return row.Boot(); }),
+    Col<"pending_restart">(kAlways<false>), Col<"setting">([](const auto& row) {
+      return duckdb::Settings::ShownText(row.context, row.name, row.Current());
+    }),
+    Col<"boot_val">([](const auto& row) {
+      return Display(row.context,
+                     duckdb::Settings::StartValue(row.context, row.option));
+    }),
+    Col<"reset_val">([](const auto& row) {
+      return Display(row.context,
+                     duckdb::Settings::ResetValue(row.context, row.option));
+    }),
     Col<"category">(
       [](const auto&) { return std::string_view{"Customized Options"}; }),
     Col<"context">([](const auto& row) {
@@ -149,24 +133,26 @@ class PgShowAllSettings final : public SystemTableScan<kPgShowAllSettingsSql> {
       }
       SDB_UNREACHABLE();
     }),
-    Col<"vartype">([](const auto& row) {
-      return VarType(
-        duckdb::DBConfig::ParseLogicalType(row.option.parameter_type));
-    }));
+    Col<"vartype">([](const auto& row) { return VarType(row.option.type); }));
 
   void Row(const duckdb::Identifier& name) {
-    auto& context = Context();
-    const auto option = duckdb::DBConfig::GetOptionByName(name);
+    const auto* option = duckdb::RuntimeConfig::GetOptionByName(name);
     if (!option || option->is_debug || option->is_deprecated ||
-        !duckdb::Settings::IsVisible(context, Role(), name)) {
+        !duckdb::Settings::IsVisible(Role(), name)) {
       return;
     }
-    Emit<kSetting>({.context = context, .name = name, .option = *option});
+    Emit<kSetting>({
+      .context = Context(),
+      .scope = Scope(),
+      .name = name,
+      .option = *option,
+    });
   }
 };
 
 }  // namespace
 
-SystemTable gPgShowAllSettings = SystemTableOf<PgShowAllSettings>();
+constinit const SystemTable gPgShowAllSettings =
+  SystemTableOf<PgShowAllSettings>();
 
 }  // namespace sdb::pg

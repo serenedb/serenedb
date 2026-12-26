@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "docs/docs_functions.h"
+#include "docs/docs_functions.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -26,20 +26,11 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <iresearch/catalog/catalog.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/function_set.hpp>
-#include <iresearch/function/replacement_scan.hpp>
 #include <iresearch/function/table_function.hpp>
-#include <iresearch/main/builtins.hpp>
-#include <iresearch/main/config.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/markdown/markdown_utils.hpp>
-#include <iresearch/parser/expression/function_expression.hpp>
-#include <iresearch/parser/parsed_data/create_schema_info.hpp>
-#include <iresearch/parser/parsed_data/create_table_function_info.hpp>
-#include <iresearch/parser/tableref/table_function_ref.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/expression/bound_comparison_expression.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
@@ -47,6 +38,7 @@
 #include <iresearch/planner/expression/bound_operator_expression.hpp>
 #include <iresearch/planner/operator/logical_get.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>
@@ -61,7 +53,8 @@
 #include <variant>
 #include <vector>
 
-#include "docs/docs_search.h"
+#include "catalog/builtin.hpp"
+#include "docs/docs_search.hpp"
 
 namespace sdb::docs {
 namespace {
@@ -178,32 +171,29 @@ std::vector<Row> Rows(std::vector<T> items) {
           std::make_move_iterator(items.end())};
 }
 
-std::vector<Row> ProduceDocs(duckdb::DatabaseInstance& db, const Args&,
-                             const Claim& claim, Content content) {
+std::vector<Row> ProduceDocs(const Args&, const Claim& claim, Content content) {
   if (claim.paths.empty()) {
-    return Rows(ListPrefix(db, claim.prefix.value_or(""), false, content));
+    return Rows(ListPrefix(claim.prefix.value_or(""), false, content));
   }
   auto paths = claim.paths;
   absl::c_sort(paths);
   paths.erase(std::unique(paths.begin(), paths.end()), paths.end());
   std::vector<Row> rows;
   for (const auto& path : paths) {
-    if (auto entry = EntryAt(db, path, content)) {
+    if (auto entry = EntryAt(path, content)) {
       rows.emplace_back(std::move(*entry));
     }
   }
   return rows;
 }
 
-std::vector<Row> ProduceObjects(duckdb::DatabaseInstance& db, const Args&,
-                                const Claim&, Content) {
-  return Rows(Objects(db));
+std::vector<Row> ProduceObjects(const Args&, const Claim&, Content) {
+  return Rows(Objects());
 }
 
-std::vector<Row> ProduceSearch(duckdb::DatabaseInstance& db, const Args& args,
-                               const Claim&, Content) {
+std::vector<Row> ProduceSearch(const Args& args, const Claim&, Content) {
   std::string error;
-  auto hits = Search(db, args.text, args.limit, Content::Omit, error);
+  auto hits = Search(args.text, args.limit, Content::Omit, error);
   if (!error.empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("sdb_docs.search: ", error));
@@ -211,22 +201,21 @@ std::vector<Row> ProduceSearch(duckdb::DatabaseInstance& db, const Args& args,
   return Rows(std::move(hits));
 }
 
-std::vector<Row> ProduceObject(duckdb::DatabaseInstance& db, const Args& args,
-                               const Claim&, Content) {
-  if (auto objects = FindObjects(db, args.text, args.kind); !objects.empty()) {
+std::vector<Row> ProduceObject(const Args& args, const Claim&, Content) {
+  if (auto objects = FindObjects(args.text, args.kind); !objects.empty()) {
     return Rows(std::move(objects));
   }
   if (!absl::StripAsciiWhitespace(args.kind).empty()) {
     return {};
   }
-  return Rows(Lookup(db, args.text));
+  return Rows(Lookup(args.text));
 }
 
-using Produce = std::vector<Row> (*)(duckdb::DatabaseInstance&, const Args&,
-                                     const Claim&, Content);
+using Produce = std::vector<Row> (*)(const Args&, const Claim&, Content);
 
 struct Table {
   std::string_view name;
+  std::string_view view;
   std::span<const Column> columns;
   std::span<const duckdb::LogicalTypeId> arguments;
   bool path_claims = false;
@@ -235,11 +224,14 @@ struct Table {
 
 constexpr std::array kTables{
   Table{.name = "docs",
+        .view = "SELECT * FROM sdb_docs.docs()",
         .columns = kDocsColumns,
         .path_claims = true,
         .produce = ProduceDocs},
-  Table{
-    .name = "objects", .columns = kObjectsColumns, .produce = ProduceObjects},
+  Table{.name = "objects",
+        .view = "SELECT * FROM sdb_docs.objects()",
+        .columns = kObjectsColumns,
+        .produce = ProduceObjects},
   Table{.name = "search",
         .columns = kSearchColumns,
         .arguments = kSearchArguments,
@@ -266,7 +258,7 @@ struct BindData final : duckdb::TableFunctionData {
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
-    const auto& rhs = other.Cast<BindData>();
+    const auto& rhs = irs::utils::downCast<BindData>(other);
     return table == rhs.table && args == rhs.args && claim == rhs.claim;
   }
 };
@@ -311,8 +303,7 @@ duckdb::Value ObjectCell(const Object& object, Column column) {
   }
 }
 
-duckdb::Value EntryCell(duckdb::DatabaseInstance& db, const Entry& entry,
-                        Column column) {
+duckdb::Value EntryCell(const Entry& entry, Column column) {
   switch (column) {
     case Column::Path:
       return Text(entry.path);
@@ -330,7 +321,7 @@ duckdb::Value EntryCell(duckdb::DatabaseInstance& db, const Entry& entry,
     case Column::Markdown:
       return Text(Markdown(entry));
     case Column::Snippet: {
-      const auto full = EntryAt(db, entry.path, Content::Include);
+      const auto full = EntryAt(entry.path, Content::Include);
       return Text(Snippet(
         duckdb::markdown_utils::MarkdownToText(full ? full->content : ""),
         kSnippetChars));
@@ -344,12 +335,11 @@ duckdb::Value EntryCell(duckdb::DatabaseInstance& db, const Entry& entry,
   }
 }
 
-duckdb::Value Cell(duckdb::DatabaseInstance& db, const Row& row,
-                   Column column) {
+duckdb::Value Cell(const Row& row, Column column) {
   if (const auto* object = std::get_if<Object>(&row)) {
     return ObjectCell(*object, column);
   }
-  return EntryCell(db, std::get<Entry>(row), column);
+  return EntryCell(std::get<Entry>(row), column);
 }
 
 Content Needed(std::span<const Column> columns) {
@@ -367,7 +357,7 @@ std::unique_ptr<duckdb::FunctionData> Bind(
   std::vector<duckdb::LogicalType>& return_types,
   std::vector<duckdb::Identifier>& names) {
   auto bind = std::make_unique<BindData>();
-  bind->table = &input.info->Cast<TableInfo>().table;
+  bind->table = &irs::utils::downCast<TableInfo>(*input.info).table;
   const auto& table = *bind->table;
   irs::containers::ReserveMore(names, table.columns.size());
   irs::containers::ReserveMore(return_types, table.columns.size());
@@ -397,7 +387,7 @@ std::unique_ptr<duckdb::FunctionData> Bind(
 
 std::unique_ptr<duckdb::GlobalTableFunctionState> Init(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
-  const auto& bind = input.bind_data->Cast<BindData>();
+  const auto& bind = irs::utils::downCast<BindData>(*input.bind_data);
   const auto& table = *bind.table;
   auto state = std::make_unique<State>();
   irs::containers::ReserveMore(state->columns, input.column_ids.size());
@@ -408,21 +398,19 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> Init(
   if (absl::c_linear_search(state->columns, Column::Snippet)) {
     state->batch = kSnippetBatch;
   }
-  state->rows = table.produce(duckdb::DatabaseInstance::GetDatabase(context),
-                              bind.args, bind.claim, Needed(state->columns));
+  state->rows = table.produce(bind.args, bind.claim, Needed(state->columns));
   return std::move(state);
 }
 
 void Execute(duckdb::ClientContext& context, duckdb::TableFunctionInput& input,
              duckdb::DataChunk& output) {
-  auto& state = input.global_state->Cast<State>();
-  auto& db = duckdb::DatabaseInstance::GetDatabase(context);
+  auto& state = irs::utils::downCast<State>(*input.global_state);
   const auto n = std::min(state.batch, state.rows.size() - state.offset);
   output.SetChildCardinality(n);
   for (size_t column = 0; column < state.columns.size(); ++column) {
     for (size_t i = 0; i < n; ++i) {
       output.data[column].SetValue(
-        i, Cell(db, state.rows[state.offset + i], state.columns[column]));
+        i, Cell(state.rows[state.offset + i], state.columns[column]));
     }
   }
   state.offset += n;
@@ -432,7 +420,8 @@ std::optional<std::string> TextConstant(const duckdb::Expression& expr) {
   if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
     return std::nullopt;
   }
-  const auto& value = expr.Cast<duckdb::BoundConstantExpression>().GetValue();
+  const auto& value =
+    irs::utils::downCast<duckdb::BoundConstantExpression>(expr).GetValue();
   if (value.IsNull() || value.type().id() != duckdb::LogicalTypeId::VARCHAR) {
     return std::nullopt;
   }
@@ -443,7 +432,8 @@ bool IsPath(const duckdb::LogicalGet& get, const duckdb::Expression& expr) {
   if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_COLUMN_REF) {
     return false;
   }
-  const auto& binding = expr.Cast<duckdb::BoundColumnRefExpression>().Binding();
+  const auto& binding =
+    irs::utils::downCast<duckdb::BoundColumnRefExpression>(expr).Binding();
   const auto& ids = get.GetColumnIds();
   if (binding.table_index != get.table_index ||
       binding.column_index >= ids.size()) {
@@ -459,7 +449,8 @@ std::optional<std::vector<std::string>> EqualPaths(
       expr.GetExpressionType() != duckdb::ExpressionType::COMPARE_EQUAL) {
     return std::nullopt;
   }
-  const auto& comparison = expr.Cast<duckdb::BoundFunctionExpression>();
+  const auto& comparison =
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
   const auto& left = duckdb::BoundComparisonExpression::Left(comparison);
   const auto& right = duckdb::BoundComparisonExpression::Right(comparison);
   const auto value = IsPath(get, left)    ? TextConstant(right)
@@ -478,7 +469,7 @@ std::optional<std::vector<std::string>> AnyPath(
     return std::nullopt;
   }
   const auto& children =
-    expr.Cast<duckdb::BoundOperatorExpression>().GetChildren();
+    irs::utils::downCast<duckdb::BoundOperatorExpression>(expr).GetChildren();
   if (children.size() < 2 || !IsPath(get, *children[0])) {
     return std::nullopt;
   }
@@ -498,7 +489,8 @@ std::optional<std::string> PathPrefix(const duckdb::LogicalGet& get,
   if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_FUNCTION) {
     return std::nullopt;
   }
-  const auto& function = expr.Cast<duckdb::BoundFunctionExpression>();
+  const auto& function =
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
   const auto& name = function.Function().GetName().GetIdentifierName();
   const auto& children = function.GetChildren();
   if ((name != "prefix" && name != "starts_with") || children.size() != 2 ||
@@ -523,7 +515,7 @@ auto Find(Match match, const duckdb::LogicalGet& get,
 void Pushdown(duckdb::ClientContext&, duckdb::LogicalGet& get,
               duckdb::FunctionData* bind_data,
               std::vector<std::unique_ptr<duckdb::Expression>>& filters) {
-  auto& claim = bind_data->Cast<BindData>().claim;
+  auto& claim = irs::utils::downCast<BindData>(*bind_data).claim;
   if (!claim.paths.empty() || claim.prefix) {
     return;
   }
@@ -536,40 +528,11 @@ void Pushdown(duckdb::ClientContext&, duckdb::LogicalGet& get,
   }
 }
 
-std::unique_ptr<duckdb::TableRef> ReplaceDocsTable(
-  duckdb::ClientContext&, duckdb::ReplacementScanInput& input) {
-  if (input.name.Schema() != irs::StaticStrings::kDocsSchema) {
-    return nullptr;
-  }
-  const auto& name = input.name.Name();
-  const auto table = absl::c_find_if(kTables, [&](const Table& candidate) {
-    return candidate.arguments.empty() && name == candidate.name;
-  });
-  if (table == kTables.end()) {
-    return nullptr;
-  }
-  auto ref = std::make_unique<duckdb::TableFunctionRef>();
-  ref->function = std::make_unique<duckdb::FunctionExpression>(
-    duckdb::QualifiedName{
-      {duckdb::Identifier{std::string_view{irs::StaticStrings::kDocsSchema}}},
-      duckdb::Identifier{table->name}},
-    std::vector<std::unique_ptr<duckdb::ParsedExpression>>{});
-  return std::move(ref);
-}
-
 }  // namespace
 
-void RegisterDocsFunctions(duckdb::DatabaseInstance& db) {
-  const duckdb::Identifier schema{
-    std::string_view{irs::StaticStrings::kDocsSchema}};
-  duckdb::CreateSchemaInfo schema_info;
-  schema_info.SetQualifiedName(
-    duckdb::QualifiedName(schema_info.GetQualifiedName().Catalog(), schema,
-                          schema_info.GetQualifiedName().Name()));
-  schema_info.internal = true;
-  auto data = duckdb::CatalogTransaction::GetSystemTransaction(db);
-  duckdb::Catalog::GetSystemCatalog(db).CreateSchema(data, schema_info);
-  duckdb::BuiltinFunctions loader{db};
+void RegisterDocsFunctions(duckdb::BuiltinFunctions& builtins) {
+  auto loader = builtins.InSchema(catalog::Builtins::Get().AddSchema(
+    std::string{irs::StaticStrings::kDocsSchema}, 0));
   for (const auto& table : kTables) {
     duckdb::TableFunctionSet set{duckdb::Identifier{table.name}};
     for (auto arity = std::min<size_t>(table.arguments.size(), 1);
@@ -588,18 +551,11 @@ void RegisterDocsFunctions(duckdb::DatabaseInstance& db) {
       function.function_info = std::make_shared<TableInfo>(table);
       set.AddFunction(std::move(function));
     }
-    duckdb::CreateTableFunctionInfo info{std::move(set)};
-    info.SetQualifiedName(
-      duckdb::QualifiedName(info.GetQualifiedName().Catalog(), schema,
-                            info.GetQualifiedName().Name()));
-    info.on_conflict = duckdb::OnCreateConflict::ALTER_ON_CONFLICT;
-    loader.AddFunction(std::move(info));
+    loader.AddFunction(std::move(set));
+    if (!table.view.empty()) {
+      loader.AddView(table.name, table.view, false);
+    }
   }
 }
 
 }  // namespace sdb::docs
-
-std::unique_ptr<duckdb::TableRef> duckdb::ScanDocsTable(
-  duckdb::ClientContext& context, duckdb::ReplacementScanInput& input) {
-  return sdb::docs::ReplaceDocsTable(context, input);
-}

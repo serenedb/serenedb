@@ -27,7 +27,6 @@
 #include "iresearch/formats/posting/reader.hpp"
 #include "iresearch/index/segment_reader.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/lower_bound.hpp"
 
 namespace irs::term_dict {
 namespace {
@@ -160,10 +159,10 @@ SeekTermIterator::ptr SingleTermReader::iterator(
 
 void SingleTermReader::LookupBatch(size_t count, TermAt term,
                                    FoundTerm found) const {
-  for (auto i =
-         PartitionIndex(0, count, [&](size_t j) { return term(j) < min(); });
-       i != count && term(i) == min(); ++i) {
-    found(i, _single.meta, [&] { return _single.pos; });
+  for (size_t i = 0; i != count; ++i) {
+    if (term(i) == min()) {
+      found(i, _single.meta, [&] { return _single.pos; });
+    }
   }
 }
 

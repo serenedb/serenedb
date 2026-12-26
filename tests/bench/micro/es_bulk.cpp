@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/es_bulk.h"
+#include "connector/functions/es_bulk.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <benchmark/benchmark.h>
@@ -27,13 +27,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <iresearch/duckdb.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "pg/connection_context.h"
+#include "pg/connection_context.hpp"
 
 namespace {
 
@@ -84,11 +83,11 @@ Bulk Documents(size_t bytes, Shape shape) {
 void Scan(benchmark::State& state, duckdb::PreparedStatement& query,
           int64_t rows) {
   if (query.HasError()) {
-    state.SkipWithError(query.GetError());
+    state.SkipWithError(std::string{query.GetError()});
     return;
   }
   for (auto _ : state) {
-    auto result = query.Execute();
+    auto result = query.Execute({});
     if (result->HasError()) {
       state.SkipWithError(result->GetError());
       break;
@@ -102,7 +101,7 @@ void Scan(benchmark::State& state, duckdb::PreparedStatement& query,
 }
 
 void BulkScan(benchmark::State& state, Shape shape) {
-  duckdb::Connection connection{irs::Runtime::Get().Db()};
+  duckdb::Connection connection;
   const auto bulk = Documents(state.range(0) * 1024, shape);
   auto query = connection.Prepare(absl::StrCat(
     "SELECT count(year) FROM es_bulk('bench_bulk', '", bulk.body, "')"));
@@ -111,7 +110,7 @@ void BulkScan(benchmark::State& state, Shape shape) {
 }
 
 void BulkSource(benchmark::State& state, Shape shape) {
-  duckdb::Connection connection{irs::Runtime::Get().Db()};
+  duckdb::Connection connection;
   auto bulk = Documents(state.range(0) * 1024, shape);
   const auto bytes = bulk.body.size();
   bulk.body.resize(bytes + simdjson::SIMDJSON_PADDING);
@@ -135,7 +134,7 @@ void BulkSource(benchmark::State& state, Shape shape) {
 }
 
 void BulkMetadata(benchmark::State& state, Shape shape) {
-  duckdb::Connection connection{irs::Runtime::Get().Db()};
+  duckdb::Connection connection;
   auto bulk = Documents(state.range(0) * 1024, shape);
   const auto bytes = bulk.body.size();
   bulk.body.resize(bytes + simdjson::SIMDJSON_PADDING);
@@ -188,7 +187,7 @@ void BulkUpdate(benchmark::State& state, std::string_view request,
 }
 
 void BulkDelete(benchmark::State& state, bool list) {
-  duckdb::Connection connection{irs::Runtime::Get().Db()};
+  duckdb::Connection connection;
   std::string sql = "DELETE FROM es.bench_bulk WHERE ";
   std::vector<std::string> ids;
   for (int64_t i = 0; i < state.range(0); ++i) {
@@ -240,15 +239,15 @@ std::string InsertBatch(int first, int step = 2, int count = 500) {
 }
 
 void BulkInsert(benchmark::State& state, int first, int step, int count) {
-  duckdb::Connection connection{irs::Runtime::Get().Db()};
+  duckdb::Connection connection;
   auto query = connection.Prepare(InsertBatch(first, step, count));
   if (query->HasError()) {
-    state.SkipWithError(query->GetError());
+    state.SkipWithError(std::string{query->GetError()});
     return;
   }
   for (auto _ : state) {
     connection.BeginTransaction();
-    auto result = query->Execute();
+    auto result = query->Execute({});
     connection.Rollback();
     if (result->HasError()) {
       state.SkipWithError(result->GetError());
@@ -314,7 +313,7 @@ BENCHMARK_CAPTURE(BulkDelete, id_list, true)->Apply(DeleteSizes);
 int Main(int argc, char** argv) {
   sdb::bench::InitEngine();
   {
-    duckdb::Connection connection{irs::Runtime::Get().Db()};
+    duckdb::Connection connection;
     connection
       .Query(
         R"(CALL es_create_index('bench_bulk', '{"mappings":{"properties":{"title":{"type":"keyword"},"year":{"type":"integer"}}}}'))")

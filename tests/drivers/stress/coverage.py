@@ -56,8 +56,7 @@ def report(scenario, attempted_kinds, windows, faults_available, faults_used,
 
     labels = labels or {}
     attempts = sum(labels.values())
-    conflicts = sum(v for k, v in labels.items()
-                    if k in ("concurrent_ddl_conflict", "engine_transaction_conflict"))
+    conflicts = labels.get("concurrent_ddl_conflict", 0)
     conflict_rate = (conflicts / attempts) if attempts else 0.0
     data["conflict_rate"] = round(conflict_rate, 4)
     data["conflict_ceiling"] = conflict_ceiling

@@ -30,9 +30,20 @@ connection con1
 statement ok
 DROP TABLE fk_integers
 
+onlyif duckdb
 connection con2
 statement error
 CREATE TABLE fk_integers(j INTEGER, FOREIGN KEY (j) REFERENCES pk_integers(i))
+
+skipif duckdb
+connection con2
+statement ok
+CREATE TABLE fk_integers(j INTEGER, FOREIGN KEY (j) REFERENCES pk_integers(i))
+
+skipif duckdb
+connection con2
+statement ok
+DROP TABLE fk_integers
 
 connection con1
 statement ok

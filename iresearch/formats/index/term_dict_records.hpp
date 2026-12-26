@@ -78,8 +78,8 @@ struct Packed {
     return sum;
   }
 
-  const byte_type* data;
-  uint32_t bits;
+  const byte_type* data = nullptr;
+  uint32_t bits = 0;
 };
 
 IRS_FORCE_INLINE inline bool BitAt(const byte_type* bits, uint32_t i) noexcept {
@@ -131,7 +131,7 @@ struct Sparse {
 
   Packed keys;
   std::array<Packed, 3> values;
-  uint32_t count;
+  uint32_t count = 0;
 };
 
 struct RunRanks {
@@ -156,9 +156,9 @@ struct RunView {
     return stream_bits ? BitAt(stream_bits, multi) : streams == multis;
   }
 
-  const byte_type* multi_bits;
-  const byte_type* stream_bits;
-  bool best;
+  const byte_type* multi_bits = nullptr;
+  const byte_type* stream_bits = nullptr;
+  bool best = false;
   Packed firsts;
   Packed single_excess;
   Packed best_freqs;
@@ -176,15 +176,15 @@ struct RunView {
   Sparse pair_freqs;
   Sparse crossings;
   Sparse extents;
-  uint64_t first_base;
-  uint64_t start_base;
-  uint64_t pos_start;
-  uint64_t pay_start;
-  uint64_t vec_base;
-  uint32_t count;
-  uint32_t multis;
-  uint32_t streams;
-  uint32_t pos_offset;
+  uint64_t first_base = 0;
+  uint64_t start_base = 0;
+  uint64_t pos_start = 0;
+  uint64_t pay_start = 0;
+  uint64_t vec_base = 0;
+  uint32_t count = 0;
+  uint32_t multis = 0;
+  uint32_t streams = 0;
+  uint32_t pos_offset = 0;
 };
 
 RunView ParseRun(const byte_type* p, IndexFeatures features);

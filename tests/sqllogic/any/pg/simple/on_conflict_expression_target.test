@@ -1,0 +1,146 @@
+statement ok
+CREATE TABLE oce (k text, n int);
+
+
+statement ok
+CREATE UNIQUE INDEX oce_lower ON oce (lower(k));
+
+
+statement count 1
+INSERT INTO oce VALUES ('A', 0);
+
+
+statement count 0
+INSERT INTO oce VALUES ('a', 1) ON CONFLICT DO NOTHING;
+
+
+statement count 0
+INSERT INTO oce VALUES ('a', 1) ON CONFLICT (lower(k)) DO NOTHING;
+
+
+query
+INSERT INTO oce VALUES ('a', 1) ON CONFLICT (lower(k)) DO UPDATE SET n = excluded.n + 10 RETURNING *;
+----
+k	n
+A	11
+
+
+query
+INSERT INTO oce VALUES ('a', 1) ON CONFLICT ((lower(k))) DO UPDATE SET n = oce.n + 1, k = excluded.k RETURNING *;
+----
+k	n
+a	12
+
+
+query
+INSERT INTO oce AS o VALUES ('A', 1) ON CONFLICT (lower(o.k)) DO UPDATE SET n = o.n + 1 RETURNING *;
+----
+k	n
+a	13
+
+
+query
+INSERT INTO oce VALUES ('A', 1), ('c', 2) ON CONFLICT (lower(k)) DO UPDATE SET n = excluded.n WHERE oce.n < 0 RETURNING *;
+----
+k	n
+c	2
+
+
+statement count 1
+INSERT INTO oce VALUES ('b', 1), ('B', 2) ON CONFLICT (lower(k)) DO NOTHING;
+
+
+statement error ON CONFLICT DO UPDATE command cannot affect row a second time
+INSERT INTO oce VALUES ('d', 1), ('D', 2) ON CONFLICT (lower(k)) DO UPDATE SET n = excluded.n;
+
+
+statement count 2
+INSERT INTO oce VALUES (NULL, 1), (NULL, 2) ON CONFLICT (lower(k)) DO UPDATE SET n = 100;
+
+
+statement error (there is no unique or exclusion constraint matching the ON CONFLICT specification|The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT or INDEX)
+INSERT INTO oce VALUES ('a', 1) ON CONFLICT (upper(k)) DO NOTHING;
+
+
+statement error (there is no unique or exclusion constraint matching the ON CONFLICT specification|The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT or INDEX)
+INSERT INTO oce VALUES ('a', 1) ON CONFLICT (k) DO NOTHING;
+
+
+statement error column "nope"
+INSERT INTO oce VALUES ('a', 1) ON CONFLICT (nope) DO NOTHING;
+
+
+statement error aggregate functions are not allowed in index expressions
+INSERT INTO oce VALUES ('a', 1) ON CONFLICT (sum(n)) DO NOTHING;
+
+
+query
+SELECT * FROM oce ORDER BY k NULLS LAST, n;
+----
+k	n
+a	13
+b	1
+c	2
+NULL	1
+NULL	2
+
+
+statement ok
+CREATE TABLE oce_two (id int PRIMARY KEY, k text, a int, n int DEFAULT 0);
+
+
+statement ok
+CREATE UNIQUE INDEX oce_two_mixed ON oce_two (lower(k), a, (abs(n)));
+
+
+statement count 1
+INSERT INTO oce_two VALUES (1, 'A', 1, 5);
+
+
+query
+INSERT INTO oce_two VALUES (2, 'a', 1, -5) ON CONFLICT (a, abs(n), lower(k)) DO UPDATE SET id = excluded.id RETURNING *;
+----
+id	k	a	n
+2	A	1	5
+
+
+statement count 0
+INSERT INTO oce_two VALUES (3, 'a', 1, -5) ON CONFLICT DO NOTHING;
+
+
+statement count 0
+INSERT INTO oce_two VALUES (2, 'z', 1, -5) ON CONFLICT DO NOTHING;
+
+
+statement error (there is no unique or exclusion constraint matching the ON CONFLICT specification|The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT or INDEX)
+INSERT INTO oce_two VALUES (3, 'a', 1, -5) ON CONFLICT (a, lower(k)) DO NOTHING;
+
+
+statement error (there is no unique or exclusion constraint matching the ON CONFLICT specification|The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT or INDEX)
+INSERT INTO oce_two VALUES (3, 'a', 1, -5) ON CONFLICT (id, lower(k)) DO NOTHING;
+
+
+statement error
+INSERT INTO oce_two VALUES (2, 'b', 1, 1) ON CONFLICT (a, abs(n), lower(k)) DO UPDATE SET id = 7;
+----
+db error: ERROR: duplicate key value violates unique constraint "oce_two_pkey"
+DETAIL: Key (id)=(2) already exists.
+
+
+statement ok
+CREATE TABLE oce_stored (a int, g int GENERATED ALWAYS AS (a * 2) STORED UNIQUE);
+
+
+statement count 1
+INSERT INTO oce_stored VALUES (1), (1) ON CONFLICT (g) DO NOTHING;
+
+
+query
+INSERT INTO oce_stored VALUES (1) ON CONFLICT (g) DO UPDATE SET a = 5 RETURNING *;
+----
+a	g
+5	10
+
+
+statement ok
+DROP TABLE oce, oce_two, oce_stored;

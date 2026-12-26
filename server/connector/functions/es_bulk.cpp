@@ -18,10 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/es_bulk.h"
+#include "connector/functions/es_bulk.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/base/call_once.h>
 #include <absl/random/random.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
@@ -39,6 +38,8 @@
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/parser/tableref/table_function_ref.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/blocking_once.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -50,11 +51,11 @@
 #include <string_view>
 #include <utility>
 
-#include "connector/common.h"
-#include "connector/functions/es_common.h"
-#include "connector/functions/es_doc.h"
-#include "pg/connection_context.h"
-#include "server/utils/simdjson_sink.h"
+#include "connector/common.hpp"
+#include "connector/functions/es_common.hpp"
+#include "connector/functions/es_doc.hpp"
+#include "pg/connection_context.hpp"
+#include "server/utils/simdjson_sink.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -174,7 +175,7 @@ struct EsBulkState final : duckdb::GlobalTableFunctionState {
   std::vector<size_t> starts;
   std::vector<size_t> ends;
   EarliestFailure failure;
-  absl::once_flag entries_once;
+  irs::BlockingOnce entries_once;
   std::vector<size_t> entries;
   bool require_index = false;
 
@@ -186,7 +187,7 @@ struct EsBulkState final : duckdb::GlobalTableFunctionState {
   }
 
   size_t FindEntry(size_t chunk) {
-    absl::call_once(entries_once, [&] {
+    entries_once.Call([&] {
       entries.resize(chunks);
       size_t pos = 0;
       for (size_t i = 1; i < chunks; ++i) {
@@ -203,7 +204,7 @@ struct EsBulkState final : duckdb::GlobalTableFunctionState {
 
   static std::unique_ptr<duckdb::GlobalTableFunctionState> Init(
     duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
-    const auto& data = input.bind_data->Cast<EsWriteBindData>();
+    const auto& data = irs::utils::downCast<EsWriteBindData>(*input.bind_data);
     auto state = std::make_unique<EsBulkState>();
     if (!data.sql_body) {
       const auto& request = EsRequest(context, data, "es_bulk_source");
@@ -359,7 +360,7 @@ duckdb::OperatorPartitionData EsBulkPartitionData(
                     ERR_MSG("es_bulk: partition columns are not supported"));
   }
   return duckdb::OperatorPartitionData{
-    input.local_state->Cast<EsBulkLocalState>().chunk};
+    irs::utils::downCast<EsBulkLocalState>(*input.local_state).chunk};
 }
 
 [[noreturn]] IRS_NO_INLINE void ThrowMalformedAction(size_t line,
@@ -683,9 +684,9 @@ bool Claim(EsBulkState& state, EsBulkLocalState& local,
 
 void EsBulkExecute(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
                    duckdb::DataChunk& output) {
-  auto& state = input.global_state->Cast<EsBulkState>();
-  auto& local = input.local_state->Cast<EsBulkLocalState>();
-  const auto& data = input.bind_data->Cast<EsWriteBindData>();
+  auto& state = irs::utils::downCast<EsBulkState>(*input.global_state);
+  auto& local = irs::utils::downCast<EsBulkLocalState>(*input.local_state);
+  const auto& data = irs::utils::downCast<EsWriteBindData>(*input.bind_data);
 
   if (state.grouped) {
     WriteGroupedRows(state, local, data, output);

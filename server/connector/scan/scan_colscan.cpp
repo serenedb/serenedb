@@ -23,8 +23,8 @@
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
-#include "connector/full_scanner.h"
-#include "connector/scan/scan_state.h"
+#include "connector/full_scanner.hpp"
+#include "connector/scan/scan_state.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -144,7 +144,7 @@ void RunColScan(duckdb::ClientContext&, duckdb::TableFunctionInput&,
                 ScanGlobalState& g, ColScanLocalState& l,
                 duckdb::DataChunk& output) {
   if (!l.live_sel_data) {
-    l.live_sel_data = duckdb::make_buffer<duckdb::SelectionData>(
+    l.live_sel_data = std::make_shared<duckdb::SelectionData>(
       STANDARD_VECTOR_SIZE + irs::doc_limits::kDocsSlack);
   }
   for (;;) {

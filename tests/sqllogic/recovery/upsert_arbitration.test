@@ -341,9 +341,9 @@ EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ua_part (k, a) VALUES (3, 31) RE
 QUERY PLAN
 PROJECTION (est=1) Projections: b
   MERGE_INTO
-    PROJECTION (est=1) Projections: k, a, b, a, #0, #1, rowid
+    PROJECTION (est=1) Projections: k, a, b, a, k, b, rowid
       HASH_JOIN (est=1) Join Type: RIGHT; Conditions: k = k
-        IRESEARCH_SCAN (est=5) Table: ua_part; Projections: k, k, b, rowid
+        IRESEARCH_SCAN (est=5) Table: ua_part; Projections: k, b, rowid
         PROJECTION (est=1) Projections: k, a, 'd'
           COLUMN_DATA_SCAN (est=1)
     PROJECTION (est=1) Projections: #0, #1, #2, 'UPDATE'
@@ -373,9 +373,9 @@ EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ua_part (k, a) VALUES (1, 11);
 ----
 QUERY PLAN
 MERGE_INTO
-  PROJECTION (est=1) Projections: k, a, b, a, #0, #1, rowid
+  PROJECTION (est=1) Projections: k, a, b, a, k, b, rowid
     HASH_JOIN (est=1) Join Type: RIGHT; Conditions: k = k
-      IRESEARCH_SCAN (est=6) Table: ua_part; Projections: k, k, b, rowid
+      IRESEARCH_SCAN (est=6) Table: ua_part; Projections: k, b, rowid
       PROJECTION (est=1) Projections: k, a, 'd'
         COLUMN_DATA_SCAN (est=1)
   UPDATE Table: ua_part; Row Ids: ASSUME_UNIQUE
@@ -443,9 +443,9 @@ EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ua_check (k, a) VALUES (1, 2);
 ----
 QUERY PLAN
 MERGE_INTO
-  PROJECTION (est=1) Projections: k, a, b, a, #0, #1, rowid
+  PROJECTION (est=1) Projections: k, a, b, a, k, b, rowid
     HASH_JOIN (est=1) Join Type: RIGHT; Conditions: k = k
-      IRESEARCH_SCAN (est=1) Table: ua_check; Projections: k, k, b, rowid
+      IRESEARCH_SCAN (est=1) Table: ua_check; Projections: k, b, rowid
       PROJECTION (est=1) Projections: k, a, NULL::VARCHAR
         COLUMN_DATA_SCAN (est=1)
   UPDATE Table: ua_check; Row Ids: ASSUME_UNIQUE
@@ -489,9 +489,9 @@ EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ua_nocase VALUES ('A', 3) RETURN
 QUERY PLAN
 PROJECTION (est=1) Projections: k
   MERGE_INTO
-    PROJECTION (est=1) Projections: k, a, a, #0, rowid
+    PROJECTION (est=1) Projections: k, a, a, k, rowid
       HASH_JOIN (est=1) Join Type: RIGHT; Conditions: k = k
-        IRESEARCH_SCAN (est=2) Table: ua_nocase; Projections: k, k, rowid
+        IRESEARCH_SCAN (est=2) Table: ua_nocase; Projections: k, rowid
         COLUMN_DATA_SCAN (est=1)
     PROJECTION (est=1) Projections: #0, #1, 'UPDATE'
       UPDATE Table: ua_nocase; Row Ids: ASSUME_UNIQUE; Patched Columns: a
@@ -520,9 +520,9 @@ EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ua_nocase VALUES ('B', 5);
 ----
 QUERY PLAN
 MERGE_INTO
-  PROJECTION (est=1) Projections: k, a, a, #0, rowid
+  PROJECTION (est=1) Projections: k, a, a, k, rowid
     HASH_JOIN (est=1) Join Type: RIGHT; Conditions: k = k
-      IRESEARCH_SCAN (est=3) Table: ua_nocase; Projections: k, k, rowid
+      IRESEARCH_SCAN (est=3) Table: ua_nocase; Projections: k, rowid
       COLUMN_DATA_SCAN (est=1)
   UPDATE Table: ua_nocase; Row Ids: ASSUME_UNIQUE
     PROJECTION (est=1) Projections: #2, #3, #4

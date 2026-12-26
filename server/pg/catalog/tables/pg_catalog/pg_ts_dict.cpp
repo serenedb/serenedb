@@ -18,9 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/entry/tokenizer.h"
-#include "pg/catalog/tables/tables.h"
-#include "pg/catalog/utils/lookup.h"
+#include "pg/catalog/tables/tables.hpp"
+
+using sdb::catalog::Object;
 
 namespace sdb::pg {
 namespace {
@@ -35,24 +35,23 @@ class PgTsDict final : public SystemTableScan<kPgTsDictSql> {
  public:
   using SystemTableScan::SystemTableScan;
 
-  static constexpr std::tuple kSources{
-    CatalogSource{kTokenizerTypes, SystemSchemas::Skip, kTsDictIndexes}};
+  static constexpr std::tuple kSources{CatalogSource{
+    .scope = SystemScope::Schemas,
+    .kinds = kDictionaries,
+    .indexes = kTsDictIndexes,
+  }};
 
-  static constexpr auto kDictionary =
-    Shape<kSql, const catalog::TokenizerCatalogEntry>(
-      Col<"oid">(&duckdb::CatalogEntry::oid),
-      Col<"dictname">(&duckdb::CatalogEntry::name),
-      Col<"dictnamespace">(&duckdb::CatalogEntry::ParentSchemaOid),
-      Col<"dictowner">(
-        [](const auto& dictionary) { return dictionary.permissions.owner; }));
+  static constexpr auto kDictionary = Shape<kSql, const Object>(
+    Col<"oid">(kOid), Col<"dictname">(kName), Col<"dictnamespace">(kSchema),
+    Col<"dictowner">(kOwner));
 
-  void Row(const catalog::TokenizerCatalogEntry& tokenizer) {
-    Emit<kDictionary>(tokenizer);
+  void Row(const Object& object, const catalog::DictionaryDefinition&) {
+    Emit<kDictionary>(object);
   }
 };
 
 }  // namespace
 
-SystemTable gPgTsDict = SystemTableOf<PgTsDict>();
+constinit const SystemTable gPgTsDict = SystemTableOf<PgTsDict>();
 
 }  // namespace sdb::pg

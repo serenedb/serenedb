@@ -3,6 +3,7 @@
 #include "iresearch/common/name_lookup.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
+#include "iresearch/pg/types/logical.hpp"
 
 namespace duckdb {
 
@@ -450,6 +451,17 @@ static bool TakesOnlyItself(const LogicalType &type) {
 	return type.IsNamed() && (type.id() == LogicalTypeId::ENUM || sdb::catalog::IsBuiltin(type.Oid()));
 }
 
+static bool IsNumberOfObject(const LogicalType &from, const LogicalType &to) {
+	switch (from.id()) {
+	case LogicalTypeId::SMALLINT:
+	case LogicalTypeId::INTEGER:
+	case LogicalTypeId::BIGINT:
+		return !from.IsNamed() && (irs::pg::IsOid(to) || irs::pg::IsRegLike(to));
+	default:
+		return false;
+	}
+}
+
 int64_t CastRules::ImplicitCast(const LogicalType &from, const LogicalType &to) {
 	if (from.id() == LogicalTypeId::SQLNULL && to.id() == LogicalTypeId::TEMPLATE) {
 		// Prefer the TEMPLATE type for NULL casts, as it is the most generic
@@ -507,6 +519,9 @@ int64_t CastRules::ImplicitCast(const LogicalType &from, const LogicalType &to) 
 	}
 
 	if (!from.HasSameName(to)) {
+		if (IsNumberOfObject(from, to)) {
+			return TargetTypeCost(LogicalType::BIGNUM) + 1;
+		}
 		if (TakesOnlyItself(to)) {
 			return -1;
 		}

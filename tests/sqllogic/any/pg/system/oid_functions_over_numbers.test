@@ -1,0 +1,51 @@
+# A function that takes the oid of an object takes a column of integers, too, as
+# PostgreSQL casts them to oid and to the reg types by itself.
+
+query
+SELECT format_type(small, NULL) AS small, format_type(whole, NULL) AS whole, format_type(big, NULL) AS big
+FROM (VALUES (21::int2, 23, 20::int8)) t(small, whole, big);
+----
+small	whole	big
+smallint	integer	bigint
+
+query
+SELECT pg_get_userbyid(role) AS role, pg_type_is_visible(type) AS type_visible, pg_table_is_visible(tab) AS table_visible
+FROM (VALUES (10, 23, 1259::int8)) t(role, type, tab);
+----
+role	type_visible	table_visible
+postgres	t	t
+
+query
+SELECT has_table_privilege(tab, 'select') AS own, has_table_privilege('postgres', tab, 'select') AS other,
+       has_schema_privilege(place, 'usage') AS place, pg_relation_size(tab) >= 0 AS size
+FROM (VALUES (1259, 11)) t(tab, place);
+----
+own	other	place	size
+t	t	t	t
+
+query
+SELECT obj_description(o, 'pg_class') AS of_object, col_description(o, 1) AS of_column, pg_get_constraintdef(o) AS of_constraint,
+       pg_get_indexdef(o) AS of_index, pg_get_viewdef(o) AS of_view
+FROM (VALUES (1)) t(o);
+----
+of_object	of_column	of_constraint	of_index	of_view
+NULL	NULL	NULL	NULL	NULL
+
+statement ok
+CREATE FUNCTION oon_name(o oid) RETURNS text LANGUAGE sql AS 'SELECT ''oid''';
+
+statement ok
+CREATE FUNCTION oon_name(o text) RETURNS text LANGUAGE sql AS 'SELECT ''text''';
+
+query
+SELECT oon_name(n) AS number, oon_name(t) AS text, oon_name(o) AS oid FROM (VALUES (1, 'x'::text, 1::oid)) v(n, t, o);
+----
+number	text	oid
+oid	text	oid
+
+# Other numbers aren't oids.
+statement error
+SELECT format_type(n, NULL) FROM (VALUES (23.5)) t(n);
+
+statement error
+SELECT format_type(n, NULL) FROM (VALUES (23::float8)) t(n);

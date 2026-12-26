@@ -1016,7 +1016,9 @@ void ColumnReader::SelectAcross(ScanState& s,
   duckdb::idx_t row = 0;
   while (row < span) {
     const auto block = s.window.block + (RowsLeft(s) == 0);
-    if (few_runs || !IsDictionary(_segments[block].codec->type)) {
+    const bool scanned =
+      !few_runs && IsDictionary(_segments[block].codec->type);
+    if (!scanned) {
       if (listed.empty()) {
         break;
       }
@@ -1030,11 +1032,10 @@ void ColumnReader::SelectAcross(ScanState& s,
     auto taken =
       listed.first(absl::c_lower_bound(listed, first + rows) - listed.begin());
     const bool dictionary = IsDictionary(segment.codec);
-    s.st.few_rows = false;
+    s.st.across = codecs::AcrossBlocks::Scanned;
     if (few_runs && dictionary) {
-      const auto run = LongRun(taken);
-      s.st.few_rows = run != 0;
-      if (run != 0) {
+      if (const auto run = LongRun(taken); run != 0) {
+        s.st.across = codecs::AcrossBlocks::Gathered;
         taken = taken.first(run);
       } else {
         rows = PartitionIndex(codecs::kSparseRows, taken.size(),
@@ -1053,7 +1054,7 @@ void ColumnReader::SelectAcross(ScanState& s,
     at += taken.size();
     listed = listed.subspan(taken.size());
   }
-  s.st.few_rows.reset();
+  s.st.across = codecs::AcrossBlocks::No;
   SkipRows(s, span - row);
 }
 

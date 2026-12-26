@@ -45,6 +45,7 @@
 #include <iresearch/planner/table_filter.hpp>
 #include <iresearch/planner/table_filter_state.hpp>
 #include <iresearch/storage/object_cache.hpp>
+#include <iresearch/storage/statistics/string_stats.hpp>
 #include <limits>
 #include <optional>
 #include <span>
@@ -212,11 +213,9 @@ struct DictionaryFetch final : SegmentScanState {
 
   template<ColumnOutput O>
   const int64_t* WholeLengths(const ColumnSegment& segment) {
-    const auto& h = frames.header;
-    const uint64_t length = h.raw_bytes / h.entry_count;
-    const uint64_t rows = frames.leaf.Walked() + frames.order.size();
-    if (!lengths && rows * (length + kSingleRowCost) >=
-                      h.entry_count * (length + kFrameRowCost)) {
+    if (!lengths &&
+        LengthsPayWhole<Leaf>(frames.header,
+                              frames.leaf.Walked() + frames.order.size())) {
       lengths = Outputs<Leaf, O>{segment, segment.Pin()}.Whole();
     }
     return lengths ? duckdb::FlatVector::GetData<int64_t>(lengths->data)
@@ -542,9 +541,10 @@ template<bool kSurvivors, typename Entry, typename Row, typename ValueOf>
 IRS_FORCE_INLINE void WriteOutputs(idx_t count, idx_t span, bool nullable,
                                    Entry entry_at, Row row_at,
                                    duckdb::Vector& result, ValueOf value_of) {
-  auto* out =
-    duckdb::FlatVector::GetDataMutable<decltype(value_of(idx_t{}))>(result);
-  if constexpr (!kSurvivors) {
+  using Value = decltype(value_of(idx_t{}));
+  constexpr bool kHidesOthers = kSurvivors && std::is_same_v<Value, string_t>;
+  auto* out = duckdb::FlatVector::GetDataMutable<Value>(result);
+  if constexpr (!kHidesOthers) {
     if (!nullable) {
       for (idx_t i = 0; i < count; ++i) {
         out[row_at(i)] = value_of(entry_at(i));
@@ -553,17 +553,17 @@ IRS_FORCE_INLINE void WriteOutputs(idx_t count, idx_t span, bool nullable,
     }
   }
   auto& validity = duckdb::FlatVector::ValidityMutable(result);
-  if constexpr (kSurvivors) {
+  if constexpr (kHidesOthers) {
     validity.SetAllInvalid(span);
   }
   for (idx_t i = 0; i < count; ++i) {
     const auto row = row_at(i);
     if (const auto code = entry_at(i); code != 0) {
       out[row] = value_of(code);
-      if constexpr (kSurvivors) {
+      if constexpr (kHidesOthers) {
         validity.SetValid(row);
       }
-    } else if constexpr (!kSurvivors) {
+    } else if constexpr (!kHidesOthers) {
       validity.SetInvalid(row);
     }
   }
@@ -579,7 +579,7 @@ struct Outputs<LeafT, ColumnOutput::Values> {
 
   Outputs(const ColumnSegment& segment, duckdb::BufferHandle handle)
     : entries{segment, std::move(handle)},
-      sliced{segment.column.Args().uncut != 0},
+      uncut{segment.column.Args().uncut != 0},
       nullable{segment.stats.CanHaveNull()},
       cache_slot{segment.cache_slot},
       room{duckdb::GlobalObjectCache::Get().CanAdmit(
@@ -600,7 +600,7 @@ struct Outputs<LeafT, ColumnOutput::Values> {
     if (!asked.decodes && !Ready()) {
       return false;
     }
-    return !sliced ||
+    return !uncut ||
            (asked.decodes && asked.count * 2 > STANDARD_VECTOR_SIZE) ||
            asked.Expected() >= entries.header.entry_count;
   }
@@ -1073,7 +1073,7 @@ struct Outputs<LeafT, ColumnOutput::Values> {
   }
 
   EntryFrames<Shape::Dictionary, Leaf> entries;
-  bool sliced;
+  bool uncut;
   bool nullable;
   ReadContext::CacheSlot cache_slot;
   uint32_t next_frame = 0;
@@ -1096,7 +1096,8 @@ struct Outputs {
   Outputs(const ColumnSegment& segment, duckdb::BufferHandle handle)
     : strings{segment, std::move(handle)},
       column{segment.column},
-      type{column.Type(segment.type)} {}
+      type{column.Type(segment.type)},
+      segment_bytes{duckdb::StringStats::TotalStringLength(segment.stats)} {}
 
   auto& Strings() noexcept { return strings; }
 
@@ -1126,11 +1127,12 @@ struct Outputs {
     const auto& h = strings.entries.header;
     const uint64_t entries = h.entry_count;
     uint64_t rows = asked.Expected();
-    if constexpr (kFromSizes<Leaf, O>) {
+    if (kFromSizes<Leaf, O> && !strings.Ready()) {
       return rows * kGroup >= entries;
     }
     if (O == ColumnOutput::CharLength || !ReadsEncoded(asked)) {
-      return (asked.decodes || strings.Ready()) && rows >= entries;
+      return (asked.decodes || strings.Ready()) && rows >= entries &&
+             (O != ColumnOutput::CharLength || RowsHoldAllBytes(rows));
     }
     if (strings.WillBeCached() || !HeadsSave()) {
       return false;
@@ -1141,17 +1143,23 @@ struct Outputs {
     if (counted != 0) {
       rows = rows * distinct / counted;
     }
-    const uint64_t whole = h.raw_bytes + entries * kFrameRowCost;
-    const uint64_t singles = rows * (h.raw_bytes / entries + kSingleRowCost);
     if constexpr (kSlices) {
+      const uint64_t whole = h.raw_bytes + entries * kFrameRowCost;
+      const uint64_t singles = rows * (h.raw_bytes / entries + kSingleRowCost);
       return entries * (HeadCost(h, column) + 2 * kFrameRowCost) <=
              (strings.ReadsSingles(asked)
                 ? singles
                 : std::min<uint64_t>(rows, h.frame_count) * whole /
                     h.frame_count);
     } else {
-      return whole <= singles;
+      return LengthsPayWhole<Leaf>(h, rows);
     }
+  }
+
+  bool RowsHoldAllBytes(uint64_t rows) const noexcept {
+    const auto& h = strings.entries.header;
+    return !segment_bytes.IsValid() ||
+           rows * segment_bytes.GetIndex() >= h.raw_bytes * h.row_count;
   }
 
   bool HeadsSave() const noexcept {
@@ -1218,39 +1226,41 @@ struct Outputs {
       return;
     }
     if constexpr (kFromSizes<Leaf, O>) {
-      write(true, [this](idx_t code) IRS_FORCE_INLINE { return Length(code); });
-    } else {
-      if constexpr (!kReadsText<O>) {
-        if (ReadsEncoded(asked)) {
-          lengths.resize(strings.entries.header.entry_count);
-          write(true,
-                [this, marked = Marks().data()](idx_t code) IRS_FORCE_INLINE {
-                  if ((marked[code] & kMeasured) == 0) {
-                    marked[code] |= kMeasured;
-                    lengths[code] = Length(code);
-                  }
-                  return lengths[code];
-                });
-          return;
-        }
+      if (!strings.Ready()) {
+        write(true,
+              [this](idx_t code) IRS_FORCE_INLINE { return Length(code); });
+        return;
       }
-      strings.EnsureEntries(asked, entry_at);
-      if constexpr (kSlices) {
-        strings.entries.ReferenceHeap(result);
+    } else if constexpr (!kReadsText<O>) {
+      if (ReadsEncoded(asked)) {
+        lengths.resize(strings.entries.header.entry_count);
+        write(true,
+              [this, marked = Marks().data()](idx_t code) IRS_FORCE_INLINE {
+                if ((marked[code] & kMeasured) == 0) {
+                  marked[code] |= kMeasured;
+                  lengths[code] = Length(code);
+                }
+                return lengths[code];
+              });
+        return;
       }
-      const auto* values = strings.entries.values;
-      if constexpr (kReadsText<O>) {
-        const auto bytes = column.TextBytes();
-        for (idx_t i = 0; i < asked.count; ++i) {
-          const auto& value = values[entry_at(i)];
-          PrefetchText(value.GetData(),
-                       std::min<uint64_t>(value.GetSize(), bytes));
-        }
-      }
-      write(strings.nullable,
-            [values, args = column.Args()](idx_t code)
-              IRS_FORCE_INLINE { return OutputOf<O>(values[code], args); });
     }
+    strings.EnsureEntries(asked, entry_at);
+    if constexpr (kSlices) {
+      strings.entries.ReferenceHeap(result);
+    }
+    const auto* values = strings.entries.values;
+    if constexpr (kReadsText<O>) {
+      const auto bytes = column.TextBytes();
+      for (idx_t i = 0; i < asked.count; ++i) {
+        const auto& value = values[entry_at(i)];
+        PrefetchText(value.GetData(),
+                     std::min<uint64_t>(value.GetSize(), bytes));
+      }
+    }
+    write(strings.nullable,
+          [values, args = column.Args()](idx_t code)
+            IRS_FORCE_INLINE { return OutputOf<O>(values[code], args); });
   }
 
   bool Resolve(const duckdb::Expression& expr, FilterVerdicts& verdicts) {
@@ -1299,6 +1309,7 @@ struct Outputs {
   Outputs<Leaf, ColumnOutput::Values> strings;
   ScanColumn column;
   duckdb::LogicalType type;
+  duckdb::optional_idx segment_bytes;
   std::shared_ptr<duckdb::DictionaryEntry> derived;
   HeapReference heap_reference;
   std::vector<uint8_t> marks;
@@ -1375,13 +1386,13 @@ struct DictionaryScan final : SegmentScanState {
               duckdb::ScanVectorType scan_type) {
     SDB_ASSERT(!streams);
     const bool flat = scan_type == duckdb::ScanVectorType::SCAN_FLAT_VECTOR;
-    const bool decodes =
-      state.few_rows
-        ? !*state.few_rows && vector_count * 2 >= STANDARD_VECTOR_SIZE
-        : !flat && sel_count * 4 >= vector_count;
+    const bool decodes = state.across == AcrossBlocks::No
+                           ? !flat && sel_count * 4 >= vector_count
+                           : state.across == AcrossBlocks::Scanned &&
+                               vector_count * 2 >= STANDARD_VECTOR_SIZE;
     const auto& codes = Codes(state.GetPositionInSegment(), vector_count);
     const auto entry_at = [&](idx_t i) { return codes.get_index(i); };
-    if (state.few_rows && !*state.few_rows) {
+    if (state.across == AcrossBlocks::Scanned) {
       dictionary.DecodeForCache(vector_count, decodes, entry_at);
       if (sel_count == 0) {
         return;
@@ -1500,7 +1511,7 @@ struct DictionaryScan final : SegmentScanState {
               state.GetPositionInSegment(),
       .seen = std::max(state.rows_expected, state.rows_read + count),
       .decodes = decodes,
-      .few = state.few_rows.value_or(false),
+      .few = state.across == AcrossBlocks::Gathered,
     };
   }
 

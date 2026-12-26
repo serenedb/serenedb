@@ -59,6 +59,7 @@ namespace irs::codecs::text {
 
 inline constexpr uint64_t kSingleRowCost = 100;
 inline constexpr uint64_t kFrameRowCost = 25;
+inline constexpr uint64_t kMeasuredRowCost = 16;
 inline constexpr uint32_t kLazyFilterEntries = 4096;
 inline constexpr duckdb::idx_t kFetchAhead = 16;
 
@@ -460,6 +461,16 @@ inline uint64_t HeadCost(const Header& h, const ScanColumn& column) noexcept {
 
 inline bool HeadsSave(const Header& h, const ScanColumn& column) noexcept {
   return HeadCost(h, column) * h.entry_count <= h.raw_bytes;
+}
+
+template<typename Leaf>
+bool LengthsPayWhole(const Header& h, uint64_t rows) noexcept {
+  constexpr uint64_t kMeasuredAtOnce =
+    Leaf::kCodec == ByteCodec::Fsst || Leaf::kCodec == ByteCodec::FsstPlus ? 12
+                                                                           : 1;
+  const auto bytes = h.raw_bytes / h.entry_count / kMeasuredAtOnce;
+  return rows * (bytes + kSingleRowCost) >=
+         h.entry_count * (bytes + kMeasuredRowCost);
 }
 
 inline uint64_t DictionaryBytes(const Header& h) noexcept {

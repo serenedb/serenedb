@@ -71,6 +71,19 @@ const Expression &LogicalProjection::GetExpression(ProjectionIndex proj_index) c
 	return GetExpression(ColumnBinding(table_index, proj_index));
 }
 
+std::unique_ptr<Expression> LogicalProjection::ReplaceBindings(std::unique_ptr<Expression> root_expr) const {
+	ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
+	    root_expr, [&](BoundColumnRefExpression &colref, std::unique_ptr<Expression> &expr) {
+		    D_ASSERT(colref.Depth() == 0);
+		    auto copy = GetExpression(colref.Binding()).Copy();
+		    if (!colref.GetAlias().empty()) {
+			    copy->SetAlias(colref.GetAlias());
+		    }
+		    expr = std::move(copy);
+	    });
+	return root_expr;
+}
+
 optional_ptr<LogicalProjection> LogicalProjection::Writable(optional_ptr<LogicalOperator> op) {
 	if (!op || op->type != LogicalOperatorType::LOGICAL_PROJECTION) {
 		return nullptr;

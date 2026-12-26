@@ -47,6 +47,7 @@ public:
 
 	const Expression &GetExpression(ColumnBinding binding) const;
 	const Expression &GetExpression(ProjectionIndex proj_index) const;
+	std::unique_ptr<Expression> ReplaceBindings(std::unique_ptr<Expression> expr) const;
 	bool ReachesCastPushdown() const;
 
 	static optional_ptr<LogicalProjection> Writable(optional_ptr<LogicalOperator> op);

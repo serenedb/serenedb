@@ -109,6 +109,16 @@ FROM (SELECT '["first", "second", "third"]'::JSON AS json);
 element
 first
 
+# DOCS_TEST: indexing_vector
+
+# DOCS_TEST_BODY
+
+query
+SELECT ('3 4'::int2vector)[0] AS vector, ('3 4'::int2vector::int2[])[1] AS array_of_it;
+----
+vector	array_of_it
+3	3
+
 # DOCS_TEST_END
 
 statement ok

@@ -131,7 +131,15 @@ class FunctionParameter {
   std::string ToString() const;
 
   const Identifier& GetName() const noexcept { return _name; }
-  void SetName(Identifier name) { _name = std::move(name); }
+  void SetName(Identifier name) {
+    _name = std::move(name);
+    _name_generated = false;
+  }
+  void SetGeneratedName(Identifier name) {
+    _name = std::move(name);
+    _name_generated = true;
+  }
+  bool IsNameGenerated() const noexcept { return _name_generated; }
   const LogicalType& GetType() const noexcept { return _type; }
   void SetType(LogicalType type) { _type = std::move(type); }
 
@@ -158,6 +166,7 @@ class FunctionParameter {
  private:
   LogicalType _type;
   FunctionParameterKind _kind;
+  bool _name_generated = false;
   Identifier _name;
   std::shared_ptr<const Value> _default;
 };
@@ -238,8 +247,10 @@ class FunctionSignature {
     return *this;
   }
   FunctionSignature& AddParameter(LogicalType type) {
-    return AddPositionalOnly(
-      Identifier{absl::StrCat("col", _parameters.size())}, std::move(type));
+    auto name = Identifier{absl::StrCat("col", _parameters.size())};
+    AddPositionalOnly({}, std::move(type));
+    _parameters.back().SetGeneratedName(std::move(name));
+    return *this;
   }
   FunctionSignature& AddKeywordOnly(Identifier name, LogicalType type,
                                     std::optional<Value> value = {}) {

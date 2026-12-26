@@ -388,9 +388,12 @@ std::string_view BindFunctionInput::GetArgumentName(
              ? std::string_view{named[index - positional]}
              : std::string_view{};
   }
-  return index < _signature->GetPositionalParameterCount()
-           ? std::string_view{_signature->GetParameter(index).GetName()}
-           : std::string_view{};
+  if (index >= _signature->GetPositionalParameterCount()) {
+    return {};
+  }
+  const auto& parameter = _signature->GetParameter(index);
+  return parameter.IsNameGenerated() ? std::string_view{}
+                                     : std::string_view{parameter.GetName()};
 }
 
 std::unique_ptr<Expression> BindFunctionInput::CastToParameter(

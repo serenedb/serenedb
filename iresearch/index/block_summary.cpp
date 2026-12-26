@@ -232,12 +232,10 @@ BlockSource BlockSummary::SourceOf(size_t block, BlockRead read) const {
 }
 
 Summaries::Summaries(const SegmentView& segment, const SummaryScope& scope,
-                     std::span<const ColFilterSpec> filters, ReadContext& ctx,
-                     duckdb::ClientContext& context, KeyAttempts& attempts,
-                     SummaryCounts* counts)
+                     ReadContext& ctx, duckdb::ClientContext& context,
+                     KeyAttempts& attempts, SummaryCounts* counts)
   : _segment{segment},
     _scope{scope},
-    _filters{filters},
     _ctx{ctx},
     _context{context},
     _attempts{attempts},
@@ -255,13 +253,17 @@ Summaries::Summaries(const SegmentView& segment, const SummaryScope& scope,
 }
 
 BlockChoice* Summaries::Add(const ColumnReader& column,
-                            const ColumnstoreProjection& projection) {
+                            const ColumnstoreProjection& projection,
+                            std::span<const ColFilterSpec> filters) {
   if (!_parts || projection.answer == Answer::None) {
     return nullptr;
   }
   auto& attempts = _attempts.columns[projection.output_slot];
+  const auto on_column = [&](const ColFilterSpec& filter) {
+    return filter.field == projection.column_id;
+  };
   if (column.DataBlocks().size() == 1 &&
-      !OneGroupPossible(attempts, projection.column_id)) {
+      !(OneGroupPossible(attempts) && absl::c_all_of(filters, on_column))) {
     return nullptr;
   }
   if (!HoldsStatistics(&column, projection.type)) {
@@ -276,15 +278,11 @@ BlockChoice* Summaries::Add(const ColumnReader& column,
                                 _counts);
 }
 
-bool Summaries::OneGroupPossible(const KeyAttempts::Column& attempts,
-                                 field_id column) const {
+bool Summaries::OneGroupPossible(const KeyAttempts::Column& attempts) const {
   using enum GroupKeys::Groups;
-  const bool possible =
-    _groups == One || (_groups == Unknown &&
-                       attempts.proofs.next <= _rows_before + _segment.Docs());
-  return possible && absl::c_all_of(_filters, [&](const auto& filter) {
-           return filter.field == column;
-         });
+  return _groups == One ||
+         (_groups == Unknown &&
+          attempts.proofs.next <= _rows_before + _segment.Docs());
 }
 
 void Summaries::FinishBind(const ColFilterChain& filters) {

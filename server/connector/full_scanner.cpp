@@ -72,8 +72,7 @@ FullScanner::FullScanner(
   _filters.Bind(segment, *_ctx, filters, *context, states);
 
   if (scope && !scope->answers.empty()) {
-    _summaries.emplace(segment, *scope, filters, *_ctx, *context, *attempts,
-                       counts);
+    _summaries.emplace(segment, *scope, *_ctx, *context, *attempts, counts);
   }
   _bound.reserve(projections.size());
   for (const auto& projection : projections) {
@@ -83,8 +82,9 @@ FullScanner::FullScanner(
       _absent.push_back(projection.output_slot);
       continue;
     }
-    auto* choice =
-      _summaries ? _summaries->Add(*column_reader, projection) : nullptr;
+    auto* choice = _summaries
+                     ? _summaries->Add(*column_reader, projection, filters)
+                     : nullptr;
     // A projected column that is also a filter column materializes as part of
     // its filter step (decode once into this slot, then Slice) -- record the
     // slot on the filter and don't scan it again below.

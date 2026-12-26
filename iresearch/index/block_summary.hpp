@@ -79,24 +79,22 @@ class BlockSummary final : public BlockChoice {
 class Summaries {
  public:
   Summaries(const SegmentView& segment, const SummaryScope& scope,
-            std::span<const ColFilterSpec> filters, ReadContext& ctx,
-            duckdb::ClientContext& context, KeyAttempts& attempts,
-            SummaryCounts* counts);
+            ReadContext& ctx, duckdb::ClientContext& context,
+            KeyAttempts& attempts, SummaryCounts* counts);
 
   BlockChoice* Add(const ColumnReader& column,
-                   const ColumnstoreProjection& projection);
+                   const ColumnstoreProjection& projection,
+                   std::span<const ColFilterSpec> filters);
   void FinishBind(const ColFilterChain& filters);
   void BeginUnit(uint64_t begin, uint64_t end);
 
  private:
   bool HoldsStatistics(const ColumnReader* column,
                        const duckdb::LogicalType& type) const;
-  bool OneGroupPossible(const KeyAttempts::Column& attempts,
-                        field_id column) const;
+  bool OneGroupPossible(const KeyAttempts::Column& attempts) const;
 
   const SegmentView& _segment;
   const SummaryScope& _scope;
-  std::span<const ColFilterSpec> _filters;
   ReadContext& _ctx;
   duckdb::ClientContext& _context;
   KeyAttempts& _attempts;

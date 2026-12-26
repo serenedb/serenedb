@@ -141,9 +141,15 @@ std::string_view BulkOp(const connector::EsBulkItem& item) {
   return item.create ? "create" : "index";
 }
 
+std::string_view BulkId(const connector::EsBulkItem& item) {
+  return item.id.empty()
+           ? std::string_view{item.generated.data(), item.generated.size()}
+           : item.id;
+}
+
 size_t BulkItemSize(const connector::EsBulkItem& item, std::string_view index) {
-  const size_t id =
-    item.id.empty() ? item.generated.size() + 2 : item.id.size();
+  const auto written = BulkId(item);
+  const size_t id = written.size() + (written.starts_with('"') ? 0 : 2);
   return kBulkItemHead.size() + BulkOp(item).size() + kBulkItemIndex.size() +
          index.size() + kBulkItemId.size() + id + kBulkItemTail.size();
 }
@@ -152,12 +158,11 @@ void AppendBulkItem(std::string& out, const connector::EsBulkItem& item,
                     std::string_view index) {
   absl::StrAppend(&out, kBulkItemHead, BulkOp(item), kBulkItemIndex, index,
                   kBulkItemId);
-  if (item.id.empty()) {
-    absl::StrAppend(
-      &out, "\"",
-      std::string_view{item.generated.data(), item.generated.size()}, "\"");
+  const auto id = BulkId(item);
+  if (id.starts_with('"')) {
+    out.append(id);
   } else {
-    out.append(item.id);
+    absl::StrAppend(&out, "\"", id, "\"");
   }
   out.append(kBulkItemTail);
 }

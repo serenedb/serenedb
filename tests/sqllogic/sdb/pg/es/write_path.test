@@ -261,3 +261,75 @@ CALL es_drop_index('slt_es_coerce');
 ----
 acknowledged
 t
+
+
+# an _id in an action line can be a number, whose text is the id
+statement ok
+CALL es_create_index('slt_es_ids', '{"mappings":{"properties":{"n":{"type":"long"}}}}');
+
+
+statement count 3
+INSERT INTO es.slt_es_ids SELECT * FROM es_bulk('slt_es_ids', '{"index":{"_id":7}}
+{"n":1}
+{"create":{"_id": 12345678901234567890123 }}
+{"n":2}
+{"index":{"_id":"-0.50"}}
+{"n":3}
+');
+
+
+query
+SELECT _id, n FROM es.slt_es_ids ORDER BY n;
+----
+_id	n
+7	1
+12345678901234567890123	2
+-0.50	3
+
+
+statement error
+INSERT INTO es.slt_es_ids SELECT * FROM es_bulk('slt_es_ids', '{"index":{"_id":7x}}
+{"n":1}
+');
+----
+db error: ERROR: Malformed action/metadata line [1]: _id must be a string
+
+
+statement error
+INSERT INTO es.slt_es_ids SELECT * FROM es_bulk('slt_es_ids', '{"index":{"_id":[7]}}
+{"n":1}
+');
+----
+db error: ERROR: Malformed action/metadata line [1]: _id must be a string
+
+
+# the fields that aren't in the mapping are JSON too
+statement error
+INSERT INTO es.slt_es_ids SELECT * FROM es_doc('slt_es_ids', 'x', '{"junk": undefined, "n": 1}');
+----
+db error: ERROR: malformed document for index [slt_es_ids]
+
+
+statement error
+INSERT INTO es.slt_es_ids SELECT * FROM es_doc('slt_es_ids', 'x', '{"n": 1, "junk": {"a": [1,,2]}}');
+----
+db error: ERROR: malformed document for index [slt_es_ids]
+
+
+statement error
+INSERT INTO es.slt_es_ids SELECT * FROM es_bulk('slt_es_ids', '{"index":{}}
+{"n": 1, "junk": [1, 2, {"b": tru}]}
+');
+----
+db error: ERROR: malformed document for index [slt_es_ids]
+
+
+statement count 1
+INSERT INTO es.slt_es_ids SELECT * FROM es_doc('slt_es_ids', 'y', '{"extra": {"a": [1, 2.5e3, "\u00e9", null, true, {}]}, "n": 4, "more": "x"}');
+
+
+query
+SELECT docs_count FROM es_cat_indices() WHERE index = 'slt_es_ids';
+----
+docs_count
+4

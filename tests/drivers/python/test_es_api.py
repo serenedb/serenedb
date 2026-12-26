@@ -301,8 +301,41 @@ def test_bulk_index_and_create(conn, index):
     assert body["count"] == 4
 
 
+def test_bulk_takes_a_number_as_id(conn, index):
+    payload = (
+        '{"index":{"_id":7}}\n{"title":"seven"}\n'
+        '{"create":{"_id": 12345678901234567890123 }}\n{"title":"many"}\n'
+        '{"index":{"_id":"8"}}\n{"title":"eight"}\n'
+    )
+    status, body = _bulk(conn, index, payload)
+    assert status == 200, body
+    assert [next(iter(item.values()))["_id"] for item in body["items"]] == [
+        "7", "12345678901234567890123", "8"]
+    status, body = _request(conn, "GET", f"/{index}/_doc/7")
+    assert status == 200
+    assert body["_source"] == {"title": "seven"}
+
+
+def test_a_document_is_json_in_its_unmapped_fields_too(conn, index):
+    for document in ('{"junk": undefined, "year": 1}',
+                     '{"year": 1, "junk": {"a": [1,,2]}}',
+                     '{"junk": [tru], "year": 1}'):
+        conn.request("PUT", f"/{index}/_doc/x", body=document,
+                     headers={"Content-Type": "application/json"})
+        response = conn.getresponse()
+        body = json.loads(response.read())
+        assert response.status == 400, document
+        assert body["error"]["type"] == "mapper_parsing_exception", document
+        status, body = _bulk(conn, index, '{"index":{}}\n' + document + "\n")
+        assert status == 400, document
+    status, body = _request(conn, "GET", f"/{index}/_count")
+    assert body["count"] == 0
+
+
 def test_bulk_errors(conn, index):
     cases = [
+        ('{"index":{"_id":[7]}}\n{"f":1}\n', "illegal_argument_exception"),
+        ('{"index":{"_id":7x}}\n{"f":1}\n', "illegal_argument_exception"),
         ('{"delete":{"_id":"1"}}\n', "illegal_argument_exception"),
         ('{}\n{"f":1}\n', "illegal_argument_exception"),
         ('{"index":{"_index":"other"}}\n{"f":1}\n',

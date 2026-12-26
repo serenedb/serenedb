@@ -33,6 +33,8 @@
 #include <atomic>
 #include <cstring>
 #include <exception>
+#include <iresearch/common/json_document.hpp>
+#include <iresearch/common/json_parser_buffers.hpp>
 #include <iresearch/common/text_parse.hpp>
 #include <iresearch/common/types/date.hpp>
 #include <iresearch/common/types/interval.hpp>
@@ -854,7 +856,15 @@ bool WriteDocField(duckdb::Vector& vec, duckdb::idx_t row,
   }
 }
 
+bool IsJson(duckdb::JSONTreeParser& validator, std::string_view text,
+            const char* limit) {
+  duckdb::JSONParseError error;
+  return validator.Validate(text.data(), text.size(),
+                            static_cast<size_t>(limit - text.data()), error);
+}
+
 void WriteDocRow(const EsWriteBindData& bind, simdjson::ondemand::document& doc,
+                 duckdb::JSONTreeParser& validator, const char* limit,
                  std::string_view id, std::string_view source,
                  duckdb::DataChunk& output, duckdb::idx_t row) {
   auto& id_vec = output.data[bind.id_column];
@@ -884,7 +894,14 @@ void WriteDocRow(const EsWriteBindData& bind, simdjson::ondemand::document& doc,
     }
     const auto it = bind.field_columns.find(key);
     if (it == bind.field_columns.end()) {
-      continue;  // unmapped field: lives only in _source
+      std::string_view unmapped;
+      if (field.value().raw_json().get(unmapped) != simdjson::SUCCESS ||
+          !IsJson(validator, unmapped, limit)) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+          ERR_MSG("malformed document for index [", bind.index, "]"));
+      }
+      continue;
     }
     simdjson::ondemand::value value;
     if (field.value().get(value) != simdjson::SUCCESS) {
@@ -961,7 +978,9 @@ void EsDocExecute(duckdb::ClientContext& context,
                     ERR_MSG("failed to parse document for index [", data.index,
                             "]: ", simdjson::error_message(ec)));
   }
-  WriteDocRow(data, json.Document(), data.id,
+  duckdb::JSONTreeParser validator;
+  WriteDocRow(data, json.Document(), validator,
+              data.body.data() + data.body.size(), data.id,
               {data.body.data(), data.body_size}, output, 0);
   output.SetChildCardinality(1);
 }
@@ -1163,6 +1182,7 @@ struct EsBulkLocalState final : duckdb::LocalTableFunctionState {
   std::vector<EsBulkItem>* items = nullptr;
   utils::JsonParser action_json;
   utils::JsonParser doc_json;
+  duckdb::JSONTreeParser validator;
   std::array<char, kEsDocIdSize> generated_id{};
   bool active = false;
   bool joined = false;
@@ -1267,14 +1287,18 @@ void WriteBulkPair(EsBulkLocalState& local, const EsWriteBindData& data,
       }
       if (param_key == "_id") {
         simdjson::ondemand::value value;
-        if (param.value().get(value) != simdjson::SUCCESS) {
+        simdjson::ondemand::json_type type{};
+        if (param.value().get(value) != simdjson::SUCCESS ||
+            value.type().get(type) != simdjson::SUCCESS) {
           malformed("_id must be a string");
         }
-        id_token = value.raw_json_token();
-        if (value.get_string().get(id) != simdjson::SUCCESS) {
+        id_token = duckdb::TrimJSONToken(value.raw_json_token());
+        if (type == simdjson::ondemand::json_type::number &&
+            IsJson(local.validator, id_token, state.limit)) {
+          id = id_token;
+        } else if (value.get_string().get(id) != simdjson::SUCCESS) {
           malformed("_id must be a string");
         }
-        id_token = id_token.substr(0, id_token.rfind('"') + 1);
         ValidateDocId(id);
       } else if (param_key == "_index") {
         std::string_view explicit_index;
@@ -1307,7 +1331,8 @@ void WriteBulkPair(EsBulkLocalState& local, const EsWriteBindData& data,
   if (id.empty()) {
     id = GenerateEsDocId(local.generated_id);
   }
-  WriteDocRow(data, local.doc_json.Document(), id, doc_line, output, row);
+  WriteDocRow(data, local.doc_json.Document(), local.validator, state.limit, id,
+              doc_line, output, row);
 
   if (auto* items = local.items) {
     auto& item = items->emplace_back();

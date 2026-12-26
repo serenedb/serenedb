@@ -206,7 +206,7 @@ EOF
 
 - An action line is `index` or `create`, followed by its document line. The two behave the same, since every write creates. A `delete` or `update` action fails the request with `400`.
 - A bulk request writes to one index: the one in the URL or, for a bare `/_bulk`, the one named by `_index` in the first action line. Every `_index` in the body must name that index.
-- `_id` is optional. Other action metadata, such as `routing`, is accepted and ignored.
+- `_id` is optional. A number, as in `{"index": {"_id": 7}}`, stands for its text. Other action metadata, such as `routing`, is accepted and ignored.
 - A bulk request is all or nothing. A bad line or an existing ID fails the whole request with an error response, and none of its documents is written. A successful response therefore always has `"errors": false`.
 
 ### Refresh and request bodies

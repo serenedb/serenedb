@@ -72,7 +72,7 @@ double RandomEngine::NextRandom(double min, double max) {
 
 double RandomEngine::NextRandom() {
   auto uint64 = NextRandomInteger64();
-  return std::ldexp(uint64, -64);
+  return std::min(std::ldexp(uint64, -64), 0x1.fffffffffffffp-1);
 }
 
 double RandomEngine::NextRandom32(double min, double max) {
@@ -93,11 +93,16 @@ uint64_t RandomEngine::NextRandomInteger64() {
 }
 
 uint32_t RandomEngine::NextRandomInteger(uint32_t min, uint32_t max) {
-  return min + static_cast<uint32_t>(NextRandom() * double(max - min));
+  return min + static_cast<uint32_t>(
+                 (static_cast<unsigned __int128>(NextRandomInteger64()) *
+                  (max - min)) >>
+                 64);
 }
 
 uint32_t RandomEngine::NextRandomInteger32(uint32_t min, uint32_t max) {
-  return min + static_cast<uint32_t>(NextRandom32() * double(max - min));
+  return min +
+         static_cast<uint32_t>(
+           (static_cast<uint64_t>(NextRandomInteger()) * (max - min)) >> 32);
 }
 
 void RandomEngine::SetSeed(uint64_t seed) {

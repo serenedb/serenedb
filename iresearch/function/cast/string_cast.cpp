@@ -178,59 +178,33 @@ struct StringToListBoundCastData : public ListBoundCastData {
   }
 };
 
-template<bool CUSTOM_DELIMITER>
-static idx_t CountListParts(const string_t& input,
-                            const CastParameters& parameters) {
-  if (CUSTOM_DELIMITER) {
-    return VectorStringToList::CountPartsList(
-      input,
-      downCast<StringToListBoundCastData>(*parameters.cast_data)
-        .array_delimiter,
-      parameters);
-  }
-  return VectorStringToList::CountPartsList(input, parameters);
-}
+static constexpr idx_t PARTS_PER_ROW = 4;
 
 template<bool CUSTOM_DELIMITER>
-static bool SplitListParts(const string_t& input, string_t* child_data,
-                           idx_t& child_start, Vector& child,
-                           const CastParameters& parameters) {
+static bool SplitListParts(const string_t& input, idx_t& child_end,
+                           Vector& child, const CastParameters& parameters) {
   if (CUSTOM_DELIMITER) {
     return VectorStringToList::SplitStringList(
       input,
       downCast<StringToListBoundCastData>(*parameters.cast_data)
         .array_delimiter,
-      child_data, child_start, child, parameters);
+      child_end, child, parameters);
   }
-  return VectorStringToList::SplitStringList(input, child_data, child_start,
-                                             child, parameters);
+  return VectorStringToList::SplitStringList(input, child_end, child,
+                                             parameters);
 }
 
 template<bool CUSTOM_DELIMITER>
-static bool StringToListCastLoop(const string_t* source_data,
+static bool StringToListCastLoop(const Vector& source,
+                                 const string_t* source_data,
                                  ValidityMask& source_mask, Vector& result,
                                  ValidityMask& result_mask, idx_t count,
                                  CastParameters& parameters,
                                  const SelectionVector* sel) {
-  idx_t total_list_size = 0;
-  for (idx_t i = 0; i < count; i++) {
-    idx_t idx = i;
-    if (sel) {
-      idx = sel->get_index(i);
-    }
-    if (!source_mask.RowIsValid(idx)) {
-      continue;
-    }
-    total_list_size +=
-      CountListParts<CUSTOM_DELIMITER>(source_data[idx], parameters);
-  }
-
-  Vector varchar_vector(LogicalType::VARCHAR, total_list_size);
-
-  ListVector::Reserve(result, total_list_size);
+  Vector varchar_vector(LogicalType::VARCHAR, PARTS_PER_ROW * count);
+  StringVector::AddHeapReference(varchar_vector, source);
 
   auto list_data = FlatVector::GetDataMutable<list_entry_t>(result);
-  auto child_data = FlatVector::GetDataMutable<string_t>(varchar_vector);
 
   VectorTryCastData vector_cast_data(result, parameters);
   idx_t total = 0;
@@ -245,7 +219,7 @@ static bool StringToListCastLoop(const string_t* source_data,
     }
 
     list_data[i].offset = total;
-    if (!SplitListParts<CUSTOM_DELIMITER>(source_data[idx], child_data, total,
+    if (!SplitListParts<CUSTOM_DELIMITER>(source_data[idx], total,
                                           varchar_vector, parameters)) {
       auto error =
         HandleVectorCastError::NeedsMessage(vector_cast_data)
@@ -261,20 +235,20 @@ static bool StringToListCastLoop(const string_t* source_data,
       list_data[i]
         .offset;  // length is the amount of parts coming from this string
   }
-  D_ASSERT(total_list_size == total);
 
+  ListVector::Reserve(result, total);
   auto& result_child = ListVector::GetChildMutable(result);
   auto& cast_data = downCast<ListBoundCastData>(*parameters.cast_data);
   CastParameters child_parameters(parameters,
                                   cast_data.child_cast_info.GetCastData(),
                                   parameters.local_state);
   bool all_converted =
-    cast_data.child_cast_info.Cast(varchar_vector, result_child,
-                                   total_list_size, child_parameters) &&
+    cast_data.child_cast_info.Cast(varchar_vector, result_child, total,
+                                   child_parameters) &&
     vector_cast_data.all_converted;
   // set the list size after the child cast, since the cast may have replaced
   // the child buffer
-  ListVector::SetListSize(result, total_list_size);
+  ListVector::SetListSize(result, total);
   if (!all_converted && parameters.nullify_parent) {
     auto result_child_validity = result_child.Validity();
     auto varchar_vector_validity = varchar_vector.Validity();
@@ -297,21 +271,19 @@ static bool StringToListCastLoop(const string_t* source_data,
 }
 
 bool VectorStringToList::StringToNestedTypeCastLoop(
-  const string_t* source_data, ValidityMask& source_mask, Vector& result,
-  ValidityMask& result_mask, idx_t count, CastParameters& parameters,
-  const SelectionVector* sel) {
-  return StringToListCastLoop<false>(source_data, source_mask, result,
+  const Vector& source, const string_t* source_data, ValidityMask& source_mask,
+  Vector& result, ValidityMask& result_mask, idx_t count,
+  CastParameters& parameters, const SelectionVector* sel) {
+  return StringToListCastLoop<false>(source, source_data, source_mask, result,
                                      result_mask, count, parameters, sel);
 }
 
 struct VectorStringToDelimitedList {
-  static bool StringToNestedTypeCastLoop(const string_t* source_data,
-                                         ValidityMask& source_mask,
-                                         Vector& result,
-                                         ValidityMask& result_mask, idx_t count,
-                                         CastParameters& parameters,
-                                         const SelectionVector* sel) {
-    return StringToListCastLoop<true>(source_data, source_mask, result,
+  static bool StringToNestedTypeCastLoop(
+    const Vector& source, const string_t* source_data,
+    ValidityMask& source_mask, Vector& result, ValidityMask& result_mask,
+    idx_t count, CastParameters& parameters, const SelectionVector* sel) {
+    return StringToListCastLoop<true>(source, source_data, source_mask, result,
                                       result_mask, count, parameters, sel);
   }
 };
@@ -329,16 +301,20 @@ static LogicalType InitVarcharStructType(const LogicalType& target) {
 // string -> struct casting
 //===--------------------------------------------------------------------===//
 bool VectorStringToStruct::StringToNestedTypeCastLoop(
-  const string_t* source_data, ValidityMask& source_mask, Vector& result,
-  ValidityMask& result_mask, idx_t count, CastParameters& parameters,
-  const SelectionVector* sel) {
+  const Vector& source, const string_t* source_data, ValidityMask& source_mask,
+  Vector& result, ValidityMask& result_mask, idx_t count,
+  CastParameters& parameters, const SelectionVector* sel) {
   auto varchar_struct_type = InitVarcharStructType(result.GetType());
   Vector varchar_vector(varchar_struct_type, count);
   auto& child_vectors = StructVector::GetEntries(varchar_vector);
+  for (auto& child : child_vectors) {
+    StringVector::AddHeapReference(child, source);
+  }
   auto& result_children = StructVector::GetEntries(result);
   auto is_unnamed = result.GetType().id() == LogicalTypeId::TUPLE;
 
   string_map_t<idx_t> child_names;
+  Vector key_strings(LogicalType::VARCHAR);
   std::vector<std::reference_wrapper<ValidityMask>> child_masks;
   for (idx_t child_idx = 0; child_idx < result_children.size(); child_idx++) {
     if (!is_unnamed) {
@@ -362,7 +338,8 @@ bool VectorStringToStruct::StringToNestedTypeCastLoop(
       continue;
     }
     if (!VectorStringToStruct::SplitStruct(source_data[idx], child_vectors, i,
-                                           child_names, child_masks)) {
+                                           child_names, key_strings,
+                                           child_masks)) {
       auto error =
         HandleVectorCastError::NeedsMessage(vector_cast_data)
           ? absl::StrCat("Type VARCHAR with value '", source_data[idx].AsView(),
@@ -418,30 +395,13 @@ static std::unique_ptr<FunctionLocalState> InitMapCastLocalState(
 }
 
 bool VectorStringToMap::StringToNestedTypeCastLoop(
-  const string_t* source_data, ValidityMask& source_mask, Vector& result,
-  ValidityMask& result_mask, idx_t count, CastParameters& parameters,
-  const SelectionVector* sel) {
-  idx_t total_elements = 0;
-  for (idx_t i = 0; i < count; i++) {
-    idx_t idx = i;
-    if (sel) {
-      idx = sel->get_index(i);
-    }
-    if (!source_mask.RowIsValid(idx)) {
-      continue;
-    }
-    total_elements +=
-      (VectorStringToMap::CountPartsMap(source_data[idx], parameters) + 1) / 2;
-  }
-
-  Vector varchar_key_vector(LogicalType::VARCHAR, total_elements);
-  Vector varchar_val_vector(LogicalType::VARCHAR, total_elements);
-  auto child_key_data =
-    FlatVector::GetDataMutable<string_t>(varchar_key_vector);
-  auto child_val_data =
-    FlatVector::GetDataMutable<string_t>(varchar_val_vector);
-
-  ListVector::Reserve(result, total_elements);
+  const Vector& source, const string_t* source_data, ValidityMask& source_mask,
+  Vector& result, ValidityMask& result_mask, idx_t count,
+  CastParameters& parameters, const SelectionVector* sel) {
+  Vector varchar_key_vector(LogicalType::VARCHAR, PARTS_PER_ROW * count);
+  Vector varchar_val_vector(LogicalType::VARCHAR, PARTS_PER_ROW * count);
+  StringVector::AddHeapReference(varchar_key_vector, source);
+  StringVector::AddHeapReference(varchar_val_vector, source);
   auto list_data = FlatVector::GetDataMutable<list_entry_t>(result);
 
   VectorTryCastData vector_cast_data(result, parameters);
@@ -457,9 +417,9 @@ bool VectorStringToMap::StringToNestedTypeCastLoop(
     }
 
     list_data[i].offset = total;
-    if (!VectorStringToMap::SplitStringMap(
-          source_data[idx], child_key_data, child_val_data, total,
-          varchar_key_vector, varchar_val_vector, parameters)) {
+    if (!VectorStringToMap::SplitStringMap(source_data[idx], total,
+                                           varchar_key_vector,
+                                           varchar_val_vector, parameters)) {
       auto error =
         HandleVectorCastError::NeedsMessage(vector_cast_data)
           ? absl::StrCat("Type VARCHAR with value '", source_data[idx].AsView(),
@@ -472,8 +432,8 @@ bool VectorStringToMap::StringToNestedTypeCastLoop(
     }
     list_data[i].length = total - list_data[i].offset;
   }
-  D_ASSERT(total <= total_elements);
 
+  ListVector::Reserve(result, total);
   auto& result_key_child = MapVector::GetKeys(result);
   auto& result_val_child = MapVector::GetValues(result);
   auto& cast_data = downCast<MapBoundCastData>(*parameters.cast_data);
@@ -518,24 +478,30 @@ bool VectorStringToMap::StringToNestedTypeCastLoop(
 // string -> array casting
 //===--------------------------------------------------------------------===//
 bool VectorStringToArray::StringToNestedTypeCastLoop(
-  const string_t* source_data, ValidityMask& source_mask, Vector& result,
-  ValidityMask& result_mask, idx_t count, CastParameters& parameters,
-  const SelectionVector* sel) {
-  idx_t array_size = ArrayType::GetSize(result.GetType());
+  const Vector& source, const string_t* source_data, ValidityMask& source_mask,
+  Vector& result, ValidityMask& result_mask, idx_t count,
+  CastParameters& parameters, const SelectionVector* sel) {
+  const idx_t array_size = ArrayType::GetSize(result.GetType());
   bool all_lengths_match = true;
 
+  const auto child_count = array_size * count;
+  Vector varchar_vector(LogicalType::VARCHAR, child_count);
+  StringVector::AddHeapReference(varchar_vector, source);
+
+  VectorTryCastData vector_cast_data(result, parameters);
   for (idx_t i = 0; i < count; i++) {
     idx_t idx = i;
     if (sel) {
       idx = sel->get_index(i);
     }
-    if (!source_mask.RowIsValid(idx)) {
-      continue;
-    }
-    auto str_array_size =
-      VectorStringToList::CountPartsList(source_data[idx], parameters);
-    if (array_size != str_array_size) {
-      if (all_lengths_match) {
+    const idx_t child_begin = i * array_size;
+    idx_t elements = 0;
+    bool split = true;
+    if (source_mask.RowIsValid(idx)) {
+      split = VectorStringToArray::SplitStringArray(
+        source_data[idx], child_begin, array_size, elements, varchar_vector,
+        parameters);
+      if (elements != array_size && all_lengths_match) {
         all_lengths_match = false;
         auto msg = absl::StrCat(
           "Type VARCHAR with value '", source_data[idx].AsView(),
@@ -547,38 +513,13 @@ bool VectorStringToArray::StringToNestedTypeCastLoop(
         }
         HandleCastError::AssignError(msg, parameters);
       }
-      result_mask.SetInvalid(i);
     }
-  }
-
-  auto child_count = array_size * count;
-  Vector varchar_vector(LogicalType::VARCHAR, child_count);
-  auto child_data = FlatVector::GetDataMutable<string_t>(varchar_vector);
-
-  VectorTryCastData vector_cast_data(result, parameters);
-  idx_t total = 0;
-  for (idx_t i = 0; i < count; i++) {
-    idx_t idx = i;
-    if (sel) {
-      idx = sel->get_index(i);
-    }
-
-    if (!source_mask.RowIsValid(idx) || !result_mask.RowIsValid(i)) {
-      // The source is null, or there was a size-mismatch above, so dont try to
-      // split the string
+    if (elements != array_size || !source_mask.RowIsValid(idx)) {
       result_mask.SetInvalid(i);
-
-      // Null the entire array
       for (idx_t j = 0; j < array_size; j++) {
-        FlatVector::SetNull(varchar_vector, i * array_size + j, true);
+        FlatVector::SetNull(varchar_vector, child_begin + j, true);
       }
-
-      total += array_size;
-      continue;
-    }
-
-    if (!VectorStringToList::SplitStringList(
-          source_data[idx], child_data, total, varchar_vector, parameters)) {
+    } else if (!split) {
       auto error =
         HandleVectorCastError::NeedsMessage(vector_cast_data)
           ? absl::StrCat("Type VARCHAR with value '", source_data[idx].AsView(),
@@ -589,7 +530,6 @@ bool VectorStringToArray::StringToNestedTypeCastLoop(
                                                  vector_cast_data);
     }
   }
-  D_ASSERT(total == child_count);
 
   auto& result_child = ArrayVector::GetChildMutable(result);
   auto& cast_data = downCast<ArrayBoundCastData>(*parameters.cast_data);
@@ -612,8 +552,9 @@ static bool StringToNestedTypeCast(Vector& source, Vector& result, idx_t count,
       auto source_data = ConstantVector::GetData<string_t>(source);
       auto& source_mask = ConstantVector::Validity(source);
       auto& result_mask = FlatVector::ValidityMutable(result);
-      auto ret = T::StringToNestedTypeCastLoop(
-        source_data, source_mask, result, result_mask, 1, parameters, nullptr);
+      auto ret =
+        T::StringToNestedTypeCastLoop(source, source_data, source_mask, result,
+                                      result_mask, 1, parameters, nullptr);
       // a child may be neither flat nor constant - a VARIANT child is shredded
       // - and setting the type directly would propagate into a buffer that
       // cannot represent it
@@ -629,9 +570,9 @@ static bool StringToNestedTypeCast(Vector& source, Vector& result, idx_t count,
       auto& source_mask = unified_source.validity;
       auto& result_mask = FlatVector::ValidityMutable(result);
 
-      return T::StringToNestedTypeCastLoop(source_data, source_mask, result,
-                                           result_mask, count, parameters,
-                                           source_sel);
+      return T::StringToNestedTypeCastLoop(source, source_data, source_mask,
+                                           result, result_mask, count,
+                                           parameters, source_sel);
     }
   }
 }

@@ -77,11 +77,10 @@ SELECT max(x) FROM nested_walk WHERE id=3;
 statement ok
 PRAGMA disable_profiling;
 
-# serened's recursive CTE runs for every row of person: the outer key doesn't restrict the scan that builds the decorrelation CTE (https://github.com/serenedb/serenedb/issues/3634)
 query
 SELECT recursive_rows();
 ----
-3000
+3
 
 # Sparse multi-row key set
 
@@ -96,17 +95,15 @@ SELECT count(*), sum(x), max(x) FROM nested_walk WHERE selected;
 statement ok
 PRAGMA disable_profiling;
 
-# as above, for the three selected keys
 query
 SELECT recursive_rows();
 ----
-3000
+9
 
-# as above: no SEMI join restricts the recursive CTE's input
 query
 SELECT semi_joins();
 ----
-0
+1
 
 # An unselective source does not introduce a semijoin
 

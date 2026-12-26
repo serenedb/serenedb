@@ -26,43 +26,66 @@
 #include <absl/time/clock.h>
 #include <absl/time/time.h>
 
-#include <functional>
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/catalog/catalog_entry/database_entry.hpp>
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_search_path.hpp>
-#include <iresearch/catalog/permissions.hpp>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/operator/date_trunc_operators.hpp>
+#include <iresearch/common/sql_identifier.hpp>
 #include <iresearch/common/types/date.hpp>
 #include <iresearch/common/types/hash.hpp>
 #include <iresearch/common/types/interval.hpp>
-#include <iresearch/main/attached_database.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/client_context_state.hpp>
-#include <iresearch/main/client_data.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/connection.hpp>
-#include <iresearch/main/database_manager.hpp>
-#include <iresearch/parser/parsed_data/create_job_info.hpp>
+#include <iresearch/main/settings.hpp>
+#include <iresearch/parallel/interrupt_listeners.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/parallel/task_scheduler_token.hpp>
 #include <iresearch/parser/parser.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/utils/log.hpp>
+#include <iresearch/parser/qualified_name.hpp>
+#include <iresearch/parser/statement/reindex_statement.hpp>
+#include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/settings.hpp>
+#include <optional>
 #include <utility>
+#include <variant>
 
-#include "catalog/catalog.h"
-#include "catalog/cluster.h"
-#include "catalog/entry/job.h"
+#include "catalog/kind.h"
+#include "catalog/login.h"
+#include "catalog/rights.h"
+#include "catalog/search_path.h"
+#include "catalog/session.h"
+#include "catalog/view.h"
 #include "pg/connection_context.h"
-#include "query/config.h"
 
 namespace sdb {
 namespace {
 
 constexpr int64_t kShortestMonthDays = 28;
+
+class CallerScope final : public duckdb::InterruptListener {
+ public:
+  CallerScope(duckdb::ClientContext& context,
+              const duckdb::ClientContext& caller)
+    : _context{context}, _caller{caller.GetSchedulerAccount()} {
+    _context.caller_deadline = caller.query_deadline;
+    _caller->interrupts.Listen(*this);
+  }
+  ~CallerScope() { _caller->interrupts.Unlisten(*this); }
+  CallerScope(const CallerScope&) = delete;
+  CallerScope& operator=(const CallerScope&) = delete;
+
+  void Interrupted() noexcept final { _context.Terminate(); }
+
+ private:
+  duckdb::ClientContext& _context;
+  const std::shared_ptr<duckdb::SchedulerAccount> _caller;
+};
+
+[[noreturn]] void ThrowInterrupted() {
+  duckdb::ErrorData{duckdb::ExceptionType::INTERRUPT,
+                    duckdb::InterruptException::INTERRUPT_MESSAGE}
+    .Throw();
+}
 
 bool IsNegative(const duckdb::interval_t& value) {
   return value.months < 0 || value.days < 0 || value.micros < 0;
@@ -72,6 +95,16 @@ absl::int128 ShortestLength(const duckdb::interval_t& value) {
   return (absl::int128{value.months} * kShortestMonthDays + value.days) *
            duckdb::Interval::MICROS_PER_DAY +
          value.micros;
+}
+
+bool Same(const duckdb::interval_t& a, const duckdb::interval_t& b) {
+  return a.months == b.months && a.days == b.days && a.micros == b.micros;
+}
+
+bool Same(const catalog::JobSchedule& a, const catalog::JobSchedule& b) {
+  return a.kind == b.kind && a.concurrent == b.concurrent &&
+         Same(a.interval, b.interval) && Same(a.offset, b.offset) &&
+         Same(a.randomize, b.randomize);
 }
 
 duckdb::timestamp_t NextGridPoint(const duckdb::interval_t& every,
@@ -101,7 +134,7 @@ duckdb::timestamp_t NextGridPoint(const duckdb::interval_t& every,
                              shift_micros);
 }
 
-int64_t Jitter(duckdb::idx_t seed, duckdb::timestamp_t slot, int64_t spread) {
+int64_t Jitter(catalog::Oid seed, duckdb::timestamp_t slot, int64_t spread) {
   if (spread == 0) {
     return 0;
   }
@@ -111,375 +144,445 @@ int64_t Jitter(duckdb::idx_t seed, duckdb::timestamp_t slot, int64_t spread) {
          spread / 2;
 }
 
-duckdb::timestamp_t NextRun(const duckdb::JobSchedule& schedule,
-                            duckdb::idx_t seed, duckdb::timestamp_t after) {
-  const auto every = schedule.interval.GetValue<duckdb::interval_t>();
-  const auto spread = duckdb::Interval::GetMicro(
-    schedule.randomize.GetValue<duckdb::interval_t>());
+duckdb::timestamp_t NextRun(const catalog::JobSchedule& schedule,
+                            catalog::Oid seed, duckdb::timestamp_t after) {
+  const auto spread = duckdb::Interval::GetMicro(schedule.randomize);
   if (schedule.kind == duckdb::JobScheduleKind::AFTER) {
-    const auto slot = duckdb::Interval::Add(after, every);
+    const auto slot = duckdb::Interval::Add(after, schedule.interval);
     return duckdb::timestamp_t(slot.value + Jitter(seed, slot, spread));
   }
-  const auto shift = schedule.offset.GetValue<duckdb::interval_t>();
-  auto slot = NextGridPoint(every, shift, after.value - spread / 2);
+  auto slot =
+    NextGridPoint(schedule.interval, schedule.offset, after.value - spread / 2);
   if (slot.value + Jitter(seed, slot, spread) <= after.value) {
-    slot = NextGridPoint(every, shift, slot.value);
+    slot = NextGridPoint(schedule.interval, schedule.offset, slot.value);
   }
   return duckdb::timestamp_t(slot.value + Jitter(seed, slot, spread));
 }
 
-JobDefinition DefinitionOf(catalog::JobCatalogEntry& job) {
-  return {.database_oid = job.ParentCatalog().GetOid(),
-          .catalog = job.ParentCatalog().GetName(),
-          .schema = job.schema_info,
-          .name = job.name,
-          .oid = job.oid,
-          .owner = job.permissions.owner,
-          .body = std::make_shared<
-            const std::vector<std::unique_ptr<duckdb::SQLStatement>>>(
-            duckdb::CreateJobInfo::CopyBody(job.Body()))};
-}
-
 size_t HistorySize() {
-  return GetGlobalSetting(duckdb::DBConfig::GetConfig(irs::Runtime::Get().Db()),
-                          "sdb_job_history_size")
-    .GetValue<uint64_t>();
+  return duckdb::Settings::Get<"sdb_job_history_size", size_t>(
+    irs::Runtime::Get().Config());
 }
 
-void ForAllJobs(
-  const std::function<void(catalog::JobCatalogEntry&)>& callback) {
-  auto& db = irs::Runtime::Get().Db();
-  for (const auto& database :
-       catalog::SereneDBDatabases(duckdb::DatabaseManager::Get(db))) {
-    catalog::ForEachJob(database->GetCatalog().Cast<catalog::BaseCatalog>(),
-                        callback);
-  }
+std::vector<std::shared_ptr<JobState>> JobsIn(
+  const catalog::CatalogVersion& version) {
+  std::vector<std::shared_ptr<JobState>> jobs;
+  version.ForEach([&](const catalog::ObjectPtr& object) {
+    if (object->header.kind == catalog::Kind::Job && object->running) {
+      jobs.push_back(std::static_pointer_cast<JobState>(object->running));
+    }
+  });
+  return jobs;
 }
 
-bool Dropped(JobState& state) {
-  absl::MutexLock lock{&state.mutex};
-  return state.dropped;
-}
-
-std::shared_ptr<duckdb::AttachedDatabase> DatabaseOf(duckdb::idx_t oid) {
-  auto& db = irs::Runtime::Get().Db();
-  for (auto& database :
-       catalog::SereneDBDatabases(duckdb::DatabaseManager::Get(db))) {
-    if (database->oid == oid) {
-      return std::move(database);
-    }
+void RequireConnect(const catalog::VersionPtr& stored,
+                    const catalog::RoleAccess& role,
+                    const catalog::Object& database) {
+  const auto& name = database.header.name;
+  if (!database.As<catalog::DatabaseDefinition>().allow_connections) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+                    ERR_MSG("database \"", name,
+                            "\" is not currently accepting connections"));
   }
-  return nullptr;
-}
-
-duckdb::ErrorData RunQuery(JobState& state, const JobDefinition& job,
-                           duckdb::optional_ptr<duckdb::ClientContext> caller,
-                           std::shared_ptr<duckdb::ClientContext>& context) {
-  const uint32_t depth =
-    (caller ? ConnectionContext::Get(*caller).job_depth : 0) + 1;
-  const uint32_t max_depth =
-    caller ? irs::GetIntSetting(*caller, "sdb_job_max_depth") : depth;
-  if (depth > max_depth) {
-    return duckdb::ErrorData{
-      duckdb::ExceptionType::INVALID_INPUT,
-      absl::StrCat("Max job depth limit of ", max_depth,
-                   " exceeded. Use \"SET sdb_job_max_depth TO x\" to "
-                   "increase the maximum job depth.")};
+  const catalog::CatalogView view{stored, stored, stored};
+  if (!Check(view, role, database, catalog::AclMode::Connect)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+                    ERR_MSG("permission denied for database \"", name, "\""));
   }
-  const auto roles = catalog::RolesOf(nullptr);
-  const auto user = roles->NameOf(job.owner);
-  if (user.empty()) {
-    return duckdb::ErrorData{
-      duckdb::ExceptionType::CATALOG,
-      absl::StrCat("role with OID ", job.owner, " does not exist")};
-  }
-  std::shared_ptr<duckdb::AttachedDatabase> temporary;
-  {
-    absl::MutexLock lock{&state.mutex};
-    if (state.dropped) {
-      return duckdb::ErrorData{duckdb::ExceptionType::INTERRUPT,
-                               "Interrupted!"};
-    }
-    temporary = state.temporary;
-  }
-  const auto database =
-    DatabaseOf(temporary ? state.session_database : job.database_oid);
-  if (!database ||
-      database->GetCatalog().Cast<catalog::SereneDBCatalog>().IsDropped()) {
-    return duckdb::ErrorData{duckdb::ExceptionType::INTERRUPT, "Interrupted!"};
-  }
-  const auto& database_name = database->GetName().GetIdentifierName();
-  if (!temporary) {
-    const auto in_database = roles->InDatabase(database_name);
-    const auto owner = in_database ? in_database->Access(job.owner) : nullptr;
-    bool accepting = false;
-    bool connect = false;
-    catalog::ReadEntry<duckdb::DatabaseEntry>(
-      database_name, [&](const duckdb::DatabaseEntry& entry) {
-        accepting = entry.AllowConnections();
-        connect =
-          owner && duckdb::Check<duckdb::AclMode::Connect>(*owner, entry);
-      });
-    if (!accepting) {
-      return duckdb::ErrorData{
-        duckdb::ExceptionType::PERMISSION,
-        absl::StrCat("database \"", database_name,
-                     "\" is not currently accepting connections")};
-    }
-    if (!connect) {
-      return duckdb::ErrorData{
-        duckdb::ExceptionType::PERMISSION,
-        absl::StrCat("permission denied for database \"", database_name, "\"")};
-    }
-  }
-  SystemConnection connection{
-    {.user = user,
-     .role = job.owner,
-     .database = database_name,
-     .database_id = database->oid,
-     .temporary = temporary},
-    {.what = "job", .name = job.name.GetIdentifierName()}};
-  ConnectionContext::Get(*connection.conn->context).job_depth = depth;
-  context = connection.conn->context;
-  if (!temporary && !job.schema->parent) {
-    context->client_data->catalog_search_path->Set(
-      {duckdb::CatalogSearchEntry{database->GetName(), job.schema->Name()}},
-      duckdb::CatalogSetPathType::SET_DIRECTLY);
-  }
-  if (!state.session_path.empty()) {
-    context->client_data->catalog_search_path->Set(
-      state.session_path, duckdb::CatalogSetPathType::SET_DIRECTLY);
-  }
-  {
-    absl::MutexLock lock{&state.mutex};
-    state.contexts.emplace_back(context);
-  }
-  duckdb::QueryParameters parameters;
-  parameters.caller_drives = true;
-  auto body = duckdb::CreateJobInfo::CopyBody(*job.body);
-  if (duckdb::CreateJobInfo::IsScript(body)) {
-    duckdb::Parser parser{*context};
-    try {
-      parser.ParseQuery(duckdb::CreateJobInfo::BodyToString(body));
-    } catch (const std::exception& e) {
-      return duckdb::ErrorData{e};
-    }
-    body = std::move(parser.statements);
-  }
-  for (auto& peel : body) {
-    std::vector<std::unique_ptr<duckdb::SQLStatement>> statements;
-    statements.push_back(std::move(peel));
-    try {
-      context->PreprocessStatements(statements);
-    } catch (const std::exception& e) {
-      return duckdb::ErrorData{e};
-    }
-    for (auto& statement : statements) {
-      if (Dropped(state)) {
-        return duckdb::ErrorData{duckdb::ExceptionType::INTERRUPT,
-                                 "Interrupted!"};
-      }
-      auto result = context->Query(std::move(statement), parameters);
-      if (result->HasError()) {
-        return result->GetErrorObject();
-      }
-      if (Dropped(state)) {
-        return {};
-      }
-      SDB_PARK_ONCE_ON_FAILURE("pause_job_after_statement");
-    }
-  }
-  return {};
 }
 
 }  // namespace
 
-void VerifySchedule(const duckdb::JobSchedule& schedule) {
-  auto every = schedule.interval.GetValue<duckdb::interval_t>();
-  auto shift = schedule.offset.GetValue<duckdb::interval_t>();
+void VerifySchedule(const catalog::JobSchedule& schedule) {
+  const auto& every = schedule.interval;
+  const auto& shift = schedule.offset;
+  const auto text = [](const duckdb::interval_t& value) {
+    return duckdb::Value::INTERVAL(value).ToString();
+  };
   if (IsNegative(every) || every == duckdb::interval_t()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("job schedule interval must be positive, got ",
-                            schedule.interval.ToString()));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("job schedule interval must be positive, got ", text(every)));
   }
   if (IsNegative(shift)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("job schedule offset must not be negative, got ",
-                            schedule.offset.ToString()));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("job schedule offset must not be negative, got ", text(shift)));
   }
   if (schedule.kind == duckdb::JobScheduleKind::EVERY && every.months != 0 &&
       (every.days != 0 || every.micros != 0)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("EVERY interval cannot mix months with days or time, got ",
-              schedule.interval.ToString()));
+              text(every)));
   }
   const auto shortest = ShortestLength(every);
   if ((every.months == 0 && shift.months != 0) ||
       ShortestLength(shift) >= shortest) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("job schedule offset ", schedule.offset.ToString(),
-                            " must be shorter than the interval ",
-                            schedule.interval.ToString()));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("job schedule offset ", text(shift),
+              " must be shorter than the interval ", text(every)));
   }
-  const auto spread = schedule.randomize.GetValue<duckdb::interval_t>();
+  const auto& spread = schedule.randomize;
   if (IsNegative(spread) || duckdb::Interval::GetMicro(spread) >= shortest) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("job schedule RANDOMIZE FOR ", schedule.randomize.ToString(),
-              " must not be negative and must be shorter than "
-              "the interval ",
-              schedule.interval.ToString()));
+      ERR_MSG("job schedule RANDOMIZE FOR ", text(spread),
+              " must not be negative and must be shorter than the interval ",
+              text(every)));
   }
   NextRun(schedule, 0, duckdb::Timestamp::GetCurrentTimestamp());
 }
 
-JobScheduler::JobScheduler(irs::Runtime& runtime) : _runtime{runtime} {
-  gInstance = this;
-  try {
-    Start();
-  } catch (...) {
-    Stop();
-    throw;
+struct JobState::Work {
+  std::shared_ptr<const catalog::JobDefinition> definition;
+  std::optional<duckdb::QualifiedName> index;
+  JobRunRecord run;
+  catalog::Oid owner = 0;
+};
+
+catalog::VersionPtr JobState::Newest() const {
+  auto& transactions = catalog::Transactions::Get();
+  if (!catalog::IsSession(_job)) {
+    return transactions.Published();
   }
+  const auto session = _session.lock();
+  return session ? session->chain.Latest(transactions.SharedWalks()) : nullptr;
 }
 
-JobScheduler::~JobScheduler() { Stop(); }
-
-void JobScheduler::Start() {
-  ForAllJobs([&](catalog::JobCatalogEntry& job) { Schedule(job); });
-  SDB_IF_FAILURE("jobs_start_throws") {
-    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
-  }
-}
-
-void JobScheduler::Schedule(catalog::JobCatalogEntry& job) {
-  auto definition = DefinitionOf(job);
-  const auto now = duckdb::Timestamp::GetCurrentTimestamp();
-  const auto& state = job.State();
-  absl::MutexLock lock{&state->mutex};
-  auto& status = state->status;
-  const bool unchanged =
-    status.schedule == job.Schedule() && status.suspended == job.Suspended();
-  state->definition = std::move(definition);
-  status.schedule = job.Schedule();
-  status.suspended = job.Suspended();
-  if (unchanged) {
-    return;
-  }
-  const auto timer = ++state->timer;
-  status.next_run = NextRun(status.schedule, state->definition.oid, now);
-  if (status.suspended) {
-    return;
-  }
-  Arm(state, timer);
-}
-
-void JobScheduler::Arm(const std::shared_ptr<JobState>& state, uint64_t timer) {
-  const auto wait = absl::ToChronoNanoseconds(
-    absl::FromUnixMicros(state->status.next_run.value) - absl::Now());
-  _runs.Add();
-  _runtime.Delay(wait).Detach(_runtime.Background(), [this, state, timer] {
-    if (!_runtime.IsStopping()) {
-      Run(state, timer);
+JobState::Work JobState::WorkOf(const catalog::CatalogVersion& version,
+                                const catalog::Object& job) const {
+  Work work{
+    .definition =
+      std::static_pointer_cast<const catalog::JobDefinition>(job.definition),
+    .run = {.job_oid = job.header.oid, .name = job.header.name},
+    .owner = job.header.owner,
+  };
+  const auto& schema = version.Find(job.header.parent);
+  const auto& place = version.Find(schema->header.parent);
+  const auto& holder = place ? place : schema;
+  work.run.schema = schema->header.name;
+  work.run.place = holder->header.name;
+  work.run.place_oid = holder->header.oid;
+  if (const auto* index = std::get_if<catalog::Oid>(&work.definition->work)) {
+    const auto& object = *version.Find(*index);
+    work.owner = version.OwnerOf(object);
+    auto& name = work.index.emplace(duckdb::Identifier{object.header.name});
+    name.temporary = catalog::IsSession(*index);
+    if (place) {
+      name.place = duckdb::Identifier{place->header.name};
+      name.schema =
+        duckdb::Identifier{version.Find(version.SchemaOf(object))->header.name};
     }
-    _runs.Done();
-  });
+  }
+  return work;
 }
 
-void JobScheduler::Run(std::shared_ptr<JobState> state, uint64_t timer) {
+JobStatus JobState::Status() const {
+  absl::MutexLock lock{_mutex};
+  return _status;
+}
+
+bool JobState::Ended() const {
+  absl::MutexLock lock{_mutex};
+  return _ended;
+}
+
+void JobState::End() noexcept {
+  absl::MutexLock lock{_mutex};
+  _ended = true;
+  _status.scheduled = false;
+  for (const auto& run : _runs) {
+    run->Terminate();
+  }
+}
+
+void JobState::AwaitRuns() {
+  absl::MutexLock lock{_mutex};
+  const auto idle = [this] {
+    _mutex.AssertHeld();
+    return _status.running == 0;
+  };
+  _mutex.Await(absl::Condition{&idle});
+}
+
+void JobState::Arm() {
+  JobScheduler::Instance()->Arm(shared_from_this(), _timer, _status.next_run);
+}
+
+void JobState::Changed() {
+  if (!JobScheduler::Instance()) {
+    return;
+  }
+  absl::MutexLock lock{_mutex};
+  const auto version = Newest();
+  if (_ended || !version) {
+    return;
+  }
+  const auto& job = version->Find(_job);
+  if (!job) {
+    return;
+  }
+  const auto& definition = job->As<catalog::JobDefinition>();
+  if (_timer != 0 && _suspended == definition.suspended &&
+      Same(_schedule, definition.schedule)) {
+    return;
+  }
+  _schedule = definition.schedule;
+  _suspended = definition.suspended;
+  ++_timer;
+  _status.scheduled = !_suspended;
+  _status.next_run =
+    NextRun(_schedule, _job, duckdb::Timestamp::GetCurrentTimestamp());
+  if (_status.scheduled) {
+    Arm();
+  }
+}
+
+void JobState::Fire(uint64_t timer) {
   SDB_PARK_ONCE_ON_FAILURE("pause_job_before_run");
-  JobDefinition job;
+  Work work;
   bool concurrent = false;
   {
-    absl::MutexLock lock{&state->mutex};
-    if (state->dropped || state->timer != timer) {
+    absl::MutexLock lock{_mutex};
+    if (_ended || _timer != timer) {
       return;
     }
-    auto& status = state->status;
-    concurrent = status.schedule.concurrent;
+    concurrent = _schedule.concurrent;
     const auto now = duckdb::Timestamp::GetCurrentTimestamp();
-    const bool busy = !concurrent && status.running > 0;
-    if (busy || now < status.next_run) {
+    const bool busy = !concurrent && _status.running > 0;
+    if (busy || now < _status.next_run) {
       if (busy) {
-        status.next_run = NextRun(status.schedule, state->definition.oid, now);
+        _status.next_run = NextRun(_schedule, _job, now);
       }
-      Arm(state, timer);
+      Arm();
       return;
     }
-    ++status.running;
-    _runs.Add();
-    job = state->definition;
+    const auto version = Newest();
+    if (!version) {
+      return;
+    }
+    const auto& job = version->Find(_job);
+    if (!job) {
+      return;
+    }
+    work = WorkOf(*version, *job);
+    ++_status.running;
+    JobScheduler::Instance()->RunStarted();
     if (concurrent) {
-      status.next_run = NextRun(status.schedule, job.oid, now);
-      Arm(state, timer);
+      _status.next_run = NextRun(_schedule, _job, now);
+      Arm();
     }
   }
-  RunBody(state, std::move(job), nullptr, concurrent ? 0 : timer);
+  Run(std::move(work), nullptr, concurrent ? 0 : timer);
   SDB_PARK_ONCE_ON_FAILURE("pause_job_after_run");
 }
 
-void JobScheduler::Execute(duckdb::ClientContext& caller,
-                           catalog::JobCatalogEntry& job) {
-  auto definition = DefinitionOf(job);
-  const auto& state = job.State();
+void JobState::Execute(duckdb::ClientContext& caller,
+                       const catalog::Object& job) {
+  auto work = WorkOf(caller.View().VersionOf(_job), job);
   {
-    absl::MutexLock lock{&state->mutex};
-    if (state->status.running > 0 && !state->status.schedule.concurrent) {
+    absl::MutexLock lock{_mutex};
+    if (_status.running > 0 && !work.definition->schedule.concurrent) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_OBJECT_IN_USE),
-        ERR_MSG("Job ", duckdb::SQLQuotedIdentifier::ToString(definition.name),
+        ERR_MSG("Job ", duckdb::SQLQuotedIdentifier::ToString(work.run.name),
                 " is already running"));
     }
-    ++state->status.running;
-    _runs.Add();
+    ++_status.running;
+    JobScheduler::Instance()->RunStarted();
   }
-  auto error = RunBody(state, std::move(definition), caller, 0);
-  if (error.HasError()) {
+  if (const auto error = Run(std::move(work), &caller, 0); error.HasError()) {
     error.Throw();
   }
 }
 
-duckdb::ErrorData JobScheduler::RunBody(
-  std::shared_ptr<JobState> state, JobDefinition job,
-  duckdb::optional_ptr<duckdb::ClientContext> caller, uint64_t timer) {
-  JobRunRecord run{
-    .database_oid = job.database_oid,
-    .job_oid = job.oid,
-    .catalog = job.catalog,
-    .schema = job.schema->Name(),
-    .name = job.name,
-    .manual = static_cast<bool>(caller),
-    .start = duckdb::Timestamp::GetCurrentTimestamp(),
-    .finish = {},
-    .success = false,
-    .error = {},
-  };
-  std::shared_ptr<duckdb::ClientContext> context;
-  absl::Cleanup finish = [&] {
-    absl::MutexLock lock{&state->mutex};
-    std::erase(state->contexts, context);
-    auto& status = state->status;
-    if (state->timer != 0 && !status.schedule.concurrent) {
-      status.next_run = NextRun(status.schedule, job.oid, run.finish);
-    }
-    ++status.run_count;
-    status.failure_count += !run.success;
-    status.last_run = run;
-    --status.running;
-    if (timer != 0 && !state->dropped && state->timer == timer) {
-      Arm(state, timer);
-    }
-    _runs.Done();
-  };
-  auto error = RunQuery(*state, job, caller, context);
+duckdb::ErrorData JobState::Run(Work work, duckdb::ClientContext* caller,
+                                uint64_t timer) {
+  auto& run = work.run;
+  run.manual = static_cast<bool>(caller);
+  run.start = duckdb::Timestamp::GetCurrentTimestamp();
+  duckdb::ErrorData error;
+  try {
+    RunWork(work, caller);
+  } catch (const std::exception& ex) {
+    error = duckdb::ErrorData{ex};
+  }
   run.finish = duckdb::Timestamp::GetCurrentTimestamp();
   run.success = !error.HasError();
   if (!run.success) {
-    run.error = error.RawMessage();
+    run.error = irs::pg::ToSqlError(error).errmsg;
   }
-  _history.Add(run, HistorySize());
+  auto& scheduler = *JobScheduler::Instance();
+  scheduler.AddToHistory(run);
+  {
+    absl::MutexLock lock{_mutex};
+    if (_timer != 0 && !_schedule.concurrent) {
+      _status.next_run = NextRun(_schedule, _job, run.finish);
+    }
+    ++_status.run_count;
+    _status.failure_count += !run.success;
+    _status.last_run = std::move(run);
+    --_status.running;
+    if (timer != 0 && !_ended && _timer == timer) {
+      Arm();
+    }
+  }
+  scheduler.RunEnded();
   return error;
+}
+
+catalog::Login JobState::LoginOf(const Work& work) const {
+  const auto& definition = *work.definition;
+  const auto stored = catalog::Transactions::Get().Published();
+  if (!stored->Roles().Find(work.owner)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+                    ERR_MSG("role with OID ", work.owner, " does not exist"));
+  }
+  catalog::Login login{
+    .role = work.owner,
+    .database = _login,
+    .path = std::make_shared<const catalog::SearchPath>(
+      catalog::ParseSearchPath(definition.search_path)),
+  };
+  const auto& place = stored->Find(definition.place);
+  const bool in_database =
+    place && place->header.kind == catalog::Kind::Database;
+  if (catalog::IsSession(_job)) {
+    login.objects = _session.lock();
+    if (!login.objects) {
+      ThrowInterrupted();
+    }
+    if (in_database && definition.place != _login) {
+      RequireConnect(stored, *stored->Roles().Find(work.owner, _login), *place);
+    }
+  } else {
+    const auto& database =
+      in_database ? place : stored->Find(work.run.place_oid);
+    if (!database) {
+      ThrowInterrupted();
+    }
+    login.database = database->header.oid;
+    RequireConnect(stored, *stored->Roles().Find(work.owner, login.database),
+                   *database);
+  }
+  return login;
+}
+
+void JobState::RunWork(const Work& work, duckdb::ClientContext* caller) {
+  uint32_t depth = 1;
+  if (caller) {
+    depth += ConnectionContext::Get(*caller).job_depth;
+    const auto max_depth =
+      duckdb::Settings::Get<"sdb_job_max_depth", uint32_t>(*caller);
+    if (depth > max_depth) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_STATEMENT_TOO_COMPLEX),
+        ERR_MSG("Max job depth limit of ", max_depth,
+                " exceeded. Use \"SET sdb_job_max_depth TO x\" to increase the "
+                "maximum job depth."));
+    }
+  }
+  const auto& definition = *work.definition;
+  auto login = LoginOf(work);
+  const auto run = std::make_shared<network::CancelToken>();
+  {
+    absl::MutexLock lock{_mutex};
+    if (_ended) {
+      ThrowInterrupted();
+    }
+    _runs.push_back(run);
+  }
+  const absl::Cleanup leave = [&] {
+    absl::MutexLock lock{_mutex};
+    std::erase(_runs, run);
+  };
+  auto* registry = JobScheduler::Instance()->GetCancelRegistry();
+  const auto key = registry ? registry->Register(run) : 0;
+  const absl::Cleanup unregister = [&] {
+    if (key != 0) {
+      registry->Unregister(key);
+    }
+  };
+  login.process = network::ProcessOf(key);
+  const duckdb::Connection connection{SessionIdentity{
+    .login = login,
+    .cancel_registry = registry,
+    .work = absl::StrCat("job \"", work.run.name, "\""),
+  }};
+  auto& context = ConnectionContext::Get(*connection.context);
+  run->Enter(context);
+  const absl::Cleanup end = [&] { run->End(); };
+  std::optional<CallerScope> of_caller;
+  if (caller) {
+    of_caller.emplace(context, *caller);
+  }
+  const duckdb::TaskScheduler::InterruptScope interrupts{
+    context.GetSchedulerAccount()};
+  context.job_depth = depth;
+  context.ApplyLoginSettings();
+  if (work.index) {
+    context.WorkForServer();
+  }
+  context.Session().Use({
+    .place = definition.place != 0 ? definition.place : login.database,
+    .path = login.path,
+  });
+  duckdb::QueryParameters parameters;
+  parameters.caller_drives = true;
+  if (work.index) {
+    context
+      .Query(std::make_unique<duckdb::ReindexStatement>(*work.index, false),
+             parameters)
+      ->ThrowIfError();
+    return;
+  }
+  context.SetSetting(duckdb::IntegerDivisionSetting::Name,
+                     duckdb::Value::BOOLEAN(definition.integer_division));
+  duckdb::Parser parser{context};
+  parser.ParseQuery(std::get<std::string>(definition.work));
+  for (auto& statement : parser.statements) {
+    context.Query(std::move(statement), parameters)->ThrowIfError();
+    if (Ended()) {
+      return;
+    }
+    SDB_PARK_ONCE_ON_FAILURE("pause_job_after_statement");
+  }
+}
+
+JobScheduler::JobScheduler(irs::AsyncRuntime& runtime,
+                           network::CancelRegistry* cancel)
+  : _runtime{runtime}, _cancel{cancel} {
+  gInstance = this;
+  absl::Cleanup stop = [this] { Stop(); };
+  for (const auto& job : JobsIn(*catalog::Transactions::Get().Published())) {
+    job->Start();
+  }
+  SDB_IF_FAILURE("jobs_start_throws") {
+    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+  }
+  std::move(stop).Cancel();
+}
+
+JobScheduler::~JobScheduler() { Stop(); }
+
+void JobScheduler::Arm(std::shared_ptr<JobState> job, uint64_t timer,
+                       duckdb::timestamp_t at) {
+  const auto wait =
+    absl::ToChronoNanoseconds(absl::FromUnixMicros(at.value) - absl::Now());
+  _runs.Add();
+  _runtime.Delay(wait).Detach(_runtime.Background(),
+                              [this, job = std::move(job), timer] {
+                                if (!_runtime.IsStopping()) {
+                                  job->Fire(timer);
+                                }
+                                _runs.Done();
+                              });
+}
+
+void JobScheduler::AddToHistory(const JobRunRecord& run) {
+  _history.Add(run, HistorySize());
 }
 
 std::vector<JobRunRecord> JobScheduler::GetHistory() {
@@ -488,10 +591,34 @@ std::vector<JobRunRecord> JobScheduler::GetHistory() {
 
 void JobScheduler::Stop() noexcept {
   _runtime.RequestStop();
-  ForAllJobs([](catalog::JobCatalogEntry& job) { job.OnDrop(); });
+  for (const auto& job : JobsIn(*catalog::Transactions::Get().Published())) {
+    job->End();
+  }
   _runs.Done();
   _runs.Wait();
   gInstance = nullptr;
+}
+
+std::shared_ptr<catalog::Running> MakeJob(duckdb::ClientContext* context,
+                                          catalog::Oid job) {
+  if (!catalog::IsSession(job)) {
+    return std::make_shared<JobState>(job, 0,
+                                      std::weak_ptr<catalog::SessionObjects>{});
+  }
+  const auto& session = context->Session();
+  return std::make_shared<JobState>(job, session.LoggedIn().database,
+                                    session.Objects());
+}
+
+void EndJobs(const catalog::SessionObjects& session) noexcept {
+  const auto jobs =
+    JobsIn(*session.chain.Latest(catalog::Transactions::Get().SharedWalks()));
+  for (const auto& job : jobs) {
+    job->End();
+  }
+  for (const auto& job : jobs) {
+    job->AwaitRuns();
+  }
 }
 
 }  // namespace sdb

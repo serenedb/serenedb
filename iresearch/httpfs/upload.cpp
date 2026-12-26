@@ -27,6 +27,7 @@
 #include <cstring>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/storage_info.hpp>
 
@@ -665,7 +666,7 @@ bool Upload::InBackground() const {
   if (_config.parts_in_flight <= 1) {
     return false;
   }
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(_buffers.GetDatabase());
+  auto& scheduler = Runtime::Get().Scheduler();
   return scheduler.HasWorkers() && scheduler.NumberOfAsyncThreads() != 0;
 }
 
@@ -679,8 +680,7 @@ void Upload::Schedule(Part part) {
     } else {
       if (!_executor) {
         _executor = std::make_unique<duckdb::TaskExecutor>(
-          duckdb::TaskScheduler::GetScheduler(_buffers.GetDatabase()),
-          duckdb::TaskScheduler::CurrentAccount(),
+          Runtime::Get().Scheduler(), duckdb::TaskScheduler::CurrentAccount(),
           duckdb::TaskSchedulerType::ASYNC);
       }
       executor = _executor.get();

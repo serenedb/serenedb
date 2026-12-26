@@ -69,7 +69,7 @@ public:
 	}
 	// this looks dirty - but this is the default behavior of raw pointers
 	T *get_mutable() const { // NOLINT: mimic std casing
-		return ptr.get();
+		return ptr.get_mutable();
 	}
 
 	optionally_owned_ptr<T> &operator=(T &ref) {

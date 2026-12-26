@@ -98,8 +98,8 @@ class GeoParquetFileMetadata {
 public:
 	explicit GeoParquetFileMetadata(GeoParquetVersion geo_parquet_version) : version(geo_parquet_version) {
 	}
-	void AddGeoParquetStats(ClientContext &context, const std::string &column_name, const LogicalType &type,
-	                        const GeometryStatsData &stats, GeoParquetVersion version);
+	void AddGeoParquetStats(const std::string &column_name, const LogicalType &type, const GeometryStatsData &stats,
+	                        GeoParquetVersion version);
 	bool MetadataEntry(ParquetWriter &parquet_writer, duckdb_parquet::KeyValue &kv);
 
 	// Try to read GeoParquet metadata. Returns nullptr if not found, invalid or the required spatial extension is not

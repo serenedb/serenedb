@@ -851,7 +851,7 @@ TEST_P(SortedIndexTestCase, sorted_flush_of_every_column_kind) {
     {{.column = kTypedColumn, .order = duckdb::OrderType::DESCENDING},
      {.column = kTypedColumn + 5,
       .null_order = duckdb::OrderByNullType::NULLS_FIRST}}};
-  duckdb::Connection connection{irs::Runtime::Get().Db()};
+  duckdb::Connection connection;
   auto result = connection.Query(
     "SELECT (hash(i) % 97)::BIGINT AS k, "
     "CASE WHEN i % 7 = 0 THEN NULL ELSE MAP {'a': i % 5, 'b': i % 3} END AS m, "

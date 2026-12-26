@@ -49,12 +49,10 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <iresearch/common/file_system.hpp>
 #include <iresearch/common/serializer/write_stream.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/count/make.hpp>
 #include <iresearch/search/detail/phrase_slop_matcher.hpp>
 #include <iresearch/search/docs/make.hpp>
@@ -386,10 +384,7 @@ Corpus BuildIndex() {
   std::filesystem::remove_all(tmp_root);
   std::filesystem::create_directories(tmp_root);
 
-  auto* db = &::irs::Runtime::Get().Db();
-  auto& fs = duckdb::FileSystem::GetFileSystem(*db);
-  const auto root = tmp_root.string();
-  tests::IndexDir dir{*db, fs, root};
+  tests::IndexDir dir{tmp_root.string()};
 
   tests::IndexOptions writer_opts;
 
@@ -433,10 +428,7 @@ Corpus BuildSyntheticIndex() {
   std::filesystem::remove_all(tmp_root);
   std::filesystem::create_directories(tmp_root);
 
-  auto* db = &::irs::Runtime::Get().Db();
-  auto& fs = duckdb::FileSystem::GetFileSystem(*db);
-  const auto root = tmp_root.string();
-  tests::IndexDir dir{*db, fs, root};
+  tests::IndexDir dir{tmp_root.string()};
 
   tests::IndexOptions writer_opts;
 
@@ -484,10 +476,7 @@ Corpus BuildDense3Index() {
   std::filesystem::remove_all(tmp_root);
   std::filesystem::create_directories(tmp_root);
 
-  auto* db = &::irs::Runtime::Get().Db();
-  auto& fs = duckdb::FileSystem::GetFileSystem(*db);
-  const auto root = tmp_root.string();
-  tests::IndexDir dir{*db, fs, root};
+  tests::IndexDir dir{tmp_root.string()};
 
   tests::IndexOptions writer_opts;
 
@@ -528,10 +517,7 @@ Corpus BuildAllSameIndex() {
   std::filesystem::remove_all(tmp_root);
   std::filesystem::create_directories(tmp_root);
 
-  auto* db = &::irs::Runtime::Get().Db();
-  auto& fs = duckdb::FileSystem::GetFileSystem(*db);
-  const auto root = tmp_root.string();
-  tests::IndexDir dir{*db, fs, root};
+  tests::IndexDir dir{tmp_root.string()};
 
   tests::IndexOptions writer_opts;
 
@@ -576,10 +562,7 @@ Corpus BuildFarApartIndex() {
   std::filesystem::remove_all(tmp_root);
   std::filesystem::create_directories(tmp_root);
 
-  auto* db = &::irs::Runtime::Get().Db();
-  auto& fs = duckdb::FileSystem::GetFileSystem(*db);
-  const auto root = tmp_root.string();
-  tests::IndexDir dir{*db, fs, root};
+  tests::IndexDir dir{tmp_root.string()};
 
   tests::IndexOptions writer_opts;
 

@@ -1,9 +1,8 @@
 control substitution on
 
-# MERGE INTO against a ClickHouse target. Each action is lowered to the
-# connector's own INSERT / UPDATE / DELETE operator (PlanMergeInto delegates to
-# PlanInsert/PlanUpdate/PlanDelete), so UPDATE and DELETE key off the integer
-# PRIMARY KEY that serves as the ClickHouse row identifier. The per-row UPDATE
+# MERGE INTO against a ClickHouse target. Each action is sent as INSERT, UPDATE
+# or DELETE, and UPDATE and DELETE key off the integer PRIMARY KEY that serves as
+# the ClickHouse row identifier. The per-row UPDATE
 # assignments become a `CASE pk WHEN ... THEN ...` expression, and mutations_sync
 # makes the changes visible to the following SELECT.
 

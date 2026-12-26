@@ -1,5 +1,5 @@
 #include "iresearch/execution/operator/helper/physical_set_variable.hpp"
-#include "iresearch/main/client_config.hpp"
+#include "iresearch/main/client_context.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
 
 namespace duckdb {
@@ -33,8 +33,7 @@ SinkResultType PhysicalSetVariable::Sink(ExecutionContext &context, DataChunk &c
 	if (chunk.size() != 1 || gstate.is_set) {
 		throw InvalidInputException("PhysicalSetVariable can only handle a single value");
 	}
-	auto &config = ClientConfig::GetConfig(context.client);
-	config.user_variables.insert_or_assign(name.AsView(), chunk.GetValue(0, 0));
+	context.client.config.user_variables.insert_or_assign(name.AsView(), chunk.GetValue(0, 0));
 	gstate.is_set = true;
 	return SinkResultType::NEED_MORE_INPUT;
 }

@@ -28,7 +28,7 @@
 #include <iterator>
 #include <span>
 
-#include "catalog/names.h"
+#include "catalog/names.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/comparison_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
@@ -226,10 +226,10 @@ void Take(ColumnWithClauses& result, ColumnClause clause, bool& explicit_null,
     clause);
 }
 
-ColumnWithClauses MakeColumn(
-  Identifier name, const std::optional<LogicalType>& type,
-  std::optional<GeneratedClause> generated,
-  std::optional<std::vector<ColumnClause>> clauses) {
+ColumnWithClauses MakeColumn(Identifier name,
+                             const std::optional<LogicalType>& type,
+                             std::optional<GeneratedClause> generated,
+                             std::optional<std::vector<ColumnClause>> clauses) {
   if (!type && !generated) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_SYNTAX_ERROR),
@@ -295,9 +295,9 @@ std::unique_ptr<CreateTableInfo> NewTable(
 void PEGTransformerFactory::CheckConflict(std::string_view conflict,
                                           const Identifier& table) {
   if (!conflict.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                    ERR_MSG(conflict, " of table \"",
-                            table.GetIdentifierName(), "\""));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG(conflict, " of table \"", table.GetIdentifierName(), "\""));
   }
 }
 
@@ -412,7 +412,8 @@ bool PEGTransformerFactory::TransformWithNoData(PEGTransformer&) {
 }
 
 TableClause PEGTransformerFactory::TransformCreateColumnList(
-  PEGTransformer& transformer, std::optional<std::vector<TableElement>> elements,
+  PEGTransformer& transformer,
+  std::optional<std::vector<TableElement>> elements,
   std::optional<PartitionAndSort> partition_and_sort,
   std::optional<ParsedOptions> options) {
   TableClause result{
@@ -466,8 +467,8 @@ ColumnWithClauses PEGTransformerFactory::TransformAddColumnEntry(
   auto names = StringsToIdentifiers(path);
   auto name = std::move(names.back());
   names.pop_back();
-  auto column = MakeColumn(std::move(name), type, std::move(generated),
-                           std::move(clauses));
+  auto column =
+    MakeColumn(std::move(name), type, std::move(generated), std::move(clauses));
   column.parent = std::move(names);
   return column;
 }
@@ -563,8 +564,8 @@ ColumnClause PEGTransformerFactory::TransformForeignKeyConstraint(
 ColumnClause PEGTransformerFactory::TransformColumnCollation(
   PEGTransformer&, const std::vector<std::string>& name) {
   const bool in_pg_catalog = name.size() == 2 && name[0] == "pg_catalog";
-  return CollationClause{.name = in_pg_catalog ? name[1]
-                                               : absl::StrJoin(name, ".")};
+  return CollationClause{.name =
+                           in_pg_catalog ? name[1] : absl::StrJoin(name, ".")};
 }
 
 ColumnClause PEGTransformerFactory::TransformColumnCompression(
@@ -685,8 +686,8 @@ PartitionAndSort PEGTransformerFactory::TransformPartitionOptSortedOptions(
 PartitionAndSort PEGTransformerFactory::TransformSortedOptPartitionOptions(
   PEGTransformer&, std::vector<ParsedSortKey> sort,
   std::optional<std::vector<SharedExpression>> partition) {
-  return {.partition = partition ? std::move(*partition)
-                                 : std::vector<SharedExpression>{},
+  return {.partition =
+            partition ? std::move(*partition) : std::vector<SharedExpression>{},
           .sort = std::move(sort)};
 }
 

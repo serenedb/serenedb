@@ -3,7 +3,10 @@ add_library_unity(
   OBJECT
   variant_column_shredding.cpp
   variant_shredding.cpp
-  variant_unshredding.cpp)
+  variant_unshredding.cpp
+)
 set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_function_variant>
-    PARENT_SCOPE)
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_function_variant>
+    PARENT_SCOPE
+)

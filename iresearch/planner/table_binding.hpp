@@ -166,7 +166,6 @@ struct Binding {
   bool row_is_value = false;
   bool row_follows = false;
   uint32_t node = 0;
-  uint32_t from_item = 0;
   TableIndex index;
   QualifiedName alias;
   QualifiedName function;

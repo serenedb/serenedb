@@ -92,6 +92,11 @@ struct NearestTable {
   Binding* only = nullptr;
 };
 
+struct OutputItem {
+  Binding* table = nullptr;
+  UsingColumnSet* merged = nullptr;
+};
+
 class BindContext {
  public:
   explicit BindContext(Binder& binder) : binder(binder) {}
@@ -122,6 +127,7 @@ class BindContext {
   const std::vector<std::unique_ptr<Binding>>& GetBindingsList() const {
     return bindings_list;
   }
+  const std::vector<OutputItem>& Output() const noexcept { return output; }
   std::vector<QualifiedName> GetBindingAliases() const;
   void GetTypesAndNames(std::vector<Identifier>& result_names,
                         std::vector<LogicalType>& result_types) const;
@@ -167,8 +173,6 @@ class BindContext {
   ErrorData NotFound(const QualifiedNameView& table,
                      const Identifier& column) const;
 
-  void BeginFromItem() { from_item_counter++; }
-
   void SetPlan(LogicalOperator& plan) { plans.assign(1, &plan); }
   std::unique_ptr<ParsedExpression> PresenceOf(const Binding& table,
                                                ExpressionBinder* reader);
@@ -194,7 +198,7 @@ class BindContext {
 
   Binder& binder;
   std::vector<std::unique_ptr<Binding>> bindings_list;
-  idx_t from_item_counter = 0;
+  std::vector<OutputItem> output;
   InsertionOrderPreservingMap<reference_set_t<UsingColumnSet>, Identifier>
     using_columns;
   std::vector<std::unique_ptr<CTEBinding>> cte_bindings;

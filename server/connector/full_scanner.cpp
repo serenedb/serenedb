@@ -77,9 +77,13 @@ FullScanner::FullScanner(
            irs::HoldsStatistics(*column, type, segment.Docs());
   };
   if (scope && !scope->answers.empty() &&
-      absl::c_all_of(scope->keys, [&](const auto& key) {
-        return holds_statistics(segment.Column(key.field), key.type);
-      })) {
+      absl::c_all_of(scope->keys,
+                     [&](const auto& key) {
+                       return holds_statistics(segment.Column(key.field),
+                                               key.type);
+                     }) &&
+      (segment.Docs() > STANDARD_VECTOR_SIZE ||
+       irs::HoldsOneGroup(segment, *scope))) {
     _keys.emplace(segment, *scope, *_ctx, *context, counts);
     _summaries.reserve(projections.size());
   }

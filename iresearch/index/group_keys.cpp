@@ -45,22 +45,13 @@ bool OneValue(const duckdb::BaseStatistics& stats) {
   return duckdb::StatisticsPropagator::TryInferConstantBounds(stats, value);
 }
 
-bool BoundsDiffer(const duckdb::BaseStatistics& stats) {
-  using duckdb::NumericStats;
-  using duckdb::StringStats;
-  switch (stats.GetStatsType()) {
-    case duckdb::StatisticsType::NUMERIC_STATS:
-      return NumericStats::HasMinMax(stats) &&
-             NumericStats::Min(stats) != NumericStats::Max(stats);
-    case duckdb::StatisticsType::STRING_STATS:
-      return StringStats::HasMinMax(stats) &&
-             StringStats::Min(stats) != StringStats::Max(stats);
-    default:
-      return false;
-  }
-}
-
 }  // namespace
+
+bool HoldsOneGroup(const SegmentView& segment, const SummaryScope& scope) {
+  return absl::c_all_of(scope.keys, [&](const auto& key) {
+    return OneValue(segment.Column(key.field)->MergedStatistics());
+  });
+}
 
 struct GroupKeys::KeyScan {
   std::vector<ColumnReader::ScanState> scans;
@@ -86,40 +77,60 @@ GroupKeys::GroupKeys(const SegmentView& segment, const SummaryScope& scope,
 
 GroupKeys::~GroupKeys() = default;
 
+GroupKeys::Values GroupKeys::ValuesOf(const duckdb::BaseStatistics& stats) {
+  using duckdb::NumericStats;
+  using duckdb::StringStats;
+  if (OneValue(stats)) {
+    return Values::One;
+  }
+  bool several = false;
+  if (stats.GetStatsType() == duckdb::StatisticsType::NUMERIC_STATS) {
+    several =
+      NumericStats::HasMinMax(stats) && !NumericStats::IsConstant(stats);
+  } else if (stats.GetStatsType() == duckdb::StatisticsType::STRING_STATS) {
+    several = StringStats::HasMinMax(stats) &&
+              StringStats::Min(stats) != StringStats::Max(stats);
+  }
+  return several ? Values::Several : Values::Unknown;
+}
+
 GroupKeys::Proof GroupKeys::OneGroup(uint64_t begin, uint64_t end) {
   uint64_t first = 0;
   _proof_end = std::numeric_limits<uint64_t>::max();
+  bool one_value = true;
+  bool changes = false;
   for (size_t i = 0; i != _columns.size(); ++i) {
-    auto& block = _blocks[i];
-    block = _columns[i]->Locate(begin, block);
-    first = std::max(first, block.begin);
-    _proof_end = std::min(_proof_end, block.end);
+    auto& [window, values] = _blocks[i];
+    if (begin < window.begin || begin >= window.end) {
+      window = _columns[i]->Locate(begin, window);
+      values = ValuesOf(_columns[i]->DataBlocks()[window.block].statistics);
+    }
+    first = std::max(first, window.begin);
+    _proof_end = std::min(_proof_end, window.end);
+    one_value &= values == Values::One;
+    changes |=
+      values == Values::Several && begin <= window.begin && window.end <= end;
+  }
+  const bool within = end <= _proof_end;
+  if (one_value && within) {
+    return Proof::Statistics;
+  }
+  const bool one_vector =
+    std::max(end, _proof_end) - first <= STANDARD_VECTOR_SIZE;
+  if (one_vector || (changes && _scope.expressions.empty())) {
+    return Proof::None;
   }
   auto proof = Proof::None;
-  if (_proof_end < end) {
-    proof = Prove(begin, end);
-  } else {
+  if (within) {
     const auto [known, added] = _proofs.try_emplace(first);
     if (added) {
       known->second = Prove(begin, end);
     }
     proof = known->second;
+  } else {
+    proof = Prove(begin, end);
   }
-  return proof == Proof::Rows && _proof_end <= end && ChangesInside(begin, end)
-           ? Proof::None
-           : proof;
-}
-
-bool GroupKeys::ChangesInside(uint64_t begin, uint64_t end) const {
-  return absl::c_any_of(_columns, [&](const auto* column) {
-    const CoveringBlocks blocks{column, begin, end};
-    auto block = blocks.first.block;
-    return absl::c_any_of(blocks.Blocks(), [&](const auto& meta) {
-      const auto first = column->DataBlockFirstRow(block);
-      return first >= begin && column->DataBlockFirstRow(++block) <= end &&
-             BoundsDiffer(meta.statistics);
-    });
-  });
+  return proof == Proof::Rows && changes ? Proof::None : proof;
 }
 
 GroupKeys::Proof GroupKeys::Prove(uint64_t begin, uint64_t end) const {
@@ -245,7 +256,8 @@ void GroupKeys::ReadKeys(uint64_t end) {
   auto& [scans, keys, last] = *_scan;
   auto limit = std::numeric_limits<uint64_t>::max();
   for (size_t i = 0; i != _columns.size(); ++i) {
-    limit = std::min(limit, _columns[i]->Locate(end - 1, _blocks[i]).end);
+    limit =
+      std::min(limit, _columns[i]->Locate(end - 1, _blocks[i].window).end);
   }
   const auto count = std::min<uint64_t>(STANDARD_VECTOR_SIZE, limit - _read);
   keys.Reset();

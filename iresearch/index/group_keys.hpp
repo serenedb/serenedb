@@ -40,6 +40,8 @@ struct SummaryCounts {
   std::atomic_uint64_t keys = 0;
 };
 
+bool HoldsOneGroup(const SegmentView& segment, const SummaryScope& scope);
+
 class GroupKeys {
  public:
   enum class Proof : uint8_t {
@@ -63,6 +65,16 @@ class GroupKeys {
  private:
   static constexpr size_t kKnownWindows = 32;
 
+  enum class Values : uint8_t {
+    Unknown,
+    One,
+    Several,
+  };
+
+  struct KeyBlock {
+    BlockWindow window;
+    Values values = Values::Unknown;
+  };
   struct KeyScan;
   struct Run {
     uint64_t end = 0;
@@ -78,8 +90,8 @@ class GroupKeys {
     std::array<uint64_t, kWords> starts{};
   };
 
+  static Values ValuesOf(const duckdb::BaseStatistics& stats);
   Proof Prove(uint64_t begin, uint64_t end) const;
-  bool ChangesInside(uint64_t begin, uint64_t end) const;
   Run Look(uint64_t begin, uint64_t end);
   void ReadKeys(uint64_t end);
 
@@ -88,7 +100,7 @@ class GroupKeys {
   duckdb::ClientContext& _context;
   SummaryCounts* const _counts;
   std::vector<const ColumnReader*> _columns;
-  std::vector<BlockWindow> _blocks;
+  std::vector<KeyBlock> _blocks;
   uint64_t _row_bytes = 0;
   bool _comparable = true;
   uint64_t _proof_end = 0;

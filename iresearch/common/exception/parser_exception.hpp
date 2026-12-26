@@ -14,7 +14,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/query_location.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -23,7 +23,7 @@ class ParserException : public Exception {
   explicit ParserException(std::string_view msg);
 
   explicit ParserException(
-    const irs::containers::NodeHashMap<std::string, std::string>& extra_info,
+    const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
     std::string_view msg);
 
   template<typename... ARGS>

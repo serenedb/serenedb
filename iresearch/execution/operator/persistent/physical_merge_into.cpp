@@ -104,10 +104,10 @@ class MergeActionGlobalSourceState : public GlobalSourceState {
     exchange->UnregisterConsumer(consumer_idx);
   }
 
+  std::atomic<bool> unregistered{false};
   std::shared_ptr<PipelineBroadcastExchange> exchange;
   idx_t consumer_idx;
   idx_t max_threads;
-  std::atomic<bool> unregistered{false};
   //! The exchange total grows while the producer outruns its estimate - keeps
   //! the scan progress monotonic
   MonotonicProgress scan_progress;
@@ -184,11 +184,11 @@ PhysicalMergeInto::PhysicalMergeInto(
   : PhysicalOperator(physical_plan, PhysicalOperatorType::MERGE_INTO,
                      std::move(types), 1),
     table(table),
-    row_id_index(row_id_index),
-    source_marker(source_marker),
     parallel(parallel_p),
     return_chunk(return_chunk_p),
-    serialize_actions(serialize_actions_p) {
+    serialize_actions(serialize_actions_p),
+    row_id_index(row_id_index),
+    source_marker(source_marker) {
   children.push_back(child);
 
   std::map<MergeActionCondition, MergeActionRange> ranges;

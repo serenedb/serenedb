@@ -986,8 +986,8 @@ struct TmToChar {
   int32_t tm_year = 0;
   int32_t tm_wday = 0;
   int32_t tm_yday = 0;
-  int64_t tm_gmtoff = 0;
   int32_t fsec = 0;
+  int64_t tm_gmtoff = 0;
   std::string_view tzn;
 };
 
@@ -1328,7 +1328,6 @@ enum class Clock : uint8_t {
 };
 
 struct TmFromChar {
-  DateMode mode = DateMode::kNone;
   int32_t hh = 0;
   int32_t pm = 0;
   int32_t mi = 0;
@@ -1348,11 +1347,12 @@ struct TmFromChar {
   int32_t us = 0;
   int32_t yysz = 0;
   Clock clock = Clock::k24Hour;
+  bool has_tz = false;
+  DateMode mode = DateMode::kNone;
   int32_t tzsign = 0;
   int32_t tzh = 0;
   int32_t tzm = 0;
   int32_t ff = 0;
-  bool has_tz = false;
 };
 
 bool IsNextSeparator(std::span<const DchNode> nodes, size_t index) {
@@ -2097,8 +2097,8 @@ ParsedDateTime DoToTimestamp(std::span<const DchNode> nodes, const char* text) {
 
 struct DecimalNumber {
   bool negative = false;
-  std::string digits;
   int32_t scale = 0;
+  std::string digits;
 };
 
 void StripLeadingZeros(DecimalNumber& number) {
@@ -2781,14 +2781,13 @@ class NumProcessor {
   }
 
   NumDesc& _num;
-  bool _is_to_char;
   int32_t _sign = 0;
+  bool _is_to_char;
   bool _sign_wrote = false;
-  int32_t _num_count = 0;
   bool _num_in = false;
+  bool _read_dec = false;
   int32_t _num_curr = 0;
   int32_t _out_pre_spaces = 0;
-  bool _read_dec = false;
   int32_t _read_post = 0;
   int32_t _read_pre = 0;
   char* _number;
@@ -2797,6 +2796,7 @@ class NumProcessor {
   char* _inout_p;
   const char* _last_relevant = nullptr;
   int32_t _input_length;
+  int32_t _num_count = 0;
 };
 
 struct NumberText {

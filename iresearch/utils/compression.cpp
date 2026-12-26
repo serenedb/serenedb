@@ -150,8 +150,8 @@ class StripReader {
 
   bytes_view _in;
   uint32_t _width;
-  size_t _at = 0;
   uint32_t _used = kStripBlock;
+  size_t _at = 0;
   std::array<uint32_t, kStripBlock> _values{};
 };
 
@@ -403,8 +403,8 @@ Plan PlanFrames(Method method, uint32_t frame_bytes,
   });
   plan.frames = {
     .codec = method.codec,
-    .raw_bytes = raw_bytes,
     .frame_bytes = frame_bytes,
+    .raw_bytes = raw_bytes,
   };
   plan.frames.sizes.resize(plan.raws.size());
   if (!full) {

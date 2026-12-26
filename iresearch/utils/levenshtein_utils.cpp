@@ -288,9 +288,9 @@ ParametricDescription::ParametricDescription(
   : _transitions(std::move(transitions)),
     _distance(std::move(distance)),
     _chi_size(ChiSize(max_distance)),
-    _chi_max(ChiMax(_chi_size)),  // can't be 0
-    _num_states(_transitions.size() / _chi_max),
-    _max_distance(max_distance) {
+    _max_distance(max_distance),  // can't be 0
+    _chi_max(ChiMax(_chi_size)),
+    _num_states(_transitions.size() / _chi_max) {
   SDB_ASSERT(0 == (_transitions.size() % _chi_max));
   SDB_ASSERT(0 == (_distance.size() % _chi_size));
 }

@@ -24,6 +24,8 @@
 #include "iresearch/iceberg/core/metadata/schema/iceberg_table_schema.hpp"
 #include "iresearch/iceberg/planning/snapshot/iceberg_snapshot_scan_info.hpp"
 #include "iresearch/parallel/thread_context.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -91,7 +93,7 @@ struct IcebergDataFile {
   static std::map<idx_t, LogicalType> GetFieldIdToTypeMapping(
     const IcebergSnapshotScanInfo& snapshot_info,
     const IcebergTableMetadata& metadata,
-    const irs::containers::NodeHashSet<int32_t>& partition_spec_ids);
+    const irs::containers::FlatHashSet<int32_t>& partition_spec_ids);
   static LogicalType PartitionStructType(
     const std::map<idx_t, LogicalType>& partition_field_id_to_type);
   static LogicalType GetType(const IcebergTableMetadata& metadata,
@@ -124,13 +126,13 @@ struct IcebergDataFile {
   int64_t record_count;
 
   int64_t file_size_in_bytes;
-  irs::containers::NodeHashMap<int32_t, int64_t> column_sizes;
-  irs::containers::NodeHashMap<int32_t, int64_t> value_counts;
-  irs::containers::NodeHashMap<int32_t, int64_t> null_value_counts;
-  irs::containers::NodeHashMap<int32_t, int64_t> nan_value_counts;
+  irs::containers::FlatHashMap<int32_t, int64_t> column_sizes;
+  irs::containers::FlatHashMap<int32_t, int64_t> value_counts;
+  irs::containers::FlatHashMap<int32_t, int64_t> null_value_counts;
+  irs::containers::FlatHashMap<int32_t, int64_t> nan_value_counts;
   //! source_id -> blob
-  irs::containers::NodeHashMap<int32_t, Value> lower_bounds;
-  irs::containers::NodeHashMap<int32_t, Value> upper_bounds;
+  irs::containers::FlatHashMap<int32_t, Value> lower_bounds;
+  irs::containers::FlatHashMap<int32_t, Value> upper_bounds;
   std::vector<int32_t> equality_ids;
   std::vector<int64_t> split_offsets;
 
@@ -180,7 +182,7 @@ using partitioned_manifest_entry_map_t =
 
 //! A file's partition values looked up by partition field id.
 using partition_value_map_t =
-  irs::containers::NodeHashMap<uint64_t, std::reference_wrapper<const Value>>;
+  irs::containers::FlatHashMap<uint64_t, std::reference_wrapper<const Value>>;
 
 struct IcebergManifestListEntry;
 

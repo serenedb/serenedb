@@ -281,6 +281,7 @@ class ColumnWriter final {
   duckdb::CompressionType _method = duckdb::CompressionType::COMPRESSION_AUTO;
   duckdb::CompressionType _global_method =
     duckdb::CompressionType::COMPRESSION_AUTO;
+  bool _deferred = false;
   codecs::CodecSet _disabled;
   std::vector<WriteChunk> _staged;
   std::vector<duckdb::VectorCache> _staged_caches;
@@ -294,7 +295,6 @@ class ColumnWriter final {
   uint64_t _shared_from = 0;
   uint64_t _shared_to = 0;
   StagingBudget _budget;
-  bool _deferred = false;
   duckdb::Vector _distinct_hashes{duckdb::LogicalType::HASH, nullptr};
   int64_t _variant_min_shred_size = -1;
   duckdb::LogicalType _force_variant_shredding;

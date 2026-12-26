@@ -153,10 +153,10 @@ class NormColumnWriter final {
   duckdb::WriteStream* _out = nullptr;
   Open _open;
   uint32_t _row_group_size;
+  bool _open_region = false;
   NormColumnMeta _meta;
   std::vector<uint32_t> _values;
   NormRegionMeta _region;
-  bool _open_region = false;
   std::vector<uint32_t> _bases;
   std::vector<uint32_t> _direct;
   std::vector<uint32_t> _overflow_rows;

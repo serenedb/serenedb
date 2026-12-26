@@ -422,8 +422,15 @@ class Creation final {
     return seen;
   }
 
+  void RequireValue(const Expression& literal) {
+    ExpressionExecutor::EvaluateScalar(
+      binder->context, *BoundCastExpression::AddCastToType(
+                         *binder, literal.Copy(), in.target.Base()));
+  }
+
   std::unique_ptr<Expression> Bind(ExpressionBinder& expression,
                                    std::unique_ptr<ParsedExpression>& tree) {
+    const bool is_literal = IsLiteral(*tree);
     auto bound = expression.Bind(tree);
     if (in.target.id() == LogicalTypeId::ANY) {
       return bound;
@@ -438,6 +445,9 @@ class Creation final {
                 " but default expression is of type ",
                 sdb::catalog::TypeName(lookup, type)),
         ERR_HINT("You will need to rewrite or cast the expression."));
+    }
+    if (is_literal) {
+      RequireValue(*bound);
     }
     return BoundCastExpression::AddCastToType(*binder, std::move(bound),
                                               in.target);
@@ -462,9 +472,7 @@ class Creation final {
                 sdb::catalog::TypeName(lookup, type)));
     }
     if (IsLiteral(tree)) {
-      ExpressionExecutor::EvaluateScalar(
-        binder->context, *BoundCastExpression::AddCastToType(
-                           *binder, std::move(bound), in.target));
+      RequireValue(*bound);
     }
     return type;
   }

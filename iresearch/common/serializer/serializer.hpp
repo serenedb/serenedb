@@ -32,6 +32,9 @@
 
 namespace duckdb {
 
+//! Whether the reader knows a type by its oid
+using KnownType = absl::FunctionRef<bool(const LogicalType&)>;
+
 class Serializer {
  protected:
   bool serialize_enum_as_string = false;
@@ -41,6 +44,8 @@ class Serializer {
   virtual ~Serializer() = default;
 
   bool IsText() const noexcept { return serialize_enum_as_string; }
+
+  std::optional<KnownType> known_type;
 
   class List {
     friend Serializer;

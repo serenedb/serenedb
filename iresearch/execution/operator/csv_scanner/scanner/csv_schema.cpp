@@ -18,6 +18,7 @@
 #include <array>
 
 #include "iresearch/common/name_lookup.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -197,7 +198,7 @@ bool CSVSchema::SchemasMatch(std::string& error_message,
   D_ASSERT(sniffer_result.names.size() == sniffer_result.return_types.size());
   sniffer_result.names = SpellLike(StringsToIdentifiers(GetNames()),
                                    std::move(sniffer_result.names));
-  irs::containers::NodeHashMap<std::string, TypeIdxPair> current_schema;
+  irs::containers::FlatHashMap<std::string, TypeIdxPair> current_schema;
 
   for (idx_t i = 0; i < sniffer_result.names.size(); i++) {
     // Populate our little schema

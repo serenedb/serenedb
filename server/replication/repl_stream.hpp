@@ -134,14 +134,14 @@ class ReplStream {
 
   std::atomic<const PgOutputMessage*> _msg{nullptr};
   const PgOutputMessage* _end = nullptr;
-  bool _fresh = false;
-  std::atomic<bool> _eof{false};
-  std::atomic<bool> _aborted{false};
-  std::atomic<bool> _scan_waiting{false};
   duckdb::InterruptState _scan_waiter;
   yaclib::OneShotEvent _consumed;
   absl::Mutex _wake_mutex;
   bool _woken ABSL_GUARDED_BY(_wake_mutex) = false;
+  bool _fresh = false;
+  std::atomic<bool> _eof{false};
+  std::atomic<bool> _aborted{false};
+  std::atomic<bool> _scan_waiting{false};
 };
 
 }  // namespace sdb::replication

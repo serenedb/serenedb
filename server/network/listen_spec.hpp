@@ -53,12 +53,10 @@ struct ListenSpec {
   std::string url;
   const ListenProtocol* protocol = nullptr;
   ListenTransport transport = ListenTransport::Tcp;
-
-  asio_ns::ip::tcp::endpoint endpoint;
   bool v6_only = false;
-
-  std::string unix_path;
   bool unix_abstract = false;
+  asio_ns::ip::tcp::endpoint endpoint;
+  std::string unix_path;
   std::optional<uint32_t> unix_mode;
   std::string unix_group;
 

@@ -121,13 +121,13 @@ class IPCFileStreamReader final : public IPCStreamReader {
   void SetMessages(StreamMessages messages);
 
  private:
+  //! Pipes and character devices must keep the sequential read
+  bool positional = false;
+  bool remote = false;
   BufferedFileReader file_reader;
   AllocatedData message_header;
   std::shared_ptr<void> message_body;
   std::shared_ptr<MappedRowSource> rows;
-  //! Pipes and character devices must keep the sequential read
-  bool positional = false;
-  bool remote = false;
   //! Runs the reads of a remote file at the same time, none for a local one
   optional_ptr<TaskScheduler> scheduler;
   //! Fetches a remote stream ahead of the sequential reads, made on the first
@@ -145,28 +145,28 @@ class IPCFileStreamReader final : public IPCStreamReader {
   std::vector<ArrowIpcBlock> record_batch_blocks;
   std::vector<ArrowIpcBlock> dictionary_blocks;
   bool footer_read = false;
-  //! The footer, its size and the magic, for claim readers to take the schema
-  //! from
-  AllocatedData footer_window;
-  AllocatedData schema_window;
   //! Whether the end of the file was looked at, and whether it lacks the
   //! closing magic
   bool file_end_read = false;
   bool missing_footer = false;
+  //! Whether the blocks being read are the dictionary blocks of the footer
+  bool reading_dictionaries = false;
+  //! Counting reads headers only, so regular files seek past the bodies
+  bool skip_bodies = false;
+  //! Whether a column without dictionaries bounds a batch's length, so a count
+  //! reads no body
+  bool countable = false;
+  //! The footer, its size and the magic, for claim readers to take the schema
+  //! from
+  AllocatedData footer_window;
+  AllocatedData schema_window;
   //! The claimed blocks still to read, both null outside a block scan
   const ArrowIpcBlock* next_block = nullptr;
   const ArrowIpcBlock* end_block = nullptr;
   const idx_t* next_length = nullptr;
   std::vector<idx_t> record_batch_lengths;
-  //! Whether the blocks being read are the dictionary blocks of the footer
-  bool reading_dictionaries = false;
-  //! Counting reads headers only, so regular files seek past the bodies
-  bool skip_bodies = false;
   //! Stands in for skipped bodies, untouched and outside the memory limit
   AllocatedData unread_body;
-  //! Whether a column without dictionaries bounds a batch's length, so a count
-  //! reads no body
-  bool countable = false;
   idx_t count_column = 0;
 
   void EnsureInputStreamAligned();

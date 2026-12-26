@@ -32,7 +32,7 @@
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -41,7 +41,7 @@ using Filter = FilterPushdown::Filter;
 
 static std::unique_ptr<Expression> ReplaceColRefWithNull(
   std::unique_ptr<Expression> root_expr,
-  irs::containers::NodeHashSet<TableIndex>& right_bindings) {
+  irs::containers::FlatHashSet<TableIndex>& right_bindings) {
   ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
     root_expr, [&](BoundColumnRefExpression& bound_colref,
                    std::unique_ptr<Expression>& expr) {
@@ -58,7 +58,7 @@ static std::unique_ptr<Expression> ReplaceColRefWithNull(
 
 static bool FilterRemovesNull(
   ClientContext& context, ExpressionRewriter& rewriter, Expression* expr,
-  irs::containers::NodeHashSet<TableIndex>& right_bindings) {
+  irs::containers::FlatHashSet<TableIndex>& right_bindings) {
   // make a copy of the expression
   auto copy = expr->Copy();
   // replace all BoundColumnRef expressions from the RHS with NULL constants in
@@ -95,8 +95,8 @@ static bool FilterRemovesNull(
 
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownLeftJoin(
   std::unique_ptr<LogicalOperator> op,
-  irs::containers::NodeHashSet<TableIndex>& left_bindings,
-  irs::containers::NodeHashSet<TableIndex>& right_bindings) {
+  irs::containers::FlatHashSet<TableIndex>& left_bindings,
+  irs::containers::FlatHashSet<TableIndex>& right_bindings) {
   auto& join = downCast<LogicalJoin>(*op);
   FilterPushdown left_pushdown(optimizer, convert_mark_joins, projection_mode);
   FilterPushdown right_pushdown(optimizer, convert_mark_joins, projection_mode);

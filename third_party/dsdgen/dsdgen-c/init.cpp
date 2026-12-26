@@ -35,6 +35,8 @@
  */
 #include "init.h"
 
+#include <atomic>
+
 thread_local int InitConstants::init_rand_init = 0;
 thread_local int InitConstants::mk_address_init = 0;
 thread_local int InitConstants::setUpdateDateRange_init = 0;
@@ -79,8 +81,16 @@ thread_local int InitConstants::web_join_init = 0;
 thread_local int InitConstants::set_pricing_init = 0;
 thread_local int InitConstants::init_params_init = 0;
 thread_local int InitConstants::get_rowcount_init = 0;
+thread_local uint64_t InitConstants::state = 0;
+
+namespace {
+
+constinit std::atomic<uint64_t> resets = 0;
+
+} // namespace
 
 void InitConstants::Reset() {
+	state = ++resets;
 	init_rand_init = 0;
 	mk_address_init = 0;
 	setUpdateDateRange_init = 0;

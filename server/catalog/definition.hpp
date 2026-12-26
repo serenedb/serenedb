@@ -321,11 +321,11 @@ struct IndexKey {
 
 struct IncludedColumn {
   Oid column = 0;
-  StoredExpression expression;
   duckdb::CompressionType compression =
     duckdb::CompressionType::COMPRESSION_AUTO;
   uint8_t compression_level = 0;
   irs::DistinctStats distinct = irs::DistinctStats::None;
+  StoredExpression expression;
 };
 
 struct IndexDefinition : Definition {
@@ -359,9 +359,9 @@ struct SequenceDefinition : Definition {
 
 struct DomainCheck {
   Oid oid = 0;
+  bool validated = true;
   std::string name;
   StoredExpression expression;
-  bool validated = true;
 };
 
 struct Domain {
@@ -467,10 +467,10 @@ struct JobDefinition : Definition {
   JobSchedule schedule;
   std::variant<std::string, Oid> work;
   Oid place = 0;
-  std::string search_path;
   bool suspended = false;
   bool quoted = false;
   bool integer_division = false;
+  std::string search_path;
 };
 
 template<typename... D>

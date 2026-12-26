@@ -167,11 +167,11 @@ class ColFilterChain {
     // A row-gather column may end before the segment does: a row past its
     // end holds no value and fails the filter.
     bool row_gather = false;
+    duckdb::FilterPropagateResult verdict =
+      duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE;
     // Per-block zonemap verdict, computed once per block: windows ascend, so
     // the cache is re-filled exactly when the anchor leaves `checked`.
     irs::BlockWindow checked{};
-    duckdb::FilterPropagateResult verdict =
-      duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE;
     // Owned by the worker's ColFilterStateCache, reused across segments.
     duckdb::TableFilterState* state = nullptr;
     irs::ColumnReader::ScanState scan;

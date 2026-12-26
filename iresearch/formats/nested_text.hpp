@@ -68,9 +68,9 @@ ByteSet TextQuotingSpecials(TextQuoting quoting, char separator);
 
 struct TextQuotedFraming {
   TextQuoting quoting = TextQuoting::None;
+  char separator = ',';
   const TextEscaping* escaping = nullptr;
   std::string_view wrap;
-  char separator = ',';
   std::string_view null_text;
   const CsvQuoting* csv = nullptr;
 };

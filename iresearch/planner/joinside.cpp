@@ -16,6 +16,7 @@
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/expression/bound_subquery_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -80,8 +81,8 @@ JoinSide JoinSide::CombineJoinSide(JoinSide left, JoinSide right) {
 
 static JoinSide GetJoinSideInternal(
   TableIndex table_binding,
-  const irs::containers::NodeHashSet<TableIndex>& left_bindings,
-  const irs::containers::NodeHashSet<TableIndex>& right_bindings,
+  const irs::containers::FlatHashSet<TableIndex>& left_bindings,
+  const irs::containers::FlatHashSet<TableIndex>& right_bindings,
   bool current_scope_only) {
   if (left_bindings.find(table_binding) != left_bindings.end()) {
     D_ASSERT(right_bindings.find(table_binding) == right_bindings.end());
@@ -99,8 +100,8 @@ static JoinSide GetJoinSideInternal(
 
 static JoinSide GetJoinSideInternal(
   const Expression& expression,
-  const irs::containers::NodeHashSet<TableIndex>& left_bindings,
-  const irs::containers::NodeHashSet<TableIndex>& right_bindings,
+  const irs::containers::FlatHashSet<TableIndex>& left_bindings,
+  const irs::containers::FlatHashSet<TableIndex>& right_bindings,
   bool current_scope_only) {
   if (expression.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
     auto& colref = downCast<BoundColumnRefExpression>(expression);
@@ -145,30 +146,30 @@ static JoinSide GetJoinSideInternal(
 
 JoinSide JoinSide::GetJoinSide(
   TableIndex table_binding,
-  const irs::containers::NodeHashSet<TableIndex>& left_bindings,
-  const irs::containers::NodeHashSet<TableIndex>& right_bindings) {
+  const irs::containers::FlatHashSet<TableIndex>& left_bindings,
+  const irs::containers::FlatHashSet<TableIndex>& right_bindings) {
   return GetJoinSideInternal(table_binding, left_bindings, right_bindings,
                              false);
 }
 
 JoinSide JoinSide::GetJoinSide(
   const Expression& expression,
-  const irs::containers::NodeHashSet<TableIndex>& left_bindings,
-  const irs::containers::NodeHashSet<TableIndex>& right_bindings) {
+  const irs::containers::FlatHashSet<TableIndex>& left_bindings,
+  const irs::containers::FlatHashSet<TableIndex>& right_bindings) {
   return GetJoinSideInternal(expression, left_bindings, right_bindings, false);
 }
 
 JoinSide JoinSide::GetCurrentJoinSide(
   const Expression& expression,
-  const irs::containers::NodeHashSet<TableIndex>& left_bindings,
-  const irs::containers::NodeHashSet<TableIndex>& right_bindings) {
+  const irs::containers::FlatHashSet<TableIndex>& left_bindings,
+  const irs::containers::FlatHashSet<TableIndex>& right_bindings) {
   return GetJoinSideInternal(expression, left_bindings, right_bindings, true);
 }
 
 JoinSide JoinSide::GetJoinSide(
-  const irs::containers::NodeHashSet<TableIndex>& bindings,
-  const irs::containers::NodeHashSet<TableIndex>& left_bindings,
-  const irs::containers::NodeHashSet<TableIndex>& right_bindings) {
+  const irs::containers::FlatHashSet<TableIndex>& bindings,
+  const irs::containers::FlatHashSet<TableIndex>& left_bindings,
+  const irs::containers::FlatHashSet<TableIndex>& right_bindings) {
   JoinSide side = JoinSide::NONE;
   for (auto binding : bindings) {
     side = CombineJoinSide(side,

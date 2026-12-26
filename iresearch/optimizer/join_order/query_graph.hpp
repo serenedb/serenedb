@@ -21,8 +21,8 @@
 #include "iresearch/optimizer/join_order/join_relation_set.hpp"
 #include "iresearch/optimizer/join_order/relation_manager.hpp"
 #include "iresearch/planner/column_binding.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -49,7 +49,7 @@ class QueryGraphEdges {
   //! Contains a node with info about neighboring relations and child edge infos
   struct QueryEdge {
     std::vector<std::unique_ptr<NeighborInfo>> neighbors;
-    irs::containers::NodeHashMap<RelationIndex, std::unique_ptr<QueryEdge>>
+    irs::containers::FlatHashMap<RelationIndex, std::unique_ptr<QueryEdge>>
       children;
   };
 
@@ -63,7 +63,7 @@ class QueryGraphEdges {
   //! function will return the lowest entry in that set.
   const std::vector<RelationIndex> GetNeighbors(
     JoinRelationSet& node,
-    irs::containers::NodeHashSet<RelationIndex>& exclusion_set) const;
+    irs::containers::FlatHashSet<RelationIndex>& exclusion_set) const;
 
   //! Enumerate all neighbors of a given JoinRelationSet node
   void EnumerateNeighbors(

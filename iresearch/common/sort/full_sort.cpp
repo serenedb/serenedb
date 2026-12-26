@@ -31,6 +31,7 @@
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -105,6 +106,7 @@ class FullSortGlobalSinkState : public GlobalSinkState {
   void ExtendRunBack(FullSortRuns::iterator run, Value last);
   void FinishSort(InterruptState& interrupt);
 
+  std::atomic<bool> ordered;
   //! System and query state
   ClientContext& client;
   const FullSort& full_sort;
@@ -112,8 +114,6 @@ class FullSortGlobalSinkState : public GlobalSinkState {
 
   // OVER(...) (sorting)
   HashGroupPtr hash_group;
-
-  std::atomic<bool> ordered;
   std::atomic<const FullSort::Orders*> run_orders{nullptr};
   FullSortRuns runs;
   std::unique_ptr<ColumnDataCollection> collected;
@@ -129,9 +129,9 @@ class FullSortGlobalSinkState : public GlobalSinkState {
 
 FullSortGlobalSinkState::FullSortGlobalSinkState(ClientContext& client,
                                                  const FullSort& full_sort)
-  : client(client),
+  : ordered(full_sort.may_be_ordered),
+    client(client),
     full_sort(full_sort),
-    ordered(full_sort.may_be_ordered),
     count(0) {
   // Sort early into a dedicated hash group if we only sort.
   hash_group = std::make_unique<FullSortGroup>(client, *full_sort.sort);
@@ -923,7 +923,7 @@ FullSort::FullSort(ClientContext& client,
   // If a payload column is required, check whether there is one already
   if (require_payload) {
     // Watch out for duplicate sort keys!
-    irs::containers::NodeHashSet<column_t> sort_set(sort_ids.begin(),
+    irs::containers::FlatHashSet<column_t> sort_set(sort_ids.begin(),
                                                     sort_ids.end());
     force_payload = (sort_set.size() >= payload_types.size());
     if (force_payload) {

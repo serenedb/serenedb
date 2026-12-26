@@ -105,9 +105,9 @@ void AddTerm(irs::BooleanFilter& root, irs::Occur occur, irs::field_id field,
              const irs::Scorer* scorer = nullptr) {
   root.Add(
     irs::TermClause{.field = field,
+                    .boost = boost,
                     .scorer = scorer,
-                    .term = irs::bstring{irs::ViewCast<irs::byte_type>(term)},
-                    .boost = boost},
+                    .term = irs::bstring{irs::ViewCast<irs::byte_type>(term)}},
     occur);
 }
 

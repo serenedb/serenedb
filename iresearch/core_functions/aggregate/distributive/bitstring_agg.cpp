@@ -29,9 +29,9 @@ namespace {
 template<typename INPUT_TYPE>
 struct BitAggState {
   bool is_set;
-  string_t value;
   INPUT_TYPE min;
   INPUT_TYPE max;
+  string_t value;
 };
 
 struct BitstringAggBindData : public FunctionData {

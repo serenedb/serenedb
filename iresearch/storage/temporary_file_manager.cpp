@@ -23,7 +23,8 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/storage/block_copy_store.hpp"
 #include "iresearch/storage/buffer/temporary_file_information.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "zstd.h"
 
 namespace duckdb {
@@ -852,7 +853,7 @@ static idx_t NextInstanceId() {
 static bool ClaimDirectorySweep(const std::string& temp_directory) {
   struct SweptDirectories {
     absl::Mutex lock;
-    irs::containers::NodeHashSet<std::string> directories;
+    irs::containers::FlatHashSet<std::string> directories;
   };
   static auto& swept = *new SweptDirectories();
   absl::MutexLock guard(swept.lock);
@@ -973,7 +974,7 @@ void TemporaryDirectoryHandle::SweepAbandonedInstances() {
     auto name_prefix = TemporaryFileNamePrefix();
     // the instance an id belongs to never affects the verdict, only the process
     // it ran in does
-    irs::containers::NodeHashMap<int64_t, std::vector<std::string>> by_pid;
+    irs::containers::FlatHashMap<int64_t, std::vector<std::string>> by_pid;
     fs.ListFiles(temp_directory, [&](const std::string& name, bool is_dir) {
       TemporaryFileOwner found;
       if (!is_dir && TryParseTemporaryFileOwner(name_prefix, name, found)) {

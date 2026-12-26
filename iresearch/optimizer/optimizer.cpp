@@ -79,6 +79,7 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_secure_view.hpp"
 #include "iresearch/spatial/operators/spatial_join_optimizer.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -328,7 +329,7 @@ void Optimizer::RunBuiltInOptimizers() {
     FilterPushdown filter_pushdown(
       *this, true,
       FilterPushdown::ProjectionMode::REWRITE_COMPUTED_EXPRESSIONS);
-    irs::containers::NodeHashSet<TableIndex> top_bindings;
+    irs::containers::FlatHashSet<TableIndex> top_bindings;
     filter_pushdown.CheckMarkToSemi(*plan, top_bindings);
     plan = filter_pushdown.Rewrite(std::move(plan));
   });

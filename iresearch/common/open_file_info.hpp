@@ -16,11 +16,12 @@
 
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/types/value.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
 struct ExtendedOpenFileInfo {
-  irs::containers::NodeHashMap<std::string, Value> options;
+  irs::containers::FlatHashMap<std::string, Value> options;
   optional_idx file_size;
   std::optional<timestamp_t> last_modified;
   std::optional<std::string> etag;

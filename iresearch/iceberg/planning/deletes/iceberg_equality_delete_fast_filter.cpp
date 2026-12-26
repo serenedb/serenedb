@@ -18,6 +18,7 @@
 
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 namespace {
@@ -107,7 +108,7 @@ IcebergEqualityDeleteFastFilter::BuildResult
 IcebergEqualityDeleteFastFilterCache::GetOrCreate(
   const std::vector<std::reference_wrapper<const IcebergEqualityDeleteFile>>&
     delete_files,
-  const irs::containers::NodeHashMap<int32_t, idx_t>& field_indexes,
+  const irs::containers::FlatHashMap<int32_t, idx_t>& field_indexes,
   const std::vector<LogicalType>& target_types,
   const std::set<int32_t>& local_field_ids, ClientContext& context,
   Allocator& allocator) {

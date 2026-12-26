@@ -65,7 +65,7 @@ uint64_t CopyPayload(std::string_view front) noexcept {
 class CopyRows {
  public:
   CopyRows(uint64_t rest, size_t rows) noexcept
-    : _skip{rest}, _row{rest != 0}, _rows{rows} {}
+    : _skip{rest}, _rows{rows}, _row{rest != 0} {}
 
   bool operator()(std::span<const char> got) noexcept {
     const char* const data = got.data();
@@ -119,11 +119,11 @@ class CopyRows {
 
  private:
   uint64_t _skip;
-  bool _row;
   size_t _rows;
   size_t _seen = 0;
   size_t _have = 0;
   char _head[kFrameHeader];
+  bool _row;
 };
 
 bool IsNumericHost(std::string_view host) {

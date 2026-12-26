@@ -29,7 +29,7 @@
 #include "iresearch/common/arrow/arrow_wrapper.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/formats/flatbuffer.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -107,6 +107,8 @@ struct ArrowIpcMessage {
 
   ArrowIpcMessageType type = ArrowIpcMessageType::NONE;
   int16_t version = 0;
+  ArrowIpcCodec codec = ArrowIpcCodec::NONE;
+  bool is_delta = false;
   int64_t body_length = 0;
   //! The Schema table of a SCHEMA message
   FlatBufferTable schema;
@@ -115,10 +117,8 @@ struct ArrowIpcMessage {
   FlatBufferVector nodes;
   FlatBufferVector buffers;
   FlatBufferVector variadic_counts;
-  ArrowIpcCodec codec = ArrowIpcCodec::NONE;
   //! Of a DICTIONARY_BATCH
   int64_t dictionary_id = 0;
-  bool is_delta = false;
 
   idx_t NodeCount() const { return nodes.Size(); }
   ArrowIpcFieldNode Node(idx_t i) const {
@@ -222,7 +222,7 @@ class ArrowIpcFieldTree {
 
   std::vector<ArrowIpcField> fields;
   std::vector<idx_t> roots;
-  irs::containers::NodeHashMap<int64_t, idx_t> dictionary_trees;
+  irs::containers::FlatHashMap<int64_t, idx_t> dictionary_trees;
 };
 
 //! Decodes the record batches and dictionaries of one schema into Arrow C

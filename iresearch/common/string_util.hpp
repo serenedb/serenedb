@@ -23,7 +23,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -196,7 +196,7 @@ class StringUtil {
   //! string value. NOTE: this method is not efficient NOTE: this method is used
   //! in Exception construction - as such it does NOT throw on invalid JSON,
   //! instead an empty map is returned
-  static irs::containers::NodeHashMap<std::string, std::string> ParseJSONMap(
+  static irs::containers::FlatHashMap<std::string, std::string> ParseJSONMap(
     std::string_view json, bool ignore_errors = false);
 
   //! JSON method that constructs a { string: value } JSON map
@@ -204,11 +204,11 @@ class StringUtil {
   //! NOTE: this method is not efficient
   static std::string ExceptionToJSONMap(
     ExceptionType type, std::string_view message,
-    const irs::containers::NodeHashMap<std::string, std::string>& map);
+    const irs::containers::FlatHashMap<std::string, std::string>& map);
 
   //! Transforms an unordered map to a JSON string
   static std::string ToJSONMap(
-    const irs::containers::NodeHashMap<std::string, std::string>& map);
+    const irs::containers::FlatHashMap<std::string, std::string>& map);
 
   static std::string ValidateJSON(const char* data, const idx_t& len);
 

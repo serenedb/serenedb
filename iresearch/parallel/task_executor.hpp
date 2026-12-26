@@ -176,12 +176,12 @@ class TaskExecutor {
   friend class TaskExecutorTask;
 
   TaskScheduler& scheduler;
-  const TaskSchedulerType type;
   TaskErrorManager error_manager;
   std::unique_ptr<ProducerToken> token;
   idx_t completed_tasks ABSL_GUARDED_BY(token->producer_lock) = 0;
   idx_t total_tasks ABSL_GUARDED_BY(token->producer_lock) = 0;
   std::atomic<bool> cancelled{false};
+  const TaskSchedulerType type;
   optional_ptr<ClientContext> context;
 };
 

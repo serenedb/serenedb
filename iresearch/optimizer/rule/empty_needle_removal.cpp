@@ -11,6 +11,8 @@
 
 #include "iresearch/optimizer/rule/empty_needle_removal.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/optimizer/expression_rewriter.hpp"
@@ -23,8 +25,9 @@
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
+namespace {
 
-static bool IsEmptyString(ClientContext& context, Expression& expr) {
+bool IsEmptyString(ClientContext& context, const Expression& expr) {
   if (!expr.IsFoldable()) {
     return false;
   }
@@ -34,86 +37,60 @@ static bool IsEmptyString(ClientContext& context, Expression& expr) {
          StringValue::Get(value).empty();
 }
 
-static std::unique_ptr<Expression> TryRemoveEmptyStringConcat(
-  ClientContext& context, BoundFunctionExpression& root) {
-  if (root.GetReturnType().id() != LogicalTypeId::VARCHAR) {
-    return nullptr;
-  }
-  auto& children = root.GetChildrenMutable();
-  std::vector<bool> empty(children.size());
-  idx_t empty_count = 0;
-  for (idx_t child_idx = 0; child_idx < children.size(); child_idx++) {
-    empty[child_idx] = IsEmptyString(context, *children[child_idx]);
-    empty_count += empty[child_idx];
-  }
-  if (empty_count == 0 || empty_count == children.size()) {
-    return nullptr;
-  }
-  std::vector<std::unique_ptr<Expression>> remaining;
-  for (idx_t child_idx = 0; child_idx < children.size(); child_idx++) {
-    if (!empty[child_idx]) {
-      remaining.push_back(std::move(children[child_idx]));
-    }
-  }
-  if (remaining.size() == 1) {
-    return Expression::PreserveReturnType(root.GetReturnType(),
-                                          std::move(remaining[0]));
-  }
-  FunctionBinder binder(context);
-  auto result = binder.BindScalarFunction(
-    root.Function().GetDefinition(), std::move(remaining), root.IsOperator());
-  if (result->GetReturnType() != root.GetReturnType()) {
-    return BoundCastExpression::AddCastToType(context, std::move(result),
-                                              root.GetReturnType());
-  }
-  return result;
-}
+}  // namespace
 
 std::unique_ptr<Expression> EmptyNeedleRemovalRule::Apply(
   ExpressionRewriter& rewriter, LogicalOperator& op,
   ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& root = downCast<BoundFunctionExpression>(bindings[0].get());
-  if (root.Function().GetName() == "||") {
-    if (!ConcatFlatteningRule::IsConcatOperator(root)) {
-      return nullptr;
-    }
-    return TryRemoveEmptyStringConcat(rewriter.context, root);
-  }
-  D_ASSERT(root.GetChildren().size() == 2);
-  auto& prefix_expr = bindings[2].get();
-
-  // the constant_expr is a scalar expression that we have to fold
-  if (!prefix_expr.IsFoldable()) {
+  Value needle;
+  if (!ExpressionExecutor::TryEvaluateFoldable(rewriter.context,
+                                               bindings[2].get(), needle)) {
     return nullptr;
   }
-  D_ASSERT(root.GetReturnType().id() == LogicalTypeId::BOOLEAN);
-
-  Value prefix_value;
-  if (!ExpressionExecutor::TryEvaluateFoldable(rewriter.context, prefix_expr,
-                                               prefix_value)) {
-    return nullptr;
-  }
-
-  if (prefix_value.IsNull()) {
+  if (needle.IsNull()) {
     return std::make_unique<BoundConstantExpression>(
       Value(LogicalType::BOOLEAN));
   }
-
-  D_ASSERT(prefix_value.type() == prefix_expr.GetReturnType());
-  if (prefix_value.type().InternalType() != PhysicalType::VARCHAR) {
+  if (!StringValue::Get(needle).empty()) {
     return nullptr;
   }
-  auto& needle_string = StringValue::Get(prefix_value);
-
   // PREFIX('xyz', '') is TRUE
   // PREFIX(NULL, '') is NULL
   // so rewrite PREFIX(x, '') to TRUE_OR_NULL(x)
-  if (needle_string.empty()) {
-    return ExpressionRewriter::ConstantOrNull(
-      rewriter.context, std::move(root.GetChildrenMutable()[0]),
-      Value::BOOLEAN(true));
+  return ExpressionRewriter::ConstantOrNull(
+    rewriter.context, std::move(root.GetChildrenMutable()[0]),
+    Value::BOOLEAN(true));
+}
+
+std::unique_ptr<Expression> EmptyConcatRemovalRule::Apply(
+  ExpressionRewriter& rewriter, LogicalOperator& op,
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
+  auto& root = downCast<BoundFunctionExpression>(bindings[0].get());
+  if (!ConcatFlatteningRule::IsConcatOperator(root)) {
+    return nullptr;
   }
-  return nullptr;
+  auto& operands = root.GetChildrenMutable();
+  const auto is_empty = [&](const std::unique_ptr<Expression>& operand) {
+    return IsEmptyString(rewriter.context, *operand);
+  };
+  const auto empty = static_cast<size_t>(absl::c_count_if(operands, is_empty));
+  if (empty == 0 || empty == operands.size()) {
+    return nullptr;
+  }
+  std::erase_if(operands, is_empty);
+  const auto& type = root.GetReturnType();
+  if (operands.size() == 1) {
+    return Expression::PreserveReturnType(type, std::move(operands[0]));
+  }
+  FunctionBinder binder(rewriter.context);
+  auto result = binder.BindScalarFunction(
+    root.Function().GetDefinition(), std::move(operands), root.IsOperator());
+  if (result->GetReturnType() != type) {
+    return BoundCastExpression::AddCastToType(rewriter.context,
+                                              std::move(result), type);
+  }
+  return result;
 }
 
 std::unique_ptr<Expression> NoopReplaceRemovalRule::Apply(
@@ -136,11 +113,7 @@ std::unique_ptr<Expression> NoopReplaceRemovalRule::Apply(
     return nullptr;
   }
   if (needle.IsNull() || replacement.IsNull() ||
-      needle.type().id() != LogicalTypeId::VARCHAR ||
-      replacement.type().id() != LogicalTypeId::VARCHAR) {
-    return nullptr;
-  }
-  if (StringValue::Get(needle) != StringValue::Get(replacement)) {
+      StringValue::Get(needle) != StringValue::Get(replacement)) {
     return nullptr;
   }
   return Expression::PreserveReturnType(

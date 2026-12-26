@@ -12,8 +12,8 @@
 #pragma once
 
 #include "iresearch/common/common.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -36,12 +36,12 @@ struct ReferenceEquality {
 
 template<typename T, typename TGT>
 using reference_map_t =
-  irs::containers::NodeHashMap<std::reference_wrapper<T>, TGT,
+  irs::containers::FlatHashMap<std::reference_wrapper<T>, TGT,
                                ReferenceHashFunction<T>, ReferenceEquality<T>>;
 
 template<typename T>
 using reference_set_t =
-  irs::containers::NodeHashSet<std::reference_wrapper<T>,
+  irs::containers::FlatHashSet<std::reference_wrapper<T>,
                                ReferenceHashFunction<T>, ReferenceEquality<T>>;
 
 }  // namespace duckdb

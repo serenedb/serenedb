@@ -30,7 +30,7 @@
 
 #include "iresearch/common/helper.hpp"
 #include "iresearch/icu/icu_helpers.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 namespace {
@@ -265,7 +265,7 @@ std::shared_ptr<const ZoneLUT> ZoneLUT::Get(const TimeZone& tz) {
   };
   static constexpr idx_t CACHE_LIMIT = 16;
   static absl::Mutex lock;
-  static irs::containers::NodeHashMap<std::string, CacheEntry> cache;
+  static irs::containers::FlatHashMap<std::string, CacheEntry> cache;
   static uint64_t clock = 0;
 
   const auto& key = tz.GetId();

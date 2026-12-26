@@ -1271,7 +1271,13 @@ bool PgReplicationClient::RunBatch() {
       prepared->GetErrorObject().Throw();
     }
     statement = &_stmts.Insert(
-      StmtKey{shape.op, _batch.relid, shape.keys, shape.cols, shape.full},
+      StmtKey{
+        .op = shape.op,
+        .full = shape.full,
+        .relid = _batch.relid,
+        .keys = shape.keys,
+        .cols = shape.cols,
+      },
       std::move(prepared), kMaxStatements);
   }
   _batch.rows = 0;

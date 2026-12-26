@@ -33,8 +33,8 @@ struct DocState {
   const duckdb::InputFile* pay_in;
   const PostingPositions* positions;
   uint32_t freq;
-  uint32_t* enc_buf;
   bool scan = false;
+  uint32_t* enc_buf;
 };
 
 template<typename IteratorTraits, typename InputType>

@@ -39,6 +39,8 @@
 #include "iresearch/formats/copy_options.hpp"
 #include "iresearch/formats/copy_rows_writer.hpp"
 #include "iresearch/formats/field_ids.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 
 namespace duckdb {
@@ -96,10 +98,10 @@ bool IsAvroIdentifier(const std::string& name) {
 struct AvroWriteSchema {
   LogicalType type;
   bool nullable = false;
-  std::string field;
-  std::string name;
   bool has_field_id = false;
   int32_t field_id = 0;
+  std::string field;
+  std::string name;
   idx_t entry = 0;
   std::vector<AvroWriteSchema> children;
 };
@@ -276,7 +278,7 @@ struct JSONSchemaGenerator {
     AvroWriteSchema root;
     root.type = LogicalType(LogicalTypeId::STRUCT);
     root.name = root_name;
-    irs::containers::NodeHashMap<std::string, std::string> field_names;
+    irs::containers::FlatHashMap<std::string, std::string> field_names;
     irs::containers::ReserveMore(root.children, names.size());
     for (idx_t i = 0; i < names.size(); i++) {
       root.children.push_back(
@@ -317,7 +319,7 @@ struct JSONSchemaGenerator {
 
   std::string SanitizeFieldName(
     const std::string& name,
-    irs::containers::NodeHashMap<std::string, std::string>& field_names) {
+    irs::containers::FlatHashMap<std::string, std::string>& field_names) {
     if (!sanitize_field_names) {
       return name;
     }
@@ -366,7 +368,7 @@ struct JSONSchemaGenerator {
   AvroWriteSchema CreateStructField(
     const std::string& name, const LogicalType& type,
     optional_ptr<const FieldID> field_id,
-    irs::containers::NodeHashMap<std::string, std::string>& field_names) {
+    irs::containers::FlatHashMap<std::string, std::string>& field_names) {
     auto output_name = SanitizeFieldName(name, field_names);
     auto schema_name = output_name;
     if (type.id() == LogicalTypeId::STRUCT && HasId(field_id)) {
@@ -387,7 +389,7 @@ struct JSONSchemaGenerator {
     switch (type.id()) {
       case LogicalTypeId::STRUCT: {
         auto& struct_children = StructType::GetChildTypes(type);
-        irs::containers::NodeHashMap<std::string, std::string> field_names;
+        irs::containers::FlatHashMap<std::string, std::string> field_names;
         for (idx_t i = 0; i < struct_children.size(); i++) {
           auto& child = struct_children[i];
           if (child.first == "__duckdb_empty_struct_marker") {
@@ -473,7 +475,7 @@ struct JSONSchemaGenerator {
   std::string root_name = "root";
   ChildFieldIDs field_ids;
   idx_t generated_name_id = 0;
-  irs::containers::NodeHashSet<std::string> named_schemas;
+  irs::containers::FlatHashSet<std::string> named_schemas;
 };
 
 std::string CreateJSONSchema(const AvroWriteSchema& root) {

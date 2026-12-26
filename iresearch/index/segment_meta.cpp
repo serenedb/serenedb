@@ -211,8 +211,8 @@ HnswEntry ReadHnsw(duckdb::BinaryDeserializer& obj, uint64_t idx_size) {
                                                    "HNSW index", id),
             .record_size =
               obj.ReadProperty<uint32_t>(kHnswRecordSize, "record_size"),
-            .rows = obj.ReadProperty<uint64_t>(kHnswRows, "rows"),
             .rotated = obj.ReadProperty<bool>(kHnswRotated, "rotated"),
+            .rows = obj.ReadProperty<uint64_t>(kHnswRows, "rows"),
           },
       },
   };

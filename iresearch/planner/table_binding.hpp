@@ -44,7 +44,7 @@
 #include "iresearch/planner/bound_statement.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -224,7 +224,7 @@ struct TableBinding final : public Binding {
  private:
   idx_t FindBoundColumn(column_t column_index);
 
-  irs::containers::NodeHashMap<column_t, idx_t> bound_positions;
+  irs::containers::FlatHashMap<column_t, idx_t> bound_positions;
   const ColumnIndex* indexed_ids = nullptr;
   idx_t indexed_count = 0;
 };

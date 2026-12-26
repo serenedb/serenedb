@@ -590,9 +590,9 @@ struct ContainerCompressionState {
 
   uint16_t length = 0;
   bool last_bit_set = false;
+  bool last_is_null = false;
   uint16_t appended_count = 0;
   uint16_t null_count = 0;
-  bool last_is_null = false;
 
   RunContainerRLEPair base_runs[kCompressedRunThreshold] = {};
   uint16_t base_arrays[2][kCompressedArrayThreshold] = {};
@@ -610,11 +610,11 @@ struct ContainerCompressionState {
   uint8_t* run_counts = base_run_counts;
 
   uint16_t run_idx = 0;
+  bool finalized = false;
   uint16_t array_idx[2] = {};
 
   validity_t* uncompressed = nullptr;
   idx_t uncompressed_size = 0;
-  bool finalized = false;
   AppendFunction append_function = nullptr;
 };
 
@@ -1380,8 +1380,8 @@ struct ArrayContainerScanState : ContainerScanState {
   }
 
   uint16_t value = 0;
-  const_data_ptr_t data;
   bool finished = false;
+  const_data_ptr_t data;
   idx_t count;
   idx_t array_index = 0;
   ContainerSegmentScan segment;

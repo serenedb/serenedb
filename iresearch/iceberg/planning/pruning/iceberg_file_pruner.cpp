@@ -18,6 +18,8 @@
 #include "iresearch/iceberg/storage/statistics/iceberg_variant_statistics.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/storage/statistics/geometry_stats.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 namespace {
@@ -75,7 +77,7 @@ bool IcebergFilePruner::FilePartitionMatchesFilter(
   auto& partition_spec = partition_spec_it->second;
   auto& source_to_column_id = schema.GetSourceIdMap();
 
-  irs::containers::NodeHashMap<uint64_t, idx_t> partition_info_map;
+  irs::containers::FlatHashMap<uint64_t, idx_t> partition_info_map;
   for (idx_t i = 0; i < data_file.partition_info.size(); i++) {
     partition_info_map.emplace(data_file.partition_info[i].field_id, i);
   }
@@ -140,7 +142,7 @@ bool IcebergFilePruner::FileMatchesFilter(
   const IcebergManifestFile& manifest_file,
   const IcebergManifestEntry& manifest_entry) const {
   D_ASSERT(table_filters.HasFilters());
-  irs::containers::NodeHashSet<int32_t> mapping_field_ids;
+  irs::containers::FlatHashSet<int32_t> mapping_field_ids;
   for (auto& mapping : metadata.mappings) {
     if (mapping.field_id != std::numeric_limits<int32_t>::max()) {
       mapping_field_ids.insert(mapping.field_id);
@@ -281,7 +283,7 @@ bool IcebergFilePruner::DeleteManifestMatchesDataFile(
       delete_partition_spec.fields.size());
   }
 
-  irs::containers::NodeHashMap<uint64_t, std::reference_wrapper<const Value>>
+  irs::containers::FlatHashMap<uint64_t, std::reference_wrapper<const Value>>
     partition_values;
   for (auto& partition : data_manifest_entry.data_file.partition_info) {
     partition_values.emplace(partition.field_id, partition.value);

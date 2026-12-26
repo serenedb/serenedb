@@ -21,6 +21,7 @@
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/utf8_grapheme.hpp"
 
 namespace duckdb {
@@ -116,8 +117,8 @@ struct BoxRenderValue {
 
   std::string text;
   ResultRenderType render_mode;
-  std::vector<HighlightingAnnotation> annotations;
   ValueRenderAlignment alignment;
+  std::vector<HighlightingAnnotation> annotations;
   optional_idx column_idx;
   optional_idx render_width;
   bool decomposed = false;
@@ -187,7 +188,7 @@ struct BoxRendererImplementation : public BoxRendererState {
   idx_t total_render_length = 0;
   std::vector<BoxRenderRow> header_rows;
   BoxRendererFooter footer;
-  irs::containers::NodeHashSet<idx_t> pruned_columns;
+  irs::containers::FlatHashSet<idx_t> pruned_columns;
   std::vector<optional_idx> column_map;
   bool expand_rows = false;
   bool is_first_row = true;
@@ -239,7 +240,7 @@ struct BoxRendererImplementation : public BoxRendererState {
 
   void UpdateColumnCountFooter(
     idx_t column_count,
-    const irs::containers::NodeHashSet<idx_t>& pruned_columns);
+    const irs::containers::FlatHashSet<idx_t>& pruned_columns);
   std::string TruncateValue(const std::string& value, idx_t column_width,
                             idx_t& pos, idx_t& current_render_width);
 
@@ -315,7 +316,7 @@ void BoxRendererImplementation::ComputeRowFooter(idx_t row_count,
 
 void BoxRendererImplementation::UpdateColumnCountFooter(
   idx_t column_count,
-  const irs::containers::NodeHashSet<idx_t>& pruned_columns) {
+  const irs::containers::FlatHashSet<idx_t>& pruned_columns) {
   if (pruned_columns.empty()) {
     // no pruned columns - no need to update the footer
     return;
@@ -1128,9 +1129,9 @@ struct JSONParser {
 
  protected:
   JSONState state = JSONState::REGULAR;
+  bool success = true;
   std::vector<Separator> separators;
   idx_t pos = 0;
-  bool success = true;
 };
 
 bool JSONParser::SeparatorIsMatching(Separator& sep, char closing_sep) {
@@ -1361,6 +1362,7 @@ struct JSONFormatter : public JSONParser {
 
   struct FormatState {
     JSONFormattingMode mode;
+    JSONFormattingResult format_result = JSONFormattingResult::SUCCESS;
     std::string result;
     idx_t component_idx = 0;
     idx_t row_count = 0;
@@ -1369,7 +1371,6 @@ struct JSONFormatter : public JSONParser {
     idx_t max_rows;
     idx_t max_width;
     idx_t indentation_size = 2;
-    JSONFormattingResult format_result = JSONFormattingResult::SUCCESS;
   };
 
   bool LiteralFits(FormatState& format_state, idx_t render_width) {

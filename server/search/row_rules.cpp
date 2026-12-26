@@ -36,7 +36,6 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -123,7 +122,7 @@ class Unseen {
   const StoreVersion& _now;
   irs::containers::FlatHashSet<uint64_t> _seen;
   irs::containers::FlatHashMap<uint64_t, std::vector<uint64_t>> _sources;
-  irs::containers::NodeHashMap<uint64_t, Rows> _rows;
+  irs::containers::FlatHashMap<uint64_t, Rows> _rows;
 };
 
 std::vector<irs::ColumnstoreProjection> ProjectionsOf(

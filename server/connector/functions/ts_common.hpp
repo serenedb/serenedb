@@ -70,21 +70,24 @@ H AbslHashValue(H h, const ExprCacheKey& key) {
   return H::combine(std::move(h), key.field, key.type);
 }
 
+using ColumnCache =
+  irs::containers::NodeHashMap<duckdb::ColumnBinding, SearchColumnInfo,
+                               duckdb::ColumnBindingHashFunction>;
 using ExprCache = irs::containers::NodeHashMap<ExprCacheKey, SearchColumnInfo>;
 
 struct FilterContext {
   bool negated = false;
   irs::score_t boost = irs::kNoBoost;
   irs::PosAttr::value_t slop = 0;
+  uint32_t levenshtein_max_terms = 50;
   const ColumnGetter& column_getter;
   const ExpressionGetter* expr_getter = nullptr;
-  duckdb::column_binding_map_t<SearchColumnInfo>& column_cache;
+  ColumnCache& column_cache;
   ExprCache& expr_cache;
   irs::analysis::Tokenizer& identity;
   irs::analysis::Tokenizer& tokenizer;
   duckdb::ClientContext& client_context;
   const catalog::RunScope* scope = nullptr;
-  uint32_t levenshtein_max_terms = 50;
   FilterScorers* scorer_sink = nullptr;
   uint32_t* min_match = nullptr;
 
@@ -93,6 +96,7 @@ struct FilterContext {
       .negated = negated,
       .boost = boost,
       .slop = slop,
+      .levenshtein_max_terms = levenshtein_max_terms,
       .column_getter = column_getter,
       .expr_getter = expr_getter,
       .column_cache = column_cache,
@@ -101,7 +105,6 @@ struct FilterContext {
       .tokenizer = tokenizer,
       .client_context = client_context,
       .scope = scope,
-      .levenshtein_max_terms = levenshtein_max_terms,
       .scorer_sink = scorer_sink,
       .min_match = min_match,
     };

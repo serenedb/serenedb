@@ -14,6 +14,7 @@
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_cross_product.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -34,7 +35,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownCrossProduct(
       throw InternalException(
         "Unsupported join type for cross product push down");
   }
-  irs::containers::NodeHashSet<TableIndex> left_bindings, right_bindings;
+  irs::containers::FlatHashSet<TableIndex> left_bindings, right_bindings;
   if (!filters.empty()) {
     // check to see into which side we should push the filters
     // first get the LHS and RHS bindings

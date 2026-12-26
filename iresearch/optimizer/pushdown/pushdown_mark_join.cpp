@@ -13,6 +13,7 @@
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/expression_nullability.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -43,8 +44,8 @@ static void SimplifyNullSafeSemiJoinConditions(ClientContext& context,
 
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownMarkJoin(
   std::unique_ptr<LogicalOperator> op,
-  irs::containers::NodeHashSet<TableIndex>& left_bindings,
-  irs::containers::NodeHashSet<TableIndex>& right_bindings) {
+  irs::containers::FlatHashSet<TableIndex>& left_bindings,
+  irs::containers::FlatHashSet<TableIndex>& right_bindings) {
   auto& join = downCast<LogicalJoin>(*op);
   auto& comp_join = downCast<LogicalComparisonJoin>(*op);
   D_ASSERT(join.join_type == JoinType::MARK);

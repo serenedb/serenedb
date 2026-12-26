@@ -548,6 +548,14 @@ class ManagedAsyncWriteStreamQueue : private AsyncWriteTarget {
   std::unique_ptr<ManagedAsyncWriteQueue> write_queue;
   //! The write ordering contract exposed by the target.
   FileWriteMode write_mode = FileWriteMode::SEQUENTIAL;
+  //! Stop each local coalesced write at coalesce_threshold.
+  bool limit_coalesced_write_size = false;
+  //! Whether completion-driven refills should ignore the normal first-task
+  //! threshold.
+  bool force_completion_refill = false;
+  //! Set after Close() has drained the queue. Further write registration is
+  //! rejected.
+  bool closed = false;
   //! Maximum number of submitted/running drain requests for this queue.
   idx_t max_active_drain_tasks = 1;
   //! Size below which adjacent writes are coalesced before reaching the target.
@@ -558,8 +566,6 @@ class ManagedAsyncWriteStreamQueue : private AsyncWriteTarget {
   //! Maximum bytes one stream request should hand to the positional managed
   //! queue.
   idx_t drain_task_byte_budget = 0;
-  //! Stop each local coalesced write at coalesce_threshold.
-  bool limit_coalesced_write_size = false;
 
   //! Protects state shared between the registering thread and async completion
   //! callbacks.
@@ -579,15 +585,9 @@ class ManagedAsyncWriteStreamQueue : private AsyncWriteTarget {
   //! Nested batch depth. While non-zero, async draining and backpressure are
   //! delayed.
   idx_t batch_depth = 0;
-  //! Whether completion-driven refills should ignore the normal first-task
-  //! threshold.
-  bool force_completion_refill = false;
   //! Next logical offset expected by RegisterWrite. Enforces v1
   //! contiguous-registration semantics.
   idx_t next_registration_offset = 0;
-  //! Set after Close() has drained the queue. Further write registration is
-  //! rejected.
-  bool closed = false;
   //! First failure: a request the lower async queue refused, or a submitted
   //! write that failed.
   std::shared_ptr<const ErrorData> local_error ABSL_GUARDED_BY(lock);

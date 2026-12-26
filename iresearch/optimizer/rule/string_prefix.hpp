@@ -28,8 +28,8 @@ class StringPrefixRule final : public Rule {
                                     bool is_root) const final;
 
  private:
-  static constexpr std::string_view kFunctions[] = {
-    "left", "array_slice", "list_slice", "substring", "substr"};
+  static constexpr std::string_view kFunctions[] = {"left", "list_slice",
+                                                    "substring", "substr"};
   static constexpr ExpressionPattern kArguments[] = {
     {},
     {.classes = Classes(ExpressionClass::BOUND_CONSTANT)},
@@ -63,8 +63,7 @@ class InstrPrefixRule final : public Rule {
                                     bool is_root) const final;
 
  private:
-  static constexpr std::string_view kFunctions[] = {"instr", "position",
-                                                    "strpos"};
+  static constexpr std::string_view kFunctions[] = {"instr"};
   static constexpr ExpressionPattern kArguments[] = {
     {},
     {.classes = Classes(ExpressionClass::BOUND_CONSTANT)},

@@ -227,10 +227,10 @@ using CmarkText = std::unique_ptr<char, CmarkTextFree>;
 // Result of locating a leading frontmatter block.
 struct FrontmatterMatch {
   bool found = false;
+  char delimiter = '-';    // '-' for YAML (---), '+' for TOML (+++)
   size_t body_start = 0;   // offset of first byte of the frontmatter body
   size_t body_len = 0;     // length of the body (delimiters excluded)
   size_t after_close = 0;  // offset just past the closing delimiter
-  char delimiter = '-';    // '-' for YAML (---), '+' for TOML (+++)
 };
 
 // A leading UTF-8 BOM (EF BB BF) is an encoding marker, not content. cmark

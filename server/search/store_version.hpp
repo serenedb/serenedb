@@ -28,7 +28,6 @@
 #include <iresearch/storage/statistics/base_statistics.hpp>
 #include <iresearch/storage/statistics/distinct_statistics.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/lazy.hpp>
 #include <memory>
 #include <span>
@@ -139,7 +138,7 @@ class StoreVersion {
   };
   using Columns = irs::containers::FlatHashMap<irs::field_id, ColumnStatsEntry>;
   using Terms =
-    irs::containers::NodeHashMap<std::pair<irs::field_id, irs::DictRef>,
+    irs::containers::FlatHashMap<std::pair<irs::field_id, irs::DictRef>,
                                  TermStats>;
 
   void Count() noexcept;

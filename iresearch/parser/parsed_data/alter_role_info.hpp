@@ -50,24 +50,24 @@ struct AlterSettingsInfo final
   : AlterInfoOf<AlterSettingsInfo, AlterType::Settings> {
   std::string ToString() const final;
 
+  bool all_roles = false;
+  bool reset_all = false;
   RoleSpec role;
   Identifier database;
   std::vector<SettingChange> changes;
-  bool all_roles = false;
-  bool reset_all = false;
 };
 
 struct MembershipInfo final
   : AlterInfoOf<MembershipInfo, AlterType::Membership> {
   std::string ToString() const final;
 
+  bool revoke = false;
   std::vector<RoleSpec> roles;
   std::vector<RoleSpec> members;
   RoleSpec granted_by;
   std::optional<bool> admin_option;
   std::optional<bool> inherit_option;
   std::optional<bool> set_option;
-  bool revoke = false;
   bool cascade = false;
   bool group = false;
 };
@@ -75,9 +75,9 @@ struct MembershipInfo final
 struct AlterOwnedInfo final : AlterInfoOf<AlterOwnedInfo, AlterType::Owned> {
   std::string ToString() const final;
 
+  bool cascade = false;
   std::vector<RoleSpec> roles;
   std::optional<RoleSpec> new_owner;
-  bool cascade = false;
 };
 
 }  // namespace duckdb

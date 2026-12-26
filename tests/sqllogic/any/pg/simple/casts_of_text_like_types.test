@@ -1,0 +1,32 @@
+# A value of type name or of a domain over text casts to every type as the same
+# text does.
+
+statement ok
+CREATE DOMAIN ctl_text AS text;
+
+statement ok
+SET TimeZone = 'Asia/Tokyo';
+
+query
+SELECT '2020-01-01 10:00'::name::timestamptz AS of_name, '2020-01-01 10:00'::ctl_text::timestamptz AS of_domain, '2020-01-01 10:00'::text::timestamptz AS of_text;
+----
+of_name	of_domain	of_text
+2020-01-01 10:00:00+09	2020-01-01 10:00:00+09	2020-01-01 10:00:00+09
+
+query
+SELECT '10.0.0.1'::name::inet AS address, '5'::name::int AS number, '{1,2}'::name::int[] AS numbers, '(1,2)'::ctl_text::point AS place, '7'::"char"::int AS digit;
+----
+address	number	numbers	place	digit
+10.0.0.1	5	{1,2}	(1,2)	55
+
+query
+SELECT '{"a": 1}'::name::json ->> 'a' AS of_name, '{"a": 2}'::ctl_text::json ->> 'a' AS of_domain;
+----
+of_name	of_domain
+1	2
+
+statement error
+SELECT 'x'::name::int;
+
+statement ok
+RESET TimeZone;

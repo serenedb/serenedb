@@ -68,9 +68,9 @@ class CSVWriter {
 
  private:
   WriteStream& write_stream;
-  bool written_anything = false;
   message::Buffer buffer;
   CsvEncodeScratch scratch;
+  bool written_anything = false;
 };
 
 }  // namespace duckdb

@@ -13,8 +13,8 @@
 
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/hash.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -26,10 +26,10 @@ struct LogicalTypeHashFunction {
 
 template<typename T>
 using type_map_t =
-  irs::containers::NodeHashMap<LogicalType, T, LogicalTypeHashFunction>;
+  irs::containers::FlatHashMap<LogicalType, T, LogicalTypeHashFunction>;
 
 using type_set_t =
-  irs::containers::NodeHashSet<LogicalType, LogicalTypeHashFunction>;
+  irs::containers::FlatHashSet<LogicalType, LogicalTypeHashFunction>;
 
 struct LogicalTypeIdHashFunction {
   uint64_t operator()(const LogicalTypeId& type_id) const {
@@ -39,9 +39,9 @@ struct LogicalTypeIdHashFunction {
 
 template<typename T>
 using type_id_map_t =
-  irs::containers::NodeHashMap<LogicalTypeId, T, LogicalTypeIdHashFunction>;
+  irs::containers::FlatHashMap<LogicalTypeId, T, LogicalTypeIdHashFunction>;
 
 using type_id_set_t =
-  irs::containers::NodeHashSet<LogicalTypeId, LogicalTypeIdHashFunction>;
+  irs::containers::FlatHashSet<LogicalTypeId, LogicalTypeIdHashFunction>;
 
 }  // namespace duckdb

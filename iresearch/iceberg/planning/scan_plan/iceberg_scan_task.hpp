@@ -12,6 +12,7 @@
 #pragma once
 
 #include "iresearch/iceberg/core/deletes/iceberg_delete_file.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -36,7 +37,7 @@ struct IcebergFileScanTask : public IcebergDataFileDescriptor {
   explicit IcebergFileScanTask(IcebergDataFileDescriptor file)
     : IcebergDataFileDescriptor(std::move(file)) {}
 
-  irs::containers::NodeHashMap<int32_t, Value> partition_constants;
+  irs::containers::FlatHashMap<int32_t, Value> partition_constants;
   std::vector<IcebergDeleteFile> delete_files;
 };
 

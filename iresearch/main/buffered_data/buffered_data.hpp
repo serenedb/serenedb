@@ -148,7 +148,6 @@ class BufferedData {
   static idx_t LowWaterMark(idx_t capacity);
 
  protected:
-  Type type;
   //! This is weak to avoid a cyclical reference
   std::weak_ptr<ClientContext> context;
   //! The maximum amount of memory we should keep buffered
@@ -158,6 +157,7 @@ class BufferedData {
   //! Read unlocked on the producers' fast path; written once, under glock, by
   //! Decide
   std::atomic<ResultLifetime> lifetime;
+  Type type;
   //! Producers parked with their first chunk unconsumed, until the retention is
   //! decided
   std::vector<InterruptState> undecided_sinks ABSL_GUARDED_BY(glock);

@@ -70,11 +70,11 @@ struct SqlSyntax {
 struct SqlDialect {
   char name_quote = '"';
   Escape escape = Escape::Double;
-  std::string_view no_column = "NULL";
-  std::string_view text_collation;
   bool compares_nulls = false;
   bool nests_everything = false;
   bool describes_commands = false;
+  std::string_view no_column = "NULL";
+  std::string_view text_collation;
   bool (*append_constant)(std::string& out, const duckdb::Value& value);
   void (*append_field)(std::string& out, std::string_view parent,
                        std::string_view name) = nullptr;

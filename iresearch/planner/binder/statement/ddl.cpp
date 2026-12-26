@@ -499,11 +499,11 @@ void RefuseBuiltin(Binder& binder, const Object& object, bool dropped,
 FoundTarget FindTarget(Binder& binder, const AlterTarget& target, AclMode use) {
   return FindTarget(binder, {
                               .type = target.type,
-                              .name = target.object,
-                              .use = use,
                               .if_exists = target.if_exists,
                               .any_relation = true,
                               .named_as_written = true,
+                              .name = target.object,
+                              .use = use,
                             });
 }
 
@@ -655,9 +655,9 @@ FoundTarget FindTrigger(Binder& binder, const QualifiedName& table,
   const ObjectName on{table};
   auto found = FindTarget(binder, {
                                     .type = ObjectType::Table,
+                                    .if_exists = if_exists,
                                     .name = on,
                                     .use = AclMode::Own,
-                                    .if_exists = if_exists,
                                   });
   if (!found.missing.empty()) {
     return found;

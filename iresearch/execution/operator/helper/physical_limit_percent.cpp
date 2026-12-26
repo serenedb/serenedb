@@ -129,12 +129,14 @@ SinkResultType PhysicalLimitPercent::Sink(ExecutionContext& context,
 class LimitPercentOperatorState : public GlobalSourceState {
  public:
   explicit LimitPercentOperatorState(const PhysicalLimitPercent& op)
-    : current_offset(0), limit_validated(false) {
+    : limit_validated(false), current_offset(0) {
     D_ASSERT(op.sink_state);
     auto& gstate = downCast<LimitPercentGlobalState>(*op.sink_state);
     gstate.data.InitializeScan(scan_state);
   }
 
+  std::atomic<bool> finished{false};
+  std::atomic<bool> limit_validated;
   ColumnDataScanState scan_state;
   optional_idx limit;
   idx_t current_offset;
@@ -142,8 +144,6 @@ class LimitPercentOperatorState : public GlobalSourceState {
   //! whether the source finished
   std::atomic<idx_t> total_rows{0};
   std::atomic<idx_t> scanned_rows{0};
-  std::atomic<bool> finished{false};
-  std::atomic<bool> limit_validated;
 };
 
 std::unique_ptr<GlobalSourceState> PhysicalLimitPercent::GetGlobalSourceState(

@@ -258,6 +258,8 @@ class Pipeline : public std::enable_shared_from_this<Pipeline> {
   bool ready;
   //! Whether or not the pipeline has been initialized
   std::atomic<bool> initialized;
+  //! How this pipeline receives input chunks
+  PipelineInputMode input_mode = PipelineInputMode::SCHEDULED_SOURCE;
   //! The number of tasks the pipeline was last scheduled with, 0 before it was
   //! scheduled
   std::atomic<idx_t> scheduled_threads;
@@ -292,8 +294,6 @@ class Pipeline : public std::enable_shared_from_this<Pipeline> {
 
   //! The base batch index of this pipeline
   idx_t base_batch_index = 0;
-  //! How this pipeline receives input chunks
-  PipelineInputMode input_mode = PipelineInputMode::SCHEDULED_SOURCE;
   //! Event that represents execution of an externally fed pipeline
   std::weak_ptr<Event> external_input_event
     ABSL_GUARDED_BY(external_input_lock);

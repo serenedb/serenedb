@@ -69,21 +69,21 @@ struct MatchRecognizePattern {
     : type(type_p) {}
 
   MatchRecognizePatternType type;
-  //! SYMBOL: the pattern variable, as an index into the bind data's symbols
-  idx_t symbol = 0;
   //! ANCHOR: whether it holds past the partition's last row rather than at its
   //! first
   bool at_end = false;
-  //! QUANTIFIER: how many repetitions it allows, unset for unbounded in that
-  //! direction
-  optional_idx min_count;
-  optional_idx max_count;
   //! QUANTIFIER: {- -}, whose rows take part in the match but are left out of
   //! the output
   bool excluded = false;
   //! QUANTIFIER: a trailing ?, preferring the fewest repetitions rather than
   //! the most
   bool reluctant = false;
+  //! SYMBOL: the pattern variable, as an index into the bind data's symbols
+  idx_t symbol = 0;
+  //! QUANTIFIER: how many repetitions it allows, unset for unbounded in that
+  //! direction
+  optional_idx min_count;
+  optional_idx max_count;
   //! ALTERNATION has two, CONCATENATION as many as it concatenates, QUANTIFIER
   //! one, the rest none
   std::vector<std::unique_ptr<MatchRecognizePattern>> children;
@@ -131,18 +131,21 @@ struct MatchRecognizeFunctionData : FunctionData {
   //! Whether any condition reads MATCH_NUMBER(), which is what forces
   //! re-evaluation per match
   bool depends_on_match_number = false;
+  //! How to resume scanning after a match has been found
+  MatchRecognizeAfterMatch after_match =
+    MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_DEFAULT;
   //! Where the match number sits among the values a condition reads, after the
   //! plan's own columns
   idx_t match_number_field = 0;
   //! FIRST()/LAST() calls, resolved against the match being assembled
   struct Navigation {
     bool last;
-    std::string symbol;
-    idx_t field;
-    idx_t offset;
     //! Whether what is read off the row reached is its classifier rather than a
     //! column, which the matcher supplies itself
     bool classifier = false;
+    std::string symbol;
+    idx_t field;
+    idx_t offset;
     //! Rows to step through the partition from the row navigated to, backwards
     //! when negative, which is PREV or NEXT around the navigation (5.6.4, 5.9)
     int64_t step = 0;
@@ -182,9 +185,6 @@ struct MatchRecognizeFunctionData : FunctionData {
   //! Conditions that read a navigation or an aggregate field, and so are
   //! evaluated row by row
   std::vector<bool> row_scoped;
-  //! How to resume scanning after a match has been found
-  MatchRecognizeAfterMatch after_match =
-    MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_DEFAULT;
   //! The target pattern variable for the SKIP TO FIRST/LAST forms
   std::string after_match_variable;
   //! A union row pattern variable, which stands for the rows of any of its

@@ -22,6 +22,8 @@
 #include "iresearch/iceberg/planning/snapshot/iceberg_snapshot_scan_info.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/list.hpp"
 #include "iresearch/storage/external_file_cache/caching_file_system_wrapper.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {
 
@@ -46,7 +48,7 @@ struct IcebergTableMetadataSchemas {
  public:
   IcebergTableMetadataSchemas() = default;
   explicit IcebergTableMetadataSchemas(
-    irs::containers::NodeHashMap<int32_t, std::shared_ptr<IcebergTableSchema>>
+    irs::containers::FlatHashMap<int32_t, std::shared_ptr<IcebergTableSchema>>
       schemas_p)
     : schemas(std::move(schemas_p)) {
     for (auto& [_, schema] : schemas) {
@@ -69,7 +71,7 @@ struct IcebergTableMetadataSchemas {
 
  private:
   //! schema_id -> schema
-  irs::containers::NodeHashMap<int32_t, std::shared_ptr<IcebergTableSchema>>
+  irs::containers::FlatHashMap<int32_t, std::shared_ptr<IcebergTableSchema>>
     schemas;
 };
 
@@ -98,12 +100,12 @@ struct IcebergTableMetadata {
   const IcebergTableSchema& GetLatestSchema() const;
   bool HasPartitionSpec() const;
   const IcebergPartitionSpec& GetLatestPartitionSpec() const;
-  const irs::containers::NodeHashMap<int32_t, IcebergPartitionSpec>&
+  const irs::containers::FlatHashMap<int32_t, IcebergPartitionSpec>&
   GetPartitionSpecs() const;
 
   bool HasSortOrder() const;
   const IcebergSortOrder& GetLatestSortOrder() const;
-  const irs::containers::NodeHashMap<int32_t, IcebergSortOrder>&
+  const irs::containers::FlatHashMap<int32_t, IcebergSortOrder>&
   GetSortOrderSpecs() const;
 
   optional_ptr<const IcebergSnapshot> GetSnapshotById(
@@ -144,7 +146,7 @@ struct IcebergTableMetadata {
   bool HasLastPartitionId() const;
   int32_t GetLastPartitionFieldId() const;
 
-  const irs::containers::NodeHashMap<std::string, std::string>&
+  const irs::containers::FlatHashMap<std::string, std::string>&
   GetTableProperties() const;
   std::string_view GetTableProperty(std::string_view name) const;
   //! Whether the given write mode property (write.delete.mode,
@@ -188,9 +190,9 @@ struct IcebergTableMetadata {
   optional_idx last_partition_field_id;
 
   //! partition_spec_id -> partition spec
-  irs::containers::NodeHashMap<int32_t, IcebergPartitionSpec> partition_specs;
+  irs::containers::FlatHashMap<int32_t, IcebergPartitionSpec> partition_specs;
   //! sort_order_id -> sort spec
-  irs::containers::NodeHashMap<int32_t, IcebergSortOrder> sort_specs;
+  irs::containers::FlatHashMap<int32_t, IcebergSortOrder> sort_specs;
   //! snapshot_id -> snapshot
   irs::containers::NodeHashMap<int64_t, IcebergSnapshot> snapshots;
   //! History of refs.main per Iceberg spec "snapshot-log": (snapshot_id, raw
@@ -203,7 +205,7 @@ struct IcebergTableMetadata {
   std::vector<IcebergFieldMapping> mappings;
 
   //! table properties
-  irs::containers::NodeHashMap<std::string, std::string> table_properties;
+  irs::containers::FlatHashMap<std::string, std::string> table_properties;
 
   std::vector<IcebergMetadataLogItem> metadata_log;
 

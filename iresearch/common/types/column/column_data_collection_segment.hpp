@@ -13,6 +13,7 @@
 
 #include "iresearch/common/types/column/column_data_allocator.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -80,7 +81,7 @@ struct ChunkMetaData {
   //! The set of vectors of the chunk
   std::vector<VectorDataIndex> vector_data;
   //! The block ids referenced by the chunk
-  irs::containers::NodeHashSet<uint32_t> block_ids;
+  irs::containers::FlatHashSet<uint32_t> block_ids;
   //! The number of entries in the chunk
   uint16_t count;
   //! Total allocation size for this chunk

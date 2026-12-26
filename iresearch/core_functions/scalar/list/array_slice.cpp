@@ -9,6 +9,7 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <algorithm>
 #include <cstdlib>
 #include <utility>
 
@@ -20,6 +21,7 @@
 #include "iresearch/function/scalar/string_common.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/parser/expression/operator_expression.hpp"
+#include "iresearch/pg/types/logical.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
@@ -29,13 +31,15 @@ namespace duckdb {
 
 struct ListSliceBindData : public FunctionData {
   ListSliceBindData(const LogicalType& return_type_p, bool begin_is_empty_p,
-                    bool end_is_empty_p)
+                    bool end_is_empty_p, bool from_zero_p)
     : return_type(return_type_p),
       begin_is_empty(begin_is_empty_p),
-      end_is_empty(end_is_empty_p) {}
+      end_is_empty(end_is_empty_p),
+      from_zero(from_zero_p) {}
   LogicalType return_type;
   bool begin_is_empty;
   bool end_is_empty;
+  bool from_zero;
 
  public:
   bool Equals(const FunctionData& other_p) const override;
@@ -46,12 +50,12 @@ bool ListSliceBindData::Equals(const FunctionData& other_p) const {
   auto& other = downCast<ListSliceBindData>(other_p);
   return return_type == other.return_type &&
          begin_is_empty == other.begin_is_empty &&
-         end_is_empty == other.end_is_empty;
+         end_is_empty == other.end_is_empty && from_zero == other.from_zero;
 }
 
 std::unique_ptr<FunctionData> ListSliceBindData::Copy() const {
   return std::make_unique<ListSliceBindData>(return_type, begin_is_empty,
-                                             end_is_empty);
+                                             end_is_empty, from_zero);
 }
 
 namespace {
@@ -77,6 +81,8 @@ idx_t CalculateSliceLength(idx_t begin, idx_t end, INDEX_TYPE step,
 }
 
 struct BlobSliceOperations {
+  static constexpr bool kFromZero = false;
+
   static int64_t ValueLength(const string_t& value) {
     return UnsafeNumericCast<int64_t>(value.GetSize());
   }
@@ -95,6 +101,8 @@ struct BlobSliceOperations {
 };
 
 struct StringSliceOperations {
+  static constexpr bool kFromZero = false;
+
   static int64_t ValueLength(const string_t& value) {
     return Length<string_t, int64_t>(value);
   }
@@ -113,6 +121,8 @@ struct StringSliceOperations {
 };
 
 struct ListSliceOperations {
+  static constexpr bool kFromZero = false;
+
   static int64_t ValueLength(const list_entry_t& value) {
     return UnsafeNumericCast<int64_t>(value.length);
   }
@@ -149,6 +159,10 @@ struct ListSliceOperations {
     }
     return input;
   }
+};
+
+struct VectorSliceOperations : ListSliceOperations {
+  static constexpr bool kFromZero = true;
 };
 
 template<typename INPUT_TYPE, typename INDEX_TYPE>
@@ -237,6 +251,15 @@ void ExecuteFlatSlice(Vector& result, Vector& list_vector, Vector& begin_vector,
     auto end = end_is_empty
                  ? OP::ValueLength(sliced)
                  : UnifiedVectorFormat::GetData<INDEX_TYPE>(end_data)[end_idx];
+    if constexpr (OP::kFromZero) {
+      const auto length = OP::ValueLength(sliced);
+      if (!begin_is_empty) {
+        begin = std::clamp<INDEX_TYPE>(begin, 0, length) + 1;
+      }
+      if (!end_is_empty) {
+        end = std::clamp<INDEX_TYPE>(end, -1, length) + 1;
+      }
+    }
     auto step =
       step_vector
         ? UnifiedVectorFormat::GetData<INDEX_TYPE>(step_data)[step_idx]
@@ -326,9 +349,16 @@ void ArraySliceFunction(DataChunk& args, ExpressionState& state,
     case LogicalTypeId::LIST: {
       ListVector::GetChildMutable(result).Reference(
         ListVector::GetChild(input));
-      ExecuteSlice<list_entry_t, int64_t, ListSliceOperations>(
-        result, input, begin_vector, end_vector, step_vector, count,
-        begin_is_empty, end_is_empty);
+      const auto slice = [&]<typename Operations>(Operations) {
+        ExecuteSlice<list_entry_t, int64_t, Operations>(
+          result, input, begin_vector, end_vector, step_vector, count,
+          begin_is_empty, end_is_empty);
+      };
+      if (info.from_zero) {
+        slice(VectorSliceOperations{});
+      } else {
+        slice(ListSliceOperations{});
+      }
       break;
     }
     case LogicalTypeId::BLOB:
@@ -381,6 +411,8 @@ std::unique_ptr<FunctionData> ArraySliceBind(BindScalarFunctionInput& input) {
            bound_function.GetArguments().size() == 4);
 
   FunctionBinder::DropDomain(context, arguments[0]);
+  const bool from_zero =
+    irs::pg::IsCatalogVector(arguments[0]->GetReturnType());
   switch (arguments[0]->GetReturnType().id()) {
     case LogicalTypeId::ARRAY: {
       // Cast to list
@@ -392,7 +424,9 @@ std::unique_ptr<FunctionData> ArraySliceBind(BindScalarFunctionInput& input) {
     } break;
     case LogicalTypeId::LIST:
       // The result is the same type
-      bound_function.SetReturnType(arguments[0]->GetReturnType());
+      bound_function.SetReturnType(
+        from_zero ? arguments[0]->GetReturnType().WithoutName()
+                  : arguments[0]->GetReturnType());
       break;
     case LogicalTypeId::BLOB:
     case LogicalTypeId::VARCHAR:
@@ -436,8 +470,8 @@ std::unique_ptr<FunctionData> ArraySliceBind(BindScalarFunctionInput& input) {
     bound_function.GetArguments()[2] = LogicalType::BIGINT;
   }
 
-  return std::make_unique<ListSliceBindData>(bound_function.GetReturnType(),
-                                             begin_is_empty, end_is_empty);
+  return std::make_unique<ListSliceBindData>(
+    bound_function.GetReturnType(), begin_is_empty, end_is_empty, from_zero);
 }
 
 bool TryGetConstantSliceIndex(const Expression& expression, int64_t& result) {

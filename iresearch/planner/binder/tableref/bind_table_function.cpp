@@ -99,6 +99,12 @@ bool IsText(const ParsedExpression& expression) {
            LiteralKind::STRING;
 }
 
+bool ReadsNoColumns(std::span<const FunctionArgument> arguments) {
+  return absl::c_all_of(arguments, [](const FunctionArgument& argument) {
+    return argument.GetExpression().IsScalar();
+  });
+}
+
 bool WaitsForValues(optional_ptr<BoundParameterMap> parameters,
                     std::span<const FunctionArgument> arguments) {
   return parameters && parameters->GetParameterData().empty() &&
@@ -111,13 +117,8 @@ bool WaitsForValues(optional_ptr<BoundParameterMap> parameters,
          });
 }
 
-CallShape ShapeOf(const TableFunctionSet& functions,
-                  std::span<const FunctionArgument> arguments,
-                  bool waits_for_values) {
-  if (!waits_for_values &&
-      absl::c_all_of(arguments, [](const FunctionArgument& argument) {
-        return argument.GetExpression().IsScalar();
-      })) {
+CallShape ShapeOf(const TableFunctionSet& functions, bool is_table) {
+  if (is_table) {
     return CallShape::Table;
   }
   const bool takes_table =
@@ -511,8 +512,9 @@ CallArguments Binder::BindArguments(const Object& function,
   CallArguments result;
   auto parameters = global_binder_state->parameters;
   const bool waits_for_values = WaitsForValues(parameters, arguments);
+  const bool reads_no_columns = ReadsNoColumns(arguments);
   const auto shape = ShapeOf(function.As<TableFunctionDefinition>().functions,
-                             arguments, waits_for_values);
+                             reads_no_columns && !waits_for_values);
   if (shape == CallShape::InOut) {
     SelectNode input;
     input.from_table = std::make_unique<EmptyTableRef>();
@@ -531,7 +533,7 @@ CallArguments Binder::BindArguments(const Object& function,
       if (absl::c_linear_search(result.input_types, LogicalType::UNKNOWN)) {
         throw ParameterNotResolvedException{};
       }
-      parameters->rebind = true;
+      parameters->rebind |= reads_no_columns;
     }
     if (result.input_types.size() == arguments.size()) {
       for (const auto text : texts) {

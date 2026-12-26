@@ -16,8 +16,8 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/common/types/string_type.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -38,15 +38,15 @@ struct StringCIEquality {
 };
 
 template<typename T>
-using string_map_t = irs::containers::NodeHashMap<string_t, T, StringHash>;
+using string_map_t = irs::containers::FlatHashMap<string_t, T, StringHash>;
 
-using string_set_t = irs::containers::NodeHashSet<string_t, StringHash>;
+using string_set_t = irs::containers::FlatHashSet<string_t, StringHash>;
 
 template<typename T>
 using case_insensitive_string_map_t =
-  irs::containers::NodeHashMap<string_t, T, StringCIHash, StringCIEquality>;
+  irs::containers::FlatHashMap<string_t, T, StringCIHash, StringCIEquality>;
 
 using case_insensitive_string_set_t =
-  irs::containers::NodeHashSet<string_t, StringCIHash, StringCIEquality>;
+  irs::containers::FlatHashSet<string_t, StringCIHash, StringCIEquality>;
 
 }  // namespace duckdb

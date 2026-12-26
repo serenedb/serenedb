@@ -172,10 +172,10 @@ struct MarkdownBlock {
   std::string
     content;  // Primary content ("" for containers with structured children)
   int32_t level;         // Heading level (1-6), nesting depth, or 0
+  int32_t block_order;   // Optional ordering for table storage
   std::string encoding;  // text, json, yaml, base64
   absl::btree_map<std::string, std::string>
-    attributes;         // language, id, class, etc.
-  int32_t block_order;  // Optional ordering for table storage
+    attributes;  // language, id, class, etc.
 };
 
 // Parse document into blocks (block-level AST). Formatted paragraphs/headings

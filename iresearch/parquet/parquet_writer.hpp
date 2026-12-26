@@ -174,10 +174,6 @@ struct ParquetWriterOptions {
   idx_t data_page_size_limit;
   //! Whether to use bloom filters or not
   bool enable_bloom_filters;
-  //! Maximum ratio of false-positives to allow in the written bloom filter
-  double bloom_filter_false_positive_ratio;
-  //! For the given 'codec', the compression level to use
-  int64_t compression_level;
   //! Parquet version to use, higher versions enable more advanced compression
   //! modes
   ParquetVersion parquet_version;
@@ -188,6 +184,10 @@ struct ParquetWriterOptions {
   bool write_timestamp_as_int96;
   //! Whether to adjust timestamp values to UTC when writing
   TimeStampIsAdjustedToUTC timestamp_is_adjusted_to_utc;
+  //! Maximum ratio of false-positives to allow in the written bloom filter
+  double bloom_filter_false_positive_ratio;
+  //! For the given 'codec', the compression level to use
+  int64_t compression_level;
   //! Which columns should be marked as 'required' in the written parquet file
   std::vector<bool> not_null_columns;
 };

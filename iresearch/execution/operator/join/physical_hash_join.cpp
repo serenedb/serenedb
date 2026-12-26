@@ -47,6 +47,8 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/temporary_memory_manager.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/number_of_cores.hpp"
 
@@ -125,8 +127,8 @@ PhysicalHashJoin::PhysicalHashJoin(PhysicalPlan& physical_plan,
 void PhysicalHashJoin::ExtractResidualPredicateColumns(
   std::unique_ptr<Expression>& predicate, idx_t probe_column_count,
   std::vector<idx_t>& probe_column_ids, std::vector<idx_t>& build_column_ids) {
-  irs::containers::NodeHashSet<idx_t> probe_cols;
-  irs::containers::NodeHashSet<idx_t> build_cols;
+  irs::containers::FlatHashSet<idx_t> probe_cols;
+  irs::containers::FlatHashSet<idx_t> build_cols;
 
   ExpressionIterator::EnumerateExpression(
     predicate, [&](std::unique_ptr<Expression>& expr) {
@@ -153,7 +155,7 @@ void PhysicalHashJoin::InitializeResidualPredicate(
   const std::vector<idx_t>& probe_cols) {
   D_ASSERT(residual_info);
   // build lhs_probe_columns (output + predicate columns)
-  irs::containers::NodeHashSet<idx_t> required_probe_cols;
+  irs::containers::FlatHashSet<idx_t> required_probe_cols;
   for (auto col : lhs_output_columns.col_idxs) {
     required_probe_cols.insert(col);
   }
@@ -196,8 +198,8 @@ void PhysicalHashJoin::InitializeBuildSide(
   const std::vector<LogicalType>& rhs_input_types,
   const std::vector<ProjectionIndex>& right_projection_map,
   const std::vector<idx_t>& build_cols) {
-  irs::containers::NodeHashMap<idx_t, idx_t> build_columns_in_conditions;
-  irs::containers::NodeHashMap<idx_t, idx_t> build_input_to_layout;
+  irs::containers::FlatHashMap<idx_t, idx_t> build_columns_in_conditions;
+  irs::containers::FlatHashMap<idx_t, idx_t> build_input_to_layout;
 
   // Only consider comparison conditions for the hash join conditions
   idx_t cond_idx = 0;
@@ -266,8 +268,8 @@ void PhysicalHashJoin::MapResidualBuildColumns(
   const std::vector<LogicalType>& lhs_input_types,
   const std::vector<LogicalType>& rhs_input_types,
   const std::vector<idx_t>& build_cols,
-  const irs::containers::NodeHashMap<idx_t, idx_t>& build_columns_in_conditions,
-  irs::containers::NodeHashMap<idx_t, idx_t>& build_input_to_layout) {
+  const irs::containers::FlatHashMap<idx_t, idx_t>& build_columns_in_conditions,
+  irs::containers::FlatHashMap<idx_t, idx_t>& build_input_to_layout) {
   if (!residual_info) {
     return;
   }
@@ -1958,10 +1960,9 @@ class HashJoinGlobalSourceState : public GlobalSourceState {
   bool SupportsReuse() const override { return true; }
 
  public:
-  const PhysicalHashJoin& op;
-
   //! For synchronizing the external hash join
   std::atomic<HashJoinSourceStage> global_stage;
+  const PhysicalHashJoin& op;
 
   //! For HT build synchronization
   idx_t build_chunk_idx = DConstants::INVALID_INDEX;

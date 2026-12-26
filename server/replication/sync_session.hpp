@@ -63,14 +63,14 @@ struct ReplicationTarget {
   std::string slot_name;
   catalog::SubscriptionDefinition::Origin origin =
     catalog::SubscriptionDefinition::Origin::Any;
-  uint64_t start_lsn = 0;
-  uint64_t skip_lsn = 0;
-  std::vector<catalog::TableProgress> tables;
   bool binary = false;
   bool streaming = false;
   bool disable_on_error = false;
   bool run_as_owner = false;
   bool require_password = false;
+  uint64_t start_lsn = 0;
+  uint64_t skip_lsn = 0;
+  std::vector<catalog::TableProgress> tables;
 };
 
 struct SyncTable {

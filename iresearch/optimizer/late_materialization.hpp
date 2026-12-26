@@ -16,6 +16,7 @@
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/optimizer/remove_unused_columns.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -65,6 +66,7 @@ class LateMaterialization : public BaseColumnPruner {
                           bool has_offset);
 
  private:
+  bool lookups = true;
   Optimizer& optimizer;
   //! The max row count for which we will consider late materialization
   idx_t max_row_count;
@@ -74,8 +76,7 @@ class LateMaterialization : public BaseColumnPruner {
   std::vector<column_t> row_id_column_ids;
   //! The row-id columns
   std::vector<TableColumn> row_id_columns;
-  bool lookups = true;
-  irs::containers::NodeHashSet<TableIndex> final_projections;
+  irs::containers::FlatHashSet<TableIndex> final_projections;
 };
 
 }  // namespace duckdb

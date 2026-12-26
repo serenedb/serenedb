@@ -41,6 +41,7 @@
 #include "iresearch/spatial/spatial_types.hpp"
 #include "iresearch/spatial/util/math.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
@@ -529,9 +530,9 @@ PhysicalSpatialJoin::PhysicalSpatialJoin(
   std::vector<SpatialJoinPushdownTarget> filter_pushdown_targets)
   : PhysicalJoin(physical_plan, op, PhysicalOperatorType::EXTENSION, join_type,
                  estimated_cardinality),
-    condition(std::move(condition_p)),
     has_const_distance(has_const_distance),
     const_distance(const_distance),
+    condition(std::move(condition_p)),
     filter_pushdown_targets(std::move(filter_pushdown_targets)) {
   children.emplace_back(left);
   children.emplace_back(right);
@@ -574,7 +575,7 @@ PhysicalSpatialJoin::PhysicalSpatialJoin(
   // Here we reorder the layout so that join keys are first, and the payload
   // columns. For right outer, the match column is added at the end
 
-  irs::containers::NodeHashMap<idx_t, idx_t> conditions_in_layout;
+  irs::containers::FlatHashMap<idx_t, idx_t> conditions_in_layout;
   // TODO: Loop over multiple conds
   if (build_side_key->GetExpressionClass() == ExpressionClass::BOUND_REF) {
     conditions_in_layout.emplace(
@@ -952,9 +953,8 @@ enum class SpatialJoinState {
 class SpatialJoinLocalOperatorState final : public CachingOperatorState {
  public:
   bool is_initialized = false;
-
-  idx_t input_index = 0;
   SpatialJoinState state = SpatialJoinState::START;
+  idx_t input_index = 0;
 
   DataChunk overflow_matches;
 

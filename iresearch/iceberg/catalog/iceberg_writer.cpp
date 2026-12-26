@@ -44,7 +44,7 @@
 #include <iresearch/iceberg/storage/statistics/iceberg_data_file_stats.hpp>
 #include <iresearch/logging/logger.hpp>
 #include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -64,7 +64,7 @@ using Files = duckdb::MultiFileReader;
 
 class DeletedRows final {
  public:
-  using ByFile = irs::containers::NodeHashMap<std::string, IcebergRowSet>;
+  using ByFile = irs::containers::FlatHashMap<std::string, IcebergRowSet>;
 
   void Add(duckdb::DataChunk& row_ids) {
     const auto width = row_ids.ColumnCount();

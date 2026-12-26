@@ -202,9 +202,8 @@ struct LimitedDistinctGlobalSourceState : public GlobalSourceState {
       payload_chunk.Initialize(Allocator::Get(context), payload_types);
     }
   }
-
-  AggregateHTScanState scan_state;
   bool initialized;
+  AggregateHTScanState scan_state;
   const idx_t total_rows;
   std::atomic<idx_t> rows_scanned;
   DataChunk group_chunk;

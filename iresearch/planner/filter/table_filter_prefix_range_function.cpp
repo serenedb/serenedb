@@ -695,9 +695,9 @@ PrefixRangeFunctionData::PrefixRangeFunctionData(
   float selectivity_threshold_p, idx_t n_vectors_to_check_p)
   : filter(filter_p),
     filters_null_values(filters_null_values_p),
+    selectivity_threshold(selectivity_threshold_p),
     key_column_name(key_column_name_p),
     key_type(key_type_p),
-    selectivity_threshold(selectivity_threshold_p),
     n_vectors_to_check(n_vectors_to_check_p) {}
 
 std::unique_ptr<FunctionData> PrefixRangeFunctionData::Copy() const {

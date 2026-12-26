@@ -443,9 +443,9 @@ bool DropEsIndex(duckdb::ClientContext& context, const EsIndexBindData& data) {
   duckdb::RunStatement(
     context, scope,
     duckdb::DropStatement{{
-      .type = duckdb::ObjectType::Table,
       .objects = {duckdb::ObjectName{InEsSchema(data.index)}},
       .cascade = true,
+      .type = duckdb::ObjectType::Table,
     }});
   return true;
 }

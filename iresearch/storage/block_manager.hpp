@@ -18,7 +18,7 @@
 #include "iresearch/common/query_context.hpp"
 #include "iresearch/storage/block.hpp"
 #include "iresearch/storage/storage_info.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -80,7 +80,7 @@ class BlockManager {
   //! The lock for the set of blocks
   absl::Mutex blocks_lock;
   //! A mapping of block id -> BlockHandle
-  irs::containers::NodeHashMap<block_id_t, std::weak_ptr<BlockHandle>> blocks;
+  irs::containers::FlatHashMap<block_id_t, std::weak_ptr<BlockHandle>> blocks;
   //! The allocation size of blocks managed by this block manager. Defaults to
   //! DEFAULT_BLOCK_ALLOC_SIZE for in-memory block managers. Default to
   //! default_block_alloc_size for file-backed block managers. This is NOT the

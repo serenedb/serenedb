@@ -18,8 +18,9 @@
 #include "iresearch/optimizer/column_binding_replacer.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
 
 namespace duckdb {
 
@@ -95,8 +96,8 @@ enum class BaseColumnPrunerMode : uint8_t {
 struct MaterializedCTEInfo {
  public:
   column_binding_map_t<ReferencedColumn> column_references;
-  irs::containers::NodeHashSet<TableIndex> expected_readers;
-  irs::containers::NodeHashSet<TableIndex> seen_readers;
+  irs::containers::FlatHashSet<TableIndex> expected_readers;
+  irs::containers::FlatHashSet<TableIndex> seen_readers;
   bool everything_referenced = true;
 };
 
@@ -174,25 +175,25 @@ class RemoveUnusedColumns : public BaseColumnPruner {
   void VisitOperator(std::unique_ptr<LogicalOperator>& op) override;
 
  private:
-  Optimizer& optimizer;
-  Binder& binder;
-  ClientContext& context;
   //! Whether or not all the columns are referenced. This happens in the case of
   //! the root expression (because the output implicitly refers all the columns
   //! below it)
   bool everything_referenced;
   bool allow_missing_cte_references = false;
   RemoveUnusedColumnsMode mode = RemoveUnusedColumnsMode::APPLY;
+  Optimizer& optimizer;
+  Binder& binder;
+  ClientContext& context;
 
   RemoveUnusedColumns& root;
   std::unique_ptr<irs::containers::NodeHashMap<TableIndex, MaterializedCTEInfo>>
     root_cte_map;
-  irs::containers::NodeHashMap<TableIndex,
-                               irs::containers::NodeHashSet<TableIndex>>
+  irs::containers::FlatHashMap<TableIndex,
+                               irs::containers::FlatHashSet<TableIndex>>
     cte_readers;
   optional_ptr<LogicalOperator> cte_region;
-  irs::containers::NodeHashMap<TableIndex,
-                               irs::containers::NodeHashSet<ProjectionIndex>>
+  irs::containers::FlatHashMap<TableIndex,
+                               irs::containers::FlatHashSet<ProjectionIndex>>
     pending_cte_ref_pruning;
   column_binding_map_t<std::vector<ColumnBinding>> projection_map_replacements;
   struct PrunedViewColumn {
@@ -207,8 +208,8 @@ class RemoveUnusedColumns : public BaseColumnPruner {
   void PruneOperator(std::unique_ptr<LogicalOperator>& op_ref);
   void PruneCTEReferences(
     LogicalOperator& subtree,
-    const irs::containers::NodeHashMap<
-      TableIndex, irs::containers::NodeHashSet<ProjectionIndex>>& pruned,
+    const irs::containers::FlatHashMap<
+      TableIndex, irs::containers::FlatHashSet<ProjectionIndex>>& pruned,
     bool apply_secure_views);
   template<typename T>
   void ClearUnusedExpressions(std::vector<T>& list, TableIndex table_idx,
@@ -228,17 +229,17 @@ class RemoveUnusedColumns : public BaseColumnPruner {
   void RewriteExpressions(LogicalProjection& proj, idx_t expression_count);
   void GatherRecursiveDependencies(
     std::unique_ptr<LogicalOperator>& bottom, TableIndex cte_index,
-    const irs::containers::NodeHashSet<ProjectionIndex>& required_columns,
-    irs::containers::NodeHashSet<ProjectionIndex>& recursive_dependencies);
+    const irs::containers::FlatHashSet<ProjectionIndex>& required_columns,
+    irs::containers::FlatHashSet<ProjectionIndex>& recursive_dependencies);
   bool ComputeRecursiveRequiredColumns(
     LogicalRecursiveCTE& rec,
-    irs::containers::NodeHashSet<ProjectionIndex>& required_columns);
+    irs::containers::FlatHashSet<ProjectionIndex>& required_columns);
   void ApplyRecursiveProjections(
     LogicalRecursiveCTE& rec,
-    const irs::containers::NodeHashSet<ProjectionIndex>& required_columns);
+    const irs::containers::FlatHashSet<ProjectionIndex>& required_columns);
   std::vector<ReplacementBinding> RewriteRecursiveCTEReferences(
     LogicalRecursiveCTE& rec,
-    const irs::containers::NodeHashSet<ProjectionIndex>& required_columns);
+    const irs::containers::FlatHashSet<ProjectionIndex>& required_columns);
   bool TryPruneRecursiveCTE(LogicalRecursiveCTE& rec);
   void VisitPrunableChildren(LogicalOperator& op);
   void WritePushdownExtractColumns(
@@ -254,19 +255,19 @@ class RemoveUnusedColumns : public BaseColumnPruner {
 class CTERefPruner : public LogicalOperatorVisitor {
  public:
   CTERefPruner(const TableIndex table_index,
-               const irs::containers::NodeHashSet<ProjectionIndex>& columns);
+               const irs::containers::FlatHashSet<ProjectionIndex>& columns);
   explicit CTERefPruner(
-    const irs::containers::NodeHashMap<
-      TableIndex, irs::containers::NodeHashSet<ProjectionIndex>>& columns);
+    const irs::containers::FlatHashMap<
+      TableIndex, irs::containers::FlatHashSet<ProjectionIndex>>& columns);
 
   void VisitOperator(LogicalOperator& op) override;
 
  private:
-  irs::containers::NodeHashMap<TableIndex,
-                               irs::containers::NodeHashSet<ProjectionIndex>>
+  irs::containers::FlatHashMap<TableIndex,
+                               irs::containers::FlatHashSet<ProjectionIndex>>
     own_referenced_columns;
-  const irs::containers::NodeHashMap<
-    TableIndex, irs::containers::NodeHashSet<ProjectionIndex>>&
+  const irs::containers::FlatHashMap<
+    TableIndex, irs::containers::FlatHashSet<ProjectionIndex>>&
     referenced_columns;
   column_binding_map_t<std::vector<ColumnBinding>> projection_map_replacements;
 

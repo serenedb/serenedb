@@ -391,8 +391,10 @@ void IcebergChange::AddRows(std::shared_ptr<IcebergPending> pending,
   const auto& metadata = Metadata();
   _moves_main = true;
   _keeps_schema |= bool{metadata.current_snapshot_id};
-  auto rows =
-    std::make_shared<IcebergRows>(operation, metadata.GetCurrentSchemaId());
+  auto rows = std::make_shared<IcebergRows>(IcebergRows{
+    .operation = operation,
+    .schema_id = metadata.GetCurrentSchemaId(),
+  });
   rows->manifests.reserve(files.deletes.size() + 1);
   for (auto& [spec, entries] : files.deletes) {
     rows->manifests.emplace_back(

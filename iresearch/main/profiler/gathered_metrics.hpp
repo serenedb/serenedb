@@ -20,7 +20,7 @@
 #include "iresearch/common/progress_bar/progress_bar.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/main/profiler/metrics.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -94,7 +94,7 @@ class GatheredMetrics {
   //! matching is skipped.
   bool track_all = false;
   //! Exact metric names from tracked_metrics globs with no wildcard characters.
-  irs::containers::NodeHashSet<std::string> tracked_exact;
+  irs::containers::FlatHashSet<std::string> tracked_exact;
   //! Prefix strings from tracked_metrics patterns of the form "prefix*" (stored
   //! without the trailing '*').
   std::set<std::string> tracked_prefixes;

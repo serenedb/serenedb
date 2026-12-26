@@ -156,7 +156,12 @@ void PlanUses::NoteList(const CatalogView& view, Oid referenced, Kind kind) {
 void PlanUses::NoteRight(const RoleAccess& role, const Object& object,
                          AclMode use) {
   if (!role.IsSystem()) {
-    _rights.emplace_back(role.role, role.database, object.header.oid, use);
+    _rights.push_back({
+      .role = role.role,
+      .role_database = role.database,
+      .object = object.header.oid,
+      .use = use,
+    });
   }
 }
 
@@ -164,16 +169,27 @@ void PlanUses::NoteMissing(const RoleAccess& role, const Object& object,
                            AclMode use) {
   const auto oid = object.header.oid;
   if (Known(oid) == &object) {
-    _rights.emplace_back(role.role, role.database, oid, use, true);
+    _rights.push_back({
+      .role = role.role,
+      .role_database = role.database,
+      .object = oid,
+      .is_missing = true,
+      .use = use,
+    });
   }
 }
 
 void PlanUses::NoteRight(const RoleAccess& role, const Object& relation,
                          std::span<const Oid> columns, AclMode use) {
   if (!role.IsSystem()) {
-    _rights.emplace_back(role.role, role.database, relation.header.oid, use,
-                         false, true,
-                         std::vector<Oid>{columns.begin(), columns.end()});
+    _rights.push_back({
+      .role = role.role,
+      .role_database = role.database,
+      .object = relation.header.oid,
+      .of_columns = true,
+      .use = use,
+      .columns = {columns.begin(), columns.end()},
+    });
   }
 }
 

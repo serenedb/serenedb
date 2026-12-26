@@ -21,6 +21,7 @@
 #include "iresearch/function/copy_function.hpp"
 #include "iresearch/parallel/scan_read_ahead.hpp"
 #include "iresearch/parser/tableref/table_function_ref.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -87,7 +88,7 @@ struct TableFunctionFileInitInput {
   //! from the types the function bound to. Only set for functions that declare
   //! "supports_cast_map" - the function converts to these types while reading,
   //! rather than having the conversion applied to its output
-  optional_ptr<const irs::containers::NodeHashMap<column_t, LogicalType>>
+  optional_ptr<const irs::containers::FlatHashMap<column_t, LogicalType>>
     cast_map;
   //! (Optional) The index each of the filters has in the scan - a function that
   //! keeps state per filter across the files of a scan (like an adaptive filter
@@ -96,7 +97,7 @@ struct TableFunctionFileInitInput {
   //! (Optional) Expressions the function must evaluate on the columns of its
   //! file before the filters are applied - used when a filter could not be
   //! expressed in the types the file stores
-  optional_ptr<const irs::containers::NodeHashMap<ProjectionIndex,
+  optional_ptr<const irs::containers::FlatHashMap<ProjectionIndex,
                                                   BaseFileReaderExpression>>
     expression_map;
   //! (Optional) The rows that were deleted from this file, which the function
@@ -108,7 +109,7 @@ struct TableFunctionFileInitInput {
   //! index they are projected in to the virtual column id wanted there. A
   //! virtual column gets an index of its own, past the columns the function
   //! bound
-  optional_ptr<const irs::containers::NodeHashMap<column_t, column_t>>
+  optional_ptr<const irs::containers::FlatHashMap<column_t, column_t>>
     virtual_columns;
   //! The file this function reads, its index within the scan, and the files the
   //! scan reads in total. TableFunctionInitInput::op is the operator all those
@@ -269,6 +270,10 @@ struct TableFunctionMultiFileSettings {
   FileGlobInput glob_input = FileGlobOptions::DISALLOW_EMPTY;
   MultiFileReader::MultiFileParameters parameters =
     MultiFileReader::MultiFileParameters::ALL;
+  //! Whether the schemas of the sampled files are combined into a union of
+  //! their columns - files are then allowed to be missing columns of the
+  //! combined schema
+  bool sampled_schema_is_union = true;
   //! How the files are referred to in error messages (e.g. "Parquet", "JSON") -
   //! defaults to the function name
   std::string reader_type;
@@ -277,10 +282,6 @@ struct TableFunctionMultiFileSettings {
   //! The named parameter of the wrapped function that sets how many files are
   //! sampled (if it has one)
   Identifier sample_files_parameter;
-  //! Whether the schemas of the sampled files are combined into a union of
-  //! their columns - files are then allowed to be missing columns of the
-  //! combined schema
-  bool sampled_schema_is_union = true;
 
   //! How the wrapped function takes part in the scan - all optional, see the
   //! typedefs above
@@ -295,12 +296,7 @@ struct TableFunctionMultiFileSettings {
   table_function_t lookup = nullptr;
   table_function_supports_read_ahead_t supports_lookup = nullptr;
   bool row_storage = false;
-  std::vector<std::string> row_id_names;
-  idx_t read_ahead_job_bytes = ScanReadAhead::ROW_GROUP_JOB_BYTES;
   bool lookup_is_io = false;
-  optional_idx whole_file_column;
-  table_function_held_bytes_t held_bytes = nullptr;
-  table_function_reopen_t reopen = nullptr;
   //! Whether one local state may be used to scan several files in turn - the
   //! scan then keeps the state it created rather than making a new one per
   //! file, so that what the function learns while reading a file (like the
@@ -316,6 +312,11 @@ struct TableFunctionMultiFileSettings {
   //! order its partitions (set_scan_order) and read only some of them
   //! (set_partitions_to_scan)
   bool scans_partitions = false;
+  std::vector<std::string> row_id_names;
+  idx_t read_ahead_job_bytes = ScanReadAhead::ROW_GROUP_JOB_BYTES;
+  optional_idx whole_file_column;
+  table_function_held_bytes_t held_bytes = nullptr;
+  table_function_reopen_t reopen = nullptr;
 };
 
 //! The function info of a multi-file wrapper - holds the single-file function
@@ -467,7 +468,7 @@ class TableFunctionFileReader : public BaseFileReader {
   optional_idx cardinality;
   //! The virtual columns that are read, as a map of the index they are
   //! projected in to their virtual column id
-  irs::containers::NodeHashMap<column_t, column_t> virtual_columns;
+  irs::containers::FlatHashMap<column_t, column_t> virtual_columns;
   //! The key-value metadata the wrapped function reported for this file
   InsertionOrderPreservingMap<Value> metadata;
   //! The operator this file is scanned for, and the files that scan reads

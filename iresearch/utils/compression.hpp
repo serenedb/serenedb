@@ -64,8 +64,8 @@ inline constexpr uint32_t kMaxFrameBytes = uint32_t{256} << 20;
 
 struct Frames {
   Codec codec = Codec::Zstd;
-  uint64_t raw_bytes = 0;
   uint32_t frame_bytes = kFrameBytes;
+  uint64_t raw_bytes = 0;
   absl::InlinedVector<uint32_t, 1> sizes;
   absl::InlinedVector<uint32_t, 1> raw_sizes;
 };

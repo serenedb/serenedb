@@ -241,6 +241,72 @@ SELECT unnest(array_agg(DISTINCT cat)) AS t FROM aa_idx WHERE cat LIKE 'r%'
 t
 red
 
+# --- A list of the terms collapses under both of its names, but not when it
+# leaves some of them out.
+query
+EXPLAIN (FORMAT compact) SELECT unnest(list(u)) AS t FROM (SELECT unnest(ts_dict_agg(cat)) AS u FROM aa_idx) q
+----
+QUERY PLAN
+HASH_GROUP_BY (est=3) Groups: #0
+  IRESEARCH_SCAN (est=6) Index: aa_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
+
+query
+EXPLAIN (FORMAT compact) SELECT unnest(array_agg(u)) AS t FROM (SELECT unnest(ts_dict_agg(cat)) AS u FROM aa_idx) q
+----
+QUERY PLAN
+HASH_GROUP_BY (est=3) Groups: #0
+  IRESEARCH_SCAN (est=6) Index: aa_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
+
+query
+SELECT unnest(array_agg(u)) AS t FROM (SELECT unnest(ts_dict_agg(cat)) AS u FROM aa_idx) q ORDER BY t
+----
+t
+amber
+blue
+green
+red
+
+query
+SELECT unnest(list(u) FILTER (WHERE u LIKE '%r%')) AS t FROM (SELECT unnest(ts_dict_agg(cat)) AS u FROM aa_idx) q ORDER BY t
+----
+t
+amber
+green
+red
+
+query
+SELECT unnest(array_agg(u) FILTER (WHERE u LIKE '%r%')) AS t FROM (SELECT unnest(ts_dict_agg(cat)) AS u FROM aa_idx) q ORDER BY t
+----
+t
+amber
+green
+red
+
+query
+SELECT unnest(list(DISTINCT n)) AS n FROM (SELECT length(u) AS n FROM (SELECT unnest(ts_dict_agg(cat)) AS u FROM aa_idx) q) r ORDER BY n
+----
+n
+3
+4
+5
+
+query
+SELECT unnest(array_agg(DISTINCT n)) AS n FROM (SELECT length(u) AS n FROM (SELECT unnest(ts_dict_agg(cat)) AS u FROM aa_idx) q) r ORDER BY n
+----
+n
+3
+4
+5
+
+query
+SELECT unnest(list(u ORDER BY u DESC)) AS t FROM (SELECT unnest(ts_dict_agg(cat)) AS u FROM aa_idx) q
+----
+t
+red
+green
+blue
+amber
+
 statement ok
 DROP TABLE aa
 

@@ -310,10 +310,10 @@ ClickHouseExchange::ClickHouseExchange(const ClickHouseChannel& channel,
     _options{OptionsOf(channel.context)},
     _request{
       .method = irs::http::Method::Post,
+      .once = request.writes,
       .url = _url,
       .headers = std::span{_headers}.first(_content_type.empty() ? 2 : 3),
       .body = _body,
-      .once = request.writes,
     },
     _reader{_request, _options} {
   const auto start = absl::Now();

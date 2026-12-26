@@ -17,6 +17,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -37,7 +38,7 @@ struct CSEExpressionInfo {
 
 //! The CSEReplacementState
 struct CSEReplacementState {
-  irs::containers::NodeHashMap<const Expression*, CSEExpressionInfo> infos;
+  irs::containers::FlatHashMap<const Expression*, CSEExpressionInfo> infos;
   //! The projection index of the new projection
   TableIndex projection_index;
   //! Map of expression -> CSENode

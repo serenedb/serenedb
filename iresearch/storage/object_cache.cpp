@@ -30,7 +30,7 @@
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/lru_cache.hpp"
 #include "iresearch/storage/buffer/buffer_pool.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -107,7 +107,7 @@ class PersistentObjects {
 
  private:
   absl::Mutex mutex;
-  irs::containers::NodeHashMap<object_cache::Key, std::shared_ptr<Entry>,
+  irs::containers::FlatHashMap<object_cache::Key, std::shared_ptr<Entry>,
                                object_cache::KeyHash, object_cache::KeyEqual>
     entries ABSL_GUARDED_BY(mutex);
 };

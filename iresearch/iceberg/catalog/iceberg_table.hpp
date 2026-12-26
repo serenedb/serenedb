@@ -29,7 +29,7 @@
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/planner/expression.hpp>
 #include <iresearch/planner/tableref/bound_at_clause.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -40,7 +40,7 @@
 namespace sdb::remote {
 
 using IcebergProperties =
-  irs::containers::NodeHashMap<std::string, std::string>;
+  irs::containers::FlatHashMap<std::string, std::string>;
 
 inline constexpr const char* kIcebergComment = "comment";
 inline constexpr const char* kIcebergLocation = "location";

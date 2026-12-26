@@ -55,12 +55,12 @@ struct MarkdownFileGlobalState : public GlobalTableFunctionState {
   std::atomic<idx_t> rows{0};
   std::vector<optional_idx> outputs;
   optional_idx file_row_number;
-  bool renders_content = false;
   absl::Mutex load_lock;
   std::atomic<bool> loaded{false};
+  bool filters_ready = false;
+  bool renders_content = false;
   std::atomic<idx_t> position{0};
   optional_ptr<const TableFilterSet> filter_set;
-  bool filters_ready = false;
   PushedFilters filters;
   std::vector<bool> writing;
 };

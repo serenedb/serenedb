@@ -767,6 +767,8 @@ class AsOfGlobalSourceState : public GlobalSourceState {
                          AsOfHashGroup::FinishedRuns& finished_runs)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 
+  //! Stop producing tasks
+  std::atomic<bool> stopped;
   //! The parent operator
   const PhysicalAsOfJoin& op;
   //! The source states for the hashed sort
@@ -785,8 +787,6 @@ class AsOfGlobalSourceState : public GlobalSourceState {
   std::atomic<idx_t> started;
   //! The number of tasks finished.
   std::atomic<idx_t> finished;
-  //! Stop producing tasks
-  std::atomic<bool> stopped;
   //! The progress of the tasks
   TaskProgress task_progress;
 
@@ -802,7 +802,7 @@ class AsOfGlobalSourceState : public GlobalSourceState {
 
 AsOfGlobalSourceState::AsOfGlobalSourceState(ClientContext& client,
                                              const PhysicalAsOfJoin& op)
-  : op(op), next_group(0), started(0), finished(0), stopped(false) {
+  : stopped(false), op(op), next_group(0), started(0), finished(0) {
   //  Take ownership of the hash groups
   auto& gsink = downCast<AsOfGlobalSinkState>(*op.sink_state);
 

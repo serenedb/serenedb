@@ -541,8 +541,8 @@ class CharacterPairs {
   bool _checked = false;
   bool _trusted = false;
   bool _split = false;
-  size_t _decoded = 0;
   uint8_t _largest = 0;
+  size_t _decoded = 0;
   std::span<const uint8_t> _rest;
   Planes _planes;
 };

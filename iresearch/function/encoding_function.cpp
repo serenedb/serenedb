@@ -26,6 +26,7 @@
 
 #include "iresearch/execution/operator/csv_scanner/encode/csv_encoder.hpp"
 #include "iresearch/main/config.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "simdutf.h"
 
 namespace duckdb {
@@ -233,7 +234,7 @@ void DecodeEncodedBuffer(CSVEncoderBuffer& encoded_buffer, char* target_buffer,
                        : UTF32 ? "invalid UTF-32 code point"
                                : "invalid UTF-16 code unit";
   throw InvalidInputException(
-    irs::containers::NodeHashMap<std::string, std::string>{
+    irs::containers::FlatHashMap<std::string, std::string>{
       {"encoding_error", reason}},
     UTF32 ? "File is not utf-32 encoded" : "File is not utf-16 encoded");
 }

@@ -28,8 +28,8 @@
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
+#include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
@@ -43,22 +43,21 @@ Expressions ChildrenOf(const Expression& expr) {
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::BOUND_FUNCTION:
       return downCast<BoundFunctionExpression>(expr).GetChildren();
-    case ExpressionClass::BOUND_OPERATOR:
-      return downCast<BoundOperatorExpression>(expr).GetChildren();
     case ExpressionClass::BOUND_CONJUNCTION:
       return downCast<BoundConjunctionExpression>(expr).GetChildren();
     case ExpressionClass::BOUND_AGGREGATE:
       return downCast<BoundAggregateExpression>(expr).GetChildren();
     default:
-      SDB_ASSERT(false);
-      return {};
+      SDB_UNREACHABLE();
   }
 }
 
 std::string_view NameOf(const Expression& expr) {
   return expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION
-           ? downCast<BoundFunctionExpression>(expr).Function().GetName()
-           : downCast<BoundAggregateExpression>(expr).Function().GetName();
+           ? downCast<BoundFunctionExpression>(expr).Function().GetPrimaryName()
+           : downCast<BoundAggregateExpression>(expr)
+               .Function()
+               .GetPrimaryName();
 }
 
 bool HasValue(const Expression& expr, ExpressionPattern::Is is) {
@@ -66,6 +65,8 @@ bool HasValue(const Expression& expr, ExpressionPattern::Is is) {
     using enum ExpressionPattern::Is;
     case Any:
       return true;
+    case NotNull:
+      return !downCast<BoundConstantExpression>(expr).GetValue().IsNull();
     case Foldable:
       return expr.GetExpressionClass() != ExpressionClass::BOUND_LAMBDA &&
              expr.IsFoldable();
@@ -162,10 +163,16 @@ bool TypePattern::Fits(const LogicalType& type) const {
 
 bool ExpressionPattern::Match(Expression& expr,
                               ExpressionBindings& bindings) const {
-  if (!FitsClass(expr.GetExpressionClass()) ||
-      !FitsType(expr.GetExpressionType()) ||
-      (!functions.empty() && !absl::c_linear_search(functions, NameOf(expr))) ||
-      !type.Fits(expr.GetReturnType()) || !HasValue(expr, is)) {
+  return FitsClass(expr.GetExpressionClass()) &&
+         FitsType(expr.GetExpressionType()) &&
+         (functions.empty() ||
+          absl::c_linear_search(functions, NameOf(expr))) &&
+         MatchIndexed(expr, bindings);
+}
+
+bool ExpressionPattern::MatchIndexed(Expression& expr,
+                                     ExpressionBindings& bindings) const {
+  if (!type.Fits(expr.GetReturnType()) || !HasValue(expr, is)) {
     return false;
   }
   bindings.emplace_back(expr);

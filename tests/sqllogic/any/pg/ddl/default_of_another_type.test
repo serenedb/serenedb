@@ -58,3 +58,48 @@ SELECT id, r BETWEEN 0 AND 10 AS r, c FROM doa_a;
 ----
 id	r	c
 1	t	5
+
+# A string has to be a value of the column's type, an expression is computed
+# when the default is needed.
+statement ok
+CREATE TYPE doa_mood AS ENUM ('sad', 'happy');
+
+statement ok
+CREATE DOMAIN doa_positive AS int CHECK (VALUE > 0);
+
+statement error invalid input syntax for type integer: "1.5"
+CREATE TABLE doa_bad (a int DEFAULT '1.5');
+
+statement error invalid input value for enum doa_mood: "calm"
+CREATE TABLE doa_bad (a doa_mood DEFAULT 'calm');
+
+statement ok
+CREATE TABLE doa_late (a int DEFAULT 1/0, b doa_positive DEFAULT '-1', c doa_mood DEFAULT 'happy', d int DEFAULT '7');
+
+statement error invalid input syntax for type integer: "q"
+ALTER TABLE doa_late ADD COLUMN e int DEFAULT 'q';
+
+statement error invalid input syntax for type integer: "q"
+ALTER TABLE doa_late ALTER COLUMN d SET DEFAULT 'q';
+
+statement error invalid input syntax for type integer: "q"
+CREATE DOMAIN doa_bad AS int DEFAULT 'q';
+
+statement error (?i)division by zero
+INSERT INTO doa_late (b) VALUES (1);
+
+statement error value for domain doa_positive violates check constraint
+INSERT INTO doa_late (a) VALUES (1);
+
+query
+INSERT INTO doa_late (a, b) VALUES (1, 1) RETURNING *;
+----
+a	b	c	d
+1	1	happy	7
+
+# There is no cast from an array to a number at all.
+statement ok
+CREATE TABLE doa_list (a int[] DEFAULT ARRAY[1], b int);
+
+statement error default for column "a" cannot be cast automatically to type integer
+ALTER TABLE doa_list ALTER COLUMN a TYPE int USING 1;

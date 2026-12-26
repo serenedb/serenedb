@@ -45,6 +45,10 @@ class PhysicalSpatialJoin final : public PhysicalJoin {
     double const_distance,
     std::vector<SpatialJoinPushdownTarget> filter_pushdown_targets);
 
+  // In case this is a ST_DWithin join, we store the constant distance here
+  bool has_const_distance = false;
+  double const_distance = 0.0;
+
   //! The condition of the join
   std::unique_ptr<Expression> condition;
   optional_ptr<Expression> build_side_key;
@@ -63,10 +67,6 @@ class PhysicalSpatialJoin final : public PhysicalJoin {
   std::shared_ptr<TupleDataLayout> layout;
   idx_t build_side_match_offset =
     0;  // This is the byte offset to the match column for right/outer joins
-
-  // In case this is a ST_DWithin join, we store the constant distance here
-  bool has_const_distance = false;
-  double const_distance = 0.0;
 
   // Probe-side targets into which we push a bounding-box filter derived from
   // the build-side R-tree

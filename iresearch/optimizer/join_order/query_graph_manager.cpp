@@ -28,6 +28,8 @@
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
 #include "iresearch/planner/operator/list.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -96,7 +98,7 @@ void QueryGraphManager::BuildPredicateModel() {
   }
 
   // Then assign stable final ids to every equality edge using the final roots.
-  irs::containers::NodeHashMap<idx_t, idx_t> root_to_equivalence_id;
+  irs::containers::FlatHashMap<idx_t, idx_t> root_to_equivalence_id;
   std::vector<std::vector<std::reference_wrapper<JoinPredicate>>>
     equality_class_predicates;
   for (auto predicate_ref : predicate_model.GetPredicates()) {
@@ -338,7 +340,7 @@ void QueryGraphManager::BindFilterEndpoints() {
       auto& right = BoundComparisonExpression::Right(comparison);
       // extract the bindings that are required for the left and right side of
       // the comparison
-      irs::containers::NodeHashSet<RelationIndex> left_bindings, right_bindings;
+      irs::containers::FlatHashSet<RelationIndex> left_bindings, right_bindings;
       relation_manager.ExtractBindings(left, left_bindings);
       relation_manager.ExtractBindings(right, right_bindings);
       GetColumnBinding(left, filter_info->left_binding);
@@ -370,7 +372,7 @@ void QueryGraphManager::BindFilterEndpoints() {
           filter_info->join_type == JoinType::INVALID) {
         continue;
       }
-      irs::containers::NodeHashSet<RelationIndex> left_bindings, right_bindings;
+      irs::containers::FlatHashSet<RelationIndex> left_bindings, right_bindings;
       D_ASSERT(filter_info->left_set);
       D_ASSERT(filter_info->right_set);
       D_ASSERT(filter_info->join_type == JoinType::SEMI ||
@@ -506,7 +508,7 @@ void QueryGraphManager::ClearExtractedExpressions() {
     }
     std::vector<std::unique_ptr<Expression>> remaining_expressions;
     for (auto& expression : op.expressions) {
-      irs::containers::NodeHashSet<RelationIndex> bindings;
+      irs::containers::FlatHashSet<RelationIndex> bindings;
       relation_manager.ExtractBindings(*expression, bindings);
       if (bindings.empty()) {
         remaining_expressions.push_back(std::move(expression));
@@ -529,7 +531,7 @@ std::unique_ptr<LogicalOperator> QueryGraphManager::Reconstruct(
   // now we have to rewrite the plan
   ClearExtractedExpressions();
 
-  irs::containers::NodeHashSet<RelationIndex> bindings;
+  irs::containers::FlatHashSet<RelationIndex> bindings;
   for (idx_t i = 0; i < relation_manager.NumRelations(); i++) {
     bindings.emplace(i);
   }
@@ -640,8 +642,8 @@ static void OrientInnerConditions(RelationManager& relation_manager,
     if (!condition.IsComparison()) {
       continue;
     }
-    irs::containers::NodeHashSet<RelationIndex> left_bindings;
-    irs::containers::NodeHashSet<RelationIndex> right_bindings;
+    irs::containers::FlatHashSet<RelationIndex> left_bindings;
+    irs::containers::FlatHashSet<RelationIndex> right_bindings;
     relation_manager.ExtractBindings(condition.GetLHS(), left_bindings);
     relation_manager.ExtractBindings(condition.GetRHS(), right_bindings);
     if (left_bindings.empty() || right_bindings.empty()) {

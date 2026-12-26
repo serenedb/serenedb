@@ -41,8 +41,8 @@ struct SchedulerProducerTasks {
 SchedulerAccount::SchedulerAccount(TaskSchedulerQueue& queue_p,
                                    SchedulerClass scheduler_class_p)
   : queue(queue_p),
-    scheduler_class(scheduler_class_p),
-    tasks(std::make_unique<SchedulerAccountTasks>()) {}
+    tasks(std::make_unique<SchedulerAccountTasks>()),
+    scheduler_class(scheduler_class_p) {}
 
 SchedulerAccount::~SchedulerAccount() { queue.Forget(*this); }
 

@@ -80,8 +80,8 @@ struct Sq8Weights {
   float uniform_sq = 0;
   size_t d = 0;
   bool l2 = false;
-  std::vector<int8_t> uq;
   float int_dot_scale = 0;
+  std::vector<int8_t> uq;
   float int_sum_scale = 0;
   float int_bias = 0;
 };

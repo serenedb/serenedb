@@ -36,25 +36,24 @@ class PositionalJoinGlobalState : public GlobalSinkState {
  public:
   explicit PositionalJoinGlobalState(ClientContext& context,
                                      const PhysicalPositionalJoin& op)
-    : rhs(context, op.children[1].get().GetTypes()),
-      initialized(false),
+    : initialized(false),
+      exhausted(false),
+      rhs(context, op.children[1].get().GetTypes()),
       source_count(0),
       source_offset(0),
-      exhausted(false),
       rows_scanned(0) {
     rhs.InitializeAppend(append_state);
   }
 
+  bool initialized;
+  bool exhausted;
   ColumnDataCollection rhs;
   ColumnDataAppendState append_state;
   absl::Mutex rhs_lock;
-
-  bool initialized;
   ColumnDataScanState scan_state;
   DataChunk source;
   idx_t source_count;
   idx_t source_offset;
-  bool exhausted;
   std::atomic<idx_t> rows_scanned;
 
   void InitializeScan();

@@ -298,9 +298,9 @@ TEST_F(PrintTest, SequencesTypesAndSchemas) {
   const auto rated = [](Oid oid, std::string name, bool validated) {
     return DomainCheck{
       .oid = oid,
+      .validated = validated,
       .name = std::move(name),
       .expression = Call("rate", kRate, Listed(ColumnRef({"value"}))),
-      .validated = validated,
     };
   };
   positive.domain->checks = {rated(Stored(43), "is_rated", true),

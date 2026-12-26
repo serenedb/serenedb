@@ -33,7 +33,7 @@ std::unique_ptr<Expression> ArithmeticSimplificationRule::Apply(
     return std::make_unique<BoundConstantExpression>(
       Value(root.GetReturnType()));
   }
-  auto& func_name = root.Function().GetName();
+  const auto func_name = root.Function().GetPrimaryName();
   if (func_name == "/") {
     if (constant_child == 1 && constant.GetValue() == 1 &&
         (root.GetChildren()[0]->GetReturnType().id() == LogicalTypeId::FLOAT ||

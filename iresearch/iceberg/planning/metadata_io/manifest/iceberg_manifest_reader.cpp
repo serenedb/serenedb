@@ -19,6 +19,7 @@
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/common/vector/vector_iterator.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 
 namespace duckdb {
@@ -62,9 +63,9 @@ static std::optional<T> ReadOptionalField(const ENTRY& entry) {
   return std::nullopt;
 }
 
-static irs::containers::NodeHashMap<int32_t, Value> GetBounds(
+static irs::containers::FlatHashMap<int32_t, Value> GetBounds(
   const IntStringMapEntries::ValueEntry& entry) {
-  irs::containers::NodeHashMap<int32_t, Value> parsed_bounds;
+  irs::containers::FlatHashMap<int32_t, Value> parsed_bounds;
   if (!entry.IsValid()) {
     return parsed_bounds;
   }
@@ -82,9 +83,9 @@ static irs::containers::NodeHashMap<int32_t, Value> GetBounds(
   return parsed_bounds;
 }
 
-static irs::containers::NodeHashMap<int32_t, int64_t> GetCounts(
+static irs::containers::FlatHashMap<int32_t, int64_t> GetCounts(
   const char* name, const IntIntMapEntries::ValueEntry& entry) {
-  irs::containers::NodeHashMap<int32_t, int64_t> parsed_counts;
+  irs::containers::FlatHashMap<int32_t, int64_t> parsed_counts;
   if (!entry.IsValid()) {
     return parsed_counts;
   }

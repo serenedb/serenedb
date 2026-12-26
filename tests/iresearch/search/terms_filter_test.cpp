@@ -84,8 +84,8 @@ irs::BooleanFilter MakeFilter(irs::field_id field, const TermsSpec& options) {
     q.Add(
       irs::TermClause{
         .field = field,
-        .term = irs::bstring{irs::ViewCast<irs::byte_type>(term.first)},
-        .boost = term.second},
+        .boost = term.second,
+        .term = irs::bstring{irs::ViewCast<irs::byte_type>(term.first)}},
       irs::Occur::Should);
   }
   // A threshold larger than the bucket can never be met, and `BooleanFilter`

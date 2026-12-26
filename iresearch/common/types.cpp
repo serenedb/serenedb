@@ -1463,6 +1463,10 @@ bool ApproxEqual(double ldecimal, double rdecimal) {
 }
 
 void LogicalType::Serialize(Serializer& serializer) const {
+  if (serializer.known_type && (*serializer.known_type)(*this)) {
+    serializer.WriteProperty<sdb::catalog::Oid>(99, "oid", Oid());
+    return;
+  }
   serializer.WriteProperty<LogicalTypeId>(100, "id", id());
   // types without parameters are written without type info
   optional_ptr<const LogicalTypeInfo> type_info;
@@ -1478,6 +1482,15 @@ void LogicalType::Serialize(Serializer& serializer) const {
 }
 
 LogicalType LogicalType::Deserialize(Deserializer& deserializer) {
+  if (const auto oid =
+        deserializer.ReadPropertyWithDefault<sdb::catalog::Oid>(99, "oid")) {
+    auto type = deserializer.Get<FindType>()(oid);
+    if (!deserializer.Has<RenumberType>()) {
+      return type;
+    }
+    const auto renumber = deserializer.Get<RenumberType>();
+    return type.WithOid(renumber(oid), type.Name(), renumber(type.ArrayOid()));
+  }
   auto id = deserializer.ReadProperty<LogicalTypeId>(100, "id");
   auto type_info =
     deserializer.ReadPropertyWithDefault<std::unique_ptr<LogicalTypeInfo>>(

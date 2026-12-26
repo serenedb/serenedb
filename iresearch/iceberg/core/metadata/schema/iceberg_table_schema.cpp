@@ -15,6 +15,7 @@
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/list.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 
 namespace duckdb {
@@ -68,7 +69,7 @@ rest_api_objects::Schema IcebergTableSchema::ToRESTObject() const {
 }
 
 void IcebergTableSchema::PopulateSourceIdMap(
-  irs::containers::NodeHashMap<uint64_t, ColumnIndex>& source_to_column_id,
+  irs::containers::FlatHashMap<uint64_t, ColumnIndex>& source_to_column_id,
   const std::vector<std::unique_ptr<IcebergColumnDefinition>>& columns,
   optional_ptr<ColumnIndex> parent) {
   for (idx_t i = 0; i < columns.size(); i++) {
@@ -115,7 +116,7 @@ const IcebergColumnDefinition& IcebergTableSchema::GetFromColumnIndex(
   return GetFromColumnIndex(column->GetChildren(), column_index, depth + 1);
 }
 
-const irs::containers::NodeHashMap<uint64_t, ColumnIndex>&
+const irs::containers::FlatHashMap<uint64_t, ColumnIndex>&
 IcebergTableSchema::GetSourceIdMap() const {
   absl::MutexLock guard(source_id_map_lock);
   if (!source_id_map_populated) {

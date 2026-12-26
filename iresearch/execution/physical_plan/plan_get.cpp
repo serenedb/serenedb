@@ -23,6 +23,7 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -149,13 +150,10 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalGet& op) {
                         op.function.supports_pushdown_type)) {
     std::vector<std::unique_ptr<Expression>> select_list;
     std::unique_ptr<Expression> unsupported_filter;
-    irs::containers::NodeHashSet<ProjectionIndex> to_remove;
+    irs::containers::FlatHashSet<ProjectionIndex> to_remove;
 
     std::optional<virtual_column_map_t> virtual_columns;
     const auto virtual_column = [&](column_t id) -> const TableColumn& {
-      if (!op.function.get_virtual_columns) {
-        return op.virtual_columns.at(id);
-      }
       if (!virtual_columns) {
         virtual_columns =
           op.function.get_virtual_columns(context, op.bind_data.get());

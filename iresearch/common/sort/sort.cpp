@@ -29,6 +29,7 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/temporary_memory_manager.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -89,7 +90,7 @@ Sort::Sort(ClientContext& client_context_p,
 
   // Create mapping from input column to key (so we won't duplicate columns in
   // key/payload)
-  irs::containers::NodeHashMap<idx_t, idx_t> input_column_to_key;
+  irs::containers::FlatHashMap<idx_t, idx_t> input_column_to_key;
   for (idx_t key_idx = 0; key_idx < orders.size(); key_idx++) {
     const auto& key_order_expr = *orders[key_idx].expression;
     if (key_order_expr.GetExpressionClass() == ExpressionClass::BOUND_REF) {
@@ -168,13 +169,13 @@ class SortLocalSinkState : public LocalSinkState {
 class SortGlobalSinkState : public GlobalSinkState {
  public:
   explicit SortGlobalSinkState(ClientContext& context)
-    : num_threads(TaskScheduler::QueryThreads(context)),
+    : external(SDB_FAILURE_ARMED("force_external")),
+      any_combined(false),
+      num_threads(TaskScheduler::QueryThreads(context)),
       temporary_memory_state(
         TemporaryMemoryManager::Get(context).Register(context)),
       sorted_tuples(0),
       sunk_tuples(0),
-      external(SDB_FAILURE_ARMED("force_external")),
-      any_combined(false),
       total_count(0),
       partition_size(0) {}
 
@@ -229,6 +230,10 @@ class SortGlobalSinkState : public GlobalSinkState {
   }
 
  public:
+  //! Whether this is an external sort
+  std::atomic<bool> external;
+  //! Whether any thread has called Combine yet
+  bool any_combined;
   //! Total number of threads
   const idx_t num_threads;
   //! Temporary memory state for managing this sort's memory usage
@@ -242,11 +247,6 @@ class SortGlobalSinkState : public GlobalSinkState {
   std::atomic<idx_t> sunk_tuples;
   //! Keeps the sink progress monotonic
   MonotonicProgress sink_progress;
-
-  //! Whether this is an external sort
-  std::atomic<bool> external;
-  //! Whether any thread has called Combine yet
-  bool any_combined;
 
   //! Total count (for the source phase)
   idx_t total_count;

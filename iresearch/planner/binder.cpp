@@ -109,9 +109,9 @@ Binder::Binder(ClientContext& context, std::shared_ptr<Binder> parent_binder,
   : context(context),
     bind_context(*this),
     parent(std::move(parent_binder)),
-    binder_type(binder_type),
     global_binder_state(parent ? parent->global_binder_state
-                               : std::make_shared<GlobalBinderState>()) {
+                               : std::make_shared<GlobalBinderState>()),
+    binder_type(binder_type) {
   if (!parent) {
     scope =
       &global_binder_state->AddScope(sdb::catalog::SessionLookup(context));
@@ -721,7 +721,7 @@ void Binder::AllowLocation(std::string_view location) {
 std::unique_ptr<Expression> Binder::BindName(std::string_view text,
                                              std::unique_ptr<Expression> cast) {
   const auto* constant = KnownText(text);
-  if (!constant) {
+  if (!constant || constant->cast) {
     return cast;
   }
   if (const auto oid = constant->reference.oid; oid != 0) {

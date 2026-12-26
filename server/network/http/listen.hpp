@@ -30,11 +30,11 @@ namespace sdb::network {
 
 struct HttpListenOptions final : ListenOptions {
   bool https = false;
+  bool create_schema = true;
   std::vector<const http::Api*> apis;
   std::string database;
   std::string schema;
   std::string anonymous_role;
-  bool create_schema = true;
 };
 
 const HttpListenOptions& HttpOptions(const ListenSpec& spec);

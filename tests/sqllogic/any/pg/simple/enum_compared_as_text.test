@@ -1,0 +1,28 @@
+# A value of an enum that is cast to text is compared as a text, also with texts
+# that are no value of the enum.
+
+statement ok
+CREATE TYPE ect_mood AS ENUM ('sad', 'ok');
+
+statement ok
+CREATE TABLE ect (id int, m ect_mood, t text);
+
+statement ok
+INSERT INTO ect VALUES (1, 'sad', 'sad'), (2, 'ok', 'sad'), (3, NULL, 'ok');
+
+query
+SELECT id, m::text <> 'calm' AS other, m::text = 'calm' AS same, m::text IN ('calm', 'sad') AS listed, m::text IN ('ok', t) AS with_column,
+       m::text IS DISTINCT FROM 'calm' AS is_distinct, m::text IN ('calm', NULL) AS with_null
+FROM ect ORDER BY id;
+----
+id	other	same	listed	with_column	is_distinct	with_null
+1	t	f	t	t	t	NULL
+2	t	f	f	t	t	NULL
+3	NULL	NULL	NULL	NULL	t	NULL
+
+query
+SELECT (SELECT count(*) FROM ect WHERE m::text <> 'calm') AS other, (SELECT count(*) FROM ect WHERE m::text IN ('calm', 'sad')) AS listed,
+       (SELECT count(*) FROM ect WHERE m::text NOT IN ('calm', 'sad')) AS not_listed;
+----
+other	listed	not_listed
+2	1	1

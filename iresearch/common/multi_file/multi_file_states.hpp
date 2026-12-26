@@ -23,6 +23,7 @@
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/parallel/scan_read_ahead.hpp"
 #include "iresearch/storage/table/row_group_order_options.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -197,12 +198,17 @@ struct MultiFileGlobalState : public GlobalTableFunctionState {
   //! abort. Atomic because a cancelled file open settles it while the
   //! scheduling thread may hold the lock.
   std::atomic<bool> error_opening_file{false};
+  bool one_row_files = false;
+  bool shares_mapping = false;
+  //! Whether the scan reads planned partitions
+  //! (MultiFileBindData::PlansPartitions) - every file is then opened upfront,
+  //! and claims follow planned_files
+  bool planned = false;
+  bool claims_in_order = true;
   std::atomic<idx_t> claim_budget{DConstants::INVALID_INDEX};
   std::atomic<idx_t> files_wanted{DConstants::INVALID_INDEX};
   idx_t files_taken = 0;
   idx_t files_done = 0;
-  bool one_row_files = false;
-  bool shares_mapping = false;
   idx_t run_files = 1;
   std::unique_ptr<HeldMemory> held_memory;
   //! Signalled when an async file open settles, waking the threads waiting for
@@ -217,11 +223,6 @@ struct MultiFileGlobalState : public GlobalTableFunctionState {
   mutable idx_t completed_file_index = 0;
   //! The current set of readers
   std::vector<std::unique_ptr<MultiFileReaderData>> readers;
-
-  //! Whether the scan reads planned partitions
-  //! (MultiFileBindData::PlansPartitions) - every file is then opened upfront,
-  //! and claims follow planned_files
-  bool planned = false;
   //! The file every claim of a planned scan reads from, in claim order - the
   //! reader of that file hands out its partitions in the planned order itself
   std::vector<idx_t> planned_files;
@@ -231,7 +232,6 @@ struct MultiFileGlobalState : public GlobalTableFunctionState {
   std::vector<idx_t> planned_claims_left;
 
   idx_t batch_index = 0;
-  bool claims_in_order = true;
   idx_t first_unopened = 0;
 
   idx_t max_threads = 1;
@@ -310,15 +310,15 @@ struct MultiFileLocalState : public LocalTableFunctionState {
   std::unique_ptr<ScanReadAheadJobWrapper<MultiFileScanJobState>> job;
   //! Job's state
   MultiFileJobState job_state = MultiFileJobState::NONE;
-  //! The chunk written to by the reader, handed to FinalizeChunk to transform
-  //! to the global schema
-  DataChunk scan_chunk;
   //! Set when the previous Scan() returned BLOCKED, so the next Scan()
   //! preserves the partial chunk
   bool resuming_blocked_scan = false;
+  bool scans_into_output = false;
+  //! The chunk written to by the reader, handed to FinalizeChunk to transform
+  //! to the global schema
+  DataChunk scan_chunk;
   //! The file index that scan_chunk is initialized for.
   idx_t scan_chunk_file_index = DConstants::INVALID_INDEX;
-  bool scans_into_output = false;
   //! The executor to transform scan_chunk into the final result with
   //! FinalizeChunk
   ExpressionExecutor executor;
@@ -350,7 +350,7 @@ struct MultiFileLookupGroup {
 };
 
 struct MultiFileLookupLocalState : public LocalTableFunctionState {
-  irs::containers::NodeHashMap<idx_t, std::unique_ptr<LocalTableFunctionState>>
+  irs::containers::FlatHashMap<idx_t, std::unique_ptr<LocalTableFunctionState>>
     scan_states;
   std::vector<std::unique_ptr<MultiFileLookupWorkspace>> workspaces;
   std::vector<idx_t> order;

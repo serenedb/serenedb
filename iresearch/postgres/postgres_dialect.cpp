@@ -120,10 +120,10 @@ std::string TypeName(const duckdb::LogicalType& type, bool nullable) {
 }  // namespace
 
 constinit const SqlDialect kPostgresDialect{
-  .no_column = "NULL::boolean",
-  .text_collation = "C",
   .compares_nulls = true,
   .describes_commands = true,
+  .no_column = "NULL::boolean",
+  .text_collation = "C",
   .append_constant = AppendConstant,
   .append_field = AppendField,
   .append_order = AppendOrder,

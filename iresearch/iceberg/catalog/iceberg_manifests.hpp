@@ -32,7 +32,7 @@
 #include <iresearch/iceberg/core/metadata/snapshot/iceberg_snapshot.hpp>
 #include <iresearch/iceberg/core/metadata/snapshot/iceberg_snapshot_metrics.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/utils/containers/node_hash_set.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -49,11 +49,11 @@ struct IcebergManifests {
 
 struct IcebergRows {
   duckdb::IcebergSnapshotOperationType operation;
-  int32_t schema_id;
-  std::vector<duckdb::IcebergPendingManifest> manifests;
-  irs::containers::NodeHashSet<duckdb::IcebergFileIdentity> replaced;
   bool replaces_data = false;
   bool replaces_vectors = false;
+  int32_t schema_id;
+  std::vector<duckdb::IcebergPendingManifest> manifests;
+  irs::containers::FlatHashSet<duckdb::IcebergFileIdentity> replaced;
 };
 
 struct IcebergPending {

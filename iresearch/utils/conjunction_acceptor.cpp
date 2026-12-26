@@ -261,11 +261,11 @@ FuzzyConjunction::FuzzyConjunction(
   const std::array<uint8_t, 256>& fuzzy_bytemap, size_t max_mem,
   bool starts_with, TextUnit unit)
   : _size{patterns.size()},
-    _starts_with{starts_with},
-    _unit{unit},
     _lower{lower},
     _bytes{bytes},
-    _max_mem{max_mem} {
+    _max_mem{max_mem},
+    _starts_with{starts_with},
+    _unit{unit} {
   Parts start{};
   Collect(patterns, _patterns, start, _lower, _suffixes, _infix, _bytes);
   if (patterns.empty()) {

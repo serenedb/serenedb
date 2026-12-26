@@ -472,10 +472,10 @@ void DecodeFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
 struct FormatPiece {
   std::string_view literal;
   char type = 0;
-  duckdb::idx_t argument = 0;
-  duckdb::idx_t width_argument = 0;
   bool left_align = false;
   int width = 0;
+  duckdb::idx_t argument = 0;
+  duckdb::idx_t width_argument = 0;
 };
 
 int32_t ParseFormatNumber(std::string_view digits) {

@@ -41,7 +41,7 @@
 #include "iresearch/storage/buffer/temporary_file_information.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/external_file_cache/cache_validation.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -225,7 +225,7 @@ class ExternalFileCacheBlocks {
   //! still pin those
   std::vector<std::shared_ptr<BlockHandle>> handles ABSL_GUARDED_BY(lock);
   //! The copies the file's readers share, by the offset of their bytes
-  irs::containers::NodeHashMap<idx_t, Copy> copies ABSL_GUARDED_BY(lock);
+  irs::containers::FlatHashMap<idx_t, Copy> copies ABSL_GUARDED_BY(lock);
   //! How many copies there are: a reader of a file without any looks for none
   std::atomic<idx_t> copy_count{0};
   //! The earliest freshness deadline the responses to fetches of the blocks
@@ -429,7 +429,6 @@ class InputFile : public std::enable_shared_from_this<InputFile> {
   const optional_ptr<ExternalFileCache> cache;
   const std::string path;
   std::atomic<idx_t> size;
-  const bool unbacked;
   const ExternalFileCacheFileInfo info;
   mutable absl::Mutex source_lock;
   std::shared_ptr<FileHandle> source ABSL_GUARDED_BY(source_lock);
@@ -437,10 +436,11 @@ class InputFile : public std::enable_shared_from_this<InputFile> {
   //! Bytes the background fetches of this file are fetching right now
   std::atomic<idx_t> in_flight{0};
   std::atomic<bool> reuse_forbidden{false};
+  bool paged = false;
+  const bool unbacked;
 
   const std::unique_ptr<MemoryMappedFile> mapping;
   const_data_ptr_t data = nullptr;
-  bool paged = false;
   PageResidencyMap residency;
 };
 
@@ -740,7 +740,7 @@ class ExternalFileCache {
   BufferManager& buffer_manager;
 
   mutable absl::Mutex file_lock;
-  irs::containers::NodeHashMap<std::string, FileRecord> files
+  irs::containers::FlatHashMap<std::string, FileRecord> files
     ABSL_GUARDED_BY(file_lock);
   static constexpr idx_t MIN_SWEEP_RECORDS = 1024;
   //! The record count at which the next open sweeps the records
@@ -751,7 +751,7 @@ class ExternalFileCache {
   //! when fetching stops, since the cache outlives the scheduler
   absl::Mutex fetch_lock;
   std::unique_ptr<TaskExecutor> fetch_tasks ABSL_GUARDED_BY(fetch_lock);
-  irs::containers::NodeHashMap<const BlockMemory*,
+  irs::containers::FlatHashMap<const BlockMemory*,
                                std::shared_ptr<PendingFetch>>
     pending_fetches ABSL_GUARDED_BY(fetch_lock);
   bool stopped ABSL_GUARDED_BY(fetch_lock) = false;

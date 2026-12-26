@@ -158,11 +158,11 @@ using OwnedContainer = std::unique_ptr<container_t, ContainerFree>;
 struct UnitedContainer {
   OwnedContainer container;
   uint8_t type = 0;
+  bool sparse = false;
+  bool to_run = false;
   int64_t count = 0;
   int64_t replaced = 0;
   uint64_t spans = 0;
-  bool sparse = false;
-  bool to_run = false;
 };
 
 UnitedContainer Unite(const roaring::api::roaring_array_t& from, int32_t i,

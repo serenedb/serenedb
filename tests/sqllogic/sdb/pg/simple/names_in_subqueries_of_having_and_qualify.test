@@ -1,0 +1,27 @@
+# A subquery in HAVING or QUALIFY may use what the query around it computes.
+
+statement ok
+CREATE TABLE nsh (id int);
+
+statement ok
+INSERT INTO nsh VALUES (1), (2), (3);
+
+query
+SELECT id AS x, row_number() OVER (ORDER BY id) AS r FROM nsh QUALIFY (SELECT x) > 1 ORDER BY x;
+----
+x	r
+2	2
+3	3
+
+query
+SELECT id + 1 AS g, count(*) AS n FROM nsh GROUP BY g HAVING (SELECT g) > 2 ORDER BY g;
+----
+g	n
+3	1
+4	1
+
+query
+SELECT count(*) AS n FROM nsh GROUP BY nsh.id HAVING (SELECT id) > 2;
+----
+n
+1

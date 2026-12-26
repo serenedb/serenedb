@@ -17,7 +17,7 @@
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/validity_mask.hpp"
 #include "iresearch/function/table/arrow/arrow_type_info.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -56,7 +56,7 @@ class ArrowTypeExtensionData {
   LogicalType GetInternalType() const;
 
   //! This function returns possible extension types to given DuckDB types
-  static irs::containers::NodeHashMap<
+  static irs::containers::FlatHashMap<
     idx_t, const std::shared_ptr<ArrowTypeExtensionData>>
   GetExtensionTypes(ClientContext& context,
                     const std::vector<LogicalType>& duckdb_types);
@@ -79,9 +79,9 @@ class ArrowType {
   explicit ArrowType(std::string error_message_p,
                      bool not_implemented_p = false)
     : type(LogicalTypeId::INVALID),
+      not_implemented(not_implemented_p),
       type_info(nullptr),
-      error_message(std::move(error_message_p)),
-      not_implemented(not_implemented_p) {}
+      error_message(std::move(error_message_p)) {}
 
  public:
   LogicalType GetDuckType(bool use_dictionary = false) const;
@@ -127,16 +127,16 @@ class ArrowType {
   std::unique_ptr<ArrowType> dictionary_type;
   //! Is run-end-encoded
   bool run_end_encoded = false;
+  //! In case of an error do we throw not implemented?
+  bool not_implemented = false;
   std::unique_ptr<ArrowTypeInfo> type_info;
   //! Error message in case of an invalid type (i.e., from an unsupported
   //! extension)
   std::string error_message;
-  //! In case of an error do we throw not implemented?
-  bool not_implemented = false;
 };
 
 using arrow_column_map_t =
-  irs::containers::NodeHashMap<idx_t, std::shared_ptr<ArrowType>>;
+  irs::containers::FlatHashMap<idx_t, std::shared_ptr<ArrowType>>;
 
 struct ArrowTableSchema {
  public:

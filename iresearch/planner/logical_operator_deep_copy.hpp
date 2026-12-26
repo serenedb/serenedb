@@ -16,6 +16,7 @@
 #include "iresearch/planner/bound_tokens.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
 #include "iresearch/planner/logical_tokens.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -45,14 +46,14 @@ class LogicalOperatorDeepCopy : public LogicalOperatorVisitor {
 
  private:
   Binder& binder;
-  irs::containers::NodeHashMap<TableIndex, TableIndex> table_idx_replacements;
+  irs::containers::FlatHashMap<TableIndex, TableIndex> table_idx_replacements;
 };
 
 //! The TableBindingReplacer updates table bindings, utility for optimizers
 class TableBindingReplacer : LogicalOperatorVisitor {
  public:
   explicit TableBindingReplacer(
-    irs::containers::NodeHashMap<TableIndex, TableIndex>&
+    irs::containers::FlatHashMap<TableIndex, TableIndex>&
       table_idx_replacements);
 
  public:
@@ -63,7 +64,7 @@ class TableBindingReplacer : LogicalOperatorVisitor {
 
  public:
   //! Contains all bindings that need to be updated
-  const irs::containers::NodeHashMap<TableIndex, TableIndex>&
+  const irs::containers::FlatHashMap<TableIndex, TableIndex>&
     table_idx_replacements;
 };
 

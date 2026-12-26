@@ -37,6 +37,8 @@
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "parquet_types.h"
 
 namespace duckdb {
@@ -241,7 +243,7 @@ bool GeoParquetFileMetadata::MetadataEntry(ParquetWriter& parquet_writer,
                                            duckdb_parquet::KeyValue& kv) {
   // GeoParquet does not support M or ZM coordinates. So remove any columns that
   // have them.
-  irs::containers::NodeHashSet<std::string> invalid_columns;
+  irs::containers::FlatHashSet<std::string> invalid_columns;
   for (auto& column : geometry_columns) {
     if (column.second.stats.extent.HasM()) {
       invalid_columns.insert(column.first);

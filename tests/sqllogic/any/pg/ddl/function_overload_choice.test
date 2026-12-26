@@ -168,6 +168,77 @@ int	bigint
 int	bigint
 
 
+# A number takes the overload for numbers, not the one for json.
+statement ok
+CREATE FUNCTION json_or_numeric(json) RETURNS text LANGUAGE sql AS $$ SELECT 'json' $$;
+
+statement ok
+CREATE FUNCTION json_or_numeric(numeric) RETURNS text LANGUAGE sql AS $$ SELECT 'numeric' $$;
+
+statement ok
+CREATE FUNCTION json_or_double(json) RETURNS text LANGUAGE sql AS $$ SELECT 'json' $$;
+
+statement ok
+CREATE FUNCTION json_or_double(double precision) RETURNS text LANGUAGE sql AS $$ SELECT 'double' $$;
+
+query
+SELECT json_or_numeric(1::int) AS n_int, json_or_double(1::int) AS d_int, json_or_double(1.5::numeric) AS d_numeric, json_or_numeric('[1]'::json) AS n_json;
+----
+n_int	d_int	d_numeric	n_json
+numeric	double	double	json
+
+
+# Types of the user, their arrays and numbers are different kinds.
+statement ok
+CREATE TYPE foc_pair AS (x int, y int);
+
+statement ok
+CREATE FUNCTION of_kind(foc_pair) RETURNS text LANGUAGE sql AS $$ SELECT 'pair' $$;
+
+statement ok
+CREATE FUNCTION of_kind(foc_pair[]) RETURNS text LANGUAGE sql AS $$ SELECT 'pairs' $$;
+
+statement ok
+CREATE FUNCTION of_kind(int) RETURNS text LANGUAGE sql AS $$ SELECT 'int' $$;
+
+query
+SELECT of_kind(ROW(1, 2)::foc_pair) AS pair, of_kind(ARRAY[ROW(1, 2)::foc_pair]) AS pairs, of_kind(1::smallint) AS number, of_kind(NULL::foc_pair) AS nothing;
+----
+pair	pairs	number	nothing
+pair	pairs	int	pair
+
+statement error
+SELECT of_kind('1');
+
+# A value without a type is taken for the type of the others only if they agree.
+statement ok
+CREATE FUNCTION of_two(int, date) RETURNS text LANGUAGE sql AS $$ SELECT 'int, date' $$;
+
+statement ok
+CREATE FUNCTION of_two(date, int) RETURNS text LANGUAGE sql AS $$ SELECT 'date, int' $$;
+
+statement ok
+CREATE FUNCTION of_three(int, date, int) RETURNS text LANGUAGE sql AS $$ SELECT 'int, date, int' $$;
+
+statement ok
+CREATE FUNCTION of_three(int, date, date) RETURNS text LANGUAGE sql AS $$ SELECT 'int, date, date' $$;
+
+query
+SELECT of_two(1, '2020-01-01') AS number_first, of_two('2020-01-01', 1) AS date_first, of_three(1, '2020-01-01', DATE '2020-01-01') AS dates;
+----
+number_first	date_first	dates
+int, date	date, int	int, date, date
+
+statement error
+SELECT of_two('1', '2');
+
+statement error
+SELECT of_three(1, DATE '2020-01-01', '2');
+
+statement error
+SELECT of_three(1, '2020-01-01', '2');
+
+
 statement ok
 RESET search_path;
 

@@ -21,6 +21,7 @@
 #include "iresearch/parquet/parquet_reader.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
@@ -43,7 +44,7 @@ struct ReadSingleParquetFileData : public TableFunctionData {
   optional_idx cardinality;
   //! The expressions the reader evaluates on columns instead of reading them
   //! (e.g. their length for strlen)
-  irs::containers::NodeHashMap<idx_t, ParquetReaderProjectionExpression>
+  irs::containers::FlatHashMap<idx_t, ParquetReaderProjectionExpression>
     projection_expressions;
 
   //! Read the given column as the result of an expression on it - the column

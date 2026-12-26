@@ -549,6 +549,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
     std::atomic_uint32_t claimers{0};
     std::atomic_uint32_t published{0};
     std::atomic_bool merge_taken{false};
+    uint32_t verify_first = std::numeric_limits<uint32_t>::max();
 
     struct FetchUnit {
       uint32_t seg;
@@ -557,7 +558,6 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
     };
     std::vector<irs::ScoreDoc> answer;
     std::span<const irs::ScoreDoc> ranked;
-    uint32_t verify_first = std::numeric_limits<uint32_t>::max();
     std::vector<FetchUnit> fetch_units;
     std::atomic_uint32_t next_fetch_unit{0};
     std::vector<std::unique_ptr<duckdb::DataChunk>> fetched;
@@ -619,24 +619,24 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   uint32_t thread_slot = std::numeric_limits<uint32_t>::max();
   irs::ColFilterStateCache filter_states;
   uint32_t classified_seg = std::numeric_limits<uint32_t>::max();
+  uint32_t checked_seg = std::numeric_limits<uint32_t>::max();
   irs::ColFilterClassification seg_cls;
   irs::ColFilterClassification column_form_cls;
-  uint32_t checked_seg = std::numeric_limits<uint32_t>::max();
   RowGroupChecks rg_checks;
   ScanUnits::Range claimed;
   uint32_t claimed_run = 0;
+  uint32_t finished = 0;
   ScanUnits::Slot* slot = nullptr;
   ScanUnits::Slot private_slot{0};
-  uint32_t finished = 0;
   ScanOrderBound order_bound;
   bool has_unit = false;
+  bool units_exhausted = false;
+  bool sample_seeded = false;
   ScanUnit unit;
   uint64_t batch = 0;
-  bool units_exhausted = false;
   uint64_t rg_units = 0;
   uint64_t produced_rows = 0;
   duckdb::RandomEngine sample_random{-1};
-  bool sample_seeded = false;
   uint64_t ahead_check = std::numeric_limits<uint64_t>::max();
   uint32_t ahead_seg = std::numeric_limits<uint32_t>::max();
   uint32_t ahead_from = 0;
@@ -665,9 +665,9 @@ struct FetchLocalState {
   std::vector<FieldEntry> offsets_entries;
   std::vector<highlight::HitRange> offsets_doc_scratch;
   uint32_t offsets_prepped_seg = std::numeric_limits<uint32_t>::max();
+  uint32_t explain_seg = std::numeric_limits<uint32_t>::max();
   std::unique_ptr<irs::explain::Explainer> explainer;
   std::vector<irs::explain::Node> explain_rows;
-  uint32_t explain_seg = std::numeric_limits<uint32_t>::max();
   std::shared_ptr<irs::IndexSource> index_source;
   duckdb::Vector* pk_column = nullptr;
 

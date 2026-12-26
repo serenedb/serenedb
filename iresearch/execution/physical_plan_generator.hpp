@@ -18,8 +18,9 @@
 #include "iresearch/planner/joinside.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/logical_tokens.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
 
 namespace duckdb {
 
@@ -88,31 +89,31 @@ class PhysicalPlanGenerator {
 
   //! Recursive CTEs require at least one ChunkScan, referencing the
   //! working_table. This data structure is used to establish it.
-  irs::containers::NodeHashMap<TableIndex,
+  irs::containers::FlatHashMap<TableIndex,
                                std::shared_ptr<ColumnDataCollection>>
     recursive_cte_tables;
   //! Materialized CTEs that are executed through a streaming exchange
-  irs::containers::NodeHashMap<TableIndex,
+  irs::containers::FlatHashMap<TableIndex,
                                std::shared_ptr<PipelineBroadcastExchange>>
     materialized_cte_exchanges;
   //! Used to reference the recurring tables
-  irs::containers::NodeHashMap<TableIndex,
+  irs::containers::FlatHashMap<TableIndex,
                                std::shared_ptr<ColumnDataCollection>>
     recurring_cte_tables;
   //! Physical planning information for recursive CTE state references.
   irs::containers::NodeHashMap<TableIndex, RecursiveCTEPlanningInfo>
     recursive_cte_planning;
   //! Materialized CTE ids must be collected.
-  irs::containers::NodeHashMap<
+  irs::containers::FlatHashMap<
     TableIndex, std::vector<std::reference_wrapper<const PhysicalOperator>>>
     materialized_ctes;
-  irs::containers::NodeHashMap<TableIndex, OrderPreservationType>
+  irs::containers::FlatHashMap<TableIndex, OrderPreservationType>
     materialized_cte_orders;
   struct MaterializedCTEShape {
     bool definition_has_side_effects;
     bool contains_recursive_cte;
   };
-  irs::containers::NodeHashMap<TableIndex, MaterializedCTEShape>
+  irs::containers::FlatHashMap<TableIndex, MaterializedCTEShape>
     materialized_cte_shapes;
   //! The index for duplicate eliminated joins.
   idx_t delim_index = 0;

@@ -54,26 +54,26 @@ struct PhrasePosition {
 struct SubjectView {
   field_id field = field_limits::invalid();
   DictRef dict;
+  uint32_t slop = 0;
   std::span<const bstring> terms;
   std::span<const PhrasePosition> phrase;
-  uint32_t slop = 0;
 };
 
 struct Subject {
   field_id field = field_limits::invalid();
   DictRef dict;
+  uint32_t slop = 0;
   std::vector<bstring> terms;
   std::vector<PhrasePosition> phrase;
-  uint32_t slop = 0;
 };
 
 inline SubjectView ViewOf(const Subject& subject) noexcept {
   return {
     .field = subject.field,
     .dict = subject.dict,
+    .slop = subject.slop,
     .terms = subject.terms,
     .phrase = subject.phrase,
-    .slop = subject.slop,
   };
 }
 

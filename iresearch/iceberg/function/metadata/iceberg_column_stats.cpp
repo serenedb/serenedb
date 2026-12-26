@@ -32,14 +32,14 @@
 #include "iresearch/iceberg/function/iceberg_listing.hpp"
 #include "iresearch/iceberg/storage/statistics/iceberg_variant_statistics.hpp"
 #include "iresearch/storage/statistics/geometry_stats.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
 
-using Counts = irs::containers::NodeHashMap<int32_t, int64_t>;
-using SourceColumns = irs::containers::NodeHashMap<uint64_t, ColumnIndex>;
+using Counts = irs::containers::FlatHashMap<int32_t, int64_t>;
+using SourceColumns = irs::containers::FlatHashMap<uint64_t, ColumnIndex>;
 
 struct Bounds {
   std::optional<std::string> lower;
@@ -65,7 +65,7 @@ std::string PartitionText(const IcebergDataFile& file) {
   return Value::STRUCT(std::move(fields)).ToString();
 }
 
-const Value& BoundOf(const irs::containers::NodeHashMap<int32_t, Value>& bounds,
+const Value& BoundOf(const irs::containers::FlatHashMap<int32_t, Value>& bounds,
                      int32_t id) {
   static const Value kUnknown;
   const auto it = bounds.find(id);

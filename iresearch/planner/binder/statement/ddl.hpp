@@ -191,12 +191,12 @@ struct FoundTarget {
 
 struct SoughtTarget {
   ObjectType type = ObjectType::Table;
-  const ObjectName& name;
-  sdb::catalog::AclMode use = sdb::catalog::AclMode::NoRights;
   bool if_exists = false;
   bool any_relation = false;
   bool dropped = false;
   bool named_as_written = false;
+  const ObjectName& name;
+  sdb::catalog::AclMode use = sdb::catalog::AclMode::NoRights;
 };
 
 FoundTarget FindTarget(Binder& binder, const SoughtTarget& sought);

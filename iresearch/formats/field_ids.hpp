@@ -48,8 +48,8 @@ struct FieldID {
   explicit FieldID(int32_t field_id, bool nullable = true);
   FieldID Copy() const;
   bool set;
-  int32_t field_id = 0;
   bool nullable = true;
+  int32_t field_id = 0;
   ChildFieldIDs child_field_ids;
 
  public:

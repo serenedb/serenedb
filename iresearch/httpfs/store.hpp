@@ -148,9 +148,9 @@ struct ListPage {
 
 struct UploadPolicy {
   bool adaptive = true;
+  uint32_t max_parts = 0;
   uint64_t min_part = 0;
   uint64_t max_part = 0;
-  uint32_t max_parts = 0;
   uint64_t max_object = 0;
   bool checksum = false;
   bool incremental = false;

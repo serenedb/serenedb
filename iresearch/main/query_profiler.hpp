@@ -211,12 +211,18 @@ class QueryProfiler {
 
   //! Whether or not the query profiler is running
   bool running;
-  //! The lock used for accessing the global query profiler or flushing
-  //! information to it from a thread
-  mutable absl::Mutex lock;
 
   //! Whether or not the query requires profiling
   bool query_requires_profiling;
+  //! Whether or not we are running as part of a explain_analyze query
+  bool is_explain_analyze;
+  bool query_running = false;
+  bool profiles_query = false;
+  //! Whether root metrics have been finalized for output
+  bool metrics_finalized;
+  //! The lock used for accessing the global query profiler or flushing
+  //! information to it from a thread
+  mutable absl::Mutex lock;
 
   //! The root of the query tree
   std::unique_ptr<ProfilingNode> root;
@@ -230,12 +236,6 @@ class QueryProfiler {
 
   //! A map of a Physical Operator pointer to a tree node
   TreeMap tree_map;
-  //! Whether or not we are running as part of a explain_analyze query
-  bool is_explain_analyze;
-  bool query_running = false;
-  bool profiles_query = false;
-  //! Whether root metrics have been finalized for output
-  bool metrics_finalized;
 
  public:
   const TreeMap& GetTreeMap() const { return tree_map; }

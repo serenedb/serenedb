@@ -578,7 +578,9 @@ void CollapseTsDictUnnest(std::unique_ptr<duckdb::LogicalOperator>& plan,
       return;
     }
     auto& ba = irs::utils::downCast<duckdb::BoundAggregateExpression>(*a);
-    if (ba.Function().GetName() != "list" || ba.GetChildren().size() != 1) {
+    if (ba.Function().GetPrimaryName() != "list" ||
+        ba.GetChildren().size() != 1 || ba.IsDistinct() || ba.GetFilter() ||
+        ba.GetOrderBys()) {
       return;
     }
     const auto* inner = ba.GetChildren()[0].get();
@@ -1140,9 +1142,9 @@ std::pair<duckdb::LogicalGet*, duckdb::LogicalFilter*> ImplicitTsDictTarget(
 std::optional<KeywordDictAgg> ClassifyKeywordDictAgg(
   duckdb::BoundAggregateExpression& agg, const PlanIndex& plan,
   const PlannedScan& target) {
-  const auto& name = agg.Function().GetName();
+  const auto name = agg.Function().GetPrimaryName();
   std::string_view agg_name;
-  if (name == "array_agg" || name == "list") {
+  if (name == "list") {
     agg_name = "list";
   } else if (name == "count") {
     agg_name = "count";
@@ -1491,7 +1493,7 @@ bool TryPushdownTsDictFacet(
 
 std::unique_ptr<duckdb::LogicalOperator> CopyTsDictSourceChain(
   duckdb::LogicalOperator& top, duckdb::Binder& binder,
-  irs::containers::NodeHashMap<duckdb::TableIndex, duckdb::TableIndex>&
+  irs::containers::FlatHashMap<duckdb::TableIndex, duckdb::TableIndex>&
     index_map) {
   if (top.type == duckdb::LogicalOperatorType::LOGICAL_GET) {
     auto& get = irs::utils::downCast<duckdb::LogicalGet>(top);
@@ -1558,7 +1560,7 @@ bool TrySplitMixedTsDictAggregates(
   if (!aggr.groups.empty() || aggr.children.size() != 1) {
     return false;
   }
-  irs::containers::NodeHashMap<duckdb::TableIndex, duckdb::TableIndex>
+  irs::containers::FlatHashMap<duckdb::TableIndex, duckdb::TableIndex>
     index_map;
   auto doc_child = CopyTsDictSourceChain(*aggr.children[0], binder, index_map);
   if (!doc_child) {

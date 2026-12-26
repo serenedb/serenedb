@@ -84,9 +84,9 @@ LevenshteinAcceptor::LevenshteinAcceptor(
       Slots::Values(_target.size()))},
     _slot_of{_slot_values.get()},
     _chi_size{static_cast<uint32_t>(description.chi_size())},
-    _mask{description.chi_max() - 1},
     _no_distance{static_cast<byte_type>(description.max_distance() + 1)},
-    _unit{unit} {
+    _unit{unit},
+    _mask{description.chi_max() - 1} {
   // The trailing word is what lets an unaligned read take `word + 1`
   // unconditionally.
   _words = _target.size() / kWordBits + 2;

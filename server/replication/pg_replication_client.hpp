@@ -150,13 +150,14 @@ class PgReplicationClient final : public SyncSession {
   std::atomic<bool> _sync_failed{false};
   std::atomic<bool> _streaming{false};
   std::atomic<bool> _apply_idle{true};
+  bool _published = false;
+  bool _in_flight = false;
   std::atomic<uint64_t> _received_lsn{0};
   std::atomic<uint64_t> _flushed_lsn{0};
   std::atomic<int64_t> _last_send_time{0};
   std::atomic<int64_t> _last_receipt_time{0};
   std::atomic<int64_t> _latest_end_time{0};
   ConflictCounters _conflicts;
-  bool _published = false;
   int64_t _last_activity = 0;
   int64_t _next_tick = 0;
   int64_t _pinged_at = 0;
@@ -173,14 +174,13 @@ class PgReplicationClient final : public SyncSession {
   std::array<Outbox, 2> _outboxes;
   message::ChunkPool _received{8};
   size_t _staging = 0;
-  bool _in_flight = false;
 
   std::vector<SyncTable> _sync_tables;
   irs::containers::FlatHashMap<std::pair<std::string_view, std::string_view>,
                                size_t>
     _relation_index;
 
-  irs::containers::NodeHashMap<uint32_t, SpillBuffer> _spools;
+  irs::containers::FlatHashMap<uint32_t, SpillBuffer> _spools;
   irs::containers::FlatHashMap<uint32_t,
                                std::vector<std::pair<uint32_t, size_t>>>
     _subxacts;
@@ -188,12 +188,13 @@ class PgReplicationClient final : public SyncSession {
   std::optional<uint32_t> _eager_candidate;
   std::optional<uint32_t> _eager_xid;
   bool _txn_open = false;
+  bool _skipping = false;
+  bool _remote_txn = false;
+  uint32_t _xid = 0;
   uint64_t _max_sync_lsn = 0;
 
   irs::containers::NodeHashMap<uint32_t, RelInfo> _relations;
-  bool _skipping = false;
   uint64_t _final_lsn = 0;
-  bool _remote_txn = false;
   size_t _hold_commits = 0;
   std::vector<PgOutputMessage> _reordered;
   irs::containers::FlatHashMap<uint32_t, size_t> _reorder_groups;
@@ -201,36 +202,35 @@ class PgReplicationClient final : public SyncSession {
   uint64_t _pending_lsn = 0;
   int64_t _pending_since = 0;
   size_t _pending_txns = 0;
-  uint32_t _xid = 0;
   ReplBatch _batch;
 
   struct StmtKey {
     char op = 0;
+    bool full = false;
     uint32_t relid = 0;
     std::vector<size_t> keys;
     std::vector<size_t> cols;
-    bool full = false;
   };
 
   struct StmtKeyView {
     char op = 0;
+    bool full = false;
     uint32_t relid = 0;
     absl::Span<const size_t> keys;
     absl::Span<const size_t> cols;
-    bool full = false;
 
     StmtKeyView(const StmtKey& key)
       : op{key.op},
+        full{key.full},
         relid{key.relid},
         keys{key.keys},
-        cols{key.cols},
-        full{key.full} {}
+        cols{key.cols} {}
     StmtKeyView(uint32_t relid_p, const RowShape& shape)
       : op{shape.op},
+        full{shape.full},
         relid{relid_p},
         keys{shape.keys},
-        cols{shape.cols},
-        full{shape.full} {}
+        cols{shape.cols} {}
 
     bool operator==(const StmtKeyView&) const = default;
 

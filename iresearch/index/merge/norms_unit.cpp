@@ -192,11 +192,11 @@ class OrderedNormInput {
   const NormColumnReader* _reader;
   GenericDocsMask _mask;
   bool _has_mask;
+  doc_id_t _doc = doc_limits::kMin;
   std::vector<uint32_t> _values;
   size_t _at = 0;
   size_t _end = 0;
   size_t _region = 0;
-  doc_id_t _doc = doc_limits::kMin;
 };
 
 class ConcatNormItem final : public MergeItem {

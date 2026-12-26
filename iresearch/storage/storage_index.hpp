@@ -52,11 +52,11 @@ struct StorageIndex {
 
  private:
   bool has_index = true;
+  StorageIndexType index_type;
   idx_t index;
   std::string field;
 
   LogicalType type = LogicalType::INVALID;
-  StorageIndexType index_type;
   std::vector<StorageIndex> child_indexes;
 };
 

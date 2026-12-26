@@ -92,10 +92,10 @@ struct UniqueForm {
 };
 
 struct IndexForm {
-  PkColumnKind pk = PkColumnKind::Has;
   std::vector<FormKey> keys;
   irs::containers::NodeHashMap<irs::field_id, FormField> fields;
   std::optional<irs::ScorerOptions> top_k_scorer;
+  PkColumnKind pk = PkColumnKind::Has;
   std::optional<UniqueForm> unique;
   uint64_t query_number = 0;
 };
@@ -186,12 +186,12 @@ class IndexConfig final : public irs::IndexFieldOptions {
 
   const std::vector<FormKey> keys;
   const Fields fields;
-  PkColumnKind pk = PkColumnKind::Has;
   std::optional<irs::ScorerOptions> top_k_scorer;
   CompressionByColumn declared_compression;
   irs::containers::FlatHashSet<irs::field_id> table_columns;
   std::vector<ConstraintKey> constraint_keys;
   std::vector<std::string> expression_texts;
+  PkColumnKind pk = PkColumnKind::Has;
 
  private:
   static constexpr uint32_t kNoKey = std::numeric_limits<uint32_t>::max();
@@ -213,12 +213,12 @@ class IndexConfig final : public irs::IndexFieldOptions {
   ExpressionSlots SlotsOf(std::string_view normalized) const noexcept;
   const FieldTokenizer& TokenizerOf(irs::field_id field) const;
 
+  bool _stores_expressions = false;
   irs::containers::FlatHashMap<irs::field_id, uint32_t> _field_keys;
   irs::containers::FlatHashMap<irs::field_id, irs::field_id> _column_fields;
   irs::containers::FlatHashMap<std::string, ExpressionSlots> _expressions;
   irs::containers::FlatHashMap<irs::field_id, irs::field_id> _owners;
   irs::containers::FlatHashMap<irs::field_id, FieldTokenizer> _tokenizers;
-  bool _stores_expressions = false;
 };
 
 }  // namespace sdb::search

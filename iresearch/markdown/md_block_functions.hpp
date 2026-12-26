@@ -36,13 +36,13 @@ struct MdBlockAttributes {
 };
 
 struct MdBlockView {
-  bool valid = false;
   std::string_view kind;
   std::string_view element_type;
   std::string_view content;
   std::string_view encoding;
   int32_t level = 0;
   bool has_level = false;
+  bool valid = false;
   MdBlockAttributes attributes;
 };
 

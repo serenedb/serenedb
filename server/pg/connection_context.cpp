@@ -336,27 +336,29 @@ std::optional<std::string> ConnectionContext::Get(std::string_view key) {
 void ConnectionContext::SetSetting(std::string_view key,
                                    const duckdb::Value& value) {
   SDB_ASSERT(duckdb::RuntimeConfig::GetOptionByName(key));
-  duckdb::Settings::Restore(*this, key, value);
+  duckdb::Settings::Restore(*this, key, {.value = value});
   Session().SettingChanged();
 }
 
 void ConnectionContext::OnSettingChange(std::string_view name,
                                         duckdb::SetScope scope,
-                                        const duckdb::Value& previous) {
+                                        duckdb::OwnSetting previous) {
   Session().SettingChanged();
   const bool is_local = scope == duckdb::SetScope::LOCAL;
-  Save(name, is_local, previous);
+  Save(name, is_local, std::move(previous));
   if (name == kSessionRoleSetting) {
-    const auto* role =
-      config.user_settings.Find(duckdb::Settings::IndexOf(kRoleSetting));
-    Save(kRoleSetting, is_local, role ? role->value : duckdb::Value{});
+    const auto& settings = config.user_settings;
+    const auto index = duckdb::Settings::IndexOf(kRoleSetting);
+    const auto* role = settings.Find(index);
+    Save(kRoleSetting, is_local,
+         {role ? role->value : duckdb::Value{}, settings.IsChosen(index)});
   }
 }
 
 void ConnectionContext::Save(std::string_view name, bool is_local,
-                             duckdb::Value previous) {
+                             duckdb::OwnSetting previous) {
   SavedSetting saved{
-    .value = std::move(previous),
+    .own = std::move(previous),
     .session_role = Session().SessionRole(),
     .chosen_role = Session().ChosenRole(),
   };
@@ -380,7 +382,7 @@ void ConnectionContext::Restore(std::string_view name,
     Session().SetSessionRole(saved.session_role);
     PublishSuperuser();
   }
-  duckdb::Settings::Restore(*this, name, saved.value);
+  duckdb::Settings::Restore(*this, name, saved.own);
   Session().SettingChanged();
 } catch (const std::exception& e) {
   WarnUserNoThrow(

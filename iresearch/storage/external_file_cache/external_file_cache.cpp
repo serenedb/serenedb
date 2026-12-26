@@ -234,17 +234,17 @@ InputFile::InputFile(ExternalFileCache& cache_p, std::string path_p,
   : cache(&cache_p),
     path(std::move(path_p)),
     size(info_p.validation.file_size.GetIndex()),
-    unbacked(unbacked_p),
     info(std::move(info_p)),
     source(std::move(source_p)),
-    blocks(std::move(blocks_p)) {}
+    blocks(std::move(blocks_p)),
+    unbacked(unbacked_p) {}
 
 InputFile::InputFile(std::unique_ptr<MemoryMappedFile> mapping_p)
   : path(mapping_p->GetPath()),
     size(mapping_p->Size()),
+    paged(mapping_p->OnDiskFile()),
     unbacked(false),
-    mapping(std::move(mapping_p)),
-    paged(mapping->OnDiskFile()) {
+    mapping(std::move(mapping_p)) {
   const auto length = mapping->Size();
   if (length != 0) {
     data = mapping->GetData(0, length);

@@ -245,14 +245,14 @@ class BlockStreamDecoder {
 
  private:
   const BlockCodec codec;
-  std::unique_ptr<z_stream_s> zlib;
-  ZSTD_DCtx_s* zstd = nullptr;
-  LZ4F_dctx_s* lz4f = nullptr;
-  BrotliDecoderStateStruct* brotli = nullptr;
   bool validate = true;
   bool started = false;
   bool in_stream = false;
   bool ended = false;
+  std::unique_ptr<z_stream_s> zlib;
+  ZSTD_DCtx_s* zstd = nullptr;
+  LZ4F_dctx_s* lz4f = nullptr;
+  BrotliDecoderStateStruct* brotli = nullptr;
 };
 
 class BlockStreamEncoder {
@@ -279,6 +279,7 @@ class BlockStreamEncoder {
 
  private:
   const BlockCodec codec;
+  bool lz4_started = false;
   const int level;
   BlockCompressor compressor;
   BrotliEncoderStateStruct* brotli = nullptr;
@@ -286,7 +287,6 @@ class BlockStreamEncoder {
   std::unique_ptr<data_t[]> lz4_pending;
   idx_t lz4_pending_half = 0;
   idx_t lz4_pending_size = 0;
-  bool lz4_started = false;
   std::vector<data_t> snappy_pending;
 };
 

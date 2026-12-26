@@ -202,9 +202,9 @@ struct ColumnOptions {
   bool skip_validity = false;
   duckdb::CompressionType compression =
     duckdb::CompressionType::COMPRESSION_AUTO;
-  std::optional<AnnInfo> ann_info;
   DistinctStats distinct = DistinctStats::None;
   uint8_t compression_level = 0;
+  std::optional<AnnInfo> ann_info;
 };
 
 inline constexpr uint32_t kDefaultColSegmentTarget = 512 * 1024;

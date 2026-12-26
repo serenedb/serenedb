@@ -1,0 +1,48 @@
+# The values that a sequence gives aren't part of a transaction, and so isn't
+# the last one that is listed.
+
+statement ok
+CREATE SEQUENCE lvs START 5;
+
+query
+SELECT last_value FROM sdb_sequences() WHERE sequence_name = 'lvs';
+----
+last_value
+NULL
+
+statement ok
+BEGIN;
+
+query
+SELECT nextval('lvs') AS value;
+----
+value
+5
+
+query
+SELECT l.last_value AS listed, p.last_value AS of_pg FROM sdb_sequences() l, pg_sequences p WHERE l.sequence_name = 'lvs' AND p.sequencename = 'lvs';
+----
+listed	of_pg
+5	5
+
+connection other
+query
+SELECT nextval('lvs') AS value;
+----
+value
+6
+
+query
+SELECT last_value FROM sdb_sequences() WHERE sequence_name = 'lvs';
+----
+last_value
+6
+
+statement ok
+ROLLBACK;
+
+query
+SELECT last_value FROM sdb_sequences() WHERE sequence_name = 'lvs';
+----
+last_value
+6

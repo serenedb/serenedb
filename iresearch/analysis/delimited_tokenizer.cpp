@@ -113,10 +113,10 @@ IRS_FORCE_INLINE void EmitToken(TokenSink& sink, const byte_type* base,
 
 DelimitedTokenizer::DelimitedTokenizer(std::string_view delimiter)
   : TypedTokenizer{kTraits},
-    _delim(ViewCast<byte_type>(delimiter)),
     _mode(delimiter.empty()       ? Mode::Chars
           : delimiter.size() == 1 ? Mode::Single
-                                  : Mode::Multi) {}
+                                  : Mode::Multi),
+    _delim(ViewCast<byte_type>(delimiter)) {}
 
 Tokenizer::ptr DelimitedTokenizer::Make(const Options& opts,
                                         const MakeContext& /*ctx*/) {

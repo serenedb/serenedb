@@ -53,7 +53,7 @@
 #include <iresearch/runtime/async_runtime.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/runtime/runtime_files.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/serializer.hpp>
@@ -596,7 +596,7 @@ struct ProviderEntry {
 
 struct Providers {
   absl::Mutex mutex;
-  irs::containers::NodeHashMap<std::string, ProviderEntry> by_source
+  irs::containers::FlatHashMap<std::string, ProviderEntry> by_source
     ABSL_GUARDED_BY(mutex);
   size_t refreshes ABSL_GUARDED_BY(mutex) = 0;
   bool stopping ABSL_GUARDED_BY(mutex) = false;

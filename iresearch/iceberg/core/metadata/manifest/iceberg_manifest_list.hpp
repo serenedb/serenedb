@@ -21,6 +21,7 @@
 #include "iresearch/function/copy_function.hpp"
 #include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest.hpp"
 #include "iresearch/parallel/thread_context.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -102,7 +103,7 @@ struct IcebergManifestMetadata {
   const IcebergManifestContentType content;
 };
 
-irs::containers::NodeHashMap<std::string, std::string> GetManifestMetadataMap(
+irs::containers::FlatHashMap<std::string, std::string> GetManifestMetadataMap(
   const IcebergTableMetadata& table_metadata,
   const IcebergManifestMetadata& manifest_metadata);
 
@@ -115,9 +116,9 @@ struct IcebergManifestFile {
   //! The id of the partition spec referenced by this manifest (and the data
   //! files that are part of it)
   int32_t partition_spec_id;
-  std::optional<sequence_number_t> first_row_id;
   //! either data or deletes
   IcebergManifestContentType content;
+  std::optional<sequence_number_t> first_row_id;
   //! sequence_number when manifest was added to table (0 for Iceberg v1)
   std::optional<sequence_number_t> sequence_number;
   std::optional<sequence_number_t> min_sequence_number;

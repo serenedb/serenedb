@@ -62,6 +62,8 @@
 #include "iresearch/parser/keyword_helper.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/storage/statistics/geometry_stats.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
@@ -438,7 +440,7 @@ uint32_t ParquetWriter::WriteData(std::unique_ptr<AsyncWriteBuffer> buffer) {
 
 static void VerifyUniqueNames(const std::vector<std::string>& names) {
 #ifdef DEBUG
-  irs::containers::NodeHashSet<std::string> name_set;
+  irs::containers::FlatHashSet<std::string> name_set;
   name_set.reserve(names.size());
   for (auto& column : names) {
     auto res = name_set.insert(column);
@@ -465,9 +467,9 @@ struct ColumnStatsUnifier {
   bool max_is_set = false;
   bool min_is_exact = true;
   bool max_is_exact = true;
-  idx_t column_size_bytes = 0;
   bool can_have_nan = false;
   bool has_nan = false;
+  idx_t column_size_bytes = 0;
   idx_t nan_count = 0;
 
   std::unique_ptr<GeometryStatsData> geo_stats;
@@ -488,7 +490,7 @@ class ParquetStatsAccumulator {
   };
 
   std::vector<std::unique_ptr<ColumnStatsUnifier>> stats_unifiers;
-  irs::containers::NodeHashMap<idx_t, NestedColumnStats> nested_stats;
+  irs::containers::FlatHashMap<idx_t, NestedColumnStats> nested_stats;
 };
 
 ParquetWriteTransformData::ParquetWriteTransformData(

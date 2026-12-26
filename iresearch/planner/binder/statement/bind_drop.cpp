@@ -82,9 +82,9 @@ FoundTarget FindSecret(Binder& binder, const DropInfo& info,
                        const ObjectName& name) {
   const SoughtTarget sought{
     .type = ObjectType::Secret,
-    .name = name,
     .if_exists = info.if_exists,
     .dropped = true,
+    .name = name,
   };
   if (!info.persistent) {
     return FindTarget(binder, sought);
@@ -111,10 +111,10 @@ void Add(Binder& binder, const DropInfo& info, const ObjectName& name,
     plan.remote.push_back(ForServer(binder, *found.server,
                                     std::move(found.path),
                                     std::make_unique<DropStatement>(DropInfo{
-                                      .type = info.type,
                                       .objects = {name},
                                       .if_exists = info.if_exists,
                                       .cascade = info.cascade,
+                                      .type = info.type,
                                     })));
   } else if (found.object) {
     RefuseRequired(binder, found);
@@ -139,11 +139,11 @@ DropPlan PlanDrop(Binder& binder, const DropInfo& info) {
   for (const auto& name : info.objects) {
     const SoughtTarget sought{
       .type = info.type,
-      .name = name,
-      .use = info.type == ObjectType::Role ? AclMode::NoRights : AclMode::Drop,
       .if_exists = info.if_exists,
       .dropped = true,
       .named_as_written = true,
+      .name = name,
+      .use = info.type == ObjectType::Role ? AclMode::NoRights : AclMode::Drop,
     };
     switch (info.type) {
       case ObjectType::Secret:

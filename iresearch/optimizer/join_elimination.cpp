@@ -28,8 +28,8 @@
 #include "iresearch/planner/operator/logical_distinct.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -161,7 +161,7 @@ void JoinElimination::OptimizeChildren(LogicalOperator& op,
     }
     case LogicalOperatorType::LOGICAL_PROJECTION: {
       auto& projection = downCast<LogicalProjection>(op);
-      irs::containers::NodeHashMap<idx_t, std::vector<idx_t>> reference_records;
+      irs::containers::FlatHashMap<idx_t, std::vector<idx_t>> reference_records;
       // for select distinct * from table, first projection then distinct.
       // distinct_groups has record projection table id for select * from table
       // group by col, first aggregate then projection. projection has aggregate
@@ -216,7 +216,7 @@ void JoinElimination::OptimizeChildren(LogicalOperator& op,
 
   if (op.children.size() == 1) {
     selections.Add({op, 0});
-    irs::containers::NodeHashMap<TableIndex, column_binding_set_t>
+    irs::containers::FlatHashMap<TableIndex, column_binding_set_t>
       distinct_groups_above;
     switch (op.type) {
       case LogicalOperatorType::LOGICAL_UNNEST:
@@ -254,7 +254,7 @@ void JoinElimination::OptimizeChildren(LogicalOperator& op,
       auto& projection = downCast<LogicalProjection>(op);
       // after traversed children, here check whether any distinct group added
       // in children
-      irs::containers::NodeHashMap<TableIndex, DistinctGroupRef>
+      irs::containers::FlatHashMap<TableIndex, DistinctGroupRef>
         ref_table_columns;
       for (idx_t proj_idx = 0; proj_idx < projection.expressions.size();
            proj_idx++) {
@@ -397,7 +397,7 @@ bool JoinElimination::ContainDistinctGroup(
   if (it == pipe_info.distinct_groups.end()) {
     return false;
   }
-  irs::containers::NodeHashSet<ProjectionIndex> used_column_ids;
+  irs::containers::FlatHashSet<ProjectionIndex> used_column_ids;
   for (auto& binding : column_bindings) {
     if (it->second.find(binding) == it->second.end()) {
       continue;

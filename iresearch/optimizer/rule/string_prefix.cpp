@@ -51,7 +51,7 @@ std::unique_ptr<Expression> StringPrefixRule::Apply(
   }
 
   int64_t num_characters;
-  auto& function_name = func.Function().GetName();
+  const auto function_name = func.Function().GetPrimaryName();
   if (function_name == "left") {
     D_ASSERT(children.size() == 2);
     auto& count = downCast<BoundConstantExpression>(*children[1]).GetValue();
@@ -71,7 +71,8 @@ std::unique_ptr<Expression> StringPrefixRule::Apply(
     if (start.IsNull()) {
       return RewriteAsNull(comparison);
     }
-    if (start.GetValue<int64_t>() != 1) {
+    if (start.type().id() != LogicalTypeId::BIGINT ||
+        BigIntValue::Get(start) != 1) {
       return nullptr;
     }
     if (children.size() == 2) {
@@ -92,7 +93,7 @@ std::unique_ptr<Expression> StringPrefixRule::Apply(
     }
   } else {
     // s[x:y] -> array_slice(s, x, y)
-    D_ASSERT(function_name == "array_slice" || function_name == "list_slice");
+    D_ASSERT(function_name == "list_slice");
     D_ASSERT(children.size() == 3);
     if (children[2]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
       return nullptr;
@@ -154,13 +155,16 @@ std::unique_ptr<Expression> InstrPrefixRule::Apply(ExpressionRewriter& rewriter,
                                                    ExpressionBindings& bindings,
                                                    bool& changes_made,
                                                    bool is_root) const {
+  const auto& comparison = downCast<BoundFunctionExpression>(bindings[0].get());
   auto& func = downCast<BoundFunctionExpression>(bindings[1].get());
   auto& needle = downCast<BoundConstantExpression>(bindings[3].get());
   auto& position = downCast<BoundConstantExpression>(bindings[4].get());
 
+  if (needle.GetValue().IsNull() || position.GetValue().IsNull()) {
+    return RewriteAsNull(comparison);
+  }
   // If requested position is 1, rewrite as prefix comparison.
-  if (position.GetValue().IsNull() ||
-      position.GetValue().GetValue<int64_t>() != 1) {
+  if (BigIntValue::Get(position.GetValue()) != 1) {
     return nullptr;
   }
 

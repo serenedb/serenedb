@@ -13,6 +13,7 @@
 
 #include "iresearch/common/arrow/arrow_schema_util.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -75,7 +76,7 @@ bool ArrowSchemaMetadata::HasExtension() const {
 }
 
 static std::string GetMapValue(
-  const irs::containers::NodeHashMap<std::string, std::string>& map,
+  const irs::containers::FlatHashMap<std::string, std::string>& map,
   const std::string& key) {
   auto it = map.find(key);
   return it == map.end() ? std::string() : it->second;

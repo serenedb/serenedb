@@ -33,7 +33,6 @@
 #include <vector>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/levenshtein_acceptor.hpp"
 #include "iresearch/utils/regexp_acceptor.hpp"
@@ -295,17 +294,16 @@ class FuzzyConjunction {
 
   State StepSlow(State from, uint8_t c) const;
   uint32_t Range(Row& row) const;
-
-  bool _starts_with;
-  TextUnit _unit;
   std::array<uint8_t, RegexpAcceptor::kMaxLabel + 1> _bytemap{};
-  uint32_t _classes{0};
   bytes_view _lower;
   std::span<const bstring> _suffixes;
   bytes_view _infix;
   KeyBytes _bytes;
   size_t _max_mem;
   mutable RowArena _arena;
+  uint32_t _classes{0};
+  bool _starts_with;
+  TextUnit _unit;
 };
 
 template<typename A>
@@ -361,7 +359,7 @@ class FuzzyConjunctionOf final : public FuzzyConjunction {
   State InternLocked(const Parts& parts, const AcceptorState& state) const;
 
   std::shared_ptr<const A> _fuzzy;
-  mutable containers::NodeHashMap<Key, Row*> _rows;
+  mutable containers::FlatHashMap<Key, Row*> _rows;
 };
 
 template<typename F>

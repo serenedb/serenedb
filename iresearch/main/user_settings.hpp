@@ -74,6 +74,15 @@ class LocalUserSettings final {
   void Set(uint32_t index, Value value);
   void Clear(uint32_t index);
 
+  bool IsChosen(uint32_t index) const noexcept {
+    return (_chosen[index / kBits] >> (index % kBits)) & 1;
+  }
+  void Choose(uint32_t index, bool chosen) noexcept {
+    auto& word = _chosen[index / kBits];
+    const auto bit = uint64_t{1} << (index % kBits);
+    word = chosen ? word | bit : word & ~bit;
+  }
+
  private:
   static constexpr size_t kBits = 64;
 
@@ -87,6 +96,7 @@ class LocalUserSettings final {
   }
 
   std::array<uint64_t, kMaxSettings / kBits> _set{};
+  std::array<uint64_t, kMaxSettings / kBits> _chosen{};
   std::vector<StoredSetting> _values;
 };
 

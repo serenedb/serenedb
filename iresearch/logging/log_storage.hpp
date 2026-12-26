@@ -54,18 +54,18 @@ std::span<const LogColumn> LogColumns(LogTable table);
 struct LogEntry {
   timestamp_t timestamp;
   LogLevel level;
+  bool first_of_origin;
   std::string_view type;
   std::string_view message;
   const LogOrigin& origin;
-  bool first_of_origin;
 };
 
 struct LogStorageOptions {
   std::optional<std::string> path;
   std::optional<bool> normalize;
   std::optional<char> delim;
-  std::optional<uint64_t> buffer_size;
   std::optional<bool> only_flush_on_full_buffer;
+  std::optional<uint64_t> buffer_size;
 
   bool operator==(const LogStorageOptions&) const = default;
 };

@@ -2953,8 +2953,8 @@ struct LocalGlobResult : public LazyMultiFileList {
   optional_ptr<FileOpener> opener;
   std::vector<PathSplit> splits;
   bool absolute_path = false;
-  mutable std::priority_queue<ExpandDirectory> expand_directories;
   mutable bool finished = false;
+  mutable std::priority_queue<ExpandDirectory> expand_directories;
 };
 
 LocalGlobResult::LocalGlobResult(LocalFileSystem& fs, const std::string& path_p,

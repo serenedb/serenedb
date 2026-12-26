@@ -56,7 +56,6 @@ struct BuiltinFunction : Definition {
 
   Set functions;
   std::vector<FunctionDescription> descriptions;
-  std::string alias_of;
   duckdb::RoleCapability required = duckdb::RoleCapability::None;
 };
 

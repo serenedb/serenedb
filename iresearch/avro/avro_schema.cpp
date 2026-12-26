@@ -25,8 +25,8 @@
 #include "iresearch/common/json_document.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 namespace {
@@ -128,8 +128,8 @@ class SchemaParser {
   AvroType Reference(std::string_view name, std::string_view space);
 
  private:
-  irs::containers::NodeHashMap<std::string, NamedDefinition> named;
-  irs::containers::NodeHashSet<std::string> expanding;
+  irs::containers::FlatHashMap<std::string, NamedDefinition> named;
+  irs::containers::FlatHashSet<std::string> expanding;
 };
 
 AvroType SchemaParser::Parse(const JSONNode& node, std::string_view space) {
@@ -400,7 +400,7 @@ AvroType SchemaParser::Union(const JSONNode& array, std::string_view space) {
   }
   child_list_t<AvroType> children;
   children.reserve(array.size);
-  irs::containers::NodeHashMap<idx_t, optional_idx> members;
+  irs::containers::FlatHashMap<idx_t, optional_idx> members;
   idx_t member = 0;
   for (auto& branch : array.Elements()) {
     auto type = Parse(branch, space);

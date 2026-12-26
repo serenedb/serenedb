@@ -27,6 +27,7 @@
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_join.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -49,7 +50,7 @@ static bool ExpressionsBecomeFilters(const LogicalOperator& op) {
 
 void FilterPushdown::CheckMarkToSemi(
   LogicalOperator& op,
-  irs::containers::NodeHashSet<TableIndex>& referenced_bindings) {
+  irs::containers::FlatHashSet<TableIndex>& referenced_bindings) {
   std::vector<TableIndex> added_bindings;
   if (!ExpressionsBecomeFilters(op)) {
     LogicalOperatorVisitor::EnumerateExpressions(
@@ -209,7 +210,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownJoin(
            op->type == LogicalOperatorType::LOGICAL_DELIM_JOIN);
   auto& join = downCast<LogicalJoin>(*op);
 
-  irs::containers::NodeHashSet<TableIndex> left_bindings, right_bindings;
+  irs::containers::FlatHashSet<TableIndex> left_bindings, right_bindings;
   LogicalJoin::GetTableReferences(*op->children[0], left_bindings);
   LogicalJoin::GetTableReferences(*op->children[1], right_bindings);
 
@@ -339,7 +340,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushFiltersIntoDelimJoin(
 
       // check if filter bindings can be applied to the child bindings.
       auto child_bindings = op->children[child_idx]->GetColumnBindings();
-      irs::containers::NodeHashSet<TableIndex> child_bindings_table;
+      irs::containers::FlatHashSet<TableIndex> child_bindings_table;
       for (auto& binding : child_bindings) {
         child_bindings_table.insert(binding.table_index);
       }

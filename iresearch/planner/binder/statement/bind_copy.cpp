@@ -227,15 +227,15 @@ static idx_t ParseBytesArg(const Identifier& name, Value& arg) {
 struct CopyToParsedOptions {
   std::optional<bool> use_tmp_file;
   std::optional<CopyOverwriteMode> overwrite_mode;
-  std::optional<FilenamePattern> filename_pattern;
   std::optional<bool> per_thread_output;
+  std::optional<bool> write_partition_columns;
+  std::optional<FilenamePattern> filename_pattern;
   optional_idx batch_size;
   optional_idx batch_size_bytes;
   optional_idx file_size_bytes;
   optional_idx batches_per_file;
   std::vector<idx_t> partition_cols;
   std::vector<BoundOrderByNode> order_columns;
-  std::optional<bool> write_partition_columns;
   std::optional<bool> write_empty_file;
   std::optional<bool> hive_file_pattern;
   std::optional<PreserveOrderType> preserve_order;
@@ -298,19 +298,19 @@ struct CopyToParsedOptions {
 struct CopyToResolvedOptions {
   bool use_tmp_file = true;
   CopyOverwriteMode overwrite_mode = CopyOverwriteMode::COPY_ERROR_ON_CONFLICT;
-  FilenamePattern filename_pattern;
   bool per_thread_output = false;
+  bool write_partition_columns = false;
+  bool write_empty_file = true;
+  bool hive_file_pattern = true;
+  PreserveOrderType preserve_order = PreserveOrderType::AUTOMATIC;
+  CopyFunctionReturnType return_type = CopyFunctionReturnType::CHANGED_ROWS;
+  FilenamePattern filename_pattern;
   optional_idx batch_size;
   optional_idx batch_size_bytes;
   optional_idx file_size_bytes;
   optional_idx batches_per_file;
   std::vector<idx_t> partition_cols;
   std::vector<BoundOrderByNode> order_columns;
-  bool write_partition_columns = false;
-  bool write_empty_file = true;
-  bool hive_file_pattern = true;
-  PreserveOrderType preserve_order = PreserveOrderType::AUTOMATIC;
-  CopyFunctionReturnType return_type = CopyFunctionReturnType::CHANGED_ROWS;
   //! Unbound, as it is bound against the partition columns
   std::unique_ptr<ParsedExpression> partition_path;
 

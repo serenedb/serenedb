@@ -58,9 +58,10 @@ struct FieldHead {
   DictLayout layout = DictLayout::String;
   DictMember member = DictMember::Strings;
   IndexFeatures features = IndexFeatures::None;
+  bool single_valued = false;
+  uint32_t width = 0;
   uint64_t term_count = 0;
   uint64_t doc_count = 0;
-  uint32_t width = 0;
   bstring min;
   bstring max;
   TermRecord record;
@@ -73,7 +74,6 @@ struct FieldHead {
   DictTrie index;
   TextHead text;
   std::vector<FieldHead> levels;
-  bool single_valued = false;
 };
 
 struct SpanningBlock {
@@ -83,11 +83,11 @@ struct SpanningBlock {
 
 struct TermsMeta {
   uint32_t blocks = 0;
+  uint32_t ordinal_bytes = 1;
   uint64_t first_page = 0;
   std::vector<SpanningBlock> spans;
   uint64_t blocks_end = 0;
   std::vector<FieldHead> fields;
-  uint32_t ordinal_bytes = 1;
 };
 
 void WriteTerms(duckdb::BinarySerializer& out, const TermsMeta& terms);

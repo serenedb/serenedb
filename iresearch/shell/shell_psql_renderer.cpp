@@ -622,14 +622,14 @@ class PsqlAlignedRenderer : public PsqlRenderer {
   int64_t border;
   PsqlExpanded expanded_mode;
   bool expanded = false;
+  bool header_multiline = false;
+  bool data_multiline = false;
   idx_t column_count = 0;
   idx_t row_count = 0;
   std::vector<idx_t> column_widths;
   std::vector<bool> right_align;
   idx_t header_width = 0;
   idx_t data_width = 0;
-  bool header_multiline = false;
-  bool data_multiline = false;
   PsqlCellLines cell;
   PsqlCellLines header_cell;
   std::vector<PsqlCellLines> cells;

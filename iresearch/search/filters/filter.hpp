@@ -193,14 +193,14 @@ class QueryBuilder {
   uint32_t _estimate_min = 0;
   uint32_t _estimate_max = 0;
   uint32_t _estimate_matches = 0;
-  uint64_t _postings = 0;
   uint32_t _leaves = 1;
+  uint64_t _postings = 0;
   QueryKind _kind = QueryKind::Other;
 
  private:
+  mutable uint32_t _profile_node = 0;
   detail::StatsRecord _stats;
   mutable QueryProfile* _profile = nullptr;
-  mutable uint32_t _profile_node = 0;
 };
 
 class Filter {

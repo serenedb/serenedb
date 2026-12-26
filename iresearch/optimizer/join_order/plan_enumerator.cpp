@@ -20,6 +20,8 @@
 #include "iresearch/main/settings.hpp"
 #include "iresearch/optimizer/join_order/join_node.hpp"
 #include "iresearch/optimizer/join_order/query_graph_manager.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -30,10 +32,10 @@ PlanEnumerator::PlanEnumerator(QueryGraphManager& query_graph_manager,
     query_graph_manager(query_graph_manager),
     cost_model(cost_model) {}
 
-static std::vector<irs::containers::NodeHashSet<RelationIndex>> AddSuperSets(
-  const std::vector<irs::containers::NodeHashSet<RelationIndex>>& current,
+static std::vector<irs::containers::FlatHashSet<RelationIndex>> AddSuperSets(
+  const std::vector<irs::containers::FlatHashSet<RelationIndex>>& current,
   const std::vector<RelationIndex>& all_neighbors) {
-  std::vector<irs::containers::NodeHashSet<RelationIndex>> ret;
+  std::vector<irs::containers::FlatHashSet<RelationIndex>> ret;
 
   for (const auto& neighbor_set : current) {
     auto max_val = absl::c_max_element(neighbor_set);
@@ -42,7 +44,7 @@ static std::vector<irs::containers::NodeHashSet<RelationIndex>> AddSuperSets(
         continue;
       }
       if (neighbor_set.count(neighbor) == 0) {
-        irs::containers::NodeHashSet<RelationIndex> new_set;
+        irs::containers::FlatHashSet<RelationIndex> new_set;
         for (auto& n : neighbor_set) {
           new_set.insert(n);
         }
@@ -58,7 +60,7 @@ static std::vector<irs::containers::NodeHashSet<RelationIndex>> AddSuperSets(
 //! Update the exclusion set with all entries in the subgraph
 static void UpdateExclusionSet(
   optional_ptr<JoinRelationSet> node,
-  irs::containers::NodeHashSet<RelationIndex>& exclusion_set) {
+  irs::containers::FlatHashSet<RelationIndex>& exclusion_set) {
   for (idx_t i = 0; i < node->count; i++) {
     exclusion_set.insert(node->relations[i]);
   }
@@ -67,14 +69,14 @@ static void UpdateExclusionSet(
 // works by first creating all sets with cardinality 1
 // then iterates over each previously created group of subsets and will only add
 // a neighbor if the neighbor is greater than all relations in the set.
-static std::vector<irs::containers::NodeHashSet<RelationIndex>>
+static std::vector<irs::containers::FlatHashSet<RelationIndex>>
 GetAllNeighborSets(std::vector<RelationIndex> neighbors) {
-  std::vector<irs::containers::NodeHashSet<RelationIndex>> ret;
+  std::vector<irs::containers::FlatHashSet<RelationIndex>> ret;
   sort(neighbors.begin(), neighbors.end());
-  std::vector<irs::containers::NodeHashSet<RelationIndex>> added;
+  std::vector<irs::containers::FlatHashSet<RelationIndex>> added;
   for (auto& neighbor : neighbors) {
-    added.push_back(irs::containers::NodeHashSet<RelationIndex>({neighbor}));
-    ret.push_back(irs::containers::NodeHashSet<RelationIndex>({neighbor}));
+    added.push_back(irs::containers::FlatHashSet<RelationIndex>({neighbor}));
+    ret.push_back(irs::containers::FlatHashSet<RelationIndex>({neighbor}));
   }
   do {
     added = AddSuperSets(added, neighbors);
@@ -298,7 +300,7 @@ bool PlanEnumerator::EmitCSG(JoinRelationSet& node) {
   }
   // create the exclusion set as everything inside the subgraph AND anything
   // with members BELOW it
-  irs::containers::NodeHashSet<RelationIndex> exclusion_set;
+  irs::containers::FlatHashSet<RelationIndex> exclusion_set;
   for (idx_t i = 0; i < node.relations[0].index; i++) {
     exclusion_set.emplace(i);
   }
@@ -319,7 +321,7 @@ bool PlanEnumerator::EmitCSG(JoinRelationSet& node) {
   // Because we are traversing in reverse order, we need to add neighbors whose
   // number is smaller than the current node to exclusion_set This avoids
   // duplicated enumeration
-  irs::containers::NodeHashSet<RelationIndex> new_exclusion_set = exclusion_set;
+  irs::containers::FlatHashSet<RelationIndex> new_exclusion_set = exclusion_set;
   for (idx_t i = 0; i < neighbors.size(); ++i) {
     D_ASSERT(new_exclusion_set.find(neighbors[i]) == new_exclusion_set.end());
     new_exclusion_set.insert(neighbors[i]);
@@ -349,7 +351,7 @@ bool PlanEnumerator::EmitCSG(JoinRelationSet& node) {
 
 bool PlanEnumerator::EnumerateCmpRecursive(
   JoinRelationSet& left, JoinRelationSet& right,
-  irs::containers::NodeHashSet<RelationIndex>& exclusion_set) {
+  irs::containers::FlatHashSet<RelationIndex>& exclusion_set) {
   // get the neighbors of the second relation under the exclusion set
   auto neighbors = query_graph.GetNeighbors(right, exclusion_set);
   if (neighbors.empty()) {
@@ -377,7 +379,7 @@ bool PlanEnumerator::EnumerateCmpRecursive(
     union_sets.push_back(combined_set);
   }
 
-  irs::containers::NodeHashSet<RelationIndex> new_exclusion_set = exclusion_set;
+  irs::containers::FlatHashSet<RelationIndex> new_exclusion_set = exclusion_set;
   for (const auto& neighbor : neighbors) {
     new_exclusion_set.insert(neighbor);
   }
@@ -394,7 +396,7 @@ bool PlanEnumerator::EnumerateCmpRecursive(
 
 bool PlanEnumerator::EnumerateCSGRecursive(
   JoinRelationSet& node,
-  irs::containers::NodeHashSet<RelationIndex>& exclusion_set) {
+  irs::containers::FlatHashSet<RelationIndex>& exclusion_set) {
   // find neighbors of S under the exclusion set
   auto neighbors = query_graph.GetNeighbors(node, exclusion_set);
   if (neighbors.empty()) {
@@ -416,7 +418,7 @@ bool PlanEnumerator::EnumerateCSGRecursive(
     union_sets.push_back(new_set);
   }
 
-  irs::containers::NodeHashSet<RelationIndex> new_exclusion_set = exclusion_set;
+  irs::containers::FlatHashSet<RelationIndex> new_exclusion_set = exclusion_set;
   for (const auto& neighbor : neighbors) {
     new_exclusion_set.insert(neighbor);
   }
@@ -445,7 +447,7 @@ bool PlanEnumerator::SolveJoinOrderExactly() {
     }
     // initialize the set of exclusion_set as all the nodes with a number below
     // this
-    irs::containers::NodeHashSet<RelationIndex> exclusion_set;
+    irs::containers::FlatHashSet<RelationIndex> exclusion_set;
     for (idx_t j = 0; j < i; j++) {
       exclusion_set.emplace(j);
     }
@@ -482,7 +484,7 @@ bool PlanEnumerator::SolveJoinOrderApproximately() {
                          Hash(reinterpret_cast<uintptr_t>(key.second)));
     }
   };
-  irs::containers::NodeHashMap<
+  irs::containers::FlatHashMap<
     std::pair<const JoinRelationSet*, const JoinRelationSet*>, PairCost,
     PairHash>
     pair_costs;
@@ -591,7 +593,7 @@ bool PlanEnumerator::SolveJoinOrderApproximately() {
 }
 
 bool PlanEnumerator::HasCompletePlan() const {
-  irs::containers::NodeHashSet<RelationIndex> bindings;
+  irs::containers::FlatHashSet<RelationIndex> bindings;
   for (idx_t relation_idx = 0;
        relation_idx < query_graph_manager.relation_manager.NumRelations();
        relation_idx++) {
@@ -689,7 +691,7 @@ bool PlanEnumerator::SolveJoinOrder() {
 
   // now the optimal join path should have been found
   // get it from the node
-  irs::containers::NodeHashSet<RelationIndex> bindings;
+  irs::containers::FlatHashSet<RelationIndex> bindings;
   for (idx_t i = 0; i < query_graph_manager.relation_manager.NumRelations();
        i++) {
     bindings.emplace(i);

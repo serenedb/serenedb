@@ -455,12 +455,12 @@ void CompressionState<Rows>::FinalizeCompress() {
   _rows.Write(
     {
       .codec = kCodec,
-      .frames = _frames,
       .max_length = max_length,
+      .frames = _frames,
       .lcps = _ids,
       .max_lcp = static_cast<uint32_t>(_ends.size()),
-      .symtab = _side,
       .dictionary_size = static_cast<uint32_t>(table.size()),
+      .symtab = _side,
     },
     *_out);
 }

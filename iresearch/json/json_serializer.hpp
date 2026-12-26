@@ -25,15 +25,14 @@ struct JsonSerializer final : Serializer {
     bool can_be_omitted;
   };
 
-  JSONBuilder& builder;
-  const char* current_tag = nullptr;
-  std::vector<StackFrame> stack;
-  std::vector<bool> property_can_be_omitted;
-
   // Skip writing property if null
   bool skip_if_null = false;
   // Skip writing property if empty string, empty list or empty map.
   bool skip_if_empty = false;
+  JSONBuilder& builder;
+  const char* current_tag = nullptr;
+  std::vector<StackFrame> stack;
+  std::vector<bool> property_can_be_omitted;
 
   // Get the current json value
   inline JSONBuildValue* Current() { return stack.back().val; };
@@ -52,10 +51,10 @@ struct JsonSerializer final : Serializer {
 
   explicit JsonSerializer(JSONBuilder& builder, bool skip_if_null,
                           bool skip_if_empty, bool skip_if_default)
-    : builder(builder),
-      stack({StackFrame{builder.Object(), nullptr, false}}),
-      skip_if_null(skip_if_null),
-      skip_if_empty(skip_if_empty) {
+    : skip_if_null(skip_if_null),
+      skip_if_empty(skip_if_empty),
+      builder(builder),
+      stack({StackFrame{builder.Object(), nullptr, false}}) {
     serialize_enum_as_string = true;
     serialize_default_values = !skip_if_default;
   }

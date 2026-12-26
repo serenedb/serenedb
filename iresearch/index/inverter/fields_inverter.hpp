@@ -739,10 +739,10 @@ class FieldInverter : util::Noncopyable {
   SegmentNormsWriter* _norms = nullptr;
   NormColumnWriter* _norm_writer = nullptr;
   uint32_t _norm_row_group_size = 0;
+  uint32_t _dict_base = 0;
   FieldMeta _meta;
   mutable std::string _error;
   std::string _dict_id;
-  uint32_t _dict_base = 0;
   uint32_t _dict_size = 0;
   uint32_t _fill_entry = kNoEntry;
   uint32_t _fill_last_start = 0;

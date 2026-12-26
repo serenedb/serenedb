@@ -29,8 +29,8 @@ namespace {
 struct WriteLogBindData : FunctionData {
   //! Config
   bool disable_logging = false;
-  std::string scope;
   LogLevel level = LogLevel::LOG_INFO;
+  std::string scope;
   std::string type;
 
   //! Context

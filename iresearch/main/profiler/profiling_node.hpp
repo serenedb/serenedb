@@ -13,7 +13,9 @@
 
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/explain_value.hpp"
+#include "iresearch/common/reference_map.hpp"
 #include "iresearch/main/profiler/gathered_metrics.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {
 
@@ -105,7 +107,11 @@ class OperatorProfiler {
   //! The stack of Physical Operators that are currently active
   optional_ptr<const PhysicalOperator> active_operator;
   //! A mapping of physical operators to profiled operator information.
-  reference_map_t<const PhysicalOperator, OperatorMetrics> operator_metrics;
+  irs::containers::NodeHashMap<std::reference_wrapper<const PhysicalOperator>,
+                               OperatorMetrics,
+                               ReferenceHashFunction<const PhysicalOperator>,
+                               ReferenceEquality<const PhysicalOperator>>
+    operator_metrics;
 };
 
 //! Recursive tree mirroring the operator tree.

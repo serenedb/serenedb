@@ -53,8 +53,8 @@ enum class Style : uint8_t {
 
 struct Route {
   Kind kind = Kind::S3;
-  std::string prefix;
   bool alias = false;
+  std::string prefix;
 };
 
 bool ReservedScheme(std::string_view scheme);
@@ -67,9 +67,9 @@ Style ParseStyle(std::string_view style);
 
 struct Endpoint {
   bool https = true;
-  std::string host;
   uint16_t port = 0;
   bool ipv6 = false;
+  std::string host;
   std::string base_path;
 
   static Endpoint Parse(std::string_view text, bool https);
@@ -99,11 +99,13 @@ struct Config {
 
   Route route;
   Kind profile = Kind::S3;
-  Endpoint endpoint;
   bool automatic = true;
   Style style = Style::Virtual;
   bool compatibility = false;
   bool url_parameters = false;
+  bool requester_pays = false;
+  bool refresh = true;
+  Endpoint endpoint;
   std::string region;
   aws::Credentials credentials;
   std::shared_ptr<aws::Provider> provider;
@@ -111,11 +113,9 @@ struct Config {
   std::shared_ptr<cloud::TokenSource> tokens;
   std::string kms_key_id;
   std::optional<SseKey> sse;
-  bool requester_pays = false;
   std::string user_project;
   std::shared_ptr<const Transport> refreshed;
   std::shared_ptr<const duckdb::KeyValueSecret> secret;
-  bool refresh = true;
 
   bool Anonymous() const noexcept {
     return !provider && !tokens && bearer.empty() && credentials.Empty();

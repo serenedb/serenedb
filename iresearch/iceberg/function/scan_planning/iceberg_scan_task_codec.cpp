@@ -15,6 +15,7 @@
 
 #include "iresearch/iceberg/core/metadata/partition/iceberg_partition_constants.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 
 namespace duckdb {
@@ -104,7 +105,7 @@ IcebergDeleteFile IcebergScanTaskCodec::ReadDeleteFile(
       "iceberg_scan_tasks delete file requires a path and nonnegative size and "
       "record count");
   }
-  irs::containers::NodeHashSet<int32_t> ids;
+  irs::containers::FlatHashSet<int32_t> ids;
   irs::containers::ReserveMore(file.equality_ids,
                                ListValue::GetChildren(values[5]).size());
   for (auto& id : ListValue::GetChildren(values[5])) {
@@ -199,7 +200,7 @@ IcebergScanTaskCodec::InputLayout IcebergScanTaskCodec::BindInput(
       "iceberg_scan_tasks schema must contain at least one column");
   }
   auto& partition_type = fields[result.columns[PARTITION_CONSTANTS]].second;
-  irs::containers::NodeHashSet<int32_t> field_ids;
+  irs::containers::FlatHashSet<int32_t> field_ids;
   irs::containers::ReserveMore(
     result.partition_ids, StructType::GetChildTypes(partition_type).size());
   for (auto& field : StructType::GetChildTypes(partition_type)) {

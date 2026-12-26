@@ -46,17 +46,8 @@ static bool SwitchVarcharComparison(const LogicalType &type) {
 	}
 }
 
-static bool ConvertsToEnum(const LogicalType &type) {
-	switch (type.id()) {
-	case LogicalTypeId::ENUM:
-	case LogicalTypeId::VARCHAR:
-	case LogicalTypeId::STRING_LITERAL:
-	case LogicalTypeId::SQLNULL:
-	case LogicalTypeId::UNKNOWN:
-		return true;
-	default:
-		return false;
-	}
+static bool ConvertsTextTo(const LogicalType &type, const LogicalType &other) {
+	return type.id() == LogicalTypeId::ENUM && type.IsNamed() && other.id() == LogicalTypeId::VARCHAR;
 }
 
 bool BoundComparisonExpression::TryBindComparison(ClientContext &context, const LogicalType &left_type,
@@ -113,6 +104,10 @@ bool BoundComparisonExpression::TryBindComparison(ClientContext &context, const 
 			res = LogicalType::NormalizeType(left_type);
 		} else if (right_type.id() != LogicalTypeId::VARCHAR && SwitchVarcharComparison(right_type)) {
 			res = LogicalType::NormalizeType(right_type);
+		} else if (ConvertsTextTo(left_type, right_type)) {
+			res = left_type;
+		} else if (ConvertsTextTo(right_type, left_type)) {
+			res = right_type;
 		} else {
 			// else: check if collations are compatible
 			auto left_collation = StringType::GetCollation(left_type);
@@ -120,15 +115,6 @@ bool BoundComparisonExpression::TryBindComparison(ClientContext &context, const 
 			if (!left_collation.empty() && !right_collation.empty() && left_collation != right_collation) {
 				throw BinderException("Cannot combine types with different collation!");
 			}
-		}
-		break;
-	case LogicalTypeId::ENUM:
-		if (SwitchVarcharComparison(left_type)) {
-			res = LogicalType::NormalizeType(left_type);
-		} else if (SwitchVarcharComparison(right_type)) {
-			res = LogicalType::NormalizeType(right_type);
-		} else if (!ConvertsToEnum(left_type) || !ConvertsToEnum(right_type)) {
-			res = LogicalType::VARCHAR;
 		}
 		break;
 	default:

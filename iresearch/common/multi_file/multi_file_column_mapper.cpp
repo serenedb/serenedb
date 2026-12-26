@@ -118,8 +118,8 @@ struct ColumnMapResult {
 struct ColumnMapper {
   virtual ~ColumnMapper() = default;
   virtual std::unique_ptr<ColumnMapper> Create(
-    const std::vector<MultiFileColumnDefinition>& local_columns,
-    const std::vector<MultiFileColumnDefinition>& global_columns) const = 0;
+    std::span<const MultiFileColumnDefinition> local_columns,
+    std::span<const MultiFileColumnDefinition> global_columns) const = 0;
   virtual MultiFileLocalIndex Find(
     const MultiFileColumnDefinition& column) const = 0;
   virtual std::unique_ptr<Expression> GetDefaultExpression(
@@ -141,8 +141,8 @@ struct FieldIdMapper : public ColumnMapper {
   }
 
   std::unique_ptr<ColumnMapper> Create(
-    const std::vector<MultiFileColumnDefinition>& local_columns,
-    const std::vector<MultiFileColumnDefinition>&) const override {
+    std::span<const MultiFileColumnDefinition> local_columns,
+    std::span<const MultiFileColumnDefinition>) const override {
     return std::make_unique<FieldIdMapper>(local_columns);
   }
   MultiFileLocalIndex Find(
@@ -192,14 +192,13 @@ struct FieldIdMapper : public ColumnMapper {
 
 struct NameMapper : public ColumnMapper {
   NameMapper(MultiFileColumnMapper& mapper,
-             const std::vector<MultiFileColumnDefinition>& local_columns,
-             const std::vector<MultiFileColumnDefinition>& global_columns)
+             std::span<const MultiFileColumnDefinition> local_columns,
+             std::span<const MultiFileColumnDefinition> global_columns)
     : mapper(mapper), columns(local_columns, global_columns) {}
 
   std::unique_ptr<ColumnMapper> Create(
-    const std::vector<MultiFileColumnDefinition>& local_columns,
-    const std::vector<MultiFileColumnDefinition>& global_columns)
-    const override {
+    std::span<const MultiFileColumnDefinition> local_columns,
+    std::span<const MultiFileColumnDefinition> global_columns) const override {
     return std::make_unique<NameMapper>(mapper, local_columns, global_columns);
   }
   MultiFileLocalIndex Find(

@@ -102,7 +102,7 @@
 #include "index/merge/support/parallel_merge.hpp"
 #include "index_dir.hpp"
 #include "scripted_file_system.hpp"
-#include "test_functions.h"
+#include "test_functions.hpp"
 #include "test_resources.hpp"
 #include "tests_shared.hpp"
 

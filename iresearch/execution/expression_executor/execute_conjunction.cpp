@@ -18,6 +18,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -111,7 +112,7 @@ idx_t ExpressionExecutor::Select(const BoundConjunctionExpression& expr,
                                  const SelectionVector* sel, idx_t count,
                                  SelectionVector* true_sel,
                                  SelectionVector* false_sel) {
-  auto& state = state_p->Cast<ConjunctionState>();
+  auto& state = downCast<ConjunctionState>(*state_p);
 
   if (expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
     // get runtime statistics

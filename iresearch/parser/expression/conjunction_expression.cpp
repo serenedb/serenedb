@@ -13,6 +13,7 @@
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/parser/expression_util.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -43,7 +44,7 @@ void ConjunctionExpression::AddExpression(
   if (expr->GetExpressionType() == type) {
     // expr is a conjunction of the same type: merge the expression lists
     // together
-    auto& other = expr->Cast<ConjunctionExpression>();
+    auto& other = downCast<ConjunctionExpression>(*expr);
     for (auto& child : other.children) {
       children.push_back(std::move(child));
     }
@@ -62,7 +63,7 @@ std::unique_ptr<ParsedExpression> ConjunctionExpression::Conjoin(
     return left;
   }
   if (left->GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
-    left->Cast<ConjunctionExpression>().AddExpression(std::move(right));
+    downCast<ConjunctionExpression>(*left).AddExpression(std::move(right));
     return left;
   }
   return std::make_unique<ConjunctionExpression>(

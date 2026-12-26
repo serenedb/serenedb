@@ -29,6 +29,7 @@
 #include <iresearch/planner/table_filter_set.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/down_cast.hpp>
 
 #include "catalog/lookup.hpp"
 #include "catalog/session.hpp"
@@ -98,15 +99,17 @@ std::strong_ordering operator<=>(const SystemConcatText& text,
 SystemScan::SystemScan(duckdb::ClientContext& context,
                        const duckdb::TableFunctionInitInput& input)
   : _context{context},
-    _table{input.bind_data->Cast<SystemTableBindData>().info.table},
+    _table{
+      irs::utils::downCast<SystemTableBindData>(*input.bind_data).info.table},
     _scope{input.scope},
     _role{catalog::RunRole(context, input.scope)},
-    _place{input.bind_data->Cast<SystemTableBindData>().place} {
+    _place{irs::utils::downCast<SystemTableBindData>(*input.bind_data).place} {
   if (_place == 0) {
     _place = context.Session().Place();
   }
   AddAreas();
-  const auto& info = input.bind_data->Cast<SystemTableBindData>().info;
+  const auto& info =
+    irs::utils::downCast<SystemTableBindData>(*input.bind_data).info;
   const auto& ids = input.column_ids;
   if (input.filters) {
     for (const auto& entry : *input.filters) {

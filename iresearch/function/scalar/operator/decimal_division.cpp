@@ -20,6 +20,7 @@
 #include "iresearch/function/scalar/operator_functions.hpp"
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -40,7 +41,7 @@ struct DecimalDivBindData : public FunctionData {
   }
 
   bool Equals(const FunctionData& other) const override {
-    return scale_exp == other.Cast<DecimalDivBindData>().scale_exp;
+    return scale_exp == downCast<DecimalDivBindData>(other).scale_exp;
   }
 };
 
@@ -55,9 +56,8 @@ struct DecimalDivBindData : public FunctionData {
 template<typename INPUT_TYPE, typename RESULT_TYPE, typename COMPUTE_TYPE>
 static void DecimalDivExecute(DataChunk& args, ExpressionState& state,
                               Vector& result) {
-  auto& bind_data = state.expr.Cast<BoundFunctionExpression>()
-                      .BindInfo()
-                      ->Cast<DecimalDivBindData>();
+  auto& bind_data = downCast<DecimalDivBindData>(
+    *downCast<BoundFunctionExpression>(state.expr).BindInfo());
 
   bool scale_divisor = bind_data.scale_exp < 0;
   uint8_t abs_exp = UnsafeNumericCast<uint8_t>(std::abs(bind_data.scale_exp));

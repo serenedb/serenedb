@@ -22,6 +22,7 @@
 
 #include <absl/strings/strip.h>
 
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -33,7 +34,7 @@ std::string CopyQueryNode::ToString() const {
 
 bool CopyQueryNode::Equals(const QueryNode* other) const {
   return this == other || (QueryNode::Equals(other) &&
-                           info->Equals(*other->Cast<CopyQueryNode>().info));
+                           info->Equals(*downCast<CopyQueryNode>(*other).info));
 }
 
 std::unique_ptr<QueryNode> CopyQueryNode::Copy() const {

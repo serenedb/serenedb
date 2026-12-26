@@ -20,6 +20,7 @@
 #include "iresearch/common/types/validity_mask.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/parquet/parquet_column_schema.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -70,8 +71,8 @@ void BooleanColumnWriter::WriteVector(WriteStream& temp_writer,
                                       ColumnWriterPageState* state_p,
                                       Vector& input_column, idx_t chunk_start,
                                       idx_t chunk_end) {
-  auto& stats = stats_p->Cast<BooleanStatisticsState>();
-  auto& state = state_p->Cast<BooleanWriterPageState>();
+  auto& stats = downCast<BooleanStatisticsState>(*stats_p);
+  auto& state = downCast<BooleanWriterPageState>(*state_p);
   const auto& mask = FlatVector::Validity(input_column);
 
   const auto* const ptr = FlatVector::GetData<bool>(input_column);
@@ -113,7 +114,7 @@ std::unique_ptr<ColumnWriterPageState> BooleanColumnWriter::InitializePageState(
 
 void BooleanColumnWriter::FlushPageState(WriteStream& temp_writer,
                                          ColumnWriterPageState* state_p) {
-  auto& state = state_p->Cast<BooleanWriterPageState>();
+  auto& state = downCast<BooleanWriterPageState>(*state_p);
   if (state.byte_pos > 0) {
     temp_writer.Write<uint8_t>(state.byte);
     state.byte = 0;

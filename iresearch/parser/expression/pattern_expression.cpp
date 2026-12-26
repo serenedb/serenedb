@@ -17,6 +17,7 @@
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -30,7 +31,7 @@ std::string FactorToString(const ParsedExpression& part) {
     case ExpressionType::ALTERNATION:
       return Grouped(part);
     case ExpressionType::CONCATENATION:
-      return part.Cast<ConcatenationExpression>().children.empty()
+      return downCast<ConcatenationExpression>(part).children.empty()
                ? part.ToString()
                : Grouped(part);
     default:
@@ -75,7 +76,7 @@ bool ConcatenationExpression::Equals(const ParsedExpression& other_p) const {
   if (!ParsedExpression::Equals(other_p)) {
     return false;
   }
-  auto& other = other_p.Cast<ConcatenationExpression>();
+  auto& other = downCast<ConcatenationExpression>(other_p);
   return ParsedExpression::ListEquals(children, other.children);
 }
 
@@ -158,7 +159,7 @@ std::string QuantifiedExpression::QuantifierString(optional_idx min_count,
 std::string QuantifiedExpression::ToString() const {
   const bool is_factor =
     child->GetExpressionType() == ExpressionType::QUANTIFIER &&
-    !child->Cast<QuantifiedExpression>().excluded;
+    !downCast<QuantifiedExpression>(*child).excluded;
   return absl::StrCat(excluded ? absl::StrCat("{- ", child->ToString(), " -}")
                       : is_factor ? Grouped(*child)
                                   : FactorToString(*child),
@@ -169,7 +170,7 @@ bool QuantifiedExpression::Equals(const ParsedExpression& other_p) const {
   if (!ParsedExpression::Equals(other_p)) {
     return false;
   }
-  auto& other = other_p.Cast<QuantifiedExpression>();
+  auto& other = downCast<QuantifiedExpression>(other_p);
   if (min_count != other.min_count || max_count != other.max_count ||
       excluded != other.excluded || reluctant != other.reluctant) {
     return false;
@@ -228,7 +229,7 @@ bool AlternationExpression::Equals(const ParsedExpression& other_p) const {
   if (!ParsedExpression::Equals(other_p)) {
     return false;
   }
-  auto& other = other_p.Cast<AlternationExpression>();
+  auto& other = downCast<AlternationExpression>(other_p);
   return ParsedExpression::Equals(child_left, other.child_left) &&
          ParsedExpression::Equals(child_right, other.child_right);
 }
@@ -269,7 +270,7 @@ bool AnchorExpression::Equals(const ParsedExpression& other_p) const {
   if (!ParsedExpression::Equals(other_p)) {
     return false;
   }
-  return at_end == other_p.Cast<AnchorExpression>().at_end;
+  return at_end == downCast<AnchorExpression>(other_p).at_end;
 }
 
 std::unique_ptr<ParsedExpression> AnchorExpression::Copy() const {

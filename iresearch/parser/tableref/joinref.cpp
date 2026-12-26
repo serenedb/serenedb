@@ -19,6 +19,7 @@
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -91,7 +92,7 @@ bool JoinRef::Equals(const TableRef& other_p) const {
   if (!TableRef::Equals(other_p)) {
     return false;
   }
-  auto& other = other_p.Cast<JoinRef>();
+  auto& other = downCast<JoinRef>(other_p);
   if (using_columns.size() != other.using_columns.size()) {
     return false;
   }

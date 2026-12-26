@@ -16,6 +16,7 @@
 #include "iresearch/parser/expression/between_expression.hpp"
 #include "iresearch/planner/expression/bound_between_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -33,7 +34,7 @@ struct BetweenFunctionData : public FunctionData {
   };
 
   bool Equals(const FunctionData& other_p) const override {
-    auto& other = other_p.Cast<BetweenFunctionData>();
+    auto& other = downCast<BetweenFunctionData>(other_p);
     return lower_inclusive == other.lower_inclusive &&
            upper_inclusive == other.upper_inclusive;
   }
@@ -44,7 +45,7 @@ static bool TryBetweenExecute(const Vector& input, const Vector& lower,
                               bool lower_inclusive, bool upper_inclusive);
 
 void BetweenFunction(DataChunk& args, ExpressionState& state, Vector& result) {
-  auto& between_expr = state.expr.Cast<BoundFunctionExpression>();
+  auto& between_expr = downCast<BoundFunctionExpression>(state.expr);
   bool upper_inclusive = BoundBetweenExpression::UpperInclusive(between_expr);
   bool lower_inclusive = BoundBetweenExpression::LowerInclusive(between_expr);
 
@@ -250,7 +251,7 @@ idx_t BetweenSelect(DataChunk& args, ExpressionState& state,
                     optional_ptr<const SelectionVector> sel,
                     optional_ptr<SelectionVector> true_sel,
                     optional_ptr<SelectionVector> false_sel) {
-  auto& between_expr = state.expr.Cast<BoundFunctionExpression>();
+  auto& between_expr = downCast<BoundFunctionExpression>(state.expr);
   bool upper_inclusive = BoundBetweenExpression::UpperInclusive(between_expr);
   bool lower_inclusive = BoundBetweenExpression::LowerInclusive(between_expr);
 
@@ -308,7 +309,7 @@ ExpressionType BetweenGetExpressionType(FunctionToStringInput& input) {
 void BetweenFunctionSerialize(Serializer& serializer,
                               const optional_ptr<FunctionData> bind_data_p,
                               const BoundScalarFunction& function) {
-  auto& bind_data = bind_data_p->Cast<BetweenFunctionData>();
+  auto& bind_data = downCast<BetweenFunctionData>(*bind_data_p);
   serializer.WriteProperty(100, "lower_inclusive", bind_data.lower_inclusive);
   serializer.WriteProperty(101, "upper_inclusive", bind_data.upper_inclusive);
 }
@@ -344,13 +345,13 @@ ScalarFunction BetweenFun::GetFunction() {
 //===--------------------------------------------------------------------===//
 bool BoundBetweenExpression::LowerInclusive(
   const BoundFunctionExpression& between_expr) {
-  auto& data = between_expr.BindInfo()->Cast<BetweenFunctionData>();
+  auto& data = downCast<BetweenFunctionData>(*between_expr.BindInfo());
   return data.lower_inclusive;
 }
 
 bool BoundBetweenExpression::UpperInclusive(
   const BoundFunctionExpression& between_expr) {
-  auto& data = between_expr.BindInfo()->Cast<BetweenFunctionData>();
+  auto& data = downCast<BetweenFunctionData>(*between_expr.BindInfo());
   return data.upper_inclusive;
 }
 

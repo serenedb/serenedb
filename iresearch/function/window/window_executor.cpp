@@ -14,6 +14,7 @@
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/function/window/window_shared_expressions.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -51,7 +52,7 @@ WindowExecutor::WindowExecutor(BoundWindowExpression& wexpr,
 void WindowExecutor::Evaluate(ExecutionContext& context, idx_t row_idx,
                               DataChunk& eval_chunk, Vector& result,
                               OperatorSinkInput& sink, idx_t count) const {
-  auto& lbstate = sink.local_state.Cast<WindowExecutorLocalState>();
+  auto& lbstate = downCast<WindowExecutorLocalState>(sink.local_state);
   lbstate.state.UpdateBounds(row_idx, eval_chunk, count);
 
   EvaluateInternal(context, eval_chunk, lbstate.state.bounds, result, row_idx,
@@ -105,7 +106,7 @@ std::unique_ptr<LocalSinkState> WindowExecutor::GetLocalState(
     return wexpr.WindowFunction()->GetLocalState(context, gstate);
   }
   return std::make_unique<WindowExecutorLocalState>(
-    context, gstate.Cast<WindowExecutorGlobalState>());
+    context, downCast<WindowExecutorGlobalState>(gstate));
 }
 
 void WindowExecutor::Sink(ExecutionContext& context, DataChunk& sink_chunk,
@@ -115,7 +116,7 @@ void WindowExecutor::Sink(ExecutionContext& context, DataChunk& sink_chunk,
     wexpr.WindowFunction()->Sink(context, sink_chunk, coll_chunk, input_idx,
                                  sink);
   } else {
-    auto& lbstate = sink.local_state.Cast<WindowExecutorLocalState>();
+    auto& lbstate = downCast<WindowExecutorLocalState>(sink.local_state);
     lbstate.Sink(context, sink_chunk, coll_chunk, input_idx, sink);
   }
 }
@@ -123,7 +124,7 @@ void WindowExecutor::Sink(ExecutionContext& context, DataChunk& sink_chunk,
 void WindowExecutor::Finalize(ExecutionContext& context,
                               CollectionPtr collection,
                               OperatorSinkInput& sink) const {
-  auto& lbstate = sink.local_state.Cast<WindowExecutorLocalState>();
+  auto& lbstate = downCast<WindowExecutorLocalState>(sink.local_state);
   lbstate.state.Finalize(collection);
 
   if (wexpr.WindowFunction() && wexpr.WindowFunction()->HasFinalizeCallback()) {

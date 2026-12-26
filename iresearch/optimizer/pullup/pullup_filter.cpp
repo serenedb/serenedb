@@ -13,6 +13,7 @@
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -20,7 +21,7 @@ std::unique_ptr<LogicalOperator> FilterPullup::PullupFilter(
   std::unique_ptr<LogicalOperator> op) {
   D_ASSERT(op->type == LogicalOperatorType::LOGICAL_FILTER);
 
-  auto& filter = op->Cast<LogicalFilter>();
+  auto& filter = downCast<LogicalFilter>(*op);
   if (can_pullup && !filter.HasProjectionMap()) {
     std::unique_ptr<LogicalOperator> child = std::move(op->children[0]);
     child = Rewrite(std::move(child));

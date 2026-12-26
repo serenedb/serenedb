@@ -449,24 +449,9 @@ class ColumnReader {
   ResizeableBuffer encoding_buffers[2];
 
  public:
-  template<typename TARGET>
-  TARGET& Cast() {
-    if (TARGET::TYPE != PhysicalType::INVALID &&
-        Type().InternalType() != TARGET::TYPE) {
-      throw InternalException(
-        "Failed to cast column reader to type - type mismatch");
-    }
-    return reinterpret_cast<TARGET&>(*this);
-  }
-
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    if (TARGET::TYPE != PhysicalType::INVALID &&
-        Type().InternalType() != TARGET::TYPE) {
-      throw InternalException(
-        "Failed to cast column reader to type - type mismatch");
-    }
-    return reinterpret_cast<const TARGET&>(*this);
+  template<typename T>
+  bool AllowsDownCast() const {
+    return T::TYPE == PhysicalType::INVALID || Type().InternalType() == T::TYPE;
   }
 };
 

@@ -185,6 +185,13 @@ public:
 	//! Convert the epoch number of days to a date_t
 	DUCKDB_API static date_t EpochDaysToDate(int32_t epoch);
 
+	static constexpr int32_t ToAstronomicalYear(int32_t year) {
+		return year + (year < 0);
+	}
+	static constexpr int32_t FromAstronomicalYear(int32_t year) {
+		return year - (year <= 0);
+	}
+
 	//! Extract year of a date entry
 	DUCKDB_API static int32_t ExtractYear(date_t date);
 	//! Extract month of a date entry

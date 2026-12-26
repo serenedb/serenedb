@@ -118,10 +118,12 @@ struct DateTrunc {
 		case DatePartSpecifier::CENTURY:
 			unit.unit = DateTruncUnit::Unit::MONTHS;
 			unit.width = Interval::MONTHS_PER_CENTURY;
+			unit.anchor = Interval::MONTHS_PER_YEAR;
 			return true;
 		case DatePartSpecifier::MILLENNIUM:
 			unit.unit = DateTruncUnit::Unit::MONTHS;
 			unit.width = Interval::MONTHS_PER_MILLENIUM;
+			unit.anchor = Interval::MONTHS_PER_YEAR;
 			return true;
 		default:
 			return false;
@@ -236,14 +238,21 @@ struct DateTrunc {
 	static inline int64_t MonthStart(const YearDay &yd, int32_t month) {
 		return yd.year_start + (yd.leap ? Date::CUMULATIVE_LEAP_DAYS : Date::CUMULATIVE_DAYS)[month - 1];
 	}
-	static inline bool TryTableMonthStart(int32_t days, int64_t months, int64_t &start) {
+	static inline bool TryTableMonthStart(int32_t days, int64_t months, int64_t &start, int64_t anchor = 0) {
 		if (!DateTruncTable::Contains(days)) {
 			return false;
 		}
 		auto &table = DateTruncTable::INSTANCE;
-		const int64_t month = table.Month(days);
-		start = table.MonthStart(UnsafeNumericCast<int32_t>(month - month % months));
+		const int64_t month = table.Month(days) - anchor;
+		if (month < 0) {
+			return false;
+		}
+		start = table.MonthStart(UnsafeNumericCast<int32_t>(month - month % months + anchor));
 		return true;
+	}
+
+	static inline int64_t YearsStart(int32_t days, int64_t years, int64_t first_year) {
+		return YearStart(FloorDiv(ToYearDay(days).year - first_year, years) * years + first_year);
 	}
 
 	static inline int64_t MonthIndex(int64_t days) {
@@ -272,7 +281,7 @@ struct DateTrunc {
 
 	struct MillenniumOperator {
 		static inline int64_t Days(int32_t days) {
-			return YearStart((ToYearDay(days).year / 1000) * 1000);
+			return YearsStart(days, 1000, 1);
 		}
 
 		template <class TA, class TR>
@@ -284,10 +293,10 @@ struct DateTrunc {
 	struct CenturyOperator {
 		static inline int64_t Days(int32_t days) {
 			int64_t start = 0;
-			if (TryTableMonthStart(days, Interval::MONTHS_PER_CENTURY, start)) {
+			if (TryTableMonthStart(days, Interval::MONTHS_PER_CENTURY, start, Interval::MONTHS_PER_YEAR)) {
 				return start;
 			}
-			return YearStart((ToYearDay(days).year / 100) * 100);
+			return YearsStart(days, 100, 1);
 		}
 
 		template <class TA, class TR>
@@ -302,7 +311,7 @@ struct DateTrunc {
 			if (TryTableMonthStart(days, Interval::MONTHS_PER_DECADE, start)) {
 				return start;
 			}
-			return YearStart((ToYearDay(days).year / 10) * 10);
+			return YearsStart(days, 10, 0);
 		}
 
 		template <class TA, class TR>

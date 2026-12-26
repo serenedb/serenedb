@@ -804,6 +804,11 @@ struct ICUTimeZoneFunc : public ICUDateFunc {
 		}
 	}
 
+	static std::unique_ptr<FunctionData> BindDate(BindScalarFunctionInput &input) {
+		input.GetBoundFunction().GetArguments()[1] = LogicalType::TIMESTAMP_TZ;
+		return Bind(input);
+	}
+
 	static void AddFunction(const Identifier &name, BuiltinFunctions &loader) {
 		ScalarFunctionSet set {name};
 		ScalarFunction ts_fun({}, LogicalType::TIMESTAMP_TZ,
@@ -818,6 +823,13 @@ struct ICUTimeZoneFunc : public ICUDateFunc {
 		    .AddParameter("timezone", LogicalType::VARCHAR)
 		    .AddParameter("timestamp", LogicalType::TIMESTAMP_TZ);
 		set.AddFunction(tstz_fun);
+
+		ScalarFunction date_fun({}, LogicalType::TIMESTAMP, Execute<ICUToNaiveTimestamp, timestamp_tz_t, timestamp_t>,
+		                        BindDate);
+		date_fun.GetSignature()
+		    .AddParameter("timezone", LogicalType::VARCHAR)
+		    .AddParameter("timestamp", LogicalType::DATE);
+		set.AddFunction(date_fun);
 
 		ScalarFunction timetz_fun({}, LogicalType::TIME_TZ, Execute<ICUToTimeTZ, dtime_tz_t, dtime_tz_t>, Bind);
 		timetz_fun.GetSignature()

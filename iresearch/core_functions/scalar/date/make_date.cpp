@@ -23,13 +23,15 @@ void MakeDateFromEpoch(DataChunk &input, ExpressionState &state, Vector &result)
 	result.Reinterpret(input.data[0]);
 }
 
-struct MakeDateOperator {
-	template <typename YYYY, typename MM, typename DD, typename RESULT_TYPE>
-	static RESULT_TYPE Operation(YYYY yyyy, MM mm, DD dd) {
-		return Date::FromDate(Cast::Operation<YYYY, int32_t>(yyyy), Cast::Operation<MM, int32_t>(mm),
-		                      Cast::Operation<DD, int32_t>(dd));
+template <typename T>
+date_t FromDateCast(T year, T month, T day) {
+	date_t result;
+	if (!Date::TryFromDate(Date::ToAstronomicalYear(Cast::Operation<T, int32_t>(year)),
+	                       Cast::Operation<T, int32_t>(month), Cast::Operation<T, int32_t>(day), result)) {
+		throw ConversionException("Date out of range: %d-%d-%d", year, month, day);
 	}
-};
+	return result;
+}
 
 template <typename T>
 void ExecuteMakeDate(DataChunk &input, ExpressionState &state, Vector &result) {
@@ -38,17 +40,7 @@ void ExecuteMakeDate(DataChunk &input, ExpressionState &state, Vector &result) {
 	const auto &mm = input.data[1];
 	const auto &dd = input.data[2];
 
-	TernaryExecutor::Execute<T, T, T, date_t>(yyyy, mm, dd, result, MakeDateOperator::Operation<T, T, T, date_t>);
-}
-
-template <typename T>
-date_t FromDateCast(T year, T month, T day) {
-	date_t result;
-	if (!Date::TryFromDate(Cast::Operation<T, int32_t>(year), Cast::Operation<T, int32_t>(month),
-	                       Cast::Operation<T, int32_t>(day), result)) {
-		throw ConversionException("Date out of range: %d-%d-%d", year, month, day);
-	}
-	return result;
+	TernaryExecutor::Execute<T, T, T, date_t>(yyyy, mm, dd, result, FromDateCast<T>);
 }
 
 template <typename T>
@@ -126,8 +118,8 @@ struct MakeTimestampOperator {
 	static timestamp_t Operation(T year, T month, T day, T hour, T minute, double seconds) {
 		date_t date;
 		if (!std::in_range<int32_t>(year) || !std::in_range<int32_t>(month) || !std::in_range<int32_t>(day) ||
-		    !Date::TryFromDate(static_cast<int32_t>(year), static_cast<int32_t>(month), static_cast<int32_t>(day),
-		                       date)) {
+		    !Date::TryFromDate(Date::ToAstronomicalYear(static_cast<int32_t>(year)), static_cast<int32_t>(month),
+		                       static_cast<int32_t>(day), date)) {
 			ThrowDateOutOfRange(year, month, day);
 		}
 		const auto micros = std::rint(seconds * Interval::MICROS_PER_SEC);

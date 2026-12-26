@@ -1,0 +1,57 @@
+control substitution on
+
+query
+SELECT date_diff('century', DATE '2000-12-31', DATE '2001-01-01') AS century, date_diff('century', DATE '1999-12-31', DATE '2000-01-01') AS century_of_2000, date_diff('millennium', DATE '2000-12-31', DATE '2001-01-01') AS millennium, date_diff('millennium', DATE '1999-12-31', DATE '2000-01-01') AS millennium_of_2000, date_diff('decade', DATE '2009-12-31', DATE '2010-01-01') AS decade;
+----
+century	century_of_2000	millennium	millennium_of_2000	decade
+1	0	1	0	1
+
+
+query
+SELECT date_diff('century', DATE '0001-12-31 BC', DATE '0001-01-01') AS century, date_diff('decade', DATE '0002-12-31 BC', DATE '0001-01-01 BC') AS decade, date_diff('quarter', DATE '0002-12-31 BC', DATE '0001-01-01 BC') AS quarter, date_diff('year', DATE '0001-12-31 BC', DATE '0001-01-01') AS year, date_diff('month', DATE '0002-12-31 BC', DATE '0001-01-01 BC') AS month;
+----
+century	decade	quarter	year	month
+1	1	1	1	1
+
+
+statement ok
+CREATE TABLE year_period_steps AS SELECT ts, CASE WHEN year(ts) > 0 THEN year(ts) - 1 ELSE year(ts) END AS y, lead(ts, 13) OVER (ORDER BY ts) AS later FROM (SELECT unnest(generate_series(TIMESTAMP '2230-01-01 BC', TIMESTAMP '2330-01-01', INTERVAL '29 months')) AS ts) AS s;
+
+
+foreach zone UTC America/New_York
+
+statement ok
+SET TimeZone = '${zone}';
+
+
+query
+SELECT count(*) > 1000 AS many,
+    count(*) FILTER (WHERE date_diff('decade', a.ts, b.ts) <> floor((b.y + 1) / 10.0) - floor((a.y + 1) / 10.0)) AS decade_bad,
+    count(*) FILTER (WHERE date_diff('century', a.ts, b.ts) <> floor(b.y / 100.0) - floor(a.y / 100.0)) AS century_bad,
+    count(*) FILTER (WHERE date_diff('millennium', a.ts, b.ts) <> floor(b.y / 1000.0) - floor(a.y / 1000.0)) AS millennium_bad,
+    count(*) FILTER (WHERE (date_diff('century', a.ts, b.ts) = 0) <> (date_trunc('century', a.ts) = date_trunc('century', b.ts))) AS trunc_bad
+FROM year_period_steps AS a JOIN year_period_steps AS b ON b.ts = a.later;
+----
+many	decade_bad	century_bad	millennium_bad	trunc_bad
+t	0	0	0	0
+
+
+query
+SELECT count(*) FILTER (WHERE date_diff('decade', ts::TIMESTAMPTZ, later::TIMESTAMPTZ) <> date_diff('decade', ts, later)) AS decade_bad,
+    count(*) FILTER (WHERE date_diff('century', ts::TIMESTAMPTZ, later::TIMESTAMPTZ) <> date_diff('century', ts, later)) AS century_bad,
+    count(*) FILTER (WHERE date_diff('millennium', ts::TIMESTAMPTZ, later::TIMESTAMPTZ) <> date_diff('millennium', ts, later)) AS millennium_bad,
+    count(*) FILTER (WHERE date_diff('quarter', ts::TIMESTAMPTZ, later::TIMESTAMPTZ) <> date_diff('quarter', ts, later)) AS quarter_bad
+FROM year_period_steps;
+----
+decade_bad	century_bad	millennium_bad	quarter_bad
+0	0	0	0
+
+
+endloop
+
+statement ok
+RESET TimeZone;
+
+
+statement ok
+DROP TABLE year_period_steps;

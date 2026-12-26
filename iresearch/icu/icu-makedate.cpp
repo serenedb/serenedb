@@ -108,7 +108,7 @@ void ICUMakeDate::AddCasts(BuiltinFunctions &loader) {
 struct ICUMakeTimestampTZFunc : public ICUDateFunc {
 	template <typename T>
 	static inline timestamp_tz_t Operation(Calendar *calendar, T yyyy, T mm, T dd, T hr, T mn, double ss) {
-		const auto year = Cast::Operation<T, int32_t>(AddOperator::Operation<T, T, T>(yyyy, (yyyy < 0)));
+		const auto year = Date::ToAstronomicalYear(Cast::Operation<T, int32_t>(yyyy));
 		const auto month = Cast::Operation<T, int32_t>(SubtractOperatorOverflowCheck::Operation<T, T, T>(mm, 1));
 		const auto day = Cast::Operation<T, int32_t>(dd);
 		const auto hour = Cast::Operation<T, int32_t>(hr);

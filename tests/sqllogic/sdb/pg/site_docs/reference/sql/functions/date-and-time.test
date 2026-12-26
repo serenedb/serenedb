@@ -1155,11 +1155,11 @@ SET TimeZone = 'Europe/Berlin';
 query
 SELECT
     TIMESTAMPTZ '2024-03-31 12:00:00+02' - TIMESTAMPTZ '2024-03-30 12:00:00+01' AS noon_to_noon,
-    TIMESTAMPTZ '2024-03-31 12:00:00+02' - TIMESTAMPTZ '2024-03-30 13:00:00+01' AS one_to_noon,
+    age(TIMESTAMPTZ '2024-03-31 12:00:00+02', TIMESTAMPTZ '2024-03-30 12:00:00+01') AS calendar_age,
     epoch(TIMESTAMPTZ '2024-03-31 12:00:00+02') - epoch(TIMESTAMPTZ '2024-03-30 12:00:00+01') AS elapsed_seconds;
 ----
-noon_to_noon	one_to_noon	elapsed_seconds
-1 day	22:00:00	82800
+noon_to_noon	calendar_age	elapsed_seconds
+23:00:00	1 day	82800
 
 # DOCS_TEST_END
 

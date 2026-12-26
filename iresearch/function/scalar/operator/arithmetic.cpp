@@ -901,7 +901,8 @@ ScalarFunction SubtractFunction::GetFunction(const LogicalType &left_type, const
 		}
 		break;
 	case LogicalTypeId::TIMESTAMP:
-		if (right_type.id() == LogicalTypeId::TIMESTAMP) {
+	case LogicalTypeId::TIMESTAMP_TZ:
+		if (right_type.id() == left_type.id()) {
 			ScalarFunction function(
 			    "-", {left_type, right_type}, LogicalType::INTERVAL,
 			    ScalarFunction::BinaryFunction<timestamp_t, timestamp_t, interval_t, SubtractOperator>);
@@ -973,6 +974,7 @@ ScalarFunctionSet OperatorSubtractFun::GetFunctions() {
 	subtract.AddFunction(SubtractFunction::GetFunction(LogicalType::DATE, LogicalType::INTEGER));
 	// we can subtract timestamps from each other
 	subtract.AddFunction(SubtractFunction::GetFunction(LogicalType::TIMESTAMP, LogicalType::TIMESTAMP));
+	subtract.AddFunction(SubtractFunction::GetFunction(LogicalType::TIMESTAMP_TZ, LogicalType::TIMESTAMP_TZ));
 	// we can subtract intervals from each other
 	subtract.AddFunction(SubtractFunction::GetFunction(LogicalType::INTERVAL, LogicalType::INTERVAL));
 	// we can subtract intervals from dates/times/timestamps, but not the other way around

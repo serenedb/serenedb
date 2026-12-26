@@ -1,0 +1,94 @@
+control sortmode rowsort
+
+control substitution on
+
+statement ok
+CREATE TABLE days (id int, d date, z text);
+
+
+statement ok
+INSERT INTO days VALUES
+    (1, '2024-01-01', 'UTC'),
+    (2, '2024-03-10', 'Europe/Berlin'),
+    (3, '2024-11-03', 'Asia/Kolkata'),
+    (4, '0044-03-15 BC', 'UTC'),
+    (5, 'infinity', 'Asia/Tokyo'),
+    (6, '-infinity', 'UTC'),
+    (7, NULL, 'UTC'),
+    (8, '2024-01-01', NULL);
+
+
+statement ok
+SET TimeZone = 'America/New_York';
+
+
+query
+SELECT date '2024-07-01' AT TIME ZONE 'Europe/Berlin' AS v, pg_typeof(date '2024-07-01' AT TIME ZONE 'Europe/Berlin') AS type;
+----
+v	type
+2024-07-01 06:00:00	timestamp without time zone
+
+
+query
+SELECT id, d AT TIME ZONE 'UTC' AS utc, d AT TIME ZONE z AS own, timezone('Asia/Tokyo', d) AS tokyo FROM days;
+----
+id	utc	own	tokyo
+1	2024-01-01 05:00:00	2024-01-01 05:00:00	2024-01-01 14:00:00
+2	2024-03-10 05:00:00	2024-03-10 06:00:00	2024-03-10 14:00:00
+3	2024-11-03 04:00:00	2024-11-03 09:30:00	2024-11-03 13:00:00
+4	0044-03-15 04:56:02 BC	0044-03-15 04:56:02 BC	0044-03-15 14:15:01 BC
+5	infinity	infinity	infinity
+6	-infinity	-infinity	-infinity
+7	NULL	NULL	NULL
+8	2024-01-01 05:00:00	NULL	2024-01-01 14:00:00
+
+
+query
+SELECT count(*) AS n FROM days WHERE d AT TIME ZONE 'UTC' = d::timestamptz AT TIME ZONE 'UTC';
+----
+n
+7
+
+
+query
+SELECT (date '2024-01-01' AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' AS back;
+----
+back
+2024-01-01 00:00:00-05
+
+
+query
+SELECT id FROM days WHERE d AT TIME ZONE 'UTC' < timestamp '2024-03-10 05:00:00.000001';
+----
+id
+1
+2
+4
+6
+8
+
+
+statement ok
+SET TimeZone = 'UTC';
+
+
+query
+SELECT id, d AT TIME ZONE 'Europe/Berlin' AS berlin FROM days;
+----
+id	berlin
+1	2024-01-01 01:00:00
+2	2024-03-10 01:00:00
+3	2024-11-03 01:00:00
+4	0044-03-15 00:53:28 BC
+5	infinity
+6	-infinity
+7	NULL
+8	2024-01-01 01:00:00
+
+
+statement ok
+RESET TimeZone;
+
+
+statement ok
+DROP TABLE days;

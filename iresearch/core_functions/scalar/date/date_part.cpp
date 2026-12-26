@@ -264,7 +264,7 @@ struct DatePart {
 	struct YearOperator {
 		template <class TA, class TR>
 		static inline TR Operation(TA input) {
-			return Date::ExtractYear(input);
+			return Date::FromAstronomicalYear(Date::ExtractYear(input));
 		}
 
 		template <class T>
@@ -312,7 +312,7 @@ struct DatePart {
 		// From the PG docs: "The year field divided by 10"
 		template <typename TR>
 		static inline TR DecadeFromYear(TR yyyy) {
-			return yyyy / 10;
+			return (yyyy > 0 ? yyyy : yyyy - 8) / 10;
 		}
 
 		template <class TA, class TR>
@@ -339,7 +339,7 @@ struct DatePart {
 			if (yyyy > 0) {
 				return ((yyyy - 1) / 100) + 1;
 			} else {
-				return (yyyy / 100) - 1;
+				return ((yyyy + 1) / 100) - 1;
 			}
 		}
 
@@ -361,7 +361,7 @@ struct DatePart {
 			if (yyyy > 0) {
 				return ((yyyy - 1) / 1000) + 1;
 			} else {
-				return (yyyy / 1000) - 1;
+				return ((yyyy + 1) / 1000) - 1;
 			}
 		}
 
@@ -453,7 +453,7 @@ struct DatePart {
 	struct ISOYearOperator {
 		template <class TA, class TR>
 		static inline TR Operation(TA input) {
-			return Date::ExtractISOYearNumber(input);
+			return Date::FromAstronomicalYear(Date::ExtractISOYearNumber(input));
 		}
 
 		template <class T>
@@ -472,7 +472,7 @@ struct DatePart {
 		static inline TR Operation(TA input) {
 			int32_t yyyy, ww;
 			Date::ExtractISOYearWeek(input, yyyy, ww);
-			return YearWeekFromParts(yyyy, ww);
+			return YearWeekFromParts(Date::FromAstronomicalYear(yyyy), ww);
 		}
 
 		template <class T>
@@ -830,6 +830,7 @@ struct DatePart {
 			int32_t dd = 1;
 			if (mask & YMD) {
 				Date::Convert(input, yyyy, mm, dd);
+				yyyy = Date::FromAstronomicalYear(yyyy);
 				bigint_data = HasPartValue(bigint_values, DatePartSpecifier::YEAR);
 				if (bigint_data) {
 					bigint_data[idx] = yyyy;
@@ -882,6 +883,7 @@ struct DatePart {
 				int32_t ww = 0;
 				int32_t iyyy = 0;
 				Date::ExtractISOYearWeek(input, iyyy, ww);
+				iyyy = Date::FromAstronomicalYear(iyyy);
 				bigint_data = HasPartValue(bigint_values, DatePartSpecifier::WEEK);
 				if (bigint_data) {
 					bigint_data[idx] = ww;

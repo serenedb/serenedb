@@ -4,6 +4,8 @@
 #include "iresearch/common/types/hugeint.hpp"
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/interval.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 #include <limits>
 
@@ -26,6 +28,9 @@ double SubtractOperator::Operation(double left, double right) {
 
 template <>
 int64_t SubtractOperator::Operation(date_t left, date_t right) {
+	if (!left.IsFinite() || !right.IsFinite()) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("cannot subtract infinite dates"));
+	}
 	return int64_t(left.days) - int64_t(right.days);
 }
 

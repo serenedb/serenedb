@@ -34,4 +34,17 @@ idx_t BaseAggregateHashTable::CountAggregatesClustered(const std::vector<Aggrega
 	return count;
 }
 
+idx_t BaseAggregateHashTable::SetDictionaryAddresses(const uintptr_t entries[], const SelectionVector &offsets,
+                                                     idx_t row, idx_t count, uintptr_t addresses[]) {
+#pragma clang loop unroll_count(4)
+	for (; row < count; row++) {
+		const auto address = entries[offsets.get_index(row)];
+		if (!address) [[unlikely]] {
+			break;
+		}
+		addresses[row] = address;
+	}
+	return row;
+}
+
 } // namespace duckdb

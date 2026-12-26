@@ -154,7 +154,6 @@ void PerfectAggregateHashTable::FindGroupStates(idx_t count) {
 }
 
 bool PerfectAggregateHashTable::FindDictionaryStates(const Vector &group) {
-	static constexpr idx_t MAX_DICTIONARY_SIZE_THRESHOLD = 20000;
 	if (group.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
 		return false;
 	}
@@ -172,18 +171,13 @@ bool PerfectAggregateHashTable::FindDictionaryStates(const Vector &group) {
 	}
 	const auto count = group.size();
 	const auto &offsets = DictionaryVector::SelVector(group);
-	const auto entry_groups = dictionary_groups.data();
-	const auto entry_addresses = dictionary_addresses.data();
 	const auto address_data = FlatVector::GetDataMutable<uintptr_t>(addresses);
 	const auto new_states = FlatVector::GetDataMutable<data_ptr_t>(new_state_addresses);
 	idx_t new_count = 0;
-#pragma clang loop unroll_count(4)
-	for (idx_t i = 0; i < count; i++) {
-		const auto entry = offsets.get_index(i);
-		if (!entry_addresses[entry]) [[unlikely]] {
-			entry_addresses[entry] = FindState(entry_groups[entry], new_states, new_count);
-		}
-		address_data[i] = entry_addresses[entry];
+	idx_t row = 0;
+	while ((row = SetDictionaryAddresses(dictionary_addresses.data(), offsets, row, count, address_data)) < count) {
+		const auto entry = offsets.get_index(row);
+		dictionary_addresses[entry] = FindState(dictionary_groups[entry], new_states, new_count);
 	}
 	InitializeNewStates(new_count);
 	return true;

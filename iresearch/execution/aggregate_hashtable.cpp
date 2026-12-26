@@ -630,23 +630,17 @@ optional_idx GroupedAggregateHashTable::AddDictionaryGroups(DataChunk &groups, D
 	// if we have, we can just use the cached group pointers
 	// once every dict slot has been seen the walk would produce no new entries - skip it
 	auto &aggregates = layout_ptr->GetAggregates();
+	const auto count = groups.size();
+	idx_t addressed = 0;
 	const auto set_addresses = [&]() {
-		const auto cached = FlatVector::GetData<uintptr_t>(*dict_state.dictionary_addresses);
-		const auto addresses = FlatVector::GetDataMutable<uintptr_t>(state.addresses);
-		const auto count = groups.size();
-		bool resolved = true;
-		for (idx_t i = 0; i < count; i++) {
-			const auto address = cached[offsets.get_index(i)];
-			resolved &= address != 0;
-			addresses[i] = address;
-		}
-		FlatVector::SetSize(state.addresses, count);
-		return resolved;
+		addressed = SetDictionaryAddresses(FlatVector::GetData<uintptr_t>(*dict_state.dictionary_addresses), offsets,
+		                                   addressed, count, FlatVector::GetDataMutable<uintptr_t>(state.addresses));
 	};
-	const bool addressed =
-	    dict_state.resolved_count < dict_size && !aggregates.empty() && groups.size() != 0 && set_addresses();
-	if (dict_state.resolved_count < dict_size && !addressed) {
-		for (idx_t i = 0; i < groups.size(); i++) {
+	if (!aggregates.empty() && count != 0) {
+		set_addresses();
+	}
+	if (dict_state.resolved_count < dict_size) {
+		for (idx_t i = addressed; i < count; i++) {
 			auto dict_idx = offsets.get_index(i);
 			unique_entries.set_index(unique_count, dict_idx);
 			unique_count += !found_entry[dict_idx];
@@ -695,12 +689,13 @@ optional_idx GroupedAggregateHashTable::AddDictionaryGroups(DataChunk &groups, D
 		}
 		dict_addresses[dict_idx] = addr;
 	}
-	if (!addressed) {
+	if (addressed < count) {
 		set_addresses();
 	}
+	FlatVector::SetSize(state.addresses, count);
 
 	// finally process the aggregates (ht_offsets are only valid for unique entries, not the full payload)
-	UpdateAggregates(payload, filter, groups.size(), false);
+	UpdateAggregates(payload, filter, count, false);
 
 	return new_group_count;
 }

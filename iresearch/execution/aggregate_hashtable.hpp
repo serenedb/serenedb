@@ -413,7 +413,6 @@ private:
 	void ReinsertTuples(PartitionedTupleData &data);
 	void ReinsertEntries(const ht_entry_t *old_entries, idx_t old_capacity);
 
-	static constexpr idx_t MAX_DICTIONARY_SIZE_THRESHOLD = 20000;
 	template <class SLICE>
 	optional_idx AddDictionaryGroups(DataChunk &groups, DataChunk &payload, const std::vector<idx_t> &filter,
 	                                 idx_t dict_size, const std::string &dictionary_id, const SelectionVector &offsets,

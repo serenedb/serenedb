@@ -239,8 +239,10 @@ std::optional<IndexRows> BindIndexRows(duckdb::Binder& binder,
   IndexRows result;
   duckdb::IndexInput input;
   std::vector<std::unique_ptr<duckdb::Expression>> key;
-  if (const auto source = ResolveViewFastPath(
-        context, view.As<ViewDefinition>(), definition.options)) {
+  if (const auto source =
+        ResolveViewFastPath(context, view.As<ViewDefinition>(),
+                            definition.options, form.remote_key)) {
+    RequireStoredKey(*source, index.header.name);
     auto& scan = ScanOf(*rows.plan);
     if (IsFilePkSpec(source->pk_spec) && !changed) {
       result.manifest = CaptureManifest(

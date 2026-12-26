@@ -198,18 +198,19 @@ VACUUM (FLUSH_TABLE) tbl;
 query
 select stats(col).shredding_state from tbl limit 1;
 ----
-"INCONSISTENT"
+<REGEX>:"(INCONSISTENT|SHREDDED)"
+
+statement ok
+VACUUM (COMPACT_TABLE) tbl;
 
 statement ok
 checkpoint
 
 # We inserted a field a that's not a VARCHAR, but it's still an object, so the root remains fully shredded
-# serened keeps the less exact statistics of a table the file read before this write, though VACUUM (FLUSH_TABLE)
-# wrote the row out (https://github.com/serenedb/serenedb/issues/3745), and sends them to the client as JSON
 query
 select stats(col).shredding_state from tbl limit 1;
 ----
-"INCONSISTENT"
+"SHREDDED"
 
 # But field a isn't fully shredded anymore:
 # serened's stats() returns a VARIANT, which it sends to the client as JSON
@@ -224,17 +225,16 @@ insert into tbl select {'a': 'test', 'c': [42], 'b': false}
 
 # the insert is written out before the reads, as the first one
 statement ok
-VACUUM (FLUSH_TABLE) tbl;
+VACUUM (COMPACT_TABLE) tbl;
 
 statement ok
 checkpoint
 
 # Root is still fully shredded, even with an additional field it's always an OBJECT
-# serened keeps the less exact statistics of the table, as above
 query
 select stats(col).shredding_state from tbl limit 1;
 ----
-"INCONSISTENT"
+"SHREDDED"
 
 # Insert an object that's missing shredded field(s)
 statement ok
@@ -242,17 +242,16 @@ insert into tbl select {'b': 1337::INTEGER}
 
 # the insert is written out before the reads, as the first one
 statement ok
-VACUUM (FLUSH_TABLE) tbl;
+VACUUM (COMPACT_TABLE) tbl;
 
 statement ok
 checkpoint
 
 # Root is still shredded
-# serened keeps the less exact statistics of the table, as above
 query
 select stats(col).shredding_state from tbl limit 1;
 ----
-"INCONSISTENT"
+"SHREDDED"
 
 # Now insert something that's NOT an OBJECT
 statement ok

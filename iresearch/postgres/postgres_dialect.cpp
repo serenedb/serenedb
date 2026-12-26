@@ -25,9 +25,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/database_connector/sql_writer.hpp>
 #include <iresearch/main/settings.hpp>
+#include <iresearch/pg/serialize.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/pg/types/tid.hpp>
 #include <iresearch/postgres/postgres_types.hpp>
 
@@ -48,6 +51,20 @@ bool AppendRowId(std::string& out, const duckdb::Value& value) {
                   std::string_view{text, irs::pg::WriteTid(row_id, text)},
                   "'::tid");
   return true;
+}
+
+std::string TextOf(const duckdb::Value& value) {
+  auto& allocator = duckdb::Allocator::DefaultAllocator();
+  duckdb::DataChunk row;
+  row.Initialize(allocator, {value.type()}, 1);
+  row.data.front().SetValue(0, value);
+  row.SetChildCardinality(1);
+  duckdb::DataChunk text;
+  text.Initialize(allocator, {duckdb::LogicalType::VARCHAR}, 1);
+  irs::pg::SerializationContext context;
+  context.extra_float_digits = 1;
+  irs::pg::RenderText(context, row, text);
+  return text.data.front().GetValue(0).GetValue<std::string>();
 }
 
 bool AppendConstant(std::string& out, const duckdb::Value& value) {
@@ -82,13 +99,13 @@ bool AppendConstant(std::string& out, const duckdb::Value& value) {
     default:
       break;
   }
-  if (value.type().IsNumeric() ||
-      value.type().id() == duckdb::LogicalTypeId::BOOLEAN) {
+  if (irs::pg::IsMoney(value.type())) {
+    absl::StrAppend(&out, value.ToSQLString(), "::money");
+  } else if (value.type().id() == duckdb::LogicalTypeId::BOOLEAN ||
+             (value.type().IsNumeric() && !value.type().IsNamed())) {
     out += value.ToSQLString();
   } else {
-    AppendText(kPostgresDialect, out,
-               duckdb::StringValue::Get(
-                 value.DefaultCastAs(duckdb::LogicalType::VARCHAR)));
+    AppendText(kPostgresDialect, out, TextOf(value));
   }
   return true;
 }

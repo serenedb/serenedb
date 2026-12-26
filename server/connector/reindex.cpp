@@ -274,8 +274,11 @@ class Refresh final {
 
   bool ComputeAgain() {
     const auto& definition = _index->As<IndexDefinition>();
-    if (definition.form->query_number ==
-        _view.As<ViewDefinition>().query_number) {
+    const auto& view = _view.As<ViewDefinition>();
+    const auto source = ResolveViewFastPath(_context, view, definition.options);
+    if (definition.form->query_number == view.query_number &&
+        definition.form->remote_key ==
+          (source ? source->remote_key : duckdb::LogicalType{})) {
       return false;
     }
     catalog::Change change{_context};

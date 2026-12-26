@@ -302,6 +302,9 @@ std::string PostgresTypeName(const duckdb::LogicalType& type) {
     return srid != 0 ? absl::StrCat("geometry(Geometry, ", srid, ")")
                      : "geometry";
   }
+  if (type.BaseOid() == irs::pg::kChar) {
+    return "\"char\"";
+  }
   if (type.IsNamed()) {
     return type.Name();
   }
@@ -364,6 +367,10 @@ bool ComparesAsText(uint32_t oid) noexcept {
     default:
       return false;
   }
+}
+
+bool KeyIsSentAsText(const duckdb::LogicalType& type) noexcept {
+  return type.id() == duckdb::LogicalTypeId::ENUM || type.IsNested();
 }
 
 bool WritesAsText(const duckdb::LogicalType& type, const PostgresType& remote) {

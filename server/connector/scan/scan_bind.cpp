@@ -301,8 +301,9 @@ void SetView(duckdb::ClientContext& context, ScanBindData& data,
   relation.kind = ScanKind::ViewIndex;
   data.score.prune = relation.config->top_k_scorer;
   auto& spec = data.view.emplace();
-  spec.fast_path = ResolveViewFastPath(
-    context, view, index.As<catalog::IndexDefinition>().options);
+  const auto& definition = index.As<catalog::IndexDefinition>();
+  spec.fast_path = ResolveViewFastPath(context, view, definition.options,
+                                       definition.form->remote_key);
   data.lookup.supports_filters =
     spec.fast_path && spec.fast_path->supports_filters;
   data.lookup.label =

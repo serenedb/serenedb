@@ -591,11 +591,14 @@ class PostgresSession final : public SqlSession {
       std::string names;
       std::string equal;
       for (size_t i = 0; i != key.size(); ++i) {
+        const std::string_view type = object.columns[key[i]].remote_type;
+        const bool text = KeyIsSentAsText(values.data[i].GetType());
         absl::StrAppend(&sql, i == 0 ? "$" : ", $", i + 1,
-                        "::", object.columns[key[i]].remote_type, "[]");
+                        "::", text ? "text" : type, "[]");
         absl::StrAppend(&names, "k", i, ", ");
         absl::StrAppend(&equal, i == 0 ? "t." : " AND t.",
-                        own.columns[key[i]].name, " = u.k", i);
+                        own.columns[key[i]].name, " = u.k", i, text ? "::" : "",
+                        text ? type : "");
       }
       absl::StrAppend(&sql, ") WITH ORDINALITY AS u(", names, "ord) JOIN ",
                       own.from, " AS t ON ", equal);

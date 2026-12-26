@@ -114,7 +114,7 @@ BoundStatement Binder::Bind(ResetVariableStatement& stmt) {
   result.names = {"Success"};
 
   const std::string_view statement =
-    stmt.to_default ? "SET LOCAL" : "RESET LOCAL";
+    stmt.set_type == SetType::RESET ? "RESET LOCAL" : "SET LOCAL";
   if (stmt.scope != SetScope::VARIABLE && !stmt.name.empty()) {
     CheckSetAccess(context, CheckAs(), stmt.name, stmt.scope, statement);
   }
@@ -134,7 +134,8 @@ BoundStatement Binder::Bind(SetStatement& stmt) {
     }
     case SetType::TRANSACTION:
       return Bind(stmt.Cast<SetTransactionStatement>());
-    case SetType::RESET: {
+    case SetType::RESET:
+    case SetType::TO_DEFAULT: {
       auto& set_stmt = stmt.Cast<ResetVariableStatement>();
       return Bind(set_stmt);
     }

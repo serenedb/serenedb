@@ -83,17 +83,14 @@ class SetTransactionStatement final : public SetStatement {
 
 class ResetVariableStatement final : public SetStatement {
  public:
-  ResetVariableStatement(Identifier name, SetScope scope, bool to_default)
-    : SetStatement{std::move(name), scope, SetType::RESET},
-      to_default{to_default} {}
+  ResetVariableStatement(Identifier name, SetScope scope, SetType set_type)
+    : SetStatement{std::move(name), scope, set_type} {}
   ResetVariableStatement(const ResetVariableStatement&) = default;
 
   std::unique_ptr<SQLStatement> Copy() const final {
     return std::make_unique<ResetVariableStatement>(*this);
   }
   std::string ToString() const final;
-
-  bool to_default;
 };
 
 }  // namespace duckdb

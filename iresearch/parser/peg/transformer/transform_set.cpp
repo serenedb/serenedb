@@ -62,7 +62,7 @@ std::unique_ptr<SetStatement> TransformSetSearchPath(
     auto& expr = *values[0];
     if (expr.GetExpressionType() == ExpressionType::VALUE_DEFAULT) {
       return std::make_unique<ResetVariableStatement>(name, scope,
-                                                      /*to_default=*/true);
+                                                      SetType::TO_DEFAULT);
     }
     if (expr.GetExpressionType() == ExpressionType::VALUE_CONSTANT &&
         expr.Cast<ConstantExpression>().GetLiteral().kind ==
@@ -91,7 +91,7 @@ std::unique_ptr<SetStatement> TransformSetSearchPath(
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformResetStatement(
   PEGTransformer& transformer, const SettingInfo& reset_target) {
   return std::make_unique<ResetVariableStatement>(
-    reset_target.name, reset_target.scope, /*to_default=*/false);
+    reset_target.name, reset_target.scope, SetType::RESET);
 }
 
 std::string_view PEGTransformerFactory::AliasedSetting(ParseResult& alias) {
@@ -128,7 +128,7 @@ std::unique_ptr<SetStatement> PEGTransformerFactory::TransformSetNames(
   if (!set_names_value ||
       (*set_names_value)->GetExpressionClass() == ExpressionClass::DEFAULT) {
     return std::make_unique<ResetVariableStatement>("client_encoding", scope,
-                                                    /*to_default=*/true);
+                                                    SetType::TO_DEFAULT);
   }
   return std::make_unique<SetVariableStatement>(
     "client_encoding", std::move(*set_names_value), scope);
@@ -226,7 +226,7 @@ std::unique_ptr<SetStatement> PEGTransformerFactory::TransformSetTimeZone(
   const auto scope = setting_scope.value_or(SetScope::AUTOMATIC);
   if (zone_value->GetExpressionClass() == ExpressionClass::DEFAULT) {
     return std::make_unique<ResetVariableStatement>("timezone", scope,
-                                                    /*to_default=*/true);
+                                                    SetType::TO_DEFAULT);
   }
   return std::make_unique<SetVariableStatement>("timezone",
                                                 std::move(zone_value), scope);
@@ -238,7 +238,7 @@ std::unique_ptr<SetStatement> PEGTransformerFactory::TransformSetRole(
   const auto scope = role_scope ? *role_scope : SetScope::AUTOMATIC;
   if (role_spec->GetExpressionClass() == ExpressionClass::DEFAULT) {
     return std::make_unique<ResetVariableStatement>("role", scope,
-                                                    /*to_default=*/true);
+                                                    SetType::TO_DEFAULT);
   }
   return std::make_unique<SetVariableStatement>("role", std::move(role_spec),
                                                 scope);
@@ -259,7 +259,7 @@ PEGTransformerFactory::TransformSetScopedSessionAuthorization(
   std::unique_ptr<ParsedExpression> role_spec) {
   if (role_spec->GetExpressionClass() == ExpressionClass::DEFAULT) {
     return std::make_unique<ResetVariableStatement>(
-      "session_authorization", role_scope, /*to_default=*/true);
+      "session_authorization", role_scope, SetType::TO_DEFAULT);
   }
   return std::make_unique<SetVariableStatement>(
     "session_authorization", std::move(role_spec), role_scope);
@@ -299,7 +299,7 @@ PEGTransformerFactory::TransformStandardAssignment(
   } else if (value->GetExpressionClass() == ExpressionClass::DEFAULT) {
     return std::make_unique<ResetVariableStatement>(
       set_variable_or_setting.name, set_variable_or_setting.scope,
-      /*to_default=*/true);
+      SetType::TO_DEFAULT);
   }
   return std::make_unique<SetVariableStatement>(set_variable_or_setting.name,
                                                 std::move(value),

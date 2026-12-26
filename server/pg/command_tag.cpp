@@ -282,13 +282,11 @@ CommandTag BuildCommandTag(const duckdb::SQLStatement& statement,
       return make("DETACH");
     case StatementType::USE_STATEMENT:
       return make("USE");
-    case StatementType::SET_STATEMENT: {
-      const auto& set = statement.Cast<duckdb::SetStatement>();
-      return make(set.set_type == duckdb::SetType::RESET &&
-                      !set.Cast<duckdb::ResetVariableStatement>().to_default
+    case StatementType::SET_STATEMENT:
+      return make(statement.Cast<duckdb::SetStatement>().set_type ==
+                      duckdb::SetType::RESET
                     ? "RESET"
                     : "SET");
-    }
     case StatementType::VARIABLE_SET_STATEMENT:
       return make("SET");
     case StatementType::CALL_STATEMENT:

@@ -16,6 +16,7 @@
 #include "iresearch/function/aggregate_state_layout.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/types/vector.hpp"
+#include <cmath>
 #include <type_traits>
 #include <utility>
 
@@ -70,6 +71,9 @@ static inline void KahanAddInternal(double input, double &summed, double &err) {
 	double diff = input - err;
 	double newval = summed + diff;
 	err = (newval - summed) - diff;
+	if (!std::isfinite(newval)) [[unlikely]] {
+		err = 0;
+	}
 	summed = newval;
 }
 

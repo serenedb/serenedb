@@ -75,9 +75,9 @@ double LogProgress(ClientContext&, const FunctionData*,
     return 100;
   }
   return std::min(
-    100.0, 100.0 *
-             static_cast<double>(state.scanned.load(std::memory_order_relaxed)) /
-             static_cast<double>(state.scan.rows));
+    100.0,
+    100.0 * static_cast<double>(state.scanned.load(std::memory_order_relaxed)) /
+      static_cast<double>(state.scan.rows));
 }
 
 template<LogTable Table>

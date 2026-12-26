@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/execution/operator/projection/physical_projection.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -14,27 +17,33 @@
 namespace duckdb {
 
 class PhysicalProjection : public PhysicalOperator {
-public:
-	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::PROJECTION;
+ public:
+  static constexpr const PhysicalOperatorType TYPE =
+    PhysicalOperatorType::PROJECTION;
 
-public:
-	PhysicalProjection(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
-	                   std::vector<std::unique_ptr<Expression>> select_list, idx_t estimated_cardinality);
+ public:
+  PhysicalProjection(PhysicalPlan& physical_plan,
+                     std::vector<LogicalType> types,
+                     std::vector<std::unique_ptr<Expression>> select_list,
+                     idx_t estimated_cardinality);
 
-	std::vector<std::unique_ptr<Expression>> select_list;
+  std::vector<std::unique_ptr<Expression>> select_list;
 
-public:
-	void InitializeOutputChunk(Allocator &allocator, DataChunk &chunk) const override;
-	std::unique_ptr<OperatorState> GetOperatorState(ExecutionContext &context) const override;
-	OperatorResultType Execute(ExecutionContext &context, DataChunk &input, DataChunk &chunk,
-	                           GlobalOperatorState &gstate, OperatorState &state) const override;
+ public:
+  void InitializeOutputChunk(Allocator& allocator,
+                             DataChunk& chunk) const override;
+  std::unique_ptr<OperatorState> GetOperatorState(
+    ExecutionContext& context) const override;
+  OperatorResultType Execute(ExecutionContext& context, DataChunk& input,
+                             DataChunk& chunk, GlobalOperatorState& gstate,
+                             OperatorState& state) const override;
 
-	bool ParallelOperator() const override;
-	PipelineExternalInputSupport GetExternalInputSupport() const override {
-		return PipelineExternalInputSupport::SUPPORTED;
-	}
+  bool ParallelOperator() const override;
+  PipelineExternalInputSupport GetExternalInputSupport() const override {
+    return PipelineExternalInputSupport::SUPPORTED;
+  }
 
-	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
+  InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

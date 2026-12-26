@@ -286,7 +286,8 @@ ColumnQualifier::Resolved ColumnQualifier::ReferenceTo(
     ColumnRefExpression::Resolved(column, table.GetBindingAlias());
   reference->node = written.node;
   reference->fields = fields;
-  if (is_system && table.IsNullExtended()) {
+  reference->asks_presence = written.asks_presence;
+  if (is_system && !written.resolved && table.IsNullExtended()) {
     resolved.expression =
       BindContext::NullWithoutRow(table, std::move(reference));
     resolved.expression->SetAlias(name);

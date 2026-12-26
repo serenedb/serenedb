@@ -14,6 +14,7 @@
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_limit.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -23,7 +24,7 @@ static void DropGroupLimit(LogicalOperator& op) {
     child = child->children[0].get();
   }
   if (child->type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
-    child->Cast<LogicalAggregate>().group_limit = GroupLimit();
+    downCast<LogicalAggregate>(*child).group_limit = GroupLimit();
   }
 }
 
@@ -32,7 +33,7 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
   auto& child = *limit.children[0];
   if (child.type == LogicalOperatorType::LOGICAL_ORDER_BY &&
       LogicalGet::TopNConsumer(*child.children[0],
-                               child.Cast<LogicalOrder>().orders.size(),
+                               downCast<LogicalOrder>(child).orders.size(),
                                limit.limit_val, limit.offset_val)) {
     uncompressed = &child;
   }

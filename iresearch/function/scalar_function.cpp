@@ -177,7 +177,7 @@ std::unique_ptr<BoundFunctionExpression> ScalarFunction::Bind(
   auto bound = function_binder.BindScalarFunction(*this, std::move(arguments));
   SDB_ENSURE(bound->GetExpressionClass() == ExpressionClass::BOUND_FUNCTION,
              "binding ", name, " gave no call");
-  return irs::utils::downCast<BoundFunctionExpression>(std::move(bound));
+  return downCast<BoundFunctionExpression>(std::move(bound));
 }
 
 BoundScalarFunction::BoundScalarFunction(const ScalarFunction& function)

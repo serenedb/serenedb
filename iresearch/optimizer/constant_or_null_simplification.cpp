@@ -20,6 +20,7 @@
 #include "iresearch/planner/expression_nullability.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -32,7 +33,7 @@ static std::optional<bool> GetBooleanConstant(const Expression& expr) {
     return std::optional<bool>();
   }
 
-  auto& constant = expr.Cast<BoundConstantExpression>().GetValue();
+  auto& constant = downCast<BoundConstantExpression>(expr).GetValue();
   if (constant.IsNull() || constant.type().id() != LogicalTypeId::BOOLEAN) {
     return std::optional<bool>();
   }
@@ -46,7 +47,7 @@ static std::optional<bool> GetConstantOrNullBoolean(Expression& expr) {
     return std::optional<bool>();
   }
 
-  auto& func = expr.Cast<BoundFunctionExpression>();
+  auto& func = downCast<BoundFunctionExpression>(expr);
   if (ConstantOrNull::IsConstantOrNull(func, Value::BOOLEAN(true))) {
     return true;
   }
@@ -71,7 +72,7 @@ static bool ConstantOrNullInputsAreNotNull(
     if (children[child_idx]->GetExpressionClass() ==
         ExpressionClass::BOUND_CONSTANT) {
       auto& constant =
-        children[child_idx]->Cast<BoundConstantExpression>().GetValue();
+        downCast<BoundConstantExpression>(*children[child_idx]).GetValue();
       if (!constant.IsNull()) {
         continue;
       }
@@ -113,7 +114,7 @@ std::unique_ptr<Expression> ConstantOrNullSimplification::SimplifyExpression(
       return expr;
     }
 
-    auto& func = expr->Cast<BoundFunctionExpression>();
+    auto& func = downCast<BoundFunctionExpression>(*expr);
     if (!ConstantOrNullInputsAreVolatile(func) &&
         ConstantOrNullInputsAreNotNull(input, func, analyzer)) {
       return std::make_unique<BoundConstantExpression>(
@@ -128,7 +129,7 @@ std::unique_ptr<Expression> ConstantOrNullSimplification::SimplifyExpression(
   }
 
   // Push NOT into constant_or_null without dropping per-row NULL checks.
-  auto& not_expr = expr->Cast<BoundOperatorExpression>();
+  auto& not_expr = downCast<BoundOperatorExpression>(*expr);
   D_ASSERT(not_expr.GetChildren().size() == 1);
 
   auto value = GetBooleanConstant(*not_expr.GetChildren()[0]);
@@ -142,7 +143,7 @@ std::unique_ptr<Expression> ConstantOrNullSimplification::SimplifyExpression(
     return expr;
   }
 
-  auto& func = not_expr.GetChildren()[0]->Cast<BoundFunctionExpression>();
+  auto& func = downCast<BoundFunctionExpression>(*not_expr.GetChildren()[0]);
   auto& func_children = func.GetChildrenMutable();
   D_ASSERT(func_children.size() >= 2);
 
@@ -160,7 +161,7 @@ std::unique_ptr<Expression> ConstantOrNullSimplification::SimplifyExpression(
 
 std::unique_ptr<LogicalOperator> ConstantOrNullSimplification::OptimizeFilter(
   std::unique_ptr<LogicalOperator> op, bool plan_has_side_effects) {
-  auto& filter = op->Cast<LogicalFilter>();
+  auto& filter = downCast<LogicalFilter>(*op);
   if (filter.children.size() != 1) {
     return op;
   }

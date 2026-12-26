@@ -18,13 +18,14 @@
 #include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/parallel/meta_pipeline.hpp"
 #include "iresearch/parallel/pipeline.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
 static void LeftDelimBindScanCollection(const PhysicalLeftDelimJoin& delim_join,
                                         ColumnDataCollection& collection) {
   auto& cast_cached_scan =
-    delim_join.join.children[0].get().Cast<PhysicalColumnDataScan>();
+    downCast<PhysicalColumnDataScan>(delim_join.join.children[0].get());
   cast_cached_scan.collection = &collection;
 }
 
@@ -70,7 +71,7 @@ PhysicalLeftDelimJoin::PhysicalLeftDelimJoin(
     children[0].get().GetTypes(), PhysicalOperatorType::COLUMN_DATA_SCAN,
     estimated_cardinality, nullptr);
   if (delim_idx.IsValid()) {
-    auto& cast_cached_scan = cached_scan.Cast<PhysicalColumnDataScan>();
+    auto& cast_cached_scan = downCast<PhysicalColumnDataScan>(cached_scan);
     cast_cached_scan.delim_index = delim_idx.GetIndex();
   }
   join.children[0] = cached_scan;
@@ -168,7 +169,7 @@ std::unique_ptr<LocalSinkState> PhysicalLeftDelimJoin::GetLocalSinkState(
 SinkResultType PhysicalLeftDelimJoin::Sink(ExecutionContext& context,
                                            DataChunk& chunk,
                                            OperatorSinkInput& input) const {
-  auto& lstate = input.local_state.Cast<LeftDelimJoinLocalState>();
+  auto& lstate = downCast<LeftDelimJoinLocalState>(input.local_state);
   lstate.lhs_data.Append(lstate.append_state, chunk);
   OperatorSinkInput distinct_sink_input{
     *distinct.sink_state, *lstate.distinct_state, input.interrupt_state};
@@ -178,8 +179,8 @@ SinkResultType PhysicalLeftDelimJoin::Sink(ExecutionContext& context,
 
 SinkCombineResultType PhysicalLeftDelimJoin::Combine(
   ExecutionContext& context, OperatorSinkCombineInput& input) const {
-  auto& lstate = input.local_state.Cast<LeftDelimJoinLocalState>();
-  auto& gstate = input.global_state.Cast<LeftDelimJoinGlobalState>();
+  auto& lstate = downCast<LeftDelimJoinLocalState>(input.local_state);
+  auto& gstate = downCast<LeftDelimJoinGlobalState>(input.global_state);
   gstate.Merge(lstate.lhs_data);
 
   OperatorSinkCombineInput distinct_combine_input{

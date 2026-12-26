@@ -19,6 +19,7 @@
 #include "iresearch/icu/icu_helpers.hpp"
 #include "iresearch/icu/icu_scalar_fast.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -26,7 +27,7 @@ static std::unique_ptr<FunctionData> ICUBindIntervalMonths(
   BindScalarFunctionInput& input) {
   auto result = ICUDateFunc::Bind(input);
 
-  auto& info = result->Cast<ICUDateFunc::BindData>();
+  auto& info = downCast<ICUDateFunc::BindData>(*result);
   TZCalendar calendar(*info.calendar, info.cal_setting);
   if (!calendar.SupportsIntervals()) {
     throw NotImplementedException(
@@ -262,8 +263,8 @@ struct ICUDateAdd : public ICUDateFunc {
                            Vector& result) {
     D_ASSERT(args.ColumnCount() == 1);
 
-    auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-    auto& info = func_expr.BindInfo()->Cast<BindData>();
+    auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+    auto& info = downCast<BindData>(*func_expr.BindInfo());
     TZCalendar calendar(*info.calendar, info.cal_setting);
 
     // Subtract argument from current_date (at midnight)
@@ -287,8 +288,8 @@ struct ICUDateAdd : public ICUDateFunc {
                             Vector& result) {
     D_ASSERT(args.ColumnCount() == 2);
 
-    auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-    auto& info = func_expr.BindInfo()->Cast<BindData>();
+    auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+    auto& info = downCast<BindData>(*func_expr.BindInfo());
     TZCalendar calendar(*info.calendar, info.cal_setting);
 
     const auto operation = std::is_same<OP, ICUCalendarAdd>::value

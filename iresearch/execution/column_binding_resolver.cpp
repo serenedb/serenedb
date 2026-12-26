@@ -16,6 +16,7 @@
 #include "iresearch/planner/operator/logical_any_join.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_extension_operator.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -50,7 +51,7 @@ void ColumnBindingResolver::VisitOperator(LogicalOperator& op) {
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_ASOF_JOIN:
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
-      auto& comp_join = op.Cast<LogicalComparisonJoin>();
+      auto& comp_join = downCast<LogicalComparisonJoin>(op);
 
       VisitOperator(*comp_join.children[0]);
       auto left_bindings = bindings;
@@ -94,7 +95,7 @@ void ColumnBindingResolver::VisitOperator(LogicalOperator& op) {
       return;
     }
     case LogicalOperatorType::LOGICAL_DELIM_JOIN: {
-      auto& comp_join = op.Cast<LogicalComparisonJoin>();
+      auto& comp_join = downCast<LogicalComparisonJoin>(op);
       // get bindings from the duplicate-eliminated side
       auto& delim_side = comp_join.delim_flipped ? *comp_join.children[1]
                                                  : *comp_join.children[0];
@@ -161,7 +162,7 @@ void ColumnBindingResolver::VisitOperator(LogicalOperator& op) {
       // the bindings of BOTH join sides at once i.e. we set the bindings first
       // to the full bindings of both children, and then resolve the expressions
       // of this operator
-      auto& any_join = op.Cast<LogicalAnyJoin>();
+      auto& any_join = downCast<LogicalAnyJoin>(op);
       if (any_join.join_type == JoinType::RIGHT_SEMI ||
           any_join.join_type == JoinType::RIGHT_ANTI) {
         throw InternalException("RIGHT SEMI/ANTI any join not supported yet");
@@ -190,7 +191,7 @@ void ColumnBindingResolver::VisitOperator(LogicalOperator& op) {
       return;
     }
     case LogicalOperatorType::LOGICAL_EXTENSION_OPERATOR: {
-      auto& ext_op = op.Cast<LogicalExtensionOperator>();
+      auto& ext_op = downCast<LogicalExtensionOperator>(op);
       if (ext_op.GetTypeBindingVerificationIdentifier()) {
         SetBindings({}, {});
         VisitOperatorChildren(op);

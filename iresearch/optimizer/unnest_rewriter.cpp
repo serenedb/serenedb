@@ -35,6 +35,7 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_unnest.hpp"
 #include "iresearch/planner/routine.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -68,7 +69,7 @@ static idx_t CountUniqueBindings(const std::vector<ColumnBinding>& bindings) {
 static idx_t CountCTERefs(LogicalOperator& op, TableIndex cte_index) {
   idx_t result = 0;
   if (op.type == LogicalOperatorType::LOGICAL_CTE_REF &&
-      op.Cast<LogicalCTERef>().cte_index == cte_index) {
+      downCast<LogicalCTERef>(op).cte_index == cte_index) {
     result++;
   }
   for (auto& child : op.children) {
@@ -79,7 +80,7 @@ static idx_t CountCTERefs(LogicalOperator& op, TableIndex cte_index) {
 
 static bool IsCTERef(LogicalOperator& op, TableIndex cte_index) {
   return op.type == LogicalOperatorType::LOGICAL_CTE_REF &&
-         op.Cast<LogicalCTERef>().cte_index == cte_index;
+         downCast<LogicalCTERef>(op).cte_index == cte_index;
 }
 
 static optional_idx FindCTERefSide(LogicalComparisonJoin& join,
@@ -103,7 +104,7 @@ void UnnestRewriterPlanUpdater::VisitExpression(
   auto& expr = *expression;
 
   if (expr->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-    auto& bound_column_ref = expr->Cast<BoundColumnRefExpression>();
+    auto& bound_column_ref = downCast<BoundColumnRefExpression>(*expr);
     for (idx_t i = 0; i < replace_bindings.size(); i++) {
       if (bound_column_ref.Binding() == replace_bindings[i].old_binding) {
         bound_column_ref.BindingMutable() = replace_bindings[i].new_binding;
@@ -144,8 +145,8 @@ std::unique_ptr<LogicalOperator> UnnestRewriter::Optimize(
 static bool UnnestBelowProjection(LogicalOperator& root,
                                   std::unique_ptr<LogicalOperator>& call) {
   const auto index = call->GetTableIndex()[0];
-  const auto lists = call->Cast<LogicalGet>().input_table_types.size();
-  auto& proj = call->children[0]->Cast<LogicalProjection>();
+  const auto lists = downCast<LogicalGet>(*call).input_table_types.size();
+  auto& proj = downCast<LogicalProjection>(*call->children[0]);
   D_ASSERT(lists <= proj.expressions.size());
   for (idx_t i = 0; i < lists; i++) {
     if (proj.expressions[i]->GetExpressionClass() !=
@@ -224,7 +225,7 @@ void UnnestRewriter::FindCandidates(
   }
 
   // found a delim join
-  auto& delim_join = op->children[0]->Cast<LogicalComparisonJoin>();
+  auto& delim_join = downCast<LogicalComparisonJoin>(*op->children[0]);
   // only support INNER delim joins
   if (delim_join.join_type != JoinType::INNER) {
     return;
@@ -261,12 +262,12 @@ void UnnestRewriter::FindCandidates(
 
   curr_op = &delim_join.children[other_idx];
   if (curr_op->get()->type == LogicalOperatorType::LOGICAL_GET) {
-    auto& get = curr_op->get()->Cast<LogicalGet>();
+    auto& get = downCast<LogicalGet>(*curr_op->get());
     if (!ExpressionBinder::IsUnnestFunction(get.function.GetName())) {
       return;
     }
     // pattern2: delim_get -> projection -> table_in_out(unnest)
-    auto& unnest_get_ref = curr_op->get()->Cast<LogicalGet>();
+    auto& unnest_get_ref = downCast<LogicalGet>(*curr_op->get());
     if (unnest_get_ref.ordinality_idx.IsValid()) {
       // we also unnest delim_index so cannot rewrite it
       return;
@@ -291,7 +292,7 @@ static bool ConvertCTETableInOutUnnest(std::unique_ptr<LogicalOperator>& root,
   if (op->type != LogicalOperatorType::LOGICAL_GET) {
     return false;
   }
-  auto& get = op->Cast<LogicalGet>();
+  auto& get = downCast<LogicalGet>(*op);
   if (!ExpressionBinder::IsUnnestFunction(get.function.GetName()) ||
       get.ordinality_idx.IsValid()) {
     return false;
@@ -300,7 +301,7 @@ static bool ConvertCTETableInOutUnnest(std::unique_ptr<LogicalOperator>& root,
       op->children[0]->type != LogicalOperatorType::LOGICAL_PROJECTION) {
     return false;
   }
-  auto& proj = op->children[0]->Cast<LogicalProjection>();
+  auto& proj = downCast<LogicalProjection>(*op->children[0]);
   if (proj.children.size() != 1) {
     return false;
   }
@@ -322,7 +323,7 @@ static bool GetInlineDedupColumns(LogicalMaterializedCTE& domain_cte,
 
   std::reference_wrapper<LogicalOperator> current_op(dedup_op);
   while (current_op.get().type == LogicalOperatorType::LOGICAL_PROJECTION) {
-    auto& projection = current_op.get().Cast<LogicalProjection>();
+    auto& projection = downCast<LogicalProjection>(current_op.get());
     if (projection.children.size() != 1) {
       return false;
     }
@@ -340,7 +341,7 @@ static bool GetInlineDedupColumns(LogicalMaterializedCTE& domain_cte,
       if (expr.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
         return false;
       }
-      auto& colref = expr.Cast<BoundColumnRefExpression>();
+      auto& colref = downCast<BoundColumnRefExpression>(expr);
       if (colref.Depth() != 0) {
         return false;
       }
@@ -353,7 +354,7 @@ static bool GetInlineDedupColumns(LogicalMaterializedCTE& domain_cte,
       LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
     return false;
   }
-  auto& aggregate = current_op.get().Cast<LogicalAggregate>();
+  auto& aggregate = downCast<LogicalAggregate>(current_op.get());
   if (aggregate.children.size() != 1 ||
       !IsCTERef(*aggregate.children[0], domain_cte.table_index)) {
     return false;
@@ -373,7 +374,7 @@ static bool GetInlineDedupColumns(LogicalMaterializedCTE& domain_cte,
       if (group->GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
         return false;
       }
-      auto& colref = group->Cast<BoundColumnRefExpression>();
+      auto& colref = downCast<BoundColumnRefExpression>(*group);
       if (colref.Depth() != 0) {
         return false;
       }
@@ -402,7 +403,7 @@ bool UnnestRewriter::RewriteInlineCTEDedupCandidate(
   std::unique_ptr<LogicalOperator>& root,
   std::unique_ptr<LogicalOperator>& candidate,
   UnnestRewriterPlanUpdater& updater) {
-  auto& domain_cte = candidate->Cast<LogicalMaterializedCTE>();
+  auto& domain_cte = downCast<LogicalMaterializedCTE>(*candidate);
   if (CountCTERefs(*candidate, domain_cte.table_index) != 2) {
     return false;
   }
@@ -424,7 +425,7 @@ bool UnnestRewriter::RewriteInlineCTEDedupCandidate(
     return false;
   }
 
-  auto& join = topmost_op.children[0]->Cast<LogicalComparisonJoin>();
+  auto& join = downCast<LogicalComparisonJoin>(*topmost_op.children[0]);
   if (join.join_type != JoinType::INNER || join.conditions.size() != 1 ||
       join.children.size() != 2) {
     return false;
@@ -457,7 +458,7 @@ bool UnnestRewriter::RewriteInlineCTEDedupCandidate(
   if (current_op.get()->type != LogicalOperatorType::LOGICAL_UNNEST) {
     return false;
   }
-  auto& unnest = current_op.get()->Cast<LogicalUnnest>();
+  auto& unnest = downCast<LogicalUnnest>(*current_op.get());
   if (unnest.children.size() != 1) {
     return false;
   }
@@ -548,7 +549,7 @@ bool UnnestRewriter::RewriteCTECandidate(
   if (candidate->type != LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
     return false;
   }
-  auto& domain_cte = candidate->Cast<LogicalMaterializedCTE>();
+  auto& domain_cte = downCast<LogicalMaterializedCTE>(*candidate);
   if (domain_cte.materialize != CTEMaterialize::CTE_MATERIALIZE_DEFAULT ||
       domain_cte.children.size() != 2) {
     return false;
@@ -563,9 +564,9 @@ bool UnnestRewriter::RewriteCTECandidate(
     return false;
   }
 
-  auto& outer_projection = domain_cte.children[1]->Cast<LogicalProjection>();
+  auto& outer_projection = downCast<LogicalProjection>(*domain_cte.children[1]);
   auto& dedup_cte =
-    outer_projection.children[0]->Cast<LogicalMaterializedCTE>();
+    downCast<LogicalMaterializedCTE>(*outer_projection.children[0]);
   if (dedup_cte.materialize != CTEMaterialize::CTE_MATERIALIZE_DEFAULT ||
       dedup_cte.children.size() != 2) {
     return false;
@@ -574,7 +575,7 @@ bool UnnestRewriter::RewriteCTECandidate(
       LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
     return false;
   }
-  auto& dedup = dedup_cte.children[0]->Cast<LogicalAggregate>();
+  auto& dedup = downCast<LogicalAggregate>(*dedup_cte.children[0]);
   if (dedup.children.size() != 1 ||
       !IsCTERef(*dedup.children[0], domain_cte.table_index)) {
     return false;
@@ -588,7 +589,7 @@ bool UnnestRewriter::RewriteCTECandidate(
     if (group->GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
       return false;
     }
-    auto& colref = group->Cast<BoundColumnRefExpression>();
+    auto& colref = downCast<BoundColumnRefExpression>(*group);
     if (colref.Depth() != 0) {
       return false;
     }
@@ -616,7 +617,7 @@ bool UnnestRewriter::RewriteCTECandidate(
         LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
     return false;
   }
-  auto& join = topmost_op.children[0]->Cast<LogicalComparisonJoin>();
+  auto& join = downCast<LogicalComparisonJoin>(*topmost_op.children[0]);
   if (join.join_type != JoinType::INNER || join.conditions.size() != 1 ||
       join.children.size() != 2) {
     return false;
@@ -649,12 +650,12 @@ bool UnnestRewriter::RewriteCTECandidate(
       current_op.get()->type != LogicalOperatorType::LOGICAL_UNNEST) {
     return false;
   }
-  auto& unnest = current_op.get()->Cast<LogicalUnnest>();
+  auto& unnest = downCast<LogicalUnnest>(*current_op.get());
   if (unnest.children.size() != 1 ||
       !IsCTERef(*unnest.children[0], dedup_cte.table_index)) {
     return false;
   }
-  auto& dedup_ref = unnest.children[0]->Cast<LogicalCTERef>();
+  auto& dedup_ref = downCast<LogicalCTERef>(*unnest.children[0]);
   if (dedup_ref.chunk_types.size() != candidate_delim_columns.size()) {
     return false;
   }
@@ -672,9 +673,9 @@ bool UnnestRewriter::RewriteCTECandidate(
   UpdateRHSBindings(root, dedup_cte.children[1], updater);
 
   auto replacement = std::move(domain_cte.children[1]);
-  auto& replacement_projection = replacement->Cast<LogicalProjection>();
+  auto& replacement_projection = downCast<LogicalProjection>(*replacement);
   auto& replacement_dedup_cte =
-    replacement_projection.children[0]->Cast<LogicalMaterializedCTE>();
+    downCast<LogicalMaterializedCTE>(*replacement_projection.children[0]);
   replacement_projection.children[0] =
     std::move(replacement_dedup_cte.children[1]);
   candidate = std::move(replacement);
@@ -693,7 +694,7 @@ bool UnnestRewriter::RewriteCandidate(
 
   // get the LOGICAL_DELIM_JOIN, which is a child of the candidate
   D_ASSERT(topmost_op.children.size() == 1);
-  auto& delim_join = topmost_op.children[0]->Cast<LogicalComparisonJoin>();
+  auto& delim_join = downCast<LogicalComparisonJoin>(*topmost_op.children[0]);
   D_ASSERT(delim_join.type == LogicalOperatorType::LOGICAL_DELIM_JOIN);
   GetDelimColumns(delim_join);
 
@@ -721,12 +722,13 @@ bool UnnestRewriter::RewriteCandidate(
   // store the table index of the child of the LOGICAL_UNNEST
   // then update the plan by making the lhs_proj the child of the LOGICAL_UNNEST
   D_ASSERT(curr_op.get()->type == LogicalOperatorType::LOGICAL_UNNEST);
-  auto& unnest = curr_op.get()->Cast<LogicalUnnest>();
+  auto& unnest = downCast<LogicalUnnest>(*curr_op.get());
   D_ASSERT(unnest.children[0]->type == LogicalOperatorType::LOGICAL_DELIM_GET);
-  overwritten_tbl_idx = unnest.children[0]->Cast<LogicalDelimGet>().table_index;
+  overwritten_tbl_idx =
+    downCast<LogicalDelimGet>(*unnest.children[0]).table_index;
 
   D_ASSERT(!unnest.children.empty());
-  auto& delim_get = unnest.children[0]->Cast<LogicalDelimGet>();
+  auto& delim_get = downCast<LogicalDelimGet>(*unnest.children[0]);
   D_ASSERT(delim_get.chunk_types.size() > 1);
   distinct_unnest_count = delim_get.chunk_types.size();
   unnest.children[0] = std::move(lhs_op);
@@ -750,7 +752,7 @@ void UnnestRewriter::UpdateRHSBindings(
   while (curr_op.get()->type == LogicalOperatorType::LOGICAL_PROJECTION) {
     path_to_unnest.push_back(curr_op);
     D_ASSERT(curr_op.get()->type == LogicalOperatorType::LOGICAL_PROJECTION);
-    auto& proj = curr_op.get()->Cast<LogicalProjection>();
+    auto& proj = downCast<LogicalProjection>(*curr_op.get());
     D_ASSERT(proj.expressions.size() > distinct_unnest_count);
     auto tbl_idx = proj.table_index;
     auto payload_count = proj.expressions.size() - distinct_unnest_count;
@@ -763,7 +765,7 @@ void UnnestRewriter::UpdateRHSBindings(
       if (expr->GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
         continue;
       }
-      auto& colref = expr->Cast<BoundColumnRefExpression>();
+      auto& colref = downCast<BoundColumnRefExpression>(*expr);
       auto removed_binding = colref.Binding();
       if (removed_binding.table_index == overwritten_tbl_idx &&
           removed_binding.column_index.GetIndex() < delim_columns.size()) {
@@ -801,7 +803,7 @@ void UnnestRewriter::UpdateRHSBindings(
   // update all bindings coming from the LHS to RHS bindings
   D_ASSERT(topmost_op.children[0]->type ==
            LogicalOperatorType::LOGICAL_PROJECTION);
-  auto& top_proj = topmost_op.children[0]->Cast<LogicalProjection>();
+  auto& top_proj = downCast<LogicalProjection>(*topmost_op.children[0]);
   std::vector<ColumnBinding> source_lhs_bindings;
   source_lhs_bindings.reserve(lhs_bindings.size());
   for (idx_t i = 0; i < lhs_bindings.size(); i++) {
@@ -825,7 +827,7 @@ void UnnestRewriter::UpdateRHSBindings(
   for (idx_t i = path_to_unnest.size(); i > 0; i--) {
     D_ASSERT(path_to_unnest[i - 1].get()->type ==
              LogicalOperatorType::LOGICAL_PROJECTION);
-    auto& proj = path_to_unnest[i - 1].get()->Cast<LogicalProjection>();
+    auto& proj = downCast<LogicalProjection>(*path_to_unnest[i - 1].get());
 
     // temporarily store the existing expressions
     auto existing_expressions = std::move(proj.expressions);
@@ -879,7 +881,7 @@ void UnnestRewriter::UpdateBoundUnnestBindings(
 
   // found the LOGICAL_UNNEST
   D_ASSERT(curr_op.get()->type == LogicalOperatorType::LOGICAL_UNNEST);
-  auto& unnest = curr_op.get()->Cast<LogicalUnnest>();
+  auto& unnest = downCast<LogicalUnnest>(*curr_op.get());
 
   D_ASSERT(unnest.children.size() == 1);
   auto unnest_cols = unnest.children[0]->GetColumnBindings();
@@ -911,11 +913,11 @@ void UnnestRewriter::UpdateBoundUnnestBindings(
 
 void UnnestRewriter::GetDelimColumns(LogicalOperator& op) {
   D_ASSERT(op.type == LogicalOperatorType::LOGICAL_DELIM_JOIN);
-  auto& delim_join = op.Cast<LogicalComparisonJoin>();
+  auto& delim_join = downCast<LogicalComparisonJoin>(op);
   for (idx_t i = 0; i < delim_join.duplicate_eliminated_columns.size(); i++) {
     auto& expr = *delim_join.duplicate_eliminated_columns[i];
     D_ASSERT(expr.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF);
-    auto& bound_colref_expr = expr.Cast<BoundColumnRefExpression>();
+    auto& bound_colref_expr = downCast<BoundColumnRefExpression>(expr);
     delim_columns.push_back(bound_colref_expr.Binding());
   }
 }
@@ -928,7 +930,7 @@ void UnnestRewriter::GetLHSExpressions(LogicalOperator& op) {
   bool set_alias = false;
   // we can easily extract the alias for LOGICAL_PROJECTION(s)
   if (op.type == LogicalOperatorType::LOGICAL_PROJECTION) {
-    auto& proj = op.Cast<LogicalProjection>();
+    auto& proj = downCast<LogicalProjection>(op);
     if (proj.expressions.size() == op.types.size()) {
       set_alias = true;
     }
@@ -937,7 +939,7 @@ void UnnestRewriter::GetLHSExpressions(LogicalOperator& op) {
   for (idx_t i = 0; i < op.types.size(); i++) {
     lhs_bindings.emplace_back(col_bindings[i], op.types[i]);
     if (set_alias) {
-      auto& proj = op.Cast<LogicalProjection>();
+      auto& proj = downCast<LogicalProjection>(op);
       lhs_bindings.back().alias = proj.expressions[i]->GetAlias();
     }
   }

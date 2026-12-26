@@ -3,8 +3,8 @@
 #include <algorithm>
 #include <map>
 #include <set>
+#include "catalog/transactions.h"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/connection_manager.hpp"
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/buffer/buffer_pool.hpp"
@@ -391,7 +391,7 @@ idx_t TemporaryMemoryManager::ComputeReservation(ClientContext &context, const T
 
 	// Loop through sorted indices until we encounter the state index
 	remaining_memory = free_memory;
-	const auto other_states = std::clamp(ConnectionManager::Get(context).GetConnectionCount(),
+	const auto other_states = std::clamp(sdb::catalog::Transactions::Get().SessionCount(),
 	                                     MINIMUM_REMAINING_STATE_RESERVATIONS, MAXIMUM_REMAINING_STATE_RESERVATIONS);
 	const auto max_reservation = other_states * DefaultMinimumReservation(context, memory_limit);
 	for (const auto idx : idxs) {

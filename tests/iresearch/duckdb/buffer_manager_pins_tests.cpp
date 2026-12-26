@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/cleanup/cleanup.h>
+#include <absl/strings/str_cat.h>
 #include <absl/synchronization/notification.h>
 
 #include <array>
@@ -36,19 +37,21 @@
 #include <iresearch/common/query_context.hpp>
 #include <iresearch/common/typedefs.hpp>
 #include <iresearch/common/types/value.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/connection.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/parallel/task_executor.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/block.hpp>
 #include <iresearch/storage/block_allocator.hpp>
 #include <iresearch/storage/buffer/block_handle.hpp>
 #include <iresearch/storage/buffer/buffer_pool_reservation.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/in_memory_block_manager.hpp>
+#include <iresearch/storage/standard_buffer_manager.hpp>
 #include <iresearch/storage/storage_info.hpp>
 #include <memory>
+#include <optional>
 #include <utility>
 
 #include "test_resources.hpp"
@@ -62,12 +65,11 @@ using duckdb::BlockMemory;
 using duckdb::BlockState;
 using duckdb::BufferManager;
 using duckdb::data_t;
-using duckdb::DatabaseInstance;
-using duckdb::DBConfig;
 using duckdb::DestroyBufferUpon;
 using duckdb::idx_t;
 using duckdb::MemoryTag;
 using duckdb::QueryContext;
+using duckdb::StandardBufferManager;
 using duckdb::Storage;
 
 class BufferManagerPinsTest : public TestBase {};
@@ -113,8 +115,8 @@ void Unload(BlockMemory& memory) {
   memory.Unload(lock);
 }
 
-void RunPinTasks(DatabaseInstance& db, idx_t count, const auto& task) {
-  duckdb::TaskExecutor executor{duckdb::TaskScheduler::GetScheduler(db)};
+void RunPinTasks(idx_t count, const auto& task) {
+  duckdb::TaskExecutor executor{irs::Runtime::Get().Scheduler()};
   for (idx_t i = 0; i < count; ++i) {
     executor.ScheduleTask([&task, i] { task(i); }, "PinTestTask");
   }
@@ -162,12 +164,10 @@ class MappedBlocks final : public duckdb::InMemoryBlockManager {
 TEST_F(BufferManagerPinsTest, PinsRaceWithEvictionAndReload) {
   constexpr idx_t kBlocks = 64;
   constexpr idx_t kThreads = 8;
-  DBConfig config;
-  config.options.maximum_threads = kThreads;
-  config.options.temporary_directory =
-    (test_dir() / "buffer_manager_pins_tmp").string();
-  auto db = tests::NewInstance(config);
-  auto& buffers = BufferManager::GetBufferManager(*db.instance);
+  const tests::ScopedSetting threads{"threads",
+                                     duckdb::Value::BIGINT(kThreads)};
+  tests::EvictEverything();
+  auto& buffers = irs::Runtime::Get().Buffers();
   auto blocks = MakeBlocks<kBlocks>(buffers);
   // Half the blocks fit, leaving room for every worker to reserve a load
   // (#2343).
@@ -175,7 +175,7 @@ TEST_F(BufferManagerPinsTest, PinsRaceWithEvictionAndReload) {
                          (kBlocks - kBlocks / 2) * kBlockSize);
 
   std::atomic<idx_t> wrong{0};
-  RunPinTasks(*db.instance, kThreads, [&](idx_t thread) {
+  RunPinTasks(kThreads, [&](idx_t thread) {
     idx_t mismatches = 0;
     for (idx_t i = 0; i < 4000; ++i) {
       const auto block = (thread * 13 + i * (i % 3 == 0 ? 1 : 7)) % kBlocks;
@@ -193,8 +193,7 @@ TEST_F(BufferManagerPinsTest, PinsRaceWithEvictionAndReload) {
 }
 
 TEST_F(BufferManagerPinsTest, PinOutlivesTheLastOwner) {
-  auto db = tests::NewInstance();
-  auto& buffers = BufferManager::GetBufferManager(*db.instance);
+  auto& buffers = irs::Runtime::Get().Buffers();
   auto block = MakeBlock(buffers, 1);
   const auto used = buffers.GetUsedMemory();
   auto pin = buffers.Pin(block);
@@ -211,8 +210,7 @@ TEST_F(BufferManagerPinsTest, PinOutlivesTheLastOwner) {
 }
 
 TEST_F(BufferManagerPinsTest, AppliesDestroyOnUnpinToAnExistingPin) {
-  auto db = tests::NewInstance();
-  auto& buffers = BufferManager::GetBufferManager(*db.instance);
+  auto& buffers = irs::Runtime::Get().Buffers();
   auto block = MakeBlock(buffers, 2);
   auto pin = buffers.Pin(block);
   const auto used = buffers.GetUsedMemory();
@@ -223,11 +221,9 @@ TEST_F(BufferManagerPinsTest, AppliesDestroyOnUnpinToAnExistingPin) {
 }
 
 TEST_F(BufferManagerPinsTest, WritesOneTemporaryCopyOnlyIfItFits) {
-  DBConfig config;
-  config.options.temporary_directory =
-    (test_dir() / "buffer_manager_room_tmp").string();
-  auto db = tests::NewInstance(config);
-  auto& buffers = BufferManager::GetBufferManager(*db.instance);
+  std::optional<tests::ScopedSetting> spill;
+  StandardBufferManager buffers{
+    (test_dir() / "buffer_manager_room_tmp").string()};
   const auto writes = [&] {
     return buffers
       .GetMemoryUsageInfo()[std::to_underlying(MemoryTag::EXTERNAL_FILE_CACHE)]
@@ -235,8 +231,8 @@ TEST_F(BufferManagerPinsTest, WritesOneTemporaryCopyOnlyIfItFits) {
   };
   for (const bool room : {true, false}) {
     if (!room) {
-      DBConfig::GetConfig(*db.instance).options.external_file_cache_spill_size =
-        kBlockSize - 1;
+      spill.emplace("external_file_cache_spill_size",
+                    duckdb::Value{absl::StrCat(kBlockSize - 1, "B")});
     }
     const auto written = writes();
     auto block = MakeCopyBlock(buffers, 3);
@@ -261,11 +257,8 @@ TEST_F(BufferManagerPinsTest, WritesOneTemporaryCopyOnlyIfItFits) {
 }
 
 TEST_F(BufferManagerPinsTest, DiscardDropsBufferAndCopyAndAllowsReload) {
-  DBConfig config;
-  config.options.temporary_directory =
-    (test_dir() / "buffer_manager_discard_tmp").string();
-  auto db = tests::NewInstance(config);
-  auto& buffers = BufferManager::GetBufferManager(*db.instance);
+  StandardBufferManager buffers{
+    (test_dir() / "buffer_manager_discard_tmp").string()};
   auto block = MakeCopyBlock(buffers, 5);
   auto& memory = block->GetMemory();
   Unload(memory);
@@ -294,15 +287,12 @@ TEST_F(BufferManagerPinsTest, DiscardDropsBufferAndCopyAndAllowsReload) {
 }
 
 TEST_F(BufferManagerPinsTest,
-       ClientDelegatesLoadsAllocationsAndDiscardsToDatabase) {
-  DBConfig config;
-  config.options.temporary_directory =
-    (test_dir() / "buffer_manager_client_tmp").string();
-  auto db = tests::NewInstance(config);
-  duckdb::Connection con{db};
+       ClientDelegatesLoadsAllocationsAndDiscardsToRuntime) {
+  duckdb::Connection con;
   auto& buffers = BufferManager::GetBufferManager(*con.context);
-  auto& database = BufferManager::GetBufferManager(*db.instance);
-  ASSERT_NE(&buffers, &database);
+  auto& runtime = irs::Runtime::Get().Buffers();
+  ASSERT_NE(&buffers, &runtime);
+  const auto swap = runtime.GetUsedSwap();
   auto block = MakeCopyBlock(buffers, 7);
   auto& memory = block->GetMemory();
   Unload(memory);
@@ -315,23 +305,22 @@ TEST_F(BufferManagerPinsTest,
   }
   buffers.Discard(memory);
   ASSERT_FALSE(memory.HasTemporaryFile());
-  ASSERT_EQ(database.GetUsedSwap(), 0);
+  ASSERT_EQ(runtime.GetUsedSwap(), swap);
 
-  const auto used = database.GetUsedMemory();
+  const auto used = runtime.GetUsedMemory();
   auto temporary = MakeBlock(buffers, 1);
   {
     auto pin = buffers.Pin(temporary);
     ASSERT_TRUE(pin.IsValid());
     ASSERT_EQ(pin.Ptr()[kBlockSize - 1], BlockByte(1));
-    ASSERT_GT(database.GetUsedMemory(), used);
+    ASSERT_GT(runtime.GetUsedMemory(), used);
   }
   temporary.reset();
-  ASSERT_EQ(database.GetUsedMemory(), used);
+  ASSERT_EQ(runtime.GetUsedMemory(), used);
 }
 
 TEST_F(BufferManagerPinsTest, ClaimOnAnAlreadyLoadedBlockPinsTheSameBuffer) {
-  auto db = tests::NewInstance();
-  auto& buffers = BufferManager::GetBufferManager(*db.instance);
+  auto& buffers = irs::Runtime::Get().Buffers();
   auto block = MakeBlock(buffers, 9);
   auto& memory = block->GetMemory();
   const auto loaded = buffers.Pin(block).Ptr();
@@ -348,16 +337,14 @@ TEST_F(BufferManagerPinsTest, ClaimOnAnAlreadyLoadedBlockPinsTheSameBuffer) {
 
 TEST_F(BufferManagerPinsTest, OwnerReleaseRacesWithUnpinWithoutLeakingMemory) {
   constexpr idx_t kRounds = 2000;
-  DBConfig config;
-  config.options.maximum_threads = 2;
-  auto db = tests::NewInstance(config);
-  auto& buffers = BufferManager::GetBufferManager(*db.instance);
+  const tests::ScopedSetting threads{"threads", duckdb::Value::BIGINT(2)};
+  auto& buffers = irs::Runtime::Get().Buffers();
   const auto used = buffers.GetUsedMemory();
   std::atomic<idx_t> wrong{0};
   for (idx_t round = 0; round < kRounds; ++round) {
     auto block = MakeBlock(buffers, round);
     auto pin = buffers.Pin(block);
-    RunPinTasks(*db.instance, 2, [&](idx_t task) {
+    RunPinTasks(2, [&](idx_t task) {
       if (task == 0) {
         wrong += pin.Ptr()[0] != BlockByte(round);
         pin.Destroy();
@@ -371,8 +358,8 @@ TEST_F(BufferManagerPinsTest, OwnerReleaseRacesWithUnpinWithoutLeakingMemory) {
 }
 
 TEST_F(BufferManagerPinsTest, EvictionAtTheLimitFreesOwnedMemory) {
-  auto db = tests::NewInstance();
-  auto& buffers = BufferManager::GetBufferManager(*db.instance);
+  tests::EvictEverything();
+  auto& buffers = irs::Runtime::Get().Buffers();
   MappedBlocks blocks{buffers};
   // RegisterBlock now requires the allocation size even for a zero-charge
   // mapping.
@@ -394,12 +381,9 @@ TEST_F(BufferManagerPinsTest, EvictionAtTheLimitFreesOwnedMemory) {
 TEST_F(BufferManagerPinsTest, ConcurrentPinsWaitForRepeatedReloads) {
   constexpr idx_t kBlocks = 2;
   constexpr idx_t kThreads = 32;
-  DBConfig config;
-  config.options.maximum_threads = kThreads;
-  config.options.temporary_directory =
-    (test_dir() / "buffer_manager_waiters_tmp").string();
-  auto db = tests::NewInstance(config);
-  auto& buffers = BufferManager::GetBufferManager(*db.instance);
+  const tests::ScopedSetting threads{"threads",
+                                     duckdb::Value::BIGINT(kThreads)};
+  auto& buffers = irs::Runtime::Get().Buffers();
   auto blocks = MakeBlocks<kBlocks>(buffers);
   std::atomic<bool> done{false};
   auto evictor = std::async(std::launch::async, [&] {
@@ -414,7 +398,7 @@ TEST_F(BufferManagerPinsTest, ConcurrentPinsWaitForRepeatedReloads) {
   // Stop the evictor even if a pin task throws before the normal join.
   absl::Cleanup stop = [&] { done = true; };
   std::atomic<idx_t> wrong{0};
-  RunPinTasks(*db.instance, kThreads, [&](idx_t thread) {
+  RunPinTasks(kThreads, [&](idx_t thread) {
     for (idx_t i = 0; i < 2000; ++i) {
       const auto block = (thread + i) % kBlocks;
       auto pin = buffers.Pin(blocks[block]);
@@ -428,11 +412,7 @@ TEST_F(BufferManagerPinsTest, ConcurrentPinsWaitForRepeatedReloads) {
 
 #ifdef SDB_FAULT_INJECTION
 TEST_F(BufferManagerPinsTest, ConcurrentPinsShareOneTemporaryRead) {
-  DBConfig config;
-  config.options.temporary_directory =
-    (test_dir() / "buffer_manager_wait_tmp").string();
-  auto db = tests::NewInstance(config);
-  auto& buffers = BufferManager::GetBufferManager(*db.instance);
+  auto& buffers = irs::Runtime::Get().Buffers();
   auto block = MakeBlock(buffers, 7);
   auto& memory = block->GetMemory();
   Unload(memory);
@@ -472,15 +452,13 @@ TEST_F(BufferManagerPinsTest, ConcurrentPinsShareOneTemporaryRead) {
 #endif
 
 TEST_F(BufferManagerPinsTest, StartupLimitRestrictsTemporaryFiles) {
-  DBConfig config;
-  config.options.maximum_memory = 32ULL * 1024 * 1024;
-  config.options.maximum_threads = 2;
-  config.options.temporary_directory =
-    (test_dir() / "max_temp_directory_size_at_start").string();
-  config.options.use_temporary_directory = true;
-  config.SetOptionByName("max_temp_directory_size", duckdb::Value{"1MiB"});
-  auto db = tests::NewInstance(config);
-  duckdb::Connection con{db};
+  const tests::MemoryLimit memory{32ULL * 1024 * 1024};
+  const tests::ScopedSetting threads{"threads", duckdb::Value::BIGINT(2)};
+  const tests::ScopedSetting swap{"max_temp_directory_size",
+                                  duckdb::Value{"1MiB"}};
+  duckdb::Connection con;
+  con.context->buffer_manager = std::make_unique<StandardBufferManager>(
+    (test_dir() / "max_temp_directory_size_at_start").string());
   auto result = con.Query(
     "SELECT count(*) FROM (SELECT * FROM range(10000000) t(i) ORDER BY i "
     "DESC)");

@@ -1,6 +1,6 @@
 #include "iresearch/iceberg/core/expression/iceberg_transform.hpp"
 
-#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
@@ -31,15 +31,33 @@ bool IcebergTransform::TransformFunctionSupported(const std::string &transform_n
 	return false;
 }
 
+static std::vector<Identifier> PathInSchema(const IcebergTableSchema &schema, const ColumnRefExpression &written) {
+	auto path = written.ColumnNames();
+	const auto *level = &schema.columns;
+	for (idx_t i = 0; i < path.size(); i++) {
+		const auto found =
+		    FindName(*level, path[i], [](const auto &column) -> std::string_view { return column->name; });
+		if (found.is_ambiguous) {
+			ThrowAmbiguousName(path[i], written.GetQueryLocation());
+		}
+		if (!found) {
+			break;
+		}
+		path[i] = Identifier(found.name);
+		level = &(*level)[found.position]->GetChildren();
+	}
+	return path;
+}
+
 IcebergTransform IcebergTransform::FromExpression(const ParsedExpression &expr, const IcebergTableSchema &schema,
                                                   std::vector<std::reference_wrapper<const IcebergColumnDefinition>> &source_columns) {
 	auto expr_type = expr.GetExpressionType();
 	switch (expr_type) {
 	case ExpressionType::COLUMN_REF: {
-		auto &colref = expr.Cast<ColumnRefExpression>();
-		auto column_lookup = schema.GetFromPath(colref.ColumnNames(), nullptr);
+		const auto path = PathInSchema(schema, expr.Cast<ColumnRefExpression>());
+		auto column_lookup = schema.GetFromPath(path, nullptr);
 		if (!column_lookup) {
-			auto column_name = absl::StrJoin(colref.ColumnNames(), ".", IdentifierNameFormatter());
+			auto column_name = absl::StrJoin(path, ".", IdentifierNameFormatter());
 			throw InvalidInputException("No column by the name '%s' exists in the current schema (id: %d)", column_name,
 			                            schema.schema_id);
 		}
@@ -53,32 +71,20 @@ IcebergTransform IcebergTransform::FromExpression(const ParsedExpression &expr, 
 			break;
 		}
 		auto &base = children[0];
-		auto &remaining_fields = children[1];
+		auto &field = children[1];
 		if (base->GetExpressionType() != ExpressionType::COLUMN_REF) {
 			break;
 		}
-		if (remaining_fields->GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
+		if (field->GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
 			break;
 		}
-		auto &base_column = base->Cast<ColumnRefExpression>();
-		auto &fields_literal = remaining_fields->Cast<ConstantExpression>().GetLiteral();
-		if (fields_literal.kind != LiteralKind::STRING) {
+		auto &field_literal = field->Cast<ConstantExpression>().GetLiteral();
+		if (field_literal.kind != LiteralKind::STRING) {
 			break;
 		}
-		auto fields = base_column.ColumnNames();
-		auto parsed_fields = QualifiedName::ParseComponents(fields_literal.text);
-		irs::containers::ReserveMore(fields, parsed_fields.size());
-		for (auto &parsed_field : parsed_fields) {
-			fields.push_back(std::move(parsed_field));
-		}
-		auto column_lookup = schema.GetFromPath(fields, nullptr);
-		if (!column_lookup) {
-			auto column_name = absl::StrJoin(fields, ".", IdentifierNameFormatter());
-			throw InvalidInputException("No column by the name '%s' exists in the current schema (id: %d)", column_name,
-			                            schema.schema_id);
-		}
-		source_columns.push_back(*column_lookup);
-		return IcebergTransform("identity");
+		auto fields = base->Cast<ColumnRefExpression>().ColumnNames();
+		fields.emplace_back(field_literal.text);
+		return FromExpression(ColumnRefExpression(std::move(fields)), schema, source_columns);
 	}
 	case ExpressionType::FUNCTION: {
 		auto &funcexpr = expr.Cast<FunctionExpression>();

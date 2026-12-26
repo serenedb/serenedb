@@ -418,7 +418,7 @@ query
 SHOW enable_profiling;
 ----
 enable_profiling
-NULL
+(empty)
 
 statement ok
 PRAGMA enable_profiling;
@@ -770,7 +770,7 @@ WHERE name LIKE '%logging%'
 ORDER BY name;
 ----
 name	value
-enable_logging	1
+enable_logging	on
 iceberg_logging_post_body_truncate_limit	10000
 logging_level	DEBUG
 logging_mode	LEVEL_ONLY
@@ -894,8 +894,8 @@ statement error
 SELECT *
 FROM item;
 ----
-db error: ERROR: Table with name item does not exist!
-Did you mean "items"?
+db error: ERROR: relation "item" does not exist
+HINT: Did you mean "items"?
 
 
 # DOCS_TEST: catalog_error_max_schemas

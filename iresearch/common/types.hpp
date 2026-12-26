@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "catalog/oid.h"
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/identifier.hpp"
@@ -18,13 +19,13 @@
 #include <absl/base/attributes.h>
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
+#include <memory>
 
 namespace duckdb {
 
 class Serializer;
 class Deserializer;
 class Value;
-class TypeCatalogEntry;
 class Vector;
 class ClientContext;
 class ParsedExpression;
@@ -34,8 +35,6 @@ struct string_t; // NOLINT: mimic std casing
 
 template <class T>
 using child_list_t = std::vector<std::pair<Identifier, T>>;
-template <class T>
-using buffer_ptr = std::shared_ptr<T>;
 
 template <class... Args>
 struct VectorStructType;
@@ -46,21 +45,11 @@ struct VectorListType;
 //! Marker type selecting the VARIANT specialization of VectorIterator (see variant_iterator.hpp)
 struct VectorVariantType;
 
-template <class T, typename... ARGS>
-buffer_ptr<T> make_buffer(ARGS &&...args) { // NOLINT: mimic std casing
-	return std::make_shared<T>(std::forward<ARGS>(args)...);
-}
-
 struct list_entry_t { // NOLINT: mimic std casing
 	list_entry_t() = default;
 	list_entry_t(uint64_t offset, uint64_t length) : offset(offset), length(length) {
 	}
-	inline constexpr bool operator!=(const list_entry_t &other) const {
-		return !(*this == other);
-	}
-	inline constexpr bool operator==(const list_entry_t &other) const {
-		return offset == other.offset && length == other.length;
-	}
+	bool operator==(const list_entry_t &other) const = default;
 
 	uint64_t offset;
 	uint64_t length;
@@ -262,6 +251,7 @@ enum class LogicalTypeId : uint8_t {
 };
 
 struct ExtensionTypeInfo;
+struct LogicalType;
 
 //! The kind of a LogicalTypeInfo
 enum class LogicalTypeInfoType : uint8_t {
@@ -284,7 +274,6 @@ enum class LogicalTypeInfoType : uint8_t {
 //! Once adopted by a LogicalType the info is shared and only ever accessed as const.
 struct LogicalTypeInfo {
 	explicit LogicalTypeInfo(LogicalTypeInfoType type) noexcept;
-	explicit LogicalTypeInfo(LogicalTypeInfoType type, std::string alias);
 	virtual ~LogicalTypeInfo();
 
 	// the 1-byte fields and the ref count are declared first so they pack into one word after the vtable pointer
@@ -301,7 +290,12 @@ private:
 	mutable std::atomic<uint32_t> ref_count {0};
 
 public:
-	std::string alias;
+	sdb::catalog::Oid oid = 0;
+	sdb::catalog::Oid array_oid = 0;
+	sdb::catalog::Oid server = 0;
+	bool is_domain = false;
+	std::string name;
+	std::unique_ptr<const LogicalType> base;
 	std::unique_ptr<ExtensionTypeInfo> extension_info;
 
 protected:
@@ -336,8 +330,6 @@ public:
 	static std::unique_ptr<LogicalTypeInfo> Deserialize(Deserializer &source);
 	//! Creates an unshared copy of the info - nested types are shared with the original
 	virtual std::unique_ptr<LogicalTypeInfo> Copy() const;
-	//! Copy the base fields (alias, extension info) into "target" - used by Copy implementations that
-	//! reconstruct the type info instead of copy-constructing it
 	void CopyBaseInfo(LogicalTypeInfo &target) const;
 
 	template <class TARGET>
@@ -408,9 +400,10 @@ struct LogicalType {
 
 	// copy assignment
 	inline LogicalType &operator=(const LogicalType &other) {
-		other.type_info_.get().AddRef();
+		const auto info = other.type_info_;
+		info.get().AddRef();
 		type_info_.get().Release();
-		type_info_ = other.type_info_;
+		type_info_ = info;
 		return *this;
 	}
 	// move assignment
@@ -422,9 +415,6 @@ struct LogicalType {
 	DUCKDB_API bool operator==(const LogicalType &rhs) const;
 	//! Logical type equality including collations in this type and its children.
 	DUCKDB_API bool EqualsIncludingCollation(const LogicalType &rhs) const;
-	inline bool operator!=(const LogicalType &rhs) const {
-		return !(*this == rhs);
-	}
 
 	DUCKDB_API void Serialize(Serializer &serializer) const;
 	DUCKDB_API static LogicalType Deserialize(Deserializer &deserializer);
@@ -444,10 +434,45 @@ struct LogicalType {
 	DUCKDB_API static bool IsNumeric(LogicalTypeId type);
 	DUCKDB_API bool IsTemporal() const;
 	DUCKDB_API hash_t Hash() const;
-	//! Returns a copy of this type with "alias" as its alias - never modifies types that share our type info
-	DUCKDB_API LogicalType WithAlias(std::string alias) const;
-	DUCKDB_API bool HasAlias() const;
-	DUCKDB_API std::string GetAlias() const;
+
+	bool IsNamed() const {
+		auto &info = type_info_.get();
+		return info.oid != 0 || info.server != 0;
+	}
+	sdb::catalog::Oid Oid() const {
+		return type_info_.get().oid;
+	}
+	sdb::catalog::Oid ArrayOid() const {
+		return type_info_.get().array_oid;
+	}
+	const std::string &Name() const {
+		return type_info_.get().name;
+	}
+	bool HasBase() const {
+		return static_cast<bool>(type_info_.get().base);
+	}
+	bool IsDomain() const {
+		return type_info_.get().is_domain;
+	}
+	sdb::catalog::Oid BaseOid() const {
+		auto &info = type_info_.get();
+		return info.base ? info.base->Oid() : info.oid;
+	}
+	bool HasSameName(const LogicalType &other) const {
+		auto &info = type_info_.get();
+		auto &other_info = other.type_info_.get();
+		return info.oid == other_info.oid && info.server == other_info.server &&
+		       (info.server == 0 || info.name == other_info.name);
+	}
+	bool ContainsNamed() const;
+	bool ContainsDomain() const;
+	LogicalType WithOid(sdb::catalog::Oid oid, std::string name, sdb::catalog::Oid array_oid = 0) const;
+	LogicalType WithServer(sdb::catalog::Oid server, std::string name) const;
+	LogicalType Derive(sdb::catalog::Oid oid, std::string name, sdb::catalog::Oid array_oid, bool is_domain) const;
+	LogicalType Base() const;
+	LogicalType WithBases() const;
+	LogicalType WithoutName() const;
+	static LogicalType Builtin(const LogicalType &structure, sdb::catalog::Oid oid, std::string name);
 
 	DUCKDB_API bool HasExtensionInfo() const;
 	DUCKDB_API optional_ptr<const ExtensionTypeInfo> GetExtensionInfo() const;
@@ -668,6 +693,7 @@ struct ArrayType {
 	DUCKDB_API static constexpr idx_t MAX_ARRAY_SIZE = 100000; // 100k for now
 	//! Recursively replace all ARRAY types to LIST types within the given type
 	DUCKDB_API static LogicalType ConvertToList(const LogicalType &type);
+	DUCKDB_API static LogicalType ConvertDimensionsToList(const LogicalType &type);
 };
 
 struct AnyType {
@@ -676,10 +702,9 @@ struct AnyType {
 };
 
 struct IntegerLiteral {
+	static const Value &GetValue(const LogicalType &type);
 	//! Returns the type that this integer literal "prefers"
-	DUCKDB_API static LogicalType GetType(const LogicalType &type);
-	//! Whether or not the integer literal fits into the target numeric type
-	DUCKDB_API static bool FitsInType(const LogicalType &type, const LogicalType &target);
+	static const LogicalType &GetType(const LogicalType &type);
 };
 
 struct TemplateType {
@@ -694,6 +719,7 @@ struct GeoType {
 
 DUCKDB_API LogicalTypeId TransformStringToLogicalTypeId(std::string_view str);
 
+LogicalType ParseTypeName(std::string_view str, ClientContext &context);
 DUCKDB_API LogicalType TransformStringToLogicalType(std::string_view str, ClientContext &context);
 
 //! The PhysicalType used by the row identifiers column

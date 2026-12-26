@@ -12,12 +12,6 @@ SELECT count(*) FROM call_center1234567890123456789
 0
 
 statement ok
-CREATE SCHEMA dsdgen_args_a
-
-statement ok
-CREATE SCHEMA dsdgen_args_a.b
-
-statement ok
 CREATE SCHEMA "dsdgen_args_a.b"
 
 statement ok
@@ -31,13 +25,6 @@ SELECT count(*) FROM "dsdgen_args_a.b".call_center
 ----
 0
 
-statement error
-SELECT count(*) FROM dsdgen_args_a.b.call_center
-----
-db error: ERROR: Table with name call_center does not exist!
-Did you mean "dsdgen_args_a.b.call_center"?
-
-
 statement ok
 RESET search_path
 
@@ -45,7 +32,7 @@ statement ok
 CREATE SCHEMA "dsdgen_args_a""b"""
 
 statement ok
-CALL dsdgen(sf=0, schema='dsdgen_args_a"b"')
+CALL dsdgen(sf=0, schema='"dsdgen_args_a""b"""')
 
 query
 SELECT count(*) FROM "dsdgen_args_a""b""".call_center
@@ -66,7 +53,9 @@ SELECT count(*) FROM dsdgen_args_other.public.call_center_other
 statement error
 CALL dsdgen(sf=0, catalog='dsdgen_args_missing')
 ----
-db error: ERROR: Catalog "dsdgen_args_missing" does not exist!
+db error: ERROR: schema "dsdgen_args_missing.public" does not exist
+DETAIL: There is no database or server "dsdgen_args_missing" here.
+HINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
 
 
 statement ok

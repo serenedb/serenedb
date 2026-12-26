@@ -212,7 +212,7 @@ query
 SHOW operator_memory_limit;
 ----
 operator_memory_limit
-NULL
+(empty)
 
 
 statement ok
@@ -239,8 +239,112 @@ query
 SELECT current_setting('operator_memory_limit') AS operators, current_setting('max_streaming_buffer_size') AS results;
 ----
 operators	results
-NULL	16383.9 PiB
+(empty)	16383.9 PiB
 
 
 statement ok
 RESET ALL;
+
+
+# A RESET after SET LOCAL holds after the commit, also when the local value is the default already.
+statement ok
+SET threads = 7;
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET LOCAL threads TO DEFAULT;
+
+
+statement ok
+RESET threads;
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SHOW threads;
+----
+threads
+7
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET LOCAL threads TO DEFAULT;
+
+
+statement ok
+RESET threads;
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT current_setting('threads') = (SELECT reset_val FROM pg_settings WHERE name = 'threads') AS is_default, source
+FROM pg_settings
+WHERE name = 'threads';
+----
+is_default	source
+t	default
+
+
+statement ok
+SET threads = 7;
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET LOCAL threads TO DEFAULT;
+
+
+statement ok
+RESET ALL;
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT current_setting('threads') = '7' AS is_old;
+----
+is_old
+f
+
+
+# The statements of DuckDB that change a setting follow the transaction too.
+statement ok
+BEGIN;
+
+
+statement ok
+PRAGMA disable_optimizer;
+
+
+statement ok
+CALL enable_profiling();
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT current_setting('enable_optimizer') AS optimizer, current_setting('enable_profiling') = '' AS no_profiling;
+----
+optimizer	no_profiling
+on	t

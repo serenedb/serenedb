@@ -1,14 +1,8 @@
 #include "iresearch/storage/object_cache.hpp"
 
-#include "iresearch/catalog/catalog_search_path.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/lru_cache.hpp"
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/client_data.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/main/database_manager.hpp"
 #include "iresearch/storage/buffer/buffer_pool.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 
@@ -280,22 +274,6 @@ void GlobalObjectCache::Unregister(const std::shared_ptr<ObjectCache> &cache) {
 	const absl::MutexLock lock(mutex);
 	std::erase(caches, cache);
 	snapshot.reset();
-}
-
-GlobalObjectCache::Handle::Handle(const DatabaseInstance &db) : Handle(db.object_cache) {
-}
-
-GlobalObjectCache::Handle::Handle(const AttachedDatabase &db) : Handle(db.object_cache) {
-}
-
-GlobalObjectCache::Handle::Handle(ClientContext &context) : Handle(ClientData::Get(context).object_cache) {
-	const auto &data = ClientData::Get(context);
-	const auto &name = data.catalog_search_path->GetDefault().GetCatalog();
-	if (!IsInvalidCatalog(name) && name != data.default_database) {
-		if (auto attached = context.db->GetDatabaseManager().GetDatabase(name); attached && attached->object_cache.cache) {
-			cache = attached->object_cache.cache;
-		}
-	}
 }
 
 std::shared_ptr<void> GlobalObjectCache::GetPersistent(const Handle &target, object_cache::KeyView key) {

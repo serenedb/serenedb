@@ -4,10 +4,10 @@ control comparemode duckdb
 # description: Test that the buffer manager correctly frees any memory we use
 
 statement ok
-PRAGMA temp_directory=''
+SET temp_directory=''
 
 statement ok
-PRAGMA threads=1
+SET threads=1
 
 statement ok
 SET GLOBAL memory_limit='2MB'

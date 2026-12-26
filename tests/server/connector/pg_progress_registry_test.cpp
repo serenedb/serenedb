@@ -21,10 +21,11 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/main/connection.hpp>
 #include <memory>
+#include <optional>
 #include <thread>
+#include <utility>
 
 #include "pg/connection_context.h"
 #include "pg/progress_registry.h"
@@ -236,17 +237,30 @@ TEST(ProgressRegistryTest, DetachedSourceReportsNoDuckDBProgress) {
   ProgressRegistry::Instance().Unregister(source.get());
 }
 
-TEST(ProgressRegistryTest,
-     ClosedRegistrationDetachesBeforeTheConnectionIsDestroyed) {
-  auto conn =
-    std::make_unique<duckdb::Connection>(std::make_shared<ConnectionContext>(
-      irs::Runtime::Get().Db(), SessionIdentity{.user = "postgres",
-                                                .database = "postgres",
-                                                .backend_pid = 1006,
-                                                .client_backend = true}));
-  auto& state = ConnectionContext::Get(*conn->context);
-  ProgressRegistration registration{state.ProgressSource()};
-  state.ProgressSource()->BeginQuery("SELECT 1", 8000, false);
+TEST(ProgressRegistryTest, ListsSessionsOfClientsAndOfWork) {
+  auto login = EmbeddedLogin();
+  login.process = 1007;
+  {
+    const duckdb::Connection embedded{SessionIdentity{.login = login}};
+    EXPECT_FALSE(FindByPid(1007));
+  }
+  {
+    const duckdb::Connection job{
+      SessionIdentity{.login = login, .work = "job \"j\""}};
+    EXPECT_TRUE(FindByPid(1007));
+  }
+  EXPECT_FALSE(FindByPid(1007));
+}
+
+TEST(ProgressRegistryTest, AConnectionIsListedUntilItIsDestroyed) {
+  auto login = EmbeddedLogin();
+  login.process = 1006;
+  login.client = true;
+  std::optional<duckdb::Connection> conn;
+  conn.emplace(SessionIdentity{.login = std::move(login)});
+  ConnectionContext::Get(*conn->context)
+    .ProgressSource()
+    ->BeginQuery("SELECT 1", 8000, false);
 
   bool listed = false;
   std::atomic_bool snapshotted;
@@ -256,7 +270,6 @@ TEST(ProgressRegistryTest,
   }};
   while (!snapshotted.load(std::memory_order_relaxed)) {
   }
-  registration = {};
   conn.reset();
   observer.join();
 

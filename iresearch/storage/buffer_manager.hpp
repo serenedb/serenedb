@@ -11,19 +11,19 @@
 #include "iresearch/common/enums/destroy_buffer_upon.hpp"
 #include "iresearch/common/enums/memory_tag.hpp"
 #include "iresearch/common/optional_idx.hpp"
+#include "iresearch/common/query_context.hpp"
 #include "iresearch/storage/storage_info.hpp"
 #include "iresearch/storage/buffer/buffer_handle.hpp"
 #include "iresearch/storage/buffer/buffer_pool_reservation.hpp"
 #include "iresearch/storage/buffer/temporary_file_information.hpp"
 
 namespace duckdb {
+
 class BlockMemory;
 class Allocator;
 class AsyncTask;
 class BufferPool;
-class AttachedDatabase;
 class BlockManager;
-class DatabaseInstance;
 
 struct BlockLoad {
 	std::unique_ptr<FileBuffer> buffer;
@@ -39,7 +39,6 @@ public:
 	virtual ~BufferManager() = default;
 
 public:
-	DUCKDB_API static BufferManager &GetBufferManager(DatabaseInstance &db);
 	DUCKDB_API static BufferManager &GetBufferManager(ClientContext &context);
 	DUCKDB_API static const BufferManager &GetBufferManager(const ClientContext &context);
 	DUCKDB_API static idx_t GetAllocSize(const idx_t alloc_size);
@@ -126,10 +125,6 @@ public:
 	                                                      FileBufferType type = FileBufferType::MANAGED_BUFFER) = 0;
 	//! Get the buffer pool.
 	BufferPool &GetBufferPool() const;
-	//! Get the const database.
-	virtual const DatabaseInstance &GetDatabase() const = 0;
-	//! Get the database.
-	virtual DatabaseInstance &GetDatabase() = 0;
 
 	//! Write a temporary file buffer.
 	virtual void WriteTemporaryBuffer(QueryContext context, MemoryTag tag, block_id_t block_id, FileBuffer &buffer,

@@ -29,6 +29,8 @@ BEGIN TRANSACTION;
 statement ok
 UPDATE t SET s = repeat('b', 100);
 
+# serened refuses a server-wide setting inside a transaction
+connection con2
 statement ok
 SET GLOBAL memory_limit = '1.5MB';
 

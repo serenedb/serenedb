@@ -19,16 +19,13 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/cleanup/cleanup.h>
-#include <absl/strings/str_cat.h>
 
 #include <array>
 #include <iresearch/main/connection.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/storage/buffer/buffer_pool.hpp>
 #include <iresearch/storage/temporary_memory_manager.hpp>
 #include <memory>
 
-#include "test_resources.hpp"
 #include "tests_shared.hpp"
 
 namespace {
@@ -39,13 +36,9 @@ TEST_F(MemoryReservationTest, UpdatesAfterEightyStatesAreForcedToSpill) {
   constexpr duckdb::idx_t kMiB = 1024 * 1024;
   constexpr auto kLimit = 1024 * kMiB;
   constexpr auto kMinimum = 10 * kMiB;
-  auto db = tests::NewInstance();
-  duckdb::Connection connection{db};
+  duckdb::Connection connection;
   auto& context = *connection.context;
-  const auto result = connection.Query(
-    absl::StrCat("SET temp_directory='", (test_dir() / "spill").string(), "'"));
-  ASSERT_FALSE(result->HasError()) << result->GetError();
-  auto& pool = duckdb::DatabaseInstance::GetDatabase(context).GetBufferPool();
+  auto& pool = duckdb::BufferPool::Get();
   pool.SetLimit(kLimit, "temporary memory manager test");
   std::array<std::unique_ptr<duckdb::TemporaryMemoryState>, 80> states;
   for (auto& state : states) {

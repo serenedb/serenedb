@@ -78,7 +78,7 @@ db error: ERROR: parameter "compaction_threads" cannot be set locally
 statement error
 SET SESSION max_temp_directory_size = '1GB';
 ----
-db error: ERROR: option "max_temp_directory_size" cannot be set locally
+db error: ERROR: parameter "max_temp_directory_size" cannot be set locally
 
 
 statement ok
@@ -88,7 +88,7 @@ BEGIN;
 statement error
 SET LOCAL max_temp_directory_size = '1GB';
 ----
-db error: ERROR: option "max_temp_directory_size" cannot be set locally
+db error: ERROR: parameter "max_temp_directory_size" cannot be set locally
 
 
 statement ok
@@ -98,7 +98,7 @@ ROLLBACK;
 statement error
 SET GLOBAL progress_bar_time = 100;
 ----
-db error: ERROR: option "progress_bar_time" cannot be set globally
+db error: ERROR: parameter "progress_bar_time" cannot be set globally
 
 
 statement ok

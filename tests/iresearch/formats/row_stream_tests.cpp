@@ -37,7 +37,6 @@
 #include <iresearch/formats/row_input.hpp>
 #include <iresearch/formats/row_stream.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/main/client_context_state.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/query_result.hpp>
 #include <iresearch/main/query_result_stream.hpp>
@@ -57,8 +56,6 @@ namespace {
 
 using duckdb::FileFlags;
 using duckdb::idx_t;
-using duckdb::RowStreamKey;
-using duckdb::RowStreamState;
 using duckdb::Value;
 using tests::LiveRowStream;
 
@@ -108,8 +105,7 @@ class RowStreamTest : public TestBase {
 
   void Register(const std::string& path,
                 std::shared_ptr<duckdb::RowSource> source) {
-    _connection.context->registered_state->Insert(
-      RowStreamKey(path), std::make_shared<RowStreamState>(std::move(source)));
+    _connection.context->row_stream = {path, std::move(source)};
   }
 
   void CheckQuery(std::string_view sql, std::span<const Value> expected = {}) {
@@ -136,9 +132,7 @@ class RowStreamTest : public TestBase {
                  std::string_view data, Splits splits, std::string_view sql,
                  std::span<const Value> expected = {}) {
     Register(path, live);
-    absl::Cleanup remove = [&] {
-      _connection.context->registered_state->Remove(RowStreamKey(path));
-    };
+    absl::Cleanup remove = [&] { _connection.context->row_stream = {}; };
     auto writer =
       std::async(std::launch::async, [&] { Feed(*live, data, splits); });
     CheckQuery(sql, expected);
@@ -146,7 +140,7 @@ class RowStreamTest : public TestBase {
   }
 
   duckdb::LocalFileSystem _fs;
-  duckdb::Connection _connection{tests::Database()};
+  duckdb::Connection _connection;
 };
 
 TEST_F(RowStreamTest, ParallelCsvReadsALiveStreamAsItArrives) {

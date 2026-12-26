@@ -1,0 +1,79 @@
+# An ALTER outside of a transaction block commits by itself: the rows that another
+# transaction commits after the ALTER checked the table are checked by that commit.
+
+statement ok
+CREATE TABLE acac (a int, b int);
+
+statement ok
+INSERT INTO acac VALUES (1, 1);
+
+statement ok
+SET sdb_faults = 'pause_commit_in_gate';
+
+connection other
+statement async error
+ALTER TABLE acac ADD CONSTRAINT acac_b_pos CHECK (b > 0);
+----
+db error: ERROR: check constraint "acac_b_pos" of relation "acac" is violated by some row
+
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_commit_in_gate:parked';
+
+connection writer
+statement ok
+INSERT INTO acac VALUES (2, -2);
+
+connection default
+statement ok
+SET sdb_faults = 'pause_commit_in_gate:release';
+
+wait
+
+query
+SELECT count(*) FROM pg_constraint WHERE conrelid = 'acac'::regclass;
+----
+count
+0
+
+query
+SELECT a, b FROM acac ORDER BY a;
+----
+a	b
+1	1
+2	-2
+
+statement ok
+SET sdb_faults = 'pause_commit_in_gate';
+
+connection other
+statement async error
+ALTER TABLE acac ALTER COLUMN b SET NOT NULL;
+----
+db error: ERROR: column "b" of relation "acac" contains null values
+
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_commit_in_gate:parked';
+
+connection writer
+statement ok
+UPDATE acac SET b = NULL WHERE a = 1;
+
+connection default
+statement ok
+SET sdb_faults = 'pause_commit_in_gate:release';
+
+wait
+
+query
+SELECT a, b FROM acac ORDER BY a;
+----
+a	b
+1	NULL
+2	-2
+
+statement ok
+DROP TABLE acac;

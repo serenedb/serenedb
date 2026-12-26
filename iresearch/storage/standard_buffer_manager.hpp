@@ -23,7 +23,6 @@ namespace duckdb {
 class BlockCopyStore;
 class BlockManager;
 class BufferPool;
-class DatabaseInstance;
 class TemporaryDirectoryHandle;
 struct EvictionQueue;
 
@@ -37,11 +36,8 @@ class StandardBufferManager : public BufferManager {
 	friend class BlockManager;
 
 public:
-	StandardBufferManager(DatabaseInstance &db, std::string temp_directory);
+	StandardBufferManager(std::string temp_directory);
 	~StandardBufferManager() override;
-
-public:
-	static std::unique_ptr<StandardBufferManager> CreateBufferManager(DatabaseInstance &db, std::string temp_directory);
 
 	//! Registers a transient memory buffer.
 	std::shared_ptr<BlockHandle> RegisterTransientMemory(const idx_t size, BlockManager &block_manager) final;
@@ -104,12 +100,6 @@ public:
 
 	DUCKDB_API Allocator &GetBufferAllocator() final;
 
-	const DatabaseInstance &GetDatabase() const override {
-		return db;
-	}
-	DatabaseInstance &GetDatabase() override {
-		return db;
-	}
 
 	//! Construct a managed buffer.
 	std::unique_ptr<FileBuffer> ConstructManagedBuffer(idx_t size, idx_t block_header_size, std::unique_ptr<FileBuffer> &&source,
@@ -138,8 +128,6 @@ protected:
 	                           FileBuffer &buffer) final;
 	//! The bytes the copies blocks keep may take in temporary files
 	idx_t CopyLimit();
-	//! Whether the temporary directory is set and the configuration does not disable its file system
-	bool TemporaryDirectoryReachable();
 	//! Whether blocks may keep copies in the temporary directory: it is reachable, which a copy is never worth failing
 	//! a read or an eviction over, and external_file_cache_spill is on
 	bool CopiesAllowed();
@@ -190,7 +178,6 @@ protected:
 
 protected:
 	//! The database instance
-	DatabaseInstance &db;
 	//! The buffer pool
 	BufferPool &buffer_pool;
 	//! The variables related to temporary file management

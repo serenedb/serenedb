@@ -12,6 +12,7 @@
 #include "iresearch/main/query_result.hpp"
 #include "iresearch/parallel/callback_async_task.hpp"
 #include "iresearch/common/reference_map.hpp"
+#include "iresearch/function/cast/cast_statistics.hpp"
 #include "iresearch/function/partition_stats.hpp"
 #include "parquet_types.h"
 #include "iresearch/parquet/column_reader.hpp"
@@ -45,7 +46,6 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/file_open_flags.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include <utility>
@@ -57,8 +57,10 @@
 #include "iresearch/logging/log_type.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/main/setting_info.hpp"
+#include <bit>
+#include <limits>
 #include <memory>
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/planner/table_filter_set.hpp"
@@ -293,7 +295,7 @@ LoadMetadata(ClientContext &context, Allocator &allocator, CachingFileHandle &fi
 		idx_t prefetch_size = 8;
 		if (file_handle.IsRemoteFile() && ShouldAndCanPrefetch(context, file_handle)) {
 			prefetch_size = std::clamp(file_size / ESTIMATED_FOOTER_RATIO, MIN_PREFETCH_SIZE, MAX_PREFETCH_SIZE);
-			prefetch_size = std::min(NextPowerOfTwo(prefetch_size), file_size);
+			prefetch_size = std::min(std::bit_ceil(prefetch_size), file_size);
 		}
 
 		ResizeableBuffer buf;
@@ -936,7 +938,7 @@ ParquetColumnSchema ParquetReader::ParseSchemaRecursive(idx_t depth, idx_t max_d
 		// Try to parse the CRS
 		LogicalType target_type;
 
-		auto lookup = CoordinateReferenceSystem::TryIdentify(context, crs);
+		auto lookup = CoordinateReferenceSystem::TryIdentify(crs);
 		if (lookup) {
 			target_type = LogicalType::GEOMETRY(*lookup);
 		} else {
@@ -1203,12 +1205,12 @@ ParquetReader::ParquetReader(ClientContext &context_p, OpenFileInfo file_p, Parq
 			metadata =
 			    LoadMetadata(context_p, allocator, *file_handle, parquet_options.encryption_config, footer_size);
 		} else {
-			const GlobalObjectCache::Handle session {context_p};
-			metadata = GlobalObjectCache::Get().Get<ParquetFileMetadataCache>(session, file.path);
+			const auto &shared = irs::Runtime::Get().Objects();
+			metadata = GlobalObjectCache::Get().Get<ParquetFileMetadataCache>(shared, file.path);
 			if (!metadata || !metadata->IsValid(*file_handle)) {
 				metadata = LoadMetadata(context_p, BufferAllocator::Get(), *file_handle,
 				                        parquet_options.encryption_config, footer_size);
-				GlobalObjectCache::Get().Put(session, file.path, metadata);
+				GlobalObjectCache::Get().Put(shared, file.path, metadata);
 			}
 		}
 	} else {
@@ -1248,7 +1250,7 @@ bool ParquetReader::MetadataCacheEnabled(ClientContext &context) {
 
 std::shared_ptr<ParquetFileMetadataCache> ParquetReader::GetMetadataCacheEntry(ClientContext &context,
                                                                           const OpenFileInfo &file) {
-	return GlobalObjectCache::Get().Get<ParquetFileMetadataCache>(GlobalObjectCache::Handle {context}, file.path);
+	return GlobalObjectCache::Get().Get<ParquetFileMetadataCache>(irs::Runtime::Get().Objects(), file.path);
 }
 
 ParquetReader::ParquetReader(ClientContext &context_p, ParquetOptions parquet_options_p,
@@ -1260,8 +1262,7 @@ ParquetReader::ParquetReader(ClientContext &context_p, ParquetOptions parquet_op
 	InitializeSchema(context_p);
 }
 
-ParquetReader::~ParquetReader() {
-}
+ParquetReader::~ParquetReader() = default;
 
 const FileMetaData *ParquetReader::GetFileMetadata() const {
 	D_ASSERT(metadata);
@@ -1326,12 +1327,12 @@ uint64_t ParquetReader::GetGroupCompressedSize(ParquetReaderScanState &state) {
 
 uint64_t ParquetReader::GetGroupSpan(ParquetReaderScanState &state) {
 	auto &group = GetGroup(state);
-	idx_t min_offset = NumericLimits<idx_t>::Maximum();
-	idx_t max_offset = NumericLimits<idx_t>::Minimum();
+	idx_t min_offset = std::numeric_limits<idx_t>::max();
+	idx_t max_offset = std::numeric_limits<idx_t>::min();
 
 	for (auto &column_chunk : group.columns) {
 		// Set the min offset
-		idx_t current_min_offset = NumericLimits<idx_t>::Maximum();
+		idx_t current_min_offset = std::numeric_limits<idx_t>::max();
 		if (column_chunk.meta_data.__isset.dictionary_page_offset) {
 			current_min_offset = std::min<idx_t>(current_min_offset, column_chunk.meta_data.dictionary_page_offset);
 		}
@@ -1348,7 +1349,7 @@ uint64_t ParquetReader::GetGroupSpan(ParquetReaderScanState &state) {
 
 idx_t ParquetReader::GetGroupOffset(ParquetReaderScanState &state) {
 	auto &group = GetGroup(state);
-	idx_t min_offset = NumericLimits<idx_t>::Maximum();
+	idx_t min_offset = std::numeric_limits<idx_t>::max();
 
 	for (auto &column_chunk : group.columns) {
 		if (column_chunk.meta_data.__isset.dictionary_page_offset) {
@@ -1695,8 +1696,7 @@ ParquetScanFilter::ParquetScanFilter(ClientContext &context, ProjectionIndex fil
 	filter_state = TableFilterState::Initialize(context, filter);
 }
 
-ParquetScanFilter::~ParquetScanFilter() {
-}
+ParquetScanFilter::~ParquetScanFilter() = default;
 
 std::shared_ptr<CachingFileHandle> ParquetReader::OpenScanHandle(ClientContext &context) const {
 	if (!file_handle->IsRemoteFile()) {
@@ -1833,20 +1833,42 @@ struct ParquetPartitionRowGroup : public PartitionRowGroup {
 	const optional_ptr<ParquetOptions> parquet_options;
 	const idx_t row_group_idx;
 
+	struct ColumnRead {
+		const ParquetColumnSchema &schema;
+		const StorageIndex &index;
+	};
+
+	ColumnRead ResolveExtract(const StorageIndex &storage_index) const {
+		std::reference_wrapper<const ParquetColumnSchema> schema = root_schema->children[storage_index.GetPrimaryIndex()];
+		std::reference_wrapper<const StorageIndex> index = storage_index;
+		if (storage_index.IsPushdownExtract()) {
+			while (index.get().HasChildren() && schema.get().type.id() == LogicalTypeId::STRUCT &&
+			       !schema.get().children.empty()) {
+				index = index.get().GetChildIndex(0);
+				schema = schema.get().children[index.get().GetPrimaryIndex()];
+			}
+		}
+		return {schema, index};
+	}
+
 	optionally_owned_ptr<const BaseStatistics> GetColumnStatistics(const StorageIndex &storage_index) override {
-		const idx_t primary_index = storage_index.GetPrimaryIndex();
-		if (primary_index >= root_schema->children.size()) {
+		if (storage_index.GetPrimaryIndex() >= root_schema->children.size()) {
 			return {};
 		}
 		D_ASSERT(metadata.row_groups.size() > row_group_idx);
 
-		const auto &row_group = metadata.row_groups[row_group_idx];
-		const auto &column_schema = root_schema->children[primary_index];
-		auto column_stats = column_schema.Stats(metadata, *parquet_options, row_group_idx, row_group.columns);
-		if (!column_stats || !storage_index.IsPushdownExtract() || !column_stats->GetType().IsNested()) {
-			return std::unique_ptr<const BaseStatistics>(std::move(column_stats));
+		const auto [schema, index] = ResolveExtract(storage_index);
+		auto stats = schema.Stats(metadata, *parquet_options, row_group_idx, metadata.row_groups[row_group_idx].columns);
+		if (stats && storage_index.IsPushdownExtract()) {
+			if (index.HasChildren()) {
+				if (stats->GetType().IsNested()) {
+					stats = stats->PushdownExtract(index.GetChildIndex(0));
+				}
+			} else if (index.GetType() != schema.type) {
+				stats = CastStatistics::TryPropagate(*stats, schema.type, index.GetType());
+			}
 		}
-		return std::unique_ptr<const BaseStatistics>(column_stats->PushdownExtract(storage_index.GetChildIndex(0)));
+		return std::unique_ptr<const BaseStatistics>(std::move(stats));
 	}
 
 	bool MinMaxIsExact(const StorageIndex &storage_index) override {
@@ -1857,24 +1879,15 @@ struct ParquetPartitionRowGroup : public PartitionRowGroup {
 		D_ASSERT(metadata.row_groups.size() > row_group_idx);
 
 		// Special handle generated columns.
-		std::reference_wrapper<const ParquetColumnSchema> column_schema = root_schema->children[primary_index];
-		if (column_schema.get().schema_type == ParquetColumnSchemaType::FILE_ROW_NUMBER) {
+		if (root_schema->children[primary_index].schema_type == ParquetColumnSchemaType::FILE_ROW_NUMBER) {
 			return true;
 		}
-		// resolve an extracted struct field to the leaf column it reads
-		if (storage_index.IsPushdownExtract()) {
-			std::reference_wrapper<const StorageIndex> index = storage_index;
-			while (index.get().HasChildren() && column_schema.get().type.id() == LogicalTypeId::STRUCT) {
-				if (column_schema.get().children.empty()) {
-					// INT96 can be exposed as a struct without physical child columns.
-					return false;
-				}
-				index = index.get().GetChildIndex(0);
-				column_schema = column_schema.get().children[index.get().GetPrimaryIndex()];
-			}
+		const auto [leaf_schema, index] = ResolveExtract(storage_index);
+		if (storage_index.IsPushdownExtract() && index.HasChildren()) {
+			// INT96 can be exposed as a struct without physical child columns.
+			return false;
 		}
 		// row_group.columns is indexed by leaf column, so only leaf columns map to a column chunk
-		auto &leaf_schema = column_schema.get();
 		if (leaf_schema.schema_type != ParquetColumnSchemaType::COLUMN || !leaf_schema.children.empty()) {
 			return false;
 		}
@@ -1895,11 +1908,6 @@ struct ParquetPartitionRowGroup : public PartitionRowGroup {
 			}
 			return stats.is_min_value_exact && stats.is_max_value_exact;
 		}
-		return false;
-	}
-
-	bool HasPendingWrites() override {
-		// Parquet row groups are read directly from a file, so there is no notion of pending/uncheckpointed writes.
 		return false;
 	}
 };

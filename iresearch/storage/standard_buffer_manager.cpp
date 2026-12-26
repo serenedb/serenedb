@@ -6,8 +6,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/random_engine.hpp"
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/main/database.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/main/query_profiler.hpp"
 #include "iresearch/storage/block_copy_store.hpp"
 #include "iresearch/storage/buffer/buffer_pool.hpp"
@@ -25,7 +24,6 @@
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
-
 namespace {
 
 struct BlockFileSizes {
@@ -60,18 +58,16 @@ static void WriteGarbageIntoBuffer(BlockHandle &block) {
 std::unique_ptr<FileBuffer> StandardBufferManager::ConstructManagedBuffer(idx_t size, idx_t block_header_size,
                                                                      std::unique_ptr<FileBuffer> &&source,
                                                                      FileBufferType type) {
-	std::unique_ptr<FileBuffer> result;
 	SDB_ASSERT(type != FileBufferType::BLOCK);
+	std::unique_ptr<FileBuffer> result;
 	if (source && source->OwnsInternalBuffer()) {
 		auto tmp = std::move(source);
 		D_ASSERT(tmp->AllocSize() == BufferManager::GetAllocSize(size + block_header_size));
 		result = std::make_unique<FileBuffer>(*tmp, type, block_header_size);
 	} else {
-		// non re-usable buffer (or mmap-backed, which we cannot rewrite): allocate a new buffer
 		result = std::make_unique<FileBuffer>(BlockAllocator::Get(), type, size, block_header_size);
 	}
 	ABSL_ANNOTATE_MEMORY_IS_UNINITIALIZED(result->InternalBuffer(), result->AllocSize());
-	result->Initialize(DBConfig::GetConfig(db).options.debug_initialize);
 	return result;
 }
 
@@ -84,20 +80,19 @@ void StandardBufferManager::SetTemporaryDirectory(const std::string &new_dir) {
 	no_copies.store(false, std::memory_order_relaxed);
 }
 
-StandardBufferManager::StandardBufferManager(DatabaseInstance &db, std::string tmp)
-    : BufferManager(), db(db), buffer_pool(db.GetBufferPool()), temporary_id(MAXIMUM_BLOCK),
+StandardBufferManager::StandardBufferManager(std::string tmp)
+    : BufferManager(), buffer_pool(BufferPool::Get()), temporary_id(MAXIMUM_BLOCK),
       run_copy_names(RandomEngine().NextRandomInteger64() & ~BlockCopyName::OF_RUN) {
 	temp_block_manager =
 	    std::make_unique<InMemoryBlockManager>(*this, DEFAULT_BLOCK_ALLOC_SIZE, DEFAULT_BLOCK_HEADER_STORAGE_SIZE);
 	temporary_directory.path = std::move(tmp);
-	const auto swap_limit = DBConfig::GetConfig(db).options.maximum_swap_space;
+	const auto swap_limit = irs::Runtime::Get().Config().options.maximum_swap_space;
 	if (swap_limit != DConstants::INVALID_INDEX) {
 		temporary_directory.maximum_swap_space = swap_limit;
 	}
 }
 
-StandardBufferManager::~StandardBufferManager() {
-}
+StandardBufferManager::~StandardBufferManager() = default;
 
 idx_t StandardBufferManager::GetUsedMemory() const {
 	return buffer_pool.GetUsedMemory();
@@ -130,7 +125,7 @@ BufferPoolReservation StandardBufferManager::EvictBlocksOrThrow(QueryContext con
                                                                 MemoryTag tag, idx_t memory_delta,
                                                                 std::unique_ptr<FileBuffer> *buffer,
                                                                 const char *error_message) {
-	auto reservation = buffer_pool.EvictBlocks(db, context, budget, tag, memory_delta, buffer);
+	auto reservation = buffer_pool.EvictBlocks(context, budget, tag, memory_delta, buffer);
 	if (!reservation) {
 		throw OutOfMemoryException(error_message, StringUtil::BytesToHumanReadableString(memory_delta),
 		                           absl::StrCat(" (", reservation.error().full->Usage(), ")", InMemoryWarning()));
@@ -200,17 +195,12 @@ std::shared_ptr<BlockHandle> StandardBufferManager::RegisterUnloadedMemory(idx_t
 	return result;
 }
 
-bool StandardBufferManager::TemporaryDirectoryReachable() {
-	const auto path = GetTemporaryDirectory();
-	return !path.empty() && !FileSystem::GetFileSystem(db).IsDisabledForPath(path);
-}
-
 bool StandardBufferManager::CopiesAllowed() {
-	return Settings::Get<ExternalFileCacheSpillSetting>(db) && TemporaryDirectoryReachable();
+	return Settings::Get<ExternalFileCacheSpillSetting>(irs::Runtime::Get().Config()) && HasTemporaryDirectory();
 }
 
 idx_t StandardBufferManager::CopyLimit() {
-	const auto limit = DBConfig::GetConfig(db).options.external_file_cache_spill_size;
+	const auto limit = irs::Runtime::Get().Config().options.external_file_cache_spill_size;
 	return limit != DConstants::INVALID_INDEX ? limit
 	                                          : temporary_directory.handle->GetTempFile().GetMaxSwapSpace().GetIndex();
 }
@@ -225,7 +215,7 @@ optional_ptr<BlockCopyStore> StandardBufferManager::FindCopies() {
 	if (no_copies.load(std::memory_order_relaxed)) {
 		return nullptr;
 	}
-	auto &fs = FileSystem::GetFileSystem(db);
+	auto &fs = irs::Runtime::Get().Files();
 	if (!fs.DirectoryExists(fs.JoinPath(GetTemporaryDirectory(), BlockCopyStore::DIRECTORY))) {
 		no_copies.store(true, std::memory_order_relaxed);
 		return nullptr;
@@ -276,7 +266,7 @@ void StandardBufferManager::BatchRead(QueryContext context, PrefetchRun &run) {
 	// prefetching is best effort, on memory pressure the run is left for the scan to pin its blocks on demand
 	std::unique_ptr<FileBuffer> staging_reuse;
 	auto staging_result =
-	    buffer_pool.EvictBlocks(db, context, buffer_pool.Root(), MemoryTag::BASE_TABLE, GetAllocSize(total_block_size),
+	    buffer_pool.EvictBlocks(context, buffer_pool.Root(), MemoryTag::BASE_TABLE, GetAllocSize(total_block_size),
 	                            &staging_reuse);
 	if (!staging_result) {
 		return;
@@ -299,7 +289,7 @@ void StandardBufferManager::BatchRead(QueryContext context, PrefetchRun &run) {
 		idx_t required_memory = block_memory.GetMemoryUsage();
 		std::unique_ptr<FileBuffer> reusable_buffer;
 		auto block_result =
-		    buffer_pool.EvictBlocks(db, context, block_memory.GetBudget(), block_memory.GetMemoryTag(), required_memory,
+		    buffer_pool.EvictBlocks(context, block_memory.GetBudget(), block_memory.GetMemoryTag(), required_memory,
 		                            &reusable_buffer);
 		if (!block_result) {
 			// the remaining blocks do not fit next to what the pool holds, the scan pins them on demand
@@ -358,7 +348,7 @@ StandardBufferManager::RegisterPrefetch(std::vector<std::shared_ptr<BlockHandle>
 void StandardBufferManager::ExecutePrefetch(QueryContext context, std::vector<PrefetchRun> &plan) {
 	for (auto &run : plan) {
 		if (run.handles.size() == 1 &&
-		    Settings::Get<StorageBlockPrefetchSetting>(db) != StorageBlockPrefetch::DEBUG_FORCE_ALWAYS) {
+		    Settings::Get<StorageBlockPrefetchSetting>(irs::Runtime::Get().Config()) != StorageBlockPrefetch::DEBUG_FORCE_ALWAYS) {
 			// skip runs of a single block unless debug_force_always is set, a single read cannot be batched
 			continue;
 		}
@@ -541,12 +531,9 @@ void StandardBufferManager::Discard(BlockMemory &memory) {
 	auto lock = memory.GetLock();
 	if (memory.HasTemporaryFile()) {
 		auto &name = memory.GetCopyName();
-		if (name.IsSet() && TemporaryDirectoryReachable()) {
+		if (name.IsSet()) {
 			// the bytes are no longer those of the file: no later block reads the copy
 			temporary_directory.handle->GetCopies().Remove(name);
-		} else if (name.IsSet()) {
-			// the configuration keeps the database out of the temporary directory, whose copies go least recently used
-			temporary_directory.handle->GetCopies().Release(name);
 		} else {
 			DeleteTemporaryFile(memory);
 		}
@@ -590,7 +577,7 @@ std::vector<MemoryInformation> StandardBufferManager::GetMemoryUsageInfo() const
 }
 
 std::string StandardBufferManager::GetTemporaryPath(block_id_t id) {
-	auto &fs = FileSystem::GetFileSystem(db);
+	auto &fs = irs::Runtime::Get().Files();
 	return fs.JoinPath(temporary_directory.path,
 	                   absl::StrCat(temporary_directory.handle->GetFilePrefix(), "block-", id, ".block"));
 }
@@ -600,12 +587,11 @@ void StandardBufferManager::RequireTemporaryDirectory() {
 	if (temporary_directory.path.empty()) {
 		throw InvalidInputException(
 		    "Out-of-memory: cannot write buffer because no temporary directory is specified!\nTo enable "
-		    "temporary buffer eviction set a temporary directory using PRAGMA temp_directory='/path/to/tmp.tmp'");
+		    "temporary buffer eviction set a temporary directory using SET temp_directory='/path/to/tmp.tmp'");
 	}
 	if (!temporary_directory.handle) {
 		// temp directory has not been created yet: initialize it
-		temporary_directory.handle = std::make_unique<TemporaryDirectoryHandle>(
-		    db, temporary_directory.path, temporary_directory.size_on_disk, temporary_directory.maximum_swap_space);
+		temporary_directory.handle = std::make_unique<TemporaryDirectoryHandle>(temporary_directory.path, temporary_directory.size_on_disk, temporary_directory.maximum_swap_space);
 		temporary_directory.handle->GetCopies().Load(CopyLimit());
 	}
 }
@@ -637,7 +623,7 @@ void StandardBufferManager::WriteTemporaryBuffer(QueryContext context, MemoryTag
 	BlockFileSizes sizes {buffer.Size(), block_header_size, stored_size};
 	const idx_t file_size = sizeof(sizes) + stored_size;
 
-	auto &fs = FileSystem::GetFileSystem(db);
+	auto &fs = irs::Runtime::Get().Files();
 	auto handle = fs.OpenFile(path, FileFlags::FILE_FLAGS_WRITE | FileFlags::FILE_FLAGS_FILE_CREATE |
 	                                    FileFlags::FILE_FLAGS_DISABLE_LOGGING);
 	bool size_on_disk_increased = false;
@@ -702,11 +688,6 @@ std::unique_ptr<FileBuffer> StandardBufferManager::ReadTemporaryBuffer(QueryCont
 	auto &memory = block.GetMemory();
 	if (memory.GetCopyName().IsSet()) {
 		auto &copies = temporary_directory.handle->GetCopies();
-		if (!TemporaryDirectoryReachable()) {
-			// the configuration keeps the database out of the temporary directory: the block reads its bytes again
-			copies.Release(memory.GetCopyName());
-			return nullptr;
-		}
 		auto buffer = copies.Read(context, memory.GetCopyName(), memory.GetBufferType(), memory.GetMemoryUsage(),
 		                          std::move(reusable_buffer));
 		if (buffer) {
@@ -731,7 +712,7 @@ std::unique_ptr<FileBuffer> StandardBufferManager::ReadTemporaryBuffer(QueryCont
 	// This block contains data of variable size so we need to open it and read it to get its size.
 	BlockFileSizes sizes;
 	auto path = GetTemporaryPath(id);
-	auto &fs = FileSystem::GetFileSystem(db);
+	auto &fs = irs::Runtime::Get().Files();
 	auto handle = fs.OpenFile(path, FileFlags::FILE_FLAGS_READ | FileFlags::FILE_FLAGS_DISABLE_LOGGING);
 	handle->Read(context, &sizes, sizeof(sizes), 0);
 	const auto [block_size, block_header_size, stored_size] = sizes;
@@ -800,7 +781,7 @@ void StandardBufferManager::DeleteTemporaryFile(BlockMemory &memory) {
 	}
 
 	// The file is not in the shared pool of files.
-	auto &fs = FileSystem::GetFileSystem(db);
+	auto &fs = irs::Runtime::Get().Files();
 	auto path = GetTemporaryPath(id);
 	auto metadata = fs.GetStatsIfExists(path);
 	if (metadata) {
@@ -831,7 +812,7 @@ std::vector<TemporaryFileInformation> StandardBufferManager::GetTemporaryFiles()
 			result = temporary_directory.handle->GetTempFile().GetTemporaryFiles();
 		}
 	}
-	auto &fs = FileSystem::GetFileSystem(db);
+	auto &fs = irs::Runtime::Get().Files();
 	fs.ListFiles(directory, [&](const std::string &name, bool is_dir) {
 		if (is_dir) {
 			return;
@@ -862,15 +843,11 @@ const char *StandardBufferManager::InMemoryWarning() {
 	return "\nDatabase is launched in in-memory mode and no temporary directory is specified."
 	       "\nUnused blocks cannot be offloaded to disk."
 	       "\n\nLaunch the database with a persistent storage back-end"
-	       "\nOr set SET temp_directory='/path/to/tmp.tmp'";
+	       "\nOr run SET temp_directory='/path/to/tmp.tmp'";
 }
 
 Allocator &BufferAllocator::Get(ClientContext &context) {
 	return BufferManager::GetBufferManager(context).GetBufferAllocator();
-}
-
-Allocator &BufferAllocator::Get(DatabaseInstance &db) {
-	return db.GetBufferManager().GetBufferAllocator();
 }
 
 Allocator &StandardBufferManager::GetBufferAllocator() {

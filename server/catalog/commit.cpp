@@ -211,6 +211,7 @@ class Transaction::Commitment final {
   VersionPtr _installed_temporary;
   const CatalogVersion* _encoded = nullptr;
   std::vector<const Object*> _objects;
+  std::vector<ObjectChange> _changes;
   std::vector<Oid> _drops;
   std::optional<RecordWriter> _writer;
 };
@@ -294,21 +295,28 @@ void Transaction::Commitment::Encode() {
     last.try_emplace(oid, committing->Find(oid).get());
   }
   std::vector<const Object*> objects;
+  std::vector<ObjectChange> changes;
   std::vector<Oid> drops;
-  for (const auto& [oid, object] : last) {
-    if (object) {
-      objects.push_back(object);
-    } else if (_installed->Find(oid)) {
+  for (const auto& [oid, after] : last) {
+    const auto* before = _installed->Find(oid).get();
+    if (before && after) {
+      changes.emplace_back(before, after);
+    } else if (after) {
+      objects.push_back(after);
+    } else if (before) {
       drops.push_back(oid);
     }
   }
-  if (_writer && objects == _objects && drops == _drops) {
+  if (_writer && objects == _objects && changes == _changes &&
+      drops == _drops) {
     return;
   }
   _objects = std::move(objects);
+  _changes = std::move(changes);
   _drops = std::move(drops);
   _writer.emplace();
   _writer->Objects(_objects, _drops);
+  _writer->Changes(_changes);
   _writer->Oids(Transactions::Get().PeekOid());
 }
 

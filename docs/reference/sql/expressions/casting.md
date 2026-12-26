@@ -163,7 +163,7 @@ This table shows which types have a cast between them. Each row is the type of a
 | `FLOAT` | `DOUBLE` | `BOOLEAN`, `TINYINT`, `SMALLINT`, `INTEGER`, `BIGINT`, `HUGEINT`, `UTINYINT`, `USMALLINT`, `UINTEGER`, `UBIGINT`, `DECIMAL`, `TEXT`, `BIT` |
 | `DOUBLE` | - | `BOOLEAN`, `TINYINT`, `SMALLINT`, `INTEGER`, `BIGINT`, `HUGEINT`, `UTINYINT`, `USMALLINT`, `UINTEGER`, `UBIGINT`, `DECIMAL`, `FLOAT`, `TEXT`, `BIT` |
 | `DATE` | `TIMESTAMP`, `TIMESTAMPTZ` | `TEXT` |
-| `TIME` | - | `INTERVAL`, `TEXT` |
+| `TIME` | `INTERVAL`, `TIMETZ` | `TEXT` |
 | `TIMESTAMP` | `TIMESTAMPTZ` | `DATE`, `TIME`, `TEXT` |
 | `TIMESTAMPTZ` | - | `DATE`, `TIME`, `TIMESTAMP`, `TEXT` |
 | `INTERVAL` | - | `TIME`, `TEXT` |
@@ -349,6 +349,7 @@ A function or an operator casts an argument of another type when this table has 
 | `DOUBLE` | `BIGNUM` |
 | `BIGNUM` | `DOUBLE` |
 | `DATE` | Every timestamp type |
+| `TIME` | `INTERVAL` and `TIMETZ` |
 | `TIMESTAMP_S`, `TIMESTAMP_MS` and `TIMESTAMP` | `TIMESTAMPTZ`, `TIMESTAMPTZ_NS` and the timestamp types of a finer precision |
 | `TIMESTAMP_NS` | `TIMESTAMP` |
 | `TIMESTAMPTZ_NS` | `TIMESTAMPTZ` |
@@ -400,6 +401,7 @@ The common type holds every value:
 - an integer and a `DECIMAL` give a `DECIMAL`
 - a signed and an unsigned integer give a signed type that holds both, such as `BIGINT` for `INTEGER` and `UINTEGER`
 - a `DATE` and a `TIMESTAMP` give a `TIMESTAMP`
+- a `TIME` and an `INTERVAL` give an `INTERVAL`
 - a `BOOLEAN` and an integer give the integer type, with `true` as `1` and `false` as `0`
 
 <SqlLogicTest id="reference/sql/expressions/casting/combine" />

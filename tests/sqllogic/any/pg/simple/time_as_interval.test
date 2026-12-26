@@ -1,0 +1,118 @@
+# a time counts as the interval since midnight, or as a time with time zone, where one of them is needed
+statement ok
+CREATE TABLE tai (id INT, t TIME, u TIME);
+
+
+statement ok
+INSERT INTO tai VALUES (1, '01:00', '03:00'), (2, '02:30', '00:15:00.000001'), (3, NULL, '12:00'), (4, '23:59:59.999999', '24:00');
+
+
+query
+SELECT sum(t) AS total, pg_typeof(sum(t)) AS total_type, avg(t) AS average, pg_typeof(avg(t)) AS average_type FROM tai;
+----
+total	total_type	average	average_type
+27:29:59.999999	interval	09:10:00	interval
+
+
+query
+SELECT id, sum(t) OVER (ORDER BY id) AS so_far, avg(t) OVER (ORDER BY id ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS of_two FROM tai ORDER BY id;
+----
+id	so_far	of_two
+1	01:00:00	01:00:00
+2	03:30:00	01:45:00
+3	03:30:00	02:30:00
+4	27:29:59.999999	23:59:59.999999
+
+
+query
+SELECT id % 2 AS k, sum(DISTINCT t) AS total, avg(t) FILTER (WHERE id < 4) AS average, sum(u) FILTER (WHERE id > 9) AS nothing FROM tai GROUP BY id % 2 ORDER BY k;
+----
+k	total	average	nothing
+0	26:29:59.999999	02:30:00	NULL
+1	01:00:00	01:00:00	NULL
+
+
+query
+SELECT avg(t) AS average FROM (VALUES (time '00:00:00.000001'), (time '00:00:00.000002')) AS v(t) UNION ALL SELECT avg(t) FROM (VALUES (time '00:00:00.000002'), (time '00:00:00.000003')) AS v(t);
+----
+average
+00:00:00.000002
+00:00:00.000002
+
+
+query
+SELECT sum(t) = interval '1000000 hours' AS total, avg(t) AS average FROM (SELECT time '10:00' AS t FROM generate_series(1, 100000)) AS d;
+----
+total	average
+t	10:00:00
+
+
+query
+SELECT id, t - u AS apart, pg_typeof(t - u) AS type, t * 2 AS twice, u / 2 AS half, - t AS back FROM tai ORDER BY id;
+----
+id	apart	type	twice	half	back
+1	-02:00:00	interval	02:00:00	01:30:00	-01:00:00
+2	02:14:59.999999	interval	05:00:00	00:07:30	-02:30:00
+3	NULL	interval	NULL	06:00:00	NULL
+4	-00:00:00.000001	interval	47:59:59.999998	12:00:00	-23:59:59.999999
+
+
+query
+SELECT id, timestamp '2024-02-29 12:00' + t AS later, t + timestamp '2024-02-29 12:00' AS also_later, timestamp '2024-02-29 12:00' - t AS earlier, date '2024-02-29' - t AS before_day FROM tai ORDER BY id;
+----
+id	later	also_later	earlier	before_day
+1	2024-02-29 13:00:00	2024-02-29 13:00:00	2024-02-29 11:00:00	2024-02-28 23:00:00
+2	2024-02-29 14:30:00	2024-02-29 14:30:00	2024-02-29 09:30:00	2024-02-28 21:30:00
+3	NULL	NULL	NULL	NULL
+4	2024-03-01 11:59:59.999999	2024-03-01 11:59:59.999999	2024-02-28 12:00:00.000001	2024-02-28 00:00:00.000001
+
+
+query
+SELECT id, t < interval '2 hours' AS less, t BETWEEN interval '1 hour' AND interval '1 day' AS within, t = interval '1 hour' AS same, interval '1 hour' <> t AS other, t IN (interval '1 hour', interval '150 minutes') AS one_of FROM tai ORDER BY id;
+----
+id	less	within	same	other	one_of
+1	t	t	t	f	t
+2	f	t	f	t	t
+3	NULL	NULL	NULL	NULL	NULL
+4	f	t	f	t	f
+
+
+query
+SELECT id, date_trunc('hour', t) AS hour, justify_hours(t) AS hours, interval '1 day' - t AS rest FROM tai ORDER BY id;
+----
+id	hour	hours	rest
+1	01:00:00	01:00:00	1 day -01:00:00
+2	02:00:00	02:30:00	1 day -02:30:00
+3	NULL	NULL	NULL
+4	23:00:00	23:59:59.999999	1 day -23:59:59.999999
+
+
+query
+SELECT a.id, b.id AS earlier FROM tai AS a JOIN tai AS b ON a.t - b.t > time '01:00' ORDER BY a.id, b.id;
+----
+id	earlier
+2	1
+4	1
+4	2
+
+
+statement ok
+SET TimeZone = 'Asia/Tokyo';
+
+
+query
+SELECT id, t < timetz '02:00+09' AS less, t = timetz '01:00+09' AS same, t > timetz '01:00+00' AS greater, timetz '03:00+00' - time '01:00' AS earlier FROM tai ORDER BY id;
+----
+id	less	same	greater	earlier
+1	t	t	f	02:00:00+00
+2	f	f	f	02:00:00+00
+3	NULL	NULL	NULL	02:00:00+00
+4	f	f	t	02:00:00+00
+
+
+statement ok
+RESET TimeZone;
+
+
+statement ok
+DROP TABLE tai;

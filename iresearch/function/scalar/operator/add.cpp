@@ -4,6 +4,7 @@
 #include "iresearch/common/types/interval.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/types/hugeint.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -24,17 +25,20 @@ double AddOperator::Operation(double left, double right) {
 
 template <>
 interval_t AddOperator::Operation(interval_t left, interval_t right) {
-	left.months = AddOperatorOverflowCheck::Operation<int32_t, int32_t, int32_t>(left.months, right.months);
-	left.days = AddOperatorOverflowCheck::Operation<int32_t, int32_t, int32_t>(left.days, right.days);
-	left.micros = AddOperatorOverflowCheck::Operation<int64_t, int64_t, int64_t>(left.micros, right.micros);
-	return left;
+	interval_t result;
+	if (!TryAddOperator::Operation(left.months, right.months, result.months) ||
+	    !TryAddOperator::Operation(left.days, right.days, result.days) ||
+	    !TryAddOperator::Operation(left.micros, right.micros, result.micros)) {
+		Interval::ThrowOutOfRange();
+	}
+	return result;
 }
 
 template <>
 date_t AddOperator::Operation(date_t left, int32_t right) {
 	date_t result;
 	if (!TryAddOperator::Operation(left, right, result)) {
-		throw OutOfRangeException("Date out of range");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("date out of range"));
 	}
 	return result;
 }
@@ -53,7 +57,7 @@ timestamp_t AddOperator::Operation(date_t left, dtime_t right) {
 	}
 	timestamp_t result;
 	if (!Timestamp::TryFromDatetime(left, right, result)) {
-		throw OutOfRangeException("Timestamp out of range");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("date out of range for timestamp"));
 	}
 	return result;
 }
@@ -67,7 +71,7 @@ timestamp_t AddOperator::Operation(date_t left, dtime_tz_t right) {
 	}
 	timestamp_t result;
 	if (!Timestamp::TryFromDatetime(left, right, result)) {
-		throw OutOfRangeException("Timestamp with time zone out of range");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("timestamp out of range"));
 	}
 	return result;
 }

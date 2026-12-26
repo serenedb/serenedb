@@ -201,7 +201,7 @@ struct IntervalAverageOperation : public BaseSumOperation<AverageSetOperation, I
 			finalize_data.ReturnNull();
 		} else {
 			if (!TryDivideInterval(state.value, static_cast<double>(state.count), target)) {
-				throw OutOfRangeException("interval out of range");
+				Interval::ThrowOutOfRange();
 			}
 		}
 	}

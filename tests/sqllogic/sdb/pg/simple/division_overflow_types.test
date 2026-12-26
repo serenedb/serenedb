@@ -77,14 +77,14 @@ statement error
 SELECT t - iv
 FROM (VALUES (TIME '12:00:00', INTERVAL '-9223372036854775807 microseconds' - INTERVAL '1 microsecond')) v(t, iv);
 ----
-db error: ERROR: Interval micros value out of range
+db error: ERROR: interval out of range
 
 
 statement error
 SELECT t - iv
 FROM (VALUES (TIMETZ '12:00:00+00', INTERVAL '-9223372036854775807 microseconds' - INTERVAL '1 microsecond')) v(t, iv);
 ----
-db error: ERROR: Interval micros value out of range
+db error: ERROR: interval out of range
 
 
 query

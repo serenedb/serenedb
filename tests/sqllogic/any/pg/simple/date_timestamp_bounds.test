@@ -40,11 +40,11 @@ statement error (date out of range for timestamp|can't be cast to the destinatio
 SELECT max(d::TIMESTAMP) FROM date_timestamp_bounds;
 
 
-statement error (date out of range for timestamp|Timestamp out of range)
+statement error (22008)
 SELECT DATE '294300-01-01' + TIME '01:00:00';
 
 
-statement error (date out of range for timestamp|Timestamp out of range)
+statement error (22008)
 SELECT max(d + TIME '01:00:00') FROM date_timestamp_bounds;
 
 

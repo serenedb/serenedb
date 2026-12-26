@@ -91,11 +91,10 @@ struct ToQuartersOperator {
 struct ToMonthsOperator {
 	template <class TA, class TR>
 	static inline TR Operation(TA input) {
-		interval_t result;
-		result.months = Cast::Operation<TA, int32_t>(input);
-		;
-		result.days = 0;
-		result.micros = 0;
+		interval_t result {};
+		if (!TryCast::Operation(input, result.months)) {
+			Interval::ThrowOutOfRange();
+		}
 		return result;
 	}
 };
@@ -117,10 +116,10 @@ struct ToWeeksOperator {
 struct ToDaysOperator {
 	template <class TA, class TR>
 	static inline TR Operation(TA input) {
-		interval_t result;
-		result.months = 0;
-		result.days = Cast::Operation<TA, int32_t>(input);
-		result.micros = 0;
+		interval_t result {};
+		if (!TryCast::Operation(input, result.days)) {
+			Interval::ThrowOutOfRange();
+		}
 		return result;
 	}
 };

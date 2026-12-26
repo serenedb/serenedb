@@ -169,7 +169,7 @@ bool ICUDateFunc::TryGetTime(Calendar *calendar, uint64_t micros, timestamp_tz_t
 timestamp_tz_t ICUDateFunc::GetTime(Calendar *calendar, uint64_t micros) {
 	timestamp_tz_t result;
 	if (!TryGetTime(calendar, micros, result)) {
-		throw ConversionException("ICU date overflows timestamp range");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("ICU date overflows timestamp range"));
 	}
 	return result;
 }

@@ -11,6 +11,7 @@
 #include "iresearch/common/operator/numeric_cast.hpp"
 #include "iresearch/common/operator/subtract.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
@@ -690,24 +691,14 @@ interval_t Interval::GetAge(timestamp_t timestamp_1, timestamp_t timestamp_2) {
 	throw InvalidInputException("a duration is out of range");
 }
 
-[[noreturn, gnu::noinline]] void Interval::ThrowInvertRange(interval_t interval) {
-	if (interval.days == std::numeric_limits<int32_t>::min()) {
-		throw OutOfRangeException("Interval days value out of range");
-	}
-	if (interval.micros == std::numeric_limits<int64_t>::min()) {
-		throw OutOfRangeException("Interval micros value out of range");
-	}
-	throw OutOfRangeException("Interval months value out of range");
+[[noreturn, gnu::noinline]] void Interval::ThrowOutOfRange() {
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("interval out of range"));
 }
 
-date_t Interval::Add(date_t left, interval_t right) {
-	if (!left.IsFinite()) {
-		return left;
-	}
-	date_t result;
+static bool TryAddDays(date_t &date, interval_t right) {
 	if (right.months != 0) {
 		int32_t year, month, day;
-		Date::Convert(left, year, month, day);
+		Date::Convert(date, year, month, day);
 		int32_t year_diff = right.months / Interval::MONTHS_PER_YEAR;
 		year += year_diff;
 		month += right.months - year_diff * Interval::MONTHS_PER_YEAR;
@@ -719,24 +710,13 @@ date_t Interval::Add(date_t left, interval_t right) {
 			month += Interval::MONTHS_PER_YEAR;
 		}
 		day = std::min<int32_t>(day, Date::MonthDays(year, month));
-		result = Date::FromDate(year, month, day);
-	} else {
-		result = left;
-	}
-	if (right.days != 0) {
-		if (!TryAddOperator::Operation(result.days, right.days, result.days)) {
-			throw OutOfRangeException("Date out of range");
+		if (!Date::TryFromDate(year, month, day, date)) {
+			return false;
 		}
 	}
-	if (right.micros != 0) {
-		if (!TryAddOperator::Operation(result.days, int32_t(right.micros / Interval::MICROS_PER_DAY), result.days)) {
-			throw OutOfRangeException("Date out of range");
-		}
-	}
-	if (!result.IsFinite()) {
-		throw OutOfRangeException("Date out of range");
-	}
-	return result;
+	return TryAddOperator::Operation(date.days, right.days, date.days) &&
+	       TryAddOperator::Operation(date.days, int32_t(right.micros / Interval::MICROS_PER_DAY), date.days) &&
+	       date.IsFinite();
 }
 
 dtime_t Interval::Add(dtime_t left, interval_t right, date_t &date) {
@@ -760,9 +740,13 @@ timestamp_t Interval::AddCalendar(timestamp_t left, interval_t right) {
 	date_t date;
 	dtime_t time;
 	Timestamp::Convert(left, date, time);
-	auto new_date = Interval::Add(date, right);
-	auto new_time = Interval::Add(time, right, new_date);
-	return Timestamp::FromDatetime(new_date, new_time);
+	const bool added = TryAddDays(date, right);
+	time = Interval::Add(time, right, date);
+	timestamp_t result;
+	if (!added || !Timestamp::TryFromDatetime(date, time, result)) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("timestamp out of range"));
+	}
+	return result;
 }
 
 } // namespace duckdb

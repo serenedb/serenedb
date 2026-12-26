@@ -224,5 +224,19 @@ statement error (42712)
 WITH x AS (SELECT 1), x AS (SELECT 2) SELECT * FROM x;
 
 
+# Dates, times and intervals out of range.
+foreach expression interval'2147483647days'+interval'1day' interval'-2147483648days'-interval'1day' interval'2147483647months'+interval'1month' interval'2562047788hours'+interval'1hour' -interval'-2147483648days' -interval'-2147483648months' interval'1month'*1e10 interval'1day'/1e-10 make_interval(years=>178956971) make_interval(weeks=>2147483647) timestamp'2020-01-01'+interval'2147483647days' timestamp'2020-01-01'-interval'2147483647months' date'2020-01-01'+interval'2147483647days' date'2020-01-01'-interval'2147483647months' timestamptz'2020-01-01'+interval'9999999years' timestamptz'2020-01-01'+interval'2147483647days' date'5874897-12-31'+1 date'2020-01-01'+2147483647
+
+statement error (22008)
+SELECT ${expression};
+
+
+endloop
+
+
+statement error (22008)
+SELECT avg(i) FROM (VALUES (interval '2147483647 days'), (interval '1 day')) AS v(i);
+
+
 statement ok
 DROP TABLE eco_t;

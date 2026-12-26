@@ -4,7 +4,6 @@
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/types/hugeint.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
 
 #include <limits>
@@ -27,14 +26,6 @@ double MultiplyOperator::Operation(double left, double right) {
 	return result;
 }
 
-namespace {
-
-[[noreturn]] IRS_NO_INLINE void ThrowIntervalOutOfRange() {
-	THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("interval out of range"));
-}
-
-} // namespace
-
 template <>
 interval_t MultiplyOperator::Operation(interval_t left, int64_t right) {
 	int64_t months;
@@ -44,7 +35,7 @@ interval_t MultiplyOperator::Operation(interval_t left, int64_t right) {
 	    !TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(left.days, right, days) ||
 	    !TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(left.micros, right, micros) ||
 	    !std::in_range<int32_t>(months) || !std::in_range<int32_t>(days)) {
-		ThrowIntervalOutOfRange();
+		Interval::ThrowOutOfRange();
 	}
 	return {static_cast<int32_t>(months), static_cast<int32_t>(days), micros};
 }
@@ -141,8 +132,7 @@ template <>
 interval_t MultiplyOperator::Operation(interval_t left, double right) {
 	interval_t result;
 	if (!TryMultiplyOperator::Operation(left, right, result)) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-		                ERR_MSG("Overflow in multiplication of INTERVAL."));
+		Interval::ThrowOutOfRange();
 	}
 	return result;
 }

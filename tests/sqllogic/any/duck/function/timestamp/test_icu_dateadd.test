@@ -492,7 +492,12 @@ statement error
 SELECT ts + (INTERVAL 612 microsecond) FROM limits WHERE label = 'tsmax';
 
 
+onlyif duckdb
 statement error Interval micros value out of range
+SELECT TIMESTAMPTZ '2024-01-01 12:00:00+00' - INTERVAL '-4611686018427387904 microseconds -4611686018427387904 microseconds'
+
+skipif duckdb
+statement error interval out of range
 SELECT TIMESTAMPTZ '2024-01-01 12:00:00+00' - INTERVAL '-4611686018427387904 microseconds -4611686018427387904 microseconds'
 
 # DST arithmetic

@@ -27,7 +27,6 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/numeric_stats.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -723,11 +722,7 @@ ScalarFunctionSet OperatorAddFun::GetFunctions() {
 //===--------------------------------------------------------------------===//
 template <>
 interval_t NegateOperator::Operation(interval_t input) {
-	interval_t result;
-	result.months = NegateOperator::Operation<int32_t, int32_t>(input.months);
-	result.days = NegateOperator::Operation<int32_t, int32_t>(input.days);
-	result.micros = NegateOperator::Operation<int64_t, int64_t>(input.micros);
-	return result;
+	return Interval::Invert(input);
 }
 
 struct DecimalNegateBindData : public FunctionData {
@@ -1171,7 +1166,7 @@ template <>
 interval_t DivideOperator::Operation(interval_t left, double right) {
 	interval_t result;
 	if (!TryDivideInterval(left, right, result)) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Overflow in INTERVAL division"));
+		Interval::ThrowOutOfRange();
 	}
 
 	return result;

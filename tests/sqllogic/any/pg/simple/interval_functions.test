@@ -85,15 +85,15 @@ SELECT pg_input_is_valid('P1W2147483647D', 'interval') AS days, pg_input_is_vali
 days	digits	minutes	minute_fraction	hours	hour_fraction	seconds	second_fraction	fits
 f	f	f	f	f	f	f	f	t
 
-statement error (interval out of range|Interval days value out of range)
+statement error (22008)
 SELECT TIMESTAMP '2000-01-01 00:00:00' - INTERVAL '-2147483648 days';
 
 
-statement error (interval out of range|Interval months value out of range)
+statement error (22008)
 SELECT TIMESTAMP '2000-01-01 00:00:00' - INTERVAL '-2147483648 months';
 
 
-statement error (interval out of range|Interval micros value out of range)
+statement error (22008)
 SELECT TIMESTAMP '2000-01-01 00:00:00' - (INTERVAL '-9223372036854775807 microseconds' - INTERVAL '1 microsecond');
 
 

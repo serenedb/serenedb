@@ -4,6 +4,7 @@
 #include "iresearch/common/types/hugeint.hpp"
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/interval.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 #include <limits>
 
@@ -36,12 +37,12 @@ date_t SubtractOperator::Operation(date_t left, int32_t right) {
 	}
 	int32_t days;
 	if (!TrySubtractOperator::Operation(left.days, right, days)) {
-		throw OutOfRangeException("Date out of range");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("date out of range"));
 	}
 
 	date_t result(days);
 	if (!result.IsFinite()) {
-		throw OutOfRangeException("Date out of range");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("date out of range"));
 	}
 	return result;
 }
@@ -49,14 +50,10 @@ date_t SubtractOperator::Operation(date_t left, int32_t right) {
 template <>
 interval_t SubtractOperator::Operation(interval_t left, interval_t right) {
 	interval_t result;
-	if (!TrySubtractOperator::Operation(left.months, right.months, result.months)) {
-		throw OutOfRangeException("Interval months subtraction out of range");
-	}
-	if (!TrySubtractOperator::Operation(left.days, right.days, result.days)) {
-		throw OutOfRangeException("Interval days subtraction out of range");
-	}
-	if (!TrySubtractOperator::Operation(left.micros, right.micros, result.micros)) {
-		throw OutOfRangeException("Interval micros subtraction out of range");
+	if (!TrySubtractOperator::Operation(left.months, right.months, result.months) ||
+	    !TrySubtractOperator::Operation(left.days, right.days, result.days) ||
+	    !TrySubtractOperator::Operation(left.micros, right.micros, result.micros)) {
+		Interval::ThrowOutOfRange();
 	}
 	return result;
 }
@@ -141,14 +138,10 @@ hugeint_t DecimalSubtractOverflowCheck::Operation(hugeint_t left, hugeint_t righ
 //===--------------------------------------------------------------------===//
 // subtract time operator
 //===--------------------------------------------------------------------===//
-[[noreturn, gnu::noinline]] static void ThrowIntervalMicrosRange() {
-	throw OutOfRangeException("Interval micros value out of range");
-}
-
 template <>
 dtime_t SubtractTimeOperator::Operation(dtime_t left, interval_t right) {
 	if (right.micros == std::numeric_limits<int64_t>::min()) {
-		ThrowIntervalMicrosRange();
+		Interval::ThrowOutOfRange();
 	}
 	right.micros = -right.micros;
 	return AddTimeOperator::Operation<dtime_t, interval_t, dtime_t>(left, right);
@@ -157,7 +150,7 @@ dtime_t SubtractTimeOperator::Operation(dtime_t left, interval_t right) {
 template <>
 dtime_tz_t SubtractTimeOperator::Operation(dtime_tz_t left, interval_t right) {
 	if (right.micros == std::numeric_limits<int64_t>::min()) {
-		ThrowIntervalMicrosRange();
+		Interval::ThrowOutOfRange();
 	}
 	right.micros = -right.micros;
 	return AddTimeOperator::Operation<dtime_tz_t, interval_t, dtime_tz_t>(left, right);

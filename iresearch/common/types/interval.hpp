@@ -194,14 +194,12 @@ public:
 		if (__builtin_sub_overflow(0, interval.days, &result.days) ||
 		    __builtin_sub_overflow(0, interval.micros, &result.micros) ||
 		    __builtin_sub_overflow(0, interval.months, &result.months)) {
-			ThrowInvertRange(interval);
+			ThrowOutOfRange();
 		}
 		return result;
 	}
-	[[noreturn, gnu::noinline]] DUCKDB_API static void ThrowInvertRange(interval_t interval);
+	[[noreturn, gnu::noinline]] DUCKDB_API static void ThrowOutOfRange();
 
-	//! Add an interval to a date
-	static date_t Add(date_t left, interval_t right);
 	//! Add an interval to a timestamp
 	static timestamp_t Add(timestamp_t left, interval_t right) {
 		if (!left.IsFinite()) {

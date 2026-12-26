@@ -45,6 +45,8 @@
 namespace duckdb {
 namespace {
 
+namespace pg = irs::pg;
+
 using sdb::catalog::BuiltinTypeDefinition;
 using sdb::catalog::Oid;
 
@@ -319,56 +321,55 @@ struct DefaultType {
 class DefaultTypes final {
  public:
   DefaultTypes() {
-    using namespace irs::pg;
     constexpr auto alias = [](int32_t number) {
-      return kSdbTypeAliases + number;
+      return pg::kSdbTypeAliases + number;
     };
     const NamedType types[] = {
-      {kBool, "bool", LogicalType::BOOLEAN},
-      {kBytea, "bytea", LogicalType::BLOB},
-      {kInt8, "int8", LogicalType::BIGINT},
-      {kInt2, "int2", LogicalType::SMALLINT},
-      {kInt4, "int4", LogicalType::INTEGER},
-      {kText, "text", LogicalType::VARCHAR, AddText},
-      {kFloat4, "float4", LogicalType::FLOAT},
-      {kFloat8, "float8", LogicalType::DOUBLE},
-      {kBpchar, "bpchar", LogicalType::VARCHAR, AddText},
-      {kVarchar, "varchar", LogicalType::VARCHAR, AddText},
-      {kDate, "date", LogicalType::DATE},
-      {kTime, "time", LogicalType::TIME},
-      {kTimestamp, "timestamp", LogicalType::TIMESTAMP, AddTimestamp},
-      {kTimestamptz, "timestamptz", LogicalType::TIMESTAMP_TZ, AddTimestampTz},
-      {kInterval, "interval", LogicalType::INTERVAL, AddInterval},
-      {kTimetz, "timetz", LogicalType::TIME_TZ},
-      {kBit, "bit", LogicalType::BIT, AddWithLength},
-      {kVarbit, "varbit", LogicalType::BIT},
-      {kNumeric, "numeric", DefaultNumericType(), AddDecimal},
-      {kUuid, "uuid", LogicalType::UUID},
-      {kVoid, "void", VOID()},
-      {kVariant, "variant", LogicalType::VARIANT()},
-      {kUnion, "union", LogicalTypeId::UNION, AddUnion},
-      {kGeometry, "geometry", LogicalType::GEOMETRY(), AddGeometry},
-      {kSdbHugeint, "hugeint", LogicalType::HUGEINT},
-      {kSdbUhugeint, "uhugeint", LogicalType::UHUGEINT},
-      {kSdbTinyint, "tinyint", LogicalType::TINYINT},
-      {kSdbUtinyint, "utinyint", LogicalType::UTINYINT},
-      {kSdbUsmallint, "usmallint", LogicalType::USMALLINT},
-      {kSdbUinteger, "uinteger", LogicalType::UINTEGER},
-      {kSdbUbigint, "ubigint", LogicalType::UBIGINT},
-      {kSdbBignum, "bignum", LogicalType::BIGNUM},
-      {kSdbTimestampS, "timestamp_s", LogicalType::TIMESTAMP_S},
-      {kSdbTimestampMs, "timestamp_ms", LogicalType::TIMESTAMP_MS},
-      {kSdbTimestampNs, "timestamp_ns", LogicalType::TIMESTAMP_NS},
-      {kSdbTimestamptzNs, "timestamptz_ns", LogicalType::TIMESTAMP_TZ_NS},
-      {kSdbTimeNs, "time_ns", LogicalType::TIME_NS},
-      {kSdbStruct, "struct", LogicalTypeId::STRUCT, AddStruct},
-      {kSdbTuple, "tuple", LogicalTypeId::TUPLE, AddTuple},
-      {kSdbList, "list", LogicalTypeId::LIST, AddList},
-      {kSdbArray, "array", LogicalTypeId::ARRAY, AddArray},
-      {kSdbMap, "map", LogicalTypeId::MAP, AddMap},
-      {kSdbEnum, "enum", LogicalTypeId::ENUM, AddEnum},
-      {kSdbNull, "null", LogicalType::SQLNULL},
-      {kSdbType, "type", LogicalType::TYPE()},
+      {pg::kBool, "bool", LogicalType::BOOLEAN},
+      {pg::kBytea, "bytea", LogicalType::BLOB},
+      {pg::kInt8, "int8", LogicalType::BIGINT},
+      {pg::kInt2, "int2", LogicalType::SMALLINT},
+      {pg::kInt4, "int4", LogicalType::INTEGER},
+      {pg::kText, "text", LogicalType::VARCHAR, AddText},
+      {pg::kFloat4, "float4", LogicalType::FLOAT},
+      {pg::kFloat8, "float8", LogicalType::DOUBLE},
+      {pg::kBpchar, "bpchar", LogicalType::VARCHAR, AddText},
+      {pg::kVarchar, "varchar", LogicalType::VARCHAR, AddText},
+      {pg::kDate, "date", LogicalType::DATE},
+      {pg::kTime, "time", LogicalType::TIME},
+      {pg::kTimestamp, "timestamp", LogicalType::TIMESTAMP, AddTimestamp},
+      {pg::kTimestamptz, "timestamptz", LogicalType::TIMESTAMP_TZ, AddTimestampTz},
+      {pg::kInterval, "interval", LogicalType::INTERVAL, AddInterval},
+      {pg::kTimetz, "timetz", LogicalType::TIME_TZ},
+      {pg::kBit, "bit", LogicalType::BIT, AddWithLength},
+      {pg::kVarbit, "varbit", LogicalType::BIT},
+      {pg::kNumeric, "numeric", DefaultNumericType(), AddDecimal},
+      {pg::kUuid, "uuid", LogicalType::UUID},
+      {pg::kVoid, "void", pg::VOID()},
+      {pg::kVariant, "variant", LogicalType::VARIANT()},
+      {pg::kUnion, "union", LogicalTypeId::UNION, AddUnion},
+      {pg::kGeometry, "geometry", LogicalType::GEOMETRY(), AddGeometry},
+      {pg::kSdbHugeint, "hugeint", LogicalType::HUGEINT},
+      {pg::kSdbUhugeint, "uhugeint", LogicalType::UHUGEINT},
+      {pg::kSdbTinyint, "tinyint", LogicalType::TINYINT},
+      {pg::kSdbUtinyint, "utinyint", LogicalType::UTINYINT},
+      {pg::kSdbUsmallint, "usmallint", LogicalType::USMALLINT},
+      {pg::kSdbUinteger, "uinteger", LogicalType::UINTEGER},
+      {pg::kSdbUbigint, "ubigint", LogicalType::UBIGINT},
+      {pg::kSdbBignum, "bignum", LogicalType::BIGNUM},
+      {pg::kSdbTimestampS, "timestamp_s", LogicalType::TIMESTAMP_S},
+      {pg::kSdbTimestampMs, "timestamp_ms", LogicalType::TIMESTAMP_MS},
+      {pg::kSdbTimestampNs, "timestamp_ns", LogicalType::TIMESTAMP_NS},
+      {pg::kSdbTimestamptzNs, "timestamptz_ns", LogicalType::TIMESTAMP_TZ_NS},
+      {pg::kSdbTimeNs, "time_ns", LogicalType::TIME_NS},
+      {pg::kSdbStruct, "struct", LogicalTypeId::STRUCT, AddStruct},
+      {pg::kSdbTuple, "tuple", LogicalTypeId::TUPLE, AddTuple},
+      {pg::kSdbList, "list", LogicalTypeId::LIST, AddList},
+      {pg::kSdbArray, "array", LogicalTypeId::ARRAY, AddArray},
+      {pg::kSdbMap, "map", LogicalTypeId::MAP, AddMap},
+      {pg::kSdbEnum, "enum", LogicalTypeId::ENUM, AddEnum},
+      {pg::kSdbNull, "null", LogicalType::SQLNULL},
+      {pg::kSdbType, "type", LogicalType::TYPE()},
       {alias(0), "bigint", LogicalType::BIGINT},
       {alias(1), "boolean", LogicalType::BOOLEAN},
       {alias(2), "binary", LogicalType::BLOB},
@@ -410,13 +411,13 @@ class DefaultTypes final {
       {alias(37), "varint", LogicalType::BIGNUM},
       {alias(39), "NULL", LogicalType::SQLNULL},
     };
-    _types.reserve(std::size(types) + PgTypeMappings().size());
+    _types.reserve(std::size(types) + pg::PgTypeMappings().size());
     for (const auto& type : types) {
       Add(type);
     }
-    for (const auto& mapping : PgTypeMappings()) {
+    for (const auto& mapping : pg::PgTypeMappings()) {
       if (mapping.registered) {
-        Add({mapping.oid, FindBaseType(mapping.oid)->name, mapping.logical()});
+        Add({mapping.oid, pg::FindBaseType(mapping.oid)->name, mapping.logical()});
       }
     }
   }
@@ -435,7 +436,7 @@ class DefaultTypes final {
 
  private:
   void Add(const NamedType& type) {
-    const auto* row = irs::pg::FindBaseType(type.oid);
+    const auto* row = pg::FindBaseType(type.oid);
     auto definition = std::make_shared<BuiltinTypeDefinition>();
     definition->type = type.type;
     definition->array_type = row ? static_cast<Oid>(row->array) : 0;
@@ -451,7 +452,7 @@ class DefaultTypes final {
       DefaultType{
         .oid = static_cast<Oid>(type.oid),
         .schema =
-          static_cast<Oid>(row ? row->nsp : irs::pg::kPgCatalogSchema),
+          static_cast<Oid>(row ? row->nsp : pg::kPgCatalogSchema),
         .definition = std::move(definition),
       });
   }

@@ -459,7 +459,7 @@ std::vector<StoreListing> ListStores(std::vector<std::string> directories) {
     }
   });
   for (const auto& listing : listings) {
-    irs::ReserveSegmentId(*SegmentIds(), listing.top_segment);
+    irs::ReserveSegmentId(SegmentIds(), listing.top_segment);
   }
   return listings;
 }

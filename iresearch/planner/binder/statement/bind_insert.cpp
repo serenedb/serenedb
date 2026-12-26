@@ -842,7 +842,7 @@ std::unique_ptr<MergeQueryNode> Binder::MergeOf(
       update->exclude_columns.insert(target.names.bound[column]);
     }
   }
-  const bool is_written = conflict.set_info != nullptr;
+  const bool is_written = !!conflict.set_info;
   if (!is_written && (per_row || !by_name)) {
     conflict.set_info =
       ReplaceAll(target, WrittenColumns(node, target, columns), in_keys);

@@ -248,11 +248,11 @@ const TypeExpression* FindMissingType(const sdb::catalog::Lookup& lookup,
     }
     ParsedExpressionIterator::EnumerateChildren(part, self);
   };
-  TypeVisitor::Contains(type, [&](const LogicalType& part) {
+  TypeVisitor::Contains(type, [&](const LogicalType& part) -> bool {
     if (part.id() == LogicalTypeId::UNBOUND) {
       visit(*UnboundType::GetTypeExpression(part));
     }
-    return missing != nullptr;
+    return missing;
   });
   return missing;
 }

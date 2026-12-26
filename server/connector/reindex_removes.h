@@ -20,10 +20,10 @@
 
 #pragma once
 
+#include <compare>
 #include <cstdint>
 #include <iresearch/index/doc_removal.hpp>
 #include <memory>
-#include <utility>
 #include <vector>
 
 #include "connector/file_manifest.h"
@@ -31,9 +31,16 @@
 
 namespace sdb::connector {
 
+struct FileRow {
+  auto operator<=>(const FileRow&) const = default;
+
+  uint64_t file = 0;
+  int64_t row = 0;
+};
+
 irs::DocRemovalBuilder ResolveRemoves(
   const search::StoreVersion& snapshot, std::vector<uint64_t> deleted_files,
   std::vector<IcebergObserve::DeleteMask> masks,
-  std::vector<std::pair<uint64_t, int64_t>> eq_rows);
+  std::vector<FileRow> rows);
 
 }  // namespace sdb::connector

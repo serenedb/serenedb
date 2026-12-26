@@ -359,7 +359,7 @@ void ConnectionContext::Save(std::string_view name, bool is_local,
     .session_role = Session().SessionRole(),
     .chosen_role = Session().ChosenRole(),
   };
-  auto [it, inserted] = _changed_settings.try_emplace(std::string{name});
+  auto [it, inserted] = _changed_settings.try_emplace(name);
   auto& changed = it->second;
   if (inserted) {
     changed.before = saved;

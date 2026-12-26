@@ -687,7 +687,7 @@ NamedType Search::ProbeType(const CatalogVersion& version, Oid schema,
   }
   const auto* element =
     Probe(version, {schema, NameSet::Types, name.substr(1)});
-  return {.object = element, .array = element != nullptr};
+  return {.object = element, .array = !!element};
 }
 
 NamedType Search::TypeIn(const SchemaPlace& in) {
@@ -809,7 +809,7 @@ const Object* Search::Find(NameSet set) {
   const Object* found = nullptr;
   FindOrIgnoreCase([&] {
     found = FindOnce(set);
-    return found != nullptr;
+    return found;
   });
   return found;
 }

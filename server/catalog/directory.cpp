@@ -383,8 +383,8 @@ void RequireStoreDir(const std::string& store) {
              "directory if the location was recreated empty."));
 }
 
-const std::shared_ptr<std::atomic_uint64_t>& SegmentIds() {
-  static const auto gIds = std::make_shared<std::atomic_uint64_t>(0);
+std::atomic_uint64_t& SegmentIds() noexcept {
+  static constinit std::atomic_uint64_t gIds{0};
   return gIds;
 }
 

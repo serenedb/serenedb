@@ -168,13 +168,13 @@ class Exporter final {
       return;
     }
     const LogicalType* lost = nullptr;
-    const auto is_lost = [&](const LogicalType& part) {
+    const auto is_lost = [&](const LogicalType& part) -> bool {
       const auto written =
         _format.written_type(part, CopyToType::EXPORT_DATABASE);
       if (written && written->id() == LogicalTypeId::INVALID) {
         lost = &part;
       }
-      return lost != nullptr;
+      return lost;
     };
     for (const auto& column :
          table.As<sdb::catalog::TableDefinition>().columns) {

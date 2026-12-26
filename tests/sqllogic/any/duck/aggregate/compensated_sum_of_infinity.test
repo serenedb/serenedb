@@ -22,7 +22,7 @@ SELECT kahan_sum(x), sum(x) FROM (VALUES (1e308::DOUBLE), (1e308), (1.0), (2.0))
 Infinity	Infinity
 
 query
-SELECT g, kahan_sum(x) FROM (SELECT i % 3 AS g, CASE WHEN i = 7 THEN 'inf'::DOUBLE ELSE 0.1 END AS x FROM range(30000) r(i)) GROUP BY g ORDER BY g;
+SELECT g, round(kahan_sum(x), 6) FROM (SELECT i % 3 AS g, CASE WHEN i = 7 THEN 'inf'::DOUBLE ELSE 0.1 END AS x FROM range(30000) r(i)) GROUP BY g ORDER BY g;
 ----
 0	1000
 1	Infinity

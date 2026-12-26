@@ -62,6 +62,8 @@ public:
 	//! Data-dependent VARIANT conversions are treated conservatively.
 	DUCKDB_API bool CanOverrideDefaultCast(const LogicalType &source, const LogicalType &target) const;
 	DUCKDB_API bool HasExactRegisteredCast(const LogicalType &source, const LogicalType &target) const;
+	//! Whether a registered cast makes another value of the stored one, and doesn't only give it another type
+	DUCKDB_API bool HasRegisteredConversion(const LogicalType &source, const LogicalType &target) const;
 
 	//! Register a combine rule for LogicalType::TryGetMaxLogicalType, consulted before previously registered rules
 	//! and the built-in rules

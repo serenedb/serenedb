@@ -280,6 +280,11 @@ bool CastFunctionSet::HasExactRegisteredCast(const LogicalType &source, const Lo
 	return map_info && map_info->HasExactEntry(source.Base(), target.Base());
 }
 
+bool CastFunctionSet::HasRegisteredConversion(const LogicalType &source, const LogicalType &target) const {
+	const auto entry = map_info ? map_info->GetEntry(source, target) : nullptr;
+	return entry && (entry->bind_function || !entry->cast_info.UsesFunction(DefaultCasts::ReinterpretCast));
+}
+
 bool CastFunctionSet::CanOverrideDefaultCast(const LogicalType &source, const LogicalType &target) const {
 	if (!map_info || source.Base() == target.Base()) {
 		return false;

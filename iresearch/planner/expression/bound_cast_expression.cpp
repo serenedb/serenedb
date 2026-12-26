@@ -275,6 +275,10 @@ CastFidelity BoundCastExpression::GetCastFidelity(const LogicalType &source_type
 	if (source_type.HasBase() || target_type.HasBase()) {
 		return GetCastFidelity(source_type.Base(), target_type.Base());
 	}
+	if ((source_type.IsNamed() || target_type.IsNamed()) &&
+	    CastFunctionSet::Get().HasRegisteredConversion(source_type, target_type)) {
+		return CastFidelity::Nothing;
+	}
 	const auto target = target_type.id();
 	switch (source_type.id()) {
 	case LogicalTypeId::TINYINT:

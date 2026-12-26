@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/pg/login.h"
+#include "network/pg/login.hpp"
 
 #include <absl/functional/function_ref.h>
 #include <pwd.h>
@@ -35,10 +35,10 @@
 #include <sys/socket.h>
 #endif
 
-#include "backup/pg_control.h"
-#include "catalog/builtin.h"
-#include "catalog/definition.h"
-#include "catalog/transactions.h"
+#include "backup/pg_control.hpp"
+#include "catalog/builtin.hpp"
+#include "catalog/definition.hpp"
+#include "catalog/transactions.hpp"
 
 namespace sdb::network::pg {
 

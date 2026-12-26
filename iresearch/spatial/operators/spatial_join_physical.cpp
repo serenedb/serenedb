@@ -457,6 +457,12 @@ static std::unique_ptr<Expression> GetBBOXExpression(
     ->Bind(context, std::move(children));
 }
 
+static Box2D<float> BoxOfEmptyGeometry() {
+  const PointXY<float> nowhere{std::numeric_limits<float>::infinity(),
+                               std::numeric_limits<float>::infinity()};
+  return {nowhere, nowhere};
+}
+
 // Build a constant GEOMETRY value (a rectangular polygon) covering the given
 // box by constant-folding ST_MakeEnvelope. Used to construct the bounding-box
 // filter pushed into the probe side.
@@ -548,6 +554,8 @@ PhysicalSpatialJoin::PhysicalSpatialJoin(
   // Extract the probe side and build side join keys
   probe_side_key = func.GetChildren()[0].get();
   build_side_key = func.GetChildren()[1].get();
+
+  pairs_empty_geometries = func.Function().GetName() == "st_equals";
 
   // Only simple join types are supported
   D_ASSERT(join_type == JoinType::INNER || join_type == JoinType::LEFT ||
@@ -713,12 +721,13 @@ class SpatialJoinLocalState final : public LocalSinkState {
     is_not_null_expr->GetChildrenMutable().push_back(
       std::make_unique<BoundReferenceExpression>(geom_type, 0));
 
-    std::unique_ptr<Expression> filter_expr =
-      std::make_unique<BoundConjunctionExpression>(
+    if (op.pairs_empty_geometries) {
+      build_side_filter_expr = std::move(is_not_null_expr);
+    } else {
+      build_side_filter_expr = std::make_unique<BoundConjunctionExpression>(
         ExpressionType::CONJUNCTION_AND, std::move(is_not_empty_expr),
         std::move(is_not_null_expr));
-
-    build_side_filter_expr = std::move(filter_expr);
+    }
     build_side_filter_executor.AddExpression(*build_side_filter_expr);
     build_side_filter_sel.Initialize(STANDARD_VECTOR_SIZE);
   }
@@ -855,6 +864,8 @@ SinkFinalizeType PhysicalSpatialJoin::Finalize(
   ExpressionExecutor bbox_executor(context);
   bbox_executor.AddExpression(*bbox_expr);
 
+  bool has_empty_geometry = false;
+
   do {
     const auto row_count = iterator.GetCurrentChunkCount();
 
@@ -885,10 +896,14 @@ SinkFinalizeType PhysicalSpatialJoin::Finalize(
 
     // Push the bounding boxes into the R-Tree
     auto& validity = FlatVector::Validity(bbox_chunk.data[0]);
+    const auto& geom_validity = FlatVector::Validity(geom_vec);
 
     for (idx_t row_idx = 0; row_idx < row_count; row_idx++) {
       if (!validity.RowIsValid(row_idx)) {
-        // Skip null geometries
+        if (pairs_empty_geometries && geom_validity.RowIsValid(row_idx)) {
+          gstate.rtree->Push(BoxOfEmptyGeometry(), rows_ptr[row_idx]);
+          has_empty_geometry = true;
+        }
         continue;
       }
 
@@ -921,7 +936,8 @@ SinkFinalizeType PhysicalSpatialJoin::Finalize(
   // probe rows outside it can be pruned. For ST_DWithin the distance is already
   // baked into the root box. (the per-item boxes were expanded before
   // insertion).
-  if (!filter_pushdown_targets.empty() && gstate.rtree->Count() > 0) {
+  if (!filter_pushdown_targets.empty() && gstate.rtree->Count() > 0 &&
+      !has_empty_geometry) {
     const auto envelope = MakeEnvelopeValue(context, gstate.rtree->Bounds());
     for (auto& target : filter_pushdown_targets) {
       target.dynamic_filters->PushFilter(
@@ -1009,6 +1025,16 @@ class SpatialJoinLocalOperatorState final : public CachingOperatorState {
       match_sel(STANDARD_VECTOR_SIZE),
       lhs_match_sel(STANDARD_VECTOR_SIZE) {
     build_side_pointers = std::make_unique<data_ptr_t[]>(STANDARD_VECTOR_SIZE);
+  }
+
+  Box2D<float> ProbeBox(idx_t geom_idx) const {
+    const auto side = [&](const UnifiedVectorFormat& format) {
+      return UnifiedVectorFormat::GetData<float>(
+        format)[format.sel->get_index(geom_idx)];
+    };
+    return {
+      {side(probe_side_box_xmin_vformat), side(probe_side_box_ymin_vformat)},
+      {side(probe_side_box_xmax_vformat), side(probe_side_box_ymax_vformat)}};
   }
 };
 
@@ -1179,35 +1205,18 @@ OperatorResultType PhysicalSpatialJoin::ExecuteInternal(
         // Loop over the bounding boxes
         const auto geom_idx =
           lstate.probe_side_box_vformat.sel->get_index(lstate.input_index);
-        if (!lstate.probe_side_box_vformat.validity.RowIsValid(geom_idx)) {
+        const auto& key = lstate.probe_side_key_vformat;
+        Box2D<float> bbox;
+        if (lstate.probe_side_box_vformat.validity.RowIsValid(geom_idx)) {
+          bbox = lstate.ProbeBox(geom_idx);
+        } else if (pairs_empty_geometries &&
+                   key.validity.RowIsValid(
+                     key.sel->get_index(lstate.input_index))) {
+          bbox = BoxOfEmptyGeometry();
+        } else {
           lstate.input_index++;
           continue;
         }
-
-        // Extract the bounding box
-        const auto xmin_data = UnifiedVectorFormat::GetData<float>(
-          lstate.probe_side_box_xmin_vformat);
-        const auto ymin_data = UnifiedVectorFormat::GetData<float>(
-          lstate.probe_side_box_ymin_vformat);
-        const auto xmax_data = UnifiedVectorFormat::GetData<float>(
-          lstate.probe_side_box_xmax_vformat);
-        const auto ymax_data = UnifiedVectorFormat::GetData<float>(
-          lstate.probe_side_box_ymax_vformat);
-
-        const auto xmin_idx =
-          lstate.probe_side_box_xmin_vformat.sel->get_index(geom_idx);
-        const auto ymin_idx =
-          lstate.probe_side_box_ymin_vformat.sel->get_index(geom_idx);
-        const auto xmax_idx =
-          lstate.probe_side_box_xmax_vformat.sel->get_index(geom_idx);
-        const auto ymax_idx =
-          lstate.probe_side_box_ymax_vformat.sel->get_index(geom_idx);
-
-        Box2D<float> bbox;
-        bbox.min.x = xmin_data[xmin_idx];
-        bbox.min.y = ymin_data[ymin_idx];
-        bbox.max.x = xmax_data[xmax_idx];
-        bbox.max.y = ymax_data[ymax_idx];
 
         gstate.rtree->InitScan(lstate.scan, bbox);
 

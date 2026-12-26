@@ -15,6 +15,7 @@
 #include "iresearch/formats/byte_escaper.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/utf8_character_utils.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 #include <algorithm>
 #include <cctype>
@@ -2253,6 +2254,23 @@ static void ScrubInlineCode(std::string_view line, std::string &scrubbed) {
 	}
 }
 
+static bool IsTagCharacter(uint32_t c, bool first) {
+	const char category = irs::utf8_utils::CharPrimaryCategory(c);
+	return category == 'L' || c == '_' || (!first && (category == 'M' || category == 'N' || c == '/' || c == '-'));
+}
+
+static size_t TagLength(std::string_view text) {
+	const auto *begin = reinterpret_cast<const irs::byte_type *>(text.data());
+	const auto *end = begin + text.size();
+	const auto *at = begin;
+	for (const auto *character = at; at != end; character = at) {
+		if (!IsTagCharacter(irs::utf8_utils::ToChar32(at, end), character == begin)) {
+			return static_cast<size_t>(character - begin);
+		}
+	}
+	return text.size();
+}
+
 std::vector<MarkdownTag> ExtractTags(std::string_view markdown_str_in) {
 	std::vector<MarkdownTag> tags;
 	if (markdown_str_in.empty()) {
@@ -2296,28 +2314,15 @@ std::vector<MarkdownTag> ExtractTags(std::string_view markdown_str_in) {
 			if (k > 0 && !std::isspace(static_cast<unsigned char>(scrubbed[k - 1]))) {
 				continue;
 			}
-			size_t t = k + 1;
-			if (t >= scrubbed.size()) {
-				continue;
-			}
-			const char c0 = scrubbed[t];
-			if (!(std::isalpha(static_cast<unsigned char>(c0)) || c0 == '_')) {
+			const auto length = TagLength(std::string_view(scrubbed).substr(k + 1));
+			if (length == 0) {
 				continue; // first tag char must be a letter or underscore
 			}
-			const size_t tag_start = t;
-			while (t < scrubbed.size()) {
-				const char c = scrubbed[t];
-				if (std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '/' || c == '-') {
-					t++;
-				} else {
-					break;
-				}
-			}
 			MarkdownTag tag;
-			tag.tag = scrubbed.substr(tag_start, t - tag_start);
+			tag.tag = scrubbed.substr(k + 1, length);
 			tag.line_number = line_number;
 			tags.push_back(std::move(tag));
-			k = t - 1; // resume after the tag (the for-loop's ++ advances to t)
+			k += length;
 		}
 	}
 	return tags;

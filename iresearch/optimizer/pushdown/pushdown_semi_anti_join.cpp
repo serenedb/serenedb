@@ -14,6 +14,7 @@
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_cross_product.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
+#include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
@@ -55,9 +56,11 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSemiAntiJoin(
   } else if (right_empty) {
     // right child is empty result
     switch (join.join_type) {
-      case JoinType::ANTI:
-        // just return the left child.
-        return std::move(op->children[0]);
+      case JoinType::ANTI: {
+        const auto columns = op->GetColumnBindings();
+        return LogicalFilter::SelectColumns(std::move(op->children[0]),
+                                            columns);
+      }
       case JoinType::SEMI:
         return std::make_unique<LogicalEmptyResult>(std::move(op));
       default:

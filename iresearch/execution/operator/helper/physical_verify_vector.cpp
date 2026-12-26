@@ -15,6 +15,7 @@
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/value_operations/value_operations.hpp"
 #include "iresearch/common/vector/constant_vector.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -37,7 +38,7 @@ class VerifyVectorState : public OperatorState {
 OperatorResultType VerifyEmitConstantVectors(const DataChunk& input,
                                              DataChunk& chunk,
                                              OperatorState& state_p) {
-  auto& state = state_p.Cast<VerifyVectorState>();
+  auto& state = downCast<VerifyVectorState>(state_p);
   D_ASSERT(state.const_idx < input.size());
 
   // Ensure that we don't alter the input data while another thread is still
@@ -120,7 +121,7 @@ static bool CanShareConstantValue(const Value& left, const Value& right) {
 OperatorResultType VerifyEmitSequenceVector(const DataChunk& input_p,
                                             DataChunk& chunk,
                                             OperatorState& state_p) {
-  auto& state = state_p.Cast<VerifyVectorState>();
+  auto& state = downCast<VerifyVectorState>(state_p);
   D_ASSERT(state.const_idx < input_p.size());
 
   // FIXME: work-around for variant bug...

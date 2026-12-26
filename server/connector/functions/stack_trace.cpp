@@ -29,6 +29,7 @@
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/settings.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -78,7 +79,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> StackTraceInit(
 void StackTraceExecute(duckdb::ClientContext& context,
                        duckdb::TableFunctionInput& input,
                        duckdb::DataChunk& output) {
-  auto& state = input.global_state->Cast<StackTraceState>();
+  auto& state = irs::utils::downCast<StackTraceState>(*input.global_state);
   const auto count =
     std::min<size_t>(state.stacks.size() - state.offset, STANDARD_VECTOR_SIZE);
   auto tids = duckdb::FlatVector::Writer<int32_t>(output.data[0], count);

@@ -76,7 +76,7 @@ BindResult BaseSelectBinder::BindExpression(
 
 bool BaseSelectBinder::ClaimsAlias(ColumnRefExpression& colref) {
   return ExpressionBinder::IsPotentialAlias(colref) &&
-         node.bind_state.HasAlias(colref);
+         node.bind_state.HasAlias(binder, colref);
 }
 
 bool BaseSelectBinder::ReadsRows() const {
@@ -105,7 +105,7 @@ ProjectionIndex BaseSelectBinder::TryBindGroup(ParsedExpression& expr) {
         !IsLambdaParameter(colref.ColumnNames()[0])) {
       const auto alias =
         node.bind_state.group_alias_map.Find(colref.ColumnNames()[0]);
-      if (alias) {
+      if (alias && !binder.KnowsFurtherOut(colref)) {
         // found entry!
         if (auto recorder = binder.GetRecorder();
             recorder && colref.node != 0) {

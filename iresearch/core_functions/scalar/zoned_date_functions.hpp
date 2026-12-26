@@ -20,41 +20,48 @@
 
 #pragma once
 
+#include <vector>
+
 #include "iresearch/common/enums/date_part_specifier.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/formats/value_text.hpp"
 #include "iresearch/function/scalar_function.hpp"
 
-#include <vector>
-
 namespace duckdb {
 
 struct ZonedDatePart {
-	static scalar_function_t Function(DatePartSpecifier part);
-	static scalar_function_t LastDayFunction();
-	static scalar_function_t MonthNameFunction();
-	static scalar_function_t DayNameFunction();
-	static function_statistics_t Statistics(DatePartSpecifier part);
+  static scalar_function_t Function(DatePartSpecifier part);
+  static scalar_function_t LastDayFunction();
+  static scalar_function_t MonthNameFunction();
+  static scalar_function_t DayNameFunction();
+  static function_statistics_t Statistics(DatePartSpecifier part);
 
-	static double Extract(DatePartSpecifier part, timestamp_tz_t instant, const TimestampTzZone *zone);
+  static double Extract(DatePartSpecifier part, timestamp_tz_t instant,
+                        const TimestampTzZone* zone);
 };
 
 struct ZonedDateDiff {
-	static scalar_function_t Function(LogicalTypeId type);
-	static function_statistics_t Statistics(DatePartSpecifier part, LogicalTypeId type);
-	static int64_t Count(DatePartSpecifier part, timestamp_tz_t start, timestamp_tz_t end, const TimestampTzZone *zone);
+  static scalar_function_t Function(LogicalTypeId type);
+  static function_statistics_t Statistics(DatePartSpecifier part,
+                                          LogicalTypeId type);
+  static int64_t Count(DatePartSpecifier part, timestamp_tz_t start,
+                       timestamp_tz_t end, const TimestampTzZone* zone);
 };
 
 struct ZonedDateSub {
-	static scalar_function_t Function(LogicalTypeId type);
-	static function_statistics_t Statistics(DatePartSpecifier part, LogicalTypeId type);
-	static int64_t Count(DatePartSpecifier part, timestamp_tz_t start, timestamp_tz_t end, const TimestampTzZone *zone);
+  static scalar_function_t Function(LogicalTypeId type);
+  static function_statistics_t Statistics(DatePartSpecifier part,
+                                          LogicalTypeId type);
+  static int64_t Count(DatePartSpecifier part, timestamp_tz_t start,
+                       timestamp_tz_t end, const TimestampTzZone* zone);
 };
 
 struct ZonedTimeBucket {
-	static timestamp_tz_t FixedWidth(int64_t width, timestamp_tz_t instant, timestamp_tz_t origin);
+  static timestamp_tz_t FixedWidth(int64_t width, timestamp_tz_t instant,
+                                   timestamp_tz_t origin);
 };
 
-std::vector<DatePartSpecifier> BindDatePartStruct(BindScalarFunctionInput &input);
+std::vector<DatePartSpecifier> BindDatePartStruct(
+  BindScalarFunctionInput& input);
 
-} // namespace duckdb
+}  // namespace duckdb

@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/common/enums/subquery_type.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -16,11 +19,11 @@ namespace duckdb {
 // Subquery Types
 //===--------------------------------------------------------------------===//
 enum class SubqueryType : uint8_t {
-	INVALID = 0,
-	SCALAR = 1,     // Regular scalar subquery
-	EXISTS = 2,     // EXISTS (SELECT...)
-	NOT_EXISTS = 3, // NOT EXISTS(SELECT...)
-	ANY = 4,        // x = ANY(SELECT...) OR x IN (SELECT...)
+  INVALID = 0,
+  SCALAR = 1,      // Regular scalar subquery
+  EXISTS = 2,      // EXISTS (SELECT...)
+  NOT_EXISTS = 3,  // NOT EXISTS(SELECT...)
+  ANY = 4,         // x = ANY(SELECT...) OR x IN (SELECT...)
 };
 
-} // namespace duckdb
+}  // namespace duckdb

@@ -27,10 +27,10 @@
 #include <variant>
 #include <vector>
 
-#include "catalog/definition.h"
-#include "catalog/lookup.h"
-#include "catalog/relation.h"
-#include "catalog/view.h"
+#include "catalog/definition.hpp"
+#include "catalog/lookup.hpp"
+#include "catalog/relation.hpp"
+#include "catalog/view.hpp"
 #include "iresearch/parser/statement/create_statement.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/binder/statement/ddl.hpp"

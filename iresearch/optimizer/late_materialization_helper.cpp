@@ -15,6 +15,7 @@
 
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/filter/table_filter_functions.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -33,7 +34,7 @@ std::unique_ptr<LogicalGet> LateMaterializationHelper::CreateLHSGet(
   new_get->scope = rhs.scope;
   auto& column_ids = rhs.GetColumnIds();
   for (auto& filter_entry : rhs.table_filters) {
-    auto& expr_filter = filter_entry.Filter().Cast<ExpressionFilter>();
+    auto& expr_filter = downCast<ExpressionFilter>(filter_entry.Filter());
     if (ExpressionFilter::ContainsInternalFunction(
           *expr_filter.expr, DynamicFilterScalarFun::NAME)) {
       continue;

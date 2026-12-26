@@ -27,6 +27,7 @@
 #include <iresearch/pg/catalog/oids.hpp>
 #include <iresearch/planner/routine_body.hpp>
 #include <iresearch/utils/dispatch.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <span>
 #include <string_view>
 #include <thread>
@@ -53,29 +54,31 @@ void ExpectBuiltinCall(const auto& call, std::span<const Oid> path) {
 }
 
 void ExpectBuiltinTree(const auto& tree, std::span<const Oid> path) {
-  VisitTree(tree, TreeReader{
-                    .expression =
-                      [&](const duckdb::ParsedExpression& node) {
-                        EXPECT_FALSE(node.HasQueryLocation());
-                        switch (node.GetExpressionClass()) {
-                          case duckdb::ExpressionClass::FUNCTION:
-                            ExpectBuiltinCall(
-                              node.Cast<duckdb::FunctionExpression>(), path);
-                            break;
-                          case duckdb::ExpressionClass::WINDOW:
-                            ExpectBuiltinCall(
-                              node.Cast<duckdb::WindowExpression>(), path);
-                            break;
-                          default:
-                            break;
-                        }
-                      },
-                    .relation =
-                      [](const duckdb::TableRef& node) {
-                        EXPECT_FALSE(node.query_location.IsValid());
-                      },
-                    .query = [](const duckdb::QueryNode&) {},
-                  });
+  VisitTree(
+    tree,
+    TreeReader{
+      .expression =
+        [&](const duckdb::ParsedExpression& node) {
+          EXPECT_FALSE(node.HasQueryLocation());
+          switch (node.GetExpressionClass()) {
+            case duckdb::ExpressionClass::FUNCTION:
+              ExpectBuiltinCall(
+                irs::utils::downCast<duckdb::FunctionExpression>(node), path);
+              break;
+            case duckdb::ExpressionClass::WINDOW:
+              ExpectBuiltinCall(
+                irs::utils::downCast<duckdb::WindowExpression>(node), path);
+              break;
+            default:
+              break;
+          }
+        },
+      .relation =
+        [](const duckdb::TableRef& node) {
+          EXPECT_FALSE(node.query_location.IsValid());
+        },
+      .query = [](const duckdb::QueryNode&) {},
+    });
 }
 
 TEST(BuiltinTest, EveryTextIsATreeThatCallsBuiltins) {

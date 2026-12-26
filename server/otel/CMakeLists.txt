@@ -1,6 +1,6 @@
 set(SDB_OTEL_SCHEMA_SQL ${CMAKE_SOURCE_DIR}/resources/otel/otel_schema.sql)
 set(SDB_OTEL_GENERATED_DIR ${CMAKE_BINARY_DIR}/generated)
-set(SDB_OTEL_SCHEMA_HEADER ${SDB_OTEL_GENERATED_DIR}/otel/schema_sql.h)
+set(SDB_OTEL_SCHEMA_HEADER ${SDB_OTEL_GENERATED_DIR}/otel/schema_sql.hpp)
 
 add_custom_command(
     OUTPUT ${SDB_OTEL_SCHEMA_HEADER}

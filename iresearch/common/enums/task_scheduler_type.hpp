@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/common/enums/task_scheduler_type.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -12,8 +15,13 @@
 
 namespace duckdb {
 
-enum class TaskSchedulerType : uint8_t { REGULAR, ASYNC, ENUM_SIZE };
+enum class TaskSchedulerType : uint8_t {
+  REGULAR,
+  ASYNC,
+  ENUM_SIZE,
+};
 
-static constexpr size_t TASK_SCHEDULER_TYPE_COUNT = static_cast<size_t>(TaskSchedulerType::ENUM_SIZE);
+static constexpr size_t TASK_SCHEDULER_TYPE_COUNT =
+  static_cast<size_t>(TaskSchedulerType::ENUM_SIZE);
 
-} // namespace duckdb
+}  // namespace duckdb

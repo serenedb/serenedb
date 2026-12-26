@@ -30,7 +30,7 @@
 #include <iresearch/storage/statistics/string_stats.hpp>
 #include <vector>
 
-#include "connector/scan/col_filter_share.h"
+#include "connector/scan/col_filter_share.hpp"
 #include "gtest/gtest.h"
 
 namespace sdb::connector {

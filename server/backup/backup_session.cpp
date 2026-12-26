@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "backup/backup_session.h"
+#include "backup/backup_session.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
@@ -37,15 +37,15 @@
 #include <span>
 #include <utility>
 
-#include "backup/backup_label.h"
-#include "backup/commit_gate.h"
-#include "backup/pg_control.h"
-#include "catalog/directory.h"
-#include "catalog/kind.h"
-#include "catalog/log.h"
-#include "catalog/pins.h"
-#include "catalog/transactions.h"
-#include "catalog/version.h"
+#include "backup/backup_label.hpp"
+#include "backup/commit_gate.hpp"
+#include "backup/pg_control.hpp"
+#include "catalog/directory.hpp"
+#include "catalog/kind.hpp"
+#include "catalog/log.hpp"
+#include "catalog/pins.hpp"
+#include "catalog/transactions.hpp"
+#include "catalog/version.hpp"
 
 namespace sdb::backup {
 namespace {

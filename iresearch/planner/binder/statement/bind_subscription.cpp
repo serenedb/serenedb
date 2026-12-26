@@ -36,11 +36,11 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/names.h"
-#include "catalog/progress.h"
-#include "catalog/rights.h"
-#include "catalog/statement/alter.h"
-#include "catalog/transaction.h"
+#include "catalog/names.hpp"
+#include "catalog/progress.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/statement/alter.hpp"
+#include "catalog/transaction.hpp"
 #include "iresearch/common/postgres_bool.hpp"
 #include "iresearch/pg/client.hpp"
 #include "iresearch/pg/conninfo.hpp"
@@ -50,10 +50,10 @@
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "pg/connection_context.h"
-#include "pg/sql_utils.h"
-#include "replication/publisher_session.h"
-#include "replication/subscription_engine.h"
+#include "pg/connection_context.hpp"
+#include "pg/sql_utils.hpp"
+#include "replication/publisher_session.hpp"
+#include "replication/subscription_engine.hpp"
 
 namespace duckdb {
 
@@ -155,9 +155,8 @@ bool ParseBool(std::string_view option, const Value& value,
                std::string_view otherwise = {}) {
   bool on = false;
   if (!ParsePostgresBool(value.ToString(), on)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_SYNTAX_ERROR),
-      ERR_MSG(option, " requires a Boolean value", otherwise));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG(option, " requires a Boolean value", otherwise));
   }
   return on;
 }
@@ -317,9 +316,9 @@ PublisherResult Call(ClientContext& context, const Object& subscription,
   } catch (const irs::SqlException& ex) {
     return {.error = ex.error()};
   }
-  return sdb::replication::CallPublisher(
-    context, publisher.connection, subscription.header.name,
-    publisher.require_password, body);
+  return sdb::replication::CallPublisher(context, publisher.connection,
+                                         subscription.header.name,
+                                         publisher.require_password, body);
 }
 
 void RequireConnected(const Object& subscription,
@@ -352,9 +351,9 @@ std::string OtherOriginsQuery(const SubscriptionDefinition& definition) {
     "WHERE C.oid = GPT.relid AND P.pubname IN (",
     ListOf(definition.publications), ")\n");
   for (const auto& table : definition.tables) {
-    absl::StrAppend(&query, "AND NOT (N.nspname = ",
-                    sdb::pg::QuoteLiteral(table.schema), " AND C.relname = ",
-                    sdb::pg::QuoteLiteral(table.name), ")\n");
+    absl::StrAppend(
+      &query, "AND NOT (N.nspname = ", sdb::pg::QuoteLiteral(table.schema),
+      " AND C.relname = ", sdb::pg::QuoteLiteral(table.name), ")\n");
   }
   return query;
 }
@@ -452,8 +451,7 @@ std::vector<PublishedTable> TablesOf(ClientContext& context,
     }
   }
   absl::c_sort(tables);
-  if (const auto twice = absl::c_adjacent_find(tables);
-      twice != tables.end()) {
+  if (const auto twice = absl::c_adjacent_find(tables); twice != tables.end()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("cannot use different column lists for table \"", twice->schema,
@@ -482,12 +480,11 @@ std::vector<PublishedTable> FetchTables(ClientContext& context,
   bool listed = false;
   const auto result =
     Call(context, subscription, [&](irs::pg::Connection& publisher) {
-      if (!publisher.Execute(
-            absl::StrCat("SELECT t.pubname FROM\n"
-                         " pg_catalog.pg_publication t WHERE\n"
-                         " t.pubname IN (",
-                         list, ")"),
-            &publications)) {
+      if (!publisher.Execute(absl::StrCat("SELECT t.pubname FROM\n"
+                                          " pg_catalog.pg_publication t WHERE\n"
+                                          " t.pubname IN (",
+                                          list, ")"),
+                             &publications)) {
         return false;
       }
       listed = true;
@@ -515,12 +512,12 @@ void CreateSlot(ClientContext& context, const Object& subscription) {
   const auto result =
     Call(context, subscription, [&](irs::pg::Connection& publisher) {
       return publisher.Execute(
-        absl::StrCat(
-          "CREATE_REPLICATION_SLOT ",
-          sdb::pg::QuoteIdentifier(definition.slot), " LOGICAL pgoutput",
-          publisher.ServerVersion() < 15 ? " NOEXPORT_SNAPSHOT"
-          : definition.failover          ? " (SNAPSHOT 'nothing', FAILOVER)"
-                                         : " (SNAPSHOT 'nothing')"),
+        absl::StrCat("CREATE_REPLICATION_SLOT ",
+                     sdb::pg::QuoteIdentifier(definition.slot),
+                     " LOGICAL pgoutput",
+                     publisher.ServerVersion() < 15 ? " NOEXPORT_SNAPSHOT"
+                     : definition.failover ? " (SNAPSHOT 'nothing', FAILOVER)"
+                                           : " (SNAPSHOT 'nothing')"),
         nullptr);
     });
   RequireConnected(subscription, result);
@@ -529,10 +526,10 @@ void CreateSlot(ClientContext& context, const Object& subscription) {
                     ERR_MSG("could not create replication slot \"",
                             definition.slot, "\": ", result.error.errmsg));
   }
-  context.AddNotice(SQL_ERROR_DATA(ERR_CODE(ERRCODE_SUCCESSFUL_COMPLETION),
-                                   ERR_MSG("created replication slot \"",
-                                           definition.slot,
-                                           "\" on publisher")));
+  context.AddNotice(
+    SQL_ERROR_DATA(ERR_CODE(ERRCODE_SUCCESSFUL_COMPLETION),
+                   ERR_MSG("created replication slot \"", definition.slot,
+                           "\" on publisher")));
 }
 
 void DropSlot(ClientContext& context, const Object& subscription) {
@@ -730,8 +727,7 @@ void ChangePublications(SubscriptionDefinition& definition,
 }
 
 void Skip(ClientContext& context, const Object& subscription, uint64_t lsn) {
-  const auto position =
-    context.Transaction().ProgressOf(subscription).position;
+  const auto position = context.Transaction().ProgressOf(subscription).position;
   if (lsn != 0 && lsn <= position) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("skip WAL location (LSN ", irs::pg::FormatLsn(lsn),
@@ -925,9 +921,10 @@ BoundStatement BindAlterSubscription(Binder& binder,
   if (info.action == SetConnection) {
     const auto* owner = binder.View().Role(subscription.header.owner, 0);
     CheckServerFiles(role, info.connection);
-    CheckConnection(info.connection,
-                    subscription.As<SubscriptionDefinition>().password_required &&
-                      !(owner && owner->superuser));
+    CheckConnection(
+      info.connection,
+      subscription.As<SubscriptionDefinition>().password_required &&
+        !(owner && owner->superuser));
   } else if (info.action == SetOptions) {
     RequirePassword(role, options.password_required.value_or(true));
   } else if (info.action == Skip && !role.superuser) {

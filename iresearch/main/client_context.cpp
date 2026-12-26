@@ -28,12 +28,12 @@
 #include <optional>
 #include <utility>
 
-#include "catalog/lookup.h"
-#include "catalog/plan_uses.h"
-#include "catalog/session.h"
-#include "catalog/source.h"
-#include "catalog/transaction.h"
-#include "catalog/view.h"
+#include "catalog/lookup.hpp"
+#include "catalog/plan_uses.hpp"
+#include "catalog/session.hpp"
+#include "catalog/source.hpp"
+#include "catalog/transaction.hpp"
+#include "catalog/view.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/time_point.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
@@ -147,8 +147,8 @@ void ClientContext::OnSettingChange(std::string_view name, SetScope scope,
 void ClientContext::NameTimeout(ErrorData& error) const {
   if (error.Type() == ExceptionType::INTERRUPT &&
       DeadlinePassed(query_deadline)) {
-    error = ErrorData{ExceptionType::INTERRUPT,
-                      InterruptException::TIMEOUT_MESSAGE};
+    error =
+      ErrorData{ExceptionType::INTERRUPT, InterruptException::TIMEOUT_MESSAGE};
   }
 }
 
@@ -299,8 +299,8 @@ std::unique_ptr<PreparedStatement> ClientContext::PrepareInternal(
     prepared_statements.erase(handle);
     ThrowPreparedExists(*name);
   }
-  return std::make_unique<PreparedStatement>(
-    shared_from_this(), std::move(handle), prepared->plan);
+  return std::make_unique<PreparedStatement>(shared_from_this(),
+                                             std::move(handle), prepared->plan);
 }
 
 std::unique_ptr<PreparedStatement> ClientContext::Replan(
@@ -391,8 +391,8 @@ sdb::catalog::SecretsOf ClientContext::SecretsFor(std::string_view path) const {
   if (!properties) {
     return sdb::catalog::SecretsOf::Session;
   }
-  const auto stored = absl::c_any_of(
-    properties->file_grants, [&](const FileGrant& grant) {
+  const auto stored =
+    absl::c_any_of(properties->file_grants, [&](const FileGrant& grant) {
       return grant.secrets == sdb::catalog::SecretsOf::InstanceOnly &&
              Covers(grant.path, path);
     });
@@ -411,8 +411,7 @@ void ClientContext::CheckFileAccess(const std::string& requested,
   if (!access_scope && holds(Role())) {
     return;
   }
-  const auto path =
-    irs::Runtime::Get().Config().SanitizeAllowedPath(requested);
+  const auto path = irs::Runtime::Get().Config().SanitizeAllowedPath(requested);
   const auto covers = [&](std::string_view granted) {
     return Covers(granted, path);
   };

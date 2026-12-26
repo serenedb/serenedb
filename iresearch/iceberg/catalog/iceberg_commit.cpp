@@ -170,8 +170,7 @@ class Stage final {
   api::CommitTableRequest Request() {
     _request.requirements = _change.Requirements();
     auto& identifier = _request.identifier.emplace();
-    identifier._namespace.value =
-      absl::StrSplit(_change.Path().front(), '.');
+    identifier._namespace.value = absl::StrSplit(_change.Path().front(), '.');
     identifier.name = _change.Path().back();
     if (const auto* pending = _change.Pending()) {
       CheckDeletes(_change);
@@ -180,15 +179,14 @@ class Stage final {
       MergeManifests(_writer, _manifests);
     }
     for (const auto& step : _change.Steps()) {
-      std::visit(absl::Overload{
-                   [&](const std::shared_ptr<const IcebergRows>& rows) {
-                     Add(*rows);
-                   },
-                   [&](const IcebergChange::Update& update) {
-                     _request.updates.push_back(update.Copy());
-                   },
-                 },
-                 step);
+      std::visit(
+        absl::Overload{
+          [&](const std::shared_ptr<const IcebergRows>& rows) { Add(*rows); },
+          [&](const IcebergChange::Update& update) {
+            _request.updates.push_back(update.Copy());
+          },
+        },
+        step);
     }
     if (_latest) {
       _request.updates.push_back(PointMainTo(*_latest->snapshot_id));
@@ -306,7 +304,8 @@ class Stage final {
     duckdb::manifest_list::WriteToFile(_metadata, list, _writer.context);
     _writer.written.push_back(path);
     _manifests = list.GetManifestListEntries();
-    auto& update = _request.updates.emplace_back().add_snapshot_update.emplace();
+    auto& update =
+      _request.updates.emplace_back().add_snapshot_update.emplace();
     update.base_update.action = "add-snapshot";
     update.snapshot = snapshot.ToRESTObject();
     _latest = std::move(snapshot);
@@ -401,8 +400,8 @@ IcebergOutcome CommitTables(
       request.table_changes.push_back(
         Stage{context, *change, written}.Request());
     }
-    const auto body = together ? ToJson(request)
-                               : ToJson(request.table_changes.front());
+    const auto body =
+      together ? ToJson(request) : ToJson(request.table_changes.front());
     std::string conflict;
     const auto outcome = rest.Change(
       call,
@@ -420,10 +419,10 @@ IcebergOutcome CommitTables(
     }
     std::move(remove).Invoke();
     if (!repeats || !backoff.Again()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
-                      ERR_MSG("Failed to commit Iceberg transaction: server \"",
-                              call.server.header.name, "\" answered with ",
-                              conflict));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
+        ERR_MSG("Failed to commit Iceberg transaction: server \"",
+                call.server.header.name, "\" answered with ", conflict));
     }
     for (auto* change : changes) {
       change->Reload(context, load(change->Path()));

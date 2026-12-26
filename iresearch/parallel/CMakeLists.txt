@@ -27,7 +27,10 @@ add_library_unity(
   task_scheduler.cpp
   task_scheduler_pool.cpp
   task_scheduler_queue.cpp
-  thread_context.cpp)
+  thread_context.cpp
+)
 set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_parallel>
-    PARENT_SCOPE)
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_parallel>
+    PARENT_SCOPE
+)

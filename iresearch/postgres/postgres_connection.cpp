@@ -132,8 +132,7 @@ bool PostgresConnection::Reset() noexcept {
     return false;
   }
   irs::pg::Result result;
-  const bool reset =
-    _wire.Execute("DISCARD ALL", &result) && !result.HasRows();
+  const bool reset = _wire.Execute("DISCARD ALL", &result) && !result.HasRows();
   _wire.SetDeadline(irs::pg::kForever);
   return reset;
 }

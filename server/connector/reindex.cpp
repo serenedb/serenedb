@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/reindex.h"
+#include "connector/reindex.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -50,24 +50,24 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/definition.h"
-#include "catalog/print.h"
-#include "catalog/remote_plan.h"
-#include "catalog/rights.h"
-#include "catalog/statement/change.h"
-#include "catalog/transaction.h"
-#include "connector/equality_deletes.h"
-#include "connector/file_manifest.h"
-#include "connector/index_form.h"
-#include "connector/index_rows.h"
-#include "connector/reindex_removes.h"
-#include "connector/view_fast_path.h"
+#include "catalog/definition.hpp"
+#include "catalog/print.hpp"
+#include "catalog/remote_plan.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/statement/change.hpp"
+#include "catalog/transaction.hpp"
+#include "connector/equality_deletes.hpp"
+#include "connector/file_manifest.hpp"
+#include "connector/index_form.hpp"
+#include "connector/index_rows.hpp"
+#include "connector/reindex_removes.hpp"
+#include "connector/view_fast_path.hpp"
 #include "iresearch/iceberg/planning/iceberg_multi_file_list.hpp"
-#include "pg/connection_context.h"
-#include "pg/progress_registry.h"
-#include "search/store.h"
-#include "search/writes.h"
-#include "utils/run_history.h"
+#include "pg/connection_context.hpp"
+#include "pg/progress_registry.hpp"
+#include "search/store.hpp"
+#include "search/writes.hpp"
+#include "utils/run_history.hpp"
 
 namespace sdb::connector {
 namespace {

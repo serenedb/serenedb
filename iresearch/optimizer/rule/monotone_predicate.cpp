@@ -975,14 +975,13 @@ std::unique_ptr<Expression> RewriteConjunction(Rewriter &rewriter, BoundConjunct
 class MonotonePredicateMatcher : public ExpressionMatcher {
 public:
 	bool Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) const override {
-		if (!CanMatch(expr.GetExpressionClass(), expr.GetExpressionType(), nullptr)) {
+		if (!CanMatch(expr.GetExpressionClass(), expr.GetExpressionType())) {
 			return false;
 		}
 		bindings.push_back(expr);
 		return true;
 	}
-	bool CanMatch(ExpressionClass expression_class, ExpressionType expression_type,
-	              optional_ptr<const Identifier> function_name) const override {
+	bool CanMatch(ExpressionClass expression_class, ExpressionType expression_type) const override {
 		switch (expression_class) {
 		case ExpressionClass::BOUND_FUNCTION:
 			return BoundComparisonExpression::IsComparison(expression_type) ||

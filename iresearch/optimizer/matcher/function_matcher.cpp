@@ -64,4 +64,12 @@ FunctionMatcher &&FunctionMatcher::Or(std::span<const std::string_view> names,
 	return std::move(*this);
 }
 
+std::vector<std::string_view> FunctionMatcher::Names() const {
+	std::vector<std::string_view> names;
+	for (const auto &overloads : _overloads) {
+		names.insert(names.end(), overloads.names.begin(), overloads.names.end());
+	}
+	return names;
+}
+
 } // namespace duckdb

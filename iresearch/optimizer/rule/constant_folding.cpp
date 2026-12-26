@@ -13,17 +13,16 @@ namespace duckdb {
 class ConstantFoldingExpressionMatcher : public FoldableConstantMatcher {
 public:
 	bool Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) const override {
-		if (!CanMatch(expr.GetExpressionClass(), expr.GetExpressionType(), nullptr)) {
+		if (!CanMatch(expr.GetExpressionClass(), expr.GetExpressionType())) {
 			return false;
 		}
 		bindings.push_back(expr);
 		return true;
 	}
 	// we also do not match on ConstantExpressions, because we cannot fold those any further
-	bool CanMatch(ExpressionClass expression_class, ExpressionType expression_type,
-	              optional_ptr<const Identifier> function_name) const override {
+	bool CanMatch(ExpressionClass expression_class, ExpressionType expression_type) const override {
 		return expression_type != ExpressionType::VALUE_CONSTANT &&
-		       FoldableConstantMatcher::CanMatch(expression_class, expression_type, function_name);
+		       FoldableConstantMatcher::CanMatch(expression_class, expression_type);
 	}
 };
 

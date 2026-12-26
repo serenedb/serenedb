@@ -34,9 +34,7 @@ public:
 
 	FunctionMatcher &&Or(std::span<const std::string_view> names, std::span<const LogicalTypeId> arguments) &&;
 
-	bool MatchName(const Identifier &name) const {
-		return absl::c_any_of(_overloads, [&](const Overloads &overloads) { return overloads.Named(name); });
-	}
+	std::vector<std::string_view> Names() const;
 
 	bool Match(const Identifier &name, std::span<const std::unique_ptr<Expression>> arguments) const {
 		return absl::c_any_of(_overloads, [&](const Overloads &overloads) {

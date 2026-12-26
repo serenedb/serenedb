@@ -24,6 +24,12 @@
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/time/clock.h>
+#include <magic_enum/magic_enum.hpp>
+
+#include <bit>
+#include <limits>
+
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -38,43 +44,103 @@ struct RewriteFrame {
 	bool child_not_foldable = false;
 };
 
-template <class... RULES>
-static std::vector<std::unique_ptr<const Rule>> MakeRules() {
-	std::vector<std::unique_ptr<const Rule>> rules;
-	rules.reserve(sizeof...(RULES));
-	(rules.push_back(std::make_unique<RULES>()), ...);
-	D_ASSERT(absl::c_all_of(rules, [](const auto &rule) { return rule->root != nullptr; }));
-	return rules;
-}
+namespace {
 
-static const std::vector<std::unique_ptr<const Rule>> &ExpressionRules() {
-	static const auto rules =
-	    MakeRules<ConstantFoldingRule, ConcatFlatteningRule, StructExtractStructPackFoldingRule,
-	              ListExtractListValueFoldingRule, InvokeInliningRule, ListTransformUnrollingRule, DistributivityRule,
-	              ArithmeticSimplificationRule, LeastGreatestSimplificationRule, CaseSimplificationRule,
-	              ConjunctionSimplificationRule, DatePartSimplificationRule, MonotonePredicateRule,
-	              DateTruncSimplificationRule, ComparisonSimplificationRule, RowComparisonSimplificationRule,
-	              InClauseSimplificationRule, InEnumSimplificationRule, EnumCompareSimplificationRule,
-	              EqualOrNullSimplification, MoveConstantsRule, MoveUnaryMinusRule, MonotonePreimageRule,
-	              LikeOptimizationRule, StringPrefixRule, InstrPrefixRule, OrderedAggregateOptimizer,
-	              DistinctAggregateOptimizer, DistinctWindowedOptimizer, RegexOptimizationRule,
-	              RegexpReplaceExtractRule, EmptyNeedleRemovalRule, NoopReplaceRemovalRule, EnumComparisonRule,
-	              JoinDependentFilterRule, TimeStampComparison, PredicateFactoringRule, ListComprehensionRewriteRule,
-	              ContainsToInClauseRule, NotComparisonSimplificationRule, NotConjunctionSimplificationRule>();
-	return rules;
-}
+class RuleIndex {
+public:
+	static const RuleIndex &Get() {
+		static const RuleIndex index;
+		return index;
+	}
+
+	const Rule &At(int position) const {
+		return *_rules[position];
+	}
+
+	uint64_t RulesOf(const Expression &expr) const {
+		const auto rules = _of_kind.at(Key(expr.GetExpressionClass(), expr.GetExpressionType()));
+		if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
+			return rules;
+		}
+		const auto named = _of_function.find(expr.Cast<BoundFunctionExpression>().Function().GetName());
+		return rules & (named == _of_function.end() ? _of_any_function : named->second);
+	}
+
+private:
+	RuleIndex() {
+		Add<ConstantFoldingRule, ConcatFlatteningRule, StructExtractStructPackFoldingRule,
+		    ListExtractListValueFoldingRule, InvokeInliningRule, ListTransformUnrollingRule, DistributivityRule,
+		    ArithmeticSimplificationRule, LeastGreatestSimplificationRule, CaseSimplificationRule,
+		    ConjunctionSimplificationRule, DatePartSimplificationRule, MonotonePredicateRule,
+		    DateTruncSimplificationRule, ComparisonSimplificationRule, RowComparisonSimplificationRule,
+		    InClauseSimplificationRule, InEnumSimplificationRule, EnumCompareSimplificationRule,
+		    EqualOrNullSimplification, MoveConstantsRule, MoveUnaryMinusRule, MonotonePreimageRule,
+		    LikeOptimizationRule, StringPrefixRule, InstrPrefixRule, OrderedAggregateOptimizer,
+		    DistinctAggregateOptimizer, DistinctWindowedOptimizer, RegexOptimizationRule, RegexpReplaceExtractRule,
+		    EmptyNeedleRemovalRule, NoopReplaceRemovalRule, EnumComparisonRule, JoinDependentFilterRule,
+		    TimeStampComparison, PredicateFactoringRule, ListComprehensionRewriteRule, ContainsToInClauseRule,
+		    NotComparisonSimplificationRule, NotConjunctionSimplificationRule>();
+		for (const auto expression_class : magic_enum::enum_values<ExpressionClass>()) {
+			for (const auto expression_type : magic_enum::enum_values<ExpressionType>()) {
+				const auto rules = Collect([&](const ExpressionMatcher &root) {
+					return root.CanMatch(expression_class, expression_type);
+				});
+				_of_kind.emplace(Key(expression_class, expression_type), rules);
+			}
+		}
+		_of_any_function = Collect([](const ExpressionMatcher &root) { return !root.Functions(); });
+		for (int position = 0; position < std::ssize(_rules); ++position) {
+			if (const auto *functions = At(position).root->Functions()) {
+				for (const auto name : functions->Names()) {
+					auto &rules = _of_function.try_emplace(Identifier {name}, _of_any_function).first->second;
+					rules |= uint64_t {1} << position;
+				}
+			}
+		}
+	}
+
+	template <class... RULES>
+	void Add() {
+		static_assert(sizeof...(RULES) <= std::numeric_limits<uint64_t>::digits);
+		_rules.reserve(sizeof...(RULES));
+		(_rules.push_back(std::make_unique<RULES>()), ...);
+		D_ASSERT(absl::c_all_of(_rules, [](const auto &rule) { return rule->root != nullptr; }));
+	}
+
+	uint64_t Collect(auto &&matches) const {
+		uint64_t rules = 0;
+		for (int position = 0; position < std::ssize(_rules); ++position) {
+			rules |= uint64_t {matches(*At(position).root)} << position;
+		}
+		return rules;
+	}
+
+	static uint16_t Key(ExpressionClass expression_class, ExpressionType expression_type) {
+		return static_cast<uint16_t>(static_cast<uint16_t>(expression_class) << 8 |
+		                             static_cast<uint16_t>(expression_type));
+	}
+
+	std::vector<std::unique_ptr<const Rule>> _rules;
+	irs::containers::FlatHashMap<uint16_t, uint64_t> _of_kind;
+	uint64_t _of_any_function = 0;
+	identifier_map_t<uint64_t> _of_function;
+};
+
+} // namespace
 
 bool ExpressionRewriter::ApplyRule(LogicalOperator &op, std::unique_ptr<Expression> &expr, bool is_root) {
 	std::vector<std::reference_wrapper<Expression>> bindings;
-	for (auto &rule : RulesFor(*expr)) {
+	const auto &index = RuleIndex::Get();
+	for (auto rules = index.RulesOf(*expr); rules != 0; rules &= rules - 1) {
+		const auto &rule = index.At(std::countr_zero(rules));
 		bindings.clear();
-		if (rule.get().root->Match(*expr, bindings)) {
+		if (rule.root->Match(*expr, bindings)) {
 			// the rule matches! try to apply it
 			bool rule_made_change = false;
 #ifdef D_ASSERT_IS_ENABLED
 			auto return_type = expr->GetReturnType();
 #endif
-			auto result = rule.get().Apply(*this, op, bindings, rule_made_change, is_root);
+			auto result = rule.Apply(*this, op, bindings, rule_made_change, is_root);
 			if (result) {
 				D_ASSERT(result->GetReturnType() != return_type ||
 				         result->GetReturnType().EqualsIncludingCollation(return_type));
@@ -102,37 +168,6 @@ bool ExpressionRewriter::ApplyRule(LogicalOperator &op, std::unique_ptr<Expressi
 static void CollectChildren(Expression &expr, std::vector<std::reference_wrapper<std::unique_ptr<Expression>>> &children) {
 	children.clear();
 	ExpressionIterator::EnumerateChildren(expr, [&](std::unique_ptr<Expression> &child) { children.push_back(child); });
-}
-
-static std::vector<std::reference_wrapper<const Rule>> SelectRules(ExpressionClass expression_class,
-                                                                   ExpressionType expression_type,
-                                                                   optional_ptr<const Identifier> function_name) {
-	std::vector<std::reference_wrapper<const Rule>> result;
-	for (auto &rule : ExpressionRules()) {
-		if (rule->root->CanMatch(expression_class, expression_type, function_name)) {
-			result.push_back(*rule);
-		}
-	}
-	return result;
-}
-
-const ExpressionRewriter::Rules &ExpressionRewriter::RulesFor(const Expression &expr) {
-	const auto expression_class = expr.GetExpressionClass();
-	const auto expression_type = expr.GetExpressionType();
-	auto [rule_set, inserted] = rule_sets.try_emplace(
-	    static_cast<uint16_t>(static_cast<uint16_t>(expression_class) << 8 | static_cast<uint16_t>(expression_type)));
-	if (expression_class != ExpressionClass::BOUND_FUNCTION) {
-		if (inserted) {
-			rule_set->second.rules = SelectRules(expression_class, expression_type, nullptr);
-		}
-		return rule_set->second.rules;
-	}
-	auto &name = expr.Cast<BoundFunctionExpression>().Function().GetName();
-	auto [function_rules, function_inserted] = rule_set->second.function_rules.try_emplace(name);
-	if (function_inserted) {
-		function_rules->second = SelectRules(expression_class, expression_type, name);
-	}
-	return function_rules->second;
 }
 
 std::unique_ptr<Expression> ExpressionRewriter::ApplyRules(LogicalOperator &op, std::unique_ptr<Expression> expr,

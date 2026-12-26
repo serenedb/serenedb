@@ -19,36 +19,24 @@ bool ExpressionMatcher::Match(Expression &expr, std::vector<std::reference_wrapp
 	return true;
 }
 
-bool ExpressionMatcher::CanMatch(ExpressionClass expression_class, ExpressionType expression_type,
-                                 optional_ptr<const Identifier> function_name) const {
+bool ExpressionMatcher::CanMatch(ExpressionClass expression_class, ExpressionType expression_type) const {
 	if (expr_type && !expr_type->Match(expression_type)) {
 		return false;
 	}
 	return expr_class == ExpressionClass::INVALID || expr_class == expression_class;
 }
 
-bool ComparisonExpressionMatcher::CanMatch(ExpressionClass expression_class, ExpressionType expression_type,
-                                           optional_ptr<const Identifier> function_name) const {
-	return ExpressionMatcher::CanMatch(expression_class, expression_type, function_name) &&
+bool ComparisonExpressionMatcher::CanMatch(ExpressionClass expression_class, ExpressionType expression_type) const {
+	return ExpressionMatcher::CanMatch(expression_class, expression_type) &&
 	       BoundComparisonExpression::IsComparison(expression_type);
 }
 
-bool InClauseExpressionMatcher::CanMatch(ExpressionClass expression_class, ExpressionType expression_type,
-                                         optional_ptr<const Identifier> function_name) const {
-	return ExpressionMatcher::CanMatch(expression_class, expression_type, function_name) &&
+bool InClauseExpressionMatcher::CanMatch(ExpressionClass expression_class, ExpressionType expression_type) const {
+	return ExpressionMatcher::CanMatch(expression_class, expression_type) &&
 	       expression_type == ExpressionType::COMPARE_IN;
 }
 
-bool FunctionExpressionMatcher::CanMatch(ExpressionClass expression_class, ExpressionType expression_type,
-                                         optional_ptr<const Identifier> function_name) const {
-	if (!ExpressionMatcher::CanMatch(expression_class, expression_type, function_name)) {
-		return false;
-	}
-	return !function || !function_name || function->MatchName(*function_name);
-}
-
-bool FoldableConstantMatcher::CanMatch(ExpressionClass expression_class, ExpressionType expression_type,
-                                       optional_ptr<const Identifier> function_name) const {
+bool FoldableConstantMatcher::CanMatch(ExpressionClass expression_class, ExpressionType expression_type) const {
 	return expression_class != ExpressionClass::BOUND_LAMBDA && !Expression::IsNeverFoldable(expression_class);
 }
 

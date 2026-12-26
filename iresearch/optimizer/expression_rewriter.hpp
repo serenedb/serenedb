@@ -12,7 +12,6 @@
 #include "iresearch/planner/logical_operator_visitor.hpp"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {
 class ClientContext;
@@ -58,19 +57,11 @@ public:
 	}
 
 private:
-	using Rules = std::vector<std::reference_wrapper<const Rule>>;
-
-	struct RuleSet {
-		Rules rules;
-		identifier_map_t<Rules> function_rules;
-	};
-
 	//! Apply a set of rules to a specific expression
 	std::unique_ptr<Expression> ApplyRules(LogicalOperator &op, std::unique_ptr<Expression> expr, bool &changes_made,
 	                                  bool is_root = false);
 	bool ApplyRule(LogicalOperator &op, std::unique_ptr<Expression> &expr, bool is_root);
 	bool RewriteLambdaBody(LogicalOperator &op, Expression &expr);
-	const Rules &RulesFor(const Expression &expr);
 
 	optional_ptr<LogicalOperator> op;
 	optional_ptr<Expression> current_parent;
@@ -80,7 +71,6 @@ private:
 	bool child_not_foldable = false;
 	bool not_foldable = false;
 	bool derives_filters = true;
-	irs::containers::NodeHashMap<uint16_t, RuleSet> rule_sets;
 };
 
 } // namespace duckdb

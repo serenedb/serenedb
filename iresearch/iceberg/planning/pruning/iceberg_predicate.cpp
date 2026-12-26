@@ -86,31 +86,26 @@ static bool MatchBoundsConstantTemplated(const Value& constant,
                                          ExpressionType comparison_type,
                                          const IcebergPredicateStats& stats,
                                          const IcebergTransform& transform) {
+  const bool has_not_null = stats.has_not_null && !stats.BoundsAreNull();
+  if (constant.IsNull()) {
+    switch (comparison_type) {
+      case ExpressionType::COMPARE_DISTINCT_FROM:
+        return has_not_null;
+      case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
+        return stats.has_null;
+      default:
+        return false;
+    }
+  }
+
   auto constant_value = TRANSFORM::ApplyTransform(constant, transform);
   if (constant_value.IsNull()) {
     //! Comparison with NULL is never true here
     return false;
   }
 
-  if (stats.BoundsAreNull()) {
-    // bounds are actually null, expression is not a null comparison expression
-    // those are handled in MatchBoundsExpression
-    // So we can return false since no remaining expression type will match a
-    // null value
-    D_ASSERT(comparison_type != ExpressionType::OPERATOR_IS_NOT_NULL);
-    D_ASSERT(comparison_type != ExpressionType::OPERATOR_IS_NULL);
-    D_ASSERT(comparison_type != ExpressionType::COMPARE_DISTINCT_FROM);
-    D_ASSERT(comparison_type != ExpressionType::COMPARE_NOT_DISTINCT_FROM);
-    return false;
-  }
-
-  if (!stats.has_not_null &&
-      comparison_type != ExpressionType::COMPARE_DISTINCT_FROM &&
-      comparison_type != ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
-    // has_not_null is false when every row of this column is NULL. Ordinary
-    // comparisons against a constant cannot match NULL so the file can be
-    // pruned. IS [NOT] DISTINCT FROM must consider NULL so cannot be pruned.
-    return false;
+  if (!has_not_null) {
+    return comparison_type == ExpressionType::COMPARE_DISTINCT_FROM;
   }
 
   if (!stats.upper_bound || !stats.lower_bound) {
@@ -184,6 +179,12 @@ static bool MatchBoundsIsNotNullFilter(const IcebergPredicateStats& stats) {
   return stats.has_not_null == true;
 }
 
+static bool HasSameTypeRank(const Value& key, const Value& other) {
+  const auto& a = StringValue::Get(key);
+  const auto& b = StringValue::Get(other);
+  return !a.empty() && !b.empty() && a[0] == b[0];
+}
+
 static bool TryEvaluateVariantScalarBound(ClientContext& context,
                                           const Expression& expr,
                                           Value& result) {
@@ -215,6 +216,10 @@ bool MatchVariantBounds(ClientContext& context, ExpressionType comparison_type,
                         const Expression& left, const Expression& right,
                         const IcebergPredicateStats& stats,
                         const IcebergTransform& transform) {
+  if (comparison_type == ExpressionType::COMPARE_GREATERTHAN ||
+      comparison_type == ExpressionType::COMPARE_GREATERTHANOREQUALTO) {
+    return true;
+  }
   if (!stats.lower_bound || !stats.upper_bound) {
     return true;
   }
@@ -227,7 +232,8 @@ bool MatchVariantBounds(ClientContext& context, ExpressionType comparison_type,
 
   Value right_constant;
   if (!ExpressionExecutor::TryEvaluateFoldable(context, right,
-                                               right_constant)) {
+                                               right_constant) ||
+      right_constant.IsNull()) {
     return true;
   }
 
@@ -239,6 +245,10 @@ bool MatchVariantBounds(ClientContext& context, ExpressionType comparison_type,
   }
   if (!TryEvaluateVariantScalarBound(context, *upper_copy,
                                      transformed_upper_bound)) {
+    return true;
+  }
+  if (!HasSameTypeRank(transformed_lower_bound, right_constant) ||
+      !HasSameTypeRank(transformed_upper_bound, right_constant)) {
     return true;
   }
   IcebergPredicateStats transformed_stats(stats);
@@ -332,8 +342,9 @@ static bool MatchBoundsExpression(ClientContext& context,
           downCast<BoundConstantExpression>(left).GetValue(),
           FlipComparisonExpression(comparison_type), stats, transform);
       } else if (is_identity && IsVariantReference(right)) {
-        return MatchVariantBounds(context, comparison_type, right, left, stats,
-                                  transform);
+        return MatchVariantBounds(context,
+                                  FlipComparisonExpression(comparison_type),
+                                  right, left, stats, transform);
       }
     }
     return true;

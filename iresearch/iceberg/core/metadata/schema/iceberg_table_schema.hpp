@@ -39,8 +39,6 @@ class IcebergTableSchema {
   optional_ptr<const IcebergColumnDefinition> TryGetColumnByFieldId(
     idx_t field_id) const;
   const IcebergColumnDefinition& GetColumnByFieldId(idx_t field_id) const;
-  optional_ptr<const IcebergColumnDefinition> TryGetScannedField(
-    const ColumnIndex& column_index) const;
   optional_ptr<const IcebergColumnDefinition> GetFromPath(
     const std::vector<Identifier>& path,
     optional_ptr<optional_idx> names_offset) const;

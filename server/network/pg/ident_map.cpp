@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/pg/ident_map.h"
+#include "network/pg/ident_map.hpp"
 
 #include <absl/strings/str_cat.h>
 

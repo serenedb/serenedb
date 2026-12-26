@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/duckdb_physical_search_update.h"
+#include "connector/duckdb_physical_search_update.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -33,12 +33,12 @@
 #include <ranges>
 #include <utility>
 
-#include "catalog/definition.h"
-#include "catalog/transaction.h"
-#include "catalog/view.h"
-#include "connector/table_columns.h"
-#include "search/search_table_changes.h"
-#include "search/store.h"
+#include "catalog/definition.hpp"
+#include "catalog/transaction.hpp"
+#include "catalog/view.hpp"
+#include "connector/table_columns.hpp"
+#include "search/search_table_changes.hpp"
+#include "search/store.hpp"
 
 namespace sdb::connector {
 namespace {

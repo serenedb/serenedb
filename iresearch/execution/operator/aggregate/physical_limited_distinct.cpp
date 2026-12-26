@@ -1,177 +1,213 @@
-#include "iresearch/execution/operator/aggregate/physical_limited_distinct.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/execution/aggregate_hashtable.hpp"
-#include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/execution/operator/aggregate/physical_limited_distinct.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include "iresearch/execution/aggregate_hashtable.hpp"
+#include "iresearch/execution/expression_executor.hpp"
+
 namespace duckdb {
 
-PhysicalLimitedDistinct::PhysicalLimitedDistinct(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
-                                                 std::vector<std::unique_ptr<Expression>> groups_p, idx_t limit_p,
-                                                 idx_t estimated_cardinality)
-    : PhysicalOperator(physical_plan, PhysicalOperatorType::LIMITED_DISTINCT, std::move(types), estimated_cardinality),
-      groups(std::move(groups_p)), limit(limit_p) {
-	for (auto &group : groups) {
-		group_types.push_back(group->GetReturnType());
-	}
+PhysicalLimitedDistinct::PhysicalLimitedDistinct(
+  PhysicalPlan& physical_plan, std::vector<LogicalType> types,
+  std::vector<std::unique_ptr<Expression>> groups_p, idx_t limit_p,
+  idx_t estimated_cardinality)
+  : PhysicalOperator(physical_plan, PhysicalOperatorType::LIMITED_DISTINCT,
+                     std::move(types), estimated_cardinality),
+    groups(std::move(groups_p)),
+    limit(limit_p) {
+  for (auto& group : groups) {
+    group_types.push_back(group->GetReturnType());
+  }
 }
 
 //===--------------------------------------------------------------------===//
 // Sink
 //===--------------------------------------------------------------------===//
 struct LimitedDistinctGlobalSinkState : public GlobalSinkState {
-	LimitedDistinctGlobalSinkState(const PhysicalLimitedDistinct &op, ClientContext &context)
-	    : limit_reached(false), ht(context, Allocator::Get(context), op.group_types) {
-	}
+  LimitedDistinctGlobalSinkState(const PhysicalLimitedDistinct& op,
+                                 ClientContext& context)
+    : limit_reached(false),
+      ht(context, Allocator::Get(context), op.group_types) {}
 
-	std::atomic<bool> limit_reached;
-	GroupedAggregateHashTable ht;
-	absl::Mutex combine_lock;
+  std::atomic<bool> limit_reached;
+  GroupedAggregateHashTable ht;
+  absl::Mutex combine_lock;
 };
 
 struct LimitedDistinctLocalSinkState : public LocalSinkState {
-	LimitedDistinctLocalSinkState(const PhysicalLimitedDistinct &op, ExecutionContext &context)
-	    : ht(context.client, Allocator::Get(context.client), op.group_types),
-	      group_executor(context.client, op.groups) {
-		group_chunk.Initialize(Allocator::Get(context.client), op.group_types);
-	}
+  LimitedDistinctLocalSinkState(const PhysicalLimitedDistinct& op,
+                                ExecutionContext& context)
+    : ht(context.client, Allocator::Get(context.client), op.group_types),
+      group_executor(context.client, op.groups) {
+    group_chunk.Initialize(Allocator::Get(context.client), op.group_types);
+  }
 
-	GroupedAggregateHashTable ht;
-	ExpressionExecutor group_executor;
-	DataChunk group_chunk;
-	DataChunk payload_chunk;
-	std::vector<idx_t> filter;
+  GroupedAggregateHashTable ht;
+  ExpressionExecutor group_executor;
+  DataChunk group_chunk;
+  DataChunk payload_chunk;
+  std::vector<idx_t> filter;
 };
 
-std::unique_ptr<GlobalSinkState> PhysicalLimitedDistinct::GetGlobalSinkState(ClientContext &context) const {
-	return std::make_unique<LimitedDistinctGlobalSinkState>(*this, context);
+std::unique_ptr<GlobalSinkState> PhysicalLimitedDistinct::GetGlobalSinkState(
+  ClientContext& context) const {
+  return std::make_unique<LimitedDistinctGlobalSinkState>(*this, context);
 }
 
-std::unique_ptr<LocalSinkState> PhysicalLimitedDistinct::GetLocalSinkState(ExecutionContext &context) const {
-	return std::make_unique<LimitedDistinctLocalSinkState>(*this, context);
+std::unique_ptr<LocalSinkState> PhysicalLimitedDistinct::GetLocalSinkState(
+  ExecutionContext& context) const {
+  return std::make_unique<LimitedDistinctLocalSinkState>(*this, context);
 }
 
-SinkResultType PhysicalLimitedDistinct::Sink(ExecutionContext &context, DataChunk &chunk,
-                                             OperatorSinkInput &input) const {
-	auto &gstate = input.global_state.Cast<LimitedDistinctGlobalSinkState>();
-	auto &lstate = input.local_state.Cast<LimitedDistinctLocalSinkState>();
+SinkResultType PhysicalLimitedDistinct::Sink(ExecutionContext& context,
+                                             DataChunk& chunk,
+                                             OperatorSinkInput& input) const {
+  auto& gstate = input.global_state.Cast<LimitedDistinctGlobalSinkState>();
+  auto& lstate = input.local_state.Cast<LimitedDistinctLocalSinkState>();
 
-	if (limit == 0) {
-		return SinkResultType::FINISHED;
-	}
+  if (limit == 0) {
+    return SinkResultType::FINISHED;
+  }
 
-	if (gstate.limit_reached) {
-		return SinkResultType::FINISHED;
-	}
+  if (gstate.limit_reached) {
+    return SinkResultType::FINISHED;
+  }
 
-	// Execute group expressions
-	lstate.group_chunk.Reset();
-	lstate.group_executor.Execute(chunk, lstate.group_chunk);
+  // Execute group expressions
+  lstate.group_chunk.Reset();
+  lstate.group_executor.Execute(chunk, lstate.group_chunk);
 
-	lstate.ht.AddChunk(lstate.group_chunk, lstate.payload_chunk, lstate.filter);
+  lstate.ht.AddChunk(lstate.group_chunk, lstate.payload_chunk, lstate.filter);
 
-	// Check if we have enough groups for early termination
-	if (limit > 0 && lstate.ht.Count() >= limit) {
-		gstate.limit_reached = true;
-		return SinkResultType::FINISHED;
-	}
+  // Check if we have enough groups for early termination
+  if (limit > 0 && lstate.ht.Count() >= limit) {
+    gstate.limit_reached = true;
+    return SinkResultType::FINISHED;
+  }
 
-	return SinkResultType::NEED_MORE_INPUT;
+  return SinkResultType::NEED_MORE_INPUT;
 }
 
-SinkCombineResultType PhysicalLimitedDistinct::Combine(ExecutionContext &context,
-                                                       OperatorSinkCombineInput &input) const {
-	auto &gstate = input.global_state.Cast<LimitedDistinctGlobalSinkState>();
-	auto &lstate = input.local_state.Cast<LimitedDistinctLocalSinkState>();
+SinkCombineResultType PhysicalLimitedDistinct::Combine(
+  ExecutionContext& context, OperatorSinkCombineInput& input) const {
+  auto& gstate = input.global_state.Cast<LimitedDistinctGlobalSinkState>();
+  auto& lstate = input.local_state.Cast<LimitedDistinctLocalSinkState>();
 
-	if (lstate.ht.Count() > 0) {
-		absl::MutexLock guard(gstate.combine_lock);
-		gstate.ht.Combine(lstate.ht);
-	}
-	return SinkCombineResultType::FINISHED;
+  if (lstate.ht.Count() > 0) {
+    absl::MutexLock guard(gstate.combine_lock);
+    gstate.ht.Combine(lstate.ht);
+  }
+  return SinkCombineResultType::FINISHED;
 }
 
-SinkFinalizeType PhysicalLimitedDistinct::Finalize(Pipeline &pipeline, Event &event, ClientContext &context,
-                                                   OperatorSinkFinalizeInput &input) const {
-	return SinkFinalizeType::READY;
+SinkFinalizeType PhysicalLimitedDistinct::Finalize(
+  Pipeline& pipeline, Event& event, ClientContext& context,
+  OperatorSinkFinalizeInput& input) const {
+  return SinkFinalizeType::READY;
 }
 
 //===--------------------------------------------------------------------===//
 // Source
 //===--------------------------------------------------------------------===//
 struct LimitedDistinctGlobalSourceState : public GlobalSourceState {
-	LimitedDistinctGlobalSourceState(const PhysicalLimitedDistinct &op, ClientContext &context)
-	    : initialized(false), total_rows(op.sink_state->Cast<LimitedDistinctGlobalSinkState>().ht.Count()),
-	      rows_scanned(0) {
-		group_chunk.Initialize(Allocator::Get(context), op.group_types);
-	}
+  LimitedDistinctGlobalSourceState(const PhysicalLimitedDistinct& op,
+                                   ClientContext& context)
+    : initialized(false),
+      total_rows(
+        op.sink_state->Cast<LimitedDistinctGlobalSinkState>().ht.Count()),
+      rows_scanned(0) {
+    group_chunk.Initialize(Allocator::Get(context), op.group_types);
+  }
 
-	AggregateHTScanState scan_state;
-	bool initialized;
-	const idx_t total_rows;
-	std::atomic<idx_t> rows_scanned;
-	DataChunk group_chunk;
-	DataChunk payload_chunk;
+  AggregateHTScanState scan_state;
+  bool initialized;
+  const idx_t total_rows;
+  std::atomic<idx_t> rows_scanned;
+  DataChunk group_chunk;
+  DataChunk payload_chunk;
 };
 
-std::unique_ptr<GlobalSourceState> PhysicalLimitedDistinct::GetGlobalSourceState(ClientContext &context) const {
-	return std::make_unique<LimitedDistinctGlobalSourceState>(*this, context);
+std::unique_ptr<GlobalSourceState>
+PhysicalLimitedDistinct::GetGlobalSourceState(ClientContext& context) const {
+  return std::make_unique<LimitedDistinctGlobalSourceState>(*this, context);
 }
 
-ProgressData PhysicalLimitedDistinct::GetProgress(ClientContext &context, GlobalSourceState &gstate) const {
-	auto &state = gstate.Cast<LimitedDistinctGlobalSourceState>();
-	ProgressData progress;
-	progress.total = double(std::max<idx_t>(state.total_rows, 1));
-	progress.done = state.total_rows == 0 ? 1.0 : double(state.rows_scanned.load(std::memory_order_relaxed));
-	return progress;
+ProgressData PhysicalLimitedDistinct::GetProgress(
+  ClientContext& context, GlobalSourceState& gstate) const {
+  auto& state = gstate.Cast<LimitedDistinctGlobalSourceState>();
+  ProgressData progress;
+  progress.total = double(std::max<idx_t>(state.total_rows, 1));
+  progress.done =
+    state.total_rows == 0
+      ? 1.0
+      : double(state.rows_scanned.load(std::memory_order_relaxed));
+  return progress;
 }
 
-void PhysicalLimitedDistinct::SourceFinished(ClientContext &context, GlobalSourceState &gstate) const {
-	auto &state = gstate.Cast<LimitedDistinctGlobalSourceState>();
-	state.rows_scanned.store(state.total_rows, std::memory_order_relaxed);
+void PhysicalLimitedDistinct::SourceFinished(ClientContext& context,
+                                             GlobalSourceState& gstate) const {
+  auto& state = gstate.Cast<LimitedDistinctGlobalSourceState>();
+  state.rows_scanned.store(state.total_rows, std::memory_order_relaxed);
 }
 
-std::unique_ptr<LocalSourceState> PhysicalLimitedDistinct::GetLocalSourceState(ExecutionContext &context,
-                                                                          GlobalSourceState &gstate) const {
-	return std::make_unique<LocalSourceState>();
+std::unique_ptr<LocalSourceState> PhysicalLimitedDistinct::GetLocalSourceState(
+  ExecutionContext& context, GlobalSourceState& gstate) const {
+  return std::make_unique<LocalSourceState>();
 }
 
-SourceResultType PhysicalLimitedDistinct::GetDataInternal(ExecutionContext &context, DataChunk &chunk,
-                                                          OperatorSourceInput &input) const {
-	auto &gstate_sink = sink_state->Cast<LimitedDistinctGlobalSinkState>();
-	auto &gstate_source = input.global_state.Cast<LimitedDistinctGlobalSourceState>();
+SourceResultType PhysicalLimitedDistinct::GetDataInternal(
+  ExecutionContext& context, DataChunk& chunk,
+  OperatorSourceInput& input) const {
+  auto& gstate_sink = sink_state->Cast<LimitedDistinctGlobalSinkState>();
+  auto& gstate_source =
+    input.global_state.Cast<LimitedDistinctGlobalSourceState>();
 
-	if (!gstate_source.initialized) {
-		gstate_sink.ht.InitializeScan(gstate_source.scan_state);
-		gstate_source.initialized = true;
-	}
+  if (!gstate_source.initialized) {
+    gstate_sink.ht.InitializeScan(gstate_source.scan_state);
+    gstate_source.initialized = true;
+  }
 
-	while (true) {
-		gstate_source.group_chunk.Reset();
+  while (true) {
+    gstate_source.group_chunk.Reset();
 
-		if (!gstate_sink.ht.Scan(gstate_source.scan_state, gstate_source.group_chunk, gstate_source.payload_chunk)) {
-			return SourceResultType::FINISHED;
-		}
-		// Aggregate hash table scan returns "has more" when advancing between partitions, even if the current
-		// output chunk is empty. Keep scanning until we either see rows or exhaust the partitions.
-		if (gstate_source.group_chunk.size() > 0) {
-			break;
-		}
-	}
+    if (!gstate_sink.ht.Scan(gstate_source.scan_state,
+                             gstate_source.group_chunk,
+                             gstate_source.payload_chunk)) {
+      return SourceResultType::FINISHED;
+    }
+    // Aggregate hash table scan returns "has more" when advancing between
+    // partitions, even if the current output chunk is empty. Keep scanning
+    // until we either see rows or exhaust the partitions.
+    if (gstate_source.group_chunk.size() > 0) {
+      break;
+    }
+  }
 
-	chunk.Reference(gstate_source.group_chunk);
+  chunk.Reference(gstate_source.group_chunk);
 
-	gstate_source.rows_scanned.fetch_add(chunk.size(), std::memory_order_relaxed);
-	return chunk.size() == 0 ? SourceResultType::FINISHED : SourceResultType::HAVE_MORE_OUTPUT;
+  gstate_source.rows_scanned.fetch_add(chunk.size(), std::memory_order_relaxed);
+  return chunk.size() == 0 ? SourceResultType::FINISHED
+                           : SourceResultType::HAVE_MORE_OUTPUT;
 }
 
-InsertionOrderPreservingMap<std::string> PhysicalLimitedDistinct::ParamsToString() const {
-	InsertionOrderPreservingMap<std::string> result;
-	result["Groups"] = absl::StrJoin(groups, "\n", ExpressionNameFormatter());
-	result["Limit"] = absl::StrCat(limit);
-	return result;
+InsertionOrderPreservingMap<std::string>
+PhysicalLimitedDistinct::ParamsToString() const {
+  InsertionOrderPreservingMap<std::string> result;
+  result["Groups"] = absl::StrJoin(groups, "\n", ExpressionNameFormatter());
+  result["Limit"] = absl::StrCat(limit);
+  return result;
 }
 
-} // namespace duckdb
+}  // namespace duckdb

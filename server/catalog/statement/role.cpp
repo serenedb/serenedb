@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/statement/role.h"
+#include "catalog/statement/role.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/container/btree_map.h>
@@ -34,13 +34,13 @@
 #include <string_view>
 #include <utility>
 
-#include "catalog/names.h"
-#include "catalog/rights.h"
-#include "catalog/role_walk.h"
-#include "catalog/statement/alter.h"
-#include "catalog/statement/describe.h"
-#include "catalog/statement/drop.h"
-#include "catalog/statement/grant.h"
+#include "catalog/names.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/role_walk.hpp"
+#include "catalog/statement/alter.hpp"
+#include "catalog/statement/describe.hpp"
+#include "catalog/statement/drop.hpp"
+#include "catalog/statement/grant.hpp"
 
 namespace sdb::catalog {
 namespace {

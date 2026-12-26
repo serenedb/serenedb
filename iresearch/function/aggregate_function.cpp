@@ -89,42 +89,49 @@ void AggregateFinalizeInputData::InitializeLocalState() {
   }
 }
 
-AggregateStateValueRead AggregateStateValueRead::FromField(const AggregateStateField &root, idx_t state_size) {
-	AggregateStateValueRead result;
-	// Optional wrappers share their parent's base, struct members are relative to the struct's base
-	idx_t base = 0;
-	std::reference_wrapper<const AggregateStateField> field = root;
-	while (field.get().kind != AggregateFieldKind::PRIMITIVE) {
-		auto &current = field.get();
-		if (current.children.size() != 1) {
-			throw InternalException("AggregateStateValueRead: the state holds no single plain value");
-		}
-		switch (current.kind) {
-		case AggregateFieldKind::OPTIONAL_VALUE:
-			if (result.flag_count == MAX_FLAGS) {
-				throw InternalException("AggregateStateValueRead: unsupported optional nesting");
-			}
-			result.flag_offsets[result.flag_count++] = base + current.field_offset;
-			break;
-		case AggregateFieldKind::STRUCT:
-			base += current.field_offset;
-			break;
-		default:
-			throw InternalException("AggregateStateValueRead: the state holds no single plain value");
-		}
-		field = current.children[0];
-	}
-	result.value_offset = base + field.get().field_offset;
-	result.value_width = field.get().field_size;
-	if (result.value_offset + result.value_width > state_size) {
-		throw InternalException("AggregateStateValueRead: the value lies outside the state");
-	}
-	for (idx_t flag_idx = 0; flag_idx < result.flag_count; flag_idx++) {
-		if (result.flag_offsets[flag_idx] >= state_size) {
-			throw InternalException("AggregateStateValueRead: a flag lies outside the state");
-		}
-	}
-	return result;
+AggregateStateValueRead AggregateStateValueRead::FromField(
+  const AggregateStateField& root, idx_t state_size) {
+  AggregateStateValueRead result;
+  // Optional wrappers share their parent's base, struct members are relative to
+  // the struct's base
+  idx_t base = 0;
+  std::reference_wrapper<const AggregateStateField> field = root;
+  while (field.get().kind != AggregateFieldKind::PRIMITIVE) {
+    auto& current = field.get();
+    if (current.children.size() != 1) {
+      throw InternalException(
+        "AggregateStateValueRead: the state holds no single plain value");
+    }
+    switch (current.kind) {
+      case AggregateFieldKind::OPTIONAL_VALUE:
+        if (result.flag_count == MAX_FLAGS) {
+          throw InternalException(
+            "AggregateStateValueRead: unsupported optional nesting");
+        }
+        result.flag_offsets[result.flag_count++] = base + current.field_offset;
+        break;
+      case AggregateFieldKind::STRUCT:
+        base += current.field_offset;
+        break;
+      default:
+        throw InternalException(
+          "AggregateStateValueRead: the state holds no single plain value");
+    }
+    field = current.children[0];
+  }
+  result.value_offset = base + field.get().field_offset;
+  result.value_width = field.get().field_size;
+  if (result.value_offset + result.value_width > state_size) {
+    throw InternalException(
+      "AggregateStateValueRead: the value lies outside the state");
+  }
+  for (idx_t flag_idx = 0; flag_idx < result.flag_count; flag_idx++) {
+    if (result.flag_offsets[flag_idx] >= state_size) {
+      throw InternalException(
+        "AggregateStateValueRead: a flag lies outside the state");
+    }
+  }
+  return result;
 }
 
 AggregateFunction::AggregateFunction(
@@ -136,9 +143,8 @@ AggregateFunction::AggregateFunction(
   aggregate_destructor_t destructor, aggregate_statistics_t statistics,
   aggregate_window_batch_t window_batch, aggregate_serialize_t serialize,
   aggregate_deserialize_t deserialize)
-  : SimpleFunction{
-      std::move(name),
-      FunctionSignature{std::move(arguments), std::move(return_type)}} {
+  : SimpleFunction{std::move(name), FunctionSignature{std::move(arguments),
+                                                      std::move(return_type)}} {
   properties.null_handling = null_handling;
   this->state_size = state_size;
   this->initialize = initialize;

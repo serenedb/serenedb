@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/utils/acl.h"
+#include "pg/catalog/utils/acl.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -32,8 +32,8 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <utility>
 
-#include "catalog/builtin.h"
-#include "pg/catalog/utils/lookup.h"
+#include "catalog/builtin.hpp"
+#include "pg/catalog/utils/lookup.hpp"
 
 using sdb::catalog::AclMode;
 using sdb::catalog::Grant;

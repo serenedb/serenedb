@@ -25,7 +25,7 @@
 #include <string_view>
 #include <vector>
 
-#include "pg/catalog/tables/tables.h"
+#include "pg/catalog/tables/tables.hpp"
 
 using sdb::catalog::Kind;
 using sdb::catalog::Object;

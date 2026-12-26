@@ -20,7 +20,7 @@
 
 #include <iresearch/pg/types/mapping.hpp>
 
-#include "pg/catalog/tables/tables.h"
+#include "pg/catalog/tables/tables.hpp"
 
 using sdb::catalog::Object;
 using sdb::catalog::SequenceDefinition;

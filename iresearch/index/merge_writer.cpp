@@ -40,7 +40,7 @@
 #include "iresearch/index/merge/merge_executor.hpp"
 #include "iresearch/index/merge/merge_plan.hpp"
 #include "iresearch/index/merge/merged_postings.hpp"
-#include "iresearch/index/merge/merged_terms.tpp"
+#include "iresearch/index/merge/merged_terms_impl.hpp"
 #include "iresearch/index/merge/norms_unit.hpp"
 #include "iresearch/index/merge/postings_unit.hpp"
 #include "iresearch/index/segment_reader.hpp"

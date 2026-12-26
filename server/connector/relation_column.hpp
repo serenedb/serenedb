@@ -25,7 +25,7 @@
 #include <limits>
 #include <string_view>
 
-#include "catalog/oid.h"
+#include "catalog/oid.hpp"
 
 namespace sdb::connector {
 

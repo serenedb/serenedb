@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/planner/expression/bound_subquery_expression.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -16,102 +19,71 @@
 namespace duckdb {
 
 class BoundSubqueryExpression : public Expression {
-public:
-	static constexpr const ExpressionClass TYPE = ExpressionClass::BOUND_SUBQUERY;
+ public:
+  static constexpr const ExpressionClass TYPE = ExpressionClass::BOUND_SUBQUERY;
 
-public:
-	explicit BoundSubqueryExpression(LogicalType return_type);
+ public:
+  explicit BoundSubqueryExpression(LogicalType return_type);
 
-	bool IsCorrelated() const {
-		return !binder->correlated_columns.empty();
-	}
-	bool IsPerCall() const {
-		return per_call;
-	}
-	void SetPerCall() {
-		per_call = true;
-	}
+  bool IsCorrelated() const { return !binder->correlated_columns.empty(); }
+  bool IsPerCall() const { return per_call; }
+  void SetPerCall() { per_call = true; }
 
-public:
-	const std::shared_ptr<Binder> &GetBinder() const {
-		return binder;
-	}
-	std::shared_ptr<Binder> &GetBinderMutable() {
-		return binder;
-	}
-	const BoundStatement &Subquery() const {
-		return subquery;
-	}
-	BoundStatement &SubqueryMutable() {
-		return subquery;
-	}
-	SubqueryType GetSubqueryType() const {
-		return subquery_type;
-	}
-	SubqueryType &SubqueryTypeMutable() {
-		return subquery_type;
-	}
-	const std::vector<std::unique_ptr<Expression>> &GetChildren() const {
-		return children;
-	}
-	std::vector<std::unique_ptr<Expression>> &GetChildrenMutable() {
-		return children;
-	}
-	const std::vector<LogicalType> &GetChildTypes() const {
-		return child_types;
-	}
-	std::vector<LogicalType> &ChildTypesMutable() {
-		return child_types;
-	}
-	const std::vector<LogicalType> &GetChildTargets() const {
-		return child_targets;
-	}
-	std::vector<LogicalType> &ChildTargetsMutable() {
-		return child_targets;
-	}
-	ExpressionType ComparisonType() const {
-		return comparison_type;
-	}
-	ExpressionType &ComparisonTypeMutable() {
-		return comparison_type;
-	}
-	bool HasSubquery() const override {
-		return true;
-	}
-	bool IsScalar() const override {
-		return false;
-	}
-	bool IsFoldable() const override {
-		return false;
-	}
-	using Expression::IsVolatile;
-	std::string ToString() const override;
+ public:
+  const std::shared_ptr<Binder>& GetBinder() const { return binder; }
+  std::shared_ptr<Binder>& GetBinderMutable() { return binder; }
+  const BoundStatement& Subquery() const { return subquery; }
+  BoundStatement& SubqueryMutable() { return subquery; }
+  SubqueryType GetSubqueryType() const { return subquery_type; }
+  SubqueryType& SubqueryTypeMutable() { return subquery_type; }
+  const std::vector<std::unique_ptr<Expression>>& GetChildren() const {
+    return children;
+  }
+  std::vector<std::unique_ptr<Expression>>& GetChildrenMutable() {
+    return children;
+  }
+  const std::vector<LogicalType>& GetChildTypes() const { return child_types; }
+  std::vector<LogicalType>& ChildTypesMutable() { return child_types; }
+  const std::vector<LogicalType>& GetChildTargets() const {
+    return child_targets;
+  }
+  std::vector<LogicalType>& ChildTargetsMutable() { return child_targets; }
+  ExpressionType ComparisonType() const { return comparison_type; }
+  ExpressionType& ComparisonTypeMutable() { return comparison_type; }
+  bool HasSubquery() const override { return true; }
+  bool IsScalar() const override { return false; }
+  bool IsFoldable() const override { return false; }
+  using Expression::IsVolatile;
+  std::string ToString() const override;
 
-	bool Equals(const BaseExpression &other) const override;
+  bool Equals(const BaseExpression& other) const override;
 
-	std::unique_ptr<Expression> Copy() const override;
+  std::unique_ptr<Expression> Copy() const override;
 
-	bool PropagatesNullValues() const override;
+  bool PropagatesNullValues() const override;
 
-protected:
-	bool IsNodeVolatile() const override;
+ protected:
+  bool IsNodeVolatile() const override;
 
-private:
-	//! The binder used to bind the subquery node
-	std::shared_ptr<Binder> binder;
-	//! The bound subquery node
-	BoundStatement subquery;
-	//! The subquery type
-	SubqueryType subquery_type;
-	//! the child expressions to compare with (in case of IN, ANY, ALL operators)
-	std::vector<std::unique_ptr<Expression>> children;
-	//! The comparison type of the child expression with the subquery (in case of ANY, ALL operators)
-	ExpressionType comparison_type;
-	//! The LogicalTypes of the subquery result. Only used for ANY expressions.
-	std::vector<LogicalType> child_types;
-	//! The target LogicalType of the subquery result (i.e. to which type it should be casted, if child_type <>
-	//! child_target). Only used for ANY expressions.
-	std::vector<LogicalType> child_targets;
-	bool per_call = false;
+ private:
+  //! The binder used to bind the subquery node
+  std::shared_ptr<Binder> binder;
+  //! The bound subquery node
+  BoundStatement subquery;
+  //! The subquery type
+  SubqueryType subquery_type;
+  //! the child expressions to compare with (in case of IN, ANY, ALL operators)
+  std::vector<std::unique_ptr<Expression>> children;
+  //! The comparison type of the child expression with the subquery (in case of
+  //! ANY, ALL operators)
+  ExpressionType comparison_type;
+  //! The LogicalTypes of the subquery result. Only used for ANY expressions.
+  std::vector<LogicalType> child_types;
+  //! The target LogicalType of the subquery result (i.e. to which type it
+  //! should be casted, if child_type <> child_target). Only used for ANY
+  //! expressions.
+  std::vector<LogicalType> child_targets;
+  bool per_call = false;
 };
-} // namespace duckdb
+
+}  // namespace duckdb

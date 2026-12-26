@@ -547,7 +547,7 @@ sdb_instantiate(
     PREFIX builders
     NAMESPACE irs
     INCLUDE
-        iresearch/search/queries/query_builder_impl.tpp
+        iresearch/search/queries/query_builder_plans.hpp
         @QUERY.MAKE@
         @QUERY.HEADER@
     CALL "template class QueryBuilderImpl<@QUERY.TYPE@>;"
@@ -559,7 +559,7 @@ sdb_instantiate(
     PREFIX multi_term
     NAMESPACE irs
     INCLUDE
-        iresearch/search/queries/query_builder_impl.tpp
+        iresearch/search/queries/query_builder_plans.hpp
         iresearch/search/detail/make_term.hpp
         iresearch/search/queries/multiterm_query.hpp
     CALL "template class QueryBuilderImpl<MultiTermQuery>;"
@@ -570,7 +570,7 @@ sdb_instantiate(
     PREFIX wildcard_ngram
     NAMESPACE irs
     INCLUDE
-        iresearch/search/queries/query_builder_impl.tpp
+        iresearch/search/queries/query_builder_plans.hpp
         iresearch/search/detail/wildcard_ngram_of.hpp
     CALL "template class QueryBuilderImpl<WildcardNGramQuery>;"
 )
@@ -690,7 +690,7 @@ sdb_instantiate(
     DIR search/query
     NAMESPACE irs
     INCLUDE
-        iresearch/search/queries/query_builder_impl.tpp
+        iresearch/search/queries/query_builder_plans.hpp
         @QUERY.MAKE@
         @QUERY.HEADER@
     CALL "template class QueryBuilderImpl<@QUERY.TYPE@>;"

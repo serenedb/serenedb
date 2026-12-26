@@ -1,51 +1,50 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/planner/expression/bound_parameter_data.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/common/types/value.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
+#include "iresearch/common/types/value.hpp"
 
 namespace duckdb {
 
 struct BoundParameterData {
-public:
-	BoundParameterData() {
-	}
-	explicit BoundParameterData(Value val) : value(std::move(val)), return_type(GetDefaultType(value.type())) {
-	}
-	BoundParameterData(Value val, LogicalType type_p) : value(std::move(val)), return_type(std::move(type_p)) {
-	}
+ public:
+  BoundParameterData() {}
+  explicit BoundParameterData(Value val)
+    : value(std::move(val)), return_type(GetDefaultType(value.type())) {}
+  BoundParameterData(Value val, LogicalType type_p)
+    : value(std::move(val)), return_type(std::move(type_p)) {}
 
-private:
-	Value value;
+ private:
+  Value value;
 
-public:
-	LogicalType return_type;
+ public:
+  LogicalType return_type;
 
-public:
-	void SetValue(Value val) {
-		value = std::move(val);
-	}
+ public:
+  void SetValue(Value val) { value = std::move(val); }
 
-	const Value &GetValue() const {
-		return value;
-	}
+  const Value& GetValue() const { return value; }
 
-	void Serialize(Serializer &serializer) const;
+  void Serialize(Serializer& serializer) const;
 
-private:
-	LogicalType GetDefaultType(const LogicalType &type) {
-		if (value.type().id() == LogicalTypeId::VARCHAR && StringType::GetCollation(type).empty()) {
-			return LogicalTypeId::STRING_LITERAL;
-		}
-		return value.type();
-	}
+ private:
+  LogicalType GetDefaultType(const LogicalType& type) {
+    if (value.type().id() == LogicalTypeId::VARCHAR &&
+        StringType::GetCollation(type).empty()) {
+      return LogicalTypeId::STRING_LITERAL;
+    }
+    return value.type();
+  }
 };
 
-} // namespace duckdb
+}  // namespace duckdb

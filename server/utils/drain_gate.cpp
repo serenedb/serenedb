@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "drain_gate.h"
+#include "drain_gate.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/synchronization/mutex.h>

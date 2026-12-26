@@ -184,8 +184,7 @@ std::unique_ptr<SQLStatement>
 PEGTransformerFactory::TransformCheckpointStatement(
   PEGTransformer& transformer, const std::optional<bool>& force,
   const std::optional<Identifier>& database) {
-  return std::make_unique<CheckpointStatement>(
-    database.value_or(Identifier{}));
+  return std::make_unique<CheckpointStatement>(database.value_or(Identifier{}));
 }
 
 bool PEGTransformerFactory::TransformCheckpointForce(

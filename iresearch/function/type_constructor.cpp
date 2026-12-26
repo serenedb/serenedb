@@ -29,10 +29,10 @@
 #include <span>
 #include <string_view>
 
-#include "catalog/builtin.h"
-#include "catalog/definition.h"
-#include "catalog/names.h"
-#include "catalog/source.h"
+#include "catalog/builtin.hpp"
+#include "catalog/definition.hpp"
+#include "catalog/names.hpp"
+#include "catalog/source.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/function/function_overloads.hpp"
 #include "iresearch/planner/expression_binder.hpp"
@@ -305,11 +305,10 @@ LogicalType TypeConstructorSet::Bind(optional_ptr<ClientContext> context,
       return first.Bind({context, base_type, arguments, location});
     }
     if (functions.size() == 1) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_SYNTAX_ERROR),
-        ERR_MSG("Type ", SQLQuotedIdentifier::ToString(name),
-                " does not take any type parameters"),
-        CURSOR_POS(location.CursorPosition()));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("Type ", SQLQuotedIdentifier::ToString(name),
+                              " does not take any type parameters"),
+                      CURSOR_POS(location.CursorPosition()));
     }
   }
 
@@ -317,18 +316,17 @@ LogicalType TypeConstructorSet::Bind(optional_ptr<ClientContext> context,
   types.reserve(arguments.size());
   for (const auto& argument : arguments) {
     if (!argument.HasName() && !types.empty() && !types.back().name.empty()) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_SYNTAX_ERROR),
-        ERR_MSG("Type parameter ", ToValue(argument).ToString(), " for type ",
-                SQLQuotedIdentifier::ToString(name),
-                " cannot follow a named type parameter"),
-        CURSOR_POS(argument.GetQueryLocation().CursorPosition()));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("Type parameter ", ToValue(argument).ToString(),
+                              " for type ", SQLQuotedIdentifier::ToString(name),
+                              " cannot follow a named type parameter"),
+                      CURSOR_POS(argument.GetQueryLocation().CursorPosition()));
     }
-    types.push_back(argument.IsTypeArgument()
-                      ? ArgumentType{.name = argument.GetName(),
-                                     .type = &argument.GetType()}
-                      : ArgumentTypeOf(argument.GetName(), argument.GetType(),
-                                       argument.GetValue()));
+    types.push_back(
+      argument.IsTypeArgument()
+        ? ArgumentType{.name = argument.GetName(), .type = &argument.GetType()}
+        : ArgumentTypeOf(argument.GetName(), argument.GetType(),
+                         argument.GetValue()));
   }
   const auto cheapest = ChooseOverloads(*this, types);
   if (cheapest.empty()) {

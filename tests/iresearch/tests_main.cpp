@@ -51,10 +51,10 @@
 #include <limits>
 #include <vector>
 
-#include "app/embedded.h"
-#include "gtest_command.h"
+#include "app/embedded.hpp"
+#include "gtest_command.hpp"
 #include "index/doc_generator.hpp"
-#include "test_functions.h"
+#include "test_functions.hpp"
 #include "test_resources.hpp"
 #include "tests_config.hpp"
 #include "tests_shared.hpp"

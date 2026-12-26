@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/pg/startup_request.h"
+#include "network/pg/startup_request.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>

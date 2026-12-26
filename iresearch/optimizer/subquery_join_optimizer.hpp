@@ -34,47 +34,59 @@ class LogicalComparisonJoin;
 class Optimizer;
 
 class SubqueryJoinOptimizer : private LogicalOperatorVisitor {
-public:
-	SubqueryJoinOptimizer(Optimizer &optimizer, std::unique_ptr<LogicalOperator> &root);
+ public:
+  SubqueryJoinOptimizer(Optimizer& optimizer,
+                        std::unique_ptr<LogicalOperator>& root);
 
-	void Optimize();
+  void Optimize();
 
-	static bool BoundsDecideInequality(ClientContext &context, const LogicalType &type);
-	static bool HoldsFewKeys(ClientContext &context, LogicalComparisonJoin &join, idx_t side);
-	static bool RepeatsOuterKeys(ClientContext &context, LogicalComparisonJoin &join);
+  static bool BoundsDecideInequality(ClientContext& context,
+                                     const LogicalType& type);
+  static bool HoldsFewKeys(ClientContext& context, LogicalComparisonJoin& join,
+                           idx_t side);
+  static bool RepeatsOuterKeys(ClientContext& context,
+                               LogicalComparisonJoin& join);
 
-private:
-	class JoinEstimates;
-	class OuterRows;
-	struct GroupedKeys {
-		optional_ptr<LogicalAggregate> aggregate;
-		std::vector<std::unique_ptr<Expression>> keys;
-	};
+ private:
+  class JoinEstimates;
+  class OuterRows;
+  struct GroupedKeys {
+    optional_ptr<LogicalAggregate> aggregate;
+    std::vector<std::unique_ptr<Expression>> keys;
+  };
 
-	void VisitOperator(std::unique_ptr<LogicalOperator> &op) override;
-	void VisitChildren(LogicalOperator &op);
-	bool ReadsAllRows(LogicalOperator &op);
-	bool RestrictBelowOuterJoin(std::unique_ptr<LogicalOperator> &op);
-	bool HasUniqueKeys(LogicalComparisonJoin &join);
-	bool HasSmallerOuterSide(LogicalComparisonJoin &join, JoinEstimates &estimates);
-	bool HasFewMatchingOuterRows(LogicalComparisonJoin &join, JoinEstimates &estimates);
-	bool IsNeverNull(LogicalComparisonJoin &join);
-	optional_idx CountRepeatedKeys(LogicalComparisonJoin &join, const JoinCondition &inequality,
-	                               JoinEstimates &estimates);
-	void ReduceInnerSide(LogicalComparisonJoin &join, JoinCondition &inequality, idx_t key_count);
-	void GroupInnerSide(std::unique_ptr<LogicalOperator> &op, idx_t inequality, idx_t key_count);
-	std::vector<ExpressionType> ComparisonsOfKeys(LogicalComparisonJoin &join);
-	static GroupedKeys FindGroupedKeys(LogicalComparisonJoin &join, bool only_null_safe_keys);
-	void RestrictInnerSide(std::unique_ptr<LogicalOperator> &op, idx_t key_count, bool only_null_safe_keys = false);
-	void RestrictByNullSafeKeys(std::unique_ptr<LogicalOperator> &op);
-	void RestrictGroupedSide(std::unique_ptr<LogicalOperator> &op);
-	void SearchDistinctOuterKeys(std::unique_ptr<LogicalOperator> &op, idx_t inequality);
+  void VisitOperator(std::unique_ptr<LogicalOperator>& op) override;
+  void VisitChildren(LogicalOperator& op);
+  bool ReadsAllRows(LogicalOperator& op);
+  bool RestrictBelowOuterJoin(std::unique_ptr<LogicalOperator>& op);
+  bool HasUniqueKeys(LogicalComparisonJoin& join);
+  bool HasSmallerOuterSide(LogicalComparisonJoin& join,
+                           JoinEstimates& estimates);
+  bool HasFewMatchingOuterRows(LogicalComparisonJoin& join,
+                               JoinEstimates& estimates);
+  bool IsNeverNull(LogicalComparisonJoin& join);
+  optional_idx CountRepeatedKeys(LogicalComparisonJoin& join,
+                                 const JoinCondition& inequality,
+                                 JoinEstimates& estimates);
+  void ReduceInnerSide(LogicalComparisonJoin& join, JoinCondition& inequality,
+                       idx_t key_count);
+  void GroupInnerSide(std::unique_ptr<LogicalOperator>& op, idx_t inequality,
+                      idx_t key_count);
+  std::vector<ExpressionType> ComparisonsOfKeys(LogicalComparisonJoin& join);
+  static GroupedKeys FindGroupedKeys(LogicalComparisonJoin& join,
+                                     bool only_null_safe_keys);
+  void RestrictInnerSide(std::unique_ptr<LogicalOperator>& op, idx_t key_count,
+                         bool only_null_safe_keys = false);
+  void RestrictByNullSafeKeys(std::unique_ptr<LogicalOperator>& op);
+  void RestrictGroupedSide(std::unique_ptr<LogicalOperator>& op);
+  void SearchDistinctOuterKeys(std::unique_ptr<LogicalOperator>& op,
+                               idx_t inequality);
 
-	Optimizer &optimizer;
-	std::unique_ptr<LogicalOperator> &root;
-	irs::containers::FlatHashSet<TableIndex> null_is_false;
-	bool in_recursive_step = false;
-	bool streams_outer_rows = false;
+  Optimizer& optimizer;
+  std::unique_ptr<LogicalOperator>& root;
+  irs::containers::FlatHashSet<TableIndex> null_is_false;
+  bool in_recursive_step = false;
+  bool streams_outer_rows = false;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

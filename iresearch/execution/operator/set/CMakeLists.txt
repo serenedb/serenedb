@@ -9,7 +9,10 @@ add_library_unity(
   recursive_cte_scheduling.cpp
   physical_recursive_cte_state.cpp
   physical_recursive_cte_union.cpp
-  physical_cte.cpp)
+  physical_cte.cpp
+)
 set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_operator_set>
-    PARENT_SCOPE)
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_operator_set>
+    PARENT_SCOPE
+)

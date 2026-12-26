@@ -33,8 +33,9 @@ void Take(Identifier& table, const Identifier& given, std::string_view what) {
   }
   if (!table.empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
-                    ERR_MSG(what, " TABLE cannot be specified multiple times "
-                                  "in REFERENCING clause"));
+                    ERR_MSG(what,
+                            " TABLE cannot be specified multiple times "
+                            "in REFERENCING clause"));
   }
   table = given;
 }

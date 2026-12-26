@@ -18,15 +18,16 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-
 #pragma once
 
 namespace duckdb {
+
 class Expression;
 class LogicalOperator;
 
-//! Check volatility, excluding the built-in error() but including its arguments.
-bool HasVolatileExpressionsIgnoringError(const Expression &expr);
-bool HasVolatileExpressionsIgnoringError(const LogicalOperator &op);
+//! Check volatility, excluding the built-in error() but including its
+//! arguments.
+bool HasVolatileExpressionsIgnoringError(const Expression& expr);
+bool HasVolatileExpressionsIgnoringError(const LogicalOperator& op);
 
-} // namespace duckdb
+}  // namespace duckdb

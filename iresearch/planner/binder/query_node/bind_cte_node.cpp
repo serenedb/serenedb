@@ -27,8 +27,8 @@
 #include <string_view>
 #include <utility>
 
-#include "catalog/plan_uses.h"
-#include "catalog/source.h"
+#include "catalog/plan_uses.hpp"
+#include "catalog/source.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -166,12 +166,12 @@ IRS_NO_INLINE BoundStatement Binder::BindWithCTEs(QueryNode& node) {
     const auto type = cte->query_node->type;
     if (HasSideEffects(type) && parent && !cte->is_trigger_generated &&
         !cte->is_at_top_of_body) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                      ERR_MSG("WITH clause containing a ",
-                              type == QueryNodeType::COPY_QUERY_NODE
-                                ? "COPY"
-                                : "data-modifying",
-                              " statement must be at the top level"));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG(
+          "WITH clause containing a ",
+          type == QueryNodeType::COPY_QUERY_NODE ? "COPY" : "data-modifying",
+          " statement must be at the top level"));
     }
     writes += Writes(type);
     ctes.push_back(current.get().PrepareCTE(name, *cte, !ctes.empty()));
@@ -210,9 +210,9 @@ void CTEBindState::Bind(CTEBinding& binding) {
     query_binder->EnterTrigger(*cte.trigger);
   }
   const auto scopes = parent_binder.SaveScopesAfter(active_binder_count);
-  query_binder->bind_context.AddCTEBinding(
-    binding.GetIndex(), binding.GetAlias(), {}, {},
-    CTEType::CANNOT_BE_REFERENCED);
+  query_binder->bind_context.AddCTEBinding(binding.GetIndex(),
+                                           binding.GetAlias(), {}, {},
+                                           CTEType::CANNOT_BE_REFERENCED);
 
   auto& properties = parent_binder.GetStatementProperties();
   const auto return_type = properties.return_type;
@@ -246,8 +246,7 @@ BoundCTEData Binder::PrepareCTE(const Identifier& ctename,
     .child_binder = CreateBinder(context, this),
     .state = std::make_shared<CTEBindState>(*this, statement),
   };
-  auto cte =
-    std::make_unique<CTEBinding>(ctename, result.state, result.index);
+  auto cte = std::make_unique<CTEBinding>(ctename, result.state, result.index);
   cte->trigger_generated = statement.is_trigger_generated;
   auto& binding = *cte;
   auto& child = *result.child_binder;
@@ -310,19 +309,19 @@ std::unique_ptr<LogicalOperator> Binder::WithOpenCTEs(
 static bool ReadsSource(const LogicalOperator& op) {
   if (op.type == LogicalOperatorType::LOGICAL_GET) {
     const auto& get = op.Cast<LogicalGet>();
-    if (!get.GetTable() && get.function.stability ==
-                             FunctionStability::CONSISTENT_WITHIN_QUERY) {
+    if (!get.GetTable() &&
+        get.function.stability == FunctionStability::CONSISTENT_WITHIN_QUERY) {
       return true;
     }
   }
-  return absl::c_any_of(
-    op.children, [](const auto& child) { return ReadsSource(*child); });
+  return absl::c_any_of(op.children,
+                        [](const auto& child) { return ReadsSource(*child); });
 }
 
 void Binder::DependOnRows(LogicalOperator& source) {
   if (const auto& uses = context.uses; uses && ReadsKnownData(source, *uses) &&
-                                 LogicalSubtreeIsRepeatable(source) &&
-                                 !ReadsSource(source)) {
+                                       LogicalSubtreeIsRepeatable(source) &&
+                                       !ReadsSource(source)) {
     uses->DependsOnData();
   } else {
     SetAlwaysRequireRebind();

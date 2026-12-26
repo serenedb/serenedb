@@ -24,11 +24,11 @@
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <memory>
 
-#include "catalog/kind.h"
-#include "pg/catalog/functions/functions.h"
-#include "pg/catalog/utils/lookup.h"
-#include "pg/progress_registry.h"
-#include "search/store.h"
+#include "catalog/kind.hpp"
+#include "pg/catalog/functions/functions.hpp"
+#include "pg/catalog/utils/lookup.hpp"
+#include "pg/progress_registry.hpp"
+#include "search/store.hpp"
 
 using sdb::catalog::Kind;
 

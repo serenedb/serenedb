@@ -20,11 +20,11 @@
 
 #pragma once
 
-#include "iresearch/planner/column_binding.hpp"
-#include "iresearch/planner/column_binding_map.hpp"
-
 #include <optional>
 #include <vector>
+
+#include "iresearch/planner/column_binding.hpp"
+#include "iresearch/planner/column_binding_map.hpp"
 
 namespace duckdb {
 
@@ -33,18 +33,18 @@ class LogicalGet;
 class LogicalOperator;
 
 struct UpperBound {
-	ColumnBinding column;
-	idx_t value;
+  ColumnBinding column;
+  idx_t value;
 };
 
-std::optional<UpperBound> GetUpperBound(const Expression &condition);
+std::optional<UpperBound> GetUpperBound(const Expression& condition);
 
-std::vector<column_binding_set_t> GetUniqueKeys(LogicalGet &get);
+std::vector<column_binding_set_t> GetUniqueKeys(LogicalGet& get);
 
-bool KeysAreUnique(LogicalOperator &op, std::vector<ColumnBinding> keys);
+bool KeysAreUnique(LogicalOperator& op, std::vector<ColumnBinding> keys);
 
-bool EndsInWindow(const LogicalOperator &op);
+bool EndsInWindow(const LogicalOperator& op);
 
-bool PlanReturnsExactlyOneRow(const LogicalOperator &op);
+bool PlanReturnsExactlyOneRow(const LogicalOperator& op);
 
-} // namespace duckdb
+}  // namespace duckdb

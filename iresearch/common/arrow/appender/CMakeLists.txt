@@ -6,7 +6,10 @@ add_library_unity(
   null_data.cpp
   struct_data.cpp
   union_data.cpp
-  append_data.cpp)
+  append_data.cpp
+)
 set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_common_arrow_appender>
-    PARENT_SCOPE)
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_common_arrow_appender>
+    PARENT_SCOPE
+)

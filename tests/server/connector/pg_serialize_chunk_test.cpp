@@ -33,8 +33,8 @@
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/types/vector.hpp>
-#include <iresearch/icu/icu-helpers.hpp>
-#include <iresearch/icu/icu-zone-lut.hpp>
+#include <iresearch/icu/icu_helpers.hpp>
+#include <iresearch/icu/icu_zone_lut.hpp>
 #include <iresearch/pg/serialize.hpp>
 #include <limits>
 #include <memory>
@@ -46,7 +46,7 @@
 #include <utility>
 #include <vector>
 
-#include "server/utils/message_buffer.h"
+#include "server/utils/message_buffer.hpp"
 
 namespace {
 

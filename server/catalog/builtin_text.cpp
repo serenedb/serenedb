@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/builtin_text.h"
+#include "catalog/builtin_text.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -30,10 +30,10 @@
 #include <iresearch/parser/tableref/table_function_ref.hpp>
 #include <iresearch/planner/definition_recorder.hpp>
 
-#include "catalog/builtin.h"
-#include "catalog/definition.h"
-#include "catalog/kind.h"
-#include "catalog/tree.h"
+#include "catalog/builtin.hpp"
+#include "catalog/definition.hpp"
+#include "catalog/kind.hpp"
+#include "catalog/tree.hpp"
 
 namespace sdb::catalog {
 namespace {

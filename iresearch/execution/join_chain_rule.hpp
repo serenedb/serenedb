@@ -30,74 +30,85 @@
 namespace duckdb {
 
 class JoinChainRule {
-public:
-	static std::optional<JoinChainRule> Create(ExpressionType comparison, PhysicalType type, idx_t value_offset,
-	                                           idx_t pointer_offset) {
-		switch (type) {
-		case PhysicalType::LIST:
-		case PhysicalType::STRUCT:
-		case PhysicalType::ARRAY:
-			return {};
-		default:
-			break;
-		}
-		switch (comparison) {
-		case ExpressionType::COMPARE_LESSTHAN:
-		case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-			return JoinChainRule(Keep::GREATEST, type, value_offset, pointer_offset);
-		case ExpressionType::COMPARE_GREATERTHAN:
-		case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-			return JoinChainRule(Keep::SMALLEST, type, value_offset, pointer_offset);
-		case ExpressionType::COMPARE_NOTEQUAL:
-		case ExpressionType::COMPARE_DISTINCT_FROM:
-			return JoinChainRule(Keep::TWO_DIFFERENT, type, value_offset, pointer_offset);
-		default:
-			return {};
-		}
-	}
+ public:
+  static std::optional<JoinChainRule> Create(ExpressionType comparison,
+                                             PhysicalType type,
+                                             idx_t value_offset,
+                                             idx_t pointer_offset) {
+    switch (type) {
+      case PhysicalType::LIST:
+      case PhysicalType::STRUCT:
+      case PhysicalType::ARRAY:
+        return {};
+      default:
+        break;
+    }
+    switch (comparison) {
+      case ExpressionType::COMPARE_LESSTHAN:
+      case ExpressionType::COMPARE_LESSTHANOREQUALTO:
+        return JoinChainRule(Keep::GREATEST, type, value_offset,
+                             pointer_offset);
+      case ExpressionType::COMPARE_GREATERTHAN:
+      case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
+        return JoinChainRule(Keep::SMALLEST, type, value_offset,
+                             pointer_offset);
+      case ExpressionType::COMPARE_NOTEQUAL:
+      case ExpressionType::COMPARE_DISTINCT_FROM:
+        return JoinChainRule(Keep::TWO_DIFFERENT, type, value_offset,
+                             pointer_offset);
+      default:
+        return {};
+    }
+  }
 
-	PhysicalType GetType() const {
-		return type;
-	}
+  PhysicalType GetType() const { return type; }
 
-	template <class T>
-	bool Link(const data_ptr_t row, const data_ptr_t head) const {
-		const auto value = Load<T>(row + value_offset);
-		const auto kept = Load<T>(head + value_offset);
-		uint64_t next = 0;
-		switch (keep) {
-		case Keep::GREATEST:
-			if (!GreaterThan::Operation<T>(value, kept)) {
-				return false;
-			}
-			break;
-		case Keep::SMALLEST:
-			if (!GreaterThan::Operation<T>(kept, value)) {
-				return false;
-			}
-			break;
-		case Keep::TWO_DIFFERENT:
-			if (Load<uint64_t>(head + pointer_offset) != 0 || Equals::Operation<T>(value, kept)) {
-				return false;
-			}
-			next = cast_pointer_to_uint64(head);
-			break;
-		}
-		Store<uint64_t>(next, row + pointer_offset);
-		return true;
-	}
+  template<typename T>
+  bool Link(const data_ptr_t row, const data_ptr_t head) const {
+    const auto value = Load<T>(row + value_offset);
+    const auto kept = Load<T>(head + value_offset);
+    uint64_t next = 0;
+    switch (keep) {
+      case Keep::GREATEST:
+        if (!GreaterThan::Operation<T>(value, kept)) {
+          return false;
+        }
+        break;
+      case Keep::SMALLEST:
+        if (!GreaterThan::Operation<T>(kept, value)) {
+          return false;
+        }
+        break;
+      case Keep::TWO_DIFFERENT:
+        if (Load<uint64_t>(head + pointer_offset) != 0 ||
+            Equals::Operation<T>(value, kept)) {
+          return false;
+        }
+        next = cast_pointer_to_uint64(head);
+        break;
+    }
+    Store<uint64_t>(next, row + pointer_offset);
+    return true;
+  }
 
-private:
-	enum class Keep : uint8_t { GREATEST, SMALLEST, TWO_DIFFERENT };
+ private:
+  enum class Keep : uint8_t {
+    GREATEST,
+    SMALLEST,
+    TWO_DIFFERENT,
+  };
 
-	JoinChainRule(Keep keep, PhysicalType type, idx_t value_offset, idx_t pointer_offset)
-	    : value_offset(value_offset), pointer_offset(pointer_offset), type(type), keep(keep) {
-	}
+  JoinChainRule(Keep keep, PhysicalType type, idx_t value_offset,
+                idx_t pointer_offset)
+    : value_offset(value_offset),
+      pointer_offset(pointer_offset),
+      type(type),
+      keep(keep) {}
 
-	idx_t value_offset;
-	idx_t pointer_offset;
-	PhysicalType type;
-	Keep keep;
+  idx_t value_offset;
+  idx_t pointer_offset;
+  PhysicalType type;
+  Keep keep;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

@@ -1,4 +1,3 @@
-
 set(JSON_EXTENSION_FILES
     json_direct.cpp
     json_engine.cpp
@@ -32,6 +31,7 @@ set(JSON_EXTENSION_FILES
     json_functions/json_modify.cpp
     json_functions/json_strip_nulls.cpp
     json_functions/read_json.cpp
-    json_functions/read_single_json_file.cpp)
+    json_functions/read_single_json_file.cpp
+)
 
 build_extension_library(json ${JSON_EXTENSION_FILES})

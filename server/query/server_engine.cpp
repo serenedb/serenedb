@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "query/server_engine.h"
+#include "query/server_engine.hpp"
 
 #include <absl/flags/declare.h>
 #include <absl/flags/flag.h>
@@ -30,8 +30,8 @@
 #include <string>
 #include <string_view>
 
-#include "catalog/directory.h"
-#include "storage/storage.h"
+#include "catalog/directory.hpp"
+#include "storage/storage.hpp"
 
 ABSL_FLAG(uint64_t, cpu_threads, 0,
           "Executor pool size at process start. 0 = let server "

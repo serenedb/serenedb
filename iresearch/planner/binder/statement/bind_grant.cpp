@@ -26,12 +26,12 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/names.h"
-#include "catalog/rights.h"
-#include "catalog/session.h"
-#include "catalog/source.h"
-#include "catalog/statement/grant.h"
-#include "catalog/statement/role.h"
+#include "catalog/names.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/session.hpp"
+#include "catalog/source.hpp"
+#include "catalog/statement/grant.hpp"
+#include "catalog/statement/role.hpp"
 #include "iresearch/parser/parsed_data/grant_info.hpp"
 #include "iresearch/planner/binder/statement/ddl.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
@@ -104,10 +104,9 @@ bool IsOfType(const Object& object, ObjectType type) {
     return kind == Kind::Sequence;
   }
   const auto* function = object.If<FunctionDefinition>();
-  return function &&
-         (type == ObjectType::Routine ||
-          (function->type == FunctionDefinition::Type::Procedure) ==
-            (type == ObjectType::Procedure));
+  return function && (type == ObjectType::Routine ||
+                      (function->type == FunctionDefinition::Type::Procedure) ==
+                        (type == ObjectType::Procedure));
 }
 
 void AddAllIn(Binder& binder, const GrantInfo& info,
@@ -212,9 +211,8 @@ BoundStatement BindDefaultPrivileges(Binder& binder,
   constexpr std::string_view kStatement = "ALTER DEFAULT PRIVILEGES";
   const auto database = CurrentDatabase(binder, kStatement).header.oid;
   if (sdb::catalog::IsSession(database)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG("a temporary database has no default privileges"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("a temporary database has no default privileges"));
   }
   if (info.type == ObjectType::Schema && !info.schemas.empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_GRANT_OPERATION),
@@ -253,24 +251,23 @@ BoundStatement BindDefaultPrivileges(Binder& binder,
     schemas.push_back(0);
   }
   Writes(binder, database);
-  return BindChange(
-    binder, "ALTER_DEFAULT_PRIVILEGES",
-    [roles = std::move(roles), schemas = std::move(schemas), database,
-     objects = KindOf(info.type),
-     request = RequestOf(binder, info.grant)](Change& change) {
-      for (const auto role : roles) {
-        for (const auto schema : schemas) {
-          ChangeDefaultGrants(change,
-                              {
-                                .database = database,
-                                .role = role,
-                                .schema = schema,
-                                .objects = objects,
-                              },
-                              request);
-        }
-      }
-    });
+  return BindChange(binder, "ALTER_DEFAULT_PRIVILEGES",
+                    [roles = std::move(roles), schemas = std::move(schemas),
+                     database, objects = KindOf(info.type),
+                     request = RequestOf(binder, info.grant)](Change& change) {
+                      for (const auto role : roles) {
+                        for (const auto schema : schemas) {
+                          ChangeDefaultGrants(change,
+                                              {
+                                                .database = database,
+                                                .role = role,
+                                                .schema = schema,
+                                                .objects = objects,
+                                              },
+                                              request);
+                        }
+                      }
+                    });
 }
 
 }  // namespace duckdb

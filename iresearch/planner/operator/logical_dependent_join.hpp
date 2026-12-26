@@ -1,16 +1,20 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/planner/operator/logical_dependent_join.hpp
-//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
 // logical_dependent_join represents a logical operator for lateral joins and
 // correlated subqueries. It only exists during planning: flattening
 // decorrelates its right side, and the rewrite to CTEs turns the flattened
 // join into a comparison join
-//
-//===----------------------------------------------------------------------===//
-
-#pragma once
 
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
@@ -18,30 +22,31 @@
 namespace duckdb {
 
 class LogicalDependentJoin : public LogicalComparisonJoin {
-public:
-	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_DEPENDENT_JOIN;
+ public:
+  static constexpr const LogicalOperatorType TYPE =
+    LogicalOperatorType::LOGICAL_DEPENDENT_JOIN;
 
-public:
-	explicit LogicalDependentJoin(JoinType type);
+ public:
+  explicit LogicalDependentJoin(JoinType type);
 
-	//! The condition of the dependent join, if any
-	std::unique_ptr<Expression> condition;
-	//! The list of columns that have correlations with the right
-	CorrelatedColumns correlated_columns;
+  //! The condition of the dependent join, if any
+  std::unique_ptr<Expression> condition;
+  //! The list of columns that have correlations with the right
+  CorrelatedColumns correlated_columns;
 
-	bool deduplicate = true;
-	bool any_join = false;
-	bool propagate_null_values = true;
-	bool left_per_outer_row = false;
-	bool right_per_outer_row = false;
+  bool deduplicate = true;
+  bool any_join = false;
+  bool propagate_null_values = true;
+  bool left_per_outer_row = false;
+  bool right_per_outer_row = false;
 
-	TableIndex domain_index;
-	std::vector<std::unique_ptr<Expression>> domain_columns;
+  TableIndex domain_index;
+  std::vector<std::unique_ptr<Expression>> domain_columns;
 
-public:
-	bool IsFlattened() const {
-		return domain_index.IsValid();
-	}
-	static std::unique_ptr<LogicalComparisonJoin> ToComparisonJoin(std::unique_ptr<LogicalDependentJoin> join);
+ public:
+  bool IsFlattened() const { return domain_index.IsValid(); }
+  static std::unique_ptr<LogicalComparisonJoin> ToComparisonJoin(
+    std::unique_ptr<LogicalDependentJoin> join);
 };
-} // namespace duckdb
+
+}  // namespace duckdb

@@ -25,7 +25,7 @@
 #include <iresearch/parser/sql_statement.hpp>
 #include <string>
 
-#include "catalog/source.h"
+#include "catalog/source.hpp"
 
 namespace sdb::remote {
 

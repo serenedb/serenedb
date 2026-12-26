@@ -55,7 +55,7 @@ zeros	nulls
 500	0
 
 
-statement error (null value in column "b" of relation "acu" violates not-null constraint|NOT NULL constraint failed)
+statement error null value in column "b" of relation "acu" violates not-null constraint
 INSERT INTO acu (a, b) VALUES (0, NULL)
 
 
@@ -71,7 +71,7 @@ statement count 1
 UPDATE acu SET b = NULL WHERE a = 4999
 
 
-statement error (column "b" of relation "acu" contains null values|NOT NULL constraint failed)
+statement error column "b" of relation "acu" contains null values
 ALTER TABLE acu ALTER COLUMN b SET NOT NULL
 
 
@@ -87,7 +87,7 @@ statement count 1
 UPDATE acu SET b = NULL WHERE a = 1
 
 
-statement error (column "b" of relation "acu" contains null values|NOT NULL constraint failed)
+statement error column "b" of relation "acu" contains null values
 ALTER TABLE acu ALTER COLUMN b SET NOT NULL
 
 

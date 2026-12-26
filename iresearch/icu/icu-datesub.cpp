@@ -124,14 +124,14 @@ struct ICUDateCount : public ICUDateFunc {
 		DatePartSpecifier part;
 		if (!part_value || part_value->IsNull() || !TryGetDatePartSpecifier(StringValue::Get(*part_value), part) ||
 		    IsCalendarUnit(info->zone.get(), part)) {
-			bound_function.SetArgProperties({});
+			bound_function.DropArgProperties();
 			return info;
 		}
 		const auto type = bound_function.GetArguments()[1].id();
 		bound_function.SetFunctionCallback(COUNTER::Shared::Function(type));
 		const auto statistics = DateTrunc::CoversMinutes(part) ? COUNTER::Shared::Statistics(part, type) : nullptr;
 		if (statistics) {
-			bound_function.SetArgProperties({});
+			bound_function.DropArgProperties();
 			bound_function.SetStatisticsCallback(statistics);
 		}
 		return info;

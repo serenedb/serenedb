@@ -218,7 +218,7 @@ bool ICUDateFunc::TryGetTimeTZInputOffset(const TimeZone &zone, std::string_view
                                           int32_t &offset) {
 	datetime::TimeZoneTransition transition;
 	if (!dated && !name.empty() && !TimeZoneNames::FindAbbreviation(name) &&
-	    zone.GetNextTransition(NumericLimits<int64_t>::Minimum(), true, transition)) {
+	    zone.GetNextTransition(std::numeric_limits<int64_t>::min(), true, transition)) {
 		return false;
 	}
 	auto millis = local.value / Interval::MICROS_PER_MSEC;

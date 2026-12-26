@@ -1,5 +1,4 @@
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/operator/subtract.hpp"
 #include "iresearch/common/types/interval.hpp"
@@ -14,6 +13,8 @@
 #include "iresearch/icu/icu-bucket.hpp"
 #include "iresearch/icu/icu-datefunc.hpp"
 #include "iresearch/icu/icu-timebucket-fast.hpp"
+
+#include <limits>
 
 namespace duckdb {
 
@@ -71,7 +72,7 @@ struct ICUTimeBucket : public ICUDateFunc {
 
 		int64_t ts_days = sub_days(calendar.GetCalendar(), origin, ts);
 		int64_t result_days = (ts_days / bucket_width_days) * bucket_width_days;
-		if (result_days < NumericLimits<int32_t>::Minimum() || result_days > NumericLimits<int32_t>::Maximum()) {
+		if (result_days < std::numeric_limits<int32_t>::min() || result_days > std::numeric_limits<int32_t>::max()) {
 			throw OutOfRangeException("Timestamp out of range");
 		}
 		auto bucket = Add(calendar, origin, interval_t {0, static_cast<int32_t>(result_days), 0});
@@ -102,7 +103,7 @@ struct ICUTimeBucket : public ICUDateFunc {
 		int32_t ts_months =
 		    NumericCast<int64_t, int32_t>(sub_months(calendar, truncated_origin, truncated_ts)); // NOLINT
 		auto result_months = (ts_months / bucket_width_months) * bucket_width_months;
-		if (result_months < NumericLimits<int32_t>::Minimum() || result_months > NumericLimits<int32_t>::Maximum()) {
+		if (result_months < std::numeric_limits<int32_t>::min() || result_months > std::numeric_limits<int32_t>::max()) {
 			throw OutOfRangeException("Timestamp out of range");
 		}
 		if (ts_months < 0 && ts_months % bucket_width_months != 0) {

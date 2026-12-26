@@ -5,60 +5,42 @@
 #include "iresearch/parser/qualified_name_set.hpp"
 #include "iresearch/parser/peg/transformer/parse_result.hpp"
 #include "iresearch/parser/peg/transformer/rule_transform.hpp"
-#include "iresearch/parser/peg/ast/add_column_entry.hpp"
-#include "iresearch/parser/peg/ast/column_constraint_entry.hpp"
-#include "iresearch/parser/peg/ast/analyze_target.hpp"
-#include "iresearch/parser/peg/ast/column_elements.hpp"
-#include "iresearch/parser/peg/ast/create_table_column_element.hpp"
-#include "iresearch/parser/peg/ast/create_table_definition.hpp"
-#include "iresearch/parser/peg/ast/partition_sorted_options.hpp"
+#include "iresearch/parser/peg/ast/ddl.hpp"
 #include "iresearch/parser/peg/ast/distinct_clause.hpp"
-#include "iresearch/parser/peg/ast/describe_target.hpp"
-#include "iresearch/parser/peg/ast/generated_column_definition.hpp"
 #include "iresearch/parser/peg/ast/generic_copy_option.hpp"
 #include "iresearch/parser/peg/ast/generic_copy_option_value.hpp"
-#include "iresearch/parser/peg/ast/index_element_definition.hpp"
 #include "iresearch/parser/peg/ast/insert_values.hpp"
-#include "iresearch/parser/peg/ast/create_pivot_entry.hpp"
 #include "iresearch/parser/peg/ast/join_prefix.hpp"
 #include "iresearch/parser/peg/ast/join_qualifier.hpp"
-#include "iresearch/parser/peg/ast/key_actions.hpp"
 #include "iresearch/parser/peg/ast/limit_percent_result.hpp"
-#include "iresearch/parser/peg/ast/macro_parameter.hpp"
 #include "iresearch/parser/peg/ast/on_conflict_expression_target.hpp"
-#include "iresearch/parser/peg/ast/sequence_option.hpp"
 #include "iresearch/parser/peg/ast/setting_info.hpp"
 #include "iresearch/parser/peg/ast/table_alias.hpp"
 #include "iresearch/parser/peg/ast/cast_arguments.hpp"
 #include "iresearch/parser/peg/ast/expression_chain.hpp"
 #include "iresearch/parser/peg/ast/method_arguments.hpp"
 #include "iresearch/parser/peg/ast/trim_arguments.hpp"
-#include "iresearch/parser/peg/ast/trigger_event_info.hpp"
-#include "iresearch/parser/peg/ast/trigger_table_referencing_info.hpp"
 #include "iresearch/parser/peg/ast/window_frame.hpp"
-#include "iresearch/function/macro_function.hpp"
 #include <optional>
+#include "catalog/kind.h"
 #include "iresearch/parser/query_node/set_operation_node.hpp"
 #include "iresearch/parser/parser_options.hpp"
 #include "iresearch/parser/expression/case_expression.hpp"
+#include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/parameter_expression.hpp"
 #include "iresearch/parser/expression/window_expression.hpp"
-#include "iresearch/parser/parsed_data/connect_info.hpp"
-#include "iresearch/parser/parsed_data/create_type_info.hpp"
-#include "iresearch/parser/parsed_data/job_schedule_info.hpp"
+#include "iresearch/parser/parsed_data/create_job_info.hpp"
+#include "iresearch/parser/parsed_data/create_server_info.hpp"
+#include "iresearch/parser/parsed_data/drop_info.hpp"
 #include "iresearch/parser/parsed_data/transaction_info.hpp"
 #include "iresearch/parser/parsed_data/vacuum_info.hpp"
-#include "iresearch/parser/statement/copy_database_statement.hpp"
 #include "iresearch/parser/statement/discard_statement.hpp"
 #include "iresearch/parser/statement/set_statement.hpp"
-#include "iresearch/parser/statement/create_statement.hpp"
-#include "iresearch/parser/statement/transaction_statement.hpp"
 #include "iresearch/parser/tableref/basetableref.hpp"
 #include "iresearch/parser/peg/parsed_grammar.hpp"
 #include "iresearch/parser/peg/matcher.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
-#include "iresearch/parser/statement/drop_statement.hpp"
 #include "iresearch/parser/statement/insert_statement.hpp"
 #include "iresearch/parser/statement/merge_into_statement.hpp"
 #include "iresearch/parser/tableref/pivotref.hpp"
@@ -168,6 +150,12 @@ public:
 		return QueryLocation(offset, last.offset + last.text.size() - offset);
 	}
 
+	std::span<const MatcherToken> TokensOf(const ParseResult &parse_result) const {
+		const auto [begin, end] = parse_result.tokens;
+		D_ASSERT(begin < end && end <= tokens.size());
+		return tokens.subspan(begin, end - begin);
+	}
+
 	static bool HasTransform(const ParseResult &parse_result) {
 		auto rule = parse_result.GetRule();
 		return rule && rule->transform;
@@ -179,15 +167,14 @@ public:
 	bool GetParam(const Identifier &name, idx_t &index, PreparedParamType type);
 	void SetParamCount(idx_t new_count);
 	idx_t ParamCount() const;
-	std::unique_ptr<SQLStatement> CreatePivotStatement(std::unique_ptr<SQLStatement> statement);
-	std::unique_ptr<SQLStatement> GenerateCreateEnumStmt(std::unique_ptr<CreatePivotEntry> entry);
-	void PivotEntryCheck(const std::string &type);
-	void ExtractCTEsRecursive(CommonTableExpressionMap &cte_map);
+	void PivotEntryCheck(std::string_view type) const;
+	std::unique_ptr<BaseTableRef> TakeInto(const QueryNode &query);
+	void RequireNoInto() const;
 	bool IsWindowFrameDefault(WindowBoundary start, WindowBoundary end);
 	void RegisterWindowClause(const Identifier &window_name, const WindowExpression &window);
 	std::unique_ptr<WindowExpression> GetWindowClause(const Identifier &window_name);
-	std::string FoldKeyword(ParseResult &keyword) const {
-		return FoldIdentifier(keyword.Cast<KeywordParseResult>().keyword, options.identifier_case_mode);
+	static std::string FoldKeyword(ParseResult &keyword) {
+		return absl::AsciiStrToLower(keyword.Cast<KeywordParseResult>().keyword);
 	}
 	void AddDepth(idx_t levels) {
 		height += levels;
@@ -257,15 +244,10 @@ public:
 
 	identifier_map_t<NamedWindow> *named_windows = nullptr;
 
-	std::vector<std::unique_ptr<CreatePivotEntry>> pivot_entries;
-	std::vector<std::reference_wrapper<CommonTableExpressionMap>> stored_cte_map;
+	std::string pivot_on_data;
 
-	//! When parsing a top-level SELECT ... INTO target, captures the target table.
-	//! Consumed and cleared at the statement boundary. select_depth counts the
-	//! SelectStatementInternal frames currently on the stack; INTO is rejected
-	//! whenever more than one frame is active (i.e. a nested SELECT).
-	std::unique_ptr<BaseTableRef> select_into_target;
-	idx_t select_depth = 0;
+	std::unique_ptr<BaseTableRef> into;
+	const QueryNode *into_of = nullptr;
 
 	PreparedParamType last_param_type = PreparedParamType::INVALID;
 	bool in_window_definition = false;
@@ -300,64 +282,44 @@ public:
 	static ParseResult &ExtractResultFromParens(ParseResult &parse_result);
 	static std::span<std::reference_wrapper<ParseResult>> ExtractParseResultsFromList(ParseResult &parse_result);
 	static bool ExpressionIsEmptyStar(const ParsedExpression &expr);
-	static QualifiedName StringToQualifiedName(std::span<const std::string> input);
-	static QualifiedName QualifyName(const Identifier &catalog, std::span<const Identifier> schemas, const Identifier &name);
-	static QualifiedColumnName StringToQualifiedColumnName(const std::vector<std::string> &input);
 	static LogicalType GetIntervalTargetType(DatePartSpecifier date_part);
-	static LogicalType ApplyColumnCollation(const std::optional<LogicalType> &type, std::unique_ptr<ParsedExpression> collation);
-	static std::unique_ptr<ParsedExpression> NestedType(Identifier name,
-	                                                    child_list_t<std::unique_ptr<ParsedExpression>> children);
+
+	[[noreturn]] static void ThrowRedundantOptions();
+	static void RequireName(std::string_view name);
+	static std::string KeywordsOf(ParseResult &parse_result);
+	static ObjectType ObjectTypeOf(ParseResult &parse_result);
+	static std::string_view AliasedSetting(ParseResult &alias);
+	static QualifiedName JoinParts(const std::optional<Identifier> &place, std::span<const Identifier> schemas,
+	                               const Identifier &name);
+	static std::string ConstantText(const ParsedExpression &expression);
+	static int64_t IntegerOf(const ParsedExpression &expression);
+	static sdb::catalog::Options ValuesOf(const ParsedOptions &options);
+	static ObjectName NameOf(ObjectType type, const QualifiedName &name);
+	static AlterTarget TargetOf(ObjectType type, const std::optional<bool> &if_exists, const QualifiedName &name);
+	static std::unique_ptr<ParsedExpression> NestedType(std::string_view name,
+	                                                    child_list_t<std::unique_ptr<ParsedExpression>> members);
+	static std::unique_ptr<AlterInfo> DomainChange(AlterDomainInfo::Action action);
+	static void CheckConflict(std::string_view conflict, const Identifier &table);
+	static LogicalType WithCollation(const LogicalType &type, std::string_view collation);
+	static std::vector<ParsedSortKey> SortKeysOf(std::vector<OrderByNode> orders);
+	static FunctionClause Merge(std::vector<FunctionClause> clauses);
+	static void Merge(SequenceOptions &merged, const SequenceOptions &added);
+
 	static void AddGroupByExpression(std::unique_ptr<ParsedExpression> expression, GroupingExpressionMap &map,
 	                                 GroupByNode &result, std::vector<ProjectionIndex> &result_set);
 	static std::vector<GroupingSet> GroupByExpressionUnfolding(GroupByExpressionInfo &group_by_expr,
 	                                                      GroupingExpressionMap &map, GroupByNode &result);
 	static std::unique_ptr<ResultModifier> VerifyLimitOffset(LimitPercentResult &limit, LimitPercentResult &offset);
 	static std::unique_ptr<QueryNode> ToRecursiveCTE(std::unique_ptr<QueryNode> node, const Identifier &name,
-	                                            std::vector<Identifier> &aliases,
-	                                            std::vector<std::unique_ptr<ParsedExpression>> &key_targets);
-	static void WrapRecursiveView(std::unique_ptr<CreateViewInfo> &info, std::unique_ptr<QueryNode> inner_node);
-	static void ConvertToRecursiveView(std::unique_ptr<CreateViewInfo> &info, std::unique_ptr<QueryNode> &node);
-	static void VerifyColumnRefs(const ParsedExpression &expr);
+	                                            const std::vector<Identifier> &aliases,
+	                                            std::span<const std::unique_ptr<ParsedExpression>> key_targets);
 	static void RemoveOrderQualificationRecursive(std::unique_ptr<ParsedExpression> &root_expr);
 	static bool TransformPivotInList(std::unique_ptr<ParsedExpression> &expr, PivotColumnEntry &entry);
-	static void AddPivotEntry(PEGTransformer &transformer, std::string enum_name, std::unique_ptr<SelectNode> base,
-	                          std::unique_ptr<ParsedExpression> column, std::unique_ptr<QueryNode> subquery, bool has_parameters);
-	static Value GetConstantExpressionValue(std::unique_ptr<ParsedExpression> &expr);
-	static Value ConstantOptionValue(const ParsedExpression &value, std::string_view option_kind);
-	static void SplitGenericOptions(const std::vector<GenericCopyOption> &options_in,
-	                                case_insensitive_map_t<std::unique_ptr<ParsedExpression>> &parsed_options,
-	                                irs::containers::NodeHashMap<std::string, Value> &options, const char *statement_name);
-	//! Fold `(k v, ...)` into unbound expressions, for statements that resolve every option at bind time
-	//! instead of splitting literals out at parse time. Validates like SplitGenericOptions.
-	static void CollectGenericOptions(const std::vector<GenericCopyOption> &options_in,
-	                                  case_insensitive_map_t<std::unique_ptr<ParsedExpression>> &options,
-	                                  const char *statement_name);
-	static void AddToMultiStatement(const std::unique_ptr<MultiStatement> &multi_statement,
-	                                std::unique_ptr<AlterInfo> alter_info);
-	static std::unique_ptr<DropStatement> MakeDropStatement(std::unique_ptr<DropInfo> info, std::vector<QualifiedName> names);
-	static bool TransformFunctionArgumentTypes(PEGTransformer &transformer, OptionalParseResult &signature,
-	                                           std::vector<LogicalType> &types);
-	static ObjectReference TransformRoutineReference(PEGTransformer &transformer, ParseResult &routine);
-	static void TransformRoutineKind(ParseResult &kind, bool &include_functions, bool &include_procedures);
-	static void AddUpdateToMultiStatement(const std::unique_ptr<MultiStatement> &multi_statement, const std::string &column_name,
-	                                      const AlterEntryData &table_data,
-	                                      const std::unique_ptr<ParsedExpression> &original_expression);
-	static std::unique_ptr<MultiStatement> TransformAndMaterializeAlter(AlterEntryData &data,
-	                                                               std::unique_ptr<AlterInfo> info_with_null_placeholder,
-	                                                               const std::string &column_name,
-	                                                               std::unique_ptr<ParsedExpression> expression,
-	                                                               std::unique_ptr<SQLStatement> before_update);
-	static bool TransformSerialType(LogicalType &type);
-	static RoleSpec TransformOwnerRoleSpec(PEGTransformer &transformer, ParseResult &owner_role_spec);
-	static void CollectConfigClause(PEGTransformer &transformer, ParseResult &config, std::vector<std::string> &set_config,
-	                                std::vector<std::string> &reset_config, bool &reset_all_config);
 
 #include "iresearch/parser/peg/transformer/peg_transformer_declarations.gen.inc"
 
 	static std::span<const GeneratedRuleTransform> GeneratedTransforms();
 
-	static std::string ExtractFormat(const std::string &file_path);
-	static std::string ResolveCopyFormat(const std::string &format, const std::string &file_path);
 };
 
 } // namespace duckdb

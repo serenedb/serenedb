@@ -18,113 +18,92 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/parser/constraints/unique_constraint.hpp>
-#include <iresearch/pg/types/mapping.hpp>
 #include <optional>
 #include <ranges>
-#include <span>
 #include <string>
 #include <vector>
 
-#include "catalog/entry/inverted_index.h"
+#include "catalog/print.h"
 #include "pg/catalog/tables/tables.h"
 #include "pg/catalog/utils/columns.h"
-#include "pg/catalog/utils/lookup.h"
 #include "pg/catalog/utils/types.h"
+
+using sdb::catalog::Constraint;
+using sdb::catalog::Kind;
+using sdb::catalog::Object;
 
 namespace sdb::pg {
 namespace {
+
+constexpr Kind kIndexed[] = {Kind::Table, Kind::Index};
 
 constexpr SystemIndex kIndexes[] = {
   {kPgIndexSql["indexrelid"], SystemLookup::Object},
   {kPgIndexSql["indrelid"], SystemLookup::Dependents},
 };
 
-struct KeyRow {
-  const duckdb::TableCatalogEntry& table;
-  const duckdb::UniqueConstraint& key;
-
-  const duckdb::CatalogEntry& Relation() const { return table; }
-
-  auto Attnums() const { return KeyAttnums(table.GetColumns(), key); }
-
-  auto Indkey() const { return Attnums(); }
-
-  size_t Keys() const { return Attnums().size(); }
-};
-
 struct IndexRow {
-  const duckdb::IndexCatalogEntry& index;
-  duckdb::CatalogEntry& relation;
-  duckdb::ClientContext& context;
-  mutable std::optional<std::vector<int16_t>> attnums = std::nullopt;
+  const Object& relation;
+  std::vector<int16_t>& attnums;
+  const Constraint* key = nullptr;
+  const Object* index = nullptr;
+  mutable bool has_attnums = false;
 
-  const duckdb::CatalogEntry& Relation() const { return relation; }
-
-  std::span<const int16_t> Attnums() const {
-    if (!attnums) {
-      attnums = IndexAttnums(context, index, relation);
-    }
-    return *attnums;
+  const catalog::IndexDefinition& Definition() const {
+    return index->As<catalog::IndexDefinition>();
   }
-
-  std::span<const int16_t> Indkey() const {
-    if (relation.type == duckdb::CatalogType::VIEW_ENTRY) {
-      return {};
-    }
-    return Attnums();
-  }
-
   size_t Keys() const {
-    size_t included = 0;
-    for (size_t i = 0; i < index.column_opclasses.size(); ++i) {
-      included += catalog::IsIncluded(index, i);
+    return key ? key->columns.size() : Definition().keys.size();
+  }
+  size_t Columns() const {
+    return key ? Keys() : Keys() + Definition().included.size();
+  }
+  std::span<const int16_t> Attnums() const {
+    if (!std::exchange(has_attnums, true)) {
+      if (key) {
+        attnums.assign_range(
+          AttnumsOf(relation.As<catalog::TableDefinition>(), key->columns));
+      } else {
+        attnums = IndexAttnums(*index, relation);
+      }
     }
-    return Attnums().size() - included;
+    return attnums;
   }
 };
 
-template<typename R>
-auto Collations(const duckdb::CatalogEntry& relation, R attnums, size_t keys) {
-  const auto* table = relation.type == duckdb::CatalogType::TABLE_ENTRY
-                        ? &relation.Cast<duckdb::TableCatalogEntry>()
-                        : nullptr;
-  return std::views::iota(size_t{0}, keys) |
-         std::views::transform([table, attnums](size_t i) -> int64_t {
-           if (!table || attnums[i] <= 0) {
-             return 0;
-           }
-           return DescribeColumnType(
-                    table->GetColumns()
-                      .GetColumn(duckdb::LogicalIndex(attnums[i] - 1))
-                      .Type())
-             .collation;
-         });
-}
+template<typename T>
+constexpr auto kZeros = [](const auto& row) {
+  return std::views::repeat(T{}, static_cast<std::ptrdiff_t>(row.Keys()));
+};
 
 constexpr std::tuple kIndexColumns{
-  Col<"indnatts">([](const auto& row) { return row.Attnums().size(); }),
+  Col<"indrelid">([](const auto& row) { return row.relation.header.oid; }),
+  Col<"indnatts">([](const auto& row) { return row.Columns(); }),
   Col<"indnkeyatts">([](const auto& row) { return row.Keys(); }),
-  Col<"indkey">([](const auto& row) { return row.Indkey(); }),
+  Col<"indkey">([](const auto& row) -> std::span<const int16_t> {
+    if (row.relation.header.kind == Kind::View) {
+      return {};
+    }
+    return row.Attnums();
+  }),
   Col<"indcollation">([](const auto& row) {
-    return Collations(row.Relation(), row.Attnums(), row.Keys());
+    const auto* table = row.relation.template If<catalog::TableDefinition>();
+    return row.Attnums() | std::views::take(row.Keys()) |
+           std::views::transform([table](int16_t attnum) -> int64_t {
+             return table && attnum != 0
+                      ? DescribeColumnType(table->columns[attnum - 1].type)
+                          .collation
+                      : 0;
+           });
   }),
-  Col<"indclass">([](const auto& row) {
-    return std::views::repeat(int64_t{0},
-                              static_cast<std::ptrdiff_t>(row.Keys()));
-  }),
-  Col<"indoption">([](const auto& row) {
-    return std::views::repeat(int16_t{0},
-                              static_cast<std::ptrdiff_t>(row.Keys()));
-  }),
-  Col<"indisvalid">([](const auto&) { return true; }),
-  Col<"indisready">([](const auto&) { return true; }),
-  Col<"indislive">([](const auto&) { return true; })};
+  Col<"indclass">(kZeros<int64_t>),
+  Col<"indoption">(kZeros<int16_t>),
+  Col<"indisvalid">(kAlways<true>),
+  Col<"indisready">(kAlways<true>),
+  Col<"indislive">(kAlways<true>),
+};
 
 class PgIndex final : public SystemTableScan<kPgIndexSql> {
  public:
@@ -132,66 +111,75 @@ class PgIndex final : public SystemTableScan<kPgIndexSql> {
 
   static constexpr duckdb::idx_t kRows = 10000;
 
-  static constexpr std::tuple kSources{
-    CatalogSource{kIndexTypes, SystemSchemas::Skip, kIndexes}};
+  static constexpr std::tuple kSources{CatalogSource{
+    .scope = SystemScope::Schemas,
+    .kinds = kIndexed,
+    .indexes = kIndexes,
+  }};
 
-  static constexpr auto kKey = Shape<kSql, const KeyRow>(
-    Col<"indexrelid">([](const auto& row) { return row.key.index_oid; }),
-    Col<"indrelid">([](const auto& row) { return row.table.oid; }),
-    Col<"indisunique">([](const auto&) { return true; }),
-    Col<"indisprimary">([](const auto& row) { return row.key.IsPrimaryKey(); }),
-    Col<"indimmediate">([](const auto& row) { return !row.key.IsDeferred(); }),
+  static constexpr auto kKey = Shape<kSql, const IndexRow>(
+    Col<"indexrelid">([](const auto& row) { return row.key->index; }),
+    Col<"indisunique">(kAlways<true>), Col<"indisprimary">([](const auto& row) {
+      return row.key->type == Constraint::Type::Primary;
+    }),
+    Col<"indimmediate">([](const auto& row) { return !row.key->IsDeferred(); }),
     kIndexColumns);
 
   static constexpr auto kIndex = Shape<kSql, const IndexRow>(
-    Col<"indexrelid">([](const auto& row) { return row.index.oid; }),
-    Col<"indrelid">([](const auto& row) { return row.relation.oid; }),
-    Col<"indisunique">([](const auto& row) { return row.index.IsUnique(); }),
-    Col<"indisprimary">([](const auto& row) { return row.index.IsPrimary(); }),
-    Col<"indimmediate">([](const auto&) { return true; }), kIndexColumns,
-    Col<"indexprs">([](const auto& row) -> std::optional<std::string> {
-      const auto attnums = row.Attnums();
-      if (absl::c_none_of(attnums,
-                          [](int16_t attnum) { return attnum == 0; })) {
-        return std::nullopt;
-      }
-      const auto expressions = IndexExpressions(row.index);
-      std::string texts;
-      for (size_t i = 0; i < attnums.size(); ++i) {
-        if (attnums[i] == 0) {
-          absl::StrAppend(&texts, texts.empty() ? "" : ", ",
-                          ExpressionText(row.relation, *expressions[i]));
+    Col<"indexrelid">([](const auto& row) { return row.index->header.oid; }),
+    Col<"indisunique">([](const auto& row) { return row.Definition().unique; }),
+    Col<"indimmediate">(kAlways<true>), kIndexColumns,
+    Col<"indexprs">(
+      [](const auto& row, SystemScan& scan) -> std::optional<std::string> {
+        const auto printer = scan.PrinterForReader();
+        std::string texts;
+        for (const auto& element : IndexElements(row.Definition())) {
+          if (element.expression) {
+            absl::StrAppend(&texts, texts.empty() ? "" : ", ",
+                            printer.Expression(*element.expression));
+          }
         }
+        return NonEmpty(std::move(texts));
+      }),
+    Col<"indpred">(
+      [](const auto& row, SystemScan& scan) -> std::optional<std::string> {
+        const auto& predicate = row.Definition().predicate;
+        if (!predicate) {
+          return std::nullopt;
+        }
+        return scan.PrinterForReader().Expression(*predicate);
+      }));
+
+  void Row(const Object& object, const catalog::TableDefinition& table) {
+    if (!Allows<"indrelid">(object.header.oid)) {
+      return;
+    }
+    for (const auto& constraint : table.constraints) {
+      if (constraint.index != 0) {
+        Emit<kKey>(
+          {.relation = object, .attnums = _attnums, .key = &constraint});
       }
-      return texts;
-    }),
-    Col<"indpred">([](const auto& row) {
-      return row.index.where_clause ? std::optional{ExpressionText(
-                                        row.relation, *row.index.where_clause)}
-                                    : std::nullopt;
-    }));
-
-  void Row(const duckdb::TableCatalogEntry& table) {
-    if (!Allows<"indrelid">(table.oid)) {
-      return;
-    }
-    for (const auto& key : KeyIndexes(table)) {
-      Emit<kKey>({table, key});
     }
   }
 
-  void Row(const duckdb::IndexCatalogEntry& index) {
-    if (!Allows<"indexrelid">(index.oid)) {
+  void Row(const Object& object, const catalog::IndexDefinition&) {
+    if (!Allows<"indexrelid">(object.header.oid) ||
+        !Allows<"indrelid">(object.header.parent)) {
       return;
     }
-    if (auto relation = FindById(index.table_oid)) {
-      Emit<kIndex>({index, *relation, Context()});
-    }
+    Emit<kIndex>({
+      .relation = View().Get(object.header.parent),
+      .attnums = _attnums,
+      .index = &object,
+    });
   }
+
+ private:
+  std::vector<int16_t> _attnums;
 };
 
 }  // namespace
 
-SystemTable gPgIndex = SystemTableOf<PgIndex>();
+constinit const SystemTable gPgIndex = SystemTableOf<PgIndex>();
 
 }  // namespace sdb::pg

@@ -1,28 +1,17 @@
 # An object's owner and its grants survive a metadata-only ALTER.
 #
-# Owner and ACL live on CatalogEntry::permissions -- beside the definition, not
-# in it -- so every road that makes a new version of an entry has to carry them
-# over by hand. COMMENT ON and the non-table RENAMEs take the shortest such
-# road: they Copy() the entry and patch one field, and Copy() rebuilds an entry
-# from its definition alone, with no oid, no owner and no grants. Those five
-# arms therefore go through CatalogEntry::CopyPreservingIdentity, which replaced
-# four entry subclasses whose only job was that carry. Nothing pinned the carry
-# itself, so a grant could go missing on a COMMENT ON and no test would notice.
+# Every ALTER makes a new version of the object, which has to keep its oid, its
+# owner and its grants. One case per statement, each asserting three things
+# together: the ALTER really happened (otherwise a no-op would pass), the
+# grantee's ACL element is still there, and the owner is still there.
 #
-# One case per arm, each asserting three things together: the ALTER really
-# happened (otherwise a no-op would pass), the grantee's ACL element is still
-# there, and the owner is still there.
+#   COMMENT ON VIEW / TYPE / MACRO
+#   COMMENT ON COLUMN <view>.<col>
+#   ALTER VIEW ... RENAME TO
+#   ALTER TABLE <view> ... RENAME TO
+#   ALTER FUNCTION ... RENAME TO
 #
-#   COMMENT ON VIEW / TYPE / MACRO      CatalogSet::AlterEntry's SET_COMMENT arm
-#   COMMENT ON COLUMN <view>.<col>      ViewCatalogEntry SET_COLUMN_COMMENT
-#   ALTER VIEW ... RENAME TO            ViewCatalogEntry RENAME_VIEW
-#   ALTER TABLE <view> ... RENAME TO    ViewCatalogEntry's ALTER_TABLE arm
-#   ALTER FUNCTION ... RENAME TO        MacroCatalogEntry rename
-#
-# COMMENT ON TABLE is the same SET_COMMENT arm, and it is asserted with a COLUMN
-# grant because a blanket carry inside CatalogSet::AlterEntry would also undo
-# AlteredEntry's deliberate erasure of a dropped column's grants -- the table
-# case is where the two behaviours meet.
+# COMMENT ON TABLE is asserted with a COLUMN grant.
 #
 # Lives in sdb/ rather than any/pg/: it reads comments back out of duckdb_*(),
 # and COMMENT ON MACRO is serenedb's spelling for a SQL function.
@@ -135,7 +124,7 @@ n
 0
 
 
-# --- COMMENT ON VIEW: SET_COMMENT ------------------------------------------
+# --- COMMENT ON VIEW -------------------------------------------------------
 
 statement ok
 COMMENT ON VIEW aclc_ledger_v IS 'the mop ledger';
@@ -165,7 +154,7 @@ e
 aclc_grantee=r/aclc_mop
 
 
-# --- COMMENT ON COLUMN of a view: SET_COLUMN_COMMENT -----------------------
+# --- COMMENT ON COLUMN of a view -------------------------------------------
 
 statement ok
 COMMENT ON COLUMN aclc_ledger_v.vsecret IS 'the secret column';
@@ -196,7 +185,7 @@ e
 aclc_grantee=r/aclc_mop
 
 
-# --- ALTER VIEW ... RENAME TO: RENAME_VIEW ---------------------------------
+# --- ALTER VIEW ... RENAME TO ----------------------------------------------
 
 statement ok
 ALTER VIEW aclc_ledger_v RENAME TO aclc_ledger_v2;
@@ -226,7 +215,7 @@ e
 aclc_grantee=r/aclc_mop
 
 
-# The comments came along too -- both of them ride the same Copy().
+# The comments came along too.
 query
 SELECT comment FROM sdb_views() WHERE view_name = 'aclc_ledger_v2';
 ----
@@ -242,9 +231,8 @@ comment
 the secret column
 
 
-# --- ALTER TABLE <view> ... RENAME TO: the ALTER_TABLE arm -----------------
-# PostgreSQL accepts the table spelling on a view, and it is a different arm of
-# ViewCatalogEntry::AlterEntry than ALTER VIEW is.
+# --- ALTER TABLE <view> ... RENAME TO --------------------------------------
+# PostgreSQL accepts the table spelling on a view.
 
 statement ok
 ALTER TABLE aclc_ledger_v2 RENAME TO aclc_ledger_v3;
@@ -297,7 +285,7 @@ e
 aclc_grantee=X/postgres
 
 
-# --- COMMENT ON MACRO: SET_COMMENT on a macro entry ------------------------
+# --- COMMENT ON MACRO ------------------------------------------------------
 
 statement ok
 COMMENT ON MACRO aclc_babsky IS 'the secret function';
@@ -320,7 +308,7 @@ e
 aclc_grantee=X/postgres
 
 
-# --- ALTER FUNCTION ... RENAME TO: the macro rename ------------------------
+# --- ALTER FUNCTION ... RENAME TO ------------------------------------------
 
 statement ok
 ALTER FUNCTION aclc_babsky RENAME TO aclc_babsky2;
@@ -385,7 +373,7 @@ granted	outsider
 t	f
 
 
-# --- COMMENT ON TYPE: SET_COMMENT ------------------------------------------
+# --- COMMENT ON TYPE -------------------------------------------------------
 
 statement ok
 COMMENT ON TYPE aclc_mood IS 'how the mop feels';
@@ -417,8 +405,7 @@ t
 
 
 # ---------------------------------------------------------------------------
-# A table, whose COLUMN grants are the ones a blanket carry would get wrong.
-# COMMENT ON TABLE is the same SET_COMMENT arm the view took.
+# A table with a COLUMN grant.
 # ---------------------------------------------------------------------------
 
 statement ok

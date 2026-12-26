@@ -18,16 +18,21 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <array>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
-#include <iresearch/parser/constraints/list.hpp>
-#include <optional>
-#include <ranges>
+#include <absl/algorithm/container.h>
 
+#include <iresearch/pg/types/mapping.hpp>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "catalog/print.h"
 #include "pg/catalog/tables/tables.h"
 #include "pg/catalog/utils/columns.h"
-#include "pg/catalog/utils/lookup.h"
+
+using sdb::catalog::Constraint;
+using sdb::catalog::Kind;
+using sdb::catalog::Object;
+using sdb::catalog::Oid;
 
 namespace sdb::pg {
 namespace {
@@ -38,69 +43,119 @@ constexpr SystemIndex kIndexes[] = {
   {kPgConstraintSql["contypid"], SystemLookup::Object},
 };
 
-constexpr duckdb::CatalogType kOwnerTypes[] = {duckdb::CatalogType::TABLE_ENTRY,
-                                               duckdb::CatalogType::TYPE_ENTRY};
+constexpr Kind kConstrained[] = {Kind::Table, Kind::Type};
 
-struct ConstraintRow {
-  const duckdb::TableCatalogEntry& table;
-  const duckdb::Constraint& constraint;
-
-  template<typename T>
-  const T& As() const {
-    return constraint.Cast<T>();
-  }
+struct TableRow {
+  const Object& object;
+  const catalog::TableDefinition& table;
+  const Constraint& constraint;
+  Attnums& attnums;
 };
 
-struct DomainConstraintRow {
-  const duckdb::TypeCatalogEntry& domain;
-  const duckdb::Constraint& constraint;
+struct DomainRow {
+  const Object& object;
+  const catalog::DomainCheck& constraint;
 };
 
-struct ForeignKeyRow : ConstraintRow {
-  mutable duckdb::optional_ptr<const duckdb::TableCatalogEntry> target =
-    nullptr;
-
-  const duckdb::TableCatalogEntry& Target(const SystemScan& scan) const {
-    if (!target) {
-      target = &ReferencedTable(scan.Transaction(), table,
-                                As<duckdb::ForeignKeyConstraint>());
-    }
-    return *target;
-  }
-
-  auto Referenced(const SystemScan& scan) const {
-    return Attnums(Target(scan).GetColumns(),
-                   As<duckdb::ForeignKeyConstraint>().info.pk_keys);
-  }
+struct DomainNotNull {
+  Oid oid = 0;
+  std::string_view name;
+  bool validated = true;
 };
+
+struct DomainNotNullRow {
+  const Object& object;
+  const DomainNotNull constraint;
+};
+
+std::string CheckText(const auto& check, SystemScan& scan) {
+  return scan.PrinterForReader().Expression(check);
+}
+
+struct EqualityOperator {
+  int32_t left;
+  int32_t right;
+  int32_t oid;
+};
+
+constexpr EqualityOperator kEqualityOperators[] = {
+#include "pg/catalog/generated/equality_operators.gen.inc"
+};
+
+int32_t ComparedAs(const duckdb::LogicalType& type) {
+  if (type.id() == duckdb::LogicalTypeId::ENUM) {
+    return irs::pg::kAnyenum;
+  }
+  if (irs::pg::IsArrayDimension(type)) {
+    return irs::pg::kAnyarray;
+  }
+  const auto oid = irs::pg::CatalogTypeOid(type.Base());
+  return oid == irs::pg::kVarchar ? irs::pg::kText : static_cast<int32_t>(oid);
+}
+
+int64_t EqualityOf(const duckdb::LogicalType& left,
+                   const duckdb::LogicalType& right) {
+  const std::pair sides{ComparedAs(left), ComparedAs(right)};
+  const auto it =
+    absl::c_find_if(kEqualityOperators, [&](const EqualityOperator& each) {
+      return std::pair{each.left, each.right} == sides;
+    });
+  return it == std::end(kEqualityOperators) ? 0 : it->oid;
+}
+
+const duckdb::LogicalType& TypeOf(const catalog::TableDefinition& table,
+                                  Oid column) {
+  return catalog::ColumnOf(table, column)->type;
+}
 
 constexpr std::tuple kConstraint{
   Col<"oid">([](const auto& row) { return row.constraint.oid; }),
-  Col<"conrelid">([](const auto& row) { return row.table.oid; }),
-  Col<"connamespace">(
-    [](const auto& row) { return row.table.ParentSchemaOid(); }),
+  Col<"connamespace">([](const auto& row) { return row.object.header.parent; }),
   Col<"conname">(
-    [](const auto& row) { return ConstraintName(row.table, row.constraint); }),
-  Col<"conenforced">([](const auto&) { return true; }),
+    [](const auto& row) { return SystemStableText{row.constraint.name}; }),
+  Col<"conenforced">(kAlways<true>),
   Col<"convalidated">([](const auto& row) { return row.constraint.validated; }),
-  Col<"conislocal">([](const auto&) { return true; })};
-
-constexpr std::tuple kDomainConstraint{
-  Col<"oid">([](const auto& row) { return row.constraint.oid; }),
-  Col<"contypid">([](const auto& row) { return row.domain.oid; }),
-  Col<"connamespace">(
-    [](const auto& row) { return row.domain.ParentSchemaOid(); }),
-  Col<"conname">([](const auto& row) {
-    return SystemConcatText{{row.constraint.constraint_name}};
-  }),
-  Col<"conenforced">([](const auto&) { return true; }),
-  Col<"convalidated">([](const auto& row) { return row.constraint.validated; }),
-  Col<"conislocal">([](const auto&) { return true; })};
+  Col<"conislocal">(kAlways<true>),
+};
 
 constexpr std::tuple kNoForeignKey{
-  Col<"confupdtype">([](const auto&) { return ' '; }),
-  Col<"confdeltype">([](const auto&) { return ' '; }),
-  Col<"confmatchtype">([](const auto&) { return ' '; })};
+  Col<"confupdtype">(kAlways<' '>),
+  Col<"confdeltype">(kAlways<' '>),
+  Col<"confmatchtype">(kAlways<' '>),
+};
+
+constexpr auto kTable =
+  Col<"conrelid">([](const auto& row) { return row.object.header.oid; });
+
+constexpr auto kDomain =
+  Col<"contypid">([](const auto& row) { return row.object.header.oid; });
+
+constexpr auto kColumns = Col<"conkey">([](const auto& row) {
+  return row.attnums.Of(row.table, row.constraint.columns);
+});
+
+const catalog::TableDefinition& Referenced(const TableRow& row,
+                                           const SystemScan& scan) {
+  return scan.View()
+    .Get(row.constraint.referenced_table)
+    .As<catalog::TableDefinition>();
+}
+
+std::vector<int64_t> Operators(const TableRow& row,
+                               const catalog::TableDefinition& referenced,
+                               bool left_referenced, bool right_referenced) {
+  const auto& columns = row.constraint.columns;
+  std::vector<int64_t> operators;
+  operators.reserve(columns.size());
+  for (size_t i = 0; i < columns.size(); ++i) {
+    const auto& own = TypeOf(row.table, columns[i]);
+    const auto& other =
+      TypeOf(referenced, row.constraint.referenced_columns[i]);
+    operators.push_back(EqualityOf(left_referenced ? other : own,
+                                   right_referenced ? other : own));
+  }
+  return operators;
+}
 
 class PgConstraint final : public SystemTableScan<kPgConstraintSql> {
  public:
@@ -108,126 +163,115 @@ class PgConstraint final : public SystemTableScan<kPgConstraintSql> {
 
   static constexpr duckdb::idx_t kRows = 10000;
 
-  static constexpr std::tuple kSources{
-    CatalogSource{kOwnerTypes, SystemSchemas::Skip, kIndexes}};
+  static constexpr std::tuple kSources{CatalogSource{
+    .scope = SystemScope::Schemas,
+    .kinds = kConstrained,
+    .indexes = kIndexes,
+  }};
 
-  static constexpr auto kCheck = Shape<kSql, const ConstraintRow>(
-    kConstraint, kNoForeignKey, Col<"contype">([](const auto&) { return 'c'; }),
-    Col<"conkey">([](const ConstraintRow& row) {
-      return NonEmpty(ExpressionAttnums(
-        row.table, *row.As<duckdb::CheckConstraint>().expression));
+  static constexpr auto kCheck = Shape<kSql, const TableRow>(
+    kConstraint, kTable, kNoForeignKey, Col<"contype">(kAlways<'c'>),
+    Col<"conkey">([](const auto& row) {
+      return NonEmpty(AttnumsIn(row.table, *row.constraint.check));
     }),
-    Col<"conbin">([](const ConstraintRow& row) {
-      return ExpressionText(row.table,
-                            *row.As<duckdb::CheckConstraint>().expression);
+    Col<"conbin">([](const auto& row, SystemScan& scan) {
+      return CheckText(*row.constraint.check, scan);
     }));
 
-  static constexpr auto kNotNull = Shape<kSql, const ConstraintRow>(
-    kConstraint, kNoForeignKey, Col<"contype">([](const auto&) { return 'n'; }),
-    Col<"conkey">([](const ConstraintRow& row) {
-      return std::array{
-        Attnum(row.table.GetColumn(row.As<duckdb::NotNullConstraint>().index))};
+  static constexpr auto kNotNull = Shape<kSql, const TableRow>(
+    kConstraint, kTable, kNoForeignKey, Col<"contype">(kAlways<'n'>), kColumns);
+
+  static constexpr auto kKey = Shape<kSql, const TableRow>(
+    kConstraint, kTable, kNoForeignKey, Col<"contype">([](const auto& row) {
+      return row.constraint.type == Constraint::Type::Primary ? 'p' : 'u';
+    }),
+    Col<"condeferrable">(
+      [](const auto& row) { return row.constraint.IsDeferred(); }),
+    Col<"condeferred">(
+      [](const auto& row) { return row.constraint.IsDeferred(); }),
+    Col<"conindid">([](const auto& row) { return row.constraint.index; }),
+    Col<"connoinherit">(kAlways<true>), kColumns);
+
+  static constexpr auto kForeignKey = Shape<kSql, const TableRow>(
+    kConstraint, kTable, Col<"contype">(kAlways<'f'>),
+    Col<"confupdtype">(kAlways<'a'>), Col<"confdeltype">(kAlways<'a'>),
+    Col<"confmatchtype">(kAlways<'s'>), Col<"connoinherit">(kAlways<true>),
+    kColumns, Col<"confrelid">([](const auto& row) {
+      return row.constraint.referenced_table;
+    }),
+    Col<"confkey">([](const auto& row, SystemScan& scan) {
+      return AttnumsOf(Referenced(row, scan),
+                       row.constraint.referenced_columns);
+    }),
+    Col<"conpfeqop">([](const auto& row, SystemScan& scan) {
+      return Operators(row, Referenced(row, scan), true, false);
+    }),
+    Col<"conppeqop">([](const auto& row, SystemScan& scan) {
+      return Operators(row, Referenced(row, scan), true, true);
+    }),
+    Col<"conffeqop">([](const auto& row, SystemScan& scan) {
+      return Operators(row, Referenced(row, scan), false, false);
+    }),
+    Col<"conindid">([](const auto& row, SystemScan& scan) -> Oid {
+      const auto* key =
+        FindConstraint(Referenced(row, scan), row.constraint.referenced_key);
+      return key ? key->index : 0;
     }));
 
-  static constexpr auto kUnique = Shape<kSql, const ConstraintRow>(
-    kConstraint, kNoForeignKey, Col<"contype">([](const ConstraintRow& row) {
-      return row.As<duckdb::UniqueConstraint>().IsPrimaryKey() ? 'p' : 'u';
-    }),
-    Col<"condeferrable">([](const ConstraintRow& row) {
-      return row.As<duckdb::UniqueConstraint>().IsDeferred();
-    }),
-    Col<"condeferred">([](const ConstraintRow& row) {
-      return row.As<duckdb::UniqueConstraint>().IsDeferred();
-    }),
-    Col<"conindid">([](const ConstraintRow& row) {
-      return row.As<duckdb::UniqueConstraint>().index_oid;
-    }),
-    Col<"connoinherit">([](const auto&) { return true; }),
-    Col<"conkey">([](const ConstraintRow& row) {
-      return KeyAttnums(row.table.GetColumns(),
-                        row.As<duckdb::UniqueConstraint>());
+  static constexpr auto kDomainCheck = Shape<kSql, const DomainRow>(
+    kConstraint, kNoForeignKey, kDomain, Col<"contype">(kAlways<'c'>),
+    Col<"conbin">([](const auto& row, SystemScan& scan) {
+      return CheckText(row.constraint, scan);
     }));
 
-  static constexpr auto kForeignKey = Shape<kSql, const ForeignKeyRow>(
-    kConstraint, Col<"contype">([](const auto&) { return 'f'; }),
-    Col<"confupdtype">([](const auto&) { return 'a'; }),
-    Col<"confdeltype">([](const auto&) { return 'a'; }),
-    Col<"confmatchtype">([](const auto&) { return 's'; }),
-    Col<"connoinherit">([](const auto&) { return true; }),
-    Col<"confrelid">([](const ForeignKeyRow& row, SystemScan& scan) {
-      return row.Target(scan).oid;
-    }),
-    Col<"confkey">([](const ForeignKeyRow& row, SystemScan& scan) {
-      return row.Referenced(scan);
-    }),
-    Col<"conindid">([](const ForeignKeyRow& row, SystemScan& scan) {
-      const auto* key = ReferencedKey(row.Target(scan), row.Referenced(scan));
-      return key ? key->index_oid : duckdb::idx_t{0};
-    }),
-    Col<"conkey">([](const ForeignKeyRow& row) {
-      return Attnums(row.table.GetColumns(),
-                     row.As<duckdb::ForeignKeyConstraint>().info.fk_keys);
-    }));
+  static constexpr auto kDomainNotNull = Shape<kSql, const DomainNotNullRow>(
+    kConstraint, kNoForeignKey, kDomain, Col<"contype">(kAlways<'n'>));
 
-  static constexpr auto kDomainCheck = Shape<kSql, const DomainConstraintRow>(
-    kDomainConstraint, kNoForeignKey,
-    Col<"contype">([](const auto&) { return 'c'; }),
-    Col<"conbin">([](const DomainConstraintRow& row) {
-      return DomainCheckText(
-        *row.constraint.Cast<duckdb::CheckConstraint>().expression);
-    }));
-
-  static constexpr auto kDomainNotNull = Shape<kSql, const DomainConstraintRow>(
-    kDomainConstraint, kNoForeignKey,
-    Col<"contype">([](const auto&) { return 'n'; }));
-
-  void Row(const duckdb::TableCatalogEntry& table) {
-    using enum duckdb::ConstraintType;
-    if (!Allows<"conrelid">(table.oid)) {
+  void Row(const Object& object, const catalog::TableDefinition& table) {
+    if (!Allows<"conrelid">(object.header.oid)) {
       return;
     }
-    for (const auto& constraint : table.GetConstraints()) {
-      if (!IsPgConstraint(constraint)) {
-        continue;
-      }
-      switch (constraint->type) {
-        case CHECK:
-          Emit<kCheck>({table, *constraint});
+    for (const auto& constraint : table.constraints) {
+      const TableRow row{object, table, constraint, _attnums};
+      switch (constraint.type) {
+        using enum Constraint::Type;
+        case Check:
+          Emit<kCheck>(row);
           break;
-        case NOT_NULL:
-          Emit<kNotNull>({table, *constraint});
+        case NotNull:
+          Emit<kNotNull>(row);
           break;
-        case UNIQUE:
-          Emit<kUnique>({table, *constraint});
+        case Unique:
+        case Primary:
+          Emit<kKey>(row);
           break;
-        case FOREIGN_KEY:
-          Emit<kForeignKey>({{table, *constraint}});
-          break;
-        case INVALID:
+        case Foreign:
+          Emit<kForeignKey>(row);
           break;
       }
     }
   }
 
-  void Row(const duckdb::TypeCatalogEntry& type) {
-    if (!type.domain_info || !Allows<"contypid">(type.oid)) {
+  void Row(const Object& object, const catalog::TypeDefinition& type) {
+    if (!type.domain || !Allows<"contypid">(object.header.oid)) {
       return;
     }
-    for (const auto& constraint : type.domain_info->constraints) {
-      if (!IsPgConstraint(constraint)) {
-        continue;
-      }
-      if (constraint->type == duckdb::ConstraintType::CHECK) {
-        Emit<kDomainCheck>({type, *constraint});
-      } else {
-        Emit<kDomainNotNull>({type, *constraint});
-      }
+    const auto& domain = *type.domain;
+    if (domain.not_null_oid != 0) {
+      Emit<kDomainNotNull>(
+        {object, {domain.not_null_oid, domain.not_null_name}});
+    }
+    for (const auto& check : domain.checks) {
+      Emit<kDomainCheck>({object, check});
     }
   }
+
+ private:
+  Attnums _attnums;
 };
 
 }  // namespace
 
-SystemTable gPgConstraint = SystemTableOf<PgConstraint>();
+constinit const SystemTable gPgConstraint = SystemTableOf<PgConstraint>();
 
 }  // namespace sdb::pg

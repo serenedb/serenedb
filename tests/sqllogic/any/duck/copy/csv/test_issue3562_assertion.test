@@ -7,9 +7,8 @@ control substitution on
 statement ok
 create table test as SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/test/issue3562_assertion.csv.gz',  columns={'OBJECTID': 'DECIMAL(18,3)', 'URL': 'TEXT', 'NAME': 'TEXT', 'the_geom':'TEXT', 'LINE': 'TEXT'});
 
-# the names are quoted as the columns argument spells them: serened folds an unquoted name to lower case and matches a quoted one exactly, as PostgreSQL does
 query
-select "OBJECTID", "NAME" from test ORDER BY "OBJECTID" limit 10
+select objectid, name from test ORDER BY objectid limit 10
 ----
 1.000	15th St & Kings Hwy at SE corner
 2.000	15th St & Avenue U at SE corner

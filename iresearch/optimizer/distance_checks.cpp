@@ -25,6 +25,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -33,12 +34,12 @@ void DistanceChecks::VisitOperator(LogicalOperator& op) {
   if (op.type != LogicalOperatorType::LOGICAL_GET) {
     return;
   }
-  auto& filters = op.Cast<LogicalGet>().table_filters;
+  auto& filters = downCast<LogicalGet>(op).table_filters;
   for (auto& entry : filters) {
-    VisitExpression(&entry.Filter().Cast<ExpressionFilter>().expr);
+    VisitExpression(&downCast<ExpressionFilter>(entry.Filter()).expr);
   }
   for (const auto& filter : filters.GetMultiColumnFilters()) {
-    VisitExpression(&filter->Cast<ExpressionFilter>().expr);
+    VisitExpression(&downCast<ExpressionFilter>(*filter).expr);
   }
 }
 

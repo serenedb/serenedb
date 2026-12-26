@@ -29,6 +29,7 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -243,7 +244,7 @@ std::vector<BoundOrderByNode> ParseOrderByColumns(
     ExpressionIterator::VisitExpressionClassMutable(
       bound.expression, ExpressionClass::BOUND_COLUMN_REF,
       [&](std::unique_ptr<Expression>& column) {
-        const auto index = column->Cast<BoundColumnRefExpression>()
+        const auto index = downCast<BoundColumnRefExpression>(*column)
                              .Binding()
                              .column_index.GetIndex();
         column = std::make_unique<BoundReferenceExpression>(

@@ -49,6 +49,7 @@
 #include "iresearch/parquet/reader/uuid_column_reader.hpp"
 #include "iresearch/parquet/thrift_tools.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -264,7 +265,7 @@ bool ColumnReader::PageIsFilteredOut(
     }
     auto stats = ParquetStatisticsUtils::TransformParquetStatistics(
       Type(), Schema(), *page_stats, /*can_have_nan=*/true);
-    auto& expr_filter = filter->Cast<ExpressionFilter>();
+    auto& expr_filter = downCast<ExpressionFilter>(*filter);
     if (stats && filter_state) {
       auto prune_result = expr_filter.CheckStatistics(*stats, *filter_state);
       if (prune_result == FilterPropagateResult::FILTER_ALWAYS_FALSE ||

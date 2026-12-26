@@ -14,6 +14,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -21,7 +22,7 @@ namespace duckdb {
 //! the maximum size, even for TRY_CAST
 static bool ContainsThrowingVariantCast(const Expression& expr) {
   if (BoundCastExpression::IsCast(expr)) {
-    auto& cast = expr.Cast<BoundFunctionExpression>();
+    auto& cast = downCast<BoundFunctionExpression>(expr);
     auto source_type = BoundCastExpression::SourceType(cast);
     if (BoundCastExpression::TargetType(cast).id() == LogicalTypeId::VARIANT &&
         source_type.id() != LogicalTypeId::VARIANT &&

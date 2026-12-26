@@ -25,8 +25,8 @@
 #include <optional>
 #include <string_view>
 
-#include "connector/score_emit.h"
-#include "connector/vector_explain.h"
+#include "connector/score_emit.hpp"
+#include "connector/vector_explain.hpp"
 #include "gtest/gtest.h"
 
 namespace sdb::connector {

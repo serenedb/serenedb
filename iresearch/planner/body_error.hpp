@@ -23,7 +23,7 @@
 #include <string_view>
 #include <utility>
 
-#include "catalog/object.h"
+#include "catalog/object.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/query_location.hpp"
 #include "iresearch/utils/pg/sql_exception.hpp"

@@ -88,7 +88,8 @@ struct MakeTimeOperator {
 		auto micros = LossyNumericCast<int32_t>(std::round((ss - ss_32) * Interval::MICROS_PER_SEC));
 
 		if (!Time::IsValidTime(hh_32, mm_32, ss_32, micros)) {
-			throw ConversionException("Time out of range: %d:%d:%d.%d", hh_32, mm_32, ss_32, micros);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
+			                ERR_MSG(absl::StrFormat("time field value out of range: %d:%02d:%02g", hh_32, mm_32, ss)));
 		}
 		return Time::FromTime(hh_32, mm_32, ss_32, micros);
 	}

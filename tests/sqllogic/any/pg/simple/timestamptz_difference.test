@@ -97,6 +97,14 @@ SELECT d - date 'infinity' FROM (VALUES (date 'infinity')) AS s(d);
 db error: ERROR: cannot subtract infinite dates
 
 
+statement error (22008)
+SELECT timestamp 'infinity' - timestamp 'infinity';
+
+
+statement error (22008)
+SELECT ts - timestamptz 'infinity' FROM (VALUES (timestamptz 'infinity')) AS s(ts);
+
+
 query
 SELECT date 'infinity' - 5 AS a, date '-infinity' + 5 AS b, date '2024-03-01' - date '2024-02-01' AS c;
 ----

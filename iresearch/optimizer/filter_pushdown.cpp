@@ -10,7 +10,7 @@
 #include "iresearch/planner/operator/logical_window.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/planner/expression/expression_barrier.hpp"
 
 #include <absl/algorithm/container.h>

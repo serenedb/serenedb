@@ -23,25 +23,22 @@
 #include <cstdint>
 #include <functional>
 #include <iresearch/common/types.hpp>
+#include <iresearch/common/types/column/column_data_collection.hpp>
+#include <iresearch/function/built_in_functions.hpp>
+#include <iresearch/parser/sql_statement.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
+#include "catalog/definition.h"
+#include "catalog/oid.h"
 #include "replication/pgoutput.h"
 #include "server/utils/message_buffer.h"
 
-namespace duckdb {
-
-class ColumnDataCollection;
-class DatabaseInstance;
-class SQLStatement;
-
-}  // namespace duckdb
 namespace sdb::replication {
 
 class ReplStream;
@@ -51,14 +48,14 @@ struct RelColumn {
   duckdb::LogicalType type = duckdb::LogicalType::VARCHAR;
   bool is_key = false;
 };
+
 struct RelInfo {
   bool mapped = false;
   bool ready = false;
-  uint64_t sync_lsn = 0;
-  duckdb::idx_t owner = 0;
   bool triggers = false;
-  std::string schema;
-  std::string table;
+  catalog::Oid owner = 0;
+  uint64_t sync_lsn = 0;
+  catalog::PublishedTable name;
   std::vector<RelColumn> columns;
   std::vector<std::string> missing_columns;
   std::vector<std::string> generated_columns;
@@ -104,7 +101,7 @@ std::optional<uint32_t> RowRelId(const PgOutputMessage& msg);
 bool ShapeRow(const PgOutputMessage& msg, const RelInfo& rel, RowShape& shape);
 
 std::unique_ptr<duckdb::SQLStatement> BuildReplStatement(
-  char op, std::string_view schema, std::string_view table,
+  char op, const catalog::PublishedTable& table,
   const std::vector<std::string>& key_names,
   const std::vector<std::string>& col_names, bool full);
 
@@ -112,13 +109,13 @@ std::unique_ptr<duckdb::SQLStatement> BuildUniqueConflictProbe(
   const ReplBatch& batch, duckdb::ColumnDataCollection& rows);
 
 std::unique_ptr<duckdb::SQLStatement> BuildTruncate(
-  std::string_view schema, std::string_view table,
-  std::span<const std::pair<std::string_view, std::string_view>> group);
+  std::span<const catalog::PublishedTable> tables,
+  const TruncateMessage& message);
 
 std::unique_ptr<duckdb::SQLStatement> BuildCopyFromStdin(
-  std::string_view schema, std::string_view table,
-  const std::vector<std::string>& columns, bool binary);
+  const catalog::PublishedTable& table, const std::vector<std::string>& columns,
+  bool binary);
 
-void RegisterReplicationSourceFunction(duckdb::DatabaseInstance& db);
+void RegisterReplicationSourceFunction(duckdb::BuiltinFunctions& loader);
 
 }  // namespace sdb::replication

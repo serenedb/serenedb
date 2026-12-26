@@ -7,7 +7,6 @@
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
 #include "iresearch/planner/expression/expression_barrier.hpp"
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 
 namespace duckdb {
 

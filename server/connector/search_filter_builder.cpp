@@ -29,13 +29,13 @@
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/analysis/token_type.hpp>
 #include <iresearch/analysis/wildcard_tokenizer.hpp>
-#include <iresearch/catalog/permissions.hpp>
 #include <iresearch/common/extension_type_info.hpp>
 #include <iresearch/common/value_operations/value_operations.hpp>
 #include <iresearch/function/cast/default_casts.hpp>
 #include <iresearch/function/scalar/regexp.hpp>
 #include <iresearch/index/iterators.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/parser/query_parser.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/expression/bound_between_expression.hpp>
@@ -74,7 +74,6 @@
 #include <iresearch/utils/numeric_utils.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/settings.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 #include <iresearch/utils/wildcard_utils.hpp>
 #include <limits>
@@ -94,7 +93,6 @@
 #include "geo_filter_builder.hpp"
 #include "inet_filter_builder.hpp"
 #include "iresearch/utils/down_cast.hpp"
-#include "query/config.h"
 #include "search/scorer_options.h"
 
 namespace magic_enum {
@@ -231,7 +229,7 @@ std::vector<std::unique_ptr<duckdb::Expression>> MakeChildren(
 
 const duckdb::Value* TryGetModifier(const duckdb::LogicalType& type,
                                     duckdb::LogicalTypeId modifier_type) {
-  if (!IsTSQueryStructType(type) || !type.HasExtensionInfo()) {
+  if (!irs::pg::IsTsquery(type) || !type.HasExtensionInfo()) {
     return nullptr;
   }
   const auto& mods = type.GetExtensionInfo()->modifiers;
@@ -505,12 +503,11 @@ void UniqueMarkers(std::vector<NullMarker>& markers) {
   markers.erase(std::ranges::unique(markers).begin(), markers.end());
 }
 
-catalog::Tokenizer::TokenizerWrapper ResolveTokenizerOrThrow(
+irs::analysis::TokenizerPool::Lease ResolveTokenizerOrThrow(
   const FilterContext& ctx, std::string_view name,
   const SearchColumnInfo& column_info) {
-  auto wrapper =
-    AcquireTokenizer(ctx.client_context, *ctx.role, ctx.search_path, name,
-                     FieldInput(column_info));
+  auto wrapper = AcquireTokenizer(ctx.client_context, ctx.scope, name,
+                                  FieldInput(column_info));
   if (!wrapper) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
@@ -1775,7 +1772,7 @@ const duckdb::BoundFunctionExpression* AsTSQueryOr(
     return nullptr;
   }
   const auto& func = unwrapped.Cast<duckdb::BoundFunctionExpression>();
-  if (!IsTSQueryStructType(func.GetReturnType()) ||
+  if (!irs::pg::IsTsquery(func.GetReturnType()) ||
       ClassifyTSQueryFunction(func.Function().GetName().GetIdentifierName()) !=
         TSQueryOp::Or) {
     return nullptr;
@@ -2362,7 +2359,7 @@ bool TryDispatchTokenizeCast(BoolTarget parent, const FilterContext& ctx,
     if (!tokenizer.empty()) {
       expr = &duckdb::BoundCastExpression::Child(cast_expr);
       val = TryGetUnmodifiedConstant(*expr);
-      if (val && IsTSQueryStructType(val->type())) {
+      if (val && irs::pg::IsTsquery(val->type())) {
         val = nullptr;
       }
     }
@@ -3120,9 +3117,9 @@ const duckdb::Expression& UnwrapTSQueryCast(const duckdb::Expression& expr) {
     // Peel transit casts between string-ish types and the TSQUERY
     // struct family only -- a plain VARCHAR->VARCHAR cast must stay.
     const auto in_family = [&](const duckdb::LogicalType& type) {
-      return IsTSQueryStructType(type) || is_stringish(type);
+      return irs::pg::IsTsquery(type) || is_stringish(type);
     };
-    if ((!IsTSQueryStructType(target) && !IsTSQueryStructType(source)) ||
+    if ((!irs::pg::IsTsquery(target) && !irs::pg::IsTsquery(source)) ||
         !in_family(target) || !in_family(source)) {
       break;
     }
@@ -3165,7 +3162,7 @@ void GetVarcharArg(const duckdb::Expression& expr, std::string& out,
   if (!val || val->IsNull()) {
     ThrowArgError(err, " must be a non-null VARCHAR constant");
   }
-  if (IsTSQueryStructType(val->type())) {
+  if (irs::pg::IsTsquery(val->type())) {
     auto parts = TryGetTSQueryParts(*val);
     if (!parts) {
       ThrowArgError(err, " must be a non-null VARCHAR constant");
@@ -3428,7 +3425,7 @@ void BuildTSQuery(BoolTarget parent, const FilterContext& ctx,
       AddFilter<irs::Empty>(parent);
       return;
     }
-    if (IsTSQueryStructType(val.type())) {
+    if (irs::pg::IsTsquery(val.type())) {
       // Slop is not rejected up front: structured text re-binds below
       // and the dispatched leaf decides (FromPhrase consumes the
       // budget, everything else rejects). Plain text rejects inside
@@ -3459,7 +3456,7 @@ void BuildTSQuery(BoolTarget parent, const FilterContext& ctx,
 
   const auto& func = unwrapped.Cast<duckdb::BoundFunctionExpression>();
   const auto op =
-    IsTSQueryStructType(func.GetReturnType())
+    irs::pg::IsTsquery(func.GetReturnType())
       ? ClassifyTSQueryFunction(func.Function().GetName().GetIdentifierName())
       : TSQueryOp::Unknown;
 
@@ -3595,7 +3592,7 @@ absl::Status MakeSearchFilter(
   ExprCache expr_cache;
 
   const auto levenshtein_max_terms =
-    irs::GetIntSetting(context, "sdb_levenshtein_max_terms");
+    duckdb::Settings::Get<"sdb_levenshtein_max_terms", uint32_t>(context);
 
   FilterContext ctx{
     .negated = false,
@@ -3606,7 +3603,6 @@ absl::Status MakeSearchFilter(
     .identity = identity,
     .tokenizer = identity,
     .client_context = context,
-    .role = &duckdb::Role(context),
     .levenshtein_max_terms = levenshtein_max_terms,
     .scorer_sink = scorers,
   };

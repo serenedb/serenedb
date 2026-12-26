@@ -1,7 +1,6 @@
-# Verifies pg_class.relowner is the root user oid for every relkind and that
-# catalog views joining on relowner resolve to the root user name. RBAC isn't
-# implemented yet, so every relation is owned by kRootUser. These tests guard against accidental regressions where
-# relowner would carry a different id (e.g. GetParentId instead of an owner).
+# pg_class.relowner is the oid of the role that made the relation, here the
+# bootstrap superuser, for every relkind, and the catalog views that join on
+# relowner show its name.
 
 statement ok
 CREATE TABLE vedernikoff_clickclack(id int)
@@ -23,19 +22,19 @@ query
 SELECT oid, rolname FROM pg_authid WHERE rolname = 'postgres'
 ----
 oid	rolname
-16384	postgres
+10	postgres
 
 
-# pg_class.relowner is kRootUser for every relkind (table, index, view).
+# pg_class.relowner for every relkind (table, index, view).
 query
 SELECT relname, relowner FROM pg_class
 WHERE relname IN ('vedernikoff_clickclack', 'vedernikoff_idx', 'vedernikoff_view')
 ORDER BY relname
 ----
 relname	relowner
-vedernikoff_clickclack	16384
-vedernikoff_idx	16384
-vedernikoff_view	16384
+vedernikoff_clickclack	10
+vedernikoff_idx	10
+vedernikoff_view	10
 
 
 # pg_tables.tableowner = pg_get_userbyid(relowner) -> 'postgres'.
@@ -54,8 +53,8 @@ viewowner
 postgres
 
 
-# pg_indexes filters by pg_has_role(relowner, 'USAGE'). With kRootUser the
-# session user passes the check, so the index is visible.
+# pg_indexes filters by pg_has_role(relowner, 'USAGE'), which the session's
+# superuser passes, so the index is visible.
 query
 SELECT indexname FROM pg_indexes WHERE indexname = 'vedernikoff_idx'
 ----

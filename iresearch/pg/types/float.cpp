@@ -21,8 +21,8 @@
 #include <cstdlib>
 #include <iresearch/common/vector_operations/unary_executor.hpp>
 #include <iresearch/formats/value_text.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/pg/types/float.hpp>
-#include <iresearch/utils/settings.hpp>
 
 namespace irs::pg {
 namespace {
@@ -61,8 +61,8 @@ template<typename T>
 duckdb::BoundCastInfo BindFloatToText(duckdb::BindCastInput& input,
                                       const duckdb::LogicalType&,
                                       const duckdb::LogicalType&) {
-  const auto extra_float_digits = static_cast<int8_t>(
-    irs::GetSignedIntSetting(*input.context, "extra_float_digits"));
+  const auto extra_float_digits =
+    duckdb::Settings::Get<"extra_float_digits", int8_t>(*input.context);
   auto data = std::make_unique<FloatTextCastData>(
     duckdb::PostgresFloatDigits<T>(extra_float_digits));
   if (duckdb::PostgresFloatShortest(extra_float_digits)) {

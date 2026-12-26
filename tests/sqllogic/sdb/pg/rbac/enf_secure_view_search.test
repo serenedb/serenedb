@@ -55,7 +55,7 @@ CREATE SECURE VIEW esvs_nested AS SELECT id, body FROM esvs_own WHERE id < 100;
 
 
 statement ok
-CREATE SECURE VIEW esvs_scored AS SELECT id, body, setting, bm25(i.tableoid) AS score FROM esvs_idx i WHERE owner = current_user;
+CREATE SECURE VIEW esvs_scored AS SELECT id, body, setting, bm25(i.tableoid) AS score FROM esvs_idx i WHERE owner = current_user::TEXT;
 
 
 statement ok

@@ -26,8 +26,10 @@
 #include <iresearch/duckdb.hpp>
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/scalar_function.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/main/connection.hpp>
 #include <string>
+
+#include "query/server_engine.h"
 
 namespace {
 
@@ -41,6 +43,19 @@ void Reveal(duckdb::DataChunk& args, duckdb::ExpressionState&,
       return true;
     });
 }
+
+void RegisterReveal(duckdb::BuiltinFunctions& loader) {
+  duckdb::ScalarFunction reveal{duckdb::Identifier{"svl_reveal"},
+                                {duckdb::LogicalType::VARCHAR},
+                                duckdb::LogicalType::BOOLEAN,
+                                Reveal};
+  loader.AddFunction(reveal);
+  reveal.SetName(duckdb::Identifier{"svl_reveal_leakproof"});
+  reveal.SetLeakproof();
+  loader.AddFunction(std::move(reveal));
+}
+
+SDB_SQL_FUNCTIONS kReveal{"secure view reveal", &RegisterReveal};
 
 void Exec(duckdb::Connection& con, const std::string& sql) {
   auto result = con.Query(sql);
@@ -56,20 +71,7 @@ void ExpectOnlyRowOne(duckdb::Connection& con, const std::string& sql) {
 }
 
 TEST(SecureViewLeakproof, RunsAFunctionNotMarkedLeakproofOnlyOnReturnedRows) {
-  const auto connection = irs::Runtime::Get().CreateConnection();
-  auto& con = *connection;
-  duckdb::BuiltinFunctions builtins{*con.context->db};
-  builtins.AddFunction(duckdb::ScalarFunction{"svl_reveal",
-                                              {duckdb::LogicalType::VARCHAR},
-                                              duckdb::LogicalType::BOOLEAN,
-                                              Reveal});
-  duckdb::ScalarFunction leakproof{"svl_reveal_leakproof",
-                                   {duckdb::LogicalType::VARCHAR},
-                                   duckdb::LogicalType::BOOLEAN,
-                                   Reveal};
-  leakproof.SetLeakproof();
-  builtins.AddFunction(std::move(leakproof));
-
+  duckdb::Connection con;
   absl::Cleanup drop = [&] {
     con.Query("DROP VIEW IF EXISTS svl_joined");
     con.Query("DROP TABLE IF EXISTS svl_secrets");

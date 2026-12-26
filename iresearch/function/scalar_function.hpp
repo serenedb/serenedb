@@ -1,694 +1,548 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/function/scalar_function.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/common/vector_operations/binary_executor.hpp"
+#include <cstdint>
+#include <exception>
+#include <functional>
+#include <initializer_list>
+#include <memory>
+#include <span>
+#include <string>
+#include <utility>
+#include <vector>
+
 #include "iresearch/common/enums/expression_type.hpp"
+#include "iresearch/common/enums/filter_propagate_result.hpp"
+#include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/common/vector_operations/binary_executor.hpp"
 #include "iresearch/common/vector_operations/ternary_executor.hpp"
 #include "iresearch/common/vector_operations/unary_executor.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/execution/expression_executor_state.hpp"
+#include "iresearch/formats/column/codecs/numeric_axis.hpp"
 #include "iresearch/function/arg_properties.hpp"
 #include "iresearch/function/function.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/enums/filter_propagate_result.hpp"
+#include "iresearch/parser/parsed_expression.hpp"
 
 namespace duckdb {
+
 class BaseStatistics;
-class FunctionBinder;
-struct ScalarFunctionInfo {
-	DUCKDB_API virtual ~ScalarFunctionInfo();
-
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
-	}
-};
-
-//! Optional context passed to lambda bind callbacks
-struct BindLambdaContext {
-	virtual ~BindLambdaContext() = default;
-
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
-	}
-};
-
 class Binder;
 class BoundFunctionExpression;
 class BoundScalarFunction;
-class ParsedExpression;
-class ScalarFunctionCatalogEntry;
+class Deserializer;
+class Serializer;
 
-struct StatementProperties;
+struct ScalarFunctionInfo : Castable {
+  virtual ~ScalarFunctionInfo() = default;
+};
+
+struct BindLambdaContext : Castable {
+  virtual ~BindLambdaContext() = default;
+};
 
 struct FunctionStatisticsPruneInput {
-	FunctionStatisticsPruneInput(const BoundFunctionExpression &function_p, optional_ptr<FunctionData> bind_data_p,
-	                             const std::vector<optional_ptr<const BaseStatistics>> &child_stats_p)
-	    : function(function_p), bind_data(bind_data_p), child_stats(child_stats_p) {
-	}
+  const BaseStatistics* ChildStats(idx_t index) const noexcept {
+    return index < child_stats.size() ? child_stats[index].get() : nullptr;
+  }
 
-	//! The bound function expression being checked (gives access to the argument expressions)
-	const BoundFunctionExpression &function;
-	optional_ptr<FunctionData> bind_data;
-
-	//! Statistics for each function argument (an entry is null if it could not be derived for that argument)
-	const std::vector<optional_ptr<const BaseStatistics>> &child_stats;
-
-	//! Convenience accessor: statistics of the i-th argument, or null if absent / not derivable
-	optional_ptr<const BaseStatistics> ChildStats(idx_t i) const {
-		return i < child_stats.size() ? child_stats[i] : optional_ptr<const BaseStatistics>();
-	}
+  const BoundFunctionExpression& function;
+  optional_ptr<FunctionData> bind_data;
+  const std::vector<optional_ptr<const BaseStatistics>>& child_stats;
 };
 
 struct FunctionStatisticsInput {
-	FunctionStatisticsInput(BoundFunctionExpression &expr_p, optional_ptr<FunctionData> bind_data_p,
-	                        std::vector<BaseStatistics> &child_stats_p, std::unique_ptr<Expression> *expr_ptr_p)
-	    : expr(expr_p), bind_data(bind_data_p), child_stats(child_stats_p), expr_ptr(expr_ptr_p) {
-	}
-
-	BoundFunctionExpression &expr;
-	optional_ptr<FunctionData> bind_data;
-	std::vector<BaseStatistics> &child_stats;
-	std::unique_ptr<Expression> *expr_ptr;
-	bool statistics_hidden = false;
-};
-
-struct FunctionModifiedDatabasesInput {
-	FunctionModifiedDatabasesInput(optional_ptr<FunctionData> bind_data_p, StatementProperties &properties)
-	    : bind_data(bind_data_p), properties(properties) {
-	}
-
-	optional_ptr<FunctionData> bind_data;
-	StatementProperties &properties;
+  BoundFunctionExpression& expr;
+  optional_ptr<FunctionData> bind_data;
+  std::vector<BaseStatistics>& child_stats;
+  std::unique_ptr<Expression>* expr_ptr;
+  bool statistics_hidden = false;
 };
 
 struct FunctionBindExpressionInput {
-	FunctionBindExpressionInput(ClientContext &context_p, BoundScalarFunction &bound_function,
-	                            optional_ptr<FunctionData> bind_data_p, std::vector<std::unique_ptr<Expression>> &children_p)
-	    : context(context_p), bound_function(bound_function), bind_data(bind_data_p), children(children_p) {
-	}
-
-	ClientContext &context;
-	BoundScalarFunction &bound_function;
-	optional_ptr<FunctionData> bind_data;
-	std::vector<std::unique_ptr<Expression>> &children;
+  ClientContext& context;
+  BoundScalarFunction& bound_function;
+  optional_ptr<FunctionData> bind_data;
+  std::vector<std::unique_ptr<Expression>>& children;
+  optional_ptr<Binder> binder;
 };
 
 struct FunctionUnbindInput {
-	FunctionUnbindInput(const BoundFunctionExpression &expression_p, std::vector<std::unique_ptr<ParsedExpression>> children_p);
-	~FunctionUnbindInput();
-
-	const BoundFunctionExpression &expression;
-	std::vector<std::unique_ptr<ParsedExpression>> children;
+  const BoundFunctionExpression& expression;
+  std::vector<std::unique_ptr<ParsedExpression>> children;
 };
 
 struct FunctionToStringInput {
-	FunctionToStringInput(const BoundScalarFunction &bound_function, optional_ptr<FunctionData> bind_data_p,
-	                      const std::vector<std::unique_ptr<Expression>> &children_p)
-	    : bound_function(bound_function), bind_data(bind_data_p), children(children_p) {
-	}
+  const Expression& GetChild(idx_t index) const { return *children[index]; }
 
-	const BoundScalarFunction &bound_function;
-	optional_ptr<FunctionData> bind_data;
-	const std::vector<std::unique_ptr<Expression>> &children;
-
-	const Expression &GetChild(idx_t i) const {
-		return *children[i];
-	}
+  const BoundScalarFunction& bound_function;
+  optional_ptr<FunctionData> bind_data;
+  const std::vector<std::unique_ptr<Expression>>& children;
 };
 
 class BindScalarFunctionInput;
 
-//! The scalar function type
-typedef std::function<void(DataChunk &, ExpressionState &, Vector &)> scalar_function_t;
-//! The type to bind the scalar function and to create the function data
-typedef std::unique_ptr<FunctionData> (*bind_scalar_function_t)(BindScalarFunctionInput &input);
-//! The type to initialize a thread local state for the scalar function
-typedef std::unique_ptr<FunctionLocalState> (*init_local_state_t)(ExpressionState &state,
-                                                             const BoundFunctionExpression &expr,
-                                                             FunctionData *bind_data);
-//! The type to directly access the selection vector of a scalar function
-typedef idx_t (*scalar_function_select_t)(DataChunk &args, ExpressionState &state,
-                                          optional_ptr<const SelectionVector> sel,
-                                          optional_ptr<SelectionVector> true_sel,
-                                          optional_ptr<SelectionVector> false_sel);
-//! The type to propagate statistics for this scalar function
-typedef std::unique_ptr<BaseStatistics> (*function_statistics_t)(ClientContext &context, FunctionStatisticsInput &input);
-
-//! The type to bind lambda-specific parameter types
-typedef LogicalType (*bind_lambda_function_t)(ClientContext &context, const std::vector<LogicalType> &function_child_types,
-                                              idx_t parameter_idx, optional_ptr<BindLambdaContext> bind_lambda_context);
-
-//! The type to bind lambda-specific parameter types
-typedef void (*get_modified_databases_t)(ClientContext &context, FunctionModifiedDatabasesInput &input);
-
-typedef void (*function_serialize_t)(Serializer &serializer, const optional_ptr<FunctionData> bind_data,
-                                     const BoundScalarFunction &function);
-typedef std::unique_ptr<FunctionData> (*function_deserialize_t)(Deserializer &deserializer, BoundScalarFunction &function);
-
-//! The type to prune row groups based on statistics
-typedef FilterPropagateResult (*propagate_filter_t)(const FunctionStatisticsPruneInput &input);
-
-//! The type to bind lambda-specific parameter types
-typedef std::unique_ptr<Expression> (*function_bind_expression_t)(FunctionBindExpressionInput &input);
-
-//! Convert a scalar function to string
-typedef std::string (*function_to_string_t)(FunctionToStringInput &input);
-
-//! Reconstruct an invocation from children exported in the current binding scope
-typedef std::unique_ptr<ParsedExpression> (*scalar_function_unbind_t)(FunctionUnbindInput &input);
-
-//! Get the expression type of a function
-typedef ExpressionType (*function_get_expression_type_t)(FunctionToStringInput &input);
+using scalar_function_t =
+  std::function<void(DataChunk&, ExpressionState&, Vector&)>;
+using bind_scalar_function_t =
+  std::unique_ptr<FunctionData> (*)(BindScalarFunctionInput& input);
+using init_local_state_t = std::unique_ptr<FunctionLocalState> (*)(
+  ExpressionState& state, const BoundFunctionExpression& expr,
+  FunctionData* bind_data);
+using scalar_function_select_t =
+  idx_t (*)(DataChunk& args, ExpressionState& state,
+            optional_ptr<const SelectionVector> sel,
+            optional_ptr<SelectionVector> true_sel,
+            optional_ptr<SelectionVector> false_sel);
+using function_statistics_t = std::unique_ptr<BaseStatistics> (*)(
+  ClientContext& context, FunctionStatisticsInput& input);
+using bind_lambda_function_t = LogicalType (*)(
+  ClientContext& context, const std::vector<LogicalType>& child_types,
+  idx_t parameter_idx, optional_ptr<BindLambdaContext> bind_lambda_context);
+using function_serialize_t = void (*)(Serializer& serializer,
+                                      const optional_ptr<FunctionData> bind_data,
+                                      const BoundScalarFunction& function);
+using function_deserialize_t = std::unique_ptr<FunctionData> (*)(
+  Deserializer& deserializer, BoundScalarFunction& function);
+using propagate_filter_t =
+  FilterPropagateResult (*)(const FunctionStatisticsPruneInput& input);
+using function_bind_expression_t =
+  std::unique_ptr<Expression> (*)(FunctionBindExpressionInput& input);
+using function_to_string_t = std::string (*)(FunctionToStringInput& input);
+using scalar_function_unbind_t =
+  std::unique_ptr<ParsedExpression> (*)(FunctionUnbindInput& input);
+using function_get_expression_type_t =
+  ExpressionType (*)(FunctionToStringInput& input);
 
 struct BucketGrid {
-	enum class Family : uint8_t { NONE, NAIVE, ZONED };
+  enum class Family : uint8_t {
+    NONE,
+    NAIVE,
+    ZONED,
+  };
 
-	Family family = Family::NONE;
-	uint8_t variant = 0;
-	int64_t width = 0;
-	int64_t anchor = 0;
-	bool origin_days = false;
-	bool fixed_offset = false;
-	LogicalType input_type;
-	std::string identity;
+  bool Nests(const BucketGrid& finer) const noexcept {
+    return finer.width > 0 && width % finer.width == 0 &&
+           (anchor - finer.anchor) % finer.width == 0;
+  }
 
-	bool Nests(const BucketGrid &finer) const {
-		return finer.width > 0 && width % finer.width == 0 && (anchor - finer.anchor) % finer.width == 0;
-	}
+  Family family = Family::NONE;
+  uint8_t variant = 0;
+  bool origin_days = false;
+  bool fixed_offset = false;
+  int64_t width = 0;
+  int64_t anchor = 0;
+  LogicalType input_type;
+  std::string identity;
 };
 
 class BucketRewrite {
-public:
-	virtual ~BucketRewrite() = default;
+ public:
+  virtual ~BucketRewrite() = default;
 
-	virtual idx_t InputIndex() const = 0;
-	virtual optional_ptr<Expression> CustomInput() const {
-		return nullptr;
-	}
-	virtual bool TryConstantRange(int64_t &min_bucket, int64_t &max_bucket) const {
-		return false;
-	}
-	virtual bool TryBucketRange(const BaseStatistics &input_stats, int64_t &min_bucket, int64_t &max_bucket) = 0;
-	virtual std::unique_ptr<Expression> Bucket(std::unique_ptr<Expression> input) const = 0;
-	virtual std::unique_ptr<Expression> Unbucket(std::unique_ptr<Expression> bucket) const = 0;
+  virtual idx_t InputIndex() const = 0;
+  virtual optional_ptr<Expression> CustomInput() const { return nullptr; }
+  virtual bool TryConstantRange(int64_t& min_bucket,
+                                int64_t& max_bucket) const {
+    return false;
+  }
+  virtual bool TryBucketRange(const BaseStatistics& input_stats,
+                              int64_t& min_bucket, int64_t& max_bucket) = 0;
+  virtual std::unique_ptr<Expression> Bucket(
+    std::unique_ptr<Expression> input) const = 0;
+  virtual std::unique_ptr<Expression> Unbucket(
+    std::unique_ptr<Expression> bucket) const = 0;
 
-	virtual int64_t GranularityMicros() const {
-		return 0;
-	}
-	virtual std::unique_ptr<Expression> UnbucketCore(std::unique_ptr<Expression> bucket) const;
-	virtual BucketGrid Grid() const {
-		return BucketGrid();
-	}
-	virtual bool Contains(const BucketGrid &finer) const {
-		return false;
-	}
-	virtual std::unique_ptr<BucketRewrite> TryTimeOfDay(ClientContext &context, Expression &input) const {
-		return nullptr;
-	}
-	virtual std::unique_ptr<BucketRewrite> TryLocalTime() const {
-		return nullptr;
-	}
+  virtual int64_t GranularityMicros() const { return 0; }
+  virtual std::unique_ptr<Expression> UnbucketCore(
+    std::unique_ptr<Expression> bucket) const;
+  virtual BucketGrid Grid() const { return {}; }
+  virtual bool Contains(const BucketGrid& finer) const { return false; }
+  virtual std::unique_ptr<BucketRewrite> TryTimeOfDay(ClientContext& context,
+                                                      Expression& input) const {
+    return nullptr;
+  }
+  virtual std::unique_ptr<BucketRewrite> TryLocalTime() const {
+    return nullptr;
+  }
 };
 
-typedef std::unique_ptr<BucketRewrite> (*bucket_rewrite_t)(ClientContext &context, const BoundFunctionExpression &expr);
+using bucket_rewrite_t = std::unique_ptr<BucketRewrite> (*)(
+  ClientContext& context, const BoundFunctionExpression& expr);
 
-class ScalarFunctionCallbacks {
-public:
-	//! The main scalar function to execute
-	scalar_function_t function = nullptr;
-	//! Direct selection callback (if any)
-	scalar_function_select_t select_function = nullptr;
-	//! The bind function (if any)
-	bind_scalar_function_t bind = nullptr;
-	//! Init thread local state for the function (if any)
-	init_local_state_t init_local_state = nullptr;
-	//! The statistics propagation function (if any)
-	function_statistics_t statistics = nullptr;
-	//! The lambda bind function (if any)
-	bind_lambda_function_t bind_lambda = nullptr;
-	//! Function to bind the result function expression directly (if any)
-	function_bind_expression_t bind_expression = nullptr;
-	//! Gets the modified databases (if any)
-	get_modified_databases_t get_modified_databases = nullptr;
-	//! Convert a scalar function to string
-	function_to_string_t to_string = nullptr;
-	//! Reconstruct the bound SQL invocation
-	scalar_function_unbind_t unbind = nullptr;
-	//! Get the expression type
-	function_get_expression_type_t get_expression_type = nullptr;
+struct ScalarFunctionCallbacks {
+  bool operator==(const ScalarFunctionCallbacks& other) const noexcept;
 
-	function_serialize_t serialize = nullptr;
-	function_deserialize_t deserialize = nullptr;
-
-	//! The filter prune function (if any)
-	propagate_filter_t filter_prune = nullptr;
-
-	bucket_rewrite_t bucket_rewrite = nullptr;
-
-	bool operator==(const ScalarFunctionCallbacks &rhs) const;
+  scalar_function_t function;
+  scalar_function_select_t select_function = nullptr;
+  bind_scalar_function_t bind = nullptr;
+  init_local_state_t init_local_state = nullptr;
+  function_statistics_t statistics = nullptr;
+  bind_lambda_function_t bind_lambda = nullptr;
+  function_bind_expression_t bind_expression = nullptr;
+  function_to_string_t to_string = nullptr;
+  scalar_function_unbind_t unbind = nullptr;
+  function_get_expression_type_t get_expression_type = nullptr;
+  function_serialize_t serialize = nullptr;
+  function_deserialize_t deserialize = nullptr;
+  propagate_filter_t filter_prune = nullptr;
+  bucket_rewrite_t bucket_rewrite = nullptr;
 };
 
-//! Functions that can throw runtime errors must be marked as fallible using SetFallible(), since many parts of the
-//! system rely on this (e.g. dictionary expression caching, filter pushdown, TRY)
-//! Rethrows an execution error thrown by a function that is not marked as fallible as an internal error
-[[noreturn]] DUCKDB_API void ThrowNonFallibleFunctionError(const Identifier &name, std::exception &ex);
+[[noreturn]] IRS_NO_INLINE void ThrowNonFallibleFunctionError(
+  const Identifier& name, const std::exception& ex);
 
-template <class IMPL>
-class BaseScalarFunction {
-	friend IMPL; // Only allow the derived class to access the protected members of this class.
-	BaseScalarFunction() = default;
+class BaseScalarFunction : public WithProperties<FunctionProperties>,
+                           public WithFunctionInfo<ScalarFunctionInfo> {
+ public:
+  template<typename Self>
+  auto& GetCallbacks(this Self& self) noexcept {
+    return self.callbacks;
+  }
 
-public:
-	// clang-format off
-	auto GetProperties() const -> const FunctionProperties & { return properties; }
-	auto GetProperties() -> FunctionProperties & { return properties; }
-	auto SetProperties(const FunctionProperties &properties_p) -> void { properties = properties_p; }
+  bool RequiresOrderedExecution() const noexcept {
+    return properties.requires_ordered_execution;
+  }
+  void SetRequiresOrderedExecution(bool value) noexcept {
+    properties.requires_ordered_execution = value;
+  }
+  bool IsParallelUnsafe() const noexcept { return properties.parallel_unsafe; }
+  void SetParallelUnsafe(bool value) noexcept {
+    properties.parallel_unsafe = value;
+  }
+  bool IsLeakproof() const noexcept { return properties.leakproof; }
+  void SetLeakproof() noexcept { properties.leakproof = true; }
+  bool IsIndexOnly() const noexcept { return properties.index_only; }
+  void SetIndexOnly() noexcept { properties.index_only = true; }
+  bool GetLazyArguments() const noexcept { return properties.lazy_arguments; }
+  void SetLazyArguments(bool value) noexcept {
+    properties.lazy_arguments = value;
+  }
+  void SetCaptureArgumentAliases(bool value) noexcept {
+    properties.capture_argument_aliases = value;
+  }
 
-	auto GetCallbacks() const -> const ScalarFunctionCallbacks & { return callbacks; }
-	auto GetCallbacks() -> ScalarFunctionCallbacks & { return callbacks; }
-	auto SetCallbacks(const ScalarFunctionCallbacks &callbacks_p) -> void { callbacks = callbacks_p; }
+  bool HasFunctionCallback() const noexcept {
+    return static_cast<bool>(callbacks.function);
+  }
+  const scalar_function_t& GetFunctionCallback() const noexcept {
+    return callbacks.function;
+  }
+  void SetFunctionCallback(scalar_function_t callback) {
+    callbacks.function = std::move(callback);
+  }
 
-public: // Properties
+  bool HasSelectCallback() const noexcept { return callbacks.select_function; }
+  void SetSelectCallback(scalar_function_select_t callback) noexcept {
+    callbacks.select_function = callback;
+  }
 
-	auto GetStability() const -> FunctionStability { return properties.stability; }
-	auto SetStability(FunctionStability value) -> void { properties.stability = value; }
+  bool HasBindCallback() const noexcept { return callbacks.bind; }
+  bind_scalar_function_t GetBindCallback() const noexcept {
+    return callbacks.bind;
+  }
+  void SetBindCallback(bind_scalar_function_t callback) noexcept {
+    callbacks.bind = callback;
+  }
 
-	auto GetNullHandling() const -> FunctionNullHandling { return properties.null_handling; }
-	auto SetNullHandling(FunctionNullHandling value) -> void { properties.null_handling = value; }
+  bool HasBindLambdaCallback() const noexcept { return callbacks.bind_lambda; }
+  bind_lambda_function_t GetBindLambdaCallback() const noexcept {
+    return callbacks.bind_lambda;
+  }
+  void SetBindLambdaCallback(bind_lambda_function_t callback) noexcept {
+    callbacks.bind_lambda = callback;
+  }
 
-	auto GetErrorMode() const -> FunctionErrors { return properties.errors; }
-	auto SetErrorMode(FunctionErrors value) -> void { properties.errors = value; }
+  bool HasBindExpressionCallback() const noexcept {
+    return callbacks.bind_expression;
+  }
+  function_bind_expression_t GetBindExpressionCallback() const noexcept {
+    return callbacks.bind_expression;
+  }
+  void SetBindExpressionCallback(function_bind_expression_t callback) noexcept {
+    callbacks.bind_expression = callback;
+  }
 
-	auto GetCollationHandling() const -> FunctionCollationHandling { return properties.collation_handling; }
-	auto SetCollationHandling(FunctionCollationHandling value) -> void { properties.collation_handling = value; }
+  bool HasInitStateCallback() const noexcept {
+    return callbacks.init_local_state;
+  }
+  init_local_state_t GetInitStateCallback() const noexcept {
+    return callbacks.init_local_state;
+  }
+  void SetInitStateCallback(init_local_state_t callback) noexcept {
+    callbacks.init_local_state = callback;
+  }
 
-	auto GetCaptureArgumentAliases() const -> bool { return properties.capture_argument_aliases; }
-	auto SetCaptureArgumentAliases(bool value) -> void { properties.capture_argument_aliases = value; }
+  bool HasStatisticsCallback() const noexcept { return callbacks.statistics; }
+  function_statistics_t GetStatisticsCallback() const noexcept {
+    return callbacks.statistics;
+  }
+  void SetStatisticsCallback(function_statistics_t callback) noexcept {
+    callbacks.statistics = callback;
+  }
 
-	auto RequiresOrderedExecution() const -> bool { return properties.requires_ordered_execution; }
-	auto SetRequiresOrderedExecution(bool value) -> void { properties.requires_ordered_execution = value; }
+  function_serialize_t GetSerializeCallback() const noexcept {
+    return callbacks.serialize;
+  }
+  void SetSerializeCallback(function_serialize_t callback) noexcept {
+    callbacks.serialize = callback;
+  }
+  function_deserialize_t GetDeserializeCallback() const noexcept {
+    return callbacks.deserialize;
+  }
+  void SetDeserializeCallback(function_deserialize_t callback) noexcept {
+    callbacks.deserialize = callback;
+  }
 
-	auto IsParallelUnsafe() const -> bool { return properties.parallel_unsafe; }
-	auto SetParallelUnsafe(bool value) -> void { properties.parallel_unsafe = value; }
+  bool HasFilterPruneCallback() const noexcept {
+    return callbacks.filter_prune;
+  }
+  propagate_filter_t GetFilterPruneCallback() const noexcept {
+    return callbacks.filter_prune;
+  }
+  void SetFilterPruneCallback(propagate_filter_t callback) noexcept {
+    callbacks.filter_prune = callback;
+  }
 
-	auto IsLeakproof() const -> bool { return properties.leakproof; }
-	auto SetLeakproof(bool value = true) -> void { properties.leakproof = value; }
+  bool HasBucketRewriteCallback() const noexcept {
+    return callbacks.bucket_rewrite;
+  }
+  bucket_rewrite_t GetBucketRewriteCallback() const noexcept {
+    return callbacks.bucket_rewrite;
+  }
+  void SetBucketRewriteCallback(bucket_rewrite_t callback) noexcept {
+    callbacks.bucket_rewrite = callback;
+  }
 
-	auto IsIndexOnly() const -> bool { return properties.index_only; }
-	auto SetIndexOnly(bool value = true) -> void { properties.index_only = value; }
+  bool HasToStringCallback() const noexcept { return callbacks.to_string; }
+  void SetToStringCallback(function_to_string_t callback) noexcept {
+    callbacks.to_string = callback;
+  }
+  std::string FunctionToString(FunctionToStringInput& input) const {
+    return callbacks.to_string(input);
+  }
 
-	auto GetLazyArguments() const -> bool { return properties.lazy_arguments; }
-	auto SetLazyArguments(bool value) -> void { properties.lazy_arguments = value; }
+  bool HasUnbindCallback() const noexcept { return callbacks.unbind; }
+  scalar_function_unbind_t GetUnbindCallback() const noexcept {
+    return callbacks.unbind;
+  }
+  void SetUnbindCallback(scalar_function_unbind_t callback) noexcept {
+    callbacks.unbind = callback;
+  }
 
-	//! Set this functions error-mode as fallible (can throw runtime errors)
-	void SetFallible() { properties.errors = FunctionErrors::CAN_THROW_RUNTIME_ERROR; }
-	//! Set this functions stability as volatile (can not be cached per row)
-	void SetVolatile() { properties.stability = FunctionStability::VOLATILE; }
+  void SetGetExpressionTypeCallback(
+    function_get_expression_type_t callback) noexcept {
+    callbacks.get_expression_type = callback;
+  }
+  ExpressionType GetExpressionType(FunctionToStringInput& input) const {
+    return callbacks.get_expression_type ? callbacks.get_expression_type(input)
+                                         : ExpressionType::BOUND_FUNCTION;
+  }
 
-public: // Callbacks
+  void Execute(this const auto& self, DataChunk& args, ExpressionState& state,
+               Vector& result) {
+    self.Guarded([&] { self.callbacks.function(args, state, result); });
+  }
+  idx_t Select(this const auto& self, DataChunk& args, ExpressionState& state,
+               const SelectionVector* sel, SelectionVector* true_sel,
+               SelectionVector* false_sel) {
+    return self.Guarded([&] {
+      return self.callbacks.select_function(args, state, sel, true_sel,
+                                            false_sel);
+    });
+  }
 
-	auto HasFunctionCallback() const -> bool { return callbacks.function != nullptr; }
-	auto GetFunctionCallback() const -> scalar_function_t { return callbacks.function; }
-	auto SetFunctionCallback(scalar_function_t callback) -> void { callbacks.function = std::move(callback); }
+ protected:
+  using WithFunctionInfo::WithFunctionInfo;
 
-	auto HasSelectCallback() const -> bool { return callbacks.select_function != nullptr; }
-	auto GetSelectCallback() const -> scalar_function_select_t { return callbacks.select_function; }
-	auto SetSelectCallback(scalar_function_select_t callback) -> void { callbacks.select_function = callback; }
+  BaseScalarFunction() = default;
 
-	auto HasBindCallback() const -> bool { return callbacks.bind != nullptr; };
-	auto GetBindCallback() const -> bind_scalar_function_t { return callbacks.bind; };
-	auto SetBindCallback(bind_scalar_function_t callback) -> void { callbacks.bind = callback; }
+  auto Guarded(this const auto& self, auto&& run) {
+    if (self.properties.errors != FunctionErrors::CANNOT_ERROR) {
+      return run();
+    }
+    try {
+      return run();
+    } catch (const std::exception& ex) {
+      ThrowNonFallibleFunctionError(self.GetName(), ex);
+    }
+  }
 
-	auto HasBindLambdaCallback() const -> bool { return callbacks.bind_lambda != nullptr; }
-	auto GetBindLambdaCallback() const -> bind_lambda_function_t { return callbacks.bind_lambda; }
-	auto SetBindLambdaCallback(bind_lambda_function_t callback) -> void { callbacks.bind_lambda = callback; }
-
-	auto HasBindExpressionCallback() const -> bool { return callbacks.bind_expression != nullptr; }
-	auto GetBindExpressionCallback() const -> function_bind_expression_t { return callbacks.bind_expression; }
-	auto SetBindExpressionCallback(function_bind_expression_t callback) -> void { callbacks.bind_expression = callback; }
-
-	auto HasInitStateCallback() const -> bool { return callbacks.init_local_state != nullptr; }
-	auto GetInitStateCallback() const -> init_local_state_t { return callbacks.init_local_state; }
-	auto SetInitStateCallback(init_local_state_t callback) -> void { callbacks.init_local_state = callback; }
-
-	auto HasStatisticsCallback() const -> bool { return callbacks.statistics != nullptr; }
-	auto GetStatisticsCallback() const -> function_statistics_t { return callbacks.statistics; }
-	auto SetStatisticsCallback(function_statistics_t callback) -> void { callbacks.statistics = callback; }
-
-	auto HasModifiedDatabasesCallback() const -> bool { return callbacks.get_modified_databases != nullptr; }
-	auto GetModifiedDatabasesCallback() const -> get_modified_databases_t { return callbacks.get_modified_databases; }
-	auto SetModifiedDatabasesCallback(get_modified_databases_t callback) -> void { callbacks.get_modified_databases = callback; }
-
-	auto HasSerializationCallbacks() const -> bool { return callbacks.serialize != nullptr && callbacks.deserialize != nullptr; }
-	auto SetSerializeCallback(function_serialize_t callback) -> void { callbacks.serialize = callback; }
-	auto SetDeserializeCallback(function_deserialize_t callback) -> void { callbacks.deserialize = callback; }
-	auto GetSerializeCallback() const -> function_serialize_t { return callbacks.serialize; }
-	auto GetDeserializeCallback() const -> function_deserialize_t { return callbacks.deserialize; }
-
-	auto HasFilterPruneCallback() const -> bool { return callbacks.filter_prune != nullptr; }
-	auto SetFilterPruneCallback(propagate_filter_t callback) -> void { callbacks.filter_prune = callback; }
-	auto GetFilterPruneCallback() const -> propagate_filter_t { return callbacks.filter_prune; }
-
-	auto HasBucketRewriteCallback() const -> bool { return callbacks.bucket_rewrite != nullptr; }
-	auto SetBucketRewriteCallback(bucket_rewrite_t callback) -> void { callbacks.bucket_rewrite = callback; }
-	auto GetBucketRewriteCallback() const -> bucket_rewrite_t { return callbacks.bucket_rewrite; }
-
-	auto HasToStringCallback() const -> bool { return callbacks.to_string != nullptr; }
-	auto SetToStringCallback(function_to_string_t callback) -> void { callbacks.to_string = callback; }
-	auto FunctionToString(FunctionToStringInput &input) const -> std::string { return callbacks.to_string(input); }
-
-	auto HasUnbindCallback() const -> bool { return callbacks.unbind != nullptr; }
-	auto SetUnbindCallback(scalar_function_unbind_t callback) -> void { callbacks.unbind = callback; }
-	auto GetUnbindCallback() const -> scalar_function_unbind_t { return callbacks.unbind; }
-
-	auto SetGetExpressionTypeCallback(function_get_expression_type_t callback) -> void { callbacks.get_expression_type = callback; }
-	auto GetExpressionType(FunctionToStringInput &input) const -> ExpressionType {
-		if (callbacks.get_expression_type) {
-			return callbacks.get_expression_type(input);
-		}
-		return ExpressionType::BOUND_FUNCTION;
-	}
-	// clang-format on
-
-public: // Execution
-	//! Execute the function, verifying that functions that are not marked as fallible do not throw execution errors
-	void Execute(DataChunk &args, ExpressionState &state, Vector &result) const {
-		if (properties.errors != FunctionErrors::CANNOT_ERROR) {
-			callbacks.function(args, state, result);
-			return;
-		}
-		try {
-			callbacks.function(args, state, result);
-		} catch (std::exception &ex) {
-			ThrowNonFallibleFunctionError(Name(), ex);
-		}
-	}
-
-	//! Execute the select callback of the function, verifying that non-fallible functions do not throw
-	idx_t Select(DataChunk &args, ExpressionState &state, const SelectionVector *sel, SelectionVector *true_sel,
-	             SelectionVector *false_sel) const {
-		if (properties.errors != FunctionErrors::CANNOT_ERROR) {
-			return callbacks.select_function(args, state, sel, true_sel, false_sel);
-		}
-		try {
-			return callbacks.select_function(args, state, sel, true_sel, false_sel);
-		} catch (std::exception &ex) {
-			ThrowNonFallibleFunctionError(Name(), ex);
-		}
-	}
-
-public:
-	bool HasExtraFunctionInfo() const {
-		return function_info != nullptr;
-	}
-	ScalarFunctionInfo &GetExtraFunctionInfo() const {
-		D_ASSERT(function_info.get());
-		return *function_info;
-	}
-	void SetExtraFunctionInfo(std::shared_ptr<ScalarFunctionInfo> info) {
-		function_info = std::move(info);
-	}
-	template <class T, class... ARGS>
-	void SetExtraFunctionInfo(ARGS &&... args) {
-		function_info = std::make_shared<T>(std::forward<ARGS>(args)...);
-	}
-	std::shared_ptr<ScalarFunctionInfo> GetFunctionInfo() const {
-		return function_info;
-	}
-
-private:
-	const Identifier &Name() const {
-		return static_cast<const IMPL &>(*this).GetName();
-	}
-
-protected:
-	FunctionProperties properties;
-
-private:
-	ScalarFunctionCallbacks callbacks;
-
-protected:
-	std::shared_ptr<ScalarFunctionInfo> function_info;
-
-	//! Per-argument declarative properties (monotonicity). Empty = no claims made.
-	std::vector<ArgProperties> arg_props;
-
-public:
-	//! Per-argument declarative properties. Returns a default ArgProperties when no annotation exists.
-	const ArgProperties &GetArgProperties(idx_t arg_idx) const {
-		static const ArgProperties unknown;
-		return arg_idx < arg_props.size() ? arg_props[arg_idx] : unknown;
-	}
-	const std::vector<ArgProperties> &GetAllArgProperties() const {
-		return arg_props;
-	}
-	bool HasArgProperties() const {
-		return !arg_props.empty();
-	}
-	IMPL &SetArgProperties(idx_t arg_idx, ArgProperties props) {
-		if (arg_props.size() <= arg_idx) {
-			arg_props.resize(arg_idx + 1);
-		}
-		arg_props[arg_idx] = props;
-		return *static_cast<IMPL *>(this);
-	}
-	IMPL &SetArgProperties(std::vector<ArgProperties> props) {
-		arg_props = std::move(props);
-		return *static_cast<IMPL *>(this);
-	}
-	ScalarFunction &SetUnaryArgProperties(ArgProperties props) {
-		return SetArgProperties(0, props);
-	}
+  ScalarFunctionCallbacks callbacks;
 };
 
-class ScalarFunction : public BaseScalarFunction<ScalarFunction>,
-                       public SimpleFunction { // NOLINT: work-around bug in clang-tidy
-public:
-	DUCKDB_API ScalarFunction(Identifier name, FunctionSignature sig, scalar_function_t function);
-	DUCKDB_API ScalarFunction(Identifier name, std::vector<LogicalType> arguments, LogicalType return_type,
-	                          scalar_function_t function, bind_scalar_function_t bind = nullptr,
-	                          function_statistics_t statistics = nullptr, init_local_state_t init_local_state = nullptr,
-	                          LogicalType varargs = LogicalType(LogicalTypeId::INVALID),
-	                          FunctionStability stability = FunctionStability::CONSISTENT,
-	                          FunctionNullHandling null_handling = FunctionNullHandling::DEFAULT_NULL_HANDLING,
-	                          bind_lambda_function_t bind_lambda = nullptr);
+class ScalarFunction : public BaseScalarFunction, public SimpleFunction {
+ public:
+  ScalarFunction(Identifier name, FunctionSignature signature,
+                 scalar_function_t function);
+  ScalarFunction(
+    Identifier name, std::vector<LogicalType> arguments,
+    LogicalType return_type, scalar_function_t function,
+    bind_scalar_function_t bind = nullptr,
+    function_statistics_t statistics = nullptr,
+    init_local_state_t init_local_state = nullptr,
+    LogicalType varargs = LogicalTypeId::INVALID,
+    FunctionStability stability = FunctionStability::CONSISTENT,
+    FunctionNullHandling null_handling =
+      FunctionNullHandling::DEFAULT_NULL_HANDLING,
+    bind_lambda_function_t bind_lambda = nullptr);
+  ScalarFunction(
+    std::vector<LogicalType> arguments, LogicalType return_type,
+    scalar_function_t function, bind_scalar_function_t bind = nullptr,
+    function_statistics_t statistics = nullptr,
+    init_local_state_t init_local_state = nullptr,
+    LogicalType varargs = LogicalTypeId::INVALID,
+    FunctionStability stability = FunctionStability::CONSISTENT,
+    FunctionNullHandling null_handling =
+      FunctionNullHandling::DEFAULT_NULL_HANDLING,
+    bind_lambda_function_t bind_lambda = nullptr);
+  ScalarFunction(
+    Identifier name, std::initializer_list<FunctionParameter> parameters,
+    LogicalType return_type, scalar_function_t function,
+    bind_scalar_function_t bind = nullptr,
+    function_statistics_t statistics = nullptr,
+    init_local_state_t init_local_state = nullptr,
+    LogicalType varargs = LogicalTypeId::INVALID,
+    FunctionStability stability = FunctionStability::CONSISTENT,
+    FunctionNullHandling null_handling =
+      FunctionNullHandling::DEFAULT_NULL_HANDLING,
+    bind_lambda_function_t bind_lambda = nullptr);
+  ScalarFunction(
+    std::initializer_list<FunctionParameter> parameters,
+    LogicalType return_type, scalar_function_t function,
+    bind_scalar_function_t bind = nullptr,
+    function_statistics_t statistics = nullptr,
+    init_local_state_t init_local_state = nullptr,
+    LogicalType varargs = LogicalTypeId::INVALID,
+    FunctionStability stability = FunctionStability::CONSISTENT,
+    FunctionNullHandling null_handling =
+      FunctionNullHandling::DEFAULT_NULL_HANDLING,
+    bind_lambda_function_t bind_lambda = nullptr);
 
-	DUCKDB_API ScalarFunction(std::vector<LogicalType> arguments, LogicalType return_type, scalar_function_t function,
-	                          bind_scalar_function_t bind = nullptr, function_statistics_t statistics = nullptr,
-	                          init_local_state_t init_local_state = nullptr,
-	                          LogicalType varargs = LogicalType(LogicalTypeId::INVALID),
-	                          FunctionStability stability = FunctionStability::CONSISTENT,
-	                          FunctionNullHandling null_handling = FunctionNullHandling::DEFAULT_NULL_HANDLING,
-	                          bind_lambda_function_t bind_lambda = nullptr);
+  std::unique_ptr<BoundFunctionExpression> Bind(
+    ClientContext& context, std::vector<std::unique_ptr<Expression>> arguments,
+    optional_ptr<Binder> binder = nullptr) const;
 
-	DUCKDB_API ScalarFunction(Identifier name, std::initializer_list<FunctionParameter> params, LogicalType return_type,
-	                          scalar_function_t function, bind_scalar_function_t bind = nullptr,
-	                          function_statistics_t statistics = nullptr, init_local_state_t init_local_state = nullptr,
-	                          LogicalType varargs = LogicalType(LogicalTypeId::INVALID),
-	                          FunctionStability stability = FunctionStability::CONSISTENT,
-	                          FunctionNullHandling null_handling = FunctionNullHandling::DEFAULT_NULL_HANDLING,
-	                          bind_lambda_function_t bind_lambda = nullptr);
+  std::span<const ArgProperties> GetAllArgProperties() const noexcept {
+    return _arg_properties;
+  }
+  ScalarFunction& SetArgProperties(idx_t argument, ArgProperties properties) {
+    if (_arg_properties.size() <= argument) {
+      _arg_properties.resize(argument + 1);
+    }
+    _arg_properties[argument] = properties;
+    return *this;
+  }
+  ScalarFunction& SetArgProperties(std::vector<ArgProperties> properties) {
+    _arg_properties = std::move(properties);
+    return *this;
+  }
+  ScalarFunction& SetUnaryArgProperties(ArgProperties properties) {
+    return SetArgProperties(0, properties);
+  }
 
-	DUCKDB_API ScalarFunction(std::initializer_list<FunctionParameter> params, LogicalType return_type,
-	                          scalar_function_t function, bind_scalar_function_t bind = nullptr,
-	                          function_statistics_t statistics = nullptr, init_local_state_t init_local_state = nullptr,
-	                          LogicalType varargs = LogicalType(LogicalTypeId::INVALID),
-	                          FunctionStability stability = FunctionStability::CONSISTENT,
-	                          FunctionNullHandling null_handling = FunctionNullHandling::DEFAULT_NULL_HANDLING,
-	                          bind_lambda_function_t bind_lambda = nullptr);
+  static void NopFunction(DataChunk& input, ExpressionState& state,
+                          Vector& result);
 
-public:
-	std::unique_ptr<BoundFunctionExpression> Bind(ClientContext &context, std::vector<std::unique_ptr<Expression>> arguments,
-	                                         optional_ptr<Binder> binder = nullptr) const;
+  template<typename A, typename R, typename Op>
+  static void UnaryFunction(DataChunk& input, ExpressionState&,
+                            Vector& result) {
+    SDB_ASSERT(input.ColumnCount() >= 1);
+    UnaryExecutor::Execute<A, R, Op>(input.data[0], result);
+  }
+  template<typename A, typename B, typename R, typename Op>
+  static void BinaryFunction(DataChunk& input, ExpressionState&,
+                             Vector& result) {
+    SDB_ASSERT(input.ColumnCount() == 2);
+    BinaryExecutor::ExecuteStandard<A, B, R, Op>(input.data[0], input.data[1],
+                                                 result);
+  }
 
-public:
-	DUCKDB_API static void NopFunction(DataChunk &input, ExpressionState &state, Vector &result);
+  template<typename Op>
+  static scalar_function_t GetScalarUnaryFunction(const LogicalType& type) {
+    return irs::Resolve<irs::codecs::NumericAxis>(
+      type.InternalType(),
+      []<typename T> { return scalar_function_t{UnaryFunction<T, T, Op>}; });
+  }
+  template<typename R, typename Op>
+  static scalar_function_t GetScalarUnaryFunctionFixedReturn(
+    const LogicalType& type) {
+    return irs::Resolve<irs::codecs::NumericAxis>(
+      type.InternalType(),
+      []<typename T> { return scalar_function_t{UnaryFunction<T, R, Op>}; });
+  }
 
-	template <class TA, class TR, class OP>
-	static void UnaryFunction(DataChunk &input, ExpressionState &state, Vector &result) {
-		D_ASSERT(input.ColumnCount() >= 1);
-		UnaryExecutor::Execute<TA, TR, OP>(input.data[0], result);
-	}
-
-	template <class TA, class TB, class TR, class OP>
-	static void BinaryFunction(DataChunk &input, ExpressionState &state, Vector &result) {
-		D_ASSERT(input.ColumnCount() == 2);
-		BinaryExecutor::ExecuteStandard<TA, TB, TR, OP>(input.data[0], input.data[1], result);
-	}
-
-	template <class TA, class TB, class TC, class TR, class OP>
-	static void TernaryFunction(DataChunk &input, ExpressionState &state, Vector &result) {
-		D_ASSERT(input.ColumnCount() == 3);
-		TernaryExecutor::ExecuteStandard<TA, TB, TC, TR, OP>(input.data[0], input.data[1], input.data[2], result);
-	}
-
-public:
-	template <class OP>
-	static scalar_function_t GetScalarUnaryFunction(const LogicalType &type) {
-		switch (type.id()) {
-		case LogicalTypeId::TINYINT:
-			return &ScalarFunction::UnaryFunction<int8_t, int8_t, OP>;
-		case LogicalTypeId::SMALLINT:
-			return &ScalarFunction::UnaryFunction<int16_t, int16_t, OP>;
-		case LogicalTypeId::INTEGER:
-			return &ScalarFunction::UnaryFunction<int32_t, int32_t, OP>;
-		case LogicalTypeId::BIGINT:
-			return &ScalarFunction::UnaryFunction<int64_t, int64_t, OP>;
-		case LogicalTypeId::UTINYINT:
-			return &ScalarFunction::UnaryFunction<uint8_t, uint8_t, OP>;
-		case LogicalTypeId::USMALLINT:
-			return &ScalarFunction::UnaryFunction<uint16_t, uint16_t, OP>;
-		case LogicalTypeId::UINTEGER:
-			return &ScalarFunction::UnaryFunction<uint32_t, uint32_t, OP>;
-		case LogicalTypeId::UBIGINT:
-			return &ScalarFunction::UnaryFunction<uint64_t, uint64_t, OP>;
-		case LogicalTypeId::HUGEINT:
-			return &ScalarFunction::UnaryFunction<hugeint_t, hugeint_t, OP>;
-		case LogicalTypeId::UHUGEINT:
-			return &ScalarFunction::UnaryFunction<uhugeint_t, uhugeint_t, OP>;
-		case LogicalTypeId::FLOAT:
-			return &ScalarFunction::UnaryFunction<float, float, OP>;
-		case LogicalTypeId::DOUBLE:
-			return &ScalarFunction::UnaryFunction<double, double, OP>;
-		default:
-			throw InternalException("Unimplemented type for GetScalarUnaryFunction");
-		}
-	}
-
-	template <class TR, class OP>
-	static scalar_function_t GetScalarUnaryFunctionFixedReturn(const LogicalType &type) {
-		switch (type.id()) {
-		case LogicalTypeId::TINYINT:
-			return &ScalarFunction::UnaryFunction<int8_t, TR, OP>;
-		case LogicalTypeId::SMALLINT:
-			return &ScalarFunction::UnaryFunction<int16_t, TR, OP>;
-		case LogicalTypeId::INTEGER:
-			return &ScalarFunction::UnaryFunction<int32_t, TR, OP>;
-		case LogicalTypeId::BIGINT:
-			return &ScalarFunction::UnaryFunction<int64_t, TR, OP>;
-		case LogicalTypeId::UTINYINT:
-			return &ScalarFunction::UnaryFunction<uint8_t, TR, OP>;
-		case LogicalTypeId::USMALLINT:
-			return &ScalarFunction::UnaryFunction<uint16_t, TR, OP>;
-		case LogicalTypeId::UINTEGER:
-			return &ScalarFunction::UnaryFunction<uint32_t, TR, OP>;
-		case LogicalTypeId::UBIGINT:
-			return &ScalarFunction::UnaryFunction<uint64_t, TR, OP>;
-		case LogicalTypeId::HUGEINT:
-			return &ScalarFunction::UnaryFunction<hugeint_t, TR, OP>;
-		case LogicalTypeId::UHUGEINT:
-			return &ScalarFunction::UnaryFunction<uhugeint_t, TR, OP>;
-		case LogicalTypeId::FLOAT:
-			return &ScalarFunction::UnaryFunction<float, TR, OP>;
-		case LogicalTypeId::DOUBLE:
-			return &ScalarFunction::UnaryFunction<double, TR, OP>;
-		default:
-			throw InternalException("Unimplemented type for GetScalarUnaryFunctionFixedReturn");
-		}
-	}
+ private:
+  std::vector<ArgProperties> _arg_properties;
 };
 
-class BoundScalarFunction : public BaseScalarFunction<BoundScalarFunction>, public BoundSimpleFunction {
-public:
-	explicit BoundScalarFunction(const ScalarFunction &function);
-	explicit BoundScalarFunction(std::shared_ptr<const ScalarFunction> function);
+class BoundScalarFunction : public BaseScalarFunction,
+                            public BoundSimpleFunction {
+ public:
+  explicit BoundScalarFunction(const ScalarFunction& function);
+  explicit BoundScalarFunction(std::shared_ptr<const ScalarFunction> function);
 
-	bool operator==(const BoundScalarFunction &rhs) const;
-	bool operator!=(const BoundScalarFunction &rhs) const;
+  bool operator==(const BoundScalarFunction& other) const;
 
-public:
-	//! The function this was bound from. Unaffected by later mutation of the bound function, e.g. statistics
-	//! propagation swapping in a specialized implementation. For a function bound from a ScalarFunctionSet this is
-	//! the set's own overload, so it compares equal by pointer across binds. Functions bound outside of a set are
-	//! copied into a definition of their own.
-	//! Only null in a moved-from bound function.
-	const std::shared_ptr<const ScalarFunction> &GetDefinition() const {
-		return definition;
-	}
-	//! Restore the definition after the bound function has been replaced wholesale, together with the
-	//! qualification it carries - the replacement is a specialized implementation, not a different function
-	void SetDefinition(std::shared_ptr<const ScalarFunction> definition_p) {
-		definition = std::move(definition_p);
-		if (definition) {
-			qualified_name = definition->GetQualifiedName().WithName(GetName());
-		}
-	}
-	const std::vector<LogicalType> &GetLogicalArguments() const {
-		return logical_arguments;
-	}
-	const LogicalType &GetLogicalReturnType() const {
-		return logical_return_type;
-	}
+  const std::shared_ptr<const ScalarFunction>& GetDefinition() const noexcept {
+    return _definition;
+  }
+  void SetDefinition(std::shared_ptr<const ScalarFunction> definition);
 
-private:
-	void SetLogicalArguments(std::vector<LogicalType> arguments_p) {
-		logical_arguments = std::move(arguments_p);
-	}
-	void SetLogicalReturnType(LogicalType return_type_p) {
-		logical_return_type = std::move(return_type_p);
-	}
-	std::shared_ptr<const ScalarFunction> definition;
-	std::vector<LogicalType> logical_arguments;
-	LogicalType logical_return_type;
+  bool HasArgProperties() const noexcept { return !_arg_properties.empty(); }
+  ArgProperties GetArgProperties(idx_t argument) const noexcept {
+    return argument < _arg_properties.size() ? _arg_properties[argument]
+                                             : ArgProperties{};
+  }
+  void DropArgProperties() noexcept { _arg_properties = {}; }
 
-	friend class FunctionSerializer;
-	friend class FunctionBinder;
+ private:
+  std::shared_ptr<const ScalarFunction> _definition;
+  std::span<const ArgProperties> _arg_properties;
 };
 
 class BindScalarFunctionInput : public BindFunctionInput {
-public:
-	BindScalarFunctionInput(ClientContext &context_p, BoundScalarFunction &bound_function_p,
-	                        std::vector<std::unique_ptr<Expression>> &arguments_p, const std::vector<Identifier> &argument_names_p,
-	                        optional_ptr<Binder> binder_p = nullptr)
-	    : BindFunctionInput(context_p, bound_function_p, arguments_p, &argument_names_p),
-	      bound_function(bound_function_p), binder(binder_p) {
-	}
+ public:
+  BindScalarFunctionInput(ClientContext& context,
+                          BoundScalarFunction& bound_function,
+                          std::vector<std::unique_ptr<Expression>>& arguments,
+                          optional_ptr<Binder> binder = nullptr)
+    : BindFunctionInput{context, bound_function, arguments,
+                        &bound_function.GetDefinition()->GetSignature()},
+      _bound_function{bound_function},
+      _binder{binder.get()} {}
 
-	//! Construct without argument names - looking arguments up by name is not available in this case.
-	BindScalarFunctionInput(ClientContext &context_p, BoundScalarFunction &bound_function_p,
-	                        std::vector<std::unique_ptr<Expression>> &arguments_p, optional_ptr<Binder> binder_p = nullptr)
-	    : BindFunctionInput(context_p, bound_function_p, arguments_p, nullptr), bound_function(bound_function_p),
-	      binder(binder_p) {
-	}
+  BoundScalarFunction& GetBoundFunction() const noexcept {
+    return _bound_function;
+  }
+  bool HasBinder() const noexcept { return _binder; }
+  Binder& GetBinder() const;
 
-	BoundScalarFunction &GetBoundFunction() const {
-		return bound_function;
-	}
-	bool HasBinder() const {
-		return binder != nullptr;
-	}
-	Binder &GetBinder() {
-		if (binder == nullptr) {
-			throw InternalException("Function %s has cannot be bound without a Binder!", bound_function.GetName());
-		}
-		return *binder;
-	}
-	DUCKDB_API const RoleAccess &Role() const;
+  LogicalType GetNamedType(std::string_view name) const;
+  const sdb::catalog::RoleAccess& Role() const;
 
-private:
-	BoundScalarFunction &bound_function;
-	optional_ptr<Binder> binder;
+ private:
+  BoundScalarFunction& _bound_function;
+  Binder* _binder;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

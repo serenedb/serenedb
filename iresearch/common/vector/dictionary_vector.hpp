@@ -33,8 +33,8 @@ public:
 //! The DictionaryBuffer holds a selection vector and a reference to a DictionaryEntry
 class DictionaryBuffer : public VectorBuffer {
 public:
-	explicit DictionaryBuffer(const SelectionVector &sel, idx_t sel_count, buffer_ptr<DictionaryEntry> entry_p);
-	explicit DictionaryBuffer(buffer_ptr<SelectionData> data, idx_t sel_count, buffer_ptr<DictionaryEntry> entry_p);
+	explicit DictionaryBuffer(const SelectionVector &sel, idx_t sel_count, std::shared_ptr<DictionaryEntry> entry_p);
+	explicit DictionaryBuffer(std::shared_ptr<SelectionData> data, idx_t sel_count, std::shared_ptr<DictionaryEntry> entry_p);
 
 public:
 	idx_t Capacity() const override {
@@ -69,10 +69,10 @@ public:
 	const DictionaryEntry &GetEntry() const {
 		return *entry;
 	}
-	buffer_ptr<DictionaryEntry> GetEntryPtr() {
+	std::shared_ptr<DictionaryEntry> GetEntryPtr() {
 		return entry;
 	}
-	void SetEntry(buffer_ptr<DictionaryEntry> entry_p) {
+	void SetEntry(std::shared_ptr<DictionaryEntry> entry_p) {
 		entry = std::move(entry_p);
 	}
 
@@ -80,33 +80,33 @@ public:
 	idx_t GetDataSize(const LogicalType &type, idx_t count) const override;
 	idx_t GetAllocationSize() const override;
 	void ToUnifiedFormat(UnifiedVectorFormat &format) const override;
-	buffer_ptr<VectorBuffer> Flatten(const LogicalType &type) const override;
+	std::shared_ptr<VectorBuffer> Flatten(const LogicalType &type) const override;
 	Value GetValue(const LogicalType &type, idx_t index) const override;
-	buffer_ptr<VectorBuffer> SliceWithCache(SelCache &cache, const LogicalType &type, const SelectionVector &sel,
+	std::shared_ptr<VectorBuffer> SliceWithCache(SelCache &cache, const LogicalType &type, const SelectionVector &sel,
 	                                        idx_t count) override;
 	bool TrySerialize(Serializer &serializer, const LogicalType &type, bool compressed_serialization) const override;
-	static buffer_ptr<VectorBuffer> Deserialize(Deserializer &deserializer, const LogicalType &type, idx_t count);
+	static std::shared_ptr<VectorBuffer> Deserialize(Deserializer &deserializer, const LogicalType &type, idx_t count);
 
 protected:
-	buffer_ptr<VectorBuffer> SliceInternal(const LogicalType &type, idx_t offset, idx_t end) override;
-	buffer_ptr<VectorBuffer> SliceInternal(const LogicalType &type, const SelectionVector &sel, idx_t count) override;
-	buffer_ptr<VectorBuffer> FlattenSliceInternal(const LogicalType &type, const SelectionVector &sel,
+	std::shared_ptr<VectorBuffer> SliceInternal(const LogicalType &type, idx_t offset, idx_t end) override;
+	std::shared_ptr<VectorBuffer> SliceInternal(const LogicalType &type, const SelectionVector &sel, idx_t count) override;
+	std::shared_ptr<VectorBuffer> FlattenSliceInternal(const LogicalType &type, const SelectionVector &sel,
 	                                              idx_t count) const override;
 	void VerifyInternal(const LogicalType &type, const SelectionVector &sel, idx_t count) const override;
 
 private:
 	SelectionVector sel_vector;
-	buffer_ptr<DictionaryEntry> entry;
+	std::shared_ptr<DictionaryEntry> entry;
 };
 
 class SelectionDataHolder : public AuxiliaryDataHolder {
 public:
-	explicit SelectionDataHolder(buffer_ptr<SelectionData> selection_data_p)
+	explicit SelectionDataHolder(std::shared_ptr<SelectionData> selection_data_p)
 	    : selection_data(std::move(selection_data_p)) {
 	}
 
 private:
-	buffer_ptr<SelectionData> selection_data;
+	std::shared_ptr<SelectionData> selection_data;
 };
 
 struct DictionaryVector {
@@ -152,9 +152,9 @@ struct DictionaryVector {
 	static inline bool CanCacheHashes(const Vector &vector) {
 		return DictionarySize(vector).IsValid() && !DictionaryId(vector).empty() && CanCacheHashes(vector.GetType());
 	}
-	static buffer_ptr<DictionaryEntry> CreateReusableDictionary(const LogicalType &type, const idx_t &size);
+	static std::shared_ptr<DictionaryEntry> CreateReusableDictionary(const LogicalType &type, const idx_t &size);
 	//! Mint a reusable dictionary entry whose lifetime spans the entire producing operator instance
-	static buffer_ptr<DictionaryEntry> CreateReusableGlobalDictionary(const LogicalType &type, const idx_t &size);
+	static std::shared_ptr<DictionaryEntry> CreateReusableGlobalDictionary(const LogicalType &type, const idx_t &size);
 	//! True iff vector is a DICTIONARY_VECTOR whose entry is a global dictionary
 	static inline bool IsGlobalDictionary(const Vector &vector) {
 		if (vector.GetVectorType() != VectorType::DICTIONARY_VECTOR) {

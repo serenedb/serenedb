@@ -24,7 +24,6 @@
 #include <iresearch/formats/copy_fields.hpp>
 #include <iresearch/pg/catalog/builtin_types.hpp>
 #include <iresearch/pg/deserialize.hpp>
-#include <iresearch/pg/hooks.hpp>
 #include <iresearch/pg/input_error.hpp>
 #include <iresearch/pg/types/bytea.hpp>
 #include <iresearch/pg/types/logical.hpp>
@@ -35,6 +34,10 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <source_location>
 #include <string>
+
+#include "catalog/session.h"
+#include "pg/catalog/functions/pg_catalog/regproc.h"
+#include "pg/catalog/utils/session.h"
 
 namespace irs::pg {
 namespace {
@@ -66,8 +69,11 @@ std::string TypeName(duckdb::ClientContext& context,
     }
   }
   std::string name;
-  const auto format = [&] { name = GetHooks().type_name(context, oid); };
-  if (context.transaction.HasActiveTransaction()) {
+  const auto format = [&] {
+    name = sdb::pg::AsView(sdb::pg::FormatTypeOut(
+      sdb::pg::MakeSession(&context), oid, std::nullopt));
+  };
+  if (context.Session().HasTransaction()) {
     format();
   } else {
     context.RunFunctionInTransaction(format);

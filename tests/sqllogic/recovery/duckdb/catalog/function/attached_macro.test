@@ -9,7 +9,7 @@ statement ok
 CREATE DATABASE checksum_macro;
 
 statement ok
-CREATE MACRO checksum_macro.checksum(table_name) AS TABLE
+CREATE MACRO checksum_macro.public.checksum(table_name) AS TABLE
     SELECT bit_xor(md5_number(COLUMNS(*)::VARCHAR))
     FROM query_table(table_name);
 
@@ -25,7 +25,7 @@ statement ok
 USE checksum_macro;
 
 query
-SELECT * FROM checksum('${__DATABASE__}.tbl');
+SELECT * FROM checksum('${__DATABASE__}.public.tbl');
 ----
 60609334165039584609948387465088153270
 
@@ -43,9 +43,8 @@ USE ${__DATABASE__};
 statement ok
 CREATE TABLE tbl AS SELECT UNNEST([42, 43]) AS x;
 
-# the table's name is qualified: a macro's body reads the names it doesn't qualify in the macro's own database in serened (sdb/pg/rbac/enf_cross_database_bodies.test)
 statement ok
-SELECT * FROM checksum_macro.checksum('${__DATABASE__}.tbl');
+SELECT * FROM checksum_macro.public.checksum('tbl');
 
 statement ok
 ABORT

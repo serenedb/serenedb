@@ -22,14 +22,14 @@
 
 #include "iresearch/common/enums/date_part_specifier.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/likely.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/interval.hpp"
 #include "iresearch/common/types/timestamp.hpp"
+
+#include <limits>
 
 namespace duckdb {
 
@@ -155,7 +155,7 @@ struct DateTrunc {
 	}
 
 	static inline bool IsFiniteAfterFirstDay(timestamp_t input) {
-		constexpr auto first = uint64_t(NumericLimits<int64_t>::Minimum()) + Interval::MICROS_PER_DAY;
+		constexpr auto first = uint64_t(std::numeric_limits<int64_t>::min()) + Interval::MICROS_PER_DAY;
 		return uint64_t(input.value) - first < uint64_t(timestamp_t::infinity().value) - first;
 	}
 
@@ -169,7 +169,7 @@ struct DateTrunc {
 
 	static inline timestamp_t FromDays(int64_t days) {
 		timestamp_t result;
-		if (DUCKDB_UNLIKELY(!TryFromDays(days, result))) {
+		if (!TryFromDays(days, result)) [[unlikely]] {
 			ThrowOutOfRange();
 		}
 		return result;
@@ -186,7 +186,7 @@ struct DateTrunc {
 	template <class T>
 	static inline timestamp_t TruncFixed(T input, int64_t interval_us) {
 		timestamp_t result;
-		if (DUCKDB_UNLIKELY(!TryTruncFixed(input, interval_us, result))) {
+		if (!TryTruncFixed(input, interval_us, result)) [[unlikely]] {
 			ThrowOutOfRange();
 		}
 		return result;
@@ -211,7 +211,7 @@ struct DateTrunc {
 	static inline YearDay ToYearDay(int32_t days) {
 		int32_t cycle = 0;
 		uint32_t n = static_cast<uint32_t>(days);
-		if (DUCKDB_UNLIKELY(n >= static_cast<uint32_t>(Date::DAYS_PER_YEAR_INTERVAL))) {
+		if (n >= static_cast<uint32_t>(Date::DAYS_PER_YEAR_INTERVAL)) [[unlikely]] {
 			cycle = FloorDiv(days, Date::DAYS_PER_YEAR_INTERVAL);
 			n = UnsafeNumericCast<uint32_t>(days - cycle * Date::DAYS_PER_YEAR_INTERVAL);
 		}
@@ -260,7 +260,7 @@ struct DateTrunc {
 	static inline int64_t MonthIndexStartDays(int64_t months) {
 		const auto year = FloorDiv(months, int64_t(Interval::MONTHS_PER_YEAR));
 		const auto month = months - year * Interval::MONTHS_PER_YEAR;
-		if (DUCKDB_UNLIKELY(year < NumericLimits<int32_t>::Minimum() || year > NumericLimits<int32_t>::Maximum())) {
+		if (year < std::numeric_limits<int32_t>::min() || year > std::numeric_limits<int32_t>::max()) [[unlikely]] {
 			ThrowOutOfRange();
 		}
 		const bool leap = Date::IsLeapYear(UnsafeNumericCast<int32_t>(year));

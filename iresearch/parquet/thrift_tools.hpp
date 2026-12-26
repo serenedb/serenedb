@@ -8,7 +8,6 @@
 
 #pragma once
 
-#include "iresearch/duckdb.hpp"
 #include "iresearch/storage/external_file_cache/caching_file_system.hpp"
 #include "iresearch/storage/external_file_cache/file_buffer_handle_group.hpp"
 #include "iresearch/common/file_system.hpp"
@@ -142,7 +141,7 @@ struct ReadHeadComparator {
 		auto a_end = a->location + a->size;
 		auto b_start = b->location;
 
-		if (a_end <= NumericLimits<idx_t>::Maximum() - accepted_column_gap) {
+		if (a_end <= std::numeric_limits<idx_t>::max() - accepted_column_gap) {
 			a_end += accepted_column_gap;
 		}
 

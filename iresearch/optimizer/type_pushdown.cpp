@@ -56,8 +56,10 @@ namespace duckdb {
 namespace {
 
 bool TakesPushdown(const LogicalGet& get, bool casts) {
-  return casts ? get.function.TakesPushedCasts()
-               : get.function.projection_expression_pushdown != nullptr;
+  if (casts) {
+    return get.function.TakesPushedCasts();
+  }
+  return get.function.projection_expression_pushdown;
 }
 
 bool AppliesColumnFunction(const Expression& expr) {
@@ -147,7 +149,7 @@ void FindGetsAndProjections(LogicalOperator& op, Analyses& analyses,
         get = &child.Cast<LogicalGet>();
       }
 
-      if (get != nullptr && TakesPushdown(*get, casts)) {
+      if (get && TakesPushdown(*get, casts)) {
         projections.emplace(projection.table_index, &projection);
       }
       break;
@@ -368,11 +370,11 @@ void CollectGetFilters(LogicalOperatorVisitor& collect, GetAnalysis& analysis,
     const auto seen = analysis.col_to_expr.find(column);
     const bool only_filtered =
       !projected.empty() && !projected.contains(column);
-    const bool may_be_pushed =
+    const bool stays =
       seen != analysis.col_to_expr.end()
-        ? seen->second != nullptr
-        : !casts && only_filtered && AppliesColumnFunction(*filter.expr);
-    if (!may_be_pushed) {
+        ? !seen->second
+        : casts || !only_filtered || !AppliesColumnFunction(*filter.expr);
+    if (stays) {
       continue;
     }
     auto expr = filter.expr->Copy();

@@ -638,9 +638,11 @@ GroupedAggregateHashTable::AggregateDictionaryState::AggregateDictionaryState()
     new_dictionary_pointers(LogicalType::POINTER),
     unique_entries(STANDARD_VECTOR_SIZE) {}
 
-static idx_t SetDictionaryAddresses(const uintptr_t entries[],
-                                    const SelectionVector& offsets, idx_t row,
-                                    idx_t count, uintptr_t addresses[]) {
+namespace {
+
+idx_t SetDictionaryAddresses(const uintptr_t entries[],
+                             const SelectionVector& offsets, idx_t row,
+                             idx_t count, uintptr_t addresses[]) {
 #pragma clang loop unroll_count(4)
   for (; row < count; row++) {
     const auto address = entries[offsets.get_index(row)];
@@ -651,6 +653,8 @@ static idx_t SetDictionaryAddresses(const uintptr_t entries[],
   }
   return row;
 }
+
+}  // namespace
 
 template<typename SLICE>
 optional_idx GroupedAggregateHashTable::AddDictionaryGroups(

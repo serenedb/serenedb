@@ -77,15 +77,17 @@ PerfectAggregateHashTable::
   Destroy();
 }
 
+namespace {
+
 template<typename T>
-static uintptr_t GroupOf(T value, T min) {
+uintptr_t GroupOf(T value, T min) {
   return static_cast<uintptr_t>(value) - static_cast<uintptr_t>(min) + 1;
 }
 
 template<typename T>
-static void ComputeGroupLocationTemplated(UnifiedVectorFormat& group_data,
-                                          Value& min, uintptr_t* address_data,
-                                          idx_t current_shift, idx_t count) {
+void ComputeGroupLocationTemplated(UnifiedVectorFormat& group_data, Value& min,
+                                   uintptr_t* address_data, idx_t current_shift,
+                                   idx_t count) {
   auto data = UnifiedVectorFormat::GetData<T>(group_data);
   auto min_val = min.GetValueUnsafe<T>();
   if (group_data.validity.CanHaveNull()) {
@@ -112,9 +114,9 @@ static void ComputeGroupLocationTemplated(UnifiedVectorFormat& group_data,
   }
 }
 
-static void ComputeGroupLocation(const Vector& group, Value& min,
-                                 uintptr_t* address_data, idx_t current_shift,
-                                 idx_t count) {
+void ComputeGroupLocation(const Vector& group, Value& min,
+                          uintptr_t* address_data, idx_t current_shift,
+                          idx_t count) {
   UnifiedVectorFormat vdata;
   group.ToUnifiedFormat(vdata);
 
@@ -156,6 +158,8 @@ static void ComputeGroupLocation(const Vector& group, Value& min,
         "Unsupported group type for perfect aggregate hash table");
   }
 }
+
+}  // namespace
 
 void PerfectAggregateHashTable::FindGroupIds(DataChunk& groups, idx_t count) {
   D_ASSERT(groups.ColumnCount() == group_minima.size());

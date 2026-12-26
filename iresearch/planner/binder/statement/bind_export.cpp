@@ -30,11 +30,11 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/place_script.h"
-#include "catalog/rights.h"
-#include "catalog/session.h"
-#include "catalog/statement/describe.h"
-#include "connector/table_columns.h"
+#include "catalog/place_script.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/session.hpp"
+#include "catalog/statement/describe.hpp"
+#include "connector/table_columns.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/function/copy_function.hpp"
@@ -276,11 +276,10 @@ std::string ReadScript(ClientContext& context, FileSystem& files,
   context.CheckFileAccess(path, RoleCapability::ReadServerFiles);
   const auto file = files.OpenFile(path, FileFlags::FILE_FLAGS_READ);
   std::string text;
-  text.resize_and_overwrite(file->GetFileSize(),
-                            [&](char* data, size_t size) {
-                              file->Read(data, size, 0);
-                              return size;
-                            });
+  text.resize_and_overwrite(file->GetFileSize(), [&](char* data, size_t size) {
+    file->Read(data, size, 0);
+    return size;
+  });
   return text;
 }
 

@@ -53,9 +53,13 @@ struct KeyAttempts {
     uint64_t next = 0;
   };
 
+  struct Column {
+    Wait proofs;
+    Wait looks;
+  };
+
   uint64_t rows = 0;
-  Wait proofs;
-  std::vector<Wait> looks;
+  std::vector<Column> columns;
 };
 
 class GroupKeys {
@@ -70,7 +74,7 @@ class GroupKeys {
 
   GroupKeys(const SegmentView& segment, const SummaryScope& scope,
             ReadContext& ctx, duckdb::ClientContext& context,
-            KeyAttempts& attempts, uint64_t rows_before, SummaryCounts* counts);
+            uint64_t rows_before, SummaryCounts* counts);
   ~GroupKeys();
 
   void BeginUnit(uint64_t begin) {
@@ -78,7 +82,7 @@ class GroupKeys {
   }
   Groups Compare(uint64_t begin, uint64_t end);
   Groups Look(uint64_t begin, uint64_t end, const duckdb::FileRange& block,
-              bool entered, KeyAttempts::Wait& wait);
+              bool entered, KeyAttempts::Column& attempts);
   uint64_t KnownEnd() const noexcept { return _known_end; }
 
  private:
@@ -120,7 +124,6 @@ class GroupKeys {
   const SummaryScope& _scope;
   ReadContext& _ctx;
   duckdb::ClientContext& _context;
-  KeyAttempts& _attempts;
   const uint64_t _rows_before;
   SummaryCounts* const _counts;
   std::vector<const ColumnReader*> _columns;

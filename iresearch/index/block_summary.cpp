@@ -59,7 +59,7 @@ bool HoldsOnlyNonEmpty(const duckdb::BaseStatistics& stats) {
 BlockSummary::BlockSummary(const SegmentView& segment,
                            const ColumnReader& column,
                            const ColumnstoreProjection& projection,
-                           GroupKeys& keys, KeyAttempts& attempts,
+                           GroupKeys& keys, KeyAttempts::Column& attempts,
                            SummaryCounts* counts)
   : BlockChoice{column.DataBlocks().size()},
     _segment{segment},
@@ -68,7 +68,6 @@ BlockSummary::BlockSummary(const SegmentView& segment,
     _bounds{projection.answer == Answer::Bounds},
     _keys{keys},
     _attempts{attempts},
-    _wait{attempts.looks[projection.output_slot]},
     _counts{counts} {}
 
 void BlockSummary::FinishBind(const ColFilterChain& filters) {
@@ -141,11 +140,11 @@ BlockRead BlockSummary::Decide(size_t block, bool entered) {
     return Reject(block, end);
   }
   if (groups == GroupKeys::Groups::Unknown) {
-    groups = _keys.Look(begin, end, Needs(blocks[block]), entered, _wait);
+    groups = _keys.Look(begin, end, Needs(blocks[block]), entered, _attempts);
   }
   switch (groups) {
     case GroupKeys::Groups::One:
-      _attempts.proofs = _wait = {};
+      _attempts = {};
       return reads[block] = read;
     case GroupKeys::Groups::Several:
       return Reject(block, _keys.KnownEnd());
@@ -245,17 +244,14 @@ Summaries::Summaries(const SegmentView& segment, const SummaryScope& scope,
     _counts{counts},
     _rows_before{attempts.rows} {
   attempts.rows += segment.Docs();
-  attempts.looks.resize(scope.answers.size());
-  if (!absl::c_all_of(scope.keys, [&](const auto& key) {
+  attempts.columns.resize(scope.answers.size());
+  if (absl::c_all_of(scope.keys, [&](const auto& key) {
         return HoldsStatistics(segment.Column(key.field), key.type);
       })) {
-    return;
+    _groups = GroupKeys::In(segment, scope);
+    _parts = _groups == GroupKeys::Groups::One ||
+             segment.Docs() > STANDARD_VECTOR_SIZE;
   }
-  const auto groups = GroupKeys::In(segment, scope);
-  const bool one_group = groups == GroupKeys::Groups::One;
-  _parts = one_group || segment.Docs() > STANDARD_VECTOR_SIZE;
-  _whole = one_group || (groups == GroupKeys::Groups::Unknown &&
-                         attempts.proofs.next <= attempts.rows);
 }
 
 BlockChoice* Summaries::Add(const ColumnReader& column,
@@ -263,23 +259,32 @@ BlockChoice* Summaries::Add(const ColumnReader& column,
   if (!_parts || projection.answer == Answer::None) {
     return nullptr;
   }
+  auto& attempts = _attempts.columns[projection.output_slot];
   if (column.DataBlocks().size() == 1 &&
-      !(_whole && absl::c_all_of(_filters, [&](const auto& filter) {
-          return filter.field == projection.column_id;
-        }))) {
+      !OneGroupPossible(attempts, projection.column_id)) {
     return nullptr;
   }
   if (!HoldsStatistics(&column, projection.type)) {
     return nullptr;
   }
   if (!_keys) {
-    _keys.emplace(_segment, _scope, _ctx, _context, _attempts, _rows_before,
-                  _counts);
+    _keys.emplace(_segment, _scope, _ctx, _context, _rows_before, _counts);
     _columns.reserve(_scope.answers.size());
   }
   SDB_ASSERT(_columns.size() < _columns.capacity());
-  return &_columns.emplace_back(_segment, column, projection, *_keys, _attempts,
+  return &_columns.emplace_back(_segment, column, projection, *_keys, attempts,
                                 _counts);
+}
+
+bool Summaries::OneGroupPossible(const KeyAttempts::Column& attempts,
+                                 field_id column) const {
+  using enum GroupKeys::Groups;
+  const bool possible =
+    _groups == One || (_groups == Unknown &&
+                       attempts.proofs.next <= _rows_before + _segment.Docs());
+  return possible && absl::c_all_of(_filters, [&](const auto& filter) {
+           return filter.field == column;
+         });
 }
 
 void Summaries::FinishBind(const ColFilterChain& filters) {

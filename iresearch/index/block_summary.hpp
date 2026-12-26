@@ -38,7 +38,7 @@ class BlockSummary final : public BlockChoice {
  public:
   BlockSummary(const SegmentView& segment, const ColumnReader& column,
                const ColumnstoreProjection& projection, GroupKeys& keys,
-               KeyAttempts& attempts, SummaryCounts* counts);
+               KeyAttempts::Column& attempts, SummaryCounts* counts);
 
   BlockSource Expect(size_t block) final {
     return SourceOf(block, Decide(block, false));
@@ -67,8 +67,7 @@ class BlockSummary final : public BlockChoice {
   const ScanColumn _output;
   const bool _bounds;
   GroupKeys& _keys;
-  KeyAttempts& _attempts;
-  KeyAttempts::Wait& _wait;
+  KeyAttempts::Column& _attempts;
   SummaryCounts* const _counts;
   std::vector<Filter> _others;
   bool _keeps_non_empty = false;
@@ -92,6 +91,8 @@ class Summaries {
  private:
   bool HoldsStatistics(const ColumnReader* column,
                        const duckdb::LogicalType& type) const;
+  bool OneGroupPossible(const KeyAttempts::Column& attempts,
+                        field_id column) const;
 
   const SegmentView& _segment;
   const SummaryScope& _scope;
@@ -101,8 +102,8 @@ class Summaries {
   KeyAttempts& _attempts;
   SummaryCounts* const _counts;
   const uint64_t _rows_before;
+  GroupKeys::Groups _groups = GroupKeys::Groups::Several;
   bool _parts = false;
-  bool _whole = false;
   std::optional<GroupKeys> _keys;
   std::vector<BlockSummary> _columns;
 };

@@ -92,13 +92,11 @@ struct GroupKeys::KeyScan {
 
 GroupKeys::GroupKeys(const SegmentView& segment, const SummaryScope& scope,
                      ReadContext& ctx, duckdb::ClientContext& context,
-                     KeyAttempts& attempts, uint64_t rows_before,
-                     SummaryCounts* counts)
+                     uint64_t rows_before, SummaryCounts* counts)
   : _segment{segment},
     _scope{scope},
     _ctx{ctx},
     _context{context},
-    _attempts{attempts},
     _rows_before{rows_before},
     _counts{counts},
     _blocks(scope.keys.size()) {
@@ -139,12 +137,12 @@ Groups GroupKeys::Compare(uint64_t begin, uint64_t end) {
 
 Groups GroupKeys::Look(uint64_t begin, uint64_t end,
                        const duckdb::FileRange& block, bool entered,
-                       KeyAttempts::Wait& wait) {
-  const auto paused = [&](const KeyAttempts::Wait& attempt, uint64_t until) {
-    if (Pays(attempt, until, block)) {
+                       KeyAttempts::Column& attempts) {
+  const auto paused = [&](const KeyAttempts::Wait& wait, uint64_t until) {
+    if (Pays(wait, until, block)) {
       return false;
     }
-    _known_end = attempt.next - _rows_before - (until - begin);
+    _known_end = wait.next - _rows_before - (until - begin);
     return true;
   };
   const auto until = std::max(end, _known_end);
@@ -153,11 +151,11 @@ Groups GroupKeys::Look(uint64_t begin, uint64_t end,
   auto proof = Proof::None;
   if (known != _proofs.end()) {
     proof = known->second;
-  } else if (paused(_attempts.proofs, until)) {
+  } else if (paused(attempts.proofs, until)) {
     return Groups::Several;
   } else {
     proof = Prove(begin, end);
-    _attempts.proofs.Fail(_rows_before + until, until - begin);
+    attempts.proofs.Fail(_rows_before + until, until - begin);
     if (until == _known_end) {
       _proofs.emplace(_known_end, proof);
     }
@@ -171,10 +169,10 @@ Groups GroupKeys::Look(uint64_t begin, uint64_t end,
     }
     const auto unread = FirstUnread(begin, end);
     if (unread != end &&
-        paused(wait, std::max(end, unread + STANDARD_VECTOR_SIZE))) {
+        paused(attempts.looks, std::max(end, unread + STANDARD_VECTOR_SIZE))) {
       return Groups::Several;
     }
-    if (!OneRun(begin, end, wait)) {
+    if (!OneRun(begin, end, attempts.looks)) {
       _known_end = end;
       return Groups::Several;
     }

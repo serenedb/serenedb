@@ -19,6 +19,7 @@
 #include "iresearch/execution/operator/scan/physical_table_scan.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/logging/logger.hpp"
+#include "iresearch/main/client_context.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/operator/logical_limit.hpp"

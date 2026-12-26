@@ -12,14 +12,12 @@
 #include "iresearch/common/compressed_file_system.hpp"
 
 #include <absl/strings/str_cat.h>
+#include <zlib.h>
 
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/formats/block_codecs.hpp"
 #include "iresearch/logging/log_manager.hpp"
 #include "iresearch/main/client_context.hpp"
-
-#define ZLIB_CONST
-#include <zlib.h>
 
 namespace duckdb {
 

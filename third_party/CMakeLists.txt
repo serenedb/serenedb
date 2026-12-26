@@ -137,6 +137,7 @@ sdb_add_module(zlib-ng)
 
 # For compatibility
 add_library(ZLIB::ZLIB ALIAS zlib-ng)
+target_compile_definitions(zlib-ng INTERFACE ZLIB_CONST)
 set(ZLIB_FOUND ON CACHE BOOL "" FORCE)
 set(ZLIB_INCLUDE_DIR "${CMAKE_CURRENT_BINARY_DIR}/zlib-ng" CACHE PATH "" FORCE)
 set(ZLIB_LIBRARY zlib-ng CACHE STRING "" FORCE)
@@ -249,10 +250,10 @@ set(BUILD_SINGLE 1 CACHE BOOL "" FORCE)
 set(BUILD_WITHOUT_LAPACKE 1 CACHE BOOL "" FORCE)
 set(NO_CBLAS 1 CACHE BOOL "" FORCE)
 set(CMAKE_Fortran_COMPILER NOTFOUND CACHE FILEPATH "" FORCE)
-if(SDB_SANITIZE MATCHES "^Memory")
+if(SDB_NO_ASSEMBLY OR SDB_SANITIZE MATCHES "^Memory")
     message(
         STATUS
-        "OpenBLAS: MSan build, building the generic C kernels instead of the assembly"
+        "OpenBLAS: building the generic C kernels instead of the assembly"
     )
     set(DYNAMIC_ARCH OFF CACHE BOOL "" FORCE)
     set(TARGET GENERIC CACHE STRING "" FORCE)
@@ -311,6 +312,9 @@ set(ZSTD_BUILD_SHARED OFF CACHE BOOL "" FORCE)
 set(ZSTD_INSTALL OFF CACHE BOOL "" FORCE)
 sdb_add_module(zstd DIR zstd/build/cmake)
 add_library(zstd::zstd ALIAS libzstd_static)
+if(SDB_NO_ASSEMBLY)
+    target_compile_definitions(libzstd_static PRIVATE ZSTD_DISABLE_ASM)
+endif()
 
 ################################################################################
 ## SNAPPY

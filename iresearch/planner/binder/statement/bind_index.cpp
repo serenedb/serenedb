@@ -23,6 +23,7 @@
 #include <absl/strings/str_join.h>
 
 #include <array>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -764,7 +765,7 @@ BoundStatement Binder::Bind(ReindexStatement& statement) {
       oid, [&](const Object& index) { indexes.push_back(index.header.oid); });
     if (indexes.empty() &&
         !absl::c_any_of(object.As<TableDefinition>().constraints,
-                        &sdb::catalog::Constraint::IsKey)) {
+                        std::mem_fn(&sdb::catalog::Constraint::IsKey))) {
       notice = absl::StrCat("table \"", object.header.name,
                             "\" has no indexes to reindex");
     }

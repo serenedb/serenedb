@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/analysis/token_type.hpp>
 #include <iresearch/analysis/tokenizer_pool.hpp>
@@ -1299,7 +1300,8 @@ bool TsDictFacetPushdown::ResolveKeys() {
     }
     _keys.push_back(key);
   }
-  return !_multi_set || absl::c_count_if(_keys, &TsDictFacetKey::nullable) <= 1;
+  return !_multi_set ||
+         absl::c_count_if(_keys, std::mem_fn(&TsDictFacetKey::nullable)) <= 1;
 }
 
 // count_star always converts; a single-set facet additionally accepts

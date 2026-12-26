@@ -1,17 +1,20 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/planner/sql_export/logical_plan_sql_exporter_internal.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/planner/logical_plan_sql_export_context.hpp"
-#include "iresearch/planner/column_binding_map.hpp"
-#include "iresearch/planner/sql_export_helpers.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
+#include "iresearch/planner/column_binding_map.hpp"
+#include "iresearch/planner/logical_plan_sql_export_context.hpp"
+#include "iresearch/planner/sql_export_helpers.hpp"
 
 namespace duckdb {
 
@@ -35,75 +38,100 @@ class LogicalAggregate;
 struct LogicalExtensionOperator;
 class ClientContext;
 
-using LogicalPlanSQLFieldResult = LogicalPlanVerificationResult<std::vector<LogicalPlanSQLExportField>>;
+using LogicalPlanSQLFieldResult =
+  LogicalPlanVerificationResult<std::vector<LogicalPlanSQLExportField>>;
 struct SQLSourceQueryResult {
-	std::unique_ptr<QueryNode> query;
-	std::string unsupported_reason;
+  std::unique_ptr<QueryNode> query;
+  std::string unsupported_reason;
 };
 
 //! Helpers shared by the logical operators' SQL reconstruction
 struct LogicalPlanSQLExportHelpers {
-	static SQLSourceQueryResult ReconstructSQLSource(ClientContext &context, const LogicalGet &get,
-	                                                 std::unique_ptr<TableRef> input, const Identifier &relation_alias,
-	                                                 bool source_ordinality);
+  static SQLSourceQueryResult ReconstructSQLSource(
+    ClientContext& context, const LogicalGet& get,
+    std::unique_ptr<TableRef> input, const Identifier& relation_alias,
+    bool source_ordinality);
 
-	static LogicalPlanVerificationPath PlanChildPath(const LogicalPlanVerificationPath &path, idx_t ordinal);
+  static LogicalPlanVerificationPath PlanChildPath(
+    const LogicalPlanVerificationPath& path, idx_t ordinal);
 
-	static LogicalPlanVerificationPath PlanExpressionPath(const LogicalPlanVerificationPath &path, idx_t ordinal);
+  static LogicalPlanVerificationPath PlanExpressionPath(
+    const LogicalPlanVerificationPath& path, idx_t ordinal);
 
-	static LogicalPlanVerificationResult<std::unique_ptr<ParsedExpression>>
-	ExportTypedNull(const LogicalType &type, const LogicalPlanVerificationPath &path);
+  static LogicalPlanVerificationResult<std::unique_ptr<ParsedExpression>>
+  ExportTypedNull(const LogicalType& type,
+                  const LogicalPlanVerificationPath& path);
 
-	static LogicalPlanVerificationIssue PlanUnsupportedFeature(const LogicalPlanVerificationPath &path, std::string feature,
-	                                                           std::string message);
+  static LogicalPlanVerificationIssue PlanUnsupportedFeature(
+    const LogicalPlanVerificationPath& path, std::string feature,
+    std::string message);
 
-	static LogicalPlanVerificationFunctionIdentity LogicalSourceIdentity();
+  static LogicalPlanVerificationFunctionIdentity LogicalSourceIdentity();
 
-	static LogicalPlanVerificationFunctionIdentity LogicalSourceIdentity(const LogicalGet &get);
+  static LogicalPlanVerificationFunctionIdentity LogicalSourceIdentity(
+    const LogicalGet& get);
 
-	static LogicalPlanVerificationIssue UnsupportedSource(const LogicalPlanVerificationPath &path,
-	                                                      LogicalPlanVerificationFunctionIdentity source, std::string guard);
+  static LogicalPlanVerificationIssue UnsupportedSource(
+    const LogicalPlanVerificationPath& path,
+    LogicalPlanVerificationFunctionIdentity source, std::string guard);
 
-	static Identifier FieldIdentifier(idx_t ordinal);
+  static Identifier FieldIdentifier(idx_t ordinal);
 
-	static LogicalPlanSQLFieldResult CreateFields(LogicalOperator &op, const LogicalPlanVerificationPath &path);
+  static LogicalPlanSQLFieldResult CreateFields(
+    LogicalOperator& op, const LogicalPlanVerificationPath& path);
 
-	static BoundExpressionSQLExportContext
-	CreateBindingContext(const std::vector<std::reference_wrapper<const LogicalPlanSQLExportedChild>> &children,
-	                     const std::vector<optional_ptr<const SelectNode>> &plain_scopes = {});
+  static BoundExpressionSQLExportContext CreateBindingContext(
+    const std::vector<
+      std::reference_wrapper<const LogicalPlanSQLExportedChild>>& children,
+    const std::vector<optional_ptr<const SelectNode>>& plain_scopes = {});
 
-	static void PropagateSemanticTypes(std::vector<LogicalPlanSQLExportField> &fields,
-	                                   const std::vector<std::reference_wrapper<const LogicalPlanSQLExportedChild>> &children);
+  static void PropagateSemanticTypes(
+    std::vector<LogicalPlanSQLExportField>& fields,
+    const std::vector<
+      std::reference_wrapper<const LogicalPlanSQLExportedChild>>& children);
 
-	static std::unique_ptr<TableRef> CreateSubquery(LogicalPlanSQLExportedChild child);
+  static std::unique_ptr<TableRef> CreateSubquery(
+    LogicalPlanSQLExportedChild child);
 
-	static std::unique_ptr<ParsedExpression> ChildColumn(const LogicalPlanSQLExportedChild &child, idx_t field_index,
-	                                                optional_ptr<const SelectNode> plain = nullptr);
+  static std::unique_ptr<ParsedExpression> ChildColumn(
+    const LogicalPlanSQLExportedChild& child, idx_t field_index,
+    optional_ptr<const SelectNode> plain = nullptr);
 
-	static std::vector<std::reference_wrapper<const Expression>> CollectExpressions(const LogicalOperator &op);
+  static std::vector<std::reference_wrapper<const Expression>>
+  CollectExpressions(const LogicalOperator& op);
 
-	static bool HasEffectfulExpressions(const LogicalOperator &op);
+  static bool HasEffectfulExpressions(const LogicalOperator& op);
 
-	static bool CollectScopeAliases(const TableRef &table, identifier_set_t &aliases);
+  static bool CollectScopeAliases(const TableRef& table,
+                                  identifier_set_t& aliases);
 
-	static optional_ptr<const SelectNode> PlainScope(const QueryNode &query);
+  static optional_ptr<const SelectNode> PlainScope(const QueryNode& query);
 
-	static void SetChildScope(SelectNode &select, LogicalPlanSQLExportedChild child,
-	                          optional_ptr<const SelectNode> plain);
+  static void SetChildScope(SelectNode& select,
+                            LogicalPlanSQLExportedChild child,
+                            optional_ptr<const SelectNode> plain);
 
-	static optional_ptr<const SelectNode> ComposeInput(LogicalOperator &op, const LogicalPlanSQLExportedChild &child,
-	                                                   BoundExpressionSQLExportState &state);
+  static optional_ptr<const SelectNode> ComposeInput(
+    LogicalOperator& op, const LogicalPlanSQLExportedChild& child,
+    BoundExpressionSQLExportState& state);
 
-	static bool HasSimpleGroups(const LogicalAggregate &aggregate);
+  static bool HasSimpleGroups(const LogicalAggregate& aggregate);
 
-	static bool ComposeProjection(LogicalProjection &projection, LogicalPlanSQLExportedChild &child, SelectNode &select,
-	                              const BoundExpressionSQLExportContext &context,
-	                              const LogicalPlanVerificationPath &path);
+  static bool ComposeProjection(LogicalProjection& projection,
+                                LogicalPlanSQLExportedChild& child,
+                                SelectNode& select,
+                                const BoundExpressionSQLExportContext& context,
+                                const LogicalPlanVerificationPath& path);
 
-	static bool ComposeOrder(LogicalOperator &op, LogicalPlanSQLExportedChild &child, SelectNode &select,
-	                         const BoundExpressionSQLExportContext &context, const LogicalPlanVerificationPath &path);
+  static bool ComposeOrder(LogicalOperator& op,
+                           LogicalPlanSQLExportedChild& child,
+                           SelectNode& select,
+                           const BoundExpressionSQLExportContext& context,
+                           const LogicalPlanVerificationPath& path);
 
-	static bool IsIdentityProjection(const LogicalProjection &projection,
-	                                 const std::vector<LogicalPlanSQLExportField> &fields);
+  static bool IsIdentityProjection(
+    const LogicalProjection& projection,
+    const std::vector<LogicalPlanSQLExportField>& fields);
 };
-} // namespace duckdb
+
+}  // namespace duckdb

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "search/log_entry.h"
+#include "search/log_entry.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -46,9 +46,9 @@
 #include <utility>
 #include <vector>
 
-#include "connector/column_id.h"
-#include "connector/file_manifest.h"
-#include "server/utils/frame_stream.h"
+#include "connector/column_id.hpp"
+#include "connector/file_manifest.hpp"
+#include "server/utils/frame_stream.hpp"
 
 namespace sdb::search {
 namespace {

@@ -1,47 +1,48 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/parser/expression/positional_reference_expression.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
 #include "iresearch/parser/parsed_expression.hpp"
 
 namespace duckdb {
+
 class PositionalReferenceExpression : public ParsedExpression {
-public:
-	static constexpr const ExpressionClass TYPE = ExpressionClass::POSITIONAL_REFERENCE;
+ public:
+  static constexpr const ExpressionClass TYPE =
+    ExpressionClass::POSITIONAL_REFERENCE;
 
-public:
-	DUCKDB_API explicit PositionalReferenceExpression(idx_t index);
+ public:
+  explicit PositionalReferenceExpression(idx_t index);
 
-public:
-	idx_t Index() const {
-		return index;
-	}
-	idx_t &IndexMutable() {
-		return index;
-	}
-	bool IsScalar() const override {
-		return false;
-	}
+ public:
+  idx_t Index() const { return index; }
+  idx_t& IndexMutable() { return index; }
+  bool IsScalar() const override { return false; }
 
-	std::string ToString() const override;
+  std::string ToString() const override;
 
-	bool Equals(const ParsedExpression &other) const override;
-	std::unique_ptr<ParsedExpression> Copy() const override;
-	hash_t NodeHash() const override;
+  bool Equals(const ParsedExpression& other) const override;
+  std::unique_ptr<ParsedExpression> Copy() const override;
+  hash_t NodeHash() const override;
 
-	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);
+  void Serialize(Serializer& serializer) const override;
+  static std::unique_ptr<ParsedExpression> Deserialize(
+    Deserializer& deserializer);
 
-private:
-	idx_t index;
+ private:
+  idx_t index;
 
-private:
-	PositionalReferenceExpression();
+ private:
+  PositionalReferenceExpression();
 };
-} // namespace duckdb
+
+}  // namespace duckdb

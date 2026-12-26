@@ -455,14 +455,10 @@ std::unique_ptr<duckdb::LogicalOperator> InjectTsDictGroupBy(
     const auto get_column =
       EnsureTsDictColumn(scan, req, TsDictColumn::TermRaw);
     req.term_uses |= connector::TsDictTermUses::Full;
-    const auto anchor =
-      child->type == duckdb::LogicalOperatorType::LOGICAL_PROJECTION
-        ? child->Cast<duckdb::LogicalProjection>().table_index
-        : get_ti;
-    const auto source =
-      index.Expose(anchor, scan, get_column,
-                   TsDictColName(ss, req.display_id, TsDictColumn::TermRaw),
-                   duckdb::LogicalType::BLOB);
+    const auto source = PlanIndex::Expose(
+      *child, scan, get_column,
+      TsDictColName(ss, req.display_id, TsDictColumn::TermRaw),
+      duckdb::LogicalType::BLOB);
     add_entry({
       .source = source,
       .source_type = duckdb::LogicalType::BLOB,

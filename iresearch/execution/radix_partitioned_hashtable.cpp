@@ -922,6 +922,8 @@ void DecideAdaptation(RadixHTGlobalSinkState& gstate,
   if (MostlyUnique(gstate, ht, hll_count)) {
     // Almost everything is unique, skip lookups, just append, defer
     // deduplication to GetData phase
+    gstate.any_abandoned = true;
+    ht.Abandon();
     ht.SkipLookups();
     return;
   }

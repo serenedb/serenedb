@@ -52,7 +52,7 @@ enum class StatisticsType : uint8_t {
   VARIANT_STATS,
 };
 
-enum class StatsTotal : uint8_t {
+enum class SumKind : uint8_t {
   NONE,
   VALUES,
   BYTES,
@@ -125,24 +125,24 @@ class BaseStatistics {
   }
   void SetNullCount(idx_t count);
 
-  static StatsTotal TotalOf(const LogicalType& type);
-  std::optional<hugeint_t> Total() const {
-    return has_total ? std::optional(stats_union.total) : std::nullopt;
+  static SumKind SumKindOf(const LogicalType& type);
+  std::optional<hugeint_t> Sum() const {
+    return has_sum ? std::optional(stats_union.sum) : std::nullopt;
   }
-  void SetTotal(std::optional<hugeint_t> total) {
-    D_ASSERT(!total || TotalOf(type) != StatsTotal::NONE);
-    has_total = total.has_value();
-    stats_union.total = total.value_or(hugeint_t(0));
+  void SetSum(std::optional<hugeint_t> sum) {
+    D_ASSERT(!sum || SumKindOf(type) != SumKind::NONE);
+    has_sum = sum.has_value();
+    stats_union.sum = sum.value_or(hugeint_t(0));
   }
-  void AddTotal(hugeint_t part);
+  void AddSum(hugeint_t part);
 
   void Merge(const BaseStatistics& other,
              StatsMergeType merge_type = StatsMergeType::MERGE_STATS);
 
   void Copy(const BaseStatistics& other);
-  bool HasAdditiveStatistics() const;
-  void ResetAdditiveStatistics();
-  void SubtractAdditiveStatistics(const BaseStatistics& part);
+  bool HasSums() const;
+  void ResetSums();
+  void SubtractSums(const BaseStatistics& part);
 
   std::unique_ptr<BaseStatistics> PushdownExtract(
     const StorageIndex& index) const;
@@ -194,7 +194,7 @@ class BaseStatistics {
   bool has_null;
   //! Whether or not the segment can contain values that are not null
   bool has_no_null;
-  bool has_total;
+  bool has_sum;
   idx_t null_count;
   //! estimate that one may have even if distinct_stats==nullptr
   idx_t distinct_count;
@@ -209,7 +209,7 @@ class BaseStatistics {
         //! Variant stats data, for variant stats
         VariantStatsData variant_data;
       };
-      hugeint_t total;
+      hugeint_t sum;
     };
     //! Geometry stats data, for geometry stats
     GeometryStatsData geometry_data;

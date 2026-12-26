@@ -347,21 +347,21 @@ void NumericStats::SetMax(BaseStatistics& stats, const Value& new_max) {
   SetNumericValueInternal(new_max, stats.GetType(), data.max, data.has_max);
 }
 
+static bool SumFits(const BaseStatistics& stats, idx_t rows) {
+  const auto count = Hugeint::Convert(rows);
+  hugeint_t bound;
+  return Hugeint::TryMultiply(NumericStats::GetMinUnsafe<hugeint_t>(stats),
+                              count, bound) &&
+         Hugeint::TryMultiply(NumericStats::GetMaxUnsafe<hugeint_t>(stats),
+                              count, bound);
+}
+
 void NumericStats::SetSum(BaseStatistics& stats, hugeint_t sum, idx_t rows) {
-  if (stats.GetType().InternalType() == PhysicalType::INT128) {
-    if (!HasMinMax(stats)) {
-      return;
-    }
-    const auto min = GetMinUnsafe<hugeint_t>(stats);
-    const auto max = GetMaxUnsafe<hugeint_t>(stats);
-    const auto count = Hugeint::Convert(rows);
-    hugeint_t bound;
-    if (min <= max && (!Hugeint::TryMultiply(min, count, bound) ||
-                       !Hugeint::TryMultiply(max, count, bound))) {
-      return;
-    }
+  const bool can_overflow =
+    stats.GetType().InternalType() == PhysicalType::INT128;
+  if (!can_overflow || (HasMinMax(stats) && SumFits(stats, rows))) {
+    stats.SetSum(sum);
   }
-  stats.SetTotal(sum);
 }
 
 Value NumericValueUnionToValueInternal(const LogicalType& type,
@@ -596,7 +596,7 @@ void NumericStats::Serialize(const BaseStatistics& stats,
     SerializeNumericStatsValue(stats.GetType(), numeric_stats.max,
                                numeric_stats.has_max, object);
   });
-  serializer.WritePropertyWithDefault(202, "sum", stats.Total());
+  serializer.WritePropertyWithDefault(202, "sum", stats.Sum());
 }
 
 void NumericStats::Deserialize(Deserializer& deserializer,
@@ -610,7 +610,7 @@ void NumericStats::Deserialize(Deserializer& deserializer,
     DeserializeNumericStatsValue(result.GetType(), numeric_stats.max,
                                  numeric_stats.has_max, object);
   });
-  result.SetTotal(
+  result.SetSum(
     deserializer.ReadPropertyWithDefault<std::optional<hugeint_t>>(202, "sum"));
 }
 
@@ -620,7 +620,7 @@ child_list_t<Value> NumericStats::ToStruct(const BaseStatistics& stats) {
     result.emplace_back("min", NumericStats::MinOrNull(stats));
     result.emplace_back("max", NumericStats::MaxOrNull(stats));
   }
-  if (const auto sum = stats.Total()) {
+  if (const auto sum = stats.Sum()) {
     const auto& type = stats.GetType();
     result.emplace_back("sum", type.id() == LogicalTypeId::DECIMAL
                                  ? Value::DECIMAL(*sum, DecimalType::MaxWidth(),

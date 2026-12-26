@@ -62,7 +62,7 @@ BaseStatistics StringStats::CreateEmpty(LogicalType type) {
   string_data.has_unicode = false;
   string_data.min_type = StringStatsType::EMPTY_STATS;
   string_data.max_type = StringStatsType::EMPTY_STATS;
-  result.SetTotal(0);
+  result.SetSum(0);
   return result;
 }
 
@@ -394,10 +394,10 @@ void StringStats::Serialize(const BaseStatistics& stats,
   }
   // write the stats as a single packed field
   serializer.WriteProperty(206, "packed_field", field.GetData());
-  const auto total = stats.Total();
+  const auto sum = stats.Sum();
   serializer.WritePropertyWithDefault(
     207, "total_string_length",
-    total ? Hugeint::Cast<idx_t>(*total) : optional_idx());
+    sum ? Hugeint::Cast<idx_t>(*sum) : optional_idx());
 }
 
 void StringStats::Deserialize(Deserializer& deserializer,
@@ -440,7 +440,7 @@ void StringStats::Deserialize(Deserializer& deserializer,
   auto total_string_length = deserializer.ReadPropertyWithDefault<optional_idx>(
     207, "total_string_length");
   if (total_string_length.IsValid()) {
-    base.SetTotal(Hugeint::Convert(total_string_length.GetIndex()));
+    base.SetSum(Hugeint::Convert(total_string_length.GetIndex()));
   }
 }
 
@@ -460,7 +460,7 @@ void StringStats::FromConstant(BaseStatistics& stats, string_t value) {
   }
 
   // constants don't have a "total string length"
-  stats.has_total = false;
+  stats.has_sum = false;
 }
 
 struct StringData {
@@ -640,7 +640,7 @@ void StringStats::Merge(BaseStatistics& stats,
   other_data.has_min_string_length = true;
   other_data.min_string_length = stats_writer.min_string_length;
   Merge(stats, other_data);
-  stats.AddTotal(Hugeint::Convert(stats_writer.total_string_length));
+  stats.AddSum(Hugeint::Convert(stats_writer.total_string_length));
 }
 
 FilterPropagateResult StringStats::CheckZonemap(
@@ -773,9 +773,9 @@ child_list_t<Value> StringStats::ToStruct(const BaseStatistics& stats) {
     result.emplace_back("max_string_length",
                         Value::UBIGINT(string_data.max_string_length));
   }
-  if (const auto total = stats.Total()) {
+  if (const auto sum = stats.Sum()) {
     result.emplace_back("total_string_length",
-                        Value::UBIGINT(Hugeint::Cast<uint64_t>(*total)));
+                        Value::UBIGINT(Hugeint::Cast<uint64_t>(*sum)));
   }
   return result;
 }
@@ -848,8 +848,8 @@ void StringStats::Verify(const BaseStatistics& stats, const Vector& vector,
     // LCOV_EXCL_STOP
   }
   // this is not exhaustive but it's better than nothing
-  if (const auto total = stats.Total();
-      total && Hugeint::Convert(str_len_in_vector) > *total) {
+  if (const auto sum = stats.Sum();
+      sum && Hugeint::Convert(str_len_in_vector) > *sum) {
     throw InternalException(
       "Statistics mismatch: string length in vector exceeds total string "
       "length reported in stats",

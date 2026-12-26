@@ -3853,7 +3853,7 @@ TEST_F(ColCodecsTest, DictionarySegmentsCountEveryRowInTotalStringLength) {
     ASSERT_NE(col, nullptr);
     uint64_t total = 0;
     for (const auto& block : col->DataBlocks()) {
-      const auto length = block.statistics.Total();
+      const auto length = block.statistics.Sum();
       ASSERT_TRUE(length);
       total += duckdb::Hugeint::Cast<uint64_t>(*length);
     }

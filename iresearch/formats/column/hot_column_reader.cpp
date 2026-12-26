@@ -92,8 +92,8 @@ void CollectNumeric(duckdb::BaseStatistics& stats, const ChunkView& chunk) {
       }
       writer.Merge(stats);
       stats.SetNullCount(chunk.count - valid);
-      if (duckdb::BaseStatistics::TotalOf(stats.GetType()) ==
-          duckdb::StatsTotal::VALUES) {
+      if (duckdb::BaseStatistics::SumKindOf(stats.GetType()) ==
+          duckdb::SumKind::VALUES) {
         duckdb::NumericStats::SetSum(stats, measured.sum, chunk.count);
       }
       return;

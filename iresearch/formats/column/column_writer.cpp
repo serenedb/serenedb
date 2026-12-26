@@ -303,9 +303,7 @@ bool ColumnWriter::Compress(const duckdb::LogicalType& type,
                                              : 0);
       written = end;
     }
-    SDB_IF_FAILURE("irs::ColumnWriterOmitsTotals") {
-      stats.ResetAdditiveStatistics();
-    }
+    SDB_IF_FAILURE("irs::ColumnWriterOmitsTotals") { stats.ResetSums(); }
     CaptureBlock(codec, std::move(stats), block_rows, bytes,
                  shared_bytes.empty() ? SharedBlock{} : staged, ctx.Blocks(),
                  sink);
@@ -319,7 +317,7 @@ bool ColumnWriter::Compress(const duckdb::LogicalType& type,
     .disabled = _disabled,
     .rows = rows,
     .sums = top_level &&
-            duckdb::BaseStatistics::TotalOf(type) == duckdb::StatsTotal::VALUES,
+            duckdb::BaseStatistics::SumKindOf(type) == duckdb::SumKind::VALUES,
   };
   codecs::Compress(Enabled(method, type) ? method : COMPRESSION_AUTO, data);
   return flushed && !needs_validity;

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "replication/repl_source.h"
+#include "replication/repl_source.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -56,9 +56,9 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <utility>
 
-#include "catalog/kind.h"
-#include "pg/connection_context.h"
-#include "replication/repl_stream.h"
+#include "catalog/kind.hpp"
+#include "pg/connection_context.hpp"
+#include "replication/repl_stream.hpp"
 
 namespace sdb::replication {
 namespace {

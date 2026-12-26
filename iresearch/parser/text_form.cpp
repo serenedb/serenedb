@@ -27,10 +27,10 @@
 #include <string_view>
 #include <utility>
 
-#include "catalog/builtin.h"
-#include "catalog/builtin_text.h"
-#include "catalog/kind.h"
-#include "catalog/search_path.h"
+#include "catalog/builtin.hpp"
+#include "catalog/builtin_text.hpp"
+#include "catalog/kind.hpp"
+#include "catalog/search_path.hpp"
 #include "iresearch/parser/expression/window_expression.hpp"
 #include "iresearch/parser/keyword_reference.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"

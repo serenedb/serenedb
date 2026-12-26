@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "replication/settings.h"
+#include "replication/settings.hpp"
 
 #include <algorithm>
 #include <iresearch/main/settings.hpp>

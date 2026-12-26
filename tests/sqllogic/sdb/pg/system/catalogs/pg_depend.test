@@ -513,11 +513,12 @@ query
 SELECT d.refobjid::regclass::text AS ref, d.refobjsubid, d.deptype
 FROM pg_depend d JOIN pg_trigger t ON t.oid = d.objid
 WHERE d.classid = 'pg_trigger'::regclass AND t.tgname = 'roshan_dep_trig'
-ORDER BY 2, 3;
+ORDER BY 1, 2, 3;
 ----
 ref	refobjsubid	deptype
 roshan_dep_lair	0	a
 roshan_dep_lair	2	n
+roshan_dep_trig_log	1	n
 
 
 query
@@ -525,7 +526,26 @@ SELECT count(*) AS n FROM pg_depend
 WHERE classid = 'pg_trigger'::regclass AND objid = (SELECT oid FROM pg_trigger WHERE tgname = 'roshan_dep_trig');
 ----
 n
-2
+3
+
+
+statement ok
+CREATE TABLE roshan_dep_rows (r roshan_dep_lair, l roshan_dep_lair[]);
+
+
+query
+SELECT objsubid, refobjid::regtype::text AS type, deptype
+FROM pg_depend
+WHERE classid = 'pg_class'::regclass AND objid = 'roshan_dep_rows'::regclass AND refclassid = 'pg_type'::regclass
+ORDER BY 1;
+----
+objsubid	type	deptype
+1	roshan_dep_lair	n
+2	roshan_dep_lair[]	n
+
+
+statement ok
+DROP TABLE roshan_dep_rows;
 
 
 statement ok

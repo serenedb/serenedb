@@ -1,6 +1,9 @@
+#include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/operator_expression.hpp"
+#include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/column_qualifier.hpp"
 #include "iresearch/planner/expression/bound_case_expression.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
@@ -8,14 +11,32 @@
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/expression/bound_parameter_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
-#include "iresearch/function/function_binder.hpp"
+
+#include "catalog/builtin.h"
+#include "catalog/kind.h"
 
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
+
+namespace {
+
+bool ReadsAsLambda(const OperatorExpression &op) {
+	if (op.GetExpressionType() != ExpressionType::ARROW) {
+		return false;
+	}
+	identifier_set_t names;
+	ParsedExpressionIterator::VisitExpression<ColumnRefExpression>(
+	    *op.GetChildren()[0], [&](const ColumnRefExpression &name) { names.insert(name.GetColumnName()); });
+	bool used = false;
+	ParsedExpressionIterator::VisitExpression<ColumnRefExpression>(
+	    *op.GetChildren()[1],
+	    [&](const ColumnRefExpression &name) { used |= names.contains(name.ColumnNames().front()); });
+	return used;
+}
+
+} // namespace
 
 LogicalType ExpressionBinder::ResolveNotType(OperatorExpression &op, std::vector<std::unique_ptr<Expression>> &children) {
 	// NOT expression, cast child to BOOLEAN
@@ -95,43 +116,15 @@ BindResult ExpressionBinder::BindGroupingFunction(OperatorExpression &op, idx_t 
 	return BindResult("GROUPING function is not supported here");
 }
 
-//! Bind an operator that is really a call to a scalar function, over children this binder has
-//! already bound. The name is resolved exactly as a written function call would be, so that the
-//! search path and the binder's catalog-lookup callback still apply.
-//! This repeats the tail of BindFunction (catalog lookup, BindScalarFunction, the rebind flag) because
-//! that one starts from parsed arguments and would bind these children a second time - keep the two in
-//! step. Unlike BindFunction it accepts only a scalar function: a macro shadowing the operator's
-//! backing name (say, a user macro called struct_extract) cannot be handed already-bound children, so
-//! it is reported rather than invoked.
-BindResult ExpressionBinder::BindOperatorAsFunction(OperatorExpression &op, const Identifier &function_name,
+BindResult ExpressionBinder::BindOperatorAsFunction(OperatorExpression &op, std::string_view builtin,
                                                     std::vector<std::unique_ptr<Expression>> children) {
-	if (binder.GetBindingMode() == BindingMode::EXTRACT_NAMES ||
-	    binder.GetBindingMode() == BindingMode::EXTRACT_QUALIFIED_NAMES) {
-		return BindResult(std::make_unique<BoundConstantExpression>(Value(LogicalType::SQLNULL)));
+	std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments;
+	arguments.reserve(children.size());
+	for (auto &child : children) {
+		arguments.emplace_back(Identifier(), std::move(child));
 	}
-	auto &func = *GetCatalogEntry(AclMode::NoRights,
-	                              EntryLookupInfo(CatalogType::SCALAR_FUNCTION_ENTRY, QualifiedName(function_name),
-	                                              QueryErrorContext(op.GetQueryLocation())),
-	                              OnEntryNotFound::THROW_EXCEPTION);
-	if (func.type != CatalogType::SCALAR_FUNCTION_ENTRY) {
-		throw BinderException(op, "%s is not a scalar function", function_name.GetIdentifierName());
-	}
-
-	ErrorData error;
-	FunctionBinder function_binder(binder);
-	auto result = function_binder.BindScalarFunction(func.Cast<ScalarFunctionCatalogEntry>(), std::move(children),
-	                                                 error, false, &binder);
-	if (!result) {
-		error.AddQueryLocation(op);
-		error.Throw();
-	}
-	if (result->GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
-		auto &bound_function = result->Cast<BoundFunctionExpression>();
-		if (bound_function.Function().GetStability() == FunctionStability::CONSISTENT_WITHIN_QUERY) {
-			binder.SetAlwaysRequireRebind();
-		}
-	}
-	return BindResult(std::move(result));
+	const auto *function = sdb::catalog::Builtins::Get().Find(sdb::catalog::Kind::ScalarFunction, builtin);
+	return BindCall(*function, std::move(arguments), false, op.GetQueryLocation());
 }
 
 //! GROUPING cannot go through DispatchToScope: it is not bound by the scope's BindExpression but by its
@@ -186,25 +179,25 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression &op, idx_t depth)
 		children.push_back(BindChild(op.GetChildrenMutable()[0], depth, error));
 		inside_try = false;
 	} else {
-		idx_t first = 0;
-		if (operator_type == ExpressionType::STRUCT_EXTRACT &&
-		    op.GetChildrenMutable()[0]->GetExpressionClass() == ExpressionClass::FUNCTION) {
-			whole_row_call = true;
-			children.push_back(BindChild(op.GetChildrenMutable()[0], depth, error));
-			whole_row_call = false;
-			first = 1;
-		}
-		for (idx_t i = first; i < op.GetChildrenMutable().size(); i++) {
+		for (idx_t i = 0; i < op.GetChildrenMutable().size(); i++) {
+			if (operator_type == ExpressionType::STRUCT_EXTRACT && i == 1 && children[0]) {
+				SpellField(binder, children[0]->GetReturnType(), *op.GetChildrenMutable()[1]);
+			}
 			children.push_back(BindChild(op.GetChildrenMutable()[i], depth, error));
 		}
 	}
 
 	if (error.HasError()) {
+		if (ReadsAsLambda(op)) {
+			auto extra_info = error.ExtraInfo();
+			extra_info["hint"] = LAMBDA_SYNTAX_HINT;
+			return BindResult(BinderException(extra_info, error.RawMessage()));
+		}
 		return BindResult(std::move(error));
 	}
 
 	// some operators are really scalar functions over the same children
-	std::string function_name;
+	std::string_view function_name;
 	switch (op.GetExpressionType()) {
 	case ExpressionType::OPERATOR_UNPACK:
 		return BindResult("UNPACK not allowed here, should have been resolved earlier");
@@ -250,10 +243,7 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression &op, idx_t depth)
 		}
 		auto &name_exp = *children[1];
 		const auto &extract_expr_type = extract_exp.GetReturnType();
-		if (extract_expr_type.id() != LogicalTypeId::STRUCT && extract_expr_type.id() != LogicalTypeId::UNION &&
-		    extract_expr_type.id() != LogicalTypeId::MAP && extract_expr_type.id() != LogicalTypeId::SQLNULL &&
-		    !extract_expr_type.IsJSONType() && extract_expr_type.id() != LogicalTypeId::VARIANT &&
-		    extract_expr_type.id() != LogicalTypeId::GEOMETRY) {
+		if (!HasFields(extract_expr_type)) {
 			return BindResult(absl::StrCat("Cannot extract field ", name_exp.ToString(), " from expression \"",
 			                               extract_exp.ToString(),
 			                               "\" because it is not a struct, union, map, json or geometry"));
@@ -262,23 +252,12 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression &op, idx_t depth)
 			function_name = "union_extract";
 		} else if (extract_expr_type.id() == LogicalTypeId::MAP) {
 			function_name = "map_extract_value";
-		} else if (extract_expr_type.id() == LogicalTypeId::VARIANT) {
-			function_name = "variant_extract";
-			auto &i_exp = *children[1];
-			if (i_exp.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-				auto &const_exp = i_exp.Cast<BoundConstantExpression>();
-				if (!const_exp.GetValue().IsNull()) {
-					const_exp.SetValue(const_exp.GetValue().ToString());
-					const_exp.SetReturnType(LogicalType::VARCHAR);
-				}
-			}
-		} else if (extract_expr_type.IsJSONType()) {
-			function_name = "json_extract";
-			// Make sure we only extract fields, not array elements, by adding $. syntax
+		} else if (extract_expr_type.id() == LogicalTypeId::VARIANT || extract_expr_type.IsJSONType()) {
+			function_name = extract_expr_type.IsJSONType() ? "json_extract" : "variant_extract";
 			if (name_exp.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
 				auto &const_exp = name_exp.Cast<BoundConstantExpression>();
 				if (!const_exp.GetValue().IsNull()) {
-					const_exp.SetValue(absl::StrCat("$.\"", const_exp.GetValue().ToString(), "\""));
+					const_exp.SetValue(const_exp.GetValue().ToString());
 					const_exp.SetReturnType(LogicalType::VARCHAR);
 				}
 			}
@@ -309,7 +288,7 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression &op, idx_t depth)
 		break;
 	}
 	if (!function_name.empty()) {
-		return BindOperatorAsFunction(op, Identifier(function_name), std::move(children));
+		return BindOperatorAsFunction(op, function_name, std::move(children));
 	}
 	if ((operator_type == ExpressionType::COMPARE_IN || operator_type == ExpressionType::COMPARE_NOT_IN) &&
 	    children.size() == 1) {

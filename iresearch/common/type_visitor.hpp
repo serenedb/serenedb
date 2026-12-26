@@ -1,134 +1,134 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/common/type_visitor.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/common/types.hpp"
-
 #include <optional>
+#include <span>
+#include <string_view>
+#include <utility>
+
+#include "iresearch/common/types.hpp"
 
 namespace duckdb {
 
 struct TypeVisitor {
-	template <class F>
-	static bool Contains(const LogicalType &type, F &&predicate);
+  template<typename F>
+  static bool AnyChild(const LogicalType& type, F&& found) {
+    if (!type.HasParameters()) {
+      return false;
+    }
+    switch (type.id()) {
+      using enum LogicalTypeId;
+      case STRUCT:
+      case TUPLE:
+      case UNION: {
+        const std::span fields{StructType::GetChildTypes(type)};
+        for (const auto& [name, child] :
+             fields.subspan(type.id() == UNION ? 1 : 0)) {
+          if (found(std::string_view{name}, child)) {
+            return true;
+          }
+        }
+        return false;
+      }
+      case LIST:
+        return found(std::string_view{}, ListType::GetChildType(type));
+      case ARRAY:
+        return found(std::string_view{}, ArrayType::GetChildType(type));
+      case MAP:
+        return found(std::string_view{}, MapType::KeyType(type)) ||
+               found(std::string_view{}, MapType::ValueType(type));
+      default:
+        return false;
+    }
+  }
 
-	static bool Contains(const LogicalType &type, LogicalTypeId type_id);
+  template<typename F>
+  static bool Contains(const LogicalType& type, F&& predicate) {
+    return predicate(type) ||
+           AnyChild(type, [&](std::string_view, const LogicalType& child) {
+             return Contains(child, predicate);
+           });
+  }
 
-	template <class F>
-	static LogicalType VisitReplace(const LogicalType &type, F &&func);
+  static bool Contains(const LogicalType& type, LogicalTypeId type_id) {
+    return Contains(
+      type, [&](const LogicalType& child) { return child.id() == type_id; });
+  }
 
-	template <class F>
-	static LogicalType Replace(const LogicalType &type, F &&func);
+  template<typename F>
+  static LogicalType ReplaceChildren(const LogicalType& type, F&& replace) {
+    if (!type.HasParameters()) {
+      return type;
+    }
+    const auto replaced = [&](child_list_t<LogicalType> children) {
+      for (auto& child : children) {
+        child.second = replace(child.second);
+      }
+      return children;
+    };
+    switch (type.id()) {
+      using enum LogicalTypeId;
+      case STRUCT:
+        return LogicalType::STRUCT(replaced(StructType::GetChildTypes(type)));
+      case TUPLE:
+        return LogicalType::TUPLE(replaced(StructType::GetChildTypes(type)));
+      case UNION:
+        return LogicalType::UNION(replaced(UnionType::CopyMemberTypes(type)));
+      case LIST:
+        return LogicalType::LIST(replace(ListType::GetChildType(type)));
+      case ARRAY:
+        return LogicalType::ARRAY(replace(ArrayType::GetChildType(type)),
+                                  ArrayType::GetSize(type));
+      case MAP:
+        return LogicalType::MAP(replace(MapType::KeyType(type)),
+                                replace(MapType::ValueType(type)));
+      default:
+        return type;
+    }
+  }
 
-private:
-	template <class F>
-	static LogicalType ReplaceChildren(const LogicalType &type, F &&func);
+  template<typename F>
+  static LogicalType VisitReplace(const LogicalType& type, F&& func) {
+    if (type.IsNamed()) {
+      return func(type);
+    }
+    return func(ReplaceChildren(type, [&](const LogicalType& child) {
+      return VisitReplace(child, func);
+    }));
+  }
+
+  template<typename F>
+  static LogicalType Replace(const LogicalType& type, F&& replacement) {
+    if (std::optional<LogicalType> replaced = replacement(type)) {
+      return *std::move(replaced);
+    }
+    bool changed = false;
+    auto result = ReplaceChildren(type, [&](const LogicalType& child) {
+      auto replaced = Replace(child, replacement);
+      changed = changed || replaced != child;
+      return replaced;
+    });
+    return changed ? result : type;
+  }
 };
 
-template <class F>
-inline LogicalType TypeVisitor::ReplaceChildren(const LogicalType &type, F &&func) {
-	if (!type.HasParameters()) {
-		return type;
-	}
-	const auto replace = [&](child_list_t<LogicalType> children) {
-		for (auto &child : children) {
-			child.second = func(child.second);
-		}
-		return children;
-	};
-	switch (type.id()) {
-	case LogicalTypeId::STRUCT:
-		return LogicalType::STRUCT(replace(StructType::GetChildTypes(type)));
-	case LogicalTypeId::TUPLE:
-		return LogicalType::TUPLE(replace(StructType::GetChildTypes(type)));
-	case LogicalTypeId::UNION:
-		return LogicalType::UNION(replace(UnionType::CopyMemberTypes(type)));
-	case LogicalTypeId::LIST:
-		return LogicalType::LIST(func(ListType::GetChildType(type)));
-	case LogicalTypeId::ARRAY:
-		return LogicalType::ARRAY(func(ArrayType::GetChildType(type)), ArrayType::GetSize(type));
-	case LogicalTypeId::MAP:
-		return LogicalType::MAP(func(MapType::KeyType(type)), func(MapType::ValueType(type)));
-	default:
-		return type;
-	}
-}
-
-template <class F>
-inline LogicalType TypeVisitor::VisitReplace(const LogicalType &type, F &&func) {
-	return func(ReplaceChildren(type, [&](const LogicalType &child) { return VisitReplace(child, func); }));
-}
-
-template <class F>
-inline LogicalType TypeVisitor::Replace(const LogicalType &type, F &&func) {
-	if (std::optional<LogicalType> replacement = func(type)) {
-		return std::move(*replacement);
-	}
-	bool changed = false;
-	auto result = ReplaceChildren(type, [&](const LogicalType &child) {
-		auto replaced = Replace(child, func);
-		changed = changed || replaced != child;
-		return replaced;
-	});
-	return changed ? result : type;
-}
-
-template <class F>
-inline bool TypeVisitor::Contains(const LogicalType &type, F &&predicate) {
-	if (predicate(type)) {
-		return true;
-	}
-	switch (type.id()) {
-	case LogicalTypeId::STRUCT:
-	case LogicalTypeId::TUPLE: {
-		if (!type.HasParameters()) {
-			return false;
-		}
-		for (const auto &child : StructType::GetChildTypes(type)) {
-			if (Contains(child.second, predicate)) {
-				return true;
-			}
-		}
-		return false;
-	}
-	case LogicalTypeId::UNION:
-		if (!type.HasParameters()) {
-			return false;
-		}
-		for (idx_t i = 0; i < UnionType::GetMemberCount(type); i++) {
-			if (Contains(UnionType::GetMemberType(type, i), predicate)) {
-				return true;
-			}
-		}
-		return false;
-	case LogicalTypeId::LIST:
-		if (!type.HasParameters()) {
-			return false;
-		}
-		return Contains(ListType::GetChildType(type), predicate);
-	case LogicalTypeId::ARRAY:
-		if (!type.HasParameters()) {
-			return false;
-		}
-		return Contains(ArrayType::GetChildType(type), predicate);
-	case LogicalTypeId::MAP:
-		if (!type.HasParameters()) {
-			return false;
-		}
-		return Contains(MapType::KeyType(type), predicate) || Contains(MapType::ValueType(type), predicate);
-	default:
-		return false;
-	}
-}
-
-inline bool TypeVisitor::Contains(const LogicalType &type, LogicalTypeId type_id) {
-	return Contains(type, [&](const LogicalType &ty) { return ty.id() == type_id; });
-}
-
-} // namespace duckdb
+}  // namespace duckdb

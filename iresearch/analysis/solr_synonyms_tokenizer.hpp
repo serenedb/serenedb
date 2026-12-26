@@ -68,13 +68,7 @@ class SolrSynonymsTokenizer final
   // Members are listed in lifetime order: text must outlive lines,
   // lines must outlive the synonyms map.
   struct State : duckdb::ObjectCacheEntry {
-    static constexpr std::string_view ObjectType() {
-      return "solr_synonyms_state";
-    }
-
-    std::string GetObjectType() final { return std::string{ObjectType()}; }
-
-    duckdb::optional_idx GetEstimatedCacheMemory() const final {
+    duckdb::idx_t GetEstimatedCacheMemory() const final {
       return text.size() + lines.capacity() * sizeof(SynonymsLine) +
              synonyms.MemoryBytes();
     }

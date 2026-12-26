@@ -1,42 +1,52 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/parser/parsed_data/create_job_info.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/catalog/job_schedule.hpp"
+#include <memory>
+#include <string>
+
+#include "iresearch/common/enums/job_schedule_kind.hpp"
 #include "iresearch/parser/parsed_data/create_info.hpp"
-#include "iresearch/parser/parsed_data/job_schedule_info.hpp"
-#include "iresearch/parser/sql_statement.hpp"
+#include "iresearch/parser/parsed_expression.hpp"
 
 namespace duckdb {
 
-struct CreateJobInfo : public CreateInfo {
-	CreateJobInfo() : CreateInfo(CatalogType::JOB_ENTRY) {
-	}
+struct ParsedSchedule {
+  std::string ToString() const;
 
-	static bool IsScript(const std::vector<std::unique_ptr<SQLStatement>> &body);
-	static std::string BodyToString(const std::vector<std::unique_ptr<SQLStatement>> &body);
-	static std::vector<std::unique_ptr<SQLStatement>> CopyBody(const std::vector<std::unique_ptr<SQLStatement>> &body);
-	void SetBody(std::string_view sql);
-
-	JobSchedule schedule;
-	bool suspended = false;
-	std::vector<std::unique_ptr<SQLStatement>> body;
-	std::unique_ptr<JobScheduleInfo> parsed_schedule;
-
-public:
-	DUCKDB_API void Serialize(Serializer &serializer) const override;
-	DUCKDB_API static std::unique_ptr<CreateInfo> Deserialize(Deserializer &deserializer);
-
-	std::unique_ptr<CreateInfo> Copy() const override;
-	std::string ToString() const override;
-
-	static std::string ScheduleToString(const JobSchedule &schedule, const std::unique_ptr<JobScheduleInfo> &parsed_schedule);
+  std::shared_ptr<const ParsedExpression> interval;
+  std::shared_ptr<const ParsedExpression> offset;
+  std::shared_ptr<const ParsedExpression> randomize;
+  JobScheduleKind kind = JobScheduleKind::EVERY;
+  bool concurrent = false;
 };
 
-} // namespace duckdb
+struct CreateJobInfo final
+  : CreateInfoOf<CreateJobInfo, sdb::catalog::Kind::Job> {
+  std::string ToString() const final;
+
+  ParsedSchedule schedule;
+  std::string script;
+  bool suspended = false;
+  bool quoted = false;
+};
+
+}  // namespace duckdb

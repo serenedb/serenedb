@@ -1,6 +1,6 @@
 #include "iresearch/parser/result_modifier.hpp"
-#include "iresearch/parser/expression_util.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -42,11 +42,7 @@ bool DistinctModifier::Equals(const ResultModifier &other_p) const {
 	if (!ResultModifier::Equals(other_p)) {
 		return false;
 	}
-	auto &other = other_p.Cast<DistinctModifier>();
-	if (!ExpressionUtil::ListEquals(distinct_on_targets, other.distinct_on_targets)) {
-		return false;
-	}
-	return true;
+	return ParsedExpression::ListEquals(distinct_on_targets, other_p.Cast<DistinctModifier>().distinct_on_targets);
 }
 
 std::unique_ptr<ResultModifier> DistinctModifier::Copy() const {
@@ -61,19 +57,7 @@ bool OrderModifier::Equals(const ResultModifier &other_p) const {
 	if (!ResultModifier::Equals(other_p)) {
 		return false;
 	}
-	auto &other = other_p.Cast<OrderModifier>();
-	if (orders.size() != other.orders.size()) {
-		return false;
-	}
-	for (idx_t i = 0; i < orders.size(); i++) {
-		if (orders[i].type != other.orders[i].type) {
-			return false;
-		}
-		if (!BaseExpression::Equals(*orders[i].expression, *other.orders[i].expression)) {
-			return false;
-		}
-	}
-	return true;
+	return OrderByNode::ListEquals(orders, other_p.Cast<OrderModifier>().orders);
 }
 
 bool OrderModifier::Equals(const std::unique_ptr<OrderModifier> &left, const std::unique_ptr<OrderModifier> &right) {
@@ -92,6 +76,12 @@ std::unique_ptr<ResultModifier> OrderModifier::Copy() const {
 		copy->orders.emplace_back(order.type, order.null_order, order.expression->Copy());
 	}
 	return std::move(copy);
+}
+
+bool OrderByNode::ListEquals(const std::vector<OrderByNode> &left, const std::vector<OrderByNode> &right) {
+	return absl::c_equal(left, right, [](const OrderByNode &a, const OrderByNode &b) {
+		return a.type == b.type && a.null_order == b.null_order && a.expression->Equals(*b.expression);
+	});
 }
 
 std::string OrderByNode::ToString() const {

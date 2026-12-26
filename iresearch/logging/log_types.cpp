@@ -1,331 +1,253 @@
-#include "iresearch/logging/log_type.hpp"
-
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/file_opener.hpp"
-#include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/logging/file_system_logger.hpp"
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <utility>
+
+#include "iresearch/common/file_system.hpp"
+#include "iresearch/common/json_document.hpp"
+#include "iresearch/common/types/value.hpp"
+#include "iresearch/execution/physical_operator.hpp"
+#include "iresearch/logging/log_type.hpp"
+
 namespace duckdb {
+namespace {
 
-constexpr LogLevel DefaultLogType::LEVEL;
-constexpr LogLevel FileSystemLogType::LEVEL;
-constexpr LogLevel QueryLogType::LEVEL;
-constexpr LogLevel HTTPLogType::LEVEL;
-constexpr LogLevel PhysicalOperatorLogType::LEVEL;
-constexpr LogLevel MetricsLogType::LEVEL;
-constexpr LogLevel AdaptiveFilterLogType::LEVEL;
-constexpr LogLevel ParquetPrefetchLogType::LEVEL;
-constexpr LogLevel AsyncTaskScheduleLogType::LEVEL;
-constexpr LogLevel ProgressVerificationLogType::LEVEL;
-
-//===--------------------------------------------------------------------===//
-// QueryLogType
-//===--------------------------------------------------------------------===//
-std::string QueryLogType::ConstructLogMessage(std::string_view str) {
-	return std::string(str);
+LogicalType TextMap() {
+  return LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR);
 }
 
-//===--------------------------------------------------------------------===//
-// FileSystemLogType
-//===--------------------------------------------------------------------===//
-FileSystemLogType::FileSystemLogType() : LogType(NAME, LEVEL, GetLogType()) {
+Value MapOf(const auto& pairs) {
+  std::vector<Value> keys;
+  std::vector<Value> values;
+  for (const auto& [key, value] : pairs) {
+    keys.emplace_back(std::string_view{key});
+    values.emplace_back(std::string_view{value});
+  }
+  return Value::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR, std::move(keys),
+                    std::move(values));
 }
 
-// FIXME: Manual JSON strings are not winning any style points
-std::string FileSystemLogType::ConstructLogMessage(const FileHandle &handle, std::string_view op, int64_t bytes, idx_t pos) {
-	return absl::StrCat("{\"fs\":\"", handle.file_system.GetName(), "\",\"path\":\"", handle.path, "\",\"op\":\"", op,
-	                    "\",\"bytes\":\"", bytes, "\",\"pos\":\"", pos, "\"}");
+Value ListOf(std::span<const std::string> names) {
+  return Value::LIST(LogicalType::VARCHAR,
+                     std::vector<Value>(names.begin(), names.end()));
 }
-std::string FileSystemLogType::ConstructLogMessage(const FileHandle &handle, std::string_view op) {
-	return absl::StrCat("{\"fs\":\"", handle.file_system.GetName(), "\",\"path\":\"", handle.path, "\",\"op\":\"", op,
-	                    "\"}");
+
+std::string MessageOf(child_list_t<Value> fields) {
+  return Value::STRUCT(std::move(fields)).ToString();
 }
+
+std::string OperatorMessage(
+  PhysicalOperatorType type, const auto& parameters, std::string_view source,
+  std::string_view event,
+  std::span<const std::pair<std::string_view, std::string_view>> info) {
+  return MessageOf({
+    {"operator_type", magic_enum::enum_name(type)},
+    {"parameters", MapOf(parameters)},
+    {"class", source},
+    {"event", event},
+    {"info", MapOf(info)},
+  });
+}
+
+std::string FileMessage(const FileHandle& handle, std::string_view op,
+                        std::string_view position) {
+  return absl::StrCat(
+    "{\"fs\":\"", handle.file_system.GetName(),
+    "\",\"path\":", JSONStringWriter::EscapedString(handle.path), ",\"op\":\"",
+    op, "\"", position, "}");
+}
+
+}  // namespace
 
 LogicalType FileSystemLogType::GetLogType() {
-	LogicalType result;
-	child_list_t<LogicalType> child_list = {
-	    {"fs", LogicalType::VARCHAR},   {"path", LogicalType::VARCHAR}, {"op", LogicalType::VARCHAR},
-	    {"bytes", LogicalType::BIGINT}, {"pos", LogicalType::BIGINT},
-	};
-	return LogicalType::STRUCT(child_list);
+  return LogicalType::STRUCT({
+    {"fs", LogicalType::VARCHAR},
+    {"path", LogicalType::VARCHAR},
+    {"op", LogicalType::VARCHAR},
+    {"bytes", LogicalType::BIGINT},
+    {"pos", LogicalType::BIGINT},
+  });
 }
 
-//===--------------------------------------------------------------------===//
-// HTTPLogType
-//===--------------------------------------------------------------------===//
-HTTPLogType::HTTPLogType() : LogType(NAME, LEVEL, GetLogType()) {
+std::string FileSystemLogType::ConstructLogMessage(const FileHandle& handle,
+                                                   std::string_view op) {
+  return FileMessage(handle, op, "");
+}
+
+std::string FileSystemLogType::ConstructLogMessage(const FileHandle& handle,
+                                                   std::string_view op,
+                                                   int64_t bytes,
+                                                   uint64_t pos) {
+  return FileMessage(
+    handle, op,
+    absl::StrCat(",\"bytes\":\"", bytes, "\",\"pos\":\"", pos, "\""));
 }
 
 LogicalType HTTPLogType::GetLogType() {
-	child_list_t<LogicalType> request_child_list = {
-	    {"type", LogicalType::VARCHAR},
-	    {"url", LogicalType::VARCHAR},
-	    {"start_time", LogicalType::TIMESTAMP_TZ},
-	    {"duration_ms", LogicalType::BIGINT},
-	    {"request_body_length", LogicalType::UBIGINT},
-	    {"headers", LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR)},
-	};
-	auto request_type = LogicalType::STRUCT(request_child_list);
-
-	child_list_t<LogicalType> response_child_list = {
-	    {"status", LogicalType::VARCHAR},
-	    {"reason", LogicalType::VARCHAR},
-	    {"headers", LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR)},
-	};
-	auto response_type = LogicalType::STRUCT(response_child_list);
-
-	LogicalType result_type;
-	child_list_t<LogicalType> child_list = {{"request", request_type}, {"response", response_type}};
-	return LogicalType::STRUCT(child_list);
-}
-
-//===--------------------------------------------------------------------===//
-// PhysicalOperatorLogType
-//===--------------------------------------------------------------------===//
-PhysicalOperatorLogType::PhysicalOperatorLogType() : LogType(NAME, LEVEL, GetLogType()) {
+  return LogicalType::STRUCT({
+    {"request", LogicalType::STRUCT({
+                  {"type", LogicalType::VARCHAR},
+                  {"url", LogicalType::VARCHAR},
+                  {"start_time", LogicalType::TIMESTAMP_TZ},
+                  {"duration_ms", LogicalType::BIGINT},
+                  {"request_body_length", LogicalType::UBIGINT},
+                  {"headers", TextMap()},
+                })},
+    {"response", LogicalType::STRUCT({
+                   {"status", LogicalType::VARCHAR},
+                   {"reason", LogicalType::VARCHAR},
+                   {"headers", TextMap()},
+                 })},
+  });
 }
 
 LogicalType PhysicalOperatorLogType::GetLogType() {
-	child_list_t<LogicalType> child_list = {
-	    {"operator_type", LogicalType::VARCHAR},
-	    {"parameters", LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR)},
-	    {"class", LogicalType::VARCHAR},
-	    {"event", LogicalType::VARCHAR},
-	    {"info", LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR)},
-	};
-	return LogicalType::STRUCT(child_list);
-}
-
-template <class ITERABLE>
-static Value StringPairIterableToMap(const ITERABLE &iterable) {
-	std::vector<Value> keys;
-	std::vector<Value> values;
-	for (const auto &kv : iterable) {
-		keys.emplace_back(kv.first);
-		values.emplace_back(kv.second);
-	}
-	return Value::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR, std::move(keys), std::move(values));
-}
-
-template <class PARAMETERS>
-static std::string ConstructPhysicalOperatorLogMessage(PhysicalOperatorType operator_type, const PARAMETERS &parameters,
-                                                  std::string_view class_p, std::string_view event,
-                                                  std::span<const std::pair<std::string_view, std::string_view>> info) {
-	child_list_t<Value> child_list = {
-	    {"operator_type", magic_enum::enum_name(operator_type)},
-	    {"parameters", StringPairIterableToMap(parameters)},
-	    {"class", class_p},
-	    {"event", event},
-	    {"info", StringPairIterableToMap(info)},
-	};
-
-	return Value::STRUCT(std::move(child_list)).ToString();
+  return LogicalType::STRUCT({
+    {"operator_type", LogicalType::VARCHAR},
+    {"parameters", TextMap()},
+    {"class", LogicalType::VARCHAR},
+    {"event", LogicalType::VARCHAR},
+    {"info", TextMap()},
+  });
 }
 
 std::string PhysicalOperatorLogType::ConstructLogMessage(
-    const PhysicalOperator &physical_operator, std::string_view class_p, std::string_view event,
-    std::span<const std::pair<std::string_view, std::string_view>> info) {
-	return ConstructPhysicalOperatorLogMessage(physical_operator.type, physical_operator.ParamsToString(), class_p,
-	                                           event, info);
+  const PhysicalOperator& op, std::string_view source, std::string_view event,
+  std::span<const std::pair<std::string_view, std::string_view>> info) {
+  return OperatorMessage(op.type, op.ParamsToString(), source, event, info);
 }
 
-std::string PhysicalOperatorLogType::ConstructLogMessage(PhysicalOperatorType operator_type,
-                                                    const std::vector<std::pair<std::string, std::string>> &parameters,
-                                                    std::string_view class_p, std::string_view event,
-                                                    std::span<const std::pair<std::string_view, std::string_view>> info) {
-	return ConstructPhysicalOperatorLogMessage(operator_type, parameters, class_p, event, info);
-}
-
-//===--------------------------------------------------------------------===//
-// MetricsLogType
-//===--------------------------------------------------------------------===//
-MetricsLogType::MetricsLogType() : LogType(NAME, LEVEL, GetLogType()) {
+std::string PhysicalOperatorLogType::ConstructLogMessage(
+  PhysicalOperatorType type,
+  std::span<const std::pair<std::string, std::string>> parameters,
+  std::string_view source, std::string_view event,
+  std::span<const std::pair<std::string_view, std::string_view>> info) {
+  return OperatorMessage(type, parameters, source, event, info);
 }
 
 LogicalType MetricsLogType::GetLogType() {
-	child_list_t<LogicalType> child_list = {
-	    {"metric", LogicalType::VARCHAR},
-	    {"value", LogicalType::VARCHAR},
-	};
-	return LogicalType::STRUCT(child_list);
+  return LogicalType::STRUCT({
+    {"metric", LogicalType::VARCHAR},
+    {"value", LogicalType::VARCHAR},
+  });
 }
 
-std::string MetricsLogType::ConstructLogMessage(std::string_view metric, const Value &value) {
-	child_list_t<Value> child_list = {
-	    {"metric", metric},
-	    {"value", value.ToString()},
-	};
-	return Value::STRUCT(std::move(child_list)).ToString();
-}
-
-//===--------------------------------------------------------------------===//
-// AdaptiveFilterLogType
-//===--------------------------------------------------------------------===//
-AdaptiveFilterLogType::AdaptiveFilterLogType() : LogType(NAME, LEVEL, GetLogType()) {
+std::string MetricsLogType::ConstructLogMessage(std::string_view metric,
+                                                const Value& value) {
+  return MessageOf({
+    {"metric", metric},
+    {"value", value.ToString()},
+  });
 }
 
 LogicalType AdaptiveFilterLogType::GetLogType() {
-	child_list_t<LogicalType> child_list = {
-	    {"event", LogicalType::VARCHAR},
-	    {"file_path", LogicalType::VARCHAR},
-	    {"permutation", LogicalType::VARCHAR},
-	    {"info", LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR)},
-	};
-	return LogicalType::STRUCT(child_list);
+  return LogicalType::STRUCT({
+    {"event", LogicalType::VARCHAR},
+    {"file_path", LogicalType::VARCHAR},
+    {"permutation", LogicalType::VARCHAR},
+    {"info", TextMap()},
+  });
 }
 
-std::string AdaptiveFilterLogType::ConstructLogMessage(const char *event, std::string_view file_path,
-                                                  const std::vector<idx_t> &permutation,
-                                                  const std::vector<std::pair<std::string, std::string>> &info) {
-	auto permutation_str = absl::StrCat("[", absl::StrJoin(permutation, ", "), "]");
-	child_list_t<Value> child_list = {
-	    {"event", Value(event)},
-	    {"file_path", Value(file_path)},
-	    {"permutation", Value(std::move(permutation_str))},
-	    {"info", StringPairIterableToMap(info)},
-	};
-	return Value::STRUCT(std::move(child_list)).ToString();
-}
-
-//===--------------------------------------------------------------------===//
-// ParquetPrefetchLogType
-//===--------------------------------------------------------------------===//
-ParquetPrefetchLogType::ParquetPrefetchLogType() : LogType(NAME, LEVEL, GetLogType()) {
+std::string AdaptiveFilterLogType::ConstructLogMessage(
+  std::string_view event, std::string_view file_path,
+  std::span<const idx_t> permutation,
+  std::span<const std::pair<std::string, std::string>> info) {
+  return MessageOf({
+    {"event", event},
+    {"file_path", file_path},
+    {"permutation", absl::StrCat("[", absl::StrJoin(permutation, ", "), "]")},
+    {"info", MapOf(info)},
+  });
 }
 
 LogicalType ParquetPrefetchLogType::GetLogType() {
-	child_list_t<LogicalType> child_list = {
-	    {"file_path", LogicalType::VARCHAR},
-	    {"row_group_id", LogicalType::BIGINT},
-	    {"fully_filtered", LogicalType::BOOLEAN},
-	    {"strategy", LogicalType::VARCHAR},
-	    {"prefetch_groups", LogicalType::LIST(LogicalType::LIST(LogicalType::VARCHAR))},
-	    {"minimal_filters", LogicalType::LIST(LogicalType::VARCHAR)},
-	    {"accepted_column_gap", LogicalType::UBIGINT},
-	};
-	return LogicalType::STRUCT(child_list);
+  return LogicalType::STRUCT({
+    {"file_path", LogicalType::VARCHAR},
+    {"row_group_id", LogicalType::BIGINT},
+    {"fully_filtered", LogicalType::BOOLEAN},
+    {"strategy", LogicalType::VARCHAR},
+    {"prefetch_groups",
+     LogicalType::LIST(LogicalType::LIST(LogicalType::VARCHAR))},
+    {"minimal_filters", LogicalType::LIST(LogicalType::VARCHAR)},
+    {"accepted_column_gap", LogicalType::UBIGINT},
+  });
 }
 
-std::string ParquetPrefetchLogType::ConstructLogMessage(std::string_view file_path, idx_t row_group_id, bool fully_filtered,
-                                                   const char *strategy, const std::vector<std::vector<std::string>> &prefetch_groups,
-                                                   const std::vector<std::string> &minimal_filters,
-                                                   uint64_t accepted_column_gap) {
-	std::vector<Value> outer;
-	outer.reserve(prefetch_groups.size());
-	for (auto &group : prefetch_groups) {
-		std::vector<Value> inner;
-		inner.reserve(group.size());
-		for (auto &name : group) {
-			inner.emplace_back(name);
-		}
-		outer.push_back(Value::LIST(LogicalType::VARCHAR, std::move(inner)));
-	}
-	std::vector<Value> minimal;
-	minimal.reserve(minimal_filters.size());
-	for (auto &name : minimal_filters) {
-		minimal.emplace_back(name);
-	}
-	child_list_t<Value> child_list = {
-	    {"file_path", Value(file_path)},
-	    {"row_group_id", Value::BIGINT(static_cast<int64_t>(row_group_id))},
-	    {"fully_filtered", Value::BOOLEAN(fully_filtered)},
-	    {"strategy", strategy ? Value(strategy) : Value(LogicalType::VARCHAR)},
-	    {"prefetch_groups", Value::LIST(LogicalType::LIST(LogicalType::VARCHAR), std::move(outer))},
-	    {"minimal_filters", Value::LIST(LogicalType::VARCHAR, std::move(minimal))},
-	    {"accepted_column_gap", Value::UBIGINT(accepted_column_gap)},
-	};
-	return Value::STRUCT(std::move(child_list)).ToString();
-}
-
-//===--------------------------------------------------------------------===//
-// AsyncTaskScheduleLogType
-//===--------------------------------------------------------------------===//
-AsyncTaskScheduleLogType::AsyncTaskScheduleLogType() : LogType(NAME, LEVEL, GetLogType()) {
+std::string ParquetPrefetchLogType::ConstructLogMessage(
+  std::string_view file_path, idx_t row_group_id, bool fully_filtered,
+  const char* strategy, std::span<const std::vector<std::string>> groups,
+  std::span<const std::string> minimal_filters, uint64_t accepted_column_gap) {
+  std::vector<Value> prefetched;
+  prefetched.reserve(groups.size());
+  for (const auto& group : groups) {
+    prefetched.push_back(ListOf(group));
+  }
+  return MessageOf({
+    {"file_path", file_path},
+    {"row_group_id", Value::BIGINT(static_cast<int64_t>(row_group_id))},
+    {"fully_filtered", Value::BOOLEAN(fully_filtered)},
+    {"strategy", strategy ? Value{strategy} : Value{LogicalType::VARCHAR}},
+    {"prefetch_groups", Value::LIST(LogicalType::LIST(LogicalType::VARCHAR),
+                                    std::move(prefetched))},
+    {"minimal_filters", ListOf(minimal_filters)},
+    {"accepted_column_gap", Value::UBIGINT(accepted_column_gap)},
+  });
 }
 
 LogicalType AsyncTaskScheduleLogType::GetLogType() {
-	child_list_t<LogicalType> child_list = {
-	    {"pool", LogicalType::VARCHAR},
-	    {"task_count", LogicalType::BIGINT},
-	};
-	return LogicalType::STRUCT(child_list);
+  return LogicalType::STRUCT({
+    {"pool", LogicalType::VARCHAR},
+    {"task_count", LogicalType::BIGINT},
+  });
 }
 
-std::string AsyncTaskScheduleLogType::ConstructLogMessage(std::string_view pool, idx_t task_count) {
-	child_list_t<Value> child_list = {
-	    {"pool", Value(pool)},
-	    {"task_count", Value::BIGINT(static_cast<int64_t>(task_count))},
-	};
-	return Value::STRUCT(std::move(child_list)).ToString();
-}
-
-//===--------------------------------------------------------------------===//
-// ProgressVerificationLogType
-//===--------------------------------------------------------------------===//
-ProgressVerificationLogType::ProgressVerificationLogType() : LogType(NAME, LEVEL, GetLogType()) {
+std::string AsyncTaskScheduleLogType::ConstructLogMessage(std::string_view pool,
+                                                          idx_t tasks) {
+  return MessageOf({
+    {"pool", pool},
+    {"task_count", Value::BIGINT(static_cast<int64_t>(tasks))},
+  });
 }
 
 LogicalType ProgressVerificationLogType::GetLogType() {
-	child_list_t<LogicalType> child_list = {
-	    {"invariant", LogicalType::VARCHAR},
-	    {"operator", LogicalType::VARCHAR},
-	    {"pipeline", LogicalType::VARCHAR},
-	    {"detail", LogicalType::VARCHAR},
-	};
-	return LogicalType::STRUCT(child_list);
+  return LogicalType::STRUCT({
+    {"invariant", LogicalType::VARCHAR},
+    {"operator", LogicalType::VARCHAR},
+    {"pipeline", LogicalType::VARCHAR},
+    {"detail", LogicalType::VARCHAR},
+  });
 }
 
-std::string ProgressVerificationLogType::ConstructLogMessage(std::string_view invariant, std::string_view operator_name,
-                                                        std::string_view pipeline, std::string_view detail) {
-	child_list_t<Value> child_list = {
-	    {"invariant", Value(invariant)},
-	    {"operator", Value(operator_name)},
-	    {"pipeline", Value(pipeline)},
-	    {"detail", Value(detail)},
-	};
-	return Value::STRUCT(std::move(child_list)).ToString();
+std::string ProgressVerificationLogType::ConstructLogMessage(
+  std::string_view invariant, std::string_view op, std::string_view pipeline,
+  std::string_view detail) {
+  return MessageOf({
+    {"invariant", invariant},
+    {"operator", op},
+    {"pipeline", pipeline},
+    {"detail", detail},
+  });
 }
 
-//===--------------------------------------------------------------------===//
-// ExternalResourceLogType
-//===--------------------------------------------------------------------===//
-ExternalResourceLogType::ExternalResourceLogType() : LogType(NAME, LEVEL, GetLogType()) {
-}
-
-LogicalType ExternalResourceLogType::GetLogType() {
-	child_list_t<LogicalType> child_list = {
-	    {"resource_type", LogicalType::VARCHAR},
-	    {"resource_name", LogicalType::VARCHAR},
-	    {"operation", LogicalType::VARCHAR},
-	    {"outcome", LogicalType::VARCHAR},
-	    {"error", LogicalType::VARCHAR},
-	    {"extra_info", LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR)},
-	};
-	return LogicalType::STRUCT(child_list);
-}
-
-std::string ExternalResourceLogType::ConstructLogMessage(std::string_view resource_type, std::string_view resource_name,
-                                                    std::string_view operation, std::string_view error,
-                                                    const Value &extra_info) {
-	auto nullable = [](std::string_view s) {
-		return s.empty() ? Value(LogicalType::VARCHAR) : Value(s);
-	};
-	child_list_t<Value> child_list = {
-	    {"resource_type", nullable(resource_type)},
-	    {"resource_name", nullable(resource_name)},
-	    {"operation", Value(operation)},
-	    {"outcome", Value(error.empty() ? "ok" : "error")},
-	    {"error", nullable(error)},
-	    {"extra_info", extra_info},
-	};
-	return Value::STRUCT(std::move(child_list)).ToString();
-}
-
-} // namespace duckdb
+}  // namespace duckdb

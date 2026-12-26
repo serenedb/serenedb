@@ -11,15 +11,15 @@ statement ok
 CREATE DATABASE m;
 
 statement ok
-CREATE TABLE m.tbl(i INTEGER);
+CREATE TABLE m.public.tbl(i INTEGER);
 
 # serened never checkpoints at a commit: it does in the background once the WAL reaches max_wal_size (docs/reference/sql/statements/checkpoint.md)
 statement ok
-INSERT INTO m.tbl SELECT range::INTEGER FROM range(10);
+INSERT INTO m.public.tbl SELECT range::INTEGER FROM range(10);
 
 # as above, so m stays valid
 statement ok
-SELECT COUNT(*) FROM m.tbl;
+SELECT COUNT(*) FROM m.public.tbl;
 
 statement ok
 DROP DATABASE m;
@@ -28,6 +28,6 @@ statement ok
 CREATE DATABASE m;
 
 statement error
-SELECT COUNT(*) FROM m.tbl;
+SELECT COUNT(*) FROM m.public.tbl;
 ----
-<REGEX>:.*Table with name tbl does not exist.*
+<REGEX>:.*relation "m.public.tbl" does not exist.*

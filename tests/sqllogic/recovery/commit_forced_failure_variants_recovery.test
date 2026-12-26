@@ -29,7 +29,7 @@ INSERT INTO cfv_drop_me VALUES (7);
 
 
 statement ok
-SET debug_force_commit_failure = true;
+SET sdb_faults = 'catalog_append_fails';
 
 
 connection victim
@@ -48,8 +48,10 @@ INSERT INTO cfv_base VALUES (3, 'three');
 
 
 connection victim
-statement error Forced commit failure
+statement error
 COMMIT;
+----
+db error: ERROR: catalog WAL: could not append the transaction
 
 
 connection victim
@@ -68,8 +70,10 @@ INSERT INTO cfv_base VALUES (4, 'four');
 
 
 connection victim
-statement error Forced commit failure
+statement error
 COMMIT;
+----
+db error: ERROR: catalog WAL: could not append the transaction
 
 
 connection victim
@@ -88,8 +92,15 @@ CREATE TABLE cfv_new (a INTEGER);
 
 
 connection victim
-statement error Forced commit failure
+statement ok
+INSERT INTO cfv_new VALUES (1);
+
+
+connection victim
+statement error
 COMMIT;
+----
+db error: ERROR: catalog WAL: could not append the transaction
 
 
 connection victim
@@ -108,36 +119,57 @@ INSERT INTO cfv_other.public.cfv_remote VALUES (5);
 
 
 connection victim
-statement error Forced commit failure
+statement error
 COMMIT;
+----
+db error: ERROR: catalog WAL: could not append the transaction
 
 
+# What belongs to the session is in no log, so its commits go on.
 connection victim
 statement ok
 CREATE TEMP TABLE cfv_scratch (a INTEGER);
 
 
 connection victim
-statement error Forced commit failure
+statement ok
 INSERT INTO cfv_scratch VALUES (1);
+
+
+# The rows of a temporary table are rolled back with the stored ones.
+connection victim
+statement ok
+BEGIN;
 
 
 connection victim
 statement ok
-CREATE ROLE cfv_lone_role;
+INSERT INTO cfv_scratch VALUES (2);
+
+
+connection victim
+statement ok
+INSERT INTO cfv_base VALUES (6, 'six');
+
+
+connection victim
+statement error
+COMMIT;
+----
+db error: ERROR: catalog WAL: could not append the transaction
 
 
 connection victim
 query
-SELECT (SELECT count(*) FROM pg_roles WHERE rolname = 'cfv_lone_role') AS ro, (SELECT count(*) FROM cfv_scratch) AS t;
+SELECT a FROM cfv_scratch;
 ----
-ro	t
-1	0
+a
+1
 
 
 connection default
 statement ok
-SET debug_force_commit_failure = false;
+SET sdb_faults = '-catalog_append_fails';
 
 
 connection victim

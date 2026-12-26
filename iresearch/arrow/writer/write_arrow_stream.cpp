@@ -2,13 +2,15 @@
 #include "iresearch/arrow/write_arrow_stream.hpp"
 
 #include "iresearch/common/arrow/arrow_appender.hpp"
-#include "iresearch/common/types/decimal.hpp"
 #include "iresearch/arrow/file_scanner/arrow_file_scan.hpp"
 
+#include "iresearch/common/name_lookup.hpp"
+#include "iresearch/common/types/decimal.hpp"
 #include "iresearch/formats/copy_options.hpp"
 #include "iresearch/function/copy_function.hpp"
 #include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/main/settings.hpp"
+#include "iresearch/pg/types/mapping.hpp"
 
 #include "iresearch/arrow/table_function/read_arrow.hpp"
 #include "iresearch/arrow/writer/arrow_stream_writer.hpp"
@@ -57,12 +59,12 @@ std::vector<ArrowFieldMetadata> ReadFieldMetadata(const Value &columns, const st
 	result.reserve(values.size());
 	for (idx_t i = 0; i < values.size(); i++) {
 		const auto &column = StructType::GetChildName(columns.type(), i).GetIdentifierName();
-		const auto column_index = FindCopyColumn(names, column);
-		if (!column_index.IsValid()) {
+		const auto found = FindListed(names, column);
+		if (!found) {
 			throw BinderException("Column \"%s\" in field_metadata is not among the written columns", column);
 		}
 		auto what = absl::StrCat("field_metadata entry for column \"", column, "\"");
-		result.push_back({column_index.GetIndex(), CopyOptionKeyValues(values[i], what, true)});
+		result.push_back({found.position, CopyOptionKeyValues(values[i], what, true)});
 	}
 	return result;
 }
@@ -299,10 +301,11 @@ void ArrowWriteFlushBatch(ClientContext &context, FunctionData &bind_data, Globa
 
 std::optional<LogicalType> ArrowWrittenType(ClientContext &context, const LogicalType &type,
                                             CopyToType copy_to_type) {
-	if (type.id() == LogicalTypeId::ENUM) {
+	if (irs::pg::IsWrittenAsText(type) || type.id() == LogicalTypeId::ENUM) {
 		return LogicalType(LogicalTypeId::VARCHAR);
 	}
-	if (Settings::Get<ArrowLosslessConversionSetting>(context)) {
+	const bool is_export = copy_to_type == CopyToType::EXPORT_DATABASE;
+	if (!is_export && Settings::Get<ArrowLosslessConversionSetting>(context)) {
 		return std::nullopt;
 	}
 	switch (type.id()) {
@@ -310,8 +313,7 @@ std::optional<LogicalType> ArrowWrittenType(ClientContext &context, const Logica
 	case LogicalTypeId::TIME_TZ:
 		return LogicalType(LogicalTypeId::VARCHAR);
 	case LogicalTypeId::UHUGEINT:
-		return copy_to_type == CopyToType::EXPORT_DATABASE ? LogicalType(LogicalTypeId::VARCHAR)
-		                                                   : LogicalType::DECIMAL(Decimal::MAX_WIDTH_INT128, 0);
+		return is_export ? LogicalType(LogicalTypeId::VARCHAR) : LogicalType::DECIMAL(Decimal::MAX_WIDTH_INT128, 0);
 	default:
 		return std::nullopt;
 	}

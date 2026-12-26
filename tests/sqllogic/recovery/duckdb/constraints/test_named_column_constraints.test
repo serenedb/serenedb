@@ -18,18 +18,19 @@ CREATE TABLE t(
     c INT CONSTRAINT c_pk PRIMARY KEY CONSTRAINT c_fk REFERENCES p(id)
 );
 
-# serened's foreign key names the table it references with its schema
+# serened lists the names that the constraints were given, the NOT NULL of a primary key together with the key and foreign keys last,
+# and its foreign key names the table it references with its schema
 query
 SELECT constraint_type, constraint_name, constraint_column_names, constraint_text
 FROM sdb_constraints() WHERE table_name = 't' ORDER BY constraint_index;
 ----
-CHECK	t_a_check	{a}	CHECK((a > 0))
-NOT NULL	t_a_not_null	{a}	NOT NULL
-CHECK	t_b_check	{b}	CHECK((b > 0))
-UNIQUE	t_b_key	{b}	UNIQUE(b)
-FOREIGN KEY	t_c_id_fkey	{c}	FOREIGN KEY (c) REFERENCES public.p(id)
-PRIMARY KEY	t_c_pkey	{c}	PRIMARY KEY(c)
+CHECK	a_pos	{a}	CHECK((a > 0))
+NOT NULL	a_nn	{a}	NOT NULL
+CHECK	b_pos	{b}	CHECK((b > 0))
+UNIQUE	b_key	{b}	UNIQUE(b)
 NOT NULL	t_c_not_null	{c}	NOT NULL
+PRIMARY KEY	c_pk	{c}	PRIMARY KEY(c)
+FOREIGN KEY	c_fk	{c}	FOREIGN KEY (c) REFERENCES public.p(id)
 
 query
 SELECT column_name, column_default, is_nullable FROM sdb_columns() WHERE table_name = 't' ORDER BY column_index;
@@ -46,13 +47,13 @@ SELECT * FROM t;
 ----
 1	5	1
 
-statement error CHECK constraint failed
+statement error violates check constraint
 INSERT INTO t VALUES (0, 6, 2);
 
-statement error NOT NULL constraint failed
+statement error violates not-null constraint
 INSERT INTO t VALUES (NULL, 6, 2);
 
-statement error CHECK constraint failed
+statement error violates check constraint
 INSERT INTO t VALUES (1, -1, 2);
 
 # serened words this error as PostgreSQL does
@@ -97,8 +98,20 @@ DETAIL: Key (c)=(4) is not present in table "p".
 statement error syntax error
 CREATE TABLE t_err(a INT CONSTRAINT c CONSTRAINT d CHECK (a > 0));
 
-statement error Named constraints on a column added by ALTER TABLE are not supported yet
+# serened keeps the name of a constraint on a column that ALTER TABLE adds, as PostgreSQL does
+statement ok
 ALTER TABLE p ADD COLUMN u INT CONSTRAINT u_key UNIQUE
+
+statement ok
+UPDATE p SET u = 1 WHERE id = 1
+
+# as above
+statement error
+UPDATE p SET u = 1 WHERE id = 2
+----
+db error: ERROR: duplicate key value violates unique constraint "u_key"
+DETAIL: Key (u)=(1) already exists.
+
 
 statement ok
 ALTER TABLE p ADD COLUMN v INT CONSTRAINT v_default DEFAULT 1

@@ -1,0 +1,13 @@
+control substitution on
+
+query
+SELECT * FROM clickhouse_query('host=${CHHOST} port=${CHPORT} user=default', 'SELECT 42 AS x -- note');
+----
+x
+42
+
+query
+SELECT * FROM clickhouse_query('host=${CHHOST} port=${CHPORT} user=default', 'SELECT 42 AS x # note');
+----
+x
+42

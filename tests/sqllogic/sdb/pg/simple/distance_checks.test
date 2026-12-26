@@ -1,0 +1,376 @@
+# A comparison of a string distance with a bound is one check: EXPLAIN shows the bound as the limit of the call
+
+statement ok
+CREATE TABLE people (id BIGINT, name TEXT, alias TEXT, most BIGINT, least DOUBLE)
+
+statement ok
+CREATE TABLE others (id BIGINT, name TEXT, most BIGINT)
+
+# Every name, every operator, and the bound on either side
+
+query
+EXPLAIN SELECT levenshtein(name, alias) <= 2, editdist3(alias, name) < most, damerau_levenshtein(name, alias) > 2, 2 >= levenshtein_distance(name, 'x'), most = damerau_levenshtein_distance(alias, name), lcs_distance(name, alias) <> 3, osa_distance(name, alias) >= 3, edit_distance(name, 'y', swap_cost := 1) <= 2, edit_distance(name, 'z', sub_cost := 2) <= 2, levenshtein(name, 'u', 1, 1, 1) <= 2 FROM people
+----
+QUERY PLAN
+╭─ PROJECTION ───────────────────────────────────────────────────╮
+│ Projections:                                                   │
+│ levenshtein_distance(name, alias, max := 2) <= 2,              │
+│ levenshtein_distance(alias, name, max := most) < most,         │
+│ damerau_levenshtein_distance(name, alias, max := 2) > 2,       │
+│ levenshtein_distance(name, 'x', max := 2) <= 2,                │
+│ damerau_levenshtein_distance(alias, name, max := most) = most, │
+│ lcs_distance(name, alias, max := 3) != 3,                      │
+│ osa_distance(name, alias, max := 3) >= 3,                      │
+│ damerau_levenshtein_distance(name, 'y', max := 2) <= 2,        │
+│ lcs_distance(name, 'z', max := 2) <= 2,                        │
+│ levenshtein_distance(name, 'u', max := 2) <= 2                 │
+│ ~0 rows                                                        │
+╰────────────────────────────────┬───────────────────────────────╯
+╭─ IRESEARCH_SCAN ───────────────┴───────────────────────────────╮
+│ Table: people                                                  │
+│ Projections: name, alias, most                                 │
+│ ~0 rows                                                        │
+╰────────────────────────────────────────────────────────────────╯
+
+query
+EXPLAIN SELECT levenshtein_similarity(name, alias) >= 0.8, 0.8 < damerau_levenshtein_similarity(name, alias), lcs_similarity(name, alias) < least, osa_similarity(name, alias) <= 0.5, jaro_similarity(name, alias) = 1, jaro_winkler_similarity(name, alias) <> least, edit_similarity(name, 'x', sub_cost := NULL) > 0.8 FROM people
+----
+QUERY PLAN
+╭─ PROJECTION ───────────────────────────────────────────────────╮
+│ Projections:                                                   │
+│ levenshtein_similarity(name, alias, min := 0.8) >= 0.8,        │
+│ damerau_levenshtein_similarity(name, alias, min := 0.8) > 0.8, │
+│ lcs_similarity(name, alias, min := least) < least,             │
+│ osa_similarity(name, alias, min := 0.5) <= 0.5,                │
+│ jaro_similarity(name, alias, min := 1) = 1,                    │
+│ jaro_winkler_similarity(name, alias, min := least) != least,   │
+│ lcs_similarity(name, 'x', min := 0.8) > 0.8                    │
+│ ~0 rows                                                        │
+╰────────────────────────────────┬───────────────────────────────╯
+╭─ IRESEARCH_SCAN ───────────────┴───────────────────────────────╮
+│ Table: people                                                  │
+│ Projections: name, alias, least                                │
+│ ~0 rows                                                        │
+╰────────────────────────────────────────────────────────────────╯
+
+# Bounds that aren't whole numbers
+
+query
+EXPLAIN SELECT levenshtein(name, alias) <= length(name) * 0.2, lcs_distance(name, alias) < 2.5, osa_distance(name, alias) >= least FROM people
+----
+QUERY PLAN
+╭─ PROJECTION ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Projections:                                                                                                                          │
+│ levenshtein_distance(name, alias, max := (CAST(length(name) AS DECIMAL(21,0)) * 0.2)) <= (CAST(length(name) AS DECIMAL(21,0)) * 0.2), │
+│ lcs_distance(name, alias, max := 2.5) < 2.5, osa_distance(name, alias, max := least) >= least                                         │
+│ ~0 rows                                                                                                                               │
+╰───────────────────────────────────────────────────────────────────┬───────────────────────────────────────────────────────────────────╯
+╭─ IRESEARCH_SCAN ──────────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────╮
+│ Table: people                                                                                                                         │
+│ Projections: name, alias, least                                                                                                       │
+│ ~0 rows                                                                                                                               │
+╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+# These stay as they are: a limit of their own, costs without a fast kernel, other measures, a range, a list, IS DISTINCT FROM, a volatile bound, and one string against a constant with a bound by row, where a dictionary column computes each string once
+
+query
+EXPLAIN SELECT levenshtein_distance(name, alias, 5) <= 2, edit_distance(name, alias, NULL, 2, 2, 3) <= 2, hamming_distance(name, name) <= 2, jaccard_similarity(name, alias) > 0.5, damerau_levenshtein(name, alias) BETWEEN 1 AND 2, osa_distance(name, alias) IN (1, 3), lcs_distance(name, alias) IS DISTINCT FROM 2, jaro_similarity(name, alias) > random(), levenshtein(name, 'x') <= most FROM people
+----
+QUERY PLAN
+╭─ PROJECTION ──────────────────────────────────────────────────────────╮
+│ Projections:                                                          │
+│ levenshtein_distance(name, alias, 5) <= 2,                            │
+│ edit_distance(name, alias, NULL::BIGINT, 2, 2, 3, NULL::BIGINT) <= 2, │
+│ hamming_distance(name, name, NULL::BIGINT) <= 2,                      │
+│ jaccard_similarity(name, alias, NULL::DOUBLE) > 0.5,                  │
+│ (#2 >= 1) AND (#2 <= 2), (#3 = 1) OR (#3 = 3),                        │
+│ lcs_distance(name, alias, NULL::BIGINT) IS DISTINCT FROM 2,           │
+│ jaro_similarity(name, alias, NULL::DOUBLE) > random(),                │
+│ levenshtein(name, 'x') <= most                                        │
+│ ~0 rows                                                               │
+╰───────────────────────────────────┬───────────────────────────────────╯
+╭─ PROJECTION ──────────────────────┴───────────────────────────────────╮
+│ Projections:                                                          │
+│ name, alias, damerau_levenshtein(name, alias),                        │
+│ osa_distance(name, alias, NULL::BIGINT), most                         │
+│ ~0 rows                                                               │
+╰───────────────────────────────────┬───────────────────────────────────╯
+╭─ IRESEARCH_SCAN ──────────────────┴───────────────────────────────────╮
+│ Table: people                                                         │
+│ Projections: name, alias, most                                        │
+│ ~0 rows                                                               │
+╰───────────────────────────────────────────────────────────────────────╯
+
+query
+EXPLAIN SELECT id FROM people WHERE levenshtein(name, 'Jonathan') <= 2
+----
+QUERY PLAN
+╭─ IRESEARCH_SCAN ──────────────────────────────────────╮
+│ Table: people                                         │
+│ Projections: id                                       │
+│ Column Filter:                                        │
+│ levenshtein_distance(name, 'Jonathan', max := 2) <= 2 │
+│ ~0 rows                                               │
+╰───────────────────────────────────────────────────────╯
+
+query
+EXPLAIN SELECT id FROM people WHERE jaro_winkler_similarity(name, alias) > 0.9 AND NOT levenshtein(name, alias) < 3
+----
+QUERY PLAN
+╭─ PROJECTION ────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Projections: #2                                                                                                 │
+│ ~1 row                                                                                                          │
+╰────────────────────────────────────────────────────────┬────────────────────────────────────────────────────────╯
+╭─ FILTER ───────────────────────────────────────────────┴────────────────────────────────────────────────────────╮
+│ Expression:                                                                                                     │
+│ (levenshtein_distance(name, alias, max := 3) >= 3) AND (jaro_winkler_similarity(name, alias, min := 0.9) > 0.9) │
+│ ~1 row                                                                                                          │
+╰────────────────────────────────────────────────────────┬────────────────────────────────────────────────────────╯
+╭─ IRESEARCH_SCAN ───────────────────────────────────────┴────────────────────────────────────────────────────────╮
+│ Table: people                                                                                                   │
+│ Projections: name, alias, id                                                                                    │
+│ ~0 rows                                                                                                         │
+╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+query
+EXPLAIN SELECT id FROM (SELECT id, levenshtein_similarity(name, alias) AS similarity FROM people) p WHERE similarity >= 0.8
+----
+QUERY PLAN
+╭─ PROJECTION ───────────────────────────────────────────╮
+│ Projections: #0                                        │
+│ ~1 row                                                 │
+╰────────────────────────────┬───────────────────────────╯
+╭─ FILTER ───────────────────┴───────────────────────────╮
+│ Expression:                                            │
+│ levenshtein_similarity(name, alias, min := 0.8) >= 0.8 │
+│ ~1 row                                                 │
+╰────────────────────────────┬───────────────────────────╯
+╭─ IRESEARCH_SCAN ───────────┴───────────────────────────╮
+│ Table: people                                          │
+│ Projections: id, name, alias                           │
+│ ~0 rows                                                │
+╰────────────────────────────────────────────────────────╯
+
+query
+EXPLAIN SELECT p.id, o.id FROM people p JOIN others o ON levenshtein(p.name, o.name) <= 2
+----
+QUERY PLAN
+╭─ PROJECTION ────────────────────────────────────╮
+│ Projections: id, id                             │
+│ ~0 rows                                         │
+╰────────────────────────┬────────────────────────╯
+╭─ BLOCKWISE_NL_JOIN ────┴────────────────────────╮
+│ Join Type: INNER                                │
+│ Condition:                                      │
+│ levenshtein_distance(name, name, max := 2) <= 2 │
+│ ~0 rows                                         │
+╰────────────────────────┬────────────────────────╯
+                         ├──────────────────────────────────────╮
+╭─ IRESEARCH_SCAN ───────┴────────────────────────╮  ╭─ IRESEARCH_SCAN ───╮
+│ Table: people                                   │  │ Table: others      │
+│ Projections: name, id                           │  │ Projections: name, │
+│ ~0 rows                                         │  │              id    │
+╰─────────────────────────────────────────────────╯  │ ~0 rows            │
+                                                     ╰────────────────────╯
+
+# A bound from another table is a join condition: the distance is computed once per row, before the join
+
+query
+EXPLAIN SELECT p.id, o.id FROM people p JOIN others o ON levenshtein(p.name, p.alias) = o.most
+----
+QUERY PLAN
+╭─ HASH_JOIN ─────────────────────╮
+│ Join Type: INNER                │
+│ Conditions:                     │
+│ levenshtein(name, alias) = most │
+│ ~1 row                          │
+╰────────────────┬────────────────╯
+                 ├──────────────────────────────╮
+╭─ IRESEARCH_SCAN ────────────────╮  ╭─ IRESEARCH_SCAN ───╮
+│ Table: people                   │  │ Table: others      │
+│ Projections: name, alias, id    │  │ Projections: most, │
+│ ~0 rows                         │  │              id    │
+╰─────────────────────────────────╯  │ ~0 rows            │
+                                     ╰────────────────────╯
+
+query
+EXPLAIN SELECT id FROM people WHERE levenshtein(name, alias) >= 1 AND levenshtein(name, alias) <= 3
+----
+QUERY PLAN
+╭─ PROJECTION ─────────────────────────────╮
+│ Projections: #2                          │
+│ ~1 row                                   │
+╰─────────────────────┬────────────────────╯
+╭─ FILTER ────────────┴────────────────────╮
+│ Expression:                              │
+│ levenshtein(name, alias) BETWEEN 1 AND 3 │
+│ ~1 row                                   │
+╰─────────────────────┬────────────────────╯
+╭─ IRESEARCH_SCAN ────┴────────────────────╮
+│ Table: people                            │
+│ Projections: name, alias, id             │
+│ ~0 rows                                  │
+╰──────────────────────────────────────────╯
+
+statement ok
+PREPARE close_names AS SELECT id FROM people WHERE levenshtein(name, $1) <= $2
+
+query
+EXPLAIN EXECUTE close_names('Jonathan', 2)
+----
+QUERY PLAN
+╭─ EXECUTE ─────────────────────────────────────────────╮
+╰───────────────────────────┬───────────────────────────╯
+╭─ IRESEARCH_SCAN ──────────┴───────────────────────────╮
+│ Table: people                                         │
+│ Projections: id                                       │
+│ Column Filter:                                        │
+│ levenshtein_distance(name, 'Jonathan', max := 2) <= 2 │
+│ ~0 rows                                               │
+╰───────────────────────────────────────────────────────╯
+
+# A check keeps its name, and a printed plan names the distance
+
+query
+EXPLAIN SELECT levenshtein(name, alias) <= 2 AS close FROM people
+----
+QUERY PLAN
+╭─ PROJECTION ────────╮
+│ Projections: close  │
+│ ~0 rows             │
+╰──────────┬──────────╯
+╭─ IRESEARCH_SCAN ────╮
+│ Table: people       │
+│ Projections: name,  │
+│              alias  │
+│ ~0 rows             │
+╰─────────────────────╯
+
+query
+SELECT json_serialize_plan('SELECT levenshtein(name, alias) <= 2 AS close FROM people', optimize := true) LIKE '%"function_name":"levenshtein_distance","comparison_type":"COMPARE_LESSTHANOREQUALTO"%' AS named
+----
+named
+t
+
+statement error
+SELECT __internal_distance_check('a', 'b', 1)
+----
+db error: ERROR: __internal_distance_check is for internal use only
+
+
+# The checks give what the comparison of the computed distance gives, for every operator and any bound
+
+statement ok
+INSERT INTO people SELECT i, s, CASE i % 6 WHEN 0 THEN s WHEN 1 THEN replace(s, 'a', 'ä') WHEN 2 THEN reverse(s) WHEN 3 THEN left(s, i % 50) || 'x' || substr(s, i % 50) WHEN 4 THEN 'Bahnhofstrasse 100' ELSE NULL END, CASE i % 9 WHEN 0 THEN NULL WHEN 1 THEN -1 WHEN 2 THEN 0 ELSE i % 13 END, CASE i % 11 WHEN 0 THEN NULL WHEN 1 THEN 'NaN' WHEN 2 THEN -0.5 WHEN 3 THEN 0 WHEN 4 THEN 1 WHEN 5 THEN 1.5 WHEN 6 THEN 0.5 ELSE (i % 101) / 100.0 END FROM (SELECT i, CASE i % 7 WHEN 0 THEN '' WHEN 1 THEN NULL WHEN 2 THEN 'Zürich ' || i WHEN 3 THEN repeat('Bahnhofstrasse ', i % 12) || i WHEN 4 THEN 'Jonathan' WHEN 5 THEN i::VARCHAR ELSE md5(i::VARCHAR) || md5((i + 1)::VARCHAR) || md5((i + 2)::VARCHAR) END AS s FROM range(6000) r(i)) q
+
+statement ok
+CREATE TABLE measured AS SELECT *, most + 0.5 AS fraction, most::DECIMAL(4, 1) AS small, (most + id % 2 * 0.25)::DECIMAL(38, 2) AS wide, levenshtein(name, alias) AS lev, damerau_levenshtein(name, alias) AS dam, lcs_distance(name, alias) AS lcs, osa_distance(name, alias) AS osa, levenshtein_similarity(name, alias) AS levs, damerau_levenshtein_similarity(name, alias) AS dams, lcs_similarity(name, alias) AS lcss, osa_similarity(name, alias) AS osas, jaro_similarity(name, alias) AS jaro, jaro_winkler_similarity(name, alias) AS winkler, levenshtein(name, 'Bahnhofstrasse 100') AS levc, jaro_winkler_similarity('Jonathan', name) AS winklerc FROM people
+
+query
+SELECT count(*) AS rows, count(lev <= most) AS compared, count(*) FILTER (WHERE (levenshtein(name, alias) <= most) IS DISTINCT FROM (lev <= most)) AS lev, count(*) FILTER (WHERE (damerau_levenshtein(name, alias) <= most) IS DISTINCT FROM (dam <= most)) AS dam, count(*) FILTER (WHERE (lcs_distance(name, alias) <= most) IS DISTINCT FROM (lcs <= most)) AS lcs, count(*) FILTER (WHERE (osa_distance(name, alias) <= most) IS DISTINCT FROM (osa <= most)) AS osa, count(*) FILTER (WHERE (levenshtein_similarity(name, alias) <= least) IS DISTINCT FROM (levs <= least)) AS levs, count(*) FILTER (WHERE (damerau_levenshtein_similarity(name, alias) <= least) IS DISTINCT FROM (dams <= least)) AS dams, count(*) FILTER (WHERE (lcs_similarity(name, alias) <= least) IS DISTINCT FROM (lcss <= least)) AS lcss, count(*) FILTER (WHERE (osa_similarity(name, alias) <= least) IS DISTINCT FROM (osas <= least)) AS osas, count(*) FILTER (WHERE (jaro_similarity(name, alias) <= least) IS DISTINCT FROM (jaro <= least)) AS jaro, count(*) FILTER (WHERE (jaro_winkler_similarity(name, alias) <= least) IS DISTINCT FROM (winkler <= least)) AS winkler FROM measured
+----
+rows	compared	lev	dam	lcs	osa	levs	dams	lcss	osas	jaro	winkler
+6000	3714	0	0	0	0	0	0	0	0	0	0
+
+query
+SELECT count(*) FILTER (WHERE lev < most) AS holds, count(*) FILTER (WHERE (levenshtein(name, alias) < most) IS DISTINCT FROM (lev < most)) AS lev, count(*) FILTER (WHERE (damerau_levenshtein(name, alias) < most) IS DISTINCT FROM (dam < most)) AS dam, count(*) FILTER (WHERE (lcs_distance(name, alias) < most) IS DISTINCT FROM (lcs < most)) AS lcs, count(*) FILTER (WHERE (osa_distance(name, alias) < most) IS DISTINCT FROM (osa < most)) AS osa, count(*) FILTER (WHERE (levenshtein_similarity(name, alias) < least) IS DISTINCT FROM (levs < least)) AS levs, count(*) FILTER (WHERE (damerau_levenshtein_similarity(name, alias) < least) IS DISTINCT FROM (dams < least)) AS dams, count(*) FILTER (WHERE (lcs_similarity(name, alias) < least) IS DISTINCT FROM (lcss < least)) AS lcss, count(*) FILTER (WHERE (osa_similarity(name, alias) < least) IS DISTINCT FROM (osas < least)) AS osas, count(*) FILTER (WHERE (jaro_similarity(name, alias) < least) IS DISTINCT FROM (jaro < least)) AS jaro, count(*) FILTER (WHERE (jaro_winkler_similarity(name, alias) < least) IS DISTINCT FROM (winkler < least)) AS winkler FROM measured
+----
+holds	lev	dam	lcs	osa	levs	dams	lcss	osas	jaro	winkler
+1624	0	0	0	0	0	0	0	0	0	0
+
+query
+SELECT count(*) FILTER (WHERE lev > most) AS holds, count(*) FILTER (WHERE (levenshtein(name, alias) > most) IS DISTINCT FROM (lev > most)) AS lev, count(*) FILTER (WHERE (damerau_levenshtein(name, alias) > most) IS DISTINCT FROM (dam > most)) AS dam, count(*) FILTER (WHERE (lcs_distance(name, alias) > most) IS DISTINCT FROM (lcs > most)) AS lcs, count(*) FILTER (WHERE (osa_distance(name, alias) > most) IS DISTINCT FROM (osa > most)) AS osa, count(*) FILTER (WHERE (levenshtein_similarity(name, alias) > least) IS DISTINCT FROM (levs > least)) AS levs, count(*) FILTER (WHERE (damerau_levenshtein_similarity(name, alias) > least) IS DISTINCT FROM (dams > least)) AS dams, count(*) FILTER (WHERE (lcs_similarity(name, alias) > least) IS DISTINCT FROM (lcss > least)) AS lcss, count(*) FILTER (WHERE (osa_similarity(name, alias) > least) IS DISTINCT FROM (osas > least)) AS osas, count(*) FILTER (WHERE (jaro_similarity(name, alias) > least) IS DISTINCT FROM (jaro > least)) AS jaro, count(*) FILTER (WHERE (jaro_winkler_similarity(name, alias) > least) IS DISTINCT FROM (winkler > least)) AS winkler FROM measured
+----
+holds	lev	dam	lcs	osa	levs	dams	lcss	osas	jaro	winkler
+1885	0	0	0	0	0	0	0	0	0	0
+
+query
+SELECT count(*) FILTER (WHERE lev >= most) AS holds, count(*) FILTER (WHERE (levenshtein(name, alias) >= most) IS DISTINCT FROM (lev >= most)) AS lev, count(*) FILTER (WHERE (damerau_levenshtein(name, alias) >= most) IS DISTINCT FROM (dam >= most)) AS dam, count(*) FILTER (WHERE (lcs_distance(name, alias) >= most) IS DISTINCT FROM (lcs >= most)) AS lcs, count(*) FILTER (WHERE (osa_distance(name, alias) >= most) IS DISTINCT FROM (osa >= most)) AS osa, count(*) FILTER (WHERE (levenshtein_similarity(name, alias) >= least) IS DISTINCT FROM (levs >= least)) AS levs, count(*) FILTER (WHERE (damerau_levenshtein_similarity(name, alias) >= least) IS DISTINCT FROM (dams >= least)) AS dams, count(*) FILTER (WHERE (lcs_similarity(name, alias) >= least) IS DISTINCT FROM (lcss >= least)) AS lcss, count(*) FILTER (WHERE (osa_similarity(name, alias) >= least) IS DISTINCT FROM (osas >= least)) AS osas, count(*) FILTER (WHERE (jaro_similarity(name, alias) >= least) IS DISTINCT FROM (jaro >= least)) AS jaro, count(*) FILTER (WHERE (jaro_winkler_similarity(name, alias) >= least) IS DISTINCT FROM (winkler >= least)) AS winkler FROM measured
+----
+holds	lev	dam	lcs	osa	levs	dams	lcss	osas	jaro	winkler
+2090	0	0	0	0	0	0	0	0	0	0
+
+query
+SELECT count(*) FILTER (WHERE lev = most) AS holds, count(*) FILTER (WHERE (levenshtein(name, alias) = most) IS DISTINCT FROM (lev = most)) AS lev, count(*) FILTER (WHERE (damerau_levenshtein(name, alias) = most) IS DISTINCT FROM (dam = most)) AS dam, count(*) FILTER (WHERE (lcs_distance(name, alias) = most) IS DISTINCT FROM (lcs = most)) AS lcs, count(*) FILTER (WHERE (osa_distance(name, alias) = most) IS DISTINCT FROM (osa = most)) AS osa, count(*) FILTER (WHERE (levenshtein_similarity(name, alias) = least) IS DISTINCT FROM (levs = least)) AS levs, count(*) FILTER (WHERE (damerau_levenshtein_similarity(name, alias) = dams) IS DISTINCT FROM (dams = dams)) AS dams, count(*) FILTER (WHERE (lcs_similarity(name, alias) = lcss) IS DISTINCT FROM (lcss = lcss)) AS lcss, count(*) FILTER (WHERE (osa_similarity(name, alias) = least) IS DISTINCT FROM (osas = least)) AS osas, count(*) FILTER (WHERE (jaro_similarity(name, alias) = jaro) IS DISTINCT FROM (jaro = jaro)) AS jaro, count(*) FILTER (WHERE (jaro_winkler_similarity(name, alias) = least) IS DISTINCT FROM (winkler = least)) AS winkler FROM measured
+----
+holds	lev	dam	lcs	osa	levs	dams	lcss	osas	jaro	winkler
+205	0	0	0	0	0	0	0	0	0	0
+
+query
+SELECT count(*) FILTER (WHERE lev <> most) AS holds, count(*) FILTER (WHERE (levenshtein(name, alias) <> most) IS DISTINCT FROM (lev <> most)) AS lev, count(*) FILTER (WHERE (damerau_levenshtein(name, alias) <> most) IS DISTINCT FROM (dam <> most)) AS dam, count(*) FILTER (WHERE (lcs_distance(name, alias) <> most) IS DISTINCT FROM (lcs <> most)) AS lcs, count(*) FILTER (WHERE (osa_distance(name, alias) <> most) IS DISTINCT FROM (osa <> most)) AS osa, count(*) FILTER (WHERE (levenshtein_similarity(name, alias) <> levs) IS DISTINCT FROM (levs <> levs)) AS levs, count(*) FILTER (WHERE (damerau_levenshtein_similarity(name, alias) <> least) IS DISTINCT FROM (dams <> least)) AS dams, count(*) FILTER (WHERE (lcs_similarity(name, alias) <> least) IS DISTINCT FROM (lcss <> least)) AS lcss, count(*) FILTER (WHERE (osa_similarity(name, alias) <> osas) IS DISTINCT FROM (osas <> osas)) AS osas, count(*) FILTER (WHERE (jaro_similarity(name, alias) <> least) IS DISTINCT FROM (jaro <> least)) AS jaro, count(*) FILTER (WHERE (jaro_winkler_similarity(name, alias) <> winkler) IS DISTINCT FROM (winkler <> winkler)) AS winkler FROM measured
+----
+holds	lev	dam	lcs	osa	levs	dams	lcss	osas	jaro	winkler
+3509	0	0	0	0	0	0	0	0	0	0
+
+# Fractions of every width, and a double
+
+query
+SELECT count(*) FILTER (WHERE (levenshtein(name, alias) <= fraction) IS DISTINCT FROM (lev <= fraction)) AS at_most, count(*) FILTER (WHERE (lcs_distance(name, alias) < fraction) IS DISTINCT FROM (lcs < fraction)) AS below, count(*) FILTER (WHERE (osa_distance(name, alias) >= small) IS DISTINCT FROM (osa >= small)) AS at_least, count(*) FILTER (WHERE (damerau_levenshtein(name, alias) > small) IS DISTINCT FROM (dam > small)) AS above FROM measured
+----
+at_most	below	at_least	above
+0	0	0	0
+
+query
+SELECT count(*) FILTER (WHERE (levenshtein(name, alias) = wide) IS DISTINCT FROM (lev = wide)) AS equal, count(*) FILTER (WHERE (lcs_distance(name, alias) <> wide) IS DISTINCT FROM (lcs <> wide)) AS different, count(*) FILTER (WHERE (osa_distance(name, alias) < wide) IS DISTINCT FROM (osa < wide)) AS below, count(*) FILTER (WHERE (damerau_levenshtein(name, alias) > wide) IS DISTINCT FROM (dam > wide)) AS above FROM measured
+----
+equal	different	below	above
+0	0	0	0
+
+query
+SELECT count(*) FILTER (WHERE (levenshtein(name, alias) = least * 4) IS DISTINCT FROM (lev = least * 4)) AS equal, count(*) FILTER (WHERE (lcs_distance(name, alias) <> least * 4) IS DISTINCT FROM (lcs <> least * 4)) AS different, count(*) FILTER (WHERE (osa_distance(name, alias) < least * 4) IS DISTINCT FROM (osa < least * 4)) AS below, count(*) FILTER (WHERE (damerau_levenshtein(name, alias) >= least * 1e300) IS DISTINCT FROM (dam >= least * 1e300)) AS huge FROM measured
+----
+equal	different	below	huge
+0	0	0	0
+
+# Bounds that don't fit into 64 bits
+
+query
+SELECT i, levenshtein(a, 'sitting') <= m AS at_most, levenshtein(a, 'sitting') > m AS above, levenshtein(a, 'sitting') = m AS equal FROM (VALUES (1, 'kitten', 3::HUGEINT), (2, 'kitten', 99999999999999999999999::HUGEINT), (3, 'kitten', (-99999999999999999999999)::HUGEINT), (4, 'kitten', 18446744073709551616::HUGEINT), (5, 'kitten', 18446744073709551619::HUGEINT), (6, 'kitten', NULL)) t(i, a, m) ORDER BY i
+----
+i	at_most	above	equal
+1	t	f	t
+2	t	f	f
+3	f	t	f
+4	t	f	f
+5	t	f	f
+6	NULL	NULL	NULL
+
+# In filters: constants, both answers of an OR, and a CASE
+
+query
+SELECT (SELECT count(*) FROM measured WHERE levenshtein(name, 'Bahnhofstrasse 100') <= 5) - count(*) FILTER (WHERE levc <= 5) AS at_most, (SELECT count(*) FROM measured WHERE levenshtein(name, 'Bahnhofstrasse 100') > 40) - count(*) FILTER (WHERE levc > 40) AS above, (SELECT count(*) FROM measured WHERE jaro_winkler_similarity('Jonathan', name) >= 0.9) - count(*) FILTER (WHERE winklerc >= 0.9) AS winkler, (SELECT count(*) FROM measured WHERE levenshtein(name, alias) < 0) AS negative, (SELECT count(*) FROM measured WHERE levenshtein(name, alias) >= -3) - count(lev) AS always, (SELECT count(*) FROM measured WHERE levenshtein(name, alias) <= NULL) AS none, (SELECT count(*) FROM measured WHERE jaro_similarity(name, alias) < 'NaN'::DOUBLE) - count(jaro) AS nan FROM measured
+----
+at_most	above	winkler	negative	always	none	nan
+0	0	0	0	0	0	0
+
+query
+SELECT (SELECT sum(id) FROM measured WHERE levenshtein(name, alias) = 0 OR jaro_similarity(name, alias) < 0.5 OR most = 3) - sum(id) FILTER (WHERE lev = 0 OR jaro < 0.5 OR most = 3) AS either, (SELECT sum(id) FROM measured WHERE NOT (levenshtein(name, alias) <= 9 AND osa_similarity(name, alias) > least)) - sum(id) FILTER (WHERE NOT (lev <= 9 AND osas > least)) AS not_both, (SELECT sum(CASE WHEN lcs_distance(name, alias) <= 12 THEN 1 WHEN lev IS NULL THEN 2 ELSE 4 END) FROM measured) - sum(CASE WHEN lcs <= 12 THEN 1 WHEN lev IS NULL THEN 2 ELSE 4 END) AS cases FROM measured
+----
+either	not_both	cases
+0	0	0
+
+query
+SELECT (SELECT count(*) FROM measured a JOIN measured b ON levenshtein(a.name, b.name) <= 2 WHERE a.id < 700 AND b.id >= 5300) AS checked, count(*) FILTER (WHERE distance <= 2) AS computed FROM (SELECT levenshtein(a.name, b.name) AS distance FROM measured a, measured b WHERE a.id < 700 AND b.id >= 5300) d
+----
+checked	computed
+23472	23472
+
+query
+SELECT count(*) AS bytes FROM measured WHERE (levenshtein(name::BLOB, alias::BLOB) <= 3) IS DISTINCT FROM (levenshtein_distance(name::BLOB, alias::BLOB, 100) <= 3)
+----
+bytes
+0
+
+statement ok
+INSERT INTO people VALUES (-1, 'Johnathan', NULL, 1, 1)
+
+query rowsort
+EXECUTE close_names('Johnatan', 1)
+----
+id
+-1
+
+query
+EXECUTE close_names('Jonathan', NULL)
+----
+id

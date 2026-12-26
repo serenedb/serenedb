@@ -1,3 +1,6 @@
+control substitution on
+
+
 # Groups of a column whose rows come as entries of a dictionary, as one value or in runs, against the same groups
 # computed row by row: repeat('', n) makes the lengths depend on another column.
 statement ok
@@ -318,3 +321,67 @@ RESET threads;
 
 statement ok
 DROP TABLE gbl_one;
+
+
+# a Parquet file that states a minimum above its smallest value: a group outside the range is an error, for a run of rows too
+statement ok
+COPY (SELECT 1000 + (i // 256 + 6) % 8 AS v, i AS n FROM range(16384) t(i) ORDER BY i) TO '${__TEST_DIR__}/gbl_stats.parquet' (FORMAT parquet, COMPRESSION uncompressed, DICTIONARY_SIZE_LIMIT 1);
+
+
+statement ok
+COPY (SELECT from_hex(left(h, length(h)::INT - 1600) || replace(right(h, 1600), 'E803000000000000', 'ED03000000000000')) FROM (SELECT hex(content) AS h FROM read_blob('${__TEST_DIR__}/gbl_stats.parquet')))
+TO '${__TEST_DIR__}/gbl_wrong_stats.parquet' (FORMAT blob);
+
+
+query
+SELECT file_name LIKE '%wrong%' AS wrong, stats_min, stats_max FROM parquet_metadata('${__TEST_DIR__}/gbl_*stats.parquet') WHERE path_in_schema = 'v' ORDER BY 1;
+----
+wrong	stats_min	stats_max
+f	1000	1007
+t	1005	1007
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
+
+query error
+SELECT v, count(*), sum(n) FROM '${__TEST_DIR__}/gbl_wrong_stats.parquet' GROUP BY v;
+----
+db error: ERROR: Perfect hash aggregate: aggregate group 4294967292 exceeded total groups 8. This likely means that the statistics in your data source are corrupt.
+* PRAGMA disable_optimizer to disable optimizations that rely on correct statistics
+
+
+query error
+SELECT v, count(*) FILTER (WHERE n > 5), max(n) FROM '${__TEST_DIR__}/gbl_wrong_stats.parquet' GROUP BY v;
+----
+db error: ERROR: Perfect hash aggregate: aggregate group 18446744073709551612 exceeded total groups 8. This likely means that the statistics in your data source are corrupt.
+* PRAGMA disable_optimizer to disable optimizations that rely on correct statistics
+
+
+query error
+SELECT v, count(*), sum(n) FROM '${__TEST_DIR__}/gbl_wrong_stats.parquet' WHERE n % 100 = 3 GROUP BY v;
+----
+db error: ERROR: Perfect hash aggregate: aggregate group 18446744073709551612 exceeded total groups 8. This likely means that the statistics in your data source are corrupt.
+* PRAGMA disable_optimizer to disable optimizations that rely on correct statistics
+
+
+query
+SELECT v, count(*) AS rows, sum(n) AS total FROM '${__TEST_DIR__}/gbl_stats.parquet' GROUP BY v ORDER BY v LIMIT 3;
+----
+v	rows	total
+1000	2048	15989760
+1001	2048	16514048
+1002	2048	17038336
+
+
+statement ok
+RESET disabled_optimizers;
+
+
+statement ok
+RESET threads;

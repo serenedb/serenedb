@@ -136,6 +136,7 @@ void PerfectAggregateHashTable::FindGroupIds(DataChunk &groups, idx_t count) {
 
 IRS_FORCE_INLINE uintptr_t PerfectAggregateHashTable::FindState(idx_t group, data_ptr_t *new_states, idx_t &new_count) {
 	if (group >= total_groups) [[unlikely]] {
+		InitializeNewStates(new_count);
 		throw InvalidInputException("Perfect hash aggregate: aggregate group %llu exceeded total groups %llu. This "
 		                            "likely means that the statistics in your data source are corrupt.\n* PRAGMA "
 		                            "disable_optimizer to disable optimizations that rely on correct statistics",
@@ -193,15 +194,6 @@ bool PerfectAggregateHashTable::FindStates(DataChunk &groups, ClusteredAggr &clu
 	const auto count = groups.size();
 	FlatVector::SetSize(addresses, count);
 	const auto address_data = FlatVector::GetDataMutable<uintptr_t>(addresses);
-	if (count > 1 && groups.AllConstant()) {
-		FindGroupIds(groups, 1);
-		FindGroupStates(1);
-		if (!clustered_state.all_clustered) {
-			std::fill_n(address_data + 1, count - 1, address_data[0]);
-		}
-		clustered.SetSingleRun(reinterpret_cast<data_ptr_t>(address_data[0]), count);
-		return true;
-	}
 	const auto group_ids = FlatVector::GetData<uint64_t>(addresses);
 	if (groups.ColumnCount() == 1 && FindDictionaryStates(groups.data[0])) {
 		if (!clustered_state.TryBuild(clustered, group_ids, count)) {
@@ -219,7 +211,7 @@ bool PerfectAggregateHashTable::FindStates(DataChunk &groups, ClusteredAggr &clu
 	}
 	const auto new_states = FlatVector::GetDataMutable<data_ptr_t>(new_state_addresses);
 	idx_t new_count = 0;
-	clustered.InitializeStates([&](uint64_t gid) { return SetGroup(static_cast<idx_t>(gid), new_states, new_count); });
+	clustered.InitializeStates([&](uint64_t gid) { return data_ptr_t(FindState(gid, new_states, new_count)); });
 	InitializeNewStates(new_count);
 	if (!clustered_state.all_clustered) {
 		for (idx_t i = 0; i < count; i++) {
@@ -230,10 +222,17 @@ bool PerfectAggregateHashTable::FindStates(DataChunk &groups, ClusteredAggr &clu
 }
 
 void PerfectAggregateHashTable::AddChunk(DataChunk &groups, DataChunk &payload) {
+	RowOperationsState row_state(*aggregate_allocator);
+	if (groups.size() > 1 && groups.AllConstant()) {
+		FindGroupIds(groups, 1);
+		FindGroupStates(1);
+		UpdateOneGroup(row_state, FlatVector::GetData<uintptr_t>(addresses)[0], groups.size(), payload, nullptr,
+		               clustered_state.all_clustered);
+		return;
+	}
 	ClusteredAggr clustered;
 	const bool by_runs = FindStates(groups, clustered);
 	auto &aggregates = layout_ptr->GetAggregates();
-	RowOperationsState row_state(*aggregate_allocator);
 	if (by_runs) {
 		RowOperations::UpdateStatesClustered(row_state, aggregates, &filter_set, nullptr, addresses, payload, clustered,
 		                                     clustered_state.all_clustered);

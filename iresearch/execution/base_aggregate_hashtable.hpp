@@ -27,6 +27,8 @@ protected:
 
 	static bool AllAggregatesClustered(const std::vector<AggregateObject> &aggregates);
 	static idx_t CountAggregatesClustered(const std::vector<AggregateObject> &aggregates);
+	void UpdateOneGroup(RowOperationsState &row_state, uintptr_t address, idx_t count, DataChunk &payload,
+	                    const std::vector<idx_t> *filter, bool all_clustered);
 
 	Allocator &allocator;
 	BufferManager &buffer_manager;
@@ -36,6 +38,7 @@ protected:
 	std::vector<LogicalType> payload_types;
 	//! Intermediate structures and data for aggregate filters
 	AggregateFilterDataSet filter_set;
+	Vector group_address;
 };
 
 } // namespace duckdb

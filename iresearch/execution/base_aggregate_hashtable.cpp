@@ -1,4 +1,8 @@
 #include "iresearch/execution/base_aggregate_hashtable.hpp"
+#include "iresearch/common/clustered_aggregate.hpp"
+#include "iresearch/common/row_operations/row_operations.hpp"
+#include "iresearch/common/vector/constant_vector.hpp"
+#include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
@@ -8,8 +12,10 @@ BaseAggregateHashTable::BaseAggregateHashTable(ClientContext &context, Allocator
                                                const std::vector<AggregateObject> &aggregates,
                                                std::vector<LogicalType> payload_types_p)
     : allocator(allocator), buffer_manager(BufferManager::GetBufferManager(context)),
-      layout_ptr(std::make_shared<TupleDataLayout>()), payload_types(std::move(payload_types_p)) {
+      layout_ptr(std::make_shared<TupleDataLayout>()), payload_types(std::move(payload_types_p)),
+      group_address(LogicalType::POINTER, 1) {
 	filter_set.Initialize(context, aggregates, payload_types);
+	group_address.SetVectorType(VectorType::CONSTANT_VECTOR);
 }
 
 bool BaseAggregateHashTable::AllAggregatesClustered(const std::vector<AggregateObject> &aggregates) {
@@ -32,6 +38,16 @@ idx_t BaseAggregateHashTable::CountAggregatesClustered(const std::vector<Aggrega
 		}
 	}
 	return count;
+}
+
+void BaseAggregateHashTable::UpdateOneGroup(RowOperationsState &row_state, uintptr_t address, idx_t count,
+                                            DataChunk &payload, const std::vector<idx_t> *filter, bool all_clustered) {
+	*ConstantVector::GetData<uintptr_t>(group_address) = address;
+	FlatVector::SetSize(group_address, count);
+	ClusteredAggr clustered;
+	clustered.SetSingleRun(reinterpret_cast<data_ptr_t>(address), count);
+	RowOperations::UpdateStatesClustered(row_state, layout_ptr->GetAggregates(), &filter_set, filter, group_address,
+	                                     payload, clustered, all_clustered);
 }
 
 } // namespace duckdb

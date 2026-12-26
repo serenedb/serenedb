@@ -827,15 +827,9 @@ optional_idx GroupedAggregateHashTable::TryAddConstantGroups(DataChunk &groups, 
 	}
 
 	// process the aggregates
-	const auto aggregate_address = FlatVector::GetData<uintptr_t>(new_dictionary_pointers)[0] + layout_ptr->GetAggrOffset();
-	FlatVector::SetSize(state.addresses, row_count);
-	if (!clustered_state.all_clustered) {
-		std::fill_n(FlatVector::GetDataMutable<uintptr_t>(state.addresses), row_count, aggregate_address);
-	}
-	ClusteredAggr clustered;
-	clustered.SetSingleRun(reinterpret_cast<data_ptr_t>(aggregate_address), row_count);
-	RowOperations::UpdateStatesClustered(state.row_state, aggregates, &filter_set, &filter, state.addresses, payload,
-	                                     clustered, clustered_state.all_clustered);
+	UpdateOneGroup(state.row_state,
+	               FlatVector::GetData<uintptr_t>(new_dictionary_pointers)[0] + layout_ptr->GetAggrOffset(), row_count,
+	               payload, &filter, clustered_state.all_clustered);
 	Verify();
 
 	return new_group_count;

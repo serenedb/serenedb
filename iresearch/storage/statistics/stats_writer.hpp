@@ -19,6 +19,7 @@
 
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/types/validity_range.hpp"
+#include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/main/error_manager.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/geometry_stats.hpp"
@@ -42,8 +43,9 @@ struct BaseStatsWriter {
     value_count = 0;
   }
 
-  void MergeBase(BaseStatistics& other) const {
-    other.AddCounts(null_count, value_count);
+  void MergeBase(BaseStatistics& other,
+                 std::optional<hugeint_t> sum = std::nullopt) const {
+    other.AddCounts(null_count, value_count, sum);
   }
 
  private:
@@ -92,13 +94,19 @@ struct StatsWriter : public BaseStatsWriter {
     }
   }
 
+  void AddRows(const Vector& rows) {
+    AddRows(FlatVector::GetData<T>(rows), FlatVector::Validity(rows), 0,
+            rows.size());
+  }
+
   void UpdateMinMax(T new_value) {
     NumericStats::UpdateValue(new_value, min, max);
   }
 
+  bool IsConstant() const { return NumericStats::IsConstant(min, max); }
+
   void Merge(BaseStatistics& target) const {
-    target.AddSum(sum);
-    MergeBase(target);
+    MergeBase(target, sum);
     if (AnyValid()) {
       target.UpdateNumericStats<T>(min);
       target.UpdateNumericStats<T>(max);
@@ -155,6 +163,7 @@ struct StatsWriter<string_t> : public BaseStatsWriter {
 
   inline void Clear() {
     ClearBase();
+    total_string_length = 0;
     if (is_geometry) {
       geometry_stats.SetEmpty();
     } else {
@@ -164,7 +173,6 @@ struct StatsWriter<string_t> : public BaseStatsWriter {
       has_unicode = false;
       max_string_length = 0;
       min_string_length = StringStatsData::MAXIMUM_MIN_STRING_LENGTH;
-      total_string_length = 0;
     }
   }
 
@@ -234,12 +242,12 @@ struct StatsWriter<string_t> : public BaseStatsWriter {
   }
 
   void Merge(BaseStatistics& other) const {
+    MergeBase(other, Hugeint::Convert(total_string_length));
     if (is_geometry) {
       GeometryStats::GetDataUnsafe(other).Merge(geometry_stats);
     } else {
       StringStats::Merge(other, *this);
     }
-    MergeBase(other);
   }
 
  private:

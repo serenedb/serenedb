@@ -748,6 +748,9 @@ ParquetStatisticsUtils::TransformColumnStatistics(
       row_group_stats->SetCounts(static_cast<idx_t>(nulls),
                                  static_cast<idx_t>(rows - nulls));
     }
+    if (schema.max_repeat != 0) {
+      row_group_stats->ResetAdditiveStatistics();
+    }
   }
   return row_group_stats;
 }

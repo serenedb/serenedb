@@ -93,6 +93,20 @@ struct interval_t {  // NOLINT
   static interval_t Deserialize(Deserializer& source);
 };
 
+template<>
+struct NumericLimits<interval_t> {
+  static constexpr interval_t Minimum() {
+    return {std::numeric_limits<int32_t>::min(),
+            std::numeric_limits<int32_t>::min(),
+            std::numeric_limits<int64_t>::min()};
+  }
+  static constexpr interval_t Maximum() {
+    return {std::numeric_limits<int32_t>::max(),
+            std::numeric_limits<int32_t>::max(),
+            std::numeric_limits<int64_t>::max()};
+  }
+};
+
 //! The Interval class is a static class that holds helper functions for the
 //! Interval type.
 class Interval {

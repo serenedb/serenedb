@@ -258,18 +258,18 @@ constexpr Codec kValidity{
 };
 
 template<typename T>
-bool EveryValueIsEqual(const WriteRows& rows, duckdb::BaseStatistics& stats,
-                       std::string_view& bytes) {
+bool EveryValueIsEqual(const ColumnDataCheckpointData& data,
+                       duckdb::BaseStatistics& stats, std::string_view& bytes) {
   if constexpr (kStored<T>) {
-    duckdb::StatsWriter<T> writer{stats.GetType()};
+    duckdb::StatsWriter<T> writer{data.type};
     const T* first = nullptr;
-    for (const auto& chunk : rows.chunks) {
+    for (const auto& chunk : data.rows.chunks) {
       for (const auto entry : chunk.data.Values<T>()) {
         if (!entry.IsValid()) {
-          if (first || !EveryRowIsNull(rows.chunks)) {
+          if (first || !EveryRowIsNull(data.rows.chunks)) {
             return false;
           }
-          stats.AddCounts(rows.count, 0);
+          stats.AddCounts(data.rows.count, 0);
           return true;
         }
         const auto& value = entry.GetValueUnsafe();
@@ -291,17 +291,19 @@ bool EveryValueIsEqual(const WriteRows& rows, duckdb::BaseStatistics& stats,
     if (stats.GetStatsType() != duckdb::StatisticsType::NUMERIC_STATS) {
       return false;
     }
-    for (const auto& chunk : rows.chunks) {
+    duckdb::StatsWriter<T> writer{data.has_sum};
+    for (const auto& chunk : data.rows.chunks) {
       for (const auto value : chunk.data.Values<T>()) {
         if (value.IsValid()) {
-          stats.UpdateNumericStats<T>(value.GetValue());
+          writer.UpdateMinMax(value.GetValue());
         }
       }
-      if (!duckdb::NumericStats::IsConstant(stats)) {
+      if (!writer.IsConstant()) {
         return false;
       }
-      stats.AddRows(chunk.data, chunk.data.size());
+      writer.AddRows(chunk.data);
     }
+    writer.Merge(stats);
     return true;
   }
 }
@@ -315,9 +317,9 @@ bool CompressRows(const Codec& codec, ColumnDataCheckpointData& data) {
   const auto physical = data.type.InternalType();
   const bool constant =
     physical == duckdb::PhysicalType::VARCHAR
-      ? EveryValueIsEqual<duckdb::string_t>(data.rows, stats, bytes)
+      ? EveryValueIsEqual<duckdb::string_t>(data, stats, bytes)
       : Resolve<NumericAxis>(physical, [&]<typename T>() {
-          return EveryValueIsEqual<T>(data.rows, stats, bytes);
+          return EveryValueIsEqual<T>(data, stats, bytes);
         });
   if (!constant) {
     return false;

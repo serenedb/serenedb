@@ -361,7 +361,7 @@ Waits for `milliseconds` before it returns `NULL`.
 
 #### `stats(expression)`
 
-Returns the statistics of `expression` where they are known: its smallest and largest value (`min`, `max`), how many `NULL`s (`null_count`) and other values (`value_count`) it has, and for integers and decimals their `sum`. A count of `0` means that there are none, and a count of `NULL` that their number is unknown. `expression` can be a column, a constant or any other expression.
+Returns the statistics of `expression` where they are known: its smallest and largest value (`min`, `max`), how many `NULL`s (`null_count`) and other values (`value_count`) it has, and for integers and decimals their `sum`. A count of `0` means that there are none, and `NULL` that their number is unknown, as behind a filter or a join and for anything but a plain column. A `LIMIT` is not taken into account. `expression` can be a column, a constant or any other expression.
 
 <SqlLogicTest id="reference/sql/functions/utility/stats" />
 

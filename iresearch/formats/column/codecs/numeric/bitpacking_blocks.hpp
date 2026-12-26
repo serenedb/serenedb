@@ -119,36 +119,27 @@ struct BlockMeasure {
 };
 
 template<bool kSigned, typename V>
-IRS_FORCE_INLINE BlockMeasure<V> MeasureValues(const V* values,
-                                               size_t count) noexcept {
-  if (values[0] == values[count - 1] &&
-      std::memcmp(values, values + 1, (count - 1) * sizeof(V)) == 0) {
-    return {.bounds = {values[0], values[0]}};
-  }
+BlockMeasure<V> MeasureBlock(const V* values, size_t count) noexcept {
   using Ordered = std::conditional_t<kSigned, std::make_signed_t<V>, V>;
   using Count = std::conditional_t<sizeof(V) == 1, uint16_t, V>;
-  auto lo = static_cast<Ordered>(values[0]);
-  auto hi = lo;
-  Count changes = 0;
-  for (size_t i = 1; i < count; ++i) {
-    lo = std::min(lo, static_cast<Ordered>(values[i]));
-    hi = std::max(hi, static_cast<Ordered>(values[i]));
-    changes += values[i] != values[i - 1];
+  const bool one_value =
+    values[0] == values[count - 1] &&
+    std::memcmp(values, values + 1, (count - 1) * sizeof(V)) == 0;
+  if (one_value) {
+    return {.bounds = {values[0], values[0]}};
   }
-  return {.bounds = {static_cast<V>(lo), static_cast<V>(hi)},
-          .changes = static_cast<uint32_t>(changes)};
-}
-
-template<bool kSigned, typename V>
-IRS_TARGET_AVX512 BlockMeasure<V> MeasureValuesAvx512(const V* values,
-                                                      size_t count) noexcept {
-  return MeasureValues<kSigned>(values, count);
-}
-
-template<bool kSigned, typename V>
-BlockMeasure<V> MeasureBlock(const V* values, size_t count) noexcept {
-  return HasAvx512() ? MeasureValuesAvx512<kSigned>(values, count)
-                     : MeasureValues<kSigned>(values, count);
+  return WithAvx512([&]() IRS_FORCE_INLINE -> BlockMeasure<V> {
+    auto lo = static_cast<Ordered>(values[0]);
+    auto hi = lo;
+    Count changes = 0;
+    for (size_t i = 1; i < count; ++i) {
+      lo = std::min(lo, static_cast<Ordered>(values[i]));
+      hi = std::max(hi, static_cast<Ordered>(values[i]));
+      changes += values[i] != values[i - 1];
+    }
+    return {.bounds = {static_cast<V>(lo), static_cast<V>(hi)},
+            .changes = static_cast<uint32_t>(changes)};
+  });
 }
 
 template<typename V>

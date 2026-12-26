@@ -240,7 +240,7 @@ class StatisticsPropagator {
   bool filter_bindings_changed = false;
   bool inside_try = false;
   bool statistics_hidden = false;
-  bool emits_rows_as_read = false;
+  bool whole_columns = false;
 };
 
 }  // namespace duckdb

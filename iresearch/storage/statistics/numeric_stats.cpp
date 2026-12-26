@@ -24,10 +24,8 @@
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
-#include "iresearch/storage/statistics/numeric_sum.hpp"
 
 namespace duckdb {
 namespace {
@@ -263,18 +261,7 @@ bool NumericStats::IsConstant(const BaseStatistics& stats) {
       "IsConstant() called on statistics that does not have min and max");
   }
   return VisitPhysicalType(stats.GetType().InternalType(), [&]<typename T>() {
-    const auto min = GetMinUnsafe<T>(stats);
-    const auto max = GetMaxUnsafe<T>(stats);
-    if (GreaterThan::Operation(max, min)) {
-      return false;
-    }
-    if constexpr (std::is_floating_point_v<T>) {
-      // -0.0 == 0.0, so a zero range is only constant if both bounds have the
-      // same sign
-      return min != T(0) || std::signbit(min) == std::signbit(max);
-    } else {
-      return true;
-    }
+    return IsConstant(GetMinUnsafe<T>(stats), GetMaxUnsafe<T>(stats));
   });
 }
 
@@ -347,19 +334,6 @@ void NumericStats::SetMin(BaseStatistics& stats, const Value& new_min) {
 void NumericStats::SetMax(BaseStatistics& stats, const Value& new_max) {
   auto& data = NumericStats::GetDataUnsafe(stats);
   SetNumericValueInternal(new_max, stats.GetType(), data.max, data.has_max);
-}
-
-std::optional<hugeint_t> NumericStats::SumOf(const Vector& rows, idx_t count) {
-  return VisitPhysicalType(rows.GetType().InternalType(),
-                           [&]<typename T>() -> std::optional<hugeint_t> {
-                             if constexpr (SUMMABLE<T>) {
-                               return SumOfValues(FlatVector::GetData<T>(rows),
-                                                  FlatVector::Validity(rows), 0,
-                                                  count);
-                             } else {
-                               return std::nullopt;
-                             }
-                           });
 }
 
 Value NumericValueUnionToValueInternal(const LogicalType& type,

@@ -174,7 +174,7 @@ static bool CanReplaceConstantOrNull(const TableFilter& table_filter) {
 
 std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
   LogicalGet& get, std::unique_ptr<LogicalOperator>& node_ptr) {
-  emits_rows_as_read = get.EmitsRowsAsRead();
+  whole_columns = get.EmitsRowsAsRead();
   if (get.function.cardinality) {
     node_stats = get.function.cardinality(context, get.bind_data.get());
   }

@@ -42,6 +42,7 @@
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/numeric_axis.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/cpu_features.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
 
@@ -111,59 +112,35 @@ const_data_ptr_t ScanBase(ColumnScanState& state) {
 
 template<typename T, bool kStats>
 struct FixedSizeAppender {
-  struct SegmentStats {
-    void AddRows(const T*, const duckdb::ValidityMask& validity, idx_t from,
-                 idx_t to) {
-      const auto valid = duckdb::CountValid(validity, from, to);
-      stats.AddCounts(to - from - valid, valid);
-    }
-    void UpdateMinMax(const T& value) { stats.UpdateNumericStats<T>(value); }
+  using Stats = duckdb::StatsWriter<T>;
 
-    duckdb::BaseStatistics& stats;
-  };
-
-  template<typename Stats>
-  IRS_FORCE_INLINE static void CopyFlat(Stats& stats,
-                                        const duckdb::ValidityMask& validity,
-                                        const T* source, T* target,
-                                        idx_t offset, idx_t count) {
-    constexpr idx_t kBits = duckdb::ValidityMask::BITS_PER_VALUE;
-    const auto* words = validity.GetData();
-    for (idx_t i = 0, take = 0; i < count; i += take) {
-      const idx_t row = offset + i;
-      const idx_t shift = row % kBits;
-      take = std::min(kBits - shift, count - i);
-      const auto all = ~duckdb::validity_t{0} >> (kBits - take);
-      const auto word = (words[row / kBits] >> shift) & all;
-      if (word == 0) {
-        absl::c_fill(std::span{target + i, take}, duckdb::NullValue<T>());
-        continue;
-      }
-      const T seed = source[row + std::countr_zero(word)];
-      for (idx_t k = 0; k < take; ++k) {
-        const bool valid = (word >> k) & 1;
-        const T value = source[row + k];
-        stats.UpdateMinMax(valid ? value : seed);
-        target[i + k] = valid ? value : duckdb::NullValue<T>();
-      }
-    }
-  }
-
-  template<typename Stats>
   IRS_FORCE_INLINE static void Copy(Stats& stats,
-                                    const duckdb::UnifiedVectorFormat& data,
+                                    const duckdb::ValidityMask& validity,
                                     const T* source, T* target, idx_t offset,
                                     idx_t count) {
-    SDB_ASSERT(!data.sel->IsSet());
-    stats.AddRows(source, data.validity, offset, offset + count);
-    if (data.validity.CanHaveNull()) {
-      CopyFlat(stats, data.validity, source, target, offset, count);
+    if (validity.CannotHaveNull()) {
+      for (idx_t i = 0; i < count; ++i) {
+        const auto value = source[offset + i];
+        stats.UpdateMinMax(value);
+        target[i] = value;
+      }
       return;
     }
-    for (idx_t i = 0; i < count; ++i) {
-      const auto value = source[offset + i];
-      stats.UpdateMinMax(value);
-      target[i] = value;
+    const duckdb::ValidityWords words{validity, offset, offset + count};
+    for (const auto [row, rows, valid] : words) {
+      const T* from = source + row;
+      T* to = target + (row - offset);
+      if (valid == 0) {
+        std::fill_n(to, rows, duckdb::NullValue<T>());
+        continue;
+      }
+      const T seed = from[std::countr_zero(valid)];
+      for (idx_t i = 0; i < rows; ++i) {
+        const bool is_valid = (valid >> i) & 1;
+        const T value = from[i];
+        stats.UpdateMinMax(is_valid ? value : seed);
+        to[i] = is_valid ? value : duckdb::NullValue<T>();
+      }
     }
   }
 
@@ -181,13 +158,15 @@ struct FixedSizeAppender {
       for (idx_t i = 0; i < copy; ++i) {
         target[i] = source[data.sel->get_index(offset + i)];
       }
-    } else if constexpr (std::is_same_v<T, duckdb::interval_t>) {
-      SegmentStats stats{segment.stats};
-      Copy(stats, data, source, target, offset, copy);
+      segment.stats.AddCounts(0, copy);
     } else {
-      duckdb::StatsWriter<T> stats{checkpoint_data.has_sum};
-      Copy(stats, data, source, target, offset, copy);
-      stats.Merge(segment.stats);
+      SDB_ASSERT(!data.sel->IsSet());
+      WithAvx512([&]() IRS_FORCE_INLINE {
+        Stats stats{checkpoint_data.has_sum};
+        Copy(stats, data.validity, source, target, offset, copy);
+        stats.AddRows(source, data.validity, offset, offset + copy);
+        stats.Merge(segment.stats);
+      });
     }
     segment.count += copy;
     return copy;

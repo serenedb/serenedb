@@ -115,19 +115,18 @@ class BaseStatistics {
 
   optional_idx NullCount() const { return null_count; }
   optional_idx ValueCount() const { return value_count; }
-  void SetCounts(idx_t nulls, idx_t values) {
+  void SetCounts(optional_idx nulls, optional_idx values) {
     null_count = nulls;
     value_count = values;
   }
-  void AddCounts(idx_t nulls, idx_t values);
+  void AddCounts(optional_idx nulls, optional_idx values,
+                 std::optional<hugeint_t> sum = std::nullopt);
 
   static bool CanHaveSum(const LogicalType& type);
   std::optional<hugeint_t> Sum() const {
     return CanHaveNoNull() ? StoredSum() : hugeint_t(0);
   }
   void SetSum(std::optional<hugeint_t> sum);
-  void AddSum(std::optional<hugeint_t> part);
-  void AddRows(const Vector& rows, idx_t count);
 
   void Merge(const BaseStatistics& other,
              StatsMergeType merge_type = StatsMergeType::MERGE_STATS);

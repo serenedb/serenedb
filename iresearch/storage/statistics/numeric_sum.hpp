@@ -69,36 +69,25 @@ struct ValueSum<hugeint_t> {
 };
 
 template<typename T>
-IRS_FORCE_INLINE std::optional<hugeint_t> AddUpValues(
-  const T* values, const ValidityMask& validity, idx_t from, idx_t to) {
-  ValueSum<T> sum;
-  if (validity.CannotHaveNull()) {
-    for (idx_t row = from; row < to; ++row) {
-      sum.Add(values[row]);
-    }
-    return sum.Total();
-  }
-  ForEachWord(validity, from, to,
-              [&](idx_t row, idx_t rows, validity_t valid) IRS_FORCE_INLINE {
-                for (idx_t bit = 0; bit < rows; ++bit) {
-                  sum.Add((valid >> bit) & 1 ? values[row + bit] : T(0));
-                }
-              });
-  return sum.Total();
-}
-
-template<typename T>
-IRS_TARGET_AVX512 std::optional<hugeint_t> AddUpValuesAvx512(
-  const T* values, const ValidityMask& validity, idx_t from, idx_t to) {
-  return AddUpValues(values, validity, from, to);
-}
-
-template<typename T>
 std::optional<hugeint_t> SumOfValues(const T* values,
                                      const ValidityMask& validity, idx_t from,
                                      idx_t to) {
-  return irs::HasAvx512() ? AddUpValuesAvx512(values, validity, from, to)
-                          : AddUpValues(values, validity, from, to);
+  using Sum = std::optional<hugeint_t>;
+  return irs::WithAvx512([&]() IRS_FORCE_INLINE -> Sum {
+    ValueSum<T> sum;
+    if (validity.CannotHaveNull()) {
+      for (idx_t row = from; row < to; ++row) {
+        sum.Add(values[row]);
+      }
+      return sum.Total();
+    }
+    for (const auto [row, rows, valid] : ValidityWords(validity, from, to)) {
+      for (idx_t i = 0; i < rows; ++i) {
+        sum.Add((valid >> i) & 1 ? values[row + i] : T(0));
+      }
+    }
+    return sum.Total();
+  });
 }
 
 }  // namespace duckdb

@@ -905,11 +905,11 @@ void FlushContainer(RoaringCompressState& state) {
   }
   Finalize(container);
   state.total_count += container.appended_count;
-  SDB_ASSERT(!container.uncompressed ||
-             (container.null_count != 0 &&
-              container.null_count != container.appended_count));
-  state.stats_writer.AddNulls(container.null_count);
-  state.stats_writer.AddValues(container.appended_count - container.null_count);
+  const idx_t nulls = container.null_count;
+  const idx_t values = container.appended_count - nulls;
+  SDB_ASSERT(!container.uncompressed || (nulls != 0 && values != 0));
+  state.stats_writer.AddNulls(nulls);
+  state.stats_writer.AddValues(values);
   state.segment.count += container.appended_count;
   Reset(container);
 }

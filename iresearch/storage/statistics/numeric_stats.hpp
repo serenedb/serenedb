@@ -12,7 +12,6 @@
 #pragma once
 
 #include <cmath>
-#include <optional>
 #include <span>
 #include <type_traits>
 
@@ -52,6 +51,19 @@ struct NumericStats {
 
   //! Returns true if the stats has a constant value
   static bool IsConstant(const BaseStatistics& stats);
+  template<typename T>
+  static bool IsConstant(T min, T max) {
+    if (GreaterThan::Operation(max, min)) {
+      return false;
+    }
+    if constexpr (std::is_floating_point_v<T>) {
+      // -0.0 == 0.0, so a zero range is only constant if both bounds have the
+      // same sign
+      return min != T(0) || std::signbit(min) == std::signbit(max);
+    } else {
+      return true;
+    }
+  }
   //! Returns true if the stats has both a min and max value defined
   static bool HasMinMax(const BaseStatistics& stats);
   //! Returns true if the stats has a min value defined
@@ -70,7 +82,6 @@ struct NumericStats {
   static void SetMin(BaseStatistics& stats, const Value& val);
   //! Sets the max value of the statistics
   static void SetMax(BaseStatistics& stats, const Value& val);
-  static std::optional<hugeint_t> SumOf(const Vector& rows, idx_t count);
 
   template<typename T>
   static void SetMax(BaseStatistics& stats, T val) {

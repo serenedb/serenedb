@@ -218,6 +218,8 @@ class Values final : public State {
     auto stats = duckdb::BaseStatistics::CreateEmpty(type);
     if (stats.GetStatsType() == duckdb::StatisticsType::NUMERIC_STATS) {
       _stats.Merge(stats);
+    } else {
+      _stats.MergeBase(stats);
     }
     return stats;
   }
@@ -489,27 +491,30 @@ class Values final : public State {
     const size_t at = _owned.size();
     MarkNulls(validity, at, count);
     _owned.resize(at + count);
-    U last = _last;
-    duckdb::ForEachWord(
-      validity, 0, count,
-      [&](size_t row, size_t rows, duckdb::validity_t valid) {
-        const auto* values = reinterpret_cast<const U*>(data) + row;
-        U* filled = _owned.data() + at + row;
-        if (2 * static_cast<size_t>(std::popcount(valid)) < rows) {
-          for (size_t i = 0; i < rows; ++i) {
-            last = (valid >> i) & 1 ? values[i] : last;
-            filled[i] = last;
-          }
-          return;
+    _last = CopyOverNulls(reinterpret_cast<const U*>(data), validity, count,
+                          _last, _owned.data() + at);
+  }
+
+  static U CopyOverNulls(const U* values, const duckdb::ValidityMask& validity,
+                         size_t count, U last, U* out) {
+    const duckdb::ValidityWords words{validity, 0, count};
+    for (const auto [row, rows, valid] : words) {
+      const U* from = values + row;
+      U* to = out + row;
+      const auto nulls = valid ^ duckdb::ValidityMask::EntryWithValidBits(rows);
+      if (std::popcount(nulls) > std::popcount(valid)) {
+        for (size_t i = 0; i < rows; ++i) {
+          last = (valid >> i) & 1 ? from[i] : last;
+          to[i] = last;
         }
-        std::copy_n(values, rows, filled);
-        const auto nulls =
-          ~valid & duckdb::ValidityMask::EntryWithValidBits(rows);
-        ForEachSetBit(
-          nulls, [&](size_t i) { filled[i] = i == 0 ? last : filled[i - 1]; });
-        last = filled[rows - 1];
-      });
-    _last = last;
+        continue;
+      }
+      std::copy_n(from, rows, to);
+      ForEachSetBit(nulls,
+                    [&](size_t i) { to[i] = i == 0 ? last : to[i - 1]; });
+      last = to[rows - 1];
+    }
+    return last;
   }
 
   static constexpr size_t kScaleSeeds = 8;

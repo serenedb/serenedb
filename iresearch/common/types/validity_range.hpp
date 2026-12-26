@@ -51,17 +51,45 @@ inline idx_t CountValid(const ValidityMask& mask, idx_t from, idx_t to) {
   return valid + static_cast<idx_t>(std::popcount(word));
 }
 
-template<typename VISIT>
-IRS_FORCE_INLINE void ForEachWord(const ValidityMask& mask, idx_t from,
-                                  idx_t to, VISIT&& visit) {
-  constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
-  for (idx_t row = from; row < to;) {
-    const auto rows = std::min(BITS - row % BITS, to - row);
-    visit(row, rows,
-          (mask.GetValidityEntryUnsafe(row / BITS) >> row % BITS) &
-            ValidityMask::EntryWithValidBits(rows));
-    row += rows;
-  }
-}
+class ValidityWords {
+ public:
+  ValidityWords(const ValidityMask& mask, idx_t from, idx_t to)
+    : mask(mask), from(from), to(to) {}
+
+  struct Word {
+    idx_t row;
+    idx_t rows;
+    validity_t valid;
+  };
+
+  struct Iterator {
+    static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
+
+    const ValidityWords& words;
+    idx_t row;
+
+    IRS_FORCE_INLINE Word operator*() const {
+      const auto shift = row % BITS;
+      const auto rows = std::min(BITS - shift, words.to - row);
+      const auto word = words.mask.GetValidityEntryUnsafe(row / BITS) >> shift;
+      return {row, rows, word & ValidityMask::EntryWithValidBits(rows)};
+    }
+    IRS_FORCE_INLINE Iterator& operator++() {
+      row = std::min(row - row % BITS + BITS, words.to);
+      return *this;
+    }
+    IRS_FORCE_INLINE bool operator==(const Iterator& other) const {
+      return row == other.row;
+    }
+  };
+
+  Iterator begin() const { return {*this, from}; }
+  Iterator end() const { return {*this, to}; }
+
+ private:
+  const ValidityMask& mask;
+  idx_t from;
+  idx_t to;
+};
 
 }  // namespace duckdb

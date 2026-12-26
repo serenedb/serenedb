@@ -16,7 +16,6 @@
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/function/variant/variant_shredding.hpp"
 #include "iresearch/storage/statistics/array_stats.hpp"
 #include "iresearch/storage/statistics/list_stats.hpp"
@@ -231,7 +230,9 @@ bool BaseStatistics::CanHaveSum(const LogicalType& type) {
          GetStatsType(type) == StatisticsType::STRING_STATS;
 }
 
-void BaseStatistics::AddCounts(idx_t nulls, idx_t values) {
+void BaseStatistics::AddCounts(optional_idx nulls, optional_idx values,
+                               std::optional<hugeint_t> sum) {
+  SetSum(Add(Sum(), sum));
   null_count = Add(null_count, nulls);
   value_count = Add(value_count, values);
 }
@@ -272,32 +273,13 @@ void BaseStatistics::SetSum(std::optional<hugeint_t> sum) {
   }
 }
 
-void BaseStatistics::AddSum(std::optional<hugeint_t> part) {
-  SetSum(Add(Sum(), part));
-}
-
-void BaseStatistics::AddRows(const Vector& rows, idx_t count) {
-  const auto valid = FlatVector::Validity(rows).CountValid(count);
-  if (GetStatsType() == StatisticsType::NUMERIC_STATS && CanHaveSum(type)) {
-    AddSum(NumericStats::SumOf(rows, count));
-  }
-  AddCounts(count - valid, valid);
-}
-
 void BaseStatistics::Merge(const BaseStatistics& other,
                            StatsMergeType merge_type) {
-  if (other.GetType().id() == LogicalTypeId::VALIDITY &&
-      type.id() != LogicalTypeId::VALIDITY) {
-    null_count = CanHaveNull() ? null_count : other.null_count;
-    value_count = CanHaveNoNull() ? value_count : other.value_count;
-  } else if (merge_type == StatsMergeType::EXPAND_BOUNDS) {
-    SetCanHaveNull(CanHaveNull() || other.CanHaveNull());
-    SetCanHaveNoNull(CanHaveNoNull() || other.CanHaveNoNull());
+  if (merge_type == StatsMergeType::EXPAND_BOUNDS) {
+    CombineValidity(*this, other);
     SetSum(std::nullopt);
   } else {
-    SetSum(Add(Sum(), other.Sum()));
-    null_count = Add(null_count, other.null_count);
-    value_count = Add(value_count, other.value_count);
+    AddCounts(other.null_count, other.value_count, other.Sum());
   }
   switch (GetStatsType()) {
     case StatisticsType::NUMERIC_STATS:

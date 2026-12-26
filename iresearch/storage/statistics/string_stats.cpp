@@ -630,7 +630,6 @@ void StringStats::Merge(BaseStatistics& stats,
   other_data.has_min_string_length = true;
   other_data.min_string_length = stats_writer.min_string_length;
   Merge(stats, other_data);
-  stats.AddSum(Hugeint::Convert(stats_writer.total_string_length));
 }
 
 FilterPropagateResult StringStats::CheckZonemap(

@@ -139,7 +139,7 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
     case LogicalOperatorType::LOGICAL_WINDOW:
       break;
     default:
-      emits_rows_as_read = false;
+      whole_columns = false;
   }
 
   if (mode == StatisticsPropagationMode::FULL && uncompressed.get() != &node &&
@@ -237,7 +237,7 @@ std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(
   if (!stats || expr->IsVolatile()) {
     return nullptr;
   }
-  if (!emits_rows_as_read ||
+  if (!whole_columns ||
       expr->GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
     stats->ResetAdditiveStatistics();
   }

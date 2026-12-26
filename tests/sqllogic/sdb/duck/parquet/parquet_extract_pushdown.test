@@ -225,22 +225,22 @@ endloop
 query
 select stats(v.z) from '${__TEST_DIR__}/variant_unshredded_filter_pushdown.parquet' limit 1;
 ----
-{"fully_shredded":{"stats":{"has_no_null":true,"has_null":false,"max":990000,"min":0},"type":"BIGINT"},"has_no_null":true,"has_null":true,"shredding_state":"SHREDDED"}
+{"fully_shredded":{"stats":{"max":990000,"min":0,"null_count":0,"value_count":101},"type":"BIGINT"},"null_count":null,"shredding_state":"SHREDDED","value_count":null}
 
 # as above
 query
 select stats(v.y::UINTEGER) from '${__TEST_DIR__}/variant_unshredded_filter_pushdown.parquet' where variant_typeof(v.x) == 'INT64' and v.x = 5 limit 1;
 ----
-{"has_no_null":true,"has_null":true}
+{"null_count":null,"value_count":null}
 
 # as above
 query
 select stats(v.y::UINTEGER), stats(v.y) from '${__TEST_DIR__}/variant_unshredded_filter_pushdown.parquet' where variant_typeof(v.x) == 'INT64' and v.x = 5 limit 1;
 ----
-{"has_no_null":true,"has_null":true}	{"has_no_null":true,"has_null":true,"shredding_state":"INCONSISTENT"}
+{"null_count":null,"value_count":null}	{"null_count":null,"shredding_state":"INCONSISTENT","value_count":null}
 
 # as above
 query
 select stats(v), stats(v.y::UINTEGER), stats(v.y), stats(v.z) from '${__TEST_DIR__}/variant_unshredded_filter_pushdown.parquet' where variant_typeof(v.x) == 'INT64' and v.x = 5 limit 1;
 ----
-{"fully_shredded":{"z":{"stats":{"has_no_null":true,"has_null":false,"max":990000,"min":0},"type":"BIGINT"}},"has_no_null":true,"has_null":true,"shredding_state":"SHREDDED"}	{"has_no_null":true,"has_null":true}	{"has_no_null":true,"has_null":true,"shredding_state":"INCONSISTENT"}	{"fully_shredded":{"stats":{"has_no_null":true,"has_null":false,"max":990000,"min":0},"type":"BIGINT"},"has_no_null":true,"has_null":true,"shredding_state":"SHREDDED"}
+{"fully_shredded":{"z":{"stats":{"max":990000,"min":0,"null_count":0,"value_count":101},"type":"BIGINT"}},"null_count":null,"shredding_state":"SHREDDED","value_count":null}	{"null_count":null,"value_count":null}	{"null_count":null,"shredding_state":"INCONSISTENT","value_count":null}	{"fully_shredded":{"stats":{"max":990000,"min":0,"null_count":0,"value_count":101},"type":"BIGINT"},"null_count":null,"shredding_state":"SHREDDED","value_count":null}

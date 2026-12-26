@@ -60,7 +60,7 @@ bool Compress(const Codec& codec, ColumnDataCheckpointData& data) {
     return false;
   }
   auto stats = duckdb::BaseStatistics::CreateEmpty(data.type);
-  stats.SetHasNoNullFast();
+  stats.AddCounts(0, data.rows.count);
   data.flush(codec, std::move(stats), data.rows.count, {}, {});
   return true;
 }

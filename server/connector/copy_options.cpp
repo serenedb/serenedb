@@ -40,7 +40,7 @@ std::unique_ptr<duckdb::CopyInfo> BindCopyOptions(
 duckdb::FileCompressionType BindCopyFromStdin(
   duckdb::ClientContext& context, duckdb::CopyInfo& info,
   std::optional<duckdb::CopyFormat> native) {
-  bool alias = false;
+  bool alias = native && *native != duckdb::CopyFormat::BINARY;
   context.RunFunctionInTransaction([&] {
     auto binder = duckdb::Binder::CreateBinder(context);
     binder->BindCopyOptions(info);
@@ -49,14 +49,13 @@ duckdb::FileCompressionType BindCopyFromStdin(
         binder->ResolveCopyFunction(info));
     }
   });
-  if (!native) {
-    return duckdb::TakeReadCompression(info.options, alias);
+  auto compression = duckdb::TakeReadCompression(info.options, alias);
+  if (native) {
+    auto options = duckdb::ParseCopyFormatOptions(*native, true, info.options);
+    duckdb::CheckCopyFormatOptions(options, true);
   }
-  auto options = duckdb::ParseCopyFormatOptions(*native, true, info.options);
-  duckdb::CheckCopyFormatOptions(options, true);
-  info.options.erase("file_compression");
-  info.options.erase("compression");
-  return std::move(options.compression);
+  return std::move(compression)
+    .value_or(duckdb::FileCompressionType::AUTO_DETECT);
 }
 
 bool HasEncodingOption(const duckdb::CopyInfo& info) {

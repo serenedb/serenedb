@@ -54,10 +54,11 @@ void DuckDBDefaults(CopyInfo &info) {
 std::unique_ptr<FunctionData> PostgresCopyFromBind(ClientContext &context, CopyFromFunctionBindInput &input,
                                               std::vector<Identifier> &expected_names, std::vector<LogicalType> &expected_types,
                                               CopyFormat format, bool end_marker_stripped) {
-	auto options = ParseCopyFormatOptions(format, true, input.info.options);
 	input.tf.get_partition_data = nullptr;
 	input.tf.order_preservation_type = OrderPreservationType::NO_ORDER;
-	if (!options.foreign.empty() || (format == CopyFormat::CSV && input.info.is_format_auto_detected)) {
+	const bool infer_csv = format == CopyFormat::CSV && input.info.is_format_auto_detected;
+	auto options = infer_csv ? CopyFormatOptions{} : ParseCopyFormatOptions(format, true, input.info.options);
+	if (infer_csv || !options.foreign.empty()) {
 		auto info = input.info.Copy();
 		DuckDBDefaults(*info);
 		CopyFromFunctionBindInput duckdb_input(*info, input.tf, input.table);

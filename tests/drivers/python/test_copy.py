@@ -61,6 +61,7 @@ def _drop(conn: psycopg.Connection, table: str) -> None:
     ("FORMAT csv, SAMPLE_SIZE 1000, COMPRESSION gzip, FILE_COMPRESSION gzip", gzip.compress(b"1,ok\n"), [(1, "ok")]),
     ("FORMAT csv, AUTO_DETECT true, COMPRESSION gzip", gzip.compress(b"1,ok\n"), [(1, "ok")]),
     ("FORMAT csv, FILE_COMPRESSION none", b"2,raw\n", [(2, "raw")]),
+    ("FORMAT json, COMPRESSION gzip", gzip.compress(b'{"x":3,"label":"alias"}\n'), [(3, "alias")]),
     ("FORMAT ndjson, COMPRESSION gzip", gzip.compress(b'{"x":3,"label":"alias"}\n'), [(3, "alias")]),
     ("FORMAT jsonl, COMPRESSION gzip", gzip.compress(b'{"x":3,"label":"alias"}\n'), [(3, "alias")]),
     ("FORMAT json", gzip.compress(b'{"x":3,"label":"fragmented"}\n'), [(3, "fragmented")]),

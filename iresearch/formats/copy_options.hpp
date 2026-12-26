@@ -182,22 +182,37 @@ DUCKDB_API FileCompressionType ParseFileCompressionOption(const Value &value, co
 DUCKDB_API FileCompressionType ParseFileCompressionOption(const std::vector<Value> &values, const Identifier &key,
                                                          optional_ptr<FileSystem> codecs = nullptr);
 
-template <typename Options>
-FileCompressionType TakeReadCompression(Options &options, bool compression_alias, optional_ptr<FileSystem> codecs = nullptr) {
-	auto mode = FileCompressionType::AUTO_DETECT;
-	bool specified = false;
-	auto take = [&](const Identifier &key) {
+inline bool IsReadCompressionOption(const Identifier &key, bool alias) {
+	return key == "file_compression" || (alias && key == "compression");
+}
+
+template <bool consume = false, typename Options>
+std::optional<FileCompressionType> ParseReadCompression(Options &options, bool alias,
+                                                        optional_ptr<FileSystem> codecs = nullptr) {
+	std::optional<FileCompressionType> mode;
+	auto parse = [&](const Identifier &key) {
 		auto it = options.find(key);
 		if (it != options.end()) {
-			mode.SetReadOption(ParseFileCompressionOption(it->second, key, codecs), specified);
-			options.erase(it);
+			auto parsed = ParseFileCompressionOption(it->second, key, codecs);
+			if (mode && *mode != parsed) {
+				throw InvalidInputException("compression and file_compression must specify the same codec");
+			}
+			mode = std::move(parsed);
+			if constexpr (consume) {
+				options.erase(it);
+			}
 		}
 	};
-	take("file_compression");
-	if (compression_alias) {
-		take("compression");
+	parse("file_compression");
+	if (alias) {
+		parse("compression");
 	}
 	return mode;
+}
+
+template <typename Options>
+std::optional<FileCompressionType> TakeReadCompression(Options &options, bool alias, optional_ptr<FileSystem> codecs = nullptr) {
+	return ParseReadCompression<true>(options, alias, codecs);
 }
 
 struct CopyCompression {

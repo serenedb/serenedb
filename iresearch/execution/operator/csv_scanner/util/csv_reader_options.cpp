@@ -1,5 +1,6 @@
 #include "iresearch/execution/operator/csv_scanner/csv_reader_options.hpp"
 #include "iresearch/common/bind_helpers.hpp"
+#include "iresearch/common/file_system.hpp"
 #include "iresearch/common/vector_size.hpp"
 #include "iresearch/common/string_util.hpp"
 #include <magic_enum/magic_enum.hpp>
@@ -142,11 +143,7 @@ void CSVReaderOptions::ApplyOption(const CsvOptionValue &option, const Identifie
 		null_str = option.texts;
 		break;
 	case CopyOptionId::COMPRESSION:
-		if (write) {
-			compression = option.compression;
-		} else {
-			compression.SetReadOption(option.compression, compression_specified);
-		}
+		compression = option.compression;
 		break;
 	case CopyOptionId::STRICT_MODE:
 		SetRFC4180(option.flag);
@@ -403,6 +400,8 @@ std::string CSVReaderOptions::GetUserDefinedParameters() const {
 
 void CSVReaderOptions::FromNamedParameters(const named_argument_map_t &in, ClientContext &context,
                                            MultiFileOptions &file_options) {
+	compression =
+	    ParseReadCompression(in, true, FileSystem::GetFileSystem(context)).value_or(FileCompressionType::AUTO_DETECT);
 	for (auto &kv : in) {
 		if (MultiFileReader().ParseOption(kv.first, kv.second, file_options, context)) {
 			continue;
@@ -417,6 +416,9 @@ void CSVReaderOptions::ParseOption(ClientContext &context, const Identifier &key
 		// the parameter list is rendered back into a SQL prompt by GetUserDefinedParameters, so it is stored
 		// normalized to lowercase rather than echoing back whatever casing the user wrote
 		user_defined_parameters[Identifier(absl::AsciiStrToLower(key.GetIdentifierName()))] = val.ToSQLString();
+	}
+	if (IsReadCompressionOption(key, true)) {
+		return;
 	}
 	if (key == "columns") {
 		if (!name_list.empty()) {

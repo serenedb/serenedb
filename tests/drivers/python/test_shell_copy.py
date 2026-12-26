@@ -56,6 +56,22 @@ def _run_shell_with_data(sql: str, stdin_data: bytes, *,
     )
 
 
+def test_sniff_csv_compression_options(tmp_path: Path) -> None:
+    path = tmp_path / "input.csv"
+    path.write_bytes(gzip.compress(b"id,label\n1,one\n2,two\n"))
+    shell = [SERENEDB_BIN, "shell", "-X", "-A", "-t", "-c"]
+    query = (f"SELECT UserArguments, Prompt FROM sniff_csv('{path}', "
+             "compression='gzip', file_compression='gzip')")
+    result = subprocess.run(shell + [query], capture_output=True, text=True, timeout=5)
+    assert result.returncode == 0, result.stderr
+    arguments, prompt = result.stdout.split("|")
+    assert arguments == "compression='gzip', file_compression='gzip'"
+    assert arguments in prompt
+    conflict = query.replace("file_compression='gzip'", "file_compression='none'")
+    result = subprocess.run(shell + [conflict], capture_output=True, text=True, timeout=5)
+    assert result.returncode != 0 and "must specify the same codec" in result.stderr
+
+
 @pytest.mark.parametrize("compressed", [False, True])
 def test_arrow_stream_input(tmp_path: Path, compressed: bool) -> None:
     shell = [SERENEDB_BIN, "shell", "-X", "-A", "-t", "-c"]

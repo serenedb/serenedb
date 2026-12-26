@@ -60,8 +60,9 @@ OpenFileInfo TableFunctionFileBindInput::GetFile(ClientContext &context, const T
 		throw BinderException("%s requires a non-NULL file name", input.table_function.GetName().GetIdentifierName());
 	}
 	OpenFileInfo file(StringValue::Get(input.inputs[0]));
-	file.SetReadCompression(
-	    TakeReadCompression(input.named_parameters, compression_alias, FileSystem::GetFileSystem(context)));
+	if (auto mode = TakeReadCompression(input.named_parameters, compression_alias, FileSystem::GetFileSystem(context))) {
+		file.SetReadCompression(*mode);
+	}
 	context.CheckFileAccess(file.path, RoleCapability::ReadServerFiles);
 	return file;
 }
@@ -563,29 +564,15 @@ std::optional<std::pair<Identifier, LogicalType>> TableFunctionMultiFileWrapper:
 	return std::make_pair(option->name, option->type);
 }
 
-void TableFunctionMultiFileWrapper::ParseNamedParameter(const Identifier &key, const Identifier &name, const Value &val,
-                                                        TableFunctionFileReaderOptions &options,
-                                                        optional_ptr<FileSystem> codecs) const {
-	if (key == "file_compression" || (key == "compression" && settings.compression_is_file_compression)) {
-		auto mode = ParseFileCompressionOption(val, key, codecs);
-		if (options.read_compression) {
-			options.read_compression->CheckReadOption(mode);
-		}
-		options.read_compression = std::move(mode);
-		return;
-	}
-	// under the name of the option, whichever alias was used
-	options.named_parameters[name] = val;
-}
-
-bool TableFunctionMultiFileWrapper::ParseOption(ClientContext &context, const Identifier &key, const Value &val,
+bool TableFunctionMultiFileWrapper::ParseOption(const Identifier &key, const Value &val,
                                                 MultiFileOptions &file_options,
                                                 TableFunctionFileReaderOptions &options) const {
 	auto declared_option = GetDeclaredOption(function, key);
 	if (!declared_option) {
 		return false;
 	}
-	ParseNamedParameter(key, declared_option->first, val, options, FileSystem::GetFileSystem(context));
+	// under the name of the option, whichever alias was used
+	options.named_parameters[declared_option->first] = val;
 	if (!settings.sample_files_parameter.empty() && key == settings.sample_files_parameter) {
 		// this parameter of the wrapped function also sets how many files are sampled to determine the schema - a
 		// value we cannot use is left to the function to report, in its own words, when it binds
@@ -600,7 +587,7 @@ bool TableFunctionMultiFileWrapper::ParseCopyOption(const Identifier &key, const
 	if (!declared_option) {
 		return false;
 	}
-	ParseNamedParameter(key, declared_option->first, CopyOptionValue(key, declared_option->second, values), options);
+	options.named_parameters[declared_option->first] = CopyOptionValue(key, declared_option->second, values);
 	return true;
 }
 
@@ -636,6 +623,8 @@ void TableFunctionMultiFileWrapper::FinalizeCopyBind(TableFunctionFileReaderOpti
 	options.copy_rules = copy_rules;
 	if (copy_rules) {
 		options.read_compression = copy_rules->options.compression;
+	} else {
+		options.read_compression = TakeReadCompression(options.named_parameters, settings.compression_is_file_compression);
 	}
 }
 

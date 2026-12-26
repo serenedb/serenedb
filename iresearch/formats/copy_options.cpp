@@ -260,11 +260,6 @@ CsvOptionValue ParsePostgresWriteOption(const Identifier &key, const std::vector
 }
 
 CsvOptionValue ParsePostgresOption(const CopyDialect &dialect, const Identifier &key, const std::vector<Value> &values) {
-	if (dialect.from && (key == "file_compression" || (key == "compression" && dialect.format != CopyFormat::BINARY))) {
-		auto option = Option(CopyOptionId::COMPRESSION);
-		option.compression = ParseFileCompressionOption(values, key);
-		return option;
-	}
 	const bool csv = dialect.format == CopyFormat::CSV;
 	if (key == "format") {
 		return Option(CopyOptionId::IGNORED);
@@ -474,10 +469,9 @@ bool ParseDuckDBBaseOption(const CopyDialect &dialect, const Identifier &key, co
 	} else if (key == "nullstr" || key == "null") {
 		option.id = CopyOptionId::NULL_STR;
 		option.texts = DuckDBNulls(dialect, value, key);
-	} else if (key == "compression" || (dialect.from && key == "file_compression")) {
+	} else if (!dialect.from && key == "compression") {
 		option.id = CopyOptionId::COMPRESSION;
-		option.compression = dialect.from ? ParseFileCompressionOption(value, key)
-		                                  : FileCompressionType(CopyOptionString(value, key));
+		option.compression = FileCompressionType(CopyOptionString(value, key));
 	} else if (key == "strict_mode") {
 		option.id = CopyOptionId::STRICT_MODE;
 		option.flag = CopyOptionBool(value, key);
@@ -1103,15 +1097,16 @@ CopyFormatOptions ParseCopyFormatOptions(CopyFormat format, bool from, const ide
 	result.delimiter = dialect.default_delimiter;
 	result.null_str = dialect.default_null;
 	bool escape_set = false;
-	bool compression_specified = false;
+	const bool alias = format != CopyFormat::BINARY;
 	for (auto &entry : options) {
-		auto option = ParseCopyOption(dialect, entry.first, entry.second);
-		if (from && option.id == CopyOptionId::COMPRESSION) {
-			result.compression.SetReadOption(option.compression, compression_specified);
-		} else {
-			ApplyCopyOption(result, option);
+		if (from && IsReadCompressionOption(entry.first, alias)) {
+			continue;
 		}
+		ApplyCopyOption(result, ParseCopyOption(dialect, entry.first, entry.second));
 		escape_set |= entry.first == "escape";
+	}
+	if (from && result.foreign.empty()) {
+		result.compression = ParseReadCompression(options, alias).value_or(FileCompressionType::AUTO_DETECT);
 	}
 	if (format == CopyFormat::CSV && !escape_set) {
 		result.escape = result.quote;

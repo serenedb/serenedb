@@ -494,7 +494,7 @@ public:
 	void InitializeFileOptions(MultiFileOptions &file_options) const;
 	bool ParseCopyOption(const Identifier &key, const std::vector<Value> &values,
 	                     TableFunctionFileReaderOptions &options) const;
-	bool ParseOption(ClientContext &context, const Identifier &key, const Value &val, MultiFileOptions &file_options,
+	bool ParseOption(const Identifier &key, const Value &val, MultiFileOptions &file_options,
 	                 TableFunctionFileReaderOptions &options) const;
 	void FinalizeCopyBind(TableFunctionFileReaderOptions &options, const std::vector<Identifier> &expected_names,
 	                      const std::vector<LogicalType> &expected_types) const;
@@ -536,9 +536,6 @@ public:
 	static Value CopyOptionValue(const Identifier &key, const LogicalType &type, const std::vector<Value> &values);
 
 private:
-	//! Parse a named parameter of the wrapped function
-	void ParseNamedParameter(const Identifier &key, const Identifier &name, const Value &val,
-	                         TableFunctionFileReaderOptions &options, optional_ptr<FileSystem> codecs = nullptr) const;
 	//! Release the per-file bind data that is only needed while combining schemas
 	static void ReleaseBindData(const std::vector<std::shared_ptr<BaseUnionData>> &union_data);
 

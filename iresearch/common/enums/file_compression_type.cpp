@@ -29,20 +29,6 @@ FileCompressionType::FileCompressionType(std::string compression_p) : compressio
 	}
 }
 
-void FileCompressionType::CheckReadOption(const FileCompressionType &value) const {
-	if (*this != value) {
-		throw InvalidInputException("compression and file_compression must specify the same codec");
-	}
-}
-
-void FileCompressionType::SetReadOption(const FileCompressionType &value, bool &specified) {
-	if (specified) {
-		CheckReadOption(value);
-	}
-	*this = value;
-	specified = true;
-}
-
 bool FileCompressionType::operator==(const FileCompressionType &other) const {
 	return compression == other.compression;
 }

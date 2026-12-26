@@ -4,6 +4,7 @@
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/multi_file/multi_file_data.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
+#include "iresearch/formats/copy_options.hpp"
 #include "iresearch/function/copy_function.hpp"
 #include "iresearch/function/function_set.hpp"
 #include "iresearch/function/partition_stats.hpp"
@@ -212,11 +213,14 @@ public:
 			if (multi_file_reader->ParseOption(kv.first, kv.second, file_options, context)) {
 				continue;
 			}
-			if (interface->ParseOption(context, kv.first, kv.second, file_options, *options)) {
+			if (interface->ParseOption(kv.first, kv.second, file_options, *options)) {
 				continue;
 			}
 			throw NotImplementedException("Unimplemented option %s", kv.first);
 		}
+		options->read_compression =
+		    TakeReadCompression(options->named_parameters, interface->settings.compression_is_file_compression,
+		                        FileSystem::GetFileSystem(context));
 		return MultiFileBindInternal(context, std::move(multi_file_reader), std::move(file_list), return_types, names,
 		                             std::move(file_options), std::move(options), std::move(interface),
 		                             input.table_function.GetName());

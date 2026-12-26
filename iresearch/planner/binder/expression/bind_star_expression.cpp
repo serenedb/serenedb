@@ -430,6 +430,23 @@ bool Binder::IsQualifiedCountStar(const ParsedExpression& expr) {
   return counted && IsQualifiedStar(*counted);
 }
 
+void Binder::CountRowOfOuterTable(ParsedExpression& expr) {
+  if (!IsQualifiedCountStar(expr)) {
+    return;
+  }
+  auto& counted = GetFunctionArgumentsMutable(expr)[0];
+  const auto& star = counted.GetExpression().Cast<StarExpression>();
+  const QualifiedName relation{star.RelationName()};
+  if (bind_context.GetBinding(relation) ||
+      bind_context.FindColumn({.name = relation.name}, star.GetQueryLocation())
+        .table) {
+    return;
+  }
+  if (const auto table = bind_context.FindNearest(relation).only) {
+    counted = FunctionArgument(RowOf(*table));
+  }
+}
+
 //! CASE WHEN col1 IS NOT NULL OR ... OR coln IS NOT NULL THEN 1 END
 static std::unique_ptr<ParsedExpression> AnyColumnNotNull(
   std::vector<std::unique_ptr<ParsedExpression>> columns) {

@@ -160,6 +160,7 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression& window,
       return BindMacro(macro, routines, depth, macro_expr);
     }
   }
+  binder.CountRowOfOuterTable(window);
   auto count_star = binder.TryRewriteQualifiedCountStar(window, this);
   if (count_star) {
     return BindWindowExpression(count_star->Cast<WindowExpression>(), depth);

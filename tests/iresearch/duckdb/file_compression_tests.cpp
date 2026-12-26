@@ -73,7 +73,7 @@ TEST_F(FileCompressionTest, ShortSequentialReads) {
   auto& observed = *source;
   VirtualFileSystem fs(std::move(source));
   auto path = (test_dir() / "short.gz").string();
-  auto read = [&](FileOpenFlags flags) {
+  auto read = [&](FileOpenFlags flags, size_t chunk = 16) {
     observed.reads = 0;
     auto file = fs.OpenFile(path, flags);
     EXPECT_EQ(observed.reads, 0);
@@ -82,7 +82,7 @@ TEST_F(FileCompressionTest, ShortSequentialReads) {
     EXPECT_ANY_THROW(file->SeekPosition());
     std::string result;
     char buf[16];
-    while (auto count = file->Read(buf, sizeof(buf))) {
+    while (auto count = file->Read(buf, chunk)) {
       result.append(buf, static_cast<size_t>(count));
     }
     return result;
@@ -92,6 +92,8 @@ TEST_F(FileCompressionTest, ShortSequentialReads) {
     std::ofstream(path, std::ios::binary) << plain;
     EXPECT_EQ(read(detect), plain);
   }
+  std::ofstream(path, std::ios::binary) << "\x1fxyz";
+  EXPECT_EQ(read(detect, 1), "\x1fxyz");
   std::string truncated("\x1f\x8b\x08", 3);
   std::ofstream(path, std::ios::binary) << truncated;
   EXPECT_EQ(read(FileFlags::FILE_FLAGS_READ), truncated);

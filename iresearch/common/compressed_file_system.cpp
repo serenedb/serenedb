@@ -1,5 +1,4 @@
 #include "iresearch/common/compressed_file_system.hpp"
-#include "iresearch/common/file_name_extensions.hpp"
 #include "iresearch/logging/log_manager.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/formats/block_codecs.hpp"
@@ -14,45 +13,87 @@ namespace duckdb {
 
 static constexpr idx_t DIRECT_READ_BYTES = 1 << 16;
 
-FileCompressionType FileStreamDecoder::Detect(const FileCompressionType &candidate, std::string_view prefix, bool at_eof) {
-	auto detected = DetectFileCompression(prefix, at_eof);
-	if (!detected.IsAutoDetect() && !candidate.IsAutoDetect() && candidate != detected) {
-		return FileCompressionType::UNCOMPRESSED;
+FileCompressionType FileStreamDecoder::Detect(std::string_view prefix, bool at_eof, const FileCompressionType &candidate) {
+	constexpr std::string_view gzip = "\x1f\x8b";
+	constexpr std::string_view zstd = "\x28\xb5\x2f\xfd";
+	constexpr std::string_view skippable_tail = "\x2a\x4d\x18";
+	const bool skippable = !prefix.empty() && (static_cast<uint8_t>(prefix[0]) & 0xf0) == 0x50;
+	const bool any = candidate.IsAutoDetect();
+	const bool allow_gzip = any || candidate == FileCompressionType::GZIP;
+	const bool allow_zstd = any || candidate == FileCompressionType::ZSTD;
+	if (allow_gzip && prefix.starts_with(gzip)) {
+		return FileCompressionType::GZIP;
 	}
-	return detected;
+	if (allow_zstd && (prefix.starts_with(zstd) || (skippable && prefix.substr(1).starts_with(skippable_tail)))) {
+		return FileCompressionType::ZSTD;
+	}
+	const bool partial_zstd = zstd.starts_with(prefix) || (skippable && skippable_tail.starts_with(prefix.substr(1)));
+	if (!at_eof && ((allow_gzip && gzip.starts_with(prefix)) || (allow_zstd && partial_zstd))) {
+		return FileCompressionType::AUTO_DETECT;
+	}
+	return FileCompressionType::UNCOMPRESSED;
 }
 
-FileStreamDecoder::FileStreamDecoder(const FileCompressionType &type, std::string_view path)
-    : decoder(type == FileCompressionType::GZIP ? BlockCodec::GZIP : BlockCodec::ZSTD),
-      name(type == FileCompressionType::GZIP ? "GZIP" : "ZSTD"), path(path) {
+void FileStreamDecoder::Start(const FileCompressionType &type) {
+	detecting = type.IsAutoDetect();
+	if (!type.IsCompressed()) {
+		return;
+	}
 	if (type != FileCompressionType::GZIP && type != FileCompressionType::ZSTD) {
 		throw NotImplementedException("Unsupported stream compression: %s", type.ToString());
 	}
+	name = type == FileCompressionType::GZIP ? "GZIP" : "ZSTD";
+	decoder.emplace(type == FileCompressionType::GZIP ? BlockCodec::GZIP : BlockCodec::ZSTD);
+}
+
+std::string_view FileStreamDecoder::Probe(std::string_view &input) {
+	D_ASSERT(detecting && !input.empty());
+	if (!size && input.size() >= sizeof(prefix)) {
+		Start(Detect(input, false, FileCompressionType::AUTO_DETECT));
+		return {};
+	}
+	auto n = std::min(input.size(), sizeof(prefix) - size);
+	memcpy(prefix + size, input.data(), n);
+	size += NumericCast<uint8_t>(n);
+	input.remove_prefix(n);
+	std::string_view bytes(prefix, size);
+	Start(Detect(bytes, false, FileCompressionType::AUTO_DETECT));
+	if (decoder) {
+		buffered = bytes;
+		return {};
+	}
+	return detecting ? std::string_view{} : bytes;
 }
 
 idx_t FileStreamDecoder::Decode(std::string_view &input, std::span<char> output) {
-	auto in = const_data_ptr_cast(input.data());
+	auto &bytes = buffered.empty() ? input : buffered;
+	auto in = const_data_ptr_cast(bytes.data());
 	auto out = data_ptr_cast(output.data());
-	idx_t left = input.size();
+	idx_t left = bytes.size();
 	idx_t room = output.size();
 	std::string error;
-	if (!decoder.Decode(in, left, out, room, error)) {
+	if (!decoder->Decode(in, left, out, room, error)) {
 		if (error == "incorrect header check") {
 			throw IOException("Input is not a %s stream: %s", name, std::string(path));
 		}
 		throw IOException("Failed to decode %s stream %s: %s", name, std::string(path), error);
 	}
-	input.remove_prefix(input.size() - left);
+	bytes.remove_prefix(bytes.size() - left);
+	drain = room == 0;
 	return output.size() - room;
 }
 
-void FileStreamDecoder::Finish() const {
-	if (!decoder.Started()) {
+std::string_view FileStreamDecoder::Finish() const {
+	if (!decoder) {
+		return detecting ? std::string_view(prefix, size) : std::string_view{};
+	}
+	if (!decoder->Started()) {
 		throw IOException("Input is not a %s stream: %s", name, std::string(path));
 	}
-	if (decoder.InStream()) {
+	if (decoder->InStream()) {
 		throw IOException("Unexpected end of %s stream: %s", name, std::string(path));
 	}
+	return {};
 }
 
 namespace {
@@ -148,9 +189,10 @@ std::unique_ptr<PiecedFile> CreatePiecedFile(FileSystem &fs, const FileCompressi
 
 struct CompressedFile::ReadState {
 	ReadState(CompressedFileSystem &fs, std::string_view path)
-	    : decoder(fs.GetCompressionType(), path), input_size(fs.InBufferSize()), output_size(fs.OutBufferSize()),
+	    : decoder(path), input_size(fs.InBufferSize()), output_size(fs.OutBufferSize()),
 	      input(std::make_unique_for_overwrite<char[]>(input_size)),
 	      output(std::make_unique_for_overwrite<char[]>(output_size)) {
+		decoder.Start(fs.GetCompressionType());
 	}
 
 	FileStreamDecoder decoder;
@@ -258,7 +300,7 @@ int64_t CompressedFile::ReadData(void *buffer, int64_t remaining) {
 			continue;
 		}
 		// ran out of buffer: read more data from the child stream if none available
-		if (state.encoded.empty()) {
+		if (!state.decoder.HasInput(state.encoded)) {
 			// empty input buffer: refill from the start
 			auto size = child_handle->Read(context, state.input.get(), state.input_size);
 			if (size <= 0) {

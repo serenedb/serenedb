@@ -39,7 +39,6 @@
 #include <iresearch/common/compressed_file_system.hpp>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/file_name_extensions.hpp>
 #include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/formats/copy_fields.hpp>
 #include <iresearch/formats/copy_options.hpp>
@@ -1532,10 +1531,9 @@ yaclib::Future<> PgWireSession::RunCopyInFeeder(
     this->_recv.RetainConsumed(nullptr);
     batches.Release(std::move(retained));
   };
-  std::optional<duckdb::FileStreamDecoder> decoder;
-  duckdb::CompressionProbe probe;
+  duckdb::FileStreamDecoder decoder("STDIN");
   const auto feeding = [&] {
-    return (!eod || decoder.has_value()) && !failed && !batches.Aborted();
+    return (!eod || decoder.IsCompressed()) && !failed && !batches.Aborted();
   };
   const auto guarded = [&](auto&& step) {
     try {
@@ -1549,6 +1547,7 @@ yaclib::Future<> PgWireSession::RunCopyInFeeder(
       batches.Fail(std::current_exception());
     }
   };
+  guarded([&] { decoder.Start(compression); });
   const auto publish = [&]() -> yaclib::Task<> {
     if (!feeding()) {
       batches.Release(std::exchange(retained, {}));
@@ -1575,25 +1574,15 @@ yaclib::Future<> PgWireSession::RunCopyInFeeder(
       builder.Feed(bytes, stable);
     }
   };
-  const auto decode = [&](std::string_view bytes,
-                          bool stable) -> yaclib::Task<> {
-    if (compression.IsUncompressed()) {
-      guarded([&] { emit(bytes, stable); });
-      co_return {};
-    }
-    bool drain = false;
-    while ((!bytes.empty() || drain) && feeding()) {
+  const auto decode = [&](std::string_view bytes) -> yaclib::Task<> {
+    while (decoder.HasInput(bytes) && feeding()) {
       guarded([&] {
-        if (!decoder) {
-          decoder.emplace(compression, "STDIN");
-        }
         auto output = builder.Writable();
-        const auto count = decoder->Decode(bytes, output);
+        const auto count = decoder.Decode(bytes, output);
         if (count && !eod) {
           builder.Advance(count);
           emit({output.data(), count}, true);
         }
-        drain = count == output.size();
       });
       if (builder.Ready()) {
         co_await publish();
@@ -1653,17 +1642,22 @@ yaclib::Future<> PgWireSession::RunCopyInFeeder(
         const auto take = std::min<uint64_t>(body, chunk.size());
         if (feeding()) {
           auto piece = chunk.substr(0, take);
-          if (compression.IsAutoDetect()) {
-            compression = probe.Feed(piece);
-            if (compression.IsUncompressed()) {
-              this->_recv.RetainConsumed(&retained);
+          guarded([&] {
+            if (decoder.Detecting()) {
+              auto prefix = decoder.Probe(piece);
+              if (!decoder.Detecting() && !decoder.IsCompressed()) {
+                this->_recv.RetainConsumed(&retained);
+                if (!prefix.empty()) {
+                  emit(prefix, false);
+                }
+              }
             }
-            if (!compression.IsAutoDetect()) {
-              co_await decode(probe.Bytes(), false);
+            if (!decoder.IsCompressed() && !piece.empty()) {
+              emit(piece, true);
             }
-          }
-          if (!piece.empty() && feeding()) {
-            co_await decode(piece, true);
+          });
+          if (decoder.IsCompressed()) {
+            co_await decode(piece);
           }
           if (is_text && scanner.Ended() && !eod && feeding()) {
             guarded([&] { builder.Finish(); });
@@ -1680,13 +1674,8 @@ yaclib::Future<> PgWireSession::RunCopyInFeeder(
     } else if (type == PQ_MSG_COPY_DONE) {
       if (feeding()) {
         guarded([&] {
-          if (compression.IsAutoDetect()) {
-            emit(probe.Bytes(), false);
-          } else if (compression.IsCompressed()) {
-            if (!decoder) {
-              decoder.emplace(compression, "STDIN");
-            }
-            decoder->Finish();
+          if (auto tail = decoder.Finish(); !tail.empty()) {
+            emit(tail, false);
           }
           if (is_text && !eod) {
             builder.Feed(scanner.Finish(), false);

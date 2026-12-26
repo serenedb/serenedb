@@ -126,24 +126,6 @@ std::string_view FilePathWithoutCompression(std::string_view path) {
 	return SplitFileName(path).path;
 }
 
-FileCompressionType DetectFileCompression(std::string_view prefix, bool at_eof) {
-	constexpr std::string_view gzip = "\x1f\x8b";
-	constexpr std::string_view zstd = "\x28\xb5\x2f\xfd";
-	constexpr std::string_view skippable_tail = "\x2a\x4d\x18";
-	const bool skippable = !prefix.empty() && (static_cast<uint8_t>(prefix[0]) & 0xf0) == 0x50;
-	if (prefix.starts_with(gzip)) {
-		return FileCompressionType::GZIP;
-	}
-	if (prefix.starts_with(zstd) || (skippable && prefix.substr(1).starts_with(skippable_tail))) {
-		return FileCompressionType::ZSTD;
-	}
-	if (!at_eof && (gzip.starts_with(prefix) || zstd.starts_with(prefix) ||
-	                (skippable && skippable_tail.starts_with(prefix.substr(1))))) {
-		return FileCompressionType::AUTO_DETECT;
-	}
-	return FileCompressionType::UNCOMPRESSED;
-}
-
 bool IsFileCompressed(std::string path, const FileCompressionType &type) {
 	return type.IsCompressed() && SplitFileName(path).compression == type;
 }

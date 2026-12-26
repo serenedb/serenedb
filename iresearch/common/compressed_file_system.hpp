@@ -98,18 +98,36 @@ public:
 
 class FileStreamDecoder {
 public:
-	static FileCompressionType Detect(const FileCompressionType &candidate, std::string_view prefix, bool at_eof);
-	FileStreamDecoder(const FileCompressionType &type, std::string_view path);
+	static constexpr size_t SIGNATURE_SIZE = 4;
+	static FileCompressionType Detect(std::string_view prefix, bool at_eof, const FileCompressionType &candidate);
+	explicit FileStreamDecoder(std::string_view path) : path(path) {
+	}
+	void Start(const FileCompressionType &type);
+	bool Detecting() const {
+		return detecting;
+	}
+	std::string_view Probe(std::string_view &input);
+	bool IsCompressed() const {
+		return decoder.has_value();
+	}
+	bool HasInput(std::string_view input) const {
+		return !input.empty() || !buffered.empty() || drain;
+	}
 	idx_t Decode(std::string_view &input, std::span<char> output);
-	void Finish() const;
+	std::string_view Finish() const;
 	void IgnoreChecksums() {
-		decoder.IgnoreChecksums();
+		decoder->IgnoreChecksums();
 	}
 
 private:
-	BlockStreamDecoder decoder;
-	const char *name;
+	std::optional<BlockStreamDecoder> decoder;
+	const char *name = nullptr;
 	std::string_view path;
+	std::string_view buffered;
+	char prefix[SIGNATURE_SIZE];
+	uint8_t size = 0;
+	bool detecting = false;
+	bool drain = false;
 };
 
 DUCKDB_API std::unique_ptr<PieceCompressor> CreateCodecPieceCompressor(BlockCodec codec, int level, bool whole_frames,

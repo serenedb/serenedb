@@ -96,6 +96,21 @@ def test_copy_invalid_codec(conn, options, key, reader_options):
             pytest.fail("invalid codec accepted before CopyInResponse")
 
 
+@pytest.mark.parametrize("codec", ["gzip", "zstd"])
+def test_copy_stdin_empty_explicit_codec(conn, codec):
+    conn.execute("CREATE TEMP TABLE empty_codec(id int)")
+    with pytest.raises(psycopg.Error, match=f"Input is not a {codec.upper()} stream"):
+        with conn.cursor().copy(f"COPY empty_codec FROM STDIN (FILE_COMPRESSION {codec})"):
+            pass
+
+
+def test_copy_stdin_incomplete_signature(conn):
+    conn.execute("CREATE TEMP TABLE short_prefix(label text)")
+    with conn.cursor().copy("COPY short_prefix FROM STDIN") as cp:
+        cp.write(b"P*")
+    assert conn.execute("SELECT label FROM short_prefix").fetchall() == [("P*",)]
+
+
 def test_copy_stdin_truncated_gzip_rolls_back(conn, table_name):
     _create_int_varchar(conn, table_name)
     try:
@@ -127,13 +142,15 @@ def test_copy_stdin_cancel_compressed_upload(conn):
     assert conn.execute("SELECT count(*) FROM interrupted").fetchone() == (0,)
 
 
-def test_copy_stdin_rejects_bad_gzip_checksum(conn):
+@pytest.mark.parametrize("fmt, payload", [("csv", b"42\n"), ("text", b"42\n\\.\n")])
+def test_copy_stdin_rejects_bad_gzip_checksum(conn, fmt, payload):
     conn.execute("CREATE TEMP TABLE damaged(id int)")
-    packed = bytearray(gzip.compress(b"42\n"))
+    packed = bytearray(gzip.compress(payload))
     packed[-8] ^= 1
     with pytest.raises(psycopg.errors.BadCopyFileFormat, match="Failed to decode GZIP"):
-        with conn.cursor().copy("COPY damaged FROM STDIN (FORMAT csv)") as cp:
-            cp.write(bytes(packed))
+        with conn.cursor().copy(f"COPY damaged FROM STDIN (FORMAT {fmt})") as cp:
+            cp.write(bytes(packed[:-8]))
+            cp.write(bytes(packed[-8:]))
     assert conn.execute("SELECT count(*) FROM damaged").fetchone() == (0,)
 
 

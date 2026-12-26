@@ -273,28 +273,21 @@ idx_t VectorStringToMap::CountPartsMap(const string_t& input,
 }
 
 // ------- STRUCT SPLIT -------
-StructFieldNames::StructFieldNames(const LogicalType& type) {
-  if (type.id() == LogicalTypeId::TUPLE) {
-    return;
+optional_idx StructFieldNames::FindInAnyCase(const string_t& key) {
+  if (in_any_case.empty()) {
+    in_any_case.insert(exact.begin(), exact.end());
   }
-  const auto& fields = StructType::GetChildTypes(type);
-  for (idx_t field_idx = 0; field_idx < fields.size(); field_idx++) {
-    const auto& name = fields[field_idx].first.GetIdentifierName();
-    exact.insert({name, field_idx});
-    folded.emplace(name, field_idx);
-  }
-}
-
-optional_idx StructFieldNames::FindFolded(const string_t& name) const {
-  const auto same = folded.find(name.AsView());
-  return same != folded.end() ? optional_idx(same->second) : optional_idx();
+  const auto field = in_any_case.find(key);
+  return field != in_any_case.end() ? optional_idx(field->second)
+                                    : optional_idx();
 }
 
 bool VectorStringToStruct::SplitStruct(
   const string_t& input, std::vector<Vector>& varchar_vectors, idx_t& row_idx,
-  const StructFieldNames& names, Vector& key_strings,
+  StructFieldNames& child_names,
   std::vector<std::reference_wrapper<ValidityMask>>& child_masks) {
   const char* buf = input.GetData();
+  Vector temp_vec(LogicalType::VARCHAR);
   optional_idx named;
   idx_t next_child = 0;
   return SplitDuckDBStruct(
@@ -306,14 +299,9 @@ bool VectorStringToStruct::SplitStruct(
       if (IsNull(buf, start, end)) {
         return false;
       }
-      const auto name = HandleString<false>(key_strings, buf, start, end);
-      const auto field = names.exact.find(name);
-      if (field == names.exact.end()) [[unlikely]] {
-        named = names.FindFolded(name);
-        return named.IsValid();
-      }
-      named = field->second;
-      return true;
+      named =
+        child_names.Find(HandleString<false>(temp_vec, buf, start, end));
+      return named.IsValid();
     },
     [&](std::string_view value) {
       idx_t child_idx;

@@ -14,7 +14,6 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 
-#include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/operator/decimal_cast_operators.hpp"
 #include "iresearch/common/string_map_set.hpp"
 #include "iresearch/common/types/cast_helpers.hpp"
@@ -449,18 +448,21 @@ struct VectorStringToArray {
 };
 
 struct StructFieldNames {
-  explicit StructFieldNames(const LogicalType& type);
-
-  optional_idx FindFolded(const string_t& name) const;
+  optional_idx Find(const string_t& key) {
+    const auto field = exact.find(key);
+    return field != exact.end() ? optional_idx(field->second)
+                                : FindInAnyCase(key);
+  }
+  optional_idx FindInAnyCase(const string_t& key);
 
   string_map_t<idx_t> exact;
-  case_insensitive_map_view_t<idx_t> folded;
+  case_insensitive_string_map_t<idx_t> in_any_case;
 };
 
 struct VectorStringToStruct {
   static bool SplitStruct(
     const string_t& input, std::vector<Vector>& varchar_vectors, idx_t& row_idx,
-    const StructFieldNames& names, Vector& key_strings,
+    StructFieldNames& child_names,
     std::vector<std::reference_wrapper<ValidityMask>>& child_masks);
   static bool StringToNestedTypeCastLoop(const string_t* source_data,
                                          ValidityMask& source_mask,

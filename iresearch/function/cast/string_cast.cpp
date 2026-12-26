@@ -333,11 +333,16 @@ bool VectorStringToStruct::StringToNestedTypeCastLoop(
   Vector varchar_vector(varchar_struct_type, count);
   auto& child_vectors = StructVector::GetEntries(varchar_vector);
   auto& result_children = StructVector::GetEntries(result);
+  auto is_unnamed = result.GetType().id() == LogicalTypeId::TUPLE;
 
-  const StructFieldNames names(result.GetType());
-  Vector key_strings(LogicalType::VARCHAR);
+  StructFieldNames child_names;
   std::vector<std::reference_wrapper<ValidityMask>> child_masks;
   for (idx_t child_idx = 0; child_idx < result_children.size(); child_idx++) {
+    if (!is_unnamed) {
+      child_names.exact.insert({StructType::GetChildName(result.GetType(), child_idx)
+                            .GetIdentifierName(),
+                          child_idx});
+    }
     child_masks.emplace_back(
       FlatVector::ValidityMutable(child_vectors[child_idx]));
     child_masks[child_idx].get().SetAllInvalid(count);
@@ -354,7 +359,7 @@ bool VectorStringToStruct::StringToNestedTypeCastLoop(
       continue;
     }
     if (!VectorStringToStruct::SplitStruct(source_data[idx], child_vectors, i,
-                                           names, key_strings, child_masks)) {
+                                           child_names, child_masks)) {
       auto error =
         HandleVectorCastError::NeedsMessage(vector_cast_data)
           ? absl::StrCat("Type VARCHAR with value '", source_data[idx].AsView(),

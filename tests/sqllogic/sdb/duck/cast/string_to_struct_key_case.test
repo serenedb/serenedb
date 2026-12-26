@@ -29,3 +29,10 @@ SELECT TRY_CAST('{other: 1}' AS STRUCT(name TEXT)) AS unknown_key;
 ----
 unknown_key
 NULL
+
+
+query
+SELECT '{A: 1, a: 2}'::STRUCT(a INT, "A" INT) AS own_spelling, '{AB: 1}'::STRUCT("aB" INT, "Ab" INT) AS first_field, '{AB: 1}'::STRUCT("Ab" INT, "aB" INT) AS first_again;
+----
+own_spelling	first_field	first_again
+(2,1)	(1,)	(1,)

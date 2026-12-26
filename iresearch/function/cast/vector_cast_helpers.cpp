@@ -275,7 +275,10 @@ idx_t VectorStringToMap::CountPartsMap(const string_t& input,
 // ------- STRUCT SPLIT -------
 optional_idx StructFieldNames::FindInAnyCase(const string_t& key) {
   if (in_any_case.empty()) {
-    in_any_case.insert(exact.begin(), exact.end());
+    for (const auto& [name, child_idx] : exact) {
+      auto& first = in_any_case.emplace(name, child_idx).first->second;
+      first = std::min(first, child_idx);
+    }
   }
   const auto field = in_any_case.find(key);
   return field != in_any_case.end() ? optional_idx(field->second)
@@ -299,8 +302,7 @@ bool VectorStringToStruct::SplitStruct(
       if (IsNull(buf, start, end)) {
         return false;
       }
-      named =
-        child_names.Find(HandleString<false>(temp_vec, buf, start, end));
+      named = child_names.Find(HandleString<false>(temp_vec, buf, start, end));
       return named.IsValid();
     },
     [&](std::string_view value) {

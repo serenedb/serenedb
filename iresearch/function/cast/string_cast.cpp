@@ -339,9 +339,10 @@ bool VectorStringToStruct::StringToNestedTypeCastLoop(
   std::vector<std::reference_wrapper<ValidityMask>> child_masks;
   for (idx_t child_idx = 0; child_idx < result_children.size(); child_idx++) {
     if (!is_unnamed) {
-      child_names.exact.insert({StructType::GetChildName(result.GetType(), child_idx)
-                            .GetIdentifierName(),
-                          child_idx});
+      child_names.exact.insert(
+        {StructType::GetChildName(result.GetType(), child_idx)
+           .GetIdentifierName(),
+         child_idx});
     }
     child_masks.emplace_back(
       FlatVector::ValidityMutable(child_vectors[child_idx]));

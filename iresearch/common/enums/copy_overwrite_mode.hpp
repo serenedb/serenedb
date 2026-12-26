@@ -1,23 +1,27 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/common/enums/copy_overwrite_mode.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/common/constants.hpp"
 #include <vector>
+
+#include "iresearch/common/constants.hpp"
 
 namespace duckdb {
 
 enum class CopyOverwriteMode : uint8_t {
-	COPY_ERROR_ON_CONFLICT = 0,
-	COPY_OVERWRITE = 1,
-	COPY_OVERWRITE_OR_IGNORE = 2,
-	COPY_APPEND = 3
+  COPY_ERROR_ON_CONFLICT = 0,
+  COPY_OVERWRITE = 1,
+  COPY_OVERWRITE_OR_IGNORE = 2,
+  COPY_APPEND = 3,
 };
 
-} // namespace duckdb
+}  // namespace duckdb

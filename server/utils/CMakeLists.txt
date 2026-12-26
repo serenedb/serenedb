@@ -1,4 +1,4 @@
-configure_file(build.h.in build.h NEWLINE_STYLE UNIX)
+configure_file(build.hpp.in build.hpp NEWLINE_STYLE UNIX)
 set_source_files_properties(
     ${CMAKE_CURRENT_BINARY_DIR}/credits.cpp
     PROPERTIES GENERATED TRUE
@@ -52,7 +52,7 @@ foreach(_sdb_variable IN LISTS _sdb_cache_variables)
         )
     endif()
 endforeach()
-configure_file(build_options.h.in build_options.h NEWLINE_STYLE UNIX @ONLY)
+configure_file(build_options.hpp.in build_options.hpp NEWLINE_STYLE UNIX @ONLY)
 
 add_library(
     serene

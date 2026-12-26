@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/ts_query.h"
+#include "connector/functions/ts_query.hpp"
 
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/common/exception.hpp>
@@ -51,10 +51,10 @@
 #include <limits>
 #include <optional>
 
-#include "connector/functions/search.h"
+#include "connector/functions/search.hpp"
 #include "connector/functions/ts_common.hpp"
-#include "connector/functions/ts_query_codec.h"
-#include "connector/optimizer/iresearch_plan.h"
+#include "connector/functions/ts_query_codec.hpp"
+#include "connector/optimizer/iresearch_plan.hpp"
 
 namespace sdb::connector {
 namespace {

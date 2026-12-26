@@ -23,8 +23,8 @@
 #include <string_view>
 #include <tuple>
 
-#include "pg/catalog/tables/tables.h"
-#include "pg/progress_registry.h"
+#include "pg/catalog/tables/tables.hpp"
+#include "pg/progress_registry.hpp"
 
 using irs::pg::kInt4;
 using irs::pg::kInt8;

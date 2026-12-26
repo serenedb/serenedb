@@ -6,8 +6,7 @@ LogicalTopN::LogicalTopN(std::vector<BoundOrderByNode> orders, idx_t limit, idx_
     : LogicalOperator(LogicalOperatorType::LOGICAL_TOP_N), orders(std::move(orders)), limit(limit), offset(offset) {
 }
 
-LogicalTopN::~LogicalTopN() {
-}
+LogicalTopN::~LogicalTopN() = default;
 
 idx_t LogicalTopN::EstimateCardinality(ClientContext &context) {
 	auto child_cardinality = LogicalOperator::EstimateCardinality(context);

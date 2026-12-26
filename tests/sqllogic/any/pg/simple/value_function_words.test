@@ -1,0 +1,99 @@
+# Without quotes current_user, current_date and the like are functions, never a
+# column. Only user is the column where there is one in SereneDB: it is a common
+# name in logs, and there it can be written without quotes.
+
+statement ok
+CREATE TABLE vfw_t ("user" TEXT, "current_user" TEXT, "current_date" TEXT);
+
+
+statement ok
+INSERT INTO vfw_t VALUES ('ann', 'bob', 'never');
+
+
+query
+SELECT current_user = 'bob' AS f1, "current_user" AS c1, current_date::TEXT = 'never' AS f2, "current_date" AS c2,
+  "user" AS c3 FROM vfw_t;
+----
+f1	c1	f2	c2	c3
+f	bob	f	never	ann
+
+
+query
+SELECT count(*) AS n FROM vfw_t GROUP BY "current_date" HAVING current_date > '2000-01-01';
+----
+n
+1
+
+
+onlyif postgres
+query
+SELECT user = 'ann' AS same, (SELECT count(*) FROM vfw_t WHERE user = 'ann') AS found,
+  (SELECT user FROM (SELECT 1) s) = 'ann' AS outside FROM vfw_t;
+----
+same	found	outside
+f	0	f
+
+
+skipif postgres
+query
+SELECT user = 'ann' AS same, (SELECT count(*) FROM vfw_t WHERE user = 'ann') AS found,
+  (SELECT user FROM (SELECT 1) s) = 'ann' AS outside FROM vfw_t;
+----
+same	found	outside
+t	1	t
+
+
+query
+SELECT user = current_user AS is_role FROM (SELECT 1 AS a) s;
+----
+is_role
+t
+
+
+# In quotes they are nothing but names.
+statement error column "user"
+SELECT "user" FROM (SELECT 1 AS a) s;
+
+
+statement error column "current_date"
+SELECT "current_date";
+
+
+# What a definition means stays when columns of these names come later.
+statement ok
+CREATE TABLE vfw_c (owner TEXT CHECK (owner = user AND owner = current_user), at DATE DEFAULT current_date);
+
+
+statement ok
+CREATE VIEW vfw_v AS SELECT owner = user AS by_user, owner = current_user AS by_current_user FROM vfw_c;
+
+
+statement ok
+ALTER TABLE vfw_c ADD COLUMN "user" TEXT DEFAULT 'nobody';
+
+
+statement ok
+ALTER TABLE vfw_c ADD COLUMN "current_user" TEXT DEFAULT 'nobody';
+
+
+statement count 1
+INSERT INTO vfw_c (owner) VALUES (current_user);
+
+
+statement error violates check constraint
+INSERT INTO vfw_c (owner) VALUES ('nobody');
+
+
+query
+SELECT * FROM vfw_v;
+----
+by_user	by_current_user
+t	t
+
+
+skipif postgres
+query
+SELECT user() = current_user AS is_role FROM (SELECT 'bob' AS "current_user") s;
+----
+is_role
+t

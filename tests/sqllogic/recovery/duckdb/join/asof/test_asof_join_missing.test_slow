@@ -13,7 +13,7 @@ control substitution on
 # * Multiple scanned payload blocks
 
 statement ok
-PRAGMA asof_loop_join_threshold=0;
+SET asof_loop_join_threshold=0;
 
 # Check results against IEJoin
 foreach debug False True

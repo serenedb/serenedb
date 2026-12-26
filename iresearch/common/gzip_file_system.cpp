@@ -7,9 +7,9 @@
 #define ZLIB_CONST
 #include <zlib.h>
 
-#include "iresearch/common/limits.hpp"
 #include "iresearch/main/client_context.hpp"
 
+#include <absl/base/internal/endian.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -36,10 +36,8 @@ public:
 	}
 	std::string Tail() const override {
 		unsigned char footer[GZIP_FOOTER_SIZE];
-		for (idx_t i = 0; i < sizeof(uint32_t); i++) {
-			footer[i] = static_cast<unsigned char>(crc >> (8 * i));
-			footer[sizeof(uint32_t) + i] = static_cast<unsigned char>(size >> (8 * i));
-		}
+		absl::little_endian::Store32(footer, static_cast<uint32_t>(crc));
+		absl::little_endian::Store32(footer + sizeof(uint32_t), static_cast<uint32_t>(size));
 		return absl::StrCat(
 		    ended ? std::string_view() : std::string_view(const_char_ptr_cast(FINAL_BLOCK), sizeof(FINAL_BLOCK)),
 		    std::string_view(const_char_ptr_cast(footer), GZIP_FOOTER_SIZE));

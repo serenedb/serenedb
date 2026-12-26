@@ -33,7 +33,6 @@
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/common/vector/vector_writer.hpp>
-#include <iresearch/main/database.hpp>
 #include <optional>
 #include <span>
 #include <string>

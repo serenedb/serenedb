@@ -5,7 +5,6 @@
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/execution/column_binding_resolver.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
 
 namespace duckdb {
 
@@ -82,7 +81,7 @@ PhysicalOperator &LogicalSpatialJoin::CreatePlan(ClientContext &context, Physica
 
 void LogicalSpatialJoin::Serialize(Serializer &writer) const {
 	LogicalExtensionOperator::Serialize(writer);
-	writer.WritePropertyWithDefault(300, "operator_type", std::string(OPERATOR_TYPE_NAME));
+	writer.WritePropertyWithDefault(300, "operator_type", std::string("logical_spatial_join"));
 
 	writer.WritePropertyWithDefault<JoinType>(400, "join_type", join_type, JoinType::INNER);
 	writer.WritePropertyWithDefault<TableIndex>(401, "mark_index", mark_index);
@@ -94,33 +93,6 @@ void LogicalSpatialJoin::Serialize(Serializer &writer) const {
 	if (has_const_distance) {
 		writer.WritePropertyWithDefault<double>(407, "const_distance", const_distance);
 	}
-}
-
-std::unique_ptr<LogicalExtensionOperator> LogicalSpatialJoin::Deserialize(Deserializer &reader) {
-	auto join_type = reader.ReadPropertyWithExplicitDefault<JoinType>(400, "join_type", JoinType::INNER);
-	auto mark_index = reader.ReadPropertyWithDefault<TableIndex>(401, "mark_index");
-	auto left_projection_map = reader.ReadPropertyWithDefault<std::vector<ProjectionIndex>>(402, "left_projection_map");
-	auto right_projection_map = reader.ReadPropertyWithDefault<std::vector<ProjectionIndex>>(403, "right_projection_map");
-	auto spatial_predicate = reader.ReadPropertyWithDefault<std::unique_ptr<Expression>>(404, "spatial_predicate");
-	auto extra_conditions = reader.ReadPropertyWithDefault<std::vector<std::unique_ptr<Expression>>>(405, "extra_conditions");
-	auto has_const_distance = reader.ReadPropertyWithExplicitDefault<bool>(406, "has_const_distance", false);
-	double const_distance = 0.0;
-	if (has_const_distance) {
-		const_distance = reader.ReadPropertyWithDefault<double>(407, "const_distance");
-	}
-
-	auto result = std::make_unique<LogicalSpatialJoin>(join_type);
-	result->mark_index = mark_index;
-	result->left_projection_map = std::move(left_projection_map);
-	result->right_projection_map = std::move(right_projection_map);
-	result->spatial_predicate = std::move(spatial_predicate);
-	result->extra_conditions = std::move(extra_conditions);
-	result->has_const_distance = has_const_distance;
-	if (has_const_distance) {
-		result->const_distance = const_distance;
-	}
-
-	return std::move(result);
 }
 
 } // namespace duckdb

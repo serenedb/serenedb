@@ -1,0 +1,51 @@
+statement ok
+CREATE TABLE trunc_digits (x DOUBLE, r REAL, d DECIMAL(9,2));
+
+
+statement ok
+INSERT INTO trunc_digits SELECT 1 + (i % 401) / 100.0, 1 + (i % 401) / 100.0, 1 + (i % 401) / 100.0 FROM range(4010) g(i);
+
+
+query
+SELECT trunc(d, 1) AS t, count(*) AS c FROM trunc_digits GROUP BY t ORDER BY t LIMIT 3;
+----
+t	c
+1.0	100
+1.1	100
+1.2	100
+
+
+query
+SELECT count(DISTINCT trunc(x, 1)) AS doubles, count(DISTINCT trunc(r, 1)) AS reals, count(DISTINCT trunc(d, 1)) AS decimals FROM trunc_digits;
+----
+doubles	reals	decimals
+41	41	41
+
+
+query
+SELECT count(*) AS groups FROM (SELECT trunc(x, 1) AS t FROM trunc_digits GROUP BY t);
+----
+groups
+41
+
+
+query
+SELECT trunc(x) AS t, trunc(x, 0) AS t0, count(*) AS c FROM trunc_digits GROUP BY t, t0 ORDER BY t;
+----
+t	t0	c
+1	1	1000
+2	2	1000
+3	3	1000
+4	4	1000
+5	5	10
+
+
+query
+SELECT trunc(x * 10, -1) AS t, count(*) AS c FROM trunc_digits GROUP BY t ORDER BY t;
+----
+t	c
+10	1000
+20	1000
+30	1000
+40	1000
+50	10

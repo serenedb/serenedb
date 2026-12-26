@@ -82,12 +82,12 @@ public:
 			// append the offset data
 			auto list_length = data[source_idx].length;
 			if (std::is_same<BUFTYPE, int32_t>::value == true &&
-			    (uint64_t)last_offset + list_length > NumericLimits<int32_t>::Maximum()) {
+			    (uint64_t)last_offset + list_length > std::numeric_limits<int32_t>::max()) {
 				throw InvalidInputException(
 				    "Arrow Appender: The maximum combined list offset for regular list buffers is "
 				    "%u but the offset of %lu exceeds this.\n* SET arrow_large_buffer_size=true to use large list "
 				    "buffers",
-				    NumericLimits<int32_t>::Maximum(), last_offset);
+				    std::numeric_limits<int32_t>::max(), last_offset);
 			}
 			offset_data[offset_idx] = last_offset;
 			size_data[offset_idx] = UnsafeNumericCast<BUFTYPE>(list_length);

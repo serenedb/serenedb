@@ -479,7 +479,7 @@ CTE (est=2) CTE Name: __duckdb_delim_25; Table Index: 25; Execution Mode: PIPELI
     PROJECTION (est=2) Projections: #2, #0, #1
       HASH_JOIN (est=2) Join Type: INNER; Conditions: k IS NOT DISTINCT FROM k
         PROJECTION (est=2) Projections: #1, #2, #3, #4
-          HASH_GROUP_BY (est=2) Groups: #4; Aggregates: "\\"first\\"(#2), \\"first\\"(#3), arg_max_null(#0, #5), arg_max_null(#1, #5)"
+          HASH_GROUP_BY (est=2) Groups: #4; Aggregates: first(#2), first(#3), arg_max_null(#0, #5), arg_max_null(#1, #5)
             PROJECTION (est=2) Projections: #0, #1, #2, #3, #4, y
               NESTED_LOOP_JOIN (est=2) Join Type: INNER; Conditions: #1 IS NOT DISTINCT FROM #1, y <= x
                 HASH_JOIN (est=1) Join Type: INNER; Conditions: (y % 2) = (k % 2)

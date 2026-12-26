@@ -92,7 +92,7 @@ connection c_mop user=xmb_iont_mop password=xmb_iont_mop_pw
 statement error
 SELECT * FROM xmb_iont_clickclack;
 ----
-db error: ERROR: Table with name xmb_iont_clickclack does not exist!<slt:ignore>
+db error: ERROR: relation "xmb_iont_clickclack" does not exist<slt:ignore>
 
 
 # ---- Fix the SECOND edge with WITH INHERIT TRUE: now the chain inherits ----

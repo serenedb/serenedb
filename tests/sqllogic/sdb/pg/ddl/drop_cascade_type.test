@@ -51,7 +51,7 @@ CREATE TYPE babsky_kind AS ENUM ('a', 'b');
 
 
 statement ok
-CREATE FUNCTION babsky_fn_cast(x TEXT) AS CAST(x AS babsky_kind);
+CREATE FUNCTION babsky_fn_cast(x TEXT) RETURNS text RETURN CAST(x AS babsky_kind)::text;
 
 
 statement error
@@ -255,7 +255,7 @@ CREATE TYPE jira_ticket.flav AS ENUM ('x', 'y');
 
 
 statement ok
-CREATE FUNCTION manifest.useflav(s TEXT) AS CAST(s AS jira_ticket.flav);
+CREATE FUNCTION manifest.useflav(s TEXT) RETURNS text RETURN CAST(s AS jira_ticket.flav)::text;
 
 
 # RESTRICT blocked because the function in sb depends on the type in sa.
@@ -443,8 +443,7 @@ DROP TYPE shred_view_kind CASCADE;
 statement error
 SELECT * FROM shred_view_v;
 ----
-db error: ERROR: Table with name shred_view_v does not exist!
-<slt:ignore>
+db error: ERROR: relation "shred_view_v" does not exist<slt:ignore>
 
 
 statement ok
@@ -458,7 +457,7 @@ CREATE TYPE shred_fn_kind AS ENUM ('m', 'n');
 
 
 statement ok
-CREATE FUNCTION shred_fn_use(x TEXT) AS CAST(x AS shred_fn_kind)::VARIANT;
+CREATE FUNCTION shred_fn_use(x TEXT) RETURNS variant RETURN CAST(x AS shred_fn_kind)::VARIANT;
 
 
 statement error
@@ -474,5 +473,4 @@ DROP TYPE shred_fn_kind CASCADE;
 statement error
 SELECT shred_fn_use('m');
 ----
-db error: ERROR: Scalar Function with name shred_fn_use does not exist!
-<slt:ignore>
+db error: ERROR: function "shred_fn_use" does not exist<slt:ignore>

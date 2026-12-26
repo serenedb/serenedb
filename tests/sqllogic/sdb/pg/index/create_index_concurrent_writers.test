@@ -32,7 +32,7 @@ connection cicw_bulk
 statement error
 COMMIT;
 ----
-db error: ERROR: could not serialize access due to concurrent update
+db error: ERROR: could not serialize access due to concurrent update of "cicw"
 
 
 connection cicw_small

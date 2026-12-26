@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/statements/create_subscription
-title: CREATE SUBSCRIPTION
+title: "CREATE SUBSCRIPTION: replicate from Postgres"
+sidebar_label: CREATE SUBSCRIPTION
 description: "Replicate PostgreSQL tables into SereneDB with CREATE SUBSCRIPTION and logical replication: copy existing rows, then apply every committed change."
 split: headings
 sidebar_position: 19
@@ -120,7 +121,7 @@ A partitioned table on the publisher is replicated the way its publication sends
 
 Generated columns of the publisher are sent only by a publication with `publish_generated_columns = stored`. Their values land in plain local columns of the same name. A local generated column cannot take published values: the subscription fails with `logical replication target relation "..." has incompatible generated column`. A local generated column that the publication does not send is computed locally.
 
-The worker applies changes with `session_replication_role` set to `replica`, like PostgreSQL's apply worker: only triggers enabled with `ALTER TABLE ... ENABLE REPLICA TRIGGER` or `ENABLE ALWAYS TRIGGER` fire, and foreign keys are not checked, so rows may arrive in any order. The same holds for the initial copy of a table.
+The worker applies changes with `session_replication_role` set to `replica`, like PostgreSQL's apply worker: only triggers enabled with `ALTER TABLE ... ENABLE REPLICA TRIGGER` or `ENABLE ALWAYS TRIGGER` fire, and foreign keys are not checked, so rows may arrive in any order. The same holds for the initial copy of a table. Otherwise the workers start with the settings stored for the owner of the subscription with [`ALTER ROLE ... SET`](./alter-role.md) and [`ALTER DATABASE ... SET`](../../../operate/configure.md#defaults-for-roles-and-databases). A `statement_timeout` or a `default_transaction_read_only` among them does not stop a worker, so a database can be read-only for its clients while the subscription writes into it.
 
 A remote `TRUNCATE` is applied like PostgreSQL applies it: `CASCADE` also truncates the local tables that reference the truncated ones through foreign keys, and `RESTART IDENTITY` restarts the sequences their columns own.
 
@@ -158,4 +159,4 @@ A server restored from a [backup](../../../operate/backup.md) starts with every 
 - `pg_subscription_rel` shows only the states `i` and `r`, because the pending tables are copied from one snapshot and the stream starts after all of them; `pg_stat_subscription` has no table synchronization or parallel apply rows.
 - The counters in `pg_stat_subscription_stats` are kept in memory and start from zero when the server restarts; `confl_update_origin_differs` and `confl_delete_origin_differs` stay zero.
 - `local_lsn` in `pg_replication_origin_status` is always `0/0`, and a subscription's origin can only be dropped with the subscription.
-- Subscriptions belong to SereneDB databases: while the current database (`USE`) is another kind of attached database, such as a PostgreSQL server, `CREATE`, `ALTER` and `DROP SUBSCRIPTION` fail with `subscriptions are not supported by database "<name>"`.
+- Subscriptions belong to databases: after `USE` of a foreign server, `CREATE SUBSCRIPTION` fails with `CREATE SUBSCRIPTION needs a database, "<name>" is a server`, and `ALTER` and `DROP SUBSCRIPTION` find no subscription.

@@ -4,11 +4,6 @@ control comparemode duckdb
 # description: Several wide key ranges fall back to useful Bloom filters within a shared budget
 
 statement ok
-SET VARIABLE check_runtime_filters =
-    NOT current_setting('debug_force_external') AND NOT current_setting('debug_disable_optimizer')
-    AND NOT current_setting('debug_verify_serializer');
-
-statement ok
 SET threads=4;
 
 statement ok
@@ -50,7 +45,7 @@ statement ok
 CALL disable_logging();
 
 query
-SELECT NOT getvariable('check_runtime_filters') OR count(*)=8
+SELECT count(*)=8
 FROM sdb_logs_parsed('PhysicalOperator')
 WHERE class='PhysicalHashJoin' AND event='PublishRuntimeFilter' AND info['kind']='BLOOM_FILTER';
 ----

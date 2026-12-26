@@ -1,5 +1,5 @@
-# A transaction that stored its rows before another session's CREATE INDEX
-# cannot then change the table itself: its rows predate the index.
+# A transaction that stored its rows before another session's CREATE INDEX cannot
+# commit them, whatever else it changes: its rows lack the index.
 
 statement ok
 CREATE TABLE aaci (id INT PRIMARY KEY, body TEXT);
@@ -20,15 +20,15 @@ CREATE INDEX aaci_idx ON aaci USING inverted (id, body);
 
 
 connection aaci_bulk
-statement error
+statement ok
 ALTER TABLE aaci ADD COLUMN extra INT;
-----
-db error: ERROR: could not serialize access due to concurrent update
 
 
 connection aaci_bulk
-statement ok
-ROLLBACK;
+statement error
+COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "aaci"
 
 
 query

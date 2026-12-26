@@ -92,17 +92,16 @@ void IcebergManifestStore::LoadManifestList() {
 		auto &iceberg_path = context.path;
 		auto &snapshot = *snapshot_info.snapshot;
 		auto &metadata = context.metadata;
-		auto &fs = context.fs;
 
 		std::vector<IcebergManifestListEntry> manifest_list_entries;
-		if (context.transaction_data && !context.transaction_data->alters.empty()) {
-			manifest_list_entries = context.transaction_data->existing_manifest_list;
+		if (context.pending) {
+			manifest_list_entries = context.pending->base->entries;
 		} else {
 			if (!snapshot.manifests.empty()) {
 				IcebergManifestList::LoadManifestFiles(snapshot_info, metadata, context.context, manifest_list_entries);
 			} else {
 				auto manifest_list_full_path = context.options.allow_moved_paths
-				                                   ? IcebergUtils::GetFullPath(iceberg_path, snapshot.manifest_list, fs)
+				                                   ? IcebergUtils::GetFullPath(iceberg_path, metadata.location, snapshot.manifest_list)
 				                                   : snapshot.manifest_list;
 				auto scan = AvroScan::ScanManifestList(snapshot_info, metadata, context.context,
 				                                       manifest_list_full_path, manifest_list_entries);
@@ -147,9 +146,8 @@ void IcebergManifestStore::LoadManifestList() {
 		}
 
 		if (!manifests_to_eagerly_load.empty()) {
-			auto scan =
-			    AvroScan::ScanManifest(context.snapshot, data_manifests, context.options, context.fs, context.path,
-			                           context.metadata, context.context, nullptr, manifests_to_eagerly_load);
+			auto scan = AvroScan::ScanManifest(context.snapshot, data_manifests, context.options, context.path,
+			                                   context.metadata, context.context, nullptr, manifests_to_eagerly_load);
 			auto reader = std::make_unique<manifest_file::ManifestReader>(*scan);
 			while (!reader->Finished()) {
 				reader->Read();
@@ -162,11 +160,11 @@ void IcebergManifestStore::LoadManifestList() {
 		}
 	}
 
-	if (context.transaction_data) {
-		auto sequence_number = context.transaction_data->scan_sequence_number;
-		auto next_row_id = context.transaction_data->scan_first_row_id;
-		for (auto &alter_p : context.transaction_data->alters) {
-			for (const auto &pending_manifest : alter_p.get().GetPendingManifests()) {
+	if (context.pending) {
+		auto sequence_number = context.metadata.last_sequence_number + 1;
+		auto next_row_id = context.pending->base->next_row_id;
+		for (const auto &rows : context.pending->rows) {
+			for (const auto &pending_manifest : rows->manifests) {
 				auto manifest_list_entry =
 				    pending_manifest.CreateScanEntry(context.metadata, sequence_number, next_row_id);
 				switch (manifest_list_entry.file.content) {
@@ -227,7 +225,7 @@ void IcebergManifestStore::StartDataManifestScan(const std::vector<bool> &matchi
 	}
 
 	if (!selected_committed_manifests.empty()) {
-		auto data_scan = AvroScan::ScanManifest(context.snapshot, committed_data_manifests, context.options, context.fs,
+		auto data_scan = AvroScan::ScanManifest(context.snapshot, committed_data_manifests, context.options,
 		                                        context.path, context.metadata, context.context, &read_state,
 		                                        selected_committed_manifests);
 		data_manifest_read_state =
@@ -300,8 +298,8 @@ void IcebergManifestStore::ReadDeleteManifests(const std::vector<idx_t> &manifes
 		//! At least one of the manifests we need aren't referenced yet, need to start a scan for it/them
 		ErrorData load_error;
 		try {
-			auto scan = AvroScan::ScanManifest(context.snapshot, new_load->manifests, context.options, context.fs,
-			                                   context.path, context.metadata, context.context);
+			auto scan = AvroScan::ScanManifest(context.snapshot, new_load->manifests, context.options, context.path,
+			                                   context.metadata, context.context);
 			new_load->scan_state =
 			    std::make_shared<IcebergManifestScanningState>(context.context, std::move(scan), new_load->manifests);
 
@@ -360,41 +358,23 @@ std::vector<IcebergDeleteFileReference> IcebergManifestStore::GetDeleteFiles(con
 		if (manifest_idx >= total_manifest_count) {
 			throw InternalException("Selected delete manifest index %llu is out of bounds", manifest_idx);
 		}
-
-		if (manifest_idx < committed_manifest_count) {
-			auto &manifest_list_entry = committed_delete_manifests[manifest_idx];
-			if (!manifest_list_entry.HasManifestEntries()) {
-				throw InternalException("Selected delete manifest %llu was not loaded", manifest_idx);
+		auto &manifest_list_entry = manifest_idx < committed_manifest_count
+		                                ? committed_delete_manifests[manifest_idx]
+		                                : transaction_delete_manifests[manifest_idx - committed_manifest_count];
+		if (!manifest_list_entry.HasManifestEntries()) {
+			throw InternalException("Selected delete manifest %llu was not loaded", manifest_idx);
+		}
+		auto &manifest_entries = manifest_list_entry.GetManifestEntries();
+		for (idx_t entry_idx = 0; entry_idx < manifest_entries.size(); entry_idx++) {
+			auto &manifest_entry = manifest_entries[entry_idx];
+			if (manifest_entry.status == IcebergManifestEntryStatusType::DELETED) {
+				continue;
 			}
-			auto &manifest_entries = manifest_list_entry.GetManifestEntries();
-			for (idx_t entry_idx = 0; entry_idx < manifest_entries.size(); entry_idx++) {
-				auto &manifest_entry = manifest_entries[entry_idx];
-				if (manifest_entry.status == IcebergManifestEntryStatusType::DELETED) {
-					continue;
-				}
-				if (context.transaction_data &&
-				    context.transaction_data->IsFileInvalidated(
-				        {manifest_entry.data_file.file_path, manifest_entry.data_file.content_offset})) {
-					continue;
-				}
-				result.push_back({manifest_idx, entry_idx});
+			auto &file = manifest_entry.data_file;
+			if (context.pending && context.pending->Replaces({file.file_path, file.content_offset})) {
+				continue;
 			}
-		} else {
-			auto transaction_idx = manifest_idx - committed_manifest_count;
-			auto &manifest_list_entry = transaction_delete_manifests[transaction_idx];
-			auto &manifest_entries = manifest_list_entry.GetManifestEntries();
-			for (idx_t entry_idx = 0; entry_idx < manifest_entries.size(); entry_idx++) {
-				auto &manifest_entry = manifest_entries[entry_idx];
-				if (manifest_entry.status == IcebergManifestEntryStatusType::DELETED) {
-					continue;
-				}
-				if (context.transaction_data &&
-				    context.transaction_data->IsFileInvalidated(
-				        {manifest_entry.data_file.file_path, manifest_entry.data_file.content_offset})) {
-					continue;
-				}
-				result.push_back({manifest_idx, entry_idx});
-			}
+			result.push_back({manifest_idx, entry_idx});
 		}
 	}
 	return result;

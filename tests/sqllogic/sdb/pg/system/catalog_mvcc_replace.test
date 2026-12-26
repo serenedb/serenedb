@@ -1,22 +1,21 @@
 # CREATE OR REPLACE and triggers under MVCC, seen from more than one connection.
 #
-# A replacement writes a new version of the catalog entry on the replacing
-# transaction. Until it commits every other connection keeps binding the old
+# Until a replacement commits every other connection keeps binding the old
 # definition and reading the old rows; COMMIT hands the new version to the
 # next snapshot, a snapshot taken before the commit keeps the old version, and
-# ROLLBACK leaves the old version in place for everybody. A second writer of
-# the same entry is refused on the spot with a write-write conflict rather than
-# waiting on a lock the way PostgreSQL does.
+# ROLLBACK leaves the old version in place for everybody. Nobody waits for
+# another transaction's change the way PostgreSQL does: of two transactions that
+# change the same object the first to commit wins and the other one fails at its
+# COMMIT. Only a change of a table's columns, keys or indexes, and its DROP, is
+# refused at once while another transaction makes one.
 #
-# A trigger is an entry in its table's trigger set, so whether a DML statement
-# fires it, and which body runs, is decided by the snapshot of the transaction
-# running that statement. The rows a trigger writes belong to that transaction
-# and share its fate.
+# Whether a DML statement fires a trigger, and which body runs, is decided by the
+# snapshot of the transaction running that statement. The rows a trigger writes
+# belong to that transaction and share its fate.
 #
 # The default isolation is REPEATABLE READ: the snapshot is taken by the first
-# statement after BEGIN that reads the database. A READ COMMITTED transaction's
-# first write pins its catalog view, so it keeps the definitions it wrote
-# against to the end.
+# statement after BEGIN that reads the database. A READ COMMITTED transaction takes
+# a new one for each statement, until it changes an object itself.
 
 
 # ===========================================================================
@@ -68,7 +67,7 @@ query
 SELECT definition FROM pg_views WHERE viewname = 'cmr_v'
 ----
 definition
-SELECT a FROM public.cmr_vt WHERE (a = 1);
+SELECT a FROM cmr_vt WHERE (a = 1);
 
 
 connection s3
@@ -111,7 +110,7 @@ query
 SELECT definition FROM pg_views WHERE viewname = 'cmr_v'
 ----
 definition
-SELECT a FROM public.cmr_vt WHERE (a = 1);
+SELECT a FROM cmr_vt WHERE (a = 1);
 
 
 connection s3
@@ -165,10 +164,10 @@ query
 SELECT definition FROM pg_views WHERE viewname = 'cmr_v'
 ----
 definition
-SELECT a FROM public.cmr_vt WHERE (a = 2);
+SELECT a FROM cmr_vt WHERE (a = 2);
 
 
-# --- a pending replacement holds the view against every other writer ---
+# --- of two replacements the first to commit wins ---
 
 connection s1
 statement ok
@@ -180,67 +179,14 @@ statement ok
 CREATE OR REPLACE VIEW cmr_v AS SELECT a FROM cmr_vt WHERE a = 3
 
 
-connection s2
-statement error
-CREATE OR REPLACE VIEW cmr_v AS SELECT a FROM cmr_vt WHERE a > 0
-----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_v"
-
-
-connection s2
-statement ok
-BEGIN
-
-
-connection s2
-statement error
-CREATE OR REPLACE VIEW cmr_v AS SELECT a FROM cmr_vt WHERE a > 0
-----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_v"
-
-
-# Inside a transaction the refusal aborts it.
-connection s2
-statement error
-SELECT 1
-----
-db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
-
-
-connection s2
-statement ok
-ROLLBACK
-
-
-connection s2
-statement error
-DROP VIEW cmr_v
-----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_v"
-
-
-connection s2
-statement error
-ALTER VIEW cmr_v RENAME TO cmr_v_other
-----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_v"
-
-
-connection s2
-statement error
-COMMENT ON VIEW cmr_v IS 'late'
-----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_v"
-
-
+# The committed view is there for the others, so its name is taken.
 connection s2
 statement error
 CREATE VIEW cmr_v AS SELECT 0 AS a
 ----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_v"
+db error: ERROR: relation "cmr_v" already exists
 
 
-# IF NOT EXISTS finds the committed view and leaves it alone.
 connection s2
 statement ok
 CREATE VIEW IF NOT EXISTS cmr_v AS SELECT 0 AS a
@@ -254,9 +200,62 @@ a
 2
 
 
+connection s2
+statement ok
+CREATE OR REPLACE VIEW cmr_v AS SELECT a FROM cmr_vt WHERE a > 1
+
+
+connection s1
+statement error
+COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update of "cmr_v"
+
+
+connection s1
+query
+SELECT a FROM cmr_v ORDER BY a
+----
+a
+2
+3
+
+
+connection s1
+statement ok
+BEGIN
+
+
+connection s1
+statement ok
+CREATE OR REPLACE VIEW cmr_v AS SELECT a FROM cmr_vt WHERE a = 3
+
+
+connection s2
+statement ok
+BEGIN
+
+
+connection s2
+statement ok
+CREATE OR REPLACE VIEW cmr_v AS SELECT a FROM cmr_vt WHERE a > 0
+
+
 connection s1
 statement ok
 COMMIT
+
+
+connection s2
+statement error
+SELECT a FROM cmr_v ORDER BY a
+----
+db error: ERROR: could not serialize access due to concurrent update of "cmr_v"
+
+
+connection s2
+statement ok
+ROLLBACK
 
 
 connection s2
@@ -267,7 +266,42 @@ a
 3
 
 
-# --- the other order: the replacement loses against a pending DROP ---
+# --- of a replacement and a DROP as well ---
+
+connection s1
+statement ok
+BEGIN
+
+
+connection s1
+statement ok
+CREATE OR REPLACE VIEW cmr_v AS SELECT a FROM cmr_vt WHERE a = 1
+
+
+connection s2
+statement ok
+DROP VIEW cmr_v
+
+
+connection s1
+statement error
+COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update of "cmr_v"
+
+
+connection s1
+query
+SELECT count(*) AS n FROM pg_class WHERE relname = 'cmr_v'
+----
+n
+0
+
+
+connection s1
+statement ok
+CREATE VIEW cmr_v AS SELECT a FROM cmr_vt WHERE a = 1
+
 
 connection s2
 statement ok
@@ -280,18 +314,18 @@ DROP VIEW cmr_v
 
 
 connection s1
+statement ok
+CREATE OR REPLACE VIEW cmr_v AS SELECT a FROM cmr_vt WHERE a = 3
+
+
+connection s2
 statement error
-CREATE OR REPLACE VIEW cmr_v AS SELECT a FROM cmr_vt WHERE a = 1
+COMMIT
 ----
 db error: ERROR: could not serialize access due to concurrent update of "cmr_v"
 
 
 connection s2
-statement ok
-ROLLBACK
-
-
-connection s1
 query
 SELECT a FROM cmr_v
 ----
@@ -299,7 +333,52 @@ a
 3
 
 
-# --- and against a pending RENAME, under either name ---
+# --- a new name or a comment doesn't get into the way of a new definition ---
+
+connection s1
+statement ok
+BEGIN
+
+
+connection s1
+statement ok
+CREATE OR REPLACE VIEW cmr_v AS SELECT a FROM cmr_vt WHERE a = 2
+
+
+connection s2
+statement ok
+ALTER VIEW cmr_v RENAME TO cmr_v2
+
+
+connection s2
+statement ok
+COMMENT ON VIEW cmr_v2 IS 'late'
+
+
+connection s1
+statement ok
+COMMIT
+
+
+connection s1
+query
+SELECT c.relname, obj_description(c.oid, 'pg_class') AS comment
+FROM pg_class c WHERE c.relname LIKE 'cmr\_v%' ORDER BY 1
+----
+relname	comment
+cmr_v2	late
+cmr_vt	NULL
+
+
+connection s1
+query
+SELECT a FROM cmr_v2
+----
+a
+2
+
+
+# --- a name that another transaction took is lost ---
 
 connection s2
 statement ok
@@ -308,35 +387,24 @@ BEGIN
 
 connection s2
 statement ok
-ALTER VIEW cmr_v RENAME TO cmr_v2
+ALTER VIEW cmr_v2 RENAME TO cmr_v3
 
 
 connection s1
-statement error
-CREATE OR REPLACE VIEW cmr_v AS SELECT a FROM cmr_vt WHERE a = 1
-----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_v"
-
-
-connection s1
-statement error
-CREATE OR REPLACE VIEW cmr_v2 AS SELECT a FROM cmr_vt WHERE a = 1
-----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_v2"
+statement ok
+CREATE OR REPLACE VIEW cmr_v3 AS SELECT a FROM cmr_vt WHERE a = 1
 
 
 connection s2
-statement ok
+statement error
 COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update of "cmr_v3"
 
 
 connection s1
-query
-SELECT relname FROM pg_class WHERE relname LIKE 'cmr\_v%' ORDER BY 1
-----
-relname
-cmr_v2
-cmr_vt
+statement ok
+DROP VIEW cmr_v3
 
 
 connection s1
@@ -524,7 +592,7 @@ connection s1
 statement error
 COMMIT
 ----
-db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "cmr_vd3" has been deleted
+db error: ERROR: could not serialize access due to concurrent update of "cmr_vd3"
 
 
 connection s1
@@ -610,7 +678,7 @@ DROP VIEW cmr_vb
 
 
 # ===========================================================================
-# TABLE: CREATE OR REPLACE TABLE is duckdb's drop-and-create
+# TABLE: CREATE OR REPLACE TABLE gives the table new columns and no rows
 # ===========================================================================
 
 statement ok
@@ -699,12 +767,12 @@ a	b
 2	y
 
 
-# Reading the old table is fine; writing it is refused, the table is gone.
+# Reading the old table is fine; writing it is refused, its columns are gone.
 connection s3
 statement error
 INSERT INTO cmr_t VALUES (3, 'z')
 ----
-db error: ERROR: Attempting to write to table cmr_t but another transaction dropped it
+db error: ERROR: could not serialize access due to concurrent update of "cmr_t"
 
 
 connection s3
@@ -782,37 +850,18 @@ statement ok
 CREATE OR REPLACE TABLE cmr_t(d INTEGER)
 
 
-# An autocommit write into the old table is refused at its own commit.
 connection s2
-statement error
+statement ok
 INSERT INTO cmr_t VALUES (11)
-----
-db error: ERROR: Attempting to write to table cmr_t but another transaction is dropping it
 
 
 connection s2
 query
-SELECT c FROM cmr_t
+SELECT c FROM cmr_t ORDER BY c
 ----
 c
 10
-
-
-connection s2
-statement ok
-BEGIN
-
-
-connection s2
-statement error
-INSERT INTO cmr_t VALUES (12)
-----
-db error: ERROR: Attempting to write to table cmr_t but another transaction is dropping it
-
-
-connection s2
-statement ok
-ROLLBACK
+11
 
 
 connection s1
@@ -820,13 +869,47 @@ statement ok
 ROLLBACK
 
 
-# Neither refused write landed, and the old row is still there.
 connection s2
 query
 SELECT c FROM cmr_t ORDER BY c
 ----
 c
 10
+11
+
+
+# Rows that others commit before the replacement does go with the old ones.
+connection s1
+statement ok
+BEGIN
+
+
+connection s1
+statement ok
+CREATE OR REPLACE TABLE cmr_t(c INTEGER)
+
+
+connection s1
+statement ok
+INSERT INTO cmr_t VALUES (20)
+
+
+connection s2
+statement ok
+INSERT INTO cmr_t VALUES (12)
+
+
+connection s1
+statement ok
+COMMIT
+
+
+connection s2
+query
+SELECT c FROM cmr_t ORDER BY c
+----
+c
+20
 
 
 # --- the replacement commits over a transaction that wrote the old table ---
@@ -850,7 +933,7 @@ connection s2
 statement error
 COMMIT
 ----
-db error: ERROR: Attempting to write to table cmr_t but another transaction dropped it
+db error: ERROR: could not serialize access due to concurrent update of "cmr_t"
 
 
 connection s2
@@ -884,7 +967,7 @@ connection s2
 statement error
 COMMIT
 ----
-db error: ERROR: Attempting to write to table cmr_t but another transaction dropped it
+db error: ERROR: could not serialize access due to concurrent update
 
 
 statement ok
@@ -910,7 +993,7 @@ connection s2
 statement error
 COMMIT
 ----
-db error: ERROR: Attempting to write to table cmr_t but another transaction dropped it
+db error: ERROR: could not serialize access due to concurrent update
 
 
 connection s2
@@ -921,7 +1004,7 @@ n
 0
 
 
-# --- a pending replacement holds the table against every other writer ---
+# --- a pending replacement holds the table against other changes of its columns ---
 
 statement ok
 INSERT INTO cmr_t VALUES (1)
@@ -942,6 +1025,7 @@ statement error
 CREATE OR REPLACE TABLE cmr_t(i INTEGER)
 ----
 db error: ERROR: table "cmr_t" is being changed by another transaction
+DETAIL: Process <slt:ignore> is changing it.
 HINT: Retry once that transaction commits or rolls back.
 
 
@@ -950,6 +1034,7 @@ statement error
 DROP TABLE cmr_t
 ----
 db error: ERROR: table "cmr_t" is being changed by another transaction
+DETAIL: Process <slt:ignore> is changing it.
 HINT: Retry once that transaction commits or rolls back.
 
 
@@ -957,7 +1042,7 @@ connection s2
 statement error
 CREATE TABLE cmr_t(q INTEGER)
 ----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_t"
+db error: ERROR: relation "cmr_t" already exists
 
 
 connection s2
@@ -970,14 +1055,7 @@ statement error
 ALTER TABLE cmr_t ADD COLUMN z INTEGER
 ----
 db error: ERROR: table "cmr_t" is being changed by another transaction
-HINT: Retry once that transaction commits or rolls back.
-
-
-connection s2
-statement error
-ALTER TABLE cmr_t RENAME TO cmr_t_other
-----
-db error: ERROR: table "cmr_t" is being changed by another transaction
+DETAIL: Process <slt:ignore> is changing it.
 HINT: Retry once that transaction commits or rolls back.
 
 
@@ -1012,7 +1090,51 @@ column_name
 g
 
 
-# --- the other order: the replacement loses against a pending DDL ---
+# --- a new name doesn't get into its way ---
+
+connection s1
+statement ok
+BEGIN
+
+
+connection s1
+statement ok
+CREATE OR REPLACE TABLE cmr_t(h INTEGER)
+
+
+connection s2
+statement ok
+ALTER TABLE cmr_t RENAME TO cmr_t_other
+
+
+connection s1
+statement ok
+COMMIT
+
+
+connection s2
+query
+SELECT table_name, column_name FROM information_schema.columns
+WHERE table_name LIKE 'cmr\_t%' ORDER BY ordinal_position
+----
+table_name	column_name
+cmr_t_other	h
+
+
+connection s2
+statement ok
+DROP TABLE cmr_t_other
+
+
+statement ok
+CREATE TABLE cmr_t(g INTEGER)
+
+
+statement ok
+INSERT INTO cmr_t VALUES (1)
+
+
+# --- the other order: the replacement is refused while the other change is pending ---
 
 connection s2
 statement ok
@@ -1029,6 +1151,7 @@ statement error
 CREATE OR REPLACE TABLE cmr_t(h INTEGER)
 ----
 db error: ERROR: table "cmr_t" is being changed by another transaction
+DETAIL: Process <slt:ignore> is changing it.
 HINT: Retry once that transaction commits or rolls back.
 
 
@@ -1052,6 +1175,7 @@ statement error
 CREATE OR REPLACE TABLE cmr_t(h INTEGER)
 ----
 db error: ERROR: table "cmr_t" is being changed by another transaction
+DETAIL: Process <slt:ignore> is changing it.
 HINT: Retry once that transaction commits or rolls back.
 
 
@@ -1083,6 +1207,7 @@ statement error
 CREATE OR REPLACE TABLE cmr_t(h INTEGER)
 ----
 db error: ERROR: table "cmr_t" is being changed by another transaction
+DETAIL: Process <slt:ignore> is changing it.
 HINT: Retry once that transaction commits or rolls back.
 
 
@@ -1099,7 +1224,7 @@ g	z
 1	NULL
 
 
-# --- a READ COMMITTED transaction that wrote the old table keeps it ---
+# --- a READ COMMITTED transaction that wrote the old table sees the new one ---
 
 connection s1
 statement ok
@@ -1138,7 +1263,7 @@ connection s3
 statement error
 COMMIT
 ----
-db error: ERROR: Attempting to write to table cmr_t but another transaction dropped it
+db error: ERROR: could not serialize access due to concurrent update of "cmr_t"
 
 
 connection s3
@@ -1194,6 +1319,7 @@ statement error
 CREATE INDEX cmr_ti_j ON cmr_ti(a)
 ----
 db error: ERROR: table "cmr_ti" is being changed by another transaction
+DETAIL: Process <slt:ignore> is changing it.
 HINT: Retry once that transaction commits or rolls back.
 
 
@@ -1250,7 +1376,7 @@ connection s1
 statement error
 COMMIT
 ----
-db error: ERROR: Failed to commit: Could not commit DROP of "cmr_tw" because a dependency was created after the transaction started
+db error: ERROR: could not serialize access due to concurrent update of "cmr_tw"
 
 
 connection s2
@@ -1432,20 +1558,13 @@ INSERT INTO cmr_s VALUES (100)
 
 
 connection s2
-statement error
+statement ok
 INSERT INTO cmr_s VALUES (11, 'w')
-----
-db error: ERROR: Attempting to write to table cmr_s but another transaction is dropping it
 
 
 connection s1
 statement ok
 ROLLBACK
-
-
-connection s2
-statement ok
-INSERT INTO cmr_s VALUES (11, 'w')
 
 
 connection s2
@@ -1457,7 +1576,7 @@ c	d
 11	w
 
 
-# --- a pending replacement holds the search table against other writers ---
+# --- a pending replacement holds the search table against other changes ---
 
 connection s1
 statement ok
@@ -1474,23 +1593,16 @@ statement error
 CREATE OR REPLACE TABLE cmr_s(f INTEGER) WITH (compaction_interval = 0)
 ----
 db error: ERROR: table "cmr_s" is being changed by another transaction
+DETAIL: Process <slt:ignore> is changing it.
 HINT: Retry once that transaction commits or rolls back.
 
 
-# The search table depends on its schema.
 connection s2
 statement error
 DROP TABLE cmr_s
 ----
 db error: ERROR: table "cmr_s" is being changed by another transaction
-HINT: Retry once that transaction commits or rolls back.
-
-
-connection s2
-statement error
-ALTER TABLE cmr_s RENAME TO cmr_s_other
-----
-db error: ERROR: table "cmr_s" is being changed by another transaction
+DETAIL: Process <slt:ignore> is changing it.
 HINT: Retry once that transaction commits or rolls back.
 
 
@@ -1623,6 +1735,7 @@ statement error
 CREATE OR REPLACE TABLE cmr_sr(c INTEGER) WITH (compaction_interval = 0)
 ----
 db error: ERROR: table "cmr_sr" is being changed by another transaction
+DETAIL: Process <slt:ignore> is changing it.
 HINT: Retry once that transaction commits or rolls back.
 
 
@@ -1642,16 +1755,38 @@ ALTER TABLE cmr_sr RENAME TO cmr_sr_other
 
 
 connection s1
-statement error
+statement ok
 CREATE OR REPLACE TABLE cmr_sr(c INTEGER) WITH (compaction_interval = 0)
-----
-db error: ERROR: table "cmr_sr" is being changed by another transaction
-HINT: Retry once that transaction commits or rolls back.
 
 
 connection s2
 statement ok
-ROLLBACK
+COMMIT
+
+
+connection s1
+query
+SELECT table_name, column_name FROM information_schema.columns
+WHERE table_name LIKE 'cmr\_sr%' ORDER BY ordinal_position
+----
+table_name	column_name
+cmr_sr_other	c
+
+
+statement ok
+DROP TABLE cmr_sr_other
+
+
+statement ok
+CREATE TABLE cmr_sr(a INTEGER, b TEXT) WITH (compaction_interval = 0)
+
+
+statement ok
+INSERT INTO cmr_sr VALUES (1, 'x')
+
+
+statement ok
+VACUUM (FLUSH_TABLE) cmr_sr
 
 
 connection s1
@@ -1665,27 +1800,18 @@ CREATE OR REPLACE TABLE cmr_sr(c INTEGER) WITH (compaction_interval = 0)
 
 
 connection s2
-statement error
+statement ok
 COMMENT ON TABLE cmr_sr IS 'late'
-----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_sr"
 
 
 connection s2
-statement error
+statement ok
 INSERT INTO cmr_sr VALUES (2, 'y')
-----
-db error: ERROR: Attempting to write to table cmr_sr but another transaction is dropping it
 
 
 connection s1
 statement ok
 ROLLBACK
-
-
-connection s2
-statement ok
-INSERT INTO cmr_sr VALUES (2, 'y')
 
 
 connection s2
@@ -1754,12 +1880,12 @@ m	f	via_view
 
 connection s2
 query
-SELECT function_name, macro_definition FROM sdb_functions()
+SELECT function_name, trim(macro_definition) AS definition FROM sdb_functions()
 WHERE database_name = current_database() AND function_name LIKE 'cmr\_%' ORDER BY 1
 ----
-function_name	macro_definition
-cmr_f	(x + 1)
-cmr_m	(x + 1)
+function_name	definition
+cmr_f	SELECT x + 1
+cmr_m	x + 1
 
 
 connection s3
@@ -1837,7 +1963,7 @@ SELECT proname, trim(prosrc) AS prosrc FROM pg_proc WHERE proname LIKE 'cmr\_%' 
 ----
 proname	prosrc
 cmr_f	SELECT x + 100
-cmr_m	(x + 100)
+cmr_m	x + 100
 
 
 # --- conflicts ---
@@ -1853,13 +1979,11 @@ CREATE OR REPLACE MACRO cmr_m(x) AS x + 7
 
 
 connection s2
-statement error
+statement ok
 CREATE OR REPLACE MACRO cmr_m(x) AS x + 8
-----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_m"
 
 
-# The committed view still depends on the committed macro.
+# The committed view depends on the committed macro.
 connection s2
 statement error
 DROP MACRO cmr_m
@@ -1869,29 +1993,78 @@ DETAIL: view cmr_mv depends on function cmr_m(unknown)
 HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
-connection s2
-statement error could not serialize access due to concurrent update of "cmr_m"
-DROP MACRO cmr_m CASCADE
-
-
-connection s2
-query
-SELECT v FROM cmr_mv
-----
-v
-101
-
-
-connection s2
+connection s1
 statement error
-COMMENT ON FUNCTION cmr_m IS 'late'
+COMMIT
 ----
 db error: ERROR: could not serialize access due to concurrent update of "cmr_m"
 
 
 connection s1
+query
+SELECT v FROM cmr_mv
+----
+v
+9
+
+
+connection s1
 statement ok
-ROLLBACK
+BEGIN
+
+
+connection s1
+statement ok
+CREATE OR REPLACE MACRO cmr_m(x) AS x + 100
+
+
+connection s2
+statement ok
+COMMENT ON FUNCTION cmr_m IS 'late'
+
+
+connection s1
+statement ok
+COMMIT
+
+
+connection s2
+query
+SELECT cmr_m(1) AS m, obj_description(p.oid, 'pg_proc') AS comment FROM pg_proc p WHERE p.proname = 'cmr_m'
+----
+m	comment
+101	late
+
+
+connection s1
+statement ok
+BEGIN
+
+
+connection s1
+statement ok
+CREATE OR REPLACE MACRO cmr_m(x) AS x + 7
+
+
+connection s2
+statement ok
+DROP MACRO cmr_m CASCADE
+
+
+connection s1
+statement error
+COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update of "cmr_m"
+
+
+connection s1
+query
+SELECT (SELECT count(*) FROM pg_proc WHERE proname = 'cmr_m') AS macros,
+       (SELECT count(*) FROM pg_class WHERE relname = 'cmr_mv') AS views
+----
+macros	views
+0	0
 
 
 connection s2
@@ -1905,26 +2078,26 @@ DROP FUNCTION cmr_f
 
 
 connection s1
+statement ok
+CREATE OR REPLACE FUNCTION cmr_f(x INTEGER) RETURNS INTEGER LANGUAGE SQL AS $$ SELECT x + 100 $$
+
+
+connection s2
 statement error
-CREATE OR REPLACE FUNCTION cmr_f(x INTEGER) RETURNS INTEGER LANGUAGE SQL AS $$ SELECT x + 7 $$
+COMMIT
 ----
 db error: ERROR: could not serialize access due to concurrent update of "cmr_f"
 
 
-connection s2
-statement ok
-ROLLBACK
-
-
 connection s1
 query
-SELECT cmr_m(1) AS m, cmr_f(1) AS f
+SELECT cmr_f(1) AS f
 ----
-m	f
-101	101
+f
+101
 
 
-# --- a new overload is an in-place change of the same entry ---
+# --- a new overload leaves the others as they are ---
 
 connection s1
 statement ok
@@ -2004,14 +2177,6 @@ pronargs
 
 
 statement ok
-DROP VIEW cmr_mv
-
-
-statement ok
-DROP MACRO cmr_m
-
-
-statement ok
 DROP FUNCTION cmr_f(INTEGER)
 
 
@@ -2052,31 +2217,18 @@ t
 3
 
 
-connection s2
-statement error
-CREATE OR REPLACE MACRO cmr_tm(n) AS TABLE SELECT 0 AS r
-----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_tm"
-
-
 # IF NOT EXISTS finds the committed macro and leaves it alone.
 connection s2
 statement ok
 CREATE MACRO IF NOT EXISTS cmr_m2(x) AS x + 5
 
 
-# A view reaches the macro by name, so it follows whichever version is current.
-connection s2
-statement ok
-CREATE VIEW cmr_m2v AS SELECT cmr_m2(1) AS v
-
-
 connection s2
 query
-SELECT cmr_m2(1) AS m, (SELECT v FROM cmr_m2v) AS via_view
+SELECT cmr_m2(1) AS m
 ----
-m	via_view
-2	2
+m
+2
 
 
 connection s1
@@ -2094,10 +2246,85 @@ COMMIT
 
 connection s2
 query
-SELECT (SELECT sum(r) FROM cmr_tm(3)) AS t, cmr_m2(1) AS m, (SELECT v FROM cmr_m2v) AS via_view
+SELECT (SELECT sum(r) FROM cmr_tm(3)) AS t, cmr_m2(1) AS m
 ----
-t	m	via_view
-30	101	101
+t	m
+30	101
+
+
+# A replacement has to fit what uses the macro, so a view that another session
+# made over it meanwhile makes its COMMIT fail.
+connection s1
+statement ok
+BEGIN
+
+
+connection s1
+statement ok
+CREATE OR REPLACE MACRO cmr_m2(x) AS x + 7
+
+
+connection s2
+statement ok
+CREATE VIEW cmr_m2v AS SELECT cmr_m2(1) AS v
+
+
+connection s1
+statement error
+COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update of "cmr_m2"
+
+
+connection s2
+query
+SELECT v FROM cmr_m2v
+----
+v
+101
+
+
+connection s1
+statement ok
+CREATE OR REPLACE MACRO cmr_m2(x) AS x + 7
+
+
+connection s2
+query
+SELECT v FROM cmr_m2v
+----
+v
+8
+
+
+connection s1
+statement ok
+BEGIN
+
+
+connection s1
+statement ok
+CREATE OR REPLACE MACRO cmr_tm(n) AS TABLE SELECT 0 AS r
+
+
+connection s2
+statement ok
+CREATE OR REPLACE MACRO cmr_tm(n) AS TABLE SELECT n AS r
+
+
+connection s1
+statement error
+COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update of "cmr_tm"
+
+
+connection s1
+query
+SELECT r FROM cmr_tm(5)
+----
+r
+5
 
 
 statement ok
@@ -2255,27 +2482,6 @@ CREATE OR REPLACE SEQUENCE cmr_sq START 500
 
 
 connection s2
-statement error
-CREATE OR REPLACE SEQUENCE cmr_sq START 600
-----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_sq"
-
-
-connection s2
-statement error
-DROP SEQUENCE cmr_sq
-----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_sq"
-
-
-connection s2
-statement error
-ALTER SEQUENCE cmr_sq RENAME TO cmr_sq_other
-----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_sq"
-
-
-connection s2
 statement ok
 CREATE SEQUENCE IF NOT EXISTS cmr_sq START 900
 
@@ -2288,9 +2494,51 @@ v
 103
 
 
+connection s2
+statement ok
+CREATE OR REPLACE SEQUENCE cmr_sq START 600
+
+
+connection s1
+statement error
+COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update of "cmr_sq"
+
+
+connection s1
+query
+SELECT nextval('cmr_sq') AS v
+----
+v
+600
+
+
 connection s1
 statement ok
-ROLLBACK
+BEGIN
+
+
+connection s1
+statement ok
+CREATE OR REPLACE SEQUENCE cmr_sq START 500
+
+
+connection s2
+statement ok
+DROP SEQUENCE cmr_sq
+
+
+connection s1
+statement error
+COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update of "cmr_sq"
+
+
+connection s1
+statement ok
+CREATE SEQUENCE cmr_sq START 610
 
 
 connection s2
@@ -2304,15 +2552,15 @@ DROP SEQUENCE cmr_sq
 
 
 connection s1
-statement error
-CREATE OR REPLACE SEQUENCE cmr_sq START 700
-----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_sq"
+statement ok
+CREATE OR REPLACE SEQUENCE cmr_sq START 620
 
 
 connection s2
-statement ok
-ROLLBACK
+statement error
+COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update of "cmr_sq"
 
 
 # --- nextval does not hold the sequence against a replacement ---
@@ -2327,7 +2575,7 @@ query
 SELECT nextval('cmr_sq') AS v
 ----
 v
-104
+620
 
 
 connection s1
@@ -2358,6 +2606,7 @@ statement ok
 CREATE SEQUENCE cmr_sq2
 
 
+# A replaced sequence is a new object, so the old one has to go as it was found.
 connection s1
 statement ok
 BEGIN
@@ -2369,15 +2618,15 @@ CREATE OR REPLACE SEQUENCE cmr_sq2 START 50
 
 
 connection s2
-statement error
+statement ok
 COMMENT ON SEQUENCE cmr_sq2 IS 'late'
-----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_sq2"
 
 
 connection s1
-statement ok
-ROLLBACK
+statement error
+COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update of "cmr_sq2"
 
 
 connection s2
@@ -2391,22 +2640,45 @@ ALTER SEQUENCE cmr_sq2 RENAME TO cmr_sq3
 
 
 connection s1
+statement ok
+CREATE OR REPLACE SEQUENCE cmr_sq2 START 60
+
+
+connection s2
 statement error
-CREATE OR REPLACE SEQUENCE cmr_sq2 START 50
+COMMIT
 ----
 db error: ERROR: could not serialize access due to concurrent update of "cmr_sq2"
 
 
-connection s1
-statement error
-CREATE OR REPLACE SEQUENCE cmr_sq3 START 50
-----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_sq3"
+connection s2
+statement ok
+BEGIN
 
 
 connection s2
 statement ok
-ROLLBACK
+ALTER SEQUENCE cmr_sq2 RENAME TO cmr_sq3
+
+
+connection s1
+statement ok
+CREATE OR REPLACE SEQUENCE cmr_sq3 START 50
+
+
+connection s2
+statement error
+COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update of "cmr_sq3"
+
+
+statement ok
+DROP SEQUENCE cmr_sq3
+
+
+statement ok
+CREATE OR REPLACE SEQUENCE cmr_sq2
 
 
 # A table whose default draws from the old sequence, created while the
@@ -2430,7 +2702,7 @@ connection s1
 statement error
 COMMIT
 ----
-db error: ERROR: Failed to commit: Could not commit DROP of "cmr_sq2" because a dependency was created after the transaction started
+db error: ERROR: could not serialize access due to concurrent update of "cmr_sq2"
 
 
 statement ok
@@ -2590,23 +2862,9 @@ CREATE OR REPLACE TYPE cmr_ty AS ENUM ('p')
 
 connection s2
 statement error
-CREATE OR REPLACE TYPE cmr_ty AS ENUM ('q')
-----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_ty"
-
-
-connection s2
-statement error
-DROP TYPE cmr_ty
-----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_ty"
-
-
-connection s2
-statement error
 CREATE TYPE cmr_ty AS ENUM ('q')
 ----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_ty"
+db error: ERROR: type "cmr_ty" already exists
 
 
 connection s2
@@ -2622,9 +2880,51 @@ r
 {x,y,z}
 
 
+connection s2
+statement ok
+CREATE OR REPLACE TYPE cmr_ty AS ENUM ('q')
+
+
+connection s1
+statement error
+COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update of "cmr_ty"
+
+
+connection s1
+query
+SELECT enum_range(NULL::cmr_ty) AS r
+----
+r
+{q}
+
+
 connection s1
 statement ok
-ROLLBACK
+BEGIN
+
+
+connection s1
+statement ok
+CREATE OR REPLACE TYPE cmr_ty AS ENUM ('p')
+
+
+connection s2
+statement ok
+DROP TYPE cmr_ty
+
+
+connection s1
+statement error
+COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update of "cmr_ty"
+
+
+connection s1
+statement ok
+CREATE TYPE cmr_ty AS ENUM ('x', 'y')
 
 
 connection s2
@@ -2638,15 +2938,15 @@ DROP TYPE cmr_ty
 
 
 connection s1
-statement error
+statement ok
 CREATE OR REPLACE TYPE cmr_ty AS ENUM ('p')
-----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_ty"
 
 
 connection s2
-statement ok
-ROLLBACK
+statement error
+COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update of "cmr_ty"
 
 
 connection s1
@@ -2654,7 +2954,7 @@ query
 SELECT enum_range(NULL::cmr_ty) AS r
 ----
 r
-{x,y,z}
+{p}
 
 
 statement ok
@@ -2678,13 +2978,28 @@ CREATE OR REPLACE TYPE cmr_ty2 AS ENUM ('x', 'y')
 
 
 connection s2
-statement error
+statement ok
 COMMENT ON TYPE cmr_ty2 IS 'late'
+
+
+connection s1
+statement error
+COMMIT
 ----
 db error: ERROR: could not serialize access due to concurrent update of "cmr_ty2"
 
 
 # A table on the old type, created meanwhile, makes the replacement fail.
+connection s1
+statement ok
+BEGIN
+
+
+connection s1
+statement ok
+CREATE OR REPLACE TYPE cmr_ty2 AS ENUM ('x', 'y')
+
+
 connection s2
 statement ok
 CREATE TABLE cmr_tyt(e cmr_ty2)
@@ -2699,7 +3014,7 @@ connection s1
 statement error
 COMMIT
 ----
-db error: ERROR: Failed to commit: Could not commit DROP of "cmr_ty2" because a dependency was created after the transaction started
+db error: ERROR: could not serialize access due to concurrent update of "cmr_ty2"
 
 
 connection s2
@@ -2735,7 +3050,7 @@ connection s1
 statement error
 COMMIT
 ----
-db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "cmr_ty2" was dropped and re-created by another transaction
+db error: ERROR: could not serialize access due to concurrent update of "cmr_ty2"
 
 
 query
@@ -2800,78 +3115,6 @@ macros	types
 0	0
 
 
-# The pending name is held: neither a create, IF NOT EXISTS, nor OR REPLACE
-# from another transaction can take it.
-connection s2
-statement error
-CREATE VIEW IF NOT EXISTS cmr_nv AS SELECT 2 AS x
-----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_nv"
-
-
-connection s2
-statement error
-CREATE OR REPLACE VIEW cmr_nv AS SELECT 2 AS x
-----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_nv"
-
-
-connection s2
-statement error
-CREATE TABLE IF NOT EXISTS cmr_nt(b INTEGER)
-----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_nt"
-
-
-connection s2
-statement error
-CREATE OR REPLACE TABLE cmr_nt(b INTEGER)
-----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_nt"
-
-
-connection s2
-statement error
-CREATE MACRO IF NOT EXISTS cmr_nm() AS 2
-----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_nm"
-
-
-connection s2
-statement error
-CREATE OR REPLACE MACRO cmr_nm() AS 2
-----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_nm"
-
-
-connection s2
-statement error
-CREATE SEQUENCE IF NOT EXISTS cmr_nsq
-----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_nsq"
-
-
-connection s2
-statement error
-CREATE OR REPLACE SEQUENCE cmr_nsq
-----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_nsq"
-
-
-connection s2
-statement error
-CREATE TYPE IF NOT EXISTS cmr_nty AS ENUM ('b')
-----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_nty"
-
-
-connection s2
-statement error
-CREATE OR REPLACE TYPE cmr_nty AS ENUM ('b')
-----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_nty"
-
-
 connection s1
 statement ok
 ROLLBACK
@@ -2886,14 +3129,137 @@ n
 0
 
 
-connection s2
+# A name nobody has committed is free for everybody: a create, IF NOT EXISTS and
+# OR REPLACE of another transaction all take it, and who commits first keeps it.
+connection s1
 statement ok
-CREATE VIEW cmr_nv AS SELECT 2 AS x
+BEGIN
+
+
+connection s1
+statement ok
+CREATE OR REPLACE VIEW cmr_nv AS SELECT 1 AS x
 
 
 connection s2
 statement ok
-CREATE TABLE cmr_nt(b INTEGER)
+CREATE VIEW IF NOT EXISTS cmr_nv AS SELECT 2 AS x
+
+
+connection s1
+statement error
+COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update of "cmr_nv"
+
+
+connection s1
+statement ok
+BEGIN
+
+
+connection s1
+statement ok
+CREATE OR REPLACE TABLE cmr_nt(a INTEGER)
+
+
+connection s2
+statement ok
+CREATE OR REPLACE TABLE cmr_nt(b INTEGER)
+
+
+connection s1
+statement error
+COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update of "cmr_nt"
+
+
+connection s1
+statement ok
+BEGIN
+
+
+connection s1
+statement ok
+CREATE OR REPLACE MACRO cmr_nm() AS 1
+
+
+connection s2
+statement ok
+CREATE OR REPLACE MACRO cmr_nm() AS 2
+
+
+connection s1
+statement error
+COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update of "cmr_nm"
+
+
+connection s1
+statement ok
+BEGIN
+
+
+connection s1
+statement ok
+CREATE OR REPLACE SEQUENCE cmr_nsq
+
+
+connection s2
+statement ok
+CREATE SEQUENCE IF NOT EXISTS cmr_nsq START 5
+
+
+connection s1
+statement error
+COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update of "cmr_nsq"
+
+
+connection s1
+statement ok
+BEGIN
+
+
+connection s1
+statement ok
+CREATE OR REPLACE TYPE cmr_nty AS ENUM ('a')
+
+
+connection s2
+statement ok
+CREATE TYPE cmr_nty AS ENUM ('b')
+
+
+connection s1
+statement error
+COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update of "cmr_nty"
+
+
+connection s1
+query
+SELECT (SELECT x FROM cmr_nv) AS v, cmr_nm() AS m, nextval('cmr_nsq') AS s, enum_range(NULL::cmr_nty) AS ty,
+       (SELECT column_name FROM information_schema.columns WHERE table_name = 'cmr_nt') AS t
+----
+v	m	s	ty	t
+2	2	5	{b}	b
+
+
+statement ok
+DROP TYPE cmr_nty
+
+
+statement ok
+DROP MACRO cmr_nm
+
+
+statement ok
+DROP SEQUENCE cmr_nsq
 
 
 # After the other transaction commits, IF NOT EXISTS finds the committed
@@ -2958,7 +3324,7 @@ DROP SEQUENCE cmr_nsq
 
 
 # ===========================================================================
-# Several steps on one entry inside one transaction
+# Several steps on one object inside one transaction
 # ===========================================================================
 
 statement ok
@@ -3134,7 +3500,7 @@ connection s1
 statement error
 CREATE OR REPLACE VIEW cmr_mw AS SELECT 'text' AS x
 ----
-db error: ERROR: cannot change data type of view column "x" from INTEGER to VARCHAR
+db error: ERROR: cannot change data type of view column "x" from integer to text
 
 
 connection s1
@@ -3175,7 +3541,7 @@ DROP TABLE cmr_mt
 # ===========================================================================
 #
 # The late writer's snapshot never saw the version it would overwrite, so the
-# first committer wins and the late one gets a write-write conflict.
+# first committer wins: the statement of the late one fails.
 
 statement ok
 CREATE VIEW cmr_ov AS SELECT 1 AS x
@@ -3380,9 +3746,11 @@ CREATE OR REPLACE TRIGGER cmr_otr AFTER INSERT ON cmr_ott FOR EACH ROW
 
 
 connection s3
-statement error could not serialize access due to concurrent update of "cmr_otr"
+statement error
 CREATE OR REPLACE TRIGGER cmr_otr AFTER INSERT ON cmr_ott FOR EACH ROW
   INSERT INTO cmr_ota VALUES (NEW.a * 3)
+----
+db error: ERROR: could not serialize access due to concurrent update of "cmr_otr"
 
 
 connection s3
@@ -3772,7 +4140,7 @@ query
 SELECT sql FROM sdb_triggers() WHERE trigger_name = 'cmr_tr'
 ----
 sql
-CREATE TRIGGER cmr_tr AFTER INSERT ON cmr_tt FOR EACH ROW INSERT INTO public.cmr_ta (VALUES ('v2', "new".a));
+CREATE TRIGGER cmr_tr AFTER INSERT ON public.cmr_tt FOR EACH ROW INSERT INTO public.cmr_ta VALUES ('v2', new.a);
 
 
 connection s2
@@ -3780,7 +4148,7 @@ query
 SELECT sql FROM sdb_triggers() WHERE trigger_name = 'cmr_tr'
 ----
 sql
-CREATE TRIGGER cmr_tr AFTER INSERT ON cmr_tt FOR EACH ROW INSERT INTO public.cmr_ta (VALUES ('v1', "new".a));
+CREATE TRIGGER cmr_tr AFTER INSERT ON public.cmr_tt FOR EACH ROW INSERT INTO public.cmr_ta VALUES ('v1', new.a);
 
 
 connection s2
@@ -4016,7 +4384,7 @@ CREATE TRIGGER cmr_tr AFTER INSERT ON cmr_tt FOR EACH ROW
   INSERT INTO cmr_ta VALUES ('v1', NEW.a)
 
 
-# --- a pending replacement holds the trigger against every other writer ---
+# --- of two changes of a trigger the first to commit wins ---
 
 connection s1
 statement ok
@@ -4030,25 +4398,11 @@ CREATE OR REPLACE TRIGGER cmr_tr AFTER INSERT ON cmr_tt FOR EACH ROW
 
 
 connection s2
-statement error could not serialize access due to concurrent update of "cmr_tr"
-CREATE OR REPLACE TRIGGER cmr_tr AFTER INSERT ON cmr_tt FOR EACH ROW
-  INSERT INTO cmr_ta VALUES ('v3', NEW.a)
-
-
-connection s2
-statement error could not serialize access due to concurrent update of "cmr_tr"
-DROP TRIGGER cmr_tr ON cmr_tt
-
-
-connection s2
-statement error could not serialize access due to concurrent update of "cmr_tr"
-DROP TRIGGER IF EXISTS cmr_tr ON cmr_tt
-
-
-connection s2
-statement error could not serialize access due to concurrent update of "cmr_tr"
+statement error
 CREATE TRIGGER cmr_tr AFTER INSERT ON cmr_tt FOR EACH ROW
   INSERT INTO cmr_ta VALUES ('v3', NEW.a)
+----
+db error: ERROR: trigger "cmr_tr" for relation "cmr_tt" already exists
 
 
 # IF NOT EXISTS finds the committed trigger and leaves it alone.
@@ -4056,13 +4410,6 @@ connection s2
 statement ok
 CREATE TRIGGER IF NOT EXISTS cmr_tr AFTER INSERT ON cmr_tt FOR EACH ROW
   INSERT INTO cmr_ta VALUES ('v3', NEW.a)
-
-
-# A trigger of another name on the same table is a different entry.
-connection s2
-statement ok
-CREATE TRIGGER cmr_tr2 AFTER DELETE ON cmr_tt FOR EACH ROW
-  INSERT INTO cmr_ta VALUES ('del2', OLD.a)
 
 
 connection s2
@@ -4078,24 +4425,54 @@ tag	a
 v1	14
 
 
-connection s1
-statement ok
-ROLLBACK
-
-
 connection s2
+statement ok
+CREATE OR REPLACE TRIGGER cmr_tr AFTER INSERT ON cmr_tt FOR EACH ROW
+  INSERT INTO cmr_ta VALUES ('v3', NEW.a)
+
+
+connection s1
+statement error
+COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update of "cmr_tr"
+
+
+connection s1
 query
 SELECT sql FROM sdb_triggers() WHERE trigger_name = 'cmr_tr'
 ----
 sql
-CREATE TRIGGER cmr_tr AFTER INSERT ON cmr_tt FOR EACH ROW INSERT INTO public.cmr_ta (VALUES ('v1', "new".a));
+CREATE TRIGGER cmr_tr AFTER INSERT ON public.cmr_tt FOR EACH ROW INSERT INTO public.cmr_ta VALUES ('v3', new.a);
+
+
+connection s1
+statement ok
+BEGIN
+
+
+connection s1
+statement ok
+CREATE OR REPLACE TRIGGER cmr_tr AFTER INSERT ON cmr_tt FOR EACH ROW
+  INSERT INTO cmr_ta VALUES ('v2', NEW.a)
+
+
+connection s2
+statement ok
+DROP TRIGGER cmr_tr ON cmr_tt
+
+
+connection s1
+statement error
+COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update of "cmr_tr"
 
 
 statement ok
-DELETE FROM cmr_ta
+CREATE TRIGGER cmr_tr AFTER INSERT ON cmr_tt FOR EACH ROW
+  INSERT INTO cmr_ta VALUES ('v3', NEW.a)
 
-
-# --- the other order: the replacement loses against a pending DROP TRIGGER ---
 
 connection s2
 statement ok
@@ -4108,20 +4485,39 @@ DROP TRIGGER cmr_tr ON cmr_tt
 
 
 connection s1
-statement error could not serialize access due to concurrent update of "cmr_tr"
+statement ok
 CREATE OR REPLACE TRIGGER cmr_tr AFTER INSERT ON cmr_tt FOR EACH ROW
-  INSERT INTO cmr_ta VALUES ('v2', NEW.a)
+  INSERT INTO cmr_ta VALUES ('v1', NEW.a)
+
+
+connection s2
+statement error
+COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update of "cmr_tr"
+
+
+# Triggers of other names on the same table don't get into each other's way.
+connection s1
+statement ok
+BEGIN
 
 
 connection s1
 statement ok
-CREATE TRIGGER IF NOT EXISTS cmr_tr AFTER INSERT ON cmr_tt FOR EACH ROW
-  INSERT INTO cmr_ta VALUES ('v2', NEW.a)
+CREATE OR REPLACE TRIGGER cmr_tr AFTER INSERT ON cmr_tt FOR EACH ROW
+  INSERT INTO cmr_ta VALUES ('v1', NEW.a)
 
 
 connection s2
 statement ok
-ROLLBACK
+CREATE TRIGGER cmr_tr2 AFTER DELETE ON cmr_tt FOR EACH ROW
+  INSERT INTO cmr_ta VALUES ('del2', OLD.a)
+
+
+connection s1
+statement ok
+COMMIT
 
 
 connection s1
@@ -4129,10 +4525,14 @@ query
 SELECT sql FROM sdb_triggers() WHERE trigger_name = 'cmr_tr'
 ----
 sql
-CREATE TRIGGER cmr_tr AFTER INSERT ON cmr_tt FOR EACH ROW INSERT INTO public.cmr_ta (VALUES ('v1', "new".a));
+CREATE TRIGGER cmr_tr AFTER INSERT ON public.cmr_tt FOR EACH ROW INSERT INTO public.cmr_ta VALUES ('v1', new.a);
 
 
-# --- two new triggers from two sessions: a name is held, other names are not ---
+statement ok
+DELETE FROM cmr_ta
+
+
+# --- two new triggers from two sessions ---
 
 connection s1
 statement ok
@@ -4145,18 +4545,6 @@ CREATE TRIGGER cmr_tr3 AFTER INSERT ON cmr_tt FOR EACH ROW
   INSERT INTO cmr_ta VALUES ('ins3', NEW.a)
 
 
-connection s2
-statement error could not serialize access due to concurrent update of "cmr_tr3"
-CREATE TRIGGER IF NOT EXISTS cmr_tr3 AFTER INSERT ON cmr_tt FOR EACH ROW
-  INSERT INTO cmr_ta VALUES ('ins3b', NEW.a)
-
-
-connection s2
-statement error could not serialize access due to concurrent update of "cmr_tr3"
-CREATE OR REPLACE TRIGGER cmr_tr3 AFTER INSERT ON cmr_tt FOR EACH ROW
-  INSERT INTO cmr_ta VALUES ('ins3b', NEW.a)
-
-
 # s2 does not see the pending trigger, so there is nothing for it to drop.
 connection s2
 statement ok
@@ -4167,7 +4555,41 @@ connection s2
 statement error
 DROP TRIGGER cmr_tr3 ON cmr_tt
 ----
+db error: ERROR: trigger "cmr_tr3" for table "cmr_tt" does not exist
+
+
+connection s2
+statement ok
+BEGIN
+
+
+connection s2
+statement ok
+CREATE TRIGGER IF NOT EXISTS cmr_tr3 AFTER INSERT ON cmr_tt FOR EACH ROW
+  INSERT INTO cmr_ta VALUES ('ins3b', NEW.a)
+
+
+connection s1
+statement ok
+COMMIT
+
+
+connection s2
+statement error
+COMMIT
+----
 db error: ERROR: could not serialize access due to concurrent update of "cmr_tr3"
+
+
+connection s1
+statement ok
+BEGIN
+
+
+connection s1
+statement ok
+CREATE OR REPLACE TRIGGER cmr_tr3 AFTER INSERT ON cmr_tt FOR EACH ROW
+  INSERT INTO cmr_ta VALUES ('ins3', NEW.a)
 
 
 connection s2
@@ -4198,6 +4620,7 @@ SELECT tgname FROM pg_trigger WHERE tgname LIKE 'cmr\_%' ORDER BY 1
 tgname
 cmr_tr
 cmr_tr2
+cmr_tr3
 cmr_tr4
 
 
@@ -4578,39 +5001,21 @@ CREATE TRIGGER cmr_gtr AFTER INSERT ON cmr_gt FOR EACH ROW
   INSERT INTO cmr_ga VALUES (NEW.a)
 
 
+# The column that the trigger writes stays, so the trigger does too.
 connection s1
 statement ok
 BEGIN
 
 
 connection s1
-statement error
+statement ok
 CREATE OR REPLACE TABLE cmr_ga(a INTEGER)
-----
-db error: ERROR: cannot drop table cmr_ga because other objects depend on it
-DETAIL: trigger cmr_gtr on table cmr_gt depends on table cmr_ga
-HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
-# The trigger writes into the old table, so the firing statement is refused as
-# a whole, its own row included.
 connection s2
 statement ok
 INSERT INTO cmr_gt VALUES (1)
 
-connection s2
-statement ok
-BEGIN
-
-
-connection s2
-statement ok
-INSERT INTO cmr_gt VALUES (2)
-
-
-connection s2
-statement ok
-COMMIT
 
 connection s1
 statement ok
@@ -4621,9 +5026,11 @@ query
 SELECT (SELECT count(*) FROM cmr_gt) AS base, (SELECT count(*) FROM cmr_ga) AS fired
 ----
 base	fired
-2	2
+1	1
 
 
+# The trigger wrote into the old table, so the whole transaction that fired it is
+# refused, its own row included.
 connection s2
 statement ok
 BEGIN
@@ -4631,27 +5038,26 @@ BEGIN
 
 connection s2
 statement ok
-INSERT INTO cmr_gt VALUES (3)
+INSERT INTO cmr_gt VALUES (2)
 
 
 connection s1
-statement error
+statement ok
 CREATE OR REPLACE TABLE cmr_ga(a INTEGER)
-----
-db error: ERROR: cannot drop table cmr_ga because other objects depend on it
-DETAIL: trigger cmr_gtr on table cmr_gt depends on table cmr_ga
-HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 connection s2
-statement ok
+statement error
 COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update of "cmr_ga"
+
 
 query
 SELECT (SELECT count(*) FROM cmr_gt) AS base, (SELECT count(*) FROM cmr_ga) AS fired
 ----
 base	fired
-3	3
+1	0
 
 
 statement ok
@@ -4662,9 +5068,6 @@ query
 SELECT a FROM cmr_ga
 ----
 a
-1
-2
-3
 4
 
 
@@ -4696,9 +5099,6 @@ query
 SELECT a FROM cmr_ga ORDER BY a
 ----
 a
-1
-2
-3
 4
 5
 
@@ -4724,14 +5124,11 @@ SELECT a FROM cmr_ga ORDER BY a
 ----
 a
 -6
-1
-2
-3
 4
 5
 
 
-# --- a pending trigger fails its commit when another session renames its table ---
+# --- a pending trigger follows its table when another session renames it ---
 
 connection s1
 statement ok
@@ -4750,10 +5147,8 @@ ALTER TABLE cmr_gt RENAME TO cmr_gt2
 
 
 connection s1
-statement error
+statement ok
 COMMIT
-----
-db error: ERROR: Failed to commit: Could not commit creation of dependency, a subject was renamed to "cmr_gt2" by another transaction
 
 
 query
@@ -4762,6 +5157,7 @@ WHERE t.tgname LIKE 'cmr\_gtr%' ORDER BY 1
 ----
 tgname	relname
 cmr_gtr	cmr_gt2
+cmr_gtr2	cmr_gt2
 
 
 statement ok
@@ -4772,11 +5168,9 @@ SELECT a FROM cmr_ga ORDER BY a
 ----
 a
 -6
-1
-2
-3
 4
 5
+700
 
 
 statement ok

@@ -1,0 +1,28 @@
+# UNPIVOT returns a pass-through column whose name repeats under its own name, with and without the NULLs.
+
+statement ok
+CREATE TABLE urcn ("A" INT, a INT, x INT, y INT);
+
+
+statement ok
+INSERT INTO urcn VALUES (1, 2, 3, NULL);
+
+
+query
+SELECT * FROM urcn UNPIVOT (v FOR n IN (x, y));
+----
+A	a	n	v
+1	2	x	3
+
+query
+SELECT * FROM urcn UNPIVOT INCLUDE NULLS (v FOR n IN (x, y)) ORDER BY n;
+----
+A	a	n	v
+1	2	x	3
+1	2	y	NULL
+
+query
+SELECT * FROM (SELECT 1 AS id, 2 AS id, 3 AS a, NULL::INT AS b) s UNPIVOT (v FOR n IN (a, b));
+----
+id	id	n	v
+1	2	a	3

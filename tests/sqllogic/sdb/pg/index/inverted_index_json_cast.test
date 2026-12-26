@@ -272,7 +272,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM jc_both_idx WHERE (doc->'v')::INT = 42;
 QUERY PLAN
 IRESEARCH_SCAN (est=2) Index: jc_both_idx; Lookup: search; Projections: id
   Index Filter:
-    Term {Field: CAST((doc -> 'v') AS INTEGER)(numeric); Value: 42}
+    Term {Field: CAST((doc -> 'v') AS integer)(numeric); Value: 42}
 
 statement ok
 CREATE TABLE jb (id INTEGER PRIMARY KEY, doc JSON);

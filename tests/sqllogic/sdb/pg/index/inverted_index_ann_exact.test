@@ -16,6 +16,13 @@ INSERT INTO ax SELECT i, [i::FLOAT, (i % 7)::FLOAT, 0, 0, 0, 0, 0, 0]::FLOAT[8],
   CASE WHEN i % 2 = 0 THEN 'even' ELSE 'odd' END FROM range(3000) t(i);
 
 statement ok
+PREPARE ax_q AS SELECT pk FROM ax_idx
+  ORDER BY emb <-> [1500.4, 3, 0, 0, 0, 0, 0, 0]::FLOAT[8] LIMIT 3;
+
+statement ok
+EXECUTE ax_q;
+
+statement ok
 SET sdb_ann_force_exact = true;
 
 query
@@ -24,6 +31,14 @@ EXPLAIN (FORMAT compact) SELECT pk FROM ax_idx
 ----
 QUERY PLAN
 IRESEARCH_SCAN (est=3000) Index: ax_idx; Lookup: search; Score: l2_distance(emb, FLOAT[8]); Exact: brute force over the stored vectors; Top: 3; Projections: pk
+
+# A statement prepared before the SET follows it too.
+query
+EXPLAIN (FORMAT compact) EXECUTE ax_q;
+----
+QUERY PLAN
+EXECUTE
+  IRESEARCH_SCAN (est=3) Index: ax_idx; Lookup: search; Score: l2_distance(emb, FLOAT[8]); Exact: brute force over the stored vectors; Top: 3; Projections: pk
 
 # Exact and brute force agree row for row.
 query

@@ -9,7 +9,7 @@ statement ok
 CREATE TABLE t AS SELECT range AS a, range % 5 AS b FROM range(100)
 
 statement ok
-PRAGMA explain_output = PHYSICAL_ONLY;
+SET explain_output = PHYSICAL_ONLY;
 
 statement ok
 SET explain_output_format = 'CLI'
@@ -18,4 +18,4 @@ SET explain_output_format = 'CLI'
 query
 EXPLAIN SELECT (SELECT max(a) + (SELECT (SELECT max(a) + (SELECT (SELECT max(a) + (SELECT (SELECT max(a) + (SELECT (SELECT max(a) + (SELECT (SELECT max(a) + (SELECT (SELECT max(a) + (SELECT (SELECT max(a) + (SELECT 1) FROM t WHERE b = 0)) FROM t WHERE b = 1)) FROM t WHERE b = 2)) FROM t WHERE b = 3)) FROM t WHERE b = 4)) FROM t WHERE b = 0)) FROM t WHERE b = 1)) FROM t WHERE b = 2)
 ----
-2 values hashing to 7db13da54ce8b89b4938f115c764057e
+2 values hashing to 32aa3ccc23a5b1e50f952baeb30e87c6

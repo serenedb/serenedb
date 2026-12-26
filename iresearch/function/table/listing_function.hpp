@@ -63,7 +63,7 @@ struct ListedCell {
 		if (!Value::StringIsValid(value)) {
 			throw ErrorManager::InvalidUnicodeError(value, "value construction");
 		}
-		FlatVector::GetDataMutable<string_t>(vector)[row] = StringVector::AddStringOrBlob(vector, string_t {value});
+		FlatVector::GetDataMutable<string_t>(vector)[row] = StringVector::AddStringOrBlob(vector, value);
 	}
 };
 
@@ -128,6 +128,16 @@ struct ListedCell<T> {
 	}
 	static void Write(Vector &vector, idx_t row, T value) {
 		FlatVector::GetDataMutable<int64_t>(vector)[row] = NumericCast<int64_t>(value);
+	}
+};
+
+template <>
+struct ListedCell<double> {
+	static LogicalType Type() {
+		return LogicalType::DOUBLE;
+	}
+	static void Write(Vector &vector, idx_t row, double value) {
+		FlatVector::GetDataMutable<double>(vector)[row] = value;
 	}
 };
 
@@ -223,7 +233,7 @@ public:
 	ListedRows(std::vector<Row> rows) : rows(std::move(rows)) {
 	}
 
-	const Row *Next(ClientContext &) {
+	Row *Next(ClientContext &) {
 		return next < rows.size() ? &rows[next++] : nullptr;
 	}
 	double Progress() const {

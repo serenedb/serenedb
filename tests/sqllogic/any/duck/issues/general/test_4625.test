@@ -4,8 +4,8 @@ show-column-names false
 
 statement ok
 CREATE TABLE "crash"
-("amount" "FLOAT",
- "account" "TEXT");
+("amount" "float",
+ "account" "text");
 
 statement ok
 INSERT INTO "crash"

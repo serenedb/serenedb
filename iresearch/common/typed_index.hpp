@@ -10,6 +10,8 @@
 
 #include "iresearch/common/constants.hpp"
 
+#include <compare>
+
 namespace duckdb {
 
 //! CRTP base for strongly typed index wrappers
@@ -26,24 +28,7 @@ struct TypedIndex {
 		return index != DConstants::INVALID_INDEX;
 	}
 
-	friend bool operator==(const T &lhs, const T &rhs) {
-		return lhs.index == rhs.index;
-	}
-	friend bool operator!=(const T &lhs, const T &rhs) {
-		return lhs.index != rhs.index;
-	}
-	friend bool operator<(const T &lhs, const T &rhs) {
-		return lhs.index < rhs.index;
-	}
-	friend bool operator>(const T &lhs, const T &rhs) {
-		return lhs.index > rhs.index;
-	}
-	friend bool operator<=(const T &lhs, const T &rhs) {
-		return lhs.index <= rhs.index;
-	}
-	friend bool operator>=(const T &lhs, const T &rhs) {
-		return lhs.index >= rhs.index;
-	}
+	auto operator<=>(const TypedIndex &rhs) const = default;
 };
 
 } // namespace duckdb

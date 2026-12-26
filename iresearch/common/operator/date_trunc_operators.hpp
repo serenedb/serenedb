@@ -238,20 +238,17 @@ struct DateTrunc {
 	static inline int64_t MonthStart(const YearDay &yd, int32_t month) {
 		return yd.year_start + (yd.leap ? Date::CUMULATIVE_LEAP_DAYS : Date::CUMULATIVE_DAYS)[month - 1];
 	}
-	static inline bool TryTableMonthStart(int32_t days, int64_t months, int64_t &start, int64_t anchor = 0) {
+	static inline bool TryTableMonthStart(int32_t days, int64_t months, int64_t &start) {
 		if (!DateTruncTable::Contains(days)) {
 			return false;
 		}
 		auto &table = DateTruncTable::INSTANCE;
-		const int64_t month = table.Month(days) - anchor;
-		if (month < 0) {
-			return false;
-		}
-		start = table.MonthStart(UnsafeNumericCast<int32_t>(month - month % months + anchor));
+		const int64_t month = table.Month(days);
+		start = table.MonthStart(UnsafeNumericCast<int32_t>(month - month % months));
 		return true;
 	}
 
-	static inline int64_t YearsStart(int32_t days, int64_t years, int64_t first_year) {
+	static int64_t YearsStart(int32_t days, int64_t years, int64_t first_year) {
 		return YearStart(FloorDiv(ToYearDay(days).year - first_year, years) * years + first_year);
 	}
 
@@ -292,9 +289,11 @@ struct DateTrunc {
 
 	struct CenturyOperator {
 		static inline int64_t Days(int32_t days) {
-			int64_t start = 0;
-			if (TryTableMonthStart(days, Interval::MONTHS_PER_CENTURY, start, Interval::MONTHS_PER_YEAR)) {
-				return start;
+			constexpr int32_t year_1901 = DateTruncTable::FIRST_DAY + 365;
+			constexpr int32_t year_2001 = year_1901 + 36525;
+			constexpr int32_t year_2101 = year_2001 + 36524;
+			if (days >= year_1901 && days < year_2101) [[likely]] {
+				return days < year_2001 ? year_1901 : year_2001;
 			}
 			return YearsStart(days, 100, 1);
 		}

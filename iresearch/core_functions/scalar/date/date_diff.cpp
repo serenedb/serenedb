@@ -64,6 +64,14 @@ int64_t Subtract(int64_t end, int64_t start) {
 	return SubtractOperatorOverflowCheck::Operation<int64_t, int64_t, int64_t>(end, start);
 }
 
+//! Rounds down, also below 0: the shift is a multiple of every period and larger than any year or month
+template <int64_t PERIOD>
+int64_t PeriodsUpTo(int64_t number) {
+	constexpr int64_t shift = 72000000;
+	static_assert(shift % PERIOD == 0);
+	return static_cast<uint32_t>(number + shift) / static_cast<uint32_t>(PERIOD);
+}
+
 int64_t MonthNumber(date_t date) {
 	int32_t year, month, day;
 	Date::Convert(date, year, month, day);
@@ -88,11 +96,11 @@ struct DateDiff {
 			return Date::ExtractISOYearNumber(end) - Date::ExtractISOYearNumber(start);
 		} else if constexpr (months >= Interval::MONTHS_PER_YEAR) {
 			constexpr auto years = months / Interval::MONTHS_PER_YEAR;
-			constexpr int64_t first_year = months >= Interval::MONTHS_PER_CENTURY ? 1 : 0;
-			return DateTrunc::FloorDiv(Date::ExtractYear(end) - first_year, years) -
-			       DateTrunc::FloorDiv(Date::ExtractYear(start) - first_year, years);
+			constexpr auto first_year = months >= Interval::MONTHS_PER_CENTURY ? 1 : 0;
+			return PeriodsUpTo<years>(Date::ExtractYear(end) - first_year) -
+			       PeriodsUpTo<years>(Date::ExtractYear(start) - first_year);
 		} else if constexpr (months > 0) {
-			return DateTrunc::FloorDiv(MonthNumber(end), months) - DateTrunc::FloorDiv(MonthNumber(start), months);
+			return PeriodsUpTo<months>(MonthNumber(end)) - PeriodsUpTo<months>(MonthNumber(start));
 		} else if constexpr (micros >= Interval::MICROS_PER_SEC) {
 			const auto days = int64_t(end.days) - int64_t(start.days);
 			if constexpr (PART == DatePartSpecifier::WEEK) {

@@ -261,10 +261,29 @@ struct DatePart {
 		return OP::template PropagateStatistics<timestamp_t>(context, local_input);
 	}
 
+	static inline int32_t AstronomicalYear(date_t input) {
+		return Date::ExtractYear(input);
+	}
+	static inline int32_t AstronomicalYear(timestamp_t input) {
+		return Date::ExtractYear(Timestamp::GetDate(input));
+	}
+	static int32_t AstronomicalYear(dtime_ns_t) {
+		throw NotImplementedException("\"time\" units \"year\" not recognized");
+	}
+
+	//! The number of the period of years that holds a year: period 1 starts in year 1, period -1 comes before it
+	template <int32_t YEARS>
+	static inline int64_t PeriodOfYear(int32_t year) {
+		if (year > 0) [[likely]] {
+			return (static_cast<uint32_t>(year) + YEARS - 1) / YEARS;
+		}
+		return -((YEARS - year) / YEARS);
+	}
+
 	struct YearOperator {
 		template <class TA, class TR>
 		static inline TR Operation(TA input) {
-			return Date::FromAstronomicalYear(Date::ExtractYear(input));
+			return PeriodOfYear<1>(AstronomicalYear(input));
 		}
 
 		template <class T>
@@ -310,14 +329,16 @@ struct DatePart {
 
 	struct DecadeOperator {
 		// From the PG docs: "The year field divided by 10"
-		template <typename TR>
-		static inline TR DecadeFromYear(TR yyyy) {
-			return (yyyy > 0 ? yyyy : yyyy - 8) / 10;
+		static inline int64_t DecadeOfYear(int32_t year) {
+			if (year >= 0) [[likely]] {
+				return static_cast<uint32_t>(year) / 10;
+			}
+			return -((9 - year) / 10);
 		}
 
 		template <class TA, class TR>
 		static inline TR Operation(TA input) {
-			return DecadeFromYear(YearOperator::Operation<TA, TR>(input));
+			return DecadeOfYear(AstronomicalYear(input));
 		}
 
 		template <class T>
@@ -334,18 +355,9 @@ struct DatePart {
 		// If you disagree with this, please write your complaint to: Pope, Cathedral Saint-Peter of Roma, Vatican."
 		// (To be fair, His Holiness had nothing to do with this -
 		// it was the lack of zero in the counting systems of the time...)
-		template <typename TR>
-		static inline TR CenturyFromYear(TR yyyy) {
-			if (yyyy > 0) {
-				return ((yyyy - 1) / 100) + 1;
-			} else {
-				return ((yyyy + 1) / 100) - 1;
-			}
-		}
-
 		template <class TA, class TR>
 		static inline TR Operation(TA input) {
-			return CenturyFromYear(YearOperator::Operation<TA, TR>(input));
+			return PeriodOfYear<100>(AstronomicalYear(input));
 		}
 
 		template <class T>
@@ -356,18 +368,9 @@ struct DatePart {
 
 	struct MillenniumOperator {
 		// See the century comment
-		template <typename TR>
-		static inline TR MillenniumFromYear(TR yyyy) {
-			if (yyyy > 0) {
-				return ((yyyy - 1) / 1000) + 1;
-			} else {
-				return ((yyyy + 1) / 1000) - 1;
-			}
-		}
-
 		template <class TA, class TR>
 		static inline TR Operation(TA input) {
-			return MillenniumFromYear<TR>(YearOperator::Operation<TA, TR>(input));
+			return PeriodOfYear<1000>(AstronomicalYear(input));
 		}
 
 		template <class T>
@@ -830,10 +833,9 @@ struct DatePart {
 			int32_t dd = 1;
 			if (mask & YMD) {
 				Date::Convert(input, yyyy, mm, dd);
-				yyyy = Date::FromAstronomicalYear(yyyy);
 				bigint_data = HasPartValue(bigint_values, DatePartSpecifier::YEAR);
 				if (bigint_data) {
-					bigint_data[idx] = yyyy;
+					bigint_data[idx] = PeriodOfYear<1>(yyyy);
 				}
 				bigint_data = HasPartValue(bigint_values, DatePartSpecifier::MONTH);
 				if (bigint_data) {
@@ -845,15 +847,15 @@ struct DatePart {
 				}
 				bigint_data = HasPartValue(bigint_values, DatePartSpecifier::DECADE);
 				if (bigint_data) {
-					bigint_data[idx] = DecadeOperator::DecadeFromYear(yyyy);
+					bigint_data[idx] = DecadeOperator::DecadeOfYear(yyyy);
 				}
 				bigint_data = HasPartValue(bigint_values, DatePartSpecifier::CENTURY);
 				if (bigint_data) {
-					bigint_data[idx] = CenturyOperator::CenturyFromYear(yyyy);
+					bigint_data[idx] = PeriodOfYear<100>(yyyy);
 				}
 				bigint_data = HasPartValue(bigint_values, DatePartSpecifier::MILLENNIUM);
 				if (bigint_data) {
-					bigint_data[idx] = MillenniumOperator::MillenniumFromYear(yyyy);
+					bigint_data[idx] = PeriodOfYear<1000>(yyyy);
 				}
 				bigint_data = HasPartValue(bigint_values, DatePartSpecifier::QUARTER);
 				if (bigint_data) {

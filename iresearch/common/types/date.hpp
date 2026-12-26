@@ -189,7 +189,7 @@ public:
 		return year + (year < 0);
 	}
 	static constexpr int32_t FromAstronomicalYear(int32_t year) {
-		return year - (year <= 0);
+		return year > 0 ? year : year - 1;
 	}
 
 	//! Extract year of a date entry

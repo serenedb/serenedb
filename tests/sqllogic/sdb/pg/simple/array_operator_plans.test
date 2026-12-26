@@ -1,0 +1,170 @@
+statement ok
+CREATE TABLE aop_items (id int PRIMARY KEY, title text, tags text[], nums int[]);
+
+
+statement ok
+INSERT INTO aop_items SELECT i, 'item' || i, ARRAY['tag' || (i % 3), 'all'], ARRAY[i % 5, i % 7] FROM generate_series(1, 20) g(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT title FROM aop_items WHERE id = ANY ('{3,5,50}');
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=3) Table: aop_items; Projections: title
+  Index Filter:
+    Or
+      Terms {Field: id(numeric); Values: 3, 5, 50}
+
+
+query
+SELECT title FROM aop_items WHERE id = ANY ('{3,5,50}') ORDER BY id;
+----
+title
+item3
+item5
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM aop_items WHERE title LIKE ANY (ARRAY['item1%', '%5']);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=4) Table: aop_items; Output: row-count only; Column Filter: (prefix(title, 'item1') OR suffix(title, '5'))
+
+
+query
+SELECT count(*) AS n FROM aop_items WHERE title LIKE ANY (ARRAY['item1%', '%5']);
+----
+n
+12
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM aop_items WHERE 3 = ANY (nums);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=4) Table: aop_items; Output: row-count only; Column Filter: (3 = ANY (nums))
+
+
+query
+SELECT id FROM aop_items WHERE 3 = ANY (nums) ORDER BY id;
+----
+id
+3
+8
+10
+13
+17
+18
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM aop_items WHERE title ~ ANY (tags);
+----
+QUERY PLAN
+PROJECTION (est=4) Projections: #2
+  FILTER (est=4) Expression: (title ~ ANY (tags))
+    IRESEARCH_SCAN (est=20) Table: aop_items; Projections: title, tags, id
+
+
+statement ok
+PREPARE aop_ids(int[]) AS SELECT count(*) AS n FROM aop_items WHERE id = ANY ($1);
+
+
+query
+EXPLAIN (FORMAT compact) EXECUTE aop_ids('{3,5,50}');
+----
+QUERY PLAN
+EXECUTE
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+    HASH_JOIN (est=4) Join Type: SEMI; Conditions: id = #0
+      IRESEARCH_SCAN (est=20) Table: aop_items; Projections: id
+      PROJECTION (est=1) Projections: UNNEST(COALESCE($1, CAST(list_value(NULL) AS INTEGER[])))
+        UNNEST
+          DUMMY_SCAN
+
+
+query
+EXECUTE aop_ids('{3,5,50}');
+----
+n
+2
+
+
+query
+EXECUTE aop_ids(NULL);
+----
+n
+0
+
+
+statement ok
+DEALLOCATE aop_ids;
+
+
+query
+SELECT id, list_filter(tags, lambda t: t = ANY (ARRAY['tag1', 'x'])) AS found, list_filter(nums, lambda n: n < ANY (nums)) AS below FROM aop_items WHERE id < 8 ORDER BY id;
+----
+id	found	below
+1	{tag1}	{}
+2	{}	{}
+3	{}	{}
+4	{tag1}	{}
+5	{}	{0}
+6	{}	{1}
+7	{tag1}	{0}
+
+
+query
+SELECT id, CASE WHEN id > 1 THEN 1 / (id - 1) = ANY (nums) END AS guarded FROM aop_items WHERE id < 4 ORDER BY id;
+----
+id	guarded
+1	NULL
+2	f
+3	f
+
+
+statement error
+SELECT 1 === ANY (ARRAY[1]);
+----
+db error: ERROR: operator does not exist: integer === integer
+
+
+statement ok
+CREATE VIEW aop_view AS SELECT id, id = ANY (nums) AS self, title ~~ ANY (tags) AS odd, title NOT LIKE ALL ('{a%,b%}') AS rare, id <> ALL (ARRAY[1, 2]) AS outside FROM aop_items;
+
+
+query
+SELECT pg_get_viewdef('aop_view'::regclass) AS definition;
+----
+definition
+SELECT id, (id = ANY (nums)) AS self, (title ~~ ANY (tags)) AS odd, (title !~~ ALL ('{a%,b%}')) AS rare, (id <> ALL ((ARRAY[1, 2]))) AS outside FROM aop_items;
+
+
+query
+SELECT * FROM aop_view WHERE id < 4 ORDER BY id;
+----
+id	self	odd	rare	outside
+1	t	f	t	f
+2	t	f	t	f
+3	t	f	t	t
+
+
+statement ok
+CREATE FUNCTION aop_has(wanted text, among text[]) RETURNS boolean LANGUAGE sql AS 'SELECT wanted = ANY (among)';
+
+
+query
+SELECT aop_has('b', '{a,b}') AS yes, aop_has('c', '{a,b}') AS no, aop_has('c', NULL) AS unknown;
+----
+yes	no	unknown
+t	f	NULL
+
+
+statement ok
+DROP FUNCTION aop_has;
+
+
+statement ok
+DROP TABLE aop_items CASCADE;

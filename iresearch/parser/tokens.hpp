@@ -69,6 +69,7 @@ class MergeQueryNode;
 //===--------------------------------------------------------------------===//
 class ParsedExpression;
 
+class ArrayOperatorExpression;
 class BetweenExpression;
 class CaseExpression;
 class CastExpression;

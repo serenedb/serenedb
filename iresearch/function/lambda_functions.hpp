@@ -152,6 +152,10 @@ class LambdaFunctions {
   //! Internally executes list_filter
   static void ListFilterFunction(DataChunk& args, ExpressionState& state,
                                  Vector& result);
+  static void ListAnyFunction(DataChunk& args, ExpressionState& state,
+                              Vector& result);
+  static void ListAllFunction(DataChunk& args, ExpressionState& state,
+                              Vector& result);
   //! Internally executes list_reduce
   static void ListReduceFunction(DataChunk& args, ExpressionState& state,
                                  Vector& result);

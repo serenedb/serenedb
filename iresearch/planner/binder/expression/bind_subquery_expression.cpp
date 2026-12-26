@@ -10,9 +10,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/parser/expression/cast_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/expression/parameter_expression.hpp"
 #include "iresearch/parser/expression/subquery_expression.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/planner/binder.hpp"
@@ -139,19 +137,7 @@ IRS_NO_INLINE BindResult ExpressionBinder::BindOverParameter(
   if (child.HasError()) {
     return child;
   }
-  const auto element_type = LogicalType::NormalizeType(
-    ExpressionBinder::GetExpressionReturnType(*child.expression));
-  auto parameters = binder.GetParameters();
-  if (parameters && element_type.IsValid() && !element_type.IsUnknown() &&
-      element_type.id() != LogicalTypeId::SQLNULL) {
-    const auto parameter_type = parameters->GetReturnType(
-      parameter->Cast<ParameterExpression>().Identifier());
-    if (parameter_type.IsUnknown() ||
-        parameter_type.id() == LogicalTypeId::STRING_LITERAL) {
-      parameter = std::make_unique<CastExpression>(
-        LogicalType::LIST(element_type), std::move(parameter));
-    }
-  }
+  CastUnknownArray(parameter, GetExpressionReturnType(*child.expression));
   return BindSubquery(expr, std::move(child.expression), depth);
 }
 

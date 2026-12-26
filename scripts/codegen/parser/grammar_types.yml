@@ -481,6 +481,7 @@ Expression:
     - InExpressionList
     - InSelectStatement
     - BetweenClause
+    - LikeAnyAllClause
     - LikeClause
     - EscapeClause
     - OtherOperatorExpression
@@ -1292,6 +1293,7 @@ String:
     - Identifier
     - ReservedKeyword
     - LikeVariations
+    - LikeAnyAllToken
     - LikeToken
     - ILikeToken
     - GlobToken

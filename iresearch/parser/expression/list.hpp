@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "iresearch/parser/expression/array_operator_expression.hpp"
 #include "iresearch/parser/expression/between_expression.hpp"
 #include "iresearch/parser/expression/case_expression.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"

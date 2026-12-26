@@ -1,0 +1,51 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY aos_dict AS split_text(case := 'lower') WITH (frequency, position, norm);
+
+
+statement ok
+CREATE TABLE aos_docs (id INTEGER PRIMARY KEY, body VARCHAR, tags VARCHAR[], nums INTEGER[]);
+
+
+statement ok
+CREATE INDEX aos_idx ON aos_docs USING inverted (id, body aos_dict, tags, nums);
+
+
+statement ok
+INSERT INTO aos_docs VALUES (1, 'red fox', ['café', 'thé'], [7, 42]), (2, 'red dog', ['eau'], [1]), (3, 'red ant', NULL, NULL);
+
+
+query
+SELECT id, BM25(aos_idx.tableoid) > 0 AS scored FROM aos_idx WHERE body @@ 'red' AND 'café' = ANY (tags);
+----
+id	scored
+1	t
+
+
+query
+SELECT id, BM25(aos_idx.tableoid) > 0 AS scored FROM aos_idx WHERE body @@ 'red' AND 42 = ANY (nums);
+----
+id	scored
+1	t
+
+
+query
+SELECT id, constant(aos_idx.tableoid, 1) AS score FROM aos_idx WHERE 'eau' = ANY (tags);
+----
+id	score
+2	1
+
+
+query
+SELECT id, BM25(aos_idx.tableoid) > 0 AS scored FROM aos_idx WHERE body @@ 'red' AND id = ANY ('{1,3}') ORDER BY id;
+----
+id	scored
+1	t
+3	t
+
+
+statement ok
+DROP TABLE aos_docs;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY aos_dict;

@@ -24,6 +24,7 @@
 #include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/optimizer/rule/date_trunc_simplification.hpp"
+#include "iresearch/parser/expression/array_operator_expression.hpp"
 #include "iresearch/parser/expression/between_expression.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
 #include "iresearch/parser/expression/collate_expression.hpp"
@@ -1281,81 +1282,6 @@ static std::unique_ptr<ParsedExpression> InfixCall(
   return FunctionExpression::OfOperator(symbol, std::move(operands));
 }
 
-static std::unique_ptr<ParsedExpression> MakeFunctionExpression(
-  const std::string& name,
-  std::vector<std::unique_ptr<ParsedExpression>> children) {
-  return std::make_unique<FunctionExpression>(Identifier(name),
-                                              std::move(children));
-}
-
-static std::unique_ptr<ParsedExpression> MakeBooleanConstant(bool value) {
-  return ConstantExpression::Boolean(value);
-}
-
-static std::unique_ptr<ParsedExpression> MakeListContains(
-  std::unique_ptr<ParsedExpression> list, bool value) {
-  std::vector<std::unique_ptr<ParsedExpression>> children;
-  children.push_back(std::move(list));
-  children.push_back(MakeBooleanConstant(value));
-  return MakeFunctionExpression("list_contains", std::move(children));
-}
-
-static std::unique_ptr<ParsedExpression> MakeListHasNull(
-  std::unique_ptr<ParsedExpression> list) {
-  auto is_null = std::make_unique<OperatorExpression>(
-    ExpressionType::OPERATOR_IS_NULL,
-    std::make_unique<ColumnRefExpression>("__regex_match"));
-
-  auto null_check_lambda = std::make_unique<LambdaExpression>(
-    std::vector<std::string>{"__regex_match"}, std::move(is_null));
-  std::vector<std::unique_ptr<ParsedExpression>> filter_children;
-  filter_children.push_back(std::move(list));
-  filter_children.push_back(std::move(null_check_lambda));
-  auto null_matches =
-    MakeFunctionExpression("list_filter", std::move(filter_children));
-
-  std::vector<std::unique_ptr<ParsedExpression>> length_children;
-  length_children.push_back(std::move(null_matches));
-  auto null_count = MakeFunctionExpression("len", std::move(length_children));
-
-  return std::make_unique<ComparisonExpression>(
-    ExpressionType::COMPARE_GREATERTHAN, std::move(null_count),
-    ConstantExpression::Integer(0));
-}
-
-static std::unique_ptr<ParsedExpression> TransformRegexAnyAllList(
-  std::unique_ptr<ParsedExpression> left_expr,
-  std::unique_ptr<ParsedExpression> right_expr, std::string_view symbol,
-  bool is_any) {
-  std::vector<std::unique_ptr<ParsedExpression>> regex_children;
-  regex_children.push_back(std::move(left_expr));
-  regex_children.push_back(
-    std::make_unique<ColumnRefExpression>("__regex_pattern"));
-
-  auto pattern_lambda = std::make_unique<LambdaExpression>(
-    std::vector<std::string>{"__regex_pattern"},
-    OperatorCall(symbol, std::move(regex_children)));
-  std::vector<std::unique_ptr<ParsedExpression>> transform_children;
-  transform_children.push_back(std::move(right_expr));
-  transform_children.push_back(std::move(pattern_lambda));
-  auto match_list =
-    MakeFunctionExpression("list_transform", std::move(transform_children));
-
-  auto result = std::make_unique<CaseExpression>();
-  CaseCheck has_decisive_value;
-  has_decisive_value.when_expr = MakeListContains(match_list->Copy(), is_any);
-  has_decisive_value.then_expr = MakeBooleanConstant(is_any);
-  result->CaseChecksMutable().push_back(std::move(has_decisive_value));
-
-  CaseCheck has_null_value;
-  has_null_value.when_expr = MakeListHasNull(match_list->Copy());
-  has_null_value.then_expr = ConstantExpression::Null();
-  result->CaseChecksMutable().push_back(std::move(has_null_value));
-
-  result->ElseMutable() = MakeBooleanConstant(!is_any);
-  return std::move(result);
-}
-
 static std::unique_ptr<ParsedExpression> ApplyBetweenInLikeOperator(
   std::unique_ptr<ParsedExpression> expr, BetweenInLikeOperator& predicate) {
   auto result = std::move(predicate.expression);
@@ -1383,6 +1309,15 @@ static std::unique_ptr<ParsedExpression> ApplyBetweenInLikeOperator(
         operands.push_back(std::move(argument.GetExpressionMutable()));
       }
       result = OperatorCall(symbol, std::move(operands));
+      break;
+    }
+    case ExpressionClass::ARRAY_OPERATOR: {
+      auto& array_operator = result->Cast<ArrayOperatorExpression>();
+      array_operator.LeftMutable() = std::move(expr);
+      if (has_not) {
+        array_operator.OperatorMutable().insert(0, "!");
+        has_not = false;
+      }
       break;
     }
     case ExpressionClass::SUBQUERY:
@@ -1671,63 +1606,6 @@ static std::unique_ptr<ParsedExpression> TransformBinaryOperator(
   return result;
 }
 
-// Ported from v2026.05.18's TransformAExprInternal: LIKE-family
-// (~~, ~~*, !~~, !~~*) against an array doesn't fit SubqueryExpression
-// (no comparison_type slot for a function call), so rewrite
-//   `lhs LIKE/ILIKE ANY(arr)` to EXISTS (... WHERE lhs LIKE v)
-//   `lhs LIKE/ILIKE ALL(arr)` to NOT EXISTS (... WHERE NOT (lhs LIKE v))
-static std::unique_ptr<ParsedExpression> TransformLikeAnyAllList(
-  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> left_expr,
-  std::unique_ptr<ParsedExpression> right_expr, const Identifier& function_name,
-  bool negated, bool is_any) {
-  // FROM UNNEST(arr) AS t(v)
-  auto new_select = std::make_unique<SelectNode>();
-  new_select->select_list.push_back(ConstantExpression::Integer(1));
-  std::vector<std::unique_ptr<ParsedExpression>> unnest_args;
-  unnest_args.push_back(std::move(right_expr));
-  auto unnest_call = std::make_unique<FunctionExpression>(
-    Identifier("unnest"), std::move(unnest_args));
-  auto unnest_inner_select = std::make_unique<SelectNode>();
-  unnest_inner_select->select_list.push_back(std::move(unnest_call));
-  unnest_inner_select->from_table = std::make_unique<EmptyTableRef>();
-  auto subq_ref = std::make_unique<SubqueryRef>(
-    std::make_unique<SelectStatement>(std::move(unnest_inner_select)),
-    Identifier("t"));
-  subq_ref->column_name_alias.push_back(Identifier("v"));
-  new_select->from_table = std::move(subq_ref);
-
-  // WHERE lhs LIKE/ILIKE v
-  std::vector<std::unique_ptr<ParsedExpression>> like_children;
-  like_children.push_back(std::move(left_expr));
-  like_children.push_back(
-    std::make_unique<ColumnRefExpression>(Identifier("v")));
-  like_children.push_back(ConstantExpression::String("\\"));
-  std::unique_ptr<ParsedExpression> where_cond =
-    std::make_unique<FunctionExpression>(function_name,
-                                         std::move(like_children));
-  if (negated) {
-    where_cond = std::make_unique<OperatorExpression>(
-      ExpressionType::OPERATOR_NOT, std::move(where_cond));
-  }
-  if (!is_any) {
-    // ALL: invert the inner predicate and wrap the whole EXISTS in NOT
-    where_cond = std::make_unique<OperatorExpression>(
-      ExpressionType::OPERATOR_NOT, std::move(where_cond));
-  }
-  new_select->where_clause = std::move(where_cond);
-
-  auto exists_expr = std::make_unique<SubqueryExpression>();
-  exists_expr->SubqueryMutable() =
-    std::make_unique<SelectStatement>(std::move(new_select));
-  exists_expr->GetSubqueryTypeMutable() = SubqueryType::EXISTS;
-  transformer.AddDepth(3);
-  if (!is_any) {
-    return std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_NOT,
-                                                std::move(exists_expr));
-  }
-  return std::move(exists_expr);
-}
-
 static std::unique_ptr<ParsedExpression> TransformAnyAllComparison(
   PEGTransformer& transformer, std::unique_ptr<ParsedExpression> expr,
   OtherOperatorTail tail) {
@@ -1742,83 +1620,27 @@ static std::unique_ptr<ParsedExpression> TransformAnyAllComparison(
   // operator)
   auto expression_type = OperatorToExpressionType(op_string);
 
-  auto subquery_expr = std::make_unique<SubqueryExpression>();
-  if (tail.is_subquery) {
-    if (expression_type == ExpressionType::INVALID) {
-      throw ParserException(
-        "ANY and ALL operators require one of =,<>,>,<,>=,<= comparisons!");
+  if (!tail.is_subquery || expression_type == ExpressionType::INVALID) {
+    if (tail.is_subquery) {
+      right_expr = PEGTransformerFactory::TransformArrayParensSelect(
+        transformer,
+        std::move(right_expr->Cast<SubqueryExpression>().SubqueryMutable()));
     }
-    subquery_expr->SubqueryMutable() =
-      std::move(right_expr->Cast<SubqueryExpression>().SubqueryMutable());
-  } else {
-    // Operators that are neither LIKE-family nor regex fall through to the
-    // generic comparison path below, which reports the unsupported ones.
-    const bool is_not_like = (op_string == "!~~");
-    const bool is_not_ilike = (op_string == "!~~*");
-    if (is_not_like || op_string == "~~") {
-      return TransformLikeAnyAllList(
-        transformer, std::move(expr), std::move(right_expr),
-        Identifier("like_escape"), is_not_like, is_any);
+    const bool negated =
+      IsRegexMatch(op_string) && absl::ConsumePrefix(&op_string, "!");
+    auto result = std::make_unique<ArrayOperatorExpression>(
+      std::string(op_string),
+      is_any != negated ? ArrayQuantifier::Any : ArrayQuantifier::All,
+      std::move(expr), std::move(right_expr));
+    if (!negated) {
+      return std::move(result);
     }
-    if (is_not_ilike || op_string == "~~*") {
-      return TransformLikeAnyAllList(
-        transformer, std::move(expr), std::move(right_expr),
-        Identifier("ilike_escape"), is_not_ilike, is_any);
-    }
-    if (IsRegexMatch(op_string)) {
-      transformer.AddDepth(6);
-      return TransformRegexAnyAllList(std::move(expr), std::move(right_expr),
-                                      op_string, is_any);
-    }
-    if (expression_type == ExpressionType::INVALID) {
-      // not a comparison, so the generic `left=ANY((SELECT UNNEST(right)))`
-      // rewrite below cannot represent it either
-      throw ParserException(
-        "Unsupported comparison \"%s\" for ANY/ALL subquery", op_string);
-    }
-    // left=ANY(right)
-    // we turn this into left=ANY((SELECT UNNEST(right)))
-    //
-    // PG-compat (port of v2026.05.18 TransformAExprInternal):
-    // when the RHS is a VARCHAR constant ('{a,b,c}' shape),
-    // implicitly cast it to LIST(elem_type) so UNNEST sees a
-    // typed list rather than a string. Element type is inferred
-    // from the LHS (otherwise default to VARCHAR).
-    if (right_expr->GetExpressionClass() == ExpressionClass::CONSTANT) {
-      auto& constant = right_expr->Cast<ConstantExpression>();
-      if (constant.GetLiteral().kind == LiteralKind::STRING) {
-        std::unique_ptr<TypeExpression> list_type;
-        if (expr->GetExpressionClass() == ExpressionClass::CAST) {
-          std::vector<std::unique_ptr<ParsedExpression>> element_type;
-          element_type.push_back(
-            expr->Cast<CastExpression>().TargetType().Copy());
-          list_type = std::make_unique<TypeExpression>(Identifier("list"),
-                                                       std::move(element_type));
-          list_type->reference.builtin = sdb::catalog::Kind::Type;
-        } else if (expr->GetExpressionClass() == ExpressionClass::CONSTANT) {
-          auto elem_type =
-            expr->Cast<ConstantExpression>().GetLiteral().ToValue().type();
-          list_type =
-            TypeExpression::FromLogicalType(LogicalType::LIST(elem_type));
-        } else {
-          list_type = TypeExpression::FromLogicalType(
-            LogicalType::LIST(LogicalType::VARCHAR));
-        }
-        right_expr = std::make_unique<CastExpression>(std::move(list_type),
-                                                      std::move(right_expr));
-      }
-    }
-    auto select_node = std::make_unique<SelectNode>();
-    std::vector<std::unique_ptr<ParsedExpression>> children;
-    children.push_back(std::move(right_expr));
-
-    select_node->select_list.push_back(
-      std::make_unique<FunctionExpression>("unnest", std::move(children)));
-    select_node->from_table = std::make_unique<EmptyTableRef>();
-    subquery_expr->SubqueryMutable() =
-      std::make_unique<SelectStatement>(std::move(select_node));
     transformer.AddDepth(1);
+    return Negate(std::move(result));
   }
+  auto subquery_expr = std::make_unique<SubqueryExpression>();
+  subquery_expr->SubqueryMutable() =
+    std::move(right_expr->Cast<SubqueryExpression>().SubqueryMutable());
   subquery_expr->GetSubqueryTypeMutable() = SubqueryType::ANY;
   subquery_expr->GetChildMutable() = std::move(expr);
   if (is_any) {
@@ -1832,6 +1654,16 @@ static std::unique_ptr<ParsedExpression> TransformAnyAllComparison(
   transformer.AddDepth(1);
   return std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_NOT,
                                               std::move(subquery_expr));
+}
+
+std::unique_ptr<ParsedExpression>
+PEGTransformerFactory::TransformLikeAnyAllClause(
+  PEGTransformer& transformer, const std::string& like_any_all_token,
+  const bool& any_or_all, OtherOperatorTail any_all_operand) {
+  any_all_operand.op.name = like_any_all_token;
+  any_all_operand.op.is_any = any_or_all;
+  return TransformAnyAllComparison(transformer, nullptr,
+                                   std::move(any_all_operand));
 }
 
 std::unique_ptr<ParsedExpression>

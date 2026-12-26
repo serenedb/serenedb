@@ -161,6 +161,8 @@ static void AppendToListChild(Vector& result, const Vector& source,
 
 //! ListTransformFunctor contains list_transform specific functionality
 struct ListTransformFunctor {
+  using ResultEntry = list_entry_t;
+
   static void ReserveNewLengths(std::vector<idx_t>&, const idx_t) {
     // NOP
   }
@@ -185,6 +187,8 @@ struct ListTransformFunctor {
 
 //! ListFilterFunctor contains list_filter specific functionality
 struct ListFilterFunctor {
+  using ResultEntry = list_entry_t;
+
   //! Initializes the entry_lengths vector
   static void ReserveNewLengths(std::vector<idx_t>& entry_lengths,
                                 const idx_t row_count) {
@@ -254,6 +258,32 @@ struct ListFilterFunctor {
     Vector result_lists(execute_info.input_chunk.data[source_list_idx], sel,
                         count);
     AppendToListChild(result, result_lists, count);
+  }
+};
+
+template<bool IsAny>
+struct ListQuantifierFunctor {
+  using ResultEntry = bool;
+
+  static void ReserveNewLengths(std::vector<idx_t>&, const idx_t) {}
+  static void PushEmptyList(std::vector<idx_t>&) {}
+  static void SetResultEntry(bool* result_entries, idx_t&, const list_entry_t&,
+                             const idx_t row_idx, std::vector<idx_t>&) {
+    result_entries[row_idx] = !IsAny;
+  }
+  static void AppendResult(Vector& result, const Vector& lambda_vector,
+                           const idx_t, bool* result_entries, ListFilterInfo&,
+                           LambdaExecuteInfo& execute_info) {
+    auto& validity = FlatVector::ValidityMutable(result);
+    for (auto entry : lambda_vector.Values<bool>()) {
+      const auto row_idx = execute_info.row_sel.get_index(entry.GetIndex());
+      if (entry.IsValid() && entry.GetValue() == IsAny) {
+        result_entries[row_idx] = IsAny;
+        validity.SetValid(row_idx);
+      } else if (!entry.IsValid() && result_entries[row_idx] != IsAny) {
+        validity.SetInvalid(row_idx);
+      }
+    }
   }
 };
 
@@ -557,7 +587,8 @@ static void ExecuteLambda(DataChunk& args, ExpressionState& state,
     return;
   }
 
-  auto result_entries = FlatVector::GetDataMutable<list_entry_t>(result);
+  auto result_entries =
+    FlatVector::GetDataMutable<typename FUNCTION_FUNCTOR::ResultEntry>(result);
   auto& execute_info =
     ExecuteFunctionState::GetFunctionState(state)->Cast<LambdaExecuteInfo>();
   execute_info.expr_executor->lazy_columns =
@@ -724,6 +755,16 @@ void LambdaFunctions::ListFilterFunction(DataChunk& args,
                                          ExpressionState& state,
                                          Vector& result) {
   ExecuteLambda<ListFilterFunctor>(args, state, result);
+}
+
+void LambdaFunctions::ListAnyFunction(DataChunk& args, ExpressionState& state,
+                                      Vector& result) {
+  ExecuteLambda<ListQuantifierFunctor<true>>(args, state, result);
+}
+
+void LambdaFunctions::ListAllFunction(DataChunk& args, ExpressionState& state,
+                                      Vector& result) {
+  ExecuteLambda<ListQuantifierFunctor<false>>(args, state, result);
 }
 
 }  // namespace duckdb

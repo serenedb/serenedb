@@ -339,6 +339,7 @@ class ExpressionBinder {
   idx_t binds_since_interrupt_check = 0;
 
  protected:
+  BindResult BindExpression(ArrayOperatorExpression& expr, idx_t depth);
   BindResult BindExpression(BetweenExpression& expr, idx_t depth);
   BindResult BindExpression(CaseExpression& expr, idx_t depth);
   BindResult BindExpression(CollateExpression& expr, idx_t depth);
@@ -364,6 +365,11 @@ class ExpressionBinder {
     OperatorExpression& op, std::string_view builtin,
     std::vector<std::unique_ptr<Expression>> children);
   BindResult BindExpression(ParameterExpression& expr, idx_t depth);
+  void CastUnknownArray(std::unique_ptr<ParsedExpression>& array,
+                        const LogicalType& compared_to);
+  std::unique_ptr<Expression> BindElementOperator(
+    const ArrayOperatorExpression& expr, std::unique_ptr<Expression> left,
+    std::unique_ptr<Expression> element);
   BindResult BindExpression(SubqueryExpression& expr, idx_t depth);
   BindResult BindOverParameter(SubqueryExpression& expr,
                                std::unique_ptr<ParsedExpression>& parameter,

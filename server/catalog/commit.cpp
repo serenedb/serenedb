@@ -412,7 +412,7 @@ void Transaction::Commitment::CheckCounters() const {
     return;
   }
   for (const auto& [counter, oid] : _transaction._drawn) {
-    const auto own = absl::c_count(_transaction._replacing, counter);
+    const auto own = absl::c_count(_transaction._replacing, counter.get());
     if (counter->Replacements() != static_cast<uint32_t>(own)) {
       const auto* sequence = _transaction.Newest(oid);
       _transaction.Lose(sequence ? std::string_view{sequence->header.name}

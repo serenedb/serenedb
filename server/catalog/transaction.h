@@ -157,7 +157,7 @@ class Transaction final {
     Operations operations;
   };
   struct Drawn {
-    const Counter* counter = nullptr;
+    std::shared_ptr<const Counter> counter;
     Oid sequence = 0;
   };
   struct Advanced {

@@ -27,7 +27,7 @@
 
 #include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/scalar/generic_functions.hpp"
-#include "iresearch/optimizer/matcher/expression_matcher.hpp"
+#include "iresearch/optimizer/expression_rewriter.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_lambda_expression.hpp"
@@ -177,18 +177,9 @@ std::unique_ptr<Expression> Inline(const BoundFunctionExpression& invoke) {
 
 }  // namespace
 
-InvokeInliningRule::InvokeInliningRule(ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
-  auto func = std::make_unique<FunctionExpressionMatcher>();
-  func->function = std::make_unique<SpecificFunctionMatcher>(InvokeFun::Name);
-  func->policy = SetMatcher::Policy::SOME;
-  root = std::move(func);
-}
-
 std::unique_ptr<Expression> InvokeInliningRule::Apply(
-  LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  ExpressionRewriter& rewriter, LogicalOperator& op,
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& invoke = downCast<BoundFunctionExpression>(bindings[0].get());
   auto& children = invoke.GetChildrenMutable();
   auto& lambda = downCast<BoundLambdaExpression>(*children[0]);
@@ -324,7 +315,7 @@ std::unique_ptr<Expression> InvokeInliningRule::Apply(
       for (auto& capture : captures) {
         inner_extra.push_back(std::move(capture));
       }
-      return BindInvoke(GetContext(), std::move(floated),
+      return BindInvoke(rewriter.context, std::move(floated),
                         inner_lambda.ParameterNames(),
                         std::move(inner_parameters), std::move(inner_extra));
     }
@@ -416,7 +407,7 @@ std::unique_ptr<Expression> InvokeInliningRule::Apply(
       extra.push_back(std::move(children[parameter_count + 1 + i]));
     }
   }
-  return BindInvoke(GetContext(), std::move(new_body), std::move(names),
+  return BindInvoke(rewriter.context, std::move(new_body), std::move(names),
                     std::move(parameters), std::move(extra));
 }
 

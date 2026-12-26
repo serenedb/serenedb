@@ -717,6 +717,9 @@ size_t Connection::TakeBuffered(std::span<char> into) noexcept {
 bool Connection::Finish() {
   reusable = false;
   _left = 0;
+  if (!Execute()) {
+    return false;
+  }
   if (const auto finished = llhttp_finish(&_parser);
       (finished != HPE_OK && finished != HPE_PAUSED) || !_message_done) {
     error = "Connection closed before the end of the body";

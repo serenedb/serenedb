@@ -8,16 +8,16 @@ statement ok
 SET search_path = foc;
 
 statement ok
-CREATE FUNCTION any_or_text(int) RETURNS text LANGUAGE sql AS $$ SELECT 'int' $$;
+CREATE FUNCTION any_or_text(int) RETURNS text LANGUAGE sql AS $$ SELECT pg_typeof($1)::text $$;
 
 statement ok
-CREATE FUNCTION any_or_text(text) RETURNS text LANGUAGE sql AS $$ SELECT 'text' $$;
+CREATE FUNCTION any_or_text(text) RETURNS text LANGUAGE sql AS $$ SELECT pg_typeof($1)::text $$;
 
 statement ok
-CREATE FUNCTION whole_or_float(bigint) RETURNS text LANGUAGE sql AS $$ SELECT 'bigint' $$;
+CREATE FUNCTION whole_or_float(bigint) RETURNS text LANGUAGE sql AS $$ SELECT pg_typeof($1)::text $$;
 
 statement ok
-CREATE FUNCTION whole_or_float(float8) RETURNS text LANGUAGE sql AS $$ SELECT 'float8' $$;
+CREATE FUNCTION whole_or_float(float8) RETURNS text LANGUAGE sql AS $$ SELECT pg_typeof($1)::text $$;
 
 statement ok
 CREATE FUNCTION numeric_or_float(numeric) RETURNS text LANGUAGE sql AS $$ SELECT 'numeric' $$;
@@ -32,10 +32,10 @@ statement ok
 CREATE FUNCTION day_or_time(timestamptz) RETURNS text LANGUAGE sql AS $$ SELECT 'timestamptz' $$;
 
 statement ok
-CREATE FUNCTION local_or_not(timestamp) RETURNS text LANGUAGE sql AS $$ SELECT 'timestamp' $$;
+CREATE FUNCTION local_or_not(timestamp) RETURNS text LANGUAGE sql AS $$ SELECT pg_typeof($1)::text $$;
 
 statement ok
-CREATE FUNCTION local_or_not(timestamptz) RETURNS text LANGUAGE sql AS $$ SELECT 'timestamptz' $$;
+CREATE FUNCTION local_or_not(timestamptz) RETURNS text LANGUAGE sql AS $$ SELECT pg_typeof($1)::text $$;
 
 statement ok
 CREATE FUNCTION like_the_other(date, date) RETURNS text LANGUAGE sql AS $$ SELECT 'date, date' $$;
@@ -50,10 +50,10 @@ statement ok
 CREATE FUNCTION most_exact(float8, text, bigint) RETURNS text LANGUAGE sql AS $$ SELECT 'float8, text, bigint' $$;
 
 statement ok
-CREATE FUNCTION document(json) RETURNS text LANGUAGE sql AS $$ SELECT 'json' $$;
+CREATE FUNCTION document(json) RETURNS text LANGUAGE sql AS $$ SELECT pg_typeof($1)::text $$;
 
 statement ok
-CREATE FUNCTION document(text) RETURNS text LANGUAGE sql AS $$ SELECT 'text' $$;
+CREATE FUNCTION document(text) RETURNS text LANGUAGE sql AS $$ SELECT pg_typeof($1)::text $$;
 
 statement ok
 CREATE TYPE mood AS ENUM ('sad', 'ok');
@@ -79,14 +79,14 @@ query
 SELECT any_or_text(NULL) AS a_null, any_or_text('1') AS a_string, any_or_text(1) AS a_number, document('{}') AS json, felt('ok') AS label, felt('ok'::mood) AS typed_label;
 ----
 a_null	a_string	a_number	json	label	typed_label
-text	text	int	text	text	mood
+text	text	integer	text	text	mood
 
 
 query
 SELECT whole_or_float('1') AS whole, numeric_or_float('1') AS amount, day_or_time('2020-01-01') AS day, local_or_not('2020-01-01') AS moment, whole_or_float(NULL) AS a_null;
 ----
 whole	amount	day	moment	a_null
-float8	float8	timestamptz	timestamptz	float8
+double precision	float8	timestamptz	timestamp with time zone	double precision
 
 
 # A parameter without a type.
@@ -97,7 +97,7 @@ query
 EXECUTE foc_text('1', '2', '2020-01-01', '{}');
 ----
 any_or_text	whole_or_float	local_or_not	document
-text	float8	timestamptz	text
+text	double precision	timestamp with time zone	text
 
 
 query
@@ -116,7 +116,7 @@ query
 SELECT whole_or_float(1) AS int, whole_or_float(1::smallint) AS smallint, whole_or_float(1::bigint) AS bigint, whole_or_float(1.5) AS decimal, whole_or_float(1.5::real) AS real;
 ----
 int	smallint	bigint	decimal	real
-float8	float8	bigint	float8	float8
+double precision	double precision	bigint	double precision	double precision
 
 
 query
@@ -130,7 +130,7 @@ query
 SELECT day_or_time(date '2020-01-01') AS date, day_or_time(timestamp '2020-01-01') AS timestamp, local_or_not(date '2020-01-01') AS day, local_or_not(timestamp '2020-01-01') AS moment;
 ----
 date	timestamp	day	moment
-date	timestamptz	timestamptz	timestamp
+date	timestamptz	timestamp with time zone	timestamp without time zone
 
 
 query

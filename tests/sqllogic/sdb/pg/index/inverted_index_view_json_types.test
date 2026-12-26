@@ -171,7 +171,7 @@ SELECT id, c_varchar, c_blob, c_date, c_time, c_ts, c_ival, c_uuid
 FROM jsonl_idx WHERE body @@ ts_phrase('pudge') ORDER BY id;
 ----
 id	c_varchar	c_blob	c_date	c_time	c_ts	c_ival	c_uuid
-1	héllo "x"	\\x5c7830305c7830315c784646	2024-02-29	13:45:06.123456	2024-02-29 13:45:06.123456	1 year 2 mons 3 days 04:05:06	123e4567-e89b-12d3-a456-426614174000
+1	héllo "x"	\\x0001ff	2024-02-29	13:45:06.123456	2024-02-29 13:45:06.123456	1 year 2 mons 3 days 04:05:06	123e4567-e89b-12d3-a456-426614174000
 3	NULL	NULL	NULL	NULL	NULL	NULL	NULL
 4	quo"te and\\backslash	\\x41	9999-12-31	23:59:59.999999	9999-12-31 23:59:59.999999	00:00:00.000001	ffffffff-ffff-ffff-ffff-ffffffffffff
 

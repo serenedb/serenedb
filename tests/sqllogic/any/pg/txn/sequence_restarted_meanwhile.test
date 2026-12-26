@@ -1,0 +1,114 @@
+# A sequence has no snapshot: a transaction that keeps its snapshot, because of
+# REPEATABLE READ or of its own DDL, reads and moves the sequence as it is now,
+# also after another transaction restarted it.
+
+statement ok
+CREATE SEQUENCE srm_s;
+
+connection one
+statement ok
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+
+connection one
+query
+SELECT 1 AS x;
+----
+x
+1
+
+connection two
+statement ok
+ALTER SEQUENCE srm_s RESTART WITH 1000;
+
+connection one
+query
+SELECT setval('srm_s', 5000) AS v;
+----
+v
+5000
+
+connection one
+statement ok
+ROLLBACK;
+
+query
+SELECT nextval('srm_s') AS v;
+----
+v
+5001
+
+connection one
+statement ok
+BEGIN;
+
+connection one
+statement ok
+CREATE TABLE srm_own (a INT);
+
+connection two
+statement ok
+ALTER SEQUENCE srm_s RESTART WITH 2000;
+
+connection one
+query
+SELECT nextval('srm_s') AS v, currval('srm_s') AS c;
+----
+v	c
+2000	2000
+
+connection one
+query
+SELECT last_value FROM pg_sequences WHERE sequencename = 'srm_s';
+----
+last_value
+2000
+
+connection one
+statement ok
+COMMIT;
+
+query
+SELECT nextval('srm_s') AS v;
+----
+v
+2001
+
+# Rows take their numbers from it too.
+statement ok
+CREATE TABLE srm_t (id SERIAL, n INT);
+
+connection one
+statement ok
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+
+connection one
+query
+SELECT count(*) AS n FROM srm_t;
+----
+n
+0
+
+connection two
+statement ok
+ALTER SEQUENCE srm_t_id_seq RESTART WITH 1000;
+
+connection one
+statement ok
+INSERT INTO srm_t (n) VALUES (1), (2);
+
+connection one
+statement ok
+COMMIT;
+
+query
+SELECT id, n FROM srm_t ORDER BY id;
+----
+id	n
+1000	1
+1001	2
+
+query
+SELECT nextval('srm_t_id_seq') AS v, pg_sequence_last_value('srm_t_id_seq'::regclass) AS l;
+----
+v	l
+1002	1002

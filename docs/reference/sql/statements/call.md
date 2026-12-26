@@ -18,6 +18,10 @@ The `CALL` statement invokes the given [table function](../select/joins.md#table
 
 `CALL` also runs a procedure created with `CREATE PROCEDURE`, and only `CALL` does: a query that calls a procedure fails with `name() is a procedure`. A function created with `CREATE FUNCTION` is called from a query; `CALL` refuses it with `name() is not a procedure`. When a procedure and a function share a name, the arguments pick the overload and its kind decides.
 
+An `OUT` parameter of a procedure takes an argument too, usually `NULL`, which is not evaluated. The arguments for all `OUT` parameters can also be left out together:
+
+<SqlLogicTest id="reference/sql/statements/call/out_parameter" />
+
 ## Examples
 
 Invoke the 'sdb_functions' table function:

@@ -159,10 +159,9 @@ void ClassifySegmentColFilters(
       continue;
     }
     const auto& stats = reader->MergedStatistics();
-    const auto verdict =
-      spec.filter->Cast<duckdb::ExpressionFilter>().CheckStatistics(
-        stats, states.State(*g.client_context, *spec.filter));
-    switch (verdict) {
+    const auto& filter = spec.filter->Cast<duckdb::ExpressionFilter>();
+    auto& state = states.State(*g.client_context, filter);
+    switch (filter.CheckStatistics(stats, state)) {
       case duckdb::FilterPropagateResult::FILTER_ALWAYS_FALSE:
       case duckdb::FilterPropagateResult::FILTER_FALSE_OR_NULL:
         out.segment_dead = true;
@@ -174,7 +173,8 @@ void ClassifySegmentColFilters(
         }
         break;
       case duckdb::FilterPropagateResult::FILTER_TRUE_OR_NULL:
-        if (!spec.optional && !spec.is_dynamic && spec.not_null) {
+        if (!spec.optional && !spec.is_dynamic && spec.not_null &&
+            filter.HoldsForAllButNull(stats, state)) {
           spec.filter = spec.not_null;
           spec.null_check = irs::NullCheckKind::IsNotNull;
         }

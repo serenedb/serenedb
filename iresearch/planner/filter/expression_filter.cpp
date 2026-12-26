@@ -245,6 +245,17 @@ FilterPropagateResult ExpressionFilter::CheckStatistics(
   return expr_state.zonemap_checker->Check(stats, &expr_state.GetContext());
 }
 
+bool ExpressionFilter::HoldsForAllButNull(const BaseStatistics& stats,
+                                          TableFilterState& state) const {
+  auto valid_stats = stats.Copy();
+  valid_stats.Set(StatsInfo::CANNOT_HAVE_NULL_VALUES);
+  return CheckStatistics(valid_stats, state) ==
+           FilterPropagateResult::FILTER_ALWAYS_TRUE &&
+         !expr->CanThrow() &&
+         !EvaluateWithConstant(*state.Cast<ExpressionFilterState>().executor,
+                               Value(stats.GetType()));
+}
+
 static FilterPropagateResult CheckZonemapAgainstConstants(
   const BaseStatistics& stats, ExpressionType comparison_type,
   std::span<const Value> values) {

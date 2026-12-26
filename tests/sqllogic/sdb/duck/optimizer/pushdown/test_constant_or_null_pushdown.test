@@ -27,7 +27,21 @@ where constant_or_null(
 	)
 );
 ----
-physical_plan	<REGEX>:.*constant_or_null.*
+physical_plan	<!REGEX>:.*IS NOT NULL.*
+
+query
+select
+	count(*)
+from t1
+where constant_or_null(
+	true,
+	COALESCE(
+		ts_stop,
+		'9999-09-09 07:09:09+00'::TIMESTAMPTZ
+	)
+);
+----
+3
 
 statement ok
 create table t2 as select

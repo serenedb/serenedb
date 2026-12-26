@@ -121,6 +121,8 @@ class ExpressionFilter : public TableFilter {
   //! per-row-group/segment/group probes
   FilterPropagateResult CheckStatistics(const BaseStatistics& stats,
                                         TableFilterState& state) const;
+  bool HoldsForAllButNull(const BaseStatistics& stats,
+                          TableFilterState& state) const;
 
   std::string ToString(const std::string& column_name) const;
   bool Equals(const ExpressionFilter& other) const;

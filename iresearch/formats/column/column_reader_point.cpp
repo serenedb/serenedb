@@ -62,7 +62,8 @@ ColumnReader::PointReader::OpenBlock& ColumnReader::PointReader::Block(
   if (!block.segment) {
     const auto bytes = blocks.reader->_segments[window.block].byte_size;
     Evict(bytes);
-    block.segment = blocks.reader->Open(window.block, _ctx, blocks.column);
+    block.segment =
+      blocks.reader->Open(window.block, _ctx, {.column = blocks.column});
     block.bytes = bytes;
     _open_bytes += bytes;
     _open.push_back(&block);

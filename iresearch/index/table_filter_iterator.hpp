@@ -156,6 +156,7 @@ class ColFilterChain {
     const irs::ScanFilter* split = nullptr;
     irs::ScanColumn column;
     std::optional<irs::ScanColumn> projected;
+    irs::BlockChoice* choice = nullptr;
     const duckdb::TableFilter* column_filter = nullptr;
     duckdb::TableFilterState* column_state = nullptr;
     // Window-local: the zonemap said ALWAYS_TRUE, so the filter pass skipped
@@ -198,7 +199,9 @@ class ColFilterChain {
   };
 
   bool Empty() const noexcept { return _cols.empty() && _rows.empty(); }
-  std::span<Col> Cols() noexcept { return {_cols.data(), _cols.size()}; }
+  std::span<const Col> Cols() const noexcept {
+    return {_cols.data(), _cols.size()};
+  }
   void Clear() noexcept {
     _cols.clear();
     _rows.clear();
@@ -220,7 +223,13 @@ class ColFilterChain {
   // when no filter binds that column or its filter cannot be evaluated on
   // `output` (the caller scans it as a plain column).
   bool AttachOutputSlot(irs::field_id field, duckdb::idx_t slot,
-                        const irs::ScanColumn& output);
+                        const irs::ScanColumn& output,
+                        irs::BlockChoice* choice = nullptr);
+  void UseChoices(bool use) noexcept {
+    for (auto& c : _cols) {
+      c.scan.choice = use ? c.choice : nullptr;
+    }
+  }
   // Allocates the private scratches of filter-only columns; call once after
   // every AttachOutputSlot.
   void FinishBind();

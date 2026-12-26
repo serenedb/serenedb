@@ -71,6 +71,7 @@ void ConfigureScan(ColFilterChain::Col& c) {
   c.scan.st.filter_only = c.output_slots.empty();
   c.scan.column = c.column;
   c.scan.projected = c.projected;
+  c.scan.choice = c.choice;
 }
 
 }  // namespace
@@ -238,7 +239,8 @@ const irs::ColumnReader* ColFilterChain::WindowColumn() const noexcept {
 }
 
 bool ColFilterChain::AttachOutputSlot(irs::field_id field, duckdb::idx_t slot,
-                                      const irs::ScanColumn& output) {
+                                      const irs::ScanColumn& output,
+                                      irs::BlockChoice* choice) {
   for (auto& c : _cols) {
     if (c.field != field || !c.extract_path.empty()) {
       continue;
@@ -249,6 +251,7 @@ bool ColFilterChain::AttachOutputSlot(irs::field_id field, duckdb::idx_t slot,
       SDB_ASSERT(c.output_slots.empty() || c.column == output);
       c.output_slots.push_back(slot);
       c.column = output;
+      c.choice = choice;
       return true;
     }
     c.projected = output;

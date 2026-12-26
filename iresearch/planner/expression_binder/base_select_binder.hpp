@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/planner/expression_binder/base_select_binder.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -12,68 +15,78 @@
 #include "iresearch/planner/expression_binder.hpp"
 
 namespace duckdb {
+
 class BoundColumnRefExpression;
 class WindowExpression;
 
 class BoundSelectNode;
 
 class FunctionalDependencies {
-public:
-	void Add(const Expression &expression);
-	void Remove(const Expression &expression);
-	bool IsDependent(const Expression &expression) const;
+ public:
+  void Add(const Expression& expression);
+  void Remove(const Expression& expression);
+  bool IsDependent(const Expression& expression) const;
 
-private:
-	hash_t Visit(const Expression &expression, bool &dependent) const;
+ private:
+  hash_t Visit(const Expression& expression, bool& dependent) const;
 
-private:
-	irs::containers::NodeHashMap<hash_t, std::vector<std::reference_wrapper<const Expression>>> dependencies;
+ private:
+  irs::containers::NodeHashMap<
+    hash_t, std::vector<std::reference_wrapper<const Expression>>>
+    dependencies;
 };
 
-//! The BaseSelectBinder is the base binder of the SELECT, HAVING and QUALIFY binders. It can bind aggregates and window
-//! functions.
+//! The BaseSelectBinder is the base binder of the SELECT, HAVING and QUALIFY
+//! binders. It can bind aggregates and window functions.
 class BaseSelectBinder : public ExpressionBinder {
-	friend class ColumnQualifier;
+  friend class ColumnQualifier;
 
-public:
-	BaseSelectBinder(Binder &binder, ClientContext &context, BoundSelectNode &node);
+ public:
+  BaseSelectBinder(Binder& binder, ClientContext& context,
+                   BoundSelectNode& node);
 
-	bool BoundAggregates() {
-		return bound_aggregate;
-	}
-	void ResetBindings() {
-		this->bound_aggregate = false;
-		this->bound_columns.clear();
-	}
+  bool BoundAggregates() { return bound_aggregate; }
+  void ResetBindings() {
+    this->bound_aggregate = false;
+    this->bound_columns.clear();
+  }
 
-	static bool IsFunctionallyDependent(const std::unique_ptr<Expression> &expr, const std::vector<std::reference_wrapper<Expression>> &deps);
+  static bool IsFunctionallyDependent(
+    const std::unique_ptr<Expression>& expr,
+    const std::vector<std::reference_wrapper<Expression>>& deps);
 
-protected:
-	BindResult BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,
-	                          bool root_expression = false) override;
+ protected:
+  BindResult BindExpression(std::unique_ptr<ParsedExpression>& expr_ptr,
+                            idx_t depth, bool root_expression = false) override;
 
-	BindResult BindAggregate(FunctionExpression &expr, const sdb::catalog::Object &function, idx_t depth) override;
-	std::unique_ptr<Expression> BindAggregateInput(const ParsedExpression &input, idx_t depth, ErrorData &error) override;
+  BindResult BindAggregate(FunctionExpression& expr,
+                           const sdb::catalog::Object& function,
+                           idx_t depth) override;
+  std::unique_ptr<Expression> BindAggregateInput(const ParsedExpression& input,
+                                                 idx_t depth,
+                                                 ErrorData& error) override;
 
-	BindResult BindGroupingFunction(OperatorExpression &op, idx_t depth) override;
+  BindResult BindGroupingFunction(OperatorExpression& op, idx_t depth) override;
 
-	//! Binds a WINDOW expression and returns the result.
-	virtual BindResult BindWindowExpression(WindowExpression &expr, idx_t depth);
-	virtual BindResult BindColumnRef(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression);
+  //! Binds a WINDOW expression and returns the result.
+  virtual BindResult BindWindowExpression(WindowExpression& expr, idx_t depth);
+  virtual BindResult BindColumnRef(std::unique_ptr<ParsedExpression>& expr_ptr,
+                                   idx_t depth, bool root_expression);
 
-	ProjectionIndex TryBindGroup(ParsedExpression &expr);
-	bool MatchesGroup(ParsedExpression &expr) override;
-	bool ReadsRows() const override;
-	bool ClaimsAlias(ColumnRefExpression &colref) override;
-	BindResult BindGroup(ParsedExpression &expr, idx_t depth, ProjectionIndex group_index);
+  ProjectionIndex TryBindGroup(ParsedExpression& expr);
+  bool MatchesGroup(ParsedExpression& expr) override;
+  bool ReadsRows() const override;
+  bool ClaimsAlias(ColumnRefExpression& colref) override;
+  BindResult BindGroup(ParsedExpression& expr, idx_t depth,
+                       ProjectionIndex group_index);
 
-protected:
-	bool inside_window = false;
-	bool inside_aggregate = false;
-	bool bound_aggregate = false;
-	bool inside_aggregate_filter = false;
+ protected:
+  bool inside_window = false;
+  bool inside_aggregate = false;
+  bool bound_aggregate = false;
+  bool inside_aggregate_filter = false;
 
-	BoundSelectNode &node;
+  BoundSelectNode& node;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

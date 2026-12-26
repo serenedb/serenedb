@@ -1081,7 +1081,6 @@ struct Outputs {
   using Value = OutputValue<O>;
   static constexpr bool kSlices = O == ColumnOutput::Substring;
   static constexpr bool kFilters = !kSlices;
-  static constexpr uint64_t kWalk = kReadsChains<Leaf> ? kMeanChainWalk : 1;
   static constexpr uint8_t kCounted = 1;
   static constexpr uint8_t kMeasured = 2;
 
@@ -1134,8 +1133,7 @@ struct Outputs {
       rows = rows * distinct / counted;
     }
     const uint64_t whole = h.raw_bytes + entries * kFrameRowCost;
-    const uint64_t singles =
-      rows * (kWalk * h.raw_bytes / entries + kSingleRowCost);
+    const uint64_t singles = rows * (h.raw_bytes / entries + kSingleRowCost);
     if constexpr (kSlices) {
       return entries * (Head() + 2 * kFrameRowCost) <=
              (strings.ReadsSingles(asked)
@@ -1237,22 +1235,16 @@ struct Outputs {
         strings.entries.ReferenceHeap(result);
       }
       const auto* values = strings.entries.values;
-      const auto prefetch =
-        [bytes = column.TextBytes()](const string_t& value) IRS_FORCE_INLINE {
-          if constexpr (kReadsText<O>) {
-            PrefetchText(value.GetData(),
-                         std::min<uint64_t>(value.GetSize(), bytes));
-          } else {
-            __builtin_prefetch(&value);
-          }
-        };
-      const auto value_of =
-        [values, args = column.Args()](idx_t code)
-          IRS_FORCE_INLINE { return OutputOf<O>(values[code], args); };
-      for (idx_t i = 0; i < asked.count; ++i) {
-        prefetch(values[entry_at(i)]);
+      if constexpr (kReadsText<O>) {
+        const auto bytes = column.TextBytes();
+        for (idx_t i = 0; i < asked.count; ++i) {
+          const auto& value = values[entry_at(i)];
+          PrefetchText(value.GetData(),
+                       std::min<uint64_t>(value.GetSize(), bytes));
+        }
       }
-      write(value_of);
+      write([values, args = column.Args()](idx_t code)
+              IRS_FORCE_INLINE { return OutputOf<O>(values[code], args); });
     }
   }
 

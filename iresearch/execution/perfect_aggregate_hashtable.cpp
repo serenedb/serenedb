@@ -350,6 +350,28 @@ bool PerfectAggregateHashTable::FindStates(DataChunk& groups,
   return true;
 }
 
+bool PerfectAggregateHashTable::AddRuns(RowOperationsState& row_state,
+                                        DataChunk& groups, DataChunk& payload) {
+  const auto count = groups.size();
+  const auto found = runs.Find(groups, count / 2);
+  if (found == count) {
+    return false;
+  }
+  FindGroupIds(runs.Groups(groups, found), found);
+  FindGroupStates(found);
+  ClusteredAggr clustered;
+  clustered_state.BuildRuns(clustered, runs.Starts(), found,
+                            FlatVector::GetData<data_ptr_t>(addresses), 0);
+  if (!clustered_state.all_clustered) {
+    runs.ListRows(found);
+    runs.Expand<data_ptr_t>(addresses, count);
+  }
+  RowOperations::UpdateStatesClustered(
+    row_state, layout_ptr->GetAggregates(), &filter_set, nullptr, addresses,
+    payload, clustered, clustered_state.all_clustered);
+  return true;
+}
+
 void PerfectAggregateHashTable::AddChunk(DataChunk& groups,
                                          DataChunk& payload) {
   RowOperationsState row_state(*aggregate_allocator);
@@ -359,6 +381,9 @@ void PerfectAggregateHashTable::AddChunk(DataChunk& groups,
     UpdateOneGroup(row_state, FlatVector::GetData<uintptr_t>(addresses)[0],
                    groups.size(), payload, nullptr,
                    clustered_state.all_clustered);
+    return;
+  }
+  if (AddRuns(row_state, groups, payload)) {
     return;
   }
   ClusteredAggr clustered;

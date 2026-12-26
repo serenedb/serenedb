@@ -14,6 +14,7 @@
 #include "iresearch/common/clustered_aggregate.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/execution/base_aggregate_hashtable.hpp"
+#include "iresearch/execution/group_runs.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 
@@ -74,12 +75,15 @@ class PerfectAggregateHashTable : public BaseAggregateHashTable {
   std::vector<std::unique_ptr<ArenaAllocator>> stored_allocators;
 
   ClusteredAggrState clustered_state;
+  GroupRuns runs;
 
   std::string dictionary_id;
   irs::ScratchVector<uintptr_t> dictionary_groups;
   std::vector<uintptr_t> dictionary_addresses;
 
  private:
+  bool AddRuns(RowOperationsState& row_state, DataChunk& groups,
+               DataChunk& payload);
   bool FindStates(DataChunk& groups, ClusteredAggr& clustered);
   bool FindDictionaryStates(const Vector& group);
   void FindGroupIds(DataChunk& groups, idx_t count);

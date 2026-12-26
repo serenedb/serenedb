@@ -15,6 +15,7 @@ add_library_unity(
   expression_executor.cpp
   expression_executor_state.cpp
   group_pruning.cpp
+  group_runs.cpp
   group_top_n_table.cpp
   grouping_set_table.cpp
   ie_join_union.cpp

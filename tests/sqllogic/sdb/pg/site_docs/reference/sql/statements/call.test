@@ -25,3 +25,22 @@ statement ok
 SELECT function_name, parameters, parameter_types, return_type
 FROM sdb_functions()
 WHERE function_name LIKE 'ST_%';
+
+# DOCS_TEST: out_parameter
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE PROCEDURE next_number(IN n int, OUT result int) LANGUAGE sql AS 'SELECT n + 1';
+
+query
+CALL next_number(41, NULL);
+----
+result
+42
+
+query
+CALL next_number(41);
+----
+result
+42

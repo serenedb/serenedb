@@ -339,7 +339,7 @@ if(SDB_DEV)
 
     if(NOT SDB_SANITIZE)
         add_compile_definitions(
-            _LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE
+            _LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG
         )
     endif()
 

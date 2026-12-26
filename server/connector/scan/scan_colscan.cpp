@@ -74,8 +74,10 @@ duckdb::idx_t SampleRows(const ScanGlobalState& g, ColScanLocalState& l,
   return kept;
 }
 
-duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
-                           duckdb::DataChunk& output) {
+}  // namespace
+
+ColRows NextColRows(ScanGlobalState& g, ColScanLocalState& l,
+                    duckdb::DataChunk& output) {
   auto& scanner = *l.scanner;
   const bool sampled = g.sampling.do_system_sample;
   const bool sample_rows =
@@ -123,51 +125,82 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
     if (l.doc_cursor >= l.projected_until) [[unlikely]] {
       DeclareProjected(g, l, l.doc_cursor);
     }
-    scanner.Project(l.doc_cursor, take, produced, output);
-    if (g.NumbersRows()) {
-      SDB_ASSERT(produced == live_count);
-      output.data[g.numbering_output_idx].Sequence(
-        static_cast<int64_t>(RowsBeforeCursor(g, l)) + 1, 1, produced);
-    }
-    l.doc_cursor += take;
-    WriteRowPositions(g, l.unit.seg, first, scanner.Selection(), produced,
-                      output);
-    WriteVirtualColumns(g, produced, nullptr, output);
-    return produced;
+    SDB_ASSERT(!g.NumbersRows() || produced == live_count);
+    return {.first = first, .count = take, .kept = produced};
   }
-  return 0;
+  return {};
+}
+
+namespace {
+
+duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
+                           duckdb::DataChunk& output) {
+  const auto [first, take, produced] = NextColRows(g, l, output);
+  if (produced == 0) {
+    return 0;
+  }
+  auto& scanner = *l.scanner;
+  scanner.Project(first, take, produced, output);
+  if (g.NumbersRows()) {
+    output.data[g.numbering_output_idx].Sequence(
+      static_cast<int64_t>(RowsBeforeCursor(g, l)) + 1, 1, produced);
+  }
+  l.doc_cursor += take;
+  WriteRowPositions(g, l.unit.seg, first, scanner.Selection(), produced,
+                    output);
+  WriteVirtualColumns(g, produced, nullptr, output);
+  return produced;
 }
 
 }  // namespace
 
-void RunColScan(duckdb::ClientContext&, duckdb::TableFunctionInput&,
-                ScanGlobalState& g, ColScanLocalState& l,
-                duckdb::DataChunk& output) {
+bool NextColUnit(ScanGlobalState& g, ColScanLocalState& l) {
+  if (!NextLiveUnit(g, l)) {
+    return false;
+  }
   if (!l.live_sel_data) {
     l.live_sel_data = std::make_shared<duckdb::SelectionData>(
       STANDARD_VECTOR_SIZE + irs::doc_limits::kDocsSlack);
   }
+  const auto& sub = g.reader[l.unit.seg];
+  const auto rows = g.RowsOf(l.unit);
+  l.doc_cursor = rows.begin;
+  l.doc_end = rows.end;
+  l.counted_end = 0;
+  l.counted_rows = g.segments[l.unit.seg].first_row;
+  l.has_mask = static_cast<bool>(sub.Deleted());
+  l.mask = irs::MakeGenericDocsMask(sub);
+  OpenScanner(g, l);
+  if (g.CountsValues()) {
+    StartValueCounts(g, l);
+  }
+  return true;
+}
+
+void RunColScan(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
+                ScanGlobalState& g, ColScanLocalState& l,
+                duckdb::DataChunk& output) {
+  if (g.value_cut) {
+    const auto added = EmitValueCut(input, g, l, output);
+    if (added != 0 || input.async_result.GetResultType() !=
+                        duckdb::AsyncResultType::IMPLICIT) {
+      output.SetChildCardinality(added);
+      return;
+    }
+  }
   for (;;) {
     if (l.has_unit) {
-      const auto added = EmitFromUnit(g, l, output);
+      const auto added = g.CountsValues() ? EmitValueCounts(g, l, output)
+                                          : EmitFromUnit(g, l, output);
       if (added != 0) {
         output.SetChildCardinality(added);
         return;
       }
       FinishUnit(g, l);
     }
-    if (!NextLiveUnit(g, l)) {
+    if (!NextColUnit(g, l)) {
       break;
     }
-    const auto& sub = g.reader[l.unit.seg];
-    const auto rows = g.RowsOf(l.unit);
-    l.doc_cursor = rows.begin;
-    l.doc_end = rows.end;
-    l.counted_end = 0;
-    l.counted_rows = g.segments[l.unit.seg].first_row;
-    l.has_mask = static_cast<bool>(sub.Deleted());
-    l.mask = irs::MakeGenericDocsMask(sub);
-    OpenScanner(g, l);
   }
   output.SetChildCardinality(0);
 }

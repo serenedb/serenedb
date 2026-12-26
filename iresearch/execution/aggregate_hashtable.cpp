@@ -382,8 +382,19 @@ void GroupedAggregateHashTable::SkipLookups() { skip_lookups = true; }
 
 idx_t GroupedAggregateHashTable::GroupRows(data_ptr_t rows[],
                                            const idx_t max_count) const {
+  using Entries = irs::simd::Vec<uint64_t, 8>;
   idx_t found = 0;
-  for (idx_t i = 0; i < capacity && found < max_count; i++) {
+  idx_t i = 0;
+  for (; i + irs::simd::kLanes<Entries> <= capacity && found < max_count;
+       i += irs::simd::kLanes<Entries>) {
+    uint32_t occupied = irs::simd::MoveMask(
+      irs::simd::Load<Entries>(reinterpret_cast<uint64_t*>(entries + i)) != 0);
+    for (; occupied != 0 && found < max_count; occupied &= occupied - 1) {
+      rows[found++] =
+        entries[i + idx_t(std::countr_zero(occupied))].GetPointer();
+    }
+  }
+  for (; i < capacity && found < max_count; i++) {
     rows[found] = entries[i].GetPointerOrNull();
     found += entries[i].IsOccupied();
   }

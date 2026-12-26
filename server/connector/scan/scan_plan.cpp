@@ -82,7 +82,7 @@ std::optional<duckdb::LogicalType> VirtualIndexColumnType(ColumnId col_id) {
   if (col_id == kInvertedIndexTermCountId) {
     return duckdb::LogicalType::INTEGER;
   }
-  if (col_id == kInvertedIndexTermFreqId) {
+  if (col_id == kInvertedIndexTermFreqId || col_id == kValueCountId) {
     return duckdb::LogicalType::BIGINT;
   }
   return std::nullopt;
@@ -579,6 +579,8 @@ void InitScanState(ScanGlobalState& state, duckdb::ClientContext* context,
           state.score_output_idx = proj;
         } else if (catalog_col_id == kInvertedIndexExplainId) {
           state.explain_output_idx = proj;
+        } else if (catalog_col_id == kValueCountId) {
+          state.value_count_output_idx = proj;
         }
         state.projected_columns.push_back(duckdb::DConstants::INVALID_INDEX);
         state.projected_types.push_back(*virtual_type);

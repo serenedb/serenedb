@@ -410,6 +410,27 @@ class RunsReader final : public FrameReader<T> {
   static constexpr bool kHasRuns = true;
   static constexpr bool kFiltersRuns = true;
 
+  template<typename F>
+  IRS_FORCE_INLINE void VisitRuns(uint64_t row, uint64_t count, F&& visit) {
+    while (count != 0) {
+      Seek(row);
+      auto pos = static_cast<uint32_t>(row - this->_begin);
+      const auto end = static_cast<uint32_t>(
+        std::min<uint64_t>(this->_end - this->_begin, pos + count));
+      row += end - pos;
+      count -= end - pos;
+      const auto* ends = _ends.data();
+      const auto* values = _values.data();
+      auto r = RunOf(pos);
+      for (; pos < end; ++r) {
+        const auto stop = std::min(ends[r], end);
+        visit(this->Scaled(values[r]), stop - pos);
+        pos = stop;
+      }
+      _hint = r - 1;
+    }
+  }
+
   struct Runs {
     uint32_t first = 0;
     uint32_t count = 0;

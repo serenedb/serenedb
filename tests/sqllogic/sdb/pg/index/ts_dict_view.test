@@ -65,9 +65,8 @@ query
 EXPLAIN (FORMAT compact) SELECT Brand, count(*) FROM vlog_idx GROUP BY Brand
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: brand, CAST(#1 AS BIGINT)
-  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
-    IRESEARCH_SCAN (est=2) Index: vlog_idx; TsDict: brand; Projections: sdb_inverted_index_term$brand, sdb_inverted_index_term_count$brand
+HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star(#1)
+  IRESEARCH_SCAN (est=2) Index: vlog_idx; TsDict: brand; Projections: sdb_inverted_index_term$brand, sdb_inverted_index_term_count$brand
 
 query TI
 SELECT brand AS b, count(*) AS n FROM vbase GROUP BY brand ORDER BY n DESC, b
@@ -92,9 +91,8 @@ query
 EXPLAIN (FORMAT compact) SELECT Status, count(*) FROM vlog_idx GROUP BY Status
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: status, CAST(#1 AS BIGINT)
-  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
-    IRESEARCH_SCAN (est=2) Index: vlog_idx; TsDict: status; Projections: sdb_inverted_index_term$status, sdb_inverted_index_term_count$status
+HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star(#1)
+  IRESEARCH_SCAN (est=2) Index: vlog_idx; TsDict: status; Projections: sdb_inverted_index_term$status, sdb_inverted_index_term_count$status
 
 # --- Filtered facet: a tokenized-field @@ WHERE claims into the document
 # --- filter, and the facet counts survive over that restriction.
@@ -111,11 +109,10 @@ query
 EXPLAIN (FORMAT compact) SELECT Brand, count(*) FROM vlog_idx WHERE Body @@ 'error' GROUP BY Brand
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: brand, CAST(#1 AS BIGINT)
-  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
-    IRESEARCH_SCAN (est=2) Index: vlog_idx; TsDict: brand; Projections: sdb_inverted_index_term$brand, sdb_inverted_index_term_count$brand
-      Index Filter:
-        Term {Field: body(string); Value: error}
+HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star(#1)
+  IRESEARCH_SCAN (est=2) Index: vlog_idx; TsDict: brand; Projections: sdb_inverted_index_term$brand, sdb_inverted_index_term_count$brand
+    Index Filter:
+      Term {Field: body(string); Value: error}
 
 # --- Filtered facet with an indexed-expression @@ (multi-term ts_any).
 query TI
@@ -133,12 +130,11 @@ WHERE split_by_non_alpha(Body, case := 'lower') @@ ts_any(['alpha', 'beta'])
 GROUP BY Status
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: status, CAST(#1 AS BIGINT)
-  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
-    IRESEARCH_SCAN (est=2) Index: vlog_idx; TsDict: status; Projections: sdb_inverted_index_term$status, sdb_inverted_index_term_count$status
-      Index Filter:
-        Or
-          Terms {Field: split_by_non_alpha(body, case := 'lower'); Values: 'alpha', 'beta'}
+HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star(#1)
+  IRESEARCH_SCAN (est=2) Index: vlog_idx; TsDict: status; Projections: sdb_inverted_index_term$status, sdb_inverted_index_term_count$status
+    Index Filter:
+      Or
+        Terms {Field: split_by_non_alpha(body, case := 'lower'); Values: 'alpha', 'beta'}
 
 # --- GROUPING SETS over two view keys: marginal counts for each dimension in
 # --- one query.
@@ -317,8 +313,7 @@ EXPLAIN (FORMAT compact) SELECT Status, count(*) FROM vlog_idx
 WHERE Brand @@ 'FENDT' GROUP BY Status
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: status, CAST(#1 AS BIGINT)
-  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
-    IRESEARCH_SCAN (est=2) Index: vlog_idx; TsDict: status; Projections: sdb_inverted_index_term$status, sdb_inverted_index_term_count$status
-      Index Filter:
-        Term {Field: brand(string); Value: FENDT}
+HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star(#1)
+  IRESEARCH_SCAN (est=2) Index: vlog_idx; TsDict: status; Projections: sdb_inverted_index_term$status, sdb_inverted_index_term_count$status
+    Index Filter:
+      Term {Field: brand(string); Value: FENDT}

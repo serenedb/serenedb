@@ -1,0 +1,296 @@
+statement ok
+SET threads = 8;
+
+
+statement ok
+CREATE TABLE tve (v TEXT) WITH (compaction_interval = 0, row_group_size = 4096)
+
+
+statement ok
+INSERT INTO tve SELECT CASE WHEN i % 3 = 0 THEN 'often ' || (i % 21) ELSE 'a rare value ' || (i * 7919 % 20011) END
+FROM range(65536) t(i)
+
+
+statement ok
+VACUUM (FLUSH_TABLE) tve
+
+
+query
+SELECT v, count(*) AS n FROM tve GROUP BY v ORDER BY n DESC, v LIMIT 3
+----
+v	n
+often 0	3121
+often 12	3121
+often 15	3121
+
+
+query
+EXPLAIN (FORMAT compact) SELECT v, count(*) AS n FROM tve GROUP BY v ORDER BY n DESC, v LIMIT 3
+----
+QUERY PLAN
+TOP_N (est=3) Top: 3; Order By: n DESC, v ASC
+  HASH_GROUP_BY (est=41426) Groups: #0; Aggregates: count_star(#1); Group Limit: 3
+    IRESEARCH_SCAN (est=65536) Table: tve; Value Counts: top 3; Projections: v, sdb_value_count
+
+
+statement ok
+SET sdb_faults = 'top_values_cut_fails'
+
+
+statement error
+SELECT v, count(*) AS n FROM tve GROUP BY v ORDER BY n DESC, v LIMIT 3
+----
+db error: ERROR: intentional debug error
+
+
+statement ok
+RESET sdb_faults
+
+
+query
+SELECT v, count(*) AS n FROM tve GROUP BY v ORDER BY n DESC, v LIMIT 3
+----
+v	n
+often 0	3121
+often 12	3121
+often 15	3121
+
+
+statement ok
+SET sdb_faults = 'top_values_last_add_fails'
+
+
+statement error
+SELECT v, count(*) AS n FROM tve GROUP BY v ORDER BY n DESC, v LIMIT 3
+----
+db error: ERROR: intentional debug error
+
+
+statement ok
+RESET sdb_faults
+
+
+query
+SELECT v, count(*) AS n FROM tve GROUP BY v ORDER BY n DESC, v LIMIT 3
+----
+v	n
+often 0	3121
+often 12	3121
+often 15	3121
+
+
+statement ok
+SET sdb_faults = 'top_values_last_search_fails'
+
+
+statement error
+SELECT v, count(*) AS n FROM tve GROUP BY v ORDER BY n DESC, v LIMIT 3
+----
+db error: ERROR: intentional debug error
+
+
+statement ok
+RESET sdb_faults
+
+
+query
+SELECT v, count(*) AS n FROM tve GROUP BY v ORDER BY n DESC, v LIMIT 3
+----
+v	n
+often 0	3121
+often 12	3121
+often 15	3121
+
+
+statement ok
+CREATE TABLE tvk (id INTEGER, v TEXT) WITH (compaction_interval = 0, row_group_size = 4096)
+
+
+statement ok
+INSERT INTO tvk SELECT i, CASE WHEN i % 3 = 0 THEN 'often ' || (i % 21) ELSE 'a rare value ' || (i * 7919 % 20011) END
+FROM range(262144) t(i)
+
+
+statement ok
+VACUUM (FLUSH_TABLE) tvk
+
+
+query
+SELECT v, count(*) AS n FROM tvk WHERE id % 65536 < 20000 OR id % 200 = 7 GROUP BY v ORDER BY n DESC, v LIMIT 3
+----
+v	n
+often 18	3854
+often 0	3853
+often 12	3853
+
+
+statement ok
+SET sdb_faults = 'top_values_kept_rows_fail'
+
+
+statement error
+SELECT v, count(*) AS n FROM tvk WHERE id % 200 = 7 GROUP BY v ORDER BY n DESC, v LIMIT 3
+----
+db error: ERROR: intentional debug error
+
+
+statement ok
+RESET sdb_faults
+
+
+query
+SELECT v, count(*) AS n FROM tvk WHERE id % 65536 < 20000 OR id % 200 = 7 GROUP BY v ORDER BY n DESC, v LIMIT 3
+----
+v	n
+often 18	3854
+often 0	3853
+often 12	3853
+
+
+statement ok
+SET sdb_faults = 'scan_stage_yields'
+
+
+query
+SELECT v, count(*) AS n FROM tve GROUP BY v ORDER BY n DESC, v LIMIT 3
+----
+v	n
+often 0	3121
+often 12	3121
+often 15	3121
+
+
+query
+SELECT v, count(*) AS n FROM tvk WHERE id % 65536 < 20000 OR id % 200 = 7 GROUP BY v ORDER BY n DESC, v LIMIT 3
+----
+v	n
+often 18	3854
+often 0	3853
+often 12	3853
+
+
+statement ok
+SET sdb_faults = 'top_values_cut_fails'
+
+
+statement error
+SELECT v, count(*) AS n FROM tve GROUP BY v ORDER BY n DESC, v LIMIT 3
+----
+db error: ERROR: intentional debug error
+
+
+statement ok
+SET sdb_faults = '-top_values_cut_fails'
+
+
+statement ok
+SET sdb_faults = 'top_values_last_add_fails'
+
+
+statement error
+SELECT v, count(*) AS n FROM tve GROUP BY v ORDER BY n DESC, v LIMIT 3
+----
+db error: ERROR: intentional debug error
+
+
+statement ok
+SET sdb_faults = '-top_values_last_add_fails'
+
+
+statement ok
+SET sdb_faults = 'top_values_last_search_fails'
+
+
+statement error
+SELECT v, count(*) AS n FROM tve GROUP BY v ORDER BY n DESC, v LIMIT 3
+----
+db error: ERROR: intentional debug error
+
+
+statement ok
+SET sdb_faults = '-top_values_last_search_fails'
+
+
+statement ok
+SET sdb_faults = 'top_values_kept_rows_fail'
+
+
+statement error
+SELECT v, count(*) AS n FROM tvk WHERE id % 200 = 7 GROUP BY v ORDER BY n DESC, v LIMIT 3
+----
+db error: ERROR: intentional debug error
+
+
+statement ok
+SET sdb_faults = '-top_values_kept_rows_fail'
+
+
+query
+SELECT v, count(*) AS n FROM tve GROUP BY v ORDER BY n DESC, v LIMIT 3
+----
+v	n
+often 0	3121
+often 12	3121
+often 15	3121
+
+
+query
+SELECT v, count(*) AS n FROM tvk WHERE id % 65536 < 20000 OR id % 200 = 7 GROUP BY v ORDER BY n DESC, v LIMIT 3
+----
+v	n
+often 18	3854
+often 0	3853
+often 12	3853
+
+
+statement ok
+RESET sdb_faults
+
+
+statement ok
+SET threads = 1
+
+
+statement ok
+CREATE TABLE tvl (few TEXT, many TEXT) WITH (compaction_interval = 0, row_group_size = 4096)
+
+
+statement ok
+INSERT INTO tvl SELECT repeat('a long value ', 800) || (i // 4096) || ' ' || (i % 50),
+CASE WHEN i % 2 = 0 THEN repeat('a long value ', 400) || (i * 7919 % 1300) ELSE 'rare ' || i END
+FROM range(131072) t(i)
+
+
+statement ok
+VACUUM (FLUSH_TABLE) tvl
+
+
+statement ok
+SET memory_limit = '60MB'
+
+
+query
+SELECT count(*) AS groups, sum(n) AS rows, min(n) AS least, max(n) AS most FROM (SELECT many, count(*) AS n FROM tvl GROUP BY many HAVING count(*) > 60) t
+----
+groups	rows	least	most
+650	65536	100	101
+
+
+statement ok
+SET threads = 4
+
+
+query
+SELECT count(*) AS groups, sum(n) AS rows, min(n) AS least, max(n) AS most FROM (SELECT few, count(*) AS n FROM tvl GROUP BY few HAVING count(*) > 60) t
+----
+groups	rows	least	most
+1600	131072	81	82
+
+
+query
+SELECT right(few, 5) AS v, count(*) AS n FROM tvl GROUP BY few ORDER BY n DESC, few LIMIT 3
+----
+v	n
+e 0 0	82
+e 0 1	82
+ 0 10	82

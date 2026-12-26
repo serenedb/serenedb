@@ -1866,9 +1866,8 @@ query
 EXPLAIN (FORMAT compact) SELECT lower(label), count(*) FROM inc_e_tz_terms_idx GROUP BY lower(label);
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: lower(label), CAST(#1 AS BIGINT)
-  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
-    IRESEARCH_SCAN (est=1) Index: inc_e_tz_terms_idx; Lookup: search; TsDict: lower(label); Projections: sdb_inverted_index_term$lower(label), sdb_inverted_index_term_count$lower(label)
+HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star(#1)
+  IRESEARCH_SCAN (est=1) Index: inc_e_tz_terms_idx; Lookup: search; TsDict: lower(label); Projections: sdb_inverted_index_term$lower(label), sdb_inverted_index_term_count$lower(label)
 
 # --- Comparisons on an indexed expression that depends on the session are checked on each row; AT TIME ZONE pins the zone, and @@ searches the stored text.
 
@@ -1978,9 +1977,8 @@ query
 EXPLAIN (FORMAT compact) SELECT (ts AT TIME ZONE 'UTC')::VARCHAR, count(*) FROM inc_e_tz_filters_idx GROUP BY (ts AT TIME ZONE 'UTC')::VARCHAR;
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: CAST(timezone('UTC', ts) AS VARCHAR), CAST(#1 AS BIGINT)
-  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
-    IRESEARCH_SCAN (est=2) Index: inc_e_tz_filters_idx; Lookup: search; TsDict: CAST(timezone('UTC', ts) AS varchar); Projections: sdb_inverted_index_term$CAST(timezone('UTC', ts) AS varchar), sdb_inverted_index_term_count$CAST(timezone('UTC', ts) AS varchar)
+HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star(#1)
+  IRESEARCH_SCAN (est=2) Index: inc_e_tz_filters_idx; Lookup: search; TsDict: CAST(timezone('UTC', ts) AS varchar); Projections: sdb_inverted_index_term$CAST(timezone('UTC', ts) AS varchar), sdb_inverted_index_term_count$CAST(timezone('UTC', ts) AS varchar)
 
 query
 SELECT id FROM inc_e_tz_filters_idx WHERE ts::VARCHAR @@ '2026-01-01 23:30:00+00'::tokenize('keyword');

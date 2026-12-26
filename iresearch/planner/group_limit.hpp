@@ -34,6 +34,7 @@ struct GroupLimit {
   std::vector<OrderModifiers> order;
   std::shared_ptr<DynamicFilterData> filter;
   idx_t filter_column = 0;
+  idx_t ranked = 0;
 
   void AddColumn(idx_t column, OrderType order_type,
                  OrderByNullType null_type) {

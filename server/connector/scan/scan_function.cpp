@@ -469,14 +469,15 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
       state->collector->Finish();
     }
   }
-  state->stats_barrier.Reset(static_cast<uint32_t>(state->total_segments));
-
   if (state->shape == ScanShape::TopK) {
     BuildFetchedCopy(*state);
     InitTopKGlobal(*state, context);
   } else if (state->shape == ScanShape::Ann) {
     BuildFetchedCopy(*state);
     InitAnnGlobal(*state, context);
+  } else if (state->CountsValues()) {
+    SDB_ASSERT(state->shape == ScanShape::ColScan);
+    InitValueCut(*state, context);
   }
   return state;
 }
@@ -592,7 +593,9 @@ void IResearchScanFunction(duckdb::ClientContext& context,
       }
       break;
   }
-  base.produced_rows += out.size();
+  if (!g.CountsValues()) {
+    base.produced_rows += out.size();
+  }
   if (reorder) {
     output.ReferenceColumns(out, g.output_projection_ids);
   }
@@ -751,6 +754,10 @@ void ScanSerialize(duckdb::Serializer& serializer,
       "iresearch_scan serialization of this scan not implemented");
   }
   serializer.WriteProperty(100, "oid", bind.relation.scanned);
+  if (bind.value_counts.active) {
+    serializer.WriteProperty(101, "most_frequent", bind.value_counts.limit);
+    serializer.WriteProperty(102, "least_count", bind.value_counts.minimum);
+  }
 }
 
 }  // namespace

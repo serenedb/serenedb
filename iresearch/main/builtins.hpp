@@ -67,6 +67,7 @@ void RewriteSearchCalls(OptimizerPassInput& input,
                         std::unique_ptr<LogicalOperator>& plan);
 void FinishSearchScans(OptimizerPassInput& input,
                        std::unique_ptr<LogicalOperator>& plan);
+void PushdownCounts(LogicalOperator& plan);
 
 std::unique_ptr<TableRef> ShellScanLastResult(ClientContext& context,
                                               std::string_view name);

@@ -206,6 +206,13 @@ class ChainGroups {
   ScratchVector<uint64_t> _offsets;
 };
 
+struct FoundEntry {
+  uint32_t lower;
+  bool equal = false;
+
+  uint32_t Upper() const noexcept { return lower + equal; }
+};
+
 struct EntryScan {
   template<typename Frames>
   explicit EntryScan(const Frames& s) : entry_decoded(s.header.entry_count, 0) {
@@ -238,18 +245,21 @@ struct EntryScan {
     s.WriteRefs(result, result_offset, count, entry_at);
   }
 
-  template<typename Self, typename Frames, typename Before>
-  uint32_t Bound(this Self& self, Frames& s, Before before) {
+  template<typename Self, typename Frames>
+  FoundEntry Find(this Self& self, Frames& s, std::string_view key) {
     SDB_ASSERT(!s.frames.empty());
-    return static_cast<uint32_t>(PartitionIndex(
+    bool equal = false;
+    const auto lower = static_cast<uint32_t>(PartitionIndex(
       s.frames[0].first_entry, s.header.entry_count, [&](size_t i) {
         const auto e = static_cast<uint32_t>(i);
         const auto f = s.FrameOf(e);
-        if (s.decoded[f] || self.entry_decoded[e]) {
-          return before(s.values[e].AsView());
-        }
-        return before(self.Decode(s, e, f, self.probe));
+        const std::string_view value = s.decoded[f] || self.entry_decoded[e]
+                                         ? s.values[e].AsView()
+                                         : self.Decode(s, e, f, self.probe);
+        equal |= value == key;
+        return value < key;
       }));
+    return {.lower = lower, .equal = equal};
   }
 
   ChainGroups groups;

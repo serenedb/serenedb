@@ -308,6 +308,10 @@ bool TopN::PushdownGroupOrderBound(LogicalTopN& op) {
     group_limit.filter =
       PushGroupFilter(*aggregate, group, BoundComparison(first.type),
                       first.null_order == OrderByNullType::NULLS_FIRST);
+  } else if (idx_t ranked;
+             op.orders[0].type == OrderType::DESCENDING &&
+             TryAddOperator::Operation(op.limit, op.offset, ranked)) {
+    aggregate->group_limit.ranked = ranked;
   }
   return true;
 }

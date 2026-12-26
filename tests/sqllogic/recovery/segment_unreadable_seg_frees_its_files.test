@@ -61,6 +61,11 @@ DROP TABLE sus;
 
 connection after_restart
 statement ok
+CHECKPOINT;
+
+
+connection after_restart
+statement ok
 SET sdb_faults = 'shutdown_on_packet';
 
 

@@ -62,6 +62,10 @@ segments	on_disk
 
 
 statement ok
+CHECKPOINT;
+
+
+statement ok
 COPY (SELECT 1 AS x) TO '${SDB_DATADIR}/segments/00000000ffffffff.col' (FORMAT csv);
 
 

@@ -31,6 +31,8 @@ namespace sdb::search {
 
 void AddMaintenanceTarget(const std::shared_ptr<Store>& store);
 yaclib::Future<> MaintenanceLoop();
+void RequestSettleLog() noexcept;
+void RequestSnapshot() noexcept;
 
 void DoCleanup(Store& idx);
 void QueueReleaseCleanup(const std::shared_ptr<Store>& store, Tick released);

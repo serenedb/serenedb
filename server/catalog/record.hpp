@@ -109,8 +109,8 @@ struct LogContents {
   bool stopped = false;
 };
 
-void ReadRecord(duckdb::ClientContext& context, LogContents& contents,
-                std::span<uint8_t> payload, duckdb::StorageVersion version);
+uint64_t ReadRecord(duckdb::ClientContext& context, LogContents& contents,
+                    std::span<uint8_t> payload, duckdb::StorageVersion version);
 VersionPtr VersionOf(const LogContents& contents);
 bool ChangesNothing(std::span<uint8_t> payload);
 

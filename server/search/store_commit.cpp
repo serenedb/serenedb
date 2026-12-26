@@ -863,6 +863,16 @@ uint64_t Store::ByteSize() const {
   return bytes;
 }
 
+uint64_t Store::FileBytes() const {
+  auto bytes = _replay.FileBytes();
+  for (const auto& entry : HeadState()->entries) {
+    if (!entry->piece) {
+      bytes += entry->segment->Bytes();
+    }
+  }
+  return bytes;
+}
+
 std::vector<irs::SegmentView> Store::PieceView(
   std::span<const std::shared_ptr<const StoreEntry>> pieces,
   bool keep_deleted) {
@@ -986,11 +996,16 @@ StoreDelta Store::CommitDelta(const StoreCommit& commit,
   absl::MutexLock lock{&_state_mutex};
   const auto& state = *Head().state;
   StoreDelta delta;
+  irs::ChangedFiles files;
+  const auto drop = [&](const StoreEntry& entry) {
+    delta.drop.push_back(entry.Id());
+    files.Drop(entry.segment->Files());
+  };
   if (commit.replaces_rows) {
     delta.drop_memory = state.memory_end;
     for (const auto& entry : state.entries) {
       if (!entry->piece) {
-        delta.drop.push_back(entry->Id());
+        drop(*entry);
       }
     }
   }
@@ -1078,7 +1093,7 @@ StoreDelta Store::CommitDelta(const StoreCommit& commit,
     if (entry->piece) {
       piece(entry->first).deleted = std::move(docs);
     } else if (DeletesAll(entry->deleted.get(), *docs, entry->Docs())) {
-      delta.drop.push_back(id);
+      drop(*entry);
       dead.insert(id);
     } else {
       segment(id).deleted = std::move(docs);
@@ -1110,6 +1125,10 @@ StoreDelta Store::CommitDelta(const StoreCommit& commit,
     absl::c_copy(patch.fields, std::back_inserter(target->patches));
   }
   delta.manifest = commit.manifest;
+  for (const auto& added : delta.add) {
+    files.Add(added.files);
+  }
+  delta.file_bytes = files.Bytes();
   return delta;
 }
 
@@ -1255,6 +1274,7 @@ Store::Replacement Store::PrepareReplace(
   Replacement replacement{.added = std::move(added), .maps = std::move(maps)};
   auto& delta = replacement.delta;
   delta.drop_memory = memory_below;
+  irs::ChangedFiles files;
   EntryIds ids{replaced.begin(), replaced.end()};
   std::vector<std::span<const irs::DocMap>> by_source;
   irs::ForEachSourceMaps(replacement.maps,
@@ -1301,6 +1321,7 @@ Store::Replacement Store::PrepareReplace(
     replacement.replaced.push_back(replaced[r]);
     if (!source->piece) {
       delta.drop.push_back(replaced[r]);
+      files.Drop(source->segment->Files());
     }
     const auto source_maps = maps_of(replaced[r]);
     for (const auto& [field, patch] : source->patches
@@ -1357,7 +1378,7 @@ Store::Replacement Store::PrepareReplace(
     if (entry->piece || Dead(*entry)) {
       continue;
     }
-    delta.add.push_back(entry->segment->Entry());
+    files.Add(delta.add.emplace_back(entry->segment->Entry()).files);
     SegmentDelta changes{.segment = entry->Id()};
     if (entry->deleted && !entry->deleted->Empty()) {
       changes.deleted = entry->deleted;
@@ -1370,6 +1391,7 @@ Store::Replacement Store::PrepareReplace(
       delta.segments.push_back(std::move(changes));
     }
   }
+  delta.file_bytes = files.Bytes();
   return replacement;
 }
 

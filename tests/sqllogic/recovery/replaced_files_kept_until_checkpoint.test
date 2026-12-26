@@ -8,7 +8,8 @@ CREATE TABLE rfk_delays_idle_checkpoints (id INT) WITH (compaction_interval = 36
 statement ok
 CREATE MACRO rfk_left_over() AS (
   (SELECT count(*) FROM glob('${SDB_DATADIR}/segments/*'))
-  - (SELECT coalesce(sum(value), 0) FROM sdb_metrics WHERE metric = 'num_files'));
+  - (SELECT coalesce(sum(value), 0) FROM sdb_metrics WHERE metric = 'num_files'
+     AND relation_id IN (SELECT oid FROM pg_class WHERE relpersistence = 'p')));
 
 
 statement ok

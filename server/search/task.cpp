@@ -40,6 +40,7 @@
 #include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/log.hpp>
 #include <memory>
+#include <utility>
 #include <vector>
 #include <yaclib/async/contract.hpp>
 #include <yaclib/async/promise.hpp>
@@ -140,6 +141,7 @@ struct Targets {
   std::vector<std::shared_ptr<Target>> all ABSL_GUARDED_BY(mutex);
   std::atomic<size_t> count{0};
   std::atomic<bool> settle_log{false};
+  std::atomic<bool> snapshot{false};
   absl::Mutex wake_mutex;
   yaclib::Promise<> wake ABSL_GUARDED_BY(wake_mutex);
 };
@@ -200,10 +202,7 @@ void Merged(const std::weak_ptr<Target>& weak, catalog::Oid id,
   }
 }
 
-void Settled(const std::weak_ptr<Target>& weak, bool settled, bool failed) {
-  if (settled) {
-    GetTargets().settle_log.store(true, std::memory_order_release);
-  }
+void Settled(const std::weak_ptr<Target>& weak, bool failed) {
   if (const auto target = weak.lock()) {
     absl::MutexLock lock{&GetTargets().mutex};
     target->state = TargetState::Idle;
@@ -228,18 +227,17 @@ void StartSettle(const std::shared_ptr<Target>& target,
   irs::AsyncRuntime::Get()
     .Run([target = std::weak_ptr{target}, store = std::weak_ptr{store},
           leave = std::move(leave)] {
-      bool settled = false;
       bool failed = false;
       if (const auto live = store.lock()) {
         try {
-          settled = live->Settle();
+          live->Settle();
         } catch (const std::exception& e) {
           failed = true;
           SDB_WARN(SEARCH, "error while settling Search index '", live->GetId(),
                    "': ", duckdb::ErrorData{e}.RawMessage());
         }
       }
-      Settled(target, settled, failed);
+      Settled(target, failed);
     })
     .Detach();
 }
@@ -342,26 +340,65 @@ void WakeMaintenance() noexcept {
   }
 }
 
+void RequestSettleLog() noexcept {
+  GetTargets().settle_log.store(true, std::memory_order_release);
+}
+
+void RequestSnapshot() noexcept {
+  GetTargets().snapshot.store(true, std::memory_order_release);
+}
+
 bool HasMaintenanceWork(const Targets& targets) noexcept {
   return targets.count.load(std::memory_order_acquire) != 0 ||
-         targets.settle_log.load(std::memory_order_acquire);
+         targets.settle_log.load(std::memory_order_acquire) ||
+         targets.snapshot.load(std::memory_order_acquire);
+}
+
+bool Quiet(Targets& targets, Tick& settled_commit) {
+  const auto commit = catalog::Transactions::Get().LastCommit();
+  if (std::exchange(settled_commit, commit) != commit) {
+    return false;
+  }
+  absl::MutexLock lock{&targets.mutex};
+  return absl::c_none_of(targets.all, [](const auto& target) {
+    if (target->state == TargetState::Merging ||
+        target->state == TargetState::Settling) {
+      return true;
+    }
+    if (target->compaction_interval == 0) {
+      return false;
+    }
+    const auto store = target->store.lock();
+    return store && !store->IsDropped() &&
+           (target->quiet_claims == 0 ||
+            target->state == TargetState::Cascade || store->Unsettled());
+  });
+}
+
+void ServeLogRequests(Targets& targets, Tick& settled_commit) {
+  auto& transactions = catalog::Transactions::Get();
+  if (targets.snapshot.exchange(false, std::memory_order_acq_rel) &&
+      !transactions.MaintainInBackground(true)) {
+    targets.snapshot.store(true, std::memory_order_release);
+  }
+  if (targets.settle_log.load(std::memory_order_acquire) &&
+      Quiet(targets, settled_commit)) {
+    targets.settle_log.store(false, std::memory_order_release);
+    if (!transactions.SettleLog()) {
+      targets.settle_log.store(true, std::memory_order_release);
+    }
+  }
 }
 
 Clock::time_point RunMaintenanceTurn(Targets& targets, Tick& settled_commit) {
   const auto now = Clock::now();
   auto next = Clock::time_point::max();
   std::vector<Due> due;
-  bool settle_log = false;
   {
     absl::MutexLock lock{&targets.mutex};
     std::erase_if(targets.all,
                   [](const auto& target) { return target->store.expired(); });
     targets.count.store(targets.all.size(), std::memory_order_release);
-    settle_log = targets.settle_log.load(std::memory_order_acquire) &&
-                 absl::c_none_of(targets.all, [](const auto& target) {
-                   const auto store = target->store.lock();
-                   return store && store->Unsettled();
-                 });
     for (const auto& target : targets.all) {
       const auto store = target->store.lock();
       if (!store) {
@@ -407,14 +444,7 @@ Clock::time_point RunMaintenanceTurn(Targets& targets, Tick& settled_commit) {
       BackOff(*target);
     }
   }
-  if (settle_log) {
-    const auto commit = catalog::Transactions::Get().LastCommit();
-    if (commit == settled_commit) {
-      targets.settle_log.store(false, std::memory_order_release);
-      catalog::Transactions::Get().SettleLog();
-    }
-    settled_commit = commit;
-  }
+  ServeLogRequests(targets, settled_commit);
   return next;
 }
 

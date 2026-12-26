@@ -28,6 +28,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <compare>
 #include <cstdint>
 #include <cstring>
 #include <iresearch/common/file_system.hpp>
@@ -65,6 +66,9 @@ class RecordBuffer final : public duckdb::WriteStream {
     return _writer->Written() - kFrameBytes;
   }
 
+  void SetFileBytes(uint64_t bytes) noexcept { _file_bytes = bytes; }
+  uint64_t FileBytes() const noexcept { return _file_bytes; }
+
   void SetFrame(std::span<const uint8_t, kFrameBytes> frame) noexcept {
     std::memcpy(_frame, frame.data(), kFrameBytes);
   }
@@ -93,23 +97,37 @@ class RecordBuffer final : public duckdb::WriteStream {
   std::unique_ptr<message::Buffer> _buffer;
   std::unique_ptr<message::Writer> _writer;
   uint8_t* _frame = nullptr;
+  uint64_t _file_bytes = 0;
 };
 
 class Log {
   struct Chunk;
 
  public:
+  struct Position {
+    auto operator<=>(const Position&) const = default;
+
+    Lsn lsn = 0;
+    uint64_t file_bytes = 0;
+  };
+
   struct Range {
     Lsn begin = 0;
-    Lsn end = 0;
+    Position end;
     uint64_t seq = 0;
     std::shared_ptr<Chunk> chunk;
   };
 
+  struct Applied {
+    bool closes = false;
+    uint64_t file_bytes = 0;
+  };
+
   using Apply =
     absl::FunctionRef<void(std::span<uint8_t>, duckdb::StorageVersion)>;
-  using Closes =
-    absl::FunctionRef<bool(std::span<uint8_t>, duckdb::StorageVersion)>;
+  using Reapply =
+    absl::FunctionRef<Applied(std::span<uint8_t>, duckdb::StorageVersion)>;
+  using Loaded = absl::FunctionRef<void()>;
   using Inert = absl::FunctionRef<bool(std::span<uint8_t>)>;
 
   struct Identity {
@@ -138,6 +156,9 @@ class Log {
   static constexpr uint64_t kChunkBytes = uint64_t{16} << 20;
   static constexpr uint64_t kChunkHeaderBytes = sizeof(uint64_t);
 
+  static uint64_t SizeAt(const Position& position) noexcept {
+    return position.lsn + position.file_bytes;
+  }
   static std::string ChunkName(uint64_t number);
   static std::optional<Head> ReadHead(duckdb::FileSystem& fs,
                                       const std::string& snapshot);
@@ -160,16 +181,16 @@ class Log {
 
   Log(duckdb::FileSystem& fs, std::string dir, std::string snapshot);
 
-  Replayed Replay(Closes apply);
+  Replayed Replay(Reapply apply, Loaded snapshot_loaded);
   void SetIdentity(const Identity& identity) noexcept { _identity = identity; }
 
-  Range Reserve(size_t payload_size);
+  Range Reserve(size_t payload_size, uint64_t file_bytes);
   void Write(const Range& range, RecordBuffer& record);
   void Sync(Lsn end);
 
   Lsn Append(RecordBuffer record);
 
-  void WriteSnapshot(Lsn covered, uint64_t oids,
+  void WriteSnapshot(const Position& covered, uint64_t oids,
                      std::span<const uint64_t> segments,
                      std::span<const RecordBuffer> records, bool clean);
   void DropCovered();
@@ -179,14 +200,20 @@ class Log {
     return _snapshot_clean.load(std::memory_order_relaxed);
   }
 
-  Lsn Covered() const noexcept {
-    return _covered.load(std::memory_order_acquire);
+  Position Covered() const {
+    absl::MutexLock lock{&_mutex};
+    return _covered;
+  }
+  uint64_t PastSnapshot(const Position& end) const noexcept {
+    const auto size = SizeAt(end);
+    const auto covered = _covered_size.load(std::memory_order_acquire);
+    return size > covered ? size - covered : 0;
   }
   uint64_t SnapshotBytes() const noexcept {
     return _snapshot_bytes.load(std::memory_order_relaxed);
   }
 
-  Lsn End() const {
+  Position End() const {
     absl::MutexLock lock{&_mutex};
     return _reserved;
   }
@@ -197,7 +224,7 @@ class Log {
 
   Lsn Appended() const {
     absl::MutexLock lock{&_mutex};
-    return _reserved - _replayed;
+    return _reserved.lsn - _replayed;
   }
 
   Lsn Oldest() const noexcept {
@@ -206,7 +233,7 @@ class Log {
   Lsn NewestChunk() const noexcept {
     return _newest.load(std::memory_order_relaxed);
   }
-  uint64_t Size() const { return End() - Oldest(); }
+  uint64_t Size() const { return End().lsn - Oldest(); }
 
   bool HasNext() const noexcept {
     return _has_next.load(std::memory_order_relaxed);
@@ -236,6 +263,7 @@ class Log {
   void SyncDirectory() const;
   void AdvanceWritten() noexcept;
   void SyncTo(Lsn target);
+  void Cover(const Position& covered) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
 
   duckdb::FileSystem& _fs;
   std::string _dir;
@@ -245,7 +273,8 @@ class Log {
   absl::btree_map<Lsn, std::shared_ptr<Chunk>> _chunks ABSL_GUARDED_BY(_mutex);
   uint64_t _next_number ABSL_GUARDED_BY(_mutex) = 0;
   Lsn _replayed ABSL_GUARDED_BY(_mutex) = 0;
-  Lsn _reserved ABSL_GUARDED_BY(_mutex) = 0;
+  Position _reserved ABSL_GUARDED_BY(_mutex);
+  Position _covered ABSL_GUARDED_BY(_mutex);
   uint64_t _reserved_seq ABSL_GUARDED_BY(_mutex) = 0;
   std::unique_ptr<Written[]> _written_ring =
     std::make_unique<Written[]>(kWrittenRing);
@@ -260,7 +289,7 @@ class Log {
   std::atomic<bool> _has_next{false};
   std::atomic<Lsn> _oldest{0};
   std::atomic<Lsn> _newest{0};
-  std::atomic<Lsn> _covered{0};
+  std::atomic<uint64_t> _covered_size{0};
   std::atomic<uint64_t> _covered_number{0};
   std::atomic<uint64_t> _snapshot_bytes{0};
   std::atomic<bool> _snapshot_clean{false};

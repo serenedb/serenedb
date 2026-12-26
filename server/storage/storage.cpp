@@ -260,13 +260,14 @@ bool Storage::Close() noexcept {
     if (lifecycle::HandoverRequested()) {
       attempt("the checkpoint of the stop",
               [&] { final = transactions.CaptureFinalCheckpoint(); });
+    } else {
+      catalog::FinishRemovals();
     }
   }
   attempt("closing the catalog", [&] { transactions.CloseCatalog(); });
   if (final) {
     attempt("the checkpoint of the stop", [&] {
-      if (transactions.WriteFinalCheckpoint(std::move(*final),
-                                            catalog::StorageTidy())) {
+      if (transactions.WriteFinalCheckpoint(std::move(*final))) {
         catalog::HandOver();
         return;
       }

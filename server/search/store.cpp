@@ -101,40 +101,24 @@ std::vector<std::string> UnpinnedFiles(
   const std::string& root, std::vector<irs::ReleasedSegment>& segments) {
   auto& pins = catalog::Pins::Get();
   std::vector<std::string> files;
-  std::erase_if(segments, [&](const irs::ReleasedSegment& segment) {
-    auto names = irs::SegmentFileNames(segment.name, segment.kinds);
-    uint64_t id = 0;
-    if (irs::ParseSegmentId(segment.name, id) &&
-        pins.ParkIfHeld(root, id, names)) {
-      return true;
+  for (auto& segment : segments) {
+    if (uint64_t id = 0; irs::ParseSegmentId(segment.name, id)) {
+      segment.kinds = static_cast<uint8_t>(
+        segment.kinds & ~pins.ParkHeld(root, id, segment.kinds));
     }
+    auto names = irs::SegmentFileNames(segment.name, segment.kinds);
+    irs::containers::ReserveMore(files, names.size());
     absl::c_move(names, std::back_inserter(files));
-    return false;
+  }
+  std::erase_if(segments, [](const irs::ReleasedSegment& segment) {
+    return segment.kinds == 0;
   });
   return files;
 }
 
-bool RemoveSegments(const std::string& root,
-                    std::vector<irs::ReleasedSegment>& segments) {
-  const auto files = UnpinnedFiles(root, segments);
-  if (files.empty()) {
-    return true;
-  }
-  auto& fs = catalog::StorageFileSystem();
-  SDB_IF_FAILURE("pause_removal_midway") {
-    fs.RemoveFile(fs.JoinPath(root, *absl::c_min_element(files)));
-    SDB_PARK_ONCE_ON_FAILURE("pause_removal_midway");
-  }
-  SDB_IF_FAILURE("storage_removal_fails") {
-    SDB_PARK_ONCE_ON_FAILURE("pause_failed_removal");
-    return false;
-  }
-  return irs::RemoveIndexFiles(fs, root, files);
-}
-
 void RemoveUnpinned(const std::string& root, irs::ReleasedSegments& released) {
   auto segments = released.Take();
-  if (!RemoveSegments(root, segments)) {
+  if (!catalog::TryRemoveFiles(root, UnpinnedFiles(root, segments))) {
     released.Return(std::move(segments));
   }
 }
@@ -247,12 +231,19 @@ void CommitOwn(const Store& store, Build&& build, Apply&& apply) {
     }
     catalog::PastPlace(placed.commit, [&] { apply(placed.commit); });
   }
-  if (placed.range.end != 0) {
-    auto& log = *transactions.GetLog();
-    log.Write(placed.range, *record);
-    log.Sync(placed.range.end);
+  const bool logged = placed.range.end.lsn != 0;
+  if (logged) {
+    catalog::PastPlace(placed.commit, [&] {
+      auto& log = *transactions.GetLog();
+      log.Write(placed.range, *record);
+      log.Sync(placed.range.end.lsn);
+      transactions.MaintainLog(placed.range.end);
+    });
   }
   transactions.Publish(placed.commit, false, false);
+  if (logged) {
+    RequestSettleLog();
+  }
 }
 
 }  // namespace
@@ -315,17 +306,11 @@ Store::~Store() {
     _released->Drop(
       [root = _root, location = std::move(_location)](
         std::vector<irs::ReleasedSegment> segments) mutable noexcept {
-        if (segments.empty() && !location) {
-          catalog::EndStorageWork(true);
-          return;
+        location.reset();
+        if (auto files = UnpinnedFiles(root, segments); !files.empty()) {
+          catalog::RemoveFiles(std::move(root), std::move(files));
         }
-        catalog::RemoveStorage([root = std::move(root),
-                                location = std::move(location),
-                                segments = std::move(segments)] mutable {
-          const bool tidy = RemoveSegments(root, segments);
-          location.reset();
-          return tidy;
-        });
+        catalog::EndStorageWork(true);
       });
   } else {
     _released->Close();
@@ -486,12 +471,10 @@ void Store::PruneVersions(std::span<const Tick> running, Tick published) {
 
 bool Store::FreeVersions() { return Versions().FreeRetired(); }
 
-bool Store::Settle() {
-  if (!Unsettled()) {
-    return false;
+void Store::Settle() {
+  if (Unsettled()) {
+    WriteOut();
   }
-  WriteOut();
-  return true;
 }
 
 void Store::Pack() {

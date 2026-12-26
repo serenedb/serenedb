@@ -101,16 +101,18 @@ class RestoreTest : public ::testing::Test {
       const std::vector all{Payload('A'), Half('B'), Half('C'), Payload('D')};
       const auto fs = duckdb::FileSystem::CreateLocal();
       catalog::Log log{*fs, _layout->wal, _layout->SnapshotPath()};
-      log.Replay(
-        [](std::span<uint8_t>, duckdb::StorageVersion) { return false; });
+      log.Replay([](std::span<uint8_t>,
+                    duckdb::StorageVersion) { return catalog::Log::Applied{}; },
+                 [] {});
       log.SetIdentity({.server_id = kServerId});
       log.Append(Bytes(all[0]));
       const auto b = log.Append(Bytes(all[1]));
-      log.WriteSnapshot(b, 0, {}, RecordsOf(std::span{all}.first(2)), false);
+      log.WriteSnapshot({.lsn = b}, 0, {}, RecordsOf(std::span{all}.first(2)),
+                        false);
       log.Pin(Pin().string());
       log.Append(Bytes(all[2]));
       const auto d = log.Append(Bytes(all[3]));
-      log.WriteSnapshot(d, 0, {}, RecordsOf(all), false);
+      log.WriteSnapshot({.lsn = d}, 0, {}, RecordsOf(all), false);
       log.Append(Bytes(Payload('E')));
     }
     std::filesystem::create_directories(StoreDir());

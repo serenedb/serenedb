@@ -163,6 +163,7 @@ class Store final : public catalog::Running,
     bool keep_deleted);
   uint64_t LiveDocs() const;
   uint64_t ByteSize() const;
+  uint64_t FileBytes() const ABSL_LOCKS_EXCLUDED(_state_mutex);
   irs::WrittenSegment OpenSegment(const irs::SegmentEntry& segment) const;
 
   struct Memory {
@@ -266,7 +267,7 @@ class Store final : public catalog::Running,
   ResultWithTime CleanupUnsafe();
   void RequestCleanup() noexcept;
 
-  bool Settle();
+  void Settle();
   void Pack();
   void AwaitStorage() const;
   [[nodiscard]] absl::Status VacuumCompact(duckdb::ClientContext& context,

@@ -95,6 +95,7 @@ struct StoreDelta {
   std::vector<SegmentDelta> segments;
   std::vector<SegmentDelta> pieces;
   std::shared_ptr<const FileManifest> manifest;
+  uint64_t file_bytes = 0;
 };
 
 bool Empty(const StoreDelta& delta) noexcept;

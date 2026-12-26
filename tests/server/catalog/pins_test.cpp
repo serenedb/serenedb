@@ -26,6 +26,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iresearch/common/file_system.hpp>
+#include <iresearch/index/file_names.hpp>
 #include <span>
 #include <string>
 #include <vector>
@@ -82,25 +83,94 @@ TEST(PinsTest, AddingAPinAgainReplacesItsSegments) {
   EXPECT_TRUE(pins.Holds(2));
 }
 
+void ExpectFreed(const std::vector<ParkedFiles>& freed, uint64_t id,
+                 uint8_t kinds) {
+  ASSERT_EQ(freed.size(), 1);
+  EXPECT_EQ(freed[0].root, "/root");
+  EXPECT_EQ(freed[0].id, id);
+  EXPECT_EQ(freed[0].kinds, kinds);
+}
+
 TEST(PinsTest, ParkedFilesAreFreedWithTheLastPinThatHoldsThem) {
   Pins pins;
   pins.Add("a", Segments{1, 2});
   pins.Add("b", Segments{2});
-  const Files one{"1.doc", "1.idx"};
-  const Files two{"2.doc"};
-  EXPECT_TRUE(pins.ParkIfHeld("/root", 1, one));
-  EXPECT_TRUE(pins.ParkIfHeld("/root", 2, two));
-  EXPECT_FALSE(pins.ParkIfHeld("/root", 3, Files{"3.doc"}));
+  EXPECT_EQ(pins.ParkHeld("/root", 1, irs::kDocFile), irs::kDocFile);
+  EXPECT_EQ(pins.ParkHeld("/root", 1, irs::kIdxFile), irs::kIdxFile);
+  EXPECT_EQ(pins.ParkHeld("/root", 2, irs::kDocFile), irs::kDocFile);
+  EXPECT_EQ(pins.ParkHeld("/root", 3, irs::kDocFile), 0);
 
-  auto freed = pins.Remove("a");
-  ASSERT_EQ(freed.size(), 1);
-  EXPECT_EQ(freed[0].root, "/root");
-  EXPECT_EQ(freed[0].files, one);
-
-  freed = pins.Remove("b");
-  ASSERT_EQ(freed.size(), 1);
-  EXPECT_EQ(freed[0].files, two);
+  ExpectFreed(pins.Remove("a"), 1, irs::kDocFile | irs::kIdxFile);
+  ExpectFreed(pins.Remove("b"), 2, irs::kDocFile);
   EXPECT_TRUE(pins.Remove("b").empty());
+}
+
+TEST(PinsTest, ASnapshotHoldsItsFilesUntilTheNextOneReplacesIt) {
+  constexpr uint8_t kFiles = irs::kSegFile | irs::kColFile;
+  Pins pins;
+  pins.AddSnapshot({{1, kFiles}, {2, kFiles}});
+  EXPECT_TRUE(pins.ReplaceSnapshot({{1, kFiles}, {2, kFiles}}).empty());
+  EXPECT_TRUE(pins.Empty());
+  EXPECT_TRUE(pins.Names().empty());
+  EXPECT_EQ(pins.ParkHeld("/root", 1, kFiles), kFiles);
+  EXPECT_EQ(pins.ParkHeld("/root", 3, kFiles), 0);
+
+  pins.AddSnapshot({{2, kFiles}, {3, kFiles}});
+  EXPECT_TRUE(pins.Holds(1));
+  EXPECT_TRUE(pins.Holds(3));
+  ExpectFreed(pins.ReplaceSnapshot({{2, kFiles}, {3, kFiles}}), 1, kFiles);
+  EXPECT_FALSE(pins.Holds(1));
+
+  EXPECT_EQ(pins.ParkHeld("/root", 2, kFiles), kFiles);
+  ExpectFreed(pins.ReplaceSnapshot({}), 2, kFiles);
+  EXPECT_FALSE(pins.Holds(3));
+}
+
+TEST(PinsTest, SnapshotsThatFailedHoldTheirFilesUntilOneSucceeds) {
+  Pins pins;
+  EXPECT_TRUE(
+    pins.ReplaceSnapshot({{1, irs::kSegFile}, {4, irs::kSegFile}}).empty());
+  pins.AddSnapshot({{2, irs::kSegFile}, {4, irs::kSegFile}});
+  pins.AddSnapshot({{3, irs::kSegFile}});
+  for (const auto id : Segments{1, 2, 3, 4}) {
+    EXPECT_EQ(pins.ParkHeld("/root", id, irs::kSegFile), irs::kSegFile);
+  }
+  EXPECT_EQ(pins.ReplaceSnapshot({{3, irs::kSegFile}}).size(), 3);
+  EXPECT_FALSE(pins.Holds(1));
+  EXPECT_FALSE(pins.Holds(2));
+  EXPECT_TRUE(pins.Holds(3));
+  EXPECT_FALSE(pins.Holds(4));
+}
+
+TEST(PinsTest, AFileOfAPinAndTheSnapshotIsFreedByTheLastOfThem) {
+  Pins pins;
+  pins.Add("a", Segments{1, 2});
+  EXPECT_TRUE(
+    pins.ReplaceSnapshot({{1, irs::kSegFile}, {2, irs::kSegFile}}).empty());
+  EXPECT_EQ(pins.ParkHeld("/root", 1, irs::kSegFile), irs::kSegFile);
+  EXPECT_EQ(pins.ParkHeld("/root", 2, irs::kSegFile), irs::kSegFile);
+
+  EXPECT_TRUE(pins.ReplaceSnapshot({{2, irs::kSegFile}}).empty());
+  ExpectFreed(pins.Remove("a"), 1, irs::kSegFile);
+  ExpectFreed(pins.ReplaceSnapshot({}), 2, irs::kSegFile);
+}
+
+TEST(PinsTest, AReplacedFileGoesWhileAnotherOfItsSegmentIsStillNamed) {
+  constexpr uint8_t kReplaced = irs::kSegFile | irs::kIdxFile;
+  Pins pins;
+  pins.AddSnapshot({{1, kReplaced | irs::kColFile}});
+  EXPECT_EQ(pins.ParkHeld("/root", 1, kReplaced), kReplaced);
+
+  ExpectFreed(pins.ReplaceSnapshot({{1, irs::kColFile}}), 1, kReplaced);
+  EXPECT_TRUE(pins.Holds(1));
+  EXPECT_EQ(pins.ParkHeld("/root", 1, irs::kIdxFile), 0);
+  EXPECT_EQ(pins.ParkHeld("/root", 1, irs::kIdxFile | irs::kColFile),
+            irs::kColFile);
+
+  pins.Add("a", Segments{1});
+  EXPECT_EQ(pins.ParkHeld("/root", 1, irs::kIdxFile), irs::kIdxFile);
+  EXPECT_TRUE(pins.ReplaceSnapshot({}).empty());
+  ExpectFreed(pins.Remove("a"), 1, irs::kIdxFile | irs::kColFile);
 }
 
 TEST(PinsTest, LoadReadsEveryPinAndDropsTheUnfinishedAndSessionOnes) {
@@ -113,9 +183,10 @@ TEST(PinsTest, LoadReadsEveryPinAndDropsTheUnfinishedAndSessionOnes) {
   {
     Log log{*fs, (root / "wal").string(), (root / "snapshot").string()};
     log.Replay(
-      [](std::span<uint8_t>, duckdb::StorageVersion) { return false; });
+      [](std::span<uint8_t>, duckdb::StorageVersion) { return Log::Applied{}; },
+      [] {});
     const Segments segments{5, 6};
-    log.WriteSnapshot(0, 0, segments, {}, false);
+    log.WriteSnapshot({}, 0, segments, {}, false);
     log.Pin((backups / "nightly").string());
     log.Pin((backups / absl::StrCat(kSessionPinPrefix, 7)).string());
   }

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/row_checks.h"
+#include "connector/row_checks.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -39,12 +39,12 @@
 #include <ranges>
 #include <utility>
 
-#include "catalog/definition.h"
-#include "catalog/lookup.h"
-#include "catalog/plan_uses.h"
-#include "catalog/rights.h"
-#include "catalog/view.h"
-#include "connector/table_columns.h"
+#include "catalog/definition.hpp"
+#include "catalog/lookup.hpp"
+#include "catalog/plan_uses.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/view.hpp"
+#include "connector/table_columns.hpp"
 
 namespace sdb::connector {
 namespace {

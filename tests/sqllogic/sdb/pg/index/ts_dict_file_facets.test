@@ -96,6 +96,35 @@ groups	low	high
 20000	key0	key9999
 
 
+# Two readers of a CTE over an indexed file each read what they need when one of them stops early.
+
+query
+EXPLAIN (FORMAT compact) WITH hits AS (SELECT * FROM tdf_bare WHERE body @@ 'even') SELECT uniq, (SELECT count(*) FROM hits) AS n FROM hits ORDER BY usr LIMIT 3;
+----
+QUERY PLAN
+TOP_N (est=3) Top: 3; Order By: #2 ASC
+  PROJECTION (est=4000) Projections: uniq, n, usr
+    CROSS_PRODUCT
+      IRESEARCH_SCAN (est=4000) Index: tdf_bare; Lookup: parquet; Column Filter: optional: Dynamic Filter (usr < ?); Projections: uniq, usr
+        Index Filter:
+          Term {Field: body(string); Value: even}
+      UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+        PROJECTION (est=4000) Projections: 42
+          PROJECTION (est=4000) Projections: 42
+            IRESEARCH_SCAN (est=4000) Index: tdf_bare; Output: row-count only
+              Index Filter:
+                Term {Field: body(string); Value: even}
+
+
+query
+WITH hits AS (SELECT * FROM tdf_bare WHERE body @@ 'even') SELECT uniq, (SELECT count(*) FROM hits) AS n FROM hits ORDER BY usr, uniq LIMIT 3;
+----
+uniq	n
+key0	10000
+key1000	10000
+key10000	10000
+
+
 statement ok
 DROP VIEW tdf CASCADE;
 

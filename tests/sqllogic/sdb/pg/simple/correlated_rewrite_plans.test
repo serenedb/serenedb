@@ -192,6 +192,79 @@ CTE (est=50) CTE Name: __correlated_rows_22; Table Index: 22; Execution Mode: PI
             EMPTY_RESULT
 
 
+query
+EXPLAIN (FORMAT compact) SELECT o.id, (SELECT sum(i.v * exp(-i.v / (o.price + 1))) FROM crp_wide i WHERE i.k = o.k AND i.v::FLOAT8::TEXT <> 'x') AS n FROM crp_outer o;
+----
+QUERY PLAN
+CTE (est=50) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=50) Table: crp_outer; Projections: id, k, price
+  HASH_JOIN (est=50) Join Type: LEFT; Conditions: price IS NOT DISTINCT FROM price, k IS NOT DISTINCT FROM k
+    CTE_SCAN (est=50) CTE Index: 18
+    HASH_GROUP_BY (est=2) Groups: #0, #1; Aggregates: sum(#2)
+      PROJECTION (est=5) Projections: price, k, (CAST(v AS DOUBLE) * exp((CAST(-(v) AS DOUBLE) // (price + 1))))
+        HASH_JOIN (est=5) Join Type: INNER; Conditions: k = k
+          FILTER (est=60000) Expression: (k <= 98)
+            IRESEARCH_SCAN (est=60000) Table: crp_wide; Projections: k, v; Column Filter: (CAST(CAST(v AS DOUBLE) AS VARCHAR) != 'x')
+          HASH_GROUP_BY (est=25) Groups: #0, #1
+            PROJECTION (est=50) Projections: #[0.2], #[0.1]
+              CTE_SCAN (est=50) CTE Index: 18
+
+
+query
+EXPLAIN (FORMAT compact) SELECT o.id, (SELECT max(x::TEXT) FROM (SELECT i.v * o.price AS x FROM crp_wide i WHERE i.k = o.k) q) AS n FROM crp_outer o;
+----
+QUERY PLAN
+CTE (est=50) CTE Name: __correlated_rows_25; Table Index: 25; Execution Mode: PIPELINE_DEPENDENT
+  STREAMING_WINDOW (est=50) Projections: limit_rownum
+    IRESEARCH_SCAN (est=50) Table: crp_outer; Projections: id, k, price
+  CTE (est=50) CTE Name: __correlated_keys_21; Table Index: 21; Execution Mode: PIPELINE_DEPENDENT
+    HASH_GROUP_BY (est=25) Groups: #0, #1, #2
+      PROJECTION (est=50) Projections: #[20.0], #[0.1], #[0.2]
+        CTE_SCAN (est=50) CTE Index: 25
+    HASH_JOIN (est=50) Join Type: SINGLE; Conditions: row_number IS NOT DISTINCT FROM row_number
+      CTE_SCAN (est=50) CTE Index: 25
+      PROJECTION (est=25) Projections: max(CAST(x AS VARCHAR)), row_number
+        HASH_JOIN (est=25) Join Type: INNER; Conditions: row_number IS NOT DISTINCT FROM #2
+          CTE_SCAN (est=25) CTE Index: 21
+          HASH_GROUP_BY (est=12) Groups: #0; Aggregates: max(#1), first(#0)
+            PROJECTION (est=25) Projections: row_number, CAST(x AS VARCHAR)
+              HASH_JOIN (est=25) Join Type: INNER; Conditions: k = k
+                IRESEARCH_SCAN (est=300000) Table: crp_wide; Projections: k, v; Column Filter: (k <= 98)
+                CTE_SCAN (est=25) CTE Index: 21
+
+
+query
+EXPLAIN (FORMAT compact) SELECT o.id, (SELECT sum(i.v * o.price ^ 2) FROM crp_wide i WHERE i.k = o.k) AS n FROM crp_outer o;
+----
+QUERY PLAN
+CTE (est=50) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=50) Table: crp_outer; Projections: id, k, price
+  HASH_JOIN (est=50) Join Type: LEFT; Conditions: price IS NOT DISTINCT FROM price, k IS NOT DISTINCT FROM k
+    CTE_SCAN (est=50) CTE Index: 18
+    HASH_GROUP_BY (est=12) Groups: #0, #1; Aggregates: sum(#2)
+      PROJECTION (est=25) Projections: price, k, (CAST(v AS DOUBLE) * (price ^ 2))
+        HASH_JOIN (est=25) Join Type: INNER; Conditions: k = k
+          IRESEARCH_SCAN (est=300000) Table: crp_wide; Projections: k, v; Column Filter: (k <= 98)
+          HASH_GROUP_BY (est=25) Groups: #0, #1
+            PROJECTION (est=50) Projections: #[0.2], #[0.1]
+              CTE_SCAN (est=50) CTE Index: 18
+
+
+query
+SELECT count(*) AS rows, round(sum(n)::NUMERIC, 6) AS total FROM (SELECT (SELECT sum(i.v * exp(-i.v / (o.price + 1)) * o.price ^ 2) FROM crp_wide i WHERE i.k = o.k) AS n FROM crp_outer o) q;
+----
+rows	total
+50	57.342208
+
+
+# row_number with an order of its own numbers the rows of each frame, so its values repeat.
+
+query error
+SELECT o.id FROM crp_outer o WHERE (SELECT q.v FROM (SELECT v, row_number(ORDER BY v) OVER (ROWS BETWEEN CURRENT ROW AND CURRENT ROW) AS n FROM crp_wide WHERE k < 5) q WHERE q.n = o.id) > 0;
+----
+db error: ERROR: More than one row returned by a subquery used as an expression - scalar subqueries can only return a single row.
+
+
 # A limit over the values of a partition column.
 
 statement ok

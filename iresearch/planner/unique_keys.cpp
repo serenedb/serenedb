@@ -136,7 +136,7 @@ bool PartitionIsCovered(const LogicalWindow &window, const ColumnBinding row_num
 		return false;
 	}
 	auto &expression = window.expressions[row_number.column_index]->Cast<BoundWindowExpression>();
-	return expression.GetExpressionType() == ExpressionType::WINDOW_ROW_NUMBER &&
+	return expression.GetExpressionType() == ExpressionType::WINDOW_ROW_NUMBER && expression.ArgOrders().empty() &&
 	       absl::c_all_of(expression.Partitions(), [&](const std::unique_ptr<Expression> &partition) {
 		       return partition->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF &&
 		              absl::c_linear_search(keys, partition->Cast<BoundColumnRefExpression>().Binding());
@@ -148,7 +148,8 @@ bool NumbersEveryRow(const LogicalWindow &window, const ColumnBinding column) {
 		return false;
 	}
 	auto &expression = window.expressions[column.column_index]->Cast<BoundWindowExpression>();
-	return expression.GetExpressionType() == ExpressionType::WINDOW_ROW_NUMBER && expression.Partitions().empty();
+	return expression.GetExpressionType() == ExpressionType::WINDOW_ROW_NUMBER && expression.ArgOrders().empty() &&
+	       expression.Partitions().empty();
 }
 
 } // namespace

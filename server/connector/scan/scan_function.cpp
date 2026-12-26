@@ -808,6 +808,7 @@ duckdb::TableFunction CreateIResearchScanFunction() {
   func.supports_pushdown_filter = &IResearchSupportsPushdownFilter;
   func.statistics_extended = &IResearchScanStatistics;
   func.serialize = ScanSerialize;
+  func.stability = duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY;
   func.projection_pushdown = true;
   func.filter_pushdown = true;
   func.filter_prune = true;

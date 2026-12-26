@@ -2583,6 +2583,25 @@ absl::Status FromExpression(BoolTarget filter, const FilterContext& ctx,
   }
 }
 
+bool KeepsEveryValue(const duckdb::LogicalType& from,
+                     const duckdb::LogicalType& to) {
+  if (from == to) {
+    return true;
+  }
+  if (from.IsIntegral() && to.IsIntegral()) {
+    return duckdb::LogicalType::DefaultForceMaxLogicalType(from, to) == to;
+  }
+  if (from.id() != to.id()) {
+    return false;
+  }
+  if (from.id() == duckdb::LogicalTypeId::LIST) {
+    return KeepsEveryValue(duckdb::ListType::GetChildType(from),
+                           duckdb::ListType::GetChildType(to));
+  }
+  return !from.IsNested() && from.id() != duckdb::LogicalTypeId::DECIMAL &&
+         from.id() != duckdb::LogicalTypeId::ENUM;
+}
+
 }  // namespace
 
 const duckdb::Value* TryGetConstant(const duckdb::Expression& expr) {
@@ -2591,8 +2610,12 @@ const duckdb::Value* TryGetConstant(const duckdb::Expression& expr) {
   // redundant casts the binder may have inserted around literals.
   const auto* cur = &expr;
   while (duckdb::BoundCastExpression::IsCast(*cur)) {
-    cur = &duckdb::BoundCastExpression::Child(
+    const auto& child = duckdb::BoundCastExpression::Child(
       cur->Cast<duckdb::BoundFunctionExpression>());
+    if (!KeepsEveryValue(child.GetReturnType(), cur->GetReturnType())) {
+      return nullptr;
+    }
+    cur = &child;
   }
   if (cur->GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
     return nullptr;

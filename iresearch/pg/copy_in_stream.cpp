@@ -156,6 +156,7 @@ void CopyInStream::Pull(duckdb::idx_t offset, duckdb::idx_t end) const {
         Spill();
       }
     }
+    SDB_IF_FAILURE("pause_copy_take_empty") { _batches.Nudge(); }
     auto lease = _batches.Next();
     if (!lease) {
       SDB_PARK_ONCE_ON_FAILURE("pause_copy_take_empty");

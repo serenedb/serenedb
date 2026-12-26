@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "search/layout.h"
+#include "search/layout.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -32,10 +32,10 @@
 #include <string>
 #include <utility>
 
-#include "catalog/tree.h"
-#include "connector/table_columns.h"
-#include "query/config_variable_names.h"
-#include "search/scorer_options.h"
+#include "catalog/tree.hpp"
+#include "connector/table_columns.hpp"
+#include "query/config_variable_names.hpp"
+#include "search/scorer_options.hpp"
 
 namespace sdb::search {
 namespace {

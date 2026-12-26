@@ -137,6 +137,18 @@ TEST_F(SharedLruCacheTest, EvictionKeepsTheMostRecentEntries) {
   EXPECT_EQ(_cache.Size(), 2);
 }
 
+TEST_F(SharedLruCacheTest, ReadEntriesDoNotPushOutTheNewestOne) {
+  Put("key1", 1);
+  Put("key2", 2);
+  Check("key1", 1);
+  Check("key2", 2);
+  Put("key3", 3);
+  EXPECT_EQ(_cache.EvictOldest(1, _removed, 1), 100);
+  EXPECT_FALSE(_cache.Get("key1"));
+  Check("key2", 2);
+  Check("key3", 3);
+}
+
 TEST_F(SharedLruCacheTest, EvictionCanSpareValuesInUse) {
   Put("key1", 1);
   const auto used = _cache.Get("key1");

@@ -1445,6 +1445,26 @@ TEST_F(BufferPoolTest, AScopeCloseWaitsForItsEvictedObject) {
   EXPECT_EQ(kMiB, eviction.get());
 }
 
+TEST_F(BufferPoolTest, LookupsInACacheDoNotWaitForEachOther) {
+  const duckdb::GlobalObjectCache::Scope scope;
+  EvictEverything();
+  const duckdb::GlobalObjectCache::Handle target{scope};
+  auto& cache = duckdb::GlobalObjectCache::Get();
+  cache.Put(target, "read", std::make_shared<CachedObject>(kMiB));
+  constexpr std::string_view point = "object_cache_hit";
+  absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
+  ASSERT_TRUE(duckdb::FaultPoints::Arm(point));
+  const auto read = [&] { return cache.Get<CachedObject>(target, "read"); };
+  auto parked = std::async(std::launch::async, read);
+  AwaitParked(point);
+  auto beside = std::async(std::launch::async, read);
+  EXPECT_EQ(std::future_status::ready,
+            beside.wait_for(std::chrono::seconds(5)));
+  ReleaseParked(point);
+  EXPECT_TRUE(parked.get());
+  EXPECT_TRUE(beside.get());
+}
+
 TEST_F(BufferPoolTest, EvictionSkipsBusyCachesAndRetriesThemIfNeeded) {
   const duckdb::GlobalObjectCache::Scope first;
   const duckdb::GlobalObjectCache::Scope second;

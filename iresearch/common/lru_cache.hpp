@@ -12,6 +12,7 @@
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
+#include <atomic>
 #include <iterator>
 #include <list>
 #include <memory>
@@ -25,6 +26,7 @@ class SharedLruCache final {
 		Key key;
 		std::shared_ptr<Val> value;
 		idx_t weight;
+		std::atomic<bool> used {false};
 	};
 
 public:
@@ -34,12 +36,12 @@ public:
 	SharedLruCache(const SharedLruCache &) = delete;
 	SharedLruCache &operator=(const SharedLruCache &) = delete;
 
-	std::shared_ptr<Val> Get(const KeyView &key) {
+	std::shared_ptr<Val> Get(const KeyView &key) const {
 		const auto it = entries.find(key);
 		if (it == entries.end()) {
 			return nullptr;
 		}
-		lru.splice(lru.begin(), lru, it->second);
+		it->second->used.store(true, std::memory_order_relaxed);
 		return it->second->value;
 	}
 
@@ -81,6 +83,10 @@ public:
 			const auto oldest = std::prev(next);
 			if (skip_used && oldest->value.use_count() > 1) {
 				next = oldest;
+				continue;
+			}
+			if (oldest->used.exchange(false, std::memory_order_relaxed)) {
+				lru.splice(std::next(lru.begin(), keep), lru, oldest);
 				continue;
 			}
 			freed += oldest->weight;

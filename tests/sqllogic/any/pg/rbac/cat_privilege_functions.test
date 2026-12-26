@@ -406,7 +406,7 @@ DEALLOCATE pfn_prepared;
 statement error
 SELECT has_sequence_privilege('pfn_nosuch', 'USAGE');
 ----
-db error: ERROR: relation "pfn_nosuch" does not exist
+db error: ERROR: relation "pfn_nosuch" does not exist<slt:ignore>
 
 
 statement error

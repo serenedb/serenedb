@@ -1,0 +1,149 @@
+statement ok
+CREATE SCHEMA nsp_s
+
+
+statement ok
+CREATE TYPE public.nsp_mood AS ENUM ('happy')
+
+
+statement ok
+CREATE TYPE nsp_s.nsp_mood AS ENUM ('unrelated')
+
+
+statement ok
+CREATE DOMAIN nsp_s.nsp_d AS nsp_mood
+
+
+statement ok
+CREATE TYPE nsp_s.nsp_c AS (m nsp_mood)
+
+
+statement ok
+CREATE TABLE nsp_s.nsp_moods (m nsp_mood)
+
+
+statement ok
+ALTER TABLE nsp_s.nsp_moods ADD COLUMN n nsp_mood
+
+
+statement ok
+INSERT INTO nsp_s.nsp_moods VALUES ('happy', 'happy')
+
+
+query
+SELECT 'happy'::nsp_s.nsp_d::TEXT AS d, m::TEXT AS m, n::TEXT AS n FROM nsp_s.nsp_moods
+----
+d	m	n
+happy	happy	happy
+
+
+statement ok
+CREATE TABLE public.nsp_t (id INT PRIMARY KEY)
+
+
+statement ok
+CREATE TABLE nsp_s.nsp_t (id INT PRIMARY KEY)
+
+
+statement ok
+INSERT INTO public.nsp_t VALUES (1)
+
+
+statement ok
+CREATE TABLE nsp_s.nsp_child (id INT REFERENCES nsp_t)
+
+
+query
+SELECT confrelid::regclass::text AS parent FROM pg_constraint WHERE conrelid = 'nsp_s.nsp_child'::regclass AND contype = 'f'
+----
+parent
+nsp_t
+
+
+statement ok
+INSERT INTO nsp_s.nsp_child VALUES (1)
+
+
+statement error sequence must be in same schema as table it is linked to
+CREATE SEQUENCE nsp_s.nsp_owned OWNED BY nsp_t.id
+
+
+statement ok
+CREATE SEQUENCE nsp_s.nsp_owned OWNED BY nsp_s.nsp_t.id
+
+
+statement ok
+CREATE FUNCTION public.nsp_f() RETURNS TEXT LANGUAGE sql IMMUTABLE AS 'SELECT ''public'''
+
+
+statement ok
+CREATE FUNCTION nsp_s.nsp_f() RETURNS TEXT LANGUAGE sql IMMUTABLE AS 'SELECT ''nsp_s'''
+
+
+statement ok
+CREATE VIEW nsp_s.nsp_v AS SELECT nsp_f() AS f, (SELECT count(*) FROM nsp_t) AS n
+
+
+query
+SELECT f, n FROM nsp_s.nsp_v
+----
+f	n
+public	1
+
+
+statement ok
+CREATE TABLE nsp_s.nsp_defaults (id INT, f TEXT DEFAULT nsp_f())
+
+
+statement ok
+INSERT INTO nsp_s.nsp_defaults (id) VALUES (1)
+
+
+query
+SELECT id, f FROM nsp_s.nsp_defaults
+----
+id	f
+1	public
+
+
+statement ok
+SET search_path = nsp_s, public
+
+
+query
+SELECT f, n FROM nsp_s.nsp_v
+----
+f	n
+public	1
+
+
+statement ok
+INSERT INTO nsp_defaults (id) VALUES (2)
+
+
+query
+SELECT id, f FROM nsp_defaults ORDER BY id
+----
+id	f
+1	public
+2	public
+
+
+statement ok
+RESET search_path
+
+
+statement ok
+DROP SCHEMA nsp_s CASCADE
+
+
+statement ok
+DROP TABLE nsp_t
+
+
+statement ok
+DROP TYPE nsp_mood
+
+
+statement ok
+DROP FUNCTION nsp_f()

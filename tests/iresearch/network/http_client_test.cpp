@@ -40,7 +40,7 @@
 #include <iresearch/http/settings.hpp>
 #include <iresearch/main/client_context_file_opener.hpp>
 #include <iresearch/main/connection.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -516,7 +516,7 @@ TEST(HttpClientTest, ReadsOptionsFromSettings) {
     "http_proxy_username = 'user'",
     "http_proxy_password = 'secret'",
     "extra_http_headers = MAP {'X-One': '1'}"};
-  auto connection = Runtime::Get().CreateConnection();
+  auto connection = std::make_unique<duckdb::Connection>();
   for (auto setting : kSettings) {
     auto result = connection->Query(absl::StrCat("SET ", setting));
     ASSERT_FALSE(result->HasError()) << result->GetError();
@@ -561,13 +561,36 @@ TEST(HttpClientTest, ReadsOptionsFromSettings) {
   EXPECT_FALSE(absl::StrContains(response.body, "X-Two:\r\n"));
 }
 
+TEST(HttpClientTest, TakesLimitsLongerThanTheClock) {
+  duckdb::Connection connection;
+  for (const std::string_view setting :
+       {"http_timeout", "http_connect_timeout_ms", "http_retry_wait_ms"}) {
+    const auto result = connection.Query(
+      absl::StrCat("SET ", setting, " = 18446744073709551615"));
+    ASSERT_FALSE(result->HasError()) << result->GetError();
+  }
+  duckdb::ClientContextFileOpener opener{*connection.context};
+  const auto options = ReadOptions(&opener);
+  static constexpr std::chrono::hours kYear{365 * 24};
+  EXPECT_GT(options.timeout, kYear);
+  EXPECT_GT(options.connect_timeout, kYear);
+  EXPECT_GT(options.retry_wait, kYear);
+
+  Server server{
+    [](const std::string&, const std::string&) { return Reply{Ok("hello")}; }};
+  const auto response = Fetch({.url = server.Url("/")}, options);
+  ASSERT_EQ(response.status, 200) << response.error;
+  EXPECT_EQ(response.body, "hello");
+}
+
 TEST(HttpClientTest, LogsTheUserAgentItSends) {
   Server server{[](const std::string& head, const std::string&) {
     return Reply{Ok(head)};
   }};
-  auto db = tests::NewInstance();
-  duckdb::Connection connection{db};
-  ASSERT_FALSE(connection.Query("CALL enable_logging('HTTP')")->HasError());
+  duckdb::Connection connection;
+  ASSERT_FALSE(
+    connection.Query("CALL enable_logging('HTTP', storage := 'memory')")
+      ->HasError());
   auto options = Fast();
   options.logger = connection.context->logger;
   auto response = Fetch({.url = server.Url("/none")}, options);
@@ -578,6 +601,8 @@ TEST(HttpClientTest, LogsTheUserAgentItSends) {
   const auto logged = connection.Query(
     "SELECT list(request.headers['User-Agent'] ORDER BY request.url) "
     "FROM sdb_logs_parsed('HTTP')");
+  connection.Query("CALL disable_logging()");
+  connection.Query("SET GLOBAL logging_storage = 'stdout'");
   ASSERT_FALSE(logged->HasError()) << logged->GetError();
   EXPECT_EQ(logged->Fetch()->GetValue(0, 0).ToString(), "['', NULL]");
 }

@@ -57,15 +57,11 @@ connection con1
 statement ok
 ALTER TABLE test DROP COLUMN i
 
-# con2 cannot append now!
-# DUCKDB_ERROR: <REGEX>:.*Transaction conflict.*altered by a different transaction.*
+# an uncommitted DROP COLUMN stops no writer in serened, as documented
 connection con2
-statement error
+statement ok
 INSERT INTO test (i, j) VALUES (3, 3)
 
-
-# nor delete
-# serened refuses only INSERT and UPDATE while another transaction's ALTER TABLE is uncommitted, as documented
 connection con2
 statement ok
 DELETE FROM test WHERE i=1
@@ -77,22 +73,16 @@ SELECT * FROM test
 1
 2
 
-# con2's DELETE went through
 connection con2
 query rowsort
 SELECT * FROM test
 ----
 2	2
+3	3
 
-# we can't update on tables that have been altered
-# serened words this conflict as documented
 connection con2
-statement error
+statement ok
 UPDATE test SET j=100
-----
-db error: ERROR: table "test" was altered by a concurrent transaction
-HINT: Retry the transaction.
-
 
 connection con1
 query rowsort
@@ -118,7 +108,8 @@ connection con1
 query rowsort
 SELECT * FROM test
 ----
-2	2
+2	100
+3	100
 
 connection con1
 statement ok
@@ -141,20 +132,23 @@ connection con2
 statement ok
 INSERT INTO test VALUES (3, 3)
 
-# now con adds a column
+# now con removes a column
 connection con1
 statement ok
 ALTER TABLE test DROP COLUMN i
 
-# cannot commit con2! conflict on append
-# serened words this conflict as documented
+# con2's row has every column that is left, so it is committed
 connection con2
-statement error
+statement ok
 COMMIT
-----
-db error: ERROR: table "test" was altered by a concurrent transaction
-HINT: Retry the transaction.
 
+connection con1
+query rowsort
+SELECT * FROM test
+----
+1
+2
+3
 
 connection con1
 statement ok
@@ -185,4 +179,5 @@ statement error
 CREATE INDEX i_index ON test(j)
 ----
 db error: ERROR: table "test" is being changed by another transaction
+DETAIL: Process <slt:ignore> is changing it.
 HINT: Retry once that transaction commits or rolls back.

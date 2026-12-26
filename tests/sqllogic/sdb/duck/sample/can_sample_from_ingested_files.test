@@ -35,11 +35,11 @@ db error: ERROR: No files found that match the pattern "<slt:ignore>/sample_all_
 
 
 # nor the tables read from it
-statement error Table with name all_types_csv_1 does not exist
+statement error relation "all_types_csv_1" does not exist
 select * from all_types_csv_1;
 
 # as above
-statement error Table with name all_types_csv_2 does not exist
+statement error relation "all_types_csv_2" does not exist
 select * from all_types_csv_2;
 
 statement ok

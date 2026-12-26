@@ -1,0 +1,223 @@
+statement ok
+CREATE ROLE rtx_a;
+
+
+statement ok
+CREATE ROLE rtx_b;
+
+
+statement ok
+SET ROLE rtx_a;
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET SESSION AUTHORIZATION rtx_b;
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT session_user, current_user, current_setting('role') AS role;
+----
+session_user	current_user	role
+postgres	rtx_a	rtx_a
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET LOCAL SESSION AUTHORIZATION rtx_b;
+
+
+query
+SELECT session_user, current_user;
+----
+session_user	current_user
+rtx_b	rtx_b
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT session_user, current_user, current_setting('role') AS role;
+----
+session_user	current_user	role
+postgres	rtx_a	rtx_a
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+RESET SESSION AUTHORIZATION;
+
+
+query
+SELECT current_user;
+----
+current_user
+postgres
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT current_user, current_setting('is_superuser') AS super;
+----
+current_user	super
+rtx_a	off
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET SESSION AUTHORIZATION rtx_b;
+
+
+statement ok
+SET ROLE rtx_b;
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT session_user, current_user;
+----
+session_user	current_user
+postgres	rtx_a
+
+
+statement ok
+SET ROLE rtx_b;
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET SESSION AUTHORIZATION rtx_b;
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT session_user, current_user, current_setting('role') AS role;
+----
+session_user	current_user	role
+postgres	rtx_b	rtx_b
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET LOCAL SESSION AUTHORIZATION rtx_b;
+
+
+statement ok
+SET ROLE rtx_b;
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT session_user, current_user, current_setting('role') AS role;
+----
+session_user	current_user	role
+postgres	rtx_b	rtx_b
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET LOCAL SESSION AUTHORIZATION rtx_b;
+
+
+statement ok
+SET ROLE none;
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT session_user, current_user, current_setting('role') AS role;
+----
+session_user	current_user	role
+postgres	postgres	none
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET LOCAL ROLE rtx_b;
+
+
+statement ok
+SET SESSION AUTHORIZATION rtx_a;
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT session_user, current_user, current_setting('role') AS role;
+----
+session_user	current_user	role
+rtx_a	rtx_a	none
+
+
+statement ok
+RESET SESSION AUTHORIZATION;
+
+
+query
+SELECT session_user, current_user, current_setting('role') AS role, current_setting('is_superuser') AS super;
+----
+session_user	current_user	role	super
+postgres	postgres	none	on
+
+
+statement ok
+DROP ROLE rtx_a;
+
+
+statement ok
+DROP ROLE rtx_b;

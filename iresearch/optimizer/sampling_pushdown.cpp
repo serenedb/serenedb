@@ -1,5 +1,5 @@
 #include "iresearch/optimizer/sampling_pushdown.hpp"
-#include "iresearch/common/random_engine.hpp"
+#include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_sample.hpp"
 #include "iresearch/planner/operator/logical_limit.hpp"
@@ -21,8 +21,7 @@ std::unique_ptr<LogicalOperator> SamplingPushdown::Optimize(std::unique_ptr<Logi
 			int64_t row_limit = 0;
 			if (is_row_count_sampling) {
 				if (!sample_op.sample_options->seed.IsValid()) {
-					auto &random_engine = RandomEngine::Get(context);
-					sample_op.sample_options->SetSeed(random_engine.NextRandomInteger());
+					sample_op.sample_options->SetSeed(context.random_engine.NextRandomInteger());
 				}
 				// For row-count sampling, calculate the sampling rate based on estimated cardinality.
 				// Use EstimateCardinality which can query table function stats if has_estimated_cardinality is not set.

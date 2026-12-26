@@ -15,7 +15,6 @@
 #include "iresearch/common/query_location.hpp"
 #include "iresearch/common/enums/tableref_type.hpp"
 #include "iresearch/parser/parsed_data/sample_options.hpp"
-#include "iresearch/main/external_dependencies.hpp"
 
 namespace duckdb {
 
@@ -30,13 +29,12 @@ public:
 	virtual ~TableRef() = default;
 
 	TableReferenceType type;
+	uint32_t node = 0;
 	Identifier alias;
 	//! Sample options (if any)
 	std::unique_ptr<SampleOptions> sample;
 	//! The source location in the query (if any)
 	QueryLocation query_location;
-	//! External dependencies of this table function
-	std::shared_ptr<ExternalDependency> external_dependency;
 	//! Aliases for the column names
 	std::vector<Identifier> column_name_alias;
 
@@ -77,4 +75,5 @@ protected:
 	std::string AliasToString(const std::vector<Identifier> &column_name_alias) const;
 	std::string SampleToString() const;
 };
+
 } // namespace duckdb

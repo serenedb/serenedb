@@ -34,7 +34,6 @@
 #include <iresearch/function/function.hpp>
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/http/client.hpp>
-#include <iresearch/main/client_context_state.hpp>
 #include <iresearch/parallel/interrupt_listeners.hpp>
 #include <limits>
 #include <memory>
@@ -45,8 +44,12 @@
 #include <utility>
 #include <vector>
 
+#include "catalog/oid.h"
+#include "catalog/secrets_of.h"
+
 namespace duckdb {
 
+class Binder;
 class ClientContext;
 class DataChunk;
 class Expression;
@@ -107,8 +110,9 @@ struct Endpoint {
 struct EndpointRef {
   std::string fn;
   const Api* api = nullptr;
-  std::optional<std::string> secret_name;
   std::optional<std::string> model;
+  catalog::Oid secret = 0;
+  catalog::SecretsOf secrets = catalog::SecretsOf::Session;
   bool superuser = false;
 
   bool operator==(const EndpointRef&) const = default;
@@ -121,6 +125,17 @@ std::optional<duckdb::Value> FoldArgument(
 std::optional<std::string> FoldString(const duckdb::BindFunctionInput& input,
                                       duckdb::idx_t index, std::string_view fn,
                                       std::string_view arg);
+
+inline duckdb::optional_ptr<duckdb::Binder> BinderOf(
+  duckdb::BindScalarFunctionInput& input) {
+  return input.HasBinder() ? &input.GetBinder() : nullptr;
+}
+
+EndpointRef BindEndpoint(const duckdb::BindFunctionInput& input,
+                         duckdb::optional_ptr<duckdb::Binder> binder,
+                         std::string_view fn, const Api& api,
+                         duckdb::idx_t secret_name,
+                         std::optional<std::string> model);
 
 void LoadEndpoint(duckdb::ClientContext& context, const EndpointRef& ref);
 
@@ -198,7 +213,7 @@ class Limiter {
   size_t _available ABSL_GUARDED_BY(_mutex) = 0;
 };
 
-class AIQuery final : public duckdb::ClientContextState {
+class AIQuery final {
  public:
   struct Target {
     Endpoint endpoint;
@@ -209,11 +224,7 @@ class AIQuery final : public duckdb::ClientContextState {
 
   static AIQuery& Get(duckdb::ClientContext& context);
 
-  void QueryBegin(duckdb::ClientContext& context) final;
-
-  using duckdb::ClientContextState::QueryEnd;
-
-  void QueryEnd(duckdb::ClientContext& context) final;
+  void Reset() noexcept { _active.store(false, std::memory_order_release); }
 
   const Target& Resolve(duckdb::ClientContext& context, const EndpointRef& ref);
 

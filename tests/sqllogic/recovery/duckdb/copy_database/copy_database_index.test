@@ -19,7 +19,7 @@ statement ok
 INSERT INTO test SELECT range, 88, 'hello' FROM range(10000);
 
 query
-SELECT a, b, c FROM db1.test WHERE a = 42;
+SELECT a, b, c FROM db1.public.test WHERE a = 42;
 ----
 42	88	hello
 

@@ -49,7 +49,7 @@ query
 SELECT current_setting('operator_memory_limit') AS memory, current_setting('max_streaming_buffer_size') AS buffer;
 ----
 memory	buffer
-NULL	16383.9 PiB
+(empty)	16383.9 PiB
 
 statement ok
 BEGIN;
@@ -73,7 +73,7 @@ query
 SELECT current_setting('operator_memory_limit') AS memory, current_setting('max_streaming_buffer_size') AS buffer;
 ----
 memory	buffer
-NULL	16383.9 PiB
+(empty)	16383.9 PiB
 
 statement ok
 RESET ALL;

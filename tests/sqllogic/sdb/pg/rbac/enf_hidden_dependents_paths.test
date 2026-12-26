@@ -92,9 +92,8 @@ connection c_owner user=hdp_owner password=hdp_pw
 statement error
 CREATE OR REPLACE FUNCTION hdp_s.hdp_f(x INTEGER) RETURNS TEXT LANGUAGE SQL AS 'SELECT ''t''';
 ----
-db error: ERROR: Cannot alter entry "hdp_f" because there are entries that depend on it.
-1 other object depends on macro function "hdp_f".
-Drop the dependent entries first and recreate them after the change.
+db error: ERROR: cannot change return type of existing function
+HINT: Use DROP FUNCTION hdp_s.hdp_f(integer) first.
 
 
 connection c_owner user=hdp_owner password=hdp_pw

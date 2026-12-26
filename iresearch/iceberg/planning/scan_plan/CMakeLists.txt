@@ -1,7 +1,9 @@
 add_library(
   iceberg_planning_scan_plan OBJECT
   iceberg_client_scan_plan_provider.cpp
+  iceberg_expression.cpp
   iceberg_scan_plan_provider.cpp
+  iceberg_scan_planning.cpp
   iceberg_manifest_store.cpp
   iceberg_scan_plan_state.cpp
   iceberg_scan_planner.cpp

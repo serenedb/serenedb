@@ -307,11 +307,18 @@ bool CanPushdownColumn(const GetAnalysis &analysis, ProjectionIndex idx) {
 
 void CollectGetFilters(LogicalOperatorVisitor &collect, GetAnalysis &analysis, ClientContext &context, bool casts) {
 	auto &get = analysis.get;
-	if (!get.table_filters.HasFilters()) {
+	if (!get.table_filters.HasFilters() ||
+	    (casts && absl::c_none_of(analysis.col_to_expr, [](const auto &column) { return column.second != nullptr; }))) {
 		return;
 	}
 	const irs::containers::FlatHashSet<ProjectionIndex> projected(get.projection_ids.begin(), get.projection_ids.end());
+	const auto is_text = [&](ProjectionIndex column) {
+		return get.GetColumnType(get.GetColumnIds()[column]).InternalType() == PhysicalType::VARCHAR;
+	};
 	const auto add = [&](ExpressionFilter &filter, std::vector<ProjectionIndex> columns) {
+		if (!casts && absl::c_none_of(columns, is_text)) {
+			return;
+		}
 		for (auto column : columns) {
 			if (projected.empty() || projected.contains(column)) {
 				analysis.col_to_expr.try_emplace(column, nullptr);

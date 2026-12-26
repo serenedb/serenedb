@@ -43,7 +43,7 @@
 #include <optional>
 #include <utility>
 
-#include "catalog/transaction.h"
+#include "catalog/transaction.hpp"
 
 namespace sdb::remote {
 namespace {
@@ -158,9 +158,8 @@ const std::string* FileAtStart(duckdb::ClientContext& context,
   const auto start = duckdb::Timestamp::GetEpochMs(
     duckdb::timestamp_t{context.Transaction().Start()});
   const auto last =
-    start +
-    duckdb::Settings::Get<duckdb::IcebergMetadataLogClockSkewMsSetting>(
-      context);
+    start + duckdb::Settings::Get<duckdb::IcebergMetadataLogClockSkewMsSetting>(
+              context);
   if (metadata.last_updated_ms.value <= last) {
     return nullptr;
   }
@@ -262,8 +261,8 @@ catalog::RemoteObject DescribeView(catalog::RemotePath path,
     .path = std::move(path),
     .text = refused.empty() ? text->sql : std::string{},
     .refused = std::move(refused),
-    .version = absl::HashOf(view.metadata.view_uuid,
-                            view.metadata.current_version_id),
+    .version =
+      absl::HashOf(view.metadata.view_uuid, view.metadata.current_version_id),
     .kind = catalog::RemoteKind::View,
   };
   if (version) {

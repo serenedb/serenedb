@@ -31,10 +31,10 @@ InvalidInputException ErrorManager::InvalidUnicodeError(
   using enum irs::utf8_utils::UnicodeInvalidReason;
   auto reason = InvalidUnicode;
   irs::utf8_utils::Analyze(input.data(), input.size(), &reason);
-  return InvalidInputException(absl::StrCat(
-    "Invalid unicode",
-    reason == ByteMismatch ? " (byte sequence mismatch)" : "", " detected in ",
-    context));
+  return InvalidInputException(
+    absl::StrCat("Invalid unicode",
+                 reason == ByteMismatch ? " (byte sequence mismatch)" : "",
+                 " detected in ", context));
 }
 
 }  // namespace duckdb

@@ -23,7 +23,7 @@
 #include <string>
 #include <vector>
 
-#include "catalog/definition.h"
+#include "catalog/definition.hpp"
 #include "iresearch/parser/parsed_data/create_info.hpp"
 
 namespace duckdb {

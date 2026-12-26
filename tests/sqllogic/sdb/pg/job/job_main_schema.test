@@ -25,7 +25,7 @@ SELECT body FROM sdb_jobs()
 WHERE database_name = current_database() AND job_name = 'drop_in_main';
 ----
 body
-DROP TABLE main.job_target;
+DROP TABLE main.job_target
 
 statement ok
 CREATE JOB make_in_main AFTER 1 HOUR SUSPENDED AS 'CREATE TABLE main.job_copy AS SELECT 42 AS x';

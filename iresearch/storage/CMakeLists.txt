@@ -15,7 +15,6 @@ add_library_unity(
   block_copy_store.cpp
   object_cache.cpp
   shared_object_cache.cpp
-  magic_bytes.cpp
   standard_buffer_manager.cpp
   temporary_file_manager.cpp
   storage_index.cpp

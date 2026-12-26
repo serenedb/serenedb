@@ -23,8 +23,7 @@
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/index/merge/merge_work.hpp>
-#include <iresearch/main/client_config.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/main/client_context.hpp>
 
 namespace tests::merge {
 namespace {
@@ -45,9 +44,8 @@ void DisarmShuffle() {
 
 }  // namespace
 
-MergeSession::MergeSession(size_t threads)
-  : _connection{irs::Runtime::Get().Db()} {
-  duckdb::ClientConfig::GetConfig(*_connection.context).threads = threads;
+MergeSession::MergeSession(size_t threads) {
+  _connection.context->config.threads = threads;
 }
 
 ShuffledUnits::ShuffledUnits(bool shuffled) : _armed{ArmShuffle(shuffled)} {}

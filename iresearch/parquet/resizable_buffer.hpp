@@ -8,7 +8,6 @@
 
 #pragma once
 
-#include "iresearch/duckdb.hpp"
 #include "iresearch/common/allocator.hpp"
 
 #include <bit>

@@ -1,0 +1,91 @@
+# STRICT in CREATE MACRO: an argument that is NULL gives NULL without the body, and no rows from a table macro. Each
+# definition of a statement has a STRICT and a result type of its own, which come back from EXPORT.
+
+control substitution on
+
+statement ok
+CREATE SCHEMA mst;
+
+statement ok
+SET search_path = mst, public;
+
+statement ok
+CREATE MACRO mst_one(x) STRICT AS coalesce(x, 7);
+
+statement ok
+CREATE MACRO mst_named(x, y := 3) STRICT AS coalesce(x, 7) + y;
+
+statement ok
+CREATE MACRO mst_rows(x) STRICT AS TABLE SELECT coalesce(x, 7) AS v;
+
+statement ok
+CREATE FUNCTION mst_two(x INT) STRICT AS coalesce(x, 7), (x INT, y INT) AS coalesce(x, y, 7);
+
+statement ok
+CREATE FUNCTION mst_typed(x INT) RETURNS INT STRICT AS coalesce(x, 7), (x TEXT) RETURNS TEXT AS coalesce(x, 'none');
+
+query
+SELECT mst_one(1) AS value, mst_one(NULL) AS nothing;
+----
+value	nothing
+1	NULL
+
+query
+SELECT mst_named(1) AS a, mst_named(NULL) AS b, mst_named(1, y := NULL) AS c;
+----
+a	b	c
+4	NULL	NULL
+
+query
+SELECT v FROM mst_rows(1);
+----
+v
+1
+
+query
+SELECT count(*) AS n FROM mst_rows(NULL);
+----
+n
+0
+
+query
+SELECT mst_two(NULL) AS a, mst_two(NULL, NULL) AS b, mst_two(NULL, 2) AS c;
+----
+a	b	c
+NULL	7	2
+
+query
+SELECT mst_typed(NULL::INT) AS a, mst_typed(NULL::TEXT) AS b, mst_typed(1) AS c, mst_typed('a') AS d;
+----
+a	b	c	d
+NULL	none	1	a
+
+query
+SELECT proname, oidvectortypes(proargtypes) AS arguments, proisstrict FROM pg_proc WHERE pronamespace = 'mst'::regnamespace ORDER BY proname, arguments;
+----
+proname	arguments	proisstrict
+mst_named	unknown, unknown	t
+mst_one	unknown	t
+mst_rows	unknown	t
+mst_two	integer	t
+mst_two	integer, integer	f
+mst_typed	integer	t
+mst_typed	text	f
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/mst_export';
+
+statement ok
+DROP SCHEMA mst CASCADE;
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/mst_export';
+
+query
+SELECT mst_one(NULL) AS one, mst_named(NULL) AS named, (SELECT count(*) FROM mst_rows(NULL)) AS rows, mst_two(NULL) AS two, mst_two(NULL, NULL) AS both, mst_typed(NULL::INT) AS typed, mst_typed(NULL::TEXT) AS text;
+----
+one	named	rows	two	both	typed	text
+NULL	NULL	0	NULL	7	NULL	none
+
+statement ok
+DROP SCHEMA mst CASCADE;

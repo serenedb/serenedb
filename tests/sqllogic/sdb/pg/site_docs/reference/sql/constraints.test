@@ -10,7 +10,8 @@ CREATE TABLE students (name VARCHAR CHECK (NOT contains(name, ' ')));
 statement error
 INSERT INTO students VALUES ('this name contains spaces');
 ----
-db error: ERROR: CHECK constraint failed on table <slt:ignore>
+db error: ERROR: new row for relation "students" violates check constraint "students_name_check"
+DETAIL: Failing row contains (this name contains spaces).
 
 
 # DOCS_TEST: example_002
@@ -29,7 +30,8 @@ CREATE TABLE students (name VARCHAR NOT NULL);
 statement error
 INSERT INTO students VALUES (NULL);
 ----
-db error: ERROR: NOT NULL constraint failed: <slt:ignore>
+db error: ERROR: null value in column "name" of relation "students" violates not-null constraint
+DETAIL: Failing row contains (null).
 
 
 # DOCS_TEST: example_003
@@ -114,7 +116,8 @@ INSERT INTO students (id, name) VALUES (3, 'Student 3');
 statement error
 INSERT INTO students (name, email) VALUES ('Student 3', 'student3@uni.com');
 ----
-db error: ERROR: NOT NULL constraint failed: <slt:ignore>
+db error: ERROR: null value in column "id" of relation "students" violates not-null constraint
+DETAIL: Failing row contains (null, Student 3, student3@uni.com).
 
 
 # DOCS_TEST: example_007

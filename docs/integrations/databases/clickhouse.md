@@ -14,7 +14,7 @@ The examples read the ClickHouse table `shop.widgets`.
 
 ## Create a ClickHouse server
 
-A foreign server stores the connection in the catalog. SereneDB connects to ClickHouse when you create the server and again each time SereneDB starts.
+A foreign server stores the connection in the catalog, for all sessions and databases and across restarts. SereneDB connects to ClickHouse when you create the server and when a query uses it.
 
 <SqlLogicTest id="integrations/databases/clickhouse_chscan/create_server" />
 
@@ -22,11 +22,11 @@ A foreign server stores the connection in the catalog. SereneDB connects to Clic
 
 Only a superuser can own a `clickhouse_fdw` server. Other roles query through the server once they have `USAGE` on it. A query by a role without `USAGE` fails as if the server's tables didn't exist. See [Privileges](../../reference/sql/statements/create-server.md#privileges).
 
-To change the options of a server, drop it with `DROP SERVER` and create it again.
+[`ALTER SERVER`](../../reference/sql/statements/create-server.md#alter-server) changes the options of a server.
 
 ## Attach a ClickHouse database
 
-`ATTACH` with `TYPE clickhouse` opens the same connection without storing it. The attachment lasts until `DETACH` or a restart of the server. Only superusers can attach a database and query it.
+`ATTACH` with `TYPE clickhouse` opens the same connection without storing it. The attachment belongs to the session that made it: other sessions don't see it, and it lasts until `DETACH` or the end of the session. Only superusers can attach a database.
 
 <SqlLogicTest id="integrations/databases/clickhouse_chscan/attach" />
 
@@ -34,13 +34,13 @@ The connection string can also be a URI:
 
 <SqlLogicTest id="integrations/databases/clickhouse_chscan/attach_uri" />
 
-With `READ_ONLY`, statements that change the attached database fail with an error such as `Cannot execute statement of type "INSERT" on database "ch" which is attached in read-only mode!`.
+With `READ_ONLY`, statements that change the attached database fail with `server "ch" is read-only`.
 
 <SqlLogicTest id="integrations/databases/clickhouse_chscan/read_only" />
 
 ## ClickHouse connection options
 
-A connection string is a list of `key=value` pairs separated by spaces, such as `host=localhost port=8123`. Put a value that contains a space in single quotes. A server takes the same keys in its `OPTIONS`.
+A connection string is a list of `key=value` pairs separated by spaces, such as `host=localhost port=8123`. Put a value that contains a space in single quotes. `ATTACH` takes the same keys in the parentheses after it, and a server in its `OPTIONS`. A key that is given twice fails with `option "<key>" provided more than once`.
 
 | Option | Also accepted as | Default | Meaning |
 |---|---|---|---|
@@ -48,23 +48,30 @@ A connection string is a list of `key=value` pairs separated by spaces, such as 
 | `port` | | `8123`, or `8443` with `secure` | HTTP port of the ClickHouse server |
 | `user` | `username` | `default` | ClickHouse user |
 | `password` | `passwd` | empty | Password of the user |
-| `database` | `dbname`, `db` | `default` | Database whose tables you can also name as `server.table` |
+| `database` | `dbname` | `default` | Database that table names without a schema mean after `USE server` |
 | `secure` | `ssl` | `false` | `true`, `1`, `yes` or `on` connects with TLS; the server certificate is checked as `enable_curl_server_cert_verification` and `ca_cert_file` say |
 | `compression` | | `lz4` | Compression of the rows that SereneDB and ClickHouse exchange, in both directions: `none`, `zstd` or `lz4` |
+| `uri` | | | A [URI](#clickhouse-uri) with these values. An option beside it wins |
+| `secret` | | the unnamed `clickhouse` secret, if there is one | The name of a [secret](#clickhouse-secrets) that gives the options left out |
+| `read_only` | | `false` | Refuses statements that change ClickHouse |
+| `binary_as_blob` | | `false` | Reads `String` and `FixedString` columns as `BLOB`, see [ClickHouse data types](#clickhouse-data-types) |
+| `max_staleness` | | no limit | How old the columns of a table may be before SereneDB reads them again, such as `10 minutes` |
 
-An unknown key fails with `Unrecognized ClickHouse connection option "<key>"`.
+An unknown key fails with `invalid option "<key>"`.
 
-Requests to ClickHouse keep their connections open for the next request the way every HTTP request does, following `http_keep_alive`, `http_connect_timeout_ms`, `http_retries` and `http_proxy`. They have no read timeout, so `ch_statement_timeout_millis` is what bounds a long query. A scan of a MergeTree table of more than half a million rows, without a pushed `ORDER BY` or `LIMIT`, reads ranges of the table's first primary-key column in parallel, one request each, a range per 262,144 rows and at most `threads` ranges. An attached database remembers which of its ClickHouse databases exist, like the tables it has read, until `clickhouse_clear_cache()`.
+Requests to ClickHouse keep their connections open for the next request the way every HTTP request does, following `http_keep_alive`, `http_connect_timeout_ms`, `http_retries` and `http_proxy`. They have no read timeout, so `ch_statement_timeout_millis` is what bounds a long query. A scan of a MergeTree table of more than half a million rows, without a pushed `ORDER BY` or `LIMIT`, reads ranges of the table's first primary-key column in parallel, one request each, a range per 262,144 rows and at most `threads` ranges.
+
+<a id="clickhouse-uri"></a>
 
 A URI has the form `clickhouse://user:password@host:port/database`. Other options follow a `?`, joined with `&`, such as `?compression=zstd`. The scheme `clickhouses://` turns on `secure`.
 
 ## ClickHouse secrets
 
-A `clickhouse` secret holds the connection options, or a `uri` that gives all of them. `ATTACH` uses the secret that its `SECRET` option names:
+A `clickhouse` secret holds the connection options, or a `uri` that gives all of them. `ATTACH` and `CREATE SERVER` use the secret that their `secret` option names:
 
 <SqlLogicTest id="integrations/databases/clickhouse_chscan/secret" />
 
-The unnamed `clickhouse` secret fills in every option that a server or an `ATTACH` without `SECRET` leaves out. A connection string in URI form takes no options from a secret. A foreign server can't name a secret in its `OPTIONS`. See [ClickHouse secrets](../../data/object-storage/credentials.md#clickhouse-secrets).
+The unnamed `clickhouse` secret fills in every option that a server or an `ATTACH` without `SECRET` leaves out, also one with a URI. The secret of a server has to be persistent, since other sessions use the server too. See [ClickHouse secrets](../../data/object-storage/credentials.md#clickhouse-secrets).
 
 ## Query ClickHouse tables
 
@@ -80,7 +87,7 @@ A query can join ClickHouse tables with SereneDB tables:
 
 <SqlLogicTest id="integrations/databases/clickhouse_chscan/clickhouse_query" />
 
-SereneDB keeps the columns of a ClickHouse table from the first query that uses it. A query that names a column added in ClickHouse later still finds it. `CALL clickhouse_clear_cache()` makes SereneDB read the columns of all ClickHouse tables again. Only superusers can call it.
+SereneDB keeps the columns of a ClickHouse table from the first query that uses it. A query that names a column added in ClickHouse later still finds it. `CALL sdb_clear_server_cache('analytics')` makes SereneDB read the columns of all tables of a server again, and with the option `max_staleness` it does so when they are older than that. See [Changes on the remote](../../reference/sql/statements/create-server.md#changes-on-the-remote).
 
 ## What runs in ClickHouse
 
@@ -103,7 +110,7 @@ Conditions such as an `OR` across two columns or `IS NULL` run in SereneDB. So d
 
 A condition that runs in SereneDB gives the same result. ClickHouse then sends more rows to SereneDB.
 
-A `LIMIT` also runs in ClickHouse, together with its `OFFSET` and with an `ORDER BY` on columns of the table. It runs in SereneDB when the query has a `WHERE` condition on the table, `GROUP BY` or `DISTINCT`. `EXPLAIN` shows them as `Pushed Order` and `Pushed Limit` in the scan of the table.
+An `ORDER BY` on columns of the table and a `LIMIT` with its `OFFSET` also run in ClickHouse. They run in SereneDB when a condition of the query runs there, and above a `GROUP BY` or `DISTINCT`. `EXPLAIN` shows them as `Pushed Order` and `Pushed Limit` in the scan of the table.
 
 Joins, `GROUP BY` and aggregates run in SereneDB. To run them in ClickHouse, use `clickhouse_query`.
 
@@ -143,7 +150,7 @@ SereneDB reads ClickHouse columns as these types:
 
 Columns of other types, such as `Int256` or a `Decimal` with a precision above 38, are read as `VARCHAR` with the text of each value.
 
-With the setting `ch_binary_as_blob` on, columns of type `String` or `FixedString(N)` are read as `BLOB`. Other columns keep their type, so a `Nullable(String)` column stays `VARCHAR`. Without the setting, a `String` value that isn't valid UTF-8 fails the query with `ClickHouse String value contains invalid UTF-8; set ch_binary_as_blob=true to read String columns as BLOB`.
+With the option `binary_as_blob` of the server or `ATTACH`, columns of type `String` or `FixedString(N)` are read as `BLOB`. Other columns keep their type, so a `Nullable(String)` column stays `VARCHAR`. Without the option, a `String` value that isn't valid UTF-8 fails the query with `Invalid string encoding found in Arrow data`.
 
 ## Write to ClickHouse tables
 
@@ -156,10 +163,13 @@ These statements work on ClickHouse tables:
 - `CREATE TABLE`, also with `AS SELECT`
 - `INSERT`, also with `ON CONFLICT`, and `COPY ... FROM`
 - `UPDATE`, `DELETE` and `MERGE INTO`
-- `ALTER TABLE` to rename the table or to add, rename or drop a column
-- `DROP TABLE`
+- `ALTER TABLE` to rename the table, to add, rename or drop a column, and to change the type or the default of a column
+- `COMMENT ON` a table or a column
+- `TRUNCATE` and `DROP TABLE`
 
-`CREATE TABLE` creates a `MergeTree` table ordered by its `PRIMARY KEY` columns, or by `tuple()` when it has no primary key. Columns in the primary key or declared `NOT NULL` are created without `Nullable`. The other columns are created as `Nullable`, except `LIST`, `STRUCT` and `MAP` columns. Constant `DEFAULT` values are passed on to ClickHouse.
+`CREATE SCHEMA` and `DROP SCHEMA` create and drop a ClickHouse database.
+
+`CREATE TABLE` creates a `MergeTree` table ordered by its `PRIMARY KEY` columns, or by `tuple()` when it has no primary key. `SORTED BY` gives it another `ORDER BY`, and `PARTITIONED BY` a `PARTITION BY`. Columns in the primary key or declared `NOT NULL` are created without `Nullable`. The other columns are created as `Nullable`, except `LIST`, `STRUCT` and `MAP` columns. A `DEFAULT` that is a constant is passed on to ClickHouse as its value, and any other `DEFAULT` as it is written, for ClickHouse to compute. `CHECK` constraints and generated columns are created in ClickHouse too. `UNIQUE` and `FOREIGN KEY` are refused with `cannot create this constraint on server "..."`.
 
 `CREATE TABLE` maps SereneDB types to these ClickHouse types, and fails on a column of any other type:
 
@@ -183,17 +193,17 @@ ClickHouse fills in the columns that an `INSERT`, `COPY`, `MERGE` or `INSERT …
 
 A default that is an expression, not a constant, is known only to ClickHouse, and so is the value for a column that isn't `Nullable` and has no `DEFAULT`. In a `VALUES` list, `DEFAULT` for such a column must be in every row or in none. When the `INSERT` leaves the column out, `ON CONFLICT DO UPDATE` can read `excluded.c` only as `SET c = excluded.c`. `ON CONFLICT` checks a key only if the `INSERT` gives each of its columns a value or their default is a constant. If the default of a left-out key column is an expression, the row counts as new; if the column has no `DEFAULT`, the statement fails.
 
-`UPDATE` and `DELETE`, also as part of `MERGE INTO` or `ON CONFLICT DO UPDATE`, need a primary key on one column of an integer type that fits in `BIGINT`, such as `id BIGINT PRIMARY KEY` above. For a table created in ClickHouse, its ClickHouse primary key counts. Without such a key, they fail with an error such as `Cannot UPDATE ClickHouse table "<table>": it has no single integer PRIMARY KEY to use as a row identifier`.
+`UPDATE` and `DELETE`, also as part of `MERGE INTO` or `ON CONFLICT DO UPDATE`, need a primary key on one column of an integer type that fits in `BIGINT`, such as `id BIGINT PRIMARY KEY` above. For a table created in ClickHouse, its ClickHouse primary key counts. Without such a key, they fail with `cannot update or delete rows of "<database>.<table>" on server "<server>"`.
 
 ClickHouse doesn't keep primary keys unique, so an `INSERT` can add several rows with the same key. An `UPDATE` or `DELETE` that touches a key shared by several rows fails and changes nothing.
 
 Each statement changes ClickHouse as it runs, and `ROLLBACK` doesn't undo the change. One transaction can't write to both ClickHouse and another database, SereneDB tables included. `RETURNING` is not supported.
 
-`CREATE VIEW` in a ClickHouse schema creates the view in ClickHouse, and ClickHouse runs its query. The query can read only tables of the same server. Drop such a view with `DROP TABLE`.
+`CREATE VIEW` in a ClickHouse schema creates the view in ClickHouse, and ClickHouse runs its query. The query can read only tables of the same server. `DROP VIEW` drops it.
 
 SereneDB can't create indexes, sequences, types or functions in ClickHouse. To search ClickHouse data, build an inverted index on a SereneDB view over the table, as [External databases](../../search/files-and-data-lakes.md#external-databases) shows.
 
-`clickhouse_execute` runs any other statement in ClickHouse. It takes a connection string and the statement, and only superusers can call it.
+`clickhouse_execute` runs any other statement in ClickHouse. It takes the name of a server or an attached database, or a connection string, and the statement. Only superusers can call it.
 
 ## See also
 

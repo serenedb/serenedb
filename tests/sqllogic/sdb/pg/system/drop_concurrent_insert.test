@@ -1,3 +1,6 @@
+# A DROP TABLE that isn't committed stops no writer, and a writer stops no DROP
+# TABLE. Once the drop is committed, a transaction can write into the table no more.
+
 statement ok
 CREATE TABLE dci (id INT, v INT)
 
@@ -17,10 +20,17 @@ CREATE OR REPLACE TABLE dci (id INT, v INT)
 
 
 connection s2
-statement error
+statement ok
 INSERT INTO dci VALUES (2, 2)
+
+
+connection s2
+query
+SELECT id, v FROM dci ORDER BY id
 ----
-db error: ERROR: Attempting to write to table dci but another transaction is dropping it
+id	v
+1	1
+2	2
 
 
 connection s1
@@ -52,10 +62,8 @@ DROP TABLE dci
 
 
 connection s2
-statement error
+statement ok
 INSERT INTO dci VALUES (4, 4)
-----
-db error: ERROR: Attempting to write to table dci but another transaction is dropping it
 
 
 connection s1
@@ -64,8 +72,12 @@ ROLLBACK
 
 
 connection s2
-statement ok
-INSERT INTO dci VALUES (4, 4)
+query
+SELECT id, v FROM dci ORDER BY id
+----
+id	v
+3	3
+4	4
 
 
 connection s1
@@ -89,10 +101,8 @@ DROP TABLE dci
 
 
 connection s1
-statement error
+statement ok
 COMMIT
-----
-db error: ERROR: Attempting to write to table dci but another transaction is dropping it
 
 
 connection s2
@@ -107,6 +117,7 @@ SELECT id, v FROM dci ORDER BY id
 id	v
 3	3
 4	4
+5	5
 
 
 connection s1
@@ -128,7 +139,7 @@ connection s1
 statement error
 COMMIT
 ----
-db error: ERROR: Attempting to write to table dci but another transaction dropped it
+db error: ERROR: could not serialize access due to concurrent update of "dci"
 
 
 connection s2
@@ -137,3 +148,45 @@ SELECT count(*) AS tables FROM pg_class WHERE relname = 'dci'
 ----
 tables
 0
+
+
+statement ok
+CREATE TABLE dci (id INT, v INT)
+
+
+connection s1
+statement ok
+BEGIN
+
+
+connection s1
+query
+SELECT count(*) AS n FROM dci
+----
+n
+0
+
+
+connection s2
+statement ok
+DROP TABLE dci
+
+
+connection s1
+query
+SELECT count(*) AS n FROM dci
+----
+n
+0
+
+
+connection s1
+statement error
+INSERT INTO dci VALUES (7, 7)
+----
+db error: ERROR: could not serialize access due to concurrent update of "dci"
+
+
+connection s1
+statement ok
+ROLLBACK

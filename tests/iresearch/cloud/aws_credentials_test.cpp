@@ -32,7 +32,6 @@
 #include <iresearch/cloud/refresh.hpp>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/main/connection.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/read_file.hpp>
 #include <mutex>
 #include <string>
@@ -263,9 +262,9 @@ TEST_F(AwsCredentialsTest, RefreshesExpiringIcebergSigV4Secrets) {
     }
     return Reply{Ok(R"({"defaults": {}, "overrides": {}})")};
   }};
-  auto connection = Runtime::Get().CreateConnection();
+  duckdb::Connection connection;
   auto run = [&](const std::string& sql) {
-    auto result = connection->Query(sql);
+    auto result = connection.Query(sql);
     return result->HasError() ? result->GetError() : std::string{};
   };
   EXPECT_EQ(run("CREATE SECRET iceberg_sigv4 (TYPE s3, PROVIDER "

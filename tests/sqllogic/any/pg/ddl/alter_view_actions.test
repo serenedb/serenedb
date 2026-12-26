@@ -1,0 +1,278 @@
+# What ALTER VIEW changes, and ALTER TABLE on a view.
+
+statement ok
+CREATE TABLE avo_t (a INT);
+
+
+statement ok
+INSERT INTO avo_t VALUES (1);
+
+
+statement ok
+CREATE VIEW avo_v WITH (security_invoker = true) AS SELECT a FROM avo_t;
+
+
+query
+SELECT array_to_string(reloptions, ',') AS options FROM pg_class WHERE relname = 'avo_v';
+----
+options
+security_invoker=true
+
+
+statement ok
+ALTER VIEW avo_v SET (security_invoker = off);
+
+
+# What is the default isn't stored in SereneDB, whoever wrote it.
+onlyif postgres
+query
+SELECT array_to_string(reloptions, ',') AS options FROM pg_class WHERE relname = 'avo_v';
+----
+options
+security_invoker=off
+
+
+onlyif serenedb
+query
+SELECT array_to_string(reloptions, ',') AS options FROM pg_class WHERE relname = 'avo_v';
+----
+options
+NULL
+
+
+statement ok
+ALTER VIEW avo_v RESET (security_invoker);
+
+
+query
+SELECT reloptions IS NULL AS without FROM pg_class WHERE relname = 'avo_v';
+----
+without
+t
+
+
+statement ok
+ALTER VIEW avo_v SET (security_invoker);
+
+
+query
+SELECT array_to_string(reloptions, ',') AS options FROM pg_class WHERE relname = 'avo_v';
+----
+options
+security_invoker=true
+
+
+statement error
+ALTER VIEW avo_v SET (nothing = 1);
+----
+db error: ERROR: unrecognized parameter "nothing"
+
+
+statement error
+ALTER VIEW avo_v SET (security_invoker = 'maybe');
+----
+db error: ERROR: invalid value for boolean option "security_invoker": maybe
+
+
+statement error
+CREATE VIEW avo_n WITH (security_invoker = NULL) AS SELECT 1 AS a;
+----
+db error: ERROR: invalid value for boolean option "security_invoker": null
+
+
+statement error invalid value for boolean option "security_invoker":\s+true
+CREATE VIEW avo_n WITH (security_invoker = ' true') AS SELECT 1 AS a;
+
+
+statement ok
+ALTER VIEW avo_v RENAME COLUMN a TO b;
+
+
+query
+SELECT b FROM avo_v;
+----
+b
+1
+
+
+statement error (column "a" does not exist|Referenced column "a" not found)
+SELECT a FROM avo_v;
+
+
+statement ok
+ALTER VIEW avo_v RENAME b TO c;
+
+
+statement ok
+ALTER TABLE avo_v RENAME COLUMN c TO d;
+
+
+query
+SELECT d FROM avo_v;
+----
+d
+1
+
+
+statement error column "nope" (of relation "avo_v" )?does not exist
+ALTER VIEW avo_v RENAME COLUMN nope TO e;
+
+
+statement ok
+ALTER TABLE avo_v RESET (security_invoker);
+
+
+statement ok
+ALTER TABLE avo_v SET (security_invoker = true);
+
+
+query
+SELECT array_to_string(reloptions, ',') AS options FROM pg_class WHERE relname = 'avo_v';
+----
+options
+security_invoker=true
+
+
+statement error
+ALTER TABLE avo_v ADD COLUMN x INT;
+----
+db error: ERROR: ALTER action ADD COLUMN cannot be performed on relation "avo_v"
+DETAIL: This operation is not supported for views.
+
+
+statement error
+ALTER VIEW avo_t SET (security_invoker = true);
+----
+db error: ERROR: "avo_t" is not a view
+
+
+statement ok
+ALTER VIEW avo_v RENAME TO avo_w;
+
+
+statement ok
+ALTER TABLE avo_w RENAME TO avo_v;
+
+
+query
+SELECT * FROM avo_v;
+----
+d
+1
+
+
+statement ok
+ALTER VIEW IF EXISTS avo_nope SET (security_invoker = true);
+
+
+statement ok
+DROP VIEW avo_v;
+
+
+statement ok
+DROP TABLE avo_t;
+
+
+# A temporary view depends on what it reads as any other view does.
+statement ok
+CREATE TABLE avo_orders (id INT, total INT);
+
+
+statement ok
+INSERT INTO avo_orders VALUES (1, 10), (2, 20);
+
+
+statement ok
+CREATE TEMP VIEW avo_large AS SELECT id, total FROM avo_orders WHERE total > 15;
+
+
+statement error (?s)cannot drop column total of table avo_orders because other objects depend on it.*view (pg_temp\.)?avo_large depends on column total of table avo_orders
+ALTER TABLE avo_orders DROP COLUMN total;
+
+
+statement error (?s)cannot drop table avo_orders because other objects depend on it.*view (pg_temp\.)?avo_large depends on table avo_orders
+DROP TABLE avo_orders;
+
+
+statement ok
+ALTER TABLE avo_orders RENAME COLUMN total TO t;
+
+
+statement ok
+ALTER TABLE avo_orders RENAME TO avo_o;
+
+
+query
+SELECT * FROM avo_large;
+----
+id	total
+2	20
+
+
+statement ok
+DROP TABLE avo_o CASCADE;
+
+
+statement error relation "avo_large" does not exist
+SELECT * FROM avo_large;
+
+
+# A view that others read can be moved and renamed, they follow.
+statement ok
+CREATE SCHEMA avo_s;
+
+
+statement ok
+CREATE TABLE avo_base (i INT);
+
+
+statement ok
+INSERT INTO avo_base VALUES (1), (2);
+
+
+statement ok
+CREATE VIEW avo_1 AS SELECT i FROM avo_base;
+
+
+statement ok
+CREATE VIEW avo_2 AS SELECT i FROM avo_1;
+
+
+statement ok
+CREATE FUNCTION avo_f() RETURNS BIGINT LANGUAGE sql RETURN (SELECT count(*) FROM avo_1);
+
+
+statement ok
+ALTER VIEW avo_1 SET SCHEMA avo_s;
+
+
+statement ok
+ALTER VIEW avo_s.avo_1 RENAME TO avo_n;
+
+
+query
+SELECT (SELECT count(*) FROM avo_2) AS view, avo_f() AS function,
+       pg_get_viewdef('avo_2'::regclass) LIKE '%FROM avo_s.avo_n;' AS printed;
+----
+view	function	printed
+2	2	t
+
+
+statement ok
+DROP FUNCTION avo_f();
+
+
+statement ok
+DROP VIEW avo_2;
+
+
+statement ok
+DROP VIEW avo_s.avo_n;
+
+
+statement ok
+DROP SCHEMA avo_s;
+
+
+statement ok
+DROP TABLE avo_base;

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string_view>
+
 #include "iresearch/iceberg/core/metadata/schema/iceberg_column_definition.hpp"
 #include "iresearch/iceberg/core/metadata/snapshot/iceberg_snapshot_metrics.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/snapshot.hpp"
@@ -7,9 +9,10 @@
 namespace duckdb {
 
 struct IcebergTableMetadata;
-struct IcebergTable;
 
 enum class IcebergSnapshotOperationType : uint8_t { APPEND, REPLACE, OVERWRITE, DELETE };
+
+std::string_view IcebergOperationName(IcebergSnapshotOperationType type);
 
 //! An Iceberg snapshot https://iceberg.apache.org/spec/#snapshots
 class IcebergSnapshot {

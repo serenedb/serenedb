@@ -22,7 +22,7 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/main/database.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -55,6 +55,6 @@ bool IsExternal(std::string_view href);
 std::string AbsoluteLinks(std::string_view markdown,
                           std::string_view base_path);
 
-void RegisterMarkdownRenderFunctions(duckdb::DatabaseInstance& db);
+void RegisterMarkdownRenderFunctions(duckdb::BuiltinFunctions& loader);
 
 }  // namespace sdb::connector

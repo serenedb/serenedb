@@ -1,0 +1,197 @@
+# system, main and temp are names like any other, for a database and a schema.
+
+control substitution on
+
+statement ok
+CREATE DATABASE system;
+
+
+statement ok
+CREATE TABLE system.public.t (a INT);
+
+
+statement ok
+ALTER TABLE system.public.t ADD COLUMN b INT;
+
+
+statement ok
+INSERT INTO system.public.t VALUES (1, 2);
+
+
+statement ok
+CREATE SEQUENCE system.public.sq;
+
+
+query
+SELECT nextval('system.public.sq') AS v;
+----
+v
+1
+
+
+connection s1
+statement ok
+USE system;
+
+
+connection s1
+statement ok
+CREATE MACRO abs(x) AS 42;
+
+
+connection s1
+query
+SELECT abs(-1) AS builtin, public.abs(-1) AS own, (SELECT count(*) FROM t) AS n;
+----
+builtin	own	n
+1	42	1
+
+
+statement ok
+CREATE DATABASE main;
+
+
+connection s2
+statement ok
+USE main;
+
+
+connection s2
+statement ok
+CREATE TABLE t (a INT);
+
+
+connection s2
+query
+SELECT current_database() AS database, current_schema() AS schema, (SELECT count(*) FROM public.t) AS n;
+----
+database	schema	n
+main	public	0
+
+
+connection s2
+statement error
+SELECT count(*) FROM main.t;
+----
+db error: ERROR: relation "main.t" does not exist
+HINT: "main" is a database. Write the schema too: main.public.t.
+
+
+connection s2
+statement ok
+CREATE SCHEMA main;
+
+
+connection s2
+statement ok
+CREATE TABLE main.t (a INT, b INT);
+
+
+connection s2
+query
+SELECT * FROM main.main.t;
+----
+a	b
+
+
+statement error database "temp" does not exist
+CREATE SCHEMA temp.s1;
+
+
+statement ok
+CREATE DATABASE temp;
+
+
+statement ok
+CREATE SCHEMA temp.s1;
+
+
+statement ok
+CREATE TABLE temp.s1.t (a INT);
+
+
+# It is a stored one: another session sees it, and pg_temp is something else.
+connection s1
+query
+SELECT count(*) AS n FROM temp.s1.t;
+----
+n
+0
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT datname FROM pg_database WHERE datname IN ('system', 'main', 'temp') ORDER BY datname;
+----
+datname
+main
+system
+temp
+
+
+query
+SELECT a, b, nextval('system.public.sq') > 1 AS counted FROM system.public.t;
+----
+a	b	counted
+1	2	t
+
+
+query
+SELECT count(*) AS n FROM temp.s1.t;
+----
+n
+0
+
+
+# A first part that nothing has.
+statement error
+DROP TABLE nwm_nothing.public.events;
+----
+db error: ERROR: relation "nwm_nothing.public.events" does not exist
+DETAIL: There is no database or server "nwm_nothing" here.
+HINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
+
+
+statement error relation "nwm_nothing.public.events" does not exist
+DROP VIEW nwm_nothing.public.events;
+
+
+statement error relation "nwm_nothing.public.events" does not exist
+TRUNCATE nwm_nothing.public.events;
+
+
+statement ok
+DROP TABLE IF EXISTS nwm_nothing.public.events;
+
+
+statement ok
+VACUUM (COMPACT_SCHEMA) public;
+
+
+statement ok
+VACUUM (COMPACT_SCHEMA) temp.s1;
+
+
+statement error
+VACUUM (COMPACT_SCHEMA) nwm_nothing;
+----
+db error: ERROR: schema "nwm_nothing" does not exist
+
+
+statement ok
+DROP DATABASE system;
+
+
+statement ok
+DROP DATABASE main;
+
+
+statement ok
+DROP DATABASE temp;

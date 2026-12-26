@@ -66,11 +66,14 @@ static inline std::pair<idx_t, idx_t> Utf8PrefixCount(const idx_t len, const cha
 	return std::pair<idx_t, idx_t>(nbytes, nbytes == size ? Utf8CharacterCount(data, size) : len);
 }
 
+inline idx_t CharacterOffset(const char *data, idx_t size, idx_t chars) {
+	return Utf8CharacterOffset(data, size, chars);
+}
+
 template <typename Write>
 string_t WriteBoundedString(StringHeap &heap, size_t size, size_t bound, Write &&write) {
-	if (size <= string_t::INLINE_LENGTH) {
-		char local[64];
-		SDB_ASSERT(bound <= sizeof(local));
+	char local[64];
+	if (size <= string_t::INLINE_LENGTH && bound <= sizeof(local)) {
 		return heap.AddBlob(local, write(local));
 	}
 	auto &arena = heap.GetAllocator();
@@ -88,10 +91,37 @@ string_t WriteBoundedString(StringHeap &heap, size_t size, size_t bound, Write &
 	arena.ShrinkHead(bound - length);
 	return string_t(const_char_ptr_cast(data), UnsafeNumericCast<uint32_t>(length));
 }
+inline idx_t FindByte(const unsigned char *haystack, idx_t haystack_size, unsigned char byte) {
+	const auto location = static_cast<const unsigned char *>(memchr(haystack, byte, haystack_size));
+	return location ? UnsafeNumericCast<idx_t>(location - haystack) : DConstants::INVALID_INDEX;
+}
+inline bool UseFinder(idx_t haystack_size, idx_t needle_size) {
+	return needle_size > 1 && haystack_size >= needle_size + 31;
+}
+idx_t FindWithFinder(const duckdb_re2::LiteralFinder &finder, absl::string_view literal, const unsigned char *haystack,
+                     idx_t haystack_size);
+idx_t FindShort(const unsigned char *haystack, idx_t haystack_size, const unsigned char *needle, idx_t needle_size);
+idx_t FindSeveralBytes(const unsigned char *haystack, idx_t haystack_size, const unsigned char *needle,
+                       idx_t needle_size);
 idx_t FindStrInStr(const string_t &haystack_s, const string_t &needle_s);
-idx_t FindStrInStr(const unsigned char *haystack, idx_t haystack_size, const unsigned char *needle, idx_t needle_size);
-idx_t FindStrInStr(const unsigned char *haystack, idx_t haystack_size, const unsigned char *needle, idx_t needle_size,
-                   const duckdb_re2::LiteralFinder &finder);
+inline idx_t FindStrInStr(const unsigned char *haystack, idx_t haystack_size, const unsigned char *needle,
+                          idx_t needle_size) {
+	D_ASSERT(needle_size > 0);
+	return needle_size == 1 ? FindByte(haystack, haystack_size, *needle)
+	                        : FindSeveralBytes(haystack, haystack_size, needle, needle_size);
+}
+inline idx_t FindStrInStr(const unsigned char *haystack, idx_t haystack_size, const unsigned char *needle,
+                          idx_t needle_size, const duckdb_re2::LiteralFinder &finder) {
+	D_ASSERT(needle_size > 0);
+	if (needle_size == 1) {
+		return FindByte(haystack, haystack_size, *needle);
+	}
+	if (UseFinder(haystack_size, needle_size)) {
+		const absl::string_view literal(const_char_ptr_cast(needle), needle_size);
+		return FindWithFinder(finder, literal, haystack, haystack_size);
+	}
+	return FindShort(haystack, haystack_size, needle, needle_size);
+}
 string_t SubstringASCII(Vector &result, const string_t &input, int64_t offset, int64_t length);
 string_t SubstringUnicode(Vector &result, const string_t &input, int64_t offset, int64_t length);
 string_t SubstringGrapheme(Vector &result, const string_t &input, int64_t offset, int64_t length);

@@ -191,8 +191,7 @@ void Write(Data& data, std::string_view dir) {
   std::filesystem::remove_all(path);
   std::filesystem::create_directories(path);
   data.root = path.string();
-  auto& db = irs::Runtime::Get().Db();
-  auto& fs = duckdb::FileSystem::GetFileSystem(db);
+  auto& fs = irs::Runtime::Get().Files();
   irs::FileTracker tracker{fs, data.root, irs::FileName(kSegment)};
   const uint32_t docs = data.keys.size();
   irs::FlushState state{
@@ -213,12 +212,11 @@ void Write(Data& data, std::string_view dir) {
 }
 
 void Open(Data& data) {
-  auto& db = irs::Runtime::Get().Db();
-  auto& fs = duckdb::FileSystem::GetFileSystem(db);
+  auto& fs = irs::Runtime::Get().Files();
   auto meta =
-    irs::ParseSegmentBody(db, data.files, irs::format_utils::View(data.meta));
+    irs::ParseSegmentBody(data.files, irs::format_utils::View(data.meta));
   data.fields = std::make_unique<irs::SegmentReader>(
-    db, fs, data.root, data.files, std::move(meta), data.hnsw);
+    fs, data.root, data.files, std::move(meta), data.hnsw);
   data.field = data.fields->Fields(1).front();
 }
 
@@ -280,13 +278,11 @@ void OpenSegment(benchmark::State& state, const std::string& base) {
     state.SkipWithError(data.error);
     return;
   }
-  auto& db = irs::Runtime::Get().Db();
-  auto& fs = duckdb::FileSystem::GetFileSystem(db);
+  auto& fs = irs::Runtime::Get().Files();
   irs::HnswBases hnsw;
   for (auto _ : state) {
-    auto meta = irs::ReadSegment(db, fs, data.root, data.files);
-    irs::SegmentReader fields{db,  fs, data.root, data.files, std::move(meta),
-                              hnsw};
+    auto meta = irs::ReadSegment(fs, data.root, data.files);
+    irs::SegmentReader fields{fs, data.root, data.files, std::move(meta), hnsw};
     benchmark::DoNotOptimize(fields.Fields(1).front());
   }
 }

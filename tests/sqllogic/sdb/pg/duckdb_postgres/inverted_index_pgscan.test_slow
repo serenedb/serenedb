@@ -509,6 +509,10 @@ DROP VIEW pg_nullk_v_${__DATABASE__};
 
 
 statement ok
+DROP VIEW pg_articles_v_${__DATABASE__};
+
+
+statement ok
 DROP TABLE pg_${__DATABASE__}.iipgscan_docs.nullk;
 
 

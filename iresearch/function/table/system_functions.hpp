@@ -1,240 +1,94 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/function/table/system_functions.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/function/table_function.hpp"
-#include "iresearch/parser/column_definition.hpp"
-#include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/planner/column_binding.hpp"
-#include "iresearch/planner/expression.hpp"
+#include <string>
+#include <utility>
+#include <vector>
 
-#include <functional>
+#include "iresearch/common/types.hpp"
+#include "iresearch/common/types/value.hpp"
+#include "iresearch/function/built_in_functions.hpp"
+#include "iresearch/function/table_function.hpp"
 
 namespace duckdb {
 
-//! Bind data for the catalog-enumerating system table functions (duckdb_tables/indexes/databases) carrying
-//! the `include_hidden := true` named parameter, which makes them list HIDDEN attached databases too.
-struct DuckDBSystemIncludeHiddenBindData : public TableFunctionData {
-	bool include_hidden = false;
-	//! The filters of the scan that read database_name and nothing else, evaluated against each database it lists
-	std::vector<std::unique_ptr<Expression>> database_filters;
-	ColumnBinding database_column;
+TableFunction PragmaDatabaseSize();
+TableFunction PragmaPlatform();
+TableFunction PragmaStorageInfo();
+TableFunction PragmaUserAgent();
+TableFunction PragmaVersion();
+TableFunction SdbAvailableMetrics();
+TableFunction SdbColumns();
+TableFunction SdbConstraints();
+TableFunction SdbCoordinateSystems();
+TableFunction SdbDatabases();
+TableFunction SdbEvictionQueues();
+TableFunction SdbExternalFileCache();
+TableFunction SdbFunctions();
+TableFunction SdbIndexes();
+TableFunction SdbKeywords();
+TableFunction SdbLogContexts();
+TableFunction SdbLogs();
+TableFunction SdbMemory();
+TableFunction SdbOptimizers();
+TableFunction SdbPreparedStatements();
+TableFunction SdbSchemas();
+TableFunction SdbSecrets();
+TableFunction SdbSecretTypeParameters();
+TableFunction SdbSecretTypes();
+TableFunction SdbSequences();
+TableFunction SdbSettings();
+TableFunction SdbTables();
+TableFunction SdbTemporaryFiles();
+TableFunction SdbTriggers();
+TableFunction SdbTypes();
+TableFunction SdbVariables();
+TableFunction SdbViews();
+TableFunction TestAllTypes();
+TableFunction TestVectorTypes();
+TableFunction WhichSecret();
 
-	std::unique_ptr<FunctionData> Copy() const override;
-	bool Equals(const FunctionData &other_p) const override;
-	static std::unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInput &input);
-	static void PushdownDatabaseFilters(ClientContext &context, LogicalGet &get, FunctionData *bind_data,
-	                                    std::vector<std::unique_ptr<Expression>> &filters);
-	//! Whether the database passes the filters on database_name, null when the scan has none
-	std::function<bool(AttachedDatabase &)> DatabaseFilter(ClientContext &context) const;
-};
-
-struct PragmaStorageInfo {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct PragmaVersion {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct PragmaPlatform {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct PragmaDatabaseSize {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct DuckDBSchemasFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct DuckDBColumnsFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct DuckDBConstraintsFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct DuckDBCoordinateSystemsFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct DuckDBSecretsFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct DuckDBWhichSecretFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct DuckDBDatabasesFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct RegisterExternalResourceTypeFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct CreateExternalResourceFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct DestroyExternalResourceFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct RegisterExternalResourceFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct DeregisterExternalResourceFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct DuckDBExternalResourceTypesFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct DuckDBExternalResourcesFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-//! An external resource callback's handle/result column is part of the contract: it must be a MAP. Validate
-//! and normalize to MAP(VARCHAR, VARCHAR), so a callback that returns something else gets a clear error
-//! instead of crashing when the value is later read or emitted. NULL passes through unchanged.
-Value RequireResourceMap(const Value &value, std::string_view function_name, std::string_view column);
-
-struct DuckDBPreparedStatementsFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct DuckDBFunctionsFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct DuckDBKeywordsFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct DuckDBLogFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct DuckDBLogContextFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct DuckDBIndexesFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct DuckDBMemoryFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct DuckDBEvictionQueuesFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct DuckDBExternalFileCacheFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct DuckDBMetricsFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct DuckDBOptimizersFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct DuckDBSecretTypeParametersFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct DuckDBSecretTypesFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct DuckDBSequencesFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct DuckDBTriggersFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct DuckDBSettingsFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct DuckDBTablesFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct DuckDBTemporaryFilesFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct DuckDBTypesFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct DuckDBVariablesFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct DuckDBViewsFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct EnableLoggingFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct ParseLogMessageFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct EnableProfilingFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
+void RegisterLogging(BuiltinFunctions& builtins);
+void RegisterProfiling(BuiltinFunctions& builtins);
 
 struct TestType {
-	TestType(LogicalType type_p, std::string name_p)
-	    : type(std::move(type_p)), name(std::move(name_p)), min_value(Value::MinimumValue(type)),
-	      max_value(Value::MaximumValue(type)) {
-	}
-	TestType(LogicalType type_p, std::string name_p, Value min, Value max)
-	    : type(std::move(type_p)), name(std::move(name_p)), min_value(std::move(min)), max_value(std::move(max)) {
-	}
+  TestType(LogicalType type, std::string name)
+    : type{std::move(type)},
+      name{std::move(name)},
+      min_value{Value::MinimumValue(this->type)},
+      max_value{Value::MaximumValue(this->type)} {}
+  TestType(LogicalType type, std::string name, Value min, Value max)
+    : type{std::move(type)},
+      name{std::move(name)},
+      min_value{std::move(min)},
+      max_value{std::move(max)} {}
 
-	LogicalType type;
-	std::string name;
-	Value min_value;
-	Value max_value;
+  LogicalType type;
+  std::string name;
+  Value min_value;
+  Value max_value;
 };
 
-struct TestAllTypesFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-	static std::vector<TestType> GetTestTypes(bool large_enum = false, bool large_bignum = false);
-};
+std::vector<TestType> TestTypes(bool large_enum = false,
+                                bool large_bignum = false);
 
-struct TestVectorTypesFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct PragmaUserAgent {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-} // namespace duckdb
+}  // namespace duckdb

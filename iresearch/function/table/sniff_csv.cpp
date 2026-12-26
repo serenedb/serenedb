@@ -1,3 +1,4 @@
+#include "iresearch/common/bind_helpers.hpp"
 #include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_reader_options.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
@@ -64,49 +65,28 @@ static std::unique_ptr<FunctionData> CSVSniffBind(ClientContext &context, TableF
 		result->force_match = it->second.GetValue<bool>();
 		input.named_parameters.erase(it);
 	}
+	BindTypeNames(input);
 	MultiFileOptions file_options;
 	result->options.FromNamedParameters(input.named_parameters, context, file_options);
 	result->options.Verify(file_options);
 
-	// We want to return the whole CSV Configuration
-	// 1. Delimiter
-	return_types.emplace_back(LogicalType::VARCHAR);
-	names.emplace_back("delimiter");
-	// 2. Quote
-	return_types.emplace_back(LogicalType::VARCHAR);
-	names.emplace_back("quote");
-	// 3. Escape
-	return_types.emplace_back(LogicalType::VARCHAR);
-	names.emplace_back("escape");
-	// 4. NewLine Delimiter
-	return_types.emplace_back(LogicalType::VARCHAR);
-	names.emplace_back("newlinedelimiter");
-	// 5. Comment
-	return_types.emplace_back(LogicalType::VARCHAR);
-	names.emplace_back("comment");
-	// 6. Skip Rows
-	return_types.emplace_back(LogicalType::UINTEGER);
-	names.emplace_back("skiprows");
-	// 7. Has Header
-	return_types.emplace_back(LogicalType::BOOLEAN);
-	names.emplace_back("hasheader");
-	// 8. List<Struct<Column-Name:Types>>
-	child_list_t<LogicalType> struct_children {{"name", LogicalType::VARCHAR}, {"type", LogicalType::VARCHAR}};
-	auto list_child = LogicalType::STRUCT(struct_children);
-	return_types.emplace_back(LogicalType::LIST(list_child));
-	names.emplace_back("columns");
-	// 9. Date Format
-	return_types.emplace_back(LogicalType::VARCHAR);
-	names.emplace_back("dateformat");
-	// 10. Timestamp Format
-	return_types.emplace_back(LogicalType::VARCHAR);
-	names.emplace_back("timestampformat");
-	// 11. CSV read function with all the options used
-	return_types.emplace_back(LogicalType::VARCHAR);
-	names.emplace_back("userarguments");
-	// 12. CSV read function with all the options used
-	return_types.emplace_back(LogicalType::VARCHAR);
-	names.emplace_back("prompt");
+	const auto add = [&](std::string_view name, LogicalType type) {
+		names.emplace_back(name);
+		return_types.push_back(std::move(type));
+	};
+	add("delimiter", LogicalType::VARCHAR);
+	add("quote", LogicalType::VARCHAR);
+	add("escape", LogicalType::VARCHAR);
+	add("newlinedelimiter", LogicalType::VARCHAR);
+	add("comment", LogicalType::VARCHAR);
+	add("skiprows", LogicalType::UINTEGER);
+	add("hasheader", LogicalType::BOOLEAN);
+	add("columns",
+	    LogicalType::LIST(LogicalType::STRUCT({{"name", LogicalType::VARCHAR}, {"type", LogicalType::VARCHAR}})));
+	add("dateformat", LogicalType::VARCHAR);
+	add("timestampformat", LogicalType::VARCHAR);
+	add("userarguments", LogicalType::VARCHAR);
+	add("prompt", LogicalType::VARCHAR);
 	return std::move(result);
 }
 
@@ -152,13 +132,10 @@ static void CSVSniffFunction(ClientContext &context, TableFunctionInput &data_p,
 	CSVSniffer sniffer(sniffer_options, file_options, buffer_manager);
 	auto sniffer_result = sniffer.SniffCSV(data.force_match);
 	if (sniffer.EmptyOrOnlyHeader()) {
+		const auto types = sniffer_options.TypesByName(sniffer_result.names);
 		for (idx_t i = 0; i < sniffer_result.return_types.size(); i++) {
-			if (!sniffer_options.sql_types_per_column.empty()) {
-				if (sniffer_options.sql_types_per_column.find(sniffer_result.names[i]) !=
-				    sniffer_options.sql_types_per_column.end()) {
-					continue;
-				}
-			} else if (i < sniffer_options.sql_type_list.size()) {
+			if (sniffer_options.sql_types_per_column.empty() ? i < sniffer_options.sql_type_list.size()
+			                                                 : types[i].IsValid()) {
 				continue;
 			}
 			// we default to varchar if all files are empty or only have a header after all the sniffing

@@ -24,7 +24,7 @@ SET sdb_faults = '-pause_procedure_in_after_find:parked';
 
 connection reloader
 statement ok
-CREATE SECRET regprocedure_builtins_reload (TYPE s3, KEY_ID 'key', SECRET 'secret');
+CREATE PERSISTENT SECRET regprocedure_builtins_reload (TYPE s3, KEY_ID 'key', SECRET 'secret');
 
 connection reloader
 query

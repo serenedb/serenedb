@@ -11,14 +11,12 @@ CREATE VIEW cds.v AS SELECT a FROM cds.t
 
 
 query
-SELECT count(*) AS n FROM sdb_catalog_sets()
-WHERE entry_type = 'Dependency'
-  AND entry_oid = (SELECT oid FROM pg_class WHERE relname = 't'
-                   AND relnamespace = (SELECT oid FROM pg_namespace
-                                       WHERE nspname = 'cds'))
+SELECT object_name, referenced_object_name, referenced_part_name
+FROM sdb_dependencies()
+WHERE referenced_schema_name = 'cds'
 ----
-n
-1
+object_name	referenced_object_name	referenced_part_name
+v	t	a
 
 
 query
@@ -48,11 +46,8 @@ DROP TABLE cds.t CASCADE
 
 
 query
-SELECT count(*) AS n FROM sdb_catalog_sets()
-WHERE entry_type = 'Dependency'
-  AND entry_oid IN (SELECT oid FROM pg_class
-                    WHERE relnamespace = (SELECT oid FROM pg_namespace
-                                          WHERE nspname = 'cds'))
+SELECT count(*) AS n FROM sdb_dependencies()
+WHERE referenced_schema_name = 'cds'
 ----
 n
 0
@@ -83,11 +78,8 @@ ROLLBACK
 
 
 query
-SELECT count(*) AS n FROM sdb_catalog_sets()
-WHERE entry_type = 'Dependency'
-  AND entry_oid IN (SELECT oid FROM pg_class
-                    WHERE relnamespace = (SELECT oid FROM pg_namespace
-                                          WHERE nspname = 'cds'))
+SELECT count(*) AS n FROM sdb_dependencies()
+WHERE referenced_schema_name = 'cds'
 ----
 n
 0
@@ -162,9 +154,8 @@ CREATE TABLE cds_pinned(a INTEGER)
 
 
 query
-SELECT count(*) AS n FROM sdb_catalog_sets()
-WHERE entry_type = 'Dependency'
-  AND name = (SELECT oid::VARCHAR FROM pg_class WHERE relname = 'cds_pinned')
+SELECT count(*) AS n FROM pg_shdepend
+WHERE objid = (SELECT oid FROM pg_class WHERE relname = 'cds_pinned')
 ----
 n
 0

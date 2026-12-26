@@ -24,12 +24,12 @@
 
 #include <cstdint>
 #include <iresearch/common/json_document.hpp>
-#include <iresearch/main/database.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <string_view>
 
 namespace sdb::connector {
 
-void RegisterPgJsonFunctions(duckdb::DatabaseInstance& db);
+void RegisterPgJsonFunctions(duckdb::BuiltinFunctions& loader);
 
 class PgJsonPath {
  public:

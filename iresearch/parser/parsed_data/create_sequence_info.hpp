@@ -1,74 +1,55 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/parser/parsed_data/create_sequence_info.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/parser/parsed_data/create_info.hpp"
+#include <cstdint>
 #include <optional>
-#include "iresearch/common/optional_idx.hpp"
+#include <string>
 
-#include "iresearch/common/identifier.hpp"
+#include "iresearch/common/types.hpp"
+#include "iresearch/parser/parsed_data/create_info.hpp"
+#include "iresearch/parser/qualified_name.hpp"
+
 namespace duckdb {
 
-enum class SequenceInfo : uint8_t {
-	// Sequence start
-	SEQ_START,
-	// Sequence increment
-	SEQ_INC,
-	// Sequence minimum value
-	SEQ_MIN,
-	// Sequence maximum value
-	SEQ_MAX,
-	// Sequence cycle option
-	SEQ_CYCLE,
-	// Sequence owner table
-	SEQ_OWN,
-	SEQ_CACHE
+struct SequenceOptions {
+  std::string ToString() const;
+
+  std::optional<LogicalType> type;
+  std::optional<int64_t> start;
+  std::optional<int64_t> increment;
+  std::optional<int64_t> min;
+  std::optional<int64_t> max;
+  std::optional<int64_t> cache;
+  std::optional<bool> cycle;
+  std::optional<QualifiedColumnName> owned_by;
+  bool no_min = false;
+  bool no_max = false;
 };
 
-struct CreateSequenceInfo : public CreateInfo {
-	CreateSequenceInfo();
+struct CreateSequenceInfo final
+  : CreateInfoOf<CreateSequenceInfo, sdb::catalog::Kind::Sequence> {
+  std::string ToString() const final;
 
-	//! Sequence name to create
-	const Identifier &GetSequenceName() const {
-		return qualified_name.Name();
-	}
-	void SetSequenceName(Identifier name) {
-		qualified_name = qualified_name.WithName(std::move(name));
-	}
-	//! Usage count of the sequence
-	uint64_t usage_count;
-	//! The increment value
-	int64_t increment;
-	//! The minimum value of the sequence
-	int64_t min_value;
-	//! The maximum value of the sequence
-	int64_t max_value;
-	//! The start value of the sequence
-	int64_t start_value;
-	//! Whether or not the sequence cycles
-	bool cycle;
-	bool serial = false;
-	uint64_t cache;
-	//! The most recently returned value
-	std::optional<int64_t> last_value;
-	std::optional<int64_t> recorded_start;
-	std::vector<Identifier> owned_by;
-	optional_idx owner_column;
-
-public:
-	std::unique_ptr<CreateInfo> Copy() const override;
-
-public:
-	DUCKDB_API void Serialize(Serializer &serializer) const override;
-	DUCKDB_API static std::unique_ptr<CreateInfo> Deserialize(Deserializer &deserializer);
-
-	std::string ToString() const override;
+  SequenceOptions options;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

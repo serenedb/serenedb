@@ -28,7 +28,7 @@ hello
 
 # now export the db
 statement ok
-EXPORT DATABASE '${__TEST_DIR__}/export_test' (FORMAT CSV)
+EXPORT DATABASE '${__TEST_DIR__}/export_test' (FORMAT PARQUET)
 
 statement ok
 ROLLBACK

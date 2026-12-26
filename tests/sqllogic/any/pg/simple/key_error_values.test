@@ -1,0 +1,146 @@
+statement ok
+CREATE TABLE kev_parent (k interval PRIMARY KEY);
+
+
+statement ok
+INSERT INTO kev_parent VALUES ('1 day'), ('48 hours');
+
+
+statement error
+INSERT INTO kev_parent VALUES ('24 hours');
+----
+db error: ERROR: duplicate key value violates unique constraint "kev_parent_pkey"
+DETAIL: Key (k)=(24:00:00) already exists.
+
+
+statement error
+INSERT INTO kev_parent VALUES ('1 mon'), ('30 days');
+----
+db error: ERROR: duplicate key value violates unique constraint "kev_parent_pkey"
+DETAIL: Key (k)=(30 days) already exists.
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+INSERT INTO kev_parent VALUES ('1 mon');
+
+
+statement error
+INSERT INTO kev_parent VALUES ('720 hours');
+----
+db error: ERROR: duplicate key value violates unique constraint "kev_parent_pkey"
+DETAIL: Key (k)=(720:00:00) already exists.
+
+
+statement ok
+ROLLBACK;
+
+
+statement error
+UPDATE kev_parent SET k = '1440 minutes' WHERE k = '2 days';
+----
+db error: ERROR: duplicate key value violates unique constraint "kev_parent_pkey"
+DETAIL: Key (k)=(24:00:00) already exists.
+
+
+statement ok
+CREATE TABLE kev_child (id int PRIMARY KEY, k interval REFERENCES kev_parent (k));
+
+
+statement error
+INSERT INTO kev_child VALUES (1, '25 hours');
+----
+db error: ERROR: insert or update on table "kev_child" violates foreign key constraint "kev_child_k_fkey"
+DETAIL: Key (k)=(25:00:00) is not present in table "kev_parent".
+
+
+statement ok
+INSERT INTO kev_child VALUES (1, '2 days');
+
+
+statement error
+DELETE FROM kev_parent;
+----
+db error: ERROR: update or delete on table "kev_parent" violates foreign key constraint "kev_child_k_fkey" on table "kev_child"
+DETAIL: Key (k)=(48:00:00) is still referenced from table "kev_child".
+
+
+statement error
+UPDATE kev_parent SET k = '3 days' WHERE k = '2 days';
+----
+db error: ERROR: update or delete on table "kev_parent" violates foreign key constraint "kev_child_k_fkey" on table "kev_child"
+DETAIL: Key (k)=(48:00:00) is still referenced from table "kev_child".
+
+
+statement ok
+CREATE TABLE kev_late (k interval);
+
+
+statement ok
+INSERT INTO kev_late VALUES ('49 hours');
+
+
+statement error
+ALTER TABLE kev_late ADD FOREIGN KEY (k) REFERENCES kev_parent;
+----
+db error: ERROR: insert or update on table "kev_late" violates foreign key constraint "kev_late_k_fkey"
+DETAIL: Key (k)=(49:00:00) is not present in table "kev_parent".
+
+
+statement ok
+INSERT INTO kev_late VALUES ('49 hours');
+
+
+statement error
+CREATE UNIQUE INDEX kev_late_k ON kev_late (k);
+----
+db error: ERROR: could not create unique index "kev_late_k"
+DETAIL: Key (k)=(49:00:00) is duplicated.
+
+
+statement ok
+CREATE TABLE kev_float (a float8, b text, UNIQUE (a, b));
+
+
+statement ok
+INSERT INTO kev_float VALUES (0, 'x'), (1, NULL), (1, NULL);
+
+
+statement error
+INSERT INTO kev_float VALUES ('-0', 'x');
+----
+db error: ERROR: duplicate key value violates unique constraint "kev_float_a_b_key"
+DETAIL: Key (a, b)=(-0, x) already exists.
+
+
+statement ok
+CREATE UNIQUE INDEX kev_float_i ON kev_float (upper(b), a);
+
+
+statement error
+INSERT INTO kev_float VALUES (0, 'X');
+----
+db error: ERROR: duplicate key value violates unique constraint "kev_float_i"
+DETAIL: Key (upper(b), a)=(X, 0) already exists.
+
+
+statement ok
+CREATE TABLE kev_exact (k numeric(12, 4) PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE kev_rounded (k numeric(10, 2) REFERENCES kev_exact);
+
+
+statement error
+INSERT INTO kev_rounded VALUES (1.5);
+----
+db error: ERROR: insert or update on table "kev_rounded" violates foreign key constraint "kev_rounded_k_fkey"
+DETAIL: Key (k)=(1.50) is not present in table "kev_exact".
+
+
+statement ok
+DROP TABLE kev_rounded, kev_exact, kev_float, kev_late, kev_child, kev_parent;

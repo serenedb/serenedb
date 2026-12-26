@@ -167,9 +167,23 @@ void DeriveRows(const ColumnSegment& segment, ColumnScanState& state,
 }
 
 template<typename Leaf, ColumnOutput O>
+bool ReadsWholeStrings(const ColumnSegment& segment, ColumnScanState& state) {
+  if constexpr (kMeasuresCodes<Leaf> && O == ColumnOutput::Substring) {
+    const auto& scan = state.scan_state->Cast<PlainScan<Leaf>>();
+    return !HeadsSave(scan.entries.header, segment.column);
+  }
+  return false;
+}
+
+template<typename Leaf, ColumnOutput O>
 void ScanOutput(const ColumnSegment& segment, ColumnScanState& state,
                 idx_t count, duckdb::Vector& result, idx_t at,
-                duckdb::ScanVectorType) {
+                duckdb::ScanVectorType type) {
+  if (ReadsWholeStrings<Leaf, O>(segment, state)) {
+    kCommonOutput<PlainScan<Leaf>, O>.scan(segment, state, count, result, at,
+                                           type);
+    return;
+  }
   const auto start = static_cast<uint32_t>(state.GetPositionInSegment());
   DeriveRows<Leaf, O>(segment, state, count, EntryRun{start}, result, at);
 }
@@ -178,7 +192,12 @@ template<typename Leaf, ColumnOutput O>
 void SelectOutput(const ColumnSegment& segment, ColumnScanState& state,
                   idx_t span, duckdb::Vector& result, idx_t at,
                   const duckdb::SelectionVector& rows, idx_t count,
-                  duckdb::ScanVectorType) {
+                  duckdb::ScanVectorType type) {
+  if (ReadsWholeStrings<Leaf, O>(segment, state)) {
+    kCommonOutput<PlainScan<Leaf>, O>.select(segment, state, span, result, at,
+                                             rows, count, type);
+    return;
+  }
   const auto start = static_cast<uint32_t>(state.GetPositionInSegment());
   const auto end = start + static_cast<uint32_t>(span);
   DeriveRows<Leaf, O>(segment, state, count,

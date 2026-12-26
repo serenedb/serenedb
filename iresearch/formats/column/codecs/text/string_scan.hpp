@@ -453,6 +453,15 @@ bool HoldsString(const duckdb::Value& value) noexcept;
 const duckdb::Value* StringConstant(
   const duckdb::BoundConstantExpression& constant) noexcept;
 
+inline uint64_t HeadCost(const Header& h, const ScanColumn& column) noexcept {
+  const auto head = std::min(h.raw_bytes / h.entry_count, column.TextBytes());
+  return head + (head + 3) / 4;
+}
+
+inline bool HeadsSave(const Header& h, const ScanColumn& column) noexcept {
+  return HeadCost(h, column) * h.entry_count <= h.raw_bytes;
+}
+
 inline uint64_t DictionaryBytes(const Header& h) noexcept {
   return h.raw_bytes + uint64_t{h.entry_count} * (sizeof(duckdb::string_t) + 1);
 }

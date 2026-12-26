@@ -1144,7 +1144,7 @@ struct Outputs {
     const uint64_t whole = h.raw_bytes + entries * kFrameRowCost;
     const uint64_t singles = rows * (h.raw_bytes / entries + kSingleRowCost);
     if constexpr (kSlices) {
-      return entries * (Head() + 2 * kFrameRowCost) <=
+      return entries * (HeadCost(h, column) + 2 * kFrameRowCost) <=
              (strings.ReadsSingles(asked)
                 ? singles
                 : std::min<uint64_t>(rows, h.frame_count) * whole /
@@ -1154,15 +1154,8 @@ struct Outputs {
     }
   }
 
-  uint64_t Head() const noexcept {
-    const auto& h = strings.entries.header;
-    const auto head = std::min(h.raw_bytes / h.entry_count, column.TextBytes());
-    return head + head / 8;
-  }
-
   bool HeadsSave() const noexcept {
-    const auto& h = strings.entries.header;
-    return !kSlices || Head() * h.entry_count <= h.raw_bytes;
+    return !kSlices || text::HeadsSave(strings.entries.header, column);
   }
 
   bool FiltersAtOnce() const noexcept { return kFromSizes<Leaf, O> || Ready(); }

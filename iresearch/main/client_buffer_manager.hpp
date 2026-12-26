@@ -46,22 +46,20 @@ class ClientBufferManager final : public BufferManager {
                         bool can_destroy) final {
     return Allocate(_context, tag, blocks, can_destroy);
   }
-  BufferHandle Allocate(QueryContext context, MemoryTag tag, idx_t block_size,
+  BufferHandle Allocate(QueryContext, MemoryTag tag, idx_t block_size,
                         bool can_destroy) final {
-    return Counted(
-      _shared.Allocate(OrOwn(context), tag, block_size, can_destroy));
+    return Counted(_shared.Allocate(_context, tag, block_size, can_destroy));
   }
-  BufferHandle Allocate(QueryContext context, MemoryTag tag,
-                        BlockManager* blocks, bool can_destroy) final {
-    return Counted(_shared.Allocate(OrOwn(context), tag, blocks, can_destroy));
+  BufferHandle Allocate(QueryContext, MemoryTag tag, BlockManager* blocks,
+                        bool can_destroy) final {
+    return Counted(_shared.Allocate(_context, tag, blocks, can_destroy));
   }
   std::shared_ptr<BlockHandle> RegisterSmallMemory(idx_t size) final {
     return RegisterSmallMemory(_context, MemoryTag::BASE_TABLE, size);
   }
-  std::shared_ptr<BlockHandle> RegisterSmallMemory(QueryContext context,
-                                                   MemoryTag tag,
+  std::shared_ptr<BlockHandle> RegisterSmallMemory(QueryContext, MemoryTag tag,
                                                    idx_t size) final {
-    auto block = _shared.RegisterSmallMemory(OrOwn(context), tag, size);
+    auto block = _shared.RegisterSmallMemory(_context, tag, size);
     Count(size);
     return block;
   }
@@ -117,8 +115,12 @@ class ClientBufferManager final : public BufferManager {
   void SetSwapLimit(optional_idx limit) final { _shared.SetSwapLimit(limit); }
 
   Allocator& GetBufferAllocator() final { return _context.memory->allocator; }
+  BufferPool& GetBufferPool() const final { return _shared.GetBufferPool(); }
   BlockManager& GetTemporaryBlockManager() final {
     return _shared.GetTemporaryBlockManager();
+  }
+  TemporaryMemoryManager& GetTemporaryMemoryManager() final {
+    return _shared.GetTemporaryMemoryManager();
   }
   std::unique_ptr<FileBuffer> ConstructManagedBuffer(
     idx_t size, idx_t block_header_size, std::unique_ptr<FileBuffer>&& source,
@@ -160,9 +162,6 @@ class ClientBufferManager final : public BufferManager {
   }
 
  private:
-  QueryContext OrOwn(QueryContext context) const {
-    return context.Valid() ? context : QueryContext{_context};
-  }
   void Count(idx_t bytes) const {
     if (bytes != 0) {
       _context.profiler->TrackTotalMemoryAllocated(bytes);

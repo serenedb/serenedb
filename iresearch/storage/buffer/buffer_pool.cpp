@@ -78,14 +78,6 @@ idx_t QueueIndex(const BlockMemory& memory) {
   return priority < group.count ? group.End() - priority - 1 : group.first;
 }
 
-struct VictimSearch {
-  const SharedBudget* owner;
-  idx_t budget = DConstants::INVALID_INDEX;
-  std::atomic<idx_t> stripe{TaskScheduler::GetEstimatedCPUId()};
-  bool found = false;
-  bool busy = false;
-};
-
 }  // namespace
 
 //! A clock over the loaded blocks of one type and priority. Pins and unpins
@@ -145,17 +137,15 @@ struct EvictionQueue {
   //! second evicts them, and the third takes unpinned blocks marked again
   //! since, so pins that keep marking blocks cannot leave the eviction without
   //! a victim while unpinned blocks are loaded.
-  std::shared_ptr<BlockMemory> NextVictim(VictimSearch& search) {
-    const auto* owner = search.owner;
-    auto& budget = search.budget;
-    auto& next = owner ? search.stripe : next_stripe;
+  std::shared_ptr<BlockMemory> NextVictim(idx_t& budget,
+                                          const SharedBudget* owner,
+                                          std::atomic<idx_t>& owner_stripe) {
+    auto& next = owner ? owner_stripe : next_stripe;
     const idx_t round = GetApproximateSize() + STRIPES;
     if (budget == DConstants::INVALID_INDEX) {
       budget = 3 * round;
     }
-    for (idx_t visited = 0;
-         budget > 0 && (!owner || search.found || visited < STRIPES);
-         visited++) {
+    while (budget > 0) {
       auto& stripe = stripes[next.load(std::memory_order_relaxed) % STRIPES];
       {
         absl::MutexLock guard(stripe.lock);
@@ -169,15 +159,9 @@ struct EvictionQueue {
             continue;
           }
           budget--;
-          if (owner && account != owner) {
-            continue;
-          }
-          if (!memory->IsUnpinnedAndLoaded()) {
-            search.busy |= !memory->GetReaders();
-            continue;
-          }
-          search.found = true;
-          if (budget >= round && memory->TakeReferenced()) {
+          if ((owner ? account != owner || memory->GetReaders()
+                     : !memory->IsUnpinnedAndLoaded()) ||
+              (budget >= round && memory->TakeReferenced())) {
             continue;
           }
           // A block being destroyed waits for the lock to leave the queue, and
@@ -392,6 +376,8 @@ idx_t BufferPool::GetUsedMemory(bool flush) const {
 
 idx_t BufferPool::GetMaxMemory() const { return root.Limit(); }
 
+idx_t BufferPool::GetOperatorMemoryLimit() const { return GetMaxMemory(); }
+
 std::expected<BufferPoolReservation, SharedBudget::Failure>
 BufferPool::EvictBlocks(QueryContext context, SharedBudget& budget,
                         MemoryTag tag, idx_t extra_memory,
@@ -486,10 +472,10 @@ idx_t BufferPool::EvictQueues(EvictionRequest& request, idx_t bytes) {
 idx_t BufferPool::EvictQueue(EvictionRequest& request, EvictionQueue& queue,
                              idx_t bytes, idx_t keep) {
   idx_t freed = 0;
-  VictimSearch search{request.owner};
+  idx_t budget = DConstants::INVALID_INDEX;
+  std::atomic<idx_t> owner_stripe{TaskScheduler::GetEstimatedCPUId()};
   while (freed < bytes && (keep == 0 || queue.GetBytes() > keep)) {
-    auto victim = queue.NextVictim(search);
-    request.busy |= search.busy;
+    auto victim = queue.NextVictim(budget, request.owner, owner_stripe);
     if (!victim) {
       break;
     }

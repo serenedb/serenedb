@@ -40,9 +40,10 @@ TEST_F(MemoryReservationTest, UpdatesAfterEightyStatesAreForcedToSpill) {
   auto& context = *connection.context;
   auto& pool = duckdb::BufferPool::Get();
   pool.SetLimit(kLimit, "temporary memory manager test");
+  auto& manager = duckdb::TemporaryMemoryManager::Get(context);
   std::array<std::unique_ptr<duckdb::TemporaryMemoryState>, 80> states;
   for (auto& state : states) {
-    state = duckdb::TemporaryMemoryManager::Register(context);
+    state = manager.Register(context);
     state->SetMinimumReservation(kMinimum);
     state->SetRemainingSize(kLimit);
   }

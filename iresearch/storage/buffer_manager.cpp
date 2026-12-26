@@ -13,7 +13,6 @@
 
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/async_result.hpp"
-#include "iresearch/storage/buffer/buffer_pool.hpp"
 
 namespace duckdb {
 
@@ -29,8 +28,6 @@ const BufferManager& BufferManager::GetBufferManager(
 idx_t BufferManager::GetAllocSize(const idx_t alloc_size) {
   return AlignValue<idx_t, Storage::SECTOR_SIZE>(alloc_size);
 }
-
-BufferPool& BufferManager::GetBufferPool() const { return BufferPool::Get(); }
 
 std::shared_ptr<BlockHandle> BufferManager::RegisterSmallMemory(
   const idx_t size) {

@@ -38,7 +38,8 @@ ManagedAsyncMemoryGovernor::ManagedAsyncMemoryGovernor(
   // A reservation is only useful when drain tasks run asynchronously;
   // synchronous draining bounds itself.
   if (async_threads > 0 && max_pending_bytes > 0) {
-    memory_state = TemporaryMemoryManager::Register(client_context);
+    memory_state =
+      TemporaryMemoryManager::Get(client_context).Register(client_context);
     memory_state->SetMinimumReservation(min_pending_bytes);
     memory_state->SetZero();
   }

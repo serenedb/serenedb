@@ -119,6 +119,8 @@ class BufferPool {
 
   idx_t GetMaxMemory() const;
 
+  idx_t GetOperatorMemoryLimit() const;
+
   TemporaryMemoryManager& GetTemporaryMemoryManager() {
     return temporary_memory_manager;
   }

@@ -27,6 +27,7 @@ namespace duckdb {
 class BlockCopyStore;
 class BlockManager;
 class BufferPool;
+class TemporaryMemoryManager;
 class TemporaryDirectoryHandle;
 struct EvictionQueue;
 
@@ -60,6 +61,7 @@ class StandardBufferManager : public BufferManager {
   idx_t GetBlockAllocSize() const final;
   //! Returns the block size for buffer-managed blocks.
   idx_t GetBlockSize() const final;
+  idx_t GetOperatorMemoryLimit() const final;
 
   //! Allocate an in-memory buffer with a single pin.
   //! The allocated memory is released when the buffer handle is destroyed.
@@ -129,14 +131,26 @@ class StandardBufferManager : public BufferManager {
                                            std::unique_ptr<FileBuffer>* buffer,
                                            const char* error_message);
 
-  std::shared_ptr<BlockHandle> CreateBlock(std::unique_ptr<FileBuffer> buffer,
-                                           DestroyBufferUpon destroy,
-                                           BufferPoolReservation&& reservation);
-  BufferHandle Allocate(QueryContext context, MemoryTag tag, idx_t block_size,
-                        idx_t block_header_size, bool can_destroy);
+  //! Register an in-memory buffer of arbitrary size, as long as it is >=
+  //! BLOCK_SIZE. can_destroy signifies whether or not the buffer can be
+  //! destroyed instead of evicted, if true, it will be destroyed, if false, it
+  //! will be written to a temporary file so it can be reloaded If we want to
+  //! change this, e.g., to immediately destroy the buffer upon unpinning, we
+  //! can call BlockHandle::SetDestroyBufferUpon The resulting buffer will
+  //! already be allocated, but needs to be pinned in order to be used.
+  std::shared_ptr<BlockHandle> RegisterMemory(
+    MemoryTag tag, idx_t block_size, idx_t block_header_size, bool can_destroy,
+    QueryContext context = QueryContext());
+
+  //! Pins [block], a block RegisterMemory created, before the buffer pool may
+  //! evict it
+  BufferHandle PinNew(std::shared_ptr<BlockHandle>& block);
 
   //! Get allocated size for a block
   idx_t GetBlockAllocSize(idx_t block_size) const;
+
+  BufferPool& GetBufferPool() const final;
+  TemporaryMemoryManager& GetTemporaryMemoryManager() final;
 
   //! Write a temporary buffer to disk
   void WriteTemporaryBuffer(QueryContext context, MemoryTag tag,

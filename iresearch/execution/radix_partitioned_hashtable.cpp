@@ -390,7 +390,8 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
 RadixHTGlobalSinkState::RadixHTGlobalSinkState(
   ClientContext& context_p, const RadixPartitionedHashTable& radix_ht_p)
   : context(context_p),
-    temporary_memory_state(TemporaryMemoryManager::Register(context)),
+    temporary_memory_state(
+      TemporaryMemoryManager::Get(context).Register(context)),
     active_threads(0),
     number_of_threads(TaskScheduler::QueryThreads(context)),
     memory_limit(

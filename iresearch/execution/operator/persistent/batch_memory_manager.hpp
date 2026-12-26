@@ -31,7 +31,7 @@ class BatchMemoryManager : public StateWithBlockableTasks {
       min_batch_index(0),
       available_memory(0),
       can_increase_memory(true) {
-    memory_state = TemporaryMemoryManager::Register(context);
+    memory_state = TemporaryMemoryManager::Get(context).Register(context);
     SetMemorySize(initial_memory_request);
   }
 

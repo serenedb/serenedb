@@ -57,12 +57,13 @@ TEST_F(TemporaryMemoryManagerTest, PreservesMinimumReservations) {
       GTEST_SKIP() << "built without fault injection";
     }
 
-    auto state = duckdb::TemporaryMemoryManager::Register(context);
+    auto& manager = duckdb::TemporaryMemoryManager::Get(context);
+    auto state = manager.Register(context);
     state->SetMinimumReservation(96 * kMiB);
     state->SetRemainingSizeAndUpdateReservation(context, 128 * kMiB);
     EXPECT_EQ(state->GetReservation(), 96 * kMiB);
 
-    auto other = duckdb::TemporaryMemoryManager::Register(context);
+    auto other = manager.Register(context);
     other->SetMinimumReservation(8 * kMiB);
     other->SetRemainingSizeAndUpdateReservation(context, 128 * kMiB);
     EXPECT_EQ(other->GetReservation(), 8 * kMiB);
@@ -82,15 +83,16 @@ TEST_F(TemporaryMemoryManagerTest, ASessionLimitCapsOnlyTheStatesOfItsSession) {
   duckdb::Connection other;
   limited.Query("SET memory_limit='64MiB'")->ThrowIfError();
 
-  auto first = duckdb::TemporaryMemoryManager::Register(*limited.context);
+  auto& manager = duckdb::TemporaryMemoryManager::Get(*limited.context);
+  auto first = manager.Register(*limited.context);
   EXPECT_LE(first->GetMinimumReservation(), 4 * kMiB);
   first->SetRemainingSizeAndUpdateReservation(*limited.context, 48 * kMiB);
   EXPECT_EQ(first->GetReservation(), 48 * kMiB);
-  auto second = duckdb::TemporaryMemoryManager::Register(*limited.context);
+  auto second = manager.Register(*limited.context);
   second->SetRemainingSizeAndUpdateReservation(*limited.context, 48 * kMiB);
   EXPECT_LT(second->GetReservation(), 16 * kMiB);
 
-  auto free = duckdb::TemporaryMemoryManager::Register(*other.context);
+  auto free = manager.Register(*other.context);
   free->SetRemainingSizeAndUpdateReservation(*other.context, 256 * kMiB);
   EXPECT_EQ(free->GetReservation(), 256 * kMiB);
 
@@ -105,7 +107,7 @@ TEST_F(TemporaryMemoryManagerTest, OperatorLimitAppliesWhenBothBudgetsAreFull) {
   connection.Query("SET operator_memory_limit='8MiB'")->ThrowIfError();
 
   auto& context = *connection.context;
-  auto state = duckdb::TemporaryMemoryManager::Register(context);
+  auto state = duckdb::TemporaryMemoryManager::Get(context).Register(context);
   state->SetRemainingSizeAndUpdateReservation(context, 128 * kMiB);
   EXPECT_EQ(state->GetReservation(), 8 * kMiB);
 }
@@ -115,7 +117,7 @@ TEST_F(TemporaryMemoryManagerTest, DoesNotLimitStatesWithoutTemporaryStorage) {
   auto& context = *connection.context;
   context.buffer_manager = std::make_unique<duckdb::StandardBufferManager>("");
 
-  auto state = duckdb::TemporaryMemoryManager::Register(context);
+  auto state = duckdb::TemporaryMemoryManager::Get(context).Register(context);
   state->SetRemainingSizeAndUpdateReservation(context, 128 * kMiB);
   EXPECT_EQ(state->GetReservation(), 128 * kMiB);
 }

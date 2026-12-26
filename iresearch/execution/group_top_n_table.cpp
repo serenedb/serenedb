@@ -334,7 +334,8 @@ class GroupTopNGlobalSinkState : public GlobalSinkState {
   GroupTopNGlobalSinkState(ClientContext& context_p,
                            const GroupTopNTable& top_n)
     : context(context_p),
-      temporary_memory_state(TemporaryMemoryManager::Register(context)),
+      temporary_memory_state(
+        TemporaryMemoryManager::Get(context).Register(context)),
       bound(
         GroupLimitBound::TryCreate(top_n.group_types, top_n.op.group_limit)),
       row_width(top_n.GetLayout().GetRowWidth()) {

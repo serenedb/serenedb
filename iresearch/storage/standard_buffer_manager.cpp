@@ -50,6 +50,13 @@ static FileBufferType FileBufferTypeOf(MemoryTag tag) {
                                                : FileBufferType::MANAGED_BUFFER;
 }
 
+static SharedBudget& BudgetFor(QueryContext context, FileBufferType type) {
+  auto client = context.GetClientContext();
+  return client && type != FileBufferType::EXTERNAL_FILE
+           ? client->memory->budget
+           : BufferPool::Get().Root();
+}
+
 #ifdef DUCKDB_DEBUG_DESTROY_BLOCKS
 static void WriteGarbageIntoBuffer(BlockLock& lock, BlockMemory& memory) {
   auto& buffer = memory.GetBuffer(lock);
@@ -115,6 +122,12 @@ StandardBufferManager::StandardBufferManager(std::string tmp)
 
 StandardBufferManager::~StandardBufferManager() = default;
 
+BufferPool& StandardBufferManager::GetBufferPool() const { return buffer_pool; }
+
+TemporaryMemoryManager& StandardBufferManager::GetTemporaryMemoryManager() {
+  return buffer_pool.GetTemporaryMemoryManager();
+}
+
 idx_t StandardBufferManager::GetUsedMemory() const {
   return buffer_pool.GetUsedMemory();
 }
@@ -142,6 +155,10 @@ idx_t StandardBufferManager::GetBlockSize() const {
   return temp_block_manager->GetBlockSize();
 }
 
+idx_t StandardBufferManager::GetOperatorMemoryLimit() const {
+  return GetBufferPool().GetOperatorMemoryLimit();
+}
+
 BufferPoolReservation StandardBufferManager::EvictBlocksOrThrow(
   QueryContext context, SharedBudget& budget, MemoryTag tag, idx_t memory_delta,
   std::unique_ptr<FileBuffer>* buffer, const char* error_message) {
@@ -156,13 +173,6 @@ BufferPoolReservation StandardBufferManager::EvictBlocksOrThrow(
   return std::move(*reservation);
 }
 
-static SharedBudget& BudgetFor(QueryContext context, FileBufferType type) {
-  auto client = context.GetClientContext();
-  return client && type != FileBufferType::EXTERNAL_FILE
-           ? client->memory->budget
-           : BufferPool::Get().Root();
-}
-
 std::shared_ptr<BlockHandle> StandardBufferManager::RegisterSmallMemory(
   QueryContext context, MemoryTag tag, const idx_t size) {
   D_ASSERT(size < GetBlockSize());
@@ -173,21 +183,40 @@ std::shared_ptr<BlockHandle> StandardBufferManager::RegisterSmallMemory(
   auto buffer = ConstructManagedBuffer(size, DEFAULT_BLOCK_HEADER_STORAGE_SIZE,
                                        nullptr, FileBufferType::TINY_BUFFER);
 
-  return CreateBlock(std::move(buffer), DestroyBufferUpon::BLOCK,
-                     std::move(reservation));
+  // Create a new block pointer for this block.
+  auto result = std::make_shared<BlockHandle>(
+    *temp_block_manager, ++temporary_id, std::move(buffer),
+    DestroyBufferUpon::BLOCK, std::move(reservation));
+  result->GetMemory().SetOwner(result);
+#ifdef DUCKDB_DEBUG_DESTROY_BLOCKS
+  // Initialize the memory with garbage data
+  WriteGarbageIntoBuffer(*result);
+#endif
+  return result;
 }
 
-std::shared_ptr<BlockHandle> StandardBufferManager::CreateBlock(
-  std::unique_ptr<FileBuffer> buffer, DestroyBufferUpon destroy,
-  BufferPoolReservation&& reservation) {
-  auto block = std::make_shared<BlockHandle>(*temp_block_manager,
-                                             ++temporary_id, std::move(buffer),
-                                             destroy, std::move(reservation));
-  block->GetMemory().SetOwner(block);
-#ifdef DUCKDB_DEBUG_DESTROY_BLOCKS
-  WriteGarbageIntoBuffer(*block);
-#endif
-  return block;
+std::shared_ptr<BlockHandle> StandardBufferManager::RegisterMemory(
+  MemoryTag tag, idx_t block_size, idx_t block_header_size, bool can_destroy,
+  QueryContext context) {
+  auto alloc_size = GetAllocSize(block_size + block_header_size);
+
+  // Evict blocks until there is enough memory to store the buffer.
+  std::unique_ptr<FileBuffer> reusable_buffer;
+  auto res = EvictBlocksOrThrow(
+    context, BudgetFor(context, FileBufferTypeOf(tag)), tag, alloc_size,
+    &reusable_buffer, "could not allocate block of size %s%s");
+
+  // Create a new buffer and a block to hold the buffer.
+  auto buffer =
+    ConstructManagedBuffer(block_size, block_header_size,
+                           std::move(reusable_buffer), FileBufferTypeOf(tag));
+  const auto destroy_buffer_upon =
+    can_destroy ? DestroyBufferUpon::EVICTION : DestroyBufferUpon::BLOCK;
+  auto result = std::make_shared<BlockHandle>(
+    *temp_block_manager, ++temporary_id, std::move(buffer), destroy_buffer_upon,
+    std::move(res));
+  result->GetMemory().SetOwner(result);
+  return result;
 }
 
 std::shared_ptr<BlockHandle> StandardBufferManager::RegisterUnloadedMemory(
@@ -248,6 +277,18 @@ optional_ptr<BlockCopyStore> StandardBufferManager::FindCopies() {
   return &temporary_directory.handle->GetCopies();
 }
 
+BufferHandle StandardBufferManager::PinNew(
+  std::shared_ptr<BlockHandle>& block) {
+#ifdef DUCKDB_DEBUG_DESTROY_BLOCKS
+  // Initialize the memory with garbage data
+  WriteGarbageIntoBuffer(*block);
+#endif
+  auto& memory = block->GetMemory();
+  memory.IncrementReaders();
+  buffer_pool.AddBlock(memory);
+  return BufferHandle(block, memory.GetLoadedBuffer());
+}
+
 BufferHandle StandardBufferManager::Allocate(MemoryTag tag,
                                              BlockManager* block_manager,
                                              bool can_destroy) {
@@ -262,37 +303,19 @@ BufferHandle StandardBufferManager::Allocate(MemoryTag tag, idx_t block_size,
 BufferHandle StandardBufferManager::Allocate(QueryContext context,
                                              MemoryTag tag, idx_t block_size,
                                              bool can_destroy) {
-  return Allocate(context, tag, block_size, Storage::DEFAULT_BLOCK_HEADER_SIZE,
-                  can_destroy);
+  auto block = RegisterMemory(
+    tag, block_size, Storage::DEFAULT_BLOCK_HEADER_SIZE, can_destroy, context);
+  return PinNew(block);
 }
 
 BufferHandle StandardBufferManager::Allocate(QueryContext context,
                                              MemoryTag tag,
                                              BlockManager* block_manager,
                                              bool can_destroy) {
-  return Allocate(context, tag, block_manager->GetBlockSize(),
-                  block_manager->GetBlockHeaderSize(), can_destroy);
-}
-
-BufferHandle StandardBufferManager::Allocate(QueryContext context,
-                                             MemoryTag tag, idx_t block_size,
-                                             idx_t block_header_size,
-                                             bool can_destroy) {
-  const auto type = FileBufferTypeOf(tag);
-  const auto size = GetAllocSize(block_size + block_header_size);
-  std::unique_ptr<FileBuffer> reusable;
-  auto reservation =
-    EvictBlocksOrThrow(context, BudgetFor(context, type), tag, size, &reusable,
-                       "could not allocate block of size %s%s");
-  auto buffer = ConstructManagedBuffer(block_size, block_header_size,
-                                       std::move(reusable), type);
-  const auto destroy =
-    can_destroy ? DestroyBufferUpon::EVICTION : DestroyBufferUpon::BLOCK;
-  auto block = CreateBlock(std::move(buffer), destroy, std::move(reservation));
-  auto& memory = block->GetMemory();
-  memory.IncrementReaders();
-  buffer_pool.AddBlock(memory);
-  return BufferHandle(std::move(block), memory.GetLoadedBuffer());
+  auto block =
+    RegisterMemory(tag, block_manager->GetBlockSize(),
+                   block_manager->GetBlockHeaderSize(), can_destroy, context);
+  return PinNew(block);
 }
 
 void StandardBufferManager::BatchRead(QueryContext context, PrefetchRun& run) {

@@ -26,6 +26,7 @@ class BlockMemory;
 class Allocator;
 class AsyncTask;
 class BufferPool;
+class TemporaryMemoryManager;
 class BlockManager;
 
 struct BlockLoad {
@@ -99,7 +100,7 @@ class BufferManager {
   //! Returns the block size for buffer-managed blocks.
   virtual idx_t GetBlockSize() const = 0;
   //! Returns the maximum available memory for a given query.
-  virtual idx_t GetOperatorMemoryLimit() const { return GetMaxMemory(); }
+  virtual idx_t GetOperatorMemoryLimit() const = 0;
 
   //! Returns a newly registered block of memory that is smaller than the block
   //! size setting.
@@ -136,7 +137,10 @@ class BufferManager {
     idx_t size, idx_t block_header_size, std::unique_ptr<FileBuffer>&& source,
     FileBufferType type = FileBufferType::MANAGED_BUFFER) = 0;
   //! Get the buffer pool.
-  BufferPool& GetBufferPool() const;
+  virtual BufferPool& GetBufferPool() const = 0;
+  //! Get the manager assigning reservations for temporary memory, e.g., for
+  //! query intermediates.
+  virtual TemporaryMemoryManager& GetTemporaryMemoryManager() = 0;
 
   //! Write a temporary file buffer.
   virtual void WriteTemporaryBuffer(QueryContext context, MemoryTag tag,

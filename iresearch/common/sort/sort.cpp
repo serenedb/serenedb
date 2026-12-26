@@ -169,7 +169,8 @@ class SortGlobalSinkState : public GlobalSinkState {
  public:
   explicit SortGlobalSinkState(ClientContext& context)
     : num_threads(TaskScheduler::QueryThreads(context)),
-      temporary_memory_state(TemporaryMemoryManager::Register(context)),
+      temporary_memory_state(
+        TemporaryMemoryManager::Get(context).Register(context)),
       sorted_tuples(0),
       sunk_tuples(0),
       external(SDB_FAILURE_ARMED("force_external")),

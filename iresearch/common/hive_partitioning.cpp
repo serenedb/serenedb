@@ -17,6 +17,7 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/common/multi_file/multi_file_list.hpp"
+#include "iresearch/common/type_visitor.hpp"
 #include "iresearch/common/uhugeint.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/execution/expression_executor.hpp"
@@ -115,7 +116,8 @@ std::string HivePartitioning::EscapeValue(std::string_view input) {
   // the comparison is case-insensitive because on a case-insensitive file
   // system a value that differs only in case still lands in the directory that
   // is reserved for NULL values
-  if (!absl::EqualsIgnoreCase(result, DEFAULT_PARTITION_NAME)) {
+  if (!IsNull(result) &&
+      !absl::EqualsIgnoreCase(result, DEFAULT_PARTITION_NAME)) {
     return result;
   }
   // percent-encode the first character so the value gets its own directory
@@ -183,22 +185,31 @@ Value HivePartitioning::GetValue(ClientContext& context, std::string_view key,
   if (str_val == DEFAULT_PARTITION_NAME) {
     return Value(type);
   }
-  if (type.id() == LogicalTypeId::VARCHAR) {
+  auto unescaped = Unescape(str_val);
+  if (type == LogicalType::VARCHAR) {
     // for string values we can directly return the type
-    return Value(Unescape(str_val));
+    return Value(std::move(unescaped));
   }
-  // Handle Hive NULL markers for non-string partition types
-  if (absl::EqualsIgnoreCase(str_val, "NULL")) {
-    return Value(type);
-  }
-  if (str_val.empty()) {
-    // empty strings are NULL for non-string types
+  const bool is_null = [&] {
+    switch (type.id()) {
+      case LogicalTypeId::VARCHAR:
+        return unescaped.empty();
+      case LogicalTypeId::BLOB:
+        return IsNull(str_val);
+      default:
+        // Handle Hive NULL markers for non-string partition types
+        return unescaped.empty() || IsNull(unescaped);
+    }
+  }();
+  if (is_null) {
     return Value(type);
   }
 
   // cast to the target type
-  Value value(Unescape(str_val));
-  auto cast = value.TryCastAs(context, type);
+  Value value(std::move(unescaped));
+  auto cast = TypeVisitor::Contains(type, LogicalTypeId::BLOB)
+                ? value.DefaultTryCastAs(type)
+                : value.TryCastAs(context, type);
   if (!cast) {
     throw InvalidInputException(
       "Unable to cast '%s' (from hive partition column '%s') to: '%s'",

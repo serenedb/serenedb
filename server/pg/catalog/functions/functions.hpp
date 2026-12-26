@@ -31,6 +31,7 @@
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <optional>
 #include <span>
 #include <string>
@@ -80,8 +81,8 @@ inline duckdb::ScalarFunction SessionScalar(
 }
 
 inline const Session& SessionOf(duckdb::ExpressionState& state) {
-  return duckdb::ExecuteFunctionState::GetFunctionState(state)
-    ->Cast<SessionState>()
+  return irs::utils::downCast<SessionState>(
+           *duckdb::ExecuteFunctionState::GetFunctionState(state))
     .session;
 }
 
@@ -259,7 +260,7 @@ duckdb::OperatorResultType RowsInOut(duckdb::ExecutionContext& context,
                                      duckdb::TableFunctionInput& data,
                                      duckdb::DataChunk& input,
                                      duckdb::DataChunk& output) {
-  auto& state = data.local_state->Cast<RowsState<Row>>();
+  auto& state = irs::utils::downCast<RowsState<Row>>(*data.local_state);
   if (!state.loaded) {
     state.rows.clear();
     state.next = 0;

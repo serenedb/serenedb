@@ -15,6 +15,7 @@
 #include "iresearch/common/vector/dictionary_vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -254,7 +255,7 @@ T& ArrayVector::GetEntryInternal(T& vector) {
            vector.GetVectorType() == VectorType::CONSTANT_VECTOR);
   D_ASSERT(vector.GetBufferRef());
   D_ASSERT(vector.Buffer().GetBufferType() == VectorBufferType::ARRAY_BUFFER);
-  return vector.GetBufferRef()->template Cast<VectorArrayBuffer>().GetChild();
+  return downCast<VectorArrayBuffer>(*vector.GetBufferRef()).GetChild();
 }
 
 const Vector& ArrayVector::GetChild(const Vector& vector) {
@@ -271,7 +272,7 @@ idx_t ArrayVector::GetTotalSize(const Vector& vector) {
     auto& child = DictionaryVector::Child(vector);
     return ArrayVector::GetTotalSize(child);
   }
-  return vector.Buffer().Cast<VectorArrayBuffer>().GetChildSize();
+  return downCast<VectorArrayBuffer>(vector.Buffer()).GetChildSize();
 }
 
 }  // namespace duckdb

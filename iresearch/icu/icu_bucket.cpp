@@ -50,6 +50,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/storage/statistics/numeric_stats.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -319,7 +320,7 @@ struct ICUBucket : public ICUDateFunc {
         !expr.BindInfo()) {
       return nullptr;
     }
-    auto& info = expr.BindInfo()->Cast<BindData>();
+    auto& info = downCast<BindData>(*expr.BindInfo());
     if (!info.lut || !info.lut->IsValid()) {
       return nullptr;
     }
@@ -327,8 +328,8 @@ struct ICUBucket : public ICUDateFunc {
   }
 
   static const BindData& GetBucketBindData(ExpressionState& state) {
-    auto& info =
-      state.expr.Cast<BoundFunctionExpression>().BindInfo()->Cast<BindData>();
+    auto& info = downCast<BindData>(
+      *downCast<BoundFunctionExpression>(state.expr).BindInfo());
     if (!info.lut || !info.lut->IsValid()) {
       throw InvalidInputException(
         "Time zone bucket functions need a Gregorian calendar");
@@ -695,7 +696,7 @@ struct ICUBucket : public ICUDateFunc {
       return nullptr;
     }
     const auto& format_value =
-      children[1]->Cast<BoundConstantExpression>().GetValue();
+      downCast<BoundConstantExpression>(*children[1]).GetValue();
     if (format_value.IsNull() ||
         format_value.type().id() != LogicalTypeId::VARCHAR) {
       return nullptr;
@@ -740,7 +741,8 @@ struct ICUBucket : public ICUDateFunc {
         children[0]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
       return nullptr;
     }
-    const auto& part = children[0]->Cast<BoundConstantExpression>().GetValue();
+    const auto& part =
+      downCast<BoundConstantExpression>(*children[0]).GetValue();
     DatePartSpecifier specifier;
     BucketSpec spec;
     if (part.IsNull() ||
@@ -762,7 +764,7 @@ struct ICUBucket : public ICUDateFunc {
     if (!cast_data) {
       return nullptr;
     }
-    auto& info = cast_data->Cast<CastData>().info->Cast<BindData>();
+    auto& info = downCast<BindData>(*downCast<CastData>(*cast_data).info);
     if (!info.lut || !info.lut->IsValid()) {
       return nullptr;
     }
@@ -780,7 +782,7 @@ struct ICUBucket : public ICUDateFunc {
       return nullptr;
     }
     const auto& width_value =
-      children[0]->Cast<BoundConstantExpression>().GetValue();
+      downCast<BoundConstantExpression>(*children[0]).GetValue();
     if (width_value.IsNull() ||
         width_value.type().id() != LogicalTypeId::INTERVAL) {
       return nullptr;
@@ -811,7 +813,7 @@ struct ICUBucket : public ICUDateFunc {
         return nullptr;
       }
       const auto& third =
-        children[2]->Cast<BoundConstantExpression>().GetValue();
+        downCast<BoundConstantExpression>(*children[2]).GetValue();
       if (third.IsNull()) {
         return nullptr;
       }
@@ -850,9 +852,9 @@ struct ICUBucket : public ICUDateFunc {
         return nullptr;
       }
       const auto& zone =
-        children[2]->Cast<BoundConstantExpression>().GetValue();
+        downCast<BoundConstantExpression>(*children[2]).GetValue();
       const auto& origin_value =
-        children[3]->Cast<BoundConstantExpression>().GetValue();
+        downCast<BoundConstantExpression>(*children[3]).GetValue();
       if (zone.IsNull() || origin_value.IsNull() ||
           zone.type().id() != LogicalTypeId::VARCHAR ||
           origin_value.type().id() != LogicalTypeId::TIMESTAMP_TZ) {
@@ -877,7 +879,7 @@ struct ICUBucket : public ICUDateFunc {
     if (!ICUHelpers::GetTimeZone(tz, &error) || !expr.BindInfo()) {
       return nullptr;
     }
-    const BindData zoned(tz, expr.BindInfo()->Cast<BindData>().cal_setting);
+    const BindData zoned(tz, downCast<BindData>(*expr.BindInfo()).cal_setting);
     if (!zoned.lut || !zoned.lut->IsValid()) {
       return nullptr;
     }

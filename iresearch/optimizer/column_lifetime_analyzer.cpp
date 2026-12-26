@@ -27,6 +27,7 @@
 #include "iresearch/planner/operator/logical_order.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_top_n.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -90,7 +91,7 @@ void ColumnLifetimeAnalyzer::VisitOperator(LogicalOperator& op) {
         *op.children[0]->children[0]);  // Recurse into child of ORDER
       return;
     }
-    auto& order = op.children[0]->Cast<LogicalOrder>();
+    auto& order = downCast<LogicalOrder>(*op.children[0]);
     column_binding_set_t unused_bindings;
     ExtractUnusedColumnBindings(order.children[0]->GetColumnBindings(),
                                 unused_bindings);
@@ -112,7 +113,7 @@ void ColumnLifetimeAnalyzer::VisitOperator(LogicalOperator& op) {
     case LogicalOperatorType::LOGICAL_ASOF_JOIN:
     case LogicalOperatorType::LOGICAL_DELIM_JOIN:
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
-      auto& comp_join = op.Cast<LogicalComparisonJoin>();
+      auto& comp_join = downCast<LogicalComparisonJoin>(op);
       if (everything_referenced) {
         break;
       }
@@ -180,8 +181,8 @@ void ColumnLifetimeAnalyzer::VisitOperator(LogicalOperator& op) {
         break;
       }
       auto& projection_map = op.type == LogicalOperatorType::LOGICAL_TOP_N
-                               ? op.Cast<LogicalTopN>().projection_map
-                               : op.Cast<LogicalOrder>().projection_map;
+                               ? downCast<LogicalTopN>(op).projection_map
+                               : downCast<LogicalOrder>(op).projection_map;
 
       column_binding_set_t unused_bindings;
       ExtractUnusedColumnBindings(op.children[0]->GetColumnBindings(),
@@ -196,7 +197,7 @@ void ColumnLifetimeAnalyzer::VisitOperator(LogicalOperator& op) {
     case LogicalOperatorType::LOGICAL_DISTINCT: {
       // DISTINCT ON only references the expressions specified in the target
       // list (and optional ORDER BY),
-      auto& distinct = op.Cast<LogicalDistinct>();
+      auto& distinct = downCast<LogicalDistinct>(op);
       if (distinct.distinct_type == DistinctType::DISTINCT_ON) {
         auto add_bindings = [&](Expression& expr) {
           std::vector<ColumnBinding> bindings;
@@ -224,7 +225,7 @@ void ColumnLifetimeAnalyzer::VisitOperator(LogicalOperator& op) {
       break;
     }
     case LogicalOperatorType::LOGICAL_FILTER: {
-      auto& filter = op.Cast<LogicalFilter>();
+      auto& filter = downCast<LogicalFilter>(op);
       if (everything_referenced) {
         break;
       }
@@ -261,7 +262,7 @@ void ColumnLifetimeAnalyzer::Verify(LogicalOperator& op) {
     case LogicalOperatorType::LOGICAL_ASOF_JOIN:
     case LogicalOperatorType::LOGICAL_DELIM_JOIN:
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
-      auto& join = op.Cast<LogicalComparisonJoin>();
+      auto& join = downCast<LogicalComparisonJoin>(op);
       AddVerificationProjection(op.children[0], join.left_projection_map);
       if (join.join_type != JoinType::MARK) {  // Can't mess up the mark_index
         AddVerificationProjection(op.children[1], join.right_projection_map);
@@ -270,11 +271,11 @@ void ColumnLifetimeAnalyzer::Verify(LogicalOperator& op) {
     }
     case LogicalOperatorType::LOGICAL_ORDER_BY:
       AddVerificationProjection(op.children[0],
-                                op.Cast<LogicalOrder>().projection_map);
+                                downCast<LogicalOrder>(op).projection_map);
       break;
     case LogicalOperatorType::LOGICAL_FILTER:
       AddVerificationProjection(op.children[0],
-                                op.Cast<LogicalFilter>().projection_map);
+                                downCast<LogicalFilter>(op).projection_map);
       break;
     default:
       break;

@@ -16,6 +16,7 @@
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -29,7 +30,7 @@ struct StructExtractBindData : public FunctionData {
     return std::make_unique<StructExtractBindData>(index);
   }
   bool Equals(const FunctionData& other_p) const override {
-    auto& other = other_p.Cast<StructExtractBindData>();
+    auto& other = downCast<StructExtractBindData>(other_p);
     return index == other.index;
   }
 };
@@ -38,14 +39,14 @@ inline bool TryGetStructExtractChildIndex(const BoundFunctionExpression& func,
                                           idx_t& child_idx) {
   if (func.Function().GetName() == "struct_extract_at") {
     if (func.BindInfo()) {
-      child_idx = func.BindInfo()->Cast<StructExtractBindData>().index;
+      child_idx = downCast<StructExtractBindData>(*func.BindInfo()).index;
       return true;
     }
     if (func.GetChildren().size() > 1 &&
         func.GetChildren()[1]->GetExpressionClass() ==
           ExpressionClass::BOUND_CONSTANT) {
       auto& field_value =
-        func.GetChildren()[1]->Cast<BoundConstantExpression>().GetValue();
+        downCast<BoundConstantExpression>(*func.GetChildren()[1]).GetValue();
       if (field_value.IsNull()) {
         return false;
       }
@@ -66,7 +67,7 @@ inline bool TryGetStructExtractChildIndex(const BoundFunctionExpression& func,
     return false;
   }
   auto& field_value =
-    func.GetChildren()[1]->Cast<BoundConstantExpression>().GetValue();
+    downCast<BoundConstantExpression>(*func.GetChildren()[1]).GetValue();
   if (field_value.IsNull() ||
       field_value.type().id() != LogicalTypeId::VARCHAR) {
     return false;
@@ -89,7 +90,7 @@ inline const Expression& PeelStructExtractPath(
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return expr;
   }
-  auto& func = expr.Cast<BoundFunctionExpression>();
+  auto& func = downCast<BoundFunctionExpression>(expr);
   idx_t child_idx;
   if (!TryGetStructExtractChildIndex(func, child_idx) ||
       func.GetChildren().empty()) {

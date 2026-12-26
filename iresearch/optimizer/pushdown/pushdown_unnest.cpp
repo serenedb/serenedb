@@ -14,13 +14,14 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
 #include "iresearch/planner/operator/logical_unnest.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownUnnest(
   std::unique_ptr<LogicalOperator> op) {
   D_ASSERT(op->type == LogicalOperatorType::LOGICAL_UNNEST);
-  auto& unnest = op->Cast<LogicalUnnest>();
+  auto& unnest = downCast<LogicalUnnest>(*op);
   // push filter through logical projection
   // all the BoundColumnRefExpressions in the filter should refer to the
   // LogicalProjection we can rewrite them by replacing those references with

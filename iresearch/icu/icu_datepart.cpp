@@ -29,6 +29,7 @@
 #include "iresearch/icu/icu_datefunc.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -134,8 +135,8 @@ struct ICUDatePart : public ICUDateFunc {
   template<typename RESULT_TYPE, typename EXTRACT>
   static scalar_function_t CalendarFunction(EXTRACT extract) {
     return [extract](DataChunk& args, ExpressionState& state, Vector& result) {
-      const auto& info =
-        state.expr.Cast<BoundFunctionExpression>().BindInfo()->Cast<BindData>();
+      const auto& info = downCast<BindData>(
+        *downCast<BoundFunctionExpression>(state.expr).BindInfo());
       CalendarPtr calendar(info.calendar->Copy());
       UnaryExecutor::Execute<timestamp_tz_t, RESULT_TYPE>(
         args.data.back(), result,
@@ -201,8 +202,8 @@ struct ICUDatePart : public ICUDateFunc {
   static void BinaryFunction(DataChunk& args, ExpressionState& state,
                              Vector& result) {
     D_ASSERT(args.ColumnCount() == 2);
-    const auto& info =
-      state.expr.Cast<BoundFunctionExpression>().BindInfo()->Cast<BindData>();
+    const auto& info = downCast<BindData>(
+      *downCast<BoundFunctionExpression>(state.expr).BindInfo());
     CalendarPtr calendar;
     if (!info.IsGregorian()) {
       calendar = info.calendar->Copy();
@@ -241,7 +242,7 @@ struct ICUDatePart : public ICUDateFunc {
     std::vector<scalar_function_t> functions;
 
     bool Equals(const FunctionData& other_p) const override {
-      const auto& other = other_p.Cast<BindStructData>();
+      const auto& other = downCast<BindStructData>(other_p);
       return BindData::Equals(other_p) && part_codes == other.part_codes;
     }
 
@@ -259,9 +260,8 @@ struct ICUDatePart : public ICUDateFunc {
 
   static void StructFunction(DataChunk& args, ExpressionState& state,
                              Vector& result) {
-    const auto& info = state.expr.Cast<BoundFunctionExpression>()
-                         .BindInfo()
-                         ->Cast<BindStructData>();
+    const auto& info = downCast<BindStructData>(
+      *downCast<BoundFunctionExpression>(state.expr).BindInfo());
 
     // the part list is folded into the bind data during the bind - only the
     // trailing temporal argument is read. plans written by versions that erased
@@ -302,7 +302,7 @@ struct ICUDatePart : public ICUDateFunc {
     Serializer& serializer, const optional_ptr<FunctionData> bind_data,
     const BoundScalarFunction& function) {
     D_ASSERT(bind_data);
-    auto& info = bind_data->Cast<BindStructData>();
+    auto& info = downCast<BindStructData>(*bind_data);
     serializer.WriteProperty(100, "tz_setting", info.tz_setting);
     serializer.WriteProperty(101, "cal_setting", info.cal_setting);
     serializer.WriteProperty(102, "part_codes", info.part_codes);

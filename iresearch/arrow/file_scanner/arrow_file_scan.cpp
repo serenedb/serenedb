@@ -393,8 +393,7 @@ void ArrowFile::OpenBlockReader(ArrowFileLocalState& lstate,
   {
     absl::MutexLock guard(reader_lock);
     if (!StreamClaims() && factory->reader) {
-      adopted =
-        irs::utils::downCast<IPCFileStreamReader>(std::move(factory->reader));
+      adopted = downCast<IPCFileStreamReader>(std::move(factory->reader));
     }
   }
   lstate.block_reader = adopted ? std::move(adopted) : factory->OpenReader();
@@ -427,14 +426,14 @@ void ArrowFile::StartScan(ClientContext& context, ArrowFileLocalState& lstate) {
                       claim.parts)
                .first;
     }
-    lstate.local_arrow_global_state->Cast<ArrowScanGlobalState>()
+    downCast<ArrowScanGlobalState>(*lstate.local_arrow_global_state)
       .next_row_number = row;
   }
   lstate.local_arrow_local_state =
     ArrowTableFunction::ArrowScanInitLocalInternal(
       context, *lstate.init_input, lstate.local_arrow_global_state.get());
   if (lstate.local_arrow_local_state) {
-    lstate.local_arrow_local_state->Cast<ArrowScanLocalState>()
+    downCast<ArrowScanLocalState>(*lstate.local_arrow_local_state)
       .utf8_validation = utf8_validation;
   }
   lstate.table_function_input =
@@ -472,7 +471,7 @@ void ArrowFile::PrepareScan(ClientContext& context,
           "ArrowFile counted a file whose reader was moved");
       }
       lstate.count_owned_reader =
-        irs::utils::downCast<IPCFileStreamReader>(std::move(factory->reader));
+        downCast<IPCFileStreamReader>(std::move(factory->reader));
       lstate.count_reader = lstate.count_owned_reader.get();
       return;
     }
@@ -607,7 +606,7 @@ void ArrowFile::PrepareLookup(ClientContext& context,
   lstate.local_arrow_local_state =
     ArrowTableFunction::ArrowScanCreateLocalState(context, *lstate.init_input);
   if (lstate.local_arrow_local_state) {
-    lstate.local_arrow_local_state->Cast<ArrowScanLocalState>()
+    downCast<ArrowScanLocalState>(*lstate.local_arrow_local_state)
       .utf8_validation = utf8_validation;
   }
   lstate.lookup_rows.Initialize(STANDARD_VECTOR_SIZE);
@@ -622,7 +621,7 @@ idx_t ArrowFile::LookupBatch(ArrowFileLocalState& lstate,
                              idx_t begin, idx_t end, std::span<idx_t> survivors,
                              DataChunk& chunk, idx_t found) {
   auto& scan_state =
-    lstate.local_arrow_local_state->Cast<ArrowScanLocalState>();
+    downCast<ArrowScanLocalState>(*lstate.local_arrow_local_state);
   scan_state.Reset();
   scan_state.chunk = std::move(batch);
   scan_state.row_number = batch_start;
@@ -666,7 +665,7 @@ void ArrowFile::Lookup(ClientContext& context, ArrowFileLocalState& lstate,
   if (!lstate.block_reader_open || !lstate.local_arrow_local_state) {
     PrepareLookup(context, lstate, chunk);
   }
-  lstate.local_arrow_local_state->Cast<ArrowScanLocalState>()
+  downCast<ArrowScanLocalState>(*lstate.local_arrow_local_state)
     .scan_filters.UseOrder(filter_order);
   idx_t found = 0;
   idx_t i = 0;

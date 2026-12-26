@@ -40,6 +40,7 @@
 #include "iresearch/parser/statement/select_statement.hpp"
 #include "iresearch/parser/tableref/subqueryref.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -61,7 +62,7 @@ std::unique_ptr<GlobalTableFunctionState> InitLogScan(ClientContext&,
 }
 
 void ScanLogs(ClientContext&, TableFunctionInput& input, DataChunk& output) {
-  auto& state = input.global_state->Cast<LogScanState>();
+  auto& state = downCast<LogScanState>(*input.global_state);
   if (state.scan.log) {
     irs::Runtime::Get().Logs().Scan(state.scan, output);
     state.scanned.fetch_add(output.size(), std::memory_order_relaxed);
@@ -70,7 +71,7 @@ void ScanLogs(ClientContext&, TableFunctionInput& input, DataChunk& output) {
 
 double LogProgress(ClientContext&, const FunctionData*,
                    const GlobalTableFunctionState* global_state) {
-  const auto& state = global_state->Cast<LogScanState>();
+  const auto& state = downCast<LogScanState>(*global_state);
   if (state.scan.rows == 0) {
     return 100;
   }
@@ -236,7 +237,7 @@ void ChangeLogging(ClientContext& context, TableFunctionInput& data,
         LoggingLevel::Name, LoggingMode::Name, LoggingStorage::Name}) {
     Settings::CheckLock(context, name);
   }
-  const auto& change = data.bind_data->Cast<LoggingChange>();
+  const auto& change = downCast<LoggingChange>(*data.bind_data);
   DUCKDB_LOG_DEBUG(context,
                    "The logging settings have been changed so you may lose "
                    "warnings printed in the CLI.\nTo continue printing "

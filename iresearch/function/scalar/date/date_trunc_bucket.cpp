@@ -43,6 +43,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/storage/statistics/numeric_stats.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -51,7 +52,7 @@ bool TryGetConstant(const Expression& expr, int64_t& value) {
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
     return false;
   }
-  const auto& constant = expr.Cast<BoundConstantExpression>().GetValue();
+  const auto& constant = downCast<BoundConstantExpression>(expr).GetValue();
   if (constant.IsNull() || constant.type().id() != LogicalTypeId::BIGINT) {
     return false;
   }
@@ -313,7 +314,8 @@ bool TryMoveBuckets(const Value& value, DateTruncUnit& unit) {
 bool TryGetTimeBucketSpec(
   const std::vector<std::unique_ptr<Expression>>& children,
   DateBucketSpec& spec) {
-  const auto& width = children[0]->Cast<BoundConstantExpression>().GetValue();
+  const auto& width =
+    downCast<BoundConstantExpression>(*children[0]).GetValue();
   if (width.IsNull() || width.type().id() != LogicalTypeId::INTERVAL) {
     return false;
   }
@@ -325,7 +327,8 @@ bool TryGetTimeBucketSpec(
     if (children[2]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
       return false;
     }
-    const auto& moved = children[2]->Cast<BoundConstantExpression>().GetValue();
+    const auto& moved =
+      downCast<BoundConstantExpression>(*children[2]).GetValue();
     if (moved.IsNull() || !TryMoveBuckets(moved, *unit)) {
       return false;
     }
@@ -379,7 +382,7 @@ std::unique_ptr<BucketRewrite> DateTruncBucketRewrite(
       input_type.id() != LogicalTypeId::DATE) {
     return nullptr;
   }
-  const auto& unit = children[0]->Cast<BoundConstantExpression>().GetValue();
+  const auto& unit = downCast<BoundConstantExpression>(*children[0]).GetValue();
   DatePartSpecifier part;
   DateBucketSpec spec;
   if (unit.IsNull() || !TryGetDatePartSpecifier(StringValue::Get(unit), part) ||
@@ -470,9 +473,9 @@ std::unique_ptr<BucketRewrite> DateBinBucketRewrite(
     return nullptr;
   }
   const auto& stride_value =
-    children[0]->Cast<BoundConstantExpression>().GetValue();
+    downCast<BoundConstantExpression>(*children[0]).GetValue();
   const auto& origin_value =
-    children[2]->Cast<BoundConstantExpression>().GetValue();
+    downCast<BoundConstantExpression>(*children[2]).GetValue();
   if (stride_value.IsNull() || origin_value.IsNull() ||
       stride_value.type().id() != LogicalTypeId::INTERVAL ||
       origin_value.type().id() != LogicalTypeId::TIMESTAMP) {
@@ -836,7 +839,7 @@ std::unique_ptr<BucketRewrite> StrfTimeBucketRewrite(
     return nullptr;
   }
   const auto& format_value =
-    format_expr.Cast<BoundConstantExpression>().GetValue();
+    downCast<BoundConstantExpression>(format_expr).GetValue();
   if (format_value.IsNull()) {
     return nullptr;
   }

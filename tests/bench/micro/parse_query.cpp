@@ -60,6 +60,7 @@
 #include <iresearch/parser/peg/compiled_grammar.hpp>
 #include <iresearch/parser/query_node/select_node.hpp>
 #include <iresearch/parser/statement/select_statement.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -263,14 +264,15 @@ void Prepare(benchmark::State& state, std::string sql) {
 void BindLiterals(benchmark::State& state, std::string sql) {
   duckdb::Connection con;
   auto stmts = con.ExtractStatements(sql);
-  const auto& select_list = stmts[0]
-                              ->Cast<duckdb::SelectStatement>()
-                              .node->Cast<duckdb::SelectNode>()
-                              .select_list;
+  const auto& select_list =
+    irs::utils::downCast<duckdb::SelectNode>(
+      *irs::utils::downCast<duckdb::SelectStatement>(*stmts[0]).node)
+      .select_list;
   for (auto _ : state) {
     for (const auto& expr : select_list) {
-      auto value =
-        expr->Cast<duckdb::ConstantExpression>().GetLiteral().ToValue();
+      auto value = irs::utils::downCast<duckdb::ConstantExpression>(*expr)
+                     .GetLiteral()
+                     .ToValue();
       benchmark::DoNotOptimize(value);
     }
   }

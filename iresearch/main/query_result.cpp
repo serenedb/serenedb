@@ -25,6 +25,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/prepared_statement_data.hpp"
 #include "iresearch/main/retained_result_collection.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -396,7 +397,7 @@ std::unique_ptr<DataChunk> QueryResult::FetchRaw() {
   if (!collection) {
     ThrowNoCollection();
   }
-  return collection->Cast<ChunkRetainedCollection>().FetchRaw();
+  return downCast<ChunkRetainedCollection>(*collection).FetchRaw();
 }
 
 //===--------------------------------------------------------------------===//

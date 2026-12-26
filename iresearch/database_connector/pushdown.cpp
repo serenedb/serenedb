@@ -34,6 +34,7 @@
 #include <iresearch/planner/operator/logical_order.hpp>
 #include <iresearch/planner/operator/logical_projection.hpp>
 #include <iresearch/planner/operator/logical_top_n.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <optional>
 #include <string>
 #include <utility>
@@ -61,11 +62,11 @@ std::optional<FoundScan> FindScan(duckdb::ClientContext& context,
   if (current.get().type != duckdb::LogicalOperatorType::LOGICAL_GET) {
     return std::nullopt;
   }
-  auto& get = current.get().Cast<duckdb::LogicalGet>();
+  auto& get = irs::utils::downCast<duckdb::LogicalGet>(current.get());
   if (!get.bind_data || !catalog::IsRemoteScan(get.function)) {
     return std::nullopt;
   }
-  auto& data = get.bind_data->Cast<catalog::RemoteScanData>();
+  auto& data = irs::utils::downCast<catalog::RemoteScanData>(*get.bind_data);
   const auto& dialect = *data.kind->dialect;
   if (data.limit || data.offset != 0 || !data.order.empty() ||
       data.object->columns.empty() || (data.query && data.query->plain) ||
@@ -85,13 +86,15 @@ std::optional<uint32_t> ColumnOf(const duckdb::Expression& expression,
         duckdb::ExpressionClass::BOUND_COLUMN_REF) {
       return std::nullopt;
     }
-    const auto& column = key.get().Cast<duckdb::BoundColumnRefExpression>();
+    const auto& column =
+      irs::utils::downCast<duckdb::BoundColumnRefExpression>(key.get());
     if (column.Depth() > 0) {
       return std::nullopt;
     }
     const auto& binding = column.Binding();
     if (current.get().type == duckdb::LogicalOperatorType::LOGICAL_PROJECTION) {
-      auto& projection = current.get().Cast<duckdb::LogicalProjection>();
+      auto& projection =
+        irs::utils::downCast<duckdb::LogicalProjection>(current.get());
       if (binding.table_index != projection.table_index) {
         return std::nullopt;
       }
@@ -139,7 +142,8 @@ void KeepUsed(duckdb::LogicalGet& get, duckdb::LogicalProjection& projection) {
     if (expression.GetExpressionClass() ==
         duckdb::ExpressionClass::BOUND_COLUMN_REF) {
       const auto& binding =
-        expression.Cast<duckdb::BoundColumnRefExpression>().Binding();
+        irs::utils::downCast<duckdb::BoundColumnRefExpression>(expression)
+          .Binding();
       if (!absl::c_linear_search(used, binding.column_index)) {
         used.push_back(binding.column_index);
       }
@@ -161,7 +165,7 @@ void KeepColumns(duckdb::LogicalOperator& root, duckdb::LogicalOperator& child,
     return;
   }
   if (child.type == duckdb::LogicalOperatorType::LOGICAL_GET) {
-    auto& get = child.Cast<duckdb::LogicalGet>();
+    auto& get = irs::utils::downCast<duckdb::LogicalGet>(child);
     const auto bindings = get.GetColumnBindings();
     std::vector<duckdb::ProjectionIndex> projection;
     projection.reserve(kept.size());
@@ -171,7 +175,7 @@ void KeepColumns(duckdb::LogicalOperator& root, duckdb::LogicalOperator& child,
     get.projection_ids = std::move(projection);
     return;
   }
-  auto& projection = child.Cast<duckdb::LogicalProjection>();
+  auto& projection = irs::utils::downCast<duckdb::LogicalProjection>(child);
   duckdb::ColumnBindingReplacer replacer;
   std::vector<std::unique_ptr<duckdb::Expression>> expressions;
   expressions.reserve(kept.size());
@@ -188,7 +192,7 @@ void KeepColumns(duckdb::LogicalOperator& root, duckdb::LogicalOperator& child,
   replacer.VisitOperator(root);
   if (auto& below = *projection.children.front();
       below.type == duckdb::LogicalOperatorType::LOGICAL_GET) {
-    KeepUsed(below.Cast<duckdb::LogicalGet>(), projection);
+    KeepUsed(irs::utils::downCast<duckdb::LogicalGet>(below), projection);
   }
 }
 
@@ -210,7 +214,7 @@ void Push(duckdb::ClientContext& context, duckdb::LogicalOperator& root,
     };
   switch (op->type) {
     case duckdb::LogicalOperatorType::LOGICAL_TOP_N: {
-      auto& top = op->Cast<duckdb::LogicalTopN>();
+      auto& top = irs::utils::downCast<duckdb::LogicalTopN>(*op);
       auto& child = *op->children.front();
       if (const auto scan = FindScan(context, child);
           scan && scan->get.FiltersBeforeLimit()) {
@@ -225,7 +229,7 @@ void Push(duckdb::ClientContext& context, duckdb::LogicalOperator& root,
       break;
     }
     case duckdb::LogicalOperatorType::LOGICAL_ORDER_BY: {
-      auto& sort = op->Cast<duckdb::LogicalOrder>();
+      auto& sort = irs::utils::downCast<duckdb::LogicalOrder>(*op);
       auto& child = *op->children.front();
       if (const auto scan = FindScan(context, child)) {
         if (auto order = OrderOf(*scan, sort.orders, child)) {
@@ -237,7 +241,7 @@ void Push(duckdb::ClientContext& context, duckdb::LogicalOperator& root,
       break;
     }
     case duckdb::LogicalOperatorType::LOGICAL_LIMIT: {
-      const auto& limit = op->Cast<duckdb::LogicalLimit>();
+      const auto& limit = irs::utils::downCast<duckdb::LogicalLimit>(*op);
       const auto rows = ConstantOf(limit.limit_val);
       const auto skipped = ConstantOf(limit.offset_val);
       if (!rows || (!skipped &&

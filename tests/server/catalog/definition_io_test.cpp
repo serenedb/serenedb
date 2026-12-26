@@ -27,10 +27,10 @@
 #include <set>
 #include <string>
 
-#include "catalog/definition_io.h"
-#include "catalog/references.h"
-#include "every_kind.h"
-#include "objects.h"
+#include "catalog/definition_io.hpp"
+#include "catalog/references.hpp"
+#include "every_kind.hpp"
+#include "objects.hpp"
 
 namespace sdb::catalog {
 namespace {

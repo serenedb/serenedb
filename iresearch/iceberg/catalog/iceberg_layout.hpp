@@ -26,7 +26,7 @@
 #include <iresearch/main/client_context.hpp>
 #include <memory>
 
-#include "catalog/remote_files.h"
+#include "catalog/remote_files.hpp"
 
 namespace sdb::remote {
 

@@ -398,6 +398,10 @@ void GroupTopNTable::ResetGlobalSinkState(ClientContext &, GlobalSinkState &gsta
 	gstate.Reserve(thread_count);
 }
 
+void GroupTopNTable::AdjustScheduledWorkers(ClientContext &, GlobalSinkState &gstate_p, idx_t scheduled_workers) const {
+	gstate_p.Cast<GroupTopNGlobalSinkState>().Reserve(scheduled_workers);
+}
+
 void GroupTopNTable::ResetLocalSinkState(ExecutionContext &, GlobalSinkState &, LocalSinkState &lstate_p) const {
 	auto &lstate = lstate_p.Cast<GroupTopNLocalSinkState>();
 	lstate.group_chunk.Reset();

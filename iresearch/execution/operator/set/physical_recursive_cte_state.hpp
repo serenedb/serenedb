@@ -82,6 +82,7 @@ struct RecursiveCTEScheduleStage {
 	bool has_source_tasks;
 	bool is_invariant_build;
 	bool scans_invariant_source;
+	bool sole_sink_producer = false;
 	RecursiveCTEPipelineMetricType metric_type;
 	std::vector<idx_t> dependents;
 	idx_t dependency_count;
@@ -93,6 +94,7 @@ struct RecursiveCTESinkStages {
 
 	std::reference_wrapper<Pipeline> pipeline;
 	std::vector<idx_t> execute_stages;
+	std::vector<std::vector<idx_t>> concurrent_stages;
 };
 
 struct RecursiveCTEPipelineSchedulePlan {

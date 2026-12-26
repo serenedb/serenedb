@@ -1,6 +1,6 @@
 #include "iresearch/storage/statistics/numeric_stats.hpp"
 
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/operator/comparison_operators.hpp"
@@ -158,7 +158,7 @@ void NumericStats::ClampMax(BaseStatistics &stats, const BaseStatistics &other) 
 
 template <class T>
 FilterPropagateResult CheckZonemapTemplated(const BaseStatistics &stats, ExpressionType comparison_type,
-                                            array_ptr<const Value> constants) {
+                                            std::span<const Value> constants) {
 	T min_value = NumericStats::GetMinUnsafe<T>(stats);
 	T max_value = NumericStats::GetMaxUnsafe<T>(stats);
 	for (auto &constant_value : constants) {
@@ -176,7 +176,7 @@ FilterPropagateResult CheckZonemapTemplated(const BaseStatistics &stats, Express
 }
 
 FilterPropagateResult NumericStats::CheckZonemap(const BaseStatistics &stats, ExpressionType comparison_type,
-                                                 array_ptr<const Value> constants) {
+                                                 std::span<const Value> constants) {
 	if (!NumericStats::HasMinMax(stats)) {
 		return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 	}
@@ -185,7 +185,7 @@ FilterPropagateResult NumericStats::CheckZonemap(const BaseStatistics &stats, Ex
 	                         [&]<class T>() { return CheckZonemapTemplated<T>(stats, comparison_type, constants); });
 }
 
-bool NumericStats::ConstantsCoverRange(const BaseStatistics &stats, array_ptr<const Value> constants) {
+bool NumericStats::ConstantsCoverRange(const BaseStatistics &stats, std::span<const Value> constants) {
 	auto &type = stats.GetType();
 	// values are compared as hugeint_t, which cannot hold large UINT128 values
 	hugeint_t min_value;

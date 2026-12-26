@@ -260,7 +260,7 @@ select
 	]
 from (select 21 a, 42 b, 1337 c)
 ----
-<slt:ignore>Star expression "COLUMNS(CAST(list_value() AS VARCHAR[]))" resulted in an empty set of columns<slt:ignore>
+<slt:ignore>Star expression "COLUMNS(CAST(list_value() AS varchar[]))" resulted in an empty set of columns<slt:ignore>
 
 
 statement error Column "d" was selected but was not found in the FROM clause

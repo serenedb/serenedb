@@ -18,7 +18,7 @@ statement ok
 CREATE DATABASE db12;
 
 statement ok
-CREATE TABLE db11.tbl1 AS SELECT 42 AS x, 3 AS y;
+CREATE TABLE db11.public.tbl1 AS SELECT 42 AS x, 3 AS y;
 
 # DOCS_TEST_RAW
 #| COPY FROM DATABASE db1 TO db2 (SCHEMA);

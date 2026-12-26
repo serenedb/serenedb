@@ -28,7 +28,6 @@
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/function/aggregate/minmax_n_helpers.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/common/enums/order_type.hpp"
 
 #include <absl/algorithm/container.h>

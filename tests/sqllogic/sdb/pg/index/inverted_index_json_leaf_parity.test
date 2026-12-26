@@ -2,15 +2,8 @@
 # path indexes the row, and a row that gets rejected must not take the index
 # down with it.
 #
-# Two bugs met here. The build path stopped rejecting: it evaluates its
-# expressions in the pipeline (SereneDBCreateIndexPlan) rather than through
-# IndexExpressions::Execute, and the leaf check lived only in the latter -- so
-# CREATE INDEX over an object-valued leaf silently indexed garbage while an
-# INSERT of the very same value errored. And the per-index feed shared one
-# duckdb::TaskExecutor for the life of the bound index; a TaskExecutor never
-# clears its error state, so once any chunk threw, every later commit's slices
-# bailed out of tokenizing and rethrew the first transaction's stale error --
-# the index stopped accepting writes until restart.
+# CREATE INDEX over an object-valued leaf fails as an INSERT of the very same
+# value does, and after a failed INSERT the index accepts the next one.
 
 statement ok
 CREATE TABLE jlp(id INTEGER, doc JSON);

@@ -3,7 +3,7 @@ show-column-names false
 # description: Test full outer join with parallelism
 
 statement ok
-PRAGMA threads=4
+SET threads=4
 
 statement ok
 CREATE TABLE integers AS SELECT * FROM range(75000) tbl(i);

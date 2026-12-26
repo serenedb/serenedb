@@ -91,7 +91,7 @@ db error: ERROR: must be owner of text search dictionary aod_dict
 statement error
 ALTER TEXT SEARCH DICTIONARY aod_s.aod_nosuch OWNER TO aod_alice;
 ----
-db error: ERROR: Tokenizer with name aod_nosuch does not exist!
+db error: ERROR: text search dictionary "aod_s.aod_nosuch" does not exist<slt:ignore>
 
 
 statement ok

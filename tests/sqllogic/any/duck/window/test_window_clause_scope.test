@@ -67,6 +67,10 @@ SELECT * FROM (SELECT sum(1) OVER w) WINDOW w AS ()
 statement error window "w" does not exist
 SELECT (SELECT sum(1) OVER w WINDOW w AS ()), sum(1) OVER w
 
+# a statement without a SELECT has no named windows
+statement error window "w" does not exist
+UPDATE t SET i = sum(i) OVER w
+
 # duplicate names within the same WINDOW clause are still rejected
 statement error window "w" is already defined
 SELECT (SELECT 1), sum(1) OVER w WINDOW w AS (), w AS (ORDER BY 1)

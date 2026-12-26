@@ -189,6 +189,20 @@ x	y
 9	90
 10	100
 
+query rowsort
+WITH m AS (MERGE INTO u USING (VALUES (2, 22), (11, 110)) v(x, y) ON u.x = v.x WHEN MATCHED THEN UPDATE SET y = v.y WHEN NOT MATCHED THEN INSERT VALUES (v.x, v.y) RETURNING u.x, u.y) SELECT x, y FROM m;
+----
+x	y
+11	110
+2	22
+
+query
+SELECT * FROM u WHERE x IN (2, 11) ORDER BY x;
+----
+x	y
+2	22
+11	110
+
 # statements that embed a statement with a WITH clause
 statement ok
 EXPLAIN WITH c AS (SELECT 10 AS v) INSERT INTO t SELECT v FROM c;
@@ -351,5 +365,5 @@ WITH c AS (WITH d AS (SELECT 1 +) SELECT 1) UPDATE t SET x = 1;
 db error: ERROR: syntax error at or near ")"
 
 
-statement error A CTE body must be a SELECT, INSERT, UPDATE, DELETE, or COPY TO statement
+statement error A CTE body must be a SELECT, INSERT, UPDATE, DELETE, MERGE, or COPY TO statement
 WITH c AS (CREATE TABLE zz(i INTEGER)) SELECT 1;

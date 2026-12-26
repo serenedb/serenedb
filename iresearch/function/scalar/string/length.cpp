@@ -226,7 +226,7 @@ void ListLengthBinaryFunction(DataChunk &args, ExpressionState &, Vector &result
 			}
 			// Descend into the first element of this list
 			auto &child = ListVector::GetChildMutable(*current_vec);
-			if (child.GetType().id() != LogicalTypeId::LIST || child.GetType().HasAlias()) {
+			if (child.GetType().id() != LogicalTypeId::LIST || child.GetType().IsNamed()) {
 				valid = false;
 				break;
 			}
@@ -249,72 +249,14 @@ void ListLengthBinaryFunction(DataChunk &args, ExpressionState &, Vector &result
 	}
 }
 
-struct ArrayLengthBinaryFunctionData : public FunctionData {
-	std::vector<int64_t> dimensions;
-
-	std::unique_ptr<FunctionData> Copy() const override {
-		auto copy = std::make_unique<ArrayLengthBinaryFunctionData>();
-		copy->dimensions = dimensions;
-		return std::move(copy);
-	}
-
-	bool Equals(const FunctionData &other) const override {
-		auto &other_data = other.Cast<const ArrayLengthBinaryFunctionData>();
-		return dimensions == other_data.dimensions;
-	}
-};
-
-void ArrayLengthBinaryFunction(DataChunk &args, ExpressionState &state, Vector &result) {
-	auto type = args.data[0].GetType();
-	const auto &dimension = args.data[1];
-
-	auto &expr = state.expr.Cast<BoundFunctionExpression>();
-	auto &data = expr.BindInfo()->Cast<ArrayLengthBinaryFunctionData>();
-	auto &dimensions = data.dimensions;
-	auto max_dimension = static_cast<int64_t>(dimensions.size());
-
-	UnaryExecutor::Execute<int64_t, int64_t>(dimension, result, [&](int64_t dimension) {
-		if (dimension < 1 || dimension > max_dimension) {
-			throw OutOfRangeException(absl::StrCat("array_length dimension '", dimension,
-			                                       "' out of range (min: '1', max: '", max_dimension, "')"));
-		}
-		return dimensions[UnsafeNumericCast<idx_t>(dimension - 1)];
-	});
-}
-
 std::unique_ptr<FunctionData> ArrayOrListLengthBinaryBind(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	if (arguments[0]->HasParameter() || arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
 		throw ParameterNotResolvedException();
 	}
-	auto type = arguments[0]->GetReturnType();
-	if (type.id() == LogicalTypeId::ARRAY) {
-		bound_function.GetArguments()[0] = type;
-		bound_function.SetFunctionCallback(ArrayLengthBinaryFunction);
-
-		// If the input is an array, the dimensions are constant, so we can calculate them at bind time
-		std::vector<int64_t> dimensions;
-		while (true) {
-			if (type.id() == LogicalTypeId::ARRAY) {
-				dimensions.push_back(UnsafeNumericCast<int64_t>(ArrayType::GetSize(type)));
-				type = ArrayType::GetChildType(type);
-			} else {
-				break;
-			}
-		}
-		auto data = std::make_unique<ArrayLengthBinaryFunctionData>();
-		data->dimensions = dimensions;
-		return std::move(data);
-
-	} else if (type.id() == LogicalTypeId::LIST) {
-		bound_function.SetFunctionCallback(ListLengthBinaryFunction);
-		bound_function.GetArguments()[0] = type;
-		return nullptr;
-	} else {
-		// Unreachable
-		throw BinderException("array_length can only be used on arrays or lists");
-	}
+	bound_function.GetArguments()[0] = ArrayType::ConvertDimensionsToList(arguments[0]->GetReturnType());
+	return nullptr;
 }
 
 } // namespace
@@ -361,7 +303,7 @@ ScalarFunctionSet ArrayLengthFun::GetFunctions() {
 	unary.GetSignature().AddParameter("list", LogicalType::LIST(LogicalType::ANY));
 	array_length.AddFunction(unary);
 
-	ScalarFunction binary({}, LogicalType::BIGINT, nullptr, ArrayOrListLengthBinaryBind);
+	ScalarFunction binary({}, LogicalType::BIGINT, ListLengthBinaryFunction, ArrayOrListLengthBinaryBind);
 	binary.GetSignature()
 	    .AddParameter("list", LogicalType::LIST(LogicalType::ANY))
 	    .AddParameter("dimension", LogicalType::BIGINT);

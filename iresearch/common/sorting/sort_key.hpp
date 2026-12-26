@@ -8,10 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/bswap.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types/string_type.hpp"
+
+#include <absl/base/internal/endian.h>
 
 #include <compare>
 
@@ -130,7 +131,7 @@ public:
 	void ByteSwap() {
 		auto &sort_key = static_cast<SORT_KEY &>(*this);
 		for (idx_t i = 0; i < SORT_KEY::PARTS; i++) {
-			(&sort_key.part0)[i] = BSwapIfLE((&sort_key.part0)[i]);
+			(&sort_key.part0)[i] = absl::big_endian::FromHost64((&sort_key.part0)[i]);
 		}
 	}
 
@@ -213,7 +214,7 @@ public:
 	void ByteSwap() {
 		auto &sort_key = static_cast<SORT_KEY &>(*this);
 		for (idx_t i = 0; i < SORT_KEY::PARTS; i++) {
-			(&sort_key.part0)[i] = BSwapIfLE((&sort_key.part0)[i]);
+			(&sort_key.part0)[i] = absl::big_endian::FromHost64((&sort_key.part0)[i]);
 		}
 	}
 

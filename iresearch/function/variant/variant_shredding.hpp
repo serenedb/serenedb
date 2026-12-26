@@ -106,8 +106,7 @@ private:
 struct VariantShreddingState {
 public:
 	explicit VariantShreddingState(const LogicalType &type, idx_t total_count);
-	virtual ~VariantShreddingState() {
-	}
+	virtual ~VariantShreddingState() = default;
 
 public:
 	bool ValueIsShredded(UnifiedVariantVectorData &variant, idx_t row, uint32_t values_index);

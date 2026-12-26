@@ -135,6 +135,7 @@ struct Request {
   std::span<const std::span<const char>> body;
   uint64_t expected_bytes = 0;
   RetryBudget* budget = nullptr;
+  bool once = false;
 };
 
 class Headers {
@@ -217,6 +218,9 @@ class Exchange final : public duckdb::InterruptListener {
   void Adopt(std::unique_ptr<Connection> connection) noexcept;
   void Drop(bool keep) noexcept;
   bool Retry(bool throttled, std::string_view retry_after);
+  bool Repeatable() const noexcept {
+    return _method != Method::Post && !_request.once;
+  }
   bool Stopped();
   bool Logged() const;
   void Log();
@@ -325,6 +329,7 @@ struct StringSink {
 
 struct Response {
   uint16_t status = 0;
+  bool unsent = false;
   std::string url;
   std::string error;
   std::vector<std::pair<std::string, std::string>> headers;

@@ -3,16 +3,10 @@ control substitution on
 # ----------------------------------------------------------------------
 # Rolled-back DDL must not be durable, for every object kind.
 #
-# The in-memory half of a catalog mutation defers to the transaction's
-# commit, but a mutator whose WAL frame went through the context-free
-# CatalogStore::Write overload appended it inline, at statement time. So
-# `BEGIN; <DDL>; ROLLBACK;` left nothing in memory and the record behind,
-# and the object was back at the next boot.
-#
-# Every assertion here therefore spans a restart -- without one the bug is
-# invisible, which is why ddl_in_transaction.test did not catch it. Each
-# rolled-back case is paired with a committed one, so a frame that is
-# dropped rather than deferred fails just as loudly.
+# After `BEGIN; <DDL>; ROLLBACK;` nothing may be left in the log: a record that
+# stays there brings the object back at the next start, and nothing shows it
+# before. So every assertion here spans a restart, and each rolled-back case is
+# paired with a committed one, which has to survive.
 #
 # Hosted under recovery/ because it needs a serened of its own to crash.
 # ----------------------------------------------------------------------

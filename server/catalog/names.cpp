@@ -466,12 +466,21 @@ std::vector<Oid> ColumnsOfRow(const CatalogView& view,
   if (type.id() != duckdb::LogicalTypeId::STRUCT || IsBuiltin(type.BaseOid())) {
     return columns;
   }
-  if (const auto& relation = view.Holding(type.BaseOid())) {
-    ForEachColumn(*relation,
-                  [&](const auto& column) { columns.push_back(column.oid); });
+  const auto& relation = view.Holding(type.BaseOid());
+  if (!relation) {
+    return columns;
   }
-  SDB_ASSERT(columns.empty() ||
-             columns.size() == duckdb::StructType::GetChildCount(type));
+  const auto& fields = duckdb::StructType::GetChildTypes(type);
+  bool is_of_now = true;
+  ForEachColumn(*relation, [&](const auto& column) {
+    const auto at = columns.size();
+    is_of_now &= at < fields.size() && fields[at].first == column.name &&
+                 fields[at].second == column.type;
+    columns.push_back(column.oid);
+  });
+  if (!is_of_now || columns.size() != fields.size()) {
+    columns.clear();
+  }
   return columns;
 }
 

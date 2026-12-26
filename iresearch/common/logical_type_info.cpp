@@ -111,10 +111,8 @@ bool LogicalTypeInfo::Equals(const LogicalTypeInfo &other) const {
 	if (oid != other.oid || server != other.server || (server != 0 && name != other.name)) {
 		return false;
 	}
-	if (!sdb::catalog::IsBuiltin(oid)) {
-		return true;
-	}
-	if (!ExtensionTypeInfo::Equals(extension_info, other.extension_info)) {
+	const bool is_stored = !sdb::catalog::IsBuiltin(oid);
+	if (!is_stored && !ExtensionTypeInfo::Equals(extension_info, other.extension_info)) {
 		return false;
 	}
 	if (HasNoEqualityParameters(type) && HasNoEqualityParameters(other.type)) {
@@ -123,7 +121,7 @@ bool LogicalTypeInfo::Equals(const LogicalTypeInfo &other) const {
 	if (type != other.type) {
 		return false;
 	}
-	return EqualsInternal(&other);
+	return (is_stored && type == LogicalTypeInfoType::ENUM_TYPE_INFO) || EqualsInternal(&other);
 }
 
 bool LogicalTypeInfo::EqualsInternal(const LogicalTypeInfo *other_p) const {

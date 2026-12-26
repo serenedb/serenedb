@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/ai/chat.h"
+#include "connector/functions/ai/chat.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
@@ -30,8 +30,8 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <tuple>
 
-#include "connector/functions/ai/common.h"
-#include "utils/json_builder.h"
+#include "connector/functions/ai/common.hpp"
+#include "utils/json_builder.hpp"
 
 namespace sdb::connector::ai {
 namespace {

@@ -49,18 +49,18 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/definition.h"
-#include "catalog/names.h"
-#include "catalog/transaction.h"
-#include "connector/table_columns.h"
-#include "pg/catalog/builtin/builtin.h"
-#include "pg/catalog/functions/functions.h"
-#include "pg/catalog/functions/pg_catalog/regproc.h"
-#include "pg/catalog/oids.h"
-#include "pg/catalog/utils/columns.h"
-#include "pg/catalog/utils/lookup.h"
-#include "pg/catalog/utils/types.h"
-#include "pg/connection_context.h"
+#include "catalog/definition.hpp"
+#include "catalog/names.hpp"
+#include "catalog/transaction.hpp"
+#include "connector/table_columns.hpp"
+#include "pg/catalog/builtin/builtin.hpp"
+#include "pg/catalog/functions/functions.hpp"
+#include "pg/catalog/functions/pg_catalog/regproc.hpp"
+#include "pg/catalog/oids.hpp"
+#include "pg/catalog/utils/columns.hpp"
+#include "pg/catalog/utils/lookup.hpp"
+#include "pg/catalog/utils/types.hpp"
+#include "pg/connection_context.hpp"
 
 using irs::pg::OID;
 using irs::pg::RegKind;

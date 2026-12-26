@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/print.h"
+#include "catalog/print.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/functional/overload.h>
@@ -71,14 +71,14 @@
 #include <variant>
 #include <vector>
 
-#include "catalog/builtin.h"
-#include "catalog/current_names.h"
-#include "catalog/names.h"
-#include "catalog/role_option.h"
-#include "catalog/secret.h"
-#include "catalog/source.h"
-#include "query/config_variable_names.h"
-#include "search/search_analyzer_impl.h"
+#include "catalog/builtin.hpp"
+#include "catalog/current_names.hpp"
+#include "catalog/names.hpp"
+#include "catalog/role_option.hpp"
+#include "catalog/secret.hpp"
+#include "catalog/source.hpp"
+#include "query/config_variable_names.hpp"
+#include "search/search_analyzer_impl.hpp"
 
 namespace sdb::catalog {
 namespace {

@@ -1,0 +1,124 @@
+query
+SELECT 'POINT Z (1 2 3)'::GEOMETRY::POINT_2D AS z_to_2d, 'POINT (1 2)'::GEOMETRY::POINT_3D AS xy_to_3d, 'POINT M (1 2 3)'::GEOMETRY::POINT_3D AS m_to_3d, 'POINT ZM (1 2 3 4)'::GEOMETRY::POINT_3D AS zm_to_3d,
+       'POINT (1 2)'::GEOMETRY::POINT_4D AS xy_to_4d, 'POINT Z (1 2 3)'::GEOMETRY::POINT_4D AS z_to_4d, 'POINT M (1 2 3)'::GEOMETRY::POINT_4D AS m_to_4d, 'POINT ZM (1 2 3 4)'::GEOMETRY::POINT_4D AS zm_to_4d;
+----
+z_to_2d	xy_to_3d	m_to_3d	zm_to_3d	xy_to_4d	z_to_4d	m_to_4d	zm_to_4d
+(1,2)	(1,2,0)	(1,2,0)	(1,2,3)	(1,2,0,0)	(1,2,3,0)	(1,2,0,3)	(1,2,3,4)
+
+query
+SELECT ST_AsText('LINESTRING M (1 2 3, 4 5 6)'::GEOMETRY::LINESTRING_3D::GEOMETRY) AS line, ST_AsText('POLYGON ZM ((0 0 1 2, 1 0 3 4, 1 1 5 6, 0 0 1 2))'::GEOMETRY::POLYGON_3D::GEOMETRY) AS polygon;
+----
+line	polygon
+LINESTRING Z (1 2 0, 4 5 0)	POLYGON Z ((0 0 1, 1 0 3, 1 1 5, 0 0 1))
+
+query
+SELECT ST_Point2D(0.1 + 0.2::DOUBLE, 1e300)::VARCHAR AS point_2d, ST_Point3D(1, 2, 3)::VARCHAR AS point_3d, ST_Point4D(1, 2, 3, 0.7)::VARCHAR AS point_4d, 'LINESTRING Z (1 2 3, 4 5 6)'::GEOMETRY::LINESTRING_3D::VARCHAR AS line_3d, 'POLYGON Z ((0 0 1, 1 0 3, 1 1 5, 0 0 1))'::GEOMETRY::POLYGON_3D::VARCHAR AS polygon_3d;
+----
+point_2d	point_3d	point_4d	line_3d	polygon_3d
+POINT (0.30000000000000004 1e+300)	POINT Z (1 2 3)	POINT ZM (1 2 3 0.7)	LINESTRING Z (1 2 3, 4 5 6)	POLYGON Z ((0 0 1, 1 0 3, 1 1 5, 0 0 1))
+
+query
+SELECT count(*) AS rows,
+       count(*) FILTER (WHERE ST_AsText(point_2d) <> ST_AsText(point_2d::GEOMETRY) OR point_2d::VARCHAR <> ST_AsText(point_2d::GEOMETRY)) AS points,
+       count(*) FILTER (WHERE ST_AsText(line_2d) <> ST_AsText(line_2d::GEOMETRY) OR line_2d::VARCHAR <> ST_AsText(line_2d::GEOMETRY)) AS lines,
+       count(*) FILTER (WHERE ST_AsText(polygon_2d) <> ST_AsText(polygon_2d::GEOMETRY) OR polygon_2d::VARCHAR <> ST_AsText(polygon_2d::GEOMETRY)) AS polygons
+FROM (SELECT ST_Point2D(i / 7.0, i / 3.0) AS point_2d, [{'x': i / 7.0, 'y': i / 3.0}, {'x': i / 11.0, 'y': i / 13.0}]::STRUCT(x DOUBLE, y DOUBLE)[]::LINESTRING_2D AS line_2d,
+             [[{'x': i / 7.0, 'y': i / 3.0}, {'x': i / 11.0, 'y': i / 13.0}, {'x': i / 7.0, 'y': i / 3.0}]]::STRUCT(x DOUBLE, y DOUBLE)[][]::POLYGON_2D AS polygon_2d FROM generate_series(1, 5000) i) t;
+----
+rows	points	lines	polygons
+5000	0	0	0
+
+query
+SELECT id, point_3d::POINT_2D AS from_3d, point_4d::POINT_2D AS from_4d, point_3d::GEOMETRY::VARCHAR AS geometry, point_4d::VARCHAR AS text
+FROM (SELECT i AS id, CASE WHEN i <> 2 THEN ST_Point3D(i, 2, 3) END AS point_3d, CASE WHEN i <> 2 THEN ST_Point4D(i, 2, 3, 4) END AS point_4d FROM generate_series(1, 4) i) t
+WHERE id > 1 ORDER BY id;
+----
+id	from_3d	from_4d	geometry	text
+2	NULL	NULL	NULL	NULL
+3	(3,2)	(3,2)	POINT Z (3 2 3)	POINT ZM (3 2 3 4)
+4	(4,2)	(4,2)	POINT Z (4 2 3)	POINT ZM (4 2 3 4)
+
+query
+SELECT id, TRY_CAST(geom AS POINT_2D) AS point, ST_AsText(TRY_CAST(geom AS LINESTRING_2D)) AS line, ST_AsText(TRY_CAST(geom AS POLYGON_2D)) AS polygon
+FROM (VALUES (1, 'POINT(1 2)'::GEOMETRY), (2, 'POINT EMPTY'), (3, 'LINESTRING(1 2, 3 4)'), (4, 'LINESTRING EMPTY'), (5, 'POLYGON((0 0, 1 0, 1 1, 0 0))'), (6, 'POLYGON EMPTY'), (7, 'MULTIPOINT(1 2)'), (8, NULL)) t(id, geom)
+ORDER BY id;
+----
+id	point	line	polygon
+1	(1,2)	NULL	NULL
+2	NULL	NULL	NULL
+3	NULL	LINESTRING (1 2, 3 4)	NULL
+4	NULL	LINESTRING EMPTY	NULL
+5	NULL	NULL	POLYGON ((0 0, 1 0, 1 1, 0 0))
+6	NULL	NULL	POLYGON EMPTY
+7	NULL	NULL	NULL
+8	NULL	NULL	NULL
+
+statement error
+SELECT 'LINESTRING(1 2, 3 4)'::GEOMETRY::POINT_2D;
+----
+db error: ERROR: Cannot cast non-point GEOMETRY to POINT_2D
+
+
+statement error
+SELECT 'POINT EMPTY'::GEOMETRY::POINT_4D;
+----
+db error: ERROR: Cannot cast empty point GEOMETRY to POINT_4D
+
+
+statement error
+SELECT 'POINT(1 2)'::GEOMETRY::POLYGON_2D;
+----
+db error: ERROR: Cannot cast non-polygon GEOMETRY to POLYGON_2D
+
+
+query
+SELECT id, ST_Point2DFromWKB(point) AS point, ST_AsText(ST_LineString2DFromWKB(line)) AS line, ST_AsText(ST_Polygon2DFromWKB(polygon)) AS polygon
+FROM (SELECT i AS id, CASE WHEN i <> 4 THEN ST_AsWKB(ST_Point(i, 2)) END AS point, ST_AsWKB(('LINESTRING Z (' || i || ' 1 2, 3 4 5)')::GEOMETRY) AS line, ST_AsWKB(('POLYGON((' || i || ' 0, 9 0, 9 9, ' || i || ' 0))')::GEOMETRY) AS polygon FROM generate_series(1, 6) i) t
+WHERE id % 2 = 0 ORDER BY id;
+----
+id	point	line	polygon
+2	(2,2)	LINESTRING (2 1, 3 4)	POLYGON ((2 0, 9 0, 9 9, 2 0))
+4	NULL	LINESTRING (4 1, 3 4)	POLYGON ((4 0, 9 0, 9 9, 4 0))
+6	(6,2)	LINESTRING (6 1, 3 4)	POLYGON ((6 0, 9 0, 9 9, 6 0))
+
+query
+SELECT ST_Point2DFromWKB(unhex('00000000013FF00000000000004000000000000000')) AS big_endian, ST_Point2DFromWKB(unhex('0101000020E6100000000000000000F03F0000000000000040')) AS with_srid,
+       ST_AsText(ST_LineString2DFromWKB(unhex('010200000000000000'))) AS empty_line, ST_AsText(ST_Polygon2DFromWKB(unhex('010300000000000000'))) AS empty_polygon;
+----
+big_endian	with_srid	empty_line	empty_polygon
+(1,2)	(1,2)	LINESTRING EMPTY	POLYGON EMPTY
+
+statement error
+SELECT ST_Point2DFromWKB(ST_AsWKB('POINT EMPTY'::GEOMETRY));
+----
+db error: ERROR: ST_Point2DFromWKB: WKB is an empty POINT
+
+
+statement error
+SELECT ST_Point2DFromWKB(ST_AsWKB('POINT ZM EMPTY'::GEOMETRY));
+----
+db error: ERROR: ST_Point2DFromWKB: WKB is an empty POINT
+
+
+statement error
+SELECT ST_Point2DFromWKB(ST_AsWKB('LINESTRING EMPTY'::GEOMETRY));
+----
+db error: ERROR: ST_Point2DFromWKB: WKB is not a POINT
+
+
+statement error
+SELECT ST_LineString2DFromWKB(unhex('0101000000000000000000F03F0000000000000040'));
+----
+db error: ERROR: ST_LineString2DFromWKB: WKB is not a LINESTRING
+
+
+statement error
+SELECT ST_Polygon2DFromWKB(unhex('0101000000000000000000F03F0000000000000040'));
+----
+db error: ERROR: ST_Polygon2DFromWKB: WKB is not a POLYGON
+
+
+statement error
+SELECT ST_Point2DFromWKB(unhex('0201000000000000000000F03F0000000000000040'));
+----
+db error: ERROR: Could not parse WKB input: Unsupported byte order 2 in WKB

@@ -37,7 +37,7 @@ relname	attnum	attname	type	is_key	definition
 iic_idx	1	id	integer	yes	id
 iic_idx	2	body	text	yes	body
 iic_idx	3	lower	text	yes	lower(body)
-iic_idx	4	ts	text	yes	(CAST(ts AS VARCHAR))
+iic_idx	4	ts	text	yes	(CAST(ts AS varchar))
 iic_idx	5	n	integer	no	n
 iic_vidx	1	id	integer	yes	id
 iic_vidx	2	body	text	yes	body

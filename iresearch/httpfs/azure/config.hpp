@@ -57,6 +57,7 @@ struct Config {
   std::string base;
   std::string account;
   AuthKind auth = AuthKind::Anonymous;
+  bool refreshed = false;
   std::string key;
   std::string sas;
   std::string bearer;

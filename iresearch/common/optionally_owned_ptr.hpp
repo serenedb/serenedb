@@ -69,7 +69,7 @@ public:
 	}
 	// this looks dirty - but this is the default behavior of raw pointers
 	T *get_mutable() const { // NOLINT: mimic std casing
-		return ptr.get();
+		return ptr.get_mutable();
 	}
 
 	optionally_owned_ptr<T> &operator=(T &ref) {
@@ -85,19 +85,7 @@ public:
 		return *this;
 	}
 
-	bool operator==(const optionally_owned_ptr<T> &rhs) const {
-		if (owned != rhs.owned) {
-			return false;
-		}
-		if (owned_shared != rhs.owned_shared) {
-			return false;
-		}
-		return ptr == rhs.ptr;
-	}
-
-	bool operator!=(const optionally_owned_ptr<T> &rhs) const {
-		return !(*this == rhs);
-	}
+	bool operator==(const optionally_owned_ptr &rhs) const = default;
 
 private:
 	std::unique_ptr<T> owned;

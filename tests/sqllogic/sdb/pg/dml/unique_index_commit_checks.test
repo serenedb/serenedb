@@ -170,8 +170,7 @@ COMMIT
 statement error
 SELECT count(*) FROM uicc_dropped_table
 ----
-db error: ERROR: Table with name uicc_dropped_table does not exist!
-Did you mean "uicc_drop"?
+db error: ERROR: relation "uicc_dropped_table" does not exist<slt:ignore>
 
 
 statement ok
@@ -200,7 +199,7 @@ connection b
 statement error
 COMMIT
 ----
-db error: ERROR: could not serialize access due to concurrent update
+db error: ERROR: could not serialize access due to concurrent update of "uicc_patch"
 
 
 query
@@ -234,7 +233,7 @@ connection b
 statement error
 COMMIT
 ----
-db error: ERROR: could not serialize access due to concurrent update
+db error: ERROR: could not serialize access due to concurrent update of "uicc_patch_committed"
 
 
 query

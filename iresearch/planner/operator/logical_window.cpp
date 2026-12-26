@@ -33,7 +33,7 @@ std::vector<TableIndex> LogicalWindow::GetTableIndex() const {
 
 std::string LogicalWindow::GetName() const {
 #ifdef DEBUG
-	if (DBConfigOptions::debug_print_bindings) {
+	if (RuntimeOptions::debug_print_bindings) {
 		return absl::StrCat(LogicalOperator::GetName(), " #", window_index.index);
 	}
 #endif

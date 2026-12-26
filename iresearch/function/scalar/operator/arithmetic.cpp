@@ -1,4 +1,3 @@
-#include "iresearch/catalog/catalog.hpp"
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/value.hpp"
@@ -432,7 +431,7 @@ bool IntegerOverflowWraps(ClientContext &context) {
 void BindWrappingArithmetic(BoundScalarFunction &bound_function, scalar_function_t function) {
 	bound_function.SetFunctionCallback(std::move(function));
 	bound_function.SetErrorMode(FunctionErrors::CANNOT_ERROR);
-	bound_function.SetArgProperties({});
+	bound_function.DropArgProperties();
 }
 
 template <class CHECKED_OP>
@@ -1180,12 +1179,9 @@ interval_t DivideOperator::Operation(interval_t left, double right) {
 namespace {
 
 [[noreturn, gnu::noinline]] void ThrowDivisionByZero(ExpressionState &state) {
-	auto message = absl::StrCat("Division by zero in expression ", state.expr.ToString(),
-	                            ". Use TRY(...) to return NULL for this expression.");
-	if (state.HasContext() && Catalog::DefaultCompatibility(state.GetContext()) == SqlCompatibility::POSTGRES) {
-		throw Exception(ExceptionType::DIVIDE_BY_ZERO, message);
-	}
-	throw InvalidInputException(message);
+	throw Exception(ExceptionType::DIVIDE_BY_ZERO,
+	                absl::StrCat("Division by zero in expression ", state.expr.ToString(),
+	                             ". Use TRY(...) to return NULL for this expression."));
 }
 
 [[noreturn, gnu::noinline]] void ThrowDivisionOverflow(int64_t left, int64_t right) {

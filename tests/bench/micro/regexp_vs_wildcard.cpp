@@ -33,12 +33,10 @@
 #include <filesystem>
 #include <fstream>
 #include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/common/file_system.hpp>
 #include <iresearch/common/serializer/write_stream.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/count/make.hpp>
 #include <iresearch/search/filters/regexp_filter.hpp>
 #include <iresearch/search/filters/wildcard_filter.hpp>
@@ -151,7 +149,6 @@ class FieldList {
     }
 
     bool operator==(const Iterator& rhs) const { return _it == rhs._it; }
-    bool operator!=(const Iterator& rhs) const { return _it != rhs._it; }
 
     difference_type operator-(const Iterator& rhs) const {
       return _it - rhs._it;
@@ -222,7 +219,6 @@ class BreakIterator {
   bool operator==(const BreakIterator& rhs) const {
     return _wbegin == rhs._wbegin && _wend == rhs._wend;
   }
-  bool operator!=(const BreakIterator& rhs) const { return !(*this == rhs); }
 
   bool Done() const { return _wbegin == _end; }
 
@@ -298,7 +294,7 @@ namespace {
 // Configuration
 
 constexpr std::string_view kEuroparlFallbackPath =
-  "resources/tests/iresearch/europarl.subset.big.txt";
+  "tests/resources/iresearch/europarl.subset.big.txt";
 
 using bench_regexp::kFieldId;
 
@@ -340,10 +336,7 @@ Corpus BuildIndex() {
   std::filesystem::remove_all(tmp_root);
   std::filesystem::create_directories(tmp_root);
 
-  auto* db = &irs::Runtime::Get().Db();
-  auto& fs = duckdb::FileSystem::GetFileSystem(*db);
-  const auto root = tmp_root.string();
-  tests::IndexDir dir{*db, fs, root};
+  tests::IndexDir dir{tmp_root.string()};
 
   tests::IndexOptions options;
   auto writer = dir.Session(std::move(options));

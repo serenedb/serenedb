@@ -1,8 +1,8 @@
 #include "iresearch/parser/tableref/pivotref.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
-#include "iresearch/parser/expression_util.hpp"
 #include "iresearch/common/limits.hpp"
 
 #include "iresearch/common/exception/conversion_exception.hpp"
@@ -38,6 +38,10 @@ std::string PivotColumn::ToString() const {
 		absl::StrAppend(&result, " IN ", SQLIdentifier::ToString(pivot_enum));
 		return result;
 	}
+	if (subquery) {
+		absl::StrAppend(&result, " IN (", subquery->ToString(), ")");
+		return result;
+	}
 	const auto value_formatter = [](std::string *out, const Value &value) {
 		out->append(value.ToSQLString());
 	};
@@ -59,22 +63,16 @@ std::string PivotColumn::ToString() const {
 }
 
 bool PivotColumnEntry::Equals(const PivotColumnEntry &other) const {
-	if (alias != other.alias) {
+	if (alias != other.alias || !ParsedExpression::Equals(expr, other.expr)) {
 		return false;
 	}
-	if (values.size() != other.values.size()) {
-		return false;
-	}
-	for (idx_t i = 0; i < values.size(); i++) {
-		if (!Value::NotDistinctFrom(values[i], other.values[i])) {
-			return false;
-		}
-	}
-	return true;
+	return absl::c_equal(values, other.values, [](const Value &left, const Value &right) {
+		return left.type() == right.type() && Value::NotDistinctFrom(left, right);
+	});
 }
 
 bool PivotColumn::Equals(const PivotColumn &other) const {
-	if (!ExpressionUtil::ListEquals(pivot_expressions, other.pivot_expressions)) {
+	if (!ParsedExpression::ListEquals(pivot_expressions, other.pivot_expressions)) {
 		return false;
 	}
 	if (other.unpivot_names != unpivot_names) {
@@ -91,7 +89,7 @@ bool PivotColumn::Equals(const PivotColumn &other) const {
 			return false;
 		}
 	}
-	return true;
+	return subquery ? subquery->Equals(other.subquery.get()) : !other.subquery;
 }
 
 PivotColumn PivotColumn::Copy() const {
@@ -104,6 +102,7 @@ PivotColumn PivotColumn::Copy() const {
 		result.entries.push_back(entry.Copy());
 	}
 	result.pivot_enum = pivot_enum;
+	result.subquery = subquery ? subquery->Copy() : nullptr;
 	return result;
 }
 
@@ -152,7 +151,7 @@ bool PivotRef::Equals(const TableRef &other_p) const {
 	if (!source->Equals(*other.source)) {
 		return false;
 	}
-	if (!ParsedExpression::ListEquals(aggregates, other.aggregates)) {
+	if (!ParsedExpression::NamedListEquals(aggregates, other.aggregates)) {
 		return false;
 	}
 	if (pivots.size() != other.pivots.size()) {
@@ -164,9 +163,6 @@ bool PivotRef::Equals(const TableRef &other_p) const {
 		}
 	}
 	if (unpivot_names != other.unpivot_names) {
-		return false;
-	}
-	if (alias != other.alias) {
 		return false;
 	}
 	if (groups != other.groups) {
@@ -189,9 +185,8 @@ std::unique_ptr<TableRef> PivotRef::Copy() {
 		copy->pivots.push_back(entry.Copy());
 	}
 	copy->groups = groups;
-	copy->column_name_alias = column_name_alias;
 	copy->include_nulls = include_nulls;
-	copy->alias = alias;
+	CopyProperties(*copy);
 	return std::move(copy);
 }
 

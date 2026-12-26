@@ -162,6 +162,50 @@ a	a
 
 
 statement ok
+CREATE SCHEMA "rcn_Types";
+
+
+statement ok
+CREATE TYPE "rcn_Types"."Mood" AS ENUM ('sad', 'ok');
+
+
+statement ok
+CREATE TYPE "rcn_Types".pair AS ("Left" int, "right" int);
+
+
+query
+SELECT 'ok'::"rcn_Types"."Mood", '{sad}'::"rcn_Types"."Mood"[], '(1,2)'::"rcn_Types".pair, ('(1,2)'::"rcn_Types".pair)."Left";
+----
+Mood	Mood	pair	Left
+ok	{sad}	(1,2)	1
+
+
+query
+SELECT '1'::smallint, '1'::pg_catalog.int4, '{1,2}'::int[2], '{{1}}'::bigint[][], '1'::real, '1'::double precision, '1.5'::numeric(4,1), 't'::boolean;
+----
+int2	int4	int4	int8	float4	float8	numeric	bool
+1	1	{1,2}	{{1}}	1	1	1.5	t
+
+
+query
+SELECT 'ab'::text, 'ab'::varchar, 'ab'::varchar(2), 'ab'::character varying(5), 'ab'::bytea, '101'::bit(3), '{}'::json, '{}'::jsonb;
+----
+text	varchar	varchar	varchar	bytea	bit	json	jsonb
+ab	ab	ab	ab	\\x6162	101	{}	{}
+
+
+query
+SELECT '10:00+00'::time with time zone IS NULL AS a, NULL::time with time zone, NULL::timestamp with time zone, NULL::timestamptz(3), NULL::timestamp, NULL::date;
+----
+a	timetz	timestamptz	timestamptz	timestamp	date
+f	NULL	NULL	NULL	NULL	NULL
+
+
+statement ok
+DROP SCHEMA "rcn_Types" CASCADE;
+
+
+statement ok
 DROP VIEW rcn_view;
 
 

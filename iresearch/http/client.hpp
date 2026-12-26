@@ -135,6 +135,7 @@ struct Request {
   std::span<const std::span<const char>> body;
   uint64_t expected_bytes = 0;
   RetryBudget* budget = nullptr;
+  bool once = false;
 };
 
 class Headers {
@@ -207,10 +208,9 @@ class Exchange final : public duckdb::InterruptListener {
   int More();
   ptrdiff_t ReadBody(std::span<char> into);
 
-  bool Done();
+  bool Done(bool keep = true);
   void Fail();
   bool Failed();
-  void Abort() noexcept;
   Result Finish();
 
  private:
@@ -218,6 +218,9 @@ class Exchange final : public duckdb::InterruptListener {
   void Adopt(std::unique_ptr<Connection> connection) noexcept;
   void Drop(bool keep) noexcept;
   bool Retry(bool throttled, std::string_view retry_after);
+  bool Repeatable() const noexcept {
+    return _method != Method::Post && !_request.once;
+  }
   bool Stopped();
   bool Logged() const;
   void Log();
@@ -254,7 +257,7 @@ Result Send(const Request& request, const Options& options, Handler& handler) {
   detail::Exchange exchange{request, options};
   while (exchange.Next()) {
     if (!handler.OnHead(exchange.GetHead())) {
-      exchange.Abort();
+      exchange.Done(false);
       break;
     }
     bool ok = true;
@@ -326,6 +329,7 @@ struct StringSink {
 
 struct Response {
   uint16_t status = 0;
+  bool unsent = false;
   std::string url;
   std::string error;
   std::vector<std::pair<std::string, std::string>> headers;

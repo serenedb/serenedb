@@ -9,10 +9,6 @@
 
 namespace duckdb {
 
-bool LogicalPlanVerificationPathComponent::operator==(const LogicalPlanVerificationPathComponent &other) const {
-	return type == other.type && ordinal == other.ordinal;
-}
-
 bool LogicalPlanVerificationPath::IsValid() const {
 	bool expression_path;
 	switch (root) {
@@ -48,10 +44,6 @@ bool LogicalPlanVerificationPath::IsValid() const {
 		}
 	}
 	return true;
-}
-
-bool LogicalPlanVerificationPath::operator==(const LogicalPlanVerificationPath &other) const {
-	return root == other.root && components == other.components;
 }
 
 static uint8_t PathComponentOrder(LogicalPlanVerificationPathComponentType type) {
@@ -95,17 +87,8 @@ bool LogicalPlanVerificationFunctionIdentity::IsValid() const {
 	return true;
 }
 
-bool LogicalPlanVerificationFunctionIdentity::operator==(const LogicalPlanVerificationFunctionIdentity &other) const {
-	return catalog == other.catalog && schema == other.schema && name == other.name && arguments == other.arguments &&
-	       return_type == other.return_type;
-}
-
 bool LogicalPlanVerificationTypeMismatch::IsValid() const {
 	return expected_type.IsComplete() && actual_type.IsComplete();
-}
-
-bool LogicalPlanVerificationTypeMismatch::operator==(const LogicalPlanVerificationTypeMismatch &other) const {
-	return expected_type == other.expected_type && actual_type == other.actual_type;
 }
 
 LogicalPlanVerificationConstructIdentity
@@ -188,12 +171,6 @@ bool LogicalPlanVerificationConstructIdentity::IsValid() const {
 	}
 }
 
-bool LogicalPlanVerificationConstructIdentity::operator==(const LogicalPlanVerificationConstructIdentity &other) const {
-	return type == other.type && logical_operator == other.logical_operator && expression == other.expression &&
-	       function == other.function && logical_type == other.logical_type && type_mismatch == other.type_mismatch &&
-	       identifier == other.identifier;
-}
-
 template <class T>
 static bool SerializedLess(const T &left, const T &right) {
 	MemoryStream left_stream;
@@ -228,12 +205,6 @@ static bool SerializedEquals(const T &left, const T &right) {
 
 static bool FunctionIdentityLess(const LogicalPlanVerificationFunctionIdentity &left,
                                  const LogicalPlanVerificationFunctionIdentity &right) {
-	if (left.catalog != right.catalog) {
-		return left.catalog < right.catalog;
-	}
-	if (left.schema != right.schema) {
-		return left.schema < right.schema;
-	}
 	if (left.name != right.name) {
 		return left.name < right.name;
 	}

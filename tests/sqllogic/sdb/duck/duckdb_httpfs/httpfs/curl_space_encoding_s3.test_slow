@@ -39,14 +39,14 @@ mode skip https://github.com/serenedb/serenedb/issues/4036
 
 # For HTTP urls, we also allow regular spaces, which will get encoded to %20 by duckdb
 query
-SELECT * FROM "http://test-bucket-public.${MINIO_HOST}:${MINIO_PORT}/${__DATABASE__}/url_encode/just because you can doesnt mean you should.parquet" LIMIT 1;
+SELECT * FROM 'http://test-bucket-public.${MINIO_HOST}:${MINIO_PORT}/${__DATABASE__}/url_encode/just because you can doesnt mean you should.parquet' LIMIT 1;
 ----
 1
 
 mode unskip
 
 query
-SELECT * FROM "http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/url_encode/just%20because%20you%20can%20doesnt%20mean%20you%20should.parquet" LIMIT 1;
+SELECT * FROM 'http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/url_encode/just%20because%20you%20can%20doesnt%20mean%20you%20should.parquet' LIMIT 1;
 ----
 ?column?
 1

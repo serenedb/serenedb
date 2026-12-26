@@ -96,6 +96,11 @@ SELECT max(y.name), count(*) FROM unique_q q JOIN (SELECT b.name, 'r' || b.id AS
 ----
 a name long enough not to be compressed 999	32426
 
+query
+SELECT max(y.name), count(*) FROM unique_q q JOIN (SELECT b.name, 'r' || b.id AS r FROM (SELECT * FROM p_small JOIN long_b USING (id)) b JOIN range(100) t(k) ON (b.id + t.k) % 7 <> 9) y USING (r);
+----
+a name long enough not to be compressed 999	414600
+
 statement ok
 CREATE SECURE VIEW repeated_names AS SELECT b.name, 'r' || b.id AS r FROM (SELECT * FROM p_small JOIN long_b USING (id)) b, range(100) t(k);
 
@@ -108,3 +113,21 @@ query
 SELECT max(b.name), count(*) FROM p_small p JOIN long_b b ON b.id = p.id CROSS JOIN generate_series(1, 100) t(k) WHERE (b.id + t.k) % 97 = 5;
 ----
 a name long enough not to be compressed 999	4278
+
+# the build key of a join that only looks up whether a key exists is the probe side's column
+statement ok
+CREATE TABLE few_keys AS SELECT i AS id, i * 16 AS k FROM range(2000) t(i);
+
+statement ok
+CREATE TABLE fact AS SELECT i AS rn, i % 2000 AS id FROM range(100000) t(i);
+
+statement ok
+CREATE TABLE build_keys AS SELECT i * 16 AS k FROM range(4096) t(i);
+
+statement ok
+SET disabled_optimizers = 'unused_columns,compressed_materialization';
+
+query
+SELECT max(y.bk), count(*) FROM range(200000) u(x) JOIN (SELECT p.rn, b.k AS bk FROM (SELECT f.rn, CASE WHEN f.rn < 4096 OR random() < 0 THEN l.k ELSE (l.k + 16) - 16 END AS k2 FROM fact f JOIN few_keys l ON f.id = l.id) p JOIN build_keys b ON p.k2 = b.k) y ON u.x = y.rn;
+----
+31984	100000

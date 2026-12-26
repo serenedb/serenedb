@@ -366,11 +366,17 @@ bool EveryChunkHasSameDictionary(const PhysicalOperator& op, idx_t column_idx) {
       return column_idx < probe_side.GetTypes().size() &&
              EveryChunkHasSameDictionary(probe_side, column_idx);
     }
-    case PhysicalOperatorType::HASH_JOIN:
+    case PhysicalOperatorType::HASH_JOIN: {
       // a probe column is forwarded as it arrives, but read back from the row
       // store when the probe side spills
-      return column_idx >=
-             downCast<PhysicalHashJoin>(op).lhs_output_columns.col_idxs.size();
+      auto& join = downCast<PhysicalHashJoin>(op);
+      auto& build_columns = join.rhs_output_columns.col_idxs;
+      const auto probe_count = join.lhs_output_columns.col_idxs.size();
+      return column_idx >= probe_count &&
+             column_idx - probe_count < build_columns.size() &&
+             build_columns[column_idx - probe_count] >=
+               join.condition_types.size();
+    }
     default:
       return false;
   }

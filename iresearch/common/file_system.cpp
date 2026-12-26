@@ -315,18 +315,10 @@ std::string FileSystem::JoinPath(std::string_view a, std::string_view b) {
   // an SSE-C key, ...). Appending a path segment after it would bury the query
   // mid-path and corrupt both the query and the object path, so join onto the
   // path without the query and keep the query at the very end.
-  auto scheme = a.find("://");
-  if (scheme != std::string_view::npos) {
-    auto query = a.find('?', scheme + 3);
-    if (query != std::string_view::npos) {
-      auto result = Path::FromString(a.substr(0, query))
-                      .Join(Path::FromString(b))
-                      .ToString();
-      result += a.substr(query);
-      return result;
-    }
-  }
-  return Path::FromString(a).Join(Path::FromString(b)).ToString();
+  const auto directory = Path::WithoutQuery(a);
+  return absl::StrCat(
+    Path::FromString(directory).Join(Path::FromString(b)).ToString(),
+    a.substr(directory.size()));
 }
 
 std::string FileSystem::ConvertSeparators(const std::string& path) {

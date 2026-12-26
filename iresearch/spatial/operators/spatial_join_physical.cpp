@@ -42,6 +42,7 @@
 #include "iresearch/spatial/util/math.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -543,7 +544,7 @@ PhysicalSpatialJoin::PhysicalSpatialJoin(
   // copied blobs per thread.
   caching_supported = false;
 
-  auto& func = condition->Cast<BoundFunctionExpression>();
+  auto& func = downCast<BoundFunctionExpression>(*condition);
 
   // Extract the probe side and build side join keys
   probe_side_key = func.GetChildren()[0].get();
@@ -556,7 +557,7 @@ PhysicalSpatialJoin::PhysicalSpatialJoin(
   // Always make sure we have a consistent order of the output columns,
   // regardless if we have projection maps or not
 
-  const auto& lop = op.Cast<LogicalSpatialJoin>();
+  const auto& lop = downCast<LogicalSpatialJoin>(op);
 
   // Probe-side
   const auto& probe_side_input_types = children[0].get().types;
@@ -577,7 +578,7 @@ PhysicalSpatialJoin::PhysicalSpatialJoin(
   // TODO: Loop over multiple conds
   if (build_side_key->GetExpressionClass() == ExpressionClass::BOUND_REF) {
     conditions_in_layout.emplace(
-      build_side_key->Cast<BoundReferenceExpression>().Index(),
+      downCast<BoundReferenceExpression>(*build_side_key).Index(),
       0);  // TODO: i, not 0
   }
   // TODO Add rest too
@@ -746,7 +747,7 @@ class SpatialJoinLocalState final : public LocalSinkState {
 
 std::unique_ptr<LocalSinkState> PhysicalSpatialJoin::GetLocalSinkState(
   ExecutionContext& context) const {
-  // auto &gstate = sink_state->Cast<SpatialJoinGlobalState>();
+  // auto &gstate = downCast<SpatialJoinGlobalState>(*sink_state);
   auto lstate =
     std::make_unique<SpatialJoinLocalState>(*this, context.client, layout);
   return std::move(lstate);
@@ -755,7 +756,7 @@ std::unique_ptr<LocalSinkState> PhysicalSpatialJoin::GetLocalSinkState(
 SinkResultType PhysicalSpatialJoin::Sink(ExecutionContext& context,
                                          DataChunk& chunk,
                                          OperatorSinkInput& input) const {
-  auto& lstate = input.local_state.Cast<SpatialJoinLocalState>();
+  auto& lstate = downCast<SpatialJoinLocalState>(input.local_state);
 
   lstate.build_side_key_chunk.Reset();
   lstate.build_side_key_executor.Execute(chunk, lstate.build_side_key_chunk);
@@ -800,8 +801,8 @@ SinkResultType PhysicalSpatialJoin::Sink(ExecutionContext& context,
 
 SinkCombineResultType PhysicalSpatialJoin::Combine(
   ExecutionContext& context, OperatorSinkCombineInput& input) const {
-  auto& gstate = input.global_state.Cast<SpatialJoinGlobalState>();
-  auto& lstate = input.local_state.Cast<SpatialJoinLocalState>();
+  auto& gstate = downCast<SpatialJoinGlobalState>(input.global_state);
+  auto& lstate = downCast<SpatialJoinLocalState>(input.local_state);
 
   // Flush the append state
   lstate.collection->FinishAppend(lstate.append_state);
@@ -821,7 +822,7 @@ SinkCombineResultType PhysicalSpatialJoin::Combine(
 SinkFinalizeType PhysicalSpatialJoin::Finalize(
   Pipeline& pipeline, Event& event, ClientContext& context,
   OperatorSinkFinalizeInput& input) const {
-  auto& gstate = input.global_state.Cast<SpatialJoinGlobalState>();
+  auto& gstate = downCast<SpatialJoinGlobalState>(input.global_state);
 
   if (gstate.collection->Count() == 0) {
     return EmptyResultIfRHSIsEmpty() ? SinkFinalizeType::NO_OUTPUT_POSSIBLE
@@ -1049,7 +1050,7 @@ std::unique_ptr<OperatorState> PhysicalSpatialJoin::GetOperatorState(
   // Create a match expression using the condition, that will be used to filter
   // the results
   lstate->match_expr = condition->Copy();
-  auto& func_expr = lstate->match_expr->Cast<BoundFunctionExpression>();
+  auto& func_expr = downCast<BoundFunctionExpression>(*lstate->match_expr);
   func_expr.GetChildrenMutable()[0] =
     std::make_unique<BoundReferenceExpression>(probe_side_key->GetReturnType(),
                                                0);
@@ -1085,7 +1086,7 @@ std::unique_ptr<OperatorState> PhysicalSpatialJoin::GetOperatorState(
 
 std::unique_ptr<GlobalOperatorState>
 PhysicalSpatialJoin::GetGlobalOperatorState(ClientContext& context) const {
-  auto& gstate = sink_state->Cast<SpatialJoinGlobalState>();
+  auto& gstate = downCast<SpatialJoinGlobalState>(*sink_state);
 
   auto result = std::make_unique<SpatialJoinGlobalOperatorState>();
   // Steal the built rtree from the sink state.
@@ -1099,8 +1100,8 @@ PhysicalSpatialJoin::GetGlobalOperatorState(ClientContext& context) const {
 OperatorResultType PhysicalSpatialJoin::ExecuteInternal(
   ExecutionContext& context, DataChunk& input, DataChunk& chunk,
   GlobalOperatorState& gstate_p, OperatorState& lstate_p) const {
-  auto& gstate = gstate_p.Cast<SpatialJoinGlobalOperatorState>();
-  auto& lstate = lstate_p.Cast<SpatialJoinLocalOperatorState>();
+  auto& gstate = downCast<SpatialJoinGlobalOperatorState>(gstate_p);
+  auto& lstate = downCast<SpatialJoinLocalOperatorState>(lstate_p);
 
   idx_t output_index = 0;
   idx_t output_count = STANDARD_VECTOR_SIZE;
@@ -1439,7 +1440,7 @@ class SpatialJoinGlobalSourceState final : public GlobalSourceState {
   explicit SpatialJoinGlobalSourceState(const PhysicalSpatialJoin& op)
     : op(op) {
     D_ASSERT(op.sink_state);
-    const auto& state = op.op_state->Cast<SpatialJoinGlobalOperatorState>();
+    const auto& state = downCast<SpatialJoinGlobalOperatorState>(*op.op_state);
 
     // Initialize a parallel scan
     std::vector<column_t> column_ids;
@@ -1469,13 +1470,13 @@ class SpatialJoinGlobalSourceState final : public GlobalSourceState {
 
  public:
   idx_t MaxThreads() override {
-    const auto& state = op.op_state->Cast<SpatialJoinGlobalOperatorState>();
+    const auto& state = downCast<SpatialJoinGlobalOperatorState>(*op.op_state);
     return state.collection->ChunkCount();
   }
 
   bool Scan(TupleDataLocalScanState& local_scan, DataChunk& chunk) {
     const auto& collection =
-      op.op_state->Cast<SpatialJoinGlobalOperatorState>().collection;
+      downCast<SpatialJoinGlobalOperatorState>(*op.op_state).collection;
 
     absl::MutexLock guard(scan_lock);
     const auto not_empty = collection->Scan(scan_state, local_scan, chunk);
@@ -1490,7 +1491,7 @@ class SpatialJoinLocalSourceState final : public LocalSourceState {
   explicit SpatialJoinLocalSourceState(const PhysicalSpatialJoin& op)
     : match_sel(STANDARD_VECTOR_SIZE) {
     D_ASSERT(op.sink_state);
-    const auto& state = op.op_state->Cast<SpatialJoinGlobalOperatorState>();
+    const auto& state = downCast<SpatialJoinGlobalOperatorState>(*op.op_state);
 
     std::vector<column_t> column_ids;
 
@@ -1528,8 +1529,8 @@ SourceResultType PhysicalSpatialJoin::GetDataInternal(
   OperatorSourceInput& input) const {
   D_ASSERT(PropagatesBuildSide(join_type));
 
-  auto& gstate = input.global_state.Cast<SpatialJoinGlobalSourceState>();
-  auto& lstate = input.local_state.Cast<SpatialJoinLocalSourceState>();
+  auto& gstate = downCast<SpatialJoinGlobalSourceState>(input.global_state);
+  auto& lstate = downCast<SpatialJoinLocalSourceState>(input.local_state);
 
   if (!gstate.Scan(lstate.scan_state, lstate.scan_chunk)) {
     return SourceResultType::FINISHED;
@@ -1573,7 +1574,7 @@ SourceResultType PhysicalSpatialJoin::GetDataInternal(
 
 ProgressData PhysicalSpatialJoin::GetProgress(ClientContext& context,
                                               GlobalSourceState& gstate) const {
-  const auto& state = gstate.Cast<SpatialJoinGlobalSourceState>();
+  const auto& state = downCast<SpatialJoinGlobalSourceState>(gstate);
   ProgressData res;
   if (state.tuples_maximum) {
     res.done = state.tuples_scanned.load();

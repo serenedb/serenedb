@@ -17,6 +17,7 @@
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/tableref/bound_at_clause.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -39,7 +40,7 @@ static bool EmitsRowsAsRead(const LogicalOperator& op) {
     case LogicalOperatorType::LOGICAL_DUMMY_SCAN:
       break;
     case LogicalOperatorType::LOGICAL_GET: {
-      auto& get = op.Cast<LogicalGet>();
+      auto& get = downCast<LogicalGet>(op);
       if (get.table_filters.HasFilters() || get.extra_info.sample_options ||
           get.dynamic_filters) {
         return false;
@@ -97,7 +98,7 @@ LogicalSecureView::LogicalSecureView(std::string view_name_p,
 
 void LogicalSecureView::AnalyzeStatistics(LogicalOperator& plan) {
   if (plan.type == LogicalOperatorType::LOGICAL_SECURE_VIEW) {
-    plan.Cast<LogicalSecureView>().propagate_statistics =
+    downCast<LogicalSecureView>(plan).propagate_statistics =
       EmitsRowsAsRead(*plan.children[0]);
   }
   for (auto& child : plan.children) {

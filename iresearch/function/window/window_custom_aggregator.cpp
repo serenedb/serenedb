@@ -13,6 +13,7 @@
 
 #include "iresearch/common/enums/window_aggregation_mode.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -125,7 +126,7 @@ void WindowCustomAggregator::Finalize(ExecutionContext& context,
                                       const FrameStats& stats,
                                       OperatorSinkInput& sink) {
   // Single threaded Finalize for now
-  auto& gcsink = sink.global_state.Cast<WindowCustomAggregatorGlobalState>();
+  auto& gcsink = downCast<WindowCustomAggregatorGlobalState>(sink.global_state);
   absl::MutexLock gestate_guard(gcsink.lock);
   if (gcsink.finalized) {
     return;
@@ -147,7 +148,7 @@ void WindowCustomAggregator::Finalize(ExecutionContext& context,
   gcsink.glstate = GetLocalState(context, gcsink);
 
   if (aggr.function.HasWindowInitCallback()) {
-    auto& gcstate = gcsink.glstate->Cast<WindowCustomAggregatorLocalState>();
+    auto& gcstate = downCast<WindowCustomAggregatorLocalState>(*gcsink.glstate);
     WindowPartitionInput partition(context, inputs, count, gcsink.input_ids,
                                    all_valids, filter_packed, stats,
                                    sink.interrupt_state);
@@ -170,12 +171,12 @@ void WindowCustomAggregator::Evaluate(ExecutionContext& context,
                                       const DataChunk& bounds, Vector& result,
                                       idx_t count, idx_t row_idx,
                                       OperatorSinkInput& sink) const {
-  auto& lcstate = sink.local_state.Cast<WindowCustomAggregatorLocalState>();
+  auto& lcstate = downCast<WindowCustomAggregatorLocalState>(sink.local_state);
   auto& frames = lcstate.frames;
   const_data_ptr_t gstate_p = nullptr;
-  auto& gcsink = sink.global_state.Cast<WindowCustomAggregatorGlobalState>();
+  auto& gcsink = downCast<WindowCustomAggregatorGlobalState>(sink.global_state);
   if (gcsink.glstate) {
-    auto& gcstate = gcsink.glstate->Cast<WindowCustomAggregatorLocalState>();
+    auto& gcstate = downCast<WindowCustomAggregatorLocalState>(*gcsink.glstate);
     gstate_p = gcstate.state.data();
   }
 

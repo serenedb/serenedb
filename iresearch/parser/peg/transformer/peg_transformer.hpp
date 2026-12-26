@@ -60,6 +60,7 @@
 #include "iresearch/parser/tableref/match_recognize_ref.hpp"
 #include "iresearch/parser/tableref/pivotref.hpp"
 #include "iresearch/parser/tableref/showref.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -112,13 +113,13 @@ class PEGTransformer {
                   std::is_same_v<T, Identifier>) {
       switch (parse_result.type) {
         case ParseResultType::IDENTIFIER:
-          return parse_result.Cast<IdentifierParseResult>().identifier;
+          return downCast<IdentifierParseResult>(parse_result).identifier;
         case ParseResultType::KEYWORD:
           return T(FoldKeyword(parse_result));
         case ParseResultType::STRING:
-          return T(parse_result.Cast<StringLiteralParseResult>().result);
+          return T(downCast<StringLiteralParseResult>(parse_result).result);
         case ParseResultType::OPERATOR:
-          return T(parse_result.Cast<OperatorParseResult>().operator_token);
+          return T(downCast<OperatorParseResult>(parse_result).operator_token);
         default:
           break;
       }
@@ -199,7 +200,7 @@ class PEGTransformer {
   std::unique_ptr<WindowExpression> GetWindowClause(
     const Identifier& window_name);
   static std::string FoldKeyword(ParseResult& keyword) {
-    return absl::AsciiStrToLower(keyword.Cast<KeywordParseResult>().keyword);
+    return absl::AsciiStrToLower(downCast<KeywordParseResult>(keyword).keyword);
   }
   void AddDepth(idx_t levels) { height += levels; }
   idx_t StatementHeight() const { return height; }
@@ -290,7 +291,7 @@ class PEGTransformer {
 };
 
 inline ParseResult& GetChoiceResult(ParseResult& parse_result) {
-  return parse_result.Cast<ListParseResult>()
+  return downCast<ListParseResult>(parse_result)
     .Child<ChoiceParseResult>(0)
     .GetResult();
 }

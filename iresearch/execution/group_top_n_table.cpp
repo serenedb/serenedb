@@ -30,6 +30,7 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/temporary_memory_manager.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pairwise_merge.hpp"
 #include "pdqsort.h"
 
@@ -78,12 +79,6 @@ class GroupTopNRun {
   virtual void Scan(idx_t offset, idx_t count, Vector& row_locations,
                     const std::vector<column_t>& column_ids, DataChunk& result,
                     std::vector<std::unique_ptr<Vector>>& cast_vectors) = 0;
-
-  template<typename TARGET>
-  TARGET& Cast() {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<TARGET&>(*this);
-  }
 };
 
 template<typename CODEC>
@@ -114,7 +109,7 @@ class GroupTopNKeyRun final : public GroupTopNRun {
   }
 
   bool ShouldAbsorb(GroupTopNRun& other_p) final {
-    auto& other = other_p.Cast<GroupTopNKeyRun<CODEC>>();
+    auto& other = downCast<GroupTopNKeyRun<CODEC>>(other_p);
     if (buffer.Full() && other.buffer.Full()) {
       return !(other.buffer.Keys().back() < buffer.Keys().back());
     }
@@ -122,7 +117,7 @@ class GroupTopNKeyRun final : public GroupTopNRun {
   }
 
   void Merge(GroupTopNRun& other_p) final {
-    auto& other = other_p.Cast<GroupTopNKeyRun<CODEC>>();
+    auto& other = downCast<GroupTopNKeyRun<CODEC>>(other_p);
     auto& keys = buffer.Keys();
     auto& other_keys = other.buffer.Keys();
     if (other_keys.empty() ||
@@ -454,7 +449,7 @@ std::unique_ptr<LocalSinkState> GroupTopNTable::GetLocalSinkState(
 void GroupTopNTable::ResetGlobalSinkState(ClientContext&,
                                           GlobalSinkState& gstate_p,
                                           idx_t thread_count) const {
-  auto& gstate = gstate_p.Cast<GroupTopNGlobalSinkState>();
+  auto& gstate = downCast<GroupTopNGlobalSinkState>(gstate_p);
   gstate.merge.Take();
   gstate.output.reset();
   gstate.bound->Reset();
@@ -463,7 +458,7 @@ void GroupTopNTable::ResetGlobalSinkState(ClientContext&,
 
 void GroupTopNTable::ResetLocalSinkState(ExecutionContext&, GlobalSinkState&,
                                          LocalSinkState& lstate_p) const {
-  auto& lstate = lstate_p.Cast<GroupTopNLocalSinkState>();
+  auto& lstate = downCast<GroupTopNLocalSinkState>(lstate_p);
   lstate.group_chunk.Reset();
   lstate.run.reset();
 }
@@ -471,8 +466,8 @@ void GroupTopNTable::ResetLocalSinkState(ExecutionContext&, GlobalSinkState&,
 void GroupTopNTable::Sink(ExecutionContext& context, DataChunk& chunk,
                           OperatorSinkInput& input, DataChunk& payload_input,
                           const std::vector<idx_t>& filter) const {
-  auto& gstate = input.global_state.Cast<GroupTopNGlobalSinkState>();
-  auto& lstate = input.local_state.Cast<GroupTopNLocalSinkState>();
+  auto& gstate = downCast<GroupTopNGlobalSinkState>(input.global_state);
+  auto& lstate = downCast<GroupTopNLocalSinkState>(input.local_state);
   auto& bound = *gstate.bound;
   if (!lstate.admission) {
     lstate.admission = std::make_unique<GroupLimitBoundFilter>(
@@ -502,8 +497,8 @@ void GroupTopNTable::Sink(ExecutionContext& context, DataChunk& chunk,
 
 void GroupTopNTable::Combine(ExecutionContext&, GlobalSinkState& gstate_p,
                              LocalSinkState& lstate_p) const {
-  auto& gstate = gstate_p.Cast<GroupTopNGlobalSinkState>();
-  auto& lstate = lstate_p.Cast<GroupTopNLocalSinkState>();
+  auto& gstate = downCast<GroupTopNGlobalSinkState>(gstate_p);
+  auto& lstate = downCast<GroupTopNLocalSinkState>(lstate_p);
   if (!lstate.run) {
     return;
   }
@@ -517,7 +512,7 @@ void GroupTopNTable::Combine(ExecutionContext&, GlobalSinkState& gstate_p,
 }
 
 void GroupTopNTable::Finalize(ClientContext&, GlobalSinkState& gstate_p) const {
-  auto& gstate = gstate_p.Cast<GroupTopNGlobalSinkState>();
+  auto& gstate = downCast<GroupTopNGlobalSinkState>(gstate_p);
   gstate.output = gstate.merge.Take();
   gstate.temporary_memory_state->SetZero();
 }
@@ -534,13 +529,13 @@ std::unique_ptr<LocalSourceState> GroupTopNTable::GetLocalSourceState(
 
 void GroupTopNTable::ResetGlobalSourceState(ClientContext&,
                                             GlobalSourceState& gstate_p) const {
-  auto& gstate = gstate_p.Cast<GroupTopNGlobalSourceState>();
+  auto& gstate = downCast<GroupTopNGlobalSourceState>(gstate_p);
   gstate.next = offset;
 }
 
 void GroupTopNTable::ResetLocalSourceState(ExecutionContext&,
                                            LocalSourceState& lstate_p) const {
-  auto& lstate = lstate_p.Cast<GroupTopNLocalSourceState>();
+  auto& lstate = downCast<GroupTopNLocalSourceState>(lstate_p);
   lstate.aggregate_allocator.Reset();
   lstate.row_state.addresses.reset();
   lstate.scan_chunk.Reset();
@@ -549,9 +544,9 @@ void GroupTopNTable::ResetLocalSourceState(ExecutionContext&,
 SourceResultType GroupTopNTable::GetData(ExecutionContext&, DataChunk& chunk,
                                          GlobalSinkState& sink_p,
                                          OperatorSourceInput& input) const {
-  auto& sink = sink_p.Cast<GroupTopNGlobalSinkState>();
-  auto& gstate = input.global_state.Cast<GroupTopNGlobalSourceState>();
-  auto& lstate = input.local_state.Cast<GroupTopNLocalSourceState>();
+  auto& sink = downCast<GroupTopNGlobalSinkState>(sink_p);
+  auto& gstate = downCast<GroupTopNGlobalSourceState>(input.global_state);
+  auto& lstate = downCast<GroupTopNLocalSourceState>(input.local_state);
   const auto end = sink.output ? sink.output->Count() : 0;
   if (gstate.next >= end) {
     return SourceResultType::FINISHED;
@@ -572,8 +567,8 @@ SourceResultType GroupTopNTable::GetData(ExecutionContext&, DataChunk& chunk,
 ProgressData GroupTopNTable::GetProgress(ClientContext&,
                                          GlobalSinkState& sink_p,
                                          GlobalSourceState& gstate_p) const {
-  auto& sink = sink_p.Cast<GroupTopNGlobalSinkState>();
-  auto& gstate = gstate_p.Cast<GroupTopNGlobalSourceState>();
+  auto& sink = downCast<GroupTopNGlobalSinkState>(sink_p);
+  auto& gstate = downCast<GroupTopNGlobalSourceState>(gstate_p);
   const auto end = sink.output ? sink.output->Count() : 0;
   ProgressData progress;
   progress.done = static_cast<double>(std::min(gstate.next, end));

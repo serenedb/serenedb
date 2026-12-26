@@ -37,6 +37,7 @@
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/simd.hpp"
 
 namespace duckdb {
@@ -808,7 +809,7 @@ optional_idx GroupedAggregateHashTable::AddDictionaryGroups(
 
 static void SliceDictionary(Vector& result, Vector& input,
                             const SelectionVector& entries, const idx_t count) {
-  auto& dictionary = input.BufferMutable().Cast<DictionaryBuffer>();
+  auto& dictionary = downCast<DictionaryBuffer>(input.BufferMutable());
   const auto& entry = dictionary.GetEntry();
   if (DictionaryVector::FindTextHashes(input)) {
     result.Dictionary(dictionary.GetEntryPtr(), entries, count);
@@ -816,7 +817,7 @@ static void SliceDictionary(Vector& result, Vector& input,
   }
   result.Slice(entry.data, entries, count);
   if (entry.cached_texts) {
-    result.BufferMutable().Cast<DictionaryBuffer>().GetEntry().cached_texts =
+    downCast<DictionaryBuffer>(result.BufferMutable()).GetEntry().cached_texts =
       entry.cached_texts;
   }
 }

@@ -35,6 +35,7 @@
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/sql_export/logical_plan_sql_exporter_internal.hpp"
 #include "iresearch/planner/sql_export_helpers.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -311,13 +312,13 @@ SQLSourceQueryResult LogicalPlanSQLExportHelpers::ReconstructSQLSource(
     if (source->type != TableReferenceType::BASE_TABLE) {
       return {nullptr, "at_clause"};
     }
-    source->Cast<BaseTableRef>().at_clause = std::make_unique<AtClause>(
+    downCast<BaseTableRef>(*source).at_clause = std::make_unique<AtClause>(
       get.at_clause->Unit(),
       ConstantExpression::FromValue(get.at_clause->GetValue()));
   }
   auto& function_ref = *source;
   if (source->type == TableReferenceType::TABLE_FUNCTION) {
-    source->Cast<TableFunctionRef>().with_ordinality =
+    downCast<TableFunctionRef>(*source).with_ordinality =
       get.ordinality_idx.IsValid() || source_ordinality
         ? OrdinalityType::WITH_ORDINALITY
         : OrdinalityType::WITHOUT_ORDINALITY;

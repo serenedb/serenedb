@@ -19,6 +19,7 @@
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -129,8 +130,8 @@ Logger& LoggerOf(const WriteLogBindData& info) {
 void WriteLogFunction(DataChunk& args, ExpressionState& state, Vector& result) {
   D_ASSERT(args.ColumnCount() >= 1);
 
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-  const auto& info = func_expr.BindInfo()->Cast<WriteLogBindData>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  const auto& info = downCast<WriteLogBindData>(*func_expr.BindInfo());
 
   UnifiedVectorFormat idata;
   args.data[0].ToUnifiedFormat(idata);

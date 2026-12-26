@@ -30,6 +30,7 @@
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/storage/object_cache.hpp"
 #include "iresearch/storage/temporary_memory_manager.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -38,7 +39,9 @@ static const CachedTexts* TextsOf(const Vector& vector) {
       vector.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
     return nullptr;
   }
-  return vector.Buffer().Cast<DictionaryBuffer>().GetEntry().cached_texts.get();
+  return downCast<DictionaryBuffer>(vector.Buffer())
+    .GetEntry()
+    .cached_texts.get();
 }
 
 static idx_t RowsOfSource(ClientContext& context, Pipeline& pipeline) {
@@ -46,7 +49,7 @@ static idx_t RowsOfSource(ClientContext& context, Pipeline& pipeline) {
   if (!source || source->type != PhysicalOperatorType::TABLE_SCAN) {
     return 0;
   }
-  const auto& scan = source->Cast<PhysicalTableScan>();
+  const auto& scan = downCast<PhysicalTableScan>(*source);
   const auto cardinality = scan.function.cardinality;
   const auto statistics =
     cardinality ? cardinality(context, scan.bind_data.get()) : nullptr;

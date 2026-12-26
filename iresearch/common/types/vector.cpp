@@ -39,6 +39,7 @@
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/main/config.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -200,7 +201,7 @@ void Vector::Reinterpret(const Vector& other) {
       other_type != this_type) {
     Vector new_vector(this_type, nullptr);
     new_vector.Reinterpret(DictionaryVector::Child(other));
-    auto& old_dict = buffer->Cast<DictionaryBuffer>();
+    auto& old_dict = downCast<DictionaryBuffer>(*buffer);
     auto new_entry = std::make_shared<DictionaryEntry>(std::move(new_vector));
     // reinterpret re-mints the entry; the id and global flag are one contract
     // and must survive together
@@ -942,7 +943,8 @@ void Vector::FlattenAndSetConstant() {
   // constant struct vector can still contain non-flat descendants, e.g. after
   // slicing a list of structs, so normalize only those descendants first.
   if (GetType().InternalType() == PhysicalType::STRUCT) {
-    BufferMutable().Cast<VectorStructBuffer>().PrepareChildrenForSetConstant();
+    downCast<VectorStructBuffer>(BufferMutable())
+      .PrepareChildrenForSetConstant();
   }
   SetVectorType(VectorType::CONSTANT_VECTOR);
 }

@@ -37,6 +37,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/expression_binder/constant_binder.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -48,7 +49,7 @@ using sdb::catalog::NameSet;
 Value ConstantOf(ClientContext& context, const Expression& bound,
                  std::string_view what, QueryLocation location) {
   if (bound.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-    return bound.Cast<BoundConstantExpression>().GetValue();
+    return downCast<BoundConstantExpression>(bound).GetValue();
   }
   if (!bound.IsFoldable()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
@@ -61,7 +62,7 @@ Value ConstantOf(ClientContext& context, const Expression& bound,
 template<typename Visit>
 void VisitTypes(ParsedExpression& expression, const Visit& visit) {
   if (expression.GetExpressionClass() == ExpressionClass::TYPE) {
-    visit(expression.Cast<TypeExpression>());
+    visit(downCast<TypeExpression>(expression));
   }
   ParsedExpressionIterator::EnumerateChildren(
     expression, [&](ParsedExpression& child) { VisitTypes(child, visit); });
@@ -94,7 +95,7 @@ LogicalType Binder::BindLogicalType(const TypeExpression& type, bool any_case) {
     const auto child_location = child->GetQueryLocation();
     if (child->GetExpressionClass() == ExpressionClass::TYPE) {
       arguments.emplace_back(
-        name, BindLogicalType(child->Cast<TypeExpression>(), any_case),
+        name, BindLogicalType(downCast<TypeExpression>(*child), any_case),
         child_location);
       continue;
     }
@@ -113,7 +114,7 @@ LogicalType Binder::BindLogicalType(const TypeExpression& type, bool any_case) {
 
 LogicalType Binder::BindLogicalType(const ParsedExpression& expression) {
   if (expression.GetExpressionClass() == ExpressionClass::TYPE) {
-    return BindLogicalType(expression.Cast<TypeExpression>());
+    return BindLogicalType(downCast<TypeExpression>(expression));
   }
   const auto location = expression.GetQueryLocation();
   ConstantBinder type_binder{*this, context, "Type binding"};

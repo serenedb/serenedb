@@ -119,8 +119,7 @@ class GlobalObjectCache final {
   template<typename T>
   std::shared_ptr<T> Get(const Handle& target, std::string_view key = {}) {
     if constexpr (std::derived_from<T, ObjectCacheEntry>) {
-      return irs::utils::downCast<T>(
-        GetObject(target, {irs::Type<T>::id(), key}));
+      return downCast<T>(GetObject(target, {irs::Type<T>::id(), key}));
     } else {
       return std::static_pointer_cast<T>(
         GetPersistent(target, {irs::Type<T>::id(), key}));

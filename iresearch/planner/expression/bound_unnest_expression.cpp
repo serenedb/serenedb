@@ -15,6 +15,7 @@
 
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/hash.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -37,7 +38,7 @@ bool BoundUnnestExpression::Equals(const BaseExpression& other_p) const {
   if (!Expression::Equals(other_p)) {
     return false;
   }
-  auto& other = other_p.Cast<BoundUnnestExpression>();
+  auto& other = downCast<BoundUnnestExpression>(other_p);
   if (!Expression::Equals(*child, *other.child)) {
     return false;
   }

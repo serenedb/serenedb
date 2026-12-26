@@ -17,6 +17,7 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/execution/operator/helper/physical_limit.hpp"
 #include "iresearch/parallel/pipeline.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -91,8 +92,8 @@ PhysicalStreamingLimit::GetGlobalOperatorState(ClientContext& context) const {
 OperatorResultType PhysicalStreamingLimit::Execute(
   ExecutionContext& context, DataChunk& input, DataChunk& chunk,
   GlobalOperatorState& gstate_p, OperatorState& state_p) const {
-  auto& gstate = gstate_p.Cast<StreamingLimitGlobalState>();
-  auto& state = state_p.Cast<StreamingLimitOperatorState>();
+  auto& gstate = downCast<StreamingLimitGlobalState>(gstate_p);
+  auto& state = downCast<StreamingLimitOperatorState>(state_p);
   auto& limit = state.limit;
   auto& offset = state.offset;
   if (!limit.IsValid() || !offset.IsValid()) {

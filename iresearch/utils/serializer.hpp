@@ -691,64 +691,92 @@ void WriteTuple(Sink& b, const U& in, const A& arg = {}) {
 
 namespace detail {
 
+inline constexpr auto kNoOrigin = std::numeric_limits<uint32_t>::max();
+
 template<typename T>
-concept IsListByOid =
-  kIsSpecialization<T, std::vector> &&
-  requires(const typename T::value_type& element) { element.oid; };
+concept IsList = kIsSpecialization<T, std::vector>;
+
+template<typename T>
+concept IsOrderedMap = IsMap<T> && requires { typename T::key_compare; };
 
 template<typename T>
 struct ListChange {
   std::vector<uint32_t> gone;
   std::vector<uint32_t> places;
   std::vector<T> added;
+  std::vector<uint32_t> changed;
+};
+
+template<typename Key, typename Entry>
+struct MapChange {
+  std::vector<Key> gone;
+  std::vector<Entry> put;
 };
 
 template<typename T>
-ListChange<std::reference_wrapper<const T>> ChangeOf(
-  const std::vector<T>& list, const std::vector<T>& base) {
-  ListChange<std::reference_wrapper<const T>> change;
-  containers::FlatHashMap<decltype(T::oid), size_t> places;
-  size_t next = 0;
-  const auto drop_until = [&](size_t end) {
-    for (; next < end; ++next) {
-      change.gone.push_back(static_cast<uint32_t>(next));
-    }
-  };
-  for (size_t i = 0; i != list.size(); ++i) {
-    const auto& element = list[i];
-    if (next != base.size() && base[next].oid != element.oid) {
-      if (places.empty()) {
-        places.reserve(base.size());
-        for (size_t place = 0; place != base.size(); ++place) {
-          places.emplace(base[place].oid, place);
+std::vector<uint32_t> OriginsOf(const std::vector<T>& list,
+                                const std::vector<T>& base) {
+  std::vector<uint32_t> origins;
+  origins.reserve(list.size());
+  if constexpr (requires(const T& element) { element.oid; }) {
+    containers::FlatHashMap<decltype(T::oid), uint32_t> places;
+    uint32_t next = 0;
+    for (const auto& element : list) {
+      auto origin = next == base.size() ? kNoOrigin : next;
+      if (origin != kNoOrigin && base[next].oid != element.oid) {
+        if (places.empty()) {
+          places.reserve(base.size());
+          for (uint32_t place = 0; place != base.size(); ++place) {
+            places.emplace(base[place].oid, place);
+          }
         }
+        const auto it = places.find(element.oid);
+        origin =
+          it == places.end() || it->second < next ? kNoOrigin : it->second;
       }
-      if (const auto it = places.find(element.oid); it != places.end()) {
-        drop_until(it->second);
+      origins.push_back(origin);
+      if (origin != kNoOrigin) {
+        next = origin + 1;
       }
     }
-    if (next != base.size() && IsSame(element, base[next])) {
-      ++next;
-    } else {
-      change.places.push_back(static_cast<uint32_t>(i));
-      change.added.emplace_back(element);
+  } else {
+    const auto shorter = std::min(list.size(), base.size());
+    size_t front = 0;
+    while (front != shorter && IsSame(list[front], base[front])) {
+      ++front;
+    }
+    size_t back = 0;
+    while (back != shorter - front &&
+           IsSame(list[list.size() - back - 1], base[base.size() - back - 1])) {
+      ++back;
+    }
+    for (size_t i = 0; i != list.size(); ++i) {
+      const auto left = list.size() - i;
+      origins.push_back(i < front ? static_cast<uint32_t>(i)
+                        : left <= back
+                          ? static_cast<uint32_t>(base.size() - left)
+                          : kNoOrigin);
     }
   }
-  drop_until(base.size());
-  return change;
+  return origins;
+}
+
+[[noreturn]] inline void ThrowForeignChange() {
+  THROW_SQL_ERROR(
+    ERR_MSG("Failed to read: the change is not one of the value it is for"));
 }
 
 template<typename T>
-void Apply(ListChange<T> change, std::vector<T>& list) {
-  auto& [gone, places, added] = change;
-  std::vector<T> changed;
-  changed.reserve(list.size() + added.size());
+void Apply(ListChange<T>& change, std::vector<T>& list) {
+  auto& [gone, places, added, changed] = change;
+  std::vector<T> result;
+  result.reserve(list.size() + added.size());
   size_t next_gone = 0;
   size_t next_added = 0;
   const auto add = [&] {
     while (next_added != std::min(places.size(), added.size()) &&
-           places[next_added] == changed.size()) {
-      changed.push_back(std::move(added[next_added++]));
+           places[next_added] == result.size()) {
+      result.push_back(std::move(added[next_added++]));
     }
   };
   for (size_t i = 0; i != list.size(); ++i) {
@@ -757,42 +785,119 @@ void Apply(ListChange<T> change, std::vector<T>& list) {
       continue;
     }
     add();
-    changed.push_back(std::move(list[i]));
+    result.push_back(std::move(list[i]));
   }
   add();
   if (next_gone != gone.size() || next_added != places.size() ||
-      next_added != added.size()) {
-    THROW_SQL_ERROR(ERR_MSG("Failed to read: the change of a list of ",
-                            list.size(), " element(s) does not fit it"));
+      next_added != added.size() ||
+      absl::c_any_of(changed,
+                     [&](uint32_t place) { return place >= result.size(); })) {
+    ThrowForeignChange();
   }
-  list = std::move(changed);
+  list = std::move(result);
 }
 
 }  // namespace detail
 
 template<typename Sink, typename T>
 void WriteTupleChange(Sink& sink, const T& value, const T& base) {
-  detail::WriteProperties(
-    sink, value, base, [&]<typename F>(const F& field, const F& base_field) {
-      if constexpr (detail::IsListByOid<F>) {
-        WriteTuple(sink, detail::ChangeOf(field, base_field));
-      } else {
-        WriteTuple(sink, field);
+  if constexpr (kIsFieldObject<T> && !detail::HasMemberSerialize<Sink, T> &&
+                !detail::HasWriteOverload<Sink, TupleFormat, T,
+                                          detail::Empty>) {
+    detail::WriteProperties(sink, value, base,
+                            [&](const auto& field, const auto& base_field) {
+                              WriteTupleChange(sink, field, base_field);
+                            });
+  } else if constexpr (kIsOptional<T>) {
+    const bool both = value && base;
+    sink.WriteValue(both);
+    if (both) {
+      WriteTupleChange(sink, *value, *base);
+    } else {
+      WriteTuple(sink, value);
+    }
+  } else if constexpr (detail::IsList<T>) {
+    using Element = typename T::value_type;
+    const auto origins = detail::OriginsOf(value, base);
+    detail::ListChange<std::reference_wrapper<const Element>> change;
+    uint32_t next = 0;
+    const auto drop_until = [&](size_t end) {
+      for (; next != end; ++next) {
+        change.gone.push_back(next);
       }
-    });
+    };
+    for (uint32_t i = 0; i != value.size(); ++i) {
+      if (origins[i] == detail::kNoOrigin) {
+        change.places.push_back(i);
+        change.added.emplace_back(value[i]);
+        continue;
+      }
+      drop_until(origins[i]);
+      if (!detail::IsSame(value[i], base[next++])) {
+        change.changed.push_back(i);
+      }
+    }
+    drop_until(base.size());
+    WriteTuple(sink, change);
+    for (const auto place : change.changed) {
+      WriteTupleChange(sink, value[place], base[origins[place]]);
+    }
+  } else if constexpr (detail::IsOrderedMap<T>) {
+    detail::MapChange<std::reference_wrapper<const typename T::key_type>,
+                      std::reference_wrapper<const typename T::value_type>>
+      change;
+    for (const auto& entry : base) {
+      if (!value.contains(entry.first)) {
+        change.gone.emplace_back(entry.first);
+      }
+    }
+    for (const auto& entry : value) {
+      if (const auto it = base.find(entry.first);
+          it == base.end() || !detail::IsSame(entry.second, it->second)) {
+        change.put.emplace_back(entry);
+      }
+    }
+    WriteTuple(sink, change);
+  } else {
+    WriteTuple(sink, value);
+  }
 }
 
 template<typename Source, typename T>
 void ReadTupleChange(Source& source, T& value) {
-  detail::ReadProperties(source, value, [&]<typename F>(F& field) {
-    if constexpr (detail::IsListByOid<F>) {
-      detail::ListChange<typename F::value_type> change;
-      ReadTuple(source, change);
-      detail::Apply(std::move(change), field);
+  if constexpr (kIsFieldObject<T> && !detail::HasStaticDeserialize<Source, T> &&
+                !detail::HasSourceReadOverload<Source, TupleFormat, T,
+                                               detail::Empty>) {
+    detail::ReadProperties(
+      source, value, [&](auto& field) { ReadTupleChange(source, field); });
+  } else if constexpr (kIsOptional<T>) {
+    if (!source.ReadBool()) {
+      ReadTuple(source, value);
+    } else if (value) {
+      ReadTupleChange(source, *value);
     } else {
-      ReadTuple(source, field);
+      detail::ThrowForeignChange();
     }
-  });
+  } else if constexpr (detail::IsList<T>) {
+    detail::ListChange<typename T::value_type> change;
+    ReadTuple(source, change);
+    detail::Apply(change, value);
+    for (const auto place : change.changed) {
+      ReadTupleChange(source, value[place]);
+    }
+  } else if constexpr (detail::IsOrderedMap<T>) {
+    using Key = typename T::key_type;
+    detail::MapChange<Key, std::pair<Key, typename T::mapped_type>> change;
+    ReadTuple(source, change);
+    for (const auto& key : change.gone) {
+      value.erase(key);
+    }
+    for (auto& [key, entry] : change.put) {
+      value.insert_or_assign(std::move(key), std::move(entry));
+    }
+  } else {
+    ReadTuple(source, value);
+  }
 }
 
 template<typename Source, typename U, typename A = detail::Empty>

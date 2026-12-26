@@ -1,0 +1,218 @@
+# Several threads read the 600000 rows: their groups, top rows, aggregates and windows are put together into one result.
+
+statement ok
+CREATE TABLE spread AS
+SELECT i::BIGINT AS i,
+       ((i * 7919::BIGINT) % 7)::INTEGER AS small,
+       CASE WHEN i % 17 = 0 THEN NULL ELSE (i % 5)::SMALLINT END AS gaps,
+       md5(i::TEXT) AS label,
+       (i * 2654435761::BIGINT) % 4294967296::BIGINT AS scattered
+FROM generate_series(1, 600000) AS s(i);
+
+
+query
+SELECT small, count(*) AS n, sum(scattered)::BIGINT AS total, min(label) AS low, max(label) AS high
+FROM spread GROUP BY small ORDER BY small;
+----
+small	n	total	low	high
+0	85714	184073931826365	00011fd5429cc89f957c34d212c36252	fffffe98d0963d27015c198262d97221
+1	85714	184067509018919	00007c55a9a7591b98a76d79216c9112	ffff4411b9813c7eae546b32ce1017b2
+2	85715	184077295542176	00005d011db80a956aab176cc94d1d37	fffcc1a3964b4ad665fa2f07d7bfd086
+3	85714	184063923331673	000053b1e684c9e7ea73727b2238ce18	fffeba00a8c754f225bd9e707a1f224b
+4	85715	184067774356099	00003e3b9e5336685200ae85d21b4f5e	ffff6700edb8a4c376f221ed5d475f88
+5	85714	184077517513611	0000e19d6a5608e3787e5bfea98488ca	ffffbd0f062adb4c4a307c5a05f7b0ad
+6	85714	184062504771573	0000b2815cc3c2b56867cbbf4d36efa5	ffff748a7ac35759d9fef57a34fd4a21
+
+
+query
+SELECT small, gaps, count(*) AS n, count(DISTINCT i % 1000) AS kinds, min(label) AS low
+FROM spread WHERE i % 3 = 0 GROUP BY small, gaps ORDER BY small, gaps LIMIT 8;
+----
+small	gaps	n	kinds	low
+0	0	5378	200	0001a104d98f901d4ea337c1d67ec3e3
+0	1	5379	200	00038fe5a14d99df60e82ed2b169b59b
+0	2	5378	200	00189c7eddbe8fa8b0eb6cb6d27d4ee0
+0	3	5378	200	000ce6cfab1820e2ec3d8b56dea07ff4
+0	4	5378	200	00011fd5429cc89f957c34d212c36252
+0	NULL	1680	1000	0015bfaa7ac6f79caa9ac04f914dad5c
+1	0	5378	200	0009d6aaef65d5cc149684021baf2d3c
+1	1	5378	200	002411e4cd356d152236b90d0425f336
+
+
+query
+SELECT gaps, sum(i)::BIGINT AS total, min(label || label) AS low, max(label) FILTER (WHERE i % 100 = 7) AS high
+FROM spread GROUP BY gaps ORDER BY gaps;
+----
+gaps	total	low	high
+0	33882847065	0000e19d6a5608e3787e5bfea98488ca0000e19d6a5608e3787e5bfea98488ca	NULL
+1	33882007056	00005d011db80a956aab176cc94d1d3700005d011db80a956aab176cc94d1d37	NULL
+2	33882367062	000053b1e684c9e7ea73727b2238ce18000053b1e684c9e7ea73727b2238ce18	fffe85137b9a34cd129f24458dd1ea38
+3	33882127053	0000b2815cc3c2b56867cbbf4d36efa50000b2815cc3c2b56867cbbf4d36efa5	NULL
+4	33882487059	00003e3b9e5336685200ae85d21b4f5e00003e3b9e5336685200ae85d21b4f5e	NULL
+NULL	10588464705	000274f21c484b0eb4960d7955599eac000274f21c484b0eb4960d7955599eac	fd9a861c8815dc1c22aee5bb48747505
+
+
+query
+SELECT small, count(*) AS n FROM spread WHERE i = 5 GROUP BY small;
+----
+small	n
+3	1
+
+
+query
+SELECT small, count(*) AS n FROM spread WHERE i < 0 GROUP BY small;
+----
+small	n
+
+
+query
+SELECT i, label FROM spread ORDER BY label LIMIT 5;
+----
+i	label
+5329	00003e3b9e5336685200ae85d21b4f5e
+79042	000053b1e684c9e7ea73727b2238ce18
+241361	00005d011db80a956aab176cc94d1d37
+552871	00007c55a9a7591b98a76d79216c9112
+414859	0000a0f5746d603088ac968c91b085b5
+
+
+query
+SELECT i, scattered FROM spread ORDER BY scattered DESC LIMIT 3 OFFSET 4;
+----
+i	scattered
+516436	4294934292
+151647	4294932655
+566985	4294922745
+
+
+query
+SELECT count(*) AS n, sum(i)::BIGINT AS total, md5(string_agg(label, ',' ORDER BY i)) AS labels
+FROM (SELECT i, label FROM spread ORDER BY scattered LIMIT 4000 OFFSET 100) AS top;
+----
+n	total	labels
+4000	1199986829	e6cf56a78539ae91ab7c1cc1238aa441
+
+
+query
+SELECT gaps, label FROM spread ORDER BY gaps NULLS FIRST, label LIMIT 3;
+----
+gaps	label
+NULL	000274f21c484b0eb4960d7955599eac
+NULL	000836ac15f2f993ed30500a4e7cbeb0
+NULL	000b4c6eb4e43a3822a73189b4c209bf
+
+
+query
+SELECT i, label FROM spread WHERE i = 77 ORDER BY label LIMIT 5;
+----
+i	label
+77	28dd2c7955ce926456240b2ff0100bde
+
+
+query
+SELECT i, label FROM spread WHERE i < 0 ORDER BY label LIMIT 5;
+----
+i	label
+
+
+query
+SELECT count(*) AS n, count(DISTINCT part) AS kinds, min(part) AS low, max(part) AS high
+FROM (SELECT DISTINCT 'a part long enough to be stored apart: ' || (i % 1500) AS part FROM spread LIMIT 5000) AS parts;
+----
+n	kinds	low	high
+1500	1500	a part long enough to be stored apart: 0	a part long enough to be stored apart: 999
+
+
+query
+SELECT count(*) AS n, count(DISTINCT label) AS kinds FROM (SELECT DISTINCT label FROM spread LIMIT 700) AS labels;
+----
+n	kinds
+700	700
+
+
+query
+SELECT count(*) AS n FROM (SELECT DISTINCT label FROM spread WHERE i < 0 LIMIT 700) AS labels;
+----
+n
+0
+
+
+query
+SELECT mode() WITHIN GROUP (ORDER BY CASE WHEN i % 3 = 0 THEN 'often' ELSE label END) AS common,
+       percentile_disc(0.5) WITHIN GROUP (ORDER BY scattered) AS middle, count(DISTINCT small) AS kinds,
+       md5(string_agg(left(label, 2), '' ORDER BY i)) AS labels, count(*) AS n
+FROM spread;
+----
+common	middle	kinds	labels	n
+often	2147490240	7	3fd9d980612c8205d09138dabbea4c3f	600000
+
+
+query
+SELECT count(*) FILTER (WHERE small = 3) AS threes, sum(i) FILTER (WHERE gaps IS NULL)::BIGINT AS gapped, min(label) AS low,
+       string_agg(label, ',' ORDER BY i) FILTER (WHERE i % 200000 = 1) AS labels, count(*) FILTER (WHERE i < 0) AS nobody, count(*) AS n
+FROM spread;
+----
+threes	gapped	low	labels	nobody	n
+85714	10588464705	00003e3b9e5336685200ae85d21b4f5e	c4ca4238a0b923820dcc509a6f75849b,ee8f208b135d4940dbb80d0335e20a1f,5563fabc357c8e333a878ef248945bfb	0	600000
+
+
+query
+SELECT mode() WITHIN GROUP (ORDER BY label) AS common, percentile_disc(0.5) WITHIN GROUP (ORDER BY scattered) AS middle,
+       count(DISTINCT small) AS kinds, string_agg(label, ',' ORDER BY i) AS labels, count(*) AS n
+FROM spread WHERE i = 5;
+----
+common	middle	kinds	labels	n
+e4da3b7fbbce2345d7772b0674a318d5	387276917	1	e4da3b7fbbce2345d7772b0674a318d5	1
+
+
+query
+SELECT mode() WITHIN GROUP (ORDER BY label) AS common, percentile_disc(0.5) WITHIN GROUP (ORDER BY scattered) AS middle,
+       count(DISTINCT small) AS kinds, string_agg(label, ',' ORDER BY i) AS labels, count(*) AS n
+FROM spread WHERE i < 0;
+----
+common	middle	kinds	labels	n
+NULL	NULL	0	NULL	0
+
+
+query
+SELECT count(*) AS n, sum(place)::BIGINT AS total, max(place) AS largest
+FROM (SELECT row_number() OVER (PARTITION BY i % 1000 ORDER BY scattered) AS place FROM spread) AS numbered;
+----
+n	total	largest
+600000	180300000	600
+
+
+query
+SELECT count(*) AS n, sum(before)::BIGINT AS before, sum(running)::BIGINT AS running
+FROM (SELECT lag(i) OVER w AS before, sum(gaps) OVER w AS running
+      FROM spread WINDOW w AS (PARTITION BY small ORDER BY i)) AS windowed;
+----
+n	before	running
+600000	179996100021	48403921011
+
+
+query
+SELECT count(*) AS n, count(DISTINCT low) AS kinds, sum(others)::BIGINT AS total
+FROM (SELECT min(label) OVER (PARTITION BY i % 2003) AS low, count(*) OVER (PARTITION BY i % 2003) AS others
+      FROM spread) AS windowed;
+----
+n	kinds	total
+600000	2003	179730900
+
+
+query
+WITH kept AS MATERIALIZED (SELECT i, small, label FROM spread)
+SELECT (SELECT count(*) FROM kept WHERE small = 1) AS ones, (SELECT sum(i)::BIGINT FROM kept) AS total,
+       (SELECT max(label) FROM kept WHERE i % 10 = 0) AS high;
+----
+ones	total	high
+85714	180000300000	ffffbd0f062adb4c4a307c5a05f7b0ad
+
+
+query
+SELECT (SELECT count(*) FROM (SELECT i FROM spread LIMIT 300000 OFFSET 200000) AS part) AS inside,
+       (SELECT count(*) FROM (SELECT i FROM spread LIMIT 300000 OFFSET 500000) AS part) AS over_the_end,
+       (SELECT count(*) FROM (SELECT i FROM spread LIMIT 300000 OFFSET 600000) AS part) AS behind;
+----
+inside	over_the_end	behind
+300000	100000	0

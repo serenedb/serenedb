@@ -7,6 +7,7 @@
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/utils/merge_slot.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -89,14 +90,8 @@ std::unique_ptr<PerfectAggregateHashTable> PhysicalPerfectHashAggregate::CreateH
 //===--------------------------------------------------------------------===//
 class PerfectHashAggregateGlobalState : public GlobalSinkState {
 public:
-	PerfectHashAggregateGlobalState(const PhysicalPerfectHashAggregate &op, ClientContext &context)
-	    : ht(op.CreateHT(Allocator::Get(context), context)) {
-	}
-
-	//! The lock for updating the global aggregate state
-	absl::Mutex lock;
 	//! The global aggregate hash table
-	std::unique_ptr<PerfectAggregateHashTable> ht;
+	irs::MergeSlot<PerfectAggregateHashTable> ht;
 };
 
 class PerfectHashAggregateLocalState : public LocalSinkState {
@@ -115,7 +110,7 @@ public:
 };
 
 std::unique_ptr<GlobalSinkState> PhysicalPerfectHashAggregate::GetGlobalSinkState(ClientContext &context) const {
-	return std::make_unique<PerfectHashAggregateGlobalState>(*this, context);
+	return std::make_unique<PerfectHashAggregateGlobalState>();
 }
 
 std::unique_ptr<LocalSinkState> PhysicalPerfectHashAggregate::GetLocalSinkState(ExecutionContext &context) const {
@@ -174,10 +169,21 @@ SinkCombineResultType PhysicalPerfectHashAggregate::Combine(ExecutionContext &co
 		return SinkCombineResultType::FINISHED;
 	}
 
-	absl::MutexLock l(gstate.lock);
-	gstate.ht->Combine(*lstate.ht);
+	gstate.ht.Add(std::move(lstate.ht));
 
 	return SinkCombineResultType::FINISHED;
+}
+
+//===--------------------------------------------------------------------===//
+// Finalize
+//===--------------------------------------------------------------------===//
+SinkFinalizeType PhysicalPerfectHashAggregate::Finalize(Pipeline &pipeline, Event &event, ClientContext &context,
+                                                        OperatorSinkFinalizeInput &input) const {
+	auto &gstate = input.global_state.Cast<PerfectHashAggregateGlobalState>();
+	if (!gstate.ht) {
+		gstate.ht.Add(CreateHT(Allocator::Get(context), context));
+	}
+	return SinkFinalizeType::READY;
 }
 
 //===--------------------------------------------------------------------===//

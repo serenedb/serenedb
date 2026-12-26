@@ -6,6 +6,10 @@
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 
+#include <absl/algorithm/container.h>
+
+#include <iterator>
+
 namespace duckdb {
 
 PerfectAggregateHashTable::PerfectAggregateHashTable(ClientContext &context, Allocator &allocator,
@@ -253,6 +257,8 @@ void PerfectAggregateHashTable::Combine(PerfectAggregateHashTable &other) {
 	// FIXME: after moving the arena allocator, we currently have to ensure that the pointer is not nullptr, because the
 	// FIXME: Destroy()-function of the hash table expects an allocator in some cases (e.g., for sorted aggregates)
 	stored_allocators.push_back(std::move(other.aggregate_allocator));
+	absl::c_move(other.stored_allocators, std::back_inserter(stored_allocators));
+	other.stored_allocators.clear();
 	other.aggregate_allocator = std::make_unique<ArenaAllocator>(allocator);
 }
 

@@ -161,7 +161,8 @@ std::string OperatorToString(const QualifiedName& function,
 }
 
 FunctionExpression::FunctionExpression()
-  : ParsedExpression{ExpressionType::FUNCTION, ExpressionClass::FUNCTION} {}
+  : ParsedExpression{ExpressionType::FUNCTION, ExpressionClass::FUNCTION},
+    order_bys{std::make_unique<OrderModifier>()} {}
 
 FunctionExpression::FunctionExpression(QualifiedName function_name,
                                        std::vector<FunctionArgument> children,

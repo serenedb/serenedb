@@ -343,7 +343,8 @@
         "type": "OrderModifier*",
         "base": "ResultModifier",
         "accessor_mut": "OrderByMutable()",
-        "accessor": "OrderBy()"
+        "accessor": "OrderBy()",
+        "nullable": true
       },
       {
         "id": 205,

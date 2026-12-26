@@ -130,7 +130,8 @@ class Member:
         self.has_default = bool(self.default) or (
             "<" in self.type or self.is_pointer or self.type in EMPTY_BY_DEFAULT or self.type in ZERO_BY_DEFAULT
         )
-        self.is_required = not self.default and not entry.get("nullable", False) and holds_statement_part(self.type)
+        self.is_nullable = entry.get("nullable", False)
+        self.is_required = not self.default and not self.is_nullable and holds_statement_part(self.type)
         self.is_filled = entry.get("filled", False)
 
     def write(self):
@@ -154,10 +155,11 @@ class Member:
     def read_into(self, result):
         if self.base:
             derived = self.type.replace("*", "")
-            return (
-                self.read_local()
-                + f'\t{result}{self.property} = deserializer.CastProperty<{derived}>("{self.name}", std::move({self.local}));\n'
-            )
+            cast = f'\t{result}{self.property} = deserializer.CastProperty<{derived}>("{self.name}", std::move({self.local}));\n'
+            if self.is_nullable:
+                value = self.read().removesuffix(";\n")
+                return f"\tif (auto {self.local} = {value}) {{\n\t{cast}\t}}\n"
+            return self.read_local() + cast
         code = f"\t{self.read(f', {result}{self.property}')}"
         if self.is_filled:
             code += f'\tdeserializer.RequirePart("{self.name}", !{result}{self.property}.empty());\n'

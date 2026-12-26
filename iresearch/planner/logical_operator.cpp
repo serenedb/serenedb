@@ -11,6 +11,7 @@
 
 #include "iresearch/planner/logical_operator.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -179,6 +180,48 @@ bool LogicalOperator::HasVolatileExpressions() const {
     }
   }
   return false;
+}
+
+bool LogicalOperator::ReturnsOneRow(
+  const std::vector<TableIndex>& one_row_ctes) const {
+  StackDepth::Check();
+  switch (type) {
+    case LogicalOperatorType::LOGICAL_DUMMY_SCAN:
+      return true;
+    case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
+      return Cast<LogicalAggregate>().groups.empty();
+    case LogicalOperatorType::LOGICAL_PROJECTION:
+      return children[0]->ReturnsOneRow(one_row_ctes);
+    case LogicalOperatorType::LOGICAL_EXPRESSION_GET:
+      return Cast<LogicalExpressionGet>().expressions.size() == 1 &&
+             children[0]->ReturnsOneRow(one_row_ctes);
+    case LogicalOperatorType::LOGICAL_LIMIT: {
+      auto& limit = Cast<LogicalLimit>();
+      const auto is_constant = [](const BoundLimitNode& node, idx_t value) {
+        return node.Type() == LimitNodeType::CONSTANT_VALUE &&
+               node.GetConstantValue() == value;
+      };
+      return is_constant(limit.limit_val, 1) &&
+             (limit.offset_val.Type() == LimitNodeType::UNSET ||
+              is_constant(limit.offset_val, 0)) &&
+             children[0]->ReturnsOneRow(one_row_ctes);
+    }
+    case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
+      return children[0]->ReturnsOneRow(one_row_ctes) &&
+             children[1]->ReturnsOneRow(one_row_ctes);
+    case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE: {
+      auto ctes = one_row_ctes;
+      if (children[0]->ReturnsOneRow(ctes)) {
+        ctes.push_back(Cast<LogicalMaterializedCTE>().table_index);
+      }
+      return children[1]->ReturnsOneRow(ctes);
+    }
+    case LogicalOperatorType::LOGICAL_CTE_REF:
+      return absl::c_linear_search(one_row_ctes,
+                                   Cast<LogicalCTERef>().cte_index);
+    default:
+      return false;
+  }
 }
 
 void LogicalOperator::ResolveOperatorTypes() {

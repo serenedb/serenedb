@@ -48,37 +48,6 @@
 
 namespace duckdb {
 
-static bool PlanReturnsExactlyOneRow(const LogicalOperator& op) {
-  switch (op.type) {
-    case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
-      auto& aggr = op.Cast<LogicalAggregate>();
-      return aggr.groups.empty() && aggr.grouping_sets.empty() &&
-             aggr.grouping_functions.empty();
-    }
-    case LogicalOperatorType::LOGICAL_DUMMY_SCAN:
-      return true;
-    case LogicalOperatorType::LOGICAL_LIMIT: {
-      auto& limit = op.Cast<LogicalLimit>();
-      if (limit.limit_val.Type() != LimitNodeType::CONSTANT_VALUE ||
-          limit.limit_val.GetConstantValue() != 1) {
-        return false;
-      }
-      if (limit.offset_val.Type() != LimitNodeType::UNSET &&
-          (limit.offset_val.Type() != LimitNodeType::CONSTANT_VALUE ||
-           limit.offset_val.GetConstantValue() != 0)) {
-        return false;
-      }
-      return op.children.size() == 1 &&
-             PlanReturnsExactlyOneRow(*op.children[0]);
-    }
-    case LogicalOperatorType::LOGICAL_PROJECTION:
-      return op.children.size() == 1 &&
-             PlanReturnsExactlyOneRow(*op.children[0]);
-    default:
-      return false;
-  }
-}
-
 static bool IsExtremumRewriteValid(const BoundSubqueryExpression& expr) {
   // TODO/FIXME: Generalize this rewrite to multi-column subqueries
   if (expr.GetChildren().size() != 1 || expr.GetChildTypes().size() != 1 ||
@@ -317,7 +286,7 @@ static std::unique_ptr<Expression> PlanUncorrelatedSubquery(
       auto bindings = plan->GetColumnBindings();
       D_ASSERT(bindings.size() == 1);
       if (expr.GetReturnType().id() != LogicalTypeId::SQLNULL &&
-          PlanReturnsExactlyOneRow(*plan)) {
+          plan->ReturnsOneRow()) {
         auto result = std::make_unique<BoundColumnRefExpression>(
           expr.GetName(), expr.GetReturnType(), bindings[0]);
         root = LogicalCrossProduct::Create(std::move(root), std::move(plan));
@@ -1039,24 +1008,6 @@ static bool ModifiesData(const LogicalOperator& op) {
   }
 }
 
-static bool ReturnsOneRow(const LogicalOperator& op) {
-  switch (op.type) {
-    case LogicalOperatorType::LOGICAL_DUMMY_SCAN:
-      return true;
-    case LogicalOperatorType::LOGICAL_PROJECTION:
-      return ReturnsOneRow(*op.children[0]);
-    case LogicalOperatorType::LOGICAL_EXPRESSION_GET:
-      return op.Cast<LogicalExpressionGet>().expressions.size() == 1 &&
-             ReturnsOneRow(*op.children[0]);
-    case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
-      auto& aggregate = op.Cast<LogicalAggregate>();
-      return aggregate.groups.empty() && aggregate.grouping_sets.size() <= 1;
-    }
-    default:
-      return false;
-  }
-}
-
 std::unique_ptr<Expression> Binder::PlanSubquery(
   BoundSubqueryExpression& expr, std::unique_ptr<LogicalOperator>& root) {
   D_ASSERT(root);
@@ -1066,7 +1017,7 @@ std::unique_ptr<Expression> Binder::PlanSubquery(
 
   // now we actually flatten the subquery
   auto plan = std::move(subquery_root);
-  const bool is_once = !expr.IsCorrelated() && ReturnsOneRow(*root);
+  const bool is_once = !expr.IsCorrelated() && root->ReturnsOneRow();
   if (ModifiesData(*plan) && !is_once) {
     throw BinderException(
       "A function whose body modifies data cannot be called for each row of a "

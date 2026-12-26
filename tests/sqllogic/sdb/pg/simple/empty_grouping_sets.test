@@ -1,0 +1,199 @@
+control substitution on
+
+
+statement ok
+CREATE TABLE egs_t (x INT, w TEXT);
+
+
+statement ok
+INSERT INTO egs_t VALUES (1, 'a'), (2, 'b'), (3, 'b');
+
+
+statement ok
+CREATE TABLE egs_none (x INT);
+
+
+foreach rules '' 'grouping_sets' 'statistics_propagation' 'grouping_sets,statistics_propagation'
+
+
+statement ok
+SET disabled_optimizers = ${rules};
+
+
+query
+SELECT count(*) AS n FROM egs_t GROUP BY GROUPING SETS ((), ());
+----
+n
+3
+3
+
+
+query
+SELECT count(*) AS n, min(x) AS lo, max(x) AS hi FROM egs_t GROUP BY GROUPING SETS ((), (), ());
+----
+n	lo	hi
+3	1	3
+3	1	3
+3	1	3
+
+
+query
+SELECT count(*) AS n, max(x) AS hi FROM egs_none GROUP BY GROUPING SETS ((), ());
+----
+n	hi
+0	NULL
+0	NULL
+
+
+query
+SELECT count(*) AS n, min(x) AS lo FROM egs_t GROUP BY ();
+----
+n	lo
+3	1
+
+
+query
+SELECT (SELECT count(*) FROM egs_t GROUP BY ()) AS n;
+----
+n
+3
+
+
+statement error
+SELECT (SELECT count(*) FROM egs_t GROUP BY GROUPING SETS ((), ()));
+----
+db error: ERROR: More than one row returned by a subquery used as an expression - scalar subqueries can only return a single row.
+
+
+query
+SELECT sum(n) AS total FROM (SELECT count(*) AS n FROM egs_t GROUP BY GROUPING SETS ((), ())) AS twice;
+----
+total
+6
+
+
+query
+SELECT x FROM egs_t WHERE x IN (SELECT count(*) FROM egs_t GROUP BY GROUPING SETS ((), ()));
+----
+x
+3
+
+
+query
+SELECT count(*) AS pairs FROM (SELECT count(*) AS n FROM egs_t GROUP BY GROUPING SETS ((), ())) AS a, (SELECT max(x) AS hi FROM egs_t GROUP BY GROUPING SETS ((), ())) AS b;
+----
+pairs
+4
+
+
+query
+SELECT 1 AS one FROM egs_t GROUP BY GROUPING SETS ((), ());
+----
+one
+1
+1
+
+
+query
+SELECT 1 AS one FROM egs_none GROUP BY GROUPING SETS ((), (), ());
+----
+one
+1
+1
+1
+
+
+query
+SELECT count(*) AS n FROM egs_t GROUP BY GROUPING SETS ((), ()) HAVING count(*) > 2;
+----
+n
+3
+3
+
+
+query
+SELECT count(*) AS n, row_number() OVER () AS i FROM egs_t GROUP BY GROUPING SETS ((), ()) ORDER BY i;
+----
+n	i
+3	1
+3	2
+
+
+query
+SELECT DISTINCT count(*) AS n FROM egs_t GROUP BY GROUPING SETS ((), ());
+----
+n
+3
+
+
+query
+SELECT o.x, l.n FROM egs_t o, LATERAL (SELECT count(*) AS n FROM egs_t i WHERE i.x > o.x GROUP BY GROUPING SETS ((), ())) l ORDER BY o.x, l.n;
+----
+x	n
+1	2
+1	2
+2	1
+2	1
+3	0
+3	0
+
+
+query
+SELECT v.x, l.n FROM (VALUES (1), (3)) v(x), LATERAL (SELECT count(*) AS n FROM (SELECT 1 WHERE v.x > 0) s GROUP BY GROUPING SETS ((), ())) l ORDER BY v.x, l.n;
+----
+x	n
+1	1
+1	1
+3	1
+3	1
+
+
+statement error
+SELECT o.x, (SELECT max(i.x) FROM egs_t i WHERE i.x > o.x GROUP BY GROUPING SETS ((), ())) FROM egs_t o;
+----
+db error: ERROR: More than one row returned by a subquery used as an expression - scalar subqueries can only return a single row.
+
+
+query
+SELECT x FROM egs_t o WHERE EXISTS (SELECT count(*) FROM egs_t i WHERE i.x > o.x GROUP BY GROUPING SETS ((), ())) ORDER BY x;
+----
+x
+1
+2
+3
+
+
+query
+SELECT w, count(*) AS n FROM egs_t GROUP BY GROUPING SETS ((), (w), ()) ORDER BY w NULLS LAST, n;
+----
+w	n
+a	1
+b	2
+NULL	3
+NULL	3
+
+
+endloop
+
+
+statement ok
+RESET disabled_optimizers;
+
+
+statement ok
+CREATE FUNCTION egs_f() RETURNS bigint LANGUAGE sql AS $$ SELECT count(*) GROUP BY GROUPING SETS ((), ()) $$;
+
+
+query
+SELECT egs_f() AS f;
+----
+f
+1
+
+
+statement ok
+DROP FUNCTION egs_f;
+
+
+statement ok
+DROP TABLE egs_t, egs_none;

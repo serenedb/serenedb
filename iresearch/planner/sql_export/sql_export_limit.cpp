@@ -22,11 +22,7 @@
 #include "iresearch/planner/bound_expression_sql_exporter.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/planner/operator/logical_aggregate.hpp"
-#include "iresearch/planner/operator/logical_cteref.hpp"
-#include "iresearch/planner/operator/logical_expression_get.hpp"
 #include "iresearch/planner/operator/logical_limit.hpp"
-#include "iresearch/planner/operator/logical_materialized_cte.hpp"
 #include "iresearch/planner/sql_export/logical_plan_sql_exporter_internal.hpp"
 
 namespace duckdb {
@@ -47,9 +43,6 @@ class LimitSQLExporter {
  private:
   using LimitExpressionResult =
     LogicalPlanVerificationResult<std::unique_ptr<ParsedExpression>>;
-  static bool ProducesOneRow(
-    const LogicalOperator& op,
-    const std::vector<TableIndex>& single_row_ctes = {});
   static LimitExpressionResult LimitBindingFailure(
     const LogicalPlanVerificationPath& path);
   LimitExpressionResult ResolveLimitColumn(
@@ -64,40 +57,6 @@ class LimitSQLExporter {
   LogicalPlanSQLExportContext& context;
   std::vector<LogicalPlanSQLExportSource> sources;
 };
-
-bool LimitSQLExporter::ProducesOneRow(
-  const LogicalOperator& op, const std::vector<TableIndex>& single_row_ctes) {
-  if (op.type == LogicalOperatorType::LOGICAL_DUMMY_SCAN) {
-    return true;
-  }
-  if (op.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
-    auto& aggregate = op.Cast<LogicalAggregate>();
-    return aggregate.groups.empty() && aggregate.grouping_sets.size() <= 1;
-  }
-  if (op.type == LogicalOperatorType::LOGICAL_PROJECTION) {
-    return ProducesOneRow(*op.children[0], single_row_ctes);
-  }
-  if (op.type == LogicalOperatorType::LOGICAL_EXPRESSION_GET) {
-    return op.Cast<LogicalExpressionGet>().expressions.size() == 1 &&
-           ProducesOneRow(*op.children[0], single_row_ctes);
-  }
-  if (op.type == LogicalOperatorType::LOGICAL_CROSS_PRODUCT) {
-    return ProducesOneRow(*op.children[0], single_row_ctes) &&
-           ProducesOneRow(*op.children[1], single_row_ctes);
-  }
-  if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
-    auto ctes = single_row_ctes;
-    if (ProducesOneRow(*op.children[0], ctes)) {
-      ctes.push_back(op.Cast<LogicalMaterializedCTE>().table_index);
-    }
-    return ProducesOneRow(*op.children[1], ctes);
-  }
-  if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
-    auto index = op.Cast<LogicalCTERef>().cte_index;
-    return absl::c_linear_search(single_row_ctes, index);
-  }
-  return false;
-}
 
 LimitSQLExporter::LimitExpressionResult LimitSQLExporter::LimitBindingFailure(
   const LogicalPlanVerificationPath& path) {
@@ -140,7 +99,7 @@ LimitSQLExporter::LimitExpressionResult LimitSQLExporter::ResolveLimitColumn(
     }
     auto child_path =
       LogicalPlanSQLExportHelpers::PlanChildPath(path, child_index);
-    if (!ProducesOneRow(child)) {
+    if (!child.ReturnsOneRow()) {
       return ResolveLimitColumn(binding, child, child_path);
     }
     idx_t source_index = 0;

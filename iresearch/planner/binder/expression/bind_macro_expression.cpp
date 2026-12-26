@@ -1203,6 +1203,9 @@ bool ExpressionBinder::ReturnsAtMostOneRow(SelectNode& node,
                      })) {
     return false;
   }
+  if (node.groups.grouping_sets.size() > 1) {
+    return false;
+  }
   if (from_parameters_only) {
     return true;
   }

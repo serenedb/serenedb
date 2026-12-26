@@ -1,0 +1,36 @@
+# A plan shows which bounds of a range belong to it.
+statement ok
+CREATE TABLE exr_t (id INT, a INT);
+
+
+statement ok
+INSERT INTO exr_t SELECT i, i % 10 FROM generate_series(1, 1000) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT * FROM (SELECT id, row_number() OVER (ORDER BY id) AS rn FROM exr_t) s WHERE rn >= 5 AND rn < 10;
+----
+
+
+query
+EXPLAIN (FORMAT compact) SELECT * FROM (SELECT id, row_number() OVER (ORDER BY id) AS rn FROM exr_t) s WHERE rn > 5 AND rn <= 10;
+----
+
+
+query
+EXPLAIN (FORMAT compact) SELECT * FROM (SELECT id, row_number() OVER (ORDER BY id) AS rn FROM exr_t) s WHERE rn > 5 AND rn < 10;
+----
+
+
+query
+EXPLAIN (FORMAT compact) SELECT * FROM (SELECT id, row_number() OVER (ORDER BY id) AS rn FROM exr_t) s WHERE rn BETWEEN 5 AND 10;
+----
+
+
+query
+EXPLAIN (FORMAT compact) SELECT a, count(*) FROM exr_t GROUP BY a HAVING count(*) >= 50 AND count(*) < 200;
+----
+
+
+statement ok
+DROP TABLE exr_t;

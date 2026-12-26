@@ -232,6 +232,21 @@ SELECT count(*) >= 1, bool_and(lower(title) LIKE 'any_value%') FROM sdb_docs.obj
 ?column?	bool_and
 t	t
 
+# A page titled 'WITH: CTEs and ...' is found by the name before the colon.
+connection docs database=postgres
+query
+SELECT split_part(path, '#', 1) AS page, split_part(title, ':', 1) AS name FROM sdb_docs.object('with');
+----
+page	name
+reference/sql/select/with.md	WITH
+
+connection docs database=postgres
+query
+SELECT split_part(path, '#', 1) AS page, split_part(title, ':', 1) AS name FROM sdb_docs.object('JSON functions');
+----
+page	name
+reference/sql/functions/json.md	JSON functions
+
 connection docs database=postgres
 query
 SELECT (SELECT count(*) FROM information_schema.schemata WHERE schema_name = 'sdb_docs'),

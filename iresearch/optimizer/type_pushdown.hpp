@@ -23,7 +23,7 @@ class ClientContext;
 
 struct GetFilter {
 	ExpressionFilter &filter;
-	std::vector<ProjectionIndex> columns;
+	ProjectionIndex column;
 	std::unique_ptr<Expression> expr;
 };
 

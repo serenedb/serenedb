@@ -47,6 +47,16 @@ bool TakesPushdown(const LogicalGet &get, bool casts) {
 	return casts ? get.function.TakesPushedCasts() : get.function.projection_expression_pushdown != nullptr;
 }
 
+bool AppliesColumnFunction(const Expression &expr) {
+	if (ExpressionFilter::GetColumnFunction(expr) || ExpressionFilter::GetLengthComparison(expr)) {
+		return true;
+	}
+	bool applies = false;
+	ExpressionIterator::EnumerateChildren(
+	    expr, [&](const Expression &child) { applies = applies || AppliesColumnFunction(child); });
+	return applies;
+}
+
 void EmptinessAsLength(ClientContext &context, std::unique_ptr<Expression> &expr) {
 	const auto emptiness = ExpressionFilter::GetLengthComparison(*expr);
 	if (!emptiness || !emptiness->IsEmptiness() ||
@@ -307,22 +317,21 @@ bool CanPushdownColumn(const GetAnalysis &analysis, ProjectionIndex idx) {
 
 void CollectGetFilters(LogicalOperatorVisitor &collect, GetAnalysis &analysis, ClientContext &context, bool casts) {
 	auto &get = analysis.get;
-	if (!get.table_filters.HasFilters() ||
-	    (casts && absl::c_none_of(analysis.col_to_expr, [](const auto &column) { return column.second != nullptr; }))) {
+	if (!get.table_filters.HasFilters()) {
 		return;
 	}
+	D_ASSERT(get.table_filters.GetMultiColumnFilters().empty());
 	const irs::containers::FlatHashSet<ProjectionIndex> projected(get.projection_ids.begin(), get.projection_ids.end());
-	const auto is_text = [&](ProjectionIndex column) {
-		return get.GetColumnType(get.GetColumnIds()[column]).InternalType() == PhysicalType::VARCHAR;
-	};
-	const auto add = [&](ExpressionFilter &filter, std::vector<ProjectionIndex> columns) {
-		if (!casts && absl::c_none_of(columns, is_text)) {
-			return;
-		}
-		for (auto column : columns) {
-			if (projected.empty() || projected.contains(column)) {
-				analysis.col_to_expr.try_emplace(column, nullptr);
-			}
+	for (auto &entry : get.table_filters) {
+		const auto column = entry.GetIndex();
+		auto &filter = ExpressionFilter::GetExpressionFilter(entry.Filter(), "CollectGetFilters");
+		const auto seen = analysis.col_to_expr.find(column);
+		const bool only_filtered = !projected.empty() && !projected.contains(column);
+		const bool may_be_pushed = seen != analysis.col_to_expr.end()
+		                               ? seen->second != nullptr
+		                               : !casts && only_filtered && AppliesColumnFunction(*filter.expr);
+		if (!may_be_pushed) {
+			continue;
 		}
 		auto expr = filter.expr->Copy();
 		if (!casts) {
@@ -330,34 +339,23 @@ void CollectGetFilters(LogicalOperatorVisitor &collect, GetAnalysis &analysis, C
 		}
 		ExpressionIterator::VisitExpressionMutable<BoundReferenceExpression>(
 		    expr, [&](BoundReferenceExpression &reference, std::unique_ptr<Expression> &child) {
-			    child = std::make_unique<BoundColumnRefExpression>(
-			        reference.GetAlias(), reference.GetReturnType(),
-			        ColumnBinding(get.table_index, columns[reference.Index()]));
+			    child = std::make_unique<BoundColumnRefExpression>(reference.GetAlias(), reference.GetReturnType(),
+			                                                       ColumnBinding(get.table_index, column));
 		    });
 		collect.VisitExpression(&expr);
-		analysis.filters.push_back(GetFilter {filter, std::move(columns), std::move(expr)});
-	};
-	for (auto &entry : get.table_filters) {
-		add(ExpressionFilter::GetExpressionFilter(entry.Filter(), "CollectGetFilters"), {entry.GetIndex()});
-	}
-	for (auto &multi_column_filter : get.table_filters.GetMultiColumnFilters()) {
-		auto &filter = ExpressionFilter::GetExpressionFilter(*multi_column_filter, "CollectGetFilters");
-		add(filter, filter.column_indexes);
+		analysis.filters.push_back(GetFilter {filter, column, std::move(expr)});
 	}
 }
 
 void ReplaceGetFilters(LogicalOperatorVisitor &replace, GetAnalysis &analysis) {
 	for (auto &filter : analysis.filters) {
-		if (absl::c_none_of(filter.columns, [&](auto column) { return CanPushdownColumn(analysis, column); })) {
+		if (!CanPushdownColumn(analysis, filter.column)) {
 			continue;
 		}
 		replace.VisitExpression(&filter.expr);
 		ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
 		    filter.expr, [&](BoundColumnRefExpression &column, std::unique_ptr<Expression> &child) {
-			    const auto position = absl::c_find(filter.columns, column.Binding().column_index);
-			    D_ASSERT(position != filter.columns.end());
-			    child = std::make_unique<BoundReferenceExpression>(column.GetAlias(), column.GetReturnType(),
-			                                                       NumericCast<idx_t>(position - filter.columns.begin()));
+			    child = std::make_unique<BoundReferenceExpression>(column.GetAlias(), column.GetReturnType(), idx_t(0));
 		    });
 		filter.filter.expr = std::move(filter.expr);
 	}

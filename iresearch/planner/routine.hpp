@@ -30,9 +30,9 @@
 #include <string_view>
 #include <vector>
 
-#include "catalog/definition.h"
-#include "catalog/lookup.h"
-#include "catalog/object.h"
+#include "catalog/definition.hpp"
+#include "catalog/lookup.hpp"
+#include "catalog/object.hpp"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/optional_ptr.hpp"

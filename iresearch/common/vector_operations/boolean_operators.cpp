@@ -1,64 +1,80 @@
-//===--------------------------------------------------------------------===//
-// boolean_operators.cpp
-// Description: This file contains the implementation of the boolean
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+// This file contains the implementation of the boolean
 // operations AND OR !
-//===--------------------------------------------------------------------===//
 
 #include "iresearch/common/vector_operations/unary_executor.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 
 namespace duckdb {
-
 namespace {
+
 //===--------------------------------------------------------------------===//
 // AND/OR
 //===--------------------------------------------------------------------===//
-template <class OP>
-void TemplatedBooleanNullmask(const Vector &left, const Vector &right, Vector &result) {
-	const auto count = (left.GetVectorType() == VectorType::CONSTANT_VECTOR) ? right.size() : left.size();
-	D_ASSERT(left.GetType().id() == LogicalTypeId::BOOLEAN && right.GetType().id() == LogicalTypeId::BOOLEAN &&
-	         result.GetType().id() == LogicalTypeId::BOOLEAN);
+template<typename OP>
+void TemplatedBooleanNullmask(const Vector& left, const Vector& right,
+                              Vector& result) {
+  const auto count = (left.GetVectorType() == VectorType::CONSTANT_VECTOR)
+                       ? right.size()
+                       : left.size();
+  D_ASSERT(left.GetType().id() == LogicalTypeId::BOOLEAN &&
+           right.GetType().id() == LogicalTypeId::BOOLEAN &&
+           result.GetType().id() == LogicalTypeId::BOOLEAN);
 
-	if (left.GetVectorType() == VectorType::CONSTANT_VECTOR && right.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-		// operation on two constants, result is constant vector
-		result.SetVectorType(VectorType::CONSTANT_VECTOR);
-		FlatVector::SetSize(result, count);
-		auto ldata = ConstantVector::GetData<uint8_t>(left);
-		auto rdata = ConstantVector::GetData<uint8_t>(right);
-		auto result_data = ConstantVector::GetData<bool>(result);
+  if (left.GetVectorType() == VectorType::CONSTANT_VECTOR &&
+      right.GetVectorType() == VectorType::CONSTANT_VECTOR) {
+    // operation on two constants, result is constant vector
+    result.SetVectorType(VectorType::CONSTANT_VECTOR);
+    FlatVector::SetSize(result, count);
+    auto ldata = ConstantVector::GetData<uint8_t>(left);
+    auto rdata = ConstantVector::GetData<uint8_t>(right);
+    auto result_data = ConstantVector::GetData<bool>(result);
 
-		bool is_null = OP::Operation(*ldata > 0, *rdata > 0, ConstantVector::IsNull(left),
-		                             ConstantVector::IsNull(right), *result_data);
-		if (is_null) {
-			ConstantVector::SetNull(result, count_t(count));
-		}
-		return;
-	}
-	// perform generic loop
-	// we use uint8 to avoid load of gunk bools
-	auto left_data = left.Values<uint8_t>();
-	auto right_data = right.Values<uint8_t>();
+    bool is_null =
+      OP::Operation(*ldata > 0, *rdata > 0, ConstantVector::IsNull(left),
+                    ConstantVector::IsNull(right), *result_data);
+    if (is_null) {
+      ConstantVector::SetNull(result, count_t(count));
+    }
+    return;
+  }
+  // perform generic loop
+  // we use uint8 to avoid load of gunk bools
+  auto left_data = left.Values<uint8_t>();
+  auto right_data = right.Values<uint8_t>();
 
-	result.SetVectorType(VectorType::FLAT_VECTOR);
-	auto result_data = FlatVector::Writer<bool>(result, count);
-	if (left_data.CanHaveNull() || right_data.CanHaveNull()) {
-		for (idx_t i = 0; i < count; i++) {
-			auto left_entry = left_data[i];
-			auto right_entry = right_data[i];
-			bool result_value = false;
-			bool is_null = OP::Operation(left_entry.GetValueUnsafe() > 0, right_entry.GetValueUnsafe() > 0,
-			                             !left_entry.IsValid(), !right_entry.IsValid(), result_value);
-			if (is_null) {
-				result_data.WriteNull(result_value);
-			} else {
-				result_data.WriteValue(result_value);
-			}
-		}
-	} else {
-		for (idx_t i = 0; i < count; i++) {
-			result_data.WriteValue(OP::SimpleOperation(left_data.GetValueUnsafe(i), right_data.GetValueUnsafe(i)));
-		}
-	}
+  result.SetVectorType(VectorType::FLAT_VECTOR);
+  auto result_data = FlatVector::Writer<bool>(result, count);
+  if (left_data.CanHaveNull() || right_data.CanHaveNull()) {
+    for (idx_t i = 0; i < count; i++) {
+      auto left_entry = left_data[i];
+      auto right_entry = right_data[i];
+      bool result_value = false;
+      bool is_null = OP::Operation(
+        left_entry.GetValueUnsafe() > 0, right_entry.GetValueUnsafe() > 0,
+        !left_entry.IsValid(), !right_entry.IsValid(), result_value);
+      if (is_null) {
+        result_data.WriteNull(result_value);
+      } else {
+        result_data.WriteValue(result_value);
+      }
+    }
+  } else {
+    for (idx_t i = 0; i < count; i++) {
+      result_data.WriteValue(OP::SimpleOperation(left_data.GetValueUnsafe(i),
+                                                 right_data.GetValueUnsafe(i)));
+    }
+  }
 }
 
 /*
@@ -80,32 +96,31 @@ Basically:
 - NULL otherwise
 */
 struct TernaryAnd {
-	static bool SimpleOperation(bool left, bool right) {
-		return left && right;
-	}
-	static bool Operation(bool left, bool right, bool left_null, bool right_null, bool &result) {
-		if (left_null && right_null) {
-			// both NULL:
-			// result is NULL
-			return true;
-		} else if (left_null) {
-			// left is NULL:
-			// result is FALSE if right is false
-			// result is NULL if right is true
-			result = right;
-			return right;
-		} else if (right_null) {
-			// right is NULL:
-			// result is FALSE if left is false
-			// result is NULL if left is true
-			result = left;
-			return left;
-		} else {
-			// no NULL: perform the AND
-			result = left && right;
-			return false;
-		}
-	}
+  static bool SimpleOperation(bool left, bool right) { return left && right; }
+  static bool Operation(bool left, bool right, bool left_null, bool right_null,
+                        bool& result) {
+    if (left_null && right_null) {
+      // both NULL:
+      // result is NULL
+      return true;
+    } else if (left_null) {
+      // left is NULL:
+      // result is FALSE if right is false
+      // result is NULL if right is true
+      result = right;
+      return right;
+    } else if (right_null) {
+      // right is NULL:
+      // result is FALSE if left is false
+      // result is NULL if left is true
+      result = left;
+      return left;
+    } else {
+      // no NULL: perform the AND
+      result = left && right;
+      return false;
+    }
+  }
 };
 
 /*
@@ -129,66 +144,76 @@ Basically:
 */
 
 struct TernaryOr {
-	static bool SimpleOperation(bool left, bool right) {
-		return left || right;
-	}
-	static bool Operation(bool left, bool right, bool left_null, bool right_null, bool &result) {
-		if (left_null && right_null) {
-			// both NULL:
-			// result is NULL
-			return true;
-		} else if (left_null) {
-			// left is NULL:
-			// result is TRUE if right is true
-			// result is NULL if right is false
-			result = right;
-			return !right;
-		} else if (right_null) {
-			// right is NULL:
-			// result is TRUE if left is true
-			// result is NULL if left is false
-			result = left;
-			return !left;
-		} else {
-			// no NULL: perform the OR
-			result = left || right;
-			return false;
-		}
-	}
+  static bool SimpleOperation(bool left, bool right) { return left || right; }
+  static bool Operation(bool left, bool right, bool left_null, bool right_null,
+                        bool& result) {
+    if (left_null && right_null) {
+      // both NULL:
+      // result is NULL
+      return true;
+    } else if (left_null) {
+      // left is NULL:
+      // result is TRUE if right is true
+      // result is NULL if right is false
+      result = right;
+      return !right;
+    } else if (right_null) {
+      // right is NULL:
+      // result is TRUE if left is true
+      // result is NULL if left is false
+      result = left;
+      return !left;
+    } else {
+      // no NULL: perform the OR
+      result = left || right;
+      return false;
+    }
+  }
 };
 
 struct NotOperator {
-	template <class TA, class TR>
-	static inline TR Operation(TA left) {
-		return !left;
-	}
+  template<typename TA, typename TR>
+  static inline TR Operation(TA left) {
+    return !left;
+  }
 };
 
-} // namespace
+}  // namespace
 
-void VectorOperations::And(const Vector &left, const Vector &right, Vector &result) {
-	const bool left_is_const = left.GetVectorType() == VectorType::CONSTANT_VECTOR;
-	const bool right_is_const = right.GetVectorType() == VectorType::CONSTANT_VECTOR;
-	if (!left_is_const && !right_is_const && left.size() != right.size()) {
-		throw InternalException("Mismatch in input vector sizes for And - left has %d rows but right has %d",
-		                        left.size(), right.size());
-	}
-	TemplatedBooleanNullmask<TernaryAnd>(left, right, result);
+void VectorOperations::And(const Vector& left, const Vector& right,
+                           Vector& result) {
+  const bool left_is_const =
+    left.GetVectorType() == VectorType::CONSTANT_VECTOR;
+  const bool right_is_const =
+    right.GetVectorType() == VectorType::CONSTANT_VECTOR;
+  if (!left_is_const && !right_is_const && left.size() != right.size()) {
+    throw InternalException(
+      "Mismatch in input vector sizes for And - left has %d rows but right has "
+      "%d",
+      left.size(), right.size());
+  }
+  TemplatedBooleanNullmask<TernaryAnd>(left, right, result);
 }
 
-void VectorOperations::Or(const Vector &left, const Vector &right, Vector &result) {
-	const bool left_is_const = left.GetVectorType() == VectorType::CONSTANT_VECTOR;
-	const bool right_is_const = right.GetVectorType() == VectorType::CONSTANT_VECTOR;
-	if (!left_is_const && !right_is_const && left.size() != right.size()) {
-		throw InternalException("Mismatch in input vector sizes for Or - left has %d rows but right has %d",
-		                        left.size(), right.size());
-	}
-	TemplatedBooleanNullmask<TernaryOr>(left, right, result);
+void VectorOperations::Or(const Vector& left, const Vector& right,
+                          Vector& result) {
+  const bool left_is_const =
+    left.GetVectorType() == VectorType::CONSTANT_VECTOR;
+  const bool right_is_const =
+    right.GetVectorType() == VectorType::CONSTANT_VECTOR;
+  if (!left_is_const && !right_is_const && left.size() != right.size()) {
+    throw InternalException(
+      "Mismatch in input vector sizes for Or - left has %d rows but right has "
+      "%d",
+      left.size(), right.size());
+  }
+  TemplatedBooleanNullmask<TernaryOr>(left, right, result);
 }
 
-void VectorOperations::Not(const Vector &input, Vector &result) {
-	D_ASSERT(input.GetType() == LogicalType::BOOLEAN && result.GetType() == LogicalType::BOOLEAN);
-	UnaryExecutor::Execute<bool, bool, NotOperator>(input, result);
+void VectorOperations::Not(const Vector& input, Vector& result) {
+  D_ASSERT(input.GetType() == LogicalType::BOOLEAN &&
+           result.GetType() == LogicalType::BOOLEAN);
+  UnaryExecutor::Execute<bool, bool, NotOperator>(input, result);
 }
 
-} // namespace duckdb
+}  // namespace duckdb

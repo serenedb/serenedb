@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/engine/system_table.h"
+#include "pg/catalog/engine/system_table.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -30,13 +30,13 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
 
-#include "catalog/lookup.h"
-#include "catalog/session.h"
-#include "connector/column_id.h"
-#include "pg/catalog/builtin/builtin.h"
-#include "pg/catalog/engine/scan_function.h"
-#include "pg/catalog/tables/tables.h"
-#include "pg/catalog/utils/acl.h"
+#include "catalog/lookup.hpp"
+#include "catalog/session.hpp"
+#include "connector/column_id.hpp"
+#include "pg/catalog/builtin/builtin.hpp"
+#include "pg/catalog/engine/scan_function.hpp"
+#include "pg/catalog/tables/tables.hpp"
+#include "pg/catalog/utils/acl.hpp"
 
 namespace sdb::pg {
 

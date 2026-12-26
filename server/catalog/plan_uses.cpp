@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/plan_uses.h"
+#include "catalog/plan_uses.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -31,14 +31,14 @@
 #include <tuple>
 #include <utility>
 
-#include "catalog/relation.h"
-#include "catalog/rights.h"
-#include "catalog/session.h"
-#include "catalog/source.h"
-#include "catalog/transaction.h"
+#include "catalog/relation.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/session.hpp"
+#include "catalog/source.hpp"
+#include "catalog/transaction.hpp"
 #include "connector/relation_plan.hpp"
-#include "search/store.h"
-#include "search/writes.h"
+#include "search/store.hpp"
+#include "search/writes.hpp"
 
 namespace sdb::catalog {
 namespace {

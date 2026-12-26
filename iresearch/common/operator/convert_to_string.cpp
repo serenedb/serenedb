@@ -1,103 +1,115 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/common/operator/convert_to_string.hpp"
+
 #include "iresearch/common/operator/string_cast.hpp"
 #include "iresearch/common/types/bignum.hpp"
 #include "iresearch/common/types/string_heap.hpp"
 
 namespace duckdb {
 
-template <class T>
+template<typename T>
 std::string StandardStringCast(T input) {
-	StringHeap heap;
-	return StringCast::Operation(input, heap).GetString();
+  StringHeap heap;
+  return StringCast::Operation(input, heap).GetString();
 }
 
-template <>
+template<>
 std::string ConvertToString::Operation(bool input) {
-	return StandardStringCast(input);
+  return StandardStringCast(input);
 }
-template <>
+template<>
 std::string ConvertToString::Operation(int8_t input) {
-	return StandardStringCast(input);
+  return StandardStringCast(input);
 }
-template <>
+template<>
 std::string ConvertToString::Operation(int16_t input) {
-	return StandardStringCast(input);
+  return StandardStringCast(input);
 }
-template <>
+template<>
 std::string ConvertToString::Operation(int32_t input) {
-	return StandardStringCast(input);
+  return StandardStringCast(input);
 }
-template <>
+template<>
 std::string ConvertToString::Operation(int64_t input) {
-	return StandardStringCast(input);
+  return StandardStringCast(input);
 }
-template <>
+template<>
 std::string ConvertToString::Operation(uint8_t input) {
-	return StandardStringCast(input);
+  return StandardStringCast(input);
 }
-template <>
+template<>
 std::string ConvertToString::Operation(uint16_t input) {
-	return StandardStringCast(input);
+  return StandardStringCast(input);
 }
-template <>
+template<>
 std::string ConvertToString::Operation(uint32_t input) {
-	return StandardStringCast(input);
+  return StandardStringCast(input);
 }
-template <>
+template<>
 std::string ConvertToString::Operation(uint64_t input) {
-	return StandardStringCast(input);
+  return StandardStringCast(input);
 }
-template <>
+template<>
 std::string ConvertToString::Operation(hugeint_t input) {
-	return StandardStringCast(input);
+  return StandardStringCast(input);
 }
-template <>
+template<>
 std::string ConvertToString::Operation(uhugeint_t input) {
-	return StandardStringCast(input);
+  return StandardStringCast(input);
 }
-template <>
+template<>
 std::string ConvertToString::Operation(float input) {
-	return StandardStringCast(input);
+  return StandardStringCast(input);
 }
-template <>
+template<>
 std::string ConvertToString::Operation(double input) {
-	return StandardStringCast(input);
+  return StandardStringCast(input);
 }
-template <>
+template<>
 std::string ConvertToString::Operation(interval_t input) {
-	return StandardStringCast(input);
+  return StandardStringCast(input);
 }
-template <>
+template<>
 std::string ConvertToString::Operation(date_t input) {
-	return StandardStringCast(input);
+  return StandardStringCast(input);
 }
-template <>
+template<>
 std::string ConvertToString::Operation(dtime_t input) {
-	return StandardStringCast(input);
+  return StandardStringCast(input);
 }
-template <>
+template<>
 std::string ConvertToString::Operation(timestamp_t input) {
-	return StandardStringCast(input);
+  return StandardStringCast(input);
 }
-template <>
+template<>
 std::string ConvertToString::Operation(timestamp_ns_t input) {
-	return StandardStringCast(input);
+  return StandardStringCast(input);
 }
-template <>
+template<>
 std::string ConvertToString::Operation(timestamp_tz_t input) {
-	return StandardStringCast(input);
+  return StandardStringCast(input);
 }
-template <>
+template<>
 std::string ConvertToString::Operation(timestamp_tz_ns_t input) {
-	return StandardStringCast(input);
+  return StandardStringCast(input);
 }
-template <>
+template<>
 std::string ConvertToString::Operation(string_t input) {
-	return input.GetString();
+  return input.GetString();
 }
-template <>
+template<>
 std::string ConvertToString::Operation(bignum_t input) {
-	return Bignum::BignumToVarchar(input);
+  return Bignum::BignumToVarchar(input);
 }
 
-} // namespace duckdb
+}  // namespace duckdb

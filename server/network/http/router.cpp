@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/router.h"
+#include "network/http/router.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_split.h>

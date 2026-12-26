@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/inet_terms.h"
+#include "connector/inet_terms.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>

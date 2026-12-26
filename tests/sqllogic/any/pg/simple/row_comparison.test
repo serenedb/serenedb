@@ -681,3 +681,55 @@ DEALLOCATE rc_lazy_constant;
 
 statement ok
 DROP TABLE rc_value;
+
+
+statement ok
+CREATE TABLE rc_divisor (a INT, b INT);
+
+
+statement ok
+INSERT INTO rc_divisor VALUES (1, 0), (2, 1);
+
+
+statement ok
+CREATE FUNCTION rc_outside(p INT, q INT) RETURNS boolean LANGUAGE sql AS 'SELECT ROW(p, q) < ROW(2, 5) OR ROW(p, q) > ROW(3, 0)';
+
+
+query
+SELECT a, ROW(a, 10 / b) < ROW(2, 5) OR ROW(a, 10 / b) > ROW(3, 0) AS outside FROM rc_divisor ORDER BY a;
+----
+a	outside
+1	t
+2	f
+
+
+query
+SELECT a, rc_outside(a, 10 / b) AS outside FROM rc_divisor ORDER BY a;
+----
+a	outside
+1	t
+2	f
+
+
+statement ok
+CREATE FUNCTION rc_side(p INT, q INT) RETURNS text LANGUAGE sql AS 'SELECT CASE WHEN ROW(p, q) < ROW(2, 5) THEN ''less'' WHEN ROW(p, q) > ROW(3, 0) THEN ''greater'' ELSE ''between'' END';
+
+
+query
+SELECT a, rc_side(a, 10 / b) AS side FROM rc_divisor ORDER BY a;
+----
+a	side
+1	less
+2	between
+
+
+statement ok
+DROP FUNCTION rc_outside(INT, INT);
+
+
+statement ok
+DROP FUNCTION rc_side(INT, INT);
+
+
+statement ok
+DROP TABLE rc_divisor;

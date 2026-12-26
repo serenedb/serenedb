@@ -110,8 +110,8 @@ struct RowComparisonState final : public FunctionLocalState {
     const auto& children = expr.GetChildren();
     const auto width = children.size() / 2;
     for (idx_t pair = 0; pair < width; pair++) {
-      dense.push_back(pair == 0 || (EvaluatesForFree(*children[pair]) &&
-                                    EvaluatesForFree(*children[width + pair])));
+      dense.push_back(EvaluatesForFree(*children[pair]) &&
+                      EvaluatesForFree(*children[width + pair]));
     }
   }
 
@@ -221,7 +221,7 @@ void CompareRows(DataChunk& args, ExpressionState& state, uint64_t* holds,
     auto& left = args.data[pair];
     auto& right = args.data[width + pair];
     uint64_t any_tied = 0;
-    if (lstate.dense[pair]) {
+    if (pair == 0 || (!executor.lazy_columns && lstate.dense[pair])) {
       executor.ExecuteArgument(state, pair, nullptr, count, left);
       executor.ExecuteArgument(state, width + pair, nullptr, count, right);
       ComparePair(lstate, last ? lstate.type : lstate.strict, left, right,
@@ -336,7 +336,7 @@ void RowComparisonFunction(DataChunk& args, ExpressionState& state,
   while (any_tied) {
     pair++;
     const auto last = pair + 1 == width;
-    const auto lazy = !lstate.dense[pair];
+    const auto lazy = executor.lazy_columns || !lstate.dense[pair];
     auto& left = args.data[pair];
     auto& right = args.data[width + pair];
     auto rows = count;

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/functions/pg_catalog/format_type.h"
+#include "pg/catalog/functions/pg_catalog/format_type.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -30,8 +30,8 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <utility>
 
-#include "pg/catalog/functions/functions.h"
-#include "pg/catalog/functions/pg_catalog/regproc.h"
+#include "pg/catalog/functions/functions.hpp"
+#include "pg/catalog/functions/pg_catalog/regproc.hpp"
 
 using irs::pg::kInt2;
 using irs::pg::kInt4;

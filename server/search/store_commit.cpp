@@ -43,9 +43,9 @@
 #include <iterator>
 #include <utility>
 
-#include "catalog/transactions.h"
-#include "search/store.h"
-#include "search/version_chain.tpp"
+#include "catalog/transactions.hpp"
+#include "search/store.hpp"
+#include "search/version_chain_impl.hpp"
 
 namespace sdb::search {
 namespace {

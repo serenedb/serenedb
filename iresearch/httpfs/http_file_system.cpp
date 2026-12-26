@@ -284,7 +284,7 @@ std::vector<duckdb::OpenFileInfo> HfFileSystem::Glob(
     }
     auto response = http::Fetch({.url = page}, options);
     if (response.status == 0) {
-      throw duckdb::IOException("%s error for HTTP GET to '%s'", response.error,
+      throw duckdb::IOException("%s for HTTP GET to '%s'", response.error,
                                 page);
     }
     if (response.status != 200) {

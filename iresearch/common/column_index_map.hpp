@@ -33,15 +33,9 @@ struct ColumnIndexHashFunction {
 	}
 };
 
-struct ColumnIndexEquality {
-	bool operator()(const ColumnIndex &a, const ColumnIndex &b) const {
-		return a == b;
-	}
-};
-
 template <class T>
-using column_index_map = irs::containers::NodeHashMap<ColumnIndex, T, ColumnIndexHashFunction, ColumnIndexEquality>;
+using column_index_map = irs::containers::NodeHashMap<ColumnIndex, T, ColumnIndexHashFunction>;
 
-using column_index_set = irs::containers::NodeHashSet<ColumnIndex, ColumnIndexHashFunction, ColumnIndexEquality>;
+using column_index_set = irs::containers::NodeHashSet<ColumnIndex, ColumnIndexHashFunction>;
 
 } // namespace duckdb

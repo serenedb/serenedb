@@ -60,6 +60,30 @@ CALL set_iceberg_table_properties('my_datalake.default_${__DATABASE__}.test',100
 <REGEX>:.*Failed to cast value.*
 
 
+statement error
+CALL set_iceberg_table_properties('my_datalake.default_${__DATABASE__}.test', NULL);
+----
+db error: ERROR: the properties must not be null
+
+
+statement error
+CALL set_iceberg_table_properties('my_datalake.default_${__DATABASE__}.test', {'foo': NULL});
+----
+db error: ERROR: the value of a property must not be null
+
+
+statement error
+CALL remove_iceberg_table_properties('my_datalake.default_${__DATABASE__}.test', NULL);
+----
+db error: ERROR: the properties must not be null
+
+
+statement error
+CALL remove_iceberg_table_properties('my_datalake.default_${__DATABASE__}.test', ['foo', NULL]);
+----
+db error: ERROR: the name of a property must not be null
+
+
 # test deleting table properties
 statement ok
 CALL remove_iceberg_table_properties('my_datalake.default_${__DATABASE__}.test', ['foo']);
@@ -160,7 +184,7 @@ select * from iceberg_table_properties('not exists');
 statement error
 select * from iceberg_table_properties('default_${__DATABASE__}.test');
 ----
-db error: ERROR: Table with name "default_<slt:ignore>.test" does not exist because schema "default_<slt:ignore>" does not exist.
+db error: ERROR: relation "default_<slt:ignore>.test" does not exist<slt:ignore>
 
 
 statement ok
@@ -172,12 +196,12 @@ select * from iceberg_table_properties('default_${__DATABASE__}.test');
 statement error
 select * from iceberg_table_properties('default.test.blah.blah');
 ----
-db error: ERROR: Too many identifiers in table name default.test.blah.blah
+db error: ERROR: improper qualified name (too many dotted names): "default".test.blah.blah
 
 
 # set/remove_iceberg_table_properties mutate the catalog, so they must be rejected inside a read-only
-# transaction. This only holds if the bind declares the modification (RegisterDBModify); otherwise the
-# property change slips past the read-only check and runs against a read-only transaction.
+# transaction. This only holds if the bind declares the write; otherwise the property change slips past
+# the read-only check and runs against a read-only transaction.
 statement ok
 BEGIN TRANSACTION READ ONLY;
 
@@ -222,9 +246,9 @@ db error: ERROR: Cannot change 'format-version' with set_iceberg_table_propertie
 
 
 statement error
-CALL set_iceberg_table_properties('my_datalake.default_${__DATABASE__}.reserved_properties', {'foo': 'bar', 'Current-Snapshot-Id': '1'});
+CALL set_iceberg_table_properties('my_datalake.default_${__DATABASE__}.reserved_properties', {'foo': 'bar', 'current-snapshot-id': '1'});
 ----
-db error: ERROR: 'Current-Snapshot-Id' is a reserved Iceberg table property and can't be changed with set_iceberg_table_properties()
+db error: ERROR: 'current-snapshot-id' is a reserved Iceberg table property and can't be changed with set_iceberg_table_properties()
 
 
 statement error
@@ -234,7 +258,7 @@ db error: ERROR: 'uuid' is a reserved Iceberg table property and can't be change
 
 
 query
-SELECT count(*) FROM iceberg_table_properties('my_datalake.default_${__DATABASE__}.reserved_properties') WHERE key IN ('format-version', 'foo', 'Current-Snapshot-Id');
+SELECT count(*) FROM iceberg_table_properties('my_datalake.default_${__DATABASE__}.reserved_properties') WHERE key IN ('format-version', 'foo', 'current-snapshot-id');
 ----
 count
 0

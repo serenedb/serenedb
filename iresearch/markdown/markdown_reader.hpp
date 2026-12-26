@@ -1,25 +1,13 @@
 #pragma once
 
 #include <vector>
-#include "iresearch/duckdb.hpp"
-#include "iresearch/catalog/catalog.hpp"
 #include "iresearch/common/file_system.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/function/cast/cast_function_set.hpp"
-#include "iresearch/function/cast/default_casts.hpp"
-#include "iresearch/function/replacement_scan.hpp"
-#include "iresearch/function/table_function.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/parsed_data/create_pragma_function_info.hpp"
-#include "iresearch/parser/tableref/table_function_ref.hpp"
 #include "iresearch/formats/row_ranges.hpp"
 #include "iresearch/markdown/markdown_utils.hpp"
 
 namespace duckdb {
-
-class TableRef;
 
 /**
  * @brief Markdown Reader class for handling Markdown files in DuckDB
@@ -72,18 +60,6 @@ public:
 	 * @param loader The extension loader to register the functions with
 	 */
 	static void RegisterFunction(BuiltinFunctions &loader);
-
-	/**
-	 * @brief Replace a markdown file string with 'read_markdown'
-	 *
-	 * Claims a path or glob whose file name ends in .md or .markdown (optionally
-	 * compressed), and nothing else, so other formats reach their own scans
-	 *
-	 * @param context Client context for the query
-	 * @param input Input expression for replacement
-	 * @param data Additional data for the replacement scan
-	 */
-	static std::unique_ptr<TableRef> ReadMarkdownReplacement(ClientContext &context, ReplacementScanInput &input);
 
 	/**
 	 * @brief Get file paths from various input types (single file, list, glob, directory)

@@ -17,7 +17,7 @@ statement ok
 CREATE TABLE tz AS SELECT * FROM (VALUES ('2024-03-31 01:30:00+00'::TIMESTAMPTZ), ('2024-10-27 00:59:59.999999+00'), ('1850-06-01 12:00:00+00'),
     ('-0100-01-01 00:00:00+00'), ('2200-07-01 00:00:00+00'), ('infinity'), ('-infinity')) t(v);
 
-foreach zone UTC
+foreach zone UTC Europe/Amsterdam Asia/Kolkata America/St_Johns
 
 statement ok
 SET TimeZone = '${zone}';
@@ -29,39 +29,6 @@ query
 SELECT content = (SELECT string_agg(regexp_replace(v::VARCHAR, ' \(BC\)(.*)', '\1 BC'), chr(10)) || chr(10) FROM tz) FROM read_text('${__TEST_DIR__}/tz.csv');
 ----
 t
-
-statement ok
-COPY tz TO '${__TEST_DIR__}/tz.json';
-
-query
-SELECT content = (SELECT string_agg('{"v":"' || v::VARCHAR || '"}', chr(10)) || chr(10) FROM tz) FROM read_text('${__TEST_DIR__}/tz.json');
-----
-t
-
-statement ok
-COPY tz TO '${__TEST_DIR__}/tz.md' (FORMAT markdown, header false);
-
-query
-SELECT content = (SELECT string_agg('| ' || v::VARCHAR || ' |', chr(10)) || chr(10) FROM tz) FROM read_text('${__TEST_DIR__}/tz.md');
-----
-true
-
-endloop
-
-foreach zone Europe/Amsterdam Asia/Kolkata America/St_Johns
-
-statement ok
-SET TimeZone = '${zone}';
-
-statement ok
-COPY tz TO '${__TEST_DIR__}/tz.csv' (HEADER false);
-
-# serened's cast to VARCHAR drops the seconds of a historical zone offset, such as Kolkata's +05:53:28 in 1850,
-# which its CSV keeps, as PostgreSQL does: https://github.com/serenedb/serenedb/issues/1965
-query
-SELECT content = (SELECT string_agg(v::VARCHAR, chr(10)) || chr(10) FROM tz) FROM read_text('${__TEST_DIR__}/tz.csv');
-----
-f
 
 statement ok
 COPY tz TO '${__TEST_DIR__}/tz.json';

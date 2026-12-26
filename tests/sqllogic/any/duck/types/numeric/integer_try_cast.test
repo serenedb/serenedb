@@ -38,28 +38,28 @@ SELECT i::UBIGINT FROM integers WHERE i>=0 ORDER BY i
 2147483647
 
 query
-SELECT TRY_CAST(i AS UTINYINT)::INTEGER FROM integers ORDER BY i
+SELECT TRY_CAST(i AS UTINYINT)::INTEGER FROM integers ORDER BY integers.i
 ----
 NULL
 0
 NULL
 
 query
-SELECT TRY_CAST(i AS USMALLINT)::INTEGER FROM integers ORDER BY i
+SELECT TRY_CAST(i AS USMALLINT)::INTEGER FROM integers ORDER BY integers.i
 ----
 NULL
 0
 NULL
 
 query
-SELECT TRY_CAST(i AS UINTEGER)::INTEGER FROM integers ORDER BY i
+SELECT TRY_CAST(i AS UINTEGER)::INTEGER FROM integers ORDER BY integers.i
 ----
 NULL
 0
 2147483647
 
 query
-SELECT TRY_CAST(i AS UBIGINT)::INTEGER FROM integers ORDER BY i
+SELECT TRY_CAST(i AS UBIGINT)::INTEGER FROM integers ORDER BY integers.i
 ----
 NULL
 0
@@ -67,34 +67,34 @@ NULL
 
 # -> signed
 statement error
-SELECT i::TINYINT FROM integers ORDER BY i
+SELECT i::TINYINT FROM integers ORDER BY integers.i
 
 query
-SELECT TRY_CAST(i AS TINYINT) FROM integers ORDER BY i
+SELECT TRY_CAST(i AS TINYINT) FROM integers ORDER BY integers.i
 ----
 NULL
 0
 NULL
 
 statement error
-SELECT i::SMALLINT FROM integers ORDER BY i
+SELECT i::SMALLINT FROM integers ORDER BY integers.i
 
 query
-SELECT TRY_CAST(i AS SMALLINT) FROM integers ORDER BY i
+SELECT TRY_CAST(i AS SMALLINT) FROM integers ORDER BY integers.i
 ----
 NULL
 0
 NULL
 
 query
-SELECT i::BIGINT::INTEGER FROM integers ORDER BY i
+SELECT i::BIGINT::INTEGER FROM integers ORDER BY integers.i
 ----
 -2147483648
 0
 2147483647
 
 query
-SELECT i::HUGEINT::INTEGER FROM integers ORDER BY i
+SELECT i::HUGEINT::INTEGER FROM integers ORDER BY integers.i
 ----
 -2147483648
 0
@@ -102,14 +102,14 @@ SELECT i::HUGEINT::INTEGER FROM integers ORDER BY i
 
 # tinyint -> float
 query
-SELECT i::FLOAT FROM integers ORDER BY i
+SELECT i::FLOAT FROM integers ORDER BY integers.i
 ----
 -2.1474836e+09
 0
 2.1474836e+09
 
 query
-SELECT i::DOUBLE FROM integers ORDER BY i
+SELECT i::DOUBLE FROM integers ORDER BY integers.i
 ----
 -2147483648
 0
@@ -117,7 +117,7 @@ SELECT i::DOUBLE FROM integers ORDER BY i
 
 # -> bool
 query
-SELECT i::BOOL FROM integers ORDER BY i
+SELECT i::BOOL FROM integers ORDER BY integers.i
 ----
 t
 f
@@ -125,7 +125,7 @@ t
 
 # -> varchar
 query
-SELECT i::VARCHAR FROM integers ORDER BY i
+SELECT i::VARCHAR FROM integers ORDER BY integers.i
 ----
 -2147483648
 0
@@ -151,60 +151,60 @@ NULL
 
 # -> decimal casts
 statement error
-SELECT i::DECIMAL(3,0)::INTEGER FROM integers ORDER BY i
+SELECT i::DECIMAL(3,0)::INTEGER FROM integers ORDER BY integers.i
 
 statement error
-SELECT i::DECIMAL(9,0)::INTEGER FROM integers ORDER BY i
+SELECT i::DECIMAL(9,0)::INTEGER FROM integers ORDER BY integers.i
 
 query
-SELECT i::DECIMAL(18,0)::INTEGER FROM integers ORDER BY i
+SELECT i::DECIMAL(18,0)::INTEGER FROM integers ORDER BY integers.i
 ----
 -2147483648
 0
 2147483647
 
 query
-SELECT i::DECIMAL(38,0)::INTEGER FROM integers ORDER BY i
+SELECT i::DECIMAL(38,0)::INTEGER FROM integers ORDER BY integers.i
 ----
 -2147483648
 0
 2147483647
 
 statement error
-SELECT i::DECIMAL(3,0)::INTEGER FROM integers ORDER BY i
+SELECT i::DECIMAL(3,0)::INTEGER FROM integers ORDER BY integers.i
 
 statement error
-SELECT i::DECIMAL(9,0)::INTEGER FROM integers ORDER BY i
+SELECT i::DECIMAL(9,0)::INTEGER FROM integers ORDER BY integers.i
 
 statement error
-SELECT i::DECIMAL(18,9)::INTEGER FROM integers ORDER BY i
+SELECT i::DECIMAL(18,9)::INTEGER FROM integers ORDER BY integers.i
 
 statement error
-SELECT i::DECIMAL(38,29)::INTEGER FROM integers ORDER BY i
+SELECT i::DECIMAL(38,29)::INTEGER FROM integers ORDER BY integers.i
 
 query
-SELECT TRY_CAST(i AS DECIMAL(3,0))::INTEGER FROM integers ORDER BY i
+SELECT TRY_CAST(i AS DECIMAL(3,0))::INTEGER FROM integers ORDER BY integers.i
 ----
 NULL
 0
 NULL
 
 query
-SELECT TRY_CAST(i AS DECIMAL(9,0))::INTEGER FROM integers ORDER BY i
+SELECT TRY_CAST(i AS DECIMAL(9,0))::INTEGER FROM integers ORDER BY integers.i
 ----
 NULL
 0
 NULL
 
 query
-SELECT TRY_CAST(i AS DECIMAL(18,9))::INTEGER FROM integers ORDER BY i
+SELECT TRY_CAST(i AS DECIMAL(18,9))::INTEGER FROM integers ORDER BY integers.i
 ----
 NULL
 0
 NULL
 
 query
-SELECT TRY_CAST(i AS DECIMAL(38,29))::INTEGER FROM integers ORDER BY i
+SELECT TRY_CAST(i AS DECIMAL(38,29))::INTEGER FROM integers ORDER BY integers.i
 ----
 NULL
 0

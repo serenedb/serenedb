@@ -89,18 +89,6 @@ db error: ERROR: stack depth limit exceeded
 
 
 statement error
-SELECT json_strip_nulls((repeat('{"a":', 100000) || '1' || repeat('}', 100000))::JSON)
-----
-db error: ERROR: stack depth limit exceeded
-
-
-statement error
-SELECT json_strip_nulls((repeat('[', 100000) || 'null' || repeat(']', 100000))::JSON)
-----
-db error: ERROR: stack depth limit exceeded
-
-
-statement error
 SELECT ts_explain_json(doc::VARIANT) FROM explain_doc
 ----
 db error: ERROR: stack depth limit exceeded

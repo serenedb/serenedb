@@ -1,0 +1,47 @@
+statement ok
+CREATE TABLE mpd (a INT);
+
+
+statement ok
+INSERT INTO mpd VALUES (10), (20);
+
+
+statement ok
+CREATE MACRO mpd_describe(c) AS TABLE SELECT column_name, column_type FROM (DESCRIBE SELECT c AS x);
+
+
+statement ok
+CREATE MACRO mpd_summarize(c) AS TABLE SELECT column_name, min, max FROM (SUMMARIZE SELECT a + c AS x FROM mpd);
+
+
+query
+SELECT * FROM mpd_describe(3);
+----
+column_name	column_type
+x	INTEGER
+
+
+query
+SELECT * FROM mpd_describe('text');
+----
+column_name	column_type
+x	VARCHAR
+
+
+query
+SELECT * FROM mpd_summarize(5);
+----
+column_name	min	max
+x	15	25
+
+
+statement ok
+DROP MACRO TABLE mpd_describe;
+
+
+statement ok
+DROP MACRO TABLE mpd_summarize;
+
+
+statement ok
+DROP TABLE mpd;

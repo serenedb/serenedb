@@ -66,16 +66,16 @@ query
 SELECT viewname, definition FROM pg_views WHERE schemaname = 'public' AND viewname LIKE 'rcv%' ORDER BY viewname;
 ----
 viewname	definition
-rcv_cte	WITH c AS (SELECT a2 AS a FROM public.rcv_t) SELECT a FROM c;
-rcv_function	SELECT rcv_t.a2 AS a, r."range" AS g FROM public.rcv_t , "range"(2) AS r;
-rcv_grouped	SELECT a2 AS a, count_star() AS n FROM public.rcv_t GROUP BY a2 HAVING (count(a2) > 0) ORDER BY a2;
-rcv_join	SELECT rcv_t.a2 AS a, rcv_u.a AS ua, x FROM (public.rcv_t INNER JOIN public.rcv_u ON ((rcv_t.a2 = rcv_u.a)));
-rcv_qualify	SELECT a2 AS a FROM public.rcv_t QUALIFY (row_number() OVER (ORDER BY a2 DESC) = 1);
-rcv_recursive	WITH RECURSIVE r (n) AS ((SELECT a2 AS a FROM public.rcv_t WHERE (a2 = 1)) UNION ALL (SELECT (n + 1) FROM r WHERE (n < 3))) SELECT n FROM r;
-rcv_scalar	SELECT (SELECT max(a2) FROM public.rcv_t) AS m;
-rcv_star	SELECT * FROM (SELECT rcv_t.* FROM public.rcv_t) AS rcv_star(a, b);
-rcv_subquery	SELECT s.a FROM (SELECT a2 AS a FROM public.rcv_t) AS s;
-rcv_union	(SELECT a2 AS a FROM public.rcv_t) UNION ALL (SELECT 5 AS a);
+rcv_cte	WITH c AS (SELECT a2 AS a FROM rcv_t) SELECT a FROM c;
+rcv_function	SELECT rcv_t.a2 AS a, r.range AS g FROM rcv_t , range(2) AS r;
+rcv_grouped	SELECT a2 AS a, count(*) AS n FROM rcv_t GROUP BY a2 HAVING (count(a2) > 0) ORDER BY a;
+rcv_join	SELECT rcv_t.a2 AS a, rcv_u.a AS ua, x FROM (rcv_t INNER JOIN rcv_u ON ((rcv_t.a2 = rcv_u.a)));
+rcv_qualify	SELECT a2 AS a FROM rcv_t QUALIFY (row_number() OVER (ORDER BY a2 DESC) = 1);
+rcv_recursive	WITH RECURSIVE r (n) AS ((SELECT a2 AS a FROM rcv_t WHERE (a2 = 1)) UNION ALL (SELECT (n + 1) FROM r WHERE (n < 3))) SELECT n FROM r;
+rcv_scalar	SELECT (SELECT max(a2) FROM rcv_t) AS m;
+rcv_star	SELECT rcv_t.* FROM (SELECT a2 AS a, b FROM rcv_t) AS rcv_t;
+rcv_subquery	SELECT s.a FROM (SELECT a2 AS a FROM rcv_t) AS s;
+rcv_union	(SELECT a2 AS a FROM rcv_t) UNION ALL (SELECT 5 AS a);
 
 
 query
@@ -136,8 +136,10 @@ m
 2
 
 
+# A star means the columns of the day when the view was made, under their names of
+# that day.
 query
-SELECT a, b FROM rcv_star ORDER BY a;
+SELECT * FROM rcv_star ORDER BY a;
 ----
 a	b
 1	10
@@ -159,12 +161,12 @@ a
 2
 
 
-query
-SELECT a FROM rcv_macro() ORDER BY a;
+# A macro looks its names up at every call.
+statement error
+SELECT a FROM rcv_macro();
 ----
-a
-1
-2
+db error: ERROR: Referenced column "a" not found in FROM clause!
+Candidate bindings: "a2"
 
 
 statement error
@@ -181,7 +183,6 @@ view rcv_scalar depends on column a2 of table rcv_t
 view rcv_star depends on column a2 of table rcv_t
 view rcv_grouped depends on column a2 of table rcv_t
 view rcv_qualify depends on column a2 of table rcv_t
-function rcv_macro() depends on column a2 of table rcv_t
 HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
@@ -291,18 +292,30 @@ statement ok
 CREATE VIEW rcv_using AS SELECT v, w FROM rcv_l JOIN rcv_r USING (k);
 
 
-statement error
+statement ok
+INSERT INTO rcv_l VALUES (1, 10), (2, 20);
+
+
+statement ok
+INSERT INTO rcv_r VALUES (2, 200);
+
+
+statement ok
 ALTER TABLE rcv_l RENAME COLUMN k TO k2;
+
+
+query
+SELECT v, w FROM rcv_using;
 ----
-db error: ERROR: cannot rename column k of table rcv_l because other objects depend on it
-DETAIL: view rcv_using refers to the column where its rename cannot be followed
+v	w
+20	200
 
 
 statement error
-ALTER TABLE rcv_l DROP COLUMN k;
+ALTER TABLE rcv_l DROP COLUMN k2;
 ----
-db error: ERROR: cannot drop column k of table rcv_l because other objects depend on it
-DETAIL: view rcv_using depends on column k of table rcv_l
+db error: ERROR: cannot drop column k2 of table rcv_l because other objects depend on it
+DETAIL: view rcv_using depends on column k2 of table rcv_l
 HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
@@ -341,8 +354,12 @@ statement ok
 CREATE VIEW rcv_corr_fn AS SELECT (SELECT a2 FROM range(1)) AS x FROM rcv_o;
 
 
-statement error
+statement ok
 ALTER TABLE rcv_o RENAME COLUMN a2 TO a3;
+
+
+query
+SELECT (SELECT x FROM rcv_corr) AS corr, (SELECT x FROM rcv_corr_fn) AS corr_fn;
 ----
-db error: ERROR: cannot rename column a2 of table rcv_o because other objects depend on it
-DETAIL: view rcv_corr_fn refers to the column where its rename cannot be followed
+corr	corr_fn
+3	3

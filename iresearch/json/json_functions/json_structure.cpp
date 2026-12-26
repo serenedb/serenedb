@@ -672,22 +672,36 @@ static LogicalType StructureToTypeArray(ClientContext &context, const JSONStruct
 	                                                        depth + 1, null_type));
 }
 
-static void MergeNodeArray(JSONStructureNode &merged, const JSONStructureDescription &child_desc) {
+static void MergeNodeArray(JSONStructureNode &merged, const JSONStructureDescription &child_desc, bool ignores_case) {
 	D_ASSERT(child_desc.type == LogicalTypeId::LIST);
 	auto &merged_desc = merged.GetOrCreateDescription(LogicalTypeId::LIST);
 	auto &merged_child = merged_desc.GetOrCreateChild();
 	for (auto &list_child : child_desc.children) {
-		JSONStructure::MergeNodes(merged_child, list_child);
+		JSONStructure::MergeNodes(merged_child, list_child, ignores_case);
 	}
 }
 
-static void MergeNodeObject(JSONStructureNode &merged, const JSONStructureDescription &child_desc) {
+static std::vector<Identifier> KeysOf(const JSONStructureDescription &object) {
+	std::vector<Identifier> keys;
+	keys.reserve(object.children.size());
+	for (const auto &child : object.children) {
+		keys.emplace_back(*child.key);
+	}
+	return keys;
+}
+
+static void MergeNodeObject(JSONStructureNode &merged, const JSONStructureDescription &child_desc, bool ignores_case) {
 	D_ASSERT(child_desc.type == LogicalTypeId::STRUCT);
 	auto &merged_desc = merged.GetOrCreateDescription(LogicalTypeId::STRUCT);
-	for (auto &struct_child : child_desc.children) {
-		const auto &struct_child_key = *struct_child.key;
-		auto &merged_child = merged_desc.GetOrCreateChild(struct_child_key.c_str(), struct_child_key.length());
-		JSONStructure::MergeNodes(merged_child, struct_child);
+	std::vector<Identifier> spelled;
+	if (ignores_case) {
+		spelled = SpellLike(KeysOf(merged_desc), KeysOf(child_desc));
+	}
+	for (idx_t i = 0; i < child_desc.children.size(); i++) {
+		const auto &struct_child = child_desc.children[i];
+		const auto &key = spelled.empty() ? *struct_child.key : spelled[i].GetIdentifierName();
+		auto &merged_child = merged_desc.GetOrCreateChild(key.c_str(), key.length());
+		JSONStructure::MergeNodes(merged_child, struct_child, ignores_case);
 	}
 }
 
@@ -717,17 +731,17 @@ static void MergeNodeVal(JSONStructureNode &merged, const JSONStructureDescripti
 	merged.initialized = true;
 }
 
-void JSONStructure::MergeNodes(JSONStructureNode &merged, const JSONStructureNode &node) {
+void JSONStructure::MergeNodes(JSONStructureNode &merged, const JSONStructureNode &node, bool ignores_case) {
 	StackDepth::Check();
 	merged.count += node.count;
 	merged.null_count += node.null_count;
 	for (const auto &child_desc : node.descriptions) {
 		switch (child_desc.type) {
 		case LogicalTypeId::LIST:
-			MergeNodeArray(merged, child_desc);
+			MergeNodeArray(merged, child_desc, ignores_case);
 			break;
 		case LogicalTypeId::STRUCT:
-			MergeNodeObject(merged, child_desc);
+			MergeNodeObject(merged, child_desc, ignores_case);
 			break;
 		default:
 			MergeNodeVal(merged, child_desc, node.initialized);

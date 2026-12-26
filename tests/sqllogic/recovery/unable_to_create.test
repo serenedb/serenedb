@@ -1,23 +1,23 @@
 statement ok
-SET sdb_faults = 'unable_to_create';
+SET sdb_faults = 'catalog_append_fails';
 
 
 statement error
 CREATE TABLE t(id INTEGER);
 ----
-db error: ERROR: internal error
+db error: ERROR: catalog WAL: could not append the transaction
 
 
 statement error
 CREATE SCHEMA s;
 ----
-db error: ERROR: internal error
+db error: ERROR: catalog WAL: could not append the transaction
 
 
 statement error
 CREATE DATABASE db;
 ----
-db error: ERROR: internal error
+db error: ERROR: catalog WAL: could not append the transaction
 
 
 statement ok

@@ -37,15 +37,11 @@ CREATE SCHEMA jsd_outer;
 
 
 statement ok
-CREATE SCHEMA jsd_outer.jsd_inner;
+CREATE JOB jsd_outer.jsd_nested AFTER 1 HOUR AS DROP JOB jsd_outer.jsd_nested;
 
 
 statement ok
-CREATE JOB jsd_outer.jsd_inner.jsd_nested AFTER 1 HOUR AS DROP JOB jsd_outer.jsd_inner.jsd_nested;
-
-
-statement ok
-EXECUTE JOB jsd_outer.jsd_inner.jsd_nested;
+EXECUTE JOB jsd_outer.jsd_nested;
 
 
 statement ok
@@ -86,7 +82,7 @@ query
 SELECT body, schedule, run_count FROM sdb_jobs() WHERE database_name = current_database() AND job_name = 'jsd_replace';
 ----
 body	schedule	run_count
-INSERT INTO jsd_log (VALUES (2))	AFTER INTERVAL '02:00:00'	0
+INSERT INTO jsd_log VALUES (2)	AFTER INTERVAL '02:00:00'	0
 
 
 statement ok

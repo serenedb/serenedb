@@ -1,0 +1,71 @@
+control substitution on
+
+statement ok
+CREATE DATABASE eico_src;
+
+
+statement ok
+USE eico_src;
+
+
+statement ok
+CREATE TABLE eico (a INT NOT NULL, g INT GENERATED ALWAYS AS (a + 1) STORED NOT NULL, t TEXT NOT NULL);
+
+
+statement ok
+INSERT INTO eico (a, t) VALUES (1, ''), (2, 'x');
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/eico_csv';
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/eico_csv_gz' (FORMAT csv, COMPRESSION 'gzip', COMPRESSION_LEVEL 9);
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/eico_text_gz' (FORMAT text, COMPRESSION 'gzip', COMPRESSION_LEVEL 1, ROW_GROUP_SIZE 1000);
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/eico_json_gz' (FORMAT json, COMPRESSION 'gzip', COMPRESSION_LEVEL 5);
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/eico_parquet' (FORMAT parquet, COMPRESSION 'zstd', COMPRESSION_LEVEL 3, ROW_GROUP_SIZE 1000);
+
+
+foreach format csv csv_gz text_gz json_gz parquet
+
+statement ok
+CREATE DATABASE eico_${format};
+
+statement ok
+USE eico_${format};
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/eico_${format}';
+
+query
+SELECT a, g, t = '' AS empty, t FROM eico ORDER BY a;
+----
+a	g	empty	t
+1	2	t	(empty)
+2	3	f	x
+
+statement ok
+USE eico_src;
+
+statement ok
+DROP DATABASE eico_${format};
+
+endloop
+
+
+statement ok
+USE postgres;
+
+
+statement ok
+DROP DATABASE eico_src;

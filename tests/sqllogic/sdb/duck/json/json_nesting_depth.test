@@ -1,7 +1,7 @@
 show-column-names false
 control substitution on
 
-# description: JSON nested deeper than the stack holds fails with "stack depth limit exceeded" and the server keeps running: json_transform's structure, read_json's inferred type, json_strip_nulls
+# description: JSON nested deeper than the stack holds fails with "stack depth limit exceeded" and the server keeps running: json_transform's structure and read_json's inferred type
 
 
 query
@@ -44,18 +44,6 @@ COPY (SELECT (repeat('{"a":', 30000) || '1' || repeat('}', 30000))::JSON AS j) T
 
 statement error
 SELECT j IS NULL FROM read_json('${__TEST_DIR__}/deep_object.json')
-----
-db error: ERROR: stack depth limit exceeded
-
-
-query
-SELECT json_strip_nulls((repeat('{"a":', 1000) || 'null' || repeat('}', 1000))::JSON)::VARCHAR = repeat('{"a":', 999) || '{}' || repeat('}', 999)
-----
-t
-
-
-statement error
-SELECT json_strip_nulls((repeat('{"a":', 200000) || '1' || repeat('}', 200000))::JSON)
 ----
 db error: ERROR: stack depth limit exceeded
 

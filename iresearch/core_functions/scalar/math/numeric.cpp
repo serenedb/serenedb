@@ -1,7 +1,7 @@
 #include "iresearch/common/operator/decimal_cast_operators.hpp"
-#include "iresearch/common/likely.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/operator/abs.hpp"
+#include "iresearch/common/operator/greatest_common_divisor.hpp"
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/types/bit.hpp"
 #include "iresearch/common/types/cast_helpers.hpp"
@@ -12,10 +12,16 @@
 #include "iresearch/main/settings.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/common/number_text.hpp"
+#include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 #include <cmath>
 #include <cstdint>
+#include <numbers>
+#include <numeric>
 #include <type_traits>
+#include <utility>
 
 namespace duckdb {
 
@@ -700,26 +706,55 @@ std::unique_ptr<FunctionData> BindDecimalRoundPrecision(BindScalarFunctionInput 
 	return std::make_unique<RoundPrecisionFunctionData>(round_value, width, check_overflow);
 }
 
-struct TruncOperatorPrecision {
-	template <class TA, class TB, class TR>
-	static inline TR Operation(TA input, TB precision) {
-		double trunc_value;
-		if (precision < 0) {
-			double modifier = std::pow(10, -TA(precision));
-			trunc_value = (std::trunc(input / modifier)) * modifier;
-			if (std::isinf(trunc_value) || std::isnan(trunc_value)) {
-				return input;
-			}
-		} else {
-			double modifier = std::pow(10, TA(precision));
-			trunc_value = (std::trunc(input * modifier)) / modifier;
-			if (std::isinf(trunc_value) || std::isnan(trunc_value)) {
-				return input;
-			}
-		}
-		return LossyNumericCast<TR>(trunc_value);
+struct RoundTowardZero {
+	static double Nearest(double value) {
+		return std::trunc(value);
 	}
 };
+
+template <class ROUND_POLICY>
+struct RoundOperatorPrecision {
+	template <class TA>
+	static inline double Modifier(int32_t precision) {
+		return precision < 0 ? std::pow(10, -TA(precision)) : std::pow(10, TA(precision));
+	}
+
+	template <class TA>
+	static inline TA Round(TA input, int32_t precision, double modifier) {
+		if (precision < 0 && std::isinf(modifier) && std::isfinite(input)) {
+			return std::copysign(TA(0), input);
+		}
+		const double scaled = precision < 0 ? input / modifier : input * modifier;
+		if (!(std::abs(scaled) < 0x1p53)) {
+			return input;
+		}
+		const double nearest = ROUND_POLICY::Nearest(scaled);
+		const double rounded_value = precision < 0 ? nearest * modifier : nearest / modifier;
+		if (std::isinf(rounded_value)) {
+			return input;
+		}
+		return LossyNumericCast<TA>(rounded_value);
+	}
+
+	template <class TA, class TB, class TR>
+	static inline TR Operation(TA input, TB precision) {
+		return Round<TA>(input, precision, Modifier<TA>(precision));
+	}
+};
+
+template <class T, class ROUND_POLICY>
+void RoundPrecisionFunction(DataChunk &input, ExpressionState &state, Vector &result) {
+	using OP = RoundOperatorPrecision<ROUND_POLICY>;
+	auto &precision_vector = input.data[1];
+	if (precision_vector.GetVectorType() != VectorType::CONSTANT_VECTOR || ConstantVector::IsNull(precision_vector)) {
+		BinaryExecutor::ExecuteStandard<T, int32_t, T, OP>(input.data[0], precision_vector, result);
+		return;
+	}
+	const auto precision = ConstantVector::GetData<int32_t>(precision_vector)[0];
+	const auto modifier = OP::template Modifier<T>(precision);
+	UnaryExecutor::Execute<T, T>(input.data[0], result,
+	                             [&](T value) { return OP::template Round<T>(value, precision, modifier); });
+}
 
 struct TruncOperator {
 	// Integer truncation is a NOP
@@ -812,11 +847,11 @@ ScalarFunctionSet TruncFun::GetFunctions() {
 		switch (type.id()) {
 		case LogicalTypeId::FLOAT:
 			trunc_func = ScalarFunction::UnaryFunction<float, float, TruncOperator>;
-			trunc_prec_func = ScalarFunction::BinaryFunction<float, int32_t, float, TruncOperatorPrecision>;
+			trunc_prec_func = RoundPrecisionFunction<float, RoundTowardZero>;
 			break;
 		case LogicalTypeId::DOUBLE:
 			trunc_func = ScalarFunction::UnaryFunction<double, double, TruncOperator>;
-			trunc_prec_func = ScalarFunction::BinaryFunction<double, int32_t, double, TruncOperatorPrecision>;
+			trunc_prec_func = RoundPrecisionFunction<double, RoundTowardZero>;
 			break;
 		case LogicalTypeId::DECIMAL:
 			bind_func = BindGenericRoundFunctionDecimal<TruncDecimalOperator>;
@@ -925,50 +960,6 @@ struct RoundHalfToEven {
 		return quotient % 2 != 0;
 	}
 };
-
-template <class ROUND_POLICY>
-struct RoundOperatorPrecision {
-	template <class TA>
-	static inline double Modifier(int32_t precision) {
-		return precision < 0 ? std::pow(10, -TA(precision)) : std::pow(10, TA(precision));
-	}
-
-	template <class TA>
-	static inline TA Round(TA input, int32_t precision, double modifier) {
-		double rounded_value;
-		if (precision < 0) {
-			rounded_value = ROUND_POLICY::Nearest(input / modifier) * modifier;
-			if (std::isinf(rounded_value) || std::isnan(rounded_value)) {
-				return 0;
-			}
-		} else {
-			rounded_value = ROUND_POLICY::Nearest(input * modifier) / modifier;
-			if (std::isinf(rounded_value) || std::isnan(rounded_value)) {
-				return input;
-			}
-		}
-		return LossyNumericCast<TA>(rounded_value);
-	}
-
-	template <class TA, class TB, class TR>
-	static inline TR Operation(TA input, TB precision) {
-		return Round<TA>(input, precision, Modifier<TA>(precision));
-	}
-};
-
-template <class T, class ROUND_POLICY>
-void RoundPrecisionFunction(DataChunk &input, ExpressionState &state, Vector &result) {
-	using OP = RoundOperatorPrecision<ROUND_POLICY>;
-	auto &precision_vector = input.data[1];
-	if (precision_vector.GetVectorType() != VectorType::CONSTANT_VECTOR || ConstantVector::IsNull(precision_vector)) {
-		BinaryExecutor::ExecuteStandard<T, int32_t, T, OP>(input.data[0], precision_vector, result);
-		return;
-	}
-	const auto precision = ConstantVector::GetData<int32_t>(precision_vector)[0];
-	const auto modifier = OP::template Modifier<T>(precision);
-	UnaryExecutor::Execute<T, T>(input.data[0], result,
-	                             [&](T value) { return OP::template Round<T>(value, precision, modifier); });
-}
 
 struct RoundOperator {
 	template <class TA, class TR>
@@ -1497,21 +1488,42 @@ ScalarFunction Log10Fun::GetFunction() {
 //===--------------------------------------------------------------------===//
 namespace {
 
-struct LogBaseOperator {
-	template <class TA, class TB, class TR>
-	static inline TR Operation(TA b, TB x) {
-		auto divisor = Log10Operator::Operation<TA, TR>(b);
-		if (divisor == 0) {
-			throw OutOfRangeException("division by zero in based logarithm");
-		}
-		return Log10Operator::Operation<TB, TR>(x) / divisor;
-	}
-};
-
 struct IEEELogBaseOperator {
 	template <class TA, class TB, class TR>
 	static inline TR Operation(TA b, TB x) {
-		return IEEELog10Operator::Operation<TB, TR>(x) / IEEELog10Operator::Operation<TA, TR>(b);
+		if (b == 10) {
+			return std::log10(x);
+		}
+		if (b == 2) {
+			return std::log2(x);
+		}
+		const auto quotient = std::log(x) / std::log(b);
+		const auto power = std::nearbyint(quotient);
+		if (std::abs(quotient - power) < 1e-9) [[unlikely]] {
+			if (std::pow(b, power) == x) {
+				return power;
+			}
+		}
+		return quotient;
+	}
+};
+
+[[noreturn]] IRS_NO_INLINE void ThrowLogBaseError(double b, double x) {
+	const auto argument = b > 0 && x <= 0 ? x : b;
+	if (argument == 1) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DIVISION_BY_ZERO), ERR_MSG("division by zero"));
+	}
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ARGUMENT_FOR_LOG),
+	                ERR_MSG("cannot take logarithm of ", argument == 0 ? "zero" : "a negative number"));
+}
+
+struct LogBaseOperator {
+	template <class TA, class TB, class TR>
+	static inline TR Operation(TA b, TB x) {
+		if (x <= 0 || b <= 0 || b == 1) {
+			ThrowLogBaseError(b, x);
+		}
+		return IEEELogBaseOperator::Operation<TA, TB, TR>(b, x);
 	}
 };
 
@@ -1573,7 +1585,7 @@ ScalarFunction Log2Fun::GetFunction() {
 //===--------------------------------------------------------------------===//
 static void PiFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	D_ASSERT(args.ColumnCount() == 0);
-	Value pi_value = Value::DOUBLE(PI);
+	Value pi_value = Value::DOUBLE(std::numbers::pi);
 	result.Reference(pi_value, count_t(args.size()));
 }
 
@@ -1588,7 +1600,7 @@ namespace {
 struct DegreesOperator {
 	template <class TA, class TR>
 	static inline TR Operation(TA left) {
-		return left * (180 / PI);
+		return left * (180 / std::numbers::pi);
 	}
 };
 } // namespace
@@ -1608,7 +1620,7 @@ namespace {
 struct RadiansOperator {
 	template <class TA, class TR>
 	static inline TR Operation(TA left) {
-		return left * (PI / 180);
+		return left * (std::numbers::pi / 180);
 	}
 };
 } // namespace
@@ -1788,7 +1800,7 @@ template <class OP>
 struct NoInfiniteDoubleWrapper {
 	template <class INPUT_TYPE, class RESULT_TYPE>
 	static RESULT_TYPE Operation(INPUT_TYPE input) {
-		if (DUCKDB_UNLIKELY(!Value::IsFinite(input))) {
+		if (!Value::IsFinite(input)) [[unlikely]] {
 			if (Value::IsNan(input)) {
 				return input;
 			}
@@ -2097,13 +2109,13 @@ template <class OP>
 struct NoInfiniteNoZeroDoubleWrapper {
 	template <class INPUT_TYPE, class RESULT_TYPE>
 	static RESULT_TYPE Operation(INPUT_TYPE input) {
-		if (DUCKDB_UNLIKELY(!Value::IsFinite(input))) {
+		if (!Value::IsFinite(input)) [[unlikely]] {
 			if (Value::IsNan(input)) {
 				return input;
 			}
 			throw OutOfRangeException("input value %lf is out of range for numeric function", input);
 		}
-		if (DUCKDB_UNLIKELY((double)input == 0.0 || (double)input == -0.0)) {
+		if ((double)input == 0.0 || (double)input == -0.0) [[unlikely]] {
 			throw OutOfRangeException("input value %lf is out of range for numeric function cotangent", input);
 		}
 		return OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input);
@@ -2250,31 +2262,22 @@ ScalarFunction EvenFun::GetFunction() {
 // gcd
 //===--------------------------------------------------------------------===//
 
-// should be replaced with std::gcd in a newer C++ standard
 namespace {
+[[noreturn]] IRS_NO_INLINE void ThrowOutOfRange(std::string_view type) {
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), ERR_MSG(type, " out of range"));
+}
+
+template <class TA>
+TA FromMagnitude(uint64_t magnitude) {
+	if (magnitude > static_cast<uint64_t>(NumericLimits<TA>::Maximum())) [[unlikely]] {
+		ThrowOutOfRange(std::is_same_v<TA, int32_t> ? "integer" : "bigint");
+	}
+	return static_cast<TA>(magnitude);
+}
+
 template <class TA>
 TA GreatestCommonDivisor(TA left, TA right) {
-	TA a = left;
-	TA b = right;
-
-	// This protects the following modulo operations from a corner case,
-	// where we would get a runtime error due to an integer overflow.
-	if ((left == NumericLimits<TA>::Minimum() && right == -1) ||
-	    (left == -1 && right == NumericLimits<TA>::Minimum())) {
-		return 1;
-	}
-
-	while (true) {
-		if (a == 0) {
-			return TryAbsOperator::Operation<TA, TA>(b);
-		}
-		b %= a;
-
-		if (b == 0) {
-			return TryAbsOperator::Operation<TA, TA>(a);
-		}
-		a %= b;
-	}
+	return FromMagnitude<TA>(std::gcd(NumberText::Magnitude(left), NumberText::Magnitude(right)));
 }
 
 struct GreatestCommonDivisorOperator {
@@ -2288,6 +2291,11 @@ struct GreatestCommonDivisorOperator {
 
 ScalarFunctionSet GreatestCommonDivisorFun::GetFunctions() {
 	ScalarFunctionSet funcs;
+	ScalarFunction integer_fun(
+	    {}, LogicalType::INTEGER,
+	    ScalarFunction::BinaryFunction<int32_t, int32_t, int32_t, GreatestCommonDivisorOperator>);
+	integer_fun.GetSignature().AddParameter("x", LogicalType::INTEGER).AddParameter("y", LogicalType::INTEGER);
+	funcs.AddFunction(integer_fun);
 	ScalarFunction bigint_fun({}, LogicalType::BIGINT,
 	                          ScalarFunction::BinaryFunction<int64_t, int64_t, int64_t, GreatestCommonDivisorOperator>);
 	bigint_fun.GetSignature().AddParameter("x", LogicalType::BIGINT).AddParameter("y", LogicalType::BIGINT);
@@ -2306,18 +2314,24 @@ ScalarFunctionSet GreatestCommonDivisorFun::GetFunctions() {
 // lcm
 //===--------------------------------------------------------------------===//
 namespace {
-// should be replaced with std::lcm in a newer C++ standard
 struct LeastCommonMultipleOperator {
 	template <class TA, class TB, class TR>
 	static inline TR Operation(TA left, TB right) {
 		if (left == 0 || right == 0) {
 			return 0;
 		}
-		TR result;
-		if (!TryMultiplyOperator::Operation<TA, TB, TR>(left, right / GreatestCommonDivisor(left, right), result)) {
-			throw OutOfRangeException("lcm value is out of range");
+		if constexpr (std::is_same_v<TA, hugeint_t>) {
+			TR result;
+			if (!TryMultiplyOperator::Operation<TA, TB, TR>(left, right / GreatestCommonDivisor(left, right), result)) {
+				throw OutOfRangeException("lcm value is out of range");
+			}
+			return TryAbsOperator::Operation<TR, TR>(result);
+		} else {
+			const auto a = NumberText::Magnitude(left);
+			const auto b = NumberText::Magnitude(right);
+			uint64_t result;
+			return FromMagnitude<TR>(__builtin_mul_overflow(a / std::gcd(a, b), b, &result) ? UINT64_MAX : result);
 		}
-		return TryAbsOperator::Operation<TR, TR>(result);
 	}
 };
 
@@ -2326,6 +2340,10 @@ struct LeastCommonMultipleOperator {
 ScalarFunctionSet LeastCommonMultipleFun::GetFunctions() {
 	ScalarFunctionSet funcs;
 
+	ScalarFunction integer_fun({}, LogicalType::INTEGER,
+	                           ScalarFunction::BinaryFunction<int32_t, int32_t, int32_t, LeastCommonMultipleOperator>);
+	integer_fun.GetSignature().AddParameter("x", LogicalType::INTEGER).AddParameter("y", LogicalType::INTEGER);
+	funcs.AddFunction(integer_fun);
 	ScalarFunction bigint_fun({}, LogicalType::BIGINT,
 	                          ScalarFunction::BinaryFunction<int64_t, int64_t, int64_t, LeastCommonMultipleOperator>);
 	bigint_fun.GetSignature().AddParameter("x", LogicalType::BIGINT).AddParameter("y", LogicalType::BIGINT);

@@ -1,15 +1,10 @@
 control substitution on
 
-# Foreign Data Wrapper DDL over the postgres_scanner (postgres_fdw): CREATE
-# SERVER, the postgres counterpart of sdb/clickhouse/create_server_chscan.test_slow.
-# This is the only test of the postgres branch of catalog::PrepareForeignServerAttach
-# -- it exercises the fdw-name map (postgres_fdw -> storage "postgres") AND the
-# `database` -> `dbname` option canonicalisation in the attach secret: the server
-# below declares `database 'postgres'`, and CreateForeignServer attaches eagerly
-# (RunAttach) to validate connectivity BEFORE persisting. The postgres secret
-# overlay only reads `dbname`, never `database`, so a green CREATE SERVER proves
-# the rename happened. In the ClickHouse-style model there are no USER MAPPINGs:
-# credentials live in the server OPTIONS. Unlike ClickHouse (whose default user
+# Foreign Data Wrapper DDL over PostgreSQL (postgres_fdw): CREATE SERVER, the
+# postgres counterpart of sdb/clickhouse/create_server_chscan.test_slow. The
+# option `database` means the same as `dbname`, and CREATE SERVER connects once
+# before it stores the server, so a green one proves that it does. There are no
+# USER MAPPINGs: credentials live in the server OPTIONS. Unlike ClickHouse (whose default user
 # needs no auth), postgres requires a real role even for this initial probe, so
 # `user` is in the server OPTIONS. Needs a postgres backend at ${PGHOST}:${PGPORT};
 # the _pgscan suffix tells run.sh to bring one up.
@@ -115,10 +110,7 @@ vedernikoff kostya
 anchin reads manga
 
 
-# IF NOT EXISTS is a no-op on an existing server. (OPTIONS kept identical to the
-# original CREATE: CreateForeignServer short-circuits when the server already
-# exists, BEFORE RunAttach, so any OPTIONS here are inert -- matching them keeps
-# the line readable as the pure no-op it is, with no false hint of new coverage.)
+# IF NOT EXISTS is a no-op on an existing server.
 statement ok
 CREATE SERVER IF NOT EXISTS srv_${__DATABASE__} FOREIGN DATA WRAPPER postgres_fdw
   OPTIONS (host '${PGHOST}', port '${PGPORT}', database 'postgres', user '${PGUSER}');

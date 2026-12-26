@@ -3,12 +3,11 @@ show-column-names false
 # description: Test internal issue 1035 - Unbounded recursion in DeepMerge() causes native stack overflow and process crash on deeply nested JSON in json_deep_merge(), Unbounded recursion in ComputeDiff causes stack-overflow crash on deeply nested JSON objects in json_merge_patch_diff, Stack exhaustion (segfault) in json_normalize via unbounded recursion in SortKeys on deeply nested JSON arrays, Stack exhaustion (unbounded recursion) in json_merge_patch via yyjson_mut_merge_patch on deeply nested matching JSON objects, Stack overflow (SIGSEGV) in json_strip_nulls via unbounded recursive descent on deeply nested JSON array, Unbounded recursion in ParsedExpression/FunctionExpression::Deserialize via json_deserialize_sql causes stack overflow (SIGSEGV)
 
 # Vuln151: json_deep_merge()
-# serened's json() of a JSON value returns NULL: https://github.com/serenedb/serenedb/issues/3689
 query
 SELECT json(json_deep_merge(x, x)) = json(x)
 FROM (SELECT repeat('{"a":', 20000) || '1' || repeat('}', 20000) AS x)
 ----
-NULL
+t
 
 # Vuln152: json_merge_patch_diff
 query
@@ -32,15 +31,13 @@ SELECT length(
 # Vuln154: json_merge_patch()
 
 # Vuln155: json_strip_nulls()
-# serened's json_strip_nulls stops a value nested deeper than the stack holds, as PostgreSQL does
-statement error
+query
 SELECT length(
     json_strip_nulls(
         (repeat('{"a":', 200000) || '1' || repeat('}', 200000))::JSON
     )
 )
 ----
-db error: ERROR: stack depth limit exceeded
-
+1200001
 
 # Vuln157: json_deserialize_sql()

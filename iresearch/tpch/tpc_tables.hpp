@@ -27,9 +27,9 @@
 #include <string>
 #include <string_view>
 
-#include "catalog/object.h"
-#include "connector/row_checks.h"
-#include "connector/search_sink_rows.h"
+#include "catalog/object.hpp"
+#include "connector/row_checks.hpp"
+#include "connector/search_sink_rows.hpp"
 #include "iresearch/common/enums/on_create_conflict.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/data_chunk.hpp"

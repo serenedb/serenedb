@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/types/domain.h"
+#include "pg/types/domain.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -42,9 +42,9 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/definition.h"
-#include "catalog/plan_uses.h"
-#include "catalog/view.h"
+#include "catalog/definition.hpp"
+#include "catalog/plan_uses.hpp"
+#include "catalog/view.hpp"
 
 namespace sdb::pg {
 namespace {

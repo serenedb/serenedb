@@ -384,7 +384,9 @@ PEGTransformerFactory::TransformColIdType(
 std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformBitType(
   PEGTransformer& transformer, const bool& varying,
   std::optional<std::vector<std::unique_ptr<ParsedExpression>>> modifiers) {
-  return TypeNamed(!varying ? "bit" : modifiers ? "bitstring" : "varbit",
+  return TypeNamed(!varying    ? "bit"
+                   : modifiers ? "bitstring"
+                               : "varbit",
                    std::move(modifiers));
 }
 

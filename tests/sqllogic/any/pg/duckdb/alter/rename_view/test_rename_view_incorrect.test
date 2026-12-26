@@ -14,7 +14,7 @@ CREATE VIEW vw2 AS SELECT 1729 AS i
 statement error
 ALTER VIEW non_view RENAME TO vw
 ----
-<REGEX>:.*(relation "non_view" does not exist|View with name non_view does not exist!).*
+<REGEX>:.*relation "non_view" does not exist.*
 
 
 # rename to an already existing view

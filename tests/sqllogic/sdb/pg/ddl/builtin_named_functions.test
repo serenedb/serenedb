@@ -99,7 +99,7 @@ HINT: Specify the argument list to select the function unambiguously.
 statement error
 DROP FUNCTION lower(text);
 ----
-db error: ERROR: Cannot drop internal catalog entry "lower"!
+db error: ERROR: cannot drop function lower(text) because it is required by the database system
 
 
 statement ok

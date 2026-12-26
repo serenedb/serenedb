@@ -1,0 +1,52 @@
+# A built-in function that takes any number of arguments has a variadic parameter in pg_proc, which stands for at least
+# one of them, so format(text) is a function of its own.
+
+query
+SELECT oid, proname, provariadic, proargtypes, pronargs, proallargtypes, proargmodes FROM pg_proc
+WHERE proname IN ('concat', 'concat_ws', 'format', 'json_build_array', 'json_build_object', 'num_nonnulls', 'num_nulls')
+  AND pronamespace = 'pg_catalog'::regnamespace
+ORDER BY proname, pronargs;
+----
+oid	proname	provariadic	proargtypes	pronargs	proallargtypes	proargmodes
+3058	concat	2276	2276	1	{2276}	{v}
+3059	concat_ws	2276	25 2276	2	{25,2276}	{i,v}
+3540	format	0	25	1	NULL	NULL
+3539	format	2276	25 2276	2	{25,2276}	{i,v}
+3199	json_build_array	0	(empty)	0	NULL	NULL
+3198	json_build_array	2276	2276	1	{2276}	{v}
+3201	json_build_object	0	(empty)	0	NULL	NULL
+3200	json_build_object	2276	2276	1	{2276}	{v}
+440	num_nonnulls	2276	2276	1	{2276}	{v}
+438	num_nulls	2276	2276	1	{2276}	{v}
+
+
+query
+SELECT oid::regprocedure AS f, pg_get_function_arguments(oid) AS args, pg_get_function_identity_arguments(oid) AS identity
+FROM pg_proc WHERE proname IN ('concat', 'format') AND pronamespace = 'pg_catalog'::regnamespace
+ORDER BY proname, pronargs;
+----
+f	args	identity
+concat("any")	VARIADIC "any"	VARIADIC "any"
+format(text)	text	text
+format(text,"any")	text, VARIADIC "any"	text, VARIADIC "any"
+
+
+query
+SELECT 'format(text)'::regprocedure::oid AS one, 'format(text, "any")'::regprocedure::oid AS more, has_function_privilege('concat("any")', 'execute') AS may;
+----
+one	more	may
+3540	3539	t
+
+
+query
+SELECT count(*) AS n FROM pg_proc WHERE provariadic <> 0 AND (pronargs = 0 OR proargmodes IS NULL);
+----
+n
+0
+
+
+query
+SELECT count(*) AS n FROM pg_proc p WHERE provariadic <> 0 AND NOT EXISTS (SELECT 1 FROM pg_type t WHERE t.oid = p.provariadic);
+----
+n
+0

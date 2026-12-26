@@ -19,19 +19,19 @@ ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS 
 
 # add column
 statement ok
-CREATE OR REPLACE TABLE s1.test(i INTEGER);
+CREATE OR REPLACE TABLE s1.public.test(i INTEGER);
 
 statement ok
-INSERT INTO s1.test VALUES (42);
+INSERT INTO s1.public.test VALUES (42);
 
 statement ok
 BEGIN
 
 statement ok
-ALTER TABLE s1.test ADD COLUMN j INTEGER;
+ALTER TABLE s1.public.test ADD COLUMN j INTEGER;
 
 query
-SELECT j FROM s1.test
+SELECT j FROM s1.public.test
 ----
 NULL
 
@@ -39,7 +39,7 @@ statement ok
 ROLLBACK
 
 statement error
-SELECT j FROM s1.test
+SELECT j FROM s1.public.test
 ----
 db error: ERROR: Referenced column "j" not found in FROM clause!
 Candidate bindings: "i"

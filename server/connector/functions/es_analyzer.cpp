@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/es_analyzer.h"
+#include "connector/functions/es_analyzer.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
@@ -29,15 +29,16 @@
 #include <simdutf.h>
 
 #include <array>
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/main/database_manager.hpp>
-#include <iresearch/parser/parsed_data/create_tokenizer_info.hpp>
+#include <iresearch/parser/expression/constant_expression.hpp>
+#include <iresearch/parser/parsed_data/create_dictionary_info.hpp>
+#include <iresearch/parser/parser.hpp>
+#include <iresearch/parser/statement/create_statement.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/shared.hpp>
 #include <vector>
 
-#include "connector/functions/es_common.h"
+#include "connector/functions/es_common.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -325,14 +326,14 @@ EsAnalyzers::EsAnalyzers(const EsIndexSettings& settings)
   }
 }
 
-EsAnalyzers::EsAnalyzers(const duckdb::TableCatalogEntry& table)
+EsAnalyzers::EsAnalyzers(const catalog::Tags& tags)
   : _default{kEsStandardDictionary} {
   const auto add = [](auto& names, std::string_view value) {
     const std::pair<std::string, std::string> parts =
       absl::StrSplit(value, absl::MaxSplits(' ', 1));
     names.emplace(parts.second, parts.first);
   };
-  for (const auto& [tag, value] : table.tags) {
+  for (const auto& [tag, value] : tags) {
     if (tag == kAnalyzerTag) {
       _default = value;
     } else if (tag.starts_with(kAnalyzersTag)) {
@@ -343,7 +344,7 @@ EsAnalyzers::EsAnalyzers(const duckdb::TableCatalogEntry& table)
   }
 }
 
-void EsAnalyzers::Store(EsTags& tags) const {
+void EsAnalyzers::Store(catalog::Tags& tags) const {
   tags[std::string{kAnalyzerTag}] = _default;
   for (const auto& [name, dictionary] : _configured) {
     tags[absl::StrCat(kAnalyzersTag, tags.size())] =
@@ -450,30 +451,31 @@ std::string EsAnalyzers::NormalizationOf(std::string_view name,
 }
 
 void CreateEsDictionary(duckdb::ClientContext& context,
-                        std::string_view dictionary,
-                        const duckdb::TableCatalogEntry& table) {
-  duckdb::CreateTokenizerInfo tokenizer;
-  tokenizer.SetQualifiedName(
-    duckdb::QualifiedName{duckdb::Identifier{}, duckdb::Identifier{kEsSchema},
-                          duckdb::Identifier{dictionary}});
-  tokenizer.on_conflict = duckdb::OnCreateConflict::IGNORE_ON_CONFLICT;
-  tokenizer.definition = DefinitionOf(dictionary);
+                        const catalog::RunScope* scope,
+                        std::string_view dictionary) {
+  auto info = std::make_unique<duckdb::CreateDictionaryInfo>();
+  info->name = InEsSchema(dictionary);
+  if (WithoutRights(catalog::RunLookup(context, scope))
+        .Find(catalog::NameSet::Dictionaries, {.name = info->name})) {
+    return;
+  }
+  info->stages = duckdb::Parser::GetBuiltinParser().ParseSingleExpression(
+    DefinitionOf(dictionary));
   const std::vector<std::string_view> parts = absl::StrSplit(dictionary, '_');
   const auto has = [&](std::string_view part) {
     return absl::c_linear_search(parts, part);
   };
+  const auto set = [&](std::string_view option, bool value) {
+    info->options.emplace(option, duckdb::ConstantExpression::Boolean(value));
+  };
   const bool frequency = !has(kDocs);
-  const bool position = frequency && !has(kFreqs);
-  tokenizer.options["frequency"] = duckdb::Value::BOOLEAN(frequency);
-  tokenizer.options["position"] = duckdb::Value::BOOLEAN(position);
-  tokenizer.options["norm"] = duckdb::Value::BOOLEAN(!has(kNoNorms));
+  set("frequency", frequency);
+  set("position", frequency && !has(kFreqs));
+  set("norm", !has(kNoNorms));
   if (has(kOffsets)) {
-    tokenizer.options["offset"] = duckdb::Value::BOOLEAN(true);
+    set("offset", true);
   }
-  tokenizer.permissions.owner = table.permissions.owner;
-  duckdb::Catalog::GetCatalog(
-    context, duckdb::DatabaseManager::GetDefaultDatabase(context))
-    .CreateTokenizer(context, tokenizer);
+  RunEsStatement(context, scope, duckdb::CreateStatement{std::move(info)});
 }
 
 }  // namespace sdb::connector

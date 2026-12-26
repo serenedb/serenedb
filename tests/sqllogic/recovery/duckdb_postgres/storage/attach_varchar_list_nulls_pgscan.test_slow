@@ -18,7 +18,7 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
 
 statement ok
-CREATE OR REPLACE TABLE s.varchar_list_big(i BIGINT, v VARCHAR[]);
+CREATE OR REPLACE TABLE s.public.varchar_list_big(i BIGINT, v VARCHAR[]);
 
 statement ok
 CREATE TABLE tbl AS SELECT CASE WHEN i<1000 THEN NULL ELSE i END i, case when i<1000 then null else [i] end v FROM range(4000) t(i);
@@ -29,9 +29,9 @@ select min(len(v)), max(len(v)), sum(len(v)), count(*) from tbl;
 1	1	3000	4000
 
 statement ok
-INSERT INTo s.varchar_list_big FROM tbl
+INSERT INTo s.public.varchar_list_big FROM tbl
 
 query
-select min(len(v)), max(len(v)), sum(len(v)), count(*) from s.varchar_list_big;
+select min(len(v)), max(len(v)), sum(len(v)), count(*) from s.public.varchar_list_big;
 ----
 1	1	3000	4000

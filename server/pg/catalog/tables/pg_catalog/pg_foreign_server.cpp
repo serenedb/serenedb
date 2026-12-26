@@ -20,18 +20,37 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <ranges>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
 
-#include "catalog/entry/foreign_server.h"
-#include "pg/catalog/tables/tables.h"
+#include "catalog/print.hpp"
+#include "pg/catalog/tables/tables.hpp"
+
+using sdb::catalog::Kind;
+using sdb::catalog::Object;
+using sdb::catalog::ServerDefinition;
 
 namespace sdb::pg {
 namespace {
+
+constexpr Kind kServers[] = {Kind::Server};
 
 constexpr SystemIndex kForeignServerIndexes[] = {
   {kPgForeignServerSql["oid"], SystemLookup::Object},
   {kPgForeignServerSql["srvname"], SystemLookup::Object},
 };
+
+std::optional<std::vector<std::string>> Options(const Object& server,
+                                                SystemScan& scan) {
+  std::vector<std::string> options;
+  for (const auto& [name, value] :
+       catalog::OptionsOf(scan.View(), server.As<ServerDefinition>())) {
+    options.push_back(absl::StrCat(name, "=", value.ToString()));
+  }
+  return NonEmpty(std::move(options));
+}
 
 class PgForeignServer final : public SystemTableScan<kPgForeignServerSql> {
  public:
@@ -39,37 +58,34 @@ class PgForeignServer final : public SystemTableScan<kPgForeignServerSql> {
 
   static constexpr bool kSuperuserOnly = true;
 
-  static constexpr std::tuple kSources{CatalogSetSource{
-    SystemCatalog::Database, duckdb::CatalogType::FOREIGN_SERVER_ENTRY,
-    kForeignServerIndexes}};
+  static constexpr std::tuple kSources{CatalogSource{
+    .scope = SystemScope::Instance,
+    .kinds = kServers,
+    .indexes = kForeignServerIndexes,
+  }};
 
-  static constexpr auto kServer =
-    Shape<kSql, const catalog::ForeignServerCatalogEntry>(
-      Col<"oid">(&duckdb::CatalogEntry::oid),
-      Col<"srvname">(&duckdb::CatalogEntry::name),
-      Col<"srvowner">(
-        [](const auto& server) { return server.permissions.owner; }),
-      Col<"srvfdw">([](const auto& server) {
-        const auto* wrapper =
-          FindSystemObject(kForeignDataWrappers, server.FdwName());
-        return wrapper ? wrapper->oid : irs::pg::kInvalidOid;
-      }),
-      Col<"srvacl">(
-        [](const auto& server) { return AclOf(server.permissions); }),
-      Col<"srvoptions">([](const auto& server) {
-        return NonEmpty(server.Options() |
-                        std::views::transform([](const auto& option) {
-                          return absl::StrCat(option.first, "=", option.second);
-                        }));
-      }));
+  static constexpr auto kServer = Shape<kSql, const Object>(
+    Col<"oid">(kOid), Col<"srvname">(kName), Col<"srvowner">(kOwner),
+    Col<"srvfdw">([](const auto& server) {
+      return server.template As<ServerDefinition>().wrapper;
+    }),
+    Col<"srvtype">([](const auto& server) {
+      return NonEmpty<std::string_view>(
+        server.template As<ServerDefinition>().type);
+    }),
+    Col<"srvversion">([](const auto& server) {
+      return NonEmpty<std::string_view>(
+        server.template As<ServerDefinition>().version);
+    }),
+    Col<"srvacl">(kAcl), Col<"srvoptions">(&Options));
 
-  void Row(const catalog::ForeignServerCatalogEntry& server) {
-    Emit<kServer>(server);
+  void Row(const Object& object, const ServerDefinition&) {
+    Emit<kServer>(object);
   }
 };
 
 }  // namespace
 
-SystemTable gPgForeignServer = SystemTableOf<PgForeignServer>();
+constinit const SystemTable gPgForeignServer = SystemTableOf<PgForeignServer>();
 
 }  // namespace sdb::pg

@@ -80,11 +80,21 @@ Add a primary key to a column of a table:
 
 <SqlLogicTest id="reference/sql/statements/alter-table/example_014" />
 
-The `RENAME TO` clause renames an entire table, changing its name in the schema. Indexes follow the rename. Views, functions, foreign keys and trigger bodies that refer to the table follow the new name, qualified with the table's schema where the new name alone would find another relation first, and the table's own triggers keep firing on it.
+The `RENAME TO` clause renames an entire table, changing its name in the schema. Its indexes and triggers stay with it, and the views, functions, foreign keys and triggers that use the table follow it. Only a [macro](./create-macro.md#text-of-a-macro), and a function or procedure whose body is a string, keep the name they were written with, because their text is read in each call.
 
 <DocCallout type="tip">
     `ALTER TABLE` changes the schema of an existing table.
 </DocCallout>
+
+## Several actions in one statement
+
+One `ALTER TABLE` takes several actions, separated by commas. They take effect together, and the rows of the table are rewritten once at most:
+
+<SqlLogicTest id="reference/sql/statements/alter-table/several_actions" />
+
+As in PostgreSQL, the order of the list doesn't matter: columns, constraints and defaults are dropped first, then types change, then columns are added, and the constraints and defaults of the list are set last. `RENAME`, `SET SCHEMA` and `OWNER TO` are statements of their own.
+
+`ALTER TABLE` needs ownership of the table. Renaming it, and adding a primary key, a unique constraint or a `SERIAL` column, also needs the `CREATE` privilege on its schema, because the index or the sequence gets a name there.
 
 <!--
 All the changes made by `ALTER TABLE` fully respect the transactional semantics, i.e., they will not be visible to other transactions until committed, and can be fully reverted through a rollback.
@@ -94,7 +104,7 @@ All the changes made by `ALTER TABLE` fully respect the transactional semantics,
 
 <SqlLogicTest id="reference/sql/statements/alter-table/example_038" />
 
-The `SET SCHEMA` clause moves a table into another schema, keeping its rows, together with its indexes, its triggers and the sequences it owns, such as those of its `SERIAL` columns. `ALTER TABLE ... SET SCHEMA` also moves a view or a sequence; given an index, it fails with `cannot change schema of index`. The target schema must exist, must not be a system schema such as `pg_catalog`, and must not already hold a relation of that name, and moving a table needs the `CREATE` privilege on the target schema. Moving a table into the schema it is already in changes nothing. Views, functions, column defaults, foreign keys and trigger bodies that refer to the moved table, view or sequence follow it into the new schema. A table whose `CHECK` constraint, `DEFAULT` or generated column calls a function of its own schema by its name alone can't be moved: the statement fails with `Cannot move table "<table>" to schema "<schema>": its expressions call function "<name>", which would resolve to a different function there`. The same holds for a sequence of the table's schema that the table doesn't own, named by its name alone as in `nextval('order_ids')`: the statement fails with `Cannot move table "<table>" to schema "<schema>": its expressions use sequence "<name>", which would resolve to a different sequence there`. [`ALTER VIEW`](./alter-view.md) and [`ALTER SEQUENCE`](./create-sequence.md#moving-a-sequence) move views and sequences, and [`ALTER TYPE`](./create-type.md), [`ALTER FUNCTION`](./create-macro.md#moving-to-another-schema) and [`ALTER TEXT SEARCH DICTIONARY`](./create-text-search-dictionary/index.md) move types, functions and dictionaries; a sequence that a table owns moves only with its table, and an index always stays in its table's schema.
+The `SET SCHEMA` clause moves a table into another schema, keeping its rows, together with its indexes, its triggers and the sequences it owns, such as those of its `SERIAL` columns. `ALTER TABLE ... SET SCHEMA` also moves a view or a sequence; given an index, it fails with `cannot change schema of index`. The target schema must exist, must not be a system schema such as `pg_catalog`, and must not already hold a relation of that name, and moving a table needs the `CREATE` privilege on the target schema. Moving a table into the schema it is already in changes nothing. Views, functions with a `RETURN` or `BEGIN ATOMIC` body, column defaults, foreign keys and triggers that use the moved table, view or sequence follow it into the new schema. The `CHECK` constraints, defaults and generated columns of a moved table keep calling the functions and sequences that they called before, in whatever schema those are. [`ALTER VIEW`](./alter-view.md) and [`ALTER SEQUENCE`](./create-sequence.md#moving-a-sequence) move views and sequences, and [`ALTER TYPE`](./create-type.md), [`ALTER FUNCTION`](./create-macro.md#moving-to-another-schema) and [`ALTER TEXT SEARCH DICTIONARY`](./create-text-search-dictionary/index.md) move types, functions and dictionaries; a sequence that a table owns moves only with its table, and an index always stays in its table's schema.
 
 ## `RENAME COLUMN`
 
@@ -104,7 +114,9 @@ To rename a column of a table, use the `RENAME` or `RENAME COLUMN` clauses:
 
 <SqlLogicTest id="sql/statements/alter_table/rename_column_short/example_016" />
 
-The `RENAME [COLUMN]` clause renames a single column within a table. Constraints and indexes that use the column are updated automatically. Views, table functions and triggers that read the column follow the new name, and so does a trigger's `UPDATE OF` list. A rename that a dependent can't follow unambiguously, such as one of a column that a `NATURAL` or `USING` join merges, fails with `cannot rename column ⟨name⟩ of table ⟨table⟩ because other objects depend on it` and names the dependent.
+The `RENAME [COLUMN]` clause renames a single column within a table. Constraints, indexes, views, triggers and functions with a `RETURN` or `BEGIN ATOMIC` body that use the column follow it, and so does a trigger's `UPDATE OF` list. The columns of a view keep their own names.
+
+The row type of the table changes with its columns, and the functions, views and types that use it follow. Only stored rows of the type stand in the way. While a column of another table has the type, no column of the table can be renamed, added, dropped or changed in its type, and the statement fails with `cannot alter table "⟨table⟩" because column "⟨other table⟩.⟨column⟩" uses its row type`. A view or function whose query converts a value to the row type can stop the statement too, and the error names it.
 
 ## `ADD COLUMN`
 
@@ -122,13 +134,13 @@ Add a new column with name `l` to the table integers, it will be filled with the
 
 <SqlLogicTest id="reference/sql/statements/alter-table/example_019" />
 
-The `ADD [COLUMN]` clause can be used to add a new column of a specified type to a table. The new column will be filled with the specified default value, or `NULL` if none is specified. Besides `DEFAULT`, the new column can declare `UNIQUE` or `PRIMARY KEY`, and the constraint is enforced from the start. A `PRIMARY KEY` is also checked against the rows already in the table, which all get the default value: adding `id INT DEFAULT 5 PRIMARY KEY` to a table of two rows fails because the key contains duplicates. An inline `CHECK` constraint and a named constraint (`CONSTRAINT ⟨name⟩ UNIQUE`) are not supported; add them with [`ADD CONSTRAINT`](#add-constraint), and `NOT NULL` with `ALTER COLUMN ... SET NOT NULL`, in a separate `ALTER TABLE` step.
+The `ADD [COLUMN]` clause can be used to add a new column of a specified type to a table. The new column will be filled with the specified default value, or `NULL` if none is specified. Besides `DEFAULT`, the new column can declare the constraints that a column takes in [`CREATE TABLE`](./create-table.md), with or without a name: `NOT NULL`, `CHECK`, `UNIQUE`, `PRIMARY KEY` and `REFERENCES`. They are checked against the rows already in the table too, which all get the default value: adding `id INT DEFAULT 5 PRIMARY KEY` to a table of two rows fails because the key contains duplicates, and `n INT NOT NULL` without a default because the rows get `NULL`.
 
 A [serial column](../types/index.md#general-purpose-data-types) gets a sequence of its own, every row already in the table gets a number from it, and new rows continue from there:
 
 <SqlLogicTest id="reference/sql/statements/alter-table/add_column_serial" />
 
-With `IF NOT EXISTS`, adding a serial column that already exists changes nothing and creates no sequence. A serial column can declare `PRIMARY KEY` or `UNIQUE` in the same statement, also on a table that already has rows.
+With `IF NOT EXISTS`, adding a column that already exists changes nothing, whatever else the column declares: a notice says so, and no sequence or constraint is created. A serial column can declare `PRIMARY KEY` or `UNIQUE` in the same statement, also on a table that already has rows.
 
 ## `DROP COLUMN`
 
@@ -142,7 +154,7 @@ Or:
 
 <SqlLogicTest id="reference/sql/statements/alter-table/example_021" />
 
-The `DROP [COLUMN]` clause can be used to remove a column from a table. As in PostgreSQL, every index created with `CREATE INDEX` that uses the column (as a key, in an indexed expression or in its `WHERE` predicate) is dropped along with it, and so are the `CHECK` and `FOREIGN KEY` constraints of the table that use it (see [Schema changes on an indexed table](../../../search/visibility-and-maintenance.md#schema-changes-on-an-indexed-table)). A column of a `PRIMARY KEY` or `UNIQUE` constraint cannot be removed: the statement fails with `Cannot drop column ⟨name⟩ because there is a PRIMARY KEY constraint that depends on it`, or `UNIQUE` for a unique constraint; drop the constraint first with [`DROP CONSTRAINT`](#drop-constraint). A column of the table's [sort key](./create-table.md#sort-keys) cannot be removed: the statement fails with `cannot drop column "<column>" because it is part of the sort key of relation "<table>"`. A column that a view, a table function or a trigger reads, a trigger's `UPDATE OF` list included, can't be dropped: the statement fails with `cannot drop column ⟨name⟩ of table ⟨table⟩ because other objects depend on it` and lists them, and `DROP COLUMN ... CASCADE` drops those dependents too. The sequences the column [owns](./create-sequence.md#parameters), such as the one of a `SERIAL` column, are dropped along with it. When the default of another column calls `nextval` on one of them, the statement fails with the same error, and `CASCADE` drops that default too.
+The `DROP [COLUMN]` clause can be used to remove a column from a table. As in PostgreSQL, every index created with `CREATE INDEX` that uses the column (as a key, in an indexed expression or in its `WHERE` predicate) is dropped along with it, and so are the `CHECK`, `UNIQUE`, `PRIMARY KEY` and `FOREIGN KEY` constraints of the table that use it (see [Schema changes on an indexed table](../../../search/visibility-and-maintenance.md#schema-changes-on-an-indexed-table)). A column of the table's [sort key](./create-table.md#sort-keys) cannot be removed: the statement fails with `cannot drop column "<column>" because it is part of the sort key of relation "<table>"`. A column that a view, a function with a `RETURN` or `BEGIN ATOMIC` body, a generated column or a trigger reads, a trigger's `UPDATE OF` list included, or a column of a key that a foreign key of another table references can't be dropped: the statement fails with `cannot drop column ⟨name⟩ of table ⟨table⟩ because other objects depend on it` and lists them, and `DROP COLUMN ... CASCADE` drops those dependents too. The sequences the column [owns](./create-sequence.md#parameters), such as the one of a `SERIAL` column, are dropped along with it. When the default of another column calls `nextval` on one of them, the statement fails with the same error, and `CASCADE` drops that default too.
 
 ## `[SET [DATA]] TYPE`
 
@@ -158,7 +170,13 @@ Change the type of the column `i` to the type `VARCHAR`, using the specified exp
 
 <SqlLogicTest id="reference/sql/statements/alter-table/example_023" />
 
-The `[SET [DATA]] TYPE` clause changes the type of a column in a table. Any data present in the column is converted according to the provided expression in the `USING` clause, or, if the `USING` clause is absent, cast to the new data type. Note that a column can only have its type changed if no index and no `CHECK`, `UNIQUE`, `PRIMARY KEY` or `FOREIGN KEY` constraint uses it, and it is not part of the table's [sort key](./create-table.md#sort-keys).
+The `[SET [DATA]] TYPE` clause changes the type of a column in a table. Any data present in the column is converted according to the provided expression in the `USING` clause, or, if the `USING` clause is absent, cast to the new data type.
+
+The indexes and constraints that use the column are converted with it, the foreign keys of other tables that reference it included, and hold for the converted values: a conversion that makes two values of a `UNIQUE` column equal, or that gives a value its `CHECK` constraint refuses, fails. The default of the column is cast to the new type too. When it can't be, the statement fails with `default for column "⟨name⟩" cannot be cast automatically to type ⟨type⟩`: drop the default in the same statement and set the one that fits. An index that uses the column has to work with its new type, else the statement fails and names the index.
+
+Views, triggers and functions with a `RETURN` or `BEGIN ATOMIC` body that use the column have to work with its new type too. When they do, the [columns of the view](./create-view.md#change-the-tables-behind-a-view) get the new types. Else the statement fails with an error such as `cannot alter table "orders" because view open_orders does not fit it any more`, and nothing changes. A [search index](../../../search/views.md) on a view stores the values of the view's columns, so the type of a column that it holds can't change. PostgreSQL refuses a new type for every column that a view uses.
+
+The type of a generated column, of a column that a generated column reads and of a column of the table's [sort key](./create-table.md#sort-keys) can't be changed.
 
 ### Handling Structs
 
@@ -194,11 +212,11 @@ A primary key can also span multiple columns:
 
 <SqlLogicTest id="reference/sql/statements/alter-table/example_028" />
 
-The statement fails if the table already has a primary key (`table "⟨name⟩" can have only one primary key`), or if the existing rows would violate the new constraint: duplicates fail with `could not create unique index "⟨name⟩_pkey"`, and `NULL` values with `column "⟨column⟩" of relation "⟨name⟩" contains null values`. A table with indexes takes a primary key like any other.
+The statement fails if the table already has a primary key (`multiple primary keys for table "⟨name⟩" are not allowed`), or if the existing rows would violate the new constraint: duplicates fail with `could not create unique index "⟨name⟩_pkey"`, and `NULL` values with `column "⟨column⟩" of relation "⟨name⟩" contains null values`. A table with indexes takes a primary key like any other.
 
 ## `SET` / `RESET` (Table Options)
 
-`SET (option = value, …)` changes the background maintenance options of a table, and `RESET (option, …)` returns them to the current session defaults. These options can be changed: `compaction_interval`, `compaction_max_segments`, `compaction_max_segments_bytes` and `compaction_floor_segment_bytes` (see [Background compaction](../../../search/visibility-and-maintenance.md#background-compaction)). A change reaches the table's background tasks at once and is undone if its transaction rolls back. `row_group_size`, `block_size`, `segment_memory_max` and `optimize_top_k` are fixed at [`CREATE TABLE`](./create-table.md#table-options): setting or resetting one fails with `option "⟨name⟩" cannot be changed with ALTER TABLE`. `pg_class.reloptions` lists the options whose values differ from the defaults.
+`SET (option = value, …)` changes the background maintenance options of a table, and `RESET (option, …)` returns them to their defaults. These options can be changed: `compaction_interval`, `compaction_max_segments`, `compaction_max_segments_bytes` and `compaction_floor_segment_bytes` (see [Background compaction](../../../search/visibility-and-maintenance.md#background-compaction)). A change reaches the table's background tasks at once and is undone if its transaction rolls back. `row_group_size`, `block_size`, `segment_memory_max` and `optimize_top_k` are fixed at [`CREATE TABLE`](./create-table.md#table-options): setting or resetting one fails with `option "⟨name⟩" cannot be changed with ALTER TABLE`. `pg_class.reloptions` lists the options that the table was given.
 
 <SqlLogicTest id="reference/sql/statements/alter-table/example_036" />
 
@@ -230,6 +248,10 @@ The `ADD CONSTRAINT` clause adds a `CHECK`, `UNIQUE`, `PRIMARY KEY` or `FOREIGN 
 
 The rows already in the table are checked against the new constraint: a duplicate key fails the statement with `could not create unique index "⟨name⟩"`, and a foreign key value missing from the referenced table with the error an `INSERT` of that row would raise.
 
+`NOT VALID` after a `CHECK` or `FOREIGN KEY` constraint leaves the rows that are in the table alone and holds for the rows written from then on. An `UPDATE` of an older row has to satisfy the `CHECK`; the foreign key only when it changes the key. `VALIDATE CONSTRAINT` checks the others later:
+
+<SqlLogicTest id="reference/sql/statements/alter-table/not_valid" />
+
 ## `ALTER COLUMN ... SET COMPRESSION`
 
 `SET COMPRESSION codec`, optionally with `(compression_level = N)`, changes the codec a column is written with, as `USING COMPRESSION` sets it in `CREATE TABLE`; `SET COMPRESSION DEFAULT` returns the column to automatic selection. The same codecs and levels are accepted as at creation (see [Columnstore Storage & Compression](../../../data/compression.md#choosing-a-codec)): the codec has to store the column's type, and only a codec that has levels takes one. A generated column takes a codec only when it is `STORED`.
@@ -252,10 +274,16 @@ Renaming the table or a column, `ALTER COLUMN SET DEFAULT` / `DROP DEFAULT`, `DR
 
 `ADD COLUMN` without a default, or with `DEFAULT NULL`, gives the existing rows `NULL`. With any other default, the existing rows get the default, evaluated per row, and the statement rewrites the table. A generated column can't be added.
 
-`DROP COLUMN` drops the indexes on the column and the `CHECK` and `FOREIGN KEY` constraints that use it. A column of a `PRIMARY KEY` or `UNIQUE` constraint or of the sort key can't be dropped.
+`DROP COLUMN` drops the indexes on the column and the constraints that use it. A column of the sort key can't be dropped.
 
-`ALTER COLUMN TYPE` rewrites the table, converting each value with the `USING` expression, or with a cast when there is none. It is refused for a column of a `PRIMARY KEY`, `UNIQUE` or `FOREIGN KEY` constraint or of the sort key, a column an index covers, a column a `CHECK` constraint or a generated column uses, and a generated column. If the column is `NOT NULL`, every converted value must be non-`NULL`.
+`ALTER COLUMN TYPE` rewrites the table and the indexes on the column, converting each value with the `USING` expression, or with a cast when there is none. When a foreign key of another table references the column, that table is rewritten too. If the column is `NOT NULL`, every converted value must be non-`NULL`.
 
 Every row written is checked against the `NOT NULL` and `CHECK` constraints. `SET NOT NULL` and adding a `CHECK` constraint fail if a row of the table violates the new constraint.
 
-`ADD COLUMN`, `DROP COLUMN`, `ALTER COLUMN TYPE`, `SET NOT NULL`, adding a `CHECK`, `UNIQUE`, `PRIMARY KEY` or `FOREIGN KEY` constraint and dropping a `UNIQUE`, `PRIMARY KEY` or `FOREIGN KEY` constraint don't wait for the other transactions that wrote to the table; they wait only for a commit of the table that is already under way. Another transaction that wrote to the table fails at `COMMIT` with `table "<name>" was altered by a concurrent transaction` (SQLSTATE `40001`), unless the `ALTER TABLE` rolled back first; retry the transaction. While such an `ALTER TABLE` is uncommitted, and in transactions whose snapshot predates its commit, `INSERT` and `UPDATE` of the table fail with the same error. An `ALTER TABLE` holds the table until its transaction ends, like a change of its indexes; see [Concurrent changes](./create-index.md#concurrent-changes). An `ALTER TABLE` that rewrites the table waits for the table's running compactions and holds off new ones the way `CREATE INDEX` does.
+`ADD COLUMN`, `DROP COLUMN`, `ALTER COLUMN TYPE`, `SET NOT NULL`, adding a `CHECK`, `UNIQUE`, `PRIMARY KEY` or `FOREIGN KEY` constraint and dropping a `UNIQUE`, `PRIMARY KEY` or `FOREIGN KEY` constraint don't wait for the other transactions that wrote to the table; they wait only for a commit of the table that is already under way. The other transactions go on writing meanwhile, with these limits:
+
+- A row that lacks a column of the table can't be committed. While an `ADD COLUMN` or `ALTER COLUMN TYPE` is uncommitted, and in transactions whose snapshot predates its commit, `INSERT` and `UPDATE` of the table fail with `could not serialize access due to concurrent update of "<name>"` (SQLSTATE `40001`), at the latest at `COMMIT`; retry the transaction. `DELETE` and `TRUNCATE` go on.
+- `SET NOT NULL` and a `CHECK` constraint stop no writer: whichever transaction commits second checks the rows. The `ALTER TABLE` or its `COMMIT` fails when a row that another transaction committed violates the constraint, and the `COMMIT` of a transaction whose rows violate a constraint that was committed first fails with the error an `INSERT` of such a row gets (SQLSTATE `23502` or `23514`).
+- A `UNIQUE`, `PRIMARY KEY` or `FOREIGN KEY` constraint is checked against the rows of other transactions in the same way (SQLSTATE `23505` or `23503`). A transaction whose rows were already written to disk before the constraint existed, as a large `INSERT` does, fails at `COMMIT` with SQLSTATE `40001`, as it does for [an index](./create-index.md#concurrent-changes).
+
+These forms and `SET COMPRESSION` hold the table until their transaction ends, like a change of its indexes; see [Concurrent changes](./create-index.md#concurrent-changes). An `ALTER TABLE` that rewrites the table waits for the compactions of the segments it rewrites and holds off others the way `CREATE INDEX` does.

@@ -1,174 +1,96 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
 #pragma once
 
-#include "iresearch/parser/peg/tokenizer/tokenizer.hpp"
-#include "iresearch/parser/peg/keyword_helper.hpp"
 #include "iresearch/parser/peg/matcher.hpp"
-
-#include <absl/strings/match.h>
 
 namespace duckdb {
 
 class StringLiteralMatcher : public AtomicMatcher {
-public:
-	static constexpr MatcherType TYPE = MatcherType::STRING_LITERAL;
+ public:
+  static constexpr MatcherType TYPE = MatcherType::STRING_LITERAL;
 
-public:
-	explicit StringLiteralMatcher() : AtomicMatcher(TYPE) {
-		name = "StringLiteral";
-	}
+ public:
+  StringLiteralMatcher() : AtomicMatcher(TYPE) {}
 
-	MatcherResult MatchAtomic(MatchState &state) const override {
-		auto token = state.token_iterator.Current();
-		if (!token) {
-			return MatcherResult::Failure();
-		}
+  bool CanStartWith(const GrammarSymbol& symbol) const override {
+    return symbol.token_class == TokenClass::PLAIN_STRING ||
+           symbol.token_class == TokenClass::PREFIXED_STRING;
+  }
 
-		auto start_offset = optional_idx(token->offset);
-		auto string_info = GetSpecialStringInfo(token->text);
-		const bool allows_continuation = IsSingleQuotedStringLiteral(*token, string_info);
-		const auto first_token = state.token_iterator.Position();
+  ParseResult* MatchAtomic(MatchState& state) const override {
+    const auto start = state.position;
+    state.Consume(TokenType::STRING_LITERAL);
+    while (state.tokens[state.position].continues_string) {
+      state.Consume(TokenType::STRING_LITERAL);
+    }
+    if (!state.allocator) {
+      return &EMPTY_PARSE_RESULT;
+    }
+    const auto pieces = state.tokens.subspan(start, state.position - start);
+    const auto string_info = GetSpecialStringInfo(pieces.front().text);
+    return state.allocator->Make<StringLiteralParseResult>(
+      LiteralText(*state.allocator, pieces, string_info), string_info.type);
+  }
 
-		if (!MatchStringLiteral(state, string_info)) {
-			return MatcherResult::Failure();
-		}
+  SuggestionType AddSuggestionInternal(MatchState& state) const override {
+    return SuggestionType::MANDATORY;
+  }
 
-		idx_t end_offset = token->offset + token->text.size();
-		if (allows_continuation) {
-			while (IsStringLiteralContinuation(state)) {
-				token = state.token_iterator.Current();
-				end_offset = token->offset + token->text.size();
-				Advance(state);
-			}
-		}
-		state.AnnotatePreviousToken(TokenType::STRING_LITERAL);
-		if (!state.BuildParseResult()) {
-			return MatcherResult::Success();
-		}
+  std::string ToString() const override { return "STRING_LITERAL"; }
 
-		auto token_length = optional_idx(end_offset - start_offset.GetIndex());
-		auto text = LiteralText(state, first_token, string_info);
-		return state.AllocateParseResult<StringLiteralParseResult>(text, string_info.type, start_offset, token_length);
-	}
+ private:
+  static bool IsDollarQuoted(std::string_view text) {
+    return text.front() == '$';
+  }
 
-	SuggestionType AddSuggestionInternal(MatchState &state) const override {
-		return SuggestionType::MANDATORY;
-	}
+  static std::string_view QuotedBody(std::string_view text,
+                                     idx_t prefix_length) {
+    return text.substr(prefix_length, text.size() - (prefix_length + 1));
+  }
 
-	std::string ToString() const override {
-		return "STRING_LITERAL";
-	}
-
-	uint8_t FirstTokenClasses() const override {
-		return MatcherTokenClass::STRING;
-	}
-
-	static bool IsStringLiteral(const MatcherToken &token, const SpecialStringInfo &string_info) {
-		idx_t dollar_quote_delimiter_length;
-		return IsSingleQuotedStringLiteral(token, string_info) ||
-		       TryGetDollarQuoteDelimiterLength(token, dollar_quote_delimiter_length);
-	}
-
-private:
-	static bool IsSingleQuotedStringLiteral(const MatcherToken &token, const SpecialStringInfo &string_info) {
-		if (string_info.prefix_len == 0) {
-			return false;
-		}
-		const idx_t minimum_literal_length = string_info.prefix_len + 1;
-		if (token.text.size() < minimum_literal_length) {
-			return false;
-		}
-		const idx_t opening_quote_position = string_info.prefix_len - 1;
-		if (token.text[opening_quote_position] != '\'') {
-			return false;
-		}
-		return token.text.back() == '\'';
-	}
-
-	static bool TryGetDollarQuoteDelimiterLength(const MatcherToken &token, idx_t &delimiter_length) {
-		if (token.unterminated || token.text.empty() || token.text.front() != '$') {
-			return false;
-		}
-		auto delimiter_end = token.text.find('$', 1);
-		if (delimiter_end == std::string::npos) {
-			return false;
-		}
-		delimiter_length = delimiter_end + 1;
-		const idx_t minimum_literal_length = delimiter_length * 2;
-		if (token.text.size() < minimum_literal_length) {
-			return false;
-		}
-		const auto delimiter = token.text.substr(0, delimiter_length);
-		return absl::EndsWith(token.text, delimiter);
-	}
-
-	static std::string_view QuotedBody(const MatcherToken &token, const SpecialStringInfo &string_info) {
-		return std::string_view(token.text)
-		    .substr(string_info.prefix_len, token.text.length() - (string_info.prefix_len + 1));
-	}
-
-	static std::string_view LiteralText(MatchState &state, idx_t first_token, const SpecialStringInfo &string_info) {
-		auto &allocator = state.context.allocator;
-		auto &first = state.token_iterator.GetToken(first_token);
-		auto end_token = state.token_iterator.Position();
-		if (end_token == first_token + 1) {
-			idx_t delimiter_length;
-			if (TryGetDollarQuoteDelimiterLength(first, delimiter_length)) {
-				return std::string_view(first.text)
-				    .substr(delimiter_length, first.text.length() - 2 * delimiter_length);
-			}
-			return allocator.Unquote(QuotedBody(first, string_info), '\'');
-		}
-		idx_t capacity = 0;
-		for (auto index = first_token; index < end_token; index++) {
-			capacity += state.token_iterator.GetToken(index).text.size();
-		}
-		auto data = allocator.AllocateText(capacity);
-		auto size = ParseResultAllocator::CopyUnquoted(QuotedBody(first, string_info), '\'', data);
-		for (auto index = first_token + 1; index < end_token; index++) {
-			auto &piece = state.token_iterator.GetToken(index);
-			size += ParseResultAllocator::CopyUnquoted(QuotedBody(piece, GetSpecialStringInfo(piece.text)), '\'',
-			                                           data + size);
-		}
-		return allocator.FinishText(data, capacity, size);
-	}
-
-	static void Advance(MatchState &state) {
-		state.token_iterator.Advance();
-		state.UpdateMaxTokenIndex();
-	}
-
-	static bool IsStringLiteralContinuation(MatchState &state) {
-		auto token = state.token_iterator.Current();
-		if (!token) {
-			return false;
-		}
-		if (!token->preceded_by_newline) {
-			return false;
-		}
-		if (token->preceded_by_block_comment) {
-			return false;
-		}
-		if (token->type != TokenType::STRING_LITERAL) {
-			return false;
-		}
-		auto string_info = GetSpecialStringInfo(token->text);
-		if (string_info.type != SpecialStringCharacter::STANDARD) {
-			return false;
-		}
-		return IsSingleQuotedStringLiteral(*token, string_info);
-	}
-
-	static bool MatchStringLiteral(MatchState &state, const SpecialStringInfo &string_info) {
-		auto token = state.token_iterator.Current();
-		if (!token) {
-			return false;
-		}
-		if (IsStringLiteral(*token, string_info)) {
-			Advance(state);
-			return true;
-		}
-		return false;
-	}
+  static std::string_view LiteralText(ParseResultAllocator& allocator,
+                                      std::span<const MatcherToken> pieces,
+                                      SpecialStringInfo string_info) {
+    const auto first = pieces.front().text;
+    if (IsDollarQuoted(first)) {
+      const auto delimiter_length = first.find('$', 1) + 1;
+      return first.substr(delimiter_length,
+                          first.size() - 2 * delimiter_length);
+    }
+    const bool escapes =
+      string_info.type == SpecialStringCharacter::ESCAPE_STRING;
+    if (pieces.size() == 1 && !escapes) {
+      return allocator.Unquote(QuotedBody(first, string_info.prefix_len), '\'');
+    }
+    idx_t capacity = 0;
+    for (auto& piece : pieces) {
+      capacity += piece.text.size();
+    }
+    auto data = allocator.AllocateText(capacity);
+    idx_t size = 0;
+    for (auto& piece : pieces) {
+      const auto body = QuotedBody(piece.text, string_info.prefix_len);
+      size += escapes
+                ? ParseResultAllocator::CopyUnescaped(body, data + size)
+                : ParseResultAllocator::CopyUnquoted(body, '\'', data + size);
+      string_info.prefix_len = 1;
+    }
+    const auto text = allocator.FinishText(data, size);
+    if (escapes) {
+      ParseResultAllocator::VerifyUnescaped(text);
+    }
+    return text;
+  }
 };
 
-} // namespace duckdb
+}  // namespace duckdb

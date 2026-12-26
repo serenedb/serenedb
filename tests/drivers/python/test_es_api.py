@@ -3760,7 +3760,7 @@ def test_switching_an_alias_fails_no_request(conn, generations):
 
 @pytest.mark.parametrize("end", ["COMMIT", "ROLLBACK"])
 def test_requests_during_an_open_switch(conn, generations, end):
-    """The switch is a transaction that stays open while the requests come in."""
+    """The switch is a transaction that stays open while the requests come in: they use the old index."""
     old, new = generations
     _generation(conn, new)
     failures = []
@@ -3779,16 +3779,15 @@ def test_requests_during_an_open_switch(conn, generations, end):
             "'" + json.dumps(_switch(old, new)) + "'"))
         for thread in threads:
             thread.start()
-        time.sleep(1)
+        for thread in threads:
+            thread.join()
         pg.execute(end)
-    for thread in threads:
-        thread.join()
     assert failures == [None] * len(threads)
     kept = new if end == "COMMIT" else old
-    assert _request(conn, "GET", "/drv_gen/_doc/2")[1]["_index"] == kept
+    assert list(_request(conn, "GET", "/_alias/drv_gen")[1]) == [kept]
     count = _request(conn, "GET", f"/{kept}/_count")[1]["count"]
-    # The delete by query may or may not have met the one "cat".
-    assert count in (7, 8)
+    # The delete by query may or may not have met the one "cat". The switch deletes the old index with these writes.
+    assert count in ((1,) if end == "COMMIT" else (7, 8))
     if end == "COMMIT":
         assert _request(conn, "GET", f"/{old}")[0] == 404
 
@@ -5626,31 +5625,23 @@ def test_alias_added_during_first_writes(fresh_indices):
 
 @pytest.mark.parametrize("end", ["COMMIT", "ROLLBACK"])
 def test_first_write_during_an_open_alias(fresh_indices, end):
-    """The alias is made in a transaction that stays open while the write comes in."""
+    """The alias is made in a transaction that stays open while the write comes in: the first commit takes the name."""
     real, name = fresh_indices("open_real"), fresh_indices("open_al")
     control = _connect()
     assert _request(control, "PUT", f"/{real}")[0] == 200
-    answers = []
-
-    def write():
-        own = _connect()
-        answers.append(_request(own, "PUT", f"/{name}/_doc/1", {"a": 1}))
-        own.close()
-
-    writer = threading.Thread(target=write)
     with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
         pg.execute("BEGIN")
         pg.execute("SELECT * FROM sdb_es_update_aliases(%s::text)" % (
             "'" + json.dumps({"actions": [{"add": {"index": real, "alias": name}}]}) + "'"))
-        writer.start()
-        time.sleep(1)
-        assert not answers
-        pg.execute(end)
-    writer.join()
-    (status, body), = answers
-    assert (status, body["_index"]) == (201, real if end == "COMMIT" else name), body
-    if end == "COMMIT":
-        assert _request(control, "DELETE", f"/{real}/_alias/{name}")[0] == 200
+        status, body = _request(control, "PUT", f"/{name}/_doc/1", {"a": 1})
+        assert (status, body["_index"]) == (201, name), body
+        if end == "COMMIT":
+            with pytest.raises(psycopg.Error, match=name):
+                pg.execute(end)
+        else:
+            pg.execute(end)
+    assert _request(control, "GET", f"/{real}/_alias")[1] == {real: {"aliases": {}}}
+    assert _request(control, "GET", f"/{name}/_doc/1")[1]["_source"] == {"a": 1}
     control.close()
 
 

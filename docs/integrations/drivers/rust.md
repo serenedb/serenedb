@@ -92,4 +92,5 @@ Introduction to Vector Search -- 4200 views
 
 - `transaction.transaction()` and `transaction.savepoint(name)` fail, because they need `SAVEPOINT` and SereneDB has no `SAVEPOINT`. Keep one transaction per unit of work.
 - `LISTEN` and `NOTIFY` are not supported.
-- A portal read a page at a time with `query_portal` is closed by any other statement run on the same connection: read it to its end first, or run the other statements on another connection.
+
+A portal read a page at a time with `query_portal` stays open while other statements run in its transaction, as in PostgreSQL: [Reading a result a page at a time](../index.md#reading-a-result-a-page-at-a-time).

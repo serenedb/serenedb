@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/planner/expression/bound_case_expression.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -13,51 +16,45 @@
 namespace duckdb {
 
 struct BoundCaseCheck {
-	std::unique_ptr<Expression> when_expr;
-	std::unique_ptr<Expression> then_expr;
+  std::unique_ptr<Expression> when_expr;
+  std::unique_ptr<Expression> then_expr;
 
-	void Serialize(Serializer &serializer) const;
-	static BoundCaseCheck Deserialize(Deserializer &deserializer);
+  void Serialize(Serializer& serializer) const;
+  static BoundCaseCheck Deserialize(Deserializer& deserializer);
 };
 
 class BoundCaseExpression : public Expression {
-public:
-	static constexpr const ExpressionClass TYPE = ExpressionClass::BOUND_CASE;
+ public:
+  static constexpr const ExpressionClass TYPE = ExpressionClass::BOUND_CASE;
 
-public:
-	explicit BoundCaseExpression(LogicalType type);
-	BoundCaseExpression(std::unique_ptr<Expression> when_expr, std::unique_ptr<Expression> then_expr,
-	                    std::unique_ptr<Expression> else_expr);
+ public:
+  explicit BoundCaseExpression(LogicalType type);
+  BoundCaseExpression(std::unique_ptr<Expression> when_expr,
+                      std::unique_ptr<Expression> then_expr,
+                      std::unique_ptr<Expression> else_expr);
 
-public:
-	const std::vector<BoundCaseCheck> &CaseChecks() const {
-		return case_checks;
-	}
-	std::vector<BoundCaseCheck> &CaseChecksMutable() {
-		return case_checks;
-	}
-	const Expression &Else() const {
-		return *else_expr;
-	}
-	const std::unique_ptr<Expression> &ElseExpression() const {
-		return else_expr;
-	}
-	std::unique_ptr<Expression> &ElseMutable() {
-		return else_expr;
-	}
+ public:
+  const std::vector<BoundCaseCheck>& CaseChecks() const { return case_checks; }
+  std::vector<BoundCaseCheck>& CaseChecksMutable() { return case_checks; }
+  const Expression& Else() const { return *else_expr; }
+  const std::unique_ptr<Expression>& ElseExpression() const {
+    return else_expr;
+  }
+  std::unique_ptr<Expression>& ElseMutable() { return else_expr; }
 
-public:
-	std::string ToString() const override;
+ public:
+  std::string ToString() const override;
 
-	bool Equals(const BaseExpression &other) const override;
+  bool Equals(const BaseExpression& other) const override;
 
-	std::unique_ptr<Expression> Copy() const override;
+  std::unique_ptr<Expression> Copy() const override;
 
-	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<Expression> Deserialize(Deserializer &deserializer);
+  void Serialize(Serializer& serializer) const override;
+  static std::unique_ptr<Expression> Deserialize(Deserializer& deserializer);
 
-private:
-	std::vector<BoundCaseCheck> case_checks;
-	std::unique_ptr<Expression> else_expr;
+ private:
+  std::vector<BoundCaseCheck> case_checks;
+  std::unique_ptr<Expression> else_expr;
 };
-} // namespace duckdb
+
+}  // namespace duckdb

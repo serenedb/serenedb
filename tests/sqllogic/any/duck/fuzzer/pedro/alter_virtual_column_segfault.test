@@ -5,5 +5,6 @@ show-column-names false
 statement ok
 CREATE TABLE t1(c2 AS (1) VIRTUAL, c1 TIME WITH TIME ZONE);
 
-statement error generated columns
+# serened reads a generated column in USING, as PostgreSQL does, and there is no cast from integer to time
+statement error (generated columns|cannot be cast automatically)
 ALTER TABLE t1 ALTER c1 TYPE TIME USING(c2);

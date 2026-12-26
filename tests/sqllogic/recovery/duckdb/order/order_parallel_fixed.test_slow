@@ -9,7 +9,7 @@ hash-threshold 1
 
 # we run this with an uneven amount of threads to force the merge sort to have an odd amount of blocks to merge
 statement ok
-PRAGMA threads=3
+SET threads=3
 
 # do one asc test to hit some coverage, the rest is desc
 statement ok
@@ -30,7 +30,7 @@ foreach pragma true false
 foreach mem 50 500
 
 statement ok
-PRAGMA memory_limit='${mem}MB'
+SET memory_limit='${mem}MB'
 
 statement ok
 create table test as (select range i from range(100000));
@@ -43,7 +43,7 @@ select * from test order by i desc;
 
 # fixed size sorting, variable payload
 query
-select cast(i as varchar) from test order by i desc;
+select cast(i as varchar) from test order by test.i desc;
 ----
 100000 values hashing to 6a720b227e361303445c41f7ff4a8109
 

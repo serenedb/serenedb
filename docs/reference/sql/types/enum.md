@@ -117,6 +117,6 @@ Enum types are stored in the catalog, and `DROP TYPE` removes one:
 
 <SqlLogicTest id="reference/sql/types/enum/example_020" hideResult />
 
-`DROP TYPE` fails while a column that `CREATE TABLE` declared with the type uses it: `cannot drop type ⟨name⟩ because other objects depend on it`. `DROP TYPE ... CASCADE` drops such columns together with the type. A column that got the type through `ALTER TABLE` or `CREATE TABLE ... AS` doesn't stop `DROP TYPE`.
+`DROP TYPE` fails while a column, a function, a view or another type uses the type: `cannot drop type ⟨name⟩ because other objects depend on it`. `DROP TYPE ... CASCADE` drops them together with the type.
 
 `ALTER TYPE ... ADD VALUE` and `ALTER TYPE ... RENAME VALUE` are not supported. To add a value, create a type with all the values, then switch the column to it with [`ALTER TABLE ... ALTER COLUMN ... TYPE`](../statements/alter-table.md).

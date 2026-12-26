@@ -1,93 +1,90 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/common/types/column/column_data_scan_states.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
+
+#include <absl/synchronization/mutex.h>
 
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
-#include <absl/synchronization/mutex.h>
 
 namespace duckdb {
 
 enum class ColumnDataAllocatorType : uint8_t {
-	//! Use a buffer manager to allocate large chunks of memory that vectors then use
-	BUFFER_MANAGER_ALLOCATOR,
-	//! Use an in-memory allocator, allocating data for every chunk
-	//! This causes the column data collection to allocate blocks that are not tied to a buffer manager
-	IN_MEMORY_ALLOCATOR,
-	//! Use a buffer manager to allocate vectors, but use a StringHeap for strings
-	HYBRID
+  //! Use a buffer manager to allocate large chunks of memory that vectors then
+  //! use
+  BUFFER_MANAGER_ALLOCATOR,
+  //! Use an in-memory allocator, allocating data for every chunk
+  //! This causes the column data collection to allocate blocks that are not
+  //! tied to a buffer manager
+  IN_MEMORY_ALLOCATOR,
+  //! Use a buffer manager to allocate vectors, but use a StringHeap for strings
+  HYBRID,
 };
 
 enum class ColumnDataScanProperties : uint8_t {
-	INVALID,
-	//! Allow zero copy scans - this introduces a dependency on the resulting vector on the scan state of the column
-	//! data collection, which means vectors might not be valid anymore after the next chunk is scanned.
-	ALLOW_ZERO_COPY,
-	//! Disallow zero-copy scans, always copying data into the target vector
-	//! As a result, data scanned will be valid even after the column data collection is destroyed
-	DISALLOW_ZERO_COPY
-};
-
-enum class ColumnDataCollectionLifetime {
-	//! Regular lifetime management
-	REGULAR,
-	//! Accessing will throw an error after the DB closes
-	//! Optional for ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR only
-	THROW_ERROR_AFTER_DATABASE_CLOSES,
+  INVALID,
+  //! Allow zero copy scans - this introduces a dependency on the resulting
+  //! vector on the scan state of the column data collection, which means
+  //! vectors might not be valid anymore after the next chunk is scanned.
+  ALLOW_ZERO_COPY,
+  //! Disallow zero-copy scans, always copying data into the target vector
+  //! As a result, data scanned will be valid even after the column data
+  //! collection is destroyed
+  DISALLOW_ZERO_COPY,
 };
 
 struct ChunkManagementState {
-	irs::containers::NodeHashMap<idx_t, BufferHandle> handles;
-	ColumnDataScanProperties properties = ColumnDataScanProperties::INVALID;
-	std::vector<uint32_t> needed;
+  irs::containers::NodeHashMap<idx_t, BufferHandle> handles;
+  ColumnDataScanProperties properties = ColumnDataScanProperties::INVALID;
+  std::vector<uint32_t> needed;
 };
 
 struct ColumnDataAppendState {
-	ChunkManagementState current_chunk_state;
-	std::vector<UnifiedVectorFormat> vector_data;
+  ChunkManagementState current_chunk_state;
+  std::vector<UnifiedVectorFormat> vector_data;
 };
 
 struct ColumnDataScanState {
-	//! Database instance if scanning ColumnDataCollectionLifetime::DATABASE_INSTANCE
-	std::shared_ptr<DatabaseInstance> db;
-
-	ChunkManagementState current_chunk_state;
-	idx_t segment_index;
-	idx_t chunk_index;
-	idx_t current_row_index;
-	idx_t next_row_index;
-	ColumnDataScanProperties properties;
-	std::vector<column_t> column_ids;
+  ChunkManagementState current_chunk_state;
+  idx_t segment_index;
+  idx_t chunk_index;
+  idx_t current_row_index;
+  idx_t next_row_index;
+  ColumnDataScanProperties properties;
+  std::vector<column_t> column_ids;
 };
 
 struct ColumnDataParallelScanState {
-	ColumnDataScanState scan_state;
-	absl::Mutex lock;
+  ColumnDataScanState scan_state;
+  absl::Mutex lock;
 };
 
 struct ColumnDataLocalScanState {
-	ChunkManagementState current_chunk_state;
-	idx_t current_segment_index = DConstants::INVALID_INDEX;
-	idx_t current_row_index;
+  ChunkManagementState current_chunk_state;
+  idx_t current_segment_index = DConstants::INVALID_INDEX;
+  idx_t current_row_index;
 };
 
 class ColumnDataRow {
-public:
-	ColumnDataRow(DataChunk &chunk, idx_t row_index, idx_t base_index);
+ public:
+  ColumnDataRow(DataChunk& chunk, idx_t row_index, idx_t base_index);
 
-	DataChunk &chunk;
-	idx_t row_index;
-	idx_t base_index;
+  DataChunk& chunk;
+  idx_t row_index;
+  idx_t base_index;
 
-public:
-	Value GetValue(idx_t column_index) const;
+ public:
+  Value GetValue(idx_t column_index) const;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

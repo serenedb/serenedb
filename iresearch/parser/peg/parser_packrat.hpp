@@ -1,58 +1,68 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// parser_packrat.hpp
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
+#include <limits>
+#include <span>
+
 #include "iresearch/common/common.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
 
 namespace duckdb {
-class Matcher;
+
 class ParseResult;
+class ParseResultAllocator;
 
 struct ParserPackratEntry {
-	bool success = false;
-	idx_t token_index_after = 0;
-	idx_t max_token_index_seen = 0;
-	optional_ptr<ParseResult> result;
+  static constexpr uint32_t NOT_ATTEMPTED = 0;
+  static constexpr uint32_t NO_MATCH = std::numeric_limits<uint32_t>::max();
+
+  ParseResult* result = nullptr;
+  uint32_t token_index_after = NOT_ATTEMPTED;
+  uint32_t annotations = 0;
 };
 
 class ParserPackratCache {
-public:
-	ParserPackratCache(ArenaAllocator &arena, idx_t first_token, idx_t slot_count);
+ public:
+  ParserPackratCache(ParseResultAllocator& allocator, idx_t first_token,
+                     idx_t slot_count);
 
-	optional_ptr<const ParserPackratEntry> Lookup(idx_t slot, idx_t token_index) const {
-		auto offset = token_index - first_token;
-		auto row = offset / BLOCK_TOKENS;
-		if (slot >= slot_count || row >= row_count) {
-			return nullptr;
-		}
-		auto block = blocks[row * slot_count + slot];
-		auto index = offset % BLOCK_TOKENS;
-		if (!block || !CachedFlags(block)[index]) {
-			return nullptr;
-		}
-		return block[index];
-	}
-	void Store(idx_t slot, idx_t token_index, const ParserPackratEntry &entry);
+  ParserPackratEntry& Entry(idx_t slot, idx_t token_index) {
+    const auto offset = token_index - first_token;
+    const auto index = offset / BLOCK_TOKENS * slot_count + slot;
+    if (index >= blocks.size() || !blocks[index]) {
+      AddBlock(index);
+    }
+    return blocks[index][offset % BLOCK_TOKENS];
+  }
+  void Clear() { blocks = {}; }
 
-private:
-	static constexpr idx_t BLOCK_TOKENS = 32;
+ private:
+  static constexpr idx_t BLOCK_TOKENS = 32;
 
-	static bool *CachedFlags(ParserPackratEntry *block) {
-		return reinterpret_cast<bool *>(block + BLOCK_TOKENS);
-	}
+  void AddBlock(idx_t index);
 
-	ArenaAllocator &arena;
-	std::vector<ParserPackratEntry *> blocks;
-	idx_t first_token;
-	idx_t slot_count;
-	idx_t row_count = 0;
+  ParseResultAllocator& allocator;
+  std::span<ParserPackratEntry*> blocks;
+  idx_t first_token;
+  idx_t slot_count;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

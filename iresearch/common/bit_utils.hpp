@@ -1,76 +1,43 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/common/bit_utils.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
 #include <array>
-#include "iresearch/common/hugeint.hpp"
-#include "iresearch/common/uhugeint.hpp"
-#include "iresearch/common/numeric_utils.hpp"
+#include <cstdint>
 
-#include <bit>
+#include "iresearch/common/typedefs.hpp"
 
 namespace duckdb {
 
-template <class T>
-struct CountZeros {};
-
-template <>
-struct CountZeros<uint64_t> {
-	inline static idx_t Leading(uint64_t value) {
-		return static_cast<idx_t>(std::countl_zero(value));
-	}
-	inline static idx_t Trailing(uint64_t value) {
-		return static_cast<idx_t>(std::countr_zero(value));
-	}
-};
-
-template <>
-struct CountZeros<uint32_t> {
-	inline static idx_t Leading(uint32_t value) {
-		return static_cast<idx_t>(std::countl_zero(value));
-	}
-	inline static idx_t Trailing(uint32_t value) {
-		return static_cast<idx_t>(std::countr_zero(value));
-	}
-};
-
-template <>
-struct CountZeros<hugeint_t> {
-	inline static idx_t Leading(hugeint_t value) {
-		return static_cast<idx_t>(std::countl_zero(static_cast<unsigned __int128>(value.ToUint128())));
-	}
-	inline static idx_t Trailing(hugeint_t value) {
-		return static_cast<idx_t>(std::countr_zero(static_cast<unsigned __int128>(value.ToUint128())));
-	}
-};
-
-template <>
-struct CountZeros<uhugeint_t> {
-	inline static idx_t Leading(uhugeint_t value) {
-		return static_cast<idx_t>(std::countl_zero(static_cast<unsigned __int128>(value.ToUint128())));
-	}
-	inline static idx_t Trailing(uhugeint_t value) {
-		return static_cast<idx_t>(std::countr_zero(static_cast<unsigned __int128>(value.ToUint128())));
-	}
-};
-
 static constexpr auto SET_BIT_POSITIONS = [] {
-	std::array<std::array<uint8_t, 8>, 256> positions {};
-	for (idx_t byte = 0; byte < 256; byte++) {
-		idx_t count = 0;
-		for (uint8_t bit = 0; bit < 8; bit++) {
-			if ((byte >> bit) & 1) {
-				positions[byte][count++] = bit;
-			}
-		}
-	}
-	return positions;
+  std::array<std::array<uint8_t, 8>, 256> positions{};
+  for (idx_t byte = 0; byte < 256; byte++) {
+    idx_t count = 0;
+    for (uint8_t bit = 0; bit < 8; bit++) {
+      if ((byte >> bit) & 1) {
+        positions[byte][count++] = bit;
+      }
+    }
+  }
+  return positions;
 }();
 
-} // namespace duckdb
+}  // namespace duckdb

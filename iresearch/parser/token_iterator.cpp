@@ -1,3 +1,14 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/parser/token_iterator.hpp"
 
 #include <absl/strings/str_cat.h>
@@ -6,77 +17,40 @@
 
 namespace duckdb {
 
-TokenIterator::TokenIterator(MatcherToken *tokens_p, idx_t token_count_p)
-    : tokens(tokens_p), token_count(token_count_p) {
-}
-
-TokenIterator::TokenIterator(std::vector<MatcherToken> &tokens_p) : TokenIterator(tokens_p.data(), tokens_p.size()) {
-	// A new root can receive tokens edited since an earlier match.
-	for (auto &token : tokens_p) {
-		token.ResetLiteralInfo();
-	}
-}
-
-TokenIterator TokenIterator::FromTokenizer(std::vector<MatcherToken> &tokens_p) {
-	return TokenIterator(tokens_p.data(), tokens_p.size());
-}
+TokenIterator::TokenIterator(std::vector<MatcherToken>& tokens_p,
+                             const GrammarLiteralTable& literals)
+  : tokens(tokens_p), literal_table_id(literals.CacheId()) {}
 
 bool TokenIterator::AtEnd() const {
-	auto current = Current();
-	return !current || current->type == TokenType::END_OF_INPUT;
+  auto current = Current();
+  return !current || current->type == TokenType::END_OF_INPUT;
 }
 
-bool TokenIterator::HasMoreStatements() const {
-	for (idx_t index = position; index < token_count; index++) {
-		auto type = tokens[index].type;
-		if (type == TokenType::END_OF_INPUT) {
-			return false;
-		}
-		if (type != TokenType::TERMINATOR) {
-			return true;
-		}
-	}
-	return false;
+std::span<MatcherToken> TokenIterator::TokensFor(
+  const GrammarLiteralTable& literals) {
+  if (literal_table_id != literals.CacheId()) {
+    for (auto& token : tokens.subspan(position)) {
+      if (!token.text.empty()) {
+        token.symbol =
+          TokenSymbol::Of(literals.Lookup(token.text), token.token_class);
+      }
+    }
+    literal_table_id = literals.CacheId();
+  }
+  return tokens;
 }
 
-idx_t TokenIterator::EndOffset() const {
-	if (token_count == 0) {
-		return 0;
-	}
-	auto &last_token = tokens[token_count - 1];
-	return last_token.offset + last_token.text.size();
-}
-
-void TokenIterator::ThrowIndexOutOfRange(idx_t index) const {
-	throw InternalException("Token index %llu is out of range (size %llu)", index, token_count);
-}
-
-void TokenIterator::ThrowAdvanceOutOfRange(idx_t count) const {
-	throw InternalException("Cannot advance TokenIterator by %llu tokens from position %llu (size %llu)", count,
-	                        position, token_count);
-}
-
-void TokenIterator::ThrowPositionOutOfRange(idx_t position_p) const {
-	throw InternalException("Token position %llu is out of range (size %llu)", position_p, token_count);
-}
-
-void TokenIterator::ThrowForeignIterator() const {
-	throw InternalException("Cannot set TokenIterator position from a different token collection");
-}
-
-void TokenIterator::SetPreviousTokenType(TokenType type) {
-	if (position == 0) {
-		throw InternalException("TokenIterator has no previous token to annotate");
-	}
-	tokens[position - 1].type = type;
+void TokenIterator::ThrowOutOfRange(idx_t index) const {
+  throw InternalException("Token index %llu is out of range (size %llu)", index,
+                          tokens.size());
 }
 
 std::string TokenIterator::ToString() const {
-	std::string result;
-	for (idx_t index = 0; index < token_count; index++) {
-		absl::StrAppend(&result, tokens[index].text, " ");
-	}
-	return result;
+  std::string result;
+  for (auto& token : tokens) {
+    absl::StrAppend(&result, token.text, " ");
+  }
+  return result;
 }
 
-} // namespace duckdb
+}  // namespace duckdb

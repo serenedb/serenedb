@@ -1,0 +1,298 @@
+# description: Only bare-label keywords can be used as a column alias without AS
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE t(a INTEGER, b INTEGER);
+
+statement ok
+INSERT INTO t VALUES (1, 2), (3, 4);
+
+# plain identifiers and bare-label keywords work without AS
+query
+SELECT a foo, b type, a name, b value FROM t ORDER BY a;
+----
+foo	type	name	value
+1	2	1	2
+3	4	3	4
+
+query
+SELECT a first, b last FROM t ORDER BY a;
+----
+first	last
+1	2
+3	4
+
+query
+SELECT a nulls, b rows, a range FROM t ORDER BY a;
+----
+nulls	rows	range
+1	2	1
+3	4	3
+
+query
+SELECT typeof(a + b) type FROM t LIMIT 1;
+----
+type
+INTEGER
+
+# keyword matching is case-insensitive
+query
+SELECT a NAME, b Type FROM t ORDER BY a;
+----
+name	type
+1	2
+3	4
+
+# the same rule applies to every target list, e.g. RETURNING and UNPIVOT
+query
+INSERT INTO t VALUES (5, 6) RETURNING a name, b value;
+----
+name	value
+5	6
+
+statement error
+INSERT INTO t VALUES (7, 8) RETURNING a day;
+----
+<REGEX>:.*syntax error.*
+
+
+statement ok
+DELETE FROM t WHERE a = 5;
+
+query rowsort
+UNPIVOT (SELECT 1 AS x, 2 AS y) ON x key, y INTO NAME col VALUE val;
+----
+col	val
+key	1
+y	2
+
+statement error
+UNPIVOT (SELECT 1 AS x, 2 AS y) ON x day, y INTO NAME col VALUE val;
+----
+<REGEX>:.*syntax error.*
+
+
+statement ok
+CREATE TABLE p(k VARCHAR, a INTEGER);
+
+statement ok
+INSERT INTO p VALUES ('x', 1), ('y', 2);
+
+query
+PIVOT p ON k USING sum(a) total;
+----
+x_total	y_total
+1	2
+
+statement error
+PIVOT p ON k USING sum(a) filter;
+----
+<REGEX>:.*syntax error.*
+
+
+# bare aliases propagate through CTEs, subqueries and macros
+query
+WITH c AS (SELECT a name FROM t) SELECT name FROM c ORDER BY name LIMIT 1;
+----
+name
+1
+
+query
+SELECT (SELECT 1 name) sub;
+----
+sub
+1
+
+statement ok
+CREATE MACRO m() AS TABLE SELECT 1 name, 2 type;
+
+query
+SELECT name, type FROM m();
+----
+name	type
+1	2
+
+# nested type expressions take bare aliases too
+query
+SELECT [1, 2] list, {'a': 1} struct_val, MAP {1: 2} map_val;
+----
+list	struct_val	map_val
+{1,2}	(1)	{"(1,2)"}
+
+# a named window after OVER is still a window reference, not an alias
+query
+SELECT sum(a) OVER w total FROM t WINDOW w AS () LIMIT 1;
+----
+total
+4
+
+# interval units can follow an expression, so they are not bare labels
+statement error
+SELECT DATE '2020-01-01' + 1 month;
+----
+<REGEX>:.*syntax error at or near "month".*
+
+
+statement error
+SELECT DATE '2020-01-01' - 2 weeks;
+----
+<REGEX>:.*syntax error at or near "weeks".*
+
+
+statement error
+SELECT DATE '2020-01-01' + 1 year, 5;
+----
+<REGEX>:.*syntax error at or near "year".*
+
+
+statement error
+SELECT INTERVAL '1' day hour;
+----
+<REGEX>:.*syntax error at or near "hour".*
+
+
+# function suffixes
+statement error
+SELECT count(*) filter FROM t;
+----
+<REGEX>:.*syntax error.*
+
+
+statement error
+SELECT sum(a) over FROM t;
+----
+<REGEX>:.*syntax error.*
+
+
+statement error
+SELECT first(a) ignore FROM t;
+----
+<REGEX>:.*syntax error at or near "ignore".*
+
+
+statement error
+SELECT first(a) respect FROM t;
+----
+<REGEX>:.*syntax error at or near "respect".*
+
+
+statement error
+SELECT string_agg(a, ',') within FROM t;
+----
+<REGEX>:.*syntax error.*
+
+
+# ESCAPE trails a LIKE expression
+statement error
+SELECT 'a' LIKE 'b' escape FROM t;
+----
+<REGEX>:.*syntax error.*
+
+
+# type suffixes
+statement error
+SELECT '2020-01-01'::TIMESTAMP without FROM t;
+----
+<REGEX>:.*syntax error.*
+
+
+statement error
+SELECT 1::CHARACTER VARYING varying;
+----
+<REGEX>:.*syntax error at or near "varying".*
+
+
+statement error
+SELECT 1::INTEGER precision;
+----
+<REGEX>:.*syntax error at or near "precision".*
+
+
+# star modifiers
+statement error
+SELECT * exclude FROM t;
+----
+<REGEX>:.*syntax error.*
+
+
+statement error
+SELECT * replace FROM t;
+----
+<REGEX>:.*syntax error.*
+
+
+statement error
+SELECT * rename FROM t;
+----
+<REGEX>:.*syntax error.*
+
+
+# reserved and type/function keywords were never bare labels
+statement error
+SELECT a select FROM t;
+----
+<REGEX>:.*syntax error at or near "select".*
+
+
+statement ok
+SELECT a at FROM t;
+
+
+# AS and quoting still allow any keyword as alias
+query
+SELECT a AS month, b AS filter, a "over", b "without" FROM t ORDER BY a;
+----
+month	filter	over	without
+1	2	1	2
+3	4	3	4
+
+# a backtick is an operator character, as in PostgreSQL, not a quote
+statement error syntax error at or near "`"
+SELECT b `without` FROM t;
+
+# the intended clauses keep working
+query
+SELECT (DATE '2020-01-01' + INTERVAL 1 month)::DATE;
+----
+date
+2020-02-01
+
+query
+SELECT INTERVAL '1' day;
+----
+to_days
+1 day
+
+query
+SELECT 'a%' LIKE 'a\%' ESCAPE '\';
+----
+?column?
+t
+
+query
+SELECT count(*) FILTER (WHERE a > 1) FROM t;
+----
+count
+1
+
+query
+SELECT sum(a) OVER () FROM t LIMIT 1;
+----
+sum
+4
+
+query
+SELECT '2020-01-01'::TIMESTAMP WITHOUT TIME ZONE;
+----
+timestamp
+2020-01-01 00:00:00
+
+query
+SELECT * EXCLUDE (b) FROM t ORDER BY a;
+----
+a
+1
+3

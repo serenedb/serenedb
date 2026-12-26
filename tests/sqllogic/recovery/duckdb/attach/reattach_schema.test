@@ -41,7 +41,7 @@ SELECT * FROM new_db.my_schema.range(3)
 1
 2
 
-# DuckDB attaches its file again as new_name: a restart, after which our database is there again as new_db, since serened doesn't rename databases (sdb/pg/ddl/alter_database.test)
+# DuckDB attaches its file again as new_name: a restart, after which our database is there again as new_db, since serened doesn't rename databases
 statement ok
 SET sdb_faults = 'shutdown_on_packet';
 

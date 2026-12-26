@@ -201,7 +201,7 @@ SELECT COUNT(*) FROM t_err_src;
 ----
 0
 
-# MERGE INTO inside a trigger body cannot target a different table that itself has triggers
+# MERGE INTO inside a trigger body fires the triggers of its target, as in PostgreSQL
 statement ok
 CREATE TABLE has_own_trigger (id INTEGER);
 
@@ -215,13 +215,27 @@ CREATE TRIGGER trg_on_other AFTER INSERT ON has_own_trigger FOR EACH STATEMENT
 statement ok
 CREATE TABLE merge_source_table (id INTEGER);
 
-statement error MERGE INTO is not supported on tables with triggers
+statement ok
 CREATE TRIGGER trg_merge_into_other AFTER INSERT ON merge_source_table
 REFERENCING NEW TABLE AS new_rows
 FOR EACH STATEMENT
 MERGE INTO has_own_trigger
     USING new_rows ON (has_own_trigger.id = new_rows.id)
     WHEN NOT MATCHED THEN INSERT (id) VALUES (new_rows.id);
+
+statement ok
+INSERT INTO merge_source_table VALUES (1), (2);
+
+query rowsort
+SELECT id FROM has_own_trigger;
+----
+1
+2
+
+query
+SELECT msg FROM has_own_trigger_log;
+----
+fired
 
 # FOR EACH ROW triggers with a MERGE INTO body are still rejected at CREATE TRIGGER time
 statement ok

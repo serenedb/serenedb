@@ -33,11 +33,27 @@ INSERT INTO docs VALUES (1, 'ok'), (2, 'happy ok');
 
 
 statement ok
+CREATE FUNCTION felt(x TEXT) RETURNS TEXT LANGUAGE sql RETURN (x::feel)::TEXT;
+
+
+statement ok
+CREATE FUNCTION felt_docs(x TEXT) RETURNS BIGINT LANGUAGE sql RETURN (SELECT count(*) FROM docs WHERE w LIKE '%' || felt(x));
+
+
+statement ok
+CREATE FUNCTION felt_rows(x TEXT) RETURNS TABLE (id INTEGER) LANGUAGE sql BEGIN ATOMIC SELECT id FROM docs WHERE w = felt(x); END;
+
+
+statement ok
 USE ${__DATABASE__};
 
 
 statement ok
 CREATE TYPE public.feel AS ENUM ('sad');
+
+
+statement ok
+CREATE TABLE public.docs (id INTEGER PRIMARY KEY, w VARCHAR);
 
 
 statement ok
@@ -70,7 +86,8 @@ ATTACH '${__TEST_DIR__}/sfdc_copy' AS sfdc_snap (TYPE serenedb, READ_ONLY, DATAB
 statement error
 CREATE TEXT SEARCH DICTIONARY sfdc_snap.public.feel_more AS split_text();
 ----
-db error: ERROR: Cannot execute statement of type "CREATE" on database "sfdc_snap" which is attached in read-only mode!
+db error: ERROR: cannot create objects on server "sfdc_snap"
+DETAIL: Foreign-data wrapper serenedb_fdw does not support this.
 
 
 query
@@ -88,15 +105,30 @@ id
 2
 
 
+# A function finds what its body names in its own directory. This server has a type and a table with these names too.
+query
+SELECT sfdc_snap.public.felt('happy') AS felt, sfdc_snap.public.felt_docs('ok') AS docs;
+----
+felt	docs
+happy	2
+
+
+query
+SELECT id FROM sfdc_snap.public.felt_rows('ok');
+----
+id
+1
+
+
 statement ok
 USE sfdc_snap;
 
 
 query
-SELECT ts_lexize(split_text() | 'feel_dict', 'happy ok') AS words;
+SELECT ts_lexize(split_text() | 'feel_dict', 'happy ok') AS words, felt_docs('ok') AS docs;
 ----
-words
-{happy,ok}
+words	docs
+{happy,ok}	2
 
 
 statement ok
@@ -107,22 +139,23 @@ statement ok
 SET search_path TO public, sfdc_snap.public;
 
 
-statement error
-SELECT ts_lexize(split_text() | 'feel_dict', 'ok');
+query
+SELECT ts_lexize(split_text() | 'feel_dict', 'happy ok') AS words, felt_docs('ok') AS docs;
 ----
-db error: ERROR: cross-database references are not implemented: "sfdc_snap.public.feel_dict"
+words	docs
+{happy,ok}	2
 
 
 statement error
 CREATE TEXT SEARCH DICTIONARY public.sfdc_wrap AS split_text() | feel_dict;
 ----
-db error: ERROR: cross-database references are not implemented: "sfdc_snap.public.feel_dict"
+db error: ERROR: a definition cannot use types, functions or text search dictionaries of another instance
 
 
 statement error
 CREATE INDEX sfdc_notes_idx ON public.sfdc_notes USING inverted (id, w feel_dict);
 ----
-db error: ERROR: cross-database references are not implemented: "sfdc_snap.public.feel_dict"
+db error: ERROR: a definition cannot use types, functions or text search dictionaries of another instance
 
 
 statement ok
@@ -135,6 +168,10 @@ DETACH sfdc_snap;
 
 statement ok
 DROP TABLE public.sfdc_notes;
+
+
+statement ok
+DROP TABLE public.docs;
 
 
 statement ok

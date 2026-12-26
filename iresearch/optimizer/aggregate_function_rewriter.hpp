@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/optimizer/aggregate_function_rewriter.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -19,15 +22,15 @@ class AggregateRewriteRule;
 //! AVG(x) -> SUM(x) / COUNT(x)
 //! SUM(x + C) -> SUM(x) + C * COUNT(x)
 class AggregateFunctionRewriter {
-public:
-	explicit AggregateFunctionRewriter(Optimizer &optimizer);
-	~AggregateFunctionRewriter();
+ public:
+  explicit AggregateFunctionRewriter(Optimizer& optimizer);
+  ~AggregateFunctionRewriter();
 
-	void Optimize(std::unique_ptr<LogicalOperator> &op);
+  void Optimize(std::unique_ptr<LogicalOperator>& op);
 
-private:
-	Optimizer &optimizer;
-	std::vector<std::unique_ptr<AggregateRewriteRule>> rules;
+ private:
+  Optimizer& optimizer;
+  std::vector<std::unique_ptr<AggregateRewriteRule>> rules;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

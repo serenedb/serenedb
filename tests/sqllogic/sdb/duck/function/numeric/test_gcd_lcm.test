@@ -1,7 +1,6 @@
 # description: Test gcd and lcm
 
-# serened's gcd fails when an argument is the smallest BIGINT, where PostgreSQL and DuckDB return the gcd (https://github.com/serenedb/serenedb/issues/3739)
-statement error
+query
 SELECT a, b, gcd(a, b), gcd(a, -b), gcd(b, a), gcd(-b, a)
 FROM (VALUES (0::int8, 0::int8),
              (0::int8, 29893644334::int8),
@@ -11,7 +10,14 @@ FROM (VALUES (0::int8, 0::int8),
              ((-9223372036854775808)::int8, 9223372036854775807::int8),
              ((-9223372036854775808)::int8, 4611686018427387904::int8)) AS v(a, b);
 ----
-db error: ERROR: bigint out of range
+a	b	gcd	gcd	gcd	gcd
+0	0	0	0	0	0
+0	29893644334	29893644334	29893644334	29893644334	29893644334
+288484263558	29893644334	6835958	6835958	6835958	6835958
+-288484263558	29893644334	6835958	6835958	6835958	6835958
+-9223372036854775808	1	1	1	1	1
+-9223372036854775808	9223372036854775807	1	1	1	1
+-9223372036854775808	4611686018427387904	4611686018427387904	4611686018427387904	4611686018427387904	4611686018427387904
 
 
 query

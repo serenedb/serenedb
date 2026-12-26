@@ -1,19 +1,14 @@
 query
 SELECT current_setting('integer_division') AS d,
-       current_setting('preserve_identifier_case') AS c,
        current_setting('explain_output_format') AS e,
        7 / 2 AS v;
 ----
-d	c	e	v
-on	lowercase	SERVER	3
+d	e	v
+on	SERVER	3
 
 
 statement ok
 SET GLOBAL integer_division = false;
-
-
-statement ok
-SET GLOBAL preserve_identifier_case = 'preserve_case';
 
 
 statement ok
@@ -23,20 +18,15 @@ SET GLOBAL explain_output_format = 'cli';
 connection changed
 query
 SELECT current_setting('integer_division') AS d,
-       current_setting('preserve_identifier_case') AS c,
        current_setting('explain_output_format') AS e,
        7 / 2 AS v;
 ----
-d	c	e	v
-off	preserve_case	cli	3.5
+d	e	v
+off	cli	3.5
 
 
 statement ok
 RESET GLOBAL integer_division;
-
-
-statement ok
-RESET GLOBAL preserve_identifier_case;
 
 
 statement ok
@@ -46,12 +36,11 @@ RESET GLOBAL explain_output_format;
 connection fresh
 query
 SELECT current_setting('integer_division') AS d,
-       current_setting('preserve_identifier_case') AS c,
        current_setting('explain_output_format') AS e,
        7 / 2 AS v;
 ----
-d	c	e	v
-on	lowercase	SERVER	3
+d	e	v
+on	SERVER	3
 
 
 connection fresh
@@ -70,3 +59,50 @@ SELECT current_setting('integer_division') AS d, 7 / 2 AS v;
 ----
 d	v
 on	3
+
+
+# pg_settings names the values that the server started with, RESET GLOBAL goes
+# back to them.
+
+statement ok
+SET GLOBAL enable_logging = false;
+
+
+statement ok
+SET GLOBAL iceberg_use_metadata_log = true;
+
+
+statement ok
+SET GLOBAL logging_storage = 'memory';
+
+
+query
+SELECT name, setting, boot_val, reset_val FROM pg_settings
+WHERE name IN ('enable_logging', 'iceberg_use_metadata_log', 'logging_storage') ORDER BY name;
+----
+name	setting	boot_val	reset_val
+enable_logging	off	on	on
+iceberg_use_metadata_log	on	off	off
+logging_storage	memory	stdout	stdout
+
+
+statement ok
+RESET GLOBAL enable_logging;
+
+
+statement ok
+RESET GLOBAL iceberg_use_metadata_log;
+
+
+statement ok
+RESET GLOBAL logging_storage;
+
+
+query
+SELECT name, setting, boot_val, reset_val FROM pg_settings
+WHERE name IN ('enable_logging', 'iceberg_use_metadata_log', 'logging_storage') ORDER BY name;
+----
+name	setting	boot_val	reset_val
+enable_logging	on	on	on
+iceberg_use_metadata_log	off	off	off
+logging_storage	stdout	stdout	stdout

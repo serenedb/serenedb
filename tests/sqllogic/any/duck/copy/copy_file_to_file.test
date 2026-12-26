@@ -1,0 +1,34 @@
+control substitution on
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, 'x'), (2, 'y')) t(a, "B")) TO '${__TEST_DIR__}/copy_file_in.csv' (HEADER);
+
+statement ok
+COPY '${__TEST_DIR__}/copy_file_in.csv' TO '${__TEST_DIR__}/copy_file_all.parquet';
+
+query
+SELECT * FROM '${__TEST_DIR__}/copy_file_all.parquet' ORDER BY a;
+----
+a	B
+1	x
+2	y
+
+statement ok
+COPY '${__TEST_DIR__}/copy_file_in.csv' ("B", a) TO '${__TEST_DIR__}/copy_file_columns.csv' (HEADER);
+
+query
+SELECT * FROM '${__TEST_DIR__}/copy_file_columns.csv' ORDER BY a;
+----
+B	a
+x	1
+y	2
+
+statement ok
+COPY '${__TEST_DIR__}/copy_file_*.csv' TO '${__TEST_DIR__}/copy_file_glob' (FORMAT parquet, PARTITION_BY (a));
+
+query
+SELECT a, count(*) AS n FROM '${__TEST_DIR__}/copy_file_glob/*/*.parquet' GROUP BY a ORDER BY a;
+----
+a	n
+1	2
+2	2

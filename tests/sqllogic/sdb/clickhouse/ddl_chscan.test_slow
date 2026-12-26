@@ -1,0 +1,159 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${CHHOST} port=${CHPORT} database=default' AS chddl_${__DATABASE__} (TYPE clickhouse);
+
+statement ok
+CREATE SCHEMA chddl_${__DATABASE__}.ddl_${__DATABASE__};
+
+statement ok
+USE chddl_${__DATABASE__}.ddl_${__DATABASE__};
+
+statement ok
+CREATE TABLE events (
+  id BIGINT PRIMARY KEY,
+  kind VARCHAR NOT NULL,
+  price INTEGER NOT NULL CHECK (price > 0),
+  twice INTEGER GENERATED ALWAYS AS (price * 2) STORED NOT NULL,
+  label VARCHAR DEFAULT 'none'
+) PARTITIONED BY (kind) SORTED BY (id, kind);
+
+query
+SELECT * FROM clickhouse_query('chddl_${__DATABASE__}',
+  'SELECT engine, partition_key, sorting_key, primary_key FROM system.tables WHERE database = ''ddl_${__DATABASE__}''');
+----
+engine	partition_key	sorting_key	primary_key
+MergeTree	kind	id, kind	id
+
+query
+SELECT * FROM clickhouse_query('chddl_${__DATABASE__}',
+  'SELECT name, type, default_kind, default_expression FROM system.columns WHERE database = ''ddl_${__DATABASE__}'' ORDER BY position');
+----
+name	type	default_kind	default_expression
+id	Int64	(empty)	(empty)
+kind	String	(empty)	(empty)
+price	Int32	(empty)	(empty)
+twice	Int32	MATERIALIZED	price * 2
+label	Nullable(String)	DEFAULT	'none'
+
+statement ok
+INSERT INTO events (id, kind, price) VALUES (1, 'a', 10), (2, 'b', 20);
+
+query
+SELECT * FROM events ORDER BY id;
+----
+id	kind	price	twice	label
+1	a	10	20	none
+2	b	20	40	none
+
+statement error
+INSERT INTO events (id, kind, price) VALUES (3, 'a', -1);
+----
+db error: ERROR: ClickHouse error inserting: Code: 469. DB::Exception: Constraint `events_check1` for table ddl_<slt:ignore> is violated at row 1. Expression: (price > 0). Column values: price = -1. (VIOLATED_CONSTRAINT)
+
+
+statement error
+CREATE TABLE keyed (id BIGINT PRIMARY KEY, code INTEGER UNIQUE);
+----
+db error: ERROR: cannot create this constraint on server "chddl_<slt:ignore>"
+DETAIL: Foreign-data wrapper clickhouse_fdw does not support this.
+
+
+statement ok
+ALTER TABLE events ADD COLUMN note VARCHAR;
+
+statement ok
+ALTER TABLE events RENAME COLUMN note TO remark;
+
+statement ok
+ALTER TABLE events ALTER COLUMN price TYPE BIGINT;
+
+statement ok
+ALTER TABLE events ALTER COLUMN label SET DEFAULT 'new';
+
+statement ok
+INSERT INTO events (id, kind, price) VALUES (4, 'a', 40);
+
+statement ok
+ALTER TABLE events ALTER COLUMN label DROP DEFAULT;
+
+statement ok
+INSERT INTO events (id, kind, price, remark) VALUES (5, 'a', 50, 'last');
+
+query
+SELECT id, label, remark FROM events WHERE id > 3 ORDER BY id;
+----
+id	label	remark
+4	new	NULL
+5	NULL	last
+
+statement ok
+ALTER TABLE events DROP COLUMN remark;
+
+statement ok
+COMMENT ON TABLE events IS 'what happened';
+
+statement ok
+COMMENT ON COLUMN events.kind IS 'a or b';
+
+query
+SELECT column_name, data_type, is_nullable, comment FROM sdb_columns()
+WHERE database_name = 'chddl_${__DATABASE__}' AND schema_name = 'ddl_${__DATABASE__}' ORDER BY column_index;
+----
+column_name	data_type	is_nullable	comment
+id	BIGINT	f	NULL
+kind	VARCHAR	f	a or b
+price	BIGINT	f	NULL
+twice	INTEGER	f	NULL
+label	VARCHAR	t	NULL
+
+query
+SELECT table_name, comment FROM sdb_tables()
+WHERE database_name = 'chddl_${__DATABASE__}' AND schema_name = 'ddl_${__DATABASE__}';
+----
+table_name	comment
+events	what happened
+
+statement ok
+CREATE VIEW kinds AS SELECT DISTINCT kind FROM events;
+
+query
+SELECT kind FROM kinds ORDER BY kind;
+----
+kind
+a
+b
+
+statement ok
+ALTER TABLE events RENAME TO history;
+
+statement ok
+ALTER TABLE history RENAME TO events;
+
+statement ok
+TRUNCATE events;
+
+query
+SELECT count(*) FROM events;
+----
+count
+0
+
+statement ok
+DROP VIEW kinds;
+
+statement ok
+DROP TABLE events;
+
+query
+SELECT * FROM clickhouse_query('chddl_${__DATABASE__}',
+  'SELECT count() AS tables FROM system.tables WHERE database = ''ddl_${__DATABASE__}''');
+----
+tables
+0
+
+statement ok
+USE ${__DATABASE__};
+
+statement ok
+DROP SCHEMA chddl_${__DATABASE__}.ddl_${__DATABASE__};

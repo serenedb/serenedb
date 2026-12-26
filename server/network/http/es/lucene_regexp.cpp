@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/es/lucene_regexp.h"
+#include "network/http/es/lucene_regexp.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -32,7 +32,7 @@
 #include <iresearch/utils/utf8_utils.hpp>
 #include <optional>
 
-#include "network/http/es/dsl_error.h"
+#include "network/http/es/dsl_error.hpp"
 
 namespace sdb::network::http::es {
 namespace {

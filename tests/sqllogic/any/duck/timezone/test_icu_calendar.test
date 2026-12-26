@@ -46,4 +46,4 @@ SELECT strftime(TIMESTAMPTZ '-260722-3-4 0:3:52',TIMESTAMP '-285441-5-3 8:3:4'::
 
 # Issue #5237
 statement ok
-PRAGMA CALENDAR='japanese';
+SET CALENDAR='japanese';

@@ -20,11 +20,11 @@ endloop
 statement ok
 SET explain_output_format = 'CLI'
 
-# serened's functions are in pg_catalog, as PostgreSQL's are, and it has no schema main
+# serened prints a built-in function's name without a catalog or schema
 query
 EXPLAIN (SQL) SELECT struct_insert(s, "named column" := j, "constant field" := 7, "list field" := l, "nested field" := n) FROM (VALUES ({'a': 1, 'MiXeD': [2]}, 2, [2, NULL]::INTEGER[], {'items': [2, NULL]::INTEGER[]}), ({'a': 1, 'MiXeD': [2]}, 2, [2, NULL]::INTEGER[], {'items': [2, NULL]::INTEGER[]}), ({'a': NULL, 'MiXeD': NULL::INTEGER[]}, NULL, NULL::INTEGER[], {'items': NULL::INTEGER[]})) src(s, j, l, n);
 ----
-sql	<REGEX>:.*"?system"?[.]pg_catalog[.]"?struct_insert"?[(].*"named column" := .*
+sql	<REGEX>:.*[^.]struct_insert[(].*"named column" := .*
 
 foreach serializer false true
 
@@ -38,16 +38,16 @@ SELECT struct_pack("named field" := 1, null_field := NULL::INTEGER), row(1, NULL
 
 endloop
 
-# serened's functions are in pg_catalog, as PostgreSQL's are, and it has no schema main
+# serened prints a built-in function's name without a catalog or schema
 query
 EXPLAIN (SQL) SELECT struct_pack("named field" := 1, null_field := NULL::INTEGER), row(1, NULL::INTEGER), struct_update({'old': 1}, old := 2, "new field" := NULL::INTEGER), write_log('ignored', disable_logging := true, return_value := 42);
 ----
-sql	<REGEX>:.*"?system"?[.]pg_catalog[.]"?struct_pack"?[(].*"named field" := .*
+sql	<REGEX>:.*[^.]struct_pack[(].*"named field" := .*
 
 statement ok
 PRAGMA enable_optimizer;
 
 statement error
-EXPLAIN (SQL) SELECT struct_insert({'a':1}, "A" := 2);
+EXPLAIN (SQL) SELECT struct_insert({'a':1}, "a" := 2);
 ----
 <REGEX>:.*Duplicate struct entry name.*

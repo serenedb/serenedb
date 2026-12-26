@@ -33,7 +33,6 @@ PostgreSQL has two types: `json`, which keeps the text, and `jsonb`, which store
 | Numbers | kept as written, such as `1e2` | kept as written | printed as `numeric`, such as `100` |
 | `=`, `GROUP BY` and `DISTINCT` | [compare the text](#compare-json-values) | not supported | compare the documents |
 | `NaN`, `Infinity` and trailing commas | [accepted](#valid-json) | rejected | rejected |
-| Comparison of a `->` result | needs parentheses, as in `(doc -> 'a') = '1'` | not supported | works as `doc -> 'a' = '1'` |
 | Index on the fields | [inverted index](../../../search/json.md) | no `gin` index | `gin` index |
 
 ## Can JSONB be an array? {#jsonb-array}

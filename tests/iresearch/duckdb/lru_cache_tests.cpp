@@ -18,220 +18,143 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/hash/hash.h>
 #include <absl/strings/str_cat.h>
 
-#include <cstddef>
 #include <cstdint>
-#include <iresearch/common/enums/memory_tag.hpp>
 #include <iresearch/common/lru_cache.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/storage/buffer/buffer_pool.hpp>
-#include <iresearch/storage/buffer/buffer_pool_reservation.hpp>
-#include <iresearch/storage/object_cache.hpp>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 
-#include "test_resources.hpp"
 #include "tests_shared.hpp"
 
 namespace {
 
-struct TestValue {
-  int32_t value;
-  duckdb::idx_t size = 100;
-};
-
-struct MoveOnlyKey {
-  explicit MoveOnlyKey(int32_t value) : value{value} {}
-  MoveOnlyKey(MoveOnlyKey&&) noexcept = default;
-  MoveOnlyKey& operator=(MoveOnlyKey&&) noexcept = default;
-  MoveOnlyKey(const MoveOnlyKey&) = delete;
-  MoveOnlyKey& operator=(const MoveOnlyKey&) = delete;
-
-  int32_t value;
-};
-
-struct MoveOnlyKeyHash {
-  size_t operator()(const MoveOnlyKey& key) const {
-    return absl::HashOf(key.value);
-  }
-};
-
-struct MoveOnlyKeyEqual {
-  bool operator()(const MoveOnlyKey& lhs, const MoveOnlyKey& rhs) const {
-    return lhs.value == rhs.value;
-  }
-};
-
-using WeightedCache =
-  duckdb::SharedLruCache<std::string, TestValue, duckdb::BufferPoolPayload>;
+using Cache = duckdb::SharedLruCache<std::string, int32_t, std::string_view>;
 
 class SharedLruCacheTest : public ::testing::Test {
  protected:
-  void Put(WeightedCache& cache, std::string key,
-           const std::shared_ptr<TestValue>& value) {
-    auto reservation = std::make_unique<duckdb::TempBufferPoolReservation>(
-      duckdb::MemoryTag::OBJECT_CACHE, _pool, value->size);
-    cache.Put(std::move(key), value, std::move(reservation));
+  static Cache::Entries Prepare(std::string key, int32_t value,
+                                duckdb::idx_t weight = 100) {
+    return Cache::Prepare(std::move(key), std::make_shared<int32_t>(value),
+                          weight);
   }
 
- private:
-  // Each test needs a live buffer pool until the last cache entry is released.
-  duckdb::DuckDB _db = tests::NewInstance();
-  duckdb::BufferPool& _pool = _db.instance->GetBufferPool();
+  void Put(std::string key, int32_t value) {
+    auto pending = Prepare(std::move(key), value);
+    ASSERT_EQ(_cache.Put(pending), 0);
+    ASSERT_TRUE(pending.empty());
+  }
+
+  void Check(std::string_view key, int32_t expected) {
+    const auto value = _cache.Get(key);
+    ASSERT_TRUE(value) << key;
+    EXPECT_EQ(*value, expected) << key;
+  }
+
+  Cache _cache;
+  Cache::Entries _removed;
 };
 
 }  // namespace
 
 TEST_F(SharedLruCacheTest, PutAndGet) {
-  WeightedCache cache{1000};
-  const auto value = std::make_shared<TestValue>(42, 100);
-  Put(cache, "key1", value);
-
-  const auto result = cache.Get("key1");
-  ASSERT_TRUE(result);
-  EXPECT_EQ(result->value, 42);
-  EXPECT_EQ(cache.Size(), 1);
-  EXPECT_EQ(cache.CurrentTotalWeight(), 100);
+  Put("key1", 42);
+  Check("key1", 42);
+  EXPECT_EQ(_cache.Size(), 1);
 }
 
 TEST_F(SharedLruCacheTest, MissingKey) {
-  WeightedCache cache{1000};
-  EXPECT_FALSE(cache.Get("nonexistent"));
+  EXPECT_FALSE(_cache.Get("nonexistent"));
 }
 
-TEST_F(SharedLruCacheTest, ReplacementUpdatesWeight) {
-  WeightedCache cache{1000};
-  const auto first = std::make_shared<TestValue>(1, 100);
-  const auto second = std::make_shared<TestValue>(2, 150);
-  Put(cache, "key1", first);
-  Put(cache, "key1", second);
+TEST_F(SharedLruCacheTest, ReplacementHandsBackTheOldValueAndWeight) {
+  Put("key1", 1);
+  auto pending = Prepare("key1", 2, 150);
+  EXPECT_EQ(_cache.Put(pending), 100);
+  ASSERT_EQ(pending.size(), 1);
+  EXPECT_EQ(*pending.front().value, 1);
 
-  const auto result = cache.Get("key1");
-  ASSERT_TRUE(result);
-  EXPECT_EQ(result->value, 2);
-  EXPECT_EQ(cache.CurrentTotalWeight(), 150);
+  Check("key1", 2);
+  EXPECT_EQ(_cache.Size(), 1);
+  EXPECT_EQ(_cache.Delete("key1", _removed), 150);
 }
 
 TEST_F(SharedLruCacheTest, DeleteReleasesWeightOnce) {
-  WeightedCache cache{1000};
-  const auto value = std::make_shared<TestValue>(42, 100);
-  Put(cache, "key1", value);
-
-  EXPECT_TRUE(cache.Delete("key1"));
-  EXPECT_FALSE(cache.Get("key1"));
-  EXPECT_EQ(cache.Size(), 0);
-  EXPECT_EQ(cache.CurrentTotalWeight(), 0);
-  EXPECT_FALSE(cache.Delete("key1"));
-}
-
-TEST_F(SharedLruCacheTest, EvictsLeastRecentlyUsedWhenOverweight) {
-  WeightedCache cache{500};
-  const auto first = std::make_shared<TestValue>(1, 200);
-  const auto second = std::make_shared<TestValue>(2, 200);
-  const auto third = std::make_shared<TestValue>(3, 200);
-  Put(cache, "key1", first);
-  Put(cache, "key2", second);
-  Put(cache, "key3", third);
-
-  EXPECT_FALSE(cache.Get("key1"));
-  EXPECT_TRUE(cache.Get("key2"));
-  EXPECT_TRUE(cache.Get("key3"));
-  EXPECT_EQ(cache.Size(), 2);
-  EXPECT_LE(cache.CurrentTotalWeight(), 500);
+  Put("key1", 42);
+  EXPECT_EQ(_cache.Delete("key1", _removed), 100);
+  EXPECT_FALSE(_cache.Get("key1"));
+  EXPECT_EQ(_cache.Size(), 0);
+  EXPECT_EQ(_cache.Delete("key1", _removed), 0);
+  EXPECT_EQ(_removed.size(), 1);
 }
 
 TEST_F(SharedLruCacheTest, GetRefreshesEvictionOrder) {
-  WeightedCache cache{300};
-  const auto first = std::make_shared<TestValue>(1, 100);
-  const auto second = std::make_shared<TestValue>(2, 100);
-  const auto third = std::make_shared<TestValue>(3, 100);
-  const auto fourth = std::make_shared<TestValue>(4, 100);
-  Put(cache, "key1", first);
-  Put(cache, "key2", second);
-  Put(cache, "key3", third);
-  ASSERT_TRUE(cache.Get("key1"));
-  Put(cache, "key4", fourth);
+  Put("key1", 1);
+  Put("key2", 2);
+  Put("key3", 3);
+  Check("key1", 1);
 
-  EXPECT_TRUE(cache.Get("key1"));
-  EXPECT_FALSE(cache.Get("key2"));
-  EXPECT_TRUE(cache.Get("key3"));
-  EXPECT_TRUE(cache.Get("key4"));
+  EXPECT_EQ(_cache.EvictOldest(1, _removed), 100);
+  EXPECT_FALSE(_cache.Get("key2"));
+  Check("key1", 1);
+  Check("key3", 3);
 }
 
-TEST(MoveOnlyLruCacheTest, LookupEvictionAndReplacement) {
-  duckdb::SharedLruCache<MoveOnlyKey, TestValue, duckdb::DefaultPayload,
-                         MoveOnlyKeyHash, MoveOnlyKeyEqual>
-    cache{2};
-  const auto first = std::make_shared<TestValue>(1);
-  const auto second = std::make_shared<TestValue>(2);
-  const auto third = std::make_shared<TestValue>(3);
-  const auto fourth = std::make_shared<TestValue>(4);
-  cache.Put(MoveOnlyKey{1}, first);
-  cache.Put(MoveOnlyKey{2}, second);
+TEST_F(SharedLruCacheTest, ReplacementRefreshesEvictionOrder) {
+  Put("key1", 1);
+  Put("key2", 2);
+  auto pending = Prepare("key1", 3);
+  EXPECT_EQ(_cache.Put(pending), 100);
 
-  const MoveOnlyKey key1{1};
-  const auto check_first = [&](int32_t expected) {
-    const auto result = cache.Get(key1);
-    ASSERT_TRUE(result);
-    EXPECT_EQ(result->value, expected);
-  };
-  check_first(1);
-
-  cache.Put(MoveOnlyKey{3}, third);
-  const MoveOnlyKey key2{2};
-  EXPECT_FALSE(cache.Get(key2));
-  check_first(1);
-
-  cache.Put(MoveOnlyKey{1}, fourth);
-  check_first(4);
-  EXPECT_EQ(cache.Size(), 2);
-}
-
-TEST_F(SharedLruCacheTest, ZeroCapacityMeansUnlimited) {
-  WeightedCache cache{0};
-  for (int32_t i = 0; i < 100; ++i) {
-    Put(cache, absl::StrCat("key", i), std::make_shared<TestValue>(i, 100));
-  }
-  EXPECT_EQ(cache.Size(), 100);
-}
-
-TEST_F(SharedLruCacheTest, ClearResetsWeightAndEntries) {
-  WeightedCache cache{1000};
-  const auto first = std::make_shared<TestValue>(1, 100);
-  const auto second = std::make_shared<TestValue>(2, 100);
-  Put(cache, "key1", first);
-  Put(cache, "key2", second);
-
-  cache.Clear();
-  EXPECT_EQ(cache.Size(), 0);
-  EXPECT_EQ(cache.CurrentTotalWeight(), 0);
-  EXPECT_FALSE(cache.Get("key1"));
-  EXPECT_FALSE(cache.Get("key2"));
+  EXPECT_EQ(_cache.EvictOldest(1, _removed), 100);
+  EXPECT_FALSE(_cache.Get("key2"));
+  Check("key1", 3);
 }
 
 TEST_F(SharedLruCacheTest, EvictsEnoughWeightStartingWithOldestEntries) {
-  WeightedCache cache{20000};
-  constexpr duckdb::idx_t kObjectSize = 1000;
   for (int32_t i = 0; i < 10; ++i) {
-    Put(cache, absl::StrCat("key", i),
-        std::make_shared<TestValue>(i, kObjectSize));
+    Put(absl::StrCat("key", i), i);
   }
-  ASSERT_EQ(cache.Size(), 10);
-  ASSERT_EQ(cache.CurrentTotalWeight(), 10 * kObjectSize);
-
-  constexpr auto kBytesToFree = 4 * kObjectSize;
-  const auto freed = cache.EvictToReduceAtLeast(kBytesToFree);
-  EXPECT_GE(freed, kBytesToFree);
-  EXPECT_EQ(cache.CurrentTotalWeight(), 6 * kObjectSize);
-  EXPECT_EQ(cache.Size(), 6);
+  EXPECT_EQ(_cache.EvictOldest(350, _removed), 400);
+  EXPECT_EQ(_removed.size(), 4);
+  EXPECT_EQ(_cache.Size(), 6);
   for (int32_t i = 0; i < 4; ++i) {
-    EXPECT_FALSE(cache.Get(absl::StrCat("key", i))) << i;
+    EXPECT_FALSE(_cache.Get(absl::StrCat("key", i))) << i;
   }
-  // Evicting four entries leaves all six keys starting at key4.
   for (int32_t i = 4; i < 10; ++i) {
-    EXPECT_TRUE(cache.Get(absl::StrCat("key", i))) << i;
+    Check(absl::StrCat("key", i), i);
   }
+}
+
+TEST_F(SharedLruCacheTest, EvictionKeepsTheMostRecentEntries) {
+  Put("key1", 1);
+  Put("key2", 2);
+  Put("key3", 3);
+  EXPECT_EQ(_cache.EvictOldest(1000, _removed, 2), 100);
+  EXPECT_FALSE(_cache.Get("key1"));
+  EXPECT_EQ(_cache.Size(), 2);
+}
+
+TEST_F(SharedLruCacheTest, EvictionCanSpareValuesInUse) {
+  Put("key1", 1);
+  const auto used = _cache.Get("key1");
+  Put("key2", 2);
+  Put("key3", 3);
+  EXPECT_EQ(_cache.EvictOldest(1000, _removed, 0, true), 200);
+  EXPECT_EQ(_cache.Size(), 1);
+  Check("key1", 1);
+  EXPECT_EQ(_cache.EvictOldest(1000, _removed), 100);
+  EXPECT_EQ(_cache.Size(), 0);
+}
+
+TEST_F(SharedLruCacheTest, ClearHandsBackAllEntries) {
+  Put("key1", 1);
+  Put("key2", 2);
+  _cache.Clear(_removed);
+  EXPECT_EQ(_removed.size(), 2);
+  EXPECT_EQ(_cache.Size(), 0);
+  EXPECT_FALSE(_cache.Get("key1"));
+  EXPECT_FALSE(_cache.Get("key2"));
 }

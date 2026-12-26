@@ -8,13 +8,13 @@ CREATE TABLE test (i INTEGER, j INTEGER)
 statement error
 ALTER TABLE test ADD PRIMARY KEY (i_do_not_exist)
 ----
-<REGEX>:.*table "test" does not have a column named "i_do_not_exist".*
+<REGEX>:.*(table "test" does not have a column named "i_do_not_exist"|column "i_do_not_exist" named in key does not exist).*
 
 
 statement error
 ALTER TABLE i_do_not_exist ADD PRIMARY KEY (i, j)
 ----
-<REGEX>:.*Table with name i_do_not_exist does not exist!.*
+<REGEX>:.*(Table with name i_do_not_exist does not exist!|relation "i_do_not_exist" does not exist).*
 
 
 # Try to add it to a column that already has a UNIQUE index.
@@ -57,4 +57,4 @@ INSERT INTO uniq VALUES (1, 101)
 statement error
 INSERT INTO uniq VALUES (NULL, 100)
 ----
-<REGEX>:.*NOT NULL constraint failed: uniq.i.*
+<REGEX>:.*(NOT NULL constraint failed: uniq\.i|null value in column "i" of relation "uniq" violates not-null constraint).*

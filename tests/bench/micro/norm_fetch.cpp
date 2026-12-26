@@ -28,8 +28,6 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <map>
 #include <memory>
 #include <random>
@@ -37,7 +35,7 @@
 #include <utility>
 #include <vector>
 
-#include "executor.h"
+#include "executor.hpp"
 #include "iresearch/formats/column/norm_column_reader.hpp"
 #include "iresearch/formats/column/norm_writer.hpp"
 #include "iresearch/formats/norm_reader_impl.hpp"
@@ -79,9 +77,7 @@ const std::vector<uint32_t>& IndexNorms() {
       return out;
     }
     const char* field = std::getenv("NORM_FIELD");
-    auto& db = irs::Runtime::Get().Db();
-    const auto reader =
-      bench::OpenIndex(db, duckdb::FileSystem::GetFileSystem(db), path);
+    const auto reader = bench::OpenIndex(path);
     for (const auto& segment : reader) {
       for (const auto id : segment.FieldIds()) {
         if (field != nullptr && id != std::strtoul(field, nullptr, 10)) {

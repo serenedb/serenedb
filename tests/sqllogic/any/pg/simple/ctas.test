@@ -74,7 +74,7 @@ db error: ERROR: im gonna fail dis sheet(i mean a peace of paper)
 query error
 SELECT 'vedernikoff'::regclass;
 ----
-db error: ERROR: relation "vedernikoff" does not exist
+db error: ERROR: relation "vedernikoff" does not exist<slt:ignore>
 
 
 statement count 10000
@@ -144,7 +144,7 @@ DROP TABLE vedernikoff;
 query error
 SELECT 'vedernikoff'::regclass;
 ----
-db error: ERROR: relation "vedernikoff" does not exist
+db error: ERROR: relation "vedernikoff" does not exist<slt:ignore>
 
 
 skipif serenedb # TODO(Pasha) Add fail function?
@@ -192,7 +192,7 @@ onlyif serenedb
 query error
 SELECT 'vedernikoff'::regclass;
 ----
-db error: ERROR: relation "vedernikoff" does not exist
+db error: ERROR: relation "vedernikoff" does not exist<slt:ignore>
 
 
 onlyif serenedb

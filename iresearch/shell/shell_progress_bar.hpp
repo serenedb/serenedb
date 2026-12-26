@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// shell_progress_bar.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -12,62 +15,69 @@
 #include "iresearch/shell/shell_prompt.hpp"
 
 namespace duckdb_shell {
+
 struct ProgressBarPrompt;
 
 struct ShellProgressBar {
-	friend class ShellProgressBarDisplay;
-	friend struct ProgressBarPrompt;
+  friend class ShellProgressBarDisplay;
+  friend struct ProgressBarPrompt;
 
-public:
-	ShellProgressBar();
-	~ShellProgressBar();
+ public:
+  ShellProgressBar();
+  ~ShellProgressBar();
 
-public:
-	void AddComponent(const std::string &text);
-	void ClearComponents();
-	std::string GenerateProgressBar(ShellState &state, idx_t terminal_width);
+ public:
+  void AddComponent(const std::string& text);
+  void ClearComponents();
+  std::string GenerateProgressBar(ShellState& state, idx_t terminal_width);
 
-private:
-	std::vector<std::unique_ptr<ProgressBarPrompt>> components;
-	duckdb::ProgressBarDisplayInfo display_info;
-	int32_t percentage = 0;
-	double estimated_remaining_seconds = 0;
-	std::unique_ptr<duckdb::Connection> connection;
+ private:
+  std::vector<std::unique_ptr<ProgressBarPrompt>> components;
+  duckdb::ProgressBarDisplayInfo display_info;
+  int32_t percentage = 0;
+  double estimated_remaining_seconds = 0;
+  std::unique_ptr<duckdb::Connection> connection;
 };
 
 //! Displays a status bar alongside the progress bar
 class ShellProgressBarDisplay : public duckdb::TerminalProgressBarDisplay {
-public:
-	ShellProgressBarDisplay();
+ public:
+  ShellProgressBarDisplay();
 
-public:
-	void Finish() override;
+ public:
+  void Finish() override;
 
-protected:
-	void PrintProgressInternal(int32_t percentage, double estimated_remaining_seconds, bool is_finished) override;
+ protected:
+  void PrintProgressInternal(int32_t percentage,
+                             double estimated_remaining_seconds,
+                             bool is_finished) override;
 
-private:
-	optional_idx previous_terminal_width;
+ private:
+  optional_idx previous_terminal_width;
 };
 
-//! Prints a progress line to stderr every few seconds, for consumers that read our output through a pipe (agents)
+//! Prints a progress line to stderr every few seconds, for consumers that read
+//! our output through a pipe (agents)
 class AgentProgressBarDisplay : public duckdb::TerminalProgressBarDisplay {
-public:
-	//! Minimum time between two progress lines
-	static constexpr double PRINT_INTERVAL_SECONDS = 5.0;
+ public:
+  //! Minimum time between two progress lines
+  static constexpr double PRINT_INTERVAL_SECONDS = 5.0;
 
-public:
-	AgentProgressBarDisplay();
+ public:
+  AgentProgressBarDisplay();
 
-public:
-	void Finish() override;
+ public:
+  void Finish() override;
 
-protected:
-	void PrintProgressInternal(int32_t percentage, double estimated_remaining_seconds, bool is_finished) override;
+ protected:
+  void PrintProgressInternal(int32_t percentage,
+                             double estimated_remaining_seconds,
+                             bool is_finished) override;
 
-private:
-	//! When the previous line was printed (seconds since the display was created), if any
-	double last_print_time = -1;
+ private:
+  //! When the previous line was printed (seconds since the display was
+  //! created), if any
+  double last_print_time = -1;
 };
 
-} // namespace duckdb_shell
+}  // namespace duckdb_shell

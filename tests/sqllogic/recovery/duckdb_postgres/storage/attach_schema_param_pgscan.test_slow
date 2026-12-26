@@ -23,7 +23,7 @@ SELECT * FROM s.some_schema.some_table
 two
 
 query
-SELECT * FROM s.some_table
+SELECT * FROM s.some_schema.some_table
 ----
 two
 

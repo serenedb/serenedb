@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/optimizer/wrap_unsupported_types.h"
+#include "connector/optimizer/wrap_unsupported_types.hpp"
 
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/bound_statement.hpp>
@@ -28,6 +28,7 @@
 #include <iresearch/planner/operator/logical_projection.hpp>
 #include <iresearch/planner/planner_pass.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 
 namespace sdb::optimizer {
 
@@ -148,7 +149,8 @@ void WrapVariantOutputs(duckdb::PlannerPassInput& input,
     return;
   }
   if (statement.plan->type == duckdb::LogicalOperatorType::LOGICAL_EXPLAIN) {
-    auto& explain = statement.plan->Cast<duckdb::LogicalExplain>();
+    auto& explain =
+      irs::utils::downCast<duckdb::LogicalExplain>(*statement.plan);
     SDB_ASSERT(!explain.children.empty());
     explain.children[0]->ResolveOperatorTypes();
     if (!AnyNeedsClientCast(explain.children[0]->types)) {

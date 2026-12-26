@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "docs/builder/docs_data.h"
+#include "docs/builder/docs_data.hpp"
 
 namespace sdb::docs {
 

@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/optimizer/rule.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -12,23 +15,24 @@
 #include "iresearch/optimizer/matcher/logical_operator_matcher.hpp"
 
 namespace duckdb {
+
 class ExpressionRewriter;
 
 class Rule {
-public:
-	explicit Rule(ExpressionRewriter &rewriter) : rewriter(rewriter) {
-	}
-	virtual ~Rule() {
-	}
+ public:
+  explicit Rule(ExpressionRewriter& rewriter) : rewriter(rewriter) {}
+  virtual ~Rule() = default;
 
-	//! The expression rewriter this rule belongs to
-	ExpressionRewriter &rewriter;
-	//! The expression matcher of the rule
-	std::unique_ptr<ExpressionMatcher> root;
+  //! The expression rewriter this rule belongs to
+  ExpressionRewriter& rewriter;
+  //! The expression matcher of the rule
+  std::unique_ptr<ExpressionMatcher> root;
 
-	ClientContext &GetContext() const;
-	virtual std::unique_ptr<Expression> Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
-	                                     bool &fixed_point, bool is_root) = 0;
+  ClientContext& GetContext() const;
+  virtual std::unique_ptr<Expression> Apply(
+    LogicalOperator& op,
+    std::vector<std::reference_wrapper<Expression>>& bindings,
+    bool& fixed_point, bool is_root) = 0;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

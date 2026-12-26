@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/es_settings.h"
+#include "connector/functions/es_settings.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -40,10 +40,10 @@
 #include <utility>
 #include <vector>
 
-#include "connector/functions/es_analyzer.h"
-#include "connector/functions/es_similarity.h"
-#include "server/utils/simdjson_sink.h"
-#include "utils/json_builder.h"
+#include "connector/functions/es_analyzer.hpp"
+#include "connector/functions/es_similarity.hpp"
+#include "server/utils/simdjson_sink.hpp"
+#include "utils/json_builder.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -508,7 +508,7 @@ Settings ReadSettings(simdjson::ondemand::value value) {
   return settings;
 }
 
-Settings StoredSettings(const EsTags& tags) {
+Settings StoredSettings(const catalog::Tags& tags) {
   Settings settings;
   if (const auto tag = tags.find(kEsSettingsTag); tag != tags.end()) {
     utils::JsonParser json;
@@ -520,7 +520,7 @@ Settings StoredSettings(const EsTags& tags) {
   return settings;
 }
 
-void StoreSettings(const Settings& settings, EsTags& tags) {
+void StoreSettings(const Settings& settings, catalog::Tags& tags) {
   const auto store = [&](std::string_view tag, std::string value) {
     if (value.empty()) {
       tags.erase(std::string{tag});
@@ -537,7 +537,7 @@ void StoreSettings(const Settings& settings, EsTags& tags) {
 }  // namespace
 
 void UpdateEsSettings(std::string_view index, std::string_view body,
-                      bool preserve, EsTags& tags) {
+                      bool preserve, catalog::Tags& tags) {
   utils::JsonParser json;
   if (const auto ec = json.Parse(body); ec != simdjson::SUCCESS) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
@@ -587,7 +587,7 @@ void UpdateEsSettings(std::string_view index, std::string_view body,
   StoreSettings(settings, tags);
 }
 
-std::string EsSettingsJson(std::string_view index, const EsTags& tags) {
+std::string EsSettingsJson(std::string_view index, const catalog::Tags& tags) {
   auto settings = StoredSettings(tags);
   settings.try_emplace("number_of_shards", "1");
   settings.try_emplace("number_of_replicas", "1");
@@ -627,7 +627,7 @@ EsIndexSettings ReadEsSettings(simdjson::ondemand::value value) {
     const auto setting = settings.find(name);
     return setting != settings.end() && setting->second.text == text;
   };
-  EsTags tags;
+  catalog::Tags tags;
   StoreSettings(settings, tags);
   if (is("mapping.coerce", "false")) {
     tags[std::string{kEsCoerceTag}] = "false";

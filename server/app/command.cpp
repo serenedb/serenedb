@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "app/command.h"
+#include "app/command.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -27,7 +27,7 @@
 #include <cstdlib>
 #include <string>
 
-#include "server/utils/build_info.h"
+#include "server/utils/build_info.hpp"
 
 namespace sdb::app {
 namespace {

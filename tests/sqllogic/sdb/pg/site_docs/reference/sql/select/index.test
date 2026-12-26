@@ -182,6 +182,21 @@ FROM (SELECT 1 AS a, 2 AS b) d;
 d
 (1,2)
 
+# DOCS_TEST: function_alias
+
+# DOCS_TEST_BODY
+
+query
+SELECT item->>'name' AS name, day
+FROM
+    json_array_elements('[{"name": "pen"}]') AS item,
+    generate_series(1, 2) AS day
+ORDER BY day;
+----
+name	day
+pen	1
+pen	2
+
 # DOCS_TEST: example_009
 
 # DOCS_TEST_RAW

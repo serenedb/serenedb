@@ -20,7 +20,7 @@ ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS 
 loop i 0 10
 
 query
-SELECT COUNT(*), SUM(generate_series) FROM s1.big_generated_table
+SELECT COUNT(*), SUM(generate_series) FROM s1.public.big_generated_table
 ----
 1000000	499999500000
 
@@ -30,6 +30,6 @@ statement ok
 SET pg_use_ctid_scan=false;
 
 query
-SELECT COUNT(*), SUM(generate_series) FROM s1.big_generated_table
+SELECT COUNT(*), SUM(generate_series) FROM s1.public.big_generated_table
 ----
 1000000	499999500000

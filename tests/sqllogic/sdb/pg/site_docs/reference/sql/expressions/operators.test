@@ -364,7 +364,7 @@ t
 statement error
 SELECT currval('row_ids');
 ----
-db error: ERROR: currval: sequence is not yet defined in this session
+db error: ERROR: currval of sequence "row_ids" is not yet defined in this session
 
 
 query

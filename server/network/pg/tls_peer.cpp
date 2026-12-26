@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/pg/tls_peer.h"
+#include "network/pg/tls_peer.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <openssl/bio.h>

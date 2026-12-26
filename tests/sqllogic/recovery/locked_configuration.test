@@ -1,0 +1,76 @@
+statement ok
+CREATE TABLE lcf_rows (id INT PRIMARY KEY, name TEXT);
+
+
+connection changed
+statement ok
+SET threads = 2;
+
+
+statement ok
+SET GLOBAL lock_configuration = true;
+
+
+connection changed
+statement error
+RESET ALL;
+----
+db error: ERROR: Cannot change configuration option "threads" - the configuration has been locked
+
+
+connection fresh
+statement ok
+RESET ALL;
+
+
+connection fresh
+statement ok
+DISCARD ALL;
+
+
+connection fresh
+statement error
+SET progress_bar_time = 100;
+----
+db error: ERROR: Cannot change configuration option "progress_bar_time" - the configuration has been locked
+
+
+connection fresh
+statement error
+PRAGMA disable_progress_bar;
+----
+db error: ERROR: Cannot change configuration option "enable_progress_bar" - the configuration has been locked
+
+
+connection fresh
+statement error
+PRAGMA verify_parallelism;
+----
+db error: ERROR: Cannot change configuration option "verify_parallelism" - the configuration has been locked
+
+
+statement ok
+INSERT INTO lcf_rows SELECT i, 'row ' || i FROM range(0, 3000) r (i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) lcf_rows;
+
+
+statement ok
+INSERT INTO lcf_rows SELECT i, 'row ' || i FROM range(3000, 6000) r (i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) lcf_rows;
+
+
+statement ok
+VACUUM (COMPACT_TABLE) lcf_rows;
+
+
+query
+SELECT count(*) AS n, max(name) AS last FROM lcf_rows;
+----
+n	last
+6000	row 999

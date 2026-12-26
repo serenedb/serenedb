@@ -12,7 +12,7 @@ statement ok
 DETACH pg_admin_${__DATABASE__};
 
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, USE_TEXT_PROTOCOL false)
 
 statement ok
 USE s;
@@ -20,7 +20,7 @@ USE s;
 foreach plain FALSE TRUE
 
 statement ok
-SET pg_use_text_protocol = ${plain}
+ALTER SERVER s OPTIONS (SET use_text_protocol '${plain}')
 
 statement ok
 CREATE OR REPLACE TABLE timestamps(t TIMESTAMP);
@@ -64,7 +64,7 @@ INSERT INTO timestamps VALUES (TIMESTAMP '-infinity');
 foreach read_protocol FALSE TRUE
 
 statement ok
-SET pg_use_text_protocol = ${read_protocol}
+ALTER SERVER s OPTIONS (SET use_text_protocol '${read_protocol}')
 
 query
 SELECT * FROM timestamps ORDER BY t NULLS LAST
@@ -81,7 +81,7 @@ NULL
 endloop
 
 statement ok
-SET pg_use_text_protocol = ${plain}
+ALTER SERVER s OPTIONS (SET use_text_protocol '${plain}')
 
 # timestamptz
 # A PostgreSQL table also names a composite type. A distinct table name keeps TIMESTAMPTZ literals unambiguous.
@@ -169,4 +169,4 @@ NULL
 endloop
 
 statement ok
-RESET pg_use_text_protocol
+ALTER SERVER s OPTIONS (SET use_text_protocol 'auto')

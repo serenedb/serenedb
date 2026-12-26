@@ -1,0 +1,76 @@
+# A commit that fails is a rollback for the settings of the session too.
+
+statement ok
+CREATE TABLE cfr_t (a INT);
+
+
+connection s1
+query
+SHOW extra_float_digits;
+----
+extra_float_digits
+1
+
+
+connection s1
+statement ok
+BEGIN;
+
+
+connection s1
+statement ok
+SET extra_float_digits = 3;
+
+
+connection s1
+statement ok
+SET search_path = pg_catalog;
+
+
+connection s1
+statement ok
+CREATE VIEW public.cfr_v AS SELECT a FROM public.cfr_t;
+
+
+connection s2
+statement ok
+DROP TABLE cfr_t;
+
+
+connection s1
+statement error
+COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "cfr_t"
+
+
+connection s1
+query
+SELECT current_setting('extra_float_digits') AS digits, current_schema() AS schema,
+       (SELECT count(*) FROM pg_class WHERE relname = 'cfr_v') AS views;
+----
+digits	schema	views
+1	public	0
+
+
+connection s1
+statement ok
+BEGIN;
+
+
+connection s1
+statement ok
+SET extra_float_digits = 3;
+
+
+connection s1
+statement ok
+COMMIT;
+
+
+connection s1
+query
+SHOW extra_float_digits;
+----
+extra_float_digits
+3

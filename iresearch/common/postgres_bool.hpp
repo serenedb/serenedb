@@ -33,31 +33,32 @@ namespace duckdb {
 
 // The values PostgreSQL takes for a Boolean option: 1, on and true, or 0, off
 // and false, in any case.
-inline bool ParsePostgresBool(std::string_view text, bool &result) {
-	for (auto word : {"1", "on", "true"}) {
-		if (absl::EqualsIgnoreCase(text, word)) {
-			result = true;
-			return true;
-		}
-	}
-	for (auto word : {"0", "off", "false"}) {
-		if (absl::EqualsIgnoreCase(text, word)) {
-			result = false;
-			return true;
-		}
-	}
-	return false;
+inline bool ParsePostgresBool(std::string_view text, bool& result) {
+  for (auto word : {"1", "on", "true"}) {
+    if (absl::EqualsIgnoreCase(text, word)) {
+      result = true;
+      return true;
+    }
+  }
+  for (auto word : {"0", "off", "false"}) {
+    if (absl::EqualsIgnoreCase(text, word)) {
+      result = false;
+      return true;
+    }
+  }
+  return false;
 }
 
-inline bool ParsePostgresBoolOption(const std::vector<Value> &values, std::string_view option) {
-	if (values.empty()) {
-		return true;
-	}
-	bool result;
-	if (!ParsePostgresBool(values[0].ToString(), result)) {
-		throw ParserException("%s requires a Boolean value", std::string(option));
-	}
-	return result;
+inline bool ParsePostgresBoolOption(const std::vector<Value>& values,
+                                    std::string_view option) {
+  if (values.empty()) {
+    return true;
+  }
+  bool result;
+  if (!ParsePostgresBool(values[0].ToString(), result)) {
+    throw ParserException("%s requires a Boolean value", std::string(option));
+  }
+  return result;
 }
 
-} // namespace duckdb
+}  // namespace duckdb

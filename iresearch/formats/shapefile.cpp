@@ -222,10 +222,14 @@ std::span<const Shape> ShpReader::Read(uint32_t first, uint32_t count,
   for (uint32_t i = 0; i < count; ++i) {
     const auto* entry = _index.data() + i * kIndexEntrySize;
     const auto offset = absl::big_endian::Load32(entry);
-    const auto length = absl::big_endian::Load32(entry + 4);
+    auto length = absl::big_endian::Load32(entry + 4);
     if (offset > INT_MAX || length > INT_MAX / 2 - 4) {
       ThrowCorrupt(_path, "the .shx file places shape ", first + i + 1,
                    " at word ", offset, " with ", length, " words");
+    }
+    const auto end = uint64_t{offset} * 2 + uint64_t{length} * 2;
+    if (end == _shp_size && length >= kRecordHeaderSize / 2) {
+      length -= kRecordHeaderSize / 2;
     }
     const uint64_t bytes = kRecordHeaderSize + uint64_t{length} * 2;
     if (i != 0 && total + bytes > max_bytes) {

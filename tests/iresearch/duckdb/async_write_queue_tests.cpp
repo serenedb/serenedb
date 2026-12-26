@@ -1,0 +1,60 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <iresearch/common/exception.hpp>
+#include <iresearch/common/serializer/async_write_queue.hpp>
+#include <memory>
+
+#include "test_resources.hpp"
+#include "tests_shared.hpp"
+
+namespace {
+
+class RemoteTarget final : public duckdb::ManagedAsyncWriteStreamTarget {
+ public:
+  duckdb::FileWriteMode GetWriteMode() final {
+    return duckdb::FileWriteMode::CONCURRENT_SEQUENTIAL;
+  }
+  bool IsLocalFile() final { return false; }
+  void Write(duckdb::data_ptr_t, duckdb::idx_t, duckdb::idx_t) final {}
+  void Write(duckdb::data_ptr_t, duckdb::idx_t) final {}
+};
+
+class UnreadableHalf final : public duckdb::AsyncWritePayload {
+ public:
+  static constexpr duckdb::idx_t kSize =
+    duckdb::AsyncWriteConfig::REMOTE_COALESCE_THRESHOLD / 2;
+
+  duckdb::data_ptr_t Ptr() final {
+    throw duckdb::IOException("unreadable payload");
+  }
+  duckdb::idx_t Size() const final { return kSize; }
+};
+
+}  // namespace
+
+TEST(AsyncWriteQueueTest, ARequestThatCannotBeMergedFailsTheStream) {
+  RemoteTarget target;
+  duckdb::ManagedAsyncWriteStreamQueue queue{tests::EngineContext(), target};
+  queue.RegisterWrite(std::make_unique<UnreadableHalf>(), 0);
+  EXPECT_THROW(queue.RegisterWrite(std::make_unique<UnreadableHalf>(),
+                                   UnreadableHalf::kSize),
+               duckdb::IOException);
+}

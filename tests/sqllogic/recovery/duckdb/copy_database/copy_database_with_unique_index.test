@@ -9,13 +9,13 @@ statement ok
 CREATE DATABASE old;
 
 statement ok
-CREATE TABLE old.items (id INT, uniq INT UNIQUE);
+CREATE TABLE old.public.items (id INT, uniq INT UNIQUE);
 
 statement ok
-INSERT INTO old.items VALUES (1, 1), (2, 2), (3, 3);
+INSERT INTO old.public.items VALUES (1, 1), (2, 2), (3, 3);
 
 statement ok
-CREATE UNIQUE INDEX idx_id ON old.items(id);
+CREATE UNIQUE INDEX idx_id ON old.public.items(id);
 
 statement ok
 CREATE DATABASE new1;
@@ -27,20 +27,20 @@ statement ok
 COPY FROM DATABASE old TO new1 (DATA);
 
 query
-SELECT id, uniq FROM new1.items ORDER BY ALL;
+SELECT id, uniq FROM new1.public.items ORDER BY ALL;
 ----
 1	1
 2	2
 3	3
 
 statement error
-INSERT INTO new1.items VALUES (1, 4);
+INSERT INTO new1.public.items VALUES (1, 4);
 ----
 <REGEX>:.*violates unique constraint.*
 
 
 statement error
-INSERT INTO new1.items VALUES (4, 1);
+INSERT INTO new1.public.items VALUES (4, 1);
 ----
 <REGEX>:.*violates unique constraint.*
 
@@ -55,12 +55,12 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 statement error
-INSERT INTO new1.items VALUES (1, 4);
+INSERT INTO new1.public.items VALUES (1, 4);
 ----
 <REGEX>:.*violates unique constraint.*
 
 
 statement error
-INSERT INTO new1.items VALUES (4, 1);
+INSERT INTO new1.public.items VALUES (4, 1);
 ----
 <REGEX>:.*violates unique constraint.*

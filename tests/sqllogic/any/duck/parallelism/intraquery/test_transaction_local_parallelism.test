@@ -7,7 +7,7 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 statement ok
-PRAGMA threads=8
+SET threads=8
 
 foreach parallelism_pragma disable_verify_parallelism verify_parallelism
 

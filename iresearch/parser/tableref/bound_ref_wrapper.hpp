@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/parser/tableref/bound_ref_wrapper.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -15,22 +18,23 @@ namespace duckdb {
 
 //! Represents an already bound table ref - used during binding only
 class BoundRefWrapper : public TableRef {
-public:
-	static constexpr const TableReferenceType TYPE = TableReferenceType::BOUND_TABLE_REF;
+ public:
+  static constexpr const TableReferenceType TYPE =
+    TableReferenceType::BOUND_TABLE_REF;
 
-public:
-	BoundRefWrapper(BoundStatement bound_ref_p, std::shared_ptr<Binder> binder_p);
+ public:
+  BoundRefWrapper(BoundStatement bound_ref_p, std::shared_ptr<Binder> binder_p);
 
-	//! The bound reference object
-	BoundStatement bound_ref;
-	//! The binder that was used to bind this table ref
-	std::shared_ptr<Binder> binder;
+  //! The bound reference object
+  BoundStatement bound_ref;
+  //! The binder that was used to bind this table ref
+  std::shared_ptr<Binder> binder;
 
-public:
-	std::string ToString() const override;
-	bool Equals(const TableRef &other_p) const override;
-	std::unique_ptr<TableRef> Copy() override;
-	void Serialize(Serializer &serializer) const override;
+ public:
+  std::string ToString() const override;
+  bool Equals(const TableRef& other_p) const override;
+  std::unique_ptr<TableRef> Copy() override;
+  void Serialize(Serializer& serializer) const override;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

@@ -13,44 +13,36 @@ statement ok
 CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
 
 statement ok
-DETACH pg_admin_${__DATABASE__};
-
-statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
 
 # a connection is opened on ATTACH and kept in the pool
 query
-SELECT catalog_name, total_connections FROM postgres_configure_pool(catalog_name='s')
+FROM postgres_query('pg_admin_${__DATABASE__}', 'SELECT count(*) AS connections FROM pg_stat_activity WHERE datname = ''${__DATABASE__}''')
 ----
-catalog_name	total_connections
-s	1
+connections
+1
 
 # kill Postgres backend of our connection, ROLLBACK is attempted and fails
-# The wire error includes the failing remote query and the libpq disconnect message.
 statement error
 CALL postgres_execute('s', 'SELECT pg_terminate_backend(pg_backend_pid())')
 ----
-db error: ERROR: Failed to execute query "SELECT "pg_terminate_backend" FROM (SELECT pg_terminate_backend(pg_backend_pid())) AS __unnamed_subquery ;": FATAL:  terminating connection due to administrator command
-server closed the connection unexpectedly
-	This probably means the server terminated abnormally
-	before or while processing the request.
+db error: ERROR: server "s" closed the connection
+DETAIL: <slt:ignore>terminating connection due to administrator command<slt:ignore>
 
 
-# connection must have been discarded, as it cannot pass the health check on returning it to the pool
-query
-SELECT catalog_name, total_connections FROM postgres_configure_pool(catalog_name='s')
+# the connection must have been discarded
+query ok retry 40 backoff 250ms
+FROM postgres_query('pg_admin_${__DATABASE__}', 'SELECT count(*) AS connections FROM pg_stat_activity WHERE datname = ''${__DATABASE__}''')
 ----
-catalog_name	total_connections
-s	0
+connections
+0
 
-statement ok
-DETACH s
-
-statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
-
-statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s1 (TYPE POSTGRES)
+# the next statement gets a new one
+query
+FROM postgres_query('s', 'SELECT 42 AS i')
+----
+i
+42
 
 statement ok
 SET VARIABLE target_pid = (SELECT pid FROM postgres_query('s', 'SELECT pg_backend_pid() AS pid'))
@@ -67,31 +59,16 @@ FROM postgres_query('s', 'SELECT 42 AS i')
 i
 42
 
-statement ok
-SET pg_use_text_protocol=TRUE
-
 # Wait for backend exit so COMMIT cannot race the termination signal.
-statement ok
-CALL postgres_query('s1', 'SELECT pg_terminate_backend($1, 10000)', params=row(getvariable('target_pid')))
-
-statement ok
-RESET pg_use_text_protocol
-
 query
-SELECT catalog_name, total_connections FROM postgres_configure_pool(catalog_name='s')
+FROM postgres_query('pg_admin_${__DATABASE__}', 'SELECT pg_terminate_backend($1, 10000) AS terminated', params=row(getvariable('target_pid')))
 ----
-catalog_name	total_connections
-s	1
+terminated
+t
 
 # A read-only transaction has no changes to lose. COMMIT can succeed but must discard the dead connection.
 statement ok
 COMMIT
-
-query
-SELECT catalog_name, total_connections FROM postgres_configure_pool(catalog_name='s')
-----
-catalog_name	total_connections
-s	0
 
 # With a pending write, COMMIT must report the disconnect and the row must disappear.
 statement ok
@@ -112,38 +89,18 @@ FROM postgres_query('s', 'SELECT 42 AS i')
 i
 42
 
-statement ok
-SET pg_use_text_protocol=TRUE
-
 query
-FROM postgres_query('s1', 'SELECT pg_terminate_backend($1, 10000) AS terminated', params=row(getvariable('target_pid')))
+FROM postgres_query('pg_admin_${__DATABASE__}', 'SELECT pg_terminate_backend($1, 10000) AS terminated', params=row(getvariable('target_pid')))
 ----
 terminated
 t
 
-statement ok
-RESET pg_use_text_protocol
-
-query
-SELECT catalog_name, total_connections FROM postgres_configure_pool(catalog_name='s')
-----
-catalog_name	total_connections
-s	1
-
 statement error
 COMMIT
 ----
-db error: ERROR: Failed to execute query "COMMIT": FATAL:  terminating connection due to administrator command
-server closed the connection unexpectedly
-	This probably means the server terminated abnormally
-	before or while processing the request.
+db error: ERROR: server "s" did not confirm the commit
+HINT: The changes may be there or not. Check the data before you make them again.
 
-
-query
-SELECT catalog_name, total_connections FROM postgres_configure_pool(catalog_name='s')
-----
-catalog_name	total_connections
-s	0
 
 query
 SELECT COUNT(*) FROM pending_changes
@@ -152,10 +109,10 @@ count
 0
 
 statement ok
-DETACH s1
-
-statement ok
 USE ${__DATABASE__}
 
 statement ok
 DETACH s
+
+statement ok
+DETACH pg_admin_${__DATABASE__};

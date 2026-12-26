@@ -140,7 +140,7 @@ connection c_phr user=phr_clickclack password=phr_clickclack_pw
 statement error
 SELECT * FROM phr_iceberg;
 ----
-db error: ERROR: Table with name phr_iceberg does not exist!<slt:ignore>
+db error: ERROR: relation "phr_iceberg" does not exist<slt:ignore>
 
 
 # ============================================================================

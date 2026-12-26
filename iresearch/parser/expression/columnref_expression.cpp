@@ -1,81 +1,103 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/parser/expression/columnref_expression.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_join.h>
 
-#include "iresearch/common/types/hash.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/planner/binding_alias.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
+#include "iresearch/common/sql_identifier.hpp"
+#include "iresearch/parser/keyword_reference.hpp"
+#include "iresearch/utils/assert.hpp"
 
 namespace duckdb {
 
-ColumnRefExpression::ColumnRefExpression() : ParsedExpression(ExpressionType::COLUMN_REF, ExpressionClass::COLUMN_REF) {
-}
+ColumnRefExpression::ColumnRefExpression()
+  : ParsedExpression{ExpressionType::COLUMN_REF, ExpressionClass::COLUMN_REF} {}
 
-ColumnRefExpression::ColumnRefExpression(Identifier column_name, Identifier table_name)
-    : ColumnRefExpression(table_name.empty() ? std::vector<Identifier> {std::move(column_name)}
-                                             : std::vector<Identifier> {std::move(table_name), std::move(column_name)}) {
-}
-
-ColumnRefExpression::ColumnRefExpression(Identifier column_name, const BindingAlias &alias)
-    : ParsedExpression(ExpressionType::COLUMN_REF, ExpressionClass::COLUMN_REF) {
-	if (alias.IsSet()) {
-		if (!alias.GetCatalog().empty()) {
-			column_names.emplace_back(alias.GetCatalog());
-		}
-		if (!alias.GetSchema().empty()) {
-			column_names.emplace_back(alias.GetSchema());
-		}
-		column_names.emplace_back(alias.GetAlias());
-	}
-	column_names.emplace_back(std::move(column_name));
+ColumnRefExpression::ColumnRefExpression(Identifier column_name,
+                                         const QualifiedName& table)
+  : ColumnRefExpression{table.Parts()} {
+  column_names.push_back(std::move(column_name));
 }
 
 ColumnRefExpression::ColumnRefExpression(Identifier column_name)
-    : ColumnRefExpression(std::vector<Identifier> {std::move(column_name)}) {
+  : ColumnRefExpression{} {
+  SDB_ASSERT(!column_name.empty());
+  column_names.push_back(std::move(column_name));
 }
 
-ColumnRefExpression::ColumnRefExpression(std::vector<Identifier> column_names_p)
-    : ParsedExpression(ExpressionType::COLUMN_REF, ExpressionClass::COLUMN_REF) {
-	column_names.reserve(column_names_p.size());
-	for (auto &col_name : column_names_p) {
-		column_names.emplace_back(std::move(col_name));
-	}
-#ifdef DEBUG
-	for (auto &col_name : column_names) {
-		D_ASSERT(!col_name.empty());
-	}
-#endif
+ColumnRefExpression::ColumnRefExpression(std::vector<Identifier> names)
+  : ParsedExpression{ExpressionType::COLUMN_REF, ExpressionClass::COLUMN_REF},
+    column_names{std::move(names)} {
+  SDB_ASSERT(absl::c_none_of(column_names,
+                             [](const auto& name) { return name.empty(); }));
 }
 
-std::unique_ptr<ColumnRefExpression> ColumnRefExpression::MacroArgument(Identifier column_name) {
-	auto result = std::make_unique<ColumnRefExpression>(std::move(column_name));
-	result->macro_argument = true;
-	return result;
+std::unique_ptr<ColumnRefExpression> ColumnRefExpression::Resolved(
+  Identifier column_name, const QualifiedName& table) {
+  auto result =
+    std::make_unique<ColumnRefExpression>(std::move(column_name), table);
+  result->resolved = true;
+  return result;
 }
 
-std::unique_ptr<ColumnRefExpression> ColumnRefExpression::MacroArgument(Identifier column_name, Identifier table_name) {
-	auto result = std::make_unique<ColumnRefExpression>(std::move(column_name), std::move(table_name));
-	result->macro_argument = true;
-	return result;
+std::unique_ptr<ColumnRefExpression> ColumnRefExpression::MacroArgument(
+  Identifier column_name) {
+  auto result = std::make_unique<ColumnRefExpression>(std::move(column_name));
+  result->macro_argument = true;
+  return result;
+}
+
+std::unique_ptr<ColumnRefExpression> ColumnRefExpression::MacroArgument(
+  Identifier column_name, Identifier table_name) {
+  auto result = std::make_unique<ColumnRefExpression>(
+    std::move(column_name), QualifiedName{std::move(table_name)});
+  result->macro_argument = true;
+  return result;
+}
+
+void ColumnRefExpression::DropParts(size_t count) {
+  SDB_ASSERT(count < column_names.size());
+  column_names.erase(column_names.begin(),
+                     column_names.begin() + static_cast<ptrdiff_t>(count));
 }
 
 bool ColumnRefExpression::IsQualified() const {
-	return column_names.size() > 1;
+  return column_names.size() > 1;
 }
 
-const Identifier &ColumnRefExpression::GetColumnName() const {
-	D_ASSERT(!column_names.empty());
-	// the column name is always the last component
-	return column_names.back();
+const Identifier& ColumnRefExpression::GetColumnName() const {
+  SDB_ASSERT(!column_names.empty());
+  return column_names.back();
 }
 
 Identifier ColumnRefExpression::GetName() const {
-	return !alias.empty() ? alias : column_names.back();
+  return !alias.empty() ? alias : column_names.back();
 }
 
 std::string ColumnRefExpression::ToString() const {
-	return absl::StrJoin(column_names, ".", SQLIdentifierFormatter());
+  if (IsKeyword(*this)) {
+    return column_names.back().GetIdentifierName();
+  }
+  return absl::StrJoin(column_names, ".", SQLIdentifierFormatter{});
 }
 
-} // namespace duckdb
+}  // namespace duckdb

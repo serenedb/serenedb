@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/es/handlers.h"
+#include "network/http/es/handlers.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
@@ -56,25 +56,25 @@
 #include <yaclib/coro/task.hpp>
 #include <yaclib/lazy/make.hpp>
 
-#include "connector/functions/es.h"
-#include "connector/functions/es_bulk.h"
-#include "connector/functions/es_common.h"
-#include "connector/functions/es_mapping.h"
-#include "connector/functions/es_write.h"
-#include "network/http/common.h"
-#include "network/http/es/aliases.h"
-#include "network/http/es/common.h"
-#include "network/http/es/dsl.h"
-#include "network/http/es/indices.h"
-#include "network/http/es/parameters.h"
-#include "network/http/es/settings.h"
-#include "network/http/es/source_filter.h"
-#include "network/http/handler.h"
-#include "network/http/prepared_source.h"
-#include "network/http/result_texts.h"
-#include "pg/connection_context.h"
-#include "server/utils/simdjson_sink.h"
-#include "utils/json_builder.h"
+#include "connector/functions/es.hpp"
+#include "connector/functions/es_bulk.hpp"
+#include "connector/functions/es_common.hpp"
+#include "connector/functions/es_mapping.hpp"
+#include "connector/functions/es_write.hpp"
+#include "network/http/common.hpp"
+#include "network/http/es/aliases.hpp"
+#include "network/http/es/common.hpp"
+#include "network/http/es/dsl.hpp"
+#include "network/http/es/indices.hpp"
+#include "network/http/es/parameters.hpp"
+#include "network/http/es/settings.hpp"
+#include "network/http/es/source_filter.hpp"
+#include "network/http/handler.hpp"
+#include "network/http/prepared_source.hpp"
+#include "network/http/result_texts.hpp"
+#include "pg/connection_context.hpp"
+#include "server/utils/simdjson_sink.hpp"
+#include "utils/json_builder.hpp"
 
 namespace sdb::network::http::es {
 namespace {
@@ -213,15 +213,15 @@ class HttpWriter final : public connector::EsWriter {
     std::string index;
     auto& context = *_ctx.Connection().context;
     context.RunFunctionInTransaction([&] {
-      duckdb::CatalogEntryRetriever retriever{context, duckdb::Role(context)};
-      index = connector::ResolveEsWriteIndex(retriever, name, require_alias);
+      index = connector::ResolveEsWriteIndex(catalog::SessionLookup(context),
+                                             name, require_alias);
     });
     return index;
   }
 
   void ChangeMapping(
     std::string_view index,
-    absl::FunctionRef<void(const duckdb::RoleAccess&)> change) final {
+    absl::FunctionRef<void(const catalog::RunScope*)> change) final {
     connector::ChangeEsMapping(*_ctx.Connection().context,
                                std::array{std::string{index}}, change);
   }
@@ -1411,11 +1411,10 @@ yaclib::Task<bool> FetchTargets(RequestContext& ctx, const IndicesRead& read,
   try {
     auto& context = *ctx.Connection().context;
     context.RunFunctionInTransaction([&] {
-      duckdb::CatalogEntryRetriever retriever{context, duckdb::Role(context)};
-      for (auto& [table, filters] :
-           connector::ResolveEsIndices(retriever, read.index, read.options)) {
-        indices.emplace_back(table.name.GetIdentifierName(),
-                             connector::EsMappings(context, table, true),
+      for (auto& [table, filters] : connector::ResolveEsIndices(
+             catalog::SessionLookup(context), read.index, read.options)) {
+        indices.emplace_back(table.object->header.name,
+                             connector::EsMappings(table, true),
                              std::move(filters));
       }
     });

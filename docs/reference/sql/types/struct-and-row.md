@@ -17,11 +17,11 @@ The [data types overview](./index.md#nested--composite-types) compares both with
 
 ## Structs {#structs}
 
-A `STRUCT` value is a set of named fields in a fixed order. This page calls the field names keys. The keys and their types belong to the type of the column, so every row of a `STRUCT` column has the same keys, in the same order, with the same types. Upper and lower case don't matter in keys.
+A `STRUCT` value is a set of named fields in a fixed order. This page calls the field names keys. The keys and their types belong to the type of the column, so every row of a `STRUCT` column has the same keys, in the same order, with the same types. Keys follow the [rules for names](../identifiers-and-keywords.md#case-sensitivity-of-keys-in-nested-data-structures): without quotes they fold to lowercase.
 
 A struct groups several columns into one. A field can be of any type, including another `STRUCT` or a `LIST`.
 
-`STRUCT`s are like PostgreSQL's row types, and a PostgreSQL row type is a `STRUCT` in SereneDB: after `CREATE TYPE planet AS (name TEXT, moons INTEGER)`, the type of `ROW('mars', 2)::planet` is `STRUCT("name" VARCHAR, moons INTEGER)`. The difference is that every row of a `STRUCT` column has the same keys. That makes queries on struct columns fast, and it keeps each key's values of one type.
+`STRUCT`s are like PostgreSQL's row types, and a PostgreSQL row type is a `STRUCT` in SereneDB: after `CREATE TYPE planet AS (name TEXT, moons INTEGER)`, the type of `ROW('mars', 2)::planet` is `STRUCT(name VARCHAR, moons INTEGER)`. The difference is that every row of a `STRUCT` column has the same keys. That makes queries on struct columns fast, and it keeps each key's values of one type.
 
 `ROW(a INTEGER, b VARCHAR)` as a type is another way to write `STRUCT(a INTEGER, b VARCHAR)`. The function `row(...)` returns a [`TUPLE`](#tuples), a struct without field names, which can fill a struct column. [Struct functions](../functions/struct.md) lists the functions for structs.
 
@@ -45,6 +45,8 @@ Braces take the keys as strings:
 The name of a subquery stands for its whole row:
 
 <SqlLogicTest id="reference/sql/types/struct-and-row/example_003" />
+
+The whole row of a table is a record. `orders::orders` casts it to the row type of the table, for a function or an `unnest` that needs this type.
 
 A struct can hold values of one type:
 
@@ -167,7 +169,7 @@ With two or more values, the word `row` can be left out. This query returns the 
 
 ### Updating the Schema
 
-[`ALTER TABLE`](../statements/alter-table.md) adds, drops and renames the fields of a struct column. Each change rewrites the stored values of the column, and an added field is `NULL` in every row. A dotted path such as `s.sub.field` names a field of a nested struct.
+[`ALTER TABLE`](../statements/alter-table.md) adds, drops and renames the fields of a struct column. Each change rewrites the stored values of the column, and an added field is `NULL` in every row. A dotted path such as `s.sub.field` names a field of a nested struct. Another field is another type of the column, so this fails while a [view uses the column](../statements/create-view.md#change-the-tables-behind-a-view).
 
 The examples use this table:
 

@@ -38,7 +38,8 @@ pytestmark = pytest.mark.skipif(
 
 def _run(args: list[str], *, env_extra: dict[str, str] | None = None,
          input_text: str | None = None,
-         timeout: float = CLI_TIMEOUT) -> subprocess.CompletedProcess:
+         timeout: float = CLI_TIMEOUT,
+         cwd: Path | None = None) -> subprocess.CompletedProcess:
     env = {**os.environ, "NO_COLOR": "1", "TERM": "dumb"}
     if env_extra:
         env.update(env_extra)
@@ -49,6 +50,7 @@ def _run(args: list[str], *, env_extra: dict[str, str] | None = None,
         text=True,
         timeout=timeout,
         env=env,
+        cwd=cwd,
     )
 
 
@@ -117,7 +119,7 @@ def test_psql_env_vars() -> None:
 
 def test_psql_user_default_falls_back_to_os_user() -> None:
     # psql defaults USERNAME to the OS user (via getpwuid / $USER); mirror
-    # that. sdb_databases().path exposes the libpq DSN we synthesised
+    # that. sdb_databases().options exposes the options we connect with,
     # so we can read the user value back directly. Login as an unknown role
     # is rejected, so the sentinel role must exist for the connection to
     # come up.
@@ -146,12 +148,12 @@ def test_psql_user_default_falls_back_to_os_user() -> None:
         })
         r = subprocess.run(
             [SERENEDB_BIN, "psql", "-c",
-             "SELECT path FROM sdb_databases() WHERE database_name='postgres';"],
+             "SELECT options['user'] AS login FROM sdb_databases();"],
             capture_output=True, text=True, timeout=CLI_TIMEOUT, env=env,
         )
         assert r.returncode == 0, r.stderr
-        assert "user=zzz_sentinel_user" in r.stdout, \
-            f"OS-user fallback didn't reach the DSN:\nstdout={r.stdout!r}"
+        assert "zzz_sentinel_user" in _cells(r.stdout), \
+            f"OS-user fallback didn't reach the options:\nstdout={r.stdout!r}"
     finally:
         _admin("DROP ROLE zzz_sentinel_user;")
         fcntl.flock(lock, fcntl.LOCK_UN)
@@ -341,6 +343,14 @@ def test_psql_output_to_file(tmp_path: Path) -> None:
     assert "42" in body, f"output file empty/missing: {body!r}"
 
 
+@pytest.mark.parametrize("name", ["psql out.txt", "it's.txt", "-dash.txt"])
+def test_psql_output_to_a_file_with_an_unusual_name(tmp_path: Path, name: str) -> None:
+    r = _run(_conn_args() + ["-A", "-t", "-o", name, "-c", "SELECT 42;"],
+             cwd=tmp_path)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (tmp_path / name).read_text() == "42\n"
+
+
 def test_psql_output_to_file_long_form(tmp_path: Path) -> None:
     out = tmp_path / "psql_out2.txt"
     r = _run(_conn_args() + [f"--output={out}", "-c",
@@ -527,10 +537,10 @@ def test_psql_combo_o_with_f(tmp_path: Path) -> None:
 # ---- defaults & env-var precedence ----------------------------------------
 
 def test_psql_default_host_localhost() -> None:
-    # With no -h and no $PGHOST, the synthesised DSN must include
-    # host=localhost. Force a connection failure (bogus port) so the
-    # DSN echoes back via DuckDB's IO Error -- this avoids depending on
-    # whether a server happens to listen on localhost in the test env.
+    # With no -h and no $PGHOST, we connect to localhost. Force a connection
+    # failure (bogus port) so the error names the host -- this avoids
+    # depending on whether a server happens to listen on localhost in the
+    # test env.
     env = {**os.environ, "NO_COLOR": "1", "TERM": "dumb"}
     env.pop("PGHOST", None)
     env["PGPORT"] = "1"
@@ -538,20 +548,20 @@ def test_psql_default_host_localhost() -> None:
         [SERENEDB_BIN, "psql", "-c", "SELECT 1;"],
         capture_output=True, text=True, timeout=CLI_TIMEOUT, env=env,
     )
-    assert "host=localhost" in (r.stdout + r.stderr), \
+    assert 'connection to server at "localhost"' in (r.stdout + r.stderr), \
         f"default host wasn't localhost: stdout={r.stdout!r} stderr={r.stderr!r}"
 
 
 def test_psql_default_port_5432(tmp_path) -> None:
-    # Default port is 5432 -- assert it lands in the DSN even when no
-    # server listens there (we never actually connect).
+    # Default port is 5432 -- assert it is part of the socket's name even
+    # when no server listens there (we never actually connect).
     env = {**os.environ, "NO_COLOR": "1", "TERM": "dumb", "PGHOST": str(tmp_path)}
     env.pop("PGPORT", None)
     r = subprocess.run(
         [SERENEDB_BIN, "psql", "-h", str(tmp_path), "-c", "SELECT 1;"],
         capture_output=True, text=True, timeout=CLI_TIMEOUT, env=env,
     )
-    assert "port=5432" in (r.stdout + r.stderr), \
+    assert f'"{tmp_path}/.s.PGSQL.5432"' in (r.stdout + r.stderr), \
         f"default port wasn't 5432: stdout={r.stdout!r} stderr={r.stderr!r}"
 
 
@@ -574,11 +584,10 @@ def test_psql_pguser_overrides_user_env() -> None:
         "PGUSER": k["user"],
         "USER": "this_should_be_ignored",
     }
-    r = _run(["-c", "SELECT path FROM sdb_databases() "
-                    "WHERE database_name <> 'memory' AND path IS NOT NULL;"],
+    r = _run(["-c", "SELECT options['user'] AS login FROM sdb_databases();"],
              env_extra=env_extra)
     assert r.returncode == 0, r.stderr
-    assert f"user={k['user']}" in r.stdout
+    assert k["user"] in _cells(r.stdout)
     assert "this_should_be_ignored" not in r.stdout
 
 

@@ -36,56 +36,6 @@ variable "vpc_cidr" {
   default = "10.40.0.0/16"
 }
 
-variable "runner_instance_types" {
-  description = "16 vCPU, like the test VMs the shard timings come from, 128 GiB, since a tsan shard runs out of 64, and rarely reclaimed as spot, since a reclaimed VM fails its job."
-  type        = list(string)
-  default     = ["r8a.4xlarge"]
-}
-
-variable "runners_maximum_count" {
-  type    = number
-  default = 20
-}
-
-variable "runner_labels" {
-  type    = list(string)
-  default = ["linux-amd64", "test-s3"]
-}
-
-variable "runner_group_name" {
-  type    = string
-  default = "org-default"
-}
-
-variable "runner_disk_gb" {
-  type    = number
-  default = 150
-}
-
-variable "runner_idle_minutes" {
-  description = "A runner is terminated once it has run and stayed idle this long: GitHub's busy flag lags a job's assignment, so one idle reading is no proof."
-  type        = number
-  default     = 3
-}
-
-variable "bench_runners_maximum_count" {
-  description = "Benchmark VMs of one machine type of scripts/ci/bench_machines.json that may run at once."
-  type        = number
-  default     = 2
-}
-
-variable "bench_runner_boot_minutes" {
-  description = "How long a benchmark VM may take to register before it counts as an orphan: a metal one takes minutes to boot."
-  type        = number
-  default     = 15
-}
-
-variable "lambda_dir" {
-  description = "Directory of the module's Lambda packages, which fetch-lambdas.sh downloads."
-  type        = string
-  default     = "lambdas"
-}
-
 variable "monthly_budget_usd" {
   description = "Usage before credits."
   type        = number

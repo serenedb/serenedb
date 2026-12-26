@@ -11,7 +11,7 @@ statement ok
 CREATE DATABASE test;
 
 statement ok
-CREATE TABLE test.tbl(i INTEGER PRIMARY KEY);
+CREATE TABLE test.public.tbl(i INTEGER PRIMARY KEY);
 
 # serened's information_schema describes the current database, as its docs say: test becomes the current one
 statement ok

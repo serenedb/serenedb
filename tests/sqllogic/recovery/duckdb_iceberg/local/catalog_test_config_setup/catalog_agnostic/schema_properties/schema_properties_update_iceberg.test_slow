@@ -18,7 +18,7 @@ CREATE SCHEMA IF NOT EXISTS my_datalake.myschema123_${__DATABASE__};
 query
 CALL remove_iceberg_schema_properties('my_datalake.myschema123_${__DATABASE__}', ['namespace_id']);
 ----
-Success
+success
 1
 
 query
@@ -35,7 +35,7 @@ CALL set_iceberg_schema_properties('my_datalake.myschema123_${__DATABASE__}',
     }
 );
 ----
-Success
+success
 4
 
 query
@@ -49,7 +49,7 @@ myprop3	3
 query
 CALL remove_iceberg_schema_properties('my_datalake.myschema123_${__DATABASE__}', ['myprop2']);
 ----
-Success
+success
 3
 
 query
@@ -62,14 +62,14 @@ myprop3	3
 query
 CALL remove_iceberg_schema_properties('my_datalake.myschema123_${__DATABASE__}', ['non_exisiting_prop']);
 ----
-Success
+success
 3
 
 # A single removal request must apply every key, leaving only the catalog location.
 query
 CALL remove_iceberg_schema_properties('my_datalake.myschema123_${__DATABASE__}', ['myprop1', 'myprop3']);
 ----
-Success
+success
 1
 
 statement ok

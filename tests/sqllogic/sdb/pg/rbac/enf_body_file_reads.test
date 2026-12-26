@@ -29,6 +29,22 @@ CREATE VIEW ebfr_lines AS SELECT line FROM read_csv('${__TEST_DIR__}/ebfr_secret
 
 
 statement ok
+COPY (SELECT i AS id FROM range(3) t(i)) TO '${__TEST_DIR__}/ebfr_ice' (FORMAT iceberg);
+
+
+system ok
+cp "$__TEST_DIR__"/ebfr_ice/metadata/*.metadata.json "$__TEST_DIR__/ebfr_ice/metadata/v1.metadata.json"
+
+
+statement ok
+CREATE VIEW ebfr_iceberg AS SELECT id FROM iceberg_scan('${__TEST_DIR__}/ebfr_ice');
+
+
+statement ok
+CREATE VIEW ebfr_iceberg_file AS SELECT id FROM iceberg_scan('${__TEST_DIR__}/ebfr_ice/metadata/v1.metadata.json');
+
+
+statement ok
 CREATE MACRO ebfr_key() AS current_setting('http_proxy_password');
 
 
@@ -37,7 +53,7 @@ CREATE FUNCTION ebfr_definer() RETURNS BIGINT LANGUAGE sql SECURITY DEFINER AS '
 
 
 statement ok
-GRANT SELECT ON ebfr_glob, ebfr_lines TO ebfr_reader;
+GRANT SELECT ON ebfr_glob, ebfr_lines, ebfr_iceberg, ebfr_iceberg_file TO ebfr_reader;
 
 
 statement ok
@@ -133,6 +149,36 @@ id
 2
 
 
+# The files of a table of Iceberg are opened after the body is bound.
+query
+SELECT id FROM ebfr_iceberg WHERE id > 0 ORDER BY id;
+----
+id
+1
+2
+
+
+query
+SELECT count(*) FROM ebfr_iceberg_file;
+----
+count
+3
+
+
+query
+PIVOT ebfr_iceberg ON id USING count(*);
+----
+0	1	2
+1	1	1
+
+
+statement error
+SELECT v.id, s.size FROM ebfr_iceberg AS v, read_text('${__TEST_DIR__}/ebfr_ice/metadata/v1.metadata.json') AS s;
+----
+db error: ERROR: permission denied to access "<slt:ignore>/v1.metadata.json"
+DETAIL: Only roles with privileges of the "pg_read_server_files" role may read server files and URLs.
+
+
 statement error
 SELECT g.id, t.content FROM ebfr_glob AS g, read_text([{'filename': '${__TEST_DIR__}/ebfr_d_1.csv'}]) AS t;
 ----
@@ -178,7 +224,7 @@ RESET ROLE;
 
 
 statement ok
-DROP VIEW ebfr_glob;
+DROP VIEW ebfr_glob, ebfr_iceberg, ebfr_iceberg_file;
 
 
 statement ok

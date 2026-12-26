@@ -29,14 +29,14 @@ CREATE DATABASE dfwd;
 
 
 statement ok
-CREATE TABLE dfwb.b4to5 AS
+CREATE TABLE dfwb.public.b4to5 AS
   SELECT ord, CASE WHEN ord < 515000 THEN 'b' || lpad((ord % 15)::VARCHAR, 2, '0')
                    ELSE 'b' || lpad((ord % 16)::VARCHAR, 2, '0') END AS s
   FROM range(520000) t(ord) ORDER BY ord;
 
 
 statement ok
-CREATE TABLE dfwb.b7to8_null AS
+CREATE TABLE dfwb.public.b7to8_null AS
   SELECT ord, CASE WHEN ord % 10 = 3 THEN NULL
                    WHEN ord < 292000 THEN 'w' || lpad((ord % 127)::VARCHAR, 3, '0')
                    ELSE 'w' || lpad((ord % 128)::VARCHAR, 3, '0') END AS s
@@ -44,14 +44,14 @@ CREATE TABLE dfwb.b7to8_null AS
 
 
 statement ok
-CREATE TABLE dfwb.benign AS
+CREATE TABLE dfwb.public.benign AS
   SELECT ord, CASE WHEN ord < 150000 THEN 'n' || lpad((ord % 63)::VARCHAR, 2, '0')
                    ELSE 'n' || lpad((ord % 64)::VARCHAR, 2, '0') END AS s
   FROM range(200000) t(ord) ORDER BY ord;
 
 
 statement ok
-CREATE TABLE dfwd.ctrl_dflt AS
+CREATE TABLE dfwd.public.ctrl_dflt AS
   SELECT ord, CASE WHEN ord < 292000 THEN 'w' || lpad((ord % 127)::VARCHAR, 3, '0')
                    ELSE 'w' || lpad((ord % 128)::VARCHAR, 3, '0') END AS s
   FROM range(300000) t(ord) ORDER BY ord;
@@ -68,16 +68,16 @@ CHECKPOINT dfwd;
 query
 SELECT 'b4to5' AS shape, count(*) AS n, count(DISTINCT s) AS dn,
        bool_and(s = CASE WHEN ord < 515000 THEN 'b' || lpad((ord % 15)::VARCHAR, 2, '0') ELSE 'b' || lpad((ord % 16)::VARCHAR, 2, '0') END) AS rows_match
-  FROM dfwb.b4to5
+  FROM dfwb.public.b4to5
 UNION ALL SELECT 'b7to8_null', count(*), count(DISTINCT s),
        bool_and(s IS NOT DISTINCT FROM CASE WHEN ord % 10 = 3 THEN NULL WHEN ord < 292000 THEN 'w' || lpad((ord % 127)::VARCHAR, 3, '0') ELSE 'w' || lpad((ord % 128)::VARCHAR, 3, '0') END)
-  FROM dfwb.b7to8_null
+  FROM dfwb.public.b7to8_null
 UNION ALL SELECT 'benign', count(*), count(DISTINCT s),
        bool_and(s = CASE WHEN ord < 150000 THEN 'n' || lpad((ord % 63)::VARCHAR, 2, '0') ELSE 'n' || lpad((ord % 64)::VARCHAR, 2, '0') END)
-  FROM dfwb.benign
+  FROM dfwb.public.benign
 UNION ALL SELECT 'ctrl_dflt', count(*), count(DISTINCT s),
        bool_and(s = CASE WHEN ord < 292000 THEN 'w' || lpad((ord % 127)::VARCHAR, 3, '0') ELSE 'w' || lpad((ord % 128)::VARCHAR, 3, '0') END)
-  FROM dfwd.ctrl_dflt
+  FROM dfwd.public.ctrl_dflt
 ORDER BY shape;
 ----
 shape	n	dn	rows_match
@@ -89,7 +89,7 @@ ctrl_dflt	300000	128	t
 
 # NULL count survives the bump-and-cut intact
 query
-SELECT count(*) AS nulls FROM dfwb.b7to8_null WHERE s IS NULL;
+SELECT count(*) AS nulls FROM dfwb.public.b7to8_null WHERE s IS NULL;
 ----
 nulls
 31000
@@ -98,7 +98,7 @@ nulls
 # the benign bump must NOT have forced a cut: the wider layout still fit, so the whole 200k rows
 # land in ONE segment (a cut here means the guard fires on the bump itself instead of the trigger)
 query
-SELECT count(*) AS segs FROM pragma_storage_info('dfwb.benign', include_segment_info=true)
+SELECT count(*) AS segs FROM pragma_storage_info('dfwb.public.benign', include_segment_info=true)
  WHERE column_name='s' AND segment_type='VARCHAR';
 ----
 segs

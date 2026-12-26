@@ -101,67 +101,107 @@ x
 1
 2
 
-# DOCS_TEST: example_005
-
-statement ok
-SET preserve_identifier_case = 'lowercase';
+# DOCS_TEST: names_other_case
 
 # DOCS_TEST_BODY
 
 statement ok
-CREATE TABLE MyTaBLe (x INTEGER);
-
-query error
-SELECT * FROM "MyTaBLe";
-----
-db error: ERROR: Table with name MyTaBLe does not exist!
-Did you mean "mytable"?
-
-
-# DOCS_TEST: example_006
-
-# DOCS_TEST_BODY
+CREATE TABLE "Visits" ("UserId" INTEGER, "Page" TEXT);
 
 statement ok
-CREATE TABLE "PreservedCase" (x INTEGER);
-
-query error
-SELECT * FROM PreservedCase;
-----
-db error: ERROR: Table with name preservedcase does not exist!
-Did you mean "PreservedCase"?
-
-
-# DOCS_TEST: example_008
-
-statement ok
-USE $__DATABASE__;
-
-statement ok
-DROP TABLE IF EXISTS mytable;
-
-# DOCS_TEST_RAW
-#| SET preserve_identifier_case = 'lowercase';
-#|
-#| CREATE TABLE MyTaBLe (x INTEGER);
-#|
-#| SELECT tbl FROM sdb_tables();
-
-# DOCS_TEST_BODY
-
-statement ok
-SET preserve_identifier_case = 'lowercase';
-
-statement ok
-CREATE TABLE MyTaBLe (x INTEGER);
+INSERT INTO visits VALUES (1, '/docs');
 
 query
-SELECT DISTINCT table_name AS tbl
-FROM sdb_tables()
-WHERE table_name = 'mytable';
+SELECT userid, page
+FROM visits;
 ----
-tbl
-mytable
+UserId	Page
+1	/docs
+
+# DOCS_TEST: names_two_meanings
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE orders (id INTEGER);
+
+statement ok
+CREATE TABLE returned ("ID" INTEGER);
+
+statement error
+DELETE FROM orders
+WHERE id IN (SELECT id FROM returned);
+----
+db error: ERROR: column reference "id" is ambiguous
+DETAIL: It could refer to "ID", which is nearer, or to "id", which is written the same way.
+HINT: Write "ID" with quotes, or "id" with the name of its table or function.
+
+
+statement ok
+DELETE FROM orders
+WHERE id IN (SELECT returned."ID" FROM returned);
+
+# DOCS_TEST: word_user
+
+# DOCS_TEST_BODY
+
+query
+SELECT user, count(*) AS requests
+FROM (VALUES ('anna'), ('anna'), ('bert')) AS log("user")
+GROUP BY user
+ORDER BY user;
+----
+user	requests
+anna	2
+bert	1
+
+query
+SELECT user = current_user AS is_the_role;
+----
+is_the_role
+t
+
+# DOCS_TEST: select_aliases
+
+# DOCS_TEST_BODY
+
+query
+SELECT price * amount AS total, total * 0.2 AS tax
+FROM (VALUES (10, 1), (10, 5)) AS items(price, amount)
+WHERE total > 20;
+----
+total	tax
+50	10.0
+
+# DOCS_TEST: repeated_names
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE VIEW parts AS
+SELECT *
+FROM (SELECT 1 AS id, 'bolt' AS name) AS part
+JOIN (SELECT 1 AS id, 25 AS stock) AS storage ON part.id = storage.id;
+
+query
+SELECT *
+FROM parts;
+----
+id	name	id_1	stock
+1	bolt	1	25
+
+# DOCS_TEST: temporary_function
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE FUNCTION pg_temp.with_tax(cents INTEGER) RETURNS INTEGER LANGUAGE sql RETURN cents * 6 / 5;
+
+query
+SELECT with_tax(1000) AS cents;
+----
+cents
+1200
 
 # DOCS_TEST: example_009
 

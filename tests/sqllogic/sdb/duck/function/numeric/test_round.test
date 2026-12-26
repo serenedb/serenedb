@@ -57,7 +57,6 @@ select round(a, b) from roundme
 statement ok
 CREATE TABLE round_constant_precision AS SELECT * FROM (VALUES (1, 1.25::DOUBLE), (2, -17.5::DOUBLE), (3, NULL), (4, 125.5::DOUBLE), (5, 'inf'::DOUBLE)) t(i, d)
 
-# serened rounds an infinity to 0 at a negative precision, where DuckDB 2.0.1 keeps it (https://github.com/serenedb/serenedb/issues/3738)
 query
 SELECT round(d, 1), round(d, -1), round(d, NULL), round(d::FLOAT, -1), round_even(d, 1) FROM round_constant_precision ORDER BY i
 ----
@@ -65,7 +64,7 @@ SELECT round(d, 1), round(d, -1), round(d, NULL), round(d::FLOAT, -1), round_eve
 -17.5	-20	NULL	-20	-17.5
 NULL	NULL	NULL	NULL	NULL
 125.5	130	NULL	130	125.5
-Infinity	0	NULL	0	Infinity
+Infinity	Infinity	NULL	Infinity	Infinity
 
 query
 SELECT round(1.0, (-2147483648)::INT);

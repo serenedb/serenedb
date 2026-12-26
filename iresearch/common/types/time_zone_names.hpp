@@ -20,35 +20,32 @@
 
 #pragma once
 
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/winapi.hpp"
-
 #include <cstdint>
 #include <string_view>
+
+#include "iresearch/common/atomic.hpp"
 
 namespace duckdb {
 
 struct TimeZoneAbbreviation {
-	std::string_view name;
-	int32_t utc_offset;
-	std::string_view zone;
+  std::string_view name;
+  int32_t utc_offset;
+  std::string_view zone;
 };
 
 struct TimeZoneNames {
-	using known_t = bool (*)(std::string_view name);
-	using abbreviation_t = const TimeZoneAbbreviation *(*)(std::string_view name);
+  using known_t = bool (*)(std::string_view name);
+  using abbreviation_t = const TimeZoneAbbreviation* (*)(std::string_view name);
 
-	DUCKDB_API static std::atomic<known_t> known;
-	DUCKDB_API static std::atomic<abbreviation_t> abbreviations;
+  static std::atomic<known_t> known;
+  static std::atomic<abbreviation_t> abbreviations;
 
-	static known_t Check() {
-		return known.load(std::memory_order_relaxed);
-	}
+  static known_t Check() { return known.load(std::memory_order_relaxed); }
 
-	static const TimeZoneAbbreviation *FindAbbreviation(std::string_view name) {
-		const auto find = abbreviations.load(std::memory_order_relaxed);
-		return find ? find(name) : nullptr;
-	}
+  static const TimeZoneAbbreviation* FindAbbreviation(std::string_view name) {
+    const auto find = abbreviations.load(std::memory_order_relaxed);
+    return find ? find(name) : nullptr;
+  }
 };
 
-} // namespace duckdb
+}  // namespace duckdb

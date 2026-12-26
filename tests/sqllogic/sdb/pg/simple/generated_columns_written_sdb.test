@@ -1,0 +1,121 @@
+statement ok
+CREATE TABLE gcs_chain (
+  id INT PRIMARY KEY,
+  last INT GENERATED ALWAYS AS (through_virtual + 1) STORED,
+  a INT,
+  b INT GENERATED ALWAYS AS (a + 1) STORED,
+  c INT GENERATED ALWAYS AS (b * 2) STORED,
+  through_virtual INT GENERATED ALWAYS AS (b + c) VIRTUAL,
+  other INT GENERATED ALWAYS AS (id * 100) STORED
+);
+
+
+query
+INSERT INTO gcs_chain (id, a) VALUES (1, 1), (2, 5) RETURNING *;
+----
+id	last	a	b	c	through_virtual	other
+1	7	1	2	4	6	100
+2	19	5	6	12	18	200
+
+
+query
+UPDATE gcs_chain SET a = 2 WHERE id = 1 RETURNING *;
+----
+id	last	a	b	c	through_virtual	other
+1	10	2	3	6	9	100
+
+
+query
+INSERT INTO gcs_chain (id, a) VALUES (2, 7) ON CONFLICT (id) DO UPDATE SET a = excluded.last RETURNING *;
+----
+id	last	a	b	c	through_virtual	other
+2	79	25	26	52	78	200
+
+
+query
+INSERT INTO gcs_chain (id, a) VALUES (1, 1) ON CONFLICT (id) DO UPDATE SET a = excluded.through_virtual RETURNING *;
+----
+id	last	a	b	c	through_virtual	other
+1	22	6	7	14	21	100
+
+
+statement ok
+CREATE SEQUENCE gcs_seq;
+
+
+statement ok
+CREATE TABLE gcs_volatile (a INT, n BIGINT GENERATED ALWAYS AS (nextval('gcs_seq')) STORED, tenfold BIGINT GENERATED ALWAYS AS (n * 10) STORED, v BIGINT GENERATED ALWAYS AS (n + 1) VIRTUAL);
+
+
+query
+INSERT INTO gcs_volatile (a) VALUES (1), (2) RETURNING n, tenfold, v;
+----
+n	tenfold	v
+1	10	2
+2	20	3
+
+
+statement count 2
+UPDATE gcs_volatile SET a = a + 1;
+
+
+query
+SELECT a, n, tenfold, v, currval('gcs_seq') AS last_value FROM gcs_volatile ORDER BY a;
+----
+a	n	tenfold	v	last_value
+2	1	10	2	2
+3	2	20	3	2
+
+
+statement ok
+CREATE TABLE gcs_log (old_n BIGINT, new_n BIGINT, old_v BIGINT, new_v BIGINT);
+
+
+statement ok
+CREATE TRIGGER gcs_after AFTER UPDATE ON gcs_volatile REFERENCING OLD TABLE AS o NEW TABLE AS nw FOR EACH STATEMENT INSERT INTO gcs_log SELECT o.n, nw.n, o.v, nw.v FROM o JOIN nw USING (n);
+
+
+statement count 1
+UPDATE gcs_volatile SET a = 20 WHERE n = 2;
+
+
+query
+SELECT *, currval('gcs_seq') AS last_value FROM gcs_log;
+----
+old_n	new_n	old_v	new_v	last_value
+2	2	3	3	2
+
+
+statement ok
+CREATE TABLE gcs_text (id INT, body TEXT, words INT GENERATED ALWAYS AS (len(string_split(body, ' '))) STORED);
+
+
+statement ok
+CREATE INDEX gcs_words ON gcs_text USING inverted (id, words);
+
+
+statement count 2
+INSERT INTO gcs_text (id, body) VALUES (1, 'one two'), (2, 'one two three');
+
+
+statement count 1
+UPDATE gcs_text SET body = 'one' WHERE id = 1;
+
+
+query
+SELECT id, words FROM gcs_words WHERE words < 3 ORDER BY id;
+----
+id	words
+1	1
+
+
+statement ok
+DROP TABLE gcs_chain, gcs_volatile, gcs_text;
+
+
+statement ok
+DROP TABLE gcs_log;
+
+
+statement ok
+DROP SEQUENCE gcs_seq;

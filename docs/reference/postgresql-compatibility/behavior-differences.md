@@ -204,7 +204,7 @@ When two columns have the same name, the first one hides the others:
 
 ### Case insensitivity for `SELECT`ing columns
 
-Column names are matched without regard to case. When `file.parquet` has a column `A` before a column `a`, `SELECT a FROM 'file.parquet'` returns `A`, also when written as `"a"`. The second column gets the name `a_1`, and `SELECT a_1` returns it.
+A query finds a column whatever its case is, with and without quotes, when no column has the exact name. When `file.parquet` has the columns `A` and `a`, `SELECT a` returns `a` and `SELECT "A"` returns `A`. See [Names in queries](../sql/identifiers-and-keywords.md#columns-in-queries).
 
 ### `USING SAMPLE`
 

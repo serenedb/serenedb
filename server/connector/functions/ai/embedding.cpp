@@ -24,12 +24,12 @@
 
 #include <algorithm>
 #include <cmath>
-#include <iresearch/catalog/role_graph.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/list_vector.hpp>
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <span>
@@ -37,8 +37,8 @@
 #include <tuple>
 #include <vector>
 
-#include "connector/functions/ai/common.h"
-#include "utils/json_builder.h"
+#include "connector/functions/ai/common.hpp"
+#include "utils/json_builder.hpp"
 
 namespace sdb::connector::ai {
 namespace {
@@ -57,7 +57,7 @@ struct EmbeddingBindData final : public AIFunctionData {
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
-    const auto& o = other.Cast<EmbeddingBindData>();
+    const auto& o = irs::utils::downCast<EmbeddingBindData>(other);
     return endpoint == o.endpoint && dimensions == o.dimensions &&
            similarity == o.similarity;
   }
@@ -321,13 +321,8 @@ std::unique_ptr<duckdb::FunctionData> EmbeddingBind(
   const auto dimensions = FoldArgument(input, options + 2, fn, "dimensions");
 
   auto bind = std::make_unique<EmbeddingBindData>();
-  bind->endpoint = {
-    .fn = fn,
-    .api = &kEmbeddingApi,
-    .secret_name = FoldString(input, options + 1, fn, "secret_name"),
-    .model = std::move(model),
-    .superuser = input.Role().is_superuser,
-  };
+  bind->endpoint = BindEndpoint(input, BinderOf(input), fn, kEmbeddingApi,
+                                options + 1, std::move(model));
   LoadEndpoint(context, bind->endpoint);
   bind->similarity = fn == "ai_similarity";
   if (dimensions) {

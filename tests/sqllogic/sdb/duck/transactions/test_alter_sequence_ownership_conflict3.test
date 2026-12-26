@@ -37,10 +37,13 @@ COMMIT;
 # This should no longer be able to commit
 # The sequence and the table were already dropped
 connection con2
-statement error Could not commit creation of dependency, subject "tbl1" has been deleted
+statement error
 COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "tbl1"
 
-statement error Table with name tbl1 does not exist
+
+statement error table "tbl1" does not exist
 drop table tbl1
 
 # tbl1 does not own 'seq', so it has to be dropped manually

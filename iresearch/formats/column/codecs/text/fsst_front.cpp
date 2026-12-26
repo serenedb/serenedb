@@ -274,27 +274,6 @@ ChainEnd WalkChain(const fsst::Decoder<Impl>& fsst, std::string_view data,
   return chain;
 }
 
-template<typename Impl, typename Visit>
-uint32_t WalkInPlace(const fsst::Decoder<Impl>& fsst, const char* in,
-                     PackedReader& lengths, PackedReader& lcps, uint32_t first,
-                     uint32_t end, uint64_t enc_off, uint64_t enc_end,
-                     std::string& buf, Visit&& visit) {
-  uint64_t len = 0;
-  for (auto e = first; e < end; ++e) {
-    const uint64_t lcp = e == first ? 0 : lcps.At(e);
-    const uint64_t enc = lengths.At(e);
-    if (!(lcp <= len && enc_off + enc <= enc_end)) [[unlikely]] {
-      ThrowCorrupted("text", "front coding is inconsistent");
-    }
-    len = DecodeSuffix(fsst, in + enc_off, enc, lcp, buf);
-    if (!visit(e, std::string_view{buf.data(), len})) {
-      return e;
-    }
-    enc_off += enc;
-  }
-  return end;
-}
-
 struct ChainTail {
   const char* in;
   uint64_t enc;
@@ -763,49 +742,59 @@ struct Scan {
   }
 
   template<typename Frames>
-  std::string_view DecodeHead(Frames& s, uint32_t f, uint32_t g) {
-    const auto e = s.frames[f].first_entry + g * kChainRestart;
-    if (s.decoded[f] || group_decoded[groups.Base(f) + g]) {
-      return s.values[e].AsView();
+  std::string_view Head(Frames& s, uint32_t f, uint32_t g) {
+    if (!s.decoded[f]) {
+      EnsureRows(s, f, g, 1);
     }
-    std::string_view head;
-    WalkInPlace(decoder, s.Data(), s.length_reader, lcps, e, e + 1,
-                groups.Offset(s.length_reader, s.frames[f], f, g),
-                s.header.data_size, probe, [&](uint32_t, std::string_view v) {
-                  head = v;
-                  return true;
-                });
-    return head;
+    return s.values[s.frames[f].first_entry + g * kChainRestart].AsView();
   }
 
-  template<typename Frames, typename Before>
-  uint32_t Bound(Frames& s, Before before) {
+  template<typename Frames>
+  FoundEntry Find(Frames& s, std::string_view key) {
     SDB_ASSERT(!s.frames.empty());
-    const auto lo = PartitionIndex(0, s.frames.size(), [&](size_t f) {
-      return before(DecodeHead(s, static_cast<uint32_t>(f), 0));
+    const auto frames = PartitionIndex(0, s.frames.size(), [&](size_t f) {
+      return Head(s, static_cast<uint32_t>(f), 0) <= key;
     });
-    if (lo == 0) {
-      return s.frames[0].first_entry;
+    if (frames == 0) {
+      return {.lower = s.frames[0].first_entry};
     }
-    const auto f = static_cast<uint32_t>(lo - 1);
-    const auto glo = PartitionIndex(1, groups.Groups(f), [&](size_t i) {
-      return before(DecodeHead(s, f, static_cast<uint32_t>(i)));
-    });
-    const auto g = static_cast<uint32_t>(glo - 1);
+    const auto f = static_cast<uint32_t>(frames - 1);
+    const auto g = static_cast<uint32_t>(
+      PartitionIndex(
+        1, groups.Groups(f),
+        [&](size_t i) { return Head(s, f, static_cast<uint32_t>(i)) <= key; }) -
+      1);
     const auto first = s.frames[f].first_entry + g * kChainRestart;
     const auto end = std::min<uint32_t>(first + kChainRestart, s.FrameEnd(f));
-    if (s.decoded[f] || group_decoded[groups.Base(f) + g]) {
-      for (auto e = first; e < end; ++e) {
-        if (!before(s.values[e].AsView())) {
-          return e;
-        }
-      }
-      return end;
+    const auto head = Head(s, f, g);
+    if (head == key) {
+      return {.lower = first, .equal = true};
     }
-    return WalkInPlace(decoder, s.Data(), s.length_reader, lcps, first, end,
-                       groups.Offset(s.length_reader, s.frames[f], f, g),
-                       s.header.data_size, probe,
-                       [&](uint32_t, std::string_view v) { return before(v); });
+    uint64_t shared = absl::FindLongestCommonPrefix(head, key).size();
+    auto offset = groups.Offset(s.length_reader, s.frames[f], f, g) +
+                  s.length_reader.At(first);
+    for (auto e = first + 1; e < end; ++e) {
+      const uint64_t lcp = lcps.At(e);
+      const uint64_t enc = s.length_reader.At(e);
+      if (offset + enc > s.header.data_size) [[unlikely]] {
+        ThrowCorrupted("text", "front coding is inconsistent");
+      }
+      if (lcp < shared) {
+        return {.lower = e};
+      }
+      if (lcp == shared) {
+        const auto size =
+          DecodeSuffix(decoder, s.Data() + offset, enc, 0, probe);
+        const std::string_view suffix{probe.data(), size};
+        const auto rest = key.substr(shared);
+        if (suffix >= rest) {
+          return {.lower = e, .equal = suffix == rest};
+        }
+        shared += absl::FindLongestCommonPrefix(suffix, rest).size();
+      }
+      offset += enc;
+    }
+    return {.lower = end};
   }
 
   uint64_t HeapBytes() const noexcept { return group_heap_bytes; }

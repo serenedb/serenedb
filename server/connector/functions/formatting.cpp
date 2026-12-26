@@ -32,6 +32,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <iresearch/common/number_text.hpp>
 #include <iresearch/common/types/date.hpp>
 #include <iresearch/common/types/decimal.hpp>
 #include <iresearch/common/types/hugeint.hpp>
@@ -2833,6 +2834,15 @@ void SetSignedDigits(NumberText& text, std::string digits) {
   text.number = std::move(digits);
 }
 
+void SetInteger(NumberText& text, int64_t value, int32_t zeros = 0) {
+  using Text = duckdb::NumberText;
+  const auto magnitude = Text::Magnitude(value);
+  const auto digits = Text::Digits(magnitude);
+  text.sign = value < 0 ? '-' : '+';
+  text.number.resize(digits + zeros, '0');
+  Text::Portable::WriteUnsignedExact(magnitude, digits, text.number.data());
+}
+
 enum class FloatStyle : uint8_t {
   kFixed,
   kExponent,
@@ -2909,18 +2919,6 @@ NumberText PrepareDecimal(DecimalNumber number, NumDesc& num) {
   return text;
 }
 
-std::string ShiftedDigits(int32_t value, int32_t shift) {
-  constexpr std::array<int64_t, 10> kPowers = {
-    1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000,
-  };
-  const auto step = std::min<int32_t>(shift, kPowers.size() - 1);
-  auto digits = absl::StrCat(value * kPowers[step]);
-  if (value != 0 && shift > step) {
-    digits.append(shift - step, '0');
-  }
-  return digits;
-}
-
 NumberText PrepareInt32(int32_t value, NumDesc& num) {
   NumberText text;
   if (num.Has(kNumRoman)) {
@@ -2932,12 +2930,18 @@ NumberText PrepareInt32(int32_t value, NumDesc& num) {
       FormatFloat(static_cast<double>(value), num.post, FloatStyle::kExponent);
     return text;
   }
+  int64_t shifted = value;
+  int32_t zeros = 0;
   if (num.Has(kNumMulti)) {
-    SetSignedDigits(text, ShiftedDigits(value, num.multi));
+    constexpr std::array<int64_t, 10> kPowers = {
+      1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000,
+    };
+    const auto step = std::min<int32_t>(num.multi, kPowers.size() - 1);
+    shifted *= kPowers[step];
+    zeros = value == 0 ? 0 : num.multi - step;
     num.pre += num.multi;
-  } else {
-    SetSignedDigits(text, absl::StrCat(value));
   }
+  SetInteger(text, shifted, zeros);
   AppendZeroFraction(text, num);
   return text;
 }
@@ -2972,7 +2976,7 @@ NumberText PrepareInt64(int64_t value, NumDesc& num) {
     }
     num.pre += num.multi;
   }
-  SetSignedDigits(text, absl::StrCat(value));
+  SetInteger(text, value);
   AppendZeroFraction(text, num);
   return text;
 }

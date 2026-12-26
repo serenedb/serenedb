@@ -201,15 +201,33 @@ static bool CombineEqualMap(LogicalTypeResolver& logical_type_resolver,
 static bool CombineEqualUnion(LogicalTypeResolver& logical_type_resolver,
                               const LogicalType& left, const LogicalType& right,
                               LogicalType& result) {
-  auto left_member_count = UnionType::GetMemberCount(left);
-  auto right_member_count = UnionType::GetMemberCount(right);
-  if (left_member_count != right_member_count) {
-    // return the "larger" type, with the most members
-    result = left_member_count > right_member_count ? left : right;
-    return true;
+  const bool left_is_larger =
+    UnionType::GetMemberCount(left) >= UnionType::GetMemberCount(right);
+  const auto& larger = left_is_larger ? left : right;
+  const auto& other = left_is_larger ? right : left;
+  result = larger;
+  auto members = UnionType::CopyMemberTypes(larger);
+  const auto matches = MatchFields(larger, other);
+  bool differs = false;
+  for (idx_t i = 0; i < UnionType::GetMemberCount(other); i++) {
+    const auto& member_type = UnionType::GetMemberType(other, i);
+    const auto match = matches[i + 1];
+    if (!match.IsValid()) {
+      members.emplace_back(UnionType::GetMemberName(other, i), member_type);
+      differs = true;
+      continue;
+    }
+    auto& member = members[match.GetIndex() - 1].second;
+    LogicalType combined;
+    if (!logical_type_resolver.Operation(member, member_type, combined)) {
+      return true;
+    }
+    differs |= combined != member;
+    member = std::move(combined);
   }
-  // otherwise, keep left, don't try to meld the two together.
-  result = left;
+  if (differs && members.size() <= UnionType::MAX_UNION_MEMBERS) {
+    result = LogicalType::UNION(std::move(members));
+  }
   return true;
 }
 

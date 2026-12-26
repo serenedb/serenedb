@@ -1,0 +1,71 @@
+# The common type of two unions has the members of both, each with a type that fits both.
+query
+SELECT u::VARCHAR AS u, typeof(u) AS type FROM (SELECT unnest([union_value(a := 1), union_value(a := 2.5)]) AS u) ORDER BY u;
+----
+u	type
+1.0	UNION(a DECIMAL(11,1))
+2.5	UNION(a DECIMAL(11,1))
+
+
+query
+SELECT union_value(a := 1) = union_value(a := 1.4) AS lt, union_value(a := 1.4) = union_value(a := 1) AS gt, union_value(a := 1) = union_value(a := 1.0) AS same;
+----
+lt	gt	same
+f	f	t
+
+
+query
+SELECT u::VARCHAR AS u, typeof(u) AS type FROM (SELECT unnest([union_value(a := 1), union_value(b := 'x')]) AS u) ORDER BY u;
+----
+u	type
+1	UNION(a INTEGER, b VARCHAR)
+x	UNION(a INTEGER, b VARCHAR)
+
+
+query
+SELECT u::VARCHAR AS u, typeof(u) AS type, union_tag(u) AS tag FROM (SELECT union_value(a := 1)::UNION(a SMALLINT, b VARCHAR) AS u UNION ALL SELECT union_value(a := 100000)::UNION(a INTEGER, b VARCHAR) UNION ALL SELECT union_value(c := DATE '2024-01-02')) ORDER BY tag, u;
+----
+u	type	tag
+1	UNION(a INTEGER, b VARCHAR, c DATE)	a
+100000	UNION(a INTEGER, b VARCHAR, c DATE)	a
+2024-01-02	UNION(a INTEGER, b VARCHAR, c DATE)	c
+
+
+# members without a common type keep the types of the larger union
+query
+SELECT typeof([union_value(a := DATE '2024-01-02')::UNION(a DATE, b INT), NULL::UNION(a TIME)]) AS type;
+----
+type
+UNION(a DATE, b INTEGER)[]
+
+
+statement ok
+CREATE TYPE uct_u AS UNION(a INT, b VARCHAR);
+
+
+onlyif duckdb
+query
+SELECT typeof(u) AS type, count(*) AS rows FROM (SELECT union_value(a := 1)::uct_u AS u UNION ALL SELECT union_value(b := 'x')::uct_u) GROUP BY type;
+----
+type	rows
+UNION(a INTEGER, b VARCHAR)	2
+
+
+skipif duckdb
+query
+SELECT typeof(u) AS type, count(*) AS rows FROM (SELECT union_value(a := 1)::uct_u AS u UNION ALL SELECT union_value(b := 'x')::uct_u) GROUP BY type;
+----
+type	rows
+uct_u	2
+
+
+statement ok
+DROP TYPE uct_u;
+
+
+query
+SELECT u::VARCHAR AS u, typeof(u) AS type FROM (SELECT unnest([union_value(a := 3000000000), union_value(a := 1)]) AS u) ORDER BY u;
+----
+u	type
+1	UNION(a BIGINT)
+3000000000	UNION(a BIGINT)

@@ -4,14 +4,14 @@ CREATE TYPE ert_size AS ENUM ('small', 'medium', 'large', 'huge');
 
 
 query
-SELECT enum_range('medium'::ert_size, 'large'::ert_size)::text AS both, enum_range(NULL, 'medium'::ert_size)::text AS up_to, enum_range('large'::ert_size, NULL)::text AS from_there, enum_range('huge'::ert_size, 'small'::ert_size)::text AS backwards, enum_range(NULL::ert_size, NULL::ert_size)::text AS every, enum_range(NULL::ert_size)::text AS type_alone;
+SELECT enum_range('medium'::ert_size, 'large'::ert_size) AS both, enum_range(NULL, 'medium'::ert_size) AS up_to, enum_range('large'::ert_size, NULL) AS from_there, enum_range('huge'::ert_size, 'small'::ert_size) AS backwards, enum_range(NULL::ert_size, NULL::ert_size) AS every, enum_range(NULL::ert_size) AS type_alone;
 ----
 both	up_to	from_there	backwards	every	type_alone
 {medium,large}	{small,medium}	{large,huge}	{}	{small,medium,large,huge}	{small,medium,large,huge}
 
 
 query
-SELECT size::text AS size, enum_range(size, NULL)::text AS from_there FROM (VALUES ('large'::ert_size), ('small'), ('huge')) t(size);
+SELECT size::text AS size, enum_range(size, NULL) AS from_there FROM (VALUES ('large'::ert_size), ('small'), ('huge')) t(size);
 ----
 size	from_there
 large	{large,huge}

@@ -25,12 +25,15 @@
 
 namespace duckdb {
 
-class ClientContext;
 class Expression;
 class LogicalOperator;
 struct CorrelatedColumns;
+struct LogicalType;
 
-bool TellsEqualValuesApart(ClientContext &context, const CorrelatedColumns &columns, const LogicalOperator &plan,
-                           optional_ptr<const Expression> condition);
+bool HasSeveralRepresentations(const LogicalType& type);
 
-} // namespace duckdb
+bool TellsEqualValuesApart(const CorrelatedColumns& columns,
+                           const LogicalOperator& plan,
+                           optional_ptr<const Expression> condition = nullptr);
+
+}  // namespace duckdb

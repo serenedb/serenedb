@@ -3,6 +3,7 @@
 #include "iresearch/function/aggregate/distributive_functions.hpp"
 #include "iresearch/function/aggregate/distributive_function_utils.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
+#include "iresearch/common/type_visitor.hpp"
 #include "iresearch/main/client_config.hpp"
 #include "iresearch/optimizer/expression_heuristics.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
@@ -25,6 +26,7 @@
 #include "iresearch/planner/operator/logical_any_join.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
+#include "iresearch/planner/operator/logical_unnest.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
 #include "iresearch/planner/joinside.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
@@ -428,6 +430,39 @@ static bool DeduplicateCorrelatedColumns(Binder &binder, CorrelatedColumns &corr
 	return false;
 }
 
+static bool GroupByRepresentation(ClientContext &context, Binder &binder, CorrelatedColumns &correlated_columns,
+                                  std::unique_ptr<LogicalOperator> &outer) {
+	const auto outer_bindings = outer->GetColumnBindings();
+	std::vector<CorrelatedColumnInfo> columns;
+	for (auto &column : correlated_columns) {
+		if (!CanDeduplicate(column.type) || TypeVisitor::Contains(column.type, LogicalTypeId::VARIANT)) {
+			return false;
+		}
+		if (!HasSeveralRepresentations(column.type)) {
+			continue;
+		}
+		if (!absl::c_linear_search(outer_bindings, column.binding)) {
+			return false;
+		}
+		columns.push_back(column);
+	}
+	auto representations = std::make_unique<LogicalUnnest>(binder.GenerateTableIndex());
+	for (auto &column : columns) {
+		std::vector<std::unique_ptr<Expression>> values;
+		values.push_back(BoundCastExpression::AddCastToType(
+		    context, std::make_unique<BoundColumnRefExpression>(column.type, column.binding), LogicalType::VARCHAR));
+		auto unnest = std::make_unique<BoundUnnestExpression>(LogicalType::VARCHAR);
+		unnest->ChildMutable() = BindBuiltinScalarFunction(context, "list_value", std::move(values));
+		const ColumnBinding binding(representations->unnest_index,
+		                            ColumnBinding::PushExpression(representations->expressions, std::move(unnest)));
+		correlated_columns.AddColumnToBack(
+		    CorrelatedColumnInfo(binding, LogicalType::VARCHAR, "representation", column.depth));
+	}
+	representations->children.push_back(std::move(outer));
+	outer = std::move(representations);
+	return true;
+}
+
 namespace {
 
 class OuterColumnCollector : public LogicalOperatorVisitor {
@@ -623,7 +658,8 @@ static std::unique_ptr<Expression> PlanCorrelatedSubquery(Binder &binder, BoundS
 	// row identity for the same reason as other correlated subqueries: sharing one result between equal outer values
 	// changes their evaluation cardinality.
 	const bool needs_every_row = !expr.IsCorrelated() || HasVolatileExpressionsIgnoringError(*plan) ||
-	                             TellsEqualValuesApart(binder.context, correlated_columns, *plan, nullptr);
+	                             (TellsEqualValuesApart(correlated_columns, *plan) &&
+	                              !GroupByRepresentation(binder.context, binder, correlated_columns, root));
 	bool deduplicate = expr.GetSubqueryType() == SubqueryType::ANY && !needs_every_row
 	                       ? true
 	                       : DeduplicateCorrelatedColumns(binder, correlated_columns, needs_every_row);
@@ -1457,7 +1493,8 @@ std::unique_ptr<LogicalOperator> Binder::PlanLateralJoin(std::unique_ptr<Logical
 	auto deduplicate = DeduplicateCorrelatedColumns(
 	    *this, correlated,
 	    HasVolatileExpressionsIgnoringError(*right) || (condition && condition->IsVolatile()) ||
-	        TellsEqualValuesApart(context, correlated, *right, condition.get()));
+	        (TellsEqualValuesApart(correlated, *right, condition.get()) &&
+	         !GroupByRepresentation(context, *this, correlated, left)));
 	auto dependent_join = CreateDependentJoin(correlated, join_type, std::move(left), deduplicate, false);
 
 	// Store all information required to perform UNNESTING later.

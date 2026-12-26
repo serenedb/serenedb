@@ -114,7 +114,7 @@ n
 9
 
 
-# A subquery runs once per distinct value unless it can tell equal values apart.
+# A subquery runs once per distinct value. One that can tell equal intervals apart runs once per representation of it.
 
 query
 EXPLAIN (FORMAT compact) SELECT id, (SELECT count(*) FROM crp_repeated i WHERE i.k > o.price * 1.2) AS n FROM crp_outer o;
@@ -171,19 +171,19 @@ EXPLAIN (FORMAT compact) SELECT id, (SELECT count(*) FROM crp_repeated i WHERE T
 ----
 QUERY PLAN
 CTE (est=50) CTE Name: __correlated_rows_22; Table Index: 22; Execution Mode: PIPELINE_DEPENDENT
-  STREAMING_WINDOW (est=50) Projections: limit_rownum
+  UNNEST
     IRESEARCH_SCAN (est=50) Table: crp_outer; Projections: id, ts, iv
   CTE (est=50) CTE Name: __correlated_keys_15; Table Index: 15; Execution Mode: PIPELINE_DEPENDENT
     HASH_GROUP_BY (est=25) Groups: #0, #1, #2
-      PROJECTION (est=50) Projections: #[14.0], #[0.2], #[0.1]
+      PROJECTION (est=50) Projections: #[0.2], #[0.1], #[14.0]
         CTE_SCAN (est=50) CTE Index: 22
-    HASH_JOIN (est=50) Join Type: SINGLE; Conditions: row_number IS NOT DISTINCT FROM row_number
+    HASH_JOIN (est=50) Join Type: SINGLE; Conditions: iv IS NOT DISTINCT FROM iv, ts IS NOT DISTINCT FROM ts, representation IS NOT DISTINCT FROM representation
       CTE_SCAN (est=50) CTE Index: 22
-      PROJECTION (est=1842) Projections: CASE  WHEN ((#1 IS NULL)) THEN (#6) ELSE count_star() END, row_number
+      PROJECTION (est=1842) Projections: CASE  WHEN ((#3 IS NULL)) THEN (#7) ELSE count_star() END, iv, ts, representation
         CROSS_PRODUCT
-          HASH_JOIN (est=1842) Join Type: RIGHT; Conditions: #2 IS NOT DISTINCT FROM row_number
-            HASH_GROUP_BY (est=1842) Groups: #0; Aggregates: count_star(), first(#0)
-              PROJECTION (est=3684) Projections: row_number
+          HASH_JOIN (est=1842) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM iv, #1 IS NOT DISTINCT FROM ts, #2 IS NOT DISTINCT FROM representation
+            HASH_GROUP_BY (est=1842) Groups: #0, #1, #2; Aggregates: count_star()
+              PROJECTION (est=3684) Projections: iv, ts, representation
                 PIECEWISE_MERGE_JOIN (est=3684) Join Type: INNER; Conditions: ('2024-02-02 00:00:00'::TIMESTAMP + (('00:00:00'::INTERVAL + to_days(CAST(k AS BIGINT))) + '00:00:00'::INTERVAL)) > (ts + iv)
                   IRESEARCH_SCAN (est=2000) Table: crp_repeated; Projections: k
                   CTE_SCAN (est=25) CTE Index: 15
@@ -214,23 +214,17 @@ query
 EXPLAIN (FORMAT compact) SELECT o.id, (SELECT max(x::TEXT) FROM (SELECT i.v * o.price AS x FROM crp_wide i WHERE i.k = o.k) q) AS n FROM crp_outer o;
 ----
 QUERY PLAN
-CTE (est=50) CTE Name: __correlated_rows_25; Table Index: 25; Execution Mode: PIPELINE_DEPENDENT
-  STREAMING_WINDOW (est=50) Projections: limit_rownum
-    IRESEARCH_SCAN (est=50) Table: crp_outer; Projections: id, k, price
-  CTE (est=50) CTE Name: __correlated_keys_21; Table Index: 21; Execution Mode: PIPELINE_DEPENDENT
-    HASH_GROUP_BY (est=25) Groups: #0, #1, #2
-      PROJECTION (est=50) Projections: #[20.0], #[0.1], #[0.2]
-        CTE_SCAN (est=50) CTE Index: 25
-    HASH_JOIN (est=50) Join Type: SINGLE; Conditions: row_number IS NOT DISTINCT FROM row_number
-      CTE_SCAN (est=50) CTE Index: 25
-      PROJECTION (est=25) Projections: max(CAST(x AS VARCHAR)), row_number
-        HASH_JOIN (est=25) Join Type: INNER; Conditions: row_number IS NOT DISTINCT FROM #2
-          CTE_SCAN (est=25) CTE Index: 21
-          HASH_GROUP_BY (est=12) Groups: #0; Aggregates: max(#1), first(#0)
-            PROJECTION (est=25) Projections: row_number, CAST(x AS VARCHAR)
-              HASH_JOIN (est=25) Join Type: INNER; Conditions: k = k
-                IRESEARCH_SCAN (est=300000) Table: crp_wide; Projections: k, v; Column Filter: (k <= 98)
-                CTE_SCAN (est=25) CTE Index: 21
+CTE (est=50) CTE Name: __correlated_rows_24; Table Index: 24; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=50) Table: crp_outer; Projections: id, k, price
+  HASH_JOIN (est=50) Join Type: LEFT; Conditions: k IS NOT DISTINCT FROM k, price IS NOT DISTINCT FROM price
+    CTE_SCAN (est=50) CTE Index: 24
+    HASH_GROUP_BY (est=12) Groups: #0, #1; Aggregates: max(#2)
+      PROJECTION (est=25) Projections: k, price, CAST(x AS VARCHAR)
+        HASH_JOIN (est=25) Join Type: INNER; Conditions: k = k
+          IRESEARCH_SCAN (est=300000) Table: crp_wide; Projections: k, v; Column Filter: (k <= 98)
+          HASH_GROUP_BY (est=25) Groups: #0, #1
+            PROJECTION (est=50) Projections: #[0.1], #[0.2]
+              CTE_SCAN (est=50) CTE Index: 24
 
 
 query

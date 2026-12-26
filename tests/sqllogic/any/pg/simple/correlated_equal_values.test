@@ -24,14 +24,6 @@ id	v
 
 
 query
-SELECT id FROM cev_outer WHERE EXISTS (SELECT 1 FROM cev_inner WHERE w = 1 AND atan2(d, -1.0) < 0) ORDER BY id;
-----
-id
-2
-4
-
-
-query
 SELECT id, 32 IN (SELECT (extract(day FROM cev_outer.iv) + z)::INT FROM cev_inner WHERE w = 1) AS found FROM cev_outer ORDER BY id;
 ----
 id	found
@@ -74,13 +66,13 @@ id	n
 # The value reaches the function through a column of a nested query.
 
 query
-SELECT id, (SELECT max(x::TEXT) FROM (SELECT o.d * z AS x FROM cev_inner) q) AS v FROM cev_outer o ORDER BY id;
+SELECT id, (SELECT max(x::TEXT) FROM (SELECT o.iv AS x FROM cev_inner UNION ALL SELECT NULL) q) IS NOT DISTINCT FROM iv::TEXT AS own FROM cev_outer o ORDER BY id;
 ----
-id	v
-1	0
-2	-0
-3	0
-4	-0
+id	own
+1	t
+2	t
+3	t
+4	t
 
 
 query

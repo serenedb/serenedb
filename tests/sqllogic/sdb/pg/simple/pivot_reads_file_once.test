@@ -1,0 +1,21 @@
+# A PIVOT that finds its columns in the data reads a file once, since the file can be a pipe.
+
+control substitution on
+
+statement ok
+COPY (SELECT 'c' || i % 3 AS y, i AS v FROM range(6) r(i)) TO '${__TEST_DIR__}/pivot_once.csv' (HEADER);
+
+query
+EXPLAIN (FORMAT compact) SELECT * FROM (PIVOT read_csv('${__TEST_DIR__}/pivot_once.csv') ON y USING sum(v)) q;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum(#0) FILTER (WHERE #1) Filter: #1, sum(#0) FILTER (WHERE #2) Filter: #2, sum(#0) FILTER (WHERE #3) Filter: #3
+  PROJECTION (est=6) Projections: v, (__internal_pivot_value1 IS NOT DISTINCT FROM 'c0'), (__internal_pivot_value1 IS NOT DISTINCT FROM 'c1'), (__internal_pivot_value1 IS NOT DISTINCT FROM 'c2')
+    COLUMN_DATA_SCAN (est=6)
+
+
+query
+SELECT * FROM (PIVOT read_csv('${__TEST_DIR__}/pivot_once.csv') ON y USING sum(v)) q;
+----
+c0	c1	c2
+3	5	7

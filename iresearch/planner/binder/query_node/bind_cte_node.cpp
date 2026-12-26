@@ -316,11 +316,24 @@ void Binder::DependOnRows(LogicalOperator& source) {
   }
 }
 
+static bool ReadsSource(const LogicalOperator& op) {
+  if (op.type == LogicalOperatorType::LOGICAL_GET) {
+    const auto& get = op.Cast<LogicalGet>();
+    if (!get.GetTable() && get.function.stability ==
+                             FunctionStability::CONSISTENT_WITHIN_QUERY) {
+      return true;
+    }
+  }
+  return absl::c_any_of(
+    op.children, [](const auto& child) { return ReadsSource(*child); });
+}
+
 std::unique_ptr<LogicalOperator> Binder::ReadAgain(BoundStatement& rows,
                                                    bool once) {
   RecursiveDependentJoinPlanner::Plan(*this, rows.plan);
   const bool kept = rows.plan->type == LogicalOperatorType::LOGICAL_CHUNK_GET;
-  if (kept || (!once && LogicalSubtreeIsRepeatable(*rows.plan))) {
+  if (kept || (!once && LogicalSubtreeIsRepeatable(*rows.plan) &&
+               !ReadsSource(*rows.plan))) {
     if (auto copy = LogicalOperatorDeepCopy{*this}.TryDeepCopy(
           *rows.plan, PlanCopyRows::MAY_DIFFER)) {
       return copy;

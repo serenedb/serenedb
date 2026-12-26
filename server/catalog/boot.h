@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/status/status.h>
+
 #include <iresearch/common/identifier.hpp>
 #include <iresearch/common/types.hpp>
 #include <iresearch/main/attached_database.hpp>
@@ -81,6 +83,7 @@ duckdb::InternalCatalog CreateInternalCatalog(duckdb::AttachedDatabase& db,
 
 void InitCatalog(const CatalogStart& start);
 
+absl::Status FinishRemovals();
 void CloseLog();
 
 void ReleaseServerOwner(const ServerDirectory& layout);

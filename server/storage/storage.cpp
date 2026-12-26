@@ -251,13 +251,21 @@ bool Storage::Close() noexcept {
   auto& transactions = catalog::Transactions::Get();
   bool closed = true;
   std::optional<catalog::Transactions::Checkpoint> final;
-  if (state == State::kRunning && lifecycle::HandoverRequested()) {
+  if (state == State::kRunning) {
+    const bool handover = lifecycle::HandoverRequested();
+    std::string failure;
     try {
-      final = transactions.CaptureFinalCheckpoint();
+      if (handover) {
+        final = transactions.CaptureFinalCheckpoint();
+      } else {
+        failure = catalog::FinishRemovals().message();
+      }
     } catch (const std::exception& ex) {
-      SDB_ERROR(GENERAL, "the checkpoint of the stop failed: ",
-                duckdb::ErrorData{ex}.RawMessage());
-      closed = false;
+      failure = duckdb::ErrorData{ex}.RawMessage();
+    }
+    if (!failure.empty()) {
+      SDB_ERROR(GENERAL, "the checkpoint of the stop failed: ", failure);
+      closed = !handover;
     }
   }
   auto& databases = duckdb::DatabaseManager::Get(_runtime.Db());

@@ -1417,6 +1417,48 @@ def test_a_location_belongs_to_one_server(tmp_path: Path, kind: str) -> None:
         assert not files(), keys(bucket)
 
 
+def test_a_stop_without_a_snapshot_leaves_a_dropped_tablespace_to_the_next_start(
+        tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    location = tmp_path / "gone"
+    in_the_way = datadir / "snapshot.tmp"
+
+    def files() -> set[str]:
+        return {path.name for path in location.rglob("*") if path.is_file()}
+
+    server = _Server(datadir)
+    try:
+        assert server.wait_ready(), server.output()
+        with server.connect() as conn:
+            conn.execute("CREATE TABLE kept (id INT)")
+            conn.execute("INSERT INTO kept VALUES (1)")
+            conn.execute(f"CREATE TABLESPACE gone LOCATION '{location}'")
+            conn.execute("CREATE TABLE dropped (id INT) TABLESPACE gone")
+            conn.execute("INSERT INTO dropped SELECT i FROM range(1000) r(i)")
+            conn.execute("VACUUM (FLUSH_ALL)")
+            conn.execute("CHECKPOINT")
+            named = files()
+            assert len(named) > 1, named
+            in_the_way.mkdir()
+            conn.execute("DROP TABLE dropped")
+            conn.execute("DROP TABLESPACE gone")
+    finally:
+        server.stop()
+    assert server.proc.returncode == 0, server.output()
+    assert "the checkpoint of the stop failed" in server.output()
+    assert files() == named
+    in_the_way.rmdir()
+
+    again = _Server(datadir)
+    try:
+        assert again.wait_ready(), again.output()
+        with again.connect() as conn:
+            assert conn.execute("SELECT id FROM kept").fetchall() == [(1,)]
+        assert _eventually(lambda: not files()), files()
+    finally:
+        again.stop()
+
+
 def test_a_lost_upload_completion_fails_its_statement_and_leaves_no_object(
         tmp_path: Path) -> None:
     location = f"s3://bucket/lost-{tmp_path.name}"

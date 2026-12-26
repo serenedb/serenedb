@@ -61,7 +61,7 @@ void ReleaseLocation(std::string location, duckdb::idx_t tablespace);
 bool Releasing(duckdb::idx_t tablespace);
 bool AddDroppedStores(const irs::containers::FlatHashSet<std::string>& live,
                       std::vector<std::string>& stores);
-void ReleaseDroppedLocations();
+bool ReleaseDroppedLocations();
 
 struct LockedOwner {
   std::string path;

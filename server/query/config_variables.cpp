@@ -1186,10 +1186,12 @@ constexpr std::pair<std::string_view, VariableDescription>
       {
         kSuperuserSetting,
         LogicalTypeId::VARCHAR,
-        "Size of the write-ahead log (WAL) written since the last snapshot at "
-        "which the server writes a new snapshot and removes the WAL files it "
-        "covers, such as '1GB' or '64MB'. Bounds the WAL on disk and the part "
-        "of it a restart replays. Default '1GB'. Server-global.",
+        "Size, such as '1GB' or '64MB', at which the server writes a new "
+        "snapshot and removes the write-ahead log (WAL) files and the dropped "
+        "data files the last snapshot kept. Counts the WAL written and the "
+        "data files added and dropped since the last snapshot. Bounds the WAL "
+        "on disk and the part of it a restart replays. Default '1GB'. "
+        "Server-global.",
         [] { return duckdb::Value{"1GB"}; },
         [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
           catalog::Transactions::Get().SetMaxLogBytes(

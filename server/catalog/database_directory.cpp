@@ -165,8 +165,8 @@ bool TryRemoveFiles(const std::string& store,
   SDB_IF_FAILURE("pause_removal_midway") {
     if (!files.empty()) {
       fs.RemoveFile(fs.JoinPath(store, *absl::c_min_element(files)));
+      SDB_PARK_ONCE_ON_FAILURE("pause_removal_midway");
     }
-    SDB_PARK_ONCE_ON_FAILURE("pause_removal_midway");
   }
   SDB_IF_FAILURE("storage_removal_fails") { return false; }
   return irs::RemoveIndexFiles(fs, store, files);
@@ -413,7 +413,7 @@ bool AddDroppedStores(const irs::containers::FlatHashSet<std::string>& live,
   return stores.size() != listed;
 }
 
-void ReleaseDroppedLocations() {
+bool ReleaseDroppedLocations() {
   auto& owners = Owners();
   absl::MutexLock lock{&owners.mutex};
   for (auto it = owners.released.begin(); it != owners.released.end();) {
@@ -423,6 +423,7 @@ void ReleaseDroppedLocations() {
       ++it;
     }
   }
+  return owners.released.empty();
 }
 
 void ReleaseLocation(std::string location, duckdb::idx_t tablespace) {

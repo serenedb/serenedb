@@ -72,7 +72,7 @@ Arguments can be passed by position or by name:
 
 Queries, writes, checkpoints, compactions and drops run as usual. A `pg_backup_start` issued while a checkpoint runs waits for it, and a [`CHECKPOINT`](../reference/sql/statements/checkpoint.md) issued while `pg_backup_start` records its position waits for that.
 
-The segment files the backup's snapshot uses stay until `pg_backup_stop`: the files a compaction replaces and the files of dropped tables, indexes and databases are removed then, instead of at once. Plan disk space for the length of the backup.
+The segment files the backup's snapshot uses stay until `pg_backup_stop`: the files a compaction replaces and the files of dropped tables, indexes and databases are removed then, instead of with the next [snapshot](../search/visibility-and-maintenance.md#durability). Plan disk space for the length of the backup.
 
 ## A server directory on an object store
 

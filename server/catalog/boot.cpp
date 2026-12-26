@@ -69,6 +69,7 @@
 #include "catalog/transaction.h"
 #include "pg/catalog/oids.h"
 #include "search/store.h"
+#include "search/task.h"
 #include "search/wal_recovery.h"
 
 namespace sdb::catalog {
@@ -715,7 +716,9 @@ void InitCatalog(const CatalogStart& start) {
   }
   const bool recovered = search::RecoverSearchStorages(context, attached);
   const bool removed = !sweep || RemoveOrphans(listings, stores);
-  ReleaseDroppedLocations();
+  if (!ReleaseDroppedLocations()) {
+    search::RequestSnapshot();
+  }
   EndStorageWork(removed && recovered);
   std::vector<std::reference_wrapper<ForeignServerCatalogEntry>> servers;
   for (const auto& db : attached) {
@@ -738,9 +741,14 @@ void InitCatalog(const CatalogStart& start) {
   }
 }
 
+absl::Status FinishRemovals() {
+  RetryRemovals();
+  return ReleaseDroppedLocations() ? absl::OkStatus()
+                                   : Transactions::Get().TruncateLog();
+}
+
 void CloseLog() {
   auto& transactions = Transactions::Get();
-  RetryRemovals();
   if (auto* log = transactions.GetLog(); log && StorageTidy()) {
     log->Append(ShutdownRecord());
   }

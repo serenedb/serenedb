@@ -162,6 +162,8 @@ BindResult ExpressionBinder::BindSubquery(SubqueryExpression& expr,
   // bind the subquery in its own binder
   auto subquery_binder = Binder::CreateBinder(context, binder);
   subquery_binder->SetInsideSubquery();
+  subquery_binder->recursive_reference_scope =
+    RecursiveReferenceScope::SUBQUERY;
   if (expr.IsOfBody()) {
     subquery_binder->StartBody();
   }

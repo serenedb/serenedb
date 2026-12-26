@@ -144,6 +144,15 @@ enum class TableRefUse : uint8_t {
   UTILITY_TARGET,
 };
 
+enum class RecursiveReferenceScope : uint8_t {
+  QUERY,
+  JOIN,
+  OUTER_JOIN,
+  SUBQUERY,
+  INTERSECT,
+  EXCEPT,
+};
+
 struct CorrelatedColumnInfo {
   CorrelatedColumnInfo(ColumnBinding binding, LogicalType type, Identifier name,
                        idx_t depth)
@@ -658,6 +667,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   }
   void SetInsideSubquery() { inside_subquery = true; }
   bool IsInsideSubquery() const { return inside_subquery; }
+  bool ReadsRecursiveReference() const { return reads_recursive_reference; }
 
   BoundStatement Bind(CopyStatement& stmt, CopyToType copy_to_type);
   BoundStatement BindCopyTo(CopyStatement& stmt, const CopyFunction& function,
@@ -874,6 +884,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
     BaseTableRef& ref, TableRefUse use = TableRefUse::READ,
     sdb::catalog::AclMode target = sdb::catalog::AclMode::NoRights);
   BoundStatement BindReference(BaseTableRef& ref, CTEBinding& cte);
+  void BindRecursiveReference(const BaseTableRef& ref, CTEBinding& cte);
   BoundStatement BindTable(BaseTableRef& ref, sdb::catalog::Relation relation,
                            TableRefUse use, sdb::catalog::AclMode target,
                            const BoundAtClause* at);
@@ -1084,6 +1095,9 @@ class Binder : public std::enable_shared_from_this<Binder> {
   bool inside_subquery = false;
   bool allow_procedure_call = false;
   bool cte_barrier = false;
+  RecursiveReferenceScope recursive_reference_scope =
+    RecursiveReferenceScope::QUERY;
+  bool reads_recursive_reference = false;
   const sdb::catalog::Object* bound_view = nullptr;
   const BoundAtClause* at_clause = nullptr;
   idx_t unnamed_subquery_index = 1;

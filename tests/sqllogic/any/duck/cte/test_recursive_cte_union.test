@@ -52,7 +52,7 @@ with recursive t as (select 1 as x union select x+1 from t as m where m.x < 3) s
 
 # recursive CTE with multiple references and aliases
 query
-with recursive t as (select 1 as x union select m.x+f.x from t as m, t as f where m.x < 3) select * from t order by x
+with recursive t as (select 1 as x union (WITH t AS NOT MATERIALIZED (SELECT * FROM t) select m.x+f.x from t as m, t as f where m.x < 3)) select * from t order by x
 ----
 1
 2
@@ -133,7 +133,7 @@ with recursive t as (select (select min(x) from integers) as x union select x+1 
 
 # aggregate functions
 query
-with recursive t as (select 1 as x union select sum(x+1) from t where x < 3) select * from t order by 1 nulls last
+with recursive t as (select 1 as x union (WITH t AS NOT MATERIALIZED (SELECT * FROM t) select sum(x+1) from t where x < 3)) select * from t order by 1 nulls last
 ----
 1
 2

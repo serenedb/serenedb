@@ -30,6 +30,8 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/query_node/bound_select_node.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -183,6 +185,12 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression& aggr,
   if (inside_try) {
     throw BinderException(
       "aggregates are not allowed inside the TRY expression");
+  }
+  if (binder.ReadsRecursiveReference()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_RECURSION),
+                    ERR_MSG("aggregate functions are not allowed in a "
+                            "recursive query's recursive term"),
+                    CURSOR_POS(aggr.GetQueryLocation().CursorPosition()));
   }
   // PG-compat: report "nested" before the FILTER-specific message. The
   // canonical PG error for `COUNT(x) FILTER (WHERE SUM(y) > 5)` is

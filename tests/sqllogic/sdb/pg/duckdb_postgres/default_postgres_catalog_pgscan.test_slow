@@ -35,6 +35,12 @@ HINT: Choose a database with USE.
 
 
 statement error
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT a.n + 1 FROM x AS a JOIN x AS b ON a.n = b.n WHERE a.n < 3) SELECT n FROM x ORDER BY n;
+----
+db error: ERROR: recursive reference to query "x" must not appear more than once
+
+
+statement error
 REINDEX INDEX pgdc_missing_idx;
 ----
 db error: ERROR: relation "pgdc_missing_idx" does not exist<slt:ignore>

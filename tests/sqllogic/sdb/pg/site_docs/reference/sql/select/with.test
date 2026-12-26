@@ -257,7 +257,7 @@ WITH RECURSIVE paths(startNode, endNode, path) AS (
         -- This ensures that (1) no cycles occur and (2) only nodes that
         -- were not visited by previous (shorter) paths are added to a path.
         WHERE NOT EXISTS (
-                FROM paths previous_paths
+                FROM recurring.paths previous_paths
                 WHERE list_contains(previous_paths.path, node2id)
               )
     )
@@ -297,7 +297,7 @@ WITH RECURSIVE paths(startNode, endNode, path, endReached) AS (
      FROM paths
      JOIN edge ON paths.endNode = node1id
     WHERE NOT EXISTS (
-            FROM paths previous_paths
+            FROM recurring.paths previous_paths
             WHERE list_contains(previous_paths.path, node2id)
           )
       AND paths.endReached = 0

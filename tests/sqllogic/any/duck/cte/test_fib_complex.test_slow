@@ -19,6 +19,7 @@ FROM   (SELECT i FROM generate_series(2,3) AS _(i)) AS "input"("n"),
                     )
                       UNION ALL
                     (WITH
+                       "loop" AS NOT MATERIALIZED (SELECT * FROM "loop"),
                        "fib.assignment.1"(".iteration", ".mark", ".thread.this", ".label.parent", "k", "n") AS (
                          SELECT "input".".iteration",
                                 "input".".mark",

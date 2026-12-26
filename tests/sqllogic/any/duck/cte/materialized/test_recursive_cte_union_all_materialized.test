@@ -24,7 +24,7 @@ with recursive t as MATERIALIZED (select 1 as x union all select x+1 from t as m
 
 # recursive CTE with multiple references and aliases
 query rowsort
-with recursive t as MATERIALIZED (select 1 as x union all select m.x+f.x from t as m, t as f where m.x < 3) select * from t
+with recursive t as MATERIALIZED (select 1 as x union all (WITH t AS NOT MATERIALIZED (SELECT * FROM t) select m.x+f.x from t as m, t as f where m.x < 3)) select * from t
 ----
 1
 2
@@ -66,7 +66,7 @@ with recursive t as MATERIALIZED (select (select min(x) from integers) as x unio
 
 # aggregate function
 query rowsort
-with recursive t as MATERIALIZED (select 1 as x union all select sum(x+1) AS x from t where x < 3 group by x) select * from t
+with recursive t as MATERIALIZED (select 1 as x union all (WITH t AS NOT MATERIALIZED (SELECT * FROM t) select sum(x+1) AS x from t where x < 3 group by x)) select * from t
 ----
 1
 2

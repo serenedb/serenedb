@@ -349,7 +349,7 @@ query rowsort
 WITH RECURSIVE outer_cte(a, b) AS (
 	SELECT 1, 1
 	UNION
-	(
+	(WITH outer_cte AS NOT MATERIALIZED (SELECT * FROM outer_cte) SELECT * FROM (
 		WITH RECURSIVE inner_cte(k, v) USING KEY (k) AS (
 			SELECT a, 0 FROM outer_cte WHERE b < 4
 			UNION
@@ -358,7 +358,7 @@ WITH RECURSIVE outer_cte(a, b) AS (
 		SELECT k, b + 1
 		FROM inner_cte, outer_cte
 		WHERE b < 4
-	)
+	))
 )
 TABLE outer_cte;
 ----

@@ -96,10 +96,10 @@ WITH RECURSIVE r(iter, k, s) AS (
   SELECT 0::INTEGER, i, repeat(md5(i::VARCHAR), 25)
   FROM range(300000) t(i)
   UNION ALL
-  SELECT iter + 1, k, first(s)
+  (WITH r AS NOT MATERIALIZED (SELECT * FROM r) SELECT iter + 1, k, first(s)
   FROM r
   WHERE iter < 2
-  GROUP BY iter, k
+  GROUP BY iter, k)
 )
 SELECT iter, count(*), sum(CASE WHEN s = repeat(md5(k::VARCHAR), 25) THEN 1 ELSE 0 END)
 FROM r

@@ -9,13 +9,13 @@ WITH RECURSIVE t(x, y) AS
     UNION ALL
   SELECT 1, 2
     UNION ALL
-  (SELECT x+1, 1
+  (WITH t AS NOT MATERIALIZED (SELECT * FROM t) (SELECT x+1, 1
   FROM   t
   WHERE  x < 10 AND y = 1
     UNION ALL
   SELECT x+1, 2
   FROM   t
-  WHERE  x < 10 AND y = 2)
+  WHERE  x < 10 AND y = 2))
 )
 SELECT * FROM t ORDER BY x, y;
 ----
@@ -86,13 +86,13 @@ WITH RECURSIVE t(x, y) AS
     UNION
   SELECT 1, 2
     UNION
-  (SELECT x+1, 1
+  (WITH t AS NOT MATERIALIZED (SELECT * FROM t) (SELECT x+1, 1
   FROM   t
   WHERE  x < 10 AND y = 1
     UNION ALL
   SELECT x+1, 1
   FROM   t
-  WHERE  x < 10 AND y = 2)
+  WHERE  x < 10 AND y = 2))
 )
 SELECT * FROM t ORDER BY x, y;
 ----
@@ -147,13 +147,13 @@ WITH RECURSIVE connections(source, dest, carrier) AS (
       FROM trains r
       WHERE r.source = 'A')
   UNION ALL -- two recursive terms below
-     (SELECT c.source, f.dest, f.carrier
+     (WITH connections AS NOT MATERIALIZED (SELECT * FROM connections) (SELECT c.source, f.dest, f.carrier
       FROM connections c, flights f
       WHERE c.dest = f.source
     UNION ALL
       SELECT c.source, r.dest, 'Rail' AS carrier
       FROM connections c, trains r
-      WHERE c.dest = r.source)
+      WHERE c.dest = r.source))
 )
 SELECT * FROM connections ORDER BY source, dest, carrier;
 ----
@@ -175,7 +175,7 @@ WITH RECURSIVE t(x) AS
     UNION
   SELECT 1)
     UNION ALL
-  (SELECT x+1
+  (WITH t AS NOT MATERIALIZED (SELECT * FROM t) (SELECT x+1
   FROM   t
   WHERE  x < 4
     UNION
@@ -185,7 +185,7 @@ WITH RECURSIVE t(x) AS
     UNION ALL
   SELECT x+1
   FROM   t
-  WHERE  x >= 4 AND x < 8)
+  WHERE  x >= 4 AND x < 8))
 ) SELECT * FROM t ORDER BY x;
 ----
 1
@@ -216,7 +216,7 @@ query
 WITH RECURSIVE foo(i) AS
     (values (1)
       UNION
-    (SELECT i+1 FROM foo WHERE i < 2
+    (WITH foo AS NOT MATERIALIZED (SELECT * FROM foo) (SELECT i+1 FROM foo WHERE i < 2
       UNION ALL
     SELECT i+1 FROM foo WHERE i < 2
       UNION
@@ -236,7 +236,7 @@ WITH RECURSIVE foo(i) AS
       UNION ALL
     SELECT i+1 FROM foo WHERE i < 2
       UNION
-    SELECT i+1 FROM foo WHERE i < 2)
+    SELECT i+1 FROM foo WHERE i < 2))
 ) SELECT * FROM foo ORDER BY i;
 ----
 1

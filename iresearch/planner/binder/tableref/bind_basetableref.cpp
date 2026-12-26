@@ -414,6 +414,9 @@ std::unique_ptr<TableRef> Binder::ReaderFor(const FileRef& file) {
 BoundStatement Binder::Bind(FileRef& ref) { return Bind(*ReaderFor(ref)); }
 
 BoundStatement Binder::BindReference(BaseTableRef& ref, CTEBinding& cte) {
+  if (cte.recursive_term) {
+    BindRecursiveReference(ref, cte);
+  }
   cte.Reference();
   const auto& name = cte.GetAlias();
   if (auto recorder = GetRecorder(); recorder && ref.node != 0) {

@@ -9,7 +9,7 @@ show-column-names false
 #Recursive CTE
 
 query
-with recursive t as (select 1 as x union select sum(distinct x+1) from t where x < 3 group by x) select * from t order by x;
+with recursive t as (select 1 as x union (WITH t AS NOT MATERIALIZED (SELECT * FROM t) select sum(distinct x+1) from t where x < 3 group by x)) select * from t order by x;
 ----
 1
 2

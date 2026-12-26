@@ -11,9 +11,12 @@ SET threads=4;
 statement ok
 SET max_execution_time = 30000 * ${SDB_SLOWDOWN};
 
+statement ok
+CREATE MACRO read_last_once(content) AS replace(content, '    (WITH' || chr(10), '    (WITH "🔄" AS NOT MATERIALIZED (SELECT * FROM "🔄"),' || chr(10));
+
 # Counter
 statement ok
-SET VARIABLE flummi_sql = (SELECT content FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/smoke/flummi_counter.sql'));
+SET VARIABLE flummi_sql = (SELECT read_last_once(content) FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/smoke/flummi_counter.sql'));
 
 query
 SELECT * FROM query(getvariable('flummi_sql'));
@@ -37,7 +40,7 @@ statement ok
 INSERT INTO edges SELECT there, here FROM edges;
 
 statement ok
-SET VARIABLE flummi_sql = (SELECT content FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/smoke/flummi_bfs.sql'));
+SET VARIABLE flummi_sql = (SELECT read_last_once(content) FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/smoke/flummi_bfs.sql'));
 
 query
 SELECT * FROM query(getvariable('flummi_sql'));
@@ -67,7 +70,7 @@ statement ok
 INSERT INTO edges SELECT there, here FROM edges;
 
 statement ok
-SET VARIABLE flummi_sql = (SELECT content FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/smoke/flummi_k_core.sql'));
+SET VARIABLE flummi_sql = (SELECT read_last_once(content) FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/smoke/flummi_k_core.sql'));
 
 query
 SELECT * FROM query(getvariable('flummi_sql'));
@@ -102,7 +105,7 @@ INSERT INTO edges VALUES
 	(4, 5, 1);
 
 statement ok
-SET VARIABLE flummi_sql = (SELECT content FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/smoke/flummi_paths.sql'));
+SET VARIABLE flummi_sql = (SELECT read_last_once(content) FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/smoke/flummi_paths.sql'));
 
 query
 SELECT * FROM query(getvariable('flummi_sql'));
@@ -133,7 +136,7 @@ FROM nodes AS node, range(1, 3) offsets(edge_offset);
 
 statement ok
 SET VARIABLE flummi_sql = (
-	SELECT content FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/performance/flummi_community_detection.sql')
+	SELECT read_last_once(content) FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/performance/flummi_community_detection.sql')
 );
 
 query
@@ -176,7 +179,7 @@ INSERT INTO edges SELECT id, id FROM nodes;
 
 statement ok
 SET VARIABLE flummi_sql = (
-	SELECT content FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/performance/flummi_connected_components.sql')
+	SELECT read_last_once(content) FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/performance/flummi_connected_components.sql')
 );
 
 query
@@ -253,7 +256,7 @@ SELECT ((i * 37) % 1000 + (i % 7) * 0.1)::REAL,
 FROM range(2000) points(i);
 
 statement ok
-SET VARIABLE flummi_sql = (SELECT content FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/performance/flummi_kmeans.sql'));
+SET VARIABLE flummi_sql = (SELECT read_last_once(content) FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/performance/flummi_kmeans.sql'));
 
 query
 SELECT * FROM query(getvariable('flummi_sql'));
@@ -350,7 +353,7 @@ CALL truncate_sdb_logs();
 
 statement ok
 SET VARIABLE flummi_sql = (
-	SELECT replace(
+	SELECT read_last_once(replace(
 	           replace(
 	               replace(content,
 	                       'CAST((50) AS INTEGER) AS "height"',
@@ -358,7 +361,7 @@ SET VARIABLE flummi_sql = (
 	               'CAST((50) AS INTEGER) AS "width"',
 	               'CAST((10) AS INTEGER) AS "width"'),
 	           'CAST((50) AS INTEGER) AS "iterations"',
-	           'CAST((10) AS INTEGER) AS "iterations"')
+	           'CAST((10) AS INTEGER) AS "iterations"'))
 	FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/performance/flummi_generations.sql')
 );
 
@@ -388,7 +391,7 @@ CALL truncate_sdb_logs();
 # Materialized fan-out work justifies two workers, so higher thread counts are capped.
 statement ok
 SET VARIABLE flummi_sql = (
-	SELECT replace(
+	SELECT read_last_once(replace(
 	           replace(
 	               replace(content,
 	                       'CAST((50) AS INTEGER) AS "height"',
@@ -396,7 +399,7 @@ SET VARIABLE flummi_sql = (
 	               'CAST((50) AS INTEGER) AS "width"',
 	               'CAST((CASE WHEN current_setting(''standard_vector_size'')::UBIGINT < 1024 THEN 10 ELSE 50 END) AS INTEGER) AS "width"'),
 	           'CAST((50) AS INTEGER) AS "iterations"',
-	           'CAST((3) AS INTEGER) AS "iterations"')
+	           'CAST((3) AS INTEGER) AS "iterations"'))
 	FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/performance/flummi_generations.sql')
 );
 
@@ -459,7 +462,7 @@ statement ok
 SET threads=2;
 
 statement ok
-SET VARIABLE flummi_sql = (SELECT content FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/performance/flummi_life.sql'));
+SET VARIABLE flummi_sql = (SELECT read_last_once(content) FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/performance/flummi_life.sql'));
 
 query
 SELECT * FROM query(getvariable('flummi_sql'));

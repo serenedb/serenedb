@@ -43,6 +43,7 @@ WITH RECURSIVE
 		(SELECT '$'::VARCHAR AS "$label", NULL::BIGINT AS "$output", NULL::BIGINT AS "0")
 		UNION ALL
 		(WITH
+			"@loop" AS NOT MATERIALIZED (SELECT * FROM "@loop"),
 			"0" AS (SELECT NULL FROM "@loop" WHERE "$label" IS NOT DISTINCT FROM '$'),
 			"1" (i) AS (SELECT 0 AS i FROM "0"),
 			"2" (i) AS (SELECT "0" AS i FROM "@loop" WHERE "$label" IS NOT DISTINCT FROM '$loop0'),

@@ -88,9 +88,9 @@ LATERAL (
     WITH RECURSIVE t(n) AS (
         SELECT a.x
         UNION ALL
-        SELECT n + 1 FROM t
+        (WITH t AS NOT MATERIALIZED (SELECT * FROM t) SELECT n + 1 FROM t
         WHERE n < b.y
-          AND NOT EXISTS (SELECT 1 FROM t r WHERE r.n = b.y)
+          AND NOT EXISTS (SELECT 1 FROM t r WHERE r.n = b.y))
     )
     SELECT * FROM t
 ) q

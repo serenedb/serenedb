@@ -20,6 +20,7 @@
 #include "iresearch/parser/expression_map.hpp"
 #include "iresearch/parser/query_node/recursive_cte_node.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
+#include "iresearch/parser/tableref/basetableref.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/definition_recorder.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
@@ -31,8 +32,59 @@
 #include "iresearch/planner/operator/logical_set_operation.hpp"
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
+namespace {
+
+const char* RefusedPlacement(RecursiveReferenceScope scope) {
+  switch (scope) {
+    case RecursiveReferenceScope::OUTER_JOIN:
+      return "within an outer join";
+    case RecursiveReferenceScope::SUBQUERY:
+      return "within a subquery";
+    case RecursiveReferenceScope::INTERSECT:
+      return "within INTERSECT";
+    case RecursiveReferenceScope::EXCEPT:
+      return "within EXCEPT";
+    case RecursiveReferenceScope::QUERY:
+    case RecursiveReferenceScope::JOIN:
+      return nullptr;
+  }
+}
+
+}  // namespace
+
+void Binder::BindRecursiveReference(const BaseTableRef& ref, CTEBinding& cte) {
+  auto query = this;
+  while (query->recursive_reference_scope == RecursiveReferenceScope::JOIN) {
+    query = query->parent.get();
+  }
+  auto placement = RecursiveReferenceScope::QUERY;
+  for (auto binder = this; binder != cte.recursive_term.get();
+       binder = binder->parent.get()) {
+    const auto scope = binder->recursive_reference_scope;
+    if (placement != RecursiveReferenceScope::SUBQUERY &&
+        RefusedPlacement(scope)) {
+      placement = scope;
+    }
+  }
+  auto refused = RefusedPlacement(placement);
+  if (!refused && cte.recursive_reference.IsValid() &&
+      !(cte.recursive_reference == ref.query_location)) {
+    refused = "more than once";
+  }
+  if (refused) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_RECURSION),
+      ERR_MSG("recursive reference to query \"",
+              ref.Table().GetIdentifierName(), "\" must not appear ", refused),
+      CURSOR_POS(ref.query_location.CursorPosition()));
+  }
+  cte.recursive_reference = ref.query_location;
+  query->reads_recursive_reference = true;
+}
 
 BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
   // first recursively visit the recursive CTE operations
@@ -297,6 +349,9 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
     right_binder->bind_context.AddCTEBinding(std::move(binding));
   };
   add_cte(ctename, is_using_key && !union_all ? result.types : internal_types);
+  if (!is_using_key) {
+    right_binder->GetCTEBinding(ctename)->recursive_term = right_binder.get();
+  }
   add_cte(recurring, result.types);
 
   auto right = right_binder->BindNode(*statement.right);

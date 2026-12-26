@@ -77,9 +77,9 @@ FROM   generate_series(1,4) AS _(x), LATERAL
 (WITH RECURSIVE t(y) AS (
   SELECT _.x
     UNION ALL
-  SELECT t1.y + t2.y + _.x
+  (WITH t AS NOT MATERIALIZED (SELECT * FROM t) SELECT t1.y + t2.y + _.x
   FROM   t AS t1, t AS t2
-  WHERE t1.y < 3
+  WHERE t1.y < 3)
 )
 SELECT * FROM t) AS t
 ORDER BY x, y;
@@ -140,9 +140,9 @@ WITH RECURSIVE t AS
 (
 	SELECT 1 AS x
 UNION
-	SELECT SUM(x) AS x
+	(WITH t AS NOT MATERIALIZED (SELECT * FROM t) SELECT SUM(x) AS x
 	FROM t, a
-	WHERE x < _corr
+	WHERE x < _corr)
 )
 SELECT * FROM t) t2
 ORDER BY 1 NULLS LAST;
@@ -160,9 +160,9 @@ WITH RECURSIVE t AS
 (
 	SELECT 1 AS x
 UNION
-	SELECT (SELECT t.x+t2.x FROM t t2 LIMIT 1) AS x
+	(WITH t AS NOT MATERIALIZED (SELECT * FROM t) SELECT (SELECT t.x+t2.x FROM t t2 LIMIT 1) AS x
 	FROM t
-	WHERE x < _corr
+	WHERE x < _corr)
 )
 SELECT * FROM t) t2
 ORDER BY 1 NULLS LAST;
@@ -277,9 +277,9 @@ FROM   generate_series(1,4) AS _(x), LATERAL
 (WITH RECURSIVE t(y) AS (
   SELECT _.x
     UNION
-  SELECT t1.y + t2.y + _.x
+  (WITH t AS NOT MATERIALIZED (SELECT * FROM t) SELECT t1.y + t2.y + _.x
   FROM   t AS t1, t AS t2
-  WHERE t1.y < 3
+  WHERE t1.y < 3)
 )
 SELECT * FROM t) AS t
 ORDER BY x, y;
@@ -361,9 +361,9 @@ LATERAL
 (WITH RECURSIVE "subquery"("x") AS (
   (SELECT "n", true AS "exists")
     UNION ALL
-  SELECT "x" - 1, y
+  (WITH "subquery" AS NOT MATERIALIZED (SELECT * FROM "subquery") SELECT "x" - 1, y
   FROM "subquery" AS _("x"), LATERAL (SELECT NOT EXISTS (SELECT 1 FROM "subquery" AS "input"("a") WHERE "a" > _."x")) AS __(y)
-  WHERE "x" > 0
+  WHERE "x" > 0)
   ) table "subquery")
 ORDER BY "n", "x"
 ;
@@ -385,9 +385,9 @@ LATERAL
 (WITH RECURSIVE "subquery"("x") AS (
   (SELECT "n", true AS "exists")
     UNION ALL
-  SELECT "x" - 1, y
+  (WITH "subquery" AS NOT MATERIALIZED (SELECT * FROM "subquery") SELECT "x" - 1, y
   FROM "subquery" AS _("x"), LATERAL (SELECT (SELECT (SELECT NOT EXISTS (SELECT 1 FROM "subquery" AS "input"("a") WHERE "a" > _."x")))) AS __(y)
-  WHERE "x" > 0
+  WHERE "x" > 0)
   ) table "subquery")
 ORDER BY "n", "x"
 ;
@@ -409,9 +409,9 @@ LATERAL
 (WITH RECURSIVE "subquery"("x", "exists") AS (
   (SELECT "n", true AS "exists")
     UNION ALL
-    SELECT "a" - 1, (SELECT NOT bool_or("input"."x1" > _."a") FROM "subquery" AS "input"("x1"))
+    (WITH "subquery" AS NOT MATERIALIZED (SELECT * FROM "subquery") SELECT "a" - 1, (SELECT NOT bool_or("input"."x1" > _."a") FROM "subquery" AS "input"("x1"))
     FROM "subquery" AS _("a")
-    WHERE "a" > 0
+    WHERE "a" > 0)
   )
   table "subquery")
 ORDER BY "n", "x"

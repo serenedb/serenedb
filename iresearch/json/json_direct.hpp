@@ -173,7 +173,6 @@ struct JsonDirectNodeState {
   idx_t other_rows = 0;
   bool any_object = false;
   JsonFlags found;
-  bool spellings_known = false;
   std::vector<JsonKeyHint> hints;
 };
 
@@ -527,6 +526,7 @@ class JsonDirectDecoder {
 
  private:
   void Refresh(idx_t id, idx_t from, idx_t capacity);
+  template<bool SPELLINGS_KNOWN = false>
   bool Struct(idx_t id, simdjson::ondemand::value& value, idx_t row);
   [[gnu::noinline]] bool StructOfTwoSpellings(idx_t id, const char* json,
                                               idx_t row, bool failed_before);

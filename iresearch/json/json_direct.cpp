@@ -716,6 +716,7 @@ optional_ptr<const JsonKeyHint> JsonDirectDecoder::UnescapedHint(
   return &keys.Find(key, key_scratch);
 }
 
+template<bool SPELLINGS_KNOWN>
 bool JsonDirectDecoder::Struct(idx_t id, ondemand::value& value, idx_t row) {
   auto& node = nodes[id];
   auto& state = states[id];
@@ -744,7 +745,7 @@ bool JsonDirectDecoder::Struct(idx_t id, ondemand::value& value, idx_t row) {
   }
   state.validity->SetValid(row);
   auto found = state.found.Data();
-  if (ABSL_PREDICT_TRUE(!state.spellings_known)) {
+  if constexpr (!SPELLINGS_KNOWN) {
     memset(found, 0, state.found.Size());
   }
   const bool failed_before = failed;
@@ -765,7 +766,7 @@ bool JsonDirectDecoder::Struct(idx_t id, ondemand::value& value, idx_t row) {
       return Decode(node.children[column], child, row);
     });
   if (end != JsonFieldsEnd::DONE) {
-    return !state.spellings_known &&
+    return !SPELLINGS_KNOWN &&
            (end == JsonFieldsEnd::TWO_SPELLINGS || conversion) &&
            StructOfTwoSpellings(id, value.raw_json_token().data(), row,
                                 failed_before);
@@ -785,6 +786,8 @@ bool JsonDirectDecoder::Struct(idx_t id, ondemand::value& value, idx_t row) {
   }
   return true;
 }
+
+template bool JsonDirectDecoder::Struct<false>(idx_t, ondemand::value&, idx_t);
 
 bool JsonDirectDecoder::StructOfTwoSpellings(idx_t id, const char* json,
                                              idx_t row, bool failed_before) {
@@ -812,10 +815,7 @@ bool JsonDirectDecoder::StructOfTwoSpellings(idx_t id, const char* json,
   conversion = false;
   failed = failed_before;
   Null(id, row);
-  state.spellings_known = true;
-  const bool decoded = Struct(id, value, row);
-  state.spellings_known = false;
-  return decoded;
+  return Struct<true>(id, value, row);
 }
 
 bool JsonDirectDecoder::List(idx_t id, ondemand::value& value, idx_t row) {

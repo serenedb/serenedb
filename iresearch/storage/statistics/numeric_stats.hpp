@@ -43,8 +43,8 @@ struct NumericStatsData {
 struct NumericStats {
   //! Unknown statistics - i.e. "has_min" is false, "has_max" is false
   static BaseStatistics CreateUnknown(LogicalType type);
-  //! Empty statistics - min and max are initialized to the domain's maximum and
-  //! minimum
+  //! Empty statistics - min and max start from the maximum and minimum of the
+  //! stored type
   static BaseStatistics CreateEmpty(LogicalType type);
 
   //! Returns true if the stats has a constant value

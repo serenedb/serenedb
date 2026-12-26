@@ -688,8 +688,8 @@ struct RangeBuilder {
 
   std::unique_ptr<Expression> Outside(const Boundary& lower,
                                       const Boundary& upper) const {
-    if (lower.none) {
-      return Below(lower);
+    if (lower.none && InhabitedInfinity() && !domain.floating) {
+      return Infinite(ExpressionType::COMPARE_LESSTHANOREQUALTO);
     }
     if (upper.none) {
       return Disjoin(Below(lower), Top());

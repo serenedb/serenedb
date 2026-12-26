@@ -36,12 +36,6 @@ bool BoundsOrderValues(const LogicalType& type) {
 }
 
 template<typename T>
-void InitializeEmptyFloatingPointStats(BaseStatistics& result) {
-  NumericStats::SetMin(result, std::numeric_limits<T>::quiet_NaN());
-  NumericStats::SetMax(result, NumericLimits<T>::Minimum());
-}
-
-template<typename T>
 bool TryCastBounds(const BaseStatistics& stats, T& min, T& max) {
   const auto& type = stats.GetType();
   if (!type.IsNumeric() || !NumericStats::HasMinMax(stats)) {
@@ -84,18 +78,19 @@ BaseStatistics NumericStats::CreateUnknown(LogicalType type) {
 BaseStatistics NumericStats::CreateEmpty(LogicalType type) {
   BaseStatistics result(std::move(type));
   result.InitializeEmpty();
-  switch (result.GetType().InternalType()) {
-    case PhysicalType::FLOAT:
-      InitializeEmptyFloatingPointStats<float>(result);
-      break;
-    case PhysicalType::DOUBLE:
-      InitializeEmptyFloatingPointStats<double>(result);
-      break;
-    default:
+  VisitPhysicalType(result.GetType().InternalType(), [&]<typename T>() {
+    if constexpr (std::is_same_v<T, interval_t>) {
       SetMin(result, Value::MaximumValue(result.GetType()));
       SetMax(result, Value::MinimumValue(result.GetType()));
-      break;
-  }
+    } else {
+      if constexpr (std::is_floating_point_v<T>) {
+        SetMin(result, std::numeric_limits<T>::quiet_NaN());
+      } else {
+        SetMin(result, NumericLimits<T>::Maximum());
+      }
+      SetMax(result, NumericLimits<T>::Minimum());
+    }
+  });
   return result;
 }
 

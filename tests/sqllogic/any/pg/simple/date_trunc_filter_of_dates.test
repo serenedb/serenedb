@@ -1,0 +1,174 @@
+control substitution on
+
+statement ok
+CREATE TABLE dtfd (k INTEGER, d DATE, ts TIMESTAMP)
+
+statement ok
+INSERT INTO dtfd VALUES (1, '-infinity', '-infinity'), (2, '2020-01-15', '2020-01-15 23:30:00'), (3, '2020-01-16', '2020-01-16 00:00:00'),
+  (4, '294246-12-31', '294246-12-31 23:00:00'), (5, '294247-01-05', '294247-01-05 12:00:00'), (6, '294247-01-10', '294247-01-10 01:00:00'), (7, 'infinity', 'infinity'), (8, NULL, NULL)
+
+foreach column d ts
+
+query
+SELECT k FROM dtfd WHERE date_trunc('month', ${column}) = TIMESTAMP '294247-01-01' ORDER BY k
+----
+k
+5
+6
+
+query
+SELECT k FROM dtfd WHERE date_trunc('month', ${column}) <> TIMESTAMP '294247-01-01' ORDER BY k
+----
+k
+1
+2
+3
+4
+7
+
+query
+SELECT k FROM dtfd WHERE date_trunc('month', ${column}) IS NOT DISTINCT FROM TIMESTAMP '294247-01-01' ORDER BY k
+----
+k
+5
+6
+
+query
+SELECT k FROM dtfd WHERE date_trunc('month', ${column}) IS DISTINCT FROM TIMESTAMP '294247-01-01' ORDER BY k
+----
+k
+1
+2
+3
+4
+7
+8
+
+query
+SELECT k FROM dtfd WHERE date_trunc('month', ${column}) <= TIMESTAMP '294247-01-01' ORDER BY k
+----
+k
+1
+2
+3
+4
+5
+6
+
+query
+SELECT k FROM dtfd WHERE date_trunc('month', ${column}) > TIMESTAMP '294247-01-01' ORDER BY k
+----
+k
+7
+
+query
+SELECT k FROM dtfd WHERE date_trunc('month', ${column}) < TIMESTAMP '294247-01-05' ORDER BY k
+----
+k
+1
+2
+3
+4
+5
+6
+
+query
+SELECT k FROM dtfd WHERE date_trunc('month', ${column}) >= TIMESTAMP '294247-01-05' ORDER BY k
+----
+k
+7
+
+query
+SELECT k FROM dtfd WHERE date_trunc('month', ${column}) IS NOT DISTINCT FROM TIMESTAMP 'infinity' ORDER BY k
+----
+k
+7
+
+query
+SELECT k FROM dtfd WHERE date_trunc('month', ${column}) IS DISTINCT FROM TIMESTAMP '-infinity' ORDER BY k
+----
+k
+2
+3
+4
+5
+6
+7
+8
+
+endloop
+
+query
+SELECT k FROM dtfd WHERE date_trunc('hour', d) IS NOT DISTINCT FROM TIMESTAMP '2020-01-15 00:00:00' ORDER BY k
+----
+k
+2
+
+query
+SELECT k FROM dtfd WHERE date_trunc('hour', d) IS NOT DISTINCT FROM TIMESTAMP '2020-01-15 23:00:00' ORDER BY k
+----
+k
+
+query
+SELECT k FROM dtfd WHERE date_trunc('hour', d) IS DISTINCT FROM TIMESTAMP '2020-01-15 23:00:00' ORDER BY k
+----
+k
+1
+2
+3
+4
+5
+6
+7
+8
+
+query
+SELECT k FROM dtfd WHERE date_trunc('hour', d) >= TIMESTAMP '294247-01-10 03:00:00' ORDER BY k
+----
+k
+7
+
+query
+SELECT k FROM dtfd WHERE date_trunc('hour', d) <= TIMESTAMP '294247-01-10 03:00:00' ORDER BY k
+----
+k
+1
+2
+3
+4
+5
+6
+
+onlyif serenedb
+query
+EXPLAIN (FORMAT compact) SELECT k FROM dtfd WHERE date_trunc('hour', d) IS NOT DISTINCT FROM TIMESTAMP '2020-01-15 00:00:00'
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: dtfd; Projections: k; Column Filter: ((d >= '2020-01-15'::DATE) AND (d < '2020-01-16'::DATE) AND (d IS NOT NULL))
+
+statement ok
+INSERT INTO dtfd VALUES (9, '300000-01-01', NULL)
+
+onlyif serenedb
+query
+SELECT k FROM dtfd WHERE date_trunc('month', d) IS NOT DISTINCT FROM TIMESTAMP 'infinity' ORDER BY k
+----
+k
+7
+
+onlyif serenedb
+query
+SELECT k FROM dtfd WHERE date_trunc('month', d) IS DISTINCT FROM TIMESTAMP '-infinity' ORDER BY k
+----
+k
+2
+3
+4
+5
+6
+7
+8
+9
+
+statement ok
+DROP TABLE dtfd

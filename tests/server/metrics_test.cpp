@@ -20,7 +20,7 @@
 
 #include <gtest/gtest.h>
 
-#include "server/utils/metrics.h"
+#include "server/utils/metrics.hpp"
 
 namespace {
 

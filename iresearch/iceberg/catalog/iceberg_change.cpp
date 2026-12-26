@@ -117,7 +117,8 @@ void IcebergChange::Change(Edit&& edit) {
 }
 
 template<typename T>
-T& IcebergChange::Add(std::optional<T> Update::*kind, std::string_view action) {
+T& IcebergChange::Add(std::optional<T> Update::* kind,
+                      std::string_view action) {
   auto& update = std::get<Update>(_steps.emplace_back());
   auto& added = (update.*kind).emplace();
   added.base_update.action = action;
@@ -141,7 +142,7 @@ bool IcebergChange::CanRepeat() const noexcept {
 
 std::vector<IcebergChange::Requirement> IcebergChange::Requirements() const {
   std::vector<Requirement> requirements;
-  const auto add = [&]<typename T>(std::optional<T> Requirement::*kind,
+  const auto add = [&]<typename T>(std::optional<T> Requirement::* kind,
                                    std::string_view type) -> T& {
     auto& added = (requirements.emplace_back().*kind).emplace();
     added.type = type;
@@ -241,7 +242,8 @@ void IcebergChange::SetPartition(duckdb::IcebergPartitionSpec spec) {
       metadata.default_spec_id = *same;
       return;
     }
-    spec.spec_id = LastOf(metadata.partition_specs, metadata.default_spec_id) + 1;
+    spec.spec_id =
+      LastOf(metadata.partition_specs, metadata.default_spec_id) + 1;
     metadata.default_spec_id = spec.spec_id;
     Add(&Update::add_partition_spec_update, "add-spec").spec =
       spec.ToRESTObject();
@@ -399,10 +401,9 @@ void IcebergChange::AddRows(std::shared_ptr<IcebergPending> pending,
       std::move(entries));
   }
   if (!files.data.empty()) {
-    rows->manifests.emplace_back(
-      IcebergManifestMetadata::FromTableMetadata(
-        metadata, IcebergManifestContentType::DATA),
-      std::move(files.data));
+    rows->manifests.emplace_back(IcebergManifestMetadata::FromTableMetadata(
+                                   metadata, IcebergManifestContentType::DATA),
+                                 std::move(files.data));
   }
   SDB_ASSERT(!rows->manifests.empty() || !files.replaced.empty());
   for (auto& file : files.replaced) {

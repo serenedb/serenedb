@@ -24,6 +24,7 @@
 #include <iresearch/main/builtins.hpp>
 #include <iresearch/planner/column_binding_map.hpp>
 #include <iresearch/planner/expression/bound_aggregate_expression.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
 #include <iresearch/planner/expression_iterator.hpp>
 #include <iresearch/planner/operator/logical_aggregate.hpp>
@@ -67,6 +68,35 @@ class Inputs {
   duckdb::column_binding_map_t<bool> _seen;
   std::vector<Input> _all;
 };
+
+const duckdb::Expression& WithoutIntegerCasts(const duckdb::Expression& expr) {
+  using Cast = duckdb::BoundCastExpression;
+  const auto* input = &expr;
+  while (Cast::IsCast(*input)) {
+    const auto& cast = input->Cast<duckdb::BoundFunctionExpression>();
+    if (Cast::IsTryCast(cast) || !Cast::SourceType(cast).IsIntegral() ||
+        !Cast::TargetType(cast).IsIntegral()) {
+      break;
+    }
+    input = &Cast::Child(cast);
+  }
+  return *input;
+}
+
+const duckdb::Expression& KeyOf(const PlanIndex& plan,
+                                const duckdb::Expression& group) {
+  const auto* key = &WithoutIntegerCasts(group);
+  while (key->GetExpressionClass() == ColumnRef::TYPE) {
+    const auto [binding, computed] =
+      plan.Walk(key->Cast<ColumnRef>().Binding());
+    const auto* input = computed ? &WithoutIntegerCasts(*computed) : nullptr;
+    if (input == computed) {
+      break;
+    }
+    key = input;
+  }
+  return *key;
+}
 
 bool AsksOneColumn(const duckdb::Expression& expr) {
   const auto& aggregate = expr.Cast<duckdb::BoundAggregateExpression>();
@@ -153,9 +183,10 @@ void PushSummary(const duckdb::LogicalAggregate& aggregate) {
     return;
   }
 
+  std::vector<const duckdb::Expression*> groups;
   Inputs keys{plan};
   for (const auto& group : aggregate.groups) {
-    keys.Add(*group);
+    keys.Add(*groups.emplace_back(&KeyOf(plan, *group)));
   }
   duckdb::column_binding_map_t<size_t> slots;
   for (const auto& [binding, computed] : keys.All()) {
@@ -199,7 +230,7 @@ void PushSummary(const duckdb::LogicalAggregate& aggregate) {
     }
     slots.emplace(binding, add(*computed));
   }
-  for (const auto& group : aggregate.groups) {
+  for (const auto* group : groups) {
     if (group->IsVolatile() || group->HasSubquery()) {
       return;
     }

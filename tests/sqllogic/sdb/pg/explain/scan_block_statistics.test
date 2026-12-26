@@ -871,6 +871,28 @@ statement ok
 DROP TABLE sbx_parts;
 
 
+# A look at the keys takes at least a vector, so it is not worth it for blocks that are read in one.
+statement ok
+CREATE TABLE sbx_tiny (id INTEGER, turn INTEGER, note TEXT) WITH (compaction_interval = 0, row_group_size = 2048, block_size = 16384);
+
+
+statement ok
+INSERT INTO sbx_tiny SELECT i, i // 700, md5(i::TEXT) || md5((i + 1)::TEXT) FROM range(8192) r(i) ORDER BY i;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sbx_tiny;
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT turn, sum(octet_length(note)) FROM sbx_tiny GROUP BY turn;
+----
+
+
+statement ok
+DROP TABLE sbx_tiny;
+
+
 statement ok
 RESET threads;
 

@@ -255,14 +255,16 @@ Summaries::Summaries(const SegmentView& segment, const SummaryScope& scope,
 
 BlockChoice* Summaries::Add(const ColumnReader& column,
                             const ColumnstoreProjection& projection) {
-  if (!_parts || projection.answer == Answer::None ||
-      !HoldsStatistics(&column, projection.type)) {
+  if (!_parts || projection.answer == Answer::None) {
     return nullptr;
   }
   if (column.DataBlocks().size() == 1 &&
       !(_whole && absl::c_all_of(_filters, [&](const auto& filter) {
           return filter.field == projection.column_id;
         }))) {
+    return nullptr;
+  }
+  if (!HoldsStatistics(&column, projection.type)) {
     return nullptr;
   }
   if (!_keys) {

@@ -21,15 +21,6 @@ struct WKBTypes {
 		return true;
 	}
 
-	static bool FromWKBCast(Vector &source, Vector &result, idx_t count, CastParameters &params) {
-		try {
-			return Geometry::FromBinary(source, result, count, params.strict);
-		} catch (...) {
-			HandleCastError::AssignError("Failed to cast WKB_BLOB to GEOMETRY", params);
-			return false;
-		}
-	}
-
 	static void Register(BuiltinFunctions &loader) {
 
 		// Register the WKB_BLOB type
@@ -37,7 +28,7 @@ struct WKBTypes {
 
 		// Also register casts
 		// WKB_BLOB -> GEOMETRY (Implicit)
-		loader.AddCastFunction(WKB_BLOB(), LogicalType::GEOMETRY(), FromWKBCast, 1);
+		loader.AddCastFunction(WKB_BLOB(), LogicalType::GEOMETRY(), DefaultCasts::BlobToGeoCast, 1);
 
 		// WKB_BLOB -> BLOB (Implicit)
 		loader.AddCastFunction(WKB_BLOB(), LogicalType::BLOB, DefaultCasts::ReinterpretCast, 1);

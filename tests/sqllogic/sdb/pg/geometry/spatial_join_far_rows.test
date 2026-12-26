@@ -1,0 +1,98 @@
+statement ok
+SET threads = 1;
+
+statement ok
+SET disabled_optimizers = 'join_order,build_side_probe_side';
+
+statement ok
+CREATE TABLE places AS
+SELECT kind, i AS id, ST_Point(i % 2 * 5 + i / 2 % 25 * 0.04, i / 50 * 0.01) AS geom
+FROM generate_series(0, 4999) i, (VALUES ('near'), ('metres'), ('far'), ('ladder'), ('around'), ('largest'), ('infinite'), ('nan')) k(kind);
+
+statement ok
+INSERT INTO places VALUES
+('metres', -1, ST_Point(1489000, 6892000)),
+('far', -1, ST_Point(1e30, 1e30)),
+('around', -1, ST_MakeEnvelope(-1e30, -1e30, 1e30, 1e30)),
+('largest', -1, ST_Point(-3.4028234663852886e38, -3.4028234663852886e38)),
+('largest', -2, ST_Point(3.4028234663852886e38, 3.4028234663852886e38)),
+('infinite', -1, ST_Point(1e300, -1e300)),
+('nan', -1, 'LINESTRING(0 0, nan nan, 1 1)'::GEOMETRY),
+('one', 1, ST_Point(0.04, 0.07));
+
+statement ok
+INSERT INTO places SELECT 'ladder', -i, ST_Point(power(10, i), -power(10, i)) FROM generate_series(4, 38) i;
+
+statement ok
+INSERT INTO places SELECT 'identical', i, ST_MakeEnvelope(0, 0, 0.5, 0.5) FROM generate_series(1, 100000) i;
+
+statement ok
+INSERT INTO places
+SELECT 'last_bit', i, ST_Point(CASE WHEN i % 2 = 0 THEN 1 ELSE 1.00000011920928955078125 END, CASE WHEN i % 3 = 0 THEN 1 ELSE 1.00000011920928955078125 END)
+FROM generate_series(1, 5000) i;
+
+statement ok
+CREATE MACRO in_tree_order(k) AS TABLE
+SELECT k AS kind, count(*) AS found, count(*) FILTER (WHERE side <> previous) AS jumps_between_clusters
+FROM (SELECT side, lag(side) OVER () AS previous
+      FROM (SELECT p.id % 2 AS side
+            FROM (SELECT ST_MakeEnvelope(-1, -1, 7, 2) AS geom) area JOIN (SELECT * FROM places WHERE kind = k) p ON ST_Contains(area.geom, p.geom)) joined) streamed;
+
+query
+FROM in_tree_order('near') UNION ALL FROM in_tree_order('metres') UNION ALL FROM in_tree_order('far') UNION ALL FROM in_tree_order('ladder')
+UNION ALL FROM in_tree_order('around') UNION ALL FROM in_tree_order('largest') UNION ALL FROM in_tree_order('infinite') UNION ALL FROM in_tree_order('nan')
+ORDER BY kind;
+----
+kind	found	jumps_between_clusters
+around	5000	1
+far	5000	1
+infinite	5000	1
+ladder	5000	1
+largest	5000	1
+metres	5000	1
+nan	5000	1
+near	5000	1
+
+statement ok
+CREATE TABLE probes AS
+SELECT i AS id, ST_Point(i % 2 * 5 + i % 25 * 0.04, i * 7 % 100 * 0.01) AS geom FROM generate_series(1, 20) i;
+
+statement ok
+INSERT INTO probes VALUES
+(21, ST_Point(1489000, 6892000)),
+(22, ST_Point(1e30, 1e30)),
+(23, ST_Point(1e10, -1e10)),
+(24, ST_Point(-3.4028234663852886e38, -3.4028234663852886e38)),
+(25, ST_Point(3.4028234663852886e38, 3.4028234663852886e38)),
+(26, ST_Point(1e300, -1e300)),
+(27, ST_Point(1, 1)),
+(28, ST_Point(1.00000011920928955078125, 1)),
+(29, ST_MakeEnvelope(0.5, 0.2, 5.5, 0.3)),
+(30, ST_MakeEnvelope(-1e30, -1e30, 1e30, 1e30)),
+(31, 'LINESTRING(0 0, nan nan, 1 1)'::GEOMETRY);
+
+statement ok
+CREATE MACRO compare(k) AS TABLE
+SELECT k AS kind,
+       (SELECT ROW(count(*), sum(a.id * p.id)) FROM probes a JOIN (SELECT * FROM places WHERE kind = k) p ON ST_Intersects(a.geom, p.geom)) AS joined,
+       (SELECT ROW(count(*), sum(a.id * p.id)) FROM probes a, (SELECT * FROM places WHERE kind = k) p WHERE ST_Intersects(a.geom, p.geom) IS TRUE) AS compared;
+
+query
+FROM compare('near') UNION ALL FROM compare('metres') UNION ALL FROM compare('far') UNION ALL FROM compare('ladder') UNION ALL FROM compare('around')
+UNION ALL FROM compare('largest') UNION ALL FROM compare('infinite') UNION ALL FROM compare('nan') UNION ALL FROM compare('identical')
+UNION ALL FROM compare('last_bit') UNION ALL FROM compare('one') UNION ALL FROM compare('none')
+ORDER BY kind;
+----
+kind	joined	compared
+around	(5322,385574247)	(5322,385574247)
+far	(5297,385574585)	(5297,385574585)
+identical	(500000,355003550000)	(500000,355003550000)
+infinite	(5296,385574611)	(5296,385574611)
+ladder	(5323,385560637)	(5323,385560637)
+largest	(5297,385574563)	(5297,385574563)
+last_bit	(6666,489634158)	(6666,489634158)
+metres	(5297,385574586)	(5297,385574586)
+nan	(5295,385574637)	(5295,385574637)
+near	(5295,385574637)	(5295,385574637)
+none	(0,)	(0,)
+one	(1,30)	(1,30)

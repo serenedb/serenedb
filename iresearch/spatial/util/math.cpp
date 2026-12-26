@@ -1,10 +1,7 @@
 #include "iresearch/spatial/util/math.hpp"
 #include "iresearch/common/assert.hpp"
 
-#include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
-
-#include <charconv>
 
 namespace duckdb {
 
@@ -35,36 +32,6 @@ void MathUtil::format_coord(double d, std::vector<char> &buffer, int32_t precisi
 	D_ASSERT(precision >= 0 && precision <= 15);
 	const auto str = FormatTrimmed(d, precision);
 	buffer.insert(buffer.end(), str.c_str(), str.c_str() + str.size());
-}
-
-static std::string FormatShortest(double d) {
-	if (d == 0) {
-		d = 0;
-	}
-	char buf[64];
-	const auto res = std::to_chars(buf, buf + sizeof(buf), d);
-	const std::string_view str(buf, res.ptr - buf);
-	const auto dot = str.find('.');
-	if (dot != std::string_view::npos && str.find('e') == std::string_view::npos && str.size() - dot - 1 > 15) {
-		return FormatTrimmed(d, 15);
-	}
-	return std::string(str);
-}
-
-std::string MathUtil::format_coord(double d) {
-	return FormatShortest(d);
-}
-
-std::string MathUtil::format_coord(double x, double y) {
-	return absl::StrCat(FormatShortest(x), " ", FormatShortest(y));
-}
-
-std::string MathUtil::format_coord(double x, double y, double zm) {
-	return absl::StrCat(FormatShortest(x), " ", FormatShortest(y), " ", FormatShortest(zm));
-}
-
-std::string MathUtil::format_coord(double x, double y, double z, double m) {
-	return absl::StrCat(FormatShortest(x), " ", FormatShortest(y), " ", FormatShortest(z), " ", FormatShortest(m));
 }
 
 } // namespace duckdb

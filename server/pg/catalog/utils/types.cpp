@@ -18,17 +18,17 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/utils/types.h"
+#include "pg/catalog/utils/types.hpp"
 
 #include <iresearch/function/type_constructor.hpp>
 #include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
-#include "catalog/oid.h"
-#include "pg/catalog/builtin/builtin.h"
-#include "pg/catalog/utils/lookup.h"
-#include "pg/catalog/utils/session.h"
+#include "catalog/oid.hpp"
+#include "pg/catalog/builtin/builtin.hpp"
+#include "pg/catalog/utils/lookup.hpp"
+#include "pg/catalog/utils/session.hpp"
 
 namespace sdb::pg {
 

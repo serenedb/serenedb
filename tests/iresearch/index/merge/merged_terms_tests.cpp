@@ -24,7 +24,7 @@
 #include <iresearch/index/merge/doc_map.hpp>
 #include <iresearch/index/merge/merge_progress.hpp>
 #include <iresearch/index/merge/merged_postings.hpp>
-#include <iresearch/index/merge/merged_terms.tpp>
+#include <iresearch/index/merge/merged_terms_impl.hpp>
 #include <memory>
 #include <optional>
 #include <span>

@@ -150,8 +150,8 @@ OverloadIndexes ChooseOverloads(const FunctionSet<T>& set,
   for (const auto i : cheapest) {
     signatures.push_back(&set.functions[i]->GetSignature());
   }
-  return {cheapest[ChooseForParameters(signatures, arguments,
-                                       infer_parameters)]};
+  return {
+    cheapest[ChooseForParameters(signatures, arguments, infer_parameters)]};
 }
 
 template<typename T>

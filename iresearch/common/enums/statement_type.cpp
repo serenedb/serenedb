@@ -1,21 +1,33 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/common/enums/statement_type.hpp"
 
 #include <absl/strings/strip.h>
+
 #include <magic_enum/magic_enum.hpp>
 
-#include "catalog/transaction.h"
+#include "catalog/transaction.hpp"
 
 namespace duckdb {
 
 std::string_view StatementTypeToString(StatementType type) {
-	return absl::StripSuffix(magic_enum::enum_name(type), "_STATEMENT");
+  return absl::StripSuffix(magic_enum::enum_name(type), "_STATEMENT");
 }
 
 void StatementProperties::Writes(sdb::catalog::Oid server) {
-	if (writes && *writes != server) {
-		sdb::catalog::ThrowWritesTwoPlaces();
-	}
-	writes = server;
+  if (writes && *writes != server) {
+    sdb::catalog::ThrowWritesTwoPlaces();
+  }
+  writes = server;
 }
 
-} // namespace duckdb
+}  // namespace duckdb

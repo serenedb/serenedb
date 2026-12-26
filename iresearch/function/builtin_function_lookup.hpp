@@ -24,7 +24,7 @@
 #include <string_view>
 #include <vector>
 
-#include "catalog/object.h"
+#include "catalog/object.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/function/aggregate_function.hpp"
 #include "iresearch/function/scalar_function.hpp"

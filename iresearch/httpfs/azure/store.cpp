@@ -36,7 +36,7 @@
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/types/uuid.hpp>
 
-#include "catalog/secret.h"
+#include "catalog/secret.hpp"
 
 namespace irs::httpfs::azure {
 namespace {

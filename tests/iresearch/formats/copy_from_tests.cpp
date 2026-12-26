@@ -33,7 +33,7 @@
 #include <string_view>
 #include <vector>
 
-#include "pg/connection_context.h"
+#include "pg/connection_context.hpp"
 #include "test_resources.hpp"
 #include "tests_shared.hpp"
 

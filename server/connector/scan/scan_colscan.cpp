@@ -23,8 +23,8 @@
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
-#include "connector/full_scanner.h"
-#include "connector/scan/scan_state.h"
+#include "connector/full_scanner.hpp"
+#include "connector/scan/scan_state.hpp"
 
 namespace sdb::connector {
 namespace {

@@ -47,7 +47,7 @@
 #include <iresearch/formats/column/codecs/compression_function.hpp>
 #include <iresearch/formats/column/codecs/dictionary_cache.hpp>
 #include <iresearch/formats/column/codecs/registry.hpp>
-#include <iresearch/formats/column/codecs/text/dictionary_scan.tpp>
+#include <iresearch/formats/column/codecs/text/dictionary_scan.hpp>
 #include <iresearch/formats/column/codecs/text/fsst.hpp>
 #include <iresearch/formats/column/codecs/text/onpair.hpp>
 #include <iresearch/formats/column/codecs/text/segment_buffer.hpp>

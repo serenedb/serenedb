@@ -22,7 +22,7 @@
 
 #include <memory>
 
-#include "catalog/source.h"
+#include "catalog/source.hpp"
 #include "iresearch/clickhouse/clickhouse_connection.hpp"
 
 namespace sdb::remote {

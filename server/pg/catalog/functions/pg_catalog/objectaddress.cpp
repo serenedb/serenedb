@@ -32,16 +32,16 @@
 #include <string>
 #include <string_view>
 
-#include "catalog/names.h"
-#include "catalog/statement/describe.h"
-#include "pg/catalog/builtin/builtin.h"
-#include "pg/catalog/engine/builtin_functions.h"
-#include "pg/catalog/functions/functions.h"
-#include "pg/catalog/functions/pg_catalog/regproc.h"
-#include "pg/catalog/oids.h"
-#include "pg/catalog/utils/columns.h"
-#include "pg/catalog/utils/lookup.h"
-#include "pg/sql_utils.h"
+#include "catalog/names.hpp"
+#include "catalog/statement/describe.hpp"
+#include "pg/catalog/builtin/builtin.hpp"
+#include "pg/catalog/engine/builtin_functions.hpp"
+#include "pg/catalog/functions/functions.hpp"
+#include "pg/catalog/functions/pg_catalog/regproc.hpp"
+#include "pg/catalog/oids.hpp"
+#include "pg/catalog/utils/columns.hpp"
+#include "pg/catalog/utils/lookup.hpp"
+#include "pg/sql_utils.hpp"
 
 using irs::pg::RegKind;
 using sdb::catalog::Kind;

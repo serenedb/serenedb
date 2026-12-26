@@ -137,7 +137,8 @@ std::string SchemaSql(std::string_view schema, bool standard) {
                       QuotedText(kPostgresDialect, schema));
 }
 
-std::string StandardColumnsSql(std::string_view schema, const NamePattern& name) {
+std::string StandardColumnsSql(std::string_view schema,
+                               const NamePattern& name) {
   return absl::StrCat(
     "SELECT t.table_name, CASE WHEN t.table_type = 'VIEW' THEN 'v' ELSE '' "
     "END, 'f', 0, -1, c.column_name, c.ordinal_position, "
@@ -147,7 +148,8 @@ std::string StandardColumnsSql(std::string_view schema, const NamePattern& name)
     "LEFT JOIN information_schema.columns c ON c.table_schema = t.table_schema "
     "AND c.table_name = t.table_name\n"
     "WHERE t.table_schema = ",
-    QuotedText(kPostgresDialect, schema), AndNamed(kPostgresDialect, "t.table_name", name),
+    QuotedText(kPostgresDialect, schema),
+    AndNamed(kPostgresDialect, "t.table_name", name),
     "\nORDER BY t.table_name, c.ordinal_position");
 }
 
@@ -176,7 +178,8 @@ std::string ColumnsSql(std::string_view schema, const NamePattern& name,
     "LEFT JOIN pg_catalog.pg_description cc ON cc.objoid = c.oid AND "
     "cc.classoid = 'pg_catalog.pg_class'::regclass AND cc.objsubid = 0\n"
     "WHERE c.relkind IN ('r', 'v', 'm', 'f', 'p') AND n.nspname = ",
-    QuotedText(kPostgresDialect, schema), AndNamed(kPostgresDialect, "c.relname", name),
+    QuotedText(kPostgresDialect, schema),
+    AndNamed(kPostgresDialect, "c.relname", name),
     "\nORDER BY c.relname, a.attnum");
 }
 
@@ -187,7 +190,8 @@ std::string KeysSql(std::string_view schema, const NamePattern& name) {
     "JOIN pg_catalog.pg_class c ON c.oid = k.conrelid\n"
     "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace\n"
     "WHERE k.contype IN ('p', 'u') AND n.nspname = ",
-    QuotedText(kPostgresDialect, schema), AndNamed(kPostgresDialect, "c.relname", name),
+    QuotedText(kPostgresDialect, schema),
+    AndNamed(kPostgresDialect, "c.relname", name),
     "\nORDER BY c.relname, k.contype, k.oid");
 }
 
@@ -198,7 +202,8 @@ std::string EnumsSql(std::string_view schema, const NamePattern& name) {
     "JOIN pg_catalog.pg_type t ON t.oid = e.enumtypid\n"
     "JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace\n"
     "WHERE n.nspname = ",
-    QuotedText(kPostgresDialect, schema), AndNamed(kPostgresDialect, "t.typname", name),
+    QuotedText(kPostgresDialect, schema),
+    AndNamed(kPostgresDialect, "t.typname", name),
     "\nORDER BY t.typname, e.enumsortorder");
 }
 
@@ -216,7 +221,8 @@ std::string CompositesSql(std::string_view schema, const NamePattern& name) {
     "LEFT JOIN pg_catalog.pg_type e ON e.oid = s.typelem\n"
     "WHERE t.typtype = 'c' AND n.nspname = ",
     QuotedText(kPostgresDialect, schema),
-    name.name.empty() ? " AND c.relkind = 'c'" : AndNamed(kPostgresDialect, "t.typname", name),
+    name.name.empty() ? " AND c.relkind = 'c'"
+                      : AndNamed(kPostgresDialect, "t.typname", name),
     "\nORDER BY t.typname, a.attnum");
 }
 
@@ -226,8 +232,8 @@ std::string IndexesSql(std::string_view schema, const NamePattern& name) {
     "FROM pg_catalog.pg_class c\n"
     "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace\n"
     "WHERE c.relkind IN ('i', 'I') AND n.nspname = ",
-    QuotedText(kPostgresDialect, schema), AndNamed(kPostgresDialect, "c.relname", name),
-    "\nORDER BY c.relname");
+    QuotedText(kPostgresDialect, schema),
+    AndNamed(kPostgresDialect, "c.relname", name), "\nORDER BY c.relname");
 }
 
 template<typename T>
@@ -329,8 +335,8 @@ class SchemaReader final {
       auto own = std::make_unique<PostgresOwn>();
       auto object = Relation(columns, row, *own);
       irs::containers::FlatHashMap<int32_t, uint32_t> positions;
-      for (; row != columns.Rows() &&
-             columns.Value(row, Field::Relation) == name;
+      for (;
+           row != columns.Rows() && columns.Value(row, Field::Relation) == name;
            ++row) {
         if (!columns.IsNull(row, Field::Column)) {
           positions.emplace(
@@ -407,8 +413,7 @@ class SchemaReader final {
       object.row_id_columns.push_back(duckdb::COLUMN_IDENTIFIER_TABLE_OID);
     }
     if (double rows = -1;
-        pages > 0 &&
-        absl::SimpleAtod(columns.Value(row, Field::Rows), &rows) &&
+        pages > 0 && absl::SimpleAtod(columns.Value(row, Field::Rows), &rows) &&
         rows >= 0) {
       object.rows = static_cast<uint64_t>(rows);
     }
@@ -439,8 +444,8 @@ class SchemaReader final {
     auto select = cast ? absl::StrCat(quoted, *cast) : std::string{};
     own.columns.push_back(
       {.name = std::move(quoted), .select = std::move(select)});
-    const bool comparable = type.id() != duckdb::LogicalTypeId::VARCHAR ||
-                            ComparesAsText(remote.oid);
+    const bool comparable =
+      type.id() != duckdb::LogicalTypeId::VARCHAR || ComparesAsText(remote.oid);
     const bool not_null = columns.Value(row, Field::NotNull) == "t";
     const char kind = LetterOf(columns.Value(row, Field::TypeKind));
     object.columns.push_back({
@@ -509,16 +514,15 @@ class PostgresSession final : public SqlSession {
     const NamePattern name{like, true};
     ReadSchema(call, schema, found, [&](const SchemaReader& reader) {
       if (standard) {
-        reader.Relations(
-          Ask(call, StandardColumnsSql(schema, name)).front(), {});
+        reader.Relations(Ask(call, StandardColumnsSql(schema, name)).front(),
+                         {});
         return;
       }
       const auto results = Ask(
-        call, absl::StrCat(EnumsSql(schema, name), ";\n",
-                           CompositesSql(schema, name), ";\n",
-                           ColumnsSql(schema, name, _source.Version()), ";\n",
-                           KeysSql(schema, name), ";\n",
-                           IndexesSql(schema, name)));
+        call,
+        absl::StrCat(EnumsSql(schema, name), ";\n", CompositesSql(schema, name),
+                     ";\n", ColumnsSql(schema, name, _source.Version()), ";\n",
+                     KeysSql(schema, name), ";\n", IndexesSql(schema, name)));
       reader.Enums(results[0]);
       reader.Composites(results[1]);
       reader.Relations(results[2], results[3]);
@@ -551,8 +555,8 @@ class PostgresSession final : public SqlSession {
     };
     ReadSchema(call, schema, keep, [&](const SchemaReader& reader) {
       if (set == catalog::NameSet::Relations && standard) {
-        reader.Relations(
-          Ask(call, StandardColumnsSql(schema, name)).front(), {});
+        reader.Relations(Ask(call, StandardColumnsSql(schema, name)).front(),
+                         {});
       } else if (set == catalog::NameSet::Relations) {
         const auto results =
           Ask(call, absl::StrCat(ColumnsSql(schema, name, _source.Version()),
@@ -561,9 +565,9 @@ class PostgresSession final : public SqlSession {
         reader.Relations(results[0], results[1]);
         reader.Indexes(results[2]);
       } else if (set == catalog::NameSet::Types && !standard) {
-        const auto results = Ask(call, absl::StrCat(EnumsSql(schema, name),
-                                                    ";\n",
-                                                    CompositesSql(schema, name)));
+        const auto results =
+          Ask(call, absl::StrCat(EnumsSql(schema, name), ";\n",
+                                 CompositesSql(schema, name)));
         reader.Enums(results[0]);
         reader.Composites(results[1]);
       }
@@ -725,8 +729,7 @@ class PostgresSession final : public SqlSession {
           type_of, found});
   }
 
-  SqlParts Split(RemoteCall& call, const RemoteObject& object,
-                 uint32_t) final {
+  SqlParts Split(RemoteCall& call, const RemoteObject& object, uint32_t) final {
     SqlParts parts;
     const auto pages = OwnOf(object).pages;
     const uint64_t asked =

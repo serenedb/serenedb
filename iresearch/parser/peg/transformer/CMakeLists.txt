@@ -41,8 +41,11 @@ add_library_unity(
   transform_set.cpp
   transform_transaction.cpp
   transform_update.cpp
-  transform_vacuum.cpp)
+  transform_vacuum.cpp
+)
 
 set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_parser_peg_transformer>
-    PARENT_SCOPE)
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_parser_peg_transformer>
+    PARENT_SCOPE
+)

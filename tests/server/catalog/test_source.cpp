@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "test_source.h"
+#include "test_source.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -30,9 +30,9 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/builtin.h"
-#include "catalog/definition.h"
-#include "catalog/kind.h"
+#include "catalog/builtin.hpp"
+#include "catalog/definition.hpp"
+#include "catalog/kind.hpp"
 
 namespace sdb::catalog::test {
 namespace {

@@ -28,7 +28,7 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/object.h"
+#include "catalog/object.hpp"
 #include "iresearch/common/enums/order_type.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/named_parameter_map.hpp"
@@ -190,8 +190,7 @@ class FunctionBinder {
     ClientContext& context, const BoundAggregateFunction& inner_function,
     std::unique_ptr<FunctionData> inner_bind_info,
     const LogicalType& buffer_struct,
-    const std::vector<SortedAggregateStateOrder>& orders,
-    idx_t argument_count);
+    const std::vector<SortedAggregateStateOrder>& orders, idx_t argument_count);
 
  private:
   void PlaceConstants(

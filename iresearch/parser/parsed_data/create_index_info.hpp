@@ -25,7 +25,7 @@
 #include <string>
 #include <vector>
 
-#include "catalog/definition.h"
+#include "catalog/definition.hpp"
 #include "iresearch/common/enums/order_type.hpp"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/parser/parsed_data/create_info.hpp"

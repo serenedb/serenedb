@@ -18,16 +18,16 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/index_source_factory.h"
+#include "connector/index_source_factory.hpp"
 
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
-#include "connector/index_source_external_lookup.h"
-#include "connector/index_source_native.h"
-#include "connector/scan/scan_bind.h"
-#include "connector/view_fast_path.h"
+#include "connector/index_source_external_lookup.hpp"
+#include "connector/index_source_native.hpp"
+#include "connector/scan/scan_bind.hpp"
+#include "connector/view_fast_path.hpp"
 
 namespace sdb::connector {
 

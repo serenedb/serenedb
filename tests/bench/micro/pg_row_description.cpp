@@ -25,8 +25,8 @@
 #include <string>
 #include <vector>
 
-#include "network/pg/wire_frames.h"
-#include "server/utils/message_buffer.h"
+#include "network/pg/wire_frames.hpp"
+#include "server/utils/message_buffer.hpp"
 
 namespace {
 

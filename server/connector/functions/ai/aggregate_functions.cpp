@@ -39,8 +39,8 @@
 #include <utility>
 #include <vector>
 
-#include "connector/functions/ai/chat.h"
-#include "connector/functions/ai/common.h"
+#include "connector/functions/ai/chat.hpp"
+#include "connector/functions/ai/common.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
 namespace sdb::connector::ai {
@@ -98,12 +98,12 @@ struct AggState {
 };
 
 struct AggOperation {
-  template<class STATE>
+  template<typename STATE>
   static void Initialize(STATE& state) {
     state.values = nullptr;
   }
 
-  template<class INPUT_TYPE, class STATE, class OP>
+  template<typename INPUT_TYPE, typename STATE, typename OP>
   static void Operation(STATE& state, const INPUT_TYPE& input,
                         duckdb::AggregateUnaryInput&) {
     if (state.values == nullptr) {
@@ -112,7 +112,7 @@ struct AggOperation {
     state.values->emplace_back(input.GetData(), input.GetSize());
   }
 
-  template<class INPUT_TYPE, class STATE, class OP>
+  template<typename INPUT_TYPE, typename STATE, typename OP>
   static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
                                 duckdb::AggregateUnaryInput& unary,
                                 duckdb::idx_t count) {
@@ -121,7 +121,7 @@ struct AggOperation {
     }
   }
 
-  template<class STATE, class OP>
+  template<typename STATE, typename OP>
   static void Combine(const STATE& source, STATE& target,
                       duckdb::AggregateInputData& input) {
     if (source.values == nullptr) {
@@ -140,7 +140,7 @@ struct AggOperation {
     }
   }
 
-  template<class STATE>
+  template<typename STATE>
   static void Destroy(STATE& state, duckdb::AggregateInputData&) {
     delete state.values;
   }

@@ -12,6 +12,8 @@
 #include <absl/algorithm/container.h>
 
 #include <memory>
+#include <optional>
+#include <span>
 #include <vector>
 
 #include "iresearch/common/assert.hpp"
@@ -50,9 +52,8 @@ struct AggregatedColumnInfo {
   ColumnBinding binding;
   LogicalType input_type;
   LogicalType result_type;
-  SumKind sum = SumKind::NONE;
-  bool characters = false;
-  optional_ptr<const BaseStatistics> stats;
+  bool is_sum = false;
+  bool in_characters = false;
 };
 
 struct ValueComparator {
@@ -141,8 +142,8 @@ bool TryGetLengthInfo(const Expression& expr, AggregatedColumnInfo& info) {
   }
   const auto& function = downCast<BoundFunctionExpression>(expr);
   const auto& name = function.Function().GetName();
-  const bool bytes = name == "octet_length" || name == "strlen";
-  if (!bytes && name != "length" && name != "len" && name != "char_length" &&
+  const bool in_bytes = name == "octet_length" || name == "strlen";
+  if (!in_bytes && name != "length" && name != "len" && name != "char_length" &&
       name != "character_length") {
     return false;
   }
@@ -156,8 +157,25 @@ bool TryGetLengthInfo(const Expression& expr, AggregatedColumnInfo& info) {
     return false;
   }
   info.result_type = function.GetReturnType();
-  info.sum = info.sum == SumKind::NONE ? SumKind::NONE : SumKind::BYTES;
-  info.characters = !bytes && id == LogicalTypeId::VARCHAR;
+  info.in_characters = !in_bytes && id == LogicalTypeId::VARCHAR;
+  return true;
+}
+
+bool TryGetColumnOrLengthInfo(const Expression& expr,
+                              AggregatedColumnInfo& info) {
+  return TryGetColumnInfo(expr, info) || TryGetLengthInfo(expr, info);
+}
+
+bool TrySkipProjection(LogicalProjection& proj, AggregatedColumnInfo& info,
+                       bool (*try_get_info)(const Expression&,
+                                            AggregatedColumnInfo&)) {
+  auto below = info;
+  if (!try_get_info(proj.GetExpression(info.binding), below) ||
+      !IsSafeMinMaxCast(below.result_type, info.input_type)) {
+    return false;
+  }
+  below.result_type = std::move(info.result_type);
+  info = std::move(below);
   return true;
 }
 
@@ -217,17 +235,42 @@ StatsValue TryGetValueFromStats(const PartitionStatistics& stats,
   return StatsValue::FOUND;
 }
 
-bool HasAnswer(const BaseStatistics& stats,
-               const AggregatedColumnInfo& column) {
+bool HasCountAndSum(const BaseStatistics& stats,
+                    const AggregatedColumnInfo& info) {
   if (!stats.NullCount().IsValid()) {
     return false;
   }
-  if (column.sum == SumKind::NONE || !stats.CanHaveNoNull()) {
-    return true;
+  return !info.is_sum ||
+         (stats.Sum() &&
+          !(info.in_characters && StringStats::CanContainUnicode(stats)));
+}
+
+std::optional<Value> TryGetCountOrSum(
+  std::span<const PartitionStatistics> partitions,
+  const StorageIndex& storage_index, const AggregatedColumnInfo& info,
+  const LogicalType& result_type) {
+  idx_t count = 0;
+  hugeint_t sum = 0;
+  for (const auto& partition : partitions) {
+    if (partition.count_type == CountType::COUNT_APPROXIMATE ||
+        !partition.partition_row_group) {
+      return std::nullopt;
+    }
+    const auto stats =
+      partition.partition_row_group->GetColumnStatistics(storage_index);
+    if (!stats || !HasCountAndSum(*stats, info)) {
+      return std::nullopt;
+    }
+    count += partition.count - stats->NullCount().GetIndex();
+    if (info.is_sum && !Hugeint::TryAddInPlace(sum, *stats->Sum())) {
+      return std::nullopt;
+    }
   }
-  return BaseStatistics::SumKindOf(stats.GetType()) == column.sum &&
-         stats.Sum() &&
-         !(column.characters && StringStats::CanContainUnicode(stats));
+  if (!info.is_sum) {
+    return Value::BIGINT(NumericCast<int64_t>(count));
+  }
+  return count == 0 ? Value(result_type)
+                    : Value::HUGEINT(sum).WithType(result_type);
 }
 
 bool GroupingSetCanIntroduceNull(const LogicalAggregate& aggr,
@@ -259,7 +302,7 @@ void StatisticsPropagator::TryExecuteAggregates(
   std::vector<idx_t> count_star_idxs;
   std::vector<AggregatedColumnInfo> min_max_columns;
   std::vector<std::unique_ptr<ValueComparator>> comparators;
-  std::vector<AggregatedColumnInfo> sums;
+  std::vector<AggregatedColumnInfo> count_sum_columns;
 
   for (idx_t i = 0; i < aggr.expressions.size(); i++) {
     auto& aggr_ref = aggr.expressions[i];
@@ -296,21 +339,17 @@ void StatisticsPropagator::TryExecuteAggregates(
       count_star_idxs.push_back(i);
     } else if (fun_name == "count" || fun_name == "sum" ||
                fun_name == "sum_no_overflow") {
-      AggregatedColumnInfo column_info{
-        .aggr_idx = i,
-        .sum = fun_name == "count" ? SumKind::NONE : SumKind::VALUES};
       if (aggr_expr.IsDistinct() || aggr_expr.GetChildren().size() != 1) {
         return;
       }
       const auto& child = *aggr_expr.GetChildren()[0];
-      if (column_info.sum != SumKind::NONE && child.GetReturnType().IsNamed()) {
+      AggregatedColumnInfo column_info{.aggr_idx = i,
+                                       .is_sum = fun_name != "count"};
+      if ((column_info.is_sum && child.GetReturnType().IsNamed()) ||
+          !TryGetColumnOrLengthInfo(child, column_info)) {
         return;
       }
-      if (!TryGetColumnInfo(child, column_info) &&
-          !TryGetLengthInfo(child, column_info)) {
-        return;
-      }
-      sums.push_back(std::move(column_info));
+      count_sum_columns.push_back(std::move(column_info));
     } else {
       // aggregate is not count, sum, min or max - bail
       return;
@@ -321,23 +360,14 @@ void StatisticsPropagator::TryExecuteAggregates(
   std::reference_wrapper<LogicalOperator> child_ref = *aggr.children[0];
   while (child_ref.get().type == LogicalOperatorType::LOGICAL_PROJECTION) {
     auto& proj = downCast<LogicalProjection>(child_ref.get());
-    for (auto* columns : {&min_max_columns, &sums}) {
-      for (auto& column_info : *columns) {
-        AggregatedColumnInfo projection_info{
-          .sum = column_info.sum, .characters = column_info.characters};
-        const auto& expr = proj.GetExpression(column_info.binding);
-        if (!TryGetColumnInfo(expr, projection_info) &&
-            (columns != &sums || !TryGetLengthInfo(expr, projection_info))) {
-          return;
-        }
-        if (!IsSafeMinMaxCast(projection_info.result_type,
-                              column_info.input_type)) {
-          return;
-        }
-        column_info.binding = projection_info.binding;
-        column_info.input_type = projection_info.input_type;
-        column_info.sum = projection_info.sum;
-        column_info.characters = projection_info.characters;
+    for (auto& column_info : min_max_columns) {
+      if (!TrySkipProjection(proj, column_info, TryGetColumnInfo)) {
+        return;
+      }
+    }
+    for (auto& column_info : count_sum_columns) {
+      if (!TrySkipProjection(proj, column_info, TryGetColumnOrLengthInfo)) {
+        return;
       }
     }
     child_ref = *child_ref.get().children[0];
@@ -359,14 +389,15 @@ void StatisticsPropagator::TryExecuteAggregates(
     // only use row group statistics if we query the whole table
     return;
   }
-  for (auto& column : sums) {
-    if (const auto entry = statistics_map.find(column.binding);
-        entry != statistics_map.end()) {
-      column.stats = entry->second.get();
-    }
-    if (get.table_filters.HasFilters() ||
-        (column.stats ? !HasAnswer(*column.stats, column)
-                      : column.sum != SumKind::NONE)) {
+  if (!count_sum_columns.empty() && get.table_filters.HasFilters()) {
+    return;
+  }
+  for (const auto& column_info : count_sum_columns) {
+    const auto stats = statistics_map.find(column_info.binding);
+    const bool can_be_known = stats == statistics_map.end()
+                                ? !column_info.is_sum
+                                : HasCountAndSum(*stats->second, column_info);
+    if (!can_be_known) {
       return;
     }
   }
@@ -516,43 +547,20 @@ void StatisticsPropagator::TryExecuteAggregates(
         Value::BIGINT(NumericCast<int64_t>(count)));
     }
   }
-
-  for (const auto& column : sums) {
-    const auto& column_index = get.GetColumnIndex(column.binding);
-    const bool is_planned = column.stats && partition_stats.size() == 1 &&
-                            !column_index.HasChildren();
+  for (const auto& column_info : count_sum_columns) {
     StorageIndex storage_index;
-    if (!is_planned && !get.TryGetStorageIndex(column_index, storage_index)) {
+    if (!get.TryGetStorageIndex(get.GetColumnIndex(column_info.binding),
+                                storage_index)) {
       return;
     }
-    idx_t count = 0;
-    hugeint_t sum = 0;
-    for (const auto& partition : partition_stats) {
-      if (partition.count_type == CountType::COUNT_APPROXIMATE ||
-          !partition.partition_row_group) {
-        return;
-      }
-      const auto stats =
-        is_planned
-          ? optionally_owned_ptr<const BaseStatistics>(*column.stats)
-          : partition.partition_row_group->GetColumnStatistics(storage_index);
-      if (!stats || !HasAnswer(*stats, column)) {
-        return;
-      }
-      const auto valid = partition.count - stats->NullCount().GetIndex();
-      count += valid;
-      if (column.sum != SumKind::NONE && valid != 0 &&
-          !Hugeint::TryAddInPlace(sum, *stats->Sum())) {
-        return;
-      }
+    auto result =
+      TryGetCountOrSum(partition_stats, storage_index, column_info,
+                       aggr.expressions[column_info.aggr_idx]->GetReturnType());
+    if (!result) {
+      return;
     }
-    const auto& type = aggr.expressions[column.aggr_idx]->GetReturnType();
-    auto result = column.sum == SumKind::NONE
-                    ? Value::BIGINT(NumericCast<int64_t>(count))
-                  : count == 0 ? Value(type)
-                               : Value::HUGEINT(sum).WithType(type);
-    agg_results[column.aggr_idx] =
-      std::make_unique<BoundConstantExpression>(std::move(result));
+    agg_results[column_info.aggr_idx] =
+      std::make_unique<BoundConstantExpression>(std::move(*result));
   }
 
   if (need_to_scan) {

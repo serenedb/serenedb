@@ -10,10 +10,6 @@ CREATE TABLE stor (k INTEGER PRIMARY KEY, n INTEGER, t TEXT, x NUMERIC, l INTEGE
 
 
 statement ok
-SET sdb_faults = 'irs::ColumnWriterOmitsTotals';
-
-
-statement ok
 INSERT INTO stor SELECT i, CASE WHEN i % 4 <> 0 THEN i END, CASE WHEN i % 5 <> 0 THEN 'v' || i END, i / 4.0, CASE WHEN i % 3 <> 0 THEN [i] END
   FROM range(0, 3000) r(i);
 
@@ -23,29 +19,12 @@ VACUUM (FLUSH_TABLE) stor;
 
 
 statement ok
-RESET sdb_faults;
-
-
-statement ok
 INSERT INTO stor SELECT i, CASE WHEN i % 4 <> 0 THEN i END, CASE WHEN i % 5 <> 0 THEN 'v' || i END, i / 4.0, CASE WHEN i % 3 <> 0 THEN [i] END
   FROM range(3000, 5000) r(i);
 
 
 statement ok
 VACUUM (FLUSH_TABLE) stor;
-
-
-statement ok
-CREATE TABLE stor_new (k INTEGER PRIMARY KEY, n INTEGER, t TEXT, x NUMERIC)
-  WITH (compaction_interval = 0);
-
-
-statement ok
-INSERT INTO stor_new SELECT k, n, t, x FROM stor;
-
-
-statement ok
-VACUUM (FLUSH_TABLE) stor_new;
 
 
 statement ok
@@ -67,8 +46,7 @@ EXPLAIN (FORMAT compact) SELECT sum(n), count(n), count(t), avg(x) FROM stor;
 ----
 QUERY PLAN
 PROJECTION (est=1) Projections: "sum(n), count(n), count(t), \\"/\\"(CAST(#3 AS DOUBLE), CAST(#4 AS DOUBLE))"
-  UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0), count(#0), count(#1), sum(#2), count_star()
-    IRESEARCH_SCAN (est=5000) Table: stor; Projections: n, t, x
+  COLUMN_DATA_SCAN (est=1)
 
 
 connection after_crash
@@ -89,24 +67,7 @@ count	min	max
 
 connection after_crash
 query
-EXPLAIN (FORMAT compact) SELECT sum(n), count(n), count(t), avg(x) FROM stor_new;
-----
-QUERY PLAN
-PROJECTION (est=1) Projections: "sum(n), count(n), count(t), \\"/\\"(CAST(#3 AS DOUBLE), CAST(#4 AS DOUBLE))"
-  COLUMN_DATA_SCAN (est=1)
-
-
-connection after_crash
-query
-SELECT sum(n), count(n), count(t), avg(x) FROM stor_new;
-----
-sum	count	count	avg
-9375000	3750	4000	624.875
-
-
-connection after_crash
-query
-EXPLAIN (FORMAT compact) SELECT sum(length(t)), avg(octet_length(t)) FROM stor_new;
+EXPLAIN (FORMAT compact) SELECT sum(length(t)), avg(octet_length(t)) FROM stor;
 ----
 QUERY PLAN
 PROJECTION (est=1) Projections: "sum(length(t)), \\"/\\"(CAST(#1 AS DOUBLE), CAST(#2 AS DOUBLE))"
@@ -115,7 +76,7 @@ PROJECTION (est=1) Projections: "sum(length(t)), \\"/\\"(CAST(#1 AS DOUBLE), CAS
 
 connection after_crash
 query
-SELECT sum(length(t)), avg(octet_length(t)) FROM stor_new;
+SELECT sum(length(t)), avg(octet_length(t)) FROM stor;
 ----
 sum	avg
 19112	4.778

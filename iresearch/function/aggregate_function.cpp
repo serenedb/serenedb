@@ -135,7 +135,7 @@ std::unique_ptr<BaseStatistics> AggregateFunction::PropagateInputValueStats(
                   ? child.ToUnique()
                   : CastStatistics::TryPropagate(child, child.GetType(), type);
   if (result) {
-    result->ResetSums();
+    result->ResetAdditiveStatistics();
     result->Set(StatsInfo::CAN_HAVE_NULL_VALUES);
   }
   return result;

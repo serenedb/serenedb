@@ -52,12 +52,6 @@ enum class StatisticsType : uint8_t {
   VARIANT_STATS,
 };
 
-enum class SumKind : uint8_t {
-  NONE,
-  VALUES,
-  BYTES,
-};
-
 struct ExtraStatsData {
   virtual ~ExtraStatsData() = default;
 };
@@ -81,12 +75,12 @@ class BaseStatistics {
   BaseStatistics& operator=(BaseStatistics&&) noexcept;
 
  public:
-  //! Creates a set of statistics for data that is unknown, i.e. "has_null" is
-  //! true, "has_no_null" is true, etc This can be used in case nothing is known
-  //! about the data - or can be used as a baseline when only a few things are
-  //! known
+  //! Creates a set of statistics for data that is unknown, i.e. "null_count" is
+  //! unknown, "has_no_null" is true, etc This can be used in case nothing is
+  //! known about the data - or can be used as a baseline when only a few things
+  //! are known
   static BaseStatistics CreateUnknown(LogicalType type);
-  //! Creates statistics for an empty database, i.e. "has_null" is false,
+  //! Creates statistics for an empty database, i.e. "null_count" is 0,
   //! "has_no_null" is false, etc This is used when incrementally constructing
   //! statistics by constantly adding new values
   static BaseStatistics CreateEmpty(LogicalType type);
@@ -110,7 +104,7 @@ class BaseStatistics {
   //! Note that this is not correct for nested types unless this information is
   //! propagated in a different manner Use Set(StatsInfo::CAN_HAVE_NULL_VALUES)
   //! in the general case
-  inline void SetHasNullFast() { has_null = true; }
+  inline void SetHasNullFast() { SetCanHaveNull(true); }
   //! Set that the CURRENT level can have valid values
   //! Note that this is not correct for nested types unless this information is
   //! propagated in a different manner Use Set(StatsInfo::CAN_HAVE_VALID_VALUES)
@@ -119,30 +113,29 @@ class BaseStatistics {
   void SetHasNull();
   void SetHasNoNull();
 
-  optional_idx NullCount() const {
-    return has_null && null_count == 0 ? optional_idx()
-                                       : optional_idx(null_count);
-  }
-  void SetNullCount(idx_t count);
+  optional_idx NullCount() const { return null_count; }
+  void SetNullCount(idx_t count) { null_count = count; }
+  void AddNulls(idx_t count);
 
-  static SumKind SumKindOf(const LogicalType& type);
+  static bool HasSum(const LogicalType& type);
   std::optional<hugeint_t> Sum() const {
-    return has_sum ? std::optional(stats_union.sum) : std::nullopt;
+    if (!has_no_null) {
+      return hugeint_t(0);
+    }
+    return has_sum ? std::optional(sum) : std::nullopt;
   }
-  void SetSum(std::optional<hugeint_t> sum) {
-    D_ASSERT(!sum || SumKindOf(type) != SumKind::NONE);
-    has_sum = sum.has_value();
-    stats_union.sum = sum.value_or(hugeint_t(0));
+  void SetSum(std::optional<hugeint_t> value) {
+    has_sum = value.has_value();
+    sum = value.value_or(hugeint_t(0));
   }
-  void AddSum(hugeint_t part);
 
   void Merge(const BaseStatistics& other,
              StatsMergeType merge_type = StatsMergeType::MERGE_STATS);
 
   void Copy(const BaseStatistics& other);
-  bool HasSums() const;
-  void ResetSums();
-  void SubtractSums(const BaseStatistics& part);
+  bool HasAdditiveStatistics() const;
+  void ResetAdditiveStatistics();
+  void SubtractAdditiveStatistics(const BaseStatistics& part);
 
   std::unique_ptr<BaseStatistics> PushdownExtract(
     const StorageIndex& index) const;
@@ -178,6 +171,9 @@ class BaseStatistics {
 
   void InitializeUnknown();
   void InitializeEmpty();
+  void SetCanHaveNull(bool can_have_null) {
+    null_count = can_have_null ? optional_idx() : optional_idx(0);
+  }
 
   static BaseStatistics CreateUnknownType(LogicalType type);
   static BaseStatistics CreateEmptyType(LogicalType type);
@@ -190,29 +186,23 @@ class BaseStatistics {
  private:
   //! The type of the logical segment
   LogicalType type = LogicalType::INVALID;
-  //! Whether or not the segment can contain NULL values
-  bool has_null;
+  optional_idx null_count;
   //! Whether or not the segment can contain values that are not null
   bool has_no_null;
   bool has_sum;
-  idx_t null_count;
+  hugeint_t sum;
   //! estimate that one may have even if distinct_stats==nullptr
   idx_t distinct_count;
   //! Numeric and String stats
   union {
-    struct {
-      union {
-        //! Numeric stats data, for numeric stats
-        NumericStatsData numeric_data;
-        //! String stats data, for string stats
-        StringStatsData string_data;
-        //! Variant stats data, for variant stats
-        VariantStatsData variant_data;
-      };
-      hugeint_t sum;
-    };
+    //! Numeric stats data, for numeric stats
+    NumericStatsData numeric_data;
+    //! String stats data, for string stats
+    StringStatsData string_data;
     //! Geometry stats data, for geometry stats
     GeometryStatsData geometry_data;
+    //! Variant stats data, for variant stats
+    VariantStatsData variant_data;
   } stats_union;
   //! Extra stats data, used for e.g. string data if required
   std::unique_ptr<ExtraStatsData> extra_data;

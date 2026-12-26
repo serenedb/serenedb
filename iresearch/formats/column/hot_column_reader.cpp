@@ -37,7 +37,6 @@
 #include <optional>
 #include <utility>
 
-#include "iresearch/formats/column/codecs/numeric/bitpacking_blocks.hpp"
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/immutable_payloads.hpp"
 #include "iresearch/utils/assert.hpp"
@@ -79,26 +78,6 @@ void Collect(Writer& writer, const ChunkView& chunk) {
 template<typename T>
 void CollectNumeric(duckdb::BaseStatistics& stats, const ChunkView& chunk) {
   duckdb::StatsWriter<T> writer;
-  if constexpr (codecs::numeric::kHasSum<T>) {
-    if (chunk.data.GetVectorType() == duckdb::VectorType::FLAT_VECTOR) {
-      const auto& validity = duckdb::FlatVector::Validity(chunk.data);
-      const auto valid = validity.CountValid(chunk.count);
-      const auto measured = codecs::numeric::MeasureRows(
-        duckdb::FlatVector::GetData<T>(chunk.data), validity, 0, chunk.count,
-        valid == chunk.count);
-      if (valid != 0) {
-        writer.Update(measured.lo);
-        writer.Update(measured.hi);
-      }
-      writer.Merge(stats);
-      stats.SetNullCount(chunk.count - valid);
-      if (duckdb::BaseStatistics::SumKindOf(stats.GetType()) ==
-          duckdb::SumKind::VALUES) {
-        duckdb::NumericStats::SetSum(stats, measured.sum, chunk.count);
-      }
-      return;
-    }
-  }
   Collect<T>(writer, chunk);
   writer.Merge(stats);
 }
@@ -218,11 +197,7 @@ duckdb::BaseStatistics HotChunkStats::Get(const duckdb::LogicalType& type,
                                           const WriteChunk& chunk) {
   const auto collect = [&] {
     auto stats = ChunkStatistics(type, chunk.data, chunk.count);
-    if (!stats.NullCount().IsValid()) {
-      stats.SetNullCount(
-        chunk.count -
-        duckdb::FlatVector::Validity(chunk.data).CountValid(chunk.count));
-    }
+    CountNullsAndSum({{&chunk, 1}, chunk.count}, 0, chunk.count, stats);
     return stats;
   };
   if (chunk.count != STANDARD_VECTOR_SIZE) {

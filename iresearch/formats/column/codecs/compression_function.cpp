@@ -112,16 +112,12 @@ CompressedSegment::CompressedSegment(const Codec& codec,
 
 void CompressedSegment::Reset() {
   count = 0;
-  sum = 0;
   stats = duckdb::BaseStatistics::CreateEmpty(_type);
 }
 
 void CompressedSegment::Flush(ColumnDataCheckpointData& checkpoint_data,
                               uint64_t size) {
   SDB_ASSERT(size <= kBlockSize);
-  if (checkpoint_data.sums) {
-    duckdb::NumericStats::SetSum(stats, sum, count);
-  }
   const auto physical = _type.InternalType();
   if (_type.id() == duckdb::LogicalTypeId::VALIDITY && !stats.CanHaveNull()) {
     checkpoint_data.flush(*EmptyCodec(physical), std::move(stats), count, {},

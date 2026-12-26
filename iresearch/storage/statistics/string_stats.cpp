@@ -394,10 +394,6 @@ void StringStats::Serialize(const BaseStatistics& stats,
   }
   // write the stats as a single packed field
   serializer.WriteProperty(206, "packed_field", field.GetData());
-  const auto sum = stats.Sum();
-  serializer.WritePropertyWithDefault(
-    207, "total_string_length",
-    sum ? Hugeint::Cast<idx_t>(*sum) : optional_idx());
 }
 
 void StringStats::Deserialize(Deserializer& deserializer,
@@ -436,11 +432,6 @@ void StringStats::Deserialize(Deserializer& deserializer,
     string_data.min_string_length = field.GetMinStringLength();
   } else {
     string_data.has_min_string_length = false;
-  }
-  auto total_string_length = deserializer.ReadPropertyWithDefault<optional_idx>(
-    207, "total_string_length");
-  if (total_string_length.IsValid()) {
-    base.SetSum(Hugeint::Convert(total_string_length.GetIndex()));
   }
 }
 
@@ -640,7 +631,9 @@ void StringStats::Merge(BaseStatistics& stats,
   other_data.has_min_string_length = true;
   other_data.min_string_length = stats_writer.min_string_length;
   Merge(stats, other_data);
-  stats.AddSum(Hugeint::Convert(stats_writer.total_string_length));
+  if (stats.has_sum) {
+    stats.sum += Hugeint::Convert(stats_writer.total_string_length);
+  }
 }
 
 FilterPropagateResult StringStats::CheckZonemap(

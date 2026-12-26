@@ -56,6 +56,9 @@ void UpdateDistinct(duckdb::DistinctStatistics& distinct, DistinctStats mode,
                     const duckdb::Vector& values, duckdb::idx_t count,
                     duckdb::Vector& hashes);
 
+void CountNullsAndSum(const WriteRows& rows, uint64_t begin, uint64_t end,
+                      duckdb::BaseStatistics& stats);
+
 struct StagedColumn {
   field_id id;
   duckdb::LogicalType type;

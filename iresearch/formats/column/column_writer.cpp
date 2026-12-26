@@ -240,21 +240,6 @@ void EmitEmptyValidity(uint64_t rows, std::vector<ColumnBlockMeta>& sink) {
   sink.push_back(std::move(m));
 }
 
-uint64_t CountNulls(const WriteRows& rows, uint64_t begin, uint64_t end) {
-  uint64_t nulls = 0;
-  uint64_t row = 0;
-  for (const auto& chunk : rows.chunks) {
-    const auto from = std::max(begin, row);
-    const auto to = std::min(end, row + chunk.count);
-    if (from < to) {
-      const auto& validity = duckdb::FlatVector::Validity(chunk.data);
-      nulls += to - from - duckdb::CountValid(validity, from - row, to - row);
-    }
-    row += chunk.count;
-  }
-  return nulls;
-}
-
 void DropAllValidMask(WriteChunk& chunk) {
   auto& validity = duckdb::FlatVector::ValidityMutable(chunk.data);
   if (validity.CheckAllValid(chunk.count)) {
@@ -263,6 +248,39 @@ void DropAllValidMask(WriteChunk& chunk) {
 }
 
 }  // namespace
+
+void CountNullsAndSum(const WriteRows& rows, uint64_t begin, uint64_t end,
+                      duckdb::BaseStatistics& stats) {
+  const bool sums =
+    duckdb::BaseStatistics::HasSum(stats.GetType()) && !stats.Sum();
+  if (!sums && stats.NullCount().IsValid()) {
+    return;
+  }
+  duckdb::idx_t nulls = 0;
+  std::optional<duckdb::hugeint_t> sum = 0;
+  uint64_t row = 0;
+  for (const auto& [values, count] : rows.chunks) {
+    const auto from = std::max(begin, row);
+    const auto to = std::min(end, row + count);
+    if (from < to) {
+      nulls += to - from -
+               duckdb::CountValid(duckdb::FlatVector::Validity(values),
+                                  from - row, to - row);
+      if (sums && sum) {
+        const auto part =
+          duckdb::NumericStats::SumOf(values, from - row, to - row);
+        if (!part || !duckdb::Hugeint::TryAddInPlace(*sum, *part)) {
+          sum.reset();
+        }
+      }
+    }
+    row += count;
+  }
+  stats.SetNullCount(nulls);
+  if (sums) {
+    stats.SetSum(sum);
+  }
+}
 
 WriteContext& ColumnWriter::WriteCtx() const noexcept {
   return _owner->WriteCtx();
@@ -280,8 +298,6 @@ bool ColumnWriter::Compress(const duckdb::LogicalType& type,
   auto& ctx = WriteCtx();
   bool flushed = false;
   bool needs_validity = false;
-  const bool top_level = &sink == &_meta.data;
-  uint64_t written = 0;
   std::string shared;
   SharedBlock staged;
   const auto flush = [&](const codecs::Codec& codec,
@@ -297,13 +313,6 @@ bool ColumnWriter::Compress(const duckdb::LogicalType& type,
                 shared_bytes.size()};
       shared = shared_bytes;
     }
-    if (top_level) {
-      const auto end = written + block_rows;
-      stats.SetNullCount(stats.CanHaveNull() ? CountNulls(rows, written, end)
-                                             : 0);
-      written = end;
-    }
-    SDB_IF_FAILURE("irs::ColumnWriterOmitsTotals") { stats.ResetSums(); }
     CaptureBlock(codec, std::move(stats), block_rows, bytes,
                  shared_bytes.empty() ? SharedBlock{} : staged, ctx.Blocks(),
                  sink);
@@ -316,8 +325,6 @@ bool ColumnWriter::Compress(const duckdb::LogicalType& type,
     .tuning = tuning,
     .disabled = _disabled,
     .rows = rows,
-    .sums = top_level &&
-            duckdb::BaseStatistics::SumKindOf(type) == duckdb::SumKind::VALUES,
   };
   codecs::Compress(Enabled(method, type) ? method : COMPRESSION_AUTO, data);
   return flushed && !needs_validity;
@@ -1133,7 +1140,14 @@ bool ColumnWriter::CopyRows(uint64_t start_row, ColumnSource& from,
 }
 
 void ColumnWriter::SealStaged(const WriteRows& rows) {
+  const auto sealed = _meta.data.size();
   SealColumn(_type, rows, _options.skip_validity, _meta, _state, _ingest);
+  uint64_t begin = 0;
+  for (auto& block : std::span{_meta.data}.subspan(sealed)) {
+    const auto end = begin + block.tuple_count;
+    CountNullsAndSum(rows, begin, end, block.statistics);
+    begin = end;
+  }
   _row_start += rows.count;
 }
 

@@ -23,9 +23,12 @@
 #include "iresearch/common/operator/subtract.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
+#include "iresearch/common/types/validity_range.hpp"
 #include "iresearch/common/types/vector.hpp"
+#include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
+#include "iresearch/utils/cpu_features.hpp"
 
 namespace duckdb {
 namespace {
@@ -69,6 +72,66 @@ bool TryCastBounds(const BaseStatistics& stats, T& min, T& max) {
       return TryCast::Operation(lower, min) && TryCast::Operation(upper, max);
     }
   });
+}
+
+template<typename T>
+struct ValueSum {
+  std::conditional_t<std::is_signed_v<T>, int64_t, uint64_t> sum = 0;
+
+  void Add(T value) { sum += value; }
+  hugeint_t Total() const { return Hugeint::Convert(sum); }
+};
+
+template<>
+struct ValueSum<int64_t> : HugeintHalves<int64_t> {};
+
+template<>
+struct ValueSum<uint64_t> : HugeintHalves<uint64_t> {};
+
+template<>
+struct ValueSum<hugeint_t> {
+  HugeintHalves<int64_t> upper;
+  HugeintHalves<uint64_t> lower;
+
+  void Add(hugeint_t value) {
+    upper.Add(value.upper);
+    lower.Add(value.lower);
+  }
+
+  std::optional<hugeint_t> Total() const {
+    const auto low = lower.Total();
+    const auto high = upper.Total() + hugeint_t(low.upper);
+    if (!high.FitsInt64()) {
+      return std::nullopt;
+    }
+    return hugeint_t(static_cast<int64_t>(high.lower), low.lower);
+  }
+};
+
+template<typename T>
+IRS_FORCE_INLINE std::optional<hugeint_t> AddUp(const T* values,
+                                                const ValidityMask& validity,
+                                                idx_t from, idx_t to) {
+  ValueSum<T> sum;
+  if (validity.CannotHaveNull()) {
+    for (idx_t row = from; row < to; ++row) {
+      sum.Add(values[row]);
+    }
+    return sum.Total();
+  }
+  ForEachWord(validity, from, to,
+              [&](idx_t row, idx_t rows, validity_t valid) IRS_FORCE_INLINE {
+                for (idx_t bit = 0; bit < rows; ++bit) {
+                  sum.Add((valid >> bit) & 1 ? values[row + bit] : T(0));
+                }
+              });
+  return sum.Total();
+}
+
+template<typename T>
+IRS_TARGET_AVX512 std::optional<hugeint_t> AddUpAvx512(
+  const T* values, const ValidityMask& validity, idx_t from, idx_t to) {
+  return AddUp(values, validity, from, to);
 }
 
 }  // namespace
@@ -347,21 +410,20 @@ void NumericStats::SetMax(BaseStatistics& stats, const Value& new_max) {
   SetNumericValueInternal(new_max, stats.GetType(), data.max, data.has_max);
 }
 
-static bool SumFits(const BaseStatistics& stats, idx_t rows) {
-  const auto count = Hugeint::Convert(rows);
-  hugeint_t bound;
-  return Hugeint::TryMultiply(NumericStats::GetMinUnsafe<hugeint_t>(stats),
-                              count, bound) &&
-         Hugeint::TryMultiply(NumericStats::GetMaxUnsafe<hugeint_t>(stats),
-                              count, bound);
-}
-
-void NumericStats::SetSum(BaseStatistics& stats, hugeint_t sum, idx_t rows) {
-  const bool can_overflow =
-    stats.GetType().InternalType() == PhysicalType::INT128;
-  if (!can_overflow || (HasMinMax(stats) && SumFits(stats, rows))) {
-    stats.SetSum(sum);
-  }
+std::optional<hugeint_t> NumericStats::SumOf(const Vector& rows, idx_t from,
+                                             idx_t to) {
+  return VisitPhysicalType</*STRINGS=*/true>(
+    rows.GetType().InternalType(),
+    [&]<typename T>() -> std::optional<hugeint_t> {
+      if constexpr (std::is_same_v<T, hugeint_t> ||
+                    (std::is_integral_v<T> && !std::is_same_v<T, bool>)) {
+        const auto add_up = irs::HasAvx512() ? AddUpAvx512<T> : AddUp<T>;
+        return add_up(FlatVector::GetData<T>(rows), FlatVector::Validity(rows),
+                      from, to);
+      } else {
+        return std::nullopt;
+      }
+    });
 }
 
 Value NumericValueUnionToValueInternal(const LogicalType& type,
@@ -596,7 +658,6 @@ void NumericStats::Serialize(const BaseStatistics& stats,
     SerializeNumericStatsValue(stats.GetType(), numeric_stats.max,
                                numeric_stats.has_max, object);
   });
-  serializer.WritePropertyWithDefault(202, "sum", stats.Sum());
 }
 
 void NumericStats::Deserialize(Deserializer& deserializer,
@@ -610,8 +671,6 @@ void NumericStats::Deserialize(Deserializer& deserializer,
     DeserializeNumericStatsValue(result.GetType(), numeric_stats.max,
                                  numeric_stats.has_max, object);
   });
-  result.SetSum(
-    deserializer.ReadPropertyWithDefault<std::optional<hugeint_t>>(202, "sum"));
 }
 
 child_list_t<Value> NumericStats::ToStruct(const BaseStatistics& stats) {
@@ -620,8 +679,8 @@ child_list_t<Value> NumericStats::ToStruct(const BaseStatistics& stats) {
     result.emplace_back("min", NumericStats::MinOrNull(stats));
     result.emplace_back("max", NumericStats::MaxOrNull(stats));
   }
-  if (const auto sum = stats.Sum()) {
-    const auto& type = stats.GetType();
+  const auto& type = stats.GetType();
+  if (const auto sum = stats.Sum(); sum && BaseStatistics::HasSum(type)) {
     result.emplace_back("sum", type.id() == LogicalTypeId::DECIMAL
                                  ? Value::DECIMAL(*sum, DecimalType::MaxWidth(),
                                                   DecimalType::GetScale(type))

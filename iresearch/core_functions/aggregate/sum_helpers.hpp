@@ -216,21 +216,6 @@ struct AddToHugeint {
   }
 };
 
-struct HugeintHalves {
-  int64_t upper = 0;
-  uint64_t lower = 0;
-
-  void Add(int64_t value) {
-    upper += value >> 32;
-    lower += static_cast<uint32_t>(value);
-  }
-
-  hugeint_t Total() const {
-    const uint64_t low = (static_cast<uint64_t>(upper) << 32) + lower;
-    return hugeint_t((upper >> 32) + (low < lower), low);
-  }
-};
-
 struct AddSmallToHugeint : public AddToHugeint {
   static void AddValue(hugeint_t& result, uint64_t value, int positive) {
     result.lower += value;

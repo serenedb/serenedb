@@ -27,6 +27,7 @@
 #include <bit>
 #include <cstdint>
 #include <cstring>
+#include <iresearch/common/types/validity_range.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/storage/statistics/base_statistics.hpp>
 #include <iresearch/storage/statistics/stats_writer.hpp>
@@ -56,8 +57,7 @@ class Values final : public State {
     uint8_t stored = 0;
   };
 
-  explicit Values(ColumnDataCheckpointData& data)
-    : _chunks{data.rows.chunks}, _sums{data.sums} {
+  explicit Values(ColumnDataCheckpointData& data) : _chunks{data.rows.chunks} {
     if (!ReadInPlace()) {
       Gather(data.rows.count);
     }
@@ -66,14 +66,12 @@ class Values final : public State {
 
   Values(ColumnDataCheckpointData& data, std::span<const U> run_values,
          std::span<const uint32_t> run_rows)
-    : _chunks{data.rows.chunks}, _sums{data.sums} {
+    : _chunks{data.rows.chunks} {
     SDB_VERIFY(ReadInPlace());
     MeasureRuns(run_values, run_rows);
   }
 
   static constexpr bool kSigned = std::is_integral_v<T> && std::is_signed_v<T>;
-
-  using Ordered = std::conditional_t<kSigned, std::make_signed_t<U>, U>;
 
   static bool Less(U a, U b) noexcept {
     if constexpr (kSigned) {
@@ -84,8 +82,6 @@ class Values final : public State {
   }
 
   size_t Size() const noexcept { return _size; }
-
-  duckdb::hugeint_t Sum() const noexcept { return _sum; }
 
   bool Usable() const noexcept { return _any_valid; }
 
@@ -221,9 +217,6 @@ class Values final : public State {
     if (stats.GetStatsType() == duckdb::StatisticsType::NUMERIC_STATS) {
       _stats.Merge(stats);
     }
-    if (_sums) {
-      duckdb::NumericStats::SetSum(stats, _sum, _size);
-    }
     return stats;
   }
 
@@ -261,7 +254,7 @@ class Values final : public State {
   }
 
   void Gather(uint64_t rows) {
-    _owned.reserve(rows + kFillSlack);
+    _owned.reserve(rows);
     for (const auto& chunk : _chunks) {
       Add(chunk.data);
     }
@@ -281,40 +274,30 @@ class Values final : public State {
     }
   }
 
-  void StartWith(U first) {
-    absl::c_fill(_owned, first);
-    if (_sums) {
-      _sum -= SumOfRun(static_cast<Ordered>(first), _owned.size());
-    }
-    _last = first;
-    _any_valid = true;
-  }
-
-  template<bool kSums>
-  void AddWithNulls(const U* values, const duckdb::ValidityMask& validity,
-                    size_t count) {
-    const size_t at = _owned.size();
-    _owned.resize(at + count + kFillSlack);
+  void MarkNulls(const duckdb::ValidityMask& validity, size_t at,
+                 size_t count) {
+    const auto* words = validity.GetData();
     for (size_t row = 0; row < count;) {
-      const size_t block = (at + row) / kBlockValues;
-      const size_t end = std::min(count, (block + 1) * kBlockValues - at);
-      FilledNulls filled;
-      duckdb::ForEachWord(validity, row, end,
-                          [&](size_t i, size_t rows, duckdb::validity_t valid)
-                            IRS_FORCE_INLINE {
-                              const auto nulls = FillNulls<Ordered, kSums>(
-                                _owned.data() + at + i, rows, valid, _last,
-                                [in = values + i](size_t k) { return in[k]; });
-                              filled.rows += nulls.rows;
-                              filled.sum += nulls.sum;
-                            });
-      if (filled.rows != 0) {
-        MarkNulls(at + row, at + end);
-        _sum -= filled.sum;
+      const size_t stop =
+        std::min(count, row + kBlockValues - (at + row) % kBlockValues);
+      bool null = false;
+      size_t i = row;
+      for (; i % duckdb::ValidityMask::BITS_PER_VALUE != 0 && i < stop; ++i) {
+        null |= !validity.RowIsValidUnsafe(i);
       }
-      row = end;
+      for (; i + duckdb::ValidityMask::BITS_PER_VALUE <= stop;
+           i += duckdb::ValidityMask::BITS_PER_VALUE) {
+        null |= words[i / duckdb::ValidityMask::BITS_PER_VALUE] !=
+                duckdb::ValidityMask::ValidityBuffer::MAX_ENTRY;
+      }
+      for (; i < stop; ++i) {
+        null |= !validity.RowIsValidUnsafe(i);
+      }
+      if (null) {
+        MarkNulls(at + row, at + stop);
+      }
+      row = stop;
     }
-    _owned.resize(at + count);
   }
 
   void Own() {
@@ -366,11 +349,8 @@ class Values final : public State {
     for (size_t b = 0; b < rows.Blocks(); ++b) {
       const U* values = rows.Block(b);
       const size_t count = rows.BlockSize(b);
-      const auto [bounds, changes, sum] =
-        _sums ? MeasureBlock<kSigned>(values, count)
-              : MeasureBlock<kSigned, false>(values, count);
+      const auto [bounds, changes] = MeasureBlock<kSigned>(values, count);
       _bounds[b] = bounds;
-      _sum += sum;
       runs += (b == 0 || values[0] != last) + changes;
       stepped = stepped && EveryStepIs(values, count, last, _step);
       last = values[count - 1];
@@ -423,10 +403,6 @@ class Values final : public State {
       ExtendBounds(b, bounds);
     }
     SDB_ASSERT(count > 1 && count < _size);
-    for (size_t i = 0; _sums && i < count; ++i) {
-      const auto end = i + 1 < count ? run_rows[i + 1] : _size;
-      _sum += SumOfRun(static_cast<Ordered>(values[i]), end - run_rows[i]);
-    }
     _first = values[0];
     _runs = static_cast<uint32_t>(count);
     UpdateStatsBounds();
@@ -494,7 +470,8 @@ class Values final : public State {
     const auto& validity = duckdb::FlatVector::Validity(input);
     if (validity.CheckAllValid(count)) {
       if (!_any_valid) {
-        StartWith(std::bit_cast<U>(data[0]));
+        absl::c_fill(_owned, std::bit_cast<U>(data[0]));
+        _any_valid = true;
       }
       const size_t at = _owned.size();
       _owned.resize(at + count);
@@ -513,11 +490,19 @@ class Values final : public State {
         _owned.insert(_owned.end(), count, _last);
         return;
       }
-      StartWith(std::bit_cast<U>(data[first]));
+      _last = std::bit_cast<U>(data[first]);
+      absl::c_fill(_owned, _last);
+      _any_valid = true;
     }
-    const auto* values = reinterpret_cast<const U*>(data);
-    _sums ? AddWithNulls<true>(values, validity, count)
-          : AddWithNulls<false>(values, validity, count);
+    const size_t at = _owned.size();
+    MarkNulls(validity, at, count);
+    _owned.resize(at + count);
+    U* filled = _owned.data() + at;
+    std::memcpy(filled, data, count * sizeof(U));
+    duckdb::ForEachNull(validity, 0, count, [&](size_t row) {
+      filled[row] = row == 0 ? _last : filled[row - 1];
+    });
+    _last = filled[count - 1];
   }
 
   static constexpr size_t kScaleSeeds = 8;
@@ -614,8 +599,6 @@ class Values final : public State {
   }
 
   std::span<const WriteChunk> _chunks;
-  bool _sums;
-  duckdb::hugeint_t _sum{0};
   duckdb::StatsWriter<T> _stats;
   std::vector<const U*> _blocks;
   std::vector<BlockBounds<U>> _bounds;

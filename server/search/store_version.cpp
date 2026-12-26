@@ -134,7 +134,7 @@ Held HeldBy(const irs::ColumnReader& column,
   return {
     .min = Attains(column.MergedStatistics(), merged, Bound::Min),
     .max = Attains(column.MergedStatistics(), merged, Bound::Max),
-    .hides_sums = !column.MergedStatistics().HasSums(),
+    .hides_sums = !column.MergedStatistics().HasAdditiveStatistics(),
     .registers = distinct ? HeldRegisters(column.Distinct(), *distinct) : 0,
   };
 }
@@ -145,7 +145,7 @@ void Release(Held& held, const duckdb::BaseStatistics& other,
              const duckdb::DistinctStatistics* distinct) {
   held.min = held.min && !Attains(other, merged, Bound::Min);
   held.max = held.max && !Attains(other, merged, Bound::Max);
-  held.hides_sums = held.hides_sums && other.HasSums();
+  held.hides_sums = held.hides_sums && other.HasAdditiveStatistics();
   if (held.registers != 0) {
     held.registers &= ~HeldRegisters(other_distinct, *distinct);
   }
@@ -520,7 +520,7 @@ void StoreVersion::RemoveColumns(Columns& columns,
     SDB_ASSERT(it != columns.end() && it->second.docs >= column->RowCount());
     auto& stats = it->second;
     stats.docs -= column->RowCount();
-    stats.merged->SubtractSums(column->MergedStatistics());
+    stats.merged->SubtractAdditiveStatistics(column->MergedStatistics());
     if (const auto* distinct = column->Distinct()) {
       SDB_ASSERT(stats.distinct);
       stats.distinct->SubtractCounts(*distinct);
@@ -532,11 +532,7 @@ void StoreVersion::PublishColumns(Columns& columns) const {
   for (auto& [field, column] : columns) {
     column.published = column.merged->ToUnique();
     if (column.docs < _docs) {
-      const auto nulls = column.published->NullCount();
-      column.published->SetHasNull();
-      if (nulls.IsValid()) {
-        column.published->SetNullCount(nulls.GetIndex() + _docs - column.docs);
-      }
+      column.published->AddNulls(_docs - column.docs);
     }
     if (column.distinct) {
       column.published->SetDistinctCount(

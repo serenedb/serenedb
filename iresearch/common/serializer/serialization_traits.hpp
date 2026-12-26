@@ -28,8 +28,6 @@
 #include "iresearch/common/optionally_owned_ptr.hpp"
 #include "iresearch/common/projection_index.hpp"
 #include "iresearch/common/table_index.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
 
 namespace duckdb {
 
@@ -87,38 +85,16 @@ struct is_vector<typename std::vector<T>> : std::true_type {
   typedef T ELEMENT_TYPE;
 };
 
-// Check if T is a unordered map, and provide access to the inner type
+// Check if T is a map or a set of any kind
 template<typename T>
-struct is_unordered_map : std::false_type {};
-template<typename K, typename V, typename Hash, typename Equal,
-         typename Allocator>
-struct is_unordered_map<
-  irs::containers::NodeHashMap<K, V, Hash, Equal, Allocator>> : std::true_type {
-  typedef K KEY_TYPE;
-  typedef V VALUE_TYPE;
-  typedef Hash HASH_TYPE;
-  typedef Equal EQUAL_TYPE;
-};
-
+  struct is_map : std::bool_constant < requires {
+  typename T::key_type;
+  typename T::mapped_type;
+}>{};
 template<typename T>
-struct is_map : std::false_type {};
-template<typename... Args>
-struct is_map<typename std::map<Args...>> : std::true_type {
-  typedef typename std::tuple_element<0, std::tuple<Args...>>::type KEY_TYPE;
-  typedef typename std::tuple_element<1, std::tuple<Args...>>::type VALUE_TYPE;
-  typedef typename std::tuple_element<2, std::tuple<Args...>>::type HASH_TYPE;
-  typedef typename std::tuple_element<3, std::tuple<Args...>>::type EQUAL_TYPE;
-};
-
-template<typename T>
-struct is_insertion_preserving_map : std::false_type {};
-template<typename... Args>
-struct is_insertion_preserving_map<
-  typename duckdb::InsertionOrderPreservingMap<Args...>> : std::true_type {
-  typedef typename std::tuple_element<0, std::tuple<Args...>>::type VALUE_TYPE;
-  typedef
-    typename duckdb::InsertionOrderPreservingMap<Args...>::key_type KEY_TYPE;
-};
+  struct is_set : std::bool_constant < requires {
+  typename T::key_type;
+} && !is_map<T>::value>{};
 
 template<typename T>
 struct is_queue : std::false_type {};
@@ -161,26 +137,6 @@ template<typename T, typename U>
 struct is_pair<std::pair<T, U>> : std::true_type {
   typedef T FIRST_TYPE;
   typedef U SECOND_TYPE;
-};
-
-template<typename T>
-struct is_unordered_set : std::false_type {};
-template<typename T, typename Hash, typename Equal, typename Allocator>
-struct is_unordered_set<irs::containers::NodeHashSet<T, Hash, Equal, Allocator>>
-  : std::true_type {
-  typedef T ELEMENT_TYPE;
-  typedef Hash HASH_TYPE;
-  typedef Equal EQUAL_TYPE;
-};
-
-template<typename T>
-struct is_set : std::false_type {};
-template<typename... Args>
-struct is_set<std::set<Args...>> : std::true_type {
-  typedef
-    typename std::tuple_element<0, std::tuple<Args...>>::type ELEMENT_TYPE;
-  typedef typename std::tuple_element<1, std::tuple<Args...>>::type HASH_TYPE;
-  typedef typename std::tuple_element<2, std::tuple<Args...>>::type EQUAL_TYPE;
 };
 
 template<typename T>
@@ -304,26 +260,14 @@ struct SerializationDefaultValue {
   }
 
   template<typename T = void>
-  static inline typename std::enable_if<is_unordered_set<T>::value, T>::type
+  static inline typename std::enable_if<is_set<T>::value, T>::type
   GetDefault() {
     return T();
   }
 
   template<typename T = void>
   static inline bool IsDefault(
-    const typename std::enable_if<is_unordered_set<T>::value, T>::type& value) {
-    return value.empty();
-  }
-
-  template<typename T = void>
-  static inline typename std::enable_if<is_unordered_map<T>::value, T>::type
-  GetDefault() {
-    return T();
-  }
-
-  template<typename T = void>
-  static inline bool IsDefault(
-    const typename std::enable_if<is_unordered_map<T>::value, T>::type& value) {
+    const typename std::enable_if<is_set<T>::value, T>::type& value) {
     return value.empty();
   }
 
@@ -336,20 +280,6 @@ struct SerializationDefaultValue {
   template<typename T = void>
   static inline bool IsDefault(
     const typename std::enable_if<is_map<T>::value, T>::type& value) {
-    return value.empty();
-  }
-
-  template<typename T = void>
-  static inline
-    typename std::enable_if<is_insertion_preserving_map<T>::value, T>::type
-    GetDefault() {
-    return T();
-  }
-
-  template<typename T = void>
-  static inline bool IsDefault(
-    const typename std::enable_if<is_insertion_preserving_map<T>::value,
-                                  T>::type& value) {
     return value.empty();
   }
 

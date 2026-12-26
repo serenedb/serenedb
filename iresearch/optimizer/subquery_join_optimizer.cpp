@@ -221,21 +221,41 @@ class SubqueryJoinOptimizer::JoinEstimates {
     return std::min(rows, CountKeys(side).value_or(rows));
   }
 
-  bool HasCountedKeys(idx_t side) {
+  idx_t Groups(idx_t side) {
+    const auto rows = Rows(side);
+    const auto stats = Statistics(side);
+    double groups = 1;
+    for (auto key : keys) {
+      const auto distinct_count =
+        stats ? MaxDistinctCount(KeyOf(join.conditions[key], side), *stats)
+              : std::nullopt;
+      if (!distinct_count) {
+        return rows;
+      }
+      groups *= static_cast<double>(distinct_count->distinct_count);
+    }
+    return groups < static_cast<double>(rows) ? LossyNumericCast<idx_t>(groups)
+                                              : rows;
+  }
+
+  bool HasCountedKeys(
+    idx_t side, DistinctCountSource min_source = DistinctCountSource::HLL) {
     const auto stats = Statistics(side);
     return stats && absl::c_all_of(keys, [&](idx_t key) {
              const auto distinct_count =
                MaxDistinctCount(KeyOf(join.conditions[key], side), *stats);
-             return distinct_count &&
-                    distinct_count->source >= DistinctCountSource::HLL;
+             return distinct_count && distinct_count->source >= min_source;
            });
   }
 
-  std::optional<bool> RepeatsKeys(idx_t side, idx_t rows_per_key) {
-    if (Keys(side) <= Rows(side) / rows_per_key) {
-      return true;
-    }
-    return HasCountedKeys(side) ? std::optional(false) : std::nullopt;
+  bool RepeatsKeys(idx_t side, idx_t rows_per_key) {
+    return Keys(side) <= Rows(side) / rows_per_key;
+  }
+
+  bool MayRepeatKeys(
+    idx_t side, idx_t rows_per_key,
+    DistinctCountSource min_source = DistinctCountSource::HLL) {
+    return RepeatsKeys(side, rows_per_key) || !HasCountedKeys(side, min_source);
   }
 
   idx_t MatchingOuterRows() {
@@ -602,16 +622,15 @@ bool SubqueryJoinOptimizer::HoldsFewKeys(ClientContext& context,
   }
   JoinEstimates estimates(context, join, std::move(groups));
   return estimates.Keys(side) <=
-         estimates.Keys(grouped_side) / MIN_KEYS_PER_HELD_KEY;
+         estimates.Groups(grouped_side) / MIN_KEYS_PER_HELD_KEY;
 }
 
 bool SubqueryJoinOptimizer::RepeatsKeys(ClientContext& context,
                                         LogicalComparisonJoin& join) {
   JoinEstimates estimates(context, join);
-  return estimates.RepeatsKeys(0, MIN_OUTER_ROWS_PER_JOINED_KEY)
-           .value_or(false) &&
+  return estimates.RepeatsKeys(0, MIN_OUTER_ROWS_PER_JOINED_KEY) &&
          !HasUniqueKeys(join) &&
-         estimates.RepeatsKeys(1, MIN_INNER_ROWS_PER_JOINED_KEY).value_or(true);
+         estimates.MayRepeatKeys(1, MIN_INNER_ROWS_PER_JOINED_KEY);
 }
 
 bool SubqueryJoinOptimizer::HasSmallerOuterSide(LogicalComparisonJoin& join,
@@ -700,6 +719,8 @@ optional_idx SubqueryJoinOptimizer::CountRepeatedKeys(
   }
   if (filters_outer_rows) {
     const bool compares_range = IsRangeComparison(inequality);
+    const auto min_source =
+      compares_range ? DistinctCountSource::HLL : DistinctCountSource::MIN_MAX;
     const auto outer_rows = estimates.Rows(0);
     const auto inner_rows = estimates.Rows(1);
     const bool outer_is_smaller =
@@ -707,10 +728,10 @@ optional_idx SubqueryJoinOptimizer::CountRepeatedKeys(
       estimates.Size(0, outer_rows) < estimates.Size(1, inner_rows);
     if (inner_rows < STANDARD_VECTOR_SIZE ||
         (!compares_range && !outer_is_smaller) || HasUniqueKeys(join) ||
-        !estimates.RepeatsKeys(1, MIN_INNER_ROWS_PER_JOINED_KEY)
-           .value_or(compares_range) ||
-        !estimates.RepeatsKeys(0, MIN_OUTER_ROWS_PER_JOINED_KEY)
-           .value_or(compares_range)) {
+        !estimates.MayRepeatKeys(1, MIN_INNER_ROWS_PER_JOINED_KEY,
+                                 min_source) ||
+        !estimates.MayRepeatKeys(0, MIN_OUTER_ROWS_PER_JOINED_KEY,
+                                 min_source)) {
       return {};
     }
     return estimates.Keys(1);

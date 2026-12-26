@@ -7,7 +7,10 @@ add_library_unity(
   lttb.cpp
   mad.cpp
   approximate_quantile.cpp
-  mode.cpp)
+  mode.cpp
+)
 set(CORE_FUNCTION_FILES
-    ${CORE_FUNCTION_FILES} $<TARGET_OBJECTS:duckdb_core_functions_holistic>
-    PARENT_SCOPE)
+    ${CORE_FUNCTION_FILES}
+    $<TARGET_OBJECTS:duckdb_core_functions_holistic>
+    PARENT_SCOPE
+)

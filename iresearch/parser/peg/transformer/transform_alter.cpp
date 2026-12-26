@@ -137,9 +137,8 @@ AlterTarget PEGTransformerFactory::TransformMovedTarget(
 AlterTarget PEGTransformerFactory::TransformRoutineTarget(
   PEGTransformer& transformer, const ObjectType& type,
   const std::optional<bool>& if_exists, const ObjectName& routine) {
-  return {.type = type,
-          .if_exists = if_exists.value_or(false),
-          .object = routine};
+  return {
+    .type = type, .if_exists = if_exists.value_or(false), .object = routine};
 }
 
 ObjectType PEGTransformerFactory::TransformOwnedType(
@@ -204,9 +203,7 @@ LogicalType PEGTransformerFactory::TransformUntypedFuncArg(
 ParameterClause PEGTransformerFactory::TransformNamedFuncArg(
   PEGTransformer& transformer, const std::optional<ParameterMode>& mode,
   const Identifier& name, const LogicalType& type) {
-  return {.name = name,
-          .type = type,
-          .mode = mode.value_or(ParameterMode::In)};
+  return {.name = name, .type = type, .mode = mode.value_or(ParameterMode::In)};
 }
 
 ParameterClause PEGTransformerFactory::TransformUnnamedFuncArg(
@@ -311,9 +308,8 @@ std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterTableStmt(
         (std::holds_alternative<AlterTableInfo::RenameColumn>(action.action) ||
          std::holds_alternative<AlterTableInfo::RenameConstraint>(
            action.action))) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_SYNTAX_ERROR),
-        ERR_MSG("RENAME cannot be combined with other actions"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("RENAME cannot be combined with other actions"));
     }
     info->actions.push_back(std::move(action.action));
   }

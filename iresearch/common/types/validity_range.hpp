@@ -20,33 +20,33 @@
 
 #pragma once
 
-#include "iresearch/common/types/validity_mask.hpp"
-
 #include <bit>
+
+#include "iresearch/common/types/validity_mask.hpp"
 
 namespace duckdb {
 
 //! The number of valid rows of the mask in [from, to).
-inline idx_t CountValid(const ValidityMask &mask, idx_t from, idx_t to) {
-	D_ASSERT(from <= to);
-	if (mask.CannotHaveNull() || from == to) {
-		return to - from;
-	}
-	constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
-	constexpr auto ALL = ValidityMask::ValidityBuffer::MAX_ENTRY;
-	const auto *data = mask.GetData();
-	auto entry = from / BITS;
-	const auto last = (to - 1) / BITS;
-	auto word = data[entry] & (ALL << (from % BITS));
-	idx_t valid = 0;
-	while (entry != last) {
-		valid += static_cast<idx_t>(std::popcount(word));
-		word = data[++entry];
-	}
-	if (const auto ragged = to % BITS; ragged != 0) {
-		word &= ALL >> (BITS - ragged);
-	}
-	return valid + static_cast<idx_t>(std::popcount(word));
+inline idx_t CountValid(const ValidityMask& mask, idx_t from, idx_t to) {
+  D_ASSERT(from <= to);
+  if (mask.CannotHaveNull() || from == to) {
+    return to - from;
+  }
+  constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
+  constexpr auto ALL = ValidityMask::ValidityBuffer::MAX_ENTRY;
+  const auto* data = mask.GetData();
+  auto entry = from / BITS;
+  const auto last = (to - 1) / BITS;
+  auto word = data[entry] & (ALL << (from % BITS));
+  idx_t valid = 0;
+  while (entry != last) {
+    valid += static_cast<idx_t>(std::popcount(word));
+    word = data[++entry];
+  }
+  if (const auto ragged = to % BITS; ragged != 0) {
+    word &= ALL >> (BITS - ragged);
+  }
+  return valid + static_cast<idx_t>(std::popcount(word));
 }
 
-} // namespace duckdb
+}  // namespace duckdb

@@ -124,7 +124,7 @@ A member of `pg_read_all_settings` reads `temp_directory`, and fails to read `hb
 
 ## Memory limit
 
-The server's `memory_limit` defaults to 80% of the memory available to the server, which is the machine's memory, or the memory limit of the server's container or `systemd` unit when that is lower. The `SLURM_MEM_PER_NODE` environment variable, or `SLURM_MEM_PER_CPU` times the number of cores, replaces both. It covers the memory queries reserve, including parsing their text and the rows they work on. Planning can use memory beyond the limit. Only a superuser can change the server limit with `SET GLOBAL memory_limit`, using a size such as `10GB` or a share of the available memory such as `50%`.
+The server's `memory_limit` defaults to 80% of the memory available to the server, which is the machine's memory, or the memory limit of the server's container or `systemd` unit when that is lower. The `SLURM_MEM_PER_NODE` environment variable, or `SLURM_MEM_PER_CPU` times the number of cores, replaces both. It covers the memory queries reserve, including parsing their text and the rows they work on. Planning and the results of queries can use memory beyond the limit. Only a superuser can change the server limit with `SET GLOBAL memory_limit`, using a size such as `10GB` or a share of the available memory such as `50%`.
 
 <SqlLogicTest id="reference/settings/memory_limit" />
 
@@ -448,7 +448,7 @@ The same holds for `PRAGMA add_parquet_key`. `PRAGMA version` and the statements
 | `database_name` | `VARCHAR` | The name of the database. |
 | `database_size` | `VARCHAR` | The size on disk of the database's tables and inverted indexes. |
 | `block_size` | `BIGINT` | The block size of tables created in the database without one of their own: its `BLOCK_SIZE`, or else `default_block_size`. |
-| `memory_usage` | `VARCHAR` | The memory in use that `memory_limit` caps, the same in every row. |
+| `memory_usage` | `VARCHAR` | The memory the server uses of its `memory_limit`, the same in every row. |
 | `memory_limit` | `VARCHAR` | The `memory_limit` of the server, the same in every row. |
 
 Databases of other servers, attached or made with [`CREATE SERVER`](./sql/statements/create-server.md), are not listed.

@@ -163,8 +163,8 @@ BlockMemory::~BlockMemory() {
 
 std::unique_ptr<FileBuffer> BlockMemory::ReleaseBuffer(BlockLock &l) {
 	VerifyMutex(l);
-	BufferPool::Get().RemoveBlock(*this);
 	memory_charge.Resize(0);
+	BufferPool::Get().RemoveBlock(*this);
 	return std::move(buffer);
 }
 

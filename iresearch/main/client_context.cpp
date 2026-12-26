@@ -97,7 +97,7 @@ bool Covers(std::string_view granted, std::string_view path) {
 }  // namespace
 
 ClientContext::ClientContext(sdb::catalog::Login login)
-  : memory{std::make_unique<SessionMemory>(BufferPool::Get().Root())},
+  : memory{std::make_shared<SessionMemory>(BufferPool::Get().Root())},
     profiler{std::make_shared<QueryProfiler>(*this)},
     buffer_manager{std::make_unique<ClientBufferManager>(*this)},
     _scheduler_account{irs::Runtime::Get().Scheduler().CreateAccount(

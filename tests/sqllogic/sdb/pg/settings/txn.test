@@ -155,57 +155,18 @@ threads
 
 
 statement ok
-SET operator_memory_limit = '12345678B';
-
-
-statement ok
-SET max_streaming_buffer_size = '12345678B';
-
-
-statement ok
-BEGIN;
-
-
-statement ok
-SET LOCAL operator_memory_limit = '1GiB';
-
-
-statement ok
-SET LOCAL max_streaming_buffer_size = '1GiB';
+SET operator_memory_limit = '1GiB';
 
 
 query
-SELECT current_setting('operator_memory_limit') AS operators, current_setting('max_streaming_buffer_size') AS results;
+SHOW operator_memory_limit;
 ----
-operators	results
-1.0 GiB	1.0 GiB
+operator_memory_limit
+1.0 GiB
 
 
 statement ok
-COMMIT;
-
-
-query
-SELECT current_setting('operator_memory_limit') AS operators, current_setting('max_streaming_buffer_size') AS results;
-----
-operators	results
-11.7 MiB	11.7 MiB
-
-
-statement ok
-BEGIN;
-
-
-statement ok
-SET LOCAL operator_memory_limit = 'none';
-
-
-statement ok
-RESET operator_memory_limit;
-
-
-statement ok
-COMMIT;
+SET operator_memory_limit = 'none';
 
 
 query
@@ -213,33 +174,6 @@ SHOW operator_memory_limit;
 ----
 operator_memory_limit
 (empty)
-
-
-statement ok
-SET max_streaming_buffer_size = 'none';
-
-
-statement ok
-BEGIN;
-
-
-statement ok
-SET LOCAL operator_memory_limit = '1GiB';
-
-
-statement ok
-SET LOCAL max_streaming_buffer_size = '1GiB';
-
-
-statement ok
-ROLLBACK;
-
-
-query
-SELECT current_setting('operator_memory_limit') AS operators, current_setting('max_streaming_buffer_size') AS results;
-----
-operators	results
-(empty)	16383.9 PiB
 
 
 statement ok

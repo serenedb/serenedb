@@ -296,7 +296,7 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
   ClientProperties GetClientProperties();
   ParserOptions GetParserOptions();
 
-  const std::unique_ptr<SessionMemory> memory;
+  const std::shared_ptr<SessionMemory> memory;
   std::atomic<ClientInterruptState> interrupt_state{
     ClientInterruptState::NOT_INTERRUPTED};
   optional_idx query_deadline;

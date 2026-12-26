@@ -142,7 +142,8 @@ private:
 		idx_t reuse_size;
 		std::unique_ptr<FileBuffer> *buffer;
 		const SharedBudget *owner;
-		std::exception_ptr spill_error;
+		std::exception_ptr spill_error {};
+		bool busy = false;
 	};
 	idx_t EvictQueues(EvictionRequest &request, idx_t bytes);
 	idx_t EvictQueue(EvictionRequest &request, EvictionQueue &queue, idx_t bytes, idx_t keep);

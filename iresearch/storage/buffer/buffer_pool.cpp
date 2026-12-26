@@ -58,6 +58,14 @@ idx_t QueueIndex(const BlockMemory &memory) {
 	return priority < group.count ? group.End() - priority - 1 : group.first;
 }
 
+struct VictimSearch {
+	const SharedBudget *owner;
+	idx_t budget = DConstants::INVALID_INDEX;
+	std::atomic<idx_t> stripe {TaskScheduler::GetEstimatedCPUId()};
+	bool found = false;
+	bool busy = false;
+};
+
 }
 
 //! A clock over the loaded blocks of one type and priority. Pins and unpins never touch it: a block joins it once
@@ -76,11 +84,11 @@ public:
 		idx_t slot;
 		if (stripe.free_slots.empty()) {
 			slot = stripe.slots.size();
-			stripe.slots.push_back(&memory);
+			stripe.slots.emplace_back(&memory, &memory.GetBudget());
 		} else {
 			slot = stripe.free_slots.back();
 			stripe.free_slots.pop_back();
-			stripe.slots[slot] = &memory;
+			stripe.slots[slot] = {&memory, &memory.GetBudget()};
 		}
 		memory.queue = this;
 		memory.queue_stripe = index;
@@ -96,8 +104,8 @@ public:
 	void Remove(BlockMemory &memory) {
 		auto &stripe = stripes[memory.queue_stripe];
 		absl::MutexLock guard(stripe.lock);
-		D_ASSERT(stripe.slots[memory.queue_slot] == &memory);
-		stripe.slots[memory.queue_slot] = nullptr;
+		D_ASSERT(stripe.slots[memory.queue_slot].memory == &memory);
+		stripe.slots[memory.queue_slot] = {};
 		stripe.free_slots.push_back(memory.queue_slot);
 		memory.queue = nullptr;
 		stripe.blocks.store(stripe.blocks.load(std::memory_order_relaxed) - 1, std::memory_order_relaxed);
@@ -110,26 +118,35 @@ public:
 	//! budget of INVALID_INDEX starts at three rounds of the clock: the first clears the marks of used blocks, the
 	//! second evicts them, and the third takes unpinned blocks marked again since, so pins that keep marking blocks
 	//! cannot leave the eviction without a victim while unpinned blocks are loaded.
-	std::shared_ptr<BlockMemory> NextVictim(idx_t &budget, const SharedBudget *owner, std::atomic<idx_t> &owner_stripe) {
-		auto &next = owner ? owner_stripe : next_stripe;
+	std::shared_ptr<BlockMemory> NextVictim(VictimSearch &search) {
+		const auto *owner = search.owner;
+		auto &budget = search.budget;
+		auto &next = owner ? search.stripe : next_stripe;
 		const idx_t round = GetApproximateSize() + STRIPES;
 		if (budget == DConstants::INVALID_INDEX) {
 			budget = 3 * round;
 		}
-		while (budget > 0) {
+		for (idx_t visited = 0; budget > 0 && (!owner || search.found || visited < STRIPES); visited++) {
 			auto &stripe = stripes[next.load(std::memory_order_relaxed) % STRIPES];
 			{
 				absl::MutexLock guard(stripe.lock);
 				// Go around this stripe once, then on to the next.
 				for (idx_t passed = 0; passed < stripe.slots.size() && budget > 0; passed++) {
 					stripe.hand = stripe.hand + 1 < stripe.slots.size() ? stripe.hand + 1 : 0;
-					auto memory = stripe.slots[stripe.hand];
+					const auto [memory, account] = stripe.slots[stripe.hand];
 					if (!memory) {
 						continue;
 					}
 					budget--;
-					if ((owner && &memory->GetBudget() != owner) || !memory->IsUnpinnedAndLoaded() ||
-					    (budget >= round && memory->TakeReferenced())) {
+					if (owner && account != owner) {
+						continue;
+					}
+					if (!memory->IsUnpinnedAndLoaded()) {
+						search.busy |= !memory->GetReaders();
+						continue;
+					}
+					search.found = true;
+					if (budget >= round && memory->TakeReferenced()) {
 						continue;
 					}
 					// A block being destroyed waits for the lock to leave the queue, and cannot be locked anymore.
@@ -167,10 +184,14 @@ public:
 
 private:
 	static constexpr idx_t STRIPES = 64;
+	struct Slot {
+		BlockMemory *memory = nullptr;
+		const SharedBudget *account = nullptr;
+	};
 	struct ABSL_CACHELINE_ALIGNED Stripe {
 		absl::Mutex lock;
 		//! The blocks in the stripe, and the slots of blocks that left it
-		std::vector<optional_ptr<BlockMemory>> slots ABSL_GUARDED_BY(lock);
+		std::vector<Slot> slots ABSL_GUARDED_BY(lock);
 		std::vector<idx_t> free_slots ABSL_GUARDED_BY(lock);
 		//! The clock hand
 		idx_t hand ABSL_GUARDED_BY(lock) = 0;
@@ -374,9 +395,9 @@ bool BufferPool::EvictAny(QueryContext context, SharedBudget::Failure failure, E
                           const GlobalObjectCache::Handle &requester, idx_t reuse_size,
                           std::unique_ptr<FileBuffer> *buffer) {
 	const auto *owner = failure.full == &root ? nullptr : failure.full;
-	EvictionRequest request {context, reuse_size, buffer, owner, {}};
+	EvictionRequest request {context, reuse_size, buffer, owner};
 	const auto bytes = failure.missing;
-	if (EvictQueues(request, bytes) || block_progress.Await(seen.blocks)) {
+	if (EvictQueues(request, bytes) || ((!owner || request.busy) && block_progress.Await(seen.blocks))) {
 		return true;
 	}
 	if (!owner && (GlobalObjectCache::Get().EvictToReduceMemory(bytes, requester) || cache_progress.Await(seen.cache))) {
@@ -408,16 +429,17 @@ idx_t BufferPool::EvictQueues(EvictionRequest &request, idx_t bytes) {
 
 idx_t BufferPool::EvictQueue(EvictionRequest &request, EvictionQueue &queue, idx_t bytes, idx_t keep) {
 	idx_t freed = 0;
-	idx_t budget = DConstants::INVALID_INDEX;
-	std::atomic<idx_t> owner_stripe {TaskScheduler::GetEstimatedCPUId()};
+	VictimSearch search {request.owner};
 	while (freed < bytes && (keep == 0 || queue.GetBytes() > keep)) {
-		auto victim = queue.NextVictim(budget, request.owner, owner_stripe);
+		auto victim = queue.NextVictim(search);
+		request.busy |= search.busy;
 		if (!victim) {
 			break;
 		}
 		EvictionProgress::Scope scope(block_progress);
 		auto lock = victim->TryGetLock();
 		if (!lock || !victim->CanUnload()) {
+			request.busy |= !lock;
 			continue;
 		}
 		const auto size = victim->GetMemoryUsage();

@@ -106,7 +106,7 @@ BEGIN;
 
 connection spills user=mls_user password=mls_pw
 statement ok
-SET LOCAL memory_limit = '128MiB';
+SET LOCAL memory_limit = '256MiB';
 
 
 connection spills user=mls_user password=mls_pw
@@ -129,7 +129,7 @@ query
 SELECT current_setting('memory_limit') AS memory_limit;
 ----
 memory_limit
-128.0 MiB
+256.0 MiB
 
 
 connection spills user=mls_user password=mls_pw

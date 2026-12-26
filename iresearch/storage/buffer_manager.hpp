@@ -91,8 +91,6 @@ public:
 		return GetMaxMemory();
 	}
 
-	//! Returns a newly registered block of transient memory.
-	virtual std::shared_ptr<BlockHandle> RegisterTransientMemory(const idx_t size, BlockManager &block_manager) = 0;
 	//! Returns a newly registered block of memory that is smaller than the block size setting.
 	virtual std::shared_ptr<BlockHandle> RegisterSmallMemory(const idx_t size);
 	//! Returns a newly registered block of memory that is smaller than the block size setting and has a memory tag.

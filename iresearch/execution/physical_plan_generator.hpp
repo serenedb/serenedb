@@ -15,6 +15,7 @@
 #include "iresearch/planner/logical_tokens.hpp"
 #include "iresearch/planner/joinside.hpp"
 #include "iresearch/common/reference_map.hpp"
+#include "iresearch/storage/buffer/session_memory.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 
@@ -37,7 +38,9 @@ struct RecursiveCTEPlanningInfo {
 
 class PhysicalPlan {
 public:
-	explicit PhysicalPlan(Allocator &allocator) : arena(allocator) {};
+	explicit PhysicalPlan(std::shared_ptr<SessionMemory> memory_p)
+	    : memory(std::move(memory_p)), arena(memory->allocator) {
+	}
 
 	~PhysicalPlan() {
 		// Call the destructor of each physical operator.
@@ -69,6 +72,7 @@ public:
 	}
 
 private:
+	const std::shared_ptr<SessionMemory> memory;
 	//! The arena allocator storing the physical operator memory.
 	ArenaAllocator arena;
 	//! References to the physical operators.

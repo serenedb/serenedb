@@ -138,20 +138,6 @@ static SharedBudget &BudgetFor(QueryContext context, FileBufferType type) {
 	return client && type != FileBufferType::EXTERNAL_FILE ? client->memory->budget : BufferPool::Get().Root();
 }
 
-std::shared_ptr<BlockHandle> StandardBufferManager::RegisterTransientMemory(const idx_t size, BlockManager &block_manager) {
-	D_ASSERT(size <= block_manager.GetBlockSize());
-
-	// This comparison is the reason behind passing block_size through transient memory creation.
-	// Otherwise, any non-default block size would register as small memory, causing problems when
-	// trying to convert that memory to consistent blocks later on.
-	if (size < block_manager.GetBlockSize()) {
-		return RegisterSmallMemory(QueryContext(), MemoryTag::IN_MEMORY_TABLE, size);
-	}
-
-	auto buffer_handle = Allocate(MemoryTag::IN_MEMORY_TABLE, &block_manager, false);
-	return buffer_handle.GetBlockHandle();
-}
-
 std::shared_ptr<BlockHandle> StandardBufferManager::RegisterSmallMemory(QueryContext context, MemoryTag tag,
                                                                         const idx_t size) {
 	D_ASSERT(size < GetBlockSize());

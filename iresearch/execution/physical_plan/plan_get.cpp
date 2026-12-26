@@ -151,10 +151,17 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalGet& op) {
     std::unique_ptr<Expression> unsupported_filter;
     irs::containers::NodeHashSet<ProjectionIndex> to_remove;
 
-    const auto virtual_columns =
-      op.function.get_virtual_columns
-        ? op.function.get_virtual_columns(context, op.bind_data.get())
-        : op.virtual_columns;
+    std::optional<virtual_column_map_t> virtual_columns;
+    const auto virtual_column = [&](column_t id) -> const TableColumn& {
+      if (!op.function.get_virtual_columns) {
+        return op.virtual_columns.at(id);
+      }
+      if (!virtual_columns) {
+        virtual_columns =
+          op.function.get_virtual_columns(context, op.bind_data.get());
+      }
+      return virtual_columns->at(id);
+    };
     for (auto& entry : *table_filters) {
       auto filter_idx = entry.GetIndex();
       auto& filter_expr = entry.Filter();
@@ -191,7 +198,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalGet& op) {
         Identifier column_name;
         LogicalType column_type;
         if (IsVirtualColumn(column_id)) {
-          auto& column = virtual_columns.at(column_id);
+          auto& column = virtual_column(column_id);
           column_name = column.name;
           column_type = column.type;
         } else {
@@ -224,7 +231,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalGet& op) {
       for (auto& c : projection_ids) {
         auto column_id = column_ids[c].GetPrimaryIndex();
         if (IsVirtualColumn(column_id)) {
-          auto& column = virtual_columns.at(column_id);
+          auto& column = virtual_column(column_id);
           filter_types.push_back(column.type);
         } else {
           filter_types.push_back(op.returned_types[column_id]);

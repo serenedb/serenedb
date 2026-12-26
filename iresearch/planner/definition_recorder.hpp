@@ -29,9 +29,9 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/names.h"
-#include "catalog/object.h"
-#include "catalog/oid.h"
+#include "catalog/names.hpp"
+#include "catalog/object.hpp"
+#include "catalog/oid.hpp"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"

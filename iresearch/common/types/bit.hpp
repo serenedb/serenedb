@@ -65,15 +65,10 @@ class Bit {
   //! (blob size + 1)
   static void BlobToBit(string_t blob, bitstring_t& output);
 
-  static std::string BlobToBit(string_t blob);
-
   //! output_str needs to have enough space allocated before calling this
   //! function (sizeof(T) + 1)
   template<typename T>
   static void NumericToBit(T numeric, bitstring_t& output_str);
-
-  template<typename T>
-  static std::string NumericToBit(T numeric);
 
   //! bit is expected to fit inside of output num (bit size <= sizeof(T) + 1)
   template<typename T>
@@ -84,8 +79,6 @@ class Bit {
 
   //! bit is expected to fit inside of output_blob (bit size = output_blob + 1)
   static void BitToBlob(bitstring_t bit, string_t& output_blob);
-
-  static std::string BitToBlob(bitstring_t bit);
 
   //! Creates a new bitstring of determined length
   static void BitString(const string_t& input, idx_t len, bitstring_t& result);
@@ -138,15 +131,6 @@ void Bit::NumericToBit(T numeric, bitstring_t& output_str) {
     output[idx] = static_cast<char>(data[sizeof(T) - idx - 1]);
   }
   Bit::Finalize(output_str);
-}
-
-template<typename T>
-std::string Bit::NumericToBit(T numeric) {
-  auto bit_len = sizeof(T) + 1;
-  auto buffer = std::make_unique_for_overwrite<char[]>(bit_len);
-  bitstring_t output_str(buffer.get(), UnsafeNumericCast<uint32_t>(bit_len));
-  Bit::NumericToBit(numeric, output_str);
-  return output_str.GetString();
 }
 
 template<typename T>

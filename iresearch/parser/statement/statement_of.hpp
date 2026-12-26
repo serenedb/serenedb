@@ -47,7 +47,7 @@ class WriteStatementOf : public StatementOf<Statement, T> {
   WriteStatementOf() : node{std::make_unique<Node>()} {}
   WriteStatementOf(const WriteStatementOf& other)
     : StatementOf<Statement, T>{other},
-      node{irs::utils::downCast<Node>(other.node->Copy())} {}
+      node{downCast<Node>(other.node->Copy())} {}
 
   std::string ToString() const final { return node->ToString(); }
 

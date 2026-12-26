@@ -28,6 +28,7 @@
 #include "iresearch/function/aggregate_state.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -42,7 +43,7 @@ struct PerfectHashBudget {
     const std::vector<std::unique_ptr<Expression>>& aggregates) {
     idx_t total = 0;
     for (auto& expr : aggregates) {
-      auto& aggregate = expr->Cast<BoundAggregateExpression>();
+      auto& aggregate = downCast<BoundAggregateExpression>(*expr);
       auto& function = aggregate.Function();
       if (!function.HasStateSizeCallback()) {
         return std::numeric_limits<idx_t>::max();

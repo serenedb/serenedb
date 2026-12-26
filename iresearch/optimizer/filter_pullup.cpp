@@ -26,6 +26,7 @@
 #include "iresearch/planner/operator/logical_distinct.hpp"
 #include "iresearch/planner/operator/logical_join.hpp"
 #include "iresearch/planner/subquery/column_binding_layout.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -90,7 +91,7 @@ std::unique_ptr<LogicalOperator> FilterPullup::PullupJoin(
            op->type == LogicalOperatorType::LOGICAL_ASOF_JOIN ||
            op->type == LogicalOperatorType::LOGICAL_ANY_JOIN ||
            op->type == LogicalOperatorType::LOGICAL_DELIM_JOIN);
-  auto& join = op->Cast<LogicalJoin>();
+  auto& join = downCast<LogicalJoin>(*op);
 
   switch (join.join_type) {
     case JoinType::INNER:
@@ -113,7 +114,7 @@ std::unique_ptr<LogicalOperator> FilterPullup::PullupJoin(
 
 std::unique_ptr<LogicalOperator> FilterPullup::PullupInnerJoin(
   std::unique_ptr<LogicalOperator> op) {
-  D_ASSERT(op->Cast<LogicalJoin>().join_type == JoinType::INNER);
+  D_ASSERT(downCast<LogicalJoin>(*op).join_type == JoinType::INNER);
   if (op->type == LogicalOperatorType::LOGICAL_DELIM_JOIN) {
     return op;
   }
@@ -133,14 +134,14 @@ std::unique_ptr<LogicalOperator> FilterPullup::PullupInnerJoin(
   // Also extract the filters of the joins
   switch (op->type) {
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
-      auto& comp_join = op->Cast<LogicalComparisonJoin>();
+      auto& comp_join = downCast<LogicalComparisonJoin>(*op);
       for (auto& cond : comp_join.conditions) {
         expressions.push_back(JoinCondition::CreateExpression(std::move(cond)));
       }
       break;
     }
     case LogicalOperatorType::LOGICAL_ANY_JOIN: {
-      auto& any_join = op->Cast<LogicalAnyJoin>();
+      auto& any_join = downCast<LogicalAnyJoin>(*op);
       expressions.push_back(std::move(any_join.condition));
       break;
     }
@@ -171,7 +172,7 @@ std::unique_ptr<LogicalOperator> FilterPullup::PullupCrossProduct(
 
 std::unique_ptr<LogicalOperator> FilterPullup::PullupDistinct(
   std::unique_ptr<LogicalOperator> op) {
-  const auto& distinct = op->Cast<LogicalDistinct>();
+  const auto& distinct = downCast<LogicalDistinct>(*op);
   if (distinct.distinct_type == DistinctType::DISTINCT) {
     // Can pull up through a DISTINCT
     RewriteChild(*op, 0);

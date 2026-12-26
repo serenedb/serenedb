@@ -1084,8 +1084,8 @@ absl::Status FromBinaryEq(BoolTarget filter, const FilterContext& ctx,
                                   : filter);
     return absl::OkStatus();
   }
-  irs::TermClause clause{.scorer = LeafScorer(*column_info),
-                         .boost = ctx.boost};
+  irs::TermClause clause{.boost = ctx.boost,
+                         .scorer = LeafScorer(*column_info)};
   if (auto s = SetupTermClause(clause, *column_info, *exact); !s.ok()) {
     return s;
   }
@@ -2983,8 +2983,8 @@ struct NumericBound {
   };
 
   Kind kind = Kind::Unbounded;
-  irs::bstring term;
   bool strict = false;
+  irs::bstring term;
 };
 
 NumericBound ResolveNumericBound(const duckdb::LogicalType& type,
@@ -3615,6 +3615,7 @@ absl::Status MakeSearchFilter(
 
   FilterContext ctx{
     .negated = false,
+    .levenshtein_max_terms = levenshtein_max_terms,
     .column_getter = column_getter,
     .expr_getter = expr_getter ? &expr_getter : nullptr,
     .column_cache = column_cache,
@@ -3622,7 +3623,6 @@ absl::Status MakeSearchFilter(
     .identity = identity,
     .tokenizer = identity,
     .client_context = context,
-    .levenshtein_max_terms = levenshtein_max_terms,
     .scorer_sink = scorers,
   };
 

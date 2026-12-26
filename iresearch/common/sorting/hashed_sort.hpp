@@ -97,6 +97,10 @@ class HashedSort : public SortStrategy {
   //! The host's estimated row count
   const idx_t estimated_cardinality;
   const bool group_partitions;
+  //! Whether single-key hash groups can skip sorting
+  bool can_bypass_single_key_sort = false;
+  //! Are we creating a dummy payload column?
+  bool force_payload = false;
 
   //! The PARTITION BY sorting
   Orders partitions;
@@ -110,10 +114,6 @@ class HashedSort : public SortStrategy {
   std::vector<LogicalType> partition_key_types;
   //! The number of PARTITION BY keys
   idx_t partition_key_count = 0;
-  //! Whether single-key hash groups can skip sorting
-  bool can_bypass_single_key_sort = false;
-  //! Are we creating a dummy payload column?
-  bool force_payload = false;
   // Key columns that must be computed
   std::vector<std::unique_ptr<Expression>> sort_exprs;
   //! Common sort description

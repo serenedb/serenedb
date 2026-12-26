@@ -389,10 +389,6 @@ class PipelineBroadcastExchange {
  private:
   ClientContext& context;
   std::vector<LogicalType> types;
-  PipelineBroadcastExchangeCompletionMode completion_mode;
-  PipelineBroadcastExchangeBufferMode buffer_mode;
-  PipelineBroadcastExchangeOrderMode order_mode;
-  OrderPreservationType source_order;
   idx_t max_threads;
   std::vector<std::reference_wrapper<Pipeline>> producer_pipelines;
   std::unique_ptr<BufferState> buffer;
@@ -408,11 +404,15 @@ class PipelineBroadcastExchange {
   std::vector<InterruptState> blocked_appenders;
   AppendReservationState append_reservation_state ABSL_GUARDED_BY(lock) =
     AppendReservationState::IDLE;
+  PipelineBroadcastExchangeCompletionMode completion_mode;
+  PipelineBroadcastExchangeOrderMode order_mode;
+  OrderPreservationType source_order;
+  PipelineBroadcastExchangeBufferMode buffer_mode;
   idx_t active_consumers = 0;
   bool has_batch_scan_consumer ABSL_GUARDED_BY(lock) = false;
-  std::atomic<idx_t> produced_rows{0};
   ProducerState producer_state = ProducerState::ACTIVE;
   WatermarkState watermark_state = WatermarkState::BELOW_HIGH_WATERMARK;
+  std::atomic<idx_t> produced_rows{0};
   optional_ptr<const PhysicalOperator> log_operator;
 };
 

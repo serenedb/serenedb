@@ -980,8 +980,8 @@ void CompressionState<Impl, Rows>::FinalizeCompress() {
   _rows.Write(
     {
       .codec = kCodec,
-      .frames = _frames,
       .max_length = max_enc,
+      .frames = _frames,
       .lcps = _lcp_stream,
       .max_lcp = max_lcp,
       .symtab = symtab,

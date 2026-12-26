@@ -42,8 +42,8 @@ void BuildFtsTerm(BoolTarget parent, const FilterContext& ctx,
   }
 
   irs::TermClause clause{
-    .scorer = LeafScorer(column_info),
     .boost = ctx.boost,
+    .scorer = LeafScorer(column_info),
   };
   // SetupTermClause declines for unsupported column types (it is shared with
   // the speculative comparison path); under ts_* syntax that is a user error.

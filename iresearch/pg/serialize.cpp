@@ -1336,10 +1336,10 @@ using TextNodePtr = std::unique_ptr<TextNode>;
 duckdb::CsvQuoting CsvQuotingOf(const SerializationContext& ctx, bool force) {
   return {.quote = ctx.csv_quote,
           .escape = ctx.csv_escape,
-          .null_str = ctx.copy_null,
-          .specials = &ctx.csv_specials,
           .end_marker = ctx.csv_single_column,
-          .force = force};
+          .force = force,
+          .null_str = ctx.copy_null,
+          .specials = &ctx.csv_specials};
 }
 
 char* Put(char* out, std::string_view text) {
@@ -1372,10 +1372,10 @@ class ValueNode final : public TextNode {
       {.null_text = _null_text,
        .zone = context.tz_zone.get(),
        .escaped_delimiter = _delimiter,
+       .extra_float_digits = context.extra_float_digits,
        .csv = _csv_force ? &_csv : nullptr,
        .quote_specials = _nested ? &_nested->specials : nullptr,
-       .wrap = _nested ? std::string_view{_nested->wrap} : std::string_view{},
-       .extra_float_digits = context.extra_float_digits});
+       .wrap = _nested ? std::string_view{_nested->wrap} : std::string_view{}});
   }
 
  private:
@@ -1395,11 +1395,11 @@ class QuotedNode final : public TextNode {
              bool csv_force = false)
     : _raw{std::move(raw)},
       _quoting{quoting},
+      _separator{separator},
+      _csv_force{csv_force},
       _escaping{std::move(escaping)},
       _wrap{std::move(wrap)},
-      _separator{separator},
-      _null_text{std::move(null_text)},
-      _csv_force{csv_force} {}
+      _null_text{std::move(null_text)} {}
 
   TextColumn Bind(const RUVF& data, const SerializationContext& context) final {
     if (_quoting == TextQuoting::Csv) {
@@ -1407,9 +1407,9 @@ class QuotedNode final : public TextNode {
     }
     const duckdb::TextQuotedFraming framing{
       .quoting = _quoting,
+      .separator = _separator,
       .escaping = &_escaping,
       .wrap = _wrap,
-      .separator = _separator,
       .null_text = _null_text,
       .csv = &_csv,
     };
@@ -1423,11 +1423,11 @@ class QuotedNode final : public TextNode {
  private:
   TextNodePtr _raw;
   TextQuoting _quoting;
+  char _separator;
+  bool _csv_force;
   TextEscaping _escaping;
   std::string _wrap;
-  char _separator;
   std::string _null_text;
-  bool _csv_force;
   duckdb::CsvQuoting _csv{};
   duckdb::TextQuotedColumn _column;
 };

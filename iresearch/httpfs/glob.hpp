@@ -91,13 +91,13 @@ class ListingGlob final : public duckdb::LazyMultiFileList {
   std::vector<std::string_view> _parts;
   std::string _shared;
   bool _recursive = true;
-  uint64_t _max_concurrency;
   mutable bool _finished = false;
+  mutable Mode _mode = Mode::Unknown;
+  uint64_t _max_concurrency;
   mutable std::string _token;
   mutable std::vector<Entry> _entries;
   mutable uint64_t _prefetched = 0;
   mutable uint64_t _window = 0;
-  mutable Mode _mode = Mode::Unknown;
 };
 
 bool ListDirectory(Store& store, std::string_view prefix, bool recursive,

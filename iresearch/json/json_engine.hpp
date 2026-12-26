@@ -56,11 +56,11 @@ struct JsonPathPredicate {
   bool text;
   JsonPathCheck check;
   ExpressionType compare = ExpressionType::INVALID;
-  std::vector<Value> constants;
   LogicalTypeId leaf = LogicalTypeId::INVALID;
+  bool never = false;
+  std::vector<Value> constants;
   int64_t lower = 0;
   int64_t upper = 0;
-  bool never = false;
   std::vector<int64_t> integers;
   std::vector<double> reals;
   std::vector<uint8_t> booleans;
@@ -282,12 +282,12 @@ class JsonScan {
   idx_t unit_records = 0;
   bool claimed = false;
   bool loaded = false;
-  std::optional<RowIntake> intake;
   bool sampling = false;
   bool first = false;
   bool done = false;
   bool stopped = false;
   bool idle = false;
+  std::optional<RowIntake> intake;
   ArenaAllocator arena;
   JSONTreeParser parser;
   JSONStringWriter writer;

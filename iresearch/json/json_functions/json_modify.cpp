@@ -92,9 +92,9 @@ struct JSONModifyFunctionData : public FunctionData {
 
  public:
   const bool constant;
+  bool use_elements = false;
   const std::string path;
   std::vector<JSONPathElement> elements;
-  bool use_elements = false;
 };
 
 //! Resolve an array path element to a position, returns false if it is out of
@@ -395,11 +395,11 @@ class JSONModifier {
 
  private:
   const JSONModifyType type;
+  bool remove = false;
   const JSONModifyFunctionData& info;
   std::vector<const JSONNode*> path;
   std::string_view key;
   idx_t position = 0;
-  bool remove = false;
   std::vector<JSONModifyContainer> created;
   std::vector<std::string> tokens;
 };

@@ -18,13 +18,13 @@ namespace duckdb {
 
 TupleDataLayout::TupleDataLayout()
   : sort_key_type(SortKeyType::INVALID),
+    all_constant(true),
+    validity_type(TupleDataValidityType::CAN_HAVE_NULL_VALUES),
     flag_width(0),
     data_width(0),
     aggr_width(0),
     row_width(0),
-    all_constant(true),
-    heap_size_offset(0),
-    validity_type(TupleDataValidityType::CAN_HAVE_NULL_VALUES) {}
+    heap_size_offset(0) {}
 
 TupleDataLayout TupleDataLayout::Copy() const {
   TupleDataLayout result;

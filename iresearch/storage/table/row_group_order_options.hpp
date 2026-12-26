@@ -43,10 +43,10 @@ struct RowGroupOrderOptions {
       order_type(order_type_p),
       null_order(null_order_p),
       column_type(column_type_p),
+      single_order_key(single_order_key_p),
       row_limit(row_limit_p),
       row_group_offset(row_group_offset_p),
       leading_null_group_offset(leading_null_group_offset_p),
-      single_order_key(single_order_key_p),
       row_limit_expression(std::move(row_limit_expression_p)),
       row_offset_expression(std::move(row_offset_expression_p)) {}
 
@@ -55,10 +55,10 @@ struct RowGroupOrderOptions {
   const OrderType order_type;
   const OrderByNullType null_order;
   const OrderByColumnType column_type;
+  const bool single_order_key;
   const optional_idx row_limit;
   const idx_t row_group_offset;
   const idx_t leading_null_group_offset;
-  const bool single_order_key;
   std::shared_ptr<const Expression> row_limit_expression;
   std::shared_ptr<const Expression> row_offset_expression;
 

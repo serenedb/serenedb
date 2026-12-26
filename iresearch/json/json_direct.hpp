@@ -150,12 +150,12 @@ class JsonKeyMap {
 struct JsonDirectNode {
   JsonDirectKind kind = JsonDirectKind::VALUE;
   JsonDirectFast fast = JsonDirectFast::NONE;
+  bool unknown_key_error = false;
   std::vector<idx_t> children;
   std::vector<idx_t> slots;
   std::vector<idx_t> unprojected;
   std::vector<std::string> names;
   JsonKeyMap keys;
-  bool unknown_key_error = false;
   idx_t child = DConstants::INVALID_INDEX;
   idx_t key = DConstants::INVALID_INDEX;
   idx_t size = 0;

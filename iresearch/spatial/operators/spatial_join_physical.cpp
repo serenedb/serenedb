@@ -530,9 +530,9 @@ PhysicalSpatialJoin::PhysicalSpatialJoin(
   std::vector<SpatialJoinPushdownTarget> filter_pushdown_targets)
   : PhysicalJoin(physical_plan, op, PhysicalOperatorType::EXTENSION, join_type,
                  estimated_cardinality),
-    condition(std::move(condition_p)),
     has_const_distance(has_const_distance),
     const_distance(const_distance),
+    condition(std::move(condition_p)),
     filter_pushdown_targets(std::move(filter_pushdown_targets)) {
   children.emplace_back(left);
   children.emplace_back(right);
@@ -953,9 +953,8 @@ enum class SpatialJoinState {
 class SpatialJoinLocalOperatorState final : public CachingOperatorState {
  public:
   bool is_initialized = false;
-
-  idx_t input_index = 0;
   SpatialJoinState state = SpatialJoinState::START;
+  idx_t input_index = 0;
 
   DataChunk overflow_matches;
 

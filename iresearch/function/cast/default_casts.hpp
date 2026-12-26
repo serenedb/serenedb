@@ -51,9 +51,9 @@ struct CastParameters {
                  bool nullify_parent_p = false)
     : cast_data(cast_data),
       strict(strict),
+      nullify_parent(nullify_parent_p),
       error_message(error_message),
-      local_state(local_state),
-      nullify_parent(nullify_parent_p) {}
+      local_state(local_state) {}
   CastParameters(CastParameters& parent, optional_ptr<BoundCastData> cast_data,
                  optional_ptr<FunctionLocalState> local_state)
     : cast_data(cast_data),
@@ -69,6 +69,9 @@ struct CastParameters {
   optional_ptr<BoundCastData> cast_data;
   //! whether or not to enable strict casting
   bool strict = false;
+  //! In the case of a nested type, when facing a cast error, if we nullify the
+  //! parent
+  bool nullify_parent = false;
   // out: error message in case cast has failed
   std::string* error_message = nullptr;
   //! Source expression
@@ -79,9 +82,6 @@ struct CastParameters {
   optional_ptr<FunctionLocalState> local_state;
   //! Query location (if any)
   QueryLocation query_location;
-  //! In the case of a nested type, when facing a cast error, if we nullify the
-  //! parent
-  bool nullify_parent = false;
   optional_ptr<ClientContext> context;
 };
 

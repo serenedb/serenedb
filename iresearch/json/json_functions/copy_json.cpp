@@ -402,12 +402,12 @@ class JSONCopyEncoder final : public CopyRowsEncoder {
 };
 
 struct JSONCopyBindData final : public CopyRowsBindData {
-  bool geojson = false;
   std::unique_ptr<FunctionData> formats;
-  bool array = false;
   FileCompressionType compression = FileCompressionType::AUTO_DETECT;
   std::optional<int64_t> compression_level;
   std::optional<TextEncoding> encoding;
+  bool geojson = false;
+  bool array = false;
 
   std::unique_ptr<CopyRowsEncoder> MakeEncoder(
     ClientContext& context) const final {

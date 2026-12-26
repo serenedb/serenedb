@@ -389,6 +389,8 @@ struct GlobalBinderState {
   }
 
   bool follows_types = false;
+  BindingMode mode = BindingMode::STANDARD_BINDING;
+  uint32_t open_calls = 0;
   idx_t bound_tables = 0;
   idx_t shared_macro_arguments = 0;
   identifier_map_t<BoundMacroArgument> bound_macro_arguments;
@@ -398,7 +400,6 @@ struct GlobalBinderState {
   sdb::catalog::PrivilegeCheck relation_check;
   idx_t denied_reference = 0;
   StatementProperties prop;
-  BindingMode mode = BindingMode::STANDARD_BINDING;
   std::vector<std::unique_ptr<UsingColumnSet>> using_column_sets;
   optional_ptr<BoundParameterMap> parameters;
   irs::containers::FlatHashMap<sdb::catalog::Oid, std::vector<TriggerEventType>>
@@ -416,7 +417,6 @@ struct GlobalBinderState {
   std::vector<RelationInText> relations_in_texts;
   std::vector<CallSite> calls;
   std::shared_ptr<PlanningReads> reads;
-  uint32_t open_calls = 0;
 };
 
 SeenRelation FullNameOf(const sdb::catalog::CatalogView& view,
@@ -1098,7 +1098,6 @@ class Binder : public std::enable_shared_from_this<Binder> {
                                                         const MergeRows& rows);
 
   std::shared_ptr<Binder> parent;
-  BinderType binder_type = BinderType::REGULAR_BINDER;
   std::shared_ptr<GlobalBinderState> global_binder_state;
   BodyScope* scope;
   Binder* caller = nullptr;
@@ -1109,6 +1108,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   bool inside_subquery = false;
   bool allow_procedure_call = false;
   bool cte_barrier = false;
+  BinderType binder_type = BinderType::REGULAR_BINDER;
   const sdb::catalog::Object* bound_view = nullptr;
   const BoundAtClause* at_clause = nullptr;
   idx_t unnamed_subquery_index = 1;

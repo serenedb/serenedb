@@ -106,6 +106,7 @@ class FullSortGlobalSinkState : public GlobalSinkState {
   void ExtendRunBack(FullSortRuns::iterator run, Value last);
   void FinishSort(InterruptState& interrupt);
 
+  std::atomic<bool> ordered;
   //! System and query state
   ClientContext& client;
   const FullSort& full_sort;
@@ -113,8 +114,6 @@ class FullSortGlobalSinkState : public GlobalSinkState {
 
   // OVER(...) (sorting)
   HashGroupPtr hash_group;
-
-  std::atomic<bool> ordered;
   std::atomic<const FullSort::Orders*> run_orders{nullptr};
   FullSortRuns runs;
   std::unique_ptr<ColumnDataCollection> collected;
@@ -130,9 +129,9 @@ class FullSortGlobalSinkState : public GlobalSinkState {
 
 FullSortGlobalSinkState::FullSortGlobalSinkState(ClientContext& client,
                                                  const FullSort& full_sort)
-  : client(client),
+  : ordered(full_sort.may_be_ordered),
+    client(client),
     full_sort(full_sort),
-    ordered(full_sort.may_be_ordered),
     count(0) {
   // Sort early into a dedicated hash group if we only sort.
   hash_group = std::make_unique<FullSortGroup>(client, *full_sort.sort);

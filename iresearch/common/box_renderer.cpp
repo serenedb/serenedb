@@ -117,8 +117,8 @@ struct BoxRenderValue {
 
   std::string text;
   ResultRenderType render_mode;
-  std::vector<HighlightingAnnotation> annotations;
   ValueRenderAlignment alignment;
+  std::vector<HighlightingAnnotation> annotations;
   optional_idx column_idx;
   optional_idx render_width;
   bool decomposed = false;
@@ -1129,9 +1129,9 @@ struct JSONParser {
 
  protected:
   JSONState state = JSONState::REGULAR;
+  bool success = true;
   std::vector<Separator> separators;
   idx_t pos = 0;
-  bool success = true;
 };
 
 bool JSONParser::SeparatorIsMatching(Separator& sep, char closing_sep) {
@@ -1362,6 +1362,7 @@ struct JSONFormatter : public JSONParser {
 
   struct FormatState {
     JSONFormattingMode mode;
+    JSONFormattingResult format_result = JSONFormattingResult::SUCCESS;
     std::string result;
     idx_t component_idx = 0;
     idx_t row_count = 0;
@@ -1370,7 +1371,6 @@ struct JSONFormatter : public JSONParser {
     idx_t max_rows;
     idx_t max_width;
     idx_t indentation_size = 2;
-    JSONFormattingResult format_result = JSONFormattingResult::SUCCESS;
   };
 
   bool LiteralFits(FormatState& format_state, idx_t render_width) {

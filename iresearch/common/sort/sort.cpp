@@ -169,13 +169,13 @@ class SortLocalSinkState : public LocalSinkState {
 class SortGlobalSinkState : public GlobalSinkState {
  public:
   explicit SortGlobalSinkState(ClientContext& context)
-    : num_threads(TaskScheduler::QueryThreads(context)),
+    : external(SDB_FAILURE_ARMED("force_external")),
+      any_combined(false),
+      num_threads(TaskScheduler::QueryThreads(context)),
       temporary_memory_state(
         TemporaryMemoryManager::Get(context).Register(context)),
       sorted_tuples(0),
       sunk_tuples(0),
-      external(SDB_FAILURE_ARMED("force_external")),
-      any_combined(false),
       total_count(0),
       partition_size(0) {}
 
@@ -230,6 +230,10 @@ class SortGlobalSinkState : public GlobalSinkState {
   }
 
  public:
+  //! Whether this is an external sort
+  std::atomic<bool> external;
+  //! Whether any thread has called Combine yet
+  bool any_combined;
   //! Total number of threads
   const idx_t num_threads;
   //! Temporary memory state for managing this sort's memory usage
@@ -243,11 +247,6 @@ class SortGlobalSinkState : public GlobalSinkState {
   std::atomic<idx_t> sunk_tuples;
   //! Keeps the sink progress monotonic
   MonotonicProgress sink_progress;
-
-  //! Whether this is an external sort
-  std::atomic<bool> external;
-  //! Whether any thread has called Combine yet
-  bool any_combined;
 
   //! Total count (for the source phase)
   idx_t total_count;

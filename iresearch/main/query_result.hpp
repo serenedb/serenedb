@@ -73,14 +73,14 @@ class BaseQueryResult {
  private:
   //! The type of the statement that created this result
   StatementType statement_type;
+  //! Whether or not execution was successful
+  bool success;
   //! Properties of the statement
   StatementProperties properties;
   //! The SQL types of the result
   std::vector<LogicalType> types;
   //! The names of the result
   std::vector<Identifier> names;
-  //! Whether or not execution was successful
-  bool success;
   //! The error (in case execution was not successful)
   ErrorData error;
 };

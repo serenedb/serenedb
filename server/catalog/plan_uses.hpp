@@ -136,9 +136,9 @@ class PlanUses final {
     Oid role = 0;
     Oid role_database = 0;
     Oid object = 0;
-    AclMode use = AclMode::NoRights;
     bool is_missing = false;
     bool of_columns = false;
+    AclMode use = AclMode::NoRights;
     std::vector<Oid> columns;
   };
 

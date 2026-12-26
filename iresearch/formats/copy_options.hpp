@@ -59,22 +59,22 @@ struct CopyFormatOptions {
   char delimiter = '\t';
   char quote = '"';
   char escape = '"';
-  std::string null_str = "\\N";
   bool has_default = false;
+  std::string null_str = "\\N";
   std::string default_str;
   bool header = false;
   bool header_match = false;
   bool ignore_errors = false;
-  idx_t reject_limit = 0;
   CopyLogVerbosity log_verbosity = CopyLogVerbosity::DEFAULT;
   bool freeze = false;
+  ValueRendering rendering = ValueRendering::POSTGRES;
+  idx_t reject_limit = 0;
   CopyColumns force_quote;
   CopyColumns force_not_null;
   CopyColumns force_null;
   FileCompressionType compression = FileCompressionType::AUTO_DETECT;
   std::optional<int64_t> compression_level;
   std::string encoding = "utf-8";
-  ValueRendering rendering = ValueRendering::POSTGRES;
   std::string new_line = "\n";
   std::string prefix;
   std::string suffix;
@@ -97,10 +97,10 @@ struct CopyDialect {
   CopyFormat format = CopyFormat::CSV;
   bool from = true;
   char default_delimiter = ',';
-  std::string default_null;
-  idx_t max_delimiter_bytes = 1;
   bool tab_escape = false;
   bool empty_disables = false;
+  std::string default_null;
+  idx_t max_delimiter_bytes = 1;
 
   bool Postgres() const { return kind == CopyDialectKind::PG_COPY; }
 
@@ -157,16 +157,16 @@ struct CsvOptionValue {
   CopyOptionId id = CopyOptionId::IGNORED;
   bool flag = false;
   bool match = false;
-  int64_t number = 0;
   char byte = '\0';
-  std::string text;
-  std::vector<std::string> texts;
-  CopyColumns columns;
   NewLineIdentifier new_line = NewLineIdentifier::SINGLE_N;
   CopyLogVerbosity verbosity = CopyLogVerbosity::DEFAULT;
   ValueRendering rendering = ValueRendering::POSTGRES;
-  FileCompressionType compression = FileCompressionType::AUTO_DETECT;
   Utf8Validation utf8 = Utf8Validation::STRICT_UTF8;
+  int64_t number = 0;
+  std::string text;
+  std::vector<std::string> texts;
+  CopyColumns columns;
+  FileCompressionType compression = FileCompressionType::AUTO_DETECT;
 };
 
 CsvOptionValue ParseCopyOption(const CopyDialect& dialect,
@@ -180,14 +180,14 @@ struct CopyOptionView {
   char quote = '\0';
   char escape = '\0';
   char comment = '\0';
-  const std::vector<std::string>* nulls = nullptr;
   bool header = false;
-  std::string_view prefix;
-  std::string_view suffix;
   char thousands = '\0';
-  std::string_view decimal_separator;
   bool escape_sequences = false;
   bool strict_mode = false;
+  const std::vector<std::string>* nulls = nullptr;
+  std::string_view prefix;
+  std::string_view suffix;
+  std::string_view decimal_separator;
   const FileCompressionType* compression = nullptr;
   std::optional<int64_t> compression_level;
   const CopyFormatOptions* postgres = nullptr;

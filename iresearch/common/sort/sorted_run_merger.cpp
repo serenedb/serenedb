@@ -193,7 +193,9 @@ class SortedRunMergerGlobalState : public GlobalSourceState {
  public:
   explicit SortedRunMergerGlobalState(ClientContext& context_p,
                                       const SortedRunMerger& merger_p)
-    : context(context_p),
+    : iterator_state_type(GetBlockIteratorStateType(merger_p.external)),
+      sort_key_type(merger_p.sort.key_layout->GetSortKeyType()),
+      context(context_p),
       num_threads(TaskScheduler::QueryThreads(context)),
       merger(merger_p),
       num_runs(merger.sorted_runs.size()),
@@ -201,8 +203,6 @@ class SortedRunMergerGlobalState : public GlobalSourceState {
                      merger.partition_size),
       max_threads(
         std::clamp<idx_t>(MergeThreads(context, merger), 1, num_partitions)),
-      iterator_state_type(GetBlockIteratorStateType(merger.external)),
-      sort_key_type(merger.sort.key_layout->GetSortKeyType()),
       next_partition_idx(0),
       total_scanned(0),
       progress_scanned(0),
@@ -329,6 +329,8 @@ class SortedRunMergerGlobalState : public GlobalSourceState {
   }
 
  public:
+  const BlockIteratorStateType iterator_state_type;
+  const SortKeyType sort_key_type;
   ClientContext& context;
   const idx_t num_threads;
 
@@ -336,9 +338,6 @@ class SortedRunMergerGlobalState : public GlobalSourceState {
   const idx_t num_runs;
   const idx_t num_partitions;
   const idx_t max_threads;
-
-  const BlockIteratorStateType iterator_state_type;
-  const SortKeyType sort_key_type;
 
   idx_t next_partition_idx;
   std::vector<std::unique_ptr<SortedRunMergePartition>> partitions;

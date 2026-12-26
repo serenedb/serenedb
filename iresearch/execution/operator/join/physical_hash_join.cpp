@@ -1960,10 +1960,9 @@ class HashJoinGlobalSourceState : public GlobalSourceState {
   bool SupportsReuse() const override { return true; }
 
  public:
-  const PhysicalHashJoin& op;
-
   //! For synchronizing the external hash join
   std::atomic<HashJoinSourceStage> global_stage;
+  const PhysicalHashJoin& op;
 
   //! For HT build synchronization
   idx_t build_chunk_idx = DConstants::INVALID_INDEX;

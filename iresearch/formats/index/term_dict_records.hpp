@@ -370,9 +370,9 @@ class RecordDecoder {
   }
 
   IndexFeatures _features;
+  uint32_t _freq = 0;
   RunView _view;
   uint64_t _freq_before = 0;
-  uint32_t _freq = 0;
   uint32_t _i = 0;
   uint32_t _multi = 0;
   uint32_t _stream = 0;

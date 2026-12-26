@@ -467,9 +467,9 @@ struct ColumnStatsUnifier {
   bool max_is_set = false;
   bool min_is_exact = true;
   bool max_is_exact = true;
-  idx_t column_size_bytes = 0;
   bool can_have_nan = false;
   bool has_nan = false;
+  idx_t column_size_bytes = 0;
   idx_t nan_count = 0;
 
   std::unique_ptr<GeometryStatsData> geo_stats;

@@ -84,15 +84,15 @@ struct SerializationSettings {
   std::shared_ptr<const duckdb::TimestampTzZone> tz_zone;
   int8_t extra_float_digits = 0;
   ByteaOutput bytea_output;
-  // The session a regclass / regnamespace rendering resolves through.
-  duckdb::ClientContext* client = nullptr;
-  duckdb::TextEscaping copy_escaping;
   char copy_delim = '\t';
-  std::string copy_null = "\\N";
-  std::string copy_newline = "\n";
   char csv_quote = '"';
   char csv_escape = '"';
   bool csv_single_column = false;
+  // The session a regclass / regnamespace rendering resolves through.
+  duckdb::ClientContext* client = nullptr;
+  duckdb::TextEscaping copy_escaping;
+  std::string copy_null = "\\N";
+  std::string copy_newline = "\n";
   duckdb::ByteSet csv_specials;
 };
 

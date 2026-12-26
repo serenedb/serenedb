@@ -126,13 +126,13 @@ class ArrowFile {
 struct ArrowFileLocalState : public LocalTableFunctionState {
   std::unique_ptr<IPCFileStreamReader> block_reader;
   bool block_reader_open = false;
-  idx_t claim_index = 0;
   bool prepared = false;
+  bool scan_started = false;
+  idx_t claim_index = 0;
   IPCFileStreamReader::StreamMessages stream_messages;
   optional_ptr<IPCFileStreamReader> count_reader;
   std::unique_ptr<IPCFileStreamReader> count_owned_reader;
   idx_t count_rows_left = 0;
-  bool scan_started = false;
   std::unique_ptr<ArrowScanFunctionData> local_arrow_function_data;
   std::unique_ptr<TableFunctionInitInput> init_input;
   TableFunctionFileInitInput file_input;

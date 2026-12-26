@@ -39,9 +39,9 @@ enum class RawPredicateKind : uint8_t {
 struct RawPredicate {
   RawPredicateKind kind;
   ExpressionType compare = ExpressionType::INVALID;
-  std::vector<std::string> values;
   bool anchored_start = false;
   bool anchored_end = false;
+  std::vector<std::string> values;
   std::shared_ptr<const LikeMatcher> like;
 };
 

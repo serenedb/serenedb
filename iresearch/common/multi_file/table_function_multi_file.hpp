@@ -270,6 +270,10 @@ struct TableFunctionMultiFileSettings {
   FileGlobInput glob_input = FileGlobOptions::DISALLOW_EMPTY;
   MultiFileReader::MultiFileParameters parameters =
     MultiFileReader::MultiFileParameters::ALL;
+  //! Whether the schemas of the sampled files are combined into a union of
+  //! their columns - files are then allowed to be missing columns of the
+  //! combined schema
+  bool sampled_schema_is_union = true;
   //! How the files are referred to in error messages (e.g. "Parquet", "JSON") -
   //! defaults to the function name
   std::string reader_type;
@@ -278,10 +282,6 @@ struct TableFunctionMultiFileSettings {
   //! The named parameter of the wrapped function that sets how many files are
   //! sampled (if it has one)
   Identifier sample_files_parameter;
-  //! Whether the schemas of the sampled files are combined into a union of
-  //! their columns - files are then allowed to be missing columns of the
-  //! combined schema
-  bool sampled_schema_is_union = true;
 
   //! How the wrapped function takes part in the scan - all optional, see the
   //! typedefs above
@@ -296,12 +296,7 @@ struct TableFunctionMultiFileSettings {
   table_function_t lookup = nullptr;
   table_function_supports_read_ahead_t supports_lookup = nullptr;
   bool row_storage = false;
-  std::vector<std::string> row_id_names;
-  idx_t read_ahead_job_bytes = ScanReadAhead::ROW_GROUP_JOB_BYTES;
   bool lookup_is_io = false;
-  optional_idx whole_file_column;
-  table_function_held_bytes_t held_bytes = nullptr;
-  table_function_reopen_t reopen = nullptr;
   //! Whether one local state may be used to scan several files in turn - the
   //! scan then keeps the state it created rather than making a new one per
   //! file, so that what the function learns while reading a file (like the
@@ -317,6 +312,11 @@ struct TableFunctionMultiFileSettings {
   //! order its partitions (set_scan_order) and read only some of them
   //! (set_partitions_to_scan)
   bool scans_partitions = false;
+  std::vector<std::string> row_id_names;
+  idx_t read_ahead_job_bytes = ScanReadAhead::ROW_GROUP_JOB_BYTES;
+  optional_idx whole_file_column;
+  table_function_held_bytes_t held_bytes = nullptr;
+  table_function_reopen_t reopen = nullptr;
 };
 
 //! The function info of a multi-file wrapper - holds the single-file function

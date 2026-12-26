@@ -63,12 +63,12 @@ struct IcebergColumnDefinition {
 
  public:
   int32_t id;
+  bool required;
   std::optional<std::string> doc;
   std::string name;
   LogicalType type;
   std::unique_ptr<Value> initial_default;
   std::unique_ptr<Value> write_default;
-  bool required;
 
  private:
   optional_ptr<IcebergColumnDefinition> parent;

@@ -34,21 +34,21 @@ struct IcebergColumnStats {
   std::optional<idx_t> num_values;
   std::optional<idx_t> column_size_bytes;
   std::optional<bool> contains_nan;
-  std::optional<idx_t> nan_count;
   bool any_valid = true;
 
   // Geometry bounding-box stats produced by the parquet writer's RETURN_STATS.
   // Z/M halves are only set when the parquet writer emitted them, which it does
   // iff the data actually contained those dimensions.
   bool has_bbox_xy = false;
+  bool has_bbox_z = false;
+  bool has_bbox_m = false;
+  std::optional<idx_t> nan_count;
   double bbox_xmin = 0.0;
   double bbox_xmax = 0.0;
   double bbox_ymin = 0.0;
   double bbox_ymax = 0.0;
-  bool has_bbox_z = false;
   double bbox_zmin = 0.0;
   double bbox_zmax = 0.0;
-  bool has_bbox_m = false;
   double bbox_mmin = 0.0;
   double bbox_mmax = 0.0;
 

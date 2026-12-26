@@ -246,6 +246,9 @@ class RegexpAcceptor {
   std::array<uint8_t, kMaxLabel + 1> _bytemap{};
   std::array<uint8_t, kMaxLabel + 1> _representative{};
   uint32_t _classes{0};
+  bool _finite{false};
+  bool _text{true};
+  bool _contained{false};
   State _start{nullptr};
   bstring _lower;
   std::vector<bstring> _suffixes;
@@ -254,9 +257,6 @@ class RegexpAcceptor {
   std::vector<bstring> _literals;
   KeyBytes _bytes;
   std::string _error;
-  bool _finite{false};
-  bool _text{true};
-  bool _contained{false};
   size_t _max_dfa_mem{kDefaultMaxDfaMem};
 
   mutable absl::Mutex _mutex;

@@ -66,6 +66,10 @@ struct JoinOrderOperator {
 
   idx_t index;
   JoinOrderOperatorType type;
+  //! Whether the complete conditions must be applied by this operator
+  //! occurrence. This is decided before conflict rule simplification, which can
+  //! erase conflicts already absorbed by the syntactic eligibility set.
+  bool must_apply_as_operator = false;
   //! Tables below the operator's original left and right inputs.
   std::reference_wrapper<JoinRelationSet> left_relations;
   std::reference_wrapper<JoinRelationSet> right_relations;
@@ -84,10 +88,6 @@ struct JoinOrderOperator {
   //! Predicate copies used only for cardinality estimation and query-graph
   //! connectivity.
   std::vector<idx_t> costing_predicate_indices;
-  //! Whether the complete conditions must be applied by this operator
-  //! occurrence. This is decided before conflict rule simplification, which can
-  //! erase conflicts already absorbed by the syntactic eligibility set.
-  bool must_apply_as_operator = false;
 };
 
 class JoinOrderConflictDetector {

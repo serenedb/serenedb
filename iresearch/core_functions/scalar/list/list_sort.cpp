@@ -49,9 +49,9 @@ struct ListSortBindData : public FunctionData {
 
   OrderType order_type;
   OrderByNullType null_order;
+  bool is_grade_up;
   LogicalType return_type;
   LogicalType child_type;
-  bool is_grade_up;
 
   std::vector<LogicalType> types;
 
@@ -76,9 +76,9 @@ ListSortBindData::ListSortBindData(
   std::optional<std::string> default_collation_p)
   : order_type(order_type_p),
     null_order(null_order_p),
+    is_grade_up(is_grade_up_p),
     return_type(return_type_p),
     child_type(child_type_p),
-    is_grade_up(is_grade_up_p),
     context(context_p),
     default_collation(std::move(default_collation_p)) {
   // get the vector types

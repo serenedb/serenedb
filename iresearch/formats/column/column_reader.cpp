@@ -1693,9 +1693,8 @@ class ListColumnReader final : public ColumnReader {
     duckdb::ListVector::SetListSize(
       result, static_cast<duckdb::idx_t>(child_base + total));
   }
-
-  std::span<const ListPart> _parts;
   bool _element_strings = false;
+  std::span<const ListPart> _parts;
 };
 
 class StructColumnReader final : public ColumnReader {

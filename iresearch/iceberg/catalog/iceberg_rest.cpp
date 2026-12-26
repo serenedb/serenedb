@@ -585,10 +585,10 @@ irs::http::Response IcebergRest::Attempt(RemoteCall& call,
   return irs::http::Fetch(
     {
       .method = request.method,
+      .once = request.once,
       .url = url,
       .headers = headers,
       .body = body,
-      .once = request.once,
     },
     options);
 }
@@ -724,8 +724,8 @@ bool IcebergRest::Names(RemoteCall& call, std::string_view schema,
   return ForEachPage<api::ListTablesResponse>(
     call,
     {
-      .path = absl::StrCat(SchemaPath(schema), "/", kind),
       .delegates = kind == "tables",
+      .path = absl::StrCat(SchemaPath(schema), "/", kind),
     },
     [&](api::ListTablesResponse page) {
       if (page.identifiers) {
@@ -763,8 +763,8 @@ IcebergRest::PropertiesOf(RemoteCall& call, std::string_view schema) {
     catalog::ThrowRemoteCannot(call.server, "read properties of schemas");
   }
   const IcebergRequest request{
-    .path = SchemaPath(schema),
     .delegates = true,
+    .path = SchemaPath(schema),
   };
   const auto response = Send(call, request);
   if (response.status != 200) {
@@ -810,7 +810,7 @@ std::optional<api::LoadTableResult> IcebergRest::Table(
     return std::nullopt;
   }
   return Load<api::LoadTableResult>(
-    call, {.path = PathOf(table, "tables"), .delegates = true});
+    call, {.delegates = true, .path = PathOf(table, "tables")});
 }
 
 std::optional<api::LoadViewResult> IcebergRest::View(RemoteCall& call,
@@ -826,8 +826,8 @@ std::vector<api::StorageCredential> IcebergRest::Keys(RemoteCall& call,
                                                       const RemotePath& table,
                                                       std::string_view plan) {
   IcebergRequest request{
-    .path = absl::StrCat(PathOf(table, "tables"), "/credentials"),
     .delegates = true,
+    .path = absl::StrCat(PathOf(table, "tables"), "/credentials"),
   };
   if (!plan.empty()) {
     AppendParameter(request.query, "planId", plan);
@@ -846,10 +846,10 @@ api::LoadTableResult IcebergRest::Create(RemoteCall& call,
                                          std::string_view body) {
   const IcebergRequest request{
     .method = Method::Post,
-    .path = absl::StrCat(SchemaPath(schema), "/tables"),
-    .body = body,
     .delegates = true,
     .once = true,
+    .path = absl::StrCat(SchemaPath(schema), "/tables"),
+    .body = body,
   };
   const auto response = Send(call, request);
   if (response.status == 0) {

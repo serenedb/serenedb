@@ -109,6 +109,10 @@ struct CsvScanColumn {
 
 struct CsvRowError {
   CSVErrorType type;
+  bool has_value = false;
+  bool line_value = false;
+  bool line_error = false;
+  bool from_lexer = false;
   idx_t column;
   idx_t position;
   std::string message;
@@ -116,10 +120,6 @@ struct CsvRowError {
   std::string detail;
   std::string hint;
   std::string value;
-  bool has_value = false;
-  bool line_value = false;
-  bool line_error = false;
-  bool from_lexer = false;
 };
 
 struct CsvScanSource {
@@ -207,15 +207,15 @@ class CsvScanGlobal {
   std::vector<CsvScanFilter> filters;
   std::vector<bool> filtered;
   bool late_materialization = false;
-  StrpTimeFormat date_format;
-  StrpTimeFormat timestamp_format;
   char decimal_separator = '.';
-  CsvNullMatcher extra_nulls;
   bool empty_is_null = false;
   bool ignore_errors = false;
   bool print_line = true;
-  idx_t skip_rows = 0;
   bool skip_bom = false;
+  StrpTimeFormat date_format;
+  StrpTimeFormat timestamp_format;
+  CsvNullMatcher extra_nulls;
+  idx_t skip_rows = 0;
   idx_t start = 0;
   idx_t start_lines = 0;
   optional_ptr<const CopyFromRules> copy;
@@ -354,13 +354,13 @@ class CsvScan {
   bool started = false;
   bool reserved = false;
   bool cutting = false;
-  idx_t lean_rows = DConstants::INVALID_INDEX;
   bool counting = false;
   bool chunk_open = false;
+  bool used_unstrictness = false;
+  idx_t lean_rows = DConstants::INVALID_INDEX;
   idx_t chunk_rows = 0;
   idx_t chunk_decoded = 0;
   const RowBytes* held = nullptr;
-  bool used_unstrictness = false;
   idx_t range = 0;
   std::span<const int64_t> lookup_offsets;
   std::unique_ptr<RowLookup> row_lookup;
@@ -372,14 +372,14 @@ class CsvScan {
   std::vector<idx_t> retry;
   bool lean_errors = false;
   bool rows_failed = false;
+  bool kept_sliced = false;
+  bool prepared = false;
   PushedFilters pushed_filters;
   SelectionVector filter_selection;
   SelectionVector filter_candidates;
   SelectionVector keep;
   optional_ptr<const SelectionVector> survivors;
-  bool kept_sliced = false;
   std::vector<CsvRowError> row_errors;
-  bool prepared = false;
   idx_t parse_rows = 0;
   DataChunk parse_chunk;
   DataChunk scratch_chunk;
@@ -390,12 +390,12 @@ class CsvScan {
   idx_t shared_parse_slot = DConstants::INVALID_INDEX;
   bool fused_casts = false;
   bool decoded_text_shared = false;
+  bool copy_ended = false;
+  bool copy_tail_reported = false;
   std::vector<std::vector<idx_t>> copy_defaulted;
   std::vector<std::unique_ptr<ExpressionExecutor>> copy_defaults;
   std::string copy_buffer;
   std::string number_buffer;
-  bool copy_ended = false;
-  bool copy_tail_reported = false;
   std::vector<CsvSniffColumn> sniff_columns;
   ValueParseContext sniff_context{};
   std::vector<bool> sniff_checking;

@@ -125,8 +125,8 @@ class GroupPruning {
       limit(limit_p),
       minimum(minimum_p),
       sign_column(sign_column_p),
-      sign_type(sign_type_p),
-      floor(minimum_p) {}
+      floor(minimum_p),
+      sign_type(sign_type_p) {}
 
   int64_t KeptUnset() const {
     return nulls_first ? std::numeric_limits<int64_t>::max()
@@ -197,11 +197,11 @@ class GroupPruning {
 
   const int64_t minimum;
   const optional_idx sign_column;
-  const PhysicalType sign_type;
   std::atomic<int64_t> floor;
   std::atomic<double> sampled_amount{0};
   std::atomic<idx_t> sampled_rows{0};
   std::atomic<bool> unsound{false};
+  const PhysicalType sign_type;
 };
 
 class TopCandidates {

@@ -329,8 +329,8 @@ class SortedRunsItem final : public MergeItem {
   std::vector<uint32_t> _permutation;
   std::vector<uint32_t> _rank_rows;
   Phase _phase = Phase::Read;
-  size_t _input = 0;
   uint32_t _first = 0;
+  size_t _input = 0;
   uint64_t _appended = 0;
   uint64_t _sorted = 0;
   uint64_t _merged = 0;

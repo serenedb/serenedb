@@ -173,8 +173,8 @@ struct LeafSamples {
 struct Analysis {
   LeafSamples samples;
   ByteCodec leaf = ByteCodec::None;
-  ScratchVector<uint8_t> copies[kSampleFrames];
   uint32_t copied = 0;
+  ScratchVector<uint8_t> copies[kSampleFrames];
 };
 
 struct NumericScratch final : State {

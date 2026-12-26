@@ -175,15 +175,15 @@ class RemoveUnusedColumns : public BaseColumnPruner {
   void VisitOperator(std::unique_ptr<LogicalOperator>& op) override;
 
  private:
-  Optimizer& optimizer;
-  Binder& binder;
-  ClientContext& context;
   //! Whether or not all the columns are referenced. This happens in the case of
   //! the root expression (because the output implicitly refers all the columns
   //! below it)
   bool everything_referenced;
   bool allow_missing_cte_references = false;
   RemoveUnusedColumnsMode mode = RemoveUnusedColumnsMode::APPLY;
+  Optimizer& optimizer;
+  Binder& binder;
+  ClientContext& context;
 
   RemoveUnusedColumns& root;
   std::unique_ptr<irs::containers::NodeHashMap<TableIndex, MaterializedCTEInfo>>

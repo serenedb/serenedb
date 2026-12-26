@@ -142,8 +142,8 @@ struct RowClaim {
   std::vector<RowView> views;
   idx_t carry_to = 0;
   CSVState origin = CSVState::NOT_SET;
-  idx_t line_end = DConstants::INVALID_INDEX;
   bool resumed = false;
+  idx_t line_end = DConstants::INVALID_INDEX;
   RowSearch search;
 };
 
@@ -275,6 +275,10 @@ class RowRanges {
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   std::vector<ParkedRange> parked;
   bool intake = false;
+  CSVState intake_origin = CSVState::NOT_SET;
+  bool intake_resumed = false;
+  bool intake_drained = false;
+  bool failed = false;
   std::shared_ptr<RowBuffer> whole_buffer;
   const char* whole_data = nullptr;
   idx_t next_range = 0;
@@ -283,16 +287,12 @@ class RowRanges {
   std::shared_ptr<RowBytes> intake_carry;
   std::vector<RowView> intake_views;
   idx_t intake_carry_to = 0;
-  CSVState intake_origin = CSVState::NOT_SET;
   idx_t intake_line_end = DConstants::INVALID_INDEX;
-  bool intake_resumed = false;
   RowSearch intake_search;
   idx_t idle_from = 0;
   idx_t reading = 0;
   idx_t read_pos = 0;
   idx_t serving = 0;
-  bool intake_drained = false;
-  bool failed = false;
   RowChain<CsvRangeStart, CsvRangeEntry, CSV_RANGE_ORIGINS> chain;
 };
 
@@ -353,13 +353,13 @@ class RowWindow {
  private:
   std::shared_ptr<RowBytes> spare;
   bool release = false;
+  bool parted = false;
+  bool pulls = false;
   std::unique_ptr<RowSourceCursor> cursor;
   std::vector<RowView> parts;
   idx_t parts_begin = 0;
   idx_t parts_end = 0;
   idx_t stitch_bytes = 0;
-  bool parted = false;
-  bool pulls = false;
 };
 
 enum class RowTurn : uint8_t {
@@ -389,15 +389,15 @@ class RowIntake {
 
  public:
   RowClaim claim;
-  bool idle = false;
   idx_t from = 0;
   idx_t read_to = 0;
+  bool idle = false;
 
  private:
+  bool open = false;
   RowWindow& window;
   idx_t range = 0;
   std::vector<RowView> read_views;
-  bool open = false;
 };
 
 class RowLookup {

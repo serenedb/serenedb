@@ -689,9 +689,9 @@ struct SortKeyConstructInfo {
   }
 
   OrderModifiers modifiers;
+  bool flip_bytes;
   std::vector<idx_t>& offsets;
   data_ptr_t* result_data;
-  bool flip_bytes;
 };
 
 static void ConstructSortKeyRecursive(SortKeyVectorData& vector_data,
@@ -1306,8 +1306,8 @@ struct DecodeSortKeyVectorData {
 
   data_t null_byte;
   data_t valid_byte;
-  std::vector<DecodeSortKeyVectorData> child_data;
   bool flip_bytes;
+  std::vector<DecodeSortKeyVectorData> child_data;
 };
 
 struct DecodeSortKeyData {

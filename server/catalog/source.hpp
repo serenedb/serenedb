@@ -209,11 +209,11 @@ struct ReadRequest {
 
 struct WriteRequest {
   WriteKind kind = WriteKind::Insert;
+  bool in_merge = false;
   std::span<const uint32_t> given;
   std::span<const uint32_t> defaults;
   const duckdb::OnConflictInfo* on_conflict = nullptr;
   const duckdb::FunctionData* read = nullptr;
-  bool in_merge = false;
 };
 
 class RemoteRows {

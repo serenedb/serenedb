@@ -115,8 +115,8 @@ class JSONPathIterator {
   const char* ptr;
   const char* const end;
   const bool binder;
-  std::string pending_key;
   bool pending = false;
+  std::string pending_key;
 };
 
 enum class JSONPathForm : uint8_t {

@@ -131,10 +131,10 @@ class CsvColumnCounter {
   std::shared_ptr<CSVBufferManager> buffer_manager;
   std::shared_ptr<CSVStateMachine> state_machine;
   std::shared_ptr<CSVErrorHandler> error_handler;
+  idx_t group = 0;
   bool ever_quoted = false;
   bool ever_escaped = false;
   bool used_unstrictness = false;
-  idx_t group = 0;
 
  private:
   bool AtEnd() const;
@@ -145,6 +145,8 @@ class CsvColumnCounter {
   bool LineTooLong(idx_t begin, idx_t end);
 
  private:
+  bool done = false;
+  bool finished = false;
   CsvColumnCounts result;
   RowLexer lexer;
   RowCursor cursor;
@@ -153,8 +155,6 @@ class CsvColumnCounter {
   std::unique_ptr<RowRanges> ranges;
   std::unique_ptr<RowWindow> window;
   idx_t next_boundary = 1;
-  bool done = false;
-  bool finished = false;
 };
 
 RowDialect CountingDialect(const RowDialect& dialect,

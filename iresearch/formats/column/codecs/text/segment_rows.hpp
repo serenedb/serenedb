@@ -57,8 +57,8 @@ inline constexpr uint64_t kVectorAlignedRows = 4 * STANDARD_VECTOR_SIZE;
 struct SegmentEntries {
   std::span<const duckdb::string_t> entries;
   uint32_t first_entry = 0;
-  uint64_t raw = 0;
   uint32_t max_len = 0;
+  uint64_t raw = 0;
   uint64_t first_row = 0;
   uint64_t row_count = 0;
 };
@@ -86,21 +86,21 @@ inline uint32_t CommonPrefix(const duckdb::string_t& a,
 
 struct EncodedFrames {
   ByteCodec codec = ByteCodec::Lz4;
-  std::span<const FrameMeta> frames;
+  FrameDictionary flags = FrameDictionary::None;
   uint32_t max_length = 0;
+  std::span<const FrameMeta> frames;
   std::span<uint32_t> lcps;
   uint32_t max_lcp = 0;
+  uint32_t dictionary_size = 0;
   std::string_view symtab;
   std::string_view shared;
-  uint32_t dictionary_size = 0;
-  FrameDictionary flags = FrameDictionary::None;
 };
 
 struct Profile {
   Shape shape = Shape::Dictionary;
+  uint32_t max_len = 0;
   uint64_t rows = 0;
   uint64_t raw = 0;
-  uint32_t max_len = 0;
   std::span<const duckdb::string_t* const> values;
   std::span<const uint32_t> codes;
 };
@@ -139,8 +139,8 @@ class SegmentRows {
     return {
       .entries = _entries,
       .first_entry = _first_entry,
-      .raw = _raw,
       .max_len = _max_len,
+      .raw = _raw,
       .first_row = _next - _rows,
       .row_count = _rows,
     };

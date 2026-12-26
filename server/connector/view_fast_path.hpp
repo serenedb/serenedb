@@ -109,17 +109,17 @@ struct ViewFastPath {
   std::vector<duckdb::Value> args;
   duckdb::named_parameter_map_t named_params;
   catalog::Oid server = 0;
+  bool is_glob = false;
+  PkSpec pk_spec = PkSpec::FileRowNumber;
+  bool supports_filters = false;
+  bool supports_delta = false;
   catalog::RemotePath path;
   std::shared_ptr<const catalog::RemoteObject> remote;
   std::string function_name;
-  bool is_glob = false;
   // 0 = not pinned. Set at query time from the index's commit payload.
   int64_t pinned_snapshot = 0;
-  PkSpec pk_spec = PkSpec::FileRowNumber;
   // ExternalColumnKey: the key columns in order (any types, count >= 1).
   std::vector<ExternalKeyColumn> key_columns;
-  bool supports_filters = false;
-  bool supports_delta = false;
 
   // The stored pk column's type -- what the create sink stages and
   // generated_pk declares/projects: one case per pk spec. A new spec must

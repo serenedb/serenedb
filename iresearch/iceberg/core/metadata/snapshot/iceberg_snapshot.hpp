@@ -46,13 +46,13 @@ class IcebergSnapshot {
   int32_t schema_id;
 
  public:
+  IcebergSnapshotOperationType operation;
   //! Snapshot metadata
   std::optional<int64_t> snapshot_id;
   std::optional<int64_t> parent_snapshot_id;
   std::optional<int64_t> sequence_number;
   std::optional<int64_t> first_row_id;
   std::optional<int64_t> added_rows;
-  IcebergSnapshotOperationType operation;
   timestamp_ms_t timestamp_ms;
   std::string manifest_list;
   //! V1 snapshots may embed manifest file paths instead of referencing a

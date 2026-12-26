@@ -101,9 +101,9 @@ SinkFinalizeType PhysicalReservoirSample::Finalize(
 //===--------------------------------------------------------------------===//
 class SampleGlobalSourceState : public GlobalSourceState {
  public:
+  std::atomic<bool> finished{false};
   std::atomic<idx_t> total_rows{0};
   std::atomic<idx_t> rows_scanned{0};
-  std::atomic<bool> finished{false};
 };
 
 std::unique_ptr<GlobalSourceState>

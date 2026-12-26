@@ -140,9 +140,9 @@ class PieceTermIterator : public SeekTermIterator {
   TermAttr _term;
   PayAttr _pay;
   byte_type _payload = 0;
+  Position _position = Position::Before;
   size_t _count;
   size_t _at = 0;
-  Position _position = Position::Before;
 };
 
 template<bool kHasPayload>

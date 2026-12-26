@@ -93,20 +93,20 @@ static void GatherCTEReaders(
 }
 
 RemoveUnusedColumns::RemoveUnusedColumns(Optimizer& optimizer)
-  : optimizer(optimizer),
+  : everything_referenced(true),
+    optimizer(optimizer),
     binder(optimizer.binder),
     context(optimizer.context),
-    everything_referenced(true),
     root(*this) {}
 
 RemoveUnusedColumns::RemoveUnusedColumns(RemoveUnusedColumns& parent,
                                          bool is_root)
-  : optimizer(parent.optimizer),
-    binder(parent.binder),
-    context(parent.context),
-    everything_referenced(is_root),
+  : everything_referenced(is_root),
     allow_missing_cte_references(parent.allow_missing_cte_references),
     mode(parent.mode),
+    optimizer(parent.optimizer),
+    binder(parent.binder),
+    context(parent.context),
     root(parent.root) {}
 
 irs::containers::NodeHashMap<TableIndex, MaterializedCTEInfo>&

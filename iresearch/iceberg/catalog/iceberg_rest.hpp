@@ -67,12 +67,12 @@ enum class IcebergOutcome : uint8_t {
 
 struct IcebergRequest {
   irs::http::Method method = irs::http::Method::Get;
+  bool delegates = false;
+  bool once = false;
   std::string path;
   std::string query;
   std::string_view body;
   std::string_view idempotency_key;
-  bool delegates = false;
-  bool once = false;
 };
 
 struct IcebergToken {

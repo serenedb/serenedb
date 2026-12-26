@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/minhash.h"
+#include "connector/functions/minhash.hpp"
 
 #include <absl/base/internal/endian.h>
 
@@ -35,7 +35,7 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iterator>
 
-#include "server/utils/wyhash.h"
+#include "server/utils/wyhash.hpp"
 
 namespace sdb::connector {
 namespace {

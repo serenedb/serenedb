@@ -146,6 +146,5 @@ def test_a_machine_that_fails_stops_the_ones_after_it(tmp_path, shell):
 
 def test_an_aws_vm_makes_the_cache_dir_for_builds_of_branches_whose_script_does_not():
     cache = re.search(r"^CCACHE_CACHE=(.+)$", (CI / "ccache.sh").read_text(), re.M).group(1)
-    made = re.search(r"^install -d -o \$user_name -g \$user_name (.+)$",
-                     (CI / "aws" / "templates" / "user-data.sh").read_text(), re.M).group(1).split()
+    made = re.search(r'^install -d -o "\$user" -g "\$user" (.+)$', (CI / "aws" / "vm.sh").read_text(), re.M).group(1).split()
     assert cache in made

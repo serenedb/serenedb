@@ -23,7 +23,7 @@ n	t
 
 endloop
 
-foreach ratio 1e-120 0.01 1 2
+foreach ratio 1e-120 0.01 1
 
 statement count 1000
 COPY (SELECT x AS i FROM generate_series(1, 1000) g(x)) TO '${__TEST_DIR__}/ratio_${ratio}.parquet' (FORMAT parquet, DICTIONARY_SIZE_LIMIT 1000, BLOOM_FILTER_FALSE_POSITIVE_RATIO ${ratio});
@@ -43,9 +43,13 @@ file	blocks
 ratio_1e-120.parquet	4194304
 ratio_0.01.parquet	64
 ratio_1.parquet	1
-ratio_2.parquet	1
+
+foreach ratio 0 2 'inf' 'nan'
 
 statement error
-COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/ratio.parquet' (FORMAT parquet, BLOOM_FILTER_FALSE_POSITIVE_RATIO 'nan');
+COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/ratio.parquet' (FORMAT parquet, BLOOM_FILTER_FALSE_POSITIVE_RATIO ${ratio});
 ----
-db error: ERROR: bloom_filter_false_positive_ratio must be greater than 0
+db error: ERROR: bloom_filter_false_positive_ratio must be greater than 0 and at most 1
+
+
+endloop

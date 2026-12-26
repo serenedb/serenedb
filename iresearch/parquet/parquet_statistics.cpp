@@ -1336,7 +1336,7 @@ ParquetBloomFilter::ParquetBloomFilter(
   idx_t num_entries, double bloom_filter_false_positive_ratio) {
   // see http://tfk.mit.edu/pdf/bloom.pdf
   constexpr double k = 8.0;
-  const double f = std::min(bloom_filter_false_positive_ratio, 1.0);
+  const double f = bloom_filter_false_positive_ratio;
   const double n = LossyNumericCast<double>(num_entries);
   const double bytes = std::min(-n / std::log1p(-std::pow(f, 1 / k)),
                                 LossyNumericCast<double>(MAXIMUM_SIZE));

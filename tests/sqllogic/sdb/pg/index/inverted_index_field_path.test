@@ -198,7 +198,7 @@ query
 SELECT pg_get_viewdef('fp_up_v') AS def
 ----
 def
-SELECT CAST("FP_Up".m2.x AS varchar) AS a FROM "FP_Up";
+SELECT CAST(("FP_Up".m2).x AS varchar) AS a FROM "FP_Up";
 
 # meta.x reads the column meta of fp_dt: the table meta has no column x.
 
@@ -218,7 +218,7 @@ query
 SELECT pg_get_viewdef('fp_dt_v') AS def
 ----
 def
-SELECT CAST(m2.x AS varchar) AS a, meta.y FROM fp_dt , meta;
+SELECT CAST((m2).x AS varchar) AS a, meta.y FROM fp_dt , meta;
 
 statement ok
 INSERT INTO fp_dt VALUES (1, '{"x": "a"}'::JSON::VARIANT)
@@ -250,7 +250,7 @@ query
 SELECT pg_get_viewdef('rn_v') AS def
 ----
 def
-SELECT CAST(rn.rn.x AS varchar) AS a, x FROM rn;
+SELECT CAST((rn.rn).x AS varchar) AS a, x FROM rn;
 
 statement ok
 INSERT INTO rn VALUES (1, '{"x": "a"}'::JSON::VARIANT, 'b')
@@ -287,7 +287,7 @@ SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'doc2' ORDER BY ind
 ----
 indexname	indexdef
 doc_col	CREATE INDEX doc_col ON public.doc2 USING inverted (id, title)
-doc_field	CREATE INDEX doc_field ON public.doc2 USING inverted (id, (doc.title))
+doc_field	CREATE INDEX doc_field ON public.doc2 USING inverted (id, ((doc).title))
 
 statement ok
 INSERT INTO doc2 VALUES (1, {'title': 'f'}, 't'), (2, {'title': 't'}, 'f')
@@ -469,7 +469,7 @@ query
 SELECT pg_get_viewdef('fp_m2_v') AS def, (SELECT v FROM fp_m2_v) AS v
 ----
 def	v
-SELECT fp_m2.fp_m2.meta AS v FROM fp_m2;	7
+SELECT (fp_m2.fp_m2).meta AS v FROM fp_m2;	7
 
 # A bare column of an ON CONFLICT update in a trigger body is the target's,
 # never excluded's.
@@ -589,7 +589,7 @@ query
 SELECT pg_get_indexdef('fp_quote_idx'::regclass) AS def
 ----
 def
-CREATE INDEX fp_quote_idx ON public.fp_quote USING inverted (id, (CAST(meta."it's" AS varchar)))
+CREATE INDEX fp_quote_idx ON public.fp_quote USING inverted (id, (CAST((meta)."it's" AS varchar)))
 
 # A view's column matches a qualified reference in any case.
 

@@ -34,6 +34,7 @@
 #include <iresearch/planner/operator/logical_insert.hpp>
 #include <iresearch/planner/operator/logical_update.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <map>
@@ -42,26 +43,26 @@
 #include <utility>
 #include <variant>
 
-#include "catalog/builtin.h"
-#include "catalog/names.h"
-#include "catalog/plan_uses.h"
-#include "catalog/references.h"
-#include "catalog/remote_plan.h"
-#include "catalog/transaction.h"
-#include "connector/column_id.h"
-#include "connector/duckdb_physical_search_delete.h"
-#include "connector/duckdb_physical_search_insert.h"
-#include "connector/duckdb_physical_search_update.h"
-#include "connector/row_checks.h"
-#include "connector/row_position_deduplicator.h"
-#include "connector/scan/scan_bind.h"
-#include "connector/scan/scan_function.h"
-#include "connector/segment_info.h"
-#include "connector/table_columns.h"
-#include "pg/catalog/engine/scan_function.h"
-#include "search/store.h"
-#include "search/table_keys.h"
-#include "search/writes.h"
+#include "catalog/builtin.hpp"
+#include "catalog/names.hpp"
+#include "catalog/plan_uses.hpp"
+#include "catalog/references.hpp"
+#include "catalog/remote_plan.hpp"
+#include "catalog/transaction.hpp"
+#include "connector/column_id.hpp"
+#include "connector/duckdb_physical_search_delete.hpp"
+#include "connector/duckdb_physical_search_insert.hpp"
+#include "connector/duckdb_physical_search_update.hpp"
+#include "connector/row_checks.hpp"
+#include "connector/row_position_deduplicator.hpp"
+#include "connector/scan/scan_bind.hpp"
+#include "connector/scan/scan_function.hpp"
+#include "connector/segment_info.hpp"
+#include "connector/table_columns.hpp"
+#include "pg/catalog/engine/scan_function.hpp"
+#include "search/store.hpp"
+#include "search/table_keys.hpp"
+#include "search/writes.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -339,13 +340,15 @@ duckdb::PhysicalOperator& PlanTableWrite(duckdb::ClientContext& context,
   switch (write.type) {
     case duckdb::LogicalOperatorType::LOGICAL_INSERT:
       return PlanInsert(context, planner, table,
-                        write.Cast<duckdb::LogicalInsert>(), child);
+                        irs::utils::downCast<duckdb::LogicalInsert>(write),
+                        child);
     case duckdb::LogicalOperatorType::LOGICAL_UPDATE:
       return PlanUpdate(context, planner, table,
-                        write.Cast<duckdb::LogicalUpdate>(), child);
+                        irs::utils::downCast<duckdb::LogicalUpdate>(write),
+                        child);
     case duckdb::LogicalOperatorType::LOGICAL_DELETE:
       return planner.Make<SereneDBSearchDelete>(
-        table, write.Cast<duckdb::LogicalDelete>(), child);
+        table, irs::utils::downCast<duckdb::LogicalDelete>(write), child);
     default:
       SDB_UNREACHABLE();
   }
@@ -446,9 +449,10 @@ std::unique_ptr<duckdb::MergeIntoOperator> PlanMergeAction(
       insert.return_chunk = merge.return_chunk;
       plan(insert, source);
       if (std::holds_alternative<LocalRelation>(merge.relation)) {
-        result->op->Cast<SereneDBSearchInsert>().MarkMergeInsert(
-          action.on_conflict_update ? search::KeyConflict::UpsertUpdate
-                                    : search::KeyConflict::Upsert);
+        irs::utils::downCast<SereneDBSearchInsert>(*result->op)
+          .MarkMergeInsert(action.on_conflict_update
+                             ? search::KeyConflict::UpsertUpdate
+                             : search::KeyConflict::Upsert);
       }
       break;
     }

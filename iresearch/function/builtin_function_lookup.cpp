@@ -24,7 +24,7 @@
 
 #include <utility>
 
-#include "catalog/builtin.h"
+#include "catalog/builtin.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/function/function_overloads.hpp"
@@ -51,9 +51,8 @@ const sdb::catalog::Object* ObjectWithOverload(const Function& function) {
         schema->header.oid, overload->GetName(),
         [&](const sdb::catalog::ObjectPtr& object) {
           const auto* definition = object->If<D>();
-          if (definition &&
-              absl::c_linear_search(definition->functions.functions,
-                                    overload)) {
+          if (definition && absl::c_linear_search(
+                              definition->functions.functions, overload)) {
             found = object.get();
           }
         });
@@ -112,7 +111,7 @@ std::unique_ptr<BoundFunctionExpression> BindBuiltinScalarFunction(
   auto bound = BindBuiltinScalarExpression(context, name, std::move(children));
   SDB_ENSURE(bound->GetExpressionClass() == ExpressionClass::BOUND_FUNCTION,
              "binding ", name, " gave no call");
-  return irs::utils::downCast<BoundFunctionExpression>(std::move(bound));
+  return downCast<BoundFunctionExpression>(std::move(bound));
 }
 
 std::unique_ptr<BoundAggregateExpression> BindBuiltinAggregate(

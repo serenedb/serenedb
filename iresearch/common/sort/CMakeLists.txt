@@ -16,8 +16,11 @@ add_library_unity(
   sort_key_boundary.cpp
   sort_strategy.cpp
   sorted_run.cpp
-  sorted_run_merger.cpp)
+  sorted_run_merger.cpp
+)
 
 set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_sort>
-    PARENT_SCOPE)
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_sort>
+    PARENT_SCOPE
+)

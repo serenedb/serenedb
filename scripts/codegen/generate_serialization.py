@@ -132,7 +132,7 @@ class Member:
             derived = self.type.replace("*", "")
             return (
                 self.read_local()
-                + f"\t{result}{self.property} = irs::utils::downCast<{derived}>(std::move({self.local}));\n"
+                + f"\t{result}{self.property} = downCast<{derived}>(std::move({self.local}));\n"
             )
         return f"\t{self.read(f', {result}{self.property}')}"
 

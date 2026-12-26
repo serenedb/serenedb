@@ -28,8 +28,8 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/source.h"
-#include "catalog/tree.h"
+#include "catalog/source.hpp"
+#include "catalog/tree.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/statement/create_statement.hpp"
 #include "iresearch/parser/statement/execute_job_statement.hpp"
@@ -37,9 +37,10 @@
 #include "iresearch/parser/tableref/basetableref.hpp"
 #include "iresearch/planner/binder/statement/ddl.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "jobs/scheduler.h"
+#include "jobs/scheduler.hpp"
 
 namespace duckdb {
 
@@ -79,9 +80,10 @@ JobSchedule BindSchedule(Binder& binder, const ParsedSchedule& written) {
 
 const QueryNode* QueryOf(const SQLStatement& statement) {
   if (statement.type == StatementType::CREATE_STATEMENT) {
-    const auto& info = *statement.Cast<CreateStatement>().info;
-    return info.kind == Kind::Table ? info.Cast<CreateTableInfo>().query.get()
-                                    : nullptr;
+    const auto& info = *downCast<CreateStatement>(statement).info;
+    return info.kind == Kind::Table
+             ? downCast<CreateTableInfo>(info).query.get()
+             : nullptr;
   }
   const QueryNode* query = nullptr;
   VisitQuery(statement, [&](const auto& node) { query = node.get(); });
@@ -97,7 +99,7 @@ std::string UnseenTables(Binder& binder, std::string_view script) {
   const auto expression = [](const ParsedExpression&) {};
   const auto relation = [&](const TableRef& table) {
     if (table.type == TableReferenceType::BASE_TABLE) {
-      names.push_back(table.Cast<BaseTableRef>().GetQualifiedName());
+      names.push_back(downCast<BaseTableRef>(table).GetQualifiedName());
     }
   };
   const auto query = [&](const QueryNode& node) {
@@ -105,7 +107,7 @@ std::string UnseenTables(Binder& binder, std::string_view script) {
       queries.emplace(name.GetIdentifierName());
     }
     if (node.type == QueryNodeType::INSERT_QUERY_NODE) {
-      names.push_back(node.Cast<InsertQueryNode>().qualified_name);
+      names.push_back(downCast<InsertQueryNode>(node).qualified_name);
     }
   };
   Parser parser{binder.context.GetParserOptions()};
@@ -158,9 +160,9 @@ BoundStatement BindCreateJob(Binder& binder, CreateJobInfo& info) {
     }
     if (const auto unseen = UnseenTables(binder, info.script);
         !unseen.empty()) {
-      notice = absl::StrCat("job \"", info.name.name,
-                            "\" will not see temporary tables of this session: ",
-                            unseen);
+      notice = absl::StrCat(
+        "job \"", info.name.name,
+        "\" will not see temporary tables of this session: ", unseen);
     }
   }
   auto definition = std::make_shared<JobDefinition>();
@@ -173,19 +175,19 @@ BoundStatement BindCreateJob(Binder& binder, CreateJobInfo& info) {
   definition->integer_division =
     binder.context.GetParserOptions().integer_division;
   const Change change{binder.context, binder.GetRunScope().get()};
-  return BindCreate(binder, kCommand,
-                    {
-                      .object =
-                        {
-                          .header = NewHeader(change, Kind::Job,
-                                              change.NewOid(place.in.temporary),
-                                              place.in.schema,
-                                              std::string{info.name.name}),
-                          .definition = std::move(definition),
-                        },
-                      .notice = std::move(notice),
-                      .on_conflict = info.on_conflict,
-                    });
+  return BindCreate(
+    binder, kCommand,
+    {
+      .object =
+        {
+          .header =
+            NewHeader(change, Kind::Job, change.NewOid(place.in.temporary),
+                      place.in.schema, std::string{info.name.name}),
+          .definition = std::move(definition),
+        },
+      .notice = std::move(notice),
+      .on_conflict = info.on_conflict,
+    });
 }
 
 BoundStatement BindAlterJob(Binder& binder, AlterJobInfo& info) {
@@ -206,11 +208,12 @@ BoundStatement BindAlterJob(Binder& binder, AlterJobInfo& info) {
 
 BoundStatement Binder::Bind(ExecuteJobStatement& statement) {
   const ObjectName name{statement.job};
-  const auto job = FindTarget(*this, {
-                                       .type = ObjectType::Job,
-                                       .name = name,
-                                       .use = AclMode::Own,
-                                     })
+  const auto job = FindTarget(*this,
+                              {
+                                .type = ObjectType::Job,
+                                .name = name,
+                                .use = AclMode::Own,
+                              })
                      .object->header.oid;
   return BindRun(*this, "EXECUTE_JOB", [job](ClientContext& context) {
     const auto& object = context.View().Find(job);

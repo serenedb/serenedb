@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/es.h"
+#include "connector/functions/es.hpp"
 
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -26,8 +26,8 @@
 #include <utility>
 #include <variant>
 
-#include "catalog/object.h"
-#include "connector/functions/es_common.h"
+#include "catalog/object.hpp"
+#include "connector/functions/es_common.hpp"
 
 namespace sdb::connector {
 

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/es_doc.h"
+#include "connector/functions/es_doc.hpp"
 
 #include <simdjson.h>
 
@@ -31,16 +31,17 @@
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/shared.hpp>
 #include <limits>
 
-#include "catalog/definition.h"
-#include "catalog/lookup.h"
-#include "connector/common.h"
-#include "connector/functions/es_common.h"
-#include "server/utils/simdjson_sink.h"
+#include "catalog/definition.hpp"
+#include "catalog/lookup.hpp"
+#include "connector/common.hpp"
+#include "connector/functions/es_common.hpp"
+#include "server/utils/simdjson_sink.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -257,13 +258,13 @@ struct EsDocState final : duckdb::GlobalTableFunctionState {
 void EsDocExecute(duckdb::ClientContext& context,
                   duckdb::TableFunctionInput& input,
                   duckdb::DataChunk& output) {
-  auto& state = input.global_state->Cast<EsDocState>();
+  auto& state = irs::utils::downCast<EsDocState>(*input.global_state);
   if (state.done) {
     output.SetChildCardinality(0);
     return;
   }
   state.done = true;
-  auto& data = input.bind_data->Cast<EsWriteBindData>();
+  auto& data = irs::utils::downCast<EsWriteBindData>(*input.bind_data);
 
   const auto& body = duckdb::StringValue::Get(*data.sql_body);
   utils::JsonParser json;

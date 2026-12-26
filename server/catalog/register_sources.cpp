@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/register_sources.h"
+#include "catalog/register_sources.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -27,17 +27,18 @@
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/iceberg/iceberg_logging.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <string>
 #include <tuple>
 #include <utility>
 
-#include "catalog/builtin.h"
-#include "catalog/lookup.h"
-#include "catalog/remote_scan.h"
-#include "catalog/secret.h"
-#include "pg/catalog/oids.h"
+#include "catalog/builtin.hpp"
+#include "catalog/lookup.hpp"
+#include "catalog/remote_scan.hpp"
+#include "catalog/secret.hpp"
+#include "pg/catalog/oids.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -69,12 +70,13 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> InitClear(
 
 void Clear(duckdb::ClientContext& context, duckdb::TableFunctionInput& input,
            duckdb::DataChunk& output) {
-  auto& state = input.global_state->Cast<ClearState>();
+  auto& state = irs::utils::downCast<ClearState>(*input.global_state);
   if (std::exchange(state.done, true)) {
     return;
   }
   auto lookup = SessionLookup(context);
-  if (const auto& name = input.bind_data->Cast<ClearedServer>().name;
+  if (const auto& name =
+        irs::utils::downCast<ClearedServer>(*input.bind_data).name;
       !name.empty()) {
     const duckdb::QualifiedName asked{duckdb::Identifier{name}};
     const auto& server =

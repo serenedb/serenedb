@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/es_write.h"
+#include "connector/functions/es_write.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <simdjson.h>
@@ -44,11 +44,11 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <yaclib/coro/await.hpp>
 
-#include "catalog/kind.h"
-#include "catalog/transaction.h"
-#include "connector/functions/es_common.h"
-#include "search/writes.h"
-#include "utils/simdjson_sink.h"
+#include "catalog/kind.hpp"
+#include "catalog/transaction.hpp"
+#include "connector/functions/es_common.hpp"
+#include "search/writes.hpp"
+#include "utils/simdjson_sink.hpp"
 
 namespace sdb::connector {
 namespace {

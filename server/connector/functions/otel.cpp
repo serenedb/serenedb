@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/otel.h"
+#include "connector/functions/otel.hpp"
 
 #include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
@@ -34,6 +34,7 @@
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -43,15 +44,15 @@
 #include <variant>
 #include <vector>
 
-#include "catalog/definition.h"
-#include "catalog/lookup.h"
-#include "catalog/relation.h"
-#include "connector/common.h"
-#include "otel/mapper.h"
-#include "otel/protobuf.h"
-#include "otel/protojson.h"
-#include "otel/schema_sql.h"
-#include "pg/connection_context.h"
+#include "catalog/definition.hpp"
+#include "catalog/lookup.hpp"
+#include "catalog/relation.hpp"
+#include "connector/common.hpp"
+#include "otel/mapper.hpp"
+#include "otel/protobuf.hpp"
+#include "otel/protojson.hpp"
+#include "otel/schema_sql.hpp"
+#include "pg/connection_context.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -903,7 +904,7 @@ struct SourceState final : duckdb::GlobalTableFunctionState {
     duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
     using Request = const typename Source::Request;
     auto state = std::make_unique<SourceState>();
-    const auto& data = input.bind_data->Cast<SourceBindData>();
+    const auto& data = irs::utils::downCast<SourceBindData>(*input.bind_data);
     const auto* request =
       data.request != nullptr
         ? static_cast<Request*>(data.request)
@@ -948,9 +949,10 @@ std::unique_ptr<duckdb::FunctionData> SourceBind(
 template<typename Source>
 void SourceExecute(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
                    duckdb::DataChunk& output) {
-  const auto& data = input.bind_data->Cast<SourceBindData>();
-  auto& state = input.global_state->Cast<SourceState<Source>>();
-  auto& local = input.local_state->Cast<SourceLocalState<Source>>();
+  const auto& data = irs::utils::downCast<SourceBindData>(*input.bind_data);
+  auto& state = irs::utils::downCast<SourceState<Source>>(*input.global_state);
+  auto& local =
+    irs::utils::downCast<SourceLocalState<Source>>(*input.local_state);
   PrepareChunk(output);
   Out out{output, data};
   duckdb::idx_t row = 0;

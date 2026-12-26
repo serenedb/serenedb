@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/es_bulk.h"
+#include "connector/functions/es_bulk.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <benchmark/benchmark.h>
@@ -33,7 +33,7 @@
 #include <string_view>
 #include <vector>
 
-#include "pg/connection_context.h"
+#include "pg/connection_context.hpp"
 
 namespace {
 

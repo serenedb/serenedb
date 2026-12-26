@@ -25,7 +25,7 @@
 
 #include <type_traits>
 
-#include "catalog/builtin_text.h"
+#include "catalog/builtin_text.hpp"
 #include "iresearch/function/default_types.hpp"
 #include "iresearch/function/function_list.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
@@ -112,7 +112,10 @@ D& BuiltinFunctions::Merge(Set functions) {
       function = std::move(renamed);
     }
   }
-  definition->functions.Merge(std::move(functions));
+  if (!definition->functions.Merge(std::move(functions))) {
+    throw InternalException(
+      "A function %s with the same parameters is already registered", name);
+  }
   return *definition;
 }
 

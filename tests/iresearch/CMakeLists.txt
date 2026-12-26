@@ -113,6 +113,7 @@ add_library(
     duckdb/buffer_pool_reservation_tests.cpp
     duckdb/byte_escaper_tests.cpp
     duckdb/checked_arithmetic_tests.cpp
+    duckdb/geometry_vertices_tests.cpp
     duckdb/civil_date_tests.cpp
     duckdb/encoding_tests.cpp
     duckdb/file_buffer_handle_group_tests.cpp
@@ -298,6 +299,7 @@ add_library(
     utils/lazy_test.cpp
     utils/compression_test.cpp
     utils/crypto_hash_test.cpp
+    utils/down_cast_test.cpp
     utils/fsst_batch_tests.cpp
     utils/fsst_test.cpp
     utils/group_commit_test.cpp

@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/function/aggregate/sort_key_helpers.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -14,41 +17,45 @@
 namespace duckdb {
 
 struct AggregateSortKeyHelpers {
-	template <class STATE, class OP, OrderType ORDER_TYPE = OrderType::ASCENDING, bool IGNORE_NULLS = true>
-	static void UnaryUpdate(Vector inputs[], AggregateInputData &input_data, idx_t input_count, Vector &state_vector,
-	                        idx_t count) {
-		D_ASSERT(input_count == 1);
-		auto &input = inputs[0];
+  template<typename STATE, typename OP,
+           OrderType ORDER_TYPE = OrderType::ASCENDING,
+           bool IGNORE_NULLS = true>
+  static void UnaryUpdate(Vector inputs[], AggregateInputData& input_data,
+                          idx_t input_count, Vector& state_vector,
+                          idx_t count) {
+    D_ASSERT(input_count == 1);
+    auto& input = inputs[0];
 
-		Vector sort_key(LogicalType::BLOB);
-		auto modifiers = OrderModifiers(ORDER_TYPE, OrderByNullType::NULLS_LAST);
-		CreateSortKeyHelpers::CreateSortKey(input, modifiers, sort_key);
+    Vector sort_key(LogicalType::BLOB);
+    auto modifiers = OrderModifiers(ORDER_TYPE, OrderByNullType::NULLS_LAST);
+    CreateSortKeyHelpers::CreateSortKey(input, modifiers, sort_key);
 
-		std::optional<VectorValidityIterator> input_validity;
-		if (IGNORE_NULLS) {
-			input_validity = input.Validity();
-		}
+    std::optional<VectorValidityIterator> input_validity;
+    if (IGNORE_NULLS) {
+      input_validity = input.Validity();
+    }
 
-		UnifiedVectorFormat kdata;
-		sort_key.ToUnifiedFormat(kdata);
+    UnifiedVectorFormat kdata;
+    sort_key.ToUnifiedFormat(kdata);
 
-		UnifiedVectorFormat sdata;
-		state_vector.ToUnifiedFormat(sdata);
+    UnifiedVectorFormat sdata;
+    state_vector.ToUnifiedFormat(sdata);
 
-		auto key_data = UnifiedVectorFormat::GetData<string_t>(kdata);
-		auto states = UnifiedVectorFormat::GetData<STATE *>(sdata);
-		for (idx_t i = 0; i < count; i++) {
-			const auto sidx = sdata.sel->get_index(i);
-			if (IGNORE_NULLS) {
-				if (!input_validity.value().IsValid(i)) {
-					continue;
-				}
-			}
-			const auto key_idx = kdata.sel->get_index(i);
-			auto &state = *states[sidx];
-			OP::template Execute<string_t, STATE, OP>(state, key_data[key_idx], input_data);
-		}
-	}
+    auto key_data = UnifiedVectorFormat::GetData<string_t>(kdata);
+    auto states = UnifiedVectorFormat::GetData<STATE*>(sdata);
+    for (idx_t i = 0; i < count; i++) {
+      const auto sidx = sdata.sel->get_index(i);
+      if (IGNORE_NULLS) {
+        if (!input_validity.value().IsValid(i)) {
+          continue;
+        }
+      }
+      const auto key_idx = kdata.sel->get_index(i);
+      auto& state = *states[sidx];
+      OP::template Execute<string_t, STATE, OP>(state, key_data[key_idx],
+                                                input_data);
+    }
+  }
 };
 
-} // namespace duckdb
+}  // namespace duckdb

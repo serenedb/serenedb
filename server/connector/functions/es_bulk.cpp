@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/es_bulk.h"
+#include "connector/functions/es_bulk.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/random/random.h>
@@ -39,6 +39,7 @@
 #include <iresearch/parser/tableref/table_function_ref.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/blocking_once.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -49,11 +50,11 @@
 #include <string_view>
 #include <utility>
 
-#include "connector/common.h"
-#include "connector/functions/es_common.h"
-#include "connector/functions/es_doc.h"
-#include "pg/connection_context.h"
-#include "server/utils/simdjson_sink.h"
+#include "connector/common.hpp"
+#include "connector/functions/es_common.hpp"
+#include "connector/functions/es_doc.hpp"
+#include "pg/connection_context.hpp"
+#include "server/utils/simdjson_sink.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -202,7 +203,7 @@ struct EsBulkState final : duckdb::GlobalTableFunctionState {
 
   static std::unique_ptr<duckdb::GlobalTableFunctionState> Init(
     duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
-    const auto& data = input.bind_data->Cast<EsWriteBindData>();
+    const auto& data = irs::utils::downCast<EsWriteBindData>(*input.bind_data);
     auto state = std::make_unique<EsBulkState>();
     if (!data.sql_body) {
       const auto* request =
@@ -367,7 +368,7 @@ duckdb::OperatorPartitionData EsBulkPartitionData(
                     ERR_MSG("es_bulk: partition columns are not supported"));
   }
   return duckdb::OperatorPartitionData{
-    input.local_state->Cast<EsBulkLocalState>().chunk};
+    irs::utils::downCast<EsBulkLocalState>(*input.local_state).chunk};
 }
 
 [[noreturn]] IRS_NO_INLINE void ThrowMalformedAction(size_t line,
@@ -404,7 +405,8 @@ std::unique_ptr<duckdb::FunctionData> EsBulkSourceBind(
   std::vector<duckdb::Identifier>& names) {
   auto data = BindEsWriteTarget(context, input, return_types, names);
   if (input.ref.bind_info) {
-    data->group = &input.ref.bind_info->Cast<EsGroupedSource>().input;
+    data->group =
+      &irs::utils::downCast<EsGroupedSource>(*input.ref.bind_info).input;
   }
   if (input.inputs.size() > 1 && input.inputs[1].GetValue<bool>()) {
     input.table_function.get_partition_data = EsBulkPartitionData;
@@ -698,9 +700,9 @@ bool Claim(EsBulkState& state, EsBulkLocalState& local,
 
 void EsBulkExecute(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
                    duckdb::DataChunk& output) {
-  auto& state = input.global_state->Cast<EsBulkState>();
-  auto& local = input.local_state->Cast<EsBulkLocalState>();
-  const auto& data = input.bind_data->Cast<EsWriteBindData>();
+  auto& state = irs::utils::downCast<EsBulkState>(*input.global_state);
+  auto& local = irs::utils::downCast<EsBulkLocalState>(*input.local_state);
+  const auto& data = irs::utils::downCast<EsWriteBindData>(*input.bind_data);
 
   if (state.grouped) {
     WriteGroupedRows(state, local, data, output);

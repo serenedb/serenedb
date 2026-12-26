@@ -46,18 +46,18 @@
 #include <optional>
 #include <string_view>
 
-#include "catalog/definition.h"
-#include "catalog/lookup.h"
-#include "catalog/relation.h"
-#include "catalog/rights.h"
-#include "catalog/view.h"
-#include "connector/functions/es.h"
-#include "connector/functions/es_common.h"
-#include "connector/table_columns.h"
-#include "pg/catalog/utils/lookup.h"
-#include "search/index_form.h"
-#include "search/store.h"
-#include "server/utils/simdjson_sink.h"
+#include "catalog/definition.hpp"
+#include "catalog/lookup.hpp"
+#include "catalog/relation.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/view.hpp"
+#include "connector/functions/es.hpp"
+#include "connector/functions/es_common.hpp"
+#include "connector/table_columns.hpp"
+#include "pg/catalog/utils/lookup.hpp"
+#include "search/index_form.hpp"
+#include "search/store.hpp"
+#include "server/utils/simdjson_sink.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -261,7 +261,7 @@ class RunOnce {
 template<auto Run>
 RunOnce<Run> ListOnce(duckdb::ClientContext&,
                       duckdb::TableFunctionInitInput& input) {
-  return RunOnce<Run>{input.bind_data->Cast<EsIndexBindData>()};
+  return RunOnce<Run>{irs::utils::downCast<EsIndexBindData>(*input.bind_data)};
 }
 
 constexpr std::tuple kAcknowledged{Col{"acknowledged", std::identity{}}};
@@ -432,7 +432,7 @@ constexpr std::tuple kIndexColumns{
 
 duckdb::ListedRows<EsIndexRow> ListEsIndexes(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
-  const auto& data = input.bind_data->Cast<EsIndexBindData>();
+  const auto& data = irs::utils::downCast<EsIndexBindData>(*input.bind_data);
   const auto lookup = catalog::RunLookup(context, data.scope.get());
   const auto place = lookup.Scope().place;
   const auto directory = pg::DirectoryView(context, place);

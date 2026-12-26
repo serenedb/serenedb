@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/column_origin.h"
+#include "pg/column_origin.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -33,14 +33,15 @@
 #include <iresearch/planner/operator/logical_write.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iterator>
 #include <variant>
 
-#include "catalog/definition.h"
-#include "catalog/object.h"
-#include "catalog/relation.h"
-#include "connector/column_id.h"
-#include "connector/table_columns.h"
+#include "catalog/definition.hpp"
+#include "catalog/object.hpp"
+#include "catalog/relation.hpp"
+#include "connector/column_id.hpp"
+#include "connector/table_columns.hpp"
 
 namespace sdb::pg {
 namespace {
@@ -133,7 +134,7 @@ class Origins final {
       const duckdb::Expression* shown = nullptr;
       switch (op.type) {
         case LogicalOperatorType::LOGICAL_GET: {
-          const auto& get = op.Cast<duckdb::LogicalGet>();
+          const auto& get = irs::utils::downCast<duckdb::LogicalGet>(op);
           return get.relation
                    ? ReadFrom(*get.relation,
                               get.GetColumnIndex(binding).GetPrimaryIndex())
@@ -145,8 +146,8 @@ class Origins final {
         case LogicalOperatorType::LOGICAL_MERGE_INTO:
           return At(op, column);
         case LogicalOperatorType::LOGICAL_CTE_REF: {
-          const auto query =
-            _makers.find(op.Cast<duckdb::LogicalCTERef>().cte_index);
+          const auto query = _makers.find(
+            irs::utils::downCast<duckdb::LogicalCTERef>(op).cte_index);
           return query == _makers.end() ? ColumnOrigin{}
                                         : At(*query->second, column);
         }
@@ -154,7 +155,8 @@ class Origins final {
           shown = op.expressions[column].get();
           break;
         case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
-          const auto& aggregate = op.Cast<duckdb::LogicalAggregate>();
+          const auto& aggregate =
+            irs::utils::downCast<duckdb::LogicalAggregate>(op);
           if (binding.table_index != aggregate.group_index) {
             return {};
           }
@@ -167,13 +169,14 @@ class Origins final {
       if (irs::pg::IsTid(shown->GetReturnType()) &&
           duckdb::BoundCastExpression::IsCast(*shown)) {
         return OfRow(duckdb::BoundCastExpression::Child(
-          shown->Cast<duckdb::BoundFunctionExpression>()));
+          irs::utils::downCast<duckdb::BoundFunctionExpression>(*shown)));
       }
       if (shown->GetExpressionClass() !=
           duckdb::ExpressionClass::BOUND_COLUMN_REF) {
         return {};
       }
-      binding = shown->Cast<duckdb::BoundColumnRefExpression>().Binding();
+      binding = irs::utils::downCast<duckdb::BoundColumnRefExpression>(*shown)
+                  .Binding();
     }
   }
 
@@ -183,13 +186,13 @@ class Origins final {
       return {};
     }
     const auto binding =
-      address.Cast<duckdb::BoundColumnRefExpression>().Binding();
+      irs::utils::downCast<duckdb::BoundColumnRefExpression>(address).Binding();
     const auto maker = _makers.find(binding.table_index);
     if (maker == _makers.end() ||
         maker->second->type != LogicalOperatorType::LOGICAL_GET) {
       return {};
     }
-    const auto& get = maker->second->Cast<duckdb::LogicalGet>();
+    const auto& get = irs::utils::downCast<duckdb::LogicalGet>(*maker->second);
     return get.relation && get.GetColumnIndex(binding).GetPrimaryIndex() ==
                              connector::kColumnIdentifierDocAddress
              ? ReadFrom(*get.relation, duckdb::COLUMN_IDENTIFIER_CTID)

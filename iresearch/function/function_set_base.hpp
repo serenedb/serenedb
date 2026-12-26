@@ -75,21 +75,21 @@ class FunctionSet {
     TypeScopedLast();
   }
 
-  void Merge(FunctionSet other) {
+  bool Merge(FunctionSet other) {
     for (auto& added : other.functions) {
-      const auto same = absl::c_find_if(functions, [&](const auto& function) {
-        return added->GetSignature().IsSameOverload(function->GetSignature());
-      });
-      if (same == functions.end()) {
-        functions.push_back(std::move(added));
-      } else {
-        *same = std::move(added);
+      if (absl::c_any_of(functions, [&](const auto& function) {
+            return added->GetSignature().IsSameOverload(
+              function->GetSignature());
+          })) {
+        return false;
       }
+      functions.push_back(std::move(added));
     }
     if (other.no_match_error) {
       no_match_error = other.no_match_error;
     }
     TypeScopedLast();
+    return true;
   }
 
   void Pin() {
@@ -101,20 +101,19 @@ class FunctionSet {
 
   Identifier name;
   std::vector<std::shared_ptr<const T>> functions;
-  void (*no_match_error)(
-    optional_ptr<ClientContext> context, const FunctionSet& functions,
-    const std::vector<LogicalType>& arguments,
-    const std::vector<std::pair<Identifier, LogicalType>>& named_arguments) =
-    nullptr;
+  void (*no_match_error)(optional_ptr<ClientContext> context,
+                         const FunctionSet& functions,
+                         const std::vector<LogicalType>& arguments,
+                         const std::vector<std::pair<Identifier, LogicalType>>&
+                           named_arguments) = nullptr;
 
  private:
   static bool IsTypeScoped(const std::shared_ptr<const T>& function) {
     return function->GetSignature().IsTypeScoped();
   }
   void TypeScopedLast() {
-    absl::c_stable_partition(functions, [](const auto& function) {
-      return !IsTypeScoped(function);
-    });
+    absl::c_stable_partition(
+      functions, [](const auto& function) { return !IsTypeScoped(function); });
   }
 
   std::vector<std::shared_ptr<const T>> _owners;

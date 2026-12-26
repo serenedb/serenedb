@@ -32,15 +32,15 @@
 #include <variant>
 #include <vector>
 
-#include "catalog/names.h"
-#include "catalog/print.h"
-#include "catalog/statement/describe.h"
-#include "catalog/statement/drop.h"
-#include "catalog/statement/table.h"
-#include "catalog/transaction.h"
-#include "connector/index_form.h"
-#include "connector/table_columns.h"
-#include "connector/table_rewrite.h"
+#include "catalog/names.hpp"
+#include "catalog/print.hpp"
+#include "catalog/statement/describe.hpp"
+#include "catalog/statement/drop.hpp"
+#include "catalog/statement/table.hpp"
+#include "catalog/transaction.hpp"
+#include "connector/index_form.hpp"
+#include "connector/table_columns.hpp"
+#include "connector/table_rewrite.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/execution/expression_executor.hpp"
@@ -66,8 +66,8 @@
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "search/layout.h"
-#include "search/writes.h"
+#include "search/layout.hpp"
+#include "search/writes.hpp"
 
 namespace duckdb {
 
@@ -105,27 +105,27 @@ enum class Pass : uint8_t {
 };
 
 Pass PassOf(const Action& action) {
-  return std::visit(
-    absl::Overload{
-      [](const Info::DropConstraint&) { return Pass::Drop; },
-      [](const Info::DropColumn& drop) {
-        return drop.column.size() == 1 ? Pass::Drop : Pass::Type;
-      },
-      [](const Info::RenameColumn&) { return Pass::Type; },
-      [](const Info::SetColumnType&) { return Pass::Type; },
-      [](const Info::AddColumn& add) {
-        return add.parent.empty() ? Pass::Add : Pass::Type;
-      },
-      [](const Info::SetNotNull& set) {
-        return set.not_null ? Pass::Rule : Pass::Drop;
-      },
-      [](const Info::SetDefault& set) {
-        return set.value ? Pass::Rule : Pass::Drop;
-      },
-      [](const Info::AddConstraint&) { return Pass::Rule; },
-      [](const auto&) { return Pass::Rest; },
-    },
-    action);
+  return std::visit(absl::Overload{
+                      [](const Info::DropConstraint&) { return Pass::Drop; },
+                      [](const Info::DropColumn& drop) {
+                        return drop.column.size() == 1 ? Pass::Drop
+                                                       : Pass::Type;
+                      },
+                      [](const Info::RenameColumn&) { return Pass::Type; },
+                      [](const Info::SetColumnType&) { return Pass::Type; },
+                      [](const Info::AddColumn& add) {
+                        return add.parent.empty() ? Pass::Add : Pass::Type;
+                      },
+                      [](const Info::SetNotNull& set) {
+                        return set.not_null ? Pass::Rule : Pass::Drop;
+                      },
+                      [](const Info::SetDefault& set) {
+                        return set.value ? Pass::Rule : Pass::Drop;
+                      },
+                      [](const Info::AddConstraint&) { return Pass::Rule; },
+                      [](const auto&) { return Pass::Rest; },
+                    },
+                    action);
 }
 
 std::string_view NameOf(const Action& action) {
@@ -204,8 +204,8 @@ void DropDefault(Change& change, const Object& table,
 void DropNotNull(Change& change, const Object& table,
                  const Info::SetNotNull& set) {
   const auto& column = sdb::catalog::RequireColumn(
-    table, TopLevel(set.column,
-                    "Dropping a NOT NULL constraint on a nested field"));
+    table,
+    TopLevel(set.column, "Dropping a NOT NULL constraint on a nested field"));
   const auto& definition = table.As<TableDefinition>();
   if (const auto* key = sdb::connector::PrimaryKeyOf(definition);
       key && absl::c_linear_search(key->columns, column.oid)) {
@@ -213,8 +213,8 @@ void DropNotNull(Change& change, const Object& table,
       ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
       ERR_MSG("column \"", column.name, "\" is in a primary key"));
   }
-  const auto it = absl::c_find_if(
-    definition.constraints, [&](const Constraint& constraint) {
+  const auto it =
+    absl::c_find_if(definition.constraints, [&](const Constraint& constraint) {
       return constraint.type == Constraint::Type::NotNull &&
              constraint.columns.front() == column.oid;
     });
@@ -235,8 +235,7 @@ void DropPart(Change& change, const Object& table, std::string_view noun,
   }
   SDB_ASSERT(if_exists);
   change.Notice(absl::StrCat(noun, " \"", name, "\" of relation \"",
-                             table.header.name,
-                             "\" does not exist, skipping"));
+                             table.header.name, "\" does not exist, skipping"));
 }
 
 void DropParts(ClientContext& context, const RunScope* scope, Oid oid,
@@ -290,7 +289,7 @@ struct Child {
 
 bool IsNull(const ParsedExpression& expression) {
   return expression.GetExpressionClass() == ExpressionClass::CONSTANT &&
-         expression.Cast<ConstantExpression>().GetLiteral().IsNull();
+         downCast<ConstantExpression>(expression).GetLiteral().IsNull();
 }
 
 std::unique_ptr<Expression> BindCheck(Binder& binder, const Object& table,
@@ -321,11 +320,9 @@ class TableAlteration final {
       }
     }
     _table.NameConstraints();
-    if (_table.session_object &&
-        !sdb::catalog::IsSession(_before.header.oid)) {
-      ThrowUsesTemporary(
-        _binder, *_table.session_object,
-        absl::StrCat("table \"", _before.header.name, "\""));
+    if (_table.session_object && !sdb::catalog::IsSession(_before.header.oid)) {
+      ThrowUsesTemporary(_binder, *_table.session_object,
+                         absl::StrCat("table \"", _before.header.name, "\""));
     }
     Change{_context, _binder.GetRunScope().get()}.Put(After());
   }
@@ -405,9 +402,10 @@ class TableAlteration final {
   }
 
   Conversion* ConversionOf(Oid column) {
-    const auto it = absl::c_find_if(
-      _conversions,
-      [&](const Conversion& conversion) { return conversion.column == column; });
+    const auto it =
+      absl::c_find_if(_conversions, [&](const Conversion& conversion) {
+        return conversion.column == column;
+      });
     return it == _conversions.end() ? nullptr : &*it;
   }
 
@@ -526,8 +524,7 @@ class TableAlteration final {
     const auto name = TypeName(type);
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-      ERR_MSG(expression ? "result of USING clause for column \""
-                         : "column \"",
+      ERR_MSG(expression ? "result of USING clause for column \"" : "column \"",
               column.name, "\" cannot be cast automatically to type ", name),
       ERR_HINT(expression
                  ? std::string{"You might need to add an explicit cast."}
@@ -612,13 +609,13 @@ class TableAlteration final {
     auto path = add.parent;
     path.push_back(add.column.name);
     const auto type = _table.BindType(add.column.type, add.column.name);
-    ConvertField(path.front(), path,
-                 AddedField{add.column.value
-                              ? EvaluateOption(_binder, *add.column.value,
-                                               "DEFAULT")
-                                  .CastAs(_context, type)
-                              : Value{type}},
-                 add.if_not_exists);
+    ConvertField(
+      path.front(), path,
+      AddedField{add.column.value
+                   ? EvaluateOption(_binder, *add.column.value, "DEFAULT")
+                       .CastAs(_context, type)
+                   : Value{type}},
+      add.if_not_exists);
   }
 
   void Take(const Info::SetDefault& set) {
@@ -636,8 +633,9 @@ class TableAlteration final {
   void Take(const Info::SetNotNull& set) {
     const ParsedConstraint not_null{
       .type = Constraint::Type::NotNull,
-      .columns = {TopLevel(set.column, "Setting a NOT NULL constraint on a "
-                                       "nested field")},
+      .columns = {TopLevel(set.column,
+                           "Setting a NOT NULL constraint on a "
+                           "nested field")},
     };
     _table.AddConstraint(not_null);
   }
@@ -686,26 +684,24 @@ class TableAlteration final {
           return;
         }
         found = true;
-        auto definition = std::make_shared<TriggerDefinition>(
-          trigger->As<TriggerDefinition>());
+        auto definition =
+          std::make_shared<TriggerDefinition>(trigger->As<TriggerDefinition>());
         definition->firing = set.firing;
         _triggers.insert_or_assign(trigger->header.oid, std::move(definition));
       });
     if (!found) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-        ERR_MSG("trigger \"", set.trigger, "\" for table \"",
-                _before.header.name, "\" does not exist"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+                      ERR_MSG("trigger \"", set.trigger, "\" for table \"",
+                              _before.header.name, "\" does not exist"));
     }
   }
 
   void Take(const Info::SetCompression& set) {
     auto& column = ColumnToChange(set.column);
     if (column.content == Column::Content::Virtual) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("cannot SET COMPRESSION for generated column \"", column.name,
-                "\""));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("cannot SET COMPRESSION for generated column \"",
+                              column.name, "\""));
     }
     column.compression = set.compression;
     column.compression_level = set.level;
@@ -840,15 +836,14 @@ class TableAlteration final {
         auto definition =
           std::make_shared<TableDefinition>(table.As<TableDefinition>());
         Child child{.table = key.object};
-        std::erase_if(definition->constraints,
-                      [&](const Constraint& constraint) {
-                        const bool detached =
-                          _renewed.contains(constraint.referenced_key);
-                        if (detached) {
-                          child.references.push_back(constraint);
-                        }
-                        return detached;
-                      });
+        std::erase_if(
+          definition->constraints, [&](const Constraint& constraint) {
+            const bool detached = _renewed.contains(constraint.referenced_key);
+            if (detached) {
+              child.references.push_back(constraint);
+            }
+            return detached;
+          });
         if (!child.references.empty()) {
           change.Put(table, std::move(definition));
           children.push_back(std::move(child));
@@ -858,8 +853,7 @@ class TableAlteration final {
     return children;
   }
 
-  void AttachChildren(const RunScope* scope,
-                      std::span<const Child> children) {
+  void AttachChildren(const RunScope* scope, std::span<const Child> children) {
     for (const auto& [oid, references] : children) {
       Change change{_context, scope};
       const auto& before = change.Get(oid);
@@ -892,11 +886,11 @@ class TableAlteration final {
     const auto stored = FindDefault(_draft.View(), _before, column.type, own);
     const bool is_domain = column.type.IsDomain();
     if (!stored.value || IsNull(*stored.value)) {
-      return is_domain ? BoundCastExpression::AddCastToType(
-                           _binder,
-                           std::make_unique<BoundConstantExpression>(Value{}),
-                           column.type)
-                       : nullptr;
+      return is_domain
+               ? BoundCastExpression::AddCastToType(
+                   _binder, std::make_unique<BoundConstantExpression>(Value{}),
+                   column.type)
+               : nullptr;
     }
     const auto binder = BinderToRun(_context, _binder.GetRunScope().get());
     auto bound =
@@ -915,8 +909,8 @@ class TableAlteration final {
   bool Rewrite(const Object& after) {
     std::vector<sdb::connector::NewColumn> columns;
     sdb::search::LayoutChange change{
-      .table = std::static_pointer_cast<const TableDefinition>(
-        after.definition),
+      .table =
+        std::static_pointer_cast<const TableDefinition>(after.definition),
     };
     const auto add = [&](const Column& column,
                          std::unique_ptr<Expression> value) {
@@ -925,9 +919,9 @@ class TableAlteration final {
     };
     for (const auto& [oid, value] : _conversions) {
       const auto& column = *ColumnOf(Definition(), oid);
-      add(column, RowBinder::BindOfRow(_context, _binder.GetRunScope().get(),
-                                       _before, *value, column.type,
-                                       RowBinder::kTransform));
+      add(column,
+          RowBinder::BindOfRow(_context, _binder.GetRunScope().get(), _before,
+                               *value, column.type, RowBinder::kTransform));
     }
     for (const auto& added : _added) {
       const auto& column = *ColumnOf(Definition(), added.column);
@@ -954,9 +948,8 @@ class TableAlteration final {
   void VerifyKeys(const Object& after, std::span<const Oid> wanted) {
     const auto oid = after.header.oid;
     auto& writes = _context.Transaction().Writes();
-    for (const auto& spec :
-         sdb::search::KeysOf(_context.View().VersionOf(oid),
-                             after.As<TableDefinition>(), oid)) {
+    for (const auto& spec : sdb::search::KeysOf(
+           _context.View().VersionOf(oid), after.As<TableDefinition>(), oid)) {
       if (!absl::c_linear_search(wanted, spec.oid)) {
         continue;
       }
@@ -1048,13 +1041,13 @@ class AddRules final : public Command {
   }
 
   void Take(GlobalSinkState& state, DataChunk&) const final {
-    irs::utils::downCast<ViolationState>(state).found.store(
-      true, std::memory_order_relaxed);
+    downCast<ViolationState>(state).found.store(true,
+                                                std::memory_order_relaxed);
   }
 
   void Run(ClientContext& context, GlobalSinkState* taken) const final {
-    const bool found = irs::utils::downCast<ViolationState>(*taken).found.load(
-      std::memory_order_relaxed);
+    const bool found =
+      downCast<ViolationState>(*taken).found.load(std::memory_order_relaxed);
     context.Transaction().Writes().VerifyRules(context, _after, _rules, !found);
     Change change{context, _scope.get()};
     change.Put(change.Get(_after.header.oid), _after.definition);
@@ -1074,7 +1067,7 @@ std::unique_ptr<LogicalOperator> PlanViolations(Binder& binder,
                                                 std::span<const Oid> rules) {
   BaseTableRef ref{name};
   auto rows = binder.BindTarget(ref, TableRefUse::DML_TARGET).plan;
-  auto& get = rows->Cast<LogicalGet>();
+  auto& get = downCast<LogicalGet>(*rows);
   const auto& definition = after.As<TableDefinition>();
   std::vector<column_t> stored;
   for (column_t i = 0; i != definition.columns.size(); ++i) {
@@ -1091,8 +1084,7 @@ std::unique_ptr<LogicalOperator> PlanViolations(Binder& binder,
       definition.columns[column].type, ColumnBinding{get.table_index, slot});
   };
   std::vector<std::unique_ptr<Expression>> violated;
-  const auto add = [&](ExpressionType test,
-                       std::unique_ptr<Expression> of) {
+  const auto add = [&](ExpressionType test, std::unique_ptr<Expression> of) {
     auto expression =
       std::make_unique<BoundOperatorExpression>(test, LogicalType::BOOLEAN);
     expression->GetChildrenMutable().push_back(std::move(of));
@@ -1128,8 +1120,7 @@ std::unique_ptr<LogicalOperator> PlanViolations(Binder& binder,
 
 bool OnlyAddsRules(const Object& table, std::span<const Action> actions) {
   const auto is_rule = [](Constraint::Type type) {
-    return type == Constraint::Type::Check ||
-           type == Constraint::Type::NotNull;
+    return type == Constraint::Type::Check || type == Constraint::Type::NotNull;
   };
   return absl::c_all_of(actions, [&](const Action& action) {
     return std::visit(
@@ -1170,21 +1161,20 @@ BoundStatement BindAddRules(Binder& binder, const AlterTableInfo& info,
 
 template<typename Rename>
 BoundStatement BindRenamePart(Binder& binder, Oid oid, const Rename& rename) {
-  return BindChange(
-    binder, kAlterTable, [oid, rename](Change& change) {
-      const auto& table = change.Get(oid);
-      std::string new_name{rename.new_name};
-      if constexpr (std::is_same_v<Rename, Info::RenameColumn>) {
-        RenameColumn(change, table,
-                     sdb::catalog::RequireColumn(table, rename.column.front()),
-                     std::move(new_name));
-      } else {
-        RenameConstraint(
-          change, table,
-          sdb::catalog::RequireConstraint(table, rename.name, "for table"),
-          std::move(new_name));
-      }
-    });
+  return BindChange(binder, kAlterTable, [oid, rename](Change& change) {
+    const auto& table = change.Get(oid);
+    std::string new_name{rename.new_name};
+    if constexpr (std::is_same_v<Rename, Info::RenameColumn>) {
+      RenameColumn(change, table,
+                   sdb::catalog::RequireColumn(table, rename.column.front()),
+                   std::move(new_name));
+    } else {
+      RenameConstraint(
+        change, table,
+        sdb::catalog::RequireConstraint(table, rename.name, "for table"),
+        std::move(new_name));
+    }
+  });
 }
 
 void RenameViewColumn(const Object& view, ViewDefinition& definition,
@@ -1219,45 +1209,43 @@ void RenameViewColumn(const Object& view, ViewDefinition& definition,
 
 BoundStatement BindAlterView(Binder& binder, const AlterTableInfo& info,
                              const Object& view) {
-  auto definition =
-    std::make_shared<ViewDefinition>(view.As<ViewDefinition>());
+  auto definition = std::make_shared<ViewDefinition>(view.As<ViewDefinition>());
   for (const auto& action : info.actions) {
-    std::visit(
-      absl::Overload{
-        [&](const Info::RenameColumn& rename) {
-          RenameViewColumn(view, *definition, rename);
-        },
-        [&](const Info::SetOptions& set) {
-          for (const auto& [name, value] :
-               EvaluateOptions(binder, set.options, "view option")) {
-            definition->security_invoker = ParseViewOption(name, value);
-          }
-        },
-        [&](const Info::ResetOptions& reset) {
-          absl::c_for_each(reset.names, RequireViewOption);
-          definition->security_invoker = false;
-        },
-        [&](const auto&) { ThrowCannot(action, view); },
-      },
-      action);
+    std::visit(absl::Overload{
+                 [&](const Info::RenameColumn& rename) {
+                   RenameViewColumn(view, *definition, rename);
+                 },
+                 [&](const Info::SetOptions& set) {
+                   for (const auto& [name, value] :
+                        EvaluateOptions(binder, set.options, "view option")) {
+                     definition->security_invoker =
+                       ParseViewOption(name, value);
+                   }
+                 },
+                 [&](const Info::ResetOptions& reset) {
+                   absl::c_for_each(reset.names, RequireViewOption);
+                   definition->security_invoker = false;
+                 },
+                 [&](const auto&) { ThrowCannot(action, view); },
+               },
+               action);
   }
   return BindRedefine(binder, kAlterView, view, std::move(definition));
 }
 
 void BindTypes(Binder& binder, AlterTableInfo& info) {
   for (auto& action : info.actions) {
-    std::visit(absl::Overload{
-                 [&](Info::AddColumn& add) {
-                   binder.BindLogicalType(add.column.type);
-                 },
-                 [&](Info::SetColumnType& set) {
-                   if (set.type) {
-                     binder.BindLogicalType(*set.type);
-                   }
-                 },
-                 [](auto&) {},
-               },
-               action);
+    std::visit(
+      absl::Overload{
+        [&](Info::AddColumn& add) { binder.BindLogicalType(add.column.type); },
+        [&](Info::SetColumnType& set) {
+          if (set.type) {
+            binder.BindLogicalType(*set.type);
+          }
+        },
+        [](auto&) {},
+      },
+      action);
   }
 }
 
@@ -1290,22 +1278,21 @@ BoundStatement BindAlterTable(Binder& binder, AlterTableInfo& info) {
   if (OnlyAddsRules(table, info.actions)) {
     return BindAddRules(binder, info, table);
   }
-  return BindRun(
-    binder, kAlterTable,
-    [oid, actions = info.actions,
-     scope = binder.GetRunScope()](ClientContext& context) {
-      DropParts(context, scope.get(), oid, actions);
-      if (absl::c_all_of(actions, [](const Action& action) {
-            return PassOf(action) == Pass::Drop;
-          })) {
-        return;
-      }
-      const auto binder = BinderToRun(context, scope.get());
-      Change draft{context, scope.get()};
-      TableAlteration alteration{*binder, draft, draft.Get(oid)};
-      alteration.Do(actions);
-      alteration.Apply(scope.get());
-    });
+  return BindRun(binder, kAlterTable,
+                 [oid, actions = info.actions,
+                  scope = binder.GetRunScope()](ClientContext& context) {
+                   DropParts(context, scope.get(), oid, actions);
+                   if (absl::c_all_of(actions, [](const Action& action) {
+                         return PassOf(action) == Pass::Drop;
+                       })) {
+                     return;
+                   }
+                   const auto binder = BinderToRun(context, scope.get());
+                   Change draft{context, scope.get()};
+                   TableAlteration alteration{*binder, draft, draft.Get(oid)};
+                   alteration.Do(actions);
+                   alteration.Apply(scope.get());
+                 });
 }
 
 }  // namespace duckdb

@@ -23,11 +23,9 @@
 namespace duckdb {
 
 std::vector<ColumnBinding> LogicalInsert::GetColumnBindings() {
-  return GenerateColumnBindings(table_index,
-                                return_chunk
-                                  ? RowTypes().size() +
-                                      returning_virtual_columns.size()
-                                  : 1);
+  return GenerateColumnBindings(
+    table_index,
+    return_chunk ? RowTypes().size() + returning_virtual_columns.size() : 1);
 }
 
 void LogicalInsert::ResolveTypes() {

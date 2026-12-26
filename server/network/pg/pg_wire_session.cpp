@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/pg/pg_wire_session.h"
+#include "network/pg/pg_wire_session.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
@@ -55,30 +55,31 @@
 #include <iresearch/pg/serialize.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 #include <magic_enum/magic_enum.hpp>
 
-#include "catalog/definition.h"
-#include "catalog/lookup.h"
-#include "catalog/relation.h"
-#include "catalog/search_path.h"
-#include "catalog/session.h"
-#include "network/pg/bind_decoder.h"
-#include "network/pg/hba.h"
-#include "network/pg/ident_map.h"
-#include "network/pg/ldap_client.h"
-#include "network/pg/login.h"
-#include "network/pg/oauth.h"
-#include "network/pg/radius_client.h"
-#include "network/pg/scram_messages.h"
-#include "network/pg/startup_request.h"
-#include "network/pg/tls_peer.h"
-#include "pg/catalog/utils/types.h"
-#include "query/config.h"
-#include "server/utils/lifecycle.h"
-#include "server/utils/metrics.h"
+#include "catalog/definition.hpp"
+#include "catalog/lookup.hpp"
+#include "catalog/relation.hpp"
+#include "catalog/search_path.hpp"
+#include "catalog/session.hpp"
+#include "network/pg/bind_decoder.hpp"
+#include "network/pg/hba.hpp"
+#include "network/pg/ident_map.hpp"
+#include "network/pg/ldap_client.hpp"
+#include "network/pg/login.hpp"
+#include "network/pg/oauth.hpp"
+#include "network/pg/radius_client.hpp"
+#include "network/pg/scram_messages.hpp"
+#include "network/pg/startup_request.hpp"
+#include "network/pg/tls_peer.hpp"
+#include "pg/catalog/utils/types.hpp"
+#include "query/config.hpp"
+#include "server/utils/lifecycle.hpp"
+#include "server/utils/metrics.hpp"
 
 namespace sdb::network::pg {
 
@@ -244,7 +245,8 @@ CopyKind ClassifyCopy(const duckdb::SQLStatement& statement) {
   if (statement.type != duckdb::StatementType::COPY_STATEMENT) {
     return {};
   }
-  const auto& info = *statement.Cast<duckdb::CopyStatement>().info;
+  const auto& info =
+    *irs::utils::downCast<duckdb::CopyStatement>(statement).info;
   CopyFormat format = CopyFormat::Other;
   const bool encoded_out =
     !info.is_from && sdb::connector::HasEncodingOption(info);
@@ -315,9 +317,10 @@ CopiedTable FindCopiedTable(ConnectionContext& context,
 void StagePendingCopyProgress(ConnectionContext& context,
                               const duckdb::SQLStatement& statement) {
   if (statement.type == duckdb::StatementType::CREATE_STATEMENT) {
-    const auto& info = *statement.Cast<duckdb::CreateStatement>().info;
+    const auto& info =
+      *irs::utils::downCast<duckdb::CreateStatement>(statement).info;
     if (info.kind == catalog::Kind::Table &&
-        info.Cast<duckdb::CreateTableInfo>().query) {
+        irs::utils::downCast<duckdb::CreateTableInfo>(info).query) {
       context.pending_copy_command = sdb::pg::ProgressCommand::CreateTableAs;
     }
     return;
@@ -325,7 +328,8 @@ void StagePendingCopyProgress(ConnectionContext& context,
   if (statement.type != duckdb::StatementType::COPY_STATEMENT) {
     return;
   }
-  const auto& info = *statement.Cast<duckdb::CopyStatement>().info;
+  const auto& info =
+    *irs::utils::downCast<duckdb::CopyStatement>(statement).info;
   context.pending_copy_command = info.is_from
                                    ? sdb::pg::ProgressCommand::CopyFrom
                                    : sdb::pg::ProgressCommand::CopyTo;
@@ -1279,7 +1283,8 @@ yaclib::Task<> PgWireSession::RunCopyFromStdin(
   _connection_ctx->copy_stdin_open_count = 0;
   // CopyInResponse's column count: the explicit COPY column list, else the
   // target table's column count (PG sends natts + one per-column format code).
-  const auto& copy_info = *statement->Cast<duckdb::CopyStatement>().info;
+  const auto& copy_info =
+    *irs::utils::downCast<duckdb::CopyStatement>(*statement).info;
   const auto bound_info =
     sdb::connector::BindCopyOptions(*_connection_ctx, copy_info);
   if (IsNativeCopyFormat(format)) {
@@ -1358,7 +1363,7 @@ yaclib::Task<> PgWireSession::RunCopyFromStdin(
 yaclib::Task<> PgWireSession::RunCopyToStdout(
   std::unique_ptr<duckdb::SQLStatement> statement, CopyFormat format) {
   const bool binary = format == CopyFormat::Binary;
-  auto& info = *statement->Cast<duckdb::CopyStatement>().info;
+  auto& info = *irs::utils::downCast<duckdb::CopyStatement>(*statement).info;
   const auto bound_info =
     sdb::connector::BindCopyOptions(*_connection_ctx, info);
   const auto options = duckdb::ParseCopyFormatOptions(
@@ -1409,7 +1414,7 @@ yaclib::Task<> PgWireSession::RunCopyToStdoutViaFormat(
   auto probe = statement->Copy();
   auto prepared = PrepareInternal(std::move(statement));
   const auto query = PrepareInternal(std::make_unique<duckdb::SelectStatement>(
-    probe->Cast<duckdb::CopyStatement>().info->TakeSource()));
+    irs::utils::downCast<duckdb::CopyStatement>(*probe).info->TakeSource()));
 
   WriteCopyOutResponse(this->_send, IsBinaryWireFormat(format),
                        query->ColumnCount());

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/formatting.h"
+#include "connector/functions/formatting.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -44,10 +44,11 @@
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/function_binder.hpp>
 #include <iresearch/function/scalar_function.hpp>
-#include <iresearch/icu/icu-datefunc.hpp>
-#include <iresearch/icu/icu-zone-lut.hpp>
+#include <iresearch/icu/icu_datefunc.hpp>
+#include <iresearch/icu/icu_zone_lut.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/utf8_utils.hpp>
@@ -60,7 +61,7 @@
 #include <type_traits>
 #include <vector>
 
-#include "connector/common.h"
+#include "connector/common.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
 namespace sdb::connector {
@@ -3100,8 +3101,8 @@ struct FormattingState final : duckdb::FunctionLocalState {
 };
 
 FormattingState& GetFormattingState(duckdb::ExpressionState& state) {
-  return duckdb::ExecuteFunctionState::GetFunctionState(state)
-    ->Cast<FormattingState>();
+  return irs::utils::downCast<FormattingState>(
+    *duckdb::ExecuteFunctionState::GetFunctionState(state));
 }
 
 std::unique_ptr<duckdb::FunctionLocalState> InitFormattingState(
@@ -3114,7 +3115,8 @@ std::unique_ptr<duckdb::FunctionLocalState> InitZonedFormattingState(
   duckdb::ExpressionState&, const duckdb::BoundFunctionExpression&,
   duckdb::FunctionData* bind_data) {
   auto state = std::make_unique<FormattingState>();
-  state->zone.emplace(bind_data->Cast<duckdb::ICUDateFunc::BindData>());
+  state->zone.emplace(
+    irs::utils::downCast<duckdb::ICUDateFunc::BindData>(*bind_data));
   return state;
 }
 

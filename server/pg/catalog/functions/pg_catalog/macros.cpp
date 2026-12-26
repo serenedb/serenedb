@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/functions/functions.h"
+#include "pg/catalog/functions/functions.hpp"
 
 namespace sdb::pg {
 namespace {
@@ -252,24 +252,10 @@ constexpr duckdb::BuiltinMacro kMacros[] = {
              0::BIGINT AS wal_buffers_full,
              NULL::TIMESTAMPTZ AS stats_reset)"},
 
-  // PG regexp functions wrapping DuckDB builtins
-
-  {"regexp_count", {{"text"}, {"pattern"}},
-   "len(regexp_extract_all(text, pattern))"},
-  {"regexp_count", {{"text"}, {"pattern"}, {"start"}},
-   "len(regexp_extract_all(text[start:], pattern))"},
-
-  {"regexp_substr", {{"text"}, {"pattern"}},
-   "CASE WHEN regexp_matches(text, pattern) THEN regexp_extract(text, pattern) END"},
-  {"regexp_substr", {{"text"}, {"pattern"}, {"start"}},
-   "CASE WHEN regexp_matches(text[start:], pattern) THEN regexp_extract(text[start:], pattern) END"},
-
   // PG array functions missing from DuckDB
 
   {"array_remove", {{"arr"}, {"elem"}},
    "list_filter(arr, lambda x: x IS DISTINCT FROM elem)"},
-
-  {"trim_array", {{"arr"}, {"n"}}, "arr[:len(arr) - n]"},
 
   {"array_positions", {{"arr"}, {"elem"}},
    "list_filter(list_transform(arr, lambda x, i: CASE WHEN x IS NOT DISTINCT FROM elem THEN i ELSE NULL END), lambda x: x IS NOT NULL)"},

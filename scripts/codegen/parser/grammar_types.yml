@@ -1933,7 +1933,7 @@ overrides:
   RenameEntry: "std::pair<QualifiedColumnName, std::string>"
   CastArguments: "CastArguments"
   TrimArguments: "TrimArguments"
-  WithStatement: "std::pair<Identifier, std::unique_ptr<CommonTableExpressionInfo>>"
+  WithStatement: "WithStatement"
   SampleProperties: "std::pair<SampleMethod, optional_idx>"
   SampleFunction: "SampleMethod"
 

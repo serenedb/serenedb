@@ -11,6 +11,14 @@
 #include "iresearch/common/stack_depth.hpp"
 
 namespace duckdb {
+namespace {
+
+const RecursiveCTENode *RecursiveBody(const CommonTableExpressionInfo &cte) {
+	const auto &body = cte.query_node;
+	return body && body->type == QueryNodeType::RECURSIVE_CTE_NODE ? &body->Cast<RecursiveCTENode>() : nullptr;
+}
+
+} // namespace
 
 void CommonTableExpressionMap::PutFirst(CommonTableExpressionMap others) {
 	if (others.map.empty()) {
@@ -26,17 +34,16 @@ std::string CommonTableExpressionMap::ToString() const {
 	if (map.empty()) {
 		return {};
 	}
-	const bool has_recursive = absl::c_any_of(map, [](const auto &kv) {
-		return kv.second->query_node && kv.second->query_node->type == QueryNodeType::RECURSIVE_CTE_NODE;
-	});
+	const bool has_recursive =
+	    absl::c_any_of(map, [](const auto &kv) { return RecursiveBody(*kv.second) != nullptr; });
 	auto result = absl::StrJoin(map, ", ", [](std::string *out, const auto &kv) {
 		auto &cte = *kv.second;
 		SQLIdentifierFormatter()(out, kv.first);
 		if (!cte.aliases.empty()) {
 			absl::StrAppend(out, " (", absl::StrJoin(cte.aliases, ", ", SQLIdentifierFormatter()), ")");
 		}
-		if (!cte.key_targets.empty()) {
-			absl::StrAppend(out, " USING KEY (", QueryNode::SelectListToString(cte.key_targets), ") ");
+		if (const auto *recursive = RecursiveBody(cte); recursive && !recursive->key_targets.empty()) {
+			absl::StrAppend(out, " USING KEY (", QueryNode::SelectListToString(recursive->key_targets), ")");
 		}
 		if (cte.materialized == CTEMaterialize::CTE_MATERIALIZE_ALWAYS) {
 			out->append(" AS MATERIALIZED (");

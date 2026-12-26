@@ -26,7 +26,6 @@ struct CommonTableExpressionInfo {
 	~CommonTableExpressionInfo();
 
 	std::vector<Identifier> aliases;
-	std::vector<std::unique_ptr<ParsedExpression>> key_targets;
 	std::vector<std::unique_ptr<ParsedExpression>> payload_aggregates;
 
 	//! The root QueryNode for this CTE

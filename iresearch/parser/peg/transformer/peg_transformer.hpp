@@ -21,6 +21,7 @@
 #include "iresearch/parser/peg/ast/method_arguments.hpp"
 #include "iresearch/parser/peg/ast/trim_arguments.hpp"
 #include "iresearch/parser/peg/ast/window_frame.hpp"
+#include "iresearch/parser/peg/ast/with_statement.hpp"
 #include <optional>
 #include "catalog/kind.h"
 #include "iresearch/parser/query_node/set_operation_node.hpp"
@@ -312,7 +313,7 @@ public:
 	static std::unique_ptr<ResultModifier> VerifyLimitOffset(LimitPercentResult &limit, LimitPercentResult &offset);
 	static std::unique_ptr<QueryNode> ToRecursiveCTE(std::unique_ptr<QueryNode> node, const Identifier &name,
 	                                            const std::vector<Identifier> &aliases,
-	                                            std::span<const std::unique_ptr<ParsedExpression>> key_targets);
+	                                            std::vector<std::unique_ptr<ParsedExpression>> key_targets);
 	static void RemoveOrderQualificationRecursive(std::unique_ptr<ParsedExpression> &root_expr);
 	static bool TransformPivotInList(std::unique_ptr<ParsedExpression> &expr, PivotColumnEntry &entry);
 

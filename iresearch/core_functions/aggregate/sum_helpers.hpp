@@ -79,13 +79,14 @@ struct RepeatedStateValue {
 };
 
 static inline void KahanAddInternal(double input, double& summed, double& err) {
-  double diff = input - err;
-  double newval = summed + diff;
-  err = (newval - summed) - diff;
-  if (!std::isfinite(newval)) [[unlikely]] {
-    err = 0;
-  }
+  const double newval = summed + input;
+  const double input_part = newval - summed;
+  err -= (summed - (newval - input_part)) + (input - input_part);
   summed = newval;
+}
+
+static inline double KahanFinalize(double summed, double err) {
+  return std::isfinite(summed) ? summed - err : summed;
 }
 
 template<typename T>
@@ -119,7 +120,7 @@ struct KahanSumState {
   void Combine(const KahanSumState& other) {
     this->is_set = other.is_set || this->is_set;
     KahanAddInternal(other.value, this->value, this->err);
-    KahanAddInternal(other.err, this->value, this->err);
+    this->err += other.err;
   }
 };
 

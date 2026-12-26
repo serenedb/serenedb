@@ -23,13 +23,13 @@
 #include <iresearch/common/text_parse.hpp>
 #include <iresearch/common/vector_operations/unary_executor.hpp>
 #include <iresearch/main/client_context.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/pg/deserialize.hpp>
 #include <iresearch/pg/serialize.hpp>
 #include <iresearch/pg/types/bytea.hpp>
 #include <iresearch/pg/types/cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/settings.hpp>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -140,8 +140,8 @@ bool ByteaToText(duckdb::Vector& source, duckdb::Vector& result,
 duckdb::BoundCastInfo BindByteaToText(duckdb::BindCastInput& input,
                                       const duckdb::LogicalType&,
                                       const duckdb::LogicalType&) {
-  const auto output = magic_enum::enum_value<ByteaOutput>(irs::GetEnumSetting(
-    *input.context, "bytea_output", magic_enum::enum_names<ByteaOutput>()));
+  const auto output =
+    duckdb::Settings::Get<"bytea_output", ByteaOutput>(*input.context);
   return duckdb::BoundCastInfo(ByteaToText, std::make_unique<ByteaOutCastData>(
                                               output == ByteaOutput::Escape));
 }

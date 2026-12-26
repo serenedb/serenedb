@@ -82,7 +82,7 @@ MatchProgram BuildMatchProgram(const MatcherAllocator &matchers, const GrammarLi
                                const Matcher &root);
 
 ParseResult *MatchStatement(const MatchProgram &program, TokenIterator &token_iterator, ParseResultAllocator &allocator,
-                            IdentifierCaseMode identifier_case_mode, idx_t &max_token_index);
+                            idx_t &max_token_index);
 void RecognizeStatements(const MatchProgram &program, TokenIterator &token_iterator, Allocator &memory,
                          std::vector<MatcherSuggestion> &suggestions, bool annotate_tokens = false);
 

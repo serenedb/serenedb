@@ -28,14 +28,14 @@
 #include <atomic>
 #include <cstdint>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
+#include <iresearch/analysis/tokenizer_config.hpp>
+#include <iresearch/analysis/tokenizer_pool.hpp>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/duckdb.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <memory>
 #include <span>
 #include <string>
@@ -43,33 +43,31 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/entry/tokenizer.h"
 #include "connector/column_id.h"
+#include "connector/functions/tokenizer_functions.h"
 #include "connector/search_sink_writer.hpp"
 #include "engine_context.h"
 #include "index_dir.hpp"
+#include "search/index_form.h"
+#include "search/search_analyzer_impl.h"
 #include "search/store_version.h"
 
 namespace sdb::test {
 
 inline constexpr connector::ColumnId kValueColumn{1};
 
-inline duckdb::DatabaseInstance& EngineDb() { return irs::Runtime::Get().Db(); }
-
-inline catalog::ColumnTokenizer KeywordTokenizer(irs::field_id) {
-  static auto gTokenizer = std::make_shared<catalog::Tokenizer>(
-    search::Features{}, irs::analysis::TokenizerOptions{
-                          .config = irs::KeywordTokenizer::Options{}});
-  return {.analyzer = irs::analysis::TokenizerPool::Acquire(
-            gTokenizer->Bind(EngineContext(), duckdb::LogicalType::VARCHAR),
-            EngineContext()),
-          .features = irs::IndexFeatures::None};
+inline search::ColumnTokenizer KeywordTokenizer(irs::field_id) {
+  static const auto kPool = search::PoolOf(connector::BindOptions(
+    EngineContext(), {.config = irs::KeywordTokenizer::Options{}},
+    duckdb::LogicalType::VARCHAR));
+  return {.analyzer =
+            irs::analysis::TokenizerPool::Acquire(kPool, EngineContext())};
 }
 
 inline void WriteValues(
   irs::SegmentSession& trx, std::span<const int64_t> values,
   const duckdb::Vector* pk = nullptr,
-  catalog::PkColumnKind pk_kind = catalog::PkColumnKind::None) {
+  search::PkColumnKind pk_kind = search::PkColumnKind::None) {
   connector::DuckDBSearchSinkInsertWriter sink{
     trx, KeywordTokenizer, std::array<connector::ColumnId, 1>{kValueColumn},
     connector::NoEntryInfoProvider(), pk_kind};
@@ -134,7 +132,7 @@ inline std::vector<std::pair<uint64_t, irs::doc_id_t>> RemovedDocs(
 }
 
 struct OneRowIndex {
-  ::tests::IndexDir dir{EngineDb(), MemoryRoot("one_row_segments")};
+  ::tests::IndexDir dir{MemoryRoot("one_row_segments")};
   ::tests::Reader reader = [this] {
     for (int64_t value = 0; value != 8; ++value) {
       auto session = dir.Session();

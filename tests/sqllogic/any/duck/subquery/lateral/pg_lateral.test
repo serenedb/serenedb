@@ -367,8 +367,6 @@ q1	q2	r
 4567890123456789	123	4567890123456789
 4567890123456789	4567890123456789	4567890123456789
 
-mode skip https://github.com/serenedb/serenedb/issues/2597
-
 skipif duckdb
 query rowsort
 select *, (select r from (select q1 as q2) x, (select q2 as r) y) as r from int8_tbl;
@@ -379,8 +377,6 @@ q1	q2	r
 4567890123456789	-4567890123456789	-4567890123456789
 4567890123456789	123	123
 4567890123456789	4567890123456789	4567890123456789
-
-mode unskip
 
 query rowsort
 select *, (select r from (select q1 as q2) x, lateral (select q2 as r) y) as r from int8_tbl;

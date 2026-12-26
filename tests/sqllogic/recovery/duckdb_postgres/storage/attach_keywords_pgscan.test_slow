@@ -15,31 +15,31 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
 
 statement ok
-CREATE OR REPLACE TABLE s."TaBlE"("TABLE" INTEGER);
+CREATE OR REPLACE TABLE s.public."TaBlE"("TABLE" INTEGER);
 
 statement ok
-INSERT INTO s."TaBlE" VALUES (42);
+INSERT INTO s.public."TaBlE" VALUES (42);
 
 query
-SELECT "TABLE" FROM s."TaBlE"
+SELECT "TABLE" FROM s.public."TaBlE"
 ----
 TABLE
 42
 
 query
-SELECT "table" FROM s."TaBlE"
+SELECT "table" FROM s.public."TaBlE"
 ----
-table
-(42)
+TABLE
+42
 
 statement ok
-CREATE OR REPLACE TABLE s."this 'name' contains ""escaped quotes"""("this 'name' contains ""escaped quotes""" INTEGER);
+CREATE OR REPLACE TABLE s.public."this 'name' contains ""escaped quotes"""("this 'name' contains ""escaped quotes""" INTEGER);
 
 statement ok
-INSERT INTO s."this 'name' contains ""escaped quotes""" VALUES (84);
+INSERT INTO s.public."this 'name' contains ""escaped quotes""" VALUES (84);
 
 query
-SELECT "this 'name' contains ""escaped quotes""" FROM s."this 'name' contains ""escaped quotes"""
+SELECT "this 'name' contains ""escaped quotes""" FROM s.public."this 'name' contains ""escaped quotes"""
 ----
 this 'name' contains "escaped quotes"
 84
@@ -47,7 +47,7 @@ this 'name' contains "escaped quotes"
 # FIXME: ALTER TABLE
 
 statement ok
-ALTER TABLE s."this 'name' contains ""escaped quotes""" DROP COLUMN IF EXISTS "hello""world"
+ALTER TABLE s.public."this 'name' contains ""escaped quotes""" DROP COLUMN IF EXISTS "hello""world"
 
 statement ok
-ALTER TABLE s."this 'name' contains ""escaped quotes""" DROP COLUMN "this 'name' contains ""escaped quotes"""
+ALTER TABLE s.public."this 'name' contains ""escaped quotes""" DROP COLUMN "this 'name' contains ""escaped quotes"""

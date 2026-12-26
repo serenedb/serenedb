@@ -35,8 +35,7 @@ CopyBatchSlicer::CopyBatchSlicer(const std::vector<LogicalType> &types, const op
 	TupleDataCollection::InitializeChunkState(*row_bytes_state, types, layout.GetVariableColumns());
 }
 
-CopyBatchSlicer::~CopyBatchSlicer() {
-}
+CopyBatchSlicer::~CopyBatchSlicer() = default;
 
 const Vector &CopyBatchSlicer::ComputeRowSizes(DataChunk &chunk) {
 	D_ASSERT(row_bytes_state);

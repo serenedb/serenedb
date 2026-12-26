@@ -1,0 +1,282 @@
+# A type made over a built-in type is that type for casts, functions, operators, columns, other types and the client. Only
+# pg_typeof and the catalog know its own name.
+
+control substitution on
+
+
+statement ok
+CREATE TYPE my_ip AS inet;
+
+
+statement ok
+CREATE TYPE my_doc AS json;
+
+
+statement ok
+CREATE TYPE my_price AS money;
+
+
+statement ok
+CREATE TYPE my_class AS regclass;
+
+
+statement ok
+CREATE TYPE my_span AS int4range;
+
+
+statement ok
+CREATE TYPE my_spans AS int4multirange;
+
+
+statement ok
+CREATE TYPE my_place AS point;
+
+
+statement ok
+CREATE TYPE my_card AS macaddr;
+
+
+query
+SELECT '127.0.0.1'::my_ip AS ip, '[1]'::my_doc AS doc, '1.5'::my_price AS price, 'pg_class'::my_class AS class, '[1,5)'::my_span AS span, '{[1,5)}'::my_spans AS spans, '(1,2)'::my_place AS place, '08:00:2b:01:02:03'::my_card AS card;
+----
+ip	doc	price	class	span	spans	place	card
+127.0.0.1	[1]	$1.50	pg_class	[1,5)	{[1,5)}	(1,2)	08:00:2b:01:02:03
+
+
+query
+SELECT '127.0.0.1'::inet::my_ip AS ip, '[1]'::json::my_doc AS doc, '1.5'::money::my_price AS price, 'pg_class'::regclass::my_class AS class, '[1,5)'::int4range::my_span AS span, '{[1,5)}'::int4multirange::my_spans AS spans, '(1,2)'::point::my_place AS place, '08:00:2b:01:02:03'::macaddr::my_card AS card;
+----
+ip	doc	price	class	span	spans	place	card
+127.0.0.1	[1]	$1.50	pg_class	[1,5)	{[1,5)}	(1,2)	08:00:2b:01:02:03
+
+
+query
+SELECT '127.0.0.1'::my_ip::inet AS ip, '[1]'::my_doc::json AS doc, '1.5'::my_price::money AS price, 'pg_class'::my_class::regclass AS class, '[1,5)'::my_span::int4range AS span, '{[1,5)}'::my_spans::int4multirange AS spans, '(1,2)'::my_place::point AS place, '08:00:2b:01:02:03'::my_card::macaddr AS card;
+----
+ip	doc	price	class	span	spans	place	card
+127.0.0.1	[1]	$1.50	pg_class	[1,5)	{[1,5)}	(1,2)	08:00:2b:01:02:03
+
+
+query
+SELECT host('127.0.0.1'::my_ip) AS host, '{"a": 1}'::my_doc ->> 'a' AS field, json_array_length('[1, 2]'::my_doc) AS size, '1.5'::my_price + '1'::money AS total, lower('[1,5)'::my_span) AS lower, '[1,5)'::my_span @> 3 AS within, '(1,2)'::my_place <-> '(4,6)'::point AS distance, 'pg_class'::my_class::oid AS number;
+----
+host	field	size	total	lower	within	distance	number
+127.0.0.1	1	2	$2.50	1	t	5	1259
+
+
+statement error
+SELECT 'x'::my_doc;
+----
+db error: ERROR: Malformed JSON at byte 0 of input: unexpected character, expected a JSON value.  Input: "x"
+
+
+statement error
+SELECT 'x'::my_ip;
+----
+db error: ERROR: invalid input syntax for type inet: "x"
+
+
+query
+SELECT pg_typeof('127.0.0.1'::my_ip) AS type, pg_typeof(ARRAY['127.0.0.1'::my_ip]) AS types;
+----
+type	types
+my_ip	my_ip[]
+
+
+query
+SELECT x, pg_typeof(x) AS type FROM (SELECT '127.0.0.1'::my_ip AS x UNION ALL SELECT '10.0.0.1'::inet) q ORDER BY x;
+----
+x	type
+10.0.0.1	inet
+127.0.0.1	inet
+
+
+statement ok
+CREATE TYPE my_quantity AS INTEGER;
+
+
+query
+SELECT x, pg_typeof(x) AS type FROM (SELECT 1::my_quantity AS x UNION ALL SELECT 2.5) q ORDER BY x;
+----
+x	type
+1.0	numeric
+2.5	numeric
+
+
+statement ok
+CREATE FUNCTION is_local(x my_ip) RETURNS BOOLEAN LANGUAGE sql AS 'SELECT host(x) = ''127.0.0.1''';
+
+
+query
+SELECT is_local('127.0.0.1') AS text, is_local('127.0.0.1'::inet) AS base, is_local('10.0.0.1'::my_ip) AS own;
+----
+text	base	own
+t	t	f
+
+
+statement ok
+CREATE TYPE my_endpoint AS (ip my_ip, port INTEGER);
+
+
+query
+SELECT ROW('10.0.0.1', 80)::my_endpoint AS e, (ROW('10.0.0.1', 80)::my_endpoint).ip AS ip;
+----
+e	ip
+(10.0.0.1,80)	10.0.0.1
+
+
+query
+SELECT to_json('127.0.0.1'::my_ip)::TEXT AS ip, to_json('[1]'::my_doc)::TEXT AS doc, to_json(ARRAY['127.0.0.1'::my_ip])::TEXT AS ips, to_json(ROW('10.0.0.1', 80)::my_endpoint)::TEXT AS e;
+----
+ip	doc	ips	e
+"127.0.0.1"	[1]	["127.0.0.1"]	{"ip":"10.0.0.1","port":80}
+
+
+# A domain over such a type takes a value only after its check, also from JSON.
+
+statement ok
+CREATE DOMAIN json_list AS json CHECK (json_type(VALUE) = 'ARRAY');
+
+
+statement ok
+CREATE TYPE holder AS (a json_list, n INTEGER);
+
+
+query
+SELECT from_json('{"a": [1]}', '{"a": "json_list"}') AS good, from_json('{"a": {"x": 1}}', '{"a": "json_list"}') AS bad, json_populate_record(NULL::holder, '{"a": [1], "n": 2}') AS record;
+----
+good	bad	record
+([1])	()	([1],2)
+
+
+statement error
+SELECT json_populate_record(NULL::holder, '{"a": {"x": 1}, "n": 2}');
+----
+db error: ERROR: value for domain json_list violates check constraint "json_list_check"
+
+
+statement ok
+CREATE TYPE mood AS ENUM ('sad', 'happy');
+
+
+statement ok
+CREATE TYPE feeling AS mood;
+
+
+query
+SELECT 'sad'::feeling AS text, 'happy'::mood::feeling AS base, 'sad'::feeling::mood AS back, 'sad'::feeling < 'happy'::mood AS less;
+----
+text	base	back	less
+sad	happy	sad	t
+
+
+query
+SELECT typname, typtype, typbasetype::REGTYPE AS base FROM pg_type WHERE typname IN ('my_ip', 'my_doc', 'my_price', 'my_class', 'my_span', 'my_spans', 'my_place', 'my_card', 'my_quantity', 'feeling') ORDER BY typname;
+----
+typname	typtype	base
+feeling	d	mood
+my_card	d	macaddr
+my_class	d	regclass
+my_doc	d	json
+my_ip	d	inet
+my_place	d	point
+my_price	d	money
+my_quantity	d	integer
+my_span	d	int4range
+my_spans	d	int4multirange
+
+
+query
+SELECT enumtypid::REGTYPE AS type, enumlabel FROM pg_enum ORDER BY enumtypid, enumsortorder;
+----
+type	enumlabel
+mood	sad
+mood	happy
+
+
+statement ok
+CREATE TABLE hosts (ip my_ip, more my_ip[], doc my_doc, price my_price, span my_span, class my_class, feels feeling);
+
+
+statement count 3
+INSERT INTO hosts VALUES ('10.0.0.10', ARRAY['10.1.0.1', '10.1.0.2'], '{"n": 1}', '3', '[1,5)', 'pg_class', 'sad'), ('9.0.0.1', NULL, '{"n": 2}', '1.25', '[2,3)', 'pg_type', 'happy'), ('10.0.0.9', ARRAY[]::inet[], '{"n": 3}', '2', 'empty', NULL, NULL);
+
+
+query
+SELECT * FROM hosts ORDER BY ip;
+----
+ip	more	doc	price	span	class	feels
+9.0.0.1	NULL	{"n": 2}	$1.25	[2,3)	pg_type	happy
+10.0.0.9	{}	{"n": 3}	$2.00	empty	NULL	NULL
+10.0.0.10	{10.1.0.1,10.1.0.2}	{"n": 1}	$3.00	[1,5)	pg_class	sad
+
+
+query
+SELECT host(ip) AS host, doc ->> 'n' AS n FROM hosts WHERE ip << '10.0.0.0/8'::inet ORDER BY ip;
+----
+host	n
+10.0.0.9	3
+10.0.0.10	1
+
+
+query
+SELECT count(*) AS n FROM hosts h JOIN (VALUES ('10.0.0.9'::inet), ('9.0.0.1')) v(ip) ON h.ip = v.ip;
+----
+n
+2
+
+
+query
+SELECT max(price) AS most, sum(price) AS total, min(ip) AS first, max(ip) AS last FROM hosts;
+----
+most	total	first	last
+$3.00	$6.25	9.0.0.1	10.0.0.10
+
+
+query
+SELECT ip, count(*) AS n FROM (SELECT ip FROM hosts UNION ALL SELECT '10.0.0.9'::inet) q GROUP BY ip ORDER BY ip;
+----
+ip	n
+9.0.0.1	1
+10.0.0.9	2
+10.0.0.10	1
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/type_over_builtin_type' (FORMAT parquet);
+
+
+statement ok
+CREATE DATABASE tob_copy;
+
+
+statement ok
+USE tob_copy;
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/type_over_builtin_type';
+
+
+query
+SELECT ip, more, doc, price, span, class, feels, pg_typeof(ip) AS type FROM hosts ORDER BY ip;
+----
+ip	more	doc	price	span	class	feels	type
+9.0.0.1	NULL	{"n": 2}	$1.25	[2,3)	pg_type	happy	my_ip
+10.0.0.9	{}	{"n": 3}	$2.00	empty	NULL	NULL	my_ip
+10.0.0.10	{10.1.0.1,10.1.0.2}	{"n": 1}	$3.00	[1,5)	pg_class	sad	my_ip
+
+
+query
+SELECT host('127.0.0.1'::my_ip) AS host, typtype FROM pg_type WHERE typname = 'my_ip';
+----
+host	typtype
+127.0.0.1	d
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP DATABASE tob_copy;

@@ -1,0 +1,20 @@
+query
+SELECT * FROM pg_options_to_table(ARRAY['host=a', 'expression=a=b', 'empty=', 'none']);
+----
+option_name	option_value
+host	a
+expression	a=b
+empty	(empty)
+none	NULL
+
+
+query
+SELECT * FROM pg_options_to_table(NULL);
+----
+option_name	option_value
+
+
+query
+SELECT * FROM pg_options_to_table('{}');
+----
+option_name	option_value

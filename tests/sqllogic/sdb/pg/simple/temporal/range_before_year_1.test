@@ -1,0 +1,21 @@
+# The text of a range with a bound before year 1 is quoted, and it can be read back
+query
+SELECT daterange('0044-03-15 BC', '2000-01-01') AS dates, tsrange('0044-03-15 12:00 BC', 'infinity') AS timestamps, tstzrange('-infinity', '0044-03-15 12:00+00 BC') AS moments;
+----
+dates	timestamps	moments
+["0044-03-15 (BC)",2000-01-01)	["0044-03-15 (BC) 12:00:00",infinity)	[-infinity,"0044-03-15 (BC) 12:00:00+00")
+
+
+query
+SELECT r::text::daterange = r AS dates, t::text::tsrange = t AS timestamps, lower(t::text::tsrange) = '0044-03-15 12:00 BC'::timestamp AS lower
+FROM (VALUES (daterange('0044-03-15 BC', '2000-01-01'), tsrange('0044-03-15 12:00 BC', 'infinity'))) AS v(r, t);
+----
+dates	timestamps	lower
+t	t	t
+
+
+query
+SELECT datemultirange(daterange('0044-03-15 BC', '0001-01-01'), daterange('2000-01-01', '2000-01-02'))::text AS periods;
+----
+periods
+{["0044-03-15 (BC)",0001-01-01),[2000-01-01,2000-01-02)}

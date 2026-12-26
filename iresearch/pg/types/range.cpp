@@ -45,12 +45,11 @@ duckdb::BoundCastInfo BindTextToRange(duckdb::BindCastInput& input,
 }
 
 void AppendBound(std::string& out, std::string_view value) {
-  SDB_ASSERT(!value.empty() && !absl::c_any_of(value, [](char c) {
-    return c == '"' || c == '\\' || c == '(' || c == ')' || c == '[' ||
-           c == ']' || c == ',';
-  }));
+  SDB_ASSERT(!value.empty() && !absl::StrContains(value, '"') &&
+             !absl::StrContains(value, '\\'));
   const bool quote = absl::c_any_of(value, [](char c) {
-    return absl::ascii_isspace(static_cast<unsigned char>(c));
+    return absl::ascii_isspace(static_cast<unsigned char>(c)) || c == '(' ||
+           c == ')' || c == '[' || c == ']' || c == ',';
   });
   if (quote) {
     out.push_back('"');

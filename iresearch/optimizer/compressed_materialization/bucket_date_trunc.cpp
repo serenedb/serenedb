@@ -601,7 +601,7 @@ void CompressedMaterialization::BucketDateTruncGroups(
     }
     auto bucket = group.rewrite->Bucket(
       RewriteInput(analysed(group.group_idx), *group.rewrite).Copy());
-    auto bucket_stats = NumericStats::CreateEmpty(LogicalType::BIGINT);
+    auto bucket_stats = NumericStats::CreateUnknown(LogicalType::BIGINT);
     if (group.stats) {
       bucket_stats.CopyBase(*group.stats);
     }

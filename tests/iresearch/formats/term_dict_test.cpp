@@ -116,9 +116,7 @@ class OracleTerms final : public tests::MockTerms {
 };
 
 uint64_t CacheMisses() {
-  return duckdb::ExternalFileCache::Get(irs::Runtime::Get().Db())
-    .GetStatistics()
-    .misses;
+  return irs::Runtime::Get().FileCache().GetStatistics().misses;
 }
 
 constexpr std::string_view kSegment = "term_dict_segment";
@@ -1908,7 +1906,7 @@ TEST_P(TermDictTest, a_cold_open_reads_none_of_a_large_dictionary) {
   if (_reader->Store().Mapped() || _reader->Store().Input().IsUnbacked()) {
     GTEST_SKIP() << "only a file on an object store is read on demand";
   }
-  auto& cache = duckdb::ExternalFileCache::Get(dir().Db());
+  auto& cache = irs::Runtime::Get().FileCache();
   cache.SetEnabled(false);
   cache.SetEnabled(true);
   Open(dir());
@@ -1921,7 +1919,7 @@ TEST_P(TermDictTest, a_cold_open_reads_none_of_a_large_dictionary) {
 }
 
 TEST_P(TermDictTest, open_readers_count_against_the_memory_limit) {
-  const auto& buffers = duckdb::BufferManager::GetBufferManager(dir().Db());
+  const auto& buffers = irs::Runtime::Get().Buffers();
   const auto used = [&](duckdb::MemoryTag tag) {
     return buffers.GetMemoryUsageInfo()[static_cast<size_t>(tag)].size;
   };

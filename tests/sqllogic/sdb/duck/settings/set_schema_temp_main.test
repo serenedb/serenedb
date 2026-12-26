@@ -1,21 +1,28 @@
 show-column-names false
 
-# serened creates the schema in the session's temporary catalog, where DuckDB refuses it: https://github.com/serenedb/serenedb/issues/3647
-statement ok
+# serened's temporary schema is pg_temp, and it has no database named temp or system
+statement error
 CREATE SCHEMA temp.s1;
+----
+db error: ERROR: database "temp" does not exist
+HINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
 
-# serened has no catalog named system
+
 statement error
 CREATE SCHEMA system.s1;
 ----
-db error: ERROR: "system" is not a catalog or schema
+db error: ERROR: database "system" does not exist
+HINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
 
 
-statement error SET schema cannot be set to internal schema "temp"
+# serened sets the search path, which takes a name that no schema has, as PostgreSQL does
+statement ok
 set schema = 'temp';
 
-# as above
-statement error
+statement ok
 set schema = 'system';
+
+query
+SELECT current_schema() IS NULL;
 ----
-db error: ERROR: SET schema: No catalog + schema named "system" found.
+t

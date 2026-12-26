@@ -3,11 +3,11 @@
 #include "iresearch/common/types.hpp"
 #include "iresearch/iceberg/common/iceberg_constants.hpp"
 #include "iresearch/common/value_operations/value_operations.hpp"
-#include "iresearch/parser/column_definition.hpp"
 #include "iresearch/common/multi_file/multi_file_data.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/function/scalar/generic_functions.hpp"
-#include "iresearch/iceberg/common/iceberg_default.hpp"
+#include "iresearch/iceberg/core/metadata/schema/iceberg_type.hpp"
+#include "iresearch/main/config.hpp"
+#include "iresearch/main/settings.hpp"
+#include "iresearch/runtime/runtime.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
@@ -325,9 +325,14 @@ MultiFileColumnDefinition IcebergColumnDefinition::GetMultiFileColumnDefinition(
 	return column;
 }
 
+static bool ReadsNullStructAsEmpty() {
+	return !Settings::Find(irs::Runtime::Get().Config(), IcebergUnsafeStructNullDefaultInterpSetting::SettingIndex)
+	            .value.IsNull();
+}
+
 Value IcebergColumnDefinition::GetInitialDefault() const {
 	Value result = initial_default ? *initial_default : Value(type);
-	if (type.id() != LogicalTypeId::STRUCT || !result.IsNull() || !IcebergDefault::InterpretStructNullAsEmpty()) {
+	if (type.id() != LogicalTypeId::STRUCT || !result.IsNull() || !ReadsNullStructAsEmpty()) {
 		return result;
 	}
 	std::vector<Value> child_defaults;
@@ -348,7 +353,7 @@ Value IcebergColumnDefinition::GetWriteDefault() const {
 		default_to_use = initial_default.get();
 	}
 	Value result = default_to_use ? *default_to_use : Value(type);
-	if (type.id() != LogicalTypeId::STRUCT || !result.IsNull() || !IcebergDefault::InterpretStructNullAsEmpty()) {
+	if (type.id() != LogicalTypeId::STRUCT || !result.IsNull() || !ReadsNullStructAsEmpty()) {
 		return result;
 	}
 	std::vector<Value> child_defaults;
@@ -359,62 +364,61 @@ Value IcebergColumnDefinition::GetWriteDefault() const {
 	return Value::STRUCT(type, std::move(child_defaults));
 }
 
-Value IcebergColumnDefinition::GetWriteDefaultDescriptor() const {
-	D_ASSERT(type.id() == LogicalTypeId::STRUCT);
-
-	// Keep the default for every direct child. For nested STRUCT children, keep another descriptor instead of
-	// eagerly materializing their children. The projection resolver can then distinguish:
-	//   * an omitted nested STRUCT, which uses that child's `struct_default`; and
-	//   * a supplied, non-NULL nested STRUCT, which recursively uses that child's `field_defaults`.
-	child_list_t<Value> field_defaults;
-	for (auto &child : children) {
-		if (child->type.id() == LogicalTypeId::STRUCT) {
-			field_defaults.emplace_back(child->name, child->GetWriteDefaultDescriptor());
-		} else {
-			field_defaults.emplace_back(child->name, child->GetWriteDefault());
+static std::unique_ptr<rest_api_objects::Type> TypeToRESTObject(const IcebergColumnDefinition &column) {
+	auto type = std::make_unique<rest_api_objects::Type>();
+	const auto &children = column.GetChildren();
+	switch (column.type.id()) {
+	case LogicalTypeId::STRUCT: {
+		auto &fields = type->struct_type.emplace();
+		fields.type = "struct";
+		fields.fields.reserve(children.size());
+		for (const auto &child : children) {
+			fields.fields.push_back(std::make_unique<rest_api_objects::StructField>(child->ToRESTObject()));
 		}
+		break;
 	}
-	child_list_t<Value> descriptor;
-	descriptor.emplace_back("struct_default", GetWriteDefault());
-	descriptor.emplace_back("field_defaults", Value::STRUCT(std::move(field_defaults)));
-	return Value::STRUCT(std::move(descriptor));
+	case LogicalTypeId::LIST: {
+		const auto &element = *children[0];
+		auto &list = type->list_type.emplace();
+		list.type = "list";
+		list.element_id = element.id;
+		list.element = TypeToRESTObject(element);
+		list.element_required = element.required;
+		break;
+	}
+	case LogicalTypeId::MAP: {
+		const auto &key = *children[0];
+		const auto &value = *children[1];
+		auto &map = type->map_type.emplace();
+		map.type = "map";
+		map.key_id = key.id;
+		map.key = TypeToRESTObject(key);
+		map.value_id = value.id;
+		map.value = TypeToRESTObject(value);
+		map.value_required = value.required;
+		break;
+	}
+	default:
+		type->primitive_type.emplace().value = IcebergTypeHelper::LogicalTypeToIcebergType(column.type);
+		break;
+	}
+	return type;
 }
 
-ColumnDefinition IcebergColumnDefinition::GetColumnDefinition() const {
-	auto res = ColumnDefinition(Identifier(name), type);
-
-	auto write_default = GetWriteDefault();
-	if (type.id() == LogicalTypeId::STRUCT) {
-		// DuckDB's default projection hook receives the bound default expression, but not the Iceberg column
-		// metadata from which it originated. Carry the recursive field defaults through that existing interface in
-		// a real `constant_or_null` expression:
-		//
-		//   constant_or_null(<whole-STRUCT default>, <non-NULL recursive descriptor>)
-		//
-		// The second argument is deliberately non-NULL, so ordinary evaluation of the expression returns the first
-		// argument unchanged. Consequently an omitted/DEFAULT whole STRUCT still observes `write_default`: normally
-		// typed NULL, or a materialized STRUCT under the test-only compatibility setting.
-		//
-		// The expression is parsed here, where no ClientContext is available. DuckDB binds the registered scalar
-		// function later. The Iceberg projection resolver recognizes that bound function through
-		// ConstantOrNull::IsConstantOrNull and extracts the second argument only when it needs to remap a supplied
-		// non-NULL STRUCT. This envelope is internal and is not serialized into Iceberg metadata.
-		std::vector<std::unique_ptr<ParsedExpression>> arguments;
-		arguments.push_back(ConstantExpression::FromValue(write_default));
-		arguments.push_back(ConstantExpression::FromValue(GetWriteDefaultDescriptor()));
-		res.SetDefaultValue(std::make_unique<FunctionExpression>(Identifier(ConstantOrNullFun::Name), std::move(arguments)));
-	} else if (!write_default.IsNull()) {
-		if (type.IsNested()) {
-			throw NotImplementedException("DEFAULT values for nested types are not supported yet");
-		}
-		res.SetDefaultValue(ConstantExpression::FromValue(write_default));
+rest_api_objects::StructField IcebergColumnDefinition::ToRESTObject() const {
+	rest_api_objects::StructField field;
+	field.id = id;
+	field.name = name;
+	field.required = required;
+	field._doc = doc;
+	field.type = TypeToRESTObject(*this);
+	if (initial_default && !initial_default->IsNull()) {
+		field.initial_default = IcebergTypeHelper::PrimitiveTypeFromValue(*initial_default);
 	}
-
-	if (doc) {
-		//! Surface the Iceberg field `doc` as the DuckDB column comment
-		res.SetComment(Value(*doc));
+	if (write_default && !write_default->IsNull()) {
+		field.write_default = IcebergTypeHelper::PrimitiveTypeFromValue(*write_default);
 	}
-	return res;
+	return field;
 }
 
 void IcebergColumnDefinition::SetWriteDefault(const Value &default_value, idx_t iceberg_version) {
@@ -451,10 +455,9 @@ static bool DefaultsAreEqual(const std::unique_ptr<Value> &a, const std::unique_
 	return ValueOperations::NotDistinctFrom(*a, *b);
 }
 
-void IcebergColumnDefinition::RemoveChild(const std::string &name) {
-	auto it = absl::c_find_if(children, [&name](const std::unique_ptr<IcebergColumnDefinition> &child) {
-		return absl::EqualsIgnoreCase(child->name, name);
-	});
+void IcebergColumnDefinition::RemoveChild(std::string_view name) {
+	auto it = absl::c_find_if(
+	    children, [&](const std::unique_ptr<IcebergColumnDefinition> &child) { return child->name == name; });
 	if (it == children.end()) {
 		throw InternalException("Can't delete child by name '%s', no child by that name exists", name);
 	}
@@ -508,10 +511,9 @@ void IcebergColumnDefinition::RewriteType() {
 	}
 }
 
-optional_ptr<const IcebergColumnDefinition> IcebergColumnDefinition::GetChild(const std::string &name) const {
-	auto it = absl::c_find_if(children, [&name](const std::unique_ptr<IcebergColumnDefinition> &child) {
-		return absl::EqualsIgnoreCase(child->name, name);
-	});
+optional_ptr<const IcebergColumnDefinition> IcebergColumnDefinition::GetChild(std::string_view name) const {
+	auto it = absl::c_find_if(
+	    children, [&](const std::unique_ptr<IcebergColumnDefinition> &child) { return child->name == name; });
 	if (it == children.end()) {
 		return nullptr;
 	}

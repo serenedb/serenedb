@@ -35,7 +35,7 @@ connection c_drop
 statement error
 COMMIT;
 ----
-db error: ERROR: Failed to commit: Could not commit DROP of "dsdr_first" because a dependency was created after the transaction started
+db error: ERROR: could not serialize access due to concurrent update of "dsdr_first"
 
 
 connection c_alter
@@ -56,7 +56,7 @@ connection c_alter
 statement error
 COMMIT;
 ----
-db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "dsdr_second" has been deleted
+db error: ERROR: could not serialize access due to concurrent update of "dsdr_second"
 
 
 statement ok

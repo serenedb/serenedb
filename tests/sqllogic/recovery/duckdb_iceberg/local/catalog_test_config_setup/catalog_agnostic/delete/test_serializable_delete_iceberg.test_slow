@@ -27,11 +27,27 @@ INSERT INTO my_datalake.default_${__DATABASE__}.del_serializable VALUES (1, 'a')
 
 connection con1
 statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+connection con1
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+connection con1
+statement ok
 begin
 
 connection con1
 statement ok
 DELETE FROM my_datalake.default_${__DATABASE__}.del_serializable WHERE id = 1;
+
+connection con2
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+connection con2
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
 
 connection con2
 statement ok
@@ -46,7 +62,7 @@ connection con2
 statement ok
 commit
 
-# Re-applying con1 would leave (1, 'a2') behind — a row its predicate covers —
+# Re-applying con1 would leave (1, 'a2') behind -- a row its predicate covers --
 # so under serializable it must abort rather than retry.
 connection con1
 statement error conflicts with a concurrent commit

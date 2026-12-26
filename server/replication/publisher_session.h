@@ -28,6 +28,9 @@
 #include <string>
 #include <string_view>
 
+#include "catalog/object.h"
+#include "catalog/version.h"
+
 namespace sdb::replication {
 
 bool ConnectPublisher(irs::pg::Connection& connection,
@@ -44,5 +47,13 @@ struct PublisherResult {
 PublisherResult CallPublisher(
   const irs::pg::ConnInfo& conninfo, std::string_view application_name,
   bool require_password, absl::FunctionRef<bool(irs::pg::Connection&)> body);
+
+struct Publisher {
+  irs::pg::ConnInfo connection;
+  bool require_password = false;
+};
+
+Publisher PublisherOf(const catalog::CatalogVersion& stored,
+                      const catalog::Object& subscription);
 
 }  // namespace sdb::replication

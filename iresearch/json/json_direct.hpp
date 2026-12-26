@@ -60,7 +60,7 @@ struct JsonKeyHint {
 	std::string key;
 };
 
-enum class JsonKeyUse : uint8_t { TAKE, REPLACE, SKIP, UNKNOWN, DUPLICATE };
+enum class JsonKeyUse : uint8_t { TAKE, TAKE_FOLDED, REPLACE, SKIP, UNKNOWN, DUPLICATE };
 
 enum class JsonFieldsEnd : uint8_t { DONE, STOPPED, SYNTAX, RETRY };
 
@@ -83,7 +83,7 @@ public:
 		auto &strength = found[hint.column];
 		if (ABSL_PREDICT_TRUE(strength == 0)) {
 			strength = hint.strength;
-			return JsonKeyUse::TAKE;
+			return strength == FOLDED ? JsonKeyUse::TAKE_FOLDED : JsonKeyUse::TAKE;
 		}
 		if (strength >= hint.strength) {
 			return strength == hint.strength ? JsonKeyUse::DUPLICATE : JsonKeyUse::SKIP;
@@ -355,7 +355,13 @@ public:
 				}
 			}
 			const auto use = NoteKey(*hint, found, escaped, unknown_error, duplicate_error, pending, pending_key);
-			if (ABSL_PREDICT_FALSE(use != JsonKeyUse::TAKE)) {
+			if (use != JsonKeyUse::TAKE) {
+				if (use == JsonKeyUse::TAKE_FOLDED) {
+					if (!TakeFolded(hint->column, field, take, folded_failures)) {
+						return JsonFieldsEnd::STOPPED;
+					}
+					continue;
+				}
 				if constexpr (RETRY_ON_PENDING) {
 					if (pending != JsonObjectError::NONE) {
 						return JsonFieldsEnd::RETRY;
@@ -371,11 +377,7 @@ public:
 					return JsonFieldsEnd::RETRY;
 				}
 			}
-			const auto column = hint->column;
-			const bool failed_before = failed;
-			const bool taken = take(column, field);
-			if (ABSL_PREDICT_FALSE(!taken || failed != failed_before) &&
-			    !HoldBack(column, found[column] == JsonKeyMap::FOLDED, taken, folded_failures)) {
+			if (!take(hint->column, field)) {
 				return JsonFieldsEnd::STOPPED;
 			}
 		}
@@ -384,7 +386,21 @@ public:
 		}
 		return JsonFieldsEnd::DONE;
 	}
-	[[gnu::noinline]] bool HoldBack(idx_t column, bool is_folded, bool taken, JsonFieldFailures &folded_failures);
+	template <class TAKE>
+	[[gnu::noinline]] bool TakeFolded(idx_t column, simdjson::ondemand::field &field, TAKE &take,
+	                                  JsonFieldFailures &folded_failures) {
+		const bool failed_before = failed;
+		if (!take(column, field)) {
+			if (Failure() != JsonDecodeStatus::CONVERSION) {
+				return false;
+			}
+			folded_failures.emplace_front(column, std::move(options.error_message));
+		} else if (failed != failed_before) {
+			failed = false;
+			folded_failures.emplace_front(column, std::move(first_error));
+		}
+		return true;
+	}
 	[[gnu::noinline]] bool Settle(JsonFieldFailures &folded_failures, const uint8_t *found);
 	void Null(idx_t id, idx_t row);
 	bool Finish(idx_t id, idx_t count);

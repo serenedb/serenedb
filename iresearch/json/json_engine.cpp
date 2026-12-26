@@ -1465,7 +1465,7 @@ JsonRecordResult JsonScan::DirectProperties(simdjson::ondemand::value &value, id
 		    }
 		    return true;
 	    },
-	    [&](idx_t column, ondemand::field &field) {
+	    [&](idx_t column, ondemand::field &field) __attribute__((always_inline)) {
 		    if (skips[column] || !vectors[column]) {
 			    return true;
 		    }
@@ -1592,7 +1592,7 @@ JsonRecordResult JsonScan::DirectFields(simdjson::ondemand::document &document, 
 		    }
 		    return true;
 	    },
-	    [&](idx_t column, ondemand::field &field) {
+	    [&](idx_t column, ondemand::field &field) __attribute__((always_inline)) {
 		    if (rejected || skips[column] || !vectors[column]) {
 			    return true;
 		    }

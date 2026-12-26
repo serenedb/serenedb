@@ -69,6 +69,8 @@ COPY (SELECT '{"type":"FeatureCollection","features":[{"type":"Feature","propert
 query
 SELECT * EXCLUDE (geometry) FROM '${__TEST_DIR__}/spellings.geojson';
 ----
+N	n	S	s
+x	1	(1,2)	(3)
 
 
 # json_transform and casts take the same key.

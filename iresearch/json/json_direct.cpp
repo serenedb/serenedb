@@ -440,19 +440,6 @@ bool JsonDirectDecoder::Fail(std::string message) {
 	return false;
 }
 
-bool JsonDirectDecoder::HoldBack(idx_t column, bool is_folded, bool taken, JsonFieldFailures &folded_failures) {
-	if (!is_folded) {
-		return taken;
-	}
-	if (taken) {
-		failed = false;
-	} else if (Failure() != JsonDecodeStatus::CONVERSION) {
-		return false;
-	}
-	folded_failures.emplace_front(column, std::move(taken ? first_error : options.error_message));
-	return true;
-}
-
 bool JsonDirectDecoder::Settle(JsonFieldFailures &folded_failures, const uint8_t *found) {
 	folded_failures.reverse();
 	for (auto &[column, message] : folded_failures) {
@@ -708,7 +695,7 @@ bool JsonDirectDecoder::Struct(idx_t id, ondemand::value &value, idx_t row) {
 		    Null(node.children[column], row);
 		    return true;
 	    },
-	    [&](idx_t column, ondemand::field &field) {
+	    [&](idx_t column, ondemand::field &field) __attribute__((always_inline)) {
 		    auto child = std::move(field).value();
 		    return Decode(node.children[column], child, row);
 	    });

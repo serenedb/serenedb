@@ -35,10 +35,19 @@ SELECT relname::json FROM pg_class WHERE relname = 'pg_class';
 <slt:ignore>pg_class<slt:ignore>
 
 
+onlyif postgres
 statement error
 SELECT ARRAY['x'::name]::json[];
 ----
-<slt:ignore>JSON<slt:ignore>
+db error: ERROR: invalid input syntax for type json
+DETAIL: Token "x" is invalid.
+
+
+skipif postgres
+statement error
+SELECT ARRAY['x'::name]::json[];
+----
+db error: ERROR: Malformed JSON at byte 0 of input: unexpected character, expected a JSON value.  Input: "x"
 
 
 statement error

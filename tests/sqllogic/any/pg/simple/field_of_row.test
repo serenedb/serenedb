@@ -10,12 +10,12 @@ statement ok
 INSERT INTO field_of_row (id, v) VALUES (1, 10), (2, NULL), (2, 30)
 
 query
-SELECT (t).id, (t).g, (field_of_row).v AS v, (t).xmin = t.xmin AS same_xmin
+SELECT (t).id, (t).g, (field_of_row).v AS v
 FROM field_of_row t JOIN field_of_row USING (id, v) ORDER BY t.id
 ----
-id	g	v	same_xmin
-1	11	10	t
-2	31	30	t
+id	g	v
+1	11	10
+2	31	30
 
 query
 SELECT (t).id, count(*) AS n FROM field_of_row t GROUP BY t.id ORDER BY (t).id

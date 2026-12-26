@@ -1,41 +1,15 @@
-#include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/parser/expression/case_expression.hpp"
 #include "iresearch/planner/expression/bound_case_expression.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/binder.hpp"
 
 namespace duckdb {
 
-static bool IsNullWithoutRow(ClientContext &context, const Expression &value) {
-	auto without_row = value.Copy();
-	ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
-	    without_row, [](BoundColumnRefExpression &column, std::unique_ptr<Expression> &expr) {
-		    expr = std::make_unique<BoundConstantExpression>(Value(column.GetReturnType()));
-	    });
-	Value result;
-	return without_row->IsFoldable() && ExpressionExecutor::TryEvaluateFoldable(context, *without_row, result) &&
-	       result.IsNull();
-}
-
 BindResult ExpressionBinder::BindExpression(CaseExpression &expr, idx_t depth) {
 	// first try to bind the children of the case expression
 	ErrorData error;
-	auto nullable = BindContext::GetNullableValue(expr);
-	if (nullable && !BindContext::GetNullableRow(expr)) {
-		auto value_expr = nullable->then_expr->Copy();
-		auto value = BindChild(value_expr, depth, error);
-		if (error.HasError()) {
-			return BindResult(std::move(error));
-		}
-		if (IsNullWithoutRow(context, *value)) {
-			return BindResult(std::move(value));
-		}
-	}
 	std::vector<std::pair<std::unique_ptr<Expression>, std::unique_ptr<Expression>>> checks;
 	for (auto &check : expr.CaseChecksMutable()) {
 		std::unique_ptr<Expression> tested;

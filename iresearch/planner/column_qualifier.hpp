@@ -1,69 +1,149 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/planner/column_qualifier.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/catalog/entry_lookup_info.hpp"
+#include <absl/functional/function_ref.h>
+
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <vector>
+
+#include "catalog/oid.h"
+#include "iresearch/common/error_data.hpp"
+#include "iresearch/common/identifier.hpp"
+#include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/parser/expression/columnref_expression.hpp"
+#include "iresearch/parser/expression/function_expression.hpp"
+#include "iresearch/parser/parsed_expression.hpp"
+#include "iresearch/parser/qualified_name.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/expression_binder.hpp"
 
 namespace duckdb {
+
 class ColumnAliasBinder;
 class HavingBinder;
-class OperatorExpression;
 
-class ColumnQualifier {
-public:
-	explicit ColumnQualifier(Binder &binder, optional_ptr<std::vector<DummyBinding>> lambda_bindings = nullptr,
-	                         optional_ptr<ColumnAliasBinder> alias_binder = nullptr,
-	                         optional_ptr<HavingBinder> having_binder = nullptr);
-	virtual ~ColumnQualifier() = default;
+std::unique_ptr<ParsedExpression> StructField(
+  std::unique_ptr<ParsedExpression> base, const Identifier& field,
+  sdb::catalog::Oid column = 0);
+std::unique_ptr<ParsedExpression> StructField(
+  std::unique_ptr<ParsedExpression> base, const ColumnRefExpression& written,
+  size_t part);
+void SpellField(Binder& binder, const LogicalType& type,
+                ParsedExpression& field);
+bool HasFields(const LogicalType& type);
+void ReplaceColumns(
+  std::unique_ptr<ParsedExpression>& expression,
+  absl::FunctionRef<std::unique_ptr<ParsedExpression>(sdb::catalog::Oid)>
+    replace);
+std::unique_ptr<ParsedExpression> RowOf(const Binding& binding);
+std::vector<Identifier> RowNames(const ParsedExpression& row);
+std::span<const Identifier> TableOfRow(const ParsedExpression& row);
+void QualifyParameters(Binder& binder, const DummyBinding& parameters,
+                       std::unique_ptr<ParsedExpression>& body);
 
-	bool report_errors = true;
-
-	//! Returns the STRUCT_EXTRACT operator expression
-	std::unique_ptr<ParsedExpression> CreateStructExtract(std::unique_ptr<ParsedExpression> base, const Identifier &field_name);
-	//! Returns a STRUCT_PACK function expression
-	std::unique_ptr<ParsedExpression> CreateStructPack(ColumnRefExpression &col_ref);
-
-	//! Returns a qualified column reference from a column name
-	std::unique_ptr<ParsedExpression> QualifyColumnName(const ParsedExpression &expr, const Identifier &column_name,
-	                                               ErrorData &error);
-	//! Returns a qualified column reference from a column reference with column_names.size() > 2
-	std::unique_ptr<ParsedExpression> QualifyColumnNameWithManyDots(ColumnRefExpression &col_ref, ErrorData &error);
-	//! Returns a qualified column reference from a column reference
-	std::unique_ptr<ParsedExpression> QualifyColumnName(ColumnRefExpression &col_ref, ErrorData &error);
-	//! Recursively qualifies the column references in the (children) of the expression. Passes on the
-	//! within_function_expression state from outer expressions, or sets it
-	void QualifyColumnNames(std::unique_ptr<ParsedExpression> &expr, std::vector<identifier_set_t> &lambda_params,
-	                        const bool within_function_expression = false);
-
-	CatalogEntryLookup QualifyFunction(FunctionExpression &function);
-
-private:
-	Binder &binder;
-	optional_ptr<std::vector<DummyBinding>> lambda_bindings;
-	optional_ptr<ColumnAliasBinder> alias_binder;
-	optional_ptr<HavingBinder> having_binder;
-
-private:
-	std::unique_ptr<ParsedExpression> QualifyColumnNameWithManyDotsInternal(ColumnRefExpression &col_ref, ErrorData &error,
-	                                                                   idx_t &struct_extract_start);
-	//! Whether the names up to table_index, a (possibly nested) table qualification that starts with a catalog or a
-	//! schema, match a binding in the current bind context
-	bool TableBindingExists(const std::vector<Identifier> &names, idx_t table_index, bool has_catalog);
-	//! Whether any binding in the current bind context has the given table name (ignoring catalog/schema)
-	bool TableNameExists(const Identifier &table_name);
-
-	std::unique_ptr<ParsedExpression> QualifyColumnNameInternal(ColumnRefExpression &col_ref, ErrorData &error);
-	std::unique_ptr<ParsedExpression> QualifyFunctionParameter(const ColumnRefExpression &col_ref);
-	optional_ptr<Binding> GetNamedTable(const ColumnRefExpression &col_ref);
-	std::unique_ptr<ParsedExpression> QualifyFieldOfRow(OperatorExpression &extract,
-	                                               const std::vector<identifier_set_t> &lambda_params);
+struct FoundCall {
+  FoundFunctions functions;
+  bool takes_qualifier = false;
 };
 
-} // namespace duckdb
+FoundCall FindCall(Binder& binder, const FunctionExpression& call);
+std::unique_ptr<ColumnRefExpression> QualifierOf(const FunctionExpression& call,
+                                                 uint32_t node);
+std::unique_ptr<ColumnRefExpression> QualifierOf(
+  Binder& binder, const FunctionExpression& call);
+void TakeQualifier(FunctionExpression& call,
+                   std::unique_ptr<ParsedExpression> qualifier);
+void SpellCall(FunctionExpression& call, const FoundFunctions& found);
+
+class ColumnQualifier final {
+ public:
+  explicit ColumnQualifier(
+    Binder& binder,
+    optional_ptr<std::vector<DummyBinding>> lambda_bindings = nullptr,
+    optional_ptr<ColumnAliasBinder> alias_binder = nullptr,
+    optional_ptr<HavingBinder> having_binder = nullptr)
+    : _binder{binder},
+      _lambda_bindings{lambda_bindings},
+      _alias_binder{alias_binder},
+      _having_binder{having_binder} {}
+
+  std::unique_ptr<ParsedExpression> QualifyColumnName(
+    ColumnRefExpression& column, ErrorData& error);
+  std::unique_ptr<ParsedExpression> LambdaParameter(
+    const ColumnRefExpression& column);
+  void QualifyColumnNames(std::unique_ptr<ParsedExpression>& expression,
+                          std::vector<identifier_set_t>& lambda_params,
+                          bool within_function = false);
+  FoundFunctions QualifyFunction(
+    FunctionExpression& function,
+    const std::vector<identifier_set_t>& lambda_params = {});
+
+  optional_ptr<const DummyBinding> body_parameters;
+  bool report_errors = true;
+
+ private:
+  struct Resolved {
+    explicit operator bool() const { return !!expression; }
+
+    std::unique_ptr<ParsedExpression> expression;
+    Identifier name;
+    uint32_t used_parts = 1;
+  };
+
+  std::unique_ptr<ParsedExpression> FieldsOf(
+    std::unique_ptr<ParsedExpression> base, const ColumnRefExpression& column,
+    uint32_t used_parts);
+  Resolved Resolve(const ColumnRefExpression& column, ErrorData& error);
+  bool SpellLambdaParameter(
+    ColumnRefExpression& column,
+    const std::vector<identifier_set_t>& lambda_params) const;
+  Resolved ResolveLambdaParameter(const ColumnRefExpression& column,
+                                  bool needs_field);
+  Resolved ResolveUnqualified(const ColumnRefExpression& column);
+  Resolved ResolveQualified(const ColumnRefExpression& column,
+                            ErrorData& error);
+  Resolved ResolveMerged(const ColumnRefExpression& column,
+                         const Identifier& name);
+  Resolved ResolveInTables(const ColumnRefExpression& column,
+                           const SoughtColumn& sought);
+  Resolved ResolveInBody(const ColumnRefExpression& column);
+  Resolved ResolveParameter(const ColumnRefExpression& column,
+                            const DummyBinding& parameters);
+  Resolved ReferenceTo(const ColumnRefExpression& written, const Binding& table,
+                       const SoughtColumn& sought, uint32_t part);
+  void RecordTable(const ColumnRefExpression& column, size_t table_parts,
+                   const Binding& table) const;
+  bool IsColumnOfEnclosingTable(const ColumnRefExpression& column) const;
+  std::unique_ptr<ParsedExpression> WholeRow(const ColumnRefExpression& column);
+  std::unique_ptr<ParsedExpression> ColumnOfRow(ParsedExpression& access);
+  const LogicalType* TypeOf(const ParsedExpression& expression) const;
+  void SpellField(ParsedExpression& access);
+
+  Binder& _binder;
+  optional_ptr<std::vector<DummyBinding>> _lambda_bindings;
+  optional_ptr<ColumnAliasBinder> _alias_binder;
+  optional_ptr<HavingBinder> _having_binder;
+};
+
+}  // namespace duckdb

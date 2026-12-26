@@ -920,8 +920,7 @@ std::unique_ptr<duckdb::FunctionData> BindMarkdownToAnsi(
 
 }  // namespace
 
-void RegisterMarkdownRenderFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::BuiltinFunctions loader{db};
+void RegisterMarkdownRenderFunctions(duckdb::BuiltinFunctions& loader) {
   duckdb::ScalarFunction render{"sdb_md_to_ansi",
                                 {},
                                 duckdb::LogicalType::VARCHAR,

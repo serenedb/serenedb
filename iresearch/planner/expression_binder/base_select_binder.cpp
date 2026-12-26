@@ -2,18 +2,21 @@
 
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/operator_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/parser/expression/window_expression.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/definition_recorder.hpp"
+#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_case_expression.hpp"
 #include "iresearch/planner/query_node/bound_select_node.hpp"
 #include "iresearch/planner/expression_binder/select_bind_state.hpp"
 
 #include <absl/cleanup/cleanup.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -45,12 +48,6 @@ BindResult BaseSelectBinder::BindExpression(std::unique_ptr<ParsedExpression> &e
 		if (inside_aggregate) {
 			return ExpressionBinder::BindExpression(expr_ptr, depth, root_expression);
 		}
-		if (expr.Cast<ColumnRefExpression>().IsRowMarker() && !node.bind_state.group_map.empty()) {
-			std::vector<std::unique_ptr<ParsedExpression>> marker;
-			marker.push_back(std::move(expr_ptr));
-			expr_ptr = FunctionExpression::Builtin("any_value", std::move(marker));
-			return BindExpression(expr_ptr, depth, root_expression);
-		}
 		return BindColumnRef(expr_ptr, depth, root_expression);
 	case ExpressionClass::DEFAULT:
 		return BindResult(BinderException::Unsupported(expr, "SELECT clause cannot contain DEFAULT clause"));
@@ -62,15 +59,15 @@ BindResult BaseSelectBinder::BindExpression(std::unique_ptr<ParsedExpression> &e
 }
 
 bool BaseSelectBinder::ClaimsAlias(ColumnRefExpression &colref) {
-	if (!ExpressionBinder::IsPotentialAlias(colref)) {
-		return false;
-	}
-	auto &alias_map = node.bind_state.alias_map;
-	return alias_map.find(colref.ColumnNames().back()) != alias_map.end();
+	return ExpressionBinder::IsPotentialAlias(colref) && node.bind_state.HasAlias(colref);
+}
+
+bool BaseSelectBinder::ReadsRows() const {
+	return inside_aggregate || node.bind_state.group_map.empty();
 }
 
 bool BaseSelectBinder::MatchesGroup(ParsedExpression &expr) {
-	if (inside_aggregate || node.bind_state.group_map.empty()) {
+	if (ReadsRows()) {
 		return false;
 	}
 	// the groups are keyed by the qualified form, so qualify against this scope before matching
@@ -84,14 +81,16 @@ ProjectionIndex BaseSelectBinder::TryBindGroup(ParsedExpression &expr) {
 		return ProjectionIndex();
 	}
 	// first check the group alias map, if expr is a ColumnRefExpression
-	auto &alias_map = node.bind_state.group_alias_map;
 	if (expr.GetExpressionType() == ExpressionType::COLUMN_REF) {
 		auto &colref = expr.Cast<ColumnRefExpression>();
-		if (!colref.IsQualified() && !colref.MacroParameter().IsValid()) {
-			auto alias_entry = alias_map.find(colref.ColumnNames()[0]);
-			if (alias_entry != alias_map.end()) {
+		if (!colref.IsQualified() && !colref.MacroParameter().IsValid() && !IsLambdaParameter(colref.ColumnNames()[0])) {
+			const auto alias = node.bind_state.group_alias_map.Find(colref.ColumnNames()[0]);
+			if (alias) {
 				// found entry!
-				return alias_entry->second;
+				if (auto recorder = binder.GetRecorder(); recorder && colref.node != 0) {
+					recorder->Name(colref.node, 0, Identifier(alias.name));
+				}
+				return ProjectionIndex(alias.position);
 			}
 		}
 	}
@@ -99,18 +98,13 @@ ProjectionIndex BaseSelectBinder::TryBindGroup(ParsedExpression &expr) {
 	// check the list of group columns for a match
 	auto &group_map = node.bind_state.group_map;
 	auto entry = group_map.find(expr);
-	if (entry != group_map.end()) {
-		return entry->second;
+	if (entry == group_map.end()) {
+		return ProjectionIndex();
 	}
-#ifdef D_ASSERT_IS_ENABLED
-	if (DUCKDB_DEBUG_VERIFY_ENABLED()) {
-		for (auto map_entry : group_map) {
-			D_ASSERT(!map_entry.first.get().Equals(expr));
-			D_ASSERT(!expr.Equals(map_entry.first.get()));
-		}
+	if (auto recorder = binder.GetRecorder()) {
+		recorder->SameAs(expr, entry->first.get());
 	}
-#endif
-	return ProjectionIndex();
+	return entry->second;
 }
 
 BindResult BaseSelectBinder::BindColumnRef(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) {
@@ -140,21 +134,35 @@ BindResult BaseSelectBinder::BindGroupingFunction(OperatorExpression &op, idx_t 
 	if (group_indexes.size() >= 64) {
 		return BindResult(BinderException(op, "GROUPING statement cannot have more than 64 groups"));
 	}
+	auto name = op.HasAlias() ? op.GetAlias()
+	                          : Identifier(absl::StrCat(
+	                                "GROUPING(",
+	                                absl::StrJoin(group_indexes, ", ",
+	                                              [&](std::string *out, ProjectionIndex index) {
+		                                              const auto &group = *node.groups.group_expressions[index];
+		                                              absl::StrAppend(out, group.GetName().GetIdentifierName());
+	                                              }),
+	                                ")"));
 	ProjectionIndex col_idx(node.grouping_functions.size());
 	node.grouping_functions.push_back(std::move(group_indexes));
-	return BindResult(std::make_unique<BoundColumnRefExpression>(Identifier(op.GetName()), LogicalType::BIGINT,
+	return BindResult(std::make_unique<BoundColumnRefExpression>(std::move(name), LogicalType::BIGINT,
 	                                                      ColumnBinding(node.groupings_index, col_idx), depth));
 }
 
 BindResult BaseSelectBinder::BindGroup(ParsedExpression &expr, idx_t depth, ProjectionIndex group_index) {
+	const auto name_of = [&](const Expression &bound) {
+		return expr.HasAlias() ? expr.GetAlias() : bound.GetName();
+	};
 	auto &collated_groups = node.bind_state.collated_groups;
 	auto it = collated_groups.find(group_index);
 	if (it != collated_groups.end()) {
 		// This is an implicitly collated group, so we need to refer to the first() aggregate
 		const auto &aggr_index = it->second;
-		const auto return_type = node.aggregates[aggr_index]->GetReturnType();
+		const auto &uncollated_first = node.aggregates[aggr_index]->Cast<BoundAggregateExpression>();
+		const auto return_type = uncollated_first.GetReturnType();
 		auto uncollated_first_expression = std::make_unique<BoundColumnRefExpression>(
-		    Identifier(expr.GetName()), return_type, ColumnBinding(node.aggregate_index, aggr_index), depth);
+		    name_of(*uncollated_first.GetChildren().front()), return_type,
+		    ColumnBinding(node.aggregate_index, aggr_index), depth);
 
 		if (node.groups.grouping_sets.size() <= 1) {
 			// if there are no more than two grouping sets, you can return the uncollated first expression.
@@ -166,7 +174,7 @@ BindResult BaseSelectBinder::BindGroup(ParsedExpression &expr, idx_t depth, Proj
 		// otherwise you can return the "first" of the uncollated expression.
 		auto &group = node.groups.group_expressions[group_index];
 		auto collated_group_expression = std::make_unique<BoundColumnRefExpression>(
-		    Identifier(expr.GetName()), group->GetReturnType(), ColumnBinding(node.group_index, group_index), depth);
+		    name_of(*group), group->GetReturnType(), ColumnBinding(node.group_index, group_index), depth);
 
 		auto sql_null = std::make_unique<BoundConstantExpression>(Value(return_type));
 		auto when_expr = std::make_unique<BoundOperatorExpression>(ExpressionType::OPERATOR_IS_NULL, LogicalType::BOOLEAN);
@@ -178,8 +186,8 @@ BindResult BaseSelectBinder::BindGroup(ParsedExpression &expr, idx_t depth, Proj
 		return BindResult(std::move(case_expr));
 	} else {
 		auto &group = node.groups.group_expressions[group_index];
-		return BindResult(std::make_unique<BoundColumnRefExpression>(Identifier(expr.GetName()), group->GetReturnType(),
-		                                                      ColumnBinding(node.group_index, group_index), depth));
+		return BindResult(std::make_unique<BoundColumnRefExpression>(
+		    name_of(*group), group->GetReturnType(), ColumnBinding(node.group_index, group_index), depth));
 	}
 }
 

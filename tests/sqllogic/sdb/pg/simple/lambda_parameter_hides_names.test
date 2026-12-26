@@ -1,0 +1,111 @@
+# A lambda's parameter hides every other name in its body: columns, tables, output names and groups.
+statement ok
+CREATE TABLE lph (v INT, l INT[]);
+
+
+statement ok
+INSERT INTO lph VALUES (10, [1, 2]);
+
+
+query
+SELECT list_transform(l, lambda v: v.abs() + 1) AS method_call,
+       list_transform(l, lambda v: {'v': v}.v + 1) AS struct_field,
+       list_transform(l, lambda v: struct_pack(a := v).a + 1) AS named_argument,
+       list_transform(l, lambda lph: lph + 1) AS table_name
+FROM lph;
+----
+method_call	struct_field	named_argument	table_name
+{2,3}	{2,3}	{2,3}	{2,3}
+
+
+query
+SELECT list_transform([{'v': 1}, {'v': 2}], lambda lph: lph.v + 1) AS field,
+       list_transform([{'v': 1}, {'v': 2}], lambda lph: lph.v.abs() + 1) AS method_of_field
+FROM lph;
+----
+field	method_of_field
+{2,3}	{2,3}
+
+
+query
+SELECT list_transform(l, lambda v: list_transform([v], lambda v: v.abs() * 10)) AS nested,
+       list_reduce(l, lambda v, l: v.abs() + l) AS two_parameters
+FROM lph;
+----
+nested	two_parameters
+{{10},{20}}	3
+
+
+query
+SELECT v AS x, list_transform(l, lambda x: x + 1) AS y FROM lph;
+----
+x	y
+10	{2,3}
+
+
+query
+SELECT v AS x, list_transform(l, lambda x: x + 1) AS y, list_transform(l, lambda x: x.abs() + 1) AS z FROM lph GROUP BY x, l;
+----
+x	y	z
+10	{2,3}	{2,3}
+
+
+query
+SELECT v AS x, list_transform(l, lambda x: x + 1) AS y FROM lph GROUP BY ALL;
+----
+x	y
+10	{2,3}
+
+
+query
+SELECT v AS x FROM lph WHERE list_transform(l, lambda x: x + 1) = [2, 3];
+----
+x
+10
+
+
+query
+SELECT v AS x FROM lph GROUP BY x, l HAVING list_transform(l, lambda x: x + 1) = [2, 3];
+----
+x
+10
+
+
+query
+SELECT v AS x FROM lph QUALIFY row_number() OVER () = 1 AND list_transform(l, lambda x: x + 1) = [2, 3];
+----
+x
+10
+
+
+query
+SELECT v AS x FROM lph ORDER BY list_transform(l, lambda x: x + 1);
+----
+x
+10
+
+
+query
+UPDATE lph SET l = list_transform(l, lambda v: v.abs() + 1) RETURNING l, list_transform(l, lambda v: v.abs() + 1) AS more;
+----
+l	more
+{2,3}	{3,4}
+
+
+statement ok
+CREATE MACRO lph_m(x) AS list_transform(['a', 'b'], lambda x: x.upper());
+
+
+query
+SELECT lph_m('zzz') AS a;
+----
+a
+{A,B}
+
+
+statement ok
+DROP MACRO lph_m;
+
+
+statement ok
+DROP TABLE lph;

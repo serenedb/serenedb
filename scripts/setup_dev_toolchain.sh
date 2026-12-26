@@ -7,29 +7,31 @@ files=(setup_dev_toolchain.sh setup_build_cache.sh ci/install_llvm.sh ci/install
 
 usage() {
 	cat <<EOF
-usage: sudo $0 --peers <address,...> [--max-size <size>] [--yes]
-       sudo $0 --s3 's3://<bucket>?region=<region>' [--max-size <size>] [--yes]
-       sudo $0 [--max-size <size>] [--yes]
-       $0 --hosts <address,...> [--max-size <size>] [--yes]
+usage: sudo $0 --peers <address,...> [--max-size <size>] [--force] [--yes]
+       sudo $0 --s3 's3://<bucket>?region=<region>' [--max-size <size>] [--force] [--yes]
+       sudo $0 [--max-size <size>] [--force] [--yes]
+       $0 --hosts <address,...> [--max-size <size>] [--force] [--yes]
 
 Gives a machine the one compiler and the one compiler cache that all its users and CI share, and
 removes every other LLVM and every user's own ccache. Prints what it would do; --yes does it.
 --peers, --s3 and --max-size are those of setup_build_cache.sh; a machine on another network
 takes neither of the first two and keeps to its own cache.
---hosts runs it on each address in turn over ssh, with all of them as the cache's peers, and
-asks for the sudo password there.
+--hosts runs it on each address in turn over ssh, with those of the same architecture as the
+cache's peers, and asks for the sudo password there.
+--force does not wait for running builds: they can fail and have to be started again.
 EOF
 }
 
 yes=false
+force=false
 hosts=()
 cache=()
 while (($#)); do
 	case "$1" in
 	--yes) yes=true ;;
+	--force) force=true ;;
 	--hosts)
 		IFS=, read -ra hosts <<<"${2:?--hosts takes a list}"
-		cache+=(--peers "$2")
 		shift
 		;;
 	--peers | --s3 | --max-size)
@@ -55,13 +57,28 @@ if ((${#hosts[@]})); then
 			exit 2
 		fi
 	done
-	args=("${cache[@]}")
-	[[ "$yes" == false ]] || args+=(--yes)
+	declare -A arch
+	for host in "${hosts[@]}"; do
+		arch[$host]=$(ssh "$host" uname -m)
+	done
+	[[ "$yes" == false ]] || cache+=(--yes)
+	[[ "$force" == false ]] || cache+=(--force)
 	for host in "${hosts[@]}"; do
 		echo "=== $host"
+		peers=()
+		for peer in "${hosts[@]}"; do
+			[[ "${arch[$peer]}" != "${arch[$host]}" ]] || peers+=("$peer")
+		done
+		args=(--peers "$(
+			IFS=,
+			echo "${peers[*]}"
+		)" "${cache[@]}")
 		remote=$(ssh "$host" mktemp -d)
 		tar -C "$here" -cf - "${files[@]}" | ssh "$host" "tar -C '$remote' -xf -"
-		ssh -t "$host" "sudo '$remote/setup_dev_toolchain.sh' ${args[*]@Q}; status=\$?; rm -rf '$remote'; exit \$status"
+		code=0
+		ssh -t "$host" "sudo '$remote/setup_dev_toolchain.sh' ${args[*]@Q}" || code=$?
+		ssh "$host" "rm -rf '$remote'"
+		((code == 0)) || exit "$code"
 	done
 	exit
 fi
@@ -150,8 +167,8 @@ busy=$(running_builds)
 if [[ -n "$busy" ]]; then
 	echo "builds are running with the compilers this removes:"
 	echo "$busy"
-	if [[ "$yes" == true ]]; then
-		echo "run it again when they are done" >&2
+	if [[ "$yes" == true && "$force" == false ]]; then
+		echo "run it again when they are done, or with --force, which can make them fail" >&2
 		exit 1
 	fi
 fi
@@ -202,7 +219,7 @@ fi
 echo "== every user's own ccache"
 while IFS= read -r dir; do
 	echo "$(du -sh "$dir" 2>/dev/null | cut -f1) in $dir"
-	run rm -rf --one-file-system -- "$dir"
+	run rm -rf --one-file-system -- "$dir" || echo "a build still writes to $dir: remove it later"
 done < <(user_caches)
 grep -HnsE '^[^#]*CCACHE_' /etc/environment /etc/profile /etc/profile.d/* /etc/bash.bashrc /etc/zsh/* \
 	/root/.*rc /home/*/.*rc /home/*/.profile /home/*/.zshenv /home/*/.zprofile |

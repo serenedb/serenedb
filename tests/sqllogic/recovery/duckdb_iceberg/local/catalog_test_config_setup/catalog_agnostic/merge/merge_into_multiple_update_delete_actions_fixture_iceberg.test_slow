@@ -60,7 +60,7 @@ date	NULL	NULL	NULL	2000-01-01
 number	50	NULL	NULL	NULL
 text	NULL	Hello	NULL	NULL
 
-statement error MERGE INTO with Iceberg only supports a single UPDATE/DELETE action currently
+statement count 4
 MERGE INTO my_datalake.default_${__DATABASE__}.entry AS entry
 USING my_datalake.default_${__DATABASE__}.new_entry AS new_entry
 ON entry.type = new_entry.type
@@ -70,26 +70,11 @@ WHEN MATCHED AND entry.type = 'country' THEN UPDATE SET country = new_entry.coun
 WHEN MATCHED AND entry.type = 'date' THEN UPDATE SET date = new_entry.date
 WHEN MATCHED THEN ERROR;
 
-# the refused MERGE leaves every row as it was
 query
 FROM my_datalake.default_${__DATABASE__}.entry ORDER BY type
 ----
 type	number	text	country	date
-country	NULL	NULL	Netherlands	NULL
-date	NULL	NULL	NULL	2000-01-01
-number	50	NULL	NULL	NULL
-text	NULL	Hello	NULL	NULL
-
-mode skip a MERGE into an Iceberg table takes a single UPDATE or DELETE action
-
-# Expected result when the limitation is lifted
-
-query
-FROM my_datalake.default_${__DATABASE__}.entry ORDER BY type
-----
 country	NULL	NULL	Germany	NULL
 date	NULL	NULL	NULL	2010-01-01
 number	100	NULL	NULL	NULL
 text	NULL	World	NULL	NULL
-
-mode unskip

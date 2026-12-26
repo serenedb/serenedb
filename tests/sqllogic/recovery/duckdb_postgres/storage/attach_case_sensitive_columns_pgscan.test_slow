@@ -18,12 +18,12 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
 
 query
-SELECT * FROM s.tbl_with_case_sensitive_columns
+SELECT * FROM s.public.tbl_with_case_sensitive_columns
 ----
 42	84
 
 query
-SELECT "MyColumn", mycolumn FROM s.tbl_with_case_sensitive_columns
+SELECT "MyColumn", mycolumn FROM s.public.tbl_with_case_sensitive_columns
 ----
 42	84
 
@@ -31,23 +31,23 @@ statement ok
 BEGIN
 
 statement ok
-DELETE FROM s.tbl_with_case_sensitive_columns
+DELETE FROM s.public.tbl_with_case_sensitive_columns
 
 statement ok
-INSERT INTO s.tbl_with_case_sensitive_columns ("MyColumn", mycolumn) VALUES (42, 43);
+INSERT INTO s.public.tbl_with_case_sensitive_columns ("MyColumn", mycolumn) VALUES (42, 43);
 
 statement ok
 COMMIT
 
 query
-SELECT "MyColumn", mycolumn FROM s.tbl_with_case_sensitive_columns
+SELECT "MyColumn", mycolumn FROM s.public.tbl_with_case_sensitive_columns
 ----
 42	43
 
 statement ok
-UPDATE s.tbl_with_case_sensitive_columns SET mycolumn=84
+UPDATE s.public.tbl_with_case_sensitive_columns SET mycolumn=84
 
 query
-SELECT "MyColumn", mycolumn FROM s.tbl_with_case_sensitive_columns
+SELECT "MyColumn", mycolumn FROM s.public.tbl_with_case_sensitive_columns
 ----
 42	84

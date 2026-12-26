@@ -14,6 +14,7 @@ statement error
 CREATE INDEX ica_z ON ica_t (z);
 ----
 db error: ERROR: table "ica_t" is being changed by another transaction
+DETAIL: Process <slt:ignore> is changing it.
 HINT: Retry once that transaction commits or rolls back.
 
 
@@ -22,6 +23,7 @@ statement error
 CREATE INDEX ica_y ON ica_t USING inverted (id, y);
 ----
 db error: ERROR: table "ica_t" is being changed by another transaction
+DETAIL: Process <slt:ignore> is changing it.
 HINT: Retry once that transaction commits or rolls back.
 
 

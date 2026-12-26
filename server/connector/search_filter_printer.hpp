@@ -28,7 +28,7 @@
 #include <string>
 #include <vector>
 
-#include "catalog/entry/inverted_index.h"
+#include "connector/column_id.h"
 #include "connector/term_dict.h"
 
 namespace irs {

@@ -38,6 +38,14 @@
         "type": "scalar_function"
     },
     {
+        "name": "__internal_of_row",
+        "struct": "OfRowFun",
+        "parameters": "value,row",
+        "description": "Returns value, or NULL where row, the id of the row the value belongs to, is NULL because an outer join found no row",
+        "example": "__internal_of_row(coalesce(t.a, 0), t.rowid)",
+        "type": "scalar_function"
+    },
+    {
         "name": "create_sort_key",
         "parameters": "key1,...",
         "description": "Constructs a binary-comparable sort key based on a set of input parameters and sort qualifiers",

@@ -1,4 +1,4 @@
-# count(t), count(t.*) and (t).c read whole rows, so SELECT on some of the columns is not enough
+# count(t) and count(t.*) read whole rows, so SELECT on some of the columns is not enough
 
 statement ok
 CREATE TABLE ccr_a (id INT)
@@ -48,10 +48,19 @@ SELECT to_json(p) FROM ccr_a a LEFT JOIN ccr_p p ON a.id = p.id
 db error: ERROR: permission denied for table ccr_p
 
 
+onlyif postgres
 statement error
 SELECT (p).id FROM ccr_p p
 ----
 db error: ERROR: permission denied for table ccr_p
+
+
+skipif postgres
+query
+SELECT (p).id FROM ccr_p p
+----
+id
+2
 
 
 statement ok

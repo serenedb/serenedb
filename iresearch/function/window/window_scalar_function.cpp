@@ -221,7 +221,7 @@ void WindowScalarFunc(DataChunk &args, ExpressionState &state, Vector &result) {
 } // namespace
 
 std::unique_ptr<Expression> FunctionBinder::BindScalarWindowFunction(BoundWindowExpression &wexpr,
-                                                                const std::vector<LogicalType> &input_types) {
+                                                                const std::vector<LogicalType> &input_types) const {
 	//	The window expressions reference the input row, so the function receives all of it
 	std::vector<std::unique_ptr<Expression>> children;
 	for (idx_t col_idx = 0; col_idx < input_types.size(); ++col_idx) {
@@ -237,9 +237,9 @@ std::unique_ptr<Expression> FunctionBinder::BindScalarWindowFunction(BoundWindow
 	}
 	//	NULLs in the input row do not imply a NULL result
 	scalar.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
-	auto bind_info = std::make_unique<ScalarWindowBindData>(context, wexpr);
-	BoundScalarFunction bound(scalar);
-	return std::make_unique<BoundFunctionExpression>(bound, std::move(children), std::move(bind_info));
+	auto bind_info = std::make_unique<ScalarWindowBindData>(_context, wexpr);
+	return std::make_unique<BoundFunctionExpression>(BoundScalarFunction(scalar), std::move(children),
+	                                                 std::move(bind_info));
 }
 
 } // namespace duckdb

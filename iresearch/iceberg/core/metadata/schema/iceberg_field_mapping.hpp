@@ -1,7 +1,8 @@
 #pragma once
 
-#include "iresearch/common/case_insensitive_map.hpp"
+#include "iresearch/common/limits.hpp"
 #include "iresearch/common/json_document.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 
 #include <limits>
 
@@ -17,7 +18,7 @@ public:
 	//! "Fields that exist in imported files but not in the Iceberg schema may omit field-id."
 	int32_t field_id = std::numeric_limits<int32_t>::max();
 	//! "Fields which exist only in the Iceberg schema and not in imported data files may use an empty names list."
-	case_insensitive_map_t<idx_t> field_mapping_indexes;
+	irs::containers::NodeHashMap<std::string, idx_t> field_mapping_indexes;
 };
 
 } // namespace duckdb

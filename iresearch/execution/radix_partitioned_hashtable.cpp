@@ -549,12 +549,18 @@ idx_t RadixHTConfig::GetMaximumSinkRadixBits() const {
 
 void RadixHTConfig::SetRadixBitsInternal(const idx_t radix_bits_p,
                                          bool external) {
-  if (sink_radix_bits > radix_bits_p || sink.any_combined) {
+  const auto spills_without_new_bits =
+    external && sink.number_of_threads > GROW_STRATEGY_THREAD_THRESHOLD;
+  const auto keeps_radix_bits = [&] {
+    return sink_radix_bits > radix_bits_p || sink.any_combined;
+  };
+  if (keeps_radix_bits() && (!spills_without_new_bits || sink.external)) {
     return;
   }
 
   const absl::MutexLock guard{sink.lock};
-  if (sink_radix_bits > radix_bits_p || sink.any_combined) {
+  if (keeps_radix_bits()) {
+    sink.external = sink.external || spills_without_new_bits;
     return;
   }
 
@@ -1188,7 +1194,7 @@ void MaybeRepartition(ClientContext& context, RadixHTGlobalSinkState& gstate,
     }
   }
 
-  if (total_size > gstate.GetThreadLimit()) {
+  if (total_size > gstate.GetThreadLimit() && (gstate.external || !combine)) {
     if (gstate.config.SetRadixBitsToExternal()) {
       // We're approaching the memory limit, unpin the data
       const auto external_radix_bits = config.GetRadixBits();

@@ -147,10 +147,10 @@ void ExpressionBinder::CompareAsOneType(const ParsedExpression &expr, std::span<
 	LogicalType common(LogicalTypeId::INVALID);
 	for (const bool enums : {true, false}) {
 		for (const auto &side : sides) {
-			const auto type = GetExpressionReturnType(*side);
-			if ((type.id() == LogicalTypeId::ENUM) != enums) {
+			if ((side->GetReturnType().id() == LogicalTypeId::ENUM) != enums) {
 				continue;
 			}
+			const auto type = GetExpressionReturnType(*side);
 			if (common.id() == LogicalTypeId::INVALID) {
 				common = type;
 			} else if (!BoundComparisonExpression::TryBindComparison(context, common, type, common,

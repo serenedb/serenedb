@@ -26,7 +26,6 @@
 #include <fast_float/fast_float.h>
 
 #include <iresearch/pg/types/mapping.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <limits>
 #include <system_error>

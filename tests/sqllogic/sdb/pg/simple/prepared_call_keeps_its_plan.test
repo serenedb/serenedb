@@ -27,10 +27,10 @@ statement ok
 PREPARE pck AS SELECT * FROM (SELECT ${call}) t;
 
 statement ok
-EXECUTE pck(1);
+EXECUTE pck('1');
 
 statement ok
-EXECUTE pck(2);
+EXECUTE pck('2');
 
 query
 SELECT generic_plans, custom_plans FROM pg_prepared_statements WHERE name = 'pck';

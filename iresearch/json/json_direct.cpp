@@ -75,6 +75,17 @@ void DropReferences(std::vector<JsonDirectNode> &nodes, idx_t id) {
 	}
 }
 
+bool BlobText(Vector &vector, std::string_view text, string_t &result) {
+	auto blob = StringVector::EmptyString(vector, text.size());
+	idx_t bytes = 0;
+	if (!TextParse::Blob<TextForm::DuckDB>(text.data(), text.size(), blob.GetDataWriteable(), bytes).Ok()) {
+		return false;
+	}
+	blob.SetSizeAndFinalize(static_cast<uint32_t>(bytes), text.size());
+	result = blob;
+	return true;
+}
+
 idx_t RowOfElement(const list_entry_t *entries, const ValidityMask &validity, idx_t count, idx_t element) {
 	for (idx_t row = 0; row < count; row++) {
 		if (validity.RowIsValid(row) && element < entries[row].offset + entries[row].length) {
@@ -160,7 +171,8 @@ idx_t PlanJsonNode(std::vector<JsonDirectNode> &nodes, const LogicalType &type, 
 		node.kind = JsonDirectKind::STRING;
 	} else if (type.IsJSONType() && !type.IsDomain()) {
 		node.kind = JsonDirectKind::JSON;
-	} else if (plan.rendering && id != LogicalTypeId::VARCHAR && !type.IsNested()) {
+	} else if ((plan.rendering && id != LogicalTypeId::VARCHAR && !type.IsNested()) ||
+	           (plan.postgres_blobs && id == LogicalTypeId::BLOB)) {
 		node.kind = JsonDirectKind::TEXT;
 	} else if (type.IsNamed()) {
 		node.kind = JsonDirectKind::NAMED;
@@ -1148,15 +1160,21 @@ bool JsonDirectDecoder::StringValue(JsonDirectKind kind, data_ptr_t data, Validi
 		return true;
 	}
 	const auto &column_type = vector.GetType();
-	if (column_type.id() == LogicalTypeId::VARCHAR || column_type.id() == LogicalTypeId::BLOB) {
-		result = StringVector::AddStringOrBlob(vector, text.data(), text.size());
+	if (column_type.id() == LogicalTypeId::VARCHAR) {
+		result = StringVector::AddString(vector, text);
 		return true;
 	}
-	JsonScalar scalar;
-	scalar.kind = JsonScalar::Kind::TEXT;
-	scalar.text = text;
-	if (CastScalar(column_type, data, row, scalar)) {
-		return true;
+	if (column_type.id() == LogicalTypeId::BLOB) {
+		if (BlobText(vector, text, result)) {
+			return true;
+		}
+	} else {
+		JsonScalar scalar;
+		scalar.kind = JsonScalar::Kind::TEXT;
+		scalar.text = text;
+		if (CastScalar(column_type, data, row, scalar)) {
+			return true;
+		}
 	}
 	validity.SetInvalid(row);
 	if (options.strict_cast) {

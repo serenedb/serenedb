@@ -145,6 +145,7 @@ struct JsonDirectNodeState {
 
 struct JsonPlanOptions {
 	bool rendering = false;
+	bool postgres_blobs = false;
 	optional_ptr<const DateFormatMap> date_format_map;
 };
 

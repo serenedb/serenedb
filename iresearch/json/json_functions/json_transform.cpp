@@ -415,6 +415,7 @@ bool TransformDirect(const UnifiedVectorFormat &input_data, const string_t *inpu
 	if (lstate.root == DConstants::INVALID_INDEX) {
 		JsonPlanOptions plan;
 		plan.rendering = options.rendering != ValueRendering::NATIVE && options.parameters.context;
+		plan.postgres_blobs = true;
 		plan.date_format_map = options.date_format_map;
 		lstate.root = PlanJsonNode(lstate.nodes, result.GetType(), nullptr, plan);
 		for (auto &node : lstate.nodes) {

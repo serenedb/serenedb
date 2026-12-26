@@ -12,8 +12,10 @@
 #include "iresearch/core_functions/scalar/enum_functions.hpp"
 
 #include <algorithm>
+#include <array>
 
 #include "iresearch/common/vector/list_vector.hpp"
+#include "iresearch/common/vector/unified_vector_format.hpp"
 
 namespace duckdb {
 
@@ -53,54 +55,68 @@ static void EnumRangeFunction(DataChunk& input, ExpressionState& state,
   result.Reference(val, count_t(input.size()));
 }
 
-template<typename FUN>
-static void VisitPositions(const Vector& values, FUN&& fun) {
-  const auto visit = [&]<typename T>(T) {
-    idx_t row = 0;
-    for (const auto entry : values.Values<T>()) {
-      if (entry.IsValid()) {
-        fun(row, idx_t(entry.GetValue()));
-      }
-      row++;
+static void ReadPositions(const Vector& values, uint32_t if_null, idx_t count,
+                          uint32_t* positions) {
+  const auto read = [&]<typename T>(T) {
+    UnifiedVectorFormat format;
+    values.ToUnifiedFormat(format);
+    const auto* data = UnifiedVectorFormat::GetData<T>(format);
+    if (!format.sel->IsSet() && format.validity.CannotHaveNull()) {
+      std::copy_n(data, count, positions);
+      return;
+    }
+    const auto position_of = [&](idx_t row) -> uint32_t {
+      const auto at = format.sel->get_index(row);
+      return format.validity.RowIsValid(at) ? data[at] : if_null;
+    };
+    if (values.GetVectorType() == VectorType::CONSTANT_VECTOR) {
+      std::fill_n(positions, count, position_of(0));
+      return;
+    }
+    for (idx_t row = 0; row < count; row++) {
+      positions[row] = position_of(row);
     }
   };
   if (values.GetType().id() != LogicalTypeId::ENUM) {
+    std::fill_n(positions, count, if_null);
     return;
   }
   switch (EnumType::GetPhysicalType(values.GetType())) {
     case PhysicalType::UINT8:
-      return visit(uint8_t());
+      return read(uint8_t());
     case PhysicalType::UINT16:
-      return visit(uint16_t());
+      return read(uint16_t());
     default:
-      return visit(uint32_t());
+      return read(uint32_t());
   }
 }
 
 static void EnumRangeBoundaryFunction(DataChunk& input, ExpressionState& state,
                                       Vector& result) {
   D_ASSERT(input.ColumnCount() == 2);
-  const auto& first = input.data[0];
-  const auto& last = input.data[1];
+  const auto& left = input.data[0];
+  const auto& right = input.data[1];
   // the binder guarantees that at least one of the parameters is an ENUM
-  const auto& enum_type = first.GetType().id() == LogicalTypeId::ENUM
-                            ? first.GetType()
-                            : last.GetType();
+  const auto& enum_type = left.GetType().id() == LogicalTypeId::ENUM
+                            ? left.GetType()
+                            : right.GetType();
   const auto size = EnumType::GetSize(enum_type);
+  const auto count = input.size();
+
+  std::array<uint32_t, STANDARD_VECTOR_SIZE> first;
+  std::array<uint32_t, STANDARD_VECTOR_SIZE> last;
+  ReadPositions(left, 0, count, first.data());
+  ReadPositions(right, static_cast<uint32_t>(size) - 1, count, last.data());
 
   ListVector::GetChildMutable(result).Reference(
     EnumType::GetValuesInsertOrder(enum_type));
   ListVector::SetListSize(result, size);
-  FlatVector::SetSize(result, input.size());
+  FlatVector::SetSize(result, count);
   auto ranges = FlatVector::GetDataMutable<list_entry_t>(result);
-  std::fill_n(ranges, input.size(), list_entry_t{0, size});
-  VisitPositions(first, [&](idx_t row, idx_t position) {
-    ranges[row] = {position, size - position};
-  });
-  VisitPositions(last, [&](idx_t row, idx_t position) {
-    auto& range = ranges[row];
-    range.length = position < range.offset ? 0 : position + 1 - range.offset;
-  });
+  for (idx_t row = 0; row < count; row++) {
+    ranges[row] = {first[row],
+                   last[row] < first[row] ? 0 : last[row] - first[row] + 1};
+  }
 }
 
 static void EnumCodeFunction(DataChunk& input, ExpressionState& state,

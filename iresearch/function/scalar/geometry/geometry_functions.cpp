@@ -5,6 +5,7 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/spatial/spatial_types.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/geometry_stats.hpp"
 #include "iresearch/storage/statistics/string_stats.hpp"
@@ -198,13 +199,21 @@ static FilterPropagateResult IntersectsExtentFilterPrune(const FunctionStatistic
 	return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 }
 
-ScalarFunction StIntersectsExtentFun::GetFunction() {
-	ScalarFunction function({}, LogicalType::BOOLEAN, IntersectsExtentFunction);
+static ScalarFunction IntersectsExtent(bind_scalar_function_t bind) {
+	ScalarFunction function({}, LogicalType::BOOLEAN, IntersectsExtentFunction, bind);
 	function.GetSignature()
 	    .AddParameter("geom1", LogicalType::GEOMETRY())
 	    .AddParameter("geom2", LogicalType::GEOMETRY());
 	function.SetFilterPruneCallback(IntersectsExtentFilterPrune);
 	return function;
+}
+
+ScalarFunction StIntersectsExtentFun::GetFunction() {
+	return IntersectsExtent(GeoTypes::PropagateCRS);
+}
+
+ScalarFunction ExtentsOverlapFun::GetFunction() {
+	return IntersectsExtent(nullptr);
 }
 
 static Value GetCRSValue(const LogicalType &logical_type) {

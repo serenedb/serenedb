@@ -20,7 +20,7 @@ The table below lists the operators that can be used with `GEOMETRY` values.
 
 | Operator | Description | Example | Result |
 | :------- | :---------- | :------ | :----- |
-| `&&` | Returns true if the geometries bounding boxes intersect. Equivalent to [`ST_Intersects_Extent`](#st_intersects_extent-function). | `'POINT(5 5)'::GEOMETRY && 'LINESTRING(0 0, 10 20)'::GEOMETRY` | `true` |
+| `&&` | Returns true if the geometries bounding boxes intersect. [`ST_Intersects_Extent`](#st_intersects_extent-function) also checks that they share a coordinate reference system. | `'POINT(5 5)'::GEOMETRY && 'LINESTRING(0 0, 10 20)'::GEOMETRY` | `true` |
 
 ## Constructing Geometries
 
@@ -372,7 +372,7 @@ Returns the bearing from the point `origin` to the point `target`, in radians cl
 | [`ST_Touches(geom1, geom2)`](#st_touches-function) | Returns true if the geometries meet only at their boundaries | |
 | [`ST_Equals(geom1, geom2)`](#st_equals-function) | Returns true if the geometries cover the same space | |
 | [`ST_DWithin(geom1, geom2, distance)`](#st_dwithin-function) | Returns true if the geometries are within a given distance | |
-| [`ST_Intersects_Extent(geom1, geom2)`](#st_intersects_extent-function) | Returns true if the geometries bounding boxes intersect | `&&` |
+| [`ST_Intersects_Extent(geom1, geom2)`](#st_intersects_extent-function) | Returns true if the geometries bounding boxes intersect | |
 | [`ST_IsValid(geom)`](#st_isvalid-function) | Reports whether the geometry is valid | |
 | [`ST_IsEmpty(geom)`](#st_isempty-function) | Reports whether the geometry holds no points | |
 | [`ST_IsClosed(geom)`](#st_isclosed-function) | Reports whether a line starts and ends at the same point | |
@@ -453,7 +453,7 @@ Returns true if the geometries are within `distance` of one another.
 
 #### `ST_Intersects_Extent(geom1, geom2)` {#st_intersects_extent-function}
 
-Returns true if the geometries bounding boxes intersect. Alias: `&&`.
+Returns true if the geometries bounding boxes intersect. The `&&` operator compares the bounding boxes too, but takes geometries of different [coordinate reference systems](../types/geometry.md#coordinate-reference-systems).
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_intersects_extent" />
 

@@ -22,7 +22,6 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/numeric/int128.h>
-#include <absl/strings/str_format.h>
 
 #include <algorithm>
 #include <array>
@@ -30,10 +29,10 @@
 #include <cstdint>
 #include <iresearch/common/operator/add.hpp>
 #include <iresearch/common/operator/comparison_operators.hpp>
+#include <iresearch/common/operator/greatest_common_divisor.hpp>
 #include <iresearch/common/operator/multiply.hpp>
 #include <iresearch/common/operator/subtract.hpp>
 #include <iresearch/common/random_engine.hpp>
-#include <iresearch/common/types/date.hpp>
 #include <iresearch/common/types/decimal.hpp>
 #include <iresearch/common/types/hugeint.hpp>
 #include <iresearch/common/types/interval.hpp>
@@ -196,96 +195,14 @@ void DivDoubleFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     });
 }
 
-// gcd(a, b) -> int32 -- PG-compatible, ported from Velox PgGcd
-void GcdInt32Function(duckdb::DataChunk& args, duckdb::ExpressionState&,
-                      duckdb::Vector& result) {
-  duckdb::BinaryExecutor::Execute<int32_t, int32_t, int32_t>(
-    args.data[0], args.data[1], result, args.size(),
-    [](int32_t a, int32_t b) -> int32_t {
-      if (a == std::numeric_limits<int32_t>::min() ||
-          b == std::numeric_limits<int32_t>::min()) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                        ERR_MSG("integer out of range"));
-      }
-      return static_cast<int32_t>(std::gcd(a, b));
-    });
-}
-
-// gcd(a, b) -> int64 -- PG-compatible, ported from Velox PgGcd
-void GcdInt64Function(duckdb::DataChunk& args, duckdb::ExpressionState&,
-                      duckdb::Vector& result) {
-  duckdb::BinaryExecutor::Execute<int64_t, int64_t, int64_t>(
-    args.data[0], args.data[1], result, args.size(),
-    [](int64_t a, int64_t b) -> int64_t {
-      if (a == std::numeric_limits<int64_t>::min() ||
-          b == std::numeric_limits<int64_t>::min()) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                        ERR_MSG("bigint out of range"));
-      }
-      return std::gcd(a, b);
-    });
-}
-
-// lcm helper -- ported from Velox PgLcm
-template<typename S>
-S LcmImpl(S s1, S s2, const char* msg) {
-  if (s1 == 0 || s2 == 0) {
-    return 0;
-  }
-  using U = std::make_unsigned_t<S>;
-  auto abs_impl = [](S s) -> U {
-    if (s >= 0) {
-      return s;
-    }
-    if (s == std::numeric_limits<S>::min()) {
-      return -static_cast<U>(s);
-    }
-    return -s;
-  };
-  U u1 = abs_impl(s1) / std::gcd(abs_impl(s1), abs_impl(s2));
-  U u2 = abs_impl(s2);
-  U ur;
-  if (__builtin_mul_overflow(u1, u2, &ur) ||
-      ur > static_cast<U>(std::numeric_limits<S>::max())) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), ERR_MSG(msg));
-  }
-  return static_cast<S>(ur);
-}
-
-void LcmInt32Function(duckdb::DataChunk& args, duckdb::ExpressionState&,
-                      duckdb::Vector& result) {
-  duckdb::BinaryExecutor::Execute<int32_t, int32_t, int32_t>(
-    args.data[0], args.data[1], result, args.size(),
-    [](int32_t a, int32_t b) -> int32_t {
-      return LcmImpl(a, b, "integer out of range");
-    });
-}
-
-void LcmInt64Function(duckdb::DataChunk& args, duckdb::ExpressionState&,
-                      duckdb::Vector& result) {
-  duckdb::BinaryExecutor::Execute<int64_t, int64_t, int64_t>(
-    args.data[0], args.data[1], result, args.size(),
-    [](int64_t a, int64_t b) -> int64_t {
-      return LcmImpl(a, b, "bigint out of range");
-    });
-}
-
-duckdb::hugeint_t DecimalGcd(duckdb::hugeint_t a, duckdb::hugeint_t b) {
-  a = duckdb::Hugeint::Abs(a);
-  b = duckdb::Hugeint::Abs(b);
-  while (b != 0) {
-    a = std::exchange(b, a % b);
-  }
-  return a;
-}
-
 duckdb::hugeint_t DecimalLcm(duckdb::hugeint_t a, duckdb::hugeint_t b) {
   if (a == 0 || b == 0) {
     return 0;
   }
   duckdb::hugeint_t lcm;
-  if (!duckdb::Hugeint::TryMultiply(duckdb::Hugeint::Abs(a) / DecimalGcd(a, b),
-                                    duckdb::Hugeint::Abs(b), lcm) ||
+  if (!duckdb::Hugeint::TryMultiply(
+        duckdb::Hugeint::Abs(a) / duckdb::GreatestCommonDivisor(a, b),
+        duckdb::Hugeint::Abs(b), lcm) ||
       lcm >=
         duckdb::Hugeint::POWERS_OF_TEN[duckdb::Decimal::MAX_WIDTH_DECIMAL]) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
@@ -300,36 +217,6 @@ void DecimalGcdFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
   duckdb::BinaryExecutor::Execute<duckdb::hugeint_t, duckdb::hugeint_t,
                                   duckdb::hugeint_t>(
     args.data[0], args.data[1], result, args.size(), Apply);
-}
-
-// log(base, value) -> double -- PG-compatible, ported from Velox PgLogBase
-void LogBaseFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
-                     duckdb::Vector& result) {
-  duckdb::BinaryExecutor::Execute<double, double, double>(
-    args.data[0], args.data[1], result, args.size(),
-    [](double base, double value) -> double {
-      if (value == 0.0) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ARGUMENT_FOR_LOG),
-                        ERR_MSG("cannot take logarithm of zero"));
-      }
-      if (value < 0.0) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ARGUMENT_FOR_LOG),
-                        ERR_MSG("cannot take logarithm of a negative number"));
-      }
-      if (base == 0.0) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ARGUMENT_FOR_LOG),
-                        ERR_MSG("cannot take logarithm of zero"));
-      }
-      if (base < 0.0) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ARGUMENT_FOR_LOG),
-                        ERR_MSG("cannot take logarithm of a negative number"));
-      }
-      if (base == 1.0) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DIVISION_BY_ZERO),
-                        ERR_MSG("division by zero"));
-      }
-      return std::log(value) / std::log(base);
-    });
 }
 
 [[noreturn]] void ThrowInputOutOfRange() {
@@ -436,84 +323,6 @@ void Atan2DegreesFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
   duckdb::BinaryExecutor::Execute<double, double, double>(
     args.data[0], args.data[1], result, args.size(),
     [](double y, double x) { return Atan2Degrees(y, x); });
-}
-
-// make_timestamp(year, month, day, hour, min, sec) -> timestamp
-// PG-compatible, ported from Velox PgMakeTimestamp
-void MakeTimestampFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
-                           duckdb::Vector& result) {
-  const auto count = args.size();
-  result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
-  auto result_data =
-    duckdb::FlatVector::GetDataMutable<duckdb::timestamp_t>(result);
-  auto& validity = duckdb::FlatVector::ValidityMutable(result);
-
-  duckdb::UnifiedVectorFormat vdata[6];
-  const duckdb::sel_t* rows[6];
-  bool nulls = false;
-  for (int i = 0; i < 6; ++i) {
-    args.data[i].ToUnifiedFormat(vdata[i]);
-    rows[i] = vdata[i].sel->data();
-    nulls |= vdata[i].validity.CanHaveNull();
-  }
-  const int32_t* fields[5];
-  for (int i = 0; i < 5; ++i) {
-    fields[i] = duckdb::UnifiedVectorFormat::GetData<int32_t>(vdata[i]);
-  }
-  const auto* seconds = duckdb::UnifiedVectorFormat::GetData<double>(vdata[5]);
-
-  for (duckdb::idx_t row = 0; row < count; ++row) {
-    duckdb::idx_t idx[6];
-    for (int i = 0; i < 6; ++i) {
-      idx[i] = rows[i] ? rows[i][row] : row;
-    }
-    if (nulls) {
-      bool valid = true;
-      for (int i = 0; i < 6; ++i) {
-        valid &= vdata[i].validity.RowIsValid(idx[i]);
-      }
-      if (!valid) {
-        validity.SetInvalid(row);
-        continue;
-      }
-    }
-    const auto year = fields[0][idx[0]];
-    const auto month = fields[1][idx[1]];
-    const auto day = fields[2][idx[2]];
-    const auto hour = fields[3][idx[3]];
-    const auto min = fields[4][idx[4]];
-    const auto sec = seconds[idx[5]];
-
-    duckdb::date_t date;
-    if (!duckdb::Date::TryFromDate(year, month, day, date)) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
-        ERR_MSG(absl::StrFormat("date field value out of range: %d-%02d-%02d",
-                                year, month, day)));
-    }
-    const auto sec_micros = std::rint(sec * 1'000'000.0);
-    if (hour < 0 || hour > 24 || min < 0 || min > 59 ||
-        !(sec_micros >= 0.0 && sec_micros <= 60'000'000.0)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
-                      ERR_MSG("date/time field value out of range"));
-    }
-    const duckdb::dtime_t time{(static_cast<int64_t>(hour) * 60 + min) *
-                                 60'000'000LL +
-                               static_cast<int64_t>(sec_micros)};
-    if (time.value > duckdb::Interval::MICROS_PER_DAY) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
-                      ERR_MSG("date/time field value out of range"));
-    }
-    auto& timestamp = result_data[row];
-    if (__builtin_mul_overflow(static_cast<int64_t>(date.days),
-                               duckdb::Interval::MICROS_PER_DAY,
-                               &timestamp.value) ||
-        __builtin_add_overflow(timestamp.value, time.value, &timestamp.value) ||
-        !timestamp.IsFinite()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                      ERR_MSG("timestamp out of range"));
-    }
-  }
 }
 
 bool TryStrideMicros(duckdb::interval_t stride, int64_t& micros) {
@@ -1299,71 +1108,20 @@ void RegisterPgMathFunctions(duckdb::BuiltinFunctions& loader) {
     loader.AddFunction(div_set);
   }
 
-  // gcd(a, b) -> int32/int64
-  {
-    duckdb::ScalarFunctionSet gcd_set("gcd");
-    duckdb::ScalarFunction gcd_int32{
-      "gcd",
-      {duckdb::LogicalType::INTEGER, duckdb::LogicalType::INTEGER},
-      duckdb::LogicalType::INTEGER,
-      GcdInt32Function};
-    gcd_int32.SetFallible();
-    gcd_set.AddFunction(std::move(gcd_int32));
-    duckdb::ScalarFunction gcd_int64{
-      "gcd",
-      {duckdb::LogicalType::BIGINT, duckdb::LogicalType::BIGINT},
-      duckdb::LogicalType::BIGINT,
-      GcdInt64Function};
-    gcd_int64.SetFallible();
-    gcd_set.AddFunction(std::move(gcd_int64));
-    gcd_set.AddFunction(duckdb::ScalarFunction{
-      "gcd",
-      {duckdb::LogicalTypeId::DECIMAL, duckdb::LogicalTypeId::DECIMAL},
-      duckdb::LogicalType::DECIMAL(duckdb::Decimal::MAX_WIDTH_DECIMAL, 0),
-      DecimalGcdFunction<&DecimalGcd>,
-      BindDecimalGcd});
-    loader.AddFunction(gcd_set);
-  }
-
-  // lcm(a, b) -> int32/int64
-  {
-    duckdb::ScalarFunctionSet lcm_set("lcm");
-    duckdb::ScalarFunction lcm_int32{
-      "lcm",
-      {duckdb::LogicalType::INTEGER, duckdb::LogicalType::INTEGER},
-      duckdb::LogicalType::INTEGER,
-      LcmInt32Function};
-    lcm_int32.SetFallible();
-    lcm_set.AddFunction(std::move(lcm_int32));
-    duckdb::ScalarFunction lcm_int64{
-      "lcm",
-      {duckdb::LogicalType::BIGINT, duckdb::LogicalType::BIGINT},
-      duckdb::LogicalType::BIGINT,
-      LcmInt64Function};
-    lcm_int64.SetFallible();
-    lcm_set.AddFunction(std::move(lcm_int64));
-    duckdb::ScalarFunction lcm_decimal{
-      "lcm",
-      {duckdb::LogicalTypeId::DECIMAL, duckdb::LogicalTypeId::DECIMAL},
-      duckdb::LogicalType::DECIMAL(duckdb::Decimal::MAX_WIDTH_DECIMAL, 0),
-      DecimalGcdFunction<&DecimalLcm>,
-      BindDecimalGcd};
-    lcm_decimal.SetFallible();
-    lcm_set.AddFunction(std::move(lcm_decimal));
-    loader.AddFunction(lcm_set);
-  }
-
-  // log(base, value) -> double (2-arg PG-compatible override)
-  {
-    duckdb::ScalarFunctionSet log_set("log");
-    log_set.AddFunction(duckdb::ScalarFunction{
-      "log",
-      {duckdb::LogicalType::DOUBLE, duckdb::LogicalType::DOUBLE},
-      duckdb::LogicalType::DOUBLE,
-      LogBaseFunction});
-    log_set.SetFallible();
-    loader.AddFunction(log_set);
-  }
+  loader.AddFunction(duckdb::ScalarFunction{
+    "gcd",
+    {duckdb::LogicalTypeId::DECIMAL, duckdb::LogicalTypeId::DECIMAL},
+    duckdb::LogicalType::DECIMAL(duckdb::Decimal::MAX_WIDTH_DECIMAL, 0),
+    DecimalGcdFunction<&duckdb::GreatestCommonDivisor>,
+    BindDecimalGcd});
+  duckdb::ScalarFunction lcm{
+    "lcm",
+    {duckdb::LogicalTypeId::DECIMAL, duckdb::LogicalTypeId::DECIMAL},
+    duckdb::LogicalType::DECIMAL(duckdb::Decimal::MAX_WIDTH_DECIMAL, 0),
+    DecimalGcdFunction<&DecimalLcm>,
+    BindDecimalGcd};
+  lcm.SetFallible();
+  loader.AddFunction(std::move(lcm));
 
   struct InDegrees {
     std::string_view name;
@@ -1390,17 +1148,6 @@ void RegisterPgMathFunctions(duckdb::BuiltinFunctions& loader) {
     {duckdb::LogicalType::DOUBLE, duckdb::LogicalType::DOUBLE},
     duckdb::LogicalType::DOUBLE,
     Atan2DegreesFunction});
-
-  // make_timestamp(year, month, day, hour, min, sec) -> timestamp
-  duckdb::ScalarFunction make_timestamp{
-    "make_timestamp",
-    {duckdb::LogicalType::INTEGER, duckdb::LogicalType::INTEGER,
-     duckdb::LogicalType::INTEGER, duckdb::LogicalType::INTEGER,
-     duckdb::LogicalType::INTEGER, duckdb::LogicalType::DOUBLE},
-    duckdb::LogicalType::TIMESTAMP,
-    MakeTimestampFunction};
-  make_timestamp.SetFallible();
-  loader.AddFunction(std::move(make_timestamp));
 
   // date_bin(stride interval, source timestamp, origin timestamp) -> timestamp
   {

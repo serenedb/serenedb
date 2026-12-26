@@ -16,6 +16,7 @@
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -583,7 +584,7 @@ void FlatVector::SetData(Vector& vector, data_ptr_t data, count_t count) {
   // conversion code relies on this behavior
   auto old_validity = std::move(vector.BufferMutable().GetValidityMask());
   if (vector.GetType().InternalType() == PhysicalType::LIST) {
-    auto& current_buffer = vector.BufferMutable().Cast<VectorListBuffer>();
+    auto& current_buffer = downCast<VectorListBuffer>(vector.BufferMutable());
     vector.SetBuffer(std::make_shared<VectorListBuffer>(
       data, count, current_buffer.GetChild()));
   } else if (vector.GetType().InternalType() == PhysicalType::VARCHAR) {

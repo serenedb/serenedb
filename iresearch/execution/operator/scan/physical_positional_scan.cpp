@@ -18,6 +18,7 @@
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/parallel/interrupt.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -32,7 +33,7 @@ PhysicalPositionalScan::PhysicalPositionalScan(PhysicalPlan& physical_plan,
   if (left.type == PhysicalOperatorType::TABLE_SCAN) {
     child_tables.emplace_back(left);
   } else if (left.type == PhysicalOperatorType::POSITIONAL_SCAN) {
-    auto& left_scan = left.Cast<PhysicalPositionalScan>();
+    auto& left_scan = downCast<PhysicalPositionalScan>(left);
     child_tables = std::move(left_scan.child_tables);
   } else {
     throw InternalException("Invalid left input for PhysicalPositionalScan");
@@ -41,7 +42,7 @@ PhysicalPositionalScan::PhysicalPositionalScan(PhysicalPlan& physical_plan,
   if (right.type == PhysicalOperatorType::TABLE_SCAN) {
     child_tables.emplace_back(right);
   } else if (right.type == PhysicalOperatorType::POSITIONAL_SCAN) {
-    auto& right_scan = right.Cast<PhysicalPositionalScan>();
+    auto& right_scan = downCast<PhysicalPositionalScan>(right);
     auto& right_tables = right_scan.child_tables;
     child_tables.reserve(child_tables.size() + right_tables.size());
     std::move(right_tables.begin(), right_tables.end(),
@@ -181,7 +182,7 @@ class PositionalScanLocalSourceState : public LocalSourceState {
 std::unique_ptr<LocalSourceState> PhysicalPositionalScan::GetLocalSourceState(
   ExecutionContext& context, GlobalSourceState& gstate) const {
   return std::make_unique<PositionalScanLocalSourceState>(
-    context, gstate.Cast<PositionalScanGlobalSourceState>(), *this);
+    context, downCast<PositionalScanGlobalSourceState>(gstate), *this);
 }
 
 std::unique_ptr<GlobalSourceState> PhysicalPositionalScan::GetGlobalSourceState(
@@ -192,7 +193,7 @@ std::unique_ptr<GlobalSourceState> PhysicalPositionalScan::GetGlobalSourceState(
 SourceResultType PhysicalPositionalScan::GetDataInternal(
   ExecutionContext& context, DataChunk& output,
   OperatorSourceInput& input) const {
-  auto& lstate = input.local_state.Cast<PositionalScanLocalSourceState>();
+  auto& lstate = downCast<PositionalScanLocalSourceState>(input.local_state);
 
   // Find the longest source block
   idx_t count = 0;
@@ -217,7 +218,7 @@ SourceResultType PhysicalPositionalScan::GetDataInternal(
 
 ProgressData PhysicalPositionalScan::GetProgress(
   ClientContext& context, GlobalSourceState& gstate_p) const {
-  auto& gstate = gstate_p.Cast<PositionalScanGlobalSourceState>();
+  auto& gstate = downCast<PositionalScanGlobalSourceState>(gstate_p);
 
   ProgressData res;
 
@@ -234,7 +235,7 @@ bool PhysicalPositionalScan::Equals(const PhysicalOperator& other_p) const {
     return false;
   }
 
-  auto& other = other_p.Cast<PhysicalPositionalScan>();
+  auto& other = downCast<PhysicalPositionalScan>(other_p);
   if (child_tables.size() != other.child_tables.size()) {
     return false;
   }

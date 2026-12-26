@@ -18,6 +18,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -126,7 +127,7 @@ IcebergExpression::TryConvertFilter(const Expression& expr,
     return TryConvertFilter(*child, column_name);
   }
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_CONJUNCTION) {
-    auto& conjunction = expr.Cast<BoundConjunctionExpression>();
+    auto& conjunction = downCast<BoundConjunctionExpression>(expr);
     const bool is_and =
       expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND;
     std::unique_ptr<rest_api_objects::Expression> result;
@@ -146,17 +147,17 @@ IcebergExpression::TryConvertFilter(const Expression& expr,
     return result;
   }
   if (BoundComparisonExpression::IsComparison(expr)) {
-    auto& comparison = expr.Cast<BoundFunctionExpression>();
+    auto& comparison = downCast<BoundFunctionExpression>(expr);
     auto& left = BoundComparisonExpression::Left(comparison);
     auto& right = BoundComparisonExpression::Right(comparison);
     bool flip = false;
     optional_ptr<const BoundConstantExpression> constant;
     if (left.GetExpressionClass() == ExpressionClass::BOUND_REF &&
         right.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-      constant = &right.Cast<BoundConstantExpression>();
+      constant = &downCast<BoundConstantExpression>(right);
     } else if (right.GetExpressionClass() == ExpressionClass::BOUND_REF &&
                left.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-      constant = &left.Cast<BoundConstantExpression>();
+      constant = &downCast<BoundConstantExpression>(left);
       flip = true;
     } else {
       return nullptr;
@@ -167,7 +168,7 @@ IcebergExpression::TryConvertFilter(const Expression& expr,
              : LiteralExpression(type, column_name, constant->GetValue());
   }
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_OPERATOR) {
-    auto& op = expr.Cast<BoundOperatorExpression>();
+    auto& op = downCast<BoundOperatorExpression>(expr);
     auto expression_type = expr.GetExpressionType();
     if (expression_type == ExpressionType::COMPARE_IN) {
       //! IN has the column as its first child, followed by one child per value
@@ -184,7 +185,7 @@ IcebergExpression::TryConvertFilter(const Expression& expr,
             ExpressionClass::BOUND_CONSTANT) {
           return nullptr;
         }
-        auto& constant = children[i]->Cast<BoundConstantExpression>();
+        auto& constant = downCast<BoundConstantExpression>(*children[i]);
         if (constant.GetValue().IsNull()) {
           //! A NULL in the set makes the comparison unknown rather than false;
           //! leave the set alone.

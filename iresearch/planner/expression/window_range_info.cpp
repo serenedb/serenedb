@@ -14,6 +14,7 @@
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -36,7 +37,7 @@ bool WindowRangeCast::Capture(const Expression& expression,
     if (!BoundCastExpression::IsCast(*current)) {
       return false;
     }
-    auto& cast = current->Cast<BoundFunctionExpression>();
+    auto& cast = downCast<BoundFunctionExpression>(*current);
     if (!BoundCastExpression::HasValidBindData(cast)) {
       return false;
     }
@@ -55,7 +56,7 @@ optional_ptr<const Expression> WindowRangeCast::Match(
     if (!BoundCastExpression::IsCast(*current)) {
       return nullptr;
     }
-    auto& cast = current->Cast<BoundFunctionExpression>();
+    auto& cast = downCast<BoundFunctionExpression>(*current);
     if (!BoundCastExpression::HasValidBindData(cast) ||
         !BoundCastExpression::SourceType(cast).EqualsIncludingCollation(
           origin.source_type) ||
@@ -75,7 +76,7 @@ std::unique_ptr<WindowRangeBoundary> WindowRangeBoundary::Capture(
   if (expression.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return nullptr;
   }
-  auto& call = expression.Cast<BoundFunctionExpression>();
+  auto& call = downCast<BoundFunctionExpression>(expression);
   auto& function = call.Function();
   if (!HasDirectRangeArguments(function) || call.GetChildren().size() != 2) {
     return nullptr;
@@ -102,7 +103,7 @@ optional_ptr<const Expression> WindowRangeBoundary::Match(
       endpoint->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return nullptr;
   }
-  auto& call = endpoint->Cast<BoundFunctionExpression>();
+  auto& call = downCast<BoundFunctionExpression>(*endpoint);
   auto& function = call.Function();
   if (!HasDirectRangeArguments(function) || call.GetChildren().size() != 2) {
     return nullptr;

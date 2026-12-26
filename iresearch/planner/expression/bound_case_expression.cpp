@@ -12,6 +12,7 @@
 #include "iresearch/planner/expression/bound_case_expression.hpp"
 
 #include "iresearch/parser/expression/case_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -39,7 +40,7 @@ bool BoundCaseExpression::Equals(const BaseExpression& other_p) const {
   if (!Expression::Equals(other_p)) {
     return false;
   }
-  auto& other = other_p.Cast<BoundCaseExpression>();
+  auto& other = downCast<BoundCaseExpression>(other_p);
   if (case_checks.size() != other.case_checks.size()) {
     return false;
   }

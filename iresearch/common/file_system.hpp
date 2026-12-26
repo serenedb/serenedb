@@ -335,17 +335,6 @@ struct FileHandle {
 
   FileOpenFlags GetFlags() const { return flags; }
 
-  template<typename TARGET>
-  TARGET& Cast() {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<TARGET&>(*this);
-  }
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<const TARGET&>(*this);
-  }
-
  public:
   FileSystem& file_system;
   std::string path;
@@ -699,19 +688,6 @@ class FileSystem {
     const std::string& path, const FileGlobInput& input,
     optional_ptr<FileOpener> opener = nullptr);
   virtual bool SupportsGlobExtended() const;
-
- public:
-  template<typename TARGET>
-  TARGET& Cast() {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<TARGET&>(*this);
-  }
-
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<const TARGET&>(*this);
-  }
 };
 
 }  // namespace duckdb

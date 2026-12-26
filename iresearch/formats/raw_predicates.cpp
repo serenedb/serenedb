@@ -30,6 +30,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "re2/literal_finder.h"
 
 namespace duckdb {
@@ -45,7 +46,7 @@ const std::string* StringConstant(const Expression& expr) {
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
     return nullptr;
   }
-  auto& value = expr.Cast<BoundConstantExpression>().GetValue();
+  auto& value = downCast<BoundConstantExpression>(expr).GetValue();
   if (value.IsNull() || value.type().id() != LogicalTypeId::VARCHAR) {
     return nullptr;
   }
@@ -80,7 +81,7 @@ bool CollectRawPattern(const Expression& expr, bool negated,
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return false;
   }
-  auto& function = expr.Cast<BoundFunctionExpression>();
+  auto& function = downCast<BoundFunctionExpression>(expr);
   auto& children = function.GetChildren();
   if (children.size() != 2 || !IsStringColumnRef(*children[0])) {
     return false;
@@ -135,7 +136,7 @@ bool CollectRawPredicates(const Expression& expr, bool string_column,
         return false;
       }
       for (auto& child :
-           expr.Cast<BoundConjunctionExpression>().GetChildren()) {
+           downCast<BoundConjunctionExpression>(expr).GetChildren()) {
         if (!CollectRawPredicates(*child, string_column, out)) {
           return false;
         }
@@ -143,7 +144,7 @@ bool CollectRawPredicates(const Expression& expr, bool string_column,
       return true;
     }
     case ExpressionClass::BOUND_OPERATOR: {
-      auto& op = expr.Cast<BoundOperatorExpression>();
+      auto& op = downCast<BoundOperatorExpression>(expr);
       const auto type = op.GetExpressionType();
       auto& children = op.GetChildren();
       if (type == ExpressionType::OPERATOR_NOT) {
@@ -167,7 +168,7 @@ bool CollectRawPredicates(const Expression& expr, bool string_column,
       if (!string_column) {
         return false;
       }
-      auto& function = expr.Cast<BoundFunctionExpression>();
+      auto& function = downCast<BoundFunctionExpression>(expr);
       auto type = function.GetExpressionType();
       if (type == ExpressionType::BOUND_FUNCTION) {
         return CollectRawPattern(function, false, out);

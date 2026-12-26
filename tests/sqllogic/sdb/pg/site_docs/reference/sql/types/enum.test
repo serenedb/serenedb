@@ -160,6 +160,19 @@ WHERE current_mood = 'happy'::new_mood;
 name	current_mood
 Pedro	happy
 
+# DOCS_TEST: beside_text
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    coalesce(current_mood, name) AS mood_or_name,
+    pg_typeof(coalesce(current_mood, name)) AS with_a_column,
+    pg_typeof(coalesce(current_mood, 'ok')) AS with_a_constant
+FROM person
+WHERE name = 'Pedro';
+----
+
 # DOCS_TEST: example_011
 
 # DOCS_TEST_BODY

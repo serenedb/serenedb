@@ -1810,6 +1810,30 @@ def test_describe_reports_resolved_param_types(conn, query, oids, expected):
 
 
 @pytest.mark.parametrize(
+    "query, param, columns, found",
+    [
+        ("select * from unnest($1::text[])", b"{x,y}", [("unnest", 25)], [(b"x",), (b"y",)]),
+        (
+            "select u.ord - 1 as at, u.k from unnest($1::int8[]) with ordinality as u(k, ord)",
+            b"{7,8}",
+            [("at", 20), ("k", 20)],
+            [(b"0", b"7"), (b"1", b"8")],
+        ),
+        ("select * from generate_series(1::int8, $1::int8) as g(n)", b"2", [("n", 20)], [(b"1",), (b"2",)]),
+    ],
+)
+def test_describe_of_a_function_over_a_parameter(conn, query, param, columns, found):
+    conn.parse("over_param", query)
+    conn.describe("S", "over_param")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert not errors(m), errors(m)
+    assert [(name, oid) for name, oid, _ in row_description(m)] == columns
+    m = execute_named(conn, "over_param", (param,))
+    assert [_data_row(row) for row in rows(m)] == found
+
+
+@pytest.mark.parametrize(
     "oid, param, check",
     [
         (1700, b"1.5", lambda value: float(value) == 1.5),

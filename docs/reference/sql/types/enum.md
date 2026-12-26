@@ -65,9 +65,11 @@ Values of two different enum types are equal when they have the same label:
 
 <SqlLogicTest id="reference/sql/types/enum/example_010" />
 
-Wherever else values of two enum types meet, in a comparison with `<` or `>`, a `CASE`, a `COALESCE`, a list or a `UNION`, they become `TEXT` too, so they sort by their letters and not in the order of either type.
+Wherever else values of two enum types meet, in a comparison with `<` or `>`, a `CASE`, a `COALESCE`, a list or a `UNION`, they become `TEXT` too, so they sort by their letters and not in the order of either type. In a `CASE`, a `COALESCE`, a list or a `UNION`, an enum also becomes `TEXT` beside a text column, while a string constant beside it converts to the enum type:
 
-When an enum is compared with text, the text converts to the enum type. A text that isn't one of its values becomes `NULL`, so the comparison is `NULL` and matches no row, with `<>` as well. `IS DISTINCT FROM` and `IS NOT DISTINCT FROM` compare the two as text instead, so such a text is distinct from every row, also from a `NULL`. Here no name is a mood:
+<SqlLogicTest id="reference/sql/types/enum/beside_text" />
+
+When an enum is compared with text, the text converts to the enum type. A text that isn't one of its values becomes `NULL`, so the comparison is `NULL` and matches no row, with `<>` as well. `BETWEEN` and `IN` with a list of values do the same. `IS DISTINCT FROM`, `IS NOT DISTINCT FROM` and `IN` with a subquery compare the two as text instead, so such a text is distinct from every row, also from a `NULL`. Here no name is a mood:
 
 <SqlLogicTest id="reference/sql/types/enum/example_011" />
 

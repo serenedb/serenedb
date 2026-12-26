@@ -23,12 +23,14 @@ insert into a values ('quack', 'ok');
 statement ok
 insert into a values ('moo', 'sad');
 
-# serened gives COALESCE of a text and an enum the enum's type, so 'woof' fails to convert (https://github.com/serenedb/serenedb/issues/3761)
-statement error
+query rowsort
 select coalesce(a, b) from a;
 ----
-db error: ERROR: Could not convert string 'woof' to mood when casting from source column a
-
+NULL
+happy
+moo
+quack
+woof
 
 statement ok
 CREATE TYPE onomatopoeia AS ENUM ('woof', 'quack', 'moo');
@@ -60,8 +62,7 @@ moo
 quack
 woof
 
-# IN with a text that isn't one of the enum's values fails, where = gives NULL (https://github.com/serenedb/serenedb/issues/3746)
-statement error
+query
 select * from a where b in ('sad','woof', NULL)
 ----
-db error: ERROR: Could not convert string 'woof' to mood
+moo	sad

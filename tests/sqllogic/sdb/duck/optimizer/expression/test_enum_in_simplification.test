@@ -66,7 +66,6 @@ ORDER BY sym;
 ----
 physical_plan	<!REGEX>:.*AS VARCHAR.*
 
-# serened's IN casts each text to the enum type, which fails when the query runs on a text that isn't a label, where = makes it NULL as its docs say, so the plan keeps the comparisons: https://github.com/serenedb/serenedb/issues/3746
 query
 explain
 SELECT sym, 
@@ -253,7 +252,6 @@ statement ok
 VACUUM (COMPACT_TABLE) quote;
 
 # IN
-# serened's IN casts each text to the enum type and fails on one that isn't a label, where = makes it NULL as its docs say: https://github.com/serenedb/serenedb/issues/3746
 query
 explain
 SELECT count(*), max(n) 
@@ -265,8 +263,7 @@ FROM (
 ----
 physical_plan	<REGEX>:.*sym IN \(CAST\('10' AS sym_enum\).*IS NOT NULL.*
 
-# as above, the query fails
-statement error
+query
 SELECT count(*), max(n) 
 FROM (
 	select sym IN ('10', '11', '12') AS n
@@ -274,11 +271,8 @@ FROM (
 	WHERE n IS NOT NULL
 ) tbl;
 ----
-db error: ERROR: Could not convert string '10' to sym_enum
-
 
 # NOT IN
-# as above for NOT IN
 query
 explain
 SELECT count(*), max(n) 
@@ -290,8 +284,7 @@ FROM (
 ----
 physical_plan	<REGEX>:.*NOT \(sym IN \(CAST\('10' AS sym_enum\).*IS NOT NULL.*
 
-# as above, the query fails
-statement error
+query
 SELECT count(*), max(n) 
 FROM (
 	select sym NOT IN ('10', '11', '12') AS n
@@ -299,8 +292,6 @@ FROM (
 	WHERE n IS NOT NULL
 ) tbl;
 ----
-db error: ERROR: Could not convert string '10' to sym_enum
-
 
 query
 SELECT count(*)

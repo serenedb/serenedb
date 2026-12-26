@@ -119,7 +119,7 @@ A cast to `JSON` gives a value its JSON form:
 | SQL value | JSON value |
 |---|---|
 | Numbers, `BOOLEAN` | a number, `true` or `false` |
-| Dates, times, `UUID`, `INET` | a string |
+| Dates, times, `UUID`, `INET`, `BYTEA`, ranges and PostgreSQL's other types, such as `regclass` and `money` | a string with the text of the value |
 | Lists and arrays | an array |
 | `STRUCT`, `MAP` and composite types | an object |
 | `ROW(...)` | an array, since its fields have no names |

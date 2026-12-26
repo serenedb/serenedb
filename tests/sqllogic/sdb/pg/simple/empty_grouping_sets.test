@@ -53,6 +53,19 @@ n	lo
 
 
 query
+SELECT (SELECT count(*) FROM egs_t GROUP BY ()) AS n;
+----
+n
+3
+
+
+statement error
+SELECT (SELECT count(*) FROM egs_t GROUP BY GROUPING SETS ((), ()));
+----
+db error: ERROR: more than one row returned by a subquery used as an expression
+
+
+query
 SELECT sum(n) AS total FROM (SELECT count(*) AS n FROM egs_t GROUP BY GROUPING SETS ((), ())) AS twice;
 ----
 total

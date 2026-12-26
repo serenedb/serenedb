@@ -61,8 +61,8 @@ public:
 	const Expression &GetExpression(ColumnBinding binding) const;
 	const Expression &GetGroupExpression(ProjectionIndex group_index) const;
 
-	bool ReturnsOneRow() const {
-		return groups.empty() && grouping_sets.size() <= 1;
+	idx_t GroupingSetCount() const {
+		return std::max<idx_t>(grouping_sets.size(), 1);
 	}
 
 protected:

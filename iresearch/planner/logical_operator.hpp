@@ -77,6 +77,7 @@ public:
 	bool HasOwnVolatileExpressions() const;
 	//! Returns true if this operator or any of its descendants contains a volatile expression
 	bool HasVolatileExpressions() const;
+	bool ReturnsOneRow(const std::vector<TableIndex> &one_row_ctes = {}) const;
 
 	virtual std::string GetName() const;
 	virtual InsertionOrderPreservingMap<std::string> ParamsToString() const;

@@ -1546,7 +1546,7 @@ bool TrySplitMixedTsDictAggregates(
   duckdb::LogicalOperator& root, PlanIndex& index, duckdb::Binder& binder,
   std::vector<size_t>& ts_dict_calls) {
   auto& aggr = plan->Cast<duckdb::LogicalAggregate>();
-  if (!aggr.ReturnsOneRow() || aggr.children.size() != 1) {
+  if (!aggr.groups.empty() || aggr.children.size() != 1) {
     return false;
   }
   irs::containers::NodeHashMap<duckdb::TableIndex, duckdb::TableIndex>

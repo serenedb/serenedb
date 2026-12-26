@@ -1812,14 +1812,14 @@ def test_describe_reports_resolved_param_types(conn, query, oids, expected):
 @pytest.mark.parametrize(
     "query, param, columns, found",
     [
-        ("select * from unnest($1::text[])", b"{x,y}", [("unnest", 25)], [(b"x",), (b"y",)]),
+        ("select * from unnest($1::text[])", b"{x,y}", [("unnest", 25)], [[b"x"], [b"y"]]),
         (
             "select u.ord - 1 as at, u.k from unnest($1::int8[]) with ordinality as u(k, ord)",
             b"{7,8}",
             [("at", 20), ("k", 20)],
-            [(b"0", b"7"), (b"1", b"8")],
+            [[b"0", b"7"], [b"1", b"8"]],
         ),
-        ("select * from generate_series(1::int8, $1::int8) as g(n)", b"2", [("n", 20)], [(b"1",), (b"2",)]),
+        ("select * from generate_series(1::int8, $1::int8) as g(n)", b"2", [("n", 20)], [[b"1"], [b"2"]]),
     ],
 )
 def test_describe_of_a_function_over_a_parameter(conn, query, param, columns, found):

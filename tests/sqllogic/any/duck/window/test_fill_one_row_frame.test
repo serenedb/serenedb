@@ -17,3 +17,22 @@ id	partitioned	one_row
 4	100	100
 5	200	200
 6	300	300
+
+statement ok
+CREATE TABLE fill_by_partition (id INT, p INT, v INT);
+
+statement ok
+INSERT INTO fill_by_partition VALUES (1, 1, 5), (2, 1, NULL), (3, 1, 7), (4, 2, NULL);
+
+query
+SELECT id, fill(v) OVER (PARTITION BY p ORDER BY p) AS by_partition,
+       fill(v) OVER (PARTITION BY p, id ORDER BY p + id) AS by_both,
+       fill(v) OVER (PARTITION BY p ORDER BY id) AS by_id
+FROM fill_by_partition
+ORDER BY id;
+----
+id	by_partition	by_both	by_id
+1	5	5	5
+2	5	NULL	6
+3	7	7	7
+4	NULL	NULL	NULL

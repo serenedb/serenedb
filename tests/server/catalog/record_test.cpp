@@ -31,12 +31,12 @@
 #include <utility>
 #include <vector>
 
-#include "../engine_context.h"
-#include "catalog/definition.h"
-#include "catalog/definition_io.h"
-#include "catalog/record.h"
-#include "every_kind.h"
-#include "objects.h"
+#include "../engine_context.hpp"
+#include "catalog/definition.hpp"
+#include "catalog/definition_io.hpp"
+#include "catalog/record.hpp"
+#include "every_kind.hpp"
+#include "objects.hpp"
 
 namespace sdb::catalog {
 namespace {

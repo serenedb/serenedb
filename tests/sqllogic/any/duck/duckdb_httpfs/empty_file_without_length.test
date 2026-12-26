@@ -74,9 +74,18 @@ letters
 0
 
 
+onlyif duckdb
 statement error
 SELECT content FROM read_text(getvariable('fixture_url') || '/missing.txt');
 ----
+HTTP Error: HTTP GET error on '<slt:ignore>/missing.txt' (HTTP 404 Not Found)
+
+
+skipif duckdb
+statement error
+SELECT content FROM read_text(getvariable('fixture_url') || '/missing.txt');
+----
+db error: ERROR: HTTP GET error on '<slt:ignore>/missing.txt' (HTTP 404 Not Found)
 
 
 system ok

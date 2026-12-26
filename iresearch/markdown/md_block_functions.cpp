@@ -9,7 +9,7 @@
 #include "iresearch/common/text_parse.hpp"
 #include "iresearch/common/json_document.hpp"
 #include "iresearch/markdown/md_block_vocabulary.hpp"
-#include "iresearch/parser/parsed_data/create_scalar_function_info.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
@@ -1812,18 +1812,13 @@ void MdBlockFunctions::RegisterMdBlockToMdFunction(BuiltinFunctions &loader) {
 	// into a readable message. Found by following the throwing HELPERS, not the
 	// literal throws: the guard is two files away from every one of these.
 	md_block_to_md.SetFallible();
-	{
-		CreateScalarFunctionInfo info(std::move(md_block_to_md));
-		info.on_conflict = OnCreateConflict::ALTER_ON_CONFLICT;
-		FunctionDescription desc;
-		desc.parameter_names = {"block"};
-		desc.description = "Convert a single md_block struct to Markdown text.";
-		desc.examples = {"md_block_to_md({'kind': 'container', 'element_type': 'paragraph', 'content': 'hello', "
-		                 "'level': 0, 'encoding': 'text', 'attributes': map(), 'element_order': 0})"};
-		desc.categories = {"markdown"};
-		info.descriptions.push_back(desc);
-		loader.AddFunction(std::move(info));
-	}
+	loader.AddFunction(std::move(md_block_to_md))
+	    .descriptions.push_back({
+	        .description = "Convert a single md_block struct to Markdown text.",
+	        .examples = {"md_block_to_md({'kind': 'container', 'element_type': 'paragraph', 'content': 'hello', "
+	                     "'level': 0, 'encoding': 'text', 'attributes': map(), 'element_order': 0})"},
+	        .categories = {"markdown"},
+	    });
 }
 
 //===--------------------------------------------------------------------===//
@@ -1842,17 +1837,12 @@ void MdBlockFunctions::RegisterMdBlocksToMdFunction(BuiltinFunctions &loader) {
 	                               });
 
 	md_blocks_to_md.SetFallible();
-	{
-		CreateScalarFunctionInfo info(std::move(md_blocks_to_md));
-		info.on_conflict = OnCreateConflict::ALTER_ON_CONFLICT;
-		FunctionDescription desc;
-		desc.parameter_names = {"blocks"};
-		desc.description = "Convert a list of md_blocks to Markdown text.";
-		desc.examples = {"md_blocks_to_md([])"};
-		desc.categories = {"markdown"};
-		info.descriptions.push_back(desc);
-		loader.AddFunction(std::move(info));
-	}
+	loader.AddFunction(std::move(md_blocks_to_md))
+	    .descriptions.push_back({
+	        .description = "Convert a list of md_blocks to Markdown text.",
+	        .examples = {"md_blocks_to_md([])"},
+	        .categories = {"markdown"},
+	    });
 }
 
 //===--------------------------------------------------------------------===//
@@ -1992,17 +1982,12 @@ void MdBlockFunctions::RegisterMdBlocksToSectionsFunction(BuiltinFunctions &load
 	    });
 
 	md_blocks_to_sections.SetFallible();
-	{
-		CreateScalarFunctionInfo info(std::move(md_blocks_to_sections));
-		info.on_conflict = OnCreateConflict::ALTER_ON_CONFLICT;
-		FunctionDescription desc;
-		desc.parameter_names = {"blocks"};
-		desc.description = "Convert a list of md_blocks into structured sections.";
-		desc.examples = {"md_blocks_to_sections([])"};
-		desc.categories = {"markdown"};
-		info.descriptions.push_back(desc);
-		loader.AddFunction(std::move(info));
-	}
+	loader.AddFunction(std::move(md_blocks_to_sections))
+	    .descriptions.push_back({
+	        .description = "Convert a list of md_blocks into structured sections.",
+	        .examples = {"md_blocks_to_sections([])"},
+	        .categories = {"markdown"},
+	    });
 }
 
 //===--------------------------------------------------------------------===//
@@ -2040,17 +2025,12 @@ static void RegisterParseMarkdownToMdBlocks(BuiltinFunctions &loader) {
 		                  }
 	                  });
 	fn.SetFallible();
-	{
-		CreateScalarFunctionInfo info(std::move(fn));
-		info.on_conflict = OnCreateConflict::ALTER_ON_CONFLICT;
-		FunctionDescription desc;
-		desc.parameter_names = {"markdown"};
-		desc.description = "Parse Markdown text into a list of canonical md_block structs.";
-		desc.examples = {"parse_markdown_to_md_blocks('# Hello')"};
-		desc.categories = {"markdown"};
-		info.descriptions.push_back(desc);
-		loader.AddFunction(std::move(info));
-	}
+	loader.AddFunction(std::move(fn))
+	    .descriptions.push_back({
+	        .description = "Parse Markdown text into a list of canonical md_block structs.",
+	        .examples = {"parse_markdown_to_md_blocks('# Hello')"},
+	        .categories = {"markdown"},
+	    });
 }
 
 void MdBlockFunctions::Register(BuiltinFunctions &loader) {

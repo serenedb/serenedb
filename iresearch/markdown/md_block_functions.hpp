@@ -1,8 +1,7 @@
 #pragma once
 
-#include "iresearch/duckdb.hpp"
 #include "iresearch/common/json_document.hpp"
-#include "iresearch/function/scalar_function.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 
 #include <absl/base/attributes.h>
 

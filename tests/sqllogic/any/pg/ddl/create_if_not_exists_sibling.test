@@ -32,19 +32,11 @@ statement ok
 CREATE TYPE cine_mood AS ENUM ('a');
 
 
-skipif serenedb
 statement error
 CREATE TABLE IF NOT EXISTS cine_mood (a INT);
 ----
 db error: ERROR: type "cine_mood" already exists
 HINT: A relation has an associated type of the same name, so you must use a name that doesn't conflict with any existing type.
-
-
-onlyif serenedb
-statement error
-CREATE TABLE IF NOT EXISTS cine_mood (a INT);
-----
-db error: ERROR: type "cine_mood" already exists
 
 
 statement ok

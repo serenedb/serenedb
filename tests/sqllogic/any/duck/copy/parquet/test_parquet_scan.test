@@ -26,7 +26,7 @@ SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/
 
 # we don't need to explicitly use parquet_scan
 query rowsort
-SELECT * FROM "${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet"
+SELECT * FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet'
 ----
 0	t	0	0	0	0	0	0	\\x30312f30312f3039	\\x30	2009-01-01 00:00:00
 1	f	1	1	1	10	1.1	10.1	\\x30312f30312f3039	\\x31	2009-01-01 00:01:00
@@ -39,7 +39,7 @@ SELECT * FROM "${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plai
 
 # we can use table aliases here as well
 query rowsort
-SELECT tbl.* FROM "${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet" tbl
+SELECT tbl.* FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet' tbl
 ----
 0	t	0	0	0	0	0	0	\\x30312f30312f3039	\\x30	2009-01-01 00:00:00
 1	f	1	1	1	10	1.1	10.1	\\x30312f30312f3039	\\x31	2009-01-01 00:01:00
@@ -52,7 +52,7 @@ SELECT tbl.* FROM "${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_
 
 # and column aliases
 query rowsort
-SELECT tbl.a FROM "${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet" tbl(a)
+SELECT tbl.a FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet' tbl(a)
 ----
 0
 1

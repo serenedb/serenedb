@@ -200,3 +200,23 @@ SELECT finalize(to_aggregate_state({
 }, 'approx_top_k', ['VARCHAR', 'BIGINT']));
 ----
 <REGEX>:.*Invalid approx_top_k state - the filter must be empty.*
+
+
+statement error
+SELECT finalize(to_aggregate_state({
+	'k': 2::UBIGINT,
+	'values': [{'value': 'a'::VARCHAR, 'count': c::UBIGINT}]::STRUCT("value" VARCHAR, "count" UBIGINT)[],
+	'filter': list_transform(range(64), lambda x: 0::UBIGINT)
+}, 'approx_top_k', ['VARCHAR', 'BIGINT'])) FROM (VALUES (1), (2), (0)) t(c);
+----
+<REGEX>:.*Invalid approx_top_k state - the state values must have a count > 0.*
+
+
+statement error
+SELECT combine(s, s) FROM (SELECT to_aggregate_state({
+	'k': 2::UBIGINT,
+	'values': [{'value': 'a'::VARCHAR, 'count': c::UBIGINT}]::STRUCT("value" VARCHAR, "count" UBIGINT)[],
+	'filter': list_transform(range(64), lambda x: 0::UBIGINT)
+}, 'approx_top_k', ['VARCHAR', 'BIGINT']) AS s FROM (VALUES (1), (2), (0)) t(c));
+----
+<REGEX>:.*Invalid approx_top_k state - the state values must have a count > 0.*

@@ -101,20 +101,19 @@ class FunctionSet {
 
   Identifier name;
   std::vector<std::shared_ptr<const T>> functions;
-  void (*no_match_error)(
-    optional_ptr<ClientContext> context, const FunctionSet& functions,
-    const std::vector<LogicalType>& arguments,
-    const std::vector<std::pair<Identifier, LogicalType>>& named_arguments) =
-    nullptr;
+  void (*no_match_error)(optional_ptr<ClientContext> context,
+                         const FunctionSet& functions,
+                         const std::vector<LogicalType>& arguments,
+                         const std::vector<std::pair<Identifier, LogicalType>>&
+                           named_arguments) = nullptr;
 
  private:
   static bool IsTypeScoped(const std::shared_ptr<const T>& function) {
     return function->GetSignature().IsTypeScoped();
   }
   void TypeScopedLast() {
-    absl::c_stable_partition(functions, [](const auto& function) {
-      return !IsTypeScoped(function);
-    });
+    absl::c_stable_partition(
+      functions, [](const auto& function) { return !IsTypeScoped(function); });
   }
 
   std::vector<std::shared_ptr<const T>> _owners;

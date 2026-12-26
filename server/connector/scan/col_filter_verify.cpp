@@ -18,14 +18,14 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/scan/col_filter_verify.h"
+#include "connector/scan/col_filter_verify.hpp"
 
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
-#include "connector/scan/col_filter_share.h"
-#include "connector/scan/scan_state.h"
+#include "connector/scan/col_filter_share.hpp"
+#include "connector/scan/scan_state.hpp"
 
 namespace sdb::connector {
 

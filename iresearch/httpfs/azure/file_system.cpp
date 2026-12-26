@@ -41,7 +41,7 @@
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
 
-#include "catalog/secret.h"
+#include "catalog/secret.hpp"
 
 namespace irs::httpfs::azure {
 namespace {

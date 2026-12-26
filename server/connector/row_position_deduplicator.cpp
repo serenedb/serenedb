@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/row_position_deduplicator.h"
+#include "connector/row_position_deduplicator.hpp"
 
 #include <bit>
 #include <iresearch/common/types/selection_vector.hpp>
@@ -26,7 +26,7 @@
 #include <iresearch/utils/bit_utils.hpp>
 #include <limits>
 
-#include "connector/row_position.h"
+#include "connector/row_position.hpp"
 
 namespace sdb::connector {
 namespace {

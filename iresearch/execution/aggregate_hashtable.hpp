@@ -26,7 +26,7 @@ class RowBins;
 
 struct FlushMoveState;
 
-bool CanMarkRunStarts(PhysicalType type);
+bool IsRunKey(PhysicalType type);
 idx_t MarkRunStarts(DataChunk &groups, validity_t starts[]);
 
 //! GroupedAggregateHashTable is a linear probing HT that is used for computing

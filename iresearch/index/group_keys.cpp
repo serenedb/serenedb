@@ -80,7 +80,7 @@ GroupKeys::GroupKeys(const SegmentView& segment, const SummaryScope& scope,
     const auto type = key.type.InternalType();
     _columns.push_back(segment.Column(key.field));
     _row_bytes += duckdb::GetTypeIdSize(type);
-    _comparable &= duckdb::CanMarkRunStarts(type);
+    _comparable &= duckdb::IsRunKey(type);
   }
 }
 

@@ -939,7 +939,7 @@ using RunKeyAxis = FixedKeyTypeAxis<PhysicalType::VARCHAR>;
 static constexpr idx_t ROWS_PER_REPEAT = 8;
 static constexpr idx_t MAX_RUN_SKIP = 64;
 
-bool CanMarkRunStarts(PhysicalType type) {
+bool IsRunKey(PhysicalType type) {
 	return RunKeyAxis::Contains(type);
 }
 
@@ -950,7 +950,7 @@ static bool CanMarkRunStarts(const Vector &vector) {
 	if (vector.GetVectorType() == VectorType::DICTIONARY_VECTOR) {
 		return DictionaryVector::SelVector(vector).IsSet();
 	}
-	return CanMarkRunStarts(vector.GetType().InternalType());
+	return IsRunKey(vector.GetType().InternalType());
 }
 
 static void MarkRunStarts(Vector &vector, idx_t count, validity_t starts[]) {

@@ -2255,8 +2255,11 @@ static void ScrubInlineCode(std::string_view line, std::string &scrubbed) {
 }
 
 static bool IsTagCharacter(uint32_t c, bool first) {
+	if (c < 0x80) {
+		return absl::ascii_isalpha(c) || c == '_' || (!first && (absl::ascii_isdigit(c) || c == '/' || c == '-'));
+	}
 	const char category = irs::utf8_utils::CharPrimaryCategory(c);
-	return category == 'L' || c == '_' || (!first && (category == 'M' || category == 'N' || c == '/' || c == '-'));
+	return category == 'L' || (!first && (category == 'M' || category == 'N'));
 }
 
 static size_t TagLength(std::string_view text) {

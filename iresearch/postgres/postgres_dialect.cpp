@@ -82,8 +82,10 @@ bool AppendConstant(std::string& out, const duckdb::Value& value) {
     default:
       break;
   }
-  if (value.type().IsNumeric() ||
-      value.type().id() == duckdb::LogicalTypeId::BOOLEAN) {
+  if (irs::pg::IsMoney(value.type())) {
+    absl::StrAppend(&out, value.ToSQLString(), "::money");
+  } else if (value.type().id() == duckdb::LogicalTypeId::BOOLEAN ||
+             (value.type().IsNumeric() && !value.type().IsNamed())) {
     out += value.ToSQLString();
   } else {
     AppendText(kPostgresDialect, out,

@@ -78,6 +78,7 @@ std::string_view PostgresTypeName(std::string_view sql_name) noexcept;
 std::optional<std::string_view> PostgresReadCast(
   const duckdb::LogicalType& type, const PostgresType& remote);
 bool ComparesAsText(uint32_t oid) noexcept;
+bool KeyIsSentAsText(const duckdb::LogicalType& type) noexcept;
 bool WritesAsText(const duckdb::LogicalType& type, const PostgresType& remote);
 irs::pg::RemoteType WireType(const PostgresType& type);
 

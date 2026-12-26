@@ -41,6 +41,26 @@
 namespace sdb::remote {
 namespace {
 
+struct Array {
+  explicit Array(const duckdb::LogicalType& type) : element{&type} {
+    for (; element->id() == duckdb::LogicalTypeId::LIST &&
+           irs::pg::IsArrayDimension(*element);
+         ++dimensions) {
+      element = &duckdb::ListType::GetChildType(*element);
+    }
+  }
+
+  const duckdb::LogicalType* element;
+  uint32_t dimensions = 0;
+};
+
+bool KeepsDigits(const duckdb::LogicalType& parameter,
+                 const duckdb::LogicalType& value) {
+  const auto& element = *Array{value}.element;
+  return irs::pg::Type2Oid(*Array{parameter}.element) == irs::pg::kNumeric &&
+         (element.IsNumeric() || element.id() == duckdb::LogicalTypeId::VARCHAR);
+}
+
 duckdb::Vector ArrayOf(duckdb::Vector& values, duckdb::idx_t count) {
   values.Flatten();
   duckdb::Vector array{duckdb::LogicalType::LIST(values.GetType()), 1};
@@ -77,9 +97,7 @@ duckdb::Vector RowIds(duckdb::Vector& ids, duckdb::idx_t count) {
 
 duckdb::Vector Keys(duckdb::ClientContext& context, duckdb::Vector& keys,
                     duckdb::idx_t count) {
-  const auto type = keys.GetType().id();
-  if (type != duckdb::LogicalTypeId::ENUM &&
-      type != duckdb::LogicalTypeId::STRUCT) {
+  if (!KeyIsSentAsText(keys.GetType())) {
     return ArrayOf(keys, count);
   }
   duckdb::Vector text{duckdb::LogicalType::VARCHAR, count};
@@ -257,14 +275,20 @@ PostgresParameters::PostgresParameters(duckdb::ClientContext& context,
   sent.reserve(types.size());
   formats.reserve(types.size());
   remote.reserve(types.size());
-  for (const auto oid : types) {
+  for (size_t i = 0; i != types.size(); ++i) {
+    const auto& value = values[i].type();
     PostgresType type;
-    sent.push_back(
-      FromPostgres({.oid = oid}, type,
-                   [](std::string_view, std::string_view) { return nullptr; }));
-    formats.push_back(WritesAsText(sent.back(), type)
+    auto parameter = FromPostgres(
+      {.oid = types[i], .dimensions = Array{value}.dimensions}, type,
+      [](std::string_view, std::string_view) { return nullptr; });
+    if (KeepsDigits(parameter, value)) {
+      parameter = duckdb::LogicalType::VARCHAR;
+      type.read = PostgresType::Read::AsText;
+    }
+    formats.push_back(WritesAsText(parameter, type)
                         ? irs::pg::VarFormat::Text
                         : irs::pg::VarFormat::Binary);
+    sent.push_back(std::move(parameter));
     remote.push_back(WireType(type));
   }
   duckdb::DataChunk row;

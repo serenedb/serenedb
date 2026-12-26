@@ -260,7 +260,8 @@ void StoreVersion::UpdateStats(const StoreVersion& prev) {
       before.erase(it);
     }
   }
-  if (!absl::c_all_of(added, Opened) ||
+  if (before.size() == prev.entries.size() ||
+      !absl::c_all_of(added, Opened) ||
       !absl::c_all_of(
         patched, [](const Patched& view) { return Opened(view.new_view); })) {
     return;

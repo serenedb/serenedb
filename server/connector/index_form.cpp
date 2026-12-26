@@ -571,13 +571,17 @@ class FormBuilder final {
       NormalizedConjuncts(std::move(predicate), _columns, _context);
   }
 
-  std::optional<duckdb::LogicalType> KeyOfRows() const {
+  std::optional<duckdb::LogicalType> KeyOfRows() {
     if (_table) {
       return duckdb::LogicalType::ROW_TYPE;
     }
     const auto source = ResolveViewFastPath(
       _context, _relation.As<catalog::ViewDefinition>(), _index.options);
-    return source ? std::optional{source->GeneratedPkType()} : std::nullopt;
+    if (!source) {
+      return std::nullopt;
+    }
+    _form.remote_key = source->remote_key;
+    return source->GeneratedPkType();
   }
 
   const catalog::Change& _change;

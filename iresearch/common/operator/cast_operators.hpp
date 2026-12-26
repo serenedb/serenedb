@@ -1046,15 +1046,9 @@ struct TryCastBlobToUUID {
 	static inline bool Operation(SRC input, DST &result, Vector &result_vector, CastParameters &parameters) {
 		throw InternalException("Unsupported type for try cast blob to uuid");
 	}
-	template <class SRC, class DST>
-	static inline bool Operation(SRC input, DST &result, bool strict) {
-		throw InternalException("Unsupported type for try cast blob to uuid");
-	}
 };
 template <>
 bool TryCastBlobToUUID::Operation(string_t input, hugeint_t &result, Vector &result_vector, CastParameters &parameters);
-template <>
-bool TryCastBlobToUUID::Operation(string_t input, hugeint_t &result, bool strict);
 
 struct CastFromUUIDToUHugeint {
 	template <class SRC, class DST>

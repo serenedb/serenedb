@@ -459,14 +459,33 @@ class StatementWriter final {
     }
   }
 
-  void Column(const duckdb::ParsedColumn& column, bool nullable) {
+  void Column(const duckdb::ParsedColumn& column,
+              std::span<const duckdb::ParsedConstraint> constraints) {
+    bool nullable = true;
+    const duckdb::ParsedConstraint* named = nullptr;
+    for (const auto& constraint : constraints) {
+      if (!ForbidsNull(constraint) ||
+          !absl::c_linear_search(constraint.columns, column.name)) {
+        continue;
+      }
+      nullable = false;
+      if (constraint.type == ConstraintType::NotNull &&
+          !constraint.name.empty() && _syntax.constraints) {
+        named = &constraint;
+      }
+    }
     Name(column.name);
     if (column.serial) {
       Require(_syntax.serials, "create sequences");
       Add(" ", SerialName(column.type));
       return;
     }
-    Add(" ", _dialect.type_name(column.type, nullable));
+    Add(" ", _dialect.type_name(column.type, nullable || named));
+    if (named) {
+      Add(" CONSTRAINT ");
+      Name(named->name);
+      Add(" NOT NULL");
+    }
     const auto around = [&](std::string_view before, std::string_view after) {
       Add(before);
       Value(*column.value, column.type);
@@ -536,11 +555,7 @@ class StatementWriter final {
     std::string_view separator = " (";
     for (const auto& column : table.columns) {
       Add(std::exchange(separator, ", "));
-      Column(column,
-             absl::c_none_of(table.constraints, [&](const auto& constraint) {
-               return ForbidsNull(constraint) &&
-                      absl::c_linear_search(constraint.columns, column.name);
-             }));
+      Column(column, table.constraints);
     }
     for (const auto& constraint : table.constraints) {
       if (constraint.type == ConstraintType::NotNull) {
@@ -794,7 +809,7 @@ class StatementWriter final {
         [&](const Info::AddColumn& add) {
           Require(add.parent.empty(), "add a field to a column");
           Add("ADD COLUMN ", add.if_not_exists ? "IF NOT EXISTS " : "");
-          Column(add.column, absl::c_none_of(add.constraints, ForbidsNull));
+          Column(add.column, add.constraints);
           for (const auto& constraint : add.constraints) {
             if (constraint.type != ConstraintType::NotNull) {
               Add(", ADD ");

@@ -113,6 +113,12 @@ bool AppendOrder(std::string& out, const SqlOrder& order) {
 
 std::string TypeName(const duckdb::LogicalType& type, bool nullable) {
   auto name = PostgresTypeName(ToPostgres(type));
+  const auto collation = type.id() == duckdb::LogicalTypeId::VARCHAR
+                           ? duckdb::StringType::GetCollation(type)
+                           : std::string_view{};
+  if (collation == "C" || collation == "POSIX") {
+    absl::StrAppend(&name, " COLLATE \"", collation, "\"");
+  }
   name += nullable ? "" : " NOT NULL";
   return name;
 }

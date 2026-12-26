@@ -56,6 +56,11 @@ PerfectAggregateHashTable::~PerfectAggregateHashTable() { // NOLINT(bugprone-exc
 }
 
 template <class T>
+static uintptr_t GroupOf(T value, T min) {
+	return static_cast<uintptr_t>(value) - static_cast<uintptr_t>(min) + 1;
+}
+
+template <class T>
 static void ComputeGroupLocationTemplated(UnifiedVectorFormat &group_data, Value &min, uintptr_t *address_data,
                                           idx_t current_shift, idx_t count) {
 	auto data = UnifiedVectorFormat::GetData<T>(group_data);
@@ -68,21 +73,17 @@ static void ComputeGroupLocationTemplated(UnifiedVectorFormat &group_data, Value
 			// that is to say, they have no effect on the position of the element (because 0 << shift is 0)
 			// we only need to handle non-null values here
 			if (group_data.validity.RowIsValid(index)) {
-				D_ASSERT(data[index] >= min_val);
-				auto adjusted_value = UnsafeNumericCast<uintptr_t>((data[index] - min_val) + 1);
-				address_data[i] += adjusted_value << current_shift;
+				address_data[i] += GroupOf(data[index], min_val) << current_shift;
 			}
 		}
 	} else if (!group_data.sel->IsSet()) {
 		for (idx_t i = 0; i < count; i++) {
-			address_data[i] += UnsafeNumericCast<uintptr_t>((data[i] - min_val) + 1) << current_shift;
+			address_data[i] += GroupOf(data[i], min_val) << current_shift;
 		}
 	} else {
 		// no null values: we can directly compute the addresses
 		for (idx_t i = 0; i < count; i++) {
-			auto index = group_data.sel->get_index(i);
-			auto adjusted_value = UnsafeNumericCast<uintptr_t>((data[index] - min_val) + 1);
-			address_data[i] += adjusted_value << current_shift;
+			address_data[i] += GroupOf(data[group_data.sel->get_index(i)], min_val) << current_shift;
 		}
 	}
 }
@@ -176,8 +177,12 @@ bool PerfectAggregateHashTable::FindDictionaryStates(const Vector &group) {
 	idx_t new_count = 0;
 	idx_t row = 0;
 	while ((row = SetDictionaryAddresses(dictionary_addresses.data(), offsets, row, count, address_data)) < count) {
-		const auto entry = offsets.get_index(row);
-		dictionary_addresses[entry] = FindState(dictionary_groups[entry], new_states, new_count);
+		auto entry = offsets.get_index(row);
+		do {
+			dictionary_addresses[entry] = FindState(dictionary_groups[entry], new_states, new_count);
+			address_data[row] = dictionary_addresses[entry];
+			row++;
+		} while (row < count && !dictionary_addresses[entry = offsets.get_index(row)]);
 	}
 	InitializeNewStates(new_count);
 	return true;

@@ -6,7 +6,8 @@ CREATE TABLE gbl (
   n INTEGER,
   d TEXT USING COMPRESSION dict_fsst,
   c TEXT,
-  r TEXT USING COMPRESSION dict_fsst
+  r TEXT USING COMPRESSION dict_fsst,
+  k TEXT USING COMPRESSION dict_fsst NOT NULL
 ) WITH (compaction_interval = 0);
 
 
@@ -15,7 +16,8 @@ INSERT INTO gbl
 SELECT i, (i * 7919) % 1000,
        CASE WHEN i % 11 <> 0 THEN repeat('é', ((i * 48271) % 37)::INT) || ((i * 48271) % 500) END,
        CASE WHEN i < 150000 THEN 'same' END,
-       CASE WHEN i // 5000 % 7 <> 0 THEN repeat('x', (i // 5000 % 29)::INT) END
+       CASE WHEN i // 5000 % 7 <> 0 THEN repeat('x', (i // 5000 % 29)::INT) END,
+       repeat('k', (1 + i % 40)::INT)
 FROM range(300000) t(i);
 
 
@@ -174,6 +176,61 @@ SELECT (SELECT count(*) FROM entries) AS groups,
 ----
 groups	mismatches
 2	0
+
+
+# lttb and variant_group_object pack all rows of a chunk first, so they need its number of rows: one group for a
+# whole chunk, groups in runs, and both with another aggregate
+query
+SELECT g, variant_group_object(k, v::VARIANT)::TEXT AS object, len(lttb(v, v, 100)) AS points, sum(v) AS s
+FROM (SELECT 'a' AS g, 'k' || i AS k, i AS v FROM range(3) t(i) UNION ALL SELECT 'b', 'q' || i, i FROM range(2) t(i))
+GROUP BY g ORDER BY g;
+----
+g	object	points	s
+a	{'k0': 0, 'k1': 1, 'k2': 2}	3	3
+b	{'q0': 0, 'q1': 1}	2	1
+
+
+query
+SELECT c, len(lttb(id, n, 1000000)) AS points, count(*) AS rows, sum(n) AS s FROM gbl GROUP BY 1 ORDER BY 1 NULLS LAST;
+----
+c	points	rows	s
+same	150000	150000	74925000
+NULL	150000	150000	74925000
+
+
+query
+SELECT length(c) AS l, len(lttb(id, n, 1000000)) AS points, sum(n) AS s FROM gbl GROUP BY 1 ORDER BY 1 NULLS LAST;
+----
+l	points	s
+4	150000	74925000
+NULL	150000	74925000
+
+
+query
+SELECT g, len(variant_group_object(k, v::VARIANT)::TEXT) AS characters, len(lttb(v, v, 1000)) AS points
+FROM (SELECT i // 700 AS g, 'k' || i % 700 AS k, i AS v FROM range(2100) t(i)) GROUP BY g ORDER BY g;
+----
+g	characters	points
+0	8880	700
+1	9390	700
+2	9690	700
+
+
+# a dictionary holds lengths that the filter above has already excluded from the range of the groups
+query
+SELECT min(l) AS shortest, max(l) AS longest, count(*) AS groups
+FROM (SELECT l, count(*) FROM (SELECT length(k) AS l FROM gbl LIMIT 200000) WHERE l > 30 GROUP BY 1);
+----
+shortest	longest	groups
+31	40	10
+
+
+query
+SELECT min(l) > 20 AS above, count(*) > 0 AS some
+FROM (SELECT l, count(*) FROM (SELECT length(r) AS l FROM gbl LIMIT 280000) WHERE l > 20 GROUP BY 1);
+----
+above	some
+t	t
 
 
 # two scans feed one table of groups, each with dictionaries of its own

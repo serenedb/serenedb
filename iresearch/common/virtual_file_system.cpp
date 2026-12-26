@@ -16,6 +16,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -96,9 +97,11 @@ optional_ptr<CompressedFileSystem> VirtualFileSystem::FindCompressionFileSystem(
 			return file_system;
 		}
 	}
-	throw NotImplementedException(
-	    "Attempting to open a compressed file, but the compression type is not supported (compression type \"%s\")",
-	    resolved.ToString());
+	std::string known = "auto, none";
+	for (idx_t i = 0; i < count; i++) {
+		absl::StrAppend(&known, ", ", compression_systems[i].compression);
+	}
+	throw InvalidInputException("Unsupported COMPRESSION '%s', expected one of: %s", resolved.ToString(), known);
 }
 
 std::unique_ptr<FileHandle> VirtualFileSystem::OpenFileExtended(const OpenFileInfo &file, FileOpenFlags flags,

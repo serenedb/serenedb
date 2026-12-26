@@ -269,7 +269,7 @@ static std::unique_ptr<FunctionData> ParquetWriteBind(ClientContext &context, Co
 			} else if (roption == "V2") {
 				bind_data->parquet_version = ParquetVersion::V2;
 			} else {
-				throw BinderException("Expected parquet_version 'V1' or 'V2'");
+				throw InvalidInputException("Expected parquet_version 'V1' or 'V2'");
 			}
 		} else if (option_name == "geoparquet_version") {
 			const auto roption = absl::AsciiStrToUpper(option_values[0].ToString());
@@ -282,13 +282,17 @@ static std::unique_ptr<FunctionData> ParquetWriteBind(ClientContext &context, Co
 			} else if (roption == "BOTH") {
 				bind_data->geoparquet_version = GeoParquetVersion::BOTH;
 			} else {
-				throw BinderException("Expected geoparquet_version 'NONE', 'V1' or 'BOTH'");
+				throw InvalidInputException("Expected geoparquet_version 'NONE', 'V1', 'V2' or 'BOTH'");
 			}
 		} else if (option_name == "write_timestamp_as_int96") {
 			bind_data->write_timestamp_as_int96 = CopyOptionBool(option_values, option_name);
 		} else if (option_name == "timestamp_is_adjusted_to_utc") {
-			bind_data->timestamp_is_adjusted_to_utc =
-			    EnumFromString<TimeStampIsAdjustedToUTC>(option_values[0].ToString());
+			const auto adjusted = magic_enum::enum_cast<TimeStampIsAdjustedToUTC>(option_values[0].ToString(),
+			                                                                      magic_enum::case_insensitive);
+			if (!adjusted) {
+				throw InvalidInputException("Expected timestamp_is_adjusted_to_utc 'AUTO', 'TRUE' or 'FALSE'");
+			}
+			bind_data->timestamp_is_adjusted_to_utc = *adjusted;
 		} else {
 			throw InternalException("Unrecognized option for PARQUET: %s", option_name.c_str());
 		}

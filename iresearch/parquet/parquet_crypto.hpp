@@ -1,27 +1,32 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// parquet_crypto.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
+#include <absl/synchronization/mutex.h>
 #include <stdint.h>
+
+#include <memory>
 #include <string>
 
-#include "parquet_types.h"
 #include "iresearch/common/allocator.hpp"
-#include "iresearch/common/serializer/memory_stream.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/common/optional_idx.hpp"
-#include <memory>
+#include "iresearch/common/serializer/memory_stream.hpp"
 #include "iresearch/common/typedefs.hpp"
-#include <absl/synchronization/mutex.h>
 #include "iresearch/common/types/value.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "parquet_types.h"
 
 namespace duckdb {
+
 class ParquetAdditionalAuthenticatedData;
 class ClientContext;
 struct FunctionParameters;
@@ -33,127 +38,141 @@ class Allocator;
 class BufferedFileWriter;
 
 class ParquetKeys {
-public:
-	static std::shared_ptr<ParquetKeys> Get(ClientContext &context);
+ public:
+  static std::shared_ptr<ParquetKeys> Get(ClientContext& context);
 
-public:
-	void AddKey(const std::string &key_name, const std::string &key);
-	std::string GetKey(const std::string &key_name) const;
+ public:
+  void AddKey(const std::string& key_name, const std::string& key);
+  std::string GetKey(const std::string& key_name) const;
 
-private:
-	mutable absl::Mutex mutex;
-	irs::containers::NodeHashMap<std::string, std::string> keys ABSL_GUARDED_BY(mutex);
+ private:
+  mutable absl::Mutex mutex;
+  irs::containers::NodeHashMap<std::string, std::string> keys
+    ABSL_GUARDED_BY(mutex);
 };
 
 struct CryptoMetaData {
-	CryptoMetaData(Allocator &allocator);
-	void Initialize(std::string_view unique_file_identifier_p, int16_t row_group_ordinal = -1,
-	                int16_t column_ordinal = -1, int8_t module = -1, int16_t page_ordinal = -1);
-	void ClearAdditionalAuthenticatedData();
-	void SetModule(int8_t module_p);
-	bool IsEmpty() const;
+  CryptoMetaData(Allocator& allocator);
+  void Initialize(std::string_view unique_file_identifier_p,
+                  int16_t row_group_ordinal = -1, int16_t column_ordinal = -1,
+                  int8_t module = -1, int16_t page_ordinal = -1);
+  void ClearAdditionalAuthenticatedData();
+  void SetModule(int8_t module_p);
+  bool IsEmpty() const;
 
-public:
-	std::string unique_file_identifier = "";
-	int8_t module;
-	int16_t row_group_ordinal;
-	int16_t column_ordinal;
-	int16_t page_ordinal;
+ public:
+  std::string unique_file_identifier = "";
+  int8_t module;
+  int16_t row_group_ordinal;
+  int16_t column_ordinal;
+  int16_t page_ordinal;
 
-public:
-	std::unique_ptr<ParquetAdditionalAuthenticatedData> additional_authenticated_data;
+ public:
+  std::unique_ptr<ParquetAdditionalAuthenticatedData>
+    additional_authenticated_data;
 };
 
 class ParquetAdditionalAuthenticatedData {
-public:
-	explicit ParquetAdditionalAuthenticatedData(Allocator &allocator);
+ public:
+  explicit ParquetAdditionalAuthenticatedData(Allocator& allocator);
 
-public:
-	const_data_ptr_t data() const;
-	idx_t size() const;
-	idx_t GetPrefixSize() const;
-	void Rewind();
-	void WriteParquetAAD(const CryptoMetaData &crypto_meta_data);
+ public:
+  const_data_ptr_t data() const;
+  idx_t size() const;
+  idx_t GetPrefixSize() const;
+  void Rewind();
+  void WriteParquetAAD(const CryptoMetaData& crypto_meta_data);
 
-private:
-	template <typename T>
-	void WriteData(const T &val) {
-		additional_authenticated_data.WriteData(const_data_ptr_cast(&val), sizeof(val));
-	}
-	void WritePrefix(const std::string &prefix);
-	void WriteSuffix(const CryptoMetaData &crypto_meta_data);
+ private:
+  template<typename T>
+  void WriteData(const T& val) {
+    additional_authenticated_data.WriteData(const_data_ptr_cast(&val),
+                                            sizeof(val));
+  }
+  void WritePrefix(const std::string& prefix);
+  void WriteSuffix(const CryptoMetaData& crypto_meta_data);
 
-private:
-	static constexpr idx_t INITIAL_CAPACITY = 32;
+ private:
+  static constexpr idx_t INITIAL_CAPACITY = 32;
 
-	MemoryStream additional_authenticated_data;
-	optional_idx additional_authenticated_data_prefix_size;
+  MemoryStream additional_authenticated_data;
+  optional_idx additional_authenticated_data_prefix_size;
 };
 
 class ParquetEncryptionConfig {
-public:
-	ParquetEncryptionConfig(ClientContext &context, const Value &arg);
-	ParquetEncryptionConfig(std::string footer_key);
+ public:
+  ParquetEncryptionConfig(ClientContext& context, const Value& arg);
+  ParquetEncryptionConfig(std::string footer_key);
 
-public:
-	static std::shared_ptr<ParquetEncryptionConfig> Create(ClientContext &context, const Value &arg);
-	const std::string &GetFooterKey() const;
+ public:
+  static std::shared_ptr<ParquetEncryptionConfig> Create(ClientContext& context,
+                                                         const Value& arg);
+  const std::string& GetFooterKey() const;
 
-private:
-	//! The encryption key used for the footer
-	std::string footer_key;
+ private:
+  //! The encryption key used for the footer
+  std::string footer_key;
 };
 
 class ParquetCrypto {
-public:
-	//! Encrypted modules
-	static constexpr idx_t LENGTH_BYTES = 4;
-	static constexpr idx_t NONCE_BYTES = 12;
-	static constexpr idx_t TAG_BYTES = 16;
+ public:
+  //! Encrypted modules
+  static constexpr idx_t LENGTH_BYTES = 4;
+  static constexpr idx_t NONCE_BYTES = 12;
+  static constexpr idx_t TAG_BYTES = 16;
 
-	//! Block size we encrypt/decrypt
-	static constexpr idx_t CRYPTO_BLOCK_SIZE = 4096;
-	static constexpr idx_t BLOCK_SIZE = 16;
+  //! Block size we encrypt/decrypt
+  static constexpr idx_t CRYPTO_BLOCK_SIZE = 4096;
+  static constexpr idx_t BLOCK_SIZE = 16;
 
-	// Module types for encryption
-	static constexpr int8_t FOOTER = 0;
-	static constexpr int8_t COLUMN_METADATA = 1;
-	static constexpr int8_t DATA_PAGE = 2;
-	static constexpr int8_t DICTIONARY_PAGE = 3;
-	static constexpr int8_t DATA_PAGE_HEADER = 4;
-	static constexpr int8_t DICTIONARY_PAGE_HEADER = 5;
-	static constexpr int8_t COLUMN_INDEX = 6;
-	static constexpr int8_t OFFSET_INDEX = 7;
-	static constexpr int8_t BLOOM_FILTER_HEADER = 8;
-	static constexpr int8_t BLOOM_FILTER_BITSET = 9;
+  // Module types for encryption
+  static constexpr int8_t FOOTER = 0;
+  static constexpr int8_t COLUMN_METADATA = 1;
+  static constexpr int8_t DATA_PAGE = 2;
+  static constexpr int8_t DICTIONARY_PAGE = 3;
+  static constexpr int8_t DATA_PAGE_HEADER = 4;
+  static constexpr int8_t DICTIONARY_PAGE_HEADER = 5;
+  static constexpr int8_t COLUMN_INDEX = 6;
+  static constexpr int8_t OFFSET_INDEX = 7;
+  static constexpr int8_t BLOOM_FILTER_HEADER = 8;
+  static constexpr int8_t BLOOM_FILTER_BITSET = 9;
 
-	// Standard AAD length for file
-	static constexpr int32_t UNIQUE_FILE_ID_LEN = 8;
-	// Maximum Parquet AAD suffix bytes
-	static constexpr int32_t AAD_MAX_SUFFIX_BYTES = 7;
+  // Standard AAD length for file
+  static constexpr int32_t UNIQUE_FILE_ID_LEN = 8;
+  // Maximum Parquet AAD suffix bytes
+  static constexpr int32_t AAD_MAX_SUFFIX_BYTES = 7;
 
-public:
-	//! Decrypts the module at the transport's location
-	static AllocatedData ReadPlain(ThriftFileTransport &transport, const std::string &key,
-	                               const CryptoMetaData &crypto_meta_data);
-	//! Decrypts the module at the transport's location into [buffer_size] bytes
-	static uint32_t ReadData(ThriftFileTransport &transport, const data_ptr_t buffer, const uint32_t buffer_size,
-	                         const std::string &key, const CryptoMetaData &crypto_meta_data);
-	//! Encrypts [buffer_size] bytes into a module written to [out]
-	static uint32_t WriteData(WriteStream &out, const const_data_ptr_t buffer, const uint32_t buffer_size,
-	                          const std::string &key);
-	//! The unique file identifier of the algorithm a file is encrypted with
-	static std::string_view UniqueFileIdentifier(const duckdb_parquet::EncryptionAlgorithm &encryption_algorithm);
+ public:
+  //! Decrypts the module at the transport's location
+  static AllocatedData ReadPlain(ThriftFileTransport& transport,
+                                 const std::string& key,
+                                 const CryptoMetaData& crypto_meta_data);
+  //! Decrypts the module at the transport's location into [buffer_size] bytes
+  static uint32_t ReadData(ThriftFileTransport& transport,
+                           const data_ptr_t buffer, const uint32_t buffer_size,
+                           const std::string& key,
+                           const CryptoMetaData& crypto_meta_data);
+  //! Encrypts [buffer_size] bytes into a module written to [out]
+  static uint32_t WriteData(WriteStream& out, const const_data_ptr_t buffer,
+                            const uint32_t buffer_size, const std::string& key);
+  //! The unique file identifier of the algorithm a file is encrypted with
+  static std::string_view UniqueFileIdentifier(
+    const duckdb_parquet::EncryptionAlgorithm& encryption_algorithm);
 
-public:
-	static void AddKey(ClientContext &context, const FunctionParameters &parameters);
-	static bool ValidKey(const std::string &key);
+ public:
+  static void AddKey(ClientContext& context,
+                     const FunctionParameters& parameters);
+  static bool ValidKey(const std::string& key);
 
-public:
-	static int8_t GetModuleHeader(const duckdb_parquet::ColumnChunk &chunk, uint16_t page_ordinal);
-	static int8_t GetModule(const duckdb_parquet::ColumnChunk &chunk, PageType::type page_type, uint16_t page_ordinal);
-	static int16_t GetFinalPageOrdinal(const duckdb_parquet::ColumnChunk &chunk, uint8_t module, uint16_t page_ordinal);
-	static void GenerateAdditionalAuthenticatedData(Allocator &allocator, CryptoMetaData &aad_crypto_metadata);
+ public:
+  static int8_t GetModuleHeader(const duckdb_parquet::ColumnChunk& chunk,
+                                uint16_t page_ordinal);
+  static int8_t GetModule(const duckdb_parquet::ColumnChunk& chunk,
+                          PageType::type page_type, uint16_t page_ordinal);
+  static int16_t GetFinalPageOrdinal(const duckdb_parquet::ColumnChunk& chunk,
+                                     uint8_t module, uint16_t page_ordinal);
+  static void GenerateAdditionalAuthenticatedData(
+    Allocator& allocator, CryptoMetaData& aad_crypto_metadata);
 };
 
-} // namespace duckdb
+}  // namespace duckdb

@@ -59,7 +59,7 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/secret.h"
+#include "catalog/secret.hpp"
 
 namespace sdb::remote {
 namespace {
@@ -233,10 +233,10 @@ void LogBody(duckdb::ClientContext& context, std::string_view url,
     duckdb::Settings::Get<duckdb::IcebergLoggingPostBodyTruncateLimitSetting>(
       context);
   DUCKDB_LOG(context, duckdb::IcebergLogType, "%s",
-             absl::StrCat("POST ", url, " body=",
-                          limit == 0 ? "<body omitted>" : body.substr(0, limit),
-                          limit != 0 && body.size() > limit ? "... (truncated)"
-                                                            : ""));
+             absl::StrCat(
+               "POST ", url,
+               " body=", limit == 0 ? "<body omitted>" : body.substr(0, limit),
+               limit != 0 && body.size() > limit ? "... (truncated)" : ""));
 }
 
 class OAuthTokens final : public irs::cloud::TokenSource {
@@ -314,13 +314,12 @@ IcebergToken FetchIcebergToken(const IcebergCredentials& credentials,
   std::string basic;
   if (credentials.refresh_token.empty()) {
     AppendParameter(body, "grant_type", "client_credentials");
-    AppendParameter(body, "scope",
-                    credentials.scope.empty() ? "PRINCIPAL_ROLE:ALL"
-                                              : credentials.scope);
-    basic = absl::StrCat("Basic ",
-                         absl::Base64Escape(absl::StrCat(
-                           credentials.client_id, ":",
-                           credentials.client_secret)));
+    AppendParameter(
+      body, "scope",
+      credentials.scope.empty() ? "PRINCIPAL_ROLE:ALL" : credentials.scope);
+    basic = absl::StrCat(
+      "Basic ", absl::Base64Escape(absl::StrCat(credentials.client_id, ":",
+                                                credentials.client_secret)));
     headers.push_back({"Authorization", basic});
   } else {
     AppendParameter(body, "grant_type", "refresh_token");
@@ -343,9 +342,8 @@ IcebergToken FetchIcebergToken(const IcebergCredentials& credentials,
     },
     options);
   const auto refuse = [&](std::string_view reason) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
-      ERR_MSG("Could not get token from ", uri, ": ", reason));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
+                    ERR_MSG("Could not get token from ", uri, ": ", reason));
   };
   if (response.status == 0) {
     THROW_SQL_ERROR(
@@ -387,10 +385,9 @@ IcebergToken FetchIcebergToken(const IcebergCredentials& credentials,
 
 std::shared_ptr<irs::cloud::TokenSource> GoogleTokens(
   const IcebergCredentials& credentials, const irs::http::Options& options) {
-  const auto scope =
-    credentials.scope.empty()
-      ? std::string{irs::gcp::kScope}
-      : absl::StrReplaceAll(credentials.scope, {{",", " "}});
+  const auto scope = credentials.scope.empty()
+                       ? std::string{irs::gcp::kScope}
+                       : absl::StrReplaceAll(credentials.scope, {{",", " "}});
   const bool has_email = !credentials.client_email.empty();
   if (has_email != !credentials.private_key.empty()) {
     THROW_SQL_ERROR(
@@ -449,8 +446,7 @@ void IcebergRest::Connect(RemoteCall& call) {
       LogGuessedServer(call.session, credentials);
       auto options = irs::cloud::TokenOptions(HttpOptionsOf(call.session));
       options.logger = duckdb::Logger::Of(nullptr);
-      _tokens =
-        std::make_shared<OAuthTokens>(credentials, std::move(options));
+      _tokens = std::make_shared<OAuthTokens>(credentials, std::move(options));
     } else if (_settings.login == IcebergLogin::Google) {
       _tokens = GoogleTokens(credentials, HttpOptionsOf(call.session));
     }
@@ -463,8 +459,8 @@ void IcebergRest::Connect(RemoteCall& call) {
     if (response.status != 200) {
       ThrowRefused(call, request, response);
     }
-    const auto config = api::CatalogConfig::FromJSON(
-      Parse(call, request, response)->GetRoot());
+    const auto config =
+      api::CatalogConfig::FromJSON(Parse(call, request, response)->GetRoot());
     const auto property = [&](const char* name) -> const std::string* {
       for (const auto* values : {&config.overrides, &config.defaults}) {
         if (const auto it = values->find(name); it != values->end()) {
@@ -475,8 +471,8 @@ void IcebergRest::Connect(RemoteCall& call) {
     };
     if (const auto it = config.overrides.find("uri");
         it != config.overrides.end()) {
-      _base = absl::StrCat(WithScheme(WithoutSlashes(it->second), "http://"),
-                           "/v1");
+      _base =
+        absl::StrCat(WithScheme(WithoutSlashes(it->second), "http://"), "/v1");
     }
     if (const auto* prefix = property("prefix")) {
       const auto decoded = duckdb::StringUtil::URLDecode(*prefix);
@@ -548,8 +544,8 @@ irs::http::Response IcebergRest::Attempt(RemoteCall& call,
   irs::aws::Signature signature;
   std::array<char, 2 * irs::Sha256::kDigestSize> hash;
   if (_settings.login == IcebergLogin::SigV4) {
-    keys = SigningKeysOf(
-      *catalog::ValuesOf(&call.session, *SigningSecret(call)));
+    keys =
+      SigningKeysOf(*catalog::ValuesOf(&call.session, *SigningSecret(call)));
     const auto rest = WithoutScheme(url);
     const auto host = rest.substr(0, rest.find('/'));
     const auto signer = SignerOf(_settings, host);
@@ -558,18 +554,19 @@ irs::http::Response IcebergRest::Attempt(RemoteCall& call,
     std::string path;
     irs::aws::AppendUriEncoded(
       path, rest.substr(host.size(), rest.find('?') - host.size()), false);
-    signature = irs::aws::Sign(keys,
-                               {
-                                 .method = irs::http::MethodName(request.method),
-                                 .host = host,
-                                 .path = path,
-                                 .query = request.query,
-                                 .headers = headers,
-                                 .payload_hash = payload_hash,
-                                 .region = signer.region,
-                                 .service = signer.service,
-                               },
-                               absl::Now(), &_signing_keys);
+    signature =
+      irs::aws::Sign(keys,
+                     {
+                       .method = irs::http::MethodName(request.method),
+                       .host = host,
+                       .path = path,
+                       .query = request.query,
+                       .headers = headers,
+                       .payload_hash = payload_hash,
+                       .region = signer.region,
+                       .service = signer.service,
+                     },
+                     absl::Now(), &_signing_keys);
     headers.push_back({"x-amz-date", signature.Datetime()});
     headers.push_back({"x-amz-content-sha256", payload_hash});
     if (!keys.session_token.empty()) {
@@ -633,8 +630,8 @@ std::unique_ptr<duckdb::JSONDocument> IcebergRest::Parse(
   const RemoteCall& call, const IcebergRequest& request,
   const irs::http::Response& response) const {
   duckdb::JSONParseError error;
-  auto document = duckdb::JSONDocument::TryParse(
-    response.body.data(), response.body.size(), error);
+  auto document = duckdb::JSONDocument::TryParse(response.body.data(),
+                                                 response.body.size(), error);
   if (!document) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FDW_ERROR),
@@ -686,8 +683,7 @@ bool IcebergRest::ForEachPage(RemoteCall& call, IcebergRequest request,
     if (!response.Success()) {
       ThrowRefused(call, request, response);
     }
-    auto page =
-      Page::FromJSON(Parse(call, request, response)->GetRoot());
+    auto page = Page::FromJSON(Parse(call, request, response)->GetRoot());
     token = page.next_page_token ? std::move(page.next_page_token->value)
                                  : std::string{};
     use(std::move(page));
@@ -745,8 +741,8 @@ bool IcebergRest::HasSchema(RemoteCall& call, std::string_view schema) {
     request.method = method;
     return Send(call, request);
   };
-  auto response = Can(IcebergCan::FindSchema) ? ask(Method::Head)
-                                              : irs::http::Response{};
+  auto response =
+    Can(IcebergCan::FindSchema) ? ask(Method::Head) : irs::http::Response{};
   const auto answers = [&] {
     return response.Success() || response.status == 403 ||
            response.status == 404;
@@ -818,15 +814,16 @@ std::optional<api::LoadTableResult> IcebergRest::Table(
 
 std::optional<api::LoadViewResult> IcebergRest::View(RemoteCall& call,
                                                      const RemotePath& view) {
-  if (!Can(IcebergCan::GetView) || (Can(IcebergCan::ListViews) &&
-                                    !MaySendName(call, view, "views"))) {
+  if (!Can(IcebergCan::GetView) ||
+      (Can(IcebergCan::ListViews) && !MaySendName(call, view, "views"))) {
     return std::nullopt;
   }
   return Load<api::LoadViewResult>(call, {.path = PathOf(view, "views")});
 }
 
-std::vector<api::StorageCredential> IcebergRest::Keys(
-  RemoteCall& call, const RemotePath& table, std::string_view plan) {
+std::vector<api::StorageCredential> IcebergRest::Keys(RemoteCall& call,
+                                                      const RemotePath& table,
+                                                      std::string_view plan) {
   IcebergRequest request{
     .path = absl::StrCat(PathOf(table, "tables"), "/credentials"),
     .delegates = true,

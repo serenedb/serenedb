@@ -36,13 +36,13 @@
 #include <variant>
 #include <vector>
 
-#include "catalog/builtin.h"
-#include "catalog/references.h"
-#include "catalog/role_graph.h"
-#include "catalog/search_path.h"
-#include "catalog/statement/describe.h"
-#include "catalog/tree.h"
-#include "catalog/view.h"
+#include "catalog/builtin.hpp"
+#include "catalog/references.hpp"
+#include "catalog/role_graph.hpp"
+#include "catalog/search_path.hpp"
+#include "catalog/statement/describe.hpp"
+#include "catalog/tree.hpp"
+#include "catalog/view.hpp"
 #include "connector/relation_plan.hpp"
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/execution/expression_executor.hpp"

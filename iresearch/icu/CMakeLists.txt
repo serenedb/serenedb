@@ -1,4 +1,3 @@
-
 set(ICU_EXTENSION_FILES
     collation/collation_collator.cpp
     collation/collation_loader.cpp
@@ -28,19 +27,20 @@ set(ICU_EXTENSION_FILES
     text/text_unit.cpp
     text/generated/text_data.cpp
     icu_extension.cpp
-    icu-current.cpp
-    icu-dateadd.cpp
-    icu-datefunc.cpp
-    icu-datepart.cpp
-    icu-datesub.cpp
-    icu-datetrunc.cpp
-    icu-makedate.cpp
-    icu-list-range.cpp
-    icu-table-range.cpp
-    icu-strptime.cpp
-    icu-timebucket.cpp
-    icu-timezone.cpp
-    icu-bucket.cpp
-    icu-zone-lut.cpp)
+    icu_current.cpp
+    icu_dateadd.cpp
+    icu_datefunc.cpp
+    icu_datepart.cpp
+    icu_datesub.cpp
+    icu_datetrunc.cpp
+    icu_makedate.cpp
+    icu_list_range.cpp
+    icu_table_range.cpp
+    icu_strptime.cpp
+    icu_timebucket.cpp
+    icu_timezone.cpp
+    icu_bucket.cpp
+    icu_zone_lut.cpp
+)
 
 build_extension_library(icu NO_WARNINGS ${ICU_EXTENSION_FILES})

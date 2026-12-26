@@ -27,7 +27,7 @@
 #include "iresearch/common/index_vector.hpp"
 #include "iresearch/parser/parsed_data/write_info.hpp"
 #include "iresearch/planner/operator/logical_write.hpp"
-#include "search/conflict_target.h"
+#include "search/conflict_target.hpp"
 
 namespace duckdb {
 

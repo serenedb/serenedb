@@ -18,15 +18,15 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "every_kind.h"
+#include "every_kind.hpp"
 
 #include <iresearch/common/types/value.hpp>
 #include <memory>
 #include <string>
 #include <utility>
 
-#include "objects.h"
-#include "search/index_form.h"
+#include "objects.hpp"
+#include "search/index_form.hpp"
 
 namespace sdb::catalog::test {
 namespace {

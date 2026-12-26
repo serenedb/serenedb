@@ -27,11 +27,11 @@
 #include <variant>
 #include <vector>
 
-#include "catalog/rights.h"
-#include "catalog/session.h"
-#include "catalog/source.h"
-#include "catalog/statement/table.h"
-#include "catalog/transactions.h"
+#include "catalog/rights.hpp"
+#include "catalog/session.hpp"
+#include "catalog/source.hpp"
+#include "catalog/statement/table.hpp"
+#include "catalog/transactions.hpp"
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parser/statement/checkpoint_statement.hpp"
@@ -40,10 +40,10 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "pg/catalog/utils/lookup.h"
-#include "pg/connection_context.h"
-#include "pg/progress_registry.h"
-#include "search/store.h"
+#include "pg/catalog/utils/lookup.hpp"
+#include "pg/connection_context.hpp"
+#include "pg/progress_registry.hpp"
+#include "search/store.hpp"
 
 namespace duckdb {
 
@@ -100,9 +100,9 @@ void CheckArgument(const VacuumInfo& info) {
                                        : ") requires an object name"));
   }
   const auto expects = [&](std::string_view what) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                    ERR_MSG("VACUUM (", absl::AsciiStrToUpper(option),
-                            ") expects ", what));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("VACUUM (", absl::AsciiStrToUpper(option), ") expects ", what));
   };
   if (scope == VacuumScope::DATABASE && info.target.IsQualified()) {
     expects("a single database name");
@@ -136,9 +136,9 @@ class StoresToMaintain final {
                     .header.oid);
         break;
       case VacuumScope::DATABASE:
-        AddPlace(binder.GetLookup().Get(NameSet::Places,
-                                        Asked{.name = info.target}),
-                 true);
+        AddPlace(
+          binder.GetLookup().Get(NameSet::Places, Asked{.name = info.target}),
+          true);
         break;
       case VacuumScope::ALL:
         AddEverything();
@@ -152,10 +152,9 @@ class StoresToMaintain final {
   [[noreturn]] void RefuseServer(const Object& server) const {
     sdb::catalog::ThrowRemoteCannot(
       server,
-      absl::StrCat("run VACUUM (",
-                   VacuumMaintenanceOption(_options.maintenance,
-                                           _options.scope),
-                   ")"));
+      absl::StrCat(
+        "run VACUUM (",
+        VacuumMaintenanceOption(_options.maintenance, _options.scope), ")"));
   }
 
   const Object& Target(ObjectType type, const QualifiedName& name) const {
@@ -192,9 +191,8 @@ class StoresToMaintain final {
     if (relation.header.kind == Kind::Table) {
       stores.push_back(oid);
     } else {
-      _view.VersionOf(oid).ForEachIndex(oid, [&](const Object& index) {
-        stores.push_back(index.header.oid);
-      });
+      _view.VersionOf(oid).ForEachIndex(
+        oid, [&](const Object& index) { stores.push_back(index.header.oid); });
     }
     if (stores.size() != before && !TakesPart(relation, name)) {
       stores.resize(before);
@@ -236,10 +234,10 @@ class StoresToMaintain final {
   }
 
   void AddEverything() {
-    _view.Stored().ForEachIn(
-      0, NameSet::Places, [&](std::string_view, const ObjectPtr& place) {
-        AddPlace(*place, false);
-      });
+    _view.Stored().ForEachIn(0, NameSet::Places,
+                             [&](std::string_view, const ObjectPtr& place) {
+                               AddPlace(*place, false);
+                             });
   }
 
   Binder& _binder;
@@ -264,9 +262,9 @@ void Maintain(ClientContext& context, sdb::search::Store& store,
             Settings::Get<"sdb_compact_target_segments", uint32_t>(context));
           !status.ok()) {
         context.InterruptCheck();
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                        ERR_MSG("failed to compact \"", name,
-                                "\": ", status.message()));
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("failed to compact \"", name, "\": ", status.message()));
       }
       break;
     case VacuumMaintenance::NONE:
@@ -306,10 +304,9 @@ void CheckColumns(const Object& table, const std::vector<Identifier>& columns) {
   for (const std::string_view name : columns) {
     sdb::catalog::RequireColumn(table, name);
     if (!seen.insert(name).second) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
-        ERR_MSG("column \"", name, "\" of relation \"", table.header.name,
-                "\" appears more than once"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+                      ERR_MSG("column \"", name, "\" of relation \"",
+                              table.header.name, "\" appears more than once"));
     }
   }
 }
@@ -356,19 +353,18 @@ BoundStatement Binder::Bind(VacuumStatement& statement) {
     CheckArgument(info);
     return BindMaintenance(*this, StoresToMaintain{*this, info}.Take());
   }
-  return BindRun(
-    *this, info.options.vacuum ? kVacuum : "ANALYZE",
-    [warning = CheckTarget(*this, info),
-     vacuum = info.options.vacuum](ClientContext& context) {
-      auto& connection = sdb::ConnectionContext::Get(context);
-      if (vacuum) {
-        connection.PreventInTransactionBlock("VACUUM");
-      }
-      if (!warning.empty()) {
-        connection.AddNotice(
-          SQL_ERROR_DATA(ERR_CODE(ERRCODE_WARNING), ERR_MSG(warning)));
-      }
-    });
+  return BindRun(*this, info.options.vacuum ? kVacuum : "ANALYZE",
+                 [warning = CheckTarget(*this, info),
+                  vacuum = info.options.vacuum](ClientContext& context) {
+                   auto& connection = sdb::ConnectionContext::Get(context);
+                   if (vacuum) {
+                     connection.PreventInTransactionBlock("VACUUM");
+                   }
+                   if (!warning.empty()) {
+                     connection.AddNotice(SQL_ERROR_DATA(
+                       ERR_CODE(ERRCODE_WARNING), ERR_MSG(warning)));
+                   }
+                 });
 }
 
 BoundStatement Binder::Bind(CheckpointStatement& statement) {
@@ -380,8 +376,7 @@ BoundStatement Binder::Bind(CheckpointStatement& statement) {
                  .object->header.oid;
   }
   return BindRun(*this, "CHECKPOINT", [database](ClientContext& context) {
-    const auto status =
-      sdb::catalog::Transactions::Get().TruncateLog(&context);
+    const auto status = sdb::catalog::Transactions::Get().TruncateLog(&context);
     if (!status.ok()) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Checkpoint failed for database \"",

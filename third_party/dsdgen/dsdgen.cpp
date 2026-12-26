@@ -3,7 +3,7 @@
 #include "iresearch/utils/containers/reserve.hpp"
 #include "append_info-c.hpp"
 #include "dsdgen_helpers.hpp"
-#include "catalog/definition.h"
+#include "catalog/definition.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/main/client_context.hpp"

@@ -30,9 +30,9 @@
 #include <string>
 #include <thread>
 
-#include "commands.h"
-#include "executor.h"
-#include "line_source.h"
+#include "commands.hpp"
+#include "executor.hpp"
+#include "line_source.hpp"
 
 namespace {
 

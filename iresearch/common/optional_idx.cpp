@@ -1,13 +1,26 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/common/optional_idx.hpp"
 
 namespace duckdb {
 
 void optional_idx::ThrowInvalidInitialization() {
-	throw InternalException("optional_idx cannot be initialized with an invalid index");
+  throw InternalException(
+    "optional_idx cannot be initialized with an invalid index");
 }
 
 void optional_idx::ThrowNotSet() {
-	throw InternalException("Attempting to get the index of an optional_idx that is not set");
+  throw InternalException(
+    "Attempting to get the index of an optional_idx that is not set");
 }
 
-} // namespace duckdb
+}  // namespace duckdb

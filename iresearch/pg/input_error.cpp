@@ -35,9 +35,9 @@
 #include <source_location>
 #include <string>
 
-#include "catalog/session.h"
-#include "pg/catalog/functions/pg_catalog/regproc.h"
-#include "pg/catalog/utils/session.h"
+#include "catalog/session.hpp"
+#include "pg/catalog/functions/pg_catalog/regproc.hpp"
+#include "pg/catalog/utils/session.hpp"
 
 namespace irs::pg {
 namespace {

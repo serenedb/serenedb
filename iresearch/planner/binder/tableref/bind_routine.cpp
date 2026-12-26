@@ -26,11 +26,11 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/definition.h"
-#include "catalog/kind.h"
-#include "catalog/names.h"
-#include "catalog/object.h"
-#include "catalog/oid.h"
+#include "catalog/definition.hpp"
+#include "catalog/kind.hpp"
+#include "catalog/names.hpp"
+#include "catalog/object.hpp"
+#include "catalog/oid.hpp"
 #include "iresearch/function/window/rows_functions.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
@@ -189,10 +189,9 @@ BoundStatement Binder::BindBody(const Object& function, RoutineBody body) {
     references.push_back(std::make_unique<ColumnRefExpression>(
       name, parameters->GetBindingAlias()));
   }
-  auto node = body.query
-                ? std::move(body.query)
-                : SelectNode::Of(std::move(body.expression),
-                                 std::make_unique<EmptyTableRef>());
+  auto node = body.query ? std::move(body.query)
+                         : SelectNode::Of(std::move(body.expression),
+                                          std::make_unique<EmptyTableRef>());
   const auto child = CreateBinder(context, this);
   child->macro_binding = parameters.get();
   ExpressionBinder binder{*child, context};
@@ -201,8 +200,8 @@ BoundStatement Binder::BindBody(const Object& function, RoutineBody body) {
   return child->BindNode(*node);
 }
 
-UnfoldedQuery Binder::UnfoldRoutine(
-  TableFunctionRef& ref, std::span<const Object* const> overloads) {
+UnfoldedQuery Binder::UnfoldRoutine(TableFunctionRef& ref,
+                                    std::span<const Object* const> overloads) {
   auto& call = ref.function->Cast<FunctionExpression>();
   const auto location = call.GetQueryLocation().CursorPosition();
   auto chosen = ChooseRoutine(*this, overloads, call, 0);
@@ -212,10 +211,9 @@ UnfoldedQuery Binder::UnfoldRoutine(
   const bool is_procedure =
     definition.type == FunctionDefinition::Type::Procedure;
   if (is_procedure && !allow_procedure_call) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
-                    ERR_MSG(name, "() is a procedure"),
-                    ERR_HINT("To call a procedure, use CALL."),
-                    CURSOR_POS(location));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE), ERR_MSG(name, "() is a procedure"),
+      ERR_HINT("To call a procedure, use CALL."), CURSOR_POS(location));
   }
   if (!is_procedure && allow_procedure_call &&
       !sdb::catalog::IsBuiltin(function.header.oid)) {
@@ -299,8 +297,8 @@ BoundStatement Binder::BindRoutine(TableFunctionRef& ref,
                            definition.result.size() == 1 &&
                            IsRowType(definition.result.front().type);
   if (returns_row) {
-    unfolded.node = FieldsOf(std::move(unfolded.node),
-                             definition.result.front().type);
+    unfolded.node =
+      FieldsOf(std::move(unfolded.node), definition.result.front().type);
   }
   const bool with_ordinality =
     ref.with_ordinality == OrdinalityType::WITH_ORDINALITY;
@@ -335,8 +333,7 @@ BoundStatement Binder::BindRoutine(TableFunctionRef& ref,
   }
   std::vector<sdb::catalog::Oid> oids;
   if (returns_row) {
-    oids =
-      sdb::catalog::ColumnsOfRow(View(), definition.result.front().type);
+    oids = sdb::catalog::ColumnsOfRow(View(), definition.result.front().type);
   } else {
     auto types = TypesOf(query, definition);
     query.plan =
@@ -372,8 +369,7 @@ BoundStatement Binder::BindRoutine(TableFunctionRef& ref,
   binding->node = node;
   binding->row_is_value = gives_value && !with_ordinality;
   if (ref.alias.empty()) {
-    binding->function =
-      ref.function->Cast<FunctionExpression>().FunctionName();
+    binding->function = ref.function->Cast<FunctionExpression>().FunctionName();
   }
   if (!column.empty()) {
     binding->AddColumnAlias(column, 0);

@@ -34,8 +34,8 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/object.h"
-#include "catalog/source.h"
+#include "catalog/object.hpp"
+#include "catalog/source.hpp"
 
 namespace sdb::remote {
 

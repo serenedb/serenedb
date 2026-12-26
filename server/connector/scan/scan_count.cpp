@@ -23,8 +23,8 @@
 #include <iresearch/search/count/make.hpp>
 #include <utility>
 
-#include "connector/scan/scan_plan.h"
-#include "connector/scan/scan_state.h"
+#include "connector/scan/scan_plan.hpp"
+#include "connector/scan/scan_state.hpp"
 
 namespace sdb::connector {
 namespace {

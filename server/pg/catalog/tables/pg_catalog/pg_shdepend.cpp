@@ -18,10 +18,10 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/session.h"
-#include "pg/catalog/tables/tables.h"
-#include "pg/catalog/utils/columns.h"
-#include "pg/catalog/utils/comments.h"
+#include "catalog/session.hpp"
+#include "pg/catalog/tables/tables.hpp"
+#include "pg/catalog/utils/columns.hpp"
+#include "pg/catalog/utils/comments.hpp"
 
 using sdb::catalog::Kind;
 using sdb::catalog::Object;

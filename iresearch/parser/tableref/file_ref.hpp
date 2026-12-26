@@ -32,8 +32,7 @@ class FileRef final : public TableRef {
  public:
   static constexpr auto TYPE = TableReferenceType::FILE;
 
-  explicit FileRef(std::string path)
-    : TableRef{TYPE}, path{std::move(path)} {}
+  explicit FileRef(std::string path) : TableRef{TYPE}, path{std::move(path)} {}
 
   std::string ToString() const final;
   bool Equals(const TableRef& other) const final;

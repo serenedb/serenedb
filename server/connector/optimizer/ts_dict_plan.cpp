@@ -77,16 +77,16 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/builtin.h"
-#include "connector/functions/search.h"
-#include "connector/functions/ts_query_codec.h"
+#include "catalog/builtin.hpp"
+#include "connector/functions/search.hpp"
+#include "connector/functions/ts_query_codec.hpp"
 #include "connector/index_expression.hpp"
-#include "connector/optimizer/iresearch_plan.h"
+#include "connector/optimizer/iresearch_plan.hpp"
 #include "connector/optimizer/iresearch_plan_common.hpp"
-#include "connector/scan/scan_bind.h"
+#include "connector/scan/scan_bind.hpp"
 #include "connector/search_filter_builder.hpp"
-#include "connector/term_dict.h"
-#include "search/index_form.h"
+#include "connector/term_dict.hpp"
+#include "search/index_form.hpp"
 
 namespace sdb::optimizer {
 namespace {

@@ -28,8 +28,8 @@
 #include <string>
 #include <vector>
 
-#include "connector/column_id.h"
-#include "connector/term_dict.h"
+#include "connector/column_id.hpp"
+#include "connector/term_dict.hpp"
 
 namespace irs {
 

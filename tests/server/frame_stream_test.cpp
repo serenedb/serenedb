@@ -27,7 +27,7 @@
 #include <iresearch/utils/string.hpp>
 #include <vector>
 
-#include "server/utils/frame_stream.h"
+#include "server/utils/frame_stream.hpp"
 
 namespace {
 

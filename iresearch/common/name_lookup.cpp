@@ -33,10 +33,9 @@ NameMatch FindField(const LogicalType& type, std::string_view written) {
   if (type.id() != LogicalTypeId::STRUCT && type.id() != LogicalTypeId::UNION) {
     return {};
   }
-  return FindName(StructType::GetChildTypes(type), written,
-                  [](const auto& field) -> std::string_view {
-                    return field.first;
-                  });
+  return FindName(
+    StructType::GetChildTypes(type), written,
+    [](const auto& field) -> std::string_view { return field.first; });
 }
 
 bool EndsWithIgnoringCase(const QualifiedName& name,
@@ -235,9 +234,8 @@ void ThrowAmbiguousName(std::string_view written, QueryLocation location) {
 }
 
 void ThrowListedTwice(std::string_view column, std::string_view option) {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
-    ERR_MSG("Duplicate column \"", column, "\" in ", option));
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+                  ERR_MSG("Duplicate column \"", column, "\" in ", option));
 }
 
 void ThrowTwoMeanings(std::string_view written, std::string_view nearer,

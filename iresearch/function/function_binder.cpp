@@ -27,9 +27,9 @@
 #include <algorithm>
 #include <string>
 
-#include "catalog/builtin.h"
-#include "catalog/rights.h"
-#include "catalog/view.h"
+#include "catalog/builtin.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/view.hpp"
 #include "iresearch/common/name_lookup.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/string_util.hpp"
@@ -57,12 +57,9 @@ struct Call {
     : positional{std::move(children)} {}
   explicit Call(
     std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments) {
-    const auto first_named =
-      absl::c_find_if(arguments, [](const auto& argument) {
-        return !argument.first.empty();
-      });
-    positional.reserve(
-      static_cast<size_t>(first_named - arguments.begin()));
+    const auto first_named = absl::c_find_if(
+      arguments, [](const auto& argument) { return !argument.first.empty(); });
+    positional.reserve(static_cast<size_t>(first_named - arguments.begin()));
     std::for_each(arguments.begin(), first_named, [&](auto& argument) {
       positional.push_back(std::move(argument.second));
     });
@@ -256,13 +253,12 @@ Value PlaceOption(ClientContext& context, const Expression& argument,
   std::string error;
   auto cast = value.TryCastAs(context, option.type, &error);
   if (!cast) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("Could not cast value ", value.ToSQLString(),
-              " to named parameter ",
-              SQLQuotedIdentifier::ToString(option.name), " of type ",
-              option.type.ToString(), ": ", error),
-      CURSOR_POS(argument.GetQueryLocation().CursorPosition()));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Could not cast value ", value.ToSQLString(),
+                            " to named parameter ",
+                            SQLQuotedIdentifier::ToString(option.name),
+                            " of type ", option.type.ToString(), ": ", error),
+                    CURSOR_POS(argument.GetQueryLocation().CursorPosition()));
   }
   return *std::move(cast);
 }
@@ -310,12 +306,13 @@ NamedPlace PlaceNamed(const SimpleFunction& function, NamedPlaces& places,
     case NameConflict::GivenByPosition:
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_SYNTAX_ERROR),
-        ERR_MSG("Named argument '", argument.ToString(),
-                "' cannot be used for parameter ",
-                SQLQuotedIdentifier::ToString(name),
-                " because it has already been provided as a positional argument "
-                "in function call to ",
-                SQLQuotedIdentifier::ToString(function.GetName())),
+        ERR_MSG(
+          "Named argument '", argument.ToString(),
+          "' cannot be used for parameter ",
+          SQLQuotedIdentifier::ToString(name),
+          " because it has already been provided as a positional argument "
+          "in function call to ",
+          SQLQuotedIdentifier::ToString(function.GetName())),
         CURSOR_POS(argument.GetQueryLocation().CursorPosition()));
   }
   return place;
@@ -393,8 +390,7 @@ void Arrange(const SimpleFunction& function, BoundSimpleFunction& bound,
       default:
         break;
     }
-    auto& argument =
-      i < std::min(places, passed) ? arguments[i] : by_name[i];
+    auto& argument = i < std::min(places, passed) ? arguments[i] : by_name[i];
     add(argument ? std::move(argument) : DefaultOf(function, parameter),
         parameter);
   }
@@ -432,9 +428,8 @@ class TemplateTypes {
   };
 
   static auto Find(auto& self, std::string_view name) {
-    return absl::c_find_if(self._templates, [&](const Template& each) {
-      return each.name == name;
-    });
+    return absl::c_find_if(
+      self._templates, [&](const Template& each) { return each.name == name; });
   }
 
   void Unify(std::string_view name, const LogicalType& given,
@@ -541,8 +536,8 @@ void TemplateTypes::ThrowDiffers(const Template& bound,
                                  const LogicalType& given,
                                  const Expression& argument) const {
   const auto& steps = bound.steps;
-  auto inferred =
-    absl::StrCat(" - '", steps.front().ToString(), "', from first occurrence\n");
+  auto inferred = absl::StrCat(" - '", steps.front().ToString(),
+                               "', from first occurrence\n");
   for (idx_t i = 2; i < steps.size(); i += 2) {
     absl::StrAppend(&inferred, " - '", steps[i].ToString(), "', by promoting '",
                     steps[i - 2].ToString(), "' + '", steps[i - 1].ToString(),
@@ -570,7 +565,8 @@ void ResolveTemplates(
   TemplateTypes templates{context, function};
   for (idx_t i = 0; i < types.size(); ++i) {
     if (types[i].IsTemplated()) {
-      templates.Infer(types[i], ToLogicalType(ArgumentTypeOf({}, *arguments[i])),
+      templates.Infer(types[i],
+                      ToLogicalType(ArgumentTypeOf({}, *arguments[i])),
                       *arguments[i]);
     }
   }
@@ -589,11 +585,10 @@ void RequireResolved(const BoundSimpleFunction& function) {
       if (part.id() == LogicalTypeId::TEMPLATE) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE),
-          ERR_MSG("Function ",
-                  SQLQuotedIdentifier::ToString(function.GetName()),
-                  " has a template parameter type '",
-                  TemplateType::GetName(part),
-                  "' that could not be resolved to a concrete type"));
+          ERR_MSG(
+            "Function ", SQLQuotedIdentifier::ToString(function.GetName()),
+            " has a template parameter type '", TemplateType::GetName(part),
+            "' that could not be resolved to a concrete type"));
       }
       return false;
     });
@@ -716,9 +711,9 @@ void ExtractCollations(const LogicalType& source, const LogicalType& target,
     }
     case LogicalTypeId::STRUCT:
     case LogicalTypeId::TUPLE: {
-      const auto& type =
-        StructType::IsStruct(target) && target.HasParameters() ? target
-                                                               : source;
+      const auto& type = StructType::IsStruct(target) && target.HasParameters()
+                           ? target
+                           : source;
       const auto matches = MatchFields(type, source);
       for (idx_t i = 0; i < matches.size(); ++i) {
         if (!matches[i].IsValid()) {
@@ -810,8 +805,8 @@ void PushCollations(ClientContext& context, BoundSimpleFunction& function,
     auto& argument = arguments[i];
     const auto collated = WithCollations(
       types[i].IsComplete() ? types[i] : argument->GetReturnType(), collations);
-    argument =
-      BoundCastExpression::AddCastToType(context, std::move(argument), collated);
+    argument = BoundCastExpression::AddCastToType(context, std::move(argument),
+                                                  collated);
     if (IsPlainText(argument->GetReturnType())) {
       argument->SetReturnType(collated);
     }
@@ -959,14 +954,14 @@ std::unique_ptr<Expression> BindChosen(
   const bool null_gives_null =
     function->GetNullHandling() == FunctionNullHandling::DEFAULT_NULL_HANDLING;
   const bool keep = function->HasBindExpressionCallback();
-  if (null_gives_null &&
-      (absl::c_any_of(call.positional,
-                      [&](const auto& argument) {
-                        return FoldsToNull(context, *argument, keep);
-                      }) ||
-       absl::c_any_of(call.named, [&](const auto& argument) {
-         return FoldsToNull(context, *argument.second, keep);
-       }))) {
+  if (null_gives_null && (absl::c_any_of(call.positional,
+                                         [&](const auto& argument) {
+                                           return FoldsToNull(context,
+                                                              *argument, keep);
+                                         }) ||
+                          absl::c_any_of(call.named, [&](const auto& argument) {
+                            return FoldsToNull(context, *argument.second, keep);
+                          }))) {
     return NullOf(function->GetReturnType());
   }
   auto bound =
@@ -1052,8 +1047,8 @@ void FunctionBinder::PlaceConstants(
                            argument->GetQueryLocation());
       }
       named_parameters.insert(
-        name, PlaceArgument(_context, *argument,
-                            signature.GetKwargs()->GetType()));
+        name,
+        PlaceArgument(_context, *argument, signature.GetKwargs()->GetType()));
       continue;
     }
     const auto index = place.parameter.GetIndex();
@@ -1084,8 +1079,8 @@ void FunctionBinder::PlaceConstants(
       CastToParameterType(_context, *value, parameter.GetType()));
   }
   for (idx_t i = places; i < positional.size(); ++i) {
-    parameters.push_back(PlaceArgument(_context, *positional[i],
-                                       signature.GetArgs()->GetType()));
+    parameters.push_back(
+      PlaceArgument(_context, *positional[i], signature.GetArgs()->GetType()));
   }
   signature.FillNamedDefaults(_context, named_parameters);
 }
@@ -1196,9 +1191,9 @@ std::unique_ptr<BoundAggregateExpression> FunctionBinder::BindAggregateFunction(
     return nullptr;
   }
   Execute(_context, _binder, function);
-  return BindAggregate(
-    _context, _binder, functions.GetFunctionByOffset(chosen.GetIndex()),
-    Call{std::move(arguments)}, std::move(filter), type);
+  return BindAggregate(_context, _binder,
+                       functions.GetFunctionByOffset(chosen.GetIndex()),
+                       Call{std::move(arguments)}, std::move(filter), type);
 }
 
 std::unique_ptr<BoundWindowExpression> FunctionBinder::BindWindowFunction(
@@ -1206,10 +1201,9 @@ std::unique_ptr<BoundWindowExpression> FunctionBinder::BindWindowFunction(
   std::vector<std::unique_ptr<Expression>> children,
   const std::vector<LogicalType>& order_types,
   const std::vector<LogicalType>& argument_order_types) const {
-  return BindWindow(_context, _binder,
-                    std::make_shared<const WindowFunction>(function),
-                    Call{std::move(children)}, order_types,
-                    argument_order_types);
+  return BindWindow(
+    _context, _binder, std::make_shared<const WindowFunction>(function),
+    Call{std::move(children)}, order_types, argument_order_types);
 }
 
 std::unique_ptr<BoundWindowExpression> FunctionBinder::BindWindowFunction(
@@ -1224,10 +1218,9 @@ std::unique_ptr<BoundWindowExpression> FunctionBinder::BindWindowFunction(
     return nullptr;
   }
   Execute(_context, _binder, function);
-  return BindWindow(_context, _binder,
-                    functions.GetFunctionByOffset(chosen.GetIndex()),
-                    Call{std::move(arguments)}, order_types,
-                    argument_order_types);
+  return BindWindow(
+    _context, _binder, functions.GetFunctionByOffset(chosen.GetIndex()),
+    Call{std::move(arguments)}, order_types, argument_order_types);
 }
 
 ResolvedFunction<BoundScalarFunction> FunctionBinder::ResolveFunction(

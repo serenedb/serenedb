@@ -24,8 +24,8 @@
 #include <string_view>
 #include <vector>
 
-#include "network/pg/hba.h"
-#include "pg/catalog/tables/tables.h"
+#include "network/pg/hba.hpp"
+#include "pg/catalog/tables/tables.hpp"
 
 namespace sdb::pg {
 namespace {

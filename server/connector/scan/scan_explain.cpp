@@ -31,14 +31,14 @@
 #include <span>
 #include <string_view>
 
-#include "connector/column_id.h"
-#include "connector/functions/vector.h"
-#include "connector/scan/scan_bind.h"
-#include "connector/scan/scan_function.h"
-#include "connector/scan/scan_state.h"
+#include "connector/column_id.hpp"
+#include "connector/functions/vector.hpp"
+#include "connector/scan/scan_bind.hpp"
+#include "connector/scan/scan_function.hpp"
+#include "connector/scan/scan_state.hpp"
 #include "connector/search_filter_printer.hpp"
-#include "connector/term_dict.h"
-#include "search/scorer_options.h"
+#include "connector/term_dict.hpp"
+#include "search/scorer_options.hpp"
 
 namespace sdb::connector {
 namespace {

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/pg/auth_file.h"
+#include "network/pg/auth_file.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>

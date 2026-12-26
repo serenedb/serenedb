@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/common/vector/constant_vector.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -13,81 +16,86 @@
 namespace duckdb {
 
 struct ConstantVector {
-	template <class T>
-	static void VerifyVectorType(const Vector &vector) {
+  template<typename T>
+  static void VerifyVectorType(const Vector& vector) {
 #ifdef DUCKDB_DEBUG_NO_SAFETY
-		D_ASSERT(StorageTypeCompatible<T>(vector.GetType().InternalType()));
+    D_ASSERT(StorageTypeCompatible<T>(vector.GetType().InternalType()));
 #else
-		if (!StorageTypeCompatible<T>(vector.GetType().InternalType())) {
-			throw InternalException("Expected vector of type %s, but found vector of type %s", GetTypeId<T>(),
-			                        vector.GetType().InternalType());
-		}
+    if (!StorageTypeCompatible<T>(vector.GetType().InternalType())) {
+      throw InternalException(
+        "Expected vector of type %s, but found vector of type %s",
+        GetTypeId<T>(), vector.GetType().InternalType());
+    }
 #endif
-	}
+  }
 
-	static void VerifyConstantVector(const Vector &vector) {
+  static void VerifyConstantVector(const Vector& vector) {
 #ifdef DUCKDB_DEBUG_NO_SAFETY
-		D_ASSERT(vector.GetVectorType() == VectorType::CONSTANT_VECTOR);
+    D_ASSERT(vector.GetVectorType() == VectorType::CONSTANT_VECTOR);
 #else
-		if (vector.GetVectorType() != VectorType::CONSTANT_VECTOR) {
-			throw InternalException("Operation requires a constant vector but a non-constant vector was encountered");
-		}
+    if (vector.GetVectorType() != VectorType::CONSTANT_VECTOR) {
+      throw InternalException(
+        "Operation requires a constant vector but a non-constant vector was "
+        "encountered");
+    }
 #endif
-	}
+  }
 
-	static inline const_data_ptr_t GetData(const Vector &vector) {
-		VerifyConstantVector(vector);
-		return vector.GetBufferRef() ? vector.GetBufferRef()->GetData() : nullptr;
-	}
-	static inline data_ptr_t GetData(Vector &vector) {
-		VerifyConstantVector(vector);
-		return vector.GetBufferRef() ? vector.BufferMutable().GetData() : nullptr;
-	}
-	template <class T>
-	static inline const T *GetDataUnsafe(const Vector &vector) {
-		return reinterpret_cast<const T *>(GetData(vector));
-	}
-	template <class T>
-	static inline T *GetDataUnsafe(Vector &vector) {
-		return reinterpret_cast<T *>(GetData(vector));
-	}
-	template <class T>
-	static inline const T *GetData(const Vector &vector) {
-		VerifyVectorType<T>(vector);
-		return GetDataUnsafe<T>(vector);
-	}
-	template <class T>
-	static inline T *GetData(Vector &vector) {
-		VerifyVectorType<T>(vector);
-		return GetDataUnsafe<T>(vector);
-	}
-	static inline bool IsNull(const Vector &vector) {
-		D_ASSERT(vector.GetVectorType() == VectorType::CONSTANT_VECTOR);
-		auto &validity = vector.Buffer().GetValidityMask();
-		return !validity.RowIsValid(0);
-	}
-	//! Sets a vector to be a constant NULL vector
-	DUCKDB_API static void SetNull(Vector &vector, count_t count);
-	DUCKDB_API static void SetNull(Vector &vector, bool is_null);
-	static inline ValidityMask &Validity(Vector &vector) {
-		D_ASSERT(vector.GetVectorType() == VectorType::CONSTANT_VECTOR);
-		auto &validity = vector.BufferMutable().GetValidityMask();
-		return validity;
-	}
-	static inline const ValidityMask &Validity(const Vector &vector) {
-		D_ASSERT(vector.GetVectorType() == VectorType::CONSTANT_VECTOR);
-		auto &validity = vector.Buffer().GetValidityMask();
-		return validity;
-	}
-	DUCKDB_API static const SelectionVector *ZeroSelectionVector(idx_t count, SelectionVector &owned_sel);
-	DUCKDB_API static const SelectionVector *ZeroSelectionVector();
-	//! Turns "vector" into a constant vector by referencing a value
-	DUCKDB_API static void Reference(Vector &vector, const Value &value, count_t count);
-	//! Turns "vector" into a constant vector by referencing a value within the source vector
-	DUCKDB_API static void Reference(Vector &vector, count_t count, const Vector &source, idx_t position,
-	                                 idx_t source_count);
+  static inline const_data_ptr_t GetData(const Vector& vector) {
+    VerifyConstantVector(vector);
+    return vector.GetBufferRef() ? vector.GetBufferRef()->GetData() : nullptr;
+  }
+  static inline data_ptr_t GetData(Vector& vector) {
+    VerifyConstantVector(vector);
+    return vector.GetBufferRef() ? vector.BufferMutable().GetData() : nullptr;
+  }
+  template<typename T>
+  static inline const T* GetDataUnsafe(const Vector& vector) {
+    return reinterpret_cast<const T*>(GetData(vector));
+  }
+  template<typename T>
+  static inline T* GetDataUnsafe(Vector& vector) {
+    return reinterpret_cast<T*>(GetData(vector));
+  }
+  template<typename T>
+  static inline const T* GetData(const Vector& vector) {
+    VerifyVectorType<T>(vector);
+    return GetDataUnsafe<T>(vector);
+  }
+  template<typename T>
+  static inline T* GetData(Vector& vector) {
+    VerifyVectorType<T>(vector);
+    return GetDataUnsafe<T>(vector);
+  }
+  static inline bool IsNull(const Vector& vector) {
+    D_ASSERT(vector.GetVectorType() == VectorType::CONSTANT_VECTOR);
+    auto& validity = vector.Buffer().GetValidityMask();
+    return !validity.RowIsValid(0);
+  }
+  //! Sets a vector to be a constant NULL vector
+  static void SetNull(Vector& vector, count_t count);
+  static void SetNull(Vector& vector, bool is_null);
+  static inline ValidityMask& Validity(Vector& vector) {
+    D_ASSERT(vector.GetVectorType() == VectorType::CONSTANT_VECTOR);
+    auto& validity = vector.BufferMutable().GetValidityMask();
+    return validity;
+  }
+  static inline const ValidityMask& Validity(const Vector& vector) {
+    D_ASSERT(vector.GetVectorType() == VectorType::CONSTANT_VECTOR);
+    auto& validity = vector.Buffer().GetValidityMask();
+    return validity;
+  }
+  static const SelectionVector* ZeroSelectionVector(idx_t count,
+                                                    SelectionVector& owned_sel);
+  static const SelectionVector* ZeroSelectionVector();
+  //! Turns "vector" into a constant vector by referencing a value
+  static void Reference(Vector& vector, const Value& value, count_t count);
+  //! Turns "vector" into a constant vector by referencing a value within the
+  //! source vector
+  static void Reference(Vector& vector, count_t count, const Vector& source,
+                        idx_t position, idx_t source_count);
 
-	static const sel_t ZERO_VECTOR[STANDARD_VECTOR_SIZE];
+  static const sel_t ZERO_VECTOR[STANDARD_VECTOR_SIZE];
 };
 
-} // namespace duckdb
+}  // namespace duckdb

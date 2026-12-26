@@ -26,7 +26,7 @@
 #include <string>
 #include <vector>
 
-#include "pg/catalog/tables/tables.h"
+#include "pg/catalog/tables/tables.hpp"
 
 using irs::pg::Type2Oid;
 

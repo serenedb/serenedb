@@ -1,0 +1,63 @@
+statement ok
+CREATE FUNCTION nac_scalar("X" INT, y INT DEFAULT 5) RETURNS INT LANGUAGE sql AS 'SELECT "X" * 100 + y';
+
+
+query
+SELECT nac_scalar(3) AS positional, nac_scalar("X" => 3) AS exact, nac_scalar(x => 3) AS folded, nac_scalar("Y" => 4, x => 3) AS swapped;
+----
+positional	exact	folded	swapped
+305	305	305	304
+
+
+statement error
+SELECT nac_scalar(3, x => 4);
+----
+db error: ERROR: Macro nac_scalar() does not support the supplied arguments. You might need to add explicit type casts.
+Candidate macros:
+	nac_scalar(X INTEGER, y INTEGER := 5)
+
+
+statement ok
+CREATE FUNCTION nac_table("X" INT) RETURNS TABLE (y INT) LANGUAGE sql AS 'SELECT "X" + 1';
+
+
+query
+SELECT * FROM nac_table(x => 3);
+----
+y
+4
+
+
+statement ok
+CREATE TABLE nac_log (v INT);
+
+
+statement ok
+CREATE PROCEDURE nac_procedure("V" INT) LANGUAGE sql AS 'INSERT INTO nac_log VALUES ("V")';
+
+
+statement ok
+CALL nac_procedure(v => 7);
+
+
+query
+SELECT * FROM nac_log;
+----
+v
+7
+
+
+statement ok
+DROP PROCEDURE nac_procedure;
+
+
+statement ok
+DROP TABLE nac_log;
+
+
+statement ok
+DROP FUNCTION nac_table;
+
+
+statement ok
+DROP FUNCTION nac_scalar;

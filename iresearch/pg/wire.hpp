@@ -93,6 +93,8 @@ struct StartupParameter {
 };
 
 void WriteSslRequest(duckdb::message::Buffer& out);
+void WriteCancelRequest(duckdb::message::Buffer& out,
+                        std::string_view backend_key);
 void WriteStartupMessage(duckdb::message::Buffer& out, uint32_t version,
                          std::span<const StartupParameter> parameters);
 void WriteQuery(duckdb::message::Buffer& out, std::string_view query);

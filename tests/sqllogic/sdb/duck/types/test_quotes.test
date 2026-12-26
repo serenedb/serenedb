@@ -36,8 +36,8 @@ e	CAST(1 AS uhugeint)	numeric
 f	CAST(1 AS tinyint)	smallint
 g	CAST(1 AS hugeint)	numeric
 h	CAST(1.0 AS double)	double precision
-i	CAST(1 AS SMALLINT)	smallint
-j	CAST(1 AS INTEGER)	integer
+i	CAST(1 AS smallint)	smallint
+j	CAST(1 AS integer)	integer
 
 statement ok
 CREATE VIEW v_small  AS SELECT CAST(1 AS SMALLINT);

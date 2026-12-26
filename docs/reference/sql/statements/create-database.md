@@ -53,7 +53,7 @@ The options are stored with the database and become the defaults of the tables c
 
 `[WITH] TABLESPACE [=] name` creates the database in a [tablespace](./create-tablespace.md): its tables and its inverted indexes on views go there unless they name another tablespace. Without `TABLESPACE`, a database is created in `pg_default`, the server directory. `pg_database.dattablespace` shows the tablespace of a database, and a tablespace holding a database cannot be dropped.
 
-A database created inside a transaction is visible to other sessions only once that transaction commits. Until then, creating a database of the same name from another session fails.
+A database created inside a transaction is visible to other sessions only once that transaction commits. When two transactions create a database of the same name, the one that commits second fails.
 
 ## Connection limits
 
@@ -70,11 +70,11 @@ A login beyond the limit fails with `too many connections for database "name"`. 
 
 ## Dropping a database
 
-`DROP DATABASE [IF EXISTS] name [CASCADE | RESTRICT]` removes a database together with its tables, indexes and files. With `IF EXISTS`, dropping a missing database is not an error. As in PostgreSQL, it cannot run inside a transaction block and cannot be rolled back:
+`DROP DATABASE [IF EXISTS] name [[WITH] (FORCE)] [CASCADE | RESTRICT]` removes a database together with its tables, indexes and files. With `IF EXISTS`, dropping a missing database is not an error. As in PostgreSQL, it cannot run inside a transaction block and cannot be rolled back:
 
 <SqlLogicTest id="reference/sql/statements/create-database/example_005" />
 
-Only the owner of a database, or a member of the owning role, can drop it. A database that other sessions are connected to cannot be dropped: as in PostgreSQL, `DROP DATABASE` gives them five seconds to disconnect and fails if any is still connected then. The database's own [jobs](./create-job.md) don't count as sessions: `DROP DATABASE` drops them with the database and interrupts their running runs, as `DROP JOB` does. Neither can the database the session itself is connected to or has switched to with `USE` be dropped:
+Only the owner of a database, or a member of the owning role, can drop it. A database that other sessions are connected to, or have switched to with `USE`, cannot be dropped: as in PostgreSQL, `DROP DATABASE` gives them five seconds to leave and fails if any is still there then, and the hint names their processes. `WITH (FORCE)` ends these sessions first. The database's own [jobs](./create-job.md) don't count as sessions: `DROP DATABASE` drops them with the database and interrupts their running runs, as `DROP JOB` does. Neither can the database the session itself is connected to or has switched to with `USE` be dropped:
 
 <SqlLogicTest id="reference/sql/statements/create-database/example_006" />
 

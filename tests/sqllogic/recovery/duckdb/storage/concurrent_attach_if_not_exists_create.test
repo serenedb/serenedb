@@ -9,12 +9,12 @@ concurrentloop x 0 10
 
 foreach name db1 db2 db3 db4 db5
 
-# serened's writers don't wait for each other: creating a database another transaction creates fails, as sdb/pg/ddl/create_database_uncommitted_visibility.test expects, so the statement retries until that transaction commits
+# serened's writers don't wait for each other: of two that create a database the first to commit wins, as sdb/pg/ddl/create_database_uncommitted_visibility.test expects, so the other one retries
 statement ok retry 40 backoff 250ms
 CREATE DATABASE IF NOT EXISTS ${name};
 
 statement ok
-create table ${name}.tbl${x}(i INTEGER)
+create table ${name}.public.tbl${x}(i INTEGER)
 
 endloop
 

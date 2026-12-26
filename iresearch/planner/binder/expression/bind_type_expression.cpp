@@ -1,131 +1,169 @@
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database_manager.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/common/stack_depth.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression_binder.hpp"
-#include "iresearch/planner/expression_binder/constant_binder.hpp"
-#include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
-#include "iresearch/common/sql_identifier.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/strings/str_cat.h>
 
+#include <memory>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "iresearch/common/sql_identifier.hpp"
+#include "iresearch/common/stack_depth.hpp"
+#include "iresearch/common/type_visitor.hpp"
+#include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/function/type_constructor.hpp"
+#include "iresearch/parser/expression/type_expression.hpp"
+#include "iresearch/parser/parsed_expression_iterator.hpp"
+#include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/definition_recorder.hpp"
+#include "iresearch/planner/expression/bound_constant_expression.hpp"
+#include "iresearch/planner/expression_binder.hpp"
+#include "iresearch/planner/expression_binder/constant_binder.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
+
 namespace duckdb {
+namespace {
 
-static bool IsValidTypeLookup(optional_ptr<CatalogEntry> entry) {
-	if (!entry) {
-		return false;
-	}
-	return entry->Cast<TypeCatalogEntry>().user_type.id() != LogicalTypeId::INVALID;
+using sdb::catalog::NameSet;
+
+Value ConstantOf(ClientContext& context, const Expression& bound,
+                 std::string_view what, QueryLocation location) {
+  if (bound.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
+    return bound.Cast<BoundConstantExpression>().GetValue();
+  }
+  if (!bound.IsFoldable()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG(what, " is not a constant"),
+                    CURSOR_POS(location.CursorPosition()));
+  }
+  return ExpressionExecutor::EvaluateScalar(context, bound);
 }
 
-BindResult ExpressionBinder::BindExpression(TypeExpression &type_expr, idx_t depth) {
-	auto result_expr = std::make_unique<BoundConstantExpression>(Value::TYPE(BindTypeExpression(type_expr)));
-	result_expr->SetQueryLocation(type_expr.GetQueryLocation());
-	return BindResult(std::move(result_expr));
+template<typename Visit>
+void VisitTypes(ParsedExpression& expression, const Visit& visit) {
+  if (expression.GetExpressionClass() == ExpressionClass::TYPE) {
+    visit(expression.Cast<TypeExpression>());
+  }
+  ParsedExpressionIterator::EnumerateChildren(
+    expression, [&](ParsedExpression& child) { VisitTypes(child, visit); });
 }
 
-LogicalType ExpressionBinder::BindTypeExpression(TypeExpression &type_expr) {
-	StackDepth::Check();
-	if (type_expr.GetBoundType().id() != LogicalTypeId::INVALID) {
-		return type_expr.GetBoundType();
-	}
-	auto &type_name = type_expr.GetTypeName();
+}  // namespace
 
-	QueryErrorContext error_context(type_expr);
-	EntryLookupInfo type_lookup(CatalogType::TYPE_ENTRY, QualifiedName(type_name), error_context);
-
-	optional_ptr<CatalogEntry> entry = nullptr;
-
-	auto bound_name = Binder::BindTableName(binder.EntryRetriever(), type_expr.GetQualifiedName());
-	auto &type_catalog = bound_name.Catalog();
-	bool is_qualified = bound_name.Path().size() > 1;
-
-	if (type_catalog.empty() && !DatabaseManager::Get(context).HasAttachedDatabase()) {
-		// Look in the system catalog if no catalog was specified
-		entry = Catalog::GetSystemCatalog(context)
-		            .LookupEntry(binder.entry_retriever, EntryLookupInfo(type_lookup, bound_name),
-		                         OnEntryNotFound::THROW_EXCEPTION)
-		            .entry;
-	} else {
-		// Try to search from most specific to least specific
-		// The search path should already have been set to the correct catalog/schema,
-		// in case we are looking for a type in the same schema as a table we are creating
-
-		entry = binder.entry_retriever.GetEntry(AclMode::NoRights, EntryLookupInfo(type_lookup, bound_name),
-		                                        OnEntryNotFound::RETURN_NULL);
-
-		if (!IsValidTypeLookup(entry)) {
-			if (is_qualified) {
-				// re-run the lookup to report the qualification that was given
-				entry = binder.entry_retriever.GetEntry(AclMode::NoRights, EntryLookupInfo(type_lookup, bound_name),
-				                                        OnEntryNotFound::THROW_EXCEPTION);
-			}
-			entry = binder.entry_retriever.GetEntry(
-			    AclMode::NoRights,
-			    EntryLookupInfo(type_lookup, QualifiedName(type_catalog, Identifier::InvalidSchema(),
-			                                               type_lookup.GetEntryIdentifier())),
-			    OnEntryNotFound::RETURN_NULL);
-		}
-		if (!IsValidTypeLookup(entry)) {
-			entry = binder.entry_retriever.GetEntry(
-			    AclMode::NoRights,
-			    EntryLookupInfo(type_lookup, QualifiedName(Identifier::InvalidCatalog(), Identifier::InvalidSchema(),
-			                                               type_lookup.GetEntryIdentifier())),
-			    OnEntryNotFound::RETURN_NULL);
-		}
-		if (!IsValidTypeLookup(entry)) {
-			entry = binder.GetBuiltinEntry(type_lookup, OnEntryNotFound::THROW_EXCEPTION);
-		}
-	}
-
-	// By this point we have to have found a type in the catalog
-	D_ASSERT(entry != nullptr);
-	auto &type_entry = entry->Cast<TypeCatalogEntry>();
-
-	// Now handle type parameters
-	auto &unbound_parameters = type_expr.GetChildren();
-
-	// Bind value parameters
-	std::vector<TypeArgument> bound_parameters;
-
-	for (auto &param : unbound_parameters) {
-		if (param->GetExpressionClass() == ExpressionClass::TYPE) {
-			bound_parameters.emplace_back(param->GetAlias().GetIdentifierName(),
-			                              BindTypeExpression(param->Cast<TypeExpression>()), param->GetQueryLocation());
-			continue;
-		}
-		// Otherwise, try to fold it to a constant value
-		ConstantBinder binder(this->binder, context,
-		                      absl::StrCat("Type parameter for type ", SQLQuotedIdentifier::ToString(type_name)));
-
-		auto expr = param->Copy();
-		auto bound_expr = binder.Bind(expr);
-
-		if (!bound_expr->IsFoldable()) {
-			throw BinderException(type_expr, "Type parameter expression for type %s is not a constant", type_name);
-		}
-
-		// The location comes from the parsed parameter, not the bound one.
-		// Binding may have rewritten it into something with no corresponding source text.
-		auto location = param->GetQueryLocation();
-
-		// Shortcut for constant expressions
-		if (bound_expr->GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-			auto &const_expr = bound_expr->Cast<BoundConstantExpression>();
-			bound_parameters.emplace_back(param->GetAlias().GetIdentifierName(), const_expr.GetValue(), location);
-			continue;
-		}
-
-		// Otherwise we need to evaluate the expression
-		auto bound_param = ExpressionExecutor::EvaluateScalar(context, *bound_expr);
-		bound_parameters.emplace_back(param->GetAlias().GetIdentifierName(), bound_param, location);
-	};
-
-	// Select the matching constructor and call it
-	return type_entry.constructors.Bind(context, type_entry.user_type, bound_parameters, type_expr.GetQueryLocation());
+BindResult ExpressionBinder::BindExpression(TypeExpression& type, idx_t) {
+  auto result = std::make_unique<BoundConstantExpression>(
+    Value::TYPE(binder.BindLogicalType(type, true)));
+  result->SetQueryLocation(type.GetQueryLocation());
+  return BindResult{std::move(result)};
 }
 
-} // namespace duckdb
+LogicalType Binder::BindLogicalType(const TypeExpression& type,
+                                    bool any_case) {
+  StackDepth::Check();
+  if (type.GetBoundType().id() != LogicalTypeId::INVALID) {
+    return type.GetBoundType();
+  }
+  const auto location = type.GetQueryLocation();
+  const auto found =
+    GetType(type.GetQualifiedName(), type.reference, location, any_case);
+  if (auto recorder = GetRecorder()) {
+    recorder->Found(type.node, *found.object, ReferenceTo(found));
+  }
+  std::vector<TypeArgument> arguments;
+  arguments.reserve(type.GetChildren().size());
+  for (const auto& child : type.GetChildren()) {
+    const auto& name = child->GetAlias().GetIdentifierName();
+    const auto child_location = child->GetQueryLocation();
+    if (child->GetExpressionClass() == ExpressionClass::TYPE) {
+      arguments.emplace_back(
+        name, BindLogicalType(child->Cast<TypeExpression>(), any_case),
+        child_location);
+      continue;
+    }
+    const auto what =
+      absl::StrCat("Type parameter for type ",
+                   SQLQuotedIdentifier::ToString(type.GetTypeName()));
+    ConstantBinder parameter_binder{*this, context, what};
+    auto parameter = child->Copy();
+    const auto bound = parameter_binder.Bind(parameter);
+    arguments.emplace_back(
+      name, ConstantOf(context, *bound, what, child_location), child_location);
+  }
+  auto bound = BindType(context, *found.object, arguments, location);
+  return found.array ? LogicalType::LIST(std::move(bound)) : bound;
+}
+
+LogicalType Binder::BindLogicalType(const ParsedExpression& expression) {
+  if (expression.GetExpressionClass() == ExpressionClass::TYPE) {
+    return BindLogicalType(expression.Cast<TypeExpression>());
+  }
+  const auto location = expression.GetQueryLocation();
+  ConstantBinder type_binder{*this, context, "Type binding"};
+  auto copy = expression.Copy();
+  const auto bound = type_binder.Bind(copy);
+  if (bound->GetReturnType() != LogicalTypeId::TYPE) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                    ERR_MSG("Expected a type returning expression, but got "
+                            "expression of type '",
+                            bound->GetReturnType().ToString(), "'"),
+                    CURSOR_POS(location.CursorPosition()));
+  }
+  return TypeValue::GetType(
+    ConstantOf(context, *bound, "Type expression", location));
+}
+
+void Binder::BindLogicalType(LogicalType& type) {
+  if (!TypeVisitor::Contains(type, LogicalTypeId::UNBOUND)) {
+    return;
+  }
+  type = TypeVisitor::VisitReplace(type, [&](const LogicalType& part) {
+    return part.id() == LogicalTypeId::UNBOUND
+             ? BindLogicalType(*UnboundType::GetTypeExpression(part))
+             : part;
+  });
+}
+
+LogicalType Binder::GetNamedType(std::string_view text) {
+  auto type = ParseTypeName(text, context);
+  const auto* constant = KnownText(text, true);
+  if (!constant || type.id() != LogicalTypeId::UNBOUND) {
+    BindLogicalType(type);
+    return type;
+  }
+  const auto tree = UnboundType::GetTypeExpression(type)->Copy();
+  VisitTypes(*tree, [&](TypeExpression& part) {
+    if (part.reference) {
+      return;
+    }
+    if (constant->reference) {
+      part.reference.oid = constant->reference.oid;
+      part.reference.builtin = constant->reference.builtin;
+    } else if (auto recorder = GetRecorder()) {
+      const auto found = GetType(part.GetQualifiedName(), {}, {});
+      part.reference = ReferenceTo(found);
+      recorder->Mark(constant->node, *found.object, part.reference.oid);
+    }
+  });
+  return BindLogicalType(*tree);
+}
+
+}  // namespace duckdb

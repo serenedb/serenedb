@@ -1,5 +1,5 @@
-# Only numbers, booleans and JSON keep their form in JSON, every other type is its
-# text.
+# The types of the system catalogs are their text in JSON, whatever they are stored
+# as.
 
 query
 SELECT to_json('pg_class'::regclass) AS class, to_json('int4'::regtype) AS type, to_json(1259::oid) AS oid, to_json('123'::xid) AS xid, to_json('123'::xid8) AS xid8;
@@ -14,10 +14,10 @@ mac	mac8	lsn	tid
 "08:00:2b:01:02:03"	"08:00:2b:01:02:03:04:05"	"0/16B3748"	"(1,2)"
 
 query
-SELECT to_json('[1,5)'::int4range) AS range, to_json('(1,2)'::point) AS point, to_json('1.5'::money) AS money, to_json('\xdeadbeef'::bytea) AS bytes;
+SELECT to_json('\xdeadbeef'::bytea) AS bytes, to_json(ARRAY['\x01'::bytea]) AS list;
 ----
-range	point	money	bytes
-"[1,5)"	"(1,2)"	"$1.50"	"\\\\xdeadbeef"
+bytes	list
+"\\\\xdeadbeef"	["\\\\x01"]
 
 query
 SELECT to_json('1 2'::int2vector) AS numbers, to_json('25 23'::oidvector) AS oids, to_json(ARRAY['pg_class'::regclass]) AS list, to_json('x'::name) AS name;

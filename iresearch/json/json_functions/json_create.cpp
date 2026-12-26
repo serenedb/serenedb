@@ -158,23 +158,28 @@ static bool HasOwnJSONCast(const CastFunctionSet &casts, const LogicalType &type
 	return type.Base().IsNamed() && casts.HasExactRegisteredCast(type, LogicalType::JSON());
 }
 
-static bool IsWrittenAsText(const LogicalType &type) {
+enum class JSONFor : uint8_t {
+	SQL,
+	FILE,
+};
+
+static bool IsWrittenAsText(const LogicalType &type, JSONFor use) {
 	if (type.id() == LogicalTypeId::BLOB) {
-		return true;
+		return use == JSONFor::SQL;
 	}
 	const auto &base = type.Base();
-	return base.IsNamed() && sdb::catalog::IsBuiltin(base.Oid()) && !irs::pg::IsCatalogVector(base) &&
-	       !irs::pg::IsCardinalNumber(base) && !irs::pg::IsTimeStamp(base);
+	return base.IsIntegral() && base.IsNamed() && sdb::catalog::IsBuiltin(base.Oid()) &&
+	       !irs::pg::IsCardinalNumber(base);
 }
 
-static LogicalType GetJSONType(const CastFunctionSet &casts, const LogicalType &type) {
+static LogicalType GetJSONType(const CastFunctionSet &casts, const LogicalType &type, JSONFor use) {
 	if (type.IsJSONType()) {
 		return type;
 	}
 	if (HasOwnJSONCast(casts, type)) {
 		return LogicalType::JSON();
 	}
-	if (IsWrittenAsText(type)) {
+	if (IsWrittenAsText(type, use)) {
 		return LogicalType::VARCHAR;
 	}
 
@@ -195,6 +200,7 @@ static LogicalType GetJSONType(const CastFunctionSet &casts, const LogicalType &
 	case LogicalTypeId::FLOAT:
 	case LogicalTypeId::DOUBLE:
 	case LogicalTypeId::BIT:
+	case LogicalTypeId::BLOB:
 	case LogicalTypeId::VARCHAR:
 	case LogicalTypeId::ENUM:
 	case LogicalTypeId::DATE:
@@ -215,15 +221,15 @@ static LogicalType GetJSONType(const CastFunctionSet &casts, const LogicalType &
 	case LogicalTypeId::VARIANT:
 		return LogicalType::JSON();
 	case LogicalTypeId::LIST:
-		return LogicalType::LIST(GetJSONType(casts, ListType::GetChildType(type)));
+		return LogicalType::LIST(GetJSONType(casts, ListType::GetChildType(type), use));
 	case LogicalTypeId::ARRAY:
-		return LogicalType::ARRAY(GetJSONType(casts, ArrayType::GetChildType(type)), ArrayType::GetSize(type));
+		return LogicalType::ARRAY(GetJSONType(casts, ArrayType::GetChildType(type), use), ArrayType::GetSize(type));
 	// Struct and MAP are treated as JSON values
 	case LogicalTypeId::STRUCT: {
 		child_list_t<LogicalType> child_types;
 		child_types.reserve(StructType::GetChildTypes(type).size());
 		for (const auto &child_type : StructType::GetChildTypes(type)) {
-			child_types.emplace_back(child_type.first, GetJSONType(casts, child_type.second));
+			child_types.emplace_back(child_type.first, GetJSONType(casts, child_type.second, use));
 		}
 		return LogicalType::STRUCT(child_types);
 	}
@@ -232,12 +238,12 @@ static LogicalType GetJSONType(const CastFunctionSet &casts, const LogicalType &
 		std::vector<LogicalType> child_types;
 		irs::containers::ReserveMore(child_types, StructType::GetChildTypes(type).size());
 		for (const auto &child_type : StructType::GetChildTypes(type)) {
-			child_types.push_back(GetJSONType(casts, child_type.second));
+			child_types.push_back(GetJSONType(casts, child_type.second, use));
 		}
 		return LogicalType::TUPLE(std::move(child_types));
 	}
 	case LogicalTypeId::MAP: {
-		return LogicalType::MAP(MapType::KeyType(type), GetJSONType(casts, MapType::ValueType(type)));
+		return LogicalType::MAP(MapType::KeyType(type), GetJSONType(casts, MapType::ValueType(type), use));
 	}
 	case LogicalTypeId::UNION: {
 		child_list_t<LogicalType> member_types;
@@ -245,7 +251,7 @@ static LogicalType GetJSONType(const CastFunctionSet &casts, const LogicalType &
 		for (idx_t member_idx = 0; member_idx < UnionType::GetMemberCount(type); member_idx++) {
 			auto &member_name = UnionType::GetMemberName(type, member_idx);
 			auto &member_type = UnionType::GetMemberType(type, member_idx);
-			member_types.emplace_back(member_name, GetJSONType(casts, member_type));
+			member_types.emplace_back(member_name, GetJSONType(casts, member_type, use));
 		}
 		return LogicalType::UNION(member_types);
 	}
@@ -274,7 +280,7 @@ static std::unique_ptr<FunctionData> JSONCreateBindParams(BindScalarFunctionInpu
 			bound_arguments.push_back(LogicalType::VARCHAR);
 		} else {
 			// Value, cast to types that we can put in JSON
-			bound_arguments.push_back(GetJSONType(casts, type));
+			bound_arguments.push_back(GetJSONType(casts, type, JSONFor::SQL));
 		}
 	}
 	return std::make_unique<JSONCreateFunctionData>();
@@ -1481,7 +1487,7 @@ static std::unique_ptr<FunctionData> JSONCopyToJSONDeserialize(Deserializer &des
 }
 
 LogicalType JSONFunctions::GetJSONCopyPayloadType(const LogicalType &type) {
-	return GetJSONType(CastFunctionSet::Get(), type);
+	return GetJSONType(CastFunctionSet::Get(), type, JSONFor::FILE);
 }
 
 std::unique_ptr<FunctionData> JSONFunctions::BindJSONCopyFormats(ClientContext &context, const std::string &date_format,
@@ -1631,10 +1637,11 @@ static bool AnyToJSONCast(Vector &source, Vector &result, idx_t count, CastParam
 }
 
 static BoundCastInfo AnyToJSONCastBind(BindCastInput &input, const LogicalType &source, const LogicalType &target) {
-	auto json_type = GetJSONType(input.function_set, source);
+	auto json_type = GetJSONType(input.function_set, source, JSONFor::SQL);
 	BoundCastInfo json_type_cast(nullptr);
-	if (TypeVisitor::Contains(source,
-	                          [&](const LogicalType &type) { return HasOwnJSONCast(input.function_set, type); })) {
+	if (TypeVisitor::Contains(source, [&](const LogicalType &type) {
+		    return HasOwnJSONCast(input.function_set, type) || IsWrittenAsText(type, JSONFor::SQL);
+	    })) {
 		json_type_cast = input.GetCastFunction(source, json_type);
 	}
 	return BoundCastInfo(

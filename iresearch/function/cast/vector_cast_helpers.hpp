@@ -447,10 +447,17 @@ struct VectorStringToArray {
                                          const SelectionVector* sel);
 };
 
+struct StructFieldNames {
+  optional_idx FindInAnyCase(const string_t& key);
+
+  string_map_t<idx_t> exact;
+  case_insensitive_string_map_t<idx_t> in_any_case;
+};
+
 struct VectorStringToStruct {
   static bool SplitStruct(
     const string_t& input, std::vector<Vector>& varchar_vectors, idx_t& row_idx,
-    string_map_t<idx_t>& child_names,
+    StructFieldNames& child_names,
     std::vector<std::reference_wrapper<ValidityMask>>& child_masks);
   static bool StringToNestedTypeCastLoop(const string_t* source_data,
                                          ValidityMask& source_mask,

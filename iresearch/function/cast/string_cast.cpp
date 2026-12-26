@@ -335,13 +335,14 @@ bool VectorStringToStruct::StringToNestedTypeCastLoop(
   auto& result_children = StructVector::GetEntries(result);
   auto is_unnamed = result.GetType().id() == LogicalTypeId::TUPLE;
 
-  string_map_t<idx_t> child_names;
+  StructFieldNames child_names;
   std::vector<std::reference_wrapper<ValidityMask>> child_masks;
   for (idx_t child_idx = 0; child_idx < result_children.size(); child_idx++) {
     if (!is_unnamed) {
-      child_names.insert({StructType::GetChildName(result.GetType(), child_idx)
-                            .GetIdentifierName(),
-                          child_idx});
+      child_names.exact.insert(
+        {StructType::GetChildName(result.GetType(), child_idx)
+           .GetIdentifierName(),
+         child_idx});
     }
     child_masks.emplace_back(
       FlatVector::ValidityMutable(child_vectors[child_idx]));

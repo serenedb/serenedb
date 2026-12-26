@@ -1,0 +1,38 @@
+query
+SELECT '{key_A: 0}'::STRUCT(key_A INT) AS declared,
+       TRY_CAST('{Name: Ann}' AS STRUCT(name TEXT)) AS tried,
+       '{NAME: Ann, "Id": 7}'::STRUCT(id INT, "Name" TEXT) AS reordered;
+----
+declared	tried	reordered
+(0)	(Ann)	(7,Ann)
+
+
+query
+SELECT '[{A: 1}, {a: 2}]'::STRUCT(a INT)[] AS list, '{{Key: 1}=1}'::MAP(STRUCT(key INT), INT) AS map;
+----
+list	map
+{(1),(2)}	{"(\\"(1)\\",1)"}
+
+
+query
+SELECT id, s::STRUCT(a_rather_long_field_name INT, b TEXT) AS s
+FROM (VALUES (1, NULL), (2, '{A_Rather_Long_Field_Name: 5, B: x}'), (3, '{b: y}')) t(id, s) ORDER BY id;
+----
+id	s
+1	NULL
+2	(5,x)
+3	(,y)
+
+
+query
+SELECT TRY_CAST('{other: 1}' AS STRUCT(name TEXT)) AS unknown_key;
+----
+unknown_key
+NULL
+
+
+query
+SELECT '{A: 1, a: 2}'::STRUCT(a INT, "A" INT) AS own_spelling, '{AB: 1}'::STRUCT("aB" INT, "Ab" INT) AS first_field, '{AB: 1}'::STRUCT("Ab" INT, "aB" INT) AS first_again;
+----
+own_spelling	first_field	first_again
+(2,1)	(1,)	(1,)

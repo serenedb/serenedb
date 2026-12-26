@@ -273,9 +273,21 @@ idx_t VectorStringToMap::CountPartsMap(const string_t& input,
 }
 
 // ------- STRUCT SPLIT -------
+optional_idx StructFieldNames::FindInAnyCase(const string_t& key) {
+  if (in_any_case.empty()) {
+    for (const auto& [name, child_idx] : exact) {
+      auto& first = in_any_case.emplace(name, child_idx).first->second;
+      first = std::min(first, child_idx);
+    }
+  }
+  const auto field = in_any_case.find(key);
+  return field != in_any_case.end() ? optional_idx(field->second)
+                                    : optional_idx();
+}
+
 bool VectorStringToStruct::SplitStruct(
   const string_t& input, std::vector<Vector>& varchar_vectors, idx_t& row_idx,
-  string_map_t<idx_t>& child_names,
+  StructFieldNames& child_names,
   std::vector<std::reference_wrapper<ValidityMask>>& child_masks) {
   const char* buf = input.GetData();
   Vector temp_vec(LogicalType::VARCHAR);
@@ -290,10 +302,11 @@ bool VectorStringToStruct::SplitStruct(
       if (IsNull(buf, start, end)) {
         return false;
       }
-      auto it =
-        child_names.find(HandleString<false>(temp_vec, buf, start, end));
-      if (it == child_names.end()) {
-        return false;
+      const auto name = HandleString<false>(temp_vec, buf, start, end);
+      const auto it = child_names.exact.find(name);
+      if (it == child_names.exact.end()) [[unlikely]] {
+        named = child_names.FindInAnyCase(name);
+        return named.IsValid();
       }
       named = it->second;
       return true;

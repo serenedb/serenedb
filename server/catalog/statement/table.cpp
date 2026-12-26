@@ -273,7 +273,7 @@ void CheckCodec(std::string_view column, const duckdb::LogicalType& type,
 
 std::string FreeRelationName(const Change& change, Oid schema,
                              std::string_view stem) {
-  const auto after = change.After();
+  const auto& after = change.After();
   const auto& version = after.VersionOf(schema);
   return FirstFree(stem, [&](std::string_view name) {
     return version.Find(NameView{schema, NameSet::Relations, name}) != 0;
@@ -292,16 +292,17 @@ void NameConstraints(const Change& change, const Header& header,
                 header.name, "\" already exists"));
     }
   }
-  const auto after = change.After();
+  const auto& after = change.After();
   const auto& version = after.VersionOf(header.oid);
   const auto columns = NamesOfColumns(table);
+  irs::containers::FlatHashMap<std::string, uint32_t> suffixes;
   for (auto& constraint : table.constraints) {
     if (!constraint.name.empty()) {
       continue;
     }
-    constraint.name = FirstFree(
-      DefaultConstraintName(header, columns, constraint),
-      [&](std::string_view name) {
+    const auto stem = DefaultConstraintName(header, columns, constraint);
+    constraint.name =
+      FirstFree(stem, suffixes[stem], [&](std::string_view name) {
         if (names.contains(name)) {
           return true;
         }

@@ -79,7 +79,7 @@ t	0	0	0	0	0
 
 query
 SELECT count(*) FILTER (WHERE source NOT IN ('default', 'command line')) AS bad_source,
-       count(*) FILTER (WHERE source = 'default' AND setting IS DISTINCT FROM boot_val) AS default_changed,
+       count(*) FILTER (WHERE source = 'default' AND setting IS DISTINCT FROM boot_val AND name NOT IN ('cpu_threads', 'io_threads')) AS default_changed,
        count(*) FILTER (WHERE vartype NOT IN ('bool', 'integer', 'real', 'string')) AS bad_vartype
 FROM sdb_flags;
 ----

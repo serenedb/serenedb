@@ -37,8 +37,8 @@
 #include "iresearch/optimizer/cte_filter_pusher.hpp"
 #include "iresearch/optimizer/cte_inlining.hpp"
 #include "iresearch/optimizer/deliminator.hpp"
-#include "iresearch/optimizer/distance_checks.hpp"
 #include "iresearch/optimizer/empty_result_pullup.hpp"
+#include "iresearch/optimizer/execution_rewrites.hpp"
 #include "iresearch/optimizer/expression_heuristics.hpp"
 #include "iresearch/optimizer/filter_pullup.hpp"
 #include "iresearch/optimizer/filter_pushdown.hpp"
@@ -63,15 +63,6 @@
 #include "iresearch/optimizer/remove_unused_columns.hpp"
 #include "iresearch/optimizer/row_group_pruner.hpp"
 #include "iresearch/optimizer/row_number_rewriter.hpp"
-#include "iresearch/optimizer/rule/contains_to_in_clause.hpp"
-#include "iresearch/optimizer/rule/distinct_aggregate_optimizer.hpp"
-#include "iresearch/optimizer/rule/empty_needle_removal.hpp"
-#include "iresearch/optimizer/rule/equal_or_null_simplification.hpp"
-#include "iresearch/optimizer/rule/in_clause_simplification.hpp"
-#include "iresearch/optimizer/rule/join_dependent_filter.hpp"
-#include "iresearch/optimizer/rule/list.hpp"
-#include "iresearch/optimizer/rule/monotone_preimage.hpp"
-#include "iresearch/optimizer/rule/predicate_factoring.hpp"
 #include "iresearch/optimizer/sampling_pushdown.hpp"
 #include "iresearch/optimizer/scalar_fn_pushdown.hpp"
 #include "iresearch/optimizer/statistics_propagator.hpp"
@@ -96,81 +87,7 @@ Optimizer::Optimizer(Binder& binder, ClientContext& context)
   : context(context),
     binder(binder),
     rewriter(context),
-    enable_optimizer(Settings::Get<EnableOptimizerSetting>(context)) {
-  AddExpressionRules(rewriter);
-}
-
-void Optimizer::AddExpressionRules(ExpressionRewriter& rewriter) {
-  rewriter.rules.push_back(std::make_unique<ConstantFoldingRule>(rewriter));
-  rewriter.rules.push_back(std::make_unique<ConcatFlatteningRule>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<StructExtractStructPackFoldingRule>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<ListExtractListValueFoldingRule>(rewriter));
-  rewriter.rules.push_back(std::make_unique<InvokeInliningRule>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<ListTransformUnrollingRule>(rewriter));
-  rewriter.rules.push_back(std::make_unique<DistributivityRule>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<ArithmeticSimplificationRule>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<LeastGreatestSimplificationRule>(rewriter));
-  rewriter.rules.push_back(std::make_unique<CaseSimplificationRule>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<ConjunctionSimplificationRule>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<DatePartSimplificationRule>(rewriter));
-  rewriter.rules.push_back(std::make_unique<MonotonePredicateRule>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<DateTruncSimplificationRule>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<ComparisonSimplificationRule>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<RowComparisonSimplificationRule>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<InClauseSimplificationRule>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<InEnumSimplificationRule>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<EnumCompareSimplificationRule>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<EqualOrNullSimplification>(rewriter));
-  rewriter.rules.push_back(std::make_unique<MoveConstantsRule>(rewriter));
-  rewriter.rules.push_back(std::make_unique<MoveUnaryMinusRule>(rewriter));
-  rewriter.rules.push_back(std::make_unique<MonotonePreimageRule>(rewriter));
-  rewriter.rules.push_back(std::make_unique<LikeOptimizationRule>(rewriter));
-  rewriter.rules.push_back(std::make_unique<StringPrefixRule>(rewriter));
-  rewriter.rules.push_back(std::make_unique<InstrPrefixRule>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<OrderedAggregateOptimizer>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<DistinctAggregateOptimizer>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<DistinctWindowedOptimizer>(rewriter));
-  rewriter.rules.push_back(std::make_unique<RegexOptimizationRule>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<RegexpReplaceExtractRule>(rewriter));
-  rewriter.rules.push_back(std::make_unique<EmptyNeedleRemovalRule>(rewriter));
-  rewriter.rules.push_back(std::make_unique<NoopReplaceRemovalRule>(rewriter));
-  rewriter.rules.push_back(std::make_unique<EnumComparisonRule>(rewriter));
-  rewriter.rules.push_back(std::make_unique<JoinDependentFilterRule>(rewriter));
-  rewriter.rules.push_back(std::make_unique<TimeStampComparison>(rewriter));
-  rewriter.rules.push_back(std::make_unique<PredicateFactoringRule>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<ListComprehensionRewriteRule>(rewriter));
-  rewriter.rules.push_back(std::make_unique<ContainsToInClauseRule>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<NotComparisonSimplificationRule>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<NotConjunctionSimplificationRule>(rewriter));
-
-#ifdef DEBUG
-  for (auto& rule : rewriter.rules) {
-    // root not defined in rule
-    D_ASSERT(rule->root);
-  }
-#endif
-}
+    enable_optimizer(Settings::Get<EnableOptimizerSetting>(context)) {}
 
 void Optimizer::OptimizeExpressions(
   ClientContext& context,
@@ -179,7 +96,6 @@ void Optimizer::OptimizeExpressions(
     return;
   }
   ExpressionRewriter rewriter(context);
-  AddExpressionRules(rewriter);
   LogicalProjection projection(TableIndex(0), std::move(expressions));
   rewriter.VisitOperator(projection);
   expressions = std::move(projection.expressions);
@@ -710,7 +626,7 @@ void Optimizer::RunBuiltInOptimizers() {
   RunOptimizer(OptimizerType::REMOTE_PUSHDOWN,
                [&] { sdb::remote::PushOrderAndLimit(input, plan); });
   RunOptimizer(OptimizerType::EXPRESSION_REWRITER,
-               [&] { DistanceChecks().VisitOperator(*plan); });
+               [&] { ExecutionRewrites().VisitOperator(*plan); });
 }
 
 std::unique_ptr<LogicalOperator> Optimizer::LowerMandatoryAggregateRewrites(

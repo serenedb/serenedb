@@ -19,13 +19,13 @@ NULL
 statement error
 select variant_group_array();
 ----
-<REGEX>:.*Macro variant_group_array\(\) does not support the supplied arguments.*
+<REGEX>:.*(Macro|Function) variant_group_array\(\) does not support the supplied arguments.*
 
 
 statement error
 select variant_group_array(1, 2);
 ----
-<REGEX>:.*Macro variant_group_array\(.*\) does not support the supplied arguments.*
+<REGEX>:.*(Macro|Function) variant_group_array\(.*\) does not support the supplied arguments.*
 
 
 # Table larger than one vector

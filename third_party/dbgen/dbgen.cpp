@@ -709,6 +709,9 @@ static void ValidateTPCHTableSchema(const sdb::catalog::Object &table) {
 			ThrowIncompatible(table, absl::StrCat("column \"", column.name, "\" has type ", column.type.ToString(),
 			                                      " but expected ", T::Types[i].ToString()));
 		}
+		if (column.IsGenerated()) {
+			ThrowIncompatible(table, absl::StrCat("column \"", column.name, "\" is a generated column"));
+		}
 	}
 }
 

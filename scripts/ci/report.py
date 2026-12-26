@@ -77,6 +77,16 @@ def load_bench(*dirs):
     return [json.loads(p.read_text()) for d in dirs if d for p in sorted(Path(d).glob("**/bench/summary.json"))]
 
 
+def load_size(needs):
+    return json.loads((needs or {}).get("prepare", {}).get("outputs", {}).get("size") or "{}")
+
+
+def size_section(size):
+    return ["**Size of the change**, without comments and blank lines", "",
+            "| | files | added | removed |", "| --- | ---: | ---: | ---: |",
+            *(f"| {kind} | {n['files']:,} | {n['added']:,} | {n['removed']:,} |" for kind, n in size.items())]
+
+
 def bench_warnings(benches, needs=None, limit=5):
     lines = []
     for b in benches:
@@ -190,6 +200,9 @@ def build_report(metas, rows, needs, run_url, coverage=(), subject="", whole_cov
                if red.intersection(tested) or failed.keys() - {BENCH} else "✅")
     if BENCH in failed or any(k[0] == BENCH for k in red):
         verdict += " · benchmarks ❌"
+    size = load_size(needs)
+    if any(n["files"] for n in size.values()):
+        lines += ["", *size_section(size)]
     if coverage:
         lines += ["", "**Coverage of the change**", "", "```", *(budgeted_summary(c["summary"]) for c in coverage),
                   "```"]
@@ -233,6 +246,7 @@ def build_report(metas, rows, needs, run_url, coverage=(), subject="", whole_cov
         "configs": {_label(k): dict(by_config[k]) for k in keys},
         "failures": failures,
         "sanitizer_signatures": {k: sorted(v) for k, v in signatures.items()},
+        "size": size,
         "coverage": list(coverage),
         "bench": [{"info": b["info"], "metas": b["metas"],
                    "changes": [r for r in b["rows"] if render.severity(r) < render.SEVERITY["same"]]}

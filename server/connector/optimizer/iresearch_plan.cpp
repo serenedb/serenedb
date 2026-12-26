@@ -453,9 +453,7 @@ bool TryFoldQueryVector(duckdb::ClientContext& context,
   const auto& type = folded.type();
   SDB_ASSERT(irs::analysis::ElementType(type).id() ==
              duckdb::LogicalTypeId::FLOAT);
-  const auto& children = type.id() == duckdb::LogicalTypeId::ARRAY
-                           ? duckdb::ArrayValue::GetChildren(folded)
-                           : duckdb::ListValue::GetChildren(folded);
+  const auto& children = duckdb::ListOrArrayChildren(folded);
   if (children.size() != dim) {
     return false;
   }

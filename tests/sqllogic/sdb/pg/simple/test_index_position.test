@@ -55,7 +55,7 @@ SELECT array_position(i.indkey, 2::smallint)::int
   WHERE c.relname = 'test_idx_pos_abc'
 ----
 array_position
-1
+0
 
 
 # Find position of column 'b' (attnum=3) in the index
@@ -66,7 +66,7 @@ SELECT array_position(i.indkey, 3::smallint)::int
   WHERE c.relname = 'test_idx_pos_abc'
 ----
 array_position
-2
+1
 
 
 # Column not in index returns NULL

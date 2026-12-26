@@ -67,15 +67,18 @@ class BuiltinFunctions final {
 
   CastFunctionSet& Casts() const noexcept { return _state->builtins.Casts(); }
 
-  sdb::catalog::ScalarFunctionDefinition& AddFunction(ScalarFunction function);
   sdb::catalog::ScalarFunctionDefinition& AddFunction(
-    ScalarFunctionSet functions);
-  sdb::catalog::AggregateDefinition& AddFunction(AggregateFunction function);
+    ScalarFunction function, std::string_view alias_of = {});
+  sdb::catalog::ScalarFunctionDefinition& AddFunction(
+    ScalarFunctionSet functions, std::string_view alias_of = {});
   sdb::catalog::AggregateDefinition& AddFunction(
-    AggregateFunctionSet functions);
-  sdb::catalog::WindowFunctionDefinition& AddFunction(WindowFunction function);
+    AggregateFunction function, std::string_view alias_of = {});
+  sdb::catalog::AggregateDefinition& AddFunction(
+    AggregateFunctionSet functions, std::string_view alias_of = {});
   sdb::catalog::WindowFunctionDefinition& AddFunction(
-    WindowFunctionSet functions);
+    WindowFunction function, std::string_view alias_of = {});
+  sdb::catalog::WindowFunctionDefinition& AddFunction(
+    WindowFunctionSet functions, std::string_view alias_of = {});
   sdb::catalog::TableFunctionDefinition& AddFunction(TableFunction function);
   sdb::catalog::TableFunctionDefinition& AddFunction(
     TableFunctionSet functions);
@@ -147,7 +150,7 @@ class BuiltinFunctions final {
   template<typename D>
   D* Find(std::string_view name) const;
   template<typename D, typename Set>
-  D& Merge(Set functions);
+  D& Merge(Set functions, std::string_view alias_of = {});
 
   std::shared_ptr<State> _state;
   sdb::catalog::Oid _schema;

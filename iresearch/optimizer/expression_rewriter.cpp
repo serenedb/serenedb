@@ -64,10 +64,11 @@ using Rules = std::tuple<
   MoveUnaryMinusRule, MonotonePreimageRule, LikeOptimizationRule,
   StringPrefixRule, InstrPrefixRule, OrderedAggregateOptimizer,
   DistinctAggregateOptimizer, DistinctWindowedOptimizer, RegexOptimizationRule,
-  RegexpReplaceExtractRule, EmptyNeedleRemovalRule, NoopReplaceRemovalRule,
-  EnumComparisonRule, JoinDependentFilterRule, TimeStampComparison,
-  PredicateFactoringRule, ListComprehensionRewriteRule, ContainsToInClauseRule,
-  NotComparisonSimplificationRule, NotConjunctionSimplificationRule>;
+  RegexpReplaceExtractRule, EmptyNeedleRemovalRule, EmptyConcatRemovalRule,
+  NoopReplaceRemovalRule, EnumComparisonRule, JoinDependentFilterRule,
+  TimeStampComparison, PredicateFactoringRule, ListComprehensionRewriteRule,
+  ContainsToInClauseRule, NotComparisonSimplificationRule,
+  NotConjunctionSimplificationRule>;
 
 constexpr Rules kRules;
 
@@ -125,7 +126,7 @@ class RuleIndex final {
       return rules;
     }
     const std::string_view name =
-      downCast<BoundFunctionExpression>(expr).Function().GetName();
+      downCast<BoundFunctionExpression>(expr).Function().GetPrimaryName();
     const auto known = std::span{_of_function}.first(_functions);
     const auto it = absl::c_lower_bound(
       known, name, [](const OfFunction& function, std::string_view sought) {
@@ -169,7 +170,7 @@ bool ExpressionRewriter::ApplyRule(LogicalOperator& op,
   for (auto left = kIndex.RulesFor(*expr); left != 0; left &= left - 1) {
     const auto& rule = *kOrdered[std::countr_zero(left)];
     _bindings.clear();
-    if (!rule.Pattern().Match(*expr, _bindings)) {
+    if (!rule.Pattern().MatchIndexed(*expr, _bindings)) {
       continue;
     }
     // the rule matches! try to apply it

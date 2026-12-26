@@ -578,7 +578,9 @@ void CollapseTsDictUnnest(std::unique_ptr<duckdb::LogicalOperator>& plan,
       return;
     }
     auto& ba = irs::utils::downCast<duckdb::BoundAggregateExpression>(*a);
-    if (ba.Function().GetName() != "list" || ba.GetChildren().size() != 1) {
+    if (ba.Function().GetPrimaryName() != "list" ||
+        ba.GetChildren().size() != 1 || ba.IsDistinct() || ba.GetFilter() ||
+        ba.GetOrderBys()) {
       return;
     }
     const auto* inner = ba.GetChildren()[0].get();
@@ -1140,9 +1142,9 @@ std::pair<duckdb::LogicalGet*, duckdb::LogicalFilter*> ImplicitTsDictTarget(
 std::optional<KeywordDictAgg> ClassifyKeywordDictAgg(
   duckdb::BoundAggregateExpression& agg, const PlanIndex& plan,
   const PlannedScan& target) {
-  const auto& name = agg.Function().GetName();
+  const auto name = agg.Function().GetPrimaryName();
   std::string_view agg_name;
-  if (name == "array_agg" || name == "list") {
+  if (name == "list") {
     agg_name = "list";
   } else if (name == "count") {
     agg_name = "count";

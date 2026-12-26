@@ -55,7 +55,8 @@ class RegexpReplaceExtractRule final : public Rule {
   static constexpr ExpressionPattern kArguments[] = {
     {},
     {.classes = Classes(ExpressionClass::BOUND_CONSTANT)},
-    {.classes = Classes(ExpressionClass::BOUND_CONSTANT)},
+    {.classes = Classes(ExpressionClass::BOUND_CONSTANT),
+     .is = ExpressionPattern::Is::NotNull},
   };
   static constexpr ExpressionPattern kPattern{
     .classes = Classes(ExpressionClass::BOUND_FUNCTION),

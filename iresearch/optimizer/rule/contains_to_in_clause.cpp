@@ -40,11 +40,6 @@ std::unique_ptr<Expression> ContainsToInClauseRule::Apply(
       Value(LogicalType::BOOLEAN));
   }
 
-  // For other types (i.e., string/map/struct) leave them alone.
-  if (list_val.type().id() != LogicalTypeId::LIST) {
-    return nullptr;
-  }
-
   // Collect non-NULL elements from the list.
   const auto& child_type = ListType::GetChildType(list_val.type());
   std::vector<Value> non_null_elements;

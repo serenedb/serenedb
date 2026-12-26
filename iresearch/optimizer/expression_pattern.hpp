@@ -61,6 +61,7 @@ struct TypePattern {
 struct ExpressionPattern {
   enum class Is : uint8_t {
     Any,
+    NotNull,
     Foldable,
     Stable,
     Cast,
@@ -81,6 +82,7 @@ struct ExpressionPattern {
   }
 
   bool Match(Expression& expr, ExpressionBindings& bindings) const;
+  bool MatchIndexed(Expression& expr, ExpressionBindings& bindings) const;
 
   uint64_t classes = 0;
   std::span<const ExpressionType> types;

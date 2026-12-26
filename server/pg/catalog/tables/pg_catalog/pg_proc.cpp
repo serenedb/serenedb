@@ -18,26 +18,34 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/catalog/catalog_entry/macro_catalog_entry.hpp>
-#include <iresearch/function/macro_function.hpp>
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+
 #include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
-#include <ranges>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
 
 #include "pg/catalog/engine/builtin_functions.h"
 #include "pg/catalog/functions/pg_catalog/regproc.h"
+#include "pg/catalog/functions/pg_catalog/ruleutils.h"
 #include "pg/catalog/tables/tables.h"
 #include "pg/catalog/utils/lookup.h"
-#include "pg/sql_utils.h"
 
 using irs::pg::CatalogTypeOid;
+using sdb::catalog::FunctionDefinition;
+using sdb::catalog::Object;
+using sdb::catalog::Oid;
+using sdb::catalog::Parameter;
 
 namespace sdb::pg {
 namespace {
 
-constexpr SystemKindTypes kProkinds[] = {
-  {'f', kFunctionTypes},
-  {'p', kFunctionTypes},
+constexpr SystemKinds kProkinds[] = {
+  {'f', kFunctions},
+  {'p', kFunctions},
 };
 
 constexpr SystemIndex kProcIndexes[] = {
@@ -47,10 +55,11 @@ constexpr SystemIndex kProcIndexes[] = {
   {kPgProcSql["prokind"], SystemLookup::Kind, kProkinds},
 };
 
-void FindNamed(const Builtins& rows, const SystemFilter& filter,
+void FindNamed(const SystemRows<BuiltinFunction>& rows,
+               const SystemFilter& filter,
                std::vector<const BuiltinFunction*>& picked) {
   for (const auto& name : *filter.texts.keys) {
-    const auto named = rows.Owner().Named(name);
+    const auto named = BuiltinFunctions::Get().Named(name);
     irs::containers::ReserveMore(picked, named.size());
     for (const auto i : named) {
       picked.emplace_back(&rows.Rows()[i]);
@@ -58,7 +67,7 @@ void FindNamed(const Builtins& rows, const SystemFilter& filter,
   }
 }
 
-constexpr ArrayKey<BuiltinFunction, BuiltinFunctions> kBuiltinKeys[] = {
+constexpr ArrayKey<BuiltinFunction> kBuiltinKeys[] = {
   {kPgProcSql["oid"], kBuiltinsByOid},
   {kPgProcSql["proname"], FindNamed},
 };
@@ -71,77 +80,74 @@ constexpr SystemFact kBuiltinFacts[] = {
   {kPgProcSql["oid"], 0, irs::pg::kMaxSystem - 1},
 };
 
-bool ReturnsSet(const duckdb::MacroFunction& macro) {
-  return !macro.is_procedure && macro.type == duckdb::MacroType::TABLE_MACRO;
-}
-
-bool ReturnsTable(const duckdb::MacroFunction& macro) {
-  return ReturnsSet(macro) && !macro.return_names.empty();
-}
-
-bool HasOutputArguments(const duckdb::MacroFunction& macro) {
-  return ReturnsTable(macro) || !macro.parameter_modes.empty();
-}
-
 struct Argument {
-  char mode;
-  size_t input;
-  size_t output;
+  char mode = 'i';
+  Oid type = 0;
+  std::string_view name;
 };
 
-Argument ArgumentAt(const duckdb::MacroFunction& macro, size_t i) {
-  const auto inputs = macro.parameters.size();
-  if (macro.parameter_modes.empty()) {
-    return i < inputs ? Argument{'i', i, 0} : Argument{'t', 0, i - inputs};
+char ModeOf(Parameter::Mode mode) {
+  switch (mode) {
+    using enum Parameter::Mode;
+    case In:
+      return 'i';
+    case Out:
+      return 'o';
+    case InOut:
+      return 'b';
+    case Variadic:
+      return 'v';
+    case Table:
+      return 't';
   }
-  Argument argument{macro.parameter_modes[i], 0, 0};
-  for (size_t k = 0; k < i; ++k) {
-    argument.input += macro.parameter_modes[k] != 'o';
-    argument.output += macro.parameter_modes[k] != 'i';
+}
+
+struct Function {
+  explicit Function(const Object& object)
+    : object{object}, definition{object.As<FunctionDefinition>()} {}
+
+  bool IsProcedure() const {
+    return definition.type == FunctionDefinition::Type::Procedure;
   }
-  return argument;
-}
 
-size_t ArgumentCount(const duckdb::MacroFunction& macro) {
-  if (!macro.parameter_modes.empty()) {
-    return macro.parameter_modes.size();
+  bool ReturnsSet() const {
+    return definition.returns_set ||
+           definition.type == FunctionDefinition::Type::TableMacro;
   }
-  return macro.parameters.size() +
-         (ReturnsTable(macro) ? macro.return_names.size() : 0);
-}
 
-auto Arguments(const duckdb::MacroFunction& macro) {
-  return std::views::iota(size_t{0}, ArgumentCount(macro)) |
-         std::views::transform(
-           [&macro](size_t i) { return ArgumentAt(macro, i); });
-}
+  const std::vector<Argument>& Arguments() const {
+    if (arguments) {
+      return *arguments;
+    }
+    auto& all = arguments.emplace();
+    all.reserve(definition.parameters.size() + definition.result.size());
+    for (const auto& parameter : definition.parameters) {
+      const auto mode = ModeOf(parameter.mode);
+      all.emplace_back(mode, ParameterTypeOid(parameter), parameter.name);
+      only_inputs = only_inputs && mode == 'i';
+    }
+    if (only_inputs && ReturnsSet()) {
+      for (const auto& column : definition.result) {
+        if (!column.name.empty()) {
+          all.emplace_back('t', CatalogTypeOid(column.type), column.name);
+          only_inputs = false;
+        }
+      }
+    }
+    return all;
+  }
 
-auto AllArgTypes(const duckdb::MacroFunction& macro) {
-  return Arguments(macro) |
-         std::views::transform([&macro](Argument argument) -> duckdb::idx_t {
-           return CatalogTypeOid(argument.mode == 'o' || argument.mode == 't'
-                                   ? macro.return_types[argument.output]
-                                   : macro.types[argument.input]);
-         });
-}
+  template<typename Project>
+  auto EachArgument(Project project) const {
+    const auto& all = Arguments();
+    return only_inputs ? std::nullopt
+                       : std::optional{all | std::views::transform(project)};
+  }
 
-auto ArgModes(const duckdb::MacroFunction& macro) {
-  return Arguments(macro) |
-         std::views::transform([](Argument argument) { return argument.mode; });
-}
-
-auto ArgNames(const duckdb::MacroFunction& macro) {
-  return Arguments(macro) |
-         std::views::transform([&macro](Argument argument) -> std::string_view {
-           return argument.mode == 'o' || argument.mode == 't'
-                    ? std::string_view{macro.return_names[argument.output]}
-                    : MacroParameterName(macro, argument.input);
-         });
-}
-
-struct Macro {
-  const duckdb::MacroCatalogEntry& entry;
-  const duckdb::MacroFunction& macro;
+  const Object& object;
+  const FunctionDefinition& definition;
+  mutable std::optional<std::vector<Argument>> arguments;
+  mutable bool only_inputs = true;
 };
 
 auto Visible(duckdb::idx_t oid) {
@@ -157,9 +163,13 @@ class PgProc final : public SystemTableScan<kPgProcSql> {
   static constexpr duckdb::idx_t kRows = 10000;
 
   static constexpr std::tuple kSources{
-    ArraySource<BuiltinFunction, BuiltinFunctions>{&LoadBuiltins, kBuiltinKeys,
-                                                   kBuiltinFacts},
-    CatalogSource{kFunctionTypes, SystemSchemas::Skip, kProcIndexes}};
+    ArraySource<BuiltinFunction>{&LoadBuiltins, kBuiltinKeys, kBuiltinFacts},
+    CatalogSource{
+      .scope = SystemScope::Schemas,
+      .kinds = kFunctions,
+      .indexes = kProcIndexes,
+      .of_all_sessions = true,
+    }};
 
   static constexpr SystemVisibility kVisibility{kSql["oid"],
                                                 "pg_function_is_visible"};
@@ -167,114 +177,154 @@ class PgProc final : public SystemTableScan<kPgProcSql> {
   static constexpr auto kBuiltin = Shape<kSql, const BuiltinFunction>(
     Col<"oid">(&BuiltinFunction::oid), Col<"proname">(&BuiltinFunction::name),
     Col<"pronamespace">(&BuiltinFunction::nsp),
-    Col<"proowner">([](const auto&) { return kRootUser; }),
-    Col<"prolang">(&BuiltinFunction::lang),
-    Col<"procost">([](const auto&) { return 1.0F; }),
+    Col<"proowner">(kAlways<catalog::kBootstrapRole>),
+    Col<"prolang">(&BuiltinFunction::lang), Col<"procost">(kAlways<1.0F>),
     Col<"prorows">(
       [](const auto& function) { return function.retset ? 1000.0F : 0.0F; }),
+    Col<"provariadic">(&BuiltinFunction::variadic),
     Col<"prokind">(&BuiltinFunction::kind),
     Col<"proisstrict">(&BuiltinFunction::strict),
     Col<"proretset">(&BuiltinFunction::retset),
     Col<"provolatile">(&BuiltinFunction::volatility),
-    Col<"proparallel">([](const auto&) { return 's'; }),
-    Col<"pronargs">(
-      [](const auto& function) { return function.argtypes.size(); }),
+    Col<"proparallel">(kAlways<'s'>), Col<"pronargs">([](const auto& function) {
+      return function.argtypes.size();
+    }),
     Col<"prorettype">(&BuiltinFunction::rettype),
     Col<"proargtypes">(&BuiltinFunction::argtypes),
-    Col<"prosrc">([](const auto& function) -> std::string_view {
+    Col<"proallargtypes">([](const auto& function) {
+      return function.variadic ? std::optional{std::span{function.argtypes}}
+                               : std::nullopt;
+    }),
+    Col<"proargmodes">([](const auto& function) {
+      const auto last = function.argtypes.size();
+      const auto mode = [last](size_t i) { return i == last ? 'v' : 'i'; };
+      return function.variadic
+               ? std::optional{std::views::iota(size_t{1}, last + 1) |
+                               std::views::transform(mode)}
+               : std::nullopt;
+    }),
+    Col<"prosrc">([](const auto& function) {
       return function.src.empty() ? function.name : function.src;
     }),
-    Col<"proacl">([](const auto& function) {
-      return AclOf(BuiltinFunctionPermissions(function));
-    }));
+    Col<"proacl">(
+      [](const auto& function) -> SystemAcl { return GrantsOf(function); }));
 
-  static constexpr auto kMacro = Shape<kSql, const Macro>(
-    Col<"oid">(
-      [](const auto& row) { return row.entry.OverloadOid(row.macro); }),
-    Col<"proname">(
-      [](const auto& row) -> const auto& { return row.entry.name; }),
+  static constexpr auto kFunction = Shape<kSql, const Function>(
+    Col<"oid">([](const auto& row) { return row.object.header.oid; }),
+    Col<"proname">([](const auto& row) { return kName(row.object); }),
     Col<"pronamespace">(
-      [](const auto& row) { return row.entry.ParentSchemaOid(); }),
-    Col<"proowner">([](const auto& row) {
-      return row.entry.OverloadPermissions(row.macro).owner;
+      [](const auto& row) { return row.object.header.parent; }),
+    Col<"proowner">([](const auto& row, SystemScan& scan) {
+      return scan.OwnerOf(row.object);
     }),
-    Col<"prolang">([](const auto&) { return kPgSqlLanguage; }),
-    Col<"procost">([](const auto&) { return 100.0F; }),
+    Col<"prolang">(kAlways<kPgSqlLanguage>), Col<"procost">(kAlways<100.0F>),
     Col<"prorows">(
-      [](const auto& row) { return ReturnsSet(row.macro) ? 1000.0F : 0.0F; }),
+      [](const auto& row) { return row.ReturnsSet() ? 1000.0F : 0.0F; }),
+    Col<"provariadic">([](const auto& row) -> Oid {
+      const auto& parameters = row.definition.parameters;
+      if (parameters.empty() ||
+          parameters.back().mode != Parameter::Mode::Variadic) {
+        return 0;
+      }
+      const auto& type = parameters.back().type;
+      return type && type->id() == duckdb::LogicalTypeId::LIST
+               ? CatalogTypeOid(duckdb::ListType::GetChildType(*type))
+               : 0;
+    }),
     Col<"prokind">(
-      [](const auto& row) { return row.macro.is_procedure ? 'p' : 'f'; }),
+      [](const auto& row) { return row.IsProcedure() ? 'p' : 'f'; }),
     Col<"prosecdef">(
-      [](const auto& row) { return row.macro.security_definer; }),
-    Col<"proisstrict">([](const auto& row) { return row.macro.strict; }),
-    Col<"proretset">([](const auto& row) { return ReturnsSet(row.macro); }),
+      [](const auto& row) { return row.definition.security_definer; }),
+    Col<"proisstrict">([](const auto& row) { return row.definition.strict; }),
+    Col<"proretset">([](const auto& row) { return row.ReturnsSet(); }),
     Col<"provolatile">([](const auto& row) {
-      switch (row.macro.stability) {
-        case duckdb::FunctionStability::CONSISTENT:
+      switch (row.definition.volatility) {
+        using enum FunctionDefinition::Volatility;
+        case Immutable:
           return 'i';
-        case duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY:
+        case Stable:
           return 's';
-        case duckdb::FunctionStability::VOLATILE:
+        case Volatile:
           break;
       }
       return 'v';
     }),
-    Col<"proparallel">([](const auto&) { return 'u'; }),
-    Col<"pronargs">([](const auto& row) { return row.macro.types.size(); }),
-    Col<"prorettype">([](const auto& row) -> duckdb::idx_t {
-      if (row.macro.is_procedure) {
+    Col<"proparallel">(kAlways<'u'>), Col<"pronargs">([](const auto& row) {
+      return absl::c_count_if(row.definition.parameters,
+                              std::mem_fn(&Parameter::IsInput));
+    }),
+    Col<"pronargdefaults">([](const auto& row) {
+      return absl::c_count_if(
+        row.definition.parameters,
+        [](const Parameter& parameter) { return parameter.default_value; });
+    }),
+    Col<"prorettype">([](const auto& row) -> Oid {
+      const auto& result = row.definition.result;
+      if (row.IsProcedure()) {
         return irs::pg::kVoid;
       }
-      if (row.macro.return_types.empty()) {
+      if (result.empty()) {
         return irs::pg::kInvalidOid;
       }
-      return row.macro.return_types.size() == 1
-               ? CatalogTypeOid(row.macro.return_types[0])
-               : irs::pg::kRecord;
+      return result.size() == 1 ? CatalogTypeOid(result.front().type)
+                                : static_cast<Oid>(irs::pg::kRecord);
     }),
     Col<"proargtypes">([](const auto& row) {
-      return row.macro.types | std::views::transform(CatalogTypeOid);
+      std::vector<Oid> types;
+      for (const auto& argument : row.Arguments()) {
+        if (argument.mode != 'o' && argument.mode != 't') {
+          types.push_back(argument.type);
+        }
+      }
+      return types;
     }),
-    Col<"proallargtypes">([](const auto& row) {
-      return HasOutputArguments(row.macro)
-               ? std::optional{AllArgTypes(row.macro)}
-               : std::nullopt;
-    }),
-    Col<"proargmodes">([](const auto& row) {
-      return HasOutputArguments(row.macro) ? std::optional{ArgModes(row.macro)}
-                                           : std::nullopt;
-    }),
+    Col<"proallargtypes">(
+      [](const auto& row) { return row.EachArgument(&Argument::type); }),
+    Col<"proargmodes">(
+      [](const auto& row) { return row.EachArgument(&Argument::mode); }),
     Col<"proargnames">([](const auto& row) {
-      auto names = ArgNames(row.macro);
-      return absl::c_all_of(names,
-                            [](std::string_view name) { return name.empty(); })
+      const auto& arguments = row.Arguments();
+      return absl::c_all_of(
+               arguments,
+               [](const Argument& argument) { return argument.name.empty(); })
                ? std::nullopt
-               : std::optional{names};
+               : std::optional{arguments |
+                               std::views::transform(&Argument::name)};
     }),
-    Col<"prosrc">([](const auto& row) { return MacroBody(row.macro); }),
-    Col<"proconfig">([](const auto& row) {
-      return row.macro.config.empty() ? std::nullopt
-                                      : std::optional{row.macro.config};
+    Col<"prosrc">([](const auto& row) {
+      const auto* text = std::get_if<std::string>(&row.definition.body);
+      return text ? std::string_view{*text} : std::string_view{};
     }),
-    Col<"proacl">([](const auto& row) {
-      return AclOf(row.entry.OverloadPermissions(row.macro));
+    Col<"prosqlbody">(
+      [](const auto& row, SystemScan& scan) -> std::optional<std::string> {
+        if (!HasSqlBody(row.definition)) {
+          return std::nullopt;
+        }
+        return SqlBodyText(scan.PrinterForReader(), row.definition);
+      }),
+    Col<"proconfig">(
+      [](const auto& row) -> std::optional<std::vector<std::string>> {
+        const auto& path = row.definition.search_path;
+        if (!path) {
+          return std::nullopt;
+        }
+        return std::vector{absl::StrCat("search_path=", *path)};
+      }),
+    Col<"proacl">([](const auto& row, SystemScan& scan) {
+      return scan.AclOf(row.object);
     }));
 
   void Row(const BuiltinFunction& function) {
     Emit<kBuiltin>(function, Visible(function.oid));
   }
 
-  void Row(const duckdb::MacroCatalogEntry& entry) {
-    for (const auto& macro : entry.macros) {
-      if (ShowsOverload(entry, *macro)) {
-        Emit<kMacro>({entry, *macro}, Visible(entry.OverloadOid(*macro)));
-      }
-    }
+  void Row(const Object& object, const FunctionDefinition&) {
+    Emit<kFunction>(Function{object}, Visible(object.header.oid));
   }
 };
 
 }  // namespace
 
-SystemTable gPgProc = SystemTableOf<PgProc>();
+constinit const SystemTable gPgProc = SystemTableOf<PgProc>();
 
 }  // namespace sdb::pg

@@ -24,11 +24,10 @@
 #include <iterator>
 #include <utility>
 
-#include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
+#include "catalog/builtin.h"
 #include "iresearch/core_functions/scalar/list_functions.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
-#include "iresearch/function/function_binder.hpp"
 #include "iresearch/parser/expression/array_operator_expression.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
@@ -37,10 +36,10 @@
 #include "iresearch/parser/expression/parameter_expression.hpp"
 #include "iresearch/parser/expression/subquery_expression.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
-#include "iresearch/parser/regex_operator.hpp"
 #include "iresearch/parser/tableref/emptytableref.hpp"
 #include "iresearch/pg/input_error.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/bound_parameter_map.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
@@ -53,6 +52,8 @@
 #include "iresearch/planner/expression/bound_subquery_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 namespace {
@@ -179,8 +180,7 @@ std::unique_ptr<ParsedExpression> MembershipInSubquery(
   std::vector<std::unique_ptr<ParsedExpression>> elements;
   elements.push_back(std::make_unique<OperatorExpression>(
     ExpressionType::OPERATOR_COALESCE, std::move(array),
-    std::make_unique<FunctionExpression>("list_value",
-                                         std::move(null_element))));
+    FunctionExpression::Builtin("list_value", std::move(null_element))));
 
   auto select = std::make_unique<SelectNode>();
   select->select_list.push_back(
@@ -191,8 +191,8 @@ std::unique_ptr<ParsedExpression> MembershipInSubquery(
   membership->GetSubqueryTypeMutable() = SubqueryType::ANY;
   membership->GetComparisonTypeMutable() = ExpressionType::COMPARE_EQUAL;
   membership->GetChildMutable() = std::move(left);
-  membership->SubqueryMutable() = std::make_unique<SelectStatement>();
-  membership->SubqueryMutable()->node = std::move(select);
+  membership->SubqueryMutable() =
+    std::make_unique<SelectStatement>(std::move(select));
   if (quantifier == ArrayQuantifier::Any) {
     return membership;
   }
@@ -260,43 +260,38 @@ void ExpressionBinder::CastUnknownArray(
 std::unique_ptr<Expression> ExpressionBinder::BindElementOperator(
   const ArrayOperatorExpression& expr, std::unique_ptr<Expression> left,
   std::unique_ptr<Expression> element) {
-  ErrorData error;
-  auto result = [&] -> std::unique_ptr<Expression> {
-    const auto comparison = OperatorToExpressionType(expr.Operator());
-    if (comparison != ExpressionType::INVALID) {
-      return CreateBoundComparison(comparison, std::move(left),
-                                   std::move(element), error);
+  const std::string_view symbol = expr.Operator();
+  if (const auto comparison = OperatorToExpressionType(symbol);
+      comparison != ExpressionType::INVALID) {
+    ErrorData error;
+    auto result = CreateBoundComparison(comparison, std::move(left),
+                                        std::move(element), error);
+    if (!result) {
+      error.AddQueryLocation(expr);
+      error.Throw();
     }
-    std::vector<std::unique_ptr<Expression>> operands;
-    operands.push_back(std::move(left));
-    operands.push_back(std::move(element));
-    const auto regex = FindRegexOperator(expr.Operator());
-    if (regex && regex->ignores_case) {
-      operands.push_back(std::make_unique<BoundConstantExpression>(Value{"i"}));
-    }
-    const Identifier name{regex ? RegexOperator::kFunction
-                                : std::string_view{expr.Operator()}};
-    auto function = GetCatalogEntry(
-      AclMode::NoRights,
-      EntryLookupInfo(CatalogType::SCALAR_FUNCTION_ENTRY, QualifiedName(name),
-                      QueryErrorContext(expr.GetQueryLocation())),
-      OnEntryNotFound::THROW_EXCEPTION);
-    auto call = FunctionBinder{binder}.BindScalarFunction(
-      function->Cast<ScalarFunctionCatalogEntry>(), std::move(operands), error,
-      !regex, &binder);
-    if (!call || !regex || !regex->negated) {
-      return call;
-    }
-    auto negated = std::make_unique<BoundOperatorExpression>(
-      ExpressionType::OPERATOR_NOT, LogicalType::BOOLEAN);
-    negated->GetChildrenMutable().push_back(std::move(call));
-    return negated;
-  }();
-  if (!result) {
-    error.AddQueryLocation(expr);
-    error.Throw();
+    return result;
   }
-  return result;
+  const auto* known = FindOperatorFunction(symbol, 2);
+  const auto* function = sdb::catalog::Builtins::Get().Find(
+    sdb::catalog::Kind::ScalarFunction, known ? known->function : symbol);
+  if (!function) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+      ERR_MSG("operator does not exist: ",
+              irs::pg::TypeName(context, left->GetReturnType()), " ", symbol,
+              " ", irs::pg::TypeName(context, element->GetReturnType())));
+  }
+  std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> operands;
+  operands.emplace_back(Identifier{}, std::move(left));
+  operands.emplace_back(Identifier{}, std::move(element));
+  if (known && !known->flag.empty()) {
+    operands.emplace_back(Identifier{},
+                          std::make_unique<BoundConstantExpression>(
+                            Value{std::string{known->flag}}));
+  }
+  return BindCall(*function, std::move(operands), true, expr.GetQueryLocation())
+    .expression;
 }
 
 BindResult ExpressionBinder::BindExpression(ArrayOperatorExpression& expr,
@@ -317,12 +312,6 @@ BindResult ExpressionBinder::BindExpression(ArrayOperatorExpression& expr,
   if (error.HasError()) {
     return BindResult(std::move(error));
   }
-  if (binder.GetBindingMode() == BindingMode::EXTRACT_NAMES ||
-      binder.GetBindingMode() == BindingMode::EXTRACT_QUALIFIED_NAMES) {
-    return BindResult(std::make_unique<BoundConstantExpression>(
-      Value(LogicalType::SQLNULL)));
-  }
-
   if (array->GetReturnType().id() == LogicalTypeId::SQLNULL) {
     array = BoundCastExpression::AddCastToType(
       context, std::move(array),

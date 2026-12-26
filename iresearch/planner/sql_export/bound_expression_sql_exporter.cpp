@@ -130,7 +130,7 @@ BoundExpressionSQLExportState::PreserveCollation(const LogicalType &type, BoundE
 
 LogicalType BoundExpressionSQLExportState::SQLCastType(const LogicalType &type) {
 	// Scalar collations are applied by COLLATE, outside the cast's type expression.
-	return type.id() == LogicalTypeId::VARCHAR && !type.HasAlias() ? LogicalType::VARCHAR : type;
+	return type.id() == LogicalTypeId::VARCHAR && !type.IsNamed() ? LogicalType::VARCHAR : type;
 }
 
 std::unique_ptr<ParsedExpression> BoundExpressionSQLExportState::SQLCast(const LogicalType &type,
@@ -380,9 +380,8 @@ BoundExpressionSQLExportResult BoundExpressionSQLExportState::ExportCast(const B
 		return ExportChild(*expression.GetChildren()[0], path, 0);
 	}
 	if (BoundCastExpression::IsDefaultCast(expression)) {
-		if (!context.client_context ||
-		    CastFunctionSet::Get(*context.client_context)
-		        .CanOverrideDefaultCast(expression.GetChildren()[0]->GetReturnType(), expression.GetReturnType())) {
+		if (CastFunctionSet::Get().CanOverrideDefaultCast(expression.GetChildren()[0]->GetReturnType(),
+		                                                  expression.GetReturnType())) {
 			return BoundExpressionSQLExportResult::Failure({BoundExpressionSQLExportState::UnsupportedFeature(
 			    path, "default_cast_binding",
 			    "A default-only bound cast cannot be reconstructed through this SQL binding")});
@@ -393,12 +392,12 @@ BoundExpressionSQLExportResult BoundExpressionSQLExportState::ExportCast(const B
 		return child;
 	}
 	if (expression.GetReturnType().IsAggregateState()) {
-		auto storage_type = expression.GetReturnType().WithAlias("").WithExtensionInfo(nullptr);
+		auto storage_type = expression.GetReturnType().WithoutName();
 		auto &source_type = expression.GetChildren()[0]->GetReturnType();
-		if (BoundCastExpression::IsTryCast(expression) || !context.client_context ||
-		    CastFunctionSet::Get(*context.client_context)
-		        .CanOverrideDefaultCast(source_type, expression.GetReturnType()) ||
-		    CastFunctionSet::Get(*context.client_context).CanOverrideDefaultCast(source_type, storage_type)) {
+		auto &casts = CastFunctionSet::Get();
+		if (BoundCastExpression::IsTryCast(expression) ||
+		    casts.CanOverrideDefaultCast(source_type, expression.GetReturnType()) ||
+		    casts.CanOverrideDefaultCast(source_type, storage_type)) {
 			return BoundExpressionSQLExportResult::Failure({BoundExpressionSQLExportState::UnsupportedFeature(
 			    path, "aggregate_state_try_cast",
 			    "Aggregate state TRY_CAST or custom casts require a SQL representation")});

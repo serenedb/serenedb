@@ -98,9 +98,6 @@ void ParsedExpressionIterator::EnumerateTableRefChildren(
 		if (j_ref.condition) {
 			expr_callback(j_ref.condition);
 		}
-		for (auto &column : j_ref.duplicate_eliminated_columns) {
-			expr_callback(column);
-		}
 		if (j_ref.ranking_expression) {
 			expr_callback(j_ref.ranking_expression);
 		}
@@ -159,15 +156,18 @@ void ParsedExpressionIterator::EnumerateTableRefChildren(
 		}
 		break;
 	}
-	case TableReferenceType::BASE_TABLE: {
-		auto &base_ref = ref.Cast<BaseTableRef>();
-		if (base_ref.at_clause) {
-			expr_callback(base_ref.at_clause->ExpressionMutable());
+	case TableReferenceType::BASE_TABLE:
+		if (auto &at_clause = ref.Cast<BaseTableRef>().at_clause) {
+			expr_callback(at_clause->GetExpression());
 		}
 		break;
-	}
-	case TableReferenceType::EMPTY_FROM:
 	case TableReferenceType::SHOW_REF:
+		if (auto &query = ref.Cast<ShowRef>().query) {
+			EnumerateQueryNodeChildren(*query, expr_callback, ref_callback);
+		}
+		break;
+	case TableReferenceType::EMPTY_FROM:
+	case TableReferenceType::FILE:
 	case TableReferenceType::COLUMN_DATA:
 		// these TableRefs do not need to be unfolded
 		break;
@@ -188,6 +188,9 @@ void ParsedExpressionIterator::EnumerateQueryNodeChildren(
 		auto &rcte_node = node.Cast<RecursiveCTENode>();
 		EnumerateQueryNodeChildren(*rcte_node.left, expr_callback, ref_callback);
 		EnumerateQueryNodeChildren(*rcte_node.right, expr_callback, ref_callback);
+		for (auto &target : rcte_node.key_targets) {
+			expr_callback(target);
+		}
 		break;
 	}
 	case QueryNodeType::SELECT_NODE: {
@@ -262,22 +265,24 @@ void ParsedExpressionIterator::EnumerateQueryNodeChildren(
 		if (ins_node.select_statement) {
 			EnumerateQueryNodeChildren(*ins_node.select_statement->node, expr_callback, ref_callback);
 		}
-		if (ins_node.table_ref) {
-			EnumerateTableRefChildren(*ins_node.table_ref, expr_callback, ref_callback);
-		}
 		for (auto &expr : ins_node.returning_list) {
 			expr_callback(expr);
 		}
-		if (ins_node.on_conflict_info && ins_node.on_conflict_info->set_info) {
-			for (auto &expr : ins_node.on_conflict_info->set_info->expressions) {
+		if (auto &conflict = ins_node.on_conflict_info) {
+			for (auto &expr : conflict->target) {
 				expr_callback(expr);
 			}
-			if (ins_node.on_conflict_info->set_info->condition) {
-				expr_callback(ins_node.on_conflict_info->set_info->condition);
+			if (conflict->condition) {
+				expr_callback(conflict->condition);
 			}
-		}
-		if (ins_node.on_conflict_info && ins_node.on_conflict_info->condition) {
-			expr_callback(ins_node.on_conflict_info->condition);
+			if (auto &set_info = conflict->set_info) {
+				for (auto &expr : set_info->expressions) {
+					expr_callback(expr);
+				}
+				if (set_info->condition) {
+					expr_callback(set_info->condition);
+				}
+			}
 		}
 		break;
 	}

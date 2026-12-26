@@ -309,7 +309,7 @@ SET TimeZone = 'UTC';
 
 
 statement ok
-CREATE TABLE beast_alias (n cardinal_number, ts time_stamp);
+CREATE TABLE beast_alias (n information_schema.cardinal_number, ts information_schema.time_stamp);
 
 
 statement ok

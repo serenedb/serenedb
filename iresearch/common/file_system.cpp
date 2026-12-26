@@ -13,13 +13,11 @@
 #include "iresearch/common/windows.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/logging/file_system_logger.hpp"
-#include "iresearch/logging/log_type.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/client_data.hpp"
-#include "iresearch/main/database.hpp"
+#include "iresearch/main/query_profiler.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/common/windows_util.hpp"
 #include "iresearch/common/operator/multiply.hpp"
-#include "iresearch/logging/log_manager.hpp"
 #include "iresearch/storage/external_file_cache/external_file_cache.hpp"
 
 #include <absl/strings/match.h>
@@ -107,16 +105,14 @@ void FileOpenFlags::Verify() {
 #endif
 }
 
-FileSystem::~FileSystem() {
-}
+FileSystem::~FileSystem() = default;
 
 FileSystem &FileSystem::GetFileSystem(ClientContext &context) {
-	auto &client_data = ClientData::Get(context);
-	return *client_data.client_file_system;
+	return context.file_system;
 }
 
 bool PathMatched(const std::string &path, const std::string &sub_path) {
-	return path.rfind(sub_path, 0) == 0;
+	return path.starts_with(sub_path);
 }
 
 #ifndef _WIN32
@@ -173,7 +169,7 @@ optional_idx FileSystem::GetAvailableDiskSpace(const std::string &path) {
 }
 
 std::string FileSystem::GetWorkingDirectory() {
-	auto buffer = std::make_unique<char[]>(PATH_MAX);
+	auto buffer = std::make_unique_for_overwrite<char[]>(PATH_MAX);
 	char *ret = getcwd(buffer.get(), PATH_MAX);
 	if (!ret) {
 		throw IOException("Could not get working directory!");
@@ -809,11 +805,9 @@ std::shared_ptr<InputFile> FileSystem::OpenInputFile(const std::string &path, Ma
 	return std::make_shared<InputFile>(std::move(mapping));
 }
 
-FileWriter::~FileWriter() {
-}
+FileWriter::~FileWriter() = default;
 
-FileWriteHold::~FileWriteHold() {
-}
+FileWriteHold::~FileWriteHold() = default;
 
 void FileSystem::WriteHeld(FileHandle &handle, data_ptr_t buffer, idx_t nr_bytes, idx_t location, uint32_t crc32c,
                            std::unique_ptr<FileWriteHold> hold) {
@@ -832,18 +826,8 @@ void FileSystem::AbortFileWrite(FileHandle &handle) {
 	handle.Close();
 }
 
-bool FileSystem::HasGlob(const std::string &str) {
-	for (idx_t i = 0; i < str.size(); i++) {
-		switch (str[i]) {
-		case '*':
-		case '?':
-		case '[':
-			return true;
-		default:
-			break;
-		}
-	}
-	return false;
+bool FileSystem::HasGlob(std::string_view path) {
+	return path.find_first_of("*?[") != std::string_view::npos;
 }
 
 std::vector<OpenFileInfo> FileSystem::Glob(const std::string &path, FileOpener *opener) {
@@ -884,18 +868,6 @@ void FileSystem::RegisterCompressionFilesystem(std::unique_ptr<CompressedFileSys
 
 std::unique_ptr<FileSystem> FileSystem::ExtractSubSystem(const std::string &name) {
 	throw NotImplementedException("%s: Can't extract a sub system on a non-virtual file system", GetName());
-}
-
-void FileSystem::SetDisabledFileSystems(const std::vector<std::string> &names) {
-	throw NotImplementedException("%s: Can't disable file systems on a non-virtual file system", GetName());
-}
-
-bool FileSystem::SubSystemIsDisabled(const std::string &name) {
-	throw NotImplementedException("%s: Non-virtual file system does not have subsystems", GetName());
-}
-
-bool FileSystem::IsDisabledForPath(const std::string &path) {
-	throw NotImplementedException("%s: Non-virtual file system does not have subsystems", GetName());
 }
 
 std::vector<std::string> FileSystem::ListSubSystems() {
@@ -987,8 +959,7 @@ FileHandle::FileHandle(FileSystem &file_system, std::string path_p, FileOpenFlag
     : file_system(file_system), path(std::move(path_p)), flags(std::move(flags_p)) {
 }
 
-FileHandle::~FileHandle() {
-}
+FileHandle::~FileHandle() = default;
 
 int64_t FileHandle::Read(void *buffer, idx_t nr_bytes) {
 	return file_system.Read(*this, buffer, UnsafeNumericCast<int64_t>(nr_bytes));
@@ -1167,19 +1138,9 @@ FileMetadata FileHandle::Stats() {
 }
 
 void FileHandle::TryAddLogger(FileOpener &opener) {
-	if (flags.DisableLogging()) {
-		return;
-	}
-
-	auto context = opener.TryGetClientContext();
-	if (context && Logger::Get(*context).ShouldLog(FileSystemLogType::NAME, FileSystemLogType::LEVEL)) {
-		logger = context->logger;
-		return;
-	}
-
-	auto database = opener.TryGetDatabase();
-	if (database && Logger::Get(*database).ShouldLog(FileSystemLogType::NAME, FileSystemLogType::LEVEL)) {
-		logger = database->GetLogManager().GlobalLoggerReference();
+	if (!flags.DisableLogging() &&
+	    irs::Runtime::Get().Logs().GetConfig().ShouldLog(FileSystemLogType::NAME, FileSystemLogType::LEVEL)) {
+		logger = Logger::Of(&opener);
 	}
 }
 

@@ -10,8 +10,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_lambda_expression.hpp"
-#include "iresearch/common/enums/dialect_compatibility_mode.hpp"
-#include "iresearch/main/settings.hpp"
+
 namespace duckdb {
 
 //===--------------------------------------------------------------------===//
@@ -22,8 +21,8 @@ namespace duckdb {
 //! a resulting lambda chunk.
 struct LambdaExecuteInfo final : public FunctionLocalState {
 	LambdaExecuteInfo(ExpressionState &state, const ListLambdaBindData &info, const BoundFunctionExpression &expr)
-	    : has_index(info.has_index), index_offset(info.index_offset), index_vector(LogicalType::BIGINT),
-	      child_sel(STANDARD_VECTOR_SIZE), row_sel(STANDARD_VECTOR_SIZE), filter_sel(STANDARD_VECTOR_SIZE),
+	    : has_index(info.has_index), index_vector(LogicalType::BIGINT), child_sel(STANDARD_VECTOR_SIZE),
+	      row_sel(STANDARD_VECTOR_SIZE), filter_sel(STANDARD_VECTOR_SIZE),
 	      captures(state, expr, info.has_index ? 2 : 1, 2) {
 		auto &lambda_expr = *info.lambda_expr;
 		expr_executor = std::make_unique<ExpressionExecutor>(state, lambda_expr);
@@ -64,8 +63,6 @@ struct LambdaExecuteInfo final : public FunctionLocalState {
 	DataChunk lambda_chunk;
 	//! True, if this lambda expression expects an index vector in the input chunk
 	bool has_index;
-	//! Added to child_idx to form the value the lambda sees in its index parameter (1 by default).
-	idx_t index_offset;
 	Vector index_vector;
 	SelectionVector child_sel;
 	SelectionVector row_sel;
@@ -334,21 +331,17 @@ void ListLambdaBindData::Serialize(Serializer &serializer, const optional_ptr<Fu
 	serializer.WriteProperty(100, "return_type", bind_data.return_type);
 	serializer.WriteProperty(102, "has_index", bind_data.has_index);
 	serializer.WritePropertyWithDefault<bool>(103, "has_initial", bind_data.has_initial, false);
-	serializer.WritePropertyWithDefault<idx_t>(16488, "index_offset", bind_data.index_offset, 1);
 }
 
 std::unique_ptr<FunctionData> ListLambdaBindData::Deserialize(Deserializer &deserializer, BoundScalarFunction &) {
 	auto return_type = deserializer.ReadProperty<LogicalType>(100, "return_type");
 	auto has_index = deserializer.ReadProperty<bool>(102, "has_index");
 	auto has_initial = deserializer.ReadPropertyWithExplicitDefault<bool>(103, "has_initial", false);
-	auto index_offset = deserializer.ReadPropertyWithExplicitDefault<idx_t>(16488, "index_offset", 1);
-	auto &children = deserializer.Get<const const_expression_list_t &>();
-	if (children.size() < 2 || children[1].get().GetExpressionClass() != ExpressionClass::BOUND_LAMBDA) {
-		throw SerializationException("a list lambda function was serialized without its lambda");
-	}
-	auto &bound_lambda_expr = children[1].get().Cast<BoundLambdaExpression>();
-	return std::make_unique<ListLambdaBindData>(return_type, bound_lambda_expr.SharedLambdaExpr(), has_index, has_initial,
-	                                     index_offset);
+	const auto &arguments = deserializer.Get<const std::vector<std::unique_ptr<Expression>> &>();
+	SDB_ENSURE(arguments.size() >= 2 && arguments[1]->GetExpressionClass() == ExpressionClass::BOUND_LAMBDA,
+	           "a function over a list was written without its lambda");
+	return std::make_unique<ListLambdaBindData>(
+	    return_type, arguments[1]->Cast<BoundLambdaExpression>().SharedLambdaExpr(), has_index, has_initial);
 }
 
 //===--------------------------------------------------------------------===//
@@ -561,7 +554,7 @@ static void ExecuteLambda(DataChunk &args, ExpressionState &state, Vector &resul
 			}
 			if (info.has_index) {
 				for (idx_t row_idx = 0; row_idx < info.row_count; row_idx++) {
-					index_data[row_idx] = NumericCast<int64_t>(execute_info.index_offset);
+					index_data[row_idx] = 1;
 				}
 			}
 			batch.count = info.row_count;
@@ -608,7 +601,7 @@ static void ExecuteLambda(DataChunk &args, ExpressionState &state, Vector &resul
 			}
 
 			if (info.has_index) {
-				index_data[batch.count] = NumericCast<int64_t>(child_idx + execute_info.index_offset);
+				index_data[batch.count] = NumericCast<int64_t>(child_idx + 1);
 			}
 			batch.Add(execute_info, list_entry.offset + child_idx, row_idx);
 		}
@@ -626,6 +619,15 @@ static void ExecuteLambda(DataChunk &args, ExpressionState &state, Vector &resul
 		result.SetVectorType(VectorType::CONSTANT_VECTOR);
 	}
 	FlatVector::SetSize(result, count_t(info.row_count));
+}
+
+void LambdaFunctions::RequireLambda(const Expression &argument) {
+	if (argument.GetReturnType().id() == LogicalTypeId::UNKNOWN) {
+		throw ParameterNotResolvedException();
+	}
+	if (argument.GetExpressionClass() != ExpressionClass::BOUND_LAMBDA) {
+		throw BinderException("Invalid lambda expression!");
+	}
 }
 
 std::unique_ptr<FunctionData> LambdaFunctions::ListLambdaPrepareBind(std::vector<std::unique_ptr<Expression>> &arguments,
@@ -657,10 +659,8 @@ std::unique_ptr<FunctionData> LambdaFunctions::ListLambdaBind(ClientContext &con
 	}
 
 	auto &bound_lambda_expr = arguments[1]->Cast<BoundLambdaExpression>();
-	const idx_t index_offset =
-	    Settings::Get<DialectCompatibilityModeSetting>(context) == DialectCompatibilityMode::SPARK ? 0 : 1;
-	auto lambda_bind_data = std::make_unique<ListLambdaBindData>(
-	    bound_function.GetReturnType(), bound_lambda_expr.SharedLambdaExpr(), has_index, false, index_offset);
+	auto lambda_bind_data = std::make_unique<ListLambdaBindData>(bound_function.GetReturnType(),
+	                                                      bound_lambda_expr.SharedLambdaExpr(), has_index);
 	if (lambda_bind_data->is_volatile) {
 		bound_function.SetVolatile();
 	}

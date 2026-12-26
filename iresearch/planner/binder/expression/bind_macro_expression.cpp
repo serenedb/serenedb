@@ -1,21 +1,28 @@
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/scalar_macro_catalog_entry.hpp"
-#include "iresearch/catalog/permissions.hpp"
+#include "catalog/builtin.h"
+#include "catalog/definition.h"
+#include "catalog/kind.h"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/body_error.hpp"
+#include "iresearch/planner/column_qualifier.hpp"
+#include "iresearch/planner/definition_recorder.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
+#include "iresearch/planner/routine.hpp"
+#include "iresearch/planner/routine_body.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/catalog/entry_lookup_info.hpp"
+#include "iresearch/parser/keyword_reference.hpp"
 #include "iresearch/common/enums/expression_type.hpp"
-#include "iresearch/common/enums/on_entry_not_found.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/common/type_visitor.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include <algorithm>
 #include <memory>
+#include <span>
 #include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/function/scalar_macro_function.hpp"
 #include "iresearch/parser/expression/case_expression.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
 #include "iresearch/parser/expression/conjunction_expression.hpp"
@@ -35,6 +42,7 @@
 #include "iresearch/parser/tableref/joinref.hpp"
 #include "iresearch/parser/tableref/subqueryref.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
+#include "iresearch/planner/binder/statement/ddl.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/expression_binder/select_bind_state.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
@@ -51,7 +59,15 @@ namespace duckdb {
 
 namespace {
 
+using sdb::catalog::FunctionDefinition;
+using sdb::catalog::Kind;
+using sdb::catalog::Object;
+
 constexpr idx_t MAX_ARGUMENT_LITERAL_SIZE = 1 << 12;
+
+bool HasNamedType(const LogicalType &type) {
+	return TypeVisitor::Contains(type, [](const LogicalType &part) { return part.IsNamed(); });
+}
 
 bool IsTrivialMacroArgument(const ParsedExpression &argument) {
 	switch (argument.GetExpressionClass()) {
@@ -85,7 +101,6 @@ void ResolvePositionalReferences(std::unique_ptr<ParsedExpression> &expr, BindCo
 	case ExpressionClass::POSITIONAL_REFERENCE: {
 		auto column = bind_context.PositionToColumn(expr->Cast<PositionalReferenceExpression>());
 		column->SetAlias(expr->GetAlias());
-		column->SetNamedParameter(expr->IsNamedParameter());
 		column->SetQueryLocation(expr->GetQueryLocation());
 		expr = std::move(column);
 		return;
@@ -99,23 +114,35 @@ void ResolvePositionalReferences(std::unique_ptr<ParsedExpression> &expr, BindCo
 	}
 }
 
-optional_ptr<SelectNode> SingleItemSelect(ParsedExpression &expr) {
+optional_ptr<const ParsedExpression> SingleItemOf(const ParsedExpression &expr) {
 	if (expr.GetExpressionClass() != ExpressionClass::SUBQUERY) {
 		return nullptr;
 	}
 	auto &subquery = expr.Cast<SubqueryExpression>();
-	auto &node = subquery.SubqueryMutable()->node;
-	if (subquery.GetSubqueryType() != SubqueryType::SCALAR || node->type != QueryNodeType::SELECT_NODE) {
+	auto &node = *subquery.Subquery()->node;
+	if (subquery.GetSubqueryType() != SubqueryType::SCALAR || node.type != QueryNodeType::SELECT_NODE) {
 		return nullptr;
 	}
-	auto &select = node->Cast<SelectNode>();
+	auto &select = node.Cast<SelectNode>();
 	if (!select.cte_map.map.empty() || select.select_list.size() != 1 || !select.modifiers.empty() ||
 	    select.from_table->type != TableReferenceType::EMPTY_FROM || select.where_clause ||
 	    !select.groups.group_expressions.empty() || !select.groups.grouping_sets.empty() || select.having ||
 	    select.qualify || select.sample || select.aggregate_handling != AggregateHandling::STANDARD_HANDLING) {
 		return nullptr;
 	}
-	return select;
+	return *select.select_list[0];
+}
+
+std::unique_ptr<ParsedExpression> InvokeOver(std::vector<std::string> names, std::unique_ptr<ParsedExpression> body,
+                                             std::vector<std::unique_ptr<ParsedExpression>> values) {
+	auto alias = body->GetAlias();
+	std::vector<std::unique_ptr<ParsedExpression>> arguments;
+	arguments.reserve(values.size() + 1);
+	arguments.push_back(std::make_unique<LambdaExpression>(std::move(names), std::move(body)));
+	std::move(values.begin(), values.end(), std::back_inserter(arguments));
+	auto invoke = FunctionExpression::Builtin("invoke", std::move(arguments));
+	invoke->SetAlias(std::move(alias));
+	return invoke;
 }
 
 bool ReferencesColumn(std::unique_ptr<ParsedExpression> &expr,
@@ -137,20 +164,95 @@ bool ReferencesColumn(std::unique_ptr<ParsedExpression> &expr,
 
 optional_idx ParameterPosition(const ColumnRefExpression &column_ref, DummyBinding &parameters) {
 	auto &names = column_ref.ColumnNames();
-	if (names.size() == 2 && names[0].StartsWith(DummyBinding::DUMMY_NAME) && parameters.HasMatchingBinding(names[1])) {
+	if (names.size() == 2 && names[0].StartsWith(DummyBinding::DUMMY_NAME) && parameters.FindParameter(column_ref, 1)) {
 		return 1;
 	}
-	if (names.size() > 1 && names[0] == parameters.dummy_name && parameters.HasMatchingBinding(names[1])) {
+	if (names.size() > 1 && parameters.IsQualifier(column_ref) && parameters.FindParameter(column_ref, 1)) {
 		return 1;
 	}
-	if (parameters.HasMatchingBinding(names[0])) {
+	if (parameters.FindParameter(column_ref, 0)) {
 		return 0;
 	}
 	return optional_idx();
 }
 
-bool IsLambdaParameter(const std::vector<identifier_set_t> &lambda_params, const ColumnRefExpression &column_ref) {
-	return !column_ref.IsQualified() && LambdaExpression::IsLambdaParameter(lambda_params, column_ref.GetName());
+bool IsWritten(const ColumnRefExpression &column) {
+	return column.IsMacroArgument() && column.MacroParameter().IsValid();
+}
+
+bool NamesColumn(const ParsedExpression &argument, const Identifier &name,
+                 const std::vector<MacroParameterReference> &written) {
+	bool found = false;
+	ParsedExpressionIterator::VisitExpressionClass(
+	    argument, ExpressionClass::COLUMN_REF, [&](const ParsedExpression &child) {
+		    auto &column = child.Cast<ColumnRefExpression>();
+		    found = found || (IsWritten(column)
+		                          ? NamesColumn(*written[column.MacroParameter().GetIndex()].argument, name, written)
+		                          : !column.resolved && absl::EqualsIgnoreCase(column.ColumnNames().front(), name));
+	    });
+	return found;
+}
+
+void RenameCaught(LambdaExpression &lambda, const std::vector<std::unique_ptr<ParsedExpression>> &arguments,
+                  const std::vector<MacroParameterReference> &written) {
+	for (auto &name : lambda.ParameterNames()) {
+		if (absl::c_any_of(arguments, [&](const std::unique_ptr<ParsedExpression> &argument) {
+			    return NamesColumn(*argument, name, written);
+		    })) {
+			lambda.RenameParameter(name, Identifier(absl::StrCat("0_", name.GetIdentifierName())));
+		}
+	}
+}
+
+[[noreturn]] void ThrowNotOfBody(Binder &binder, std::span<const Identifier> column) {
+	if (column.size() == 1) {
+		throw BinderException::ColumnNotFound(column.front(), {});
+	}
+	const auto table = column.first(std::min<size_t>(column.size() - 1, kTableNameParts));
+	BindContext {binder}.NotFound(QualifiedNameView {table}).Throw();
+}
+
+bool FindsColumns(ExpressionBinder &caller, ParsedExpression &argument, std::vector<identifier_set_t> &lambda_params) {
+	switch (argument.GetExpressionClass()) {
+	case ExpressionClass::SUBQUERY:
+		return true;
+	case ExpressionClass::COLUMN_REF: {
+		auto &column = argument.Cast<ColumnRefExpression>();
+		return caller.BindsAnywhere(column) || column.MacroParameter().IsValid() || IsKeyword(column) ||
+		       LambdaExpression::IsLambdaParameter(lambda_params, column) ||
+		       caller.ResolveColumn(column, caller.SearchOrder(0), false).found;
+	}
+	case ExpressionClass::LAMBDA: {
+		auto &lambda = argument.Cast<LambdaExpression>();
+		lambda_params.push_back(lambda.ParameterNames());
+		const bool found = FindsColumns(caller, *lambda.RightMutable(), lambda_params);
+		lambda_params.pop_back();
+		return found;
+	}
+	default:
+		break;
+	}
+	bool found = true;
+	ParsedExpressionIterator::EnumerateChildren(argument, [&](ParsedExpression &child) {
+		found = found && FindsColumns(caller, child, lambda_params);
+	});
+	return found;
+}
+
+bool FindsColumns(ExpressionBinder &caller, ParsedExpression &argument) {
+	std::vector<identifier_set_t> lambda_params;
+	return FindsColumns(caller, argument, lambda_params);
+}
+
+template <typename Matches>
+bool HasCall(const ParsedExpression &expr, const Matches &matches) {
+	if (expr.GetExpressionClass() == ExpressionClass::FUNCTION && matches(expr.Cast<FunctionExpression>())) {
+		return true;
+	}
+	bool found = false;
+	ParsedExpressionIterator::EnumerateChildren(
+	    expr, [&](const ParsedExpression &child) { found = found || HasCall(child, matches); });
+	return found;
 }
 
 bool ContainsSubquery(const ParsedExpression &expr) {
@@ -175,8 +277,8 @@ void ShiftCorrelation(Expression &expr, idx_t levels) {
 	ExpressionIterator::EnumerateChildren(expr, [&](Expression &child) { ShiftCorrelation(child, levels); });
 }
 
-std::unique_ptr<TableRef> ValuesTable(const Identifier &alias, const std::vector<Identifier> &names,
-                                 std::vector<std::unique_ptr<ParsedExpression>> values) {
+std::unique_ptr<SubqueryRef> ValuesTable(const Identifier &alias, const std::vector<Identifier> &names,
+                                         std::vector<std::unique_ptr<ParsedExpression>> values) {
 	auto node = std::make_unique<SelectNode>();
 	node->from_table = std::make_unique<EmptyTableRef>();
 	node->select_list.reserve(values.size());
@@ -184,34 +286,35 @@ std::unique_ptr<TableRef> ValuesTable(const Identifier &alias, const std::vector
 		values[i]->SetAlias(names[i]);
 		node->select_list.push_back(std::move(values[i]));
 	}
-	auto statement = std::make_unique<SelectStatement>();
-	statement->node = std::move(node);
-	return std::make_unique<SubqueryRef>(std::move(statement), alias);
+	return std::make_unique<SubqueryRef>(std::make_unique<SelectStatement>(std::move(node)), alias);
 }
 
-std::unique_ptr<ParsedExpression> CallOverArgumentValues(const Identifier &alias, MacroCatalogEntry &function,
-                                                    const MacroFunction &overload, idx_t positional,
-                                                    DummyBinding &binding,
-                                                    std::vector<std::unique_ptr<ParsedExpression>> &arguments) {
-	std::vector<FunctionArgument> call_arguments;
-	auto node = std::make_unique<SelectNode>();
-	node->from_table = ExpressionBinder::LiftArguments(alias, overload, positional, binding, arguments, call_arguments);
-	node->select_list.push_back(
-	    std::make_unique<FunctionExpression>(function.GetQualifiedName(function.name), std::move(call_arguments)));
-	auto statement = std::make_unique<SelectStatement>();
-	statement->node = std::move(node);
-	auto subquery = std::make_unique<SubqueryExpression>();
-	subquery->GetSubqueryTypeMutable() = SubqueryType::SCALAR;
-	subquery->SubqueryMutable() = std::move(statement);
+std::unique_ptr<ParsedExpression> RowOfCall(const Object &function, idx_t positional, const DummyBinding &binding,
+                                            std::vector<std::unique_ptr<ParsedExpression>> &arguments) {
+	std::vector<FunctionArgument> passed;
+	passed.reserve(arguments.size());
+	for (idx_t i = 0; i < arguments.size(); i++) {
+		if (i < positional) {
+			passed.emplace_back(std::move(arguments[i]));
+		} else {
+			passed.emplace_back(binding.GetColumnNames()[i], std::move(arguments[i]));
+		}
+	}
+	auto call = std::make_unique<FunctionExpression>(Identifier(function.header.name), std::move(passed));
+	call->reference.oid = function.header.oid;
+	const Identifier alias("0_row");
+	auto row = std::make_unique<TableFunctionRef>();
+	row->function = std::move(call);
+	row->alias = alias;
+	row->in_select_list = true;
+	auto subquery =
+	    SubqueryExpression::Scalar(SelectNode::Of(std::make_unique<ColumnRefExpression>(alias), std::move(row)));
 	subquery->SetPerCall();
 	return std::move(subquery);
 }
 
-bool HasExactResultType(const MacroFunction &macro) {
-	if (macro.return_types.empty()) {
-		return false;
-	}
-	return !TypeVisitor::Contains(macro.ResultType(), [](const LogicalType &type) {
+bool IsExactType(const LogicalType &result) {
+	return result.IsValid() && !TypeVisitor::Contains(result, [](const LogicalType &type) {
 		switch (type.id()) {
 		case LogicalTypeId::INVALID:
 		case LogicalTypeId::SQLNULL:
@@ -238,7 +341,7 @@ bool NamesOnlyParameters(ParsedExpression &expr, DummyBinding &parameters, std::
 		return true;
 	case ExpressionClass::COLUMN_REF: {
 		auto &column_ref = expr.Cast<ColumnRefExpression>();
-		if (IsLambdaParameter(lambda_params, column_ref)) {
+		if (LambdaExpression::IsLambdaParameter(lambda_params, column_ref)) {
 			return true;
 		}
 		const bool parameter = ParameterPosition(column_ref, parameters).IsValid();
@@ -262,10 +365,43 @@ bool NamesOnlyParameters(ParsedExpression &expr, DummyBinding &parameters, std::
 	return only;
 }
 
+const MacroParameterUse *UseOf(const MacroBodyUse &use, const FunctionArgument &argument, idx_t position) {
+	if (argument.HasName()) {
+		const auto match = FindName(use.names, argument.GetName());
+		if (!match) {
+			return nullptr;
+		}
+		position = match.position;
+	}
+	if (position >= use.names.size()) {
+		return nullptr;
+	}
+	const auto found = use.parameters.find(use.names[position]);
+	return found == use.parameters.end() ? nullptr : &found->second;
+}
+
 bool AggregatesOnlyParameters(ParsedExpression &expr, DummyBinding &parameters,
                               std::vector<identifier_set_t> &lambda_params) {
 	bool names_parameter = false;
 	return NamesOnlyParameters(expr, parameters, lambda_params, names_parameter) && names_parameter;
+}
+
+void PutWindowOver(std::unique_ptr<ParsedExpression> &aggregate, std::unique_ptr<ParsedExpression> window) {
+	auto &call = aggregate->Cast<FunctionExpression>();
+	auto &over = window->Cast<WindowExpression>();
+	over.SetQualifiedName(call.GetQualifiedName());
+	over.reference = call.reference;
+	over.node = call.node;
+	over.GetArgumentsMutable() = std::move(call.GetArgumentsMutable());
+	if (!over.Distinct()) {
+		over.DistinctMutable() = call.Distinct();
+	}
+	over.FilterMutable() =
+	    ConjunctionExpression::Conjoin(std::move(over.FilterMutable()), std::move(call.FilterMutable()));
+	if (auto &order = call.OrderByMutable()) {
+		over.ArgOrdersMutable() = std::move(order->orders);
+	}
+	aggregate = std::move(window);
 }
 
 } // namespace
@@ -273,40 +409,32 @@ bool AggregatesOnlyParameters(ParsedExpression &expr, DummyBinding &parameters,
 MacroFunctionLookup ExpressionBinder::LookupMacroFunction(const FunctionExpression &function) {
 	auto &name = function.FunctionName();
 	if (IsUnnestFunction(name) || IsSelectListSetReturningFunction(name)) {
-		return MacroFunctionLookup {MacroFunctionKind::SET_RETURNING, nullptr};
+		return {MacroFunctionKind::SET_RETURNING, {}};
 	}
-	auto &qualified_name = function.GetQualifiedName();
-	auto &functions = binder.global_binder_state->macro_functions;
-	auto cached = functions.find(qualified_name);
-	if (cached != functions.end()) {
-		return cached->second;
-	}
-	MacroFunctionLookup lookup;
-	auto entry = ProbeCatalogEntry(EntryLookupInfo(CatalogType::SCALAR_FUNCTION_ENTRY, qualified_name));
-	if (entry) {
-		switch (entry->type) {
-		case CatalogType::SCALAR_FUNCTION_ENTRY: {
-			lookup.kind = MacroFunctionKind::FUNCTION;
-			for (auto &overload : entry->Cast<ScalarFunctionCatalogEntry>().functions.functions) {
-				if (overload->GetStability() == FunctionStability::VOLATILE) {
-					lookup.kind = MacroFunctionKind::VOLATILE_FUNCTION;
-				}
-			}
-			break;
+	auto found = binder.FindFunctions(function);
+	if (found.function) {
+		switch (found.function->header.kind) {
+		case Kind::ScalarFunction: {
+			const auto &overloads = found.function->As<sdb::catalog::ScalarFunctionDefinition>().functions.functions;
+			const bool is_volatile = absl::c_any_of(overloads, [](const auto &overload) {
+				return overload->GetStability() == FunctionStability::VOLATILE;
+			});
+			return {is_volatile ? MacroFunctionKind::VOLATILE_FUNCTION : MacroFunctionKind::FUNCTION, {}};
 		}
-		case CatalogType::MACRO_ENTRY:
-			lookup.kind = MacroFunctionKind::MACRO;
-			lookup.macro = entry->Cast<ScalarMacroCatalogEntry>();
-			break;
-		case CatalogType::AGGREGATE_FUNCTION_ENTRY:
-			lookup.kind = MacroFunctionKind::AGGREGATE;
-			break;
+		case Kind::Aggregate:
+			return {MacroFunctionKind::AGGREGATE, {}};
 		default:
-			break;
+			return {};
 		}
 	}
-	functions.emplace(qualified_name, lookup);
-	return lookup;
+	auto &routines = found.routines;
+	routines.erase(std::remove_if(routines.begin(), routines.end(),
+	                              [](const Object *routine) { return ReturnsSet(routine->As<FunctionDefinition>()); }),
+	               routines.end());
+	if (routines.empty()) {
+		return {};
+	}
+	return {MacroFunctionKind::MACRO, std::move(routines)};
 }
 
 void ExpressionBinder::AnalyzeMacroBody(ParsedExpression &expr, bool shareable, bool aggregated, bool in_subquery,
@@ -318,11 +446,14 @@ void ExpressionBinder::AnalyzeMacroBody(ParsedExpression &expr, bool shareable, 
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::COLUMN_REF: {
 		auto &column_ref = expr.Cast<ColumnRefExpression>();
-		auto position = ParameterPosition(column_ref, parameters);
-		if (IsLambdaParameter(lambda_params, column_ref) || !position.IsValid()) {
+		if (LambdaExpression::IsLambdaParameter(lambda_params, column_ref)) {
 			return;
 		}
-		auto parameter = use.parameters.find(column_ref.ColumnNames()[position.GetIndex()]);
+		auto position = ParameterPosition(column_ref, parameters);
+		if (!position.IsValid()) {
+			return;
+		}
+		auto parameter = use.parameters.find(*parameters.FindParameter(column_ref, position.GetIndex()));
 		if (parameter == use.parameters.end()) {
 			return;
 		}
@@ -339,8 +470,8 @@ void ExpressionBinder::AnalyzeMacroBody(ParsedExpression &expr, bool shareable, 
 	case ExpressionClass::FUNCTION: {
 		auto &function = expr.Cast<FunctionExpression>();
 		UnfoldParameterDotCall(function, parameters);
-		auto lookup = LookupMacroFunction(function);
-		std::vector<std::reference_wrapper<const ScalarMacroFunction>> overloads;
+		const auto lookup = LookupMacroFunction(function);
+		sdb::catalog::Functions overloads;
 		switch (lookup.kind) {
 		case MacroFunctionKind::FUNCTION:
 			break;
@@ -348,22 +479,17 @@ void ExpressionBinder::AnalyzeMacroBody(ParsedExpression &expr, bool shareable, 
 			use.is_volatile = true;
 			break;
 		case MacroFunctionKind::MACRO:
-			for (auto &overload : lookup.macro->macros) {
-				auto &overload_def = overload->Cast<ScalarMacroFunction>();
-				auto &overload_use = GetMacroBodyUse(overload_def, lookup.macro->name);
+			for (const auto *overload : lookup.overloads) {
+				auto &overload_use = GetMacroBodyUse(*overload);
 				use.is_volatile |= overload_use.is_volatile;
 				use.lambda_body &= overload_use.lambda_body;
 				use.level_independent &= overload_use.level_independent;
 				use.subquery |= overload_use.subquery;
 				const bool takes_named = absl::c_all_of(function.GetArguments(), [&](const FunctionArgument &argument) {
-					auto &expression = argument.GetExpression();
-					return !expression.IsNamedParameter() ||
-					       absl::c_any_of(overload_def.parameters, [&](const std::unique_ptr<ParsedExpression> &parameter) {
-						       return parameter->Cast<ColumnRefExpression>().GetColumnName() == expression.GetAlias();
-					       });
+					return !argument.HasName() || UseOf(overload_use, argument, 0);
 				});
-				if (function.GetArguments().size() <= overload_def.parameters.size() && takes_named) {
-					overloads.push_back(overload_def);
+				if (function.GetArguments().size() <= overload_use.parameters.size() && takes_named) {
+					overloads.push_back(overload);
 				}
 			}
 			if (overloads.empty()) {
@@ -388,29 +514,17 @@ void ExpressionBinder::AnalyzeMacroBody(ParsedExpression &expr, bool shareable, 
 			auto &child = *argument.GetExpressionMutable();
 			bool child_shareable = shareable;
 			bool inner_aggregated = false;
-			const bool named = child.IsNamedParameter();
-			for (auto &overload : overloads) {
-				auto &inner_use = GetMacroBodyUse(overload.get(), lookup.macro->name);
-				auto &parameter_name =
-				    named ? child.GetAlias()
-				          : overload.get().parameters[position]->Cast<ColumnRefExpression>().GetColumnName();
-				auto parameter = inner_use.parameters.find(parameter_name);
-				child_shareable &= parameter != inner_use.parameters.end() && parameter->second.shareable;
-				inner_aggregated |= parameter != inner_use.parameters.end() && parameter->second.aggregated;
+			for (const auto *overload : overloads) {
+				const auto *parameter = UseOf(GetMacroBodyUse(*overload), argument, position);
+				child_shareable &= parameter && parameter->shareable;
+				inner_aggregated |= parameter && parameter->aggregated;
 			}
-			if (!named) {
+			if (!argument.HasName()) {
 				position++;
 			}
 			const bool child_aggregated =
 			    aggregated || (inner_aggregated && AggregatesOnlyParameters(child, parameters, lambda_params));
-			if (child.GetExpressionClass() != ExpressionClass::LAMBDA) {
-				analyze(child, child_shareable, child_aggregated);
-				continue;
-			}
-			auto &lambda = child.Cast<LambdaExpression>();
-			lambda_params.push_back(lambda.ParameterNames());
-			analyze(*lambda.RightMutable(), child_shareable, child_aggregated);
-			lambda_params.pop_back();
+			analyze(child, child_shareable, child_aggregated);
 		}
 		if (function.Filter()) {
 			analyze(*function.FilterMutable(), false, aggregated);
@@ -420,6 +534,13 @@ void ExpressionBinder::AnalyzeMacroBody(ParsedExpression &expr, bool shareable, 
 				analyze(*order.expression, false, aggregated);
 			}
 		}
+		return;
+	}
+	case ExpressionClass::LAMBDA: {
+		auto &lambda = expr.Cast<LambdaExpression>();
+		lambda_params.push_back(lambda.ParameterNames());
+		analyze(*lambda.RightMutable(), shareable, aggregated);
+		lambda_params.pop_back();
 		return;
 	}
 	case ExpressionClass::SUBQUERY: {
@@ -458,50 +579,64 @@ void ExpressionBinder::AnalyzeMacroBody(ParsedExpression &expr, bool shareable, 
 	}
 }
 
-const MacroBodyUse &ExpressionBinder::GetMacroBodyUse(const ScalarMacroFunction &macro_def, const Identifier &name) {
-	auto &uses = binder.global_binder_state->macro_body_uses;
-	auto cached = uses.find(&macro_def);
-	if (cached != uses.end()) {
-		return cached->second;
+const MacroBodyUse &ExpressionBinder::GetMacroBodyUse(const Object &function) {
+	auto &scope = binder.ScopeOf(function);
+	const auto [cached, is_new] = scope.uses.try_emplace(function.definition.get());
+	auto &use = cached->second;
+	if (!is_new) {
+		return use;
 	}
-	auto &use = uses[&macro_def];
+	std::vector<std::unique_ptr<ParsedExpression>> arguments;
+	const auto binding = BindParameters(function, arguments);
+	auto &parameters = *binding;
 	use.is_volatile = true;
 	use.lambda_body = false;
 	use.level_independent = false;
+	use.subquery = true;
+	use.query_body = true;
+	use.names = parameters.GetColumnNames();
 
-	std::vector<Identifier> names;
-	names.reserve(macro_def.parameters.size());
-	for (auto &parameter : macro_def.parameters) {
-		names.push_back(parameter->Cast<ColumnRefExpression>().GetColumnName());
+	const auto inside = binder.Inside(scope);
+	const auto body = [&]() -> optional_ptr<const RoutineBody> {
+		try {
+			return RoutineBody::Of(function);
+		} catch (const std::exception &) {
+			return nullptr;
+		}
+	}();
+	if (!body || !body->expression) {
+		return use;
 	}
-	std::vector<LogicalType> types(names.size(), LogicalType::UNKNOWN);
-	DummyBinding parameters(std::move(types), std::move(names), name.GetIdentifierName());
-	auto analyze = [&](const ParsedExpression &expression) {
+	const auto analyze =[&](const ParsedExpression &expression, bool query_body) {
 		MacroBodyUse result;
-		for (auto &parameter : parameters.GetColumnNames()) {
+		result.names = use.names;
+		result.query_body = query_body;
+		result.body = &expression;
+		for (auto &parameter : result.names) {
 			result.parameters[parameter];
 		}
-		auto body = expression.Copy();
-		auto dummy_binder = Binder::CreateBinder(context);
-		dummy_binder->macro_binding = &parameters;
-		ExpressionBinder::QualifyColumnNames(*dummy_binder, body);
+		auto copy = expression.Copy();
+		QualifyParameters(binder, parameters, copy);
 		std::vector<identifier_set_t> lambda_params;
-		AnalyzeMacroBody(*body, true, false, false, lambda_params, parameters, result);
+		AnalyzeMacroBody(*copy, true, false, false, lambda_params, parameters, result);
 		return result;
 	};
-	if (!macro_def.query_body) {
-		auto select = SingleItemSelect(*macro_def.expression);
-		if (select) {
-			auto &item = *select->select_list[0];
-			auto result = analyze(item);
-			if (result.level_independent) {
-				result.select_item = item;
-				use = std::move(result);
-				return use;
-			}
+	const auto item = SingleItemOf(*body->expression);
+	if (item && !(body->from_query && ContainsSubquery(*item))) {
+		auto result = analyze(*item, false);
+		if (result.level_independent) {
+			result.select_item = body->from_query ? nullptr : item.get();
+			use = std::move(result);
+			return use;
 		}
 	}
-	use = analyze(*macro_def.expression);
+	use = analyze(*body->expression, body->from_query);
+	if (!use.level_independent && !IsMacro(function.As<FunctionDefinition>())) {
+		auto query = SubqueryExpression::Scalar(
+		    SelectNode::Of(body->expression->Copy(), std::make_unique<EmptyTableRef>()));
+		use = analyze(*query, true);
+		use.as_query = std::move(query);
+	}
 	return use;
 }
 
@@ -511,7 +646,7 @@ void ExpressionBinder::ShareAliasReferences(std::unique_ptr<ParsedExpression> &e
 	    *expr, ExpressionClass::COLUMN_REF, [&](const ParsedExpression &child) {
 		    auto &column_ref = child.Cast<ColumnRefExpression>();
 		    auto &name = column_ref.GetColumnName();
-		    if (!column_ref.IsQualified() && bind_state.alias_map.count(name) && !absl::c_linear_search(names, name)) {
+		    if (!column_ref.IsQualified() && bind_state.alias_map.Contains(name) && !absl::c_linear_search(names, name)) {
 			    names.push_back(name);
 		    }
 	    });
@@ -535,7 +670,7 @@ void ExpressionBinder::ShareAliasReferences(std::unique_ptr<ParsedExpression> &e
 			continue;
 		}
 		bool captured = false;
-		auto &aliased = *bind_state.original_expressions[bind_state.alias_map.find(name)->second];
+		auto &aliased = *bind_state.original_expressions[bind_state.alias_map.FindExactly(name).position];
 		ParsedExpressionIterator::VisitExpressionClass(
 		    aliased, ExpressionClass::COLUMN_REF, [&](const ParsedExpression &child) {
 			    auto &column_name = child.Cast<ColumnRefExpression>().GetColumnName();
@@ -560,17 +695,12 @@ void ExpressionBinder::ShareAliasReferences(std::unique_ptr<ParsedExpression> &e
 	macro_binding = &binding;
 	ReplaceMacroParameters(expr, lambda_params);
 	macro_binding = outer_binding;
-	auto alias = expr->GetAlias();
-	std::vector<std::unique_ptr<ParsedExpression>> invoke_arguments;
-	invoke_arguments.reserve(shared.size() + 1);
-	invoke_arguments.push_back(std::make_unique<LambdaExpression>(std::move(parameter_names), std::move(expr)));
+	std::vector<std::unique_ptr<ParsedExpression>> values;
+	values.reserve(shared.size());
 	for (auto &name : shared) {
-		invoke_arguments.push_back(std::make_unique<ColumnRefExpression>(name));
+		values.push_back(std::make_unique<ColumnRefExpression>(name));
 	}
-	auto invoke = std::make_unique<FunctionExpression>("invoke", std::move(invoke_arguments));
-	invoke->BuiltinMutable() = true;
-	expr = std::move(invoke);
-	expr->SetAlias(std::move(alias));
+	expr = InvokeOver(std::move(parameter_names), std::move(expr), std::move(values));
 }
 
 BindResult ExpressionBinder::BindMacroArgumentType(std::unique_ptr<ParsedExpression> &argument, idx_t depth) {
@@ -579,18 +709,14 @@ BindResult ExpressionBinder::BindMacroArgumentType(std::unique_ptr<ParsedExpress
 	absl::Cleanup end_probe = [&probing] {
 		probing--;
 	};
-	return BindExpression(argument, depth);
+	return Bind(argument, depth);
 }
 
 std::vector<bool> ExpressionBinder::MacroArgumentsBindInPlace(FunctionExpression &function,
-                                                         ScalarMacroCatalogEntry &macro_func,
-                                                         std::vector<std::optional<MacroArgumentScan>> &scans) {
+                                                              std::span<const Object *const> overloads,
+                                                              std::vector<std::optional<MacroArgumentScan>> &scans) {
 	std::vector<bool> result;
-	const bool typed = absl::c_any_of(macro_func.macros, [](const std::unique_ptr<MacroFunction> &macro) {
-		return absl::c_any_of(macro->types,
-		                      [](const LogicalType &type) { return type.id() != LogicalTypeId::UNKNOWN; });
-	});
-	if (!typed) {
+	if (!TakesTypes(overloads)) {
 		return result;
 	}
 	auto &arguments = function.GetArgumentsMutable();
@@ -598,28 +724,19 @@ std::vector<bool> ExpressionBinder::MacroArgumentsBindInPlace(FunctionExpression
 	idx_t position = 0;
 	for (idx_t i = 0; i < arguments.size(); i++) {
 		auto &expression = *arguments[i].GetExpressionMutable();
-		const bool named = expression.IsNamedParameter();
-		bool in_place = true;
-		for (auto &macro : macro_func.macros) {
-			auto &macro_def = macro->Cast<ScalarMacroFunction>();
-			Identifier parameter;
-			if (named) {
-				parameter = expression.GetAlias();
-			} else if (position < macro_def.parameters.size()) {
-				parameter = macro_def.parameters[position]->Cast<ColumnRefExpression>().GetColumnName();
-			} else {
-				continue;
+		const bool named = arguments[i].HasName();
+		bool in_place = absl::c_all_of(overloads, [&](const Object *overload) {
+			auto &use = GetMacroBodyUse(*overload);
+			if (!named && position >= use.names.size()) {
+				return true;
 			}
-			auto &use = GetMacroBodyUse(macro_def, macro_func.name);
-			auto entry = use.parameters.find(parameter);
-			if (entry == use.parameters.end()
-			        ? named
-			        : entry->second.caller_aggregated ||
-			              (!entry->second.shareable && !macro_def.query_body && !use.subquery)) {
-				in_place = false;
-				break;
+			if (!use.body) {
+				return false;
 			}
-		}
+			const auto *parameter = UseOf(use, arguments[i], position);
+			return parameter && !parameter->caller_aggregated &&
+			       (parameter->shareable || use.query_body || use.subquery);
+		});
 		if (in_place) {
 			auto &scan = ScanMacroArgument(expression, scans[i]);
 			in_place = !scan.blocked && !scan.set_returning && !scan.subquery;
@@ -632,67 +749,28 @@ std::vector<bool> ExpressionBinder::MacroArgumentsBindInPlace(FunctionExpression
 	return result;
 }
 
-void ExpressionBinder::ReplaceMacroParametersInLambda(FunctionExpression &function,
-                                                      std::vector<identifier_set_t> &lambda_params,
-                                                      optional_ptr<MacroCall> call, bool in_query) {
-	for (auto &child : function.GetArgumentsMutable()) {
-		if (child.GetExpression().GetExpressionClass() != ExpressionClass::LAMBDA) {
-			ReplaceMacroParameters(child.GetExpressionMutable(), lambda_params, call, in_query);
-			continue;
-		}
-
-		// Special-handling for LHS lambda parameters.
-		// We do not replace them, and we add them to the lambda_params vector.
-		auto &lambda_expr = child.GetExpressionMutable()->Cast<LambdaExpression>();
-
-		// Push the lambda parameter names of this level.
-		lambda_params.push_back(lambda_expr.ParameterNames());
-
-		// Only replace in the RHS of the expression.
-		ReplaceMacroParameters(lambda_expr.RightMutable(), lambda_params, call, in_query);
-
-		lambda_params.pop_back();
-	}
-}
-
 void ExpressionBinder::UnfoldParameterDotCall(FunctionExpression &function, DummyBinding &parameters) {
-	auto &name = function.GetQualifiedName();
-	if (name.Schema().empty() || !parameters.HasMatchingBinding(name.Schema())) {
-		return;
+	const auto &name = function.GetQualifiedName();
+	if (!name.schema.empty() && (name.place.empty() || absl::EqualsIgnoreCase(name.place, parameters.dummy_name)) &&
+	    parameters.FindParameter(name.schema) &&
+	    FindCall(binder, function).takes_qualifier) {
+		TakeQualifier(function, QualifierOf(binder, function));
 	}
-	std::vector<Identifier> column;
-	if (!name.Catalog().empty()) {
-		if (name.Catalog() != parameters.dummy_name) {
-			return;
-		}
-		column.push_back(name.Catalog());
-	}
-	column.push_back(name.Schema());
-	if (ProbeCatalogEntry(EntryLookupInfo(CatalogType::SCALAR_FUNCTION_ENTRY, name))) {
-		return;
-	}
-	QualifiedName unqualified(name.Name());
-	if (!ProbeCatalogEntry(EntryLookupInfo(CatalogType::SCALAR_FUNCTION_ENTRY, unqualified))) {
-		return;
-	}
-	std::unique_ptr<ParsedExpression> parameter = std::make_unique<ColumnRefExpression>(std::move(column));
-	auto &arguments = function.GetArgumentsMutable();
-	arguments.insert(arguments.begin(), std::move(parameter));
-	function.SetQualifiedName(std::move(unqualified));
 }
 
 idx_t ExpressionBinder::MacroParameterReferenceFor(MacroCall &call, const ColumnRefExpression &colref, idx_t names) {
-	auto index = macro_binding->GetBindingIndex(colref.ColumnNames()[names - 1]);
+	auto index = macro_binding->GetBindingIndex(*macro_binding->FindParameter(colref, names - 1));
 	if (call.references.empty()) {
 		call.references.resize(2 * macro_binding->GetColumnNames().size());
 	}
 	auto &reference = call.references[index * 2 + names - 1];
 	if (!reference.IsValid()) {
-		auto argument = (*macro_binding->arguments)[index]->Copy();
+		const bool is_apart = !call.in_queries.empty() && call.in_queries[index];
+		auto argument = (is_apart ? *call.in_queries[index] : *(*macro_binding->arguments)[index]).Copy();
 		MaterializeMacroParameters(argument);
 		auto &parameters = binder.global_binder_state->macro_parameters;
 		reference = parameters.size();
-		parameters.push_back(MacroParameterReference {std::move(argument), call.caller, names});
+		parameters.push_back({std::move(argument), names, macro_binding->GetColumnNames()[index], call.site});
 	}
 	return reference.GetIndex();
 }
@@ -703,13 +781,15 @@ void ExpressionBinder::MaterializeMacroParameters(std::unique_ptr<ParsedExpressi
 		return;
 	case ExpressionClass::COLUMN_REF: {
 		auto &column = expr->Cast<ColumnRefExpression>();
-		if (!column.MacroParameter().IsValid()) {
+		if (!column.MacroParameter().IsValid() || IsWritten(column)) {
 			return;
 		}
 		if (ResolveMacroParameter(column).found) {
 			column.SetMacroParameter(optional_idx());
 		} else {
-			expr = MacroParameterArgument(column);
+			const auto &parameters = binder.global_binder_state->macro_parameters;
+			const auto site = parameters[column.MacroParameter().GetIndex()].site;
+			expr = AsWritten(MacroParameterArgument(column), site);
 		}
 		return;
 	}
@@ -720,6 +800,26 @@ void ExpressionBinder::MaterializeMacroParameters(std::unique_ptr<ParsedExpressi
 	}
 }
 
+std::unique_ptr<ParsedExpression> ExpressionBinder::AsWritten(std::unique_ptr<ParsedExpression> argument,
+                                                              const CallSite &site) {
+	if (BindsAnywhere(*argument)) {
+		return argument;
+	}
+	if (argument->GetExpressionClass() == ExpressionClass::LAMBDA) {
+		auto &body = argument->Cast<LambdaExpression>().RightMutable();
+		body = AsWritten(std::move(body), site);
+		return argument;
+	}
+	MaterializeMacroParameters(argument);
+	auto &parameters = binder.global_binder_state->macro_parameters;
+	auto reference = ColumnRefExpression::MacroArgument(Identifier("0_macro_written"));
+	reference->SetMacroParameter(parameters.size());
+	reference->SetAlias(argument->GetAlias());
+	reference->SetQueryLocation(argument->GetQueryLocation());
+	parameters.push_back({.argument = std::move(argument), .site = site});
+	return reference;
+}
+
 void ExpressionBinder::ReplaceMacroParameters(std::unique_ptr<ParsedExpression> &expr,
                                               std::vector<identifier_set_t> &lambda_params, optional_ptr<MacroCall> call,
                                               bool in_query) {
@@ -727,14 +827,24 @@ void ExpressionBinder::ReplaceMacroParameters(std::unique_ptr<ParsedExpression> 
 	case ExpressionClass::COLUMN_REF: {
 		// If the expression is a column reference, we replace it with its argument.
 		auto &col_ref = expr->Cast<ColumnRefExpression>();
-		if (col_ref.MacroParameter().IsValid() || IsLambdaParameter(lambda_params, col_ref)) {
+		if (col_ref.MacroParameter().IsValid() || LambdaExpression::IsLambdaParameter(lambda_params, col_ref)) {
 			return;
 		}
 		if (call && in_query) {
 			auto position = ParameterPosition(col_ref, *macro_binding);
-			if (position.IsValid()) {
-				col_ref.SetMacroParameter(MacroParameterReferenceFor(*call, col_ref, position.GetIndex() + 1));
+			if (!position.IsValid()) {
+				return;
 			}
+			if (auto recorder = binder.GetRecorder(); recorder && position.GetIndex() == 1) {
+				recorder->Column(col_ref.node, macro_binding->function, 1);
+			}
+			const auto &name = *macro_binding->FindParameter(col_ref, position.GetIndex());
+			const auto &argument = *(*macro_binding->arguments)[macro_binding->GetBindingIndex(name)];
+			if (argument.GetExpressionClass() == ExpressionClass::LAMBDA) {
+				expr = argument.Copy();
+				return;
+			}
+			col_ref.SetMacroParameter(MacroParameterReferenceFor(*call, col_ref, position.GetIndex() + 1));
 			return;
 		}
 
@@ -746,25 +856,40 @@ void ExpressionBinder::ReplaceMacroParameters(std::unique_ptr<ParsedExpression> 
 				bind_macro_parameter = true;
 			}
 		} else {
-			bind_macro_parameter = macro_binding->HasMatchingBinding(col_ref.GetColumnName());
+			bind_macro_parameter = macro_binding->FindParameter(col_ref, 0);
 		}
 
 		if (bind_macro_parameter) {
-			D_ASSERT(macro_binding->HasMatchingBinding(col_ref.GetColumnName()));
 			expr = macro_binding->ParamToArg(col_ref);
+		} else if (call) {
+			ThrowNotOfBody(binder, col_ref.ColumnNames());
 		}
 		return;
 	}
-	case ExpressionClass::FUNCTION: {
-		// Special-handling for lambdas, which are inside function expressions.
-		auto &function = expr->Cast<FunctionExpression>();
-		if (call && in_query) {
-			UnfoldParameterDotCall(function, *macro_binding);
+	case ExpressionClass::POSITIONAL_REFERENCE:
+		if (call && !in_query) {
+			BindContext {binder}.PositionToColumn(expr->Cast<PositionalReferenceExpression>());
 		}
-		if (function.IsLambdaFunction()) {
-			return ReplaceMacroParametersInLambda(function, lambda_params, call, in_query);
+		return;
+	case ExpressionClass::STAR:
+		if (auto &star = expr->Cast<StarExpression>(); call && !in_query && !star.RelationName().empty()) {
+			ThrowNotOfBody(binder, std::vector {star.RelationName(), Identifier("*")});
 		}
 		break;
+	case ExpressionClass::FUNCTION:
+		if (call && in_query) {
+			UnfoldParameterDotCall(expr->Cast<FunctionExpression>(), *macro_binding);
+		}
+		break;
+	case ExpressionClass::LAMBDA: {
+		auto &lambda = expr->Cast<LambdaExpression>();
+		if (macro_binding->arguments) {
+			RenameCaught(lambda, *macro_binding->arguments, binder.global_binder_state->macro_parameters);
+		}
+		lambda_params.push_back(lambda.ParameterNames());
+		ReplaceMacroParameters(lambda.RightMutable(), lambda_params, call, in_query);
+		lambda_params.pop_back();
+		return;
 	}
 	case ExpressionClass::SUBQUERY: {
 		auto &sq = (expr->Cast<SubqueryExpression>()).Subquery();
@@ -785,66 +910,34 @@ void ExpressionBinder::ReplaceMacroParameters(std::unique_ptr<ParsedExpression> 
 // Find aggregate expression children
 void ExpressionBinder::FindAggregateExprs(std::unique_ptr<ParsedExpression> &expr,
                                           std::vector<std::reference_wrapper<std::unique_ptr<ParsedExpression>>> &exprs) {
-	if (expr->GetExpressionType() == ExpressionType::FUNCTION) {
-		auto &fn_expr = expr->Cast<FunctionExpression>();
-
-		// Look up the function in the catalog, check to see if it is actually an aggregate function
-		EntryLookupInfo fn_entry(CatalogType::AGGREGATE_FUNCTION_ENTRY, fn_expr.GetQualifiedName());
-		auto entry = ProbeCatalogEntry(fn_entry);
-
-		if (entry && entry->type == CatalogType::AGGREGATE_FUNCTION_ENTRY) {
-			exprs.push_back(expr);
-			return;
-		}
+	if (expr->GetExpressionClass() == ExpressionClass::FUNCTION && IsAggregate(expr->Cast<FunctionExpression>())) {
+		exprs.push_back(expr);
+		return;
 	}
-
 	ParsedExpressionIterator::EnumerateChildren(
 	    *expr, [&](std::unique_ptr<ParsedExpression> &child_expr) { FindAggregateExprs(child_expr, exprs); });
 }
 
-void ExpressionBinder::UnfoldWindowMacroExpression(std::unique_ptr<ParsedExpression> &expr, ScalarMacroFunction &macro_def) {
-	auto macro_copy = macro_def.expression->Copy();
-	std::vector<std::reference_wrapper<std::unique_ptr<ParsedExpression>>> aggregate_exprs;
-	FindAggregateExprs(macro_copy, aggregate_exprs);
-
-	// Only allowed if the macro body has a single aggregate expression
-	if (aggregate_exprs.size() != 1) {
-		throw BinderException("Window function macro bodies must contain exactly one aggregate function");
-	}
-
-	// The window spec is pushed down to the aggregate function target within the macro body
-	std::unique_ptr<ParsedExpression> &agg_expr_ref = aggregate_exprs[0];
-	auto &agg_fn_expr = agg_expr_ref->Cast<FunctionExpression>();
-
-	// Transfer the macro function attributes
-	auto &window_expr = expr->Cast<WindowExpression>();
-	window_expr.SetQualifiedName(agg_fn_expr.GetQualifiedName());
-	window_expr.GetArgumentsMutable().clear();
-	for (auto &arg : agg_fn_expr.GetArgumentsMutable()) {
-		window_expr.GetArgumentsMutable().push_back(std::move(arg));
-	}
-	if (!window_expr.Distinct()) {
-		window_expr.DistinctMutable() = agg_fn_expr.Distinct();
-	}
-	window_expr.FilterMutable() =
-	    ConjunctionExpression::Conjoin(std::move(window_expr.FilterMutable()), std::move(agg_fn_expr.FilterMutable()));
-	// Transfer argument ORDER BYs
-	if (agg_fn_expr.OrderBy()) {
-		auto clone = agg_fn_expr.OrderBy()->Copy();
-		window_expr.ArgOrdersMutable() = std::move(clone->Cast<OrderModifier>().orders);
-	}
-
-	// Replace the aggregate expression with the new window expression
-	agg_expr_ref = std::move(expr);
-	expr = std::move(macro_copy);
-}
-
 void ExpressionBinder::ScanMacroArgument(ParsedExpression &argument, MacroArgumentScan &scan) {
 	switch (argument.GetExpressionClass()) {
-	case ExpressionClass::COLUMN_REF:
+	case ExpressionClass::COLUMN_REF: {
+		auto &column = argument.Cast<ColumnRefExpression>();
+		if (IsWritten(column)) {
+			const auto &written = binder.global_binder_state->macro_parameters[column.MacroParameter().GetIndex()];
+			auto &expression = *written.argument;
+			const auto inside = binder.Inside(written.site);
+			ScanMacroArgument(expression, scan);
+			return;
+		}
+		if (column.IsMacroArgument()) {
+			const auto &kept = binder.global_binder_state->bound_macro_arguments;
+			const auto value = kept.find(column.GetColumnName());
+			scan.is_volatile |= value != kept.end() && value->second.expression->IsVolatile();
+		}
 		scan.constant = false;
-		scan.names.insert(argument.Cast<ColumnRefExpression>().ColumnNames()[0]);
+		scan.names.insert(column.ColumnNames()[0]);
 		return;
+	}
 	case ExpressionClass::LAMBDA_REF:
 	case ExpressionClass::POSITIONAL_REFERENCE:
 		scan.constant = false;
@@ -874,18 +967,20 @@ void ExpressionBinder::ScanMacroArgument(ParsedExpression &argument, MacroArgume
 		scan.lambda_body = false;
 		return;
 	case ExpressionClass::FUNCTION: {
-		auto lookup = LookupMacroFunction(argument.Cast<FunctionExpression>());
+		const auto lookup = LookupMacroFunction(argument.Cast<FunctionExpression>());
 		switch (lookup.kind) {
 		case MacroFunctionKind::FUNCTION:
 			break;
 		case MacroFunctionKind::VOLATILE_FUNCTION:
 			scan.constant = false;
+			scan.is_volatile = true;
 			break;
 		case MacroFunctionKind::MACRO:
-			for (auto &overload : lookup.macro->macros) {
-				auto &overload_use = GetMacroBodyUse(overload->Cast<ScalarMacroFunction>(), lookup.macro->name);
+			for (const auto *overload : lookup.overloads) {
+				auto &overload_use = GetMacroBodyUse(*overload);
 				scan.lambda_body &= overload_use.lambda_body;
 				scan.subquery |= overload_use.subquery;
+				scan.is_volatile |= overload_use.is_volatile;
 				scan.constant &= !overload_use.is_volatile && !overload_use.subquery;
 			}
 			break;
@@ -928,51 +1023,22 @@ bool ExpressionBinder::IsSetReturningFunction(const FunctionExpression &function
 	if (IsUnnestFunction(name) || IsSelectListSetReturningFunction(name)) {
 		return true;
 	}
-	if (ProbeCatalogEntry(EntryLookupInfo(CatalogType::SCALAR_FUNCTION_ENTRY, function.GetQualifiedName()))) {
-		return false;
-	}
-	return ProbeCatalogEntry(EntryLookupInfo(CatalogType::TABLE_FUNCTION_ENTRY, function.GetQualifiedName())) !=
-	       nullptr;
+	const auto found = binder.FindFunctions(function);
+	return found && !found.function &&
+	       absl::c_all_of(found.BeforeBuiltin(),
+	                      [](const Object *routine) { return ReturnsSet(routine->As<FunctionDefinition>()); });
+}
+
+bool ExpressionBinder::IsAggregate(const FunctionExpression &function) {
+	return LookupMacroFunction(function).kind == MacroFunctionKind::AGGREGATE;
 }
 
 bool ExpressionBinder::HasSetReturningFunction(const ParsedExpression &expr) {
-	if (expr.GetExpressionClass() == ExpressionClass::FUNCTION &&
-	    IsSetReturningFunction(expr.Cast<FunctionExpression>())) {
-		return true;
-	}
-	bool found = false;
-	ParsedExpressionIterator::EnumerateChildren(
-	    expr, [&](const ParsedExpression &child) { found = found || HasSetReturningFunction(child); });
-	return found;
+	return HasCall(expr, [&](const FunctionExpression &function) { return IsSetReturningFunction(function); });
 }
 
-bool ExpressionBinder::InlineSqlFunctionBody(ScalarMacroFunction &function) {
-	if (!function.query_body) {
-		return false;
-	}
-	auto select = SingleItemSelect(*function.expression);
-	if (!select) {
-		return false;
-	}
-	auto &item = select->select_list[0];
-	bool blocked = false;
-	for (auto expression_class : {ExpressionClass::WINDOW, ExpressionClass::STAR, ExpressionClass::SUBQUERY}) {
-		ParsedExpressionIterator::VisitExpressionClass(*item, expression_class,
-		                                               [&](const ParsedExpression &) { blocked = true; });
-	}
-	if (blocked || HasSetReturningFunction(*item)) {
-		return false;
-	}
-	std::vector<std::reference_wrapper<std::unique_ptr<ParsedExpression>>> aggregates;
-	FindAggregateExprs(item, aggregates);
-	if (!aggregates.empty()) {
-		return false;
-	}
-	auto result = std::move(item);
-	result->ClearAlias();
-	function.expression = std::move(result);
-	function.query_body = false;
-	return true;
+bool ExpressionBinder::HasAggregate(const ParsedExpression &expr) {
+	return HasCall(expr, [&](const FunctionExpression &function) { return IsAggregate(function); });
 }
 
 bool ExpressionBinder::ReturnsAtMostOneRow(SelectNode &node, bool from_parameters_only) {
@@ -992,45 +1058,43 @@ bool ExpressionBinder::ReturnsAtMostOneRow(SelectNode &node, bool from_parameter
 	for (auto &item : node.select_list) {
 		ParsedExpressionIterator::VisitExpressionClass(*item, ExpressionClass::WINDOW,
 		                                               [&](const ParsedExpression &) { blocked = true; });
-		std::vector<std::reference_wrapper<std::unique_ptr<ParsedExpression>>> aggregates;
-		FindAggregateExprs(item, aggregates);
-		has_aggregate = has_aggregate || !aggregates.empty();
+		has_aggregate = has_aggregate || HasAggregate(*item);
 	}
 	return has_aggregate && !blocked;
-}
-
-void ExpressionBinder::ExpandSqlFunctionBody(DummyBinding &binding, std::vector<std::unique_ptr<ParsedExpression>> &arguments,
-                                             std::unique_ptr<ParsedExpression> &expr,
-                                             optional_ptr<const ExpressionBinder> caller) {
-	ExpandSubqueryArguments(binding, arguments, std::vector<bool>(arguments.size(), true), expr, true, caller);
 }
 
 std::vector<bool> ExpressionBinder::BindSubqueryBodyArguments(const MacroBodyUse &use, DummyBinding &binding,
                                                          std::vector<std::unique_ptr<ParsedExpression>> &arguments,
                                                          std::vector<std::optional<MacroArgumentScan>> &scans,
-                                                         std::vector<std::unique_ptr<Expression>> &prebound, idx_t depth) {
+                                                         std::vector<std::unique_ptr<Expression>> &prebound,
+                                                         MacroCall &call, bool takes_names, idx_t depth) {
 	auto &names = binding.GetColumnNames();
-	auto &bound_arguments = binder.global_binder_state->bound_macro_arguments;
 	std::vector<bool> values(arguments.size(), false);
 	for (idx_t i = 0; i < arguments.size(); i++) {
 		auto parameter = use.parameters.find(names[i]);
 		D_ASSERT(parameter != use.parameters.end());
 		auto &argument = arguments[i];
 		const auto argument_class = argument->GetExpressionClass();
-		const bool aggregated = parameter->second.caller_aggregated;
-		if (parameter->second.references == 0 || (aggregated && parameter->second.caller_plain) ||
+		const bool in_both = parameter->second.caller_aggregated && parameter->second.caller_plain;
+		const bool aggregated = parameter->second.caller_aggregated && !in_both;
+		if (parameter->second.references == 0 ||
 		    (argument_class != ExpressionClass::COLUMN_REF && argument_class != ExpressionClass::FUNCTION &&
 		     IsTrivialMacroArgument(*argument))) {
 			continue;
 		}
 		auto &scan = ScanMacroArgument(*argument, scans[i]);
-		if (scan.blocked || scan.has_parameter) {
+		if (takes_names && (scan.blocked || !FindsColumns(*this, *argument))) {
 			continue;
 		}
 		if (scan.subquery) {
-			if (ResolvesInScope(*argument)) {
+			if (use.level_independent) {
 				LiftCallerExpressions(argument, depth);
 				values[i] = true;
+			} else if (!takes_names && parameter->second.caller_plain) {
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("an argument with a subquery is not supported for parameter \"", names[i], "\""),
+				                ERR_DETAIL("The macro aggregates the rows of its caller and has a query of its own."),
+				                CURSOR_POS(argument->GetQueryLocation().CursorPosition()));
 			}
 			continue;
 		}
@@ -1042,45 +1106,63 @@ std::vector<bool> ExpressionBinder::BindSubqueryBodyArguments(const MacroBodyUse
 			bound = aggregated ? BindAggregateInput(*argument, depth, error)
 			                   : BindSubqueryArgument(*argument, depth, error);
 			if (!bound) {
+				if (!takes_names || in_both) {
+					error.Throw();
+				}
 				continue;
 			}
 		}
-		if (ContainsBoundSubquery(*bound)) {
-			values[i] = true;
+		if (scan.has_parameter && bound->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
 			continue;
 		}
-		if (bound->IsFoldable() &&
-		    !TypeVisitor::Contains(bound->GetReturnType(), [](const LogicalType &type) { return type.HasAlias(); })) {
-			Value value;
-			if (ExpressionExecutor::TryEvaluateFoldable(context, *bound, value, MAX_ARGUMENT_LITERAL_SIZE)) {
-				argument = ConstantExpression::FromValue(value);
-				continue;
-			}
+		if (ContainsBoundSubquery(*bound)) {
+			values[i] = use.level_independent;
+			continue;
 		}
-		values[i] = !aggregated && bound->IsVolatile() && parameter->second.references > 1;
-		Identifier name(absl::StrCat("0_macro_bound_", bound_arguments.size()));
-		bound_arguments.emplace(name, BoundMacroArgument {std::move(bound), *this});
-		argument = ColumnRefExpression::MacroArgument(std::move(name));
+		auto literal = scan.has_parameter ? nullptr : LiteralOf(*bound);
+		if (in_both && !literal) {
+			call.in_queries.resize(arguments.size());
+			call.in_queries[i] = binder.KeepBound(std::move(bound), *this);
+			continue;
+		}
+		if (literal) {
+			argument = std::move(literal);
+			continue;
+		}
+		values[i] = !aggregated && use.level_independent && bound->IsVolatile();
+		argument = binder.KeepBound(std::move(bound), *this);
 	}
 	return values;
 }
 
-bool ExpressionBinder::ResolvesInScope(ParsedExpression &argument) {
-	switch (argument.GetExpressionClass()) {
-	case ExpressionClass::SUBQUERY:
-		return true;
-	case ExpressionClass::COLUMN_REF: {
-		auto &column = argument.Cast<ColumnRefExpression>();
-		return IsArgumentReference(column) || column.MacroParameter().IsValid() ||
-		       ResolveColumn(column, 0, false).found;
+std::unique_ptr<ParsedExpression> ExpressionBinder::LiteralOf(const Expression &bound, bool of_caller) {
+	Value value;
+	if (!bound.IsFoldable() || HasNamedType(bound.GetReturnType()) ||
+	    !ExpressionExecutor::TryEvaluateFoldable(context, bound, value, MAX_ARGUMENT_LITERAL_SIZE)) {
+		return nullptr;
 	}
-	default:
-		break;
+	auto literal = ConstantExpression::FromValue(value);
+	if (of_caller) {
+		binder.NoteCaller(*literal);
 	}
-	bool resolves = true;
-	ParsedExpressionIterator::EnumerateChildren(
-	    argument, [&](ParsedExpression &child) { resolves = resolves && ResolvesInScope(child); });
-	return resolves;
+	return literal;
+}
+
+std::unique_ptr<ParsedExpression> ExpressionBinder::DefaultArgument(const Object &function,
+                                                                   const ParsedExpression &value,
+                                                                   const LogicalType &type) {
+	auto &scope = binder.Scope();
+	auto &own = binder.ScopeOf(function);
+	const bool is_here = own.directory == scope.directory;
+	if (is_here && &RunsIn(binder, binder.View().PlaceOf(function)) == scope.runs_in) {
+		return value.Copy();
+	}
+	auto bound = [&] {
+		const auto inside = binder.Inside(is_here ? scope : own);
+		return binder.BindDefault(function, value, type);
+	}();
+	auto literal = LiteralOf(*bound, false);
+	return literal ? std::move(literal) : binder.KeepBound(std::move(bound));
 }
 
 void ExpressionBinder::LiftCallerExpressions(std::unique_ptr<ParsedExpression> &expr, idx_t depth) {
@@ -1107,10 +1189,7 @@ void ExpressionBinder::LiftCallerExpressions(std::unique_ptr<ParsedExpression> &
 	if (!bound) {
 		error.Throw();
 	}
-	auto &bound_arguments = binder.global_binder_state->bound_macro_arguments;
-	Identifier name(absl::StrCat("0_macro_bound_", bound_arguments.size()));
-	bound_arguments.emplace(name, BoundMacroArgument {std::move(bound), *this});
-	expr = ColumnRefExpression::MacroArgument(std::move(name));
+	expr = binder.KeepBound(std::move(bound), *this);
 }
 
 std::unique_ptr<Expression> ExpressionBinder::BindSubqueryArgument(const ParsedExpression &argument, idx_t depth,
@@ -1129,19 +1208,16 @@ std::unique_ptr<Expression> ExpressionBinder::BindAggregateInput(const ParsedExp
 	return BindSubqueryArgument(input, depth, error);
 }
 
-void ExpressionBinder::BindInCaller(std::unique_ptr<ParsedExpression> &expr, idx_t depth, bool aggregated) {
-	if (!expr || BindsAnywhere(*expr)) {
+void ExpressionBinder::BindInCaller(std::unique_ptr<ParsedExpression> &expr, idx_t depth) {
+	if (BindsAnywhere(*expr)) {
 		return;
 	}
 	ErrorData error;
-	auto bound = aggregated ? BindAggregateInput(*expr, depth, error) : BindSubqueryArgument(*expr, depth, error);
+	auto bound = BindSubqueryArgument(*expr, depth, error);
 	if (!bound) {
 		error.Throw();
 	}
-	auto &bound_arguments = binder.global_binder_state->bound_macro_arguments;
-	Identifier name(absl::StrCat("0_macro_bound_", bound_arguments.size()));
-	bound_arguments.emplace(name, BoundMacroArgument {std::move(bound), *this});
-	expr = ColumnRefExpression::MacroArgument(std::move(name));
+	expr = binder.KeepBound(std::move(bound), *this);
 }
 
 bool ExpressionBinder::BindsAnywhere(const ParsedExpression &argument) {
@@ -1175,85 +1251,98 @@ bool ExpressionBinder::BindAnywhere(const std::vector<std::unique_ptr<ParsedExpr
 	                      [&](const std::unique_ptr<ParsedExpression> &argument) { return BindsAnywhere(*argument); });
 }
 
-void ExpressionBinder::FoldArguments(std::vector<std::unique_ptr<ParsedExpression>> &arguments) {
-	for (auto &argument : arguments) {
-		if (BindsAnywhere(*argument) || argument->HasParameter() || !argument->IsScalar()) {
-			continue;
-		}
-		ErrorData error;
-		auto bound = BindSubqueryArgument(*argument, 0, error);
-		Value value;
-		if (bound && bound->IsFoldable() &&
-		    !TypeVisitor::Contains(bound->GetReturnType(), [](const LogicalType &type) { return type.HasAlias(); }) &&
-		    ExpressionExecutor::TryEvaluateFoldable(context, *bound, value, MAX_ARGUMENT_LITERAL_SIZE)) {
-			argument = ConstantExpression::FromValue(value);
-		}
+static void RecordUnused(ExpressionBinder &caller, const ParsedExpression &argument, idx_t depth) {
+	if (!caller.GetBinder().GetRecorder()) {
+		return;
+	}
+	auto copy = argument.Copy();
+	ErrorData error;
+	if (!caller.BindChild(copy, depth, error)) {
+		error.Throw();
 	}
 }
 
-std::unique_ptr<TableRef> ExpressionBinder::LiftArguments(const Identifier &alias, const MacroFunction &overload,
-                                                     idx_t positional, DummyBinding &binding,
-                                                     std::vector<std::unique_ptr<ParsedExpression>> &arguments,
-                                                     std::vector<FunctionArgument> &call_arguments) {
-	auto &names = binding.GetColumnNames();
-	std::vector<Identifier> value_names;
-	std::vector<std::unique_ptr<ParsedExpression>> values;
-	for (idx_t i = 0; i < arguments.size(); i++) {
-		value_names.emplace_back(absl::StrCat("0_", names[i].GetIdentifierName()));
-		auto value = std::move(arguments[i]);
-		for (idx_t parameter = 0; parameter < overload.types.size(); parameter++) {
-			if (overload.parameters[parameter]->Cast<ColumnRefExpression>().GetColumnName() == names[i] &&
-			    overload.types[parameter].id() != LogicalTypeId::UNKNOWN) {
-				value = std::make_unique<CastExpression>(overload.types[parameter], std::move(value));
-			}
-		}
-		values.push_back(std::move(value));
-		auto column = ColumnRefExpression::MacroArgument(value_names.back(), alias);
-		if (i < positional) {
-			call_arguments.emplace_back(std::move(column));
-		} else {
-			call_arguments.emplace_back(names[i], std::move(column));
-		}
-	}
-	return ValuesTable(alias, value_names, std::move(values));
-}
-
-std::unique_ptr<TableRef> ExpressionBinder::BindTableMacroArguments(QueryNode &body, DummyBinding &binding,
-                                                               std::vector<std::unique_ptr<ParsedExpression>> &arguments) {
+std::unique_ptr<SubqueryRef> ExpressionBinder::BindTableMacroArguments(
+    BodyScope &scope, QueryNode &body, DummyBinding &binding, std::vector<std::unique_ptr<ParsedExpression>> &arguments,
+    const CallSite &site, bool takes_names, bool writes) {
 	auto &names = binding.GetColumnNames();
 	MacroBodyUse use;
 	for (auto &name : names) {
 		use.parameters[name];
 	}
-	std::vector<identifier_set_t> lambda_params;
-	ParsedExpressionIterator::EnumerateQueryNodeChildren(body, [&](std::unique_ptr<ParsedExpression> &child) {
-		AnalyzeMacroBody(*child, true, false, false, lambda_params, binding, use);
-	});
+	{
+		const auto inside = binder.Inside(scope);
+		std::vector<identifier_set_t> lambda_params;
+		ParsedExpressionIterator::EnumerateQueryNodeChildren(body, [&](std::unique_ptr<ParsedExpression> &child) {
+			AnalyzeMacroBody(*child, true, false, false, lambda_params, binding, use);
+		});
+	}
+	optional_ptr<const ExpressionBinder> owner;
+	if (binder.HasEnclosingScope()) {
+		owner = binder.GetInnermostScope();
+	}
+	absl::Cleanup correlate_where_read = [&, correlated_columns = binder.correlated_columns] {
+		binder.correlated_columns = correlated_columns;
+	};
 	const Identifier alias(
 	    absl::StrCat(DummyBinding::VALUES_NAME, binder.global_binder_state->shared_macro_arguments++));
 	std::vector<Identifier> value_names;
 	std::vector<std::unique_ptr<ParsedExpression>> values;
 	for (idx_t i = 0; i < arguments.size(); i++) {
 		auto &argument = arguments[i];
-		if (use.parameters[names[i]].references < 2 || argument->HasParameter() || IsTrivialMacroArgument(*argument)) {
+		const auto references = use.parameters[names[i]].references;
+		if (references == 0 && takes_names) {
+			RecordUnused(*this, *argument, 0);
 			continue;
 		}
-		auto parsed = argument->Copy();
-		ErrorData error;
-		auto bound = BindChild(parsed, 0, error);
-		if (!bound) {
+		if (argument->GetExpressionClass() == ExpressionClass::LAMBDA) {
+			argument = AsWritten(std::move(argument), site);
 			continue;
 		}
-		Value value;
-		if (bound->IsFoldable() &&
-		    !TypeVisitor::Contains(bound->GetReturnType(), [](const LogicalType &type) { return type.HasAlias(); }) &&
-		    ExpressionExecutor::TryEvaluateFoldable(context, *bound, value, MAX_ARGUMENT_LITERAL_SIZE)) {
-			argument = ConstantExpression::FromValue(value);
+		MacroArgumentScan scan;
+		ScanMacroArgument(*argument, scan);
+		const bool runs_elsewhere = writes ? argument->GetExpressionClass() != ExpressionClass::CONSTANT
+		                                   : scan.subquery || scan.is_volatile;
+		if ((BindsAnywhere(*argument) && !runs_elsewhere) ||
+		    (takes_names && (scan.blocked || !FindsColumns(*this, *argument)))) {
 			continue;
 		}
-		value_names.emplace_back(absl::StrCat("0_", names[i].GetIdentifierName()));
-		values.push_back(std::move(argument));
-		argument = ColumnRefExpression::MacroArgument(value_names.back(), alias);
+		bool computed_once = true;
+		std::unique_ptr<ParsedExpression> value;
+		if (scan.blocked) {
+			value = AsWritten(std::move(argument), site);
+		} else {
+			ErrorData error;
+			auto bound = BindSubqueryArgument(*argument, 0, error);
+			if (!bound) {
+				if (!takes_names) {
+					error.Throw();
+				}
+				continue;
+			}
+			if (scan.has_parameter && bound->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
+				continue;
+			}
+			if (auto literal = scan.has_parameter ? nullptr : LiteralOf(*bound)) {
+				argument = std::move(literal);
+				continue;
+			}
+			if (ContainsBoundSubquery(*bound)) {
+				value = AsWritten(std::move(argument), site);
+			} else {
+				computed_once = runs_elsewhere || bound->IsVolatile() ||
+				                (references > 1 && !bound->IsFoldable() && !scan.has_parameter &&
+				                 !IsTrivialMacroArgument(*argument) &&
+				                 bound->GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF);
+				value = binder.KeepBound(std::move(bound), owner, 1);
+			}
+		}
+		if (computed_once) {
+			value_names.emplace_back(absl::StrCat("0_", names[i].GetIdentifierName()));
+			values.push_back(std::move(value));
+			value = ColumnRefExpression::MacroArgument(value_names.back(), alias);
+		}
+		argument = std::move(value);
 	}
 	if (values.empty()) {
 		return nullptr;
@@ -1265,7 +1354,8 @@ std::unique_ptr<Expression> ExpressionBinder::BindMacroArgument(const BoundMacro
 	auto result = argument.expression->Copy();
 	for (idx_t scope = 1; scope < ScopeCount(); scope++) {
 		if (&ScopeAt(scope) == argument.owner.get()) {
-			ShiftCorrelation(*result, scope);
+			SDB_ASSERT(argument.depth <= scope);
+			ShiftCorrelation(*result, scope - argument.depth);
 			ExtractCorrelatedExpressions(binder, *result);
 			break;
 		}
@@ -1275,7 +1365,7 @@ std::unique_ptr<Expression> ExpressionBinder::BindMacroArgument(const BoundMacro
 
 void ExpressionBinder::ExpandSubqueryArguments(DummyBinding &binding, std::vector<std::unique_ptr<ParsedExpression>> &arguments,
                                                const std::vector<bool> &bound_once, std::unique_ptr<ParsedExpression> &expr,
-                                               bool sql_function, optional_ptr<const ExpressionBinder> caller) {
+                                               bool sql_function, MacroCall &call) {
 	const Identifier alias(
 	    absl::StrCat(DummyBinding::VALUES_NAME, binder.global_binder_state->shared_macro_arguments++));
 	auto &names = binding.GetColumnNames();
@@ -1286,12 +1376,11 @@ void ExpressionBinder::ExpandSubqueryArguments(DummyBinding &binding, std::vecto
 			continue;
 		}
 		value_names.emplace_back(absl::StrCat("0_", names[i].GetIdentifierName()));
-		values.push_back(std::move(arguments[i]));
+		values.push_back(AsWritten(std::move(arguments[i]), call.site));
 		arguments[i] = ColumnRefExpression::MacroArgument(value_names.back(), alias);
 	}
 	macro_binding = &binding;
 	std::vector<identifier_set_t> lambda_params;
-	MacroCall call {caller, {}};
 	ReplaceMacroParameters(expr, lambda_params, call);
 	if (expr->GetExpressionClass() == ExpressionClass::SUBQUERY) {
 		auto &subquery = expr->Cast<SubqueryExpression>();
@@ -1304,11 +1393,7 @@ void ExpressionBinder::ExpandSubqueryArguments(DummyBinding &binding, std::vecto
 	auto node = std::make_unique<SelectNode>();
 	node->select_list.push_back(std::move(expr));
 	node->from_table = ValuesTable(alias, value_names, std::move(values));
-	auto statement = std::make_unique<SelectStatement>();
-	statement->node = std::move(node);
-	auto subquery = std::make_unique<SubqueryExpression>();
-	subquery->GetSubqueryTypeMutable() = SubqueryType::SCALAR;
-	subquery->SubqueryMutable() = std::move(statement);
+	auto subquery = SubqueryExpression::Scalar(std::move(node));
 	subquery->SetPerCall();
 	expr = std::move(subquery);
 }
@@ -1425,19 +1510,15 @@ bool ExpressionBinder::MayAggregate(SelectNode &node) {
 			found = true;
 			return;
 		case ExpressionClass::FUNCTION: {
-			auto lookup = LookupMacroFunction(expr.Cast<FunctionExpression>());
+			const auto lookup = LookupMacroFunction(expr.Cast<FunctionExpression>());
 			if (lookup.kind == MacroFunctionKind::AGGREGATE || lookup.kind == MacroFunctionKind::SET_RETURNING ||
 			    lookup.kind == MacroFunctionKind::OTHER) {
 				found = true;
 				return;
 			}
-			if (lookup.kind == MacroFunctionKind::MACRO) {
-				for (auto &overload : lookup.macro->macros) {
-					found =
-					    found ||
-					    !GetMacroBodyUse(overload->Cast<ScalarMacroFunction>(), lookup.macro->name).level_independent;
-				}
-			}
+			found = found || absl::c_any_of(lookup.overloads, [&](const Object *overload) {
+				        return !GetMacroBodyUse(*overload).level_independent;
+			        });
 			break;
 		}
 		default:
@@ -1458,203 +1539,169 @@ bool ExpressionBinder::MayAggregate(SelectNode &node) {
 	return found;
 }
 
-ScalarMacroFunction &ExpressionBinder::UnfoldMacroExpression(FunctionExpression &function,
-                                                             ScalarMacroCatalogEntry &macro_func,
-                                                             std::unique_ptr<ParsedExpression> &expr, idx_t depth,
-                                                             std::vector<std::unique_ptr<Expression>> &shared_arguments,
-                                                             bool &probed, optional_ptr<const RoleAccess> &body_role,
-                                                             bool &body_search_path) {
+UnfoldedRoutine ExpressionBinder::UnfoldMacroExpression(FunctionExpression &function,
+                                                        std::span<const Object *const> overloads,
+                                                        std::unique_ptr<ParsedExpression> &expr, idx_t depth) {
 	for (auto &argument : function.GetArgumentsMutable()) {
 		ResolvePositionalReferences(argument.GetExpressionMutable(), binder.bind_context);
 	}
-	// validate the arguments and separate positional and default arguments
-	std::vector<std::unique_ptr<ParsedExpression>> positional_arguments;
-	InsertionOrderPreservingMap<std::unique_ptr<ParsedExpression>, Identifier, identifier_map_t<idx_t>> named_arguments;
-	const bool binds_values =
-	    binder.GetBindingMode() == BindingMode::STANDARD_BINDING || binder.GetBindingMode() == BindingMode::PREPARE;
-	const bool can_bind_arguments = expr->GetExpressionClass() != ExpressionClass::WINDOW && binds_values;
-	MacroBoundArguments bound_arguments;
+	const bool is_window = expr->GetExpressionClass() == ExpressionClass::WINDOW;
 	std::vector<std::optional<MacroArgumentScan>> scans(function.GetArguments().size());
-	if (can_bind_arguments) {
-		bound_arguments.bind_in_place = MacroArgumentsBindInPlace(function, macro_func, scans);
+	RoutineArguments how {.lambda_bindings = lambda_bindings};
+	if (!is_window) {
+		how.binder = this;
+		how.bind_in_place = MacroArgumentsBindInPlace(function, overloads, scans);
 	}
 	const bool binding_argument = binding_subquery_argument;
 	binding_subquery_argument =
-	    binding_argument ||
-	    (can_bind_arguments && absl::c_any_of(macro_func.macros, [&](const std::unique_ptr<MacroFunction> &macro) {
-		     auto &overload = macro->Cast<ScalarMacroFunction>();
-		     return overload.query_body || GetMacroBodyUse(overload, macro_func.name).subquery;
-	     }));
+	    binding_argument || (!is_window && absl::c_any_of(overloads, [&](const Object *overload) {
+		                         const auto &overload_use = GetMacroBodyUse(*overload);
+		                         return overload_use.query_body || overload_use.subquery;
+	                         }));
 	absl::Cleanup restore_binding_argument = [&] {
 		binding_subquery_argument = binding_argument;
 	};
-	auto bind_result = MacroFunction::BindMacroFunction(
-	    binder, macro_func, function, positional_arguments, named_arguments, depth, lambda_bindings,
-	    can_bind_arguments ? this : nullptr, can_bind_arguments ? &bound_arguments : nullptr);
+	auto call = ChooseRoutine(binder, overloads, function, depth, how);
 	std::move(restore_binding_argument).Invoke();
-	if (!bind_result.error.empty()) {
-		throw BinderException(*expr, bind_result.error);
+	const auto &routine = *call.function;
+	const auto &definition = routine.As<FunctionDefinition>();
+	if (definition.type == FunctionDefinition::Type::Procedure) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE), ERR_MSG(function.FunctionName(), "() is a procedure"),
+		                ERR_HINT("To call a procedure, use CALL."),
+		                CURSOR_POS(function.GetQueryLocation().CursorPosition()));
 	}
-	auto &macro_def = macro_func.macros[bind_result.function_idx.GetIndex()]->Cast<ScalarMacroFunction>();
-	if (macro_def.is_procedure) {
-		throw BinderException(function, "%s() is a procedure\nHINT: To call a procedure, use CALL.",
-		                      function.FunctionName().GetIdentifierName());
+	if (is_window && definition.type != FunctionDefinition::Type::ScalarMacro) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+		                ERR_MSG("OVER specified, but ", function.FunctionName(),
+		                        " is not a window function nor an aggregate function"),
+		                CURSOR_POS(function.GetQueryLocation().CursorPosition()));
 	}
-	const bool owned = PermissionsOf(macro_func).owner != 0;
-	binder.Execute(macro_func, macro_def);
-	const auto owner = owned && macro_def.security_definer
-	                       ? optional_idx(macro_func.OverloadPermissions(macro_def).owner)
-	                       : optional_idx();
-	if (binder.global_binder_state->macro_type_probing && expr->GetExpressionClass() != ExpressionClass::WINDOW &&
-	    HasExactResultType(macro_def)) {
-		probed = true;
-		return macro_def;
+	binder.Call(routine, function.node);
+	auto &scope = binder.ScopeOf(routine);
+	UnfoldedRoutine result {.function = &routine, .scope = scope};
+	if (binder.global_binder_state->macro_type_probing && !is_window && IsExactType(ResultTypeOf(definition))) {
+		result.probed = true;
+		return result;
 	}
 
-	std::vector<std::unique_ptr<Expression>> prebound = std::move(bound_arguments.positional);
-	prebound.resize(positional_arguments.size());
-	for (auto &named : named_arguments) {
-		auto bound = bound_arguments.named.find(named.first);
-		prebound.push_back(bound == bound_arguments.named.end() ? nullptr : std::move(bound->second));
-	}
-	auto new_macro_binding =
-	    MacroFunction::CreateDummyBinding(macro_def, macro_func.name, positional_arguments, named_arguments);
+	auto &positional_arguments = call.arguments;
+	auto &prebound = call.bound;
+	const auto new_macro_binding = BindParameters(routine, positional_arguments);
+	scans.resize(call.positional);
 	scans.resize(positional_arguments.size());
 
 	const auto query_location = function.GetQueryLocation();
-	// replace current expression with stored macro expression
-	// special case: If this is a window function, then we need to return a window expression
-	const bool is_window = expr->GetExpressionClass() == ExpressionClass::WINDOW;
-	const bool own_search_path = binder.OwnsSearchPath(macro_def.config, macro_func.ParentCatalog(), owner);
-	if (is_window && (owner.IsValid() || own_search_path)) {
-		auto &window = expr->Cast<WindowExpression>();
-		for (auto &argument : positional_arguments) {
-			BindInCaller(argument, depth, false);
+	const bool own_scope = &scope != &binder.Scope();
+	const bool takes_names = binder.TakesNames(definition, scope);
+	MacroCall references {.site = binder.GetCallSite()};
+	const auto write = [&](std::unique_ptr<ParsedExpression> &written) {
+		if (written && (own_scope || written->GetExpressionClass() == ExpressionClass::LAMBDA)) {
+			written = AsWritten(std::move(written), references.site);
 		}
-		for (auto &partition : window.PartitionsMutable()) {
-			BindInCaller(partition, depth, false);
-		}
-		for (auto &order : window.OrderByMutable()) {
-			BindInCaller(order.expression, depth, false);
-		}
-		for (auto &order : window.ArgOrdersMutable()) {
-			BindInCaller(order.expression, depth, false);
-		}
-		BindInCaller(window.FilterMutable(), depth, false);
-		BindInCaller(window.StartExprMutable(), depth, false);
-		BindInCaller(window.EndExprMutable(), depth, false);
-		body_role = owner.IsValid() ? &binder.FunctionBodyRole(owner, macro_func) : nullptr;
-		body_search_path = own_search_path;
-	}
+	};
+	const auto &body = RoutineBody::Of(routine);
 	const bool distinct = !is_window && function.Distinct();
 	optional_ptr<const MacroBodyUse> use;
-	if (!is_window && binds_values) {
-		use = GetMacroBodyUse(macro_def, macro_func.name);
+	if (!is_window) {
+		use = GetMacroBodyUse(routine);
 	}
 	bool inline_body = use && use->select_item;
 	for (idx_t i = 0; inline_body && i < positional_arguments.size(); i++) {
 		auto &scan = ScanMacroArgument(*positional_arguments[i], scans[i]);
 		inline_body = !scan.blocked && !scan.set_returning;
 	}
+	std::unique_ptr<ParsedExpression> window;
 	std::unique_ptr<ParsedExpression> filter;
 	std::unique_ptr<OrderModifier> order_by;
-	Identifier function_name;
 	if (is_window) {
-		UnfoldWindowMacroExpression(expr, macro_def);
+		window = std::move(expr);
+		auto &over = window->Cast<WindowExpression>();
+		absl::c_for_each(over.PartitionsMutable(), write);
+		for (auto *orders : {&over.OrderByMutable(), &over.ArgOrdersMutable()}) {
+			absl::c_for_each(*orders, [&](OrderByNode &order) { write(order.expression); });
+		}
+		write(over.FilterMutable());
+		write(over.StartExprMutable());
+		write(over.EndExprMutable());
+		expr = body.expression->Copy();
 	} else {
 		filter = std::move(function.FilterMutable());
 		order_by = std::move(function.OrderByMutable());
-		function_name = function.FunctionName();
-		if (inline_body) {
-			expr = use->select_item->Copy();
-			expr->ClearAlias();
-		} else {
-			expr = macro_def.expression->Copy();
+		write(filter);
+		if (order_by) {
+			absl::c_for_each(order_by->orders, [&](OrderByNode &order) { write(order.expression); });
 		}
-		ParsedExpressionIterator::VisitExpressionClassMutable(
-		    *expr, ExpressionClass::SUBQUERY,
-		    [](ParsedExpression &subquery) { subquery.Cast<SubqueryExpression>().SetPerCall(); });
+		expr = use->body->Copy();
+		expr->ClearAlias();
 	}
+	ParsedExpressionIterator::VisitExpressionClassMutable(
+	    *expr, ExpressionClass::SUBQUERY,
+	    [](ParsedExpression &subquery) { subquery.Cast<SubqueryExpression>().SetOfBody(); });
 	const bool ordered = order_by && !order_by->orders.empty();
 	const bool call_modifiers = distinct || filter || ordered;
-	auto modifiers_error = [&]() {
-		return InvalidInputException("Function %s is a %s. \"DISTINCT\", \"FILTER\", and \"ORDER BY\" are only "
-		                             "applicable to window and aggregate functions.",
-		                             function_name, CatalogTypeToString(CatalogType::MACRO_ENTRY));
-	};
-
-	// qualify only the macro parameters with a new empty binder that only knows the macro binding
-	auto dummy_binder = Binder::CreateBinder(context);
-	dummy_binder->macro_binding = new_macro_binding.get();
-	ExpressionBinder::QualifyColumnNames(*dummy_binder, expr);
-
-	if ((owner.IsValid() || own_search_path) && call_modifiers) {
-		if (!use) {
-			throw modifiers_error();
+	std::vector<std::reference_wrapper<std::unique_ptr<ParsedExpression>>> aggregates;
+	{
+		const auto inside = binder.Inside(scope);
+		QualifyParameters(binder, *new_macro_binding, expr);
+		if (window) {
+			FindAggregateExprs(expr, aggregates);
 		}
-		auto &names = new_macro_binding->GetColumnNames();
-		for (idx_t i = 0; i < positional_arguments.size(); i++) {
-			auto parameter = use->parameters.find(names[i]);
-			const bool aggregated = parameter != use->parameters.end() && parameter->second.caller_aggregated;
-			if (aggregated && parameter->second.caller_plain) {
-				throw modifiers_error();
-			}
-			BindInCaller(positional_arguments[i], depth, aggregated);
-		}
-		BindInCaller(filter, depth, true);
-		for (idx_t i = 0; ordered && i < order_by->orders.size(); i++) {
-			BindInCaller(order_by->orders[i].expression, depth, true);
-		}
-		body_role = owner.IsValid() ? &binder.FunctionBodyRole(owner, macro_func) : nullptr;
-		body_search_path = own_search_path;
 	}
-	optional_ptr<const RoleAccess> role;
-	if (owned && use && !call_modifiers && !duckdb::Role(context).IsSystem()) {
-		role = &binder.FunctionBodyRole(owner, macro_func);
-		if (role.get() == &binder.ActsAs() && role.get() == &binder.Role() && !(owner.IsValid() && use->is_volatile)) {
-			role = nullptr;
+	if (window && aggregates.size() != 1) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+		                ERR_MSG("Window function macro bodies must contain exactly one aggregate function"),
+		                CURSOR_POS(window->GetQueryLocation().CursorPosition()));
+	}
+
+	for (idx_t i = 0; use && i < positional_arguments.size(); i++) {
+		if (use->parameters.find(new_macro_binding->GetColumnNames()[i])->second.references == 0) {
+			RecordUnused(*this, *positional_arguments[i], depth);
 		}
 	}
 
+	std::vector<idx_t> shared_positions;
 	std::vector<std::string> shared_names;
 	std::vector<std::unique_ptr<ParsedExpression>> shared_parsed;
-	if (use && !call_modifiers &&
-	    (role || own_search_path || macro_def.query_body || use->subquery || ContainsSubquery(*expr))) {
-		auto values = BindSubqueryBodyArguments(*use, *new_macro_binding, positional_arguments, scans, prebound, depth);
-		if ((role || own_search_path) && !BindAnywhere(positional_arguments)) {
-			const Identifier alias(
-			    absl::StrCat(DummyBinding::VALUES_NAME, binder.global_binder_state->shared_macro_arguments++));
-			expr = CallOverArgumentValues(alias, macro_func, macro_def,
-			                              positional_arguments.size() - named_arguments.size(), *new_macro_binding,
-			                              positional_arguments);
-			return macro_def;
+	if (use && !call_modifiers && (use->query_body || use->subquery || ContainsSubquery(*expr))) {
+		const auto values = BindSubqueryBodyArguments(*use, *new_macro_binding, positional_arguments, scans, prebound,
+		                                              references, takes_names, depth);
+		const bool computed_once = absl::c_linear_search(values, true);
+		if (body.writes && (computed_once || !BindAnywhere(positional_arguments))) {
+			result.scope = nullptr;
+			expr = RowOfCall(routine, call.positional, *new_macro_binding, positional_arguments);
+			return result;
 		}
-		body_role = role;
-		body_search_path = own_search_path;
-		if (macro_def.query_body || absl::c_linear_search(values, true)) {
-			ExpandSubqueryArguments(*new_macro_binding, positional_arguments, values, expr, macro_def.query_body, this);
-			return macro_def;
+		if (use->query_body || computed_once) {
+			absl::c_for_each(positional_arguments, write);
+			const auto inside = binder.Inside(scope);
+			InBody(routine, [&] {
+				ExpandSubqueryArguments(*new_macro_binding, positional_arguments, values, expr, use->query_body,
+				                        references);
+			});
+			return result;
 		}
 	} else if (use) {
 		const bool can_share = (!use->select_item || inline_body) && use->lambda_body;
+		const bool is_builtin = sdb::catalog::IsBuiltin(routine.header.oid);
 		auto &names = new_macro_binding->GetColumnNames();
-		std::vector<idx_t> shared_positions;
 		for (idx_t i = 0; i < positional_arguments.size(); i++) {
 			auto &argument = positional_arguments[i];
 			auto parameter = use->parameters.find(names[i]);
 			D_ASSERT(parameter != use->parameters.end());
 			const bool prebound_argument = i < prebound.size() && prebound[i];
-			if (parameter->second.references == 0 || (parameter->second.references == 1 && !prebound_argument) ||
-			    IsTrivialMacroArgument(*argument)) {
+			if (parameter->second.references == 0 || IsTrivialMacroArgument(*argument)) {
+				continue;
+			}
+			const bool runs_per_element = is_builtin && !parameter->second.lambda_names.empty();
+			if (parameter->second.references == 1 && !prebound_argument && !runs_per_element) {
 				continue;
 			}
 			auto &scan = ScanMacroArgument(*argument, scans[i]);
-			if (scan.blocked || scan.set_returning) {
+			if (scan.blocked || scan.set_returning ||
+			    (parameter->second.references == 1 && !prebound_argument && !scan.is_volatile)) {
 				continue;
 			}
-			const bool uncaptured = absl::c_none_of(
-			    scan.names, [&](const Identifier &name) { return parameter->second.lambda_names.count(name) > 0; });
-			const bool share = can_share && parameter->second.shareable && uncaptured;
+			const bool share = can_share && parameter->second.shareable;
 			if (!share && !scan.constant && !prebound_argument) {
 				continue;
 			}
@@ -1669,28 +1716,20 @@ ScalarMacroFunction &ExpressionBinder::UnfoldMacroExpression(FunctionExpression 
 			if (!bound || (scan.has_parameter && bound->GetReturnType().id() == LogicalTypeId::UNKNOWN)) {
 				continue;
 			}
-			if (bound->IsFoldable() && !TypeVisitor::Contains(bound->GetReturnType(), [](const LogicalType &type) {
-				    return type.HasAlias();
-			    })) {
-				Value value;
-				if (ExpressionExecutor::TryEvaluateFoldable(context, *bound, value, MAX_ARGUMENT_LITERAL_SIZE)) {
-					argument = ConstantExpression::FromValue(value);
-					continue;
-				}
+			if (auto literal = LiteralOf(*bound)) {
+				argument = std::move(literal);
+				continue;
 			}
 			if (!share) {
 				if (prebound_argument && (!use->select_item || inline_body) && parameter->second.shareable &&
-				    uncaptured && scan.lambda_body) {
-					auto &reused = binder.global_binder_state->bound_macro_arguments;
-					Identifier name(absl::StrCat("0_macro_bound_", reused.size()));
-					reused.emplace(name, BoundMacroArgument {std::move(bound), *this});
-					argument = ColumnRefExpression::MacroArgument(std::move(name));
+				    scan.lambda_body) {
+					argument = binder.KeepBound(std::move(bound), *this);
 				}
 				continue;
 			}
 			shared_positions.push_back(i);
 			shared_parsed.push_back(std::move(parsed));
-			shared_arguments.push_back(std::move(bound));
+			result.shared_arguments.push_back(std::move(bound));
 		}
 		for (idx_t i = 0; i < positional_arguments.size() && !shared_positions.empty(); i++) {
 			auto parameter = use->parameters.find(names[i]);
@@ -1704,23 +1743,21 @@ ScalarMacroFunction &ExpressionBinder::UnfoldMacroExpression(FunctionExpression 
 			if (scan.lambda_body) {
 				continue;
 			}
-			const bool uncaptured = absl::c_none_of(
-			    scan.names, [&](const Identifier &name) { return parameter->second.lambda_names.count(name) > 0; });
 			std::unique_ptr<Expression> bound;
 			auto parsed = argument->Copy();
-			if (!scan.blocked && !scan.set_returning && parameter->second.shareable && uncaptured) {
+			if (!scan.blocked && !scan.set_returning && parameter->second.shareable) {
 				ErrorData error;
 				bound = BindChild(parsed, depth, error);
 			}
 			if (!bound) {
 				shared_positions.clear();
 				shared_parsed.clear();
-				shared_arguments.clear();
+				result.shared_arguments.clear();
 				break;
 			}
 			shared_positions.push_back(i);
 			shared_parsed.push_back(std::move(parsed));
-			shared_arguments.push_back(std::move(bound));
+			result.shared_arguments.push_back(std::move(bound));
 		}
 		const auto lambda_depth = lambda_bindings ? lambda_bindings->size() : 0;
 		for (auto i : shared_positions) {
@@ -1730,25 +1767,28 @@ ScalarMacroFunction &ExpressionBinder::UnfoldMacroExpression(FunctionExpression 
 		}
 	}
 
-	if (macro_def.query_body && !is_window) {
-		if (call_modifiers) {
-			throw modifiers_error();
-		}
-		D_ASSERT(shared_names.empty());
-		ExpandSqlFunctionBody(*new_macro_binding, positional_arguments, expr, this);
-		return macro_def;
+	if (use && use->query_body) {
+		SDB_ASSERT(call_modifiers);
+		ThrowNoModifiers(routine.header, query_location);
 	}
 
 	// now replace the parameters
+	for (idx_t i = 0; i < positional_arguments.size(); i++) {
+		if (!absl::c_linear_search(shared_positions, i)) {
+			write(positional_arguments[i]);
+		}
+	}
+	const auto inside = binder.Inside(scope);
 	macro_binding = new_macro_binding.get();
 	std::vector<identifier_set_t> lambda_params;
-	MacroCall call {this, {}};
-	ReplaceMacroParameters(expr, lambda_params, call);
+	InBody(routine, [&] { ReplaceMacroParameters(expr, lambda_params, references); });
+	if (window) {
+		PutWindowOver(aggregates.front(), std::move(window));
+	}
 	if (call_modifiers) {
-		std::vector<std::reference_wrapper<std::unique_ptr<ParsedExpression>>> aggregates;
 		FindAggregateExprs(expr, aggregates);
 		if (aggregates.empty() || (distinct && aggregates.size() != 1)) {
-			throw modifiers_error();
+			ThrowNoModifiers(routine.header, query_location);
 		}
 		for (auto &aggregate : aggregates) {
 			auto &target = aggregate.get()->Cast<FunctionExpression>();
@@ -1766,111 +1806,87 @@ ScalarMacroFunction &ExpressionBinder::UnfoldMacroExpression(FunctionExpression 
 		}
 	}
 	if (shared_names.empty()) {
-		return macro_def;
+		return result;
 	}
 	binder.global_binder_state->shared_macro_arguments += shared_names.size();
-	auto alias = expr->GetAlias();
-	std::vector<std::unique_ptr<ParsedExpression>> invoke_arguments;
-	invoke_arguments.reserve(shared_parsed.size() + 1);
-	invoke_arguments.push_back(std::make_unique<LambdaExpression>(std::move(shared_names), std::move(expr)));
-	for (auto &argument : shared_parsed) {
-		invoke_arguments.push_back(std::move(argument));
-	}
-	auto invoke = std::make_unique<FunctionExpression>("invoke", std::move(invoke_arguments));
-	invoke->BuiltinMutable() = true;
-	expr = std::move(invoke);
-	expr->SetAlias(std::move(alias));
+	expr = InvokeOver(std::move(shared_names), std::move(expr), std::move(shared_parsed));
 	expr->SetQueryLocation(query_location);
-	return macro_def;
+	return result;
 }
 
-BindResult ExpressionBinder::BindMacro(FunctionExpression &function, ScalarMacroCatalogEntry &macro_func, idx_t depth,
-                                       std::unique_ptr<ParsedExpression> &expr) {
-	const bool constant_candidate = function.GetArguments().empty() &&
-	                                expr->GetExpressionClass() == ExpressionClass::FUNCTION &&
-	                                (binder.acting.unchecked || !binder.acting.current_user);
-	auto &constant_macros = binder.acting.unchecked ? binder.global_binder_state->unchecked_constant_macros
-	                                                : binder.global_binder_state->constant_macros;
-	const std::pair<const ScalarMacroCatalogEntry *, const RoleAccess *> constant_key {&macro_func, &binder.Role()};
+BindResult ExpressionBinder::BindMacro(FunctionExpression &function, std::span<const Object *const> overloads,
+                                       idx_t depth, std::unique_ptr<ParsedExpression> &expr) {
+	const bool constant_candidate = overloads.size() == 1 && function.GetArguments().empty() &&
+	                                expr->GetExpressionClass() == ExpressionClass::FUNCTION;
+	auto &constants = binder.Scope().constants;
 	if (constant_candidate) {
-		auto constant = constant_macros.find(constant_key);
-		if (constant != constant_macros.end()) {
+		const auto &routine = *overloads.front();
+		if (const auto constant = constants.find(routine.header.oid); constant != constants.end()) {
+			if (auto recorder = binder.GetRecorder()) {
+				recorder->Found(function.node, routine);
+			}
 			return BindResult(std::make_unique<BoundConstantExpression>(constant->second));
 		}
 	}
 
-	// unfold the macro expression
-	std::vector<std::unique_ptr<Expression>> shared_arguments;
-	bool probed = false;
-	optional_ptr<const RoleAccess> body_role;
-	bool body_search_path = false;
-	auto &macro_def =
-	    UnfoldMacroExpression(function, macro_func, expr, depth, shared_arguments, probed, body_role, body_search_path);
-	if (probed) {
-		return BindResult(std::make_unique<BoundReferenceExpression>(macro_def.ResultType(), 0));
+	auto unfolded = UnfoldMacroExpression(function, overloads, expr, depth);
+	const auto &routine = *unfolded.function;
+	const auto &definition = routine.As<FunctionDefinition>();
+	const auto declared = ResultTypeOf(definition);
+	if (unfolded.probed) {
+		return BindResult(std::make_unique<BoundReferenceExpression>(declared, 0));
 	}
-	BinderScope body(binder);
-	binder.binds_function_body = body_role || body_search_path;
-	if (body_role) {
-		binder.BindAsFunctionBody(*body_role);
-		binder.acting.security_definer |= macro_def.security_definer;
+	if (!unfolded.scope) {
+		return Bind(expr, depth);
 	}
-	if (body_search_path) {
-		body.UseFunctionSearchPath(macro_def.config, macro_func.ParentCatalog());
-	}
-	BindResult result;
-	if (shared_arguments.empty()) {
-		// bind the unfolded macro
-		auto outer_lambda_bindings = lambda_bindings;
-		absl::Cleanup restore_lambda_bindings = [&] {
-			lambda_bindings = outer_lambda_bindings;
-		};
-		if (constant_candidate) {
-			lambda_bindings = nullptr;
+	const bool shielded = definition.security_definer && binder.ReadsAsAnother(*unfolded.scope);
+	const auto inside = binder.Inside(*unfolded.scope);
+	auto result = InBody(routine, [&] {
+		auto &values = unfolded.shared_arguments;
+		if (values.empty()) {
+			// bind the unfolded macro
+			auto outer_lambda_bindings = lambda_bindings;
+			absl::Cleanup restore_lambda_bindings = [&] {
+				lambda_bindings = outer_lambda_bindings;
+			};
+			if (constant_candidate) {
+				lambda_bindings = nullptr;
+			}
+			return Bind(expr, depth);
 		}
-		result = Bind(expr, depth);
-	} else {
 		auto &invoke = expr->Cast<FunctionExpression>();
-		auto &invoke_entry =
-		    binder
-		        .GetBuiltinEntry(EntryLookupInfo(CatalogType::SCALAR_FUNCTION_ENTRY, invoke.GetQualifiedName()),
-		                         OnEntryNotFound::THROW_EXCEPTION)
-		        ->Cast<ScalarFunctionCatalogEntry>();
 		std::vector<std::unique_ptr<Expression>> children;
 		std::vector<LogicalType> child_types;
-		children.reserve(shared_arguments.size() + 1);
-		child_types.reserve(shared_arguments.size() + 1);
+		children.reserve(values.size() + 1);
+		child_types.reserve(values.size() + 1);
 		children.push_back(nullptr);
 		child_types.push_back(LogicalType::LAMBDA);
-		for (auto &argument : shared_arguments) {
-			child_types.push_back(argument->GetReturnType());
-			children.push_back(std::move(argument));
+		for (auto &value : values) {
+			child_types.push_back(value->GetReturnType());
+			children.push_back(std::move(value));
 		}
 		auto &lambda = invoke.GetArgumentsMutable()[0].GetExpressionMutable()->Cast<LambdaExpression>();
-		result =
-		    BindLambdaFunction(invoke, invoke_entry, lambda, 0, std::move(children), std::move(child_types), depth);
-	}
+		const auto *builtin = sdb::catalog::Builtins::Get().Find(Kind::ScalarFunction, invoke.FunctionName());
+		return BindLambdaFunction(invoke, *builtin, lambda, 0, std::move(children), std::move(child_types), depth);
+	});
 	if (result.HasError()) {
 		return result;
 	}
-	if (body_role && macro_def.security_definer) {
+	if (shielded) {
 		ExpressionIterator::EnumerateExpression(result.expression, [&](std::unique_ptr<Expression> &child) {
 			if (child->GetExpressionClass() == ExpressionClass::BOUND_SUBQUERY) {
 				auto &plan = child->Cast<BoundSubqueryExpression>().SubqueryMutable().plan;
-				plan = std::make_unique<LogicalSecureView>(macro_func.name.GetIdentifierName(), std::move(plan));
+				plan = std::make_unique<LogicalSecureView>(routine.header.name, std::move(plan));
 			}
 		});
 	}
-	if (!macro_def.return_types.empty()) {
-		auto declared = macro_def.ResultType();
-		if (MacroFunction::ResultNeedsCast(result.expression->GetReturnType(), declared)) {
-			result.expression = BoundCastExpression::AddCastToType(binder, std::move(result.expression), declared);
-		}
+	if (declared.IsValid() && ResultNeedsCast(result.expression->GetReturnType(), declared)) {
+		result.expression = BoundCastExpression::AddCastToType(binder, std::move(result.expression), declared);
 	}
 	if (constant_candidate && result.expression->IsFoldable() && !result.expression->IsVolatile()) {
 		Value value;
 		if (ExpressionExecutor::TryEvaluateFoldable(context, *result.expression, value)) {
-			constant_macros.emplace(constant_key, value);
+			constants.emplace(routine.header.oid, value);
 			return BindResult(std::make_unique<BoundConstantExpression>(std::move(value)));
 		}
 	}

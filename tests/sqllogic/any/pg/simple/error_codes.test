@@ -1,4 +1,7 @@
 # The SQLSTATE of errors that an application may want to tell apart.
+control substitution on
+
+
 statement ok
 CREATE TABLE eco_t (a INT, b INT);
 

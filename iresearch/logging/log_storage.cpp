@@ -1,819 +1,489 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/logging/log_storage.hpp"
-#include "iresearch/function/table_function.hpp"
 
-#include "iresearch/common/csv_writer.hpp"
-#include "iresearch/common/local_file_system.hpp"
-#include "iresearch/function/table/read_csv.hpp"
-#include "iresearch/common/serializer/memory_stream.hpp"
-#include "iresearch/main/database_file_opener.hpp"
-#include "iresearch/logging/logging.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/parser/parser.hpp"
-#include "iresearch/parser/tableref.hpp"
-#include "iresearch/parser/tableref/subqueryref.hpp"
-#include "iresearch/function/cast/vector_cast_helpers.hpp"
-#include "iresearch/common/operator/string_cast.hpp"
-#include "iresearch/execution/operator/csv_scanner/sniffer/csv_sniffer.hpp"
-#include "iresearch/common/printer.hpp"
-
-#include <absl/strings/ascii.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
-#include <complex>
-#include "iresearch/utils/down_cast.hpp"
+#include <algorithm>
+#include <cstring>
+#include <utility>
+#include <vector>
+
+#include "iresearch/common/fault_points.hpp"
+#include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/common/printer.hpp"
+#include "iresearch/common/types/cast_helpers.hpp"
+#include "iresearch/common/vector/flat_vector.hpp"
+#include "iresearch/common/vector/string_vector.hpp"
+#include "iresearch/formats/csv_encoder.hpp"
+#include "iresearch/parser/expression/columnref_expression.hpp"
+#include "iresearch/parser/expression/constant_expression.hpp"
+#include "iresearch/parser/expression/function_expression.hpp"
+#include "iresearch/parser/query_node/select_node.hpp"
+#include "iresearch/parser/result_modifier.hpp"
+#include "iresearch/parser/statement/select_statement.hpp"
+#include "iresearch/parser/tableref/subqueryref.hpp"
+#include "iresearch/parser/tableref/table_function_ref.hpp"
+#include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
-
-std::vector<LogicalType> LogStorage::GetSchema(LoggingTargetTable table) {
-	switch (table) {
-	case LoggingTargetTable::ALL_LOGS: {
-		auto all_logs = GetSchema(LoggingTargetTable::LOG_CONTEXTS);
-		auto log_entries = GetSchema(LoggingTargetTable::LOG_ENTRIES);
-		all_logs.insert(all_logs.end(), log_entries.begin() + 1, log_entries.end());
-		return all_logs;
-	}
-	case LoggingTargetTable::LOG_ENTRIES:
-		return {
-		    LogicalType::UBIGINT,      // context_id
-		    LogicalType::TIMESTAMP_TZ, // timestamp
-		    LogicalType::VARCHAR,      // log_type
-		    LogicalType::VARCHAR,      // level
-		    LogicalType::VARCHAR,      // message
-		};
-	case LoggingTargetTable::LOG_CONTEXTS:
-		return {
-		    LogicalType::UBIGINT, // context_id
-		    LogicalType::VARCHAR, // scope
-		    LogicalType::UBIGINT, // connection_id
-		    LogicalType::UBIGINT, // transaction_id
-		    LogicalType::UBIGINT, // query_id
-		    LogicalType::UBIGINT, // thread
-		};
-	default:
-		throw NotImplementedException("Unknown logging target table");
-	}
-}
-
-std::vector<Identifier> LogStorage::GetColumnNames(LoggingTargetTable table) {
-	switch (table) {
-	case LoggingTargetTable::ALL_LOGS: {
-		auto all_logs = GetColumnNames(LoggingTargetTable::LOG_CONTEXTS);
-		auto log_entries = GetColumnNames(LoggingTargetTable::LOG_ENTRIES);
-		all_logs.insert(all_logs.end(), log_entries.begin() + 1, log_entries.end());
-		return all_logs;
-	}
-	case LoggingTargetTable::LOG_ENTRIES:
-		return {"context_id", "timestamp", "type", "log_level", "message"};
-	case LoggingTargetTable::LOG_CONTEXTS:
-		return {
-		    "context_id", "scope", "connection_id", "transaction_id", "query_id", "thread_id",
-		};
-	default:
-		throw NotImplementedException("Unknown logging target table");
-	}
-}
-
-std::unique_ptr<LogStorageScanState> LogStorage::CreateScanState(LoggingTargetTable table) const {
-	throw NotImplementedException("Not implemented for this LogStorage: CreateScanEntriesState");
-}
-bool LogStorage::Scan(LogStorageScanState &state, DataChunk &result) const {
-	throw NotImplementedException("Not implemented for this LogStorage: ScanEntries");
-}
-void LogStorage::InitializeScan(LogStorageScanState &state) const {
-	throw NotImplementedException("Not implemented for this LogStorage: InitializeScanEntries");
-}
-optional_idx LogStorage::GetScanRowCount(LoggingTargetTable table) const {
-	return optional_idx();
-}
-void LogStorage::Truncate() {
-	throw NotImplementedException("Not implemented for this LogStorage: TruncateLogStorage");
-}
-
-void LogStorage::UpdateConfig(DatabaseInstance &db, case_insensitive_map_t<Value> &config) {
-	if (!config.empty()) {
-		throw InvalidInputException("Log storage '%s' does not support passing configuration", GetStorageName());
-	}
-}
-
-std::unique_ptr<TableRef> LogStorage::BindReplace(ClientContext &context, TableFunctionBindInput &input,
-                                             LoggingTargetTable table) {
-	return nullptr;
-}
-
-CSVLogStorage::~CSVLogStorage() {
-}
-
-CSVLogStorage::CSVLogStorage(DatabaseInstance &db, bool normalize, idx_t buffer_size)
-    : BufferingLogStorage(db, buffer_size, normalize) {
-	reader_options = std::make_unique<CSVReaderOptions>();
-	writer_options = std::make_unique<CSVWriterOptions>(*reader_options);
-
-	reader_options->dialect_options.state_machine_options.escape = '\"';
-	reader_options->dialect_options.state_machine_options.quote = '\"';
-	reader_options->dialect_options.state_machine_options.delimiter = CSVOption<std::string>("\t");
-
-	ResetCastChunk();
-}
-
-void BufferingLogStorage::UpdateConfig(DatabaseInstance &db, case_insensitive_map_t<Value> &config) {
-	absl::MutexLock lck(lock);
-	return UpdateConfigInternal(db, config);
-}
-
-bool BufferingLogStorage::IsEnabled(LoggingTargetTable table) {
-	absl::MutexLock lck(lock);
-	return IsEnabledInternal(table);
-}
-
-bool BufferingLogStorage::IsEnabledInternal(LoggingTargetTable table) {
-	if (normalize_contexts) {
-		return table == LoggingTargetTable::LOG_CONTEXTS || table == LoggingTargetTable::LOG_ENTRIES;
-	}
-
-	return table == LoggingTargetTable::ALL_LOGS;
-}
-
-idx_t BufferingLogStorage::GetBufferLimit() const {
-	return buffer_limit;
-}
-
-void CSVLogStorage::ExecuteCast(LoggingTargetTable table, DataChunk &chunk) {
-	// Reset the cast buffer before use
-	cast_buffers[table]->Reset();
-
-	auto &cast_buffer = *cast_buffers[table];
-	idx_t count = chunk.size();
-
-	// Do default casts
-	for (idx_t i = 0; i < chunk.data.size(); i++) {
-		VectorOperations::DefaultCast(chunk.data[i], cast_buffer.data[i], count, false);
-	}
-}
-
-void CSVLogStorage::ResetAllBuffers() {
-	BufferingLogStorage::ResetAllBuffers();
-	ResetCastChunk();
-}
-
-void CSVLogStorage::UpdateConfigInternal(DatabaseInstance &db, case_insensitive_map_t<Value> &config) {
-	auto config_copy = config;
-
-	bool changed_writer_settings = false;
-
-	std::vector<std::string> to_remove;
-	for (const auto &it : config_copy) {
-		auto key = absl::AsciiStrToLower(it.first);
-		if (key == "delim") {
-			changed_writer_settings = true;
-			reader_options->dialect_options.state_machine_options.delimiter = CSVOption<std::string>(it.second.ToString());
-			to_remove.push_back(it.first);
-		}
-	}
-
-	if (changed_writer_settings) {
-		for (auto &writer : writers) {
-			SetWriterConfigs(*writer.second, GetColumnNames(writer.first));
-		}
-	}
-
-	for (const auto &it : to_remove) {
-		config_copy.erase(it);
-	}
-
-	return BufferingLogStorage::UpdateConfigInternal(db, config_copy);
-}
-
-void CSVLogStorage::RegisterWriter(LoggingTargetTable table, std::unique_ptr<CSVWriter> writer) {
-	writers[table] = std::move(writer);
-}
-
-CSVWriter &CSVLogStorage::GetWriter(LoggingTargetTable table) {
-	return *writers[table];
-}
-
-void CSVLogStorage::InitializeCastChunk(LoggingTargetTable table) {
-	cast_buffers[table] = std::make_unique<DataChunk>();
-
-	std::vector<LogicalType> types;
-	types.resize(GetSchema(table).size(), LogicalType::VARCHAR);
-	idx_t buffer_size = std::max<idx_t>(GetBufferLimit(), 1);
-	cast_buffers[table]->Initialize(Allocator::DefaultAllocator(), types, buffer_size);
-}
-
-void CSVLogStorage::ResetCastChunk() {
-	InitializeCastChunk(LoggingTargetTable::LOG_ENTRIES);
-	InitializeCastChunk(LoggingTargetTable::LOG_CONTEXTS);
-	InitializeCastChunk(LoggingTargetTable::ALL_LOGS);
-}
-
-void CSVLogStorage::SetWriterConfigs(CSVWriter &writer, std::vector<Identifier> column_names) {
-	writer.options = *reader_options;
-	writer.writer_options = *writer_options;
-
-	// Update the config with the column names since that is different per schema
-	writer.options.name_list = std::move(column_names);
-	writer.options.force_quote = std::vector<bool>(writer.options.name_list.size(), false);
-}
-
-CSVReaderOptions &CSVLogStorage::GetCSVReaderOptions() {
-	return *reader_options;
-}
-
-CSVWriterOptions &CSVLogStorage::GetCSVWriterOptions() {
-	return *writer_options;
-}
-
-void CSVLogStorage::FlushChunk(LoggingTargetTable table, DataChunk &chunk) {
-	BeforeFlush(table, chunk);
-
-	// Execute the cast
-	ExecuteCast(table, chunk);
-
-	// Write the chunk to the CSVWriter
-	writers[table]->WriteChunk(*cast_buffers[table]);
-	writers[table]->Flush();
-
-	// Call child class to implement any post flushing behaviour (e.g. calling sync)
-	AfterFlush(table, chunk);
-
-	// Reset the cast buffer
-	cast_buffers[table]->Reset();
-}
-
-void BufferingLogStorage::UpdateConfigInternal(DatabaseInstance &db, case_insensitive_map_t<Value> &config) {
-	for (const auto &it : config) {
-		if (absl::EqualsIgnoreCase(it.first, "buffer_size")) {
-			buffer_limit = it.second.GetValue<uint64_t>();
-			ResetAllBuffers();
-		} else if (absl::EqualsIgnoreCase(it.first, "only_flush_on_full_buffer")) {
-			// This is a debug option used during testing. It disables the manual
-			only_flush_on_full_buffer = it.second.GetValue<bool>();
-		} else if (absl::EqualsIgnoreCase(it.first, "normalize")) {
-			throw InternalException("'normalize' setting should be handled in child class");
-		} else {
-			throw InvalidInputException("Unrecognized log storage config option for storage: '%s': '%s'",
-			                            GetStorageName(), it.first);
-		}
-	}
-}
-
-void StdOutLogStorage::StdOutWriteStream::Overflow(const_data_ptr_t buffer, idx_t write_size) {
-	std::string data(const_char_ptr_cast(buffer), NumericCast<size_t>(write_size));
-	Printer::RawPrint(OutputStream::STREAM_STDOUT, data);
-	Printer::Flush(OutputStream::STREAM_STDOUT);
-}
-
-StdOutLogStorage::StdOutLogStorage(DatabaseInstance &db) : CSVLogStorage(db, false, 1) {
-	// StdOutLogStorage is denormalized only
-	auto target_table = LoggingTargetTable::ALL_LOGS;
-
-	// Set storage specific defaults
-	GetCSVWriterOptions().newline_writing_mode = CSVNewLineMode::WRITE_AFTER;
-	GetCSVReaderOptions().dialect_options.state_machine_options.delimiter = CSVOption<std::string>("\t");
-
-	// Create and configure writer
-	auto writer = std::make_unique<CSVWriter>(stdout_stream, GetColumnNames(target_table));
-	SetWriterConfigs(*writer, GetColumnNames(target_table));
-
-	RegisterWriter(target_table, std::move(writer));
-}
-
-StdOutLogStorage::~StdOutLogStorage() {
-}
-
-FileLogStorage::FileLogStorage(DatabaseInstance &db_p) : CSVLogStorage(db_p, true, STANDARD_VECTOR_SIZE), db(db_p) {
-	tables[LoggingTargetTable::ALL_LOGS] = TableWriter();
-	tables[LoggingTargetTable::LOG_CONTEXTS] = TableWriter();
-	tables[LoggingTargetTable::LOG_ENTRIES] = TableWriter();
-
-	// Set storage specific defaults
-	GetCSVWriterOptions().newline_writing_mode = CSVNewLineMode::WRITE_BEFORE;
-	GetCSVReaderOptions().dialect_options.state_machine_options.delimiter = CSVOption<std::string>(",");
-}
-
-FileLogStorage::~FileLogStorage() {
-}
-
-void FileLogStorage::InitializeFile(DatabaseInstance &db, LoggingTargetTable table) {
-	auto &table_writer = tables[table];
-
-	// reset the files writer, we may be re-initializing it here and otherwise we hold 2 handles to the same file
-	table_writer.file_writer.reset();
-
-	// (re)initialize the file writer
-	table_writer.file_writer = InitializeFileWriter(db, table_writer.path);
-	auto file_writer = table_writer.file_writer.get();
-
-	// Create CSV writer that writes to file
-	auto column_names = GetColumnNames(table);
-
-	// Configure writer
-	auto csv_writer = std::make_unique<CSVWriter>(*file_writer, column_names);
-	SetWriterConfigs(*csv_writer, column_names);
-	bool should_write_header = file_writer->handle->GetFileSize() == 0;
-
-	// We write the header only if the file was empty: when appending to the file we don't
-	csv_writer->options.dialect_options.header = {should_write_header, true};
-
-	// Initialize the writer, this writes out the header if required
-	csv_writer->Initialize();
-
-	// Needed to ensure we correctly start with a newline
-	csv_writer->SetWrittenAnything(true);
-
-	RegisterWriter(table, std::move(csv_writer));
-
-	// Ensures that the file is fully initialized when this function returns
-	file_writer->Sync();
-
-	table_writer.initialized = true;
-}
-
-std::unique_ptr<BufferedFileWriter> FileLogStorage::InitializeFileWriter(DatabaseInstance &db, const std::string &path) {
-	auto &fs = db.GetFileSystem();
-
-	// Create parent directories if non existent
-	auto pos = path.find_last_of("/\\");
-	if (pos != path.npos) {
-		fs.CreateDirectoriesRecursive(path.substr(0, pos));
-	}
-
-	FileOpenFlags flags;
-	if (!fs.FileExists(path)) {
-		flags = FileFlags::FILE_FLAGS_DISABLE_LOGGING | FileFlags::FILE_FLAGS_WRITE |
-		        FileFlags::FILE_FLAGS_FILE_CREATE_NEW | FileCompressionType::UNCOMPRESSED;
-	} else {
-		flags = FileFlags::FILE_FLAGS_DISABLE_LOGGING | FileFlags::FILE_FLAGS_WRITE | FileFlags::FILE_FLAGS_APPEND;
-	}
-
-	return std::make_unique<BufferedFileWriter>(fs, path, flags);
-}
-
-void FileLogStorage::Truncate() {
-	absl::MutexLock lck(lock);
-
-	// Reset buffers
-	ResetAllBuffers();
-
-	for (const auto &it : tables) {
-		auto &file_writer = it.second.file_writer;
-		if (!file_writer) {
-			continue;
-		}
-		// Truncate the file writer
-		file_writer->Truncate(0);
-		auto &writer = GetWriter(it.first);
-		// Reset writer and header option, then re-initialize
-		writer.Reset();
-		writer.options.dialect_options.header = CSVOption<bool>(true);
-		writer.Initialize();
-	}
-}
-
-void FileLogStorage::BeforeFlush(LoggingTargetTable table, DataChunk &) {
-	// Lazily initialize the files
-	Initialize(table);
-}
-
-void FileLogStorage::AfterFlush(LoggingTargetTable table, DataChunk &) {
-	tables[table].file_writer->Sync();
-}
-
-void FileLogStorage::Initialize(LoggingTargetTable table) {
-	auto &table_writer = tables[table];
-	if (!table_writer.initialized) {
-		if (table_writer.path.empty()) {
-			throw InvalidConfigurationException("Failed to initialize file log storage table, path wasn't set");
-		}
-
-		InitializeFile(db, table);
-	}
-}
-
-void FileLogStorage::SetPaths(const std::string &base_path) {
-	for (auto &it : tables) {
-		it.second.path.clear();
-	}
-
-	LocalFileSystem fs;
-	auto entries_path = fs.JoinPath(base_path, "sdb_log_entries.csv");
-	if (normalize_contexts) {
-		tables[LoggingTargetTable::LOG_CONTEXTS].path = fs.JoinPath(base_path, "sdb_log_contexts.csv");
-		tables[LoggingTargetTable::LOG_ENTRIES].path = entries_path;
-	} else {
-		if (absl::EndsWith(base_path, ".csv")) {
-			tables[LoggingTargetTable::ALL_LOGS].path = base_path;
-		} else {
-			tables[LoggingTargetTable::LOG_ENTRIES].path = entries_path;
-		}
-	}
-}
-
-void FileLogStorage::VerifyPath(const std::string &path) {
-	if (path.empty()) {
-		throw InvalidConfigurationException("The 'file' log storage needs a path");
-	}
-	if (DatabaseFileSystem::IsRemote(path)) {
-		throw InvalidConfigurationException("Cannot log to '%s': log files must be on a local disk", path);
-	}
-}
-
-void FileLogStorage::UpdateConfigInternal(DatabaseInstance &db, case_insensitive_map_t<Value> &config) {
-	auto config_copy = config;
-
-	std::string new_path;
-	bool path_provided = false;
-	bool normalize_contexts_new_value = normalize_contexts;
-	bool normalize_set_explicitly = false;
-	bool require_reinitializing_files = false;
-
-	std::vector<std::string> to_remove;
-	for (const auto &it : config_copy) {
-		auto key = absl::AsciiStrToLower(it.first);
-		if (key == "path") {
-			path_provided = true;
-			auto path_value = it.second.ToString();
-			//! We implicitly set normalize to false when a path ending in .csv is specified
-			if (!normalize_set_explicitly && absl::EndsWith(path_value, ".csv")) {
-				normalize_contexts_new_value = false;
-			}
-			VerifyPath(path_value);
-			new_path = path_value;
-			to_remove.push_back(it.first);
-		} else if (key == "normalize") {
-			normalize_set_explicitly = true;
-			normalize_contexts_new_value = it.second.GetValue<bool>();
-			to_remove.push_back(it.first);
-		} else if (key == "delim") {
-			require_reinitializing_files = true;
-		}
-	}
-
-	if (absl::EndsWith(new_path, ".csv") && normalize_contexts_new_value) {
-		throw InvalidConfigurationException(
-		    "Can not set path to '%s' while normalize is true. Normalize writes multiple log files to more "
-		    "efficiently store log entries. Please specify a directory path instead of a csv file path, or set "
-		    "normalize to false.",
-		    new_path);
-	}
-
-	// If any writer is initialized, we flush first:
-	// - when switching between normalized and denormalized, this is necessary since we are changing the buffer schema
-	// - when simply changing the path, it avoids writing log entries written before this change to end up in the new
-	// file
-	bool initialized = false;
-	for (auto &it : tables) {
-		initialized |= it.second.initialized;
-	}
-	if (initialized) {
-		FlushAllInternal();
-	}
-
-	require_reinitializing_files |= normalize_contexts != normalize_contexts_new_value;
-	normalize_contexts = normalize_contexts_new_value;
-
-	// Reset the buffers to ensure they have the correct schema
-	if (require_reinitializing_files) {
-		ResetAllBuffers();
-
-		// Mark tables as uninitialized
-		for (auto &table : tables) {
-			table.second.initialized = false;
-		}
-	}
-
-	// Apply any path change. Only when a path was actually provided -- a config update
-	// without a "path" key (e.g. buffer_size only) must not clobber the existing path with "".
-	if (path_provided && new_path != base_path) {
-		base_path = new_path;
-		SetPaths(new_path);
-	}
-
-	for (const auto &it : to_remove) {
-		config_copy.erase(it);
-	}
-
-	CSVLogStorage::UpdateConfigInternal(db, config_copy);
-}
-
-std::unique_ptr<TableRef> FileLogStorage::BindReplaceInternal(ClientContext &context, TableFunctionBindInput &input,
-                                                         const std::string &path, const std::string &select_clause,
-                                                         const std::string &csv_columns) {
-	const auto sub_query_string = absl::StrCat(select_clause, " FROM read_csv_auto(", SQLString::ToString(path),
-	                                           ", columns={", csv_columns, "})");
-
-	Parser parser(context);
-	parser.ParseQuery(sub_query_string);
-	auto select_stmt = irs::utils::downCast<SelectStatement>(std::move(parser.statements[0]));
-
-	return std::make_unique<SubqueryRef>(std::move(select_stmt));
-}
-
-std::unique_ptr<TableRef> FileLogStorage::BindReplace(ClientContext &context, TableFunctionBindInput &input,
-                                                 LoggingTargetTable table) {
-	absl::MutexLock lck(lock);
-
-	// We only allow scanning enabled tables
-	if (!IsEnabledInternal(table)) {
-		return nullptr;
-	}
-
-	// We start by flushing the table to ensure we scan the latest version
-	FlushInternal(table);
-
-	if (normalize_contexts && table == LoggingTargetTable::ALL_LOGS) {
-		throw InvalidConfigurationException("Can not scan ALL_LOGS table when logs are normalized");
-	}
-	if (!normalize_contexts && table != LoggingTargetTable::ALL_LOGS) {
-		throw InvalidConfigurationException("Can only scan ALL_LOGS table when logs are normalized");
-	}
-
-	std::string select = "SELECT *";
-	std::string path = tables[table].path;
-
-	std::string columns;
-	if (table == LoggingTargetTable::LOG_ENTRIES) {
-		columns = "'context_id': 'UBIGINT', 'timestamp': 'TIMESTAMP WITH TIME ZONE', 'type': 'VARCHAR', 'log_level': "
-		          "'VARCHAR' , "
-		          "'message': 'VARCHAR'";
-	} else if (table == LoggingTargetTable::LOG_CONTEXTS) {
-		columns = "'context_id': 'UBIGINT', 'scope': 'VARCHAR', 'connection_id': 'UBIGINT', 'transaction_id': "
-		          "'UBIGINT', 'query_id': 'UBIGINT', 'thread_id': 'UBIGINT'";
-	} else if (table == LoggingTargetTable::ALL_LOGS) {
-		select = "SELECT context_id, scope, connection_id, transaction_id, query_id, thread_id, timestamp, type, "
-		         "log_level, message ";
-		columns = "'context_id': 'UBIGINT', 'scope': 'VARCHAR', 'connection_id': 'UBIGINT', 'transaction_id': "
-		          "'UBIGINT', 'query_id': 'UBIGINT', 'thread_id': 'UBIGINT', 'timestamp': 'TIMESTAMP WITH TIME ZONE', "
-		          "'type': "
-		          "'VARCHAR', 'log_level': 'VARCHAR' , 'message': 'VARCHAR'";
-	} else {
-		throw InternalException("Invalid logging target table");
-	}
-
-	return BindReplaceInternal(context, input, path, select, columns);
-}
-
-BufferingLogStorage::BufferingLogStorage(DatabaseInstance &db_p, idx_t buffer_size, bool normalize)
-    : normalize_contexts(normalize), buffer_limit(buffer_size) {
-	ResetLogBuffers();
-}
-
-void BufferingLogStorage::ResetLogBuffers() {
-	idx_t buffer_size = std::max<idx_t>(buffer_limit, 1);
-	// initialize the new buffers before replacing the old ones - initializing allocates, and a buffer that is
-	// replaced but not initialized has no columns, so every later write to it indexes out of bounds
-	if (normalize_contexts) {
-		auto log_entries = std::make_unique<DataChunk>();
-		auto log_contexts = std::make_unique<DataChunk>();
-		log_entries->Initialize(Allocator::DefaultAllocator(), GetSchema(LoggingTargetTable::LOG_ENTRIES), buffer_size);
-		log_contexts->Initialize(Allocator::DefaultAllocator(), GetSchema(LoggingTargetTable::LOG_CONTEXTS),
-		                         buffer_size);
-		buffers[LoggingTargetTable::LOG_ENTRIES] = std::move(log_entries);
-		buffers[LoggingTargetTable::LOG_CONTEXTS] = std::move(log_contexts);
-	} else {
-		auto all_logs = std::make_unique<DataChunk>();
-		all_logs->Initialize(Allocator::DefaultAllocator(), GetSchema(LoggingTargetTable::ALL_LOGS), buffer_size);
-		buffers[LoggingTargetTable::ALL_LOGS] = std::move(all_logs);
-	}
-	registered_contexts.clear();
-}
-
-void BufferingLogStorage::ResetAllBuffers() {
-	ResetLogBuffers();
-}
-
-InMemoryLogStorageScanState::InMemoryLogStorageScanState(LoggingTargetTable table) : LogStorageScanState(table) {
-}
-InMemoryLogStorageScanState::~InMemoryLogStorageScanState() {
-}
-
-InMemoryLogStorage::InMemoryLogStorage(DatabaseInstance &db_p) : BufferingLogStorage(db_p, STANDARD_VECTOR_SIZE, true) {
-	log_storage_buffers[LoggingTargetTable::LOG_ENTRIES] =
-	    std::make_unique<ColumnDataCollection>(Allocator::DefaultAllocator(), GetSchema(LoggingTargetTable::LOG_ENTRIES));
-	log_storage_buffers[LoggingTargetTable::LOG_CONTEXTS] =
-	    std::make_unique<ColumnDataCollection>(Allocator::DefaultAllocator(), GetSchema(LoggingTargetTable::LOG_CONTEXTS));
-}
-
-void InMemoryLogStorage::ResetAllBuffers() {
-	BufferingLogStorage::ResetAllBuffers();
-
-	for (const auto &buffer : log_storage_buffers) {
-		buffer.second->Reset();
-	}
-}
-
-ColumnDataCollection &InMemoryLogStorage::GetBuffer(LoggingTargetTable table) const {
-	auto res = log_storage_buffers.find(table);
-	if (res == log_storage_buffers.end()) {
-		throw InternalException("Failed to find table");
-	}
-	return *res->second;
-}
-
-InMemoryLogStorage::~InMemoryLogStorage() {
-}
-
-BufferingLogStorage::~BufferingLogStorage() {
-}
-
-static void WriteLoggingContextsToChunk(DataChunk &chunk, const RegisteredLoggingContext &context, idx_t &col) {
-	auto size = chunk.size();
-
-	auto context_id_data = FlatVector::GetDataMutable<idx_t>(chunk.data[col++]);
-	context_id_data[size] = context.context_id;
-
-	auto context_scope_data = FlatVector::GetDataMutable<string_t>(chunk.data[col]);
-	context_scope_data[size] = StringVector::AddString(chunk.data[col++], magic_enum::enum_name(context.context.scope));
-
-	if (context.context.connection_id.IsValid()) {
-		auto client_context_data = FlatVector::GetDataMutable<idx_t>(chunk.data[col++]);
-		client_context_data[size] = context.context.connection_id.GetIndex();
-	} else {
-		FlatVector::ValidityMutable(chunk.data[col++]).SetInvalid(size);
-	}
-	if (context.context.transaction_id.IsValid()) {
-		auto client_context_data = FlatVector::GetDataMutable<idx_t>(chunk.data[col++]);
-		client_context_data[size] = context.context.transaction_id.GetIndex();
-	} else {
-		FlatVector::ValidityMutable(chunk.data[col++]).SetInvalid(size);
-	}
-	if (context.context.query_id.IsValid()) {
-		auto client_context_data = FlatVector::GetDataMutable<idx_t>(chunk.data[col++]);
-		client_context_data[size] = context.context.query_id.GetIndex();
-	} else {
-		FlatVector::ValidityMutable(chunk.data[col++]).SetInvalid(size);
-	}
-
-	if (context.context.thread_id.IsValid()) {
-		auto thread_data = FlatVector::GetDataMutable<idx_t>(chunk.data[col++]);
-		thread_data[size] = context.context.thread_id.GetIndex();
-	} else {
-		FlatVector::ValidityMutable(chunk.data[col++]).SetInvalid(size);
-	}
-
-	chunk.SetChildCardinality(size + 1);
-}
-
-void BufferingLogStorage::WriteLogEntry(timestamp_t timestamp, LogLevel level, std::string_view log_type,
-                                        std::string_view log_message, const RegisteredLoggingContext &context) {
-	absl::MutexLock lck(lock);
-
-	auto &log_entries_buffer =
-	    normalize_contexts ? buffers[LoggingTargetTable::LOG_ENTRIES] : buffers[LoggingTargetTable::ALL_LOGS];
-
-	// The buffer holds at most std::max(buffer_limit, 1) rows. It can still be full on entry when
-	// buffer_limit is 0 (capacity 1) or when a previous flush threw (e.g. a file I/O error left the
-	// row un-reset): flush before writing so we never index past the buffer's capacity.
-	if (log_entries_buffer->size() >= std::max<idx_t>(buffer_limit, 1)) {
-		FlushInternal(normalize_contexts ? LoggingTargetTable::LOG_ENTRIES : LoggingTargetTable::ALL_LOGS);
-	}
-
-	auto size = log_entries_buffer->size();
-
-	if (registered_contexts.find(context.context_id) == registered_contexts.end()) {
-		WriteLoggingContext(context);
-		// New context_id: we should flush both contexts and entries next time LOG_ENTRIES gets flushed
-		flush_contexts_on_next_entry_flush = true;
-	}
-
-	idx_t col = 0;
-
-	if (normalize_contexts) {
-		auto context_id_data = FlatVector::GetDataMutable<idx_t>(log_entries_buffer->data[col++]);
-		context_id_data[size] = context.context_id;
-	} else {
-		WriteLoggingContextsToChunk(*log_entries_buffer, context, col);
-	}
-
-	auto timestamp_data = FlatVector::GetDataMutable<timestamp_t>(log_entries_buffer->data[col++]);
-	timestamp_data[size] = timestamp;
-
-	auto type_data = FlatVector::GetDataMutable<string_t>(log_entries_buffer->data[col]);
-	type_data[size] = StringVector::AddString(log_entries_buffer->data[col++], log_type.data(), log_type.size());
-
-	auto level_data = FlatVector::GetDataMutable<string_t>(log_entries_buffer->data[col]);
-	level_data[size] = StringVector::AddString(log_entries_buffer->data[col++],
-	                                           magic_enum::enum_name(level)); // TODO: do cast on write out
-
-	auto message_data = FlatVector::GetDataMutable<string_t>(log_entries_buffer->data[col]);
-	message_data[size] =
-	    StringVector::AddString(log_entries_buffer->data[col++], log_message.data(), log_message.size());
-
-	log_entries_buffer->SetChildCardinality(size + 1);
-
-	if (size + 1 >= buffer_limit) {
-		if (normalize_contexts) {
-			// Flush all entries
-			FlushInternal(LoggingTargetTable::LOG_ENTRIES);
-			// Flush contexts if required
-			if (flush_contexts_on_next_entry_flush) {
-				FlushInternal(LoggingTargetTable::LOG_CONTEXTS);
-				flush_contexts_on_next_entry_flush = false;
-			}
-		} else {
-			FlushInternal(LoggingTargetTable::ALL_LOGS);
-		}
-	}
-}
-
-void BufferingLogStorage::WriteLogEntries(DataChunk &chunk, const RegisteredLoggingContext &context) {
-	throw NotImplementedException("BufferingLogStorage::WriteLogEntries(DataChunk &chunk) not implemented");
-}
-
-void BufferingLogStorage::FlushAll() {
-	absl::MutexLock lck(lock);
-	if (!only_flush_on_full_buffer) {
-		FlushAllInternal();
-	}
-}
-
-void BufferingLogStorage::Flush(LoggingTargetTable table) {
-	absl::MutexLock lck(lock);
-	if (!only_flush_on_full_buffer) {
-		FlushInternal(table);
-	}
-}
-
-void BufferingLogStorage::Truncate() {
-	absl::MutexLock lck(lock);
-	ResetAllBuffers();
-}
-
-void InMemoryLogStorage::FlushChunk(LoggingTargetTable table, DataChunk &chunk) {
-	D_ASSERT(table == LoggingTargetTable::LOG_ENTRIES || table == LoggingTargetTable::LOG_CONTEXTS);
-	log_storage_buffers[table]->Append(chunk);
-}
-
-void BufferingLogStorage::FlushAllInternal() {
-	if (normalize_contexts) {
-		FlushInternal(LoggingTargetTable::LOG_ENTRIES);
-		FlushInternal(LoggingTargetTable::LOG_CONTEXTS);
-	} else {
-		FlushInternal(LoggingTargetTable::ALL_LOGS);
-	}
-}
-
-void BufferingLogStorage::FlushInternal(LoggingTargetTable table) {
-	if (!IsEnabledInternal(table)) {
-		throw InvalidConfigurationException("Cannot flush disabled logging target");
-	}
-	if (buffers[table]->size() == 0) {
-		// Nothing buffered -- skip the cast + CSV write of an empty chunk.
-		return;
-	}
-	FlushChunk(table, *buffers[table]);
-	buffers[table]->Reset();
-}
-
-void BufferingLogStorage::WriteLoggingContext(const RegisteredLoggingContext &context) {
-	registered_contexts.insert(context.context_id);
-
-	// If we don't normalize the contexts they are written out on every log entry
-	if (!normalize_contexts) {
-		return;
-	}
-
-	idx_t col = 0;
-
-	auto &log_contexts_buffer = buffers[LoggingTargetTable::LOG_CONTEXTS];
-
-	// Flush before writing whenever the buffer is full so we never index past its capacity
-	// (std::max(buffer_limit, 1)). The buffer can be full on entry when buffer_limit is 0 or when a
-	// previous flush threw and left the row un-reset.
-	if (log_contexts_buffer->size() >= std::max<idx_t>(buffer_limit, 1)) {
-		FlushInternal(LoggingTargetTable::LOG_CONTEXTS);
-	}
-
-	WriteLoggingContextsToChunk(*log_contexts_buffer, context, col);
-}
-
-bool InMemoryLogStorage::CanScan(LoggingTargetTable table) {
-	absl::MutexLock lck(lock);
-	return IsEnabledInternal(table);
-}
-
-std::unique_ptr<LogStorageScanState> InMemoryLogStorage::CreateScanState(LoggingTargetTable table) const {
-	return std::make_unique<InMemoryLogStorageScanState>(table);
-}
-
-bool InMemoryLogStorage::Scan(LogStorageScanState &state, DataChunk &result) const {
-	absl::MutexLock lck(lock);
-	auto &in_mem_scan_state = state.Cast<InMemoryLogStorageScanState>();
-	return GetBuffer(in_mem_scan_state.table).Scan(in_mem_scan_state.scan_state, result);
-}
-
-optional_idx InMemoryLogStorage::GetScanRowCount(LoggingTargetTable table) const {
-	absl::MutexLock lck(lock);
-	return GetBuffer(table).Count();
-}
-
-void InMemoryLogStorage::InitializeScan(LogStorageScanState &state) const {
-	absl::MutexLock lck(lock);
-	auto &in_mem_scan_state = state.Cast<InMemoryLogStorageScanState>();
-	GetBuffer(in_mem_scan_state.table)
-	    .InitializeScan(in_mem_scan_state.scan_state, ColumnDataScanProperties::DISALLOW_ZERO_COPY);
-}
-
-} // namespace duckdb
+namespace {
+
+constexpr LogColumn kColumns[] = {
+  {"context_id", LogicalTypeId::UBIGINT},
+  {"scope", LogicalTypeId::VARCHAR},
+  {"connection_id", LogicalTypeId::UBIGINT},
+  {"transaction_id", LogicalTypeId::UBIGINT},
+  {"query_id", LogicalTypeId::UBIGINT},
+  {"thread_id", LogicalTypeId::UBIGINT},
+  {"timestamp", LogicalTypeId::TIMESTAMP_TZ},
+  {"type", LogicalTypeId::VARCHAR},
+  {"log_level", LogicalTypeId::VARCHAR},
+  {"message", LogicalTypeId::VARCHAR},
+};
+constexpr size_t kContextColumns = 6;
+
+constexpr LogColumn kEntryColumns[] = {
+  kColumns[0], kColumns[6], kColumns[7], kColumns[8], kColumns[9],
+};
+
+constexpr std::string_view kEmpty;
+
+std::vector<LogicalType> TypesOf(LogTable table) {
+  const auto columns = LogColumns(table);
+  std::vector<LogicalType> types;
+  types.reserve(columns.size());
+  for (const auto& column : columns) {
+    types.emplace_back(column.type);
+  }
+  return types;
+}
+
+class ChunkRow {
+ public:
+  explicit ChunkRow(DataChunk& chunk) noexcept
+    : _chunk{chunk}, _row{chunk.size()} {}
+
+  void Commit() { _chunk.SetChildCardinality(_row + 1); }
+
+  void Put(uint64_t value) { Set(value); }
+  void Put(timestamp_t value) { Set(value); }
+
+  void Put(optional_idx value) {
+    if (value.IsValid()) {
+      return Set(value.GetIndex());
+    }
+    FlatVector::ValidityMutable(_chunk.data[_column++]).SetInvalid(_row);
+  }
+
+  void Put(std::string_view text) {
+    Set(StringVector::AddString(_chunk.data[_column], text));
+  }
+
+ private:
+  template<typename T>
+  void Set(T value) {
+    FlatVector::GetDataMutable<T>(_chunk.data[_column++])[_row] = value;
+  }
+
+  DataChunk& _chunk;
+  const idx_t _row;
+  idx_t _column = 0;
+};
+
+class CsvLine {
+ public:
+  CsvLine(std::string& out, const ByteSet& specials, char delimiter)
+    : _quoting{
+        .quote = '"', .escape = '"', .null_str = kEmpty, .specials = &specials},
+      _delimiter{delimiter},
+      _out{out} {}
+
+  void Put(std::string_view field) {
+    Separate();
+    uint32_t size = 0;
+    const auto flags = CsvClassify(_quoting, *_quoting.specials, field, size);
+    const auto at = _out.size();
+    _out.resize_and_overwrite(at + size, [&](char* data, size_t total) {
+      CsvWriteClassified(_quoting, data + at, field, flags);
+      return total;
+    });
+  }
+
+  void Put(uint64_t value) { Put(absl::AlphaNum(value).Piece()); }
+
+  void Put(optional_idx value) {
+    if (value.IsValid()) {
+      return Put(value.GetIndex());
+    }
+    Separate();
+  }
+
+  void Put(timestamp_t value) {
+    static constexpr std::string_view kZone = "+00";
+    char text[TimestampToStringCast::MAX_LENGTH + kZone.size()];
+    const auto size = TimestampToStringCast::Write(value, text);
+    kZone.copy(text + size, kZone.size());
+    Put(std::string_view{text, size + kZone.size()});
+  }
+
+ private:
+  void Separate() {
+    if (!std::exchange(_first, false)) {
+      _out += _delimiter;
+    }
+  }
+
+  const CsvQuoting _quoting;
+  const char _delimiter;
+  bool _first = true;
+  std::string& _out;
+};
+
+void PutContext(auto& row, const LogOrigin& origin) {
+  const auto& context = origin.context;
+  row.Put(origin.id);
+  row.Put(magic_enum::enum_name(context.scope));
+  row.Put(context.connection_id);
+  row.Put(context.transaction_id);
+  row.Put(context.query_id);
+  row.Put(context.thread_id);
+}
+
+void PutEntry(auto& row, const LogEntry& entry) {
+  row.Put(entry.timestamp);
+  row.Put(entry.type);
+  row.Put(magic_enum::enum_name(entry.level));
+  row.Put(entry.message);
+}
+
+void Append(FileHandle& file, std::string& text) {
+  absl::Cleanup cut = [&, end = file.GetFileSize()] {
+    try {
+      file.Truncate(NumericCast<int64_t>(end));
+    } catch (const std::exception&) {
+    }
+  };
+  SDB_IF_FAILURE("log_write_fails") {
+    file.Write(text.data(), text.size() / 2);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DISK_FULL),
+                    ERR_MSG("no space left on device"));
+  }
+  file.Write(text.data(), text.size());
+  std::move(cut).Cancel();
+}
+
+}  // namespace
+
+std::span<const LogColumn> LogColumns(LogTable table) {
+  switch (table) {
+    case LogTable::Entries:
+      return kEntryColumns;
+    case LogTable::Contexts:
+      return std::span{kColumns}.first<kContextColumns>();
+    case LogTable::All:
+      return kColumns;
+  }
+}
+
+void SetLogStorageOption(LogStorageOptions& options, std::string_view storage,
+                         std::string_view name, const Value& value) {
+  const bool to_file =
+    absl::EqualsIgnoreCase(storage, LogConfig::FILE_STORAGE_NAME);
+  const bool to_stdout =
+    absl::EqualsIgnoreCase(storage, LogConfig::STDOUT_STORAGE_NAME);
+  const bool to_memory =
+    absl::EqualsIgnoreCase(storage, LogConfig::IN_MEMORY_STORAGE_NAME);
+  if (to_file && name == "path") {
+    options.path = value.IsNull() ? std::string{} : value.ToString();
+    return;
+  }
+  const auto given = [&] -> const Value& {
+    if (value.IsNull()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+        ERR_MSG("log storage option \"", name, "\" cannot be NULL"));
+    }
+    return value;
+  };
+  if (to_file && name == "normalize") {
+    options.normalize = given().GetValue<bool>();
+  } else if ((to_file || to_stdout) && name == "delim") {
+    const auto delimiter = given().ToString();
+    if (delimiter.size() != 1) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("log storage option \"delim\" must be a single one-byte "
+                "character"));
+    }
+    options.delim = delimiter.front();
+  } else if ((to_file || to_stdout || to_memory) && name == "buffer_size") {
+    options.buffer_size = given().GetValue<uint64_t>();
+  } else if ((to_file || to_stdout || to_memory) &&
+             name == "only_flush_on_full_buffer") {
+    options.only_flush_on_full_buffer = given().GetValue<bool>();
+  } else {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Unrecognized log storage config option for storage: '",
+              to_file     ? "FileLogStorage"
+              : to_stdout ? "StdOutLogStorage"
+              : to_memory ? "InMemoryLogStorage"
+                          : storage,
+              "': '", name, "'"));
+  }
+}
+
+LogStorageOptions Merged(LogStorageOptions options,
+                         const LogStorageOptions& change) {
+  const auto take = [](auto& option, const auto& changed) {
+    if (changed) {
+      option = changed;
+    }
+  };
+  if (change.path) {
+    options.normalize.reset();
+  }
+  take(options.path, change.path);
+  take(options.normalize, change.normalize);
+  take(options.delim, change.delim);
+  take(options.buffer_size, change.buffer_size);
+  take(options.only_flush_on_full_buffer, change.only_flush_on_full_buffer);
+  return options;
+}
+
+std::shared_ptr<LogStorage> MakeLogStorage(std::string_view name,
+                                           const LogStorageOptions& options) {
+  if (name == LogConfig::IN_MEMORY_STORAGE_NAME) {
+    return std::make_shared<MemoryLogStorage>(options);
+  }
+  const bool to_file = name == LogConfig::FILE_STORAGE_NAME;
+  if (!to_file && name != LogConfig::STDOUT_STORAGE_NAME) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Log storage '", name, "' is not yet registered"));
+  }
+  return std::make_shared<CsvLogStorage>(options, to_file);
+}
+
+MemoryLogStorage::Buffered::Buffered(LogTable table, uint64_t capacity)
+  : rows{Allocator::DefaultAllocator(), TypesOf(table)} {
+  buffer.Initialize(Allocator::DefaultAllocator(), rows.Types(), capacity);
+}
+
+MemoryLogStorage::MemoryLogStorage(const LogStorageOptions& options)
+  : _limit{std::max<uint64_t>(
+      options.buffer_size.value_or(STANDARD_VECTOR_SIZE), 1)},
+    _contexts{LogTable::Contexts, _limit},
+    _entries{LogTable::Entries, _limit} {}
+
+void MemoryLogStorage::Write(const LogEntry& entry) {
+  if (entry.first_of_origin) {
+    ChunkRow row{_contexts.buffer};
+    PutContext(row, entry.origin);
+    row.Commit();
+  }
+  ChunkRow row{_entries.buffer};
+  row.Put(entry.origin.id);
+  PutEntry(row, entry);
+  row.Commit();
+}
+
+void MemoryLogStorage::Flush() {
+  const absl::Cleanup reset = [&] {
+    _contexts.buffer.Reset();
+    _entries.buffer.Reset();
+  };
+  for (auto* table : {&_contexts, &_entries}) {
+    if (table->buffer.size() != 0) {
+      table->rows.Append(table->buffer);
+    }
+  }
+}
+
+void MemoryLogStorage::Truncate() {
+  for (auto* table : {&_contexts, &_entries}) {
+    table->buffer.Reset();
+    table->rows.Reset();
+  }
+}
+
+CsvLogStorage::CsvLogStorage(const LogStorageOptions& options, bool to_file)
+  : _delimiter{options.delim.value_or(to_file ? ',' : '\t')},
+    _limit{std::max<uint64_t>(
+      options.buffer_size.value_or(to_file ? STANDARD_VECTOR_SIZE : 1), 1)},
+    _specials{CsvWriteSpecials(_delimiter, '"', '#')} {
+  if (!to_file) {
+    return;
+  }
+  if (!options.path || options.path->empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("The 'file' log storage needs a path"));
+  }
+  const auto& path = *options.path;
+  if (RuntimeFileSystem::IsRemote(path)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Cannot log to '", path, "': log files must be on a local disk"));
+  }
+  const bool one_file = path.ends_with(".csv");
+  _split = options.normalize.value_or(!one_file);
+  if (_split && one_file) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Can not set path to '", path,
+              "' while normalize is true. Normalize writes multiple log files "
+              "to more efficiently store log entries. Please specify a "
+              "directory path instead of a csv file path, or set normalize to "
+              "false."));
+  }
+  auto& files = irs::Runtime::Get().Files();
+  if (!one_file) {
+    files.CreateDirectoriesRecursive(path);
+  } else if (const auto end = path.rfind('/'); end != std::string::npos) {
+    files.CreateDirectoriesRecursive(path.substr(0, end));
+  }
+  if (_split) {
+    _entries.table = LogTable::Entries;
+    Open(_contexts, files.JoinPath(path, "sdb_log_contexts.csv"));
+  }
+  Open(_entries, one_file ? path : files.JoinPath(path, "sdb_log_entries.csv"));
+}
+
+void CsvLogStorage::Open(Output& output, std::string path) const {
+  output.path = std::move(path);
+  output.file = irs::Runtime::Get().Files().OpenFile(
+    output.path, FileFlags::FILE_FLAGS_WRITE | FileFlags::FILE_FLAGS_APPEND |
+                   FileFlags::FILE_FLAGS_FILE_CREATE |
+                   FileFlags::FILE_FLAGS_DISABLE_LOGGING);
+  if (output.file->GetFileSize() == 0) {
+    WriteHeader(output);
+  }
+}
+
+void CsvLogStorage::WriteHeader(Output& output) const {
+  std::string header;
+  CsvLine line{header, _specials, _delimiter};
+  for (const auto& column : LogColumns(output.table)) {
+    line.Put(column.name);
+  }
+  output.file->Write(header.data(), header.size());
+}
+
+void CsvLogStorage::Write(const LogEntry& entry) {
+  const auto write = [&](Output& output, auto&& put) {
+    if (output.file) {
+      output.text += '\n';
+    }
+    CsvLine line{output.text, _specials, _delimiter};
+    put(line);
+    if (!output.file) {
+      output.text += '\n';
+    }
+  };
+  if (_split && entry.first_of_origin) {
+    write(_contexts, [&](CsvLine& line) { PutContext(line, entry.origin); });
+  }
+  write(_entries, [&](CsvLine& line) {
+    if (_split) {
+      line.Put(entry.origin.id);
+    } else {
+      PutContext(line, entry.origin);
+    }
+    PutEntry(line, entry);
+  });
+  ++_rows;
+}
+
+void CsvLogStorage::Flush() {
+  const absl::Cleanup reset = [&] {
+    _rows = 0;
+    _contexts.text.clear();
+    _entries.text.clear();
+  };
+  for (auto* output : {&_contexts, &_entries}) {
+    if (output->text.empty()) {
+      continue;
+    }
+    if (output->file) {
+      Append(*output->file, output->text);
+    } else {
+      Printer::RawPrint(OutputStream::STREAM_STDOUT, output->text);
+      Printer::Flush(OutputStream::STREAM_STDOUT);
+    }
+  }
+}
+
+void CsvLogStorage::Truncate() {
+  _rows = 0;
+  for (auto* output : {&_contexts, &_entries}) {
+    output->text.clear();
+    if (output->file) {
+      output->file->Truncate(0);
+      WriteHeader(*output);
+    }
+  }
+}
+
+std::unique_ptr<TableRef> CsvLogStorage::Read(LogTable table) const {
+  if (_split && table == LogTable::All) {
+    return nullptr;
+  }
+  const auto& output =
+    _split && table == LogTable::Contexts ? _contexts : _entries;
+  child_list_t<Value> columns;
+  for (const auto& column : LogColumns(output.table)) {
+    columns.emplace_back(Identifier{column.name},
+                         Value{LogicalType{column.type}.ToString()});
+  }
+  std::vector<FunctionArgument> arguments;
+  arguments.emplace_back(ConstantExpression::String(output.path));
+  arguments.emplace_back("columns", ConstantExpression::FromValue(
+                                      Value::STRUCT(std::move(columns))));
+  arguments.emplace_back("auto_detect", ConstantExpression::Boolean(false));
+  arguments.emplace_back("header", ConstantExpression::Boolean(true));
+  arguments.emplace_back(
+    "delim", ConstantExpression::String(std::string(1, _delimiter)));
+  arguments.emplace_back("quote", ConstantExpression::String("\""));
+  arguments.emplace_back("escape", ConstantExpression::String("\""));
+  arguments.emplace_back("allow_quoted_nulls",
+                         ConstantExpression::Boolean(false));
+  auto file = std::make_unique<TableFunctionRef>();
+  file->function = FunctionExpression::Builtin(
+    "read_csv", std::move(arguments), sdb::catalog::Kind::TableFunction);
+
+  auto node = std::make_unique<SelectNode>();
+  for (const auto& column : LogColumns(table)) {
+    node->select_list.push_back(
+      std::make_unique<ColumnRefExpression>(Identifier{column.name}));
+  }
+  node->from_table = std::move(file);
+  if (output.table != table && table == LogTable::Contexts) {
+    node->modifiers.push_back(std::make_unique<DistinctModifier>());
+  }
+  return std::make_unique<SubqueryRef>(
+    std::make_unique<SelectStatement>(std::move(node)));
+}
+
+}  // namespace duckdb

@@ -221,7 +221,7 @@ typeof	typeof	typeof	typeof	rc	rt	tv
 VARCHAR	VARCHAR	VARCHAR	VARCHAR	pg_class	integer	'a':1 'b':2
 
 statement ok
-SET pg_use_text_protocol = true;
+ALTER SERVER pgtm_${__DATABASE__} OPTIONS (ADD use_text_protocol 'true');
 
 query
 SELECT n10_2, n3_5 FROM pgtm_${__DATABASE__}.public.numerics ORDER BY id;
@@ -266,9 +266,6 @@ SELECT i, n, ip, m FROM pgtm_${__DATABASE__}.public.arrays;
 ----
 i	n	ip	m
 {1,NULL,3}	{1.50,2.25}	{::1}	{{1,2},{3,4}}
-
-statement ok
-RESET pg_use_text_protocol;
 
 statement ok
 DETACH pgtm_${__DATABASE__};

@@ -77,6 +77,18 @@ Commenting on an overload takes its owner.
 
 Commenting on a database takes its owner, or a member of the owning role. Commenting on a role takes the `CREATEROLE` attribute and the `ADMIN` option on the role, and a superuser for a superuser role; anyone else gets `permission denied`. A database that does not exist only produces a warning.
 
+`COMMENT ON TABLESPACE` works in the same way, and `shobj_description(oid, 'pg_tablespace')` reads it back.
+
+<a id="limitations"></a>
+
+## Other objects
+
+`COMMENT ON` also takes a `SCHEMA`, `DOMAIN`, `TEXT SEARCH DICTIONARY`, `SERVER`, `SUBSCRIPTION` and [`JOB`](./create-job.md), and the parts of a table: `CONSTRAINT name ON table` and `TRIGGER name ON table`. Each takes the owner of the object, or of the table. [`pg_description`](../../system-catalogs/pg-catalog.md) lists the comments of the database:
+
+<SqlLogicTest id="reference/sql/statements/comment-on/example_020" />
+
+A comment on an object goes with the object when it is dropped, and stays when it is renamed, moved to another schema or altered.
+
 ## Reading Comments
 
 Comments can be read by querying the `comment` column of the respective [metadata functions](../../../reference/system-catalogs/sdb-functions.md):
@@ -120,10 +132,6 @@ List comments on `MACRO TABLE`s:
 
 <SqlLogicTest id="reference/sql/statements/comment-on/example_017" />
 
-
-## Limitations
-
-It is not possible to comment on schemas.
 
 ## Syntax
 

@@ -20,29 +20,21 @@
 
 #pragma once
 
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/block.hpp>
 #include <iresearch/storage/block_allocator.hpp>
 #include <iresearch/storage/block_manager.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/storage_info.hpp>
 
-namespace duckdb {
-
-class DatabaseInstance;
-
-}  // namespace duckdb
 namespace irs {
 
 class BlockManager : public duckdb::BlockManager {
  public:
-  BlockManager(duckdb::DatabaseInstance& db,
-               duckdb::optional_idx block_alloc_size,
+  BlockManager(duckdb::optional_idx block_alloc_size,
                duckdb::idx_t block_header_size) noexcept
-    : duckdb::BlockManager{duckdb::BufferManager::GetBufferManager(db),
-                           block_alloc_size, block_header_size},
-      _db{&db} {}
-
-  duckdb::DatabaseInstance& Database() noexcept { return *_db; }
+    : duckdb::BlockManager{irs::Runtime::Get().Buffers(), block_alloc_size,
+                           block_header_size} {}
 
   std::unique_ptr<duckdb::Block> CreateBlock(
     duckdb::block_id_t block_id, duckdb::FileBuffer* source_buffer) override {
@@ -55,7 +47,6 @@ class BlockManager : public duckdb::BlockManager {
   }
 
  protected:
-  duckdb::DatabaseInstance* _db;
 };
 
 }  // namespace irs

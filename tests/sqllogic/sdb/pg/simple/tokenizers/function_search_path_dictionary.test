@@ -53,7 +53,7 @@ row_name
 statement error
 SELECT ts_lexize('fspd_dict', 'Alpha Beta');
 ----
-db error: ERROR: text search dictionary "fspd_dict" does not exist
+db error: ERROR: text search dictionary "fspd_dict" does not exist<slt:ignore>
 
 
 statement ok

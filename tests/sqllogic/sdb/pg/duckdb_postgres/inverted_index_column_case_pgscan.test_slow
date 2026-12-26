@@ -3,13 +3,12 @@ control substitution on
 hash-threshold 100
 
 # A view over an ATTACH'd postgres table may spell quoted mixed-case columns in
-# lowercase (the catalog binds them case-insensitively). Materialising a real
-# column through the index re-fetches the matched rows from postgres and must
-# resolve the view's names the same way.
+# lowercase. Materialising a real column through the index re-fetches the
+# matched rows from postgres and must resolve the view's names the same way.
 
 
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pg_${__DATABASE__} (TYPE postgres);
+ATTACH'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pg_${__DATABASE__} (TYPE postgres);
 
 
 statement ok

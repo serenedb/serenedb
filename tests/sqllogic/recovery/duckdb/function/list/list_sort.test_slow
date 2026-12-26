@@ -6,10 +6,10 @@ control substitution on
 # description: Test list_sort function
 
 statement ok
-PRAGMA default_order='ASC';
+SET default_order='ASC';
 
 statement ok
-PRAGMA default_null_order='NULLS FIRST';
+SET default_null_order='NULLS FIRST';
 
 # test NULL or empty
 
@@ -448,7 +448,7 @@ order by id;
 
 statement error In a DISTINCT aggregate, ORDER BY expressions must appear in the argument list
 select list(distinct v % 2 order by v) c2 
-from generate_series(20) s(v, i);
+from generate_series(20) s(v);
 
 # bug fixes test for #5694
 

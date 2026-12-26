@@ -257,7 +257,7 @@ class Cursor {
       return SeekResult::End;
     }
     const auto probe = _probe.Assign(field.KeyPrefix(), key);
-    const uint32_t block = field.Index().BlockOf(key);
+    const uint32_t block = field.Index().BlockOf(probe);
     if (block != _block || _entries.Entry() == kNoEntry) {
       Load(block);
     }

@@ -46,6 +46,8 @@ These scalar functions work on `BIT` values. Bit positions count from the left.
 | [`bit_position(substring, bitstring)`](#bit_positionsubstring-bitstring)    | Finds where `substring` first appears in `bitstring`, counting from 1, or returns 0. |
 | [`bitstring(bitstring, length)`](#bitstringbitstring-length)                | Pads `bitstring` with zeros on the left up to `length` bits. |
 | [`get_bit(bitstring, index)`](#get_bitbitstring-index)                      | Reads the bit at `index`, counting from 0. |
+| [`hamming_distance(bitstring1, bitstring2[, max])`](text.md#named-edit-distances) | Counts the positions where the bits differ. |
+| [`jaccard_similarity(bitstring1, bitstring2[, min])`](text.md#other-measures) | Divides the number of bits set in both by the number of bits set in either. |
 | [`length(bitstring)`](#lengthbitstring)                                     | Alias for `bit_length`. |
 | [`octet_length(bitstring)`](#octet_lengthbitstring)                         | Counts the bytes needed to hold the bits. |
 | [`set_bit(bitstring, index, new_value)`](#set_bitbitstring-index-new_value) | Returns a copy of `bitstring` with the bit at `index`, counting from 0, set to `new_value`. |
@@ -152,7 +154,7 @@ Works like `bitstring_agg(arg)` over the range from `min` to `max`. A value of `
 
 ## Blob Functions
 
-These operators and functions work on `BLOB` values.
+These operators and functions work on `BLOB` values. The [text similarity functions](text.md#text-similarity-functions) also take two `BLOB` values and compare their bytes.
 
 <!-- markdownlint-disable MD056 -->
 

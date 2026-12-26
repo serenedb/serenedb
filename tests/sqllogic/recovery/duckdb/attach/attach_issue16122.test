@@ -13,12 +13,12 @@ statement ok
 CREATE DATABASE TOMERGE;
 
 statement ok
-create table TOMERGE.mytable (C1 VARCHAR(10));
+create table TOMERGE.public.mytable (C1 VARCHAR(10));
 
 statement count 1
-insert into TOMERGE.mytable SELECT * FROM mytable;
+insert into TOMERGE.public.mytable SELECT * FROM mytable;
 
 query
-select * from TOMERGE.mytable;
+select * from TOMERGE.public.mytable;
 ----
 a

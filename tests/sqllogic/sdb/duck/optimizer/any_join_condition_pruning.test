@@ -15,7 +15,7 @@ statement ok
 VACUUM (FLUSH_TABLE) t;
 
 statement ok
-PRAGMA explain_output = OPTIMIZED_ONLY
+SET explain_output = OPTIMIZED_ONLY
 
 # an inner ANY join whose condition is always true becomes a cross product
 statement ok

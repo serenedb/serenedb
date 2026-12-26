@@ -1,0 +1,43 @@
+statement ok
+CREATE TABLE jcc_l ("A" INT, a INT)
+
+
+statement ok
+INSERT INTO jcc_l VALUES (1, 2), (2, 1)
+
+
+statement ok
+CREATE TABLE jcc_r (a INT)
+
+
+statement ok
+INSERT INTO jcc_r VALUES (2)
+
+
+query
+SELECT count(*) AS c FROM jcc_l NATURAL JOIN jcc_r
+----
+c
+1
+
+
+query
+SELECT * FROM jcc_l JOIN jcc_r USING (a)
+----
+a	A
+2	1
+
+
+query
+SELECT * FROM jcc_l NATURAL JOIN jcc_l AS jcc_self ORDER BY a
+----
+A	a
+2	1
+1	2
+
+
+query
+SELECT * FROM (SELECT 1 AS hello, 2 AS "HeLlO") s1 NATURAL JOIN (SELECT 1 AS hello, 2 AS "HeLlO") s2
+----
+hello	HeLlO
+1	2

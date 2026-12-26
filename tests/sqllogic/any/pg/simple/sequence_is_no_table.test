@@ -1,0 +1,72 @@
+# A sequence and a view are relations, and what only a table can do says so.
+
+statement ok
+CREATE TABLE snt_t (a INT);
+
+
+statement ok
+CREATE VIEW snt_v AS SELECT a FROM snt_t;
+
+
+statement ok
+CREATE SEQUENCE snt_s;
+
+
+statement error
+TRUNCATE snt_v;
+----
+db error: ERROR: "snt_v" is not a table
+
+
+statement error
+TRUNCATE snt_s;
+----
+db error: ERROR: "snt_s" is not a table
+
+
+statement error
+INSERT INTO snt_s VALUES (1);
+----
+db error: ERROR: cannot change sequence "snt_s"
+
+
+statement error (cannot change sequence|cannot open relation) "snt_s"
+UPDATE snt_s SET last_value = 1;
+
+
+statement error (cannot change sequence|cannot open relation) "snt_s"
+DELETE FROM snt_s;
+
+
+statement error
+CREATE INDEX snt_i ON snt_s (last_value);
+----
+db error: ERROR: cannot create index on relation "snt_s"
+DETAIL: This operation is not supported for sequences.
+
+
+statement error (cannot open relation "snt_t"|"snt_t" is not a sequence)
+SELECT nextval('snt_t');
+
+
+statement error (cannot open relation "snt_t"|"snt_t" is not a sequence)
+ALTER SEQUENCE snt_t OWNED BY NONE;
+
+
+query
+SELECT nextval('snt_s') AS v;
+----
+v
+1
+
+
+statement ok
+DROP VIEW snt_v;
+
+
+statement ok
+DROP SEQUENCE snt_s;
+
+
+statement ok
+DROP TABLE snt_t;

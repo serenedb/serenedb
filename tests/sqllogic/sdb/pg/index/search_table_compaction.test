@@ -219,6 +219,31 @@ ALTER TABLE sc_off SET (bogus = 1)
 db error: ERROR: unrecognized parameter "bogus"
 
 
+statement error
+ALTER TABLE sc_off SET (compaction_interval = often)
+----
+db error: ERROR: Failed to cast value: Could not convert string 'often' to UINT32
+
+
+statement error
+CREATE TABLE sc_word (id INT) WITH (compaction_interval = often)
+----
+db error: ERROR: Failed to cast value: Could not convert string 'often' to UINT32
+
+
+statement error
+CREATE TABLE sc_word WITH (block_size = large) AS SELECT 1 AS id
+----
+db error: ERROR: Failed to cast value: Could not convert string 'large' to UINT32
+
+
+statement error
+CREATE TABLE sc_word (id INT) WITH (optimize_top_k = bm25)
+----
+db error: ERROR: 'optimize_top_k' expects a scorer function call, got 'bm25'
+HINT: Use e.g. 'tfidf()' or 'bm25(1.2, 0.75)'
+
+
 query
 SELECT count(*), sum(id) FROM sc_on;
 ----

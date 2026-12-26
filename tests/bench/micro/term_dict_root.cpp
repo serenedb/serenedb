@@ -191,8 +191,7 @@ void Write(Data& data, std::string_view dir) {
   std::filesystem::remove_all(path);
   std::filesystem::create_directories(path);
   data.root = path.string();
-  auto& db = irs::Runtime::Get().Db();
-  auto& fs = duckdb::FileSystem::GetFileSystem(db);
+  auto& fs = irs::Runtime::Get().Files();
   irs::FileTracker tracker{fs, data.root, irs::FileName(kSegment)};
   const uint32_t docs = data.keys.size();
   irs::FlushState state{
@@ -213,12 +212,11 @@ void Write(Data& data, std::string_view dir) {
 }
 
 void Open(Data& data) {
-  auto& db = irs::Runtime::Get().Db();
-  auto& fs = duckdb::FileSystem::GetFileSystem(db);
+  auto& fs = irs::Runtime::Get().Files();
   auto meta =
-    irs::ParseSegmentBody(db, data.files, irs::format_utils::View(data.meta));
+    irs::ParseSegmentBody(data.files, irs::format_utils::View(data.meta));
   data.fields = std::make_unique<irs::SegmentReader>(
-    db, fs, data.root, data.files, std::move(meta), data.hnsw);
+    fs, data.root, data.files, std::move(meta), data.hnsw);
   data.field = data.fields->Fields(1).front();
 }
 
@@ -280,13 +278,11 @@ void OpenSegment(benchmark::State& state, const std::string& base) {
     state.SkipWithError(data.error);
     return;
   }
-  auto& db = irs::Runtime::Get().Db();
-  auto& fs = duckdb::FileSystem::GetFileSystem(db);
+  auto& fs = irs::Runtime::Get().Files();
   irs::HnswBases hnsw;
   for (auto _ : state) {
-    auto meta = irs::ReadSegment(db, fs, data.root, data.files);
-    irs::SegmentReader fields{db,  fs, data.root, data.files, std::move(meta),
-                              hnsw};
+    auto meta = irs::ReadSegment(fs, data.root, data.files);
+    irs::SegmentReader fields{fs, data.root, data.files, std::move(meta), hnsw};
     benchmark::DoNotOptimize(fields.Fields(1).front());
   }
 }
@@ -489,16 +485,17 @@ void Fuzzy(benchmark::State& state, const std::string& base, uint8_t distance,
   const auto targets = typos ? TyposOf(data) : TargetsOf(data);
   state.counters["targets"] = static_cast<double>(targets.size());
   const auto& description = irs::DefaultPDP(distance, false);
-  std::vector<std::shared_ptr<const irs::BasicLevenshteinAcceptor<false>>>
+  std::vector<std::shared_ptr<
+    const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>>
     fuzzy;
   std::vector<std::shared_ptr<const irs::FuzzyConjunction>> dfas;
   for (const auto& target : targets) {
     fuzzy.push_back(
-      std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
+      std::make_shared<
+        const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>(
         description, bytes_view{}, target));
-    dfas.push_back(
-      irs::FuzzyConjunctionOf<irs::BasicLevenshteinAcceptor<false>>::Make(
-        fuzzy.back()));
+    dfas.push_back(irs::FuzzyConjunctionOf<irs::BasicLevenshteinAcceptor<
+                     irs::TextUnit::Character>>::Make(fuzzy.back()));
   }
   size_t terms = 0;
   for (auto _ : state) {
@@ -646,7 +643,8 @@ void WalkCheck(benchmark::State& state, const std::string& base) {
       irs::RegexpAcceptor::WildcardTag{},
       irs::ViewCast<irs::byte_type>(pattern)));
   }
-  std::vector<std::shared_ptr<const irs::BasicLevenshteinAcceptor<false>>>
+  std::vector<std::shared_ptr<
+    const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>>
     fuzzy;
   std::vector<std::shared_ptr<const irs::FuzzyConjunction>> dfas;
   for (const bool typos : {false, true}) {
@@ -655,11 +653,11 @@ void WalkCheck(benchmark::State& state, const std::string& base) {
       const auto& description = irs::DefaultPDP(distance, false);
       for (size_t i = 0; i != std::min(kChecked, targets.size()); ++i) {
         fuzzy.push_back(
-          std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
+          std::make_shared<
+            const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>(
             description, bytes_view{}, targets[i]));
-        dfas.push_back(
-          irs::FuzzyConjunctionOf<irs::BasicLevenshteinAcceptor<false>>::Make(
-            fuzzy.back()));
+        dfas.push_back(irs::FuzzyConjunctionOf<irs::BasicLevenshteinAcceptor<
+                         irs::TextUnit::Character>>::Make(fuzzy.back()));
       }
     }
   }

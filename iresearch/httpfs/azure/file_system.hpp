@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/httpfs/azure/store.hpp>
 #include <iresearch/httpfs/file_system.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
@@ -81,7 +80,5 @@ class AzureFileSystem final : public RemoteFileSystem {
   duckdb::BufferManager& _buffers;
   const Service _service;
 };
-
-void Register(duckdb::BuiltinFunctions& loader);
 
 }  // namespace irs::httpfs::azure

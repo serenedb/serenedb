@@ -22,11 +22,10 @@ SELECT round(2.345::DOUBLE, 2), round(-2.345::DOUBLE, 1), round(1234.5::DOUBLE, 
 ----
 2.35	-2.3	1200	2	20	1.3
 
-# serened rounds an infinity to 0 at a negative precision, where DuckDB 2.0.1 keeps it (https://github.com/serenedb/serenedb/issues/3738)
 query
 SELECT round('inf'::DOUBLE, 2), round('inf'::DOUBLE, -2), round(d, NULL) FROM t LIMIT 1;
 ----
-Infinity	0	NULL
+Infinity	Infinity	NULL
 
 query
 SELECT sum(round(d / 3.0, 2)) = sum(round(d / 3.0, (p * 0 + 2)::INTEGER)) FROM t;

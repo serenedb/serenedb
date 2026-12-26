@@ -6,7 +6,7 @@ control substitution on
 statement ok
 CREATE SEQUENCE IF NOT EXISTS scenario_id START 1 INCREMENT BY 1;
 
-statement error currval: sequence is not yet defined in this session
+statement error currval of sequence "scenario_id" is not yet defined in this session
 SELECT currval('scenario_id');
 
 query
@@ -28,18 +28,16 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-statement error currval: sequence is not yet defined in this session
+statement error currval of sequence "scenario_id" is not yet defined in this session
 SELECT currval('scenario_id');
 
 # but the sequence counter should have been restored
-# a clean restart skips sequence values: https://github.com/serenedb/serenedb/issues/3600
 query
 SELECT nextval('scenario_id');
 ----
-34
+3
 
-# currval is the value nextval gave above, after the skip: https://github.com/serenedb/serenedb/issues/3600
 query
 SELECT currval('scenario_id');
 ----
-34
+3

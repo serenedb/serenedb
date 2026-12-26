@@ -9,12 +9,12 @@ statement ok
 CREATE DATABASE db;
 
 statement ok
-CREATE TABLE db.integers(i INTEGER PRIMARY KEY);
+CREATE TABLE db.public.integers(i INTEGER PRIMARY KEY);
 
 loop x 0 2
 
 statement ok
-INSERT INTO db.integers FROM range(1_000);
+INSERT INTO db.public.integers FROM range(1_000);
 
 loop threadid 0 10
 
@@ -25,7 +25,7 @@ loop k 0 10
 
 onlyif threadid<>0
 query
-SELECT CASE WHEN COUNT(*) <= 1 THEN NULL ELSE COUNT(*) END FROM db.integers WHERE i=${threadid} + ${k}
+SELECT CASE WHEN COUNT(*) <= 1 THEN NULL ELSE COUNT(*) END FROM db.public.integers WHERE i=${threadid} + ${k}
 ----
 NULL
 
@@ -33,7 +33,7 @@ endloop
 
 onlyif threadid=0
 statement ok
-DELETE FROM db.integers
+DELETE FROM db.public.integers
 
 statement ok
 COMMIT
@@ -41,7 +41,7 @@ COMMIT
 endloop
 
 query
-FROM db.integers
+FROM db.public.integers
 ----
 
 endloop

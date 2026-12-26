@@ -1,15 +1,26 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
 #pragma once
 
-#include "iresearch/common/enums/set_scope.hpp"
-#include <string>
+#include <memory>
 #include <vector>
 
-#include "iresearch/common/identifier.hpp"
+#include "iresearch/parser/parsed_expression.hpp"
+
 namespace duckdb {
 
 struct OnConflictExpressionTarget {
-	std::vector<Identifier> indexed_columns;
-	std::unique_ptr<ParsedExpression> where_clause; // Default value is defined here
+  std::vector<std::unique_ptr<ParsedExpression>> target;
+  std::unique_ptr<ParsedExpression> condition;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

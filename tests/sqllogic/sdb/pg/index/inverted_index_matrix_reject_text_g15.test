@@ -19,17 +19,14 @@ CREATE TEXT SEARCH DICTIONARY any_text_dict AS
 #
 # Every type the AREA lists is declared as a column of one table g15_t, and
 # every (column, text-tokenizer) pair is exercised with a single
-# statement-error block. The two-stage validator in
-# server/catalog/index.cpp:ValidateInvertedIndexColumns runs in this order:
+# statement-error block. There are two checks, in this order:
 #
-#   (1) term_dict::Validate (line 399) -- rejects types that Classify (in
-#       server/catalog/inverted_index.h:64) maps to Kind::Unsupported.
+#   (1) Types that cannot be indexed at all.
 #       Wording: "has unsupported type X and can not be indexed".
 #       For this block: INTERVAL, STRUCT(a INTEGER), MAP(VARCHAR, INTEGER),
 #       VARIANT.
 #
-#   (2) ValidateColumn -- rejects types that are
-#       Supported by term_dict but are not VARCHAR / BLOB / LIST / ARRAY of
+#   (2) Types that can be indexed but are not VARCHAR / BLOB / LIST / ARRAY of
 #       VARCHAR / BLOB; the keyword / ngram / text analyzers can only consume
 #       string-shaped bytes. Wording:
 #       "uses a tokenizer; must be VARCHAR, BLOB, or a LIST/ARRAY of
@@ -40,12 +37,9 @@ CREATE TEXT SEARCH DICTIONARY any_text_dict AS
 #       UHUGEINT, DECIMAL(10,2), UUID, FLOAT, GEOMETRY('OGC:CRS84').
 #
 # kw_dict / ng_dict / any_text_dict are already declared at the top of this
-# file (lines 28, 31-32, 1583) -- not redeclared.
+# file -- not redeclared.
 #
-# No rows are inserted: the entire block tests CREATE INDEX rejection, so
-# rocksdb-incompatible types (UTINYINT / USMALLINT / UINTEGER / TIME
-# variants / TIMESTAMP_MS / TIMESTAMP_NS / TIMESTAMPTZ) can sit in a regular
-# table without ever reaching the storage path.
+# No rows are inserted: the entire block tests CREATE INDEX rejection.
 # ============================================================================
 
 statement ok

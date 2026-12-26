@@ -26,7 +26,7 @@
 #include <string>
 #include <string_view>
 
-#include "connector/functions/es_common.h"
+#include "connector/functions/es_common.hpp"
 
 namespace sdb::connector {
 namespace {

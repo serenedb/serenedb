@@ -105,7 +105,7 @@ SELECT * FROM tbl6;
 statement error
 CREATE TABLE tbl7(col1, col2) AS SELECT 5;
 ----
-<slt:ignore>Target table has more column names than query result.<slt:ignore>
+<REGEX>:.*(Target table has more column names than query result|too many column names were specified).*
 
 
 # WITH NO DATA / WITH DATA

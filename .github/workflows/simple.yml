@@ -68,7 +68,7 @@ jobs:
           { python3 -m venv --clear "$venv" && "$venv/bin/pip" install -q "pre-commit==$PRE_COMMIT_VERSION"; }
         changed=$(git diff --name-only HEAD^1 HEAD)
         all=()
-        if [[ "$EVENT" == push ]] || grep -qE '^(\.[^/]+|\.github/actionlint\.yaml|scripts/[^/]+|.+/\.clang-format)$' <<<"$changed"; then
+        if [[ "$EVENT" == push ]] || grep -qE '^(\.(clang-format|gitattributes|pre-commit-config\.yaml)|\.github/actionlint\.yaml|scripts/((check|fix)_[^/]+|sources\.py)|.+/\.clang-format)$' <<<"$changed"; then
           all=(--all-files)
         fi
         head=$(git rev-parse HEAD)

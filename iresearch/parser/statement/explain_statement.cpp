@@ -1,3 +1,23 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/parser/statement/explain_statement.hpp"
 
 #include <absl/strings/ascii.h>
@@ -5,37 +25,22 @@
 
 namespace duckdb {
 
-ExplainStatement::ExplainStatement(std::unique_ptr<SQLStatement> stmt, ExplainType explain_type,
-                                   const ProfilerPrintFormat &format)
-    : SQLStatement(StatementType::EXPLAIN_STATEMENT), stmt(std::move(stmt)), explain_type(explain_type),
-      format(format) {
-}
-
-ExplainStatement::ExplainStatement(const ExplainStatement &other)
-    : SQLStatement(other), stmt(other.stmt->Copy()), explain_type(other.explain_type),
-      allow_unsupported_sql(other.allow_unsupported_sql), format(other.format) {
-}
-
-std::unique_ptr<SQLStatement> ExplainStatement::Copy() const {
-	return std::unique_ptr<ExplainStatement>(new ExplainStatement(*this));
-}
-
 std::string ExplainStatement::OptionsToString() const {
-	if (explain_type == ExplainType::EXPLAIN_SQL) {
-		return "(SQL)";
-	}
-	const bool analyze = explain_type == ExplainType::EXPLAIN_ANALYZE;
-	const bool has_format = format != ProfilerPrintFormat::Default();
-	if (!analyze && !has_format) {
-		return "";
-	}
-	return absl::StrCat(analyze ? "(ANALYZE" : "(", analyze && has_format ? ", " : "", has_format ? "FORMAT " : "",
-	                    has_format ? absl::AsciiStrToUpper(format.ToString()) : std::string(), ")");
+  if (explain_type == ExplainType::EXPLAIN_SQL) {
+    return "(SQL)";
+  }
+  const bool analyze = explain_type == ExplainType::EXPLAIN_ANALYZE;
+  if (format == ProfilerPrintFormat::Default()) {
+    return analyze ? "(ANALYZE)" : "";
+  }
+  return absl::StrCat(analyze ? "(ANALYZE, FORMAT " : "(FORMAT ",
+                      absl::AsciiStrToUpper(format.ToString()), ")");
 }
 
 std::string ExplainStatement::ToString() const {
-	const auto options = OptionsToString();
-	return absl::StrCat("EXPLAIN", options.empty() ? "" : " ", options, " ", stmt->ToString());
+  const auto options = OptionsToString();
+  return absl::StrCat("EXPLAIN ", options, options.empty() ? "" : " ",
+                      stmt->ToString());
 }
 
-} // namespace duckdb
+}  // namespace duckdb

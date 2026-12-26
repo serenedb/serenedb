@@ -23,6 +23,7 @@ INTERNAL = re.compile(r"^([^:]+:)(_Z.*)$")
 SWITCH = re.compile(r"\s*switch\b")
 CASE = re.compile(r"\s*(?:case\b|default\s*:)")
 FOREVER = re.compile(r"\s*(?:\}\s*)?while\s*\(\s*true\s*\)")
+FATAL = re.compile(r"\s*SDB_FATAL\b")
 BRACE = re.compile(r"\s*\};?\s*$")
 USING = re.compile(r"\s*using\b[^;]*;\s*$")
 CODE, EXPANSION, MCDC_BRANCH = 0, 1, 6
@@ -324,7 +325,8 @@ def cover(path, touched, data, spans, summary, details):
     for no in sorted(touched & set(data["branches"])):
         text = source_text(path, no)
         for idx, taken in enumerate(data["branches"][no]):
-            if SWITCH.match(text) or (idx % 2 and (CASE.match(text) or FOREVER.match(text))):
+            if SWITCH.match(text) or (idx % 2 and (CASE.match(text) or FOREVER.match(text))) or (
+                    idx == 0 and FATAL.match(text)):
                 continue
             summary["branches"][1] += 1
             if taken > 0:

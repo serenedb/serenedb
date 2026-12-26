@@ -426,22 +426,22 @@ statement ok
 CREATE DATABASE sdb;
 
 statement ok
-CREATE TABLE sdb.dim (k VARCHAR, name VARCHAR)
+CREATE TABLE sdb.public.dim (k VARCHAR, name VARCHAR)
 
 statement ok
-INSERT INTO sdb.dim SELECT 'K_' || i, 'NAME_' || (i % 5) FROM range(5000) t(i)
+INSERT INTO sdb.public.dim SELECT 'K_' || i, 'NAME_' || (i % 5) FROM range(5000) t(i)
 
 statement ok
-CREATE TABLE sdb.fact (id INTEGER, k VARCHAR)
+CREATE TABLE sdb.public.fact (id INTEGER, k VARCHAR)
 
 statement ok
-INSERT INTO sdb.fact SELECT i, 'K_' || (i % 5000) FROM range(20000) t(i)
+INSERT INTO sdb.public.fact SELECT i, 'K_' || (i % 5000) FROM range(20000) t(i)
 
 statement ok
 CHECKPOINT sdb
 
 query
-SELECT d.name, COUNT(*) AS cnt FROM sdb.fact f JOIN sdb.dim d ON f.k = d.k GROUP BY d.name ORDER BY d.name
+SELECT d.name, COUNT(*) AS cnt FROM sdb.public.fact f JOIN sdb.public.dim d ON f.k = d.k GROUP BY d.name ORDER BY d.name
 ----
 NAME_0	4000
 NAME_1	4000

@@ -64,6 +64,8 @@ Copying from a file on the server requires a superuser or a member of `pg_read_s
 
 A file `COPY ... TO` writes on the server gets the mode `0666` less the umask of `serened`, such as `0644`, which lets every user read it. A directory it creates gets the mode `0755` less the umask, which lets every user list it. The same holds for the files and directories `EXPORT DATABASE` writes. `COPY ... TO` replaces a file that already exists with a new one, whatever the old file's mode was; with `USE_TMP_FILE false` it writes into the existing file, which keeps its mode. `serened` creates its own files with the same umask, so a server, WAL or temporary directory it did not create itself needs permissions that keep other users out, as [Security](../../../operate/security/index.md) describes.
 
+Without a list of columns, `COPY` leaves out the [generated columns](create-table.md#generated-columns) in both directions: `COPY ... TO` doesn't write them, and `COPY ... FROM` computes them. `COPY (SELECT * FROM t) TO` writes them too.
+
 ## `COPY ... FROM`
 
 `COPY ... FROM` imports data from an external file into an existing table. The data is appended to whatever data is in the table already. The amount of columns inside the file must match the amount of columns in the table `tbl`, and the contents of the columns must be convertible to the column types of the table. In case this is not possible, an error will be thrown.
@@ -382,9 +384,13 @@ Without `ENCODING`, `COPY ... FROM` reads UTF-8 and fails at a byte sequence tha
 
 ## `COPY FROM DATABASE ... TO`
 
-The `COPY FROM DATABASE ... TO` statement copies the entire content from one database to another. This includes the schema, including constraints, indexes, sequences, macros and the data itself. [Jobs](./create-job.md) are not copied.
+The `COPY FROM DATABASE ... TO` statement copies the entire content from one database to another. This includes the schema, including constraints, indexes, triggers, sequences, functions, macros and the data itself. It needs a superuser. The target uses the schemas that it has already; every other name has to be free there. [Jobs](./create-job.md) and [subscriptions](./create-subscription.md) are not copied, except for the job that [refreshes an index over a view](../../../search/views.md#automatic-refresh).
 
 Copied objects keep their owners, and a sequence owned by a column, such as the one behind a `SERIAL` column, stays owned by that column in the copy.
+
+The copy uses its own objects: a view, function, default or domain that used a table, function or sequence of the source uses the copied one, however its name was written. A macro, and a function whose body is a string, are copied as they were written, so a name with a database in it still means that database. An object that uses a third database keeps using it. The statement fails, and copies nothing, when the target can't use what an object needs, such as an attached database of the session.
+
+The source can also be a [foreign server](./create-server.md) or an [attached database](./attach.md). From another system come the schemas, the types and the tables with their primary and unique keys and their rows, but no views, defaults or foreign keys. The target is always a database of the server or a temporary one.
 
 <SqlLogicTest id="sql/statements/copy/copy_database_full/example_037" />
 

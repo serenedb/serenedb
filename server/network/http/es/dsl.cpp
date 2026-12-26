@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/es/dsl.h"
+#include "network/http/es/dsl.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -45,17 +45,17 @@
 #include <span>
 #include <string_view>
 
-#include "connector/functions/es.h"
-#include "connector/functions/es_analyzer.h"
-#include "connector/functions/es_common.h"
-#include "connector/functions/es_mapping.h"
-#include "network/http/common.h"
-#include "network/http/es/common.h"
-#include "network/http/es/dsl_error.h"
-#include "network/http/es/indices.h"
-#include "network/http/es/lucene_query.h"
-#include "network/http/es/lucene_regexp.h"
-#include "server/utils/simdjson_sink.h"
+#include "connector/functions/es.hpp"
+#include "connector/functions/es_analyzer.hpp"
+#include "connector/functions/es_common.hpp"
+#include "connector/functions/es_mapping.hpp"
+#include "network/http/common.hpp"
+#include "network/http/es/common.hpp"
+#include "network/http/es/dsl_error.hpp"
+#include "network/http/es/indices.hpp"
+#include "network/http/es/lucene_query.hpp"
+#include "network/http/es/lucene_regexp.hpp"
+#include "server/utils/simdjson_sink.hpp"
 
 namespace sdb::network::http::es {
 namespace {
@@ -675,7 +675,7 @@ std::vector<std::string> Analyze(const Scope& scope,
   }
   const auto tokenizer = irs::analysis::TextTokenizer::Make(
     {}, {.input = duckdb::LogicalTypeId::VARCHAR,
-         .cache = irs::Runtime::Get().Db().GetSharedObjectCache()});
+         .cache = irs::Runtime::Get().SharedObjects()});
   irs::ValueAnalyzer analyzer;
   irs::ValueTokens<> tokens;
   analyzer.Analyze(*tokenizer, duckdb::string_t::Unsafe(text), tokens);
@@ -3700,7 +3700,7 @@ std::string ReadUrlQuery(std::span<const HttpParam> query) {
       {"lenient", "lenient"},
       {"analyze_wildcard", "analyze_wildcard"},
       {"analyzer", "analyzer"},
-    };
+  };
   utils::JsonBuilder clause;
   bool asks = false;
   std::string_view other;

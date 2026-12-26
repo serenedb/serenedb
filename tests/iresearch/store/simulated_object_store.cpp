@@ -34,7 +34,8 @@
 #include <iresearch/common/numeric_utils.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/virtual_file_system.hpp>
-#include <iresearch/main/database.hpp>
+#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <thread>
 #include <vector>
 
@@ -94,11 +95,10 @@ class ObjectHandle final : public duckdb::FileHandle {
 
 }  // namespace
 
-SimulatedObjectStore& SimulatedObjectStore::Register(
-  duckdb::DatabaseInstance& db) {
+SimulatedObjectStore& SimulatedObjectStore::Register() {
   auto store = std::make_unique<SimulatedObjectStore>();
   auto& result = *store;
-  db.GetFileSystem().RegisterSubSystem(std::move(store));
+  irs::Runtime::Get().Files().RegisterSubSystem(std::move(store));
   return result;
 }
 
@@ -170,7 +170,7 @@ std::shared_ptr<const SimulatedObjectStore::Object> SimulatedObjectStore::Fetch(
 }
 
 std::string SimulatedObjectStore::GetVersionTag(duckdb::FileHandle& handle) {
-  const auto version = handle.Cast<ObjectHandle>().version;
+  const auto version = irs::utils::downCast<ObjectHandle>(handle).version;
   return version == 0 ? std::string{} : absl::StrCat(version);
 }
 
@@ -242,7 +242,7 @@ std::unique_ptr<duckdb::FileHandle> SimulatedObjectStore::OpenFileExtended(
 
 void SimulatedObjectStore::Read(duckdb::FileHandle& handle_p, void* buffer,
                                 int64_t nr_bytes, duckdb::idx_t location) {
-  auto& handle = handle_p.Cast<ObjectHandle>();
+  auto& handle = irs::utils::downCast<ObjectHandle>(handle_p);
   if (handle.writing) {
     throw duckdb::NotImplementedException("\"%s\" is open for writing",
                                           handle.path);
@@ -263,7 +263,7 @@ void SimulatedObjectStore::Read(duckdb::FileHandle& handle_p, void* buffer,
 
 int64_t SimulatedObjectStore::Read(duckdb::FileHandle& handle_p, void* buffer,
                                    int64_t nr_bytes) {
-  auto& handle = handle_p.Cast<ObjectHandle>();
+  auto& handle = irs::utils::downCast<ObjectHandle>(handle_p);
   const auto size = handle.writing ? 0 : handle.size;
   const auto bytes = handle.position >= size
                        ? 0
@@ -279,7 +279,7 @@ int64_t SimulatedObjectStore::Read(duckdb::FileHandle& handle_p, void* buffer,
 
 void SimulatedObjectStore::Write(duckdb::FileHandle& handle_p, void* buffer,
                                  int64_t nr_bytes, duckdb::idx_t location) {
-  auto& handle = handle_p.Cast<ObjectHandle>();
+  auto& handle = irs::utils::downCast<ObjectHandle>(handle_p);
   if (!handle.writing || location != handle.pending.size()) {
     throw duckdb::NotImplementedException(
       "objects under %s are written once from start to end; \"%s\" has %llu "
@@ -292,30 +292,30 @@ void SimulatedObjectStore::Write(duckdb::FileHandle& handle_p, void* buffer,
 
 int64_t SimulatedObjectStore::Write(duckdb::FileHandle& handle_p, void* buffer,
                                     int64_t nr_bytes) {
-  auto& handle = handle_p.Cast<ObjectHandle>();
+  auto& handle = irs::utils::downCast<ObjectHandle>(handle_p);
   Write(handle_p, buffer, nr_bytes, handle.pending.size());
   return nr_bytes;
 }
 
 int64_t SimulatedObjectStore::GetFileSize(duckdb::FileHandle& handle_p) {
-  auto& handle = handle_p.Cast<ObjectHandle>();
+  auto& handle = irs::utils::downCast<ObjectHandle>(handle_p);
   return duckdb::NumericCast<int64_t>(handle.writing ? handle.pending.size()
                                                      : handle.size);
 }
 
 duckdb::timestamp_t SimulatedObjectStore::GetLastModifiedTime(
   duckdb::FileHandle& handle_p) {
-  auto& handle = handle_p.Cast<ObjectHandle>();
+  auto& handle = irs::utils::downCast<ObjectHandle>(handle_p);
   return handle.object ? handle.object->written
                        : duckdb::Timestamp::GetCurrentTimestamp();
 }
 
 void SimulatedObjectStore::FileSync(duckdb::FileHandle& handle) {
-  handle.Cast<ObjectHandle>().Close();
+  irs::utils::downCast<ObjectHandle>(handle).Close();
 }
 
 void SimulatedObjectStore::AbortFileWrite(duckdb::FileHandle& handle) {
-  auto& object = handle.Cast<ObjectHandle>();
+  auto& object = irs::utils::downCast<ObjectHandle>(handle);
   object.writing = false;
   object.pending.clear();
 }
@@ -491,11 +491,11 @@ bool SimulatedObjectStore::TryRemoveFile(
 
 void SimulatedObjectStore::Seek(duckdb::FileHandle& handle,
                                 duckdb::idx_t location) {
-  handle.Cast<ObjectHandle>().position = location;
+  irs::utils::downCast<ObjectHandle>(handle).position = location;
 }
 
 duckdb::idx_t SimulatedObjectStore::SeekPosition(duckdb::FileHandle& handle) {
-  return handle.Cast<ObjectHandle>().position;
+  return irs::utils::downCast<ObjectHandle>(handle).position;
 }
 
 bool SimulatedObjectStore::CanHandleFile(const std::string& fpath) {

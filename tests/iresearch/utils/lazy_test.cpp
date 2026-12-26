@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <atomic>
+#include <iresearch/utils/derived.hpp>
 #include <iresearch/utils/lazy.hpp>
 #include <memory>
 #include <optional>
@@ -139,6 +140,18 @@ TEST(LazyTest, AUniquePointerIsHandedOutAsItsObject) {
   const auto& held = lazy.Get([] { return std::make_unique<const int>(4); });
   EXPECT_EQ(held.get(), lazy.TryGet());
   EXPECT_EQ(4, *lazy.TryGet());
+}
+
+TEST(LazyTest, ADerivedValueIsLeftOutOfCopiesAndComparisons) {
+  int made = 0;
+  const auto make = [&] { return ++made; };
+  const irs::Derived<int> derived;
+  EXPECT_EQ(1, derived.Get(make));
+  EXPECT_EQ(1, derived.Get(make));
+  const auto copy = derived;
+  EXPECT_EQ(derived, copy);
+  EXPECT_EQ(2, copy.Get(make));
+  EXPECT_EQ(1, derived.Get(make));
 }
 
 }  // namespace

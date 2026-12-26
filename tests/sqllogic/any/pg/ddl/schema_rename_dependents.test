@@ -1,0 +1,135 @@
+statement ok
+CREATE SCHEMA srd_a
+
+
+statement ok
+CREATE TABLE srd_a.srd_serials (id SERIAL, a INT)
+
+
+statement ok
+INSERT INTO srd_a.srd_serials (a) VALUES (1)
+
+
+statement ok
+ALTER SCHEMA srd_a RENAME TO srd_b
+
+
+statement ok
+INSERT INTO srd_b.srd_serials (a) VALUES (2)
+
+
+query
+SELECT id, a FROM srd_b.srd_serials ORDER BY a
+----
+id	a
+1	1
+2	2
+
+
+query
+SELECT pg_get_serial_sequence('srd_b.srd_serials', 'id') AS seq
+----
+seq
+srd_b.srd_serials_id_seq
+
+
+statement ok
+CREATE TABLE srd_b.srd_plain (a INT)
+
+
+statement ok
+CREATE INDEX srd_plain_a ON srd_b.srd_plain (a)
+
+
+statement ok
+INSERT INTO srd_b.srd_plain VALUES (1)
+
+
+statement ok
+CREATE VIEW srd_b.srd_v AS SELECT a FROM srd_b.srd_plain
+
+
+statement ok
+CREATE VIEW srd_b.srd_j AS SELECT srd_plain.a FROM srd_b.srd_plain JOIN srd_b.srd_serials ON srd_plain.a = srd_serials.a
+
+
+statement ok
+ALTER SCHEMA srd_b RENAME TO srd_c
+
+
+statement ok
+INSERT INTO srd_c.srd_plain VALUES (2)
+
+
+query
+SELECT a FROM srd_c.srd_v ORDER BY a
+----
+a
+1
+2
+
+
+query
+SELECT a FROM srd_c.srd_j ORDER BY a
+----
+a
+1
+2
+
+
+query
+SELECT schemaname, tablename, indexname FROM pg_indexes WHERE indexname = 'srd_plain_a'
+----
+schemaname	tablename	indexname
+srd_c	srd_plain	srd_plain_a
+
+
+statement ok
+ALTER TABLE srd_c.srd_serials SET SCHEMA public
+
+
+statement ok
+INSERT INTO srd_serials (a) VALUES (3)
+
+
+query
+SELECT id, a FROM srd_serials ORDER BY a
+----
+id	a
+1	1
+2	2
+3	3
+
+
+query
+SELECT pg_get_serial_sequence('srd_serials', 'id') AS seq
+----
+seq
+public.srd_serials_id_seq
+
+
+statement ok
+ALTER TABLE srd_c.srd_plain SET SCHEMA public
+
+
+query
+SELECT a FROM srd_c.srd_j ORDER BY a
+----
+a
+1
+2
+
+
+query
+SELECT schemaname, tablename, indexname FROM pg_indexes WHERE indexname = 'srd_plain_a'
+----
+schemaname	tablename	indexname
+public	srd_plain	srd_plain_a
+
+
+statement ok
+DROP SCHEMA srd_c CASCADE
+
+
+statement ok
+DROP TABLE srd_plain, srd_serials

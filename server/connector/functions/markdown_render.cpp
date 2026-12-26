@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/markdown_render.h"
+#include "connector/functions/markdown_render.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -920,8 +920,7 @@ std::unique_ptr<duckdb::FunctionData> BindMarkdownToAnsi(
 
 }  // namespace
 
-void RegisterMarkdownRenderFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::BuiltinFunctions loader{db};
+void RegisterMarkdownRenderFunctions(duckdb::BuiltinFunctions& loader) {
   duckdb::ScalarFunction render{"sdb_md_to_ansi",
                                 {},
                                 duckdb::LogicalType::VARCHAR,

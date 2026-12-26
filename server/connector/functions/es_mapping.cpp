@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/es_mapping.h"
+#include "connector/functions/es_mapping.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
@@ -37,14 +37,13 @@
 #include <algorithm>
 #include <array>
 #include <deque>
-#include <iresearch/catalog/catalog_entry_retriever.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/common/vector_operations/binary_executor.hpp>
 #include <iresearch/function/scalar_function.hpp>
-#include <iresearch/main/database_manager.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
@@ -55,15 +54,15 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/entry/search_table.h"
-#include "catalog/transaction.h"
-#include "connector/functions/es_analyzer.h"
-#include "connector/functions/es_common.h"
-#include "connector/functions/es_doc.h"
-#include "connector/functions/es_similarity.h"
-#include "pg/connection_context.h"
-#include "server/utils/simdjson_sink.h"
-#include "utils/json_builder.h"
+#include "catalog/session.hpp"
+#include "catalog/transactions.hpp"
+#include "connector/functions/es_analyzer.hpp"
+#include "connector/functions/es_common.hpp"
+#include "connector/functions/es_doc.hpp"
+#include "connector/functions/es_similarity.hpp"
+#include "search/store.hpp"
+#include "server/utils/simdjson_sink.hpp"
+#include "utils/json_builder.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -974,23 +973,22 @@ class DynamicTemplates {
 
 class FieldDiscovery {
  public:
-  FieldDiscovery(std::string_view index,
-                 duckdb::optional_ptr<duckdb::TableCatalogEntry> table)
+  FieldDiscovery(std::string_view index, const catalog::TableDefinition* table)
     : _index{index} {
     if (!table) {
       return;
     }
-    for (const auto& column : table->GetColumns().Logical()) {
-      const auto name = column.Name().GetIdentifierName();
+    for (const auto& column : table->columns) {
+      const auto& name = column.name;
       if (name != kEsIdColumn && name != kEsSourceColumn &&
           name != kEsIgnoredColumn) {
         _known.try_emplace(
-          name, column.Type(),
+          name, column.type,
           EsFieldOptions::Read(
-            column.Type(), &table->tags, [&](std::string_view parameter) {
+            column.type, &table->tags, [&](std::string_view parameter) {
               return EsTag(column, absl::StrCat(kEsParameterTag, parameter));
             }));
-        _count += 1 + absl::c_count_if(column.Tags(), [](const auto& tag) {
+        _count += 1 + absl::c_count_if(column.tags, [](const auto& tag) {
                     return absl::StartsWith(tag.first, kEsFieldsTag);
                   });
       }
@@ -1176,7 +1174,7 @@ class FieldDiscovery {
   irs::containers::FlatHashSet<std::string> _seen;
   EsTypeMapping _mapping;
   std::optional<DynamicTemplates> _templates;
-  const EsTags* _settings = nullptr;
+  const catalog::Tags* _settings = nullptr;
   bool _detects_dates = true;
   size_t _count = 0;
 };
@@ -1206,12 +1204,10 @@ void EsTextFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
 absl::Mutex& MappingLock(duckdb::ClientContext& context,
                          std::string_view index) {
   static std::array<absl::Mutex, 64> locks;
-  const auto database = duckdb::DatabaseManager::GetDefaultDatabase(context);
-  return locks[absl::HashOf(database.GetIdentifierName(), index) %
-               locks.size()];
+  return locks[absl::HashOf(context.Session().Place(), index) % locks.size()];
 }
 
-std::vector<std::string> MappedIndices(duckdb::CatalogEntryRetriever& retriever,
+std::vector<std::string> MappedIndices(const catalog::Lookup& lookup,
                                        std::string_view expression,
                                        const EsIndicesOptions& options,
                                        bool write_index_only) {
@@ -1225,13 +1221,13 @@ std::vector<std::string> MappedIndices(duckdb::CatalogEntryRetriever& retriever,
     }
     for (const std::string_view name :
          absl::StrSplit(expression, ',', absl::SkipEmpty())) {
-      indices.push_back(ResolveEsWriteIndex(retriever, name, false));
+      indices.push_back(ResolveEsWriteIndex(lookup, name, false));
     }
     absl::c_sort(indices);
     indices.erase(std::ranges::unique(indices).begin(), indices.end());
   } else {
-    for (const auto& index : ResolveEsIndices(retriever, expression, options)) {
-      indices.push_back(index.table.name.GetIdentifierName());
+    for (const auto& index : ResolveEsIndices(lookup, expression, options)) {
+      indices.push_back(index.table.object->header.name);
     }
   }
   if (indices.empty()) {
@@ -1317,10 +1313,10 @@ std::string EsFieldJson(const EsFieldMapping& field) {
   return std::string{sb.View()};
 }
 
-EsFieldMapping EsColumnMapping(const duckdb::ColumnDefinition& column,
+EsFieldMapping EsColumnMapping(const catalog::Column& column,
                                std::string_view type) {
   EsFieldMapping field{.type = std::string{type}};
-  for (const auto& [tag, value] : column.Tags()) {
+  for (const auto& [tag, value] : column.tags) {
     std::string_view parameter = tag;
     if (tag != kEsTypeTag && !tag.starts_with(kEsFieldsTag) &&
         absl::ConsumePrefix(&parameter, kEsParameterTag)) {
@@ -1344,7 +1340,7 @@ void RefuseEsMapping(std::string_view reason) {
 }
 
 irs::containers::FlatHashSet<std::string> EsDisabledFields(
-  const duckdb::TableCatalogEntry& table) {
+  const catalog::TableDefinition& table) {
   irs::containers::FlatHashSet<std::string> fields;
   for (const auto& [tag, name] : table.tags) {
     if (absl::StartsWith(tag, kEsDisabledTag)) {
@@ -1354,7 +1350,7 @@ irs::containers::FlatHashSet<std::string> EsDisabledFields(
   return fields;
 }
 
-EsDynamic EsDynamicOf(const duckdb::TableCatalogEntry& table) {
+EsDynamic EsDynamicOf(const catalog::TableDefinition& table) {
   const auto tag = table.tags.find(kEsDynamicTag);
   if (tag == table.tags.end() || tag->second == "false") {
     return EsDynamic::False;
@@ -1362,10 +1358,9 @@ EsDynamic EsDynamicOf(const duckdb::TableCatalogEntry& table) {
   return tag->second == "strict" ? EsDynamic::Strict : EsDynamic::True;
 }
 
-std::string_view EsTag(const duckdb::ColumnDefinition& column,
-                       std::string_view name) {
-  const auto tag = column.Tags().find(name);
-  return tag == column.Tags().end() ? std::string_view{} : tag->second;
+std::string_view EsTag(const catalog::Column& column, std::string_view name) {
+  const auto tag = column.tags.find(name);
+  return tag == column.tags.end() ? std::string_view{} : tag->second;
 }
 
 void ValidateEsFieldName(std::string_view index, std::string_view name) {
@@ -1474,13 +1469,15 @@ bool HasEsValue(simdjson::ondemand::value value) {
   }
 }
 
-void MapEsFields(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
+void MapEsFields(duckdb::ClientContext& context, const catalog::RunScope* scope,
                  std::string_view index, std::span<const EsUnmappedDoc> docs,
                  bool create) {
-  duckdb::CatalogEntryRetriever retriever{context, role};
-  const auto table = FindEsTable(duckdb::AclMode::NoRights, retriever, index);
+  const auto lookup = catalog::RunLookup(context, scope);
+  const auto found = FindEsTable(lookup, index, catalog::AclMode::NoRights);
+  const auto* table =
+    found ? &found->object->As<catalog::TableDefinition>() : nullptr;
   if (table ? EsDynamicOf(*table) != EsDynamic::True
-            : !create || FindEsAlias(retriever, index)) {
+            : !create || FindEsAlias(lookup, index)) {
     return;
   }
   bool wanted = docs.empty();
@@ -1506,9 +1503,9 @@ void MapEsFields(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
     if (!wanted) {
       ThrowNoSuchIndex(index);
     }
-    CreateEsIndex(context, role, index, mapping);
+    CreateEsIndex(context, scope, index, mapping);
   } else if (!mapping.properties.empty()) {
-    AddEsFields(context, role, index, mapping);
+    AddEsFields(context, scope, index, mapping);
   }
 }
 
@@ -1517,18 +1514,18 @@ namespace {
 void ChangeEsIndices(
   duckdb::ClientContext& context, std::string_view expression,
   const EsIndicesOptions& options, bool write_index_only,
-  absl::FunctionRef<void(const duckdb::RoleAccess&, std::string_view)> change) {
+  absl::FunctionRef<void(const catalog::RunScope*, std::string_view)> change) {
   constexpr int kAttempts = 64;
   for (int attempt = 1;; ++attempt) {
     std::vector<std::string> indices;
     context.RunFunctionInTransaction([&] {
-      duckdb::CatalogEntryRetriever retriever{context, duckdb::Role(context)};
-      indices = MappedIndices(retriever, expression, options, write_index_only);
+      indices = MappedIndices(catalog::SessionLookup(context), expression,
+                              options, write_index_only);
     });
     try {
-      ChangeEsMapping(context, indices, [&](const duckdb::RoleAccess& role) {
+      ChangeEsMapping(context, indices, [&](const catalog::RunScope* scope) {
         for (const auto& index : indices) {
-          change(role, index);
+          change(scope, index);
         }
       });
       return;
@@ -1563,8 +1560,8 @@ void PutEsMapping(duckdb::ClientContext& context, std::string_view expression,
     }
   }();
   ChangeEsIndices(context, expression, options, write_index_only,
-                  [&](const duckdb::RoleAccess& role, std::string_view index) {
-                    AddEsFields(context, role, index, mapping);
+                  [&](const catalog::RunScope* scope, std::string_view index) {
+                    AddEsFields(context, scope, index, mapping);
                   });
 }
 
@@ -1572,14 +1569,14 @@ void PutEsSettings(duckdb::ClientContext& context, std::string_view expression,
                    const EsIndicesOptions& options, bool preserve,
                    std::string_view body) {
   ChangeEsIndices(context, expression, options, false,
-                  [&](const duckdb::RoleAccess& role, std::string_view index) {
-                    SetEsSettings(context, role, index, body, preserve);
+                  [&](const catalog::RunScope* scope, std::string_view index) {
+                    SetEsSettings(context, scope, index, body, preserve);
                   });
 }
 
-void ChangeEsMapping(
-  duckdb::ClientContext& context, std::span<const std::string> indices,
-  absl::FunctionRef<void(const duckdb::RoleAccess&)> change) {
+void ChangeEsMapping(duckdb::ClientContext& context,
+                     std::span<const std::string> indices,
+                     absl::FunctionRef<void(const catalog::RunScope*)> change) {
   const duckdb::TaskScheduler::BlockingScope blocking;
   absl::InlinedVector<absl::Mutex*, 1> locks;
   for (const auto& index : indices) {
@@ -1591,7 +1588,7 @@ void ChangeEsMapping(
   for (auto* lock : locks) {
     guards.emplace_back(lock);
   }
-  context.RunFunctionInTransaction([&] { change(duckdb::Role(context)); });
+  context.RunFunctionInTransaction([&] { change(nullptr); });
 }
 
 void AwaitEsMapping(duckdb::ClientContext& context, std::string_view index) {
@@ -1605,48 +1602,28 @@ void AwaitEsMapping(duckdb::ClientContext& context, std::string_view index) {
 
 void AwaitEsCommits() {
   const duckdb::TaskScheduler::BlockingScope blocking;
-  catalog::Transactions::Get().AwaitApplied();
+  auto& transactions = catalog::Transactions::Get();
+  transactions.AwaitPublished(transactions.LastPlaced());
 }
 
 bool AwaitEsConflict(duckdb::ClientContext& context, std::string_view index) {
   constexpr auto kTimeout = absl::Seconds(10);
-  if (const auto winner = ConnectionContext::Get(context).TakeLostTo()) {
-    std::shared_ptr<duckdb::AttachedDatabase> database;
-    context.RunFunctionInTransaction([&] {
-      database =
-        duckdb::Catalog::GetCatalog(
-          context, duckdb::DatabaseManager::GetDefaultDatabase(context))
-          .GetAttached()
-          .shared_from_this();
-    });
-    const duckdb::TaskScheduler::BlockingScope blocking;
-    if (winner >= duckdb::TRANSACTION_ID_START) {
-      return database->GetTransactionManager()
-        .Cast<catalog::TransactionManager>()
-        .AwaitEnd(winner, kTimeout);
-    }
-    catalog::Transactions::Get().AwaitPublished(winner);
-    return true;
-  }
-  std::shared_ptr<search::Store> store;
+  std::shared_ptr<catalog::Running> running;
   if (!index.empty()) {
     context.RunFunctionInTransaction([&] {
-      duckdb::CatalogEntryRetriever retriever{context, duckdb::Role(context)};
-      if (const auto table =
-            FindEsTable(duckdb::AclMode::NoRights, retriever, index)) {
-        store = table->Cast<catalog::SearchTableEntry>().Storage();
+      if (const auto table = FindEsTable(catalog::SessionLookup(context), index,
+                                         catalog::AclMode::NoRights)) {
+        running = table->object->running;
       }
     });
   }
-  if (!store) {
-    AwaitEsCommits();
-    return true;
-  }
-  if (store->ExclusiveClaim() != search::Store::Exclusive::Drop) {
-    return true;
-  }
   const duckdb::TaskScheduler::BlockingScope blocking;
-  return store->AwaitDrop(kTimeout);
+  if (running &&
+      !irs::utils::downCast<search::Store>(*running).AwaitClaim(kTimeout)) {
+    return false;
+  }
+  AwaitEsCommits();
+  return true;
 }
 
 bool IsEsMappingRace(int errcode) noexcept {

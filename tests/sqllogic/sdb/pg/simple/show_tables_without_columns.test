@@ -1,0 +1,19 @@
+statement ok
+CREATE TABLE stwc_empty ();
+
+statement ok
+CREATE TABLE stwc_dropped (a int);
+
+statement ok
+ALTER TABLE stwc_dropped DROP COLUMN a;
+
+statement ok
+CREATE TABLE stwc_two (b int, a text);
+
+query
+SELECT name, column_names, column_types FROM (SHOW ALL TABLES) WHERE database = current_database() ORDER BY name;
+----
+name	column_names	column_types
+stwc_dropped	{}	{}
+stwc_empty	{}	{}
+stwc_two	{b,a}	{INTEGER,VARCHAR}

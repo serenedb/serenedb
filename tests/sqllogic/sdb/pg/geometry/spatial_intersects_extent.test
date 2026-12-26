@@ -1,0 +1,65 @@
+# ST_Intersects_Extent and the operator && compare the same bounding boxes, and only the function checks the coordinate reference systems.
+
+statement ok
+CREATE TABLE shapes AS
+SELECT row_number() OVER () AS id, t::GEOMETRY AS geom FROM (VALUES
+  ('POINT(1 1)'), ('POINT EMPTY'), ('POINT Z (1 1 5)'), ('POINT M (1 1 9)'), ('POINT ZM (1 1 5 9)'), ('LINESTRING EMPTY'), ('LINESTRING(0 0, 1 1)'), ('LINESTRING(1 1, 2 2)'),
+  ('LINESTRING(3 0, 0 3)'), ('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))'), ('POLYGON((1 0, 1 1, 2 1, 2 0, 1 0))'), ('POLYGON((1.0000001 0, 1.0000001 1, 2 1, 2 0, 1.0000001 0))'), ('POLYGON EMPTY'),
+  ('MULTIPOINT(0 0, 10 10)'), ('MULTIPOINT(EMPTY, 5 5)'), ('GEOMETRYCOLLECTION(POINT(5 5), LINESTRING EMPTY)'), ('GEOMETRYCOLLECTION EMPTY'),
+  ('POINT(-1e308 1e308)'), ('LINESTRING(-1e308 -1e308, 1e308 1e308)'), ('POINT(nan 1)'), ('POINT(1 nan)'), ('POINT(nan nan)'), (NULL)) v(t);
+
+query
+SELECT count(*) AS pairs, count(*) FILTER (WHERE a.geom && b.geom) AS intersect, count(*) FILTER (WHERE (a.geom && b.geom) IS NULL) AS unknown,
+       count(*) FILTER (WHERE ST_Intersects_Extent(a.geom, b.geom) IS DISTINCT FROM (a.geom && b.geom)) AS different
+FROM shapes a, shapes b;
+----
+pairs	intersect	unknown	different
+529	197	45	0
+
+query error
+SELECT ST_Intersects_Extent('POINT(1 1)'::GEOMETRY('OGC:CRS84'), 'POINT(1 1)'::GEOMETRY('OGC:CRS83'));
+----
+db error: ERROR: Cannot call function "st_intersects_extent" with geometries of different coordinate reference systems (CRS).<slt:ignore>
+
+
+query
+SELECT 'POINT(1 1)'::GEOMETRY('OGC:CRS84') && 'POINT(1 1)'::GEOMETRY('OGC:CRS83') AS operator,
+       ST_Intersects_Extent('POINT(1 1)'::GEOMETRY('OGC:CRS84'), 'POINT(1 1)'::GEOMETRY('OGC:CRS84')) AS same,
+       ST_Intersects_Extent('POINT(1 1)'::GEOMETRY('OGC:CRS84'), 'POINT(1 1)'::GEOMETRY) AS one;
+----
+operator	same	one
+t	t	t
+
+statement ok
+SET profiling_renderer_settings = {'deterministic': true};
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE probe AS SELECT ST_Point(i, i % 1000) AS geom FROM generate_series(0, 299999) t(i);
+
+statement ok
+CHECKPOINT;
+
+query
+SELECT count(*) FROM probe JOIN (VALUES (ST_MakeEnvelope(100, 0, 199, 1000)), (ST_MakeEnvelope(300, 0, 399, 1000))) b(box) ON ST_Intersects(probe.geom, b.box);
+----
+count
+200
+
+# the box around both envelopes covers the rows 100 to 399: the join reads the start of the table and skips the rest
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT count(*) FROM probe JOIN (VALUES (ST_MakeEnvelope(100, 0, 199, 1000)), (ST_MakeEnvelope(300, 0, 399, 1000))) b(box) ON ST_Intersects(probe.geom, b.box);
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      EXTENSION (est=300000, rows=200, time=0.000000s) Join Type: INNER; Conditions: st_intersects(geom, box)
+        TABLE_SCAN (est=300000, rows=38912, time=0.000000s) Table: probe; Projections: geom
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          Column Filter:
+            Column {Field: geom; Check: optional: st_intersects_extent(geom, 'POLYGON ((100 0, 100 1000, 399 1000, 399 0, 100 0))'::GEOMETRY)}
+        COLUMN_DATA_SCAN (est=2, rows=2, time=0.000000s)

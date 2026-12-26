@@ -3,3 +3,10 @@ SELECT sdb_format_sql('select cast(a as tuple(x integer)), b::tuple(y varchar), 
 ----
 formatted
 SELECT CAST(a AS tuple(x integer)), b::tuple(y varchar), c::struct(z integer)
+
+# Unicode spaces separate words
+query
+SELECT sdb_format_sql('select a, ''b c''　from t') AS formatted;
+----
+formatted
+SELECT a, 'b c'\nFROM t

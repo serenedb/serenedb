@@ -18,14 +18,15 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/scan/col_filter_verify.h"
+#include "connector/scan/col_filter_verify.hpp"
 
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
-#include "connector/scan/col_filter_share.h"
-#include "connector/scan/scan_state.h"
+#include "connector/scan/col_filter_share.hpp"
+#include "connector/scan/scan_state.hpp"
 
 namespace sdb::connector {
 
@@ -97,7 +98,8 @@ double ColFilterVerify::Share() const {
   for (const auto& spec : _active) {
     if (spec.stats) {
       share *= EstimateShare(
-        *spec.filter->Cast<duckdb::ExpressionFilter>().expr, *spec.stats);
+        *irs::utils::downCast<duckdb::ExpressionFilter>(*spec.filter).expr,
+        *spec.stats);
     }
   }
   return share;
@@ -160,8 +162,8 @@ void ClassifySegmentColFilters(
     }
     const auto& stats = reader->MergedStatistics();
     const auto verdict =
-      spec.filter->Cast<duckdb::ExpressionFilter>().CheckStatistics(
-        stats, states.State(*g.client_context, *spec.filter));
+      irs::utils::downCast<duckdb::ExpressionFilter>(*spec.filter)
+        .CheckStatistics(stats, states.State(*g.client_context, *spec.filter));
     switch (verdict) {
       case duckdb::FilterPropagateResult::FILTER_ALWAYS_FALSE:
       case duckdb::FilterPropagateResult::FILTER_FALSE_OR_NULL:

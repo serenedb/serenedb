@@ -1,0 +1,113 @@
+control substitution on
+
+statement ok
+CREATE DATABASE eipt_src_${__DATABASE__};
+
+
+statement ok
+USE eipt_src_${__DATABASE__};
+
+
+statement ok
+CREATE TYPE eipt_pair AS (a INTERVAL, b BIT);
+
+
+statement ok
+CREATE DOMAIN eipt_span AS INTERVAL;
+
+
+statement ok
+CREATE TABLE eipt_t (id INT, iv INTERVAL, tz TIMETZ, span eipt_span, ivs INTERVAL[], tzs TIMETZ[], s STRUCT(iv INTERVAL, b BIT, h HUGEINT), m MAP(TEXT, INTERVAL), u UNION(iv INTERVAL, n INT), c eipt_pair);
+
+
+statement ok
+INSERT INTO eipt_t VALUES
+  (1, INTERVAL '0.000001 seconds', '12:00:00+05', INTERVAL '1 us', ARRAY[INTERVAL '-1 day', INTERVAL '25 hours'], ARRAY['12:00:00+05', '07:00:00+00']::TIMETZ[], ROW(INTERVAL '1.5 milliseconds', '101', 5), MAP {'a': INTERVAL '-2 hours'}, INTERVAL '3 us', ROW(INTERVAL '-1 us', '1')),
+  (2, INTERVAL '1 day 1.5 milliseconds', '00:30:00-03', INTERVAL '-1 month', NULL, NULL, NULL, NULL, 7, NULL),
+  (3, INTERVAL '25 hours', '10:00:00.123456+00', NULL, ARRAY[NULL]::INTERVAL[], ARRAY[NULL]::TIMETZ[], ROW(NULL, NULL, NULL), MAP {'b': NULL}, NULL, ROW(NULL, NULL)),
+  (4, INTERVAL '-1 year -2 days', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL),
+  (5, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+
+
+statement ok
+CREATE TABLE eipt_iv_key (iv INTERVAL PRIMARY KEY);
+
+
+statement ok
+INSERT INTO eipt_iv_key VALUES (INTERVAL '0.000001 seconds'), (INTERVAL '0 seconds');
+
+
+statement ok
+CREATE TABLE eipt_tz_key (tz TIMETZ PRIMARY KEY);
+
+
+statement ok
+INSERT INTO eipt_tz_key VALUES ('12:00:00+05'), ('07:00:00+00');
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/eipt' (FORMAT parquet);
+
+
+statement ok
+CREATE DATABASE eipt_dst_${__DATABASE__};
+
+
+statement ok
+USE eipt_dst_${__DATABASE__};
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/eipt';
+
+
+query
+SELECT id, iv, tz, span, ivs, tzs FROM eipt_t ORDER BY id;
+----
+id	iv	tz	span	ivs	tzs
+1	00:00:00.000001	12:00:00+05	00:00:00.000001	{"-1 days",25:00:00}	{12:00:00+05,07:00:00+00}
+2	1 day 00:00:00.0015	00:30:00-03	-1 mons	NULL	NULL
+3	25:00:00	10:00:00.123456+00	NULL	{NULL}	{NULL}
+4	-1 years -2 days	NULL	NULL	NULL	NULL
+5	NULL	NULL	NULL	NULL	NULL
+
+
+query
+SELECT id, (s).iv AS s_iv, (s).b AS s_b, (s).h AS s_h, m, u, c FROM eipt_t ORDER BY id;
+----
+id	s_iv	s_b	s_h	m	u	c
+1	00:00:00.0015	101	5	{"(a,-02:00:00)"}	00:00:00.000003	(-00:00:00.000001,1)
+2	NULL	NULL	NULL	NULL	7	NULL
+3	NULL	NULL	NULL	{"(b,)"}	NULL	(,)
+4	NULL	NULL	NULL	NULL	NULL	NULL
+5	NULL	NULL	NULL	NULL	NULL	NULL
+
+
+query
+SELECT (SELECT count(*) FROM eipt_iv_key) AS interval_keys, (SELECT count(*) FROM eipt_tz_key) AS timetz_keys;
+----
+interval_keys	timetz_keys
+2	2
+
+
+statement ok
+COPY (SELECT iv, tz FROM eipt_t WHERE id = 1) TO '${__TEST_DIR__}/eipt_copy.parquet' (FORMAT parquet);
+
+
+query
+SELECT typeof(iv) AS iv, typeof(tz) AS tz FROM '${__TEST_DIR__}/eipt_copy.parquet';
+----
+iv	tz
+INTERVAL	TIME WITH TIME ZONE
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP DATABASE eipt_dst_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE eipt_src_${__DATABASE__};

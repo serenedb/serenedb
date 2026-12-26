@@ -23,9 +23,8 @@
 #include <absl/synchronization/mutex.h>
 
 #include <iresearch/httpfs/azure/config.hpp>
+#include <iresearch/httpfs/session_opener.hpp>
 #include <iresearch/httpfs/store.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/database.hpp>
 #include <memory>
 #include <string>
 
@@ -96,8 +95,9 @@ class AzureStore final : public Store {
   const Url _url;
   const std::string _root;
   const std::string _refresh_path;
+  const std::string _unused_secret;
+  const SessionOpener _session;
   const Layout _layout;
-  std::weak_ptr<duckdb::DatabaseInstance> _db;
 };
 
 }  // namespace irs::httpfs::azure

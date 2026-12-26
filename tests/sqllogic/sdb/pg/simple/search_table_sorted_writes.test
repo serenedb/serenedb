@@ -61,7 +61,7 @@ QUERY PLAN
 │ Row Ids: ASSUME_UNIQUE      │
 ╰──────────────┬──────────────╯
 ╭─ PROJECTION ─┴──────────────╮
-│ Projections: 20000 + k, #1, │
+│ Projections: 20000 + k, v,  │
 │              rowid          │
 │ ~1 row                      │
 ╰──────────────┬──────────────╯

@@ -41,11 +41,29 @@ id	body
 2	anchin
 
 
+# The columns come from a query that runs while the statement is bound. It may
+# open the files of the table too.
 connection c_ved user=efbi_vedernikoff password=efbi_pw
-statement error
-CREATE TABLE efbi_${__DATABASE__}.${__DATABASE__}.efbi_elsewhere (id INTEGER);
+query
+PIVOT efbi_${__DATABASE__}.${__DATABASE__}.efbi_t ON body USING sum(id);
 ----
-db error: ERROR: permission denied for schema <slt:ignore>
+anchin	pudge
+2	1
+
+
+connection c_ved user=efbi_vedernikoff password=efbi_pw
+statement ok
+CREATE TABLE efbi_${__DATABASE__}.${__DATABASE__}.efbi_elsewhere (id INTEGER);
+
+
+connection c_ved user=efbi_vedernikoff password=efbi_pw
+statement count 1
+INSERT INTO efbi_${__DATABASE__}.${__DATABASE__}.efbi_elsewhere VALUES (3);
+
+
+connection c_ved user=efbi_vedernikoff password=efbi_pw
+statement ok
+DROP TABLE efbi_${__DATABASE__}.${__DATABASE__}.efbi_elsewhere;
 
 
 statement ok
@@ -56,7 +74,9 @@ connection c_ved user=efbi_vedernikoff password=efbi_pw
 statement error
 SELECT id, body FROM efbi_${__DATABASE__}.${__DATABASE__}.efbi_t ORDER BY id;
 ----
-db error: ERROR: Table with name "efbi_<slt:ignore>.<slt:ignore>.efbi_t" does not exist because schema "efbi_<slt:ignore>
+db error: ERROR: relation "efbi_<slt:ignore>.efbi_t" does not exist
+DETAIL: There is no database or server "efbi_<slt:ignore>" here.
+HINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
 
 
 statement ok

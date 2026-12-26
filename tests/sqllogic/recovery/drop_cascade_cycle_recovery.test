@@ -2,11 +2,8 @@ control substitution on
 
 
 # Mutual / cyclic dependency: view body references function, function body
-# references view. The cycle is the primary motivation for FinalizeLoad's
-# second pass -- AddDependencies during load processes objects in some order
-# and one of the two edges hits a not-yet-loaded target. ModifyDependency
-# tolerates the missing target under _in_load, and FinalizeLoad fills the
-# edge in after every object has registered its dependency record.
+# references view. Whichever of the two the start reads first names an object
+# that it hasn't read yet, and both edges have to be there afterwards.
 
 statement ok
 CREATE TABLE kostya_t (n INT);
@@ -18,7 +15,7 @@ INSERT INTO kostya_t VALUES (1), (2);
 
 # 1. Plain function over the table.
 statement ok
-CREATE FUNCTION babsky_fn(x INT) AS x + 1;
+CREATE FUNCTION babsky_fn(x INT) RETURNS INT LANGUAGE SQL RETURN x + 1;
 
 
 # 2. View references the function.
@@ -28,7 +25,7 @@ CREATE VIEW clickclack_v AS SELECT babsky_fn(n) AS c FROM kostya_t;
 
 # 3. OR REPLACE function so its body references the view -- now g <-> v.
 statement ok
-CREATE OR REPLACE FUNCTION babsky_fn(x INT) AS (SELECT count(*)::INT FROM clickclack_v) + x;
+CREATE OR REPLACE FUNCTION babsky_fn(x INT) RETURNS INT LANGUAGE SQL RETURN (SELECT count(*)::INT FROM clickclack_v) + x;
 
 
 statement ok

@@ -178,7 +178,7 @@ public:
 	static bool AllWhitespace(const char *z);
 	static bool IsSpace(char c);
 
-	static CompletionType GetCompletionType(const char *data);
+	static CompletionType GetCompletionType(std::string_view type);
 	TabCompletion TabComplete() const;
 
 	static void EnableCompletionRendering();

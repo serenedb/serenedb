@@ -26,7 +26,7 @@
 #include <iresearch/common/vector/list_vector.hpp>
 #include <span>
 
-#include "connector/highlight/highlight_types.h"
+#include "connector/highlight/highlight_types.hpp"
 
 namespace sdb::connector {
 

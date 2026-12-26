@@ -49,15 +49,15 @@ The write-ahead log (WAL) space of a delete grows with the number of stretches o
 
 ## The `TRUNCATE` Statement
 
-The `TRUNCATE` statement removes all rows from a table, acting as an alias for `DELETE FROM` without a `WHERE` clause:
+The `TRUNCATE` statement removes all rows from a table, like `DELETE FROM` without a `WHERE` clause, but it needs the `TRUNCATE` privilege on the table instead of `DELETE`, and the table's `DELETE` triggers don't fire:
 
 <SqlLogicTest id="reference/sql/statements/delete/example_004" />
 
-`TRUNCATE` can name several tables; they are emptied in one transaction, so either all of them are emptied or, if any of them fails, none is. As in PostgreSQL, a table that another table references with a foreign key can only be truncated together with the referencing table. By default (`RESTRICT`) the statement is refused otherwise, even when the referencing table holds no rows. `CASCADE` also truncates every table that references a truncated table, and the tables that reference those:
+`TRUNCATE` can name several tables; they are emptied in one transaction, so either all of them are emptied or, if any of them fails, none is. As in PostgreSQL, a table that another table references with a foreign key can only be truncated together with the referencing table. By default (`RESTRICT`) the statement is refused otherwise, even when the referencing table holds no rows. `CASCADE` also truncates every table that references a truncated table, and the tables that reference those, and names each of them in a notice:
 
 <SqlLogicTest id="reference/sql/statements/delete/example_005" />
 
-`RESTART IDENTITY` also restarts the sequences the truncated tables own, those behind their `SERIAL` columns and those attached with [`OWNED BY`](./create-sequence.md), so new rows are numbered from the start again. `CONTINUE IDENTITY`, the default, leaves them where they are. The restart belongs to the transaction: if it rolls back, the sequences continue where they were:
+`RESTART IDENTITY` also restarts the sequences the truncated tables own, those behind their `SERIAL` columns and those attached with [`OWNED BY`](./create-sequence.md), so new rows are numbered from the start again. It needs the ownership of these sequences. `CONTINUE IDENTITY`, the default, leaves them where they are. The restart belongs to the transaction: if it rolls back, the sequences continue where they were:
 
 <SqlLogicTest id="reference/sql/statements/delete/example_006" />
 

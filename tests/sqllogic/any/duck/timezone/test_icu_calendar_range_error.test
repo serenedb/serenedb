@@ -26,24 +26,31 @@ SELECT century(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
 statement error Unable to extract calendar part
 SELECT millennium(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
 
+onlyif duckdb
 statement error Unable to extract calendar part
 SELECT microsecond(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
 
+onlyif duckdb
 statement error Unable to extract calendar part
 SELECT millisecond(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
 
+onlyif duckdb
 statement error Unable to extract calendar part
 SELECT second(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
 
+onlyif duckdb
 statement error Unable to extract calendar part
 SELECT minute(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
 
+onlyif duckdb
 statement error Unable to extract calendar part
 SELECT hour(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
 
+onlyif duckdb
 statement error Unable to extract calendar part
 SELECT dayofweek(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
 
+onlyif duckdb
 statement error Unable to extract calendar part
 SELECT isodow(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
 
@@ -59,9 +66,11 @@ SELECT quarter(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
 statement error Unable to extract calendar part
 SELECT isoyear(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
 
+onlyif duckdb
 statement error Unable to extract calendar part
 SELECT timezone(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
 
+onlyif duckdb
 statement error Unable to extract calendar part
 SELECT julian(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
 
@@ -71,6 +80,7 @@ SELECT yearweek(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
 statement error Unable to extract calendar part
 SELECT dayofmonth(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
 
+onlyif duckdb
 statement error Unable to extract calendar part
 SELECT weekday(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
 
@@ -80,8 +90,16 @@ SELECT weekofyear(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
 statement error Unable to extract calendar part
 SELECT monthname(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
 
+onlyif duckdb
 statement error Unable to extract calendar part
 SELECT dayname(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
+
+# serened takes the parts that do not depend on the calendar from the local time
+skipif duckdb
+query
+SELECT microsecond(ts), millisecond(ts), second(ts), minute(ts), hour(ts), dayofweek(ts), isodow(ts), timezone(ts), julian(ts), weekday(ts), dayname(ts) FROM (SELECT TIMESTAMPTZ '294247-01-10 04:00:54.775806+00' AS ts);
+----
+54775806	54775	54	0	4	0	7	0	109192579.16730064	0	Sunday
 
 # the error is recoverable
 query

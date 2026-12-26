@@ -31,7 +31,7 @@ create table my_datalake.default_${__DATABASE__}.merge_invalid_properties_tbl (
 statement ok
 insert into my_datalake.default_${__DATABASE__}.merge_invalid_properties_tbl values (1, 'a'), (2, 'b');
 
-# Trigger LoadExistingManifests, which reads and validates the merge config.
+# The second insert meets the manifests of the first one, so it reads and validates the merge config.
 statement ok
 insert into my_datalake.default_${__DATABASE__}.merge_invalid_properties_tbl values (3, 'c'), (4, 'd');
 

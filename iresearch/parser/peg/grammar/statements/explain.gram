@@ -5,8 +5,6 @@ ExplainOptionName <- AnalyzeKeyword / ColId / FuncNameKeyword / TypeNameKeyword
 ExplainOptionValue <- ExplainBooleanKeyword / Expression
 ExplainBooleanKeyword <- 'ON'
 
-ExplainSelectStatement <- SelectStatementInternal
-
 ExplainableStatements <-
     AlterStatement /
     AnalyzeStatement /
@@ -23,9 +21,10 @@ ExplainableStatements <-
     MergeIntoStatement /
     PragmaStatement /
     PrepareStatement /
-    ExplainSelectStatement /
+    SelectStatement /
     TransactionStatement /
     UpdateStatement /
     VacuumStatement /
     SetStatement /
-    ResetStatement
+    ResetStatement /
+    VariableAssignment

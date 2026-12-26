@@ -1,4 +1,3 @@
-
 set(MARKDOWN_EXTENSION_FILES
     md_block_functions.cpp
     markdown_copy.cpp
@@ -8,8 +7,11 @@ set(MARKDOWN_EXTENSION_FILES
     markdown_reader_functions.cpp
     markdown_scalar_functions.cpp
     markdown_types.cpp
-    markdown_utils.cpp)
+    markdown_utils.cpp
+)
 
 build_extension_library(markdown ${MARKDOWN_EXTENSION_FILES})
-target_link_libraries(markdown_extension PRIVATE libcmark-gfm-extensions_static
-                                               libcmark-gfm_static)
+target_link_libraries(
+    markdown_extension
+    PRIVATE libcmark-gfm-extensions_static libcmark-gfm_static
+)

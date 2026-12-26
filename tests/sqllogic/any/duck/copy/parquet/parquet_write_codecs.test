@@ -20,9 +20,9 @@ SELECT * FROM parquet_scan('${__TEST_DIR__}/${codec}.parquet');
 42	hello
 
 statement ok
-COPY (FROM "${TEST_RESOURCES}/duckdb/data/parquet-testing/userdata1.parquet") TO '${__TEST_DIR__}/userdata-${codec}.parquet' (FORMAT 'parquet', CODEC '${codec}', ROW_GROUP_SIZE 10);
+COPY (FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/userdata1.parquet') TO '${__TEST_DIR__}/userdata-${codec}.parquet' (FORMAT 'parquet', CODEC '${codec}', ROW_GROUP_SIZE 10);
 
 statement ok
-FROM "${__TEST_DIR__}/userdata-${codec}.parquet";
+FROM '${__TEST_DIR__}/userdata-${codec}.parquet';
 
 endloop

@@ -39,10 +39,6 @@
 namespace irs::httpfs {
 namespace {
 
-using duckdb::DefaultLogType;
-using duckdb::Logger;
-using duckdb::LogLevel;
-
 bool Throttled(const std::exception_ptr& error) {
   try {
     std::rethrow_exception(error);

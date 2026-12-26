@@ -169,14 +169,14 @@ statement ok
 CREATE DATABASE prf_string_nul_stats WITH (ROW_GROUP_SIZE = 2048);
 
 statement ok
-CREATE OR REPLACE TABLE prf_string_nul_stats.prf_probe_string_nul_stats (
+CREATE OR REPLACE TABLE prf_string_nul_stats.public.prf_probe_string_nul_stats (
 	id INTEGER NOT NULL,
 	k VARCHAR NOT NULL,
 	g INTEGER NOT NULL
 );
 
 statement ok
-INSERT INTO prf_string_nul_stats.prf_probe_string_nul_stats
+INSERT INTO prf_string_nul_stats.public.prf_probe_string_nul_stats
 SELECT i AS id,
 	   CASE
 		   WHEN i < 2048 THEN 'aa' || lpad(i::VARCHAR, 8, '0')
@@ -206,7 +206,7 @@ INSERT INTO prf_build_string_nul_stats VALUES
 query
 EXPLAIN ANALYZE
 SELECT count(*)
-FROM prf_string_nul_stats.prf_probe_string_nul_stats p
+FROM prf_string_nul_stats.public.prf_probe_string_nul_stats p
 JOIN prf_build_string_nul_stats b
   ON p.k = b.k
  AND p.g >= b.g;
@@ -215,7 +215,7 @@ analyzed_plan	<REGEX>:(?s).*IN.*PRF.*\(k\).*
 
 query
 SELECT count(*)
-FROM prf_string_nul_stats.prf_probe_string_nul_stats p
+FROM prf_string_nul_stats.public.prf_probe_string_nul_stats p
 JOIN prf_build_string_nul_stats b
   ON p.k = b.k
  AND p.g >= b.g;

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "backup/backup_session.h"
+#include "backup/backup_session.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
@@ -33,33 +33,32 @@
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <optional>
 #include <span>
 #include <utility>
 
-#include "backup/backup_label.h"
-#include "backup/commit_gate.h"
-#include "backup/pg_control.h"
-#include "catalog/boot.h"
-#include "catalog/cluster.h"
-#include "catalog/database_directory.h"
-#include "catalog/log.h"
-#include "catalog/pins.h"
-#include "catalog/transaction.h"
+#include "backup/backup_label.hpp"
+#include "backup/commit_gate.hpp"
+#include "backup/pg_control.hpp"
+#include "catalog/directory.hpp"
+#include "catalog/kind.hpp"
+#include "catalog/log.hpp"
+#include "catalog/pins.hpp"
+#include "catalog/transactions.hpp"
+#include "catalog/version.hpp"
 
 namespace sdb::backup {
 namespace {
 
-std::optional<duckdb::Identifier> UserTablespace() {
-  std::optional<duckdb::Identifier> found;
-  catalog::ClusterOf()
-    .Set(duckdb::CatalogType::TABLESPACE_ENTRY)
-    .ScanCommitted([&](duckdb::CatalogEntry& entry) {
-      if (!found && !entry.internal) {
-        found = entry.name;
-      }
+void RequireNoTablespace(const catalog::CatalogVersion& version) {
+  version.ForEachIn(
+    0, catalog::NameSet::Tablespaces,
+    [](std::string_view name, const catalog::ObjectPtr&) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("cannot start a backup: tablespace \"", name,
+                "\" keeps its files outside the server directory"),
+        ERR_DETAIL("A backup copies only the server directory."));
     });
-  return found;
 }
 
 void CheckName(std::string_view name) {
@@ -84,17 +83,10 @@ void CheckName(std::string_view name) {
 CreatedBackup Create(duckdb::ClientContext& context, std::string_view name,
                      std::string_view label, uint64_t start_lsn,
                      pg::ProgressMetrics& progress) {
-  if (const auto tablespace = UserTablespace()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                    ERR_MSG("cannot start a backup: tablespace \"",
-                            tablespace->GetIdentifierName(),
-                            "\" keeps its files outside the server directory"),
-                    ERR_DETAIL("A backup copies only the server directory."));
-  }
   auto& transactions = catalog::Transactions::Get();
   auto* log = transactions.GetLog();
   SDB_ENSURE(log, "cannot start a backup of a server without a WAL");
-  const auto& layout = catalog::ClusterOf().Layout();
+  const auto& layout = transactions.Directory();
   auto& fs = catalog::StorageFileSystem();
   fs.CreateDirectoryExtended(layout.BackupsDir(),
                              {.mode = duckdb::CreateDirectoryMode::RECURSIVE,
@@ -115,6 +107,7 @@ CreatedBackup Create(duckdb::ClientContext& context, std::string_view name,
   const auto checkpoints = transactions.CloseCheckpoints(context);
   progress.SetPhase(pg::progress_phase::BaseBackup::WaitingForCommits);
   const auto commits = CommitGate().Close(context);
+  RequireNoTablespace(*transactions.Published());
   const auto status = transactions.TruncateLog(
     checkpoints, [&](std::span<const uint64_t> segments) {
       log->Pin(pin);
@@ -136,7 +129,7 @@ CreatedBackup Create(duckdb::ClientContext& context, std::string_view name,
 }
 
 void Drop(std::string_view name) {
-  const auto& layout = catalog::ClusterOf().Layout();
+  const auto& layout = catalog::Transactions::Get().Directory();
   auto& fs = catalog::StorageFileSystem();
   fs.RemoveFile(fs.JoinPath(layout.BackupsDir(), name));
   fs.SyncDirectory(layout.BackupsDir());

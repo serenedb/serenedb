@@ -109,7 +109,7 @@ INSERT INTO cct VALUES (8, 'h');
 
 connection after_crash
 statement ok
-SET debug_checkpoint_abort = 'before_header';
+SET sdb_faults = 'checkpoint_abort_before_header';
 
 connection after_crash
 statement error

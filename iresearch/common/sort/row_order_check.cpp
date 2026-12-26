@@ -25,57 +25,65 @@
 
 namespace duckdb {
 
-template <class OP>
-idx_t RowOrderCheck::Compare(const Vector &values, OP &&compare) {
-	Vector prev(values, 0, pairs);
-	Vector curr(values, 1, pairs + 1);
-	if (all) {
-		return compare(prev, curr, nullptr);
-	}
-	prev.Slice(peers, count);
-	curr.Slice(peers, count);
-	return compare(prev, curr, &peers);
+template<typename OP>
+idx_t RowOrderCheck::Compare(const Vector& values, OP&& compare) {
+  Vector prev(values, 0, pairs);
+  Vector curr(values, 1, pairs + 1);
+  if (all) {
+    return compare(prev, curr, nullptr);
+  }
+  prev.Slice(peers, count);
+  curr.Slice(peers, count);
+  return compare(prev, curr, &peers);
 }
 
-idx_t RowOrderCheck::KeepPeers(const Vector &values) {
-	if (count) {
-		count = Compare(values, [&](const Vector &prev, const Vector &curr, optional_ptr<const SelectionVector> sel) {
-			return VectorOperations::NotDistinctFrom(prev, curr, sel, count, &matches, nullptr);
-		});
-		std::swap(peers, matches);
-		all = false;
-	}
-	return count;
+idx_t RowOrderCheck::KeepPeers(const Vector& values) {
+  if (count) {
+    count = Compare(values, [&](const Vector& prev, const Vector& curr,
+                                optional_ptr<const SelectionVector> sel) {
+      return VectorOperations::NotDistinctFrom(prev, curr, sel, count, &matches,
+                                               nullptr);
+    });
+    std::swap(peers, matches);
+    all = false;
+  }
+  return count;
 }
 
-idx_t RowOrderCheck::CountBreaks(const std::vector<BoundOrderByNode> &orders, const std::vector<column_t> &order_ids,
-                                 const idx_t first_order, const DataChunk &rows) {
-	idx_t breaks = 0;
-	for (auto i = first_order; i < orders.size() && count; ++i) {
-		const auto &values = rows.data[order_ids[i]];
-		const auto ascending = orders[i].type == OrderType::ASCENDING;
-		const auto nulls_are_largest = ascending == (orders[i].null_order == OrderByNullType::NULLS_LAST);
-		if (!nulls_are_largest && values.Validity().CanHaveNull()) {
-			if (values.GetVectorType() == VectorType::FLAT_VECTOR &&
-			    FlatVector::Validity(values).CheckAllInvalid(rows.size())) {
-				continue;
-			}
-			return rows.size();
-		}
-		const auto found =
-		    Compare(values, [&](const Vector &prev, const Vector &curr, optional_ptr<const SelectionVector> sel) {
-			    return ascending ? VectorOperations::DistinctGreaterThan(prev, curr, sel, count, &matches, nullptr)
-			                     : VectorOperations::DistinctLessThan(prev, curr, sel, count, &matches, nullptr);
-		    });
-		if (found) {
-			break_begin = matches.get_index(0) + 1;
-			breaks += found;
-		}
-		if (i + 1 < orders.size() && breaks <= 1) {
-			KeepPeers(values);
-		}
-	}
-	return breaks;
+idx_t RowOrderCheck::CountBreaks(const std::vector<BoundOrderByNode>& orders,
+                                 const std::vector<column_t>& order_ids,
+                                 const idx_t first_order,
+                                 const DataChunk& rows) {
+  idx_t breaks = 0;
+  for (auto i = first_order; i < orders.size() && count; ++i) {
+    const auto& values = rows.data[order_ids[i]];
+    const auto ascending = orders[i].type == OrderType::ASCENDING;
+    const auto nulls_are_largest =
+      ascending == (orders[i].null_order == OrderByNullType::NULLS_LAST);
+    if (!nulls_are_largest && values.Validity().CanHaveNull()) {
+      if (values.GetVectorType() == VectorType::FLAT_VECTOR &&
+          FlatVector::Validity(values).CheckAllInvalid(rows.size())) {
+        continue;
+      }
+      return rows.size();
+    }
+    const auto found =
+      Compare(values, [&](const Vector& prev, const Vector& curr,
+                          optional_ptr<const SelectionVector> sel) {
+        return ascending ? VectorOperations::DistinctGreaterThan(
+                             prev, curr, sel, count, &matches, nullptr)
+                         : VectorOperations::DistinctLessThan(
+                             prev, curr, sel, count, &matches, nullptr);
+      });
+    if (found) {
+      break_begin = matches.get_index(0) + 1;
+      breaks += found;
+    }
+    if (i + 1 < orders.size() && breaks <= 1) {
+      KeepPeers(values);
+    }
+  }
+  return breaks;
 }
 
-} // namespace duckdb
+}  // namespace duckdb

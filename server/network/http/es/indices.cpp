@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/es/indices.h"
+#include "network/http/es/indices.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -27,20 +27,19 @@
 #include <absl/strings/strip.h>
 
 #include <algorithm>
-#include <iresearch/catalog/permissions.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <optional>
 #include <utility>
 
-#include "connector/functions/es.h"
-#include "connector/functions/es_mapping.h"
-#include "connector/functions/es_write.h"
-#include "network/http/common.h"
-#include "network/http/es/common.h"
-#include "network/http/es/parameters.h"
-#include "network/http/result_texts.h"
+#include "connector/functions/es.hpp"
+#include "connector/functions/es_mapping.hpp"
+#include "connector/functions/es_write.hpp"
+#include "network/http/common.hpp"
+#include "network/http/es/common.hpp"
+#include "network/http/es/parameters.hpp"
+#include "network/http/result_texts.hpp"
 
 namespace sdb::network::http::es {
 namespace {
@@ -341,8 +340,8 @@ connector::EsReadIndex ResolveReadIndex(RequestContext& ctx,
   connector::EsReadIndex index;
   auto& context = *ctx.Connection().context;
   context.RunFunctionInTransaction([&] {
-    duckdb::CatalogEntryRetriever retriever{context, duckdb::Role(context)};
-    index = connector::ResolveEsReadIndex(retriever, name);
+    index =
+      connector::ResolveEsReadIndex(catalog::SessionLookup(context), name);
   });
   return index;
 }

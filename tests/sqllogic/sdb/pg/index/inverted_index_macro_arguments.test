@@ -89,7 +89,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE array_to_string(list_sort(v),
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: docs; Projections: id
   Index Filter:
-    Term {Field: array_to_string(list_sort(v), ' ')(string); Value: chef x}
+    Term {Field: array_to_string(list_sort(v, 'ASC', 'NULLS LAST'), ' ')(string); Value: chef x}
 
 query
 SELECT id FROM docs WHERE array_to_string(list_sort(v), '-') @@ ts_regexp('.*-.*') ORDER BY id;
@@ -104,7 +104,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE array_to_string(list_sort(v),
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: docs; Projections: id
   Index Filter:
-    Automaton {Field: array_to_string(list_sort(v), '-')(string); Pattern: .*-.*}
+    Automaton {Field: array_to_string(list_sort(v, 'ASC', 'NULLS LAST'), '-')(string); Pattern: .*-.*}
 
 query
 SELECT id FROM docs WHERE array_to_string(list_sort(v), ' ') @@ ts_regexp('.*-.*') ORDER BY id;
@@ -117,7 +117,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE array_to_string(list_sort(v),
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: docs; Projections: id
   Index Filter:
-    Automaton {Field: array_to_string(list_sort(v), ' ')(string); Pattern: .*-.*}
+    Automaton {Field: array_to_string(list_sort(v, 'ASC', 'NULLS LAST'), ' ')(string); Pattern: .*-.*}
 
 query
 SELECT id FROM docs WHERE twice(lower(s)) @@ ts_regexp('data engineer') ORDER BY id;
@@ -131,7 +131,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE twice(lower(s)) @@ ts_regexp(
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: docs; Projections: id
   Index Filter:
-    Term {Field: public.twice(lower(s))(string); Value: data engineer}
+    Term {Field: twice(lower(s))(string); Value: data engineer}
 
 statement ok
 CREATE MACRO both_match(x, a, b) AS x @@ ts_regexp(a) AND x @@ ts_regexp(b);
@@ -149,8 +149,8 @@ QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: docs; Projections: id
   Index Filter:
     And
-      Automaton {Field: public.twice(lower(s))(string); Pattern: data.*}
-      Automaton {Field: public.twice(lower(s))(string); Pattern: .*engineer}
+      Automaton {Field: twice(lower(s))(string); Pattern: data.*}
+      Automaton {Field: twice(lower(s))(string); Pattern: .*engineer}
 
 query
 SELECT id FROM docs WHERE joined(l) @@ ts_regexp('chef sous') ORDER BY id;
@@ -164,7 +164,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE joined(l) @@ ts_regexp('chef 
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: docs; Projections: id
   Index Filter:
-    Term {Field: public.joined(l)(string); Value: chef sous}
+    Term {Field: joined(l)(string); Value: chef sous}
 
 query
 SELECT id FROM docs WHERE lower(array_to_string(list_transform(l, lambda x: x.a), ' ')) @@ ts_regexp('data') ORDER BY id;
@@ -178,7 +178,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE lower(array_to_string(list_tr
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: docs; Projections: id
   Index Filter:
-    Term {Field: public.joined(l)(string); Value: data}
+    Term {Field: joined(l)(string); Value: data}
 
 query
 SELECT id FROM docs WHERE edu(l) @@ ts_regexp('data.engineer') ORDER BY id;
@@ -220,7 +220,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE suffixes(l) @@ ts_regexp('Sou
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: docs; Projections: id
   Index Filter:
-    Term {Field: public.suffixes(l); Value: Sous ous us s}
+    Term {Field: suffixes(l); Value: Sous ous us s}
 
 query
 SELECT id FROM docs WHERE tails(l, s) @@ ts_regexp('Data Engineer:x') ORDER BY id;
@@ -234,7 +234,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE tails(l, s) @@ ts_regexp('Dat
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: docs; Projections: id
   Index Filter:
-    Term {Field: public.tails(l, s); Value: Data Engineer:x}
+    Term {Field: tails(l, s); Value: Data Engineer:x}
 
 query
 SELECT id FROM docs
@@ -256,7 +256,7 @@ WHERE flatten(list_transform(l, lambda x: list_transform(
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: docs; Projections: id
   Index Filter:
-    Term {Field: public.tails(l, s); Value: Chef:p}
+    Term {Field: tails(l, s); Value: Chef:p}
 
 query
 SELECT id FROM docs
@@ -274,7 +274,7 @@ WHERE list_transform(l, lambda x: array_to_string(list_transform(range(1, len(x.
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: docs; Projections: id
   Index Filter:
-    Term {Field: public.suffixes(l); Value: Data ata ta a}
+    Term {Field: suffixes(l); Value: Data ata ta a}
 
 query
 SELECT id FROM docs WHERE tagged(l, v) @@ ts_regexp('Sous:chef x') ORDER BY id;
@@ -288,7 +288,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE tagged(l, v) @@ ts_regexp('So
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: docs; Projections: id
   Index Filter:
-    Term {Field: public.tagged(l, v); Value: Sous:chef x}
+    Term {Field: tagged(l, v); Value: Sous:chef x}
 
 query
 SELECT id FROM docs WHERE list_transform(l, lambda x: x.a || ':' || array_to_string(list_sort(v), ' ')) @@ ts_regexp('Data:data eng') ORDER BY id;
@@ -302,7 +302,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE list_transform(l, lambda x: x
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: docs; Projections: id
   Index Filter:
-    Term {Field: public.tagged(l, v); Value: Data:data eng}
+    Term {Field: tagged(l, v); Value: Data:data eng}
 
 query
 SELECT id FROM docs WHERE annotated(list_sort(v)) @@ ts_regexp('eng/2') ORDER BY id;
@@ -316,7 +316,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE annotated(list_sort(v)) @@ ts
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: docs; Projections: id
   Index Filter:
-    Term {Field: public.annotated(list_sort(v)); Value: eng/2}
+    Term {Field: annotated(list_sort(v, 'ASC', 'NULLS LAST')); Value: eng/2}
 
 query
 SELECT id FROM docs WHERE annotated(list_sort(v)) @@ ts_regexp('x/2') ORDER BY id;
@@ -330,7 +330,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE annotated(list_sort(v)) @@ ts
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: docs; Projections: id
   Index Filter:
-    Term {Field: public.annotated(list_sort(v)); Value: x/2}
+    Term {Field: annotated(list_sort(v, 'ASC', 'NULLS LAST')); Value: x/2}
 
 query
 SELECT id FROM docs WHERE counted(list_transform(l, lambda x: x.a)) @@ ts_regexp('Chef Sous\|2') ORDER BY id;
@@ -344,7 +344,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE counted(list_transform(l, lam
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: docs; Projections: id
   Index Filter:
-    Term {Field: public.counted(list_transform(l, (lambda x: x.a)))(string); Value: Chef Sous|2}
+    Term {Field: counted(list_transform(l, (lambda x: x.a)))(string); Value: Chef Sous|2}
 
 query
 SELECT id FROM docs WHERE counted(list_transform(l, lambda x: x.a)) @@ ts_regexp('\|0') ORDER BY id;
@@ -358,7 +358,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE counted(list_transform(l, lam
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: docs; Projections: id
   Index Filter:
-    Term {Field: public.counted(list_transform(l, (lambda x: x.a)))(string); Value: |0}
+    Term {Field: counted(list_transform(l, (lambda x: x.a)))(string); Value: |0}
 
 query
 SELECT id FROM docs WHERE reduced(list_sort(v)) @@ ts_regexp('\+data\+eng#2') ORDER BY id;
@@ -372,7 +372,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE reduced(list_sort(v)) @@ ts_r
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: docs; Projections: id
   Index Filter:
-    Term {Field: public.reduced(list_sort(v))(string); Value: +data+eng#2}
+    Term {Field: reduced(list_sort(v, 'ASC', 'NULLS LAST'))(string); Value: +data+eng#2}
 
 query
 SELECT id FROM docs WHERE reduced(list_sort(v)) @@ ts_regexp('#0') ORDER BY id;
@@ -386,7 +386,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE reduced(list_sort(v)) @@ ts_r
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: docs; Projections: id
   Index Filter:
-    Term {Field: public.reduced(list_sort(v))(string); Value: #0}
+    Term {Field: reduced(list_sort(v, 'ASC', 'NULLS LAST'))(string); Value: #0}
 
 query
 SELECT id FROM docs WHERE typed_join(list_sort(v)) @@ ts_regexp('chef;x') ORDER BY id;
@@ -400,7 +400,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE typed_join(list_sort(v)) @@ t
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: docs; Projections: id
   Index Filter:
-    Term {Field: public.typed_join(list_sort(v))(string); Value: "chef;x"}
+    Term {Field: typed_join(list_sort(v, 'ASC', 'NULLS LAST'))(string); Value: "chef;x"}
 
 query
 SELECT id FROM docs WHERE array_to_string(list_sort(v), ';') @@ ts_regexp('data;eng') ORDER BY id;
@@ -414,7 +414,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE array_to_string(list_sort(v),
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: docs; Projections: id
   Index Filter:
-    Term {Field: public.typed_join(list_sort(v))(string); Value: "data;eng"}
+    Term {Field: typed_join(list_sort(v, 'ASC', 'NULLS LAST'))(string); Value: "data;eng"}
 
 query
 SELECT id FROM docs WHERE list_transform(l, lambda x: array_to_string(list_sort(x.t), ' ')) @@ ts_regexp('x y') ORDER BY id;
@@ -428,7 +428,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE list_transform(l, lambda x: a
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: docs; Projections: id
   Index Filter:
-    Term {Field: list_transform(l, (lambda x: array_to_string(list_sort(x.t), ' '))); Value: x y}
+    Term {Field: list_transform(l, (lambda x: array_to_string(list_sort(x.t, 'ASC', 'NULLS LAST'), ' '))); Value: x y}
 
 query
 SELECT id FROM docs WHERE dup0(lower(s)) @@ ts_regexp('chefchef') ORDER BY id;
@@ -442,7 +442,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE dup0(lower(s)) @@ ts_regexp('
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: docs; Projections: id
   Index Filter:
-    Term {Field: public.dup0(lower(s))(string); Value: chefchef}
+    Term {Field: dup0(lower(s))(string); Value: chefchef}
 
 statement ok
 SET disabled_optimizers = 'expression_rewriter';
@@ -459,7 +459,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE dup0(lower(s)) @@ ts_regexp('
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: docs; Projections: id
   Index Filter:
-    Term {Field: public.dup0(lower(s))(string); Value: chefchef}
+    Term {Field: dup0(lower(s))(string); Value: chefchef}
 
 statement ok
 SET disabled_optimizers = '';
@@ -483,7 +483,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE flatten(list_transform(l, lam
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: docs; Projections: id
   Index Filter:
-    Term {Field: "flatten(list_transform(l, (lambda x: list_transform(\\"range\\"(1, (len(x.a) + 1)), (lambda i: substr(x.a, i))))))"; Value: ous}
+    Term {Field: flatten(list_transform(l, (lambda x: list_transform(range(1, (len(x.a) + 1)), (lambda i: substr(x.a, i)))))); Value: ous}
 
 query
 SELECT id FROM docs
@@ -501,7 +501,7 @@ WHERE list_transform(l, lambda x: list_aggr(list_transform(range(1, len(x.a) + 1
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: docs; Projections: id
   Index Filter:
-    Term {Field: "list_transform(l, (lambda x: list_aggr(list_transform(\\"range\\"(1, (len(x.a) + 1)), (lambda i: substr(x.a, i))), 'string_agg', ' ')))"; Value: Data ata ta a}
+    Term {Field: list_transform(l, (lambda x: list_aggr(list_transform(range(1, (len(x.a) + 1)), (lambda i: substr(x.a, i))), 'string_agg', ' '))); Value: Data ata ta a}
 
 query
 SELECT id FROM docs WHERE list_transform(l, lambda x: array_to_string(['p', 'q'], ' ')) @@ ts_regexp('p q') ORDER BY id;
@@ -544,7 +544,16 @@ EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE once(list_transform(l, lambda
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: docs; Projections: id
   Index Filter:
-    Term {Field: public.once(list_transform(l, (lambda y: y.a)))(string); Value: Chef Sous}
+    Term {Field: once(list_transform(l, (lambda y: y.a)))(string); Value: Chef Sous}
+
+# The name of a lambda's parameter means nothing.
+query
+EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE once(list_transform(l, lambda other: other.a)) @@ ts_regexp('Chef Sous');
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: docs; Projections: id
+  Index Filter:
+    Term {Field: once(list_transform(l, (lambda y: y.a)))(string); Value: Chef Sous}
 
 query
 SELECT id FROM docs WHERE either(v) @@ ts_regexp('chef') ORDER BY id;
@@ -558,7 +567,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE either(v) @@ ts_regexp('chef'
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: docs; Projections: id
   Index Filter:
-    Term {Field: public.either(v); Value: chef}
+    Term {Field: either(v); Value: chef}
 
 # A shared argument that the optimizer rewrites, a || chain or a cast of a
 # constant, matches too, also where the body uses it inside its own lambda.
@@ -586,7 +595,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM rewritten WHERE annotated(string_split(s
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: rewritten; Projections: id
   Index Filter:
-    Term {Field: public.annotated(string_split((((s || '-') || s) || '-x'), '-')); Value: x/3}
+    Term {Field: annotated(string_split((((s || '-') || s) || '-x'), '-')); Value: x/3}
 
 query
 SELECT id FROM rewritten WHERE twice(s || '-' || CAST(1 AS VARCHAR) || '-' || s) @@ ts_regexp('b-1-b') ORDER BY id;
@@ -600,7 +609,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM rewritten WHERE twice(s || '-' || CAST(1
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: rewritten; Projections: id
   Index Filter:
-    Term {Field: public.twice(((((s || '-') || CAST(1 AS VARCHAR)) || '-') || s))(string); Value: b-1-b}
+    Term {Field: twice(((((s || '-') || CAST(1 AS varchar)) || '-') || s))(string); Value: b-1-b}
 
 statement ok
 CREATE TABLE checked (id BIGINT, s VARCHAR);

@@ -1,0 +1,159 @@
+# What uses a type holds it: a column by whatever statement it came, a function,
+# a view. What stopped using it lets go.
+
+statement ok
+CREATE TYPE tyd_1 AS ENUM ('low');
+
+
+statement ok
+CREATE TYPE tyd_2 AS ENUM ('low', 'high');
+
+
+statement ok
+CREATE TYPE tyd_3 AS ENUM ('y');
+
+
+statement ok
+CREATE TYPE tyd_4 AS ENUM ('a');
+
+
+statement ok
+CREATE TABLE tyd_t (id INT, p tyd_1);
+
+
+statement ok
+INSERT INTO tyd_t VALUES (1, 'low');
+
+
+statement ok
+CREATE TABLE tyd_ctas AS SELECT 'a'::tyd_4 AS v;
+
+
+statement ok
+ALTER TABLE tyd_t ALTER COLUMN p TYPE tyd_2 USING p::text::tyd_2;
+
+
+statement ok
+ALTER TABLE tyd_t ADD COLUMN q tyd_3;
+
+
+statement ok
+DROP TYPE tyd_1;
+
+
+statement error
+DROP TYPE tyd_2;
+----
+db error: ERROR: cannot drop type tyd_2 because other objects depend on it
+DETAIL: column p of table tyd_t depends on type tyd_2
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement error
+DROP TYPE tyd_3;
+----
+db error: ERROR: cannot drop type tyd_3 because other objects depend on it
+DETAIL: column q of table tyd_t depends on type tyd_3
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement error
+DROP TYPE tyd_4;
+----
+db error: ERROR: cannot drop type tyd_4 because other objects depend on it
+DETAIL: column v of table tyd_ctas depends on type tyd_4
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+ALTER TABLE tyd_t DROP COLUMN q;
+
+
+statement ok
+DROP TYPE tyd_3;
+
+
+statement ok
+CREATE FUNCTION tyd_f(x tyd_2) RETURNS TEXT LANGUAGE sql AS 'SELECT x::text';
+
+
+statement ok
+CREATE VIEW tyd_v AS SELECT 'low'::tyd_2 AS a;
+
+
+statement error (?s)cannot drop type tyd_2 because other objects depend on it.*function tyd_f\(tyd_2\) depends on type tyd_2
+DROP TYPE tyd_2;
+
+
+statement error (?s)cannot drop type tyd_2 because other objects depend on it.*view tyd_v depends on type tyd_2
+DROP TYPE tyd_2;
+
+
+statement ok
+DROP TYPE tyd_2 CASCADE;
+
+
+query
+SELECT * FROM tyd_t;
+----
+id
+1
+
+
+statement error relation "tyd_v" does not exist
+SELECT * FROM tyd_v;
+
+
+query
+SELECT count(*) AS left_over FROM pg_proc WHERE proname = 'tyd_f';
+----
+left_over
+0
+
+
+statement ok
+DROP TABLE tyd_t, tyd_ctas;
+
+
+statement ok
+DROP TYPE tyd_4;
+
+
+# Each overload is an object of its own.
+statement ok
+CREATE FUNCTION tyd_u(INT) RETURNS INT LANGUAGE sql AS 'SELECT 1';
+
+
+statement ok
+CREATE FUNCTION tyd_u(TEXT) RETURNS INT LANGUAGE sql AS 'SELECT 2';
+
+
+statement ok
+CREATE VIEW tyd_uv AS SELECT tyd_u(1) AS a;
+
+
+statement ok
+DROP FUNCTION tyd_u(TEXT);
+
+
+statement error
+DROP FUNCTION tyd_u(INT);
+----
+db error: ERROR: cannot drop function tyd_u(integer) because other objects depend on it
+DETAIL: view tyd_uv depends on function tyd_u(integer)
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+query
+SELECT * FROM tyd_uv;
+----
+a
+1
+
+
+statement ok
+DROP FUNCTION tyd_u CASCADE;
+
+
+statement error relation "tyd_uv" does not exist
+SELECT * FROM tyd_uv;

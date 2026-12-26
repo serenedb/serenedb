@@ -22,12 +22,14 @@ def stub(row):
 
 
 def generate(gen, constants, all_types, bodies):
-    names = {}
+    names, unquoted = {}, {}
     for type_oid, row in all_types.items():
         element = all_types.get(row.typelem)
-        names[type_oid] = (element.typname + '[]'
-                           if element and element.typarray == type_oid
-                           else row.typname)
+        is_array = element and element.typarray == type_oid
+        name = element.typname if is_array else row.typname
+        dimension = '[]' if is_array else ''
+        names[type_oid] = ('"char"' if name == 'char' else name) + dimension
+        unquoted[type_oid] = name + dimension
     mapped = builtins.mapped_types()
     usable = {type_oid for type_oid, row in all_types.items()
               if row.typtype != 'p' and
@@ -56,22 +58,13 @@ def generate(gen, constants, all_types, bodies):
                            f'{constants[rettype]}, duckdb::FunctionStability::'
                            f'{STABILITIES[volatility]}}},')
             continue
-        if 'v' in modes:
-            select = ', '.join(f'NULL::{names[types[i]]} AS "{argnames[i]}"'
-                               for i in columns)
-            variadic = ', '.join(argnames[i] for i in inputs)
-            out.append(f'{{"pg_catalog", "{name}",\n R"(({variadic}) '
-                       f'AS TABLE SELECT {select} WHERE false)"}},')
-            continue
-        args = ', '.join(f'"{argnames[i]}" {names[types[i]]}' for i in inputs)
-        returns = ',\n                '.join(
-            f'"{argnames[i]}" {names[types[i]]}' for i in columns)
-        nulls = ', '.join(f'NULL::{names[types[i]]}' for i in columns)
-        out.append(f'{{"pg_catalog", "{name}",\n R"(({args})\n'
-                   f'  RETURNS TABLE({returns})\n'
-                   f'  LANGUAGE SQL\n'
-                   f'  BEGIN ATOMIC\n'
-                   f'    SELECT {nulls} WHERE false;\n'
-                   f'  END;)"}},')
+        parameters = ', '.join(
+            f'{{"{argnames[i]}"}}' if modes[i] == 'v' else
+            f'{{"{argnames[i]}", "{unquoted[types[i]]}"}}' for i in inputs)
+        select = ',\n         '.join(
+            f'NULL::{names[types[i]]} AS "{argnames[i]}"' for i in columns)
+        out.append(f'{{.name = "{name}",\n' +
+                   (f' .parameters = {{{parameters}}},\n' if inputs else '') +
+                   f' .query =\n R"(SELECT {select}\n  WHERE false)"}},')
     gen.write('function_stubs.gen.inc', out)
     gen.write('scalar_stubs.gen.inc', scalars)

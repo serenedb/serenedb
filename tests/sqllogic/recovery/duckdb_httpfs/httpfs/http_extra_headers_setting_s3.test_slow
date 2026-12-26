@@ -90,7 +90,7 @@ SELECT (current_setting('extra_http_headers')::MAP(VARCHAR, VARCHAR))['X-Setting
 current_setting	current_setting
 one	three
 
-statement error NULL is not a valid option for extra_http_headers
+statement error extra_http_headers setting cannot be NULL
 SET extra_http_headers = NULL;
 
 statement error extra_http_headers value for "X-Setting-Null" must not be NULL

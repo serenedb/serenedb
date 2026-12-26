@@ -39,15 +39,12 @@ id
 9
 NULL
 
-# sdb_logs only sees stored events. Keep them in memory instead of sending them to stdout.
-statement ok
-call enable_logging(level='debug', storage='memory');
-
+# The plan of a DELETE whose condition is never true has no scan of the table.
 statement ok
 DELETE FROM my_datalake.default_${__DATABASE__}.test WHERE id=NULL;
 
 query
-select count(*) from sdb_logs() where message like '%Could not find IcebergDelete source%';
+SELECT count(*) FROM my_datalake.default_${__DATABASE__}.test;
 ----
 count
-1
+11

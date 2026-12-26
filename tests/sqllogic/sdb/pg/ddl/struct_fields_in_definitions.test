@@ -1,0 +1,203 @@
+# s.a is the field a of the column s in every definition of a table, whatever
+# other columns, fields or the table itself are called.
+
+statement ok
+CREATE TABLE sfd_t (s STRUCT(a INT, b INT));
+
+
+statement ok
+CREATE INDEX sfd_a ON sfd_t ((s.a));
+
+
+query
+SELECT pg_get_indexdef('sfd_a'::regclass) AS def;
+----
+def
+CREATE INDEX sfd_a ON public.sfd_t USING inverted ((s.a))
+
+
+statement ok
+INSERT INTO sfd_t VALUES ({a: 1, b: 2}), ({a: 3, b: 4});
+
+
+query
+SELECT s.b FROM sfd_t WHERE s.a = 3;
+----
+b
+4
+
+
+statement ok
+CREATE TABLE sfd_c (id INT, s STRUCT(n INT), CONSTRAINT sfd_positive CHECK (s.n > 0));
+
+
+statement error violates check constraint "sfd_positive"
+INSERT INTO sfd_c VALUES (1, {n: 0});
+
+
+statement ok
+INSERT INTO sfd_c VALUES (1, {n: 1});
+
+
+# The table gets the name of the column.
+statement ok
+ALTER TABLE sfd_c RENAME TO s;
+
+
+statement error violates check constraint "sfd_positive"
+INSERT INTO s VALUES (2, {n: 0});
+
+
+query
+SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = 's'::regclass;
+----
+def
+CHECK ((s.n > 0))
+
+
+statement ok
+DROP TABLE s;
+
+
+# Each of two columns has a field with the name of the other one.
+statement ok
+CREATE TABLE sfd_two (k INT, s STRUCT(f INT), f STRUCT(s INT), CONSTRAINT sfd_first CHECK (s.f > 0));
+
+
+statement error violates check constraint "sfd_first"
+INSERT INTO sfd_two VALUES (1, {f: -1}, {s: 5});
+
+
+statement ok
+INSERT INTO sfd_two VALUES (2, {f: 5}, {s: -1});
+
+
+statement ok
+CREATE TABLE sfd_using (id INT, s STRUCT(a INT, b TEXT));
+
+
+statement ok
+INSERT INTO sfd_using VALUES (1, {a: 5, b: 'x'});
+
+
+statement ok
+ALTER TABLE sfd_using ALTER COLUMN s TYPE INT USING s.a;
+
+
+query
+SELECT * FROM sfd_using;
+----
+id	s
+1	5
+
+
+# An index over a field goes with its column.
+statement ok
+CREATE TABLE sfd_doc (id INT, sfd_doc VARIANT);
+
+
+statement ok
+CREATE INDEX sfd_doc_i ON sfd_doc USING inverted (id, ((sfd_doc.title)::text));
+
+
+statement ok
+INSERT INTO sfd_doc VALUES (1, '{"title": "one"}'::json::variant);
+
+
+statement ok
+ALTER TABLE sfd_doc DROP COLUMN sfd_doc;
+
+
+statement ok
+INSERT INTO sfd_doc VALUES (2);
+
+
+query
+SELECT count(*) AS rows, (SELECT count(*) FROM pg_class WHERE relname = 'sfd_doc_i') AS indexes FROM sfd_doc;
+----
+rows	indexes
+2	0
+
+
+# A default is changed with the fields of its column.
+statement ok
+CREATE TABLE sfd_d (s STRUCT(a INT, b INT) DEFAULT {a: 1, b: 2});
+
+
+statement ok
+ALTER TABLE sfd_d RENAME s.a TO c;
+
+
+statement ok
+INSERT INTO sfd_d DEFAULT VALUES;
+
+
+query
+SELECT s::text AS s FROM sfd_d;
+----
+s
+{'c': 1, 'b': 2}
+
+
+statement ok
+CREATE TABLE sfd_deep (s STRUCT(s2 STRUCT(a INT)) DEFAULT {s2: {a: 1}});
+
+
+statement ok
+ALTER TABLE sfd_deep RENAME s.s2 TO x;
+
+
+statement ok
+INSERT INTO sfd_deep DEFAULT VALUES;
+
+
+query
+SELECT s::text AS s FROM sfd_deep;
+----
+s
+{'x': {'a': 1}}
+
+
+statement ok
+CREATE TABLE sfd_add (id INT, v STRUCT(a INT) DEFAULT {a: 1});
+
+
+statement ok
+INSERT INTO sfd_add (id) VALUES (1);
+
+
+statement ok
+ALTER TABLE sfd_add ADD COLUMN v.c INT DEFAULT 7;
+
+
+statement ok
+INSERT INTO sfd_add (id) VALUES (2);
+
+
+query
+SELECT id, v::text AS v FROM sfd_add ORDER BY id;
+----
+id	v
+1	{'a': 1, 'c': 7}
+2	{'a': 1, 'c': 7}
+
+
+statement ok
+ALTER TABLE sfd_add DROP COLUMN v.a;
+
+
+statement ok
+INSERT INTO sfd_add (id) VALUES (3);
+
+
+query
+SELECT id, v::text AS v FROM sfd_add ORDER BY id;
+----
+id	v
+1	{'c': 7}
+2	{'c': 7}
+3	{'c': 7}
+
+
+statement ok
+DROP TABLE sfd_t, sfd_two, sfd_using, sfd_doc, sfd_d, sfd_deep, sfd_add;

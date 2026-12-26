@@ -1,28 +1,29 @@
 statement ok
-SET preserve_identifier_case = 'uppercase';
+CREATE SEQUENCE snc_seq;
 
 
 statement ok
-CREATE SEQUENCE snc_seq;
+CREATE SEQUENCE "SNC_SEQ" START 100;
 
 
 query
 SELECT nextval('snc_seq') AS n, currval('SNC_SEQ') AS c, setval('snc_seq', 10) AS s, nextval('"SNC_SEQ"') AS q;
 ----
-N	C	S	Q
-1	1	10	11
+n	c	s	q
+1	1	10	100
 
 
 query
-SELECT sequence_name FROM sdb_sequences() WHERE database_name = current_database() AND sequence_name ILIKE 'snc%';
+SELECT sequence_name FROM sdb_sequences() WHERE database_name = current_database() AND sequence_name ILIKE 'snc%' ORDER BY sequence_name;
 ----
 sequence_name
 SNC_SEQ
+snc_seq
 
 
 statement ok
-DROP SEQUENCE snc_seq;
+DROP SEQUENCE SNC_SEQ;
 
 
 statement ok
-RESET preserve_identifier_case;
+DROP SEQUENCE "SNC_SEQ";

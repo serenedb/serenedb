@@ -47,7 +47,7 @@
 #include <functional>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/duckdb.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/main/connection.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <span>
 #include <string>
@@ -56,8 +56,8 @@
 #include <tuple>
 #include <vector>
 
-#include "engine_context.h"
-#include "server/utils/stack_trace.h"
+#include "engine_context.hpp"
+#include "server/utils/stack_trace.hpp"
 
 extern "C" void SdbBadCfiSpin(const std::atomic<bool>* stop);
 extern "C" void SdbHeldCfiSpin(const std::atomic<uint64_t>* hold,
@@ -633,7 +633,7 @@ TEST(StackTrace, AHandlerStuckUnwindingStopsUnwindingUntilItReturns) {
 bool InStackHandler(pid_t tid) { return SignalInMask(tid, "SigBlk", SIGRTMIN); }
 
 TEST(StackTrace, AQueryWaitingForAnotherCollectionStopsWhenInterrupted) {
-  duckdb::Connection waiter{irs::Runtime::Get().Db()};
+  duckdb::Connection waiter;
   std::atomic<uint64_t> hold = 1;
   std::atomic<bool> stop = false;
   Thread held{[&] { SdbHeldCfiSpin(&hold, &stop); }};

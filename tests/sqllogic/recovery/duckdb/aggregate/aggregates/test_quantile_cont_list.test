@@ -90,7 +90,7 @@ SELECT quantile_cont(r, []) FROM quantiles
 {}
 
 statement ok
-pragma threads=4
+SET threads=4
 
 # single GROUP
 query

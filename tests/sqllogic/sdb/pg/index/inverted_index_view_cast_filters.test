@@ -1,0 +1,112 @@
+control substitution on
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY cast_filter_words AS split_text(case := 'lower') WITH (frequency, position);
+
+
+statement ok
+COPY (SELECT i AS id, 'red fox ' || i AS body, i AS n FROM range(5) t(i))
+TO '${__TEST_DIR__}/cast_filter_1.parquet' (FORMAT parquet);
+
+
+statement ok
+COPY (SELECT i::INTEGER AS id, 'red fox ' || i AS body, i::INTEGER AS n FROM range(5, 10) t(i))
+TO '${__TEST_DIR__}/cast_filter_2.parquet' (FORMAT parquet);
+
+
+statement ok
+CREATE VIEW cast_filter AS
+  SELECT id, body, n::VARCHAR AS n FROM read_parquet('${__TEST_DIR__}/cast_filter_*.parquet');
+
+
+statement ok
+CREATE INDEX cast_filter_i ON cast_filter USING inverted(body cast_filter_words);
+
+
+query
+SELECT id, n FROM cast_filter_i WHERE body @@ 'fox' AND n IN ('2', '7') ORDER BY id;
+----
+id	n
+2	2
+7	7
+
+
+query
+SELECT id, n FROM cast_filter_i WHERE body @@ 'fox' AND id IN (2, 7) ORDER BY id;
+----
+id	n
+2	2
+7	7
+
+
+query
+SELECT id FROM cast_filter_i WHERE body @@ 'fox' ORDER BY n DESC LIMIT 2;
+----
+id
+9
+8
+
+
+statement ok
+CREATE VIEW cast_filter_star AS
+  SELECT * REPLACE (n::DOUBLE AS n) FROM read_parquet('${__TEST_DIR__}/cast_filter_*.parquet');
+
+
+statement ok
+CREATE INDEX cast_filter_star_i ON cast_filter_star USING inverted(body cast_filter_words);
+
+
+query
+SELECT id, n FROM cast_filter_star_i WHERE body @@ 'fox' AND n > 7.5 ORDER BY id;
+----
+id	n
+8	8
+9	9
+
+
+query
+SELECT id FROM cast_filter_star_i WHERE body @@ 'fox' ORDER BY n DESC LIMIT 2;
+----
+id
+9
+8
+
+
+# Columns that come with the file have casts too.
+statement ok
+COPY (SELECT i AS id, 'red fox ' || i AS body, i % 2 AS part FROM range(4) t(i))
+TO '${__TEST_DIR__}/cast_filter_parts' (FORMAT parquet, PARTITION_BY (part));
+
+
+statement ok
+CREATE VIEW cast_filter_parts AS
+  SELECT id, body, part::VARCHAR AS part, file_row_number::VARCHAR AS line
+  FROM read_parquet('${__TEST_DIR__}/cast_filter_parts/*/*.parquet', hive_partitioning = true, file_row_number = true);
+
+
+statement ok
+CREATE INDEX cast_filter_parts_i ON cast_filter_parts USING inverted(body cast_filter_words);
+
+
+query
+SELECT id, part, line FROM cast_filter_parts_i WHERE body @@ 'fox' AND part = '1' ORDER BY id;
+----
+id	part	line
+1	1	0
+3	1	1
+
+
+query
+SELECT id FROM cast_filter_parts_i WHERE body @@ 'fox' AND line = '1' ORDER BY id;
+----
+id
+2
+3
+
+
+statement ok
+DROP VIEW cast_filter, cast_filter_star, cast_filter_parts CASCADE;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY cast_filter_words;

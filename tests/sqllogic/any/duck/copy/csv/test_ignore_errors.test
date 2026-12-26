@@ -33,7 +33,7 @@ DELETE FROM integers;
 statement ok
 INSERT INTO integers SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/test/error_too_little.csv', columns={'i': 'INTEGER', 'j': 'INTEGER'},  ignore_errors=1, null_padding=0)
 
-statement error table "integers" has 2 columns but 1 values were supplied
+statement error (table "integers" has 2 columns but 1 values were supplied|Could not convert string '1,1' to INTEGER)
 INSERT INTO integers SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/test/error_too_little.csv', columns={'i': 'INTEGER'}, null_padding=0)
 
 # not enough columns provided

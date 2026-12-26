@@ -1,0 +1,127 @@
+# description: CREATE LOCAL TEMP[ORARY] creates a temporary entry
+
+statement ok
+CREATE LOCAL TEMP TABLE t1(i INTEGER);
+
+statement ok
+CREATE OR REPLACE LOCAL TEMPORARY TABLE t2(i INTEGER);
+
+statement ok
+CREATE LOCAL TEMP TABLE IF NOT EXISTS t3 AS SELECT 42 AS i;
+
+statement ok
+CREATE TABLE t4(i INTEGER);
+
+query
+SELECT table_name, temporary
+FROM sdb_tables()
+WHERE NOT internal AND (database_name = current_database() OR temporary)
+ORDER BY table_name;
+----
+table_name	temporary
+t1	t
+t2	t
+t3	t
+t4	f
+
+statement ok
+CREATE LOCAL TEMP VIEW v1 AS SELECT 42 AS i;
+
+query
+SELECT view_name, temporary
+FROM sdb_views()
+WHERE NOT internal AND (database_name = current_database() OR temporary)
+ORDER BY view_name;
+----
+view_name	temporary
+v1	t
+
+statement ok
+CREATE LOCAL TEMPORARY SEQUENCE s1;
+
+query
+SELECT sequence_name, temporary
+FROM sdb_sequences()
+WHERE database_name = current_database() OR temporary
+ORDER BY sequence_name;
+----
+sequence_name	temporary
+s1	t
+
+# LOCAL has to be followed by TEMP or TEMPORARY
+statement error
+CREATE LOCAL TABLE t5(i INTEGER);
+----
+db error: ERROR: syntax error at or near "TABLE"
+
+
+statement error
+CREATE LOCAL PERSISTENT TABLE t5(i INTEGER);
+----
+db error: ERROR: syntax error at or near "PERSISTENT"
+
+
+statement error
+CREATE GLOBAL TEMP TABLE t5(i INTEGER);
+----
+db error: ERROR: syntax error at or near "GLOBAL"
+
+
+statement error
+CREATE LOCAL TEMP INDEX idx ON t4(i);
+----
+db error: ERROR: Temporary indexes are not supported
+
+
+# dropping a secret takes no LOCAL
+statement error
+DROP LOCAL TEMPORARY SECRET s;
+----
+db error: ERROR: syntax error at or near "LOCAL"
+
+
+# there are no unlogged tables: UNLOGGED is not accepted and ignored
+statement error
+CREATE UNLOGGED TABLE t5(i INTEGER);
+----
+db error: ERROR: syntax error at or near "UNLOGGED"
+
+
+statement error
+CREATE UNLOGGED TABLE t5 AS SELECT 42 AS i;
+----
+db error: ERROR: syntax error at or near "UNLOGGED"
+
+
+statement error
+CREATE UNLOGGED VIEW v2 AS SELECT 42 AS i;
+----
+db error: ERROR: syntax error at or near "UNLOGGED"
+
+
+statement error
+CREATE UNLOGGED SEQUENCE s2;
+----
+db error: ERROR: syntax error at or near "UNLOGGED"
+
+
+statement error
+CREATE TEMP UNLOGGED TABLE t5(i INTEGER);
+----
+db error: ERROR: syntax error at or near "UNLOGGED"
+
+
+query
+SELECT count(*) FROM sdb_tables() WHERE table_name = 't5' AND database_name = current_database();
+----
+count
+0
+
+# both remain usable as identifiers
+statement ok
+CREATE TABLE local(unlogged INTEGER);
+
+query
+SELECT local.unlogged FROM local;
+----
+unlogged

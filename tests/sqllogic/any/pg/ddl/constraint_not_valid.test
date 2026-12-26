@@ -1,0 +1,252 @@
+# A constraint that is NOT VALID holds for every new row and leaves the old ones
+# alone until VALIDATE CONSTRAINT looks at them.
+
+statement ok
+CREATE TABLE cnv_p (id INT PRIMARY KEY);
+
+
+statement ok
+INSERT INTO cnv_p VALUES (1);
+
+
+statement ok
+CREATE TABLE cnv_c (id INT PRIMARY KEY, p_id INT, note TEXT);
+
+
+statement ok
+INSERT INTO cnv_c (id, p_id) VALUES (1, 1), (2, 7);
+
+
+statement error
+ALTER TABLE cnv_c ADD CONSTRAINT cnv_c_p_fk FOREIGN KEY (p_id) REFERENCES cnv_p (id);
+----
+db error: ERROR: insert or update on table "cnv_c" violates foreign key constraint "cnv_c_p_fk"
+DETAIL: Key (p_id)=(7) is not present in table "cnv_p".
+
+
+statement ok
+ALTER TABLE cnv_c ADD CONSTRAINT cnv_c_p_fk FOREIGN KEY (p_id) REFERENCES cnv_p (id) NOT VALID;
+
+
+query
+SELECT convalidated, replace(pg_get_constraintdef(oid), 'public.', '') AS def
+FROM pg_constraint WHERE conname = 'cnv_c_p_fk';
+----
+convalidated	def
+f	FOREIGN KEY (p_id) REFERENCES cnv_p(id) NOT VALID
+
+
+statement error
+INSERT INTO cnv_c (id, p_id) VALUES (3, 8);
+----
+db error: ERROR: insert or update on table "cnv_c" violates foreign key constraint "cnv_c_p_fk"
+DETAIL: Key (p_id)=(8) is not present in table "cnv_p".
+
+
+statement error
+UPDATE cnv_c SET p_id = 8 WHERE id = 1;
+----
+db error: ERROR: insert or update on table "cnv_c" violates foreign key constraint "cnv_c_p_fk"
+DETAIL: Key (p_id)=(8) is not present in table "cnv_p".
+
+
+statement error
+DELETE FROM cnv_p WHERE id = 1;
+----
+db error: ERROR: update or delete on table "cnv_p" violates foreign key constraint "cnv_c_p_fk" on table "cnv_c"
+DETAIL: Key (id)=(1) is still referenced from table "cnv_c".
+
+
+# The old row can still be changed, as long as its key stays.
+statement ok
+UPDATE cnv_c SET note = 'changed' WHERE id = 2;
+
+
+statement ok
+UPDATE cnv_c SET id = 20 WHERE id = 2;
+
+
+statement ok
+UPDATE cnv_c SET p_id = p_id WHERE id = 20;
+
+
+statement ok
+INSERT INTO cnv_c VALUES (20, 7, 'changed') ON CONFLICT (id) DO UPDATE SET p_id = EXCLUDED.p_id;
+
+
+# A row that takes the key is a new one, also when the old row gives it up.
+statement error
+UPDATE cnv_c SET p_id = 7 WHERE id IN (1, 20);
+----
+db error: ERROR: insert or update on table "cnv_c" violates foreign key constraint "cnv_c_p_fk"
+DETAIL: Key (p_id)=(7) is not present in table "cnv_p".
+
+
+statement error
+UPDATE cnv_c SET p_id = CASE id WHEN 1 THEN 7 ELSE 1 END;
+----
+db error: ERROR: insert or update on table "cnv_c" violates foreign key constraint "cnv_c_p_fk"
+DETAIL: Key (p_id)=(7) is not present in table "cnv_p".
+
+
+statement error
+INSERT INTO cnv_c (id, p_id) VALUES (3, 7) ON CONFLICT (id) DO UPDATE SET p_id = EXCLUDED.p_id;
+----
+db error: ERROR: insert or update on table "cnv_c" violates foreign key constraint "cnv_c_p_fk"
+DETAIL: Key (p_id)=(7) is not present in table "cnv_p".
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+UPDATE cnv_c SET note = 'changed' WHERE id = 20;
+
+
+statement error
+INSERT INTO cnv_c (id, p_id) VALUES (3, 7);
+----
+db error: ERROR: insert or update on table "cnv_c" violates foreign key constraint "cnv_c_p_fk"
+DETAIL: Key (p_id)=(7) is not present in table "cnv_p".
+
+
+statement ok
+ROLLBACK;
+
+
+statement error
+ALTER TABLE cnv_c VALIDATE CONSTRAINT cnv_c_p_fk;
+----
+db error: ERROR: insert or update on table "cnv_c" violates foreign key constraint "cnv_c_p_fk"
+DETAIL: Key (p_id)=(7) is not present in table "cnv_p".
+
+
+query
+SELECT * FROM cnv_c ORDER BY id;
+----
+id	p_id	note
+1	1	NULL
+20	7	changed
+
+
+statement ok
+DELETE FROM cnv_c WHERE p_id = 7;
+
+
+statement ok
+ALTER TABLE cnv_c VALIDATE CONSTRAINT cnv_c_p_fk;
+
+
+statement ok
+ALTER TABLE cnv_c VALIDATE CONSTRAINT cnv_c_p_fk;
+
+
+query
+SELECT convalidated, replace(pg_get_constraintdef(oid), 'public.', '') AS def
+FROM pg_constraint WHERE conname = 'cnv_c_p_fk';
+----
+convalidated	def
+t	FOREIGN KEY (p_id) REFERENCES cnv_p(id)
+
+
+statement error
+ALTER TABLE cnv_c VALIDATE CONSTRAINT nope;
+----
+db error: ERROR: constraint "nope" of relation "cnv_c" does not exist
+
+
+statement error
+ALTER TABLE cnv_c VALIDATE CONSTRAINT cnv_c_pkey;
+----
+db error: ERROR: cannot validate constraint "cnv_c_pkey" of relation "cnv_c"
+DETAIL: This operation is not supported for this type of constraint.
+
+
+# A new column can bring its key along.
+statement ok
+ALTER TABLE cnv_c ADD COLUMN q_id INT REFERENCES cnv_p (id);
+
+
+statement error
+INSERT INTO cnv_c (id, p_id, q_id) VALUES (4, 1, 9);
+----
+db error: ERROR: insert or update on table "cnv_c" violates foreign key constraint "cnv_c_q_id_fkey"
+DETAIL: Key (q_id)=(9) is not present in table "cnv_p".
+
+
+statement ok
+INSERT INTO cnv_c (id, p_id, q_id) VALUES (4, 1, 1);
+
+
+statement error
+ALTER TABLE cnv_c ADD COLUMN r_id INT DEFAULT 9 REFERENCES cnv_p (id);
+----
+db error: ERROR: insert or update on table "cnv_c" violates foreign key constraint "cnv_c_r_id_fkey"
+DETAIL: Key (r_id)=(9) is not present in table "cnv_p".
+
+
+statement error
+ALTER TABLE cnv_c ADD CONSTRAINT cnv_pos CHECK (id > 1);
+----
+db error: ERROR: check constraint "cnv_pos" of relation "cnv_c" is violated by some row
+
+
+statement ok
+ALTER TABLE cnv_c ADD CONSTRAINT cnv_pos CHECK (id > 1) NOT VALID;
+
+
+statement error
+INSERT INTO cnv_c VALUES (0, 1, NULL, 1);
+----
+db error: ERROR: new row for relation "cnv_c" violates check constraint "cnv_pos"
+DETAIL: Failing row contains (0, 1, null, 1).
+
+
+statement error
+UPDATE cnv_c SET q_id = 1 WHERE id = 1;
+----
+db error: ERROR: new row for relation "cnv_c" violates check constraint "cnv_pos"
+DETAIL: Failing row contains (1, 1, null, 1).
+
+
+statement error
+ALTER TABLE cnv_c VALIDATE CONSTRAINT cnv_pos;
+----
+db error: ERROR: check constraint "cnv_pos" of relation "cnv_c" is violated by some row
+
+
+statement ok
+DELETE FROM cnv_c WHERE id = 1;
+
+
+statement ok
+ALTER TABLE cnv_c VALIDATE CONSTRAINT cnv_pos;
+
+
+query
+SELECT conname, convalidated FROM pg_constraint
+WHERE conrelid = 'cnv_c'::regclass AND contype IN ('c', 'f') ORDER BY conname;
+----
+conname	convalidated
+cnv_c_p_fk	t
+cnv_c_q_id_fkey	t
+cnv_pos	t
+
+
+statement error
+ALTER TABLE cnv_c ADD CONSTRAINT cnv_u UNIQUE (q_id) NOT VALID;
+----
+db error: ERROR: UNIQUE constraints cannot be marked NOT VALID
+
+
+statement ok
+ALTER TABLE cnv_c DROP CONSTRAINT cnv_c_p_fk, DROP CONSTRAINT cnv_pos;
+
+
+statement ok
+INSERT INTO cnv_c VALUES (0, 8, NULL, NULL);
+
+
+statement ok
+DROP TABLE cnv_c, cnv_p;

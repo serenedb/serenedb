@@ -20,13 +20,8 @@
 
 #include "iresearch/httpfs/settings.hpp"
 
-#include <absl/algorithm/container.h>
-#include <absl/strings/ascii.h>
-#include <absl/strings/match.h>
-
 #include <chrono>
 #include <cstdlib>
-#include <iresearch/common/exception.hpp>
 #include <iresearch/common/local_file_system.hpp>
 #include <iresearch/http/settings.hpp>
 #include <iresearch/httpfs/s3/config.hpp>
@@ -34,81 +29,39 @@
 #include <iresearch/main/client_context_file_opener.hpp>
 #include <iresearch/main/secret/secret.hpp>
 #include <iresearch/main/settings.hpp>
+#include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <string_view>
 
 namespace irs::httpfs {
 namespace {
 
-void MergeHeaders(const duckdb::Value& headers, http::Options& options) {
-  if (headers.IsNull()) {
-    return;
-  }
-  if (headers.type().id() != duckdb::LogicalTypeId::MAP) {
-    throw duckdb::InvalidInputException(
-      "extra_http_headers must be a MAP(VARCHAR, VARCHAR), got \"%s\"",
-      headers.type().ToString());
-  }
-  for (const auto& child : duckdb::MapValue::GetChildren(headers)) {
-    const auto& pair = duckdb::StructValue::GetChildren(child);
-    auto name = pair[0].GetValue<std::string>();
-    if (pair[1].IsNull()) {
-      throw duckdb::InvalidInputException(
-        "extra_http_headers value for \"%s\" must not be NULL", name);
-    }
-    auto value = pair[1].GetValue<std::string>();
-    auto it = absl::c_find_if(options.extra_headers, [&](const auto& header) {
-      return absl::EqualsIgnoreCase(header.first, name);
-    });
-    if (it != options.extra_headers.end()) {
-      it->second = std::move(value);
-    } else {
-      options.extra_headers.emplace_back(std::move(name), std::move(value));
-    }
-  }
-}
-
 bool Disabled(const duckdb::Value& value) {
-  return !value.IsNull() && !value.GetValue<bool>();
+  return !value.IsNull() && !duckdb::BooleanValue::Get(value);
 }
 
-void ChangeUrlParameters(duckdb::DBConfig& config, const duckdb::Value& next) {
-  duckdb::Value current;
-  if (!Disabled(next) &&
-      config.TryGetCurrentSetting(duckdb::Identifier{s3::kUrlParameters},
-                                  current) &&
-      Disabled(current)) {
-    throw duckdb::InvalidInputException(
-      "%s cannot be changed after being explicitly disabled",
-      s3::kUrlParameters);
+void AtLeastOne(const duckdb::Value& value, std::string_view setting) {
+  if (duckdb::UBigIntValue::Get(value) == 0) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(setting, " must be at least 1"));
   }
 }
 
-void AtLeastOne(const duckdb::Value& value, const char* setting) {
-  if (value.IsNull() || value.GetValue<uint64_t>() == 0) {
-    throw duckdb::InvalidInputException("%s must be at least 1", setting);
-  }
-}
-
-void SetFromEnvironment(duckdb::DBConfig& config, const char* setting,
+void SetFromEnvironment(duckdb::RuntimeConfig& config, const char* setting,
                         const char* variable) {
   const char* value = std::getenv(variable);
   if (!value) {
     return;
   }
-  const auto lower = absl::AsciiStrToLower(value);
-  if (lower == "true" || lower == "false") {
-    config.SetOption(duckdb::Identifier{setting},
-                     duckdb::Value::BOOLEAN(lower == "true"));
-  } else {
-    config.SetOption(duckdb::Identifier{setting}, duckdb::Value{value});
-  }
+  config.SetOptionByName(setting, duckdb::Value{value});
 }
 
 }  // namespace
 
 http::Options HttpOptions(duckdb::optional_ptr<duckdb::FileOpener> opener,
-                          duckdb::FileOpenerInfo& info,
+                          std::string_view path,
                           std::span<const char* const> secret_types) {
-  auto options = http::ReadOptions(opener, &info);
+  auto options = http::ReadOptions(opener);
   if (!opener) {
     return options;
   }
@@ -118,33 +71,26 @@ http::Options HttpOptions(duckdb::optional_ptr<duckdb::FileOpener> opener,
   if (secret_types.empty()) {
     return options;
   }
-  duckdb::KeyValueSecretReader reader{
-    *opener, &info, const_cast<const char**>(secret_types.data()),
-    secret_types.size()};
+  duckdb::KeyValueSecretReader reader{*opener, path, secret_types};
   duckdb::Value value;
-  if (reader.TryGetSecretKey(duckdb::Identifier{"http_proxy"}, value) &&
-      !value.IsNull()) {
-    if (auto proxy = value.ToString(); !proxy.empty()) {
+  if (reader.TryGetSecretKey("http_proxy", value) && !value.IsNull()) {
+    if (const auto proxy = value.ToString(); !proxy.empty()) {
       http::ParseProxy(proxy, options.proxy);
     }
   }
-  if (reader.TryGetSecretKey(duckdb::Identifier{"verify_ssl"}, value) &&
-      !value.IsNull()) {
+  if (reader.TryGetSecretKey("verify_ssl", value) && !value.IsNull()) {
     options.verify = value.GetValue<bool>();
   }
-  reader.TryGetSecretKey(duckdb::Identifier{"http_proxy_username"},
-                         options.proxy.username);
-  reader.TryGetSecretKey(duckdb::Identifier{"http_proxy_password"},
-                         options.proxy.password);
-  reader.TryGetSecretKey(duckdb::Identifier{"bearer_token"},
-                         options.bearer_token);
-  if (reader.TryGetSecretKey(duckdb::Identifier{"extra_http_headers"}, value)) {
-    MergeHeaders(value, options);
+  reader.TryGetSecretKey("http_proxy_username", options.proxy.username);
+  reader.TryGetSecretKey("http_proxy_password", options.proxy.password);
+  reader.TryGetSecretKey("bearer_token", options.bearer_token);
+  if (reader.TryGetSecretKey("extra_http_headers", value)) {
+    http::MergeHeaders(value, options.extra_headers);
   }
   return options;
 }
 
-void ApplyEnvironment(duckdb::DBConfig& config) {
+void ApplyEnvironment(duckdb::RuntimeConfig& config) {
   SetFromEnvironment(config, "s3_region", "AWS_DEFAULT_REGION");
   SetFromEnvironment(config, "s3_region", "AWS_REGION");
   SetFromEnvironment(config, "s3_endpoint", "SDB_S3_ENDPOINT");
@@ -191,18 +137,11 @@ Value ExtraHttpHeadersSetting::GetDefault() {
 }
 
 void ExtraHttpHeadersSetting::OnSet(SettingCallbackInfo&, Value& parameter) {
-  if (parameter.IsNull()) {
-    throw InvalidInputException(
-      "NULL is not a valid option for extra_http_headers");
-  }
-  irs::http::Options options;
-  irs::httpfs::MergeHeaders(parameter, options);
+  std::vector<std::pair<std::string, std::string>> headers;
+  irs::http::MergeHeaders(parameter, headers);
 }
 
 void CaCertFileSetting::OnSet(SettingCallbackInfo& info, Value& parameter) {
-  if (parameter.IsNull()) {
-    throw InvalidInputException("NULL is not a valid option for ca_cert_file");
-  }
   const auto& value = StringValue::Get(parameter);
   if (value.empty()) {
     return;
@@ -217,11 +156,6 @@ void CaCertFileSetting::OnSet(SettingCallbackInfo& info, Value& parameter) {
 }
 
 void S3UrlStyleSetting::OnSet(SettingCallbackInfo&, Value& parameter) {
-  if (parameter.IsNull()) {
-    throw InvalidInputException(
-      "s3_url_style must be 'vhost', 'virtual', 'path' or an empty string, "
-      "not NULL");
-  }
   irs::httpfs::s3::ParseStyle(StringValue::Get(parameter));
 }
 
@@ -238,7 +172,7 @@ Value S3ListConcurrencySetting::GetDefault() {
 }
 
 void S3ListConcurrencySetting::OnSet(SettingCallbackInfo&, Value& parameter) {
-  irs::httpfs::AtLeastOne(parameter, "s3_list_concurrency");
+  irs::httpfs::AtLeastOne(parameter, Name);
 }
 
 Value S3UploaderPartsInFlightSetting::GetDefault() {
@@ -247,13 +181,17 @@ Value S3UploaderPartsInFlightSetting::GetDefault() {
 
 void S3UploaderPartsInFlightSetting::OnSet(SettingCallbackInfo&,
                                            Value& parameter) {
-  irs::httpfs::AtLeastOne(parameter, "s3_uploader_parts_in_flight");
+  irs::httpfs::AtLeastOne(parameter, Name);
 }
 
 void S3EnableDeprecatedUrlParametersSetting::OnSet(SettingCallbackInfo& info,
                                                    Value& parameter) {
-  irs::httpfs::ChangeUrlParameters(
-    info.config, info.is_reset ? Value{LogicalType::BOOLEAN} : parameter);
+  if (!irs::httpfs::Disabled(parameter) &&
+      irs::httpfs::Disabled(Settings::Find(info.config, SettingIndex).value)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
+      ERR_MSG(Name, " cannot be changed after being explicitly disabled"));
+  }
 }
 
 }  // namespace duckdb

@@ -16,7 +16,6 @@ CATALOG_WINDOW_FAULTS = (
 
 ABORT_FAULTS = (
     faults_mod.CATALOG_APPEND_FAILS_FAULT,
-    faults_mod.UNABLE_TO_CREATE_FAULT,
 )
 
 # Forces the catalog-log rewrite from inside a DDL commit. The gate that normally

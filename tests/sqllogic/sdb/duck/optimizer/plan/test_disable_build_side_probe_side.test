@@ -4,7 +4,7 @@ control comparemode duckdb
 # description: Test that disabling BuildProbeSideOptimizer does not swap RIGHT joins to LEFT
 
 statement ok
-pragma explain_output='optimized_only'
+SET explain_output='optimized_only'
 
 statement ok
 set disabled_optimizers to 'build_side_probe_side';

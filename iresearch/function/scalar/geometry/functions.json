@@ -29,10 +29,18 @@
     "name": "st_intersects_extent",
     "parameters": "geom1,geom2",
     "description": "Returns true if the geometries bounding boxes intersect",
+    "example": "ST_Intersects_Extent('POINT(5 5)'::GEOMETRY, 'LINESTRING(0 0, 10 20)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "&&",
+    "struct": "ExtentsOverlapFun",
+    "parameters": "geom1,geom2",
+    "description": "Returns true if the geometries bounding boxes intersect, whatever their coordinate reference systems",
     "example": "'POINT(5 5)'::GEOMETRY && 'LINESTRING(0 0, 10 20)'::GEOMETRY;",
     "categories": ["geometry"],
-    "type": "scalar_function",
-    "aliases": ["&&"]
+    "type": "scalar_function"
   },
   {
     "name": "st_crs",

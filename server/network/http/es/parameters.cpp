@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/es/parameters.h"
+#include "network/http/es/parameters.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -34,7 +34,7 @@
 #include <string>
 #include <string_view>
 
-#include "network/http/es/common.h"
+#include "network/http/es/common.hpp"
 
 namespace sdb::network::http::es {
 namespace {

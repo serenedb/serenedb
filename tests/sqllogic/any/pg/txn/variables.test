@@ -28,6 +28,9 @@ repeatable read
 statement ok
 SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
 
+statement ok
+SET TRANSACTION ISOLATION LEVEL SERIALIZABLE;
+
 
 # Variables unchanged after the error
 query

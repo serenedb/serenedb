@@ -27,8 +27,7 @@ connection t1
 statement error
 INSERT INTO crd_t VALUES (3, 3);
 ----
-db error: ERROR: table "crd_t" was altered by a concurrent transaction
-HINT: Retry the transaction.
+db error: ERROR: could not serialize access due to concurrent update of "crd_t"
 
 
 connection t1

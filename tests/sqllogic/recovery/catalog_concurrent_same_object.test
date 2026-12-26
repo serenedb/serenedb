@@ -1,31 +1,14 @@
 control substitution on
 
 # ----------------------------------------------------------------------
-# Two transactions writing the same catalog object: the second one is
-# refused with 40001.
+# Two transactions that change the same object: the first commit wins, the
+# second one gets 40001 at its COMMIT. What an object is called, who owns
+# it, what is granted on it and its comment are one half of it, how it is
+# defined is the other, and changes of different halves both stay.
 #
-# This is DuckDB's answer for its own catalog, and it is now ours,
-# because it is the same mechanism: a SereneDB object is a CatalogEntry
-# in a CatalogSet, its entry is written by the statement that changes it,
-# and CatalogSet refuses a second writer while the first is pending.
-#
-# It used to merge instead. That merge was never DuckDB's behaviour and
-# never PostgreSQL's -- PG gets both writers to land by blocking on an
-# ACCESS EXCLUSIVE lock so they never overlap at all. Ours came out of
-# the old clone-and-replay design, where each mutation re-resolved its
-# object by id and re-applied one field to it, so two writers touching
-# different fields composed by accident. Keeping it would have meant
-# keeping a second catalog mechanism beside DuckDB's, which is the thing
-# the port exists to remove.
-#
-# 40001 is retryable and is what PG raises when a snapshot-isolated
-# transaction's target was changed under it. Drivers handle it.
-#
-# Every case pairs the in-memory outcome with the same assertion after a
-# crash: the loser must be absent from the log as well as from memory,
-# and the winner must be in both.
-#
-# Hosted under recovery/ because it needs a serened of its own to crash.
+# Every case has the same assertion after a crash: the loser must be
+# absent from the log as well as from memory, and the winner must be in
+# both.
 # ----------------------------------------------------------------------
 
 statement ok
@@ -37,8 +20,7 @@ CREATE ROLE ccso_owner
 
 
 # ----------------------------------------------------------------------
-# GRANT holds the entry; a concurrent OWNER TO on the same table is
-# refused. The transaction that got there first commits whole.
+# GRANT against OWNER TO
 # ----------------------------------------------------------------------
 
 statement ok
@@ -56,15 +38,25 @@ GRANT SELECT ON ccso_t TO ccso_grantee
 
 
 connection s2
-statement error
+statement ok
+BEGIN
+
+
+connection s2
+statement ok
 ALTER TABLE ccso_t OWNER TO ccso_owner
-----
-db error: ERROR: could not serialize access due to concurrent update of "ccso_t"
 
 
 connection s1
 statement ok
 COMMIT
+
+
+connection s2
+statement error
+COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update of "ccso_t"
 
 
 query
@@ -76,12 +68,7 @@ owner	acl
 postgres	postgres=arwdDxtm/postgres|ccso_grantee=r/postgres
 
 
-# Once the holder has committed the same statement succeeds: the refusal
-# is about overlap, not about the pair of statements. The retry is the
-# ordinary sequential transfer -- the old owner loses its implicit bundle
-# and the grantor of the surviving row is rewritten -- which is what
-# any/pg/rbac/xog_reown_old_owner_loses_implicit.test pins against real
-# postgres. The merge used to produce a third answer neither of them gives.
+# Once the winner has committed the same statement succeeds.
 statement ok
 ALTER TABLE ccso_t OWNER TO ccso_owner
 
@@ -96,7 +83,7 @@ ccso_owner	ccso_owner=arwdDxtm/ccso_owner|ccso_grantee=r/ccso_owner
 
 
 # ----------------------------------------------------------------------
-# The mirror: OWNER TO holds the entry and the GRANT is refused.
+# The statement that commits first wins, whoever began first.
 # ----------------------------------------------------------------------
 
 statement ok
@@ -110,31 +97,32 @@ BEGIN
 
 connection s3
 statement ok
-ALTER TABLE ccso_u OWNER TO ccso_owner
+GRANT SELECT ON ccso_u TO ccso_grantee
 
 
 connection s4
+statement ok
+ALTER TABLE ccso_u OWNER TO ccso_owner
+
+
+connection s3
 statement error
-GRANT SELECT ON ccso_u TO ccso_grantee
+COMMIT
 ----
 db error: ERROR: could not serialize access due to concurrent update of "ccso_u"
 
 
-connection s3
-statement ok
-COMMIT
-
-
 query
-SELECT pg_get_userbyid(relowner) AS owner FROM pg_class
-WHERE relname = 'ccso_u'
+SELECT pg_get_userbyid(relowner) AS owner,
+       array_to_string(relacl, '|') AS acl
+FROM pg_class WHERE relname = 'ccso_u'
 ----
-owner
-ccso_owner
+owner	acl
+ccso_owner	NULL
 
 
 # ----------------------------------------------------------------------
-# Not just permissions: a COMMENT holds the entry against a RENAME.
+# COMMENT against RENAME
 # ----------------------------------------------------------------------
 
 statement ok
@@ -152,15 +140,25 @@ COMMENT ON TABLE ccso_v IS 'kept'
 
 
 connection s6
-statement error
+statement ok
+BEGIN
+
+
+connection s6
+statement ok
 ALTER TABLE ccso_v RENAME TO ccso_v2
-----
-db error: ERROR: could not serialize access due to concurrent update of "ccso_v"
 
 
 connection s5
 statement ok
 COMMIT
+
+
+connection s6
+statement error
+COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update of "ccso_v"
 
 
 query
@@ -170,8 +168,7 @@ comment
 kept
 
 
-# A holder that rolls back releases the object, and the refused statement
-# succeeds on retry -- which is what makes 40001 the right answer.
+# A transaction that rolls back never stood in the way.
 
 statement ok
 CREATE TABLE ccso_r(a INTEGER)
@@ -188,20 +185,13 @@ COMMENT ON TABLE ccso_r IS 'discarded'
 
 
 connection s10
-statement error
+statement ok
 ALTER TABLE ccso_r RENAME TO ccso_r2
-----
-db error: ERROR: could not serialize access due to concurrent update of "ccso_r"
 
 
 connection s9
 statement ok
 ROLLBACK
-
-
-connection s10
-statement ok
-ALTER TABLE ccso_r RENAME TO ccso_r2
 
 
 query
@@ -213,9 +203,7 @@ t
 
 
 # ----------------------------------------------------------------------
-# Two RENAMEs of one table. This is the pair the old design got outright
-# wrong: both succeeded, and the second renamed the table away from a
-# name its own statement never asked about.
+# Two RENAMEs of one table
 # ----------------------------------------------------------------------
 
 statement ok
@@ -233,11 +221,13 @@ ALTER TABLE ccso_n RENAME TO ccso_n1
 
 
 connection s12
-statement error
+statement ok
+BEGIN
+
+
+connection s12
+statement ok
 ALTER TABLE ccso_n RENAME TO ccso_n2
-----
-db error: ERROR: table "ccso_n" is being changed by another transaction
-HINT: Retry once that transaction commits or rolls back.
 
 
 connection s11
@@ -245,11 +235,70 @@ statement ok
 COMMIT
 
 
+connection s12
+statement error
+COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update of "ccso_n"
+
+
 query
 SELECT relname FROM pg_class WHERE relname LIKE 'ccso_n%' ORDER BY 1
 ----
 relname
 ccso_n1
+
+
+# ----------------------------------------------------------------------
+# Different halves: a rename and a grant while a column is added
+# ----------------------------------------------------------------------
+
+statement ok
+CREATE TABLE ccso_h(a INTEGER)
+
+
+statement ok
+INSERT INTO ccso_h VALUES (1)
+
+
+connection s13
+statement ok
+BEGIN
+
+
+connection s13
+statement ok
+ALTER TABLE ccso_h ADD COLUMN b INTEGER DEFAULT 7
+
+
+connection s14
+statement ok
+ALTER TABLE ccso_h RENAME TO ccso_h2
+
+
+connection s14
+statement ok
+GRANT SELECT ON ccso_h2 TO ccso_grantee
+
+
+connection s13
+statement ok
+COMMIT
+
+
+query
+SELECT a, b FROM ccso_h2
+----
+a	b
+1	7
+
+
+query
+SELECT array_to_string(relacl, '|') AS acl
+FROM pg_class WHERE relname = 'ccso_h2'
+----
+acl
+postgres=arwdDxtm/postgres|ccso_grantee=r/postgres
 
 
 # ----------------------------------------------------------------------
@@ -304,7 +353,7 @@ postgres=arwdDxtm/postgres|ccso_grantee=r/postgres
 
 # ----------------------------------------------------------------------
 # Restart. Every outcome above is asserted again on the recovered
-# catalog: a refused statement must have left nothing in the log either.
+# catalog.
 # ----------------------------------------------------------------------
 
 statement ok
@@ -365,6 +414,14 @@ SELECT relname FROM pg_class WHERE relname LIKE 'ccso_n%' ORDER BY 1
 ----
 relname
 ccso_n1
+
+
+connection after_crash
+query
+SELECT a, b FROM ccso_h2
+----
+a	b
+1	7
 
 
 connection after_crash

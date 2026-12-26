@@ -117,3 +117,10 @@ SELECT date_trunc('day', TIMESTAMPTZ '2024-03-09 15:20:30+02') AS day_tz;
 ----
 day_tz
 2024-03-09 00:00:00+00
+
+query
+SELECT extract(epoch FROM TIMESTAMPTZ '2026-12-22 12:00:00.002991+02') AS ep_tz,
+  extract(epoch FROM TIMESTAMP '2026-12-22 10:00:00.002991') AS ep;
+----
+ep_tz	ep
+1797933600.002991	1797933600.002991

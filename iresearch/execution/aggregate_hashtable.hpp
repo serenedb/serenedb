@@ -245,6 +245,11 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   void Abandon(idx_t capacity);
   void Repartition();
   std::shared_ptr<ArenaAllocator> GetAggregateAllocator();
+  void ReferToStrings(StringReferenceLimits& limits,
+                      optional_ptr<Pipeline> pipeline, idx_t threads);
+  void KeepTextHashes(const DataChunk& groups);
+  void DropStringReferences();
+  StringReferences& GetStringReferences() { return string_references; }
 
   //! Resize the HT to the specified size. Must be larger than the current size.
   void Resize(idx_t size);
@@ -343,6 +348,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   //! The data of the HT
   std::unique_ptr<PartitionedTupleData> partitioned_data;
   PartitionedTupleDataAppendState partitioned_append;
+  StringReferences string_references;
 
   //! Predicates for matching groups (always ExpressionType::COMPARE_EQUAL)
   std::vector<ExpressionType> predicates;

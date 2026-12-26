@@ -1,0 +1,70 @@
+# description: a join spills its build side although the texts of its rows stay in the object cache: the rows find their texts again when they come back from disk
+
+control substitution on
+
+
+statement ok
+CREATE MACRO jcs_text(i) AS CASE
+  WHEN i % 1000 = 0 THEN NULL
+  WHEN i % 1000 < 50 THEN 'short ' || i % 40
+  ELSE 'a text that is too long to stay in its row, number ' || (i * 7919) % 30011
+END;
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+CREATE TABLE jcs AS SELECT i, jcs_text(i) AS t FROM range(250000) r(i);
+
+
+statement ok
+SET disabled_optimizers = 'join_order,build_side_probe_side';
+
+
+statement ok
+SET sdb_faults = 'force_external';
+
+
+foreach threads 1 8
+
+statement ok
+SET threads = ${threads};
+
+
+loop run 0 3
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE b.t IS DISTINCT FROM jcs_text(b.i)) AS wrong
+FROM (SELECT i FROM jcs WHERE i % 3 = 0) a JOIN jcs b ON a.i = b.i;
+----
+rows	wrong
+83334	0
+
+
+query
+SELECT count(*) AS rows, count(a.i) AS matched, count(*) FILTER (WHERE b.t IS DISTINCT FROM jcs_text(b.i)) AS wrong
+FROM (SELECT i FROM jcs WHERE i % 3 = 0) a RIGHT JOIN jcs b ON a.i = b.i;
+----
+rows	matched	wrong
+250000	83334	0
+
+
+query
+SELECT count(*) AS rows, count(a.i) AS lefts, count(b.i) AS rights, count(*) FILTER (WHERE b.t IS DISTINCT FROM jcs_text(b.i)) AS wrong
+FROM (SELECT i + 100000 AS i FROM jcs) a FULL JOIN jcs b ON a.i = b.i;
+----
+rows	lefts	rights	wrong
+350000	250000	250000	0
+
+
+query
+SELECT count(*) AS rows FROM jcs WHERE t IN (SELECT t FROM jcs WHERE i % 7 = 0);
+----
+rows
+244718
+
+endloop
+
+endloop

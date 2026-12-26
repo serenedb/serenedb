@@ -46,6 +46,8 @@ Filters and expressions on a text column stored with a dictionary codec (`dict_f
 
 Decompressed data stays in memory while there is room, so repeated scans and lookups can reuse it. All databases share the limit set by `SET GLOBAL sdb_object_cache_size = <bytes>`. A smaller value saves memory and makes repeated reads slower. Setting `0` restores the default of an eighth of `memory_limit`, at least 256 MB.
 
+`GROUP BY`, `DISTINCT` and joins with text columns stored with a dictionary codec take less time and less memory while those columns are in this memory, the more so the longer the texts are. This needs a `memory_limit` that leaves the query room for all its rows. The data they use, at most an eighth of `memory_limit`, stays in memory until the query has returned its last row.
+
 Once this memory is full, data read afterwards is not kept. Data that is kept leaves, least recently used first, when memory runs short, when `sdb_object_cache_size` is lowered, or when a compaction needs the room. Data a query still reads stays in memory and counts toward `memory_limit` until the query releases it.
 
 ## How `auto` chooses

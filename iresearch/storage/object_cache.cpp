@@ -357,6 +357,17 @@ bool GlobalObjectCache::CanAdmit(const Handle& target, idx_t bytes,
          target.cache->Occupancy() <= room - bytes;
 }
 
+bool GlobalObjectCache::TryHold(const idx_t bytes) {
+  const auto limit = std::min(
+    GetMaxMemory(), BufferPool::Get().GetMaxMemory() / MEMORY_LIMIT_DIVISOR);
+  if (held_memory.fetch_add(bytes, std::memory_order_relaxed) + bytes <=
+      limit) {
+    return true;
+  }
+  Release(bytes);
+  return false;
+}
+
 std::optional<idx_t> GlobalObjectCache::ExplicitMaxMemory() const {
   const absl::MutexLock lock(mutex);
   return explicit_max_memory ? std::optional<idx_t>(GetMaxMemory())

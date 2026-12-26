@@ -37,6 +37,7 @@
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/simd.hpp"
 
 namespace duckdb {
@@ -208,6 +209,29 @@ void GroupedAggregateHashTable::Repartition() {
 std::shared_ptr<ArenaAllocator>
 GroupedAggregateHashTable::GetAggregateAllocator() {
   return aggregate_allocator;
+}
+
+void GroupedAggregateHashTable::ReferToStrings(
+  StringReferenceLimits& limits, const optional_ptr<Pipeline> pipeline,
+  const idx_t threads) {
+  if (layout_ptr->AllConstant() || !pipeline) {
+    return;
+  }
+  string_references.SetLimits(limits, pipeline, threads,
+                              layout_ptr->GetRowWidth());
+  partitioned_append.chunk_state.string_references = string_references;
+}
+
+void GroupedAggregateHashTable::KeepTextHashes(const DataChunk& groups) {
+  if (partitioned_append.chunk_state.string_references &&
+      string_references.MayRefer(groups)) {
+    absl::c_for_each(groups.data, DictionaryVector::KeepHashes);
+  }
+}
+
+void GroupedAggregateHashTable::DropStringReferences() {
+  partitioned_append.chunk_state.string_references = nullptr;
+  string_references.Clear();
 }
 
 GroupedAggregateHashTable::~GroupedAggregateHashTable() { Destroy(); }
@@ -783,6 +807,21 @@ optional_idx GroupedAggregateHashTable::AddDictionaryGroups(
   return new_group_count;
 }
 
+static void SliceDictionary(Vector& result, Vector& input,
+                            const SelectionVector& entries, const idx_t count) {
+  auto& dictionary = downCast<DictionaryBuffer>(input.BufferMutable());
+  const auto& entry = dictionary.GetEntry();
+  if (DictionaryVector::FindTextHashes(input)) {
+    result.Dictionary(dictionary.GetEntryPtr(), entries, count);
+    return;
+  }
+  result.Slice(entry.data, entries, count);
+  if (entry.cached_texts) {
+    downCast<DictionaryBuffer>(result.BufferMutable()).GetEntry().cached_texts =
+      entry.cached_texts;
+  }
+}
+
 optional_idx GroupedAggregateHashTable::TryAddDictionaryGroups(
   DataChunk& groups, DataChunk& payload, const std::vector<idx_t>& filter) {
   // dictionary vector - check if this is a duplicate eliminated dictionary from
@@ -794,15 +833,14 @@ optional_idx GroupedAggregateHashTable::TryAddDictionaryGroups(
     // storage
     return optional_idx();
   }
-  const auto& dictionary_vector = DictionaryVector::Child(dict_col);
   return AddDictionaryGroups(
     groups, payload, filter, opt_dict_size.GetIndex(),
     DictionaryVector::DictionaryId(dict_col),
     DictionaryVector::SelVector(dict_col),
     [&](DataChunk& unique_values, const SelectionVector& unique_entries,
         idx_t unique_count) {
-      unique_values.data[0].Slice(dictionary_vector, unique_entries,
-                                  unique_count);
+      SliceDictionary(unique_values.data[0], groups.data[0], unique_entries,
+                      unique_count);
     });
 }
 
@@ -862,9 +900,8 @@ optional_idx GroupedAggregateHashTable::TryAddDictionaryCombinationGroups(
                                         strides[col_idx + 1] /
                                         strides[col_idx]);
         }
-        unique_values.data[col_idx].Slice(
-          DictionaryVector::Child(groups.data[col_idx]), column_entries,
-          unique_count);
+        SliceDictionary(unique_values.data[col_idx], groups.data[col_idx],
+                        column_entries, unique_count);
       }
     });
 }
@@ -2281,6 +2318,7 @@ void GroupedAggregateHashTable::ResetForNewIteration(idx_t radix_bits_p) {
   Destroy();
   aggregate_allocator->Reset();
   stored_allocators.clear();
+  string_references.Clear();
 
   radix_bits = radix_bits_p;
   InitializePartitionedData();

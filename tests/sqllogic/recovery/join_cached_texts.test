@@ -1,0 +1,231 @@
+# description: a join whose build side holds texts of cached dictionaries: the texts are right in every kind of join, with several threads and when memory is short
+
+control substitution on
+
+
+statement ok
+CREATE MACRO jct_text(i) AS CASE
+  WHEN i % 1000 = 0 THEN NULL
+  WHEN i % 1000 < 50 THEN 'short ' || i % 40
+  ELSE 'a text that is too long to stay in its row, number ' || (i * 7919) % 30011
+END;
+
+
+statement ok
+CREATE MACRO jct_other(i) AS 'one of a few long texts, number ' || i % 613;
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+CREATE TABLE jct AS SELECT i, jct_text(i) AS t, jct_other(i) AS u FROM range(250000) r(i);
+
+
+statement ok
+SET disabled_optimizers = 'join_order,build_side_probe_side';
+
+
+foreach setting threads=1 threads=8 memory_limit='128MB'
+
+statement ok
+SET ${setting};
+
+
+loop run 0 3
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE b.t IS DISTINCT FROM jct_text(i) OR b.u IS DISTINCT FROM jct_other(i)) AS mismatches
+FROM (SELECT i FROM jct) a JOIN (SELECT * FROM jct WHERE i % 3 = 0) b USING (i);
+----
+rows	mismatches
+83334	0
+
+
+query
+SELECT count(*) AS rows, count(a.i) AS lefts, count(b.i) AS rights,
+  count(*) FILTER (WHERE a.i IS NOT NULL AND (a.t IS DISTINCT FROM jct_text(a.i) OR a.u IS DISTINCT FROM jct_other(a.i))) AS wrong_lefts,
+  count(*) FILTER (WHERE b.i IS NOT NULL AND (b.t IS DISTINCT FROM jct_text(b.i) OR b.u IS DISTINCT FROM jct_other(b.i))) AS wrong_rights
+FROM (SELECT * FROM jct WHERE i % 3 <> 1) a FULL JOIN (SELECT * FROM jct WHERE i % 3 <> 2) b ON a.i = b.i;
+----
+rows	lefts	rights	wrong_lefts	wrong_rights
+250000	166667	166667	0	0
+
+
+query
+SELECT count(*) AS rows, sum(b.c) AS total FROM jct a JOIN (SELECT t, count(*) AS c FROM jct WHERE i < 20000 GROUP BY t) b ON a.t = b.t;
+----
+rows	total
+168012	490762
+
+
+query
+SELECT count(*) AS rows FROM jct WHERE t IN (SELECT t FROM jct WHERE i < 20000);
+----
+rows
+168012
+
+
+query
+SELECT count(*) AS rows FROM jct a WHERE NOT EXISTS (SELECT 1 FROM jct b WHERE b.i < 20000 AND b.t = a.t AND b.u = a.u);
+----
+rows
+229840
+
+
+query
+SELECT count(*) AS rows, count(b.i) AS matched, count(*) FILTER (WHERE b.t IS DISTINCT FROM jct_text(b.i) OR b.u IS DISTINCT FROM CASE WHEN b.i IS NOT NULL THEN jct_other(b.i) END) AS wrong
+FROM (SELECT i FROM jct) a LEFT JOIN (SELECT * FROM jct WHERE i % 3 = 0) b ON a.i = b.i;
+----
+rows	matched	wrong
+250000	83334	0
+
+
+query
+SELECT count(*) AS rows, count(a.i) AS matched, count(*) FILTER (WHERE b.t IS DISTINCT FROM jct_text(b.i) OR b.u IS DISTINCT FROM jct_other(b.i)) AS wrong
+FROM (SELECT i FROM jct WHERE i % 3 = 0) a RIGHT JOIN jct b ON a.i = b.i;
+----
+rows	matched	wrong
+250000	83334	0
+
+
+query
+SELECT count(*) AS rows, count(t) AS texts, count(*) FILTER (WHERE t IS DISTINCT FROM CASE WHEN i % 3 = 0 THEN jct_text(i) END) AS wrong
+FROM (SELECT a.i, (SELECT b.t FROM jct b WHERE b.i = a.i AND b.i % 3 = 0) AS t FROM jct a);
+----
+rows	texts	wrong
+250000	83250	0
+
+
+query
+SELECT count(*) FILTER (WHERE found) AS found, count(*) FILTER (WHERE found IS NULL) AS unknown
+FROM (SELECT t IN (SELECT t FROM jct WHERE i < 20000) AS found FROM jct);
+----
+found	unknown
+168012	81988
+
+
+query
+SELECT sum(earlier) AS total FROM (SELECT (SELECT count(*) FROM jct b WHERE b.t = a.t AND b.i <= a.i) AS earlier FROM jct a WHERE a.i < 20000);
+----
+total
+32890
+
+
+query
+SELECT count(*) AS rows FROM jct a JOIN jct b ON a.i = b.i + 1 AND a.t < b.t;
+----
+rows
+77083
+
+
+query
+SELECT count(*) AS rows FROM jct a JOIN (SELECT * FROM jct WHERE i < 20000) b ON a.t = b.t AND a.u = b.u;
+----
+rows
+20160
+
+endloop
+
+endloop
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+SET memory_limit = '30MB';
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE b.t IS DISTINCT FROM jct_text(b.i)) AS wrong
+FROM (SELECT i FROM jct WHERE i % 3 = 0) a JOIN (SELECT i, t FROM jct) b ON a.i = b.i;
+----
+rows	wrong
+83334	0
+
+
+query
+SELECT count(*) AS rows, count(a.i) AS lefts, count(*) FILTER (WHERE b.t IS DISTINCT FROM jct_text(b.i)) AS wrong
+FROM (SELECT i + 100000 AS i FROM jct) a FULL JOIN (SELECT i, t FROM jct) b ON a.i = b.i;
+----
+rows	lefts	wrong
+350000	250000	0
+
+
+statement ok
+RESET memory_limit;
+
+
+statement ok
+CREATE SEQUENCE jct_reached;
+
+
+statement ok
+CREATE TABLE jct_others AS SELECT i, upper(t) AS t, upper(u) AS u FROM jct;
+
+
+connection joins
+statement ok
+SET threads = 1;
+
+
+connection joins
+statement ok
+SET disabled_optimizers = 'join_order,build_side_probe_side';
+
+
+loop run 0 3
+
+connection joins
+query
+SELECT count(*) AS rows, max(length(b.t)) AS longest FROM jct a JOIN jct b ON a.i = b.i;
+----
+rows	longest
+250000	56
+
+endloop
+
+
+connection joins
+query async
+SELECT count(*) AS rows, count(*) FILTER (WHERE b.t IS DISTINCT FROM jct_text(a.i) OR b.u IS DISTINCT FROM jct_other(a.i)) AS wrong
+FROM (SELECT i, CASE WHEN i = 0 THEN (nextval('jct_reached'), pg_sleep(3)) END AS slept FROM jct) a JOIN jct b ON a.i = b.i WHERE a.slept IS NULL OR a.i = 0;
+----
+rows	wrong
+250000	0
+
+
+connection settings
+query ok retry 40 backoff 250ms
+SELECT pg_sequence_last_value('jct_reached') IS NOT NULL AS reached;
+----
+reached
+t
+
+
+connection settings
+statement ok
+SET GLOBAL sdb_object_cache_size = 1;
+
+
+connection settings
+statement ok
+RESET GLOBAL sdb_object_cache_size;
+
+
+loop run 0 3
+
+connection settings
+query
+SELECT count(*) AS rows FROM (SELECT DISTINCT i, t, u FROM jct_others);
+----
+rows
+250000
+
+endloop
+
+
+wait

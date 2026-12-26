@@ -239,6 +239,10 @@ class TupleDataCollection {
   void CopyRows(TupleDataChunkState& chunk_state, TupleDataChunkState& input,
                 const SelectionVector& append_sel,
                 const idx_t append_count) const;
+  void ComputeStringHeapSizes(TupleDataChunkState& chunk_state,
+                              idx_t count) const;
+  void CopyRowsAndStrings(TupleDataChunkState& chunk_state,
+                          const TupleDataChunkState& input, idx_t count) const;
   //! Finds the heap pointers of the rows in the given Chunk state
   void FindHeapPointers(TupleDataChunkState& chunk_state,
                         const idx_t chunk_count) const;

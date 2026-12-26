@@ -1,0 +1,302 @@
+# description: groups of texts whose dictionaries are cached: the same groups as from texts made by an expression, also after the cache was emptied, rows were changed and memory became short
+
+control substitution on
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+CREATE TABLE gct AS
+SELECT
+  i,
+  i % 97 AS n,
+  CASE
+    WHEN i % 1000 = 0 THEN NULL
+    WHEN i % 1000 = 1 THEN ''
+    WHEN i % 1000 < 50 THEN 'short ' || i % 40
+    ELSE 'a text that is too long to stay in its row, number ' || (i * 7919) % 30011
+  END AS t,
+  'one of a few long texts, number ' || i % 613 AS u
+FROM range(250000) r(i);
+
+
+statement ok
+CREATE VIEW gct_made AS SELECT i, n, t || '' AS t, u || '' AS u FROM gct;
+
+
+query
+SELECT DISTINCT column_name, split_part(compression, '_', 1) AS shape
+FROM pragma_storage_info('gct') WHERE column_name IN ('t', 'u') AND segment_type <> 'VALIDITY' ORDER BY ALL;
+----
+column_name	shape
+t	DICT
+t	FSST
+u	DICT
+
+
+foreach threads 1 8
+
+statement ok
+SET threads = ${threads};
+
+
+loop run 0 3
+
+query
+SELECT count(*) AS groups, count(t) AS texts, sum(c) AS rows, sum(s) AS total FROM (SELECT t, count(*) AS c, sum(i) AS s FROM gct GROUP BY t);
+----
+groups	texts	rows	total
+30053	30052	250000	31249875000
+
+
+query
+SELECT count(*) AS mismatches FROM (
+  (SELECT t, count(*), sum(i), min(u), max(u) FROM gct GROUP BY t EXCEPT SELECT t, count(*), sum(i), min(u), max(u) FROM gct_made GROUP BY t)
+  UNION ALL
+  (SELECT t, count(*), sum(i), min(u), max(u) FROM gct_made GROUP BY t EXCEPT SELECT t, count(*), sum(i), min(u), max(u) FROM gct GROUP BY t)
+);
+----
+mismatches
+0
+
+
+query
+SELECT count(*) AS mismatches FROM (
+  (SELECT n, t, count(*), min(i) FROM gct GROUP BY n, t EXCEPT SELECT n, t, count(*), min(i) FROM gct_made GROUP BY n, t)
+  UNION ALL
+  (SELECT n, t, count(*), min(i) FROM gct_made GROUP BY n, t EXCEPT SELECT n, t, count(*), min(i) FROM gct GROUP BY n, t)
+);
+----
+mismatches
+0
+
+
+query
+SELECT count(*) AS mismatches FROM (
+  (SELECT t, u, count(*) FROM gct GROUP BY GROUPING SETS ((t), (u), (t, u), ()) EXCEPT SELECT t, u, count(*) FROM gct_made GROUP BY GROUPING SETS ((t), (u), (t, u), ()))
+  UNION ALL
+  (SELECT t, u, count(*) FROM gct_made GROUP BY GROUPING SETS ((t), (u), (t, u), ()) EXCEPT SELECT t, u, count(*) FROM gct GROUP BY GROUPING SETS ((t), (u), (t, u), ()))
+);
+----
+mismatches
+0
+
+
+query
+SELECT count(*) AS mismatches FROM (
+  (SELECT t, count(DISTINCT n), count(DISTINCT u) FROM gct GROUP BY t EXCEPT SELECT t, count(DISTINCT n), count(DISTINCT u) FROM gct_made GROUP BY t)
+  UNION ALL
+  (SELECT u, count(DISTINCT t), sum(length(t)) FROM gct GROUP BY u EXCEPT SELECT u, count(DISTINCT t), sum(length(t)) FROM gct_made GROUP BY u)
+);
+----
+mismatches
+0
+
+
+query
+SELECT count(DISTINCT t) AS texts, count(DISTINCT u) AS others FROM gct;
+----
+texts	others
+30052	613
+
+
+query
+SELECT count(*) AS mismatches FROM (
+  SELECT n, string_agg(DISTINCT u, ',' ORDER BY u) AS list FROM gct GROUP BY n
+  EXCEPT
+  SELECT n, string_agg(DISTINCT u, ',' ORDER BY u) AS list FROM gct_made GROUP BY n
+);
+----
+mismatches
+0
+
+
+query
+SELECT t, c, rank() OVER (ORDER BY c DESC, t) AS place FROM (SELECT t, count(*) AS c FROM gct GROUP BY t) ORDER BY place LIMIT 5;
+----
+t	c	place
+short 2	500	1
+short 3	500	2
+short 4	500	3
+short 5	500	4
+short 6	500	5
+
+endloop
+
+endloop
+
+
+statement ok
+PREPARE gct_groups AS SELECT count(*) AS groups, sum(length(t)) AS letters, sum(c) AS rows FROM (SELECT t, n % $1 AS m, count(*) AS c FROM gct GROUP BY t, m);
+
+
+query
+EXECUTE gct_groups(1);
+----
+groups	letters	rows
+30053	1669816	250000
+
+
+query
+EXECUTE gct_groups(2);
+----
+groups	letters	rows
+59899	3328118	250000
+
+
+query
+EXECUTE gct_groups(1);
+----
+groups	letters	rows
+30053	1669816	250000
+
+
+query
+WITH groups AS MATERIALIZED (SELECT t, count(*) AS c FROM gct GROUP BY t)
+SELECT count(*) AS pairs, sum(a.c * b.c) AS rows FROM groups a JOIN groups b ON a.t = b.t;
+----
+pairs	rows
+30052	5990628
+
+
+query
+WITH RECURSIVE longer(t, depth) AS (
+  SELECT u, 0 FROM gct WHERE i < 100
+  UNION
+  SELECT g.u, depth + 1 FROM longer JOIN gct g ON g.i = depth * 1000 AND g.u <> longer.t WHERE depth < 5
+)
+SELECT count(*) AS rows, count(DISTINCT t) AS texts, max(length(t)) AS longest FROM longer;
+----
+rows	texts	longest
+105	104	35
+
+
+statement ok
+CREATE SEQUENCE gct_reached;
+
+
+statement ok
+CREATE TABLE gct_others AS SELECT i, upper(t) AS t FROM gct;
+
+
+connection groups
+statement ok
+SET threads = 1;
+
+
+loop run 0 3
+
+connection groups
+query
+SELECT count(*) AS groups FROM (SELECT t FROM gct GROUP BY t);
+----
+groups
+30053
+
+endloop
+
+
+connection groups
+query async
+SELECT count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE t <> made) AS wrong
+FROM (
+  SELECT t, c, CASE WHEN length(t) > 12 THEN 'a text that is too long to stay in its row, number ' || (k * 7919) % 30011 ELSE t END AS made,
+    CASE WHEN row_number() OVER () = 1 THEN (nextval('gct_reached'), pg_sleep(3)) END AS slept
+  FROM (SELECT t, count(*) AS c, any_value(i) AS k FROM gct GROUP BY t)
+);
+----
+groups	rows	wrong
+30053	250000	0
+
+
+connection settings
+query ok retry 40 backoff 250ms
+SELECT pg_sequence_last_value('gct_reached') IS NOT NULL AS reached;
+----
+reached
+t
+
+
+connection settings
+statement ok
+SET GLOBAL sdb_object_cache_size = 1;
+
+
+connection settings
+statement ok
+RESET GLOBAL sdb_object_cache_size;
+
+
+loop run 0 3
+
+connection settings
+query
+SELECT count(*) AS groups, sum(c) AS rows FROM (SELECT t, count(*) AS c FROM gct_others GROUP BY t);
+----
+groups	rows
+30053	250000
+
+endloop
+
+
+wait
+
+
+statement ok
+UPDATE gct SET t = 'a changed text that is too long to stay in its row, number ' || i % 11 WHERE i % 50 = 7;
+
+
+statement ok
+DELETE FROM gct WHERE i % 50 = 8;
+
+
+loop run 0 3
+
+query
+SELECT count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE t LIKE 'a changed%') AS changed FROM (SELECT t, count(*) AS c FROM gct GROUP BY t);
+----
+groups	rows	changed
+30064	245000	11
+
+
+query
+SELECT count(*) AS mismatches FROM (
+  (SELECT t, u, count(*) FROM gct GROUP BY t, u EXCEPT SELECT t, u, count(*) FROM gct_made GROUP BY t, u)
+  UNION ALL
+  (SELECT t, u, count(*) FROM gct_made GROUP BY t, u EXCEPT SELECT t, u, count(*) FROM gct GROUP BY t, u)
+);
+----
+mismatches
+0
+
+endloop
+
+
+statement ok
+SET memory_limit = '60MB';
+
+
+foreach threads 1 2 8
+
+statement ok
+SET threads = ${threads};
+
+
+loop run 0 3
+
+query
+SELECT count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE length(t) > 12 AND ends_with(t, 'number ' || (k * 7919) % 30011)) AS numbered
+FROM (SELECT i AS k, t, u, count(*) AS c FROM gct GROUP BY ALL);
+----
+groups	rows	numbered
+245000	245000	228000
+
+endloop
+
+endloop
+
+
+statement ok
+RESET memory_limit;

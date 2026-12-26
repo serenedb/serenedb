@@ -144,6 +144,9 @@ class Executor {
   }
   void SetDriverOnly(bool driver_only_p) { driver_only = driver_only_p; }
 
+  const std::vector<std::shared_ptr<Pipeline>>& GetPipelines() const {
+    return pipelines;
+  }
   idx_t GetTotalPipelines() const { return total_pipelines; }
 
   idx_t GetCompletedPipelines() const { return completed_pipelines.load(); }

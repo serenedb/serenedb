@@ -862,7 +862,6 @@ void Pipeline::ClearSource() {
 }
 
 void Pipeline::ClearStates() {
-  ClearSource();
   for (auto& op_ref : operators) {
     auto& op = op_ref.get();
     std::unique_ptr<GlobalOperatorState> state;

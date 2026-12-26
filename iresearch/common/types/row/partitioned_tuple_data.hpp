@@ -84,7 +84,8 @@ class PartitionedTupleData {
   void Repartition(ClientContext& context,
                    PartitionedTupleData& new_partitioned_data,
                    optional_ptr<PartitionedTupleDataRepartitionKeyTracker>
-                     key_tracker = nullptr);
+                     key_tracker = nullptr,
+                   bool own_strings = false);
   //! Unpins the data
   void Unpin();
   //! Get the partitions in this PartitionedTupleData
@@ -124,7 +125,7 @@ class PartitionedTupleData {
   //! Appends rows to this PartitionedTupleData
   void Append(PartitionedTupleDataAppendState& state,
               TupleDataChunkState& input, const idx_t count,
-              const idx_t fanout_bits);
+              const idx_t fanout_bits, bool own_strings = false);
   void FinishAppend(PartitionedTupleDataAppendState& state,
                     idx_t partition_index);
   void AdvanceCursor(PartitionedTupleDataAppendState& state,

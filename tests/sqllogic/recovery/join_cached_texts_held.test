@@ -1,0 +1,196 @@
+# description: every kind of join holds the cached texts of its build side while it probes, no longer than that, and their memory is counted; a join whose rows may not fit into memory holds none
+
+control substitution on
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+SET disabled_optimizers = 'join_order,build_side_probe_side';
+
+
+statement ok
+CREATE TABLE jch AS SELECT i, 'a text that is too long to stay in its row, number ' || (i * 7919) % 30011 AS t FROM range(250000) r(i);
+
+
+statement ok
+CREATE SEQUENCE jch_reached;
+
+
+statement ok
+CREATE VIEW jch_waits AS SELECT i, t FROM (SELECT i, t || '' AS t, CASE WHEN i = 100000 THEN (nextval('jch_reached'), pg_sleep(600)) END AS slept FROM jch) WHERE slept IS NULL;
+
+
+statement ok
+CREATE VIEW jch_inner(waits) AS SELECT b.t FROM jch_waits a JOIN jch b ON a.i = b.i;
+
+
+statement ok
+CREATE VIEW jch_left(waits) AS SELECT b.t FROM jch_waits a LEFT JOIN jch b ON a.i = b.i;
+
+
+statement ok
+CREATE VIEW jch_right(waits) AS SELECT b.t FROM jch_waits a RIGHT JOIN jch b ON a.i = b.i;
+
+
+statement ok
+CREATE VIEW jch_full(waits) AS SELECT b.t FROM jch_waits a FULL JOIN jch b ON a.i = b.i;
+
+
+statement ok
+CREATE VIEW jch_semi(waits) AS SELECT a.t FROM jch_waits a WHERE a.t IN (SELECT t FROM jch);
+
+
+statement ok
+CREATE VIEW jch_anti(waits) AS SELECT a.t FROM jch_waits a WHERE NOT EXISTS (SELECT 1 FROM jch b WHERE a.t = b.t);
+
+
+statement ok
+CREATE VIEW jch_mark(waits) AS SELECT a.t IN (SELECT t FROM jch) FROM jch_waits a;
+
+
+statement ok
+CREATE VIEW jch_single(waits) AS SELECT (SELECT b.t FROM jch b WHERE a.i = b.i) FROM jch_waits a;
+
+
+statement ok
+CREATE VIEW jch_keys(waits) AS SELECT b.i FROM jch_waits a JOIN jch b ON a.t = b.t AND a.i < b.i;
+
+
+loop run 0 3
+
+query
+SELECT max(t) AS last FROM jch;
+----
+last
+a text that is too long to stay in its row, number 9999
+
+endloop
+
+
+foreach kind inner left right full semi anti mark single keys
+
+query
+SELECT setval('jch_reached', 1, false) AS before;
+----
+before
+1
+
+
+connection joins_${kind}
+statement ok
+SET threads = 1;
+
+
+connection joins_${kind}
+statement ok
+SET disabled_optimizers = 'join_order,build_side_probe_side';
+
+
+connection joins_${kind}
+statement async error
+SELECT max(waits::TEXT) FROM jch_${kind};
+----
+db error: ERROR: canceling statement due to user request
+
+
+query ok retry 40 backoff 250ms
+SELECT pg_sequence_last_value('jch_reached') IS NOT NULL AS reached;
+----
+reached
+t
+
+
+statement ok
+SET GLOBAL sdb_object_cache_size = 1;
+
+
+query
+SELECT memory_usage_bytes > 2000000 AS held FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+----
+held
+t
+
+
+query
+SELECT bool_and(pg_cancel_backend(pid)) AS cancelled FROM pg_stat_activity WHERE state = 'active' AND query LIKE 'SELECT max(waits::TEXT) FROM jch_${kind}%';
+----
+cancelled
+t
+
+
+connection joins_${kind}
+wait
+
+
+query
+SELECT memory_usage_bytes AS held FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+----
+held
+0
+
+
+statement ok
+RESET GLOBAL sdb_object_cache_size;
+
+
+loop run 0 2
+
+query
+SELECT max(t) AS last FROM jch;
+----
+last
+a text that is too long to stay in its row, number 9999
+
+endloop
+
+endloop
+
+
+statement ok
+SET GLOBAL memory_limit = '60MB';
+
+
+query
+SELECT setval('jch_reached', 1, false) AS before;
+----
+before
+1
+
+
+connection joins_inner
+statement async error
+SELECT max(waits::TEXT) FROM jch_inner;
+----
+db error: ERROR: canceling statement due to user request
+
+
+query ok retry 40 backoff 250ms
+SELECT pg_sequence_last_value('jch_reached') IS NOT NULL AS reached;
+----
+reached
+t
+
+
+statement ok
+SET GLOBAL sdb_object_cache_size = 1;
+
+
+query
+SELECT memory_usage_bytes AS held FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+----
+held
+0
+
+
+query
+SELECT bool_and(pg_cancel_backend(pid)) AS cancelled FROM pg_stat_activity WHERE state = 'active' AND query LIKE 'SELECT max(waits::TEXT) FROM jch_inner%';
+----
+cancelled
+t
+
+
+connection joins_inner
+wait

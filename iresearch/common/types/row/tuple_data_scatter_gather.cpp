@@ -9,7 +9,10 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
 #include <magic_enum/magic_enum.hpp>
+#include <span>
 
 #include "iresearch/common/sorting/sort_key.hpp"
 #include "iresearch/common/type_visitor.hpp"
@@ -23,6 +26,7 @@
 #include "iresearch/common/vector/map_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/common/vector/vector_writer.hpp"
+#include "iresearch/utils/dispatch.hpp"
 
 namespace duckdb {
 
@@ -139,11 +143,32 @@ void TupleDataCollection::ComputeHeapSizes(TupleDataChunkState& chunk_state,
     writer.WriteValue(0);
   }
 
+  auto references = chunk_state.string_references;
+  if (references) {
+    references->AddRows(append_count);
+  }
+  chunk_state.refers_to_strings =
+    references && references->Holds(new_chunk, chunk_state.column_ids);
+  if (chunk_state.refers_to_strings) {
+    return;
+  }
+
   for (auto col_idx : chunk_state.column_ids) {
     const auto& source_v = new_chunk.data[col_idx];
     auto& source_format = chunk_state.vector_data[col_idx];
     ComputeHeapSizes(chunk_state.heap_sizes, source_v, source_format,
                      append_sel, append_count);
+  }
+  if (!references || !references->MayRefer(new_chunk)) {
+    return;
+  }
+  const std::span heap_sizes(
+    FlatVector::GetDataMutable<idx_t>(chunk_state.heap_sizes), append_count);
+  const auto copied_size = absl::c_accumulate(heap_sizes, idx_t(0));
+  if (copied_size != 0 &&
+      references->TryHold(new_chunk, chunk_state.column_ids, copied_size)) {
+    chunk_state.refers_to_strings = true;
+    absl::c_fill(heap_sizes, idx_t(0));
   }
 }
 
@@ -783,11 +808,54 @@ void TupleDataCollection::Scatter(TupleDataChunkState& chunk_state,
 #endif
 }
 
+static idx_t ScatterReferences(const UnifiedVectorFormat& source,
+                               const SelectionVector& append_sel,
+                               const idx_t append_count,
+                               const TupleDataLayout& layout,
+                               const Vector& row_locations,
+                               const column_t column_id) {
+  const auto strings = UnifiedVectorFormat::GetData<string_t>(source);
+  const auto& source_sel = *source.sel;
+  const auto& validity = source.validity;
+  const auto rows = FlatVector::GetData<data_ptr_t>(row_locations);
+  const auto offset_in_row = layout.GetOffsets()[column_id];
+  const auto column_count = layout.ColumnCount();
+  const auto null_value = NullValue<string_t>();
+  idx_t entry_idx;
+  idx_t idx_in_entry;
+  ValidityBytes::GetEntryIndex(column_id, entry_idx, idx_in_entry);
+  idx_t referred_size = 0;
+  irs::Resolve(validity.CanHaveNull(), [&]<bool HAS_NULL> IRS_FORCE_INLINE {
+    irs::Resolve(append_sel.IsSet(), [&]<bool HAS_APPEND_SEL> IRS_FORCE_INLINE {
+      for (idx_t i = 0; i < append_count; i++) {
+        const auto source_idx = source_sel.get_index(
+          HAS_APPEND_SEL ? append_sel.get_index_unsafe(i) : i);
+        const auto valid = !HAS_NULL || validity.RowIsValidUnsafe(source_idx);
+        const auto& value = valid ? strings[source_idx] : null_value;
+        Store<string_t>(value, rows[i] + offset_in_row);
+        referred_size += value.IsInlined() ? 0 : value.GetSize();
+        if (!valid) {
+          ValidityBytes(rows[i], column_count)
+            .SetInvalidUnsafe(entry_idx, idx_in_entry);
+        }
+      }
+    });
+  });
+  return referred_size;
+}
+
 void TupleDataCollection::Scatter(TupleDataChunkState& chunk_state,
                                   const Vector& source,
                                   const column_t column_id,
                                   const SelectionVector& append_sel,
                                   const idx_t append_count) const {
+  if (chunk_state.refers_to_strings &&
+      !TypeIsConstantSize(source.GetType().InternalType())) {
+    chunk_state.string_references->AddReferred(ScatterReferences(
+      chunk_state.vector_data[column_id].unified, append_sel, append_count,
+      layout, chunk_state.row_locations, column_id));
+    return;
+  }
   const auto& scatter_function = scatter_functions[column_id];
   scatter_function.function(
     source, chunk_state.vector_data[column_id], append_sel, append_count,

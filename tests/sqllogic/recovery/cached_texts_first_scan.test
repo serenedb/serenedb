@@ -1,0 +1,125 @@
+# description: the first statement that reads a table, before any of its dictionaries is cached: filters that accept whole vectors but not every text of a block, for groups, distinct texts, the build side of a join and functions of the texts; then sessions that hash different texts of the same cached dictionaries at the same time
+
+control substitution on
+
+
+statement ok
+CREATE MACRO cfs_text(i) AS CASE WHEN i // 2048 % 3 = 0 THEN 'kept text number ' ELSE 'dropped text number ' END || lpad((i % 100000)::TEXT, 8, '0');
+
+
+foreach threads 1 8
+
+foreach name groups pairs build functions sessions
+
+statement ok
+CREATE TABLE cfs_${name}_${threads} (i INTEGER, n INTEGER, t TEXT USING COMPRESSION dict_fsst);
+
+
+statement ok
+INSERT INTO cfs_${name}_${threads} SELECT i, i % 5, cfs_text(i) FROM range(400000) r(i);
+
+endloop
+
+
+statement ok
+CHECKPOINT;
+
+
+query
+SELECT DISTINCT compression FROM pragma_storage_info('cfs_groups_${threads}') WHERE column_name = 't' AND segment_type <> 'VALIDITY';
+----
+compression
+DICT_FSST
+
+
+statement ok
+SET threads = ${threads};
+
+
+query
+SELECT count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE t <> cfs_text(k)) AS wrong
+FROM (SELECT t, count(*) AS c, min(i) AS k FROM cfs_groups_${threads} WHERE t LIKE 'kept%' GROUP BY t);
+----
+groups	rows	wrong
+100000	133760	0
+
+
+query
+SELECT count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE t <> cfs_text(k)) AS wrong
+FROM (SELECT n, t, count(*) AS c, min(i) AS k FROM cfs_pairs_${threads} WHERE t LIKE '%kept%' GROUP BY n, t);
+----
+groups	rows	wrong
+100000	133760	0
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE b.t <> cfs_text(a.i)) AS wrong
+FROM (SELECT i FROM range(400000) r(i)) a JOIN (SELECT i, t FROM cfs_build_${threads} WHERE t > 'e') b ON a.i = b.i;
+----
+rows	wrong
+133760	0
+
+
+query
+SELECT count(DISTINCT md5(t)) AS hashes, count(DISTINCT t) AS texts FROM cfs_functions_${threads} WHERE t LIKE 'kept%';
+----
+hashes	texts
+100000	100000
+
+
+statement ok
+SELECT max(t), min(t) FROM cfs_sessions_${threads};
+
+
+statement ok
+SELECT max(t), min(t) FROM cfs_sessions_${threads};
+
+
+foreach session one two three four
+
+connection ${session}
+statement ok
+SET threads = ${threads};
+
+endloop
+
+
+connection one
+query async
+SELECT count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE t <> cfs_text(k)) AS wrong
+FROM (SELECT t, count(*) AS c, min(i) AS k FROM cfs_sessions_${threads} WHERE t LIKE 'dropped%' GROUP BY t);
+----
+groups	rows	wrong
+100000	266240	0
+
+
+connection two
+query async
+SELECT count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE t <> cfs_text(k)) AS wrong
+FROM (SELECT t, count(*) AS c, min(i) AS k FROM cfs_sessions_${threads} WHERE i % 3 = 0 GROUP BY t);
+----
+groups	rows	wrong
+111616	133334	0
+
+
+connection three
+query async
+SELECT count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE t <> cfs_text(k)) AS wrong
+FROM (SELECT t, count(*) AS c, min(i) AS k FROM cfs_sessions_${threads} WHERE i % 16 = 5 GROUP BY t);
+----
+groups	rows	wrong
+12500	25000	0
+
+
+connection four
+query async
+SELECT count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE t <> cfs_text(k)) AS wrong
+FROM (SELECT t, count(*) AS c, min(i) AS k FROM cfs_sessions_${threads} GROUP BY t);
+----
+groups	rows	wrong
+200000	400000	0
+
+
+wait
+
+endloop

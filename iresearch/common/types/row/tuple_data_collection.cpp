@@ -642,6 +642,56 @@ void TupleDataCollection::CopyRows(TupleDataChunkState& chunk_state,
   }
 }
 
+template<typename VISIT>
+static void VisitLongStrings(const TupleDataLayout& layout,
+                             const data_ptr_t rows[], const idx_t count,
+                             VISIT&& visit) {
+  for (const auto column : layout.GetVariableColumns()) {
+    D_ASSERT(layout.GetTypes()[column].InternalType() == PhysicalType::VARCHAR);
+    const auto offset = layout.GetOffsets()[column];
+    for (idx_t i = 0; i < count; i++) {
+      const auto location = rows[i] + offset;
+      if (const auto value = Load<string_t>(location); !value.IsInlined()) {
+        visit(i, location, value);
+      }
+    }
+  }
+}
+
+void TupleDataCollection::ComputeStringHeapSizes(
+  TupleDataChunkState& chunk_state, const idx_t count) const {
+  const auto heap_sizes =
+    FlatVector::GetDataMutable<idx_t>(chunk_state.heap_sizes);
+  absl::c_fill(std::span(heap_sizes, count), idx_t(0));
+  VisitLongStrings(
+    layout, FlatVector::GetData<data_ptr_t>(chunk_state.row_locations), count,
+    [&](const idx_t row, data_ptr_t, const string_t& value) {
+      heap_sizes[row] += value.GetSize();
+    });
+}
+
+void TupleDataCollection::CopyRowsAndStrings(TupleDataChunkState& chunk_state,
+                                             const TupleDataChunkState& input,
+                                             const idx_t count) const {
+  const auto sources = FlatVector::GetData<data_ptr_t>(input.row_locations);
+  const auto heap_sizes = FlatVector::GetData<idx_t>(input.heap_sizes);
+  const auto targets =
+    FlatVector::GetData<data_ptr_t>(chunk_state.row_locations);
+  const auto heaps =
+    FlatVector::GetDataMutable<data_ptr_t>(chunk_state.heap_locations);
+  for (idx_t i = 0; i < count; i++) {
+    memcpy(targets[i], sources[i], layout.GetRowWidth());
+    Store<idx_t>(heap_sizes[i], targets[i] + layout.GetHeapSizeOffset());
+  }
+  VisitLongStrings(
+    layout, targets, count,
+    [&](const idx_t row, const data_ptr_t location, const string_t& value) {
+      memcpy(heaps[row], value.GetData(), value.GetSize());
+      Store<data_ptr_t>(heaps[row], location + string_t::HEADER_SIZE);
+      heaps[row] += value.GetSize();
+    });
+}
+
 void TupleDataCollection::FindHeapPointers(TupleDataChunkState& chunk_state,
                                            const idx_t chunk_count) const {
   D_ASSERT(!layout.AllConstant());

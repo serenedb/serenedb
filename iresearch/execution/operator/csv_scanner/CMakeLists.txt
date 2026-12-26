@@ -6,6 +6,4 @@ add_subdirectory(state_machine)
 add_subdirectory(table_function)
 add_subdirectory(util)
 
-set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES}
-    PARENT_SCOPE)
+set(ALL_OBJECT_FILES ${ALL_OBJECT_FILES} PARENT_SCOPE)

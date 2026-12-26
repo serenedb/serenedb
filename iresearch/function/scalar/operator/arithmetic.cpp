@@ -527,14 +527,15 @@ static void BignumAdd(DataChunk& args, ExpressionState& state, Vector& result) {
 static void BignumSubtract(DataChunk& args, ExpressionState& state,
                            Vector& result) {
   auto& heap = StringVector::GetStringHeap(result);
+  std::vector<data_t> negated;
   BinaryExecutor::Execute<bignum_t, bignum_t, string_t>(
     args.data[0], args.data[1], result, [&](bignum_t a, bignum_t b) {
       const BignumIntermediate lhs(a);
       BignumIntermediate rhs(b);
+      negated.assign(rhs.data, rhs.data + rhs.size);
+      rhs.data = negated.data();
       rhs.NegateInPlace();
-      auto result_value = BignumIntermediate::Add(heap, lhs, rhs);
-      rhs.NegateInPlace();
-      return result_value;
+      return BignumIntermediate::Add(heap, lhs, rhs);
     });
 }
 

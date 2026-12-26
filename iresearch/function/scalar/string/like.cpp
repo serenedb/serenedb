@@ -30,69 +30,81 @@
 #include "re2/segment_plan.h"
 
 namespace duckdb {
+namespace {
 
-static bool GlobMatchesBracket(char s, const char* pattern, idx_t plen,
+IRS_NO_INLINE bool GlobMultiByteCharacter(const char* data, idx_t size,
+                                          idx_t& pos, uint32_t& character) {
+  const auto* bytes = reinterpret_cast<const irs::byte_type*>(data);
+  auto end = pos;
+  while (end > 0 && pos - end < 3 &&
+         irs::utf8_utils::IsContinuation(data[end])) {
+    end--;
+  }
+  if (end < pos) {
+    irs::utf8_utils::DecodeReplacing(bytes, size, end);
+    if (end > pos) {
+      return false;
+    }
+  }
+  character = irs::utf8_utils::DecodeReplacing(bytes, size, pos);
+  return true;
+}
+
+IRS_FORCE_INLINE bool GlobCharacter(const char* data, idx_t size, idx_t& pos,
+                                    uint32_t& character) {
+  if (absl::ascii_isascii(static_cast<uint8_t>(data[pos]))) [[likely]] {
+    character = static_cast<uint8_t>(data[pos++]);
+    return true;
+  }
+  auto end = pos;
+  const bool starts_here = GlobMultiByteCharacter(data, size, end, character);
+  pos = end;
+  return starts_here;
+}
+
+}  // namespace
+
+static bool GlobMatchesBracket(uint32_t s, const char* pattern, idx_t plen,
                                idx_t& pidx, bool& valid_pattern) {
-  if (pidx == plen) {
-    valid_pattern = false;
+  idx_t pos = pidx;
+  valid_pattern = false;
+  if (pos == plen) {
     return false;
   }
   // check the first character
   // if it is an exclamation mark we need to invert our logic
-  bool invert = false;
-  if (pattern[pidx] == '!') {
-    invert = true;
-    pidx++;
-  }
-  bool found_match = invert;
-  idx_t start_pos = pidx;
-  bool found_closing_bracket = false;
+  const bool invert = pattern[pos] == '!';
+  pos += invert;
+  bool found_match = false;
+  const idx_t start_pos = pos;
   // now check the remainder of the pattern
-  while (pidx < plen) {
-    auto p = pattern[pidx];
+  while (pos < plen) {
     // if the first character is a closing bracket, we match it literally
     // otherwise it indicates an end of bracket
-    if (p == ']' && pidx > start_pos) {
+    if (pattern[pos] == ']' && pos > start_pos) {
       // end of bracket found: we are done
-      found_closing_bracket = true;
-      pidx++;
-      break;
+      pidx = pos + 1;
+      valid_pattern = true;
+      return found_match != invert;
     }
-    if (pidx + 1 == plen) {
+    uint32_t first;
+    GlobCharacter(pattern, plen, pos, first);
+    if (pos == plen) {
       // no next character!
-      break;
+      return false;
     }
-    bool matches;
-    if (pattern[pidx + 1] == '-') {
+    uint32_t last = first;
+    if (pattern[pos] == '-') {
       // range! find the next character in the range
-      if (pidx + 2 == plen) {
-        break;
+      if (++pos == plen) {
+        return false;
       }
-      auto next_char = pattern[pidx + 2];
-      // check if the current character is within the range
-      matches = s >= p && s <= next_char;
-      // shift the pattern forward past the range
-      pidx += 3;
-    } else {
-      // no range! perform a direct match
-      matches = p == s;
-      // shift the pattern forward past the character
-      pidx++;
+      GlobCharacter(pattern, plen, pos, last);
     }
-    if (found_match == invert && matches) {
-      // found a match! set the found_matches flag
-      // we keep on pattern matching after this until we reach the end bracket
-      // however, we don't need to update the found_match flag anymore
-      found_match = !invert;
-    }
+    found_match |= s >= first && s <= last;
   }
-  if (!found_closing_bracket) {
-    // no end of bracket: invalid pattern
-    valid_pattern = false;
-    return false;
-  }
-  valid_pattern = true;
-  return found_match;
+  // no end of bracket: invalid pattern
+  return false;
 }
 
 bool Glob(const char* string, idx_t slen, const char* pattern, idx_t plen,
@@ -130,19 +142,33 @@ bool Glob(const char* string, idx_t slen, const char* pattern, idx_t plen,
         case '?':
           // when enabled: matches anything but null
           if (allow_question_mark) {
-            matched = true;
-          } else {
-            matched = string[sidx] == p;
+            uint32_t s;
+            if (!GlobCharacter(string, slen, sidx, s)) {
+              break;
+            }
+            pidx++;
+            continue;
           }
+          matched = string[sidx] == p;
           next_pidx = pidx + 1;
           break;
         case '[': {
           next_pidx = pidx + 1;
+          idx_t next_sidx = sidx;
+          uint32_t s;
+          if (!GlobCharacter(string, slen, next_sidx, s)) {
+            break;
+          }
           bool valid_pattern;
-          matched = GlobMatchesBracket(string[sidx], pattern, plen, next_pidx,
-                                       valid_pattern);
+          matched =
+            GlobMatchesBracket(s, pattern, plen, next_pidx, valid_pattern);
           if (!valid_pattern) {
             return false;
+          }
+          if (matched) {
+            sidx = next_sidx;
+            pidx = next_pidx;
+            continue;
           }
           break;
         }

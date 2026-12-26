@@ -1091,7 +1091,8 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> ReindexRunsInit(
         &database->GetCatalog().Cast<catalog::SereneDBCatalog>());
     }
   }
-  for (auto& run : ReindexHistory().Get(ReindexHistorySize(context))) {
+  for (auto& run : ReindexHistory().Get(ReindexHistorySize(context),
+                                        [](const ReindexRun&) { return true; })) {
     const auto database = databases.find(run.database_oid);
     if (database == databases.end()) {
       continue;

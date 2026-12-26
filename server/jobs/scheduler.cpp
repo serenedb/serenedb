@@ -483,7 +483,8 @@ duckdb::ErrorData JobScheduler::RunBody(
 }
 
 std::vector<JobRunRecord> JobScheduler::GetHistory() {
-  return _history.Get(HistorySize());
+  return _history.Get(HistorySize(),
+                      [](const JobRunRecord&) { return true; });
 }
 
 void JobScheduler::Stop() noexcept {

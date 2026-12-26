@@ -111,9 +111,11 @@ void MergeRegistry::Entry::Finish(MergeEnd end, uint64_t output_docs,
       profile.Nanos(static_cast<irs::MergeStep>(step)) / 1'000'000;
   }
   const auto size = HistorySize();
-  absl::MutexLock lock{&_registry._mutex};
-  std::erase(_registry._running, this);
-  _listed = false;
+  {
+    absl::MutexLock lock{&_registry._mutex};
+    std::erase(_registry._running, this);
+    _listed = false;
+  }
   finished.info = std::move(_info);
   _registry._history.Add(std::move(finished), size);
 }
@@ -139,10 +141,9 @@ std::vector<RunningMergeRow> MergeRegistry::Running(
 }
 
 std::vector<FinishedMerge> MergeRegistry::History(duckdb::idx_t database) {
-  auto rows = _history.Get(HistorySize());
-  std::erase_if(rows,
-                [&](const auto& row) { return row.info.database != database; });
-  return rows;
+  return _history.Get(HistorySize(), [&](const FinishedMerge& row) {
+    return row.info.database == database;
+  });
 }
 
 }  // namespace sdb::search

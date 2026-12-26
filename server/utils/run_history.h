@@ -20,10 +20,12 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
 #include <absl/synchronization/mutex.h>
 
 #include <cstddef>
 #include <deque>
+#include <iterator>
 #include <utility>
 #include <vector>
 
@@ -40,10 +42,13 @@ class RunHistory final {
     Trim(size);
   }
 
-  std::vector<Record> Get(size_t size) {
+  std::vector<Record> Get(size_t size, auto keep) {
     absl::MutexLock lock{&_mutex};
     Trim(size);
-    return {_records.begin(), _records.end()};
+    std::vector<Record> records;
+    records.reserve(absl::c_count_if(_records, keep));
+    absl::c_copy_if(_records, std::back_inserter(records), keep);
+    return records;
   }
 
  private:

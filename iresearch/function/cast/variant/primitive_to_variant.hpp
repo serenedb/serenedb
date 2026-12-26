@@ -6,8 +6,6 @@
 namespace duckdb {
 namespace variant {
 
-namespace {
-
 struct EmptyConversionPayloadToVariant {};
 
 //! enum
@@ -31,8 +29,6 @@ public:
 	idx_t width;
 	idx_t scale;
 };
-
-} // namespace
 
 template <typename T, VariantLogicalType TYPE_ID>
 static VariantLogicalType GetTypeId(T val) {

@@ -5,7 +5,6 @@
 #include "iresearch/common/hugeint.hpp"
 #include "iresearch/common/number_text.hpp"
 #include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/windows_undefs.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 

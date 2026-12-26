@@ -38,7 +38,7 @@
 #include "catalog/transactions.h"
 #include "connector/functions/otel.h"
 #include "network/http/common.h"
-#include "otel/schema_sql.h"
+#include "otel/schema_sql.hpp"
 #include "pg/connection_context.h"
 
 namespace sdb::otel {

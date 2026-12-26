@@ -126,7 +126,7 @@ static std::unique_ptr<FunctionData> BindDecimalAverage(BindAggregateFunctionInp
 		return nullptr;
 	}
 	if (input_type.id() != LogicalTypeId::DECIMAL) {
-		throw InvalidInputException("decimal_average requires a DECIMAL argument, got %s — "
+		throw InvalidInputException("decimal_average requires a DECIMAL argument, got %s; "
 		                            "cast the input explicitly, e.g. col::DECIMAL(18,2)",
 		                            input_type.ToString());
 	}

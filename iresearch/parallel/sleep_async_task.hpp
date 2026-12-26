@@ -12,6 +12,7 @@
 
 #include <chrono>
 #include <thread>
+#include "iresearch/common/exception.hpp"
 
 namespace duckdb {
 

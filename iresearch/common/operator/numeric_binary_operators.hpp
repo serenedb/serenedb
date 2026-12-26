@@ -11,6 +11,7 @@
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/limits.hpp"
 #include <cmath>
+#include "iresearch/common/types/interval.hpp"
 
 namespace duckdb {
 

@@ -13,7 +13,7 @@
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/vector_iterator.hpp"
 
-#include <absl/container/flat_hash_set.h>
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -44,7 +44,7 @@ private:
 	VectorValidityIterator key_validity;
 	std::unique_ptr<Vector> sort_key_data;
 	std::unique_ptr<VectorIterator<string_t>> sort_keys;
-	absl::flat_hash_set<string_t, StringHash> seen;
+	irs::containers::FlatHashSet<string_t, StringHash> seen;
 };
 
 } // namespace duckdb

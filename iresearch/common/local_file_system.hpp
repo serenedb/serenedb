@@ -9,7 +9,6 @@
 #pragma once
 
 #include "iresearch/common/file_system.hpp"
-#include "iresearch/common/windows_undefs.hpp"
 
 namespace duckdb {
 

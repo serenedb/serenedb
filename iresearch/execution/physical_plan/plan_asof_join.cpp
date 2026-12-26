@@ -59,7 +59,7 @@ optional_ptr<PhysicalOperator> PhysicalPlanGenerator::PlanAsOfLoopJoin(LogicalCo
 	//		 ∏ *,inequality
 	//		 |
 	//       ⨝ swapped
-	//     /   \ 
+	//     /   \.
 	//    B     W pk:row_number
 	//          |
 	//          P

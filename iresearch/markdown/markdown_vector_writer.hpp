@@ -12,6 +12,8 @@
 #include <optional>
 #include <string>
 #include <vector>
+#include "iresearch/common/vector/string_vector.hpp"
+#include "iresearch/common/types/data_chunk.hpp"
 
 namespace duckdb {
 namespace markdown_writer {

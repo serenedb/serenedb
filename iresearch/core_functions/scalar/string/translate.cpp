@@ -8,7 +8,7 @@
 #include "iresearch/common/vector_operations/unary_executor.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
-#include <absl/container/flat_hash_map.h>
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -67,7 +67,7 @@ struct TranslateMap {
 	}
 
 	std::array<int32_t, 128> ascii;
-	absl::flat_hash_map<int32_t, int32_t> other;
+	irs::containers::FlatHashMap<int32_t, int32_t> other;
 };
 
 static string_t TranslateScalarFunction(const string_t &haystack, const TranslateMap &map, std::vector<char> &result,

@@ -162,6 +162,12 @@ SELECT decimal_average(v) FROM high_scale_int128;
 ----
 2.00000000000000000001
 
+# An integer casts to DECIMAL implicitly, but its width and scale have to be chosen
+statement error
+SELECT decimal_average(1);
+----
+<REGEX>:.*decimal_average requires a DECIMAL argument, got INTEGER.*cast the input explicitly.*
+
 # Sum overflow: two max DECIMAL(38,0) values exceed HUGEINT range
 statement ok
 CREATE TABLE overflow_big (v DECIMAL(38,0));

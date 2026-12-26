@@ -13,7 +13,6 @@
 #include "iresearch/parser/peg/special_string_utils.hpp"
 #include "iresearch/parser/peg/token_type.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/common/windows_undefs.hpp"
 
 #include <limits>
 #include <span>

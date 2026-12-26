@@ -5,20 +5,6 @@ DISCLAIMER = "/// DISCLAIMER"
 BORDER = "/" * 80
 HEADER_EXTS = {".h", ".hpp", ".hh", ".ipp", ".tpp"}
 
-EXCEPTIONS = {
-    "iresearch/parser/lucene_parser.hpp",
-    "iresearch/parser/lucene_lexer.cpp",
-    "iresearch/parser/lucene_parser.cpp",
-    "server/utils/wyhash.h",
-    "iresearch/pg/protocol.hpp",
-    "server/pg/functions/interval.cpp",
-    "tests/bench/micro/call_once.cpp",
-    "tests/bench/micro/random.cpp",
-    "tests/bench/micro/function.cpp",
-}
-
-PRAGMA_ONCE_EXCEPTIONS: set[str] = set()
-
 
 def check(path: str) -> list[str]:
     try:
@@ -33,7 +19,7 @@ def check(path: str) -> list[str]:
         errors.append("missing disclaimer")
 
     ext = "." + path.rsplit(".", 1)[-1] if "." in path else ""
-    if ext in HEADER_EXTS and path not in PRAGMA_ONCE_EXCEPTIONS:
+    if ext in HEADER_EXTS:
         lines = text.splitlines()
         # Find DISCLAIMER line, then scan forward for the closing border
         disclaimer_idx = next((i for i, l in enumerate(lines) if DISCLAIMER in l), None)
@@ -59,8 +45,6 @@ def check(path: str) -> list[str]:
 
 failed = []
 for path in sys.argv[1:]:
-    if path in EXCEPTIONS:
-        continue
     errors = check(path)
     for e in errors:
         print(f"{path}: {e}", file=sys.stderr)

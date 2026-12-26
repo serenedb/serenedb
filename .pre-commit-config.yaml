@@ -4,141 +4,7 @@
 exclude: |
   (?x)
   ^docs/.*|resources/.*|third_party/.*/.*|LICENSE|iresearch/parser/lucene_(parser|lexer)\.(hpp|cpp)|
-  ^iresearch/(
-    LICENSE\.duckdb|
-    duckdb\.hpp
-  )$|
-  ^iresearch/(
-    arrow|
-    avro|
-    common|
-    core_functions|
-    execution|
-    function|
-    iceberg|
-    icu|
-    inet|
-    json|
-    main|
-    markdown|
-    optimizer|
-    parallel|
-    parquet|
-    planner|
-    postgres|
-    shell|
-    spatial|
-    storage
-  )/|
-  ^iresearch/formats/(
-    arena_span\.hpp|
-    array_tokenizer\.hpp|
-    arrow_ipc\.cpp|
-    arrow_ipc\.hpp|
-    block_codecs\.cpp|
-    block_codecs\.hpp|
-    byte_cursor\.hpp|
-    byte_escaper\.cpp|
-    byte_escaper\.hpp|
-    copy_encoding\.cpp|
-    copy_encoding\.hpp|
-    copy_fields\.cpp|
-    copy_fields\.hpp|
-    copy_file_writer\.cpp|
-    copy_file_writer\.hpp|
-    copy_from\.cpp|
-    copy_from\.hpp|
-    copy_options\.cpp|
-    copy_options\.hpp|
-    copy_rows_writer\.cpp|
-    copy_rows_writer\.hpp|
-    csv_encoder\.cpp|
-    csv_encoder\.hpp|
-    csv_grammar\.cpp|
-    csv_grammar\.hpp|
-    csv_scan\.cpp|
-    csv_scan\.hpp|
-    csv_simd\.hpp|
-    csv_sniff\.cpp|
-    csv_sniff\.hpp|
-    field_ids\.cpp|
-    field_ids\.hpp|
-    flatbuffer\.hpp|
-    json_ranges\.cpp|
-    json_ranges\.hpp|
-    nested_text\.cpp|
-    nested_text\.hpp|
-    protobuf\.hpp|
-    pushed_filters\.cpp|
-    pushed_filters\.hpp|
-    range_lines\.cpp|
-    range_lines\.hpp|
-    raw_predicates\.cpp|
-    raw_predicates\.hpp|
-    row_chain\.hpp|
-    row_input\.cpp|
-    row_input\.hpp|
-    row_lexer\.cpp|
-    row_lexer\.hpp|
-    row_lexer_avx512\.cpp|
-    row_ranges\.cpp|
-    row_ranges\.hpp|
-    row_remote\.cpp|
-    row_remote\.hpp|
-    row_run\.hpp|
-    row_stream\.hpp|
-    text_rows\.cpp|
-    text_rows\.hpp|
-    utf8_validation\.cpp|
-    utf8_validation\.hpp|
-    value_codecs\.cpp|
-    value_codecs\.hpp|
-    value_parsers\.cpp|
-    value_parsers\.hpp|
-    value_text\.cpp|
-    value_text\.hpp
-  )$|
-  ^iresearch/parser/(
-    CMakeLists\.txt|
-    base_expression\.cpp|
-    base_expression\.hpp|
-    common_table_expression_info\.cpp|
-    common_table_expression_info\.hpp|
-    expression_map\.hpp|
-    expression_util\.cpp|
-    expression_util\.hpp|
-    group_by_node\.hpp|
-    literal\.cpp|
-    literal\.hpp|
-    parsed_expression\.cpp|
-    parsed_expression\.hpp|
-    parsed_expression_iterator\.cpp|
-    parsed_expression_iterator\.hpp|
-    parser\.cpp|
-    parser\.hpp|
-    query_error_context\.cpp|
-    query_error_context\.hpp|
-    query_node\.cpp|
-    query_node\.hpp|
-    result_modifier\.cpp|
-    result_modifier\.hpp|
-    role_spec\.hpp|
-    simplified_token\.hpp|
-    tableref\.cpp|
-    tableref\.hpp|
-    token_iterator\.cpp|
-    token_iterator\.hpp|
-    tokens\.hpp
-  )$|
-  ^iresearch/parser/(
-    expression|
-    peg|
-    query_node|
-    tableref
-  )/|
-  ^scripts/(
-    codegen
-  )/
+  ^iresearch/icu/[^/]+/generated/
 default_install_hook_types: [pre-commit, pre-push]
 repos:
   - repo: meta
@@ -288,7 +154,7 @@ repos:
         entry: python3 scripts/check_snake_case_filenames.py
         files: \.(cpp|cc|c|hpp|hh|h|ipp|tpp)$
       - id: check-cpp-extensions
-        name: Check C++ file extensions (.hpp/.tpp/.cpp)
+        name: Check C++ file extensions (.hpp/.cpp)
         language: python
         entry: python3 scripts/check_cpp_extensions.py
         files: \.(cpp|cc|c|hpp|hh|h|ipp|tpp|c\+\+|h\+\+)$
@@ -308,5 +174,5 @@ repos:
         language: python
         additional_dependencies: [pytest==9.1.1]
         entry: python3 -m pytest -q -p no:cacheprovider scripts/ci/tests
-        files: ^(scripts/(ci/|coverage/|check_docs\.py$|check_submodule_pointers\.py$|convert_duckdb_tests\.py$|licenses\.py$|send_notification\.bash$|shrink_checkout\.py$|update_boost\.py$)|tests/drivers/(harness|sqlsmith)/|tests/bench/|tests/sqllogic/(generated|sqllogic_gen)\.py$|tests/(pg|es)_regress/|\.github/workflows/)
+        files: ^(scripts/(ci/|coverage/|check_docs\.py$|check_submodule_pointers\.py$|convert_duckdb_tests\.py$|licenses\.py$|merge_reformat\.py$|send_notification\.bash$|shrink_checkout\.py$|update_boost\.py$)|tests/drivers/(harness|sqlsmith)/|tests/bench/|tests/sqllogic/(generated|sqllogic_gen)\.py$|tests/(pg|es)_regress/|\.github/workflows/)
         pass_filenames: false

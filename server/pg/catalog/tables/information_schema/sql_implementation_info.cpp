@@ -19,7 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "pg/catalog/tables/tables.h"
-#include "server/utils/build.h"
+#include "server/utils/build.hpp"
 
 namespace sdb::pg {
 namespace {

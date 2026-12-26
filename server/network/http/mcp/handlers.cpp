@@ -40,7 +40,7 @@
 #include "network/http/handler.h"
 #include "network/http/mcp/tools.h"
 #include "network/http/mcp/wire.h"
-#include "server/utils/build.h"
+#include "server/utils/build.hpp"
 #include "server/utils/simdjson_sink.h"
 
 namespace sdb::network::http::mcp {

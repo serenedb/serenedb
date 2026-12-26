@@ -33,7 +33,7 @@
 #include "catalog/object.h"
 #include "catalog/oid.h"
 #include "catalog/operation.h"
-#include "catalog/privileges.h"
+#include "catalog/privileges.hpp"
 #include "catalog/statement/change.h"
 #include "catalog/statement/create.h"
 #include "iresearch/common/types.hpp"

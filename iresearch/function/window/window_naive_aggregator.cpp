@@ -7,7 +7,7 @@
 #include "iresearch/common/enums/window_aggregation_mode.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/container/flat_hash_set.h>
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -60,7 +60,7 @@ public:
 		WindowNaiveLocalState &state;
 	};
 
-	using RowSet = absl::flat_hash_set<HashedRow, HashRow, EqualRow>;
+	using RowSet = irs::containers::FlatHashSet<HashedRow, HashRow, EqualRow>;
 
 	using OrderedRow = std::pair<idx_t, idx_t>;
 

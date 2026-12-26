@@ -6,6 +6,8 @@
 //
 //===----------------------------------------------------------------------===//
 
+#include "iresearch/common/typedefs.hpp"
+
 namespace duckdb {
 struct UnicodeBar {
 private:

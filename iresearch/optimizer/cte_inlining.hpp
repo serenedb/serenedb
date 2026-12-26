@@ -14,7 +14,7 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/list.hpp"
 
-#include <absl/container/flat_hash_map.h>
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -55,8 +55,8 @@ private:
 	Optimizer &optimizer;
 
 	std::vector<CTEScan> scans;
-	absl::flat_hash_map<const LogicalOperator *, idx_t> scan_index;
-	absl::flat_hash_map<TableIndex, std::vector<idx_t>> cte_scans;
+	irs::containers::FlatHashMap<const LogicalOperator *, idx_t> scan_index;
+	irs::containers::FlatHashMap<TableIndex, std::vector<idx_t>> cte_scans;
 };
 
 class PreventInlining : public LogicalOperatorVisitor {

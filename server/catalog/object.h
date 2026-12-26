@@ -30,7 +30,7 @@
 
 #include "catalog/kind.h"
 #include "catalog/oid.h"
-#include "catalog/privileges.h"
+#include "catalog/privileges.hpp"
 
 namespace sdb::catalog {
 

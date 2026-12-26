@@ -14,7 +14,7 @@
 #include <memory>
 #include "iresearch/storage/external_file_cache/external_file_cache.hpp"
 
-#include <absl/container/flat_hash_map.h>
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include <string_view>
 
 namespace duckdb {
@@ -92,7 +92,7 @@ private:
 
 	const MemoryFileBacking backing;
 	absl::Mutex lock;
-	absl::flat_hash_map<std::string, std::shared_ptr<MemoryFile>> files ABSL_GUARDED_BY(lock);
+	irs::containers::FlatHashMap<std::string, std::shared_ptr<MemoryFile>> files ABSL_GUARDED_BY(lock);
 };
 
 } // namespace duckdb

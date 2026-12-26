@@ -33,6 +33,7 @@
 #include <atomic>
 #include <concepts>
 #include <functional>
+#include <iterator>
 #include <optional>
 #include <ranges>
 #include <string>
@@ -193,7 +194,7 @@ struct ListedCell<T> {
 		return LogicalType::LIST(Element::Type());
 	}
 	static void Write(Vector &vector, idx_t row, auto &&values) {
-		auto offset = AppendListedElements(vector, row, std::ranges::distance(values));
+		auto offset = AppendListedElements(vector, row, std::distance(values.begin(), values.end()));
 		auto &elements = ListVector::GetChildMutable(vector);
 		for (auto &&value : values) {
 			Element::Write(elements, offset++, value);

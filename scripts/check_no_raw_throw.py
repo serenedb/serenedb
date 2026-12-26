@@ -33,7 +33,7 @@ EXTENSIONS = (".cpp", ".cc", ".c", ".hpp", ".hh", ".h", ".ipp", ".tpp")
 ALLOWED_PATHS = (
     # asio coroutine resume seam: rethrows the operation's error_code as
     # asio's own system_error inside the awaitable machinery.
-    "server/network/asio_awaitable.h",
+    "server/network/asio_awaitable.hpp",
     # The ES HTTP emulation's typed DslError is thrown and caught within the
     # subsystem and rendered as an ES-style HTTP error body, never a pg error.
     "server/network/http/es/",

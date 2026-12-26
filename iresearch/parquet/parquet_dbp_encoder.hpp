@@ -9,6 +9,7 @@
 #pragma once
 
 #include "iresearch/parquet/decode_utils.hpp"
+#include "iresearch/common/serializer/write_stream.hpp"
 
 namespace duckdb {
 

@@ -25,6 +25,7 @@
 
 #include "iresearch/types.hpp"
 #include "iresearch/utils/type_limits.hpp"
+#include "iresearch/search/scorers/score_function.hpp"
 
 namespace irs::fill {
 

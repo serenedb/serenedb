@@ -10,6 +10,8 @@
 
 #include <compare>
 #include <limits>
+#include <cstdint>
+#include <functional>
 
 namespace duckdb {
 

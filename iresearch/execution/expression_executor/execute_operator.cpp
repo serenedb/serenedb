@@ -10,7 +10,7 @@
 #include "iresearch/common/vector/vector_writer.hpp"
 #include "iresearch/utils/pg/error_mapping.hpp"
 
-#include <absl/container/flat_hash_set.h>
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -112,7 +112,7 @@ struct InState : public ExpressionState {
 	bool use_set = false;
 	bool list_has_null = false;
 	std::unique_ptr<Vector> keys;
-	absl::flat_hash_set<string_t, StringHash> set;
+	irs::containers::FlatHashSet<string_t, StringHash> set;
 };
 
 } // namespace

@@ -45,7 +45,7 @@
 #include "network/server.h"
 #include "query/server_engine.h"
 #include "replication/subscription_engine.h"
-#include "server/utils/build.h"
+#include "server/utils/build.hpp"
 #include "server/utils/init.h"
 #include "server/utils/signals.h"
 #include "storage/storage.h"

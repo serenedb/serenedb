@@ -24,7 +24,7 @@
 
 #include <tuple>
 
-#include "catalog/privileges.h"
+#include "catalog/privileges.hpp"
 #include "catalog/search_path.h"
 #include "pg/catalog/engine/builtin_functions.h"
 #include "pg/catalog/oids.h"

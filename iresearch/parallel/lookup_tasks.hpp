@@ -11,6 +11,7 @@
 #include "iresearch/common/types/data_chunk.hpp"
 
 #include <functional>
+#include "iresearch/common/enums/task_scheduler_type.hpp"
 
 namespace duckdb {
 

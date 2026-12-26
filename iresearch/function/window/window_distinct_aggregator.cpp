@@ -11,7 +11,7 @@
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/container/flat_hash_map.h>
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include <absl/hash/hash.h>
 
 #include <array>
@@ -92,7 +92,7 @@ public:
 		LinkedRows rows;
 	};
 
-	using KeyRowsMap = absl::flat_hash_map<uint64_t, LinkedRows>;
+	using KeyRowsMap = irs::containers::FlatHashMap<uint64_t, LinkedRows>;
 
 	struct LinkRun {
 		idx_t begin;

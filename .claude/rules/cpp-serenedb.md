@@ -12,7 +12,7 @@ Naming is in `.clang-tidy` (clangd shows it), formatting and include order in `.
 
 ## The code from DuckDB
 
-DuckDB and its extensions are part of `iresearch/`, and their code is our code now: no fork, no second style, nothing that has to stay close to upstream. Step by step all of it gets rewritten as our own. The excludes at the top of `.pre-commit-config.yaml` name the directories and files that still wait for it, and they only shrink.
+DuckDB and its extensions are part of `iresearch/`, and their code is our code now: no fork, no second style, nothing that has to stay close to upstream. Step by step all of it gets rewritten as our own. Every pre-commit check runs on it. A file with DuckDB's license block is still mostly theirs: once it is rewritten, it gets ours.
 
 - Every rule here holds for it too. "DuckDB does it this way" never justifies a slow path, a wrapper, a name or a second implementation.
 - What you change there leaves as our code, with our types, containers, errors and names. That is the function or class you work on, not the file around it: a larger rewrite is a PR of its own.
@@ -23,8 +23,8 @@ DuckDB and its extensions are part of `iresearch/`, and their code is our code n
 
 ## Files
 
-- Headers: `#pragma once`; `.h` in `server/` and `tests/server/`, `.hpp` in `iresearch/` and `tests/iresearch/`, either in `server/connector/` (`check-cpp-extensions`); `.tpp` for template implementations.
-- Every file starts with the license block, copied from a sibling (`check-disclaimer`).
+- Headers: `#pragma once`; `.hpp` everywhere (`check-cpp-extensions`), template implementations in a header of their own (`<name>_impl.hpp`) included. A header compiles on its own: it includes what it uses.
+- Every file starts with a license block (`check-disclaimer`): ours, copied from a sibling, or that of the project the code comes from, which stays while a good part of its code does.
 - Code lives in its real namespace, never the global one; no `using namespace`; namespace aliases and `using enum` only in sources; one anonymous namespace instead of `static` functions.
 - `constexpr` over `const`; `constinit`, a function-local static or an `inline static` against static-init order problems.
 - No pimpl, except over several library backends; no manual template instantiation in a `.cpp`; `inline` only for linkage (`IRS_FORCE_INLINE` for a hint). Templates and inlining cost icache and build time: use them where they pay.
@@ -90,7 +90,7 @@ DuckDB and its extensions are part of `iresearch/`, and their code is our code n
 - A name the client wrote resolves once, in a `catalog::Lookup`: the binder's (`Binder::FindRelation`, `FindFunctions`, `GetLookup`), or `catalog::SessionLookup` outside a binder. The lookup states the right the statement needs (`AclMode::NoRights` when visibility is all it needs) and acts as the role the body runs as. What binds after it (a DML target, a COPY format's bind, an error message) reads the object it found, never by looking the name up again.
 - Behind the lookup an object is its oid or a `const catalog::Object*`, which lives as long as the `CatalogView` it came from; what keeps an object longer takes its `ObjectPtr` (`CatalogView::Find`). An object is never changed: a change is a new object of the next version, and what moves while the server runs (a counter, a store) is its `Running` part.
 - Two names are equal when their bytes are. The parser lowers what stands without quotes, nothing else changes the case of a name, and nothing remembers the quotes. A name of a query is looked for exactly first, on every level of the query, and only when nothing has it, ignoring case: a column, field or parameter by `duckdb::FindName` (one name), `duckdb::NameIndex` (many) or `duckdb::FindField` (a field of a type), an object by its `catalog::Lookup` with `Asked::any_case`, never by a comparison of your own. A nearer column that fits only ignoring case, with the exact name further out, is an error (`Binder::KnowsFurtherOut`). DDL and names in strings match exactly. What the statement stores or prints is the name that was found.
-- An oid says whether the object is built in, stored or a session's (`server/catalog/oid.h`) and carries no other meaning in its bits or in another object's oid: an object PostgreSQL gives an oid of its own (a constraint, a rule, a row type) gets one allocated, stored with its owner.
+- An oid says whether the object is built in, stored or a session's (`server/catalog/oid.hpp`) and carries no other meaning in its bits or in another object's oid: an object PostgreSQL gives an oid of its own (a constraint, a rule, a row type) gets one allocated, stored with its owner.
 - Internal work uses the `ClientContext` already in play, passed as the first parameter; never a new `duckdb::Connection`.
 - A new cap or limit is a `SET` variable read through `duckdb::Settings::Get`.
 - A name a user sees that SereneDB adds starts with `sdb_`/`SDB_`: a setting, function, system table, storage version, environment variable or file. DuckDB's own system objects take the same prefix. A name that mirrors one of PostgreSQL's takes its form instead: `POSTGRES`, `postgres` and `PostgreSQL` become `SERENEDB`, `serenedb` and `SereneDB`; `PG` and `pg` become `SDB` and `sdb` (`SERENEDB_HOST_AUTH_METHOD`, `serenedb (SereneDB) 26.11.0`). User-facing text names DuckDB only where it means DuckDB: its database files and storage versions, its extensions.

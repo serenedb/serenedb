@@ -71,12 +71,12 @@ struct is_vector<typename std::vector<T>> : std::true_type {
 // Check if T is a unordered map, and provide access to the inner type
 template <typename T>
 struct is_unordered_map : std::false_type {};
-template <typename... Args>
-struct is_unordered_map<typename absl::node_hash_map<Args...>> : std::true_type {
-	typedef typename std::tuple_element<0, std::tuple<Args...>>::type KEY_TYPE;
-	typedef typename std::tuple_element<1, std::tuple<Args...>>::type VALUE_TYPE;
-	typedef typename std::tuple_element<2, std::tuple<Args...>>::type HASH_TYPE;
-	typedef typename std::tuple_element<3, std::tuple<Args...>>::type EQUAL_TYPE;
+template <typename K, typename V, typename Hash, typename Equal, typename Allocator>
+struct is_unordered_map<irs::containers::NodeHashMap<K, V, Hash, Equal, Allocator>> : std::true_type {
+	typedef K KEY_TYPE;
+	typedef V VALUE_TYPE;
+	typedef Hash HASH_TYPE;
+	typedef Equal EQUAL_TYPE;
 };
 
 template <typename T>
@@ -142,11 +142,11 @@ struct is_pair<std::pair<T, U>> : std::true_type {
 
 template <typename T>
 struct is_unordered_set : std::false_type {};
-template <typename... Args>
-struct is_unordered_set<absl::node_hash_set<Args...>> : std::true_type {
-	typedef typename std::tuple_element<0, std::tuple<Args...>>::type ELEMENT_TYPE;
-	typedef typename std::tuple_element<1, std::tuple<Args...>>::type HASH_TYPE;
-	typedef typename std::tuple_element<2, std::tuple<Args...>>::type EQUAL_TYPE;
+template <typename T, typename Hash, typename Equal, typename Allocator>
+struct is_unordered_set<irs::containers::NodeHashSet<T, Hash, Equal, Allocator>> : std::true_type {
+	typedef T ELEMENT_TYPE;
+	typedef Hash HASH_TYPE;
+	typedef Equal EQUAL_TYPE;
 };
 
 template <typename T>

@@ -10,6 +10,7 @@
 
 #include "iresearch/parquet/parquet_dbp_encoder.hpp"
 #include "iresearch/common/serializer/memory_stream.hpp"
+#include "iresearch/common/types/string_type.hpp"
 
 namespace duckdb {
 

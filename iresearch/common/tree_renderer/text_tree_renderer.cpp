@@ -577,7 +577,7 @@ static std::string TruncateText(const std::string &text, idx_t max_width) {
 		return text;
 	}
 	if (max_width <= 1) {
-		return "…";
+		return "\u2026";
 	}
 	std::string result;
 	idx_t width = 0;
@@ -594,7 +594,7 @@ static std::string TruncateText(const std::string &text, idx_t max_width) {
 		width += char_width;
 		i = next;
 	}
-	result += "…";
+	result += "\u2026";
 	return result;
 }
 
@@ -604,7 +604,7 @@ static std::string TruncateHead(const std::string &text, idx_t max_width) {
 		return text;
 	}
 	if (max_width <= 1) {
-		return "…";
+		return "\u2026";
 	}
 	// reserve one column for the leading ellipsis, then keep as many trailing characters as fit
 	idx_t budget = max_width - 1;
@@ -626,7 +626,7 @@ static std::string TruncateHead(const std::string &text, idx_t max_width) {
 		width += char_width;
 		start = c;
 	}
-	return absl::StrCat("…", std::string_view(text).substr(char_starts[start]));
+	return absl::StrCat("\u2026", std::string_view(text).substr(char_starts[start]));
 }
 
 static std::string CutToWidth(const std::string &text, idx_t width) {
@@ -742,7 +742,7 @@ static std::vector<std::string> WrapValues(const std::vector<std::string> &value
 		if (RenderLength(last) + 2 > budget) {
 			last = CutToWidth(last, budget >= 2 ? budget - 2 : 0);
 		}
-		last += last.empty() ? "…" : " …";
+		last += last.empty() ? "\u2026" : " \u2026";
 	}
 	return lines;
 }

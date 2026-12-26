@@ -10,6 +10,7 @@
 
 #include "iresearch/common/types/row/tuple_data_states.hpp"
 #include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/execution/physical_operator_states.hpp"
 
 namespace duckdb {
 

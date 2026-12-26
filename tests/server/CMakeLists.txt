@@ -7,8 +7,6 @@ add_library(
     backup/pg_control_test.cpp
     backup/restore_test.cpp
     client_context_await_test.cpp
-    database_detach_test.cpp
-    database_directory_test.cpp
     drain_gate_test.cpp
     docs_search_test.cpp
     docs_shell_backend_test.cpp
@@ -22,7 +20,6 @@ add_library(
     json_serde_test.cpp
     json_serde_types_test.cpp
     lifecycle_test.cpp
-    meta_transaction_snapshot_test.cpp
     metrics_test.cpp
     network_acceptor_test.cpp
     network_duck_pump_test.cpp
@@ -34,11 +31,9 @@ add_library(
     network_pg_bind_decoder_test.cpp
     network_pg_frames_test.cpp
     network_pg_hba_test.cpp
-    network_pg_implicit_txn_test.cpp
     network_pg_oauth_test.cpp
     network_pg_protocol_state_test.cpp
     network_pg_scram_test.cpp
-    network_pg_simple_query_test.cpp
     network_pg_startup_test.cpp
     network_proxy_protocol_test.cpp
     network_router_test.cpp
@@ -57,12 +52,29 @@ add_library(
     stack_trace_test.cpp
     striped_counters_test.cpp
     text_tree_renderer_test.cpp
+    tsdictionary_test.cpp
     variant_cast_test.cpp
+    catalog/builtin_test.cpp
+    catalog/definition_io_test.cpp
+    catalog/directory_test.cpp
+    catalog/every_kind.cpp
     catalog/log_test.cpp
+    catalog/lookup_test.cpp
+    catalog/names_test.cpp
     catalog/pins_test.cpp
-    catalog/entry/tokenizer_test.cpp
-    catalog/entry/inverted_index_config_test.cpp
-    catalog/secret/secret_storage_test.cpp
+    catalog/print_test.cpp
+    catalog/progress_test.cpp
+    catalog/record_test.cpp
+    catalog/references_test.cpp
+    catalog/rights_test.cpp
+    catalog/search_path_test.cpp
+    catalog/sequence_test.cpp
+    catalog/shared_array_test.cpp
+    catalog/shared_map_test.cpp
+    catalog/source_test.cpp
+    catalog/test_source.cpp
+    catalog/transaction_test.cpp
+    catalog/version_test.cpp
     database/logging/logging_test.cpp
     function/table/table_bind_replace_test.cpp
     function/table/table_in_out_test.cpp
@@ -73,7 +85,6 @@ add_library(
     optimizer/optimizer_plan_test.cpp
     optimizer/relation_statistics_test.cpp
     optimizer/union_alls_test.cpp
-    parser/constraints/unique_constraint_test.cpp
     planner/filter/table_filter_test.cpp
     session/query_statement_test.cpp
     connector/ai_functions_test.cpp
@@ -98,6 +109,7 @@ add_library(
     connector/ts_query_codec_test.cpp
     connector/vector_explain_test.cpp
     search/compaction/merge_executor_test.cpp
+    search/index_config_test.cpp
 )
 
 target_link_libraries(

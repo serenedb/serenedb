@@ -24,8 +24,6 @@
 namespace duckdb {
 class ParquetAdditionalAuthenticatedData;
 class ClientContext;
-class Deserializer;
-class Serializer;
 struct FunctionParameters;
 
 class ThriftFileTransport;
@@ -94,7 +92,6 @@ private:
 
 class ParquetEncryptionConfig {
 public:
-	explicit ParquetEncryptionConfig();
 	ParquetEncryptionConfig(ClientContext &context, const Value &arg);
 	ParquetEncryptionConfig(std::string footer_key);
 
@@ -102,15 +99,9 @@ public:
 	static std::shared_ptr<ParquetEncryptionConfig> Create(ClientContext &context, const Value &arg);
 	const std::string &GetFooterKey() const;
 
-public:
-	void Serialize(Serializer &serializer) const;
-	static std::shared_ptr<ParquetEncryptionConfig> Deserialize(Deserializer &deserializer);
-
 private:
 	//! The encryption key used for the footer
 	std::string footer_key;
-	//! Mapping from column name to key name
-	irs::containers::NodeHashMap<std::string, std::string> column_keys;
 };
 
 class ParquetCrypto {

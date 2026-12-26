@@ -54,7 +54,23 @@ insert into my_datalake.default_${__DATABASE__}.external_accounts values
 
 connection con1
 statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+connection con1
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+connection con1
+statement ok
 BEGIN;
+
+connection con2
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+connection con2
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
 
 connection con2
 statement ok
@@ -106,7 +122,7 @@ WHERE account_id = 2;
 
 # con2 must be rejected, the table it resolved no longer exists under that identity
 connection con2
-statement error Failed to commit: Failed to commit Iceberg transaction
+statement error Failed to commit Iceberg transaction
 COMMIT;
 
 # --- Verify final state ---

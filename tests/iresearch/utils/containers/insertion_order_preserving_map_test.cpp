@@ -20,6 +20,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <iresearch/common/insertion_order_preserving_map.hpp>
 #include <iterator>
 #include <string>
@@ -49,7 +50,7 @@ TEST(InsertionOrderPreservingMapTest,
 }
 
 TEST(InsertionOrderPreservingMapTest, ReinsertThenEraseTwoKeys) {
-  InsertionOrderPreservingMap<duckdb::idx_t> map;
+  InsertionOrderPreservingMap<uint64_t> map;
   InsertWithDuplicate(map);
   auto pos = map.find("c");
   ASSERT_NE(pos, map.end());

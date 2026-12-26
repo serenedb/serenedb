@@ -22,14 +22,12 @@
 
 #include <atomic>
 #include <cstdint>
-#include <iresearch/catalog/catalog.hpp>
 #include <iresearch/common/enums/optimizer_type.hpp>
 #include <iresearch/common/identifier.hpp>
 #include <iresearch/common/projection_index.hpp>
 #include <iresearch/common/table_index.hpp>
 #include <iresearch/common/typedefs.hpp>
 #include <iresearch/common/types.hpp>
-#include <iresearch/function/aggregate/distributive_functions.hpp>
 #include <iresearch/function/aggregate_function.hpp>
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/builtin_function_lookup.hpp>
@@ -39,22 +37,22 @@
 #include <iresearch/main/connection.hpp>
 #include <iresearch/optimizer/aggregate_rewrite.hpp>
 #include <iresearch/optimizer/optimizer.hpp>
-#include <iresearch/parser/parsed_data/create_aggregate_function_info.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/column_binding.hpp>
 #include <iresearch/planner/expression.hpp>
 #include <iresearch/planner/expression/bound_aggregate_expression.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/operator/logical_aggregate.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <memory>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "test_functions.h"
+
 namespace {
 
-using duckdb::AggregateFunctionSet;
+using duckdb::AggregateFunction;
 using duckdb::AggregateRewriteCostInput;
 using duckdb::AggregateRewriteInput;
 using duckdb::AggregateRewritePlan;
@@ -62,10 +60,7 @@ using duckdb::AggregateRewritePolicy;
 using duckdb::AggregateRewriteSource;
 using duckdb::BoundColumnRefExpression;
 using duckdb::BuiltinFunctions;
-using duckdb::Catalog;
 using duckdb::ColumnBinding;
-using duckdb::CountFun;
-using duckdb::CreateAggregateFunctionInfo;
 using duckdb::Expression;
 using duckdb::FunctionBinder;
 using duckdb::GetBuiltinAggregateFunction;
@@ -163,39 +158,33 @@ bool CostDagAggregate(AggregateRewriteCostInput& input) {
   return true;
 }
 
+void AddRewritten(BuiltinFunctions& loader, const Identifier& name,
+                  AggregateRewritePolicy policy, OptimizerType optimizer_type,
+                  duckdb::aggregate_rewrite_cost_t cost) {
+  AggregateFunction function =
+    *loader.FindAggregate("count")->functions.functions[0];
+  function.SetName(name);
+  function.SetRewriteCallback(RewriteDagAggregate, policy, optimizer_type,
+                              cost);
+  loader.AddFunction(std::move(function));
+}
+
+void RegisterRewritten(BuiltinFunctions& loader) {
+  AddRewritten(loader, "test_dag_aggregate", AggregateRewritePolicy::MANDATORY,
+               OptimizerType::INVALID, nullptr);
+  AddRewritten(loader, "test_costed_dag_aggregate",
+               AggregateRewritePolicy::COST_BASED,
+               OptimizerType::AGGREGATE_REUSE, CostDagAggregate);
+}
+
+SDB_TEST_FUNCTIONS kRewritten{"rewritten aggregates", &RegisterRewritten};
+
 class AggregateRewriteTest : public ::testing::Test {
  protected:
-  // The embedded catalog is shared, so the test aggregate must disappear on
-  // rollback.
-  void SetUp() final { _connection.BeginTransaction(); }
-  void TearDown() final { _connection.Rollback(); }
-
-  void Register(const Identifier& name, AggregateRewritePolicy policy,
-                OptimizerType optimizer_type,
-                duckdb::aggregate_rewrite_cost_t cost) {
-    auto& context = *_connection.context;
-    auto functions = CountFun::GetFunctions();
-    auto function =
-      *functions.GetFunctionByArguments(context, {LogicalType::BIGINT});
-    function.SetName(name);
-    function.SetRewriteCallback(RewriteDagAggregate, policy, optimizer_type,
-                                cost);
-    AggregateFunctionSet set{name};
-    set.AddFunction(std::move(function));
-    context.RunFunctionInTransaction([&] {
-      auto& catalog = Catalog::GetSystemCatalog(context);
-      BuiltinFunctions builtins{catalog.GetCatalogTransaction(context),
-                                catalog};
-      builtins.AddFunction(CreateAggregateFunctionInfo{std::move(set)});
-    });
-  }
-
-  duckdb::Connection _connection{irs::Runtime::Get().Db()};
+  duckdb::Connection _connection;
 };
 
 TEST_F(AggregateRewriteTest, PlanSupportsFanOutAndBranchJoins) {
-  Register("test_dag_aggregate", AggregateRewritePolicy::MANDATORY,
-           OptimizerType::INVALID, nullptr);
   gRewriteCalls = 0;
   auto result = _connection.Query(
     "SELECT g, test_dag_aggregate(v::BIGINT) "
@@ -223,8 +212,6 @@ TEST_F(AggregateRewriteTest, PlanSupportsFanOutAndBranchJoins) {
 }
 
 TEST_F(AggregateRewriteTest, PolicyControlsStrategySelection) {
-  Register("test_costed_dag_aggregate", AggregateRewritePolicy::COST_BASED,
-           OptimizerType::AGGREGATE_REUSE, CostDagAggregate);
   gRewriteCalls = 0;
   gCostCalls = 0;
   gCostSawCardinality = false;

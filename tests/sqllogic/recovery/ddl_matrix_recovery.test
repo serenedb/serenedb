@@ -324,16 +324,16 @@ inv	body	text	YES	NULL
 parent	id	integer	NO	NULL
 parent	name	text	YES	NULL
 pk	id	integer	NO	NULL
-pk	v	text	YES	'dflt'
+pk	v	text	YES	'dflt'::text
 plain2	a	bigint	NO	NULL
 plain2	b2	text	YES	NULL
 plain2	c	integer	YES	7
 sec2	a	integer	YES	NULL
 sec2	b	text	YES	NULL
-ser	id	integer	NO	nextval('ser_id_seq')
+ser	id	integer	NO	nextval('dm.ser_id_seq'::regclass)
 ser	v	text	YES	NULL
 st	id	bigint	NO	NULL
-st	text_body	text	YES	'none'
+st	text_body	text	YES	'none'::text
 st_inv	a	integer	NO	NULL
 st_inv	body	text	YES	NULL
 uq	id	integer	YES	NULL
@@ -443,16 +443,16 @@ inv	body	text	YES	NULL
 parent	id	integer	NO	NULL
 parent	name	text	YES	NULL
 pk	id	integer	NO	NULL
-pk	v	text	YES	'dflt'
+pk	v	text	YES	'dflt'::text
 plain2	a	bigint	NO	NULL
 plain2	b2	text	YES	NULL
 plain2	c	integer	YES	7
 sec2	a	integer	YES	NULL
 sec2	b	text	YES	NULL
-ser	id	integer	NO	nextval('ser_id_seq')
+ser	id	integer	NO	nextval('dm.ser_id_seq'::regclass)
 ser	v	text	YES	NULL
 st	id	bigint	NO	NULL
-st	text_body	text	YES	'none'
+st	text_body	text	YES	'none'::text
 st_inv	a	integer	NO	NULL
 st_inv	body	text	YES	NULL
 uq	id	integer	YES	NULL
@@ -569,7 +569,8 @@ connection after_crash
 statement error
 INSERT INTO dm.pk VALUES (9, 'much too long');
 ----
-db error: ERROR: CHECK constraint failed on table "pk" with expression CHECK((length(v) < 10))
+db error: ERROR: new row for relation "pk" violates check constraint "pk_v_short"
+DETAIL: Failing row contains (9, much too long).
 
 
 connection after_crash
@@ -592,7 +593,8 @@ connection after_crash
 statement error
 INSERT INTO dm.plain2 (b2) VALUES ('no a');
 ----
-db error: ERROR: NOT NULL constraint failed: plain2.a
+db error: ERROR: null value in column "a" of relation "plain2" violates not-null constraint
+DETAIL: Failing row contains (null, no a, 7).
 
 
 connection after_crash
@@ -646,16 +648,16 @@ inv	body	text	YES	NULL
 parent	id	integer	NO	NULL
 parent	name	text	YES	NULL
 pk	id	integer	NO	NULL
-pk	v	text	YES	'dflt'
+pk	v	text	YES	'dflt'::text
 plain2	a	bigint	NO	NULL
 plain2	b2	text	YES	NULL
 plain2	c	integer	YES	7
 sec2	a	integer	YES	NULL
 sec2	b	text	YES	NULL
-ser	id	integer	NO	nextval('ser_id_seq')
+ser	id	integer	NO	nextval('dm.ser_id_seq'::regclass)
 ser	v	text	YES	NULL
 st	id	bigint	NO	NULL
-st	text_body	text	YES	'none'
+st	text_body	text	YES	'none'::text
 st_inv	a	integer	NO	NULL
 st_inv	body	text	YES	NULL
 uq	id	integer	YES	NULL

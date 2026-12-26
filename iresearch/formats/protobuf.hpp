@@ -179,8 +179,8 @@ public:
 				++*this;
 				return result;
 			}
-			bool operator!=(const Iterator &other) const {
-				return pos != other.pos;
+			bool operator==(const Iterator &other) const {
+				return pos == other.pos;
 			}
 
 		private:

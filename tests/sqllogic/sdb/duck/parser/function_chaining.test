@@ -34,7 +34,7 @@ SELECT (v).lower() FROM varchars
 hello
 world
 
-statement error Function with name lowe does not exist
+statement error function "v\.lowe" does not exist
 SELECT v.lowe() FROM varchars
 
 query rowsort

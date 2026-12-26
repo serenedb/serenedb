@@ -2,6 +2,7 @@
 
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/planner/table_filter_set.hpp"
+#include "iresearch/iceberg/common/iceberg_file_scan.hpp"
 #include "iresearch/iceberg/planning/deletes/iceberg_delete_file_scanner.hpp"
 #include "iresearch/iceberg/planning/scan_plan/iceberg_scan_task.hpp"
 
@@ -36,8 +37,7 @@ public:
 private:
 	//! Reverse destruction order releases the global scanner before bind data and
 	//! the function info that owns the task and shared execution context.
-	TableFunction function;
-	std::unique_ptr<FunctionData> bind;
+	const IcebergFileScan files;
 	std::vector<ColumnIndex> column_indexes;
 	std::vector<column_t> output_columns;
 	std::vector<LogicalType> scan_types;

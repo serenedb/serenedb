@@ -28,12 +28,13 @@
 #include <iresearch/function/partition_stats.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/main/connection.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/statistics/node_statistics.hpp>
 #include <memory>
 #include <string_view>
 #include <utility>
 #include <vector>
+
+#include "test_functions.h"
 
 namespace {
 
@@ -70,8 +71,7 @@ std::unique_ptr<FunctionData> BindPartitions(ClientContext&,
   return columns;
 }
 
-TEST(TableScanTest, PartitionColumnsWithoutProjectionPushdown) {
-  auto& db = irs::Runtime::Get().Db();
+void RegisterPartitions(duckdb::BuiltinFunctions& loader) {
   TableFunction scan{"non_pushdown_partitions",
                      {LogicalType::BIGINT, LogicalType::BIGINT},
                      [](ClientContext&, TableFunctionInput&,
@@ -84,8 +84,13 @@ TEST(TableScanTest, PartitionColumnsWithoutProjectionPushdown) {
               input.bind_data->Cast<PartitionColumns>().expected);
     return duckdb::TablePartitionInfo::SINGLE_VALUE_PARTITIONS;
   };
-  duckdb::BuiltinFunctions{db}.AddFunction(std::move(scan));
-  duckdb::Connection con{db};
+  loader.AddFunction(std::move(scan));
+}
+
+SDB_TEST_FUNCTIONS kPartitions{"non pushdown partitions", &RegisterPartitions};
+
+TEST(TableScanTest, PartitionColumnsWithoutProjectionPushdown) {
+  duckdb::Connection con;
   for (const auto* sql : {"EXPLAIN SELECT year, COUNT(*) FROM "
                           "non_pushdown_partitions(1, -1) GROUP BY year",
                           "EXPLAIN SELECT year, COUNT(*) FROM (SELECT year "
@@ -152,8 +157,7 @@ void ReadProjectedColumns(ClientContext&, TableFunctionInput& input,
   output.SetChildCardinality(count);
 }
 
-TEST(TableScanTest, RejectedFilterPreservesProjectedColumns) {
-  auto& db = irs::Runtime::Get().Db();
+void RegisterRejecting(duckdb::BuiltinFunctions& loader) {
   TableFunction scan{
     "rejecting_scan",
     {},
@@ -178,8 +182,13 @@ TEST(TableScanTest, RejectedFilterPreservesProjectedColumns) {
   scan.cardinality = [](ClientContext&, const FunctionData*) {
     return std::make_unique<duckdb::NodeStatistics>(kRows);
   };
-  duckdb::BuiltinFunctions{db}.AddFunction(std::move(scan));
-  duckdb::Connection con{db};
+  loader.AddFunction(std::move(scan));
+}
+
+SDB_TEST_FUNCTIONS kRejecting{"rejecting scan", &RegisterRejecting};
+
+TEST(TableScanTest, RejectedFilterPreservesProjectedColumns) {
+  duckdb::Connection con;
   con
     .Query(
       "CREATE TEMP TABLE many AS SELECT i::INTEGER AS id FROM range(1, 20001) "

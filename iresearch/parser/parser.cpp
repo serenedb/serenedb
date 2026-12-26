@@ -1,6 +1,7 @@
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/peg/compiled_grammar.hpp"
 
+#include "iresearch/common/error_data.hpp"
 #include "iresearch/common/limits.hpp"
 #include "iresearch/parser/expression_depth_check.hpp"
 #include "iresearch/parser/group_by_node.hpp"
@@ -8,33 +9,26 @@
 #include "iresearch/parser/token_iterator.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/statement/create_statement.hpp"
-#include "iresearch/parser/statement/select_statement.hpp"
-#include "iresearch/parser/statement/update_statement.hpp"
-#include "iresearch/parser/statement/insert_statement.hpp"
-#include "iresearch/parser/statement/delete_statement.hpp"
-#include "iresearch/parser/statement/merge_into_statement.hpp"
+#include "iresearch/parser/statement/visit_query.hpp"
 #include "iresearch/parser/statement/explain_statement.hpp"
 #include "iresearch/parser/statement/prepare_statement.hpp"
 #include "iresearch/parser/statement/copy_statement.hpp"
 #include "iresearch/parser/statement/set_statement.hpp"
 #include "iresearch/parser/statement/call_statement.hpp"
 #include "iresearch/parser/statement/execute_statement.hpp"
-#include "iresearch/parser/parsed_expression_iterator.hpp"
+#include "iresearch/parser/expression/cast_expression.hpp"
+#include "iresearch/parser/parsed_data/create_function_info.hpp"
 #include "iresearch/parser/parsed_data/create_view_info.hpp"
 #include "iresearch/parser/parsed_data/create_index_info.hpp"
-#include "iresearch/parser/parsed_data/create_macro_info.hpp"
-#include "iresearch/function/scalar_macro_function.hpp"
-#include "iresearch/function/table_macro_function.hpp"
-#include "iresearch/parser/query_node/insert_query_node.hpp"
-#include "iresearch/parser/query_node/delete_query_node.hpp"
-#include "iresearch/parser/query_node/merge_query_node.hpp"
-#include "iresearch/parser/query_node/update_query_node.hpp"
 #include "iresearch/parser/tableref/expressionlistref.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 #include "iresearch/parser/peg/tokenizer/parser_tokenizer.hpp"
 #include "iresearch/parser/peg/tokenizer/highlight_tokenizer.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
+#include <absl/functional/overload.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
@@ -46,71 +40,33 @@ Allocator &ArenaMemory(ParserOptions &options) {
 	return options.context ? BufferAllocator::Get(*options.context) : Allocator::DefaultAllocator();
 }
 
-idx_t SkipWhitespace(std::string_view query, idx_t offset) {
-	return query.size() - absl::StripLeadingAsciiWhitespace(query.substr(offset)).size();
-}
-
 } // namespace
 
-Parser::Parser(const ParserOptions &options_p) : options(options_p), parse_results(ArenaMemory(options)) {
+Parser::Parser(ParserOptions options_p) : options(options_p), parse_results(ArenaMemory(options)) {
 }
 
 Parser::~Parser() = default;
 
-ParserOptions ParserOptions::Builtin() {
-	return ParserOptions();
-}
-
 Parser Parser::GetBuiltinParser() {
-	return Parser(ParserOptions::Builtin());
+	return Parser(ParserOptions {});
 }
-
-const CompiledGrammar &Parser::GetGrammar() const {
-	return options.grammar ? *options.grammar : CompiledGrammar::Base();
-}
-
-static std::string_view ReplaceUnicodeSpaces(std::string_view query, std::vector<char> &new_query,
-                                             std::vector<UnicodeSpace> &unicode_spaces) {
-	if (unicode_spaces.empty()) {
-		// no unicode spaces found
-		return query;
-	}
-	idx_t prev = 0;
-	for (auto &usp : unicode_spaces) {
-		new_query.append_range(query.substr(prev, usp.pos - prev));
-		new_query.insert(new_query.end(), usp.bytes, ' ');
-		prev = usp.pos + usp.bytes;
-	}
-	new_query.append_range(query.substr(prev, query.size() - prev));
-	return std::string_view(new_query.data(), new_query.size());
-}
-
-static bool IsValidDollarQuotedStringTagFirstChar(const unsigned char &c) {
-	// the first character can be between A-Z, a-z, underscore, or \200 - \377
-	return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_' || c >= 0x80;
-}
-
-static bool IsValidDollarQuotedStringTagSubsequentChar(const unsigned char &c) {
-	// subsequent characters can also be between 0-9
-	return IsValidDollarQuotedStringTagFirstChar(c) || (c >= '0' && c <= '9');
-}
-
-namespace {
 
 //! Throw a ParserException if `query` contains invalid UTF-8, so the tokenizer never reads past
 //! bad bytes (a bad-byte query can otherwise recurse the tokenizer — see ossfuzz clusterfuzz-test-24).
-irs::utf8_utils::UnicodeType ValidateUTF8Query(std::string_view query) {
+void Parser::VerifyUTF8(std::string_view query) {
 	irs::utf8_utils::UnicodeInvalidReason reason = irs::utf8_utils::UnicodeInvalidReason::InvalidUnicode;
 	size_t invalid_pos = 0;
-	auto unicode_type = irs::utf8_utils::Analyze(query.data(), query.size(), &reason, &invalid_pos);
-	if (unicode_type != irs::utf8_utils::UnicodeType::Invalid) {
-		return unicode_type;
+	if (irs::utf8_utils::Analyze(query.data(), query.size(), &reason, &invalid_pos) !=
+	    irs::utf8_utils::UnicodeType::Invalid) {
+		return;
 	}
 	const char *reason_str =
 	    reason == irs::utf8_utils::UnicodeInvalidReason::ByteMismatch ? "byte sequence mismatch" : "invalid unicode";
 	throw ParserException::SyntaxError(query, absl::StrCat("Invalid UTF-8 in query (", reason_str, ")"),
 	                                   optional_idx(NumericCast<idx_t>(invalid_pos)));
 }
+
+namespace {
 
 class CompletenessTokenizerBehavior final : public TokenizerBehavior {
 public:
@@ -138,131 +94,11 @@ public:
 
 } // namespace
 
-// This function strips unicode space characters from the query and replaces them with regular spaces
-// See here for a list of unicode space characters - https://jkorpela.fi/chars/spaces.html
-std::string_view Parser::StripUnicodeSpaces(std::string_view query_str, std::vector<char> &new_query) {
-	const idx_t NBSP_LEN = 2;
-	const idx_t USP_LEN = 3;
-	idx_t pos = 0;
-	unsigned char quote;
-	string_t dollar_quote_tag;
-	std::vector<UnicodeSpace> unicode_spaces;
-	auto query = const_uchar_ptr_cast(query_str.data());
-	auto qsize = query_str.size();
-
-regular:
-	for (; pos + 2 < qsize; pos++) {
-		if (query[pos] == 0xC2) {
-			if (query[pos + 1] == 0xA0) {
-				// U+00A0 - C2A0
-				unicode_spaces.emplace_back(pos, NBSP_LEN);
-			}
-		}
-		if (query[pos] == 0xE2) {
-			if (query[pos + 1] == 0x80) {
-				if (query[pos + 2] >= 0x80 && query[pos + 2] <= 0x8B) {
-					// U+2000 to U+200B
-					// E28080 - E2808B
-					unicode_spaces.emplace_back(pos, USP_LEN);
-				} else if (query[pos + 2] == 0xAF) {
-					// U+202F - E280AF
-					unicode_spaces.emplace_back(pos, USP_LEN);
-				}
-			} else if (query[pos + 1] == 0x81) {
-				if (query[pos + 2] == 0x9F) {
-					// U+205F - E2819f
-					unicode_spaces.emplace_back(pos, USP_LEN);
-				} else if (query[pos + 2] == 0xA0) {
-					// U+2060 - E281A0
-					unicode_spaces.emplace_back(pos, USP_LEN);
-				}
-			}
-		} else if (query[pos] == 0xE3) {
-			if (query[pos + 1] == 0x80 && query[pos + 2] == 0x80) {
-				// U+3000 - E38080
-				unicode_spaces.emplace_back(pos, USP_LEN);
-			}
-		} else if (query[pos] == 0xEF) {
-			if (query[pos + 1] == 0xBB && query[pos + 2] == 0xBF) {
-				// U+FEFF - EFBBBF
-				unicode_spaces.emplace_back(pos, USP_LEN);
-			}
-		} else if (query[pos] == '"' || query[pos] == '\'') {
-			quote = query[pos];
-			pos++;
-			goto in_quotes;
-		} else if (query[pos] == '$' &&
-		           (query[pos + 1] == '$' || IsValidDollarQuotedStringTagFirstChar(query[pos + 1]))) {
-			// (optionally tagged) dollar-quoted string
-			auto start = &query[++pos];
-			for (; pos + 2 < qsize; pos++) {
-				if (query[pos] == '$') {
-					// end of tag
-					dollar_quote_tag =
-					    string_t(const_char_ptr_cast(start), NumericCast<uint32_t, int64_t>(&query[pos] - start));
-					goto in_dollar_quotes;
-				}
-
-				if (!IsValidDollarQuotedStringTagSubsequentChar(query[pos])) {
-					// invalid char in dollar-quoted string, continue as normal
-					goto regular;
-				}
-			}
-			goto end;
-		} else if (query[pos] == '-' && query[pos + 1] == '-') {
-			goto in_comment;
-		}
-	}
-	goto end;
-in_quotes:
-	for (; pos + 1 < qsize; pos++) {
-		if (query[pos] == quote) {
-			if (query[pos + 1] == quote) {
-				// escaped quote
-				pos++;
-				continue;
-			}
-			pos++;
-			goto regular;
-		}
-	}
-	goto end;
-in_dollar_quotes:
-	for (; pos + 2 < qsize; pos++) {
-		if (query[pos] == '$' &&
-		    qsize - (pos + 1) >= dollar_quote_tag.GetSize() + 1 && // found '$' and enough space left
-		    query[pos + dollar_quote_tag.GetSize() + 1] == '$' &&  // ending '$' at the right spot
-		    memcmp(&query[pos + 1], dollar_quote_tag.GetData(), dollar_quote_tag.GetSize()) == 0) { // tags match
-			pos += dollar_quote_tag.GetSize() + 1;
-			goto regular;
-		}
-	}
-	goto end;
-in_comment:
-	for (; pos < qsize; pos++) {
-		if (query[pos] == '\n' || query[pos] == '\r') {
-			goto regular;
-		}
-	}
-	goto end;
-end:
-	return ReplaceUnicodeSpaces(query_str, new_query, unicode_spaces);
-}
-
-std::string_view Parser::NormalizeSQLString(std::string_view query, std::vector<char> &stripped) {
-	// Validate before strip: StripUnicodeSpaces walks multi-byte sequences and assumes valid UTF-8.
-	if (ValidateUTF8Query(query) == irs::utf8_utils::UnicodeType::Ascii) {
-		return query;
-	}
-	return StripUnicodeSpaces(query, stripped);
-}
-
-void Parser::ParseQuery(std::string_view query_p) {
-	std::vector<char> stripped;
-	const auto query = NormalizeSQLString(query_p, stripped);
+void Parser::ParseQuery(std::string_view query) {
+	VerifyUTF8(query);
 	std::vector<MatcherToken> tokens;
 	ParserTokenizerBehavior behavior(query, tokens);
-	auto &tokenizer = GetGrammar().GetTokenizer();
+	auto &tokenizer = CompiledGrammar::Base().GetTokenizer();
 	tokenizer.TokenizeInput(behavior);
 	TokenIterator token_iterator(tokens, tokenizer.literal_table);
 	idx_t next_statement_offset = 0;
@@ -271,33 +107,62 @@ void Parser::ParseQuery(std::string_view query_p) {
 	}
 }
 
+static void VerifyCreateDepth(const CreateInfo &info, ExpressionDepthCheck &check) {
+	const auto verify = [&](const auto &tree) {
+		if (tree) {
+			check.Verify(*tree);
+		}
+	};
+	switch (info.kind) {
+	case sdb::catalog::Kind::View:
+		verify(info.Cast<CreateViewInfo>().query);
+		break;
+	case sdb::catalog::Kind::Index: {
+		const auto &index = info.Cast<CreateIndexInfo>();
+		for (const auto *keys : {&index.keys, &index.included}) {
+			for (const auto &key : *keys) {
+				verify(key.expression);
+			}
+		}
+		verify(index.predicate);
+		break;
+	}
+	case sdb::catalog::Kind::Function:
+		for (const auto &overload : info.Cast<CreateFunctionInfo>().overloads) {
+			std::visit(absl::Overload {[](std::string_view) {},
+			                           [&](const std::shared_ptr<const ParsedExpression> &body) { verify(body); },
+			                           [&](const std::vector<std::shared_ptr<const QueryNode>> &body) {
+				                           for (const auto &query : body) {
+					                           verify(query);
+				                           }
+			                           }},
+			           overload.body);
+		}
+		break;
+	case sdb::catalog::Kind::Table: {
+		const auto &table = info.Cast<CreateTableInfo>();
+		verify(table.query);
+		for (const auto &column : table.columns) {
+			verify(column.value);
+		}
+		for (const auto &constraint : table.constraints) {
+			verify(constraint.check);
+		}
+		break;
+	}
+	default:
+		break;
+	}
+}
+
 static void VerifyStatementDepth(SQLStatement &statement, ExpressionDepthCheck &check) {
-	auto verify = [&](std::unique_ptr<ParsedExpression> &expr) {
-		if (expr) {
-			check.Verify(*expr);
+	const auto verify = [&](const auto &tree) {
+		if (tree) {
+			check.Verify(*tree);
 		}
 	};
-	auto verify_node = [&](optional_ptr<QueryNode> node) {
-		if (node) {
-			ParsedExpressionIterator::EnumerateQueryNodeChildren(*node, verify);
-		}
-	};
+	VisitQuery(statement, verify);
 	switch (statement.type) {
-	case StatementType::SELECT_STATEMENT:
-		verify_node(statement.Cast<SelectStatement>().node.get());
-		break;
-	case StatementType::INSERT_STATEMENT:
-		verify_node(statement.Cast<InsertStatement>().node.get());
-		break;
-	case StatementType::UPDATE_STATEMENT:
-		verify_node(statement.Cast<UpdateStatement>().node.get());
-		break;
-	case StatementType::DELETE_STATEMENT:
-		verify_node(statement.Cast<DeleteStatement>().node.get());
-		break;
-	case StatementType::MERGE_INTO_STATEMENT:
-		verify_node(statement.Cast<MergeIntoStatement>().node.get());
-		break;
 	case StatementType::EXPLAIN_STATEMENT:
 		VerifyStatementDepth(*statement.Cast<ExplainStatement>().stmt, check);
 		break;
@@ -306,7 +171,7 @@ static void VerifyStatementDepth(SQLStatement &statement, ExpressionDepthCheck &
 		break;
 	case StatementType::COPY_STATEMENT: {
 		auto &info = *statement.Cast<CopyStatement>().info;
-		verify_node(info.select_statement.get());
+		verify(info.select_statement);
 		verify(info.file_path_expression);
 		for (auto &option : info.parsed_options) {
 			verify(option.second);
@@ -328,46 +193,9 @@ static void VerifyStatementDepth(SQLStatement &statement, ExpressionDepthCheck &
 			verify(value.second);
 		}
 		break;
-	case StatementType::CREATE_STATEMENT: {
-		auto &info = *statement.Cast<CreateStatement>().info;
-		switch (info.type) {
-		case CatalogType::VIEW_ENTRY: {
-			auto &view = info.Cast<CreateViewInfo>();
-			verify_node(view.query ? view.query->node.get() : nullptr);
-			break;
-		}
-		case CatalogType::INDEX_ENTRY: {
-			auto &index = info.Cast<CreateIndexInfo>();
-			for (auto &expr : index.expressions) {
-				verify(expr);
-			}
-			for (auto &expr : index.parsed_expressions) {
-				verify(expr);
-			}
-			break;
-		}
-		case CatalogType::MACRO_ENTRY:
-		case CatalogType::TABLE_MACRO_ENTRY: {
-			auto &macro_info = info.Cast<CreateMacroInfo>();
-			for (auto &macro : macro_info.macros) {
-				if (macro->type == MacroType::SCALAR_MACRO) {
-					verify(macro->Cast<ScalarMacroFunction>().expression);
-				} else if (macro->type == MacroType::TABLE_MACRO) {
-					verify_node(macro->Cast<TableMacroFunction>().query_node.get());
-				}
-			}
-			break;
-		}
-		case CatalogType::TABLE_ENTRY: {
-			auto &table = info.Cast<CreateTableInfo>();
-			verify_node(table.query ? table.query->node.get() : nullptr);
-			break;
-		}
-		default:
-			break;
-		}
+	case StatementType::CREATE_STATEMENT:
+		VerifyCreateDepth(*statement.Cast<CreateStatement>().info, check);
 		break;
-	}
 	default:
 		break;
 	}
@@ -376,9 +204,7 @@ static void VerifyStatementDepth(SQLStatement &statement, ExpressionDepthCheck &
 static ParserException SyntaxError(const TokenIterator &token_iterator, idx_t max_token_index) {
 	auto error_token_idx = std::min(max_token_index, token_iterator.Size() - 1);
 	// Walk back past the EOI sentinel so the error message names a real token.
-	if (error_token_idx > 0 &&
-	    (token_iterator.GetToken(error_token_idx).type == TokenType::END_OF_INPUT ||
-	     token_iterator.GetToken(error_token_idx).type == TokenType::END_OF_INPUT_AUTOCOMPLETE)) {
+	if (error_token_idx > 0 && token_iterator.GetToken(error_token_idx).type == TokenType::END_OF_INPUT) {
 		error_token_idx--;
 	}
 	auto &error_token = token_iterator.GetToken(error_token_idx);
@@ -392,14 +218,14 @@ std::unique_ptr<SQLStatement> Parser::ParseNextStatement(TokenIterator &token_it
 	while (!token_iterator.AtEnd()) {
 		parse_results.Reset();
 		idx_t max_token_index = 0;
-		auto match_result = MatchStatement(GetGrammar().GetMatchProgram(), token_iterator, parse_results,
-		                                   options.identifier_case_mode, max_token_index);
+		auto match_result = MatchStatement(CompiledGrammar::Base().GetMatchProgram(), token_iterator, parse_results,
+		                                   max_token_index);
 		if (!match_result) {
 			throw SyntaxError(token_iterator, max_token_index);
 		}
-		const auto statement_offset = SkipWhitespace(query, next_statement_offset);
+		const auto statement_offset = Tokenizer::SkipWhitespace(query, next_statement_offset);
 		next_statement_offset =
-		    token_iterator.AtEnd() ? query.size() : SkipWhitespace(query, token_iterator.ConsumedEndOffset());
+		    token_iterator.AtEnd() ? query.size() : Tokenizer::SkipWhitespace(query, token_iterator.ConsumedEndOffset());
 
 		// TopLevelStatement <- Statement? (';'+ / EndOfInput)
 		//   child 0: Optional<Statement>
@@ -409,11 +235,7 @@ std::unique_ptr<SQLStatement> Parser::ParseNextStatement(TokenIterator &token_it
 		}
 		PEGTransformer transformer(options, token_iterator.Tokens());
 		auto statement = transformer.Transform<std::unique_ptr<SQLStatement>>(stmt_opt.GetResult());
-		if (!transformer.pivot_entries.empty()) {
-			statement = transformer.CreatePivotStatement(std::move(statement));
-			// Unpacking discards the wrapper, so the parts keep their map; the wrapper carries it for introspection.
-			statement->named_param_map = transformer.named_parameter_map;
-		}
+		transformer.RequireNoInto();
 
 		const auto height = transformer.StatementHeight();
 		if (height > SHALLOW_STATEMENT_HEIGHT) {
@@ -430,9 +252,6 @@ std::unique_ptr<SQLStatement> Parser::ParseNextStatement(TokenIterator &token_it
 		}
 		statement->query = query.substr(statement_offset, next_statement_offset - statement_offset);
 		statement->stmt_location = QueryLocation(0, statement->query.size());
-		if (statement->type == StatementType::CREATE_STATEMENT) {
-			statement->Cast<CreateStatement>().info->sql = statement->query;
-		}
 		return statement;
 	}
 	return nullptr;
@@ -441,11 +260,11 @@ std::unique_ptr<SQLStatement> Parser::ParseNextStatement(TokenIterator &token_it
 }
 
 QueryCompleteness Parser::CheckCompleteness(std::string_view query) {
-	std::vector<char> stripped;
 	std::vector<MatcherToken> tokens;
 	try {
-		CompletenessTokenizerBehavior behavior(NormalizeSQLString(query, stripped), tokens);
-		auto &grammar = GetGrammar();
+		VerifyUTF8(query);
+		CompletenessTokenizerBehavior behavior(query, tokens);
+		auto &grammar = CompiledGrammar::Base();
 		auto &tokenizer = grammar.GetTokenizer();
 		tokenizer.TokenizeInput(behavior);
 		if (behavior.unterminated) {
@@ -461,8 +280,7 @@ QueryCompleteness Parser::CheckCompleteness(std::string_view query) {
 		while (!token_iterator.AtEnd()) {
 			parse_results.Reset();
 			idx_t max_token_index = 0;
-			if (!MatchStatement(grammar.GetMatchProgram(), token_iterator, parse_results, options.identifier_case_mode,
-			                    max_token_index)) {
+			if (!MatchStatement(grammar.GetMatchProgram(), token_iterator, parse_results, max_token_index)) {
 				return max_token_index + 1 < token_iterator.Size() ? QueryCompleteness::Complete
 				                                                   : QueryCompleteness::Incomplete;
 			}
@@ -663,93 +481,69 @@ std::vector<ParserKeyword> Parser::KeywordList() {
 	return CompiledGrammar::Base().GetKeywordHelper().KeywordList();
 }
 
+[[noreturn]] static void ThrowSyntaxError(std::string_view why) {
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG(why));
+}
+
 std::unique_ptr<QueryNode> Parser::ParseSelectNode(std::string_view query) {
 	Parser parser(options);
 	parser.ParseQuery(query);
 	if (parser.statements.size() != 1 || parser.statements[0]->type != StatementType::SELECT_STATEMENT) {
-		throw InternalException("Expected a single select statement");
+		ThrowSyntaxError("Expected a single SELECT statement");
 	}
 	return std::move(parser.statements[0]->Cast<SelectStatement>().node);
 }
 
 std::vector<std::unique_ptr<ParsedExpression>> Parser::ParseExpressionList(std::string_view select_list) {
-	// construct a mock query prefixed with SELECT
-	std::string mock_query = absl::StrCat("SELECT ", select_list);
-	// parse the query
-	Parser parser(options);
-	parser.ParseQuery(mock_query);
-	// check the statements
-	if (parser.statements.size() != 1 || parser.statements[0]->type != StatementType::SELECT_STATEMENT) {
-		throw ParserException("Expected a single SELECT statement");
+	const auto query = ParseSelectNode(absl::StrCat("SELECT ", select_list));
+	if (query->type != QueryNodeType::SELECT_NODE) {
+		ThrowSyntaxError("Expected a single SELECT node");
 	}
-	auto &select = parser.statements[0]->Cast<SelectStatement>();
-	if (select.node->type != QueryNodeType::SELECT_NODE) {
-		throw ParserException("Expected a single SELECT node");
+	auto &select = query->Cast<SelectNode>();
+	if (!select.modifiers.empty()) {
+		ThrowSyntaxError("Cannot have any modifiers in the expression list");
 	}
-	auto &select_node = select.node->Cast<SelectNode>();
-	if (!select_node.modifiers.empty()) {
-		throw ParserException("Cannot have any modifiers in the expression list");
+	if (select.where_clause) {
+		ThrowSyntaxError("Cannot have a WHERE clause in the expression list");
 	}
-	if (select_node.where_clause) {
-		throw ParserException("Cannot have a WHERE clause in the expression list");
+	if (!select.groups.group_expressions.empty()) {
+		ThrowSyntaxError("Cannot have a GROUP BY clause in the expression list");
 	}
-	if (!select_node.groups.group_expressions.empty()) {
-		throw ParserException("Cannot have a GROUP BY clause in the expression list");
+	if (select.having) {
+		ThrowSyntaxError("Cannot have a HAVING clause in the expression list");
 	}
-	if (select_node.having) {
-		throw ParserException("Cannot have a HAVING clause in the expression list");
+	if (select.qualify) {
+		ThrowSyntaxError("Cannot have a QUALIFY clause in the expression list");
 	}
-	if (select_node.qualify) {
-		throw ParserException("Cannot have a QUALIFY clause in the expression list");
+	if (select.sample) {
+		ThrowSyntaxError("Cannot have a SAMPLE clause in the expression list");
 	}
-	if (select_node.sample) {
-		throw ParserException("Cannot have a SAMPLE clause in the expression list");
-	}
-	return std::move(select_node.select_list);
+	return std::move(select.select_list);
 }
 
 std::unique_ptr<ParsedExpression> Parser::ParseSingleExpression(std::string_view expression) {
 	auto expressions = ParseExpressionList(expression);
 	if (expressions.size() != 1) {
-		throw InternalException("Expected a single expression");
+		ThrowSyntaxError("Expected a single expression");
 	}
 	return std::move(expressions[0]);
 }
 
 std::vector<OrderByNode> Parser::ParseOrderList(std::string_view select_list) {
-	// construct a mock query
-	std::string mock_query = absl::StrCat("SELECT * FROM tbl ORDER BY ", select_list);
-	// parse the query
-	Parser parser(options);
-	parser.ParseQuery(mock_query);
-	// check the statements
-	if (parser.statements.size() != 1 || parser.statements[0]->type != StatementType::SELECT_STATEMENT) {
-		throw ParserException("Expected a single SELECT statement");
+	const auto query = ParseSelectNode(absl::StrCat("SELECT * FROM tbl ORDER BY ", select_list));
+	auto &modifiers = query->modifiers;
+	if (modifiers.size() != 1 || modifiers[0]->type != ResultModifierType::ORDER_MODIFIER) {
+		ThrowSyntaxError("Expected a single ORDER clause");
 	}
-	auto &select = parser.statements[0]->Cast<SelectStatement>();
-	D_ASSERT(select.node->type == QueryNodeType::SELECT_NODE);
-	auto &select_node = select.node->Cast<SelectNode>();
-	if (select_node.modifiers.empty() || select_node.modifiers[0]->type != ResultModifierType::ORDER_MODIFIER ||
-	    select_node.modifiers.size() != 1) {
-		throw ParserException("Expected a single ORDER clause");
-	}
-	auto &order = select_node.modifiers[0]->Cast<OrderModifier>();
-	return std::move(order.orders);
+	return std::move(modifiers[0]->Cast<OrderModifier>().orders);
 }
 
-ColumnList Parser::ParseColumnList(std::string_view column_list) {
-	std::string mock_query = absl::StrCat("CREATE TABLE tbl (", column_list, ")");
-	Parser parser(options);
-	parser.ParseQuery(mock_query);
-	if (parser.statements.size() != 1 || parser.statements[0]->type != StatementType::CREATE_STATEMENT) {
-		throw ParserException("Expected a single CREATE statement");
+LogicalType Parser::ParseType(std::string_view type) {
+	const auto expressions = ParseExpressionList(absl::StrCat("CAST(NULL AS ", type, ")"));
+	if (expressions.size() != 1 || expressions[0]->GetExpressionClass() != ExpressionClass::CAST) {
+		ThrowSyntaxError("Expected a single type");
 	}
-	auto &create = parser.statements[0]->Cast<CreateStatement>();
-	if (create.info->type != CatalogType::TABLE_ENTRY) {
-		throw InternalException("Expected a single CREATE TABLE statement");
-	}
-	auto &info = create.info->Cast<CreateTableInfo>();
-	return std::move(info.columns);
+	return LogicalType::UNBOUND(expressions[0]->Cast<CastExpression>().TargetType().Copy());
 }
 
 } // namespace duckdb

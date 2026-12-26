@@ -23,7 +23,7 @@
 #include <iresearch/common/identifier.hpp>
 #include <iresearch/formats/copy_options.hpp>
 #include <iresearch/formats/copy_rows_writer.hpp>
-#include <iresearch/main/database.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/pg/serialize.hpp>
 #include <optional>
 #include <span>
@@ -60,7 +60,7 @@ class PgCopyEncoder final : public duckdb::CopyRowsEncoder {
   irs::pg::RowShape _shape;
 };
 
-void RegisterPgTextCopyFunctions(duckdb::DatabaseInstance& db);
+void RegisterPgTextCopyFunctions(duckdb::BuiltinFunctions& loader);
 
 void SetCopyFormat(irs::pg::SerializationContext& context,
                    const duckdb::CopyFormatOptions& options, size_t columns);

@@ -42,7 +42,6 @@
 #include <iresearch/planner/operator/logical_dummy_scan.hpp>
 #include <iresearch/planner/operator/logical_filter.hpp>
 #include <iresearch/planner/operator/logical_projection.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <memory>
 #include <span>
 #include <string_view>
@@ -50,6 +49,7 @@
 #include <vector>
 
 #include "optimizer_test_utils.h"
+#include "test_resources.hpp"
 
 namespace {
 
@@ -122,7 +122,7 @@ void CheckPruning(std::span<const idx_t> predicate_columns,
                   std::vector<ProjectionIndex> projection_map,
                   std::unique_ptr<Expression> output_expression,
                   ProjectionIndex expected) {
-  Connection connection{irs::Runtime::Get().Db()};
+  Connection connection;
   auto filter =
     std::make_unique<LogicalFilter>(BooleanColumn(predicate_columns.front()));
   for (const auto index : predicate_columns.subspan(1)) {
@@ -137,7 +137,7 @@ void CheckPruning(std::span<const idx_t> predicate_columns,
   std::unique_ptr<LogicalOperator> plan =
     std::make_unique<LogicalProjection>(kOutputTable, std::move(expressions));
   plan->children.push_back(std::move(filter));
-  connection.BeginTransaction();
+  tests::BeginStatement(*connection.context);
   {
     absl::Cleanup rollback = [&] { connection.Rollback(); };
     ASSERT_NO_FATAL_FAILURE(ApplyColumnPruning(connection, plan));
@@ -178,8 +178,8 @@ TEST(RemoveUnusedColumnsTest, DistinguishesRemovedAndShiftedBindings) {
 
 void CheckRecursivePruning(std::string_view sql,
                            std::vector<ProjectionIndex> projection_map) {
-  Connection connection{irs::Runtime::Get().Db()};
-  connection.BeginTransaction();
+  Connection connection;
+  tests::BeginStatement(*connection.context);
   absl::Cleanup rollback = [&] { connection.Rollback(); };
   auto plan = PlanQuery(*connection.context, sql);
   ASSERT_TRUE(plan);
@@ -246,8 +246,8 @@ void CheckOrdinaryFlip(Connection& connection, LogicalOperator& plan,
 }
 
 TEST(BuildProbeSideOptimizerTest, PreservesCorrelatedRecursiveDomainBuildSide) {
-  Connection connection{irs::Runtime::Get().Db()};
-  connection.BeginTransaction();
+  Connection connection;
+  tests::BeginStatement(*connection.context);
   absl::Cleanup rollback = [&] { connection.Rollback(); };
   constexpr std::string_view kCorrelatedQuery = R"(
     SELECT c.v, (

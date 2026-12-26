@@ -39,9 +39,9 @@
 #include <iresearch/logging/logging.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/connection.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/main/query_result.hpp>
 #include <iresearch/parallel/thread_context.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <memory>
 #include <span>
@@ -49,7 +49,7 @@
 #include <string_view>
 #include <vector>
 
-#include "app/embedded.h"
+#include "test_functions.h"
 
 namespace {
 
@@ -70,7 +70,7 @@ constexpr Level kLevels[] = {
   {.value = LogLevel::LOG_FATAL, .name = "FATAL"},
 };
 
-void LogAll(auto& source) {
+void LogAll(const auto& source) {
   for (const auto& level : kLevels) {
     DUCKDB_LOG_INTERNAL(source, "default", level.value, "log-a-lot: 'simple'");
     DUCKDB_LOG_INTERNAL(source, "default", level.value, "log-a-lot: '%s'",
@@ -106,7 +106,22 @@ struct Filter {
   std::span<const Message> expected;
 };
 
-TEST(LoggingTest, LevelsAndTypeFilters) {
+class LoggingTest : public ::testing::Test {
+ protected:
+  LoggingTest() {
+    _manager.SetConfig({});
+    _manager.TruncateLogStorage();
+  }
+  ~LoggingTest() override {
+    _manager.TruncateLogStorage();
+    _manager.SetConfig(_before);
+  }
+
+  duckdb::LogManager& _manager = irs::Runtime::Get().Logs();
+  const duckdb::LogConfig _before = _manager.GetConfig();
+};
+
+TEST_F(LoggingTest, LevelsAndTypeFilters) {
   constexpr auto kCustom = std::span{kMessages}.last(3);
   constexpr Filter kFilters[] = {
     {.types = "", .mode = "", .expected = kMessages},
@@ -127,8 +142,9 @@ TEST(LoggingTest, LevelsAndTypeFilters) {
     const auto levels = std::span{kLevels}.subspan(min);
     for (const auto& filter : kFilters) {
       SCOPED_TRACE(absl::StrCat(levels.front().name, " ", filter.types));
-      auto db = sdb::app::NewInstance();
-      duckdb::Connection con{db};
+      _manager.SetConfig({});
+      _manager.TruncateLogStorage();
+      duckdb::Connection con;
       con.Query("SET enable_logging=true")->ThrowIfError();
       con.Query(absl::StrCat("SET logging_level='", levels.front().name, "'"))
         ->ThrowIfError();
@@ -137,11 +153,11 @@ TEST(LoggingTest, LevelsAndTypeFilters) {
         con.Query(filter.mode)->ThrowIfError();
       }
 
-      LogAll(*db.instance);
-      LogAll(*con.context);
+      LogAll(_manager.GlobalLoggerReference());
+      // A connection picks its logger when it opens.
+      duckdb::Connection logged;
+      LogAll(*logged.context);
 
-      // The private database has no log view. Request the same context join
-      // and timestamp order directly from the registered table function.
       auto result = con.Query(
         "SELECT type, log_level, message FROM "
         "sdb_logs(denormalized_table=true) "
@@ -201,17 +217,19 @@ void LogFromThread(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
                       "thread_logger");
 }
 
-TEST(LoggingTest, ThreadContext) {
-  auto db = sdb::app::NewInstance();
-  duckdb::Connection con{db};
-  // SereneDB registers table functions directly without an extension loader.
-  duckdb::BuiltinFunctions builtins{*db.instance};
-  builtins.AddFunction(duckdb::TableFunction{"test_thread_logger",
-                                             {},
-                                             LogFromThread,
-                                             BindThreadLogger,
-                                             nullptr,
-                                             InitThreadLogger});
+void RegisterThreadLogger(duckdb::BuiltinFunctions& loader) {
+  loader.AddFunction(duckdb::TableFunction{"test_thread_logger",
+                                           {},
+                                           LogFromThread,
+                                           BindThreadLogger,
+                                           nullptr,
+                                           InitThreadLogger});
+}
+
+SDB_TEST_FUNCTIONS kThreadLogger{"thread logger", &RegisterThreadLogger};
+
+TEST_F(LoggingTest, ThreadContext) {
+  duckdb::Connection con;
   con.Query("SET enable_logging=true")->ThrowIfError();
   con.Query("FROM test_thread_logger()")->ThrowIfError();
   auto result = con.Query(
@@ -225,52 +243,40 @@ TEST(LoggingTest, ThreadContext) {
 }
 
 struct MyLogStorage final : duckdb::LogStorage {
-  void WriteLogEntry(duckdb::timestamp_t, LogLevel, std::string_view,
-                     std::string_view message,
-                     const duckdb::RegisteredLoggingContext&) final {
-    messages.emplace(message);
+  void Write(const duckdb::LogEntry& entry) final {
+    messages.emplace(entry.message);
   }
-
-  void WriteLogEntries(duckdb::DataChunk&,
-                       const duckdb::RegisteredLoggingContext&) final {}
-  void Flush(duckdb::LoggingTargetTable) final {}
-  void FlushAll() final {}
-  bool IsEnabled(duckdb::LoggingTargetTable table) final {
-    return table == duckdb::LoggingTargetTable::ALL_LOGS;
-  }
-  const std::string GetStorageName() final { return "MyLogStorage"; }
 
   irs::containers::FlatHashSet<std::string> messages;
 };
 
-TEST(LoggingTest, PluggableStorage) {
-  auto db = sdb::app::NewInstance();
-  duckdb::Connection con{db};
+TEST_F(LoggingTest, PluggableStorage) {
+  duckdb::Connection con;
   auto storage = std::make_shared<MyLogStorage>();
-  auto& manager = db.instance->GetLogManager();
   // Registration activates custom storage in SereneDB. Switch back to memory
   // so the SQL setting must select the registered storage by name.
-  manager.SetLogStorage(*db.instance, "my_log_storage", storage);
-  manager.SetLogStorage(*db.instance,
-                        duckdb::LogConfig::IN_MEMORY_STORAGE_NAME);
+  _manager.SetLogStorage("my_log_storage", storage);
+  _manager.SetLogStorage(duckdb::LogConfig::IN_MEMORY_STORAGE_NAME);
   con.Query("SET enable_logging=true")->ThrowIfError();
   con.Query("SET logging_storage='my_log_storage'")->ThrowIfError();
   con.Query("SELECT write_log('HELLO, BRO')")->ThrowIfError();
   EXPECT_TRUE(storage->messages.contains("HELLO, BRO"));
 }
 
-struct CorrectLogType final : duckdb::LogType {
-  CorrectLogType() : LogType{"CorrectLogType", LogLevel::LOG_INFO} {}
+struct CorrectLogType {
+  static constexpr std::string_view NAME = "CorrectLogType";
+  static constexpr auto LEVEL = LogLevel::LOG_INFO;
+
+  static duckdb::LogicalType GetLogType() {
+    return duckdb::LogicalType::VARCHAR;
+  }
 };
 
-TEST(LoggingTest, RegisterVarcharType) {
-  auto db = sdb::app::NewInstance();
-  duckdb::Connection con{db};
-  auto& manager = db.instance->GetLogManager();
-  ASSERT_NO_THROW(manager.RegisterLogType(std::make_unique<CorrectLogType>()));
-  const auto type = manager.LookupLogType("CorrectLogType");
+TEST_F(LoggingTest, RegisterVarcharType) {
+  _manager.RegisterLogType<CorrectLogType>();
+  const auto* type = _manager.LookupLogType("CorrectLogType");
   ASSERT_TRUE(type);
-  EXPECT_FALSE(type->is_structured);
+  EXPECT_EQ(type->level, LogLevel::LOG_INFO);
   EXPECT_EQ(type->type, duckdb::LogicalType::VARCHAR);
 }
 

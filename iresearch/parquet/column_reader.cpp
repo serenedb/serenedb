@@ -28,7 +28,7 @@
 #include "iresearch/parquet/decode_utils.hpp"
 #include "iresearch/common/enums/vector_type.hpp"
 #include "iresearch/parquet/parquet_codecs.hpp"
-#include "iresearch/common/limits.hpp"
+#include <limits>
 #include <string>
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/datetime.hpp"
@@ -58,8 +58,7 @@ ColumnReader::ColumnReader(const ParquetReader &reader, const ParquetColumnSchem
       header_arena(reader.allocator) {
 }
 
-ColumnReader::~ColumnReader() {
-}
+ColumnReader::~ColumnReader() = default;
 
 Allocator &ColumnReader::GetAllocator() {
 	return reader.allocator;
@@ -101,7 +100,7 @@ idx_t ColumnReader::FileOffset() const {
 		//! This column reader is skipped
 		return 0;
 	}
-	auto min_offset = NumericLimits<idx_t>::Maximum();
+	auto min_offset = std::numeric_limits<idx_t>::max();
 	if (chunk->meta_data.__isset.dictionary_page_offset) {
 		if (chunk->meta_data.dictionary_page_offset < 0) {
 			throw InvalidInputException("Failed to read file \"%s\": metadata is corrupt. Column has invalid "

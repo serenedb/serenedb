@@ -1,0 +1,102 @@
+control substitution on
+
+statement ok
+CREATE SEQUENCE crs_seq;
+
+
+statement ok
+CREATE SEQUENCE crs_unused;
+
+
+query
+SELECT nextval('crs_seq') AS n;
+----
+n
+1
+
+
+statement ok
+CREATE TABLE crs_t (a INT, b INT) WITH (compaction_interval = 0);
+
+
+statement count 1
+INSERT INTO crs_t VALUES (-1, NULL);
+
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_restart
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT nextval('crs_seq') AS n;
+----
+n
+2
+
+
+connection after_restart
+query
+SELECT nextval('crs_unused') AS n;
+----
+n
+1
+
+
+connection after_restart
+statement error
+ALTER TABLE crs_t ADD CONSTRAINT crs_positive CHECK (a > 0);
+----
+db error: ERROR: check constraint "crs_positive" of relation "crs_t" is violated by some row
+
+
+connection after_restart
+statement error
+ALTER TABLE crs_t ALTER COLUMN b SET NOT NULL;
+----
+db error: ERROR: column "b" of relation "crs_t" contains null values
+
+
+connection after_restart
+statement count 1
+UPDATE crs_t SET a = 1, b = 1;
+
+
+connection after_restart
+statement ok
+ALTER TABLE crs_t ADD CONSTRAINT crs_positive CHECK (a > 0);
+
+
+connection after_restart
+statement ok
+ALTER TABLE crs_t ALTER COLUMN b SET NOT NULL;
+
+
+connection after_restart
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+connection after_restart
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT nextval('crs_seq') > 2 AS above;
+----
+above
+t
+
+
+connection after_crash
+statement error
+INSERT INTO crs_t VALUES (-1, 1);
+----
+db error: ERROR: new row for relation "crs_t" violates check constraint "crs_positive"
+DETAIL: Failing row contains (-1, 1).

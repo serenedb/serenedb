@@ -57,7 +57,6 @@
 #include <iresearch/planner/operator/logical_filter.hpp>
 #include <iresearch/planner/operator/logical_projection.hpp>
 #include <iresearch/planner/operator/logical_window.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <memory>
 #include <span>
 #include <string>
@@ -66,6 +65,7 @@
 #include <vector>
 
 #include "optimizer_test_utils.h"
+#include "test_resources.hpp"
 
 namespace {
 
@@ -188,7 +188,7 @@ class RelationStatisticsTest : public ::testing::Test {
   }
 
   void CheckRecursiveCte(std::string_view sql) {
-    _connection.BeginTransaction();
+    tests::BeginStatement(*_connection.context);
     absl::Cleanup rollback = [&] { _connection.Rollback(); };
     auto plan = PlanQuery(*_connection.context, sql);
     ASSERT_TRUE(plan);
@@ -205,7 +205,7 @@ class RelationStatisticsTest : public ::testing::Test {
               DistinctCountSource::CARDINALITY);
   }
 
-  Connection _connection{irs::Runtime::Get().Db()};
+  Connection _connection;
   idx_t _visits = 0;
 };
 
@@ -327,7 +327,7 @@ TEST_F(RelationStatisticsTest, ScanFilterAndProjectionPreserveSqlBindings) {
   _connection.BeginTransaction();
   absl::Cleanup rollback = [&] { _connection.Rollback(); };
   auto plan =
-    _connection.ExtractPlan("SELECT v, k FROM stats_scan WHERE k = 3");
+    _connection.context->ExtractPlan("SELECT v, k FROM stats_scan WHERE k = 3");
   RelationStatsExtractor extractor{*_connection.context};
 
   const auto stats = extractor.Extract(*plan);
@@ -338,7 +338,8 @@ TEST_F(RelationStatisticsTest, ScanFilterAndProjectionPreserveSqlBindings) {
   ASSERT_EQ(stats->columns.size(), 2);
   ASSERT_EQ(stats->columns[0].name, Identifier{"v"});
   ASSERT_EQ(stats->columns[1].name, Identifier{"k"});
-  auto scan_plan = _connection.ExtractPlan("SELECT k, v FROM stats_scan");
+  auto scan_plan =
+    _connection.context->ExtractPlan("SELECT k, v FROM stats_scan");
   RelationStatsExtractor scan_extractor{*_connection.context};
   auto scan = FindOperator(*scan_plan, LogicalOperatorType::LOGICAL_GET);
   ASSERT_TRUE(scan);
@@ -478,7 +479,7 @@ TEST_F(RelationStatisticsTest, EstimatesDistinctBeforeRegistration) {
 }
 
 TEST_F(RelationStatisticsTest, GeneratedScanAndExplainHaveExplicitStatistics) {
-  auto in_plan = _connection.ExtractPlan(
+  auto in_plan = _connection.context->ExtractPlan(
     "SELECT * FROM range(40) t(i) WHERE i IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, "
     "11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, "
     "29, 30, 31, 32, 33)");
@@ -493,7 +494,7 @@ TEST_F(RelationStatisticsTest, GeneratedScanAndExplainHaveExplicitStatistics) {
             chunk_get->Cast<LogicalColumnDataGet>().collection->Count());
   ASSERT_GT(chunk_stats->cardinality, 0);
 
-  auto explain_plan = _connection.ExtractPlan("EXPLAIN SELECT 42");
+  auto explain_plan = _connection.context->ExtractPlan("EXPLAIN SELECT 42");
   ASSERT_EQ(explain_plan->type, LogicalOperatorType::LOGICAL_EXPLAIN);
   auto unsupported_child =
     std::make_unique<UnsupportedOutputOperator>(TableIndex{50});

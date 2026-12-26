@@ -74,9 +74,7 @@ struct Foo {
 
 duckdb::idx_t WriteWithoutDefaults(MemoryStream& stream, const auto& input) {
   stream.Rewind();
-  duckdb::SerializationOptions options;
-  options.serialize_default_values = false;
-  BinarySerializer::Serialize(input, stream, options);
+  BinarySerializer::Serialize(input, stream);
   const auto size = stream.GetPosition();
   stream.Rewind();
   return size;
@@ -160,7 +158,7 @@ struct FooV2 {
   static std::unique_ptr<FooV2> Deserialize(Deserializer& in) {
     auto result = std::make_unique<FooV2>();
     in.ReadProperty(1, "p1", result->p1);
-    in.ReadDeletedProperty<decltype(FooV1::p2)>(2, "p2");
+    in.ReadPropertyWithDefault<decltype(FooV1::p2)>(2, "p2");
     in.ReadProperty(3, "p3", result->p3);
     in.ReadProperty(4, "p4", result->p4);
     in.ReadPropertyWithDefault(5, "p5", result->p5);

@@ -26,7 +26,6 @@
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/prepared_statement.hpp>
 #include <iresearch/parser/sql_statement.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <string>
 #include <string_view>
 #include <yaclib/algo/wait_group.hpp>
@@ -34,11 +33,11 @@
 namespace {
 
 TEST(QueryStatementTest, PivotExpansionPreservesFollowingStatement) {
-  duckdb::Connection con{irs::Runtime::Get().Db()};
+  duckdb::Connection con;
   constexpr std::string_view kSql =
     "PIVOT (SELECT 'a' AS col) ON col using first(col);SELECT 42;";
   const auto statements = con.ExtractStatements(kSql);
-  ASSERT_EQ(statements.size(), 3);
+  ASSERT_EQ(statements.size(), 2);
 
   auto result = con.Query(kSql);
   ASSERT_TRUE(result);
@@ -54,8 +53,7 @@ TEST(QueryStatementTest, PivotExpansionPreservesFollowingStatement) {
 }
 
 TEST(QueryStatementTest, ConcurrentPrepareWhileReplacingTable) {
-  auto& db = irs::Runtime::Get().Db();
-  duckdb::Connection setup{db};
+  duckdb::Connection setup;
   // Both workers must see the same table. A temporary table would be private
   // to the connection that created it.
   setup.Query("CREATE SCHEMA concurrent_prepared")->ThrowIfError();
@@ -68,8 +66,8 @@ TEST(QueryStatementTest, ConcurrentPrepareWhileReplacingTable) {
       "CREATE TABLE concurrent_prepared.foo AS "
       "SELECT unnest(generate_series(1, 10))")
     ->ThrowIfError();
-  duckdb::Connection reader{db};
-  duckdb::Connection writer{db};
+  duckdb::Connection reader;
+  duckdb::Connection writer;
   for (auto* connection : {&reader, &writer}) {
     connection->Query("SET search_path = concurrent_prepared")->ThrowIfError();
   }
@@ -79,7 +77,7 @@ TEST(QueryStatementTest, ConcurrentPrepareWhileReplacingTable) {
     for (size_t i = 0; i < 1000; ++i) {
       auto prepared = con.Prepare(sql);
       ASSERT_FALSE(prepared->HasError()) << i << " " << prepared->GetError();
-      auto result = prepared->Execute();
+      auto result = prepared->Execute({});
       ASSERT_FALSE(result->HasError()) << i << " " << result->GetError();
     }
   };

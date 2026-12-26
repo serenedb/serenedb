@@ -33,11 +33,12 @@
 #include <iresearch/parser/expression/function_expression.hpp>
 #include <iresearch/parser/tableref/joinref.hpp>
 #include <iresearch/parser/tableref/table_function_ref.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <memory>
 #include <string>
 #include <utility>
 #include <vector>
+
+#include "test_functions.h"
 
 namespace {
 
@@ -112,8 +113,7 @@ std::unique_ptr<TableRef> ExpandTree(ClientContext&,
   return join;
 }
 
-TEST(TableBindReplaceTest, RecursiveReplacementFallsBackToRegularBindAtLeaves) {
-  auto& db = irs::Runtime::Get().Db();
+void RegisterTree(duckdb::BuiltinFunctions& loader) {
   TableFunction tree{"bind_replace_demo",
                      {LogicalType::BIGINT, LogicalType::VARCHAR},
                      ReadLeaf,
@@ -123,9 +123,13 @@ TEST(TableBindReplaceTest, RecursiveReplacementFallsBackToRegularBindAtLeaves) {
                        return std::make_unique<LeafState>();
                      }};
   tree.bind_replace = ExpandTree;
-  duckdb::BuiltinFunctions{db}.AddFunction(std::move(tree));
+  loader.AddFunction(std::move(tree));
+}
 
-  duckdb::Connection con{db};
+SDB_TEST_FUNCTIONS kTree{"bind replace tree", &RegisterTree};
+
+TEST(TableBindReplaceTest, RecursiveReplacementFallsBackToRegularBindAtLeaves) {
+  duckdb::Connection con;
   auto description =
     con.Query("DESCRIBE SELECT * FROM bind_replace_demo(2, 'hello_')");
   description->ThrowIfError();
@@ -160,14 +164,17 @@ std::unique_ptr<TableRef> ReplaceWithRange(ClientContext&,
   return ref;
 }
 
-TEST(TableBindReplaceTest, ReplacementRequiredWithoutRegularBind) {
-  auto& db = irs::Runtime::Get().Db();
+void RegisterAlias(duckdb::BuiltinFunctions& loader) {
   TableFunction alias{
     "bind_replace_demo2", {LogicalType::BIGINT}, nullptr, nullptr};
   alias.bind_replace = ReplaceWithRange;
-  duckdb::BuiltinFunctions{db}.AddFunction(std::move(alias));
+  loader.AddFunction(std::move(alias));
+}
 
-  duckdb::Connection con{db};
+SDB_TEST_FUNCTIONS kAlias{"bind replace alias", &RegisterAlias};
+
+TEST(TableBindReplaceTest, ReplacementRequiredWithoutRegularBind) {
+  duckdb::Connection con;
   auto result = con.Query("SELECT * FROM bind_replace_demo2(3)");
   result->ThrowIfError();
   ASSERT_EQ(result->RowCount(), 3);
@@ -179,7 +186,7 @@ TEST(TableBindReplaceTest, ReplacementRequiredWithoutRegularBind) {
   auto error = con.Query("SELECT * FROM bind_replace_demo2(-3)");
   EXPECT_THROW(error->Fetch(), duckdb::Exception);
   ASSERT_TRUE(error->HasError());
-  EXPECT_TRUE(absl::StrContains(error->GetError(), "nullptr"))
+  EXPECT_TRUE(absl::StrContains(error->GetError(), "for internal use only"))
     << error->GetError();
 }
 

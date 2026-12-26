@@ -11,7 +11,6 @@
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/function/function_set.hpp"
 #include "iresearch/function/scalar_function.hpp"
-#include <map>
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
@@ -80,13 +79,14 @@ struct VariableReturnBindData : public FunctionData {
 	}
 };
 
-template <class T, class MAP_TYPE = std::map<T, idx_t>>
+template <typename T, typename Map>
 struct HistogramAggState {
-	MAP_TYPE *hist;
+	Map *hist;
 };
 
 ScalarFunction GetKeyExtractFunction();
 ScalarFunction GetIndexExtractFunction();
 ScalarFunction GetExtractAtFunction();
+std::unique_ptr<Expression> ExtractField(std::unique_ptr<Expression> value, idx_t field);
 
 } // namespace duckdb

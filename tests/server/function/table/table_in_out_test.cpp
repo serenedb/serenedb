@@ -50,11 +50,12 @@
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
 #include <iresearch/planner/operator/logical_get.hpp>
 #include <iresearch/planner/table_filter_set.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <memory>
 #include <string_view>
 #include <utility>
 #include <vector>
+
+#include "test_functions.h"
 
 namespace {
 
@@ -339,58 +340,54 @@ TableFunction Echo(Identifier name, const LogicalType& argument,
   return echo;
 }
 
+void RegisterInOut(duckdb::BuiltinFunctions& functions) {
+  TableFunction sum{"throttling_sum", {LogicalType::TABLE}, nullptr, BindSum,
+                    InitSum,          InitRowSums};
+  sum.in_out_function = ThrottlingSum;
+  sum.in_out_function_final = FlushSum;
+  functions.AddFunction(std::move(sum));
+
+  const auto type = LogicalType::STRUCT({{"outer_i", LogicalType::BIGINT},
+                                         {"limit", LogicalType::BIGINT},
+                                         {"label", LogicalType::VARCHAR}});
+  TableFunction lateral{"lateral_struct_echo", {type}, nullptr, BindStruct};
+  lateral.in_out_function = LateralStructEcho;
+  functions.AddFunction(std::move(lateral));
+
+  const auto add_filter = [&](Identifier name, const LogicalType& argument,
+                              bool prune, bool type_limited) {
+    auto echo = Echo(std::move(name), argument, FilterPushdownEcho, InitFilter);
+    echo.filter_prune = prune;
+    if (type_limited) {
+      echo.supports_pushdown_type = [](const FunctionData&, idx_t column) {
+        return column == 0;
+      };
+    }
+    functions.AddFunction(std::move(echo));
+  };
+  add_filter("filter_pushdown_echo", LogicalType::TABLE, true, false);
+  add_filter("filter_pushdown_echo_no_prune", LogicalType::TABLE, false, false);
+  add_filter("type_limited_filter_echo", LogicalType::TABLE, false, true);
+  add_filter("lateral_filter_pushdown_echo", LogicalType::INTEGER, true, false);
+  add_filter("lateral_type_limited_filter_echo", LogicalType::INTEGER, true,
+             true);
+
+  functions.AddFunction(Echo("ordinality_echo", LogicalType::INTEGER,
+                             OrdinalityEcho, InitOrdinality));
+  auto complex = Echo("complex_ordinality_echo", LogicalType::INTEGER,
+                      OrdinalityEcho, InitOrdinality);
+  complex.pushdown_complex_filter =
+    [](ClientContext&, duckdb::LogicalGet&, FunctionData*,
+       std::vector<std::unique_ptr<duckdb::Expression>>& filters) {
+      filters.clear();
+    };
+  functions.AddFunction(std::move(complex));
+}
+
+SDB_TEST_FUNCTIONS kInOut{"table in out", &RegisterInOut};
+
 class TableInOutTest : public testing::Test {
  protected:
-  static void SetUpTestSuite() {
-    // The embedded catalog is shared, so the two sum tests need one
-    // registration.
-    duckdb::BuiltinFunctions functions{irs::Runtime::Get().Db()};
-    TableFunction sum{"throttling_sum", {LogicalType::TABLE}, nullptr, BindSum,
-                      InitSum,          InitRowSums};
-    sum.in_out_function = ThrottlingSum;
-    sum.in_out_function_final = FlushSum;
-    functions.AddFunction(std::move(sum));
-
-    const auto type = LogicalType::STRUCT({{"outer_i", LogicalType::BIGINT},
-                                           {"limit", LogicalType::BIGINT},
-                                           {"label", LogicalType::VARCHAR}});
-    TableFunction lateral{"lateral_struct_echo", {type}, nullptr, BindStruct};
-    lateral.in_out_function = LateralStructEcho;
-    functions.AddFunction(std::move(lateral));
-
-    const auto add_filter = [&](Identifier name, const LogicalType& argument,
-                                bool prune, bool type_limited) {
-      auto echo =
-        Echo(std::move(name), argument, FilterPushdownEcho, InitFilter);
-      echo.filter_prune = prune;
-      if (type_limited) {
-        echo.supports_pushdown_type = [](const FunctionData&, idx_t column) {
-          return column == 0;
-        };
-      }
-      functions.AddFunction(std::move(echo));
-    };
-    add_filter("filter_pushdown_echo", LogicalType::TABLE, true, false);
-    add_filter("filter_pushdown_echo_no_prune", LogicalType::TABLE, false,
-               false);
-    add_filter("type_limited_filter_echo", LogicalType::TABLE, false, true);
-    add_filter("lateral_filter_pushdown_echo", LogicalType::INTEGER, true,
-               false);
-    add_filter("lateral_type_limited_filter_echo", LogicalType::INTEGER, true,
-               true);
-
-    functions.AddFunction(Echo("ordinality_echo", LogicalType::INTEGER,
-                               OrdinalityEcho, InitOrdinality));
-    auto complex = Echo("complex_ordinality_echo", LogicalType::INTEGER,
-                        OrdinalityEcho, InitOrdinality);
-    complex.pushdown_complex_filter =
-      [](ClientContext&, duckdb::LogicalGet&, FunctionData*,
-         std::vector<std::unique_ptr<duckdb::Expression>>& filters) {
-        filters.clear();
-      };
-    functions.AddFunction(std::move(complex));
-  }
-
   template<size_t Rows, size_t Columns>
   void Check(std::string_view sql, const Value (&expected)[Rows][Columns],
              idx_t count = Rows) {
@@ -412,7 +409,7 @@ class TableInOutTest : public testing::Test {
     }
   }
 
-  duckdb::Connection _connection{irs::Runtime::Get().Db()};
+  duckdb::Connection _connection;
 };
 
 TEST_F(TableInOutTest, CachingAndRepeatedFinalization) {

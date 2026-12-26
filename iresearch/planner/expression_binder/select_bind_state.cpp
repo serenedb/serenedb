@@ -1,7 +1,85 @@
 #include "iresearch/planner/expression_binder/select_bind_state.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/definition_recorder.hpp"
+#include "iresearch/planner/table_binding.hpp"
+
+#include <limits>
+#include <span>
 
 namespace duckdb {
+
+idx_t SelectBindState::PlaceOf(idx_t position) const {
+	if (sources.empty()) {
+		return position;
+	}
+	for (idx_t i = 0; i < sources.size(); i++) {
+		if (!sources[i].key.StartsWith(kHiddenColumn) && position-- == 0) {
+			return i;
+		}
+	}
+	return static_cast<idx_t>(std::numeric_limits<int64_t>::max());
+}
+
+idx_t SelectBindState::ItemAt(Binder &binder, idx_t position) const {
+	binder.NotePositions(sources, position + 1);
+	return PlaceOf(position);
+}
+
+void SelectBindState::NoteItem(Binder &binder, idx_t item) const {
+	if (item < sources.size()) {
+		binder.NotePositions(std::span {sources}.subspan(item, 1), 1);
+	}
+}
+
+NameMatch SelectBindState::TakeItem(Binder& binder,
+                                    const ColumnRefExpression& written,
+                                    NameMatch match) const {
+  if (match.is_ambiguous) {
+    ThrowAmbiguousName(written.GetColumnName(), written.GetQueryLocation());
+  }
+  if (!match || match.position == DConstants::INVALID_INDEX) {
+    return {};
+  }
+  NoteItem(binder, match.position);
+  if (auto recorder = binder.GetRecorder(); recorder && written.node != 0) {
+    recorder->Name(written.node, 0, Identifier{match.name});
+  }
+  return match;
+}
+
+bool SelectBindState::HasAlias(const ColumnRefExpression& written) const {
+  const auto match = alias_map.Find(written.GetColumnName());
+  return match || match.is_ambiguous;
+}
+
+NameMatch SelectBindState::FindAlias(
+  Binder& binder, const ColumnRefExpression& written) const {
+  return TakeItem(binder, written, alias_map.Find(written.GetColumnName()));
+}
+
+NameMatch SelectBindState::FindOutputExactly(
+  Binder& binder, const ColumnRefExpression& written) const {
+  const auto& name = written.GetColumnName();
+  const auto alias = TakeItem(binder, written, alias_map.FindExactly(name));
+  return alias ? alias
+               : TakeItem(binder, written, name_map.FindExactly(name));
+}
+
+NameMatch SelectBindState::FindOutput(
+  Binder& binder, const ColumnRefExpression& written) const {
+  if (const auto output = FindOutputExactly(binder, written)) {
+    return output;
+  }
+  const auto& name = written.GetColumnName();
+  const auto alias = TakeItem(binder, written, alias_map.Find(name));
+  const auto output =
+    alias ? alias : TakeItem(binder, written, name_map.Find(name));
+  if (output && binder.KnowsFurtherOut(written)) {
+    ThrowTwoMeanings(name, output.name, written.GetQueryLocation());
+  }
+  return output;
+}
 
 std::unique_ptr<ParsedExpression> SelectBindState::BindAlias(idx_t index) {
 	ReferenceAlias(index);

@@ -18,9 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/instance_oids.h"
+#include "catalog/instance_oids.hpp"
 
-#include "catalog/transactions.h"
+#include "catalog/transactions.hpp"
 
 namespace sdb::catalog {
 

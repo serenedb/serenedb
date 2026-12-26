@@ -23,8 +23,8 @@
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/planner/operator/logical_get.hpp>
 
-#include "connector/scan/scan_bind.h"
-#include "connector/scan/scan_function.h"
+#include "connector/scan/scan_bind.hpp"
+#include "connector/scan/scan_function.hpp"
 
 namespace sdb::connector {
 namespace {

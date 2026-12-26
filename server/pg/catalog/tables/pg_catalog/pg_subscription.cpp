@@ -21,8 +21,8 @@
 #include <magic_enum/magic_enum.hpp>
 #include <string_view>
 
-#include "pg/catalog/tables/tables.h"
-#include "pg/catalog/utils/lookup.h"
+#include "pg/catalog/tables/tables.hpp"
+#include "pg/catalog/utils/lookup.hpp"
 
 using sdb::catalog::Object;
 using sdb::catalog::SubscriptionDefinition;

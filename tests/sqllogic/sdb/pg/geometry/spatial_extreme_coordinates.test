@@ -1,0 +1,64 @@
+# Points along a line without a finite length, and joins by a distance below the spacing of floats.
+query
+SELECT ST_AsText(ST_LineInterpolatePoints('LINESTRING(0 0, 1e200 0)'::GEOMETRY, 0.25, true)) AS long_line,
+       ST_AsText(ST_LineInterpolatePoints('LINESTRING(0 0, inf 0)'::GEOMETRY, 0.5, true)) AS endless_line;
+----
+long_line	endless_line
+MULTIPOINT (1e+200 0, 1e+200 0, 1e+200 0, 1e+200 0)	MULTIPOINT (inf 0, inf 0)
+
+
+query
+SELECT ST_NumGeometries(ST_LineInterpolatePoints('LINESTRING(0 0, 1 0)'::GEOMETRY, 0.1, true)) AS tenths,
+       ST_NumGeometries(ST_LineInterpolatePoints('LINESTRING(0 0, 7 0)'::GEOMETRY, 1.0 / 7, true)) AS sevenths,
+       ST_NumGeometries(ST_LineInterpolatePoints('LINESTRING(0 0, 10 0)'::GEOMETRY, 0.3, true)) AS rounded_down;
+----
+tenths	sevenths	rounded_down
+10	7	3
+
+
+statement ok
+CREATE TABLE sec_markers (id INTEGER, geom GEOMETRY);
+
+
+statement ok
+INSERT INTO sec_markers VALUES (1, 'POINT(500000 5000000.5)'), (2, 'POINT(500100 5000100)'), (3, 'POINT(-500000 -5000000.5)');
+
+
+statement ok
+CREATE TABLE sec_readings (id INTEGER, geom GEOMETRY);
+
+
+statement ok
+INSERT INTO sec_readings SELECT i, 'POINT(500000 5000000.3)'::GEOMETRY FROM generate_series(1, 1000) t(i);
+
+
+statement ok
+INSERT INTO sec_readings VALUES (1001, 'POINT(-500000 -5000000.3)'), (1002, 'POINT(500000 5000000.2)');
+
+
+query
+SELECT (SELECT count(*) FROM sec_readings r JOIN sec_markers m ON ST_DWithin(r.geom, m.geom, 0.24)) AS joined,
+       (SELECT count(*) FROM sec_readings r LEFT JOIN sec_markers m ON ST_DWithin(r.geom, m.geom, 0.24) WHERE m.id IS NOT NULL) AS left_joined,
+       (SELECT sum(CASE WHEN ST_DWithin(r.geom, m.geom, 0.24) THEN 1 ELSE 0 END) FROM sec_readings r, sec_markers m) AS checked;
+----
+joined	left_joined	checked
+1001	1001	1001
+
+
+query
+SELECT m.id AS marker, count(*) AS readings
+FROM sec_readings r JOIN sec_markers m ON ST_DWithin(r.geom, m.geom, 0.24)
+GROUP BY 1
+ORDER BY 1;
+----
+marker	readings
+1	1000
+3	1
+
+
+query
+SELECT count(*) AS on_the_same_side
+FROM sec_readings r JOIN sec_markers m ON ST_DWithin(r.geom, m.geom, 1e39);
+----
+on_the_same_side
+3006

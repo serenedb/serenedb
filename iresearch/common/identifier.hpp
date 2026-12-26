@@ -33,8 +33,8 @@
 #include <vector>
 
 #include "iresearch/common/constants.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -149,11 +149,11 @@ struct IdentifierCompare {
 
 template<typename T>
 using identifier_map_t =
-  irs::containers::NodeHashMap<Identifier, T, IdentifierHashFunction,
+  irs::containers::FlatHashMap<Identifier, T, IdentifierHashFunction,
                                IdentifierEquality>;
 
 using identifier_set_t =
-  irs::containers::NodeHashSet<Identifier, IdentifierHashFunction,
+  irs::containers::FlatHashSet<Identifier, IdentifierHashFunction,
                                IdentifierEquality>;
 
 template<typename T>

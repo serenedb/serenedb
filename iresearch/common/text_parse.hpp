@@ -91,7 +91,7 @@ inline bool ScalarDigits(const char *value, idx_t count, uint64_t &out) {
 		const auto chunk = absl::little_endian::Load64(value + pos);
 		const uint64_t found = SwarWord::MaybeZeroBytes(chunk ^ pattern);
 		if (found) {
-			return MinValue<idx_t>(pos + (std::countr_zero(found) >> 3), size);
+			return std::min<idx_t>(pos + (std::countr_zero(found) >> 3), size);
 		}
 	}
 	return size;
@@ -477,7 +477,64 @@ struct TextParse {
 
 	template <class FORM>
 	static TextParsed Blob(const char *value, idx_t size, char *out, idx_t &bytes) {
-		return BlobScan<FORM, true>(value, size, out, bytes);
+		if constexpr (POSTGRES_FORM<FORM>) {
+			return PostgresHexBlob(value, size) ? HexBlob(value, 2, size, out, bytes)
+			                                    : EscapeBlob(value, size, out, bytes);
+		} else {
+			return BlobScan<FORM, true>(value, size, out, bytes);
+		}
+	}
+
+	static TextParsed HexBlob(const char *value, idx_t pos, idx_t size, char *out, idx_t &bytes) {
+		idx_t written = 0;
+		while (pos < size) {
+			const char c = value[pos];
+			if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
+				pos++;
+				continue;
+			}
+			if (!absl::IsHexDigit(c)) {
+				return Failed(TextFailure::HEX_DIGIT, pos);
+			}
+			if (pos + 1 == size) {
+				return Failed(TextFailure::ODD_DIGITS, pos);
+			}
+			if (!absl::IsHexDigit(value[pos + 1])) {
+				return Failed(TextFailure::HEX_DIGIT, pos + 1);
+			}
+			out[written++] = static_cast<char>(absl::HexDigitValue(c) << 4 | absl::HexDigitValue(value[pos + 1]));
+			pos += 2;
+		}
+		bytes = written;
+		return Parsed(size);
+	}
+
+	static TextParsed EscapeBlob(const char *value, idx_t size, char *out, idx_t &bytes) {
+		idx_t written = 0;
+		for (idx_t i = 0; i < size;) {
+			const auto *slash = static_cast<const char *>(memchr(value + i, '\\', size - i));
+			const idx_t next = slash ? static_cast<idx_t>(slash - value) : size;
+			memcpy(out + written, value + i, next - i);
+			written += next - i;
+			i = next;
+			if (i == size) {
+				break;
+			}
+			if (i + 1 < size && value[i + 1] == '\\') {
+				out[written++] = '\\';
+				i += 2;
+				continue;
+			}
+			if (i + 3 >= size || !Blob::OctalDigit(value[i + 1], '3') || !Blob::OctalDigit(value[i + 2], '7') ||
+			    !Blob::OctalDigit(value[i + 3], '7')) {
+				return Failed(TextFailure::ESCAPE, i);
+			}
+			out[written++] =
+			    static_cast<char>(((value[i + 1] - '0') << 6) | ((value[i + 2] - '0') << 3) | (value[i + 3] - '0'));
+			i += 4;
+		}
+		bytes = written;
+		return Parsed(size);
 	}
 
 private:
@@ -488,6 +545,9 @@ private:
 		while (pos < len) {
 			if (!absl::ascii_isdigit(buf[pos])) {
 				if (buf[pos] == separator) {
+					if constexpr (!EXPONENT) {
+						return false;
+					}
 					const bool number_before_period = pos > start_pos;
 					pos++;
 					const idx_t start_digit = pos;
@@ -511,6 +571,9 @@ private:
 					}
 				}
 				if (absl::ascii_isspace(buf[pos])) {
+					if (pos == start_pos) {
+						return false;
+					}
 					while (++pos < len) {
 						if (!absl::ascii_isspace(buf[pos])) {
 							return false;
@@ -575,12 +638,12 @@ private:
 	template <class STORE, bool NEGATIVE>
 	static bool AppendDigit(STORE &value, uint8_t digit) {
 		if (NEGATIVE) {
-			if (DUCKDB_UNLIKELY(value < (NumericLimits<STORE>::Minimum() + digit) / 10)) {
+			if (value < (NumericLimits<STORE>::Minimum() + digit) / 10) [[unlikely]] {
 				return false;
 			}
 			value = UnsafeNumericCast<STORE>(value * 10 - digit);
 		} else {
-			if (DUCKDB_UNLIKELY(value > (NumericLimits<STORE>::Maximum() - digit) / 10)) {
+			if (value > (NumericLimits<STORE>::Maximum() - digit) / 10) [[unlikely]] {
 				return false;
 			}
 			value = UnsafeNumericCast<STORE>(value * 10 + digit);
@@ -1074,7 +1137,8 @@ private:
 
 	template <class FORM, bool WRITE>
 	static TextParsed BlobScan(const char *value, idx_t size, char *out, idx_t &bytes) {
-		static_assert(!JSON_FORM<FORM>, "JSON has no blob text");
+		static_assert(!JSON_FORM<FORM> && !POSTGRES_FORM<FORM>,
+		              "JSON has no blob text, PostgreSQL's has HexBlob and EscapeBlob");
 		idx_t written = 0;
 		const auto emit = [&](char byte) {
 			if constexpr (WRITE) {
@@ -1088,78 +1152,32 @@ private:
 			}
 			written += to - from;
 		};
-		if constexpr (POSTGRES_FORM<FORM>) {
-			if (PostgresHexBlob(value, size)) {
-				for (idx_t i = 2; i < size;) {
-					const char c = value[i];
-					if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
-						i++;
-						continue;
-					}
-					if (!absl::IsHexDigit(c)) {
-						return Failed(TextFailure::HEX_DIGIT, i);
-					}
-					if (i + 1 == size) {
-						return Failed(TextFailure::ODD_DIGITS, i);
-					}
-					if (!absl::IsHexDigit(value[i + 1])) {
-						return Failed(TextFailure::HEX_DIGIT, i + 1);
-					}
-					emit(static_cast<char>(absl::HexDigitValue(c) << 4 | absl::HexDigitValue(value[i + 1])));
-					i += 2;
-				}
-				bytes = written;
-				return Parsed(size);
+		const std::string_view text(value, size);
+		const auto special = [](const CsvVector &block) {
+			return block.Equal('\\') | block.NonAscii();
+		};
+		for (idx_t i = 0; i < size;) {
+			const idx_t next = FindSpecial(text, i, special);
+			copy(i, next);
+			i = next;
+			if (i == size) {
+				break;
 			}
-			for (idx_t i = 0; i < size;) {
-				const auto *slash = static_cast<const char *>(memchr(value + i, '\\', size - i));
-				const idx_t next = slash ? static_cast<idx_t>(slash - value) : size;
-				copy(i, next);
-				i = next;
-				if (i == size) {
-					break;
+			const auto byte = static_cast<uint8_t>(value[i]);
+			if (byte == '\\') {
+				if (i + 3 >= size) {
+					return Failed(TextFailure::UNTERMINATED, i);
 				}
-				if (i + 1 < size && value[i + 1] == '\\') {
-					emit('\\');
-					i += 2;
-					continue;
-				}
-				if (i + 3 >= size || !Blob::OctalDigit(value[i + 1], '3') || !Blob::OctalDigit(value[i + 2], '7') ||
-				    !Blob::OctalDigit(value[i + 3], '7')) {
+				if (value[i + 1] != 'x' || !absl::IsHexDigit(value[i + 2]) || !absl::IsHexDigit(value[i + 3])) {
 					return Failed(TextFailure::ESCAPE, i);
 				}
-				emit(static_cast<char>(((value[i + 1] - '0') << 6) | ((value[i + 2] - '0') << 3) |
-				                       (value[i + 3] - '0')));
+				emit(static_cast<char>(absl::HexDigitValue(value[i + 2]) << 4 | absl::HexDigitValue(value[i + 3])));
 				i += 4;
-			}
-		} else {
-			const std::string_view text(value, size);
-			const auto special = [](const CsvVector &block) {
-				return block.Equal('\\') | block.NonAscii();
-			};
-			for (idx_t i = 0; i < size;) {
-				const idx_t next = FindSpecial(text, i, special);
-				copy(i, next);
-				i = next;
-				if (i == size) {
-					break;
-				}
-				const auto byte = static_cast<uint8_t>(value[i]);
-				if (byte == '\\') {
-					if (i + 3 >= size) {
-						return Failed(TextFailure::UNTERMINATED, i);
-					}
-					if (value[i + 1] != 'x' || !absl::IsHexDigit(value[i + 2]) || !absl::IsHexDigit(value[i + 3])) {
-						return Failed(TextFailure::ESCAPE, i);
-					}
-					emit(static_cast<char>(absl::HexDigitValue(value[i + 2]) << 4 | absl::HexDigitValue(value[i + 3])));
-					i += 4;
-				} else if (byte <= 127) {
-					emit(static_cast<char>(byte));
-					i++;
-				} else {
-					return Failed(TextFailure::NON_ASCII, i);
-				}
+			} else if (byte <= 127) {
+				emit(static_cast<char>(byte));
+				i++;
+			} else {
+				return Failed(TextFailure::NON_ASCII, i);
 			}
 		}
 		bytes = written;

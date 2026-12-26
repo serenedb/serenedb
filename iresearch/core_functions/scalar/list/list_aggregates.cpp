@@ -1,8 +1,7 @@
 #include "iresearch/core_functions/scalar/list_distinct_strings.hpp"
 #include "iresearch/core_functions/aggregate/nested_functions.hpp"
 #include "iresearch/core_functions/scalar/list_functions.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
+#include "catalog/builtin.h"
 #include "iresearch/common/owning_string_map.hpp"
 #include "iresearch/common/types/sql_value_map.hpp"
 #include "iresearch/execution/expression_executor.hpp"
@@ -16,6 +15,10 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
+
+#include <absl/strings/ascii.h>
 
 namespace duckdb {
 
@@ -23,20 +26,11 @@ namespace {
 
 constexpr idx_t LIST_AGGREGATES_CHECK_ELEMENTS = 1 << 20;
 
-struct ListAggregatesArena final : public AuxiliaryDataHolder {
-	explicit ListAggregatesArena(Allocator &allocator) : arena_allocator(allocator) {
-	}
-
-	ArenaAllocator arena_allocator;
-};
-
 struct ListAggregatesLocalState : public FunctionLocalState {
-	explicit ListAggregatesLocalState(Allocator &allocator_p)
-	    : allocator(allocator_p), arena(std::make_unique<ListAggregatesArena>(allocator_p)) {
+	explicit ListAggregatesLocalState(Allocator &allocator) : arena(allocator) {
 	}
 
-	Allocator &allocator;
-	std::unique_ptr<ListAggregatesArena> arena;
+	ArenaAllocator arena;
 	std::unique_ptr<ExpressionExecutor> element_executor;
 	DataChunk elements;
 	DataChunk element_results;
@@ -108,8 +102,7 @@ ListAggregatesBindData::ListAggregatesBindData(const LogicalType &stype_p, std::
     : stype(stype_p), aggr_expr(std::move(aggr_expr_p)) {
 }
 
-ListAggregatesBindData::~ListAggregatesBindData() {
-}
+ListAggregatesBindData::~ListAggregatesBindData() = default;
 
 std::unique_ptr<FunctionLocalState> ListAggregatesInitLocalState(ExpressionState &state, const BoundFunctionExpression &expr,
                                                             FunctionData *bind_data) {
@@ -170,7 +163,7 @@ struct FinalizeValueFunctor {
 struct FinalizeStringValueFunctor {
 	template <class T>
 	static void HistogramFinalize(T value, Vector &result, idx_t offset) {
-		FlatVector::GetDataMutable<string_t>(result)[offset] = StringVector::AddStringOrBlob(result, value);
+		FlatVector::GetDataMutable<string_t>(result)[offset] = StringVector::CopyBlob(result, value);
 	}
 };
 
@@ -183,18 +176,18 @@ struct FinalizeGenericValueFunctor {
 };
 
 struct AggregateFunctor {
-	template <class OP, class T, class MAP_TYPE = sql_value_map_t<T, idx_t>>
+	template <typename OP, typename T, typename Map = sql_value_map_t<T, idx_t>>
 	static void ListExecuteFunction(Vector &result, const Vector &state_vector, idx_t count, ExpressionState &state) {
 	}
 };
 
 struct DistinctFunctor {
-	template <class OP, class T, class MAP_TYPE = sql_value_map_t<T, idx_t>>
+	template <typename OP, typename T, typename Map = sql_value_map_t<T, idx_t>>
 	static void ListExecuteFunction(Vector &result, const Vector &state_vector, idx_t count,
 	                                ExpressionState &expr_state) {
 		UnifiedVectorFormat sdata;
 		state_vector.ToUnifiedFormat(sdata);
-		auto states = UnifiedVectorFormat::GetData<HistogramAggState<T, MAP_TYPE> *>(sdata);
+		auto states = UnifiedVectorFormat::GetData<HistogramAggState<T, Map> *>(sdata);
 
 		auto old_len = ListVector::GetListSize(result);
 		idx_t new_entries = 0;
@@ -223,7 +216,7 @@ struct DistinctFunctor {
 			auto entry = state.hist->begin();
 			const auto entry_end = current_offset + state.hist->size();
 			while (true) {
-				const auto block_end = MinValue<idx_t>(entry_end, current_offset + LIST_AGGREGATES_CHECK_ELEMENTS);
+				const auto block_end = std::min<idx_t>(entry_end, current_offset + LIST_AGGREGATES_CHECK_ELEMENTS);
 				for (; current_offset < block_end; ++entry, ++current_offset) {
 					OP::template HistogramFinalize<T>(entry->first, child_elements, current_offset);
 				}
@@ -241,11 +234,11 @@ struct DistinctFunctor {
 };
 
 struct UniqueFunctor {
-	template <class OP, class T, class MAP_TYPE = sql_value_map_t<T, idx_t>>
+	template <typename OP, typename T, typename Map = sql_value_map_t<T, idx_t>>
 	static void ListExecuteFunction(Vector &result, const Vector &state_vector, idx_t count, ExpressionState &state) {
 		UnifiedVectorFormat sdata;
 		state_vector.ToUnifiedFormat(sdata);
-		auto states = UnifiedVectorFormat::GetData<HistogramAggState<T, MAP_TYPE> *>(sdata);
+		auto states = UnifiedVectorFormat::GetData<HistogramAggState<T, Map> *>(sdata);
 
 		auto result_data = FlatVector::Writer<uint64_t>(result, count);
 		for (idx_t i = 0; i < count; i++) {
@@ -280,7 +273,7 @@ void ListAggregatesFunction(DataChunk &args, ExpressionState &state, Vector &res
 	auto &info = func_expr.BindInfo()->Cast<ListAggregatesBindData>();
 	auto &aggr = info.aggr_expr->Cast<BoundAggregateExpression>();
 	auto &local_state = ExecuteFunctionState::GetFunctionState(state)->Cast<ListAggregatesLocalState>();
-	auto &allocator = local_state.arena->arena_allocator;
+	auto &allocator = local_state.arena;
 	allocator.Reset();
 	AggregateFinalizeInputData aggr_input_data(aggr, allocator);
 
@@ -385,8 +378,7 @@ void ListAggregatesFunction(DataChunk &args, ExpressionState &state, Vector &res
 		// finalize all the aggregate states
 		aggr.Function().GetStateFinalizeCallback()(state_vector.state_vector, aggr_input_data, result, count, 0);
 		if (!allocator.IsEmpty()) {
-			result.AddAuxiliaryData(std::move(local_state.arena));
-			local_state.arena = std::make_unique<ListAggregatesArena>(local_state.allocator);
+			result.AddAuxiliaryData(std::make_unique<OwnedDataHolder<ArenaAllocator>>(std::move(local_state.arena)));
 		}
 
 	} else {
@@ -544,14 +536,14 @@ std::unique_ptr<FunctionData> ListAggregatesBind(BindScalarFunctionInput &input)
 		throw InvalidInputException("First argument of list aggregate must be a list, map or array");
 	}
 
-	std::string function_name = "histogram";
-	if (IS_AGGR) { // get the name of the aggregate function
-		function_name = input.GetConstant(1).ToString();
+	const auto function_name =
+	    IS_AGGR ? absl::AsciiStrToLower(input.GetConstant(1).ToString()) : std::string("histogram");
+	const auto *aggregate = sdb::catalog::Builtins::Get().Find(sdb::catalog::Kind::Aggregate, function_name);
+	if (!aggregate) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+		                ERR_MSG("aggregate ", function_name, " does not exist"));
 	}
-
-	// look up the aggregate function in the catalog
-	auto &func = Catalog::GetBuiltinEntry<AggregateFunctionCatalogEntry>(context, Identifier(function_name));
-	D_ASSERT(func.type == CatalogType::AGGREGATE_FUNCTION_ENTRY);
+	const auto &functions = aggregate->As<sdb::catalog::AggregateDefinition>().functions;
 
 	if (is_parameter) {
 		bound_function.GetArguments()[0] = LogicalTypeId::UNKNOWN;
@@ -569,13 +561,13 @@ std::unique_ptr<FunctionData> ListAggregatesBind(BindScalarFunctionInput &input)
 	}
 
 	FunctionBinder function_binder(context);
-	auto best_function_idx = function_binder.BindFunction(func.name, func.functions, types, error);
+	auto best_function_idx = function_binder.BindFunction(functions.name, functions, types, error);
 	if (!best_function_idx.IsValid()) {
 		throw BinderException("No matching aggregate function\n%s", error.Message());
 	}
 
 	// found a matching function, bind it as an aggregate
-	const auto &best_function = *func.functions.GetFunctionByOffset(best_function_idx.GetIndex());
+	const auto &best_function = *functions.GetFunctionByOffset(best_function_idx.GetIndex());
 	if (IS_AGGR) {
 		if (best_function.GetErrorMode() == FunctionErrors::CAN_THROW_RUNTIME_ERROR) {
 			// never clear the error mode here - executing the aggregate can throw regardless of how it is declared

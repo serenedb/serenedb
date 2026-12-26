@@ -1,29 +1,22 @@
-# A COMMIT that fails at commit time inside a multi-statement simple Query.
-# duckdb has already cleared the transaction when the failure surfaces, so the
-# implicit block the batch opened has nothing left to roll back. That rollback
-# used to throw "no transaction active" from inside the error handler, which
-# ended the session task silently and left the client waiting forever. The
-# client gets the commit error instead, and the connection stays usable.
-#
-# debug_force_commit_failure is process-global, so this lives in the recovery
-# tree.
+# A COMMIT that fails inside a multi-statement simple Query: the client gets the
+# error of the commit, and the connection stays usable.
 
 statement ok
 CREATE TABLE ifc (a INTEGER);
 
 statement ok
-SET debug_force_commit_failure = true;
+SET sdb_faults = 'catalog_append_fails';
 
 connection victim
 statement error
 INSERT INTO ifc VALUES (1); COMMIT
 ----
-db error: ERROR: Failed to commit: Forced commit failure (debug_force_commit_failure)
+db error: ERROR: catalog WAL: could not append the transaction
 
 
 connection default
 statement ok
-SET debug_force_commit_failure = false;
+SET sdb_faults = '-catalog_append_fails';
 
 
 connection victim

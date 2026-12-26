@@ -1,0 +1,38 @@
+control substitution on
+
+system ok
+python3 fixtures/iceberg/spark.py default_$__DATABASE__ type_promotion_partitioned_table
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+SET TimeZone = 'UTC';
+
+statement ok
+call enable_logging(level='debug', storage='memory');
+
+query
+select id, count(*) from my_datalake.default_${__DATABASE__}.type_promotion_partitioned_table where id >= 3 and id <=6 group by all order by id;
+----
+id	count
+3	6
+4	8
+5	7
+6	8
+
+# reading from files where id was integer and where id was long
+query
+select regexp_extract(request.url, '.*/data/(.*)/.*', 1) partitioned_url, count(*) from sdb_logs_parsed('HTTP') where request.url like '%.parquet' group by all order by partitioned_url;
+----
+partitioned_url	count
+id%3D3	2
+id%3D4	2
+id%3D5	2
+id%3D6	1

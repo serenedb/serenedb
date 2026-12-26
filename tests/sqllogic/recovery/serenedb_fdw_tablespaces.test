@@ -56,14 +56,14 @@ statement error
 CREATE SERVER sft_tables_snap FOREIGN DATA WRAPPER serenedb_fdw
   OPTIONS (path '${__TEST_DIR__}/sft_snap', database 'sft_tables');
 ----
-db error: ERROR: cannot attach "<slt:ignore>" read-only: table "notes" is placed in a tablespace
+db error: ERROR: cannot read database "sft_tables" of "<slt:ignore>/sft_snap": table "notes" is placed in a tablespace
 
 
 statement error
 CREATE SERVER sft_indexes_snap FOREIGN DATA WRAPPER serenedb_fdw
   OPTIONS (path '${__TEST_DIR__}/sft_snap', database 'sft_indexes');
 ----
-db error: ERROR: cannot attach "<slt:ignore>" read-only: inverted index "docs_idx" is placed in a tablespace
+db error: ERROR: cannot read database "sft_indexes" of "<slt:ignore>/sft_snap": index "docs_idx" is placed in a tablespace
 
 
 system ok

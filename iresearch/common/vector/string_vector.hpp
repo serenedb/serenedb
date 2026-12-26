@@ -8,9 +8,11 @@
 
 #pragma once
 
+#include "iresearch/common/types/string_heap.hpp"
+#include "iresearch/common/types/value.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
-#include <string>
+#include <string_view>
 
 namespace duckdb {
 
@@ -32,13 +34,7 @@ public:
 
 public:
 	StringHeap &GetHeap() {
-		if (heap) {
-			return *heap;
-		}
-		auto allocator = GetAllocator();
-		if (allocator) {
-			heap = AllocateHeap(*allocator);
-		} else {
+		if (!heap) {
 			heap = AllocateHeap();
 		}
 		return *heap;
@@ -57,39 +53,40 @@ public:
 	void SetValue(const LogicalType &type, idx_t index, const Value &val) override;
 
 protected:
-	buffer_ptr<VectorBuffer> SliceInternal(const LogicalType &type, idx_t offset, idx_t end) override;
-	buffer_ptr<VectorBuffer> ConstantSliceInternal(const LogicalType &type, count_t count) override;
-	buffer_ptr<VectorBuffer> CreateBuffer(AllocatedData &&new_data, count_t count) const override;
+	std::shared_ptr<VectorBuffer> SliceInternal(const LogicalType &type, idx_t offset, idx_t end) override;
+	std::shared_ptr<VectorBuffer> ConstantSliceInternal(const LogicalType &type, count_t count) override;
+	std::shared_ptr<VectorBuffer> CreateBuffer(AllocatedData &&new_data, count_t count) const override;
 	void CopyInternal(const Vector &source, const SelectionVector &source_sel, idx_t source_count, idx_t source_offset,
 	                  idx_t target_offset, idx_t copy_count) override;
-	buffer_ptr<VectorBuffer> FlattenSliceInternal(const LogicalType &type, const SelectionVector &sel,
+	std::shared_ptr<VectorBuffer> FlattenSliceInternal(const LogicalType &type, const SelectionVector &sel,
 	                                              idx_t count) const override;
 	void VerifyInternal(const LogicalType &type, const SelectionVector &sel, idx_t count) const override;
 
 private:
-	StringHeap &AllocateHeap(Allocator &allocator);
 	StringHeap &AllocateHeap();
-
-private:
 	optional_ptr<StringHeap> heap;
 };
 
 struct StringVector {
-	//! Add a string to the string heap of the vector (auxiliary data)
-	DUCKDB_API static string_t AddString(Vector &vector, const char *data, idx_t len);
-	DUCKDB_API static string_t AddString(Vector &vector, std::string_view data);
-	//! Add a string or a blob to the string heap of the vector (auxiliary data)
-	//! This function is the same as ::AddString, except the added data does not need to be valid UTF8
-	DUCKDB_API static string_t AddStringOrBlob(Vector &vector, const char *data, idx_t len);
-	//! Add a string to the string heap of the vector (auxiliary data)
-	DUCKDB_API static string_t AddString(Vector &vector, const char *data);
-	//! Add a string to the string heap of the vector (auxiliary data)
-	DUCKDB_API static string_t AddString(Vector &vector, string_t data);
-	//! Add a string to the string heap of the vector (auxiliary data)
-	DUCKDB_API static string_t AddString(Vector &vector, const std::string &data);
-	//! Add a string or a blob to the string heap of the vector (auxiliary data)
-	//! This function is the same as ::AddString, except the added data does not need to be valid UTF8
-	DUCKDB_API static string_t AddStringOrBlob(Vector &vector, string_t data);
+	static string_t AddString(Vector &vector, const char *data, idx_t len) {
+		return AddString(vector, {data, len});
+	}
+
+	static string_t AddString(Vector &vector, std::string_view data) {
+		return CheckString(vector, AddStringOrBlob(vector, data));
+	}
+
+	static string_t CopyString(Vector &vector, string_t data) {
+		return CheckString(vector, CopyBlob(vector, data));
+	}
+
+	static string_t AddStringOrBlob(Vector &vector, const char *data, idx_t len) {
+		return AddStringOrBlob(vector, {data, len});
+	}
+
+	DUCKDB_API static string_t AddStringOrBlob(Vector &vector, std::string_view data);
+	DUCKDB_API static string_t CopyBlob(Vector &vector, string_t data);
+
 	//! Allocates an empty string of the specified size, and returns a writable pointer that can be used to store the
 	//! result of an operation
 	DUCKDB_API static string_t EmptyString(Vector &vector, idx_t len);
@@ -115,7 +112,7 @@ struct StringVector {
 	static inline string_t FinalizeShrinkableBuffer(ArenaAllocator &allocator, data_ptr_t buffer, idx_t alloc_len,
 	                                                idx_t str_len) {
 		D_ASSERT(str_len <= alloc_len);
-		D_ASSERT(buffer == allocator.GetHead()->data.get() + allocator.GetHead()->current_position - alloc_len);
+		D_ASSERT(buffer + alloc_len == allocator.GetPosition());
 		bool is_not_inlined = str_len > string_t::INLINE_LENGTH;
 		idx_t shrink_count = alloc_len - (str_len * is_not_inlined);
 		allocator.ShrinkHead(shrink_count);
@@ -126,6 +123,13 @@ struct StringVector {
 		const auto buffer = AllocateShrinkableBuffer(allocator, max_len);
 		const idx_t len = write(char_ptr_cast(buffer));
 		return FinalizeShrinkableBuffer(allocator, buffer, max_len, len);
+	}
+
+private:
+	static string_t CheckString(const Vector &vector, string_t data) {
+		D_ASSERT(vector.GetType().id() == LogicalTypeId::VARCHAR || vector.GetType().id() == LogicalTypeId::BIT);
+		D_ASSERT(Value::StringIsValid(data.AsView()));
+		return data;
 	}
 };
 

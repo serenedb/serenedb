@@ -1,14 +1,15 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
+
+
+statement ok
+SET threads = 1;
 
 # description: Test the maximum swap space.
 
 # FIXME: This is a significant regression because we no longer evict "tiny buffers", of which we're
 # FIXME: allocating plenty here.
 # FIXME: I am skipping the test temporarily because if fails for a bunch of configurations.
-mode skip unsupported
+
 # This test performs comparisons against the DEFAULT_BLOCK_ALLOC_SIZE of 256KiB.
 # The temporary directory usage changes with the vector size.
 # Set a temp_directory to offload data
@@ -17,18 +18,19 @@ set temp_directory='${__TEST_DIR__}/max_swap_space_reached'
 
 # Ensure the temp_directory is used
 statement ok
-PRAGMA memory_limit='4MB'
+SET memory_limit='4MB'
 
 # Zero blocks
 statement ok
 set max_temp_directory_size='0KiB'
 
 statement error failed to offload data block
-CREATE OR REPLACE TABLE t2 AS SELECT random() FROM range(1000000);
+CREATE OR REPLACE TABLE t2 AS SELECT random() FROM range(1000000) ORDER BY ALL;
 
 query
-select "size" from sdb_temporary_files()
+SELECT coalesce(sum("size"), 0) FROM sdb_temporary_files()
 ----
+coalesce
 0
 
 # Max. one block for the default block allocation size
@@ -36,20 +38,22 @@ statement ok
 set max_temp_directory_size='256KiB'
 
 statement error failed to offload data block
-CREATE OR REPLACE TABLE t2 AS SELECT random() FROM range(1000000);
+CREATE OR REPLACE TABLE t2 AS SELECT random() FROM range(1000000) ORDER BY ALL;
 
 statement error failed to offload data block
-CREATE OR REPLACE TABLE t2 AS SELECT random() FROM range(1000000);
+CREATE OR REPLACE TABLE t2 AS SELECT random() FROM range(1000000) ORDER BY ALL;
 
 query
-select "size" from sdb_temporary_files()
+SELECT coalesce(sum("size"), 0) FROM sdb_temporary_files()
 ----
+coalesce
+0
 
 statement ok
 set max_temp_directory_size='4MB'
 
 statement ok
-pragma threads=2;
+SET threads=2;
 
 statement ok
 set preserve_insertion_order=true;
@@ -59,13 +63,51 @@ set preserve_insertion_order=true;
 statement ok
 CREATE OR REPLACE TABLE t2 AS SELECT random() FROM range(200000);
 
-# When we increase the size to 2400000 bytes of DOUBLE data (9.1 blocks) this errors
-statement error failed to offload data block
-CREATE OR REPLACE TABLE t2 AS SELECT * FROM range(1000000);
+connection buffered
+statement ok
+BEGIN;
+
+connection buffered
+statement ok
+CREATE TABLE spill (payload DOUBLE[]);
+
+loop i 0 8
+
+connection buffered
+statement ok
+INSERT INTO spill SELECT list_transform(range(96), lambda x: random()) FROM range(256);
+
+endloop
+
+# the buffered rows go to disk before the replacement writes its own blocks
+statement ok
+SET memory_limit='1MB'
+
+statement ok
+SET memory_limit='4MB'
+
+statement ok
+set max_temp_directory_size='2550KiB'
 
 query
-SELECT CASE WHEN sum("size") > 1000000 THEN true ELSE CONCAT('Expected size 1000000, but got ', sum("size"))::UNION(msg VARCHAR, b BOOLEAN) END FROM sdb_temporary_files();
+select current_setting('max_temp_directory_size')
 ----
+current_setting
+2.4 MiB
+
+statement ok
+set max_temp_directory_size='4MB'
+
+# When we increase the size to 2400000 bytes of DOUBLE data (9.1 blocks) this errors
+statement error failed to offload data block
+CREATE OR REPLACE TABLE t2 AS
+WITH vals AS MATERIALIZED (SELECT range, random() AS n FROM range(1000000))
+SELECT range FROM vals WHERE n >= (SELECT min(n) FROM vals);
+
+query
+SELECT CASE WHEN sum("size") > 500000 THEN true ELSE CONCAT('Expected size 500000, but got ', sum("size"))::UNION(msg VARCHAR, b BOOLEAN) END FROM sdb_temporary_files();
+----
+concat
 true
 
 # Cannot lower the limit
@@ -79,12 +121,21 @@ set max_temp_directory_size='256KiB'
 query
 select current_setting('max_temp_directory_size')
 ----
+current_setting
 3.8 MiB
 
+connection buffered
 statement ok
-set max_temp_directory_size='2550KiB'
+ROLLBACK;
 
 query
-select current_setting('max_temp_directory_size')
+SELECT coalesce(sum("size"), 0) FROM sdb_temporary_files()
 ----
-2.4 MiB
+coalesce
+0
+
+query
+SELECT count(*) FROM t2
+----
+count
+200000

@@ -17,7 +17,7 @@ EXECUTE jep_run_self;
 statement error
 EXECUTE jep_run_self;
 ----
-db error: ERROR: Job with name jep_self does not exist!<slt:ignore>
+db error: ERROR: job "jep_self" does not exist<slt:ignore>
 
 
 statement ok
@@ -72,4 +72,4 @@ v
 statement error
 PREPARE jep_run_missing AS EXECUTE JOB jep_missing;
 ----
-db error: ERROR: Job with name jep_missing does not exist!<slt:ignore>
+db error: ERROR: job "jep_missing" does not exist<slt:ignore>

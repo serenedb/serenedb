@@ -1,9 +1,10 @@
 #include "iresearch/optimizer/optimizer.hpp"
 
+#include "catalog/plan_uses.h"
 #include "iresearch/common/enums/optimizer_type.hpp"
-#include "iresearch/function/function_binder.hpp"
+#include "iresearch/database_connector/pushdown.hpp"
+#include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/config.hpp"
 #include "iresearch/main/query_profiler.hpp"
 #include "iresearch/optimizer/build_probe_side_optimizer.hpp"
 #include "iresearch/optimizer/column_lifetime_analyzer.hpp"
@@ -13,6 +14,7 @@
 #include "iresearch/optimizer/cte_inlining.hpp"
 #include "iresearch/optimizer/cte_filter_pusher.hpp"
 #include "iresearch/optimizer/deliminator.hpp"
+#include "iresearch/optimizer/distance_checks.hpp"
 #include "iresearch/optimizer/multi_stage_aggregate_rewriter.hpp"
 #include "iresearch/optimizer/empty_result_pullup.hpp"
 #include "iresearch/optimizer/expression_heuristics.hpp"
@@ -62,19 +64,20 @@
 #include "iresearch/optimizer/rule/predicate_factoring.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/logical_plan_verifier.hpp"
-#include "iresearch/planner/planner.hpp"
 #include "iresearch/planner/operator/logical_execute.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_prepare.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_secure_view.hpp"
-#include "iresearch/optimizer/remote_pushdown_optimizer.hpp"
-#include "iresearch/main/database_manager.hpp"
 #include "iresearch/main/settings.hpp"
+#include "iresearch/spatial/operators/spatial_join_optimizer.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
+
+#include <span>
+#include <utility>
 
 namespace duckdb {
 
@@ -174,12 +177,7 @@ bool Optimizer::OptimizerDisabled(ClientContext &context_p, OptimizerType type) 
 }
 
 bool Optimizer::OptimizerDisabledInternal(ClientContext &context_p, OptimizerType type) {
-	auto &client_config = ClientConfig::GetConfig(context_p);
-	if (client_config.has_disabled_optimizers) {
-		return client_config.disabled_optimizers.contains(type);
-	}
-	auto &config = DBConfig::GetConfig(context_p);
-	return config.options.disabled_optimizers.contains(type);
+	return (Settings::Get<DisabledOptimizersSetting>(context_p) >> std::to_underlying(type)) & 1;
 }
 
 void Optimizer::RunOptimizer(OptimizerType type, const std::function<void()> &callback) {
@@ -205,7 +203,7 @@ void Optimizer::RunOptimizer(OptimizerType type, const std::function<void()> &ca
 }
 
 void Optimizer::Verify(LogicalOperator &op) {
-	LogicalPlanVerifier::Verify(context, op);
+	LogicalPlanVerifier::Verify(op);
 }
 
 // RemoveUnusedColumns renumbers bindings, so RemapProjectionMap can match a stale binding to a
@@ -237,25 +235,6 @@ static bool ContainsDML(const LogicalOperator &op) {
 	return false;
 }
 
-static bool ContainsUnversionedData(const LogicalOperator &op) {
-	if (op.type == LogicalOperatorType::LOGICAL_GET) {
-		auto &get = op.Cast<LogicalGet>();
-		if (!get.bind_data || !get.bind_data->RegistersDataVersions()) {
-			return true;
-		}
-	}
-	if (op.type == LogicalOperatorType::LOGICAL_EXECUTE && op.children.empty() &&
-	    op.Cast<LogicalExecute>().prepared->properties.always_require_rebind) {
-		return true;
-	}
-	for (auto &child : op.children) {
-		if (ContainsUnversionedData(*child)) {
-			return true;
-		}
-	}
-	return false;
-}
-
 static void CollectPointReads(const LogicalOperator &op, std::vector<TableIndex> &point_reads) {
 	if (op.type == LogicalOperatorType::LOGICAL_GET) {
 		auto &get = op.Cast<LogicalGet>();
@@ -268,14 +247,14 @@ static void CollectPointReads(const LogicalOperator &op, std::vector<TableIndex>
 	}
 }
 
-static bool ReadsPointsOnly(const LogicalOperator &plan, const std::vector<StatementProperties::DataRead> &reads) {
+static bool ReadsPointsOnly(const LogicalOperator &plan, std::span<const sdb::catalog::UsedData> reads) {
 	if (reads.empty()) {
 		return false;
 	}
 	std::vector<TableIndex> point_reads;
 	CollectPointReads(plan, point_reads);
-	return absl::c_all_of(reads, [&](const StatementProperties::DataRead &read) {
-		return absl::c_linear_search(point_reads, read.table_index);
+	return absl::c_all_of(reads, [&](const sdb::catalog::UsedData &read) {
+		return absl::c_linear_search(point_reads, read.scan);
 	});
 }
 
@@ -299,27 +278,16 @@ static bool PrunesByLayout(const LogicalOperator &op) {
 	return false;
 }
 
-template <class VISIT>
-static void VisitPreparedStatements(LogicalOperator &plan, VISIT &&visit) {
+static void PlanAgainEveryTime(LogicalOperator &plan) {
 	for (optional_ptr<LogicalOperator> op = &plan; op; op = op->children.empty() ? nullptr : op->children[0].get()) {
 		if (op->type == LogicalOperatorType::LOGICAL_PREPARE) {
-			visit(plan, *op->Cast<LogicalPrepare>().prepared);
+			op->Cast<LogicalPrepare>().prepared->properties.always_require_rebind = true;
 		} else if (op->type == LogicalOperatorType::LOGICAL_EXECUTE) {
-			if (op->Cast<LogicalExecute>().replaces_plan) {
-				visit(*op->children[0], *op->Cast<LogicalExecute>().prepared);
-			}
+			op->Cast<LogicalExecute>().prepared->properties.always_require_rebind = true;
 		} else if (op->type != LogicalOperatorType::LOGICAL_EXPLAIN) {
 			break;
 		}
 	}
-}
-
-void Optimizer::TrackDataVersions(LogicalOperator &plan) {
-	VisitPreparedStatements(plan, [](const LogicalOperator &planned, PreparedStatementData &prepared) {
-		if (!prepared.properties.read_databases.empty() && ContainsUnversionedData(planned)) {
-			prepared.properties.always_require_rebind = true;
-		}
-	});
 }
 
 // Returns true if the plan contains a DML statement inside a CTE body. A top-level
@@ -340,26 +308,11 @@ static bool CTEContainsDML(const LogicalOperator &op) {
 	return false;
 }
 
-void Optimizer::OptimizeStatement(Binder &binder, ClientContext &context, std::unique_ptr<SQLStatement> &statement) {
-	if (!Settings::Get<EnableOptimizerSetting>(context) || DatabaseManager::Get(context).GetRemoteCatalogCount() == 0) {
-		return;
-	}
-	// if we have any remote catalogs attached then pushdown into remote
-	Optimizer optimizer(binder, context);
-	optimizer.RunOptimizer(OptimizerType::REMOTE_PUSHDOWN, [&] {
-		RemotePushdownOptimizer pushdown(binder);
-		pushdown.Rewrite(statement);
-		pushdown.RevertUnshippedFolds();
-	});
-}
-
 void Optimizer::RunBuiltInOptimizers() {
 	switch (plan->type) {
-	case LogicalOperatorType::LOGICAL_TRANSACTION:
+	case LogicalOperatorType::LOGICAL_COMMAND:
 	case LogicalOperatorType::LOGICAL_PRAGMA:
 	case LogicalOperatorType::LOGICAL_SET:
-	case LogicalOperatorType::LOGICAL_ATTACH:
-	case LogicalOperatorType::LOGICAL_CREATE_SECRET:
 	case LogicalOperatorType::LOGICAL_EXTENSION_OPERATOR:
 		// skip optimizing simple & often-occurring plans unaffected by rewrites
 		if (plan->children.empty()) {
@@ -370,7 +323,7 @@ void Optimizer::RunBuiltInOptimizers() {
 		break;
 	}
 	OptimizerPassInput input {GetContext(), *this};
-	RunOptimizer(OptimizerType::SEARCH_CONSTANT_FOLDING, [&]() { RunSearchConstantFolding(input, plan); });
+	RunOptimizer(OptimizerType::SEARCH_CONSTANT_FOLDING, [&]() { FoldSearchConstants(input, plan); });
 
 	// determine which secure views may expose the statistics of their contents - this runs before any rewrites so
 	// that the filters the optimizer pushes into a view are not mistaken for the view restricting its own rows
@@ -402,7 +355,7 @@ void Optimizer::RunBuiltInOptimizers() {
 		plan = filter_pullup.Rewrite(std::move(plan));
 	});
 
-	RunOptimizer(OptimizerType::SEARCH_CALL_REWRITE, [&]() { RunSearchCallRewrite(input, plan); });
+	RunOptimizer(OptimizerType::SEARCH_CALL_REWRITE, [&]() { RewriteSearchCalls(input, plan); });
 
 	// perform filter pushdown
 	RunOptimizer(OptimizerType::FILTER_PUSHDOWN, [&]() {
@@ -412,7 +365,7 @@ void Optimizer::RunBuiltInOptimizers() {
 		plan = filter_pushdown.Rewrite(std::move(plan));
 	});
 
-	RunOptimizer(OptimizerType::SEARCH_SCAN_FINISH, [&]() { RunSearchScanFinish(input, plan); });
+	RunOptimizer(OptimizerType::SEARCH_SCAN_FINISH, [&]() { FinishSearchScans(input, plan); });
 
 	if (!CTEContainsDML(*plan)) {
 		FilterStatisticsOptimizer filter_statistics(*this);
@@ -689,9 +642,9 @@ void Optimizer::RunBuiltInOptimizers() {
 		plan = fn_pushdown.Optimize(std::move(plan));
 	});
 
-	RunOptimizer(OptimizerType::POSTGRES_PUSHDOWN, [&]() { RunPostgresPushdown(input, plan); });
-	RunOptimizer(OptimizerType::SPATIAL_JOIN, [&]() { RunSpatialJoin(input, plan); });
-	RunOptimizer(OptimizerType::CLICKHOUSE_PUSHDOWN, [&]() { RunClickHousePushdown(input, plan); });
+	RunOptimizer(OptimizerType::SPATIAL_JOIN, [&]() { SpatialJoinOptimizer::Optimize(input, plan); });
+	RunOptimizer(OptimizerType::REMOTE_PUSHDOWN, [&]() { sdb::remote::PushOrderAndLimit(input, plan); });
+	RunOptimizer(OptimizerType::EXPRESSION_REWRITER, [&]() { DistanceChecks().VisitOperator(*plan); });
 }
 
 std::unique_ptr<LogicalOperator> Optimizer::LowerMandatoryAggregateRewrites(std::unique_ptr<LogicalOperator> plan_p) {
@@ -717,63 +670,24 @@ std::unique_ptr<LogicalOperator> Optimizer::Optimize(std::unique_ptr<LogicalOper
 	RunBuiltInOptimizers();
 
 	if (binder.GetStatementProperties().always_require_rebind) {
-		VisitPreparedStatements(*plan, [](const LogicalOperator &, PreparedStatementData &prepared) {
-			prepared.properties.always_require_rebind = true;
-		});
+		PlanAgainEveryTime(*plan);
 	}
-	VisitPreparedStatements(*plan, [&](const LogicalOperator &planned, PreparedStatementData &prepared) {
-		auto &properties = prepared.properties;
-		properties.point_reads_only = ReadsPointsOnly(planned, properties.data_reads);
-		if (!PrunesByLayout(planned)) {
-			return;
+	if (const auto &uses = context.uses) {
+		if (ReadsPointsOnly(*plan, uses->Data())) {
+			uses->ReadsPointsOnly();
 		}
-		properties.layout_dependent = true;
-		for (auto &read : properties.data_reads) {
-			const auto layout = read.entry->GetLayoutVersion(context);
-			if (!layout.IsValid()) {
-				properties.always_require_rebind = true;
-				return;
-			}
-			read.layout_version = layout.GetIndex();
+		if (PrunesByLayout(*plan)) {
+			uses->DependsOnSegments();
 		}
-	});
-
-	Planner::VerifyPlan(context, plan);
+	}
+	Verify(*plan);
 
 	return std::move(plan);
 }
 
-std::unique_ptr<Expression> Optimizer::BindScalarFunction(const Identifier &name, std::unique_ptr<Expression> c1) {
-	std::vector<std::unique_ptr<Expression>> children;
-	children.push_back(std::move(c1));
-	return BindScalarFunction(name, std::move(children));
-}
-
-std::unique_ptr<Expression> Optimizer::BindScalarFunction(const Identifier &name, std::unique_ptr<Expression> c1,
-                                                     std::unique_ptr<Expression> c2) {
-	std::vector<std::unique_ptr<Expression>> children;
-	children.push_back(std::move(c1));
-	children.push_back(std::move(c2));
-	return BindScalarFunction(name, std::move(children));
-}
-
-std::unique_ptr<Expression> Optimizer::BindScalarFunction(const Identifier &name, std::unique_ptr<Expression> c1,
-                                                     std::unique_ptr<Expression> c2, std::unique_ptr<Expression> c3) {
-	std::vector<std::unique_ptr<Expression>> children;
-	children.push_back(std::move(c1));
-	children.push_back(std::move(c2));
-	children.push_back(std::move(c3));
-	return BindScalarFunction(name, std::move(children));
-}
-
-std::unique_ptr<Expression> Optimizer::BindScalarFunction(const Identifier &name, std::vector<std::unique_ptr<Expression>> children) {
-	FunctionBinder binder(context);
-	ErrorData error;
-	auto expr = binder.BindScalarFunction(Identifier::DefaultSchema(), name, std::move(children), error);
-	if (error.HasError()) {
-		throw InternalException("Optimizer exception - failed to bind function %s: %s", name, error.Message());
-	}
-	return expr;
+std::unique_ptr<Expression> Optimizer::BindBuiltin(std::string_view name,
+                                                   std::vector<std::unique_ptr<Expression>> children) {
+	return BindBuiltinScalarExpression(context, name, std::move(children));
 }
 
 } // namespace duckdb

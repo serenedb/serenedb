@@ -2,10 +2,9 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
-#include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include <array>
-#include "iresearch/common/bit_utils.hpp"
+#include <bit>
 #include "iresearch/common/operator/comparison_operators.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/radix_partitioning.hpp"
@@ -284,12 +283,12 @@ idx_t GroupedAggregateHashTable::InitialCapacity() {
 }
 
 idx_t GroupedAggregateHashTable::GetCapacityForCount(idx_t count) {
-	count = MaxValue<idx_t>(InitialCapacity(), count);
-	return NextPowerOfTwo(LossyNumericCast<uint64_t>(static_cast<double>(count) * LOAD_FACTOR));
+	count = std::max<idx_t>(InitialCapacity(), count);
+	return std::bit_ceil(LossyNumericCast<uint64_t>(static_cast<double>(count) * LOAD_FACTOR));
 }
 
 static idx_t MinimumCapacityForCount(idx_t count) {
-	return NextPowerOfTwo(
+	return std::bit_ceil(
 	    LossyNumericCast<uint64_t>(static_cast<double>(count) * GroupedAggregateHashTable::LOAD_FACTOR) + 1);
 }
 
@@ -372,7 +371,7 @@ idx_t GroupedAggregateHashTable::GetHLLUpperBound() const {
 }
 
 void GroupedAggregateHashTable::Resize(idx_t size) {
-	D_ASSERT(IsPowerOfTwo(size));
+	D_ASSERT(std::has_single_bit(size));
 	if (Count() != 0 && size < capacity) {
 		throw InternalException("Cannot downsize a non-empty hash table!");
 	}
@@ -453,7 +452,7 @@ void GroupedAggregateHashTable::AppendRows(TupleDataChunkState &input, data_ptr_
 	auto &layout = *layout_ptr;
 	const auto sources = FlatVector::GetDataMutable<data_ptr_t>(input.row_locations);
 	for (idx_t offset = 0; offset < row_count; offset += STANDARD_VECTOR_SIZE) {
-		const auto chunk_count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, row_count - offset);
+		const auto chunk_count = std::min<idx_t>(STANDARD_VECTOR_SIZE, row_count - offset);
 		memcpy(sources, rows + offset, chunk_count * sizeof(data_ptr_t));
 		FlatVector::SetSize(input.row_locations, chunk_count);
 		if (!layout.AllConstant()) {
@@ -490,7 +489,7 @@ void GroupedAggregateHashTable::CopyRows(GroupedAggregateHashTable &source, data
 	Vector targets(LogicalType::POINTER);
 	const auto source_data = FlatVector::GetDataMutable<data_ptr_t>(sources);
 	for (idx_t offset = 0; offset < row_count; offset += STANDARD_VECTOR_SIZE) {
-		const auto chunk_count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, row_count - offset);
+		const auto chunk_count = std::min<idx_t>(STANDARD_VECTOR_SIZE, row_count - offset);
 		memcpy(source_data, rows + offset, chunk_count * sizeof(data_ptr_t));
 		FlatVector::SetSize(sources, chunk_count);
 		source.GatherGroups(lookup_state, sources, *FlatVector::IncrementalSelectionVector(), chunk_count, groups);
@@ -924,9 +923,9 @@ static void MarkRunStarts(const UnifiedVectorFormat &format, idx_t count, validi
 	auto previous = format.sel->get_index(0);
 	auto previous_valid = format.validity.RowIsValid(previous);
 	for (idx_t begin = 0; begin < count; begin += BITS) {
-		const auto end = MinValue(begin + BITS, count);
+		const auto end = std::min(begin + BITS, count);
 		validity_t bits = 0;
-		for (idx_t row = MaxValue<idx_t>(begin, 1); row < end; row++) {
+		for (idx_t row = std::max<idx_t>(begin, 1); row < end; row++) {
 			const auto current = format.sel->get_index(row);
 			const auto current_valid = format.validity.RowIsValid(current);
 			const auto differs =
@@ -1020,7 +1019,7 @@ idx_t GroupedAggregateHashTable::SelectRuns(DataChunk &groups) {
 		return runs;
 	}
 	state.run_skip = state.run_backoff;
-	state.run_backoff = MinValue(state.run_backoff * 2, MAX_RUN_SKIP);
+	state.run_backoff = std::min(state.run_backoff * 2, MAX_RUN_SKIP);
 	return runs;
 }
 
@@ -1167,7 +1166,7 @@ idx_t GroupedAggregateHashTable::AddChunk(DataChunk &groups, Vector &group_hashe
 
 void GroupedAggregateHashTable::FetchAggregates(DataChunk &groups, DataChunk &result) {
 #ifdef DEBUG
-	groups.Verify(context.db);
+	groups.Verify();
 	D_ASSERT(groups.ColumnCount() + 1 == layout_ptr->ColumnCount());
 	for (idx_t i = 0; i < result.ColumnCount(); i++) {
 		D_ASSERT(result.data[i].GetType() == payload_types[i]);
@@ -1209,7 +1208,7 @@ static void GroupedAggregateHashTableInnerLoop(ht_entry_t *const entries, const 
 				break;
 			}
 
-			if (DUCKDB_LIKELY(entry.GetSalt() == salt)) { // Matching salt: compare groups
+			if (entry.GetSalt() == salt) [[likely]] { // Matching salt: compare groups
 				compare_vector.set_index(compare_count++, index);
 				break;
 			}
@@ -1217,7 +1216,7 @@ static void GroupedAggregateHashTableInnerLoop(ht_entry_t *const entries, const 
 			// Linear probing
 			SaltIncrementAndWrap(ht_offset, salt, bitmask);
 		}
-		if (DUCKDB_UNLIKELY(inner_iteration_count == capacity)) {
+		if (inner_iteration_count == capacity) [[unlikely]] {
 			throw InternalException("Maximum inner iteration count reached in GroupedAggregateHashTable");
 		}
 	}
@@ -1241,7 +1240,7 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(DataChunk &groups, V
 	lookup_count += chunk_size;
 	if (Count() + chunk_size > capacity || Count() + chunk_size > ResizeThreshold()) {
 		Verify();
-		Resize(MaxValue(capacity * 2, MinimumCapacityForCount(Count() + chunk_size)));
+		Resize(std::max(capacity * 2, MinimumCapacityForCount(Count() + chunk_size)));
 	}
 	D_ASSERT(capacity - Count() >= chunk_size); // we need to be able to fit at least one vector of data
 
@@ -1325,7 +1324,7 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(DataChunk &groups, V
 		}
 		new_group_count += new_entry_count;
 
-		if (DUCKDB_UNLIKELY(occupied_count > new_entry_count + need_compare_count)) {
+		if (occupied_count > new_entry_count + need_compare_count) [[unlikely]] {
 			// We use the useless occupied_count we summed above here so the variable is used,
 			// and the compiler cannot optimize away the vectorized lookups above. This should never be triggered.
 			throw InternalException("Internal validation failed in GroupedAggregateHashTable");
@@ -1732,7 +1731,7 @@ void GroupedAggregateHashTable::PartitionChunks::Slice(const idx_t slice_bits, c
 	ClearTable();
 	idx_t max_slice_count = 0;
 	for (auto &slice : slices->GetPartitions()) {
-		max_slice_count = MaxValue(max_slice_count, slice->Count());
+		max_slice_count = std::max(max_slice_count, slice->Count());
 	}
 	if (ht.ResizeThreshold() < max_slice_count) {
 		ht.Resize(GetCapacityForCount(max_slice_count));

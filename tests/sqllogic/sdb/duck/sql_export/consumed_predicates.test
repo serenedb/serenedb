@@ -37,4 +37,4 @@ SELECT i FROM read_csv('${__TEST_DIR__}/consumed_predicates/*/*.csv', hive_parti
 query
 EXPLAIN (SQL) SELECT i FROM read_csv('${__TEST_DIR__}/consumed_predicates/*/*.csv', hive_partitioning := true) WHERE p = 2 ORDER BY i;
 ----
-sql	<REGEX>:.*read_csv[(].*hive_partitioning.*[)] AS r0[(]column0, column1[)] WHERE [(]r0[.]column1 = CAST[(]2 AS BIGINT[)][)].*
+sql	<REGEX>:.*read_csv[(].*hive_partitioning := .*[)] AS r0[(]column0, column1[)] WHERE [(]r0[.]column1 = CAST[(]2 AS bigint[)][)].*

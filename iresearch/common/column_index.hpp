@@ -76,9 +76,6 @@ public:
 		}
 		return true;
 	}
-	inline bool operator!=(const ColumnIndex &rhs) const {
-		return !(*this == rhs);
-	}
 	inline bool operator<(const ColumnIndex &rhs) const {
 		//! FIXME: does it make sense to check children here?
 		return index < rhs.index;
@@ -170,7 +167,6 @@ public:
 
 public:
 	void Serialize(Serializer &serializer) const;
-	static ColumnIndex Deserialize(Deserializer &deserializer);
 
 private:
 	//! The column/field index (if structured type)

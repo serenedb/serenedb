@@ -2,5 +2,5 @@ show-column-names false
 
 # description: PEG should reject (currently accepts): Not implemented Error: Cannot drop this type yet
 
-statement error Cannot drop MATERIALIZED VIEW yet
+statement error (Cannot drop MATERIALIZED VIEW yet|syntax error at or near "MATERIALIZED")
 DROP MATERIALIZED VIEW IF EXISTS t

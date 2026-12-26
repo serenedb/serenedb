@@ -78,6 +78,25 @@ SELECT current_query();
 current_query
 SELECT current_query();
 
+query
+/* leading */ SELECT current_query();
+----
+current_query
+/* leading */ SELECT current_query();
+
+query
+SELECT current_query() /* trailing */;
+----
+current_query
+SELECT current_query() /* trailing */;
+
+query
+-- tag
+SELECT replace(current_query(), chr(10), '|');
+----
+replace
+-- tag|SELECT replace(current_query(), chr(10), '|');
+
 
 skipif serenedb
 query
@@ -311,13 +330,13 @@ t
 statement error
 SELECT has_sequence_privilege('seq_name', 'USAGE');
 ----
-db error: ERROR: relation "seq_name" does not exist
+db error: ERROR: relation "seq_name" does not exist<slt:ignore>
 
 
 statement error
 SELECT has_sequence_privilege(current_user, 'seq_name', 'USAGE');
 ----
-db error: ERROR: relation "seq_name" does not exist
+db error: ERROR: relation "seq_name" does not exist<slt:ignore>
 
 
 statement error
@@ -771,11 +790,11 @@ pg_column_size
 4
 
 
-onlyif serenedb
-query error
-SELECT pg_current_xact_id();
+query
+SELECT pg_current_xact_id() = pg_current_xact_id() AS same, pg_typeof(pg_current_xact_id()) AS type;
 ----
-db error: ERROR: Function is not supported in SereneDB
+same	type
+t	xid8
 
 
 # TODO(Pasha): add type convertion to xid8

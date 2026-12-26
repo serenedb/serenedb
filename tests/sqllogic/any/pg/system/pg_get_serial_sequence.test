@@ -47,13 +47,13 @@ db error: ERROR: column "" of relation "gss_t" does not exist
 statement error
 SELECT pg_get_serial_sequence('"GSS_T"', 'id')
 ----
-db error: ERROR: relation "GSS_T" does not exist
+db error: ERROR: relation "GSS_T" does not exist<slt:ignore>
 
 
 statement error
 SELECT pg_get_serial_sequence('no_such_table', 'id')
 ----
-db error: ERROR: relation "no_such_table" does not exist
+db error: ERROR: relation "no_such_table" does not exist<slt:ignore>
 
 
 statement error

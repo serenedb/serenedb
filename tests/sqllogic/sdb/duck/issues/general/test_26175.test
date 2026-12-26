@@ -6,7 +6,7 @@ control comparemode duckdb
 statement ok
 CREATE TABLE w (i INT UNIQUE, j INT, g AS (j * 2));
 
-statement error Table "w" does not have a column with name "zz"
+statement error column "zz" of relation "w" does not exist
 INSERT INTO w (zz) SELECT 1 ON CONFLICT DO NOTHING;
 
 statement error expected 1 columns but 2 values were supplied
@@ -15,16 +15,16 @@ INSERT OR IGNORE INTO w (i) SELECT 5, 6;
 statement error expected 2 columns but 1 values were supplied
 INSERT OR IGNORE INTO w (i, j) SELECT 5;
 
-statement error table "w" has 2 columns but 3 values were supplied
+statement error cannot insert a non-DEFAULT value into column "g"
 INSERT OR IGNORE INTO w SELECT 5, 6, 7;
 
-statement error Cannot insert a non-DEFAULT value into generated column
+statement error cannot insert a non-DEFAULT value into column "g"
 INSERT INTO w (g) VALUES (4) ON CONFLICT DO NOTHING;
 
-statement error Cannot insert into a generated column
+statement error cannot insert a non-DEFAULT value into column "g"
 INSERT INTO w (g) SELECT 4 ON CONFLICT DO NOTHING;
 
-statement error Duplicate column name
+statement error column "i" specified more than once
 INSERT INTO w (i, i) VALUES (1, 2) ON CONFLICT DO NOTHING;
 
 statement error expected 1 columns but 2 values were supplied

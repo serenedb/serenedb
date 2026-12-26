@@ -45,7 +45,7 @@ ts_ms	TIMESTAMP
 ts_ns	TIMESTAMP_NS
 ts_us	TIMESTAMP
 
-# the dates and timestamps are read as text: PostgreSQL's binary format, which the extended protocol sends, can't hold the extreme ones, and serened sends a BC date as text with a negative year (https://github.com/serenedb/serenedb/issues/1571)
+# the dates and timestamps are read as text: PostgreSQL's binary format, which the extended protocol sends, can't hold the extreme ones
 query
 SELECT id, d::VARCHAR, t_ms, t_us, ts_ms::VARCHAR, ts_us::VARCHAR, ts_ns::VARCHAR, lts_ms::VARCHAR, lts_us::VARCHAR, lts_ns::VARCHAR FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/logical_temporal_extreme.avro') ORDER BY id
 ----

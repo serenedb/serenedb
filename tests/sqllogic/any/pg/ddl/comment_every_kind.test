@@ -1,0 +1,136 @@
+# A comment belongs to one object: it follows its renames and goes with it.
+
+statement ok
+CREATE SCHEMA cek_s;
+
+
+statement ok
+CREATE TABLE cek_s.t (id INT CONSTRAINT cek_pk PRIMARY KEY, x INT CONSTRAINT cek_x CHECK (x > 0));
+
+
+statement ok
+CREATE FUNCTION cek_s.f(INT) RETURNS INT LANGUAGE sql AS 'SELECT 1';
+
+
+statement ok
+CREATE FUNCTION cek_s.f(TEXT) RETURNS INT LANGUAGE sql AS 'SELECT 2';
+
+
+statement ok
+CREATE DOMAIN cek_s.d AS INT CONSTRAINT cek_d CHECK (VALUE > 0);
+
+
+statement ok
+COMMENT ON SCHEMA cek_s IS 'cek schema';
+
+
+statement ok
+COMMENT ON CONSTRAINT cek_x ON cek_s.t IS 'cek check';
+
+
+statement ok
+COMMENT ON CONSTRAINT cek_pk ON cek_s.t IS 'cek key';
+
+
+statement ok
+COMMENT ON INDEX cek_s.cek_pk IS 'cek index of the key';
+
+
+statement ok
+COMMENT ON CONSTRAINT cek_d ON DOMAIN cek_s.d IS 'cek check of the domain';
+
+
+statement ok
+COMMENT ON DOMAIN cek_s.d IS 'cek domain';
+
+
+statement ok
+COMMENT ON FUNCTION cek_s.f(INT) IS 'cek for numbers';
+
+
+statement error function name "cek_s.f" is not unique
+COMMENT ON FUNCTION cek_s.f IS 'which one';
+
+
+statement error
+COMMENT ON CONSTRAINT nope ON cek_s.t IS 'x';
+----
+db error: ERROR: constraint "nope" for table "t" does not exist
+
+
+query
+SELECT classoid::regclass AS of, string_agg(description, ', ' ORDER BY description) AS comments
+FROM pg_description WHERE description LIKE 'cek %' GROUP BY classoid ORDER BY classoid::regclass::text;
+----
+of	comments
+pg_class	cek index of the key
+pg_constraint	cek check, cek check of the domain, cek key
+pg_namespace	cek schema
+pg_proc	cek for numbers
+pg_type	cek domain
+
+
+query
+SELECT obj_description('cek_s'::regnamespace, 'pg_namespace') AS schema,
+       obj_description('cek_s.f(int)'::regprocedure, 'pg_proc') AS f_int,
+       obj_description('cek_s.f(text)'::regprocedure, 'pg_proc') AS f_text;
+----
+schema	f_int	f_text
+cek schema	cek for numbers	NULL
+
+
+statement ok
+ALTER TABLE cek_s.t RENAME CONSTRAINT cek_x TO cek_y;
+
+
+statement ok
+ALTER TABLE cek_s.t ALTER COLUMN x TYPE BIGINT;
+
+
+query
+SELECT conname, obj_description(oid, 'pg_constraint') AS comment FROM pg_constraint
+WHERE conrelid = 'cek_s.t'::regclass AND contype IN ('c', 'p') ORDER BY conname;
+----
+conname	comment
+cek_pk	cek key
+cek_y	cek check
+
+
+# Another constraint of the same name is another object.
+statement ok
+ALTER TABLE cek_s.t DROP CONSTRAINT cek_y;
+
+
+statement ok
+ALTER TABLE cek_s.t ADD CONSTRAINT cek_y CHECK (x > 1);
+
+
+query
+SELECT conname, obj_description(oid, 'pg_constraint') AS comment FROM pg_constraint
+WHERE conrelid = 'cek_s.t'::regclass AND contype IN ('c', 'p') ORDER BY conname;
+----
+conname	comment
+cek_pk	cek key
+cek_y	NULL
+
+
+statement ok
+COMMENT ON SCHEMA cek_s IS NULL;
+
+
+query
+SELECT obj_description('cek_s'::regnamespace, 'pg_namespace') IS NULL AS without;
+----
+without
+t
+
+
+statement ok
+DROP SCHEMA cek_s CASCADE;
+
+
+query
+SELECT count(*) AS n FROM pg_description WHERE description LIKE 'cek %';
+----
+n
+0

@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/parallel/pipeline_finish_event.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -15,12 +18,12 @@ namespace duckdb {
 class Executor;
 
 class PipelineInitializeEvent : public BasePipelineEvent {
-public:
-	explicit PipelineInitializeEvent(std::shared_ptr<Pipeline> pipeline);
+ public:
+  explicit PipelineInitializeEvent(std::shared_ptr<Pipeline> pipeline);
 
-public:
-	void Schedule() override;
-	void FinishEvent() override;
+ public:
+  void Schedule() override;
+  void FinishEvent() override;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

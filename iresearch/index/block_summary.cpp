@@ -282,9 +282,9 @@ void Summaries::FinishBind(ColFilterChain& filters) {
   if (_columns.empty()) {
     return;
   }
-  const auto bound = filters.RememberVerdicts();
+  filters.RememberVerdicts();
   for (auto& column : _columns) {
-    column.FinishBind(bound);
+    column.FinishBind(filters.Cols());
   }
 }
 

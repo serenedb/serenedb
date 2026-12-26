@@ -817,13 +817,12 @@ duckdb::FilterPropagateResult ColFilterChain::Col::Check(size_t block) {
   return *known;
 }
 
-std::span<ColFilterChain::Col> ColFilterChain::RememberVerdicts() {
+void ColFilterChain::RememberVerdicts() {
   for (auto& c : _cols) {
     if (!c.nested) {
       c.verdicts.resize(c.reader->DataBlocks().size());
     }
   }
-  return _cols;
 }
 
 uint64_t ColFilterChain::DeadUntil(uint64_t row) {

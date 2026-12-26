@@ -116,7 +116,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM places_idx WHERE ST_Intersects(geo, othe
 ----
 QUERY PLAN
 PROJECTION (est=1) Projections: #2
-  FILTER (est=1) Expression: ST_Intersects(geo, other)
+  FILTER (est=1) Expression: st_intersects(geo, other)
     IRESEARCH_SCAN (est=2) Index: places_idx; Lookup: search; Projections: geo, other, id
 
 # --- 6. column carries no geo analyzer: falls back ---
@@ -128,4 +128,4 @@ query
 EXPLAIN (FORMAT compact) SELECT id FROM places_idx WHERE ST_Intersects(other, 'POLYGON((37 55,38 55,38 56,37 56,37 55))'::GEOMETRY('OGC:CRS84'));
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Index: places_idx; Lookup: search; Projections: id; Column Filter: ST_Intersects(other, 'POLYGON ((37 55, 38 55, 38 56, 37 56, 37 55))'::GEOMETRY('OGC:CRS84'))
+IRESEARCH_SCAN (est=1) Index: places_idx; Lookup: search; Projections: id; Column Filter: st_intersects(other, 'POLYGON ((37 55, 38 55, 38 56, 37 56, 37 55))'::GEOMETRY('OGC:CRS84'))

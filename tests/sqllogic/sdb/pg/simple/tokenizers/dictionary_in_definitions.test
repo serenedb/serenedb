@@ -1,0 +1,117 @@
+# A dictionary named in a stored definition is the one that its name meant when
+# the definition was written, whatever the path of who uses it.
+
+statement ok
+CREATE SCHEMA did_s;
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY did_s.did_d AS split_text(case := 'lower');
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY did_d AS split_text(case := 'upper');
+
+
+statement ok
+SET search_path TO did_s, public;
+
+
+statement ok
+CREATE VIEW public.did_named AS SELECT ts_lexize('did_d', 'a B') AS t;
+
+
+statement ok
+CREATE VIEW public.did_stage AS SELECT ts_lexize(split_text() | 'did_d', 'a B') AS t;
+
+
+statement ok
+CREATE VIEW public.did_list AS SELECT ts_lexize([split_text(), 'did_d'], 'a B') AS t;
+
+
+statement ok
+RESET search_path;
+
+
+query
+SELECT (SELECT t FROM did_named) AS named, (SELECT t FROM did_stage) AS stage, ts_lexize('did_d', 'a B') AS now;
+----
+named	stage	now
+{a,b}	{a,b}	{A,B}
+
+
+query
+SELECT list_sort(list_distinct(t)) AS list FROM did_list;
+----
+list
+{B,a,b}
+
+
+# The other way round: made without the path, used with it.
+statement ok
+CREATE TABLE did_t (body TEXT, toks TEXT[] GENERATED ALWAYS AS (ts_lexize(split_text() | 'did_d', body)) STORED);
+
+
+statement ok
+SET search_path TO did_s, public;
+
+
+statement ok
+INSERT INTO public.did_t (body) VALUES ('c D');
+
+
+query
+SELECT toks FROM public.did_t;
+----
+toks
+{C,D}
+
+
+statement ok
+RESET search_path;
+
+
+# What is named follows a rename and holds the dictionary.
+statement ok
+ALTER TEXT SEARCH DICTIONARY did_s.did_d RENAME TO did_e;
+
+
+query
+SELECT (SELECT t FROM did_named) AS named, (SELECT t FROM did_stage) AS stage;
+----
+named	stage
+{a,b}	{a,b}
+
+
+query
+SELECT pg_get_viewdef('did_named'::regclass) AS named, pg_get_viewdef('did_stage'::regclass) AS stage;
+----
+named	stage
+SELECT ts_lexize('did_s.did_e', 'a B') AS t;	SELECT ts_lexize((split_text() | 'did_s.did_e'), 'a B') AS t;
+
+
+statement ok
+DROP VIEW did_named;
+
+
+statement error (?s)cannot drop text search dictionary did_s\.did_e because other objects depend on it.*view did_stage depends on text search dictionary did_s\.did_e
+DROP TEXT SEARCH DICTIONARY did_s.did_e;
+
+
+statement ok
+DROP TABLE did_t;
+
+
+statement ok
+DROP SCHEMA did_s CASCADE;
+
+
+query
+SELECT count(*) AS views FROM pg_class WHERE relname LIKE 'did\_%';
+----
+views
+0
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY did_d;

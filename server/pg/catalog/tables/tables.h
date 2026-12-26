@@ -1,7 +1,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 /// DISCLAIMER
 ///
-/// Copyright 2025 SereneDB GmbH, Berlin, Germany
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
 ///
 /// Licensed under the Apache License, Version 2.0 (the "License");
 /// you may not use this file except in compliance with the License.
@@ -24,34 +24,59 @@
 #include <optional>
 #include <ranges>
 #include <span>
+#include <string>
+#include <utility>
 
-#include "catalog/entry/system_table.h"
+#include "catalog/kind.h"
 #include "pg/catalog/engine/builtin_functions.h"
 #include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/oids.h"
-#include "pg/catalog/utils/types.h"
+#include "pg/catalog/utils/lookup.h"
 
 namespace sdb::pg {
 
 #include "pg/catalog/generated/table_declarations.gen.inc"
 #include "pg/catalog/generated/tables.gen.inc"
 
-template<typename T>
-std::optional<T> NonEmpty(T value) {
-  return std::ranges::empty(value) ? std::nullopt
-                                   : std::optional<T>{std::move(value)};
-}
+inline constexpr catalog::Kind kRelations[] = {
+  catalog::Kind::Table, catalog::Kind::View,        catalog::Kind::Index,
+  catalog::Kind::Type,  catalog::Kind::SystemTable, catalog::Kind::Sequence,
+};
+inline constexpr catalog::Kind kTables[] = {catalog::Kind::Table};
+inline constexpr catalog::Kind kTypes[] = {catalog::Kind::Type};
+inline constexpr catalog::Kind kSequences[] = {catalog::Kind::Sequence};
+inline constexpr catalog::Kind kFunctions[] = {catalog::Kind::Function};
+inline constexpr catalog::Kind kSchemas[] = {catalog::Kind::Schema};
+inline constexpr catalog::Kind kDictionaries[] = {catalog::Kind::Dictionary};
+inline constexpr catalog::Kind kDatabases[] = {catalog::Kind::Database};
+inline constexpr catalog::Kind kRoles[] = {catalog::Kind::Role};
+inline constexpr catalog::Kind kSubscriptions[] = {catalog::Kind::Subscription};
 
-inline const std::string* CommentText(const duckdb::Value& comment) {
-  if (comment.IsNull()) {
-    return nullptr;
-  }
-  const auto& text = duckdb::StringValue::Get(comment);
-  return text.empty() ? nullptr : &text;
-}
+inline constexpr auto kOid = [](const catalog::Object& object) {
+  return object.header.oid;
+};
+inline constexpr auto kName = [](const catalog::Object& object) {
+  return SystemStableText{object.header.name};
+};
+inline constexpr auto kSchema = [](const catalog::Object& object,
+                                   SystemScan& scan) {
+  return scan.SchemaOf(object);
+};
+inline constexpr auto kOwner = [](const catalog::Object& object,
+                                  SystemScan& scan) {
+  return scan.OwnerOf(object);
+};
+inline constexpr auto kAcl = [](const catalog::Object& object,
+                                SystemScan& scan) {
+  return scan.AclOf(object);
+};
+
+template<auto Value>
+inline constexpr auto kAlways = [](const auto&) { return Value; };
 
 template<const auto& Rows>
-SystemRows<std::ranges::range_value_t<decltype(Rows)>> LoadStatic(SystemScan&) {
+SystemRows<std::ranges::range_value_t<decltype(Rows)>> LoadStatic(
+  duckdb::ClientContext&) {
   return {Rows};
 }
 
@@ -73,30 +98,11 @@ class ArrayTable final : public SystemTableScan<SystemShapeOf<RowShape>::kSql> {
 template<const auto& RowShape, const auto& Rows>
 using StaticTable = ArrayTable<RowShape, &LoadStatic<Rows>, std::size(Rows)>;
 
-inline std::span<const SystemSqlColumn> SystemColumns(
-  const duckdb::TableCatalogEntry& table) {
-  const auto* system = table.internal ? FindSystemTable(table.oid) : nullptr;
-  return system ? system->Sql().columns : std::span<const SystemSqlColumn>{};
-}
-
-inline ColumnType DescribeColumn(const duckdb::LogicalType& type,
-                                 const SystemSqlColumn* system) {
-  auto described = DescribeColumnType(type);
-  if (system) {
-    described.collation = system->collation;
-    described.ndims = system->ndims;
-  }
-  return described;
-}
-
-using Builtins = SystemRows<BuiltinFunction, BuiltinFunctions>;
-
-inline Builtins LoadBuiltins(SystemScan& scan) {
-  auto functions = GetBuiltinFunctions(scan.Context());
-  return {functions->All(), std::move(functions)};
+inline SystemRows<BuiltinFunction> LoadBuiltins(duckdb::ClientContext&) {
+  return BuiltinFunctions::Get().All();
 }
 
 inline constexpr auto kBuiltinsByOid =
-  SortedBy<BuiltinFunction, &BuiltinFunction::oid, BuiltinFunctions>;
+  SortedBy<BuiltinFunction, &BuiltinFunction::oid>;
 
 }  // namespace sdb::pg

@@ -21,9 +21,9 @@
 #include <absl/algorithm/container.h>
 
 #include <iresearch/index/index_source.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/planner/operator/logical_get.hpp>
-#include <iresearch/utils/settings.hpp>
 
 #include "connector/column_id.h"
 #include "connector/index_source_factory.h"
@@ -33,7 +33,6 @@
 #include "connector/scan/scan_plan.h"
 #include "connector/scan/scan_state.h"
 #include "connector/view_fast_path.h"
-#include "query/config.h"
 
 namespace sdb::connector {
 namespace {
@@ -168,7 +167,7 @@ std::unique_ptr<duckdb::LocalTableFunctionState> SourceLookupInitLocal(
   state->source = MakeIndexSource(
     context.client, bind,
     bind.IsViewBacked() ? bind.Read(context.client).manifest : nullptr, columns,
-    types, bind.columns.ids);
+    types);
   return state;
 }
 
@@ -223,7 +222,7 @@ bool IResearchSupportsLookup(duckdb::ClientContext& context,
     info.source_row_id_names = {
       bind.view ? FormatSourceRowId(*bind.view->fast_path) : "rowid"};
     info.prefer_source_lookup =
-      irs::GetBoolSetting(context, "sdb_lookup_join_source_hop");
+      duckdb::Settings::Get<"sdb_lookup_join_source_hop", bool>(context);
   }
   return true;
 }

@@ -8,21 +8,21 @@
 
 namespace duckdb {
 
-buffer_ptr<VectorBuffer> CreateConstantBuffer(const Value &value, count_t count) {
+std::shared_ptr<VectorBuffer> CreateConstantBuffer(const Value &value, count_t count) {
 	auto &type = value.type();
 	auto internal_type = type.InternalType();
-	buffer_ptr<VectorBuffer> result;
+	std::shared_ptr<VectorBuffer> result;
 	capacity_t capacity(1ULL);
 	if (internal_type == PhysicalType::STRUCT) {
-		result = make_buffer<VectorStructBuffer>(value.type(), capacity);
+		result = std::make_shared<VectorStructBuffer>(value.type(), capacity);
 	} else if (internal_type == PhysicalType::LIST) {
-		result = make_buffer<VectorListBuffer>(capacity, value.type());
+		result = std::make_shared<VectorListBuffer>(capacity, value.type());
 	} else if (internal_type == PhysicalType::ARRAY) {
-		result = make_buffer<VectorArrayBuffer>(value.type(), capacity);
+		result = std::make_shared<VectorArrayBuffer>(value.type(), capacity);
 	} else if (internal_type == PhysicalType::VARCHAR) {
-		result = make_buffer<VectorStringBuffer>(capacity);
+		result = std::make_shared<VectorStringBuffer>(capacity);
 	} else {
-		result = make_buffer<StandardVectorBuffer>(capacity, GetTypeIdSize(internal_type));
+		result = std::make_shared<StandardVectorBuffer>(capacity, GetTypeIdSize(internal_type));
 	}
 	result->SetValue(type, 0, value);
 	result->SetVectorType(VectorType::CONSTANT_VECTOR);
@@ -195,11 +195,11 @@ void ConstantVector::Reference(Vector &vector, count_t count, const Vector &sour
 		                  : source.GetBufferRef();
 		auto type_size = GetTypeIdSize(source_type.InternalType());
 		auto row = owner->GetData() + index * type_size;
-		buffer_ptr<VectorBuffer> result;
+		std::shared_ptr<VectorBuffer> result;
 		if (source_type.InternalType() == PhysicalType::VARCHAR) {
-			result = make_buffer<VectorStringBuffer>(row, count);
+			result = std::make_shared<VectorStringBuffer>(row, count);
 		} else {
-			result = make_buffer<StandardVectorBuffer>(row, count, type_size);
+			result = std::make_shared<StandardVectorBuffer>(row, count, type_size);
 		}
 		result->SetVectorType(VectorType::CONSTANT_VECTOR);
 		result->AddAuxiliaryData(std::make_unique<VectorBufferHolder>(owner));

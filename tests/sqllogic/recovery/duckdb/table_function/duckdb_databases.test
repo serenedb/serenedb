@@ -6,25 +6,23 @@ control comparemode duckdb
 statement ok
 SELECT * FROM sdb_databases();
 
-# serened lists the databases of the server: postgres, this file's and temp, all of type serenedb. A PostgreSQL
-# database has the server's segments directory as its path.
+# serened lists the databases of the server: postgres and this file's, all of type serenedb.
 query
-SELECT database_name, internal, readonly, path, type FROM sdb_databases() ORDER BY database_name;
+SELECT database_name, internal, readonly, type FROM sdb_databases() WHERE NOT temporary ORDER BY database_name;
 ----
-<slt:ignore>	f	f	<slt:ignore>/segments	serenedb
-postgres	f	f	<slt:ignore>/segments	serenedb
-temp	t	f	NULL	serenedb
+<slt:ignore>	f	f	serenedb
+postgres	f	f	serenedb
 
 statement ok
 CREATE DATABASE new_duckdb_database;
 
-# Every PostgreSQL database of the server has a path. The listing comes in no fixed order, hence rowsort.
+# The listing comes in no fixed order, hence rowsort.
 query rowsort
-SELECT database_name, internal, split(replace(path, '\', '/'), '/')[-1], type FROM sdb_databases() WHERE path IS NOT NULL;
+SELECT database_name, internal, type FROM sdb_databases() WHERE NOT temporary;
 ----
-<slt:ignore>	f	segments	serenedb
-new_duckdb_database	f	segments	serenedb
-postgres	f	segments	serenedb
+<slt:ignore>	f	serenedb
+new_duckdb_database	f	serenedb
+postgres	f	serenedb
 
 query
 SELECT readonly FROM sdb_databases WHERE database_name='new_duckdb_database';

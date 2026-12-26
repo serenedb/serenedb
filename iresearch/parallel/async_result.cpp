@@ -105,13 +105,6 @@ AsyncResult &AsyncResult::operator=(duckdb::AsyncResultType t) {
 	return *this;
 }
 
-AsyncResult &AsyncResult::operator=(AsyncResult &&other) noexcept {
-	result_type = other.result_type;
-	async_tasks = std::move(other.async_tasks);
-	pool_type = other.pool_type;
-	return *this;
-}
-
 void AsyncResult::ScheduleTasks(InterruptState &interrupt_state, Executor &executor) {
 	if (result_type != AsyncResultType::BLOCKED) {
 		throw InternalException("AsyncResult::ScheduleTasks called on non BLOCKED AsyncResult");
@@ -244,8 +237,6 @@ AsyncResultsExecutionMode
 AsyncResult::ConvertToAsyncResultExecutionMode(const PhysicalTableScanExecutionStrategy &execution_mode) {
 	switch (execution_mode) {
 	case PhysicalTableScanExecutionStrategy::DEFAULT:
-	case PhysicalTableScanExecutionStrategy::TASK_EXECUTOR:
-	case PhysicalTableScanExecutionStrategy::TASK_EXECUTOR_BUT_FORCE_SYNC_CHECKS:
 		return AsyncResultsExecutionMode::TASK_EXECUTOR;
 	case PhysicalTableScanExecutionStrategy::SYNCHRONOUS:
 		return AsyncResultsExecutionMode::SYNCHRONOUS;

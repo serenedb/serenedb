@@ -4,7 +4,7 @@ statement ok retry 20 backoff 250ms
 ${ICEBERG_BOOTSTRAP}
 
 statement ok
-CREATE SERVER srv_${__DATABASE__} FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS}, max_table_staleness '10 minutes');
+CREATE SERVER srv_${__DATABASE__} FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS}, max_staleness '10 minutes');
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY vrs_en AS

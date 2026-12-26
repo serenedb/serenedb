@@ -1,87 +1,69 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/planner/operator/logical_merge_into.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/planner/logical_operator.hpp"
+#include <map>
+#include <memory>
+#include <utility>
+#include <vector>
+
 #include "iresearch/common/enums/merge_action_type.hpp"
 #include "iresearch/common/index_vector.hpp"
-#include "iresearch/planner/bound_constraint.hpp"
+#include "iresearch/common/optional_idx.hpp"
+#include "iresearch/planner/expression.hpp"
+#include "iresearch/planner/operator/logical_write.hpp"
 
 namespace duckdb {
-struct CreateInfo;
-class TableCatalogEntry;
-class LogicalGet;
-class LogicalProjection;
 
 class BoundMergeIntoAction {
-public:
-	//! The merge action type
-	MergeActionType action_type;
-	//! Condition - or NULL if this should always be performed for the given action
-	std::unique_ptr<Expression> condition;
-	//! The set of referenced physical columns (for UPDATE)
-	std::vector<PhysicalIndex> columns;
-	//! Set of expressions for INSERT or UPDATE
-	std::vector<std::unique_ptr<Expression>> expressions;
-	//! Whether or not an UPDATE is a DELETE + INSERT
-	bool update_is_del_and_insert = false;
-	idx_t update_column_count = 0;
-	//! The positions in columns of the columns a DELETE + INSERT update sets whose previous values it reads
-	std::vector<idx_t> old_value_positions;
-	//! For each of those, the input-chunk index of the previous value that the scan reads, or DConstants::INVALID_INDEX
-	//! when the scan does not read the column and the update fetches the previous value by row id
-	std::vector<idx_t> old_value_inputs;
-	//! Whether a DELETE + INSERT update updates in place the rows whose indexed values it leaves unchanged
-	bool in_place_unchanged_rows = false;
-	bool on_conflict_update = false;
-
-	void Serialize(Serializer &serializer) const;
-	static std::unique_ptr<BoundMergeIntoAction> Deserialize(Deserializer &deserializer);
+ public:
+  MergeActionType action_type;
+  bool update_is_del_and_insert = false;
+  bool on_conflict_update = false;
+  idx_t update_column_count = 0;
+  std::unique_ptr<Expression> condition;
+  std::vector<PhysicalIndex> columns;
+  std::vector<std::unique_ptr<Expression>> expressions;
 };
 
-class LogicalMergeInto : public LogicalOperator {
-public:
-	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_MERGE_INTO;
+class LogicalMergeInto final : public LogicalWrite {
+ public:
+  static constexpr auto TYPE = LogicalOperatorType::LOGICAL_MERGE_INTO;
 
-public:
-	explicit LogicalMergeInto(TableCatalogEntry &table);
+  LogicalMergeInto(sdb::catalog::Relation relation,
+                   std::shared_ptr<const sdb::catalog::RunScope> scope,
+                   TableIndex table_index)
+    : LogicalWrite{TYPE, std::move(relation), std::move(scope), table_index} {}
 
-	//! The base table to merge into
-	TableCatalogEntry &table;
-	//! projection index
-	TableIndex table_index;
-	std::vector<std::unique_ptr<Expression>> bound_defaults;
-	idx_t row_id_start;
-	optional_idx source_marker;
-	//! Bound constraints
-	std::vector<std::unique_ptr<BoundConstraint>> bound_constraints;
-	//! Whether or not to return the input data
-	bool return_chunk = false;
-	//! For DELETE with RETURNING: maps storage_idx -> input chunk position
-	//! Used to pass columns through instead of fetching by row ID
-	std::vector<idx_t> delete_return_columns;
+  std::vector<ColumnBinding> GetColumnBindings() final;
 
-	std::map<MergeActionCondition, std::vector<std::unique_ptr<BoundMergeIntoAction>>> actions;
+  idx_t row_id_start = 0;
+  optional_idx source_marker;
+  std::vector<idx_t> delete_return_columns;
+  std::map<MergeActionCondition,
+           std::vector<std::unique_ptr<BoundMergeIntoAction>>>
+    actions;
 
-public:
-	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
-
-	idx_t EstimateCardinality(ClientContext &context) override;
-	std::vector<TableIndex> GetTableIndex() const override;
-
-protected:
-	std::vector<ColumnBinding> GetColumnBindings() override;
-	void ResolveTypes() override;
-
-private:
-	LogicalMergeInto(ClientContext &context, const std::unique_ptr<CreateInfo> &table_info);
+ protected:
+  void ResolveTypes() final;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

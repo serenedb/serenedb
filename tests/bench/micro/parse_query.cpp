@@ -30,19 +30,16 @@
 //      ~130us; if a bare parse already costs that, the parser has huge per-call
 //      fixed overhead (setup/keyword tables) -- reuse/cache territory. If it is
 //      a few us, most of the 400k is bind/plan, not the PEG parse.
-//   2. PARSE vs BIND split: ExtractStatements (parse only) vs Prepare
-//      (parse+bind+plan), the two calls the simple-query path makes per
-//      statement.
+//   2. PARSE vs BIND split: the parser alone vs Prepare (parse+bind+plan
+//      through the connection, as the simple-query path runs each statement).
 //   3. SCALING with query length: parse "SELECT 1, 1, ... (N copies)". Linear
 //   in N
 //      => per-token cost, no pathology. Super-linear (N^2) => PEG backtracking
 //      blowup (memoize/packrat or fix the offending rule). This is the decisive
 //      grammar-blowup-vs-fixed-cost test.
 //
-// Mirrors the server's parse path: Connection::ExtractStatements then Prepare
-// (pg_wire_session RunSimpleQuery / pg_comm_task). Uses a plain in-memory
-// DuckDB connection -- parsing SELECT-style literals needs no SereneDB catalog
-// state, and the patched grammar is compiled into the linked duckdb.
+// Prepare mirrors the server's path (pg_wire_session RunSimpleQuery) on a
+// connection of the embedded engine.
 //
 // Flat profile of a single case, e.g.:
 //   perf record -g --call-graph fp -- \
@@ -50,28 +47,28 @@
 //     --benchmark_filter='parse_select1' --benchmark_min_time=5s
 //   perf report --no-children --stdio | head -40
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 #include <benchmark/benchmark.h>
 
+#include <cstdint>
+#include <exception>
+#include <fstream>
 #include <iresearch/duckdb.hpp>
 #include <iresearch/parser/expression/constant_expression.hpp>
+#include <iresearch/parser/parser.hpp>
+#include <iresearch/parser/peg/compiled_grammar.hpp>
 #include <iresearch/parser/query_node/select_node.hpp>
 #include <iresearch/parser/statement/select_statement.hpp>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <string_view>
-
-#include "test_resources.hpp"
+#include <vector>
 
 namespace {
 
-constinit std::unique_ptr<duckdb::DuckDB> gDb;
-
-duckdb::DuckDB& Db() {
-  if (!gDb) {
-    gDb = std::make_unique<duckdb::DuckDB>(tests::NewInstance());
-  }
-  return *gDb;
-}
+using Queries = std::vector<std::string>;
 
 // "SELECT 1, 1, ... " with n projection items -- a token count that grows
 // linearly in n while keeping the grammar shape trivial, so parse-time growth
@@ -108,21 +105,155 @@ std::string SelectLiteralsN(std::string_view literal, int n) {
 constexpr const char* kRows =
   "SELECT i, i::text AS s, i::float8 AS f FROM generate_series(1,1000) g(i)";
 
-// Parse only: PEG parse + AST build (Connection::ExtractStatements).
-void Parse(benchmark::State& state, std::string sql) {
-  duckdb::Connection con{Db()};
-  con.Query("SET preserve_identifier_case = 'lowercase';");
+std::string KeywordIdentifiers() {
+  return "SELECT abort, action, comment, database, first, last FROM "
+         "source_table WHERE action IS NOT NULL AND comment <> 'value' ORDER "
+         "BY first, last";
+}
+
+std::string WideSelect() {
+  std::string query = "SELECT ";
+  for (int i = 0; i < 128; ++i) {
+    absl::StrAppend(&query, i > 0 ? ", " : "", "column_", i, " + ", i,
+                    " AS alias_", i);
+  }
+  absl::StrAppend(&query, " FROM source_table");
+  return query;
+}
+
+std::string NestedExpressions() {
+  std::string expression = "value_column";
+  for (int i = 0; i < 32; ++i) {
+    expression = absl::StrCat("coalesce(", expression, ", ", i, ")");
+  }
+  return absl::StrCat("SELECT ", expression, " FROM source_table");
+}
+
+std::string Statements() {
+  std::string query;
+  for (int i = 0; i < 32; ++i) {
+    absl::StrAppend(&query, "SELECT ", i,
+                    " AS \"quoted column\"; -- statement boundary\n");
+  }
+  return query;
+}
+
+std::string SetOperationChain() {
+  std::string query = "SELECT * FROM (";
+  for (int i = 0; i < 2000; ++i) {
+    absl::StrAppend(&query, i > 0 ? " UNION ALL " : "", "SELECT ", i,
+                    " AS a, 's", i, "' AS b, ", i, ".5 AS c");
+  }
+  absl::StrAppend(&query, ")");
+  return query;
+}
+
+std::string CteChain() {
+  std::string query = "WITH ";
+  for (int i = 0; i < 300; ++i) {
+    absl::StrAppend(&query, i > 0 ? ", " : "", "c", i, " AS (SELECT i AS k, i*",
+                    i + 1, " AS v, list_transform([1,2,3], lambda x: x+", i,
+                    ") AS l FROM range(10) t(i))");
+  }
+  absl::StrAppend(&query, " SELECT count(*) FROM c299");
+  return query;
+}
+
+std::string WideCreateTable() {
+  std::string query = "CREATE TABLE wide_table (";
+  for (int i = 0; i < 1000; ++i) {
+    absl::StrAppend(&query, i > 0 ? ", " : "", "column_", i,
+                    i % 2 == 0 ? " INTEGER" : " VARCHAR");
+  }
+  absl::StrAppend(&query, ")");
+  return query;
+}
+
+std::string ReadText(std::string_view path) {
+  std::ifstream input{absl::StrCat(SDB_SOURCE_DIR, "/", path),
+                      std::ios::binary};
+  std::ostringstream text;
+  text << input.rdbuf();
+  return std::move(text).str();
+}
+
+Queries ReadNumbered(std::string_view prefix, int count) {
+  Queries queries;
+  for (int i = 1; i <= count; ++i) {
+    queries.emplace_back(
+      ReadText(absl::StrCat(prefix, i < 10 ? "0" : "", i, ".sql")));
+  }
+  return queries;
+}
+
+bool Check(benchmark::State& state, const duckdb::ParserOptions& options,
+           const Queries& queries, size_t statements) {
+  try {
+    for (const auto& query : queries) {
+      duckdb::Parser parser{options};
+      parser.ParseQuery(query);
+      if (parser.statements.size() != statements) {
+        state.SkipWithError(absl::StrCat("expected ", statements,
+                                         " statements, parsed ",
+                                         parser.statements.size()));
+        return false;
+      }
+    }
+  } catch (const std::exception& e) {
+    state.SkipWithError(e.what());
+    return false;
+  }
+  return true;
+}
+
+void Parse(benchmark::State& state, const Queries& queries,
+           size_t statements = 1) {
+  if (absl::c_any_of(queries,
+                     [](const std::string& query) { return query.empty(); })) {
+    state.SkipWithError("cannot read the SQL files of the benchmark");
+    return;
+  }
+  const duckdb::ParserOptions options;
+  if (!Check(state, options, queries, statements)) {
+    return;
+  }
   for (auto _ : state) {
-    auto stmts = con.ExtractStatements(sql);
-    benchmark::DoNotOptimize(stmts.data());
+    for (const auto& query : queries) {
+      duckdb::Parser parser{options};
+      parser.ParseQuery(query);
+      benchmark::DoNotOptimize(parser.statements.data());
+    }
+  }
+  state.SetItemsProcessed(state.iterations() *
+                          static_cast<int64_t>(queries.size()));
+}
+
+void ParseMalformed(benchmark::State& state) {
+  const duckdb::ParserOptions options;
+  const std::string query = "select (((((((((((((;";
+  for (auto _ : state) {
+    duckdb::Parser parser{options};
+    try {
+      parser.ParseQuery(query);
+    } catch (const duckdb::ParserException&) {
+      continue;
+    }
+    state.SkipWithError("the malformed query parsed");
+    break;
+  }
+}
+
+void GrammarConstruction(benchmark::State& state) {
+  for (auto _ : state) {
+    auto grammar = duckdb::CompiledGrammar::Create();
+    benchmark::DoNotOptimize(&grammar);
   }
 }
 
 // Parse + bind + plan (ExtractStatements + Prepare) -- the full per-statement
 // cost the simple/extended path pays before execution.
 void Prepare(benchmark::State& state, std::string sql) {
-  duckdb::Connection con{Db()};
-  con.Query("SET preserve_identifier_case = 'lowercase';");
+  duckdb::Connection con;
   for (auto _ : state) {
     auto prepared = con.Prepare(sql);
     benchmark::DoNotOptimize(prepared.get());
@@ -130,7 +261,7 @@ void Prepare(benchmark::State& state, std::string sql) {
 }
 
 void BindLiterals(benchmark::State& state, std::string sql) {
-  duckdb::Connection con{Db()};
+  duckdb::Connection con;
   auto stmts = con.ExtractStatements(sql);
   const auto& select_list = stmts[0]
                               ->Cast<duckdb::SelectStatement>()
@@ -149,22 +280,47 @@ void BindLiterals(benchmark::State& state, std::string sql) {
 
 // Length sweep: linear vs super-linear growth decides grammar blowup vs fixed
 // cost.
-BENCHMARK_CAPTURE(Parse, parse_select1, std::string{"SELECT 1"});
-BENCHMARK_CAPTURE(Parse, parse_select_n4, SelectN(4));
-BENCHMARK_CAPTURE(Parse, parse_select_n16, SelectN(16));
-BENCHMARK_CAPTURE(Parse, parse_select_n64, SelectN(64));
-BENCHMARK_CAPTURE(Parse, parse_select_n256, SelectN(256));
-BENCHMARK_CAPTURE(Parse, parse_idents_n4, SelectIdentsN(4));
-BENCHMARK_CAPTURE(Parse, parse_idents_n16, SelectIdentsN(16));
-BENCHMARK_CAPTURE(Parse, parse_idents_n64, SelectIdentsN(64));
-BENCHMARK_CAPTURE(Parse, parse_rows, std::string{kRows});
-BENCHMARK_CAPTURE(Parse, parse_ints_n64, SelectLiteralsN("1234567", 64));
+BENCHMARK_CAPTURE(Parse, parse_select1, {"SELECT 1"});
+BENCHMARK_CAPTURE(Parse, parse_select_n4, {SelectN(4)});
+BENCHMARK_CAPTURE(Parse, parse_select_n16, {SelectN(16)});
+BENCHMARK_CAPTURE(Parse, parse_select_n64, {SelectN(64)});
+BENCHMARK_CAPTURE(Parse, parse_select_n256, {SelectN(256)});
+BENCHMARK_CAPTURE(Parse, parse_idents_n4, {SelectIdentsN(4)});
+BENCHMARK_CAPTURE(Parse, parse_idents_n16, {SelectIdentsN(16)});
+BENCHMARK_CAPTURE(Parse, parse_idents_n64, {SelectIdentsN(64)});
+BENCHMARK_CAPTURE(Parse, parse_rows, {kRows});
+BENCHMARK_CAPTURE(Parse, parse_ints_n64, {SelectLiteralsN("1234567", 64)});
 BENCHMARK_CAPTURE(Parse, parse_underscores_n64,
-                  SelectLiteralsN("1_234_567", 64));
-BENCHMARK_CAPTURE(Parse, parse_decimals_n64, SelectLiteralsN("1234.5e-3", 64));
-BENCHMARK_CAPTURE(Parse, parse_hex_n64, SelectLiteralsN("0x7FFF1234", 64));
+                  {SelectLiteralsN("1_234_567", 64)});
+BENCHMARK_CAPTURE(Parse, parse_decimals_n64,
+                  {SelectLiteralsN("1234.5e-3", 64)});
+BENCHMARK_CAPTURE(Parse, parse_hex_n64, {SelectLiteralsN("0x7FFF1234", 64)});
 
-// Parse vs parse+bind+plan, same statements: the gap is bind/plan.
+BENCHMARK_CAPTURE(Parse, parse_keyword_identifiers, {KeywordIdentifiers()});
+BENCHMARK_CAPTURE(Parse, parse_wide_select, {WideSelect()});
+BENCHMARK_CAPTURE(Parse, parse_nested_expressions, {NestedExpressions()});
+BENCHMARK(ParseMalformed);
+BENCHMARK_CAPTURE(Parse, parse_statements, {Statements()}, 32);
+BENCHMARK_CAPTURE(Parse, parse_tpch,
+                  ReadNumbered("third_party/dbgen/queries/q", 22));
+BENCHMARK_CAPTURE(Parse, parse_tpcds,
+                  ReadNumbered("third_party/dsdgen/queries/", 99));
+BENCHMARK_CAPTURE(
+  Parse, parse_advent_of_code,
+  ReadNumbered("tests/resources/duckdb/benchmark/aoc24/queries/day", 25));
+BENCHMARK_CAPTURE(
+  Parse, parse_stress,
+  {ReadText("tests/bench/micro/parse_query/parser_stress.sql")});
+BENCHMARK_CAPTURE(
+  Parse, parse_values_list,
+  {ReadText("tests/bench/micro/parse_query/parser_values_list.sql")});
+BENCHMARK_CAPTURE(Parse, parse_set_operation_chain, {SetOperationChain()});
+BENCHMARK_CAPTURE(Parse, parse_cte_chain, {CteChain()});
+BENCHMARK_CAPTURE(Parse, parse_wide_create_table, {WideCreateTable()});
+BENCHMARK(GrammarConstruction);
+
+// Parse vs parse+bind+plan, same statements: the gap is the connection's
+// statement handling, bind and plan.
 BENCHMARK_CAPTURE(Prepare, prepare_select1, std::string{"SELECT 1"});
 BENCHMARK_CAPTURE(Prepare, prepare_rows, std::string{kRows});
 BENCHMARK_CAPTURE(Prepare, prepare_ints_n64, SelectLiteralsN("1234567", 64));
@@ -194,7 +350,6 @@ BENCHMARK_CAPTURE(BindLiterals, bind_huge_n64,
 static int Main(int argc, char** argv) {
   sdb::bench::InitEngine();
   const int rc = sdb::bench::RunBenchmarks(argc, argv);
-  gDb.reset();
   sdb::bench::StopEngine();
   return rc;
 }

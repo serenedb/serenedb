@@ -2,14 +2,14 @@
 redirect_from:
     - /docs/clients/serened-shell
 title: serenedb shell
-description: "Run SQL locally with serenedb shell, without starting a server. Query CSV and Parquet files directly in its in-memory database."
+description: "Run SQL locally with serenedb shell, without starting a server. Query CSV and Parquet files directly, with tables that live in memory."
 sidebar_position: 2
 split: headings
 ---
 
 # serenedb shell
 
-`serenedb shell` is a local, embedded SQL shell built into the `serenedb` binary. It runs queries in its own in-memory database **without starting a server or opening a network connection**. It is handy for ad-hoc queries, exploring data files (CSV, Parquet), scripting, and formatting SQL.
+`serenedb shell` is a local, embedded SQL shell built into the `serenedb` binary. It runs queries in its own process, with everything they create in memory, **without starting a server or opening a network connection**. It is handy for ad-hoc queries, exploring data files (CSV, Parquet), scripting, and formatting SQL.
 
 To connect to a running SereneDB server instead, use [`serenedb psql`](./serenedb-psql.md).
 
@@ -19,7 +19,7 @@ To connect to a running SereneDB server instead, use [`serenedb psql`](./serened
 serenedb shell [OPTION]... [:memory: [SQL]]
 ```
 
-The shell works in its in-memory database `postgres` and opens no database files: a path in place of `:memory:` is refused. The optional `SQL` argument is run before the interactive prompt starts.
+The shell opens no database files: a path in place of `:memory:` is refused. The optional `SQL` argument is run before the interactive prompt starts.
 
 Open the shell:
 
@@ -68,13 +68,17 @@ You can also pipe a script via standard input:
 echo "SELECT 'piped' AS src;" | serenedb shell
 ```
 
+Results go to the standard output, errors and warnings to the standard error, so a script can read or redirect the results alone. A warning with the same text is printed once in a session.
+
 ## SQL dialect
 
 The shell speaks the same SQL as a SereneDB server: `/` between two integers truncates, unquoted identifiers fold to lower case, `COPY ... TO` writes a CSV header only with `HEADER`, `COPY ... FROM STDIN` and `COPY ... TO STDOUT` use the `text` format unless `FORMAT` names another, `SHOW <name>` prints a setting, `EXPLAIN` prints plans in the server's format, and a table that a view reads cannot be dropped without `CASCADE`. The PostgreSQL data types, their casts and the SQL functions that need no server, such as `to_char` and the AI functions, work the same way in both, and so do the settings they read: `extra_float_digits`, `bytea_output`, `xmloption` and the `sdb_ai_*` settings.
 
 Search works in the shell too: text search dictionaries, inverted indexes and `@@` queries run as they do on a server.
 
-What lives in a server's catalog or session needs a server: the `pg_catalog` and `information_schema` objects, roles and privileges, jobs, replication, and the parameters of the server and its sessions, such as `statement_timeout`, `DateStyle` and `hba`. Extensions are built in: there is no `INSTALL` or `LOAD`, and none of them needs loading.
+The system catalogs `pg_catalog` and `information_schema`, jobs, and the settings of a session, such as `statement_timeout` and `DateStyle`, work as they do on a server.
+
+Roles and privileges, tablespaces, subscriptions, persistent secrets and `CREATE SERVER` need a server. The shell refuses their statements with an error such as `CREATE ROLE needs a server`, and its hint says what to use instead: `ATTACH` for `CREATE SERVER`, and `CREATE SECRET` for a persistent secret. Extensions are built in: there is no `INSTALL` or `LOAD`, and none of them needs loading.
 
 ## Safe mode
 
@@ -85,16 +89,15 @@ Safe mode prints results directly to the terminal, even if a pager was enabled e
 To let a session read and write a few locations only, allow them first and switch safe mode on afterwards:
 
 ```sql
-SET allow_persistent_secrets = false;
 SET allowed_directories = ['/data/in/', 'https://example.com/datasets/'];
 .safe_mode
 ```
 
-Files under the listed directories and URL prefixes can be read and written; everything else fails with `file system operations are disabled by configuration`, and the list cannot be widened later. Turning off persistent secrets keeps the first remote read from loading stored secrets, which safe mode would refuse.
+Files under the listed directories and URL prefixes can be read and written; everything else fails with `file system operations are disabled by configuration`, and the list cannot be widened later.
 
 ## Creating objects
 
-Objects are created in the default database, the in-memory database `postgres`. What it holds is gone when the shell exits.
+What the shell creates is a temporary object of its session, in the schema `pg_temp`: `CREATE TABLE t` makes `pg_temp.t`, and queries find it as `t`. It is gone when the shell exits.
 
 ```sh
 serenedb shell -c "CREATE TABLE t (i INTEGER); INSERT INTO t VALUES (1), (2); SELECT count(*) AS rows FROM t;"
@@ -108,6 +111,8 @@ serenedb shell -c "CREATE TABLE t (i INTEGER); INSERT INTO t VALUES (1), (2); SE
 │     2 │
 └───────┘
 ```
+
+The shell starts without a database, so `CREATE SCHEMA` and a name with a schema, such as `public.t`, fail with a hint to create one. After `CREATE DATABASE shop; USE shop;`, new objects go into the schema `public` of `shop`, and queries look there first. Such a database lives in memory too.
 
 ## Output modes
 
@@ -175,16 +180,16 @@ SereneDB documentation
 Use .docs <section> to browse and .docs <name> to look up an object.
 Ask anything else, like .docs how do I highlight matches, to search every page.
 
-1. benchmarks (2)
-   .docs benchmarks
+1. analytics (87)
+   .docs analytics
 
-2. clients (31)
-   .docs clients
+2. data (276)
+   .docs data
 
 ...
 
-15. sql (1995)
-    .docs sql
+9. search (196)
+   .docs search
 
 Open one with .docs <number>.
 ```
@@ -198,19 +203,19 @@ The argument decides what happens:
 | Argument           | Example                        | Result                                                     |
 | :----------------- | :----------------------------- | :--------------------------------------------------------- |
 | none or `?`        | `.docs`                        | List the top-level sections                                |
-| a section          | `.docs cookbook`               | List its pages and subsections                             |
+| a section          | `.docs search`                 | List its pages and subsections                             |
 | an object name     | `.docs BM25`                   | Render the object, or list the matches when there are several |
 | a call             | `.docs date_trunc('day', ts)`  | The same as its name                                       |
 | a number           | `.docs 2`                      | Open that item of the last numbered list                   |
-| a page path        | `.docs sql/indexes/index.md`   | Render the page                                            |
-| a heading path     | `.docs sql/indexes/index.md#Indexes#Index_Types` | Render that section                       |
-| a docs link        | `.docs https://serenedb.com/docs/sql/indexes` | Render the page it points at                |
+| a page path        | `.docs search/inverted-index.md` | Render the page                                            |
+| a heading path     | `.docs search/inverted-index.md#Index_types_and_CREATE_INDEX#Index_Types` | Render that section  |
+| a docs link        | `.docs https://serenedb.com/docs/search/inverted-index` | Render the page it points at                |
 | anything else      | `.docs how do I highlight matches` | Search every page and list the best matches            |
 | `--all NAME`       | `.docs --all date_trunc`       | Render every match in one pass                             |
 | `--kind KIND NAME` | `.docs --kind type uuid`       | Only the objects of that kind                              |
 | `--kind KIND`      | `.docs --kind setting`         | List every object of that kind                             |
 | `--search QUERY`   | `.docs --search bm25`          | Search even when the query is also a name                  |
-| `--list PREFIX`    | `.docs --list sql/functions/`  | Print matching paths, one per line                         |
+| `--list PREFIX`    | `.docs --list reference/sql/functions/`  | Print matching paths, one per line                         |
 
 The old path or docs link of a page that moved opens the page, and its header shows the current path.
 
@@ -267,23 +272,23 @@ Rendering a page ends with a `Sections` footer listing its immediate subsections
 number and as pasteable commands:
 
 ```sh
-serenedb shell -c ".docs sql/indexes/index.md"
+serenedb shell -c ".docs search/inverted-index.md"
 ```
 
 ```text
-path: sql/indexes/index.md#Indexes
+path: search/inverted-index.md#Index_types_and_CREATE_INDEX
 
-# Indexes
+# Index types and CREATE INDEX
 ...
 
 Sections
 
 1. CREATE INDEX and DROP INDEX
-   .docs sql/indexes/index.md#Indexes#CREATE_INDEX_and_DROP_INDEX
+   .docs search/inverted-index.md#Index_types_and_CREATE_INDEX#CREATE_INDEX_and_DROP_INDEX
 2. Index Types
-   .docs sql/indexes/index.md#Indexes#Index_Types
+   .docs search/inverted-index.md#Index_types_and_CREATE_INDEX#Index_Types
 3. Persistence
-   .docs sql/indexes/index.md#Indexes#Persistence
+   .docs search/inverted-index.md#Index_types_and_CREATE_INDEX#Persistence
 ```
 
 Links are numbered the same way. A link's label carries its number and a `Links` footer
@@ -356,11 +361,11 @@ one and `.docs --kind command` lists them all.
 | `.cd` | `DIRECTORY` | Change the working directory to `DIRECTORY`. |
 | `.changes` | `on\|off` | Show the number of rows changed by each SQL statement. |
 | `.columns` | | Render query results column by column. |
-| `.databases` | | List the names and files of the attached databases. |
+| `.databases` | | List the databases and attached servers with their types. |
 | `.decimal_sep` | `SEP` | Set the decimal separator used to render numbers in `duckbox` mode. |
 | `.display_colors` | `[bold\|underline]` | Display every terminal color and its name. |
 | `.docs` | `?NAME\|PATH\|NUMBER?` | Show the SereneDB documentation, see [Browsing the documentation](#browsing-the-documentation). |
-| `.dump` | `?TABLE?` | Render the database content as SQL. |
+| `.dump` | `?TABLE?` | Render the current database as SQL, with its rows, or only the tables and views matching `TABLE`. See [Dump a database](#dump-a-database). |
 | `.echo` | `on\|off` | Turn command echo on or off. |
 | `.edit` | | Open an external text editor to edit a query. |
 | `.excel` | | Show the output of the next command in a spreadsheet. |
@@ -408,6 +413,14 @@ one and `.docs --kind command` lists them all.
 | `.timer` | `on\|off` | Turn the SQL timer on or off. |
 | `.version` | | Show the version. |
 | `.width` | `NUM1 NUM2 ...` | Set the minimum column widths for columnar output. |
+
+### Dump a database
+
+`.dump` prints a script that creates the objects of the current database again and inserts its rows. Without a current database it prints the objects that the session created. The temporary objects of a session with a database are left out.
+
+The argument of `.dump` and `.schema` is a `LIKE` pattern, or a glob pattern when it contains `*`, `?` or `[`. A pattern with a dot, such as `sales.%`, matches the schema as well. An index or a trigger goes with its table or view.
+
+The script creates no roles, tablespaces, secrets or servers. Comments at its start name the ones its objects need.
 
 ## Backslash commands
 

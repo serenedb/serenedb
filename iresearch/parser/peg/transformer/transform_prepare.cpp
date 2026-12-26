@@ -12,6 +12,7 @@ bool IsPrepareableStatement(StatementType type) {
 	case StatementType::UPDATE_STATEMENT:
 	case StatementType::COPY_STATEMENT:
 	case StatementType::DELETE_STATEMENT:
+	case StatementType::TRUNCATE_STATEMENT:
 	case StatementType::MERGE_INTO_STATEMENT:
 	case StatementType::EXECUTE_JOB_STATEMENT:
 		return true;

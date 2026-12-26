@@ -186,7 +186,7 @@ def test_mixed_colors_replace_the_previous_palette(shell, mode, command):
     ("-dark-mode", ".highlight_mode light", (25, 27, 92), (33, 39, 134, 135)),
 ])
 def test_mode_switch_leaves_no_previous_colors(shell, mode, command, colors, previous_colors):
-    arguments = [mode, '-cmd', command, '-cmd', 'CREATE TABLE tbl(i INTEGER)']
+    arguments = [mode, '-cmd', command, '-cmd', 'CREATE DATABASE shop; USE shop; CREATE TABLE tbl(i INTEGER)']
     status, output, flags = run_interactive_in_pty(shell, arguments, [b".tables\n", b".quit\n"])
     assert status == 0, output
     assert b'tbl' in output

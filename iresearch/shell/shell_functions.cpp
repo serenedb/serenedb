@@ -85,6 +85,11 @@ ListedRows<HistoryEntry> ListHistory(ClientContext&, TableFunctionInitInput&) {
   return entries;
 }
 
+bool IsShell(const ClientContext& context) {
+  return ShellState::interrupt_context.load(std::memory_order_acquire) ==
+         &context;
+}
+
 }  // namespace
 
 void RegisterShell(BuiltinFunctions& loader) {
@@ -97,25 +102,24 @@ void RegisterShell(BuiltinFunctions& loader) {
     ListingFunction<kHistoryColumns, ListHistory>("shell_history"));
 }
 
-std::unique_ptr<TableRef> ShellScanLastResult(ClientContext&,
+std::unique_ptr<TableRef> ShellScanLastResult(ClientContext& context,
                                               std::string_view name) {
-  auto* state = ShellState::GetReference();
-  if (name != "_" || !state) {
+  if (name != "_" || !IsShell(context)) {
     return nullptr;
   }
-  if (!state->last_result) {
+  auto& state = ShellState::Get();
+  if (!state.last_result) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_UNDEFINED_TABLE),
       ERR_MSG("failed to query last result \"_\": no result available"));
   }
-  state->last_result_referenced = true;
-  return std::make_unique<ColumnDataRef>(state->last_result->Collection(),
-                                         state->last_result->GetNames());
+  state.last_result_referenced = true;
+  return std::make_unique<ColumnDataRef>(state.last_result->Collection(),
+                                         state.last_result->GetNames());
 }
 
 void ReleaseShellResult(ClientContext& context) {
-  if (ShellState::interrupt_context.load(std::memory_order_acquire) !=
-      &context) {
+  if (!IsShell(context)) {
     return;
   }
   if (auto& state = ShellState::Get(); !state.last_result_referenced) {

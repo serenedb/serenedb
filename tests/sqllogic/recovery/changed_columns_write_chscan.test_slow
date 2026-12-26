@@ -1,0 +1,168 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${CHHOST} port=${CHPORT} database=default' AS ch (TYPE clickhouse);
+
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'CREATE OR REPLACE TABLE default.cw_${__DATABASE__} (id Int64, n Int32, price Decimal(10, 2), day Date, kind Enum8(''a'' = 1), t Tuple(x Int32), note String, extra Int32) ENGINE = MergeTree ORDER BY id');
+
+
+statement ok
+INSERT INTO ch.default.cw_${__DATABASE__} VALUES (1, 100, 1.5, '2024-02-03', 'a', ROW(1), 'one', 1), (2, 200, 2.5, '2024-02-04', 'a', ROW(2), 'two', 2);
+
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'ALTER TABLE default.cw_${__DATABASE__} MODIFY COLUMN n Float64, MODIFY COLUMN price Decimal(12, 4), MODIFY COLUMN day DateTime(''UTC''), MODIFY COLUMN kind Enum8(''a'' = 1, ''b'' = 2)');
+
+
+statement ok
+UPDATE ch.default.cw_${__DATABASE__} SET note = 'uno' WHERE id = 1;
+
+
+statement ok
+DELETE FROM ch.default.cw_${__DATABASE__} WHERE id = 3;
+
+
+statement error
+UPDATE ch.default.cw_${__DATABASE__} SET note = 'eins', n = 100.75 WHERE id = 1;
+----
+db error: ERROR: the type of column "n" of "default.cw_<slt:ignore>" has changed
+HINT: Run it again.
+
+
+query
+SELECT * FROM clickhouse_query('ch', 'SELECT id, toString(n) AS n, toString(price) AS price, toString(day) AS day, toString(kind) AS kind, toString(t) AS t, note FROM default.cw_${__DATABASE__} ORDER BY id');
+----
+id	n	price	day	kind	t	note
+1	100	1.5	2024-02-03 00:00:00	a	(1)	uno
+2	200	2.5	2024-02-04 00:00:00	a	(2)	two
+
+
+statement ok
+UPDATE ch.default.cw_${__DATABASE__} SET n = 100.75, price = 1.0625, day = '2024-02-03 04:05:06', kind = 'b' WHERE id = 1;
+
+
+query
+SELECT * FROM ch.default.cw_${__DATABASE__} ORDER BY id;
+----
+id	n	price	day	kind	t	note	extra
+1	100.75	1.0625	2024-02-03 04:05:06	b	(1)	uno	1
+2	200	2.5000	2024-02-04 00:00:00	a	(2)	two	2
+
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'ALTER TABLE default.cw_${__DATABASE__} MODIFY COLUMN kind Enum8(''a'' = 1, ''b'' = 2, ''c'' = 3)');
+
+
+statement error
+UPDATE ch.default.cw_${__DATABASE__} SET kind = 'c' WHERE id = 2;
+----
+db error: ERROR: the type of column "kind" of "default.cw_<slt:ignore>" has changed
+HINT: Run it again.
+
+
+statement ok
+UPDATE ch.default.cw_${__DATABASE__} SET kind = 'c' WHERE id = 2;
+
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'ALTER TABLE default.cw_${__DATABASE__} MODIFY COLUMN price Decimal(14, 6)');
+
+
+statement error
+MERGE INTO ch.default.cw_${__DATABASE__} AS w USING (VALUES (2, 2.000001), (3, 3.000001)) AS v(id, price) ON w.id = v.id WHEN MATCHED THEN UPDATE SET price = v.price WHEN NOT MATCHED THEN INSERT VALUES (v.id, 300.5, v.price, '2024-02-05 01:02:03', 'c', ROW(3), 'three', 3);
+----
+db error: ERROR: the type of column "price" of "default.cw_<slt:ignore>" has changed
+HINT: Run it again.
+
+
+query
+SELECT count(*) FROM ch.default.cw_${__DATABASE__};
+----
+count
+2
+
+
+statement ok
+MERGE INTO ch.default.cw_${__DATABASE__} AS w USING (VALUES (2, 2.000001), (3, 3.000001)) AS v(id, price) ON w.id = v.id WHEN MATCHED THEN UPDATE SET price = v.price WHEN NOT MATCHED THEN INSERT VALUES (v.id, 300.5, v.price, '2024-02-05 01:02:03', 'c', ROW(3), 'three', 3);
+
+
+query
+SELECT * FROM ch.default.cw_${__DATABASE__} ORDER BY id;
+----
+id	n	price	day	kind	t	note	extra
+1	100.75	1.062500	2024-02-03 04:05:06	b	(1)	uno	1
+2	200	2.000001	2024-02-04 00:00:00	c	(2)	two	2
+3	300.5	3.000001	2024-02-05 01:02:03	c	(3)	three	3
+
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'ALTER TABLE default.cw_${__DATABASE__} DROP COLUMN extra');
+
+
+statement error
+UPDATE ch.default.cw_${__DATABASE__} SET extra = 5 WHERE id = 1;
+----
+db error: ERROR: ClickHouse error verifying row identity: Code: 47. DB::Exception: Unknown expression or function identifier 'extra' in scope SELECT count(), any(toTypeName(extra) != 'Int32') FROM default.cw_<slt:ignore> WHERE id IN (1). (UNKNOWN_IDENTIFIER)
+SQL: SELECT count(), any(toTypeName(`extra`) != 'Int32') FROM `default`.`cw_<slt:ignore>` WHERE `id` IN (1)
+
+
+statement error
+UPDATE ch.default.cw_${__DATABASE__} SET extra = 5 WHERE id = 1;
+----
+db error: ERROR: Referenced update column extra not found in table!
+
+Did you mean: "t"
+
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'ALTER TABLE default.cw_${__DATABASE__} DROP COLUMN t, DROP COLUMN kind');
+
+
+statement error No such column kind in table default\.cw_.*NO_SUCH_COLUMN_IN_TABLE
+INSERT INTO ch.default.cw_${__DATABASE__} VALUES (4, 400.5, 4.5, '2024-02-06 00:00:00', 'a', ROW(4), 'four');
+
+
+statement ok
+INSERT INTO ch.default.cw_${__DATABASE__} VALUES (4, 400.5, 4.5, '2024-02-06 00:00:00', 'four');
+
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'ALTER TABLE default.cw_${__DATABASE__} DROP COLUMN note, ADD COLUMN note UInt8');
+
+
+statement error
+INSERT INTO ch.default.cw_${__DATABASE__} VALUES (5, 500.5, 5.5, '2024-02-07 00:00:00', 'five');
+----
+db error: ERROR: ClickHouse error inserting: Code: 6. DB::Exception: Cannot parse string 'five' as UInt8: syntax error at begin of string. Note: there are toUInt8OrZero and toUInt8OrNull functions, which returns zero/NULL instead of throwing exception.: while converting column `note` from type Nullable(String) to type UInt8: While executing ArrowBlockInputFormat. (CANNOT_PARSE_TEXT)
+SQL: INSERT INTO `default`.`cw_<slt:ignore>` (`id`, `n`, `price`, `day`, `note`) FORMAT ArrowStream
+
+
+statement error
+INSERT INTO ch.default.cw_${__DATABASE__} VALUES (5, 500.5, 5.5, '2024-02-07 00:00:00', 'five');
+----
+db error: ERROR: Could not convert string 'five' to UINT8
+
+
+statement ok
+INSERT INTO ch.default.cw_${__DATABASE__} VALUES (5, 500.5, 5.5, '2024-02-07 00:00:00', 5);
+
+
+query
+SELECT * FROM ch.default.cw_${__DATABASE__} ORDER BY id;
+----
+id	n	price	day	note
+1	100.75	1.062500	2024-02-03 04:05:06	0
+2	200	2.000001	2024-02-04 00:00:00	0
+3	300.5	3.000001	2024-02-05 01:02:03	0
+4	400.5	4.500000	2024-02-06 00:00:00	0
+5	500.5	5.500000	2024-02-07 00:00:00	5
+
+
+statement ok
+DETACH ch;
+
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'DROP TABLE default.cw_${__DATABASE__}');

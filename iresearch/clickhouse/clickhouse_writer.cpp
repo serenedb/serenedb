@@ -20,6 +20,7 @@
 
 #include "iresearch/clickhouse/clickhouse_writer.hpp"
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -151,10 +152,11 @@ class Insert final : public catalog::RemoteSink {
 
 class Mutation final : public catalog::RemoteSink {
  public:
-  Mutation(const ClickHouseChannel& channel,
+  Mutation(catalog::RemoteSession& session, const ClickHouseChannel& channel,
            const catalog::RemoteObject& object,
            const catalog::WriteRequest& request)
-    : _channel{channel},
+    : _session{session},
+      _channel{channel},
       _object{object},
       _given{request.given.begin(), request.given.end()},
       _defaults{request.defaults.begin(), request.defaults.end()},
@@ -182,6 +184,9 @@ class Mutation final : public catalog::RemoteSink {
     if (_ids.empty()) {
       return 0;
     }
+    absl::Cleanup failed = [&] {
+      catalog::RemoteChanged(_session, _object.path);
+    };
     const auto& own = OwnOf(_object);
     const auto rows = DistinctRows();
     const std::string_view key = own.columns[own.row_id].name;
@@ -217,6 +222,7 @@ class Mutation final : public catalog::RemoteSink {
                                   .sql = sql,
                                   .writes = true,
                                 });
+    std::move(failed).Cancel();
     return _ids.size();
   }
 
@@ -256,20 +262,28 @@ class Mutation final : public catalog::RemoteSink {
 
   void CheckKeys(std::string_view key, std::string_view ids,
                  size_t expected) const {
+    const auto& own = OwnOf(_object);
     uint64_t found = 0;
+    std::string select = "SELECT count()";
+    for (const auto column : _given) {
+      absl::StrAppend(&select, ", any(",
+                      ClickHouseTypeCheck(own, _object, column), ")");
+    }
     ReadClickHouse(
       _channel, "counting rows",
-      absl::StrCat("SELECT count() FROM ", OwnOf(_object).from, " WHERE ", key,
-                   " IN (", ids, ")"),
+      absl::StrCat(select, " FROM ", own.from, " WHERE ", key, " IN (", ids,
+                   ")"),
       [&](duckdb::DataChunk& chunk) {
         found = duckdb::FlatVector::GetData<uint64_t>(chunk.data.front())[0];
-      });
+      },
+      &_object);
     if (found > expected) {
       ThrowShared(absl::StrCat("Several rows share a value of the key ", key,
                                ", so it does not identify a row."));
     }
   }
 
+  catalog::RemoteSession& _session;
   const ClickHouseChannel _channel;
   const catalog::RemoteObject& _object;
   std::vector<uint32_t> _given;
@@ -282,12 +296,12 @@ class Mutation final : public catalog::RemoteSink {
 }  // namespace
 
 std::unique_ptr<catalog::RemoteSink> ClickHouseWrite(
-  const ClickHouseChannel& channel, const catalog::RemoteObject& object,
-  const catalog::WriteRequest& request) {
+  catalog::RemoteSession& session, const ClickHouseChannel& channel,
+  const catalog::RemoteObject& object, const catalog::WriteRequest& request) {
   if (request.kind == catalog::WriteKind::Insert) {
     return std::make_unique<Insert>(channel, object, request.given);
   }
-  return std::make_unique<Mutation>(channel, object, request);
+  return std::make_unique<Mutation>(session, channel, object, request);
 }
 
 }  // namespace sdb::remote

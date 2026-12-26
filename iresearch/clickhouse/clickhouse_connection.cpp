@@ -24,6 +24,7 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include <absl/strings/strip.h>
 #include <absl/time/clock.h>
 
@@ -297,6 +298,7 @@ ClickHouseSettings::ClickHouseSettings(const catalog::Options& options) {
 ClickHouseExchange::ClickHouseExchange(const ClickHouseChannel& channel,
                                        const ClickHouseRequest& request)
   : _channel{channel},
+    _object{request.object},
     _op{request.op},
     _sql{request.sql},
     _id{duckdb::UUID::ToString(duckdb::UUID::GenerateRandomUUID())},
@@ -410,8 +412,21 @@ void ClickHouseExchange::ThrowUnanswered() {
   catalog::ThrowConnectionLost(_channel.server, result.error);
 }
 
+void ClickHouseExchange::ThrowChanged(uint32_t column) const {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG("the type of column \"", _object->columns[column].name,
+            _object->path.empty() ? "" : "\" of \"",
+            absl::StrJoin(_object->path, "."), "\" has changed"),
+    ERR_HINT("Run it again."));
+}
+
 void ClickHouseExchange::ThrowRemote(std::string_view message) const {
   message = Clean(message);
+  if (const auto column = ClickHouseChangedColumn(message);
+      column && _object && *column < _object->columns.size()) {
+    ThrowChanged(*column);
+  }
   THROW_SQL_ERROR(ERR_CODE(SqlStateOf(message)),
                   ERR_MSG("ClickHouse error ", _op, ": ", message),
                   ERR_CONTEXT("remote SQL command: ", _sql));
@@ -480,7 +495,15 @@ ClickHouseResult::ClickHouseResult(
     return;
   }
   _types.assign(types.begin(), types.end());
-  _cast = !std::equal(_types.begin(), _types.end(), wire.begin());
+  for (idx_t i = 0; i != _types.size(); ++i) {
+    if (wire[i] == _types[i]) {
+      continue;
+    }
+    if (_sources[i] && !_sources[i]->checked) {
+      _exchange.ThrowChanged(_sources[i]->column);
+    }
+    _cast = true;
+  }
   if (_cast) {
     _wire.Initialize(
       _context,

@@ -1,0 +1,456 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${CHHOST} port=${CHPORT} database=default' AS ch (TYPE clickhouse);
+
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'CREATE OR REPLACE TABLE default.ct_${__DATABASE__} (id Int64, price Decimal(10, 2), spare Nullable(Decimal(18, 2)), day Date, seen DateTime64(3, ''UTC''), kind Enum8(''a'' = 1), n Int32, tags Array(Decimal(9, 2)), t Tuple(d Date, m Map(String, Decimal(9, 2))), days Array(Date), u UUID, big Int128, extra String) ENGINE = MergeTree ORDER BY id');
+
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'INSERT INTO default.ct_${__DATABASE__} VALUES (1, 100.5, 1.25, ''2024-02-03'', ''2024-02-03 04:05:06.789'', ''a'', 1, [1.5], (''2024-02-03'', {''k'': 1.5}), [''2024-02-03''], ''6ba7b810-9dad-11d1-80b4-00c04fd430c8'', 7, ''x''), (2, 2, NULL, ''2024-02-04'', ''2024-02-04 00:00:00'', ''a'', 2, [], (''2024-02-04'', {}), [], ''6ba7b811-9dad-11d1-80b4-00c04fd430c8'', 8, ''y'')');
+
+
+query
+SELECT * FROM ch.default.ct_${__DATABASE__} ORDER BY id;
+----
+id	price	spare	day	seen	kind	n	tags	t	days	u	big	extra
+1	100.50	1.25	2024-02-03	2024-02-03 04:05:06.789	a	1	{1.50}	(2024-02-03,"{""(k,1.50)""}")	{2024-02-03}	6ba7b810-9dad-11d1-80b4-00c04fd430c8	7	x
+2	2.00	NULL	2024-02-04	2024-02-04 00:00:00	a	2	{}	(2024-02-04,{})	{}	6ba7b811-9dad-11d1-80b4-00c04fd430c8	8	y
+
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'ALTER TABLE default.ct_${__DATABASE__} MODIFY COLUMN price Decimal(12, 4)');
+
+
+query
+SELECT id, day, kind, tags FROM ch.default.ct_${__DATABASE__} WHERE id = 1;
+----
+id	day	kind	tags
+1	2024-02-03	a	{1.50}
+
+
+statement error
+SELECT id, price, day FROM ch.default.ct_${__DATABASE__} ORDER BY id;
+----
+db error: ERROR: the type of column "price" of "default.ct_<slt:ignore>" has changed
+HINT: Run it again.
+
+
+query
+SELECT id, price, day FROM ch.default.ct_${__DATABASE__} ORDER BY id;
+----
+id	price	day
+1	100.5000	2024-02-03
+2	2.0000	2024-02-04
+
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'ALTER TABLE default.ct_${__DATABASE__} MODIFY COLUMN spare Nullable(Float64)');
+
+
+statement error
+SELECT sum(spare) FROM ch.default.ct_${__DATABASE__};
+----
+db error: ERROR: the type of column "spare" of "default.ct_<slt:ignore>" has changed
+HINT: Run it again.
+
+
+query
+SELECT sum(spare) FROM ch.default.ct_${__DATABASE__};
+----
+sum
+1.25
+
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'ALTER TABLE default.ct_${__DATABASE__} MODIFY COLUMN day DateTime(''UTC'')');
+
+
+statement error
+SELECT price, day FROM ch.default.ct_${__DATABASE__} ORDER BY id;
+----
+db error: ERROR: the type of column "day" of "default.ct_<slt:ignore>" has changed
+HINT: Run it again.
+
+
+query
+SELECT price, day FROM ch.default.ct_${__DATABASE__} ORDER BY id;
+----
+price	day
+100.5000	2024-02-03 00:00:00
+2.0000	2024-02-04 00:00:00
+
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'ALTER TABLE default.ct_${__DATABASE__} MODIFY COLUMN seen DateTime(''UTC'')');
+
+
+statement error
+SELECT seen FROM ch.default.ct_${__DATABASE__} WHERE id = 1;
+----
+db error: ERROR: the type of column "seen" of "default.ct_<slt:ignore>" has changed
+HINT: Run it again.
+
+
+query
+SELECT seen FROM ch.default.ct_${__DATABASE__} WHERE id = 1;
+----
+seen
+2024-02-03 04:05:06
+
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'ALTER TABLE default.ct_${__DATABASE__} MODIFY COLUMN kind Enum8(''a'' = 1, ''it\''s new'' = 2)');
+
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'ALTER TABLE default.ct_${__DATABASE__} UPDATE kind = ''it\''s new'' WHERE id = 2 SETTINGS mutations_sync = 1');
+
+
+statement error
+SELECT id, kind FROM ch.default.ct_${__DATABASE__} ORDER BY id;
+----
+db error: ERROR: the type of column "kind" of "default.ct_<slt:ignore>" has changed
+HINT: Run it again.
+
+
+query
+SELECT id, kind FROM ch.default.ct_${__DATABASE__} ORDER BY id;
+----
+id	kind
+1	a
+2	it's new
+
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'ALTER TABLE default.ct_${__DATABASE__} MODIFY COLUMN n Float64');
+
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'ALTER TABLE default.ct_${__DATABASE__} UPDATE n = 1.7 WHERE id = 1 SETTINGS mutations_sync = 1');
+
+
+statement error
+SELECT id, n FROM ch.default.ct_${__DATABASE__} ORDER BY id;
+----
+db error: ERROR: the type of column "n" of "default.ct_<slt:ignore>" has changed
+HINT: Run it again.
+
+
+query
+SELECT id, n FROM ch.default.ct_${__DATABASE__} ORDER BY id;
+----
+id	n
+1	1.7
+2	2
+
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'ALTER TABLE default.ct_${__DATABASE__} MODIFY COLUMN u String, MODIFY COLUMN big Int64');
+
+
+statement error
+SELECT big, u FROM ch.default.ct_${__DATABASE__} WHERE id = 1;
+----
+db error: ERROR: the type of column "big" of "default.ct_<slt:ignore>" has changed
+HINT: Run it again.
+
+
+query
+SELECT big, pg_typeof(big) AS big_type, u, pg_typeof(u) AS u_type FROM ch.default.ct_${__DATABASE__} WHERE id = 1;
+----
+big	big_type	u	u_type
+7	bigint	6ba7b810-9dad-11d1-80b4-00c04fd430c8	text
+
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'ALTER TABLE default.ct_${__DATABASE__} MODIFY COLUMN tags Array(Decimal(9, 4)), MODIFY COLUMN days Array(DateTime(''UTC'')), MODIFY COLUMN t Tuple(d Date, m Map(String, Decimal(9, 4)))');
+
+
+statement error
+SELECT tags FROM ch.default.ct_${__DATABASE__} WHERE id = 1;
+----
+db error: ERROR: the type of column "tags" of "default.ct_<slt:ignore>" has changed
+HINT: Run it again.
+
+
+query
+SELECT tags, days, t FROM ch.default.ct_${__DATABASE__} WHERE id = 1;
+----
+tags	days	t
+{1.5000}	{"2024-02-03 00:00:00"}	(2024-02-03,"{""(k,1.5000)""}")
+
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'ALTER TABLE default.ct_${__DATABASE__} MODIFY COLUMN days Array(Date), MODIFY COLUMN t Tuple(d Date, m Map(String, Decimal(9, 1)))');
+
+
+statement error
+SELECT t, days FROM ch.default.ct_${__DATABASE__} WHERE id = 1;
+----
+db error: ERROR: the type of column "t" of "default.ct_<slt:ignore>" has changed
+HINT: Run it again.
+
+
+query
+SELECT t, days FROM ch.default.ct_${__DATABASE__} WHERE id = 1;
+----
+t	days
+(2024-02-03,"{""(k,1.5)""}")	{2024-02-03}
+
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'ALTER TABLE default.ct_${__DATABASE__} RENAME COLUMN extra TO more');
+
+
+statement error
+SELECT extra FROM ch.default.ct_${__DATABASE__} WHERE id = 1;
+----
+db error: ERROR: ClickHouse error running a scan: Code: 47. DB::Exception: Unknown expression identifier 'extra' in scope SELECT id, extra FROM default.ct_<slt:ignore> WHERE id = 1. (UNKNOWN_IDENTIFIER)
+SQL: SELECT `id`, `extra` FROM `default`.`ct_<slt:ignore>` WHERE `id` = 1
+
+
+query
+SELECT more FROM ch.default.ct_${__DATABASE__} WHERE id = 1;
+----
+more
+x
+
+
+query
+SELECT price FROM clickhouse_query('ch', 'SELECT price FROM default.ct_${__DATABASE__} WHERE id = 1');
+----
+price
+100.5000
+
+
+statement error
+SELECT * FROM clickhouse_query('ch', 'SELECT price, toUInt8(materialize(''changed column 99'')) AS n FROM default.ct_${__DATABASE__} WHERE id = 1');
+----
+db error: ERROR: ClickHouse error running a scan: Code: 6. DB::Exception: Cannot parse string 'changed column 99' as UInt8: syntax error at begin of string. Note: there are toUInt8OrZero and toUInt8OrNull functions, which returns zero/NULL instead of throwing exception.: while executing 'FUNCTION toUInt8(materialize('changed column 99'_String) :: 0) -> toUInt8(materialize('changed column 99'_String)) UInt8 : 3'. (CANNOT_PARSE_TEXT)
+SQL: SELECT if(toUInt8(multiIf(toTypeName(`price`) != 'Decimal(12, 4)', 'changed column 0', '1')), reinterpret(`price`, 'Int64'), reinterpret(`price`, 'Int64')), `n` FROM (SELECT price, toUInt8(materialize('changed column 99')) AS n FROM default.ct_<slt:ignore> WHERE id = 1)
+
+
+statement ok
+PREPARE price_of_query AS SELECT price::VARCHAR AS price FROM clickhouse_query('ch', 'SELECT price FROM default.ct_${__DATABASE__} WHERE id = 1');
+
+
+statement ok
+PREPARE price_of_table AS SELECT price::VARCHAR AS price FROM ch.default.ct_${__DATABASE__} WHERE id = 1;
+
+
+query
+EXECUTE price_of_query;
+----
+price
+100.5000
+
+
+query
+EXECUTE price_of_table;
+----
+price
+100.5000
+
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'ALTER TABLE default.ct_${__DATABASE__} MODIFY COLUMN price Decimal(10, 1)');
+
+
+statement error
+SELECT price FROM clickhouse_query('ch', 'SELECT price FROM default.ct_${__DATABASE__} WHERE id = 1');
+----
+db error: ERROR: the type of column "price" has changed
+HINT: Run it again.
+
+
+query
+SELECT price FROM clickhouse_query('ch', 'SELECT price FROM default.ct_${__DATABASE__} WHERE id = 1');
+----
+price
+100.5
+
+
+query
+EXECUTE price_of_query;
+----
+price
+100.5
+
+
+query
+EXECUTE price_of_table;
+----
+price
+100.5
+
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'ALTER TABLE default.ct_${__DATABASE__} MODIFY COLUMN price Decimal(10, 3)');
+
+
+statement error
+EXECUTE price_of_table;
+----
+db error: ERROR: the type of column "price" of "default.ct_<slt:ignore>" has changed
+HINT: Run it again.
+
+
+query
+EXECUTE price_of_table;
+----
+price
+100.500
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY ct_en AS
+    split_text() | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency, position);
+
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'CREATE OR REPLACE TABLE default.ctd_${__DATABASE__} (id Int64, body String, price Decimal(10, 2), kind Enum8(''a'' = 1), n Int32) ENGINE = MergeTree ORDER BY id');
+
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'INSERT INTO default.ctd_${__DATABASE__} VALUES (1, ''red fox'', 100.5, ''a'', 1), (2, ''grey owl'', 2, ''a'', 2), (3, ''old fox'', 3.25, ''a'', 3)');
+
+
+statement ok
+CREATE VIEW ct_docs AS SELECT * FROM ch.default.ctd_${__DATABASE__};
+
+
+statement ok
+CREATE INDEX ct_docs_idx ON ct_docs USING inverted(body ct_en);
+
+
+query
+SELECT id, price, kind, n FROM ct_docs_idx WHERE body @@ 'fox' ORDER BY id;
+----
+id	price	kind	n
+1	100.50	a	1
+3	3.25	a	3
+
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'ALTER TABLE default.ctd_${__DATABASE__} MODIFY COLUMN price Decimal(12, 4), MODIFY COLUMN n Float64');
+
+
+query
+SELECT id, kind FROM ct_docs_idx WHERE body @@ 'fox' ORDER BY id;
+----
+id	kind
+1	a
+3	a
+
+
+statement error
+SELECT id, price, kind FROM ct_docs_idx WHERE body @@ 'fox' ORDER BY id;
+----
+db error: ERROR: the type of column "price" of "default.ctd_<slt:ignore>" has changed
+HINT: Run it again.
+
+
+query
+SELECT id, price, kind, n FROM ct_docs_idx WHERE body @@ 'fox' ORDER BY id;
+----
+id	price	kind	n
+1	100.5000	a	1
+3	3.2500	a	3
+
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'CREATE OR REPLACE TABLE default.ctl_${__DATABASE__} (id Int64, price Decimal(12, 2), at DateTime(''UTC''), kind Enum8(''a'' = 1, ''b'' = 2)) ENGINE = MergeTree ORDER BY id');
+
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'INSERT INTO default.ctl_${__DATABASE__} VALUES (1, 100.5, ''2024-02-03 04:05:06'', ''a''), (2, 2, ''2024-02-04 00:00:00'', ''a'')');
+
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'CREATE OR REPLACE TABLE default.cts_${__DATABASE__} (id Int64, price Decimal(10, 2), at DateTime, kind Enum8(''a'' = 1)) ENGINE = Distributed(''default'', ''default'', ''ctl_${__DATABASE__}'')');
+
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'CREATE USER OR REPLACE ct_${__DATABASE__} IDENTIFIED WITH no_password SETTINGS allow_experimental_analyzer = 0');
+
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'GRANT SELECT ON *.* TO ct_${__DATABASE__}');
+
+
+statement ok
+ATTACH 'host=${CHHOST} port=${CHPORT} database=default user=ct_${__DATABASE__}' AS ch_old (TYPE clickhouse);
+
+
+query
+SELECT id, price, at, kind FROM ch_old.default.cts_${__DATABASE__} ORDER BY id DESC;
+----
+id	price	at	kind
+2	2.00	2024-02-04 00:00:00	a
+1	100.50	2024-02-03 04:05:06	a
+
+
+query
+SELECT price FROM ch_old.default.cts_${__DATABASE__} WHERE kind = 'a' ORDER BY id LIMIT 1;
+----
+price
+100.50
+
+
+query
+SELECT id, price, at, kind FROM ch.default.cts_${__DATABASE__} ORDER BY id;
+----
+id	price	at	kind
+1	100.50	2024-02-03 04:05:06	a
+2	2.00	2024-02-04 00:00:00	a
+
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'ALTER TABLE default.cts_${__DATABASE__} MODIFY COLUMN price Decimal(12, 3)');
+
+
+statement error
+SELECT id, price FROM ch_old.default.cts_${__DATABASE__} ORDER BY id;
+----
+db error: ERROR: the type of column "price" of "default.cts_<slt:ignore>" has changed
+HINT: Run it again.
+
+
+query
+SELECT id, price FROM ch_old.default.cts_${__DATABASE__} ORDER BY id;
+----
+id	price
+1	100.500
+2	2.000
+
+
+query
+SELECT id, price FROM ch.default.cts_${__DATABASE__} ORDER BY id;
+----
+id	price
+1	100.500
+2	2.000
+
+
+statement ok
+DROP VIEW ct_docs CASCADE;
+
+
+statement ok
+DETACH ch_old;
+
+
+statement ok
+DETACH ch;
+
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'DROP USER ct_${__DATABASE__}');
+
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'DROP TABLE default.ct_${__DATABASE__}, default.ctd_${__DATABASE__}, default.ctl_${__DATABASE__}, default.cts_${__DATABASE__}');

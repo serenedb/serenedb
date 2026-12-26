@@ -38,12 +38,14 @@ namespace sdb::remote {
 struct SqlColumn {
   std::string name;
   std::string select;
+  bool nested = false;
 };
 
 struct SqlVirtualColumn {
   duckdb::column_t column;
   std::string_view select;
   const SqlDialect* filters = nullptr;
+  std::optional<uint32_t> reads = {};
 };
 
 struct SqlOwn : catalog::RemoteOwn {
@@ -65,6 +67,8 @@ std::string OrderText(const SqlDialect& dialect,
                       std::span<const catalog::RemoteOrder> order);
 std::string LimitText(std::optional<uint64_t> limit, uint64_t offset);
 std::string_view SelectOf(const catalog::RemoteObject& object, uint32_t column);
+std::string FromText(const SqlOwn& own, std::span<const uint32_t> columns,
+                     std::string_view rest);
 bool AppendColumnFilter(const SqlDialect& dialect, std::string& out,
                         const catalog::RemoteObject& object,
                         duckdb::column_t column,

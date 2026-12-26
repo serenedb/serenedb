@@ -26,7 +26,7 @@
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
-#include <absl/strings/str_replace.h>
+#include <common/xxhash.h>
 
 #include <algorithm>
 #include <iresearch/clickhouse/clickhouse_dialect.hpp>
@@ -53,6 +53,7 @@ using duckdb::Vector;
 
 constexpr int64_t kDate32Min = -25567;
 constexpr int64_t kDate32Max = 120529;
+constexpr std::string_view kChangedColumn = "changed column ";
 
 struct SimpleType {
   std::string_view name;
@@ -158,15 +159,14 @@ class TypeParser {
     return _failed ? std::string_view{} : _text.substr(start, _pos - start);
   }
 
-  std::string Label() {
-    const auto literal = Quoted();
+  static std::string Unescaped(std::string_view quoted) {
     std::string result;
-    for (size_t i = 1; i + 1 < literal.size(); ++i) {
-      if (literal[i] != '\\') {
-        result += literal[i];
+    for (size_t i = 1; i + 1 < quoted.size(); ++i) {
+      if (quoted[i] != '\\') {
+        result += quoted[i];
         continue;
       }
-      switch (const char c = literal[++i]) {
+      switch (const char c = quoted[++i]) {
         case 'b':
           result += '\b';
           break;
@@ -249,11 +249,9 @@ class TypeParser {
       changed |= !child.wire.empty();
       absl::StrAppend(&wire, fields.empty() ? "" : ", ", name,
                       name.empty() ? "" : " ", Wire(child, source));
-      auto field = name.empty() ? absl::StrCat(fields.size() + 1)
-                   : name.starts_with('`')
-                     ? absl::StrReplaceAll(name.substr(1, name.size() - 2),
-                                           {{"\\`", "`"}, {"\\\\", "\\"}})
-                     : std::string{name};
+      auto field = name.empty()            ? absl::StrCat(fields.size() + 1)
+                   : name.starts_with('`') ? Unescaped(name)
+                                           : std::string{name};
       fields.emplace_back(duckdb::Identifier{std::move(field)}, child.type);
       result.children.push_back(std::move(child));
     } while (Next());
@@ -339,7 +337,7 @@ class TypeParser {
     } else if (name == "Enum8" || name == "Enum16") {
       std::vector<ClickHouseEnum::Entry> entries;
       do {
-        auto label = Label();
+        auto label = Unescaped(Quoted());
         Expect('=');
         entries.emplace_back(static_cast<int16_t>(Number()), std::move(label));
       } while (Next());
@@ -526,8 +524,16 @@ void AddClickHouseColumn(catalog::RemoteObject& object, ClickHouseOwn& own,
   auto select =
     parsed ? Select(quoted, *parsed) : absl::StrCat("toString(", quoted, ")");
   const bool comparable = parsed && !ComparesDifferently(logical, type);
-  own.columns.push_back(
-    {.name = std::move(quoted), .select = std::move(select)});
+  const auto column = static_cast<uint32_t>(object.columns.size());
+  const bool checked = parsed && (select != quoted || HasLabels(*parsed));
+  if (parsed) {
+    parsed->column = column;
+    parsed->checked = checked;
+  }
+  own.columns.push_back({
+    .name = std::move(quoted),
+    .nested = checked && own.lags,
+  });
   own.types.push_back(std::move(parsed));
   object.columns.push_back({
     .name = std::move(name),
@@ -535,6 +541,41 @@ void AddClickHouseColumn(catalog::RemoteObject& object, ClickHouseOwn& own,
     .type = std::move(logical),
     .comparable = comparable,
   });
+  own.columns.back().select =
+    checked ? absl::StrCat("if(", ClickHouseTypeCheck(own, object, column),
+                           ", ", select, ", ", select, ")")
+            : std::move(select);
+}
+
+std::string ClickHouseTypeCheck(const ClickHouseOwn& own,
+                                const catalog::RemoteObject& object,
+                                uint32_t column) {
+  const std::string_view type = object.columns[column].remote_type;
+  auto actual = absl::StrCat("toTypeName(", own.columns[column].name, ")");
+  auto expected = QuotedText(kClickHouseDialect, type);
+  if (absl::StrContains(type, "Tuple(")) {
+    expected =
+      absl::StrCat("toTypeName(defaultValueOfTypeName(", expected, "))");
+  } else if (const auto* parsed = own.TypeOf(column);
+             parsed && HasLabels(*parsed)) {
+    actual = absl::StrCat("xxHash64(", actual, ")");
+    expected = absl::StrCat(duckdb_zstd::XXH64(type.data(), type.size(), 0));
+  }
+  return absl::StrCat("toUInt8(if(", actual, " = ", expected, ", '1', '",
+                      kChangedColumn, column, "'))");
+}
+
+std::optional<uint32_t> ClickHouseChangedColumn(std::string_view error) {
+  const auto start = absl::StrCat("Cannot parse string '", kChangedColumn);
+  const auto at = error.find(start);
+  if (at == std::string_view::npos) {
+    return std::nullopt;
+  }
+  error.remove_prefix(at + start.size());
+  uint32_t column = 0;
+  return absl::SimpleAtoi(error.substr(0, error.find('\'')), &column)
+           ? std::optional{column}
+           : std::nullopt;
 }
 
 void ClickHouseConvert(duckdb::ClientContext& context,

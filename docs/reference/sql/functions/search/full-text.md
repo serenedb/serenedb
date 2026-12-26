@@ -649,7 +649,7 @@ Parse a single Lucene-style query string into a `TSQUERY`.
 | :--- | :--- | :--- | :--- |
 | `text` | `VARCHAR` | — | A Lucene / Elasticsearch [`query_string`](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-query-string-query.html#query-string-syntax)-style expression (see the grammar below). Parsing is **strict**: a malformed expression raises an error. For lenient, user-facing input use [`websearch_to_tsquery`](#websearch_to_tsquery). |
 
-**How it works.** `to_tsquery` runs the full query parser — the richest of the parsers. Beyond the `AND` / `OR` / `NOT` boolean keywords it supports the common operators of the [Lucene classic query-parser grammar](https://lucene.apache.org/core/9_10_0/queryparser/org/apache/lucene/queryparser/classic/package-summary.html#package.description):
+**How it works.** `to_tsquery` runs the full query parser — the richest of the parsers. As in [`websearch_to_tsquery`](#websearch_to_tsquery), a word without tokens is no part of the query. Beyond the `AND` / `OR` / `NOT` boolean keywords it supports the common operators of the [Lucene classic query-parser grammar](https://lucene.apache.org/core/9_10_0/queryparser/org/apache/lucene/queryparser/classic/package-summary.html#package.description):
 
 | Syntax | Meaning |
 | :--- | :--- |
@@ -767,7 +767,7 @@ Parse forgiving, web-search-bar syntax into a `TSQUERY`.
 | :--- | :--- | :--- | :--- |
 | `text` | `VARCHAR` | — | A search-engine-style string. Quoted substrings become phrases, the `OR` keyword separates alternatives, a leading `-` excludes a term and unquoted words are otherwise combined with `AND`. |
 
-**How it works.** This is the parser for untrusted, user-facing input: unlike [`to_tsquery`](#to_tsquery) it never raises on malformed syntax — stray operators are simply treated as text. It recognizes `"quoted phrases"`, the literal `OR` keyword, and a leading `-` for exclusion; everything else is `AND`-ed. An unquoted word that the dictionary splits into several tokens, such as `wi-fi`, matches as a phrase, as in PostgreSQL; on a column with neither the `position` feature nor [its text in the index](../../../../search/full-text-search.md#phrases-without-positions) every part is required instead. Synonyms of a word are alternatives, and a row matching several of them scores as its best match.
+**How it works.** This is the parser for untrusted, user-facing input: unlike [`to_tsquery`](#to_tsquery) it never raises on malformed syntax — stray operators are simply treated as text. It recognizes `"quoted phrases"`, the literal `OR` keyword, and a leading `-` for exclusion; everything else is `AND`-ed. An unquoted word that the dictionary splits into several tokens, such as `wi-fi`, matches as a phrase, as in PostgreSQL; on a column with neither the `position` feature nor [its text in the index](../../../../search/full-text-search.md#phrases-without-positions) every part is required instead. Synonyms of a word are alternatives, and a row matching several of them scores as its best match. A word or a quoted part that the dictionary leaves without tokens, such as a stop word or a lone `&`, is no part of the query, and a query with nothing left matches no row.
 
 | Query | Matches `id` | Why |
 | :--- | :--- | :--- |

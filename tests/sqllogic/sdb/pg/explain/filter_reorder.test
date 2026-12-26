@@ -68,9 +68,8 @@ PROJECTION (est=200) Projections: #0
 statement error
 SET filter_reorder = 'sometimes';
 ----
-db error: ERROR: Enum value: unrecognized value "sometimes" for enum "FilterReorder"
-
-Candidates: "FAST", "SAFE"
+db error: ERROR: invalid value for parameter "filter_reorder": "sometimes"
+HINT: Available values: <slt:ignore>
 
 
 statement ok

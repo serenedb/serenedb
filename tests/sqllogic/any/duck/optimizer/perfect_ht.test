@@ -25,10 +25,19 @@ statement ok
 SET perfect_ht_threshold=30;
 
 # the threshold has to be in range
+onlyif duckdb
 statement error
 SET perfect_ht_threshold=-1;
 ----
-<REGEX>:.*out of range.*
+<slt:ignore>out of range<slt:ignore>
+
+
+skipif duckdb
+statement error
+SET perfect_ht_threshold=-1;
+----
+db error: ERROR: invalid value for parameter "perfect_ht_threshold": "-1"
+HINT: The parameter has the type UBIGINT.
 
 
 statement error

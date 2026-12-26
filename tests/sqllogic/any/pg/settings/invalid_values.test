@@ -1,0 +1,58 @@
+# A value that a parameter can't take is reported with the parameter's name
+statement error
+SET row_security = 'banana';
+----
+db error: ERROR: parameter "row_security" requires a Boolean value
+
+
+statement error
+SET LOCAL check_function_bodies = 'perhaps';
+----
+db error: ERROR: parameter "check_function_bodies" requires a Boolean value
+
+
+statement error (22023)
+SET SESSION default_transaction_read_only = 'maybe';
+
+
+statement error
+SELECT set_config('standard_conforming_strings', 'banana', false);
+----
+db error: ERROR: parameter "standard_conforming_strings" requires a Boolean value
+
+
+onlyif postgres
+statement error
+SET extra_float_digits = 'banana';
+----
+db error: ERROR: invalid value for parameter "extra_float_digits": "banana"
+
+
+skipif postgres
+statement error
+SET extra_float_digits = 'banana';
+----
+db error: ERROR: invalid value for parameter "extra_float_digits": "banana"
+HINT: The parameter has the type INTEGER.
+
+
+statement error (22023)
+SELECT set_config('extra_float_digits', '1.x', true);
+
+
+statement error
+SET default_transaction_isolation = 'banana';
+----
+db error: ERROR: invalid value for parameter "default_transaction_isolation": "banana"
+HINT: Available values: <slt:ignore>
+
+
+statement error (22023)
+SET default_transaction_isolation = 'transaction_default_isolation';
+
+
+query
+SELECT current_setting('row_security') AS row_security, current_setting('default_transaction_read_only') AS read_only, current_setting('default_transaction_isolation') = 'banana' AS isolation;
+----
+row_security	read_only	isolation
+on	off	f

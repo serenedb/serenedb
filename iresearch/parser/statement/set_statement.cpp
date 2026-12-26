@@ -75,9 +75,9 @@ std::string SetTransactionStatement::ToString() const {
 }
 
 std::string ResetVariableStatement::ToString() const {
-  return absl::StrCat("RESET ", PrefixOf(scope),
+  return absl::StrCat(to_default ? "SET " : "RESET ", PrefixOf(scope),
                       name.empty() ? "ALL" : SQLIdentifier::ToString(name),
-                      ";");
+                      to_default ? " TO DEFAULT;" : ";");
 }
 
 }  // namespace duckdb

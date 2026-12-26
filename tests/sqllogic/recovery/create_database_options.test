@@ -64,8 +64,11 @@ statement error option "segment_memory_max" belongs to a table
 CREATE DATABASE bad_db WITH (SEGMENT_MEMORY_MAX = 1000000);
 
 
-statement error Could not convert string 'big' to UINT32
+statement error
 CREATE DATABASE bad_db WITH (ROW_GROUP_SIZE = big);
+----
+db error: ERROR: invalid value for parameter "row_group_size": "big"
+HINT: The parameter has the type UINTEGER.
 
 
 statement error invalid value for parameter "row_group_size": "1" \(must be a positive multiple of the vector size 2048\)

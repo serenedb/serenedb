@@ -76,6 +76,6 @@ magic_enum::customize::enum_name<duckdb::TransactionIsolationLevel>(
     case duckdb::TransactionIsolationLevel::SERIALIZABLE:
       return "serializable";
     default:
-      return default_tag;
+      return invalid_tag;
   }
 }

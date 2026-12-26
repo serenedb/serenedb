@@ -110,7 +110,7 @@ std::span<const ConfigurationOption> RuntimeConfig::GetOptions() {
         continue;
       }
       value = value.DefaultCastAs(option.type);
-      number = option.number ? option.number(value) : 0;
+      number = option.number ? option.number(option.name, value) : 0;
       option.refuses_null |= option.IsGeneric();
     }
     return options;

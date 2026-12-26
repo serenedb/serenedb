@@ -33,7 +33,8 @@ class PhysicalReset final : public PhysicalOperator {
   static constexpr auto TYPE = PhysicalOperatorType::RESET;
 
   PhysicalReset(PhysicalPlan& physical_plan, std::string_view name,
-                SetScope scope, idx_t estimated_cardinality);
+                SetScope scope, std::string_view statement,
+                idx_t estimated_cardinality);
 
   bool IsSource() const final { return true; }
   SourceResultType GetDataInternal(ExecutionContext& context, DataChunk& chunk,
@@ -42,6 +43,7 @@ class PhysicalReset final : public PhysicalOperator {
  private:
   string_t _name;
   SetScope _scope;
+  std::string_view _statement;
 };
 
 }  // namespace duckdb

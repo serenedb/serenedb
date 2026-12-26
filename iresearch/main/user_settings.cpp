@@ -41,7 +41,7 @@ StoredSetting Typed(const ConfigurationOption& option, Value value) {
   if (value.type() != option.type) {
     value = value.DefaultCastAs(option.type);
   }
-  const auto number = option.number ? option.number(value) : 0;
+  const auto number = option.number ? option.number(option.name, value) : 0;
   return {std::move(value), number};
 }
 

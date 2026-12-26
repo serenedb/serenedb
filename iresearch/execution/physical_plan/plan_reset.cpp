@@ -16,7 +16,8 @@
 namespace duckdb {
 
 PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalReset& op) {
-  return Make<PhysicalReset>(op.name, op.scope, op.estimated_cardinality);
+  return Make<PhysicalReset>(op.name, op.scope, op.statement,
+                             op.estimated_cardinality);
 }
 
 }  // namespace duckdb

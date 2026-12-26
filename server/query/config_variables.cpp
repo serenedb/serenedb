@@ -228,7 +228,8 @@ struct VariableDescription {
   SetVariableCallback set_callback = nullptr;
   ResetVariableCallback reset_callback = nullptr;
   duckdb::SetScope scope = duckdb::SetScope::AUTOMATIC;
-  uint64_t (*number)(const duckdb::Value& value) = nullptr;
+  uint64_t (*number)(std::string_view name,
+                     const duckdb::Value& value) = nullptr;
 };
 
 struct NamedVariable {
@@ -309,11 +310,7 @@ void RequireOneOf(std::string_view name,
     value = duckdb::Value{absl::AsciiStrToLower(*chosen)};
     return;
   }
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-    ERR_MSG("invalid value for parameter \"", name, "\": \"", text, "\""),
-    ERR_HINT("Available values: ",
-             absl::AsciiStrToLower(absl::StrJoin(values, ", ")), "."));
+  duckdb::Settings::ThrowNotOneOf(name, text, values);
 }
 
 template<typename E, irs::utils::detail::FixedString Name>
@@ -348,15 +345,16 @@ void NoOverwrite(duckdb::ClientContext& ctx, duckdb::SetScope,
   if (!ctx.TryGetCurrentSetting(kName, current)) {
     return;
   }
-  bool equal = false;
-  if (current.type().id() == duckdb::LogicalTypeId::VARCHAR &&
-      value.type().id() == duckdb::LogicalTypeId::VARCHAR &&
-      !current.IsNull() && !value.IsNull()) {
-    equal = absl::EqualsIgnoreCase(current.ToString(), value.ToString());
-  } else {
-    equal = duckdb::Value::NotDistinctFrom(current, value);
-  }
-  if (equal) {
+  const auto is = [&](const duckdb::Value& known) {
+    return known.type().id() == duckdb::LogicalTypeId::VARCHAR &&
+               value.type().id() == duckdb::LogicalTypeId::VARCHAR &&
+               !known.IsNull() && !value.IsNull()
+             ? absl::EqualsIgnoreCase(duckdb::StringValue::Get(known),
+                                      duckdb::StringValue::Get(value))
+             : duckdb::Value::NotDistinctFrom(known, value);
+  };
+  if (is(current) ||
+      is(duckdb::RuntimeConfig::GetOptionByName(kName)->initial.value)) {
     return;
   }
   ConnectionContext::Get(ctx).AddNotice(SQL_ERROR_DATA(
@@ -380,9 +378,9 @@ uint64_t ParseMaxWalSize(const std::string& text) {
   return bytes;
 }
 
-uint64_t DurationNumber(const duckdb::Value& value) {
+uint64_t DurationNumber(std::string_view name, const duckdb::Value& value) {
   return static_cast<uint64_t>(
-    ParseDurationMillis({}, duckdb::StringValue::Get(value), 1));
+    ParseDurationMillis(name, duckdb::StringValue::Get(value), 1));
 }
 
 void SetObjectCacheSize(const duckdb::Value& value) {
@@ -1986,7 +1984,8 @@ void SettingCallback(duckdb::SettingCallbackInfo& info, duckdb::Value& value) {
   }
 }
 
-uint64_t (*NumberOf(const VariableDescription& setting))(const duckdb::Value&) {
+decltype(duckdb::ConfigurationOption::number) NumberOf(
+  const VariableDescription& setting) {
   if (setting.number) {
     return setting.number;
   }
@@ -2044,7 +2043,8 @@ duckdb::Value ValidateSetting(duckdb::ClientContext& context,
                     ERR_MSG(name, " setting cannot be NULL"));
   }
   if (name == kBlockSizeSetting) {
-    auto result = value.CastAs(context, duckdb::LogicalType::UINTEGER);
+    auto result = duckdb::Settings::ValueOf(
+      context, name, duckdb::LogicalType::UINTEGER, value);
     const auto n = result.GetValue<uint32_t>();
     if (!std::has_single_bit(n) || n < duckdb::Storage::MIN_BLOCK_ALLOC_SIZE ||
         n > duckdb::Storage::MAX_BLOCK_ALLOC_SIZE) {
@@ -2059,7 +2059,7 @@ duckdb::Value ValidateSetting(duckdb::ClientContext& context,
   }
   const auto* option = duckdb::RuntimeConfig::GetOptionByName(name);
   SDB_ASSERT(option);
-  auto result = value.CastAs(context, option->type);
+  auto result = duckdb::Settings::ValueOf(context, name, option->type, value);
   duckdb::SettingCallbackInfo info{
     .config = irs::Runtime::Get().Config(),
     .option = *option,

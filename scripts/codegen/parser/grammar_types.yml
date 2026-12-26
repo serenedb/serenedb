@@ -115,6 +115,7 @@ SetStatement:
     - SetTimeZone
     - StandardAssignment
     - SetTransaction
+    - SetNames
     - SetSessionCharacteristics
     - SetRole
     - SetSessionAuthorization
@@ -580,6 +581,7 @@ Expression:
     - ZoneIntervalWithPrecision
     - ZoneLocal
     - ZoneDefault
+    - SetNamesValue
     - ZoneStringLiteral
     - ZoneIdentifier
     - ZoneNumber

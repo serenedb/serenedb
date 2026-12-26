@@ -113,10 +113,13 @@ BoundStatement Binder::Bind(ResetVariableStatement& stmt) {
   result.types = {LogicalType::BOOLEAN};
   result.names = {"Success"};
 
+  const std::string_view statement =
+    stmt.to_default ? "SET LOCAL" : "RESET LOCAL";
   if (stmt.scope != SetScope::VARIABLE && !stmt.name.empty()) {
-    CheckSetAccess(context, CheckAs(), stmt.name, stmt.scope, "RESET LOCAL");
+    CheckSetAccess(context, CheckAs(), stmt.name, stmt.scope, statement);
   }
-  result.plan = std::make_unique<LogicalReset>(stmt.name, stmt.scope);
+  result.plan =
+    std::make_unique<LogicalReset>(stmt.name, stmt.scope, statement);
 
   auto& properties = GetStatementProperties();
   properties.return_type = StatementReturnType::NOTHING;

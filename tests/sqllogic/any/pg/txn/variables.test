@@ -513,21 +513,11 @@ SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL ABOBA;
 db error: ERROR: syntax error at or near "ABOBA"
 
 
-skipif serenedb # TODO(gnusi) explain or fix
 statement error
 SET default_transaction_isolation = "aboba";
 ----
 db error: ERROR: invalid value for parameter "default_transaction_isolation": "aboba"
-HINT: Available values: serializable, repeatable read, read committed, read uncommitted.
-
-
-skipif postgres
-statement error
-SET default_transaction_isolation = "aboba";
-----
-db error: ERROR: Enum value: unrecognized value "aboba" for enum "TransactionIsolationLevel"
-
-Candidates: "serializable", "read committed", "read uncommitted"
+HINT: Available values: <slt:ignore>
 
 
 # 21. BEGIN TRANSACTION ISOLATION LEVEL with invalid keyword -> syntax error

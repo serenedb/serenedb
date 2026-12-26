@@ -29,7 +29,15 @@ SELECT '2001'::years::UINTEGER;
 
 # scalar TryCastAs callers rely on the cast's return value: a failed ENUM->BOOLEAN
 # conversion must be reported as failure, not as an engaged NULL
+onlyif duckdb
 statement error
 SET integer_division = 'sad'::mood;
 ----
-<REGEX>:.*Failed to cast value.*Could not convert string 'sad' to BOOL.*
+<slt:ignore>Failed to cast value<slt:ignore>Could not convert string 'sad' to BOOL<slt:ignore>
+
+
+skipif duckdb
+statement error
+SET integer_division = 'sad'::mood;
+----
+db error: ERROR: parameter "integer_division" requires a Boolean value

@@ -13,6 +13,8 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/storage/statistics/geometry_stats.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 namespace {
@@ -290,16 +292,12 @@ static bool MatchBoundsExpression(ClientContext &context, const std::unique_ptr<
 
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::BOUND_CONJUNCTION: {
-		auto &conjunction = expr.Cast<BoundConjunctionExpression>();
-		if (conjunction.GetExpressionType() != ExpressionType::CONJUNCTION_AND) {
-			return true;
-		}
-		for (auto &child : conjunction.GetChildren()) {
-			if (!MatchBoundsExpression(context, child, stats, transform)) {
-				return false;
-			}
-		}
-		return true;
+		const auto &children = expr.Cast<BoundConjunctionExpression>().GetChildren();
+		const auto matches = [&](const std::unique_ptr<Expression> &child) {
+			return MatchBoundsExpression(context, child, stats, transform);
+		};
+		return expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND ? absl::c_all_of(children, matches)
+		                                                                   : absl::c_any_of(children, matches);
 	}
 	case ExpressionClass::BOUND_OPERATOR: {
 		auto &bound_operator_expr = expr.Cast<BoundOperatorExpression>();

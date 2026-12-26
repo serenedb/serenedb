@@ -1,0 +1,58 @@
+# A plan shows which bounds of a range belong to it.
+statement ok
+CREATE TABLE exr_t (id INT, a INT);
+
+
+statement ok
+INSERT INTO exr_t SELECT i, i % 10 FROM generate_series(1, 1000) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT * FROM (SELECT id, row_number() OVER (ORDER BY id) AS rn FROM exr_t) s WHERE rn >= 5 AND rn < 10;
+----
+QUERY PLAN
+FILTER (est=200) Expression: (rn >= 5 AND rn < 10)
+  WINDOW (est=1000) Projections: row_number() OVER (ORDER BY id ASC NULLS LAST)
+    IRESEARCH_SCAN (est=1000) Table: exr_t; Projections: id
+
+
+query
+EXPLAIN (FORMAT compact) SELECT * FROM (SELECT id, row_number() OVER (ORDER BY id) AS rn FROM exr_t) s WHERE rn > 5 AND rn <= 10;
+----
+QUERY PLAN
+FILTER (est=200) Expression: (rn > 5 AND rn <= 10)
+  WINDOW (est=1000) Projections: row_number() OVER (ORDER BY id ASC NULLS LAST)
+    IRESEARCH_SCAN (est=1000) Table: exr_t; Projections: id
+
+
+query
+EXPLAIN (FORMAT compact) SELECT * FROM (SELECT id, row_number() OVER (ORDER BY id) AS rn FROM exr_t) s WHERE rn > 5 AND rn < 10;
+----
+QUERY PLAN
+FILTER (est=200) Expression: (rn > 5 AND rn < 10)
+  WINDOW (est=1000) Projections: row_number() OVER (ORDER BY id ASC NULLS LAST)
+    IRESEARCH_SCAN (est=1000) Table: exr_t; Projections: id
+
+
+query
+EXPLAIN (FORMAT compact) SELECT * FROM (SELECT id, row_number() OVER (ORDER BY id) AS rn FROM exr_t) s WHERE rn BETWEEN 5 AND 10;
+----
+QUERY PLAN
+FILTER (est=200) Expression: (rn BETWEEN 5 AND 10)
+  WINDOW (est=1000) Projections: row_number() OVER (ORDER BY id ASC NULLS LAST)
+    IRESEARCH_SCAN (est=1000) Table: exr_t; Projections: id
+
+
+query
+EXPLAIN (FORMAT compact) SELECT a, count(*) FROM exr_t GROUP BY a HAVING count(*) >= 50 AND count(*) < 200;
+----
+QUERY PLAN
+FILTER (est=2) Expression: (count_star() >= 50 AND count_star() < 200)
+  PROJECTION (est=10) Projections: CAST(#0 AS INTEGER), #1
+    PERFECT_HASH_GROUP_BY (est=10) Groups: #0; Aggregates: count_star()
+      PROJECTION (est=1000) Projections: CAST(a AS TINYINT)
+        IRESEARCH_SCAN (est=1000) Table: exr_t; Projections: a
+
+
+statement ok
+DROP TABLE exr_t;

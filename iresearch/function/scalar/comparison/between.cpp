@@ -297,8 +297,16 @@ std::unique_ptr<FunctionData> BindBetweenFun(BindScalarFunctionInput& input) {
 }
 
 std::string BetweenToString(FunctionToStringInput& input) {
-  return BetweenExpression::ToString(*input.children[0], *input.children[1],
-                                     *input.children[2]);
+  const auto& range = input.bind_data->Cast<BetweenFunctionData>();
+  if (range.lower_inclusive && range.upper_inclusive) {
+    return BetweenExpression::ToString(*input.children[0], *input.children[1],
+                                       *input.children[2]);
+  }
+  const auto value = input.children[0]->ToString();
+  return absl::StrCat("(", value, range.lower_inclusive ? " >= " : " > ",
+                      input.children[1]->ToString(), " AND ", value,
+                      range.upper_inclusive ? " <= " : " < ",
+                      input.children[2]->ToString(), ")");
 }
 
 ExpressionType BetweenGetExpressionType(FunctionToStringInput& input) {

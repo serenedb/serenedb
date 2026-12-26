@@ -11,7 +11,6 @@
 
 #pragma once
 
-#include "iresearch/common/exception.hpp"
 #include "iresearch/common/insertion_order_preserving_map.hpp"
 #include "iresearch/common/tree_delete.hpp"
 #include "iresearch/parser/common_table_expression_info.hpp"

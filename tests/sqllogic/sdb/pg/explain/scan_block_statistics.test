@@ -235,7 +235,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
     PROJECTION (est=32768, rows=8, time=0.000000s) Projections: __internal_date_trunc_unbucket(#0, 86400000000, 0), #1
       PERFECT_HASH_GROUP_BY (est=32768, rows=8, time=0.000000s) Groups: #0; Aggregates: sum_no_overflow(#1)
         PROJECTION (est=65536, rows=65536, time=0.000000s) Projections: __internal_date_trunc_bucket(ts, 86400000000, 0), octet_length(url)
-          TABLE_SCAN (est=65536, rows=65536, time=0.000000s) Table: sbx; Projections: ts, octet_length(url); Answered Blocks: 4 of 32; Compared Keys: 8,192
+          TABLE_SCAN (est=65536, rows=65536, time=0.000000s) Table: sbx; Projections: ts, octet_length(url); Answered Blocks: 4 of 32; Compared Keys: 12,288
             Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
 
 
@@ -309,7 +309,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
     PROJECTION (est=4, rows=4, time=0.000000s) Projections: CAST(#0 AS INTEGER), sum(octet_length(url))
       PERFECT_HASH_GROUP_BY (est=4, rows=4, time=0.000000s) Groups: #0; Aggregates: sum_no_overflow(#1)
         PROJECTION (est=65536, rows=65536, time=0.000000s) Projections: CAST(shard AS TINYINT), octet_length(url)
-          TABLE_SCAN (est=65536, rows=65536, time=0.000000s) Table: sbx; Projections: shard, octet_length(url); Answered Blocks: 0 of 32; Compared Keys: 8,192
+          TABLE_SCAN (est=65536, rows=65536, time=0.000000s) Table: sbx; Projections: shard, octet_length(url); Answered Blocks: 0 of 32; Compared Keys: 12,288
             Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
 
 
@@ -337,7 +337,7 @@ QUERY (time=0.0000s)
 RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
     HASH_GROUP_BY (est=41426, rows=4, time=0.000000s) Groups: #0; Aggregates: min(#1), max(#1), sum_no_overflow(#2)
-      TABLE_SCAN (est=65536, rows=65536, time=0.000000s) Table: sbx; Projections: owner, id, octet_length(url); Answered Blocks: 31 of 40; Compared Keys: 65,536
+      TABLE_SCAN (est=65536, rows=65536, time=0.000000s) Table: sbx; Projections: owner, id, octet_length(url); Answered Blocks: 32 of 40; Compared Keys: 65,536
         Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
 
 
@@ -381,7 +381,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
     PROJECTION (est=100, rows=100, time=0.000000s) Projections: CAST(#0 AS INTEGER), sum(octet_length(url))
       PERFECT_HASH_GROUP_BY (est=100, rows=100, time=0.000000s) Groups: #0; Aggregates: sum_no_overflow(#1)
         PROJECTION (est=65536, rows=65536, time=0.000000s) Projections: CAST(zone AS TINYINT), octet_length(url)
-          TABLE_SCAN (est=65536, rows=65536, time=0.000000s) Table: sbx; Projections: zone, octet_length(url); Answered Blocks: 9 of 32; Compared Keys: 51,200
+          TABLE_SCAN (est=65536, rows=65536, time=0.000000s) Table: sbx; Projections: zone, octet_length(url); Answered Blocks: 16 of 32; Compared Keys: 65,536
             Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
 
 
@@ -809,7 +809,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
     PROJECTION (est=3, rows=3, time=0.000000s) Projections: CAST(#0 AS INTEGER), min(id)
       PERFECT_HASH_GROUP_BY (est=3, rows=3, time=0.000000s) Groups: #0; Aggregates: min(#1)
         PROJECTION (est=5000, rows=5000, time=0.000000s) Projections: CAST(turn AS TINYINT), id
-          TABLE_SCAN (est=5000, rows=5000, time=0.000000s) Table: sbx_whole; Projections: turn, id; Answered Blocks: 0 of 1
+          TABLE_SCAN (est=5000, rows=5000, time=0.000000s) Table: sbx_whole; Projections: turn, id
             Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
 
 
@@ -863,7 +863,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
     PROJECTION (est=7, rows=7, time=0.000000s) Projections: CAST(#0 AS INTEGER), sum(octet_length(note))
       PERFECT_HASH_GROUP_BY (est=7, rows=7, time=0.000000s) Groups: #0; Aggregates: sum_no_overflow(#1)
         PROJECTION (est=32768, rows=32768, time=0.000000s) Projections: CAST(shard AS TINYINT), octet_length(note)
-          TABLE_SCAN (est=32768, rows=32768, time=0.000000s) Table: sbx_parts; Projections: shard, octet_length(note); Answered Blocks: 0 of 40; Compared Keys: 6,144
+          TABLE_SCAN (est=32768, rows=32768, time=0.000000s) Table: sbx_parts; Projections: shard, octet_length(note); Answered Blocks: 0 of 40; Compared Keys: 10,240
             Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 8 of 8
 
 
@@ -887,6 +887,15 @@ VACUUM (FLUSH_TABLE) sbx_tiny;
 query
 EXPLAIN (ANALYZE, FORMAT compact) SELECT turn, sum(octet_length(note)) FROM sbx_tiny GROUP BY turn;
 ----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    PROJECTION (est=12, rows=12, time=0.000000s) Projections: CAST(#0 AS INTEGER), sum(octet_length(note))
+      PERFECT_HASH_GROUP_BY (est=12, rows=12, time=0.000000s) Groups: #0; Aggregates: sum_no_overflow(#1)
+        PROJECTION (est=8192, rows=8192, time=0.000000s) Projections: CAST(turn AS TINYINT), octet_length(note)
+          TABLE_SCAN (est=8192, rows=8192, time=0.000000s) Table: sbx_tiny; Projections: turn, octet_length(note); Answered Blocks: 0 of 12
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
 
 
 statement ok

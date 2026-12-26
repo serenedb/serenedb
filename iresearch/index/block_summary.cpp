@@ -250,7 +250,7 @@ Summaries::Summaries(const SegmentView& segment, const SummaryScope& scope,
   const bool one_group = groups == GroupKeys::Groups::One;
   _parts = one_group || segment.Docs() > STANDARD_VECTOR_SIZE;
   _whole = one_group || (groups == GroupKeys::Groups::Unknown &&
-                         attempts.proofs.next < attempts.rows);
+                         attempts.proofs.next <= attempts.rows);
 }
 
 BlockChoice* Summaries::Add(const ColumnReader& column,

@@ -44,9 +44,9 @@ struct SummaryCounts {
 
 struct KeyAttempts {
   struct Wait {
-    void Fail(uint64_t begin, uint64_t end) noexcept {
+    void Fail(uint64_t end, uint64_t rows) noexcept {
+      vain += rows;
       next = end + vain;
-      vain += end - begin;
     }
 
     uint64_t vain = 0;
@@ -107,15 +107,18 @@ class GroupKeys {
     std::vector<duckdb::Value> last;
   };
 
-  bool Pays(const KeyAttempts::Wait& wait, uint64_t begin,
+  bool Pays(const KeyAttempts::Wait& wait, uint64_t end,
             const duckdb::FileRange& block) const;
   Proof Prove(uint64_t begin, uint64_t end) const;
   bool InMemory(uint64_t begin, uint64_t end) const;
   bool OneRun(uint64_t begin, uint64_t end);
+  bool SameEnds(uint64_t begin, uint64_t end);
+  KeyScan& Scan();
   const Window* Find(uint64_t row) const;
   const Window& ReadAround(uint64_t row);
   bool Knows(uint64_t begin, uint64_t end) const;
 
+  const SegmentView& _segment;
   const SummaryScope& _scope;
   ReadContext& _ctx;
   duckdb::ClientContext& _context;

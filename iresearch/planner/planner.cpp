@@ -182,6 +182,7 @@ std::unique_ptr<LogicalOperator> Planner::Decorrelate(
   RecursiveDependentJoinPlanner::Plan(binder, bound);
   bound =
     FlattenDependentJoins::DecorrelateIndependent(binder, std::move(bound));
+  binder.context.OnBoundPlan(bound);
   D_ASSERT_V(!ContainsDependentJoin(*bound));
   D_ASSERT_V(VerifyPlannedExpressions(*bound));
   D_ASSERT_V(VerifyCanonicalComparisonJoins(*bound));

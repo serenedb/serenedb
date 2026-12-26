@@ -489,7 +489,7 @@ std::shared_ptr<PreparedStatementData> ClientContext::Plan(
   }
   planned_properties = &planner.properties;
   if (planner.properties.bound_all_parameters) {
-    OnBoundPlan(*planner.binder, *planner.plan, *prepared);
+    OnShownPlan(*planner.binder, *planner.plan, *prepared);
     planner.Optimize();
   }
   prepared->properties = planner.properties;

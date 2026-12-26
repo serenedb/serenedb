@@ -458,10 +458,14 @@ void ConnectionContext::ReportQuery(std::string_view query) {
                         _query_in_transaction);
 }
 
-void ConnectionContext::OnBoundPlan(duckdb::Binder& binder,
+void ConnectionContext::OnBoundPlan(
+  std::unique_ptr<duckdb::LogicalOperator>& plan) {
+  connector::FilterPartialIndexScans(*this, plan);
+}
+
+void ConnectionContext::OnShownPlan(duckdb::Binder& binder,
                                     duckdb::LogicalOperator& plan,
                                     duckdb::PreparedStatementData& prepared) {
-  connector::FilterPartialIndexScans(*this, plan);
   if (!_progress->client_backend) {
     return;
   }

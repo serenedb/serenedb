@@ -302,8 +302,14 @@ bool VectorStringToStruct::SplitStruct(
       if (IsNull(buf, start, end)) {
         return false;
       }
-      named = child_names.Find(HandleString<false>(temp_vec, buf, start, end));
-      return named.IsValid();
+      const auto name = HandleString<false>(temp_vec, buf, start, end);
+      const auto it = child_names.exact.find(name);
+      if (it == child_names.exact.end()) [[unlikely]] {
+        named = child_names.FindInAnyCase(name);
+        return named.IsValid();
+      }
+      named = it->second;
+      return true;
     },
     [&](std::string_view value) {
       idx_t child_idx;

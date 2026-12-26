@@ -448,11 +448,6 @@ struct VectorStringToArray {
 };
 
 struct StructFieldNames {
-  optional_idx Find(const string_t& key) {
-    const auto field = exact.find(key);
-    return field != exact.end() ? optional_idx(field->second)
-                                : FindInAnyCase(key);
-  }
   optional_idx FindInAnyCase(const string_t& key);
 
   string_map_t<idx_t> exact;

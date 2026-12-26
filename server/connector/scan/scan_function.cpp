@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/scan/scan_function.h"
+#include "connector/scan/scan_function.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
@@ -46,12 +46,12 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <magic_enum/magic_enum.hpp>
 
-#include "catalog/view.h"
-#include "connector/column_id.h"
-#include "connector/optimizer/iresearch_plan.h"
+#include "catalog/view.hpp"
+#include "connector/column_id.hpp"
+#include "connector/optimizer/iresearch_plan.hpp"
 #include "connector/relation_plan.hpp"
-#include "connector/scan/scan_state.h"
-#include "search/scorer_options.h"
+#include "connector/scan/scan_state.hpp"
+#include "search/scorer_options.hpp"
 
 namespace sdb::connector {
 namespace {

@@ -114,9 +114,11 @@ using window_sink_function_t = void (*)(ExecutionContext& context,
 using window_finalize_function_t =
   void (*)(ExecutionContext& context, optional_ptr<WindowCollection> collection,
            OperatorSinkInput& sink);
-using window_evaluate_function_t =
-  void (*)(ExecutionContext& context, DataChunk& eval_chunk, DataChunk& bounds,
-           Vector& result, idx_t row_idx, OperatorSinkInput& sink);
+using window_evaluate_function_t = void (*)(ExecutionContext& context,
+                                            DataChunk& eval_chunk,
+                                            DataChunk& bounds, Vector& result,
+                                            idx_t row_idx,
+                                            OperatorSinkInput& sink);
 using window_canstream_function_t = bool (*)(ClientContext& client,
                                              const BoundWindowExpression& wexpr,
                                              idx_t max_delta);

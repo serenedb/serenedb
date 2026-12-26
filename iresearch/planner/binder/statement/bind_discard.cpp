@@ -20,13 +20,13 @@
 
 #include <string_view>
 
-#include "catalog/session.h"
+#include "catalog/session.hpp"
 #include "iresearch/common/enums/set_scope.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parser/statement/deallocate_statement.hpp"
 #include "iresearch/parser/statement/discard_statement.hpp"
 #include "iresearch/planner/binder/statement/ddl.hpp"
-#include "pg/connection_context.h"
+#include "pg/connection_context.hpp"
 
 namespace duckdb {
 namespace {

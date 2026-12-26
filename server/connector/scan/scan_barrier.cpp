@@ -21,7 +21,7 @@
 #include <iresearch/parallel/interrupt.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 
-#include "connector/scan/scan_state.h"
+#include "connector/scan/scan_state.hpp"
 
 namespace sdb::connector {
 

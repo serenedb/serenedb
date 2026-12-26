@@ -9,6 +9,8 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <iterator>
 
@@ -103,15 +105,15 @@ std::unique_ptr<LogicalOperator> FilterPullup::PullupProjection(
   D_ASSERT(op->type == LogicalOperatorType::LOGICAL_PROJECTION);
   RewriteChild(*op, 0);
   auto& proj = op->Cast<LogicalProjection>();
-  const auto kept = std::ranges::stable_partition(
+  const auto kept = absl::c_stable_partition(
     filters_expr_pullup, [](const std::unique_ptr<Expression>& filter) {
       return !sdb::connector::ContainsIndexOnlyPredicate(*filter);
     });
-  if (!kept.empty()) {
+  if (kept != filters_expr_pullup.end()) {
     std::vector<std::unique_ptr<Expression>> search_filters(
-      std::make_move_iterator(kept.begin()),
-      std::make_move_iterator(kept.end()));
-    filters_expr_pullup.erase(kept.begin(), kept.end());
+      std::make_move_iterator(kept),
+      std::make_move_iterator(filters_expr_pullup.end()));
+    filters_expr_pullup.erase(kept, filters_expr_pullup.end());
     RevertFilterPullup(proj, search_filters);
   }
   if (!filters_expr_pullup.empty()) {

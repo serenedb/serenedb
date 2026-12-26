@@ -196,8 +196,10 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(
   // WITH ORDINALITY numbers the rows the function emits, so pushing a filter
   // into the function would renumber the surviving rows rather than report
   // their original positions
-  if (!get.function.filter_pushdown || requires_partial_pushdown ||
-      assigns_ordinality) {
+  const bool keeps_scan_filters =
+    get.table_filters.HasFilters() && !options.extend_scan_filters;
+  if (keeps_scan_filters || !get.function.filter_pushdown ||
+      requires_partial_pushdown || assigns_ordinality) {
     // these filters cannot be pushed into the scan: push a LogicalFilter on top
     push_remaining_filters();
     return FinishPushdown(std::move(op));

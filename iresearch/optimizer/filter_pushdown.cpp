@@ -193,14 +193,14 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownFlippedJoin(
   irs::containers::NodeHashSet<TableIndex>& right_bindings) {
   FilterPushdown left_pushdown(optimizer, options);
   FilterPushdown right_pushdown(optimizer, options);
-  const auto right_filters = std::ranges::stable_partition(
+  const auto right_filters = absl::c_stable_partition(
     filters, [&](const std::unique_ptr<Filter>& filter) {
       return JoinSide::GetJoinSide(filter->bindings, left_bindings,
                                    right_bindings) != JoinSide::RIGHT;
     });
-  right_pushdown.filters.assign(std::make_move_iterator(right_filters.begin()),
-                                std::make_move_iterator(right_filters.end()));
-  filters.erase(right_filters.begin(), right_filters.end());
+  right_pushdown.filters.assign(std::make_move_iterator(right_filters),
+                                std::make_move_iterator(filters.end()));
+  filters.erase(right_filters, filters.end());
   left_pushdown.RewriteChild(*op, 0);
   right_pushdown.RewriteChild(*op, 1);
   return PushFinalFilters(std::move(op));

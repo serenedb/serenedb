@@ -515,6 +515,7 @@ void StatisticsPropagator::CreateFilterFromJoinStats(
   FilterPushdown filter_pushdown(
     optimizer,
     {.convert_mark_joins = false,
+     .extend_scan_filters = false,
      .projection_mode =
        FilterPushdown::ProjectionMode::REWRITE_COMPUTED_EXPRESSIONS});
   child = filter_pushdown.Rewrite(std::move(child));

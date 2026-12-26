@@ -3228,7 +3228,7 @@ TEST_F(ColCodecsTest, DictionaryFiltersMatchTheValues) {
 }
 
 TEST_F(ColCodecsTest, LengthFiltersSkipBlocksByTheirStatistics) {
-  duckdb::Connection con{_db};
+  duckdb::Connection con;
   std::vector<duckdb::BaseStatistics> blocks;
   blocks.push_back(
     duckdb::StringStats::CreateUnknown(duckdb::LogicalType::VARCHAR));

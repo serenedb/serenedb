@@ -3025,7 +3025,7 @@ TEST_F(ColumnReaderTest, ReadsPrefetchTheSharedBlockOfTheirRowGroup) {
 
   prefetched.clear();
   ASSERT_NO_FATAL_FAILURE(fs.mapped->KeepUntil(0));
-  duckdb::Connection con{Db()};
+  duckdb::Connection con;
   const duckdb::ExpressionFilter nonempty{
     duckdb::BoundComparisonExpression::Create(
       duckdb::ExpressionType::COMPARE_NOTEQUAL,
@@ -3076,9 +3076,9 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
     SCOPED_TRACE(duckdb::CompressionTypeToString(codec));
     const bool stored =
       codec != COMPRESSION_DICT_FSST && codec != COMPRESSION_FSST;
-    tests::IndexDir mem{Db(), TestEnv::MemoryRoot()};
+    tests::IndexDir mem{TestEnv::MemoryRoot()};
     {
-      irs::ColWriter w{Db(), mem.Tracker("seg"), irs::WriteTier::Merge};
+      irs::ColWriter w{mem.Tracker("seg"), irs::WriteTier::Merge};
       auto& cw =
         w.OpenColumn(kS, duckdb::LogicalType::VARCHAR,
                      {.row_group_size = kRgSize, .compression = codec});
@@ -3107,7 +3107,6 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
     const auto written = tests::MakeSegment(
       1, kRows, kRows, 0,
       std::make_unique<irs::SegmentReader>(
-        Db(),
         irs::format_utils::OpenInput(fs, mem.Root(),
                                      irs::FileName("seg", irs::kColFile),
                                      mem.Written("seg").Size(irs::kColFile), {},
@@ -3181,7 +3180,7 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
     };
     const auto nonempty = [&](uint64_t rows,
                               std::optional<ScanColumn> projected = {}) {
-      duckdb::Connection con{Db()};
+      duckdb::Connection con;
       const duckdb::ExpressionFilter filter{
         duckdb::BoundComparisonExpression::Create(
           duckdb::ExpressionType::COMPARE_NOTEQUAL,

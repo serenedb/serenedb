@@ -34,6 +34,7 @@
 #include <iresearch/function/copy_function.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/main/client_context.hpp>
+#include <iresearch/pg/binary_copy_decoder.hpp>
 #include <iresearch/pg/copy_binary.hpp>
 #include <iresearch/pg/serialize.hpp>
 #include <iresearch/pg/types/logical.hpp>
@@ -241,6 +242,10 @@ duckdb::TableFunctionSet ReadPgBinaryFunction() {
       return bind_data &&
              irs::utils::downCast<ReadPgBinaryBindData>(*bind_data).seekable;
     };
+  settings.lookup_batch_size = [](const duckdb::FunctionData& bind_data) {
+    return duckdb::idx_t{irs::pg::BinaryCopyDecoder::WalkRows(
+      irs::utils::downCast<ReadPgBinaryBindData>(bind_data).types.size())};
+  };
   settings.row_storage = true;
   settings.row_id_names = {"file_index", "file_offset"};
   return duckdb::TableFunctionMultiFileWrapper::CreateFunctionSet(

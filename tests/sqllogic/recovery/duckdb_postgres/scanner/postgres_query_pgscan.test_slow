@@ -109,12 +109,18 @@ brand	model	color
 ferari	testarosa	red
 
 # incorrect usage
-statement error Failed to execute query
+statement error
 select * from postgres_query('s1', 'CREATE TABLE my_table(i INT)');
+----
+db error: ERROR: relation "my_table" already exists
+
 
 # database not found
-statement error Failed to find attached database
+statement error
 select * from postgres_query('xx', 'SELECT * FROM cars');
+----
+db error: ERROR: <slt:ignore> "xx" does not exist<slt:ignore>
+
 
 # empty statements
 statement error
@@ -132,18 +138,27 @@ Candidate bindings: "rowcount"
 
 
 # NULL parameters
-statement error cannot be NULL
+statement error
 select * from postgres_query(NULL, 'SELECT 42');
+----
+db error: ERROR: the arguments of postgres_query() must not be null
 
-statement error cannot be NULL
+
+statement error
 select * from postgres_query('s1', NULL);
+----
+db error: ERROR: the arguments of postgres_query() must not be null
+
 
 # what if the database is not a postgres database
 statement ok
 CREATE DATABASE ddb;
 
-statement error does not refer to a Postgres database
+statement error
 select * from postgres_query('ddb', 'SELECT * FROM cars');
+----
+db error: ERROR: "ddb" is not a server of foreign-data wrapper postgres_fdw
+
 
 # syntax error
 statement error syntax error
@@ -196,7 +211,7 @@ rowcount	BIGINT
 statement ok
 CALL postgres_query('s1', 'DROP TABLE query_dml_test')
 
-# suppress DML output
+# the number of changed rows is a result like any other
 
 statement ok
 CALL postgres_query('s1', 'DROP TABLE IF EXISTS dml_output_test')
@@ -207,9 +222,8 @@ CALL postgres_query('s1', 'CREATE TABLE dml_output_test (col1 INT)')
 statement ok
 CALL postgres_query('s1', 'INSERT INTO dml_output_test values(41),(42)')
 
-# unittester ignores StatementReturnType::NOTHING
 query
-SELECT sum(rowcount) FROM postgres_query('s1', 'UPDATE dml_output_test SET col1 = 43', suppress_dml_output=TRUE)
+SELECT sum(rowcount) FROM postgres_query('s1', 'UPDATE dml_output_test SET col1 = 43')
 ----
 sum
 2
@@ -219,11 +233,17 @@ CALL postgres_query('s1', 'DROP TABLE dml_output_test')
 
 # non-preparable statement
 
-statement error Failed to prepare
+statement error
 CALL postgres_query('s1', 'PREPARE p1 AS SELECT 42; EXECUTE p1;')
+----
+db error: ERROR: cannot insert multiple commands into a prepared statement
 
-statement error query parameters cannot be used with 'prepare=FALSE'
+
+statement error
 CALL postgres_query('s1', 'PREPARE p1 AS SELECT 42; EXECUTE p1;', prepare=FALSE, params=row(42))
+----
+db error: ERROR: a statement with parameters has to be prepared
+
 
 # use the same connection
 

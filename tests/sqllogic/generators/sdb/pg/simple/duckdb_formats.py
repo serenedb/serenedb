@@ -90,7 +90,7 @@ TYPES = [
     ("regtype", ["'int4'", "0"]),
     ("regproc", ["'now'", "0"]),
     ("regprocedure", ["'now()'", "0"]),
-    ("regnamespace", ["'public'", "0"]),
+    ("regnamespace", ["'pg_catalog'", "0"]),
     ("regrole", ["'postgres'", "0"]),
     ("regcollation", ["'\"C\"'", "0"]),
     ("regconfig", ["0"]),

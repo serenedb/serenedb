@@ -20,17 +20,16 @@
 
 #include "connector/functions/ai/ai.h"
 
-#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/common/string_util.hpp>
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/main/secret/secret.hpp>
+#include <memory>
 #include <span>
-#include <string>
 #include <string_view>
 #include <utility>
 
+#include "catalog/secret.h"
 #include "connector/functions/ai/common.h"
 
 namespace sdb::connector {
@@ -46,48 +45,35 @@ constexpr std::string_view kTypeSafeKeys[] = {
   "path",
 };
 
-std::unique_ptr<duckdb::BaseSecret> CreateSecret(
+std::unique_ptr<duckdb::KeyValueSecret> CreateSecret(
   duckdb::ClientContext&, duckdb::CreateSecretInput& input) {
   auto scope = input.scope;
   if (scope.empty()) {
-    scope.emplace_back(absl::StrCat(
-      absl::AsciiStrToLower(input.type.GetIdentifierName()), "://"));
+    scope.emplace_back(absl::StrCat(input.type.GetIdentifierName(), "://"));
   }
   auto secret = std::make_unique<duckdb::KeyValueSecret>(
-    scope, input.type, input.provider, input.name);
+    std::move(scope), input.type, input.provider, input.name);
   for (const auto& [key, value] : input.options) {
     secret->secret_map[duckdb::Identifier{key}] = value;
   }
   secret->redact_keys = {"api_key"};
-  return std::move(secret);
+  return secret;
 }
 
 void RegisterSecretType(duckdb::BuiltinFunctions& loader, std::string_view name,
                         std::span<const std::string_view> keys) {
-  duckdb::SecretType type;
-  type.name = duckdb::Identifier{name};
-  type.deserializer =
-    duckdb::KeyValueSecret::Deserialize<duckdb::KeyValueSecret>;
-  type.default_provider = "config";
-  loader.AddSecretType(type);
-
-  duckdb::CreateSecretFunction fn = {
-    std::string{name},
-    "config",
-    CreateSecret,
-    {},
-  };
+  duckdb::named_parameter_type_map_t parameters;
   for (const auto key : keys) {
-    fn.named_parameters[duckdb::Identifier{key}] = duckdb::LogicalType::VARCHAR;
+    parameters.emplace(key, duckdb::LogicalType::VARCHAR);
   }
-  loader.AddFunction(fn);
+  auto type = std::make_shared<catalog::SecretTypeDefinition>();
+  type->providers.emplace_back("config", &CreateSecret, std::move(parameters));
+  loader.Add(catalog::Kind::SecretType, name, std::move(type));
 }
 
 }  // namespace
 
-void RegisterAIFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::BuiltinFunctions loader{db};
-
+void RegisterAIFunctions(duckdb::BuiltinFunctions& loader) {
   RegisterSecretType(loader, ai::kOpenAISecretType, kOpenAIKeys);
   RegisterSecretType(loader, ai::kTypeSafeSecretType, kTypeSafeKeys);
 

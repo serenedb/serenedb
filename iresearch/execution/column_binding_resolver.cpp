@@ -1,12 +1,9 @@
 #include "iresearch/execution/column_binding_resolver.hpp"
 
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/view_catalog_entry.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/operator/logical_any_join.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
-#include "iresearch/planner/operator/logical_create_index.hpp"
 #include "iresearch/planner/operator/logical_extension_operator.hpp"
 
 namespace duckdb {
@@ -152,23 +149,6 @@ void ColumnBindingResolver::VisitOperator(LogicalOperator &op) {
 
 		//	Restore bindings for the caller
 		SetBindings(op.GetColumnBindings(), op.types);
-		return;
-	}
-	case LogicalOperatorType::LOGICAL_CREATE_INDEX: {
-		// Resolve children first; index expressions then reference (TableIndex(0), i).
-		auto &create_index = op.Cast<LogicalCreateIndex>();
-		VisitOperatorChildren(op);
-		idx_t logical_column_count;
-		if (create_index.table.type == CatalogType::VIEW_ENTRY) {
-			auto &view = create_index.table.Cast<ViewCatalogEntry>();
-			auto column_info = view.GetColumnInfo();
-			logical_column_count = column_info ? column_info->types.size() : 0;
-		} else {
-			logical_column_count = create_index.table.Cast<TableCatalogEntry>().GetColumns().LogicalColumnCount();
-		}
-		// TODO: fill types in too (clearing skips type checks)
-		SetBindings(LogicalOperator::GenerateColumnBindings(TableIndex(0), logical_column_count), {});
-		VisitOperatorExpressions(op);
 		return;
 	}
 	case LogicalOperatorType::LOGICAL_GET: {

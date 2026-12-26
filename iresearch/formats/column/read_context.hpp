@@ -25,7 +25,6 @@
 #include <iresearch/common/types/string_type.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/types/vector_cache.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <iresearch/storage/object_cache.hpp>
 #include <memory>
@@ -45,9 +44,9 @@ bool StreamsFrames(const duckdb::LogicalType& type);
 
 class ReadContext final : public BlockManager {
  public:
-  explicit ReadContext(duckdb::DatabaseInstance& db);
+  ReadContext();
   explicit ReadContext(const SegmentReader& reader, bool random_access = false);
-  ReadContext(duckdb::DatabaseInstance& db, const duckdb::InputFile* file);
+  explicit ReadContext(const duckdb::InputFile* file);
   ~ReadContext() final;
 
   ReadContext(const ReadContext&) = delete;

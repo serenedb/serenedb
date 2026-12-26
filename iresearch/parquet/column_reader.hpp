@@ -12,7 +12,6 @@
 #include <string.h>
 #include <string>
 
-#include "iresearch/duckdb.hpp"
 #include "iresearch/parquet/parquet_bss_decoder.hpp"
 #include "iresearch/parquet/parquet_statistics.hpp"
 #include "parquet_types.h"

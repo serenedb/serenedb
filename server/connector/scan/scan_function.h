@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <iresearch/common/explain_value.hpp>
 #include <iresearch/duckdb.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/storage/table/row_group_reorderer.hpp>
@@ -41,7 +42,9 @@ struct ScanBindData;
 
 duckdb::TableFunction CreateIResearchScanFunction();
 
-void RegisterIResearchScanFunction(duckdb::DatabaseInstance& db);
+void RegisterIResearchScanFunction(duckdb::BuiltinFunctions& loader);
+
+duckdb::virtual_column_map_t ScanVirtualColumns(const ScanBindData& bind);
 
 std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input);

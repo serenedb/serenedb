@@ -1,9 +1,8 @@
 #include "iresearch/common/clustered_aggregate.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
 #include "iresearch/function/aggregate/distributive_functions.hpp"
 #include "iresearch/function/aggregate/distributive_function_utils.hpp"
+#include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/optimizer/aggregate_rewrite.hpp"
@@ -33,28 +32,13 @@ std::unique_ptr<Expression> RewriteOrderedFirst(AggregateRewriteInput &input) {
 	}
 	aggregate->GetOrderBysMutable().reset();
 
-	auto sort_key = binder.BindScalarFunction(Identifier::DefaultSchema(), "create_sort_key", std::move(sort_children));
+	auto sort_key = binder.BindScalarFunction("create_sort_key", std::move(sort_children));
 
 	auto children = std::move(aggregate->GetChildrenMutable());
 	children.emplace_back(std::move(sort_key));
-	const char *function_name;
-	if (LAST) {
-		function_name = "arg_max_null";
-	} else if (SKIP_NULLS) {
-		function_name = "arg_min";
-	} else {
-		function_name = "arg_min_null";
-	}
-
-	auto &entry = Catalog::GetBuiltinEntry<AggregateFunctionCatalogEntry>(input.context, Identifier(function_name));
-	std::vector<LogicalType> child_types;
-	for (auto &child : children) {
-		child_types.push_back(child->GetReturnType());
-	}
-	const auto &function = entry.functions.GetFunctionByArguments(input.context, child_types);
-	auto result = binder.BindAggregateFunction(function, std::move(children), std::move(aggregate->GetFilterMutable()),
-	                                           aggregate->GetAggregateType());
-	return irs::utils::downCast<Expression>(std::move(result));
+	static constexpr std::string_view FUNCTION_NAME = LAST ? "arg_max_null" : SKIP_NULLS ? "arg_min" : "arg_min_null";
+	return BindBuiltinAggregate(input.context, FUNCTION_NAME, std::move(children),
+	                            std::move(aggregate->GetFilterMutable()), aggregate->GetAggregateType());
 }
 
 //! The aggregate state of first/last/any_value is nullable on two levels: the state itself is NULL when no row has
@@ -470,8 +454,7 @@ AggregateFunction GetFirstFunction(const LogicalType &type) {
 		auto fun = AggregateFunction(
 		    {type}, type, AggregateFunction::StateSize<STATE>, AggregateFunction::StateInitialize<STATE, OP>,
 		    OP::Update, AggregateFunction::StateCombine<STATE, OP>, AggregateFunction::StateVoidFinalize<STATE, OP>,
-		    FunctionNullHandling::DEFAULT_NULL_HANDLING, AggregateFunction::NoClusterUpdate(), OP::Bind, nullptr,
-		    nullptr, nullptr);
+		    FunctionNullHandling::DEFAULT_NULL_HANDLING, nullptr, OP::Bind);
 		AggregateFunction::WireStructStateType<STATE>(fun);
 		return fun;
 	}

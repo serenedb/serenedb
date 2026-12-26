@@ -120,7 +120,6 @@ public:
 	std::unique_ptr<ExpressionFilter> Copy() const;
 	std::unique_ptr<Expression> ToExpression(const Expression &column) const override;
 	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<TableFilter> Deserialize(Deserializer &deserializer);
 	static void ReplaceExpressionRecursive(std::unique_ptr<Expression> &expr, const Expression &column,
 	                                       ExpressionType replace_type = ExpressionType::BOUND_REF);
 	//! Produce human-readable ToString for internal tablefilter functions

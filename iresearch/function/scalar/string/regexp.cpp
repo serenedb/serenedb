@@ -6,7 +6,6 @@
 #include "iresearch/function/scalar/regexp.hpp"
 #include "iresearch/function/scalar/regexp_replace_constant.hpp"
 
-#include "iresearch/catalog/catalog.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/vector_operations/binary_executor.hpp"
 #include "iresearch/common/vector_operations/ternary_executor.hpp"
@@ -157,8 +156,7 @@ RegexpReplaceBindData::RegexpReplaceBindData(duckdb_re2::RE2::Options options, s
 }
 
 std::unique_ptr<FunctionData> RegexpReplaceBindData::Copy() const {
-	auto copy = std::make_unique<RegexpReplaceBindData>(options, constant_string, constant_pattern, global_replace);
-	return std::move(copy);
+	return std::make_unique<RegexpReplaceBindData>(options, constant_string, constant_pattern, global_replace);
 }
 
 bool RegexpReplaceBindData::Equals(const FunctionData &other_p) const {
@@ -166,7 +164,7 @@ bool RegexpReplaceBindData::Equals(const FunctionData &other_p) const {
 	return RegexpBaseBindData::Equals(other) && global_replace == other.global_replace;
 }
 
-static void PostgresReplacementToRewrite(const string_t &replace, int groups, std::string &rewrite) {
+static void ReplacementToRewrite(const string_t &replace, int groups, std::string &rewrite) {
 	rewrite.clear();
 	const auto data = replace.GetData();
 	const auto size = replace.GetSize();
@@ -300,13 +298,13 @@ static void RegexReplaceFunction(DataChunk &args, ExpressionState &state, Vector
 	const auto &replaces = args.data[2];
 
 	auto &local = *ExecuteFunctionState::GetFunctionState(state);
-	auto &postgres_rewrite =
+	auto &rewrite_buffer =
 	    info.constant_pattern ? local.Cast<RegexLocalState>().rewrite : local.Cast<RegexPatternCacheState>().rewrite;
 	auto &out =
 	    info.constant_pattern ? local.Cast<RegexLocalState>().replaced : local.Cast<RegexPatternCacheState>().replaced;
 	auto rewrite_of = [&](const RE2 &re, const string_t &replace) {
-		PostgresReplacementToRewrite(replace, re.NumberOfCapturingGroups(), postgres_rewrite);
-		return duckdb_re2::StringPiece(postgres_rewrite);
+		ReplacementToRewrite(replace, re.NumberOfCapturingGroups(), rewrite_buffer);
+		return duckdb_re2::StringPiece(rewrite_buffer);
 	};
 	if (info.constant_pattern && !info.global_replace && replaces.GetVectorType() == VectorType::CONSTANT_VECTOR &&
 	    !ConstantVector::IsNull(replaces)) {

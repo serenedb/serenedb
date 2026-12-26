@@ -1,0 +1,298 @@
+control substitution on
+
+
+statement ok
+CREATE DATABASE cdr_other;
+
+
+statement ok
+CREATE DOMAIN cdr_other.public.here AS text DEFAULT current_database() CHECK (VALUE = current_database());
+
+
+statement ok
+CREATE TABLE cdr_other.public.t (
+  id int PRIMARY KEY,
+  d text DEFAULT current_database(),
+  h cdr_other.public.here,
+  c text CHECK (c = current_database())
+);
+
+
+statement ok
+INSERT INTO cdr_other.public.t (id) VALUES (1);
+
+
+statement ok
+INSERT INTO cdr_other.public.t VALUES (2, DEFAULT, DEFAULT, 'cdr_other'), (3, 'given', DEFAULT, NULL);
+
+
+statement ok
+INSERT INTO cdr_other.public.t (id, d) SELECT 4, 'given';
+
+
+query
+SELECT * FROM cdr_other.public.t ORDER BY id;
+----
+id	d	h	c
+1	cdr_other	cdr_other	NULL
+2	cdr_other	cdr_other	cdr_other
+3	given	cdr_other	NULL
+4	given	cdr_other	NULL
+
+
+statement ok
+UPDATE cdr_other.public.t SET d = DEFAULT, h = DEFAULT WHERE id = 3;
+
+
+statement ok
+INSERT INTO cdr_other.public.t (id, d) VALUES (4, 'proposed') ON CONFLICT (id) DO UPDATE SET d = DEFAULT;
+
+
+statement ok
+UPDATE cdr_other.public.t SET d = 'given' WHERE id IN (1, 2);
+
+
+statement ok
+INSERT OR REPLACE INTO cdr_other.public.t (id, d) VALUES (2, DEFAULT), (7, DEFAULT);
+
+
+statement ok
+MERGE INTO cdr_other.public.t USING (VALUES (1), (5)) AS n(id) ON t.id = n.id
+WHEN MATCHED THEN UPDATE SET d = DEFAULT
+WHEN NOT MATCHED THEN INSERT (id, d) VALUES (n.id, DEFAULT);
+
+
+statement ok
+COPY (SELECT 6) TO '${__TEST_DIR__}/cross_database_rules.csv' (FORMAT csv, HEADER false);
+
+
+statement ok
+COPY cdr_other.public.t (id) FROM '${__TEST_DIR__}/cross_database_rules.csv' (FORMAT csv, HEADER false);
+
+
+query
+SELECT * FROM cdr_other.public.t ORDER BY id;
+----
+id	d	h	c
+1	cdr_other	cdr_other	NULL
+2	cdr_other	cdr_other	cdr_other
+3	cdr_other	cdr_other	NULL
+4	cdr_other	cdr_other	NULL
+5	cdr_other	cdr_other	NULL
+6	cdr_other	cdr_other	NULL
+7	cdr_other	cdr_other	NULL
+
+
+statement error
+INSERT INTO cdr_other.public.t (id, c) VALUES (9, current_database());
+----
+db error: ERROR: new row for relation "t" violates check constraint "t_c_check"
+DETAIL: Failing row contains (9, cdr_other, cdr_other, <slt:ignore>).
+
+
+statement error
+UPDATE cdr_other.public.t SET c = current_database();
+----
+db error: ERROR: new row for relation "t" violates check constraint "t_c_check"
+DETAIL: Failing row contains (<slt:ignore>).
+
+
+statement error
+SELECT current_database()::cdr_other.public.here;
+----
+db error: ERROR: value for domain here violates check constraint "here_check"
+
+
+query
+SELECT 'cdr_other'::cdr_other.public.here AS h, 'cdr_other'::cdr_other.public.here = current_database() AS mine;
+----
+h	mine
+cdr_other	f
+
+
+statement ok
+ALTER TABLE cdr_other.public.t
+  ADD COLUMN later text DEFAULT current_database(),
+  ADD COLUMN later_h cdr_other.public.here;
+
+
+statement ok
+ALTER TABLE cdr_other.public.t ADD CONSTRAINT t_later CHECK (later = current_database());
+
+
+statement ok
+ALTER TABLE cdr_other.public.t ALTER COLUMN d TYPE varchar, ADD CONSTRAINT t_d CHECK (d = current_database());
+
+
+statement error
+ALTER TABLE cdr_other.public.t ADD CONSTRAINT t_not CHECK (later <> current_database());
+----
+db error: ERROR: check constraint "t_not" of relation "t" is violated by some row
+
+
+query
+SELECT count(*) AS n, min(later) AS first, max(later) AS last, min(later_h) AS first_h, max(later_h) AS last_h FROM cdr_other.public.t;
+----
+n	first	last	first_h	last_h
+7	cdr_other	cdr_other	cdr_other	cdr_other
+
+
+statement ok
+CREATE TABLE cdr_other.public.g (id int, stored text GENERATED ALWAYS AS (id || ' in ' || current_database()) STORED);
+
+
+statement ok
+INSERT INTO cdr_other.public.g (id) VALUES (1);
+
+
+statement ok
+INSERT INTO cdr_other.public.g (id) SELECT 2;
+
+
+statement ok
+UPDATE cdr_other.public.g SET id = 3 WHERE id = 1;
+
+
+query
+SELECT * FROM cdr_other.public.g ORDER BY id;
+----
+id	stored
+2	2 in cdr_other
+3	3 in cdr_other
+
+
+statement ok
+CREATE FUNCTION cdr_written(x text) RETURNS text LANGUAGE sql AS 'SELECT x || '' written in '' || current_database()';
+
+
+statement ok
+ALTER TABLE cdr_other.public.t ALTER COLUMN h TYPE text USING cdr_written(h) || ' ' || current_database();
+
+
+query
+SELECT DISTINCT h = 'cdr_other written in ' || current_database() || ' ' || current_database() AS by_the_statement FROM cdr_other.public.t;
+----
+by_the_statement
+t
+
+
+statement ok
+USE cdr_other;
+
+
+statement ok
+INSERT INTO t (id, h) VALUES (8, 'own');
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+query
+SELECT * FROM cdr_other.public.t WHERE id = 8;
+----
+id	d	h	c	later	later_h
+8	cdr_other	own	NULL	cdr_other	cdr_other
+
+
+statement ok
+CREATE TABLE cdr_mixed (id int, h cdr_other.public.here, own text DEFAULT current_database());
+
+
+statement ok
+INSERT INTO cdr_mixed (id) VALUES (1);
+
+
+statement ok
+INSERT INTO cdr_mixed VALUES (2, DEFAULT, DEFAULT);
+
+
+statement ok
+ALTER TABLE cdr_mixed ADD COLUMN later cdr_other.public.here;
+
+
+query
+SELECT id, h, own = current_database() AS own, later FROM cdr_mixed ORDER BY id;
+----
+id	h	own	later
+1	cdr_other	t	cdr_other
+2	cdr_other	t	cdr_other
+
+
+statement ok
+CREATE ROLE cdr_owner LOGIN PASSWORD 'cdr_pw';
+
+
+statement ok
+CREATE ROLE cdr_caller LOGIN PASSWORD 'cdr_pw';
+
+
+statement ok
+GRANT CREATE ON SCHEMA public TO cdr_owner;
+
+
+statement ok
+CREATE SCHEMA cdr_other.side;
+
+
+statement ok
+GRANT USAGE ON SCHEMA cdr_other.side TO cdr_owner;
+
+
+statement ok
+CREATE DOMAIN cdr_other.public.me AS text CHECK (VALUE = current_user || ' in ' || current_database());
+
+
+statement ok
+CREATE TABLE cdr_other.public.log (
+  who text DEFAULT current_user,
+  place text DEFAULT current_database(),
+  schema text DEFAULT current_schema(),
+  me cdr_other.public.me,
+  CHECK (who = current_user AND place = current_database() AND schema = current_schema())
+);
+
+
+statement ok
+GRANT INSERT, SELECT ON cdr_other.public.log TO cdr_owner;
+
+
+connection c_owner user=cdr_owner password=cdr_pw
+statement ok
+CREATE FUNCTION cdr_write(given text) RETURNS text LANGUAGE sql SECURITY DEFINER SET search_path = side, public
+AS 'INSERT INTO cdr_other.public.log (me) VALUES (given) RETURNING who || '' '' || place || '' '' || schema || '' '' || me';
+
+
+connection c_caller user=cdr_caller password=cdr_pw
+query
+SELECT cdr_write('cdr_owner in cdr_other');
+----
+cdr_write
+cdr_owner cdr_other side cdr_owner in cdr_other
+
+
+connection c_caller user=cdr_caller password=cdr_pw
+statement error
+SELECT cdr_write('cdr_caller in cdr_other');
+----
+db error: ERROR: value for domain me violates check constraint "me_check"
+
+
+statement ok
+DROP TABLE cdr_mixed;
+
+
+statement ok
+DROP FUNCTION cdr_write, cdr_written;
+
+
+statement ok
+DROP DATABASE cdr_other WITH (FORCE);
+
+
+statement ok
+DROP OWNED BY cdr_owner;
+
+
+statement ok
+DROP ROLE cdr_owner, cdr_caller;

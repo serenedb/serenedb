@@ -15,7 +15,7 @@
 
 namespace duckdb {
 
-struct DBConfig;
+struct RuntimeConfig;
 
 //! Struct that holds encoder buffers
 struct CSVEncoderBuffer {

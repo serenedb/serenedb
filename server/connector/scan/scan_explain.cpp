@@ -89,13 +89,13 @@ std::string_view DictSuffix(irs::DictRef dict) {
   return {};
 }
 
-const catalog::ConstraintKey* KeyOfField(const ScanBindData& bind_data,
-                                         irs::field_id field) {
-  if (!bind_data.relation.IsSearchTable()) {
+const search::ConstraintKey* KeyOfField(const ScanBindData& bind_data,
+                                        irs::field_id field) {
+  if (!bind_data.relation.OnTable()) {
     return nullptr;
   }
-  for (const auto& key : bind_data.relation.ScannedIndex().constraint_keys) {
-    if (key.field == field && catalog::IsSingleColumnKey(key)) {
+  for (const auto& key : bind_data.relation.config->constraint_keys) {
+    if (key.field == field && key.HoldsOneColumn()) {
       return &key;
     }
   }
@@ -108,7 +108,7 @@ auto MakeFieldNameResolver(const ScanBindData& bind_data) {
       return absl::StrCat(bind_data.DisplayColumnName(key->columns.front()),
                           "(key)");
     }
-    const auto& config = *bind_data.relation.inverted_config;
+    const auto& config = *bind_data.relation.config;
     auto base = bind_data.DisplayColumnName(col_id);
     const auto column_type = bind_data.ColumnTypeById(col_id);
     const bool found_type = column_type.id() != duckdb::LogicalTypeId::INVALID;
@@ -170,7 +170,7 @@ auto MakeFieldTypeResolver(const ScanBindData& bind_data) {
     if (const auto* key = KeyOfField(bind_data, col_id)) {
       return bind_data.ColumnTypeById(key->columns.front());
     }
-    const auto& config = *bind_data.relation.inverted_config;
+    const auto& config = *bind_data.relation.config;
     const auto lookup = config.LookupField(col_id);
     if (lookup.entry_field_id == term_dict::kPKFieldId) {
       return duckdb::LogicalType::BIGINT;
@@ -276,14 +276,14 @@ std::string ProjectionDisplayName(const ScanBindData& bind,
     return "row_number";
   }
   if (col_id == kColumnIdentifierDocAddress) {
-    return bind.relation.IsSearchTable() ? "rowid" : "iresearch_pk";
+    return bind.relation.OnTable() ? "rowid" : "iresearch_pk";
   }
   return absl::StrCat("column_", col_id);
 }
 
 bool ProjectionIsFromIndex(const ScanBindData& bind,
                            const duckdb::ColumnIndex& column_index) {
-  if (!bind.relation.IsInvertedIndex()) {
+  if (!bind.relation.IsIndex()) {
     return false;
   }
   const auto col_id = column_index.GetPrimaryIndex();
@@ -386,8 +386,8 @@ void AppendLookup(
   bool has_lookup_filter,
   duckdb::InsertionOrderPreservingMap<duckdb::ExplainValue>& out) {
   const bool suppress_lookup =
-    bind.relation.kind == ScanEntryKind::SearchTable ||
-    (bind.relation.kind == ScanEntryKind::InvertedIndex && !has_lookup_filter &&
+    bind.relation.kind == ScanKind::Table ||
+    (bind.relation.kind == ScanKind::ViewIndex && !has_lookup_filter &&
      (count_only || (!projections.entries.empty() && !projections.has_lookup)));
   if (!bind.lookup.label.empty() && !suppress_lookup) {
     out.insert("Lookup", bind.lookup.label);
@@ -484,7 +484,7 @@ void ScanBindData::AppendSummary(
     const auto col_id = vector->field_id;
     auto ctype = ColumnTypeById(col_id);
     if (ctype.id() == duckdb::LogicalTypeId::INVALID) {
-      ctype = relation.inverted_config->ExpressionType(vector->field_id);
+      ctype = relation.config->ExpressionType(vector->field_id);
     }
     out.insert("Score",
                absl::StrCat(VectorMetricFunctionName(vector->metric), "(",
@@ -544,9 +544,8 @@ duckdb::InsertionOrderPreservingMap<duckdb::ExplainValue> ScanToStringValue(
     return result;
   }
   auto& bind = input.bind_data->Cast<ScanBindData>();
-  result.insert(
-    bind.relation.kind == ScanEntryKind::SearchTable ? "Table" : "Index",
-    std::string{bind.RelationName()});
+  result.insert(bind.relation.IsIndex() ? "Index" : "Table",
+                bind.relation.DisplayName());
   const auto projections = CollectProjections(bind, input);
   bool count_only = input.projected_column_ids;
   if (count_only) {
@@ -568,7 +567,7 @@ duckdb::InsertionOrderPreservingMap<duckdb::ExplainValue> ScanToStringValue(
   }
   bool has_lookup_filter = false;
   if (input.filters && input.projected_column_ids &&
-      bind.relation.kind == ScanEntryKind::InvertedIndex) {
+      bind.relation.kind == ScanKind::ViewIndex) {
     const auto& column_ids = *input.projected_column_ids;
     for (const auto& entry : *input.filters) {
       const duckdb::idx_t proj = entry.GetIndex();
@@ -606,7 +605,7 @@ duckdb::InsertionOrderPreservingMap<duckdb::ExplainValue>
 IndexLookupToStringValue(duckdb::TableFunctionToStringInput& input) {
   duckdb::InsertionOrderPreservingMap<duckdb::ExplainValue> result;
   const auto& bind = input.bind_data->Cast<ScanBindData>();
-  result.insert("Index", std::string{bind.RelationName()});
+  result.insert("Index", bind.relation.DisplayName());
   const auto projections = CollectProjections(bind, input);
   AppendLookup(bind, projections, false, false, result);
   AppendProjections(projections, result);

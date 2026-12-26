@@ -18,7 +18,7 @@ namespace {
 
 bool IsStringColumnRef(const Expression &expr) {
 	return ExpressionFilter::IsSimpleFilterColumnRef(expr) && expr.GetReturnType().id() == LogicalTypeId::VARCHAR &&
-	       !expr.GetReturnType().HasAlias();
+	       !expr.GetReturnType().IsNamed();
 }
 
 const std::string *StringConstant(const Expression &expr) {

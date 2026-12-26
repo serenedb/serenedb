@@ -28,6 +28,51 @@ trim_array
 {1,2,3}
 
 
+query
+SELECT a, n, trim_array(a, n) FROM (VALUES (ARRAY[1,2,3], 1), ('{}', 0), (NULL, 1), (ARRAY[4,5], NULL), (ARRAY[NULL,7], 1), (ARRAY[8], 1), (ARRAY[9,10], 0)) t(a, n);
+----
+a	n	trim_array
+{1,2,3}	1	{1,2}
+{}	0	{}
+NULL	1	NULL
+{4,5}	NULL	NULL
+{NULL,7}	1	{NULL}
+{8}	1	{}
+{9,10}	0	{9,10}
+
+
+query
+SELECT trim_array(ARRAY['a','b',NULL], 1) AS texts, trim_array(ARRAY[[1,2],[3,4]], 1) AS nested, trim_array('{1,2,3}'::int[3], 1) AS sized;
+----
+texts	nested	sized
+{a,b}	{{1,2}}	{1,2}
+
+
+query
+SELECT sum(cardinality(a)), sum(cardinality(trim_array(a, 2))), max(trim_array(a, i % 4)) FROM (SELECT i, ARRAY[i, i + 1, i + 2, i + 3] AS a FROM generate_series(1, 5000) t(i)) s;
+----
+sum	sum	max
+20000	10000	{5000,5001,5002,5003}
+
+
+statement error
+SELECT trim_array(ARRAY[1, 2, 3], 4);
+----
+db error: ERROR: number of elements to trim must be between 0 and 3
+
+
+statement error
+SELECT trim_array(ARRAY[1, 2, 3], -1);
+----
+db error: ERROR: number of elements to trim must be between 0 and 3
+
+
+statement error
+SELECT trim_array(a, 1) FROM (VALUES (ARRAY[1]), ('{}')) t(a);
+----
+db error: ERROR: number of elements to trim must be between 0 and 0
+
+
 # string_to_array
 
 query
@@ -49,6 +94,37 @@ SELECT string_to_array('xx~~yy~~zz', '~~');
 ----
 string_to_array
 {xx,yy,zz}
+
+
+query
+SELECT s, d, n, string_to_array(s, d, n)
+FROM (VALUES ('a,b,,b', ',', 'b'), ('a,b,,b', ',', ''), ('a,b', ',', NULL), ('hello', NULL, 'l'), ('héé', NULL, 'é'), ('hello', '', 'l'), ('hello', '', 'hello'),
+             ('', ',', 'x'), ('', ',', ''), ('', '', 'x'), ('', NULL, 'x'), (NULL, ',', 'x'), (',', ',', ''), ('one--NULL--three', '--', 'NULL'),
+             ('a part longer than twelve bytes|b|a part longer than twelve bytes', '|', 'a part longer than twelve bytes')) t(s, d, n);
+----
+s	d	n	string_to_array
+a,b,,b	,	b	{a,NULL,"",NULL}
+a,b,,b	,	(empty)	{a,b,NULL,b}
+a,b	,	NULL	{a,b}
+hello	NULL	l	{h,e,NULL,NULL,o}
+héé	NULL	é	{h,NULL,NULL}
+hello	(empty)	l	{hello}
+hello	(empty)	hello	{NULL}
+(empty)	,	x	{}
+(empty)	,	(empty)	{}
+(empty)	(empty)	x	{}
+(empty)	NULL	x	{}
+NULL	,	x	NULL
+,	,	(empty)	{NULL,NULL}
+one--NULL--three	--	NULL	{one,NULL,three}
+a part longer than twelve bytes|b|a part longer than twelve bytes	|	a part longer than twelve bytes	{NULL,b,NULL}
+
+
+query
+SELECT count(*), sum(cardinality(a)), count(*) FILTER (WHERE a[2] IS NULL) FROM (SELECT string_to_array(concat(i, ',', i % 3, ',a part longer than twelve bytes'), ',', '0') AS a FROM generate_series(1, 5000) t(i)) s;
+----
+count	sum	count
+5000	15000	1666
 
 
 # array_positions

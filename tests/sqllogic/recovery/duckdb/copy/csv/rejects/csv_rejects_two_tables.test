@@ -1,8 +1,5 @@
 show-column-names false
 
-# this file runs on a server of its own: serened's cache of reject tables is shared by every session, so a
-# name another session used isn't refused (https://github.com/serenedb/serenedb/issues/3785)
-
 control substitution on
 
 # Test will fail on windows because byte_position is slightly different due to \r\n instead of \n

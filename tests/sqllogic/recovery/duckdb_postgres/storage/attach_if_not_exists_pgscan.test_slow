@@ -19,10 +19,10 @@ ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS 
 
 # create a table
 statement ok
-DROP TABLE IF EXISTS s.test_tbl
+DROP TABLE IF EXISTS s.public.test_tbl
 
 statement ok
-CREATE TABLE s.test_tbl(i INT, j INT)
+CREATE TABLE s.public.test_tbl(i INT, j INT)
 
 # detach and reload the postgres connection
 statement ok
@@ -33,8 +33,8 @@ ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS 
 
 # CREATE TABLE IF NOT EXISTS
 statement ok
-CREATE TABLE IF NOT EXISTS s.test_tbl(k INT)
+CREATE TABLE IF NOT EXISTS s.public.test_tbl(k INT)
 
 # followed by querying the old schema
 statement ok
-SELECT i, j FROM s.test_tbl
+SELECT i, j FROM s.public.test_tbl

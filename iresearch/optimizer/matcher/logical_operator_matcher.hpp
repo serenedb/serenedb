@@ -15,8 +15,7 @@ namespace duckdb {
 //! The LogicalOperatorMatcher class contains a set of matchers that can be used to match LogicalOperators
 class LogicalOperatorMatcher {
 public:
-	virtual ~LogicalOperatorMatcher() {
-	}
+	virtual ~LogicalOperatorMatcher() = default;
 
 	virtual bool Match(LogicalOperatorType type) = 0;
 };

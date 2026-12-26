@@ -85,38 +85,38 @@ void Linenoise::Format() {
 	RefreshLine();
 }
 
-CompletionType Linenoise::GetCompletionType(const char *type) {
-	if (StringUtil::Equals(type, "keyword")) {
+CompletionType Linenoise::GetCompletionType(std::string_view type) {
+	if (type == "keyword") {
 		return CompletionType::KEYWORD;
 	}
-	if (StringUtil::Equals(type, "catalog")) {
+	if (type == "catalog") {
 		return CompletionType::CATALOG_NAME;
 	}
-	if (StringUtil::Equals(type, "schema")) {
+	if (type == "schema") {
 		return CompletionType::SCHEMA_NAME;
 	}
-	if (StringUtil::Equals(type, "table")) {
+	if (type == "table") {
 		return CompletionType::TABLE_NAME;
 	}
-	if (StringUtil::Equals(type, "column")) {
+	if (type == "column") {
 		return CompletionType::COLUMN_NAME;
 	}
-	if (StringUtil::Equals(type, "type")) {
+	if (type == "type") {
 		return CompletionType::TYPE_NAME;
 	}
-	if (StringUtil::Equals(type, "file_name")) {
+	if (type == "file_name") {
 		return CompletionType::FILE_NAME;
 	}
-	if (StringUtil::Equals(type, "directory")) {
+	if (type == "directory") {
 		return CompletionType::DIRECTORY_NAME;
 	}
-	if (StringUtil::Equals(type, "scalar_function")) {
+	if (type == "scalar_function") {
 		return CompletionType::SCALAR_FUNCTION;
 	}
-	if (StringUtil::Equals(type, "table_function")) {
+	if (type == "table_function") {
 		return CompletionType::TABLE_FUNCTION;
 	}
-	if (StringUtil::Equals(type, "setting")) {
+	if (type == "setting") {
 		return CompletionType::SETTING_NAME;
 	}
 	return CompletionType::UNKNOWN;
@@ -1936,7 +1936,7 @@ void Linenoise::LogMessageRecursive(std::string_view msg, std::vector<ExceptionF
 #endif
 		lndebug_fp = fopen(path.c_str(), "a");
 	}
-	auto log_message = Exception::ConstructMessageRecursive(msg, values);
+	auto log_message = Exception::FormatMessage(msg, values);
 	fwrite(log_message.data(), 1, log_message.size(), lndebug_fp);
 	fflush(lndebug_fp);
 }

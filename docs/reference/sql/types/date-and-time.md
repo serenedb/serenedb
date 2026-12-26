@@ -246,11 +246,11 @@ When daylight saving time ends, one hour occurs twice. In Berlin, the clocks wen
 
 <SqlLogicTest id="reference/sql/types/date-and-time/repeated_hour" />
 
-To count rows by hour, group by `time_bucket(INTERVAL '1 hour', moment)`. It gives each of the two hours a group of its own.
+To count rows by hour, group by `date_trunc('hour', moment)` or `time_bucket(INTERVAL '1 hour', moment)`. Both give each of the two hours a group of its own.
 
 ## Calendars {#calendar-support}
 
-The setting `Calendar` selects the calendar that `EXTRACT` and `date_trunc` use for a `TIMESTAMPTZ`. Its default is `gregorian`, and only a superuser can change it. With `japanese`, the era is the number of the imperial era, and the year is the year in that era:
+The setting `Calendar` selects the calendar that `EXTRACT` and `date_trunc` use for a `TIMESTAMPTZ`. Its default is `gregorian`. With `japanese`, the era is the number of the imperial era, and the year is the year in that era:
 
 <SqlLogicTest id="reference/sql/types/date-and-time/calendar" />
 

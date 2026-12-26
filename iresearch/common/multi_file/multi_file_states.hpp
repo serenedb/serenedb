@@ -37,9 +37,6 @@ struct MultiFileReaderBindData {
 	std::vector<MultiFileColumnDefinition> schema;
 	//! The method used to map local -> global columns
 	MultiFileColumnMappingMode mapping = MultiFileColumnMappingMode::BY_NAME;
-
-	DUCKDB_API void Serialize(Serializer &serializer) const;
-	DUCKDB_API static MultiFileReaderBindData Deserialize(Deserializer &deserializer);
 };
 
 //! Global state for MultiFileReads

@@ -1,4 +1,5 @@
 #include "iresearch/common/multi_file/multi_file_column_mapper.hpp"
+#include "iresearch/common/multi_file/file_columns.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
@@ -19,6 +20,7 @@
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/filter/table_filter_functions.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -87,11 +89,11 @@ struct ColumnMapResult {
 
 struct ColumnMapper {
 	virtual ~ColumnMapper() = default;
-	virtual std::unique_ptr<ColumnMapper> Create(const std::vector<MultiFileColumnDefinition> &columns) const = 0;
+	virtual std::unique_ptr<ColumnMapper> Create(const std::vector<MultiFileColumnDefinition> &local_columns,
+	                                             const std::vector<MultiFileColumnDefinition> &global_columns) const = 0;
 	virtual MultiFileLocalIndex Find(const MultiFileColumnDefinition &column) const = 0;
 	virtual std::unique_ptr<Expression> GetDefaultExpression(ClientContext &context, const MultiFileColumnDefinition &column,
 	                                                    bool is_root) const = 0;
-	virtual idx_t MapCount() const = 0;
 };
 
 struct FieldIdMapper : public ColumnMapper {
@@ -107,8 +109,9 @@ struct FieldIdMapper : public ColumnMapper {
 		}
 	}
 
-	std::unique_ptr<ColumnMapper> Create(const std::vector<MultiFileColumnDefinition> &columns) const override {
-		return std::make_unique<FieldIdMapper>(columns);
+	std::unique_ptr<ColumnMapper> Create(const std::vector<MultiFileColumnDefinition> &local_columns,
+	                                     const std::vector<MultiFileColumnDefinition> &) const override {
+		return std::make_unique<FieldIdMapper>(local_columns);
 	}
 	MultiFileLocalIndex Find(const MultiFileColumnDefinition &column) const override {
 		D_ASSERT(!column.identifier.IsNull());
@@ -132,7 +135,7 @@ struct FieldIdMapper : public ColumnMapper {
 		auto bound = constant_binder.Bind(expr, &target_type);
 		Value folded;
 		if (!bound->IsFoldable() ||
-		    !ExpressionExecutor::TryEvaluateFoldable(context, *bound, folded, NumericLimits<idx_t>::Maximum())) {
+		    !ExpressionExecutor::TryEvaluateFoldable(context, *bound, folded, std::numeric_limits<idx_t>::max())) {
 			return bound;
 		}
 		// a constant default is kept as a constant so filters on the missing column can be evaluated up front
@@ -143,31 +146,23 @@ struct FieldIdMapper : public ColumnMapper {
 	                                            bool is_root) const override {
 		return GetDefault(context, column);
 	}
-	idx_t MapCount() const override {
-		return field_id_map.size();
-	}
 
 private:
 	irs::containers::NodeHashMap<int32_t, MultiFileLocalIndex> field_id_map;
 };
 
 struct NameMapper : public ColumnMapper {
-	NameMapper(MultiFileColumnMapper &mapper, const std::vector<MultiFileColumnDefinition> &columns) : mapper(mapper) {
-		for (idx_t col_idx = 0; col_idx < columns.size(); col_idx++) {
-			auto &column = columns[col_idx];
-			name_map.emplace(column.name, MultiFileLocalIndex(col_idx));
-		}
+	NameMapper(MultiFileColumnMapper &mapper, const std::vector<MultiFileColumnDefinition> &local_columns,
+	           const std::vector<MultiFileColumnDefinition> &global_columns)
+	    : mapper(mapper), columns(local_columns, global_columns) {
 	}
 
-	std::unique_ptr<ColumnMapper> Create(const std::vector<MultiFileColumnDefinition> &columns) const override {
-		return std::make_unique<NameMapper>(mapper, columns);
+	std::unique_ptr<ColumnMapper> Create(const std::vector<MultiFileColumnDefinition> &local_columns,
+	                                     const std::vector<MultiFileColumnDefinition> &global_columns) const override {
+		return std::make_unique<NameMapper>(mapper, local_columns, global_columns);
 	}
 	MultiFileLocalIndex Find(const MultiFileColumnDefinition &column) const override {
-		auto entry = name_map.find(column.GetIdentifierName());
-		if (entry == name_map.end()) {
-			return MultiFileLocalIndex();
-		}
-		return entry->second;
+		return columns.Find(column);
 	}
 	std::unique_ptr<Expression> GetDefaultExpression(ClientContext &context, const MultiFileColumnDefinition &column,
 	                                            bool is_root) const override {
@@ -184,13 +179,9 @@ struct NameMapper : public ColumnMapper {
 		return std::make_unique<BoundConstantExpression>(Value(column.type));
 	}
 
-	idx_t MapCount() const override {
-		return name_map.size();
-	}
-
 private:
 	MultiFileColumnMapper &mapper;
-	case_insensitive_map_t<MultiFileLocalIndex> name_map;
+	FileColumns columns;
 };
 
 void MultiFileColumnMapper::ThrowColumnNotFoundError(const std::string &global_column_name) const {
@@ -230,7 +221,7 @@ static bool IsTriviallyMappable(const MultiFileColumnDefinition &global_column,
 		// child count difference - cannot map trivially
 		return false;
 	}
-	auto nested_mapper = mapper.Create(local_column.children);
+	auto nested_mapper = mapper.Create(local_column.children, global_column.children);
 	for (idx_t i = 0; i < global_column.children.size(); i++) {
 		auto &global_child = global_column.children[i];
 		bool trivially_mappable = IsTriviallyMappable(global_child, local_column.children, *nested_mapper, i);
@@ -257,7 +248,7 @@ static ColumnMapResult MapColumnList(ClientContext &context, const MultiFileColu
 		    global_column.children.size());
 	}
 
-	auto nested_mapper = mapper.Create(local_column.children);
+	auto nested_mapper = mapper.Create(local_column.children, global_column.children);
 	child_list_t<Value> column_mapping;
 	std::unique_ptr<Expression> default_expression;
 	irs::containers::NodeHashMap<idx_t, std::reference_wrapper<const ColumnIndex>> selected_children;
@@ -386,7 +377,7 @@ static ColumnMapResult MapColumnMap(ClientContext &context, const MultiFileColum
 	D_ASSERT(local_column.children[0].name == "key_value");
 	auto &local_key_value = local_column.children[0];
 
-	auto nested_mapper = mapper.Create(local_key_value.children);
+	auto nested_mapper = mapper.Create(local_key_value.children, global_column.children);
 	child_list_t<Value> column_mapping;
 	std::vector<std::unique_ptr<Expression>> default_expressions;
 	irs::containers::NodeHashMap<idx_t, std::reference_wrapper<const ColumnIndex>> selected_children;
@@ -468,7 +459,7 @@ static ColumnMapResult MapColumnStruct(ClientContext &context, const MultiFileCo
 		    "Mismatch between field id children in global_column.children and struct children in type");
 	}
 
-	auto nested_mapper = mapper.Create(local_column.children);
+	auto nested_mapper = mapper.Create(local_column.children, global_column.children);
 
 	if (global_index.IsPushdownExtract()) {
 		auto &child_index = global_index.GetChildIndexes()[0];
@@ -813,11 +804,12 @@ ResultColumnMapping MultiFileColumnMapper::CreateColumnMappingByMapper(const Col
 
 ResultColumnMapping MultiFileColumnMapper::CreateColumnMapping(MultiFileColumnMappingMode mapping_mode) {
 	auto &reader = *reader_data.reader;
+	reader.columns.reserve(reader.columns.size() + global_column_ids.size());
 	auto &local_columns = reader.GetColumns();
 	switch (mapping_mode) {
 	case MultiFileColumnMappingMode::BY_NAME: {
 		// we have expected types: create a map of name -> (local) column id
-		NameMapper name_map(*this, local_columns);
+		NameMapper name_map(*this, local_columns, global_columns);
 		return CreateColumnMappingByMapper(name_map);
 	}
 	case MultiFileColumnMappingMode::BY_FIELD_ID: {
@@ -903,19 +895,6 @@ static std::unique_ptr<Expression> GetFilterExpression(const TableFilter &filter
 	return expr_filter.expr->Copy();
 }
 
-static std::unique_ptr<Expression> CreateStructExtractExpression(std::unique_ptr<Expression> source_expr,
-                                                            const LogicalType &source_type, idx_t child_idx) {
-	std::vector<std::unique_ptr<Expression>> arguments;
-	arguments.push_back(std::move(source_expr));
-	arguments.push_back(std::make_unique<BoundConstantExpression>(Value::BIGINT(static_cast<int64_t>(child_idx + 1))));
-
-	BoundScalarFunction bound_func(GetExtractAtFunction());
-	bound_func.SetReturnType(StructType::GetChildType(source_type, child_idx));
-
-	return std::make_unique<BoundFunctionExpression>(std::move(bound_func), std::move(arguments),
-	                                          StructExtractAtFun::GetBindData(child_idx));
-}
-
 static bool TryCastConstant(Value &constant, const LogicalType &target_type) {
 	// this filter replaces the global one in the reader, so a constant that does not survive the cast
 	// exactly would silently change which rows match
@@ -964,7 +943,7 @@ static RewrittenMappedExpression RewriteMappedValueExpression(const Expression &
 		}
 		auto &local_mapping = *entry->second;
 		auto local_child_idx = local_mapping.index.GetIndex();
-		result.expr = CreateStructExtractExpression(std::move(child_result.expr), *child_result.type, local_child_idx);
+		result.expr = ExtractField(std::move(child_result.expr), local_child_idx);
 		result.mapping = &local_mapping;
 		result.type = &StructType::GetChildType(*child_result.type, local_child_idx);
 		return result;
@@ -993,7 +972,13 @@ static std::unique_ptr<Expression> TryCastFilterExpression(const Expression &exp
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::BOUND_FUNCTION: {
 		auto &func = expr.Cast<BoundFunctionExpression>();
+		const auto &children = func.GetChildren();
+		const bool is_applied_to_column =
+		    children.size() == 1 && children.front()->GetExpressionClass() == ExpressionClass::BOUND_REF;
 		if (ExpressionFilter::IsRootOptionalExpression(expr)) {
+			if (!is_applied_to_column) {
+				return nullptr;
+			}
 			auto optional_child = ExpressionFilter::GetOptionalFilterChild(expr);
 			auto child_expr = optional_child ? TryCastFilterExpression(*optional_child, mapping, target_type) : nullptr;
 			if (optional_child && !child_expr) {
@@ -1010,7 +995,7 @@ static std::unique_ptr<Expression> TryCastFilterExpression(const Expression &exp
 			                                                 data.selectivity_threshold, data.n_vectors_to_check);
 		}
 		if (func.Function().GetName() == DynamicFilterScalarFun::NAME) {
-			if (!func.BindInfo()) {
+			if (!func.BindInfo() || !is_applied_to_column) {
 				return nullptr;
 			}
 			auto &data = func.BindInfo()->Cast<DynamicFilterFunctionData>();

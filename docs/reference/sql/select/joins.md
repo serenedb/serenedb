@@ -210,7 +210,9 @@ This query is equivalent to:
 
 ### Lateral Joins
 
-The `LATERAL` keyword allows subqueries in the `FROM` clause to refer to previous subqueries. This feature is also known as a _lateral join_.
+The `LATERAL` keyword lets a subquery in `FROM` refer to tables and subqueries that precede it. This feature is also known as a _lateral join_.
+
+Inside a lateral subquery, as in any correlated subquery, `t.*` selects all columns of the nearest visible table named `t`, even when the subquery has no `FROM` clause of its own. A local alias takes precedence over an outer alias, and so does a column named `t` of a nearer query: as in `t.c`, the name then stands for that column and its fields. In the body of a trigger, `NEW.*` and `OLD.*` select the columns of the row. An unqualified `*` selects only columns from the subquery's own `FROM` clause.
 
 <div className="docs-table-centered">
 

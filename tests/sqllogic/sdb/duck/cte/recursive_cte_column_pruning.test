@@ -4,7 +4,7 @@ control comparemode duckdb
 # description: Prune UNION ALL recursive state using fixed-point column liveness
 
 statement ok
-PRAGMA explain_output='optimized_only';
+SET explain_output='optimized_only';
 
 # The unused wide payload and its recursive expression disappear from the optimized plan.
 statement ok
@@ -32,7 +32,7 @@ SELECT a FROM r;
 logical_opt	<!REGEX>:.*(repeat|b \+ 1).*
 
 statement ok
-PRAGMA explain_output='all';
+SET explain_output='all';
 
 query
 WITH RECURSIVE t(i, unused) AS (
@@ -68,7 +68,7 @@ CREATE SEQUENCE recursive_member_pruning_sequence START 1;
 
 # Analysis and mutation use the same traversal through projections, aggregates, UNIONs, and materialized CTE readers.
 statement ok
-PRAGMA explain_output='optimized_only';
+SET explain_output='optimized_only';
 
 query
 EXPLAIN WITH RECURSIVE t(i, payload, unused) AS (

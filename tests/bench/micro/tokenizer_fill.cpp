@@ -812,18 +812,13 @@ std::vector<duckdb::string_t> AsValues(const std::vector<std::string>& corpus) {
   return values;
 }
 
-struct Binder {
-  duckdb::DuckDB db = tests::NewInstance();
-  duckdb::Connection con{db};
-};
-
-constinit std::unique_ptr<Binder> gBinder;
+constinit std::unique_ptr<duckdb::Connection> gBinder;
 
 duckdb::ClientContext& BinderContext() {
   if (!gBinder) {
-    gBinder = std::make_unique<Binder>();
+    gBinder = std::make_unique<duckdb::Connection>();
   }
-  return *gBinder->con.context;
+  return *gBinder->context;
 }
 
 irs::analysis::Tokenizer::ptr MakeBound(Factory make) {
@@ -1077,14 +1072,14 @@ Tokenizer::ptr MakeDelimiter() {
 Tokenizer::ptr MakeSql(std::string expression) {
   return tests::MakeBound(irs::analysis::TokenizerOptions{SqlTokenizer::Options{
                             .expression = std::move(expression)}},
-                          duckdb::LogicalType::VARCHAR, *gBinder->con.context);
+                          duckdb::LogicalType::VARCHAR, *gBinder->context);
 }
 
 Tokenizer::ptr MakeFilterPredicate(std::string predicate) {
   return tests::MakeBound(
     irs::analysis::TokenizerOptions{
       FilterTokensTokenizer::Options{.predicate = std::move(predicate)}},
-    duckdb::LogicalType::VARCHAR, *gBinder->con.context);
+    duckdb::LogicalType::VARCHAR, *gBinder->context);
 }
 
 Tokenizer::ptr MakeSqlUpper() { return MakeSql("upper(input)"); }

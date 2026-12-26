@@ -113,9 +113,25 @@ statement error Duplicate group name
 SELECT regexp_extract(filename, 'rundate_(\d+-\d+-\d+)_pass_(\d+)', ['rundate', 'rundate']) AS groups
 FROM filenames
 
+# Names that differ in case are the same name in DuckDB and two names in SereneDB.
+skipif serenedb
 statement error Duplicate group name
 SELECT regexp_extract(filename, 'rundate_(\d+-\d+-\d+)_pass_(\d+)', ['rundate', 'RUNDATE']) AS groups
 FROM filenames
+
+onlyif serenedb
+query
+WITH extracted AS (
+	SELECT regexp_extract(filename, 'rundate_(\d+-\d+-\d+)_pass_(\d+)', ['rundate', 'RUNDATE']) AS groups
+	FROM filenames
+)
+SELECT groups.rundate AS rundate, groups."RUNDATE" AS pass
+FROM extracted
+WHERE groups.rundate = '2023-01-10'
+ORDER BY pass
+----
+2023-01-10	1
+2023-01-10	2
 
 statement error Not enough capturing groups
 SELECT regexp_extract(filename, 'rundate_(\d+-\d+-\d+)_pass_(\d+)', ['rundate', 'pass', 'overflow']) AS groups

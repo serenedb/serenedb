@@ -1,0 +1,125 @@
+# REINDEX of an index and of a table.
+
+statement ok
+CREATE SCHEMA rix_s;
+
+
+statement ok
+CREATE TABLE rix_s.rix_t (x INT);
+
+
+statement ok
+INSERT INTO rix_s.rix_t VALUES (1), (2);
+
+
+statement ok
+CREATE INDEX rix_plain ON rix_s.rix_t (x);
+
+
+statement ok
+CREATE UNIQUE INDEX rix_expr ON rix_s.rix_t ((x + 1));
+
+
+statement ok
+REINDEX INDEX rix_s.rix_plain;
+
+
+statement ok
+REINDEX INDEX rix_s.rix_expr;
+
+
+statement ok
+REINDEX TABLE rix_s.rix_t;
+
+
+query
+SELECT count(*) AS n FROM rix_s.rix_t WHERE x = 1;
+----
+n
+1
+
+
+statement error duplicate key value violates unique constraint "rix_expr"
+INSERT INTO rix_s.rix_t VALUES (1);
+
+
+statement ok
+INSERT INTO rix_s.rix_t VALUES (3);
+
+
+statement ok
+REINDEX TABLE rix_s.rix_t;
+
+
+query
+SELECT count(*) AS n FROM rix_s.rix_t WHERE x = 3;
+----
+n
+1
+
+
+statement error duplicate key value violates unique constraint "rix_expr"
+INSERT INTO rix_s.rix_t VALUES (3);
+
+
+# No answer changes, so a read-only transaction may do it.
+statement ok
+BEGIN READ ONLY;
+
+
+statement ok
+REINDEX TABLE rix_s.rix_t;
+
+
+statement ok
+REINDEX INDEX rix_s.rix_plain;
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT count(*) AS n FROM rix_s.rix_t WHERE x = 3;
+----
+n
+1
+
+
+statement error relation "rix_nope" does not exist
+REINDEX INDEX rix_nope;
+
+
+statement error relation "rix_nope" does not exist
+REINDEX TABLE rix_nope;
+
+
+statement error
+REINDEX INDEX rix_s.rix_t;
+----
+db error: ERROR: "rix_t" is not an index
+
+
+statement error "rix_plain" is not a table
+REINDEX TABLE rix_s.rix_plain;
+
+
+# A table without an index is only a notice.
+statement ok
+CREATE TABLE rix_s.rix_without (x INT);
+
+
+statement ok
+REINDEX TABLE rix_s.rix_without;
+
+
+statement ok
+CREATE VIEW rix_s.rix_v AS SELECT 1 AS a;
+
+
+statement error "rix_v" is not a table
+REINDEX TABLE rix_s.rix_v;
+
+
+statement ok
+DROP SCHEMA rix_s CASCADE;

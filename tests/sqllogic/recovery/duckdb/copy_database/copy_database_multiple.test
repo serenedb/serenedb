@@ -10,7 +10,7 @@ statement ok
 CREATE DATABASE db2;
 
 statement ok
-CREATE TABLE db1.tbl1 AS FROM range(3) r(i);
+CREATE TABLE db1.public.tbl1 AS FROM range(3) r(i);
 
 statement ok
 COPY FROM DATABASE db1 TO db2;
@@ -20,7 +20,7 @@ statement error
 COPY FROM DATABASE db1 TO db2;
 
 query rowsort
-FROM db2.tbl1
+FROM db2.public.tbl1
 ----
 0
 1

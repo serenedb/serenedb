@@ -1925,6 +1925,8 @@ void PhysicalAsOfJoin::BuildPipelines(Pipeline& current,
     throw NotImplementedException(
       "AsOf joins are not supported in recursive CTEs yet");
   }
+  op_state.reset();
+  sink_state.reset();
 
   // becomes a source after both children fully sink their data
   meta_pipeline.GetState().SetPipelineSource(current, *this);

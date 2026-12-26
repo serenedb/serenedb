@@ -1,0 +1,39 @@
+show-column-names false
+control comparemode duckdb
+
+# description: A prepared ASOF join runs its cached plan again. The snapshot and the repetitions keep other sessions' DDL and security changes from replanning every run.
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+SET explain_output_format = 'CLI'
+
+statement ok
+CREATE TABLE rerun_l AS SELECT g % 50 AS k, g AS t FROM generate_series(1, 2000) g;
+
+statement ok
+CREATE TABLE rerun_r AS SELECT g % 50 AS k, g * 2 AS t FROM generate_series(1, 2000) g;
+
+query
+EXPLAIN SELECT count(*) FROM rerun_l l ASOF JOIN rerun_r r ON l.k = r.k AND l.t >= r.t;
+----
+physical_plan	<REGEX>:.*ASOF_JOIN.*
+
+statement ok
+BEGIN ISOLATION LEVEL REPEATABLE READ
+
+statement ok
+PREPARE rerun_asof AS SELECT count(*) FROM rerun_l l ASOF JOIN rerun_r r ON l.k = r.k AND l.t >= r.t;
+
+loop run 0 10
+
+query
+EXECUTE rerun_asof;
+----
+1950
+
+endloop
+
+statement ok
+COMMIT

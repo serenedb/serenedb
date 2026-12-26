@@ -20,7 +20,6 @@
 
 #include "connector/scan/deferred_check.hpp"
 
-#include <algorithm>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
@@ -86,23 +85,12 @@ std::vector<DeferredCheck> MakeChecks(irs::Deferral deferral) {
 
 void AddDeferredChecks(ScanGlobalState& state,
                        std::span<const DeferredCheck> checks) {
-  if (checks.empty()) {
-    return;
-  }
   for (const auto& check : checks) {
     auto& cf = state.col_filters.emplace_back();
     cf.field = check.column;
     cf.filter = check.check.get();
     cf.row_gather = true;
   }
-  auto& filters = state.col_filters;
-  const auto added = filters.end() - checks.size();
-  const auto first_throwing = std::find_if(
-    filters.begin(), added, [](const ScanGlobalState::ColFilter& cf) {
-      return !cf.is_score &&
-             cf.filter->Cast<duckdb::ExpressionFilter>().expr->CanThrow();
-    });
-  std::rotate(first_throwing, added, filters.end());
 }
 
 }  // namespace sdb::connector

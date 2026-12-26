@@ -1,0 +1,63 @@
+statement ok
+CREATE TABLE gco_kv (kind text, val text, a int, b int);
+
+
+statement ok
+INSERT INTO gco_kv VALUES ('int', '10', 1, 2), ('int', '20', 1, 2), ('name', 'abc', 3, 2);
+
+
+query
+SELECT count(*) FROM gco_kv WHERE val IS NOT NULL AND kind = 'int' AND val::int > 5;
+----
+count
+2
+
+
+query
+SELECT count(*) FROM gco_kv WHERE val IS NOT NULL AND kind IN ('int', 'inx', 'iny') AND val::int > 5;
+----
+count
+2
+
+
+query
+SELECT count(*) FROM gco_kv WHERE val IS NOT NULL AND a < b AND val::int > 5;
+----
+count
+2
+
+
+statement ok
+VACUUM gco_kv;
+
+
+query
+SELECT count(*) FROM gco_kv WHERE val IS NOT NULL AND kind = 'int' AND val::int > 5;
+----
+count
+2
+
+
+query
+SELECT count(*) FROM gco_kv WHERE val IS NOT NULL AND kind IN ('int', 'inx', 'iny') AND val::int > 5;
+----
+count
+2
+
+
+query
+SELECT val FROM gco_kv WHERE val IS NOT NULL AND b = 2 AND kind = 'int' AND val::int > 5 ORDER BY val;
+----
+val
+10
+20
+
+
+statement error
+SELECT count(*) FROM gco_kv WHERE val IS NOT NULL AND b = 2 AND val::int > 5;
+----
+<REGEX>:.*abc.*
+
+
+statement ok
+DROP TABLE gco_kv;

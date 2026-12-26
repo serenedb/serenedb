@@ -254,9 +254,12 @@ void ColFilterChain::FinishBind() {
   if (!Empty() && !_sel_data) {
     _sel_data = std::make_shared<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
   }
-  // Reordering must not evaluate a throwing expression on rows an earlier
-  // filter would have excluded (duckdb's AdaptiveFilter applies the same
-  // guard); keep such chains in push order.
+  if (_cols.size() > 1) {
+    absl::c_stable_sort(_cols, [](const Col& lhs, const Col& rhs) {
+      return duckdb::ExpressionHeuristics::Cost(*lhs.filter) <
+             duckdb::ExpressionHeuristics::Cost(*rhs.filter);
+    });
+  }
   const bool can_reorder =
     _cols.size() > 1 && absl::c_none_of(_cols, [](const Col& c) {
       return c.expr->expr->CanThrow();
@@ -264,10 +267,6 @@ void ColFilterChain::FinishBind() {
   if (can_reorder) {
     // The learned order survives rebinding onto the next segment as long as
     // the active filter count is unchanged.
-    absl::c_stable_sort(_cols, [](const Col& lhs, const Col& rhs) {
-      return duckdb::ExpressionHeuristics::Cost(*lhs.filter) <
-             duckdb::ExpressionHeuristics::Cost(*rhs.filter);
-    });
     if (!_adaptive || _adaptive->GetPermutation().size() != _cols.size()) {
       _adaptive = std::make_unique<duckdb::AdaptiveFilter>(_cols.size());
     }

@@ -350,6 +350,9 @@ idx_t ExpressionHeuristics::Cost(const TableFilter& filter) {
     // another filter removes
     return std::numeric_limits<idx_t>::max();
   }
+  if (expr.CanThrow()) {
+    return NumericLimits<idx_t>::Maximum() - 1;
+  }
   if (ExpressionFilter::ContainsInternalFunction(
         expr, DynamicFilterScalarFun::NAME)) {
     return 0;

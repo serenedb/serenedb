@@ -39,14 +39,14 @@ query
 EXPLAIN (FORMAT compact) SELECT id FROM fnbs_t WHERE x > 0;
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=4) Table: fnbs_t; Projections: id; Column Filter: (x IS NOT NULL)
+IRESEARCH_SCAN (est=1) Table: fnbs_t; Projections: id; Column Filter: (x IS NOT NULL)
 
 
 query
 EXPLAIN (FORMAT compact) SELECT id FROM fnbs_t WHERE s.b;
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=4) Table: fnbs_t; Projections: id; Column Filter: s.b
+IRESEARCH_SCAN (est=1) Table: fnbs_t; Projections: id; Column Filter: struct_extract(s, 'b')
 
 
 statement ok

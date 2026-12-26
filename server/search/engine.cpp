@@ -19,39 +19,25 @@
 /// Copyright holder is ArangoDB GmbH, Cologne, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "search/engine.h"
-
-#include <absl/strings/escaping.h>
+#include "search/engine.hpp"
 
 #include <algorithm>
-#include <iresearch/analysis/classification_tokenizer.hpp>
-#include <iresearch/analysis/keyword_tokenizer.hpp>
-#include <iresearch/analysis/nearest_neighbors_tokenizer.hpp>
 #include <iresearch/common/fault_points.hpp>
-#include <iresearch/main/client_config.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/settings.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/down_cast.hpp>
-#include <iresearch/utils/log.hpp>
 #include <iresearch/utils/number_of_cores.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/static_strings.hpp>
 #include <utility>
 
-#include "catalog/catalog.h"
-#include "catalog/entry/inverted_index.h"
-#include "catalog/transaction.h"
-#include "pg/catalog/oids.h"
-#include "pg/connection_context.h"
-#include "query/config.h"
-#include "query/config_variable_names.h"
-#include "search/store.h"
-#include "search/task.h"
-#include "search/wal_recovery.h"
-#include "server/utils/lifecycle.h"
-#include "server/utils/metrics.h"
+#include "catalog/transactions.hpp"
+#include "pg/connection_context.hpp"
+#include "query/config.hpp"
+#include "query/config_variable_names.hpp"
+#include "search/task.hpp"
+#include "search/wal_recovery.hpp"
+#include "server/utils/metrics.hpp"
 
 namespace sdb::search {
 namespace {
@@ -65,11 +51,10 @@ size_t FlushBuildWorkers() noexcept {
 
 const irs::Workers& BuildWorkers() { return GetSearchEngine().BuildWorkers(); }
 
-SearchEngine::SearchEngine(irs::Runtime& runtime)
+SearchEngine::SearchEngine(irs::AsyncRuntime& runtime)
   : _runtime{runtime},
     _build_workers{
-      .scheduler =
-        duckdb::TaskScheduler::GetScheduler(irs::Runtime::Get().Db()),
+      .scheduler = runtime.Scheduler(),
       .account = runtime.Background().Account(),
       .queue = duckdb::TaskSchedulerType::ASYNC,
       .width = FlushBuildWorkers(),
@@ -83,8 +68,7 @@ SearchEngine::SearchEngine(irs::Runtime& runtime)
 
 MergeWorkers SearchEngine::BackgroundMerges() const {
   const auto threads =
-    GetGlobalSetting(duckdb::DBConfig::GetConfig(irs::Runtime::Get().Db()),
-                     kCompactionThreadsSetting)
+    GetGlobalSetting(_runtime.Config(), kCompactionThreadsSetting)
       .GetValue<uint32_t>();
   return {
     .account = _merge_account,
@@ -96,9 +80,8 @@ MergeWorkers SearchEngine::BackgroundMerges() const {
 }
 
 size_t SearchEngine::CompactionMaxMerges() const {
-  return GetGlobalSetting(duckdb::DBConfig::GetConfig(irs::Runtime::Get().Db()),
-                          kCompactionMaxMergesSetting)
-    .GetValue<uint32_t>();
+  return duckdb::Settings::Get<"compaction_max_merges", uint32_t>(
+    _runtime.Config());
 }
 
 MergeWorkers MergeWorkersOf(duckdb::ClientContext& context) {
@@ -118,18 +101,15 @@ MergeContexts::Lease::Lease(MergeContexts& pool, const MergeWorkers& workers)
     }
   }
   if (!_idle.connection) {
-    _idle.connection = MakeConnection(
-      irs::Runtime::Get().Db(),
-      {.user = irs::StaticStrings::kDefaultUser, .role = pg::kRootUser});
-    auto& context = *_idle.connection->context;
-    duckdb::Settings::Set<duckdb::MaxExecutionTimeSetting>(
-      context, duckdb::SetScope::SESSION, duckdb::Value::BIGINT(0));
+    _idle.connection = std::make_unique<duckdb::Connection>();
+    auto& context = ConnectionContext::Get(*_idle.connection->context);
+    context.WorkForServer();
     _idle.account = context.GetSchedulerAccount();
   }
   auto& context = **this;
   context.ClearInterrupt();
   context.SetSchedulerAccount(workers.account);
-  duckdb::ClientConfig::GetConfig(context).threads = workers.threads;
+  context.config.threads = workers.threads;
   metrics::Add(metrics::Gauge::CompactionActive);
 }
 
@@ -137,7 +117,7 @@ MergeContexts::Lease::~Lease() {
   metrics::Sub(metrics::Gauge::CompactionActive);
   auto& context = **this;
   context.SetSchedulerAccount(_idle.account);
-  duckdb::ClientConfig::GetConfig(context).threads.SetInvalid();
+  context.config.threads.SetInvalid();
   absl::MutexLock lock{&_pool._mutex};
   if (!_pool._closed) {
     _pool._idle.push_back(std::move(_idle));
@@ -173,8 +153,11 @@ void SearchEngine::LeaveMerge() noexcept {
 
 void SearchEngine::Start() {
   _loops.Consume(MaintenanceLoop());
-  StartSearchStorageTasks();
-  catalog::Transactions::Get().SettleLog();
+  auto& transactions = catalog::Transactions::Get();
+  for (const auto& store : StoresOf(*transactions.Published())) {
+    store->Start();
+  }
+  transactions.SettleLog();
   SDB_IF_FAILURE("search_start_throws") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }

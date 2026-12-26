@@ -242,6 +242,10 @@ def _published(ctx, args, bench, scale):
         if args.bench_machine:
             result["machine"] = args.bench_machine
         (out / "result.json").write_text(json.dumps(result, indent=4) + "\n")
+        sources = bench.query_sources(p.checkout, args.bench_entry) if p.checkout else {}
+        if sources:
+            (out / "source.json").write_text(json.dumps({"repo": f"serenedb/{p.repo}", "commit": p.commit,
+                                                         "queries": sources}, indent=1) + "\n")
         return Outcome(PASSED, str(out / "result.json"))
 
     return run

@@ -19,10 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <cstdint>
-#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <iresearch/index/merge/merge_profile.hpp>
-#include <iresearch/main/attached_database.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <optional>
 #include <span>
@@ -30,46 +27,41 @@
 #include <tuple>
 #include <vector>
 
-#include "pg/catalog/engine/system_table.h"
-#include "pg/catalog/tables/sdb/merge_rows.h"
-#include "pg/catalog/tables/tables.h"
-#include "search/engine.h"
-#include "search/merge_registry.h"
-
-using irs::pg::kInt4;
-using irs::pg::kInt8;
-using irs::pg::kOid;
-using irs::pg::kText;
-using irs::pg::kTimestamptz;
+#include "catalog/object.hpp"
+#include "pg/catalog/engine/system_table.hpp"
+#include "pg/catalog/tables/sdb/merge_rows.hpp"
+#include "pg/catalog/tables/tables.hpp"
+#include "search/engine.hpp"
+#include "search/merge_registry.hpp"
 
 namespace sdb::pg {
 namespace {
 
 constexpr SystemSqlColumn kSdbMergesHistoryColumns[] = {
-  {"merge_id", kInt8, 0, false, false, 0, 0, SystemKey::None},
-  {"relation_id", kOid, 0, false, false, 0, 0, SystemKey::None},
-  {"origin", kText, 0, false, false, kCCollation, 0, SystemKey::None},
-  {"outcome", kText, 0, false, false, kCCollation, 0, SystemKey::None},
-  {"started", kTimestamptz, 0, false, false, 0, 0, SystemKey::None},
-  {"finished", kTimestamptz, 0, false, false, 0, 0, SystemKey::None},
-  {"total_ms", kInt8, 0, false, false, 0, 0, SystemKey::None},
-  {"threads", kInt4, 0, false, false, 0, 0, SystemKey::None},
-  {"inputs", irs::pg::kInt8Array, kInt8, false, false, 0, 1, SystemKey::None},
-  {"input_docs", kInt8, 0, false, false, 0, 0, SystemKey::None},
-  {"input_live_docs", kInt8, 0, false, false, 0, 0, SystemKey::None},
-  {"input_bytes", kInt8, 0, false, false, 0, 0, SystemKey::None},
-  {"estimated_bytes", kInt8, 0, false, false, 0, 0, SystemKey::None},
-  {"output_docs", kInt8, 0, false, false, 0, 0, SystemKey::None},
-  {"output_bytes", kInt8, 0, false, false, 0, 0, SystemKey::None},
-  {"prepare_ms", kInt8, 0, false, false, 0, 0, SystemKey::None},
-  {"norms_ms", kInt8, 0, false, false, 0, 0, SystemKey::None},
-  {"columns_ms", kInt8, 0, false, false, 0, 0, SystemKey::None},
-  {"columns_commit_ms", kInt8, 0, false, false, 0, 0, SystemKey::None},
-  {"ann_ms", kInt8, 0, false, false, 0, 0, SystemKey::None},
-  {"postings_ms", kInt8, 0, false, false, 0, 0, SystemKey::None},
-  {"commit_ms", kInt8, 0, false, false, 0, 0, SystemKey::None},
-  {"peak_memory_bytes", kInt8, 0, false, false, 0, 0, SystemKey::None},
-  {"error", kText, 0, false, false, kCCollation, 0, SystemKey::None},
+  {"merge_id", irs::pg::kInt8, 0, false, false, 0, 0, SystemKey::None},
+  {"relation_id", irs::pg::kOid, 0, false, false, 0, 0, SystemKey::None},
+  {"origin", irs::pg::kText, 0, false, false, kCCollation, 0, SystemKey::None},
+  {"outcome", irs::pg::kText, 0, false, false, kCCollation, 0, SystemKey::None},
+  {"started", irs::pg::kTimestamptz, 0, false, false, 0, 0, SystemKey::None},
+  {"finished", irs::pg::kTimestamptz, 0, false, false, 0, 0, SystemKey::None},
+  {"total_ms", irs::pg::kInt8, 0, false, false, 0, 0, SystemKey::None},
+  {"threads", irs::pg::kInt4, 0, false, false, 0, 0, SystemKey::None},
+  {"inputs", irs::pg::kInt8Array, irs::pg::kInt8, false, false, 0, 1, SystemKey::None},
+  {"input_docs", irs::pg::kInt8, 0, false, false, 0, 0, SystemKey::None},
+  {"input_live_docs", irs::pg::kInt8, 0, false, false, 0, 0, SystemKey::None},
+  {"input_bytes", irs::pg::kInt8, 0, false, false, 0, 0, SystemKey::None},
+  {"estimated_bytes", irs::pg::kInt8, 0, false, false, 0, 0, SystemKey::None},
+  {"output_docs", irs::pg::kInt8, 0, false, false, 0, 0, SystemKey::None},
+  {"output_bytes", irs::pg::kInt8, 0, false, false, 0, 0, SystemKey::None},
+  {"prepare_ms", irs::pg::kInt8, 0, false, false, 0, 0, SystemKey::None},
+  {"norms_ms", irs::pg::kInt8, 0, false, false, 0, 0, SystemKey::None},
+  {"columns_ms", irs::pg::kInt8, 0, false, false, 0, 0, SystemKey::None},
+  {"columns_commit_ms", irs::pg::kInt8, 0, false, false, 0, 0, SystemKey::None},
+  {"ann_ms", irs::pg::kInt8, 0, false, false, 0, 0, SystemKey::None},
+  {"postings_ms", irs::pg::kInt8, 0, false, false, 0, 0, SystemKey::None},
+  {"commit_ms", irs::pg::kInt8, 0, false, false, 0, 0, SystemKey::None},
+  {"peak_memory_bytes", irs::pg::kInt8, 0, false, false, 0, 0, SystemKey::None},
+  {"error", irs::pg::kText, 0, false, false, kCCollation, 0, SystemKey::None},
 };
 
 constexpr SystemSql kSdbMergesHistorySql{.oid = kSdbMergesHistoryTable,
@@ -94,8 +86,11 @@ class SdbMergesHistory final : public SystemTableScan<kSdbMergesHistorySql> {
  public:
   using SystemTableScan::SystemTableScan;
 
-  static constexpr std::tuple kSources{
-    CatalogSource{kMergeStoreTypes, SystemSchemas::Skip, kStoreIndexes}};
+  static constexpr std::tuple kSources{CatalogSource{
+    .scope = SystemScope::Schemas,
+    .kinds = kMergeStoreKinds,
+    .indexes = kStoreIndexes,
+  }};
 
   static constexpr auto kFinished = Shape<kSql, const FinishedMerge>(
     Col<"merge_id">([](const auto& row) { return row.info.merge_id; }),
@@ -130,18 +125,15 @@ class SdbMergesHistory final : public SystemTableScan<kSdbMergesHistorySql> {
     Col<"error">(
       [](const auto& row) { return NonEmpty(std::string_view{row.error}); }));
 
-  void Row(const duckdb::IndexCatalogEntry& index) { Relation(index.oid); }
-
-  void Row(const duckdb::TableCatalogEntry& table) { Relation(table.oid); }
-
- private:
-  void Relation(duckdb::idx_t relation) {
+  template<typename D>
+  void Row(const catalog::Object& object, const D&) {
+    const auto relation = object.header.oid;
     if (!Allows<"relation_id">(relation)) {
       return;
     }
     if (!_history) {
-      _history = SortedByRelation(search::GetSearchEngine().Registry().History(
-        Database().GetAttached().oid));
+      _history =
+        SortedByRelation(search::GetSearchEngine().Registry().History());
     }
     for (const auto& row :
          MergesOf(std::span<const FinishedMerge>{*_history}, relation)) {
@@ -149,11 +141,13 @@ class SdbMergesHistory final : public SystemTableScan<kSdbMergesHistorySql> {
     }
   }
 
+ private:
   std::optional<std::vector<FinishedMerge>> _history;
 };
 
 }  // namespace
 
-SystemTable gSdbMergesHistory = SystemTableOf<SdbMergesHistory>();
+constinit const SystemTable gSdbMergesHistory =
+  SystemTableOf<SdbMergesHistory>();
 
 }  // namespace sdb::pg

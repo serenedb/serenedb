@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/metrics.h"
+#include "connector/functions/metrics.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/numeric/int128.h>
@@ -149,17 +149,16 @@ void Append(std::vector<T>& source, std::vector<T>& target,
   source = std::vector<T>{};
 }
 
-template<typename T>
-void Append(const Boxed<std::vector<T>>& source, Boxed<std::vector<T>>& target,
-            const duckdb::AggregateInputData& input) {
-  if (!source.data) {
-    return;
-  }
-  if (!target.data) {
-    target.data = Take(*source.data, input);
-    return;
-  }
-  Append(*source.data, *target.data, input);
+void Write(duckdb::Vector& list, duckdb::idx_t row,
+           std::span<const double> values) {
+  auto& child = duckdb::ListVector::GetChildMutable(list);
+  const auto offset = duckdb::ListVector::GetListSize(list);
+  duckdb::ListVector::Reserve(list, offset + values.size());
+  absl::c_copy(values,
+               duckdb::FlatVector::GetDataMutable<double>(child) + offset);
+  duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(list)[row] = {
+    offset, values.size()};
+  duckdb::ListVector::SetListSize(list, offset + values.size());
 }
 
 template<typename T, typename Rank>
@@ -212,6 +211,7 @@ Line Regression(std::span<const Sample> samples, int64_t origin,
   return {.slope = slope, .intercept = mean_y - slope * mean_x};
 }
 
+template<typename Operation>
 struct BoxedOperation {
   template<typename State>
   static void Initialize(State& state) {
@@ -223,7 +223,49 @@ struct BoxedOperation {
     delete state.data;
   }
 
+  template<typename State, typename Op>
+  static void Combine(const State& source, State& target,
+                      duckdb::AggregateInputData& input) {
+    if (!source.data) {
+      return;
+    }
+    if (!target.data) {
+      target.data = Take(*source.data, input);
+      return;
+    }
+    if constexpr (requires { &Operation::Join; }) {
+      Operation::Join(*source.data, *target.data, input);
+    } else {
+      Append(*source.data, *target.data, input);
+    }
+  }
+
+  template<typename Result, typename State>
+  static void Finalize(State& state, Result& target,
+                       duckdb::AggregateFinalizeData& finalize) {
+    if (const auto result = ResultOf(state, finalize)) {
+      target = *result;
+    }
+  }
+
+  template<typename State>
+  static void Finalize(State& state, duckdb::AggregateFinalizeData& finalize) {
+    if (const auto result = ResultOf(state, finalize)) {
+      Write(finalize.result, finalize.result_idx, *result);
+    }
+  }
+
   static bool IgnoreNull() { return true; }
+
+ private:
+  template<typename State>
+  static auto ResultOf(State& state, duckdb::AggregateFinalizeData& finalize) {
+    auto result = state.data ? Operation::Evaluate(*state.data) : std::nullopt;
+    if (!result) {
+      finalize.ReturnNull();
+    }
+    return result;
+  }
 };
 
 // ---- 1. Counters and gauges ----
@@ -275,7 +317,10 @@ double Measure(std::span<const Sample> samples) {
 }
 
 template<Counter Kind, int64_t TicksPerSecond>
-struct CounterOperation : BoxedOperation {
+struct CounterOperation
+  : BoxedOperation<CounterOperation<Kind, TicksPerSecond>> {
+  using Result = std::conditional_t<CountsEvents(Kind), int64_t, double>;
+
   template<typename A, typename B, typename State, typename Op>
   static void Operation(State& state, const A& value, const B& ts,
                         duckdb::AggregateBinaryInput&) {
@@ -284,20 +329,7 @@ struct CounterOperation : BoxedOperation {
     }
   }
 
-  template<typename State, typename Op>
-  static void Combine(const State& source, State& target,
-                      duckdb::AggregateInputData& input) {
-    Append(source, target, input);
-  }
-
-  template<typename Result, typename State>
-  static void Finalize(State& state, Result& target,
-                       duckdb::AggregateFinalizeData& finalize) {
-    if (!state.data) {
-      finalize.ReturnNull();
-      return;
-    }
-    auto& samples = *state.data;
+  static std::optional<Result> Evaluate(std::vector<Sample>& samples) {
     Normalize(samples, [](const Sample& sample) { return sample.value; });
     if constexpr (CountsEvents(Kind)) {
       Result events = 0;
@@ -307,11 +339,11 @@ struct CounterOperation : BoxedOperation {
         events +=
           Kind == Counter::Changes ? current != previous : current < previous;
       }
-      target = events;
+      return events;
     } else if (samples.size() < 2) {
-      finalize.ReturnNull();
+      return std::nullopt;
     } else {
-      target = Measure<Kind, TicksPerSecond>(samples);
+      return Measure<Kind, TicksPerSecond>(samples);
     }
   }
 };
@@ -331,38 +363,23 @@ using PredictionState = Boxed<Prediction>;
 }
 
 template<int64_t TicksPerSecond>
-struct PredictOperation : BoxedOperation {
-  template<typename State, typename Op>
-  static void Combine(const State& source, State& target,
-                      duckdb::AggregateInputData& input) {
-    if (!source.data) {
-      return;
-    }
-    if (!target.data) {
-      target.data = Take(*source.data, input);
-      return;
-    }
-    if (!SameValue(source.data->seconds, target.data->seconds)) {
+struct PredictOperation : BoxedOperation<PredictOperation<TicksPerSecond>> {
+  static void Join(Prediction& source, Prediction& target,
+                   const duckdb::AggregateInputData& input) {
+    if (!SameValue(source.seconds, target.seconds)) {
       ThrowMixedSeconds();
     }
-    Append(source.data->samples, target.data->samples, input);
+    Append(source.samples, target.samples, input);
   }
 
-  template<typename Result, typename State>
-  static void Finalize(State& state, Result& target,
-                       duckdb::AggregateFinalizeData& finalize) {
-    if (!state.data) {
-      finalize.ReturnNull();
-      return;
-    }
-    auto& samples = state.data->samples;
+  static std::optional<double> Evaluate(Prediction& prediction) {
+    auto& samples = prediction.samples;
     Normalize(samples, [](const Sample& sample) { return sample.value; });
     if (samples.size() < 2) {
-      finalize.ReturnNull();
-      return;
+      return std::nullopt;
     }
     const auto line = Regression(samples, samples.back().ts, TicksPerSecond);
-    target = line.intercept + line.slope * state.data->seconds;
+    return line.intercept + line.slope * prediction.seconds;
   }
 };
 
@@ -402,25 +419,12 @@ void PredictUpdate(duckdb::Vector inputs[], duckdb::AggregateInputData&,
 
 // ---- 2. Explicit-bound histograms ----
 
-struct BucketsOperation : BoxedOperation {
-  template<typename State, typename Op>
-  static void Combine(const State& source, State& target,
-                      duckdb::AggregateInputData& input) {
-    Append(source, target, input);
-  }
-
-  template<typename Result, typename State>
-  static void Finalize(State& state, Result& target,
-                       duckdb::AggregateFinalizeData& finalize) {
-    if (!state.data) {
-      finalize.ReturnNull();
-      return;
-    }
-    auto& samples = *state.data;
+struct BucketsOperation : BoxedOperation<BucketsOperation> {
+  static std::optional<std::vector<double>> Evaluate(
+    std::vector<BucketSample>& samples) {
     Normalize(samples, [](const BucketSample& sample) { return sample.total; });
     if (samples.size() < 2) {
-      finalize.ReturnNull();
-      return;
+      return std::nullopt;
     }
     std::vector<double> increase(samples.front().counts.size());
     for (size_t i = 1; i < samples.size(); ++i) {
@@ -438,14 +442,7 @@ struct BucketsOperation : BoxedOperation {
         increase[j] += reset ? current[j] : current[j] - previous[j];
       }
     }
-    auto& child = duckdb::ListVector::GetChildMutable(finalize.result);
-    const auto offset = duckdb::ListVector::GetListSize(finalize.result);
-    duckdb::ListVector::Reserve(finalize.result, offset + increase.size());
-    absl::c_copy(increase,
-                 duckdb::FlatVector::GetDataMutable<double>(child) + offset);
-    target.offset = offset;
-    target.length = increase.size();
-    duckdb::ListVector::SetListSize(finalize.result, offset + increase.size());
+    return increase;
   }
 };
 
@@ -572,17 +569,6 @@ template<Shape Kind>
             ExplicitArguments(Kind)));
 }
 
-template<Shape Kind>
-void Merge(const Histogram& source, Histogram& target) {
-  if (!SameArguments<Kind>(source.arguments, target.arguments) ||
-      source.bounds != target.bounds) {
-    ThrowMixedHistograms<Kind>();
-  }
-  for (size_t i = 0; i != source.counts.size(); ++i) {
-    target.counts[i] += source.counts[i];
-  }
-}
-
 // Bucket i holds values up to bounds[i], the last one values above the last
 // bound. Observations are taken as spread evenly inside a bucket, and the
 // first bucket starts at 0 unless its bound is 0 or less.
@@ -642,22 +628,27 @@ double BucketsBelow(double value, std::span<const double> bounds,
   return below;
 }
 
-std::optional<double> BucketFraction(double lower, double upper,
-                                     std::span<const double> bounds,
-                                     std::span<const double> counts) {
-  const double total = absl::c_accumulate(counts, 0.0);
-  if (bounds.empty() || !(total > 0)) {
+template<typename Below>
+std::optional<double> FractionBetween(double lower, double upper, double total,
+                                      const Below& below) {
+  if (!(total > 0)) {
     return std::nullopt;
   }
   if (std::isnan(lower) || std::isnan(upper)) {
     return kNaN;
   }
-  if (lower >= upper) {
-    return 0.0;
+  return lower >= upper ? 0.0 : (below(upper) - below(lower)) / total;
+}
+
+std::optional<double> BucketFraction(double lower, double upper,
+                                     std::span<const double> bounds,
+                                     std::span<const double> counts) {
+  if (bounds.empty()) {
+    return std::nullopt;
   }
-  return (BucketsBelow(upper, bounds, counts) -
-          BucketsBelow(lower, bounds, counts)) /
-         total;
+  return FractionBetween(
+    lower, upper, absl::c_accumulate(counts, 0.0),
+    [&](double value) { return BucketsBelow(value, bounds, counts); });
 }
 
 // Each observation taken at the middle of its bucket.
@@ -698,47 +689,29 @@ std::optional<double> FinishVariance(std::optional<double> variance) {
 }
 
 template<Shape Kind>
-std::optional<double> Evaluate(const Histogram& histogram) {
-  if constexpr (Kind == Shape::Quantile) {
-    return BucketQuantile(histogram.arguments[0], histogram.bounds,
-                          histogram.counts);
-  } else if constexpr (Kind == Shape::Fraction) {
-    return BucketFraction(histogram.arguments[0], histogram.arguments[1],
-                          histogram.bounds, histogram.counts);
-  } else {
-    return FinishVariance<Kind>(
-      BucketVariance(histogram.bounds, histogram.counts));
-  }
-}
-
-template<Shape Kind>
-struct HistogramOperation : BoxedOperation {
-  template<typename State, typename Op>
-  static void Combine(const State& source, State& target,
-                      duckdb::AggregateInputData& input) {
-    if (!source.data) {
-      return;
+struct HistogramOperation : BoxedOperation<HistogramOperation<Kind>> {
+  static void Join(const Histogram& source, Histogram& target,
+                   const duckdb::AggregateInputData&) {
+    if (!SameArguments<Kind>(source.arguments, target.arguments) ||
+        source.bounds != target.bounds) {
+      ThrowMixedHistograms<Kind>();
     }
-    if (!target.data) {
-      target.data = Take(*source.data, input);
-      return;
+    for (size_t i = 0; i != source.counts.size(); ++i) {
+      target.counts[i] += source.counts[i];
     }
-    Merge<Kind>(*source.data, *target.data);
   }
 
-  template<typename Result, typename State>
-  static void Finalize(State& state, Result& target,
-                       duckdb::AggregateFinalizeData& finalize) {
-    if (!state.data) {
-      finalize.ReturnNull();
-      return;
+  static std::optional<double> Evaluate(const Histogram& histogram) {
+    if constexpr (Kind == Shape::Quantile) {
+      return BucketQuantile(histogram.arguments[0], histogram.bounds,
+                            histogram.counts);
+    } else if constexpr (Kind == Shape::Fraction) {
+      return BucketFraction(histogram.arguments[0], histogram.arguments[1],
+                            histogram.bounds, histogram.counts);
+    } else {
+      return FinishVariance<Kind>(
+        BucketVariance(histogram.bounds, histogram.counts));
     }
-    const auto result = Evaluate<Kind>(*state.data);
-    if (!result) {
-      finalize.ReturnNull();
-      return;
-    }
-    target = *result;
   }
 };
 
@@ -1136,23 +1109,6 @@ double ExponentialBelow(double value, const ExponentialHistogram& histogram) {
   return below;
 }
 
-std::optional<double> ExponentialFraction(
-  double lower, double upper, const ExponentialHistogram& histogram) {
-  const double total = Total(histogram);
-  if (!(total > 0)) {
-    return std::nullopt;
-  }
-  if (std::isnan(lower) || std::isnan(upper)) {
-    return kNaN;
-  }
-  if (lower >= upper) {
-    return 0.0;
-  }
-  return (ExponentialBelow(upper, histogram) -
-          ExponentialBelow(lower, histogram)) /
-         total;
-}
-
 // Each observation taken at the geometric middle of its bucket, zeros at 0.
 std::optional<double> ExponentialVariance(
   const ExponentialHistogram& histogram) {
@@ -1311,48 +1267,27 @@ template<Shape Kind>
 }
 
 template<Shape Kind>
-std::optional<double> Evaluate(const ExponentialAggregate& aggregate) {
-  if constexpr (Kind == Shape::Quantile) {
-    return ExponentialQuantile(aggregate.arguments[0], aggregate.histogram);
-  } else if constexpr (Kind == Shape::Fraction) {
-    return ExponentialFraction(aggregate.arguments[0], aggregate.arguments[1],
-                               aggregate.histogram);
-  } else {
-    return FinishVariance<Kind>(ExponentialVariance(aggregate.histogram));
-  }
-}
-
-template<Shape Kind>
-struct ExponentialOperation : BoxedOperation {
-  template<typename State, typename Op>
-  static void Combine(const State& source, State& target,
-                      duckdb::AggregateInputData& input) {
-    if (!source.data) {
-      return;
-    }
-    if (!target.data) {
-      target.data = Take(*source.data, input);
-      return;
-    }
-    if (!SameArguments<Kind>(source.data->arguments, target.data->arguments)) {
+struct ExponentialOperation : BoxedOperation<ExponentialOperation<Kind>> {
+  static void Join(const ExponentialAggregate& source,
+                   ExponentialAggregate& target,
+                   const duckdb::AggregateInputData&) {
+    if (!SameArguments<Kind>(source.arguments, target.arguments)) {
       ThrowMixedArguments<Kind>();
     }
-    Merge(target.data->histogram, source.data->histogram, 1);
+    Merge(target.histogram, source.histogram, 1);
   }
 
-  template<typename Result, typename State>
-  static void Finalize(State& state, Result& target,
-                       duckdb::AggregateFinalizeData& finalize) {
-    if (!state.data) {
-      finalize.ReturnNull();
-      return;
+  static std::optional<double> Evaluate(const ExponentialAggregate& aggregate) {
+    if constexpr (Kind == Shape::Quantile) {
+      return ExponentialQuantile(aggregate.arguments[0], aggregate.histogram);
+    } else if constexpr (Kind == Shape::Fraction) {
+      const auto& histogram = aggregate.histogram;
+      return FractionBetween(
+        aggregate.arguments[0], aggregate.arguments[1], Total(histogram),
+        [&](double value) { return ExponentialBelow(value, histogram); });
+    } else {
+      return FinishVariance<Kind>(ExponentialVariance(aggregate.histogram));
     }
-    const auto result = Evaluate<Kind>(*state.data);
-    if (!result) {
-      finalize.ReturnNull();
-      return;
-    }
-    target = *result;
   }
 };
 
@@ -1431,20 +1366,8 @@ void Trim(ExponentialBuckets& buckets) {
   buckets.offset += static_cast<int64_t>(first);
 }
 
-template<typename T>
-void WriteList(duckdb::Vector& list, duckdb::idx_t row,
-               std::span<const T> values) {
-  auto& child = duckdb::ListVector::GetChildMutable(list);
-  const auto offset = duckdb::ListVector::GetListSize(list);
-  duckdb::ListVector::Reserve(list, offset + values.size());
-  absl::c_copy(values, duckdb::FlatVector::GetDataMutable<T>(child) + offset);
-  duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(list)[row] = {
-    offset, values.size()};
-  duckdb::ListVector::SetListSize(list, offset + values.size());
-}
-
-void WriteHistogram(duckdb::Vector& result, duckdb::idx_t row,
-                    const ExponentialHistogram& histogram) {
+void Write(duckdb::Vector& result, duckdb::idx_t row,
+           const ExponentialHistogram& histogram) {
   auto& fields = duckdb::StructVector::GetEntries(result);
   duckdb::FlatVector::GetDataMutable<int32_t>(fields[kScale])[row] =
     histogram.scale;
@@ -1452,31 +1375,20 @@ void WriteHistogram(duckdb::Vector& result, duckdb::idx_t row,
     histogram.zero;
   duckdb::FlatVector::GetDataMutable<int32_t>(fields[kPositiveOffset])[row] =
     static_cast<int32_t>(histogram.positive.offset);
-  WriteList<double>(fields[kPositiveCounts], row, histogram.positive.counts);
+  Write(fields[kPositiveCounts], row, histogram.positive.counts);
   duckdb::FlatVector::GetDataMutable<int32_t>(fields[kNegativeOffset])[row] =
     static_cast<int32_t>(histogram.negative.offset);
-  WriteList<double>(fields[kNegativeCounts], row, histogram.negative.counts);
+  Write(fields[kNegativeCounts], row, histogram.negative.counts);
 }
 
-struct ExponentialIncreaseOperation : BoxedOperation {
-  template<typename State, typename Op>
-  static void Combine(const State& source, State& target,
-                      duckdb::AggregateInputData& input) {
-    Append(source, target, input);
-  }
-
-  template<typename State>
-  static void Finalize(State& state, duckdb::AggregateFinalizeData& finalize) {
-    if (!state.data) {
-      finalize.ReturnNull();
-      return;
-    }
-    auto& samples = *state.data;
+struct ExponentialIncreaseOperation
+  : BoxedOperation<ExponentialIncreaseOperation> {
+  static std::optional<ExponentialHistogram> Evaluate(
+    std::vector<ExponentialSample>& samples) {
     Normalize(samples,
               [](const ExponentialSample& sample) { return sample.total; });
     if (samples.size() < 2) {
-      finalize.ReturnNull();
-      return;
+      return std::nullopt;
     }
     std::vector<const ExponentialHistogram*> histograms;
     histograms.reserve(samples.size());
@@ -1500,7 +1412,7 @@ struct ExponentialIncreaseOperation : BoxedOperation {
     }
     Trim(increase.positive);
     Trim(increase.negative);
-    WriteHistogram(finalize.result, finalize.result_idx, increase);
+    return increase;
   }
 };
 
@@ -1575,7 +1487,7 @@ duckdb::AggregateFunction MakeAggregate(
 template<Counter Kind, int64_t TicksPerSecond>
 duckdb::AggregateFunction CounterFunction(const duckdb::LogicalType& ts) {
   using Op = CounterOperation<Kind, TicksPerSecond>;
-  using Result = std::conditional_t<CountsEvents(Kind), int64_t, double>;
+  using Result = typename Op::Result;
   return MakeAggregate<SeriesState, Op>(
     {duckdb::LogicalType::DOUBLE, ts},
     CountsEvents(Kind) ? duckdb::LogicalType::BIGINT
@@ -1640,16 +1552,14 @@ duckdb::AggregateFunctionSet HistogramFunctions() {
 
 }  // namespace
 
-void RegisterMetricsFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::BuiltinFunctions loader{db};
-
+void RegisterMetricsFunctions(duckdb::BuiltinFunctions& loader) {
   auto increase = CounterFunctions<Counter::Increase>("otel_increase");
   for (const auto id : kTimestamps) {
     const duckdb::LogicalType ts{id};
     increase.AddFunction(MakeAggregate<BucketsState, BucketsOperation>(
       {Buckets(), ts}, Buckets(), BucketsUpdate,
-      duckdb::AggregateFunction::StateFinalize<
-        BucketsState, duckdb::list_entry_t, BucketsOperation>));
+      duckdb::AggregateFunction::StateVoidFinalize<BucketsState,
+                                                   BucketsOperation>));
     increase.AddFunction(
       MakeAggregate<ExponentialSeriesState, ExponentialIncreaseOperation>(
         {ExponentialHistogramType(), ts}, ExponentialHistogramType(),

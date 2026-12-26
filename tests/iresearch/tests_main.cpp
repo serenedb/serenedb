@@ -51,9 +51,10 @@
 #include <limits>
 #include <vector>
 
-#include "app/embedded.h"
-#include "gtest_command.h"
+#include "app/embedded.hpp"
+#include "gtest_command.hpp"
 #include "index/doc_generator.hpp"
+#include "test_functions.hpp"
 #include "test_resources.hpp"
 #include "tests_config.hpp"
 #include "tests_shared.hpp"
@@ -287,12 +288,12 @@ bool IsLoadTest(std::string_view file) {
 
 int RunIResearchTests(int argc, char* argv[], const char* command,
                       bool (*mine)(std::string_view file)) {
-  // SDB_* needs a Logger installed before it fires. irs::Runtime wires
-  // duckdb::LogManager into the shim during Initialize(). Tear it down
-  // before the command returns -- duckdb's BlockAllocator dtor reads a
-  // thread_local cache that libc destroys *before* static dtors, so any
-  // duckdb::DuckDB whose lifetime extends to the static-dtor phase trips
-  // heap-use-after-free.
+  // SDB_* needs a Logger installed before it fires, and irs::Runtime
+  // installs it. Tear it down before the command returns -- the
+  // BlockAllocator dtor reads a thread_local cache that libc destroys
+  // *before* static dtors, so a runtime whose lifetime extends to the
+  // static-dtor phase trips heap-use-after-free.
+  sdb::test::AddTestFunctions();
   sdb::app::StartEmbedded(true);
 
   auto args = sdb::test::CommandArgv(argc, argv, command);

@@ -18,15 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "search/merge_registry.h"
+#include "search/merge_registry.hpp"
 
 #include <iresearch/common/types/timestamp.hpp>
-#include <iresearch/main/config.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <utility>
-
-#include "query/config.h"
-#include "query/config_variable_names.h"
 
 namespace sdb::search {
 namespace {
@@ -36,19 +33,17 @@ duckdb::timestamp_tz_t Now() {
 }
 
 size_t HistorySize() {
-  return GetGlobalSetting(duckdb::DBConfig::GetConfig(irs::Runtime::Get().Db()),
-                          kSdbMergesHistorySizeSetting)
-    .GetValue<uint64_t>();
+  return duckdb::Settings::Get<"sdb_merges_history_size", uint64_t>(
+    irs::Runtime::Get().Config());
 }
 
 }  // namespace
 
-MergeInfo DescribeMerge(uint64_t merge_id, duckdb::idx_t database,
-                        duckdb::idx_t relation, MergeOrigin origin,
+MergeInfo DescribeMerge(uint64_t merge_id, duckdb::idx_t relation,
+                        MergeOrigin origin,
                         std::span<const irs::SegmentView> inputs) {
   MergeInfo info{
     .merge_id = merge_id,
-    .database = database,
     .relation = relation,
     .origin = origin,
     .started = Now(),
@@ -121,22 +116,19 @@ RunningMergeRow MergeRegistry::Entry::Snapshot() const {
   };
 }
 
-std::vector<RunningMergeRow> MergeRegistry::Running(
-  duckdb::idx_t database) const {
+std::vector<RunningMergeRow> MergeRegistry::Running() const {
   std::vector<RunningMergeRow> rows;
   absl::MutexLock lock{&_mutex};
+  rows.reserve(_running.size());
   for (const auto* entry : _running) {
-    if (entry->Database() == database) {
-      rows.push_back(entry->Snapshot());
-    }
+    rows.push_back(entry->Snapshot());
   }
   return rows;
 }
 
-std::vector<FinishedMerge> MergeRegistry::History(duckdb::idx_t database) {
-  return _history.Get(HistorySize(), [&](const FinishedMerge& row) {
-    return row.info.database == database;
-  });
+std::vector<FinishedMerge> MergeRegistry::History() {
+  return _history.Get(HistorySize(),
+                      [](const FinishedMerge&) { return true; });
 }
 
 }  // namespace sdb::search

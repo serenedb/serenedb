@@ -12,34 +12,34 @@ statement ok
 DETACH pg_admin_${__DATABASE__};
 
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s1 (TYPE POSTGRES)
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s1 (TYPE POSTGRES, USE_INFORMATION_SCHEMA_INTROSPECTION false)
 
 statement ok
-CREATE OR REPLACE TABLE s1.test(i BIGINT PRIMARY KEY, j BIGINT DEFAULT 42);
+CREATE OR REPLACE TABLE s1.public.test(i BIGINT PRIMARY KEY, j BIGINT DEFAULT 42);
 
 query rowsort
-DESCRIBE s1.test
+DESCRIBE s1.public.test
 ----
 column_name	column_type	null	key	default	extra
 i	BIGINT	NO	PRI	NULL	NULL
 j	BIGINT	YES	NULL	42	NULL
 
-# more complex default
+# A changed table is described again, so the default is shown as PostgreSQL prints it.
 statement ok
-CREATE OR REPLACE TABLE s1.test2(s VARCHAR DEFAULT 'hello, '||'world');
+CREATE OR REPLACE TABLE s1.public.test2(s VARCHAR DEFAULT 'hello, '||'world');
 
 query
-DESCRIBE s1.test2
+DESCRIBE s1.public.test2
 ----
 column_name	column_type	null	key	default	extra
-s	VARCHAR	YES	NULL	('hello, ' || 'world')	NULL
+s	VARCHAR	YES	NULL	('hello, '::text || 'world'::text)	NULL
 
 # DEFAULT in INSERT
 statement ok
-INSERT INTO s1.test2 VALUES (DEFAULT);
+INSERT INTO s1.public.test2 VALUES (DEFAULT);
 
 query
-SELECT * FROM s1.test2
+SELECT * FROM s1.public.test2
 ----
 s
 hello, world
@@ -47,10 +47,10 @@ hello, world
 # clear cache and reload from Postgres itself
 # PostgreSQL reports the primary key and default after the cache is cleared.
 statement ok
-CALL pg_clear_cache()
+CALL sdb_clear_server_cache('s1')
 
 query rowsort
-DESCRIBE s1.test
+DESCRIBE s1.public.test
 ----
 column_name	column_type	null	key	default	extra
 i	BIGINT	NO	PRI	NULL	NULL
@@ -61,13 +61,13 @@ j	BIGINT	YES	NULL	42	NULL
 foreach introspect false true
 
 statement ok
-SET pg_use_information_schema_introspection = ${introspect};
+ALTER SERVER s1 OPTIONS (SET use_information_schema_introspection '${introspect}');
 
 statement ok
-CALL pg_clear_cache();
+CALL sdb_clear_server_cache('s1');
 
 query
-DESCRIBE s1.test2
+DESCRIBE s1.public.test2
 ----
 column_name	column_type	null	key	default	extra
 s	VARCHAR	YES	NULL	('hello, '::text || 'world'::text)	NULL
@@ -90,7 +90,7 @@ statement ok
 CALL postgres_execute('s1', 'INSERT INTO test(i) VALUES (1)');
 
 query
-SELECT i, j FROM s1.test;
+SELECT i, j FROM s1.public.test;
 ----
 i	j
 1	42

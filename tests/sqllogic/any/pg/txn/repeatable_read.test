@@ -11,6 +11,7 @@
 #   9. Autocommit vs snapshot
 #  10. Empty table / boundary cases
 #  11. Snapshot timing (snapshot at first data-access, not at BEGIN)
+#  12. Which statements take the snapshot
 #
 # TODO(mkornaukhov): Add DDL interaction tests
 #   - conn1 in repeatable read txn, conn2 does ALTER TABLE ADD COLUMN
@@ -102,7 +103,7 @@ INSERT INTO t VALUES (5, 50);
 statement ok
 UPDATE t SET value = 999 WHERE key = 1;
 
-# conn2 starts its own transaction and reads — must see only committed data
+# conn2 starts its own transaction and reads -- must see only committed data
 connection conn2
 statement ok
 BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ;
@@ -128,7 +129,7 @@ ROLLBACK;
 ###############################################################################
 # 4. No nonrepeatable reads
 #    conn2 reads a row, conn1 updates and commits it,
-#    conn2 reads the same row again — must see the original value
+#    conn2 reads the same row again -- must see the original value
 ###############################################################################
 
 connection conn2
@@ -153,7 +154,7 @@ UPDATE t SET value = 999 WHERE key = 1;
 statement ok
 COMMIT;
 
-# Second read by conn2 — must still see the original value
+# Second read by conn2 -- must still see the original value
 connection conn2
 query
 SELECT value FROM t WHERE key = 1;
@@ -180,7 +181,7 @@ UPDATE t SET value = 10 WHERE key = 1;
 ###############################################################################
 # 5. No phantom reads
 #    conn2 runs a range query, conn1 inserts a new row and commits,
-#    conn2 runs the same range query — must NOT see the new row
+#    conn2 runs the same range query -- must NOT see the new row
 ###############################################################################
 
 connection conn2
@@ -201,7 +202,7 @@ key	value
 statement ok
 INSERT INTO t VALUES (5, 50);
 
-# Second range query by conn2 — must return the same set of rows
+# Second range query by conn2 -- must return the same set of rows
 connection conn2
 query
 SELECT * FROM t WHERE key >= 1 AND key <= 10 ORDER BY key;
@@ -230,7 +231,7 @@ key	value
 # 6. Read-your-own-writes edge cases
 ###############################################################################
 
-# 7a. Multiple updates to the same row — final read sees last update
+# 7a. Multiple updates to the same row -- final read sees last update
 statement ok
 BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ;
 
@@ -252,7 +253,7 @@ value
 statement ok
 ROLLBACK;
 
-# 7b. DELETE then SELECT — row should be gone
+# 7b. DELETE then SELECT -- row should be gone
 statement ok
 BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ;
 
@@ -286,7 +287,7 @@ key	value
 statement ok
 ROLLBACK;
 
-# 7d. INSERT, DELETE the inserted row, then SELECT — row should be gone
+# 7d. INSERT, DELETE the inserted row, then SELECT -- row should be gone
 statement ok
 BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ;
 
@@ -396,7 +397,7 @@ UPDATE t SET value = 777 WHERE key = 1;
 statement ok
 ROLLBACK;
 
-# conn2 reads again — must still see the original value (not 777)
+# conn2 reads again -- must still see the original value (not 777)
 connection conn2
 query
 SELECT value FROM t WHERE key = 1;
@@ -447,7 +448,7 @@ UPDATE t SET value = 999 WHERE key = 1;
 statement ok
 DELETE FROM t WHERE key = 2;
 
-# conn2 re-reads — must see its original snapshot
+# conn2 re-reads -- must see its original snapshot
 connection conn2
 query
 SELECT * FROM t ORDER BY key;
@@ -533,7 +534,7 @@ BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ;
 statement ok
 INSERT INTO t_empty VALUES (2, 200);
 
-# conn2's first read — SEES key=2 because snapshot is taken NOW
+# conn2's first read -- SEES key=2 because snapshot is taken NOW
 connection conn2
 query
 SELECT * FROM t_empty ORDER BY id;
@@ -546,7 +547,7 @@ id	val
 statement ok
 INSERT INTO t_empty VALUES (3, 300);
 
-# conn2's second read — must NOT see key=3, snapshot was pinned at first read
+# conn2's second read -- must NOT see key=3, snapshot was pinned at first read
 connection conn2
 query
 SELECT * FROM t_empty ORDER BY id;
@@ -567,3 +568,96 @@ id	val
 1	100
 2	200
 3	300
+
+
+###############################################################################
+# 12. Every query takes the snapshot, also one without FROM; SHOW and SET don't
+###############################################################################
+
+statement ok
+CREATE TABLE t_snapshot(id INT);
+
+connection conn2
+statement ok
+BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ;
+
+connection conn2
+query
+SHOW TRANSACTION ISOLATION LEVEL;
+----
+transaction_isolation
+repeatable read
+
+connection conn2
+statement ok
+SET application_name = 'before_the_snapshot';
+
+statement ok
+INSERT INTO t_snapshot VALUES (1);
+
+connection conn2
+query
+SELECT (SELECT COUNT(*) FROM t_snapshot) AS cnt;
+----
+cnt
+1
+
+statement ok
+INSERT INTO t_snapshot VALUES (2);
+
+connection conn2
+query
+SELECT (SELECT COUNT(*) FROM t_snapshot) AS cnt;
+----
+cnt
+1
+
+connection conn2
+statement ok
+COMMIT;
+
+connection conn2
+statement ok
+BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ;
+
+connection conn2
+statement ok
+SELECT 1;
+
+statement ok
+INSERT INTO t_snapshot VALUES (3);
+
+connection conn2
+query
+SELECT COUNT(*) AS cnt FROM t_snapshot;
+----
+cnt
+2
+
+connection conn2
+statement ok
+COMMIT;
+
+connection conn2
+statement ok
+BEGIN TRANSACTION ISOLATION LEVEL READ COMMITTED;
+
+connection conn2
+statement ok
+SHOW TIME ZONE;
+
+connection conn2
+statement ok
+SET TRANSACTION ISOLATION LEVEL REPEATABLE READ;
+
+connection conn2
+statement ok
+SELECT 1;
+
+connection conn2
+statement error SET TRANSACTION ISOLATION LEVEL must be called before any query
+SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
+
+connection conn2
+statement ok
+ROLLBACK;

@@ -29,12 +29,12 @@
 #include <iresearch/execution/physical_operator_states.hpp>
 #include <iresearch/execution/physical_plan_generator.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/main/query_result.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/parser/statement/logical_plan_statement.hpp>
 #include <iresearch/planner/operator/logical_extension_operator.hpp>
 #include <iresearch/storage/temporary_memory_manager.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <utility>
 
 #include "iresearch/index/file_names.hpp"
@@ -76,8 +76,7 @@ struct MergeWorkGlobalState final : duckdb::GlobalSourceState {
     : run{run},
       reservation{
         duckdb::TemporaryMemoryManager::Get(context).Register(context)},
-      admission{
-        MergeAdmission::Get(duckdb::DatabaseInstance::GetDatabase(context))},
+      admission{MergeAdmission::Get()},
       waker{std::make_shared<MergeWaker>(*this)} {
     run.plan.Memory().Attach(context, *reservation);
   }
@@ -163,8 +162,8 @@ class PhysicalMergeWork final : public duckdb::PhysicalOperator {
 duckdb::SourceResultType PhysicalMergeWork::GetDataInternal(
   duckdb::ExecutionContext&, duckdb::DataChunk&,
   duckdb::OperatorSourceInput& input) const {
-  auto& global = input.global_state.Cast<MergeWorkGlobalState>();
-  auto& local = input.local_state.Cast<MergeWorkLocalState>();
+  auto& global = utils::downCast<MergeWorkGlobalState>(input.global_state);
+  auto& local = utils::downCast<MergeWorkLocalState>(input.local_state);
   if (!local.item) {
     Guard guard{global.lock};
     if (_run.failed || _run.stages.Done()) {

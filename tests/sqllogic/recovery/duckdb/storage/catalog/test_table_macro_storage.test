@@ -26,10 +26,8 @@ SELECT * FROM xt(10, '*') ORDER BY  height limit 1;
 statement ok
 CREATE TEMPORARY MACRO my_seq(start , finish, stride:=3) as TABLE SELECT  * FROM generate_series(start , finish , stride);
 
-# serened, as PostgreSQL, finds a temporary function only through its schema pg_temp (sdb/pg/rbac/enf_temp_routines.test),
-# so the calls name it, and after a restart pg_temp has no my_seq
 query rowsort
-SELECT * FROM pg_temp.my_seq(0,6);
+SELECT * FROM my_seq(0,6);
 ----
 0
 3
@@ -50,9 +48,9 @@ SELECT * FROM xt(100, 'joe');
 statement ok
 DROP MACRO TABLE xt;
 
-# as above
+# a temporary macro is gone after the restart
 statement error
-SELECT * from pg_temp.my_seq(0,10,2);
+SELECT * from my_seq(0,10,2);
 
 # create another macro to check  the WAL
 statement ok

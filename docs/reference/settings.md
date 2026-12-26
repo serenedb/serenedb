@@ -68,6 +68,8 @@ A query can change a setting with `set_config(name, value, is_local)`, which act
 
 <SqlLogicTest id="reference/settings/current_setting" />
 
+A setting whose default is `NULL` reads as an empty text until it is set.
+
 The `pg_settings` view lists the settings with their values. Its `context` column tells [who may change a setting](#who-may-change-and-read-settings):
 
 <SqlLogicTest id="reference/settings/pg_settings" />
@@ -92,8 +94,8 @@ Some settings can be read only by a superuser or a member of `pg_read_all_settin
 
 - The settings that name a directory or file on the server, such as `temp_directory`.
 - Most settings of object stores and HTTP requests, such as `s3_region` and `http_timeout`.
-- The settings of the database connectors and of Parquet, JSON and Iceberg files.
-- A few more, such as `Calendar` and `geometry_always_xy`.
+- The time limits of the database connectors, such as `pg_statement_timeout_millis`.
+- `parquet_metadata_cache` and most settings of Iceberg tables.
 
 `SHOW ALL`, `pg_settings` and `sdb_settings()` leave out the settings a role cannot read, and `SHOW` of such a setting fails:
 
@@ -109,7 +111,6 @@ The settings that hold credentials or authentication rules can be read only by a
 - `hba`
 - `http_proxy_password`
 - `http_proxy_username`
-- `pg_oauth_token`
 - `s3_access_key_id`
 - `s3_secret_access_key`
 - `s3_session_token`
@@ -274,7 +275,7 @@ Where `NULL` values sort can also depend on the direction. With `nulls_last_on_a
 
 <SqlLogicTest id="reference/settings/write_log" />
 
-When the logger records warnings (`enable_logging` is on and `logging_level` is `WARNING` or lower), `warnings_as_errors` makes a `WARNING` from `write_log` fail the statement with the supplied message. The server's own warnings, and one written with `scope := 'database'`, are only recorded.
+When the logger records warnings (`enable_logging` is on and `logging_level` is `WARNING` or lower), `warnings_as_errors` makes a statement that gives a warning fail with the text of the warning, whether the warning would go to its client, such as `there is no transaction in progress`, or comes from `write_log`. The server's own warnings, one written with `scope := 'database'`, and those of a login are only recorded.
 
 At the `DEBUG` level, the logger keeps the text of each query as a message of the type `QueryLog`:
 
@@ -288,14 +289,14 @@ At the `DEBUG` level, the logger keeps the text of each query as a message of th
 
 ## Error messages
 
-`errors_as_json` makes [`serenedb shell`](./cli/serenedb-shell.md) print each error as one JSON object, which a script can parse. Some errors add fields of their own, such as the name that was not found and where the query names it:
+`errors_as_json` makes [`serenedb shell`](./cli/serenedb-shell.md) print each error as one JSON object, which a script can parse. It has the [SQLSTATE](./error-codes.md) of the error and, where there is one, the position in the query, counted from 0, a detail and a hint:
 
 ```bash
-serenedb shell -c "SET errors_as_json = true; SELECT * FROM nonexistent_tbl;"
+serenedb shell -c "SET errors_as_json = true; CREATE TABLE items (id INTEGER); SELECT * FROM item;"
 ```
 
 ```json
-{"exception_type":"Catalog","exception_message":"Table with name nonexistent_tbl does not exist!\nDid you mean \"pg_partitioned_table\"?","candidates":"pg_partitioned_table","position":"41","name":"nonexistent_tbl","error_subtype":"MISSING_ENTRY","type":"Table","location":"[41,15]"}
+{"exception_type":"Invalid Input","exception_message":"relation \"item\" does not exist","sqlstate":"42P01","position":"74","hint":"Did you mean \"items\"?"}
 ```
 
 Clients over the PostgreSQL protocol get the usual error messages either way.
@@ -333,7 +334,7 @@ A table compresses its text columns in segments of about twice its block size.
 
 ## PRAGMA statements
 
-`PRAGMA` statements return information about the server and its databases, take an action, or change a setting in a short form. `PRAGMA name = value` is not supported: use `SET name = value`.
+`PRAGMA` statements return information about the server and its databases, take an action, or change a setting in a short form. A short form is a `SET` too: it needs the same privilege, `lock_configuration` refuses it, and `ROLLBACK` undoes it. `PRAGMA name = value` is not supported: use `SET name = value`.
 
 | PRAGMA | Table function or view | What it does |
 | --- | --- | --- |
@@ -423,30 +424,24 @@ The same holds for `PRAGMA add_parquet_key`. `PRAGMA version` and the statements
 | `stats` | `VARIANT` | The statistics of the segment, such as its minimum, its maximum and whether it holds `NULL` values. |
 | `has_updates` | `BOOLEAN` | Whether rows of the segment were updated after it was written. |
 | `persistent` | `BOOLEAN` | Always true. |
-| `block_id` | `BIGINT` | Always `-1`. |
 | `block_offset` | `BIGINT` | Where the segment starts in its file. |
-| `additional_block_ids` | `BIGINT[]` | Always empty. |
 | `segment_info` | `VARCHAR` | Details of the compressed segment, only with `include_segment_info := true`. |
 
 ### Database size
 
-`PRAGMA database_size` returns one row per database, with its size on disk and the server's memory use:
+`PRAGMA database_size` returns one row per database of this server, with its size on disk and the server's memory use:
 
 <SqlLogicTest id="reference/settings/pragma_database_size" hideResult />
 
 | Column | Type | Description |
 | --- | --- | --- |
 | `database_name` | `VARCHAR` | The name of the database. |
-| `database_size` | `VARCHAR` | The size on disk of the database's tables and inverted indexes. For an attached PostgreSQL or ClickHouse database, the size that server reports, and `0 bytes` for an Iceberg catalog. |
-| `block_size` | `BIGINT` | The block size of tables created in the database without one of their own: its `BLOCK_SIZE`, or else `default_block_size`. `0` for an attached database. |
-| `total_blocks` | `BIGINT` | Always `0`. |
-| `used_blocks` | `BIGINT` | Always `0`. |
-| `free_blocks` | `BIGINT` | Always `0`. |
-| `wal_size` | `VARCHAR` | Always `0 bytes`. |
+| `database_size` | `VARCHAR` | The size on disk of the database's tables and inverted indexes. |
+| `block_size` | `BIGINT` | The block size of tables created in the database without one of their own: its `BLOCK_SIZE`, or else `default_block_size`. |
 | `memory_usage` | `VARCHAR` | The memory in use that `memory_limit` caps, the same in every row. |
 | `memory_limit` | `VARCHAR` | The value of `memory_limit`, the same in every row. |
 
-A database whose size cannot be read, such as an attached PostgreSQL database whose server is down, is left out with a warning, and the other databases are still listed.
+Databases of other servers, attached or made with [`CREATE SERVER`](./sql/statements/create-server.md), are not listed.
 
 <a id="information-on-serenedb"></a>
 <a id="platform"></a>
@@ -557,7 +552,6 @@ The write-ahead log, snapshots and the layout of data on disk.
 | `max_wal_size` | The size of the write-ahead log written since the last snapshot at which the server writes a snapshot and removes the log files it covers, such as `1GB` or `64MB`. It bounds the log on disk and the part of it a restart replays. A snapshot larger than this value raises the threshold to its own size. | `VARCHAR` | `GLOBAL` | `superuser` | `1GB` |
 | `row_group_size` | Rows per row group in tables and inverted indexes on views created afterwards. `WITH (row_group_size = ...)` overrides it, and existing ones keep their size. | `UINTEGER` | `SESSION` | `user` | `122880` |
 | `storage_block_prefetch` | When storage blocks are read ahead: `REMOTE_ONLY` for remote files, `ALWAYS_PREFETCH` for all files, `NEVER` for none. | `VARCHAR` | `GLOBAL` | `superuser` | `REMOTE_ONLY` |
-| `storage_compatibility_version` | The storage version, such as `sdb_v1`, whose format `json_serialize_sql` writes: the fields that version lacks are left out. `sdb_latest` writes them all. | `VARCHAR` | `GLOBAL` | `superuser` | `sdb_latest` |
 
 ### Query execution and the optimizer
 
@@ -596,34 +590,30 @@ Session state, and the settings PostgreSQL clients read or set when they connect
 
 | Name | Description | Type | Scope | Context | Default value |
 | --- | --- | --- | --- | --- | --- |
-| `access_mode` | Whether databases open read-only: `automatic`, `read_only` or `read_write`. It cannot change while the server runs. | `VARCHAR` | `GLOBAL` | `superuser` | `automatic` |
 | `application_name` | The name of the client application, shown in `pg_stat_activity`. Clients usually set it when they connect. | `VARCHAR` | `SESSION` | `user` |  |
 | `archive_command` | Kept for PostgreSQL clients that read it. It has no effect and cannot be changed. | `VARCHAR` | read-only | `internal` |  |
 | `archive_mode` | Kept for PostgreSQL clients that read it. It has no effect and cannot be changed. | `VARCHAR` | read-only | `internal` | `off` |
 | `bytea_output` | The output format of `bytea` values: `hex` or `escape`. | `VARCHAR` | `SESSION` | `user` | `hex` |
-| `Calendar` | The calendar used to compute the parts of timestamps with time zone, such as `gregorian`. | `VARCHAR` | `SESSION` | `superuser` | `gregorian` |
-| `check_function_bodies` | Accepted for PostgreSQL compatibility. Setting it `off` gives a warning, and function bodies are still checked. | `BOOLEAN` | `SESSION` | `user` | `on` |
+| `Calendar` | The calendar used to compute the parts of timestamps with time zone, such as `gregorian`. | `VARCHAR` | `SESSION` | `user` | `gregorian` |
+| `check_function_bodies` | Whether `CREATE FUNCTION` and `CREATE PROCEDURE` check a body that is given as a string, and `CREATE MACRO` the text of the macro: that it parses, and that the tables, columns and functions it uses exist. Off, the errors come when the function is called. A macro has to parse in any case. | `BOOLEAN` | `SESSION` | `user` | `on` |
 | `checkpoint_timeout` | Kept for PostgreSQL clients that read it. It has no effect and cannot be changed; snapshots follow `max_wal_size`. | `INTEGER` | read-only | `internal` | `300` |
 | `client_encoding` | The character set encoding of the client. Only `UTF8` is supported. | `VARCHAR` | `SESSION` | `user` | `UTF8` |
-| `client_min_messages` | Accepted for PostgreSQL compatibility. Another value gives a warning, and the messages sent to the client stay the same. | `VARCHAR` | `SESSION` | `user` | `notice` |
-| `current_transaction_invalidation_policy` | Which errors make the current transaction unusable: `STANDARD_POLICY`, `ALL_ERRORS_INVALIDATE_TRANSACTION` or `SYNTACTIC_ERRORS_DO_NOT_INVALIDATE`. | `VARCHAR` | `GLOBAL` | `superuser` | `STANDARD_POLICY` |
-| `custom_user_agent` | Text added to the user agent of the server's HTTP requests. It cannot change while the server runs. | `VARCHAR` | `GLOBAL` | `superuser` |  |
+| `client_min_messages` | The lowest level of the messages that are sent to the client: `notice`, or `warning` and `error` for fewer. The levels below `notice` (`debug5` to `debug1`, `log`, `info`) are accepted for PostgreSQL compatibility and add nothing. | `VARCHAR` | `SESSION` | `user` | `notice` |
 | `data_directory` | The server directory. | `VARCHAR` | read-only | `internal` | the directory the server was started with |
 | `DateStyle` | Accepted for PostgreSQL clients, which often set it when they connect. Dates and times print in ISO format, such as `2024-03-01`, whatever the value. | `VARCHAR` | `SESSION` | `user` | `ISO, MDY` |
 | `default_table_access_method` | Accepted for PostgreSQL compatibility. Another value gives a warning that it is not enforced. | `VARCHAR` | `SESSION` | `user` | `heap` |
 | `default_tablespace` | The [tablespace](./sql/statements/create-tablespace.md) for tables and inverted indexes on views whose `CREATE` names none. Empty uses the tablespace of their database. A tablespace that does not exist is an error. | `VARCHAR` | `SESSION` | `user` |  |
-| `default_transaction_invalidation_policy` | Which errors make a transaction unusable: `ALL_ERRORS_INVALIDATE_TRANSACTION` for any error, `SYNTACTIC_ERRORS_DO_NOT_INVALIDATE` for any error except parser and binder errors. | `VARCHAR` | `GLOBAL` | `user` | `ALL_ERRORS_INVALIDATE_TRANSACTION` |
+| `default_transaction_deferrable` | Whether the transactions the session starts are `DEFERRABLE`. It has no effect, because only `SERIALIZABLE` transactions could wait. | `BOOLEAN` | `SESSION` | `user` | `off` |
 | `default_transaction_isolation` | The isolation level of the transactions the session starts: `repeatable read` or `read committed`. | `VARCHAR` | `SESSION` | `user` | `repeatable read` |
-| `default_transaction_read_only` | When on, a transaction the session opens with `BEGIN` is read-only, as with `BEGIN READ ONLY`. | `BOOLEAN` | `SESSION` | `user` | `off` |
+| `default_transaction_read_only` | When on, every transaction the session starts is read-only, also that of a single statement. `BEGIN READ WRITE` opens one that can write. | `BOOLEAN` | `SESSION` | `user` | `off` |
 | `errors_as_json` | Makes `serenedb shell` print errors as JSON. Clients over the PostgreSQL protocol get the usual error messages either way. | `BOOLEAN` | `SESSION` | `user` | `off` |
 | `extra_float_digits` | How floating-point values print: `1`, and higher values, print the shortest form that reads back exactly; `0` and lower round them. | `INTEGER` | `SESSION` | `user` | `1` |
 | `idle_in_transaction_session_timeout` | Accepted for PostgreSQL compatibility. A value other than `0` gives a warning that it is not enforced. | `VARCHAR` | `SESSION` | `user` | `0` |
-| `immediate_transaction_mode` | Whether `BEGIN` starts the transaction at once. Off, the transaction starts when it is first used. | `BOOLEAN` | `GLOBAL` | `user` | `off` |
 | `in_hot_standby` | Kept for PostgreSQL clients that read it: always `off`. | `BOOLEAN` | read-only | `internal` | `off` |
 | `integer_datetimes` | Kept for PostgreSQL clients that read it: `on`. Setting it gives a warning that it is not enforced. | `BOOLEAN` | `SESSION` | `user` | `on` |
 | `IntervalStyle` | Accepted for PostgreSQL clients. Intervals print in the `postgres` style, such as `1 day 02:00:00`, whatever the value. | `VARCHAR` | `SESSION` | `user` | `postgres` |
 | `is_superuser` | Whether the user of the session is a superuser. | `BOOLEAN` | read-only | `internal` | depends on the user |
-| `lock_configuration` | When on, settings cannot be changed, except the ones `allowed_configs` lists. | `BOOLEAN` | `GLOBAL` | `superuser` | `off` |
+| `lock_configuration` | When on, settings cannot be changed, except the ones `allowed_configs` lists. A login still brings its own: the parameters of the client and the values that `ALTER ROLE` and `ALTER DATABASE` store. `RESET ALL` and `DISCARD ALL` work in a session that has changed none. | `BOOLEAN` | `GLOBAL` | `superuser` | `off` |
 | `lock_timeout` | Accepted for PostgreSQL compatibility. A value other than `0` gives a warning that it is not enforced. | `VARCHAR` | `SESSION` | `user` | `0` |
 | `max_execution_time` | The longest a statement may run, in milliseconds. `0` sets no limit. `statement_timeout` sets it too. | `BIGINT` | `SESSION` | `user` | `0` |
 | `max_identifier_length` | Kept for PostgreSQL clients that read it. SereneDB keeps longer names in full. | `INTEGER` | read-only | `internal` | `63` |
@@ -640,10 +630,12 @@ Session state, and the settings PostgreSQL clients read or set when they connect
 | `session_authorization` | The user of the session, as `SET SESSION AUTHORIZATION` sets it. | `VARCHAR` | `SESSION` | `user` | the user who connected |
 | `session_replication_role` | Which triggers fire. `origin` and `local` fire the triggers enabled with `ENABLE TRIGGER`. `replica` fires only those enabled with `ENABLE REPLICA TRIGGER` and skips foreign key checks. Triggers enabled with `ENABLE ALWAYS` fire in every role, and the apply worker of a subscription runs as `replica`. | `VARCHAR` | `SESSION` | `superuser` | `origin` |
 | `standard_conforming_strings` | Accepted for PostgreSQL compatibility. Backslashes in `'...'` strings are ordinary characters, and `off` gives a warning that it is not enforced. | `BOOLEAN` | `SESSION` | `user` | `on` |
-| `statement_timeout` | Cancels a statement that runs longer than this, with SQLSTATE `57014`, as in PostgreSQL. A number without a unit is milliseconds; units are `us`, `ms`, `s`, `min`, `h` and `d`. `0` turns the timeout off. It also sets `max_execution_time` at the same scope. | `VARCHAR` | `SESSION` | `user` | `0` |
+| `statement_timeout` | Cancels a statement that runs longer than this, with SQLSTATE `57014`, as in PostgreSQL. A number without a unit is milliseconds; units are `us`, `ms`, `s`, `min`, `h` and `d`. A fraction is rounded to whole units of the next smaller one: `1.51h` is `91min`. `0` turns the timeout off. It also sets `max_execution_time` at the same scope. | `VARCHAR` | `SESSION` | `user` | `0` |
 | `synchronize_seqscans` | Accepted for PostgreSQL compatibility. It has no effect. | `BOOLEAN` | `SESSION` | `user` | `on` |
 | `TimeZone` | The time zone used to show and read timestamps with time zone. | `VARCHAR` | `SESSION` | `user` | `Etc/UTC` |
+| `transaction_deferrable` | Whether the current transaction is `DEFERRABLE`, which has no effect. | `BOOLEAN` | `SESSION` | `user` | `off` |
 | `transaction_isolation` | The isolation level of the current transaction. | `VARCHAR` | `SESSION` | `user` | `repeatable read` |
+| `transaction_read_only` | Whether the current transaction is read-only. In a transaction block it can be set until the first query, and turned on also later. | `BOOLEAN` | `SESSION` | `user` | `off` |
 | `transaction_timeout` | Accepted for PostgreSQL compatibility. A value other than `0` gives a warning that it is not enforced. | `VARCHAR` | `SESSION` | `user` | `0` |
 | `xmloption` | Whether text cast to `xml`, and the argument of `xml_is_well_formed`, must be an XML `document` or may be `content`. | `VARCHAR` | `SESSION` | `user` | `content` |
 
@@ -670,7 +662,6 @@ Authentication, [secrets](./sql/statements/create-secret.md), and what queries m
 | Name | Description | Type | Scope | Context | Default value |
 | --- | --- | --- | --- | --- | --- |
 | `allow_asterisks_in_http_paths` | Allows `*` in the paths of HTTP URLs that queries read. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
-| `allow_persistent_secrets` | Allows persistent secrets, which are kept across restarts. Off, the server neither loads nor creates persistent secrets. It can change only before the server first uses a secret after a start. | `BOOLEAN` | `GLOBAL` | `superuser` | `on` |
 | `allow_unredacted_secrets` | Allows secrets to be shown without redaction. It cannot change while the server runs. | `BOOLEAN` | `GLOBAL` | `superuser` | `off` |
 | `enable_external_access` | Whether queries may reach files and other state outside the server, such as with `COPY` or `read_csv`. Off, the server's own databases, tables, indexes and existing tablespaces keep working, and `CREATE TABLESPACE` is refused for a location outside `allowed_directories`. Once it is off, it cannot be turned on again while the server runs. | `BOOLEAN` | `GLOBAL` | `superuser` | `on` |
 | `createrole_self_grant` | When a role with `CREATEROLE` creates a role, also grant the created role to its creator with these options: `set`, `inherit` or both, separated by commas. Empty grants only the `ADMIN OPTION` every creator gets. See [Grantors](../operate/security/role-membership.md#grantors). | `VARCHAR` | `SESSION` | `user` |  |
@@ -678,7 +669,6 @@ Authentication, [secrets](./sql/statements/create-secret.md), and what queries m
 | `password_encryption` | How `CREATE ROLE` and `ALTER ROLE` store a password given in clear text: `scram-sha-256` stores a SCRAM-SHA-256 verifier, and `md5` stores an MD5 hash, which only `md5` authentication accepts. A password given already hashed is stored as it is. | `VARCHAR` | `SESSION` | `user` | `scram-sha-256` |
 | `scram_iterations` | The iteration count of the SCRAM-SHA-256 verifiers created for passwords. | `INTEGER` | `SESSION` | `user` | `4096` |
 | `sdb_ident` | User name maps, in `pg_ident.conf` syntax, as one string with one `map system-user role` line per mapping. The `map` option of the `ident`, `peer`, `cert`, `oauth` and `jwt` rules of `hba` uses them. A change applies to connections opened afterwards, and the maps are kept in `pg_ident.conf` in the server directory or in the file `--ident_config` names. Empty removes every map. | `VARCHAR` | `GLOBAL` | `superuser` |  |
-| `secret_directory` | Not used: the server keeps persistent secrets in the server directory with the rest of the catalog, and their values are stored unencrypted. | `VARCHAR` | `GLOBAL` | `superuser` | the `secrets` folder in `temp_directory` |
 
 ### Logging, metrics and profiling
 
@@ -774,36 +764,21 @@ Requests to an object store go through `http_proxy`, `azure_http_proxy` for Azur
 
 ### Database connectors
 
-Settings of the [PostgreSQL](../integrations/databases/postgresql.md) and [ClickHouse](../integrations/databases/clickhouse.md) connectors. The `pg_pool_*` settings apply to databases attached after the change, and `postgres_configure_pool()` changes the pool of an attached database. ClickHouse requests go over HTTP and follow the HTTP settings, see [ClickHouse connection options](../integrations/databases/clickhouse.md#clickhouse-connection-options).
+Settings of the [PostgreSQL](../integrations/databases/postgresql.md) and [ClickHouse](../integrations/databases/clickhouse.md) connectors. ClickHouse requests go over HTTP and follow the HTTP settings, see [ClickHouse connection options](../integrations/databases/clickhouse.md#clickhouse-connection-options).
 
 | Name | Description | Type | Scope | Context | Default value |
 | --- | --- | --- | --- | --- | --- |
-| `ch_binary_as_blob` | Reads ClickHouse `String` and `FixedString` columns as `BLOB`. Off, they are read as `VARCHAR`. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
-| `ch_experimental_filter_pushdown` | Sends filters to ClickHouse. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
-| `ch_order_pushdown` | Sends `ORDER BY` and `LIMIT` to ClickHouse. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
+| `ch_experimental_filter_pushdown` | Sends filters to ClickHouse. | `BOOLEAN` | `SESSION` | `user` | `on` |
+| `ch_order_pushdown` | Sends `ORDER BY` and `LIMIT` to ClickHouse. | `BOOLEAN` | `SESSION` | `user` | `on` |
 | `ch_statement_timeout_millis` | The longest a ClickHouse query may run, in milliseconds. `0` and the default, `NULL`, set no limit. | `UBIGINT` | `SESSION` | `superuser` | `NULL` |
-| `pg_experimental_filter_pushdown` | Sends filters to PostgreSQL. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
+| `pg_experimental_filter_pushdown` | Sends filters to PostgreSQL. | `BOOLEAN` | `SESSION` | `user` | `on` |
 | `pg_idle_in_transaction_timeout_millis` | The `idle_in_transaction_session_timeout`, in milliseconds, set on the connections that scan PostgreSQL. | `UINTEGER` | `SESSION` | `superuser` | `NULL` |
-| `pg_null_byte_replacement` | A character that replaces NULL bytes in strings written to PostgreSQL. | `VARCHAR` | `SESSION` | `superuser` | `NULL` |
-| `pg_numeric_nan_as_null` | Reads a PostgreSQL `numeric` NaN as `NULL`. Off, reading it fails. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
-| `pg_oauth_token` | The OAuth bearer token for PostgreSQL `OAUTHBEARER` authentication. It takes priority over the `PGOAUTHTOKEN` environment variable. | `VARCHAR` | `SESSION` | `superuser` | `NULL` |
-| `pg_order_pushdown` | Sends `ORDER BY` and `LIMIT` to PostgreSQL. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
-| `pg_pages_per_task` | How many pages of a PostgreSQL table one scan task reads. | `UBIGINT` | `SESSION` | `superuser` | `1000` |
-| `pg_pool_acquire_mode` | How a query gets a connection from the pool. `force` always connects and ignores the pool limit, `wait` waits until a connection is free, and `try` fails at once when none is free. | `VARCHAR` | `GLOBAL` | `superuser` | `force` |
-| `pg_pool_enable_reaper_thread` | Closes pooled connections in the background once they pass `pg_pool_max_lifetime_millis` or `pg_pool_idle_timeout_millis`; one of the two must be above `0` for it to have an effect. | `BOOLEAN` | `GLOBAL` | `superuser` | `on` |
-| `pg_pool_enable_thread_local_cache` | Keeps a connection per thread. Such a connection serves only its thread and still takes a place in the pool. | `BOOLEAN` | `GLOBAL` | `superuser` | `off` |
-| `pg_pool_health_check_query` | The query that checks a pooled connection still works. Empty turns the check off. | `VARCHAR` | `GLOBAL` | `superuser` | `SELECT 1` |
-| `pg_pool_idle_timeout_millis` | The longest a connection may stay idle in the pool, in milliseconds. It is checked when a connection is taken and, with the reaper thread on, in the background. | `UBIGINT` | `GLOBAL` | `superuser` | `60000` |
-| `pg_pool_max_connections` | The most connections the pool of each attached PostgreSQL database keeps. Parallel scans can go over it for a while. | `UBIGINT` | `GLOBAL` | `superuser` | 1.5 times the number of CPU cores, from 4 to 32 |
-| `pg_pool_max_lifetime_millis` | The longest a connection is kept open, in milliseconds. It is checked when a connection is taken or returned and, with the reaper thread on, in the background. `0` sets no limit. | `UBIGINT` | `GLOBAL` | `superuser` | `0` |
-| `pg_pool_wait_timeout_millis` | The longest a query waits for a free connection when every pooled connection is taken, in milliseconds. | `UBIGINT` | `GLOBAL` | `superuser` | `30000` |
-| `pg_staleness_query` | A query that replaces the built-in check for schema changes made in PostgreSQL, when `pg_staleness_query_enabled` is on. It must contain a `${SCHEMA}` placeholder and return at least three columns: an identity, a name and a revision marker. Empty uses the built-in check. | `VARCHAR` | `GLOBAL` | `superuser` | `NULL` |
-| `pg_staleness_query_enabled` | Checks PostgreSQL for schema changes made outside SereneDB before using the cached tables of an attached database. | `BOOLEAN` | `GLOBAL` | `superuser` | `off` |
+| `pg_null_byte_replacement` | A character that replaces NULL bytes in strings written to PostgreSQL. | `VARCHAR` | `SESSION` | `user` | `NULL` |
+| `pg_numeric_nan_as_null` | Reads a PostgreSQL `numeric` NaN as `NULL`. Off, reading it fails. | `BOOLEAN` | `SESSION` | `user` | `on` |
+| `pg_order_pushdown` | Sends `ORDER BY` and `LIMIT` to PostgreSQL. | `BOOLEAN` | `SESSION` | `user` | `on` |
+| `pg_pages_per_task` | How many pages of a PostgreSQL table one scan task reads. | `UBIGINT` | `SESSION` | `user` | `1000` |
 | `pg_statement_timeout_millis` | The `statement_timeout`, in milliseconds, set on the connections that scan PostgreSQL. | `UINTEGER` | `SESSION` | `superuser` | `NULL` |
-| `pg_use_binary_copy` | Reads PostgreSQL data with `COPY` in binary format. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
-| `pg_use_ctid_scan` | Splits the scan of a PostgreSQL table into parallel parts by `ctid`. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
-| `pg_use_information_schema_introspection` | Reads the schema of an attached database from the standard `information_schema` views. Use it for databases that speak the PostgreSQL protocol without having its catalog, such as Spanner or Redshift. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
-| `pg_use_text_protocol` | Reads PostgreSQL data with plain queries in text format, and writes it with `INSERT` statements instead of `COPY`. It is slower and works with more systems that speak the PostgreSQL protocol. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
+| `pg_use_ctid_scan` | Splits the scan of a PostgreSQL table into parallel parts by `ctid`. | `BOOLEAN` | `SESSION` | `user` | `on` |
 
 ### File formats
 
@@ -815,18 +790,18 @@ Defaults for reading and writing files, such as CSV, Parquet and Iceberg files.
 | `arrow_lossless_conversion` | Exports a type that has no matching Arrow type with an Arrow extension type that names it. | `BOOLEAN` | `GLOBAL` | `user` | `off` |
 | `arrow_output_list_view` | Exports `LIST` columns to Arrow in the `ListView` layout. | `BOOLEAN` | `GLOBAL` | `user` | `off` |
 | `arrow_output_version` | The Arrow format version of exports, from `1.0` to `1.5`. | `VARCHAR` | `GLOBAL` | `user` | `1.0` |
-| `binary_as_string` | Reads binary columns of Parquet files as strings. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
+| `binary_as_string` | Reads binary columns of Parquet files as strings. | `BOOLEAN` | `SESSION` | `user` | `off` |
 | `csv_sniff_rows_per_file` | How many rows of each CSV file after the first one of a scan are read to check the file against the scan's schema and find its header, from 1 to 2048. Fewer rows make a scan of many small files faster; a row further down that does not fit is then reported while the file is read. | `UBIGINT` | `SESSION` | `superuser` | `2048` |
-| `iceberg_default_format_version` | The Iceberg format version of a table created without a `format-version` property: `2` or `3`. | `UBIGINT` | `SESSION` | `superuser` | `2` |
+| `iceberg_default_format_version` | The Iceberg format version of a table created without a `format-version` property: `2` or `3`. | `UBIGINT` | `SESSION` | `user` | `2` |
 | `iceberg_equality_delete_fast_filter` | Uses a faster method for Iceberg equality deletes on columns of byte-comparable types. Other types, and all types when it is off, use the general method. | `BOOLEAN` | `GLOBAL` | `superuser` | `on` |
 | `iceberg_logging_post_body_truncate_limit` | The most characters of a REST catalog request body included in Iceberg log messages. A longer body ends in `... (truncated)`, and `0` leaves the body out. | `UBIGINT` | `SESSION` | `superuser` | `10000` |
 | `iceberg_metadata_log_clock_skew_ms` | The clock skew allowed when `iceberg_use_metadata_log` is on, in milliseconds: table metadata up to this much later than the start of the transaction counts as visible. `0` compares the times exactly. | `BIGINT` | `GLOBAL` | `superuser` | `0` |
 | `iceberg_use_metadata_log` | Reads each Iceberg table as of the start of the transaction, using the table's metadata log, for snapshot isolation. A table without a metadata log then fails to read at an older start. Off, a transaction reads the latest table metadata it finds. | `BOOLEAN` | `GLOBAL` | `superuser` | `off` |
-| `iceberg_use_server_side_scan_planning` | Lets the REST catalog plan Iceberg scans, where it supports that. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
-| `json_geometry_format` | How `GEOMETRY` values are written to JSON: `wkt` as Well-Known Text, `geojson` as GeoJSON geometry objects. `COPY ... TO ... (FORMAT GEOJSON)` always writes GeoJSON. | `VARCHAR` | `SESSION` | `superuser` | `wkt` |
-| `json_strict_paths` | Whether the JSON functions that take a path, such as `->`, `->>` and `json_extract`, check the whole document. Off, they read only the keys on the way and return the value the path leads to as written, so an error elsewhere in the document goes unnoticed. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
+| `iceberg_use_server_side_scan_planning` | Lets the REST catalog plan Iceberg scans, where it supports that. | `BOOLEAN` | `SESSION` | `user` | `off` |
+| `json_geometry_format` | How `GEOMETRY` values are written to JSON: `wkt` as Well-Known Text, `geojson` as GeoJSON geometry objects. `COPY ... TO ... (FORMAT GEOJSON)` always writes GeoJSON. | `VARCHAR` | `SESSION` | `user` | `wkt` |
+| `json_strict_paths` | Whether the JSON functions that take a path, such as `->`, `->>` and `json_extract`, check the whole document. Off, they read only the keys on the way and return the value the path leads to as written, so an error elsewhere in the document goes unnoticed. | `BOOLEAN` | `SESSION` | `user` | `off` |
 | `parquet_metadata_cache` | Caches the metadata of Parquet files, which helps when the same files are read many times. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
-| `parquet_prefetch_column_gap` | The gap in bytes below which neighboring Parquet reads are merged into one. With the default, `NULL`, the server adapts it. | `UBIGINT` | `SESSION` | `superuser` | `NULL` |
+| `parquet_prefetch_column_gap` | The gap in bytes below which neighboring Parquet reads are merged into one. With the default, `NULL`, the server adapts it. | `UBIGINT` | `SESSION` | `user` | `NULL` |
 | `unsafe_enable_version_guessing` | Finds the latest metadata version of an Iceberg table that has no version hint by listing its files. This can read a version that was never committed. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
 
 ### Debugging and unsafe options
@@ -836,8 +811,7 @@ For tests and diagnosis only. Several of them can corrupt data.
 | Name | Description | Type | Scope | Context | Default value |
 | --- | --- | --- | --- | --- | --- |
 | `__iceberg_unsafe_struct_null_default_interp` | For testing: reads a `NULL` default of an Iceberg `STRUCT` field as an empty struct whose fields take their own defaults. The only value accepted other than `NULL` is `'{}'`. | `VARCHAR` | `GLOBAL` | `superuser` | `NULL` |
-| `disable_database_invalidation` | Keeps a database usable after a fatal error. Correct behavior after such an error is not guaranteed. It cannot change while the server runs. | `BOOLEAN` | `GLOBAL` | `superuser` | `on` |
-| `disable_parquet_prefetching` | Turns off read-ahead in the Parquet reader. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
+| `disable_parquet_prefetching` | Turns off read-ahead in the Parquet reader. | `BOOLEAN` | `SESSION` | `user` | `off` |
 | `disable_timestamptz_casts` | Turns off casts from `TIMESTAMP` to `TIMESTAMPTZ`. | `BOOLEAN` | `SESSION` | `user` | `off` |
 | `force_compression` | The compression method data written afterwards must use where it can, such as `bitpacking`. `auto` lets the server choose. | `VARCHAR` | `GLOBAL` | `superuser` | `auto` |
 | `force_download_threshold` | Downloads files smaller than this many bytes in full before reading them. | `UBIGINT` | `SESSION` | `superuser` | `0` |
@@ -858,16 +832,15 @@ Settings that fit none of the groups above.
 | `catalog_error_max_schemas` | The most schemas searched for "did you mean" suggestions in an error about a missing object. | `UBIGINT` | `GLOBAL` | `user` | `100` |
 | `default_collation` | The collation of text comparisons that name none, such as `nocase`. | `VARCHAR` | `GLOBAL` | `user` |  |
 | `default_order` | The sort direction when `ORDER BY` names none: `ASC` or `DESC`, also written `ASCENDING` or `DESCENDING`. | `VARCHAR` | `GLOBAL` | `user` | `ASCENDING` |
-| `default_secret_storage` | Where `CREATE PERSISTENT SECRET` stores a secret that names no storage. | `VARCHAR` | `GLOBAL` | `superuser` | `local_file` |
 | `disabled_log_types` | Log types the logger skips when `logging_mode` is `DISABLE_SELECTED`. | `VARCHAR` | `GLOBAL` | `superuser` |  |
 | `enable_curl_server_cert_verification` | Verifies the certificates of HTTPS servers; a secret's `VERIFY_SSL` overrides it for its paths. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
 | `enable_external_file_cache` | Caches data of external files, such as Parquet files, in memory. | `BOOLEAN` | `GLOBAL` | `superuser` | `on` |
-| `enable_geoparquet_conversion` | Reads and writes geometry columns of Parquet files as GeoParquet. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
+| `enable_geoparquet_conversion` | Reads and writes geometry columns of Parquet files as GeoParquet. | `BOOLEAN` | `SESSION` | `user` | `on` |
 | `enable_global_s3_configuration` | Reads AWS credentials from the environment variables of the server. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
 | `enable_http_metadata_cache` | Caches the metadata of HTTP files, such as their size, for the whole server. | `BOOLEAN` | `GLOBAL` | `superuser` | `off` |
 | `enabled_log_types` | Log types the logger records when `logging_mode` is `ENABLE_SELECTED`. | `VARCHAR` | `GLOBAL` | `superuser` |  |
 | `external_threads` | The number of threads outside the server's own pool that run its tasks: always `0`. | `UBIGINT` | read-only | `internal` | `0` |
-| `geometry_always_xy` | Reads coordinates as x and y whatever axis order the coordinate reference system defines, such as latitude first. | `BOOLEAN` | `SESSION` | `superuser` | `NULL` |
+| `geometry_always_xy` | Reads coordinates as x and y whatever axis order the coordinate reference system defines, such as latitude first. | `BOOLEAN` | `SESSION` | `user` | `NULL` |
 | `httpfs_connection_caching` | Keeps HTTP connections open between requests to the same server. Off, every request opens its own connection. | `BOOLEAN` | `GLOBAL` | `superuser` | `on` |
 | `ieee_floating_point_ops` | Follows IEEE 754 for floating-point math. Dividing by zero returns `Infinity`, `-Infinity` or `NaN`, and functions such as `ln` and `sqrt` return `NaN` or an infinity for an argument outside their domain. Off, these fail. | `BOOLEAN` | `SESSION` | `user` | `off` |
 | `ignore_unknown_crs` | Ignores unknown coordinate reference systems when geometry types are created or geospatial data is imported. | `BOOLEAN` | `SESSION` | `user` | `off` |
@@ -878,8 +851,7 @@ Settings that fit none of the groups above.
 | `pin_threads` | Whether threads are pinned to CPU cores on Linux: `on`, `off`, or `auto` to pin them on machines with more than 64 cores. | `VARCHAR` | `GLOBAL` | `superuser` | `auto` |
 | `pivot_filter_threshold` | Up to this many pivot values, `PIVOT` uses filtered aggregates. Above it, it uses a dedicated operator. | `UBIGINT` | `SESSION` | `user` | `20` |
 | `pivot_limit` | The most columns one `PIVOT` may produce. | `UBIGINT` | `SESSION` | `user` | `100000` |
-| `preserve_identifier_case` | How unquoted names are folded. `lowercase` lowercases them, `preserve_case` keeps them as written, and `uppercase` uppercases them. See [Identifiers and keywords](sql/identifiers-and-keywords.md#keep-the-case-of-unquoted-names). | `VARCHAR` | `SESSION` | `user` | `lowercase` |
 | `schema` | The schema for names written without one, the same as setting `search_path` to that schema alone. | `VARCHAR` | `SESSION` | `user` | `public` |
 | `validate_external_file_cache` | How the external file cache checks that cached data is still current. `VALIDATE_ALL` checks every entry, `VALIDATE_REMOTE` only those of remote files, and `NO_VALIDATION` none. | `VARCHAR` | `GLOBAL` | `superuser` | `VALIDATE_ALL` |
 | `variant_minimum_shredding_size` | The row group size from which `VARIANT` columns are shredded. `-1` turns shredding off. The default is about a quarter of the default `row_group_size`. | `BIGINT` | `GLOBAL` | `superuser` | `30000` |
-| `warnings_as_errors` | Makes a statement fail when it logs a warning; the server's own warnings are only recorded. | `BOOLEAN` | `GLOBAL` | `superuser` | `off` |
+| `warnings_as_errors` | Makes a statement fail when it gives a warning; the server's own warnings are only recorded. | `BOOLEAN` | `GLOBAL` | `superuser` | `off` |

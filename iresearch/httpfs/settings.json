@@ -59,7 +59,7 @@
     "on_callbacks": [
       "set"
     ],
-    "superuser_read": true
+    "secret": true
   },
   {
     "name": "force_download",
@@ -179,7 +179,7 @@
     "type": "VARCHAR",
     "default_scope": "local",
     "default_value": null,
-    "superuser_read": true
+    "secret": true
   },
   {
     "name": "s3_allow_recursive_globbing",
@@ -249,7 +249,7 @@
     "type": "VARCHAR",
     "default_scope": "local",
     "default_value": null,
-    "superuser_read": true
+    "secret": true
   },
   {
     "name": "s3_session_token",
@@ -257,7 +257,7 @@
     "type": "VARCHAR",
     "default_scope": "local",
     "default_value": null,
-    "superuser_read": true
+    "secret": true
   },
   {
     "name": "s3_upload_checksum",

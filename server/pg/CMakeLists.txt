@@ -12,21 +12,29 @@ target_sources(
         catalog/functions/information_schema/macros.cpp
         catalog/functions/information_schema/misc.cpp
         catalog/functions/pg_catalog/acl.cpp
+        catalog/functions/pg_catalog/column_size.cpp
         catalog/functions/pg_catalog/dbsize.cpp
+        catalog/functions/pg_catalog/description.cpp
         catalog/functions/pg_catalog/format_type.cpp
+        catalog/functions/pg_catalog/input_check.cpp
         catalog/functions/pg_catalog/macros.cpp
         catalog/functions/pg_catalog/misc.cpp
         catalog/functions/pg_catalog/objectaddress.cpp
         catalog/functions/pg_catalog/regproc.cpp
         catalog/functions/pg_catalog/ruleutils.cpp
         catalog/functions/pg_catalog/sequence.cpp
+        catalog/functions/pg_catalog/session.cpp
+        catalog/functions/pg_catalog/statistics.cpp
         catalog/functions/pg_catalog/subscription.cpp
+        catalog/functions/pg_catalog/width_bucket.cpp
+        catalog/functions/sdb/dependencies.cpp
         catalog/table_functions/pg_catalog/pg_config.cpp
         catalog/table_functions/pg_catalog/pg_hba_file_rules.cpp
         catalog/table_functions/pg_catalog/pg_ident_file_mappings.cpp
         catalog/table_functions/pg_catalog/pg_prepared_statement.cpp
         catalog/table_functions/pg_catalog/pg_show_all_settings.cpp
         catalog/tables/information_schema/columns.cpp
+        catalog/tables/information_schema/sql_features.cpp
         catalog/tables/information_schema/sql_implementation_info.cpp
         catalog/tables/information_schema/sql_parts.cpp
         catalog/tables/information_schema/sql_sizing.cpp
@@ -74,14 +82,16 @@ target_sources(
         catalog/tables/sdb/sdb_licenses.cpp
         catalog/utils/acl.cpp
         catalog/utils/columns.cpp
+        catalog/utils/comments.cpp
         catalog/utils/lookup.cpp
-        catalog/utils/session.cpp
+        catalog/utils/sizes.cpp
         catalog/utils/types.cpp
         catalog/views/information_schema/foreign_server_options.cpp
         catalog/views/information_schema/triggers.cpp
         catalog/views/pg_catalog/pg_stat_progress_basebackup.cpp
         catalog/views/pg_catalog/pg_stat_progress_create_index.cpp
         catalog/views/sdb/pg_stat_progress_create_table_as.cpp
+        column_origin.cpp
         command_tag.cpp
         connection_context.cpp
         types/aclitem.cpp

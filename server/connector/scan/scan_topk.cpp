@@ -30,9 +30,9 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <numeric>
 
-#include "connector/index_source_factory.h"
-#include "connector/scan/scan_plan.h"
-#include "connector/scan/scan_state.h"
+#include "connector/index_source_factory.hpp"
+#include "connector/scan/scan_plan.hpp"
+#include "connector/scan/scan_state.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -295,7 +295,6 @@ void EnsureIndexSource(duckdb::ClientContext& ctx, const ScanGlobalState& g,
       g.profile.get(),
       MakeIndexSource(ctx, g.Bind(), g.view.manifest,
                       g.lookup_projected_columns, g.projected_types,
-                      g.Bind().columns.ids,
                       const_cast<duckdb::TableFilterSet*>(g.pushed_filters)));
   }
 }

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/response_writer.h"
+#include "network/http/response_writer.hpp"
 
 #include <absl/base/internal/endian.h>
 #include <absl/strings/escaping.h>

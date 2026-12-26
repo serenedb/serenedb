@@ -19,7 +19,7 @@
 /// Copyright holder is ArangoDB GmbH, Cologne, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "task.h"
+#include "task.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/base/thread_annotations.h>
@@ -36,8 +36,8 @@
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/types/timestamp.hpp>
-#include <iresearch/main/attached_database.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/runtime/async_runtime.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/log.hpp>
 #include <memory>
@@ -51,13 +51,10 @@
 #include <yaclib/coro/on.hpp>
 #include <yaclib/util/result.hpp>
 
-#include "catalog/catalog.h"
-#include "catalog/entry/inverted_index.h"
-#include "catalog/transaction.h"
-#include "search/engine.h"
-#include "search/store.h"
-#include "server/utils/lifecycle.h"
-#include "server/utils/metrics.h"
+#include "catalog/transactions.hpp"
+#include "search/engine.hpp"
+#include "server/utils/lifecycle.hpp"
+#include "server/utils/metrics.hpp"
 
 namespace sdb::search {
 namespace {
@@ -126,7 +123,6 @@ enum class TargetState : uint8_t {
 
 struct Target {
   std::weak_ptr<Store> store;
-  duckdb::idx_t database = 0;
   duckdb::idx_t relation = 0;
   size_t compaction_interval = 0;
   Clock::time_point compaction_at;
@@ -178,7 +174,7 @@ void BackOff(Target& target) {
   target.compaction_at = Clock::now() + every + target.backoff;
 }
 
-void Merged(const std::weak_ptr<Target>& weak, duckdb::idx_t id,
+void Merged(const std::weak_ptr<Target>& weak, catalog::Oid id,
             const MergeOutcome& outcome) {
   if (outcome.status.ok()) {
     SDB_TRACE(SEARCH, "successful compaction of Search index '", id,
@@ -237,7 +233,7 @@ void StartSettle(const std::shared_ptr<Target>& target,
     target->compaction_at =
       Clock::now() + ToDuration(target->compaction_interval);
   }
-  irs::Runtime::Get()
+  irs::AsyncRuntime::Get()
     .Run([target = std::weak_ptr{target}, store = std::weak_ptr{store},
           leave = std::move(leave), lease = std::move(lease)] mutable {
       bool settled = false;
@@ -262,8 +258,7 @@ void ClaimMerge(const std::shared_ptr<Target>& target,
   SDB_IF_FAILURE("slow_search_task") { absl::SleepFor(absl::Seconds(5)); }
   SDB_WAIT_ON_FAILURE("pause_compaction_run");
   const auto& settings = store->GetTasksSettings();
-  auto options = store->CompactionOptions();
-  if (settings.compaction_interval_msec == 0 || !options) {
+  if (settings.compaction_interval_msec == 0) {
     return;
   }
   uint32_t quiet_claims = 0;
@@ -272,7 +267,7 @@ void ClaimMerge(const std::shared_ptr<Target>& target,
     NoteWrite(*target, *store, Clock::now());
     quiet_claims = target->quiet_claims;
   }
-  if (quiet_claims != 0 && store->HasVersions() && store->Unsettled()) {
+  if (quiet_claims != 0 && store->Unsettled()) {
     StartSettle(target, store);
     return;
   }
@@ -283,8 +278,7 @@ void ClaimMerge(const std::shared_ptr<Target>& target,
   const auto workers = engine.BackgroundMerges();
   auto merge = store->Claim(
     MergeOrigin::Background, MakeTierPolicy(settings, quiet_claims),
-    [] { return true; }, std::move(options),
-    engine.BackgroundWorkers(workers.threads));
+    [] { return true; }, engine.BackgroundWorkers(workers.threads));
   {
     absl::MutexLock lock{&GetTargets().mutex};
     if (merge->Empty()) {
@@ -335,7 +329,6 @@ void AddMaintenanceTarget(const std::shared_ptr<Store>& store) {
   const auto& settings = store->GetTasksSettings();
   const auto now = Clock::now();
   target->store = store;
-  target->database = store->GetDatabaseId();
   target->relation = store->GetId();
   target->compaction_interval = settings.compaction_interval_msec;
   target->compaction_at = now + ToDuration(target->compaction_interval);
@@ -347,7 +340,7 @@ void AddMaintenanceTarget(const std::shared_ptr<Store>& store) {
   targets.count.store(targets.all.size(), std::memory_order_release);
 }
 
-std::vector<WaitingMerge> WaitingMerges(duckdb::idx_t database) {
+std::vector<WaitingMerge> WaitingMerges() {
   const auto now = Clock::now();
   const auto wall = duckdb::Timestamp::GetCurrentTimestamp();
   std::vector<WaitingMerge> waiting;
@@ -355,13 +348,12 @@ std::vector<WaitingMerge> WaitingMerges(duckdb::idx_t database) {
   absl::MutexLock lock{&targets.mutex};
   for (const auto& target : targets.all) {
     if (target->held_since == Clock::time_point::max() ||
-        target->compaction_interval == 0 || target->database != database) {
+        target->compaction_interval == 0) {
       continue;
     }
     const auto waited = std::chrono::duration_cast<std::chrono::microseconds>(
       now - target->held_since);
     waiting.push_back({
-      .database = database,
       .relation = target->relation,
       .since = duckdb::timestamp_tz_t{wall.value - waited.count()},
     });
@@ -386,8 +378,7 @@ bool HasMaintenanceWork(const Targets& targets) noexcept {
          targets.settle_log.load(std::memory_order_acquire);
 }
 
-Clock::time_point RunMaintenanceTurn(Targets& targets,
-                                     duckdb::transaction_t& settled_commit) {
+Clock::time_point RunMaintenanceTurn(Targets& targets, Tick& settled_commit) {
   const auto now = Clock::now();
   auto next = Clock::time_point::max();
   std::vector<Due> due;
@@ -490,9 +481,9 @@ Clock::time_point RunMaintenanceTurn(Targets& targets,
 }
 
 yaclib::Future<> MaintenanceLoop() {
-  auto& s = irs::Runtime::Get();
+  auto& runtime = irs::AsyncRuntime::Get();
   auto& targets = GetTargets();
-  duckdb::transaction_t settled_commit = 0;
+  Tick settled_commit = 0;
   try {
     while (!ShouldStop()) {
       auto [woken, wake] = yaclib::MakeContract<>();
@@ -502,13 +493,13 @@ yaclib::Future<> MaintenanceLoop() {
       }
       auto next = Clock::time_point::max();
       if (HasMaintenanceWork(targets)) {
-        co_await yaclib::On(s.Background());
+        co_await yaclib::On(runtime.Background());
         next = RunMaintenanceTurn(targets, settled_commit);
       } else {
         metrics::Set(metrics::Gauge::CompactionPending, 0);
       }
       co_await yaclib::WhenAny(
-        s.Delay(std::clamp<Clock::duration>(
+        runtime.Delay(std::clamp<Clock::duration>(
           next - Clock::now(), std::chrono::milliseconds{1}, kPoll)),
         std::move(woken));
     }
@@ -548,7 +539,7 @@ std::vector<std::shared_ptr<Store>> LiveStores() {
   absl::MutexLock lock{&targets.mutex};
   stores.reserve(targets.all.size());
   for (const auto& target : targets.all) {
-    if (auto store = target->store.lock(); store && store->Opened()) {
+    if (auto store = target->store.lock()) {
       stores.push_back(std::move(store));
     }
   }
@@ -557,6 +548,9 @@ std::vector<std::shared_ptr<Store>> LiveStores() {
 
 void PruneVersions(std::span<const Tick> running, Tick published,
                    std::span<const StoreSnapshots> stores) {
+  if (!VersionChain<StoreVersion>::AnyGarbage()) {
+    return;
+  }
   for (const auto& store : LiveStores()) {
     const auto* own = FindSnapshots(stores, store->GetId());
     store->PruneVersions(own ? std::span<const Tick>{own->running} : running,
@@ -564,10 +558,25 @@ void PruneVersions(std::span<const Tick> running, Tick published,
   }
 }
 
-bool FreeVersions() {
-  bool remaining = false;
+void CloseStores() {
   for (const auto& store : LiveStores()) {
-    remaining = store->FreeVersions() || remaining;
+    store->Close();
+  }
+}
+
+bool FreeVersions() {
+  if (!VersionChain<StoreVersion>::AnyGarbage()) {
+    return false;
+  }
+  VersionChain<StoreVersion>::SetAnyGarbage(false);
+  bool remaining = false;
+  bool has_older = false;
+  for (const auto& store : LiveStores()) {
+    remaining |= store->FreeVersions();
+    has_older |= store->Versions().HasOlder();
+  }
+  if (remaining || has_older) {
+    VersionChain<StoreVersion>::SetAnyGarbage(true);
   }
   return remaining;
 }

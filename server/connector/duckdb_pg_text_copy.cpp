@@ -18,13 +18,10 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/duckdb_pg_text_copy.h"
+#include "connector/duckdb_pg_text_copy.hpp"
 
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_transaction.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/formats/copy_encoding.hpp>
@@ -33,17 +30,16 @@
 #include <iresearch/function/copy_function.hpp>
 #include <iresearch/function/table/read_csv.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/parser/parsed_data/create_copy_function_info.hpp>
 #include <memory>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include "connector/copy_to_file.h"
-#include "connector/duckdb_copy_filesystem.h"
-#include "pg/connection_context.h"
-#include "server/utils/message_buffer.h"
+#include "connector/copy_to_file.hpp"
+#include "connector/duckdb_copy_filesystem.hpp"
+#include "pg/connection_context.hpp"
+#include "server/utils/message_buffer.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -157,6 +153,8 @@ duckdb::CopyFunction MakeCopyFunction(const char* name) {
   duckdb::CopyFunction function{name};
   function.extension = name;
   function.copy_to_bind = BindCopyTo<Format>;
+  function.written_type = duckdb::LostInExport<duckdb::LogicalTypeId::UNION,
+                                               duckdb::LogicalTypeId::VARIANT>;
   function.copy_to_select = SelectCopyTo<Format>;
   duckdb::SetCopyRowsCallbacks(function);
   function.copy_from_bind = BindCopyFrom<Format>;
@@ -216,19 +214,9 @@ std::vector<std::string> CopyNames(std::span<const duckdb::Identifier> names) {
   return result;
 }
 
-void RegisterPgTextCopyFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::BuiltinFunctions loader(db);
+void RegisterPgTextCopyFunctions(duckdb::BuiltinFunctions& loader) {
   loader.AddFunction(MakeCopyFunction<duckdb::CopyFormat::TEXT>("text"));
-
-  auto& catalog = duckdb::Catalog::GetSystemCatalog(db);
-  auto transaction = duckdb::CatalogTransaction::GetSystemTransaction(db);
-  duckdb::CreateCopyFunctionInfo info{
-    MakeCopyFunction<duckdb::CopyFormat::CSV>("csv")};
-  info.on_conflict = duckdb::OnCreateConflict::REPLACE_ON_CONFLICT;
-  info.SetQualifiedName(duckdb::QualifiedName(info.GetQualifiedName().Catalog(),
-                                              *catalog.GetDefaultSchema(),
-                                              info.GetQualifiedName().Name()));
-  catalog.CreateCopyFunction(transaction, info);
+  loader.AddFunction(MakeCopyFunction<duckdb::CopyFormat::CSV>("csv"));
 }
 
 }  // namespace sdb::connector

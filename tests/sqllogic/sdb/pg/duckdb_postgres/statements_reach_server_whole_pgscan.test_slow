@@ -1,0 +1,227 @@
+control substitution on
+
+# A statement reaches the server with everything it says: options of a view,
+# the schema of a type, the types of the target and keys that are NULL.
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS srsw_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+CALL postgres_execute('srsw_${__DATABASE__}', 'DROP SCHEMA IF EXISTS s${__DATABASE__}_srsw CASCADE');
+
+
+statement ok
+CREATE SCHEMA srsw_${__DATABASE__}.s${__DATABASE__}_srsw;
+
+
+statement ok
+CREATE TABLE srsw_${__DATABASE__}.s${__DATABASE__}_srsw.t (i INT);
+
+
+statement ok
+INSERT INTO srsw_${__DATABASE__}.s${__DATABASE__}_srsw.t VALUES (1), (2), (3);
+
+
+# Options of a view.
+statement ok
+CREATE VIEW srsw_${__DATABASE__}.s${__DATABASE__}_srsw.invoker WITH (security_invoker = true) AS SELECT i FROM srsw_${__DATABASE__}.s${__DATABASE__}_srsw.t;
+
+
+query
+SELECT opts FROM postgres_query('srsw_${__DATABASE__}', 'SELECT reloptions::text AS opts FROM pg_class WHERE oid = ''s${__DATABASE__}_srsw.invoker''::regclass');
+----
+opts
+{security_invoker=true}
+
+
+# A replaced view keeps its grants and the views over it.
+statement ok
+CREATE VIEW srsw_${__DATABASE__}.s${__DATABASE__}_srsw.g AS SELECT 1 AS i;
+
+
+statement ok
+CALL postgres_execute('srsw_${__DATABASE__}', 'GRANT SELECT ON s${__DATABASE__}_srsw.g TO pg_monitor');
+
+
+statement ok
+CALL postgres_execute('srsw_${__DATABASE__}', 'CREATE VIEW s${__DATABASE__}_srsw.over_g AS SELECT i FROM s${__DATABASE__}_srsw.g');
+
+
+statement ok
+CREATE OR REPLACE VIEW srsw_${__DATABASE__}.s${__DATABASE__}_srsw.g AS SELECT 2 AS i;
+
+
+query
+SELECT * FROM postgres_query('srsw_${__DATABASE__}', 'SELECT has_table_privilege(''pg_monitor'', ''s${__DATABASE__}_srsw.g'', ''SELECT'') AS granted, (SELECT i FROM s${__DATABASE__}_srsw.over_g) AS i');
+----
+granted	i
+t	2
+
+
+# A view has no ctid.
+query
+SELECT count(*) AS n FROM srsw_${__DATABASE__}.s${__DATABASE__}_srsw.invoker;
+----
+n
+3
+
+
+query
+SELECT i FROM srsw_${__DATABASE__}.s${__DATABASE__}_srsw.t WHERE rowid > 0 ORDER BY rowid LIMIT 2;
+----
+i
+1
+2
+
+
+query
+SELECT (SELECT count(*) FROM srsw_${__DATABASE__}.s${__DATABASE__}_srsw.t WHERE rowid IS DISTINCT FROM 1) AS others,
+       (SELECT count(*) FROM srsw_${__DATABASE__}.s${__DATABASE__}_srsw.t WHERE rowid IS NOT NULL) AS all_rows;
+----
+others	all_rows
+2	3
+
+
+# Keys that are NULL are no duplicates.
+statement ok
+CREATE TABLE srsw_${__DATABASE__}.s${__DATABASE__}_srsw.k (k INT UNIQUE, v INT);
+
+
+statement ok
+INSERT INTO srsw_${__DATABASE__}.s${__DATABASE__}_srsw.k VALUES (NULL, 1), (NULL, 2) ON CONFLICT DO NOTHING;
+
+
+query
+SELECT v FROM srsw_${__DATABASE__}.s${__DATABASE__}_srsw.k ORDER BY v;
+----
+v
+1
+2
+
+
+# A type is in the schema that the statement names, in a table and in a view.
+statement ok
+CREATE TYPE srsw_${__DATABASE__}.s${__DATABASE__}_srsw.mood AS ENUM ('sad', 'ok');
+
+
+statement ok
+CREATE TABLE srsw_${__DATABASE__}.s${__DATABASE__}_srsw.runs (m srsw_${__DATABASE__}.s${__DATABASE__}_srsw.mood);
+
+
+statement ok
+INSERT INTO srsw_${__DATABASE__}.s${__DATABASE__}_srsw.runs VALUES ('sad');
+
+
+statement ok
+CREATE VIEW srsw_${__DATABASE__}.s${__DATABASE__}_srsw.moods AS SELECT m, 'ok'::srsw_${__DATABASE__}.s${__DATABASE__}_srsw.mood AS o FROM srsw_${__DATABASE__}.s${__DATABASE__}_srsw.runs;
+
+
+query
+SELECT m::TEXT AS m, o::TEXT AS o FROM srsw_${__DATABASE__}.s${__DATABASE__}_srsw.moods;
+----
+m	o
+sad	ok
+
+
+query
+SELECT here FROM postgres_query('srsw_${__DATABASE__}', 'SELECT count(*) AS here FROM pg_type WHERE typname = ''mood'' AND typnamespace = ''s${__DATABASE__}_srsw''::regnamespace');
+----
+here
+1
+
+
+# A database of ours with the name of the schema changes nothing.
+statement ok
+CREATE DATABASE s${__DATABASE__}_srsw;
+
+
+statement ok
+CREATE VIEW srsw_${__DATABASE__}.s${__DATABASE__}_srsw.beside AS SELECT i FROM srsw_${__DATABASE__}.s${__DATABASE__}_srsw.t;
+
+
+query
+SELECT count(*) AS n FROM srsw_${__DATABASE__}.s${__DATABASE__}_srsw.beside;
+----
+n
+3
+
+
+statement ok
+DROP DATABASE s${__DATABASE__}_srsw;
+
+
+# An UPDATE of columns with a domain, an enum and a composite type.
+statement ok
+CALL postgres_execute('srsw_${__DATABASE__}', 'CREATE DOMAIN s${__DATABASE__}_srsw.num AS int');
+
+
+statement ok
+CALL postgres_execute('srsw_${__DATABASE__}', 'CREATE TYPE s${__DATABASE__}_srsw.pair AS (x int, y text)');
+
+
+statement ok
+CALL postgres_execute('srsw_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_srsw.u (i int, d s${__DATABASE__}_srsw.num, m s${__DATABASE__}_srsw.mood, r s${__DATABASE__}_srsw.pair)');
+
+
+statement ok
+INSERT INTO srsw_${__DATABASE__}.s${__DATABASE__}_srsw.u (i, d, m) VALUES (1, 2, 'sad');
+
+
+statement ok
+UPDATE srsw_${__DATABASE__}.s${__DATABASE__}_srsw.u SET d = 3, m = 'ok', r = {'x': 1, 'y': 'q'};
+
+
+query
+SELECT * FROM postgres_query('srsw_${__DATABASE__}', 'SELECT i, d::int AS d, m::text AS m, (r).x AS x, (r).y AS y FROM s${__DATABASE__}_srsw.u');
+----
+i	d	m	x	y
+1	3	ok	1	q
+
+
+# A server can be replaced in one transaction.
+statement ok
+CREATE SERVER srsw_s_${__DATABASE__} FOREIGN DATA WRAPPER postgres_fdw OPTIONS (host '${PGHOST}', port '${PGPORT}', dbname 'postgres', user '${PGUSER}');
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+DROP SERVER srsw_s_${__DATABASE__};
+
+
+statement ok
+CREATE SERVER srsw_s_${__DATABASE__} FOREIGN DATA WRAPPER postgres_fdw OPTIONS (host '${PGHOST}', port '${PGPORT}', dbname 'postgres', user '${PGUSER}', schema 's${__DATABASE__}_srsw');
+
+
+statement ok
+COMMIT;
+
+
+statement ok
+USE srsw_s_${__DATABASE__};
+
+
+query
+SELECT count(*) AS n FROM t;
+----
+n
+3
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP SERVER srsw_s_${__DATABASE__};
+
+
+statement ok
+CALL postgres_execute('srsw_${__DATABASE__}', 'DROP SCHEMA s${__DATABASE__}_srsw CASCADE');
+
+
+statement ok
+DETACH srsw_${__DATABASE__};

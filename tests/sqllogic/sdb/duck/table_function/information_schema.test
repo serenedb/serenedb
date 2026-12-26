@@ -42,15 +42,22 @@ SELECT ordinal_position, column_name, data_type FROM information_schema.columns 
 statement ok
 CREATE TEMPORARY TABLE reals (f FLOAT PRIMARY KEY, dec DECIMAL(16, 4), h HUGEINT, b BIGINT, t TINYINT, d DOUBLE NOT NULL)
 
-# temp is DuckDB's catalog of temporary tables; serened's belong to the database, as in PostgreSQL
+# temp is DuckDB's catalog of temporary tables; serened lists them in the current database, as PostgreSQL does
 query
-SELECT table_type FROM information_schema.tables WHERE table_catalog='temp' AND table_name='reals'
+SELECT table_type FROM information_schema.tables WHERE table_catalog=current_database() AND table_name='reals'
 ----
+LOCAL TEMPORARY
 
-# serened's information_schema doesn't list temporary tables yet: https://github.com/serenedb/serenedb/issues/998
+# a column has the precision of the type that PostgreSQL's clients see: HUGEINT is numeric, TINYINT is smallint
 query
 SELECT numeric_precision, numeric_scale, is_nullable FROM information_schema.columns WHERE table_name='reals' ORDER BY ordinal_position
 ----
+24	NULL	NO
+16	4	YES
+NULL	NULL	YES
+64	0	YES
+16	0	YES
+53	NULL	NO
 
 statement ok
 CREATE VIEW scheme.vintegers AS SELECT * FROM scheme.integers;

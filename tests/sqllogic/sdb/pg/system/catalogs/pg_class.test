@@ -538,19 +538,22 @@ WHERE relname OPERATOR(pg_catalog.~) '^(pudge_cls_upper)$' COLLATE pg_catalog.de
 relname
 
 
-statement ok
+statement error
 CREATE SEQUENCE rubick_cls_pk;
+----
+db error: ERROR: relation "rubick_cls_pk" already exists
 
 
-statement ok
+statement error
 CREATE TABLE rubick_cls_self (id int, CONSTRAINT rubick_cls_self PRIMARY KEY (id));
+----
+db error: ERROR: relation "rubick_cls_self" already exists
 
 
 query
 SELECT relkind FROM pg_class WHERE relname = 'rubick_cls_pk' ORDER BY 1;
 ----
 relkind
-S
 i
 
 
@@ -558,7 +561,6 @@ query
 SELECT relkind FROM pg_class WHERE (CASE WHEN random() >= 0 THEN relname END) = 'rubick_cls_pk' ORDER BY 1;
 ----
 relkind
-S
 i
 
 
@@ -566,16 +568,6 @@ query
 SELECT relkind FROM pg_class WHERE relname = 'rubick_cls_self' ORDER BY 1;
 ----
 relkind
-i
-r
-
-
-statement ok
-DROP SEQUENCE rubick_cls_pk;
-
-
-statement ok
-DROP TABLE rubick_cls_self;
 
 
 statement ok

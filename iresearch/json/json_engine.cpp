@@ -873,11 +873,13 @@ void JsonScan::LoadValueRange() {
 		done = true;
 	} else {
 		cursor = array ? found + 1 : found;
+		after_comma = array;
 	}
 }
 
 void JsonScan::Begin() {
 	if (first) {
+		after_comma = false;
 		Fill(3);
 		StringUtil::SkipBOM(data, size, cursor);
 		if (global.format == JSONFormat::ARRAY) {
@@ -1051,21 +1053,34 @@ void JsonScan::SkipSpace(bool may_idle) {
 	}
 }
 
-bool JsonScan::AfterArrayRecord(idx_t record_size) {
-	SkipSpace();
-	if (cursor < size && data[cursor] == ']' && global.features_prefix) {
+bool JsonScan::EndArray() {
+	if (cursor >= size || data[cursor] != ']') {
+		return false;
+	}
+	if (global.features_prefix) {
 		cursor = size;
 		done = true;
 		return true;
 	}
-	if (cursor < size && (data[cursor] == ',' || data[cursor] == ']')) {
-		if (global.parallel_values && data[cursor] == ']') {
-			limit = std::numeric_limits<idx_t>::max();
-		} else if (global.parallel_values && file_offset + cursor >= limit) {
+	if (global.parallel_values) {
+		limit = std::numeric_limits<idx_t>::max();
+	}
+	cursor++;
+	return true;
+}
+
+bool JsonScan::AfterArrayRecord(idx_t record_size) {
+	SkipSpace();
+	if (EndArray()) {
+		return true;
+	}
+	if (cursor < size && data[cursor] == ',') {
+		if (global.parallel_values && file_offset + cursor >= limit) {
 			done = true;
 			return true;
 		}
 		cursor++;
+		after_comma = true;
 		return true;
 	}
 	JSONParseError error;
@@ -1091,6 +1106,10 @@ bool JsonScan::NextRecords() {
 		SkipSpace(count != 0);
 		if (idle) {
 			break;
+		}
+		if (std::exchange(after_comma, false) && HasFlag(global.read_flags, JSONReadFlags::ALLOW_TRAILING_COMMAS) &&
+		    EndArray()) {
+			continue;
 		}
 		if ((line_start >= limit && global.format == JSONFormat::NEWLINE_DELIMITED) || cursor == size ||
 		    (global.parallel_values && global.format == JSONFormat::UNSTRUCTURED && file_offset + cursor >= limit)) {

@@ -165,6 +165,7 @@ private:
 	bool NextRecords();
 	void SkipSpace(bool may_idle = false);
 	bool FrameRecord(idx_t &record_end, bool may_idle);
+	bool EndArray();
 	bool AfterArrayRecord(idx_t record_size);
 	void SkipArrayStart();
 	bool Parse(idx_t index, idx_t record, const char *data, idx_t size, idx_t readable);
@@ -241,6 +242,7 @@ private:
 	bool done = false;
 	bool stopped = false;
 	bool idle = false;
+	bool after_comma = false;
 	ArenaAllocator arena;
 	JSONTreeParser parser;
 	JSONStringWriter writer;

@@ -1106,6 +1106,13 @@ static bool JSONWordByte(char c) {
 	return absl::ascii_isalpha(c);
 }
 
+static bool StartsJSONToken(const char *data, idx_t begin) {
+	if (begin > 0 && data[begin - 1] == '-') {
+		begin--;
+	}
+	return begin == 0 || absl::StrContains("[,: \t\n\r", data[begin - 1]);
+}
+
 static const char *StrictJSONCopy(JSONTreeParserState &st, JSONReadFlags flags, const char *data, idx_t len) {
 	const bool nan = HasFlag(flags, JSONReadFlags::ALLOW_INF_AND_NAN);
 	const bool commas_allowed = HasFlag(flags, JSONReadFlags::ALLOW_TRAILING_COMMAS);
@@ -1128,7 +1135,7 @@ static const char *StrictJSONCopy(JSONTreeParserState &st, JSONReadFlags flags, 
 	}
 	if (nan) {
 		for (const auto begin : st.words) {
-			if (begin > 0 && JSONWordByte(data[begin - 1])) {
+			if (!StartsJSONToken(data, begin)) {
 				continue;
 			}
 			idx_t end = begin;

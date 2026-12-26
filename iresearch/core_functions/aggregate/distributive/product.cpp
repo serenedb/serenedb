@@ -7,6 +7,7 @@
 #include "iresearch/function/function_set.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <limits>
 
@@ -23,11 +24,8 @@ struct ProductState {
 	bool is_set;
 
 	void Multiply(double factor) {
-		constexpr double LARGEST = 0x1p512;
-		constexpr double SMALLEST = 0x1p-512;
 		const double product = mantissa * factor;
-		const double size = std::fabs(product);
-		if (size < LARGEST && (size > SMALLEST || mantissa == 0 || factor == 0)) [[likely]] {
+		if (IsFarFromLimits(product) || mantissa == 0 || factor == 0) [[likely]] {
 			mantissa = product;
 			return;
 		}
@@ -35,6 +33,12 @@ struct ProductState {
 	}
 
 private:
+	static bool IsFarFromLimits(double value) {
+		constexpr uint64_t SMALLEST = std::bit_cast<uint64_t>(0x1p-512) << 1;
+		constexpr uint64_t LARGEST = std::bit_cast<uint64_t>(0x1p512) << 1;
+		return (std::bit_cast<uint64_t>(value) << 1) - SMALLEST < LARGEST - SMALLEST;
+	}
+
 	[[gnu::noinline]] void MultiplyScaled(double factor) {
 		int mantissa_exponent = 0;
 		int factor_exponent = 0;

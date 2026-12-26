@@ -17,7 +17,7 @@ query
 SELECT product(v) AS subnormal FROM (VALUES (5e-324::float8), (1e308), (1e16), (-2)) t(v);
 ----
 subnormal
--9.8813129168249
+-9.881312916824932
 
 
 query

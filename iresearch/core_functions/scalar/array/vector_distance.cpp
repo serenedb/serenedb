@@ -9,7 +9,10 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
+
+#include <span>
 
 #include "iresearch/common/vector/array_vector.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
@@ -34,6 +37,34 @@ static void ThrowNullElements(const Identifier& func_name,
                                            " can not contain NULL values"));
 }
 
+namespace {
+
+void CheckElementsRead(DataChunk& args, idx_t column,
+                       const Identifier& func_name, const char* argument) {
+  const auto& lists = args.data[column];
+  const auto& elements = FlatVector::Validity(ListVector::GetChild(lists));
+  if (elements.CheckAllValid(ListVector::GetListSize(lists))) {
+    return;
+  }
+  const auto formats = args.ToUnifiedFormat();
+  const auto arguments = std::span(formats.get(), args.ColumnCount());
+  const auto entries =
+    UnifiedVectorFormat::GetData<list_entry_t>(formats[column]);
+  for (idx_t row = 0; row < args.size(); row++) {
+    const bool is_read =
+      absl::c_all_of(arguments, [&](const UnifiedVectorFormat& format) {
+        return format.validity.RowIsValid(format.sel->get_index(row));
+      });
+    const auto& entry = entries[formats[column].sel->get_index(row)];
+    if (is_read &&
+        !elements.CheckAllValid(entry.offset + entry.length, entry.offset)) {
+      ThrowNullElements(func_name, argument);
+    }
+  }
+}
+
+}  // namespace
+
 template<typename TYPE, typename OP>
 static void ListBinaryFold(DataChunk& args, ExpressionState& state,
                            Vector& result) {
@@ -42,21 +73,14 @@ static void ListBinaryFold(DataChunk& args, ExpressionState& state,
   auto& lhs_vec = args.data[0];
   auto& rhs_vec = args.data[1];
 
-  const auto lhs_count = ListVector::GetListSize(lhs_vec);
-  const auto rhs_count = ListVector::GetListSize(rhs_vec);
-
   auto& lhs_child = ListVector::GetChildMutable(lhs_vec);
   auto& rhs_child = ListVector::GetChildMutable(rhs_vec);
 
   lhs_child.Flatten();
   rhs_child.Flatten();
 
-  if (!FlatVector::ValidityMutable(lhs_child).CheckAllValid(lhs_count)) {
-    ThrowNullElements(func_name, "left argument");
-  }
-  if (!FlatVector::ValidityMutable(rhs_child).CheckAllValid(rhs_count)) {
-    ThrowNullElements(func_name, "right argument");
-  }
+  CheckElementsRead(args, 0, func_name, "left argument");
+  CheckElementsRead(args, 1, func_name, "right argument");
 
   auto lhs_data = FlatVector::GetData<TYPE>(lhs_child);
   auto rhs_data = FlatVector::GetData<TYPE>(rhs_child);
@@ -259,10 +283,7 @@ static void ListNorm(DataChunk& args, ExpressionState& state, Vector& result) {
   auto& input = args.data[0];
   auto& child = ListVector::GetChildMutable(input);
   child.Flatten();
-  if (!FlatVector::ValidityMutable(child).CheckAllValid(
-        ListVector::GetListSize(input))) {
-    ThrowNullElements(BoundFunctionName(state), "argument");
-  }
+  CheckElementsRead(args, 0, BoundFunctionName(state), "argument");
   auto data = FlatVector::GetData<TYPE>(child);
   UnaryExecutor::Execute<list_entry_t, TYPE>(
     input, result, args.size(), [&](const list_entry_t& entry) {
@@ -309,10 +330,7 @@ static void ListNormalize(DataChunk& args, ExpressionState& state,
   const auto count = args.size();
   auto& child = ListVector::GetChildMutable(input);
   child.Flatten();
-  if (!FlatVector::ValidityMutable(child).CheckAllValid(
-        ListVector::GetListSize(input))) {
-    ThrowNullElements(BoundFunctionName(state), "argument");
-  }
+  CheckElementsRead(args, 0, BoundFunctionName(state), "argument");
 
   UnifiedVectorFormat format;
   input.ToUnifiedFormat(format);

@@ -24,7 +24,7 @@
 
 #include <string_view>
 
-#include "catalog/search_path.h"
+#include "catalog/search_path.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 

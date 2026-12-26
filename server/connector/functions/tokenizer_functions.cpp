@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/tokenizer_functions.h"
+#include "connector/functions/tokenizer_functions.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/functional/function_ref.h>
@@ -63,21 +63,21 @@
 #include <span>
 #include <vector>
 
-#include "catalog/definition.h"
-#include "catalog/lookup.h"
-#include "catalog/print.h"
-#include "catalog/rights.h"
-#include "catalog/transaction.h"
-#include "catalog/tree.h"
-#include "catalog/view.h"
-#include "connector/common.h"
+#include "catalog/definition.hpp"
+#include "catalog/lookup.hpp"
+#include "catalog/print.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/transaction.hpp"
+#include "catalog/tree.hpp"
+#include "catalog/view.hpp"
+#include "connector/common.hpp"
 #include "connector/functions/list_token_sink.hpp"
-#include "connector/geo_validate.h"
+#include "connector/geo_validate.hpp"
 #include "connector/index_expression.hpp"
-#include "connector/term_dict.h"
-#include "pg/tokenizer_options.h"
-#include "pg/tsdictionary.h"
-#include "search/search_analyzer_impl.h"
+#include "connector/term_dict.hpp"
+#include "pg/tokenizer_options.hpp"
+#include "pg/tsdictionary.hpp"
+#include "search/search_analyzer_impl.hpp"
 
 namespace sdb::connector {
 namespace {

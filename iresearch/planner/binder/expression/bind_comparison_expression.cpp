@@ -46,6 +46,19 @@ static bool SwitchVarcharComparison(const LogicalType &type) {
 	}
 }
 
+static bool ConvertsToEnum(const LogicalType &type) {
+	switch (type.id()) {
+	case LogicalTypeId::ENUM:
+	case LogicalTypeId::VARCHAR:
+	case LogicalTypeId::STRING_LITERAL:
+	case LogicalTypeId::SQLNULL:
+	case LogicalTypeId::UNKNOWN:
+		return true;
+	default:
+		return false;
+	}
+}
+
 bool BoundComparisonExpression::TryBindComparison(ClientContext &context, const LogicalType &left_type,
                                                   const LogicalType &right_type, LogicalType &result_type,
                                                   ExpressionType comparison_type) {
@@ -109,6 +122,15 @@ bool BoundComparisonExpression::TryBindComparison(ClientContext &context, const 
 			}
 		}
 		break;
+	case LogicalTypeId::ENUM:
+		if (SwitchVarcharComparison(left_type)) {
+			res = LogicalType::NormalizeType(left_type);
+		} else if (SwitchVarcharComparison(right_type)) {
+			res = LogicalType::NormalizeType(right_type);
+		} else if (!ConvertsToEnum(left_type) || !ConvertsToEnum(right_type)) {
+			res = LogicalType::VARCHAR;
+		}
+		break;
 	default:
 		break;
 	}
@@ -118,7 +140,9 @@ bool BoundComparisonExpression::TryBindComparison(ClientContext &context, const 
 
 std::unique_ptr<Expression> BoundComparisonExpression::CastOperand(Binder &binder, std::unique_ptr<Expression> operand,
                                                                    const LogicalType &type) {
-	return BoundCastExpression::AddCastToType(binder, std::move(operand), type, type.id() == LogicalTypeId::ENUM);
+	const bool from_enum = operand->GetReturnType().id() == LogicalTypeId::ENUM && type.id() != LogicalTypeId::VARCHAR;
+	return BoundCastExpression::AddCastToType(binder, std::move(operand), type,
+	                                          from_enum || type.id() == LogicalTypeId::ENUM);
 }
 
 LogicalType BoundComparisonExpression::BindComparison(ClientContext &context, const LogicalType &left_type,

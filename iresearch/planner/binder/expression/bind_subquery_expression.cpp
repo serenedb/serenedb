@@ -232,6 +232,10 @@ IRS_NO_INLINE BindResult ExpressionBinder::FinishSubquery(SubqueryExpression &ex
 					    "Cannot compare values of type %s and %s in IN/ANY/ALL clause - an explicit cast is required",
 					    child_type.ToString(), subquery_type);
 				}
+				if (compare_type.id() == LogicalTypeId::ENUM) {
+					compare_type =
+					    BoundComparisonExpression::BindComparison(context, child_type, subquery_type, expr.GetComparisonType());
+				}
 				child = BoundComparisonExpression::CastOperand(binder, std::move(child), compare_type);
 				result->ChildTypesMutable().push_back(subquery_type);
 				result->ChildTargetsMutable().push_back(compare_type);

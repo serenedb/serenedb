@@ -1,0 +1,45 @@
+# The text of an enum's value is read as a number or a date where it is compared with one, and is NULL if it is none.
+# Other types are compared as text.
+statement ok
+CREATE TYPE ebn_e AS ENUM ('1', '02', '10', 'x', '2020-01-01');
+
+
+statement ok
+CREATE TABLE ebn_t (i INT, v ebn_e);
+
+
+statement ok
+INSERT INTO ebn_t VALUES (1, '1'), (2, '02'), (9, '10'), (4, 'x'), (NULL, '1');
+
+
+query
+SELECT i, i = v AS eq, i <> v AS ne, i < v AS lt, v IN (i, 1) AS listed, i BETWEEN v AND 9 AS ranged, i IN (SELECT v FROM ebn_t) AS in_subquery FROM ebn_t ORDER BY i;
+----
+i	eq	ne	lt	listed	ranged	in_subquery
+1	t	f	f	t	t	t
+2	t	f	f	t	t	t
+4	NULL	NULL	NULL	NULL	NULL	NULL
+9	f	t	t	f	f	NULL
+NULL	NULL	NULL	NULL	t	NULL	NULL
+
+
+query
+SELECT count(*) FROM ebn_t a JOIN ebn_t b ON a.i = b.v;
+----
+count
+3
+
+
+query
+SELECT 1 = '1'::ebn_e AS literal, 10.0 = '10'::ebn_e AS decimal, DATE '2020-01-01' = '2020-01-01'::ebn_e AS day, DATE '2020-01-01' = '1'::ebn_e AS no_day, true = 'x'::ebn_e AS no_boolean, '10'::BIT(2) = '10'::ebn_e AS bits, '11'::BIT(2) = 'x'::ebn_e AS other_bits;
+----
+literal	decimal	day	no_day	no_boolean	bits	other_bits
+t	t	t	NULL	NULL	t	f
+
+
+statement ok
+DROP TABLE ebn_t;
+
+
+statement ok
+DROP TYPE ebn_e;

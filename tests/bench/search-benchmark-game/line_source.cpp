@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "line_source.h"
+#include "line_source.hpp"
 
 #include <fcntl.h>
 #include <sys/mman.h>

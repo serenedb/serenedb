@@ -29,8 +29,7 @@ class ClientContext;
 
 class ClientContextFileOpener final : public FileOpener {
  public:
-  explicit ClientContextFileOpener(ClientContext& context)
-    : context{context} {}
+  explicit ClientContextFileOpener(ClientContext& context) : context{context} {}
 
   using FileOpener::TryGetCurrentSetting;
 

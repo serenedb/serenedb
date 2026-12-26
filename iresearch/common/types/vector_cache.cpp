@@ -17,6 +17,7 @@
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -83,7 +84,7 @@ class VectorCacheEntry {
         // reinitialize the VectorListBuffer
         // propagate through child
         auto& child_cache = *child_caches[0];
-        auto& list_buffer = result.BufferMutable().Cast<VectorListBuffer>();
+        auto& list_buffer = downCast<VectorListBuffer>(result.BufferMutable());
 
         auto& list_child = list_buffer.GetChild();
         child_cache.ResetFromCache(list_child);
@@ -95,7 +96,7 @@ class VectorCacheEntry {
         // propagate through child
         auto& child_cache = *child_caches[0];
         auto& array_child =
-          result.BufferMutable().Cast<VectorArrayBuffer>().GetChild();
+          downCast<VectorArrayBuffer>(result.BufferMutable()).GetChild();
         child_cache.ResetFromCache(array_child);
         break;
       }
@@ -103,7 +104,7 @@ class VectorCacheEntry {
         // reinitialize the VectorStructBuffer
         // propagate through children
         auto& children =
-          result.BufferMutable().Cast<VectorStructBuffer>().GetChildren();
+          downCast<VectorStructBuffer>(result.BufferMutable()).GetChildren();
         for (idx_t i = 0; i < children.size(); i++) {
           auto& child_cache = *child_caches[i];
           child_cache.ResetFromCache(children[i]);

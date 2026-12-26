@@ -17,6 +17,7 @@
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 #include "iresearch/parser/query_node/update_query_node.hpp"
 #include "iresearch/parser/statement/update_statement.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -76,7 +77,7 @@ std::unique_ptr<UpdateSetInfo> PEGTransformerFactory::TransformUpdateSetTuple(
 
   bool is_row_assignment = false;
   if (expression->GetExpressionClass() == ExpressionClass::FUNCTION) {
-    auto& func_ref = expression->Cast<FunctionExpression>();
+    auto& func_ref = downCast<FunctionExpression>(*expression);
     if (func_ref.FunctionName() == "row") {
       is_row_assignment = true;
     }
@@ -84,7 +85,7 @@ std::unique_ptr<UpdateSetInfo> PEGTransformerFactory::TransformUpdateSetTuple(
 
   result->expressions.reserve(result->columns.size());
   if (is_row_assignment) {
-    auto& func_expr = expression->Cast<FunctionExpression>();
+    auto& func_expr = downCast<FunctionExpression>(*expression);
     if (func_expr.GetArguments().size() != result->columns.size()) {
       throw ParserException(
         "Could not perform assignment, expected %d values, got %d",

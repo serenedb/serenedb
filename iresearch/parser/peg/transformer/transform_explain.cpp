@@ -16,6 +16,7 @@
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 #include "iresearch/parser/statement/explain_statement.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -123,10 +124,10 @@ GenericCopyOption PEGTransformerFactory::TransformExplainOption(
   auto& expr = *explain_option_value;
   if (expr->GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
     copy_option.children.push_back(
-      expr->Cast<ConstantExpression>().GetLiteral().ToValue());
+      downCast<ConstantExpression>(*expr).GetLiteral().ToValue());
   } else if (expr->GetExpressionType() == ExpressionType::COLUMN_REF) {
     copy_option.children.push_back(
-      Value(expr->Cast<ColumnRefExpression>().GetColumnName()));
+      Value(downCast<ColumnRefExpression>(*expr).GetColumnName()));
   } else {
     copy_option.expression = std::move(expr);
   }

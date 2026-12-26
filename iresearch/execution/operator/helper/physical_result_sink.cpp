@@ -22,6 +22,7 @@
 #include "iresearch/main/result_format.hpp"
 #include "iresearch/main/result_unit.hpp"
 #include "iresearch/main/retained_result_collection.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -99,8 +100,8 @@ ResultFormatLocalState& PhysicalResultSink::LocalFormatState(
 SinkResultType PhysicalResultSink::Sink(ExecutionContext& context,
                                         DataChunk& chunk,
                                         OperatorSinkInput& input) const {
-  auto& gstate = input.global_state.Cast<ResultSinkGlobalState>();
-  auto& lstate = input.local_state.Cast<ResultSinkLocalState>();
+  auto& gstate = downCast<ResultSinkGlobalState>(input.global_state);
+  auto& lstate = downCast<ResultSinkLocalState>(input.local_state);
   auto current = CurrentLifetime(gstate);
   if (current == ResultLifetime::UNDECIDED) {
     // The first chunk waits unconsumed for the consumer's choice; the pipeline
@@ -182,11 +183,11 @@ bool PhysicalResultSink::HandOver(ResultSinkGlobalState& gstate,
                                   std::unique_ptr<ResultUnit> unit,
                                   const InterruptState& interrupt) const {
   if (BatchOrdered()) {
-    return gstate.buffered_data->Cast<BatchedBufferedData>().AppendOrBlock(
-      std::move(unit), lstate.current_batch, interrupt);
+    return downCast<BatchedBufferedData>(*gstate.buffered_data)
+      .AppendOrBlock(std::move(unit), lstate.current_batch, interrupt);
   }
-  return gstate.buffered_data->Cast<SimpleBufferedData>().AppendOrBlock(
-    std::move(unit), interrupt);
+  return downCast<SimpleBufferedData>(*gstate.buffered_data)
+    .AppendOrBlock(std::move(unit), interrupt);
 }
 
 SinkResultType PhysicalResultSink::SinkDraining(
@@ -199,8 +200,8 @@ SinkResultType PhysicalResultSink::SinkDraining(
   } else {
     if (BatchOrdered()) {
       lstate.current_batch = lstate.partition_info.batch_index.GetIndex();
-      gstate.buffered_data->Cast<BatchedBufferedData>().UpdateMinBatchIndex(
-        lstate.partition_info.min_batch_index.GetIndex());
+      downCast<BatchedBufferedData>(*gstate.buffered_data)
+        .UpdateMinBatchIndex(lstate.partition_info.min_batch_index.GetIndex());
     }
     AppendChunk(gstate, lstate, chunk);
   }
@@ -213,8 +214,8 @@ SinkResultType PhysicalResultSink::SinkDraining(
 
 SinkCombineResultType PhysicalResultSink::Combine(
   ExecutionContext& context, OperatorSinkCombineInput& input) const {
-  auto& gstate = input.global_state.Cast<ResultSinkGlobalState>();
-  auto& lstate = input.local_state.Cast<ResultSinkLocalState>();
+  auto& gstate = downCast<ResultSinkGlobalState>(input.global_state);
+  auto& lstate = downCast<ResultSinkLocalState>(input.local_state);
   if (FlushUnits(gstate, lstate, input.interrupt_state)) {
     return SinkCombineResultType::BLOCKED;
   }
@@ -228,8 +229,8 @@ SinkCombineResultType PhysicalResultSink::CombineDraining(
   ResultSinkGlobalState& gstate, ResultSinkLocalState& lstate) const {
   if (BatchOrdered()) {
     auto min_batch_index = lstate.partition_info.min_batch_index.GetIndex();
-    gstate.buffered_data->Cast<BatchedBufferedData>().UpdateMinBatchIndex(
-      min_batch_index);
+    downCast<BatchedBufferedData>(*gstate.buffered_data)
+      .UpdateMinBatchIndex(min_batch_index);
   }
   return SinkCombineResultType::FINISHED;
 }
@@ -255,7 +256,7 @@ SinkCombineResultType PhysicalResultSink::CombineRetained(
 SinkFinalizeType PhysicalResultSink::Finalize(
   Pipeline& pipeline, Event& event, ClientContext& context,
   OperatorSinkFinalizeInput& input) const {
-  auto& gstate = input.global_state.Cast<ResultSinkGlobalState>();
+  auto& gstate = downCast<ResultSinkGlobalState>(input.global_state);
   if (CurrentLifetime(gstate) == ResultLifetime::DRAINING) {
     return SinkFinalizeType::READY;
   }
@@ -274,8 +275,8 @@ SinkFinalizeType PhysicalResultSink::Finalize(
 
 SinkNextBatchType PhysicalResultSink::NextBatch(
   ExecutionContext& context, OperatorSinkNextBatchInput& input) const {
-  auto& gstate = input.global_state.Cast<ResultSinkGlobalState>();
-  auto& lstate = input.local_state.Cast<ResultSinkLocalState>();
+  auto& gstate = downCast<ResultSinkGlobalState>(input.global_state);
+  auto& lstate = downCast<ResultSinkLocalState>(input.local_state);
   // Flushed at the batch boundary, so no unit spans two batch indexes
   if (FlushUnits(gstate, lstate, input.interrupt_state)) {
     return SinkNextBatchType::BLOCKED;
@@ -288,7 +289,7 @@ SinkNextBatchType PhysicalResultSink::NextBatch(
   auto min_batch_index = lstate.partition_info.min_batch_index.GetIndex();
   auto new_index = lstate.partition_info.batch_index.GetIndex();
 
-  auto& buffered_data = gstate.buffered_data->Cast<BatchedBufferedData>();
+  auto& buffered_data = downCast<BatchedBufferedData>(*gstate.buffered_data);
   buffered_data.CompleteBatch(batch);
   lstate.current_batch = new_index;
   buffered_data.UpdateMinBatchIndex(min_batch_index);
@@ -297,20 +298,20 @@ SinkNextBatchType PhysicalResultSink::NextBatch(
 
 SinkNextBatchType PhysicalResultSink::UpdateMinBatchIndex(
   ExecutionContext& context, OperatorSinkNextBatchInput& input) const {
-  auto& gstate = input.global_state.Cast<ResultSinkGlobalState>();
+  auto& gstate = downCast<ResultSinkGlobalState>(input.global_state);
   if (!DrainsByBatchIndex(gstate)) {
     return SinkNextBatchType::READY;
   }
   auto min_batch_index =
     input.local_state.partition_info.min_batch_index.GetIndex();
-  gstate.buffered_data->Cast<BatchedBufferedData>().UpdateMinBatchIndex(
-    min_batch_index);
+  downCast<BatchedBufferedData>(*gstate.buffered_data)
+    .UpdateMinBatchIndex(min_batch_index);
   return SinkNextBatchType::READY;
 }
 
 std::unique_ptr<QueryResult> PhysicalResultSink::GetResult(
   GlobalSinkState& state) const {
-  auto& gstate = state.Cast<ResultSinkGlobalState>();
+  auto& gstate = downCast<ResultSinkGlobalState>(state);
   // A draining sink hands its units to the consumer through the buffer, never
   // through a result
   D_ASSERT(CurrentLifetime(gstate) == ResultLifetime::RETAINED);

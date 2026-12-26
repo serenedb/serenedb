@@ -28,6 +28,7 @@
 #include "iresearch/parallel/thread_context.hpp"
 #include "iresearch/storage/buffer/buffer_pool.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -562,10 +563,9 @@ static void SeedDictCache(CachingOperatorState& state, DataChunk& source) {
       continue;
     }
     auto& slot = state.dict_columns[col_idx];
-    slot.entry = source.data[col_idx]
-                   .BufferMutable()
-                   .Cast<DictionaryBuffer>()
-                   .GetEntryPtr();
+    slot.entry =
+      downCast<DictionaryBuffer>(source.data[col_idx].BufferMutable())
+        .GetEntryPtr();
     slot.accumulated_sel.Initialize(STANDARD_VECTOR_SIZE);
   }
   state.dict_cache_active = true;
@@ -624,7 +624,7 @@ static void AppendToCache(CachingOperatorState& state, DataChunk& source,
       bool same_dict = false;
       if (source_col.GetVectorType() == VectorType::DICTIONARY_VECTOR) {
         auto& source_entry =
-          source_col.Buffer().Cast<DictionaryBuffer>().GetEntry();
+          downCast<DictionaryBuffer>(source_col.Buffer()).GetEntry();
         // Reinterpret (e.g. a type-changing function) re-wraps a global
         // dictionary in a new entry per chunk that keeps its id, so a global
         // dictionary is also matched by id
@@ -699,7 +699,7 @@ static void FlushCacheToChunk(CachingOperatorState& state, DataChunk& chunk,
 OperatorResultType CachingPhysicalOperator::Execute(
   ExecutionContext& context, DataChunk& input, DataChunk& chunk,
   GlobalOperatorState& gstate, OperatorState& state_p) const {
-  auto& state = state_p.Cast<CachingOperatorState>();
+  auto& state = downCast<CachingOperatorState>(state_p);
 
   if (state.initialized && state.must_return_continuation_chunk) {
     chunk.Move(*state.cached_chunk);
@@ -796,7 +796,7 @@ OperatorResultType CachingPhysicalOperator::Execute(
 OperatorFinalizeResultType CachingPhysicalOperator::FinalExecute(
   ExecutionContext& context, DataChunk& chunk, GlobalOperatorState& gstate,
   OperatorState& state_p) const {
-  auto& state = state_p.Cast<CachingOperatorState>();
+  auto& state = downCast<CachingOperatorState>(state_p);
   if (state.cached_chunk) {
     const idx_t count = state.cached_chunk->size();
     const bool dict_cache_active = state.dict_cache_active;

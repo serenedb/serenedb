@@ -22,6 +22,7 @@
 #include <iresearch/planner/expression/bound_conjunction_expression.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/planner/operator/logical_get.hpp>
+#include <iresearch/utils/down_cast.hpp>
 
 #include "connector/scan/scan_bind.hpp"
 #include "connector/scan/scan_function.hpp"
@@ -54,7 +55,8 @@ duckdb::TableFilterPushdown HandleScoreFilter(ScanBindData& bind,
       expr_filter.expr->GetExpressionType() ==
         duckdb::ExpressionType::CONJUNCTION_AND) {
     conjuncts =
-      std::move(expr_filter.expr->Cast<duckdb::BoundConjunctionExpression>()
+      std::move(irs::utils::downCast<duckdb::BoundConjunctionExpression>(
+                  *expr_filter.expr)
                   .GetChildrenMutable());
   } else {
     conjuncts.push_back(std::move(expr_filter.expr));
@@ -96,7 +98,7 @@ duckdb::TableFilterPushdown HandleScoreFilter(ScanBindData& bind,
 
 bool IResearchSupportsPushdownExtract(const duckdb::FunctionData& bind_data_p,
                                       const duckdb::LogicalIndex& col_idx) {
-  const auto& bind = bind_data_p.Cast<ScanBindData>();
+  const auto& bind = irs::utils::downCast<ScanBindData>(bind_data_p);
   if (!bind.relation.IsIndex()) {
     return false;
   }
@@ -117,7 +119,7 @@ bool IResearchSupportsPushdownExtract(const duckdb::FunctionData& bind_data_p,
 duckdb::TableFilterPushdown IResearchSupportsPushdownFilter(
   duckdb::FunctionData& bind_data_p, duckdb::idx_t col_idx,
   duckdb::TableFilter& filter) {
-  auto& bind = bind_data_p.Cast<ScanBindData>();
+  auto& bind = irs::utils::downCast<ScanBindData>(bind_data_p);
   if (col_idx >= bind.columns.ids.size()) {
     return duckdb::TableFilterPushdown::Reject;
   }
@@ -143,7 +145,7 @@ duckdb::TableFilterPushdown IResearchSupportsPushdownFilter(
 bool IResearchPushdownExpression(duckdb::ClientContext&,
                                  const duckdb::LogicalGet& get,
                                  duckdb::Expression& expr) {
-  const auto& bind = get.bind_data->Cast<ScanBindData>();
+  const auto& bind = irs::utils::downCast<ScanBindData>(*get.bind_data);
   std::vector<duckdb::ColumnBinding> bindings;
   duckdb::ColumnLifetimeAnalyzer::ExtractColumnBindings(expr, bindings);
   if (bindings.empty()) {

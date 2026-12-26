@@ -182,18 +182,6 @@ class PartitionedColumnData {
   absl::Mutex lock;
   std::shared_ptr<PartitionColumnDataAllocators> allocators;
   std::vector<std::unique_ptr<ColumnDataCollection>> partitions;
-
- public:
-  template<typename TARGET>
-  TARGET& Cast() {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<TARGET&>(*this);
-  }
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<const TARGET&>(*this);
-  }
 };
 
 }  // namespace duckdb

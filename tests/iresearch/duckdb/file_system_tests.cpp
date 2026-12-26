@@ -47,6 +47,7 @@
 #include <iresearch/main/connection.hpp>
 #include <iresearch/parallel/task_executor.hpp>
 #include <iresearch/runtime/runtime.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -699,7 +700,7 @@ TEST_F(FileSystemTest, CompressionRegistrationAndLookup) {
     flags.SetCompression(compression);
     auto handle = vfs.OpenFile(path, flags, nullptr);
     ASSERT_TRUE(handle);
-    EXPECT_TRUE(handle->Cast<FakeCompressFileHandle>().internal);
+    EXPECT_TRUE(irs::utils::downCast<FakeCompressFileHandle>(*handle).internal);
   }
   flags.SetCompression(FileCompressionType{"nonexistent_compress"});
   EXPECT_ANY_THROW(vfs.OpenFile(path, flags, nullptr));

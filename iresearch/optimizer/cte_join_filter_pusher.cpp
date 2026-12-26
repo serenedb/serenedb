@@ -23,6 +23,7 @@
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_cteref.hpp"
 #include "iresearch/planner/operator/logical_materialized_cte.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -30,14 +31,14 @@ CTEJoinFilterPusher::CTEJoinFilterPusher(Optimizer& optimizer)
   : optimizer(optimizer) {}
 
 bool CTEJoinFilterPusher::HasValidDependency(const MaterializedCTEInfo& info) {
-  auto& cte = info.materialized_cte.Cast<LogicalMaterializedCTE>();
+  auto& cte = downCast<LogicalMaterializedCTE>(info.materialized_cte);
   return cte.filter_dependency &&
          cte.filter_dependency->MatchesConsumers(info.references);
 }
 
 void CTEJoinFilterPusher::FindCandidates(LogicalOperator& op) {
   if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
-    auto& cte = op.Cast<LogicalMaterializedCTE>();
+    auto& cte = downCast<LogicalMaterializedCTE>(op);
     auto info = std::make_unique<MaterializedCTEInfo>(op);
     auto& cte_info = *info;
     cte_info.position = cte_count++;
@@ -51,7 +52,7 @@ void CTEJoinFilterPusher::FindCandidates(LogicalOperator& op) {
     return;
   }
   if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
-    auto& ref = op.Cast<LogicalCTERef>();
+    auto& ref = downCast<LogicalCTERef>(op);
     auto entry = cte_info_map.find(ref.cte_index);
     if (entry != cte_info_map.end()) {
       entry->second->references.push_back(ref);
@@ -75,7 +76,7 @@ void CTEJoinFilterPusher::Optimize(LogicalOperator& op) {
   FindCandidates(op);
   for (auto& info : ctes) {
     if (HasValidDependency(*info)) {
-      auto& cte = info->materialized_cte.Cast<LogicalMaterializedCTE>();
+      auto& cte = downCast<LogicalMaterializedCTE>(info->materialized_cte);
       join_targets.emplace(cte.table_index, cte.filter_dependency->row_scan);
     }
   }
@@ -93,7 +94,7 @@ void CTEJoinFilterPusher::Optimize(LogicalOperator& op) {
     if (!HasValidDependency(info)) {
       continue;
     }
-    auto& cte = info.materialized_cte.Cast<LogicalMaterializedCTE>();
+    auto& cte = downCast<LogicalMaterializedCTE>(info.materialized_cte);
     const auto target = cte.table_index;
     RelationStatsExtractor extractor(
       optimizer.context,

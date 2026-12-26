@@ -33,6 +33,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/storage/table_storage_info.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -119,7 +120,7 @@ constexpr std::tuple kStorageColumns{
 
 ListedSegments ListSegments(ClientContext& context,
                             TableFunctionInitInput& input) {
-  const auto& data = input.bind_data->Cast<StorageBindData>();
+  const auto& data = downCast<StorageBindData>(*input.bind_data);
   if (data.oid == 0) {
     return ListedSegments{{}, {}};
   }

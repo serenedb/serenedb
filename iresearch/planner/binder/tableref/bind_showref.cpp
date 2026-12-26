@@ -50,6 +50,7 @@
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -69,7 +70,7 @@ struct Described {
 BaseColumn FindBaseColumn(LogicalOperator& op, ColumnBinding binding) {
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_GET: {
-      const auto& get = op.Cast<LogicalGet>();
+      const auto& get = downCast<LogicalGet>(op);
       if (get.table_index != binding.table_index || !get.relation) {
         return {};
       }
@@ -79,7 +80,7 @@ BaseColumn FindBaseColumn(LogicalOperator& op, ColumnBinding binding) {
                : BaseColumn{&get, column.GetPrimaryIndex()};
     }
     case LogicalOperatorType::LOGICAL_PROJECTION: {
-      auto& projection = op.Cast<LogicalProjection>();
+      auto& projection = downCast<LogicalProjection>(op);
       if (projection.table_index != binding.table_index) {
         return {};
       }
@@ -87,7 +88,7 @@ BaseColumn FindBaseColumn(LogicalOperator& op, ColumnBinding binding) {
       return expression.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF
                ? FindBaseColumn(
                    *projection.children[0],
-                   expression.Cast<BoundColumnRefExpression>().Binding())
+                   downCast<BoundColumnRefExpression>(expression).Binding())
                : BaseColumn{};
     }
     case LogicalOperatorType::LOGICAL_LIMIT:

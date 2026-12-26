@@ -15,6 +15,7 @@
 #include "iresearch/function/cast/bound_cast_data.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/cast/vector_cast_helpers.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -23,7 +24,7 @@ namespace duckdb {
 static bool TupleToVarcharCast(Vector& source, Vector& result, idx_t count,
                                CastParameters& parameters) {
   // first cast all child elements to varchar
-  auto& cast_data = parameters.cast_data->Cast<StructBoundCastData>();
+  auto& cast_data = downCast<StructBoundCastData>(*parameters.cast_data);
   Vector varchar_tuple(cast_data.target, count);
   FlatVector::SetSize(varchar_tuple, count);
   StructBoundCastData::StructToStructCast(source, varchar_tuple, count,
@@ -123,7 +124,7 @@ BoundCastInfo DefaultCasts::TupleCastSwitch(BindCastInput& input,
       auto varchar_type = LogicalType::TUPLE(std::move(varchar_children));
       auto data = StructBoundCastData::BindStructToStructCast(input, source,
                                                               varchar_type);
-      auto& child_texts = data->Cast<StructBoundCastData>().child_texts;
+      auto& child_texts = downCast<StructBoundCastData>(*data).child_texts;
       child_texts.reserve(tuple_children.size());
       for (auto& child_entry : tuple_children) {
         child_texts.push_back(

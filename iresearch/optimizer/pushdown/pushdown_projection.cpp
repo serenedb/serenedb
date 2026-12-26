@@ -17,6 +17,7 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -99,7 +100,7 @@ static void AddPassThroughColumns(
 std::unique_ptr<LogicalOperator> FilterPushdown::SplitProjection(
   std::unique_ptr<LogicalOperator> op,
   std::vector<std::unique_ptr<Expression>> split_expressions) {
-  auto& proj = op->Cast<LogicalProjection>();
+  auto& proj = downCast<LogicalProjection>(*op);
   std::vector<bool> referenced_projections(proj.expressions.size(), false);
   for (auto& expr : split_expressions) {
     CollectReferencedProjections(proj, *expr, referenced_projections);
@@ -162,7 +163,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::SplitProjection(
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownProjection(
   std::unique_ptr<LogicalOperator> op) {
   D_ASSERT(op->type == LogicalOperatorType::LOGICAL_PROJECTION);
-  auto& proj = op->Cast<LogicalProjection>();
+  auto& proj = downCast<LogicalProjection>(*op);
   // push filter through logical projection
   // all the BoundColumnRefExpressions in the filter should refer to the
   // LogicalProjection we can rewrite them by replacing those references with

@@ -86,7 +86,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformSelectStatement(
 std::unique_ptr<SelectStatement>
 PEGTransformerFactory::TransformSelectStatementInternal(
   PEGTransformer& transformer, ParseResult& parse_result) {
-  auto& list_pr = parse_result.Cast<ListParseResult>();
+  auto& list_pr = downCast<ListParseResult>(parse_result);
   auto& with_clause_opt = list_pr.Child<OptionalParseResult>(0);
   std::optional<CommonTableExpressionMap> cte_map;
   if (with_clause_opt.HasResult()) {
@@ -110,9 +110,9 @@ PEGTransformerFactory::TransformSelectStatementInternal(
     select_statement->node->modifiers.push_back(std::move(result_modifier));
   }
   if (select_statement->node->type == QueryNodeType::SELECT_NODE) {
-    auto& select_node = select_statement->node->Cast<SelectNode>();
+    auto& select_node = downCast<SelectNode>(*select_statement->node);
     if (select_node.from_table->type == TableReferenceType::SHOW_REF) {
-      auto& show_ref = select_node.from_table->Cast<ShowRef>();
+      auto& show_ref = downCast<ShowRef>(*select_node.from_table);
       if (!select_statement->node->cte_map.map.empty()) {
         throw ParserException(
           "%s with CTE not allowed - wrap the statement in a subquery instead",
@@ -144,7 +144,7 @@ PEGTransformerFactory::TransformSelectSetOpChain(
     auto right_select = std::move(tail.second);
     if (select->node->type == QueryNodeType::SET_OPERATION_NODE &&
         select->node->modifiers.empty() && select->node->cte_map.map.empty()) {
-      auto& existing = select->node->Cast<SetOperationNode>();
+      auto& existing = downCast<SetOperationNode>(*select->node);
       if (existing.setop_type == setop_result->setop_type &&
           existing.setop_all == setop_result->setop_all &&
           (existing.setop_type == SetOperationType::UNION ||
@@ -248,7 +248,7 @@ bool PEGTransformerFactory::TransformWithOrdinality(
 
 std::unique_ptr<SelectStatement> PEGTransformerFactory::TransformSimpleSelect(
   PEGTransformer& transformer, ParseResult& parse_result) {
-  auto& list_pr = parse_result.Cast<ListParseResult>();
+  auto& list_pr = downCast<ListParseResult>(parse_result);
   identifier_map_t<NamedWindow> named_windows;
   const auto outer_windows =
     std::exchange(transformer.named_windows, &named_windows);
@@ -333,13 +333,13 @@ static std::unique_ptr<TableRef> ApplyJoinOrPivot(
   std::unique_ptr<TableRef> source, std::unique_ptr<TableRef> join_or_pivot) {
   switch (join_or_pivot->type) {
     case TableReferenceType::JOIN:
-      join_or_pivot->Cast<JoinRef>().left = std::move(source);
+      downCast<JoinRef>(*join_or_pivot).left = std::move(source);
       break;
     case TableReferenceType::PIVOT:
-      join_or_pivot->Cast<PivotRef>().source = std::move(source);
+      downCast<PivotRef>(*join_or_pivot).source = std::move(source);
       break;
     case TableReferenceType::MATCH_RECOGNIZE:
-      join_or_pivot->Cast<MatchRecognizeRef>().input = std::move(source);
+      downCast<MatchRecognizeRef>(*join_or_pivot).input = std::move(source);
       break;
     default:
       SDB_UNREACHABLE();
@@ -386,7 +386,7 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformTableUnpivotClause(
   const std::optional<bool>& include_or_exclude_nulls,
   std::unique_ptr<TableRef> table_unpivot_clause_body,
   std::optional<TableAlias> table_alias) {
-  auto& result = table_unpivot_clause_body->Cast<PivotRef>();
+  auto& result = downCast<PivotRef>(*table_unpivot_clause_body);
   result.include_nulls = include_or_exclude_nulls.value_or(false);
   SetTableAlias(result, std::move(table_alias));
   return table_unpivot_clause_body;
@@ -397,7 +397,7 @@ bool PEGTransformerFactory::TransformPivotInList(
   auto initial_size = entry.values.size();
   switch (expr->GetExpressionType()) {
     case ExpressionType::COLUMN_REF: {
-      auto& colref = expr->Cast<ColumnRefExpression>();
+      auto& colref = downCast<ColumnRefExpression>(*expr);
       if (colref.IsQualified()) {
         throw ParserException(
           expr->GetQueryLocation(),
@@ -407,7 +407,7 @@ bool PEGTransformerFactory::TransformPivotInList(
       return true;
     }
     case ExpressionType::FUNCTION: {
-      auto& function = expr->Cast<FunctionExpression>();
+      auto& function = downCast<FunctionExpression>(*expr);
       if (function.FunctionName() != "row" ||
           function.GetArgumentsMutable().empty()) {
         return false;
@@ -434,7 +434,7 @@ static bool PivotEntryIsTuple(const PivotColumnEntry& entry) {
       entry.expr->GetExpressionType() != ExpressionType::FUNCTION) {
     return false;
   }
-  auto& function = entry.expr->Cast<FunctionExpression>();
+  auto& function = downCast<FunctionExpression>(*entry.expr);
   return function.FunctionName() == "row";
 }
 
@@ -456,7 +456,7 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformTablePivotClause(
   PEGTransformer& transformer,
   std::unique_ptr<TableRef> table_pivot_clause_body,
   std::optional<TableAlias> table_alias) {
-  auto& result = table_pivot_clause_body->Cast<PivotRef>();
+  auto& result = downCast<PivotRef>(*table_pivot_clause_body);
   SetTableAlias(result, std::move(table_alias));
   return table_pivot_clause_body;
 }
@@ -485,7 +485,7 @@ PivotColumn PEGTransformerFactory::TransformPivotValueList(
     result.pivot_expressions.push_back(std::move(pivot_expression));
     return result;
   }
-  auto& func_expr = pivot_expression->Cast<FunctionExpression>();
+  auto& func_expr = downCast<FunctionExpression>(*pivot_expression);
   if (func_expr.FunctionName() != "row") {
     result.pivot_expressions.push_back(std::move(pivot_expression));
     return result;
@@ -551,7 +551,7 @@ static std::unique_ptr<TableRef> BuildNearestJoin(
       magic_enum::enum_name(result->type));
   }
   if (number_literal) {
-    auto& literal = (*number_literal)->Cast<ConstantExpression>().GetLiteral();
+    auto& literal = downCast<ConstantExpression>(**number_literal).GetLiteral();
     auto literal_text = literal.ToValue().ToString();
     int64_t count = 0;
     literal.TryGetInt64(count);
@@ -869,7 +869,7 @@ void PEGTransformerFactory::AddGroupByExpression(
   std::unique_ptr<ParsedExpression> expression, GroupingExpressionMap& map,
   GroupByNode& result, std::vector<ProjectionIndex>& result_set) {
   if (expression->GetExpressionType() == ExpressionType::FUNCTION) {
-    auto& func = expression->Cast<FunctionExpression>();
+    auto& func = downCast<FunctionExpression>(*expression);
     if (func.FunctionName() == "row") {
       for (auto& child : func.GetArgumentsMutable()) {
         AddGroupByExpression(std::move(child.GetExpressionMutable()), map,
@@ -1088,7 +1088,7 @@ PEGTransformerFactory::TransformWithStatement(
     }
   }
   D_ASSERT(cte_body->type == TableReferenceType::SUBQUERY);
-  auto subquery_ref = irs::utils::downCast<SubqueryRef>(std::move(cte_body));
+  auto subquery_ref = downCast<SubqueryRef>(std::move(cte_body));
   result->query_node = std::move(subquery_ref->subquery->node);
   return std::make_pair(cte_name, std::move(result));
 }
@@ -1103,7 +1103,7 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformCTEDMLBody(
   PEGTransformer&, std::unique_ptr<SQLStatement> statement) {
   auto body = std::make_unique<SelectStatement>();
   if (statement->type == StatementType::COPY_STATEMENT) {
-    auto& info = statement->Cast<CopyStatement>().info;
+    auto& info = downCast<CopyStatement>(*statement).info;
     if (info->is_from) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG("COPY FROM cannot be used as a CTE body"));
@@ -1128,7 +1128,7 @@ bool PEGTransformerFactory::TransformMaterialized(PEGTransformer& transformer,
 std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformWindowDefinition(PEGTransformer& transformer,
                                                  ParseResult& parse_result) {
-  auto& list_pr = parse_result.Cast<ListParseResult>();
+  auto& list_pr = downCast<ListParseResult>(parse_result);
   transformer.in_window_definition = true;
   auto window_function =
     transformer.Transform<std::unique_ptr<WindowExpression>>(
@@ -1396,7 +1396,7 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformTableSubquery(
       ERR_CODE(ERRCODE_SYNTAX_ERROR),
       ERR_MSG("TABLESAMPLE cannot be applied to a LATERAL subquery"));
   }
-  subquery->Cast<SubqueryRef>().lateral = is_lateral;
+  downCast<SubqueryRef>(*subquery).lateral = is_lateral;
   if (table_alias_colon) {
     subquery->alias = *table_alias_colon;
   }
@@ -1773,7 +1773,7 @@ optional_idx PEGTransformerFactory::TransformRepeatableSample(
 optional_idx PEGTransformerFactory::TransformSampleSeed(
   PEGTransformer& transformer,
   std::unique_ptr<ParsedExpression> number_literal) {
-  auto& const_expr = number_literal->Cast<ConstantExpression>();
+  auto& const_expr = downCast<ConstantExpression>(*number_literal);
   return optional_idx(const_expr.GetLiteral().ToValue().GetValue<idx_t>());
 }
 
@@ -1786,7 +1786,7 @@ std::unique_ptr<SampleOptions> PEGTransformerFactory::TransformSampleCount(
       sample_value->GetQueryLocation(),
       "Only constants are supported in sample clause currently");
   }
-  auto& const_expr = sample_value->Cast<ConstantExpression>();
+  auto& const_expr = downCast<ConstantExpression>(*sample_value);
   auto sample_value_const = const_expr.GetLiteral().ToValue();
   if (!sample_unit) {
     result->sample_size = std::move(sample_value_const);

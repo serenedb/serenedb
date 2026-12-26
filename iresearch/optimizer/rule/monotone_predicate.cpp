@@ -43,6 +43,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -168,14 +169,14 @@ constexpr MonotoneFunction MONOTONE_FUNCTIONS[] = {
 
 bool IsGregorian(const BoundFunctionExpression& func, const Expression& input) {
   return input.GetReturnType().id() != LogicalTypeId::TIMESTAMP_TZ ||
-         func.BindInfo()->Cast<ICUDateFunc::BindData>().IsGregorian();
+         downCast<ICUDateFunc::BindData>(*func.BindInfo()).IsGregorian();
 }
 
 bool MonotoneDatePart(const Expression& part, bool gregorian) {
   if (part.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
     return false;
   }
-  const auto& value = part.Cast<BoundConstantExpression>().GetValue();
+  const auto& value = downCast<BoundConstantExpression>(part).GetValue();
   if (value.IsNull() || value.type().id() != LogicalTypeId::VARCHAR) {
     return false;
   }
@@ -210,7 +211,7 @@ optional_idx ArithmeticInput(
       constant.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
     return optional_idx();
   }
-  const auto& value = constant.Cast<BoundConstantExpression>().GetValue();
+  const auto& value = downCast<BoundConstantExpression>(constant).GetValue();
   if (value.IsNull()) {
     return optional_idx();
   }
@@ -277,7 +278,7 @@ optional_idx StepInput(const Expression& expr, InfinityRule& infinity,
     return index;
   };
   if (BoundCastExpression::IsCast(expr)) {
-    auto& cast = expr.Cast<BoundFunctionExpression>();
+    auto& cast = downCast<BoundFunctionExpression>(expr);
     auto& child = BoundCastExpression::Child(cast);
     if (BoundCastExpression::IsTryCast(cast) ||
         !CastAllowed(child.GetReturnType(), cast.GetReturnType())) {
@@ -290,7 +291,7 @@ optional_idx StepInput(const Expression& expr, InfinityRule& infinity,
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return optional_idx();
   }
-  auto& func = expr.Cast<BoundFunctionExpression>();
+  auto& func = downCast<BoundFunctionExpression>(expr);
   auto& children = func.GetChildren();
   const std::string_view name = func.Function().GetName().GetIdentifierName();
   auto monotone = absl::c_find_if(
@@ -781,15 +782,15 @@ class Rewriter {
 
   std::unique_ptr<Expression> Rewrite(Expression& expr) {
     if (BoundComparisonExpression::IsComparison(expr)) {
-      return Comparison(expr.Cast<BoundFunctionExpression>());
+      return Comparison(downCast<BoundFunctionExpression>(expr));
     }
     if (expr.GetExpressionType() == ExpressionType::COMPARE_BETWEEN &&
         expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
-      return Between(expr.Cast<BoundFunctionExpression>());
+      return Between(downCast<BoundFunctionExpression>(expr));
     }
     if (expr.GetExpressionType() == ExpressionType::COMPARE_IN &&
         expr.GetExpressionClass() == ExpressionClass::BOUND_OPERATOR) {
-      return InList(expr.Cast<BoundOperatorExpression>());
+      return InList(downCast<BoundOperatorExpression>(expr));
     }
     return nullptr;
   }
@@ -1039,7 +1040,7 @@ void CollectLeafSlots(
   std::vector<std::reference_wrapper<std::unique_ptr<Expression>>>& slots) {
   for (auto& child : conjunction.GetChildrenMutable()) {
     if (child->GetExpressionClass() == ExpressionClass::BOUND_CONJUNCTION) {
-      CollectLeafSlots(child->Cast<BoundConjunctionExpression>(), slots);
+      CollectLeafSlots(downCast<BoundConjunctionExpression>(*child), slots);
     } else {
       slots.emplace_back(child);
     }
@@ -1061,7 +1062,7 @@ std::unique_ptr<Expression> RewriteConjunction(
   }
   auto copy = conjunction.Copy();
   std::vector<std::reference_wrapper<std::unique_ptr<Expression>>> slots;
-  CollectLeafSlots(copy->Cast<BoundConjunctionExpression>(), slots);
+  CollectLeafSlots(downCast<BoundConjunctionExpression>(*copy), slots);
   for (idx_t i = 0; i < slots.size(); i++) {
     if (replacements[i]) {
       slots[i].get() = std::move(replacements[i]);
@@ -1117,7 +1118,7 @@ std::unique_ptr<Expression> MonotonePredicateRule::Apply(
   if (filter_context &&
       expr.GetExpressionClass() == ExpressionClass::BOUND_CONJUNCTION) {
     return RewriteConjunction(rewriter,
-                              expr.Cast<BoundConjunctionExpression>());
+                              downCast<BoundConjunctionExpression>(expr));
   }
   return rewriter.Rewrite(expr);
 }

@@ -52,6 +52,7 @@
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
@@ -1563,7 +1564,7 @@ bool CsvScan::NeedsFlushCast(const CsvScanColumn& column) {
 bool CsvScan::EvaluatesOnFieldBytes(const Expression& expr) {
   std::vector<RawPredicate> predicates;
   if (expr.GetExpressionType() == ExpressionType::OPERATOR_NOT) {
-    auto& children = expr.Cast<BoundOperatorExpression>().GetChildren();
+    auto& children = downCast<BoundOperatorExpression>(expr).GetChildren();
     return children.size() == 1 &&
            CollectRawPattern(*children[0], true, predicates);
   }

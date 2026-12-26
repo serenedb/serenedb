@@ -116,7 +116,7 @@ using scalar_function_select_t =
 using function_statistics_t = std::unique_ptr<BaseStatistics> (*)(
   ClientContext& context, FunctionStatisticsInput& input);
 using bind_lambda_function_t = LogicalType (*)(
-  ClientContext& context, const std::vector<LogicalType>& child_types,
+  ClientContext& context, std::span<const LogicalType> child_types,
   idx_t parameter_idx, optional_ptr<BindLambdaContext> bind_lambda_context);
 using function_serialize_t =
   void (*)(Serializer& serializer, const optional_ptr<FunctionData> bind_data,

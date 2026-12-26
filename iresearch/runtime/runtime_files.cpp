@@ -296,7 +296,7 @@ bool RuntimeFileSystem::TryRemoveFile(const std::string& filename,
   return true;
 }
 
-void RuntimeFileSystem::RemoveFiles(const std::vector<std::string>& filenames,
+void RuntimeFileSystem::RemoveFiles(std::span<const std::string> filenames,
                                     optional_ptr<FileOpener> opener) {
   // a removal that fails part way has removed some of the files: their cached
   // blocks go either way

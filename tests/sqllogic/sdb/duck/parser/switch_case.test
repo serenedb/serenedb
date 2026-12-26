@@ -51,3 +51,18 @@ statement error
 SELECT switch(map([false],[10]), map([map([false],[10])],[999]), 777);
 ----
 <REGEX>:.*Only constant expressions are supported for keys inside SWITCH.*
+
+
+# The map can take its values from parameters
+statement ok
+PREPARE from_parameter AS SELECT switch(1, MAP {1: $1::VARCHAR}, 'other') AS r;
+
+query
+EXECUTE from_parameter('x');
+----
+x
+
+query
+EXECUTE from_parameter(NULL);
+----
+NULL

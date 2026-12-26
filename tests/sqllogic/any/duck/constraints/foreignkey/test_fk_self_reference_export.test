@@ -16,8 +16,29 @@ INSERT INTO self_ref VALUES (2, 1);
 # export should fail because of self-referencing foreign key
 # this is a limitation until there is ALTER TABLE <constraint> implemented, in which case
 # ALTER TABLES can we exported to add the self referencing constraints.
+onlyif duckdb
 statement error self-referencing foreign key
+EXPORT DATABASE '${__TEST_DIR__}/test_data'
+
+# SereneDB writes foreign keys after the rows, so a table can refer to itself
+skipif duckdb
+statement ok
 EXPORT DATABASE '${__TEST_DIR__}/test_data'
 
 statement ok
 DROP TABLE self_ref;
+
+skipif duckdb
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/test_data'
+
+skipif duckdb
+query
+SELECT * FROM self_ref ORDER BY id;
+----
+1	NULL
+2	1
+
+skipif duckdb
+statement error insert or update on table "self_ref" violates foreign key constraint "self_ref_parent_id_fkey"
+INSERT INTO self_ref VALUES (3, 4);

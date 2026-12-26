@@ -11,8 +11,7 @@
 
 namespace duckdb {
 
-PerfectHashJoinTable::~PerfectHashJoinTable() {
-}
+PerfectHashJoinTable::~PerfectHashJoinTable() = default;
 
 void PerfectHashJoinTable::InitializeEntries(idx_t from, idx_t to) {
 	memset(entries.get() + from * sizeof(uint64_t), 0, (to - from) * sizeof(uint64_t));
@@ -25,7 +24,7 @@ void PerfectHashJoinTable::InitializeEntries(idx_t from, idx_t to) {
 	}
 }
 
-idx_t PerfectHashJoinTable::GetRowsInKeyOrder(array_ptr<data_ptr_t> rows) const {
+idx_t PerfectHashJoinTable::GetRowsInKeyOrder(std::span<data_ptr_t> rows) const {
 	D_ASSERT(type == Type::ROWS);
 	idx_t count = 0;
 	for (const auto entry : GetEntries()) {
@@ -204,8 +203,8 @@ public:
 		});
 	}
 
-	idx_t SelectMatches(array_ptr<const data_ptr_t> rows, const TupleDataLayout &layout, idx_t &offset,
-	                    array_ptr<data_ptr_t> result, bool matched) const final {
+	idx_t SelectMatches(std::span<const data_ptr_t> rows, const TupleDataLayout &layout, idx_t &offset,
+	                    std::span<data_ptr_t> result, bool matched) const final {
 		const auto matches = GetMatchEntries().data();
 		const auto key_offset = layout.GetOffsets()[0];
 		const auto column_count = layout.ColumnCount();

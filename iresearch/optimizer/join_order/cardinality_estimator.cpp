@@ -1,4 +1,3 @@
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/common/enums/join_type.hpp"
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/optional_idx.hpp"
@@ -53,7 +52,7 @@ static void UpdateMaxDistinctCount(optional_idx &target, idx_t distinct_count) {
 	target = distinct_count;
 }
 
-DomainEstimate::DomainEstimate() : fallback_distinct_count(NumericLimits<idx_t>::Maximum()) {
+DomainEstimate::DomainEstimate() : fallback_distinct_count(std::numeric_limits<idx_t>::max()) {
 }
 
 idx_t DomainEstimate::GetDistinctCount() const {
@@ -194,8 +193,7 @@ CardinalityEstimator::CardinalityEstimator(JoinRelationSetManager &set_manager,
     : state(std::make_unique<CardinalityEstimatorState>()), set_manager(set_manager), predicate_model(predicate_model) {
 }
 
-CardinalityEstimator::~CardinalityEstimator() {
-}
+CardinalityEstimator::~CardinalityEstimator() = default;
 
 double FilterInfoWithTotalDomains::GetDistinctCount() const {
 	return static_cast<double>(domain_estimate.get().GetDistinctCount());
@@ -918,7 +916,7 @@ double CardinalityEstimator::ApplyOrFilterSelectivities(JoinRelationSet &new_set
 template <>
 idx_t CardinalityEstimator::EstimateCardinalityWithSet(JoinRelationSet &new_set) {
 	auto cardinality_as_double = EstimateCardinalityWithSet<double>(new_set);
-	auto max = NumericLimits<idx_t>::Maximum();
+	auto max = std::numeric_limits<idx_t>::max();
 	if (cardinality_as_double >= (double)max) {
 		return max;
 	}

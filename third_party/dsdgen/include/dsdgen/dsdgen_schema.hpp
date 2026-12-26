@@ -1,16 +1,6 @@
-
 #pragma once
 
-#include "iresearch/duckdb.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/types/date.hpp"
-#include "iresearch/parser/column_definition.hpp"
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/planner/parsed_data/bound_create_table_info.hpp"
-#include "iresearch/parser/parsed_data/create_table_info.hpp"
-#include "iresearch/parser/constraints/not_null_constraint.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/planner/binder.hpp"
+#include "iresearch/common/types.hpp"
 
 namespace tpcds {
 

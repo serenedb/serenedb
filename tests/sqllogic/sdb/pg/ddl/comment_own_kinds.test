@@ -1,0 +1,97 @@
+# Comments on what PostgreSQL doesn't have or makes in another way.
+
+statement ok
+CREATE TABLE cok_t (a INT, body TEXT);
+
+
+statement ok
+CREATE TABLE cok_log (a INT);
+
+
+statement ok
+CREATE TRIGGER cok_g AFTER INSERT ON cok_t FOR EACH ROW INSERT INTO cok_log VALUES (NEW.a);
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY cok_d AS split_text();
+
+
+statement ok
+CREATE JOB cok_j EVERY 1 DAY SUSPENDED AS SELECT 1;
+
+
+statement ok
+CREATE MACRO cok_m(x) AS x + 1;
+
+
+statement ok
+COMMENT ON TRIGGER cok_g ON cok_t IS 'cok trigger';
+
+
+statement ok
+COMMENT ON TEXT SEARCH DICTIONARY cok_d IS 'cok dictionary';
+
+
+statement ok
+COMMENT ON JOB cok_j IS 'cok job';
+
+
+statement ok
+COMMENT ON FUNCTION cok_m IS 'cok macro';
+
+
+statement error
+COMMENT ON TRIGGER nope ON cok_t IS 'x';
+----
+db error: ERROR: trigger "nope" for table "cok_t" does not exist
+
+
+query
+SELECT classoid::regclass AS of, description FROM pg_description WHERE description LIKE 'cok %' ORDER BY description;
+----
+of	description
+pg_ts_dict	cok dictionary
+pg_proc	cok macro
+pg_trigger	cok trigger
+
+
+query
+SELECT (SELECT comment FROM sdb_triggers() WHERE trigger_name = 'cok_g' AND database_name = current_database()) AS trigger,
+       (SELECT comment FROM sdb_jobs() WHERE job_name = 'cok_j' AND database_name = current_database()) AS job;
+----
+trigger	job
+cok trigger	cok job
+
+
+statement ok
+ALTER TEXT SEARCH DICTIONARY cok_d RENAME TO cok_d2;
+
+
+query
+SELECT obj_description(oid, 'pg_ts_dict') AS comment FROM pg_ts_dict WHERE dictname = 'cok_d2';
+----
+comment
+cok dictionary
+
+
+statement ok
+DROP JOB cok_j;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY cok_d2;
+
+
+statement ok
+DROP FUNCTION cok_m;
+
+
+statement ok
+DROP TABLE cok_t, cok_log;
+
+
+query
+SELECT count(*) AS n FROM pg_description WHERE description LIKE 'cok %';
+----
+n
+0

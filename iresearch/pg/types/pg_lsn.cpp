@@ -80,8 +80,7 @@ std::unique_ptr<duckdb::Expression> BindDecimalOperator(
     }
   }
   return duckdb::FunctionBinder{input.context}.BindScalarFunction(
-    duckdb::Identifier{DEFAULT_SCHEMA}, duckdb::Identifier{name},
-    std::move(input.children), true);
+    name, std::move(input.children), true);
 }
 
 std::unique_ptr<duckdb::Expression> LsnDifference(

@@ -1759,7 +1759,7 @@ class WideDictionaryReader {
     return f(*_runs);
   }
 
-  const duckdb::buffer_ptr<duckdb::DictionaryEntry>& Dictionary(
+  const std::shared_ptr<duckdb::DictionaryEntry>& Dictionary(
     const duckdb::LogicalType& type) {
     if (!_dictionary) {
       _dictionary =
@@ -1773,7 +1773,7 @@ class WideDictionaryReader {
   const duckdb::sel_t* ReadCodes(uint64_t row, uint64_t count) {
     SDB_ASSERT(count <= STANDARD_VECTOR_SIZE);
     if (!_sel) {
-      _sel = duckdb::make_buffer<duckdb::SelectionVector>(STANDARD_VECTOR_SIZE);
+      _sel = std::make_shared<duckdb::SelectionVector>(STANDARD_VECTOR_SIZE);
     }
     auto* out = _sel->data();
     Visit([&](auto& codes) { codes.Read(row, count, out); });
@@ -1802,8 +1802,8 @@ class WideDictionaryReader {
   std::optional<RunsReader<uint32_t>> _runs;
   std::vector<uint8_t> _verdicts;
   uint32_t _accepted = 0;
-  duckdb::buffer_ptr<duckdb::SelectionVector> _sel;
-  duckdb::buffer_ptr<duckdb::DictionaryEntry> _dictionary;
+  std::shared_ptr<duckdb::SelectionVector> _sel;
+  std::shared_ptr<duckdb::DictionaryEntry> _dictionary;
 };
 
 template<typename R>

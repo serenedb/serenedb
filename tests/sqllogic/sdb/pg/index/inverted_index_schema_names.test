@@ -1,0 +1,161 @@
+control substitution on
+
+
+statement ok
+DROP DATABASE IF EXISTS iisn_src_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE IF EXISTS iisn_dst_${__DATABASE__};
+
+
+statement ok
+CREATE DATABASE iisn_src_${__DATABASE__};
+
+
+statement ok
+USE iisn_src_${__DATABASE__};
+
+
+statement ok
+CREATE SCHEMA iisn_s;
+
+
+statement ok
+CREATE TABLE iisn_s.iisn_t (id INT, body TEXT);
+
+
+statement ok
+INSERT INTO iisn_s.iisn_t VALUES (1, 'pudge goes mid'), (2, 'arelav is skuf');
+
+
+statement ok
+CREATE VIEW iisn_s.iisn_v AS SELECT id, body FROM iisn_s.iisn_t;
+
+
+statement ok
+CREATE INDEX iisn_tidx ON iisn_s.iisn_t USING inverted (id, body);
+
+
+statement ok
+CREATE INDEX iisn_vidx ON iisn_s.iisn_v USING inverted (id, body);
+
+
+query
+SELECT (SELECT count(*) FROM iisn_s.iisn_tidx) AS t,
+  (SELECT count(*) FROM iisn_s.iisn_vidx) AS v;
+----
+t	v
+2	2
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/iisn_export';
+
+
+statement ok
+CREATE DATABASE iisn_dst_${__DATABASE__};
+
+
+statement ok
+USE iisn_dst_${__DATABASE__};
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/iisn_export';
+
+
+query
+SELECT schema_name, index_name FROM sdb_indexes() WHERE database_name = current_database() ORDER BY index_name;
+----
+schema_name	index_name
+iisn_s	iisn_tidx
+iisn_s	iisn_vidx
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP DATABASE iisn_src_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE iisn_dst_${__DATABASE__};
+
+
+statement ok
+CREATE SCHEMA iisn_dict;
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY iisn_dict.iisn_own AS split_text(case := 'lower');
+
+
+statement ok
+CREATE TABLE iisn_dict.iisn_dt (id INT PRIMARY KEY, body TEXT);
+
+
+statement ok
+INSERT INTO iisn_dict.iisn_dt VALUES (1, 'Pudge Goes Mid'), (2, 'arelav is skuf');
+
+
+statement ok
+CREATE INDEX iisn_own_idx ON iisn_dict.iisn_dt USING inverted (id, body iisn_own);
+
+
+query
+SELECT id FROM iisn_dict.iisn_own_idx WHERE body @@ 'pudge' ORDER BY id;
+----
+id
+1
+
+
+statement ok
+CREATE SCHEMA iisn_elsewhere;
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY iisn_elsewhere.iisn_other AS split_text(case := 'lower');
+
+
+statement ok
+CREATE TABLE iisn_dict.iisn_dt2 (id INT PRIMARY KEY, body TEXT);
+
+
+statement error
+CREATE INDEX iisn_other_idx ON iisn_dict.iisn_dt2 USING inverted (id, body iisn_other);
+----
+db error: ERROR: Unknown opclass 'iisn_other' on column 'body': no text dictionary by that name in schema 'iisn_dict'
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY iisn_elsewhere.iisn_shadowed AS keyword();
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY iisn_shadowed AS split_text(case := 'lower');
+
+
+statement ok
+CREATE TABLE iisn_dict.iisn_dt3 (id INT PRIMARY KEY, body TEXT);
+
+
+statement ok
+INSERT INTO iisn_dict.iisn_dt3 VALUES (1, 'Pudge Goes Mid'), (2, 'arelav is skuf');
+
+
+statement ok
+CREATE INDEX iisn_shadowed_idx ON iisn_dict.iisn_dt3 USING inverted (id, body iisn_shadowed);
+
+
+query
+SELECT id FROM iisn_dict.iisn_shadowed_idx WHERE body @@ 'pudge' ORDER BY id;
+----
+id
+1
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY iisn_elsewhere.iisn_shadowed;

@@ -9,7 +9,6 @@
 #pragma once
 
 #include "iresearch/common/assert.hpp"
-#include "iresearch/common/bswap.hpp"
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/tree_delete.hpp"
 
@@ -56,11 +55,6 @@ const T Load(const_data_ptr_t ptr) {
 	T ret;
 	memcpy(&ret, ptr, sizeof(ret)); // NOLINT
 	return ret;
-}
-
-template <typename T>
-const T LoadLE(const_data_ptr_t ptr) {
-	return BSwapIfBE(Load<T>(ptr));
 }
 
 template <typename T>

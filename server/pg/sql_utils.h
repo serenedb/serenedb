@@ -21,8 +21,6 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/common/constants.hpp>
-#include <iresearch/function/macro_function.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <string>
@@ -30,16 +28,12 @@
 
 namespace sdb::pg {
 
+bool LabelRequiresQuotes(std::string_view label);
 bool RequiresQuotes(std::string_view ident);
 
 std::string QuoteIdentifier(std::string_view ident);
 std::string QuoteLiteral(std::string_view value);
 
 int32_t ParseInt4(std::string_view text);
-
-std::string MacroBody(const duckdb::MacroFunction& macro);
-
-std::string_view MacroParameterName(const duckdb::MacroFunction& macro,
-                                    duckdb::idx_t index);
 
 }  // namespace sdb::pg

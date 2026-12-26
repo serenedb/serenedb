@@ -1,21 +1,12 @@
 ////////////////////////////////////////////////////////////////////////////////
 /// DISCLAIMER
 ///
-/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+/// Copyright 2018-2026 Stichting DuckDB Foundation
 ///
-/// Licensed under the Apache License, Version 2.0 (the "License");
-/// you may not use this file except in compliance with the License.
-/// You may obtain a copy of the License at
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
 ///
-///     http://www.apache.org/licenses/LICENSE-2.0
-///
-/// Unless required by applicable law or agreed to in writing, software
-/// distributed under the License is distributed on an "AS IS" BASIS,
-/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-/// See the License for the specific language governing permissions and
-/// limitations under the License.
-///
-/// Copyright holder is SereneDB GmbH, Berlin, Germany
+/// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/strings/str_cat.h>
@@ -30,7 +21,9 @@ namespace {
 constexpr BuiltinMacro kMacros[] = {
   {"current_catalog", {}, "current_database()"},
   {"user", {}, "current_user"},
-  {"pg_sleep", {{"seconds"}}, "sleep_ms(CAST(CAST(seconds AS DOUBLE) * 1000 AS BIGINT))"},
+  {"pg_sleep",
+   {{"seconds"}},
+   "sleep_ms(CAST(CAST(seconds AS DOUBLE) * 1000 AS BIGINT))"},
   {"if", {{"a"}, {"b"}, {"c"}}, "CASE WHEN a THEN b ELSE c END"},
   {"assert_true",
    {{"condition"}},

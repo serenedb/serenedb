@@ -24,6 +24,7 @@
 #include <absl/base/internal/endian.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <absl/strings/strip.h>
 
 #include <iresearch/common/type_visitor.hpp>
 #include <iresearch/common/types.hpp>
@@ -455,6 +456,48 @@ OwnTypes OwnTypesOf(const Object& object) {
   return type ? OwnTypes{object.header.oid, type->array_type} : OwnTypes{};
 }
 
+absl::InlinedVector<std::string_view, 4> ElementNamesOf(
+  std::string_view array) {
+  absl::InlinedVector<std::string_view, 4> names;
+  while (absl::ConsumePrefix(&array, "_")) {
+    names.push_back(array);
+    const auto end = array.find_last_not_of("0123456789");
+    if (end != std::string_view::npos && end + 1 != array.size() &&
+        array[end] == '_') {
+      names.push_back(array.substr(0, end));
+    }
+  }
+  return names;
+}
+
+std::string ArrayTypeName(const CatalogVersion& version,
+                          const Object& element) {
+  const auto schema = version.SchemaOf(element);
+  const auto find = [&](std::string_view name) {
+    return version.Find(NameView{schema, NameSet::Types, name});
+  };
+  const auto name_of = [&](this const auto& self, std::string_view name,
+                           Oid type) -> std::string {
+    auto front = absl::StrCat("_", name);
+    while (find(front) > type) {
+      front.insert(front.begin(), '_');
+    }
+    const auto is_taken = [&](std::string_view array) {
+      return find(array) != 0 ||
+             absl::c_any_of(ElementNamesOf(array), [&](std::string_view other) {
+               const auto oid = find(other);
+               return oid != 0 && oid < type && self(other, oid) == array;
+             });
+    };
+    auto array = front;
+    for (size_t number = 1; is_taken(array); ++number) {
+      array = absl::StrCat(front, "_", number);
+    }
+    return array;
+  };
+  return name_of(element.header.name, OwnTypesOf(element).type);
+}
+
 Oid OidOf(const NamedType& type) {
   const auto own = OwnTypesOf(*type.object);
   return type.array ? own.array : own.type;
@@ -466,12 +509,21 @@ std::vector<Oid> ColumnsOfRow(const CatalogView& view,
   if (type.id() != duckdb::LogicalTypeId::STRUCT || IsBuiltin(type.BaseOid())) {
     return columns;
   }
-  if (const auto& relation = view.Holding(type.BaseOid())) {
-    ForEachColumn(*relation,
-                  [&](const auto& column) { columns.push_back(column.oid); });
+  const auto& relation = view.Holding(type.BaseOid());
+  if (!relation) {
+    return columns;
   }
-  SDB_ASSERT(columns.empty() ||
-             columns.size() == duckdb::StructType::GetChildCount(type));
+  const auto& fields = duckdb::StructType::GetChildTypes(type);
+  bool is_of_now = true;
+  ForEachColumn(*relation, [&](const auto& column) {
+    const auto at = columns.size();
+    is_of_now &= at < fields.size() && fields[at].first == column.name &&
+                 fields[at].second == column.type;
+    columns.push_back(column.oid);
+  });
+  if (!is_of_now || columns.size() != fields.size()) {
+    columns.clear();
+  }
   return columns;
 }
 
@@ -592,6 +644,11 @@ std::vector<ObjectName> NamesOf(const Object& object, Oid schema) {
       break;
   }
   return names;
+}
+
+void ThrowHasThisName(const CatalogView& view, const Object& object) {
+  const auto names = NamesOf(object, view.SchemaOf(object));
+  ThrowNameTaken(view, object, names.front(), object.header.oid);
 }
 
 void CheckNewNames(const CatalogView& view, const Object& object) {

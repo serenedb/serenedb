@@ -95,6 +95,7 @@ void ReadCollectionParts(BinaryReader& reader, std::vector<BoostSingle>& out) {
   for (uint32_t i = 0; i < part_count; i++) {
     ReadSingle(reader, out);
   }
+  std::erase_if(out, IsEmpty);
 }
 
 void ReadSingle(BinaryReader& reader, std::vector<BoostSingle>& out) {
@@ -103,12 +104,7 @@ void ReadSingle(BinaryReader& reader, std::vector<BoostSingle>& out) {
 
   switch (header.type) {
     case TYPE_POINT: {
-      const auto vertex = ReadVertex(reader, header.vertex_size);
-      if (std::isnan(vertex.x()) && std::isnan(vertex.y())) {
-        out.emplace_back(BoostMultiPoint{});
-      } else {
-        out.emplace_back(vertex);
-      }
+      out.emplace_back(ReadVertex(reader, header.vertex_size));
     } break;
     case TYPE_LINESTRING: {
       BoostLinestring line;
@@ -138,10 +134,13 @@ void ReadSingle(BinaryReader& reader, std::vector<BoostSingle>& out) {
     case TYPE_MULTI_LINESTRING: {
       BoostMultiLinestring multi;
       const auto part_count = reader.Read<uint32_t>();
-      multi.resize(part_count);
+      multi.reserve(part_count);
       for (uint32_t i = 0; i < part_count; i++) {
         const auto part = ReadHeader(reader);
-        ReadRing(reader, part.vertex_size, multi[i]);
+        ReadRing(reader, part.vertex_size, multi.emplace_back());
+        if (multi.back().empty()) {
+          multi.pop_back();
+        }
       }
       out.emplace_back(std::move(multi));
     } break;
@@ -152,6 +151,9 @@ void ReadSingle(BinaryReader& reader, std::vector<BoostSingle>& out) {
       for (uint32_t i = 0; i < part_count; i++) {
         const auto part = ReadHeader(reader);
         multi.push_back(ReadPolygon(reader, part.vertex_size));
+        if (multi.back().outer().empty()) {
+          multi.pop_back();
+        }
       }
       bg::correct(multi);
       out.emplace_back(std::move(multi));

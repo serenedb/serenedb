@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <limits>
@@ -241,17 +242,37 @@ bool UsesTrie(const DictIndex& index, const A& a) noexcept {
          index.MayHoldAny(a.Bytes().dead);
 }
 
+struct BlockRange {
+  static constexpr uint32_t kLast = std::numeric_limits<uint32_t>::max();
+
+  uint32_t begin = 0;
+  uint32_t end = kLast;
+};
+
 template<typename A>
 class BlockMasks {
  public:
-  BlockMasks(const DictIndex& index, const A& a) noexcept
-    : _index{&index}, _a{&a} {}
+  BlockMasks(const DictIndex& index, const A& a, BlockRange part) noexcept
+    : _index{&index},
+      _a{&a},
+      _part{
+        .begin = part.begin,
+        .end = std::min(part.end, index.Blocks()),
+      } {}
 
-  bool Holds(uint32_t block) noexcept { return _index->Holds(block, Need()); }
+  void StopAt(uint32_t block) noexcept {
+    _part.end = std::min(_part.end, block);
+  }
+
+  bool Holds(uint32_t block) noexcept {
+    return block >= _part.begin && block < _part.end &&
+           _index->Holds(block, Need());
+  }
 
   bool Prunes() noexcept {
     const auto& need = Need();
-    return need.bits != 0 || need.impossible;
+    return need.bits != 0 || need.impossible || _part.begin != 0 ||
+           _part.end != _index->Blocks();
   }
 
   uint32_t NextHolding(uint32_t block) noexcept {
@@ -260,10 +281,11 @@ class BlockMasks {
     if (need.impossible) {
       return blocks;
     }
-    while (block < blocks && !_index->Holds(block, need)) {
+    block = std::max(block, _part.begin);
+    while (block < _part.end && !_index->Holds(block, need)) {
       ++block;
     }
-    return block;
+    return block < _part.end ? block : blocks;
   }
 
  private:
@@ -277,6 +299,7 @@ class BlockMasks {
 
   const DictIndex* _index;
   const A* _a;
+  BlockRange _part;
   BlockNeed _need;
   bool _needed = false;
 };

@@ -51,9 +51,13 @@
 #include "iresearch/search/scorers/unscored.hpp"
 #include "iresearch/search/top/root.hpp"
 #include "iresearch/utils/down_cast.hpp"
-#include "iresearch/utils/parallel_for.hpp"
 #include "iresearch/utils/string.hpp"
 
+namespace duckdb {
+
+class ClientContext;
+
+}  // namespace duckdb
 namespace irs {
 
 struct PreparedStateVisitor;
@@ -67,7 +71,7 @@ struct PrepareContext {
   bool needs_terms = false;
   bool counts_only = false;
   QueryProfile* profile = nullptr;
-  Parallel parallel = Serial;
+  duckdb::ClientContext* client = nullptr;
 
   void Boost(score_t b) noexcept { boost *= b; }
 

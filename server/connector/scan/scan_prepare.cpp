@@ -48,13 +48,12 @@ const irs::QueryBuilder& EnsureSegmentQuery(ScanGlobalState& g,
       collector = g.collector->Get();
     }
     const auto& segment = g.reader[seg_idx];
-    const auto parallel = irs::On(*g.client_context);
     const irs::PrepareContext ctx{
       .collector = collector,
       .thread = collector != nullptr ? l->thread_slot : 0,
       .needs_terms = g.needs_terms,
       .profile = g.profile ? &g.profile->Query() : nullptr,
-      .parallel = parallel};
+      .client = g.client_context};
     const auto index_only = g.ClaimedIndexOnly();
     const auto& filter = !UsesColumnForms(g, segment) ? *g.filter
                          : index_only                 ? *index_only

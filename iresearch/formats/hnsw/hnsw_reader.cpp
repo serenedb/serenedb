@@ -148,7 +148,7 @@ QueryBuilder::ptr HnswIndex::PrepareSearch(const SegmentView& segment,
   if (_meta.header.rows == 0) {
     return QueryBuilder::Empty();
   }
-  const auto& data = Load(ctx.parallel);
+  const auto& data = Load(On(ctx.client));
   if (data.graph.Empty()) {
     return QueryBuilder::Empty();
   }
@@ -178,7 +178,7 @@ AnnExactCodes HnswIndex::PrepareExact(const PrepareContext& ctx,
         (_meta.header.metric == VectorMetric::Cosine)) {
     return {};
   }
-  const auto& data = Load(ctx.parallel);
+  const auto& data = Load(On(ctx.client));
   if (!data.stats || data.codes.empty()) {
     return {};
   }

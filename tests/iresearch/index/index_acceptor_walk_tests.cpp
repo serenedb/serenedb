@@ -23,6 +23,7 @@
 #include <simdutf.h>
 
 #include <algorithm>
+#include <array>
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/formats/empty_term_reader.hpp>
 #include <iresearch/search/detail/pattern_cache.hpp>
@@ -120,6 +121,45 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
     ASSERT_FALSE(walk.next());
   }
 
+  template<typename MakeWalk>
+  void AssertSameParts(const MakeWalk& make_walk) {
+    struct Match {
+      irs::bstring term;
+      irs::bstring payload;
+      uint32_t docs;
+
+      bool operator==(const Match&) const = default;
+    };
+    const auto collect = [](irs::SeekTermIterator& walk,
+                            std::vector<Match>& matches) {
+      const auto* payload = irs::get<irs::PayAttr>(walk);
+      while (walk.next()) {
+        matches.push_back({
+          .term = irs::bstring{walk.value()},
+          .payload = irs::bstring{payload ? payload->value : irs::bytes_view{}},
+          .docs = walk.cookie().docs_count,
+        });
+      }
+    };
+    std::vector<Match> whole;
+    collect(*make_walk(), whole);
+    constexpr std::array<uint32_t, 3> kLimits{0, 1, 3};
+    constexpr std::array<uint32_t, 3> kParts{1, 2, 7};
+    const auto limit = kLimits[_splits % kLimits.size()];
+    const auto parts = kParts[_splits / kLimits.size() % kParts.size()];
+    ++_splits;
+    SCOPED_TRACE(testing::Message("Limit: ") << limit << ", parts: " << parts);
+    std::vector<Match> matches;
+    auto walk = make_walk();
+    walk->Limit(limit);
+    collect(*walk, matches);
+    for (uint32_t i = 0; walk->Rest() != 0 && i != parts; ++i) {
+      collect(*walk->Part(i, parts), matches);
+    }
+    ASSERT_EQ(whole.size(), matches.size());
+    ASSERT_TRUE(whole == matches);
+  }
+
   template<typename Acceptor>
   void AssertWalk(std::span<const irs::SegmentView> reader,
                   const Acceptor& acceptor, bool expect_payload) {
@@ -135,6 +175,7 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
         auto walk = field->iterator(acceptor);
         ASSERT_NE(nullptr, walk);
         AssertSameWalk(expected, *walk, expect_payload);
+        AssertSameParts([&] { return field->iterator(acceptor); });
       }
     }
   }
@@ -161,6 +202,7 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
           sourced.emplace_back(it->value());
         }
         EXPECT_EQ(walked, sourced);
+        AssertSameParts([&] { return source.Iterator(*field); });
         auto walk = field->iterator(acceptor);
         auto seek = source.Iterator(*field);
         for (auto it = field->iterator(); it->next();) {
@@ -503,6 +545,8 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
       }
     }
   }
+
+  uint32_t _splits = 0;
 };
 
 TEST_P(AcceptorWalkIndexTestCase, levenshtein_walk_matches_scan) {

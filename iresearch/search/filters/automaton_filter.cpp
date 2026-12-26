@@ -21,11 +21,13 @@
 #include "automaton_filter.hpp"
 
 #include <memory>
+#include <utility>
 
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/multiterm_collector.hpp"
 #include "iresearch/search/filters/all_filter.hpp"
 #include "iresearch/search/filters/filter_visitor.hpp"
+#include "iresearch/search/filters/split_walk.hpp"
 #include "iresearch/search/queries/multiterm_query.hpp"
 
 namespace irs {
@@ -37,20 +39,6 @@ AutomatonOptions::AutomatonOptions(bytes_view pattern,
                                    TermAcceptorSource::ptr source)
   : pattern{pattern}, source{std::move(source)}, kind{PatternKind::Fused} {}
 
-field_visitor AutomatonFilter::visitor(TermAcceptorSource::ptr source) {
-  return [source = std::move(source)](const SegmentView& segment,
-                                      const TermReader& field,
-                                      FilterVisitor& visitor) {
-    auto terms = source->Iterator(field);
-    SDB_ASSERT(terms);
-    if (!terms->next()) {
-      return;
-    }
-    visitor.Prepare(segment, field, *terms);
-    VisitTerms(*terms, visitor);
-  };
-}
-
 QueryBuilder::ptr AutomatonFilter::PrepareSegment(
   const SegmentView& segment, const PrepareContext& ctx) const {
   SDB_ASSERT(options().source);
@@ -61,12 +49,15 @@ QueryBuilder::ptr AutomatonFilter::PrepareSegment(
 
   auto query = std::make_unique<MultiTermQuery>(segment, ctx.boost * GetBoost(),
                                                 options().merge);
-  MultiTermVisitor mtv{ctx, query->State(), *reader};
-  auto terms = options().source->Iterator(*reader);
+  const auto terms = options().source->Iterator(*reader);
   SDB_ASSERT(terms);
-  if (terms->next()) {
-    VisitTerms(*terms, mtv);
-  }
+  SplitWalk(ctx, *terms, query->State(),
+            [&](SeekTermIterator& terms, MultiTermState& state) {
+              MultiTermVisitor visitor{ctx, state, *reader};
+              if (terms.next()) {
+                VisitTerms(terms, visitor);
+              }
+            });
   return MultiTermQuery::Finish(std::move(query), ctx);
 }
 

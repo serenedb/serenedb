@@ -1291,37 +1291,35 @@ void RegexpAcceptor::Setup() {
       return;
     }
 
-    _index.assign(static_cast<size_t>(Size()), 0);
-    _resolved_index.assign(static_cast<size_t>(Size()), 0);
-    _queue.clear();
-    AddStarts(_queue, _index, _stack);
-    _start = InternLocked(_queue, kStartContext);
+    auto& scratch = ThreadScratch();
+    AddStarts(scratch.queue, scratch.index, scratch.stack);
+    AddTarget(scratch, kStartContext);
+    _start = InternLocked(scratch, scratch.targets.front());
+  }
 
-    std::vector<Row*> pending;
-    if (!_start->dead && !_start->unknown) {
-      pending.push_back(const_cast<Row*>(_start));
+  std::vector<const Row*> pending;
+  if (!_start->dead && !_start->unknown) {
+    pending.push_back(_start);
+  }
+  for (size_t built = 0; !pending.empty() && built != kFloodRows;) {
+    const Row* row = pending.back();
+    pending.pop_back();
+    if (row->built.load(std::memory_order_relaxed)) {
+      continue;
     }
-    for (size_t built = 0; !pending.empty() && built != kFloodRows;) {
-      Row* row = pending.back();
-      pending.pop_back();
-      if (row->built.load(std::memory_order_relaxed)) {
-        continue;
-      }
-      BuildLocked(row);
-      ++built;
-      for (uint32_t c = 0; c != _classes; ++c) {
-        auto* target =
-          const_cast<Row*>(row->Next()[c].load(std::memory_order_relaxed));
-        if (!target->built.load(std::memory_order_relaxed)) {
-          pending.push_back(target);
-        }
+    Built(row);
+    ++built;
+    for (uint32_t c = 0; c != _classes; ++c) {
+      const auto* target = row->Next()[c].load(std::memory_order_relaxed);
+      if (!target->built.load(std::memory_order_relaxed)) {
+        pending.push_back(target);
       }
     }
-    if (absl::c_all_of(pending, [](const Row* row) {
-          return row->built.load(std::memory_order_relaxed);
-        })) {
-      _bytes.dead = DeadBytesLocked();
-    }
+  }
+  if (absl::c_all_of(pending, [](const Row* row) {
+        return row->built.load(std::memory_order_relaxed);
+      })) {
+    _bytes.dead = DeadBytes();
   }
 
   for (State state = _start; _lower.size() != kMaxBoundLength;) {
@@ -1338,7 +1336,7 @@ void RegexpAcceptor::Setup() {
   }
 }
 
-ByteSet RegexpAcceptor::DeadBytesLocked() const {
+ByteSet RegexpAcceptor::DeadBytes() const {
   struct At {
     const Row* row;
     Utf8At utf8;
@@ -1383,35 +1381,48 @@ RegexpAcceptor::State RegexpAcceptor::StepSlow(State from, uint8_t c) const {
   return from->Next()[c].load(std::memory_order_acquire);
 }
 
-void RegexpAcceptor::Build(Row* row) const {
-  absl::MutexLock lock{&_mutex};
-  BuildLocked(row);
+RegexpAcceptor::Scratch& RegexpAcceptor::ThreadScratch() const {
+  thread_local Scratch scratch;
+  if (const auto size = static_cast<size_t>(Size());
+      scratch.index.size() < size) {
+    scratch.index.resize(size);
+    scratch.next_index.resize(size);
+    scratch.resolved_index.resize(size);
+  }
+  scratch.queue.clear();
+  scratch.sets.clear();
+  scratch.targets.clear();
+  return scratch;
 }
 
-void RegexpAcceptor::BuildLocked(Row* row) const {
+void RegexpAcceptor::Build(Row* row) const {
+  SDB_ASSERT(_prog);
+  auto& scratch = ThreadScratch();
+  for (uint32_t c = 0; c != _classes; ++c) {
+    const uint8_t label = _representative[c];
+    std::span<const int> set{row->set, row->set_size};
+    if (row->assertions) {
+      Resolve(row->set, row->set_size, BeforeByte(row->context, label),
+              scratch.resolved, scratch.resolved_index, scratch.stack);
+      set = scratch.resolved;
+    }
+    scratch.queue.clear();
+    for (const int id : set) {
+      auto* ip = Inst(id);
+      if (ip->opcode() == re2::kInstByteRange && ip->Matches(label)) {
+        AddToQueue(scratch.queue, scratch.index, scratch.stack, Out(id, ip), 0);
+      }
+    }
+    AddTarget(scratch, AfterByte(label));
+  }
+
+  const absl::MutexLock lock{&_mutex};
   if (row->built.load(std::memory_order_relaxed)) {
     return;
   }
-  SDB_ASSERT(_prog);
   auto* next = row->Next();
   for (uint32_t c = 0; c != _classes; ++c) {
-    const uint8_t label = _representative[c];
-    const int* set = row->set;
-    size_t size = row->set_size;
-    if (row->assertions) {
-      Resolve(row->set, row->set_size, BeforeByte(row->context, label),
-              _resolved, _resolved_index, _stack);
-      set = _resolved.data();
-      size = _resolved.size();
-    }
-    _queue.clear();
-    for (size_t i = 0; i != size; ++i) {
-      auto* ip = Inst(set[i]);
-      if (ip->opcode() == re2::kInstByteRange && ip->Matches(label)) {
-        AddToQueue(_queue, _index, _stack, Out(set[i], ip), 0);
-      }
-    }
-    next[c].store(InternLocked(_queue, AfterByte(label)),
+    next[c].store(InternLocked(scratch, scratch.targets[c]),
                   std::memory_order_release);
   }
   uint8_t lo = 1;
@@ -1434,63 +1445,75 @@ void RegexpAcceptor::BuildLocked(Row* row) const {
   row->built.store(true, std::memory_order_release);
 }
 
-RegexpAcceptor::State RegexpAcceptor::InternLocked(
-  const std::vector<int>& queue, uint32_t context) const {
-  _canon.clear();
+void RegexpAcceptor::AddTarget(Scratch& scratch, uint32_t context) const {
+  if (scratch.queue.empty()) {
+    scratch.targets.emplace_back();
+    return;
+  }
+  auto& sets = scratch.sets;
+  const auto begin = sets.size();
   bool match = false;
   uint32_t pending = 0;
-  for (const int id : queue) {
+  for (const int id : scratch.queue) {
     auto* ip = Inst(id);
     switch (ip->opcode()) {
       case re2::kInstByteRange:
-        _canon.push_back(id);
+        sets.push_back(id);
         break;
       case re2::kInstMatch:
-        _canon.push_back(id);
+        sets.push_back(id);
         match = true;
         break;
       case re2::kInstEmptyWidth:
-        _canon.push_back(id);
+        sets.push_back(id);
         pending |= ip->empty();
         break;
       default:
         break;
     }
   }
-  if (_canon.empty()) {
+  absl::c_sort(std::span{sets}.subspan(begin));
+  scratch.targets.push_back({
+    .begin = begin,
+    .size = static_cast<uint32_t>(sets.size() - begin),
+    .match = match,
+    .assertions = pending != 0,
+  });
+  sets.push_back(pending == 0 ? 0 : static_cast<int>(context));
+}
+
+RegexpAcceptor::State RegexpAcceptor::InternLocked(Scratch& scratch,
+                                                   const Target& target) const {
+  if (target.size == 0) {
     return _dead;
   }
-  absl::c_sort(_canon);
-  const size_t size = _canon.size();
-  if (pending == 0) {
-    context = 0;
-  }
-  _canon.push_back(static_cast<int>(context));
-  const std::string_view key{reinterpret_cast<const char*>(_canon.data()),
-                             _canon.size() * sizeof(int)};
-  if (const auto it = _rows.find(key); it != _rows.end()) {
+  const auto key_of = [&](const int* set) {
+    return std::string_view{reinterpret_cast<const char*>(set),
+                            (target.size + size_t{1}) * sizeof(int)};
+  };
+  const int* found = scratch.sets.data() + target.begin;
+  if (const auto it = _rows.find(key_of(found)); it != _rows.end()) {
     return it->second;
   }
-  if (_dfa_mem + RowBytes(size) > _max_dfa_mem) {
+  if (_dfa_mem + RowBytes(target.size) > _max_dfa_mem) {
     return _unknown;
   }
-  bool accept = match;
-  if (pending != 0) {
-    Resolve(_canon.data(), static_cast<uint32_t>(size), AtEnd(context), _queue,
-            _index, _stack);
-    accept = absl::c_any_of(
-      _queue, [&](int id) { return Inst(id)->opcode() == re2::kInstMatch; });
+  const auto context = static_cast<uint32_t>(found[target.size]);
+  bool accept = target.match;
+  if (target.assertions) {
+    Resolve(found, target.size, AtEnd(context), scratch.resolved,
+            scratch.resolved_index, scratch.stack);
+    accept = absl::c_any_of(scratch.resolved, [&](int id) {
+      return Inst(id)->opcode() == re2::kInstMatch;
+    });
   }
-  Row* row = AllocateLocked(size);
-  auto* set = const_cast<int*>(row->set);
-  absl::c_copy(_canon, set);
-  row->set_size = static_cast<uint32_t>(size);
+  Row* row = AllocateLocked(target.size);
+  std::copy_n(found, target.size + size_t{1}, const_cast<int*>(row->set));
+  row->set_size = target.size;
   row->context = context;
-  row->assertions = pending != 0;
+  row->assertions = target.assertions;
   row->accept = accept;
-  _rows.emplace(std::string_view{reinterpret_cast<const char*>(set),
-                                 _canon.size() * sizeof(int)},
-                row);
+  _rows.emplace(key_of(row->set), row);
   return row;
 }
 
@@ -1575,13 +1598,9 @@ void RegexpAcceptor::AddToQueue(std::vector<int>& queue,
 
 size_t RegexpAcceptor::MemoryUsage() const {
   absl::MutexLock lock{&_mutex};
-  size_t bytes =
-    sizeof(*this) + _lower.capacity() + _arena_bytes +
-    _rows.capacity() * (sizeof(std::string_view) + sizeof(Row*)) +
-    _index.capacity() * sizeof(uint32_t) +
-    (_queue.capacity() + _stack.capacity() + _canon.capacity()) * sizeof(int);
-  bytes += static_cast<size_t>(Size()) * sizeof(re2::Prog::Inst);
-  return bytes;
+  return sizeof(*this) + _lower.capacity() + _arena_bytes +
+         _rows.capacity() * (sizeof(std::string_view) + sizeof(Row*)) +
+         static_cast<size_t>(Size()) * sizeof(re2::Prog::Inst);
 }
 
 void RegexpAcceptor::AddStarts(std::vector<int>& queue,
@@ -1612,28 +1631,12 @@ bool RegexpAcceptor::Matches(bytes_view term) const {
 }
 
 bool RegexpAcceptor::Simulate(State from, bytes_view rest) const {
-  struct Scratch {
-    std::vector<int> current;
-    std::vector<int> next;
-    std::vector<int> resolved;
-    std::vector<int> stack;
-    std::vector<uint32_t> current_index;
-    std::vector<uint32_t> next_index;
-    std::vector<uint32_t> resolved_index;
-  };
-  thread_local Scratch scratch;
-  const auto size = static_cast<size_t>(Size());
-  if (scratch.current_index.size() < size) {
-    scratch.current_index.resize(size);
-    scratch.next_index.resize(size);
-    scratch.resolved_index.resize(size);
-  }
-  auto& current = scratch.current;
+  auto& scratch = ThreadScratch();
+  auto& current = scratch.queue;
   auto& next = scratch.next;
   auto& resolved = scratch.resolved;
-  auto& current_index = scratch.current_index;
+  auto& current_index = scratch.index;
   auto& next_index = scratch.next_index;
-  current.clear();
   uint32_t context = kStartContext;
   if (!from) {
     AddStarts(current, current_index, scratch.stack);

@@ -2693,7 +2693,8 @@ TEST_F(LuceneParserTest, LoneOperatorIsAWordWithoutTokens) {
 }
 
 TEST_F(LuceneParserTest, ClausesWithoutTokensAreLeftOut) {
-  ASSERT_TRUE(irs::ParseQuery(ctx, "alpha AND & AND (+ OR \"-\") AND beta"));
+  ASSERT_TRUE(
+    irs::ParseQuery(ctx, "alpha AND = AND (\"-\" OR \"..\") AND beta"));
   ASSERT_TRUE(Optional().empty());
   ASSERT_EQ(2, Required().terms.size());
   AssertTerm(Required().terms[0], kFieldId, "alpha");

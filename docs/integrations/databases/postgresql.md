@@ -155,6 +155,10 @@ A server is local when the connection goes to a loopback address or a Unix socke
 
 The `remote` option of `ATTACH` and `CREATE SERVER` overrides the choice: `(TYPE postgres, remote true)` treats the server as remote, and `remote false` as local.
 
+## Cancel a statement that waits for PostgreSQL {#cancel}
+
+A cancel, [`statement_timeout`](../../reference/settings.md#session-and-postgresql-compatibility), [`pg_terminate_backend`](../../reference/sql/functions/utility.md#pg_cancel_backendpid) and a server stop end a statement that waits for the PostgreSQL server, also an `ATTACH` that is still connecting. The query it runs there is canceled too.
+
 ## Copy a PostgreSQL table once
 
 `CREATE TABLE ... AS` copies the rows of a PostgreSQL table into a SereneDB table. The copy stays as it is when the PostgreSQL table changes later:

@@ -390,7 +390,8 @@ struct Stream::FillOp {
 
   void operator()(const asio_ns::error_code& ec, size_t read) {
     got += read;
-    if (ec || got == into.size() || enough(into.first(got))) {
+    if (ec || got == into.size() || stream->_wait_canceled ||
+        enough(into.first(got))) {
       handler(ec, got);
       return;
     }
@@ -485,6 +486,11 @@ void Stream::Cancel() noexcept {
   _socket.cancel(ignored);
 }
 
+void Stream::CancelWait() noexcept {
+  _wait_canceled = true;
+  Cancel();
+}
+
 bool Stream::Fail(std::string_view what) {
   _error.assign(what);
   return false;
@@ -507,8 +513,9 @@ bool Stream::FailErrno(std::string_view what, int error) {
 template<typename Arm>
 asio_ns::error_code Stream::AwaitUntil(Arm&& arm, Clock::time_point deadline,
                                        size_t& bytes, bool& expired) {
+  _wait_canceled = false;
   const auto waited = AwaitIo(
-    _socket.get_executor(), std::forward<Arm>(arm), [this] { Cancel(); },
+    _socket.get_executor(), std::forward<Arm>(arm), [this] { CancelWait(); },
     deadline);
   expired = waited.timed_out;
   bytes = waited.bytes;
@@ -1123,7 +1130,7 @@ void Stream::PostWakeCancel() {
   asio_ns::post(_socket.get_executor(), [this] {
     absl::MutexLock lock{&_wake_mutex};
     if (_waiting || (_blocked && _interrupted)) {
-      Cancel();
+      CancelWait();
     }
     --_wake_cancels;
   });

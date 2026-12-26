@@ -329,6 +329,7 @@ class Stream final {
   void Progressed() noexcept;
   void LowWater(size_t bytes) noexcept;
   bool TakeWoken();
+  void CancelWait() noexcept;
   void PostWakeCancel() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_wake_mutex);
   void AwaitWakeCancels() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_wake_mutex);
   asio_ns::error_code Open(
@@ -355,6 +356,7 @@ class Stream final {
   bool _injected = false;
   bool _timed_out = false;
   bool _certificate_requested = false;
+  bool _wait_canceled = false;
   std::atomic<bool> _read_armed = false;
   std::atomic<bool> _write_armed = false;
   absl::Mutex _wake_mutex;

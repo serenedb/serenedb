@@ -44,6 +44,7 @@
 #include "iresearch/iceberg/rest_catalog/objects/fetch_scan_tasks_result.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/scan_tasks.hpp"
 #include "iresearch/logging/logger.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -398,6 +399,7 @@ class Planning final {
     if (_plan.empty()) {
       return;
     }
+    const TaskScheduler::InterruptScope held;
     try {
       const auto key = NewKey();
       _rest.Send(_call, {

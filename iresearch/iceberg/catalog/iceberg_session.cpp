@@ -1041,7 +1041,7 @@ void IcebergSession::Rollback() noexcept {
     return;
   }
   _context.ClearInterrupt();
-  _context.query_deadline.SetInvalid();
+  _context.SetDeadline({});
   const OwnFiles files{_context};
   for (const auto& changed : _changes) {
     RemoveFilesOf(_context, *changed.change);

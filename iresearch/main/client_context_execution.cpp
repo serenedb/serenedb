@@ -319,17 +319,18 @@ std::unique_ptr<QueryResult> ClientContext::EmptyResult(StatementType type) {
 }
 
 void ClientContext::StartDeadline() {
-  query_deadline = caller_deadline;
+  auto deadline = caller_deadline;
   const auto max_execution_time = Settings::Get<MaxExecutionTimeSetting>(*this);
   if (max_execution_time > 0) {
     const auto limit =
       irs::BoundedTimeout(absl::Milliseconds(max_execution_time));
     const auto own = NumericCast<idx_t>(TimePoint::Now() +
                                         TimePoint::FromNanos(limit.count()));
-    if (!query_deadline.IsValid() || own < query_deadline.GetIndex()) {
-      query_deadline = own;
+    if (!deadline.IsValid() || own < deadline.GetIndex()) {
+      deadline = own;
     }
   }
+  SetDeadline(deadline);
 }
 
 void ClientContext::StartQuery(std::string_view query,
@@ -387,7 +388,7 @@ ErrorData ClientContext::EndQuery(QueryEnd end) {
   StopReadingProgress();
   _active_query->progress_bar.reset();
   _active_query.reset();
-  query_deadline.SetInvalid();
+  SetDeadline({});
   try {
     EndTransaction(end);
   } catch (const std::exception& ex) {
@@ -629,6 +630,7 @@ std::unique_ptr<QueryResult> ClientContext::SubmitTransaction(
   try {
     EnsureTransaction();
     StartQuery(statement.query);
+    SetDeadline({});
     ExecuteTransaction(info);
     result = EmptyResult(StatementType::TRANSACTION_STATEMENT);
   } catch (const std::exception& ex) {
@@ -636,7 +638,7 @@ std::unique_ptr<QueryResult> ClientContext::SubmitTransaction(
     result = std::make_unique<QueryResult>(Failed(ex, statement.query));
   }
   _active_query.reset();
-  query_deadline.SetInvalid();
+  SetDeadline({});
   ErrorData error;
   FinishQuery(error);
   if (error.HasError() && !result->HasError()) {

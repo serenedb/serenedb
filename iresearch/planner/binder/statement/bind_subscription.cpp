@@ -316,7 +316,7 @@ PublisherResult Call(ClientContext& context, const Object& subscription,
   } catch (const irs::SqlException& ex) {
     return {.error = ex.error()};
   }
-  return sdb::replication::CallPublisher(publisher.connection,
+  return sdb::replication::CallPublisher(context, publisher.connection,
                                          subscription.header.name,
                                          publisher.require_password, body);
 }

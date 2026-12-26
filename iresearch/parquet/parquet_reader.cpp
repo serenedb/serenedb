@@ -886,6 +886,8 @@ std::unique_ptr<ColumnReader> ParquetReader::CreateReaderRecursive(
     case ParquetColumnSchemaType::GEOMETRY: {
       return GeometryColumnReader::Create(*this, schema, context);
     }
+    case ParquetColumnSchemaType::REPAIRED_TEXT:
+      return ColumnReader::CreateReader(*this, schema);
     case ParquetColumnSchemaType::COLUMN: {
       if (schema.children.empty()) {
         // leaf reader

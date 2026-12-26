@@ -552,6 +552,9 @@ ParquetStatisticsUtils::TransformParquetStatistics(
       break;
     case LogicalTypeId::BLOB:
     case LogicalTypeId::VARCHAR: {
+      if (schema.schema_type != ParquetColumnSchemaType::COLUMN) {
+        break;
+      }
       const bool is_varchar = type.id() == LogicalTypeId::VARCHAR;
       auto min_stats_type = parquet_stats.__isset.is_min_value_exact &&
                                 parquet_stats.is_min_value_exact

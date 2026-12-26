@@ -511,6 +511,10 @@ class BinaryQuantizerWriter final : public QuantizerWriter {
         step1[i] = fit.means[2] - fit.means[1];
       }
     }
+    if (_lay.half) {
+      Refine(_sample.data(), rows);
+      RefineDone();
+    }
     _sample.clear();
     _sample.shrink_to_fit();
   }

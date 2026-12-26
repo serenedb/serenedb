@@ -24,7 +24,10 @@ add_library_unity(
   string_split.cpp
   string_slice.cpp
   suffix.cpp
-  contains.cpp)
+  contains.cpp
+)
 set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_func_string_main>
-    PARENT_SCOPE)
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_func_string_main>
+    PARENT_SCOPE
+)

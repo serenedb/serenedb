@@ -11,6 +11,8 @@
 
 #include "iresearch/iceberg/planning/pruning/iceberg_predicate.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/common/types/variant_iterator.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
@@ -337,16 +339,14 @@ static bool MatchBoundsExpression(ClientContext& context,
 
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::BOUND_CONJUNCTION: {
-      auto& conjunction = downCast<BoundConjunctionExpression>(expr);
-      if (conjunction.GetExpressionType() != ExpressionType::CONJUNCTION_AND) {
-        return true;
-      }
-      for (auto& child : conjunction.GetChildren()) {
-        if (!MatchBoundsExpression(context, child, stats, transform)) {
-          return false;
-        }
-      }
-      return true;
+      const auto& children =
+        downCast<BoundConjunctionExpression>(expr).GetChildren();
+      const auto matches = [&](const std::unique_ptr<Expression>& child) {
+        return MatchBoundsExpression(context, child, stats, transform);
+      };
+      return expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND
+               ? absl::c_all_of(children, matches)
+               : absl::c_any_of(children, matches);
     }
     case ExpressionClass::BOUND_OPERATOR: {
       auto& bound_operator_expr = downCast<BoundOperatorExpression>(expr);

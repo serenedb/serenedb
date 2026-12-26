@@ -27,6 +27,7 @@
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -60,7 +61,7 @@ class Change final {
 
   const Object* Find(Oid oid) const;
   const Object& Get(Oid oid) const;
-  CatalogView After() const;
+  const CatalogView& After() const;
   template<typename Each>
   void ForEachChanged(Kind kind, Each&& each) const {
     for (const auto& [_, changed] : _changes) {
@@ -112,6 +113,8 @@ class Change final {
   std::vector<ObjectPtr> _objects;
   Operations _operations;
   irs::containers::FlatHashMap<Oid, Changed> _changes;
+  mutable std::optional<CatalogView> _after;
+  mutable Operations _unseen;
   std::vector<Oid> _emptied;
   std::vector<irs::pg::SqlErrorData> _notices;
   std::vector<Oid> _users;

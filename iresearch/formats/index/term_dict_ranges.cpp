@@ -90,7 +90,7 @@ class RangeAhead final : public ColdBlocks {
     const uint64_t offset = field.BlockOffset(block);
     const uint64_t size =
       std::min(field.BlockOffset(end) - offset, duckdb::InputFile::MAX_HINT);
-    if (size > duckdb::PageResidency::PAGE_SIZE) {
+    if (size > duckdb::PageResidency::kPageSize) {
       field.Store().Input().Hint(offset, size);
     }
   }

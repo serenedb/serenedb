@@ -143,6 +143,10 @@ JSON arrays start at 0:
 
 <SqlLogicTest id="reference/postgresql-compatibility/behavior-differences/indexing_json" />
 
+The vectors of the system catalogs, such as `pg_index.indkey`, start at 0 too, as in PostgreSQL. An array always starts at 1, also one that is cast from such a vector, where PostgreSQL's keeps the 0:
+
+<SqlLogicTest id="reference/postgresql-compatibility/behavior-differences/indexing_vector" />
+
 ## Types
 
 ### `UINT8` vs. `INT8`

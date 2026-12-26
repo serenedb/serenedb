@@ -15,6 +15,7 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/name_lookup.hpp"
 #include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/pg/types/logical.hpp"
 
 namespace duckdb {
 
@@ -476,6 +477,17 @@ static bool TakesOnlyItself(const LogicalType& type) {
                             sdb::catalog::IsBuiltin(type.Oid()));
 }
 
+static bool IsNumberOfObject(const LogicalType& from, const LogicalType& to) {
+  switch (from.id()) {
+    case LogicalTypeId::SMALLINT:
+    case LogicalTypeId::INTEGER:
+    case LogicalTypeId::BIGINT:
+      return !from.IsNamed() && (irs::pg::IsOid(to) || irs::pg::IsRegLike(to));
+    default:
+      return false;
+  }
+}
+
 int64_t CastRules::ImplicitCast(const LogicalType& from,
                                 const LogicalType& to) {
   if (from.id() == LogicalTypeId::SQLNULL &&
@@ -538,11 +550,17 @@ int64_t CastRules::ImplicitCast(const LogicalType& from,
   }
 
   if (!from.HasSameName(to)) {
+    if (IsNumberOfObject(from, to)) {
+      return TargetTypeCost(LogicalType::BIGNUM) + 1;
+    }
     if (TakesOnlyItself(to)) {
       return -1;
     }
     auto cost = ImplicitCastBaseType(from, to);
     return cost < 0 ? cost : cost + 1;
+  }
+  if (from.IsNamed() && StructType::IsStruct(from.id()) && from != to) {
+    return 1;
   }
   return ImplicitCastBaseType(from, to);
 }

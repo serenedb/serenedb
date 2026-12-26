@@ -1,0 +1,51 @@
+control substitution on
+
+
+statement ok
+CREATE SCHEMA dmd;
+
+
+loop number 100 202
+
+
+statement ok
+CREATE TABLE dmd.t${number} (a INT);
+
+
+endloop
+
+
+statement error
+DROP SCHEMA dmd;
+----
+db error: ERROR: cannot drop schema dmd because other objects depend on it
+DETAIL: table dmd.t100 depends on schema dmd
+<slt:ignore>
+table dmd.t199 depends on schema dmd
+and 2 other objects
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP TABLE dmd.t200, dmd.t201;
+
+
+statement error
+DROP SCHEMA dmd;
+----
+db error: ERROR: cannot drop schema dmd because other objects depend on it
+DETAIL: table dmd.t100 depends on schema dmd
+<slt:ignore>
+table dmd.t199 depends on schema dmd
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP SCHEMA dmd CASCADE;
+
+
+query
+SELECT count(*) FROM pg_class WHERE relname LIKE 't1__' AND relkind = 'r';
+----
+count
+0

@@ -24,7 +24,7 @@ ParserPackratCache::ParserPackratCache(ParseResultAllocator& allocator_p,
 void ParserPackratCache::AddBlock(idx_t index) {
   if (index >= blocks.size()) {
     const auto count =
-      std::max((index / slot_count + 1) * slot_count, 2 * blocks.size());
+      std::max<idx_t>((index / slot_count + 1) * slot_count, 2 * blocks.size());
     auto grown = reinterpret_cast<ParserPackratEntry**>(
       allocator.Allocate(count * sizeof(ParserPackratEntry*)));
     std::fill(std::uninitialized_copy(blocks.begin(), blocks.end(), grown),

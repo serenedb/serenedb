@@ -221,7 +221,7 @@ class NormReaderBase : public NormReader {
   static constexpr size_t kMaxProbe = 64;
   static constexpr size_t kProbePages =
     ((kMaxProbe << kNormWindowShift) * sizeof(uint32_t)) /
-      duckdb::PageResidency::PAGE_SIZE +
+      duckdb::PageResidency::kPageSize +
     1;
   static constexpr uint64_t kMaxSpanPerPage = 2;
   static constexpr uint64_t kMaxGapPages = 2;
@@ -230,7 +230,7 @@ class NormReaderBase : public NormReader {
     uint64_t{kPostingBlock} * ABSL_CACHELINE_SIZE;
   static constexpr size_t kBits = BitsRequired<uint64_t>();
   static constexpr uint32_t kPageShift =
-    static_cast<uint32_t>(std::countr_zero(duckdb::PageResidency::PAGE_SIZE));
+    static_cast<uint32_t>(std::countr_zero(duckdb::PageResidency::kPageSize));
 
   IRS_FORCE_INLINE const byte_type* At(uint32_t doc) const noexcept {
     return _region->base + uint64_t{doc} * _bytes;
@@ -387,7 +387,7 @@ class NormReaderBase : public NormReader {
     if (n > 1) {
       const uint32_t spread = docs[n - 1] - docs[0];
       if ((spread + uint64_t{1}) * _bytes <=
-          uint64_t{n} * duckdb::PageResidency::PAGE_SIZE) {
+          uint64_t{n} * duckdb::PageResidency::kPageSize) {
         const uint32_t offset = docs[n - 1] - _region->first_doc;
         last = std::max<size_t>(last,
                                 _region->window + (offset >> kNormWindowShift));
@@ -481,7 +481,7 @@ class NormReaderBase : public NormReader {
 
   void Init() {
     duckdb::PageResidency::Poll(_column->PageCount() *
-                                duckdb::PageResidency::PAGE_SIZE);
+                                duckdb::PageResidency::kPageSize);
     const auto windows = _column->WindowCount();
     _probed_at = (windows + kBits - 1) / kBits * kBits;
     _seen_at = 2 * _probed_at;

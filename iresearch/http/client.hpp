@@ -29,6 +29,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <iresearch/parallel/interrupt_listeners.hpp>
+#include <iresearch/utils/assert.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -198,7 +199,10 @@ class Exchange final : public duckdb::InterruptListener {
   void Interrupted() noexcept final;
 
   bool Next();
-  const Head& GetHead() const noexcept { return *_head; }
+  const Head& GetHead() const noexcept {
+    SDB_ASSERT(_connection);
+    return *_head;
+  }
   Body BodyKind() const noexcept { return _body; }
   uint64_t BodyLength() const noexcept { return *_head->content_length; }
 

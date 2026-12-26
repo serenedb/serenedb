@@ -66,18 +66,17 @@ bool ContainsIn(const DeadRows* rows, int64_t row) {
                    rows, static_cast<uint64_t>(row));
 }
 
-auto RowAtOrAfter(std::span<const RemovedRow> rows, int64_t row) {
+auto RowAtOrAfter(std::span<const FileRow> rows, int64_t row) {
   return absl::c_lower_bound(
-    rows, row,
-    [](const RemovedRow& eq, int64_t value) { return eq.row < value; });
+    rows, row, [](const FileRow& eq, int64_t value) { return eq.row < value; });
 }
 
-bool AnyIn(std::span<const RemovedRow> rows, int64_t first, int64_t last) {
+bool AnyIn(std::span<const FileRow> rows, int64_t first, int64_t last) {
   const auto it = RowAtOrAfter(rows, first);
   return it != rows.end() && it->row <= last;
 }
 
-bool ContainsIn(std::span<const RemovedRow> rows, int64_t row) {
+bool ContainsIn(std::span<const FileRow> rows, int64_t row) {
   const auto it = RowAtOrAfter(rows, row);
   return it != rows.end() && it->row == row;
 }
@@ -92,7 +91,7 @@ auto MaskAtOrAfter(std::span<const DeleteMask> masks, uint64_t file) {
 struct FileDeletes {
   bool whole = false;
   const DeadRows* rows = nullptr;
-  std::span<const RemovedRow> eq_rows;
+  std::span<const FileRow> eq_rows;
 
   bool Empty() const {
     SDB_ASSERT(!whole);
@@ -113,7 +112,7 @@ struct FileDeletes {
 struct Deletes {
   std::span<const uint64_t> files;
   std::span<const DeleteMask> masks;
-  std::span<const RemovedRow> eq_rows;
+  std::span<const FileRow> eq_rows;
 
   bool Empty() const {
     return files.empty() && masks.empty() && eq_rows.empty();
@@ -122,18 +121,17 @@ struct Deletes {
   bool AnyFile(uint64_t first, uint64_t last) const {
     const auto file = absl::c_lower_bound(files, first);
     const auto mask = MaskAtOrAfter(masks, first);
-    const auto eq = absl::c_lower_bound(eq_rows, RemovedRow{first, kMinRow});
+    const auto eq = absl::c_lower_bound(eq_rows, FileRow{first, kMinRow});
     return (file != files.end() && *file <= last) ||
            (mask != masks.end() && mask->file_id <= last) ||
-           (eq != eq_rows.end() && eq->file_id <= last);
+           (eq != eq_rows.end() && eq->file <= last);
   }
 
   FileDeletes Of(uint64_t file) const {
     const auto mask = MaskAtOrAfter(masks, file);
-    const auto eq_first =
-      absl::c_lower_bound(eq_rows, RemovedRow{file, kMinRow});
+    const auto eq_first = absl::c_lower_bound(eq_rows, FileRow{file, kMinRow});
     const auto eq_last =
-      std::upper_bound(eq_first, eq_rows.end(), RemovedRow{file, kMaxRow});
+      std::upper_bound(eq_first, eq_rows.end(), FileRow{file, kMaxRow});
     return {.whole = absl::c_binary_search(files, file),
             .rows = mask != masks.end() && mask->file_id == file
                       ? mask->rows.get()
@@ -307,8 +305,7 @@ class SegmentRemoves {
 
 irs::DocRemovalBuilder ResolveRemoves(
   const search::StoreVersion& snapshot, std::vector<uint64_t> deleted_files,
-  std::vector<IcebergObserve::DeleteMask> masks,
-  std::vector<RemovedRow> eq_rows) {
+  std::vector<IcebergObserve::DeleteMask> masks, std::vector<FileRow> eq_rows) {
   // Delete kind 1 -- deleted files: every row of the file.
   absl::c_sort(deleted_files);
   // Delete kind 2 -- changed bitmasks (iceberg): the dead rows of kept files.
@@ -318,8 +315,8 @@ irs::DocRemovalBuilder ResolveRemoves(
   // Delete kind 3 -- equality deletes (iceberg): the rows they matched.
   irs::ordering::RadixSortInPlace(
     std::span{eq_rows},
-    irs::ordering::TwoWords{[](const RemovedRow& row, size_t depth) {
-      return depth == 0 ? row.file_id : irs::OrderedWord<0>(row.row);
+    irs::ordering::TwoWords{[](const FileRow& row, size_t depth) {
+      return depth == 0 ? row.file : irs::OrderedWord<0>(row.row);
     }});
   const Deletes deletes{
     .files = deleted_files, .masks = masks, .eq_rows = eq_rows};

@@ -115,13 +115,6 @@ struct FileDiff {
   bool Empty() const noexcept { return !added && !changed && !removed; }
 };
 
-struct RemovedRow {
-  uint64_t file_id;
-  int64_t row;
-
-  auto operator<=>(const RemovedRow&) const = default;
-};
-
 struct Source {
   ViewFastPath fast_path;
   std::unique_ptr<duckdb::FunctionData> bind;

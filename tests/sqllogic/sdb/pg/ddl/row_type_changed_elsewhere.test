@@ -1,0 +1,83 @@
+# Nobody asks the temporary tables of other sessions, nor the variables of any
+# session, before a table changes. A row that one of them keeps has the fields that
+# the table had, and goes into the row type of now by the names of its fields.
+
+statement ok
+CREATE TABLE rce_t (a INT);
+
+connection holder
+statement ok
+CREATE TEMP TABLE rce_kept (x rce_t, xs rce_t[]);
+
+connection holder
+statement ok
+INSERT INTO rce_kept VALUES (ROW(1), ARRAY[ROW(2)::rce_t]);
+
+connection holder
+statement ok
+CREATE FUNCTION pg_temp.rce_f(r rce_t) RETURNS INT LANGUAGE sql RETURN (r).a;
+
+connection holder
+statement ok
+SET VARIABLE rce_v = ROW(5)::rce_t;
+
+statement ok
+ALTER TABLE rce_t ADD COLUMN b INT;
+
+connection holder
+query
+SELECT (x).a, x, xs, (xs[1]).a AS first FROM rce_kept;
+----
+a	x	xs	first
+1	(1)	{(2)}	2
+
+connection holder
+query
+SELECT x::rce_t AS now, (x::rce_t).b IS NULL AS no_b, x = ROW(1, 2)::rce_t AS same FROM rce_kept;
+----
+now	no_b	same
+(1,)	t	f
+
+connection holder
+query
+SELECT (getvariable('rce_v')).a, getvariable('rce_v')::rce_t AS now, getvariable('rce_v') = ROW(5, 6)::rce_t AS same;
+----
+a	now	same
+5	(5,)	f
+
+connection holder
+query
+SELECT pg_temp.rce_f(ROW(7, 8)::rce_t) AS f, pg_temp.rce_f(x) AS kept FROM rce_kept;
+----
+f	kept
+7	1
+
+connection holder
+statement ok
+INSERT INTO rce_kept VALUES (ROW(3, 4)::rce_t, ARRAY[ROW(3, 4)::rce_t]);
+
+statement ok
+ALTER TABLE rce_t DROP COLUMN a;
+
+connection holder
+query
+SELECT (x).a, x FROM rce_kept ORDER BY 1;
+----
+a	x
+1	(1)
+3	(3)
+
+statement ok
+DROP TABLE rce_t;
+
+connection holder
+query
+SELECT (x).a FROM rce_kept ORDER BY 1;
+----
+a
+1
+3
+
+connection holder
+statement ok
+DROP TABLE rce_kept;

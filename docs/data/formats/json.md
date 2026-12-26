@@ -295,7 +295,8 @@ Values are written as follows:
 - `NULL` is written as `null`, with its key kept.
 - Lists and arrays become JSON arrays, and composite values become objects.
 - `json` and `jsonb` values are written as JSON.
-- Values of the date and time types, UUIDs, `inet` and `cidr` are written as strings.
+- Values of the date and time types, UUIDs, network addresses and the types of the system catalogs, such as `regclass`, are written as strings.
+- A `bytea` is written as a string in which `\x` and two digits stand for a byte that isn't printable, such as `\x00\xFFab`, and reads back the same. PostgreSQL's `to_json` writes this value as `\x00ff6162`: read a file with such values with [`rendering = 'postgres'`](#read-parameters).
 
 `DATEFORMAT` and `TIMESTAMPFORMAT` set how dates and timestamps are written:
 

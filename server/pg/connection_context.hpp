@@ -224,7 +224,8 @@ class ConnectionContext final : public duckdb::ClientContext {
                        const duckdb::Value& previous) final;
   void OnQueryBegin() final;
   void OnQueryEnd() final;
-  void OnBoundPlan(duckdb::Binder& binder, duckdb::LogicalOperator& plan,
+  void OnBoundPlan(std::unique_ptr<duckdb::LogicalOperator>& plan) final;
+  void OnShownPlan(duckdb::Binder& binder, duckdb::LogicalOperator& plan,
                    duckdb::PreparedStatementData& prepared) final;
   duckdb::optional_ptr<duckdb::CopyOutputGate> GetCopyOutputGate(
     std::string_view file_path) final;

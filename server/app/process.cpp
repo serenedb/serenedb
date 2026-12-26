@@ -20,7 +20,9 @@
 
 #include "app/process.hpp"
 
+#include <absl/flags/internal/private_handle_accessor.h>
 #include <absl/flags/parse.h>
+#include <absl/flags/reflection.h>
 #include <absl/flags/usage.h>
 #include <absl/flags/usage_config.h>
 #include <absl/strings/str_cat.h>
@@ -108,7 +110,11 @@ void ParseOptions(int argc, char* argv[]) {
 
   auto positionals = absl::ParseCommandLine(argc, argv);
   if (positionals.size() == 2) {
-    lifecycle::SetServerDirArg(positionals[1]);
+    std::string error;
+    absl::flags_internal::PrivateHandleAccessor::ParseFrom(
+      *absl::FindCommandLineFlag("server_directory"), positionals[1],
+      absl::flags_internal::SET_FLAGS_VALUE, absl::flags_internal::kCommandLine,
+      error);
   } else if (positionals.size() > 2) {
     // Runs before the DuckDB-backed log is up (SDB_* would crash), so report
     // this CLI usage error straight to stderr, like absl's own flag errors.

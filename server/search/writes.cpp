@@ -2598,7 +2598,7 @@ void Writes::PrepareCommit(duckdb::ClientContext& context) {
       const auto rows_id = OwnRowsId(w.rows_generation);
       w.piece_removed = TakeRowRemovals(changes.removals, rows_id);
       w.piece_rows = std::move(changes.collection);
-      w.piece_id = irs::NextSegmentId(*catalog::SegmentIds());
+      w.piece_id = irs::NextSegmentId(catalog::SegmentIds());
       const auto chunks = BuildPiece(context, w, *w.layout);
       if (logged) {
         w.rows.columns = changes.column_ids;

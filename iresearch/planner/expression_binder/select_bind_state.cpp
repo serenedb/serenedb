@@ -60,14 +60,29 @@ NameMatch SelectBindState::TakeItem(Binder& binder,
   return match;
 }
 
-bool SelectBindState::HasAlias(const ColumnRefExpression& written) const {
-  const auto match = alias_map.Find(written.GetColumnName());
+NameMatch SelectBindState::AliasOf(const Binder& binder,
+                                   const ColumnRefExpression& written) const {
+  const auto& name = written.GetColumnName();
+  const auto match = alias_map.Find(name);
+  if (!match && !match.is_ambiguous) {
+    return {};
+  }
+  const bool is_exact = match.name == name;
+  return binder.KnowsFurtherOut(written) ||
+             (!is_exact && binder.bind_context.Knows(written))
+           ? NameMatch{}
+           : match;
+}
+
+bool SelectBindState::HasAlias(const Binder& binder,
+                               const ColumnRefExpression& written) const {
+  const auto match = AliasOf(binder, written);
   return match || match.is_ambiguous;
 }
 
 NameMatch SelectBindState::FindAlias(Binder& binder,
                                      const ColumnRefExpression& written) const {
-  return TakeItem(binder, written, alias_map.Find(written.GetColumnName()));
+  return TakeItem(binder, written, AliasOf(binder, written));
 }
 
 NameMatch SelectBindState::FindOutputExactly(

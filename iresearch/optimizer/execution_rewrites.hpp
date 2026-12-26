@@ -11,23 +11,19 @@
 
 #pragma once
 
-#include "iresearch/common/types.hpp"
-#include "iresearch/optimizer/matcher/type_matcher.hpp"
+#include <memory>
+
+#include "iresearch/planner/logical_operator_visitor.hpp"
 
 namespace duckdb {
 
-//! The TypeMatcherId class contains a set of matchers that can be used to
-//! pattern match TypeIds for Rules
-class TypeMatcherId : public TypeMatcher {
+class ExecutionRewrites final : public LogicalOperatorVisitor {
  public:
-  explicit TypeMatcherId(LogicalTypeId type_id_p) : type_id(type_id_p) {}
-
-  bool Match(const LogicalType& type) override {
-    return type.id() == this->type_id;
-  }
+  void VisitOperator(LogicalOperator& op) final;
 
  private:
-  LogicalTypeId type_id;
+  std::unique_ptr<Expression> VisitReplace(
+    BoundFunctionExpression& expr, std::unique_ptr<Expression>* expr_ptr) final;
 };
 
 }  // namespace duckdb

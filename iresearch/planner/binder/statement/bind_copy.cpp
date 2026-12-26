@@ -229,9 +229,18 @@ static void ProjectCopySelect(
   select_node.plan = std::move(projection);
 }
 
+static idx_t CheckSizeArg(const Identifier& name, idx_t size) {
+  if (size == DConstants::INVALID_INDEX) {
+    throw BinderException("%s value %llu is too large",
+                          absl::AsciiStrToUpper(name.GetIdentifierName()),
+                          size);
+  }
+  return size;
+}
+
 static idx_t ParseBytesArg(const Identifier& name, const Value& arg) {
   if (arg.type().id() == LogicalTypeId::VARCHAR) {
-    return RuntimeConfig::ParseMemoryLimit(arg.ToString());
+    return CheckSizeArg(name, RuntimeConfig::ParseMemoryLimit(arg.ToString()));
   }
   auto cast_arg = arg.DefaultTryCastAs(LogicalType::UBIGINT);
   if (!cast_arg) {
@@ -239,7 +248,7 @@ static idx_t ParseBytesArg(const Identifier& name, const Value& arg) {
       "Unable to parse bytes from \"%s\" for copy option \"%s\" ",
       arg.ToString(), absl::AsciiStrToUpper(name.GetIdentifierName()));
   }
-  return cast_arg->GetValue<idx_t>();
+  return CheckSizeArg(name, cast_arg->GetValue<idx_t>());
 }
 
 struct CopyToParsedOptions {
@@ -628,8 +637,9 @@ BoundStatement Binder::BindCopyTo(CopyStatement& stmt,
       parsed_options.per_thread_output =
         GetBooleanArg(context, option_name, option_values);
     } else if (option_name == "batch_size" || option_name == "row_group_size") {
-      parsed_options.batch_size =
-        GetRequiredArg(option_name, option_values).GetValue<uint64_t>();
+      parsed_options.batch_size = CheckSizeArg(
+        option_name,
+        GetRequiredArg(option_name, option_values).GetValue<uint64_t>());
     } else if (option_name == "batch_size_bytes" ||
                option_name == "row_group_size_bytes") {
       parsed_options.batch_size_bytes =
@@ -644,8 +654,9 @@ BoundStatement Binder::BindCopyTo(CopyStatement& stmt,
         ParseBytesArg(option_name, file_size_bytes);
     } else if (option_name == "batches_per_file" ||
                option_name == "row_groups_per_file") {
-      parsed_options.batches_per_file =
-        GetRequiredArg(option_name, option_values).GetValue<uint64_t>();
+      parsed_options.batches_per_file = CheckSizeArg(
+        option_name,
+        GetRequiredArg(option_name, option_values).GetValue<uint64_t>());
       if (parsed_options.batches_per_file.GetIndex() == 0) {
         throw BinderException(
           "BATCHES_PER_FILE/ROW_GROUPS_PER_FILE must be greater than 0");

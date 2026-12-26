@@ -21,6 +21,7 @@
 #pragma once
 
 #include <memory>
+#include <span>
 #include <string>
 
 #include "iresearch/parser/parsed_data/create_info.hpp"

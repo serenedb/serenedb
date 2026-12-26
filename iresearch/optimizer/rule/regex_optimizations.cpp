@@ -173,8 +173,8 @@ static LikeString LikeMatchFromRegex(re2::RE2& pattern) {
 
 std::unique_ptr<Expression> RegexOptimizationRule::Apply(
   LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  std::span<const std::reference_wrapper<Expression>> bindings,
+  bool& changes_made, bool is_root) {
   auto& root = downCast<BoundFunctionExpression>(bindings[0].get());
   auto& constant_expr = downCast<BoundConstantExpression>(bindings[2].get());
   D_ASSERT(root.GetChildrenMutable().size() == 2 ||
@@ -294,8 +294,8 @@ static bool RegexpHasWholeTextAnchors(re2::Regexp* regexp) {
 // belongs in a separate optimization.
 std::unique_ptr<Expression> RegexpReplaceExtractRule::Apply(
   LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  std::span<const std::reference_wrapper<Expression>> bindings,
+  bool& changes_made, bool is_root) {
   auto& root = downCast<BoundFunctionExpression>(bindings[0].get());
   if (!root.BindInfo()) {
     return nullptr;

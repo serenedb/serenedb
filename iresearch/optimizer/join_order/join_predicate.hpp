@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/enums/expression_type.hpp"
 #include "iresearch/common/enums/join_type.hpp"
@@ -139,7 +141,7 @@ class JoinPredicateModel {
   bool HasDirectCompositeEquality(JoinRelationSet& pair) const;
 
  private:
-  static bool ContainsClassIndex(const std::vector<idx_t>& class_indices,
+  static bool ContainsClassIndex(std::span<const idx_t> class_indices,
                                  idx_t equality_class_index);
 
  private:

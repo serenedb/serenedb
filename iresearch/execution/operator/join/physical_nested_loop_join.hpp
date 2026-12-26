@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/execution/operator/join/physical_comparison_join.hpp"
 
 namespace duckdb {
@@ -77,7 +79,7 @@ class PhysicalNestedLoopJoin : public PhysicalComparisonJoin {
   bool IsSink() const override { return true; }
   bool ParallelSink() const override { return true; }
 
-  static bool IsSupported(const std::vector<JoinCondition>& conditions,
+  static bool IsSupported(std::span<const JoinCondition> conditions,
                           JoinType join_type);
 
  public:

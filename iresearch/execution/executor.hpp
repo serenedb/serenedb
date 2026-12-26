@@ -15,6 +15,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include <functional>
+#include <span>
 #include <utility>
 
 #include "iresearch/common/common.hpp"
@@ -186,13 +187,13 @@ class Executor {
   };
 
   void ScheduleEvents(
-    const std::vector<std::shared_ptr<MetaPipeline>>& meta_pipelines);
+    std::span<const std::shared_ptr<MetaPipeline>> meta_pipelines);
   void ScheduleEventsInternal(ScheduleEventData& event_data);
 
   static void VerifyScheduledEvents(
-    const std::vector<std::shared_ptr<Event>>& events);
+    std::span<const std::shared_ptr<Event>> events);
   static void VerifyScheduledEventsInternal(
-    const idx_t i, const std::vector<std::reference_wrapper<Event>>& vertices,
+    const idx_t i, std::span<const std::reference_wrapper<Event>> vertices,
     std::vector<bool>& visited, std::vector<bool>& recursion_stack);
 
   bool NextExecutor();

@@ -349,7 +349,7 @@ optional_idx ExpressionBinder::ResolveAggregateOwner(
 }
 
 optional_idx ExpressionBinder::ResolveOuterGroup(
-  std::vector<std::reference_wrapper<ParsedExpression>>& expressions,
+  std::span<std::reference_wrapper<ParsedExpression>> expressions,
   idx_t start) {
   for (idx_t depth = start; depth <= binder.ScopesOfBody().size(); depth++) {
     bool all_match = true;

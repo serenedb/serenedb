@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/enums/expression_type.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/vector.hpp"
@@ -66,7 +68,7 @@ struct RowOperations {
                                    DataChunk& payload, idx_t arg_idx);
   //! clustered update loop shared by grouped and perfect aggregate hash tables
   static void UpdateStatesClustered(RowOperationsState& state,
-                                    std::vector<AggregateObject>& aggregates,
+                                    std::span<AggregateObject> aggregates,
                                     AggregateFilterDataSet* filter_set,
                                     const std::vector<idx_t>* filter,
                                     Vector& addresses, DataChunk& payload,

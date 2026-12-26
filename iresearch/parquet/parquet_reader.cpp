@@ -2605,7 +2605,7 @@ idx_t ParquetReader::EvaluateFilters(ParquetReaderScanState& state,
 }
 
 // Whether column position `i` is used by a filter.
-static bool IsFilterColumn(const std::vector<ParquetScanFilter>& scan_filters,
+static bool IsFilterColumn(std::span<const ParquetScanFilter> scan_filters,
                            idx_t column_index) {
   for (auto& scan_filter : scan_filters) {
     if (MultiFileLocalIndex(scan_filter.filter_idx).GetIndex() ==

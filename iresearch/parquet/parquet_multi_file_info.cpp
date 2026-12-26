@@ -143,7 +143,7 @@ static std::vector<ParquetMetadataCacheEntry> LoadMetadataCaches(
 //! The row groups of every file of the scan, taken from their cached metadata -
 //! empty unless all of it can be used
 static std::vector<PartitionStatistics> GetCachedPartitionStats(
-  const std::vector<ParquetMetadataCacheEntry>& cached_metadata,
+  std::span<const ParquetMetadataCacheEntry> cached_metadata,
   const std::shared_ptr<ParquetEncryptionConfig>& encryption_config) {
   std::vector<PartitionStatistics> result;
   if (cached_metadata.empty()) {

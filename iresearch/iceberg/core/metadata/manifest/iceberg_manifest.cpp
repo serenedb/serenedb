@@ -41,14 +41,14 @@ static void WriteBoundsMap(
   IntStringMapWriter& writer,
   const irs::containers::NodeHashMap<int32_t, Value>& bounds);
 static void WriteInt32List(Int32ListWriter& writer,
-                           const std::vector<int32_t>& values);
+                           std::span<const int32_t> values);
 static void WriteInt64List(Int64ListWriter& writer,
-                           const std::vector<int64_t>& values);
+                           std::span<const int64_t> values);
 static void WritePartitionStructRow(
   Vector& partition_vector, idx_t row_idx, const IcebergDataFile& data_file,
   const IcebergTableMetadata& table_metadata,
   const IcebergTableSchema& target_schema,
-  const std::vector<IcebergExtendedPartitionInfo>& schema_partition_info);
+  std::span<const IcebergExtendedPartitionInfo> schema_partition_info);
 
 struct DataFileVectorWriters {
   explicit DataFileVectorWriters(Vector& data_file_vector, idx_t row_count,
@@ -90,7 +90,7 @@ struct DataFileVectorWriters {
 
   void WriteRow(
     idx_t row_idx, const IcebergDataFile& data_file,
-    const std::vector<IcebergExtendedPartitionInfo>& schema_partition_info) {
+    std::span<const IcebergExtendedPartitionInfo> schema_partition_info) {
     if (content) {
       content->WriteValue(static_cast<int32_t>(data_file.content));
     }
@@ -188,7 +188,7 @@ struct DataFileVectorWriters {
  public:
   const IcebergTableMetadata& table_metadata;
   const IcebergTableSchema& target_schema;
-  std::vector<Vector>& data_file_entries;
+  std::span<Vector> data_file_entries;
   VectorWriter<string_t> file_path;
   VectorWriter<string_t> file_format;
   Vector& partition;
@@ -579,7 +579,7 @@ static void WriteBoundsMap(
 }
 
 static void WriteInt32List(Int32ListWriter& writer,
-                           const std::vector<int32_t>& values) {
+                           std::span<const int32_t> values) {
   auto list = writer.WriteList(values.size());
   auto it = values.begin();
   for (auto& entry_writer : list) {
@@ -588,7 +588,7 @@ static void WriteInt32List(Int32ListWriter& writer,
 }
 
 static void WriteInt64List(Int64ListWriter& writer,
-                           const std::vector<int64_t>& values) {
+                           std::span<const int64_t> values) {
   auto list = writer.WriteList(values.size());
   auto it = values.begin();
   for (auto& entry_writer : list) {
@@ -617,7 +617,7 @@ static void WritePartitionStructRow(
   Vector& partition_vector, idx_t row_idx, const IcebergDataFile& data_file,
   const IcebergTableMetadata& table_metadata,
   const IcebergTableSchema& target_schema,
-  const std::vector<IcebergExtendedPartitionInfo>& schema_partition_info) {
+  std::span<const IcebergExtendedPartitionInfo> schema_partition_info) {
   auto& partition_children = StructVector::GetEntries(partition_vector);
   if (schema_partition_info.empty()) {
     D_ASSERT(!partition_children.empty());

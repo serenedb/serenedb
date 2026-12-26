@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/aggregate_function.hpp"
 #include "iresearch/parser/group_by_node.hpp"
@@ -53,13 +55,13 @@ class GroupedAggregateData {
   const std::vector<std::vector<ProjectionIndex>>& GetGroupingFunctions() const;
 
   static bool CanLimitGroups(
-    const std::vector<std::unique_ptr<Expression>>& groups,
-    const std::vector<std::unique_ptr<Expression>>& aggregates,
-    const std::vector<GroupingSet>& grouping_sets, bool has_grouping_functions);
+    std::span<const std::unique_ptr<Expression>> groups,
+    std::span<const std::unique_ptr<Expression>> aggregates,
+    std::span<const GroupingSet> grouping_sets, bool has_grouping_functions);
   static bool LimitCutsGroups(ClientContext& context, idx_t limit,
                               idx_t group_count);
   static bool SortKeysMatchValues(
-    const std::vector<std::unique_ptr<Expression>>& keys);
+    std::span<const std::unique_ptr<Expression>> keys);
   static bool SortKeysMatchValues(const LogicalType& type);
 
   void InitializeGroupby(
@@ -76,8 +78,7 @@ class GroupedAggregateData {
   void InitializeDistinctGroups(
     const std::vector<std::unique_ptr<Expression>>* groups);
   void InitializeGroupbyGroups(std::vector<std::unique_ptr<Expression>> groups);
-  void SetGroupingFunctions(
-    std::vector<std::vector<ProjectionIndex>>& functions);
+  void SetGroupingFunctions(std::span<std::vector<ProjectionIndex>> functions);
 };
 
 }  // namespace duckdb

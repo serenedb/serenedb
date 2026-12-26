@@ -306,7 +306,7 @@ std::string IcebergTableMetadata::GuessTableVersion(
 }
 
 std::string IcebergTableMetadata::PickTableVersion(
-  std::vector<OpenFileInfo>& found_metadata, std::string& version_pattern,
+  std::span<OpenFileInfo> found_metadata, std::string& version_pattern,
   std::string& glob) {
   // TODO: Different "table_version" strings could customize this
   // For now: just sort the versions and take the largest

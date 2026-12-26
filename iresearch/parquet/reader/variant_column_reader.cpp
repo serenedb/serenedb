@@ -142,7 +142,7 @@ static LogicalType GetIntermediateGroupType(
 }
 
 void VariantColumnReader::PrepareChunk(DataChunk& chunk, idx_t& capacity,
-                                       const std::vector<LogicalType>& types,
+                                       std::span<const LogicalType> types,
                                        idx_t count) {
   bool needs_init = chunk.ColumnCount() != types.size() || count > capacity;
   for (idx_t i = 0; !needs_init && i < types.size(); i++) {

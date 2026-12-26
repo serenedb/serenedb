@@ -29,7 +29,7 @@ namespace {
 template<typename T>
 const std::shared_ptr<const T>& OverloadFor(
   ClientContext& context, const FunctionSet<T>& set,
-  const std::vector<LogicalType>& arguments) {
+  std::span<const LogicalType> arguments) {
   ErrorData error;
   const auto chosen =
     ChooseOverload(context, set.name, set, ArgumentTypesOf(arguments), error);
@@ -42,23 +42,23 @@ const std::shared_ptr<const T>& OverloadFor(
 }  // namespace
 
 std::shared_ptr<const ScalarFunction> ScalarFunctionSet::GetFunctionByArguments(
-  ClientContext& context, const std::vector<LogicalType>& arguments) const {
+  ClientContext& context, std::span<const LogicalType> arguments) const {
   return OverloadFor(context, *this, arguments);
 }
 
 std::shared_ptr<const AggregateFunction>
 AggregateFunctionSet::GetFunctionByArguments(
-  ClientContext& context, const std::vector<LogicalType>& arguments) const {
+  ClientContext& context, std::span<const LogicalType> arguments) const {
   return OverloadFor(context, *this, arguments);
 }
 
 std::shared_ptr<const WindowFunction> WindowFunctionSet::GetFunctionByArguments(
-  ClientContext& context, const std::vector<LogicalType>& arguments) const {
+  ClientContext& context, std::span<const LogicalType> arguments) const {
   return OverloadFor(context, *this, arguments);
 }
 
 std::shared_ptr<const TableFunction> TableFunctionSet::GetFunctionByArguments(
-  ClientContext& context, const std::vector<LogicalType>& arguments) const {
+  ClientContext& context, std::span<const LogicalType> arguments) const {
   return OverloadFor(context, *this, arguments);
 }
 

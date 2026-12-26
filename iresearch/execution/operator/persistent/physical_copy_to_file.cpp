@@ -67,7 +67,7 @@ namespace duckdb {
 // Utility Declarations
 //===--------------------------------------------------------------------===//
 struct VectorOfValuesHashFunction {
-  uint64_t operator()(const std::vector<Value>& values) const {
+  uint64_t operator()(std::span<const Value> values) const {
     hash_t result = 0;
     for (auto& val : values) {
       result ^= val.Hash();
@@ -77,8 +77,7 @@ struct VectorOfValuesHashFunction {
 };
 
 struct VectorOfValuesEquality {
-  bool operator()(const std::vector<Value>& a,
-                  const std::vector<Value>& b) const {
+  bool operator()(std::span<const Value> a, std::span<const Value> b) const {
     if (a.size() != b.size()) {
       return false;
     }
@@ -92,8 +91,7 @@ struct VectorOfValuesEquality {
 };
 
 struct VectorOfValuesLess {
-  bool operator()(const std::vector<Value>& a,
-                  const std::vector<Value>& b) const {
+  bool operator()(std::span<const Value> a, std::span<const Value> b) const {
     const auto count = std::min(a.size(), b.size());
     for (idx_t i = 0; i < count; i++) {
       if (ValueOperations::DistinctLessThan(a[i], b[i])) {
@@ -1685,7 +1683,7 @@ static std::unique_ptr<Expression> CreateHivePartitionPath(
 
 //! e.g. "year=2024, month=NULL"
 static std::string PartitionValuesToString(const PhysicalCopyToFile& op,
-                                           const std::vector<Value>& values) {
+                                           std::span<const Value> values) {
   return absl::StrJoin(
     std::views::iota(size_t{0}, values.size()), ", ",
     [&](std::string* out, size_t i) {
@@ -1698,7 +1696,7 @@ static std::string PartitionValuesToString(const PhysicalCopyToFile& op,
 static std::string EvaluatePartitionPath(ClientContext& context,
                                          const PhysicalCopyToFile& op,
                                          const Expression& partition_path,
-                                         const std::vector<Value>& values) {
+                                         std::span<const Value> values) {
   D_ASSERT(values.size() == op.partition_columns.size());
   std::vector<LogicalType> types;
   for (auto& col_idx : op.partition_columns) {

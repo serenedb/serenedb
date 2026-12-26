@@ -47,7 +47,7 @@ LateMaterialization::LateMaterialization(Optimizer& optimizer)
 
 static void MapThroughProjectionMap(
   std::vector<ProjectionIndex>& projection_map, LogicalOperator& child,
-  const std::vector<ColumnBinding>& bindings) {
+  std::span<const ColumnBinding> bindings) {
   auto child_bindings = child.GetColumnBindings();
   for (auto& binding : bindings) {
     auto entry = absl::c_find(child_bindings, binding);
@@ -62,7 +62,7 @@ static void MapThroughProjectionMap(
 
 std::vector<ColumnBinding> LateMaterialization::ConstructRHS(
   std::unique_ptr<LogicalOperator>& op,
-  const std::vector<ProjectionIndex>& indexes) {
+  std::span<const ProjectionIndex> indexes) {
   // traverse down until we reach the LogicalGet
   std::vector<std::reference_wrapper<LogicalOperator>> stack;
   std::reference_wrapper<LogicalOperator> child = *op->children[0];
@@ -233,7 +233,7 @@ void LateMaterialization::ReplaceExpressionReferences(
 }
 
 static std::vector<TableColumn> GetVirtualColumns(
-  const LogicalGet& get, const std::vector<column_t>& column_ids) {
+  const LogicalGet& get, std::span<const column_t> column_ids) {
   if (column_ids.empty()) {
     throw InternalException("Row Id Columns must not be empty");
   }
@@ -256,9 +256,8 @@ void LateMaterialization::LoadRowIdColumns(LogicalGet& get) {
 }
 
 static std::vector<std::unique_ptr<Expression>> RowIdReferences(
-  const std::vector<TableColumn>& columns,
-  const std::vector<std::string>& names,
-  const std::vector<ColumnBinding>& bindings) {
+  std::span<const TableColumn> columns, std::span<const std::string> names,
+  std::span<const ColumnBinding> bindings) {
   std::vector<std::unique_ptr<Expression>> result;
   for (idx_t i = 0; i < columns.size(); i++) {
     auto name = i < names.size() ? Identifier(names[i]) : columns[i].name;
@@ -271,8 +270,7 @@ static std::vector<std::unique_ptr<Expression>> RowIdReferences(
 std::vector<std::unique_ptr<Expression>>
 LateMaterialization::ConstructFinalProjection(
   LogicalGet& lhs_get, idx_t lhs_columns,
-  const std::vector<std::reference_wrapper<LogicalOperator>>&
-    source_operators) {
+  std::span<const std::reference_wrapper<LogicalOperator>> source_operators) {
   std::vector<std::unique_ptr<Expression>> final_proj_list;
   // construct the final projection list from either (1) the root projection, or
   // (2) the logical get
@@ -332,7 +330,7 @@ bool LateMaterialization::SupportsLookup(LogicalGet& get,
 
 bool LateMaterialization::TryLookupJoin(
   std::unique_ptr<LogicalOperator>& op, LogicalGet& get,
-  const std::vector<std::reference_wrapper<LogicalOperator>>& source_operators,
+  std::span<const std::reference_wrapper<LogicalOperator>> source_operators,
   const column_binding_set_t& required_columns,
   const TableFunctionLookupInfo& info) {
   const auto column_count = info.fetchable.size();

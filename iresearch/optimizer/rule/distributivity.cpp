@@ -84,8 +84,8 @@ std::unique_ptr<Expression> DistributivityRule::ExtractExpression(
 
 std::unique_ptr<Expression> DistributivityRule::Apply(
   LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  std::span<const std::reference_wrapper<Expression>> bindings,
+  bool& changes_made, bool is_root) {
   auto& initial_or = downCast<BoundConjunctionExpression>(bindings[0].get());
   if (initial_or.GetRewriteGuard() == RewriteGuard::FIXED_CHILDREN) {
     return nullptr;

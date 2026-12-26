@@ -79,8 +79,8 @@ bool ParsedExpression::Equals(const std::unique_ptr<ParsedExpression>& left,
 }
 
 bool ParsedExpression::ListEquals(
-  const std::vector<std::unique_ptr<ParsedExpression>>& left,
-  const std::vector<std::unique_ptr<ParsedExpression>>& right) {
+  std::span<const std::unique_ptr<ParsedExpression>> left,
+  std::span<const std::unique_ptr<ParsedExpression>> right) {
   return absl::c_equal(
     left, right, [](const auto& a, const auto& b) { return a->Equals(*b); });
 }

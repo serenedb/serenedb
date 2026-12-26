@@ -12,6 +12,7 @@
 #pragma once
 
 #include <array>
+#include <span>
 
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
@@ -58,7 +59,7 @@ class RecursiveCTEPartialKeyIndex {
   };
 
   RecursiveCTEPartialKeyIndex(Allocator& allocator,
-                              const std::vector<LogicalType>& full_key_types,
+                              std::span<const LogicalType> full_key_types,
                               std::vector<idx_t> key_indices);
 
   //! Key and address selections can differ when addresses have already been
@@ -244,7 +245,7 @@ class RecursiveCTEMetrics {
   void RecordRetainedCTEReuse();
   void LogDistinctPromotion(idx_t partitions, idx_t migrated_rows,
                             idx_t elapsed_us) const;
-  void Log(const std::vector<std::unique_ptr<RecursiveCTEPartialKeyIndex>>&
+  void Log(std::span<const std::unique_ptr<RecursiveCTEPartialKeyIndex>>
              partial_key_indexes) const;
   void LogEpochSummary(const RecursiveCTEEpochMetrics& epoch_metrics) const;
 
@@ -377,7 +378,7 @@ class RecursiveCTEState : public GlobalSinkState {
   void PromoteDistinctState(ClientContext& context, idx_t partition_count);
   void RecordSinkMetrics(idx_t wait_ns, idx_t work_ns, idx_t rows);
   const RecursiveCTEPartialKeyIndex& GetPartialKeyIndex(
-    const std::vector<idx_t>& key_indices) const;
+    std::span<const idx_t> key_indices) const;
   void AppendOutput(DataChunk& chunk);
   void CombineOutput(ColumnDataCollection& output);
   void RegisterLocalPreaggregation(

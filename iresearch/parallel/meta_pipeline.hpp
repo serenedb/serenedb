@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/execution/physical_operator.hpp"
 #include "iresearch/parallel/pipeline.hpp"
@@ -105,7 +107,7 @@ class MetaPipeline : public std::enable_shared_from_this<MetaPipeline> {
   //! Pipeline. Force dependencies when ordering is mandatory, rather than using
   //! the pipeline/thread-count heuristic.
   void AddRecursiveDependencies(
-    const std::vector<std::shared_ptr<Pipeline>>& new_dependencies,
+    std::span<const std::shared_ptr<Pipeline>> new_dependencies,
     const MetaPipeline& last_child,
     RecursiveDependencyMode dependency_mode =
       RecursiveDependencyMode::RESPECT_PARALLELISM,

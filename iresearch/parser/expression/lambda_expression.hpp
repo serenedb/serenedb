@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <span>
 #include <vector>
 
 #include "iresearch/parser/expression/columnref_expression.hpp"
@@ -40,9 +41,8 @@ class LambdaExpression : public ParsedExpression {
   static const Identifier* FindParameter(
     const std::vector<identifier_set_t>& lambda_params,
     const Identifier& written);
-  static bool IsLambdaParameter(
-    const std::vector<identifier_set_t>& lambda_params,
-    const Identifier& column_name);
+  static bool IsLambdaParameter(std::span<const identifier_set_t> lambda_params,
+                                const Identifier& column_name);
   static bool IsLambdaParameter(
     const std::vector<identifier_set_t>& lambda_params,
     const ColumnRefExpression& column);

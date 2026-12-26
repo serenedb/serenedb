@@ -41,8 +41,8 @@ DatePartSimplificationRule::DatePartSimplificationRule(
 
 std::unique_ptr<Expression> DatePartSimplificationRule::Apply(
   LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  std::span<const std::reference_wrapper<Expression>> bindings,
+  bool& changes_made, bool is_root) {
   auto& date_part = downCast<BoundFunctionExpression>(bindings[0].get());
   auto& constant_expr = downCast<BoundConstantExpression>(bindings[1].get());
   const auto& constant = constant_expr.GetValue();

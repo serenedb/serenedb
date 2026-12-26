@@ -43,7 +43,7 @@ struct RewriteFrame {
 };
 
 static bool ApplyRule(LogicalOperator& op,
-                      const std::vector<std::reference_wrapper<Rule>>& rules,
+                      std::span<const std::reference_wrapper<Rule>> rules,
                       std::unique_ptr<Expression>& expr, bool is_root) {
   std::vector<std::reference_wrapper<Expression>> bindings;
   for (auto& rule : rules) {

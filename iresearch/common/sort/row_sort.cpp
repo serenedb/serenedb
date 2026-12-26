@@ -61,10 +61,10 @@ idx_t RowSortKeySize(SortKeyType sort_key_type) {
 }
 
 template<SortKeyType SORT_KEY_TYPE>
-void RowSortAppend(DataChunk& chunk,
-                   const std::vector<OrderModifiers>& modifiers, idx_t first,
-                   data_ptr_t keys, ArenaAllocator& heap, data_ptr_t* targets,
-                   std::vector<idx_t>& offsets, DataChunk& blobs) {
+void RowSortAppend(DataChunk& chunk, std::span<const OrderModifiers> modifiers,
+                   idx_t first, data_ptr_t keys, ArenaAllocator& heap,
+                   data_ptr_t* targets, std::vector<idx_t>& offsets,
+                   DataChunk& blobs) {
   using SORT_KEY = SortKey<SORT_KEY_TYPE>;
   const auto rows = chunk.size();
   const auto sort_keys = reinterpret_cast<SORT_KEY*>(keys) + first;
@@ -98,7 +98,7 @@ void RowSortAppend(DataChunk& chunk,
 }
 
 template<SortKeyType SORT_KEY_TYPE>
-idx_t RowMergeRuns(const_data_ptr_t data, const std::vector<idx_t>& ends,
+idx_t RowMergeRuns(const_data_ptr_t data, std::span<const idx_t> ends,
                    std::vector<idx_t>& next, LoserTree<>& tree,
                    std::span<sel_t> order) {
   using SORT_KEY = SortKey<SORT_KEY_TYPE>;
@@ -148,7 +148,7 @@ idx_t RowSort::Bytes(idx_t key_width, idx_t rows, idx_t key_bytes) {
   return bytes;
 }
 
-RowSort::RowSort(const std::vector<LogicalType>& types,
+RowSort::RowSort(std::span<const LogicalType> types,
                  std::vector<OrderModifiers> modifiers_p, idx_t capacity_p)
   : modifiers(std::move(modifiers_p)),
     sort_width(TupleDataLayout::GetSortKeyWidth(types)),

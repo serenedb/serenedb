@@ -170,10 +170,8 @@ LogicalPlanSQLExportResult LogicalFilter::ToSQL(
       }
     }
   }
-  std::vector<std::reference_wrapper<const LogicalPlanSQLExportedChild>>
-    child_references{child.GetValue()};
   auto expression_context = LogicalPlanSQLExportHelpers::CreateBindingContext(
-    child_references, {plain});
+    {child.GetValue()}, {plain});
   optional_ptr<const SelectNode> composed;
   auto expressions = LogicalPlanSQLExportHelpers::CollectExpressions(filter);
   std::vector<std::unique_ptr<ParsedExpression>> predicates;
@@ -240,10 +238,8 @@ LogicalPlanSQLExportResult LogicalProjection::ToSQL(
   }
   auto plain =
     LogicalPlanSQLExportHelpers::PlainScope(*child.GetValue().relation.query);
-  std::vector<std::reference_wrapper<const LogicalPlanSQLExportedChild>>
-    child_references{child.GetValue()};
   auto expression_context = LogicalPlanSQLExportHelpers::CreateBindingContext(
-    child_references, {plain});
+    {child.GetValue()}, {plain});
   auto expressions =
     LogicalPlanSQLExportHelpers::CollectExpressions(projection);
   auto select = std::make_unique<SelectNode>();
@@ -282,7 +278,7 @@ LogicalPlanSQLExportResult LogicalProjection::ToSQL(
 static LogicalPlanVerificationResult<std::unique_ptr<OrderModifier>>
 ExportOrderModifier(LogicalOperator& op, LogicalPlanSQLExportContext& context,
                     const LogicalPlanVerificationPath& path,
-                    const std::vector<BoundOrderByNode>& orders,
+                    std::span<const BoundOrderByNode> orders,
                     const BoundExpressionSQLExportContext& expression_context,
                     idx_t expression_ordinal) {
   using Result = LogicalPlanVerificationResult<std::unique_ptr<OrderModifier>>;
@@ -306,7 +302,7 @@ ExportOrderModifier(LogicalOperator& op, LogicalPlanSQLExportContext& context,
 static LogicalPlanSQLExportResult ExportOrderedRelation(
   LogicalOperator& op, LogicalPlanSQLExportContext& context,
   const LogicalPlanVerificationPath& path,
-  const std::vector<BoundOrderByNode>& orders) {
+  std::span<const BoundOrderByNode> orders) {
   D_ASSERT(op.children.size() == 1);
   auto fields = LogicalPlanSQLExportHelpers::CreateFields(op, path);
   if (fields.HasError()) {
@@ -445,10 +441,8 @@ LogicalPlanSQLExportResult LogicalAggregate::ToSQL(
   }
   auto plain =
     LogicalPlanSQLExportHelpers::PlainScope(*child.GetValue().relation.query);
-  std::vector<std::reference_wrapper<const LogicalPlanSQLExportedChild>>
-    child_references{child.GetValue()};
   auto expression_context = LogicalPlanSQLExportHelpers::CreateBindingContext(
-    child_references, {plain});
+    {child.GetValue()}, {plain});
   auto expressions = LogicalPlanSQLExportHelpers::CollectExpressions(aggregate);
   for (idx_t group_index = 0; group_index < aggregate.groups.size();
        group_index++) {

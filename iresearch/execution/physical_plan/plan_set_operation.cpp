@@ -27,7 +27,7 @@ namespace duckdb {
 
 static std::vector<std::unique_ptr<Expression>>
 CreatePartitionedRowNumExpression(ClientContext& client,
-                                  const std::vector<LogicalType>& types) {
+                                  std::span<const LogicalType> types) {
   std::vector<std::unique_ptr<Expression>> res;
   auto expr =
     GetBuiltinWindowFunction(client, RowNumberFun::Name, {})->Bind(client);

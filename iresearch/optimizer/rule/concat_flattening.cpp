@@ -104,8 +104,8 @@ ConcatFlatteningRule::ConcatFlatteningRule(ExpressionRewriter& rewriter)
 
 std::unique_ptr<Expression> ConcatFlatteningRule::Apply(
   LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  std::span<const std::reference_wrapper<Expression>> bindings,
+  bool& changes_made, bool is_root) {
   auto& concat = downCast<BoundFunctionExpression>(bindings[0].get());
   auto type = concat.GetReturnType();
   std::vector<std::unique_ptr<Expression>> operands;

@@ -26,8 +26,8 @@ namespace duckdb {
 
 struct AutoDetectState {
   AutoDetectState(ClientContext& context_p, JSONScanData& json_data_p,
-                  const std::vector<OpenFileInfo>& files,
-                  std::vector<std::shared_ptr<JsonSource>>& sampled_sources_p,
+                  std::span<const OpenFileInfo> files,
+                  std::span<std::shared_ptr<JsonSource>> sampled_sources_p,
                   MutableDateFormatMap& date_format_map)
     : context(context_p),
       json_data(json_data_p),
@@ -41,8 +41,8 @@ struct AutoDetectState {
 
   ClientContext& context;
   JSONScanData& json_data;
-  const std::vector<OpenFileInfo>& files;
-  std::vector<std::shared_ptr<JsonSource>>& sampled_sources;
+  std::span<const OpenFileInfo> files;
+  std::span<std::shared_ptr<JsonSource>> sampled_sources;
   MutableDateFormatMap& date_format_map;
   std::atomic<idx_t> files_scanned;
   std::atomic<idx_t> tuples_scanned;
@@ -235,7 +235,7 @@ static void UnnestGeoJSONFeature(
 //! is no Feature-level id - which is where auto-detection would have found it
 //! too.
 static void BindGeoJSONFeatureColumns(
-  const LogicalType& type, const std::vector<Identifier>& names,
+  const LogicalType& type, std::span<const Identifier> names,
   std::vector<JSONFeatureColumn>& feature_columns) {
   const auto is_member = [&](const Identifier& name) {
     return (name == "geometry" || name == "id" || name == "bbox") &&
@@ -252,7 +252,7 @@ static void BindGeoJSONFeatureColumns(
 
 std::unique_ptr<JSONStructureNode> JSONScan::DetectStructure(
   ClientContext& context, JSONScanData& json_data,
-  const std::vector<OpenFileInfo>& files,
+  std::span<const OpenFileInfo> files,
   std::vector<std::shared_ptr<JsonSource>>& sampled_sources) {
   MutableDateFormatMap date_format_map(*json_data.date_format_map);
   auto node = std::make_unique<JSONStructureNode>();
@@ -366,7 +366,7 @@ void JSONScan::StructureToColumns(
 
 void JSONScan::AutoDetect(
   ClientContext& context, JSONScanData& json_data,
-  const std::vector<OpenFileInfo>& files,
+  std::span<const OpenFileInfo> files,
   std::vector<std::shared_ptr<JsonSource>>& sampled_sources,
   std::vector<LogicalType>& return_types, std::vector<Identifier>& names) {
   json_data.record_type_auto_detected =

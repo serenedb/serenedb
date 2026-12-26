@@ -12,6 +12,7 @@
 #pragma once
 
 #include <memory>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -77,7 +78,7 @@ class BoundFunctionExpression : public Expression {
  private:
   static ExpressionType GetFunctionExpressionType(
     const BoundScalarFunction& bound_function,
-    const std::vector<std::unique_ptr<Expression>>& arguments,
+    std::span<const std::unique_ptr<Expression>> arguments,
     optional_ptr<FunctionData> bind_info);
 
  private:

@@ -177,7 +177,7 @@ void ProgressVerifier::OnReset(Pipeline& pipeline) {
   trace->run = PipelineRun();
 }
 
-static optional_idx FindDecrease(const std::vector<double>& fractions) {
+static optional_idx FindDecrease(std::span<const double> fractions) {
   double previous = -1;
   for (idx_t i = 0; i < fractions.size(); i++) {
     if (std::isnan(fractions[i])) {
@@ -191,7 +191,7 @@ static optional_idx FindDecrease(const std::vector<double>& fractions) {
   return optional_idx();
 }
 
-static double PreviousValid(const std::vector<double>& fractions, idx_t idx) {
+static double PreviousValid(std::span<const double> fractions, idx_t idx) {
   for (idx_t i = idx; i > 0; i--) {
     if (!std::isnan(fractions[i - 1])) {
       return fractions[i - 1];
@@ -202,7 +202,7 @@ static double PreviousValid(const std::vector<double>& fractions, idx_t idx) {
 
 //! Returns the number of valid fractions, and whether they all have the same
 //! value
-static idx_t CountConstant(const std::vector<double>& fractions, bool& constant,
+static idx_t CountConstant(std::span<const double> fractions, bool& constant,
                            double& value) {
   idx_t count = 0;
   double min_value = 2;
@@ -378,7 +378,7 @@ bool ProgressVerifier::IsIgnored(const Violation& violation) const {
 }
 
 std::string ProgressVerifier::Finalize(
-  const std::vector<std::shared_ptr<Pipeline>>& pipelines) {
+  std::span<const std::shared_ptr<Pipeline>> pipelines) {
   for (auto& pipeline : pipelines) {
     optional_ptr<PipelineTrace> trace;
     {

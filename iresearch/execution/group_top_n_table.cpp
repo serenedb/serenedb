@@ -76,8 +76,8 @@ class GroupTopNRun {
                      const std::vector<idx_t>& filter,
                      const SelectionVector& sel, idx_t admitted) = 0;
   virtual void Scan(idx_t offset, idx_t count, Vector& row_locations,
-                    const std::vector<column_t>& column_ids, DataChunk& result,
-                    std::vector<std::unique_ptr<Vector>>& cast_vectors) = 0;
+                    std::span<const column_t> column_ids, DataChunk& result,
+                    std::span<const std::unique_ptr<Vector>> cast_vectors) = 0;
 };
 
 template<typename CODEC>
@@ -231,8 +231,8 @@ class GroupTopNKeyRun final : public GroupTopNRun {
   }
 
   void Scan(idx_t offset, idx_t count, Vector& row_locations,
-            const std::vector<column_t>& column_ids, DataChunk& result,
-            std::vector<std::unique_ptr<Vector>>& cast_vectors) final {
+            std::span<const column_t> column_ids, DataChunk& result,
+            std::span<const std::unique_ptr<Vector>> cast_vectors) final {
     GetRows(offset, count,
             FlatVector::GetDataMutable<data_ptr_t>(row_locations));
     FlatVector::SetSize(row_locations, count);

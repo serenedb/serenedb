@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/enums/tuple_data_layout_enums.hpp"
 #include "iresearch/common/types/validity_mask.hpp"
 #include "iresearch/execution/operator/aggregate/aggregate_object.hpp"
@@ -48,14 +50,14 @@ class TupleDataLayout {
   void Initialize(Aggregates aggregates_p);
   //! Initializes a TupleDataLayout with the specified ORDER BY to an empty
   //! TupleDataLayout
-  void Initialize(const std::vector<BoundOrderByNode>& orders,
+  void Initialize(std::span<const BoundOrderByNode> orders,
                   const LogicalType& type, bool has_payload);
-  static SortKeyType GetSortKeyType(const std::vector<BoundOrderByNode>& orders,
+  static SortKeyType GetSortKeyType(std::span<const BoundOrderByNode> orders,
                                     const LogicalType& type, bool has_payload);
   static SortKeyType GetSortKeyType(idx_t sort_width, const LogicalType& type,
                                     bool has_payload);
-  static idx_t GetSortKeyWidth(const std::vector<BoundOrderByNode>& orders);
-  static idx_t GetSortKeyWidth(const std::vector<LogicalType>& types);
+  static idx_t GetSortKeyWidth(std::span<const BoundOrderByNode> orders);
+  static idx_t GetSortKeyWidth(std::span<const LogicalType> types);
   static idx_t GetSortKeyWidth(const LogicalType& type);
 
   //! Returns the number of data columns

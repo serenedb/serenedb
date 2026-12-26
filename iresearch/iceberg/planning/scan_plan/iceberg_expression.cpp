@@ -62,7 +62,7 @@ IcebergExpression::UnaryExpression(std::string_view type,
 
 std::unique_ptr<rest_api_objects::Expression> IcebergExpression::SetExpression(
   std::string_view type, std::string_view column_name,
-  const std::vector<std::reference_wrapper<const Value>>& values) {
+  std::span<const std::reference_wrapper<const Value>> values) {
   auto result = std::make_unique<rest_api_objects::Expression>();
   result->set_expression.emplace();
   result->set_expression->type.value = type;

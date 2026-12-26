@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/function/function.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
@@ -135,7 +137,7 @@ struct LikeMatcher : public FunctionData {
   }
 
   static std::shared_ptr<LikeMatcher> CreateSegments(
-    const std::vector<std::string>& literals, bool anchored_start,
+    std::span<const std::string> literals, bool anchored_start,
     bool anchored_end) {
     std::vector<LikeSegment> segments;
     for (auto& literal : literals) {

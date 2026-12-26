@@ -107,7 +107,7 @@ LogicalPlanSQLExportResult LogicalCTERef::ToSQL(
 }
 
 std::unique_ptr<SelectNode> LogicalPlanSQLExportContext::CreateNamedSource(
-  const Identifier& name, const std::vector<LogicalPlanSQLExportField>& fields,
+  const Identifier& name, std::span<const LogicalPlanSQLExportField> fields,
   bool recurring) {
   auto table = std::make_unique<BaseTableRef>(
     recurring ? QualifiedName("recurring", name) : QualifiedName(name));

@@ -269,7 +269,7 @@ void CsvColumnCounter::CountLike(const CsvColumnCounter& other) {
 
 CsvCandidateBytes::CsvCandidateBytes(
   CSVBufferManager& buffer_manager,
-  const std::vector<std::unique_ptr<CsvColumnCounter>>& counters)
+  std::span<const std::unique_ptr<CsvColumnCounter>> counters)
   : first(buffer_manager.GetBuffer(0)) {
   for (auto& counter : counters) {
     auto& dialect = counter->Dialect();

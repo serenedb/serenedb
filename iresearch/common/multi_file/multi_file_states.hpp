@@ -13,6 +13,8 @@
 
 #include <absl/synchronization/mutex.h>
 
+#include <span>
+
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/multi_file/base_file_reader.hpp"
 #include "iresearch/common/multi_file/multi_file_data.hpp"
@@ -330,7 +332,7 @@ struct MultiFileLocalState : public LocalTableFunctionState {
 
 struct MultiFileLookupWorkspace {
   MultiFileLookupWorkspace(ClientContext& context,
-                           const std::vector<LogicalType>& output_types)
+                           std::span<const LogicalType> output_types)
     : executor(context) {
     file_output.Initialize(context, output_types);
   }

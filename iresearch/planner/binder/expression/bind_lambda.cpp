@@ -27,7 +27,7 @@
 
 namespace duckdb {
 
-static idx_t GetLambdaParamCount(std::vector<DummyBinding>& lambda_bindings) {
+static idx_t GetLambdaParamCount(std::span<DummyBinding> lambda_bindings) {
   idx_t count = 0;
   for (auto& binding : lambda_bindings) {
     count += binding.GetColumnCount();
@@ -36,7 +36,7 @@ static idx_t GetLambdaParamCount(std::vector<DummyBinding>& lambda_bindings) {
 }
 
 static idx_t GetLambdaParamIndex(
-  std::vector<DummyBinding>& lambda_bindings,
+  std::span<DummyBinding> lambda_bindings,
   const BoundLambdaExpression& bound_lambda_expr,
   const BoundLambdaRefExpression& bound_lambda_ref_expr) {
   D_ASSERT(bound_lambda_ref_expr.LambdaIndex() < lambda_bindings.size());
@@ -57,7 +57,7 @@ static idx_t GetLambdaParamIndex(
 
 BindResult ExpressionBinder::BindExpression(
   LambdaExpression& expr, idx_t depth,
-  const std::vector<LogicalType>& function_child_types,
+  std::span<const LogicalType> function_child_types,
   optional_ptr<bind_lambda_function_t> bind_lambda_function,
   optional_ptr<BindLambdaContext> bind_lambda_context) {
   if (!bind_lambda_function) {
@@ -119,7 +119,7 @@ void ExpressionBinder::TransformCapturedLambdaColumn(
   BoundLambdaExpression& bound_lambda_expr,
   const optional_ptr<bind_lambda_function_t> bind_lambda_function,
   const optional_ptr<BindLambdaContext> bind_lambda_context,
-  const std::vector<LogicalType>& function_child_types) {
+  std::span<const LogicalType> function_child_types) {
   // check if the original expression is a lambda parameter
   if (original->GetExpressionClass() == ExpressionClass::BOUND_LAMBDA_REF) {
     auto& bound_lambda_ref = downCast<BoundLambdaRefExpression>(*original);
@@ -179,7 +179,7 @@ std::unique_ptr<Expression> ExpressionBinder::CaptureLambdaColumns(
   BoundLambdaExpression& bound_lambda_expr, Expression& expr,
   const optional_ptr<bind_lambda_function_t> bind_lambda_function,
   const optional_ptr<BindLambdaContext> bind_lambda_context,
-  const std::vector<LogicalType>& function_child_types) {
+  std::span<const LogicalType> function_child_types) {
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_SUBQUERY) {
     throw BinderException("subqueries in lambda expressions are not supported");
   }

@@ -166,8 +166,8 @@ GetDisjunctedPredicateMap(Expression& expression) {
 
 std::unique_ptr<Expression> PredicateFactoringRule::Apply(
   LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  std::span<const std::reference_wrapper<Expression>> bindings,
+  bool& changes_made, bool is_root) {
   // Only applies to top-level FILTER expressions
   if ((op.type != LogicalOperatorType::LOGICAL_FILTER &&
        op.type != LogicalOperatorType::LOGICAL_ANY_JOIN) ||

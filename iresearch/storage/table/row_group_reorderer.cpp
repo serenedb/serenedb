@@ -244,7 +244,7 @@ bool SetRowGroupVector(PartitionMap& row_group_map,
   return false;
 }
 
-void AppendRowGroups(const std::vector<idx_t>& source, idx_t offset,
+void AppendRowGroups(std::span<const idx_t> source, idx_t offset,
                      std::vector<idx_t>& target) {
   for (idx_t i = offset; i < source.size(); i++) {
     target.push_back(source[i]);
@@ -375,7 +375,7 @@ OffsetPruningResult RowGroupReorderer::GetOffsetAfterPruning(
   const OrderByStatistics order_by, const OrderType order_type,
   const OrderByNullType null_order, const StorageIndex& storage_index,
   const idx_t row_offset, const bool single_order_key,
-  std::vector<PartitionStatistics>& stats) {
+  std::span<PartitionStatistics> stats) {
   RowGroupOffsetMap ordered_row_groups;
   idx_t new_row_offset = row_offset;
   idx_t leading_null_group_offset = 0;
@@ -452,7 +452,7 @@ OffsetPruningResult RowGroupReorderer::GetOffsetAfterPruning(
 
 std::vector<idx_t> RowGroupReorderer::OrderPartitions(
   const RowGroupOrderOptions& options,
-  const std::vector<PartitionOrderStatistics>& statistics,
+  std::span<const PartitionOrderStatistics> statistics,
   const PartitionRowCount& row_count) {
   std::vector<idx_t> null_only_groups;
   std::vector<idx_t> ambiguous_groups;

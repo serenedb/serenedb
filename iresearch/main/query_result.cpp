@@ -151,7 +151,7 @@ QueryResult::QueryResult(ErrorData error)
 
 QueryResult::~QueryResult() { Close(); }
 
-bool QueryResult::DeduplicateColumns(std::vector<std::string>& names,
+bool QueryResult::DeduplicateColumns(std::span<std::string> names,
                                      const std::string& separator) {
   return DeduplicateNames(
     names.size(), [&](idx_t i) -> const std::string& { return names[i]; },
@@ -160,7 +160,7 @@ bool QueryResult::DeduplicateColumns(std::vector<std::string>& names,
 }
 
 bool QueryResult::DeduplicateColumns(
-  std::vector<Identifier>& names,
+  std::span<Identifier> names,
   const std::function<bool(const Identifier&)>& can_rename,
   const std::string& separator) {
   return DeduplicateNames(

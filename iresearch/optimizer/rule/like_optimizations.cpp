@@ -157,8 +157,8 @@ static bool PatternIsContains(const std::string& pattern,
 
 std::unique_ptr<Expression> LikeOptimizationRule::Apply(
   LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  std::span<const std::reference_wrapper<Expression>> bindings,
+  bool& changes_made, bool is_root) {
   auto& root = downCast<BoundFunctionExpression>(bindings[0].get());
   auto& constant_expr = downCast<BoundConstantExpression>(bindings[2].get());
   D_ASSERT(root.GetChildren().size() == 2);

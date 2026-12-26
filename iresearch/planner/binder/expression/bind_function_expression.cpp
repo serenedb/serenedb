@@ -138,7 +138,7 @@ class ListReduceBindLambdaContext final : public BindLambdaContext {
 };
 
 LogicalType ListReduceBindLambdaOverride(
-  ClientContext& context, const std::vector<LogicalType>& function_child_types,
+  ClientContext& context, std::span<const LogicalType> function_child_types,
   const idx_t parameter_idx,
   optional_ptr<BindLambdaContext> bind_lambda_context) {
   D_ASSERT(bind_lambda_context);
@@ -929,7 +929,7 @@ BindResult ExpressionBinder::BindLambdaFunction(
   }
   auto bind_lambda_expression =
     [&](LambdaExpression& expr, idx_t lambda_depth,
-        const std::vector<LogicalType>& types,
+        std::span<const LogicalType> types,
         optional_ptr<bind_lambda_function_t> bind_lambda_fn,
         optional_ptr<BindLambdaContext> bind_lambda_context) {
       return BindExpression(expr, lambda_depth, types, bind_lambda_fn,

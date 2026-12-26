@@ -30,7 +30,7 @@ static constexpr const idx_t PIPELINE_BROADCAST_HIGH_WATERMARK_CHUNKS = 32;
 static constexpr const idx_t PIPELINE_BROADCAST_LOW_WATERMARK_CHUNKS =
   PIPELINE_BROADCAST_HIGH_WATERMARK_CHUNKS / 2;
 
-static bool RequiresResetForReuse(const std::vector<LogicalType>& types) {
+static bool RequiresResetForReuse(std::span<const LogicalType> types) {
   for (auto& type : types) {
     if (!TypeIsConstantSize(type.InternalType())) {
       return true;
@@ -695,7 +695,7 @@ PipelineBroadcastExchange::GetScanState() const {
 }
 
 void PipelineBroadcastExchange::SetProducerPipelines(
-  const std::vector<std::shared_ptr<Pipeline>>& pipelines) {
+  std::span<const std::shared_ptr<Pipeline>> pipelines) {
   D_ASSERT(!pipelines.empty());
   absl::MutexLock guard(lock);
   producer_pipelines.clear();
@@ -2200,7 +2200,7 @@ void PipelineBroadcastExchange::WakeAppendersLocked(
 }
 
 void PipelineBroadcastExchange::LogTransitions(
-  const std::vector<ExchangeLogEntry>& log_entries) const {
+  std::span<const ExchangeLogEntry> log_entries) const {
   if (!log_operator) {
     return;
   }
@@ -2228,7 +2228,7 @@ void PipelineBroadcastExchange::LogTransitions(
 }
 
 void PipelineBroadcastExchange::CallbackAll(
-  std::vector<InterruptState>& interrupts) {
+  std::span<InterruptState> interrupts) {
   for (auto& interrupt : interrupts) {
     interrupt.Callback();
   }

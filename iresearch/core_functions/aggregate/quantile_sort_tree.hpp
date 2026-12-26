@@ -410,7 +410,7 @@ class QuantileIndexTree : public WindowMergeSortTree {
     }
   }
 
-  idx_t FrameRanges(const SubFrames& frames, Ranges& ranges) const {
+  idx_t FrameRanges(std::span<const FrameBounds> frames, Ranges& ranges) const {
     D_ASSERT(frames.size() <= kMaxFrames);
     idx_t count = 0;
     for (idx_t f = 0; f < frames.size(); ++f) {
@@ -676,13 +676,13 @@ struct QuantileSortTree {
   using Ranges = typename QuantileIndexTree<INPUT_TYPE>::Ranges;
 
   idx_t FrameRanges(const WindowPartitionInput& partition,
-                    const SubFrames& frames, Ranges& ranges) const {
+                    std::span<const FrameBounds> frames, Ranges& ranges) const {
     index_tree->Build(partition.context, partition.interrupt_state);
     return index_tree->FrameRanges(frames, ranges);
   }
 
   idx_t FrameSize(const WindowPartitionInput& partition,
-                  const SubFrames& frames) const {
+                  std::span<const FrameBounds> frames) const {
     Ranges ranges;
     return FrameRanges(partition, frames, ranges);
   }
@@ -705,7 +705,7 @@ struct QuantileSortTree {
 
   template<typename RESULT_TYPE, bool DISCRETE>
   RESULT_TYPE WindowScalar(QuantileCursor<INPUT_TYPE>& data,
-                           const SubFrames& frames, const idx_t n,
+                           std::span<const FrameBounds> frames, const idx_t n,
                            Vector& result, const QuantileValue& q) const {
     D_ASSERT(n > 0);
     QuantileInterpolator<DISCRETE> interp(q, n, false);

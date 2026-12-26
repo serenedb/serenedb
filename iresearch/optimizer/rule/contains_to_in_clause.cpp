@@ -34,8 +34,8 @@ ContainsToInClauseRule::ContainsToInClauseRule(ExpressionRewriter& rewriter)
 
 std::unique_ptr<Expression> ContainsToInClauseRule::Apply(
   LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  std::span<const std::reference_wrapper<Expression>> bindings,
+  bool& changes_made, bool is_root) {
   auto& expr = downCast<BoundFunctionExpression>(bindings[0].get());
   auto& list_arg = expr.GetChildren()[0];
   auto& probe_arg = expr.GetChildren()[1];

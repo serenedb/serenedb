@@ -28,13 +28,13 @@ void ClientSideScanPlanProvider::StartDataManifestScan(
 }
 
 void ClientSideScanPlanProvider::ReadDeleteManifests(
-  const std::vector<idx_t>& manifest_indexes, idx_t filter_count) {
+  std::span<const idx_t> manifest_indexes, idx_t filter_count) {
   store.ReadDeleteManifests(manifest_indexes, filter_count);
 }
 
 std::vector<IcebergDeleteFileReference>
 ClientSideScanPlanProvider::GetDeleteFiles(
-  const std::vector<idx_t>& manifest_indexes) {
+  std::span<const idx_t> manifest_indexes) {
   return store.GetDeleteFiles(manifest_indexes);
 }
 

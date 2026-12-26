@@ -1653,7 +1653,7 @@ bool TrySplitMixedTsDictAggregates(
 // @@ document predicates (where level). Otherwise the conversion is dropped
 // and the aggregates stay on the document scan.
 bool KeywordAggsConvertible(
-  const std::vector<std::pair<size_t, KeywordDictAgg>>& keyword_aggs,
+  std::span<const std::pair<size_t, KeywordDictAgg>> keyword_aggs,
   const PlannedScan& target, duckdb::LogicalFilter* filter) {
   if (!filter) {
     return true;

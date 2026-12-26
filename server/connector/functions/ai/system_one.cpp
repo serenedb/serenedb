@@ -149,8 +149,7 @@ const duckdb::LogicalType& AnswerType(SystemOneType type) {
   return kTypes[static_cast<size_t>(type)];
 }
 
-void ValidateLabels(SystemOneType type,
-                    const std::vector<std::string>& labels) {
+void ValidateLabels(SystemOneType type, std::span<const std::string> labels) {
   irs::containers::FlatHashSet<std::string_view> seen;
   for (const auto& label : labels) {
     if (label.empty()) {
@@ -179,7 +178,7 @@ void ValidateLabels(SystemOneType type,
 }
 
 std::string CriteriaJson(SystemOneType type,
-                         const std::vector<Criterion>& criteria) {
+                         std::span<const Criterion> criteria) {
   if (type != SystemOneType::Score) {
     return CriteriaObject(criteria);
   }

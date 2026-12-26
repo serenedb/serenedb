@@ -409,7 +409,7 @@ static void CloseBracket(std::vector<idx_t> &brackets, std::vector<idx_t> &curso
 	}
 }
 
-static void HandleBracketErrors(const std::vector<idx_t> &brackets, std::vector<idx_t> &errors) {
+static void HandleBracketErrors(std::span<const idx_t> brackets, std::vector<idx_t> &errors) {
 	if (brackets.empty()) {
 		return;
 	}

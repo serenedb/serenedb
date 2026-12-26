@@ -736,11 +736,10 @@ void WindowHashGroup::ComputeMasks(const idx_t block_begin,
     D_ASSERT(order_mask.first >= order_begin);
     auto order_type =
       scanner.PrefixStructType(order_mask.first - scan_begin, key_count);
-    std::vector<LogicalType> types(2, order_type);
     auto& keys = prefixes[order_mask.first];
     // We can't use InitializeEmpty here because it doesn't set up all of the
     // STRUCT internals...
-    keys.Initialize(collection.GetAllocator(), types);
+    keys.Initialize(collection.GetAllocator(), {order_type, order_type});
   }
 
   WindowDeltaScanner(

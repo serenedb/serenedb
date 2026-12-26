@@ -26,8 +26,8 @@
 namespace duckdb {
 
 static std::optional<RelationStats> CombineReorderableStats(
-  const std::vector<ColumnBinding>& bindings,
-  const std::vector<RelationStats>& relation_stats) {
+  std::span<const ColumnBinding> bindings,
+  std::span<const RelationStats> relation_stats) {
   RelationStats result;
   result.cardinality = 0;
   result.stats_initialized = true;

@@ -83,6 +83,7 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -1830,8 +1831,8 @@ std::string_view ResolveRecordField(std::string_view raw, std::string& scratch,
 template<typename DstFn>
 bool DecodeRecordFields(
   DeserializeContext& ctx, std::string_view body,
-  const std::vector<DeserializationFunction<VectorSink>>& field_fns,
-  DstFn&& dst, std::string& scratch, duckdb::idx_t index) {
+  std::span<const DeserializationFunction<VectorSink>> field_fns, DstFn&& dst,
+  std::string& scratch, duckdb::idx_t index) {
   if (body.empty()) {
     // PG renders a single NULL-field record as `()`; for a 1-column record that
     // empty body is one NULL field (not zero), so it round-trips. A 0-column

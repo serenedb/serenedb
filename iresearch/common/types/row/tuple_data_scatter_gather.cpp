@@ -119,7 +119,7 @@ inline string_t TupleDataWithinListValueLoad(const data_ptr_t& location,
 }
 
 static void ResetCombinedListData(
-  std::vector<TupleDataVectorFormat>& vector_data) {
+  std::span<TupleDataVectorFormat> vector_data) {
 #ifdef D_ASSERT_IS_ENABLED
   for (auto& vd : vector_data) {
     vd.combined_list_data = nullptr;
@@ -802,7 +802,7 @@ static void TupleDataTemplatedScatterInternal(
   const SelectionVector& append_sel, const idx_t append_count,
   const TupleDataLayout& layout, Vector& row_locations, Vector& heap_locations,
   const idx_t col_idx, const UnifiedVectorFormat&,
-  const std::vector<TupleDataScatterFunction>&) {
+  std::span<const TupleDataScatterFunction>) {
   // Source
   const auto& source_data = source_format.unified;
   const auto& source_sel = *source_data.sel;
@@ -847,7 +847,7 @@ static void TupleDataTemplatedScatter(
   const SelectionVector& append_sel, const idx_t append_count,
   const TupleDataLayout& layout, Vector& row_locations, Vector& heap_locations,
   const idx_t col_idx, const UnifiedVectorFormat& dummy_arg,
-  const std::vector<TupleDataScatterFunction>& child_functions) {
+  std::span<const TupleDataScatterFunction> child_functions) {
   if (append_sel.IsSet()) {
     if (source_format.unified.sel->IsSet()) {
       if (source_format.unified.validity.CannotHaveNull()) {
@@ -903,7 +903,7 @@ void TupleDataSortKeyScatter(const Vector&,
                              const TupleDataLayout& layout,
                              Vector& row_locations, Vector& heap_locations,
                              const idx_t, const UnifiedVectorFormat&,
-                             const std::vector<TupleDataScatterFunction>&) {
+                             std::span<const TupleDataScatterFunction>) {
   D_ASSERT(layout.IsSortKeyLayout());
   D_ASSERT(layout.GetSortKeyType() == SORT_KEY_TYPE);
   using SORT_KEY = SortKey<SORT_KEY_TYPE>;
@@ -950,7 +950,7 @@ static void TupleDataStructScatter(
   const SelectionVector& append_sel, const idx_t append_count,
   const TupleDataLayout& layout, Vector& row_locations, Vector& heap_locations,
   const idx_t col_idx, const UnifiedVectorFormat& dummy_arg,
-  const std::vector<TupleDataScatterFunction>& child_functions) {
+  std::span<const TupleDataScatterFunction> child_functions) {
   // Source
   const auto& source_data = source_format.unified;
   const auto& source_sel = *source_data.sel;
@@ -1015,7 +1015,7 @@ static void TupleDataListScatter(
   const SelectionVector& append_sel, const idx_t append_count,
   const TupleDataLayout& layout, Vector& row_locations, Vector& heap_locations,
   const idx_t col_idx, const UnifiedVectorFormat&,
-  const std::vector<TupleDataScatterFunction>& child_functions) {
+  std::span<const TupleDataScatterFunction> child_functions) {
   // Source
   const auto& source_data = source_format.unified;
   const auto& source_sel = *source_data.sel;
@@ -1072,7 +1072,7 @@ static void TupleDataArrayScatter(
   const SelectionVector& append_sel, const idx_t append_count,
   const TupleDataLayout& layout, Vector& row_locations, Vector& heap_locations,
   const idx_t col_idx, const UnifiedVectorFormat&,
-  const std::vector<TupleDataScatterFunction>& child_functions) {
+  std::span<const TupleDataScatterFunction> child_functions) {
   // Source
   // The Array vector has fake list_entry_t's set by this point, so this is fine
   const auto& source_data = source_format.unified;
@@ -1131,7 +1131,7 @@ static void TupleDataTemplatedWithinCollectionScatter(
   const SelectionVector& append_sel, const idx_t append_count,
   const TupleDataLayout&, Vector&, Vector& heap_locations, const idx_t,
   const UnifiedVectorFormat& list_data,
-  const std::vector<TupleDataScatterFunction>&) {
+  std::span<const TupleDataScatterFunction>) {
   // Parent list data
   const auto& list_sel = *list_data.sel;
   const auto list_entries =
@@ -1193,7 +1193,7 @@ static void TupleDataStructWithinCollectionScatter(
   const SelectionVector& append_sel, const idx_t append_count,
   const TupleDataLayout& layout, Vector& row_locations, Vector& heap_locations,
   const idx_t, const UnifiedVectorFormat& list_data,
-  const std::vector<TupleDataScatterFunction>& child_functions) {
+  std::span<const TupleDataScatterFunction> child_functions) {
   // Parent list data
   const auto& list_sel = *list_data.sel;
   const auto list_entries =
@@ -1260,7 +1260,7 @@ static void TupleDataCollectionWithinCollectionScatter(
   const SelectionVector& append_sel, const idx_t append_count,
   const TupleDataLayout& layout, Vector& row_locations, Vector& heap_locations,
   const idx_t col_idx, const UnifiedVectorFormat& list_data,
-  const std::vector<TupleDataScatterFunction>& child_functions) {
+  std::span<const TupleDataScatterFunction> child_functions) {
   // Parent list data
   const auto& list_sel = *list_data.sel;
   const auto list_entries =
@@ -1467,9 +1467,9 @@ TupleDataScatterFunction TupleDataCollection::GetSortKeyScatterFunction(
 
 void TupleDataCollection::Gather(
   Vector& row_locations, const SelectionVector& scan_sel,
-  const idx_t scan_count, const std::vector<column_t>& column_ids,
+  const idx_t scan_count, std::span<const column_t> column_ids,
   DataChunk& result, const SelectionVector& target_sel,
-  std::vector<std::unique_ptr<Vector>>& cached_cast_vectors) const {
+  std::span<const std::unique_ptr<Vector>> cached_cast_vectors) const {
   for (idx_t col_idx = 0; col_idx < column_ids.size(); col_idx++) {
     Gather(row_locations, scan_sel, scan_count, column_ids[col_idx],
            result.data[col_idx], target_sel,
@@ -1515,7 +1515,7 @@ static void TupleDataTemplatedGatherInternal(
   const TupleDataLayout& layout, Vector& row_locations, const idx_t col_idx,
   const SelectionVector& scan_sel, const idx_t scan_count, Vector& target,
   const SelectionVector& target_sel, optional_ptr<Vector>,
-  const std::vector<TupleDataGatherFunction>&) {
+  std::span<const TupleDataGatherFunction>) {
   // Source
   const auto source_locations = FlatVector::GetData<data_ptr_t>(row_locations);
 
@@ -1551,7 +1551,7 @@ static void TupleDataTemplatedGather(
   const TupleDataLayout& layout, Vector& row_locations, const idx_t col_idx,
   const SelectionVector& scan_sel, const idx_t scan_count, Vector& target,
   const SelectionVector& target_sel, optional_ptr<Vector> list_vector,
-  const std::vector<TupleDataGatherFunction>& child_functions) {
+  std::span<const TupleDataGatherFunction> child_functions) {
   if (scan_sel.IsSet()) {
     if (target_sel.IsSet()) {
       if (layout.CannotHaveNull()) {
@@ -1606,7 +1606,7 @@ void TupleDataSortKeyGather(const TupleDataLayout& layout,
                             const idx_t scan_count, Vector& target,
                             const SelectionVector& target_sel,
                             optional_ptr<Vector>,
-                            const std::vector<TupleDataGatherFunction>&) {
+                            std::span<const TupleDataGatherFunction>) {
   throw NotImplementedException(
     "Unimplemented type for TupleDataSortKeyGather");
 }
@@ -1615,7 +1615,7 @@ static void TupleDataStructGather(
   const TupleDataLayout& layout, Vector& row_locations, const idx_t col_idx,
   const SelectionVector& scan_sel, const idx_t scan_count, Vector& target,
   const SelectionVector& target_sel, optional_ptr<Vector> dummy_vector,
-  const std::vector<TupleDataGatherFunction>& child_functions) {
+  std::span<const TupleDataGatherFunction> child_functions) {
   // Source
   const auto source_locations = FlatVector::GetData<data_ptr_t>(row_locations);
 
@@ -1674,7 +1674,7 @@ static void TupleDataListGather(
   const TupleDataLayout& layout, Vector& row_locations, const idx_t col_idx,
   const SelectionVector& scan_sel, const idx_t scan_count, Vector& target,
   const SelectionVector& target_sel, optional_ptr<Vector>,
-  const std::vector<TupleDataGatherFunction>& child_functions) {
+  std::span<const TupleDataGatherFunction> child_functions) {
   // Source
   const auto source_locations = FlatVector::GetData<data_ptr_t>(row_locations);
 
@@ -1740,7 +1740,7 @@ static void TupleDataTemplatedWithinCollectionGather(
   const TupleDataLayout&, Vector& heap_locations, const idx_t list_size_before,
   const SelectionVector&, const idx_t scan_count, Vector& target,
   const SelectionVector& target_sel, optional_ptr<Vector> list_vector,
-  const std::vector<TupleDataGatherFunction>&) {
+  std::span<const TupleDataGatherFunction>) {
   // List parent
   const auto list_entries =
     FlatVector::GetDataUnsafe<list_entry_t>(*list_vector);
@@ -1796,7 +1796,7 @@ static void TupleDataStructWithinCollectionGather(
   const idx_t list_size_before, const SelectionVector& scan_sel,
   const idx_t scan_count, Vector& target, const SelectionVector& target_sel,
   optional_ptr<Vector> list_vector,
-  const std::vector<TupleDataGatherFunction>& child_functions) {
+  std::span<const TupleDataGatherFunction> child_functions) {
   // List parent
   const auto list_entries =
     FlatVector::GetDataUnsafe<list_entry_t>(*list_vector);
@@ -1852,7 +1852,7 @@ static void TupleDataCollectionWithinCollectionGather(
   const idx_t list_size_before, const SelectionVector& scan_sel,
   const idx_t scan_count, Vector& target, const SelectionVector& target_sel,
   optional_ptr<Vector> list_vector,
-  const std::vector<TupleDataGatherFunction>& child_functions) {
+  std::span<const TupleDataGatherFunction> child_functions) {
   // List parent
   const auto list_entries =
     FlatVector::GetDataUnsafe<list_entry_t>(*list_vector);
@@ -1978,7 +1978,7 @@ static void TupleDataCastToArrayListGather(
   const TupleDataLayout& layout, Vector& row_locations, const idx_t col_idx,
   const SelectionVector& scan_sel, const idx_t scan_count, Vector& target,
   const SelectionVector& target_sel, optional_ptr<Vector> cached_cast_vector,
-  const std::vector<TupleDataGatherFunction>& child_functions) {
+  std::span<const TupleDataGatherFunction> child_functions) {
   if (cached_cast_vector) {
     // Reuse the cached cast vector
     TupleDataListGather(layout, row_locations, col_idx, scan_sel, scan_count,
@@ -1998,7 +1998,7 @@ static void TupleDataCastToArrayStructGather(
   const TupleDataLayout& layout, Vector& row_locations, const idx_t col_idx,
   const SelectionVector& scan_sel, const idx_t scan_count, Vector& target,
   const SelectionVector& target_sel, optional_ptr<Vector> cached_cast_vector,
-  const std::vector<TupleDataGatherFunction>& child_functions) {
+  std::span<const TupleDataGatherFunction> child_functions) {
   if (cached_cast_vector) {
     // Reuse the cached cast vector
     TupleDataStructGather(layout, row_locations, col_idx, scan_sel, scan_count,

@@ -2188,7 +2188,7 @@ static bool SerializeTypeMatches(const LogicalType& expected_type,
 }
 
 void Value::SerializeChildren(Serializer& serializer,
-                              const std::vector<Value>& children,
+                              std::span<const Value> children,
                               const LogicalType& parent_type) {
   serializer.WriteObject(102, "value", [&](Serializer& child_serializer) {
     child_serializer.WriteList(

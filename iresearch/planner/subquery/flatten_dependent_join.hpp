@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/optimizer/column_binding_replacer.hpp"
 #include "iresearch/planner/binder.hpp"
@@ -73,14 +75,14 @@ class FlattenDependentJoins {
   static void CreateDelimJoinConditions(
     std::vector<JoinCondition>& conditions,
     const CorrelatedColumns& correlated_columns,
-    const std::vector<ColumnBinding>& state, bool perform_delim);
+    std::span<const ColumnBinding> state, bool perform_delim);
   column_binding_map_t<ColumnBinding> GetCurrentBindings(
-    const std::vector<ColumnBinding>& state) const;
+    std::span<const ColumnBinding> state) const;
   void RewriteCorrelatedBindings(LogicalOperator& op,
-                                 const std::vector<ColumnBinding>& state);
+                                 std::span<const ColumnBinding> state);
   void RewriteCorrelatedOperands(LogicalOperator& join,
-                                 const std::vector<ColumnBinding>& left_state,
-                                 const std::vector<ColumnBinding>& right_state);
+                                 std::span<const ColumnBinding> left_state,
+                                 std::span<const ColumnBinding> right_state);
   bool IsCorrelated(const Expression& expr) const;
   void InvalidateAccessCache();
   //! Checks whether a subtree must be evaluated in this flattener's active
@@ -118,20 +120,20 @@ class FlattenDependentJoins {
   mutable reference_map_t<LogicalOperator, SubtreeAccess> access_cache;
   void AppendCorrelatedColumns(
     std::vector<std::unique_ptr<Expression>>& expressions,
-    const std::vector<ColumnBinding>& state, bool include_names) const;
+    std::span<const ColumnBinding> state, bool include_names) const;
   void AddDelimColumnsToGroup(LogicalAggregate& aggr,
-                              const std::vector<ColumnBinding>& state) const;
-  void AddCorrelatedFirstAggregates(
-    LogicalAggregate& aggr, const std::vector<ColumnBinding>& state) const;
+                              std::span<const ColumnBinding> state) const;
+  void AddCorrelatedFirstAggregates(LogicalAggregate& aggr,
+                                    std::span<const ColumnBinding> state) const;
   std::vector<optional_idx> GetCTERefCorrelatedPositions(
     const LogicalCTERef& cteref) const;
   void AddCTERefJoinConditions(LogicalComparisonJoin& join,
                                const LogicalCTERef& cteref,
-                               const std::vector<optional_idx>& positions,
-                               const std::vector<ColumnBinding>& state) const;
+                               std::span<const optional_idx> positions,
+                               std::span<const ColumnBinding> state) const;
   void AddCorrelatedJoinConditions(
-    LogicalJoin& join, const std::vector<ColumnBinding>& left_state,
-    const std::vector<ColumnBinding>& right_state) const;
+    LogicalJoin& join, std::span<const ColumnBinding> left_state,
+    std::span<const ColumnBinding> right_state) const;
   std::vector<ColumnBinding> CreateDelimCrossProduct(
     std::unique_ptr<LogicalOperator>& plan,
     std::unique_ptr<LogicalOperator> delim_scan,

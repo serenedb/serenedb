@@ -1064,7 +1064,7 @@ std::unique_ptr<duckdb::FunctionData> BindTokenizerLexize(
 
 duckdb::LogicalType BindTokenLambda(
   duckdb::ClientContext& /*context*/,
-  const std::vector<duckdb::LogicalType>& function_child_types,
+  std::span<const duckdb::LogicalType> function_child_types,
   duckdb::idx_t parameter_idx,
   duckdb::optional_ptr<duckdb::BindLambdaContext> /*bind_lambda_context*/) {
   if (parameter_idx != 0) {
@@ -1260,8 +1260,8 @@ std::string SuggestionHint(std::span<const std::string_view> known,
 void ThrowUnmatchedCall(
   duckdb::optional_ptr<duckdb::ClientContext> context,
   const duckdb::FunctionSet<duckdb::ScalarFunction>& set,
-  const std::vector<duckdb::LogicalType>& arguments,
-  const std::vector<std::pair<duckdb::Identifier, duckdb::LogicalType>>&
+  std::span<const duckdb::LogicalType> arguments,
+  std::span<const std::pair<duckdb::Identifier, duckdb::LogicalType>>
     named_arguments) {
   const auto& group = FindConstructorGroup(set.name.GetIdentifierName());
   const auto name = ConstructorName(group);

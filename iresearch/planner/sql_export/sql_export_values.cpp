@@ -148,7 +148,7 @@ static bool OrderDistinguishesValues(ClientContext& context,
 }
 
 static bool OrdersAllFields(ClientContext& context,
-                            const std::vector<BoundOrderByNode>& orders,
+                            std::span<const BoundOrderByNode> orders,
                             LogicalOperator& op) {
   auto bindings = op.GetColumnBindings();
   for (idx_t i = 0; i < bindings.size(); i++) {

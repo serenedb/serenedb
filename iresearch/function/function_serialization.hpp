@@ -21,6 +21,7 @@
 #pragma once
 
 #include <memory>
+#include <span>
 #include <vector>
 
 #include "iresearch/common/optional_ptr.hpp"

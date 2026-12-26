@@ -299,7 +299,7 @@ struct ModeState {
   //! frames. The per-value first_row is not tracked by ModeRm, so it cannot be
   //! used here.
   template<typename INCLUDED>
-  void ScanFrames(const SubFrames& frames, const INCLUDED& included,
+  void ScanFrames(std::span<const FrameBounds> frames, const INCLUDED& included,
                   AggregateInputData& aggr_input_data) {
     auto highest_frequency = frequency_map->begin();
     size_t n_ties = 0;

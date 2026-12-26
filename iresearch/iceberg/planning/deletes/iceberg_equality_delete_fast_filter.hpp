@@ -14,6 +14,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include <set>
+#include <span>
 
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/error_data.hpp"
@@ -117,10 +118,10 @@ class IcebergEqualityDeleteFastFilter {
 class IcebergEqualityDeleteFastFilterCache {
  public:
   IcebergEqualityDeleteFastFilter::BuildResult GetOrCreate(
-    const std::vector<std::reference_wrapper<const IcebergEqualityDeleteFile>>&
+    std::span<const std::reference_wrapper<const IcebergEqualityDeleteFile>>
       delete_files,
     const irs::containers::NodeHashMap<int32_t, idx_t>& field_indexes,
-    const std::vector<LogicalType>& target_types,
+    std::span<const LogicalType> target_types,
     const std::set<int32_t>& local_field_ids, ClientContext& context,
     Allocator& allocator);
 

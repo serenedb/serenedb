@@ -36,6 +36,7 @@
 #include <iresearch/common/virtual_file_system.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/down_cast.hpp>
+#include <span>
 #include <thread>
 #include <vector>
 
@@ -426,7 +427,7 @@ bool SimulatedObjectStore::ListFilesExtended(
 }
 
 void SimulatedObjectStore::RemoveFiles(
-  const std::vector<std::string>& filenames,
+  std::span<const std::string> filenames,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   for (size_t begin = 0; begin < filenames.size(); begin += kDeleteBatch) {
     Request(_remove);

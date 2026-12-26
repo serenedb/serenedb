@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <vector>
+#include <span>
 
 #include "iresearch/common/identifier.hpp"
 
@@ -48,7 +48,7 @@ struct RoleSpec {
     return type == RoleSpecType::NAME && name.GetIdentifierName() == "public";
   }
   std::string ToString() const;
-  static std::string ToString(const std::vector<RoleSpec>& roles);
+  static std::string ToString(std::span<const RoleSpec> roles);
 };
 
 }  // namespace duckdb

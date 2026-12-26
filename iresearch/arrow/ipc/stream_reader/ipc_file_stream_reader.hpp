@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/arrow/ipc/stream_reader/base_stream_reader.hpp"
 #include "iresearch/formats/row_input.hpp"
 
@@ -86,7 +88,7 @@ class IPCFileStreamReader final : public IPCStreamReader {
   //! Whether a field the scan reads is dictionary encoded
   bool NeedsDictionaries();
   //! Decodes these dictionary blocks, which the record batch blocks need first
-  void LoadDictionaries(const std::vector<ArrowIpcBlock>& blocks);
+  void LoadDictionaries(std::span<const ArrowIpcBlock> blocks);
   //! The decoded dictionaries, for the other claim readers of the file to take
   const std::shared_ptr<ArrowIpcDictionaries>& Dictionaries() const {
     return decoder->Dictionaries();
@@ -190,15 +192,14 @@ class IPCFileStreamReader final : public IPCStreamReader {
   //! Verifies and decodes a footer window into the decoder
   static std::unique_ptr<ArrowIpcFooter> DecodeFooter(IpcBytes window);
   //! Plans one read per run of neighbouring blocks, or of only their headers
-  void PlanRuns(const std::vector<idx_t>& indexes, bool headers_only,
-                std::vector<FetchedBlock>& fetched,
-                std::vector<FileRead>& reads);
+  void PlanRuns(std::span<const idx_t> indexes, bool headers_only,
+                std::span<FetchedBlock> fetched, std::vector<FileRead>& reads);
   //! Plans the body ranges a projection needs once the block header is in
   //! memory
   void PlanProjectedBlock(const ArrowIpcBlock& block, FetchedBlock& fetched,
                           std::vector<FileRead>& reads);
   //! Runs planned reads, at the same time when the file is remote
-  bool ReadAll(const std::vector<FileRead>& reads, bool without_waiting);
+  bool ReadAll(std::span<const FileRead> reads, bool without_waiting);
   bool FetchBlocks(bool whole, bool without_waiting);
   bool BlocksResident() const;
   void ReadInPlace(idx_t location, idx_t size);

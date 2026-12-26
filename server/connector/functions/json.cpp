@@ -824,7 +824,8 @@ struct RecordField {
 class RecordLayout {
  public:
   explicit RecordLayout(
-    const duckdb::child_list_t<duckdb::LogicalType>& columns) {
+    std::span<const std::pair<duckdb::Identifier, duckdb::LogicalType>>
+      columns) {
     _fields.reserve(columns.size());
     for (const auto& [name, type] : columns) {
       _positions.try_emplace(name.GetIdentifierName(), _fields.size());

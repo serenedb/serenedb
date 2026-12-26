@@ -162,8 +162,8 @@ void ParseColumnsParameter(ClientContext& context, const Value& value,
   }
 }
 
-std::vector<idx_t> ParseColumnsOrdered(const std::vector<Value>& set,
-                                       const std::vector<Identifier>& names,
+std::vector<idx_t> ParseColumnsOrdered(std::span<const Value> set,
+                                       std::span<const Identifier> names,
                                        const Identifier& option_name) {
   if (set.empty()) {
     throw BinderException("%s expects a column list or * as parameter",
@@ -192,7 +192,7 @@ std::vector<idx_t> ParseColumnsOrdered(const std::vector<Value>& set,
 }
 
 std::vector<idx_t> ParseColumnsOrdered(const Value& value,
-                                       const std::vector<Identifier>& names,
+                                       std::span<const Identifier> names,
                                        const Identifier& option_name) {
   std::vector<idx_t> result;
 
@@ -221,7 +221,7 @@ std::vector<idx_t> ParseColumnsOrdered(const Value& value,
 }
 
 std::vector<BoundOrderByNode> ParseOrderByColumns(
-  Binder& binder, const std::vector<Value>& set,
+  Binder& binder, std::span<const Value> set,
   const BoundStatement& bound_statement) {
   auto orders =
     Parser(binder.context)

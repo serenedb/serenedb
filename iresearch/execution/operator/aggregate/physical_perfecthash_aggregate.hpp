@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/execution/base_aggregate_hashtable.hpp"
 #include "iresearch/execution/physical_operator.hpp"
@@ -33,7 +35,7 @@ class PhysicalPerfectHashAggregate : public PhysicalOperator {
     std::vector<LogicalType> types,
     std::vector<std::unique_ptr<Expression>> aggregates,
     std::vector<std::unique_ptr<Expression>> groups,
-    const std::vector<std::unique_ptr<BaseStatistics>>& group_stats,
+    std::span<const std::unique_ptr<BaseStatistics>> group_stats,
     std::vector<idx_t> required_bits, idx_t estimated_cardinality);
 
   //! The groups

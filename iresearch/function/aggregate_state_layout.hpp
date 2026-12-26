@@ -12,6 +12,7 @@
 #pragma once
 
 #include <map>
+#include <span>
 
 #include "iresearch/common/enums/order_type.hpp"
 #include "iresearch/common/helper.hpp"
@@ -77,7 +78,7 @@ struct IsStateTypeSource
 //! StateReturnType / StateInputType).
 struct StateLayoutTypeInfo {
   const LogicalType& return_type;
-  const std::vector<LogicalType>& argument_types;
+  std::span<const LogicalType> argument_types;
 };
 
 //! Resolves a type source marker (StateReturnType or StateInputType<INDEX>) to

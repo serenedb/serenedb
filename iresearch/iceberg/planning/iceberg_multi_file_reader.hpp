@@ -14,6 +14,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include <list>
+#include <span>
 
 #include "iresearch/common/multi_file/multi_file_data.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
@@ -83,7 +84,7 @@ struct IcebergMultiFileReaderGlobalState : public MultiFileReaderGlobalState {
 
   IcebergEqualityDeleteFastFilter::BuildResult
   GetOrCreateEqualityDeleteFastFilter(
-    const std::vector<std::reference_wrapper<const IcebergEqualityDeleteFile>>&
+    std::span<const std::reference_wrapper<const IcebergEqualityDeleteFile>>
       delete_files,
     const IcebergEqualityDeleteReadState& read_state,
     const std::set<int32_t>& local_field_ids, ClientContext& context,
@@ -132,7 +133,7 @@ struct IcebergMultiFileReader : public MultiFileReader {
   std::unique_ptr<MultiFileReaderGlobalState> InitializeGlobalState(
     ClientContext& context, const MultiFileOptions& file_options,
     const MultiFileReaderBindData& bind_data, const MultiFileList& file_list,
-    const std::vector<MultiFileColumnDefinition>& global_columns,
+    std::span<const MultiFileColumnDefinition> global_columns,
     const std::vector<ColumnIndex>& global_column_ids) override;
   ReaderInitializeType InitializeReader(
     MultiFileReaderData& reader_data, const MultiFileBindData& bind_data,
@@ -143,8 +144,8 @@ struct IcebergMultiFileReader : public MultiFileReader {
   void FinalizeBind(
     MultiFileReaderData& reader_data, const MultiFileOptions& file_options,
     const MultiFileReaderBindData& options,
-    const std::vector<MultiFileColumnDefinition>& global_columns,
-    const std::vector<ColumnIndex>& global_column_ids, ClientContext& context,
+    std::span<const MultiFileColumnDefinition> global_columns,
+    std::span<const ColumnIndex> global_column_ids, ClientContext& context,
     optional_ptr<MultiFileReaderGlobalState> global_state) override;
   void FinalizeChunk(
     ClientContext& context, const MultiFileBindData& bind_data,
@@ -157,7 +158,7 @@ struct IcebergMultiFileReader : public MultiFileReader {
 
   MultiFileReaderVirtualColumnBinding GetVirtualColumnExpression(
     ClientContext& context, MultiFileReaderData& reader_data,
-    const std::vector<MultiFileColumnDefinition>& local_columns,
+    std::span<const MultiFileColumnDefinition> local_columns,
     const idx_t column_id, const LogicalType& type,
     MultiFileLocalIndex local_idx) override;
 
@@ -168,20 +169,20 @@ struct IcebergMultiFileReader : public MultiFileReader {
     const std::vector<ColumnIndex>& global_column_ids,
     optional_ptr<TableFilterSet> table_filters, ClientContext& context,
     MultiFileGlobalState& gstate, const IcebergTableMetadataSchemas& schemas,
-    const std::vector<IcebergFieldMapping>& mappings,
+    std::span<const IcebergFieldMapping> mappings,
     IcebergDeletePlan delete_plan,
     const irs::containers::NodeHashMap<int32_t, Value>& partition_constants);
 
  private:
   static std::unique_ptr<Expression> CreateEqualityDeleteExpression(
-    const std::vector<std::reference_wrapper<const IcebergEqualityDeleteFile>>&
+    std::span<const std::reference_wrapper<const IcebergEqualityDeleteFile>>
       delete_files,
-    const std::vector<MultiFileColumnDefinition>& local_columns,
+    std::span<const MultiFileColumnDefinition> local_columns,
     const IcebergEqualityDeleteReadState& read_state,
     const std::vector<bool>& accelerated_files);
   static std::vector<IcebergEqualityDeleteReadColumn> AddEqualityDeleteColumns(
     const IcebergTableMetadataSchemas& schemas,
-    const std::vector<std::reference_wrapper<const IcebergEqualityDeleteFile>>&
+    std::span<const std::reference_wrapper<const IcebergEqualityDeleteFile>>
       delete_files,
     std::vector<MultiFileColumnDefinition>& scan_columns,
     std::vector<ColumnIndex>& scan_column_ids, MultiFileReaderData& reader_data,
@@ -194,8 +195,8 @@ struct IcebergMultiFileReader : public MultiFileReader {
   static void ApplyPartitionConstants(
     const irs::containers::NodeHashMap<int32_t, Value>& constants,
     MultiFileReaderData& reader_data,
-    const std::vector<MultiFileColumnDefinition>& global_columns,
-    const std::vector<ColumnIndex>& global_column_ids);
+    std::span<const MultiFileColumnDefinition> global_columns,
+    std::span<const ColumnIndex> global_column_ids);
 
  public:
   std::shared_ptr<TableFunctionInfo> function_info;

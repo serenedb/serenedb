@@ -137,8 +137,7 @@ duckdb::DataChunk& ColFilterStateCache::Chunk(
   auto& e = Find(filter);
   if (!e.chunk) {
     e.chunk = std::make_unique<duckdb::DataChunk>();
-    e.chunk->Initialize(
-      context, std::vector<duckdb::LogicalType>{types.begin(), types.end()});
+    e.chunk->Initialize(context, types);
   }
   return *e.chunk;
 }

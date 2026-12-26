@@ -63,7 +63,7 @@ struct ReadSingleJSONFileGlobalState : public GlobalTableFunctionState {
 struct ReadSingleJSONFileLocalState : public LocalTableFunctionState {
  public:
   ReadSingleJSONFileLocalState(ClientContext& context, JsonScanGlobal& global,
-                               const std::vector<LogicalType>& scanned_types)
+                               std::span<const LogicalType> scanned_types)
     : scan(global) {
     if (!scanned_types.empty()) {
       all_columns.Initialize(BufferAllocator::Get(context), scanned_types);

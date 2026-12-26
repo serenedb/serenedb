@@ -181,7 +181,7 @@ class CompoundFieldIterator final : public BasicTermReader {
  public:
   static constexpr size_t kProgressStepFields = size_t{1};
 
-  CompoundFieldIterator(const MergeDocMap& inputs,
+  CompoundFieldIterator(std::span<const MergeInput> inputs,
                         const MergeProgress& progress,
                         const IndexFieldOptions* field_options)
     : _term_itr(progress),

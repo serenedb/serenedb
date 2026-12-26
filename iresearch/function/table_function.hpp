@@ -175,7 +175,7 @@ struct TableFunctionInput {
 
 struct TableFunctionPartitionInput {
   optional_ptr<const FunctionData> bind_data;
-  const std::vector<column_t>& partition_ids;
+  std::span<const column_t> partition_ids;
 };
 
 struct TableFunctionProjectionExpressionInput {

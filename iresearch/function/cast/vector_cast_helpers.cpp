@@ -274,9 +274,9 @@ idx_t VectorStringToMap::CountPartsMap(const string_t& input,
 
 // ------- STRUCT SPLIT -------
 bool VectorStringToStruct::SplitStruct(
-  const string_t& input, std::vector<Vector>& varchar_vectors, idx_t& row_idx,
+  const string_t& input, std::span<Vector> varchar_vectors, idx_t& row_idx,
   string_map_t<idx_t>& child_names,
-  std::vector<std::reference_wrapper<ValidityMask>>& child_masks) {
+  std::span<const std::reference_wrapper<ValidityMask>> child_masks) {
   const char* buf = input.GetData();
   Vector temp_vec(LogicalType::VARCHAR);
   optional_idx named;

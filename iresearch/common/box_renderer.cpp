@@ -15,6 +15,8 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
+#include <span>
+
 #include "iresearch/common/box_renderer_context.hpp"
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
@@ -205,7 +207,7 @@ struct BoxRendererImplementation : public BoxRendererState {
   void RenderValue(
     BaseResultRenderer& ss, const std::string& value, idx_t column_width,
     ResultRenderType render_mode,
-    const std::vector<HighlightingAnnotation>& annotations,
+    std::span<const HighlightingAnnotation> annotations,
     ValueRenderAlignment alignment = ValueRenderAlignment::MIDDLE,
     optional_idx render_width = optional_idx(), const char* vertical = nullptr);
   std::string RenderType(const LogicalType& type);
@@ -225,12 +227,12 @@ struct BoxRendererImplementation : public BoxRendererState {
     idx_t bottom_rows);
   std::vector<RenderDataCollection> PivotCollections(
     std::vector<RenderDataCollection> input, idx_t row_count);
-  void ComputeRenderWidths(std::vector<RenderDataCollection>& collections,
+  void ComputeRenderWidths(std::span<RenderDataCollection> collections,
                            idx_t min_width, idx_t max_width);
 
   void RenderHeader(BaseResultRenderer& ss);
   void RenderValues(BaseResultRenderer& ss,
-                    std::vector<RenderDataCollection>& collections);
+                    std::span<RenderDataCollection> collections);
   void RenderRow(BaseResultRenderer& ss, BoxRenderRow& row);
   void RenderDivider(BaseResultRenderer& ss, const BoxRenderRow& prev_row,
                      const BoxRenderRow& next_row);
@@ -456,7 +458,7 @@ std::string BoxRendererImplementation::TruncateValue(
 void BoxRendererImplementation::RenderValue(
   BaseResultRenderer& ss, const std::string& value, idx_t column_width,
   ResultRenderType render_mode,
-  const std::vector<HighlightingAnnotation>& annotations,
+  std::span<const HighlightingAnnotation> annotations,
   ValueRenderAlignment alignment, optional_idx render_width_input,
   const char* vertical) {
   idx_t render_width;
@@ -1818,7 +1820,7 @@ void BoxRendererImplementation::PotentiallyExpandRow(
 }
 
 void BoxRendererImplementation::ComputeRenderWidths(
-  std::vector<RenderDataCollection>& collections, idx_t min_width,
+  std::span<RenderDataCollection> collections, idx_t min_width,
   idx_t max_width) {
   auto column_count = result_types.size();
 
@@ -2243,7 +2245,7 @@ void BoxRendererImplementation::RenderHeader(BaseResultRenderer& ss) {
 }
 
 void BoxRendererImplementation::RenderValues(
-  BaseResultRenderer& ss, std::vector<RenderDataCollection>& collections) {
+  BaseResultRenderer& ss, std::span<RenderDataCollection> collections) {
   // render the values
   std::vector<column_t> columns_to_scan;
   std::vector<column_t> scan_indexes;

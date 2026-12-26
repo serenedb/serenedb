@@ -96,7 +96,7 @@ struct FunctionToStringInput {
 
   const BoundScalarFunction& bound_function;
   optional_ptr<FunctionData> bind_data;
-  const std::vector<std::unique_ptr<Expression>>& children;
+  std::span<const std::unique_ptr<Expression>> children;
 };
 
 class BindScalarFunctionInput;

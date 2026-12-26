@@ -20,7 +20,7 @@ ServerSideScanPlanProvider::ServerSideScanPlanProvider(
 void ServerSideScanPlanProvider::LoadManifestList() {}
 
 void ServerSideScanPlanProvider::ReadDeleteManifests(
-  const std::vector<idx_t>& manifest_indexes, idx_t filter_count) {}
+  std::span<const idx_t> manifest_indexes, idx_t filter_count) {}
 
 void ServerSideScanPlanProvider::StartDataManifestScan(
   const std::vector<bool>& matching_manifests, idx_t filter_count) {
@@ -37,7 +37,7 @@ void ServerSideScanPlanProvider::StartDataManifestScan(
 
 std::vector<IcebergDeleteFileReference>
 ServerSideScanPlanProvider::GetDeleteFiles(
-  const std::vector<idx_t>& manifest_indexes) {
+  std::span<const idx_t> manifest_indexes) {
   std::vector<IcebergDeleteFileReference> result;
   for (auto manifest_idx : manifest_indexes) {
     if (manifest_idx >= plan.delete_manifests.size()) {

@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/iceberg/planning/iceberg_manifest_read_state.hpp"
 #include "iresearch/iceberg/planning/metadata_io/manifest/bound_iceberg_manifest_entry.hpp"
 #include "iresearch/iceberg/planning/scan_plan/iceberg_scan_plan_context.hpp"
@@ -33,10 +35,10 @@ class IcebergManifestStore {
   void StartDataManifestScan(const std::vector<bool>& matching_manifests,
                              idx_t filter_count)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
-  void ReadDeleteManifests(const std::vector<idx_t>& manifest_indexes,
+  void ReadDeleteManifests(std::span<const idx_t> manifest_indexes,
                            idx_t filter_count);
   std::vector<IcebergDeleteFileReference> GetDeleteFiles(
-    const std::vector<idx_t>& manifest_indexes)
+    std::span<const idx_t> manifest_indexes)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   bool TryGetNextBatch(IcebergDataViewCursor& cursor)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);

@@ -25,7 +25,7 @@ class ProjectionState : public OperatorState {
  public:
   explicit ProjectionState(
     ExecutionContext& context,
-    const std::vector<std::unique_ptr<Expression>>& expressions)
+    std::span<const std::unique_ptr<Expression>> expressions)
     : executor(context.client, expressions) {}
 
   ExpressionExecutor executor;

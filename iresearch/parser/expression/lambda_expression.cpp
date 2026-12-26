@@ -138,7 +138,7 @@ bool LambdaExpression::IsLambdaParameter(
 }
 
 bool LambdaExpression::IsLambdaParameter(
-  const std::vector<identifier_set_t>& lambda_params,
+  std::span<const identifier_set_t> lambda_params,
   const Identifier& parameter_name) {
   return FindParameter(lambda_params, parameter_name) != nullptr;
 }

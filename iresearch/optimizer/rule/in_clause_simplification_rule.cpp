@@ -32,8 +32,8 @@ InClauseSimplificationRule::InClauseSimplificationRule(
 
 std::unique_ptr<Expression> InClauseSimplificationRule::Apply(
   LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  std::span<const std::reference_wrapper<Expression>> bindings,
+  bool& changes_made, bool is_root) {
   auto& expr = downCast<BoundOperatorExpression>(bindings[0].get());
   if (!BoundCastExpression::IsCast(*expr.GetChildrenMutable()[0])) {
     return nullptr;
@@ -164,8 +164,8 @@ static optional_ptr<const Expression> GetEnumInProbe(const Expression& expr) {
 
 std::unique_ptr<Expression> InEnumSimplificationRule::Apply(
   LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  std::span<const std::reference_wrapper<Expression>> bindings,
+  bool& changes_made, bool is_root) {
   auto& expr = downCast<BoundOperatorExpression>(bindings[0].get());
   auto& children = expr.GetChildrenMutable();
   auto enum_expr = GetEnumInProbe(*children[0]);
@@ -268,8 +268,8 @@ EnumCompareSimplificationRule::EnumCompareSimplificationRule(
 
 std::unique_ptr<Expression> EnumCompareSimplificationRule::Apply(
   LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  std::span<const std::reference_wrapper<Expression>> bindings,
+  bool& changes_made, bool is_root) {
   auto& expr = downCast<BoundFunctionExpression>(bindings[0].get());
 
   optional_ptr<BoundFunctionExpression> cast_expr;

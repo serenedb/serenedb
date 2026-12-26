@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/sorting/sort.hpp"
 #include "iresearch/execution/merge_sort_tree.hpp"
 #include "iresearch/planner/bound_result_modifier.hpp"
@@ -66,7 +68,7 @@ class WindowMergeSortTree {
   using LocalSortStatePtr = std::unique_ptr<LocalSinkState>;
 
   WindowMergeSortTree(ClientContext& context,
-                      const std::vector<BoundOrderByNode>& orders,
+                      std::span<const BoundOrderByNode> orders,
                       const std::vector<column_t>& order_idx, const idx_t count,
                       bool unique = false);
   virtual ~WindowMergeSortTree() = default;

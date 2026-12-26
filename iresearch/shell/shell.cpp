@@ -1911,8 +1911,8 @@ void ShellState::NewTempFile(const char* zSuffix) {
   }
 }
 
-MetadataResult ShellState::EnableSafeMode(
-  ShellState& state, const std::vector<std::string>& args) {
+MetadataResult ShellState::EnableSafeMode(ShellState& state,
+                                          std::span<const std::string> args) {
   state.safe_mode = true;
   if (state.doXdgOpen) {
     state.ResetOutput();
@@ -1965,13 +1965,13 @@ bool ShellState::SetOutputMode(const std::string& mode_name,
 }
 
 MetadataResult ShellState::SetNullValue(ShellState& state,
-                                        const std::vector<std::string>& args) {
+                                        std::span<const std::string> args) {
   state.nullValue = args[1];
   state.null_value_set = true;
   return MetadataResult::SUCCESS;
 }
 
-bool ShellState::ImportData(const std::vector<std::string>& args) {
+bool ShellState::ImportData(std::span<const std::string> args) {
   if (safe_mode) {
     Print(PrintOutput::STDERR, ".import cannot be used in -safe mode\n");
     return false;
@@ -2138,7 +2138,7 @@ ExecuteSQLSingleValueResult ShellState::ExecuteSQLSingleValue(
 }
 
 MetadataResult ShellState::SetSeparator(ShellState& state,
-                                        const std::vector<std::string>& args) {
+                                        std::span<const std::string> args) {
   if (args.size() < 2 || args.size() > 3) {
     return MetadataResult::PRINT_USAGE;
   }
@@ -2149,7 +2149,7 @@ MetadataResult ShellState::SetSeparator(ShellState& state,
   return MetadataResult::SUCCESS;
 }
 
-bool ShellState::SetOutputFile(const std::vector<std::string>& args,
+bool ShellState::SetOutputFile(std::span<const std::string> args,
                                OutputCommand output_command) {
   if (safe_mode) {
     Print(PrintOutput::STDERR,
@@ -2288,8 +2288,7 @@ bool ShellState::ReadFromFile(const std::string& file) {
   return ProcessInputFile(input, InputMode::FILE) == 0;
 }
 
-MetadataResult ShellState::DisplaySchemas(
-  const std::vector<std::string>& args) {
+MetadataResult ShellState::DisplaySchemas(std::span<const std::string> args) {
   std::optional<std::string_view> pattern;
   bool format = true;
   for (const auto& arg : std::span(args).subspan(1)) {
@@ -2353,7 +2352,7 @@ void ShellState::ShowConfiguration() {
     "\n"));
 }
 
-MetadataResult ShellState::DisplayTables(const std::vector<std::string>& args) {
+MetadataResult ShellState::DisplayTables(std::span<const std::string> args) {
   if (args.size() > 2) {
     return MetadataResult::PRINT_USAGE;
   }
@@ -2437,7 +2436,7 @@ static std::vector<std::string> ManualStringList(const duckdb::Value& value) {
   return result;
 }
 
-MetadataResult ShellState::DisplayManual(const std::vector<std::string>& args) {
+MetadataResult ShellState::DisplayManual(std::span<const std::string> args) {
   if (args.size() != 2) {
     return MetadataResult::PRINT_USAGE;
   }
@@ -2575,8 +2574,7 @@ LIMIT 5)",
   return MetadataResult::SUCCESS;
 }
 
-MetadataResult ShellState::DisplayIndexes(
-  const std::vector<std::string>& args) {
+MetadataResult ShellState::DisplayIndexes(std::span<const std::string> args) {
   if (args.size() > 2) {
     return MetadataResult::PRINT_USAGE;
   }
@@ -2651,14 +2649,12 @@ SuccessState ShellState::ShowDatabases() {
       .column_type = row.GetValue<std::string>(1),
     });
   }
-  std::vector<ShellTableInfo> result_list;
-  result_list.push_back(std::move(result));
-  RenderTableMetadata(result_list);
+  RenderTableMetadata(std::span(&result, 1));
   return SuccessState::SUCCESS;
 }
 
 MetadataResult ShellState::ToggleTimer(ShellState& state,
-                                       const std::vector<std::string>& args) {
+                                       std::span<const std::string> args) {
   if (args.size() < 2 || args.size() > 3) {
     return MetadataResult::PRINT_USAGE;
   }

@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/query_context.hpp"
 #include "iresearch/common/types/row/tuple_data_layout.hpp"
 #include "iresearch/common/types/row/tuple_data_segment.hpp"
@@ -30,7 +32,7 @@ typedef void (*tuple_data_scatter_function_t)(
   const SelectionVector& append_sel, const idx_t append_count,
   const TupleDataLayout& layout, Vector& row_locations, Vector& heap_locations,
   const idx_t col_idx, const UnifiedVectorFormat& list_format,
-  const std::vector<TupleDataScatterFunction>& child_functions);
+  std::span<const TupleDataScatterFunction> child_functions);
 
 struct TupleDataScatterFunction {
   tuple_data_scatter_function_t function;
@@ -41,7 +43,7 @@ typedef void (*tuple_data_gather_function_t)(
   const TupleDataLayout& layout, Vector& row_locations, const idx_t col_idx,
   const SelectionVector& scan_sel, const idx_t scan_count, Vector& target,
   const SelectionVector& target_sel, optional_ptr<Vector> list_vector,
-  const std::vector<TupleDataGatherFunction>& child_functions);
+  std::span<const TupleDataGatherFunction> child_functions);
 
 struct TupleDataGatherFunction {
  public:
@@ -152,7 +154,7 @@ class TupleDataCollection {
   //! - Useful for optimizing many appends made to the same tuple data
   //! collection
   static void InitializeChunkState(TupleDataChunkState& chunk_state,
-                                   const std::vector<LogicalType>& types,
+                                   std::span<const LogicalType> types,
                                    std::vector<column_t> column_ids = {});
   //! Append a DataChunk to this TupleDataCollection using the specified Append
   //! state
@@ -172,7 +174,7 @@ class TupleDataCollection {
                               DataChunk& new_chunk);
   //! Resets the cached cache vectors (used for ARRAY/LIST casts)
   static void ResetCachedCastVectors(TupleDataChunkState& chunk_state,
-                                     const std::vector<column_t>& column_ids);
+                                     std::span<const column_t> column_ids);
   //! Computes heap sizes for the columns selected in chunk_state
   static void ComputeHeapSizes(TupleDataChunkState& chunk_state,
                                const DataChunk& new_chunk,
@@ -261,7 +263,7 @@ class TupleDataCollection {
   //! Initializes a chunk with the correct types that can be used to call
   //! Append/Scan for the given columns
   void InitializeChunk(DataChunk& chunk,
-                       const std::vector<column_t>& columns) const;
+                       std::span<const column_t> columns) const;
   //! Initializes a chunk with the correct types for a given scan state
   void InitializeScanChunk(const TupleDataScanState& state,
                            DataChunk& chunk) const;
@@ -302,10 +304,11 @@ class TupleDataCollection {
 
   //! Gathers a DataChunk (only the columns given by column_ids) from the
   //! TupleDataCollection, given the specific row locations (requires full pin)
-  void Gather(Vector& row_locations, const SelectionVector& scan_sel,
-              const idx_t scan_count, const std::vector<column_t>& column_ids,
-              DataChunk& result, const SelectionVector& target_sel,
-              std::vector<std::unique_ptr<Vector>>& cached_cast_vectors) const;
+  void Gather(
+    Vector& row_locations, const SelectionVector& scan_sel,
+    const idx_t scan_count, std::span<const column_t> column_ids,
+    DataChunk& result, const SelectionVector& target_sel,
+    std::span<const std::unique_ptr<Vector>> cached_cast_vectors) const;
   //! Gathers a Vector (from the given column id) from the TupleDataCollection
   //! given the specific row locations (requires full pin)
   void Gather(Vector& row_locations, const SelectionVector& sel,
@@ -366,7 +369,7 @@ class TupleDataCollection {
   //! Scans the chunk at the given segment/chunk indices
   void ScanAtIndex(TupleDataPinState& pin_state,
                    TupleDataChunkState& chunk_state,
-                   const std::vector<column_t>& column_ids, idx_t segment_index,
+                   std::span<const column_t> column_ids, idx_t segment_index,
                    idx_t chunk_index, DataChunk& result);
 
   //! Verify count/data size of this collection

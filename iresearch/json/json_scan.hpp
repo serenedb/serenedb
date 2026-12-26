@@ -13,6 +13,7 @@
 
 #include <absl/synchronization/mutex.h>
 
+#include <span>
 #include <utility>
 
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
@@ -110,19 +111,19 @@ struct JSONScan {
     std::vector<std::shared_ptr<JsonSource>>& sampled_sources,
     std::vector<LogicalType>& return_types, std::vector<Identifier>& names);
   static void FinalizeBind(JSONScanData& json_data,
-                           std::vector<Identifier>& names);
-  static void DeduplicateColumnNames(std::vector<Identifier>& names);
+                           std::span<Identifier> names);
+  static void DeduplicateColumnNames(std::span<Identifier> names);
 
   static void AutoDetect(
     ClientContext& context, JSONScanData& json_data,
-    const std::vector<OpenFileInfo>& files,
+    std::span<const OpenFileInfo> files,
     std::vector<std::shared_ptr<JsonSource>>& sampled_sources,
     std::vector<LogicalType>& return_types, std::vector<Identifier>& names);
   //! Sample the given files and build the JSON structure that describes all of
   //! them
   static std::unique_ptr<JSONStructureNode> DetectStructure(
     ClientContext& context, JSONScanData& json_data,
-    const std::vector<OpenFileInfo>& files,
+    std::span<const OpenFileInfo> files,
     std::vector<std::shared_ptr<JsonSource>>& sampled_sources);
   //! Derive the columns that are read from a detected JSON structure
   static void StructureToColumns(

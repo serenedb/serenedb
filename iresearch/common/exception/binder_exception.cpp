@@ -29,7 +29,7 @@ BinderException::BinderException(
   : Exception(extra_info, ExceptionType::BINDER, msg) {}
 
 BinderException BinderException::ColumnNotFound(
-  const Identifier& name, const std::vector<Identifier>& similar_bindings,
+  const Identifier& name, std::span<const Identifier> similar_bindings,
   QueryErrorContext context) {
   auto extra_info =
     Exception::InitializeExtraInfo("COLUMN_NOT_FOUND", context.query_location);
@@ -51,9 +51,9 @@ BinderException BinderException::ColumnNotFound(
 }
 
 BinderException BinderException::NoMatchingFunction(
-  const Identifier& name, const std::vector<LogicalType>& arguments,
-  const std::vector<std::pair<Identifier, LogicalType>>& named_arguments,
-  const std::vector<std::string>& candidates, std::string_view hint) {
+  const Identifier& name, std::span<const LogicalType> arguments,
+  std::span<const std::pair<Identifier, LogicalType>> named_arguments,
+  std::span<const std::string> candidates, std::string_view hint) {
   auto extra_info =
     Exception::InitializeExtraInfo("NO_MATCHING_FUNCTION", QueryLocation());
   // no matching function was found, throw an error

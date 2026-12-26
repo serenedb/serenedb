@@ -716,7 +716,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   std::vector<std::reference_wrapper<ExpressionBinder>> SaveScopesAfter(
     idx_t count);
   void RestoreScopes(
-    const std::vector<std::reference_wrapper<ExpressionBinder>>& scopes);
+    std::span<const std::reference_wrapper<ExpressionBinder>> scopes);
   void MergeCorrelatedColumns(CorrelatedColumns& other);
   void AddCorrelatedColumn(const CorrelatedColumnInfo& info);
 
@@ -862,8 +862,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
     CorrelatedColumns& correlated_columns, JoinType join_type = JoinType::INNER,
     std::unique_ptr<Expression> condition = nullptr);
   std::unique_ptr<LogicalOperator> CastLogicalOperatorToTypes(
-    const std::vector<LogicalType>& source_types,
-    const std::vector<LogicalType>& target_types,
+    std::span<const LogicalType> source_types,
+    std::span<const LogicalType> target_types,
     std::unique_ptr<LogicalOperator> op);
   void BuildUnionByNameInfo(BoundSetOperationNode& result);
   bool DebugAggregateStateExportVerify(BoundSelectNode& statement,
@@ -952,8 +952,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
   void PrepareModifiers(OrderBinder& order_binder, QueryNode& statement,
                         BoundQueryNode& result);
   void BindModifiers(BoundQueryNode& result, TableIndex table_index,
-                     const std::vector<Identifier>& names,
-                     const std::vector<LogicalType>& sql_types,
+                     std::span<const Identifier> names,
+                     std::span<const LogicalType> sql_types,
                      const SelectBindState& bind_state);
   std::unique_ptr<BoundResultModifier> BindLimit(OrderBinder& order_binder,
                                                  LimitModifier& limit_mod);
@@ -964,7 +964,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   void AddUsingBindingSet(std::unique_ptr<UsingColumnSet> set);
 
   void ExpandStarExpressions(
-    std::vector<std::unique_ptr<ParsedExpression>>& select_list,
+    std::span<std::unique_ptr<ParsedExpression>> select_list,
     std::vector<std::unique_ptr<ParsedExpression>>& new_select_list,
     optional_ptr<std::vector<ColumnSource>> sources = nullptr);
   void ExpandStarExpression(

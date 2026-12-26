@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/query_context.hpp"
@@ -39,10 +41,10 @@ struct FileRead {
 void ReadFileAt(FileHandle& handle, const FileRead& read,
                 QueryContext context = QueryContext());
 void ScheduleFileReads(TaskExecutor& executor, FileHandle& handle,
-                       const std::vector<FileRead>& reads,
+                       std::span<const FileRead> reads,
                        QueryContext context = QueryContext());
 void ReadConcurrently(TaskScheduler& scheduler, FileHandle& handle,
-                      const std::vector<FileRead>& reads,
+                      std::span<const FileRead> reads,
                       QueryContext context = QueryContext());
 
 class RemoteRowSource : public RowSource {

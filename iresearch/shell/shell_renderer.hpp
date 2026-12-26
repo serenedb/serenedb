@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/time_point.hpp"
 #include "iresearch/logging/log_storage.hpp"
 #include "iresearch/shell/shell_highlight.hpp"
@@ -24,8 +26,8 @@ struct RenderingResultIterator;
 struct ResultMetadata {
   explicit ResultMetadata(duckdb::QueryResult& result);
   explicit ResultMetadata(duckdb::QueryResultStream<>& stream);
-  ResultMetadata(const std::vector<duckdb::Identifier>& names,
-                 const std::vector<duckdb::LogicalType>& result_types);
+  ResultMetadata(std::span<const duckdb::Identifier> names,
+                 std::span<const duckdb::LogicalType> result_types);
 
   std::vector<std::string> column_names;
   std::vector<duckdb::LogicalType> types;

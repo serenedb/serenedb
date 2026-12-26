@@ -313,7 +313,7 @@ bool TopN::PushdownGroupOrderBound(LogicalTopN& op) {
 }
 
 std::shared_ptr<DynamicFilterData> TopN::PushDynamicFilterIntoScans(
-  const std::vector<PushdownFilterTarget>& scans, const LogicalType& type,
+  std::span<const PushdownFilterTarget> scans, const LogicalType& type,
   bool nulls_first, ExpressionType comparison_type) {
   if (scans.empty()) {
     // no pushdown targets

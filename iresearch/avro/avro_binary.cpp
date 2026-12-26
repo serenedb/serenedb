@@ -167,7 +167,7 @@ bool AvroParseHeader(const char* data, idx_t size, AvroHeader& header) {
   return true;
 }
 
-void AvroWriteHeader(const std::vector<AvroMetadataEntry>& metadata,
+void AvroWriteHeader(std::span<const AvroMetadataEntry> metadata,
                      const char* sync, std::string& out) {
   out.append(AVRO_MAGIC, AVRO_MAGIC_SIZE);
   if (!metadata.empty()) {

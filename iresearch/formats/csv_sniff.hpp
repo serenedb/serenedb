@@ -21,6 +21,7 @@
 #pragma once
 
 #include <bitset>
+#include <span>
 
 #include "iresearch/formats/csv_scan.hpp"
 
@@ -171,7 +172,7 @@ class CsvCandidateBytes {
 
   CsvCandidateBytes(
     CSVBufferManager& buffer_manager,
-    const std::vector<std::unique_ptr<CsvColumnCounter>>& counters);
+    std::span<const std::unique_ptr<CsvColumnCounter>> counters);
 
   bool Covers(idx_t end);
   RowDialect Counting(const RowDialect& dialect) const {

@@ -128,7 +128,7 @@ auto TokenizerFields(const Children& children) { return std::tie(children); }
 
 bool AnyRunsSql(const Child& child) { return child && RunsSql(*child); }
 
-bool AnyRunsSql(const Children& children) {
+bool AnyRunsSql(std::span<const std::unique_ptr<TokenizerOptions>> children) {
   return absl::c_any_of(children,
                         [](const Child& child) { return AnyRunsSql(child); });
 }

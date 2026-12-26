@@ -343,8 +343,8 @@ ListComprehensionRewriteRule::ListComprehensionRewriteRule(
 }
 
 std::unique_ptr<Expression> ListComprehensionRewriteRule::Apply(
-  LogicalOperator&, std::vector<std::reference_wrapper<Expression>>& bindings,
-  bool&, bool) {
+  LogicalOperator&,
+  std::span<const std::reference_wrapper<Expression>> bindings, bool&, bool) {
   auto& root = downCast<BoundFunctionExpression>(bindings[0].get());
   auto match = MatchListComprehensionRewrite(root);
   if (!match) {

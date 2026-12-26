@@ -145,8 +145,8 @@ struct TableMetadataLine {
     return width;
   }
   void RenderLine(ShellHighlight& highlight,
-                  const std::vector<ShellTableRenderInfo>& tables,
-                  idx_t line_idx, bool last_line);
+                  std::span<const ShellTableRenderInfo> tables, idx_t line_idx,
+                  bool last_line);
 };
 
 struct TableMetadataDisplayInfo {
@@ -158,9 +158,8 @@ struct TableMetadataDisplayInfo {
 };
 
 void TableMetadataLine::RenderLine(
-  ShellHighlight& highlight,
-  const std::vector<ShellTableRenderInfo>& table_list, idx_t line_idx,
-  bool last_line) {
+  ShellHighlight& highlight, std::span<const ShellTableRenderInfo> table_list,
+  idx_t line_idx, bool last_line) {
   // figure out the table to render
   idx_t table_idx = 0;
   for (; table_idx < tables.size(); table_idx++) {
@@ -490,7 +489,7 @@ idx_t ShellState::GetMaxRenderWidth() const {
 //! One line per table, for a reader that cannot use the box layout:
 //! "db.schema.name (table, ~N rows): col TYPE, ..."
 static void RenderTableMetadataCompact(ShellState& state,
-                                       std::vector<ShellTableInfo>& tables) {
+                                       std::span<ShellTableInfo> tables) {
   for (auto& table : tables) {
     const bool has_size = table.estimated_size.IsValid();
     const auto columns = absl::StrJoin(
@@ -508,7 +507,7 @@ static void RenderTableMetadataCompact(ShellState& state,
   }
 }
 
-void ShellState::RenderTableMetadata(std::vector<ShellTableInfo>& tables) {
+void ShellState::RenderTableMetadata(std::span<ShellTableInfo> tables) {
   if (agent_mode_active) {
     RenderTableMetadataCompact(*this, tables);
     return;

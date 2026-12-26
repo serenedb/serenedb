@@ -14,6 +14,7 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <span>
 
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/expression.hpp"
@@ -206,7 +207,7 @@ const std::vector<idx_t>& DistinctAggregateCollectionInfo::Indices() const {
 }
 
 static std::vector<idx_t> GetDistinctIndices(
-  std::vector<std::unique_ptr<Expression>>& aggregates) {
+  std::span<std::unique_ptr<Expression>> aggregates) {
   std::vector<idx_t> distinct_indices;
   for (idx_t i = 0; i < aggregates.size(); i++) {
     auto& aggregate = aggregates[i];

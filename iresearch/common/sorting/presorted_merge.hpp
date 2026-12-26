@@ -58,15 +58,15 @@ struct PresortedRun {
 
 class PresortedKeyEncoder {
  public:
-  PresortedKeyEncoder(const std::vector<LogicalType>& types,
-                      const std::vector<OrderModifiers>& modifiers);
+  PresortedKeyEncoder(std::span<const LogicalType> types,
+                      std::span<const OrderModifiers> modifiers);
 
   void Load(PresortedMergeReader& reader, idx_t begin, idx_t count,
             DataChunk& keys);
   string_t Encode(PresortedMergeReader& reader, idx_t row);
 
  private:
-  const std::vector<OrderModifiers>& modifiers;
+  std::span<const OrderModifiers> modifiers;
   DataChunk chunk;
   DataChunk row_key;
 };
@@ -108,8 +108,8 @@ class PresortedMergeState {
   PresortedMergeState(
     std::span<const std::shared_ptr<PresortedMergeInput>> inputs,
     std::span<const idx_t> begins, std::span<const idx_t> ends,
-    const std::vector<LogicalType>& types,
-    const std::vector<OrderModifiers>& modifiers);
+    std::span<const LogicalType> types,
+    std::span<const OrderModifiers> modifiers);
 
   bool Done() const { return done; }
 

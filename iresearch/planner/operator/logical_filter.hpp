@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/planner/logical_operator.hpp"
 
 namespace duckdb {
@@ -46,7 +48,7 @@ class LogicalFilter : public LogicalOperator {
     std::vector<std::unique_ptr<Expression>>& expressions);
   static std::unique_ptr<LogicalOperator> SelectColumns(
     std::unique_ptr<LogicalOperator> op,
-    const std::vector<ColumnBinding>& columns);
+    std::span<const ColumnBinding> columns);
 
  protected:
   void ResolveTypes() override;

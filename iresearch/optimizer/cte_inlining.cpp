@@ -355,8 +355,7 @@ void CTEInlining::RemoveCTE(std::unique_ptr<LogicalOperator>& op,
 }
 
 idx_t CTEInlining::Inline(LogicalOperator& materialized_cte,
-                          const std::vector<idx_t>& scan_ids,
-                          bool requires_copy) {
+                          std::span<const idx_t> scan_ids, bool requires_copy) {
   auto& definition = materialized_cte.children[0];
   idx_t inlined = 0;
   for (auto scan_id : scan_ids) {

@@ -539,7 +539,7 @@ constexpr size_t SignBytes(uint32_t rotated_d) noexcept {
   return (static_cast<size_t>(rotated_d) + 7) / 8;
 }
 
-std::vector<byte_type> PackSigns(const std::vector<float>& signs) {
+std::vector<byte_type> PackSigns(std::span<const float> signs) {
   std::vector<byte_type> out(SignBytes(static_cast<uint32_t>(signs.size())), 0);
   for (size_t i = 0; i < signs.size(); ++i) {
     if (signs[i] > 0.f) {

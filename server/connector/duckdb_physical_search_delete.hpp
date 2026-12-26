@@ -23,6 +23,7 @@
 #include <iresearch/common/enums/row_id_handling.hpp>
 #include <iresearch/planner/operator/logical_delete.hpp>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 

@@ -137,7 +137,7 @@ std::unique_ptr<duckdb::FileWriter> HookFileSystem::OpenFileWriter(
   return writer;
 }
 
-void HookFileSystem::Compact(const std::vector<std::string>& paths) {
+void HookFileSystem::Compact(std::span<const std::string> paths) {
   _inner.Compact(paths);
 }
 
@@ -263,7 +263,7 @@ void HookFileSystem::SyncDirectory(
 }
 
 void HookFileSystem::SyncFiles(
-  const std::vector<std::string>& paths,
+  std::span<const std::string> paths,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   for (const auto& path : paths) {
     OnSync(Name(path));

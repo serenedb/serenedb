@@ -31,8 +31,8 @@ PlanEnumerator::PlanEnumerator(QueryGraphManager& query_graph_manager,
     cost_model(cost_model) {}
 
 static std::vector<irs::containers::NodeHashSet<RelationIndex>> AddSuperSets(
-  const std::vector<irs::containers::NodeHashSet<RelationIndex>>& current,
-  const std::vector<RelationIndex>& all_neighbors) {
+  std::span<const irs::containers::NodeHashSet<RelationIndex>> current,
+  std::span<const RelationIndex> all_neighbors) {
   std::vector<irs::containers::NodeHashSet<RelationIndex>> ret;
 
   for (const auto& neighbor_set : current) {
@@ -119,8 +119,7 @@ PlanEnumerator::GetConnections(JoinRelationSet& left, JoinRelationSet& right) {
   return inserted.first->second;
 }
 
-static idx_t GetNeighborSetCacheKey(
-  const std::vector<RelationIndex>& neighbors) {
+static idx_t GetNeighborSetCacheKey(std::span<const RelationIndex> neighbors) {
   idx_t key = 0;
   for (auto& neighbor : neighbors) {
     D_ASSERT(neighbor.index < sizeof(idx_t) * 8);
@@ -153,7 +152,7 @@ PlanEnumerator::GetAllNeighborRelationSets(
 //! Create a new JoinTree node by joining together two previous JoinTree nodes
 std::unique_ptr<DPJoinNode> PlanEnumerator::CreateJoinTree(
   JoinRelationSet& set,
-  const std::vector<std::reference_wrapper<NeighborInfo>>& possible_connections,
+  std::span<const std::reference_wrapper<NeighborInfo>> possible_connections,
   DPJoinNode& left, DPJoinNode& right) {
   // FIXME: should consider different join algorithms, should we pick a join
   // algorithm here as well? (probably)
@@ -227,7 +226,7 @@ std::unique_ptr<DPJoinNode> PlanEnumerator::CreateJoinTree(
 
 optional_ptr<DPJoinNode> PlanEnumerator::EmitPair(
   JoinRelationSet& left, JoinRelationSet& right,
-  const std::vector<std::reference_wrapper<NeighborInfo>>& info) {
+  std::span<const std::reference_wrapper<NeighborInfo>> info) {
   // get the left and right join plans
   auto left_plan = plans.find(left);
   auto right_plan = plans.find(right);
@@ -275,7 +274,7 @@ optional_ptr<DPJoinNode> PlanEnumerator::EmitPair(
 
 bool PlanEnumerator::TryEmitPair(
   JoinRelationSet& left, JoinRelationSet& right,
-  const std::vector<std::reference_wrapper<NeighborInfo>>& info) {
+  std::span<const std::reference_wrapper<NeighborInfo>> info) {
   pairs++;
   // If a full plan is created, it's possible a node in the plan gets updated.
   // When this happens, make sure you keep emitting pairs until you emit another

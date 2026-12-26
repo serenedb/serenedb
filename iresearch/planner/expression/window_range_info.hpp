@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/types.hpp"
@@ -34,7 +36,7 @@ struct WindowRangeCast {
                       optional_ptr<const Expression> input,
                       std::vector<WindowRangeCast>& casts);
   static optional_ptr<const Expression> Match(
-    const Expression& expression, const std::vector<WindowRangeCast>& casts);
+    const Expression& expression, std::span<const WindowRangeCast> casts);
 };
 
 //! Identifies the binder-produced call and its live operands; it owns no column

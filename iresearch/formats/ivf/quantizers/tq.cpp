@@ -839,8 +839,8 @@ class TurboQuantizerWriter final : public QuantizerWriter {
   }
 
   void WriteGroup(duckdb::WriteStream& out, size_t count) {
-    const auto pack = [count](const std::vector<uint8_t>& codes, size_t stride,
-                              size_t nsq, std::vector<uint8_t>& packed) {
+    const auto pack = [count](std::span<const uint8_t> codes, size_t stride,
+                              size_t nsq, std::span<uint8_t> packed) {
       const uint8_t* base = codes.data();
       PackFastScanRows([base, stride](size_t k) { return base + k * stride; },
                        count, 0, nsq, packed.data());
@@ -1457,7 +1457,7 @@ class TurboQuantizerReader final : public QuantizerReader {
   }
 
   void Accumulate(const byte_type* codes, const FastScanLut& lut,
-                  const std::vector<FastScanChunk>& chunks) {
+                  std::span<const FastScanChunk> chunks) {
     _sum.fill(0.f);
     for (size_t k = 0; k < chunks.size(); ++k) {
       const FastScanChunk& c = chunks[k];

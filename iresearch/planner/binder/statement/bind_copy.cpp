@@ -60,8 +60,7 @@ BoundStatement Binder::BindNode(CopyQueryNode& node) {
   return Bind(statement, CopyToType::COPY_TO_FILE);
 }
 
-static bool GetBooleanArg(ClientContext& context,
-                          const std::vector<Value>& arg) {
+static bool GetBooleanArg(ClientContext& context, std::span<const Value> arg) {
   return arg.empty() ||
          arg[0].CastAs(context, LogicalType::BOOLEAN).GetValue<bool>();
 }
@@ -458,9 +457,9 @@ static void ValidateCopyToOutputColumns(const CopyToResolvedOptions& options,
 class PartitionPathBinder : public ExpressionBinder {
  public:
   PartitionPathBinder(Binder& binder, ClientContext& context,
-                      const std::vector<Identifier>& names,
-                      const std::vector<LogicalType>& types,
-                      const std::vector<idx_t>& partition_columns)
+                      std::span<const Identifier> names,
+                      std::span<const LogicalType> types,
+                      std::span<const idx_t> partition_columns)
     : ExpressionBinder(binder, context),
       names(names),
       types(types),
@@ -525,9 +524,9 @@ class PartitionPathBinder : public ExpressionBinder {
   }
 
  private:
-  const std::vector<Identifier>& names;
-  const std::vector<LogicalType>& types;
-  const std::vector<idx_t>& partition_columns;
+  std::span<const Identifier> names;
+  std::span<const LogicalType> types;
+  std::span<const idx_t> partition_columns;
 };
 
 BoundStatement Binder::BindCopyTo(CopyStatement& stmt,

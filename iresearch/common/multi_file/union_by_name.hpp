@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <span>
 #include <vector>
 
 #include "iresearch/common/case_insensitive_map.hpp"
@@ -28,15 +29,15 @@ class TableFunctionMultiFileWrapper;
 
 class UnionByName {
  public:
-  static void CombineUnionTypes(const std::vector<std::string>& new_names,
-                                const std::vector<LogicalType>& new_types,
+  static void CombineUnionTypes(std::span<const std::string> new_names,
+                                std::span<const LogicalType> new_types,
                                 std::vector<LogicalType>& union_col_types,
                                 std::vector<Identifier>& union_col_names,
                                 NameIndex& union_names);
 
   //! Union all files(readers) by their col names
   static std::vector<std::shared_ptr<BaseUnionData>> UnionCols(
-    ClientContext& context, const std::vector<OpenFileInfo>& files,
+    ClientContext& context, std::span<const OpenFileInfo> files,
     std::vector<LogicalType>& union_col_types,
     std::vector<Identifier>& union_col_names,
     TableFunctionFileReaderOptions& options, MultiFileOptions& file_options,

@@ -24,6 +24,7 @@
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/pg/copy_in_batches.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <span>
 
 namespace irs::pg {
 
@@ -36,7 +37,7 @@ constexpr int64_t kSpinWhilePushedWithin = 1'000'000;
 constexpr int64_t kSpinFor = 250'000;
 constexpr int kRelaxesPerCheck = 32;
 
-void Wake(const std::vector<duckdb::InterruptState>& waiters) {
+void Wake(std::span<const duckdb::InterruptState> waiters) {
   for (const auto& waiter : waiters) {
     waiter.Callback();
   }

@@ -15,6 +15,7 @@
 #include <cstring>
 #include <functional>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -248,7 +249,7 @@ class JSONPathTree {
   JSONPathTree() { Clear(); }
 
   void Clear();
-  bool Add(const std::vector<JSONPathStep>& steps, idx_t path);
+  bool Add(std::span<const JSONPathStep> steps, idx_t path);
 
   const JSONPathNode& Node(idx_t id) const { return nodes[id]; }
   idx_t NodeCount() const { return size; }

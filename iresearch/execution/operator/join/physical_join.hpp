@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/execution/physical_operator.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 
@@ -44,7 +46,7 @@ class PhysicalJoin : public CachingPhysicalOperator {
 
   static std::vector<idx_t> FillProjectionMap(
     const PhysicalOperator& child,
-    const std::vector<ProjectionIndex>& projection_map);
+    std::span<const ProjectionIndex> projection_map);
 
  public:
   static void BuildJoinPipelines(Pipeline& current, MetaPipeline& meta_pipeline,

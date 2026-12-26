@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/iceberg/core/deletes/iceberg_delete_data.hpp"
 
 namespace duckdb {

@@ -702,7 +702,7 @@ bool ValidatesUtf8(const AvroNode& node) {
 }
 
 void HoldStrings(Vector& target,
-                 const std::vector<std::shared_ptr<RowBytes>>& pins) {
+                 std::span<const std::shared_ptr<RowBytes>> pins) {
   switch (target.GetType().InternalType()) {
     case PhysicalType::VARCHAR:
       for (auto& pin : pins) {

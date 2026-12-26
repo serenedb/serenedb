@@ -54,7 +54,7 @@ static std::unique_ptr<Expression> BindStructExtract(
 
 static std::unique_ptr<Expression> CreateBoundStructExtract(
   ClientContext& context, std::unique_ptr<Expression> expr,
-  const LogicalType& child_type, const std::vector<std::string>& key_path,
+  const LogicalType& child_type, std::span<const std::string> key_path,
   bool keep_parent_names) {
   std::vector<std::unique_ptr<Expression>> arguments;
   arguments.push_back(std::move(expr));
@@ -599,7 +599,7 @@ BindResult SelectBinder::BindStar(StarExpression& expr, idx_t depth,
                                             children[i].second, i + 1)
             : CreateBoundStructExtract(
                 context, std::move(source), children[i].second,
-                {children[i].first.GetIdentifierName()}, false));
+                std::span(&children[i].first.GetIdentifierName(), 1), false));
   }
   NameFields(fields, row_names);
   return BindResult(

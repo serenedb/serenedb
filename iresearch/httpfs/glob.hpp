@@ -28,6 +28,7 @@
 #include <iresearch/httpfs/store.hpp>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -84,7 +85,7 @@ class ListingGlob final : public duckdb::LazyMultiFileList {
   void Adapt(std::span<const Result> results) const;
   void Append(ListPage& page) const;
   bool Dense(const ListPage& page) const;
-  void Emit(std::vector<duckdb::OpenFileInfo>& files) const;
+  void Emit(std::span<duckdb::OpenFileInfo> files) const;
 
   ListTarget _target;
   std::string _pattern;

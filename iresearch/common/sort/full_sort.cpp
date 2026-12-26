@@ -386,7 +386,7 @@ FullSortLocalSinkState::FullSortLocalSinkState(ExecutionContext& context,
   }
   sort_chunk.Initialize(context.client, sort_types);
 
-  auto payload_types = full_sort.payload_types;
+  const auto& payload_types = full_sort.payload_types;
 
   // OVER(ORDER BY...)
   auto& sort = *full_sort.sort;
@@ -879,7 +879,7 @@ FullSortGlobalSourceState::FullSortGlobalSourceState(
 // FullSort
 //===--------------------------------------------------------------------===//
 FullSort::FullSort(ClientContext& client,
-                   const std::vector<BoundOrderByNode>& order_bys,
+                   std::span<const BoundOrderByNode> order_bys,
                    const Types& input_types, bool require_payload,
                    bool may_be_ordered, idx_t partition_key_count)
   : SortStrategy(input_types),

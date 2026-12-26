@@ -75,7 +75,7 @@ std::vector<idx_t> ArrowAppender::AuxSizes() const {
   return sizes;
 }
 
-void ArrowAppender::ReserveAux(const std::vector<idx_t>& sizes) {
+void ArrowAppender::ReserveAux(std::span<const idx_t> sizes) {
   for (idx_t i = 0; i < sizes.size() && i < root_data.size(); i++) {
     root_data[i]->GetAuxBuffer().reserve(sizes[i]);
   }

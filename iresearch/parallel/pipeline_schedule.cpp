@@ -251,7 +251,7 @@ static void AddMetaPipeline(PipelineSchedule& result,
 }
 
 std::unique_ptr<PipelineSchedule> BuildPipelineSchedule(
-  const std::vector<std::shared_ptr<MetaPipeline>>& meta_pipelines,
+  std::span<const std::shared_ptr<MetaPipeline>> meta_pipelines,
   PipelineScheduleMode mode) {
   auto result = std::make_unique<PipelineSchedule>();
   pipeline_schedule_stage_map_t stage_map;

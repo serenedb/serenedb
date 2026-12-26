@@ -55,8 +55,8 @@ ListTransformUnrollingRule::ListTransformUnrollingRule(
 
 std::unique_ptr<Expression> ListTransformUnrollingRule::Apply(
   LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  std::span<const std::reference_wrapper<Expression>> bindings,
+  bool& changes_made, bool is_root) {
   auto& transform = downCast<BoundFunctionExpression>(bindings[0].get());
   auto& children = transform.GetChildrenMutable();
   if (children[0]->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {

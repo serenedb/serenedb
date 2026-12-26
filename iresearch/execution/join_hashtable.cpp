@@ -1153,7 +1153,7 @@ void JoinHashTable::Build(PartitionedTupleDataAppendState& append_state,
 }
 
 idx_t JoinHashTable::PrepareKeys(
-  DataChunk& keys, std::vector<TupleDataVectorFormat>& vector_data,
+  DataChunk& keys, std::span<TupleDataVectorFormat> vector_data,
   optional_ptr<const SelectionVector>& current_sel, SelectionVector& sel,
   bool build_side) {
   // figure out which keys are NULL, and create a selection vector out of them
@@ -1618,7 +1618,7 @@ void JoinHashTable::InitializeProbeFilter(idx_t estimated_probe_count,
   probe_filter_type = ProbeFilterType::BLOOM_FILTER;
 }
 
-void JoinHashTable::InitializeBloomFilters(const std::vector<idx_t>& key_idxs,
+void JoinHashTable::InitializeBloomFilters(std::span<const idx_t> key_idxs,
                                            idx_t build_estimate,
                                            idx_t memory_budget) {
   bloom_filters.clear();
@@ -1680,11 +1680,10 @@ void JoinHashTable::GatherKeyColumn(TupleDataChunkState& chunk_state,
   FlatVector::SetSize(result, count_t(count));
 }
 
-void JoinHashTable::InsertPrefixRangeChunk(TupleDataChunkState& chunk_state,
-                                           idx_t count,
-                                           PrefixRangeBuildStates& states,
-                                           KeyFilterBuildScratch& scratch,
-                                           bool parallel) {
+void JoinHashTable::InsertPrefixRangeChunk(
+  TupleDataChunkState& chunk_state, idx_t count,
+  std::span<const std::unique_ptr<PrefixRangeFilter::BuildState>> states,
+  KeyFilterBuildScratch& scratch, bool parallel) {
   D_ASSERT(states.size() == prefix_range_filters.size());
   scratch.keys.Reset();
   for (idx_t key_idx = 0; key_idx < prefix_range_filters.size(); key_idx++) {
@@ -1702,7 +1701,8 @@ void JoinHashTable::InsertPrefixRangeChunk(TupleDataChunkState& chunk_state,
   }
 }
 
-void JoinHashTable::MergePrefixRangeBuildState(PrefixRangeBuildStates& states) {
+void JoinHashTable::MergePrefixRangeBuildState(
+  std::span<std::unique_ptr<PrefixRangeFilter::BuildState>> states) {
   D_ASSERT(states.size() == prefix_range_filters.size());
   for (idx_t key_idx = 0; key_idx < prefix_range_filters.size(); key_idx++) {
     if (prefix_range_filters[key_idx]) {
@@ -2157,8 +2157,7 @@ bool JoinHashTable::TryProbeDictionary(ScanStructure& scan_structure,
   if (unique_count > 0) {
     auto& unique_values = dict_state.unique_values;
     if (unique_values.ColumnCount() == 0) {
-      unique_values.InitializeEmpty(
-        std::vector<LogicalType>{equality_types[0]});
+      unique_values.InitializeEmpty(std::span(equality_types).first(1));
     }
     unique_values.data[0].Slice(dictionary_vector, unique_entries,
                                 unique_count);
@@ -2201,7 +2200,7 @@ bool JoinHashTable::TryProbeConstant(ScanStructure& scan_structure,
   auto& dict_state = *probe_state.dict_state;
   auto& unique_values = dict_state.unique_values;
   if (unique_values.ColumnCount() == 0) {
-    unique_values.InitializeEmpty(std::vector<LogicalType>{equality_types[0]});
+    unique_values.InitializeEmpty(std::span(equality_types).first(1));
   }
   SelectionVector sel(1);
   sel.set_index(0, 0);
@@ -3377,8 +3376,8 @@ idx_t JoinHashTable::FillWithHTOffsets(JoinHTScanState& state,
   return key_count;
 }
 
-idx_t JoinHashTable::GetTotalSize(const std::vector<idx_t>& partition_sizes,
-                                  const std::vector<idx_t>& partition_counts,
+idx_t JoinHashTable::GetTotalSize(std::span<const idx_t> partition_sizes,
+                                  std::span<const idx_t> partition_counts,
                                   idx_t& max_partition_size,
                                   idx_t& max_partition_count) const {
   const auto num_partitions = RadixPartitioning::NumberOfPartitions(radix_bits);
@@ -3414,7 +3413,7 @@ idx_t JoinHashTable::GetTotalSize(const std::vector<idx_t>& partition_sizes,
 }
 
 void JoinHashTable::MergePerfectHashBounds(
-  const std::vector<std::reference_wrapper<JoinHashTable>>& local_hts) {
+  std::span<const std::reference_wrapper<JoinHashTable>> local_hts) {
   if (!perfect_hash_candidate) {
     return;
   }
@@ -3425,7 +3424,7 @@ void JoinHashTable::MergePerfectHashBounds(
 }
 
 idx_t JoinHashTable::GetTotalSize(
-  const std::vector<std::reference_wrapper<JoinHashTable>>& local_hts,
+  std::span<const std::reference_wrapper<JoinHashTable>> local_hts,
   idx_t& max_partition_size, idx_t& max_partition_count,
   LookupSizing lookup_sizing) const {
   const auto num_partitions = RadixPartitioning::NumberOfPartitions(radix_bits);

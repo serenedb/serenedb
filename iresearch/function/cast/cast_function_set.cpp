@@ -411,10 +411,11 @@ void CastFunctionSet::RegisterCombineTypesRule(CombineTypesRule rule) {
                        rule);  // newest extension first, ahead of built-ins
 }
 
-bool CastFunctionSet::TryCombineTypes(
-  const std::vector<CombineTypesRule>& rules, LogicalTypeResolver& resolver,
-  const LogicalType& left, const LogicalType& right, LogicalType& result,
-  bool& success) {
+bool CastFunctionSet::TryCombineTypes(std::span<const CombineTypesRule> rules,
+                                      LogicalTypeResolver& resolver,
+                                      const LogicalType& left,
+                                      const LogicalType& right,
+                                      LogicalType& result, bool& success) {
   // first matching rule wins
   for (auto& rule : rules) {
     if (rule.matches(left, right)) {

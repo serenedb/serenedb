@@ -22,14 +22,14 @@ bison*)
 	if test "${MAJOR_VER}" -ge "3"; then
 		TOOL_OPTS="--warnings=deprecated,other,error=conflicts-sr,error=conflicts-rr"
 	fi
-	${TOOL} -d "${TOOL_OPTS}" -o "${OUTPUT}" "${INPUT}"
+	${TOOL} -d "${TOOL_OPTS}" -o "${OUTPUT}" "${INPUT}" || exit 1
 	test -f "${PREFIX}.hpp" || exit 1
 	test -f "${PREFIX}.cpp" || exit 1
 	echo "/* clang-format off */" | cat - "${PREFIX}.hpp" >"${PREFIX}.tmp"
 	cp "${PREFIX}.tmp" "${PREFIX}.hpp"
 	;;
 flex*)
-	${TOOL} -L -o "${OUTPUT}" "${INPUT}"
+	${TOOL} -L -o "${OUTPUT}" "${INPUT}" || exit 1
 	test -f "${PREFIX}.cpp" || exit 1
 	;;
 *)

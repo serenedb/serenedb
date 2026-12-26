@@ -14,6 +14,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include <optional>
+#include <span>
 
 #include "iresearch/common/column_index.hpp"
 #include "iresearch/common/types/value.hpp"
@@ -31,7 +32,7 @@ class IcebergTableSchema {
 
  public:
   static const IcebergColumnDefinition& GetFromColumnIndex(
-    const std::vector<std::unique_ptr<IcebergColumnDefinition>>& columns,
+    std::span<const std::unique_ptr<IcebergColumnDefinition>> columns,
     const ColumnIndex& column_index, idx_t depth);
   const irs::containers::NodeHashMap<uint64_t, ColumnIndex>& GetSourceIdMap()
     const;
@@ -40,11 +41,10 @@ class IcebergTableSchema {
     idx_t field_id) const;
   const IcebergColumnDefinition& GetColumnByFieldId(idx_t field_id) const;
   optional_ptr<const IcebergColumnDefinition> GetFromPath(
-    const std::vector<Identifier>& path,
+    std::span<const Identifier> path,
     optional_ptr<optional_idx> names_offset) const;
   optional_ptr<IcebergColumnDefinition> GetMutableFromPath(
-    const std::vector<Identifier>& path,
-    optional_ptr<optional_idx> names_offset);
+    std::span<const Identifier> path, optional_ptr<optional_idx> names_offset);
 
   std::shared_ptr<IcebergTableSchema> Copy() const;
   std::shared_ptr<IcebergTableSchema> RemoveColumn(
@@ -59,7 +59,7 @@ class IcebergTableSchema {
   void InvalidateSourceIdMap();
   static void PopulateSourceIdMap(
     irs::containers::NodeHashMap<uint64_t, ColumnIndex>& source_to_column_id,
-    const std::vector<std::unique_ptr<IcebergColumnDefinition>>& columns,
+    std::span<const std::unique_ptr<IcebergColumnDefinition>> columns,
     optional_ptr<ColumnIndex> parent);
 
  private:

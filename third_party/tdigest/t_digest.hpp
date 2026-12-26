@@ -21,6 +21,7 @@
 #include <cfloat>
 #include <cmath>
 #include <queue>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -76,7 +77,7 @@ private:
 };
 
 struct CentroidList {
-	explicit CentroidList(const duckdb::arena_vector<Centroid> &s) : iter(s.cbegin()), end(s.cend()) {
+	explicit CentroidList(std::span<const Centroid> s) : iter(s.begin()), end(s.end()) {
 	}
 	duckdb::arena_vector<Centroid>::const_iterator iter;
 	duckdb::arena_vector<Centroid>::const_iterator end;
@@ -200,7 +201,7 @@ public:
 		reserveForProcess();
 	}
 
-	static Weight weight(duckdb::arena_vector<Centroid> &centroids) noexcept {
+	static Weight weight(std::span<const Centroid> centroids) noexcept {
 		Weight w = 0.0;
 		for (auto centroid : centroids) {
 			w += centroid.weight();
@@ -520,7 +521,7 @@ private:
 	}
 
 	// append all unprocessed centroids into current unprocessed vector
-	void mergeUnprocessed(const std::vector<const TDigest *> &tdigests) {
+	void mergeUnprocessed(std::span<const TDigest * const> tdigests) {
 		if (tdigests.size() == 0) {
 			return;
 		}
@@ -538,7 +539,7 @@ private:
 	}
 
 	// merge all processed centroids together into a single sorted vector
-	void mergeProcessed(const std::vector<const TDigest *> &tdigests) {
+	void mergeProcessed(std::span<const TDigest * const> tdigests) {
 		if (tdigests.size() == 0) {
 			return;
 		}
@@ -647,11 +648,11 @@ private:
 		return checkWeights(processed_, processedWeight_);
 	}
 
-	size_t checkWeights(const duckdb::arena_vector<Centroid> &sorted, Value total) {
+	size_t checkWeights(std::span<const Centroid> sorted, Value total) {
 		size_t badWeight = 0;
 		auto k1 = 0.0;
 		auto q = 0.0;
-		for (auto iter = sorted.cbegin(); iter != sorted.cend(); iter++) {
+		for (auto iter = sorted.begin(); iter != sorted.end(); iter++) {
 			auto w = iter->weight();
 			auto dq = w / total;
 			auto k2 = integratedLocation(q + dq);

@@ -339,9 +339,8 @@ constexpr int64_t TIME_BUCKET_ORIGIN_MONTHS = 360;
 constexpr int64_t EPOCH_MONTH_INDEX =
   int64_t(Date::EPOCH_YEAR) * Interval::MONTHS_PER_YEAR;
 
-bool TryGetTimeBucketSpec(
-  const std::vector<std::unique_ptr<Expression>>& children,
-  DateBucketSpec& spec) {
+bool TryGetTimeBucketSpec(std::span<const std::unique_ptr<Expression>> children,
+                          DateBucketSpec& spec) {
   const auto& width_value =
     downCast<BoundConstantExpression>(*children[0]).GetValue();
   if (width_value.IsNull() ||

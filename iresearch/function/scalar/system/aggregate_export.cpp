@@ -287,7 +287,7 @@ void AggregateStateCombine(DataChunk& input, ExpressionState& state_p,
 // NULL value
 std::unique_ptr<ExportAggregateBindData> BindExportedAggregate(
   ClientContext& context, const std::string& function_name,
-  const std::vector<LogicalType>& argument_types,
+  std::span<const LogicalType> argument_types,
   const std::map<idx_t, Value>& constant_parameters) {
   auto& functions = sdb::catalog::Builtins::Get()
                       .Get<sdb::catalog::AggregateDefinition>(function_name)
@@ -392,7 +392,7 @@ void ParseOrderBys(const Value& order_value, idx_t column_count,
 
 std::unique_ptr<ExportAggregateBindData> BindAggregateStateInternal(
   ClientContext& context, BoundSimpleFunction& function,
-  std::vector<std::unique_ptr<Expression>>& arguments) {
+  std::span<const std::unique_ptr<Expression>> arguments) {
   auto& arg_return_type = arguments[0]->GetReturnType();
   if (!arg_return_type.IsAggregateState()) {
     throw BinderException("Can only %s %s, not AGGREGATE_STATE",
@@ -734,7 +734,7 @@ LogicalType CreateAggregateStateType(
 LogicalType CreateSortedAggregateStateType(
   const BoundAggregateFunction& inner_function,
   optional_ptr<FunctionData> inner_bind_data, const LogicalType& buffer_struct,
-  const std::vector<SortedAggregateStateOrder>& orders) {
+  std::span<const SortedAggregateStateOrder> orders) {
   LogicalType state_layout = LogicalType::LIST(buffer_struct);
   auto ext_info = std::make_unique<ExtensionTypeInfo>();
   EncodeStateParameters(*ext_info, inner_function,

@@ -136,9 +136,9 @@ LogicalPlanSQLFieldResult LogicalPlanSQLExportHelpers::CreateFields(
 
 BoundExpressionSQLExportContext
 LogicalPlanSQLExportHelpers::CreateBindingContext(
-  const std::vector<std::reference_wrapper<const LogicalPlanSQLExportedChild>>&
+  std::span<const std::reference_wrapper<const LogicalPlanSQLExportedChild>>
     children,
-  const std::vector<optional_ptr<const SelectNode>>& plain_scopes) {
+  std::span<const optional_ptr<const SelectNode>> plain_scopes) {
   D_ASSERT(plain_scopes.empty() || plain_scopes.size() == children.size());
   column_binding_map_t<ResolvedSQLColumnReference> entries;
   for (idx_t child_index = 0; child_index < children.size(); child_index++) {
@@ -172,8 +172,8 @@ LogicalPlanSQLExportHelpers::CreateBindingContext(
 }
 
 void LogicalPlanSQLExportHelpers::PropagateSemanticTypes(
-  std::vector<LogicalPlanSQLExportField>& fields,
-  const std::vector<std::reference_wrapper<const LogicalPlanSQLExportedChild>>&
+  std::span<LogicalPlanSQLExportField> fields,
+  std::span<const std::reference_wrapper<const LogicalPlanSQLExportedChild>>
     children) {
   for (auto& field : fields) {
     for (auto& child : children) {
@@ -304,7 +304,7 @@ void LogicalPlanSQLExportHelpers::SetChildScope(
 
 bool LogicalPlanSQLExportHelpers::IsIdentityProjection(
   const LogicalProjection& projection,
-  const std::vector<LogicalPlanSQLExportField>& fields) {
+  std::span<const LogicalPlanSQLExportField> fields) {
   if (projection.expressions.size() != fields.size()) {
     return false;
   }

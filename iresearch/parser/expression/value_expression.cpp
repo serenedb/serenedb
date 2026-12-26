@@ -106,7 +106,7 @@ static std::unique_ptr<ParsedExpression> ListValueExpression(
 }
 
 static std::vector<std::unique_ptr<ParsedExpression>> ChildExpressions(
-  const std::vector<Value>& values) {
+  std::span<const Value> values) {
   std::vector<std::unique_ptr<ParsedExpression>> result;
   result.reserve(values.size());
   for (auto& child : values) {

@@ -195,7 +195,7 @@ struct ListConcatInputData {
 };
 
 template<typename T>
-void ListConcatTyped(const std::vector<ListConcatInputData>& input_data,
+void ListConcatTyped(std::span<const ListConcatInputData> input_data,
                      const std::vector<bool>& row_invalid, Vector& result,
                      idx_t count) {
   idx_t total = 0;
@@ -370,7 +370,7 @@ void SetArgumentType(BoundScalarFunction& bound_function,
 
 std::unique_ptr<FunctionData> BindListConcat(
   ClientContext& context, BoundScalarFunction& bound_function,
-  std::vector<std::unique_ptr<Expression>>& arguments, bool is_operator) {
+  std::span<std::unique_ptr<Expression>> arguments, bool is_operator) {
   LogicalType child_type = LogicalType::SQLNULL;
   bool all_null = true;
   for (auto& arg : arguments) {
@@ -427,7 +427,7 @@ std::unique_ptr<FunctionData> BindListConcat(
 
 std::unique_ptr<FunctionData> BindConcatFunctionInternal(
   ClientContext& context, BoundScalarFunction& bound_function,
-  std::vector<std::unique_ptr<Expression>>& arguments, bool is_operator) {
+  std::span<std::unique_ptr<Expression>> arguments, bool is_operator) {
   bool list_concat = false;
   bool all_null = true;
   bool has_unknown = false;

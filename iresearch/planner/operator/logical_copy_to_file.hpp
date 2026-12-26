@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/enums/copy_overwrite_mode.hpp"
 #include "iresearch/common/enums/preserve_order.hpp"
 #include "iresearch/common/filename_pattern.hpp"

@@ -106,8 +106,8 @@ BlockRange BlocksOf(const ExternalFileCacheBlocks& blocks, idx_t file_size,
 
 //! Narrows [pins] of the blocks that hold [offset, end) of a file to those
 //! bytes
-void NarrowPins(const ExternalFileCacheBlocks& blocks,
-                std::vector<FilePin>& pins, idx_t offset, idx_t end) {
+void NarrowPins(const ExternalFileCacheBlocks& blocks, std::span<FilePin> pins,
+                idx_t offset, idx_t end) {
   if (pins.empty()) {
     return;
   }
@@ -1460,9 +1460,8 @@ struct ConcurrentFetch {
 }  // namespace
 
 void ExternalFileCache::FetchConcurrently(InputFile& file,
-                                          std::vector<RunPlan>& plans,
-                                          idx_t first,
-                                          std::vector<FilePin>& pins) {
+                                          std::span<RunPlan> plans, idx_t first,
+                                          std::span<FilePin> pins) {
   const auto piece_blocks = PieceBlocks(file);
   idx_t pieces = 0;
   for (auto& plan : plans) {

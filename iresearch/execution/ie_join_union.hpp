@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/types/column/column_data_scan_states.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
@@ -160,12 +162,12 @@ struct IEJoinUnion {
 
   IEJoinUnion(SortedTable& l2, ColumnDataCollection& li,
               ColumnDataCollection& p,
-              const std::vector<JoinCondition>& conditions,
+              std::span<const JoinCondition> conditions,
               const ChunkRange& chunks);
 
   static void InitializeTables(ClientContext& client,
                                const PhysicalComparisonJoin& op,
-                               const std::vector<JoinCondition>& conditions,
+                               std::span<const JoinCondition> conditions,
                                std::unique_ptr<SortedTable>& l1,
                                std::unique_ptr<SortedTable>& l2);
 

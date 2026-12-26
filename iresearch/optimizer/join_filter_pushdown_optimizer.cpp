@@ -171,17 +171,6 @@ static bool RuntimeFilterInputMatchesType(const Expression& expr,
   return found_reference && matches;
 }
 
-static bool RuntimeFilterInputHasStructExtract(const Expression& expr) {
-  bool result = false;
-  ExpressionIterator::VisitExpressionClass(
-    expr, ExpressionClass::BOUND_FUNCTION, [&](const Expression& child) {
-      idx_t child_idx;
-      result |= TryGetStructExtractChildIndex(
-        downCast<BoundFunctionExpression>(child), child_idx);
-    });
-  return result;
-}
-
 bool JoinFilterPushdownUtil::PushdownJoinFilterExpression(
   const Expression& expr, JoinFilterPushdownColumn& filter) {
   JoinFilterExpressionPath path;
@@ -196,10 +185,7 @@ bool JoinFilterPushdownUtil::PushdownJoinFilterExpression(
   }
   const auto storage_only = path.mode == JoinFilterPushdownMode::STORAGE_ONLY ||
                             filter.mode == JoinFilterPushdownMode::STORAGE_ONLY;
-  if (storage_only &&
-      (path.has_struct_extract ||
-       (filter.input_expression &&
-        RuntimeFilterInputHasStructExtract(*filter.input_expression)))) {
+  if (storage_only && path.has_struct_extract) {
     return false;
   }
   filter.probe_column_index = path.binding;
@@ -311,32 +297,30 @@ class FilterTargetFinder {
                              std::vector<FilterTarget>& targets);
   void FindSetOperationFilterTargets(
     LogicalSetOperation& setop,
-    const std::vector<JoinFilterPushdownColumn>& columns,
+    std::span<const JoinFilterPushdownColumn> columns,
     std::vector<FilterTarget>& targets);
   void FindWindowFilterTargets(
-    LogicalWindow& window, const std::vector<JoinFilterPushdownColumn>& columns,
+    LogicalWindow& window, std::span<const JoinFilterPushdownColumn> columns,
     std::vector<FilterTarget>& targets);
-  void FindScanFilterTargets(
-    LogicalGet& get, const std::vector<JoinFilterPushdownColumn>& columns,
-    std::vector<FilterTarget>& targets) const;
+  void FindScanFilterTargets(LogicalGet& get,
+                             std::span<const JoinFilterPushdownColumn> columns,
+                             std::vector<FilterTarget>& targets) const;
   static void AcceptColumn(const JoinFilterPushdownColumn& column,
                            const LogicalType& storage_type,
                            std::vector<JoinFilterPushdownColumn>& accepted);
   static void PushdownProjectionColumns(
-    LogicalProjection& proj,
-    const std::vector<JoinFilterPushdownColumn>& columns,
+    LogicalProjection& proj, std::span<const JoinFilterPushdownColumn> columns,
     std::vector<JoinFilterPushdownColumn>& projected_columns);
   static void PushdownAggregateColumns(
-    LogicalAggregate& aggr,
-    const std::vector<JoinFilterPushdownColumn>& columns,
+    LogicalAggregate& aggr, std::span<const JoinFilterPushdownColumn> columns,
     std::vector<JoinFilterPushdownColumn>& group_columns);
   static void PushdownDistinctOnColumns(
     const LogicalDistinct& distinct,
-    const std::vector<JoinFilterPushdownColumn>& columns,
+    std::span<const JoinFilterPushdownColumn> columns,
     std::vector<JoinFilterPushdownColumn>& on_columns);
   static std::vector<JoinFilterPushdownColumn> ExpandEquivalentFilterColumns(
     const filter_equality_graph_t& equalities,
-    const std::vector<JoinFilterPushdownColumn>& columns);
+    std::span<const JoinFilterPushdownColumn> columns);
   static void AddFilterEquality(filter_equality_graph_t& equalities,
                                 ColumnBinding lhs, ColumnBinding rhs);
   static void CollectJoinFilterEqualities(const LogicalComparisonJoin& join,
@@ -363,7 +347,7 @@ class FilterTargetFinder {
 };
 
 void FilterTargetFinder::PushdownProjectionColumns(
-  LogicalProjection& proj, const std::vector<JoinFilterPushdownColumn>& columns,
+  LogicalProjection& proj, std::span<const JoinFilterPushdownColumn> columns,
   std::vector<JoinFilterPushdownColumn>& projected_columns) {
   projected_columns.reserve(columns.size());
   for (auto& filter : columns) {
@@ -381,7 +365,7 @@ void FilterTargetFinder::PushdownProjectionColumns(
 }
 
 void FilterTargetFinder::PushdownAggregateColumns(
-  LogicalAggregate& aggr, const std::vector<JoinFilterPushdownColumn>& columns,
+  LogicalAggregate& aggr, std::span<const JoinFilterPushdownColumn> columns,
   std::vector<JoinFilterPushdownColumn>& group_columns) {
   for (auto& filter : columns) {
     if (filter.probe_column_index.table_index != aggr.group_index) {
@@ -407,7 +391,7 @@ void FilterTargetFinder::PushdownAggregateColumns(
 
 void FilterTargetFinder::PushdownDistinctOnColumns(
   const LogicalDistinct& distinct,
-  const std::vector<JoinFilterPushdownColumn>& columns,
+  std::span<const JoinFilterPushdownColumn> columns,
   std::vector<JoinFilterPushdownColumn>& on_columns) {
   for (auto& filter : columns) {
     if (absl::c_any_of(
@@ -470,7 +454,7 @@ void FilterTargetFinder::AcceptColumn(
 }
 
 void FilterTargetFinder::FindScanFilterTargets(
-  LogicalGet& get, const std::vector<JoinFilterPushdownColumn>& columns,
+  LogicalGet& get, std::span<const JoinFilterPushdownColumn> columns,
   std::vector<FilterTarget>& targets) const {
   if ((for_scan_order ? !get.function.set_scan_order
                       : !get.function.filter_pushdown) ||
@@ -501,8 +485,7 @@ void FilterTargetFinder::FindScanFilterTargets(
 }
 
 void FilterTargetFinder::FindSetOperationFilterTargets(
-  LogicalSetOperation& setop,
-  const std::vector<JoinFilterPushdownColumn>& columns,
+  LogicalSetOperation& setop, std::span<const JoinFilterPushdownColumn> columns,
   std::vector<FilterTarget>& targets) {
   for (auto& child : setop.children) {
     std::vector<JoinFilterPushdownColumn> child_columns;
@@ -647,7 +630,7 @@ struct EquivalentFilterColumn {
 std::vector<JoinFilterPushdownColumn>
 FilterTargetFinder::ExpandEquivalentFilterColumns(
   const filter_equality_graph_t& equalities,
-  const std::vector<JoinFilterPushdownColumn>& columns) {
+  std::span<const JoinFilterPushdownColumn> columns) {
   D_ASSERT(!equalities.empty());
   std::vector<EquivalentFilterColumn> pending;
   irs::containers::FlatHashSet<EquivalentFilterColumn,
@@ -742,7 +725,7 @@ void FilterTargetFinder::FindJoinFilterTargets(
 }
 
 void FilterTargetFinder::FindWindowFilterTargets(
-  LogicalWindow& window, const std::vector<JoinFilterPushdownColumn>& columns,
+  LogicalWindow& window, std::span<const JoinFilterPushdownColumn> columns,
   std::vector<FilterTarget>& targets) {
   std::vector<JoinFilterPushdownColumn> partition_columns;
   for (auto& filter : columns) {

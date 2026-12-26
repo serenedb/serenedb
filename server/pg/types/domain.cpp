@@ -125,7 +125,7 @@ std::vector<duckdb::idx_t> CheckValues(const DomainCastData& data,
     const auto size =
       std::min<duckdb::idx_t>(STANDARD_VECTOR_SIZE, count - offset);
     duckdb::DataChunk chunk;
-    chunk.InitializeEmpty(std::vector<duckdb::LogicalType>{data.base_type});
+    chunk.InitializeEmpty(std::span(&data.base_type, 1));
     if (size == count) {
       chunk.data[0].Reinterpret(values);
     } else {

@@ -55,7 +55,7 @@ static idx_t GetColumnDataScanBatchSize(
 }
 
 static std::vector<column_t> GenerateColumnDataColumnIds(
-  const std::vector<LogicalType>& types) {
+  std::span<const LogicalType> types) {
   std::vector<column_t> column_ids;
   column_ids.reserve(types.size());
   for (idx_t i = 0; i < types.size(); i++) {

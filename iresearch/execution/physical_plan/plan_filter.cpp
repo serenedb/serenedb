@@ -29,7 +29,7 @@ namespace duckdb {
 namespace {
 
 void TrySetMinimum(PhysicalOperator& plan,
-                   const std::vector<std::unique_ptr<Expression>>& filters) {
+                   std::span<const std::unique_ptr<Expression>> filters) {
   auto aggregate = PhysicalHashAggregate::GetLimitable(plan);
   if (!aggregate) {
     return;

@@ -96,7 +96,7 @@ SolrSynonymsTokenizer::SynonymsLines SolrSynonymsTokenizer::ParseSynonymsLines(
 }
 
 SolrSynonymsTokenizer::SynonymsMap SolrSynonymsTokenizer::Parse(
-  const SynonymsLines& lines) {
+  std::span<const SolrSynonymsTokenizer::SynonymsLine> lines) {
   auto visit = [&](auto&& visitor) -> void {
     for (const auto& line : lines) {
       auto& list = line.in.empty() ? line.out : line.in;

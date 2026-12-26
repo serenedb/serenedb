@@ -29,6 +29,7 @@
 #include <iresearch/planner/planner_pass.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/down_cast.hpp>
+#include <span>
 
 namespace sdb::optimizer {
 
@@ -102,7 +103,7 @@ duckdb::LogicalType ClientCastTarget(const duckdb::LogicalType& type) {
 
 namespace {
 
-bool AnyNeedsClientCast(const std::vector<duckdb::LogicalType>& types) {
+bool AnyNeedsClientCast(std::span<const duckdb::LogicalType> types) {
   for (const auto& t : types) {
     if (NeedsClientCast(t)) {
       return true;

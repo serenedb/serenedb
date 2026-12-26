@@ -113,7 +113,7 @@ void LogicalOperator::SetEstimatedCardinality(idx_t _estimated_cardinality) {
 
 // LCOV_EXCL_START
 std::string LogicalOperator::ColumnBindingsToString(
-  const std::vector<ColumnBinding>& bindings) {
+  std::span<const ColumnBinding> bindings) {
   return absl::StrCat("{", absl::StrJoin(bindings, ", ", ToStringFormatter()),
                       "}");
 }
@@ -209,7 +209,7 @@ std::vector<ColumnBinding> LogicalOperator::GenerateColumnBindings(
 
 std::vector<LogicalType> LogicalOperator::MapTypes(
   const std::vector<LogicalType>& types,
-  const std::vector<ProjectionIndex>& projection_map) {
+  std::span<const ProjectionIndex> projection_map) {
   if (projection_map.empty()) {
     return types;
   } else {
@@ -224,7 +224,7 @@ std::vector<LogicalType> LogicalOperator::MapTypes(
 
 std::vector<ColumnBinding> LogicalOperator::MapBindings(
   const std::vector<ColumnBinding>& bindings,
-  const std::vector<ProjectionIndex>& projection_map) {
+  std::span<const ProjectionIndex> projection_map) {
   if (projection_map.empty()) {
     return bindings;
   } else {

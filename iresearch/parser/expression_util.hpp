@@ -11,7 +11,7 @@
 
 #pragma once
 
-#include <vector>
+#include <span>
 
 #include "iresearch/parser/base_expression.hpp"
 
@@ -23,10 +23,10 @@ class ExpressionUtil {
  public:
   //! ListEquals: check if a list of two expressions is equal (order is
   //! important)
-  static bool ListEquals(const std::vector<std::unique_ptr<Expression>>& a,
-                         const std::vector<std::unique_ptr<Expression>>& b);
-  static bool SetEquals(const std::vector<std::unique_ptr<Expression>>& a,
-                        const std::vector<std::unique_ptr<Expression>>& b);
+  static bool ListEquals(std::span<const std::unique_ptr<Expression>> a,
+                         std::span<const std::unique_ptr<Expression>> b);
+  static bool SetEquals(std::span<const std::unique_ptr<Expression>> a,
+                        std::span<const std::unique_ptr<Expression>> b);
 };
 
 }  // namespace duckdb

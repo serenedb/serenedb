@@ -208,9 +208,9 @@ static bool GetExpressionSide(
 
 // Lower aggregate groups are join keys followed by same-side grouping columns.
 static idx_t CollectLowerSideGroups(
-  TableIndex group_index, const std::vector<ColumnBinding>& join_keys,
-  const std::vector<LogicalType>& join_key_types,
-  const std::vector<std::unique_ptr<Expression>>& aggr_groups, idx_t side,
+  TableIndex group_index, std::span<const ColumnBinding> join_keys,
+  std::span<const LogicalType> join_key_types,
+  std::span<const std::unique_ptr<Expression>> aggr_groups, idx_t side,
   const irs::containers::NodeHashSet<TableIndex> (&side_bindings)[2],
   std::vector<std::unique_ptr<Expression>>& out_groups,
   column_binding_map_t<ColumnBinding>& out_map,
@@ -780,7 +780,7 @@ static bool DEValidateGroups(
 
 static bool DEBuildLowerSides(
   Optimizer& optimizer, const LogicalAggregate& aggr,
-  std::vector<DoubleEagerAggregate>& aggregates,
+  std::span<DoubleEagerAggregate> aggregates,
   const irs::containers::NodeHashSet<TableIndex> (&side_bindings)[2],
   const std::vector<ColumnBinding> (&join_keys)[2],
   const std::vector<LogicalType> (&join_key_types)[2],
@@ -862,7 +862,7 @@ static std::unique_ptr<LogicalComparisonJoin> DECreateJoin(
 }
 
 static bool DECreateUpperAggregates(
-  Optimizer& optimizer, const std::vector<DoubleEagerAggregate>& aggregates,
+  Optimizer& optimizer, std::span<const DoubleEagerAggregate> aggregates,
   const DoubleEagerSide (&sides)[2], LogicalComparisonJoin& new_join,
   const ColumnBinding (&cnt_binding)[2], const LogicalType (&cnt_type)[2],
   const idx_t (&lower_group_count)[2],

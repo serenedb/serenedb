@@ -74,7 +74,7 @@ struct BranchResult {
 };
 
 static optional_idx FindExpression(
-  const std::vector<std::unique_ptr<Expression>>& expressions,
+  std::span<const std::unique_ptr<Expression>> expressions,
   const Expression& needle) {
   for (idx_t expr_idx = 0; expr_idx < expressions.size(); expr_idx++) {
     if (Expression::Equals(*expressions[expr_idx], needle)) {
@@ -150,9 +150,9 @@ static std::unique_ptr<BoundAggregateExpression> CreateFinalAggregate(
 static std::unique_ptr<LogicalOperator> CreateProjection(
   Optimizer& optimizer, std::unique_ptr<LogicalOperator> child,
   TableIndex child_group_index, TableIndex child_aggregate_index,
-  const std::vector<std::unique_ptr<Expression>>& groups,
-  const std::vector<std::unique_ptr<Expression>>& aggregates,
-  const std::vector<idx_t>& aggregate_indices, TableIndex& projection_index) {
+  std::span<const std::unique_ptr<Expression>> groups,
+  std::span<const std::unique_ptr<Expression>> aggregates,
+  std::span<const idx_t> aggregate_indices, TableIndex& projection_index) {
   std::vector<std::unique_ptr<Expression>> projection_expressions;
   projection_expressions.reserve(groups.size() + aggregate_indices.size());
   for (idx_t group_idx = 0; group_idx < groups.size(); group_idx++) {
@@ -270,8 +270,8 @@ static void RebindRewriteExpression(
 }
 
 static optional_idx FindExpression(
-  const std::vector<std::unique_ptr<Expression>>& expressions,
-  const std::vector<std::unique_ptr<Expression>>& additional,
+  std::span<const std::unique_ptr<Expression>> expressions,
+  std::span<const std::unique_ptr<Expression>> additional,
   const Expression& needle) {
   auto result = FindExpression(expressions, needle);
   if (result.IsValid()) {
@@ -644,9 +644,9 @@ static BranchResult CreateRegularBranch(
 }
 
 static std::unique_ptr<LogicalOperator> JoinBranches(
-  const std::vector<BranchResult>& branches,
+  std::span<const BranchResult> branches,
   std::vector<std::unique_ptr<LogicalOperator>> branch_plans,
-  const std::vector<std::unique_ptr<Expression>>& groups) {
+  std::span<const std::unique_ptr<Expression>> groups) {
   D_ASSERT(!branch_plans.empty());
   if (groups.empty()) {
     // Ungrouped aggregate branches each produce one row, including for empty

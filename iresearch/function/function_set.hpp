@@ -12,6 +12,7 @@
 #pragma once
 
 #include <memory>
+#include <span>
 #include <vector>
 
 #include "iresearch/function/aggregate_function.hpp"
@@ -29,7 +30,7 @@ class ScalarFunctionSet : public FunctionSet<ScalarFunction> {
   using FunctionSet::FunctionSet;
 
   std::shared_ptr<const ScalarFunction> GetFunctionByArguments(
-    ClientContext& context, const std::vector<LogicalType>& arguments) const;
+    ClientContext& context, std::span<const LogicalType> arguments) const;
 
   void SetFallible() {
     ApplyToFunctions([](ScalarFunction& function) { function.SetFallible(); });
@@ -55,7 +56,7 @@ class AggregateFunctionSet : public FunctionSet<AggregateFunction> {
   using FunctionSet::FunctionSet;
 
   std::shared_ptr<const AggregateFunction> GetFunctionByArguments(
-    ClientContext& context, const std::vector<LogicalType>& arguments) const;
+    ClientContext& context, std::span<const LogicalType> arguments) const;
 };
 
 class WindowFunctionSet : public FunctionSet<WindowFunction> {
@@ -63,7 +64,7 @@ class WindowFunctionSet : public FunctionSet<WindowFunction> {
   using FunctionSet::FunctionSet;
 
   std::shared_ptr<const WindowFunction> GetFunctionByArguments(
-    ClientContext& context, const std::vector<LogicalType>& arguments) const;
+    ClientContext& context, std::span<const LogicalType> arguments) const;
 };
 
 class TableFunctionSet : public FunctionSet<TableFunction> {
@@ -71,7 +72,7 @@ class TableFunctionSet : public FunctionSet<TableFunction> {
   using FunctionSet::FunctionSet;
 
   std::shared_ptr<const TableFunction> GetFunctionByArguments(
-    ClientContext& context, const std::vector<LogicalType>& arguments) const;
+    ClientContext& context, std::span<const LogicalType> arguments) const;
 };
 
 class PragmaFunctionSet : public FunctionSet<PragmaFunction> {

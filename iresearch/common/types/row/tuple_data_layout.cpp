@@ -173,7 +173,7 @@ void TupleDataLayout::Initialize(Aggregates aggregates_p) {
              TupleDataNestednessType::TOP_LEVEL_LAYOUT);
 }
 
-void TupleDataLayout::Initialize(const std::vector<BoundOrderByNode>& orders,
+void TupleDataLayout::Initialize(std::span<const BoundOrderByNode> orders,
                                  const LogicalType& type, bool has_payload) {
   // Reset state
   types.clear();
@@ -232,7 +232,7 @@ void TupleDataLayout::Initialize(const std::vector<BoundOrderByNode>& orders,
 }
 
 idx_t TupleDataLayout::GetSortKeyWidth(
-  const std::vector<BoundOrderByNode>& orders) {
+  std::span<const BoundOrderByNode> orders) {
   idx_t width = 0;
   for (const auto& order : orders) {
     const auto& logical_type = order.expression->GetReturnType();
@@ -251,7 +251,7 @@ idx_t TupleDataLayout::GetSortKeyWidth(
   return width;
 }
 
-idx_t TupleDataLayout::GetSortKeyWidth(const std::vector<LogicalType>& types) {
+idx_t TupleDataLayout::GetSortKeyWidth(std::span<const LogicalType> types) {
   idx_t width = 0;
   for (const auto& type : types) {
     const auto key_width = GetSortKeyWidth(type);
@@ -273,7 +273,7 @@ idx_t TupleDataLayout::GetSortKeyWidth(const LogicalType& type) {
 }
 
 SortKeyType TupleDataLayout::GetSortKeyType(
-  const std::vector<BoundOrderByNode>& orders, const LogicalType& type,
+  std::span<const BoundOrderByNode> orders, const LogicalType& type,
   bool has_payload) {
   return GetSortKeyType(GetSortKeyWidth(orders), type, has_payload);
 }

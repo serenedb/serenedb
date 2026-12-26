@@ -393,7 +393,7 @@ static bool IsStableFactType(const LogicalType& type) {
 }
 
 static bool FactsAreValid(
-  const std::vector<std::pair<std::string, Value>>& facts) {
+  std::span<const std::pair<std::string, Value>> facts) {
   irs::containers::NodeHashSet<std::string> names;
   for (auto& fact : facts) {
     if (fact.first.empty() || !IsStableFactType(fact.second.type()) ||

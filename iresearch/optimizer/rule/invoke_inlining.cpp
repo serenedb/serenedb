@@ -93,7 +93,7 @@ bool IsConstantExtract(const BoundFunctionExpression& function) {
            ExpressionClass::BOUND_CONSTANT;
 }
 
-void CountUses(const Expression& expr, std::vector<ColumnUse>& uses) {
+void CountUses(const Expression& expr, std::span<ColumnUse> uses) {
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_REF) {
     auto index = downCast<BoundReferenceExpression>(expr).Index();
     D_ASSERT(index < uses.size());
@@ -187,8 +187,8 @@ InvokeInliningRule::InvokeInliningRule(ExpressionRewriter& rewriter)
 
 std::unique_ptr<Expression> InvokeInliningRule::Apply(
   LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  std::span<const std::reference_wrapper<Expression>> bindings,
+  bool& changes_made, bool is_root) {
   auto& invoke = downCast<BoundFunctionExpression>(bindings[0].get());
   auto& children = invoke.GetChildrenMutable();
   auto& lambda = downCast<BoundLambdaExpression>(*children[0]);

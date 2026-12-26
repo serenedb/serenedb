@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/clustered_aggregate.hpp"
 #include "iresearch/common/vector/constant_vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
@@ -191,14 +193,14 @@ struct AggregateFinalizeData {
 
 struct AggregateStatisticsInput {
   AggregateStatisticsInput(optional_ptr<FunctionData> bind_data_p,
-                           std::vector<BaseStatistics>& child_stats_p,
+                           std::span<BaseStatistics> child_stats_p,
                            optional_ptr<NodeStatistics> node_stats_p)
     : bind_data(bind_data_p),
       child_stats(child_stats_p),
       node_stats(node_stats_p) {}
 
   optional_ptr<FunctionData> bind_data;
-  std::vector<BaseStatistics>& child_stats;
+  std::span<BaseStatistics> child_stats;
   optional_ptr<NodeStatistics> node_stats;
 };
 

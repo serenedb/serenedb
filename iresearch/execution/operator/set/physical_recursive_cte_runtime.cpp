@@ -423,7 +423,7 @@ static bool IsDirectRecursiveKeyProbe(const PhysicalOperator& op,
 
 static std::unique_ptr<RecursiveCTEPipelineSchedulePlan>
 BuildRecursivePipelineSchedulePlan(
-  const std::vector<std::shared_ptr<MetaPipeline>>& meta_pipelines,
+  std::span<const std::shared_ptr<MetaPipeline>> meta_pipelines,
   const PhysicalRecursiveCTE& recursive_cte) {
   // The generic schedule is the single source of truth for pipeline lifecycle
   // and dependencies. Recursive execution projects out initialize/complete
@@ -671,7 +671,7 @@ static bool PipelineIsRepeatable(
 }
 
 static reference_set_t<const MetaPipeline> FindInvariantRecursiveMetaPipelines(
-  const std::vector<std::shared_ptr<MetaPipeline>>& meta_pipelines,
+  std::span<const std::shared_ptr<MetaPipeline>> meta_pipelines,
   TableIndex cte_index,
   const reference_set_t<const PhysicalOperator>& non_repeatable_operators) {
   // By default the recursive executor reruns every meta-pipeline in the
@@ -864,8 +864,8 @@ static void ProcessRecursiveExecutorTasks(Executor& executor,
   executor.context.InterruptCheck();
 }
 
-static void WaitForRecursiveEvents(
-  Executor& executor, std::vector<std::shared_ptr<Event>>& events) {
+static void WaitForRecursiveEvents(Executor& executor,
+                                   std::span<std::shared_ptr<Event>> events) {
   const auto finished = [&events] {
     for (auto& event : events) {
       if (!event->IsFinished()) {

@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <numeric>
+#include <span>
 #include <string>
 
 #include "iresearch/common/helper.hpp"
@@ -48,8 +49,7 @@ int64_t DayOf(int64_t micros) {
          DateTruncTable::FIRST_DAY;
 }
 
-void Fill(std::vector<ZoneDay>& days, int64_t& next, int64_t end,
-          int32_t offset) {
+void Fill(std::span<ZoneDay> days, int64_t& next, int64_t end, int32_t offset) {
   const auto limit = std::min<int64_t>(end, DateTruncTable::DAY_COUNT);
   for (; next < limit; next++) {
     days[UnsafeNumericCast<idx_t>(next)] = {ZoneLUT::NO_TRANSITION, offset,
@@ -57,8 +57,8 @@ void Fill(std::vector<ZoneDay>& days, int64_t& next, int64_t end,
   }
 }
 
-void Attach(std::vector<ZoneDay>& days, int64_t& next, int64_t first,
-            int64_t last, const ZoneDay& transition) {
+void Attach(std::span<ZoneDay> days, int64_t& next, int64_t first, int64_t last,
+            const ZoneDay& transition) {
   Fill(days, next, first, transition.before);
   for (auto day = std::max<int64_t>(first, 0);
        day <= last && day < DateTruncTable::DAY_COUNT; day++) {

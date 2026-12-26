@@ -72,8 +72,8 @@ static LogicalPlanVerificationIssue UnsupportedExpression(
 }
 
 static inline bool ChildrenAreConsistentWithArguments(
-  const std::vector<std::unique_ptr<Expression>>& children,
-  const std::vector<LogicalType>& arguments) {
+  std::span<const std::unique_ptr<Expression>> children,
+  std::span<const LogicalType> arguments) {
   if (children.size() != arguments.size()) {
     return false;
   }
@@ -733,7 +733,7 @@ BoundExpressionSQLExportResult BoundExpressionSQLExportState::ExportChild(
 }
 
 void BoundExpressionSQLExportState::ExportChildren(
-  const std::vector<std::unique_ptr<Expression>>& source,
+  std::span<const std::unique_ptr<Expression>> source,
   const LogicalPlanVerificationPath& path,
   std::vector<std::unique_ptr<ParsedExpression>>& result,
   std::vector<LogicalPlanVerificationIssue>& issues,
@@ -746,7 +746,7 @@ void BoundExpressionSQLExportState::ExportChildren(
 }
 
 void BoundExpressionSQLExportState::ExportChildren(
-  const std::vector<ChildExpression>& source,
+  std::span<const ChildExpression> source,
   const LogicalPlanVerificationPath& path,
   std::vector<std::unique_ptr<ParsedExpression>>& result,
   std::vector<LogicalPlanVerificationIssue>& issues) {

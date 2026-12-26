@@ -93,7 +93,7 @@ struct LiftDependency {
 };
 
 static std::unique_ptr<LogicalOperator>& GetPathTarget(
-  const std::vector<PathStep>& path) {
+  std::span<const PathStep> path) {
   D_ASSERT(!path.empty());
   auto& last_step = path.back();
   return last_step.op.get().children[last_step.child_index];
@@ -193,7 +193,7 @@ static column_binding_map_t<idx_t> CountReferencingExpressions(
 
 static idx_t GetExclusiveInputWidth(
   const column_binding_map_t<idx_t>& reference_counts,
-  const std::vector<ExpressionBindingWidth>& binding_widths) {
+  std::span<const ExpressionBindingWidth> binding_widths) {
   idx_t result = 0;
   for (auto& binding_width : binding_widths) {
     auto entry = reference_counts.find(binding_width.binding);
@@ -321,7 +321,7 @@ static bool TraceProjectionResult(LogicalProjection& projection,
 
 static bool FindLiftPlacement(
   LogicalProjection& projection, idx_t expression_index,
-  const std::vector<PathStep>& ancestors,
+  std::span<const PathStep> ancestors,
   const column_binding_map_t<std::unique_ptr<BaseStatistics>>& statistics_map,
   const column_binding_map_t<idx_t>& reference_counts, LiftPlacement& result) {
   auto& expression = *projection.expressions[expression_index];
@@ -499,7 +499,7 @@ static optional_ptr<LogicalOperator> FindParent(LogicalOperator& op,
 
 static ColumnBinding ResolveBinding(
   const ColumnBinding& binding,
-  const std::vector<std::pair<ColumnBinding, ColumnBinding>>& replacements) {
+  std::span<const std::pair<ColumnBinding, ColumnBinding>> replacements) {
   auto result = binding;
   for (idx_t iteration = 0; iteration <= replacements.size(); iteration++) {
     bool replaced = false;
@@ -521,7 +521,7 @@ static ColumnBinding ResolveBinding(
 
 static void ReplaceRebuiltBindings(
   LogicalOperator& root,
-  const std::vector<std::pair<ColumnBinding, ColumnBinding>>& replacements,
+  std::span<const std::pair<ColumnBinding, ColumnBinding>> replacements,
   optional_ptr<LogicalOperator> lowest_rebuilt) {
   ColumnBindingReplacer replacer;
   for (auto& replacement : replacements) {
@@ -534,7 +534,7 @@ static void ReplaceRebuiltBindings(
 
 static void RemapParentProjectionMap(
   optional_ptr<LogicalOperator> parent, idx_t child_index,
-  const std::vector<ColumnBinding>& old_bindings,
+  std::span<const ColumnBinding> old_bindings,
   const std::vector<ColumnBinding>& new_bindings) {
   if (!parent) {
     return;
@@ -572,7 +572,7 @@ static ProjectionRewrite RebuildProjection(
   column_binding_map_t<std::unique_ptr<BaseStatistics>>& statistics_map,
   std::unique_ptr<LogicalOperator>& root, LogicalProjection& projection,
   const column_binding_set_t& removed_bindings,
-  std::vector<LiftDependency>& dependencies,
+  std::span<LiftDependency> dependencies,
   std::vector<std::pair<ColumnBinding, ColumnBinding>>& binding_replacements,
   optional_ptr<LogicalOperator>& lowest_rebuilt) {
   auto projection_ptr = FindOperator(root, projection);
@@ -665,7 +665,7 @@ static ProjectionRewrite RebuildProjection(
 
 static void RewriteLiftedExpression(
   std::unique_ptr<Expression>& expression,
-  const std::vector<LiftDependency>& dependencies) {
+  std::span<const LiftDependency> dependencies) {
   ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
     expression,
     [&](BoundColumnRefExpression& colref, std::unique_ptr<Expression>&) {
@@ -857,7 +857,7 @@ static void ApplyLiftPlacement(
   replacer.VisitOperator(*root);
 }
 
-static bool HasLiftTarget(const std::vector<PathStep>& ancestors) {
+static bool HasLiftTarget(std::span<const PathStep> ancestors) {
   for (idx_t ancestor_idx = ancestors.size(); ancestor_idx > 0;
        ancestor_idx--) {
     auto& op = ancestors[ancestor_idx - 1].op.get();

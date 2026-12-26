@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/enums/date_part_specifier.hpp"
 #include "iresearch/optimizer/rule.hpp"
 
@@ -83,7 +85,7 @@ class DateTruncSimplificationRule : public Rule {
 
   std::unique_ptr<Expression> Apply(
     LogicalOperator& op,
-    std::vector<std::reference_wrapper<Expression>>& bindings,
+    std::span<const std::reference_wrapper<Expression>> bindings,
     bool& changes_made, bool is_root) override;
 
   static std::string DatePartToFunc(const DatePartSpecifier& date_part);

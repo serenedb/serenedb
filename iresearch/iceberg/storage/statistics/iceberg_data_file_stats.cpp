@@ -26,7 +26,7 @@
 namespace duckdb {
 namespace {
 
-static bool HasMapParent(const std::vector<std::string>& column_names,
+static bool HasMapParent(std::span<const std::string> column_names,
                          const IcebergTableSchema& table_schema) {
   std::vector<Identifier> path;
   for (idx_t i = 0; i + 1 < column_names.size(); i++) {

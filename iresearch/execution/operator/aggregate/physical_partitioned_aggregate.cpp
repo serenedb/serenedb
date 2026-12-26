@@ -42,9 +42,9 @@ OperatorPartitionInfo PhysicalPartitionedAggregate::RequiredPartitionInfo()
 //===--------------------------------------------------------------------===//
 class PartitionedAggregateLocalSinkState : public LocalSinkState {
  public:
-  PartitionedAggregateLocalSinkState(
-    const PhysicalPartitionedAggregate& op,
-    const std::vector<LogicalType>& child_types, ExecutionContext& context)
+  PartitionedAggregateLocalSinkState(const PhysicalPartitionedAggregate& op,
+                                     std::span<const LogicalType> child_types,
+                                     ExecutionContext& context)
     : execute_state(context.client, op.aggregates, child_types) {}
 
   //! The current partition

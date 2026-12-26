@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/types/variant_iterator.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
@@ -71,7 +73,7 @@ struct VariantPathFunction {
   //! Executes a single path and writes RESULT_TYPE per input row.
   template<typename RESULT_TYPE, typename WRITE_FUNCTION>
   static void ExecuteUnary(const Vector& input,
-                           const std::vector<VariantPathComponent>& path,
+                           std::span<const VariantPathComponent> path,
                            Vector& result, const idx_t count,
                            const WRITE_FUNCTION& write_fn) {
     const VectorIterator<VectorVariantType> variants(input);
@@ -93,7 +95,7 @@ struct VariantPathFunction {
   template<typename RESULT_TYPE, typename WRITE_FUNCTION>
   static void ExecuteMany(
     const Vector& input,
-    const std::vector<std::vector<VariantPathComponent>>& paths, Vector& result,
+    std::span<const std::vector<VariantPathComponent>> paths, Vector& result,
     const idx_t count, const WRITE_FUNCTION& write_fn) {
     const VectorIterator<VectorVariantType> variants(input);
 
@@ -122,7 +124,7 @@ struct VariantPathFunction {
   //! or unshredded. Returns nullopt if the path is missing in the VARIANT, and
   //! the present value with VariantNode otherwise.
   static std::optional<VariantNode> ResolvePath(
-    VariantNode node, const std::vector<VariantPathComponent>& path) {
+    VariantNode node, std::span<const VariantPathComponent> path) {
     for (const auto& component : path) {
       if (component.lookup_mode == VariantChildLookupMode::BY_INDEX) {
         throw InternalException(

@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/types/row/partitioned_tuple_data.hpp"
 
@@ -19,7 +21,7 @@ namespace duckdb {
 class PartitionKeyTracker {
  public:
   PartitionKeyTracker(Allocator& allocator,
-                      const std::vector<LogicalType>& key_types);
+                      std::span<const LogicalType> key_types);
 
   void Reset(idx_t radix_bits);
   bool CanBypass(idx_t hash_bin) const;
@@ -63,7 +65,7 @@ class PartitionKeyTracker {
 class RepartitionKeyTracker : public PartitionedTupleDataRepartitionKeyTracker {
  public:
   RepartitionKeyTracker(Allocator& allocator, PartitionKeyTracker& tracker,
-                        const std::vector<LogicalType>& key_types,
+                        std::span<const LogicalType> key_types,
                         const std::vector<column_t>& partition_key_ids);
 
   void RepartitionChunk(TupleDataCollection& source_partition,

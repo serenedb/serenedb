@@ -42,12 +42,11 @@ struct SetOpAliasGatherer {
   explicit SetOpAliasGatherer(SelectBindState& bind_state_p)
     : bind_state(bind_state_p) {}
 
-  void GatherAliases(BoundStatement& stmt,
-                     const std::vector<idx_t>& reorder_idx);
+  void GatherAliases(BoundStatement& stmt, std::span<const idx_t> reorder_idx);
   void GatherSetOpAliases(SetOperationType setop_type,
-                          const std::vector<Identifier>& names,
-                          std::vector<BoundStatement>& bound_children,
-                          const std::vector<idx_t>& reorder_idx);
+                          std::span<const Identifier> names,
+                          std::span<BoundStatement> bound_children,
+                          std::span<const idx_t> reorder_idx);
 
  private:
   SelectBindState& bind_state;
@@ -79,7 +78,7 @@ std::vector<Identifier> NumberedNames(const BoundStatement& stmt) {
 }  // namespace
 
 void SetOpAliasGatherer::GatherAliases(BoundStatement& stmt,
-                                       const std::vector<idx_t>& reorder_idx) {
+                                       std::span<const idx_t> reorder_idx) {
   if (stmt.extra_info.setop_type != SetOperationType::NONE) {
     GatherSetOpAliases(stmt.extra_info.setop_type, NumberedNames(stmt),
                        stmt.extra_info.bound_children, reorder_idx);
@@ -119,9 +118,9 @@ void SetOpAliasGatherer::GatherAliases(BoundStatement& stmt,
 }
 
 void SetOpAliasGatherer::GatherSetOpAliases(
-  SetOperationType setop_type, const std::vector<Identifier>& stmt_names,
-  std::vector<BoundStatement>& bound_children,
-  const std::vector<idx_t>& reorder_idx) {
+  SetOperationType setop_type, std::span<const Identifier> stmt_names,
+  std::span<BoundStatement> bound_children,
+  std::span<const idx_t> reorder_idx) {
   // create new reorder index
   if (setop_type == SetOperationType::UNION_BY_NAME) {
     auto& setop_names = stmt_names;
@@ -154,7 +153,7 @@ void SetOpAliasGatherer::GatherSetOpAliases(
 }
 
 static void GatherAliases(BoundSetOperationNode& root,
-                          std::vector<BoundStatement>& child_statements,
+                          std::span<BoundStatement> child_statements,
                           SelectBindState& bind_state) {
   SetOpAliasGatherer gatherer(bind_state);
   std::vector<idx_t> reorder_idx;
@@ -320,8 +319,8 @@ static bool ModifiersReferenceColumns(const SetOperationNode& statement) {
 }
 
 static void GatherSetOpBinders(
-  std::vector<BoundStatement>& children,
-  std::vector<std::shared_ptr<Binder>>& binders,
+  std::span<BoundStatement> children,
+  std::span<std::shared_ptr<Binder>> binders,
   std::vector<std::reference_wrapper<Binder>>& result) {
   for (auto& child_binder : binders) {
     result.push_back(*child_binder);

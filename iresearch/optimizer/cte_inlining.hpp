@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/insertion_order_preserving_map.hpp"
 #include "iresearch/planner/expression/list.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
@@ -50,7 +52,7 @@ class CTEInlining {
                              const SubtreeInfo& definition,
                              const SubtreeInfo& body, bool knows_volatility);
   idx_t Inline(LogicalOperator& materialized_cte,
-               const std::vector<idx_t>& scan_ids, bool requires_copy);
+               std::span<const idx_t> scan_ids, bool requires_copy);
   void RemoveCTE(std::unique_ptr<LogicalOperator>& op, bool definition_moved);
   bool RegisterScans(std::unique_ptr<LogicalOperator>& op);
   void UnregisterScans(LogicalOperator& op);

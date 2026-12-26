@@ -185,8 +185,8 @@ enum class ExecuteSQLSingleValueResult {
   NULL_RESULT,
 };
 
-typedef MetadataResult (*metadata_command_t)(
-  ShellState& state, const std::vector<std::string>& args);
+typedef MetadataResult (*metadata_command_t)(ShellState& state,
+                                             std::span<const std::string> args);
 
 struct CommandLineOption {
   const char* option;
@@ -457,14 +457,14 @@ struct ShellState {
   void PopOutputMode();
   std::string EscapeCString(std::string_view z);
   bool SetOutputMode(const std::string& mode, const char* tbl_name);
-  bool ImportData(const std::vector<std::string>& args);
-  bool SetOutputFile(const std::vector<std::string>& args,
+  bool ImportData(std::span<const std::string> args);
+  bool SetOutputFile(std::span<const std::string> args,
                      OutputCommand output_command);
   bool ReadFromFile(const std::string& file);
-  MetadataResult DisplaySchemas(const std::vector<std::string>& args);
-  MetadataResult DisplayIndexes(const std::vector<std::string>& args);
-  MetadataResult DisplayTables(const std::vector<std::string>& args);
-  MetadataResult DisplayManual(const std::vector<std::string>& args);
+  MetadataResult DisplaySchemas(std::span<const std::string> args);
+  MetadataResult DisplayIndexes(std::span<const std::string> args);
+  MetadataResult DisplayTables(std::span<const std::string> args);
+  MetadataResult DisplayManual(std::span<const std::string> args);
   void ShowConfiguration();
   void ClearInterrupt();
   void StartInterruptWatcher();
@@ -496,7 +496,7 @@ struct ShellState {
   //! Route EXPLAIN ANALYZE output through the shell's direct-printing renderer
   //! when on an interactive console
   void SetupPrettyExplain(duckdb::SQLStatement& statement);
-  void RenderTableMetadata(std::vector<ShellTableInfo>& result);
+  void RenderTableMetadata(std::span<ShellTableInfo> result);
 
   void PrintDatabaseError(const std::string& zErr);
   void PrintDatabaseError(ErrorData error, std::string_view query = {});
@@ -649,13 +649,13 @@ struct ShellState {
   bool HighlightResults() const;
 
   static MetadataResult SetNullValue(ShellState& state,
-                                     const std::vector<std::string>& args);
+                                     std::span<const std::string> args);
   static MetadataResult SetSeparator(ShellState& state,
-                                     const std::vector<std::string>& args);
+                                     std::span<const std::string> args);
   static MetadataResult EnableSafeMode(ShellState& state,
-                                       const std::vector<std::string>& args);
+                                       std::span<const std::string> args);
   static MetadataResult ToggleTimer(ShellState& state,
-                                    const std::vector<std::string>& args);
+                                    std::span<const std::string> args);
   SuccessState ChangeDirectory(const std::string& path);
   SuccessState ShowDatabases();
   void CloseOutputFile(FILE* file);

@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <span>
 #include <vector>
 
 #include "iresearch/common/common.hpp"
@@ -93,7 +94,7 @@ struct JoinOrderOperator {
 class JoinOrderConflictDetector {
  public:
   static void Build(
-    std::vector<std::unique_ptr<JoinOrderOperator>>& operators,
+    std::span<std::unique_ptr<JoinOrderOperator>> operators,
     JoinRelationSetManager& set_manager,
     const irs::containers::NodeHashMap<TableIndex, RelationIndex>&
       relation_mapping,

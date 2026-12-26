@@ -192,8 +192,8 @@ static LogicalPlanSQLExportResult ExportJoin(
   if (right.HasError()) {
     return LogicalPlanSQLExportResult::Failure(right);
   }
-  std::vector<std::reference_wrapper<const LogicalPlanSQLExportedChild>>
-    children{left.GetValue(), right.GetValue()};
+  const std::reference_wrapper<const LogicalPlanSQLExportedChild> children[] = {
+    left.GetValue(), right.GetValue()};
   LogicalPlanSQLExportHelpers::PropagateSemanticTypes(fields.GetValue(),
                                                       children);
   auto left_plain =

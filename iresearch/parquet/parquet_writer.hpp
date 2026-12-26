@@ -19,6 +19,7 @@
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -105,13 +106,10 @@ class ParquetWriteTransformData {
 
  public:
   ColumnDataCollection& ApplyTransform(ColumnDataCollection& input);
-  bool MatchesTypes(const std::vector<LogicalType>& other_types) const;
 
  private:
   //! The buffer to store the transformed chunks of a rowgroup
   ColumnDataCollection buffer;
-  //! The types used to bind the expressions and initialize the buffer
-  std::vector<LogicalType> types;
   //! The expression(s) to apply to the input chunk
   std::vector<std::unique_ptr<Expression>> expressions;
   //! The expression executor used to transform the input chunk
@@ -128,9 +126,6 @@ struct ParquetWriteLocalState : public LocalFunctionData {
  public:
   ColumnDataCollection buffer;
   ColumnDataAppendState append_state;
-  //! If any of the column writers require a transformation to a different
-  //! shape, this will be initialized and used
-  std::unique_ptr<ParquetWriteTransformData> transform_data;
 };
 
 struct ParquetWriteGlobalState final : public CopyFileGlobalState {
@@ -144,9 +139,6 @@ struct ParquetWriteGlobalState final : public CopyFileGlobalState {
   optional_ptr<const PhysicalOperator> op;
   absl::Mutex lock;
   std::unique_ptr<ColumnDataCollection> combine_buffer;
-  //! If any of the column writers require a transformation to a different
-  //! shape, this will be initialized and used
-  std::unique_ptr<ParquetWriteTransformData> transform_data;
 };
 
 struct ParquetWriterOptions {
@@ -196,16 +188,13 @@ class ParquetWriter {
  public:
   ParquetWriter(
     ClientContext& context, FileSystem& fs, ParquetWriterOptions&& options,
-    const std::vector<std::pair<std::string, std::string>>& kv_metadata);
+    std::span<const std::pair<std::string, std::string>> kv_metadata);
   ~ParquetWriter();
 
  public:
-  void PrepareRowGroup(
-    ColumnDataCollection& buffer, PreparedRowGroup& result,
-    std::unique_ptr<ParquetWriteTransformData>& transform_data);
+  void PrepareRowGroup(ColumnDataCollection& buffer, PreparedRowGroup& result);
   void FlushRowGroup(PreparedRowGroup& row_group);
-  void Flush(ColumnDataCollection& buffer,
-             std::unique_ptr<ParquetWriteTransformData>& transform_data);
+  void Flush(ColumnDataCollection& buffer);
   void Finalize();
 
   static duckdb_parquet::Type::type DuckDBTypeToParquetType(
@@ -266,9 +255,8 @@ class ParquetWriter {
     return options.timestamp_is_adjusted_to_utc;
   }
   const std::string& GetFileName() const { return options.file_name; }
-  void AnalyzeSchema(
-    ColumnDataCollection& buffer,
-    std::vector<std::unique_ptr<ColumnWriter>>& column_writers);
+  void AnalyzeSchema(ColumnDataCollection& buffer,
+                     std::span<std::unique_ptr<ColumnWriter>> column_writers);
 
   template<typename T>
   uint32_t Write(const T& object) {
@@ -299,8 +287,7 @@ class ParquetWriter {
                         optional_ptr<ColumnWriterStatistics> writer_stats);
   void FlushNestedColumnStats(idx_t schema_idx, idx_t null_count,
                               idx_t num_values);
-  void InitializePreprocessing(
-    std::unique_ptr<ParquetWriteTransformData>& transform_data);
+  std::unique_ptr<ParquetWriteTransformData> InitializePreprocessing();
   void InitializeSchemaElements();
 
  private:

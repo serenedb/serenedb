@@ -362,7 +362,7 @@ void SortKeySetPayload(const data_ptr_t row_locations[], const idx_t offset,
 void TupleDataAllocator::InitializeChunkStateInternal(
   TupleDataPinState& pin_state, TupleDataChunkState& chunk_state,
   const bool init_heap,
-  std::vector<std::reference_wrapper<TupleDataChunkPart>>& parts,
+  std::span<std::reference_wrapper<TupleDataChunkPart>> parts,
   optional_ptr<SortKeyPayloadState> sort_key_payload_state) {
   const auto row_locations =
     FlatVector::GetDataMutable<data_ptr_t>(chunk_state.row_locations);

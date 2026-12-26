@@ -6,6 +6,7 @@ target_sources(
         cgroup.cpp
         compression.cpp
         conjunction_acceptor.cpp
+        cpu_groups.cpp
         cpu_features.cpp
         crash_handler.cpp
         crypto_hash.cpp

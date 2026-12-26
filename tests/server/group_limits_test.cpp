@@ -29,6 +29,7 @@
 #include <functional>
 #include <iresearch/common/allocator.hpp>
 #include <iresearch/common/exception.hpp>
+#include <iresearch/common/radix_partitioning.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
@@ -44,6 +45,7 @@
 #include <memory>
 #include <optional>
 #include <random>
+#include <set>
 #include <span>
 #include <string>
 #include <thread>
@@ -264,6 +266,35 @@ TEST(DistinctEstimateTest, RareValuesAreEstimatedBesideFrequentOnes) {
   }
   EXPECT_LE(0.99 * kMost,
             irs::RareValues({10'000, 50'000}, {20'000, 100'000}, kMost));
+}
+
+TEST(DistinctEstimateTest, RowsWithinABoundThatTightensWithEveryNewValue) {
+  constexpr size_t kValues = 4000;
+  Rng rng{77};
+  for (const size_t rows_per_value : {1, 4, 20}) {
+    std::vector<size_t> rows(kValues * rows_per_value);
+    absl::c_generate(rows, [i = size_t{0}]() mutable { return i++ % kValues; });
+    absl::c_shuffle(rows, rng);
+    for (const double part : {0.05, 0.3, 0.7, 1.0}) {
+      SCOPED_TRACE(absl::StrCat(part, " of the values, rows ", rows_per_value));
+      const auto kept = static_cast<size_t>(part * kValues);
+      std::set<size_t> first;
+      size_t within = 0;
+      for (const size_t value : rows) {
+        if (first.size() == kept && value > *first.rbegin()) {
+          continue;
+        }
+        ++within;
+        first.insert(value);
+        if (first.size() > kept) {
+          first.erase(std::prev(first.end()));
+        }
+      }
+      EXPECT_NEAR(
+        static_cast<double>(within) / static_cast<double>(rows.size()),
+        irs::PartWithinBound(part, static_cast<double>(rows_per_value)), 0.02);
+    }
+  }
 }
 
 TEST(KnownRangesTest, OnlyRangesWithoutCommonKeysAreTaken) {
@@ -665,6 +696,44 @@ TEST(FirstGroupsTest, GroupsAreNotSharedWhereFewRowsAreOfNewGroups) {
   }
 }
 
+TEST(FirstGroupsTest, AThreadThatJoinsLateSharesTheGroupsItHas) {
+  constexpr size_t kLimit = 1500;
+  constexpr int64_t kGroupsBefore = 1000;
+  constexpr int64_t kGroups = 100000;
+  const std::vector<LogicalType> types{LogicalType::BIGINT};
+  auto& context = sdb::test::EngineContext();
+  auto& allocator = duckdb::BufferAllocator::Get(context);
+  irs::SharedGroups shared{allocator, kLimit, 2};
+  duckdb::GroupedAggregateHashTable table{context, allocator, types};
+  duckdb::DataChunk chunk;
+  chunk.Initialize(allocator, types);
+  duckdb::DataChunk payload;
+  const auto visit = [&](int64_t begin, int64_t end, const auto& add) {
+    std::vector<int64_t> keys(end - begin);
+    absl::c_iota(keys, begin);
+    VisitChunks(keys, 0, 1, [&](auto rows) {
+      SetKeys(chunk, rows);
+      add();
+    });
+  };
+  visit(0, kGroupsBefore, [&] { table.AddChunk(chunk, payload, {}); });
+  const auto before = table.AllRows();
+  ASSERT_EQ(kGroupsBefore, before.size());
+
+  irs::FirstGroups groups{shared, 2, 0};
+  groups.ShareRowsOf(table);
+  EXPECT_EQ(kGroupsBefore, shared.Size());
+  EXPECT_EQ(kGroupsBefore, groups.OfferedRows());
+  EXPECT_TRUE(table.NewRows().empty());
+
+  visit(0, kGroups, [&] { groups.AddTo(table, chunk, payload, {}); });
+  ASSERT_TRUE(shared.IsFinal());
+  EXPECT_LT(table.Count(), kGroups / 10);
+  for (const auto* const row : before) {
+    EXPECT_TRUE(shared.Knows(table.HashOf(row)));
+  }
+}
+
 TEST(FirstGroupsTest, ManyGroupsBehindRowsOfOneGroupAreLimited) {
   constexpr size_t kLimit = 3000;
   constexpr size_t kRowsOfOne = 100000;
@@ -715,6 +784,11 @@ class BoundedTable {
   }
   std::vector<int64_t> Groups() { return Distinct(Rows()); }
   void SkipLookups() { _table.SkipLookups(); }
+  bool GetsRowsInOrder() { return _groups.GetsRowsInOrder(_table); }
+  void KeepAllGroups(bool keeps_all) {
+    _groups.KeepAllGroups(_table, keeps_all);
+  }
+  size_t Count() const { return _table.Count(); }
   void Abandon() {
     _groups.ForgetTable(_table);
     _table.Abandon();
@@ -824,6 +898,100 @@ TEST(KnownGroupsTest, AFullRoundIsForgottenOnceTheNextOneStarts) {
   EXPECT_TRUE(forgotten.expired());
 }
 
+TEST(GroupsInBoundTest, EveryRowGoesIntoTheTableOfItsHash) {
+  constexpr size_t kDistinct = 5000;
+  constexpr size_t kRows = 100 * STANDARD_VECTOR_SIZE;
+  auto& context = sdb::test::EngineContext();
+  auto& allocator = duckdb::BufferAllocator::Get(context);
+  const std::vector<LogicalType> types{LogicalType::BIGINT};
+  duckdb::GroupLimit group_limit;
+  group_limit.limit = 2 * kDistinct;
+  group_limit.AddColumn(0, duckdb::OrderType::ASCENDING,
+                        duckdb::OrderByNullType::NULLS_LAST);
+  Rng rng{57};
+  for (const size_t most_neighbours : {1, 40, 5000}) {
+    std::vector<int64_t> keys;
+    std::vector<int64_t> sizes(kDistinct);
+    while (keys.size() < kRows) {
+      const size_t key = rng() % kDistinct;
+      const size_t neighbours =
+        std::min(1 + rng() % most_neighbours, kRows - keys.size());
+      keys.insert(keys.end(), neighbours, static_cast<int64_t>(key));
+      sizes[key] += static_cast<int64_t>(neighbours);
+    }
+    for (const size_t radix_bits : {1, 4, 6}) {
+      SCOPED_TRACE(absl::StrCat("up to ", most_neighbours, " neighbours, ",
+                                radix_bits, " bits"));
+      irs::GroupBound bound{allocator, types, group_limit};
+      irs::GroupsInBound in_bound{allocator, bound};
+      std::vector<std::unique_ptr<duckdb::GroupedAggregateHashTable>> tables;
+      for (size_t part = 0; part != size_t{1} << radix_bits; ++part) {
+        tables.push_back(std::make_unique<duckdb::GroupedAggregateHashTable>(
+          context, allocator, types, std::vector<LogicalType>{},
+          std::vector{CountOfRows()}));
+      }
+      duckdb::DataChunk chunk;
+      chunk.Initialize(allocator, types);
+      duckdb::DataChunk payload;
+      VisitChunks(keys, 0, 1, [&](auto rows) {
+        SetKeys(chunk, rows);
+        ASSERT_EQ(rows.size(), in_bound.Select(chunk, payload));
+        in_bound.SplitByHash(radix_bits);
+        size_t rows_of_parts = 0;
+        for (size_t part = 0; part != tables.size(); ++part) {
+          if (in_bound.HasPart(part)) {
+            auto& groups = in_bound.TakePart(part);
+            rows_of_parts += groups.Count();
+            groups.AddTo(*tables[part], {0});
+          }
+        }
+        ASSERT_EQ(rows.size(), rows_of_parts);
+      });
+      std::vector<int64_t> found(kDistinct);
+      for (size_t part = 0; part != tables.size(); ++part) {
+        const auto& table = *tables[part];
+        const auto rows = tables[part]->AllRows();
+        const auto groups =
+          ValuesOf(*table.GetPartitionedData().GetPartitions()[0], rows, 0);
+        for (size_t i = 0; i != rows.size(); ++i) {
+          ASSERT_EQ(part, duckdb::RadixPartitioning::ApplyMask(
+                            table.HashOf(rows[i]), radix_bits));
+          found[groups[i]] +=
+            duckdb::Load<int64_t>(rows[i] + table.GetLayout().GetAggrOffset());
+        }
+      }
+      EXPECT_EQ(sizes, found);
+    }
+  }
+}
+
+TEST(GroupsInBoundTest, CollectedGroupsAreThoseInTheBound) {
+  auto& context = sdb::test::EngineContext();
+  auto& allocator = duckdb::BufferAllocator::Get(context);
+  constexpr size_t kLimit = 10;
+  irs::GroupBound bound{allocator, BoundedTable::kTypes,
+                        BoundedTable::FirstKeys(kLimit)};
+  irs::GroupsInBound in_bound{allocator, bound};
+  duckdb::DataChunk chunk;
+  chunk.Initialize(allocator, BoundedTable::kTypes);
+  duckdb::DataChunk payload;
+  duckdb::DataChunk collected;
+  collected.Initialize(allocator, BoundedTable::kTypes);
+  std::vector<int64_t> keys(STANDARD_VECTOR_SIZE);
+  absl::c_iota(keys, int64_t{0});
+  SetKeys(chunk, keys);
+  const size_t kept = in_bound.Select(chunk, payload);
+  ASSERT_GE(kept, kLimit);
+  ASSERT_LT(kept, keys.size());
+  in_bound.AppendTo(collected, payload);
+  in_bound.AppendTo(collected, payload);
+  ASSERT_EQ(2 * kept, collected.size());
+  const auto* const found = FlatVector::GetData<int64_t>(collected.data[0]);
+  for (size_t i = 0; i != 2 * kept; ++i) {
+    ASSERT_EQ(static_cast<int64_t>(i % kept), found[i]);
+  }
+}
+
 TEST(BoundedGroupsTest, GroupsWhoseRowsWereLeftOutAreBeyondTheBound) {
   using Keys = std::vector<int64_t>;
   auto& allocator = duckdb::Allocator::DefaultAllocator();
@@ -842,6 +1010,78 @@ TEST(BoundedGroupsTest, GroupsWhoseRowsWereLeftOutAreBeyondTheBound) {
     EXPECT_LE(groups.size(), 4);
     EXPECT_EQ((Keys{0, 1, 2}), Keys(groups.begin(), groups.begin() + 3));
   }
+}
+
+TEST(BoundedGroupsTest, NoGroupIsDroppedWhileAllAreKept) {
+  constexpr size_t kLimit = 5000;
+  constexpr size_t kRows = 100000;
+  constexpr uint64_t kGroups = 5400;
+  Rng rng{31};
+  const auto random_keys = [&](uint64_t groups) {
+    std::vector<int64_t> keys(kRows);
+    absl::c_generate(keys,
+                     [&] { return static_cast<int64_t>(rng() % groups); });
+    return keys;
+  };
+  const auto few = random_keys(kGroups);
+  const auto many = random_keys(4 * kGroups);
+  for (const size_t threads : {1, 4}) {
+    SCOPED_TRACE(threads);
+    irs::GroupBound bound{duckdb::Allocator::DefaultAllocator(),
+                          BoundedTable::kTypes,
+                          BoundedTable::FirstKeys(kLimit)};
+    BoundedTable table{bound, threads};
+    const auto add = [&](const std::vector<int64_t>& keys) {
+      VisitChunks(keys, 0, 1, [&](auto rows) { table.Add(rows); });
+    };
+    table.KeepAllGroups(true);
+    add(few);
+    EXPECT_FALSE(bound.boundary.Key().HasValue());
+    EXPECT_EQ(Distinct(few), table.Groups());
+
+    table.KeepAllGroups(false);
+    add(many);
+    ASSERT_TRUE(bound.boundary.Key().HasValue());
+    auto all = few;
+    all.insert(all.end(), many.begin(), many.end());
+    all = Distinct(all);
+    const auto groups = table.Groups();
+    EXPECT_LT(groups.size(), all.size() / 2);
+    EXPECT_TRUE(std::equal(all.begin(), all.begin() + kLimit, groups.begin()));
+  }
+}
+
+TEST(BoundedGroupsTest, AThreadKnowsWhetherItsRowsComeInOrder) {
+  constexpr int64_t kGroups = 20000;
+  constexpr int64_t kBlock = 5000;
+  constexpr int64_t kNear = 50;
+  Rng rng{5};
+  const auto gets_rows_in_order = [&](const auto& key_of, int64_t rows) {
+    std::vector<int64_t> keys(rows);
+    absl::c_generate(keys,
+                     [&, i = int64_t{0}]() mutable { return key_of(i++); });
+    irs::GroupBound bound{duckdb::Allocator::DefaultAllocator(),
+                          BoundedTable::kTypes,
+                          BoundedTable::FirstKeys(2 * kGroups)};
+    BoundedTable table{bound, 4};
+    VisitChunks(keys, 0, 1, [&](auto chunk) { table.Add(chunk); });
+    return table.GetsRowsInOrder();
+  };
+  const auto same = [](int64_t i) { return i; };
+  EXPECT_TRUE(gets_rows_in_order(same, kGroups));
+  EXPECT_TRUE(gets_rows_in_order([](int64_t i) { return -i; }, kGroups));
+  EXPECT_TRUE(gets_rows_in_order([](int64_t i) { return i / 10; }, kGroups));
+  EXPECT_TRUE(gets_rows_in_order(
+    [](int64_t i) { return i % kBlock + (kGroups - i / kBlock) * kBlock; },
+    kGroups));
+  EXPECT_TRUE(gets_rows_in_order(
+    [&](int64_t i) { return i + static_cast<int64_t>(rng() % kNear); },
+    kGroups));
+  EXPECT_FALSE(gets_rows_in_order(
+    [&](int64_t) { return static_cast<int64_t>(rng() % kGroups); }, kGroups));
+  EXPECT_FALSE(gets_rows_in_order(
+    [](int64_t i) { return i % 2 == 0 ? i : 2 * kGroups - i; }, kGroups));
+  EXPECT_FALSE(gets_rows_in_order(same, 50));
 }
 
 TEST(BoundedGroupsTest, GroupsKeepTheirRowsHoweverOftenTheBoundChanges) {

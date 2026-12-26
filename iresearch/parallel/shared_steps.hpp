@@ -42,6 +42,31 @@ public:
 	template <class OP>
 	void Run(const idx_t step_idx, const idx_t units, OP &&operation) {
 		auto &step = steps[step_idx];
+		RunOpenUnits(step, units, operation);
+		if (!SpinsUntilOver(step)) {
+			const absl::ReaderMutexLock guard(lock, absl::Condition(&IsOver, &step));
+		}
+		ThrowIfFailed();
+	}
+
+	template <class OP>
+	bool Help(const idx_t step_idx, const idx_t units, OP &&operation) {
+		auto &step = steps[step_idx];
+		RunOpenUnits(step, units, operation);
+		const auto is_over = IsOver(&step);
+		ThrowIfFailed();
+		return is_over;
+	}
+
+private:
+	struct Step {
+		std::atomic<idx_t> started {0};
+		std::atomic<idx_t> finished {0};
+		std::atomic<bool> is_over {false};
+	};
+
+	template <class OP>
+	void RunOpenUnits(Step &step, const idx_t units, OP &&operation) {
 		idx_t finished = 0;
 		try {
 			for (idx_t unit; (unit = step.started.fetch_add(1, std::memory_order_relaxed)) < units; ++finished) {
@@ -65,21 +90,14 @@ public:
 			const absl::MutexLock guard(lock);
 			step.is_over.store(true, std::memory_order_release);
 		}
-		if (!SpinsUntilOver(step)) {
-			const absl::ReaderMutexLock guard(lock, absl::Condition(&IsOver, &step));
-		}
+	}
+
+	void ThrowIfFailed() {
 		if (has_failed.load(std::memory_order_relaxed)) {
 			const absl::MutexLock guard(lock);
 			error.Throw();
 		}
 	}
-
-private:
-	struct Step {
-		std::atomic<idx_t> started {0};
-		std::atomic<idx_t> finished {0};
-		std::atomic<bool> is_over {false};
-	};
 
 	static bool IsOver(const Step *step) {
 		return step->is_over.load(std::memory_order_acquire);

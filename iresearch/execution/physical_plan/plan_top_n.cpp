@@ -48,6 +48,8 @@ static bool TryLimitGroups(ClientContext &context, PhysicalOperator &plan, const
 	GroupLimit group_limit;
 	group_limit.limit = limit;
 	group_limit.input_rows = aggregate->children[0].get().estimated_cardinality;
+	group_limit.keys_in_order = data.group_limit.keys_in_order;
+	group_limit.needs_order = true;
 	for (auto &order : op.orders) {
 		if (order.expression->GetExpressionType() != ExpressionType::BOUND_REF) {
 			return false;
@@ -61,7 +63,8 @@ static bool TryLimitGroups(ClientContext &context, PhysicalOperator &plan, const
 	}
 	const auto filters_scan = data.group_limit.FilterColumn() == group_limit.columns[0];
 	if (group_limit.LeadsByGroup(data.groups.size()) && !filters_scan &&
-	    !GroupedAggregateData::TopCutsGroups(context, limit, aggregate->estimated_cardinality)) {
+	    !GroupedAggregateData::TopCutsGroups(context, limit, aggregate->estimated_cardinality,
+	                                         group_limit.keys_in_order)) {
 		return false;
 	}
 	if (filters_scan) {
@@ -74,7 +77,7 @@ static bool TryLimitGroups(ClientContext &context, PhysicalOperator &plan, const
 	    (!orders_all_groups && MayOutgrowMemory(aggregate->groupings[0].Table().GetLayout(), limit))) {
 		return false;
 	}
-	return aggregate->TryFuseTopN(context, true, op.offset) && aggregate->groupings[0].ReturnsSortedGroups();
+	return aggregate->TryFuseTopN(context, op.offset) && aggregate->groupings[0].ReturnsSortedGroups();
 }
 
 static std::vector<idx_t> RebaseColumns(const std::vector<ProjectionIndex> &columns, LogicalOperator &from,

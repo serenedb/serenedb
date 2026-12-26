@@ -80,6 +80,7 @@ class RowSorter {
   size_t SortedRows() const {
     return _sorted_rows.load(std::memory_order_relaxed);
   }
+  double SortedPart() const;
 
   struct Merging {
     std::unique_ptr<RowMerge> merge;

@@ -9,6 +9,7 @@
 #pragma once
 
 #include "iresearch/execution/grouping_set_table.hpp"
+#include "iresearch/planner/group_limit.hpp"
 
 namespace duckdb {
 
@@ -18,7 +19,7 @@ public:
 	               bool is_sorted, idx_t offset);
 
 	static bool Fits(ClientContext &context, const GroupedAggregateData &data, const TupleDataLayout &layout);
-	static bool Sorts(ClientContext &context, idx_t limit);
+	static bool Sorts(ClientContext &context, const GroupLimit &group_limit);
 
 	bool IsSorted() const {
 		return is_sorted;

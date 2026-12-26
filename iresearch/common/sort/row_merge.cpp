@@ -96,7 +96,7 @@ RowMerge::RowMerge(duckdb::ClientContext& context, const RowFormat& format,
   for (const SpilledRun& run : _runs) {
     _rows += run.size;
   }
-  _holds_words = absl::c_all_of(
+  _holds_words = absl::c_any_of(
     _pieces, [&](const SortedPiece& piece) { return HoldsWords(piece); });
   _range.end = std::min(_range.end, _rows);
   SDB_ASSERT(_range.begin < _range.end);
@@ -478,6 +478,9 @@ void RowMerge::SearchPieces(const Border& border, std::span<const Slice> pieces,
     return slice.begin + (gallops ? slice.reach : size / 2);
   };
   Slices searches{pieces.begin(), pieces.end()};
+  absl::c_partition(searches, [&](const Slice& search) {
+    return HoldsWords(_pieces[search.input]);
+  });
   ScratchVector<Item> items(pieces.size());
   while (true) {
     size_t left = 0;
@@ -493,16 +496,18 @@ void RowMerge::SearchPieces(const Border& border, std::span<const Slice> pieces,
       return;
     }
     searches.resize(left);
+    size_t held = 0;
     for (size_t i = 0; i < left; ++i) {
       const SortedPiece& piece = _pieces[searches[i].input];
       const size_t row = next_row(searches[i]);
       items[i].row = piece.Row(row);
-      if (_holds_words) {
+      if (HoldsWords(piece)) {
         LoadHeldWords(piece, row, 1, &items[i]);
+        ++held;
       }
     }
-    if (!_holds_words) {
-      _plan.SortKeys().Load(items.data(), left, 0);
+    if (held != left) {
+      _plan.SortKeys().Load(items.data() + held, left - held, 0);
     }
     for (size_t i = 0; i < left; ++i) {
       Slice& search = searches[i];
@@ -615,13 +620,14 @@ RowMerge::PartSource::PartSource(RowMerge& merge, size_t part)
   _inputs.reserve(pieces + merge._runs.size());
   for (size_t i = 0; i < pieces; ++i) {
     const SortedPiece& piece = merge._pieces[i];
+    const bool holds_words = merge.HoldsWords(piece);
     const size_t end = _until ? _until->rows[i] : piece.size;
     for (size_t begin = _from ? _from->rows[i] : 0; begin < end;) {
       const size_t block_end = std::min(end, piece.BlockEnd(begin));
       _inputs.push_back({
         .first_row = piece.Row(begin),
         .addresses = piece.addresses ? piece.addresses.Data() + begin : nullptr,
-        .words = merge._holds_words ? piece.words.Data() + begin : nullptr,
+        .words = holds_words ? piece.words.Data() + begin : nullptr,
         .size = block_end - begin,
         .piece = &piece,
         .number = i,

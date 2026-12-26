@@ -35,6 +35,7 @@ public:
 	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const final;
 	SinkCombineResultType Combine(ExecutionContext &context, OperatorSinkCombineInput &input) const final;
 	SinkFinalizeType Finalize(ClientContext &client, OperatorSinkFinalizeInput &finalize) const final;
+	ProgressData GetSinkProgress(const GlobalSinkState &gstate, const ProgressData &source_progress) const final;
 
 	DataChunk &ComputePayload(DataChunk &chunk, LocalSinkState &lstate) const;
 	bool TryCollect(OperatorSinkInput &input) const;

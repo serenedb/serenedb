@@ -1159,6 +1159,13 @@ OrderPreservationType PhysicalWindow::SourceOrder() const {
 	return OrderPreservationType::FIXED_ORDER;
 }
 
+ProgressData PhysicalWindow::GetSinkProgress(ClientContext &, GlobalSinkState &gstate,
+                                             const ProgressData source_progress) const {
+	auto &gsink = gstate.Cast<WindowGlobalSinkState>();
+	const absl::MutexLock guard(gsink.lock);
+	return gsink.sort_strategy->GetSinkProgress(*gsink.strategy_sink, source_progress);
+}
+
 ProgressData PhysicalWindow::GetProgress(ClientContext &client, GlobalSourceState &gsource_p) const {
 	auto &gsource = gsource_p.Cast<WindowGlobalSourceState>();
 	const auto finished = gsource.finished.load();

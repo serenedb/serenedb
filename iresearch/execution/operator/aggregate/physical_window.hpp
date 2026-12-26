@@ -71,6 +71,8 @@ public:
 
 	std::unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const override;
 	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
+	ProgressData GetSinkProgress(ClientContext &context, GlobalSinkState &gstate,
+	                             ProgressData source_progress) const override;
 
 	OperatorPartitionInfo RequiredPartitionInfo() const override;
 

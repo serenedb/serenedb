@@ -9,14 +9,14 @@ statement ok
 SET GLOBAL threads = 64;
 
 statement ok
-SET sdb_faults = 'large_group_table_throws';
+SET sdb_faults = 'group_table_throws';
 
 loop i 0 5
 
 statement error
 SELECT max(c) FROM (SELECT page, count(*) AS c FROM visits GROUP BY page ORDER BY page LIMIT 100000) q;
 ----
-db error: ERROR: failed to add groups to a table of 262144 slots<slt:ignore>
+db error: ERROR: failed to add groups to a table of <slt:ignore> slots<slt:ignore>
 
 
 endloop

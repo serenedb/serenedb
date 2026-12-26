@@ -44,6 +44,20 @@ groups	incomplete	smallest
 150000	0	t
 
 query
+SELECT count(*) AS groups, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s) AS incomplete, max(f.k) = (SELECT max(k) FROM (SELECT k FROM by_k ORDER BY k LIMIT 390000) q) AS smallest
+FROM (SELECT k, count(*) AS c, sum(v) AS s FROM visits GROUP BY k ORDER BY k LIMIT 390000) f JOIN by_k t ON f.k = t.k;
+----
+groups	incomplete	smallest
+390000	0	t
+
+query
+SELECT count(*) AS groups, count(DISTINCT f.k) AS keys, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s) AS incomplete
+FROM (SELECT k, count(*) AS c, sum(v) AS s FROM visits GROUP BY k LIMIT 390000) f JOIN by_k t ON f.k = t.k;
+----
+groups	keys	incomplete
+390000	390000	0
+
+query
 SELECT count(*) AS groups, count(DISTINCT f.k) AS keys, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s) AS incomplete
 FROM (SELECT k, count(*) AS c, sum(v) AS s FROM visits GROUP BY k LIMIT 120000) f JOIN by_k t ON f.k = t.k;
 ----
@@ -116,6 +130,39 @@ n	groups	keys	incomplete
 3	45000	45000	0
 
 endloop
+
+statement ok
+CREATE TABLE often AS SELECT (hash(i) % 80000)::BIGINT AS g, i % 7 AS v FROM range(3000000) r(i);
+
+statement ok
+CREATE TABLE by_g AS SELECT g, count(*) AS c, sum(v) AS s FROM often GROUP BY g;
+
+foreach threads 3 8 16
+
+statement ok
+SET threads = ${threads};
+
+query
+SELECT count(*) AS groups, count(DISTINCT f.g) AS keys, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s) AS incomplete
+FROM (SELECT g + 0 * v AS g, count(*) AS c, sum(v) AS s FROM often GROUP BY g + 0 * v LIMIT 50000) f JOIN by_g t ON f.g = t.g;
+----
+groups	keys	incomplete
+50000	50000	0
+
+query
+SELECT count(*) AS groups, count(DISTINCT f.g) AS keys, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s) AS incomplete
+FROM (SELECT g + 0 * v AS g, count(*) AS c, sum(v) AS s FROM often GROUP BY g + 0 * v LIMIT 79000) f JOIN by_g t ON f.g = t.g;
+----
+groups	keys	incomplete
+79000	79000	0
+
+endloop
+
+statement ok
+DROP TABLE often;
+
+statement ok
+DROP TABLE by_g;
 
 statement ok
 DROP TABLE visits;

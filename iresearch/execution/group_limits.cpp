@@ -30,6 +30,7 @@
 #include <numeric>
 #include <utility>
 
+#include "iresearch/common/radix_partitioning.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/bound_result_modifier.hpp"
@@ -114,6 +115,10 @@ void GatherKeys(const GroupBound& bound,
 double RowsPerKeptGroup(size_t threads) {
   constexpr size_t kFewThreads = 2;
   return threads <= kFewThreads ? 2 : 5;
+}
+
+size_t RoomyWhereCached(size_t fewest_slots, size_t cached_slots) {
+  return std::max(fewest_slots, std::min(2 * fewest_slots, cached_slots));
 }
 
 void AddMissing(auto& groups, size_t count, const auto& hash_of,
@@ -323,7 +328,8 @@ void SlotLimit::Tighten() {
 
 CountedGroups::CountedGroups(duckdb::Allocator& allocator, size_t most)
   : LimitedGroups{most},
-    _words{allocator, std::max(most / 4, kLeastCountedWords)} {}
+    _words{allocator, std::max(RoomyWhereCached(most / 8, size_t{1} << 17),
+                               kLeastCountedWords)} {}
 
 void CountedGroups::Expect(duckdb::hash_t hash) const {
   __builtin_prefetch(&_words.At(hash >> 6));
@@ -356,7 +362,9 @@ CountedGroups::Answer CountedGroups::Add(duckdb::hash_t hash, bool is_open) {
 
 SharedGroups::SharedGroups(duckdb::Allocator& allocator, size_t most,
                            size_t threads)
-  : LimitedGroups{most}, _tags{allocator, 4 * MostGroups(most, threads)} {}
+  : LimitedGroups{most},
+    _tags{allocator, RoomyWhereCached(2 * MostGroups(most, threads),
+                                      size_t{1} << 22)} {}
 
 size_t SharedGroups::MostGroups(size_t most, size_t threads) {
   return most + kSharedStep * threads;
@@ -648,14 +656,20 @@ void GroupBoundFilter::Keep(const duckdb::TupleDataCollection& groups,
   rows.resize(kept);
 }
 
+double GroupBoundFilter::KeptPart(const duckdb::TupleDataCollection& groups,
+                                  std::vector<duckdb::data_ptr_t> sample) {
+  const auto sampled = static_cast<double>(sample.size());
+  Keep(groups, sample);
+  return static_cast<double>(sample.size()) / sampled;
+}
+
 double GroupBoundFilter::KeptPart(
   const duckdb::GroupedAggregateHashTable& table) {
   constexpr size_t kSampled = 256;
   std::vector<duckdb::data_ptr_t> rows(kSampled);
-  const size_t sampled = table.GroupRows(rows.data(), rows.size());
-  rows.resize(sampled);
-  Keep(*table.GetPartitionedData().GetPartitions()[0], rows);
-  return static_cast<double>(rows.size()) / static_cast<double>(sampled);
+  rows.resize(table.GroupRows(rows.data(), rows.size()));
+  return KeptPart(*table.GetPartitionedData().GetPartitions()[0],
+                  std::move(rows));
 }
 
 std::vector<duckdb::data_ptr_t> GroupBoundFilter::RowsOf(
@@ -720,9 +734,31 @@ void SelectedGroups::Take(duckdb::DataChunk& groups, duckdb::DataChunk& payload,
   Slice(groups, payload, sel, count);
   _taken_hashes = nullptr;
   if (!duckdb::GroupedAggregateHashTable::MayBeCompressed(*_taken_groups)) {
-    _runs.Hash(*_taken_groups, _hashes);
-    _taken_hashes = &_hashes;
+    Hash();
   }
+}
+
+void SelectedGroups::AppendTo(duckdb::DataChunk& groups,
+                              duckdb::DataChunk& payload) const {
+  groups.Append(*_taken_groups);
+  if (payload.ColumnCount() != 0) {
+    payload.Append(*_taken_payload);
+  }
+}
+
+void SelectedGroups::Hash() {
+  _runs.Hash(*_taken_groups, _hashes);
+  _taken_runs = &_runs;
+  _taken_hashes = &_hashes;
+}
+
+std::span<const duckdb::hash_t> SelectedGroups::HashesOfRuns() {
+  if (_taken_hashes == nullptr) {
+    Hash();
+  }
+  _taken_hashes->Flatten();
+  return {FlatVector::GetData<duckdb::hash_t>(*_taken_hashes),
+          _taken_runs->count};
 }
 
 void SelectedGroups::Take(duckdb::DataChunk& groups, duckdb::Vector& hashes,
@@ -731,6 +767,7 @@ void SelectedGroups::Take(duckdb::DataChunk& groups, duckdb::Vector& hashes,
   Slice(groups, payload, sel, count);
   if (count == groups.size()) {
     _runs.count = count;
+    _taken_runs = &_runs;
     _taken_hashes = &hashes;
     return;
   }
@@ -747,58 +784,55 @@ void SelectedGroups::TakeHashes(const duckdb::Vector& hashes,
   }
   FlatVector::SetSize(_selected_hashes, count);
   _runs.count = count;
+  _taken_runs = &_runs;
   _taken_hashes = &_selected_hashes;
 }
 
-std::span<const duckdb::hash_t> SelectedGroups::HashRuns(
-  duckdb::DataChunk& groups) {
-  _runs.Hash(groups, _hashes);
-  _hashes.Flatten();
-  return {FlatVector::GetData<duckdb::hash_t>(_hashes), _runs.count};
-}
-
-size_t SelectedGroups::TakeRuns(duckdb::DataChunk& groups,
-                                duckdb::DataChunk& payload,
-                                const duckdb::SelectionVector& sel,
-                                size_t count) {
-  _taken_hashes = &_hashes;
-  if (count == _runs.count) {
-    Slice(groups, payload, sel, groups.size());
-    return groups.size();
+void SelectedGroups::TakeRuns(duckdb::DataChunk& groups,
+                              duckdb::DataChunk& payload,
+                              duckdb::GroupRuns& runs, duckdb::Vector& hashes,
+                              const duckdb::SelectionVector& sel,
+                              size_t count) {
+  if (count == runs.count) {
+    _taken_groups = &groups;
+    _taken_payload = &payload;
+    _taken_runs = &runs;
+    _taken_hashes = &hashes;
+    return;
   }
-  if (_runs.count == groups.size()) {
-    Take(groups, _hashes, payload, sel, count);
-    return count;
+  if (runs.count == groups.size()) {
+    Take(groups, hashes, payload, sel, count);
+    return;
   }
   if (!_rows.IsSet()) {
     _rows.Initialize(STANDARD_VECTOR_SIZE);
     _first_rows.Initialize(STANDARD_VECTOR_SIZE);
-    _starts.Initialize(STANDARD_VECTOR_SIZE);
+  }
+  if (_runs.groups.ColumnCount() == 0) {
+    _runs.groups.InitializeEmpty(groups.GetTypes());
   }
   size_t rows = 0;
   for (size_t i = 0; i < count; ++i) {
     const auto run = sel.get_index(i);
-    const size_t begin = _runs.starts.get_index(run);
-    const size_t end = _runs.starts.get_index(run + 1);
-    _starts.set_index(i, rows);
+    const size_t begin = runs.starts.get_index(run);
+    const size_t end = runs.starts.get_index(run + 1);
+    _runs.starts.set_index(i, rows);
     _first_rows.set_index(i, begin);
     for (size_t row = begin; row < end; ++row) {
       _rows.set_index(rows++, row);
     }
   }
-  _starts.set_index(count, rows);
-  std::swap(_runs.starts, _starts);
+  _runs.starts.set_index(count, rows);
   _runs.groups.Slice(groups, _first_rows, count);
-  TakeHashes(_hashes, sel, count);
+  TakeHashes(hashes, sel, count);
   Slice(groups, payload, _rows, rows);
-  return rows;
 }
 
 size_t SelectedGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
                              const std::vector<duckdb::idx_t>& filter) {
   return _taken_hashes == nullptr
            ? table.AddChunk(*_taken_groups, *_taken_payload, filter)
-           : table.AddChunk(*_taken_groups, _runs, *_taken_hashes,
+           : table.AddChunk(*_taken_groups, *_taken_runs, *_taken_hashes,
                             *_taken_payload, filter);
 }
 
@@ -888,6 +922,30 @@ size_t GroupsInBound::AddTo(duckdb::GroupedAggregateHashTable& table,
   return created;
 }
 
+void GroupsInBound::SplitByHash(size_t radix_bits) {
+  const auto hashes = _selected.HashesOfRuns();
+  const auto part_of = [&](duckdb::hash_t hash) {
+    return duckdb::RadixPartitioning::ApplyMask(hash, radix_bits);
+  };
+  const std::span ends{_parts.data() + 1, size_t{1} << radix_bits};
+  absl::c_fill(_parts, 0);
+  for (const auto hash : hashes) {
+    ++ends[part_of(hash)];
+  }
+  std::exclusive_scan(ends.begin(), ends.end(), ends.begin(), uint16_t{0});
+  for (size_t run = 0; run != hashes.size(); ++run) {
+    _runs_by_part.set_index(ends[part_of(hashes[run])]++, run);
+  }
+}
+
+SelectedGroups& GroupsInBound::TakePart(size_t part) {
+  const size_t begin = _parts[part];
+  const size_t runs = _parts[part + 1] - begin;
+  const duckdb::SelectionVector sel{_runs_by_part.data() + begin, runs};
+  _part.TakeRuns(_selected, sel, runs);
+  return _part;
+}
+
 BoundedGroups::BoundedGroups(duckdb::Allocator& allocator, GroupBound& bound,
                              size_t threads)
   : _allocator{allocator},
@@ -920,20 +978,22 @@ void BoundedGroups::StartCounting(Counting counting) {
   _batch.Initialize(_allocator, _bound.keys.Types(), 2 * STANDARD_VECTOR_SIZE);
 }
 
-void BoundedGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
-                          GroupsInBound& groups,
-                          const std::vector<duckdb::idx_t>& filter) {
+template<typename Groups>
+size_t BoundedGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
+                            Groups& groups,
+                            const std::vector<duckdb::idx_t>& filter,
+                            size_t rows_in_bound) {
   const bool waits_for_limit = _counting == Counting::Alone && !_own;
-  table.KeepNewRows(!waits_for_limit);
+  table.KeepNewRows(!_keeps_all && !waits_for_limit);
   const size_t created = groups.AddTo(table, filter);
-  if (created == 0) {
-    return;
+  if (created == 0 || _keeps_all) {
+    return created;
   }
   if (waits_for_limit) {
     CountAlone(table, created);
-    return;
+    return created;
   }
-  _offered += created * STANDARD_VECTOR_SIZE / groups.Count();
+  _offered += created * STANDARD_VECTOR_SIZE / rows_in_bound;
   Sample(table, created);
   const size_t held = table.Count();
   const bool reaches_limit = held >= _bound.limit &&
@@ -945,7 +1005,15 @@ void BoundedGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
   if (reaches_limit && !_own && _knows_last_key) {
     _bound.boundary.Update(duckdb::string_t{_last_key});
   }
+  return created;
 }
+
+template size_t BoundedGroups::AddTo(duckdb::GroupedAggregateHashTable&,
+                                     GroupsInBound&,
+                                     const std::vector<duckdb::idx_t>&, size_t);
+template size_t BoundedGroups::AddTo(duckdb::GroupedAggregateHashTable&,
+                                     SelectedGroups&,
+                                     const std::vector<duckdb::idx_t>&, size_t);
 
 void BoundedGroups::CountAlone(duckdb::GroupedAggregateHashTable& table,
                                size_t created) {
@@ -1001,6 +1069,51 @@ bool BoundedGroups::HasEnoughNewGroups(
   const bool drops_rows = 4 * rows <= 3 * _offered;
   return rows >=
          (drops_rows ? _batch_rows : std::max(_batch_rows, kLeastWithoutDrops));
+}
+
+void BoundedGroups::KeepAllGroups(duckdb::GroupedAggregateHashTable& table,
+                                  bool keeps_all) {
+  if (std::exchange(_keeps_all, keeps_all) == keeps_all) {
+    return;
+  }
+  _own.reset();
+  _knows_first_key = false;
+  _knows_last_key = false;
+  _offered = 0;
+  if (keeps_all || _counting == Counting::Alone) {
+    table.ForgetNewRows();
+    return;
+  }
+  table.RenewRows();
+  Sample(table, table.NewRows().size());
+}
+
+bool BoundedGroups::GetsRowsInOrder(duckdb::GroupedAggregateHashTable& table) {
+  constexpr size_t kSampled = 64;
+  constexpr size_t kLeastInOrder = 56;
+  const auto rows = table.NewRows();
+  if (_bound.is_by_hash || rows.size() < kSampled) {
+    return false;
+  }
+  std::array<duckdb::data_ptr_t, kSampled> sampled;
+  for (size_t i = 0; i < kSampled; ++i) {
+    sampled[i] = rows[i * rows.size() / kSampled];
+  }
+  const auto& groups = *table.GetPartitionedData().GetPartitions()[0];
+  VisitVectors(sampled, [&](size_t, size_t count, duckdb::Vector& locations) {
+    GatherKeys(_bound, groups, locations, count, _gathered);
+    _bound.keys.Fill(_gathered, _gathered, _keyed);
+  });
+  size_t rises = 0;
+  size_t falls = 0;
+  auto last = _bound.keys.SortKeyOf(_keyed, 0);
+  for (size_t i = 1; i < kSampled; ++i) {
+    auto key = _bound.keys.SortKeyOf(_keyed, i);
+    rises += last <= key;
+    falls += key <= last;
+    last = std::move(key);
+  }
+  return std::max(rises, falls) >= kLeastInOrder;
 }
 
 void BoundedGroups::ReadNewGroups(duckdb::GroupedAggregateHashTable& table) {
@@ -1282,6 +1395,13 @@ void FirstGroups::Start(Phase phase) {
   _created = 0;
 }
 
+void FirstGroups::ShareRowsOf(duckdb::GroupedAggregateHashTable& table) {
+  _offered = table.GetSinkCount();
+  Start(Phase::Shares);
+  table.RenewRows();
+  ShareNewGroups(table, _first);
+}
+
 void FirstGroups::Look(size_t created) {
   constexpr size_t kRowsPerLook = STANDARD_VECTOR_SIZE / 2;
   const size_t rows = _offered - _phase_began;
@@ -1361,14 +1481,17 @@ bool FirstGroups::AddKnown(duckdb::GroupedAggregateHashTable& table,
     table.AddChunk(groups, payload, filter);
     return true;
   }
-  const size_t known = _first.SelectKnown(_selected.HashRuns(groups), _sel);
+  _runs.Hash(groups, _hashes);
+  _hashes.Flatten();
+  const size_t known = _first.SelectKnown(
+    {FlatVector::GetData<duckdb::hash_t>(_hashes), _runs.count}, _sel);
   if (known == 0) {
     return false;
   }
-  const size_t rows = _selected.TakeRuns(groups, payload, _sel, known);
+  _selected.TakeRuns(groups, payload, _runs, _hashes, _sel, known);
   const size_t rows_per_dropped =
     kRowsPerUpdate * (1 + table.GetLayout().GetAggregates().size());
-  if (rows_per_dropped * (groups.size() - rows) < groups.size()) {
+  if (rows_per_dropped * (groups.size() - _selected.Count()) < groups.size()) {
     _unchecked_chunks = kChunksPerCheck - 1;
   }
   _selected.AddTo(table, filter);

@@ -117,7 +117,7 @@ static void TrySetGroupLimit(ClientContext &context, PhysicalOperator &plan, idx
 		}
 		BoundByKeys(data);
 	}
-	aggregate->TryFuseTopN(context, false, 0);
+	aggregate->TryFuseTopN(context, 0);
 }
 
 PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalLimit &op) {

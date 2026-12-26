@@ -240,6 +240,11 @@ SinkFinalizeType ClusteredSort::Finalize(ClientContext &client, OperatorSinkFina
 	return gstate.ChosenSort().Finalize(client, chosen);
 }
 
+ProgressData ClusteredSort::GetSinkProgress(const GlobalSinkState &gstate_p, const ProgressData &source_progress) const {
+	const auto &gstate = gstate_p.Cast<ClusteredSortGlobalSinkState>();
+	return gstate.ChosenSort().GetSinkProgress(gstate.ChosenState(), source_progress);
+}
+
 std::unique_ptr<GlobalSourceState> ClusteredSort::GetGlobalSourceState(ClientContext &client,
                                                                        GlobalSinkState &sink) const {
 	const auto &gstate = sink.Cast<ClusteredSortGlobalSinkState>();

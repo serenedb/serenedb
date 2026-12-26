@@ -23,6 +23,8 @@ struct GroupLimit {
 	std::shared_ptr<DynamicFilterData> filter;
 	idx_t filter_column = 0;
 	bool by_hash = false;
+	bool keys_in_order = false;
+	bool needs_order = false;
 	bool stays_above = false;
 	optional_idx split_column;
 	idx_t input_rows = 0;

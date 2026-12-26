@@ -1356,10 +1356,9 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(DataChunk &groups, V
 				addresses[index] = adopt_rows[index];
 			}
 		} else if (new_entry_count != 0) {
-			SDB_IF_FAILURE("large_group_table_throws") {
-				static constexpr idx_t LARGE = idx_t(1) << 18;
-				static constexpr idx_t TRIES_PER_FAILURE = 4;
-				if (capacity >= LARGE && ht_offsets[empty_vector.get_index_unsafe(0)] % TRIES_PER_FAILURE == 0) {
+			SDB_IF_FAILURE("group_table_throws") {
+				static constexpr idx_t TRIES_PER_FAILURE = 1024;
+				if (ht_offsets[empty_vector.get_index_unsafe(0)] % TRIES_PER_FAILURE == 0) {
 					throw OutOfMemoryException("failed to add groups to a table of %llu slots", capacity);
 				}
 			}
@@ -1907,33 +1906,41 @@ void GroupedAggregateHashTable::GatherRows(const TupleDataCollection &source, Ve
 }
 
 GroupedAggregateHashTable::RowKeys::RowKeys(const TupleDataLayout &layout) {
+	static constexpr idx_t BITS_PER_BYTE = 8;
 	const auto &offsets = layout.GetOffsets();
-	const auto add_bytes = [&](const idx_t offset, const idx_t width) {
-		if (!bytes.empty() && bytes.back().offset + bytes.back().width == offset) {
-			bytes.back().width += width;
-		} else if (width != 0) {
-			bytes.push_back({offset, width});
+	idx_t begin = 0;
+	idx_t end = layout.AllConstant() ? offsets[0] : layout.GetHeapSizeOffset();
+	const auto add_words = [&](const idx_t next_begin) {
+		for (; begin < end; begin += sizeof(uint64_t)) {
+			const auto width = std::min(end - begin, sizeof(uint64_t));
+			words.push_back({begin, ~uint64_t(0) >> BITS_PER_BYTE * (sizeof(uint64_t) - width)});
 		}
+		begin = next_begin;
 	};
-	add_bytes(0, layout.AllConstant() ? offsets[0] : layout.GetHeapSizeOffset());
 	for (idx_t i = 0; i + 1 < layout.ColumnCount(); i++) {
 		const auto type = layout.GetTypes()[i].InternalType();
 		if (TypeIsIntegral(type) || type == PhysicalType::BOOL) {
-			add_bytes(offsets[i], GetTypeIdSize(type));
+			if (offsets[i] != end) {
+				add_words(offsets[i]);
+			}
+			end = offsets[i] + GetTypeIdSize(type);
 		} else if (type == PhysicalType::VARCHAR) {
 			texts.push_back(offsets[i]);
 		} else {
 			compare_by_bytes = false;
 		}
 	}
+	add_words(end);
 }
 
 IRS_FORCE_INLINE bool GroupedAggregateHashTable::RowKeys::AreEqual(const const_data_ptr_t row,
                                                                    const const_data_ptr_t other) const {
-	for (const auto &part : bytes) {
-		if (memcmp(row + part.offset, other + part.offset, part.width) != 0) {
-			return false;
-		}
+	uint64_t differing = 0;
+	for (const auto &word : words) {
+		differing |= (Load<uint64_t>(row + word.offset) ^ Load<uint64_t>(other + word.offset)) & word.mask;
+	}
+	if (differing != 0) {
+		return false;
 	}
 	for (const auto offset : texts) {
 		if (Load<string_t>(row + offset) != Load<string_t>(other + offset)) {

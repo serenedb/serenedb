@@ -22,6 +22,7 @@
 #include <absl/base/optimization.h>
 #include <absl/strings/str_cat.h>
 #include <absl/synchronization/mutex.h>
+#include <absl/synchronization/notification.h>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -541,7 +542,11 @@ class SortTest : public ::testing::Test {
     });
     const auto& sort = *sorted.sort;
     sorted.sink = sort.GetGlobalSinkState(context, _expected_rows);
+    absl::Notification first_is_done;
     OnThreads(threads, [&](size_t worker, duckdb::ExecutionContext& execution) {
+      if (_first_thread_is_alone && worker != 0) {
+        first_is_done.WaitForNotification();
+      }
       duckdb::InterruptState interrupt;
       auto local = sort.GetLocalSinkState(execution);
       for (size_t i = worker; i < table.chunks.size(); i += threads) {
@@ -554,6 +559,9 @@ class SortTest : public ::testing::Test {
       }
       duckdb::OperatorSinkCombineInput input{*sorted.sink, *local, interrupt};
       sort.Combine(execution, input);
+      if (worker == 0) {
+        first_is_done.Notify();
+      }
     });
     duckdb::InterruptState interrupt;
     duckdb::OperatorSinkFinalizeInput finalize{*sorted.sink, interrupt};
@@ -789,6 +797,7 @@ class SortTest : public ::testing::Test {
 
   duckdb::Connection _connection{irs::Runtime::Get().Db()};
   bool _has_statistics = false;
+  bool _first_thread_is_alone = false;
   duckdb::idx_t _expected_rows = 0;
   std::function<void()> _after_sink = [] {};
 };
@@ -1679,6 +1688,58 @@ TEST_F(SortTest, WidePiecesWhoseNumbersVaryDifferently) {
       Check(table, orders, {0, 2, 3, 5}, threads.size());
     }
   }
+}
+
+TEST_F(SortTest, APieceThatWasSortedAloneJoinsOthers) {
+  _first_thread_is_alone = true;
+  std::mt19937_64 rng{41};
+  std::vector<LogicalType> types{LogicalType::UBIGINT, LogicalType::BIGINT,
+                                 LogicalType::VARCHAR};
+  types.insert(types.end(), 6, LogicalType::HUGEINT);
+  const auto table =
+    TableOf(types, 30 * STANDARD_VECTOR_SIZE, [&](size_t row, size_t i) {
+      return i == 1   ? Value::BIGINT(static_cast<int64_t>(rng() % 100000))
+             : i == 2 ? Value{absl::StrCat("text ", rng() % 100000)}
+                      : Value::HUGEINT(static_cast<int64_t>(row + i));
+    });
+  for (const size_t key : {1, 2}) {
+    SCOPED_TRACE(key);
+    Check(table,
+          {{key, duckdb::OrderType::ASCENDING,
+            duckdb::OrderByNullType::NULLS_LAST}},
+          {0, 1, 2, 3}, 5);
+  }
+}
+
+TEST_F(SortTest, TheProgressCountsWhatIsLeftToSort) {
+  const auto table = RowsAndTheirPlaces();
+  const duckdb::ProgressData half{.done = 50, .total = 100};
+  const duckdb::ProgressData all{.done = 100, .total = 100};
+  std::vector<double> parts;
+  auto& context = *_connection.context;
+  const auto nodes = NodesOf(table, {{1, duckdb::OrderType::ASCENDING,
+                                      duckdb::OrderByNullType::NULLS_LAST}});
+  std::unique_ptr<duckdb::Sort> sort;
+  context.RunFunctionInTransaction([&] {
+    sort = std::make_unique<duckdb::Sort>(context, nodes, table.types,
+                                          std::vector<duckdb::idx_t>{0, 1});
+  });
+  const auto sink = sort->GetGlobalSinkState(context, 0);
+  OnThreads(1, [&](size_t, duckdb::ExecutionContext& execution) {
+    duckdb::InterruptState interrupt;
+    const auto local = sort->GetLocalSinkState(execution);
+    for (const auto& chunk : table.chunks) {
+      duckdb::OperatorSinkInput input{*sink, *local, interrupt};
+      sort->Sink(execution, *chunk, input);
+      parts.push_back(sort->GetSinkProgress(*sink, half).ProgressDone());
+    }
+    duckdb::OperatorSinkCombineInput input{*sink, *local, interrupt};
+    sort->Combine(execution, input);
+  });
+  EXPECT_TRUE(absl::c_is_sorted(parts));
+  EXPECT_GE(parts.front(), 0.25);
+  EXPECT_LT(parts.back(), 0.5);
+  EXPECT_DOUBLE_EQ(1, sort->GetSinkProgress(*sink, all).ProgressDone());
 }
 
 TEST_F(SortTest, TextsWithABoundOfTheirLength) {

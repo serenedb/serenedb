@@ -329,11 +329,10 @@ void PhysicalHashAggregate::SetMultiScan(GlobalSinkState &state) {
 	}
 }
 
-bool PhysicalHashAggregate::TryFuseTopN(ClientContext &context, bool needs_order, idx_t offset) {
+bool PhysicalHashAggregate::TryFuseTopN(ClientContext &context, idx_t offset) {
 	auto &data = grouped_aggregate_data;
 	auto &group_limit = data.group_limit;
-	const auto limit = group_limit.limit.GetIndex();
-	D_ASSERT(limit != 0);
+	D_ASSERT(group_limit.limit.GetIndex() != 0);
 	D_ASSERT(groupings.size() == 1 && !groupings[0].HasDistinct());
 	auto &grouping = groupings[0];
 	if (!GroupTopNTable::Fits(context, data, grouping.Table().GetLayout())) {
@@ -344,7 +343,7 @@ bool PhysicalHashAggregate::TryFuseTopN(ClientContext &context, bool needs_order
 		group_limit.order = group_limit.KeyOrder(group_limit.columns.size());
 	}
 	const auto group_validity = grouping.Table().group_validity;
-	const auto is_sorted = needs_order && GroupTopNTable::Sorts(context, limit);
+	const auto is_sorted = GroupTopNTable::Sorts(context, group_limit);
 	grouping.table_data.emplace<GroupTopNTable>(grouping_sets[0], data, group_validity, is_sorted,
 	                                            is_sorted ? offset : 0);
 	return true;

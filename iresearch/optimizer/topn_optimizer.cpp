@@ -175,8 +175,7 @@ static bool IsStoredInOrder(const double part_read, const double needed_part) {
 }
 
 static bool SplitsAggregate(ClientContext &context, LogicalAggregate &aggregate) {
-	static constexpr idx_t FEW_THREADS = 2;
-	return TaskScheduler::QueryThreads(context) <= FEW_THREADS && PartitionedExecution::CanSplit(context, aggregate);
+	return TaskScheduler::QueryThreads(context) == 1 && PartitionedExecution::CanSplit(context, aggregate);
 }
 
 void TopN::PushdownGroupLimitFilter(LogicalLimit &limit) {
@@ -204,14 +203,15 @@ void TopN::PushdownGroupLimitFilter(LogicalLimit &limit) {
 	}
 	const auto needed_part = PartOfGroups(total, groups);
 	const auto order = RowGroupPruner::FindGroupLimitOrder(context, *aggregate, needed_part);
+	group_limit.keys_in_order = IsStoredInOrder(order.part_read, needed_part);
 	if (!SavesReading(context, order.part_read, total, rows)) {
-		group_limit.stays_above = total > GroupedAggregateData::MAXIMUM_UNPARTITIONED_GROUPS &&
-		                          IsStoredInOrder(order.part_read, needed_part);
+		group_limit.stays_above =
+		    group_limit.keys_in_order && total > GroupedAggregateData::MostUnpartitionedGroups(context, true);
 		if (group_limit.stays_above) {
 			group_limit.split_column = SplitsAggregate(context, *aggregate) ? optional_idx(order.group) : optional_idx();
 			return;
 		}
-		if (!GroupedAggregateData::BoundCutsGroups(context, total, groups, rows)) {
+		if (total > GroupedAggregateData::MostUnpartitionedGroups(context)) {
 			return;
 		}
 	}
@@ -258,21 +258,23 @@ bool TopN::PushdownDistinctOrderBound(LogicalTopN &op) {
 	const auto &key = op.orders[0].expression->Cast<BoundColumnRefExpression>();
 	const OrderModifiers modifiers(op.orders[0].type, op.orders[0].null_order);
 	const auto limit = op.limit + op.offset;
-	if (limit > GroupedAggregateData::MAXIMUM_UNPARTITIONED_GROUPS) {
+	auto &group_limit = distinct.group_limit;
+	if (limit > GroupedAggregateData::MostUnpartitionedGroups(context, true)) {
 		RelationStatsExtractor extractor(context);
 		if (const auto stats = extractor.Extract(distinct)) {
 			distinct.SetEstimatedCardinality(stats->cardinality);
 		}
 		const auto groups = distinct.EstimateCardinality(context);
+		const auto needed_part = PartOfGroups(limit, groups);
 		const auto part_read = RowGroupPruner::EstimatePartRead(context, distinct, key.Binding(), key.GetReturnType(),
-		                                                        modifiers, PartOfGroups(limit, groups));
+		                                                        modifiers, needed_part);
 		const auto rows = distinct.children[0]->EstimateCardinality(context);
+		group_limit.keys_in_order = IsStoredInOrder(part_read, needed_part);
 		if (!SavesReading(context, part_read, limit, rows) &&
-		    !GroupedAggregateData::TopCutsGroups(context, limit, groups)) {
+		    !GroupedAggregateData::TopCutsGroups(context, limit, groups, group_limit.keys_in_order)) {
 			return true;
 		}
 	}
-	auto &group_limit = distinct.group_limit;
 	group_limit.filter_column = leading.GetIndex();
 	group_limit.filter =
 	    PushGroupFilter(distinct, key.Binding(), key.GetReturnType(), BoundComparison(modifiers.order_type),
@@ -303,17 +305,19 @@ bool TopN::PushdownGroupOrderBound(LogicalTopN &op) {
 	const auto groups = aggregate->EstimateCardinality(context);
 	const auto rows = aggregate->children[0]->EstimateCardinality(context);
 	const OrderModifiers modifiers(op.orders[0].type, op.orders[0].null_order);
+	const auto needed_part = PartOfGroups(limit, groups);
 	double part_read = 1;
-	if (limit > GroupedAggregateData::MAXIMUM_UNPARTITIONED_GROUPS) {
+	if (limit > GroupedAggregateData::MostUnpartitionedGroups(context, true)) {
 		const auto key = GroupReference(*aggregate, group);
 		part_read = RowGroupPruner::EstimatePartRead(context, *aggregate, key.Binding(), key.GetReturnType(), modifiers,
-		                                             PartOfGroups(limit, groups));
-	}
-	if (!SavesReading(context, part_read, limit, rows) &&
-	    !GroupedAggregateData::TopCutsGroups(context, limit, groups)) {
-		return true;
+		                                             needed_part);
 	}
 	auto &group_limit = aggregate->group_limit;
+	group_limit.keys_in_order = IsStoredInOrder(part_read, needed_part);
+	if (!SavesReading(context, part_read, limit, rows) &&
+	    !GroupedAggregateData::TopCutsGroups(context, limit, groups, group_limit.keys_in_order)) {
+		return true;
+	}
 	group_limit.filter_column = group;
 	group_limit.filter = PushGroupFilter(*aggregate, group, BoundComparison(modifiers.order_type),
 	                                     modifiers.null_type == OrderByNullType::NULLS_FIRST);

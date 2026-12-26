@@ -62,6 +62,9 @@ public:
 	virtual SinkCombineResultType Combine(ExecutionContext &context, OperatorSinkCombineInput &input) const = 0;
 	virtual SinkFinalizeType Finalize(ClientContext &client, OperatorSinkFinalizeInput &finalize) const = 0;
 	virtual void Synchronize(ClientContext &client, const GlobalSinkState &source, GlobalSinkState &target) const;
+	virtual ProgressData GetSinkProgress(const GlobalSinkState &, const ProgressData &source_progress) const {
+		return source_progress;
+	}
 
 public:
 	//===--------------------------------------------------------------------===//

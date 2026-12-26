@@ -830,6 +830,30 @@ struct RangeVerdict {
     duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE;
 };
 
+class BlockLooks {
+ public:
+  bool IsDue() {
+    if (!_keeps_few || _resting == 0) {
+      return _keeps_few;
+    }
+    --_resting;
+    return false;
+  }
+  void Note(bool excluded) {
+    _fruitless = excluded ? 0 : std::min(_fruitless + 1, kMostFruitless);
+    _resting = (uint32_t{1} << _fruitless) >> kFewFruitless;
+  }
+  void NoteKept(idx_t rows) { _keeps_few = rows <= kFewRows; }
+
+ private:
+  static constexpr uint32_t kFewFruitless = 4;
+  static constexpr uint32_t kMostFruitless = 9;
+
+  bool _keeps_few = true;
+  uint32_t _fruitless = 0;
+  uint32_t _resting = 0;
+};
+
 template<typename R>
 struct ScanState final : SegmentScanState {
   ScanState(const ColumnSegment& segment, duckdb::BufferHandle handle_p)
@@ -850,7 +874,7 @@ struct ScanState final : SegmentScanState {
   RangeVerdict<typename R::Value> value_verdict;
   std::unique_ptr<EntryBatch<typename R::Value>> batch;
   [[no_unique_address]] typename R::Matches matches;
-  bool keeps_few = true;
+  BlockLooks looks;
 };
 
 template<typename R>
@@ -1163,11 +1187,17 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
                     }) {
         typename R::Value min;
         typename R::Value max;
+        const bool looks =
+          verdict == duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE &&
+          scan.looks.IsDue();
         if (verdict == duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE &&
-            scan.frames.NarrowBounds(start, vector_count, scan.keeps_few, min,
-                                     max)) {
+            scan.frames.NarrowBounds(start, vector_count, looks, min, max)) {
           verdict = VerdictOf(scan, scan.value_verdict, segment.stats.GetType(),
                               min, max, checker);
+        }
+        if (looks) {
+          scan.looks.Note(verdict !=
+                          duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE);
         }
       }
     }
@@ -1202,7 +1232,7 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
     return;
   }
   FilterRows(sel, result, filter_state, vector_count, sel_count);
-  scan.keeps_few = sel_count <= kFewRows;
+  scan.looks.NoteKept(sel_count);
 }
 
 template<typename R>

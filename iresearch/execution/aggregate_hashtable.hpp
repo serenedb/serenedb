@@ -439,11 +439,11 @@ private:
 		explicit RowKeys(const TupleDataLayout &layout);
 		bool AreEqual(const_data_ptr_t row, const_data_ptr_t other) const;
 
-		struct Bytes {
+		struct Word {
 			idx_t offset;
-			idx_t width;
+			uint64_t mask;
 		};
-		std::vector<Bytes> bytes;
+		std::vector<Word> words;
 		std::vector<idx_t> texts;
 		bool compare_by_bytes = true;
 	};

@@ -41,6 +41,7 @@ public:
 	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &sink) const final;
 	SinkCombineResultType Combine(ExecutionContext &context, OperatorSinkCombineInput &combine) const final;
 	SinkFinalizeType Finalize(ClientContext &client, OperatorSinkFinalizeInput &finalize) const final;
+	ProgressData GetSinkProgress(const GlobalSinkState &gstate, const ProgressData &source_progress) const final;
 
 	std::unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &client, GlobalSinkState &sink) const final;
 

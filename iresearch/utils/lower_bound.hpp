@@ -234,12 +234,17 @@ size_t GallopWithin(size_t from, size_t hi, size_t error, Pred&& pred) {
   }
   size_t lo = from + 1;
   for (size_t step = error; hi - lo > error; step *= 2) {
-    const size_t probe = lo + std::min(step, (hi - lo) / 2);
-    if (!pred(probe)) {
-      hi = probe;
+    const bool asks_last = step == 4 * error;
+    const size_t probe =
+      asks_last ? hi - 1 : lo + std::min(step, (hi - lo) / 2);
+    if (pred(probe)) {
+      lo = probe + 1;
+      continue;
+    }
+    hi = probe;
+    if (!asks_last) {
       break;
     }
-    lo = probe + 1;
   }
   while (hi - lo > error) {
     const size_t middle = lo + (hi - lo) / 2;

@@ -162,6 +162,11 @@ SinkFinalizeType FullSort::Finalize(ClientContext &client, OperatorSinkFinalizeI
 	return SinkFinalizeType::READY;
 }
 
+ProgressData FullSort::GetSinkProgress(const GlobalSinkState &gstate, const ProgressData &source_progress) const {
+	const auto &gsink = gstate.Cast<FullSortGlobalSinkState>();
+	return gsink.ordered ? source_progress : sort->GetSinkProgress(*gsink.sort_global, source_progress);
+}
+
 void FullSort::SortColumnData(ExecutionContext &context, hash_t hash_bin, OperatorSinkFinalizeInput &finalize) const {
 	auto &gsink = finalize.global_state.Cast<FullSortGlobalSinkState>();
 	if (!gsink.unsorted) {

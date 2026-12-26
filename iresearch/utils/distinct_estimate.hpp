@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 
@@ -60,6 +61,17 @@ inline double RareValues(const DistinctSeen& before, const DistinctSeen& now,
     return DrawsForDistinct(now.distinct, values) * before.draws >
            DrawsForDistinct(before.distinct, values) * now.draws;
   });
+}
+
+inline double PartWithinBound(double part_of_values, double rows_per_value) {
+  constexpr size_t kSteps = 64;
+  double within = 0;
+  for (size_t step = 0; step < kSteps; ++step) {
+    const double read = (static_cast<double>(step) + 0.5) / kSteps;
+    const double seen = -std::expm1(rows_per_value * std::log1p(-read));
+    within += std::min(1.0, part_of_values / seen);
+  }
+  return within / kSteps;
 }
 
 }  // namespace irs

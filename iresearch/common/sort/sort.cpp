@@ -56,6 +56,7 @@ public:
 
 	const std::unique_ptr<Bound> bound;
 	irs::RowSorter sorter;
+	MonotonicProgress progress;
 };
 
 struct SortAppender {
@@ -285,6 +286,16 @@ SourceResultType Sort::GetData(ExecutionContext &, DataChunk &chunk, OperatorSou
 		gstate.given_rows.fetch_add(std::exchange(lstate.unreported_rows, 0), std::memory_order_relaxed);
 	}
 	return result;
+}
+
+ProgressData Sort::GetSinkProgress(const GlobalSinkState &gstate_p, const ProgressData &source_progress) const {
+	const auto &gstate = gstate_p.Cast<SortGlobalSinkState>();
+	if (gstate.bound) {
+		return source_progress;
+	}
+	auto progress = source_progress;
+	progress.done *= (1 + gstate.sorter.SortedPart()) / 2;
+	return gstate.progress.Update(progress);
 }
 
 ProgressData Sort::GetProgress(ClientContext &, GlobalSourceState &gstate_p) const {

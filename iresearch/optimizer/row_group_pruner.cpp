@@ -80,6 +80,12 @@ static bool TellGroupsApart(const JoinFilterPushdownColumn &column, const Logica
 	return is_the_column && (type == LogicalType::VARCHAR || RowGroupOrderKeys::HoldValuesOf(type));
 }
 
+static bool ReturnsEveryRowItReads(LogicalGet &scan) {
+	return !scan.extra_info.sample_options &&
+	       (!scan.table_filters.HasFilters() ||
+	        (scan.function.supports_pushdown_filter && scan.FiltersBeforeLimit()));
+}
+
 bool RowGroupPruner::TryOptimize(LogicalOperator &op) const {
 	optional_idx row_limit;
 	optional_idx row_offset;
@@ -136,8 +142,7 @@ bool RowGroupPruner::TryOptimize(LogicalOperator &op) const {
 		return false;
 	}
 
-	if (logical_get->table_filters.HasFilters() &&
-	    (!logical_get->function.supports_pushdown_filter || !logical_get->FiltersBeforeLimit())) {
+	if (!ReturnsEveryRowItReads(*logical_get)) {
 		group_limit.SetInvalid();
 		row_limit.SetInvalid();
 		row_offset.SetInvalid();
@@ -231,7 +236,7 @@ bool RowGroupPruner::OrderScan(ClientContext &context, LogicalOperator &groups, 
 		return false;
 	}
 	const auto returns_its_keys = ReturnsEveryGroup(groups) && ReadsRowsOf(groups, *logical_get) &&
-	                              TellGroupsApart(scans[0].columns[0], type);
+	                              TellGroupsApart(scans[0].columns[0], type) && ReturnsEveryRowItReads(*logical_get);
 	const auto column_type = type == LogicalType::VARCHAR ? OrderByColumnType::STRING : OrderByColumnType::NUMERIC;
 	const auto order_by = order_type == OrderType::ASCENDING ? OrderByStatistics::MIN : OrderByStatistics::MAX;
 	logical_get->SetScanOrder(context, std::make_unique<RowGroupOrderOptions>(storage_index, order_by, order_type, null_order,

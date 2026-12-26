@@ -239,7 +239,7 @@ double ScanUnits::Progress() const noexcept {
 namespace {
 
 bool EveryRowQualifies(const ScanGlobalState& g) {
-  if (!g.Bind().ReadsEveryRow()) {
+  if (!g.Bind().ReadsEveryRow() || g.sampling.do_system_sample) {
     return false;
   }
   if (!g.pushed_filters) {

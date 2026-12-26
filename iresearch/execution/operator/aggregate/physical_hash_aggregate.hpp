@@ -176,7 +176,7 @@ public:
 		bool recoded = false;
 	};
 	static AggregateColumnSource AggregateColumn(PhysicalOperator &plan, idx_t column);
-	bool TryFuseTopN(ClientContext &context, bool needs_order, idx_t offset);
+	bool TryFuseTopN(ClientContext &context, idx_t offset);
 
 private:
 	//! When we only have distinct aggregates, we can delay adding groups to the main ht

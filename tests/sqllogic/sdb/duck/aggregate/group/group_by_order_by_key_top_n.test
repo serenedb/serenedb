@@ -141,7 +141,7 @@ EXPLAIN SELECT k, count(*) AS c FROM t GROUP BY k LIMIT 16384
 physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 16384.*
 
 query
-EXPLAIN SELECT k, count(*) AS c FROM t GROUP BY k LIMIT 300000
+EXPLAIN SELECT k, count(*) AS c FROM t GROUP BY k LIMIT 1000001
 ----
 physical_plan	<!REGEX>:.*(Group Limit|HASH_GROUP_BY.*Top:|Dynamic Filter).*
 
@@ -179,7 +179,7 @@ EXPLAIN SELECT r AS k FROM range(1000000) t(r) GROUP BY k LIMIT 150000
 physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 150000.*
 
 query
-EXPLAIN SELECT r AS k, count(*) AS c FROM range(300000) t(r) GROUP BY k LIMIT 300001
+EXPLAIN SELECT r AS k, count(*) AS c FROM range(1500000) t(r) GROUP BY k LIMIT 1500001
 ----
 physical_plan	<!REGEX>:.*(Group Limit|HASH_GROUP_BY.*Top:).*
 
@@ -192,7 +192,7 @@ EXPLAIN SELECT r AS k, count(*) AS c FROM range(1000000) t(r) GROUP BY k LIMIT 1
 physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 150000.*
 
 query
-EXPLAIN SELECT r AS k, count(*) AS c FROM range(1000000) t(r) GROUP BY k LIMIT 600000
+EXPLAIN SELECT r AS k, count(*) AS c FROM range(4000000) t(r) GROUP BY k LIMIT 1800000
 ----
 physical_plan	<!REGEX>:.*(Group Limit|HASH_GROUP_BY.*Top:|Dynamic Filter).*
 
@@ -202,7 +202,7 @@ SELECT count(*), sum(c) FROM (SELECT r AS k, count(*) AS c FROM range(1000000) t
 600000	600000
 
 query
-EXPLAIN SELECT r AS k FROM range(1000000) t(r) GROUP BY k LIMIT 600000
+EXPLAIN SELECT r AS k FROM range(4000000) t(r) GROUP BY k LIMIT 1800000
 ----
 physical_plan	<!REGEX>:.*(Group Limit|HASH_GROUP_BY.*Top:).*
 

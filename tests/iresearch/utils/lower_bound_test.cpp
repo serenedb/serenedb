@@ -117,6 +117,18 @@ TEST(lower_bound_test, gallop_within_stops_near_the_partition_point) {
   }
 }
 
+TEST(lower_bound_test, gallop_within_asks_for_the_end_of_a_long_stretch) {
+  for (const size_t hi : {10'000, 1'000'000}) {
+    size_t probes = 0;
+    const auto found = irs::GallopWithin(0, hi, 1024, [&](size_t) {
+      ++probes;
+      return true;
+    });
+    EXPECT_EQ(hi, found);
+    EXPECT_LE(probes, 4);
+  }
+}
+
 TEST(lower_bound_test, fixed_length_matches_std) {
   const auto values = Sorted(128, 7);
   for (uint32_t target = 0; target <= 4 * 128 + 2; ++target) {

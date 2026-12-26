@@ -337,6 +337,7 @@ add_library(
     pg/scram_test.cpp
     pg/wire_test.cpp
     utils/cgroup_test.cpp
+    utils/cpu_groups_test.cpp
     utils/number_of_cores_test.cpp
     utils/registry_test.cpp
     utils/remap_executable_test.cpp

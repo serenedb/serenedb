@@ -45,32 +45,29 @@ bool GroupedAggregateData::LimitFitsInMemory(ClientContext &context, const idx_t
 	return limit <= BufferManager::GetBufferManager(context).GetOperatorMemoryLimit() / MEMORY_PER_GROUP;
 }
 
-static bool CutsGroups(ClientContext &context, const idx_t limit, const idx_t groups, const idx_t few_threads) {
+idx_t GroupedAggregateData::MostUnpartitionedGroups(ClientContext &context, const bool keys_in_order) {
+	static constexpr idx_t MOST_GROUPS_PER_THREAD = 200000;
+	static constexpr idx_t FEW_THREADS = 2;
+	static constexpr idx_t MOST_GROUPS = 1000000;
+	const auto threads = TaskScheduler::QueryThreads(context);
+	if (keys_in_order) {
+		return MOST_GROUPS_PER_THREAD;
+	}
+	return threads <= FEW_THREADS ? threads * MOST_GROUPS_PER_THREAD : MOST_GROUPS;
+}
+
+static bool CutsPartOfGroups(ClientContext &context, const idx_t limit, const idx_t groups, const idx_t few_threads) {
 	const auto most = TaskScheduler::QueryThreads(context) <= few_threads ? groups / 3 * 2 : groups / 2;
-	return limit <= GroupedAggregateData::MAXIMUM_UNPARTITIONED_GROUPS ||
-	       (limit <= most && GroupedAggregateData::LimitFitsInMemory(context, limit));
+	return limit <= most && GroupedAggregateData::LimitFitsInMemory(context, limit);
 }
 
 bool GroupedAggregateData::LimitCutsGroups(ClientContext &context, const idx_t limit, const idx_t groups) {
-	return CutsGroups(context, limit, groups, 2);
+	return limit <= MostUnpartitionedGroups(context) || CutsPartOfGroups(context, limit, groups, 2);
 }
 
-bool GroupedAggregateData::TopCutsGroups(ClientContext &context, const idx_t limit, const idx_t groups) {
-	return CutsGroups(context, limit, groups, 1);
-}
-
-bool GroupedAggregateData::BoundCutsGroups(ClientContext &context, const idx_t limit, const idx_t groups,
-                                           const idx_t rows) {
-	static constexpr double ROWS_OF_BOOKKEEPING = 4;
-	if (limit <= MAXIMUM_UNPARTITIONED_GROUPS) {
-		return true;
-	}
-	if (!LimitCutsGroups(context, limit, groups)) {
-		return false;
-	}
-	const auto rows_per_group = static_cast<double>(rows) / static_cast<double>(groups);
-	const auto part = static_cast<double>(limit) / static_cast<double>(groups);
-	return 2 * part * (rows_per_group + ROWS_OF_BOOKKEEPING) <= rows_per_group;
+bool GroupedAggregateData::TopCutsGroups(ClientContext &context, const idx_t limit, const idx_t groups,
+                                         const bool keys_in_order) {
+	return limit <= MostUnpartitionedGroups(context, keys_in_order) || CutsPartOfGroups(context, limit, groups, 1);
 }
 
 void GroupedAggregateData::InitializeGroupby(std::vector<std::unique_ptr<Expression>> groups,

@@ -127,6 +127,16 @@ RowSorter::UnitSize RowSorter::NextUnit() const {
   return {.bytes = bytes, .rows = bytes / row};
 }
 
+double RowSorter::SortedPart() const {
+  const size_t collecting = _collecting.load(std::memory_order_relaxed);
+  if (collecting == 0) {
+    return 1;
+  }
+  const auto sorted = static_cast<double>(SortedRows());
+  const auto collected = static_cast<double>(collecting * NextUnit().rows) / 2;
+  return sorted / (sorted + collected);
+}
+
 size_t RowSorter::PageBytes() const {
   constexpr size_t kLeast = size_t{1} << 14;
   constexpr size_t kMost = size_t{1} << 18;

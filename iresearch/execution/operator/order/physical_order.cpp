@@ -81,6 +81,11 @@ ProgressData PhysicalOrder::GetProgress(ClientContext &context, GlobalSourceStat
 	return sort.GetProgress(context, gstate);
 }
 
+ProgressData PhysicalOrder::GetSinkProgress(ClientContext &, GlobalSinkState &gstate,
+                                            const ProgressData source_progress) const {
+	return sort.GetSinkProgress(gstate, source_progress);
+}
+
 InsertionOrderPreservingMap<std::string> PhysicalOrder::ParamsToString() const {
 	InsertionOrderPreservingMap<std::string> result;
 	if (const auto &top = sort.Top()) {

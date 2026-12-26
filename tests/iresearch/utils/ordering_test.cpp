@@ -497,22 +497,24 @@ TEST(OrderingTest, ItemsWithAFewFarOutOfPlaceTakeFewComparisons) {
   constexpr size_t kItems = 100'000;
   Rng rng{41};
   for (const uint64_t items_per_value : {1, 100}) {
-    SCOPED_TRACE(items_per_value);
-    std::vector<uint64_t> items(kItems);
-    for (size_t i = 0; i < kItems; ++i) {
-      items[i] = i / items_per_value;
+    for (const bool falls : {false, true}) {
+      SCOPED_TRACE(absl::StrCat(items_per_value, falls ? " falling" : ""));
+      std::vector<uint64_t> items(kItems);
+      for (size_t i = 0; i < kItems; ++i) {
+        items[falls ? kItems - 1 - i : i] = i / items_per_value;
+      }
+      for (size_t i = 0; i != 10; ++i) {
+        std::swap(items[rng() % kItems], items[rng() % kItems]);
+      }
+      size_t compared = 0;
+      irs::ordering::UnstableSort(std::span{items},
+                                  [&](uint64_t lhs, uint64_t rhs) {
+                                    ++compared;
+                                    return lhs < rhs;
+                                  });
+      EXPECT_TRUE(absl::c_is_sorted(items));
+      EXPECT_GE(8 * kItems, compared);
     }
-    for (size_t i = 0; i != 10; ++i) {
-      std::swap(items[rng() % kItems], items[rng() % kItems]);
-    }
-    size_t compared = 0;
-    irs::ordering::UnstableSort(std::span{items},
-                                [&](uint64_t lhs, uint64_t rhs) {
-                                  ++compared;
-                                  return lhs < rhs;
-                                });
-    EXPECT_TRUE(absl::c_is_sorted(items));
-    EXPECT_GE(8 * kItems, compared);
   }
 }
 

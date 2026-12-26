@@ -204,34 +204,15 @@ int64_t CountCoresOfAffinity() {
   return kCached;
 }
 
-irs::containers::FlatHashMap<int64_t, size_t> RankCpusByCore(
-  const irs::containers::FlatHashMap<int64_t, std::pair<int64_t, int64_t>>&
-    cpu_to_core,
-  const irs::containers::FlatHashSet<int64_t>& allowed) {
-  std::vector<std::pair<std::pair<int64_t, int64_t>, int64_t>> cpus;
-  cpus.reserve(cpu_to_core.size());
-  for (const auto& [cpu, core] : cpu_to_core) {
-    if (allowed.empty() || allowed.contains(cpu)) {
-      cpus.emplace_back(core, cpu);
-    }
+std::vector<int64_t> CpusOfAffinity() {
+  const auto allowed = AffinityCpuSet();
+  std::vector<int64_t> cpus{allowed.begin(), allowed.end()};
+  if (cpus.empty()) {
+    cpus.resize(OnlineCores());
+    absl::c_iota(cpus, int64_t{0});
   }
   absl::c_sort(cpus);
-  irs::containers::FlatHashMap<int64_t, size_t> ranks;
-  ranks.reserve(cpus.size());
-  for (const auto& [core, cpu] : cpus) {
-    ranks.emplace(cpu, ranks.size());
-  }
-  return ranks;
-}
-
-size_t CurrentCpuRank() {
-#ifdef __linux__
-  static const auto kRanks = RankCpusByCore(CpuCoreMap(), AffinityCpuSet());
-  if (const auto it = kRanks.find(sched_getcpu()); it != kRanks.end()) {
-    return it->second;
-  }
-#endif
-  return 0;
+  return cpus;
 }
 
 }  // namespace irs

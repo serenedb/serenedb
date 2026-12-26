@@ -44,8 +44,7 @@ std::unique_ptr<ParsedExpression> AliasUnbind(FunctionUnbindInput &input) {
 	}
 	auto value = Value(expression.GetAlias().empty() ? expression.BindInfo()->Cast<AliasBindData>().alias
 	                                                 : expression.GetAlias());
-	auto call = std::make_unique<FunctionExpression>(expression.Function().GetDefinition()->GetQualifiedName(),
-	                                          std::move(input.children));
+	auto call = FunctionExpression::Builtin(expression.Function().GetDefinition()->name, std::move(input.children));
 	auto result = std::make_unique<CaseExpression>();
 	result->CaseChecksMutable().push_back(
 	    {std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_IS_NULL, std::move(call)),

@@ -3,9 +3,6 @@
 #include "iresearch/planner/expression_iterator.hpp"
 
 #include "iresearch/common/printer.hpp"
-#include "iresearch/common/serializer/binary_deserializer.hpp"
-#include "iresearch/common/serializer/binary_serializer.hpp"
-#include "iresearch/common/serializer/memory_stream.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/tree_renderer.hpp"
@@ -32,7 +29,7 @@ LogicalOperator::LogicalOperator(LogicalOperatorType type, std::vector<std::uniq
 LogicalOperator::~LogicalOperator() = default;
 
 std::vector<ColumnBinding> LogicalOperator::GetColumnBindings() {
-	return {ColumnBinding(TableIndex(0), ProjectionIndex(0))};
+	return {ColumnBinding(TableIndex(), ProjectionIndex(0))};
 }
 
 optional_ptr<LogicalOperator> LogicalOperator::GetBindingChild() {
@@ -250,32 +247,6 @@ void LogicalOperator::Verify(ClientContext &context) {
 			}
 		}
 		D_ASSERT(!str.empty());
-
-		// verify that serialization + deserialization round-trips correctly
-		if (expressions[expr_idx]->HasParameter()) {
-			continue;
-		}
-		MemoryStream stream(Allocator::Get(context));
-		// We are serializing a query plan
-		try {
-			SerializationOptions options;
-			options.storage_compatibility = StorageCompatibility::SereneDBLatest();
-
-			BinarySerializer::Serialize(*expressions[expr_idx], stream, options);
-		} catch (NotImplementedException &ex) {
-			// ignore for now (FIXME)
-			continue;
-		}
-		// Rewind the stream
-		stream.Rewind();
-
-		bound_parameter_map_t parameters;
-		auto deserialized_expression = BinaryDeserializer::Deserialize<Expression>(stream, context, parameters);
-
-		// FIXME: expressions might not be equal yet because of statistics propagation
-		continue;
-		D_ASSERT(Expression::Equals(expressions[expr_idx], deserialized_expression));
-		D_ASSERT(expressions[expr_idx]->Hash() == deserialized_expression->Hash());
 	}
 	D_ASSERT(!ToString().empty());
 	for (auto &child : children) {
@@ -307,25 +278,21 @@ std::vector<TableIndex> LogicalOperator::GetTableIndex() const {
 	return std::vector<TableIndex> {};
 }
 
-std::unique_ptr<LogicalOperator> LogicalOperator::Copy(ClientContext &context) const {
-	MemoryStream stream(Allocator::Get(context));
-	SerializationOptions options;
-	options.storage_compatibility = StorageCompatibility::SereneDBLatest();
-	BinarySerializer serializer(stream, options);
-	try {
-		serializer.Begin();
-		this->Serialize(serializer);
-		serializer.End();
-	} catch (NotImplementedException &ex) {
-		ErrorData error(ex);
-		throw NotImplementedException("Logical Operator Copy requires the logical operator and all of its children to "
-		                              "be serializable: " +
-		                              error.RawMessage());
+std::unique_ptr<LogicalOperator> LogicalOperator::Copy() const {
+	return nullptr;
+}
+
+std::unique_ptr<LogicalOperator> LogicalOperator::WithChildren(std::unique_ptr<LogicalOperator> copy) const {
+	StackDepth::Check();
+	copy->children.reserve(children.size());
+	for (const auto &child : children) {
+		auto child_copy = child->Copy();
+		if (!child_copy) {
+			return nullptr;
+		}
+		copy->children.push_back(std::move(child_copy));
 	}
-	stream.Rewind();
-	bound_parameter_map_t parameters;
-	auto op_copy = BinaryDeserializer::Deserialize<LogicalOperator>(stream, context, parameters);
-	return op_copy;
+	return copy;
 }
 
 } // namespace duckdb

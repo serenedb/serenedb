@@ -427,7 +427,6 @@ ScalarFunction BloomFilterScalarFun::GetFunction(const LogicalType &input_type) 
 	func.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
 	func.SetFilterPruneCallback(BloomFilterScalarFun::FilterPrune);
 	func.SetSerializeCallback(TableFilterFunctionSerialize);
-	func.SetDeserializeCallback(TableFilterFunctionDeserialize);
 	func.SetToStringCallback(TableFilterFunctionToString);
 	return func;
 }

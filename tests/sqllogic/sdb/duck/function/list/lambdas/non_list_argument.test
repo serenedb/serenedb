@@ -55,7 +55,7 @@ db error: ERROR: Invalid LIST argument during lambda function binding!
 statement error
 SELECT list_reduce((j -> 'a')::JSON, lambda x: x, lambda y: y) FROM lambda_non_list;
 ----
-db error: ERROR: No function matches the given name and argument types: 'list_reduce(CAST((<slt:ignore>.public.lambda_non_list.j -> 'a') AS "json"), (lambda x: x), (lambda y: y))'. You might need to add explicit type casts.
+db error: ERROR: No function matches the given name and argument types: 'list_reduce(CAST((<slt:ignore>j -> 'a') AS <slt:ignore>), (lambda x: x), (lambda y: y))'. You might need to add explicit type casts.
 
 
 statement ok

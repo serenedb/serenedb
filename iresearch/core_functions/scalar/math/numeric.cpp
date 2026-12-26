@@ -1,6 +1,7 @@
 #include "iresearch/common/operator/decimal_cast_operators.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/operator/abs.hpp"
+#include "iresearch/common/operator/greatest_common_divisor.hpp"
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/types/bit.hpp"
 #include "iresearch/common/types/cast_helpers.hpp"
@@ -11,11 +12,16 @@
 #include "iresearch/main/settings.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/common/number_text.hpp"
+#include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 #include <cmath>
 #include <cstdint>
 #include <numbers>
+#include <numeric>
 #include <type_traits>
+#include <utility>
 
 namespace duckdb {
 
@@ -1482,21 +1488,42 @@ ScalarFunction Log10Fun::GetFunction() {
 //===--------------------------------------------------------------------===//
 namespace {
 
-struct LogBaseOperator {
-	template <class TA, class TB, class TR>
-	static inline TR Operation(TA b, TB x) {
-		auto divisor = Log10Operator::Operation<TA, TR>(b);
-		if (divisor == 0) {
-			throw OutOfRangeException("division by zero in based logarithm");
-		}
-		return Log10Operator::Operation<TB, TR>(x) / divisor;
-	}
-};
-
 struct IEEELogBaseOperator {
 	template <class TA, class TB, class TR>
 	static inline TR Operation(TA b, TB x) {
-		return IEEELog10Operator::Operation<TB, TR>(x) / IEEELog10Operator::Operation<TA, TR>(b);
+		if (b == 10) {
+			return std::log10(x);
+		}
+		if (b == 2) {
+			return std::log2(x);
+		}
+		const auto quotient = std::log(x) / std::log(b);
+		const auto power = std::nearbyint(quotient);
+		if (std::abs(quotient - power) < 1e-9) [[unlikely]] {
+			if (std::pow(b, power) == x) {
+				return power;
+			}
+		}
+		return quotient;
+	}
+};
+
+[[noreturn]] IRS_NO_INLINE void ThrowLogBaseError(double b, double x) {
+	const auto argument = b > 0 && x <= 0 ? x : b;
+	if (argument == 1) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DIVISION_BY_ZERO), ERR_MSG("division by zero"));
+	}
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ARGUMENT_FOR_LOG),
+	                ERR_MSG("cannot take logarithm of ", argument == 0 ? "zero" : "a negative number"));
+}
+
+struct LogBaseOperator {
+	template <class TA, class TB, class TR>
+	static inline TR Operation(TA b, TB x) {
+		if (x <= 0 || b <= 0 || b == 1) {
+			ThrowLogBaseError(b, x);
+		}
+		return IEEELogBaseOperator::Operation<TA, TB, TR>(b, x);
 	}
 };
 
@@ -2235,31 +2262,22 @@ ScalarFunction EvenFun::GetFunction() {
 // gcd
 //===--------------------------------------------------------------------===//
 
-// should be replaced with std::gcd in a newer C++ standard
 namespace {
+[[noreturn]] IRS_NO_INLINE void ThrowOutOfRange(std::string_view type) {
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), ERR_MSG(type, " out of range"));
+}
+
+template <class TA>
+TA FromMagnitude(uint64_t magnitude) {
+	if (magnitude > static_cast<uint64_t>(NumericLimits<TA>::Maximum())) [[unlikely]] {
+		ThrowOutOfRange(std::is_same_v<TA, int32_t> ? "integer" : "bigint");
+	}
+	return static_cast<TA>(magnitude);
+}
+
 template <class TA>
 TA GreatestCommonDivisor(TA left, TA right) {
-	TA a = left;
-	TA b = right;
-
-	// This protects the following modulo operations from a corner case,
-	// where we would get a runtime error due to an integer overflow.
-	if ((left == NumericLimits<TA>::Minimum() && right == -1) ||
-	    (left == -1 && right == NumericLimits<TA>::Minimum())) {
-		return 1;
-	}
-
-	while (true) {
-		if (a == 0) {
-			return TryAbsOperator::Operation<TA, TA>(b);
-		}
-		b %= a;
-
-		if (b == 0) {
-			return TryAbsOperator::Operation<TA, TA>(a);
-		}
-		a %= b;
-	}
+	return FromMagnitude<TA>(std::gcd(NumberText::Magnitude(left), NumberText::Magnitude(right)));
 }
 
 struct GreatestCommonDivisorOperator {
@@ -2273,6 +2291,11 @@ struct GreatestCommonDivisorOperator {
 
 ScalarFunctionSet GreatestCommonDivisorFun::GetFunctions() {
 	ScalarFunctionSet funcs;
+	ScalarFunction integer_fun(
+	    {}, LogicalType::INTEGER,
+	    ScalarFunction::BinaryFunction<int32_t, int32_t, int32_t, GreatestCommonDivisorOperator>);
+	integer_fun.GetSignature().AddParameter("x", LogicalType::INTEGER).AddParameter("y", LogicalType::INTEGER);
+	funcs.AddFunction(integer_fun);
 	ScalarFunction bigint_fun({}, LogicalType::BIGINT,
 	                          ScalarFunction::BinaryFunction<int64_t, int64_t, int64_t, GreatestCommonDivisorOperator>);
 	bigint_fun.GetSignature().AddParameter("x", LogicalType::BIGINT).AddParameter("y", LogicalType::BIGINT);
@@ -2291,18 +2314,24 @@ ScalarFunctionSet GreatestCommonDivisorFun::GetFunctions() {
 // lcm
 //===--------------------------------------------------------------------===//
 namespace {
-// should be replaced with std::lcm in a newer C++ standard
 struct LeastCommonMultipleOperator {
 	template <class TA, class TB, class TR>
 	static inline TR Operation(TA left, TB right) {
 		if (left == 0 || right == 0) {
 			return 0;
 		}
-		TR result;
-		if (!TryMultiplyOperator::Operation<TA, TB, TR>(left, right / GreatestCommonDivisor(left, right), result)) {
-			throw OutOfRangeException("lcm value is out of range");
+		if constexpr (std::is_same_v<TA, hugeint_t>) {
+			TR result;
+			if (!TryMultiplyOperator::Operation<TA, TB, TR>(left, right / GreatestCommonDivisor(left, right), result)) {
+				throw OutOfRangeException("lcm value is out of range");
+			}
+			return TryAbsOperator::Operation<TR, TR>(result);
+		} else {
+			const auto a = NumberText::Magnitude(left);
+			const auto b = NumberText::Magnitude(right);
+			uint64_t result;
+			return FromMagnitude<TR>(__builtin_mul_overflow(a / std::gcd(a, b), b, &result) ? UINT64_MAX : result);
 		}
-		return TryAbsOperator::Operation<TR, TR>(result);
 	}
 };
 
@@ -2311,6 +2340,10 @@ struct LeastCommonMultipleOperator {
 ScalarFunctionSet LeastCommonMultipleFun::GetFunctions() {
 	ScalarFunctionSet funcs;
 
+	ScalarFunction integer_fun({}, LogicalType::INTEGER,
+	                           ScalarFunction::BinaryFunction<int32_t, int32_t, int32_t, LeastCommonMultipleOperator>);
+	integer_fun.GetSignature().AddParameter("x", LogicalType::INTEGER).AddParameter("y", LogicalType::INTEGER);
+	funcs.AddFunction(integer_fun);
 	ScalarFunction bigint_fun({}, LogicalType::BIGINT,
 	                          ScalarFunction::BinaryFunction<int64_t, int64_t, int64_t, LeastCommonMultipleOperator>);
 	bigint_fun.GetSignature().AddParameter("x", LogicalType::BIGINT).AddParameter("y", LogicalType::BIGINT);

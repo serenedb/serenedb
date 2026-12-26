@@ -23,7 +23,6 @@ set(PARQUET_EXTENSION_FILES
     parquet_shredding.cpp
     parquet_column_schema.cpp
     parquet_geometry.cpp
-    ${SDB_GENERATED}/parquet/serialize_parquet.cpp
     zstd_file_system.cpp
     ${CMAKE_SOURCE_DIR}/third_party/parquet/parquet_types.cpp)
 

@@ -5,6 +5,16 @@ statement ok
 ATTACH 'host=${CHHOST} port=${CHPORT} database=default' AS chcr (TYPE clickhouse);
 
 
+connection ddl
+statement ok
+ATTACH 'host=${CHHOST} port=${CHPORT} database=default' AS chcr (TYPE clickhouse);
+
+
+connection clear
+statement ok
+ATTACH 'host=${CHHOST} port=${CHPORT} database=default' AS chcr (TYPE clickhouse);
+
+
 statement ok
 CREATE TABLE chcr.default.ccr_t (id BIGINT, a0 VARCHAR);
 
@@ -16,7 +26,7 @@ CREATE OR REPLACE TABLE chcr.default.ccr_t (id BIGINT, a1 VARCHAR);
 
 connection clear
 statement async ok
-SELECT count(*) FROM clickhouse_clear_cache();
+SELECT count(*) FROM sdb_clear_server_cache();
 
 
 connection clear
@@ -39,7 +49,7 @@ CREATE OR REPLACE TABLE chcr.default.ccr_t (id BIGINT, a0 VARCHAR);
 
 connection clear
 statement async ok
-SELECT count(*) FROM clickhouse_clear_cache();
+SELECT count(*) FROM sdb_clear_server_cache();
 
 
 connection clear
@@ -62,7 +72,7 @@ CREATE OR REPLACE TABLE chcr.default.ccr_t (id BIGINT, a1 VARCHAR);
 
 connection clear
 statement async ok
-SELECT count(*) FROM clickhouse_clear_cache();
+SELECT count(*) FROM sdb_clear_server_cache();
 
 
 connection clear
@@ -85,7 +95,7 @@ CREATE OR REPLACE TABLE chcr.default.ccr_t (id BIGINT, a0 VARCHAR);
 
 connection clear
 statement async ok
-SELECT count(*) FROM clickhouse_clear_cache();
+SELECT count(*) FROM sdb_clear_server_cache();
 
 
 connection clear
@@ -108,7 +118,7 @@ CREATE OR REPLACE TABLE chcr.default.ccr_t (id BIGINT, a1 VARCHAR);
 
 connection clear
 statement async ok
-SELECT count(*) FROM clickhouse_clear_cache();
+SELECT count(*) FROM sdb_clear_server_cache();
 
 
 connection clear
@@ -131,7 +141,7 @@ CREATE OR REPLACE TABLE chcr.default.ccr_t (id BIGINT, a0 VARCHAR);
 
 connection clear
 statement async ok
-SELECT count(*) FROM clickhouse_clear_cache();
+SELECT count(*) FROM sdb_clear_server_cache();
 
 
 connection clear
@@ -154,7 +164,7 @@ CREATE OR REPLACE TABLE chcr.default.ccr_t (id BIGINT, a1 VARCHAR);
 
 connection clear
 statement async ok
-SELECT count(*) FROM clickhouse_clear_cache();
+SELECT count(*) FROM sdb_clear_server_cache();
 
 
 connection clear
@@ -177,7 +187,7 @@ CREATE OR REPLACE TABLE chcr.default.ccr_t (id BIGINT, a0 VARCHAR);
 
 connection clear
 statement async ok
-SELECT count(*) FROM clickhouse_clear_cache();
+SELECT count(*) FROM sdb_clear_server_cache();
 
 
 connection clear
@@ -200,7 +210,7 @@ CREATE OR REPLACE TABLE chcr.default.ccr_t (id BIGINT, a1 VARCHAR);
 
 connection clear
 statement async ok
-SELECT count(*) FROM clickhouse_clear_cache();
+SELECT count(*) FROM sdb_clear_server_cache();
 
 
 connection clear
@@ -223,7 +233,7 @@ CREATE OR REPLACE TABLE chcr.default.ccr_t (id BIGINT, a0 VARCHAR);
 
 connection clear
 statement async ok
-SELECT count(*) FROM clickhouse_clear_cache();
+SELECT count(*) FROM sdb_clear_server_cache();
 
 
 connection clear
@@ -246,7 +256,7 @@ CREATE OR REPLACE TABLE chcr.default.ccr_t (id BIGINT, a1 VARCHAR);
 
 connection clear
 statement async ok
-SELECT count(*) FROM clickhouse_clear_cache();
+SELECT count(*) FROM sdb_clear_server_cache();
 
 
 connection clear
@@ -269,7 +279,7 @@ CREATE OR REPLACE TABLE chcr.default.ccr_t (id BIGINT, a0 VARCHAR);
 
 connection clear
 statement async ok
-SELECT count(*) FROM clickhouse_clear_cache();
+SELECT count(*) FROM sdb_clear_server_cache();
 
 
 connection clear
@@ -292,7 +302,7 @@ CREATE OR REPLACE TABLE chcr.default.ccr_t (id BIGINT, a1 VARCHAR);
 
 connection clear
 statement async ok
-SELECT count(*) FROM clickhouse_clear_cache();
+SELECT count(*) FROM sdb_clear_server_cache();
 
 
 connection clear
@@ -315,7 +325,7 @@ CREATE OR REPLACE TABLE chcr.default.ccr_t (id BIGINT, a0 VARCHAR);
 
 connection clear
 statement async ok
-SELECT count(*) FROM clickhouse_clear_cache();
+SELECT count(*) FROM sdb_clear_server_cache();
 
 
 connection clear
@@ -338,7 +348,7 @@ CREATE OR REPLACE TABLE chcr.default.ccr_t (id BIGINT, a1 VARCHAR);
 
 connection clear
 statement async ok
-SELECT count(*) FROM clickhouse_clear_cache();
+SELECT count(*) FROM sdb_clear_server_cache();
 
 
 connection clear
@@ -361,7 +371,7 @@ CREATE OR REPLACE TABLE chcr.default.ccr_t (id BIGINT, a0 VARCHAR);
 
 connection clear
 statement async ok
-SELECT count(*) FROM clickhouse_clear_cache();
+SELECT count(*) FROM sdb_clear_server_cache();
 
 
 connection clear
@@ -384,7 +394,7 @@ CREATE OR REPLACE TABLE chcr.default.ccr_t (id BIGINT, a1 VARCHAR);
 
 connection clear
 statement async ok
-SELECT count(*) FROM clickhouse_clear_cache();
+SELECT count(*) FROM sdb_clear_server_cache();
 
 
 connection clear
@@ -407,7 +417,7 @@ CREATE OR REPLACE TABLE chcr.default.ccr_t (id BIGINT, a0 VARCHAR);
 
 connection clear
 statement async ok
-SELECT count(*) FROM clickhouse_clear_cache();
+SELECT count(*) FROM sdb_clear_server_cache();
 
 
 connection clear
@@ -430,7 +440,7 @@ CREATE OR REPLACE TABLE chcr.default.ccr_t (id BIGINT, a1 VARCHAR);
 
 connection clear
 statement async ok
-SELECT count(*) FROM clickhouse_clear_cache();
+SELECT count(*) FROM sdb_clear_server_cache();
 
 
 connection clear
@@ -453,7 +463,7 @@ CREATE OR REPLACE TABLE chcr.default.ccr_t (id BIGINT, a0 VARCHAR);
 
 connection clear
 statement async ok
-SELECT count(*) FROM clickhouse_clear_cache();
+SELECT count(*) FROM sdb_clear_server_cache();
 
 
 connection clear

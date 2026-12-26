@@ -1,7 +1,5 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/parser/parsed_data/create_pragma_function_info.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/tableref/subqueryref.hpp"
 #include "iresearch/json/json_deserializer.hpp"
@@ -109,10 +107,8 @@ static void JsonSerializeFunction(DataChunk &args, ExpressionState &state, Vecto
 					}
 					auto &select = statement->Cast<SelectStatement>();
 
-					auto options = std::make_unique<SerializationOptions>();
-					options->storage_compatibility = state.GetContext().db->config.options.storage_compatibility;
 					auto json = JsonSerializer::Serialize(select, builder, info.skip_if_null, info.skip_if_empty,
-					                                      info.skip_if_default, *options);
+					                                      info.skip_if_default);
 
 					writer.Value(*json);
 				}
@@ -235,8 +231,8 @@ static std::string ExecuteJsonSerializedSqlPragmaFunction(ClientContext &, const
 
 PragmaFunctionSet JSONFunctions::GetExecuteJsonSerializedSqlPragmaFunction() {
 	return PragmaFunctionSet(
-	    PragmaFunction::PragmaCall("json_execute_serialized_sql", ExecuteJsonSerializedSqlPragmaFunction,
-	                               FunctionSignature().AddPositionalOnly("serialized_sql", LogicalType::VARCHAR)));
+	    PragmaFunction("json_execute_serialized_sql", ExecuteJsonSerializedSqlPragmaFunction,
+	                   FunctionSignature().AddPositionalOnly("serialized_sql", LogicalType::VARCHAR)));
 }
 
 //----------------------------------------------------------------------

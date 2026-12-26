@@ -11,7 +11,6 @@
 #include <stdint.h>
 #include <string>
 
-#include "iresearch/duckdb.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "parquet_types.h"
 #include "iresearch/parquet/resizable_buffer.hpp"

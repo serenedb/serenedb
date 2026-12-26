@@ -271,11 +271,11 @@ void Binding::SetBoundColumnAlias(ColumnRefExpression& colref,
 }
 
 ErrorData Binding::ColumnNotFoundError(const Identifier& column_name) const {
-  return ErrorData(
-    ExceptionType::BINDER,
+  return ErrorData(BinderException(
+    Exception::InitializeExtraInfo("COLUMN_NOT_FOUND", {}),
     absl::StrCat("Values list ", SQLQuotedIdentifier::ToString(KnownAs().name),
                  " does not have a column named ",
-                 SQLQuotedIdentifier::ToString(column_name)));
+                 SQLQuotedIdentifier::ToString(column_name))));
 }
 
 BindResult Binding::Bind(ColumnRefExpression& colref, idx_t depth) {
@@ -473,13 +473,13 @@ optional_idx TableBinding::RowIdColumn() const {
 
 ErrorData TableBinding::ColumnNotFoundError(
   const Identifier& column_name) const {
-  return ErrorData(
-    ExceptionType::BINDER,
+  return ErrorData(BinderException(
+    Exception::InitializeExtraInfo("COLUMN_NOT_FOUND", {}),
     absl::StrCat("Table ", SQLQuotedIdentifier::ToString(KnownAs().name),
                  " does not have a column named ",
                  SQLQuotedIdentifier::ToString(column_name),
                  StringUtil::CandidatesErrorMessage(
-                   VisibleNames(*this), column_name, "Candidate bindings")));
+                   VisibleNames(*this), column_name, "Candidate bindings"))));
 }
 
 DummyBinding::DummyBinding(std::vector<LogicalType> types,

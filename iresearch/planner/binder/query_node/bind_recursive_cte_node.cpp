@@ -159,9 +159,10 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 			if (func_expr.HasAlias()) {
 				const auto column = FindListed(names.bound, func_expr.GetAlias());
 				if (!column) {
-					throw BinderException(expr->GetQueryLocation(),
-					                      "Could not find column with name %s to bind aggregate to.",
-					                      func_expr.GetAlias());
+					throw BinderException(
+					    Exception::InitializeExtraInfo("COLUMN_NOT_FOUND", expr->GetQueryLocation()),
+					    Exception::ConstructMessage("Could not find column with name %s to bind aggregate to.",
+					                                func_expr.GetAlias()));
 				}
 				aggregate_idx = ProjectionIndex(column.position);
 			} else {

@@ -72,6 +72,11 @@ static QueryLocation ExtractLocation(const irs::containers::NodeHashMap<std::str
 	return QueryLocation(start, length);
 }
 
+static bool IsMissingTable(const ErrorData &error) {
+	const auto subtype = error.ExtraInfo().find("error_subtype");
+	return subtype != error.ExtraInfo().end() && subtype->second == "UNDEFINED_TABLE";
+}
+
 static bool CombineMissingColumns(ErrorData &current, ErrorData new_error) {
 	auto &current_info = current.ExtraInfo();
 	auto &new_info = new_error.ExtraInfo();
@@ -163,12 +168,11 @@ void ExpressionBinder::CombineErrors(ErrorData &current, ErrorData new_error) {
 		return;
 	}
 
+	if (current.HasError() && !IsMissingTable(current) && IsMissingTable(new_error)) {
+		return;
+	}
+
 	// override the error with the new one
-	// FIXME: the outermost scope searched always wins here, which can bury a more specific error from
-	// the scope the reference was actually written in - e.g. HAVING's "must appear in the GROUP BY
-	// clause" is replaced by an enclosing scope's "table not found". Preserving the innermost error
-	// unless the outer one is strictly more specific would read better, but it changes many existing
-	// error messages, so it is left as is here.
 	current = std::move(new_error);
 }
 

@@ -256,7 +256,7 @@ static std::unique_ptr<FunctionData> JSONCreateBindParams(BindScalarFunctionInpu
 			throw ParameterNotResolvedException();
 		} else if (object && i % 2 == 0) {
 			if (type != LogicalType::VARCHAR) {
-				throw BinderException("json_object() keys must be VARCHAR, add an explicit cast to argument %s",
+				throw InvalidInputException("json_object() keys must be VARCHAR, add an explicit cast to argument %s",
 				                      arguments[i]->GetName());
 			}
 			bound_arguments.push_back(LogicalType::VARCHAR);
@@ -271,7 +271,7 @@ static std::unique_ptr<FunctionData> JSONCreateBindParams(BindScalarFunctionInpu
 static std::unique_ptr<FunctionData> JSONObjectBind(BindScalarFunctionInput &input) {
 	auto &arguments = input.GetArguments();
 	if (arguments.size() % 2 != 0) {
-		throw BinderException("json_object() requires an even number of arguments");
+		throw InvalidInputException("json_object() requires an even number of arguments");
 	}
 	return JSONCreateBindParams(input, true);
 }
@@ -1372,10 +1372,10 @@ static optional_idx FindGeoJSONColumn(const child_list_t<LogicalType> &child_typ
 	if (found) {
 		return found.position;
 	}
-	throw BinderException("COPY ... TO ... (FORMAT GEOJSON) option %s refers to column \"%s\", which is not being "
+	throw BinderException(Exception::InitializeExtraInfo("COLUMN_NOT_FOUND", {}), Exception::ConstructMessage("COPY ... TO ... (FORMAT GEOJSON) option %s refers to column \"%s\", which is not being "
 	                      "written. Available columns: %s",
 	                      option_name, name,
-	                      absl::StrJoin(std::views::keys(child_types), ", ", IdentifierNameFormatter()));
+	                      absl::StrJoin(std::views::keys(child_types), ", ", IdentifierNameFormatter())));
 }
 
 std::unique_ptr<FunctionData> JSONFunctions::BindGeoJSONCopy(ClientContext &context, const LogicalType &payload_type,

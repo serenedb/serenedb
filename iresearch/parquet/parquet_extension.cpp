@@ -212,15 +212,15 @@ static std::unique_ptr<FunctionData> ParquetWriteBind(ClientContext &context, Co
 						const auto first_named = absl::c_find_if(
 						    variant_names, [](const Identifier &name) { return !name.GetIdentifierName().empty(); });
 						if (first_named == variant_names.end()) {
-							throw BinderException("VARIANT by name %s specified in SHREDDING not found. There are "
+							throw BinderException(Exception::InitializeExtraInfo("COLUMN_NOT_FOUND", {}), Exception::ConstructMessage("VARIANT by name %s specified in SHREDDING not found. There are "
 							                      "no VARIANT columns present.",
-							                      col_name);
+							                      col_name));
 						}
-						throw BinderException(
+						throw BinderException(Exception::InitializeExtraInfo("COLUMN_NOT_FOUND", {}), Exception::ConstructMessage(
 						    "VARIANT by name %s specified in SHREDDING not found. Consider using "
 						    "WRITE_PARTITION_COLUMNS if this "
 						    "column is a partition column. Available names of VARIANT columns: [%s]",
-						    col_name, absl::StrJoin(first_named, variant_names.end(), ", ", IdentifierNameFormatter()));
+						    col_name, absl::StrJoin(first_named, variant_names.end(), ", ", IdentifierNameFormatter())));
 					}
 					bind_data->shredding_types.AddChild(variant_names[found.position],
 					                                    ShreddingType::GetShreddingTypes(struct_children[i], context));

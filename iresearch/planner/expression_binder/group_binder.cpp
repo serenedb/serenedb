@@ -121,8 +121,10 @@ bool GroupBinder::TryResolveAliasReference(ColumnRefExpression &colref, idx_t de
 		return false;
 	}
 	result = BindResult(BinderException(
-	    colref, "Alias with name %s exists, but aliases cannot be used as part of an expression in the GROUP BY",
-	    colref.GetColumnName()));
+	    Exception::InitializeExtraInfo("COLUMN_NOT_FOUND", colref.GetQueryLocation()),
+	    Exception::ConstructMessage(
+	        "Alias with name %s exists, but aliases cannot be used as part of an expression in the GROUP BY",
+	        colref.GetColumnName())));
 	return true;
 }
 

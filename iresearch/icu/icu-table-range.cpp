@@ -144,7 +144,7 @@ struct ICUTableRange {
 
 		constexpr interval_t ZERO {0, 0, 0};
 		if (result.increment == ZERO) {
-			throw BinderException("interval cannot be 0!");
+			throw InvalidInputException("interval cannot be 0!");
 		}
 		if (result.increment > ZERO) {
 			result.greater_than_check = true;

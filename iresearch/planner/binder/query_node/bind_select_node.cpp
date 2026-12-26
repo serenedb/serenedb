@@ -675,7 +675,7 @@ IRS_NO_INLINE std::vector<BoundColumnReferenceInfo> Binder::BindQualify(SelectNo
 		return {};
 	}
 	if (qualify_binder.BoundAggregates()) {
-		throw BinderException("Cannot mix aggregates with non-aggregated columns!");
+		throw BinderException(Exception::InitializeExtraInfo("GROUPING_ERROR", {}), "Cannot mix aggregates with non-aggregated columns!");
 	}
 	return qualify_binder.GetBoundColumns();
 }
@@ -747,7 +747,7 @@ IRS_NO_INLINE std::vector<LogicalType> Binder::BindSelectList(SelectBinder &sele
 		}
 		if (can_group_by_all && select_binder.HasBoundColumns()) {
 			if (select_binder.BoundAggregates()) {
-				throw BinderException("Cannot mix aggregates with non-aggregated columns!");
+				throw BinderException(Exception::InitializeExtraInfo("GROUPING_ERROR", {}), "Cannot mix aggregates with non-aggregated columns!");
 			}
 			// we are forcing aggregates, and the node has columns bound
 			// this entry becomes a group

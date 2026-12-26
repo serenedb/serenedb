@@ -168,7 +168,8 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression &window, idx_
 	                       window.WindowEnd() == WindowBoundary::EXPR_PRECEDING_RANGE ||
 	                       window.WindowEnd() == WindowBoundary::EXPR_FOLLOWING_RANGE);
 	if (is_range && window.OrderBy().size() != 1) {
-		throw BinderException(error_context, "RANGE frames must have only one ORDER BY expression");
+		throw BinderException(Exception::InitializeExtraInfo("WINDOWING_ERROR", error_context.query_location),
+		                      "RANGE frames must have only one ORDER BY expression");
 	}
 	// bind inside the children of the window function
 	// we set the inside_window flag to true to prevent binding nested window functions

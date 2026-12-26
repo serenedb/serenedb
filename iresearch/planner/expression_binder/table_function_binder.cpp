@@ -44,8 +44,9 @@ BindResult TableFunctionBinder::BindColumnReference(std::unique_ptr<ParsedExpres
 	auto keyword = accept_sql_value_functions ? KeywordFunction(col_ref) : nullptr;
 	auto column_names = col_ref.ColumnNames();
 	auto result_name = absl::StrJoin(column_names, ".", IdentifierNameFormatter());
-	ErrorData not_a_parameter(ExceptionType::BINDER,
-	                          absl::StrCat("Referenced column \"", result_name, "\" not found in FROM clause!"));
+	ErrorData not_a_parameter(
+	    BinderException(Exception::InitializeExtraInfo("COLUMN_NOT_FOUND", query_location),
+	                    absl::StrCat("Referenced column \"", result_name, "\" not found in FROM clause!")));
 	if (!table_function_name.empty()) {
 		if (!BindInEnclosingScope(col_ref, depth, expr_ptr, not_a_parameter).HasError()) {
 			// it is a lateral join parameter - this is not supported in this type of table function
@@ -80,7 +81,7 @@ BindResult TableFunctionBinder::BindColumnReference(std::unique_ptr<ParsedExpres
 		                CURSOR_POS(query_location.CursorPosition()),
 		                ERR_HINT("Compute the value in the query of the COPY and use the name of its column."));
 	}
-	throw BinderException(query_location, "Referenced column \"%s\" not found in FROM clause!", result_name);
+	not_a_parameter.Throw();
 }
 
 BindResult TableFunctionBinder::BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,

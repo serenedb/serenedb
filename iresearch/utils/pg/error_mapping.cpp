@@ -42,7 +42,7 @@ int DuckExceptionToErrcode(duckdb::ExceptionType type) {
     case duckdb::ExceptionType::EXPRESSION:
       return ERRCODE_SYNTAX_ERROR;
     case duckdb::ExceptionType::BINDER:
-      return ERRCODE_UNDEFINED_COLUMN;
+      return ERRCODE_SYNTAX_ERROR_OR_ACCESS_RULE_VIOLATION;
     case duckdb::ExceptionType::CONVERSION:
       return ERRCODE_INVALID_TEXT_REPRESENTATION;
     case duckdb::ExceptionType::MISMATCH_TYPE:
@@ -170,7 +170,9 @@ int DuckExceptionToErrcode(const duckdb::ErrorData& error) {
                                     "must appear in the GROUP BY")) {
       return ERRCODE_GROUPING_ERROR;
     }
-    return ERRCODE_UNDEFINED_COLUMN;
+    if (subtype == "COLUMN_NOT_FOUND") {
+      return ERRCODE_UNDEFINED_COLUMN;
+    }
   }
   if (error.Type() == duckdb::ExceptionType::CONSTRAINT &&
       error.RawMessage().starts_with("NOT NULL")) {

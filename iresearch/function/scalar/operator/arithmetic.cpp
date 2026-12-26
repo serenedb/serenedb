@@ -27,6 +27,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/numeric_stats.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -1170,7 +1171,7 @@ template <>
 interval_t DivideOperator::Operation(interval_t left, double right) {
 	interval_t result;
 	if (!TryDivideInterval(left, right, result)) {
-		throw OutOfRangeException("Overflow in INTERVAL division");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Overflow in INTERVAL division"));
 	}
 
 	return result;

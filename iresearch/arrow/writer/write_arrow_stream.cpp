@@ -59,7 +59,7 @@ std::vector<ArrowFieldMetadata> ReadFieldMetadata(const Value &columns, const st
 		const auto &column = StructType::GetChildName(columns.type(), i).GetIdentifierName();
 		const auto found = FindListed(names, column);
 		if (!found) {
-			throw BinderException("Column \"%s\" in field_metadata is not among the written columns", column);
+			throw BinderException(Exception::InitializeExtraInfo("COLUMN_NOT_FOUND", {}), Exception::ConstructMessage("Column \"%s\" in field_metadata is not among the written columns", column));
 		}
 		auto what = absl::StrCat("field_metadata entry for column \"", column, "\"");
 		result.push_back({found.position, CopyOptionKeyValues(values[i], what, true)});

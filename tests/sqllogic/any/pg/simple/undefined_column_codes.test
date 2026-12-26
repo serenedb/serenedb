@@ -1,0 +1,121 @@
+control substitution on
+
+# Every statement that names a column which doesn't exist fails with 42703, also inside a correlated subquery.
+statement ok
+CREATE TABLE ucc_t (a INTEGER, b INTEGER);
+
+
+statement ok
+CREATE TABLE ucc_u (a INTEGER, c INTEGER);
+
+
+statement error (42703)
+SELECT nosuch;
+
+
+statement error (42703)
+SELECT nosuch FROM ucc_t;
+
+
+statement error (42703)
+SELECT ucc_t.nosuch FROM ucc_t;
+
+
+statement error (42703)
+SELECT (ucc_t).nosuch FROM ucc_t;
+
+
+statement error (42703)
+SELECT x.nosuch FROM (SELECT a FROM ucc_t) x;
+
+
+statement error (42703)
+WITH c AS (SELECT a FROM ucc_t) SELECT nosuch FROM c;
+
+
+statement error (42703)
+SELECT a FROM ucc_t WHERE EXISTS (SELECT 1 FROM ucc_u y WHERE y.nosuch = 1);
+
+
+statement error (42703)
+SELECT a, (SELECT max(ucc_u.nosuch) FROM ucc_u WHERE ucc_u.a = ucc_t.a) FROM ucc_t;
+
+
+statement error (42703)
+SELECT a FROM ucc_t GROUP BY nosuch;
+
+
+statement error (42703)
+SELECT a + 1 AS s FROM ucc_t GROUP BY s + 1;
+
+
+statement error (42703)
+SELECT a FROM ucc_t ORDER BY nosuch;
+
+
+statement error (42703)
+SELECT count(*) FROM ucc_t HAVING nosuch > 1;
+
+
+statement error (42703)
+SELECT * FROM ucc_t JOIN ucc_u USING (nosuch);
+
+
+statement error (42703)
+SELECT * FROM ucc_t JOIN ucc_u ON ucc_t.a = ucc_u.nosuch;
+
+
+statement error (42703)
+INSERT INTO ucc_t (nosuch) VALUES (1);
+
+
+statement error (42703)
+UPDATE ucc_t SET nosuch = 1;
+
+
+statement error (42703)
+UPDATE ucc_t SET a = nosuch;
+
+
+statement error (42703)
+DELETE FROM ucc_t WHERE nosuch = 1;
+
+
+statement error (42703)
+MERGE INTO ucc_t USING ucc_u ON ucc_t.a = ucc_u.a WHEN MATCHED THEN UPDATE SET nosuch = 1;
+
+
+statement error (42703)
+CREATE TABLE ucc_x (a INTEGER, CHECK (nosuch > 1));
+
+
+statement error (42703)
+CREATE TABLE ucc_x (a INTEGER, PRIMARY KEY (nosuch));
+
+
+statement error (42703)
+CREATE INDEX ON ucc_t (nosuch);
+
+
+statement error (42703)
+CREATE VIEW ucc_v AS SELECT nosuch FROM ucc_t;
+
+
+statement error (42703)
+ALTER TABLE ucc_t DROP COLUMN nosuch;
+
+
+statement error (42P01)
+SELECT nosuch.a FROM ucc_t;
+
+
+statement error (42P01)
+SELECT a FROM ucc_t WHERE EXISTS (SELECT 1 FROM ucc_u WHERE nosuch.a = 1);
+
+
+statement ok
+DROP TABLE ucc_t;
+
+
+statement ok
+DROP TABLE ucc_u;

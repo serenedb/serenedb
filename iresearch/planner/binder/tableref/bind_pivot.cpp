@@ -1103,8 +1103,10 @@ std::unique_ptr<SelectNode> Binder::BindUnpivot(Binder &child_binder, PivotRef &
 	}
 	if (!handled_columns.empty()) {
 		for (auto &entry : handled_columns) {
-			throw BinderException(ref, "Column %s referenced in UNPIVOT but no matching entry was found in the table",
-			                      entry);
+			throw BinderException(
+			    Exception::InitializeExtraInfo("COLUMN_NOT_FOUND", ref.query_location),
+			    Exception::ConstructMessage(
+			        "Column %s referenced in UNPIVOT but no matching entry was found in the table", entry));
 		}
 	}
 	std::vector<Value> unpivot_names;

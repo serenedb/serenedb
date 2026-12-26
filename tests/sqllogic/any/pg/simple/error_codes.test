@@ -86,6 +86,30 @@ SELECT ntile(0) OVER () FROM eco_t;
 
 
 statement error (22023)
+SELECT * FROM generate_series(1, 5, 0);
+
+
+statement error (22023)
+SELECT json_build_object('a');
+
+
+statement error (2202E)
+SELECT get_byte('\x01'::bytea, 9);
+
+
+statement error (2202E)
+SELECT set_bit('\x01'::bytea, 99, 1);
+
+
+statement error (22008)
+SELECT interval '1 year' * 1e300;
+
+
+statement error (22008)
+SELECT interval '1 year' / 1e-300;
+
+
+statement error (22023)
 SELECT now() AT TIME ZONE 'nozone';
 
 

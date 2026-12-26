@@ -535,7 +535,7 @@ void Binder::ExpandStarExpression(std::unique_ptr<ParsedExpression> expr,
 				const auto candidate_message =
 				    candidates.empty() ? std::string()
 				                       : StringUtil::CandidatesErrorMessage(candidates, regex_str, "Did you mean");
-				throw BinderException(*star, absl::StrCat("No matching columns found that match regex \"", regex_str,
+				throw BinderException(Exception::InitializeExtraInfo("COLUMN_NOT_FOUND", star->GetQueryLocation()), absl::StrCat("No matching columns found that match regex \"", regex_str,
 				                                          "\"", candidates.empty() ? "" : "\n", candidate_message));
 			}
 			star_list = std::move(new_list);
@@ -568,8 +568,8 @@ void Binder::ExpandStarExpression(std::unique_ptr<ParsedExpression> expr,
 			// check if all expressions found a match
 			for (auto &entry : selected_set) {
 				if (!entry.second) {
-					throw BinderException("Column \"%s\" was selected but was not found in the FROM clause",
-					                      entry.first);
+					throw BinderException(Exception::InitializeExtraInfo("COLUMN_NOT_FOUND", {}), Exception::ConstructMessage("Column \"%s\" was selected but was not found in the FROM clause",
+					                      entry.first));
 				}
 			}
 			star_list = std::move(new_list);

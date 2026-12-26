@@ -205,6 +205,7 @@ The tables list the codes SereneDB returns, with the condition name of each code
 
 | Code | Name | Raised when |
 | --- | --- | --- |
+| `42000` | `syntax_error_or_access_rule_violation` | A mistake in a statement that has no code of its own, such as the value of an option: `Expected parquet_version 'V1' or 'V2'` |
 | `42501` | `insufficient_privilege` | The role lacks a privilege: `permission denied for table t`. Also a file that the server is not allowed to open: `Cannot open file "/etc/x.csv": Permission denied` |
 | `42601` | `syntax_error` | A statement does not parse: `syntax error at or near "1"`. Also a subquery or a side of `UNION` with another number of columns than its place takes: `Subquery returns 2 columns - expected 1` |
 | `42602` | `invalid_name` | A name has a form that its place does not take, as in a `regclass` cast: `invalid name syntax` |

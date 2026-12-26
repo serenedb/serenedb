@@ -111,12 +111,12 @@ void ParseFieldIDs(const Value &field_ids_value, ChildFieldIDs &field_ids, irs::
 		const auto found = known.FindListed(written);
 		if (!found) {
 			const auto first_named = absl::c_find_if(columns, [](const auto &entry) { return !entry.first.empty(); });
-			throw BinderException(
+			throw BinderException(Exception::InitializeExtraInfo("COLUMN_NOT_FOUND", {}), Exception::ConstructMessage(
 			    "Column name \"%s\" specified in FIELD_IDS not found. Consider using WRITE_PARTITION_COLUMNS if this "
 			    "column is a partition column. Available column names: [%s]",
 			    written.GetIdentifierName(),
 			    absl::StrJoin(first_named, columns.end(), ", ",
-			                  [](std::string *out, const auto &entry) { absl::StrAppend(out, entry.first); }));
+			                  [](std::string *out, const auto &entry) { absl::StrAppend(out, entry.first); })));
 		}
 		const auto &[col_name, col_type] = columns[found.position];
 		if (field_ids.ids->contains(col_name)) {

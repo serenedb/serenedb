@@ -209,7 +209,7 @@ static void GenerateRangeParameters(idx_t row_id, RangeFunctionLocalState &resul
 	}
 	GetParameters(values, result.parameters.size(), result.start, result.end, result.increment);
 	if (result.increment == 0) {
-		throw BinderException("interval cannot be 0!");
+		throw InvalidInputException("interval cannot be 0!");
 	}
 	result.empty_range = false;
 	if (result.start > result.end && result.increment > 0) {
@@ -581,7 +581,7 @@ static void GenerateRangeDateTimeParameters(DataChunk &input, idx_t row_id, Rang
 
 	constexpr interval_t ZERO {0, 0, 0};
 	if (result.increment == ZERO) {
-		throw BinderException("interval cannot be 0!");
+		throw InvalidInputException("interval cannot be 0!");
 	}
 	if (result.increment > ZERO) {
 		result.greater_than_check = true;

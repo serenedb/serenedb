@@ -461,7 +461,7 @@ statement error
 ALTER TABLE discounts
 ALTER COLUMN value TYPE UNION(percent_off INTEGER, amount_off DECIMAL(10, 2));
 ----
-db error: ERROR: Type UNION(percent_off INTEGER, amount_off DECIMAL(10,2), gift VARCHAR) can't be cast as UNION(percent_off INTEGER, amount_off DECIMAL(10,2)). The member "gift" is not present in target union
+db error: ERROR: Type UNION(percent_off INTEGER, amount_off DECIMAL(10,2), gift VARCHAR) can't be cast as UNION(percent_off INTEGER, amount_off DECIMAL(10,2)). The member "gift" is not present in target union when casting from source column value
 
 
 statement ok

@@ -257,7 +257,7 @@ static std::unique_ptr<FunctionData> JSONCreateBindParams(BindScalarFunctionInpu
 		} else if (object && i % 2 == 0) {
 			if (type != LogicalType::VARCHAR) {
 				throw InvalidInputException("json_object() keys must be VARCHAR, add an explicit cast to argument %s",
-				                      arguments[i]->GetName());
+				                            arguments[i]->GetName());
 			}
 			bound_arguments.push_back(LogicalType::VARCHAR);
 		} else {
@@ -1372,10 +1372,12 @@ static optional_idx FindGeoJSONColumn(const child_list_t<LogicalType> &child_typ
 	if (found) {
 		return found.position;
 	}
-	throw BinderException(Exception::InitializeExtraInfo("COLUMN_NOT_FOUND", {}), Exception::ConstructMessage("COPY ... TO ... (FORMAT GEOJSON) option %s refers to column \"%s\", which is not being "
-	                      "written. Available columns: %s",
-	                      option_name, name,
-	                      absl::StrJoin(std::views::keys(child_types), ", ", IdentifierNameFormatter())));
+	throw BinderException(Exception::InitializeExtraInfo("COLUMN_NOT_FOUND", {}),
+	                      Exception::ConstructMessage(
+	                          "COPY ... TO ... (FORMAT GEOJSON) option %s refers to column \"%s\", which is not being "
+	                          "written. Available columns: %s",
+	                          option_name, name,
+	                          absl::StrJoin(std::views::keys(child_types), ", ", IdentifierNameFormatter())));
 }
 
 std::unique_ptr<FunctionData> JSONFunctions::BindGeoJSONCopy(ClientContext &context, const LogicalType &payload_type,

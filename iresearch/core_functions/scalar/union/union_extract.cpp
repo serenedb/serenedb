@@ -89,7 +89,8 @@ std::unique_ptr<FunctionData> UnionExtractBind(BindScalarFunctionInput &input) {
 		}
 		auto closest_settings = StringUtil::TopNJaroWinkler(candidates, key);
 		auto message = StringUtil::CandidatesMessage(closest_settings, "Candidate Entries");
-		throw BinderException(Exception::InitializeExtraInfo("COLUMN_NOT_FOUND", {}), Exception::ConstructMessage("Could not find key %s in union\n%s", key, message));
+		throw BinderException(Exception::InitializeExtraInfo("COLUMN_NOT_FOUND", {}),
+		                      Exception::ConstructMessage("Could not find key %s in union\n%s", key, message));
 		// LCOV_EXCL_STOP
 	}
 

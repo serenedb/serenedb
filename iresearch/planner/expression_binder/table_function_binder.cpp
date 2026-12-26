@@ -46,7 +46,7 @@ BindResult TableFunctionBinder::BindColumnReference(std::unique_ptr<ParsedExpres
 	auto result_name = absl::StrJoin(column_names, ".", IdentifierNameFormatter());
 	ErrorData not_a_parameter(
 	    BinderException(Exception::InitializeExtraInfo("COLUMN_NOT_FOUND", query_location),
-	                    absl::StrCat("Referenced column \"", result_name, "\" not found in FROM clause!")));
+		                absl::StrCat("Referenced column \"", result_name, "\" not found in FROM clause!")));
 	if (!table_function_name.empty()) {
 		if (!BindInEnclosingScope(col_ref, depth, expr_ptr, not_a_parameter).HasError()) {
 			// it is a lateral join parameter - this is not supported in this type of table function

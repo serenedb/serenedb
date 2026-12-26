@@ -141,7 +141,8 @@ template <>
 interval_t MultiplyOperator::Operation(interval_t left, double right) {
 	interval_t result;
 	if (!TryMultiplyOperator::Operation(left, right, result)) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Overflow in multiplication of INTERVAL."));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+		                ERR_MSG("Overflow in multiplication of INTERVAL."));
 	}
 	return result;
 }

@@ -162,7 +162,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 					throw BinderException(
 					    Exception::InitializeExtraInfo("COLUMN_NOT_FOUND", expr->GetQueryLocation()),
 					    Exception::ConstructMessage("Could not find column with name %s to bind aggregate to.",
-					                                func_expr.GetAlias()));
+						                            func_expr.GetAlias()));
 				}
 				aggregate_idx = ProjectionIndex(column.position);
 			} else {

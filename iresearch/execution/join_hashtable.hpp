@@ -629,6 +629,7 @@ private:
 	absl::Mutex data_lock;
 	//! Partitioned data collection that the data is sunk into when building
 	std::unique_ptr<PartitionedTupleData> sink_collection;
+	StringReferences string_references;
 	//! The DataCollection holding the main data of the hash table
 	std::unique_ptr<TupleDataCollection> data_collection;
 
@@ -821,6 +822,9 @@ public:
 	                   idx_t &max_partition_size, idx_t &max_partition_count) const;
 	//! Dictionaries retained outside spillable tuple storage.
 	idx_t GetRetainedDictionarySize() const;
+	StringReferences &GetStringReferences() {
+		return string_references;
+	}
 	//! Get the remaining size of the unbuilt partitions
 	idx_t GetRemainingSize() const;
 	//! Sets number of radix bits according to the max ht size

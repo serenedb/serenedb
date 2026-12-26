@@ -1,0 +1,76 @@
+# description: rows that refer to cached texts leave enough memory under a low memory limit when they come from many tables: groups and the build side of a join over ten tables whose texts don't fit together
+
+control substitution on
+
+
+statement ok
+SET disabled_optimizers = 'join_order,build_side_probe_side';
+
+
+foreach table 0 1 2 3 4 5 6 7 8 9
+
+statement ok
+CREATE TABLE csm_${table} (i INTEGER, t TEXT USING COMPRESSION dict_fsst);
+
+
+statement ok
+INSERT INTO csm_${table} SELECT i, repeat(md5((i % 100000)::TEXT || '${table}'), 3) FROM range(200000) r(i);
+
+endloop
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+CREATE VIEW csm AS SELECT * FROM csm_0 UNION ALL SELECT * FROM csm_1 UNION ALL SELECT * FROM csm_2 UNION ALL SELECT * FROM csm_3 UNION ALL SELECT * FROM csm_4
+UNION ALL SELECT * FROM csm_5 UNION ALL SELECT * FROM csm_6 UNION ALL SELECT * FROM csm_7 UNION ALL SELECT * FROM csm_8 UNION ALL SELECT * FROM csm_9;
+
+
+loop run 0 3
+
+query
+SELECT count(*) AS rows, max(length(t)) AS longest FROM csm;
+----
+rows	longest
+2000000	96
+
+endloop
+
+
+query
+SELECT memory_usage_bytes > 80000000 AS cached FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+----
+cached
+t
+
+
+foreach threads 1 2 4
+
+statement ok
+SET threads = ${threads};
+
+
+statement ok
+SELECT set_config('memory_limit', CASE ${threads} WHEN 1 THEN '500MB' WHEN 2 THEN '300MB' ELSE '200MB' END, false);
+
+
+loop run 0 3
+
+query
+SELECT count(*) AS groups, sum(c) AS rows, sum(length(t)) AS len FROM (SELECT i, t, count(*) AS c FROM csm GROUP BY i, t);
+----
+groups	rows	len
+2000000	2000000	192000000
+
+
+query
+SELECT count(*) AS rows, max(length(b.t)) AS longest FROM range(200000) a(i) JOIN csm b ON a.i = b.i;
+----
+rows	longest
+2000000	96
+
+endloop
+
+endloop

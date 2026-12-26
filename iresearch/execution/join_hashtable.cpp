@@ -2984,7 +2984,7 @@ idx_t JoinHashTable::GetTotalSize(const std::vector<std::reference_wrapper<JoinH
 }
 
 idx_t JoinHashTable::GetRetainedDictionarySize() const {
-	idx_t result = 0;
+	idx_t result = string_references.SizeInBytes();
 	if (dict_info) {
 		for (const auto &column : dict_info->columns) {
 			if (column.index_width) {
@@ -3074,7 +3074,7 @@ void JoinHashTable::Repartition(JoinHashTable &global_ht) {
 	auto new_sink_collection =
 	    std::make_unique<PartitionedTupleData>(buffer_manager, layout_ptr, MemoryTag::HASH_TABLE, global_ht.radix_bits,
 	                                    layout_ptr->ColumnCount() - 1, context);
-	sink_collection->Repartition(context, *new_sink_collection);
+	sink_collection->Repartition(context, *new_sink_collection, nullptr, !global_ht.string_references.Empty());
 	sink_collection = std::move(new_sink_collection);
 	global_ht.Merge(*this);
 }
@@ -3144,6 +3144,7 @@ void JoinHashTable::ResetForNewIterationSinglePartition() {
 	build_state.reset();
 	data_collection.reset();
 	sink_collection.reset();
+	string_references.Clear();
 	capacity = DConstants::INVALID_INDEX;
 	bitmask = DConstants::INVALID_INDEX;
 	bucket_shift = 0;

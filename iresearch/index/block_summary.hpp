@@ -45,14 +45,13 @@ class BlockSummary final : public BlockChoice {
   }
   BlockSource Enter(size_t block) final;
 
-  void FinishBind(const ColFilterChain& filters);
+  void FinishBind(std::span<ColFilterChain::Col> filters);
   void BeginUnit(uint64_t begin, uint64_t end);
 
  private:
   struct Filter {
-    const ColFilterChain::Col* column = nullptr;
+    ColFilterChain::Col* column = nullptr;
     BlockWindow checked;
-    bool passes = false;
   };
 
   BlockRead Decide(size_t block, bool entered);
@@ -85,7 +84,7 @@ class Summaries {
   BlockChoice* Add(const ColumnReader& column,
                    const ColumnstoreProjection& projection,
                    std::span<const ColFilterSpec> filters);
-  void FinishBind(const ColFilterChain& filters);
+  void FinishBind(ColFilterChain& filters);
   void BeginUnit(uint64_t begin, uint64_t end);
 
  private:

@@ -36,12 +36,6 @@ namespace {
 
 using enum duckdb::FilterPropagateResult;
 
-bool PassesEveryRow(const ColFilterChain::Col& filter, size_t block) {
-  return filter.expr->CheckStatistics(
-           filter.reader->DataBlocks()[block].statistics, *filter.state) ==
-         FILTER_ALWAYS_TRUE;
-}
-
 bool KeepsNonEmpty(const ColFilterChain::Col& filter) {
   return filter.column.Derived() && filter.split->TestsEmptiness() &&
          filter.column_filter->Cast<duckdb::ExpressionFilter>().CheckStatistics(
@@ -70,8 +64,8 @@ BlockSummary::BlockSummary(const SegmentView& segment,
     _attempts{attempts},
     _counts{counts} {}
 
-void BlockSummary::FinishBind(const ColFilterChain& filters) {
-  for (const auto& filter : filters.Cols()) {
+void BlockSummary::FinishBind(std::span<ColFilterChain::Col> filters) {
+  for (auto& filter : filters) {
     const bool own = filter.choice == this;
     if (own && (_column.Patched() || filter.column_state->can_throw)) {
       absl::c_fill(reads, BlockRead::Full);
@@ -183,7 +177,7 @@ BlockRead BlockSummary::Allows(const ColumnBlockMeta& block) const {
 }
 
 uint64_t BlockSummary::FailsUntil(uint64_t begin, uint64_t end) {
-  for (auto& [column, checked, passes] : _others) {
+  for (auto& [column, checked] : _others) {
     const auto& reader = *column->reader;
     if (column->nested || end > reader.RowCount()) {
       return _unit_end;
@@ -191,9 +185,8 @@ uint64_t BlockSummary::FailsUntil(uint64_t begin, uint64_t end) {
     for (auto row = begin; row < end; row = checked.end) {
       if (row < checked.begin || row >= checked.end) {
         checked = reader.Locate(row, checked);
-        passes = PassesEveryRow(*column, checked.block);
       }
-      if (!passes) {
+      if (column->Check(checked.block) != FILTER_ALWAYS_TRUE) {
         return checked.end;
       }
     }
@@ -285,9 +278,13 @@ bool Summaries::OneGroupPossible(const KeyAttempts::Column& attempts) const {
           attempts.proofs.next <= _rows_before + _segment.Docs());
 }
 
-void Summaries::FinishBind(const ColFilterChain& filters) {
+void Summaries::FinishBind(ColFilterChain& filters) {
+  if (_columns.empty()) {
+    return;
+  }
+  const auto bound = filters.RememberVerdicts();
   for (auto& column : _columns) {
-    column.FinishBind(filters);
+    column.FinishBind(bound);
   }
 }
 

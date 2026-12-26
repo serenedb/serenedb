@@ -143,6 +143,8 @@ class ColFilterStateCache {
 class ColFilterChain {
  public:
   struct Col {
+    duckdb::FilterPropagateResult Check(size_t block);
+
     const irs::ColumnReader* reader = nullptr;
     irs::field_id field = 0;
     const duckdb::TableFilter* filter = nullptr;
@@ -179,6 +181,7 @@ class ColFilterChain {
     irs::BlockWindow checked{};
     duckdb::FilterPropagateResult verdict =
       duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE;
+    std::vector<std::optional<duckdb::FilterPropagateResult>> verdicts;
     // Owned by the worker's ColFilterStateCache, reused across segments.
     duckdb::TableFilterState* state = nullptr;
     irs::ColumnReader::ScanState scan;
@@ -199,9 +202,7 @@ class ColFilterChain {
   };
 
   bool Empty() const noexcept { return _cols.empty() && _rows.empty(); }
-  std::span<const Col> Cols() const noexcept {
-    return {_cols.data(), _cols.size()};
-  }
+  std::span<Col> RememberVerdicts();
   void Clear() noexcept {
     _cols.clear();
     _rows.clear();

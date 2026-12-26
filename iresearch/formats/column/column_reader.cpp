@@ -508,17 +508,22 @@ bool ColumnReader::ReadsPrefix(size_t block, const ScanColumn& column,
 }
 
 uint64_t ColumnReader::AheadBytes(size_t block, const ScanState& s) const {
-  const auto source = ExpectBlock(block, s);
-  if (source.unread) {
-    return 0;
-  }
   const auto& m = _segments[block];
-  if (s.prefix_row_bytes == 0 || !ReadsPrefix(block, source.column, s)) {
-    return m.byte_size;
+  const auto bytes_of = [&](const ScanColumn& column) {
+    if (s.prefix_row_bytes == 0 || !ReadsPrefix(block, column, s)) {
+      return m.byte_size;
+    }
+    return std::min(
+      m.byte_size,
+      static_cast<uint64_t>(std::ceil(m.tuple_count * s.prefix_row_bytes)));
+  };
+  const auto bytes = bytes_of(s.column);
+  if (!Chooses(block, s) ||
+      s.ctx->File()->Warm(m.file_offset, bytes) == bytes) {
+    return bytes;
   }
-  return std::min(
-    m.byte_size,
-    static_cast<uint64_t>(std::ceil(m.tuple_count * s.prefix_row_bytes)));
+  const auto source = s.choice->Expect(block);
+  return source.unread ? 0 : bytes_of(source.column);
 }
 
 ColumnReader::ScanState ColumnReader::InitScan(

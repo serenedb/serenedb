@@ -988,7 +988,7 @@ void ColumnReader::SelectAcross(ScanState& s,
                                 duckdb::Vector& out, duckdb::idx_t at) const {
   out.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
   auto& piece = column_internal::Allocated(s.piece);
-  s.st.few_rows = FewRuns(sel, hits, span);
+  s.st.few_rows = hits * 4 < span && FewRuns(sel, hits, span);
   duckdb::idx_t row = 0;
   for (duckdb::idx_t i = 0; i < hits;) {
     SkipRows(s, sel.get_index(i) - row);
@@ -1011,7 +1011,7 @@ void ColumnReader::SelectAcross(ScanState& s,
     row += taken;
     i = end;
   }
-  s.st.few_rows = false;
+  s.st.few_rows.reset();
   SkipRows(s, span - row);
 }
 

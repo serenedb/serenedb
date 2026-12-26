@@ -1051,7 +1051,7 @@ struct Outputs {
   static constexpr bool kSlices = O == ColumnOutput::Substring;
   static constexpr bool kFilters = !kSlices;
   static constexpr uint64_t kDecodedRowCost =
-    kSlices ? 1 : ABSL_CACHELINE_SIZE / sizeof(string_t);
+    kReadsText<O> ? 1 : ABSL_CACHELINE_SIZE / sizeof(string_t);
 
   Outputs(const ColumnSegment& segment, duckdb::BufferHandle handle)
     : strings{segment, std::move(handle)},
@@ -1282,8 +1282,13 @@ struct DictionaryScan final : SegmentScanState {
     const auto& codes =
       Codes(state.GetPositionInSegment(), vector_count, sel, sel_count);
     const bool flat = scan_type == duckdb::ScanVectorType::SCAN_FLAT_VECTOR;
-    const auto asked = Ask(state, sel_count, vector_count,
-                           !flat && sel_count * 4 >= vector_count);
+    const auto block_rows = dictionary.Strings().entries.header.row_count;
+    const bool decodes =
+      state.few_rows ? !*state.few_rows &&
+                         vector_count * 2 >=
+                           std::min<uint64_t>(block_rows, STANDARD_VECTOR_SIZE)
+                     : !flat && sel_count * 4 >= vector_count;
+    const auto asked = Ask(state, sel_count, vector_count, decodes);
     if (!flat && ServesWhole(asked)) {
       result.Dictionary(dictionary.Whole(), codes, sel_count);
       return;
@@ -1385,7 +1390,7 @@ struct DictionaryScan final : SegmentScanState {
               state.GetPositionInSegment(),
       .seen = std::max(state.rows_expected, state.rows_read + count),
       .decodes = decodes,
-      .few = state.few_rows,
+      .few = state.few_rows.value_or(false),
     };
   }
 

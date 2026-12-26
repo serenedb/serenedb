@@ -50,7 +50,7 @@ SELECT MIN(length(id)), MAX(length(id)) FROM art;
 10	10
 
 statement ok
-SET memory_limit = '12GB';
+SET GLOBAL memory_limit = '12GB';
 
 statement ok
 CREATE INDEX idx ON art(id);

@@ -14,19 +14,14 @@ SET GLOBAL allocator_background_threads = true;
 
 # DOCS_TEST: example_001
 
-# DOCS_TEST_RAW
-#| SET threads = 4;
-#| SET memory_limit = '4GB';
-#| SET preserve_insertion_order = false;
-
 # DOCS_TEST_BODY
 
 statement ok
-SELECT 1;
+SET threads = 4;
 
 
 statement ok
-SET memory_limit = '4GB';
+SET GLOBAL memory_limit = '4GB';
 
 
 statement ok
@@ -34,13 +29,11 @@ SET preserve_insertion_order = false;
 
 # DOCS_TEST: example_002
 
-# Reset engine-global thread count so SET threads above does not leak into
-# other tests sharing this server (not rendered in the docs).
 statement ok
 RESET threads;
 
 statement ok
-SET memory_limit = '60%';
+SET GLOBAL memory_limit = '60%';
 
 statement ok
-RESET memory_limit;
+RESET GLOBAL memory_limit;

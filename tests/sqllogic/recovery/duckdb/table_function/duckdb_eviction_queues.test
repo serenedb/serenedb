@@ -45,7 +45,7 @@ SELECT eviction_invariants_ok();
 1
 
 statement ok
-SET memory_limit='2MB';
+SET GLOBAL memory_limit='2MB';
 
 query
 SELECT eviction_invariants_ok();
@@ -53,7 +53,7 @@ SELECT eviction_invariants_ok();
 1
 
 statement ok
-SET memory_limit='4MB';
+SET GLOBAL memory_limit='4MB';
 
 loop i 0 10
 

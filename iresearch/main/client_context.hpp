@@ -58,6 +58,7 @@
 #include "iresearch/main/setting_info.hpp"
 #include "iresearch/parser/parsed_data/transaction_info.hpp"
 #include "iresearch/planner/expression/bound_parameter_data.hpp"
+#include "iresearch/storage/buffer/session_memory.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/lazy.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
@@ -296,6 +297,7 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
   ClientProperties GetClientProperties();
   ParserOptions GetParserOptions();
 
+  const std::shared_ptr<SessionMemory> memory;
   std::atomic<ClientInterruptState> interrupt_state{
     ClientInterruptState::NOT_INTERRUPTED};
   optional_idx query_deadline;

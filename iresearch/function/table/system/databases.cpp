@@ -30,6 +30,7 @@
 #include "iresearch/function/table/catalog_listing.hpp"
 #include "iresearch/function/table/system_functions.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "pg/catalog/utils/sizes.hpp"
 #include "search/store_options.hpp"
@@ -160,7 +161,7 @@ constexpr std::tuple kSizeColumns{
 
 ListedRows<ListedSize> ListSizes(ClientContext& context,
                                  TableFunctionInitInput&) {
-  auto& buffers = BufferManager::GetBufferManager(context);
+  const auto& buffers = irs::Runtime::Get().Buffers();
   const auto usage =
     StringUtil::BytesToHumanReadableString(buffers.GetUsedMemory());
   const auto max_memory = buffers.GetMaxMemory();

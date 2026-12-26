@@ -38,17 +38,6 @@ class ClientBufferManager final : public BufferManager {
  public:
   explicit ClientBufferManager(ClientContext& context) : _context{context} {}
 
-  std::shared_ptr<BlockHandle> AllocateTemporaryMemory(MemoryTag tag,
-                                                       idx_t block_size,
-                                                       bool can_destroy) final {
-    return Counted(
-      _shared.AllocateTemporaryMemory(tag, block_size, can_destroy));
-  }
-  std::shared_ptr<BlockHandle> AllocateMemory(MemoryTag tag,
-                                              BlockManager* blocks,
-                                              bool can_destroy) final {
-    return Counted(_shared.AllocateMemory(tag, blocks, can_destroy));
-  }
   BufferHandle Allocate(MemoryTag tag, idx_t block_size,
                         bool can_destroy) final {
     return Allocate(_context, tag, block_size, can_destroy);
@@ -57,26 +46,20 @@ class ClientBufferManager final : public BufferManager {
                         bool can_destroy) final {
     return Allocate(_context, tag, blocks, can_destroy);
   }
-  BufferHandle Allocate(QueryContext context, MemoryTag tag, idx_t block_size,
+  BufferHandle Allocate(QueryContext, MemoryTag tag, idx_t block_size,
                         bool can_destroy) final {
-    return Counted(_shared.Allocate(context, tag, block_size, can_destroy));
+    return Counted(_shared.Allocate(_context, tag, block_size, can_destroy));
   }
-  BufferHandle Allocate(QueryContext context, MemoryTag tag,
-                        BlockManager* blocks, bool can_destroy) final {
-    return Counted(_shared.Allocate(context, tag, blocks, can_destroy));
-  }
-  std::shared_ptr<BlockHandle> RegisterTransientMemory(
-    idx_t size, BlockManager& blocks) final {
-    auto block = _shared.RegisterTransientMemory(size, blocks);
-    Count(size);
-    return block;
+  BufferHandle Allocate(QueryContext, MemoryTag tag, BlockManager* blocks,
+                        bool can_destroy) final {
+    return Counted(_shared.Allocate(_context, tag, blocks, can_destroy));
   }
   std::shared_ptr<BlockHandle> RegisterSmallMemory(idx_t size) final {
-    return RegisterSmallMemory(MemoryTag::BASE_TABLE, size);
+    return RegisterSmallMemory(_context, MemoryTag::BASE_TABLE, size);
   }
-  std::shared_ptr<BlockHandle> RegisterSmallMemory(MemoryTag tag,
+  std::shared_ptr<BlockHandle> RegisterSmallMemory(QueryContext, MemoryTag tag,
                                                    idx_t size) final {
-    auto block = _shared.RegisterSmallMemory(tag, size);
+    auto block = _shared.RegisterSmallMemory(_context, tag, size);
     Count(size);
     return block;
   }
@@ -110,16 +93,20 @@ class ClientBufferManager final : public BufferManager {
   }
   void Discard(BlockMemory& memory) final { _shared.Discard(memory); }
 
-  idx_t GetUsedMemory() const final { return _shared.GetUsedMemory(); }
-  idx_t GetMaxMemory() const final { return _shared.GetMaxMemory(); }
+  idx_t GetUsedMemory() const final {
+    const auto& session = _context.memory->budget;
+    return session.Limit() < _shared.GetMaxMemory() ? session.Used()
+                                                    : _shared.GetUsedMemory();
+  }
+  idx_t GetMaxMemory() const final {
+    return std::min(_shared.GetMaxMemory(), _context.memory->budget.Limit());
+  }
   idx_t GetUsedSwap() const final { return _shared.GetUsedSwap(); }
   optional_idx GetMaxSwap() const final { return _shared.GetMaxSwap(); }
   idx_t GetBlockAllocSize() const final { return _shared.GetBlockAllocSize(); }
   idx_t GetBlockSize() const final { return _shared.GetBlockSize(); }
   idx_t GetOperatorMemoryLimit() const final {
-    const auto limit = _shared.GetOperatorMemoryLimit();
-    const auto& own = _context.config.operator_memory_limit;
-    return own.IsValid() ? std::min(limit, own.GetIndex()) : limit;
+    return std::min(GetMaxMemory(), _context.config.operator_memory_limit);
   }
   std::vector<MemoryInformation> GetMemoryUsageInfo() const final {
     return _shared.GetMemoryUsageInfo();
@@ -127,7 +114,7 @@ class ClientBufferManager final : public BufferManager {
   void SetMemoryLimit(idx_t limit) final { _shared.SetMemoryLimit(limit); }
   void SetSwapLimit(optional_idx limit) final { _shared.SetSwapLimit(limit); }
 
-  Allocator& GetBufferAllocator() final { return _shared.GetBufferAllocator(); }
+  Allocator& GetBufferAllocator() final { return _context.memory->allocator; }
   BufferPool& GetBufferPool() const final { return _shared.GetBufferPool(); }
   BlockManager& GetTemporaryBlockManager() final {
     return _shared.GetTemporaryBlockManager();
@@ -179,13 +166,6 @@ class ClientBufferManager final : public BufferManager {
     if (bytes != 0) {
       _context.profiler->TrackTotalMemoryAllocated(bytes);
     }
-  }
-  std::shared_ptr<BlockHandle> Counted(
-    std::shared_ptr<BlockHandle> block) const {
-    if (block) {
-      Count(block->GetMemory().GetMemoryUsage());
-    }
-    return block;
   }
   BufferHandle Counted(BufferHandle buffer) const {
     if (const auto& block = buffer.GetBlockHandle()) {

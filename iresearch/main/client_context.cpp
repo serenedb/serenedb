@@ -57,6 +57,7 @@
 #include "iresearch/planner/logical_plan_verifier.hpp"
 #include "iresearch/planner/planner.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/storage/buffer/buffer_pool.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -96,7 +97,8 @@ bool Covers(std::string_view granted, std::string_view path) {
 }  // namespace
 
 ClientContext::ClientContext(sdb::catalog::Login login)
-  : profiler{std::make_shared<QueryProfiler>(*this)},
+  : memory{std::make_shared<SessionMemory>(BufferPool::Get().Root())},
+    profiler{std::make_shared<QueryProfiler>(*this)},
     buffer_manager{std::make_unique<ClientBufferManager>(*this)},
     _scheduler_account{irs::Runtime::Get().Scheduler().CreateAccount(
       SchedulerClass::FOREGROUND)},

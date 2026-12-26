@@ -44,7 +44,7 @@ A plain `RESET` also works at the setting's own scope. A setting whose scope is 
 
 Some settings do not take every scope:
 
-- Most `GLOBAL` settings whose context is `superuser`, such as `max_memory` and `s3_url_scheme_aliases`, take a value only for the whole server.
+- Most `GLOBAL` settings whose context is `superuser`, such as `temp_directory` and `s3_url_scheme_aliases`, take a value only for the whole server.
 - Most `SESSION` settings whose context is `superuser`, such as `s3_region` and `http_timeout`, take no value for one transaction.
 - A few `SESSION` settings, such as `search_path` and `profiling_output`, take no value for the whole server.
 
@@ -124,11 +124,21 @@ A member of `pg_read_all_settings` reads `temp_directory`, and fails to read `hb
 
 ## Memory limit
 
-`max_memory`, also named `memory_limit`, caps the memory that queries reserve, parsing their text included: by default 80% of the memory available to the server, which is the machine's memory, or the memory limit of the server's container or `systemd` unit when that is lower. The `SLURM_MEM_PER_NODE` environment variable, or `SLURM_MEM_PER_CPU` times the number of cores, replaces both. Some operations use memory beyond it, such as the data a query is working on and its results. It takes a size, such as `10GB`, or a share of the available memory, such as `50%`. Its scope is `GLOBAL`:
+The server's `memory_limit` defaults to 80% of the memory available to the server, which is the machine's memory, or the memory limit of the server's container or `systemd` unit when that is lower. The `SLURM_MEM_PER_NODE` environment variable, or `SLURM_MEM_PER_CPU` times the number of cores, replaces both. It covers the memory queries reserve, including parsing their text and the rows they work on. Planning and the results of queries can use memory beyond the limit. Only a superuser can change the server limit with `SET GLOBAL memory_limit`, using a size such as `10GB` or a share of the available memory such as `50%`.
 
 <SqlLogicTest id="reference/settings/memory_limit" />
 
-Small allocations can put the server about 2 MiB over the limit, and concurrent requests can briefly exceed that allowance. If the server cannot free enough memory for a request, the query fails. The error tells how much memory was in use:
+Any role can set a session limit with `SET` or a transaction limit with `SET LOCAL`. The session limit covers all its queries together. Their memory also counts toward the server limit. `SHOW memory_limit` shows the session's configured limit even when the server limit is lower. If the session has no limit of its own, it shows the server limit. `RESET memory_limit` restores the session's starting value.
+
+<SqlLogicTest id="reference/settings/memory_limit_session" />
+
+- When a session reaches its limit, only its own queries spill to the [temporary directory](#temp-directory-for-spilling-data-to-disk) or fail. Other sessions keep their memory.
+- A limit lower than what the session already uses takes nothing away from it: the next request for memory spills or fails.
+- Memory that sessions share, such as cached data of tables, indexes and files, counts only against the limit of the server.
+- The smallest limit a session can have is 64 KiB. `-1` or `none` sets no limit for the session, and the limit of the server still applies.
+- [Defaults for roles and databases](../operate/configure.md#defaults-for-roles-and-databases) shows how to give every new session of a role or a database its limit.
+
+Small allocations can put the server about 2 MiB over the limit, and concurrent requests can briefly exceed that allowance. The same holds for the limit of a session. If the server cannot free enough memory for a request, the query fails. The error tells how much memory was in use, and says `by this session` when the limit of the session was reached:
 
 <SqlLogicTest id="reference/settings/memory_limit_exceeded" />
 
@@ -438,8 +448,8 @@ The same holds for `PRAGMA add_parquet_key`. `PRAGMA version` and the statements
 | `database_name` | `VARCHAR` | The name of the database. |
 | `database_size` | `VARCHAR` | The size on disk of the database's tables and inverted indexes. |
 | `block_size` | `BIGINT` | The block size of tables created in the database without one of their own: its `BLOCK_SIZE`, or else `default_block_size`. |
-| `memory_usage` | `VARCHAR` | The memory in use that `memory_limit` caps, the same in every row. |
-| `memory_limit` | `VARCHAR` | The value of `memory_limit`, the same in every row. |
+| `memory_usage` | `VARCHAR` | The memory the server uses of its `memory_limit`, the same in every row. |
+| `memory_limit` | `VARCHAR` | The `memory_limit` of the server, the same in every row. |
 
 Databases of other servers, attached or made with [`CREATE SERVER`](./sql/statements/create-server.md), are not listed.
 
@@ -496,7 +506,7 @@ Background maintenance of tables and of inverted indexes on views, and the setti
 | `sdb_ivf_sample_factor` | The share of rows used to train the centroids of an IVF index when it is created, above 0 and at most 1. | `DOUBLE` | `SESSION` | `user` | `0.2` |
 | `sdb_ivf_search_nprobe` | How many lists of an IVF index each segment scans per vector search. A higher value raises recall and latency. `-1` picks a number per segment from the `LIMIT` and the segment's size, which kept recall between 0.91 and 0.96 in the [measurements](../search/vector-tuning.md#ivf-nprobe). | `INTEGER` | `SESSION` | `user` | `-1` |
 | `sdb_levenshtein_max_terms` | The most dictionary terms a fuzzy search with `ts_levenshtein` expands to in each index segment. The terms closest to the query are kept, and the others neither match nor count for scoring. A higher limit finds more matches on a wide expansion, and costs more work per query. `0` sets no limit. | `INTEGER` | `SESSION` | `user` | `50` |
-| `sdb_object_cache_size` | Total bytes all databases share for decompressed column data and other reusable objects. Once it is full, column data read afterwards is not kept. Objects leave, least recently used first, when memory runs short, when the limit is lowered, or when a compaction or another object needs the room. Objects still in use count toward `memory_limit` until the last reader releases them. A smaller cache saves memory and makes repeated reads slower. `0` uses an eighth of `max_memory`, at least 256 MB. | `UBIGINT` | `GLOBAL` | `superuser` | `0` |
+| `sdb_object_cache_size` | Total bytes all databases share for decompressed column data and other reusable objects. Once it is full, column data read afterwards is not kept. Objects leave, least recently used first, when memory runs short, when the limit is lowered, or when a compaction or another object needs the room. Objects still in use count toward the server's `memory_limit` until the last reader releases them. A smaller cache saves memory and makes repeated reads slower. `0` uses an eighth of the server's `memory_limit`, at least 256 MB. | `UBIGINT` | `GLOBAL` | `superuser` | `0` |
 | `sdb_pattern_cache_size` | Memory in bytes for compiled search patterns kept between queries, such as those of `ts_regexp` and `ts_like`, of `LIKE` over an inverted index, and of alternations fused into one pattern. The least recently used patterns are dropped first, and a pattern that a running query uses stays until the query ends. `0` keeps none, so each query compiles its own. | `UBIGINT` | `GLOBAL` | `superuser` | `0` |
 | `search_backfill_group_bytes` | How many bytes of existing segments `CREATE INDEX`, and the forms of `ALTER TABLE` that rewrite rows, process before they swap them in and go on to the next group. A group holds whole segments, at least one, so it can be larger than this value. A group needs about twice its size in extra disk space, also when the statement runs in a transaction that stays open after it. `0`, or a value above the table's size, rewrites the table in one step. | `UBIGINT` | `SESSION` | `user` | `1073741824` |
 | `segment_docs_max` | The number of rows at which an inverted index on a view starts another segment on disk. `0` sets no row limit. `WITH (segment_docs_max = ...)` overrides it. | `UINTEGER` | `SESSION` | `user` | `0` |
@@ -533,9 +543,9 @@ How much memory and how many threads the server uses.
 | `allocator_flush_threshold` | When a task's peak memory use is above this, the memory allocator returns its cached free memory to the system as the task ends. | `VARCHAR` | `GLOBAL` | `superuser` | `134217728B` |
 | `async_threads` | How many asynchronous tasks, such as reads, one query runs at once. `-1` uses four times the number of CPU cores, at most 256. `0` runs them on the query's own threads. See [`SET`](./sql/statements/set.md#async-threads). | `BIGINT` | `SESSION` | `superuser` | `-1` |
 | `block_allocator_memory` | Memory set aside for the block allocator, such as `1GB`. The server never returns it to the system, and the value cannot be lowered. | `VARCHAR` | `GLOBAL` | `superuser` | `0 bytes` |
-| `max_memory` | The maximum memory of the system the server may use, such as `10GB`, or a share of the [memory available to it](#memory-limit), such as `50%`. | `VARCHAR` | `GLOBAL` | `superuser` | `80% of available memory` |
+| `max_memory` | Another name for `memory_limit`. | `VARCHAR` | `SESSION` | `user` | `80% of available memory` |
 | `max_temp_directory_size` | The most disk space the files in `temp_directory` may take, such as `100GB`. | `VARCHAR` | `GLOBAL` | `superuser` | `90% of available disk space` |
-| `memory_limit` | Alias of `max_memory`. | `VARCHAR` | `GLOBAL` | `superuser` | `80% of available memory` |
+| `memory_limit` | The most memory the queries of a session may use, such as `10GB`, or a share of the [memory available to the server](#memory-limit), such as `50%`. `SET LOCAL` limits the transaction, `SET GLOBAL memory_limit` the server. | `VARCHAR` | `SESSION` | `user` | `80% of available memory` |
 | `operator_memory_limit` | The most memory the sorts and hash tables of one query in the session may use, such as `256MB`. The default, `NULL`, sets no limit. | `VARCHAR` | `SESSION` | `user` | `NULL` |
 | `threads` | The most threads the queries of the session run on; with `SET LOCAL`, of the transaction. `SET GLOBAL threads` sets the size of the server's thread pool. See [`SET`](./sql/statements/set.md#threads). | `BIGINT` | `SESSION` | `user` | the number of CPU cores |
 
@@ -716,7 +726,7 @@ Requests to an object store go through `http_proxy`, `azure_http_proxy` for Azur
 | `cache_local_files` | Whether the external file cache also caches local files. It always caches remote files. | `BOOLEAN` | `GLOBAL` | `superuser` | `off` |
 | `enable_server_cert_verification` | Has no effect; `enable_curl_server_cert_verification` turns certificate verification off. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
 | `external_file_cache_local_max_block_size` | The size in bytes of the pieces a long read of a cached local file is split into. The pieces are fetched in parallel. | `UBIGINT` | `GLOBAL` | `superuser` | `4194304` |
-| `external_file_cache_min_memory` | The memory the external file cache keeps for remote files when queries need memory, such as `1GB`. Below it, queries spill to the temporary directory first. | `VARCHAR` | `GLOBAL` | `superuser` | 5% of `max_memory` |
+| `external_file_cache_min_memory` | The memory the external file cache keeps for remote files when queries need memory, such as `1GB`. Below it, queries spill to the temporary directory first. | `VARCHAR` | `GLOBAL` | `superuser` | 5% of the server's `memory_limit` |
 | `external_file_cache_remote_max_block_size` | The size in bytes of the pieces a long read of a remote file, such as over HTTP or S3, is split into. The pieces are fetched in parallel. | `UBIGINT` | `GLOBAL` | `superuser` | `4194304` |
 | `external_file_cache_remote_min_block_size` | The size in bytes, from 32 KB to 256 KB, of the blocks the external file cache keeps of the files it caches. Reads are rounded out to whole blocks, so that small reads do not each cost a request. | `UBIGINT` | `GLOBAL` | `superuser` | `131072` |
 | `external_file_cache_spill` | Whether blocks of remote files that leave the external file cache keep a copy in the temporary directory, up to `external_file_cache_spill_size`. The copy is read back from there on the next access. | `BOOLEAN` | `GLOBAL` | `superuser` | `on` |

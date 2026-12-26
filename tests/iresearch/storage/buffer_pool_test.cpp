@@ -42,6 +42,7 @@
 #include <iresearch/storage/buffer/buffer_pool.hpp>
 #include <iresearch/storage/buffer/buffer_pool_reservation.hpp>
 #include <iresearch/storage/buffer/memory_budget.hpp>
+#include <iresearch/storage/buffer/session_memory.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/object_cache.hpp>
 #include <iresearch/storage/standard_buffer_manager.hpp>
@@ -899,7 +900,7 @@ TEST_F(BufferPoolTest, ABufferLargerThanTheLimitIsRefusedAndASmallOneEvicts) {
   }
   const auto room = pool.GetMaxMemory() - pool.GetUsedMemory();
   const auto small = irs::Runtime::Get().Buffers().RegisterSmallMemory(
-    MemoryTag::EXTENSION, room + 64 * kKiB);
+    duckdb::QueryContext(), MemoryTag::EXTENSION, room + 64 * kKiB);
   EXPECT_TRUE(absl::c_any_of(
     blocks, [](const auto& block) { return block->GetMemory().IsUnloaded(); }));
 }
@@ -918,6 +919,156 @@ TEST_F(BufferPoolTest, ASessionAllocationEvictsTheRuntimesCacheFirst) {
   const auto pin = session.Allocate(MemoryTag::EXTENSION, &blocks);
   EXPECT_FALSE(cache.Get<CachedObject>(local, "local"));
   EXPECT_TRUE(cache.Get<CachedObject>(other, "other"));
+}
+
+TEST_F(BufferPoolTest, ASessionLimitCapsOnlyItsSession) {
+  duckdb::Connection limited;
+  duckdb::Connection other;
+  auto& context = *limited.context;
+  auto& pool = BufferPool::Get();
+  const auto before = pool.GetUsedMemory();
+  auto& budget = context.memory->budget;
+  auto& buffers = duckdb::BufferManager::GetBufferManager(context);
+  EXPECT_EQ(pool.GetMaxMemory(), buffers.GetMaxMemory());
+  auto data = duckdb::Allocator::Get(context).Allocate(kMiB);
+  EXPECT_EQ(kMiB, budget.Used());
+  EXPECT_EQ(before + kMiB, buffers.GetUsedMemory());
+  data.Reset();
+  budget.SetLimit(3 * kMiB);
+  EXPECT_EQ(3 * kMiB, buffers.GetMaxMemory());
+  EXPECT_EQ(3 * kMiB, buffers.GetOperatorMemoryLimit());
+  EXPECT_LT(
+    3 * kMiB,
+    duckdb::BufferManager::GetBufferManager(*other.context).GetMaxMemory());
+
+  auto plain = duckdb::Allocator::Get(context).Allocate(kMiB);
+  auto pooled = duckdb::BufferAllocator::Get(context).Allocate(kMiB);
+  const auto small = buffers.RegisterSmallMemory(64 * kKiB);
+  EXPECT_EQ(2 * kMiB + 64 * kKiB, budget.Used());
+  EXPECT_EQ(budget.Used(), buffers.GetUsedMemory());
+  EXPECT_EQ(before + budget.Used(), pool.GetUsedMemory());
+  try {
+    duckdb::BufferAllocator::Get(context).Allocate(kMiB);
+    ADD_FAILURE() << "the session passed its limit";
+  } catch (const duckdb::OutOfMemoryException& e) {
+    EXPECT_TRUE(absl::StrContains(e.what(), "3.0 MiB used by this session"))
+      << e.what();
+  }
+  EXPECT_EQ(
+    8 * kMiB,
+    duckdb::BufferAllocator::Get(*other.context).Allocate(8 * kMiB).GetSize());
+
+  budget.SetLimit(SharedBudget::kUnlimited);
+  EXPECT_EQ(pool.GetMaxMemory(), buffers.GetMaxMemory());
+  EXPECT_EQ(8 * kMiB,
+            duckdb::BufferAllocator::Get(context).Allocate(8 * kMiB).GetSize());
+  plain.Reset();
+  pooled.Reset();
+  EXPECT_EQ(64 * kKiB, budget.Used());
+}
+
+TEST_F(BufferPoolTest, ALimitAboveTheServersLeavesTheServerLimit) {
+  duckdb::Connection con;
+  const MemoryLimit limit{4 * kMiB};
+  auto& pool = BufferPool::Get();
+  auto& budget = con.context->memory->budget;
+  budget.SetLimit(2 * pool.GetMaxMemory());
+  EXPECT_EQ(
+    pool.GetMaxMemory(),
+    duckdb::BufferManager::GetBufferManager(*con.context).GetMaxMemory());
+  try {
+    duckdb::BufferAllocator::Get(*con.context)
+      .Allocate(pool.GetMaxMemory() + 1);
+    ADD_FAILURE() << "the session passed the server's limit";
+  } catch (const duckdb::OutOfMemoryException& e) {
+    EXPECT_FALSE(absl::StrContains(e.what(), "by this session")) << e.what();
+  }
+  EXPECT_EQ(0, budget.Used());
+}
+
+TEST_F(BufferPoolTest, AFullSessionEvictsOnlyItsOwnBlocks) {
+  duckdb::Connection con;
+  duckdb::Connection other;
+  auto& budget = con.context->memory->budget;
+  const auto allocate = [](duckdb::Connection& target, uint64_t bytes) {
+    return duckdb::BufferManager::GetBufferManager(*target.context)
+      .Allocate(MemoryTag::EXTENSION, bytes, false);
+  };
+  const auto shared = MakeBlock(kMiB, false);
+  const auto foreign = allocate(other, kMiB).GetBlockHandle();
+  auto first = allocate(con, 2 * kMiB).GetBlockHandle();
+  budget.SetLimit(4 * kMiB);
+  const auto pinned = allocate(con, kMiB);
+  const auto second = allocate(con, 2 * kMiB).GetBlockHandle();
+  EXPECT_TRUE(first->GetMemory().IsUnloaded());
+  EXPECT_TRUE(first->GetMemory().HasTemporaryFile());
+  EXPECT_FALSE(second->GetMemory().IsUnloaded());
+  EXPECT_FALSE(pinned.GetBlockHandle()->GetMemory().IsUnloaded());
+  EXPECT_FALSE(shared->GetMemory().IsUnloaded());
+  EXPECT_FALSE(foreign->GetMemory().IsUnloaded());
+  EXPECT_GE(4 * kMiB, budget.Used());
+
+  const auto reloaded = irs::Runtime::Get().Buffers().Pin(first);
+  EXPECT_TRUE(second->GetMemory().IsUnloaded());
+  EXPECT_FALSE(foreign->GetMemory().IsUnloaded());
+  EXPECT_LE(3 * kMiB, budget.Used());
+  EXPECT_GE(4 * kMiB, budget.Used());
+  EXPECT_THROW(allocate(con, 2 * kMiB), duckdb::OutOfMemoryException);
+  EXPECT_THROW(allocate(con, 5 * kMiB), duckdb::OutOfMemoryException);
+}
+
+TEST_F(BufferPoolTest, AFullServerEvictsTheBlocksOfASession) {
+  duckdb::Connection con;
+  const auto block = duckdb::BufferManager::GetBufferManager(*con.context)
+                       .Allocate(MemoryTag::EXTENSION, kMiB, false)
+                       .GetBlockHandle();
+  EvictFor(kMiB);
+  EXPECT_TRUE(block->GetMemory().IsUnloaded());
+  EXPECT_EQ(0, con.context->memory->budget.Used());
+}
+
+TEST_F(BufferPoolTest, ALowerSessionLimitAppliesToTheNextAllocation) {
+  duckdb::Connection con;
+  auto& context = *con.context;
+  auto held = duckdb::BufferAllocator::Get(context).Allocate(4 * kMiB);
+  context.memory->budget.SetLimit(2 * kMiB);
+  EXPECT_THROW(duckdb::BufferAllocator::Get(context).Allocate(kMiB),
+               duckdb::OutOfMemoryException);
+  held.Reset();
+  EXPECT_EQ(kMiB,
+            duckdb::BufferAllocator::Get(context).Allocate(kMiB).GetSize());
+}
+
+TEST_F(BufferPoolTest, ASessionPaysForItsBlocksWithoutAQueryContext) {
+  duckdb::Connection con;
+  const auto& budget = con.context->memory->budget;
+  auto& buffers = duckdb::BufferManager::GetBufferManager(*con.context);
+  {
+    const auto block = buffers.Allocate(duckdb::QueryContext{},
+                                        MemoryTag::EXTENSION, kMiB, false);
+    EXPECT_LE(kMiB, budget.Used());
+  }
+  EXPECT_EQ(0, budget.Used());
+  {
+    const auto block = buffers.Allocate(
+      duckdb::QueryContext{}, MemoryTag::EXTENSION,
+      &irs::Runtime::Get().Buffers().GetTemporaryBlockManager(), false);
+    EXPECT_LE(buffers.GetBlockSize(), budget.Used());
+  }
+  EXPECT_EQ(0, budget.Used());
+  const auto small = buffers.RegisterSmallMemory(
+    duckdb::QueryContext{}, MemoryTag::EXTENSION, 64 * kKiB);
+  EXPECT_EQ(64 * kKiB, budget.Used());
+}
+
+TEST_F(BufferPoolTest, APreparedStatementCanOutliveItsConnection) {
+  std::optional<duckdb::Connection> con{std::in_place};
+  auto statement =
+    con->Prepare("SELECT a, a || 'x' AS b FROM (VALUES (1), (2)) t(a)");
+  ASSERT_FALSE(statement->HasError()) << statement->GetError();
+  con.reset();
+  EXPECT_TRUE(statement->Execute({})->HasError());
+  statement.reset();
 }
 
 TEST_F(BufferPoolTest, ABufferManagerWithoutTemporaryDirectoryListsNoFiles) {
@@ -1005,22 +1156,6 @@ TEST_F(BufferPoolTest, AllocatedDataRetainsItsBudgetWithoutTheAllocator) {
   moved.Reset();
   EXPECT_EQ(0, child.Used());
   EXPECT_EQ(before, root.Used());
-}
-
-TEST_F(BufferPoolTest, AllocatedDataCanOutliveItsRequestingSession) {
-  duckdb::AllocatedData plain;
-  duckdb::AllocatedData pooled;
-  {
-    duckdb::Connection connection;
-    auto& context = *connection.context;
-    plain = duckdb::Allocator::Get(std::as_const(context)).Allocate(kKiB);
-    pooled = duckdb::BufferAllocator::Get(context).Allocate(kMiB);
-    plain.get()[0] = pooled.get()[0] = 42;
-  }
-  for (auto* data : {&plain, &pooled}) {
-    data->Reallocate(2 * data->GetSize());
-    EXPECT_EQ(42, data->get()[0]);
-  }
 }
 
 TEST_F(BufferPoolTest, ConcurrentCreatorsReturnTheSamePersistentObject) {
@@ -1495,6 +1630,65 @@ TEST_F(BufferPoolTest, AnAllocationWaitsForTheEvictionThatRuns) {
   ReleaseParked();
   EXPECT_EQ(3 * kMiB, evictor.get().GetSize());
   EXPECT_EQ(5 * kMiB / 2, waiter.get().GetSize());
+  EXPECT_TRUE(block->GetMemory().IsUnloaded());
+}
+
+TEST_F(BufferPoolTest, ASessionWaitsForAnEvictionOfItsBlocks) {
+  duckdb::Connection con;
+  con.context->memory->budget.SetLimit(6 * kMiB);
+  auto& allocator = duckdb::BufferAllocator::Get(*con.context);
+  auto& server = duckdb::BufferAllocator::Get();
+  EvictEverything();
+  for (auto* evicts : {&allocator, &server}) {
+    SCOPED_TRACE(evicts == &server ? "server" : "session");
+    absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
+    const auto block = duckdb::BufferManager::GetBufferManager(*con.context)
+                         .Allocate(MemoryTag::EXTENSION, 4 * kMiB, false)
+                         .GetBlockHandle();
+    if (evicts == &server) {
+      auto& pool = BufferPool::Get();
+      pool.SetLimit(pool.GetUsedMemory() + 2 * kMiB, "");
+    }
+    const auto allocate = [](duckdb::Allocator& from, uint64_t bytes) {
+      return std::async(std::launch::async,
+                        [&from, bytes] { return from.Allocate(bytes); });
+    };
+    ASSERT_TRUE(duckdb::FaultPoints::Arm(kBeforeWrite));
+    auto evictor = allocate(*evicts, 3 * kMiB);
+    AwaitParked();
+    auto waiter = allocate(allocator, 5 * kMiB / 2);
+    EXPECT_TRUE(Waits(waiter));
+    ReleaseParked();
+    EXPECT_EQ(3 * kMiB, evictor.get().GetSize());
+    EXPECT_EQ(5 * kMiB / 2, waiter.get().GetSize());
+    EXPECT_TRUE(block->GetMemory().IsUnloaded());
+  }
+}
+
+TEST_F(BufferPoolTest, AFullSessionFailsWhileAnotherEvicts) {
+  duckdb::Connection full;
+  duckdb::Connection other;
+  full.context->memory->budget.SetLimit(4 * kMiB);
+  other.context->memory->budget.SetLimit(6 * kMiB);
+  const auto allocate = [](duckdb::Connection& con, uint64_t bytes) {
+    return std::async(std::launch::async, [&con, bytes] {
+      return duckdb::BufferAllocator::Get(*con.context).Allocate(bytes);
+    });
+  };
+  const auto held = allocate(full, 3 * kMiB).get();
+  const auto block = duckdb::BufferManager::GetBufferManager(*other.context)
+                       .Allocate(MemoryTag::EXTENSION, 4 * kMiB, false)
+                       .GetBlockHandle();
+  absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
+  ASSERT_TRUE(duckdb::FaultPoints::Arm(kBeforeWrite));
+  auto evictor = allocate(other, 3 * kMiB);
+  AwaitParked();
+  auto refused = allocate(full, 2 * kMiB);
+  EXPECT_EQ(std::future_status::ready,
+            refused.wait_for(std::chrono::seconds{10}));
+  ReleaseParked();
+  EXPECT_THROW(refused.get(), duckdb::OutOfMemoryException);
+  EXPECT_EQ(3 * kMiB, evictor.get().GetSize());
   EXPECT_TRUE(block->GetMemory().IsUnloaded());
 }
 

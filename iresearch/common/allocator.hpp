@@ -93,7 +93,7 @@ class Allocator final : public AllocatorBase {
   AllocatedData TryAllocateHuge(idx_t size);
 
   static Allocator& DefaultAllocator();
-  static Allocator& Get(const ClientContext&) { return DefaultAllocator(); }
+  static Allocator& Get(const ClientContext& context);
 
  private:
   data_ptr_t Resize(data_ptr_t pointer, idx_t old_size, idx_t size);

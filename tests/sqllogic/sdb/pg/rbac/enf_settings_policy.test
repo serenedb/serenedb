@@ -20,7 +20,7 @@ DETAIL: Only roles with the SUPERUSER attribute may change the server-wide value
 connection c_ved user=esp_vedernikoff password=esp_pw
 skipif pg-wire-extended
 statement error
-SET memory_limit = '1GB';
+SET GLOBAL memory_limit = '1GB';
 ----
 db error: ERROR: permission denied to set parameter "memory_limit"
 DETAIL: Only roles with the SUPERUSER attribute may change the server-wide value of a parameter.
@@ -38,18 +38,18 @@ DETAIL: Only roles with the SUPERUSER attribute may change the server-wide value
 connection c_ved user=esp_vedernikoff password=esp_pw
 skipif pg-wire-extended
 statement error
-SELECT set_config('max_memory', '1GB', false);
+SELECT set_config('max_temp_directory_size', '1GB', false);
 ----
-db error: ERROR: permission denied to set parameter "max_memory"
+db error: ERROR: permission denied to set parameter "max_temp_directory_size"
 DETAIL: Only roles with the SUPERUSER attribute may change the server-wide value of a parameter.
 
 
 connection c_ved user=esp_vedernikoff password=esp_pw
 skipif pg-wire-extended
 statement error
-SELECT set_config('max_memory', NULL, false);
+SELECT set_config('max_temp_directory_size', NULL, false);
 ----
-db error: ERROR: permission denied to set parameter "max_memory"
+db error: ERROR: permission denied to set parameter "max_temp_directory_size"
 DETAIL: Only roles with the SUPERUSER attribute may change the server-wide value of a parameter.
 
 
@@ -112,9 +112,9 @@ ALTER ROLE esp_vedernikoff SET default_null_order = 'nulls_first';
 
 connection c_ved user=esp_vedernikoff password=esp_pw
 statement error
-ALTER ROLE esp_vedernikoff SET memory_limit = '1GB';
+ALTER ROLE esp_vedernikoff SET max_temp_directory_size = '1GB';
 ----
-db error: ERROR: permission denied to set parameter "memory_limit"
+db error: ERROR: permission denied to set parameter "max_temp_directory_size"
 DETAIL: Only roles with the SUPERUSER attribute may change this parameter.
 
 
@@ -481,8 +481,10 @@ late_materialization_max_rows
 lock_timeout
 match_recognize_max_states
 max_execution_time
+max_memory
 max_parallel_workers_per_gather
 max_streaming_buffer_size
+memory_limit
 merge_join_threshold
 nested_loop_join_threshold
 operator_memory_limit

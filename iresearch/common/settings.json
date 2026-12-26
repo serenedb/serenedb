@@ -599,10 +599,14 @@
     },
     {
         "name": "max_memory",
-        "description": "The maximum memory of the system (e.g. 1GB).",
+        "description": "The maximum memory of the system (e.g. 1GB); a session or transaction value caps the memory its queries use.",
         "type": "VARCHAR",
-        "scope": "global",
+        "scope": "global_local",
         "initial_value": "80%",
+        "resets": [
+            "local"
+        ],
+        "context": "user",
         "aliases": [
             "memory_limit"
         ]

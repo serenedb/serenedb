@@ -40,7 +40,6 @@ class BufferManager {
   friend class BlockManager;
 
  public:
-  BufferManager() {}
   virtual ~BufferManager() = default;
 
  public:
@@ -49,28 +48,17 @@ class BufferManager {
   static idx_t GetAllocSize(const idx_t alloc_size);
 
  public:
-  //! Allocate temporary memory of size block_size.
-  virtual std::shared_ptr<BlockHandle> AllocateTemporaryMemory(
-    MemoryTag tag, idx_t block_size, bool can_destroy = true) = 0;
-  //! Allocate block-based memory.
-  //! The block manager provides the block size, and the block header size.
-  //! Returns the BlockHandle managing the registered memory.
-  virtual std::shared_ptr<BlockHandle> AllocateMemory(
-    MemoryTag tag, BlockManager* block_manager, bool can_destroy = true) = 0;
   //! Allocate (temporary) memory of size block_size, and pin it.
   virtual BufferHandle Allocate(MemoryTag tag, idx_t block_size,
                                 bool can_destroy = true) = 0;
   //! Allocate block-based memory and pin it.
   virtual BufferHandle Allocate(MemoryTag tag, BlockManager* block_manager,
                                 bool can_destroy = true) = 0;
-  //! Allocate variants that attribute the (possible) eviction/spill I/O to a
-  //! query. The base implementations ignore the context and delegate to the
-  //! variants above; StandardBufferManager threads it through.
   virtual BufferHandle Allocate(QueryContext context, MemoryTag tag,
-                                idx_t block_size, bool can_destroy = true);
+                                idx_t block_size, bool can_destroy = true) = 0;
   virtual BufferHandle Allocate(QueryContext context, MemoryTag tag,
                                 BlockManager* block_manager,
-                                bool can_destroy = true);
+                                bool can_destroy = true) = 0;
   //! Pin a block handle.
   virtual BufferHandle Pin(std::shared_ptr<BlockHandle>& handle) = 0;
   virtual BufferHandle Pin(const QueryContext& context,
@@ -114,53 +102,50 @@ class BufferManager {
   //! Returns the maximum available memory for a given query.
   virtual idx_t GetOperatorMemoryLimit() const = 0;
 
-  //! Returns a newly registered block of transient memory.
-  virtual std::shared_ptr<BlockHandle> RegisterTransientMemory(
-    const idx_t size, BlockManager& block_manager);
   //! Returns a newly registered block of memory that is smaller than the block
   //! size setting.
   virtual std::shared_ptr<BlockHandle> RegisterSmallMemory(const idx_t size);
   //! Returns a newly registered block of memory that is smaller than the block
   //! size setting and has a memory tag.
-  virtual std::shared_ptr<BlockHandle> RegisterSmallMemory(MemoryTag tag,
-                                                           const idx_t size);
+  virtual std::shared_ptr<BlockHandle> RegisterSmallMemory(
+    QueryContext context, MemoryTag tag, const idx_t size) = 0;
 
   //! Get the buffer allocator.
-  virtual Allocator& GetBufferAllocator();
+  virtual Allocator& GetBufferAllocator() = 0;
   //! GetMemoryUsageInfo returns MemoryInformation for each memory tag.
   virtual std::vector<MemoryInformation> GetMemoryUsageInfo() const = 0;
   //! Set a new memory limit.
   //! Throws an exception, if the new limit is too low, meaning not enough
   //! blocks can be evicted.
-  virtual void SetMemoryLimit(idx_t limit = (idx_t)-1);
+  virtual void SetMemoryLimit(idx_t limit = (idx_t)-1) = 0;
   //! Set a new swap limit.
-  virtual void SetSwapLimit(optional_idx limit = optional_idx());
+  virtual void SetSwapLimit(optional_idx limit = optional_idx()) = 0;
 
   //! Get the block manager used for in-memory data
   virtual BlockManager& GetTemporaryBlockManager() = 0;
   //! Get the temporary file information of each temporary file.
-  virtual std::vector<TemporaryFileInformation> GetTemporaryFiles();
+  virtual std::vector<TemporaryFileInformation> GetTemporaryFiles() = 0;
   //! Get the path to the temporary file directory.
   virtual std::string GetTemporaryDirectory() const = 0;
   //! Set the path to the temporary file directory.
-  virtual void SetTemporaryDirectory(const std::string& new_dir);
+  virtual void SetTemporaryDirectory(const std::string& new_dir) = 0;
   //! Returns true, if the path to the temporary file directory is not empty.
-  virtual bool HasTemporaryDirectory() const;
+  virtual bool HasTemporaryDirectory() const = 0;
 
   //! Construct a managed buffer.
   virtual std::unique_ptr<FileBuffer> ConstructManagedBuffer(
     idx_t size, idx_t block_header_size, std::unique_ptr<FileBuffer>&& source,
-    FileBufferType type = FileBufferType::MANAGED_BUFFER);
+    FileBufferType type = FileBufferType::MANAGED_BUFFER) = 0;
   //! Get the buffer pool.
-  virtual BufferPool& GetBufferPool() const;
+  virtual BufferPool& GetBufferPool() const = 0;
   //! Get the manager assigning reservations for temporary memory, e.g., for
   //! query intermediates.
-  virtual TemporaryMemoryManager& GetTemporaryMemoryManager();
+  virtual TemporaryMemoryManager& GetTemporaryMemoryManager() = 0;
 
   //! Write a temporary file buffer.
   virtual void WriteTemporaryBuffer(QueryContext context, MemoryTag tag,
                                     block_id_t block_id, FileBuffer& buffer,
-                                    optional_idx used_size);
+                                    optional_idx used_size) = 0;
   //! Write the copy of a temporary file buffer that a block keeps, while the
   //! copies have room for it; returns whether it was written. A copy with a
   //! name [copy_name] outlives the block.
@@ -171,9 +156,9 @@ class BufferManager {
   //! Read a temporary buffer.
   virtual std::unique_ptr<FileBuffer> ReadTemporaryBuffer(
     QueryContext context, MemoryTag tag, BlockHandle& block,
-    std::unique_ptr<FileBuffer> buffer);
+    std::unique_ptr<FileBuffer> buffer) = 0;
   //! Delete the temporary file containing the block memory.
-  virtual void DeleteTemporaryFile(BlockMemory& memory);
+  virtual void DeleteTemporaryFile(BlockMemory& memory) = 0;
 };
 
 }  // namespace duckdb

@@ -76,6 +76,11 @@ Value Size(idx_t bytes) {
   return Value{StringUtil::BytesToHumanReadableString(bytes)};
 }
 
+Value SizeOrNull(idx_t bytes) {
+  return bytes == SharedBudget::kUnlimited ? Value{LogicalType::VARCHAR}
+                                           : Size(bytes);
+}
+
 idx_t ParseSize(const Value& input) {
   return RuntimeConfig::ParseMemoryLimit(StringValue::Get(input));
 }
@@ -664,6 +669,28 @@ void MaxMemorySetting::SetGlobal(RuntimeConfig& config, const Value& input) {
   config.options.maximum_memory = bytes;
 }
 
+Value MaxMemorySetting::GetLocal(const ClientContext& context) {
+  return SizeOrNull(context.memory->budget.Limit());
+}
+
+void MaxMemorySetting::SetLocal(ClientContext& context, const Value& input,
+                                SetScope) {
+  constexpr idx_t kMinimum = 64 * 1024;
+  const auto bytes =
+    ParseSizeOrShare(input, &RuntimeConfig::GetSystemAvailableMemory);
+  if (bytes < kMinimum) {
+    ThrowInvalid(StringUtil::BytesToHumanReadableString(bytes),
+                 " is outside the valid range for parameter \"memory_limit\" "
+                 "of a session: it must be at least ",
+                 StringUtil::BytesToHumanReadableString(kMinimum));
+  }
+  context.memory->budget.SetLimit(bytes);
+}
+
+void MaxMemorySetting::ResetLocal(ClientContext& context, SetScope) {
+  context.memory->budget.SetLimit(SharedBudget::kUnlimited);
+}
+
 Value MaxStreamingBufferSizeSetting::GetLocal(const ClientContext& context) {
   return Size(context.config.max_streaming_buffer_size);
 }
@@ -696,14 +723,13 @@ void MaxTempDirectorySizeSetting::SetGlobal(RuntimeConfig& config,
 }
 
 Value OperatorMemoryLimitSetting::GetLocal(const ClientContext& context) {
-  const auto& limit = context.config.operator_memory_limit;
-  return limit.IsValid() ? Size(limit.GetIndex()) : Value{LogicalType::VARCHAR};
+  return SizeOrNull(context.config.operator_memory_limit);
 }
 
 void OperatorMemoryLimitSetting::SetLocal(ClientContext& context,
                                           const Value& input, SetScope) {
   context.config.operator_memory_limit =
-    input.IsNull() ? optional_idx{} : optional_idx{ParseSize(input)};
+    input.IsNull() ? SharedBudget::kUnlimited : ParseSize(input);
 }
 
 void OrderedAggregateThresholdSetting::OnSet(SettingCallbackInfo&,

@@ -1,0 +1,424 @@
+control substitution on
+
+statement ok
+SET GLOBAL memory_limit = '4GiB';
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET LOCAL memory_limit = '128MiB';
+
+
+statement ok
+SET memory_limit = '256MiB';
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT current_setting('memory_limit') AS memory_limit;
+----
+memory_limit
+256.0 MiB
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET LOCAL memory_limit = 'none';
+
+
+statement ok
+RESET memory_limit;
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT current_setting('memory_limit') AS memory_limit;
+----
+memory_limit
+4.0 GiB
+
+
+statement ok
+CREATE ROLE mls_user LOGIN PASSWORD 'mls_pw';
+
+
+connection limited user=mls_user password=mls_pw
+statement ok
+SET threads = 2;
+
+
+connection limited user=mls_user password=mls_pw
+statement ok
+SET memory_limit = '64MiB';
+
+
+connection limited user=mls_user password=mls_pw
+query
+SELECT current_setting('memory_limit') AS memory_limit, value AS listed
+FROM sdb_settings() WHERE name = 'memory_limit';
+----
+memory_limit	listed
+64.0 MiB	64.0 MiB
+
+
+query
+SELECT current_setting('memory_limit') AS memory_limit;
+----
+memory_limit
+4.0 GiB
+
+
+connection limited user=mls_user password=mls_pw
+statement error
+SELECT length(string_agg(repeat('x', 1000), '')) AS n FROM range(300000);
+----
+db error: ERROR: failed to allocate data of size <slt:ignore>/64.0 MiB used by this session)
+
+Possible solutions:
+* Reducing the number of threads (SET threads=X)
+* Disabling insertion-order preservation (SET preserve_insertion_order=false)
+* Increasing the memory limit (SET memory_limit='...GB' for the session, SET GLOBAL memory_limit='...GB' for the server)
+
+
+query
+SELECT length(string_agg(repeat('x', 1000), '')) AS n FROM range(300000);
+----
+n
+300000000
+
+
+connection spills user=mls_user password=mls_pw
+statement ok
+BEGIN;
+
+
+connection spills user=mls_user password=mls_pw
+statement ok
+SET LOCAL memory_limit = '256MiB';
+
+
+connection spills user=mls_user password=mls_pw
+statement ok
+SET LOCAL threads = 2;
+
+
+connection spills user=mls_user password=mls_pw
+query
+SELECT count(*) AS n, sum(p) AS p, max(length(v)) AS len
+FROM (SELECT i, v, i - lag(i, 1, -1) OVER (ORDER BY i) AS p
+      FROM (SELECT i, repeat('y', 100) || i AS v FROM range(2000000) r(i) ORDER BY hash(i)));
+----
+n	p	len
+2000000	2000000	107
+
+
+connection spills user=mls_user password=mls_pw
+query
+SELECT current_setting('memory_limit') AS memory_limit;
+----
+memory_limit
+256.0 MiB
+
+
+connection spills user=mls_user password=mls_pw
+statement ok
+COMMIT;
+
+
+connection spills user=mls_user password=mls_pw
+query
+SELECT current_setting('memory_limit') AS memory_limit;
+----
+memory_limit
+4.0 GiB
+
+
+connection limited user=mls_user password=mls_pw
+statement ok
+BEGIN;
+
+
+connection limited user=mls_user password=mls_pw
+statement ok
+SET LOCAL memory_limit = '2GiB';
+
+
+connection limited user=mls_user password=mls_pw
+query
+SELECT current_setting('memory_limit') AS v, length(string_agg(repeat('x', 1000), '')) AS n FROM range(300000);
+----
+v	n
+2.0 GiB	300000000
+
+
+connection limited user=mls_user password=mls_pw
+statement ok
+COMMIT;
+
+
+connection limited user=mls_user password=mls_pw
+query
+SELECT current_setting('memory_limit') AS memory_limit;
+----
+memory_limit
+64.0 MiB
+
+
+connection limited user=mls_user password=mls_pw
+statement ok
+SET memory_limit = '12345678B';
+
+
+connection limited user=mls_user password=mls_pw
+statement ok
+BEGIN;
+
+
+connection limited user=mls_user password=mls_pw
+statement ok
+SET LOCAL memory_limit = '1GiB';
+
+
+connection limited user=mls_user password=mls_pw
+statement ok
+ROLLBACK;
+
+
+connection limited user=mls_user password=mls_pw
+statement error
+SELECT length(string_agg(repeat('x', 1000), '')) AS n FROM range(300000);
+----
+db error: ERROR: failed to allocate data of size <slt:ignore>/11.7 MiB used by this session)
+
+Possible solutions:
+* Reducing the number of threads (SET threads=X)
+* Disabling insertion-order preservation (SET preserve_insertion_order=false)
+* Increasing the memory limit (SET memory_limit='...GB' for the session, SET GLOBAL memory_limit='...GB' for the server)
+
+
+connection limited user=mls_user password=mls_pw
+statement ok
+BEGIN;
+
+
+connection limited user=mls_user password=mls_pw
+statement ok
+SET memory_limit = '32MiB';
+
+
+connection limited user=mls_user password=mls_pw
+statement ok
+ROLLBACK;
+
+
+connection limited user=mls_user password=mls_pw
+query
+SELECT current_setting('memory_limit') AS memory_limit;
+----
+memory_limit
+11.7 MiB
+
+
+connection limited user=mls_user password=mls_pw
+statement ok
+RESET memory_limit;
+
+
+connection limited user=mls_user password=mls_pw
+query
+SELECT current_setting('memory_limit') AS memory_limit;
+----
+memory_limit
+4.0 GiB
+
+
+connection limited user=mls_user password=mls_pw
+statement ok
+SET memory_limit = '64MiB';
+
+
+connection limited user=mls_user password=mls_pw
+statement ok
+SET memory_limit = 'none';
+
+
+connection limited user=mls_user password=mls_pw
+query
+SELECT current_setting('memory_limit') AS v, length(string_agg(repeat('x', 1000), '')) AS n FROM range(300000);
+----
+v	n
+4.0 GiB	300000000
+
+
+connection limited user=mls_user password=mls_pw
+statement ok
+SELECT set_config('memory_limit', '64MiB', false);
+
+
+connection limited user=mls_user password=mls_pw
+query
+SELECT current_setting('memory_limit') AS memory_limit;
+----
+memory_limit
+64.0 MiB
+
+
+connection limited user=mls_user password=mls_pw
+statement ok
+RESET ALL;
+
+
+connection limited user=mls_user password=mls_pw
+query
+SELECT current_setting('memory_limit') AS memory_limit;
+----
+memory_limit
+4.0 GiB
+
+
+connection limited user=mls_user password=mls_pw
+statement error
+SET memory_limit = 'lots';
+----
+db error: ERROR: Memory must have a number (e.g. 1GB)
+
+
+connection limited user=mls_user password=mls_pw
+statement error
+SET GLOBAL memory_limit = '1GB';
+----
+db error: ERROR: permission denied to set parameter "memory_limit"
+DETAIL: Only roles with the SUPERUSER attribute may change the server-wide value of a parameter.
+
+
+connection limited user=mls_user password=mls_pw
+statement ok
+ALTER ROLE mls_user SET memory_limit = '64MiB';
+
+
+connection stored user=mls_user password=mls_pw
+query
+SELECT current_setting('memory_limit') AS memory_limit;
+----
+memory_limit
+64.0 MiB
+
+
+connection stored user=mls_user password=mls_pw
+statement ok
+SET memory_limit = '1GiB';
+
+
+connection stored user=mls_user password=mls_pw
+statement ok
+RESET memory_limit;
+
+
+connection stored user=mls_user password=mls_pw
+query
+SELECT current_setting('memory_limit') AS memory_limit;
+----
+memory_limit
+64.0 MiB
+
+
+connection stored user=mls_user password=mls_pw
+statement ok
+SET memory_limit = '8GiB';
+
+
+connection stored user=mls_user password=mls_pw
+query
+SELECT current_setting('memory_limit') AS memory_limit;
+----
+memory_limit
+8.0 GiB
+
+
+statement ok
+SET GLOBAL memory_limit = '64MiB';
+
+
+connection stored user=mls_user password=mls_pw
+statement error
+SELECT length(string_agg(repeat('x', 1000), '')) AS n FROM range(300000);
+----
+db error: ERROR: failed to allocate data of size <slt:ignore>/64.0 MiB used)
+
+Possible solutions:
+* Reducing the number of threads (SET threads=X)
+* Disabling insertion-order preservation (SET preserve_insertion_order=false)
+* Increasing the memory limit (SET memory_limit='...GB' for the session, SET GLOBAL memory_limit='...GB' for the server)
+
+
+statement ok
+RESET GLOBAL memory_limit;
+
+
+connection tiny user=mls_user password=mls_pw
+statement error
+SET memory_limit = '65535B';
+----
+db error: ERROR: 63.9 KiB is outside the valid range for parameter "memory_limit" of a session: it must be at least 64.0 KiB
+
+
+connection tiny user=mls_user password=mls_pw
+statement error
+SET memory_limit = '0%';
+----
+db error: ERROR: 0 bytes is outside the valid range for parameter "memory_limit" of a session: it must be at least 64.0 KiB
+
+
+connection tiny user=mls_user password=mls_pw
+statement ok
+SET memory_limit = '64KiB';
+
+
+connection tiny user=mls_user password=mls_pw
+statement ok
+RESET memory_limit;
+
+
+connection tiny user=mls_user password=mls_pw
+statement ok
+SET memory_limit = '64KiB';
+
+
+connection tiny user=mls_user password=mls_pw
+statement ok
+SELECT set_config('memory_limit', '1GiB', false);
+
+
+connection tiny user=mls_user password=mls_pw
+statement ok
+SET memory_limit = '64KiB';
+
+
+connection tiny user=mls_user password=mls_pw
+statement ok
+ALTER ROLE mls_user RESET ALL;
+
+
+connection tiny user=mls_user password=mls_pw
+statement ok
+SET memory_limit = '1GiB';
+
+
+connection tiny user=mls_user password=mls_pw
+query
+SELECT count(*) AS n FROM range(100000);
+----
+n
+100000

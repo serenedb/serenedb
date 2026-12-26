@@ -365,7 +365,8 @@ std::string OutOfMemoryException::ExtendOutOfMemoryError(std::string_view msg) {
     "* Reducing the number of threads (SET threads=X)\n"
     "* Disabling insertion-order preservation (SET "
     "preserve_insertion_order=false)\n"
-    "* Increasing the memory limit (SET memory_limit='...GB')");
+    "* Increasing the memory limit (SET memory_limit='...GB' for the session, "
+    "SET GLOBAL memory_limit='...GB' for the server)");
 }
 
 ParameterNotAllowedException::ParameterNotAllowedException(std::string_view msg)

@@ -16,12 +16,28 @@
 
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/reference_map.hpp"
+#include "iresearch/storage/buffer/memory_budget.hpp"
 #include "iresearch/storage/storage_info.hpp"
 
 namespace duckdb {
 
 class ClientContext;
 class TemporaryMemoryManager;
+class TemporaryMemoryState;
+
+struct TemporaryMemoryLevel {
+  explicit TemporaryMemoryLevel(const SharedBudget& budget) : budget(budget) {}
+
+  const SharedBudget& budget;
+  //! Memory limit of the budget
+  idx_t memory_limit = DConstants::INVALID_INDEX;
+  //! Currently active states
+  reference_set_t<TemporaryMemoryState> active_states;
+  //! The sum of reservations of all active states
+  idx_t reservation = 0;
+  //! The sum of the remaining size of all active states
+  idx_t remaining_size = 0;
+};
 
 //! State of the temporary memory to be managed concurrently with other states
 //! As long as this is within scope, it is active
@@ -30,6 +46,7 @@ class TemporaryMemoryState {
 
  private:
   TemporaryMemoryState(TemporaryMemoryManager& temporary_memory_manager,
+                       TemporaryMemoryLevel& session,
                        idx_t minimum_reservation);
 
  public:
@@ -62,6 +79,7 @@ class TemporaryMemoryState {
  private:
   //! The TemporaryMemoryManager that owns this state
   TemporaryMemoryManager& temporary_memory_manager;
+  TemporaryMemoryLevel& session;
 
   //! The remaining size needed if it could fit fully in memory
   std::atomic<idx_t> remaining_size;
@@ -82,7 +100,7 @@ class TemporaryMemoryManager {
   friend class TemporaryMemoryState;
 
  public:
-  TemporaryMemoryManager();
+  explicit TemporaryMemoryManager(const SharedBudget& root);
 
  private:
   //! TemporaryMemoryState is initialized with a minimum reservation guarantee,
@@ -116,7 +134,8 @@ class TemporaryMemoryManager {
 
  private:
   //! Get the default minimum reservation
-  idx_t DefaultMinimumReservation() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+  idx_t DefaultMinimumReservation(idx_t memory_limit) const
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   //! Unregister a TemporaryMemoryState (called by the destructor of
   //! TemporaryMemoryState)
   void Unregister(TemporaryMemoryState& temporary_memory_state);
@@ -137,19 +156,23 @@ class TemporaryMemoryManager {
   void SetReservation(TemporaryMemoryState& temporary_memory_state,
                       idx_t new_reservation)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+  idx_t LevelReservation(const TemporaryMemoryLevel& level,
+                         const TemporaryMemoryState& temporary_memory_state,
+                         idx_t lower_bound) const
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   //! Computes optimal reservation of a TemporaryMemoryState based on a cost
   //! function
-  idx_t ComputeReservation(const TemporaryMemoryState& temporary_memory_state)
+  idx_t ComputeReservation(const TemporaryMemoryLevel& level,
+                           const TemporaryMemoryState& temporary_memory_state)
     const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   //! Verify internal counts (must hold the lock)
-  void Verify() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+  static void Verify(const TemporaryMemoryLevel& level);
 
  private:
   //! Lock because TemporaryMemoryManager is used concurrently
   absl::Mutex lock;
 
-  //! Memory limit of the buffer pool
-  idx_t memory_limit ABSL_GUARDED_BY(lock) = DConstants::INVALID_INDEX;
+  TemporaryMemoryLevel process ABSL_GUARDED_BY(lock);
   //! Whether there is a temporary directory that we can offload blocks to
   bool has_temporary_directory ABSL_GUARDED_BY(lock) = false;
   //! Number of threads
@@ -158,13 +181,6 @@ class TemporaryMemoryManager {
   idx_t num_connections ABSL_GUARDED_BY(lock) = DConstants::INVALID_INDEX;
   //! Max memory per query
   idx_t query_max_memory ABSL_GUARDED_BY(lock) = DConstants::INVALID_INDEX;
-
-  //! Currently active states
-  reference_set_t<TemporaryMemoryState> active_states ABSL_GUARDED_BY(lock);
-  //! The sum of reservations of all active states
-  idx_t reservation ABSL_GUARDED_BY(lock);
-  //! The sum of the remaining size of all active states
-  idx_t remaining_size ABSL_GUARDED_BY(lock);
 };
 
 }  // namespace duckdb

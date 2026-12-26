@@ -19,7 +19,7 @@ db error: ERROR: While parsing SQL: failed to allocate data of size <slt:ignore>
 Possible solutions:
 * Reducing the number of threads (SET threads=X)
 * Disabling insertion-order preservation (SET preserve_insertion_order=false)
-* Increasing the memory limit (SET memory_limit='...GB')
+* Increasing the memory limit (SET memory_limit='...GB' for the session, SET GLOBAL memory_limit='...GB' for the server)
 
 
 query

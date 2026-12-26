@@ -18,7 +18,7 @@ set temp_directory='${__TEST_DIR__}/max_swap_space_reached'
 
 # Ensure the temp_directory is used
 statement ok
-SET memory_limit='4MB'
+SET GLOBAL memory_limit='4MB'
 
 # Zero blocks
 statement ok
@@ -81,10 +81,10 @@ endloop
 
 # the buffered rows go to disk before the replacement writes its own blocks
 statement ok
-SET memory_limit='1MB'
+SET GLOBAL memory_limit='1MB'
 
 statement ok
-SET memory_limit='4MB'
+SET GLOBAL memory_limit='4MB'
 
 statement ok
 set max_temp_directory_size='2550KiB'

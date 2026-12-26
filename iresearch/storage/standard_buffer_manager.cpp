@@ -29,6 +29,7 @@
 #include "iresearch/storage/block_allocator.hpp"
 #include "iresearch/storage/block_copy_store.hpp"
 #include "iresearch/storage/buffer/buffer_pool.hpp"
+#include "iresearch/storage/buffer/session_memory.hpp"
 #include "iresearch/storage/in_memory_block_manager.hpp"
 #include "iresearch/storage/temporary_file_manager.hpp"
 #include "iresearch/utils/assert.hpp"
@@ -47,6 +48,13 @@ struct BlockFileSizes {
 static FileBufferType FileBufferTypeOf(MemoryTag tag) {
   return tag == MemoryTag::EXTERNAL_FILE_CACHE ? FileBufferType::EXTERNAL_FILE
                                                : FileBufferType::MANAGED_BUFFER;
+}
+
+static SharedBudget& BudgetFor(QueryContext context, FileBufferType type) {
+  auto client = context.GetClientContext();
+  return client && type != FileBufferType::EXTERNAL_FILE
+           ? client->memory->budget
+           : BufferPool::Get().Root();
 }
 
 #ifdef DUCKDB_DEBUG_DESTROY_BLOCKS
@@ -152,52 +160,33 @@ idx_t StandardBufferManager::GetOperatorMemoryLimit() const {
 }
 
 BufferPoolReservation StandardBufferManager::EvictBlocksOrThrow(
-  QueryContext context, MemoryTag tag, idx_t memory_delta,
+  QueryContext context, SharedBudget& budget, MemoryTag tag, idx_t memory_delta,
   std::unique_ptr<FileBuffer>* buffer, const char* error_message) {
   auto reservation =
-    buffer_pool.EvictBlocks(context, tag, memory_delta, buffer);
+    buffer_pool.EvictBlocks(context, budget, tag, memory_delta, buffer);
   if (!reservation) {
     throw OutOfMemoryException(
       error_message, StringUtil::BytesToHumanReadableString(memory_delta),
-      absl::StrCat(" (",
-                   StringUtil::BytesToHumanReadableString(GetUsedMemory()), "/",
-                   StringUtil::BytesToHumanReadableString(GetMaxMemory()),
-                   " used)", InMemoryWarning()));
+      absl::StrCat(" (", reservation.error().full->Usage(), ")",
+                   InMemoryWarning()));
   }
-  return reservation;
-}
-
-std::shared_ptr<BlockHandle> StandardBufferManager::RegisterTransientMemory(
-  const idx_t size, BlockManager& block_manager) {
-  D_ASSERT(size <= block_manager.GetBlockSize());
-
-  // This comparison is the reason behind passing block_size through transient
-  // memory creation. Otherwise, any non-default block size would register as
-  // small memory, causing problems when trying to convert that memory to
-  // consistent blocks later on.
-  if (size < block_manager.GetBlockSize()) {
-    return RegisterSmallMemory(MemoryTag::IN_MEMORY_TABLE, size);
-  }
-
-  auto buffer_handle =
-    Allocate(MemoryTag::IN_MEMORY_TABLE, &block_manager, false);
-  return buffer_handle.GetBlockHandle();
+  return std::move(*reservation);
 }
 
 std::shared_ptr<BlockHandle> StandardBufferManager::RegisterSmallMemory(
-  MemoryTag tag, const idx_t size) {
+  QueryContext context, MemoryTag tag, const idx_t size) {
   D_ASSERT(size < GetBlockSize());
-  auto reservation =
-    EvictBlocksOrThrow(QueryContext(), tag, size, nullptr,
-                       "could not allocate block of size %s%s");
+  auto reservation = EvictBlocksOrThrow(
+    context, BudgetFor(context, FileBufferType::TINY_BUFFER), tag, size,
+    nullptr, "could not allocate block of size %s%s");
 
   auto buffer = ConstructManagedBuffer(size, DEFAULT_BLOCK_HEADER_STORAGE_SIZE,
                                        nullptr, FileBufferType::TINY_BUFFER);
 
   // Create a new block pointer for this block.
   auto result = std::make_shared<BlockHandle>(
-    *temp_block_manager, ++temporary_id, tag, std::move(buffer),
-    DestroyBufferUpon::BLOCK, size, std::move(reservation));
+    *temp_block_manager, ++temporary_id, std::move(buffer),
+    DestroyBufferUpon::BLOCK, std::move(reservation));
   result->GetMemory().SetOwner(result);
 #ifdef DUCKDB_DEBUG_DESTROY_BLOCKS
   // Initialize the memory with garbage data
@@ -213,8 +202,9 @@ std::shared_ptr<BlockHandle> StandardBufferManager::RegisterMemory(
 
   // Evict blocks until there is enough memory to store the buffer.
   std::unique_ptr<FileBuffer> reusable_buffer;
-  auto res = EvictBlocksOrThrow(context, tag, alloc_size, &reusable_buffer,
-                                "could not allocate block of size %s%s");
+  auto res = EvictBlocksOrThrow(
+    context, BudgetFor(context, FileBufferTypeOf(tag)), tag, alloc_size,
+    &reusable_buffer, "could not allocate block of size %s%s");
 
   // Create a new buffer and a block to hold the buffer.
   auto buffer =
@@ -223,8 +213,8 @@ std::shared_ptr<BlockHandle> StandardBufferManager::RegisterMemory(
   const auto destroy_buffer_upon =
     can_destroy ? DestroyBufferUpon::EVICTION : DestroyBufferUpon::BLOCK;
   auto result = std::make_shared<BlockHandle>(
-    *temp_block_manager, ++temporary_id, tag, std::move(buffer),
-    destroy_buffer_upon, alloc_size, std::move(res));
+    *temp_block_manager, ++temporary_id, std::move(buffer), destroy_buffer_upon,
+    std::move(res));
   result->GetMemory().SetOwner(result);
   return result;
 }
@@ -299,22 +289,6 @@ BufferHandle StandardBufferManager::PinNew(
   return BufferHandle(block, memory.GetLoadedBuffer());
 }
 
-std::shared_ptr<BlockHandle> StandardBufferManager::AllocateTemporaryMemory(
-  MemoryTag tag, idx_t block_size, bool can_destroy) {
-  auto block = RegisterMemory(tag, block_size,
-                              Storage::DEFAULT_BLOCK_HEADER_SIZE, can_destroy);
-  buffer_pool.AddBlock(block->GetMemory());
-  return block;
-}
-
-std::shared_ptr<BlockHandle> StandardBufferManager::AllocateMemory(
-  MemoryTag tag, BlockManager* block_manager, bool can_destroy) {
-  auto block = RegisterMemory(tag, block_manager->GetBlockSize(),
-                              block_manager->GetBlockHeaderSize(), can_destroy);
-  buffer_pool.AddBlock(block->GetMemory());
-  return block;
-}
-
 BufferHandle StandardBufferManager::Allocate(MemoryTag tag,
                                              BlockManager* block_manager,
                                              bool can_destroy) {
@@ -354,7 +328,7 @@ void StandardBufferManager::BatchRead(QueryContext context, PrefetchRun& run) {
   // to pin its blocks on demand
   std::unique_ptr<FileBuffer> staging_reuse;
   auto staging_result =
-    buffer_pool.EvictBlocks(context, MemoryTag::BASE_TABLE,
+    buffer_pool.EvictBlocks(context, buffer_pool.Root(), MemoryTag::BASE_TABLE,
                             GetAllocSize(total_block_size), &staging_reuse);
   if (!staging_result) {
     return;
@@ -381,7 +355,8 @@ void StandardBufferManager::BatchRead(QueryContext context, PrefetchRun& run) {
     idx_t required_memory = block_memory.GetMemoryUsage();
     std::unique_ptr<FileBuffer> reusable_buffer;
     auto block_result = buffer_pool.EvictBlocks(
-      context, block_memory.GetMemoryTag(), required_memory, &reusable_buffer);
+      context, block_memory.GetBudget(), block_memory.GetMemoryTag(),
+      required_memory, &reusable_buffer);
     if (!block_result) {
       // the remaining blocks do not fit next to what the pool holds, the scan
       // pins them on demand
@@ -398,7 +373,7 @@ void StandardBufferManager::BatchRead(QueryContext context, PrefetchRun& run) {
       auto block_ptr =
         intermediate_buffer->InternalBuffer() + block_idx * block_alloc_size;
       buf = handle->LoadFromBuffer(lock, block_ptr, std::move(reusable_buffer),
-                                   std::move(block_result));
+                                   std::move(*block_result));
     }
   }
 }
@@ -538,8 +513,9 @@ BufferHandle StandardBufferManager::LoadClaimed(
   // evict blocks until we have space for the current block
   std::unique_ptr<FileBuffer> reusable_buffer;
   auto reservation = EvictBlocksOrThrow(
-    context, block_memory.GetMemoryTag(), block_memory.GetMemoryUsage(),
-    &reusable_buffer, "failed to pin block of size %s%s");
+    context, block_memory.GetBudget(), block_memory.GetMemoryTag(),
+    block_memory.GetMemoryUsage(), &reusable_buffer,
+    "failed to pin block of size %s%s");
 
   // lock the handle again and repeat the check (in case anybody loaded in the
   // meantime)
@@ -556,8 +532,7 @@ BufferHandle StandardBufferManager::LoadClaimed(
       return buf;  // Buffer was destroyed (e.g., due to
                    // DestroyBufferUpon::Eviction)
     }
-    auto& memory_charge = block_memory.GetMemoryCharge(lock);
-    memory_charge = std::move(reservation);
+    block_memory.TakeCharge(lock, std::move(reservation));
     // in the case of a variable sized block, the buffer may be smaller than a
     // full block.
     auto& buffer = *block_memory.GetBuffer(lock);
@@ -631,9 +606,10 @@ void StandardBufferManager::Unpin(BlockMemory& memory) {
 BlockLoad StandardBufferManager::PrepareLoad(BlockMemory& memory,
                                              idx_t block_size) {
   std::unique_ptr<FileBuffer> reusable_buffer;
-  auto reservation = EvictBlocksOrThrow(
-    QueryContext(), memory.GetMemoryTag(), memory.GetMemoryUsage(),
-    &reusable_buffer, "failed to pin block of size %s%s");
+  auto reservation =
+    EvictBlocksOrThrow(QueryContext(), memory.GetBudget(),
+                       memory.GetMemoryTag(), memory.GetMemoryUsage(),
+                       &reusable_buffer, "failed to pin block of size %s%s");
   auto buffer = ConstructManagedBuffer(
     block_size, 0, std::move(reusable_buffer), memory.GetBufferType());
   D_ASSERT(buffer->AllocSize() == memory.GetMemoryUsage());
@@ -645,7 +621,7 @@ BufferHandle StandardBufferManager::CompleteLoad(BlockMemory& memory,
   auto lock = memory.GetLock();
   D_ASSERT(memory.IsUnloaded());
   memory.GetBuffer(lock) = std::move(load.buffer);
-  memory.GetMemoryCharge(lock) = std::move(load.reservation);
+  memory.TakeCharge(lock, std::move(load.reservation));
   memory.SetState(BlockState::BLOCK_LOADED);
   memory.IncrementReaders();
   buffer_pool.AddBlock(memory);
@@ -668,9 +644,7 @@ void StandardBufferManager::Discard(BlockMemory& memory) {
   }
   if (memory.GetState() == BlockState::BLOCK_LOADED) {
     if (memory.TryMarkUnloaded()) {
-      memory.GetMemoryCharge(lock) = {};
-      buffer_pool.RemoveBlock(memory);
-      buffer = std::move(memory.GetBuffer(lock));
+      buffer = memory.ReleaseBuffer(lock);
     } else {
       memory.SetDestroyBufferUpon(DestroyBufferUpon::UNPIN);
     }

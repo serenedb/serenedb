@@ -13,7 +13,7 @@ statement ok
 SET cache_local_files=true;
 
 statement ok
-SET memory_limit='200MB';
+SET GLOBAL memory_limit='200MB';
 
 # per-thread buffers grow past the memory limit with more threads
 statement ok
@@ -67,7 +67,7 @@ FROM read_parquet('https://github.com/duckdb/duckdb-data/releases/download/v1.0/
 
 # shrinking the memory limit evicts the cache, remote blocks spill instead of being dropped
 statement ok
-SET memory_limit='1MB';
+SET GLOBAL memory_limit='1MB';
 
 query
 SELECT count(*) > 0 FROM sdb_external_file_cache() WHERE path LIKE '%city_temperature%' AND spilled;
@@ -75,7 +75,7 @@ SELECT count(*) > 0 FROM sdb_external_file_cache() WHERE path LIKE '%city_temper
 t
 
 statement ok
-SET memory_limit='200MB';
+SET GLOBAL memory_limit='200MB';
 
 # the spilled blocks reassemble the same remote content
 query

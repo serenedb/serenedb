@@ -18,6 +18,7 @@
 
 #include <array>
 #include <exception>
+#include <expected>
 #include <vector>
 
 #include "iresearch/common/allocator.hpp"
@@ -33,6 +34,8 @@
 #include "iresearch/storage/buffer/memory_budget.hpp"
 #include "iresearch/storage/buffer/temporary_file_information.hpp"
 #include "iresearch/storage/object_cache.hpp"
+#include "iresearch/storage/temporary_memory_manager.hpp"
+#include "iresearch/utils/assert.hpp"
 
 namespace duckdb {
 
@@ -77,11 +80,11 @@ class BufferPool {
                                                 MemoryTag tag,
                                                 idx_t bytes) noexcept;
   void Charge(SharedBudget& account, MemoryTag tag, idx_t bytes);
+  void ReclaimOrThrow(SharedBudget& account, MemoryTag tag, idx_t bytes);
   using TryChargeFunction = absl::FunctionRef<SharedBudget::Failure()>;
   [[nodiscard]] SharedBudget::Failure Reclaim(
-    TryChargeFunction charge, const GlobalObjectCache::Handle& requester = {});
-  void ReclaimOrThrow(SharedBudget::Failure failure, idx_t bytes,
-                      TryChargeFunction charge);
+    idx_t bytes, TryChargeFunction charge,
+    const GlobalObjectCache::Handle& requester = {});
   void Free(SharedBudget& account, MemoryTag tag, idx_t bytes) noexcept;
   idx_t GetTagMemory(MemoryTag tag) const noexcept;
   Allocator& GetBufferAllocator() { return buffer_allocator; }
@@ -118,22 +121,28 @@ class BufferPool {
 
   idx_t GetOperatorMemoryLimit() const;
 
-  TemporaryMemoryManager& GetTemporaryMemoryManager();
+  TemporaryMemoryManager& GetTemporaryMemoryManager() {
+    return temporary_memory_manager;
+  }
 
   std::vector<EvictionQueueInformation> GetEvictionQueueInfo() const;
 
  private:
-  [[nodiscard]] BufferPoolReservation EvictBlocks(
-    QueryContext context, MemoryTag tag, idx_t extra_memory,
-    std::unique_ptr<FileBuffer>* buffer = nullptr);
+  [[nodiscard]] std::expected<BufferPoolReservation, SharedBudget::Failure>
+  EvictBlocks(QueryContext context, SharedBudget& budget, MemoryTag tag,
+              idx_t extra_memory,
+              std::unique_ptr<FileBuffer>* buffer = nullptr);
   struct EvictionGenerations {
     uint64_t blocks;
     uint64_t cache;
   };
   SharedBudget::Failure EvictUntil(
-    TryChargeFunction charge,
-    absl::FunctionRef<bool(idx_t missing, EvictionGenerations seen)> evict);
-  bool EvictAny(QueryContext context, idx_t bytes, EvictionGenerations seen,
+    idx_t bytes, TryChargeFunction charge,
+    absl::FunctionRef<bool(SharedBudget::Failure failure,
+                           EvictionGenerations seen)>
+      evict);
+  bool EvictAny(QueryContext context, SharedBudget::Failure failure,
+                EvictionGenerations seen,
                 const GlobalObjectCache::Handle& requester,
                 idx_t reuse_size = 0,
                 std::unique_ptr<FileBuffer>* buffer = nullptr);
@@ -141,7 +150,9 @@ class BufferPool {
     QueryContext context;
     idx_t reuse_size;
     std::unique_ptr<FileBuffer>* buffer;
-    std::exception_ptr spill_error;
+    const SharedBudget* owner;
+    std::exception_ptr spill_error{};
+    bool busy = false;
   };
   idx_t EvictQueues(EvictionRequest& request, idx_t bytes);
   idx_t EvictQueue(EvictionRequest& request, EvictionQueue& queue, idx_t bytes,
@@ -170,14 +181,8 @@ class BufferPool {
   void SubtractEvictedData(MemoryTag tag, idx_t size) {
     const auto evicted = evicted_data_per_tag[uint8_t(tag)].fetch_sub(
       size, std::memory_order_relaxed);
-    if (evicted < size) [[unlikely]] {
-      ThrowEvictedDataUnderflow(size, evicted);
-    }
+    SDB_ASSERT(evicted >= size);
   }
-  [[noreturn, gnu::noinline]] static void ThrowEvictedDataUnderflow(
-    idx_t size, idx_t evicted);
-  //! Gets the eviction queue for the specified type
-  EvictionQueue& GetEvictionQueueForBlockMemory(const BlockMemory& memory);
 
   //! The lock for changing the memory limit
   absl::Mutex limit_lock;
@@ -198,7 +203,7 @@ class BufferPool {
   std::vector<std::unique_ptr<EvictionQueue>> queues;
   //! Memory manager for concurrently used temporary memory, e.g., for physical
   //! operators
-  std::unique_ptr<TemporaryMemoryManager> temporary_memory_manager;
+  TemporaryMemoryManager temporary_memory_manager{root};
   //! The block allocator
   BlockAllocator& block_allocator;
   std::array<std::atomic<idx_t>, MEMORY_TAG_COUNT> evictions_per_tag{};

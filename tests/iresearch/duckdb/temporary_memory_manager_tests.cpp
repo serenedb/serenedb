@@ -25,6 +25,7 @@
 #include <iresearch/storage/standard_buffer_manager.hpp>
 #include <iresearch/storage/temporary_memory_manager.hpp>
 #include <memory>
+#include <optional>
 
 #include "test_resources.hpp"
 #include "tests_shared.hpp"
@@ -41,10 +42,16 @@ class TemporaryMemoryManagerTest : public TestBase {
 }  // namespace
 
 TEST_F(TemporaryMemoryManagerTest, PreservesMinimumReservations) {
-  for (const bool force_external : {false, true}) {
-    SCOPED_TRACE(force_external);
+  std::optional<tests::ScopedSetting> server;
+  for (const int round : {0, 1, 2, 3}) {
+    SCOPED_TRACE(round);
+    const bool force_external = round % 2 == 1;
     duckdb::Connection connection;
     auto& context = *connection.context;
+    if (round >= 2) {
+      server.emplace("memory_limit", duckdb::Value{"1GiB"});
+      connection.Query("SET memory_limit='64MiB'")->ThrowIfError();
+    }
     absl::Cleanup clear = [] { TestEnv::ClearFaultPoints(); };
     if (force_external && !TestEnv::ArmFaultPoint("force_external")) {
       GTEST_SKIP() << "built without fault injection";
@@ -68,6 +75,41 @@ TEST_F(TemporaryMemoryManagerTest, PreservesMinimumReservations) {
     state->SetZero();
     EXPECT_EQ(state->GetReservation(), 0);
   }
+}
+
+TEST_F(TemporaryMemoryManagerTest, ASessionLimitCapsOnlyTheStatesOfItsSession) {
+  const tests::ScopedSetting server{"memory_limit", duckdb::Value{"1GiB"}};
+  duckdb::Connection limited;
+  duckdb::Connection other;
+  limited.Query("SET memory_limit='64MiB'")->ThrowIfError();
+
+  auto& manager = duckdb::TemporaryMemoryManager::Get(*limited.context);
+  auto first = manager.Register(*limited.context);
+  EXPECT_LE(first->GetMinimumReservation(), 4 * kMiB);
+  first->SetRemainingSizeAndUpdateReservation(*limited.context, 48 * kMiB);
+  EXPECT_EQ(first->GetReservation(), 48 * kMiB);
+  auto second = manager.Register(*limited.context);
+  second->SetRemainingSizeAndUpdateReservation(*limited.context, 48 * kMiB);
+  EXPECT_LT(second->GetReservation(), 16 * kMiB);
+
+  auto free = manager.Register(*other.context);
+  free->SetRemainingSizeAndUpdateReservation(*other.context, 256 * kMiB);
+  EXPECT_EQ(free->GetReservation(), 256 * kMiB);
+
+  limited.Query("SET memory_limit='4GiB'")->ThrowIfError();
+  second->SetRemainingSizeAndUpdateReservation(*limited.context, 2048 * kMiB);
+  EXPECT_LT(second->GetReservation(), 1024 * kMiB);
+}
+
+TEST_F(TemporaryMemoryManagerTest, OperatorLimitAppliesWhenBothBudgetsAreFull) {
+  duckdb::Connection connection;
+  connection.Query("SET memory_limit='64MiB'")->ThrowIfError();
+  connection.Query("SET operator_memory_limit='8MiB'")->ThrowIfError();
+
+  auto& context = *connection.context;
+  auto state = duckdb::TemporaryMemoryManager::Get(context).Register(context);
+  state->SetRemainingSizeAndUpdateReservation(context, 128 * kMiB);
+  EXPECT_EQ(state->GetReservation(), 8 * kMiB);
 }
 
 TEST_F(TemporaryMemoryManagerTest, DoesNotLimitStatesWithoutTemporaryStorage) {

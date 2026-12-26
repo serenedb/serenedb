@@ -199,7 +199,7 @@ setup_sql() {
 	# pooled inside the Azure SDK's own curl transport, unconditionally, so the httpfs
 	# setting does not apply to it.
 	[[ "$engine" != duckdb-azure-sdk ]] && sql+="SET httpfs_connection_caching=true;"
-	sql+="SET threads=${BRFS_THREADS};SET memory_limit='${BRFS_MEMORY_LIMIT}';"
+	sql+="SET threads=${BRFS_THREADS};SET GLOBAL memory_limit='${BRFS_MEMORY_LIMIT}';"
 	[[ "$BRFS_EXT_FILE_CACHE" == 1 ]] || sql+="SET enable_external_file_cache=false;"
 	case "$backend" in
 	s3)

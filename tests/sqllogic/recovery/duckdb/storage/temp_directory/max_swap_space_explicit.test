@@ -4,7 +4,7 @@ control comparemode duckdb
 control substitution on
 
 statement ok
-SET memory_limit='2MB'
+SET GLOBAL memory_limit='2MB'
 
 # serened's range produces its rows in parallel (docs/reference/sql/select/joins.md), and more threads loading them pin more blocks than 2MB holds
 statement ok

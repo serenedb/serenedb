@@ -20,9 +20,12 @@
 
 #include "iresearch/storage/buffer/memory_budget.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include <algorithm>
 
 #include "iresearch/common/fault_points.hpp"
+#include "iresearch/common/string_util.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/buffer/buffer_pool.hpp"
 
@@ -67,6 +70,12 @@ idx_t SharedBudget::TrySetLimit(idx_t bytes) noexcept {
   }
   _limit.store(previous);
   return used - bytes;
+}
+
+std::string SharedBudget::Usage() const {
+  return absl::StrCat(StringUtil::BytesToHumanReadableString(Used()), "/",
+                      StringUtil::BytesToHumanReadableString(Limit()), " used",
+                      _parent ? " by this session" : "");
 }
 
 idx_t SharedBudget::Take(idx_t bytes, idx_t slot) noexcept {

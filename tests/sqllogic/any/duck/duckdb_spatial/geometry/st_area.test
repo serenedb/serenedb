@@ -152,10 +152,17 @@ SELECT ST_Area(l) FROM (VALUES
 0
 
 # Test precision for very small area
+onlyif duckdb
 query
 SELECT ST_AREA(ST_GeomFromText('POLYGON ((-82.03623 29.60482, -82.0357 29.605, -82.03526 29.60513, -82.03623 29.60482))'))
 ----
 5.150000001635108e-09
+
+skipif duckdb
+query
+SELECT ST_AREA(ST_GeomFromText('POLYGON ((-82.03623 29.60482, -82.0357 29.605, -82.03526 29.60513, -82.03623 29.60482))'))
+----
+5.1500000016351076e-09
 
 # Test ST_Area with multidimensional geometries
 query

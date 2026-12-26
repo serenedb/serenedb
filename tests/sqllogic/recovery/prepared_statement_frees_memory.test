@@ -1,0 +1,58 @@
+# description: a prepared statement that has run keeps no rows in memory, even if it stopped before its last row
+
+control substitution on
+
+
+statement ok
+SET threads = 4;
+
+
+statement ok
+SET disabled_optimizers = 'join_order,build_side_probe_side';
+
+
+statement ok
+CREATE TABLE psfm AS SELECT i, 'group ' || i % 300000 AS t FROM range(600000) r(i);
+
+
+statement ok
+PREPARE psfm_having AS SELECT t, count(*) AS c FROM psfm GROUP BY t HAVING count(*) > 1 LIMIT 1;
+
+
+statement ok
+PREPARE psfm_exists AS SELECT 1 WHERE EXISTS (SELECT t FROM psfm GROUP BY t HAVING count(*) > 1);
+
+
+statement ok
+PREPARE psfm_joined AS SELECT a.t FROM (SELECT t, count(*) AS c FROM psfm GROUP BY t) a JOIN (SELECT i FROM range(3) r(i)) b ON a.c > b.i LIMIT 1;
+
+
+statement ok
+PREPARE psfm_full AS SELECT a.i, b.i FROM (SELECT i FROM psfm WHERE i < 1000) a FULL JOIN psfm b ON a.i = b.i LIMIT 1;
+
+
+statement ok
+PREPARE psfm_right AS SELECT count(*), max(b.t) FROM (SELECT i FROM psfm WHERE i < 1000) a RIGHT JOIN psfm b ON a.i = b.i;
+
+
+statement ok
+PREPARE psfm_window AS SELECT max(c) FROM (SELECT count(DISTINCT t) OVER (PARTITION BY i % 10 ORDER BY i ROWS 2 PRECEDING) AS c FROM psfm WHERE i < 20000);
+
+
+statement ok
+PREPARE psfm_twice AS WITH g AS MATERIALIZED (SELECT t, max(i) AS m FROM psfm GROUP BY t) SELECT count(*) FROM g a JOIN g b ON a.m = b.m + 1;
+
+
+foreach kind having exists joined full right window twice
+
+statement ok
+EXECUTE psfm_${kind};
+
+
+query
+SELECT coalesce(sum(memory_usage_bytes), 0) < 1000000 AS freed FROM sdb_memory() WHERE tag = 'HASH_TABLE';
+----
+freed
+t
+
+endloop

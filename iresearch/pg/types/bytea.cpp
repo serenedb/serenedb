@@ -93,13 +93,14 @@ std::optional<irs::pg::SqlErrorData> ByteaIn(std::string_view input,
 bool TextToBytea(duckdb::Vector& source, duckdb::Vector& result,
                  duckdb::idx_t count, duckdb::CastParameters& parameters) {
   bool converted = true;
-  duckdb::StringVector::AddHeapReference(result, source);
+  bool reads_source = false;
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
     source, result, count,
     [&](const duckdb::string_t& input) -> std::optional<duckdb::string_t> {
       const auto text = input.AsView();
       const auto escape = text.find('\\');
       if (escape == std::string_view::npos) {
+        reads_source |= !input.IsInlined();
         return input;
       }
       duckdb::string_t bytes;
@@ -110,6 +111,9 @@ bool TextToBytea(duckdb::Vector& source, duckdb::Vector& result,
       }
       return bytes;
     });
+  if (reads_source) {
+    duckdb::StringVector::AddHeapReference(result, source);
+  }
   return converted;
 }
 

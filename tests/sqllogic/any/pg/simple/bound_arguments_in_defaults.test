@@ -1,0 +1,161 @@
+statement ok
+CREATE FUNCTION bad_twice(x BIGINT) RETURNS TEXT LANGUAGE sql AS 'SELECT ''id-'' || x || ''-'' || x';
+
+
+statement ok
+CREATE FUNCTION bad_zero(x FLOAT8) RETURNS FLOAT8 LANGUAGE sql AS 'SELECT x - x';
+
+
+statement ok
+CREATE SEQUENCE bad_ids;
+
+
+statement ok
+CREATE TABLE bad_t (id TEXT DEFAULT bad_twice(nextval('bad_ids')), k INT);
+
+
+statement ok
+INSERT INTO bad_t (k) VALUES (1), (2);
+
+
+statement ok
+INSERT INTO bad_t VALUES (DEFAULT, 3);
+
+
+query
+SELECT * FROM bad_t ORDER BY k;
+----
+id	k
+id-1-1	1
+id-2-2	2
+id-3-3	3
+
+
+statement ok
+ALTER TABLE bad_t ADD COLUMN z FLOAT8;
+
+
+statement ok
+ALTER TABLE bad_t ALTER COLUMN z SET DEFAULT bad_zero(random());
+
+
+statement ok
+UPDATE bad_t SET z = DEFAULT WHERE k = 1;
+
+
+statement ok
+INSERT INTO bad_t (k) VALUES (4);
+
+
+query
+SELECT * FROM bad_t ORDER BY k;
+----
+id	k	z
+id-1-1	1	0
+id-2-2	2	NULL
+id-3-3	3	NULL
+id-4-4	4	0
+
+
+statement ok
+CREATE DOMAIN bad_dom AS FLOAT8 DEFAULT bad_zero(random());
+
+
+statement ok
+CREATE TABLE bad_d (k INT, d bad_dom);
+
+
+statement ok
+INSERT INTO bad_d (k) VALUES (1);
+
+
+query
+SELECT * FROM bad_d;
+----
+k	d
+1	0
+
+
+statement ok
+PREPARE bad_p AS SELECT $1::FLOAT8 AS v;
+
+
+query
+EXECUTE bad_p(bad_zero(random()));
+----
+v
+0
+
+
+statement ok
+DEALLOCATE bad_p;
+
+
+statement ok
+CREATE FUNCTION bad_plus(x BIGINT) RETURNS BIGINT LANGUAGE sql AS 'SELECT x + 1';
+
+
+statement ok
+CREATE FUNCTION bad_nested(x BIGINT) RETURNS BIGINT LANGUAGE sql AS 'SELECT bad_plus(x) * 100 + x';
+
+
+statement ok
+CREATE TABLE bad_n (once BIGINT DEFAULT bad_plus(nextval('bad_ids')), twice BIGINT DEFAULT bad_nested(nextval('bad_ids')), k INT);
+
+
+statement ok
+INSERT INTO bad_n (once, k) VALUES (0, 1);
+
+
+statement ok
+INSERT INTO bad_n (twice, k) VALUES (0, 2);
+
+
+query
+SELECT * FROM bad_n ORDER BY k;
+----
+once	twice	k
+0	605	1
+7	0	2
+
+
+statement ok
+DROP TABLE bad_n;
+
+
+statement ok
+DROP FUNCTION bad_nested(BIGINT);
+
+
+statement ok
+DROP FUNCTION bad_plus(BIGINT);
+
+
+statement error
+CREATE TABLE bad_c (k INT, s TEXT DEFAULT bad_twice(k));
+----
+<REGEX>:(?s).*(cannot use column reference in DEFAULT expression|DEFAULT value cannot contain column names).*
+
+
+statement ok
+DROP TABLE bad_t;
+
+
+statement ok
+DROP TABLE bad_d;
+
+
+statement ok
+DROP DOMAIN bad_dom;
+
+
+statement ok
+DROP SEQUENCE bad_ids;
+
+
+statement ok
+DROP FUNCTION bad_twice(BIGINT);
+
+
+statement ok
+DROP FUNCTION bad_zero(FLOAT8);

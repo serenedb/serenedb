@@ -27,13 +27,19 @@ BindResult ConstantBinder::BindExpression(
   bool root_expression) {
   auto& expr = *expr_ptr;
   switch (expr.GetExpressionClass()) {
-    case ExpressionClass::COLUMN_REF:
-      if (auto keyword = KeywordFunction(expr.Cast<ColumnRefExpression>())) {
+    case ExpressionClass::COLUMN_REF: {
+      auto& colref = expr.Cast<ColumnRefExpression>();
+      if (IsArgumentReference(colref)) {
+        return ExpressionBinder::BindExpression(expr_ptr, depth,
+                                                root_expression);
+      }
+      if (auto keyword = KeywordFunction(colref)) {
         expr_ptr = std::move(keyword);
         return BindExpression(expr_ptr, depth, root_expression);
       }
       throw BinderException::Unsupported(
         expr, absl::StrCat(clause, " cannot contain column names"));
+    }
     case ExpressionClass::SUBQUERY:
       throw BinderException(absl::StrCat(clause, " cannot contain subqueries"));
     case ExpressionClass::DEFAULT:

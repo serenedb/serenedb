@@ -112,6 +112,7 @@ add_library(
     duckdb/bitpacking_tests.cpp
     duckdb/buffer_pool_reservation_tests.cpp
     duckdb/byte_escaper_tests.cpp
+    duckdb/filter_selection_tests.cpp
     duckdb/checked_arithmetic_tests.cpp
     duckdb/geometry_vertices_tests.cpp
     duckdb/civil_date_tests.cpp
@@ -135,9 +136,11 @@ add_library(
     duckdb/temporary_files_tests.cpp
     duckdb/temporary_memory_manager_tests.cpp
     duckdb/tuple_data_collection_tests.cpp
+    duckdb/utf8_boundary_tests.cpp
     duckdb/validity_mask_tests.cpp
     duckdb/vector_tests.cpp
     duckdb/wire_format_tests.cpp
+    formats/array_tokenizer_tests.cpp
     formats/column/col_codec_corruption_test.cpp
     formats/column/col_codec_paths_test.cpp
     formats/column/col_byte_codecs_test.cpp
@@ -216,6 +219,8 @@ add_library(
     index/sorted_index_tests.cpp
     index/vector_kernels_test.cpp
     parser/literal_tests.cpp
+    parser/literal_conversion_tests.cpp
+    parser/parse_expression_tests.cpp
     parser/lucene_parser_test.cpp
     parser/owner_role_tests.cpp
     parser/peg_grammar_tests.cpp

@@ -78,9 +78,9 @@ idx_t OverloadCost(const FunctionSignature& signature,
 idx_t ChooseForParameters(std::span<const FunctionSignature* const> cheapest,
                           std::span<const ArgumentType> arguments,
                           bool infer_parameters);
-optional_idx ChooseForConstants(ClientContext& context,
-                                std::span<const SimpleFunction* const> functions,
-                                std::span<const ArgumentType> arguments);
+optional_idx ChooseForConstants(
+  ClientContext& context, std::span<const SimpleFunction* const> functions,
+  std::span<const ArgumentType> arguments);
 
 ErrorData OverloadError(const Identifier& name,
                         std::span<const SimpleFunction* const> functions,
@@ -160,8 +160,8 @@ OverloadIndexes ChooseOverloads(const FunctionSet<T>& set,
   for (const auto i : cheapest) {
     signatures.push_back(&set.functions[i]->GetSignature());
   }
-  return {cheapest[ChooseForParameters(signatures, arguments,
-                                       infer_parameters)]};
+  return {
+    cheapest[ChooseForParameters(signatures, arguments, infer_parameters)]};
 }
 
 template<typename T>
@@ -172,8 +172,7 @@ optional_idx ChooseOverload(ClientContext& context, const Identifier& name,
   const auto cheapest = ChooseOverloads(set, arguments, infer_parameters);
   if (set.functions.size() > 1 && HasUntypedBesideTyped(arguments) &&
       (cheapest.size() != 1 ||
-       !ReadsConstants(context,
-                       set.functions[cheapest.front()]->GetSignature(),
+       !ReadsConstants(context, set.functions[cheapest.front()]->GetSignature(),
                        arguments))) {
     const auto chosen =
       ChooseForConstants(context, FunctionsOf(set), arguments);

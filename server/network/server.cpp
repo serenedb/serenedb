@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/server.h"
+#include "network/server.hpp"
 
 #include <absl/flags/flag.h>
 #include <absl/strings/str_join.h>
@@ -33,11 +33,11 @@
 #include <utility>
 #include <vector>
 
-#include "backup/backup_session.h"
-#include "network/listen_protocol.h"
-#include "network/pg/login.h"
-#include "network/pg/oauth.h"
-#include "network/tls_context.h"
+#include "backup/backup_session.hpp"
+#include "network/listen_protocol.hpp"
+#include "network/pg/login.hpp"
+#include "network/pg/oauth.hpp"
+#include "network/tls_context.hpp"
 
 ABSL_FLAG(
   std::vector<std::string>, listen, {"postgres://127.0.0.1:7890"},

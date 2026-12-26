@@ -23,6 +23,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 
 SCRIPT = "scripts/merge_reformat.py"
 CONFIG = ".pre-commit-config.yaml"
@@ -144,8 +145,12 @@ def converted(text, path, moved, block=None):
 def run_hooks(root, config, wanted, paths):
     ids = re.findall(r"- id: ([\w-]+)", read(config))
     skip = ",".join(hook for hook in ids if hook not in wanted)
-    result = subprocess.run(["pre-commit", "run", "--config", config, "--color", "never", "--files", *paths],
-                            cwd=root, env={**os.environ, "SKIP": skip}, capture_output=True, text=True)
+    for _ in range(120):
+        result = subprocess.run(["pre-commit", "run", "--config", config, "--color", "never", "--files", *paths],
+                                cwd=root, env={**os.environ, "SKIP": skip}, capture_output=True, text=True)
+        if "database is locked" not in result.stdout + result.stderr:
+            break
+        time.sleep(1)
     if result.returncode not in (0, 1):
         sys.exit(f"pre-commit failed:\n{result.stdout[-2000:]}{result.stderr[-2000:]}")
 

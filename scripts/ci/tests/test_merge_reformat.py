@@ -19,6 +19,9 @@ import sys
 
 args = sys.argv[1:]
 assert args[0] == "run" and os.path.exists(args[args.index("--config") + 1])
+if os.environ.get("LOCK") and not os.path.exists(os.environ["LOCK"]):
+    open(os.environ["LOCK"], "w").close()
+    sys.exit("An unexpected error has occurred: OperationalError: database is locked")
 skipped = os.environ["SKIP"].split(",")
 assert "check-disclaimer" in skipped
 for path in args[args.index("--files") + 1:]:
@@ -196,6 +199,13 @@ def test_a_conflict_with_main_before_the_reformat_comes_first(repo):
     repo.commit("resolved")
     assert repo.script("--main", "main").returncode == 0
     assert "  int line7 = 71;\n" in repo.read("iresearch/big.cpp")
+
+
+def test_a_locked_cache_is_waited_for(repo, tmp_path):
+    repo.env["LOCK"] = str(tmp_path / "locked")
+    assert repo.script("--all").returncode == 0
+    assert (tmp_path / "locked").exists()
+    assert repo.read("iresearch/big.cpp").startswith("  int line0")
 
 
 def test_uncommitted_changes_and_a_missing_reformat_stop_it(repo):

@@ -29,16 +29,16 @@
 #include <variant>
 #include <vector>
 
-#include "catalog/instance_directory.h"
-#include "catalog/names.h"
-#include "catalog/references.h"
-#include "catalog/rights.h"
-#include "catalog/search_path.h"
-#include "catalog/sequence.h"
-#include "catalog/source.h"
-#include "catalog/statement/alter.h"
-#include "catalog/transaction.h"
-#include "connector/reindex.h"
+#include "catalog/instance_directory.hpp"
+#include "catalog/names.hpp"
+#include "catalog/references.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/search_path.hpp"
+#include "catalog/sequence.hpp"
+#include "catalog/source.hpp"
+#include "catalog/statement/alter.hpp"
+#include "catalog/transaction.hpp"
+#include "connector/reindex.hpp"
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/type_expression.hpp"
@@ -210,8 +210,7 @@ class ObjectsCopy final {
                     NewOidOf(_from.version.SchemaOf(*object)));
       if (auto valid = WithoutNotValid(copy)) {
         _complete.emplace_back(
-          copy.header.oid,
-          std::exchange(copy.definition, std::move(valid)));
+          copy.header.oid, std::exchange(copy.definition, std::move(valid)));
       }
       change.Put(std::move(copy));
     }
@@ -228,8 +227,7 @@ class ObjectsCopy final {
     }
     std::move(change).Apply();
     for (const auto index : _of_views) {
-      sdb::connector::FillIndex(_context,
-                                _context.View().Get(NewOidOf(index)));
+      sdb::connector::FillIndex(_context, _context.View().Get(NewOidOf(index)));
     }
   }
 
@@ -308,12 +306,13 @@ class ObjectsCopy final {
       const bool usable =
         !_from.elsewhere && (_temporary || !sdb::catalog::IsSession(oid));
       if (!usable && oid != tablespace && !_numbers.contains(oid)) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-          ERR_MSG("cannot copy ", sdb::catalog::NounOf(object), " \"",
-                  object.header.name, "\" because it uses an object outside "
-                  "of \"", _from.place.header.name, "\" that \"",
-                  _to.header.name, "\" cannot use"));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                        ERR_MSG("cannot copy ", sdb::catalog::NounOf(object),
+                                " \"", object.header.name,
+                                "\" because it uses an object outside "
+                                "of \"",
+                                _from.place.header.name, "\" that \"",
+                                _to.header.name, "\" cannot use"));
       }
     }
   }
@@ -388,8 +387,8 @@ class ServerCopy final {
       NeedSchema(Identifier{schema.back()});
     }
     for (const auto& path : _types) {
-      if (const auto& type = DescribeRemote(_context, _server, path, nullptr,
-                                            NameSet::Types)) {
+      if (const auto& type =
+            DescribeRemote(_context, _server, path, nullptr, NameSet::Types)) {
         LocalType(type->columns.front().type);
       }
     }
@@ -402,8 +401,7 @@ class ServerCopy final {
     std::vector<CopiedRows> tables;
     tables.reserve(_tables.size());
     for (const auto& table : _tables) {
-      auto& rows =
-        tables.emplace_back(table->path.front(), table->path.back());
+      auto& rows = tables.emplace_back(table->path.front(), table->path.back());
       rows.columns.reserve(table->columns.size());
       for (const auto& column : table->columns) {
         rows.columns.emplace_back(column.name);
@@ -433,9 +431,8 @@ class ServerCopy final {
 
   LogicalType LocalType(const LogicalType& type) {
     return TypeVisitor::Replace(type, [&](const LogicalType& part) {
-      return part.IsNamed() && part.Oid() == 0
-               ? std::optional{NamedType(part)}
-               : std::nullopt;
+      return part.IsNamed() && part.Oid() == 0 ? std::optional{NamedType(part)}
+                                               : std::nullopt;
     });
   }
 
@@ -458,8 +455,8 @@ class ServerCopy final {
 
   void MakeTable(const RemoteObject& table) {
     auto info = std::make_unique<CreateTableInfo>();
-    info->name = Local(Identifier{table.path.front()},
-                       Identifier{table.path.back()});
+    info->name =
+      Local(Identifier{table.path.front()}, Identifier{table.path.back()});
     info->columns.reserve(table.columns.size());
     for (const auto& column : table.columns) {
       const Identifier name{column.name};
@@ -521,8 +518,7 @@ BoundStatement Binder::Bind(CopyDatabaseStatement& statement) {
       const auto& to = client.View().Get(target);
       const auto copy_rows = [&](std::vector<CopiedRows> tables) {
         if (rows) {
-          CopyRows(client, from.header.name, to.header.name,
-                   std::move(tables));
+          CopyRows(client, from.header.name, to.header.name, std::move(tables));
         }
       };
       const bool of_server = from.header.kind == Kind::Server;
@@ -536,10 +532,9 @@ BoundStatement Binder::Bind(CopyDatabaseStatement& statement) {
       }
       const CopiedPlace copied{
         .place = from,
-        .version =
-          of_server
-            ? *client.Transaction().Directory(client, from)->Version()
-            : client.View().VersionOf(source),
+        .version = of_server
+                     ? *client.Transaction().Directory(client, from)->Version()
+                     : client.View().VersionOf(source),
         .elsewhere = of_server,
       };
       std::optional<ObjectsCopy> copy;

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/start.h"
+#include "catalog/start.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -49,20 +49,20 @@
 #include <utility>
 #include <vector>
 
-#include "backup/pg_control.h"
-#include "backup/restore.h"
-#include "catalog/definition.h"
-#include "catalog/log.h"
-#include "catalog/names.h"
-#include "catalog/pins.h"
-#include "catalog/record.h"
-#include "catalog/role_graph.h"
-#include "catalog/running.h"
-#include "catalog/search_path.h"
-#include "catalog/transactions.h"
-#include "network/credentials.h"
-#include "search/store.h"
-#include "search/wal_recovery.h"
+#include "backup/pg_control.hpp"
+#include "backup/restore.hpp"
+#include "catalog/definition.hpp"
+#include "catalog/log.hpp"
+#include "catalog/names.hpp"
+#include "catalog/pins.hpp"
+#include "catalog/record.hpp"
+#include "catalog/role_graph.hpp"
+#include "catalog/running.hpp"
+#include "catalog/search_path.hpp"
+#include "catalog/transactions.hpp"
+#include "network/credentials.hpp"
+#include "search/store.hpp"
+#include "search/wal_recovery.hpp"
 
 namespace sdb::catalog {
 namespace {

@@ -29,7 +29,7 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/search_path.h"
+#include "catalog/search_path.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"

@@ -339,11 +339,10 @@ BoundStatement Binder::BindNode(MergeQueryNode& node, bool inserts_checked) {
     return action.action_type == MergeActionType::MERGE_DELETE;
   });
   auto target_binder = CreateBinder(context, this);
-  auto scan = target_binder->BindTarget(
-    *node.target, TableRefUse::DML_TARGET,
-    deletes ? AclMode::Delete : AclMode::NoRights);
-  const auto target =
-    target_binder->TargetOf(scan, *node.target, "merge into");
+  auto scan =
+    target_binder->BindTarget(*node.target, TableRefUse::DML_TARGET,
+                              deletes ? AclMode::Delete : AclMode::NoRights);
+  const auto target = target_binder->TargetOf(scan, *node.target, "merge into");
   if (!inserts_checked) {
     if (auto expanded = TryExpandTriggers(node, target)) {
       return std::move(*expanded);
@@ -416,12 +415,10 @@ BoundStatement Binder::BindNode(MergeQueryNode& node, bool inserts_checked) {
     }
     return true;
   };
-  const bool keeps_target =
-    bind_actions(*target_binder,
-                 MergeActionCondition::WHEN_NOT_MATCHED_BY_SOURCE);
-  const bool keeps_source =
-    bind_actions(*source_binder,
-                 MergeActionCondition::WHEN_NOT_MATCHED_BY_TARGET);
+  const bool keeps_target = bind_actions(
+    *target_binder, MergeActionCondition::WHEN_NOT_MATCHED_BY_SOURCE);
+  const bool keeps_source = bind_actions(
+    *source_binder, MergeActionCondition::WHEN_NOT_MATCHED_BY_TARGET);
 
   JoinRef join{JoinRefType::REGULAR};
   join.type = JoinOf(keeps_source, keeps_target);
@@ -480,8 +477,8 @@ BoundStatement Binder::BindNode(MergeQueryNode& node, bool inserts_checked) {
     mark(joined->children[1 - source_side], "target_marker");
   }
 
-  auto values = std::make_unique<LogicalProjection>(rows.projection,
-                                                    std::move(projected));
+  auto values =
+    std::make_unique<LogicalProjection>(rows.projection, std::move(projected));
   values->AddChild(std::move(root));
   EvaluateOnce(*values);
   merge->AddChild(std::move(values));

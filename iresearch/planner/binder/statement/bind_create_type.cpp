@@ -29,7 +29,7 @@
 #include <variant>
 #include <vector>
 
-#include "catalog/statement/alter.h"
+#include "catalog/statement/alter.hpp"
 #include "iresearch/parser/parsed_data/alter_object_info.hpp"
 #include "iresearch/planner/binder/statement/ddl.hpp"
 #include "iresearch/planner/binder/statement/label_command.hpp"
@@ -99,10 +99,10 @@ void AddConstraint(Binder& binder, const Object& type, Domain& domain, Oid oid,
   domain.checks.push_back({
     .oid = oid,
     .name = std::move(name),
-    .expression = StoreTree(binder,
-                            {.place = StoredPlace::DomainCheck, .holder = type},
-                            *parsed.check, session_object)
-                    .tree,
+    .expression =
+      StoreTree(binder, {.place = StoredPlace::DomainCheck, .holder = type},
+                *parsed.check, session_object)
+        .tree,
     .validated = parsed.validated,
   });
 }
@@ -169,12 +169,11 @@ class CreateEnum final : public LabelCommand {
     if (labels.size() > std::numeric_limits<uint32_t>::max()) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                       ERR_MSG("an ENUM can have at most ",
-                              std::numeric_limits<uint32_t>::max(),
-                              " labels"));
+                              std::numeric_limits<uint32_t>::max(), " labels"));
     }
     auto created = _created;
-    auto definition = std::make_shared<TypeDefinition>(
-      created.object.As<TypeDefinition>());
+    auto definition =
+      std::make_shared<TypeDefinition>(created.object.As<TypeDefinition>());
     definition->type = EnumOf(labels);
     created.object.definition = std::move(definition);
     Change change{context, _scope.get()};
@@ -282,8 +281,7 @@ BoundStatement BindAlterDomain(Binder& binder, AlterDomainInfo& info) {
         }
         const auto missing = MissingConstraint(object, drop.name);
         if (!drop.if_exists) {
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-                          ERR_MSG(missing));
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT), ERR_MSG(missing));
         }
         return BindNotice(binder, kAlterDomain,
                           absl::StrCat(missing, ", skipping"));

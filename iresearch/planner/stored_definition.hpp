@@ -24,10 +24,10 @@
 #include <string_view>
 #include <vector>
 
-#include "catalog/definition.h"
-#include "catalog/object.h"
-#include "catalog/oid.h"
-#include "catalog/view.h"
+#include "catalog/definition.hpp"
+#include "catalog/object.hpp"
+#include "catalog/oid.hpp"
+#include "catalog/view.hpp"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/main/client_context.hpp"

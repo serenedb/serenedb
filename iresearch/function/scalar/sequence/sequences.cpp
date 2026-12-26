@@ -20,13 +20,13 @@
 
 #include <utility>
 
-#include "catalog/definition.h"
-#include "catalog/lookup.h"
-#include "catalog/object.h"
-#include "catalog/rights.h"
-#include "catalog/sequence.h"
-#include "catalog/session.h"
-#include "catalog/transaction.h"
+#include "catalog/definition.hpp"
+#include "catalog/lookup.hpp"
+#include "catalog/object.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/sequence.hpp"
+#include "catalog/session.hpp"
+#include "catalog/transaction.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/function/scalar/sequence_functions.hpp"
@@ -110,11 +110,11 @@ catalog::ObjectPtr FindSequence(BindScalarFunctionInput& input,
   }
   const auto& header = local->object->header;
   if (local->directory) {
-    THROW_SQL_ERROR(ERR_CODE(Op::kWrites
-                               ? ERRCODE_READ_ONLY_SQL_TRANSACTION
-                               : ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-                    ERR_MSG("cannot execute ", Op::kName, "() on \"",
-                            header.name, "\" of another instance"));
+    THROW_SQL_ERROR(
+      ERR_CODE(Op::kWrites ? ERRCODE_READ_ONLY_SQL_TRANSACTION
+                           : ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+      ERR_MSG("cannot execute ", Op::kName, "() on \"", header.name,
+              "\" of another instance"));
   }
   return local->version->Find(header.oid);
 }
@@ -156,9 +156,9 @@ std::unique_ptr<FunctionLocalState> Init(ExpressionState& state,
     .Require();
   if (Op::kWrites && context.Transaction().ReadOnly() &&
       !catalog::IsSession(sequence.header.oid)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_READ_ONLY_SQL_TRANSACTION),
-                    ERR_MSG("cannot execute ", Op::kName,
-                            "() in a read-only transaction"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_READ_ONLY_SQL_TRANSACTION),
+      ERR_MSG("cannot execute ", Op::kName, "() in a read-only transaction"));
   }
   return std::make_unique<SequenceState>(context, view.NewestOf(sequence));
 }
@@ -180,8 +180,7 @@ void ExecuteNext(DataChunk& args, ExpressionState& state, Vector& result) {
   }
   const auto count = args.size();
   auto writer = FlatVector::Writer<int64_t>(result, count);
-  const auto& definition =
-    sequence->sequence.As<catalog::SequenceDefinition>();
+  const auto& definition = sequence->sequence.As<catalog::SequenceDefinition>();
   if (count == 1 || definition.cycle) {
     for (idx_t i = 0; i < count; ++i) {
       writer.WriteValue(

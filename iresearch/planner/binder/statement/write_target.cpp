@@ -31,13 +31,13 @@
 #include <variant>
 #include <vector>
 
-#include "catalog/definition.h"
-#include "catalog/kind.h"
-#include "catalog/names.h"
-#include "catalog/plan_uses.h"
-#include "catalog/references.h"
-#include "catalog/remote_plan.h"
-#include "catalog/source.h"
+#include "catalog/definition.hpp"
+#include "catalog/kind.hpp"
+#include "catalog/names.hpp"
+#include "catalog/plan_uses.hpp"
+#include "catalog/references.hpp"
+#include "catalog/remote_plan.hpp"
+#include "catalog/source.hpp"
 #include "connector/relation_plan.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
@@ -96,8 +96,7 @@ class GeneratedValues final {
     auto expression =
       SharedGeneratedExpression(definition, definition.columns[column]);
     _row.PointToColumns(expression);
-    auto value =
-      InBody(_table, [&] { return _expressions.Bind(expression); });
+    auto value = InBody(_table, [&] { return _expressions.Bind(expression); });
     ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
       value, [&](BoundColumnRefExpression& reference,
                  std::unique_ptr<Expression>& used) {
@@ -236,13 +235,12 @@ uint32_t WriteTarget::Get(std::string_view column) const {
       nearest = known;
     }
   }
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-    ERR_MSG("column \"", column, "\" of relation \"", name,
-            "\" does not exist"),
-    ERR_HINT(nearest.empty()
-               ? std::string{}
-               : absl::StrCat("Did you mean \"", nearest, "\"?")));
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                  ERR_MSG("column \"", column, "\" of relation \"", name,
+                          "\" does not exist"),
+                  ERR_HINT(nearest.empty() ? std::string{}
+                                           : absl::StrCat("Did you mean \"",
+                                                          nearest, "\"?")));
 }
 
 void WriteTarget::RefuseInsert(uint32_t column) const {
@@ -262,10 +260,9 @@ void WriteTarget::RefuseValues(size_t expected, size_t given) const {
 
 void WriteTarget::RequireStoredColumn() const {
   if (rows.empty()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG("cannot insert into table \"", name, "\" with no ",
-              columns.empty() ? "columns" : "stored columns"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("cannot insert into table \"", name, "\" with no ",
+                            columns.empty() ? "columns" : "stored columns"));
   }
 }
 
@@ -375,8 +372,7 @@ void Binder::NoteWritten(const WriteTarget& target,
 
 std::unique_ptr<Expression> Binder::ReadColumn(const LogicalGet& get,
                                                column_t column) {
-  auto& table =
-    bind_context.GetBinding(get.table_index)->Cast<TableBinding>();
+  auto& table = bind_context.GetBinding(get.table_index)->Cast<TableBinding>();
   const auto virtual_column = table.virtual_columns.find(column);
   const bool is_virtual = virtual_column != table.virtual_columns.end();
   return std::make_unique<BoundColumnRefExpression>(
@@ -420,11 +416,10 @@ std::unique_ptr<Expression> Binder::BindDefault(const Relation& relation,
   }
   const auto& table = *local->object;
   const auto& definition = table.As<TableDefinition>().columns[column];
-  const auto stored =
-    FindDefault(View(), table, definition.type,
-                definition.content == Column::Content::Default
-                  ? definition.value.get()
-                  : nullptr);
+  const auto stored = FindDefault(View(), table, definition.type,
+                                  definition.content == Column::Content::Default
+                                    ? definition.value.get()
+                                    : nullptr);
   return stored.value
            ? BindDefault(*stored.holder, *stored.value, definition.type)
            : nullptr;
@@ -510,7 +505,11 @@ void Binder::BindGeneratedColumns(const WriteTarget& target,
     return;
   }
   const auto& definition = *target.Definition();
-  enum class Change : uint8_t { Unknown, No, Yes };
+  enum class Change : uint8_t {
+    Unknown,
+    No,
+    Yes,
+  };
   std::vector<Change> changes(target.columns.size(), Change::Unknown);
   irs::containers::FlatHashMap<uint32_t, size_t> values;
   for (size_t i = 0; i < assigned.columns.size(); ++i) {
@@ -518,8 +517,7 @@ void Binder::BindGeneratedColumns(const WriteTarget& target,
     changes[column] = Change::Yes;
     values.emplace(column, assigned.positions[i]);
   }
-  const auto is_changed = [&](this const auto& self,
-                              uint32_t column) -> bool {
+  const auto is_changed = [&](this const auto& self, uint32_t column) -> bool {
     auto& change = changes[column];
     if (change == Change::Unknown) {
       const auto& known = definition.columns[column];
@@ -528,9 +526,8 @@ void Binder::BindGeneratedColumns(const WriteTarget& target,
         absl::c_any_of(sdb::catalog::UsesOf(*known.value),
                        [&](sdb::catalog::Oid oid) {
                          const auto* used = ColumnOf(definition, oid);
-                         return used &&
-                                self(static_cast<uint32_t>(
-                                  used - definition.columns.data()));
+                         return used && self(static_cast<uint32_t>(
+                                          used - definition.columns.data()));
                        });
       change = changed ? Change::Yes : Change::No;
     }
@@ -538,8 +535,7 @@ void Binder::BindGeneratedColumns(const WriteTarget& target,
   };
 
   GeneratedValues generated{*this, target};
-  const auto compute = [&](this const auto& self,
-                           uint32_t column) -> size_t {
+  const auto compute = [&](this const auto& self, uint32_t column) -> size_t {
     if (const auto known = values.find(column); known != values.end()) {
       return known->second;
     }
@@ -665,8 +661,8 @@ BoundStatement Binder::BindReturning(
     values.push_back(returning.Bind(items[i], &type));
     result.types.push_back(std::move(type));
   }
-  result.plan =
-    std::make_unique<LogicalProjection>(GenerateTableIndex(), std::move(values));
+  result.plan = std::make_unique<LogicalProjection>(GenerateTableIndex(),
+                                                    std::move(values));
 
   auto& properties = GetStatementProperties();
   properties.result_eagerness = ResultEagerness::FORCED;

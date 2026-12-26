@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "app/process.h"
+#include "app/process.hpp"
 
 #include <absl/flags/internal/private_handle_accessor.h>
 #include <absl/flags/parse.h>
@@ -38,8 +38,8 @@
 #include <string>
 #include <tuple>
 
-#include "server/utils/build_info.h"
-#include "server/utils/lifecycle.h"
+#include "server/utils/build_info.hpp"
+#include "server/utils/lifecycle.hpp"
 
 namespace sdb::app {
 

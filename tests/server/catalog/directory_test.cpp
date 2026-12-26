@@ -37,8 +37,8 @@
 #include <thread>
 #include <vector>
 
-#include "backup/pg_control.h"
-#include "catalog/directory.h"
+#include "backup/pg_control.hpp"
+#include "catalog/directory.hpp"
 
 namespace sdb::catalog {
 namespace {

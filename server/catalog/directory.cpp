@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/directory.h"
+#include "catalog/directory.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
@@ -48,10 +48,10 @@
 #include <system_error>
 #include <utility>
 
-#include "backup/pg_control.h"
-#include "catalog/record.h"
-#include "catalog/transactions.h"
-#include "server/utils/lifecycle.h"
+#include "backup/pg_control.hpp"
+#include "catalog/record.hpp"
+#include "catalog/transactions.hpp"
+#include "server/utils/lifecycle.hpp"
 
 namespace sdb::catalog {
 namespace {

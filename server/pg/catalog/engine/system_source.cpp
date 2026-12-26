@@ -27,12 +27,12 @@
 #include <limits>
 #include <utility>
 
-#include "catalog/names.h"
-#include "catalog/session.h"
-#include "catalog/transactions.h"
-#include "pg/catalog/engine/system_table.h"
-#include "pg/catalog/tables/tables.h"
-#include "pg/catalog/utils/lookup.h"
+#include "catalog/names.hpp"
+#include "catalog/session.hpp"
+#include "catalog/transactions.hpp"
+#include "pg/catalog/engine/system_table.hpp"
+#include "pg/catalog/tables/tables.hpp"
+#include "pg/catalog/utils/lookup.hpp"
 
 using sdb::catalog::Kind;
 using sdb::catalog::NameSet;

@@ -27,7 +27,7 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/oid.h"
+#include "catalog/oid.hpp"
 #include "iresearch/common/types/decimal.hpp"
 #include "iresearch/common/types/geometry_crs.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
@@ -166,8 +166,8 @@ void AddText(TypeConstructorSet& constructors) {
 
 void AddInterval(TypeConstructorSet& constructors) {
   constructors.AddFunction(TypeConstructor::Identity(constructors.name));
-  constructors.AddFunction(TypeConstructor{
-    Modifier("precision", LogicalType::UTINYINT), BaseType});
+  constructors.AddFunction(
+    TypeConstructor{Modifier("precision", LogicalType::UTINYINT), BaseType});
 }
 
 void AddEnum(TypeConstructorSet& constructors) {
@@ -283,8 +283,7 @@ LogicalType BindGeometry(BindLogicalTypeInput& input) {
   if (const auto crs = CoordinateReferenceSystem::TryIdentify(text)) {
     return LogicalType::GEOMETRY(crs->GetDefinition());
   }
-  if (input.context &&
-      Settings::Get<IgnoreUnknownCrsSetting>(*input.context)) {
+  if (input.context && Settings::Get<IgnoreUnknownCrsSetting>(*input.context)) {
     return LogicalType::GEOMETRY();
   }
   ThrowInvalidModifier(
@@ -338,7 +337,8 @@ class DefaultTypes final {
       {pg::kDate, "date", LogicalType::DATE},
       {pg::kTime, "time", LogicalType::TIME},
       {pg::kTimestamp, "timestamp", LogicalType::TIMESTAMP, AddTimestamp},
-      {pg::kTimestamptz, "timestamptz", LogicalType::TIMESTAMP_TZ, AddTimestampTz},
+      {pg::kTimestamptz, "timestamptz", LogicalType::TIMESTAMP_TZ,
+       AddTimestampTz},
       {pg::kInterval, "interval", LogicalType::INTERVAL, AddInterval},
       {pg::kTimetz, "timetz", LogicalType::TIME_TZ},
       {pg::kBit, "bit", LogicalType::BIT, AddWithLength},
@@ -417,7 +417,8 @@ class DefaultTypes final {
     }
     for (const auto& mapping : pg::PgTypeMappings()) {
       if (mapping.registered) {
-        Add({mapping.oid, pg::FindBaseType(mapping.oid)->name, mapping.logical()});
+        Add({mapping.oid, pg::FindBaseType(mapping.oid)->name,
+             mapping.logical()});
       }
     }
   }
@@ -451,8 +452,7 @@ class DefaultTypes final {
       type.name,
       DefaultType{
         .oid = static_cast<Oid>(type.oid),
-        .schema =
-          static_cast<Oid>(row ? row->nsp : pg::kPgCatalogSchema),
+        .schema = static_cast<Oid>(row ? row->nsp : pg::kPgCatalogSchema),
         .definition = std::move(definition),
       });
   }

@@ -29,23 +29,23 @@
 #include <ranges>
 #include <string>
 
-#include "catalog/builtin.h"
-#include "catalog/names.h"
-#include "catalog/plan_uses.h"
-#include "catalog/secret.h"
-#include "catalog/source.h"
+#include "catalog/builtin.hpp"
+#include "catalog/names.hpp"
+#include "catalog/plan_uses.hpp"
+#include "catalog/secret.hpp"
+#include "catalog/source.hpp"
 #include "connector/relation_plan.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/config.hpp"
+#include "iresearch/parser/expression/constant_expression.hpp"
+#include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/statement/list.hpp"
 #include "iresearch/parser/tableref/list.hpp"
 #include "iresearch/planner/binder/statement/ddl.hpp"
 #include "iresearch/planner/definition_recorder.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
@@ -78,8 +78,8 @@ constexpr std::string_view kBuiltinSchema = "pg_catalog";
 
 sdb::catalog::Oid BuiltinSchemaOf(const sdb::catalog::CatalogVersion& builtins,
                                   const QualifiedName& name) {
-  const auto written = builtins.Find(
-    sdb::catalog::NameView{0, NameSet::Schemas, name.schema});
+  const auto written =
+    builtins.Find(sdb::catalog::NameView{0, NameSet::Schemas, name.schema});
   return written != 0 ? written
                       : builtins.Find(sdb::catalog::NameView{
                           0, NameSet::Schemas, kBuiltinSchema});
@@ -90,9 +90,8 @@ sdb::catalog::Oid BuiltinSchemaOf(const sdb::catalog::CatalogVersion& builtins,
 std::shared_ptr<Binder> Binder::CreateBinder(ClientContext& context,
                                              optional_ptr<Binder> parent,
                                              BinderType binder_type) {
-  return std::shared_ptr<Binder>{
-    new Binder{context, parent ? parent->shared_from_this() : nullptr,
-               binder_type}};
+  return std::shared_ptr<Binder>{new Binder{
+    context, parent ? parent->shared_from_this() : nullptr, binder_type}};
 }
 
 std::shared_ptr<Binder> Binder::CreateBinder(
@@ -262,8 +261,7 @@ optional_ptr<CTEBinding> Binder::GetCTEBinding(const QualifiedName& name,
         const auto match = FindName(
           chain.bindings, name.name,
           [](const auto& known) -> std::string_view { return known.first; });
-        entry =
-          match ? chain.bindings.find(match.name) : chain.bindings.end();
+        entry = match ? chain.bindings.find(match.name) : chain.bindings.end();
       }
       if (entry != chain.bindings.end()) {
         for (const auto& [position, candidate] :
@@ -420,8 +418,8 @@ sdb::catalog::Relation Binder::InScope(sdb::catalog::Relation relation) const {
   if (scope->server) {
     const auto* remote = std::get_if<sdb::catalog::RemoteRelation>(&relation);
     if (!remote || remote->server->header.oid != scope->server->header.oid) {
-      RefuseInRemoteView(absl::StrCat(
-        "read relation \"", sdb::connector::NameOf(relation), "\""));
+      RefuseInRemoteView(absl::StrCat("read relation \"",
+                                      sdb::connector::NameOf(relation), "\""));
     }
   }
   return relation;
@@ -430,8 +428,7 @@ sdb::catalog::Relation Binder::InScope(sdb::catalog::Relation relation) const {
 std::optional<sdb::catalog::Relation> Binder::FindRelation(
   const sdb::catalog::Asked& asked) const {
   auto relation = scope->lookup.FindRelation(asked);
-  return relation ? std::optional{InScope(std::move(*relation))}
-                  : std::nullopt;
+  return relation ? std::optional{InScope(std::move(*relation))} : std::nullopt;
 }
 
 sdb::catalog::Relation Binder::GetRelation(const QualifiedName& name,
@@ -439,14 +436,14 @@ sdb::catalog::Relation Binder::GetRelation(const QualifiedName& name,
                                            const SeenRelation& seen,
                                            QueryLocation location,
                                            const BoundAtClause* at) const {
-  return InScope(
-    reference ? scope->lookup.GetRelation(reference, seen, location, at)
-              : scope->lookup.GetRelation({
-                  .name = name,
-                  .location = location,
-                  .at = at,
-                  .any_case = true,
-                }));
+  return InScope(reference
+                   ? scope->lookup.GetRelation(reference, seen, location, at)
+                   : scope->lookup.GetRelation({
+                       .name = name,
+                       .location = location,
+                       .at = at,
+                       .any_case = true,
+                     }));
 }
 
 FoundFunctions Binder::FindFunctions(
@@ -518,8 +515,8 @@ const Object& Binder::GetObject(NameSet set, const QualifiedName& name,
   }
   if (reference.builtin != Kind::None) {
     const auto& builtins = sdb::catalog::Builtins::Get();
-    const auto* object = builtins.Find(
-      set, name.name, BuiltinSchemaOf(builtins.Version(), name));
+    const auto* object =
+      builtins.Find(set, name.name, BuiltinSchemaOf(builtins.Version(), name));
     if (!object) {
       ThrowGone(name, set, location);
     }
@@ -531,8 +528,8 @@ const Object& Binder::GetObject(NameSet set, const QualifiedName& name,
   }
   if (!reference.remote.empty()) {
     CheckRight(CheckAs(), *object, sdb::catalog::AclMode::Usage).Require();
-    const auto* remote = sdb::catalog::FindRemoteObject(
-      context, *object, reference.remote, set);
+    const auto* remote =
+      sdb::catalog::FindRemoteObject(context, *object, reference.remote, set);
     if (!remote) {
       ThrowGone(name, set, location);
     }
@@ -676,8 +673,7 @@ std::optional<sdb::catalog::Relation> Binder::FindNamedRelation(
     }
     auto relation = scope->lookup.GetRelation(
       Reference{.oid = oid, .builtin = builtin}, seen, {}, nullptr);
-    if (const auto* local =
-          std::get_if<sdb::catalog::LocalRelation>(&relation);
+    if (const auto* local = std::get_if<sdb::catalog::LocalRelation>(&relation);
         local && use != sdb::catalog::AclMode::NoRights) {
       CheckRight(CheckAs(), *local->object, use).Require();
     }

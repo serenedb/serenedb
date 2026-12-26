@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/names.h"
+#include "catalog/names.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
@@ -34,10 +34,10 @@
 #include <magic_enum/magic_enum.hpp>
 #include <utility>
 
-#include "catalog/builtin.h"
-#include "catalog/print.h"
-#include "catalog/references.h"
-#include "catalog/search_path.h"
+#include "catalog/builtin.hpp"
+#include "catalog/print.hpp"
+#include "catalog/references.hpp"
+#include "catalog/search_path.hpp"
 
 namespace sdb::catalog {
 namespace {

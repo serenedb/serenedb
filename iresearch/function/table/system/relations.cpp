@@ -22,9 +22,9 @@
 
 #include <magic_enum/magic_enum.hpp>
 
-#include "catalog/builtin.h"
-#include "catalog/definition.h"
-#include "catalog/sequence.h"
+#include "catalog/builtin.hpp"
+#include "catalog/definition.hpp"
+#include "catalog/sequence.hpp"
 #include "connector/relation_plan.hpp"
 #include "iresearch/function/table/catalog_listing.hpp"
 #include "iresearch/function/table/system_functions.hpp"
@@ -128,9 +128,9 @@ CatalogRows<ListedObject> ListTables(ClientContext& context,
 
 std::optional<size_t> CountViewColumns(ClientContext& context,
                                        const ListedObject& row) {
-  return row.remote ? CountRemoteColumns(row)
-                    : std::optional{
-                        Binder::ColumnsOfView(context, *row.object).size()};
+  return row.remote
+           ? CountRemoteColumns(row)
+           : std::optional{Binder::ColumnsOfView(context, *row.object).size()};
 }
 
 constexpr std::tuple kViewColumns{
@@ -175,7 +175,8 @@ constexpr std::tuple kSequenceColumns{
   Col{"start_value", [](const auto& row) { return SequenceOf(row).start; }},
   Col{"min_value", [](const auto& row) { return SequenceOf(row).min; }},
   Col{"max_value", [](const auto& row) { return SequenceOf(row).max; }},
-  Col{"increment_by", [](const auto& row) { return SequenceOf(row).increment; }},
+  Col{"increment_by",
+      [](const auto& row) { return SequenceOf(row).increment; }},
   Col{"cycle", [](const auto& row) { return SequenceOf(row).cycle; }},
   Col{"last_value",
       [](const auto& row) {

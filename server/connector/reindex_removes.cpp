@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/reindex_removes.h"
+#include "connector/reindex_removes.hpp"
 
 #include <absl/algorithm/container.h>
 #include <roaring/roaring64.h>
@@ -39,7 +39,7 @@
 #include <utility>
 #include <vector>
 
-#include "connector/term_dict.h"
+#include "connector/term_dict.hpp"
 
 namespace sdb::connector {
 namespace {

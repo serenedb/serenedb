@@ -29,8 +29,8 @@
 #include <optional>
 #include <utility>
 
-#include "catalog/print.h"
-#include "catalog/rights.h"
+#include "catalog/print.hpp"
+#include "catalog/rights.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/function/default_types.hpp"
@@ -173,20 +173,22 @@ void KeepAsPostgres(CastFunctionSet& casts, std::span<const LogicalType> types,
       });
     };
     auto& wanted = given[i];
-    wanted.category =
-      any_of(kTextCategory, false) ? kTextCategory
-                                   : candidates.front().types[i].category;
+    wanted.category = any_of(kTextCategory, false)
+                        ? kTextCategory
+                        : candidates.front().types[i].category;
     wanted.preferred = any_of(wanted.category, true);
-    agree = agree && (wanted.category == kTextCategory ||
-                      absl::c_all_of(candidates, [&](const Candidate& candidate) {
-                        return candidate.types[i].category == wanted.category;
-                      }));
+    agree =
+      agree && (wanted.category == kTextCategory ||
+                absl::c_all_of(candidates, [&](const Candidate& candidate) {
+                  return candidate.types[i].category == wanted.category;
+                }));
   }
   const auto keep_if_any = [&](const auto& takes) {
     const auto fits = [&](const Candidate& candidate) {
-      return count(candidate, [&](const ListedType& from, const ListedType& to) {
-               return !from.HasType() && !takes(from, to);
-             }) == 0;
+      return count(candidate,
+                   [&](const ListedType& from, const ListedType& to) {
+                     return !from.HasType() && !takes(from, to);
+                   }) == 0;
     };
     if (absl::c_any_of(candidates, fits)) {
       absl::erase_if(candidates, std::not_fn(fits));
@@ -470,8 +472,8 @@ optional_idx CostOf(std::span<const catalog::Object* const> overloads,
 }
 
 bool KeepsCall(optional_idx earlier, idx_t later) noexcept {
-  return earlier.IsValid() && (earlier.GetIndex() <= later ||
-                               earlier.GetIndex() >= kUntypedCost);
+  return earlier.IsValid() &&
+         (earlier.GetIndex() <= later || earlier.GetIndex() >= kUntypedCost);
 }
 
 RoutineCall ChooseRoutine(Binder& binder,
@@ -499,8 +501,7 @@ RoutineCall ChooseRoutine(Binder& binder,
         how.bind_in_place[index] && !expression->HasParameter()) {
       ErrorData error;
       auto copy = expression->Copy();
-      argument.bound =
-        how.binder.get_mutable()->BindChild(copy, depth, error);
+      argument.bound = how.binder.get_mutable()->BindChild(copy, depth, error);
       if (argument.bound) {
         type = ExpressionBinder::GetExpressionReturnType(*argument.bound);
       }
@@ -528,13 +529,12 @@ RoutineCall ChooseRoutine(Binder& binder,
     }
     if (absl::c_linear_search(std::span{written.names}.first(named),
                               each.GetName())) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_SYNTAX_ERROR),
-        ERR_MSG(KindOf(*overloads.front()), " ",
-                SQLQuotedIdentifier::ToString(name),
-                "() has named argument repeated ",
-                SQLQuotedIdentifier::ToString(each.GetName())),
-        CURSOR_POS(call.GetQueryLocation().CursorPosition()));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG(KindOf(*overloads.front()), " ",
+                              SQLQuotedIdentifier::ToString(name),
+                              "() has named argument repeated ",
+                              SQLQuotedIdentifier::ToString(each.GetName())),
+                      CURSOR_POS(call.GetQueryLocation().CursorPosition()));
     }
     ++named;
   }
@@ -554,9 +554,8 @@ RoutineCall ChooseRoutine(Binder& binder,
   result.bound.reserve(definition.parameters.size());
   for (size_t i = 0; i < places.size(); ++i) {
     const auto& parameter = definition.parameters[i];
-    auto* argument = places[i] == catalog::kOmittedArgument
-                       ? nullptr
-                       : &arguments[places[i]];
+    auto* argument =
+      places[i] == catalog::kOmittedArgument ? nullptr : &arguments[places[i]];
     if (!parameter.IsInput()) {
       if (argument && argument->expression->HasParameter()) {
         std::unique_ptr<ParsedExpression> placeholder =
@@ -566,11 +565,10 @@ RoutineCall ChooseRoutine(Binder& binder,
       }
       continue;
     }
-    auto expression =
-      argument ? std::move(argument->expression)
-               : expression_binder.DefaultArgument(
-                   *result.function, *parameter.default_value,
-                   parameter.type.value_or(LogicalType{}));
+    auto expression = argument ? std::move(argument->expression)
+                               : expression_binder.DefaultArgument(
+                                   *result.function, *parameter.default_value,
+                                   parameter.type.value_or(LogicalType{}));
     if (argument) {
       binder.NoteCaller(*expression);
     }
@@ -593,9 +591,8 @@ std::unique_ptr<DummyBinding> BindParameters(
   const catalog::Object& function,
   std::vector<std::unique_ptr<ParsedExpression>>& arguments) {
   const auto& definition = function.As<catalog::FunctionDefinition>();
-  auto binding = std::make_unique<DummyBinding>(InputTypesOf(definition),
-                                                InputNamesOf(definition),
-                                                function.header.name);
+  auto binding = std::make_unique<DummyBinding>(
+    InputTypesOf(definition), InputNamesOf(definition), function.header.name);
   binding->arguments = &arguments;
   binding->function = function.header.oid;
   return binding;

@@ -50,8 +50,8 @@ ColumnRefExpression::ColumnRefExpression(Identifier column_name)
 ColumnRefExpression::ColumnRefExpression(std::vector<Identifier> names)
   : ParsedExpression{ExpressionType::COLUMN_REF, ExpressionClass::COLUMN_REF},
     column_names{std::move(names)} {
-  SDB_ASSERT(
-    absl::c_none_of(column_names, [](const auto& name) { return name.empty(); }));
+  SDB_ASSERT(absl::c_none_of(column_names,
+                             [](const auto& name) { return name.empty(); }));
 }
 
 std::unique_ptr<ColumnRefExpression> ColumnRefExpression::Resolved(

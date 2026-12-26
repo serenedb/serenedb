@@ -56,6 +56,13 @@ struct VectorTryCastOperator {
 		}
 		return VectorTryCastFailure<RESULT_TYPE>(input, mask, idx, data);
 	}
+
+	template <class INPUT_TYPE, class RESULT_TYPE>
+	static bool Batch(const INPUT_TYPE *input, idx_t count, RESULT_TYPE *result, VectorTryCastData &)
+	    requires requires { OP::Batch(input, count, result); }
+	{
+		return OP::Batch(input, count, result);
+	}
 };
 
 template <class OP>
@@ -116,6 +123,13 @@ struct VectorDecimalCastOperator {
 		}
 		return result_value;
 	}
+
+	template <class INPUT_TYPE, class RESULT_TYPE>
+	static bool Batch(const INPUT_TYPE *input, idx_t count, RESULT_TYPE *result, VectorDecimalCastData &data)
+	    requires requires { OP::Batch(input, count, result, data.width, data.scale); }
+	{
+		return OP::Batch(input, count, result, data.width, data.scale);
+	}
 };
 
 template <class NATIVE>
@@ -175,6 +189,11 @@ struct IntegerToDecimalOperator {
 			return Scale<RESULT_TYPE>(input, data.factor);
 		}
 		return IntegerToDecimalFailure<RESULT_TYPE>(input, mask, idx, data.cast_data);
+	}
+
+	template <class INPUT_TYPE, irs::casts::Integer RESULT_TYPE>
+	static bool Batch(const INPUT_TYPE *input, idx_t count, RESULT_TYPE *result, IntegerToDecimalData<int64_t> &data) {
+		return irs::casts::ScaleRows(input, count, data.factor, data.limit, result);
 	}
 };
 

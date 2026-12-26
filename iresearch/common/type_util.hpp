@@ -106,7 +106,7 @@ bool StorageTypeCompatible(PhysicalType type) {
 }
 
 template <class T>
-bool TypeIsNumber() {
+constexpr bool TypeIsNumber() {
 	using TYPE = typename std::remove_cv<T>::type;
 
 	return std::is_integral<TYPE>() || std::is_floating_point<TYPE>() || std::is_same<TYPE, hugeint_t>() ||

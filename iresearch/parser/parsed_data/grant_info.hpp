@@ -24,7 +24,7 @@
 #include <string_view>
 #include <vector>
 
-#include "catalog/privileges.h"
+#include "catalog/privileges.hpp"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/parser/parsed_data/alter_info.hpp"
 #include "iresearch/parser/parsed_data/object_name.hpp"

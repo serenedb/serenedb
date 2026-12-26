@@ -76,6 +76,24 @@ std::unique_ptr<LogicalOperator> InClauseRewriter::Rewrite(
   return op;
 }
 
+void InClauseRewriter::VisitExpressionChildren(Expression& expression) {
+  const bool outer_guarded = guarded;
+  const auto unguarded = ExpressionIterator::UnguardedChildren(expression);
+  idx_t child_no = 0;
+  ExpressionIterator::EnumerateChildren(
+    expression, [&](std::unique_ptr<Expression>& child) {
+      guarded = outer_guarded || child_no++ >= unguarded;
+      VisitExpression(&child);
+    });
+  guarded = outer_guarded;
+}
+
+static bool ContainsInClause(const Expression& expr) {
+  return expr.GetExpressionType() == ExpressionType::COMPARE_IN ||
+         expr.GetExpressionType() == ExpressionType::COMPARE_NOT_IN ||
+         ExpressionIterator::AnyChild(expr, ContainsInClause);
+}
+
 std::unique_ptr<Expression> InClauseRewriter::VisitReplace(
   BoundOperatorExpression& expr, std::unique_ptr<Expression>* expr_ptr) {
   if (expr.GetExpressionType() != ExpressionType::COMPARE_IN &&
@@ -106,17 +124,25 @@ std::unique_ptr<Expression> InClauseRewriter::VisitReplace(
         child.GetReturnType() == in_type;
     }
     if (all_constant) {
-      VisitExpressionChildren(expr);
       return nullptr;
     }
   }
-  const bool rewrite_to_join =
-    expr.GetChildrenMutable().size() >= IN_CLAUSE_REWRITE_THRESHOLD &&
-    all_scalar;
+  const auto& operand = *expr.GetChildren()[0];
+  const bool long_list =
+    expr.GetChildren().size() >= IN_CLAUSE_REWRITE_THRESHOLD && all_scalar;
+  const bool needs_guard =
+    guarded && (operand.CanThrow() || operand.IsVolatile());
+  const bool rewrite_to_join = long_list && !needs_guard;
+  const bool one_value = expr.GetChildren().size() == 2;
+  const bool copies_operand = !rewrite_to_join && !one_value;
+  if (copies_operand &&
+      (long_list || operand.IsVolatile() || ContainsInClause(operand))) {
+    return nullptr;
+  }
   if (!rewrite_to_join) {
     VisitExpressionChildren(expr);
   }
-  if (expr.GetChildrenMutable().size() == 2) {
+  if (one_value) {
     // only one child
     // IN: turn into X = 1
     // NOT IN: turn into X <> 1
@@ -126,10 +152,7 @@ std::unique_ptr<Expression> InClauseRewriter::VisitReplace(
       std::move(expr.GetChildrenMutable()[0]),
       std::move(expr.GetChildrenMutable()[1]));
   }
-  if (!rewrite_to_join) {
-    if (expr.GetChildrenMutable()[0]->IsVolatile()) {
-      return nullptr;
-    }
+  if (copies_operand) {
     // low amount of children or not all scalar
     // IN: turn into (X = 1 OR X = 2 OR X = 3...)
     // NOT IN: turn into (X <> 1 AND X <> 2 AND X <> 3 ...)

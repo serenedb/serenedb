@@ -3017,11 +3017,15 @@ ScalarFunctionSet TimezoneFun::GetFunctions() {
 }
 
 ScalarFunctionSet TimezoneHourFun::GetFunctions() {
-  return GetTimePartFunction<DatePart::TimezoneHourOperator>();
+  auto set = GetTimePartFunction<DatePart::TimezoneHourOperator>();
+  set.SetFallible();
+  return set;
 }
 
 ScalarFunctionSet TimezoneMinuteFun::GetFunctions() {
-  return GetTimePartFunction<DatePart::TimezoneMinuteOperator>();
+  auto set = GetTimePartFunction<DatePart::TimezoneMinuteOperator>();
+  set.SetFallible();
+  return set;
 }
 
 ScalarFunctionSet EpochFun::GetFunctions() {

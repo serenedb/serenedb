@@ -169,6 +169,9 @@ class ExpressionExecutor {
                const SelectionVector* sel, idx_t count, Vector& result);
   void Execute(const BoundReferenceExpression& expr, ExpressionState* state,
                const SelectionVector* sel, idx_t count, Vector& result);
+  bool ExecuteUndecided(ExpressionState& state, idx_t operand,
+                        UndecidedRows& rows, const Vector& decided,
+                        const SelectionVector* sel, idx_t count);
 
   //! Execute the (boolean-returning) expression and generate a selection vector
   //! with all entries that are "true" in the result

@@ -198,7 +198,11 @@ A `NULL` element gives `NULL` when the other elements don't decide the result. I
 
 <SqlLogicTest id="reference/sql/expressions/operators/truth_table" />
 
-Swapping the two sides of `AND` or `OR` doesn't change the result.
+Swapping the two sides of `AND` or `OR` doesn't change the result. The left side runs first, though, and the right side runs only for the rows that the left side leaves open. So the left side can guard a right side that would fail:
+
+<SqlLogicTest id="reference/sql/expressions/operators/guards" />
+
+In the same way, the lower bound of `BETWEEN` guards the upper one, and each value of an `IN` list guards the values after it. In a `WHERE` clause, the setting `filter_reorder = 'always'` lifts this order, as [Filter conditions that can fail](../../../analytics/performance/index.md#filter-conditions-that-can-fail) describes.
 
 An operand of another type is cast to `BOOLEAN` with the rules of an explicit cast. A number is `true` unless it is zero, and text must hold one of the words of [Boolean type](../types/boolean.md#write-boolean-values):
 

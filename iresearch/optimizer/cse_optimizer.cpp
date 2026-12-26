@@ -81,16 +81,6 @@ static CSEExpressionInfo GetExpressionInfo(const Expression& expr,
   return info;
 }
 
-static bool ShortCircuits(const Expression& expr) {
-  switch (expr.GetExpressionClass()) {
-    case ExpressionClass::BOUND_CONJUNCTION:
-    case ExpressionClass::BOUND_CASE:
-      return true;
-    default:
-      return expr.GetExpressionType() == ExpressionType::OPERATOR_COALESCE;
-  }
-}
-
 void CommonSubExpressionOptimizer::CountExpressions(
   Expression& expr, CSEReplacementState& state) {
   // we only consider expressions with children for CSE elimination
@@ -129,21 +119,12 @@ void CommonSubExpressionOptimizer::CountExpressions(
   // If we have a function that uses short circuiting, then we can only extract
   // CSEs from the leftmost side of the argument tree (child_no == 0)
   const auto save_short_circuit = state.short_circuited;
-  if (expr.GetExpressionType() == ExpressionType::OPERATOR_TRY ||
-      (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
-       expr.Cast<BoundFunctionExpression>().Function().GetLazyArguments())) {
-    state.short_circuited = true;
-  }
-  if (ShortCircuits(expr)) {
-    ExpressionIterator::EnumerateChildren(expr, [&](Expression& child) {
-      CountExpressions(child, state);
-      state.short_circuited = true;
-    });
-  } else {
-    // recursively count the children
-    ExpressionIterator::EnumerateChildren(
-      expr, [&](Expression& child) { CountExpressions(child, state); });
-  }
+  const auto unguarded = ExpressionIterator::UnguardedChildren(expr);
+  idx_t child_no = 0;
+  ExpressionIterator::EnumerateChildren(expr, [&](Expression& child) {
+    state.short_circuited = save_short_circuit || child_no++ >= unguarded;
+    CountExpressions(child, state);
+  });
   state.short_circuited = save_short_circuit;
 }
 

@@ -85,7 +85,7 @@ bool InSetSupportsType(const LogicalType& type) {
 
 struct InState : public ExpressionState {
   InState(const Expression& expr, ExpressionExecutorState& root)
-    : ExpressionState(expr, root) {}
+    : ExpressionState(expr, root), undecided(expr) {}
 
   void Initialize(const BoundOperatorExpression& expr) {
     initialized = true;
@@ -119,6 +119,7 @@ struct InState : public ExpressionState {
     use_set = true;
   }
 
+  UndecidedRows undecided;
   bool initialized = false;
   bool use_set = false;
   bool list_has_null = false;
@@ -207,14 +208,18 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression& expr,
     auto& comp_res = chunk.data[comp_index];
     Vector intermediate(LogicalType::BOOLEAN, 0);
 
-    // in rhs is a list of constants
     // for every child, OR the result of the comparison with the left
     // to get the overall result.
     for (idx_t child = 1; child < children.size(); child++) {
       auto& vector_to_check = chunk.data[child];
 
-      Execute(*children[child], state->child_states[child].get(), sel, count,
-              vector_to_check);
+      if (child == 1) {
+        Execute(*children[child], state->child_states[child].get(), sel, count,
+                vector_to_check);
+      } else if (!ExecuteUndecided(*state, child, in_state.undecided,
+                                   intermediate, sel, count)) {
+        break;
+      }
       const auto accumulator_index = comp_index + 1 + child % 2;
       chunk.ResetColumn(accumulator_index);
       auto& accumulator = chunk.data[accumulator_index];

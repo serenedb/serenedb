@@ -96,6 +96,7 @@ ScalarFunction CurrentSettingFun::GetFunction() {
   function.GetSignature().AddParameter("setting_name", LogicalType::VARCHAR);
   function.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
   function.SetStability(FunctionStability::CONSISTENT_WITHIN_QUERY);
+  function.SetFallible();
   return function;
 }
 

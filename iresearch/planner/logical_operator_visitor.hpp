@@ -98,7 +98,7 @@ class LogicalOperatorVisitor {
   // The VisitExpressionChildren method is called at the end of every call to
   // VisitExpression to recursively visit all expressions in an expression tree.
   // It can be overloaded to prevent automatically visiting the entire tree.
-  void VisitExpressionChildren(Expression& expression);
+  virtual void VisitExpressionChildren(Expression& expression);
 
   virtual std::unique_ptr<Expression> VisitReplace(
     BoundAggregateExpression& expr, std::unique_ptr<Expression>* expr_ptr);

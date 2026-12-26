@@ -65,10 +65,17 @@ SELECT count(*) FROM volatile_t WHERE NOT (a AND nextval('s') > 0);
 ----
 1
 
+onlyif duckdb
 query
 SELECT currval('s');
 ----
 2
+
+skipif duckdb
+query
+SELECT currval('s');
+----
+1
 
 # Do not suppress errors by changing short-circuit behavior
 statement ok
@@ -76,6 +83,19 @@ CREATE TABLE throwing_t(a BOOLEAN);
 
 statement ok
 INSERT INTO throwing_t VALUES (false);
+
+onlyif duckdb
+statement error expected
+SELECT count(*) FROM throwing_t WHERE NOT (a AND error('expected'));
+
+skipif duckdb
+query
+SELECT count(*) FROM throwing_t WHERE NOT (a AND error('expected'));
+----
+1
+
+statement ok
+INSERT INTO throwing_t VALUES (true);
 
 statement error expected
 SELECT count(*) FROM throwing_t WHERE NOT (a AND error('expected'));

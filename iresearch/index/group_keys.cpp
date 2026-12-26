@@ -126,7 +126,7 @@ Groups GroupKeys::Compare(uint64_t begin, uint64_t end) {
       groups == Groups::Several && begin <= window.begin && window.end <= end;
   }
   if (one_group && end <= _known_end) {
-    _attempts.Succeed(_rows_before + end);
+    _attempts.Succeed();
     return Groups::One;
   }
   const bool one_vector =
@@ -154,8 +154,8 @@ Groups GroupKeys::Look(uint64_t begin, uint64_t end,
     return Groups::Several;
   } else {
     proof = Prove(begin, end);
-    _attempts.proofs.Fail(_rows_before + begin, _rows_before + end,
-                          _attempts.answered);
+    _attempts.proofs.Fail(_rows_before + begin,
+                          _rows_before + std::max(end, _known_end));
     if (within) {
       _proofs.emplace(_known_end, proof);
     }
@@ -175,7 +175,7 @@ Groups GroupKeys::Look(uint64_t begin, uint64_t end,
       return Groups::Several;
     }
   }
-  _attempts.Succeed(_rows_before + end);
+  _attempts.Succeed();
   return Groups::One;
 }
 
@@ -317,8 +317,7 @@ const GroupKeys::Window& GroupKeys::ReadAround(uint64_t row) {
     window.first.push_back(keys.GetValue(i, 0));
     window.last.push_back(keys.GetValue(i, count - 1));
   }
-  _attempts.looks.Fail(_rows_before + begin, _rows_before + window.end,
-                       _attempts.answered);
+  _attempts.looks.Fail(_rows_before + begin, _rows_before + window.end);
   if (_counts) {
     _counts->keys += count;
   }

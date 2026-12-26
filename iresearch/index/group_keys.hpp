@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -45,20 +44,18 @@ struct SummaryCounts {
 
 struct KeyAttempts {
   struct Wait {
-    void Fail(uint64_t begin, uint64_t end, uint64_t answered) noexcept {
-      next = end + begin - std::min(begin, answered);
+    void Fail(uint64_t begin, uint64_t end) noexcept {
+      vain += end - begin;
+      next = end + vain;
     }
 
+    uint64_t vain = 0;
     uint64_t next = 0;
   };
 
-  void Succeed(uint64_t end) noexcept {
-    answered = std::max(answered, end);
-    proofs.next = looks.next = 0;
-  }
+  void Succeed() noexcept { proofs = looks = {}; }
 
   uint64_t rows = 0;
-  uint64_t answered = 0;
   Wait proofs;
   Wait looks;
 };

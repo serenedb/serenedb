@@ -36,7 +36,6 @@ std::vector<WaitingMerge> WaitingMerges(duckdb::idx_t database);
 void DoCleanup(Store& idx);
 void QueueReleaseCleanup(const std::shared_ptr<Store>& store, Tick released);
 void CleanupReleased(Tick oldest, std::span<const StoreSnapshots> stores);
-void RequestCleanups() noexcept;
 bool ReleasedPending() noexcept;
 std::vector<std::shared_ptr<Store>> LiveStores();
 

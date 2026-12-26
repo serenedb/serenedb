@@ -303,6 +303,8 @@ class Store final : public std::enable_shared_from_this<Store>,
   std::shared_ptr<const irs::IndexFieldOptions> CompactionOptions();
 
   bool Settle();
+  bool TrySettle(const MergeContexts::Lease& lease)
+    ABSL_NO_THREAD_SAFETY_ANALYSIS;
   void Pack();
   void AwaitStorage() const;
   [[nodiscard]] absl::Status VacuumCompact(duckdb::ClientContext& context,
@@ -399,7 +401,8 @@ class Store final : public std::enable_shared_from_this<Store>,
   void MaintainPieces();
   void RunCoalesced(std::atomic<uint64_t> Store::* requests,
                     void (*work)(Store&), std::string_view what) noexcept;
-  bool WriteOutLocked() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_write_out_mutex);
+  bool WriteOutLocked(const MergeContexts::Lease* lease)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_write_out_mutex);
   void MergePiecesLocked(
     std::span<const std::shared_ptr<const StoreEntry>> pieces)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_write_out_mutex);

@@ -223,9 +223,12 @@ void Settled(const std::weak_ptr<Target>& weak, bool settled, bool failed) {
 
 void StartSettle(const std::shared_ptr<Target>& target,
                  const std::shared_ptr<Store>& store) {
-  [[maybe_unused]] const bool entered = GetSearchEngine().EnterMerge();
+  auto& engine = GetSearchEngine();
+  [[maybe_unused]] const bool entered = engine.EnterMerge();
   SDB_ASSERT(entered);
   absl::Cleanup leave = [] { GetSearchEngine().LeaveMerge(); };
+  auto lease = std::make_unique<MergeContexts::Lease>(
+    engine.Merges(), engine.BackgroundMerges());
   {
     absl::MutexLock lock{&GetTargets().mutex};
     target->state = TargetState::Settling;
@@ -234,18 +237,19 @@ void StartSettle(const std::shared_ptr<Target>& target,
   }
   irs::Runtime::Get()
     .Run([target = std::weak_ptr{target}, store = std::weak_ptr{store},
-          leave = std::move(leave)] {
+          leave = std::move(leave), lease = std::move(lease)] mutable {
       bool settled = false;
       bool failed = false;
       if (const auto live = store.lock()) {
         try {
-          settled = live->Settle();
+          settled = live->TrySettle(*lease);
         } catch (const std::exception& e) {
           failed = true;
           SDB_WARN(SEARCH, "error while settling Search index '", live->GetId(),
                    "': ", duckdb::ErrorData{e}.RawMessage());
         }
       }
+      lease.reset();
       Settled(target, settled, failed);
     })
     .Detach();

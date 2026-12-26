@@ -210,11 +210,13 @@ size_t SortedMergeInputsMax() {
 }
 
 irs::WrittenSegment RunMerge(irs::MergeWriter& merger, MergeInfo info,
+                             const MergeContexts::Lease* lease,
                              bool presorted = true) {
   auto& engine = GetSearchEngine();
   const auto merge = engine.BackgroundMerges();
   const auto workers = engine.BackgroundWorkers(merge.threads);
-  const MergeContexts::Lease context{engine.Merges(), merge};
+  std::optional<MergeContexts::Lease> own;
+  const auto& context = lease ? *lease : own.emplace(engine.Merges(), merge);
   const auto running = merger.Start(
     *context, info.merge_id, [] { return true; }, &workers, presorted);
   MergeRegistry::Entry entry{engine.Registry(), std::move(info), *running};
@@ -398,6 +400,22 @@ bool Store::Settle() {
   return true;
 }
 
+bool Store::TrySettle(const MergeContexts::Lease& lease) {
+  if (!_versions || !_pieces || OwnerDropped() || !Unsettled()) {
+    return false;
+  }
+  if (!_write_out_mutex.TryLock()) {
+    SDB_PARK_ONCE_ON_FAILURE("pause_settle_gave_up");
+    return false;
+  }
+  absl::Cleanup unlock = [this] ABSL_NO_THREAD_SAFETY_ANALYSIS {
+    _write_out_mutex.Unlock();
+  };
+  while (WriteOutLocked(&lease)) {
+  }
+  return true;
+}
+
 void Store::Pack() {
   SDB_ASSERT(_versions);
   auto& fs = catalog::StorageFileSystem();
@@ -532,7 +550,7 @@ void Store::MaintainPieces() {
     if (pieces < dirty) {
       break;
     }
-    WriteOutLocked();
+    WriteOutLocked(nullptr);
   }
   RewriteDirtiest();
 }
@@ -608,7 +626,8 @@ void Store::MergePiecesLocked(
     written = merger.FlushPiece(id);
   } else {
     written = RunMerge(
-      merger, DescribeMerge(id, _db_id, _id, MergeOrigin::Pieces, views));
+      merger, DescribeMerge(id, _db_id, _id, MergeOrigin::Pieces, views),
+      nullptr);
     irs::RemoveIndexFiles(catalog::StorageFileSystem(), _pieces->Root(),
                           irs::SegmentFileNames(written.segment->Files()));
   }
@@ -661,11 +680,11 @@ void Store::WriteOut() {
     return;
   }
   absl::MutexLock lock{&_write_out_mutex};
-  while (WriteOutLocked()) {
+  while (WriteOutLocked(nullptr)) {
   }
 }
 
-bool Store::WriteOutLocked() {
+bool Store::WriteOutLocked(const MergeContexts::Lease* lease) {
   auto memory = InMemory();
   auto& pieces = memory.pieces;
   if (pieces.empty()) {
@@ -693,7 +712,7 @@ bool Store::WriteOutLocked() {
                           MergeOptions(field_options.get(), /*to_disk=*/true)};
   merger.Reset(views);
   auto written = RunMerge(
-    merger, DescribeMerge(id, _db_id, _id, MergeOrigin::WriteOut, views),
+    merger, DescribeMerge(id, _db_id, _id, MergeOrigin::WriteOut, views), lease,
     /*presorted=*/false);
   SDB_IF_FAILURE("search_cleanup_during_write_out") {
     RemoveUnpinned(_root, *_released);

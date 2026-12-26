@@ -116,6 +116,11 @@ bool BoundComparisonExpression::TryBindComparison(ClientContext &context, const 
 	return true;
 }
 
+std::unique_ptr<Expression> BoundComparisonExpression::CastOperand(Binder &binder, std::unique_ptr<Expression> operand,
+                                                                   const LogicalType &type) {
+	return BoundCastExpression::AddCastToType(binder, std::move(operand), type, type.id() == LogicalTypeId::ENUM);
+}
+
 LogicalType BoundComparisonExpression::BindComparison(ClientContext &context, const LogicalType &left_type,
                                                       const LogicalType &right_type, ExpressionType comparison_type) {
 	LogicalType result_type;
@@ -150,10 +155,8 @@ bool ExpressionBinder::PrepareComparison(ExpressionType comparison_type, std::un
 		input_type = LogicalType::VARCHAR;
 	}
 	// add casts (if necessary)
-	left =
-	    BoundCastExpression::AddCastToType(binder, std::move(left), input_type, input_type.id() == LogicalTypeId::ENUM);
-	right = BoundCastExpression::AddCastToType(binder, std::move(right), input_type,
-	                                           input_type.id() == LogicalTypeId::ENUM);
+	left = BoundComparisonExpression::CastOperand(binder, std::move(left), input_type);
+	right = BoundComparisonExpression::CastOperand(binder, std::move(right), input_type);
 
 	const auto collation_type = ComparisonCollationType(comparison_type);
 	PushCollation(context, left, input_type, collation_type);

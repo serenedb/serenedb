@@ -56,9 +56,9 @@ BindResult ExpressionBinder::BindExpression(BetweenExpression &expr, idx_t depth
 		                      input_type.ToString(), upper_sql_type.ToString());
 	}
 	// add casts (if necessary)
-	input = BoundCastExpression::AddCastToType(binder, std::move(input), input_type);
-	lower = BoundCastExpression::AddCastToType(binder, std::move(lower), input_type);
-	upper = BoundCastExpression::AddCastToType(binder, std::move(upper), input_type);
+	input = BoundComparisonExpression::CastOperand(binder, std::move(input), input_type);
+	lower = BoundComparisonExpression::CastOperand(binder, std::move(lower), input_type);
+	upper = BoundComparisonExpression::CastOperand(binder, std::move(upper), input_type);
 	// handle collation
 	PushCollation(context, input, input_type);
 	PushCollation(context, lower, input_type);

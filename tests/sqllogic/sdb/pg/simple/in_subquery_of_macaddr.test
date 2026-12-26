@@ -1,0 +1,20 @@
+# The values of a subquery are converted to the type of the comparison by the cast that this type has.
+query
+SELECT '08:00:2b:01:02:03'::macaddr8 IN (SELECT '08:00:2b:01:02:03'::macaddr) AS listed, '08:00:2b:01:02:03'::macaddr8 = ANY (SELECT '08:00:2b:01:02:04'::macaddr) AS other;
+----
+listed	other
+t	f
+
+
+query
+SELECT m FROM (VALUES ('08:00:2b:01:02:03'::macaddr8), ('08:00:2b:ff:fe:01:02:04')) t(m) WHERE m NOT IN (SELECT '08:00:2b:01:02:03'::macaddr);
+----
+m
+08:00:2b:ff:fe:01:02:04
+
+
+query
+SELECT m FROM (VALUES ('08:00:2b:01:02:03'::macaddr8), ('08:00:2b:ff:fe:01:02:04')) t(m) WHERE m > ANY (SELECT '08:00:2b:01:02:03'::macaddr);
+----
+m
+08:00:2b:ff:fe:01:02:04

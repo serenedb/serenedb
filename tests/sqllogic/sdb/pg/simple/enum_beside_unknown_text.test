@@ -1,0 +1,57 @@
+# A text that is no value of the enum is NULL in every comparison, as in =.
+statement ok
+CREATE TYPE ebu_e AS ENUM ('a', 'b');
+
+
+statement ok
+CREATE TABLE ebu_t (id INT, v ebu_e, t TEXT);
+
+
+statement ok
+INSERT INTO ebu_t VALUES (1, 'a', 'a'), (2, 'b', 'z'), (3, NULL, 'a');
+
+
+query
+SELECT id, v = 'z' AS eq, v IN ('a', 'z') AS listed, v NOT IN ('a', 'z') AS unlisted, v BETWEEN 'a' AND 'z' AS ranged, v IN (t, 'b') AS in_column FROM ebu_t ORDER BY id;
+----
+id	eq	listed	unlisted	ranged	in_column
+1	NULL	t	f	NULL	t
+2	NULL	NULL	NULL	NULL	t
+3	NULL	NULL	NULL	NULL	NULL
+
+
+query
+SELECT id, v IN (SELECT 'a' UNION ALL SELECT 'z') AS in_subquery, v = ANY (ARRAY['a', 'z']) AS in_array, v = ANY (SELECT t FROM ebu_t) AS in_table, v > ALL (SELECT 'z') AS above FROM ebu_t ORDER BY id;
+----
+id	in_subquery	in_array	in_table	above
+1	t	t	t	NULL
+2	NULL	NULL	NULL	NULL
+3	NULL	NULL	NULL	NULL
+
+
+query
+SELECT count(*) FILTER (WHERE v IN ('z')) AS none, count(*) FILTER (WHERE v IN ('a', 'z')) AS one, count(*) FILTER (WHERE v NOT IN ('a', 'z')) AS other FROM ebu_t;
+----
+none	one	other
+0	1	0
+
+
+query
+SELECT id FROM ebu_t WHERE v IN ('a', 'z');
+----
+id
+1
+
+
+statement error
+SELECT v IN ('a'::ebu_e, 'z'::ebu_e) FROM ebu_t;
+----
+db error: ERROR: Could not convert string 'z' to ebu_e
+
+
+statement ok
+DROP TABLE ebu_t;
+
+
+statement ok
+DROP TYPE ebu_e;

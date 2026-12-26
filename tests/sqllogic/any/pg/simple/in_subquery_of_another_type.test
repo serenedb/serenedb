@@ -1,0 +1,78 @@
+# A date or a timestamp of a subquery is a time in the session's zone, as in a comparison without a subquery.
+statement ok
+SET TimeZone = 'America/New_York';
+
+
+statement ok
+CREATE TABLE isa_t (id INT, ts TIMESTAMPTZ);
+
+
+statement ok
+INSERT INTO isa_t VALUES (1, '2024-01-01 00:00'), (2, '2024-07-04 00:00'), (3, '2024-07-04 00:00+00'), (4, NULL);
+
+
+statement ok
+CREATE TABLE isa_days (d DATE, local TIMESTAMP);
+
+
+statement ok
+INSERT INTO isa_days VALUES ('2024-01-01', '2024-01-01'), ('2024-07-04', '2024-07-04');
+
+
+query
+SELECT id FROM isa_t WHERE ts IN (SELECT d FROM isa_days) ORDER BY id;
+----
+id
+1
+2
+
+
+query
+SELECT id FROM isa_t WHERE ts NOT IN (SELECT local FROM isa_days) ORDER BY id;
+----
+id
+3
+
+
+query
+SELECT id, ts = ANY (SELECT d FROM isa_days) AS listed, ts > ALL (SELECT local FROM isa_days) AS later, ts >= ANY (SELECT d FROM isa_days) AS not_before FROM isa_t ORDER BY id;
+----
+id	listed	later	not_before
+1	t	f	t
+2	t	f	t
+3	f	f	t
+4	NULL	NULL	NULL
+
+
+query
+SELECT id FROM isa_t t WHERE ts IN (SELECT d FROM isa_days WHERE extract(month FROM d) = extract(month FROM t.ts)) ORDER BY id;
+----
+id
+1
+2
+
+
+query
+SELECT id FROM isa_t WHERE (id, ts) IN (SELECT 2, d FROM isa_days);
+----
+id
+2
+
+
+query
+SELECT DATE '2024-07-04' IN (SELECT ts FROM isa_t WHERE id = 2) AS midnight_here, DATE '2024-07-04' IN (SELECT ts FROM isa_t WHERE id = 3) AS midnight_utc;
+----
+midnight_here	midnight_utc
+t	f
+
+
+statement ok
+RESET TimeZone;
+
+
+statement ok
+DROP TABLE isa_days;
+
+
+statement ok
+DROP TABLE isa_t;

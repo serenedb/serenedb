@@ -23,7 +23,7 @@ PostgreSQL support is built into SereneDB. Queries read the tables on the Postgr
 
 Any PostgreSQL-compatible database attaches the same way, not only PostgreSQL itself. That includes another SereneDB server, since SereneDB speaks the PostgreSQL protocol.
 
-Without `TYPE postgres`, `ATTACH` reads the connection string as a file name and fails with `DuckDB database files are not supported`. A connection string that starts with `postgres:`, such as `'postgres:host=localhost dbname=shop'`, needs no `TYPE`.
+Without `TYPE postgres`, `ATTACH` fails with `cannot tell what "host=localhost ..." is`. A connection string that starts with `postgres:`, such as `'postgres:host=localhost dbname=shop'`, needs no `TYPE`.
 
 The tables of the attached database are named `pg.<schema>.<table>`. These statements create a table on the PostgreSQL server and read it back:
 
@@ -33,7 +33,7 @@ A query can join PostgreSQL tables with SereneDB tables:
 
 <SqlLogicTest id="integrations/databases/postgresql_pgscan/join_local" />
 
-`ATTACH` and `DETACH` need a superuser. An attachment lasts until `DETACH` or a restart of SereneDB, and every session sees it. Only superusers can query it. To keep the connection across restarts and let other roles use it, [create a foreign server](#keep-the-connection-with-create-server).
+`ATTACH` and `DETACH` need a superuser. An attachment belongs to the session that made it: other sessions don't see it, and it ends with the session. To keep the connection for all sessions and across restarts, and to let other roles use it, [create a foreign server](#keep-the-connection-with-create-server).
 
 ## PostgreSQL ATTACH options
 
@@ -41,11 +41,26 @@ The options follow `TYPE postgres` in the parentheses. `READ_ONLY` attaches a da
 
 <SqlLogicTest id="integrations/databases/postgresql_pgscan/read_only" />
 
+[`CREATE SERVER`](../../reference/sql/statements/create-server.md) takes the same options in `OPTIONS`, with each value as a string, such as `read_only 'true'`:
+
 | Option | Meaning | Default |
 | --- | --- | --- |
-| `READ_ONLY` | Statements that change the database fail. | off |
+| `READ_ONLY` | Statements that change the database fail with `server "..." is read-only`. | off |
+| `SECRET` | The name of a [`postgres` secret](../../data/object-storage/credentials.md#postgres-secrets) that gives the options the statement leaves out. | the unnamed `postgres` secret, if there is one |
+| `URI` | A connection URI. An option beside it wins. | |
+| `oauth_token` | The bearer token for OAuth authentication. | the environment variable `PGOAUTHTOKEN` of the SereneDB server |
 | `isolation_level` | The isolation level of SereneDB's transactions on PostgreSQL: `'read committed'`, `'repeatable read'` or `'serializable'`. | `'repeatable read'` |
 | `remote` | `true` treats the server as remote and `false` as local, see [LIMIT queries on remote servers](#remote-servers). | remote, unless the connection goes to a loopback address or a Unix socket |
+| `schema` | The schema that SereneDB lists, and that names without a schema mean after `USE`. `ATTACH` also takes a list, such as `['shop', 'stock']`, whose first one is the default. | all schemas, with `public` as the default |
+| `max_staleness` | How old the columns of a table may be before SereneDB reads them again, such as `'10 minutes'`. See [Changes on the remote](../../reference/sql/statements/create-server.md#changes-on-the-remote). | no limit |
+| `max_connections` | The most connections that stay open between queries. The parts of a parallel scan don't go over it. A transaction that finds none free opens one more and closes it after its use. | 1.5 times the number of CPU cores, from 4 to 32 |
+| `idle_timeout` | How long an unused connection stays open. `'0 seconds'` sets no limit. | `'1 minute'` |
+| `max_lifetime` | How old a connection may be to be used again. `'0 seconds'` sets no limit. | no limit |
+| `use_text_protocol` | `true` reads rows as text with plain queries, and writes them with `INSERT` statements instead of `COPY`. It is slower and works with more systems that speak the PostgreSQL protocol. | `auto`: `true` for a server that reports a version below 9 |
+| `use_binary_copy` | Writes rows in the binary format of `COPY`. With `false`, they are written in its text format. | `true` |
+| `use_information_schema_introspection` | Reads the schemas, tables and columns from the standard `information_schema` views. Use it for databases that speak the PostgreSQL protocol without having its catalog, such as Spanner or Redshift. | `false` |
+
+Attachments and servers with the same options, except `READ_ONLY` and `max_staleness`, share their connections. [`ALTER SERVER`](../../reference/sql/statements/create-server.md#alter-server) changes an option of a server or of an attachment.
 
 ## PostgreSQL connection string {#connection-string}
 
@@ -57,11 +72,13 @@ The connection string is a list of `key=value` pairs separated by spaces, such a
 - `sslmode` (`prefer` by default), `sslnegotiation`, `sslrootcert`, `sslcert`, `sslkey`, `sslpassword`, `sslcertmode`, `sslcrl`, `sslcrldir`, `sslsni`, `ssl_min_protocol_version` and `ssl_max_protocol_version`, with the meanings they have for a [subscription](../../reference/sql/statements/create-subscription.md#create-subscription).
 - `require_auth`, `channel_binding`, `requirepeer`, `min_protocol_version` and `max_protocol_version`.
 
-The server may require `trust`, `password`, `md5`, `scram-sha-256` or OAuth authentication; the OAuth bearer token comes from the [`pg_oauth_token`](../../reference/settings.md#database-connectors) setting. GSSAPI and Kerberos are not supported: `gssencmode=require` fails, and `krbsrvname`, `gsslib`, `gssdelegation`, the `oauth_*` options, `sslcompression` and `sslkeylogfile` are accepted and ignored.
+The server may require `trust`, `password`, `md5`, `scram-sha-256` or OAuth authentication; the OAuth bearer token comes from the option [`oauth_token`](#postgresql-attach-options). GSSAPI and Kerberos are not supported: `gssencmode=require` fails, and `krbsrvname`, `gsslib`, `gssdelegation`, the `oauth_*` options, `sslcompression` and `sslkeylogfile` are accepted and ignored.
 
 A subscription connects with other defaults. Without `user`, it connects with the name of the role that owns the subscription. It reads `~/.pgpass` and the `PG*` environment variables only when that role is a superuser.
 
-A [`postgres` secret](../../data/object-storage/credentials.md#postgres-secrets) holds these options, so that `ATTACH` and `CREATE SERVER` need no password. An `ATTACH` that a secret or a connection option such as `CONNECT_TIMEOUT` applies to needs the `key=value` form: a URI then fails with `missing "=" after "postgresql://..." in connection info string`.
+These options can also stand beside the connection string, as in `ATTACH 'host=pg.internal' AS pg (TYPE postgres, CONNECT_TIMEOUT 5)`. An option in both places fails with `option "connect_timeout" provided more than once`.
+
+A [`postgres` secret](../../data/object-storage/credentials.md#postgres-secrets) holds these options, so that `ATTACH` and `CREATE SERVER` need no password. The options of the statement win, whether its connection string has `key=value` pairs or is a URI.
 
 ## PostgreSQL type mapping {#type-mapping}
 
@@ -79,7 +96,7 @@ The columns of an attached table, and of the result of `postgres_query`, take th
 | `date`, `time`, `time with time zone`, `timestamp`, `timestamp with time zone`, `interval` | the same types |
 | `"char"`, `name`, `oid`, `tid`, `xid`, `xid8`, `cid`, `pg_lsn`, `int2vector`, `oidvector`, `refcursor`, `xml`, `money`, `inet`, `cidr`, `macaddr`, `macaddr8` | the same types |
 | `point`, `line`, `lseg`, `box`, `path`, `polygon`, `circle` | the same types |
-| `int4range`, `int8range`, `numrange`, `tsrange`, `tstzrange`, `daterange` and their multiranges | the same types; the bounds of a `numrange` are `DECIMAL(18, 3)` |
+| `int4range`, `int8range`, `numrange`, `tsrange`, `tstzrange`, `daterange` and their multiranges | the same types; the bounds of a `numrange` are `DECIMAL(38, 10)` |
 | arrays | arrays of the element type, one level per dimension |
 | enum types | `ENUM` |
 | composite types | `STRUCT` with the type's fields |
@@ -98,9 +115,11 @@ A `numeric` value with more digits after the point than its `DECIMAL` is rounded
 
 `DESCRIBE` and `sdb_columns()` show the default expressions reported by PostgreSQL. Those expressions may include PostgreSQL casts and functions. A table you copy with `COPY FROM DATABASE` keeps its rows but not these defaults.
 
-PostgreSQL fills in the columns that an `INSERT`, `MERGE` or `INSERT … ON CONFLICT` leaves out, and those given as `DEFAULT`, also in `UPDATE … SET c = DEFAULT`: with the default, identity or stored generated value that it computes for each row. An explicit `NULL` stays `NULL`. In a `VALUES` list, `DEFAULT` for a column with a default must be in every row or in none. `ON CONFLICT DO UPDATE SET c = excluded.c` sets the default when the `INSERT` leaves `c` out; any other expression that reads the `excluded.c` of a column with a default then fails. `ON CONFLICT` can't check a unique key when the `INSERT` leaves out one of its columns. The row then counts as new, also for `DO NOTHING`, and the statement fails with PostgreSQL's duplicate key error if the table already has the key with that default. Give the column a value to skip or update such a row.
+PostgreSQL fills in the columns that an `INSERT`, `MERGE` or `INSERT … ON CONFLICT` leaves out, and those given as `DEFAULT`, also in `UPDATE … SET c = DEFAULT`: with the default, identity or stored generated value that it computes for each row. An explicit `NULL` stays `NULL`. In a `VALUES` list, `DEFAULT` for a column with a default must be in every row or in none.
 
-`CREATE SCHEMA`, `CREATE TABLE` and `DROP TABLE` work on an attached database too, and create or drop the objects on the PostgreSQL server.
+PostgreSQL also checks `ON CONFLICT`. It finds the conflict of a row whose key has a left-out column, and `excluded.c` of a left-out column is its default. That holds for clauses made of columns, constants, comparisons, `+`, `-`, `*`, `||`, `AND`, `OR`, `NOT`, `IS NULL`, `IN`, `COALESCE` and `CASE`. For a clause with any other expression, such as a function call, SereneDB looks for the conflicts. Then the `INSERT` has to give each column of the key a value, and the `excluded.c` of a left-out column with a default can be read only as `SET c = excluded.c`. When several rows of one `INSERT` have the same key, `DO UPDATE` uses the last of them.
+
+`CREATE`, `ALTER`, `DROP` and `COMMENT ON` for schemas, tables, views, indexes and types work on an attached database too, and change the objects on the PostgreSQL server. `RETURNING` is not supported there.
 
 `CREATE`, `ALTER` and `DROP` on an attached PostgreSQL database take effect within the transaction. After `ROLLBACK`, or after a `COMMIT` that PostgreSQL refuses, the next query sees the original objects and columns again.
 
@@ -131,9 +150,10 @@ A query that keeps a few rows of a large PostgreSQL table reads less data from a
 A server is local when the connection goes to a loopback address or a Unix socket, and remote otherwise. A query on a local server reads whole rows in one pass, and so does a query on a remote server in these cases:
 
 - The table is a view, a foreign table, or a partitioned or inherited table.
-- The attachment has `isolation_level 'read committed'`.
+- The attachment has `isolation_level 'read committed'` or `use_text_protocol true`.
+- The transaction has changed the table.
 
-The `remote` option of `ATTACH` overrides the choice: `(TYPE postgres, remote true)` treats the server as remote, and `remote false` as local.
+The `remote` option of `ATTACH` and `CREATE SERVER` overrides the choice: `(TYPE postgres, remote true)` treats the server as remote, and `remote false` as local.
 
 ## Copy a PostgreSQL table once
 

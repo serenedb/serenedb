@@ -36,3 +36,20 @@ resource "aws_iam_role_policy_attachment" "github_store" {
   role       = aws_iam_role.github_store.name
   policy_arn = aws_iam_policy.store_access.arn
 }
+
+data "aws_iam_policy_document" "prices" {
+  statement {
+    actions   = ["pricing:GetProducts", "ec2:DescribeSpotPriceHistory", "cloudwatch:GetMetricStatistics"]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_policy" "prices" {
+  name   = "${var.name}-prices"
+  policy = data.aws_iam_policy_document.prices.json
+}
+
+resource "aws_iam_role_policy_attachment" "github_prices" {
+  role       = aws_iam_role.github_store.name
+  policy_arn = aws_iam_policy.prices.arn
+}

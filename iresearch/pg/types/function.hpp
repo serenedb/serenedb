@@ -28,10 +28,10 @@
 #include <iresearch/common/vector/list_vector.hpp>
 #include <iresearch/common/vector_operations/binary_executor.hpp>
 #include <iresearch/common/vector_operations/unary_executor.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/cast/default_casts.hpp>
 #include <iresearch/function/function_set.hpp>
 #include <iresearch/function/scalar_function.hpp>
-#include <iresearch/main/database.hpp>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -224,6 +224,6 @@ inline void AddDivision(Functions& functions,
   Add(functions, "//", function);
 }
 
-void RegisterFunctions(duckdb::DatabaseInstance& db, Functions functions);
+void RegisterFunctions(duckdb::BuiltinFunctions& builtins, Functions functions);
 
 }  // namespace irs::pg

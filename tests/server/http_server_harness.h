@@ -46,7 +46,7 @@ inline asio_ns::ip::tcp::endpoint Loopback(std::uint16_t port) {
 class HttpServerHarness {
  public:
   explicit HttpServerHarness(network::HttpRouter& router)
-    : _context{.router = router} {
+    : _context{.router = router, .login = false} {
     router.Build();
     _context.cancel = &_cancel;
     _context.sessions = &_sessions;

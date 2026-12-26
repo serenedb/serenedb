@@ -2,11 +2,11 @@ show-column-names false
 
 # description: Test analyze and vacuum statements in peg parser
 
-# serened has no schema main, so main.+ calls + on a column named main
+# serened has no schema main
 statement error
 select 1 OPERATOR(main.+) 2;
 ----
-db error: ERROR: Referenced column "main" was not found because the FROM clause is missing
+db error: ERROR: function "main.+" does not exist<slt:ignore>
 
 
 # serened's operators are in pg_catalog, as in PostgreSQL
@@ -15,5 +15,7 @@ select 1 OPERATOR(pg_catalog.+) 2;
 ----
 3
 
-statement error Too many identifiers found
+statement error
 select 1 OPERATOR(foo.bar.main.+) 2;
+----
+db error: ERROR: improper qualified name (too many dotted names): foo.bar.main."+"

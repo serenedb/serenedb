@@ -20,19 +20,19 @@ ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS 
 foreach type TINYINT SMALLINT INTEGER BIGINT HUGEINT UTINYINT USMALLINT UINTEGER UBIGINT FLOAT DOUBLE
 
 statement ok
-CREATE OR REPLACE TABLE s.numerics(i ${type});
+CREATE OR REPLACE TABLE s.public.numerics(i ${type});
 
 statement ok
-INSERT INTO s.numerics VALUES (0);
+INSERT INTO s.public.numerics VALUES (0);
 
 statement ok
-INSERT INTO s.numerics VALUES (NULL);
+INSERT INTO s.public.numerics VALUES (NULL);
 
 statement ok
-INSERT INTO s.numerics VALUES (1);
+INSERT INTO s.public.numerics VALUES (1);
 
 query rowsort
-SELECT * FROM s.numerics
+SELECT * FROM s.public.numerics
 ----
 0
 1
@@ -42,19 +42,19 @@ endloop
 
 # boolean
 statement ok
-CREATE OR REPLACE TABLE s.booleans(i BOOLEAN);
+CREATE OR REPLACE TABLE s.public.booleans(i BOOLEAN);
 
 statement ok
-INSERT INTO s.booleans VALUES (false);
+INSERT INTO s.public.booleans VALUES (false);
 
 statement ok
-INSERT INTO s.booleans VALUES (true);
+INSERT INTO s.public.booleans VALUES (true);
 
 statement ok
-INSERT INTO s.booleans VALUES (NULL);
+INSERT INTO s.public.booleans VALUES (NULL);
 
 query rowsort
-SELECT * FROM s.booleans
+SELECT * FROM s.public.booleans
 ----
 NULL
 f

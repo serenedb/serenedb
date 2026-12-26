@@ -114,15 +114,14 @@ Refusal Refuse(const pg::hba::Rule& token_rule, const HttpRequest& request,
 
 yaclib::Task<pg::LoginStatus> HeaderSecrets::Prove(pg::hba::Method method,
                                                    bool) {
-  const auto credential = _credentials.LookupCredential(_user);
+  const auto credential = pg::CredentialOf(_user);
   const bool usable =
     credential && (method != pg::hba::Method::Scram || credential->scram);
   const auto verify = [&](const Credential& stored) {
     return VerifyCleartext(stored, _user, _password);
   };
-  const bool matches = usable
-                         ? verify(*credential)
-                         : verify({.scram = _credentials.MockScram(_user)});
+  const bool matches =
+    usable ? verify(*credential) : verify({.scram = pg::MockScram(_user)});
   const bool ok = usable && matches;
   co_return ok ? pg::LoginStatus::kOk : pg::LoginStatus::kFailed;
 }

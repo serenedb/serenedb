@@ -22,10 +22,18 @@ SELECT ST_AsText(ST_GeomFromText('SRID=4326; POINT (0 1)'));
 POINT (0 1)
 
 # Dimensionality mismatch
+onlyif duckdb
 statement error
 SELECT ST_AsText(ST_GeomFromText('POINT Z (1 2)'));
 ----
 <slt:ignore>Expected number at position '12' near: 'POINT Z (1 2)'|<---<slt:ignore>
+
+
+skipif duckdb
+statement error
+SELECT ST_AsText(ST_GeomFromText('POINT Z (1 2)'));
+----
+db error: ERROR: Failed to parse geometry: Geometry has inconsistent Z/M dimensions at offset 8
 
 
 query
@@ -33,20 +41,44 @@ SELECT ST_AsText(ST_GeomFromText('POINT (0x1A +1)'));
 ----
 POINT (26 1)
 
+onlyif duckdb
 statement error
 SELECT ST_AsText(ST_GeomFromText('POINT (+-1 2)'));
 ----
 <REGEX>:.*Expected number at position '7' near: 'POINT \(\+'\|<---.*
 
 
+skipif duckdb
+statement error
+SELECT ST_AsText(ST_GeomFromText('POINT (+-1 2)'));
+----
+db error: ERROR: Failed to parse geometry: Expected number at offset 7
+
+
+onlyif duckdb
 statement error
 SELECT ST_AsText(ST_GeomFromText('POINT (. 1)'));
 ----
 <REGEX>:.*Expected number at position '7' near: 'POINT \(\.'\|<---.*
 
 
+skipif duckdb
+statement error
+SELECT ST_AsText(ST_GeomFromText('POINT (. 1)'));
+----
+db error: ERROR: Failed to parse geometry: Expected number at offset 7
+
+
 # Mixed dimensionality not allowed
+onlyif duckdb
 statement error
 SELECT ST_AsText(ST_GeomFromText('GEOMETRYCOLLECTION ZM (POINT Z (1 2 3))'));
 ----
 <slt:ignore>Mixed Z and M values are not supported at position '31' near: 'GEOMETRYCOLLECTION ZM (POINT Z ('|<---<slt:ignore>
+
+
+skipif duckdb
+statement error
+SELECT ST_AsText(ST_GeomFromText('GEOMETRYCOLLECTION ZM (POINT Z (1 2 3))'));
+----
+db error: ERROR: Failed to parse geometry: Geometry has inconsistent Z/M dimensions at offset 31

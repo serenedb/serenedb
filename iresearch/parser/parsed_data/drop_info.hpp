@@ -1,83 +1,44 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/parser/parsed_data/drop_info.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/common/enums/catalog_type.hpp"
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/parser/parsed_data/parse_info.hpp"
-#include "iresearch/parser/parsed_data/extra_drop_info.hpp"
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "iresearch/parser/parsed_data/object_name.hpp"
 #include "iresearch/parser/qualified_name.hpp"
-#include "iresearch/common/enums/on_entry_not_found.hpp"
 
 namespace duckdb {
-struct ExtraDropInfo;
 
-struct DropInfo : public ParseInfo, public RoutineReference {
-public:
-	static constexpr const ParseInfoType TYPE = ParseInfoType::DROP_INFO;
+struct DropInfo {
+  std::string ToString() const;
 
-public:
-	DropInfo();
-	DropInfo(const DropInfo &info);
-
-	//! The catalog type to drop
-	CatalogType type;
-	//! Ignore if the entry does not exist instead of failing
-	OnEntryNotFound if_not_found = OnEntryNotFound::THROW_EXCEPTION;
-	//! Cascade drop (drop all dependents instead of throwing an error if there
-	//! are any)
-	bool cascade = false;
-	//! Allow dropping of internal system entries
-	bool allow_drop_internal = false;
-	//! Whether this is DROP PROCEDURE (vs DROP FUNCTION)
-	bool is_procedure = false;
-	bool is_routine = false;
-	bool is_macro = false;
-	bool is_domain = false;
-	std::vector<ObjectReference> objects;
-
-	//! Extra info related to this drop
-	std::unique_ptr<ExtraDropInfo> extra_drop_info;
-
-public:
-	const QualifiedName &GetQualifiedName() const {
-		return qualified_name;
-	}
-	QualifiedName &GetQualifiedNameMutable() {
-		return qualified_name;
-	}
-	void SetQualifiedName(QualifiedName name) {
-		qualified_name = std::move(name);
-	}
-	void SetQualifiedName(Identifier catalog, Identifier schema, Identifier name) {
-		qualified_name = QualifiedName(std::move(catalog), std::move(schema), std::move(name));
-	}
-	void SetName(Identifier name) {
-		qualified_name = qualified_name.WithName(std::move(name));
-	}
-	void SetSchema(Identifier schema) {
-		qualified_name = QualifiedName(qualified_name.Catalog(), std::move(schema), qualified_name.Name());
-	}
-	void SetCatalog(Identifier catalog) {
-		qualified_name = qualified_name.WithCatalog(std::move(catalog));
-	}
-
-public:
-	virtual std::unique_ptr<DropInfo> Copy() const;
-	std::string ToString() const;
-
-	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<ParseInfo> Deserialize(Deserializer &deserializer);
-
-private:
-	//! Qualified name of the entry to drop (catalog.schema.name)
-	QualifiedName qualified_name;
+  ObjectType type = ObjectType::Table;
+  std::vector<ObjectName> objects;
+  QualifiedName table;
+  std::optional<bool> persistent;
+  bool if_exists = false;
+  bool cascade = false;
+  bool force = false;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

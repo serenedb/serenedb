@@ -25,13 +25,13 @@ namespace {
 
 constexpr auto kLanguage = Shape<kPgLanguageSql, const SystemLanguage>(
   Col<"oid">(&SystemLanguage::oid), Col<"lanname">(&SystemLanguage::name),
-  Col<"lanowner">([](const auto&) { return kRootUser; }),
+  Col<"lanowner">(kAlways<catalog::kBootstrapRole>),
   Col<"lanpltrusted">(&SystemLanguage::trusted),
   Col<"lanvalidator">(&SystemLanguage::validator));
 
 }  // namespace
 
-SystemTable gPgLanguage =
+constinit const SystemTable gPgLanguage =
   SystemTableOf<StaticTable<kLanguage, kSystemLanguages>>();
 
 }  // namespace sdb::pg

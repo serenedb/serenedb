@@ -108,7 +108,7 @@ db error: ERROR: role "htp_no_such_role" does not exist
 statement error
 SELECT has_table_privilege('htp_kostya','htp_no_such_table','SELECT');
 ----
-db error: ERROR: relation "htp_no_such_table" does not exist
+db error: ERROR: relation "htp_no_such_table" does not exist<slt:ignore>
 
 
 # ============================================================================

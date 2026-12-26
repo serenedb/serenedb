@@ -60,7 +60,7 @@ const SegmentView& SegmentView::Empty() {
   static const Segment kSegment{
     0, 0, 0,
     std::make_shared<const SegmentReader>(
-      irs::Runtime::Get().Db(), std::vector<std::unique_ptr<ColumnReader>>{})};
+      std::vector<std::unique_ptr<ColumnReader>>{})};
   static const SegmentView kView{kSegment, nullptr, nullptr, 0};
   return kView;
 }

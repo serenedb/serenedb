@@ -3,11 +3,9 @@
 #include "iresearch/spatial/util/distance_extract.hpp"
 #include "iresearch/spatial/spatial_types.hpp"
 
-#include "iresearch/main/database.hpp"
-#include "iresearch/function/built_in_functions.hpp"
+#include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/operator/logical_any_join.hpp"
-#include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
 #include "iresearch/optimizer/optimizer_pass.hpp"
 #include "iresearch/optimizer/join_filter_pushdown_optimizer.hpp"
 #include "iresearch/execution/operator/join/join_filter_pushdown.hpp"
@@ -19,68 +17,57 @@
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/table_filter.hpp"
 
+#include <absl/algorithm/container.h>
+
+#include <iterator>
+#include <string_view>
+
 namespace duckdb {
 
-// All of these imply bounding box intersection
-static const case_insensitive_set_t spatial_predicate_map = {
-    "&&",
-    "ST_Intersects_Extent",
-    "ST_Equals",
-    "ST_Intersects",
-    "ST_Touches",
-    "ST_Crosses",
-    "ST_Within",
-    "ST_Contains",
-    "ST_Overlaps",
-    "ST_Covers",
-    "ST_CoveredBy",
-    "ST_ContainsProperly",
-    "ST_WithinProperly",
-    "ST_DWithin",
+struct SpatialPredicate {
+	std::string_view name;
+	std::string_view inverse;
 };
 
-static const case_insensitive_map_t<std::string> spatial_predicate_inverse_map = {
-    {"ST_Equals", "ST_Equals"},
-    {"&&", "&&"},                                     // Symmetric
-    {"ST_Intersects_Extent", "ST_Intersects_Extent"}, // Symmetric
-    {"ST_Intersects", "ST_Intersects"},               // Symmetric
-    {"ST_Touches", "ST_Touches"},                     // Symmetric
-    {"ST_Crosses", "ST_Crosses"},                     // Symmetric
-    {"ST_Within", "ST_Contains"},                     // Inverse
-    {"ST_Contains", "ST_Within"},                     // Inverse
-    {"ST_Overlaps", "ST_Overlaps"},                   // Symmetric
-    {"ST_Covers", "ST_CoveredBy"},                    // Inverse
-    {"ST_CoveredBy", "ST_Covers"},                    // Inverse
-    {"ST_WithinProperly", "ST_ContainsProperly"},     // Inverse
-    {"ST_ContainsProperly", "ST_WithinProperly"},     // Inverse
-    {"ST_DWithin", "ST_DWithin"},                     // Symmetric (when distance is constant)
+static constexpr SpatialPredicate SPATIAL_PREDICATES[] = {
+    {"&&", "&&"},
+    {"st_intersects_extent", "st_intersects_extent"},
+    {"st_equals", "st_equals"},
+    {"st_intersects", "st_intersects"},
+    {"st_touches", "st_touches"},
+    {"st_crosses", "st_crosses"},
+    {"st_within", "st_contains"},
+    {"st_contains", "st_within"},
+    {"st_overlaps", "st_overlaps"},
+    {"st_covers", "st_coveredby"},
+    {"st_coveredby", "st_covers"},
+    {"st_withinproperly", "st_containsproperly"},
+    {"st_containsproperly", "st_withinproperly"},
+    {"st_dwithin", "st_dwithin"}, // Symmetric (when distance is constant)
 };
 
-static bool HasInversePredicate(const std::string &func_name) {
-	return spatial_predicate_inverse_map.find(func_name) != spatial_predicate_inverse_map.end();
+static const SpatialPredicate *FindSpatialPredicate(const BoundFunctionExpression &call) {
+	const std::string_view name = call.Function().GetName();
+	const auto *predicate =
+	    absl::c_find_if(SPATIAL_PREDICATES, [&](const SpatialPredicate &each) { return each.name == name; });
+	return predicate == std::end(SPATIAL_PREDICATES) ? nullptr : predicate;
 }
 
 static std::unique_ptr<Expression> GetInversePredicate(ClientContext &context, std::unique_ptr<Expression> expr) {
 	auto &func = expr->Cast<BoundFunctionExpression>();
-
-	const auto it = spatial_predicate_inverse_map.find(func.Function().GetName().GetIdentifierName());
-	D_ASSERT(it != spatial_predicate_inverse_map.end());
+	const auto *predicate = FindSpatialPredicate(func);
+	D_ASSERT(predicate);
 
 	// Swap the arguments
-	std::swap(func.GetChildrenMutable()[0], func.GetChildrenMutable()[1]);
-
-	if (it->first == it->second) {
+	auto &children = func.GetChildrenMutable();
+	std::swap(children[0], children[1]);
+	if (predicate->name == predicate->inverse) {
 		// We've already swapped the child, so just return the expression
 		return expr;
 	}
-
-	// Get the function from the catalog
-	auto &entry = Catalog::GetBuiltinEntry<ScalarFunctionCatalogEntry>(context, Identifier(it->second));
-	const auto &inverse_func = *entry.functions.GetFunctionByArguments(
-	    context, {func.GetChildren()[0]->GetReturnType(), func.GetChildren()[1]->GetReturnType()});
-
-	auto func_expr = inverse_func.Bind(context, std::move(func.GetChildrenMutable()));
-	return std::move(func_expr);
+	return GetBuiltinScalarFunction(context, predicate->inverse,
+	                                {children[0]->GetReturnType(), children[1]->GetReturnType()})
+	    ->Bind(context, std::move(children));
 }
 
 static bool IsSpatialJoinPredicate(const std::unique_ptr<Expression> &expr, const irs::containers::NodeHashSet<TableIndex> &left_bindings,
@@ -101,7 +88,7 @@ static bool IsSpatialJoinPredicate(const std::unique_ptr<Expression> &expr, cons
 
 	if (func.GetChildren().size() != 2) {
 		double distance;
-		if (func.GetChildren().size() != 3 || func.Function().GetName() != "ST_DWithin" ||
+		if (func.GetChildren().size() != 3 || func.Function().GetName() != "st_dwithin" ||
 		    !ST_DWithinHelper::TryGetConstDistance(func.BindInfo(), distance)) {
 			return false;
 		}
@@ -113,7 +100,7 @@ static bool IsSpatialJoinPredicate(const std::unique_ptr<Expression> &expr, cons
 	}
 
 	// The function must be a recognized spatial predicate
-	if (spatial_predicate_map.count(func.Function().GetName().GetIdentifierName()) == 0) {
+	if (!FindSpatialPredicate(func)) {
 		return false;
 	}
 
@@ -131,13 +118,7 @@ static bool IsSpatialJoinPredicate(const std::unique_ptr<Expression> &expr, cons
 		return false;
 	}
 
-	if (left_side == JoinSide::RIGHT) {
-		if (!HasInversePredicate(func.Function().GetName().GetIdentifierName())) {
-			return false;
-		}
-		needs_flipping = true;
-	}
-
+	needs_flipping = left_side == JoinSide::RIGHT;
 	return true;
 }
 
@@ -261,7 +242,7 @@ static bool TrySwapComparisonJoin(OptimizerPassInput &input, std::unique_ptr<Log
 
 	// If this is ST_DWithin, try to extract the constant distance value
 	const auto &pred_func = spatial_join->spatial_predicate->Cast<BoundFunctionExpression>();
-	if (pred_func.Function().GetName() == "ST_DWithin") {
+	if (pred_func.Function().GetName() == "st_dwithin") {
 		// Try to get the constant distance value from the bind data;
 		spatial_join->has_const_distance =
 		    ST_DWithinHelper::TryGetConstDistance(pred_func.BindInfo(), spatial_join->const_distance);
@@ -370,7 +351,7 @@ static void TrySwapAnyJoin(OptimizerPassInput &input, std::unique_ptr<LogicalOpe
 
 	// If this is ST_DWithin, try to extract the constant distance value
 	const auto &pred_func = spatial_join->spatial_predicate->Cast<BoundFunctionExpression>();
-	if (pred_func.Function().GetName() == "ST_DWithin") {
+	if (pred_func.Function().GetName() == "st_dwithin") {
 		// Try to get the constant distance value from the bind data;
 		spatial_join->has_const_distance =
 		    ST_DWithinHelper::TryGetConstDistance(pred_func.BindInfo(), spatial_join->const_distance);

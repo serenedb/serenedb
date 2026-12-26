@@ -32,6 +32,35 @@ SELECT * FROM read_csv('${__TEST_DIR__}/nef.csv');
 \\x00	x
 
 
+# Names of columns that begin with a control character, also in a table.
+statement ok
+COPY (SELECT a, b, c FROM (VALUES (1, chr(0) || 'x', chr(1) || 'y', chr(1)), (2, '3', '4', '5')) v(i, a, b, c) ORDER BY i)
+TO '${__TEST_DIR__}/nef_names.csv' (HEADER false);
+
+
+statement ok
+CREATE TABLE nef_names AS SELECT * FROM read_csv('${__TEST_DIR__}/nef_names.csv', header := true);
+
+
+query
+SELECT string_agg(encode(convert_to(column_name::text, 'UTF8'), 'hex'), ' ' ORDER BY ordinal_position) AS names
+FROM information_schema.columns WHERE table_name = 'nef_names';
+----
+names
+0078 0179 01
+
+
+query
+SELECT * FROM nef_names n(a, b, c);
+----
+a	b	c
+3	4	5
+
+
+statement ok
+DROP TABLE nef_names;
+
+
 statement ok
 SET DateStyle = 'ISO, EURO' || chr(0);
 

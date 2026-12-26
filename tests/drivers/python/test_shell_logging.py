@@ -71,9 +71,7 @@ def test_logging_warning_dedup(shell):
         .statement("SELECT write_log('dup', level := 'WARNING')")
     )
     result = test.run()
-    # The message 'dup' appears on its own line only once (result-box headers also echo the SQL,
-    # so filter to standalone lines).
-    lines = [ln.strip() for ln in result.stdout.splitlines()]
+    lines = [ln.strip() for ln in result.stderr.splitlines()]
     assert lines.count("dup") == 1
 
 
@@ -86,7 +84,7 @@ def test_logging_error_no_dedup(shell):
         .statement("SELECT write_log('dup', level := 'ERROR')")
     )
     result = test.run()
-    lines = [ln.strip() for ln in result.stdout.splitlines()]
+    lines = [ln.strip() for ln in result.stderr.splitlines()]
     assert lines.count("dup") == 2
 
 
@@ -100,5 +98,42 @@ def test_logging_buffering(shell):
     )
     result = test.run()
     result.check_not_exist("QueryLog")
+
+
+def test_logging_to_unwritable_path(shell, tmp_path):
+    blocker = tmp_path / "blocker"
+    blocker.write_text("")
+    test = (
+        ShellTest(shell)
+        .statement(".mode csv")
+        .statement(f"CALL enable_logging('QueryLog', storage_path='{blocker / 'log.csv'}')")
+        .statement("SELECT 1 AS one")
+        .statement("SELECT 2 AS two")
+        .statement("SELECT 3 AS three")
+    )
+    result = test.run()
+    assert result.stdout.splitlines() == ["one", "1", "two", "2", "three", "3"], result.stdout
+    assert result.stderr.count(f'Failed to create directory "{blocker}"') == 1, result.stderr
+    assert result.status_code == 1, result.stderr
+
+
+@pytest.mark.faults
+def test_logging_failed_writes_are_printed_once(shell, tmp_path):
+    test = (
+        ShellTest(shell)
+        .statement(".mode csv")
+        .statement(f"CALL enable_logging('QueryLog', storage_path='{tmp_path / 'log.csv'}')")
+        .statement("SET sdb_faults = 'log_write_fails'")
+        .statement("SELECT 1 AS one")
+        .statement("SELECT 2 AS two")
+        .statement("SET sdb_faults = '-log_write_fails'")
+        .statement("SELECT 3 AS three")
+        .statement("SET sdb_faults = 'log_write_fails'")
+        .statement("SELECT 4 AS four")
+    )
+    result = test.run()
+    assert result.status_code == 0, result.stderr
+    assert result.stdout.splitlines()[-8:] == ["one", "1", "two", "2", "three", "3", "four", "4"], result.stdout
+    assert result.stderr.count("could not write the log") == 2, result.stderr
 
 # fmt: on

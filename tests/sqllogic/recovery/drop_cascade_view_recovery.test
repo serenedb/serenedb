@@ -1,19 +1,7 @@
 control substitution on
 
 # DROP TABLE ... CASCADE after a restart must not crash when a view
-# depends on the table.
-#
-# Pre-fix, PgSqlView::ReadInternal was invoked without `schema_id` in
-# its ReadContext during catalog restore (server/catalog/catalog.cpp
-# RegisterViews), so the restored view object had a default-
-# initialised parent_id. The same buggy parent_id then fed
-# DropPlan::view_drops via PgSqlView::GetParentId(), and
-# ApplyDropPlan called RemoveFromResolution<Relation> with a
-# parent_id that was never inserted into _relations -- tripping the
-# `(it != outer.end())` assertion in ResolutionTable::RemoveObject.
-#
-# Same shape exists for PgSqlFunction, Tokenizer and PgSqlType
-# (catalog.cpp); fixed together in the same patch.
+# depends on the table. The same for functions, dictionaries and types.
 
 
 statement ok

@@ -17,7 +17,7 @@ query
 EXPLAIN (FORMAT compact) SELECT date_trunc('hour', ts) AS h, count(*) AS c, sum(v) AS s, avg(v) AS a, min(v) AS lo, max(v) AS hi FROM hours GROUP BY 1;
 ----
 QUERY PLAN
-PROJECTION (est=15000) Projections: "0, c, s, \\"/\\"(CAST(#2 AS DOUBLE), CAST(#1 AS DOUBLE)), lo, hi"
+PROJECTION (est=15000) Projections: "h, c, s, \\"/\\"(CAST(#2 AS DOUBLE), CAST(#1 AS DOUBLE)), lo, hi"
   HASH_GROUP_BY (est=15000) Groups: #0; Aggregates: count_star(), sum_no_overflow(#1), min(#1), max(#1)
     PROJECTION (est=30000) Projections: h, v
       IRESEARCH_SCAN (est=30000) Table: hours; Projections: ts, v
@@ -26,7 +26,7 @@ query
 EXPLAIN (FORMAT compact) SELECT date_trunc('day', ts) AS d, count(*) AS c, sum(v) AS s, avg(v) AS a, min(v) AS lo, max(v) AS hi FROM hours GROUP BY 1;
 ----
 QUERY PLAN
-PROJECTION (est=15000) Projections: "0, c, s, \\"/\\"(CAST(#3 AS DOUBLE), CAST(#6 AS DOUBLE)), lo, hi"
+PROJECTION (est=15000) Projections: "d, c, s, \\"/\\"(CAST(#3 AS DOUBLE), CAST(#6 AS DOUBLE)), lo, hi"
   PROJECTION (est=15000) Projections: __internal_date_trunc_unbucket(#0, 86400000000, 0), #1, #2, #2, #3, #4, #1
     PERFECT_HASH_GROUP_BY (est=15000) Groups: #0; Aggregates: count_star(), sum_no_overflow(#1), min(#1), max(#1)
       PROJECTION (est=30000) Projections: __internal_date_trunc_bucket(ts, 86400000000, 0), v

@@ -124,7 +124,6 @@ COPY t_cp FROM '${__TEST_DIR__}/ok.bin' (FORMAT binary);
 statement ok
 COPY t_cp FROM '${__TEST_DIR__}/ok.csv' (FORMAT csv);
 
-skipif serenedb
 query
 SELECT v, pg_typeof(v) AS t FROM t_cp ORDER BY v;
 ----
@@ -135,18 +134,6 @@ v	t
 2	d_cp
 2	d_cp
 2	d_cp
-
-onlyif serenedb
-query
-SELECT v, pg_typeof(v) AS t FROM t_cp ORDER BY v;
-----
-v	t
-1	integer
-1	integer
-1	integer
-2	integer
-2	integer
-2	integer
 
 query
 SELECT (SELECT count(*) FROM t_cp_nn) + (SELECT count(*) FROM t_cp_arr) + (SELECT count(*) FROM t_cp_over) + (SELECT count(*) FROM t_cp_enum) + (SELECT count(*) FROM t_cp_def) AS n;

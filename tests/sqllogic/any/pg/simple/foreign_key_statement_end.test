@@ -138,3 +138,42 @@ DROP TABLE fks_both_child;
 
 statement ok
 DROP TABLE fks_both_parent;
+
+
+statement ok
+CREATE TABLE fks_order_parent (a BIGINT, b TEXT, PRIMARY KEY (b, a));
+
+
+statement ok
+CREATE TABLE fks_order_child (a INT, b TEXT,
+  CONSTRAINT fks_order_fk FOREIGN KEY (a, b) REFERENCES fks_order_parent (a, b));
+
+
+statement ok
+INSERT INTO fks_order_parent VALUES (1, 'x');
+
+
+statement ok
+INSERT INTO fks_order_child VALUES (1, 'x');
+
+
+statement error
+INSERT INTO fks_order_child VALUES (5, 'x');
+----
+db error: ERROR: insert or update on table "fks_order_child" violates foreign key constraint "fks_order_fk"
+DETAIL: Key (a, b)=(5, x) is not present in table "fks_order_parent".
+
+
+statement error
+DELETE FROM fks_order_parent;
+----
+db error: ERROR: update or delete on table "fks_order_parent" violates foreign key constraint "fks_order_fk" on table "fks_order_child"
+DETAIL: Key (a, b)=(1, x) is still referenced from table "fks_order_child".
+
+
+statement ok
+DROP TABLE fks_order_child;
+
+
+statement ok
+DROP TABLE fks_order_parent;

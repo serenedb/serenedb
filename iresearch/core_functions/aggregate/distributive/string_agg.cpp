@@ -179,7 +179,7 @@ AggregateFunctionSet StringAggFun::GetFunctions() {
 	    AggregateFunction::UnaryScatterUpdate<StringAggState, string_t, StringAggFunction>,
 	    AggregateFunction::StateCombine<StringAggState, StringAggFunction>,
 	    AggregateFunction::StateFinalize<StringAggState, string_t, StringAggFunction>,
-	    FunctionNullHandling::DEFAULT_NULL_HANDLING, AggregateFunction::NoClusterUpdate(), StringAggBind);
+	    FunctionNullHandling::DEFAULT_NULL_HANDLING, nullptr, StringAggBind);
 
 	string_agg_param.GetSignature().GetParameter(0).SetName("str");
 	string_agg_param.SetSerializeCallback(StringAggSerialize);

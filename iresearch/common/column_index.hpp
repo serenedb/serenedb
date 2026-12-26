@@ -167,7 +167,6 @@ public:
 
 public:
 	void Serialize(Serializer &serializer) const;
-	static ColumnIndex Deserialize(Deserializer &deserializer);
 
 private:
 	//! The column/field index (if structured type)

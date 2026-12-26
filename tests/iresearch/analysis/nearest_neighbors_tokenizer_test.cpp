@@ -46,8 +46,7 @@ TEST(nearest_neighbors_tokenizer_test, consts) {
 }
 
 TEST(nearest_neighbors_tokenizer_test, model_is_shared_between_instances) {
-  auto db = tests::NewInstance();
-  auto& cache = db.instance->GetSharedObjectCache();
+  duckdb::SharedObjectCache cache;
   const auto make = [&] {
     return irs::analysis::NearestNeighborsTokenizer::Make(
       irs::analysis::NearestNeighborsTokenizer::Options{

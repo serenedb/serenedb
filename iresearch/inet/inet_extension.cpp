@@ -132,7 +132,7 @@ string_t UnescapeHTML(Vector &result, const string_t &input, std::string &unesca
 
 template <bool WITH_MASK, bool JSON = false>
 static bool InetToVarcharCast(Vector &source, Vector &result, idx_t count, CastParameters &parameters) {
-	StructTypeState<3> state;
+	INET_T::STRUCT_STATE state;
 	state.PrepareVector(source);
 	auto result_data = FlatVector::GetDataMutable<string_t>(result);
 	for (idx_t i = 0; i < count; i++) {
@@ -440,7 +440,7 @@ static BoundCastInfo BindStructToInetCast(BindCastInput &input, const LogicalTyp
 }
 
 static void HostFunction(DataChunk &args, ExpressionState &state, Vector &result) {
-	StructTypeState<3> st;
+	INET_T::STRUCT_STATE st;
 	st.PrepareVector(args.data[0]);
 	auto result_data = FlatVector::GetDataMutable<string_t>(result);
 	char buffer[256];

@@ -55,12 +55,10 @@
 ABSL_FLAG(bool, remap_executable, SDB_REMAP_EXECUTABLE,
           "Move the machine code the server uses into anonymous huge-page "
           "memory while it starts, so the code runs from huge pages. Off, the "
-          "code stays in the pages of the executable. Released packages read "
-          "it in the background either way, so the first queries after a cold "
-          "start don't wait for it. perf symbolizes the moved code from the "
-          "/tmp/perf-<pid>.map the server writes when started with "
-          "IRS_PERF_MAP=1. On by default in Release builds, and off in the "
-          "others.");
+          "code stays in the pages of the executable. perf symbolizes the "
+          "moved code from the /tmp/perf-<pid>.map the server writes when "
+          "started with IRS_PERF_MAP=1. On by default in Release builds, and "
+          "off in the others.");
 
 namespace sdb::app {
 namespace {

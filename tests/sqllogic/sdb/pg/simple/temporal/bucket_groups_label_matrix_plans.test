@@ -56,9 +56,10 @@ query
 EXPLAIN (FORMAT compact) SELECT year(ts) || quarter(ts) AS q, count(*) AS c FROM lab GROUP BY 1;
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=3000) Groups: #0; Aggregates: count_star()
-  PROJECTION (est=6001) Projections: q
-    IRESEARCH_SCAN (est=6001) Table: lab; Projections: ts
+PROJECTION (est=3000) Projections: q, #1
+  PERFECT_HASH_GROUP_BY (est=3000) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=6001) Projections: __internal_date_trunc_month_bucket(ts, 3, 0)
+      IRESEARCH_SCAN (est=6001) Table: lab; Projections: ts
 
 query
 EXPLAIN (FORMAT compact) SELECT 'Q' || quarter(ts) AS q, count(*) AS c FROM lab GROUP BY 1;
@@ -67,3 +68,20 @@ QUERY PLAN
 HASH_GROUP_BY (est=3000) Groups: #0; Aggregates: count_star()
   PROJECTION (est=6001) Projections: q
     IRESEARCH_SCAN (est=6001) Table: lab; Projections: ts
+
+query
+EXPLAIN (FORMAT compact) SELECT year(ts) || '-' || month(ts) || '1' || '1' || day(ts) AS l, count(*) AS c FROM lab GROUP BY 1;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=3000) Groups: #0; Aggregates: count_star()
+  PROJECTION (est=6001) Projections: l
+    IRESEARCH_SCAN (est=6001) Table: lab; Projections: ts
+
+query
+EXPLAIN (FORMAT compact) SELECT year(d) || '-' || '' || month(d) || '/' || '-' || day(d) AS l, count(*) AS c FROM lab GROUP BY 1;
+----
+QUERY PLAN
+PROJECTION (est=3000) Projections: l, #1
+  PERFECT_HASH_GROUP_BY (est=3000) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=6001) Projections: __internal_date_trunc_bucket(CAST(d AS TIMESTAMP), 86400000000, 0)
+      IRESEARCH_SCAN (est=6001) Table: lab; Projections: d

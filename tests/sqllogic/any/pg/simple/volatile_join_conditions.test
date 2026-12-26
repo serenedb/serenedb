@@ -1,0 +1,355 @@
+statement ok
+CREATE SEQUENCE vjc_s;
+
+
+statement ok
+CREATE TABLE vjc_l AS SELECT i, 1 AS k FROM generate_series(1, 30) AS t (i);
+
+
+statement ok
+CREATE TABLE vjc_r AS SELECT i, 1 AS k FROM generate_series(1, 30) AS t (i);
+
+
+query
+SELECT count(*) AS n FROM vjc_l l JOIN vjc_r r ON l.i = r.i + nextval('vjc_s') * 0;
+----
+n
+30
+
+
+query
+SELECT currval('vjc_s') AS calls;
+----
+calls
+900
+
+
+skipif postgres
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM vjc_l l JOIN vjc_r r ON l.i = r.i + nextval('vjc_s') * 0;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  BLOCKWISE_NL_JOIN (est=30) Join Type: INNER; Condition: (CAST(i AS BIGINT) = (CAST(i AS BIGINT) + constant_or_null(0, nextval('vjc_s'))))
+    IRESEARCH_SCAN (est=30) Table: vjc_l; Projections: i
+    IRESEARCH_SCAN (est=30) Table: vjc_r; Projections: i
+
+
+statement ok
+SELECT setval('vjc_s', 1, false);
+
+
+query
+SELECT count(*) AS n FROM vjc_l l, vjc_r r WHERE l.i = r.i + nextval('vjc_s') * 0;
+----
+n
+30
+
+
+query
+SELECT currval('vjc_s') AS calls;
+----
+calls
+900
+
+
+statement ok
+SELECT setval('vjc_s', 1, false);
+
+
+query
+SELECT count(*) AS n FROM vjc_l l JOIN vjc_r r ON l.k = r.k AND l.i = r.i + nextval('vjc_s') * 0;
+----
+n
+30
+
+
+query
+SELECT currval('vjc_s') AS calls;
+----
+calls
+900
+
+
+skipif postgres
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM vjc_l l JOIN vjc_r r ON l.k = r.k AND l.i = r.i + nextval('vjc_s') * 0;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=900) Join Type: INNER; Conditions: k = k, (CAST(i AS BIGINT) = (CAST(i AS BIGINT) + constant_or_null(0, nextval('vjc_s'))))
+    IRESEARCH_SCAN (est=30) Table: vjc_l; Projections: k, i
+    IRESEARCH_SCAN (est=30) Table: vjc_r; Projections: k, i
+
+
+statement ok
+SELECT setval('vjc_s', 1, false);
+
+
+query
+SELECT count(*) AS n FROM vjc_l l JOIN vjc_r r ON l.i + nextval('vjc_s') * 0 = r.i;
+----
+n
+30
+
+
+query
+SELECT currval('vjc_s') AS calls;
+----
+calls
+900
+
+
+statement ok
+SELECT setval('vjc_s', 1, false);
+
+
+query
+SELECT count(*) AS n, count(r.i) AS matched FROM vjc_l l LEFT JOIN vjc_r r ON l.i = r.i + 1 + nextval('vjc_s') * 0;
+----
+n matched
+30 29
+
+
+query
+SELECT currval('vjc_s') AS calls;
+----
+calls
+900
+
+
+statement ok
+SELECT setval('vjc_s', 1, false);
+
+
+query
+SELECT count(*) AS n, count(l.i) AS matched FROM vjc_l l RIGHT JOIN vjc_r r ON l.i = r.i + 1 + nextval('vjc_s') * 0;
+----
+n matched
+30 29
+
+
+query
+SELECT currval('vjc_s') AS calls;
+----
+calls
+900
+
+
+statement ok
+SELECT setval('vjc_s', 1, false);
+
+
+onlyif postgres
+statement error
+SELECT count(*) AS n FROM vjc_l l FULL JOIN vjc_r r ON l.i = r.i + 1 + nextval('vjc_s') * 0;
+----
+db error: ERROR: FULL JOIN is only supported with merge-joinable or hash-joinable join conditions
+
+
+skipif postgres
+query
+SELECT count(*) AS n, count(l.i) AS left_rows, count(r.i) AS right_rows FROM vjc_l l FULL JOIN vjc_r r ON l.i = r.i + 1 + nextval('vjc_s') * 0;
+----
+n left_rows right_rows
+31 30 30
+
+
+skipif postgres
+query
+SELECT currval('vjc_s') AS calls;
+----
+calls
+900
+
+
+statement ok
+SELECT setval('vjc_s', 1, false);
+
+
+query
+SELECT count(*) AS n, count(r.i) AS matched FROM vjc_l l LEFT JOIN vjc_r r ON l.i < r.i + nextval('vjc_s') * 0;
+----
+n matched
+436 435
+
+
+query
+SELECT currval('vjc_s') AS calls;
+----
+calls
+900
+
+
+skipif postgres
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM vjc_l l LEFT JOIN vjc_r r ON l.i < r.i + nextval('vjc_s') * 0;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  BLOCKWISE_NL_JOIN (est=30) Join Type: LEFT; Condition: (CAST(i AS BIGINT) < (CAST(i AS BIGINT) + constant_or_null(0, nextval('vjc_s'))))
+    IRESEARCH_SCAN (est=30) Table: vjc_l; Projections: i
+    IRESEARCH_SCAN (est=30) Table: vjc_r; Projections: i
+
+
+statement ok
+SELECT setval('vjc_s', 1, false);
+
+
+query
+SELECT count(*) AS n FROM vjc_l l JOIN vjc_r r ON l.i <> r.i + nextval('vjc_s') * 0;
+----
+n
+870
+
+
+query
+SELECT currval('vjc_s') AS calls;
+----
+calls
+900
+
+
+statement ok
+SELECT setval('vjc_s', 1, false);
+
+
+query
+SELECT count(*) AS n FROM vjc_l l JOIN vjc_r r ON l.i IS NOT DISTINCT FROM r.i + nextval('vjc_s') * 0;
+----
+n
+30
+
+
+query
+SELECT currval('vjc_s') AS calls;
+----
+calls
+900
+
+
+statement ok
+SELECT setval('vjc_s', 1, false);
+
+
+query
+SELECT count(*) AS n FROM vjc_l l JOIN vjc_r r ON l.k BETWEEN r.k - 1 + nextval('vjc_s') * 0 AND r.k + 1;
+----
+n
+900
+
+
+query
+SELECT currval('vjc_s') AS calls;
+----
+calls
+900
+
+
+statement ok
+SELECT setval('vjc_s', 1, false);
+
+
+query
+SELECT count(*) AS n FROM vjc_l l WHERE EXISTS (SELECT 1 FROM vjc_r r WHERE r.i + nextval('vjc_s') * 0 = l.i + 100);
+----
+n
+0
+
+
+query
+SELECT currval('vjc_s') AS calls;
+----
+calls
+900
+
+
+statement ok
+SELECT setval('vjc_s', 1, false);
+
+
+query
+SELECT count(*) AS n FROM vjc_l l WHERE NOT EXISTS (SELECT 1 FROM vjc_r r WHERE r.i + nextval('vjc_s') * 0 = l.i + 100);
+----
+n
+30
+
+
+query
+SELECT currval('vjc_s') AS calls;
+----
+calls
+900
+
+
+statement ok
+SELECT setval('vjc_s', 1, false);
+
+
+query
+SELECT count(*) AS n FROM vjc_l l JOIN LATERAL (SELECT r.i, l.k AS lk FROM vjc_r r) s ON l.i = s.i + nextval('vjc_s') * 0;
+----
+n
+30
+
+
+query
+SELECT currval('vjc_s') AS calls;
+----
+calls
+900
+
+
+statement ok
+SELECT setval('vjc_s', 1, false);
+
+
+query
+SELECT count(*) AS n FROM vjc_l l CROSS JOIN LATERAL (SELECT r.i FROM vjc_r r WHERE r.i = l.i + nextval('vjc_s') * 0) s;
+----
+n
+30
+
+
+query
+SELECT currval('vjc_s') AS calls;
+----
+calls
+900
+
+
+statement ok
+SELECT setval('vjc_s', 1, false);
+
+
+query
+SELECT count(*) AS n FROM vjc_l l WHERE l.i + nextval('vjc_s') * 0 IN (SELECT r.i FROM vjc_r r);
+----
+n
+30
+
+
+query
+SELECT currval('vjc_s') AS calls;
+----
+calls
+30
+
+
+query
+SELECT count(*) AS all_or_none FROM (SELECT r.i, count(*) AS c FROM vjc_l l JOIN vjc_r r ON l.k = r.k - 1 + (random() < 0.5)::int GROUP BY r.i) g WHERE c = 30;
+----
+all_or_none
+0
+
+
+statement ok
+DROP TABLE vjc_l;
+
+
+statement ok
+DROP TABLE vjc_r;
+
+
+statement ok
+DROP SEQUENCE vjc_s;

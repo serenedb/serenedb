@@ -1,0 +1,77 @@
+query
+SELECT a, b FROM (SELECT 2 AS a) AS x JOIN (SELECT 1 AS b) AS y ON a > b AND a * b = 2;
+----
+a	b
+2	1
+
+
+skipif postgres
+query
+EXPLAIN (FORMAT compact) SELECT a, b FROM (SELECT 2 AS a) AS x JOIN (SELECT 1 AS b) AS y ON a > b AND a * b = 2;
+----
+QUERY PLAN
+BLOCKWISE_NL_JOIN (est=1) Join Type: INNER; Condition: ((a * b) = 2)
+  PROJECTION (est=1) Projections: a
+    DUMMY_SCAN
+  PROJECTION (est=1) Projections: b
+    DUMMY_SCAN
+
+
+query
+SELECT a, b FROM (SELECT 2 AS a) AS x LEFT JOIN (SELECT 1 AS b) AS y ON a > b AND a * b = 3;
+----
+a	b
+2	NULL
+
+
+query
+SELECT a, b FROM (SELECT 2 AS a) AS x RIGHT JOIN (SELECT 1 AS b) AS y ON a > b AND a * b = 3;
+----
+a	b
+NULL	1
+
+
+statement ok
+CREATE TABLE jcds_l AS SELECT i FROM generate_series(1, 3) AS t (i);
+
+
+statement ok
+CREATE TABLE jcds_r AS SELECT 0 AS j;
+
+
+query
+SELECT l.i, r.j FROM jcds_l AS l JOIN jcds_r AS r ON l.i > r.j AND l.i + r.j > 1 ORDER BY l.i;
+----
+i	j
+2	0
+3	0
+
+
+query
+SELECT l.i, r.j FROM jcds_l AS l LEFT JOIN jcds_r AS r ON l.i > r.j AND l.i + r.j > 1 ORDER BY l.i;
+----
+i	j
+1	NULL
+2	0
+3	0
+
+
+skipif postgres
+query
+EXPLAIN (FORMAT compact) SELECT l.i, r.j FROM jcds_l AS l LEFT JOIN jcds_r AS r ON l.i > r.j AND l.i + r.j > 1 ORDER BY l.i;
+----
+QUERY PLAN
+PROJECTION (est=3) Projections: CAST(#0 AS INTEGER), CAST(#1 AS INTEGER)
+  ORDER_BY (est=3) Order By: i ASC
+    PROJECTION (est=3) Projections: CAST(i AS TINYINT), CAST(j AS TINYINT)
+      BLOCKWISE_NL_JOIN (est=3) Join Type: LEFT; Condition: ((i + j) > 1)
+        IRESEARCH_SCAN (est=3) Table: jcds_l; Projections: i
+        IRESEARCH_SCAN (est=1) Table: jcds_r; Projections: j
+
+
+statement ok
+DROP TABLE jcds_l;
+
+
+statement ok
+DROP TABLE jcds_r;

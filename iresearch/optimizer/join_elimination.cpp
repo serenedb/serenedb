@@ -59,6 +59,10 @@ bool PlanPositions::InSubtree(LogicalOperator &subtree_root, TableIndex table_in
 }
 
 void JoinElimination::OptimizeChildren(LogicalOperator &op, optional_ptr<LogicalOperator> parent, idx_t idx) {
+	if (op.HasOwnVolatileExpressions()) {
+		absl::erase_if(pipe_info.distinct_groups,
+		               [&](const auto &group) { return positions.InSubtree(op, group.first); });
+	}
 	if (op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
 		if (!parent) {
 			return;
@@ -76,7 +80,8 @@ void JoinElimination::OptimizeChildren(LogicalOperator &op, optional_ptr<Logical
 			}
 			if (!pipe_info.inner_referenced_above && !pipe_info.distinct_groups.empty()) {
 				auto outer_bindings = op.children[1 - inner_idx.GetIndex()]->GetColumnBindings();
-				pipe_info.outer_distinct_above = ContainDistinctGroup(outer_bindings);
+				pipe_info.outer_distinct_above = ContainDistinctGroup(outer_bindings) &&
+				                                 !op.children[inner_idx.GetIndex()]->HasVolatileExpressions();
 			}
 		}
 		VisitOperatorExpressions(op);

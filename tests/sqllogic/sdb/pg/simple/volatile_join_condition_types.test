@@ -1,0 +1,126 @@
+statement ok
+CREATE SEQUENCE vjt_s;
+
+
+statement ok
+CREATE TABLE vjt_l AS SELECT i FROM generate_series(1, 30) AS t (i);
+
+
+statement ok
+CREATE TABLE vjt_r AS SELECT i FROM generate_series(1, 30) AS t (i);
+
+
+query
+SELECT count(*) FILTER (WHERE __mark_join_marker) AS n FROM vjt_l l JOIN BY (TYPE MARK) vjt_r r ON l.i + nextval('vjt_s') * 0 = r.i;
+----
+n
+30
+
+
+query
+SELECT currval('vjt_s') AS calls;
+----
+calls
+30
+
+
+statement ok
+SELECT setval('vjt_s', 1, false);
+
+
+query
+SELECT count(*) AS n FROM vjt_l l JOIN BY (TYPE SINGLE) vjt_r r ON l.i = r.i + nextval('vjt_s') * 0;
+----
+n
+30
+
+
+query
+SELECT currval('vjt_s') AS calls;
+----
+calls
+30
+
+
+statement ok
+SELECT setval('vjt_s', 1, false);
+
+
+query
+SELECT count(*) AS n FROM vjt_l l JOIN BY (TYPE RIGHT_SEMI) vjt_r r ON l.i = r.i + nextval('vjt_s') * 0;
+----
+n
+30
+
+
+query
+SELECT currval('vjt_s') AS calls;
+----
+calls
+30
+
+
+statement ok
+SELECT setval('vjt_s', 1, false);
+
+
+query
+SELECT count(*) AS n FROM vjt_l l JOIN BY (TYPE RIGHT_ANTI) vjt_r r ON l.i = r.i + 100 + nextval('vjt_s') * 0;
+----
+n
+30
+
+
+query
+SELECT currval('vjt_s') AS calls;
+----
+calls
+30
+
+
+statement ok
+SELECT setval('vjt_s', 1, false);
+
+
+query
+SELECT count(*) AS n FROM vjt_l l JOIN BY (TYPE SEMI) vjt_r r ON l.i = r.i + nextval('vjt_s') * 0;
+----
+n
+30
+
+
+query
+SELECT currval('vjt_s') AS calls;
+----
+calls
+900
+
+
+statement ok
+SELECT setval('vjt_s', 1, false);
+
+
+query
+SELECT count(*) AS n FROM vjt_l l JOIN BY (TYPE ANTI) vjt_r r ON l.i = r.i + 100 + nextval('vjt_s') * 0;
+----
+n
+30
+
+
+query
+SELECT currval('vjt_s') AS calls;
+----
+calls
+900
+
+
+statement ok
+DROP TABLE vjt_l;
+
+
+statement ok
+DROP TABLE vjt_r;
+
+
+statement ok
+DROP SEQUENCE vjt_s;

@@ -287,7 +287,7 @@ void QueryGraphManager::BindFilterEndpoints() {
 		}
 		auto &filter = filter_info->filter;
 		// now check if it can be used as a join predicate
-		if (BoundComparisonExpression::IsComparison(*filter)) {
+		if (BoundComparisonExpression::IsComparison(*filter) && !filter->IsVolatile()) {
 			auto &comparison = filter->Cast<BoundFunctionExpression>();
 			auto &left = BoundComparisonExpression::Left(comparison);
 			auto &right = BoundComparisonExpression::Right(comparison);

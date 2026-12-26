@@ -1,0 +1,258 @@
+statement ok
+CREATE SEQUENCE vje_s;
+
+
+query
+SELECT nextval('vje_s') AS v;
+----
+v
+1
+
+
+query
+SELECT DISTINCT t.i FROM generate_series(1, 3) AS t (i) LEFT JOIN (SELECT g AS k, nextval('vje_s') AS n FROM generate_series(1, 3) AS u (g)) AS u ON t.i = u.k ORDER BY t.i;
+----
+i
+1
+2
+3
+
+
+query
+SELECT currval('vje_s') AS calls;
+----
+calls
+4
+
+
+skipif postgres
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT t.i FROM generate_series(1, 3) AS t (i) LEFT JOIN (SELECT g AS k, nextval('vje_s') AS n FROM generate_series(1, 3) AS u (g)) AS u ON t.i = u.k ORDER BY t.i;
+----
+QUERY PLAN
+ORDER_BY (est=3) Order By: i ASC
+  HASH_GROUP_BY (est=3) Groups: #0
+    PROJECTION (est=3) Projections: i
+      HASH_JOIN (est=3) Join Type: RIGHT; Conditions: k = i
+        PROJECTION (est=3) Projections: k, n
+          GENERATE_SERIES (est=3) Function: GENERATE_SERIES
+        GENERATE_SERIES (est=3) Function: GENERATE_SERIES
+
+
+skipif postgres
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT t.i FROM generate_series(1, 3) AS t (i) LEFT JOIN (SELECT g AS k, g + 1 AS n FROM generate_series(1, 3) AS u (g)) AS u ON t.i = u.k ORDER BY t.i;
+----
+QUERY PLAN
+ORDER_BY (est=3) Order By: i ASC
+  HASH_GROUP_BY (est=3) Groups: #0
+    GENERATE_SERIES (est=3) Function: GENERATE_SERIES
+
+
+query
+SELECT DISTINCT t.i FROM (SELECT g AS k, nextval('vje_s') AS n FROM generate_series(1, 3) AS u (g)) AS u RIGHT JOIN generate_series(1, 3) AS t (i) ON t.i = u.k ORDER BY t.i;
+----
+i
+1
+2
+3
+
+
+query
+SELECT currval('vje_s') AS calls;
+----
+calls
+7
+
+
+query
+SELECT DISTINCT t.i FROM generate_series(1, 3) AS t (i) LEFT JOIN generate_series(1, 3) AS u (k) ON t.i = u.k AND nextval('vje_s') > 0 ORDER BY t.i;
+----
+i
+1
+2
+3
+
+
+query
+SELECT currval('vje_s') AS calls;
+----
+calls
+10
+
+
+query
+SELECT DISTINCT t.i FROM generate_series(1, 3) AS t (i) LEFT JOIN (SELECT g AS k FROM generate_series(1, 3) AS u (g) WHERE nextval('vje_s') > 0) AS u ON t.i = u.k ORDER BY t.i;
+----
+i
+1
+2
+3
+
+
+query
+SELECT currval('vje_s') AS calls;
+----
+calls
+13
+
+
+query
+SELECT DISTINCT t.i FROM generate_series(1, 3) AS t (i) LEFT JOIN (VALUES (1), (1), (2)) AS u (k) ON t.i = u.k WHERE nextval('vje_s') > 0 ORDER BY t.i;
+----
+i
+1
+2
+3
+
+
+query
+SELECT currval('vje_s') AS calls;
+----
+calls
+17
+
+
+skipif postgres
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT t.i FROM generate_series(1, 3) AS t (i) LEFT JOIN (VALUES (1), (1), (2)) AS u (k) ON t.i = u.k WHERE nextval('vje_s') > 0 ORDER BY t.i;
+----
+QUERY PLAN
+ORDER_BY (est=3) Order By: i ASC
+  HASH_GROUP_BY (est=3) Groups: #0
+    PROJECTION (est=3) Projections: #0
+      FILTER (est=3) Expression: (nextval('vje_s') > 0)
+        HASH_JOIN (est=3) Join Type: LEFT; Conditions: i = k
+          GENERATE_SERIES (est=3) Function: GENERATE_SERIES
+          COLUMN_DATA_SCAN (est=3)
+
+
+skipif postgres
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT t.i FROM generate_series(1, 3) AS t (i) LEFT JOIN (VALUES (1), (1), (2)) AS u (k) ON t.i = u.k WHERE t.i > 0 ORDER BY t.i;
+----
+QUERY PLAN
+ORDER_BY (est=1) Order By: i ASC
+  HASH_GROUP_BY (est=1) Groups: #0
+    FILTER (est=1) Expression: (i > 0)
+      GENERATE_SERIES (est=3) Function: GENERATE_SERIES
+
+
+query
+SELECT DISTINCT i FROM (SELECT t.i, nextval('vje_s') AS n FROM generate_series(1, 3) AS t (i) LEFT JOIN (VALUES (1), (1), (2)) AS u (k) ON t.i = u.k) AS x ORDER BY i;
+----
+i
+1
+2
+3
+
+
+query
+SELECT currval('vje_s') AS calls;
+----
+calls
+21
+
+
+query
+SELECT DISTINCT i FROM (SELECT t.i, unnest(ARRAY[nextval('vje_s')]) AS v FROM generate_series(1, 3) AS t (i) LEFT JOIN (VALUES (1), (1), (2)) AS u (k) ON t.i = u.k) AS x ORDER BY i;
+----
+i
+1
+2
+3
+
+
+query
+SELECT currval('vje_s') AS calls;
+----
+calls
+25
+
+
+query
+SELECT count(*) AS n FROM (SELECT i, nextval('vje_s') AS v FROM (SELECT DISTINCT t.i FROM generate_series(1, 3) AS t (i) LEFT JOIN (VALUES (1), (1), (2)) AS u (k) ON t.i = u.k) AS d) AS x;
+----
+n
+3
+
+
+query
+SELECT currval('vje_s') AS calls;
+----
+calls
+28
+
+
+skipif postgres
+query
+EXPLAIN (FORMAT compact) SELECT count(*) AS n FROM (SELECT i, nextval('vje_s') AS v FROM (SELECT DISTINCT t.i FROM generate_series(1, 3) AS t (i) LEFT JOIN (VALUES (1), (1), (2)) AS u (k) ON t.i = u.k) AS d) AS x;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=1) Projections: v
+    HASH_GROUP_BY (est=3) Groups: #0
+      GENERATE_SERIES (est=3) Function: GENERATE_SERIES
+
+
+query
+SELECT DISTINCT t.i FROM (SELECT g AS i, nextval('vje_s') AS v FROM generate_series(1, 3) AS g (g)) AS t LEFT JOIN (VALUES (1), (1), (2)) AS u (k) ON t.i = u.k ORDER BY t.i;
+----
+i
+1
+2
+3
+
+
+query
+SELECT currval('vje_s') AS calls;
+----
+calls
+31
+
+
+skipif postgres
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT t.i FROM (SELECT g AS i, nextval('vje_s') AS v FROM generate_series(1, 3) AS g (g)) AS t LEFT JOIN (VALUES (1), (1), (2)) AS u (k) ON t.i = u.k ORDER BY t.i;
+----
+QUERY PLAN
+ORDER_BY (est=3) Order By: i ASC
+  HASH_GROUP_BY (est=3) Groups: #0
+    PROJECTION (est=3) Projections: i
+      PROJECTION (est=3) Projections: i, v
+        GENERATE_SERIES (est=3) Function: GENERATE_SERIES
+
+
+statement ok
+CREATE SEQUENCE vje_u;
+
+
+query
+SELECT nextval('vje_u') AS v;
+----
+v
+1
+
+
+query
+SELECT t.i FROM generate_series(1, 3) AS t (i) LEFT JOIN (SELECT g AS k FROM generate_series(1, 3) AS u (g) WHERE nextval('vje_u') > 0 GROUP BY g) AS u ON t.i = u.k ORDER BY t.i;
+----
+i
+1
+2
+3
+
+
+query
+SELECT currval('vje_u') AS calls;
+----
+calls
+1
+
+
+statement ok
+DROP SEQUENCE vje_s;
+
+
+statement ok
+DROP SEQUENCE vje_u;

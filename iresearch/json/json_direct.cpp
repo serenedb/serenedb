@@ -30,6 +30,7 @@
 #include "iresearch/common/number_text.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/operator/decimal_cast_operators.hpp"
+#include "iresearch/common/stack_depth.hpp"
 #include "iresearch/common/text_parse.hpp"
 #include "iresearch/common/types/geometry.hpp"
 #include "iresearch/common/vector/array_vector.hpp"
@@ -83,6 +84,7 @@ JsonDirectFast DirectFast(JsonDirectKind kind, LogicalTypeId id) {
 }
 
 void DropReferences(std::vector<JsonDirectNode>& nodes, idx_t id) {
+  StackDepth::Check();
   if (nodes[id].fast == JsonDirectFast::STRING) {
     nodes[id].fast = JsonDirectFast::NONE;
   }
@@ -179,6 +181,7 @@ const JsonKeyHint& JsonKeyMap::Find(std::string_view key,
 idx_t PlanJsonNode(std::vector<JsonDirectNode>& nodes, const LogicalType& type,
                    optional_ptr<const ColumnIndex> index,
                    const JsonPlanOptions& plan) {
+  StackDepth::Check();
   if (type.HasBase() && !type.IsDomain()) {
     return PlanJsonNode(nodes, type.Base(), index, plan);
   }
@@ -327,6 +330,7 @@ JsonDirectDecoder::JsonDirectDecoder(const std::vector<JsonDirectNode>& nodes_p,
 JsonDirectDecoder::~JsonDirectDecoder() = default;
 
 void JsonDirectDecoder::Bind(idx_t id, Vector& vector, idx_t capacity) {
+  StackDepth::Check();
   auto& node = nodes[id];
   auto& state = states[id];
   state.target = &vector;
@@ -444,6 +448,7 @@ void JsonDirectDecoder::Own(idx_t id, idx_t from, idx_t capacity) {
 }
 
 void JsonDirectDecoder::Refresh(idx_t id, idx_t from, idx_t capacity) {
+  StackDepth::Check();
   auto& node = nodes[id];
   Own(id, from, capacity);
   switch (node.kind) {
@@ -717,6 +722,7 @@ optional_ptr<const JsonKeyHint> JsonDirectDecoder::UnescapedHint(
 }
 
 bool JsonDirectDecoder::Struct(idx_t id, ondemand::value& value, idx_t row) {
+  StackDepth::Check();
   auto& node = nodes[id];
   auto& state = states[id];
   ondemand::json_type type;
@@ -781,6 +787,7 @@ bool JsonDirectDecoder::Struct(idx_t id, ondemand::value& value, idx_t row) {
 }
 
 bool JsonDirectDecoder::List(idx_t id, ondemand::value& value, idx_t row) {
+  StackDepth::Check();
   auto& node = nodes[id];
   auto& state = states[id];
   ondemand::json_type type;
@@ -816,6 +823,7 @@ bool JsonDirectDecoder::List(idx_t id, ondemand::value& value, idx_t row) {
 }
 
 bool JsonDirectDecoder::Map(idx_t id, ondemand::value& value, idx_t row) {
+  StackDepth::Check();
   auto& node = nodes[id];
   auto& state = states[id];
   ondemand::json_type type;
@@ -883,6 +891,7 @@ bool JsonDirectDecoder::Map(idx_t id, ondemand::value& value, idx_t row) {
 }
 
 bool JsonDirectDecoder::Tuple(idx_t id, ondemand::value& value, idx_t row) {
+  StackDepth::Check();
   auto& node = nodes[id];
   auto& state = states[id];
   ondemand::json_type type;
@@ -916,6 +925,7 @@ bool JsonDirectDecoder::Tuple(idx_t id, ondemand::value& value, idx_t row) {
 }
 
 bool JsonDirectDecoder::Array(idx_t id, ondemand::value& value, idx_t row) {
+  StackDepth::Check();
   auto& node = nodes[id];
   auto& state = states[id];
   ondemand::json_type type;
@@ -972,6 +982,7 @@ bool JsonDirectDecoder::Array(idx_t id, ondemand::value& value, idx_t row) {
 }
 
 bool JsonDirectDecoder::Union(idx_t id, ondemand::value& value, idx_t row) {
+  StackDepth::Check();
   auto& node = nodes[id];
   auto& state = states[id];
   ondemand::json_type type;
@@ -1098,6 +1109,7 @@ bool JsonDirectDecoder::GeometryValue(idx_t id, ondemand::value& value,
 }
 
 bool JsonDirectDecoder::Alias(idx_t id, ondemand::value& value, idx_t row) {
+  StackDepth::Check();
   auto& node = nodes[id];
   auto& state = states[id];
   JsonShape shape;
@@ -1443,6 +1455,7 @@ JsonDecodeStatus JsonDirectDecoder::DecodeKey(idx_t id, ondemand::field& field,
 }
 
 void JsonDirectDecoder::Null(idx_t id, idx_t row) {
+  StackDepth::Check();
   auto& node = nodes[id];
   auto& state = states[id];
   switch (node.kind) {
@@ -1539,6 +1552,7 @@ bool JsonDirectDecoder::FinishAlias(idx_t id, idx_t count) {
 }
 
 bool JsonDirectDecoder::Finish(idx_t id, idx_t count) {
+  StackDepth::Check();
   auto& node = nodes[id];
   auto& state = states[id];
   switch (node.kind) {

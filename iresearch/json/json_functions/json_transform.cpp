@@ -14,6 +14,7 @@
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
+#include "iresearch/common/stack_depth.hpp"
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
@@ -114,6 +115,7 @@ static LogicalType StructureToTypeObject(const JSONNode& obj,
 
 static LogicalType StructureStringToType(const JSONNode& val,
                                          BindScalarFunctionInput& input) {
+  StackDepth::Check();
   switch (val.type) {
     case JSONValueType::ARRAY:
       return StructureStringToTypeArray(val, input);

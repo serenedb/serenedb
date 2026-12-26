@@ -133,6 +133,7 @@ JSONStructureDescription& JSONStructureNode::GetOrCreateDescription(
 }
 
 bool JSONStructureNode::ContainsVarchar() const {
+  StackDepth::Check();
   if (descriptions.size() != 1) {
     // We can't refine types if we have more than 1 description (yet), defaults
     // to JSON type for now
@@ -154,6 +155,7 @@ bool JSONStructureNode::ContainsVarchar() const {
 void JSONStructureNode::InitializeCandidateTypes(
   const idx_t max_depth, const bool convert_strings_to_integers,
   const bool user_specified_timestamp_format, const idx_t depth) {
+  StackDepth::Check();
   if (depth >= max_depth) {
     return;
   }
@@ -203,6 +205,7 @@ void JSONStructureNode::RefineCandidateTypes(
   const JSONNode* vals[], const idx_t val_count, Vector& string_vector,
   ArenaAllocator& allocator, MutableDateFormatMap& date_format_map,
   const bool user_specified_timestamp_format) {
+  StackDepth::Check();
   if (descriptions.size() != 1) {
     // We can't refine types if we have more than 1 description (yet), defaults
     // to JSON type for now
@@ -680,6 +683,7 @@ JSONStructureNode ExtractStructureInternal(const JSONNode& val) {
 
 static void WriteStructure(const JSONStructureNode& node,
                            JSONStringWriter& writer) {
+  StackDepth::Check();
   if (node.descriptions.empty()) {
     writer.String(JSONCommon::TYPE_STRING_NULL);
     return;
@@ -837,6 +841,7 @@ static void MergeNodeVal(JSONStructureNode& merged,
 void JSONStructure::MergeNodes(JSONStructureNode& merged,
                                const JSONStructureNode& node,
                                bool ignores_case) {
+  StackDepth::Check();
   merged.count += node.count;
   merged.null_count += node.null_count;
   for (const auto& child_desc : node.descriptions) {
@@ -885,6 +890,7 @@ static double CalculateTypeSimilarity(const LogicalType& merged,
                                       const LogicalType& type,
                                       const idx_t max_depth,
                                       const idx_t depth) {
+  StackDepth::Check();
   if (depth >= max_depth || merged.id() == LogicalTypeId::SQLNULL ||
       type.id() == LogicalTypeId::SQLNULL) {
     return 1;
@@ -1093,6 +1099,7 @@ LogicalType JSONStructure::StructureToType(
   ClientContext& context, const JSONStructureNode& node, const idx_t max_depth,
   const double field_appearance_threshold, const idx_t map_inference_threshold,
   const idx_t depth, const LogicalType& null_type) {
+  StackDepth::Check();
   if (depth >= max_depth) {
     return LogicalType::JSON();
   }

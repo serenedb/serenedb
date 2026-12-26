@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/common/enums/aggregate_handling.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -14,11 +17,13 @@ namespace duckdb {
 
 //===----
 enum class AggregateHandling : uint8_t {
-	STANDARD_HANDLING,     // standard handling as in the SELECT clause
-	NO_AGGREGATES_ALLOWED, // no aggregates allowed: any aggregates in this node will result in an error
-	FORCE_AGGREGATES       // force aggregates: any non-aggregate select list entry will become a GROUP
+  STANDARD_HANDLING,      // standard handling as in the SELECT clause
+  NO_AGGREGATES_ALLOWED,  // no aggregates allowed: any aggregates in this node
+                          // will result in an error
+  FORCE_AGGREGATES,  // force aggregates: any non-aggregate select list entry
+                     // will become a GROUP
 };
 
-const char *ToString(AggregateHandling value);
+const char* ToString(AggregateHandling value);
 
-} // namespace duckdb
+}  // namespace duckdb

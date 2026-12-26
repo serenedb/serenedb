@@ -24,14 +24,18 @@ SET disabled_compression_methods='xzx'
 db error: ERROR: invalid value for parameter "disabled_compression_methods": "xzx"
 HINT: Available values: <slt:ignore>
 
+
 statement error
 SET disabled_compression_methods='ENUM_SIZE'
 ----
 db error: ERROR: invalid value for parameter "disabled_compression_methods": "ENUM_SIZE"
 HINT: Available values: <slt:ignore>
 
+
 statement error
 SET disabled_compression_methods='COMPRESSION_COUNT'
 ----
 db error: ERROR: invalid value for parameter "disabled_compression_methods": "COMPRESSION_COUNT"
 HINT: Available values: <slt:ignore>
+
+

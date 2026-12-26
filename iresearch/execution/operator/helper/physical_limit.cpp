@@ -26,6 +26,7 @@
 #include "iresearch/main/config.hpp"
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -172,8 +173,8 @@ bool PhysicalLimit::ComputeOffset(ExecutionContext& context, DataChunk& input,
 SinkResultType PhysicalLimit::Sink(ExecutionContext& context, DataChunk& chunk,
                                    OperatorSinkInput& input) const {
   D_ASSERT(chunk.size() > 0);
-  auto& gstate = input.global_state.Cast<LimitGlobalState>();
-  auto& state = input.local_state.Cast<LimitLocalState>();
+  auto& gstate = downCast<LimitGlobalState>(input.global_state);
+  auto& state = downCast<LimitLocalState>(input.local_state);
   auto& limit = state.limit;
   auto& offset = state.offset;
   const auto batch = state.partition_info.batch_index.GetIndex();
@@ -203,8 +204,8 @@ SinkResultType PhysicalLimit::Sink(ExecutionContext& context, DataChunk& chunk,
 
 SinkCombineResultType PhysicalLimit::Combine(
   ExecutionContext& context, OperatorSinkCombineInput& input) const {
-  auto& gstate = input.global_state.Cast<LimitGlobalState>();
-  auto& state = input.local_state.Cast<LimitLocalState>();
+  auto& gstate = downCast<LimitGlobalState>(input.global_state);
+  auto& state = downCast<LimitLocalState>(input.local_state);
 
   absl::MutexLock lock(gstate.glock);
   if (state.limit.IsValid()) {
@@ -248,8 +249,8 @@ std::unique_ptr<GlobalSourceState> PhysicalLimit::GetGlobalSourceState(
 SourceResultType PhysicalLimit::GetDataInternal(
   ExecutionContext& context, DataChunk& chunk,
   OperatorSourceInput& input) const {
-  auto& gstate = sink_state->Cast<LimitGlobalState>();
-  auto& state = input.global_state.Cast<LimitSourceState>();
+  auto& gstate = downCast<LimitGlobalState>(*sink_state);
+  auto& state = downCast<LimitSourceState>(input.global_state);
   while (state.current_offset < gstate.limit + gstate.offset) {
     if (!state.initialized) {
       gstate.data.InitializeScan(state.scan_state);
@@ -277,7 +278,7 @@ SourceResultType PhysicalLimit::GetDataInternal(
 
 ProgressData PhysicalLimit::GetProgress(ClientContext& context,
                                         GlobalSourceState& gstate_p) const {
-  auto& state = gstate_p.Cast<LimitSourceState>();
+  auto& state = downCast<LimitSourceState>(gstate_p);
   idx_t total = state.total_rows;
   ProgressData progress;
   progress.total = static_cast<double>(std::max<idx_t>(total, 1));

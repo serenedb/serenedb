@@ -26,6 +26,7 @@
 #include "iresearch/parallel/parallel_destroy_task.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "pdqsort.h"
 #include "vergesort.h"
 
@@ -940,7 +941,7 @@ SortedRunMerger::~SortedRunMerger() {
 
 std::unique_ptr<LocalSourceState> SortedRunMerger::GetLocalSourceState(
   ExecutionContext&, GlobalSourceState& gstate_p) const {
-  auto& gstate = gstate_p.Cast<SortedRunMergerGlobalState>();
+  auto& gstate = downCast<SortedRunMergerGlobalState>(gstate_p);
   absl::MutexLock guard(gstate.lock);
   return std::make_unique<SortedRunMergerLocalState>(gstate);
 }
@@ -952,8 +953,8 @@ std::unique_ptr<GlobalSourceState> SortedRunMerger::GetGlobalSourceState(
 
 SourceResultType SortedRunMerger::GetData(ExecutionContext&, DataChunk& chunk,
                                           OperatorSourceInput& input) const {
-  auto& gstate = input.global_state.Cast<SortedRunMergerGlobalState>();
-  auto& lstate = input.local_state.Cast<SortedRunMergerLocalState>();
+  auto& gstate = downCast<SortedRunMergerGlobalState>(input.global_state);
+  auto& lstate = downCast<SortedRunMergerLocalState>(input.local_state);
 
   while (chunk.size() == 0) {
     if (!lstate.TaskFinished() || gstate.AssignTask(lstate)) {
@@ -975,13 +976,13 @@ SourceResultType SortedRunMerger::GetData(ExecutionContext&, DataChunk& chunk,
 OperatorPartitionData SortedRunMerger::GetPartitionData(
   ExecutionContext&, DataChunk&, GlobalSourceState&, LocalSourceState& lstate_p,
   const OperatorPartitionInfo&) const {
-  auto& lstate = lstate_p.Cast<SortedRunMergerLocalState>();
+  auto& lstate = downCast<SortedRunMergerLocalState>(lstate_p);
   return OperatorPartitionData(lstate.partition_idx.GetIndex());
 }
 
 ProgressData SortedRunMerger::GetProgress(ClientContext&,
                                           GlobalSourceState& gstate_p) const {
-  auto& gstate = gstate_p.Cast<SortedRunMergerGlobalState>();
+  auto& gstate = downCast<SortedRunMergerGlobalState>(gstate_p);
   ProgressData res;
   res.done =
     static_cast<double>(std::min<idx_t>(gstate.progress_scanned, total_count));
@@ -991,7 +992,7 @@ ProgressData SortedRunMerger::GetProgress(ClientContext&,
 }
 
 bool SortedRunMerger::IsFinished(GlobalSourceState& gstate_p) const {
-  auto& gstate = gstate_p.Cast<SortedRunMergerGlobalState>();
+  auto& gstate = downCast<SortedRunMergerGlobalState>(gstate_p);
   return gstate.total_scanned == total_count;
 }
 
@@ -1000,8 +1001,8 @@ bool SortedRunMerger::IsFinished(GlobalSourceState& gstate_p) const {
 //===--------------------------------------------------------------------===//
 SourceResultType SortedRunMerger::MaterializeSortedRun(
   ExecutionContext&, OperatorSourceInput& input) const {
-  auto& gstate = input.global_state.Cast<SortedRunMergerGlobalState>();
-  auto& lstate = input.local_state.Cast<SortedRunMergerLocalState>();
+  auto& gstate = downCast<SortedRunMergerGlobalState>(input.global_state);
+  auto& lstate = downCast<SortedRunMergerLocalState>(input.local_state);
 
   SourceResultType res = SourceResultType::HAVE_MORE_OUTPUT;
   while (true) {
@@ -1020,7 +1021,7 @@ SourceResultType SortedRunMerger::MaterializeSortedRun(
 
 std::unique_ptr<SortedRun> SortedRunMerger::GetSortedRun(
   GlobalSourceState& global_state) {
-  auto& gstate = global_state.Cast<SortedRunMergerGlobalState>();
+  auto& gstate = downCast<SortedRunMergerGlobalState>(global_state);
   D_ASSERT(total_count != 0);
   absl::MutexLock guard(gstate.materialized_partition_lock);
   if (gstate.materialized_partitions.empty()) {

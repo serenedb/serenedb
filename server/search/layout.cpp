@@ -27,6 +27,7 @@
 #include <iresearch/formats/column/codecs/codec_type.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iterator>
 #include <string>
@@ -128,7 +129,7 @@ std::string TextOf(const duckdb::ParsedExpression& expression,
     if (node.GetExpressionClass() != duckdb::ExpressionClass::COLUMN_REF) {
       return;
     }
-    auto& reference = node.Cast<duckdb::ColumnRefExpression>();
+    auto& reference = irs::utils::downCast<duckdb::ColumnRefExpression>(node);
     if (const auto* column = catalog::ColumnOf(*table, reference.column)) {
       reference.ColumnNamesMutable()[reference.ColumnPart()] = column->name;
     }
@@ -261,7 +262,7 @@ std::vector<irs::SortKey> SortOf(const catalog::TableDefinition& table) {
   sort.reserve(table.sort.size());
   for (const auto& key : table.sort) {
     const auto column =
-      key.expression->Cast<duckdb::ColumnRefExpression>().column;
+      irs::utils::downCast<duckdb::ColumnRefExpression>(*key.expression).column;
     sort.emplace_back(catalog::ColumnOf(table, column)->storage, key.order,
                       key.nulls);
   }

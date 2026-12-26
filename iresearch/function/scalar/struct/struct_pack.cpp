@@ -19,14 +19,15 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/storage/statistics/struct_stats.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
 void StructPackFunction(DataChunk& args, ExpressionState& state,
                         Vector& result) {
 #ifdef DEBUG
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-  auto& info = func_expr.BindInfo()->Cast<VariableReturnBindData>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  auto& info = downCast<VariableReturnBindData>(*func_expr.BindInfo());
   // this should never happen if the binder below is sane
   D_ASSERT(args.ColumnCount() == StructType::GetChildTypes(info.stype).size());
 #endif

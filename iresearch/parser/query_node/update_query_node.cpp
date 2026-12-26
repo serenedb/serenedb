@@ -13,6 +13,8 @@
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/utils/down_cast.hpp"
+
 namespace duckdb {
 
 UpdateQueryNode::UpdateQueryNode()
@@ -37,7 +39,7 @@ bool UpdateQueryNode::Equals(const QueryNode* other_p) const {
   if (!QueryNode::Equals(other_p)) {
     return false;
   }
-  auto& other = other_p->Cast<UpdateQueryNode>();
+  auto& other = downCast<UpdateQueryNode>(*other_p);
   if (!TableRef::Equals(table, other.table)) {
     return false;
   }

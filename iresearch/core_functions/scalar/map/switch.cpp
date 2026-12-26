@@ -16,6 +16,7 @@
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -29,7 +30,7 @@ struct SwitchFunctionBindData : FunctionData {
   idx_t map_index;
 
   bool Equals(const FunctionData& other_p) const override {
-    const auto& other = other_p.Cast<SwitchFunctionBindData>();
+    const auto& other = downCast<SwitchFunctionBindData>(other_p);
     if (return_type != other.return_type) {
       return false;
     }
@@ -58,7 +59,7 @@ std::unique_ptr<FunctionData> SwitchBindReturnType(
   if (cases->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     throw BinderException("SWITCH expected a constant map for the cases");
   }
-  auto& func = cases->Cast<BoundFunctionExpression>();
+  auto& func = downCast<BoundFunctionExpression>(*cases);
   if (func.Function().GetName() != "map" || !cases->IsFoldable()) {
     throw BinderException("SWITCH expected a constant map for the cases");
   }
@@ -73,7 +74,7 @@ void ExtractConstantExprFromList(
   if (expr->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     throw BinderException("Expected a function for the cases");
   }
-  auto& list_function = expr->Cast<BoundFunctionExpression>();
+  auto& list_function = downCast<BoundFunctionExpression>(*expr);
   if (list_function.Function().GetName() != "list_value") {
     throw BinderException("Expected a list function");
   }
@@ -91,7 +92,7 @@ void ExtractConstantExprFromList(
 
 std::unique_ptr<Expression> SwitchBindExpression(
   FunctionBindExpressionInput& input) {
-  auto function_data = input.bind_data->Cast<SwitchFunctionBindData>();
+  auto function_data = downCast<SwitchFunctionBindData>(*input.bind_data);
   auto result =
     std::make_unique<BoundCaseExpression>(function_data.return_type);
   idx_t map_index = function_data.map_index;
@@ -109,7 +110,7 @@ std::unique_ptr<Expression> SwitchBindExpression(
   std::unique_ptr<Expression> cases;
   if (BoundCastExpression::IsCast(*input.children[map_index])) {
     auto& cast_expr =
-      input.children[map_index]->Cast<BoundFunctionExpression>();
+      downCast<BoundFunctionExpression>(*input.children[map_index]);
     if (BoundCastExpression::Child(cast_expr).GetExpressionClass() !=
         ExpressionClass::BOUND_FUNCTION) {
       throw BinderException("SWITCH expected a map function for the cases");
@@ -121,7 +122,7 @@ std::unique_ptr<Expression> SwitchBindExpression(
   } else {
     throw BinderException("SWITCH expected a map function for the cases");
   }
-  auto& cases_func = cases->Cast<BoundFunctionExpression>();
+  auto& cases_func = downCast<BoundFunctionExpression>(*cases);
   D_ASSERT(cases_func.GetChildren().size() == 2);
 
   std::vector<std::unique_ptr<Expression>> keys_unpacked;

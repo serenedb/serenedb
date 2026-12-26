@@ -92,8 +92,7 @@ bool Binder::DebugAggregateStateExportVerify(
   FunctionBinder function_binder(*this);
   for (idx_t aggr_idx = 0; aggr_idx < statement.aggregates.size(); aggr_idx++) {
     auto& aggr = statement.aggregates[aggr_idx];
-    auto aggr_expr =
-      irs::utils::downCast<BoundAggregateExpression>(std::move(aggr));
+    auto aggr_expr = downCast<BoundAggregateExpression>(std::move(aggr));
     aggr = ExportAggregateFunction::Bind(std::move(aggr_expr));
 
     // create a reference to the exported aggregate state
@@ -157,7 +156,7 @@ std::vector<LateralReference> CollectReferences(const Expression& expr) {
   column_binding_set_t seen;
   ExpressionIterator::VisitExpressionClass(
     expr, ExpressionClass::BOUND_COLUMN_REF, [&](const Expression& child) {
-      auto& column_ref = child.Cast<BoundColumnRefExpression>();
+      auto& column_ref = downCast<BoundColumnRefExpression>(child);
       if (column_ref.Depth() == 0 && seen.insert(column_ref.Binding()).second) {
         references.push_back(
           {column_ref.Binding(), column_ref.GetReturnType()});
@@ -171,7 +170,7 @@ void RebindColumns(std::unique_ptr<Expression>& expr,
   ExpressionIterator::VisitExpressionClassMutable(
     expr, ExpressionClass::BOUND_COLUMN_REF,
     [&](std::unique_ptr<Expression>& child) {
-      auto& column_ref = child->Cast<BoundColumnRefExpression>();
+      auto& column_ref = downCast<BoundColumnRefExpression>(*child);
       if (column_ref.Depth() != 0) {
         return;
       }

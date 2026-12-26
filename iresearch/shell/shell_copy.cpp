@@ -23,6 +23,7 @@
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/shell/shell_state.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb_shell {
 namespace {
@@ -80,7 +81,7 @@ class ShellCopyFileSystem : public duckdb::FileSystem {
 
   int64_t Read(duckdb::FileHandle& handle, void* buffer,
                int64_t nr_bytes) override {
-    if (!handle.Cast<CopyStreamHandle>().input) {
+    if (!irs::utils::downCast<CopyStreamHandle>(handle).input) {
       throw duckdb::IOException("Cannot read from \"%s\"", handle.path);
     }
     auto read = CopyShell().ReadCopyData(static_cast<char*>(buffer),
@@ -95,7 +96,7 @@ class ShellCopyFileSystem : public duckdb::FileSystem {
 
   int64_t Write(duckdb::FileHandle& handle, void* buffer,
                 int64_t nr_bytes) override {
-    if (handle.Cast<CopyStreamHandle>().input) {
+    if (irs::utils::downCast<CopyStreamHandle>(handle).input) {
       throw duckdb::IOException("Cannot write to \"%s\"", handle.path);
     }
     CopyShell().WriteCopyData(static_cast<const char*>(buffer),

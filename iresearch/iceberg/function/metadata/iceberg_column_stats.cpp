@@ -33,6 +33,7 @@
 #include "iresearch/iceberg/storage/statistics/iceberg_variant_statistics.hpp"
 #include "iresearch/storage/statistics/geometry_stats.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -201,7 +202,7 @@ constexpr std::tuple kColumns{
 };
 
 ListedColumns List(ClientContext&, TableFunctionInitInput& input) {
-  return ListedColumns{input.bind_data->Cast<ListedScan>()};
+  return ListedColumns{downCast<ListedScan>(*input.bind_data)};
 }
 
 }  // namespace

@@ -16,6 +16,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/spatial/operators/spatial_join_physical.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -48,7 +49,7 @@ std::vector<ColumnBinding> LogicalSpatialJoin::GetColumnBindings() {
 
 void LogicalSpatialJoin::ResolveColumnBindings(
   ColumnBindingResolver& res, std::vector<ColumnBinding>& bindings) {
-  auto& cond = spatial_predicate->Cast<BoundFunctionExpression>();
+  auto& cond = downCast<BoundFunctionExpression>(*spatial_predicate);
 
   res.VisitOperator(*children[0]);
   res.VisitExpression(&cond.GetChildrenMutable()[0]);

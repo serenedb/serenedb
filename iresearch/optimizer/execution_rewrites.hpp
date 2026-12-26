@@ -17,7 +17,7 @@
 
 namespace duckdb {
 
-class DistanceChecks final : public LogicalOperatorVisitor {
+class ExecutionRewrites final : public LogicalOperatorVisitor {
  public:
   void VisitOperator(LogicalOperator& op) final;
 

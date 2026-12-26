@@ -21,6 +21,7 @@
 #include "iresearch/function/function.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -37,8 +38,8 @@ struct ListSearchState : public FunctionLocalState {
   }
 
   static ListSearchState& Get(ExpressionState& state) {
-    return ExecuteFunctionState::GetFunctionState(state)
-      ->Cast<ListSearchState>();
+    return downCast<ListSearchState>(
+      *ExecuteFunctionState::GetFunctionState(state));
   }
 
   bool UseMap(const Vector& list_vec, const PhysicalType type,

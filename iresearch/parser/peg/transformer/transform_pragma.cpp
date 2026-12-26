@@ -23,6 +23,7 @@
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 #include "iresearch/parser/statement/pragma_statement.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -34,7 +35,7 @@ std::unique_ptr<ParsedExpression> NameAsText(
   if (value->GetExpressionType() != ExpressionType::COLUMN_REF) {
     return value;
   }
-  const auto& name = value->Cast<ColumnRefExpression>();
+  const auto& name = downCast<ColumnRefExpression>(*value);
   return ConstantExpression::String(
     name.IsQualified() ? name.ToString()
                        : name.GetColumnName().GetIdentifierName());
@@ -57,14 +58,14 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformPragmaStatement(
       info.parameters.push_back(NameAsText(std::move(parameter)));
       continue;
     }
-    auto& comparison = parameter->Cast<ComparisonExpression>();
+    auto& comparison = downCast<ComparisonExpression>(*parameter);
     if (comparison.Left().GetExpressionType() != ExpressionType::COLUMN_REF) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_SYNTAX_ERROR),
         ERR_MSG("Named parameter requires a column reference on the LHS"));
     }
     info.named_parameters.emplace(
-      comparison.Left().Cast<ColumnRefExpression>().GetColumnName(),
+      downCast<ColumnRefExpression>(comparison.Left()).GetColumnName(),
       std::move(comparison.RightMutable()));
   }
   return result;

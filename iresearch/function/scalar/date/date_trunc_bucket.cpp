@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/functional/overload.h>
 
 #include <numeric>
 #include <optional>
@@ -26,6 +27,7 @@
 #include "iresearch/common/enums/date_part_specifier.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/operator/add.hpp"
+#include "iresearch/common/operator/bucket_batch.hpp"
 #include "iresearch/common/operator/date_trunc_operators.hpp"
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/operator/subtract.hpp"
@@ -41,6 +43,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/storage/statistics/numeric_stats.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -49,7 +52,7 @@ bool TryGetConstant(const Expression& expr, int64_t& value) {
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
     return false;
   }
-  const auto& constant = expr.Cast<BoundConstantExpression>().GetValue();
+  const auto& constant = downCast<BoundConstantExpression>(expr).GetValue();
   if (constant.IsNull() || constant.type().id() != LogicalTypeId::BIGINT) {
     return false;
   }
@@ -145,66 +148,16 @@ bool TryGetConstants(DataChunk& args, int64_t& width, int64_t& anchor) {
 }
 
 template<typename INPUT, typename RESULT,
-         RESULT (*FUN)(INPUT, int64_t, int64_t)>
-void ConstantRows(Vector& input, Vector& result, idx_t count, int64_t width,
-                  int64_t anchor) {
-  UnaryExecutor::Execute<INPUT, RESULT>(input, result, count, [&](INPUT value) {
-    return FUN(value, width, anchor);
-  });
-}
-
-template<typename INPUT, int64_t WIDTH>
-int64_t FixedBucket(INPUT ts, int64_t, int64_t anchor) {
-  return DateTrunc::FloorDiv(WrappingSubtract(Micros(ts), anchor), WIDTH);
-}
-
-template<typename INPUT, int64_t WIDTH>
-void FixedBucketRows(Vector& input, Vector& result, idx_t count, int64_t width,
-                     int64_t anchor) {
-  ConstantRows<INPUT, int64_t, FixedBucket<INPUT, WIDTH>>(input, result, count,
-                                                          width, anchor);
-}
-
-template<typename INPUT>
-void BucketRows(Vector& input, Vector& result, idx_t count, int64_t width,
-                int64_t anchor) {
-  switch (width) {
-    case 1:
-      return FixedBucketRows<INPUT, 1>(input, result, count, width, anchor);
-    case Interval::MICROS_PER_MSEC:
-      return FixedBucketRows<INPUT, Interval::MICROS_PER_MSEC>(
-        input, result, count, width, anchor);
-    case Interval::MICROS_PER_SEC:
-      return FixedBucketRows<INPUT, Interval::MICROS_PER_SEC>(
-        input, result, count, width, anchor);
-    case Interval::MICROS_PER_MINUTE:
-      return FixedBucketRows<INPUT, Interval::MICROS_PER_MINUTE>(
-        input, result, count, width, anchor);
-    case Interval::MICROS_PER_HOUR:
-      return FixedBucketRows<INPUT, Interval::MICROS_PER_HOUR>(
-        input, result, count, width, anchor);
-    case Interval::MICROS_PER_DAY:
-      return FixedBucketRows<INPUT, Interval::MICROS_PER_DAY>(
-        input, result, count, width, anchor);
-    case Interval::MICROS_PER_WEEK:
-      return FixedBucketRows<INPUT, Interval::MICROS_PER_WEEK>(
-        input, result, count, width, anchor);
-    default:
-      return ConstantRows<INPUT, int64_t, Bucket<INPUT>>(input, result, count,
-                                                         width, anchor);
-  }
-}
-
-template<typename INPUT, typename RESULT,
-         RESULT (*FUN)(INPUT, int64_t, int64_t),
-         void (*ROWS)(Vector&, Vector&, idx_t, int64_t,
-                      int64_t) = ConstantRows<INPUT, RESULT, FUN>>
+         RESULT (*FUN)(INPUT, int64_t, int64_t), typename... BATCH>
 void Execute(DataChunk& args, ExpressionState& state, Vector& result) {
   int64_t width = 0;
   int64_t anchor = 0;
   if (TryGetConstants(args, width, anchor)) {
     ValidateWidth(width);
-    ROWS(args.data[0], result, args.size(), width, anchor);
+    UnaryExecutor::Execute<INPUT, RESULT>(
+      args.data[0], result, args.size(),
+      absl::Overload{[&](INPUT value) { return FUN(value, width, anchor); },
+                     BATCH{width, anchor}...});
     return;
   }
   TernaryExecutor::Execute<INPUT, int64_t, int64_t, RESULT>(
@@ -271,14 +224,12 @@ std::unique_ptr<BaseStatistics> RangeStatistics(
 }
 
 template<typename INPUT, typename RESULT,
-         RESULT (*FUN)(INPUT, int64_t, int64_t),
-         void (*ROWS)(Vector&, Vector&, idx_t, int64_t,
-                      int64_t) = ConstantRows<INPUT, RESULT, FUN>>
+         RESULT (*FUN)(INPUT, int64_t, int64_t), typename... BATCH>
 ScalarFunction BucketFunction(const char* name, const LogicalType& input_type,
                               const LogicalType& result_type) {
   ScalarFunction function(
     Identifier(name), {input_type, LogicalType::BIGINT, LogicalType::BIGINT},
-    result_type, Execute<INPUT, RESULT, FUN, ROWS>, nullptr,
+    result_type, Execute<INPUT, RESULT, FUN, BATCH...>, nullptr,
     RangeStatistics<INPUT, RESULT, FUN>);
   function.SetFallible();
   return function;
@@ -319,94 +270,71 @@ std::unique_ptr<Expression> MakeUnaryCall(const ScalarFunction& function,
   return MakeBucketCall(function, std::move(arguments));
 }
 
+DateBucketSpec ToSpec(const DateTruncUnit& unit) {
+  const auto micros = unit.InMicros();
+  DateBucketSpec spec;
+  spec.calendar = micros.unit == DateTruncUnit::Unit::MONTHS;
+  spec.width = micros.width;
+  spec.anchor = micros.anchor;
+  return spec;
+}
+
 bool TryGetDateTruncSpec(DatePartSpecifier part, DateBucketSpec& spec) {
-  spec = DateBucketSpec();
   DateTruncUnit unit;
   if (!DateTrunc::TryGetUnit(part, unit)) {
     return false;
   }
-  const auto scale =
-    unit.unit == DateTruncUnit::Unit::DAYS ? Interval::MICROS_PER_DAY : 1;
-  spec.calendar = unit.unit == DateTruncUnit::Unit::MONTHS;
-  spec.width = unit.width * scale;
-  spec.anchor = unit.anchor * scale;
+  spec = ToSpec(unit);
   return true;
 }
 
-constexpr int64_t TIME_BUCKET_ORIGIN_MICROS = 10959 * Interval::MICROS_PER_DAY;
-constexpr int64_t TIME_BUCKET_ORIGIN_MONTHS = 360;
-constexpr int64_t EPOCH_MONTH_INDEX =
-  int64_t(Date::EPOCH_YEAR) * Interval::MONTHS_PER_YEAR;
-
-bool TryGetTimeBucketSpec(
-  const std::vector<std::unique_ptr<Expression>>& children,
-  DateBucketSpec& spec) {
-  const auto& width_value =
-    children[0]->Cast<BoundConstantExpression>().GetValue();
-  if (width_value.IsNull() ||
-      width_value.type().id() != LogicalTypeId::INTERVAL) {
-    return false;
-  }
-  const auto width = width_value.GetValue<interval_t>();
-  spec = DateBucketSpec();
-  if (width.months == 0 && Interval::GetMicro(width) > 0) {
-    spec.width = Interval::GetMicro(width);
-    spec.anchor = TIME_BUCKET_ORIGIN_MICROS % spec.width;
-  } else if (width.months > 0 && width.days == 0 && width.micros == 0) {
-    spec.calendar = true;
-    spec.width = width.months;
-    spec.anchor = EPOCH_MONTH_INDEX + TIME_BUCKET_ORIGIN_MONTHS % spec.width;
-  } else {
-    return false;
-  }
-  if (children.size() < 3) {
-    return true;
-  }
-  if (children[2]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
-    return false;
-  }
-  const auto& third = children[2]->Cast<BoundConstantExpression>().GetValue();
-  if (third.IsNull()) {
-    return false;
-  }
-  switch (third.type().id()) {
-    case LogicalTypeId::INTERVAL: {
-      const auto offset = third.GetValue<interval_t>();
-      if (spec.calendar || offset.months != 0) {
-        return false;
-      }
-      spec.anchor += Interval::GetMicro(offset);
-      return true;
-    }
+bool TryMoveBuckets(const Value& value, DateTruncUnit& unit) {
+  switch (value.type().id()) {
+    case LogicalTypeId::INTERVAL:
+      return DateTrunc::TryShift(unit, value.GetValue<interval_t>());
     case LogicalTypeId::TIMESTAMP:
     case LogicalTypeId::DATE: {
-      int64_t origin = 0;
-      if (third.type().id() == LogicalTypeId::TIMESTAMP) {
-        const auto value = third.GetValue<timestamp_t>();
-        if (!Value::IsFinite(value)) {
-          return false;
-        }
-        origin = value.value;
-      } else {
-        const auto value = third.GetValue<date_t>();
-        if (!Value::IsFinite(value)) {
-          return false;
-        }
-        origin = int64_t(value.days) * Interval::MICROS_PER_DAY;
+      timestamp_t origin;
+      if (value.type().id() == LogicalTypeId::TIMESTAMP) {
+        origin = value.GetValue<timestamp_t>();
+      } else if (!TryCast::Operation(value.GetValue<date_t>(), origin)) {
+        return false;
       }
-      if (spec.calendar) {
-        spec.anchor =
-          EPOCH_MONTH_INDEX +
-          (DateTrunc::MonthIndex(timestamp_t(origin)) - EPOCH_MONTH_INDEX) %
-            spec.width;
-      } else {
-        spec.anchor = origin % spec.width;
+      if (!Value::IsFinite(origin)) {
+        return false;
       }
+      DateTrunc::SetOrigin(unit, origin);
       return true;
     }
     default:
       return false;
   }
+}
+
+bool TryGetTimeBucketSpec(
+  const std::vector<std::unique_ptr<Expression>>& children,
+  DateBucketSpec& spec) {
+  const auto& width =
+    downCast<BoundConstantExpression>(*children[0]).GetValue();
+  if (width.IsNull() || width.type().id() != LogicalTypeId::INTERVAL) {
+    return false;
+  }
+  auto unit = DateTrunc::BucketUnit(width.GetValue<interval_t>());
+  if (!unit) {
+    return false;
+  }
+  if (children.size() >= 3) {
+    if (children[2]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
+      return false;
+    }
+    const auto& moved =
+      downCast<BoundConstantExpression>(*children[2]).GetValue();
+    if (moved.IsNull() || !TryMoveBuckets(moved, *unit)) {
+      return false;
+    }
+  }
+  spec = ToSpec(*unit);
+  return true;
 }
 
 }  // namespace
@@ -454,7 +382,7 @@ std::unique_ptr<BucketRewrite> DateTruncBucketRewrite(
       input_type.id() != LogicalTypeId::DATE) {
     return nullptr;
   }
-  const auto& unit = children[0]->Cast<BoundConstantExpression>().GetValue();
+  const auto& unit = downCast<BoundConstantExpression>(*children[0]).GetValue();
   DatePartSpecifier part;
   DateBucketSpec spec;
   if (unit.IsNull() || !TryGetDatePartSpecifier(StringValue::Get(unit), part) ||
@@ -545,9 +473,9 @@ std::unique_ptr<BucketRewrite> DateBinBucketRewrite(
     return nullptr;
   }
   const auto& stride_value =
-    children[0]->Cast<BoundConstantExpression>().GetValue();
+    downCast<BoundConstantExpression>(*children[0]).GetValue();
   const auto& origin_value =
-    children[2]->Cast<BoundConstantExpression>().GetValue();
+    downCast<BoundConstantExpression>(*children[2]).GetValue();
   if (stride_value.IsNull() || origin_value.IsNull() ||
       stride_value.type().id() != LogicalTypeId::INTERVAL ||
       origin_value.type().id() != LogicalTypeId::TIMESTAMP) {
@@ -911,7 +839,7 @@ std::unique_ptr<BucketRewrite> StrfTimeBucketRewrite(
     return nullptr;
   }
   const auto& format_value =
-    format_expr.Cast<BoundConstantExpression>().GetValue();
+    downCast<BoundConstantExpression>(format_expr).GetValue();
   if (format_value.IsNull()) {
     return nullptr;
   }
@@ -1438,18 +1366,16 @@ std::unique_ptr<Expression> DateBucketRewrite::Unbucket(
 ScalarFunctionSet InternalDateTruncBucketFun::GetFunctions() {
   ScalarFunctionSet set(Name);
   set.AddFunction(BucketFunction<timestamp_t, int64_t, Bucket<timestamp_t>,
-                                 BucketRows<timestamp_t>>(
+                                 BucketNumberBatch>(
     Name, LogicalType::TIMESTAMP, LogicalType::BIGINT));
+  set.AddFunction(BucketFunction<timestamp_tz_t, int64_t,
+                                 Bucket<timestamp_tz_t>, BucketNumberBatch>(
+    Name, LogicalType::TIMESTAMP_TZ, LogicalType::BIGINT));
+  set.AddFunction(BucketFunction<timestamp_ns_t, int64_t,
+                                 Bucket<timestamp_ns_t>, BucketNumberBatch>(
+    Name, LogicalType::TIMESTAMP_NS, LogicalType::BIGINT));
   set.AddFunction(
-    BucketFunction<timestamp_tz_t, int64_t, Bucket<timestamp_tz_t>,
-                   BucketRows<timestamp_tz_t>>(Name, LogicalType::TIMESTAMP_TZ,
-                                               LogicalType::BIGINT));
-  set.AddFunction(
-    BucketFunction<timestamp_ns_t, int64_t, Bucket<timestamp_ns_t>,
-                   BucketRows<timestamp_ns_t>>(Name, LogicalType::TIMESTAMP_NS,
-                                               LogicalType::BIGINT));
-  set.AddFunction(
-    BucketFunction<dtime_t, int64_t, Bucket<dtime_t>, BucketRows<dtime_t>>(
+    BucketFunction<dtime_t, int64_t, Bucket<dtime_t>, BucketNumberBatch>(
       Name, LogicalType::TIME, LogicalType::BIGINT));
   return set;
 }
@@ -1461,12 +1387,12 @@ ScalarFunction InternalDateTruncUnbucketTimeFun::GetFunction() {
 
 ScalarFunctionSet InternalDateTruncMonthBucketFun::GetFunctions() {
   ScalarFunctionSet set(Name);
-  set.AddFunction(
-    BucketFunction<timestamp_t, int64_t, MonthBucket<timestamp_t>>(
-      Name, LogicalType::TIMESTAMP, LogicalType::BIGINT));
-  set.AddFunction(
-    BucketFunction<timestamp_tz_t, int64_t, MonthBucket<timestamp_tz_t>>(
-      Name, LogicalType::TIMESTAMP_TZ, LogicalType::BIGINT));
+  set.AddFunction(BucketFunction<timestamp_t, int64_t, MonthBucket<timestamp_t>,
+                                 MonthNumberBatch>(Name, LogicalType::TIMESTAMP,
+                                                   LogicalType::BIGINT));
+  set.AddFunction(BucketFunction<timestamp_tz_t, int64_t,
+                                 MonthBucket<timestamp_tz_t>, MonthNumberBatch>(
+    Name, LogicalType::TIMESTAMP_TZ, LogicalType::BIGINT));
   set.AddFunction(
     BucketFunction<timestamp_ns_t, int64_t, MonthBucket<timestamp_ns_t>>(
       Name, LogicalType::TIMESTAMP_NS, LogicalType::BIGINT));

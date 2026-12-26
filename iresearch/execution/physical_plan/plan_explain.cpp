@@ -18,6 +18,7 @@
 #include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/planner/operator/logical_explain.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -43,7 +44,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalExplain& op) {
     return explain;
   }
   if (plan.type == PhysicalOperatorType::EXECUTE) {
-    plan.Cast<PhysicalExecute>().CountExecution();
+    downCast<PhysicalExecute>(plan).CountExecution();
   }
 
   // Format the plan and set the output of the EXPLAIN.

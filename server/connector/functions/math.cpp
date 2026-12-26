@@ -224,11 +224,8 @@ void DecimalGcdFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                   ERR_MSG("input is out of range"));
 }
 
-constexpr double kRadiansPerDegree = 0.0174532925199432957692;
-constexpr double kSin30 = 0.49999999999999994;
-constexpr double kDegreesPerRadian = 57.29577951308232;
-constexpr double kDegreesPerRadianOfHalf = 57.295779513082316;
-constexpr double kTan45 = 0.9999999999999999;
+constexpr double kRadiansPerDegree = std::numbers::pi / 180;
+constexpr double kDegreesPerRadian = 180 / std::numbers::pi;
 
 struct FoldedAngle {
   double angle;
@@ -254,8 +251,8 @@ FoldedAngle FoldAngle(double x) {
 }
 
 double SineOf(double angle) {
-  const auto computed = std::sin(angle * kRadiansPerDegree);
-  return std::abs(computed) == kSin30 ? std::copysign(0.5, computed) : computed;
+  return std::abs(angle) == 30 ? std::copysign(0.5, angle)
+                               : std::sin(angle * kRadiansPerDegree);
 }
 
 double SinDegrees(double x) {
@@ -285,25 +282,26 @@ double TangentDegrees(double x) {
   if (Cotangent && size == 0) [[unlikely]] {
     return InfiniteCotangent(x);
   }
-  const auto computed = std::tan(std::min(size, 90 - size) * kRadiansPerDegree);
-  const auto tangent = computed == kTan45 ? 1 : computed;
+  const auto tangent =
+    size == 45 ? 1 : std::tan(std::min(size, 90 - size) * kRadiansPerDegree);
   const auto inverse = 1 / tangent;
   const bool is_result = (size <= 45) != Cotangent;
   const auto value = std::copysign(is_result ? tangent : inverse, angle);
   return Cotangent ? value + 0.0 : value;
 }
 
-double InverseInDegrees(double x, double radians) {
+double AsinDegrees(double x) {
   const auto size = std::abs(x);
   if (size > 1) [[unlikely]] {
     ThrowInputOutOfRange();
   }
-  return radians * (size == 0.5 ? kDegreesPerRadianOfHalf : kDegreesPerRadian);
+  return size == 0.5 ? std::copysign(30, x) : std::asin(x) * kDegreesPerRadian;
 }
 
-double AsinDegrees(double x) { return InverseInDegrees(x, std::asin(x)); }
-
-double AcosDegrees(double x) { return InverseInDegrees(x, std::acos(x)); }
+double AcosDegrees(double x) {
+  return x > 0.5 && x <= 1 ? std::acos(x) * kDegreesPerRadian
+                           : 90 - AsinDegrees(x);
+}
 
 double AtanDegrees(double x) { return std::atan(x) * kDegreesPerRadian; }
 

@@ -479,6 +479,7 @@ absl::Mutex& ClientContext::AwaitMutex() { return gAwaitMutex; }
 void ClientContext::Notify() { absl::MutexLock wake{gAwaitMutex}; }
 
 void ClientContext::Block(const absl::Condition& ready) {
+  TaskScheduler::BlockingScope blocking;
   while (!gAwaitMutex.AwaitWithTimeout(ready, TimeLeft(query_deadline)) ||
          IsInterrupted()) {
     InterruptCheck();

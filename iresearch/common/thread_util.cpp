@@ -16,6 +16,7 @@
 #include "iresearch/common/thread.hpp"
 #include "iresearch/common/time_point.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 
 namespace duckdb {
 
@@ -23,6 +24,7 @@ void ThreadUtil::SleepMs(idx_t sleep_ms, optional_ptr<ClientContext> context) {
   auto start_time = TimePoint::Tick();
   static constexpr idx_t DEFAULT_SLEEP_INTERVAL_MS = 100;
 
+  TaskScheduler::BlockingScope blocking;
   while (true) {
     if (context) {
       context->InterruptCheck();

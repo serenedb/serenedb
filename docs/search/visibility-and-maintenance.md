@@ -60,7 +60,7 @@ A merge has to be worth the bytes it rewrites: one that would rewrite more than 
 
 `SET GLOBAL compaction_threads = N` sets the threads of each background merge, at most 1024, and `0` returns to half of `threads`: raise it to finish compaction sooner after a bulk load, lower it to leave more of the machine to queries. A merge that finishes starts the next one while there is something to merge.
 
-`SET GLOBAL compaction_max_merges = N` limits how much background compaction adds to a busy server: while N merges of any kind run at once, background compaction starts no new one and no table settles, and the tables held back start, the longest-waiting first, as merges finish. Merges that `VACUUM` runs and writes of a table's in-memory rows to its segments count toward the limit but never wait for it. `0`, the default, sets no limit. In [`sdb_metrics`](#sdb-metrics), `compaction_active` counts the merges the limit compares against, and `compaction_pending` the tables held back; [`sdb_merges`](#sdb-merges) lists those merges and tables.
+`SET GLOBAL compaction_max_merges = N` limits how much background compaction adds to a busy server. It counts every merge running on the server, in every database: background ones, those `VACUUM` runs, the rewrite of the segment with the most deletes and updates when a table frees [write memory](#write-memory), every write of a table's in-memory rows to a segment, whether the table, `VACUUM (FLUSH_*)` or an index build starts it, and every merge of those rows into an in-memory batch of at least [`row_group_size`](../reference/sql/statements/create-table.md#table-options) rows. Only background compaction waits for it: while N merges run, no further table is checked for merges or settled, and the tables held back are checked as merges finish, the longest-waiting first. Every other merge starts at once. A write that puts its rows on disk as segments of its own, as a large `INSERT` or `COPY` or an index build does, runs no merge and does not count, and neither do smaller in-memory batches, which are joined without a merge. `0`, the default, sets no limit. In [`sdb_metrics`](#sdb-metrics), `compaction_active` counts the merges the limit compares against, and `compaction_pending` the tables held back. A held table waits for its next check, not with a merge queued, and may find nothing to merge when its turn comes. [`sdb_merges`](#sdb-merges) lists the running merges and the held tables of the current database.
 
 - **Disable** background compaction with `compaction_interval = 0`, in `WITH` at creation or later with [`ALTER TABLE ... SET`](../reference/sql/statements/alter-table.md#set--reset-table-options) for a table and `ALTER INDEX ... SET` for an index on a view. Segments are then merged only when you ask for it, the table is not settled in the background, and the rows it holds in memory reach its segments when they grow to [`segment_memory_max`](#write-memory), at a checkpoint or with `VACUUM (FLUSH_TABLE)`.
 - **Enable** it again, or change how often it runs, the same way with a non-zero interval. `RESET (compaction_interval)` returns to the session default. The change applies to the running background task at once.
@@ -227,16 +227,16 @@ The `sdb_merges` system table lists the merges running now, one row each, and `s
 | `vacuum` | `VACUUM (COMPACT_*)` |
 | `rewrite` | The rewrite of the segment with the most deletes and updates, when a table frees [write memory](#write-memory) |
 | `write_out` | The write of the rows a table holds in memory to a segment, on its own or with `VACUUM (FLUSH_*)` |
-| `pieces` | A merge of the rows a table holds in memory into a larger batch, still in memory |
+| `pieces` | A merge of at least `row_group_size` rows a table holds in memory into a larger batch, still in memory. Smaller batches are joined without a merge and are not listed |
 
-While [`compaction_max_merges`](#background-compaction) holds back the background compaction of a table, `sdb_merges` shows a `waiting` row for that table instead of a `running` one, with `NULL` in the columns of a running merge.
+While [`compaction_max_merges`](#background-compaction) holds back the next background compaction check of a table, `sdb_merges` shows a `waiting` row for that table, with `NULL` in the columns of a running merge. When its turn comes, the check may find nothing to merge, and the row goes without a merge appearing.
 
 | Column | Description |
 | :--- | :--- |
 | `merge_id` | Id of the segment the merge writes; `NULL` on a `waiting` row |
 | `relation_id` | Oid of the table or inverted index on a view |
 | `origin` | What started the merge, from the table above |
-| `state` | `running`, or `waiting` for a table whose background compaction waits for a free merge |
+| `state` | `running`, or `waiting` for a table whose next background compaction check waits for a free merge |
 | `waiting_since` | When the table started waiting |
 | `started` | When the merge started |
 | `elapsed_ms` | Time since it started, in ms |

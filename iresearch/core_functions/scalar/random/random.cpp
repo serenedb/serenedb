@@ -29,7 +29,7 @@ std::optional<timestamp_t> TimestampOf(hugeint_t uuid) {
 	const auto bits = UpperBits(uuid);
 	switch (VersionOf(uuid).value_or(0)) {
 	case 1: {
-		constexpr int64_t gregorian_to_unix_epoch = 141427 * Interval::SECS_PER_DAY * Interval::MICROS_PER_SEC;
+		constexpr int64_t gregorian_to_unix_epoch = 141427 * Interval::MICROS_PER_DAY;
 		const auto ticks = (bits & 0xFFF) << 48 | (bits >> 16 & 0xFFFF) << 32 | bits >> 32;
 		return timestamp_t {static_cast<int64_t>(ticks / 10) - gregorian_to_unix_epoch};
 	}

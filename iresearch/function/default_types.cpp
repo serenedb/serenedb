@@ -27,7 +27,7 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/oid.h"
+#include "catalog/oid.hpp"
 #include "iresearch/common/types/decimal.hpp"
 #include "iresearch/common/types/geometry_crs.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
@@ -164,8 +164,8 @@ void AddText(TypeConstructorSet& constructors) {
 
 void AddInterval(TypeConstructorSet& constructors) {
   constructors.AddFunction(TypeConstructor::Identity(constructors.name));
-  constructors.AddFunction(TypeConstructor{
-    Modifier("precision", LogicalType::UTINYINT), BaseType});
+  constructors.AddFunction(
+    TypeConstructor{Modifier("precision", LogicalType::UTINYINT), BaseType});
 }
 
 void AddEnum(TypeConstructorSet& constructors) {
@@ -281,8 +281,7 @@ LogicalType BindGeometry(BindLogicalTypeInput& input) {
   if (const auto crs = CoordinateReferenceSystem::TryIdentify(text)) {
     return LogicalType::GEOMETRY(crs->GetDefinition());
   }
-  if (input.context &&
-      Settings::Get<IgnoreUnknownCrsSetting>(*input.context)) {
+  if (input.context && Settings::Get<IgnoreUnknownCrsSetting>(*input.context)) {
     return LogicalType::GEOMETRY();
   }
   ThrowInvalidModifier(
@@ -450,8 +449,7 @@ class DefaultTypes final {
       type.name,
       DefaultType{
         .oid = static_cast<Oid>(type.oid),
-        .schema =
-          static_cast<Oid>(row ? row->nsp : irs::pg::kPgCatalogSchema),
+        .schema = static_cast<Oid>(row ? row->nsp : irs::pg::kPgCatalogSchema),
         .definition = std::move(definition),
       });
   }

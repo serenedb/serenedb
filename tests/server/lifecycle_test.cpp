@@ -24,7 +24,7 @@
 #include <iresearch/common/file_system.hpp>
 #include <string>
 
-#include "server/utils/lifecycle.h"
+#include "server/utils/lifecycle.hpp"
 
 namespace sdb::lifecycle {
 namespace {

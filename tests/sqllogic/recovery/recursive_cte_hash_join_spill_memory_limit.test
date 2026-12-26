@@ -1,0 +1,27 @@
+statement ok
+SET GLOBAL memory_limit = '64MB';
+
+
+statement ok
+SET threads = 2;
+
+
+# The NOT IN's hash join spills in the later iterations, whose builds start from one partition and repartition
+query
+WITH RECURSIVE r(i, a, c) AS (
+	SELECT 0, x % 3, repeat('p', 500) || x FROM range(8) t(x)
+	UNION ALL
+	SELECT o.i + 1, (o.a + m) % 5, o.c || m FROM r o, range(4) t(m)
+	WHERE o.i < 7 AND row(o.a, o.c) NOT IN (SELECT n.a, n.c || 'z' FROM r n)
+)
+SELECT i, count(*) AS n FROM r GROUP BY i ORDER BY i;
+----
+i	n
+0	8
+1	32
+2	128
+3	512
+4	2048
+5	8192
+6	32768
+7	131072

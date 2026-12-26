@@ -1816,7 +1816,9 @@ bool RowLexer::Finish(RowCursor& cursor, const char* data, idx_t base,
     return true;
   }
   bool unfinished = false;
+  bool open_escape = false;
   if (!dialect.duckdb) {
+    open_escape = dialect.backslash && c.escape_carry;
     c.escape_carry = 0;
     unfinished = c.in_quotes != 0;
   } else if (c.in_quotes && !c.escape_carry) {
@@ -1888,7 +1890,7 @@ bool RowLexer::Finish(RowCursor& cursor, const char* data, idx_t base,
       if (row && fields) {
         fields->Reserve(columns + pads);
         auto position = static_cast<uint32_t>(end - c.anchor);
-        if (dialect.strip_carriage && c.after_plain_cr) {
+        if (open_escape || (dialect.strip_carriage && c.after_plain_cr)) {
           position--;
         }
         if (c.pending_flag) {

@@ -110,6 +110,12 @@ SHAPES = [
     ("the last 1200 rows, fetched after a sort", " ORDER BY i DESC LIMIT 1200", []),
 ]
 
+LONG_CODECS = [("un", "uncompressed"), ("pl", "lz4"), ("p", "fsst"), ("d", "dict_fsst")]
+LONG = (
+    "CASE WHEN i % 7 = 3 THEN NULL WHEN i % 11 = 0 THEN '' WHEN i % 5 = 0 THEN repeat('ж', 2047 + i % 3) "
+    "WHEN i % 13 = 0 THEN repeat('ab', 2500) ELSE repeat('xyz', i % 40) END"
+)
+
 HALVES = {
     "few": ("CASE WHEN i % 7 = 3 THEN NULL WHEN i % 7 = 5 THEN '' ELSE 'слово ' || i % 5 END", "DICT_LZ4"),
     "own": ("CASE WHEN i % 7 = 3 THEN NULL WHEN i % 11 = 5 THEN '' ELSE 'строка ' || i * 7919 END", "FSST"),
@@ -156,6 +162,20 @@ for dataset, columns in DATASETS:
             for first in range(0, len(filters), 16):
                 wrong = [differs(table, where, listed, test, name) for listed, test in filters[first:first + 16]]
                 t.expect(f"SELECT {' + '.join(wrong)} AS mismatches", ["mismatches"], [[0]])
+
+t.part()
+t.section("Strings of 4096 bytes and more: an uncompressed block keeps them outside, so their length is not in it.")
+t.statement("CREATE TABLE spp_long (i INT, " + ", ".join(f"{name} TEXT USING COMPRESSION {codec}"
+                                                         for name, codec in LONG_CODECS)
+            + ") WITH (compaction_interval = 0)")
+t.statement(f"INSERT INTO spp_long SELECT i, {', '.join([LONG] * len(LONG_CODECS))} FROM range(3000) r(i)")
+t.statement("VACUUM (FLUSH_TABLE) spp_long")
+for shape in ("", " WHERE i % 3 <> 1", " WHERE i % 101 = 5", " WHERE un <> ''", " ORDER BY i DESC LIMIT 60"):
+    for form in ("octet_length({})", "length({})", "left({}, 3)", "substr({}, 4090, 12)"):
+        computed = ", ".join(f"{form.format(name)} AS {name}" for name, _ in LONG_CODECS)
+        wrong = " OR ".join(f"k.{name} IS DISTINCT FROM " + form.format(f"s.{name} || ''") for name, _ in LONG_CODECS)
+        t.expect(f"SELECT count(*) AS mismatches FROM (SELECT i, {computed} FROM spp_long{shape}) k "
+                 f"JOIN spp_long s USING (i) WHERE {wrong}", ["mismatches"], [[0]])
 
 t.part()
 t.section("Two segments merge into one with a block for each, so the rows of one vector come from two blocks: of "

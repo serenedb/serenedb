@@ -13,7 +13,7 @@ query
 SELECT pg_get_indexdef('sfd_a'::regclass) AS def;
 ----
 def
-CREATE INDEX sfd_a ON public.sfd_t USING inverted ((s.a))
+CREATE INDEX sfd_a ON public.sfd_t USING inverted (((s).a))
 
 
 statement ok
@@ -52,11 +52,47 @@ query
 SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = 's'::regclass;
 ----
 def
-CHECK ((s.n > 0))
+CHECK (((s).n > 0))
 
 
 statement ok
 DROP TABLE s;
+
+
+# The table gets a column with the name of the field, so what is printed can't mean
+# that column.
+statement ok
+CREATE TABLE sfd_named (sfd_named STRUCT(x INT, y STRUCT(z INT)), n INT GENERATED ALWAYS AS (sfd_named.x + 1) STORED, CONSTRAINT sfd_field CHECK (sfd_named.y.z > 0));
+
+
+statement ok
+CREATE INDEX sfd_named_i ON sfd_named USING inverted ((sfd_named.x));
+
+
+statement ok
+CREATE VIEW sfd_named_w AS SELECT sfd_named.x, sfd_named.y.z AS deep FROM sfd_named;
+
+
+statement ok
+ALTER TABLE sfd_named ADD COLUMN x INT, ADD COLUMN y STRUCT(z INT);
+
+
+query
+SELECT pg_get_indexdef('sfd_named_i'::regclass) AS index, pg_get_constraintdef(c.oid) AS check, pg_get_expr(d.adbin, d.adrelid) AS generated FROM pg_constraint c, pg_attrdef d WHERE c.conname = 'sfd_field' AND d.adrelid = 'sfd_named'::regclass;
+----
+index	check	generated
+CREATE INDEX sfd_named_i ON public.sfd_named USING inverted (((sfd_named).x))	CHECK (((sfd_named).y.z > 0))	((sfd_named).x + 1)
+
+
+query
+SELECT pg_get_viewdef('sfd_named_w') AS def;
+----
+def
+ SELECT (sfd_named).x, (sfd_named).y.z AS deep FROM sfd_named;
+
+
+statement ok
+DROP TABLE sfd_named CASCADE;
 
 
 # Each of two columns has a field with the name of the other one.

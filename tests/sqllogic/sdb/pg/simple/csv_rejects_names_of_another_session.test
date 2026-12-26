@@ -1,0 +1,50 @@
+control substitution on
+
+# Whether a name of a rejects table is taken depends on the session alone, not on what
+# another one has read before.
+
+statement ok
+COPY (SELECT 'bad' AS a) TO '${__TEST_DIR__}/crn_bad.csv' (HEADER);
+
+connection crn_first
+query
+SELECT a FROM read_csv('${__TEST_DIR__}/crn_bad.csv', columns = {'a': 'INTEGER'}, header = true, rejects_table = 'crn_errors');
+----
+a
+
+
+connection crn_second
+query
+SELECT a FROM read_csv('${__TEST_DIR__}/crn_bad.csv', columns = {'a': 'INTEGER'}, header = true, store_rejects = true);
+----
+a
+
+
+connection crn_second
+statement error
+SELECT a FROM read_csv('${__TEST_DIR__}/crn_bad.csv', columns = {'a': 'INTEGER'}, header = true, rejects_table = 'crn_errors');
+----
+db error: ERROR: Reject Scan Table name "reject_scans" is already in use. Either drop the used name(s), or give other name options in the CSV Reader function.
+
+
+connection crn_second
+statement error
+SELECT a FROM read_csv('${__TEST_DIR__}/crn_bad.csv', columns = {'a': 'INTEGER'}, header = true, rejects_table = 'crn_others');
+----
+db error: ERROR: Reject Scan Table name "reject_scans" is already in use. Either drop the used name(s), or give other name options in the CSV Reader function.
+
+
+connection crn_first
+query
+SELECT count(*) AS n FROM crn_errors;
+----
+n
+1
+
+
+connection crn_second
+query
+SELECT count(*) AS n FROM reject_errors;
+----
+n
+1

@@ -1,0 +1,56 @@
+# What a query reads while it is planned, such as the values that become the columns
+# of a PIVOT, holds only the rows of a partial index too.
+
+statement ok
+CREATE TABLE ipp_t (id INT PRIMARY KEY, k INT, t TEXT);
+
+statement ok
+INSERT INTO ipp_t SELECT i, i % 4, 'cat' FROM generate_series(1, 100) AS g(i);
+
+statement ok
+CREATE INDEX ipp_i ON ipp_t USING inverted (t) WHERE k = 1;
+
+statement ok
+VACUUM (FLUSH_TABLE) ipp_t;
+
+query
+PIVOT (SELECT k, id FROM ipp_i) ON k USING count(id);
+----
+1
+25
+
+query
+PIVOT ipp_i ON k USING count(id) GROUP BY t;
+----
+t	1
+cat	25
+
+query
+PIVOT ipp_t ON k IN (SELECT k FROM ipp_i) USING count(id) GROUP BY t;
+----
+t	1
+cat	25
+
+query
+WITH once AS MATERIALIZED (SELECT * FROM ipp_i) PIVOT once ON k USING count(id) GROUP BY t;
+----
+t	1
+cat	25
+
+statement ok
+PREPARE ipp_p AS SELECT count(*) AS n FROM ipp_i WHERE id > $1;
+
+query
+EXECUTE ipp_p(50);
+----
+n
+12
+
+statement ok
+CREATE TABLE ipp_copy AS PIVOT ipp_i ON k USING count(id) GROUP BY t;
+
+query
+SELECT * FROM ipp_copy;
+----
+t	1
+cat	25

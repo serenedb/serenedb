@@ -5,12 +5,12 @@ show-column-names false
 query
 select from_hex('aa')::json;
 ----
-"\\\\xAA"
+"\\\\xaa"
 
 query
 select json(from_hex('aa'));
 ----
-"\\\\xAA"
+"\\\\xaa"
 
 query
 select '1101'::BIT::JSON

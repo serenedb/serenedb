@@ -177,6 +177,8 @@ const SQLStatement& ClientContext::ExecutedBy(
 sdb::catalog::Isolation ClientContext::SupportedIsolation(
   TransactionIsolationLevel level) {
   switch (level) {
+    case TransactionIsolationLevel::READ_UNCOMMITTED:
+      return sdb::catalog::Isolation::ReadUncommitted;
     case TransactionIsolationLevel::READ_COMMITTED:
       return sdb::catalog::Isolation::ReadCommitted;
     case TransactionIsolationLevel::REPEATABLE_READ:
@@ -186,7 +188,8 @@ sdb::catalog::Isolation ClientContext::SupportedIsolation(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("transaction isolation level \"", magic_enum::enum_name(level),
                 "\" is not supported"),
-        ERR_HINT("Available values: repeatable read, read committed."));
+        ERR_HINT("Available values: repeatable read, read committed, read "
+                 "uncommitted."));
   }
 }
 
@@ -489,7 +492,7 @@ std::shared_ptr<PreparedStatementData> ClientContext::Plan(
   }
   planned_properties = &planner.properties;
   if (planner.properties.bound_all_parameters) {
-    OnBoundPlan(*planner.binder, *planner.plan, *prepared);
+    OnShownPlan(*planner.binder, *planner.plan, *prepared);
     planner.Optimize();
   }
   prepared->properties = planner.properties;

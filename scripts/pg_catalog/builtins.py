@@ -199,11 +199,12 @@ def generate(gen):
     listed = {proc.oid for proc in procs}
     gen.write('pg_proc_identities.gen.inc', [
         f'{{{nsp}, {cpp_str(name)}, {cpp_char(kind)}, {cpp_str(argtypes)}, '
-        f'{oid}, {setof}}},'
-        for nsp, name, kind, argtypes, oid, setof in sorted(
+        f'{oid}, {setof}, {cpp_char(volatility)}}},'
+        for nsp, name, kind, argtypes, oid, setof, volatility in sorted(
             (int(row['pronamespace']), row['proname'], row['prokind'],
              row['proargtypes'], int(row['oid']),
-             oid(row['prorettype']) if row['proretset'] == 't' else 0)
+             oid(row['prorettype']) if row['proretset'] == 't' else 0,
+             row['provolatile'])
             for row in gen.rows['pg_proc'] if int(row['oid']) not in listed)])
     descriptions(gen, types)
     operators(gen)

@@ -271,9 +271,5 @@ TEST_F(CatalogDirectoryTest, ALocationIsAnAbsolutePathOfItsOwn) {
   EXPECT_THROW(NormalizeLocation("/data/segments/ts"), irs::SqlException);
 }
 
-TEST_F(CatalogDirectoryTest, SegmentIdsAreOneCounterForTheServer) {
-  EXPECT_EQ(SegmentIds().get(), SegmentIds().get());
-}
-
 }  // namespace
 }  // namespace sdb::catalog

@@ -84,6 +84,11 @@ void TakeParameters(ParsedFunction& function,
       parameter.type = TypeNamed(parameter.name);
       parameter.name = {};
     }
+    if (!positional && parameter.name.empty()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG("syntax error: a parameter of a macro needs a name"));
+    }
     if (!parameter.name.empty() && !names.insert(parameter.name).second) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
                       ERR_MSG("Duplicate parameter '", parameter.name,
@@ -258,10 +263,47 @@ ParameterClause PEGTransformerFactory::TransformDefaultParameter(
   return parameter;
 }
 
+ParameterClause PEGTransformerFactory::TransformNameModeParameter(
+  PEGTransformer& transformer, const Identifier& name,
+  const ParameterMode& mode, const LogicalType& type) {
+  return {.name = name, .type = type, .mode = mode};
+}
+
 ParameterClause PEGTransformerFactory::TransformModeParameter(
   PEGTransformer& transformer, const ParameterMode& mode,
-  const Identifier& name, const std::optional<LogicalType>& type) {
-  return {.name = name, .type = type, .mode = mode};
+  ParameterClause parameter) {
+  parameter.mode = mode;
+  return parameter;
+}
+
+ParameterClause PEGTransformerFactory::TransformTypedParameter(
+  PEGTransformer& transformer, ParameterClause parameter,
+  const LogicalType& type) {
+  if (parameter.name.empty()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("syntax error: the name of a parameter is a single word"));
+  }
+  parameter.type = type;
+  return parameter;
+}
+
+ParameterClause PEGTransformerFactory::TransformLoneParameter(
+  PEGTransformer& transformer, ParameterClause parameter) {
+  if (!parameter.name.empty()) {
+    parameter.type.reset();
+  }
+  return parameter;
+}
+
+ParameterClause PEGTransformerFactory::TransformTypeOrName(
+  PEGTransformer& transformer, const LogicalType& type,
+  std::span<const MatcherToken> tokens) {
+  ParameterClause parameter{.type = type};
+  if (tokens.size() == 1) {
+    parameter.name = QualifiedName::Parse(tokens.front().text).name;
+  }
+  return parameter;
 }
 
 ParameterClause PEGTransformerFactory::TransformSimpleParameter(

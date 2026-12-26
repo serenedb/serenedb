@@ -838,7 +838,7 @@ std::unique_ptr<MergeQueryNode> Binder::MergeOf(
       update->exclude_columns.insert(target.names.bound[column]);
     }
   }
-  const bool is_written = conflict.set_info != nullptr;
+  const bool is_written = !!conflict.set_info;
   if (!is_written && (per_row || !by_name)) {
     conflict.set_info =
       ReplaceAll(target, WrittenColumns(node, target, columns), in_keys);
@@ -1059,11 +1059,7 @@ BoundStatement Binder::BindNode(InsertQueryNode& node) {
 }
 
 BoundStatement Binder::BindInsert(InsertQueryNode& node, WriteTarget target) {
-  if (node.default_values && target.rows.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                    ERR_MSG("cannot insert into table \"", target.name,
-                            "\" with no columns"));
-  }
+  target.RequireStoredColumn();
   if (auto expanded = TryExpandTriggers(node, target)) {
     return std::move(*expanded);
   }

@@ -1,0 +1,38 @@
+statement ok
+CREATE TABLE chain_duplicates (id int, doc json);
+
+
+statement ok
+INSERT INTO chain_duplicates VALUES
+  (1, '{"a": {"b": 1}, "a": {"b": 2}}'),
+  (2, '{"a": {"c": 1}, "a": {"b": 2}}'),
+  (3, '{"a": {"b": 1}, "a": {"c": 2}}'),
+  (4, '{"a": {"b": 1, "b": 2}}'),
+  (5, '{"a": [7, 8], "a": {"b": 2, "0": "key"}}'),
+  (6, '{"a": null, "a": {"b": 2}}');
+
+
+query
+SELECT id, doc->'a'->>'b' AS chain, doc#>>'{a,b}' AS path, json_extract_path_text(doc, 'a', 'b') AS call, doc->'a'->>0 AS index
+FROM chain_duplicates
+ORDER BY id;
+----
+id	chain	path	call	index
+1	1	1	1	NULL
+2	NULL	NULL	NULL	NULL
+3	1	1	1	NULL
+4	1	1	1	NULL
+5	NULL	NULL	NULL	7
+6	NULL	NULL	NULL	NULL
+
+
+query
+SELECT count(*) FILTER (WHERE doc->'a'->>'b' IS DISTINCT FROM (doc->'a')::text::json->>'b') AS different
+FROM chain_duplicates;
+----
+different
+0
+
+
+statement ok
+DROP TABLE chain_duplicates;

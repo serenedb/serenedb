@@ -9,6 +9,7 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 #include <bit>
@@ -193,15 +194,18 @@ struct ListConcatInputData {
   VectorIterator<list_entry_t> list_data;
 };
 
+bool AllListsAreNull(const std::vector<ListConcatInputData>& input_data,
+                     idx_t row) {
+  return absl::c_none_of(input_data, [&](const auto& input) {
+    return input.list_data[row].IsValid();
+  });
+}
+
 template<typename T>
 void ListConcatTyped(const std::vector<ListConcatInputData>& input_data,
-                     const std::vector<bool>& row_invalid, Vector& result,
-                     idx_t count) {
+                     bool may_be_null, Vector& result, idx_t count) {
   idx_t total = 0;
   for (idx_t r = 0; r < count; r++) {
-    if (row_invalid[r]) {
-      continue;
-    }
     for (auto& input : input_data) {
       auto list_val = input.list_data[r];
       if (list_val.IsValid()) {
@@ -222,7 +226,7 @@ void ListConcatTyped(const std::vector<ListConcatInputData>& input_data,
     auto result_writer = FlatVector::Writer<list_entry_t>(result, count);
     idx_t offset = base;
     for (idx_t r = 0; r < count; r++) {
-      if (row_invalid[r]) {
+      if (may_be_null && AllListsAreNull(input_data, r)) {
         result_writer.WriteNull();
         continue;
       }
@@ -272,57 +276,51 @@ void ListConcatFunction(DataChunk& args, ExpressionState& state, Vector& result,
 
   // the || operator yields NULL when every input is NULL, while list_concat
   // skips NULLs
-  std::vector<bool> row_invalid(count, is_operator);
-  if (is_operator) {
-    for (auto& input : input_data) {
-      for (idx_t r = 0; r < count; r++) {
-        if (input.list_data[r].IsValid()) {
-          row_invalid[r] = false;
-        }
-      }
-    }
-  }
+  const bool may_be_null =
+    is_operator && absl::c_all_of(input_data, [](const auto& input) {
+      return input.list_data.CanHaveNull();
+    });
 
   switch (ListType::GetChildType(result.GetType()).InternalType()) {
     case PhysicalType::BOOL:
-      return ListConcatTyped<bool>(input_data, row_invalid, result, count);
+      return ListConcatTyped<bool>(input_data, may_be_null, result, count);
     case PhysicalType::INT8:
-      return ListConcatTyped<int8_t>(input_data, row_invalid, result, count);
+      return ListConcatTyped<int8_t>(input_data, may_be_null, result, count);
     case PhysicalType::INT16:
-      return ListConcatTyped<int16_t>(input_data, row_invalid, result, count);
+      return ListConcatTyped<int16_t>(input_data, may_be_null, result, count);
     case PhysicalType::INT32:
-      return ListConcatTyped<int32_t>(input_data, row_invalid, result, count);
+      return ListConcatTyped<int32_t>(input_data, may_be_null, result, count);
     case PhysicalType::INT64:
-      return ListConcatTyped<int64_t>(input_data, row_invalid, result, count);
+      return ListConcatTyped<int64_t>(input_data, may_be_null, result, count);
     case PhysicalType::INT128:
-      return ListConcatTyped<hugeint_t>(input_data, row_invalid, result, count);
+      return ListConcatTyped<hugeint_t>(input_data, may_be_null, result, count);
     case PhysicalType::UINT8:
-      return ListConcatTyped<uint8_t>(input_data, row_invalid, result, count);
+      return ListConcatTyped<uint8_t>(input_data, may_be_null, result, count);
     case PhysicalType::UINT16:
-      return ListConcatTyped<uint16_t>(input_data, row_invalid, result, count);
+      return ListConcatTyped<uint16_t>(input_data, may_be_null, result, count);
     case PhysicalType::UINT32:
-      return ListConcatTyped<uint32_t>(input_data, row_invalid, result, count);
+      return ListConcatTyped<uint32_t>(input_data, may_be_null, result, count);
     case PhysicalType::UINT64:
-      return ListConcatTyped<uint64_t>(input_data, row_invalid, result, count);
+      return ListConcatTyped<uint64_t>(input_data, may_be_null, result, count);
     case PhysicalType::UINT128:
-      return ListConcatTyped<uhugeint_t>(input_data, row_invalid, result,
+      return ListConcatTyped<uhugeint_t>(input_data, may_be_null, result,
                                          count);
     case PhysicalType::FLOAT:
-      return ListConcatTyped<float>(input_data, row_invalid, result, count);
+      return ListConcatTyped<float>(input_data, may_be_null, result, count);
     case PhysicalType::DOUBLE:
-      return ListConcatTyped<double>(input_data, row_invalid, result, count);
+      return ListConcatTyped<double>(input_data, may_be_null, result, count);
     case PhysicalType::INTERVAL:
-      return ListConcatTyped<interval_t>(input_data, row_invalid, result,
+      return ListConcatTyped<interval_t>(input_data, may_be_null, result,
                                          count);
     case PhysicalType::VARCHAR:
-      return ListConcatTyped<string_t>(input_data, row_invalid, result, count);
+      return ListConcatTyped<string_t>(input_data, may_be_null, result, count);
     default:
       break;
   }
 
   auto result_writer = FlatVector::Writer<list_entry_t>(result, count);
   for (idx_t r = 0; r < count; r++) {
-    if (row_invalid[r]) {
+    if (may_be_null && AllListsAreNull(input_data, r)) {
       result_writer.WriteNull();
       continue;
     }
@@ -500,7 +498,9 @@ std::unique_ptr<FunctionData> BindConcatFunction(
   auto& context = input.GetClientContext();
   auto& bound_function = input.GetBoundFunction();
   auto& arguments = input.GetArguments();
-  return BindConcatFunctionInternal(context, bound_function, arguments, false);
+  const bool is_array_cat = bound_function.GetName() == "array_cat";
+  return BindConcatFunctionInternal(context, bound_function, arguments,
+                                    is_array_cat);
 }
 
 std::unique_ptr<FunctionData> BindConcatOperator(

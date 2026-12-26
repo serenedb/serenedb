@@ -16,6 +16,11 @@ SELECT array_cat([1, 2], [3, 4])
 {1,2,3,4}
 
 query
+SELECT array_cat(NULL::INT[], NULL::INT[]), list_concat(NULL::INT[], NULL::INT[]), array_concat(NULL::INT[], NULL::INT[])
+----
+NULL	{}	{}
+
+query
 SELECT list_concat(NULL, [3, 4])
 ----
 {3,4}

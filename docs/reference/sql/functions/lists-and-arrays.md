@@ -35,7 +35,7 @@ Positions in a list start at 1.
 | [`array_aggregate(list, function_name, ...)`](#list_aggregatelist-function_name-) | Same as `list_aggregate`. |
 | [`array_append(list, element)`](#list_appendlist-element) | Same as `list_append`. |
 | [`array_apply(list, lambda(x))`](#list_transformlist-lambdax) | Same as `list_transform`. |
-| [`array_cat(list_1, ..., list_n)`](#list_concatlist_1--list_n) | Same as `list_concat`. |
+| [`array_cat(list_1, ..., list_n)`](#list_concatlist_1--list_n) | Same as `list_concat`, but `NULL` when every argument is `NULL`. |
 | [`array_concat(list_1, ..., list_n)`](#list_concatlist_1--list_n) | Same as `list_concat`. |
 | [`array_contains(list, element)`](#list_containslist-element) | Same as `list_contains`. |
 | [`array_cosine_distance(array1, array2)`](#array_cosine_distancearray1-array2) | Cosine distance of two arrays. |
@@ -326,7 +326,7 @@ Returns the result of the aggregate [`bool_or`](aggregates.md#general-aggregate-
 
 ### `list_concat(list_1, ..., list_n)`
 
-Joins any number of lists into one. `NULL` arguments are skipped. The operator <a href="#arg1--arg2"><code>&#124;&#124;</code></a> joins two lists. Aliases: `list_cat`, `array_concat`, `array_cat`.
+Joins any number of lists into one. `NULL` arguments are skipped. The operator <a href="#arg1--arg2"><code>&#124;&#124;</code></a> joins two lists. Aliases: `list_cat`, `array_concat` and `array_cat`, which returns `NULL` instead of an empty list when every argument is `NULL`.
 
 <SqlLogicTest id="reference/sql/functions/lists-and-arrays/list_concat" />
 

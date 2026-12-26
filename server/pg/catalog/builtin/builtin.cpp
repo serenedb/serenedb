@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/builtin/builtin.h"
+#include "pg/catalog/builtin/builtin.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
@@ -27,9 +27,9 @@
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <vector>
 
-#include "catalog/builtin.h"
-#include "pg/catalog/tables/tables.h"
-#include "pg/catalog/views/system_views.h"
+#include "catalog/builtin.hpp"
+#include "pg/catalog/tables/tables.hpp"
+#include "pg/catalog/views/system_views.hpp"
 
 using irs::pg::BuiltinType;
 using irs::pg::FindByOid;

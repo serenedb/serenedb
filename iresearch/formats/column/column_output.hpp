@@ -127,6 +127,10 @@ class ScanColumn {
   static std::optional<ScanColumn> Of(const duckdb::Expression& expr);
 
   ScanColumn ForBlock(const duckdb::BaseStatistics& stats) const noexcept {
+    if (_args.uncut != 0 && duckdb::StringStats::HasMaxStringLength(stats) &&
+        duckdb::StringStats::MaxStringLength(stats) <= _args.uncut) {
+      return {};
+    }
     auto column = *this;
     column._args.ascii =
       Derived() && stats.GetType().id() == duckdb::LogicalTypeId::VARCHAR &&
@@ -151,6 +155,11 @@ class ScanColumn {
     }
   }
   bool Derived() const noexcept { return _output != ColumnOutput::Values; }
+  bool Answers(const ScanColumn& input) const noexcept {
+    return _output == input._output ||
+           (input._output == ColumnOutput::NonZeroLength &&
+            _output == ColumnOutput::ByteLength);
+  }
   bool KeepsType() const noexcept {
     return !Derived() || _output == ColumnOutput::Substring;
   }
@@ -219,7 +228,6 @@ struct ScanFilter {
   bool TestsEmptiness() const noexcept {
     return input.Output() == ColumnOutput::NonZeroLength;
   }
-  bool AnsweredBy(const ScanColumn& column) const noexcept;
 
   ScanColumn input;
   std::unique_ptr<duckdb::TableFilter> filter;

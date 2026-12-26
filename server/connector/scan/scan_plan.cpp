@@ -405,7 +405,7 @@ bool AnswersFilter(const irs::ScanColumn& output,
     return true;
   }
   const auto split = irs::ScanFilter::Of(expr);
-  return split && (split->TestsEmptiness() || split->AnsweredBy(output));
+  return split && (split->TestsEmptiness() || output.Answers(split->input));
 }
 
 float StaticScoreFloor(const duckdb::Expression& expr, bool& exact) {

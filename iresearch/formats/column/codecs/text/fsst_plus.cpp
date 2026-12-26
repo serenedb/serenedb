@@ -415,6 +415,7 @@ struct Fetch {
   uint64_t ByteLength(const ColumnSegment&, const Header& h,
                       duckdb::data_ptr_t base, PackedReader& lengths,
                       uint32_t lo, const FrameMeta& f, uint32_t entry) {
+    ++walked;
     const auto [prefix, suffix] = EntryCodes(h, base, lengths, lo, f, entry);
     return decoder->DecodedSize(prefix.data(), prefix.size()) +
            decoder->DecodedSize(suffix.data(), suffix.size());

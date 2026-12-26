@@ -1035,6 +1035,7 @@ struct Fetch {
     if (groups.Empty()) {
       Open(segment, h, base);
     }
+    ++walked;
     const auto enc_off = groups.EntryOffset(offsets, f, lo, entry);
     const uint64_t enc = lengths.At(entry);
     const uint64_t lcp = lcps.At(entry);

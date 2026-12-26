@@ -1002,7 +1002,7 @@ struct Outputs<LeafT, ColumnOutput::Values> {
     if (!contains || dict_count == kFirstEntry) {
       return false;
     }
-    entries.Open();
+    entries.OpenFrames();
     auto* mask = verdicts.Mask(dict_count, negated);
     entries.ForEachContaining(contains->Needle(), [&](uint32_t e) {
       mask[e / 64] ^= uint64_t{1} << e % 64;

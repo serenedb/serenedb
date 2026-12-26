@@ -84,8 +84,14 @@ struct EntryFrames {
   }
 
   IRS_NO_INLINE void OpenLeaf() {
-    LoadFrames();
+    OpenFrames();
     leaf.emplace(*segment, *this);
+  }
+
+  void OpenFrames() {
+    if (frames.empty()) {
+      LoadFrames();
+    }
   }
 
   IRS_FORCE_INLINE void Allocate() {
@@ -613,15 +619,29 @@ Fetch& OpenFetch(const ColumnSegment& segment, ColumnFetchState& state,
   return fetch;
 }
 
-template<typename Fetch, ColumnOutput O>
+template<typename Scan>
+void DecodeWhenWorth(const ColumnSegment& segment, typename Scan::Fetch& fetch,
+                     const_data_ptr_t base) {
+  auto& frames = fetch.frames;
+  if (!frames.decoded &&
+      (fetch.Whole() || (frames.order.size() > 1 && fetch.PlanBatch(base)))) {
+    frames.decoded = DecodeWhole<Scan>(segment);
+  }
+}
+
+template<typename Scan, ColumnOutput O>
 void FetchLengths(const ColumnSegment& segment, ColumnFetchState& state,
                   const idx_t* rows, idx_t count, duckdb::Vector& result,
                   const duckdb::SelectionVector& result_sel,
                   idx_t result_offset) {
   auto* base = state.GetOrInsertHandle(segment).GetDataMutable();
-  auto& fetch = OpenFetch<Fetch>(segment, state, base);
+  auto& fetch = OpenFetch<typename Scan::Fetch>(segment, state, base);
   auto& frames = fetch.frames;
   fetch.Read(base, rows, count, result, result_sel, result_offset);
+  if constexpr (Scan::kShape == Shape::Dictionary &&
+                !Scan::Leaf::kStoredSizes) {
+    DecodeWhenWorth<Scan>(segment, fetch, base);
+  }
   auto* lengths = duckdb::FlatVector::GetDataMutable<int64_t>(result);
   const auto write = [&](idx_t at, uint64_t bytes) IRS_FORCE_INLINE {
     lengths[at] = static_cast<int64_t>(
@@ -633,8 +653,13 @@ void FetchLengths(const ColumnSegment& segment, ColumnFetchState& state,
                      IRS_FORCE_INLINE { write(at, value.GetSize()); });
     return;
   }
-  for (const auto& [entry, at] : frames.order) {
-    write(at, frames.ByteLength(segment, base, entry));
+  const auto& order = frames.order;
+  for (size_t i = 0; i < order.size(); ++i) {
+    if (i != 0 && order[i].entry == order[i - 1].entry) {
+      lengths[order[i].at] = lengths[order[i - 1].at];
+    } else {
+      write(order[i].at, frames.ByteLength(segment, base, order[i].entry));
+    }
   }
 }
 
@@ -678,13 +703,7 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
   auto& order = frames.order;
   const bool batched = order.size() > 1;
   if constexpr (Scan::kDecodesWhole) {
-    if (!frames.decoded) {
-      if (fetch.Whole()) {
-        frames.decoded = DecodeWhole<Scan>(segment);
-      } else if (batched && fetch.PlanBatch(base)) {
-        frames.decoded = DecodeWhole<Scan>(segment);
-      }
-    }
+    DecodeWhenWorth<Scan>(segment, fetch, base);
   } else {
     [[maybe_unused]] const bool whole = fetch.PlanBatch(base);
     SDB_ASSERT(!whole);
@@ -733,7 +752,7 @@ inline constexpr DecompressionFunction kCommonOutput = [] consteval {
   using Leaf = typename Scan::Leaf;
   auto f = kViaStrings<kStringDecompression<Scan>>;
   if constexpr (!kReadsText<O>) {
-    f.fetch_rows = FetchLengths<typename Scan::Fetch, O>;
+    f.fetch_rows = FetchLengths<Scan, O>;
   }
   if constexpr (kFromSizes<Leaf, O>) {
     f.prefix_bytes = PrefixBytes;

@@ -257,6 +257,7 @@ struct Fetch {
     if (groups.Empty()) {
       Open(h, base);
     }
+    ++walked;
     const auto [stream, first, count] =
       EntryTokens(table, groups, counts, f, lo, entry,
                   reinterpret_cast<const char*>(base + h.off_data));

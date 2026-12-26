@@ -243,8 +243,9 @@ bool ColFilterChain::AttachOutputSlot(irs::field_id field, duckdb::idx_t slot,
     if (c.field != field || !c.extract_path.empty()) {
       continue;
     }
-    if (!output.Derived() || (c.split && c.split->AnsweredBy(output.ForBlock(
-                                           c.reader->MergedStatistics())))) {
+    const auto& stats = c.reader->MergedStatistics();
+    if (!output.Derived() || (c.split && output.ForBlock(stats).Answers(
+                                           c.split->input.ForBlock(stats)))) {
       SDB_ASSERT(c.output_slots.empty() || c.column == output);
       c.output_slots.push_back(slot);
       c.column = output;

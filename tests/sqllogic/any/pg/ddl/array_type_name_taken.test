@@ -28,3 +28,32 @@ SELECT '{b}'::atn_w[] AS w, '{c}'::atn_w_1[] AS w1, '{a}'::_atn_w[] AS under, '{
 ----
 w	w1	under	free
 {b}	{c}	{a}	{d}
+
+# A new type takes over the name of an array type, which gets another one.
+
+statement ok
+CREATE TYPE atn_x AS ENUM ('x');
+
+statement ok
+CREATE TYPE _atn_x AS ENUM ('y');
+
+query
+SELECT t.typname AS type, a.typname AS array_type FROM pg_type t JOIN pg_type a ON a.oid = t.typarray
+WHERE t.typname IN ('atn_x', '_atn_x') ORDER BY 1;
+----
+type	array_type
+_atn_x	__atn_x_1
+atn_x	__atn_x
+
+# An array type is found by the name it is listed with.
+query
+SELECT '{x}'::__atn_x AS x, '{y}'::__atn_x_1 AS y, '{b}'::_atn_w_1 AS w, '{c}'::_atn_w_1_1 AS w1;
+----
+x	y	w	w1
+{x}	{y}	{b}	{c}
+
+query
+SELECT '__atn_x'::regtype AS x, '__atn_x_1'::regtype AS y, '_atn_w_1'::regtype AS w, to_regtype('_atn_x_1') AS none;
+----
+x	y	w	none
+atn_x[]	_atn_x[]	atn_w[]	NULL

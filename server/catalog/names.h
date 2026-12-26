@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/container/inlined_vector.h>
+
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <span>
 #include <string>
@@ -73,6 +75,8 @@ struct OwnTypes {
 };
 
 OwnTypes OwnTypesOf(const Object& object);
+std::string ArrayTypeName(const CatalogVersion& version, const Object& element);
+absl::InlinedVector<std::string_view, 4> ElementNamesOf(std::string_view array);
 
 struct NamedType {
   const Object* object = nullptr;

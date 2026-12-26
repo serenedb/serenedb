@@ -262,34 +262,6 @@ OwnType FindOwnType(const Session& session, uint64_t oid) {
                                      : OwnType{};
 }
 
-std::string ArrayTypeName(const catalog::CatalogVersion& version,
-                          const Object& element) {
-  const auto schema = version.SchemaOf(element);
-  const auto find = [&](std::string_view name) {
-    return version.Find(NameView{schema, NameSet::Types, name});
-  };
-  const auto name_of = [&](this const auto& self, std::string_view name,
-                           Oid type) -> std::string {
-    const auto is_taken = [&](std::string_view array) {
-      const auto by_array_of = [&](std::string_view other) {
-        const auto oid = find(other);
-        return oid != 0 && oid < type && self(other, oid) == array;
-      };
-      const auto rest = array.substr(1);
-      const auto end = rest.find_last_not_of("0123456789");
-      return find(array) != 0 || by_array_of(rest) ||
-             (end != std::string_view::npos && end + 1 < rest.size() &&
-              rest[end] == '_' && by_array_of(rest.substr(0, end)));
-    };
-    auto array = absl::StrCat("_", name);
-    for (size_t number = 1; is_taken(array); ++number) {
-      array = absl::StrCat("_", name, "_", number);
-    }
-    return array;
-  };
-  return name_of(element.header.name, TypeOidOf(element));
-}
-
 SystemText ArrayTypeNames::Of(const catalog::CatalogVersion& version,
                               const Object& element) {
   const auto schema = version.SchemaOf(element);
@@ -304,7 +276,7 @@ SystemText ArrayTypeNames::Of(const catalog::CatalogVersion& version,
   if (_unprefixed) {
     return SystemConcatText{{"_", name}};
   }
-  return ArrayTypeName(version, element);
+  return catalog::ArrayTypeName(version, element);
 }
 
 catalog::ProgressValue ProgressOf(duckdb::ClientContext& context,

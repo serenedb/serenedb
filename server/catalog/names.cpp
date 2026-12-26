@@ -24,6 +24,7 @@
 #include <absl/base/internal/endian.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <absl/strings/strip.h>
 
 #include <iresearch/common/type_visitor.hpp>
 #include <iresearch/common/types.hpp>
@@ -453,6 +454,48 @@ OwnTypes OwnTypesOf(const Object& object) {
   }
   const auto* type = object.If<TypeDefinition>();
   return type ? OwnTypes{object.header.oid, type->array_type} : OwnTypes{};
+}
+
+absl::InlinedVector<std::string_view, 4> ElementNamesOf(
+  std::string_view array) {
+  absl::InlinedVector<std::string_view, 4> names;
+  while (absl::ConsumePrefix(&array, "_")) {
+    names.push_back(array);
+    const auto end = array.find_last_not_of("0123456789");
+    if (end != std::string_view::npos && end + 1 != array.size() &&
+        array[end] == '_') {
+      names.push_back(array.substr(0, end));
+    }
+  }
+  return names;
+}
+
+std::string ArrayTypeName(const CatalogVersion& version,
+                          const Object& element) {
+  const auto schema = version.SchemaOf(element);
+  const auto find = [&](std::string_view name) {
+    return version.Find(NameView{schema, NameSet::Types, name});
+  };
+  const auto name_of = [&](this const auto& self, std::string_view name,
+                           Oid type) -> std::string {
+    auto front = absl::StrCat("_", name);
+    while (find(front) > type) {
+      front.insert(front.begin(), '_');
+    }
+    const auto is_taken = [&](std::string_view array) {
+      return find(array) != 0 ||
+             absl::c_any_of(ElementNamesOf(array), [&](std::string_view other) {
+               const auto oid = find(other);
+               return oid != 0 && oid < type && self(other, oid) == array;
+             });
+    };
+    auto array = front;
+    for (size_t number = 1; is_taken(array); ++number) {
+      array = absl::StrCat(front, "_", number);
+    }
+    return array;
+  };
+  return name_of(element.header.name, OwnTypesOf(element).type);
 }
 
 Oid OidOf(const NamedType& type) {

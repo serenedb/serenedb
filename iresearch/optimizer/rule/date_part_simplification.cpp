@@ -20,6 +20,7 @@
 #include "iresearch/optimizer/matcher/type_matcher.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -42,8 +43,8 @@ std::unique_ptr<Expression> DatePartSimplificationRule::Apply(
   LogicalOperator& op,
   std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
   bool is_root) {
-  auto& date_part = bindings[0].get().Cast<BoundFunctionExpression>();
-  auto& constant_expr = bindings[1].get().Cast<BoundConstantExpression>();
+  auto& date_part = downCast<BoundFunctionExpression>(bindings[0].get());
+  auto& constant_expr = downCast<BoundConstantExpression>(bindings[1].get());
   const auto& constant = constant_expr.GetValue();
 
   if (constant.IsNull()) {

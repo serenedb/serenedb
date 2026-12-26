@@ -16,9 +16,10 @@
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
+#include "iresearch/planner/operator/logical_join.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -160,7 +161,7 @@ void ProjectionPullup::PullUpColrefProjection(
   }
   ColumnBindingReplacer replacer;
   for (idx_t i = 0; i < proj.expressions.size(); i++) {
-    auto& colref = proj.expressions[i]->Cast<BoundColumnRefExpression>();
+    auto& colref = downCast<BoundColumnRefExpression>(*proj.expressions[i]);
     replacer.replacement_bindings.emplace_back(proj_bindings[i],
                                                colref.Binding());
   }
@@ -200,7 +201,7 @@ void ProjectionPullup::PullUpNonColrefProjection(
     // instead of null.
     if (parent_op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
         parent_op.type == LogicalOperatorType::LOGICAL_ANY_JOIN) {
-      auto& join = parent_op.Cast<LogicalComparisonJoin>();
+      auto& join = downCast<LogicalJoin>(parent_op);
       if (join.join_type == JoinType::LEFT ||
           join.join_type == JoinType::RIGHT ||
           join.join_type == JoinType::OUTER) {
@@ -223,7 +224,7 @@ void ProjectionPullup::PullUpNonColrefProjection(
   for (idx_t i = 0; i < proj.expressions.size(); i++) {
     if (proj.expressions[i]->GetExpressionType() ==
         ExpressionType::BOUND_COLUMN_REF) {
-      auto& colref = proj.expressions[i]->Cast<BoundColumnRefExpression>();
+      auto& colref = downCast<BoundColumnRefExpression>(*proj.expressions[i]);
       replacer.replacement_bindings.emplace_back(proj_bindings[i],
                                                  colref.Binding());
     }
@@ -296,7 +297,7 @@ void ProjectionPullup::CanPullThrough(
               return;
             }
 
-            auto& colref = child_expr->Cast<BoundColumnRefExpression>();
+            auto& colref = downCast<BoundColumnRefExpression>(*child_expr);
             auto entry = projection_map.find(colref.Binding());
 
             if (entry == projection_map.end()) {
@@ -360,25 +361,25 @@ void ProjectionPullup::VisitPathOperator(std::unique_ptr<LogicalOperator>& op) {
     }
     case LogicalOperatorType::LOGICAL_ANY_JOIN:
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
-      auto& comp_join = op->Cast<LogicalComparisonJoin>();
-      if (comp_join.join_type == JoinType::MARK ||
-          comp_join.join_type == JoinType::SINGLE) {
+      auto& join = downCast<LogicalJoin>(*op);
+      if (join.join_type == JoinType::MARK ||
+          join.join_type == JoinType::SINGLE) {
         break;  // bail
       }
 
       // We can pull through this operator, add it to the stack
       parents.push_back(*op);
-      if (comp_join.join_type == JoinType::SEMI ||
-          comp_join.join_type == JoinType::ANTI) {
+      if (join.join_type == JoinType::SEMI ||
+          join.join_type == JoinType::ANTI) {
         // LHS: can pull through
-        VisitChild(comp_join, 0);
+        VisitChild(join, 0);
 
         // RHS: Cannot pull through. Add a projection "barrier"
-        InsertProjectionBelowOp(op, comp_join.children[1], false);
+        InsertProjectionBelowOp(op, join.children[1], false);
       } else {
         // All other joins: recurse normally on both sides
-        VisitChild(comp_join, 0);
-        VisitChild(comp_join, 1);
+        VisitChild(join, 0);
+        VisitChild(join, 1);
       }
 
       PopParents(*op);
@@ -395,7 +396,7 @@ void ProjectionPullup::VisitPathOperator(std::unique_ptr<LogicalOperator>& op) {
       return;
     }
     case LogicalOperatorType::LOGICAL_PROJECTION: {
-      auto& proj = op->Cast<LogicalProjection>();
+      auto& proj = downCast<LogicalProjection>(*op);
       auto proj_bindings = proj.GetColumnBindings();
       // Check if all expressions are simple column refs
       // Cannot pull this projection up safely if any expression is not a column

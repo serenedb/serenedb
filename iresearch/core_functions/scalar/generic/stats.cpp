@@ -11,6 +11,7 @@
 
 #include "iresearch/core_functions/scalar/generic_functions.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -27,14 +28,14 @@ struct StatsBindData : public FunctionData {
   }
 
   bool Equals(const FunctionData& other_p) const override {
-    auto& other = other_p.Cast<StatsBindData>();
+    auto& other = downCast<StatsBindData>(other_p);
     return Value::NotDistinctFrom(stats, other.stats);
   }
 };
 
 void StatsFunction(DataChunk& args, ExpressionState& state, Vector& result) {
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-  auto& info = func_expr.BindInfo()->Cast<StatsBindData>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  auto& info = downCast<StatsBindData>(*func_expr.BindInfo());
   result.Reference(info.stats, count_t(args.size()));
 }
 
@@ -46,7 +47,7 @@ std::unique_ptr<BaseStatistics> StatsPropagateStats(
   ClientContext& context, FunctionStatisticsInput& input) {
   auto& child_stats = input.child_stats;
   auto& bind_data = input.bind_data;
-  auto& info = bind_data->Cast<StatsBindData>();
+  auto& info = downCast<StatsBindData>(*bind_data);
   const auto stats = input.statistics_hidden
                        ? BaseStatistics::CreateUnknown(child_stats[0].GetType())
                        : child_stats[0].Copy();

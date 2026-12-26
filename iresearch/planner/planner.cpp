@@ -34,6 +34,7 @@
 #include "iresearch/planner/planner_pass.hpp"
 #include "iresearch/planner/subquery/flatten_dependent_join.hpp"
 #include "iresearch/planner/subquery/recursive_dependent_join_planner.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -48,7 +49,7 @@ static void RenderSQLExplain(std::unique_ptr<LogicalOperator>& op,
       RenderSQLExplain(child, context, binder);
     }
   } else if (op->type == LogicalOperatorType::LOGICAL_EXPLAIN) {
-    auto& explain = op->Cast<LogicalExplain>();
+    auto& explain = downCast<LogicalExplain>(*op);
     if (explain.explain_type == ExplainType::EXPLAIN_SQL) {
       op = explain.CreateSQLResult(context, binder.GenerateTableIndex());
     }
@@ -94,7 +95,7 @@ static void RewriteTriggersToDependent(Binder& binder, LogicalOperator& op) {
         op.children[i]->type != LogicalOperatorType::LOGICAL_TRIGGER) {
       continue;
     }
-    auto& trig = op.children[i]->Cast<LogicalTrigger>();
+    auto& trig = downCast<LogicalTrigger>(*op.children[i]);
     auto dep_join = std::make_unique<LogicalDependentJoin>(JoinType::INNER);
     dep_join->correlated_columns = std::move(trig.correlated_columns);
     // Trigger bodies have side effects and must fire once per row. Dedup on a
@@ -130,7 +131,7 @@ static bool VerifyCanonicalComparisonJoins(const LogicalOperator& plan) {
   if (plan.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
       plan.type == LogicalOperatorType::LOGICAL_DELIM_JOIN ||
       plan.type == LogicalOperatorType::LOGICAL_ASOF_JOIN) {
-    auto& join = plan.Cast<LogicalComparisonJoin>();
+    auto& join = downCast<LogicalComparisonJoin>(plan);
     irs::containers::NodeHashSet<TableIndex> left_bindings;
     irs::containers::NodeHashSet<TableIndex> right_bindings;
     LogicalJoin::GetTableReferences(*join.children[0], left_bindings);

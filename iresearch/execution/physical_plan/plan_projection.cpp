@@ -15,6 +15,7 @@
 #include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -22,7 +23,7 @@ static bool TryProjectColumns(PhysicalOperator& plan,
                               const std::vector<idx_t>& columns) {
   switch (plan.type) {
     case PhysicalOperatorType::TABLE_SCAN: {
-      auto& scan = plan.Cast<PhysicalTableScan>();
+      auto& scan = downCast<PhysicalTableScan>(plan);
       if (!scan.function.projection_pushdown || !scan.function.filter_prune) {
         return false;
       }
@@ -35,7 +36,7 @@ static bool TryProjectColumns(PhysicalOperator& plan,
       return true;
     }
     case PhysicalOperatorType::LOOKUP_JOIN: {
-      auto& join = plan.Cast<PhysicalLookupJoin>();
+      auto& join = downCast<PhysicalLookupJoin>(plan);
       std::vector<idx_t> output_columns;
       for (auto column : columns) {
         output_columns.push_back(join.output_columns[column]);
@@ -65,7 +66,8 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalProjection& op) {
     bool omit_projection = true;
     for (idx_t i = 0; i < op.types.size(); i++) {
       if (op.expressions[i]->GetExpressionType() == ExpressionType::BOUND_REF) {
-        auto& bound_ref = op.expressions[i]->Cast<BoundReferenceExpression>();
+        auto& bound_ref =
+          downCast<BoundReferenceExpression>(*op.expressions[i]);
         if (bound_ref.Index() == i) {
           continue;
         }
@@ -84,7 +86,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalProjection& op) {
     if (expr->GetExpressionType() != ExpressionType::BOUND_REF) {
       break;
     }
-    columns.push_back(expr->Cast<BoundReferenceExpression>().Index());
+    columns.push_back(downCast<BoundReferenceExpression>(*expr).Index());
   }
   if (!columns.empty() && columns.size() == op.expressions.size() &&
       TryProjectColumns(plan, columns)) {

@@ -15,6 +15,7 @@
 
 #include "iresearch/common/vector/array_vector.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -50,8 +51,8 @@ struct CrossProductOp {
 template<typename TYPE, typename OP, idx_t N>
 static void ArrayFixedCombine(DataChunk& args, ExpressionState& state,
                               Vector& result) {
-  const auto& lstate = state.Cast<ExecuteFunctionState>();
-  const auto& expr = lstate.expr.Cast<BoundFunctionExpression>();
+  const auto& lstate = downCast<ExecuteFunctionState>(state);
+  const auto& expr = downCast<BoundFunctionExpression>(lstate.expr);
   const auto& func_name = expr.Function().GetName();
 
   const auto count = args.size();

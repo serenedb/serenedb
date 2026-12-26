@@ -51,6 +51,7 @@
 #include <iresearch/icu/icu_datefunc.hpp>
 #include <iresearch/icu/icu_zone_lut.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/shared.hpp>
@@ -3703,8 +3704,8 @@ struct FormattingState final : duckdb::FunctionLocalState {
 };
 
 FormattingState& GetFormattingState(duckdb::ExpressionState& state) {
-  return duckdb::ExecuteFunctionState::GetFunctionState(state)
-    ->Cast<FormattingState>();
+  return irs::utils::downCast<FormattingState>(
+    *duckdb::ExecuteFunctionState::GetFunctionState(state));
 }
 
 std::unique_ptr<duckdb::FunctionLocalState> InitFormattingState(
@@ -3717,7 +3718,8 @@ std::unique_ptr<duckdb::FunctionLocalState> InitZonedFormattingState(
   duckdb::ExpressionState&, const duckdb::BoundFunctionExpression&,
   duckdb::FunctionData* bind_data) {
   auto state = std::make_unique<FormattingState>();
-  state->zone.emplace(bind_data->Cast<duckdb::ICUDateFunc::BindData>());
+  state->zone.emplace(
+    irs::utils::downCast<duckdb::ICUDateFunc::BindData>(*bind_data));
   return state;
 }
 

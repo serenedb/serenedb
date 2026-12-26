@@ -15,6 +15,7 @@
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
 #include "iresearch/planner/operator/logical_join.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -44,7 +45,7 @@ void FilterPushdown::ExtractFilterBindings(
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownAggregate(
   std::unique_ptr<LogicalOperator> op) {
   D_ASSERT(op->type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY);
-  auto& aggr = op->Cast<LogicalAggregate>();
+  auto& aggr = downCast<LogicalAggregate>(*op);
 
   // pushdown into AGGREGATE and GROUP BY
   // we cannot push expressions that refer to the aggregate

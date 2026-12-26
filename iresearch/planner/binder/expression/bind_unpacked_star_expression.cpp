@@ -18,6 +18,7 @@
 #include "iresearch/parser/expression/star_expression.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -32,7 +33,7 @@ static void AddChild(std::unique_ptr<ParsedExpression>& child,
     new_children.push_back(std::move(child));
     return;
   }
-  auto& unpack = child->Cast<OperatorExpression>();
+  auto& unpack = downCast<OperatorExpression>(*child);
   D_ASSERT(unpack.GetExpressionType() == ExpressionType::OPERATOR_UNPACK);
   D_ASSERT(unpack.GetChildren().size() == 1);
   auto& unpack_child = unpack.GetChildrenMutable()[0];
@@ -58,7 +59,7 @@ static void ReplaceInFunction(std::unique_ptr<ParsedExpression>& expr,
                               std::vector<StarColumn>& star_list,
                               StarExpression& star,
                               optional_ptr<re2::RE2> regex) {
-  auto& function_expr = expr->Cast<FunctionExpression>();
+  auto& function_expr = downCast<FunctionExpression>(*expr);
 
   // Replace children
   std::vector<FunctionArgument> arguments;
@@ -95,7 +96,7 @@ static void ReplaceInOperator(std::unique_ptr<ParsedExpression>& expr,
                               std::vector<StarColumn>& star_list,
                               StarExpression& star,
                               optional_ptr<re2::RE2> regex) {
-  auto& operator_expr = expr->Cast<OperatorExpression>();
+  auto& operator_expr = downCast<OperatorExpression>(*expr);
 
   std::vector<ExpressionType> allowed_types({
     ExpressionType::OPERATOR_COALESCE,

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/statement/index.h"
+#include "catalog/statement/index.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -30,11 +30,11 @@
 #include <memory>
 #include <utility>
 
-#include "catalog/statement/alter.h"
-#include "catalog/statement/create.h"
-#include "catalog/statement/table.h"
-#include "query/config.h"
-#include "query/config_variable_names.h"
+#include "catalog/statement/alter.hpp"
+#include "catalog/statement/create.hpp"
+#include "catalog/statement/table.hpp"
+#include "query/config.hpp"
+#include "query/config_variable_names.hpp"
 
 namespace sdb::catalog {
 namespace {

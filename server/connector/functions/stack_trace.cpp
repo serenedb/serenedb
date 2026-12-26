@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/stack_trace.h"
+#include "connector/functions/stack_trace.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -34,7 +34,7 @@
 #include <utility>
 #include <vector>
 
-#include "server/utils/stack_trace.h"
+#include "server/utils/stack_trace.hpp"
 
 namespace sdb::connector {
 namespace {

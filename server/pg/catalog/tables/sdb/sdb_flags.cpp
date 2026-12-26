@@ -20,6 +20,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/flags/commandlineflag.h>
+#include <absl/flags/internal/private_handle_accessor.h>
 #include <absl/flags/reflection.h>
 
 #include <ranges>
@@ -122,8 +123,11 @@ class SdbFlags final : public SystemTableScan<kSdbFlagsSql> {
     Col<"context">([](const auto&) { return std::string_view{"postmaster"}; }),
     Col<"vartype">([](const auto& row) { return VarType(row.flag); }),
     Col<"source">([](const auto& row) {
-      return std::string_view{row.Current() == row.Boot() ? "default"
-                                                          : "command line"};
+      return std::string_view{
+        absl::flags_internal::PrivateHandleAccessor::IsSpecifiedOnCommandLine(
+          row.flag)
+          ? "command line"
+          : "default"};
     }),
     Col<"boot_val">([](const auto& row) { return row.Boot(); }),
     Col<"reset_val">([](const auto& row) { return row.Boot(); }),

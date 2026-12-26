@@ -2143,6 +2143,7 @@ void CsvScan::LeanReport(idx_t first, idx_t count) {
 
 CSVErrorType CsvScan::EventType(const RowEvent& event) const {
   const idx_t position = cursor.anchor + event.position;
+  D_ASSERT(position >= bytes->offset);
   const auto at = [&](idx_t offset) {
     return bytes->data[offset - bytes->offset];
   };

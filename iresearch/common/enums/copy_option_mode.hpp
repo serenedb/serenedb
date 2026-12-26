@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/common/enums/copy_option_mode.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -12,6 +15,10 @@
 
 namespace duckdb {
 
-enum class CopyOptionMode { WRITE_ONLY, READ_ONLY, READ_WRITE };
+enum class CopyOptionMode {
+  WRITE_ONLY,
+  READ_ONLY,
+  READ_WRITE,
+};
 
-} // namespace duckdb
+}  // namespace duckdb

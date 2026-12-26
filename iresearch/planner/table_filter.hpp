@@ -28,15 +28,13 @@ class TableFilter {
 public:
 	explicit TableFilter(TableFilterType filter_type_p) : filter_type(filter_type_p) {
 	}
-	virtual ~TableFilter() {
-	}
+	virtual ~TableFilter() = default;
 
 	TableFilterType filter_type;
 
 public:
 	virtual std::unique_ptr<Expression> ToExpression(const Expression &column) const = 0;
 	virtual void Serialize(Serializer &serializer) const;
-	static std::unique_ptr<TableFilter> Deserialize(Deserializer &deserializer);
 
 public:
 	template <class TARGET>

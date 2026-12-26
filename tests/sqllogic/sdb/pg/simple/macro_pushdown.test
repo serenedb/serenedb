@@ -114,6 +114,40 @@ SELECT mp_count_below(5) AS invoker, mp_definer_count_below(5) AS definer
 invoker	definer
 4	4
 
+statement ok
+CREATE FUNCTION mp_definer_low() RETURNS SETOF bigint LANGUAGE sql SECURITY DEFINER AS 'SELECT a FROM mp WHERE a < 5'
+
+query
+EXPLAIN (FORMAT compact) SELECT r.a FROM mp_definer_low() r(a) WHERE r.a > 2
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=200) Table: mp; Projections: a; Column Filter: ((a > 2) AND (a < 5))
+
+# For another role the rows that the body leaves out stay hidden from its filter.
+statement ok
+CREATE ROLE mp_other
+
+statement ok
+SET ROLE mp_other
+
+query
+EXPLAIN (FORMAT compact) SELECT r.a FROM mp_definer_low() r(a) WHERE r.a > 2
+----
+QUERY PLAN
+SECURE_VIEW View: mp_definer_low; Filters: (a > 2)
+
+query
+SELECT count(*) AS n FROM mp_definer_low() r(a) WHERE 1 // (r.a - 100) = 0
+----
+n
+4
+
+statement ok
+RESET ROLE
+
+statement ok
+DROP ROLE mp_other
+
 query
 EXPLAIN (FORMAT compact) SELECT a FROM mp WHERE mp_fbetween(a + (random() * 0)::bigint, 5, 10)
 ----
@@ -235,6 +269,70 @@ SELECT count(*) AS c FROM mp WHERE mp_between(mp_sq(b + 1), 0, 100)
 c
 1000
 
+# A constant search query reaches the index at every place where the body reads it.
+statement ok
+CREATE TABLE mp_docs (id INT PRIMARY KEY, body TEXT)
+
+statement ok
+INSERT INTO mp_docs SELECT i, 'word' || (i % 7) || ' common' FROM range(200) r(i)
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY mp_words AS split_text() WITH (frequency, position, norm)
+
+statement ok
+CREATE INDEX mp_docs_idx ON mp_docs USING inverted(id, body mp_words)
+
+statement ok
+CREATE MACRO mp_found(q) AS TABLE SELECT id FROM mp_docs_idx WHERE body @@ q UNION ALL SELECT id FROM mp_docs_idx WHERE body @@ q
+
+statement ok
+CREATE FUNCTION mp_ffound(q tsquery) RETURNS SETOF int LANGUAGE sql AS 'SELECT id FROM mp_docs_idx WHERE body @@ q UNION ALL SELECT id FROM mp_docs_idx WHERE body @@ q'
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM mp_found(to_tsquery('word1'))
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  UNION
+    IRESEARCH_SCAN (est=40) Index: mp_docs_idx; Lookup: search; Projections: id
+      Index Filter:
+        Term {Field: body(string); Value: word1}
+    IRESEARCH_SCAN (est=40) Index: mp_docs_idx; Lookup: search; Projections: id
+      Index Filter:
+        Term {Field: body(string); Value: word1}
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM mp_ffound(to_tsquery('word1'))
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=80) Projections: 42
+    UNION
+      IRESEARCH_SCAN (est=40) Index: mp_docs_idx; Lookup: search; Projections: id
+        Index Filter:
+          Term {Field: body(string); Value: word1}
+      IRESEARCH_SCAN (est=40) Index: mp_docs_idx; Lookup: search; Projections: id
+        Index Filter:
+          Term {Field: body(string); Value: word1}
+
+query
+SELECT (SELECT count(*) FROM mp_found(to_tsquery('word1'))) AS macro, (SELECT count(*) FROM mp_ffound(to_tsquery('word1'))) AS function
+----
+macro	function
+58	58
+
+statement ok
+DROP FUNCTION mp_ffound
+
+statement ok
+DROP MACRO TABLE mp_found
+
+statement ok
+DROP TABLE mp_docs
+
+statement ok
+DROP TEXT SEARCH DICTIONARY mp_words
+
 statement ok
 DROP MACRO mp_sq
 
@@ -252,6 +350,9 @@ DROP FUNCTION mp_count_below
 
 statement ok
 DROP FUNCTION mp_definer_count_below
+
+statement ok
+DROP FUNCTION mp_definer_low
 
 statement ok
 DROP FUNCTION mp_fbetween

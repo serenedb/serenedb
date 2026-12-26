@@ -1,6 +1,5 @@
 #include "iresearch/analysis/text/case/case.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/likely.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/swar.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
@@ -569,14 +568,14 @@ struct ILikeMatcher {
 		return lowered.Match<ASCIILCaseReader>(str);
 	}
 
-	DUCKDB_NOINLINE bool MatchNonAscii(const string_t &str, idx_t ascii_end, ILikeBuffer &lowered_str) {
+	[[gnu::noinline]] bool MatchNonAscii(const string_t &str, idx_t ascii_end, ILikeBuffer &lowered_str) {
 		if (!lowered.MustLower(str, ascii_end)) {
 			return MatchUnlowered(str);
 		}
 		return MatchLowered(str, lowered_str);
 	}
 
-	DUCKDB_NOINLINE bool MatchLowered(const string_t &str, ILikeBuffer &lowered_str) {
+	[[gnu::noinline]] bool MatchLowered(const string_t &str, ILikeBuffer &lowered_str) {
 		auto str_lcase = lowered_str.Lower(str);
 		if (matcher) {
 			return matcher->Match(str_lcase);

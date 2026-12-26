@@ -27,7 +27,6 @@
 
 #include <algorithm>
 #include <functional>
-#include <iresearch/common/named_parameter_map.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
@@ -36,6 +35,7 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <type_traits>
 
+#include "catalog/definition.h"
 #include "pg/option_help.h"
 
 namespace sdb::pg {
@@ -89,22 +89,11 @@ class OptionsParser {
     HandleHelp();
   }
 
-  OptionsParser(duckdb::named_parameter_map_t named_params,
-                const OptionGroup& option_group, OptionsContext context)
-    : OptionsParser{ConvertMap(std::move(named_params)), option_group,
-                    std::move(context)} {}
-
-  static Options ConvertMap(duckdb::named_parameter_map_t named_params) {
+  static Options MakeOptions(const catalog::Options& options) {
     Options out;
-    out.reserve(named_params.size());
-    for (auto&& [name, value] : named_params) {
-      auto [_, inserted] =
-        out.try_emplace(name.GetIdentifierName(),
-                        std::make_unique<duckdb::Value>(std::move(value)));
-      if (!inserted) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                        ERR_MSG("conflicting or redundant options"));
-      }
+    out.reserve(options.size());
+    for (const auto& [name, value] : options) {
+      out.try_emplace(name, std::make_unique<duckdb::Value>(value));
     }
     return out;
   }

@@ -1,10 +1,9 @@
 show-column-names false
 control comparemode duckdb
 
-# description: RLE filtering preserves rows across runs, vectors, and partial row groups
+control substitution on
 
-statement ok
-SET VARIABLE initial_database = current_database();
+# description: RLE filtering preserves rows across runs, vectors, and partial row groups
 
 statement ok
 CREATE DATABASE fragments;
@@ -49,10 +48,7 @@ SELECT count(*),sum(id),sum(k) FROM runs JOIN (VALUES (2::BIGINT)) b(k) USING(k)
 40877	2547127624	81754
 
 statement ok
-SET schema = getvariable('initial_database');
+USE ${__DATABASE__};
 
 statement ok
 DROP DATABASE fragments;
-
-statement ok
-RESET VARIABLE initial_database;

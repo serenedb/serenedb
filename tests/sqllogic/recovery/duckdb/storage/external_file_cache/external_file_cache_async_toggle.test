@@ -24,7 +24,7 @@ COPY (
 # SereneDB has a fixed local I/O delay, without the random jitter of debug_fs.
 # Five milliseconds keeps reads outstanding while other sessions toggle the cache.
 statement ok
-SET GLOBAL debug_local_file_system_delay_ms=5
+SET sdb_faults = 'slow_local_file_io'
 
 # Half the connections repeatedly disable the cache while the other half enable it.
 # Every connection also scans, so toggles overlap async reads from live CachingFileHandles.

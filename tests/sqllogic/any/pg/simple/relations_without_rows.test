@@ -1,0 +1,88 @@
+# A composite type has the name of a relation and no rows, a sequence none that a
+# statement can change. Every statement that opens one says so.
+
+statement ok
+CREATE TABLE rwr_t (a INT, b TEXT);
+
+
+statement ok
+CREATE SEQUENCE rwr_s;
+
+
+statement ok
+CREATE TYPE rwr_c AS (a INT, b TEXT);
+
+
+statement error
+SELECT count(*) FROM rwr_c;
+----
+db error: ERROR: cannot open relation "rwr_c"
+DETAIL: This operation is not supported for composite types.
+
+
+statement error
+INSERT INTO rwr_c VALUES (1, 'x');
+----
+db error: ERROR: cannot open relation "rwr_c"
+DETAIL: This operation is not supported for composite types.
+
+
+statement error
+UPDATE rwr_c SET a = 1;
+----
+db error: ERROR: cannot open relation "rwr_c"
+DETAIL: This operation is not supported for composite types.
+
+
+statement error
+DELETE FROM rwr_c;
+----
+db error: ERROR: cannot open relation "rwr_c"
+DETAIL: This operation is not supported for composite types.
+
+
+statement error
+MERGE INTO rwr_c USING rwr_t ON true WHEN MATCHED THEN DELETE;
+----
+db error: ERROR: cannot open relation "rwr_c"
+DETAIL: This operation is not supported for composite types.
+
+
+statement error
+COPY rwr_c TO STDOUT;
+----
+db error: ERROR: cannot open relation "rwr_c"
+DETAIL: This operation is not supported for composite types.
+
+
+statement error
+CREATE VIEW rwr_v AS SELECT * FROM rwr_c;
+----
+db error: ERROR: cannot open relation "rwr_c"
+DETAIL: This operation is not supported for composite types.
+
+
+statement error
+TRUNCATE rwr_c;
+----
+db error: ERROR: "rwr_c" is not a table
+
+
+statement error (cannot execute MERGE on|cannot open) relation "rwr_s"
+MERGE INTO rwr_s USING rwr_t ON true WHEN MATCHED THEN DELETE;
+
+
+statement error (cannot copy from sequence|cannot open relation) "rwr_s"
+COPY rwr_s TO STDOUT;
+
+
+statement ok
+DROP TYPE rwr_c;
+
+
+statement ok
+DROP SEQUENCE rwr_s;
+
+
+statement ok
+DROP TABLE rwr_t;

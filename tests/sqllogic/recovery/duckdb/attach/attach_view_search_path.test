@@ -29,7 +29,7 @@ statement ok
 CREATE SCHEMA my_schema
 
 statement ok
-USE my_schema
+SET search_path = my_schema
 
 statement ok
 CREATE TABLE my_tbl(i INTEGER)
@@ -52,7 +52,7 @@ statement ok
 USE view_search_path_other;
 
 query
-FROM view_search_path.my_view
+FROM view_search_path.public.my_view
 ----
 42
 
@@ -70,8 +70,11 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+statement ok
+SET search_path = my_schema
+
 query
-FROM view_search_path.my_view
+FROM view_search_path.public.my_view
 ----
 42
 

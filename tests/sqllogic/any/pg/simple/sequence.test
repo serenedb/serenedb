@@ -981,18 +981,14 @@ db error: ERROR: could not open relation with OID 0
 
 onlyif serenedb
 query
-SELECT pg_sequence_last_value(0) AS last_called, pg_sequence_last_value('pg_class'::regclass) AS system_table;
+SELECT pg_sequence_last_value(0) AS last_called;
 ----
-last_called	system_table
-NULL	NULL
+last_called
+NULL
 
 
-skipif serenedb
-statement error
+statement error (cannot open relation "pg_class"|"pg_class" is not a sequence)
 SELECT pg_sequence_last_value('pg_class'::regclass);
-----
-db error: ERROR: cannot open relation "pg_class"
-DETAIL: This operation is not supported for tables.
 
 
 statement ok
@@ -1060,7 +1056,7 @@ n	c	s	p
 1	1	10	11
 
 
-statement error (relation "SEQ_FOLD" does not exist|Sequence with name SEQ_FOLD does not exist)
+statement error relation "SEQ_FOLD" does not exist
 SELECT nextval('"SEQ_FOLD"');
 
 
@@ -1101,3 +1097,49 @@ DROP VIEW seq_restart_v;
 
 statement ok
 DROP SEQUENCE seq_restart_view;
+
+
+statement ok
+CREATE SEQUENCE seq_signs START WITH +5 INCREMENT BY +2 MINVALUE -7;
+
+
+query
+SELECT nextval('seq_signs') AS first, nextval('seq_signs') AS second;
+----
+first	second
+5	7
+
+
+statement ok
+ALTER SEQUENCE seq_signs RESTART WITH +9;
+
+
+query
+SELECT nextval('seq_signs') AS first, nextval('seq_signs') AS second;
+----
+first	second
+9	11
+
+
+statement error
+CREATE SEQUENCE seq_two_signs START WITH + -5;
+
+
+# A number with a fraction isn't rounded.
+statement error invalid input syntax for type bigint: "1.5"
+ALTER SEQUENCE seq_signs RESTART WITH 1.5;
+
+
+statement error invalid input syntax for type bigint: "2.5"
+CREATE SEQUENCE seq_fraction START WITH 2.5;
+
+
+query
+SELECT nextval('seq_signs') AS third;
+----
+third
+13
+
+
+statement ok
+DROP SEQUENCE seq_signs;

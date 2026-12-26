@@ -22,14 +22,25 @@ CREATE TABLE tbl (
 Binder Error: Constraints on generated columns are not supported yet
 
 
-# DUCKDB_ERROR: Binder Error: Constraints on generated columns are not supported yet
+# SereneDB checks generated columns, as PostgreSQL does
 skipif duckdb
-statement error
+statement ok
 CREATE TABLE tbl (
 	price INTEGER,
-	amount_sold AS (price) CHECK (amount_sold > 5)
+	amount_sold AS (price + 1) CHECK (amount_sold > 5)
 );
 
+skipif duckdb
+statement ok
+INSERT INTO tbl VALUES (5);
+
+skipif duckdb
+statement error new row for relation "tbl" violates check constraint "tbl_amount_sold_check"
+INSERT INTO tbl VALUES (4);
+
+skipif duckdb
+statement ok
+DROP TABLE tbl;
 
 # Also when used in this way
 onlyif duckdb
@@ -43,15 +54,18 @@ CREATE TABLE tbl (
 Binder Error: Constraints on generated columns are not supported yet
 
 
-# DUCKDB_ERROR: Binder Error: Constraints on generated columns are not supported yet
+# as above
 skipif duckdb
-statement error
+statement ok
 CREATE TABLE tbl (
 	price INTEGER,
 	amount_sold AS (price),
 	CHECK (amount_sold > price)
 );
 
+skipif duckdb
+statement error new row for relation "tbl" violates check constraint "tbl_check"
+INSERT INTO tbl VALUES (5);
 
 statement ok
 CREATE TABLE chk (
@@ -67,4 +81,4 @@ INSERT INTO chk VALUES (6);
 statement error
 INSERT INTO chk VALUES (3);
 ----
-<REGEX>:.*constraint failed.*
+<REGEX>:.*(constraint failed|new row for relation "chk" violates check constraint "chk_x_check").*

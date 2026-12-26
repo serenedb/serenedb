@@ -87,7 +87,7 @@ A query can join ClickHouse tables with SereneDB tables:
 
 <SqlLogicTest id="integrations/databases/clickhouse_chscan/clickhouse_query" />
 
-SereneDB keeps the columns of a ClickHouse table from the first query that uses it. A query that names a column added in ClickHouse later still finds it. `CALL sdb_clear_server_cache('analytics')` makes SereneDB read the columns of all tables of a server again, and with the option `max_staleness` it does so when they are older than that. See [Changes on the remote](../../reference/sql/statements/create-server.md#changes-on-the-remote).
+SereneDB keeps the columns of a ClickHouse table from the first query that uses it. A query that names a column added in ClickHouse later still finds it. When the type of a column has changed, the first query that uses the column fails, and the next one reads the new type. `CALL sdb_clear_server_cache('analytics')` makes SereneDB read the columns of all tables of a server again, and with the option `max_staleness` it does so when they are older than that. See [Changes on the remote](../../reference/sql/statements/create-server.md#changes-on-the-remote).
 
 ## What runs in ClickHouse
 

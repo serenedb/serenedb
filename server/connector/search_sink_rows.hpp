@@ -92,21 +92,4 @@ class SearchSinkRows {
 
 void FinishSearchSink(duckdb::ClientContext& context, SearchSinkTable& table);
 
-template<typename Compute>
-void AppendReturned(duckdb::ColumnDataCollection& returned,
-                    std::span<const duckdb::idx_t> columns,
-                    duckdb::DataChunk& chunk, Compute&& compute) {
-  duckdb::DataChunk rows;
-  rows.InitializeEmpty(returned.Types());
-  for (size_t i = 0; i != columns.size(); ++i) {
-    if (columns[i] == duckdb::DConstants::INVALID_INDEX) {
-      compute(rows.data[i]);
-    } else {
-      rows.data[i].Reference(chunk.data[columns[i]]);
-    }
-  }
-  rows.SetCardinalityUnsafe(chunk.size());
-  returned.Append(rows);
-}
-
 }  // namespace sdb::connector

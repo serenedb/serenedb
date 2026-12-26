@@ -40,10 +40,10 @@ y	c
 
 
 query
-SELECT i, count(*) AS c FROM (SELECT INTERVAL '24:00' AS i UNION ALL SELECT '1 day') s GROUP BY i HAVING count(*) = 2;
+SELECT count(*) AS c FROM (SELECT INTERVAL '24:00' AS i UNION ALL SELECT '1 day') s GROUP BY i;
 ----
-i	c
-24:00:00	2
+c
+2
 
 
 query

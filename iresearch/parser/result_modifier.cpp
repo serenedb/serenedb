@@ -15,6 +15,8 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/utils/down_cast.hpp"
+
 namespace duckdb {
 
 bool ResultModifier::Equals(const ResultModifier& other) const {

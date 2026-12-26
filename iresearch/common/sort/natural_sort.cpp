@@ -15,6 +15,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include "iresearch/common/types/column/column_data_collection.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 

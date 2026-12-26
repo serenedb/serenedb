@@ -15,6 +15,7 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/main/config.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 

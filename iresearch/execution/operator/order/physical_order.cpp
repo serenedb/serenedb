@@ -16,6 +16,7 @@
 #include <absl/strings/str_join.h>
 
 #include "iresearch/common/sorting/sort.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 

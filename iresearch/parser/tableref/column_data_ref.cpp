@@ -13,6 +13,7 @@
 #include "iresearch/utils/down_cast.hpp"
 
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 

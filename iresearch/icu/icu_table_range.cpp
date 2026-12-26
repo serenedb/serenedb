@@ -11,10 +11,10 @@
 
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/operator/subtract.hpp"
 #include "iresearch/common/types/interval.hpp"
 #include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/function/function_set.hpp"
+#include "iresearch/function/table/range.hpp"
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/icu/icu_datefunc.hpp"
 #include "iresearch/icu/tz_calendar.hpp"
@@ -31,11 +31,11 @@ struct ICUTableRange {
         tz_setting(other.tz_setting),
         cal_setting(other.cal_setting),
         calendar(other.calendar->Copy()),
-        cardinality(other.cardinality) {}
+        estimate(other.estimate) {}
 
     explicit ICURangeBindData(ClientContext& context,
                               const std::vector<Value>& inputs)
-      : cal_setting("gregorian"), cardinality(0) {
+      : cal_setting("gregorian") {
       context.TryGetCurrentSetting("TimeZone", tz_setting);
       context.TryGetCurrentSetting("Calendar", cal_setting);
       auto tz = TimeZone::TryCreate(tz_setting);
@@ -60,18 +60,8 @@ struct ICUTableRange {
           bounds[i] = inputs[i].GetValue<timestamp_tz_t>();
         }
       }
-      // Estimate cardinality using micros.
-      int64_t increment = 0;
-      if (!Interval::TryGetMicro(step, increment) || !increment) {
-        return;
-      }
-      int64_t delta = 0;
-      if (!TrySubtractOperator::Operation(bounds[1].value, bounds[0].value,
-                                          delta)) {
-        return;
-      }
-
-      cardinality = idx_t(delta / increment);
+      estimate = RangeTableFunction::EstimateRows(bounds[0].value,
+                                                  bounds[1].value, step);
     }
 
     std::unique_ptr<FunctionData> Copy() const final {
@@ -81,7 +71,7 @@ struct ICUTableRange {
     std::string tz_setting;
     std::string cal_setting;
     CalendarPtr calendar;
-    idx_t cardinality;
+    std::optional<idx_t> estimate;
   };
 
   //! Progress of a range used as a source (i.e. with a single input row)
@@ -227,8 +217,9 @@ struct ICUTableRange {
       return nullptr;
     }
     auto& bind_data = bind_data_p->Cast<ICURangeBindData>();
-    return std::make_unique<NodeStatistics>(bind_data.cardinality,
-                                            bind_data.cardinality);
+    return bind_data.estimate
+             ? std::make_unique<NodeStatistics>(*bind_data.estimate)
+             : nullptr;
   }
 
   template<bool GENERATE_SERIES>

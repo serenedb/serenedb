@@ -32,8 +32,8 @@
 #include <string_view>
 #include <vector>
 
-#include "connector/column_id.h"
-#include "search/index_form.h"
+#include "connector/column_id.hpp"
+#include "search/index_form.hpp"
 
 namespace sdb::connector {
 

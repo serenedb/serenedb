@@ -21,8 +21,9 @@
 #pragma once
 
 #include <absl/strings/match.h>
-#include <magic_enum/magic_enum.hpp>
+
 #include <array>
+#include <magic_enum/magic_enum.hpp>
 #include <span>
 #include <string_view>
 
@@ -30,40 +31,42 @@
 
 namespace duckdb {
 
-template <typename E>
+template<typename E>
 struct EnumAlias {
-	std::string_view name;
-	E value;
+  std::string_view name;
+  E value;
 };
 
-template <typename E>
+template<typename E>
 inline constexpr std::span<const EnumAlias<E>> kEnumAliases;
 
-template <typename E>
+template<typename E>
 inline constexpr auto kEnumAliasNames = [] {
-	std::array<std::string_view, kEnumAliases<E>.size()> names;
-	for (size_t i = 0; i < names.size(); ++i) {
-		names[i] = kEnumAliases<E>[i].name;
-	}
-	return names;
+  std::array<std::string_view, kEnumAliases<E>.size()> names;
+  for (size_t i = 0; i < names.size(); ++i) {
+    names[i] = kEnumAliases<E>[i].name;
+  }
+  return names;
 }();
 
-[[noreturn]] void ThrowUnrecognizedEnumValue(std::string_view value, std::string_view enum_name,
-                                             std::span<const std::string_view> names,
-                                             std::span<const std::string_view> aliases);
+[[noreturn]] void ThrowUnrecognizedEnumValue(
+  std::string_view value, std::string_view enum_name,
+  std::span<const std::string_view> names,
+  std::span<const std::string_view> aliases);
 
-template <typename E>
+template<typename E>
 constexpr E EnumFromString(std::string_view value) {
-	if (const auto result = magic_enum::enum_cast<E>(value, magic_enum::case_insensitive)) {
-		return *result;
-	}
-	for (const auto &alias : kEnumAliases<E>) {
-		if (absl::EqualsIgnoreCase(alias.name, value)) {
-			return alias.value;
-		}
-	}
-	ThrowUnrecognizedEnumValue(value, magic_enum::enum_type_name<E>(), magic_enum::enum_names<E>(),
-	                           kEnumAliasNames<E>);
+  if (const auto result =
+        magic_enum::enum_cast<E>(value, magic_enum::case_insensitive)) {
+    return *result;
+  }
+  for (const auto& alias : kEnumAliases<E>) {
+    if (absl::EqualsIgnoreCase(alias.name, value)) {
+      return alias.value;
+    }
+  }
+  ThrowUnrecognizedEnumValue(value, magic_enum::enum_type_name<E>(),
+                             magic_enum::enum_names<E>(), kEnumAliasNames<E>);
 }
 
-} // namespace duckdb
+}  // namespace duckdb

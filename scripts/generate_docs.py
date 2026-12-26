@@ -513,7 +513,7 @@ def human_size(size: int) -> str:
 
 
 def render(units: list[Unit]) -> str:
-    out = ['#include "docs/builder/docs_data.h"', "", "namespace sdb::docs {"]
+    out = ['#include "docs/builder/docs_data.hpp"', "", "namespace sdb::docs {"]
     if units:
         out += ["namespace {", "", "constexpr Doc kDocs[] = {"]
         for u in units:
@@ -532,7 +532,7 @@ def render(units: list[Unit]) -> str:
 
 
 def render_redirects(redirects: dict[str, str]) -> str:
-    out = ['#include "docs/docs_index_data.h"', "", "namespace sdb::docs {"]
+    out = ['#include "docs/docs_index_data.hpp"', "", "namespace sdb::docs {"]
     if redirects:
         out += ["namespace {", "", "constexpr Redirect kRedirects[] = {"]
         for route, page in sorted(redirects.items()):

@@ -131,6 +131,10 @@ static int FigureColnameInternal(const BaseExpression &expr, std::string &name) 
 		case ExpressionType::OPERATOR_COALESCE:
 			name = "coalesce";
 			return 2;
+		// PG: T_GroupingFunc
+		case ExpressionType::GROUPING_FUNCTION:
+			name = "grouping";
+			return 2;
 		// PG: T_A_ArrayExpr
 		case ExpressionType::ARRAY_CONSTRUCTOR:
 			name = "array";

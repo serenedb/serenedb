@@ -218,7 +218,7 @@ ORDER BY a1 NULLS FIRST, a2 NULLS FIRST, a3 NULLS FIRST, a4 NULLS FIRST, a5 NULL
 
 hash-threshold 0
 
-# serened names a GROUPING() column ?column? (https://github.com/serenedb/serenedb/issues/3677), and its avg returns double precision (https://github.com/serenedb/serenedb/issues/1435)
+# serened's avg returns double precision (https://github.com/serenedb/serenedb/issues/1435)
 query
 SELECT
     GROUPING(col1, col2, col3, col4, col5, col6, col7, col8), AVG(col1), CAST(SUM(col2) * 3 AS BIGINT), col3 + col4,
@@ -227,7 +227,7 @@ FROM another_T
 GROUP BY ROLLUP(col1, col2, col3, col4, col5, col6, col7, col8)
 ORDER BY GROUPING(col1, col2, col3, col4, col5, col6, col7, col8), 2, 3, 4
 ----
-?column?	avg	int8	?column?	int8	col7	?column?	?column?
+grouping	avg	int8	?column?	int8	col7	?column?	?column?
 0	1	6	7	30	7	t	f
 0	11	66	77	3630	77	f	f
 0	111	666	777	369630	777	f	f

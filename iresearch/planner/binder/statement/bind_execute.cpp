@@ -202,12 +202,14 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
   }
   const auto& parameters = stored->unbound_statement->named_param_map;
   auto arguments = std::move(statement.bound_values);
-  if (arguments.size() + statement.named_values.size() != parameters.size() &&
-      AreNumbered(parameters)) {
+  const auto given = arguments.size() + statement.named_values.size();
+  if (given != parameters.size() && AreNumbered(parameters)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_SYNTAX_ERROR),
       ERR_MSG("wrong number of parameters for prepared statement \"",
-              statement.name, "\""));
+              statement.name, "\""),
+      ERR_DETAIL("Expected ", parameters.size(), " parameters but got ", given,
+                 "."));
   }
   if (arguments.empty()) {
     PreparedStatement::VerifyParameters(statement.named_values, parameters,

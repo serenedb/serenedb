@@ -128,7 +128,7 @@ id	guarded
 statement error
 SELECT 1 === ANY (ARRAY[1]);
 ----
-<REGEX>:.*Scalar Function with name === does not exist.*
+db error: ERROR: operator does not exist: integer === integer
 
 
 statement ok
@@ -139,7 +139,7 @@ query
 SELECT pg_get_viewdef('aop_view'::regclass) AS definition;
 ----
 definition
-SELECT id, (id = ANY (nums)) AS self, (title ~~ ANY (tags)) AS odd, (title !~~ ALL ('{a%,b%}')) AS rare, (id <> ALL ((ARRAY[1, 2]))) AS outside FROM public.aop_items;
+SELECT id, (id = ANY (nums)) AS self, (title ~~ ANY (tags)) AS odd, (title !~~ ALL ('{a%,b%}')) AS rare, (id <> ALL ((ARRAY[1, 2]))) AS outside FROM aop_items;
 
 
 query

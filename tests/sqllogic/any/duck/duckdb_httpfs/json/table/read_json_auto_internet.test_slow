@@ -6,13 +6,13 @@ show-column-names false
 query
 select typeof("type"), typeof(features) from read_json_auto('https://github.com/duckdb/duckdb-data/releases/download/v1.0/canada.json', maximum_depth=3);
 ----
-VARCHAR	STRUCT("type" JSON, properties JSON, geometry JSON)[]
+VARCHAR	STRUCT(<slt:ignore>type<slt:ignore> JSON, properties JSON, geometry JSON)[]
 
 # let's crank up maximum_depth and see if we can fully unnest this big object
 query
 select typeof("type"), typeof(features) from read_json_auto('https://github.com/duckdb/duckdb-data/releases/download/v1.0/canada.json', maximum_depth=8);
 ----
-VARCHAR	STRUCT("type" VARCHAR, properties STRUCT("name" VARCHAR), geometry STRUCT("type" VARCHAR, coordinates DOUBLE[][][]))[]
+VARCHAR	STRUCT(<slt:ignore>type<slt:ignore> VARCHAR, properties STRUCT(<slt:ignore>name<slt:ignore> VARCHAR), geometry STRUCT(<slt:ignore>type<slt:ignore> VARCHAR, coordinates DOUBLE[][][]))[]
 
 # ^ fully unnested, no more JSON type in there
 

@@ -33,7 +33,7 @@ RESET ROLE;
 statement error
 GRANT EXECUTE ON FUNCTION sdb_secrets() TO bfgs_admin;
 ----
-db error: ERROR: Cannot alter entry "sdb_secrets" because it is an internal system entry
+db error: ERROR: permission denied for function sdb_secrets
 
 
 statement ok

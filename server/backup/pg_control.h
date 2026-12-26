@@ -58,7 +58,7 @@ class PositionSource final {
   static PositionSource& Instance();
 
   void Adopt(const std::string& directory, const UniqueId& server_id,
-             const MockNonce& mock_nonce, bool fresh);
+             const MockNonce& mock_nonce);
   UniqueId ServerId();
   uint64_t Issue();
   MockNonce GetMockNonce();

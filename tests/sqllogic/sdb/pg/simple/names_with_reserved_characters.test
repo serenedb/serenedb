@@ -1,0 +1,25 @@
+# U+FFFE and U+FFFF mark the hidden columns of a query, so no other name starts with them
+
+statement error
+SELECT 1 AS "￿a"
+----
+db error: ERROR: a name can't start with U+FFFE or U+FFFF
+
+
+statement error
+SELECT 1 AS ￾a
+----
+db error: ERROR: a name can't start with U+FFFE or U+FFFF
+
+
+statement error
+CREATE TABLE '￿a' (a INT)
+----
+db error: ERROR: a name can't start with U+FFFE or U+FFFF
+
+
+query
+SELECT '￿a' = chr(65535) || 'a' AS text, 1 AS "a￿"
+----
+text	a￿
+t	1

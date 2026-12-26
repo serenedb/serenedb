@@ -1,7 +1,8 @@
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/parallel/pipeline_broadcast_exchange.hpp"
 
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
+#include <numeric>
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/tree_renderer/text_tree_renderer.hpp"
 #include "iresearch/execution/executor.hpp"
@@ -19,6 +20,7 @@
 #include "iresearch/parallel/pipeline_schedule.hpp"
 #include "iresearch/parallel/progress_verifier.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
@@ -376,7 +378,7 @@ void Pipeline::ResetSinkForReschedule(idx_t thread_count) {
 	NotifyProgressReset();
 	absl::MutexLock guard(sink->lock);
 	auto &client = GetClientContext();
-	auto allow_reuse = Settings::Get<EnableCachingOperatorsSetting>(client);
+	const auto allow_reuse = !SDB_FAILURE_ARMED("disable_caching_operators");
 	if (allow_reuse && sink->sink_state && sink->sink_state->SupportsReuse()) {
 		sink->sink_state->ResetForThreads(client, thread_count);
 		return;
@@ -416,7 +418,7 @@ void Pipeline::Reset() {
 
 void Pipeline::ResetOperatorsForReschedule(reference_set_t<PhysicalOperator> &reset_operators) {
 	auto &client = GetClientContext();
-	auto allow_reuse = Settings::Get<EnableCachingOperatorsSetting>(client);
+	const auto allow_reuse = !SDB_FAILURE_ARMED("disable_caching_operators");
 	for (auto &op_ref : operators) {
 		auto &op = op_ref.get();
 		if (!reset_operators.insert(op).second) {
@@ -433,7 +435,7 @@ void Pipeline::ResetOperatorsForReschedule(reference_set_t<PhysicalOperator> &re
 void Pipeline::ResetSourceForReschedule() {
 	NotifyProgressReset();
 	auto &client = GetClientContext();
-	auto allow_reuse = Settings::Get<EnableCachingOperatorsSetting>(client);
+	const auto allow_reuse = !SDB_FAILURE_ARMED("disable_caching_operators");
 	if (source && !source->IsSource()) {
 		throw InternalException("Source of pipeline does not have IsSource set");
 	}
@@ -946,23 +948,14 @@ static void RestoreOptionalDependencies(std::vector<RemovedOptionalPipelineDepen
 	dependencies.clear();
 }
 
-static idx_t SaturatingAdd(idx_t left, idx_t right) {
-	auto maximum = NumericLimits<idx_t>::Maximum();
-	return right > maximum - left ? maximum : left + right;
-}
-
 static idx_t EstimateMaterializationSize(const PhysicalCTE &cte) {
 	D_ASSERT(!cte.children.empty());
 	auto &producer = cte.children[0].get();
 	idx_t row_width = 0;
 	for (auto &type : producer.GetTypes()) {
-		row_width = SaturatingAdd(row_width, std::max<idx_t>(GetTypeIdSize(type.InternalType()), 1));
+		row_width = std::saturating_add(row_width, std::max<idx_t>(GetTypeIdSize(type.InternalType()), 1));
 	}
-	if (row_width == 0 || producer.estimated_cardinality == 0) {
-		return 0;
-	}
-	auto maximum = NumericLimits<idx_t>::Maximum();
-	return producer.estimated_cardinality > maximum / row_width ? maximum : producer.estimated_cardinality * row_width;
+	return std::saturating_mul(producer.estimated_cardinality, row_width);
 }
 
 static void SelectExternalInputCandidates(PipelineBuildStateData &data) {

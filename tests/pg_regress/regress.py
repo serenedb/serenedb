@@ -51,7 +51,6 @@ CREATES = re.compile(r"\s*(?:create|alter|comment|select\b.*\binto)\b", re.I | r
 VARIABLE = re.compile(r":(?:''|\"\"|[A-Za-z_])")
 SYNTAX_ERROR = re.compile(r'^ERROR:  (?:[0-9A-Z]{5}: )?syntax error at or near "(.*)"$')
 NAMES = (re.compile(r'"([^"]+)"'), re.compile(r"\b(?:function|operator|procedure|aggregate) ([\w.]+)\("),
-         re.compile(r"\bwith name ([\w.]+) does not exist"),
          re.compile(r"^(?:Macro )?([\w.]+)(?:\(\))? (?:is not an? |does not support)"),
          re.compile(r"\b(?:table|view|relation|type|schema|index|sequence|column) ([\w.]+) does not exist", re.I))
 SHOWN_LINES = 5

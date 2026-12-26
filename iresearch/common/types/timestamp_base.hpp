@@ -8,7 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/limits.hpp"
+#include <compare>
+#include <limits>
 
 namespace duckdb {
 
@@ -41,31 +42,14 @@ struct timestamp_base_t { // NOLINT
 	}
 
 	// comparison operators
-	inline bool operator==(const timestamp_base_t &rhs) const {
-		return value == rhs.value;
-	};
-	inline bool operator!=(const timestamp_base_t &rhs) const {
-		return value != rhs.value;
-	};
-	inline bool operator<=(const timestamp_base_t &rhs) const {
-		return value <= rhs.value;
-	};
-	inline bool operator<(const timestamp_base_t &rhs) const {
-		return value < rhs.value;
-	};
-	inline bool operator>(const timestamp_base_t &rhs) const {
-		return value > rhs.value;
-	};
-	inline bool operator>=(const timestamp_base_t &rhs) const {
-		return value >= rhs.value;
-	};
+	auto operator<=>(const timestamp_base_t &rhs) const = default;
 
 	// special values
 	static constexpr timestamp_base_t infinity() { // NOLINT
-		return timestamp_base_t(NumericLimits<int64_t>::Maximum());
+		return timestamp_base_t(std::numeric_limits<int64_t>::max());
 	}                                               // NOLINT
 	static constexpr timestamp_base_t ninfinity() { // NOLINT
-		return timestamp_base_t(-NumericLimits<int64_t>::Maximum());
+		return timestamp_base_t(-std::numeric_limits<int64_t>::max());
 	}                                                  // NOLINT
 	static constexpr inline timestamp_base_t epoch() { // NOLINT
 		return timestamp_base_t(0);

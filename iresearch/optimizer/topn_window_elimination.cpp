@@ -28,7 +28,6 @@
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/function/aggregate/minmax_n_helpers.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/common/enums/order_type.hpp"
 
 #include <absl/algorithm/container.h>
@@ -1268,9 +1267,6 @@ std::unique_ptr<LogicalOperator> TopNWindowElimination::ConstructJoin(std::uniqu
                                                                  const TopNWindowEliminationParameters &params) {
 	lhs->ResolveOperatorTypes();
 	rhs->ResolveOperatorTypes();
-
-	// NOTE: the RHS is deliberately not pruned here. Running RemoveUnusedColumns on it before the join exists
-	// leaves the operators below referencing columns it removed, which trips debug_verify_column_bindings.
 
 	const idx_t rowid_column_count =
 	    params.include_row_number ? rhs->types.size() - (aggregate_offset + 1) : rhs->types.size() - aggregate_offset;

@@ -155,14 +155,13 @@ statement ok
 CREATE DATABASE db14;
 
 statement ok
-CREATE TABLE db13.tbl1 AS SELECT 42 AS x, 3 AS y;
+CREATE TABLE db13.public.tbl1 AS SELECT 42 AS x, 3 AS y;
 
 # DOCS_TEST_RAW
 #| COPY FROM DATABASE db1 TO db2;
 
 # DOCS_TEST_BODY
 
-skipif pg-wire-extended
 statement ok
 COPY FROM DATABASE db13 TO db14;
 

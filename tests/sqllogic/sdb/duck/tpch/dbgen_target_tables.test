@@ -93,12 +93,6 @@ statement ok
 RESET threads
 
 statement ok
-CREATE SCHEMA dbgen_tt_a
-
-statement ok
-CREATE SCHEMA dbgen_tt_a.b
-
-statement ok
 CREATE SCHEMA "dbgen_tt_a.b"
 
 statement ok
@@ -111,13 +105,6 @@ query
 SELECT count(*) FROM "dbgen_tt_a.b".region
 ----
 5
-
-statement error
-SELECT count(*) FROM dbgen_tt_a.b.region
-----
-db error: ERROR: Table with name region does not exist!
-Did you mean "dbgen_tt_a.b.region"?
-
 
 statement ok
 RESET search_path

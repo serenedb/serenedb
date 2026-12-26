@@ -113,34 +113,34 @@ class PhraseSlots {
   template<typename... Args>
   PhraseSlots(const PhraseTerms& terms, std::span<const TermInterval> intervals,
               const duckdb::InputFile* doc_in, IndexFeatures layout,
-              const duckdb::InputFile& pos_in, const duckdb::InputFile* pay_in,
-              Args&&... args)
+              bool bounds, const duckdb::InputFile& pos_in,
+              const duckdb::InputFile* pay_in, Args&&... args)
     : _matcher{terms.metas.size(), std::forward<Args>(args)...},
       _repeats{terms.repeats.size()},
-      _leaves{terms.LeafCount(), [&](size_t i) { return terms.Leaf(i); },
-              [&](uint32_t j) { return terms.metas[j].docs_count; },
-              [&](uint32_t j) {
-                return std::forward_as_tuple(terms.metas[j], terms.positions[j],
-                                             doc_in, layout, pos_in, pay_in);
-              },
-              [&](uint32_t j, Leaf& leaf) {
-                _matcher.Position(j) = {&leaf.Positions(), intervals[j]};
-                if constexpr (kRepeats) {
-                  for (size_t i = 0; i != terms.repeats.size(); ++i) {
-                    const auto [slot, first, rank] = terms.repeats[i];
-                    if (first != j) {
-                      continue;
-                    }
-                    auto& repeat = _repeats[i];
-                    leaf.PreparePositions(repeat.pos, terms.metas[slot],
-                                          terms.positions[slot], pos_in,
-                                          pay_in);
-                    repeat.lead = &leaf.Positions();
-                    repeat.rank = rank;
-                    _matcher.Position(slot) = {&repeat.pos, intervals[slot]};
-                  }
-                }
-              }} {
+      _leaves{
+        terms.LeafCount(), [&](size_t i) { return terms.Leaf(i); },
+        [&](uint32_t j) { return terms.metas[j].docs_count; },
+        [&](uint32_t j) {
+          return std::forward_as_tuple(terms.metas[j], terms.positions[j],
+                                       doc_in, layout, bounds, pos_in, pay_in);
+        },
+        [&](uint32_t j, Leaf& leaf) {
+          _matcher.Position(j) = {&leaf.Positions(), intervals[j]};
+          if constexpr (kRepeats) {
+            for (size_t i = 0; i != terms.repeats.size(); ++i) {
+              const auto [slot, first, rank] = terms.repeats[i];
+              if (first != j) {
+                continue;
+              }
+              auto& repeat = _repeats[i];
+              leaf.PreparePositions(repeat.pos, terms.metas[slot],
+                                    terms.positions[slot], pos_in, pay_in);
+              repeat.lead = &leaf.Positions();
+              repeat.rank = rank;
+              _matcher.Position(slot) = {&repeat.pos, intervals[slot]};
+            }
+          }
+        }} {
     static_assert(!kVariadic);
     SDB_ASSERT(terms.metas.size() == intervals.size());
     SDB_ASSERT(terms.metas.size() > 1);
@@ -155,12 +155,12 @@ class PhraseSlots {
               std::span<const score_t> boosts,
               std::span<const TermInterval> intervals,
               const duckdb::InputFile* doc_in, IndexFeatures layout,
-              const duckdb::InputFile& pos_in, const duckdb::InputFile* pay_in,
-              Args&&... args)
+              bool bounds, const duckdb::InputFile& pos_in,
+              const duckdb::InputFile* pay_in, Args&&... args)
     : _terms{metas.size(), std::piecewise_construct,
              [&](size_t i) {
                return std::forward_as_tuple(metas[i], positions[i], doc_in,
-                                            layout, pos_in, pay_in);
+                                            layout, bounds, pos_in, pay_in);
              }},
       _matcher{intervals.size(), std::forward<Args>(args)...},
       _leaves{intervals.size(),
@@ -207,7 +207,6 @@ class PhraseSlots {
   }
 
   bool HintSpans(std::span<const DocSpan> spans) {
-    static_assert(kBounds);
     const auto* const bound = BoundLeaf();
     bool hinted = false;
     for (auto& slot : _leaves) {
@@ -314,7 +313,6 @@ class PhraseSlots {
 
   static constexpr bool kOffsets = Leaf::kOffsets;
   static_assert(kOffsets == Matcher::kOffsets);
-  static constexpr bool kBounds = Leaf::kBounds;
 
   std::pair<uint32_t, uint32_t> Offsets() const noexcept
     requires(kOffsets)

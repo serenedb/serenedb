@@ -50,6 +50,8 @@ SELECT count(*) FROM d;
 ----
 10
 
+# serened refuses a server-wide setting inside a transaction
+connection con3
 statement ok
 SET memory_limit = '3.3MB';
 

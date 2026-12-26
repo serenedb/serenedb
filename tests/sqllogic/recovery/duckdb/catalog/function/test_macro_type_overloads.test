@@ -171,8 +171,8 @@ create or replace macro m(s cool_string) as s;
 statement ok
 select m('duck')
 
-# this fails on creation because we won't implicitly cast
-statement error cannot be implicitly cast
+# serened assigns the default to the type of the parameter, as PostgreSQL does for a function
+statement ok
 create or replace macro m(s varchar := 42) as s
 
 # can fix with an explicit type cast
@@ -215,17 +215,17 @@ from (select integral_defaults() result)
 ----
 TINYINT	SMALLINT	UTINYINT	USMALLINT	UINTEGER	UBIGINT	UHUGEINT
 
-statement error cannot be implicitly cast
+statement error out of range
 create or replace macro bad_default(i tinyint := 128) as i
 
-statement error cannot be implicitly cast
+statement error out of range
 create or replace macro bad_default(i utinyint := -1) as i
 
-# Computed and explicitly typed constants retain their declared source type
-statement error cannot be implicitly cast
+# as above, also a computed constant and one with a type
+statement ok
 create or replace macro typed_default(i tinyint := 1::integer) as i
 
-statement error cannot be implicitly cast
+statement ok
 create or replace macro folded_default(i tinyint := 64 + 63) as i
 
 statement ok
@@ -236,7 +236,7 @@ select null_default() is null
 ----
 t
 
-statement error cannot be implicitly cast
+statement ok
 create or replace macro typed_null_default(i tinyint := NULL::integer) as i
 
 statement ok
@@ -257,10 +257,10 @@ from (select boundary_defaults() result)
 ----
 -128	255	32767	2147483648	9223372036854775807	9223372036854775808
 
-statement error cannot be implicitly cast
+statement error out of range
 create or replace macro bad_default(i tinyint := -129) as i
 
-statement error cannot be implicitly cast
+statement error out of range
 create or replace macro bad_default(i utinyint := 256) as i
 
 statement ok
@@ -440,7 +440,7 @@ create or replace macro m(s cool_string) as table (select s);
 statement ok
 from m('duck')
 
-statement error cannot be implicitly cast
+statement ok
 create or replace macro m(s varchar := 42) as table (select s)
 
 statement ok

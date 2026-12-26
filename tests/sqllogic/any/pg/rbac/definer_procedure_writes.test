@@ -63,7 +63,7 @@ connection c_caller user=dpw_caller password=dpw_pw
 statement error
 INSERT INTO dpw_ledger VALUES (1);
 ----
-db error: ERROR: Table with name dpw_ledger does not exist!<slt:ignore>
+db error: ERROR: relation "dpw_ledger" does not exist<slt:ignore>
 
 
 connection c_caller user=dpw_caller password=dpw_pw

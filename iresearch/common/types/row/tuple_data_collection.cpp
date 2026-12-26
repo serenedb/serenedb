@@ -11,7 +11,7 @@
 #include "iresearch/common/row_operations/row_operations.hpp"
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/common/types/row/tuple_data_allocator.hpp"
-#include "iresearch/main/database.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/parallel/parallel_destroy_task.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/dispatch.hpp"
@@ -29,7 +29,7 @@ using ValidityBytes = TupleDataLayout::ValidityBytes;
 TupleDataCollection::TupleDataCollection(BufferManager &buffer_manager, std::shared_ptr<TupleDataLayout> layout_ptr_p,
                                          MemoryTag tag_p, std::shared_ptr<ArenaAllocator> stl_allocator_p,
                                          QueryContext context)
-    : scheduler(TaskScheduler::GetScheduler(buffer_manager.GetDatabase())),
+    : scheduler(irs::Runtime::Get().Scheduler()),
       stl_allocator(stl_allocator_p ? std::move(stl_allocator_p)
                                     : std::make_shared<ArenaAllocator>(buffer_manager.GetBufferAllocator())),
       layout_ptr(std::move(layout_ptr_p)), layout(*layout_ptr), tag(tag_p),
@@ -269,7 +269,7 @@ void TupleDataCollection::InitializeAppend(TupleDataAppendState &append_state, s
 void TupleDataCollection::InitializeAppend(TupleDataPinState &pin_state, TupleDataPinProperties properties) {
 	pin_state.properties = properties;
 	if (segments.empty()) {
-		segments.emplace_back(stl_allocator->MakeUnsafePtr<TupleDataSegment>(allocator));
+		segments.emplace_back(stl_allocator->MakePtr<TupleDataSegment>(allocator));
 	}
 }
 
@@ -388,7 +388,7 @@ static inline void ToUnifiedFormatInternal(TupleDataVectorFormat &format, const 
 		    std::max((child_array_total_size + array_size) / array_size, format.unified.validity.Capacity());
 
 		// Create list entries!
-		format.array_list_entries = std::make_unique<list_entry_t[]>(list_entry_t_count);
+		format.array_list_entries = std::make_unique_for_overwrite<list_entry_t[]>(list_entry_t_count);
 		for (idx_t i = 0; i < list_entry_t_count; i++) {
 			format.array_list_entries[i].length = array_size;
 			format.array_list_entries[i].offset = i * array_size;
@@ -449,7 +449,7 @@ void TupleDataCollection::CommitCursor(TupleDataCursor &cursor) {
 
 void TupleDataCollection::AdvanceCursor(TupleDataPinState &pin_state, TupleDataCursor &cursor, const idx_t heap_size) {
 	if (segments.empty()) {
-		segments.emplace_back(stl_allocator->MakeUnsafePtr<TupleDataSegment>(allocator));
+		segments.emplace_back(stl_allocator->MakePtr<TupleDataSegment>(allocator));
 	}
 	CommitCursor(cursor);
 	auto &segment = *segments.back();

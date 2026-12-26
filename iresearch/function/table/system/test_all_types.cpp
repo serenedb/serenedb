@@ -21,7 +21,7 @@ struct TestAllTypesData : public GlobalTableFunctionState {
 	idx_t offset;
 };
 
-std::vector<TestType> TestAllTypesFun::GetTestTypes(const bool use_large_enum, const bool use_large_bignum) {
+std::vector<TestType> TestTypes(bool use_large_enum, bool use_large_bignum) {
 	std::vector<TestType> result;
 
 	// Numeric types.
@@ -61,15 +61,21 @@ std::vector<TestType> TestAllTypesFun::GetTestTypes(const bool use_large_enum, c
 	}
 
 	// Time-types.
+	const auto add_timestamp = [&](const LogicalType &type, std::string name, int64_t first_day, int64_t units_per_day) {
+		result.emplace_back(type, std::move(name), Value::Numeric(type, first_day * units_per_day),
+		                    Value::MaximumValue(type));
+	};
+	const auto first_day = Date::FromDate(Timestamp::MIN_YEAR, Timestamp::MIN_MONTH, Timestamp::MIN_DAY).days;
+	const auto first_day_ns = std::numeric_limits<int64_t>::min() / Interval::NANOS_PER_DAY;
 	result.emplace_back(LogicalType::DATE, "date");
 	result.emplace_back(LogicalType::TIME, "time");
-	result.emplace_back(LogicalType::TIMESTAMP, "timestamp");
-	result.emplace_back(LogicalType::TIMESTAMP_S, "timestamp_s");
-	result.emplace_back(LogicalType::TIMESTAMP_MS, "timestamp_ms");
-	result.emplace_back(LogicalType::TIMESTAMP_NS, "timestamp_ns");
+	add_timestamp(LogicalType::TIMESTAMP, "timestamp", first_day, Interval::MICROS_PER_DAY);
+	add_timestamp(LogicalType::TIMESTAMP_S, "timestamp_s", first_day, Interval::SECS_PER_DAY);
+	add_timestamp(LogicalType::TIMESTAMP_MS, "timestamp_ms", first_day, Interval::MSECS_PER_SEC * Interval::SECS_PER_DAY);
+	add_timestamp(LogicalType::TIMESTAMP_NS, "timestamp_ns", first_day_ns, Interval::NANOS_PER_DAY);
 	result.emplace_back(LogicalType::TIME_TZ, "time_tz");
-	result.emplace_back(LogicalType::TIMESTAMP_TZ, "timestamp_tz");
-	result.emplace_back(LogicalType::TIMESTAMP_TZ_NS, "timestamp_tz_ns");
+	add_timestamp(LogicalType::TIMESTAMP_TZ, "timestamp_tz", first_day, Interval::MICROS_PER_DAY);
+	add_timestamp(LogicalType::TIMESTAMP_TZ_NS, "timestamp_tz_ns", first_day_ns, Interval::NANOS_PER_DAY);
 
 	// More complex numeric types.
 	result.emplace_back(LogicalType::FLOAT, "float", Value::FLOAT(std::numeric_limits<float>::lowest()),
@@ -405,7 +411,7 @@ static std::unique_ptr<FunctionData> TestAllTypesBind(ClientContext &context, Ta
 		}
 		use_large_bignum = BooleanValue::Get(entry->second);
 	}
-	result->test_types = TestAllTypesFun::GetTestTypes(use_large_enum, use_large_bignum);
+	result->test_types = TestTypes(use_large_enum, use_large_bignum);
 	for (auto &test_type : result->test_types) {
 		return_types.push_back(test_type.type);
 		names.emplace_back(test_type.name);
@@ -445,12 +451,12 @@ static void TestAllTypesFunction(ClientContext &context, TableFunctionInput &dat
 	}
 }
 
-void TestAllTypesFun::RegisterFunction(BuiltinFunctions &set) {
+TableFunction TestAllTypes() {
 	TableFunction test_all_types("test_all_types", {}, TestAllTypesFunction, TestAllTypesBind, TestAllTypesInit);
 	test_all_types.GetSignature().WithTypedKwargs("options", [](TypedKwargs &options) {
 		options.Add("use_large_enum", LogicalType::BOOLEAN).Add("use_large_bignum", LogicalType::BOOLEAN);
 	});
-	set.AddFunction(test_all_types);
+	return test_all_types;
 }
 
 } // namespace duckdb

@@ -21,7 +21,7 @@ statement ok
 INSERT INTO reuse_fact VALUES (1, 10, 1), (1, 20, 2), (2, 5, 3), (3, 40, 4), (3, 50, 5), (4, NULL, 6)
 
 statement ok
-PRAGMA explain_output = 'physical_only'
+SET explain_output = 'physical_only'
 
 # The baseline scans the fact table once for the SEMI join and again for the outer aggregate.
 statement ok

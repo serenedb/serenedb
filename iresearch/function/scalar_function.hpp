@@ -232,6 +232,10 @@ class BaseScalarFunction : public WithProperties<FunctionProperties>,
   void SetParallelUnsafe(bool value) noexcept {
     properties.parallel_unsafe = value;
   }
+  bool IsLeakproof() const noexcept { return properties.leakproof; }
+  void SetLeakproof() noexcept { properties.leakproof = true; }
+  bool IsIndexOnly() const noexcept { return properties.index_only; }
+  void SetIndexOnly() noexcept { properties.index_only = true; }
   bool GetLazyArguments() const noexcept { return properties.lazy_arguments; }
   void SetLazyArguments(bool value) noexcept {
     properties.lazy_arguments = value;

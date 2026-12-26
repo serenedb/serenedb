@@ -403,6 +403,7 @@ void FilterPushdown::Filter::ExtractBindings() {
 
 void FilterPushdown::Filter::ExtractBarrier() {
   has_barrier = ExpressionBarrier::Contains(*filter);
+  is_index_condition = ExpressionBarrier::IsIndexCondition(*filter);
 }
 
 }  // namespace duckdb

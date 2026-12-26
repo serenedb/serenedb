@@ -175,11 +175,12 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownProjection(
   std::vector<std::unique_ptr<Expression>> split_expressions;
   auto stays_on_top = [&](const Filter& f) {
     return ReferencesVolatileExpression(proj, *f.filter) ||
-           (f.filter->CanThrow() && !f.has_barrier);
+           (f.filter->CanThrow() && !f.has_barrier && !f.is_index_condition);
   };
   auto splits_off = [&](const Filter& f) {
     const bool splits_throwing =
-      !f.has_barrier || ExpressionIterator::CapturesErrors(*f.filter);
+      !f.is_index_condition &&
+      (!f.has_barrier || ExpressionIterator::CapturesErrors(*f.filter));
     return ReferencesExpression(
       proj, *f.filter, [&](const Expression& proj_expr) {
         return (splits_throwing && proj_expr.CanThrow()) ||

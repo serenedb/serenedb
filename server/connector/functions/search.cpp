@@ -69,6 +69,13 @@ namespace sdb::connector {
             "Use in WHERE clause on a table with an inverted index."));
 }
 
+duckdb::ScalarFunction SearchPredicate(std::vector<duckdb::LogicalType> args,
+                                       duckdb::LogicalType result) {
+  duckdb::ScalarFunction fn{std::move(args), std::move(result), SearchStubFn};
+  fn.SetIndexOnly();
+  return fn;
+}
+
 namespace {
 
 [[noreturn]] void ScorerStubFn(duckdb::DataChunk& /*args*/,
@@ -242,19 +249,16 @@ void RegisterGeoFunctions(duckdb::BuiltinFunctions& loader) {
     duckdb::ScalarFunctionSet set{duckdb::Identifier{kGeoInRange}};
     for (const auto& field_t : geo_arg_types) {
       for (const auto& centroid_t : geo_arg_types) {
-        set.AddFunction(duckdb::ScalarFunction(
+        set.AddFunction(
+          SearchPredicate({field_t, centroid_t, duckdb::LogicalType::DOUBLE,
+                           duckdb::LogicalType::DOUBLE}));
+        set.AddFunction(SearchPredicate(
           {field_t, centroid_t, duckdb::LogicalType::DOUBLE,
-           duckdb::LogicalType::DOUBLE},
-          duckdb::LogicalType::BOOLEAN, SearchStubFn));
-        set.AddFunction(duckdb::ScalarFunction(
-          {field_t, centroid_t, duckdb::LogicalType::DOUBLE,
-           duckdb::LogicalType::DOUBLE, duckdb::LogicalType::BOOLEAN},
-          duckdb::LogicalType::BOOLEAN, SearchStubFn));
-        set.AddFunction(duckdb::ScalarFunction(
+           duckdb::LogicalType::DOUBLE, duckdb::LogicalType::BOOLEAN}));
+        set.AddFunction(SearchPredicate(
           {field_t, centroid_t, duckdb::LogicalType::DOUBLE,
            duckdb::LogicalType::DOUBLE, duckdb::LogicalType::BOOLEAN,
-           duckdb::LogicalType::BOOLEAN},
-          duckdb::LogicalType::BOOLEAN, SearchStubFn));
+           duckdb::LogicalType::BOOLEAN}));
       }
     }
     loader.AddFunction(std::move(set));
@@ -271,8 +275,8 @@ void RegisterGeoFunctions(duckdb::BuiltinFunctions& loader) {
     duckdb::ScalarFunctionSet set{duckdb::Identifier{kGeoDistance}};
     for (const auto& field_t : geo_arg_types) {
       for (const auto& centroid_t : geo_arg_types) {
-        set.AddFunction(duckdb::ScalarFunction(
-          {field_t, centroid_t}, duckdb::LogicalType::DOUBLE, SearchStubFn));
+        set.AddFunction(
+          SearchPredicate({field_t, centroid_t}, duckdb::LogicalType::DOUBLE));
       }
     }
     loader.AddFunction(std::move(set));
@@ -290,8 +294,7 @@ void RegisterGeoFunctions(duckdb::BuiltinFunctions& loader) {
             b.id() == duckdb::LogicalTypeId::GEOMETRY) {
           continue;
         }
-        set.AddFunction(duckdb::ScalarFunction(
-          {a, b}, duckdb::LogicalType::BOOLEAN, SearchStubFn));
+        set.AddFunction(SearchPredicate({a, b}));
       }
     }
     loader.AddFunction(std::move(set));

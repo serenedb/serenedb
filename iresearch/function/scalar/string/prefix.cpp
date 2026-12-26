@@ -79,6 +79,7 @@ ScalarFunction PrefixFun::GetFunction() {
     .AddParameter("string", LogicalType::VARCHAR)
     .AddParameter("search_string", LogicalType::VARCHAR);
   function.SetFilterPruneCallback(PrefixFilterPrune);
+  function.SetLeakproof();
   return function;
 }
 

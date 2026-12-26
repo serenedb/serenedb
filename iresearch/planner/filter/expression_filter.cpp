@@ -1267,8 +1267,7 @@ std::unique_ptr<Expression> ExpressionFilter::ToExpression(
   return expr_copy;
 }
 
-bool ExpressionFilter::Equals(const ExpressionFilter& other_p) const {
-  auto& other = downCast<ExpressionFilter>(other_p);
+bool ExpressionFilter::Equals(const ExpressionFilter& other) const {
   return column_indexes == other.column_indexes && other.expr->Equals(*expr);
 }
 

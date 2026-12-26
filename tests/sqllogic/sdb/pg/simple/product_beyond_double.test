@@ -1,0 +1,93 @@
+# product() is right when a part of it is larger or smaller than any float8.
+query
+SELECT product(CASE WHEN i < 2000 THEN 2 ELSE 0 END) AS zero_last FROM range(2001) t(i);
+----
+zero_last
+0
+
+
+query
+SELECT product(v ORDER BY i) AS up_and_down, product(v ORDER BY -i) AS down_and_up FROM (VALUES (1, 1e200), (2, 1e200), (3, 1e-200), (4, 1e-200), (5, 3)) t(i, v);
+----
+up_and_down	down_and_up
+3	3
+
+
+query
+SELECT product(v) AS subnormal FROM (VALUES (5e-324::float8), (1e308), (1e16), (-2)) t(v);
+----
+subnormal
+-9.881312916824932
+
+
+query
+SELECT product(2.0) AS too_large, product(-0.5) AS too_small FROM range(1101);
+----
+too_large	too_small
+Infinity	-0
+
+
+query
+SELECT product(v) AS infinity FROM (VALUES ('Infinity'::float8), (1e-300), (1e-300)) t(v);
+----
+infinity
+Infinity
+
+
+query
+SELECT product(v) AS nan FROM (VALUES ('Infinity'::float8), (0)) t(v);
+----
+nan
+NaN
+
+
+# Totals and joins multiply the products of parts.
+query
+SELECT k, product(v) AS p FROM (SELECT i % 2 AS k, (i % 2) * 2 AS v FROM range(2200) t(i)) s GROUP BY ROLLUP (k) ORDER BY k NULLS LAST;
+----
+k	p
+0	0
+1	Infinity
+NULL	0
+
+
+query
+SELECT k, product(v) AS p FROM (VALUES (1, 2.0 ^ 700), (1, 2.0 ^ 700), (2, 2.0 ^ -700), (2, 2.0 ^ -700)) t(k, v) GROUP BY ROLLUP (k) ORDER BY k NULLS LAST;
+----
+k	p
+1	Infinity
+2	0
+NULL	1
+
+
+statement ok
+CREATE TABLE pbd_l AS SELECT (i % 150)::INTEGER AS k, (i % 150 % 4)::INTEGER AS g FROM range(6000) t(i) WHERE i % 150 <> 75;
+
+
+statement ok
+CREATE TABLE pbd_r AS SELECT (i % 150)::INTEGER AS k, (i % 150 % 7)::BIGINT AS n FROM range(6000) t(i);
+
+
+query
+SELECT g, product(n) AS p FROM pbd_l JOIN pbd_r USING (k) GROUP BY g ORDER BY g;
+----
+g	p
+0	0
+1	0
+2	0
+3	0
+
+
+query
+SELECT product(v) OVER (ORDER BY i ROWS BETWEEN 2 PRECEDING AND CURRENT ROW) AS p FROM (VALUES (1, 2.0 ^ 700), (2, 2.0 ^ 700), (3, 2.0 ^ -700), (4, 2.0 ^ -700), (5, 0)) t(i, v) ORDER BY i;
+----
+p
+5.260135901548374e+210
+Infinity
+5.260135901548374e+210
+1.90109156629516e-211
+0
+
+
+statement ok
+DROP TABLE pbd_l, pbd_r;

@@ -216,11 +216,18 @@ SELECT finalize(combine(state, state)) FROM t3_product ORDER BY 1;
 14400
 129859329600
 
-# Casting product state to double should work (product uses OptionalStateType<double>)
+# DuckDB's product state is the product itself, ours is a mantissa and an exponent
+onlyif duckdb
 query
 SELECT (product(2.0) export_state)::double;
 ----
 2
+
+skipif duckdb
+query
+SELECT (product(2.0) export_state)::STRUCT(mantissa DOUBLE, exponent BIGINT);
+----
+(2,0)
 
 # Test product with empty result (should be NULL when no rows)
 query

@@ -309,7 +309,8 @@ struct DecompressionFunction {
                     ColumnScanState& state) = nullptr;
   void (*run_values)(const ColumnSegment& segment, ColumnScanState& state,
                      uint32_t first, std::span<const uint64_t> ended,
-                     duckdb::idx_t count, duckdb::Vector& result) = nullptr;
+                     duckdb::idx_t count, duckdb::Vector& result,
+                     duckdb::idx_t at) = nullptr;
   BlockEntries (*entries)(const ColumnSegment& segment, ColumnScanState& state,
                           const duckdb::TableFilter* filter,
                           duckdb::TableFilterState* filter_state) = nullptr;

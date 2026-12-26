@@ -277,7 +277,8 @@ class ColumnReader {
   codecs::FrameRuns Runs(ScanState& s, uint64_t row) const;
 
   void RunValues(ScanState& s, uint32_t first, std::span<const uint64_t> ended,
-                 duckdb::idx_t count, duckdb::Vector& result) const;
+                 duckdb::idx_t count, duckdb::Vector& result,
+                 duckdb::idx_t at) const;
 
   codecs::BlockEntries Entries(ScanState& s, uint64_t row,
                                const duckdb::TableFilter* filter,

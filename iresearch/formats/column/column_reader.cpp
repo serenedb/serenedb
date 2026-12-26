@@ -688,10 +688,10 @@ codecs::FrameRuns ColumnReader::Runs(ScanState& s, uint64_t row) const {
 
 void ColumnReader::RunValues(ScanState& s, uint32_t first,
                              std::span<const uint64_t> ended,
-                             duckdb::idx_t count,
-                             duckdb::Vector& result) const {
+                             duckdb::idx_t count, duckdb::Vector& result,
+                             duckdb::idx_t at) const {
   const auto& segment = *s.segments.back();
-  segment.function.run_values(segment, s.st, first, ended, count, result);
+  segment.function.run_values(segment, s.st, first, ended, count, result, at);
 }
 
 codecs::BlockEntries ColumnReader::Entries(

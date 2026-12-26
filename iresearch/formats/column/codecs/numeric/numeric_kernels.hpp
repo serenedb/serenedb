@@ -517,10 +517,15 @@ template<typename U, typename T>
 void ExpandRuns(const uint64_t* ended, const U* runs, size_t rows,
                 T* out) noexcept {
   const auto* masks = reinterpret_cast<const uint8_t*>(ended);
-  for (size_t i = 0; i < rows; i += 8) {
+  size_t i = 0;
+  for (; i + 8 <= rows; i += 8) {
     const uint32_t mask = masks[i / 8];
     ExpandRunRows(runs, mask, out + i);
     runs += std::popcount(mask);
+  }
+  for (; i < rows; ++i) {
+    out[i] = std::bit_cast<T>(*runs);
+    runs += masks[i / 8] >> (i % 8) & 1;
   }
 }
 

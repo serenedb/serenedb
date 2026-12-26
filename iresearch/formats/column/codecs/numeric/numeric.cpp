@@ -1309,10 +1309,10 @@ FrameRuns RunsAt(const ColumnSegment&, ColumnScanState& state) {
 template<typename R>
 void RunValues(const ColumnSegment&, ColumnScanState& state, uint32_t first,
                std::span<const uint64_t> ended, idx_t count,
-               duckdb::Vector& result) {
+               duckdb::Vector& result, idx_t at) {
   state.scan_state->Cast<ScanState<R>>().frames.RunValues(
     first, ended, count,
-    duckdb::FlatVector::GetDataMutable<typename R::Value>(result));
+    duckdb::FlatVector::GetDataMutable<typename R::Value>(result) + at);
 }
 
 template<typename R>

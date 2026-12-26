@@ -6,6 +6,7 @@
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/bound_parameter_map.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
+#include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_subquery_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
@@ -211,7 +212,7 @@ IRS_NO_INLINE BindResult ExpressionBinder::FinishSubquery(SubqueryExpression &ex
 				    expr, "Cannot compare values of type %s and %s in IN/ANY/ALL clause - an explicit cast is required",
 				    child_type.ToString(), subquery_type);
 			}
-			child = BoundCastExpression::AddCastToType(binder, std::move(child), compare_type);
+			child = BoundComparisonExpression::CastOperand(binder, std::move(child), compare_type);
 			result->GetChildrenMutable().push_back(std::move(child));
 			for (idx_t child_idx = 0; child_idx < node.types.size(); child_idx++) {
 				auto &subquery_child_type = node.types[child_idx];
@@ -231,7 +232,7 @@ IRS_NO_INLINE BindResult ExpressionBinder::FinishSubquery(SubqueryExpression &ex
 					    "Cannot compare values of type %s and %s in IN/ANY/ALL clause - an explicit cast is required",
 					    child_type.ToString(), subquery_type);
 				}
-				child = BoundCastExpression::AddCastToType(binder, std::move(child), compare_type);
+				child = BoundComparisonExpression::CastOperand(binder, std::move(child), compare_type);
 				result->ChildTypesMutable().push_back(subquery_type);
 				result->ChildTargetsMutable().push_back(compare_type);
 				result->GetChildrenMutable().push_back(std::move(child));

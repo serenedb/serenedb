@@ -36,7 +36,7 @@
 #include <string>
 #include <utility>
 
-#include "catalog/secret.h"
+#include "catalog/secret.hpp"
 
 namespace sdb::remote {
 namespace {
@@ -85,10 +85,9 @@ std::string_view SchemeOf(std::string_view path) noexcept {
 }
 
 bool Serves(std::string_view prefix, Storage storage) {
-  return absl::c_any_of(
-    KindOf(storage).schemes, [&](std::string_view scheme) {
-      return absl::EqualsIgnoreCase(SchemeOf(prefix), scheme);
-    });
+  return absl::c_any_of(KindOf(storage).schemes, [&](std::string_view scheme) {
+    return absl::EqualsIgnoreCase(SchemeOf(prefix), scheme);
+  });
 }
 
 Storage StorageOf(std::string_view location) {
@@ -225,10 +224,9 @@ void AddAzure(const IcebergProperties& config, Values& values) {
                             duckdb::Value{std::string{account}});
     values.insert_or_assign(
       duckdb::Identifier{"connection_string"},
-      duckdb::Value{absl::StrCat("AccountName=", account,
-                                 ";SharedAccessSignature=", token,
-                                 suffix.empty() ? "" : ";EndpointSuffix=",
-                                 suffix)});
+      duckdb::Value{
+        absl::StrCat("AccountName=", account, ";SharedAccessSignature=", token,
+                     suffix.empty() ? "" : ";EndpointSuffix=", suffix)});
     return;
   }
 }
@@ -278,10 +276,9 @@ Values DefaultsOf(const IcebergSettings& settings,
 
 void AddHttp(catalog::RemoteCall& call, const IcebergSettings& settings,
              const duckdb::KeyValueSecret* signer, Values& values) {
-  const auto found =
-    signer && !signer->TryGetValue("http_proxy").IsNull()
-      ? nullptr
-      : FindOwn(call, "http", settings.uri);
+  const auto found = signer && !signer->TryGetValue("http_proxy").IsNull()
+                       ? nullptr
+                       : FindOwn(call, "http", settings.uri);
   const auto* http = found ? found.get() : signer;
   if (!http) {
     return;
@@ -294,9 +291,9 @@ void AddHttp(catalog::RemoteCall& call, const IcebergSettings& settings,
   }
 }
 
-void CompleteUnnamed(catalog::RemoteCall& call,
-                     const IcebergSettings& settings, Storage storage,
-                     std::string_view location, Values& values) {
+void CompleteUnnamed(catalog::RemoteCall& call, const IcebergSettings& settings,
+                     Storage storage, std::string_view location,
+                     Values& values) {
   if (const auto own = FindOwn(call, KindOf(storage).type, location)) {
     Complete(*own, values);
   }
@@ -331,10 +328,9 @@ std::vector<catalog::RemoteKeys> KeysOf(catalog::RemoteCall& call,
   const auto& location = table.metadata->GetLocation();
   const auto storage = StorageOf(location);
   const auto& kind = KindOf(storage);
-  const auto signer =
-    settings.login == IcebergLogin::SigV4
-      ? catalog::ValuesOf(&call.session, *SigningSecret(call))
-      : nullptr;
+  const auto signer = settings.login == IcebergLogin::SigV4
+                        ? catalog::ValuesOf(&call.session, *SigningSecret(call))
+                        : nullptr;
   auto shared = DefaultsOf(settings, signer.get());
   Add(call.session, storage, table.config, shared);
   std::vector<catalog::RemoteKeys> keys;

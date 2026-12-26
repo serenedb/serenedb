@@ -43,11 +43,11 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/remote_files.h"
-#include "catalog/remote_plan.h"
-#include "catalog/remote_scan.h"
-#include "catalog/source.h"
-#include "catalog/transaction.h"
+#include "catalog/remote_files.hpp"
+#include "catalog/remote_plan.hpp"
+#include "catalog/remote_scan.hpp"
+#include "catalog/source.hpp"
+#include "catalog/transaction.hpp"
 
 namespace sdb::catalog {
 namespace {

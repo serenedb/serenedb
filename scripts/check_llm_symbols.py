@@ -1,7 +1,6 @@
-#!/usr/bin/env python3
-"""Check and fix Unicode symbols commonly inserted by LLMs."""
+"""Replace Unicode symbols commonly inserted by LLMs."""
 
-import sys
+import re
 
 REPLACEMENTS = {
     "\u00d7": "x",      # × -> x
@@ -38,51 +37,17 @@ REPLACEMENTS = {
     "\u2265": ">=",     # ≥ -> >=
 }
 
+SYMBOLS = re.compile("[" + "".join(REPLACEMENTS) + "]")
 EXCEPTIONS = {
     "scripts/check_llm_symbols.py",
 }
 
 
-def check_file(path: str) -> list[str]:
-    try:
-        text = open(path, encoding="utf-8", errors="replace").read()
-    except OSError as e:
-        return [f"cannot read: {e}"]
-
-    errors = []
-    for i, line in enumerate(text.splitlines(), 1):
-        for char, replacement in REPLACEMENTS.items():
-            if char in line:
-                errors.append(f"line {i}: found {repr(char)} (U+{ord(char):04X}), should be {repr(replacement)}")
-    return errors
-
-
-def fix_file(path: str) -> bool:
-    try:
-        text = open(path, encoding="utf-8", errors="replace").read()
-    except OSError:
-        return False
-
-    fixed = text
-    for char, replacement in REPLACEMENTS.items():
-        fixed = fixed.replace(char, replacement)
-
-    if fixed == text:
-        return False
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(fixed)
-    return True
-
-
-failed = 0
-for path in sys.argv[1:]:
-    if path in EXCEPTIONS:
-        continue
-    errors = check_file(path)
-    for e in errors:
-        print(f"{path}: {e}", file=sys.stderr)
-    if errors:
-        fix_file(path)
-        failed += 1
-
-sys.exit(1 if failed else 0)
+def fix(source):
+    if source.text.isascii() or source.path in EXCEPTIONS:
+        return None
+    found = sorted({m.group(0) for m in SYMBOLS.finditer(source.text)})
+    if not found:
+        return None
+    text = SYMBOLS.sub(lambda m: REPLACEMENTS[m.group(0)], source.text)
+    return text, "replaced " + ", ".join(f"U+{ord(c):04X} by {REPLACEMENTS[c]!r}" for c in found)

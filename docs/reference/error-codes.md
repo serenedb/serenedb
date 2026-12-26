@@ -117,7 +117,7 @@ The tables list the codes SereneDB returns, with the condition name of each code
 | `22021` | `character_not_in_repertoire` | Bytes are not valid UTF-8: `invalid byte sequence for encoding "UTF8": 0xff` |
 | `22023` | `invalid_parameter_value` | An argument or a setting gets a value it does not take: `SETSEED accepts seed values between -1.0 and 1.0, inclusive` |
 | `22025` | `invalid_escape_sequence` | An `ESCAPE` has more than one character: `invalid escape string`. Also a `LIKE` pattern that ends in its escape character |
-| `2202E` | `array_subscript_error` | An array has the wrong shape for a function: `array must have even number of elements` from `json_object` |
+| `2202E` | `array_subscript_error` | An array has the wrong shape for a function: `array must have even number of elements` from `json_object`. Also a count that `trim_array` cannot take off the array: `number of elements to trim must be between 0 and 3` |
 | `22P02` | `invalid_text_representation` | A value does not convert to the type: `Could not convert string 'abc' to INT32` |
 | `22P03` | `invalid_binary_representation` | A parameter sent in binary format does not decode: `incorrect binary data format in bind parameter 1` |
 | `22P04` | `bad_copy_file_format` | A row of `COPY ... FROM` does not fit the table or the format: `extra data after last expected column` |

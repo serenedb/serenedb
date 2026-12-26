@@ -4133,46 +4133,6 @@ struct ST_Intersects {
 };
 
 //======================================================================================================================
-// ST_Intersects_Extent
-//======================================================================================================================
-
-struct ST_Intersects_Extent {
-
-
-	//------------------------------------------------------------------------------------------------------------------
-	// Documentation
-	//------------------------------------------------------------------------------------------------------------------
-	static constexpr auto DESCRIPTION = R"(
-	    Returns true if the extent of two geometries intersects
-	)";
-
-	// TODO: Add examples
-	static constexpr auto EXAMPLE = "";
-
-	//------------------------------------------------------------------------------------------------------------------
-	// Register
-	//------------------------------------------------------------------------------------------------------------------
-	static void Register(BuiltinFunctions &loader) {
-		FunctionBuilder::RegisterScalar(loader, "ST_Intersects_Extent", [](ScalarFunctionBuilder &func) {
-			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
-				variant.AddParameter("geom1", LogicalType::GEOMETRY());
-				variant.AddParameter("geom2", LogicalType::GEOMETRY());
-				variant.SetReturnType(LogicalType::BOOLEAN);
-
-				variant.SetBind(GeoTypes::PropagateCRS<BindGeometryPredicateOperands<true>>);
-				variant.SetFunction(StIntersectsExtentFun::GetFunction().GetFunctionCallback());
-				variant.SetFilterPrune(GeometryPredicatePruneCallback<GeometryPredicateBBox::INTERSECTS>);
-			});
-
-			func.SetDescription(DESCRIPTION);
-			func.SetExample(EXAMPLE);
-
-			func.SetCategory("relation");
-		});
-	}
-};
-
-//======================================================================================================================
 // ST_IsClosed
 //======================================================================================================================
 
@@ -6185,7 +6145,6 @@ void RegisterSpatialScalarFunctions(BuiltinFunctions &loader) {
 	ST_InteriorRingN::Register(loader);
 	ST_InterpolatePoint::Register(loader);
 	ST_Intersects::Register(loader);
-	ST_Intersects_Extent::Register(loader);
 	ST_IsClosed::Register(loader);
 	ST_IsEmpty::Register(loader);
 	ST_Length::Register(loader);

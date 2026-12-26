@@ -328,8 +328,22 @@ statement count 1
 INSERT INTO es.slt_es_ids SELECT * FROM es_doc('slt_es_ids', 'y', '{"extra": {"a": [1, 2.5e3, "\u00e9", null, true, {}]}, "n": 4, "more": "x"}');
 
 
+statement count 1
+INSERT INTO es.slt_es_ids SELECT * FROM es_bulk('slt_es_ids', '{"index":{"_id": "z"}}
+{"large": [1e400, 123456789012345678901234567890], "deep": ' || repeat('[', 1500) || repeat(']', 1500) || ', "n": 5}
+');
+
+
+query
+SELECT _id, n, length(_source::TEXT) AS stored FROM es.slt_es_ids WHERE n >= 4 ORDER BY n;
+----
+_id	n	stored
+y	4	82
+z	5	3073
+
+
 query
 SELECT docs_count FROM es_cat_indices() WHERE index = 'slt_es_ids';
 ----
 docs_count
-4
+5

@@ -32,11 +32,11 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/definition.h"
-#include "catalog/lookup.h"
-#include "catalog/place_script.h"
-#include "catalog/print.h"
-#include "catalog/session.h"
+#include "catalog/definition.hpp"
+#include "catalog/lookup.hpp"
+#include "catalog/place_script.hpp"
+#include "catalog/print.hpp"
+#include "catalog/session.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/function/scalar/like_matcher.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -165,11 +165,11 @@ std::vector<Definition> RemoteDefinitions(duckdb::Connection& connection,
                                           std::string_view server) {
   std::vector<Definition> definitions;
   for (const std::string_view kind : {"table", "view"}) {
-    auto rows = connection.Query(absl::StrCat(
-      "SELECT schema_name, ", kind, "_name, sql FROM sdb_", kind,
-      "s() WHERE sql IS NOT NULL AND database_name = ",
-      duckdb::SQLString::ToString(server), " ORDER BY schema_name, ", kind,
-      "_name"));
+    auto rows = connection.Query(
+      absl::StrCat("SELECT schema_name, ", kind, "_name, sql FROM sdb_", kind,
+                   "s() WHERE sql IS NOT NULL AND database_name = ",
+                   duckdb::SQLString::ToString(server),
+                   " ORDER BY schema_name, ", kind, "_name"));
     if (rows->HasError()) {
       rows->ThrowError();
     }

@@ -115,6 +115,19 @@ const IcebergColumnDefinition& IcebergTableSchema::GetFromColumnIndex(
   return GetFromColumnIndex(column->GetChildren(), column_index, depth + 1);
 }
 
+optional_ptr<const IcebergColumnDefinition>
+IcebergTableSchema::TryGetScannedField(const ColumnIndex& column_index) const {
+  const auto* step = &column_index;
+  optional_ptr<const IcebergColumnDefinition> field =
+    columns[step->GetPrimaryIndex()].get();
+  while (field && step->HasChildren()) {
+    step = &step->GetChildIndex(0);
+    field = step->HasPrimaryIndex() ? field->GetChild(step->GetPrimaryIndex())
+                                    : nullptr;
+  }
+  return field;
+}
+
 const irs::containers::NodeHashMap<uint64_t, ColumnIndex>&
 IcebergTableSchema::GetSourceIdMap() const {
   absl::MutexLock guard(source_id_map_lock);

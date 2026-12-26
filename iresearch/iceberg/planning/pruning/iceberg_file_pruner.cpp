@@ -153,9 +153,11 @@ bool IcebergFilePruner::FileMatchesFilter(
   }
 
   for (auto& entry : table_filters) {
-    auto& column_index = entry.first;
-    auto primary_index = column_index.GetPrimaryIndex();
-    auto& column = *schema.columns[primary_index];
+    const auto field = schema.TryGetScannedField(entry.first);
+    if (!field) {
+      continue;
+    }
+    auto& column = *field;
 
     if (data_file.content ==
         IcebergManifestEntryContentType::POSITION_DELETES) {

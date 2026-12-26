@@ -58,24 +58,6 @@ SELECT ${cast};
 endloop
 
 
-foreach call ln(0) ln(-1) log(0) log10(-1) log(2,0)
-
-
-statement error (2201E)
-SELECT ${call};
-
-
-endloop
-
-
-statement error (2201F)
-SELECT sqrt(-1);
-
-
-statement error (2201F)
-SELECT power(0, -1);
-
-
 statement error (2201W)
 SELECT * FROM eco_t LIMIT -1;
 

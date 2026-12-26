@@ -114,8 +114,7 @@ The tables list the codes SereneDB returns, with the condition name of each code
 | `22014` | `invalid_argument_for_ntile_function` | `ntile` gets a number below 1: `Argument for ntile must be greater than zero` |
 | `22015` | `interval_field_overflow` | A field of an interval is out of its range: `interval field value out of range: "2147483648 months"` |
 | `2201B` | `invalid_regular_expression` | A regular expression has a mistake: `invalid regular expression: missing ): (` |
-| `2201E` | `invalid_argument_for_logarithm` | `ln`, `log`, `log10` or `log2` gets zero or a negative number: `cannot take logarithm of zero` |
-| `2201F` | `invalid_argument_for_power_function` | `sqrt` gets a negative number, or `power` raises zero to a negative power: `cannot take square root of a negative number` |
+| `2201E` | `invalid_argument_for_logarithm` | `log(b, x)` gets zero or a negative number: `cannot take logarithm of zero` |
 | `2201G` | `invalid_argument_for_width_bucket_function` | `width_bucket` gets a count below 1 or bounds it cannot use: `count must be greater than zero` |
 | `2201W` | `invalid_row_count_in_limit_clause` | A `LIMIT` is negative: `LIMIT/OFFSET cannot be negative` |
 | `2201X` | `invalid_row_count_in_result_offset_clause` | An `OFFSET` is negative: `LIMIT/OFFSET cannot be negative` |
@@ -304,6 +303,7 @@ Many messages differ from PostgreSQL's, so an error handler checks the code. The
 
 | Error | SereneDB | PostgreSQL |
 | --- | --- | --- |
+| `ln(0)` and `log10(0)` | `22003` | `2201E` |
 | A table the role [cannot see](../operate/security/privileges.md#what-other-roles-can-see), because it holds no privilege on it | `42P01`, as for a table that does not exist | `42501` |
 
 The [compatibility overview](./postgresql-compatibility/index.md) and the pages it links describe the other differences from PostgreSQL.

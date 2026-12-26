@@ -44,23 +44,25 @@ std::vector<std::unique_ptr<duckdb::Expression>> CopyToSelect(
   result.reserve(input.select_list.size());
   for (auto& expr : input.select_list) {
     const auto type = expr->GetReturnType();
-    auto name = expr->GetAlias();
     if (rendering == duckdb::ValueRendering::NATIVE &&
         type != duckdb::LogicalType::VARCHAR) {
+      auto alias = expr->GetAlias();
       expr = duckdb::BoundCastExpression::AddCastToType(
         input.context, std::move(expr), duckdb::LogicalType::VARCHAR);
-    } else if (auto formatted = duckdb::BindCopyTimeFormat(
-                 input.context, expr, date_format, timestamp_format)) {
+      expr->SetAlias(std::move(alias));
+      result.push_back(std::move(expr));
+      changed = true;
+      continue;
+    }
+    if (auto formatted = duckdb::BindCopyTimeFormat(
+          input.context, expr, date_format, timestamp_format)) {
       expr = std::move(formatted);
+      changed = true;
     } else if (optimizer::NeedsClientCast(type)) {
       expr = duckdb::BoundCastExpression::AddCastToType(
         input.context, std::move(expr), optimizer::ClientCastTarget(type));
-    } else {
-      result.push_back(std::move(expr));
-      continue;
+      changed = true;
     }
-    expr->SetAlias(std::move(name));
-    changed = true;
     result.push_back(std::move(expr));
   }
   if (!changed) {

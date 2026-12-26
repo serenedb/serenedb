@@ -502,6 +502,10 @@ void CombineHashTypeSwitch(Vector &hashes, const Vector &input, const SelectionV
 } // namespace
 
 void VectorOperations::Hash(const Vector &input, Vector &result, idx_t count) {
+	if (count == 0) {
+		FlatVector::SetSize(result, count_t(0));
+		return;
+	}
 	if (input.GetVectorType() == VectorType::DICTIONARY_VECTOR && DictionaryVector::CanCacheHashes(input)) {
 		Vector input_hashes(DictionaryVector::GetCachedHashes(input), DictionaryVector::SelVector(input), count);
 		TemplatedLoopHash<false, hash_t, true>(input_hashes, result, nullptr, count);
@@ -511,6 +515,10 @@ void VectorOperations::Hash(const Vector &input, Vector &result, idx_t count) {
 }
 
 void VectorOperations::Hash(const Vector &input, Vector &result, const SelectionVector &sel, idx_t count) {
+	if (count == 0) {
+		FlatVector::SetSize(result, count_t(0));
+		return;
+	}
 	if (input.GetVectorType() == VectorType::DICTIONARY_VECTOR && DictionaryVector::CanCacheHashes(input)) {
 		Vector input_hashes(DictionaryVector::GetCachedHashes(input), DictionaryVector::SelVector(input), count);
 		TemplatedLoopHash<true, hash_t, true>(input_hashes, result, &sel, count);

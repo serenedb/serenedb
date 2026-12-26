@@ -1,0 +1,98 @@
+# The temporary views of a session don't keep other sessions from dropping what
+# they read, in this database or in another one.
+
+control substitution on
+
+statement ok
+CREATE DATABASE tvos_${__DATABASE__};
+
+
+statement ok
+CREATE TABLE tvos_${__DATABASE__}.public.t (a INT);
+
+
+statement ok
+CREATE TABLE tvos_t (a INT, b INT, c INT);
+
+
+statement ok
+INSERT INTO tvos_t VALUES (1, 2, 3);
+
+
+connection reader
+statement ok
+CREATE TEMP VIEW tvos_a AS SELECT a FROM tvos_t;
+
+
+connection reader
+statement ok
+CREATE TEMP VIEW tvos_b AS SELECT b FROM tvos_t;
+
+
+connection reader
+statement ok
+CREATE TEMP VIEW tvos_over_b AS SELECT b FROM tvos_b;
+
+
+connection reader
+statement ok
+CREATE TEMP VIEW tvos_c AS SELECT c FROM tvos_t;
+
+
+connection reader
+statement ok
+CREATE TEMP VIEW tvos_other AS SELECT a FROM tvos_${__DATABASE__}.public.t;
+
+
+connection reader
+query
+SELECT a, b, c FROM tvos_a, tvos_over_b, tvos_c;
+----
+a	b	c
+1	2	3
+
+
+statement ok
+ALTER TABLE tvos_t DROP COLUMN b;
+
+
+statement ok
+ALTER TABLE tvos_t DROP COLUMN c CASCADE;
+
+
+statement ok
+DROP DATABASE tvos_${__DATABASE__};
+
+
+connection reader
+query
+SELECT a FROM tvos_a;
+----
+a
+1
+
+
+connection reader
+statement error
+SELECT b FROM tvos_over_b;
+----
+db error: ERROR: column "b" of relation "tvos_t" does not exist
+
+
+connection reader
+statement error
+SELECT c FROM tvos_c;
+----
+db error: ERROR: column "c" of relation "tvos_t" does not exist
+
+
+connection reader
+statement error
+SELECT a FROM tvos_other;
+----
+db error: ERROR: relation "tvos_<slt:ignore>.public.t" does not exist
+
+
+connection reader
+statement ok
+DROP VIEW tvos_a, tvos_over_b, tvos_b, tvos_c, tvos_other;

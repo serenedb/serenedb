@@ -60,10 +60,10 @@ EXPLAIN (FORMAT compact) SELECT count(x), sum(x) FROM (SELECT (SELECT sum(b.v) F
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0), sum(#0)
   PROJECTION (est=4000) Projections: x
-    HASH_JOIN (est=4000) Join Type: LEFT; Conditions: few_k IS NOT DISTINCT FROM few_k
-      IRESEARCH_SCAN (est=4000) Table: srf_many; Projections: few_k
+    HASH_JOIN (est=4000) Join Type: RIGHT; Conditions: few_k IS NOT DISTINCT FROM few_k
       PERFECT_HASH_GROUP_BY (est=1000) Groups: #0; Aggregates: sum_no_overflow(#1)
         IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: k, v; Column Filter: (k <= 399)
+      IRESEARCH_SCAN (est=4000) Table: srf_many; Projections: few_k
 
 
 query
@@ -492,10 +492,10 @@ EXPLAIN (FORMAT compact) SELECT count(g.x), sum(g.x) FROM srf_null_outer o LEFT 
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0), sum(#0)
   PROJECTION (est=4000) Projections: x
-    HASH_JOIN (est=4000) Join Type: LEFT; Conditions: k IS NOT DISTINCT FROM k
-      IRESEARCH_SCAN (est=4000) Table: srf_null_outer; Projections: k
+    HASH_JOIN (est=4000) Join Type: RIGHT; Conditions: k IS NOT DISTINCT FROM k
       PERFECT_HASH_GROUP_BY (est=1000) Groups: #0; Aggregates: sum_no_overflow(#1)
         IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: k, v; Column Filter: ((k >= 1) AND (k <= 399))
+      IRESEARCH_SCAN (est=4000) Table: srf_null_outer; Projections: k
 
 
 query
@@ -511,10 +511,10 @@ EXPLAIN (FORMAT compact) SELECT count(g.x), sum(g.x) FROM srf_many o LEFT JOIN (
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0), sum(#0)
   PROJECTION (est=4000) Projections: x
-    HASH_JOIN (est=4000) Join Type: LEFT; Conditions: few_k IS NOT DISTINCT FROM k
-      IRESEARCH_SCAN (est=4000) Table: srf_many; Projections: few_k
+    HASH_JOIN (est=4000) Join Type: RIGHT; Conditions: k IS NOT DISTINCT FROM few_k
       PERFECT_HASH_GROUP_BY (est=999) Groups: #0; Aggregates: sum_no_overflow(#1)
         IRESEARCH_SCAN (est=50000) Table: srf_null_big; Projections: k, v; Column Filter: (k <= 399)
+      IRESEARCH_SCAN (est=4000) Table: srf_many; Projections: few_k
 
 
 query
@@ -532,10 +532,10 @@ EXPLAIN (FORMAT compact) SELECT count(g.x), sum(g.x) FROM srf_null_outer o LEFT 
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0), sum(#0)
   PROJECTION (est=4000) Projections: x
-    HASH_JOIN (est=4000) Join Type: LEFT; Conditions: k IS NOT DISTINCT FROM k
-      IRESEARCH_SCAN (est=4000) Table: srf_null_outer; Projections: k
+    HASH_JOIN (est=4000) Join Type: RIGHT; Conditions: k IS NOT DISTINCT FROM k
       PERFECT_HASH_GROUP_BY (est=999) Groups: #0; Aggregates: sum_no_overflow(#1)
         IRESEARCH_SCAN (est=50000) Table: srf_null_big; Projections: k, v
+      IRESEARCH_SCAN (est=4000) Table: srf_null_outer; Projections: k
 
 
 query
@@ -746,31 +746,34 @@ count	sum
 9968	720554
 
 
-# Only keys that are groups count: a number of rows on the other side says nothing about the rows below the grouping.
+# Only keys that are groups count. The outer side holds all three groups of k3, and the other value it compares is a number of rows.
+
+statement ok
+CREATE TABLE srf_two_keys AS SELECT i AS id, i % 3 AS k3, i % 500 AS k500 FROM range(50000) r(i);
+
+
+statement ok
+CREATE TABLE srf_all_k3 AS SELECT i AS id, i % 3 AS k3, i % 100 AS v FROM range(5000) r(i);
+
 
 query
-EXPLAIN (FORMAT compact) SELECT count(*) FROM srf_many m WHERE m.low IN (SELECT count(*) FROM srf_big b WHERE b.k = m.most_k GROUP BY b.v);
+EXPLAIN (FORMAT compact) SELECT count(*) FROM srf_all_k3 o WHERE o.v IN (SELECT count(*) FROM srf_two_keys b WHERE b.k3 = o.k3 GROUP BY b.k500);
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  CTE (est=800) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
-    IRESEARCH_SCAN (est=4000) Table: srf_many; Projections: low
-    PROJECTION (est=800) Projections: 42
-      HASH_JOIN (est=800) Join Type: SEMI; Conditions: low IS NOT DISTINCT FROM low, low = #0
-        CTE_SCAN (est=4000) CTE Index: 18
-        PROJECTION (est=1193) Projections: count_star(), low
-          PERFECT_HASH_GROUP_BY (est=1193) Groups: #0, #1; Aggregates: count_star()
-            HASH_JOIN (est=1546) Join Type: INNER; Conditions: (v % 3) = low
-              IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: v, k
-              PERFECT_HASH_GROUP_BY (est=3) Groups: #0
-                CTE_SCAN (est=4000) CTE Index: 18
+  HASH_JOIN (est=1000) Join Type: SEMI; Conditions: k3 = k3, v = #0
+    IRESEARCH_SCAN (est=5000) Table: srf_all_k3; Projections: k3, v
+    PROJECTION (est=1424) Projections: count_star(), k3
+      PERFECT_HASH_GROUP_BY (est=1424) Groups: #0, #1; Aggregates: count_star()
+        PROJECTION (est=50000) Projections: k500, k3
+          IRESEARCH_SCAN (est=50000) Table: srf_two_keys; Projections: k3, k500
 
 
 query
-SELECT count(*) FROM srf_many m WHERE m.low IN (SELECT count(*) FROM srf_big b WHERE b.k = m.most_k GROUP BY b.v);
+SELECT count(*) FROM srf_all_k3 o WHERE o.v IN (SELECT count(*) FROM srf_two_keys b WHERE b.k3 = o.k3 GROUP BY b.k500);
 ----
 count
-0
+100
 
 
 # Nothing says how often a text repeats, so the inner side keeps the smallest and the greatest value of each.
@@ -778,11 +781,20 @@ count
 query
 EXPLAIN (FORMAT compact) SELECT count(*) FROM srf_outer o WHERE NOT EXISTS (SELECT 1 FROM srf_big b WHERE b.name = o.name AND b.v <> o.v);
 ----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=140) Join Type: RIGHT_ANTI; Conditions: #0 = name, ((v != #1) OR (v != #2))
+    HASH_GROUP_BY (est=31606) Groups: #0; Aggregates: min(#1), max(#1)
+      PROJECTION (est=50000) Projections: name, v
+        IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: v, name
+    IRESEARCH_SCAN (est=700) Table: srf_outer; Projections: name, v
 
 
 query
 SELECT count(*) FROM srf_outer o WHERE NOT EXISTS (SELECT 1 FROM srf_big b WHERE b.name = o.name AND b.v <> o.v);
 ----
+count
+0
 
 
 # With unique inner keys every outer row is compared with one row at most, so the few outer rows are built on.

@@ -422,10 +422,10 @@ QUERY PLAN
 CTE (est=40000) CTE Name: __correlated_rows_16; Table Index: 16; Execution Mode: PIPELINE_DEPENDENT
   IRESEARCH_SCAN (est=40000) Table: sj_plain; Projections: id; Column Filter: (id < 100)
   HASH_JOIN (est=40000) Join Type: SINGLE; Conditions: id IS NOT DISTINCT FROM id
-    CTE_SCAN (est=101) CTE Index: 16
-    HASH_JOIN (est=101) Join Type: SEMI; Conditions: id = id
+    CTE_SCAN (est=40000) CTE Index: 16
+    HASH_JOIN (est=36253) Join Type: SEMI; Conditions: id = id
       IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: name, id; Column Filter: (id <= 100)
-      CTE_SCAN (est=101) CTE Index: 16
+      CTE_SCAN (est=40000) CTE Index: 16
 
 
 query

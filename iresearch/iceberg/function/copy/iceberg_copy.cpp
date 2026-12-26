@@ -28,8 +28,8 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/remote_files.h"
-#include "catalog/source.h"
+#include "catalog/remote_files.hpp"
+#include "catalog/source.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/path.hpp"
 #include "iresearch/common/types/timestamp.hpp"
@@ -74,15 +74,15 @@ std::string QualifyPath(FileSystem& files, const std::string& given) {
 
 int32_t FormatFrom(const std::vector<Value>& given) {
   if (given.size() != 1) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                    ERR_MSG("COPY option \"", kFormatVersion,
-                            "\" expects a single value"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("COPY option \"", kFormatVersion, "\" expects a single value"));
   }
   const auto number = given.front().DefaultTryCastAs(LogicalType::BIGINT);
   if (!number || number->IsNull()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("Can't cast COPY option \"", kFormatVersion,
-                            "\" (", given.front().ToString(), ") to BIGINT"));
+                    ERR_MSG("Can't cast COPY option \"", kFormatVersion, "\" (",
+                            given.front().ToString(), ") to BIGINT"));
   }
   const auto version = BigIntValue::Get(*number);
   if (version == 1) {
@@ -91,9 +91,9 @@ int32_t FormatFrom(const std::vector<Value>& given) {
                             "not supported, use 2 or 3"));
   }
   if (version < kIcebergV2 || version > MAX_ICEBERG_FORMAT_VERSION) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("\"", kFormatVersion, "\" must be 2 or 3, got ",
-                            version));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("\"", kFormatVersion, "\" must be 2 or 3, got ", version));
   }
   return static_cast<int32_t>(version);
 }
@@ -174,8 +174,8 @@ class CopySink final : public RemoteSink {
     if (!FileSystem::IsRemoteFile(directory)) {
       files.CreateDirectoriesRecursive(directory);
     }
-    _metadata->last_updated_ms = timestamp_ms_t{
-      Timestamp::GetEpochMs(Timestamp::GetCurrentTimestamp())};
+    _metadata->last_updated_ms =
+      timestamp_ms_t{Timestamp::GetEpochMs(Timestamp::GetCurrentTimestamp())};
     if (!_files.empty()) {
       sdb::remote::WriteFirstSnapshot(_context, _metadata, std::move(_files),
                                       written);

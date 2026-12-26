@@ -38,7 +38,7 @@ INSERT INTO src SELECT 100000 + i, repeat('long/', 3000) || i::VARCHAR FROM rang
 
 
 statement ok
-CREATE TABLE fown.t AS SELECT * FROM src;
+CREATE TABLE fown.public.t AS SELECT * FROM src;
 
 
 statement ok
@@ -47,7 +47,7 @@ CHECKPOINT fown;
 
 # byte-identical round-trip: owned vs source
 query
-SELECT count(*) AS n FROM fown.t o JOIN src s USING (i) WHERE o.s IS DISTINCT FROM s.s;
+SELECT count(*) AS n FROM fown.public.t o JOIN src s USING (i) WHERE o.s IS DISTINCT FROM s.s;
 ----
 n
 0
@@ -55,7 +55,7 @@ n
 
 # the SereneDB table took the forced codec
 query
-SELECT bool_and(compression = 'DICT_FSST') AS owned_dict_fsst FROM pragma_storage_info('fown.t', include_segment_info=true) WHERE column_name = 's' AND segment_type = 'VARCHAR';
+SELECT bool_and(compression = 'DICT_FSST') AS owned_dict_fsst FROM pragma_storage_info('fown.public.t', include_segment_info=true) WHERE column_name = 's' AND segment_type = 'VARCHAR';
 ----
 owned_dict_fsst
 t

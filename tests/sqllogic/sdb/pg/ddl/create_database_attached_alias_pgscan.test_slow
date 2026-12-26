@@ -1,18 +1,25 @@
 control substitution on
 
+# An attachment belongs to its session: a database of the instance can have the
+# same name, the session sees it again after the DETACH.
 
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS cdaa_${__DATABASE__} (TYPE postgres);
 
 
-statement error
+statement ok
 CREATE DATABASE cdaa_${__DATABASE__};
-----
-db error: ERROR: database "cdaa_<slt:ignore>" already exists
 
 
 statement ok
 CREATE DATABASE IF NOT EXISTS cdaa_${__DATABASE__};
+
+
+query
+SELECT count(*) AS n FROM pg_database WHERE datname = 'cdaa_${__DATABASE__}';
+----
+n
+1
 
 
 query
@@ -22,12 +29,28 @@ reachable
 t
 
 
+statement ok
+CALL postgres_execute('cdaa_${__DATABASE__}', 'SELECT 1');
+
+
+connection other
 query
-SELECT count(*) AS n FROM pg_database WHERE datname = 'cdaa_${__DATABASE__}';
+SELECT count(*) AS n FROM cdaa_${__DATABASE__}.pg_catalog.pg_namespace WHERE nspname = 'public';
 ----
 n
-0
+1
 
 
 statement ok
 DETACH cdaa_${__DATABASE__};
+
+
+query
+SELECT type FROM sdb_databases() WHERE database_name = 'cdaa_${__DATABASE__}';
+----
+type
+serenedb
+
+
+statement ok
+DROP DATABASE cdaa_${__DATABASE__};

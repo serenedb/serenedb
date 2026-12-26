@@ -31,7 +31,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <iresearch/common/fault_points.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/runtime/async_runtime.hpp>
 #include <iresearch/utils/log.hpp>
 #include <string>
 #include <tuple>
@@ -66,7 +66,7 @@ void ParseOptions(int argc, char* argv[]) {
       {"server/network/pg/listen.cpp", "server"},
       {"server/network/http/listen.cpp", "server"},
       {"server/query/server_engine.cpp", "server"},
-      {"iresearch/runtime/runtime.cpp", "server"},
+      {"iresearch/runtime/async_runtime.cpp", "server"},
       {"iresearch/utils/log_flags.cpp", "log"},
     };
     for (const auto& [suffix, category] : kRules) {
@@ -132,9 +132,9 @@ void WaitForShutdown() {
   SDB_PARK_ONCE_ON_FAILURE("hold_shutdown");
   SDB_IF_FAILURE("handover_at_stop") { lifecycle::BeginHandover(); }
   SDB_IF_FAILURE("io_handler_outlives_sessions") {
-    irs::Runtime::Get().Delay(std::chrono::hours{1}).DetachInline([] {
+    irs::AsyncRuntime::Get().Delay(std::chrono::hours{1}).DetachInline([] {
       absl::SleepFor(absl::Seconds(1));
-      std::ignore = irs::Runtime::Get().Db().GetScheduler().NumberOfThreads();
+      std::ignore = irs::Runtime::Get().Scheduler().NumberOfThreads();
     });
   }
   duckdb::FaultPoints::Clear();

@@ -1,0 +1,140 @@
+control substitution on
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY ivrtc_en AS
+    split_text() | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency, position);
+
+
+statement ok
+CREATE TABLE ivrtc_t (id INTEGER, body TEXT, note TEXT);
+
+
+statement ok
+INSERT INTO ivrtc_t VALUES (1, 'red fox', 'plain'), (2, 'grey owl', 'a fox');
+
+
+statement ok
+CREATE VIEW ivrtc_star AS SELECT * FROM ivrtc_t;
+
+
+statement ok
+CREATE VIEW ivrtc_list AS SELECT note, id FROM ivrtc_t;
+
+
+statement ok
+CREATE INDEX ivrtc_star_idx ON ivrtc_star USING inverted(body ivrtc_en, (upper(note)) ivrtc_en) INCLUDE (note);
+
+
+statement ok
+CREATE INDEX ivrtc_list_idx ON ivrtc_list USING inverted(note ivrtc_en) INCLUDE (id);
+
+
+statement ok
+ALTER TABLE ivrtc_t RENAME COLUMN note TO remark;
+
+
+# The columns of both views keep their names, and so do their indexes.
+query
+SELECT * FROM ivrtc_star ORDER BY id;
+----
+id	body	note
+1	red fox	plain
+2	grey owl	a fox
+
+
+query
+SELECT note FROM ivrtc_star_idx WHERE upper(note) @@ 'FOX';
+----
+note
+a fox
+
+
+query
+SELECT id FROM ivrtc_list_idx WHERE note @@ 'fox';
+----
+id
+2
+
+
+query
+SELECT attname, format_type(atttypid, atttypmod) AS type FROM pg_attribute WHERE attrelid = 'ivrtc_star_idx'::regclass ORDER BY attnum;
+----
+attname	type
+body	text
+upper	text
+note	text
+
+
+statement ok
+INSERT INTO ivrtc_t VALUES (3, 'blue dog', 'old fox');
+
+
+statement ok
+REINDEX INDEX ivrtc_star_idx;
+
+
+statement ok
+REINDEX INDEX ivrtc_list_idx;
+
+
+query
+SELECT note FROM ivrtc_star_idx WHERE upper(note) @@ 'FOX' ORDER BY note;
+----
+note
+a fox
+old fox
+
+
+query
+SELECT id FROM ivrtc_list_idx WHERE note @@ 'fox' ORDER BY id;
+----
+id
+2
+3
+
+
+statement error
+SELECT id FROM ivrtc_list_idx WHERE remark @@ 'fox';
+----
+db error: ERROR: Referenced column "remark" not found in FROM clause!
+Candidate bindings: "note"
+
+
+statement ok
+CREATE VIEW ivrtc_named (id, words) AS SELECT id, body FROM ivrtc_t;
+
+
+statement ok
+CREATE INDEX ivrtc_named_idx ON ivrtc_named USING inverted(words ivrtc_en) INCLUDE (words);
+
+
+statement ok
+CREATE OR REPLACE VIEW ivrtc_named (id, words) AS SELECT id, remark FROM ivrtc_t;
+
+
+query
+SELECT words FROM ivrtc_named_idx WHERE words @@ 'fox';
+----
+words
+red fox
+
+
+statement ok
+REINDEX INDEX ivrtc_named_idx;
+
+
+query
+SELECT words FROM ivrtc_named_idx WHERE words @@ 'fox' ORDER BY words;
+----
+words
+a fox
+old fox
+
+
+statement ok
+DROP TABLE ivrtc_t CASCADE;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY ivrtc_en;

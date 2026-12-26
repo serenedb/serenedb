@@ -1,0 +1,22 @@
+statement ok
+CREATE TYPE pg_temp.double AS ENUM ('x');
+
+
+statement ok
+CREATE TYPE pg_temp.bigint AS ENUM ('x');
+
+
+query
+SELECT column_name, count FROM (SUMMARIZE SELECT 1 AS a, 2.5 AS b);
+----
+column_name	count
+a	1
+b	1
+
+
+query
+SELECT * FROM (VALUES (1, 'a', 10), (2, 'b', 20)) t(id, k, v) PIVOT (sum(v) FOR k IN ('a', 'b')) ORDER BY id;
+----
+id	a	b
+1	10	NULL
+2	NULL	20

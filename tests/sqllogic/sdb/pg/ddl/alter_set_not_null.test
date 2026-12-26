@@ -82,17 +82,13 @@ CREATE TABLE tinker(a integer);
 statement error
 ALTER TABLE tinker ALTER COLUMN nope SET NOT NULL;
 ----
-db error: ERROR: Table "tinker" does not have a column with name "nope"
-
-Did you mean: "a"
+db error: ERROR: column "nope" of relation "tinker" does not exist
 
 
 statement error
 ALTER TABLE tinker ALTER COLUMN nope DROP NOT NULL;
 ----
-db error: ERROR: Table "tinker" does not have a column with name "nope"
-
-Did you mean: "a"
+db error: ERROR: column "nope" of relation "tinker" does not exist
 
 
 statement ok

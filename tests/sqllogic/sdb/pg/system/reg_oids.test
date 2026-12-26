@@ -27,7 +27,7 @@ table	t	t	t
 view	t	t	t
 
 query
-SELECT pg_type_is_visible(('reg_oids_t'::regclass::oid::bigint - 1)::oid) AS not_a_type
+SELECT pg_type_is_visible('reg_oids_t'::regclass::oid) AS not_a_type
 ----
 not_a_type
 NULL

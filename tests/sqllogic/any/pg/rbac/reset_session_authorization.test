@@ -44,4 +44,114 @@ t
 
 
 statement ok
+SET ROLE rsa_r;
+
+
+statement ok
+SET SESSION AUTHORIZATION DEFAULT;
+
+
+query
+SELECT current_user = session_user AS same, current_setting('role') AS role;
+----
+same	role
+t	none
+
+
+statement ok
+SET ROLE rsa_r;
+
+
+statement ok
+RESET SESSION AUTHORIZATION;
+
+
+query
+SELECT current_user = session_user AS same, current_setting('role') AS role;
+----
+same	role
+t	none
+
+
+statement ok
+SET ROLE rsa_r;
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+RESET SESSION AUTHORIZATION;
+
+
+query
+SELECT current_user = session_user AS same, current_setting('role') AS role;
+----
+same	role
+t	none
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT current_user AS cu, current_setting('role') AS role;
+----
+cu	role
+rsa_r	rsa_r
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET ROLE rsa_r;
+
+
+statement ok
+RESET SESSION AUTHORIZATION;
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT current_user = session_user AS same, current_setting('role') AS role;
+----
+same	role
+t	none
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET LOCAL ROLE rsa_r;
+
+
+statement ok
+SET LOCAL SESSION AUTHORIZATION rsa_r;
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT current_user = session_user AS same, current_user <> 'rsa_r' AS restored, current_setting('role') AS role;
+----
+same	restored	role
+t	t	none
+
+
+statement ok
 DROP ROLE rsa_r;

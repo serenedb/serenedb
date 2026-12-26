@@ -96,11 +96,12 @@ CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy');
 statement ok
 ALTER TABLE person ADD COLUMN c INT
 
+# serened, as PostgreSQL, changes to a type that the old one can't be cast to only with USING
 statement ok
 ALTER TABLE person ALTER c SET DATA TYPE STRUCT(
 		name text,
 		current_mood mood
-    )
+    ) USING NULL
 
 query
 FROM person

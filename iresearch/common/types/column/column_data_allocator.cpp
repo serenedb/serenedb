@@ -4,8 +4,7 @@
 
 #include "iresearch/common/radix_partitioning.hpp"
 #include "iresearch/common/types/column/column_data_collection_segment.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/main/result_set_manager.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/storage/buffer/block_handle.hpp"
 #include "iresearch/storage/buffer/buffer_pool.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
@@ -19,24 +18,17 @@ ColumnDataAllocator::ColumnDataAllocator(Allocator &allocator) : type(ColumnData
 	alloc.allocator = &allocator;
 }
 
-ColumnDataAllocator::ColumnDataAllocator(BufferManager &buffer_manager, ColumnDataCollectionLifetime lifetime)
+ColumnDataAllocator::ColumnDataAllocator(BufferManager &buffer_manager)
     : type(ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR) {
 	alloc.buffer_manager = &buffer_manager;
-	if (lifetime == ColumnDataCollectionLifetime::THROW_ERROR_AFTER_DATABASE_CLOSES) {
-		managed_result_set = ResultSetManager::Get(buffer_manager.GetDatabase()).Add(*this);
-	}
 }
 
-ColumnDataAllocator::ColumnDataAllocator(ClientContext &context, ColumnDataAllocatorType allocator_type,
-                                         ColumnDataCollectionLifetime lifetime)
+ColumnDataAllocator::ColumnDataAllocator(ClientContext &context, ColumnDataAllocatorType allocator_type)
     : type(allocator_type) {
 	switch (type) {
 	case ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR:
 	case ColumnDataAllocatorType::HYBRID:
 		alloc.buffer_manager = &BufferManager::GetBufferManager(context);
-		if (lifetime == ColumnDataCollectionLifetime::THROW_ERROR_AFTER_DATABASE_CLOSES) {
-			managed_result_set = ResultSetManager::Get(context).Add(*this);
-		}
 		break;
 	case ColumnDataAllocatorType::IN_MEMORY_ALLOCATOR:
 		alloc.allocator = &Allocator::Get(context);
@@ -52,9 +44,6 @@ ColumnDataAllocator::ColumnDataAllocator(ColumnDataAllocator &other) {
 	case ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR:
 	case ColumnDataAllocatorType::HYBRID:
 		alloc.buffer_manager = other.alloc.buffer_manager;
-		if (other.managed_result_set.IsValid()) {
-			managed_result_set = ResultSetManager::Get(alloc.buffer_manager->GetDatabase()).Add(*this);
-		}
 		break;
 	case ColumnDataAllocatorType::IN_MEMORY_ALLOCATOR:
 		alloc.allocator = other.alloc.allocator;
@@ -68,16 +57,8 @@ ColumnDataAllocator::~ColumnDataAllocator() {
 	if (type == ColumnDataAllocatorType::IN_MEMORY_ALLOCATOR) {
 		return;
 	}
-	if (managed_result_set.IsValid()) {
-		D_ASSERT(type != ColumnDataAllocatorType::IN_MEMORY_ALLOCATOR);
-		auto db = managed_result_set.GetDatabase();
-		if (db) {
-			ResultSetManager::Get(*db).Remove(*this);
-		}
-		return;
-	}
 	for (auto &block : blocks) {
-		block.GetHandle()->GetMemory().SetDestroyBufferUpon(DestroyBufferUpon::UNPIN);
+		block.handle->GetMemory().SetDestroyBufferUpon(DestroyBufferUpon::UNPIN);
 	}
 	blocks.clear();
 }
@@ -89,9 +70,9 @@ BufferHandle ColumnDataAllocator::Pin(uint32_t block_id) {
 		// we only need to grab the lock when accessing the vector, because vector access is not thread-safe:
 		// the vector can be resized by another thread while we try to access it
 		absl::MutexLock guard(lock);
-		handle = blocks[block_id].GetHandle();
+		handle = blocks[block_id].handle;
 	} else {
-		handle = blocks[block_id].GetHandle();
+		handle = blocks[block_id].handle;
 	}
 	return alloc.buffer_manager->Pin(handle);
 }
@@ -103,10 +84,10 @@ BufferHandle ColumnDataAllocator::AllocateBlock(idx_t size) {
 	data.size = 0;
 	data.capacity = NumericCast<uint32_t>(max_size);
 	auto pin = alloc.buffer_manager->Allocate(MemoryTag::COLUMN_DATA, max_size, false);
-	data.SetHandle(managed_result_set, pin.GetBlockHandle());
+	data.handle = pin.GetBlockHandle();
 	blocks.push_back(std::move(data));
 	if (partition_index.IsValid()) { // Set the eviction queue index logarithmically using RadixBits
-		blocks.back().GetHandle()->GetMemory().SetEvictionQueueIndex(
+		blocks.back().handle->GetMemory().SetEvictionQueueIndex(
 		    RadixPartitioning::RadixBits(partition_index.GetIndex()));
 	}
 	allocated_size += max_size;
@@ -156,7 +137,7 @@ void ColumnDataAllocator::AllocateBuffer(idx_t size, uint32_t &block_id, uint32_
 	block_id = NumericCast<uint32_t>(blocks.size() - 1);
 	if (chunk_state && chunk_state->handles.find(block_id) == chunk_state->handles.end()) {
 		// not guaranteed to be pinned already by this thread (if shared allocator)
-		auto handle = blocks[block_id].GetHandle();
+		auto handle = blocks[block_id].handle;
 		chunk_state->handles[block_id] = alloc.buffer_manager->Pin(handle);
 	}
 	offset = block.size;
@@ -164,7 +145,7 @@ void ColumnDataAllocator::AllocateBuffer(idx_t size, uint32_t &block_id, uint32_
 	if (chunk_state) {
 		chunk_state->handles[block_id].GetMemory().SetUsedSize(block.size);
 	} else {
-		block.GetHandle()->GetMemory().SetUsedSize(block.size);
+		block.handle->GetMemory().SetUsedSize(block.size);
 	}
 }
 
@@ -295,18 +276,7 @@ void ColumnDataAllocator::UnswizzlePointers(ChunkManagementState &state, Vector 
 }
 
 void ColumnDataAllocator::SetDestroyBufferUponUnpin(uint32_t block_id) {
-	blocks[block_id].GetHandle()->GetMemory().SetDestroyBufferUpon(DestroyBufferUpon::UNPIN);
-}
-
-std::shared_ptr<DatabaseInstance> ColumnDataAllocator::GetDatabase() const {
-	if (!managed_result_set.IsValid()) {
-		return nullptr;
-	}
-	auto db = managed_result_set.GetDatabase();
-	if (!db) {
-		throw ConnectionException("Trying to access a query result after the database instance has been closed");
-	}
-	return db;
+	blocks[block_id].handle->GetMemory().SetDestroyBufferUpon(DestroyBufferUpon::UNPIN);
 }
 
 Allocator &ColumnDataAllocator::GetAllocator() {
@@ -343,26 +313,6 @@ void ColumnDataAllocator::InitializeChunkState(ChunkManagementState &state, Chun
 void ColumnDataAllocator::InitializeChunkState(ChunkManagementState &state, const std::vector<uint32_t> &sorted_block_ids) {
 	PinOnly(state, sorted_block_ids,
 	        [&](uint32_t block_id) { return absl::c_binary_search(sorted_block_ids, block_id); });
-}
-
-std::shared_ptr<BlockHandle> BlockMetaData::GetHandle() const {
-	if (handle) {
-		return handle;
-	}
-	auto res = weak_handle.lock();
-	if (!res) {
-		throw ConnectionException("Trying to access a query result after the database instance has been closed");
-	}
-	return res;
-}
-
-void BlockMetaData::SetHandle(ManagedResultSet &managed_result_set, std::shared_ptr<BlockHandle> handle_p) {
-	if (managed_result_set.IsValid()) {
-		managed_result_set.GetHandles().emplace_back(handle_p);
-		weak_handle = handle_p;
-	} else {
-		handle = std::move(handle_p);
-	}
 }
 
 uint32_t BlockMetaData::Capacity() {

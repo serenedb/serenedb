@@ -109,7 +109,7 @@ struct FilterContext {
 
   FilterContext WithBoost(irs::score_t factor) const {
     auto out = *this;
-    out.boost = boost * factor;
+    out.boost = ClampedBoost(double{boost} * factor);
     return out;
   }
 

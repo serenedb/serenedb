@@ -1203,8 +1203,10 @@ void HnswWriter::Compute(const ColumnReader& col, ReadContext& ctx,
                               /*row_major=*/true);
   }
 
-  const auto m = _info.m;
-  const auto ef = _info.ef_construction;
+  const auto usable = static_cast<uint32_t>(
+    std::max<uint64_t>(_rows, kHnswDefaultEfConstruction));
+  const auto m = std::min(_info.m, usable);
+  const auto ef = std::min(_info.ef_construction, usable);
   SDB_ASSERT(m != 0 && ef != 0);
   const auto donor =
     PickMergeDonor(donors, _info.index_id, _d, _info.metric, m, workers);

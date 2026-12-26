@@ -1874,7 +1874,7 @@ void FromTSQueryBoost(BoolTarget parent, const FilterContext& ctx,
   SDB_ASSERT(func.GetChildren().size() == 2);
   double factor_d;
   GetDoubleArg(*func.GetChildren()[1], factor_d, {"boost factor", kSyntaxHint});
-  const auto factor = static_cast<irs::score_t>(factor_d);
+  const auto factor = ClampedBoost(factor_d);
   if (factor < 0.0f) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("boost factor must be >= 0, got ", factor),
@@ -1898,7 +1898,7 @@ const duckdb::Expression* TryPeelBoostCast(const duckdb::Expression& peeled,
   if (!boost) {
     return nullptr;
   }
-  factor = static_cast<irs::score_t>(*boost);
+  factor = ClampedBoost(*boost);
   return &duckdb::BoundCastExpression::Child(cast_expr);
 }
 

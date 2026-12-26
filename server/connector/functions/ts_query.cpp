@@ -125,7 +125,7 @@ bool HasScoreModifier(const duckdb::LogicalType& type) {
 TSQueryRowView ComposeParts(const TSQueryRowView& inner,
                             const TSQueryParts& outer) {
   TSQueryRowView parts = inner;
-  parts.boost = inner.boost * outer.boost;
+  parts.boost = ClampedBoost(double{inner.boost} * outer.boost);
   if (!outer.tokenizer.empty()) {
     parts.tokenizer = outer.tokenizer;
   }
@@ -471,8 +471,7 @@ void TSQueryBoostFn(duckdb::DataChunk& args, duckdb::ExpressionState&,
                       ERR_MSG("boost factor must be >= 0, got ", factor),
                       ERR_HINT("Example: ts_phrase('text') ^ 2.0."));
     }
-    writer.Write(i,
-                 ComposeParts(*parts, {.boost = static_cast<float>(factor)}));
+    writer.Write(i, ComposeParts(*parts, {.boost = ClampedBoost(factor)}));
   }
 }
 

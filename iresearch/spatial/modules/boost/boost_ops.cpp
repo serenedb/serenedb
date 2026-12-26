@@ -657,11 +657,12 @@ BoostGeometry ShortestLine(const BoostGeometry& lhs, const BoostGeometry& rhs) {
 //----------------------------------------------------------------------------------------------------------------------
 BoostGeometry Buffer(const BoostGeometry& geom, const double distance,
                      const int quad_segments) {
+  static constexpr int kMaxQuadSegments = 16384;
   const auto& single = Only(geom);
 
   // PostGIS counts segments per quarter circle, Boost.Geometry per full circle.
   const auto points_per_circle =
-    static_cast<size_t>(std::max(1, quad_segments) * 4);
+    static_cast<size_t>(std::clamp(quad_segments, 1, kMaxQuadSegments)) * 4;
 
   BoostMultiPolygon out;
   boost::variant2::visit(

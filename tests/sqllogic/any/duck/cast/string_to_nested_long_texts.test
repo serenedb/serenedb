@@ -58,7 +58,7 @@ SELECT count(*), sum(len(l)), max(l[1]) FROM kept;
 
 
 query
-SELECT i, TRY_CAST(t AS VARCHAR[3]) FROM (VALUES (1, '[a, NULL, c]'), (2, '[a, b]'), (3, '[a, b, c, NULL, e]'), (4, '[x, y, z]'), (5, NULL), (6, '[p, q, r'), (7, '[k, "a longer quoted text", m]')) v(i, t) ORDER BY i;
+SELECT i, TRY_CAST(t AS VARCHAR[3]) FROM (VALUES (1, '[a, NULL, c]'), (2, '[a, b]'), (3, '[a, b, c, NULL, e]'), (4, '[x, y, z]'), (5, NULL), (6, '[p, q, r'), (7, '[k, "a longer quoted text", m]'), (8, '[s, t, u] v')) v(i, t) ORDER BY i;
 ----
 1	{a,NULL,c}
 2	NULL
@@ -67,6 +67,7 @@ SELECT i, TRY_CAST(t AS VARCHAR[3]) FROM (VALUES (1, '[a, NULL, c]'), (2, '[a, b
 5	NULL
 6	NULL
 7	{k,"a longer quoted text",m}
+8	NULL
 
 
 query

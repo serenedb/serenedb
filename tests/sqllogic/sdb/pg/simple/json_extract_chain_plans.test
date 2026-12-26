@@ -87,6 +87,13 @@ SELECT "->>"(json_extract(json_extract(r0.column1, CAST('user' AS varchar)), CAS
 
 
 query
+EXPLAIN (SQL) SELECT doc->'n'#>>'{m,k}' AS list, json_extract_path(doc->'user', 'tags') AS path FROM chain_plans;
+----
+QUERY PLAN
+SELECT pg_json_extract_path_text(json_extract(r0.column1, CAST('n' AS varchar)), CAST(list_value('m', 'k') AS varchar[])) AS list, json_extract_path(json_extract(r0.column1, CAST('user' AS varchar)), CAST('tags' AS varchar)) AS path FROM <slt:ignore>.public.chain_plans AS r0(column0, column1, column2, column3)
+
+
+query
 SELECT id, doc->'user'->'tags'->>'0' AS key, doc->'user'->'tags'->>0 AS position, doc#>'{user,tags}'->'0' AS list, json_extract_path_text(doc->'user', 'tags', '0') AS path
 FROM chain_plans
 WHERE id = 1;

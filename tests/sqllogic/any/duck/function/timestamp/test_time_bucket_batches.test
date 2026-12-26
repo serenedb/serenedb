@@ -225,3 +225,72 @@ SELECT epoch_ms(time_bucket(INTERVAL '5000 years', t)) AS k, count(*), min(t), m
 -156838032000000	1874	0001-01-01 23:59:55.904	1999-12-31 18:00:00.000001
 946684800000	2939	2000-01-04 15:00:00.000001	6997-06-17 23:59:55.188
 158731488000000	307	7007-03-27 23:59:55.187	9997-05-04 23:59:54.881
+
+query
+SELECT count(*), sum(n), max(n) FROM (SELECT time_bucket(INTERVAL '5000 years', t) AS k, count(*) AS n FROM moments GROUP BY k) g;
+----
+3	5120	2939
+
+query
+SELECT k - DATE '2000-01-03' AS days, count(*), min(d), max(d) FROM (SELECT time_bucket(INTERVAL '600000 days', d) AS k, d, row_number() OVER () FROM moments) s GROUP BY k ORDER BY k;
+----
+-1200000	37	0001-01-01	0352-10-12
+-600000	1837	0362-07-21	1999-12-31
+0	2595	2000-01-04	3636-01-13
+600000	168	3645-10-21	5277-08-29
+1200000	168	5287-06-07	6919-04-16
+1800000	169	6929-01-22	8570-09-08
+2400000	146	8580-06-16	9997-05-04
+
+query
+SELECT count(*) FILTER (WHERE time_bucket(INTERVAL '6 hours', d, INTERVAL '1 hour') = d - 1), count(*) FILTER (WHERE time_bucket(INTERVAL '6 hours', d) = d), count(*) FROM moments;
+----
+5120	5120	5120
+
+statement ok
+CREATE TABLE late AS SELECT i, TIMESTAMP '9998-06-15 12:00:00' + INTERVAL (i) DAY AS t FROM range(2000) r(i);
+
+query
+SELECT count(*), sum(n), max(n), min(k), max(k) FROM (SELECT date_trunc('month', t) AS k, count(*) AS n FROM late GROUP BY k) g;
+----
+67	2000	31	9998-06-01 00:00:00	10003-12-01 00:00:00
+
+query
+SELECT count(*), sum(n), max(n), min(k), max(k) FROM (SELECT time_bucket(INTERVAL '5 months', t) AS k, count(*) AS n FROM late GROUP BY k) g;
+----
+14	2000	153	9998-05-01 00:00:00	10003-10-01 00:00:00
+
+query
+SELECT time_bucket(INTERVAL '1 day', t, 'infinity'::TIMESTAMP) AS k, count(*) FROM moments GROUP BY k;
+----
+NULL	5120
+
+query
+SELECT time_bucket(INTERVAL '1 day', d, '-infinity'::DATE) AS k, count(*) FROM moments GROUP BY k;
+----
+NULL	5120
+
+query
+SELECT count(*) FROM (SELECT time_bucket(INTERVAL '1 day', d, DATE '300000-01-01') AS k, count(*) FROM moments WHERE i % 2 = 2 GROUP BY k) g;
+----
+0
+
+query
+SELECT count(*) FILTER (WHERE TRY(time_bucket(INTERVAL '1 day', d, DATE '300000-01-01')) IS NULL), count(*) FILTER (WHERE TRY(time_bucket(INTERVAL '1 day', t, INTERVAL '2000000000 days')) IS NULL), count(*) FILTER (WHERE TRY(time_bucket(INTERVAL '2000000000 days', t)) IS NULL) FROM moments;
+----
+5120	5120	5120
+
+query
+SELECT count(*), count(*) FILTER (WHERE time_bucket(INTERVAL '1 hour', t, INTERVAL '26000000 days') = time_bucket(INTERVAL '1 hour', t)), count(*) FILTER (WHERE time_bucket(INTERVAL '1 hour', t, INTERVAL '-26000000 days') = time_bucket(INTERVAL '1 hour', t)) FROM moments WHERE i < 1024;
+----
+1024	1024	1024
+
+query
+SELECT count(*), sum(n), md5(string_agg(k::VARCHAR || ' ' || n, ',' ORDER BY k)) FROM (SELECT time_bucket(INTERVAL '3 days', d, INTERVAL (i % 3) DAY) AS k, count(*) AS n FROM moments GROUP BY k) g;
+----
+3088	5120	0ce9fe63307e0ad818cc9a64f776273b
+
+query
+SELECT count(*), sum(n), md5(string_agg(k::VARCHAR || ' ' || n, ',' ORDER BY k)) FROM (SELECT time_bucket(INTERVAL '6 hours', t, INTERVAL (i % 3) HOUR) AS k, count(*) AS n FROM moments GROUP BY k) g;
+----
+3224	5120	f028034ce079cc7e4034d9ce7f16439f

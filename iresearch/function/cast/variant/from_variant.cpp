@@ -28,6 +28,7 @@
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/cast/variant/variant_json_writer.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -917,7 +918,7 @@ static bool CastFromVARIANT(Vector& variant_vec, Vector& result, idx_t count,
   Vector::RecursiveToUnifiedFormat(variant_vec, variant_format);
   optional_ptr<ClientContext> client;
   if (parameters.cast_data) {
-    client = parameters.cast_data->Cast<ToVariantCastData>().client;
+    client = downCast<ToVariantCastData>(*parameters.cast_data).client;
   }
   FromVariantConversionData conversion_data(variant_format, client);
 

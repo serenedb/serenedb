@@ -21,6 +21,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -196,14 +197,14 @@ namespace {
 
 bool ComparesAsRow(const Expression& expr) {
   return expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
-         expr.Cast<BoundFunctionExpression>().Function().GetName() == "row";
+         downCast<BoundFunctionExpression>(expr).Function().GetName() == "row";
 }
 
 bool IsRowOf(const ComparisonExpression& comparison,
              const ParsedExpression& side) {
   return side.GetExpressionClass() == ExpressionClass::FUNCTION &&
          side.scope == comparison.scope &&
-         side.Cast<FunctionExpression>().FunctionName() == "row";
+         downCast<FunctionExpression>(side).FunctionName() == "row";
 }
 
 std::unique_ptr<Expression> CompareValues(ExpressionBinder& binder,
@@ -265,8 +266,8 @@ std::unique_ptr<Expression> ExpressionBinder::CreateBoundComparison(
       ComparesAsRow(*right)) {
     return CreateRowComparison(
       *this, comparison_type,
-      left->Cast<BoundFunctionExpression>().GetChildrenMutable(),
-      right->Cast<BoundFunctionExpression>().GetChildrenMutable(), error);
+      downCast<BoundFunctionExpression>(*left).GetChildrenMutable(),
+      downCast<BoundFunctionExpression>(*right).GetChildrenMutable(), error);
   }
   return CompareValues(*this, comparison_type, std::move(left),
                        std::move(right), error);

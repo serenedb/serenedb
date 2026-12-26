@@ -1,362 +1,839 @@
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/view_catalog_entry.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/function/replacement_scan.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <absl/algorithm/container.h>
+#include <absl/functional/overload.h>
+#include <absl/strings/str_cat.h>
+
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "catalog/definition.h"
+#include "catalog/plan_uses.h"
+#include "catalog/search_path.h"
+#include "connector/relation_plan.hpp"
+#include "iresearch/common/name_lookup.hpp"
+#include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/function/file_readers.hpp"
 #include "iresearch/main/builtins.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/config.hpp"
-#include "iresearch/main/settings.hpp"
-#include "iresearch/parser/query_node/select_node.hpp"
-#include "iresearch/parser/statement/select_statement.hpp"
+#include "iresearch/parser/parser.hpp"
+#include "iresearch/parser/query_node/insert_query_node.hpp"
+#include "iresearch/parser/tableref/at_clause.hpp"
 #include "iresearch/parser/tableref/basetableref.hpp"
-#include "iresearch/parser/tableref/subqueryref.hpp"
-#include "iresearch/parser/tableref/table_function_ref.hpp"
+#include "iresearch/parser/tableref/file_ref.hpp"
 #include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/operator/logical_get.hpp"
-#include "iresearch/planner/operator/logical_cteref.hpp"
+#include "iresearch/planner/body_error.hpp"
+#include "iresearch/planner/definition_recorder.hpp"
 #include "iresearch/planner/expression_binder/constant_binder.hpp"
-#include "iresearch/catalog/catalog_search_path.hpp"
-#include "iresearch/planner/tableref/bound_at_clause.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/planner/operator/logical_dummy_scan.hpp"
+#include "iresearch/planner/operator/logical_cteref.hpp"
+#include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_secure_view.hpp"
-
-#include <absl/strings/match.h>
-#include <absl/strings/str_cat.h>
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/planner/stored_definition.hpp"
+#include "iresearch/planner/table_binding.hpp"
+#include "iresearch/planner/tableref/bound_at_clause.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
+namespace {
 
-static bool IsFilePath(const std::string &name) {
-	return absl::StrContains(name, ".") || absl::StrContains(name, "/") || absl::StrContains(name, "\\");
+using sdb::catalog::LocalRelation;
+using sdb::catalog::Oid;
+using sdb::catalog::Relation;
+using sdb::catalog::RemoteRelation;
+using sdb::catalog::RoleAccess;
+using sdb::catalog::SystemRelation;
+using sdb::catalog::ViewColumn;
+using sdb::catalog::ViewDefinition;
+using sdb::connector::RelationColumn;
+
+constexpr std::string_view kRecurring = "recurring";
+
+bool IsTemporary(const Relation& relation) {
+  const auto* local = std::get_if<LocalRelation>(&relation);
+  return local && !local->directory &&
+         sdb::catalog::IsSession(local->object->header.oid);
 }
 
-BoundStatement Binder::BindWithReplacementScan(ClientContext &context, BaseTableRef &ref) {
-	if (!context.config.use_replacement_scans) {
-		return BoundStatement();
-	}
-	ReplacementScanInput input(ref.GetQualifiedName(), entry_retriever);
-	auto replacement_function = ReplaceTableRef(context, input);
-	if (!replacement_function) {
-		return BoundStatement();
-	}
-
-	if (!ref.alias.empty()) {
-		// user-provided alias overrides the default alias
-		replacement_function->alias = ref.alias;
-	} else if (replacement_function->alias.empty()) {
-		// if the replacement scan itself did not provide an alias we use the table name
-		replacement_function->alias = ref.Table();
-	}
-	if (replacement_function->type == TableReferenceType::TABLE_FUNCTION) {
-		auto &table_function = replacement_function->Cast<TableFunctionRef>();
-		table_function.column_name_alias = ref.column_name_alias;
-	} else if (replacement_function->type == TableReferenceType::SUBQUERY) {
-		auto &subquery = replacement_function->Cast<SubqueryRef>();
-		subquery.column_name_alias = ref.column_name_alias;
-	} else {
-		// carry the alias to the wrapping SubqueryRef so qualified references
-		// like `SELECT d.x FROM _ AS d` can resolve against the outer ref
-		auto inner_alias = replacement_function->alias;
-		auto select_node = std::make_unique<SelectNode>();
-		select_node->select_list.push_back(std::make_unique<StarExpression>());
-		select_node->from_table = std::move(replacement_function);
-		auto select_stmt = std::make_unique<SelectStatement>();
-		select_stmt->node = std::move(select_node);
-		auto subquery = std::make_unique<SubqueryRef>(std::move(select_stmt));
-		subquery->alias = std::move(inner_alias);
-		subquery->column_name_alias = ref.column_name_alias;
-		replacement_function = std::move(subquery);
-	}
-	if (GetBindingMode() == BindingMode::EXTRACT_REPLACEMENT_SCANS) {
-		AddReplacementScan(ref.Table(), replacement_function->Copy());
-	}
-
-	return Bind(*replacement_function);
+SeenRelation KnownName(const Reference& reference, const SeenRelation& seen,
+                       const sdb::catalog::CatalogView& view,
+                       const Relation& relation) {
+  return reference ? SeenRelation{seen.place, seen.schema, seen.name}
+                   : FullNameOf(view, relation);
 }
 
-std::unique_ptr<BoundAtClause> Binder::BindAtClause(optional_ptr<AtClause> at_clause) {
-	if (!at_clause) {
-		return nullptr;
-	}
-	ConstantBinder binder(*this, context, "AT clause");
-	auto expr = binder.Bind(at_clause->ExpressionMutable());
-	auto val = ExpressionExecutor::EvaluateScalar(context, *expr);
-	return std::make_unique<BoundAtClause>(at_clause->Unit(), std::move(val));
+std::vector<idx_t> PlacesOf(std::span<const SeenColumn> listed,
+                            std::span<const RelationColumn> columns) {
+  if (listed.empty()) {
+    return {};
+  }
+  if (listed.front().column == 0) {
+    const auto names_in = [](const auto& of) {
+      std::vector<std::string_view> names;
+      names.reserve(of.size());
+      for (const auto& column : of) {
+        names.push_back(column.name);
+      }
+      return names;
+    };
+    return MatchNames(names_in(listed), names_in(columns));
+  }
+  std::vector<idx_t> places;
+  places.reserve(listed.size());
+  size_t next = 0;
+  for (const auto& known : listed) {
+    places.push_back(FindNext(columns.size(), next, [&](size_t at) {
+      return columns[at].oid == known.column;
+    }));
+  }
+  return places;
 }
 
-std::vector<CatalogSearchEntry> Binder::GetSearchPath(const Catalog &catalog, const Identifier &schema_name,
-                                                 bool default_schema_precedence) {
-	std::vector<CatalogSearchEntry> view_search_path;
-	auto &catalog_name = catalog.GetName();
-	if (!schema_name.empty()) {
-		view_search_path.emplace_back(catalog_name, schema_name);
-	}
-	auto default_schema = catalog.GetDefaultSchema();
-	if (default_schema && schema_name.empty() && schema_name != *default_schema) {
-		view_search_path.emplace_back(catalog_name, *default_schema);
-	}
-	//! Signal that this catalog should be checked, regardless of the schema in the reference
-	view_search_path.emplace_back(catalog_name, INVALID_SCHEMA, default_schema_precedence);
-	return view_search_path;
+struct Listing {
+  std::vector<const SeenColumn*> listed;
+  std::vector<idx_t> places;
+};
+
+Listing MatchList(const SeenRelation& seen,
+                  std::span<const RelationColumn> columns,
+                  const virtual_column_map_t& virtual_columns) {
+  const auto require = [&](const SeenColumn& known, bool is_there) {
+    if (!is_there) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                      ERR_MSG("column \"", known.name, "\" of relation \"",
+                              seen.name, "\" does not exist"));
+    }
+  };
+  const auto virtuals = absl::c_find_if(
+    seen.columns, [](const SeenColumn& column) { return column.is_virtual; });
+  const std::span listed{seen.columns.begin(), virtuals};
+  Listing result{
+    .listed = std::vector<const SeenColumn*>(columns.size()),
+    .places = PlacesOf(listed, columns),
+  };
+  for (size_t i = 0; i != listed.size(); ++i) {
+    const auto place = result.places[i];
+    require(listed[i], place != DConstants::INVALID_INDEX);
+    result.listed[place] = &listed[i];
+  }
+  for (const auto& known : std::span{virtuals, seen.columns.end()}) {
+    require(known, absl::c_any_of(virtual_columns, [&](const auto& column) {
+              return column.second.name == known.name;
+            }));
+  }
+  return result;
 }
 
-void Binder::SetSearchPath(const SchemaCatalogEntry &schema) {
-	auto &catalog = schema.ParentCatalog();
-	if (!schema.GetParentSchemaPath().empty()) {
-		entry_retriever.SetSearchPath({CatalogSearchEntry(catalog.GetName(), INVALID_SCHEMA)});
-		return;
-	}
-	entry_retriever.SetSearchPath(GetSearchPath(catalog, schema.name));
+void AddName(ColumnNames& names, const SeenColumn* listed,
+             std::string_view now) {
+  if (listed) {
+    names.shown.emplace_back(listed->name);
+    names.bound.emplace_back(listed->name);
+  } else {
+    names.shown.emplace_back(now);
+    names.bound.emplace_back(absl::StrCat(kHiddenColumn, now));
+  }
 }
 
-void Binder::SetBodySearchPath(const Catalog &catalog, const Identifier &schema, bool as_owner) {
-	auto search_path = GetSearchPath(catalog, schema, true);
-	if (catalog.IsSereneDBCatalog()) {
-		search_path.emplace(search_path.begin(), catalog.GetName(), "pg_catalog");
-		if (auto default_schema = catalog.GetDefaultSchema(); default_schema && *default_schema != schema) {
-			search_path.emplace(search_path.begin() + 2, catalog.GetName(), *default_schema);
-		}
-	}
-	if (as_owner) {
-		entry_retriever.SetSearchPath(std::move(search_path), catalog.GetName());
-	} else {
-		entry_retriever.SetSearchPath(std::move(search_path));
-	}
+bool IsSameType(const LogicalType& kept, const LogicalType& now) {
+  return kept == now || kept == WithoutRemoteName(now);
 }
 
-BoundStatement Binder::Bind(BaseTableRef &ref, TableRefUse use, AclMode target) {
-	QueryErrorContext error_context(ref.query_location);
-	// CTEs and views are also referred to using BaseTableRefs, hence need to distinguish here
-	// check if the table name refers to a CTE
+}  // namespace
 
-	// CTE name should never be qualified (i.e. schema_name should be empty)
-	// unless we want to refer to the recurring table of "using key".
-	BindingAlias binding_alias(ref.GetQualifiedName().Schema(), ref.Table());
-	auto ctebinding = GetCTEBinding(binding_alias);
-	if (ctebinding && ctebinding->CanBeReferenced()) {
-		if (ctebinding->recursive_term) {
-			BindRecursiveReference(ref, *ctebinding);
-		}
-		ctebinding->Reference();
-
-		// There is a CTE binding in the BindContext.
-		// This can only be the case if there is a recursive CTE,
-		// or a materialized CTE present.
-		auto index = GenerateTableIndex();
-
-		auto alias = ref.alias.empty() ? ref.Table() : ref.alias;
-		auto names = BindContext::AliasColumnNames(alias, ctebinding->GetColumnDisplayNames(), ref.column_name_alias);
-
-		bind_context.AddGenericBinding(index, alias, names, ctebinding->GetColumnTypes());
-
-		bool is_recurring = ref.GetQualifiedName().Schema() == "recurring";
-
-		BoundStatement result;
-		result.types = ctebinding->GetColumnTypes();
-		result.names = names;
-		result.plan = std::make_unique<LogicalCTERef>(index, ctebinding->GetIndex(), result.types, names, is_recurring);
-		return result;
-	}
-
-	// not a CTE
-	// extract a table or view from the catalog
-	auto at_clause = BindAtClause(ref.at_clause);
-	auto entry_at_clause = at_clause ? at_clause.get() : entry_retriever.GetAtClause();
-	EntryLookupInfo table_lookup(CatalogType::TABLE_ENTRY, QualifiedName(ref.Table()), entry_at_clause, error_context);
-	const auto lookup_use = use == TableRefUse::UTILITY_TARGET ? target : AclMode::NoRights;
-	// resolve the catalog/schema qualification for the lookup only - the reference itself keeps the name as written,
-	// which is what name extraction and replacement scans report
-	auto bound_name = BindTableName(entry_retriever, ref.GetQualifiedName());
-	auto table_or_view =
-	    entry_retriever.GetEntry(lookup_use, EntryLookupInfo(table_lookup, bound_name), OnEntryNotFound::RETURN_NULL);
-	// we still didn't find the table
-	if (GetBindingMode() == BindingMode::EXTRACT_NAMES || GetBindingMode() == BindingMode::EXTRACT_QUALIFIED_NAMES) {
-		if (!table_or_view || table_or_view->type == CatalogType::TABLE_ENTRY) {
-			// if we are in EXTRACT_NAMES or EXTRACT_QUALIFIED_NAMES, we create a dummy table ref
-			if (GetBindingMode() == BindingMode::EXTRACT_QUALIFIED_NAMES) {
-				AddTableName(ref.ToString());
-			} else {
-				AddTableName(ref.Table().GetIdentifierName());
-			}
-
-			// add a bind context entry
-			auto table_index = GenerateTableIndex();
-			auto ref_alias = ref.alias.empty() ? ref.Table() : ref.alias;
-			std::vector<LogicalType> types {LogicalType::INTEGER};
-			std::vector<Identifier> names {Identifier(absl::StrCat("__dummy_col", table_index.index))};
-			bind_context.AddGenericBinding(table_index, ref_alias, names, types);
-
-			BoundStatement result;
-			result.types = std::move(types);
-			result.names = std::move(names);
-			result.plan = std::make_unique<LogicalDummyScan>(table_index);
-			return result;
-		}
-	}
-	if (!table_or_view) {
-		// table could not be found: try to bind a replacement scan
-		// Try replacement scan bind
-		auto replacement_scan_bind_result = BindWithReplacementScan(context, ref);
-		if (replacement_scan_bind_result.plan) {
-			return replacement_scan_bind_result;
-		}
-
-		auto full_path = ReplacementScan::GetFullPath(ref.GetQualifiedName());
-		auto &config = DBConfig::GetConfig(context);
-		if (context.config.use_replacement_scans && Settings::Get<EnableExternalAccessSetting>(config) &&
-		    IsFilePath(full_path) &&
-		    Check<AclMode::Usage>(ActsAs(), PrivilegeTarget::Role(RoleCapability::ReadServerFiles))) {
-			auto &fs = FileSystem::GetFileSystem(context);
-			if (fs.FileExists(full_path)) {
-				throw BinderException(
-				    "No reader can read the file \"%s\"\n* If this file is a supported file "
-				    "format you can explicitly use the reader functions, such as read_csv, read_json or read_parquet",
-				    full_path);
-			}
-		}
-
-		// if we found a CTE that cannot be referenced that means that there is a circular reference
-		if (ctebinding) {
-			D_ASSERT(!ctebinding->CanBeReferenced());
-			throw BinderException(error_context,
-			                      "Circular reference to CTE %s, use WITH RECURSIVE to "
-			                      "use recursive CTEs.",
-			                      ref.Table());
-		}
-		// could not find an alternative: bind again to get the error
-		// note: this will always throw when using DuckDB as a catalog, but a second look-up might succeed
-		// in catalogs that do not have transactional DDL
-		table_or_view = entry_retriever.GetEntry(lookup_use, EntryLookupInfo(table_lookup, bound_name),
-		                                         OnEntryNotFound::THROW_EXCEPTION);
-	}
-	switch (table_or_view->type) {
-	case CatalogType::TABLE_ENTRY: {
-		// base table
-		auto table_index = GenerateTableIndex();
-		auto &table = table_or_view->Cast<TableCatalogEntry>();
-
-		GetStatementProperties().RegisterDataRead(table, context, table_index);
-
-		std::unique_ptr<FunctionData> bind_data;
-		const ClientContext::AccessScope access_scope {.catalog = true};
-		ClientContext::AccessScopeGuard access_guard(context, access_scope);
-		auto scan_function = table.GetScanFunction(context, bind_data, table_lookup);
-		if (bind_data && !bind_data->SupportStatementCache()) {
-			SetAlwaysRequireRebind();
-		}
-		// TODO: bundle the type and name vector in a struct (e.g PackedColumnMetadata)
-		std::vector<LogicalType> table_types;
-		std::vector<Identifier> table_names;
-		std::vector<TableColumnType> table_categories;
-
-		std::vector<LogicalType> return_types;
-		std::vector<Identifier> return_names;
-		for (auto &col : table.GetColumns().Logical()) {
-			table_types.push_back(col.Type());
-			table_names.emplace_back(col.Name());
-			return_types.push_back(col.Type());
-			return_names.emplace_back(col.Name());
-		}
-		table_names = BindContext::AliasColumnNames(ref.Table(), table_names, ref.column_name_alias);
-
-		virtual_column_map_t virtual_columns;
-		if (scan_function.get_virtual_columns) {
-			virtual_columns = scan_function.get_virtual_columns(context, bind_data.get());
-		} else {
-			virtual_columns = table.GetVirtualColumns();
-		}
-		auto logical_get =
-		    std::make_unique<LogicalGet>(table_index, BoundTableFunction(scan_function), std::move(bind_data),
-		                          std::move(return_types), std::move(return_names), std::move(virtual_columns));
-		if (entry_at_clause) {
-			logical_get->at_clause = std::make_unique<BoundAtClause>(entry_at_clause->Unit(), entry_at_clause->GetValue());
-		}
-		logical_get->bound_role = BoundRole();
-		auto &col_ids = logical_get->GetMutableColumnIds();
-		// The binding carries this entry, and column binding reads the table's
-		// column model from it (star-expansion, generated-column expansion,
-		// column validation). A facade catalog delegates the scan to a storage
-		// table in another catalog, so bind the alias to the catalog-resolved
-		// entry the user named -- not the storage table inside the LogicalGet.
-		bind_context.AddBaseTable(table_index, ref.alias, table_names, table_types, col_ids, table).checks =
-		    ReadChecks(table, use, target);
-		BoundStatement result;
-		result.types = table_types;
-		result.names = table_names;
-		result.plan = std::move(logical_get);
-		return result;
-	}
-	case CatalogType::VIEW_ENTRY: {
-		// the node is a view: get the query that the view represents
-		auto &view_catalog_entry = table_or_view->Cast<ViewCatalogEntry>();
-		auto &role = CheckAs();
-		const auto owner = PermissionsOf(view_catalog_entry).owner;
-		auto checks =
-		    use == TableRefUse::UTILITY_TARGET ? RelationChecks() : ReadChecks(view_catalog_entry, NewRelationChecks());
-		if (checks.role) {
-			Check<AclMode::Select>(context, role, PrivilegeTarget::Columns(view_catalog_entry, {})).Require();
-		}
-		// We need to use a new binder for the view that doesn't reference any CTEs
-		// defined for this binder so there are no collisions between the CTEs defined
-		// for the view and for the current query
-		auto view_binder = Binder::CreateBinder(context, this, BinderType::VIEW_BINDER);
-		const bool system = ActsAs().IsSystem();
-		if (!system && owner != 0 && use == TableRefUse::UTILITY_TARGET) {
-			view_binder->BindAsFunctionBody(duckdb::Role(context, owner, view_catalog_entry));
-			view_binder->BindStoredDefinition();
-			view_binder->acting.security_definer = true;
-			view_binder->acting.restricted = true;
-		} else if (!system && view_catalog_entry.security_invoker) {
-			view_binder->acting.privileges = acting.current_user;
-		} else if (!system && owner != 0) {
-			view_binder->acting.privileges = &duckdb::Role(context, owner, view_catalog_entry);
-		}
-
-		// The view may contain CTEs, but maybe only in the cte_map, so we need create CTE nodes for them
-		auto query = view_catalog_entry.GetQuery().Copy();
-		SubqueryRef subquery(irs::utils::downCast<SelectStatement>(std::move(query)));
-
-		subquery.alias = ref.alias;
-		// construct view names by taking the view aliases
-		subquery.column_name_alias = view_catalog_entry.aliases;
-		// now apply the subquery column aliases
-		for (idx_t i = 0; i < ref.column_name_alias.size(); i++) {
-			if (i < subquery.column_name_alias.size()) {
-				// override alias
-				subquery.column_name_alias[i] = ref.column_name_alias[i];
-			} else {
-				subquery.column_name_alias.push_back(ref.column_name_alias[i]);
-			}
-		}
-
-		view_binder->SetBodySearchPath(view_catalog_entry.ParentCatalog(),
-		                               view_catalog_entry.ParentSchema(context).name,
-		                               view_catalog_entry.BindsAsOwner());
-		// propagate the AT clause through the view
-		view_binder->entry_retriever.SetAtClause(entry_at_clause);
-
-		// bind the child subquery
-		view_binder->AddBoundView(view_catalog_entry);
-		auto bound_child = view_binder->Bind(subquery);
-		if (!view_binder->correlated_columns.empty()) {
-			throw BinderException("Contents of view were altered - view bound correlated columns");
-		}
-		// update the view binding with the bound view information
-		view_catalog_entry.UpdateBinding(bound_child.types, bound_child.names);
-		auto root_index = bound_child.plan->GetRootIndex();
-		if (view_catalog_entry.security_type == ViewSecurityType::SECURE_VIEW) {
-			// wrap the plan of a secure view - this prevents the optimizer from pushing into the view
-			bound_child.plan = std::make_unique<LogicalSecureView>(
-			    view_catalog_entry.name.GetIdentifierName(),
-			    view_catalog_entry.ParentSchema(context).GetQualifiedName(view_catalog_entry.name), bound_child.types,
-			    entry_at_clause, std::move(bound_child.plan));
-		}
-		bind_context.AddView(root_index, subquery.alias, subquery, bound_child, view_catalog_entry).checks = checks;
-		return bound_child;
-	}
-	default:
-		throw InternalException("Catalog entry type");
-	}
+std::vector<LogicalType> TypesOf(std::span<const RelationColumn> columns) {
+  std::vector<LogicalType> types;
+  types.reserve(columns.size());
+  for (const auto& column : columns) {
+    types.push_back(*column.type);
+  }
+  return types;
 }
-} // namespace duckdb
+
+ColumnNames NamesOfNow(std::span<const RelationColumn> columns) {
+  ColumnNames names;
+  names.bound.reserve(columns.size());
+  for (const auto& column : columns) {
+    names.bound.emplace_back(column.name);
+  }
+  return names;
+}
+
+ColumnNames ListedNames(const SeenRelation& seen,
+                        std::span<const RelationColumn> columns,
+                        const virtual_column_map_t& virtual_columns) {
+  const auto listed = MatchList(seen, columns, virtual_columns).listed;
+  ColumnNames names;
+  names.bound.reserve(columns.size());
+  names.shown.reserve(columns.size());
+  for (size_t i = 0; i != columns.size(); ++i) {
+    AddName(names, listed[i], columns[i].name);
+  }
+  return names;
+}
+
+void ShownColumns::Append(const Identifier& name, const LogicalType& type) {
+  if (!given.empty()) {
+    given.emplace_back(names.bound.size(), type);
+  }
+  if (!names.shown.empty()) {
+    names.shown.push_back(name);
+  }
+  names.bound.push_back(name);
+  types.push_back(type);
+}
+
+bool RowFollows(const Relation& relation) {
+  const auto* local = std::get_if<LocalRelation>(&relation);
+  return local && !local->directory;
+}
+
+ShownColumns ColumnsOfNow(std::vector<RelationColumn> columns) {
+  return {
+    .names = NamesOfNow(columns),
+    .types = TypesOf(columns),
+    .columns = std::move(columns),
+  };
+}
+
+ShownColumns ListedColumns(const SeenRelation& seen,
+                           std::vector<RelationColumn> columns,
+                           const virtual_column_map_t& virtual_columns,
+                           bool keeps_order) {
+  auto [listed, places] = MatchList(seen, columns, virtual_columns);
+  const bool is_moved = !keeps_order && !absl::c_is_sorted(places);
+  if (is_moved) {
+    for (size_t i = 0; i != listed.size(); ++i) {
+      if (!listed[i]) {
+        places.push_back(i);
+      }
+    }
+  }
+  const auto place_of = [&](size_t i) { return is_moved ? places[i] : i; };
+  const bool by_name = !seen.columns.empty() && seen.columns[0].column == 0;
+  ShownColumns shown;
+  shown.names.bound.reserve(columns.size());
+  shown.names.shown.reserve(columns.size());
+  shown.types.reserve(columns.size());
+  bool is_converted = false;
+  for (size_t i = 0; i != columns.size(); ++i) {
+    const auto place = place_of(i);
+    const auto* known = listed[place];
+    const auto& now = *columns[place].type;
+    const bool converts = known && by_name && !IsSameType(known->type, now);
+    AddName(shown.names, known, columns[place].name);
+    if (known && known->name != columns[place].name) {
+      shown.renamed.emplace_back(i, Identifier{columns[place].name});
+    }
+    shown.types.push_back(converts ? known->type : now);
+    is_converted |= converts;
+  }
+  if (is_moved || is_converted) {
+    shown.given.reserve(columns.size());
+    for (size_t i = 0; i != columns.size(); ++i) {
+      const auto place = place_of(i);
+      shown.given.emplace_back(place, *columns[place].type);
+    }
+  }
+  if (!is_moved) {
+    shown.columns = std::move(columns);
+    return shown;
+  }
+  shown.columns.reserve(columns.size());
+  for (const auto place : places) {
+    shown.columns.push_back(columns[place]);
+  }
+  return shown;
+}
+
+QualifiedName AliasOf(const Identifier& given, const SeenRelation& name,
+                      bool temporary) {
+  if (!given.empty()) {
+    return given;
+  }
+  QualifiedName alias{name.place, name.schema, name.name};
+  alias.temporary = temporary;
+  if (name.schema == sdb::catalog::kTemporarySchema) {
+    alias.schema.clear();
+  }
+  return alias;
+}
+
+SeenRelation FullNameOf(const sdb::catalog::CatalogView& view,
+                        const Relation& relation) {
+  const auto name_of = [](const sdb::catalog::ObjectPtr& object) {
+    return object ? object->header.name : std::string{};
+  };
+  return std::visit(
+    absl::Overload{
+      [&](const LocalRelation& local) {
+        const auto& version = *local.version;
+        const auto& object = *local.object;
+        return SeenRelation{
+          .place = name_of(view.Find(version.PlaceOf(object))),
+          .schema = name_of(version.Find(version.SchemaOf(object))),
+          .name = object.header.name,
+        };
+      },
+      [&](const RemoteRelation& remote) {
+        const auto& path = remote.object->path;
+        return SeenRelation{
+          .place = remote.server->header.name,
+          .schema = path.size() > 1 ? path[path.size() - 2] : std::string{},
+          .name = path.back(),
+        };
+      },
+      [&](const SystemRelation& system) {
+        const auto& header = system.object->header;
+        return SeenRelation{
+          .place = name_of(view.Find(system.place)),
+          .schema = name_of(view.Find(header.parent)),
+          .name = header.name,
+        };
+      },
+    },
+    relation);
+}
+
+void Binder::RecordRelation(uint32_t node, const Relation& relation,
+                            SeenRelation name,
+                            std::span<const RelationColumn> columns) {
+  auto recorder = GetRecorder();
+  if (!recorder) {
+    return;
+  }
+  if (node == 0) {
+    if (const auto* local = std::get_if<LocalRelation>(&relation)) {
+      recorder->Uses(*local->object);
+    }
+    return;
+  }
+  auto reference = std::visit(
+    absl::Overload{
+      [&](const LocalRelation& local) {
+        return local.directory
+                 ? Reference{.oid = local.version->PlaceOf(*local.object),
+                             .remote = {name.schema, name.name}}
+                 : Reference{.oid = local.object->header.oid};
+      },
+      [](const RemoteRelation& remote) {
+        return Reference{.oid = remote.server->header.oid,
+                         .remote = remote.object->path};
+      },
+      [](const SystemRelation& system) {
+        return Reference{.oid = system.place,
+                         .builtin = system.object->header.kind};
+      },
+    },
+    relation);
+  ListColumns(name, columns);
+  if (!reference.remote.empty()) {
+    for (auto& column : name.columns) {
+      column.column = 0;
+    }
+  }
+  recorder->Found(node, std::move(reference), std::move(name));
+}
+
+void Binder::ListColumns(SeenRelation& seen,
+                         std::span<const RelationColumn> columns) {
+  seen.columns.reserve(columns.size());
+  for (const auto& column : columns) {
+    seen.columns.push_back({
+      .name = std::string{column.name},
+      .column = sdb::catalog::IsBuiltin(column.oid) ? Oid{0} : column.oid,
+      .type = *column.type,
+    });
+  }
+}
+
+std::unique_ptr<BoundAtClause> Binder::BindAtClause(
+  optional_ptr<AtClause> at_clause) {
+  if (!at_clause) {
+    return nullptr;
+  }
+  ConstantBinder binder{*this, context, "AT clause"};
+  const auto expression = binder.Bind(at_clause->GetExpression());
+  return std::make_unique<BoundAtClause>(
+    at_clause->Unit(),
+    ExpressionExecutor::EvaluateScalar(context, *expression));
+}
+
+std::unique_ptr<TableRef> Binder::ReaderFor(const FileRef& file) {
+  auto reader = ReaderOf(context, file.path);
+  if (!reader) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_FILE),
+      ERR_MSG("No reader can read the file \"", file.path, "\""),
+      ERR_HINT("If this file is a supported file format you can explicitly use "
+               "the reader functions, such as read_csv, read_json or "
+               "read_parquet"),
+      CURSOR_POS(file.query_location.CursorPosition()));
+  }
+  if (!file.alias.empty()) {
+    reader->alias = file.alias;
+  } else if (reader->alias.empty()) {
+    reader->alias = file.path;
+  }
+  reader->column_name_alias = file.column_name_alias;
+  reader->query_location = file.query_location;
+  reader->node = file.node;
+  if (auto recorder = GetRecorder(); recorder && file.node != 0) {
+    auto stored = reader->Copy();
+    if (file.sample) {
+      stored->sample = file.sample->Copy();
+    }
+    recorder->Replace(file.node, std::move(stored));
+  }
+  return reader;
+}
+
+BoundStatement Binder::Bind(FileRef& ref) { return Bind(*ReaderFor(ref)); }
+
+BoundStatement Binder::BindReference(BaseTableRef& ref, CTEBinding& cte) {
+  if (cte.recursive_term) {
+    BindRecursiveReference(ref, cte);
+  }
+  cte.Reference();
+  const auto& name = cte.GetAlias();
+  if (auto recorder = GetRecorder(); recorder && ref.node != 0) {
+    recorder->FoundInTree(ref.node, cte.node);
+    recorder->Name(ref.node, 0, name);
+  }
+  const auto index = GenerateTableIndex();
+  const auto& alias = ref.alias.empty() ? name : ref.alias;
+  auto binding = std::make_unique<Binding>(
+    BindingType::BASE, alias, cte.GetColumnTypes(),
+    AliasColumnNames(alias, cte.GetNames(), ref.column_name_alias), index);
+  binding->sources = cte.sources;
+  binding->node = cte.node;
+  BoundStatement result{
+    .types = cte.GetColumnTypes(),
+    .names = binding->GetColumnDisplayNames(),
+  };
+  NotePositions(bind_context.AddBinding(std::move(binding)),
+                ref.column_name_alias.size());
+  result.plan = std::make_unique<LogicalCTERef>(
+    index, cte.GetIndex(), result.types, result.names,
+    ref.GetQualifiedName().schema == kRecurring);
+  return result;
+}
+
+BoundStatement Binder::BindTable(BaseTableRef& ref, Relation relation,
+                                 TableRefUse use, sdb::catalog::AclMode target,
+                                 const BoundAtClause* at) {
+  auto columns = sdb::connector::ColumnsOf(context, relation);
+  const auto index = GenerateTableIndex();
+  const auto* local = std::get_if<LocalRelation>(&relation);
+  if (context.uses && local && !local->directory) {
+    context.uses->NoteData(context, *local->object, index);
+  }
+  auto scan = [&] {
+    const ClientContext::AccessScope scope{.catalog = true};
+    const ClientContext::AccessScopeGuard guard{context, scope};
+    return sdb::connector::ScanOf(context, relation, at);
+  }();
+  if (!scan.location.empty()) {
+    AllowLocation(scan.location);
+  }
+  if (scan.bind_data && !scan.bind_data->SupportStatementCache()) {
+    SetAlwaysRequireRebind();
+  }
+  auto virtual_columns =
+    scan.function.get_virtual_columns
+      ? scan.function.get_virtual_columns(context, scan.bind_data.get())
+      : sdb::connector::VirtualColumnsOf(relation);
+
+  auto types = TypesOf(columns);
+  auto get = std::make_unique<LogicalGet>(
+    index, BoundTableFunction{std::move(scan.function)},
+    std::move(scan.bind_data), types, NamesOfNow(columns).bound,
+    virtual_columns);
+  if (at) {
+    get->at_clause = std::make_unique<BoundAtClause>(*at);
+  }
+  get->relation = relation;
+  get->scope = GetRunScope();
+
+  auto full_name = KnownName(ref.reference, ref.seen, View(), relation);
+  auto alias = AliasOf(ref.alias, full_name, IsTemporary(relation));
+  RecordRelation(ref.node, relation, std::move(full_name), columns);
+  const auto checks = ReadChecks(relation, use, target);
+  auto row_id = sdb::connector::RowIdOf(relation);
+  auto shown = ref.reference
+                 ? ListedColumns(ref.seen, std::move(columns), virtual_columns,
+                                 use != TableRefUse::READ)
+                 : ColumnsOfNow(std::move(columns));
+  auto names =
+    AliasColumnNames(alias.name, std::move(shown.names), ref.column_name_alias);
+  const bool row_follows = RowFollows(relation);
+  auto binding = std::make_unique<TableBinding>(
+    std::move(alias), std::move(shown.types), std::move(names), index,
+    get->GetMutableColumnIds(), std::move(relation), std::move(shown.columns),
+    std::move(virtual_columns), std::move(row_id));
+  binding->given = std::move(shown.given);
+  binding->row_follows = row_follows;
+  binding->renamed = std::move(shown.renamed);
+  std::erase_if(binding->renamed, [&](const RenamedColumn& renamed) {
+    return renamed.column < ref.column_name_alias.size();
+  });
+  binding->checks = checks;
+  binding->node = ref.node;
+  BoundStatement result{
+    .types = std::move(types),
+    .names = binding->GetColumnDisplayNames(),
+  };
+  NotePositions(bind_context.AddBinding(std::move(binding)),
+                ref.column_name_alias.size());
+  result.plan = std::move(get);
+  return result;
+}
+
+BoundStatement Binder::BindBody(const sdb::catalog::Object& view,
+                                BodyScope& body, const BoundAtClause* at) {
+  Enter(body);
+  at_clause = at;
+  AddBoundView(view);
+  const auto query = view.As<ViewDefinition>().query->Copy();
+  return InBody(view, [&] { return Bind(*query); });
+}
+
+std::vector<RelationColumn> Binder::OutputOf(const sdb::catalog::Object& view,
+                                             BoundStatement& body) {
+  std::vector<RelationColumn> output;
+  output.reserve(body.types.size());
+  if (sdb::catalog::IsBuiltin(view.header.oid)) {
+    MakeDistinct(body.names);
+    for (size_t i = 0; i != body.types.size(); ++i) {
+      output.push_back({.name = body.names[i], .type = &body.types[i]});
+    }
+    return output;
+  }
+  const auto& columns = view.As<ViewDefinition>().columns;
+  if (columns.size() != body.types.size()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+      ERR_MSG("view \"", view.header.name, "\" has ", columns.size(),
+              " columns, but its query gives ", body.types.size()),
+      ERR_HINT("Write the view again with CREATE OR REPLACE "
+               "VIEW."));
+  }
+  if (!global_binder_state->follows_types &&
+      !absl::c_equal(columns, body.types,
+                     [](const auto& column, const LogicalType& now) {
+                       return IsSameType(column.type, now);
+                     })) {
+    auto types = body.types;
+    for (size_t i = 0; i != types.size(); ++i) {
+      if (!IsSameType(columns[i].type, types[i])) {
+        types[i] = columns[i].type;
+      }
+    }
+    body.plan =
+      CastLogicalOperatorToTypes(body.types, types, std::move(body.plan));
+    body.types = std::move(types);
+  }
+  for (size_t i = 0; i != columns.size(); ++i) {
+    output.push_back({
+      .name = columns[i].name,
+      .type = &body.types[i],
+      .oid = columns[i].oid,
+    });
+  }
+  return output;
+}
+
+std::span<const ViewColumn> Binder::ColumnsOfView(
+  ClientContext& context, const sdb::catalog::Object& view) {
+  const auto& definition = view.As<ViewDefinition>();
+  if (!sdb::catalog::IsBuiltin(view.header.oid)) {
+    if (context.uses) {
+      context.uses->NoteObject(view);
+    }
+    return definition.columns;
+  }
+  return definition.text_columns.Get([&] {
+    const auto binder = CreateBinder(context);
+    const auto& system = RoleAccess::System();
+    auto& body = binder->ScopeOf(view, binder->GetLookup().Scope().place,
+                                 {
+                                   .lookups = &system,
+                                   .privileges = &system,
+                                   .current_user = &system,
+                                   .security_definer = true,
+                                 },
+                                 true);
+    body.unchecked = true;
+    auto bound = binder->BindBody(view, body, nullptr);
+    std::vector<ViewColumn> columns;
+    columns.reserve(bound.types.size());
+    for (const auto& column : binder->OutputOf(view, bound)) {
+      columns.push_back({
+        .name = std::string{column.name},
+        .type = *column.type,
+      });
+    }
+    return columns;
+  });
+}
+
+std::vector<LogicalType> Binder::TypesOfView(
+  const sdb::catalog::Object& view) {
+  const auto& owner = OwnerOf(view);
+  auto acting = scope->lookup.ActsAs();
+  acting.lookups = &owner;
+  acting.privileges = &owner;
+  const auto binder = CreateBinder(context, this, BinderType::VIEW_BINDER);
+  auto& body = binder->ScopeOf(
+    view, View().VersionOf(view.header.oid).PlaceOf(view), acting);
+  auto bound = binder->BindBody(view, body, nullptr);
+  binder->OutputOf(view, bound);
+  return std::move(bound.types);
+}
+
+BoundStatement Binder::BindView(BaseTableRef& ref, Relation relation,
+                                TableRefUse use, sdb::catalog::AclMode target,
+                                const BoundAtClause* at) {
+  const auto* local = std::get_if<LocalRelation>(&relation);
+  const auto* system = std::get_if<SystemRelation>(&relation);
+  const auto& view = local ? *local->object : *system->object;
+  const auto& definition = view.As<ViewDefinition>();
+
+  const auto checks = [&] {
+    if (use == TableRefUse::UTILITY_TARGET || (local && local->directory)) {
+      return ReadChecks(relation, use, target);
+    }
+    const auto read = ReadChecks(relation, NewRelationChecks());
+    if (read.role) {
+      CheckRight(*read.role, view, {}, sdb::catalog::AclMode::Select).Require();
+    }
+    return read;
+  }();
+
+  auto acting = scope->lookup.ActsAs();
+  const bool is_system = acting.privileges->IsSystem();
+  const bool as_owner = use == TableRefUse::UTILITY_TARGET;
+  if (system || local->directory) {
+    acting.lookups = &RoleAccess::System();
+    acting.privileges = &RoleAccess::System();
+  } else if (!is_system) {
+    const auto& role = !as_owner && definition.security_invoker
+                         ? *acting.current_user
+                         : OwnerOf(view);
+    acting.lookups = &role;
+    acting.privileges = &role;
+    if (as_owner) {
+      acting.current_user = &role;
+      acting.security_definer = true;
+    }
+  }
+
+  const auto binder = CreateBinder(context, this, BinderType::VIEW_BINDER);
+  if (local && local->directory) {
+    binder->EnterDirectory(local->directory);
+  }
+  auto& body = binder->ScopeOf(
+    view, system ? system->place : local->version->PlaceOf(view), acting,
+    as_owner);
+  auto bound = binder->BindBody(view, body, at);
+  auto columns = binder->OutputOf(view, bound);
+  if (definition.secure) {
+    auto name = KnownName(ref.reference, ref.seen, View(), relation);
+    bound.plan = std::make_unique<LogicalSecureView>(
+      view.header.name,
+      QualifiedName{std::move(name.place), std::move(name.schema),
+                    std::move(name.name)},
+      bound.types, at, std::move(bound.plan));
+  }
+  if (!local || !local->directory) {
+    global_binder_state->bound_views.emplace(bound.plan->GetRootIndex(), &view);
+  }
+  return AddViewBinding(ref, std::move(relation), std::move(columns), checks,
+                        std::move(bound));
+}
+
+BoundStatement Binder::AddViewBinding(BaseTableRef& ref, Relation relation,
+                                      std::vector<RelationColumn> columns,
+                                      RelationChecks checks,
+                                      BoundStatement body) {
+  auto full_name = KnownName(ref.reference, ref.seen, View(), relation);
+  auto alias = AliasOf(ref.alias, full_name, IsTemporary(relation));
+  RecordRelation(ref.node, relation, std::move(full_name), columns);
+  auto shown = ref.reference
+                 ? ListedColumns(ref.seen, std::move(columns), {}, false)
+                 : ColumnsOfNow(std::move(columns));
+  auto names =
+    AliasColumnNames(alias.name, std::move(shown.names), ref.column_name_alias);
+  const bool row_follows = RowFollows(relation);
+  std::vector<Oid> oids;
+  oids.reserve(shown.columns.size());
+  for (const auto& column : shown.columns) {
+    oids.push_back(column.oid);
+  }
+  auto binding = std::make_unique<ViewBinding>(
+    std::move(alias), std::move(shown.types), std::move(names),
+    body.plan->GetRootIndex(), std::move(relation), std::move(oids));
+  binding->given = std::move(shown.given);
+  binding->row_follows = row_follows;
+  binding->renamed = std::move(shown.renamed);
+  std::erase_if(binding->renamed, [&](const RenamedColumn& renamed) {
+    return renamed.column < ref.column_name_alias.size();
+  });
+  binding->checks = checks;
+  binding->node = ref.node;
+  body.names = binding->GetColumnDisplayNames();
+  body.sources.clear();
+  NotePositions(bind_context.AddBinding(std::move(binding)),
+                ref.column_name_alias.size());
+  return body;
+}
+
+BoundStatement Binder::BindRemoteView(const sdb::catalog::Object& server,
+                                      const sdb::catalog::RemoteObject& view,
+                                      const BoundAtClause* at) {
+  const auto binder = CreateBinder(context, this, BinderType::VIEW_BINDER);
+  auto path = std::make_shared<sdb::catalog::SearchPath>();
+  path->entries.push_back({.schema = view.path.front()});
+  auto& body = NewBodyScope({context,
+                             View(),
+                             {
+                               .place = server.header.oid,
+                               .path = std::move(path),
+                               .session_objects = false,
+                             },
+                             scope->lookup.ActsAs()});
+  body.server = &server;
+  binder->Enter(body);
+  binder->at_clause = at;
+  return InBody(BodyName{"view", view.path.back()}, [&] {
+    const auto query = Parser::GetBuiltinParser().ParseSelectNode(view.text);
+    ForgetText(*query);
+    auto bound = binder->Bind(*query);
+    const auto named = std::min(bound.names.size(), view.columns.size());
+    for (size_t i = 0; i < named; ++i) {
+      bound.names[i] = view.columns[i].name;
+    }
+    return bound;
+  });
+}
+
+BoundStatement Binder::Bind(BaseTableRef& ref, TableRefUse use,
+                            sdb::catalog::AclMode target) {
+  if (ref.in_text != 0) {
+    auto& found = global_binder_state->relations_in_texts[ref.in_text - 1];
+    if (found.cte) {
+      return BindReference(ref, *found.cte);
+    }
+  }
+  const bool may_be_cte =
+    !ref.reference && ref.in_text == 0 && use == TableRefUse::READ;
+  optional_ptr<CTEBinding> cte;
+  if (may_be_cte) {
+    cte = GetCTEBinding(ref.GetQualifiedName());
+    if (cte && cte->CanBeReferenced()) {
+      return BindReference(ref, *cte);
+    }
+  }
+  const auto bound_at = BindAtClause(ref.at_clause.get());
+  const auto* at = bound_at ? bound_at.get() : at_clause;
+  const auto& name = ref.GetQualifiedName();
+  auto found = [&] -> std::optional<Relation> {
+    if (ref.in_text != 0) {
+      return global_binder_state->relations_in_texts[ref.in_text - 1].relation;
+    }
+    if (ref.reference) {
+      return std::nullopt;
+    }
+    return FindRelation({
+      .name = name,
+      .location = ref.query_location,
+      .at = at,
+    });
+  }();
+  if (!found && cte) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_TABLE),
+      ERR_MSG("Circular reference to CTE \"", ref.Table().GetIdentifierName(),
+              "\", use WITH RECURSIVE to use recursive CTEs."),
+      CURSOR_POS(ref.query_location.CursorPosition()));
+  }
+  if (!found && !ref.reference && use == TableRefUse::READ &&
+      !name.IsQualified() && !GetRecorder()) {
+    if (const auto last = ShellScanLastResult(context, name.name)) {
+      last->alias = ref.alias.empty() ? name.name : ref.alias;
+      last->column_name_alias = std::move(ref.column_name_alias);
+      return Bind(*last);
+    }
+  }
+  if (!found && may_be_cte) {
+    cte = GetCTEBinding(name, true);
+    if (cte && cte->CanBeReferenced()) {
+      return BindReference(ref, *cte);
+    }
+  }
+  auto relation =
+    found ? std::move(*found)
+          : GetRelation(name, ref.reference, ref.seen, ref.query_location, at);
+
+  if (const auto* remote = std::get_if<RemoteRelation>(&relation)) {
+    if (remote->object->text.empty()) {
+      return BindTable(ref, std::move(relation), use, target, at);
+    }
+    auto bound = BindRemoteView(*remote->server, *remote->object, at);
+    std::vector<RelationColumn> columns;
+    columns.reserve(bound.types.size());
+    for (size_t i = 0; i != bound.types.size(); ++i) {
+      columns.push_back({.name = bound.names[i], .type = &bound.types[i]});
+    }
+    return AddViewBinding(ref, std::move(relation), std::move(columns), {},
+                          std::move(bound));
+  }
+  const auto* local = std::get_if<LocalRelation>(&relation);
+  const auto& object =
+    local ? *local->object : *std::get<SystemRelation>(relation).object;
+  return object.header.kind == sdb::catalog::Kind::View
+           ? BindView(ref, std::move(relation), use, target, at)
+           : BindTable(ref, std::move(relation), use, target, at);
+}
+
+WriteTarget Binder::BindInsertTarget(InsertQueryNode& node) {
+  auto relation =
+    GetRelation(node.qualified_name, node.reference, node.seen, {});
+  CheckWritable("insert into", relation);
+  auto columns = sdb::connector::ColumnsOf(context, relation);
+  auto full_name = KnownName(node.reference, node.seen, View(), relation);
+  auto alias = AliasOf(node.alias, full_name, IsTemporary(relation));
+  auto names =
+    node.reference ? ListedNames(node.seen, columns, {}) : NamesOfNow(columns);
+  RecordRelation(node.node, relation, std::move(full_name), columns);
+  NoteWrite(relation);
+  WriteTarget target{std::move(relation), std::move(columns), std::move(names),
+                     std::move(alias),    node.seen,          node.node};
+  target.checks = NewRelationChecks();
+  return target;
+}
+
+}  // namespace duckdb

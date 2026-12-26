@@ -1,3 +1,5 @@
+#include "catalog/builtin.h"
+#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/function/aggregate/distributive_functions.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
@@ -7,17 +9,19 @@
 #include "iresearch/parser/expression_map.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/query_node/recursive_cte_node.hpp"
+#include "iresearch/parser/tableref/basetableref.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/definition_recorder.hpp"
+#include "iresearch/planner/table_binding.hpp"
 #include "iresearch/function/function_binder.hpp"
-#include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
 #include "iresearch/function/aggregate/distributive_function_utils.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_set_operation.hpp"
 #include "iresearch/planner/operator/logical_recursive_cte.hpp"
-#include "iresearch/parser/tableref/basetableref.hpp"
 #include "iresearch/planner/expression_binder.hpp"
-#include "iresearch/planner/table_binding.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -41,33 +45,30 @@ const char *RefusedPlacement(RecursiveReferenceScope scope) {
 
 } // namespace
 
-void Binder::BindRecursiveReference(const BaseTableRef &ref, CTEBinding &binding) {
+void Binder::BindRecursiveReference(const BaseTableRef &ref, CTEBinding &cte) {
 	auto query = this;
 	while (query->recursive_reference_scope == RecursiveReferenceScope::JOIN) {
 		query = query->parent.get();
 	}
 	auto placement = RecursiveReferenceScope::QUERY;
-	for (auto binder = this; binder != binding.recursive_term.get(); binder = binder->parent.get()) {
+	for (auto binder = this; binder != cte.recursive_term.get(); binder = binder->parent.get()) {
 		const auto scope = binder->recursive_reference_scope;
 		if (placement != RecursiveReferenceScope::SUBQUERY && RefusedPlacement(scope)) {
 			placement = scope;
 		}
 	}
 	auto refused = RefusedPlacement(placement);
-	if (!refused && binding.recursive_reference.IsValid() && !(binding.recursive_reference == ref.query_location)) {
+	if (!refused && cte.recursive_reference.IsValid() && !(cte.recursive_reference == ref.query_location)) {
 		refused = "more than once";
 	}
 	if (refused) {
-		throw BinderException(Exception::InitializeExtraInfo("INVALID_RECURSION", ref.query_location),
-		                      StringUtil::Format("recursive reference to query \"%s\" must not appear %s",
-		                                         ref.Table().GetIdentifierName(), refused));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_RECURSION),
+		                ERR_MSG("recursive reference to query \"", ref.Table().GetIdentifierName(),
+		                        "\" must not appear ", refused),
+		                CURSOR_POS(ref.query_location.CursorPosition()));
 	}
-	binding.recursive_reference = ref.query_location;
+	cte.recursive_reference = ref.query_location;
 	query->reads_recursive_reference = true;
-}
-
-bool Binder::ReadsRecursiveReference() const {
-	return reads_recursive_reference;
 }
 
 BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
@@ -92,19 +93,22 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 	std::vector<std::unique_ptr<Expression>> key_targets, payload_aggregates;
 
 	// names are picked from the LHS, unless aliases are explicitly specified
-	result.names = left.names;
-	for (idx_t i = 0; i < statement.aliases.size() && i < result.names.size(); i++) {
-		result.names[i] = statement.aliases[i];
-	}
+	const auto names = AliasColumnNames(ctename, NamesOf(left), statement.aliases, 0, "WITH query");
+	result.sources = left.sources;
+	NameColumns(result, names);
+	NotePositions(left.sources, statement.aliases.size());
 
 	// This allows the right side to reference the CTE recursively
-	bind_context.AddGenericBinding(setop_index, statement.ctename, result.names, result.types);
+	bind_context.AddBinding(
+	    std::make_unique<Binding>(BindingType::BASE, ctename, result.types, names, setop_index));
 
 	// Create temporary binder to bind expressions
-	auto aggregate_binder = Binder::CreateBinder(context, nullptr);
+	auto aggregate_binder = Binder::CreateBinder(context, this);
+	aggregate_binder->FinishSubqueryBind();
 	ErrorData error;
 	FunctionBinder function_binder(*aggregate_binder);
-	aggregate_binder->bind_context.AddGenericBinding(setop_index, statement.ctename, result.names, result.types);
+	aggregate_binder->bind_context.AddBinding(
+	    std::make_unique<Binding>(BindingType::BASE, ctename, result.types, names, setop_index));
 	ExpressionBinder expression_binder(*aggregate_binder, context);
 
 	// Set contains column indices that are already bound
@@ -136,7 +140,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 			auto column_index = bound_ref.Binding().column_index;
 			if (payload_references.contains(column_index)) {
 				throw BinderException(expr->GetQueryLocation(),
-				                      "Column '%s' cannot be used as both key and aggregate in USING KEY clause.\n"
+				                      "Column %s cannot be used as both key and aggregate in USING KEY clause.\n"
 				                      "Try using an alias for the aggregation.",
 				                      result.names[column_index]);
 			}
@@ -164,22 +168,19 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 				                      "DISTINCT is not yet supported for aggregates in USING KEY");
 			}
 
-			QueryErrorContext error_context(expr->GetQueryLocation());
-
-			auto function_name = func_expr.GetQualifiedName();
-			BindSchemaOrCatalog(function_name);
-			EntryLookupInfo function_lookup(CatalogType::AGGREGATE_FUNCTION_ENTRY, BindTableName(function_name),
-			                                error_context);
-			auto entry = GetCatalogEntry(AclMode::NoRights, function_lookup, OnEntryNotFound::RETURN_NULL);
-
-			if (!entry || entry->type != CatalogType::AGGREGATE_FUNCTION_ENTRY) {
+			const auto found =
+			    FindFunctions(func_expr.GetQualifiedName(), func_expr.reference, {}, func_expr.GetQueryLocation());
+			if (!found.function || found.function->header.kind != sdb::catalog::Kind::Aggregate) {
 				throw BinderException(
 				    expr->GetQueryLocation(),
 				    "'%s' can't be used in the USING KEY clause.\n"
 				    "It has to be either a column name as a key or a direct call to an aggregate function.",
 				    expr->ToString());
 			}
-			auto &func = entry->Cast<AggregateFunctionCatalogEntry>();
+			if (auto recorder = GetRecorder()) {
+				recorder->Found(func_expr.node, *found.function);
+			}
+			auto &functions = found.function->As<sdb::catalog::AggregateDefinition>().functions;
 
 			std::vector<LogicalType> aggregation_input_types;
 			std::vector<std::unique_ptr<Expression>> bound_children;
@@ -204,13 +205,13 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 			// If user provided an alias, prioritize that.
 			// Otherwise, we try to infer the target column from the first argument
 			if (func_expr.HasAlias()) {
-				auto names_iter = find(result.names.begin(), result.names.end(), func_expr.GetAlias());
-				if (names_iter == result.names.end()) {
+				const auto column = FindListed(names.bound, func_expr.GetAlias());
+				if (!column) {
 					throw BinderException(expr->GetQueryLocation(),
 					                      "Could not find column with name %s to bind aggregate to.",
 					                      func_expr.GetAlias());
 				}
-				aggregate_idx = ProjectionIndex(NumericCast<idx_t>(std::distance(result.names.begin(), names_iter)));
+				aggregate_idx = ProjectionIndex(column.position);
 			} else {
 				if (bound_children.empty() ||
 				    bound_children[0]->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
@@ -223,26 +224,26 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 			}
 
 			// Find the best matching aggregate function
-			auto best_function_idx =
-			    function_binder.BindFunction(func.name, func.functions, aggregation_input_types, error);
+			auto best_function_idx = function_binder.BindFunction(found.function->header.name, functions,
+			                                                      aggregation_input_types, error);
 			if (!best_function_idx.IsValid()) {
 				throw BinderException("No matching aggregate function\n%s", error.Message());
 			}
 			// Found a matching function, bind it as an aggregate
-			const auto &best_function = func.functions.GetFunctionByOffset(best_function_idx.GetIndex());
+			const auto &best_function = functions.GetFunctionByOffset(best_function_idx.GetIndex());
 			auto aggregate = function_binder.BindAggregateFunction(best_function, std::move(bound_children), nullptr,
 			                                                       AggregateType::NON_DISTINCT);
 
 			if (payload_references.find(aggregate_idx) != payload_references.end()) {
 				throw BinderException(func_expr.GetQueryLocation(),
-				                      "Column '%s' referenced multiple times in USING KEY clause.\n"
+				                      "Column %s referenced multiple times in USING KEY clause.\n"
 				                      "Try using an alias for one of the aggregates.",
 				                      result.names[aggregate_idx]);
 			}
 
 			if (key_references.find(aggregate_idx) != key_references.end()) {
 				throw BinderException(func_expr.GetQueryLocation(),
-				                      "Column '%s' cannot be used as both key and aggregate in USING KEY clause.\n"
+				                      "Column %s cannot be used as both key and aggregate in USING KEY clause.\n"
 				                      "Try using an alias for the aggregation.",
 				                      result.names[aggregate_idx]);
 			}
@@ -257,8 +258,6 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 			    expr->ToString());
 		}
 	}
-	AdoptPrivilegeChecks(*aggregate_binder);
-	AdoptStatementProperties(*aggregate_binder);
 
 	if (key_targets.empty() && !payload_references.empty()) {
 		throw BinderException("USING KEY clause requires at least one key column.");
@@ -296,15 +295,18 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 	auto right_binder = Binder::CreateBinder(context, this);
 
 	// Add bindings of left side to temporary CTE bindings context
-	BindingAlias cte_alias(statement.ctename);
-	auto &recursive_types = is_using_key && !union_all ? result.types : internal_types;
-	right_binder->bind_context.AddCTEBinding(setop_index, std::move(cte_alias), result.names, recursive_types);
+	const QualifiedName recurring {"recurring", ctename};
+	const auto add_cte = [&](QualifiedName name, const std::vector<LogicalType> &types) {
+		auto binding =
+		    std::make_unique<CTEBinding>(std::move(name), types, names, setop_index, CTEType::CAN_BE_REFERENCED);
+		binding->sources = left.sources;
+		right_binder->bind_context.AddCTEBinding(std::move(binding));
+	};
+	add_cte(ctename, is_using_key && !union_all ? result.types : internal_types);
 	if (!is_using_key) {
-		right_binder->bind_context.GetCTEBinding(BindingAlias(ctename))->recursive_term = right_binder.get();
+		right_binder->GetCTEBinding(ctename)->recursive_term = right_binder.get();
 	}
-
-	BindingAlias recurring_alias("recurring", statement.ctename);
-	right_binder->bind_context.AddCTEBinding(setop_index, std::move(recurring_alias), result.names, result.types);
+	add_cte(recurring, result.types);
 
 	auto right = right_binder->BindNode(*statement.right);
 	for (auto &c : left_binder->correlated_columns) {
@@ -336,11 +338,11 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 	left_node = CastLogicalOperatorToTypes(left.types, internal_types, std::move(left_node));
 	right_node = CastLogicalOperatorToTypes(right.types, internal_types, std::move(right_node));
 
-	auto recurring_binding = right_binder->GetCTEBinding(BindingAlias("recurring", ctename));
+	auto recurring_binding = right_binder->GetCTEBinding(recurring);
 	bool ref_recurring = recurring_binding && recurring_binding->IsReferenced();
 
 	// Check if there is a reference to the recursive or recurring table, if not create a set operator.
-	auto cte_binding = right_binder->GetCTEBinding(BindingAlias(ctename));
+	auto cte_binding = right_binder->GetCTEBinding(ctename);
 	bool ref_cte = cte_binding && cte_binding->IsReferenced();
 	if (!ref_cte && !ref_recurring) {
 		if (!is_using_key) {

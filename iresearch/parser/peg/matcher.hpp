@@ -13,7 +13,6 @@
 #include <span>
 #include <vector>
 #include "iresearch/common/reference_map.hpp"
-#include "iresearch/common/enums/identifier_case_mode.hpp"
 #include "iresearch/parser/parser_options.hpp"
 #include "iresearch/parser/peg/keyword_helper.hpp"
 #include "iresearch/parser/token_iterator.hpp"
@@ -150,7 +149,6 @@ public:
 	}
 
 	std::string_view Lower(std::string_view text);
-	std::string_view Upper(std::string_view text);
 	std::string_view Unquote(std::string_view body, char quote);
 	char *AllocateText(idx_t capacity) {
 		return char_ptr_cast(Allocate(AlignValue<idx_t>(capacity)));
@@ -228,17 +226,6 @@ struct MatchState {
 		return Consume();
 	}
 
-	std::string_view FoldIdentifier(std::string_view text) {
-		switch (identifier_case_mode) {
-		case IdentifierCaseMode::LOWERCASE:
-			return allocator->Lower(text);
-		case IdentifierCaseMode::UPPERCASE:
-			return allocator->Upper(text);
-		default:
-			return text;
-		}
-	}
-
 	template <class RESULT, class... ARGS>
 	ParseResult *MakeResult(ARGS &&... args) {
 		if (!allocator) {
@@ -257,7 +244,6 @@ struct MatchState {
 	std::vector<MatcherSuggestion> *suggestions = nullptr;
 	reference_set_t<const Matcher> *added_suggestions = nullptr;
 	uint16_t symbol = TokenSymbol::PAST_THE_END;
-	IdentifierCaseMode identifier_case_mode = IdentifierCaseMode::PRESERVE_CASE;
 	bool annotate_tokens = false;
 };
 

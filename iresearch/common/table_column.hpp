@@ -20,9 +20,6 @@ struct TableColumn {
 
 	Identifier name;
 	LogicalType type;
-
-	void Serialize(Serializer &serializer) const;
-	static TableColumn Deserialize(Deserializer &deserializer);
 };
 
 using virtual_column_map_t = irs::containers::NodeHashMap<column_t, TableColumn>;

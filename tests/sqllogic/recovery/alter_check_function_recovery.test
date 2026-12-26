@@ -151,7 +151,8 @@ connection restarted
 statement error
 INSERT INTO acf_checked VALUES (2, -1, 2);
 ----
-db error: ERROR: CHECK constraint failed on table "acf_checked" with expression CHECK(acf_fs.acf_pos(a))
+db error: ERROR: new row for relation "acf_checked" violates check constraint "acf_checked_a_check"
+DETAIL: Failing row contains (2, -1, 2).
 
 
 connection restarted
@@ -208,4 +209,5 @@ connection restarted_app database=acf_app
 statement error
 INSERT INTO acf_t VALUES (2, -1, 2);
 ----
-db error: ERROR: CHECK constraint failed on table "acf_t" with expression CHECK(acf_app_pos(a))
+db error: ERROR: new row for relation "acf_t" violates check constraint "acf_t_a_check"
+DETAIL: Failing row contains (2, -1, 2).

@@ -43,9 +43,7 @@ public:
 		return (category_flags & mask) != keyword_categories_t();
 	}
 
-	bool operator==(const LiteralInfo &other) const {
-		return literal_id == other.literal_id && category_flags == other.category_flags;
-	}
+	bool operator==(const LiteralInfo &other) const = default;
 
 private:
 	uint16_t literal_id = 0;

@@ -41,7 +41,7 @@ bool BoundColumnRefExpression::Equals(const BaseExpression &other_p) const {
 
 Identifier BoundColumnRefExpression::GetName() const {
 #ifdef DEBUG
-	if (DBConfigOptions::debug_print_bindings) {
+	if (RuntimeOptions::debug_print_bindings) {
 		return Identifier(absl::StrCat(binding.ToString(), " (", return_type.ToString(), ")"));
 	}
 #endif
@@ -50,7 +50,7 @@ Identifier BoundColumnRefExpression::GetName() const {
 
 std::string BoundColumnRefExpression::ToString() const {
 #ifdef DEBUG
-	if (DBConfigOptions::debug_print_bindings) {
+	if (RuntimeOptions::debug_print_bindings) {
 		return binding.ToString();
 	}
 #endif

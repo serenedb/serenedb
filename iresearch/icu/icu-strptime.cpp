@@ -3,7 +3,6 @@
 #include "iresearch/icu/icu-datefunc.hpp"
 #include "iresearch/icu/icu-helpers.hpp"
 
-#include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/operator/subtract.hpp"
@@ -51,8 +50,7 @@ struct ICUStrptime : public ICUDateFunc {
 		ICUStrptimeBindData(ClientContext &context, std::vector<StrpTimeFormat> formats_p)
 		    : BindData(context), formats(std::move(formats_p)) {
 		}
-		ICUStrptimeBindData(const ICUStrptimeBindData &other) : BindData(other), formats(other.formats) {
-		}
+		ICUStrptimeBindData(const ICUStrptimeBindData &other) = default;
 
 		std::vector<StrpTimeFormat> formats;
 
@@ -322,10 +320,7 @@ struct ICUStrptime : public ICUDateFunc {
 
 		// Fall back to faster, non-TZ parsing
 		bound_function.SetBindCallback(bind_strptime);
-		auto argument_names = input.GetArgumentNames();
-		BindScalarFunctionInput new_input(context, bound_function, arguments, *argument_names,
-		                                  input.HasBinder() ? &input.GetBinder() : nullptr);
-		return bound_function.GetBindCallback()(new_input);
+		return bind_strptime(input);
 	}
 
 	static void TailPatch(const Identifier &name, BuiltinFunctions &loader, const std::vector<LogicalType> &types) {
@@ -588,11 +583,11 @@ struct ICUStrftime : public ICUDateFunc {
 		return target;
 	}
 
-	template <typename T>
+	template <typename T, bool FORMAT_FIRST>
 	static void ICUStrftimeFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 		D_ASSERT(args.ColumnCount() == 2);
-		const auto &src_arg = args.data[0];
-		const auto &fmt_arg = args.data[1];
+		const auto &src_arg = args.data[FORMAT_FIRST];
+		const auto &fmt_arg = args.data[!FORMAT_FIRST];
 
 		auto &func_expr = state.expr.Cast<BoundFunctionExpression>();
 		auto &info = func_expr.BindInfo()->Cast<BindData>();
@@ -640,20 +635,21 @@ struct ICUStrftime : public ICUDateFunc {
 		}
 	}
 
+	template <typename T>
+	static void AddOrders(ScalarFunctionSet &set, const LogicalType &type) {
+		ScalarFunction value_first({}, LogicalType::VARCHAR, ICUStrftimeFunction<T, false>, Bind);
+		value_first.GetSignature().AddParameter("data", type).AddParameter("format", LogicalType::VARCHAR);
+		value_first.SetBucketRewriteCallback(ICUStrfTimeBucketRewrite);
+		set.AddFunction(std::move(value_first));
+		ScalarFunction format_first({}, LogicalType::VARCHAR, ICUStrftimeFunction<T, true>, Bind);
+		format_first.GetSignature().AddParameter("format", LogicalType::VARCHAR).AddParameter("data", type);
+		set.AddFunction(std::move(format_first));
+	}
+
 	static void AddBinaryTimestampFunction(const Identifier &name, BuiltinFunctions &loader) {
 		ScalarFunctionSet set {name};
-		ScalarFunction tstz_fun({}, LogicalType::VARCHAR, ICUStrftimeFunction<timestamp_tz_t>, Bind);
-		tstz_fun.GetSignature()
-		    .AddParameter("data", LogicalType::TIMESTAMP_TZ)
-		    .AddParameter("format", LogicalType::VARCHAR);
-		tstz_fun.SetBucketRewriteCallback(ICUStrfTimeBucketRewrite);
-		set.AddFunction(tstz_fun);
-		ScalarFunction tstz_ns_fun({}, LogicalType::VARCHAR, ICUStrftimeFunction<timestamp_tz_ns_t>, Bind);
-		tstz_ns_fun.GetSignature()
-		    .AddParameter("data", LogicalType::TIMESTAMP_TZ_NS)
-		    .AddParameter("format", LogicalType::VARCHAR);
-		tstz_ns_fun.SetBucketRewriteCallback(ICUStrfTimeBucketRewrite);
-		set.AddFunction(tstz_ns_fun);
+		AddOrders<timestamp_tz_t>(set, LogicalType::TIMESTAMP_TZ);
+		AddOrders<timestamp_tz_ns_t>(set, LogicalType::TIMESTAMP_TZ_NS);
 		// throws for unsupported format specifiers
 		set.SetFallible();
 		loader.AddFunction(set);

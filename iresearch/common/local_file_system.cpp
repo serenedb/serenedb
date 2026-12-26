@@ -15,7 +15,7 @@
 #include "iresearch/common/windows.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/logging/file_system_logger.hpp"
@@ -34,6 +34,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <queue>
 #include <span>
 #include <sys/stat.h>
 #include <type_traits>
@@ -239,21 +240,21 @@ void DelayIfSlow() {
 
 } // namespace
 
-static FileSyncMode SyncMode(optional_ptr<DatabaseInstance> db) {
-	return db ? Settings::Get<FsyncModeSetting>(*db) : FileSyncMode::STANDARD;
+static FileSyncMode SyncMode() {
+	auto *runtime = irs::Runtime::Find();
+	return runtime ? Settings::Get<FsyncModeSetting>(runtime->Config()) : FileSyncMode::STANDARD;
 }
 
 struct UnixFileHandle : public FileHandle {
 public:
-	UnixFileHandle(FileSystem &file_system, std::string path, int fd, FileOpenFlags flags, optional_ptr<DatabaseInstance> db)
-	    : FileHandle(file_system, std::move(path), std::move(flags)), fd(fd), db(db) {
+	UnixFileHandle(FileSystem &file_system, std::string path, int fd, FileOpenFlags flags)
+	    : FileHandle(file_system, std::move(path), std::move(flags)), fd(fd) {
 	}
 	~UnixFileHandle() override {
 		UnixFileHandle::Close();
 	}
 
 	int fd;
-	optional_ptr<DatabaseInstance> db;
 
 	// Kept for logging purposes
 	idx_t current_pos = 0;
@@ -511,7 +512,7 @@ std::unique_ptr<FileHandle> LocalFileSystem::OpenFile(const std::string &path_p,
 
 	TryAcquireFileLock(*this, fd, path, flags);
 
-	auto file_handle = std::make_unique<UnixFileHandle>(*this, path, fd, flags, FileOpener::TryGetDatabase(opener));
+	auto file_handle = std::make_unique<UnixFileHandle>(*this, path, fd, flags);
 	if (flags.OverwriteExistingFile() && StatsInternal(fd, path).file_type == FileType::FILE_TYPE_REGULAR) {
 		Truncate(*file_handle, 0);
 	}
@@ -687,7 +688,7 @@ int64_t LocalFileSystem::Write(FileHandle &handle, void *buffer, int64_t nr_byte
 	auto bytes_to_write = nr_bytes;
 	while (bytes_to_write > 0) {
 		auto bytes_to_write_this_call =
-		    std::min<idx_t>(idx_t(NumericLimits<int32_t>::Maximum()), idx_t(bytes_to_write));
+		    std::min<idx_t>(idx_t(std::numeric_limits<int32_t>::max()), idx_t(bytes_to_write));
 		int64_t current_bytes_written = write(fd, buffer, bytes_to_write_this_call);
 		if (current_bytes_written <= 0 || idx_t(current_bytes_written) > bytes_to_write_this_call) {
 			throw IOException({{"errno", absl::StrCat(errno)}}, "Could not write file \"%s\": %s", handle.path,
@@ -991,7 +992,7 @@ bool LocalFileSystem::ListFilesExtended(const std::string &directory,
 
 void LocalFileSystem::FileSync(FileHandle &handle) {
 	auto &unix_handle = handle.Cast<UnixFileHandle>();
-	auto fsync_mode = SyncMode(unix_handle.db);
+	auto fsync_mode = SyncMode();
 	if (fsync_mode == FileSyncMode::NONE) {
 		return;
 	}
@@ -1021,7 +1022,7 @@ void LocalFileSystem::FileSync(FileHandle &handle) {
 void LocalFileSystem::HintWriteback(FileHandle &handle, idx_t location, idx_t nr_bytes) {
 #ifdef __linux__
 	auto &unix_handle = handle.Cast<UnixFileHandle>();
-	if (SyncMode(unix_handle.db) == FileSyncMode::NONE) {
+	if (SyncMode() == FileSyncMode::NONE) {
 		return;
 	}
 	::sync_file_range(unix_handle.fd, NumericCast<off64_t>(location), NumericCast<off64_t>(nr_bytes),
@@ -1030,7 +1031,7 @@ void LocalFileSystem::HintWriteback(FileHandle &handle, idx_t location, idx_t nr
 }
 
 void LocalFileSystem::SyncDirectory(const std::string &directory, optional_ptr<FileOpener> opener) {
-	if (SyncMode(FileOpener::TryGetDatabase(opener)) == FileSyncMode::NONE) {
+	if (SyncMode() == FileSyncMode::NONE) {
 		return;
 	}
 	auto path = ExpandPath(directory, opener);
@@ -1514,9 +1515,8 @@ static FileMetadata StatsFromDirInfo(const FILE_ID_BOTH_DIR_INFO &entry) {
 
 struct WindowsFileHandle : public FileHandle {
 public:
-	WindowsFileHandle(FileSystem &file_system, std::string path, HANDLE fd, FileOpenFlags flags,
-	                  optional_ptr<DatabaseInstance> db)
-	    : FileHandle(file_system, path, flags), position(0), fd(fd), db(db) {
+	WindowsFileHandle(FileSystem &file_system, std::string path, HANDLE fd, FileOpenFlags flags)
+	    : FileHandle(file_system, path, flags), position(0), fd(fd) {
 	}
 	~WindowsFileHandle() override {
 		Close();
@@ -1524,7 +1524,6 @@ public:
 
 	idx_t position;
 	HANDLE fd;
-	optional_ptr<DatabaseInstance> db;
 
 public:
 	void Close() override {
@@ -1675,7 +1674,7 @@ std::unique_ptr<FileHandle> LocalFileSystem::OpenFile(const std::string &path_p,
 		auto abs_path = WindowsUtil::UnicodeToUTF8(unicode_path.c_str());
 		throw IOException("Cannot open file \"%s\": %s%s", abs_path, error, extended_error);
 	}
-	auto handle = std::make_unique<WindowsFileHandle>(*this, path.c_str(), hFile, flags, FileOpener::TryGetDatabase(opener));
+	auto handle = std::make_unique<WindowsFileHandle>(*this, path.c_str(), hFile, flags);
 	if (flags.OpenForAppending()) {
 		auto file_size = GetFileSize(*handle);
 		SetFilePointer(*handle, file_size);
@@ -1764,7 +1763,7 @@ static DWORD FSInternalWrite(FileHandle &handle, HANDLE hFile, void *buffer, int
 static int64_t FSWrite(FileHandle &handle, HANDLE hFile, void *buffer, int64_t nr_bytes, idx_t location) {
 	int64_t bytes_written = 0;
 	while (nr_bytes > 0) {
-		auto bytes_to_write = std::min<idx_t>(idx_t(NumericLimits<int32_t>::Maximum()), idx_t(nr_bytes));
+		auto bytes_to_write = std::min<idx_t>(idx_t(std::numeric_limits<int32_t>::max()), idx_t(nr_bytes));
 		DWORD current_bytes_written = FSInternalWrite(handle, hFile, buffer, bytes_to_write, location);
 		if (current_bytes_written <= 0 || current_bytes_written > bytes_to_write) {
 			throw IOException({{"errno", absl::StrCat(errno)}}, "Could not write file \"%s\": %s", handle.path,
@@ -2025,7 +2024,7 @@ bool LocalFileSystem::ListFilesExtended(const std::string &directory,
 
 void LocalFileSystem::FileSync(FileHandle &handle) {
 	auto &windows_handle = handle.Cast<WindowsFileHandle>();
-	auto fsync_mode = windows_handle.db ? Settings::Get<FsyncModeSetting>(*windows_handle.db) : FileSyncMode::STANDARD;
+	auto fsync_mode = SyncMode();
 	if (fsync_mode == FileSyncMode::NONE) {
 		return;
 	}

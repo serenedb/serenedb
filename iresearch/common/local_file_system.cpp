@@ -1236,16 +1236,17 @@ void UnixMemoryMappedFile::Prefetch(idx_t location, idx_t nr_bytes) {
 	if (location >= size) {
 		return;
 	}
-	nr_bytes = std::min(nr_bytes, size - location);
-	for (idx_t at = 0; at < nr_bytes; at += WILL_NEED_CHUNK) {
-		const auto chunk = std::min(WILL_NEED_CHUNK, nr_bytes - at);
+	const auto page = irs::PageSize();
+	const auto end = location + std::min(nr_bytes, size - location);
+	for (auto at = location / page * page; at < end; at += WILL_NEED_CHUNK) {
+		const auto chunk = std::min(WILL_NEED_CHUNK, end - at);
 #ifdef __APPLE__
 		radvisory advice;
-		advice.ra_offset = NumericCast<off_t>(location + at);
+		advice.ra_offset = NumericCast<off_t>(at);
 		advice.ra_count = NumericCast<int>(chunk);
 		::fcntl(fd, F_RDADVISE, &advice);
 #else
-		::posix_fadvise(fd, NumericCast<off_t>(location + at), NumericCast<off_t>(chunk), POSIX_FADV_WILLNEED);
+		::posix_fadvise(fd, NumericCast<off_t>(at), NumericCast<off_t>(chunk), POSIX_FADV_WILLNEED);
 #endif
 	}
 }

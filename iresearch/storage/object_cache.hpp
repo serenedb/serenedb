@@ -75,6 +75,7 @@ class ObjectCacheEntry {
 
  private:
   virtual idx_t UnaccountedMemory() const { return GetEstimatedCacheMemory(); }
+  virtual bool GoesFirst() const { return false; }
   SharedBudget::Failure TryReserve();
   std::atomic<idx_t> reserved{0};
 };
@@ -148,6 +149,7 @@ class GlobalObjectCache final {
 
   bool CanAdmit(const Handle& target, idx_t bytes, bool scan = false) const;
 
+  bool HasRoom(idx_t bytes) const;
   bool TryHold(idx_t bytes);
   void Release(idx_t bytes) {
     held_memory.fetch_sub(bytes, std::memory_order_relaxed);
@@ -196,6 +198,7 @@ class GlobalObjectCache final {
   void PutObject(const Handle& target, object_cache::Key key,
                  std::shared_ptr<ObjectCacheEntry> value);
   void DeleteObject(const Handle& target, object_cache::KeyView key);
+  idx_t ShareOfMemory() const;
   idx_t Excess() const;
   idx_t Evict(ObjectCache* requester, std::optional<idx_t> target_bytes);
 

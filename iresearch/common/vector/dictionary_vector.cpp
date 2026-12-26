@@ -258,8 +258,7 @@ void DictionaryVector::KeepHashes(const Vector& input) {
   auto& cache = GlobalObjectCache::Get();
   const auto& texts = *entry.cached_texts;
   if (!FindKeptHashes(entry)) {
-    if (!cache.CanAdmit(texts.cache, entry.data.size() * sizeof(hash_t),
-                        true)) {
+    if (!cache.HasRoom(entry.data.size() * sizeof(hash_t))) {
       return;
     }
     entry.text_hashes = std::make_shared<TextHashes>(entry.data.size());

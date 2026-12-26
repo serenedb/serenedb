@@ -25,7 +25,8 @@
 namespace duckdb {
 
 struct FastTrim {
-	static void Execute(const Vector &input, Vector &result, bool ltrim, bool rtrim);
+  static void Execute(const Vector& input, Vector& result, bool ltrim,
+                      bool rtrim);
 };
 
-} // namespace duckdb
+}  // namespace duckdb

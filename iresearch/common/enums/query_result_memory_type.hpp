@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/common/enums/query_result_memory_type.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -13,6 +16,9 @@
 namespace duckdb {
 
 //! Where a retained result keeps its rows
-enum class QueryResultMemoryType : uint8_t { IN_MEMORY, BUFFER_MANAGED };
+enum class QueryResultMemoryType : uint8_t {
+  IN_MEMORY,
+  BUFFER_MANAGED,
+};
 
-} // namespace duckdb
+}  // namespace duckdb

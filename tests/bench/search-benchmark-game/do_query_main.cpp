@@ -20,7 +20,7 @@
 
 #include <iresearch/search/filters/filter_optimizer.hpp>
 
-#include "commands.h"
+#include "commands.hpp"
 
 int main(int argc, const char* argv[]) {
   irs::InitOptimizeRules();

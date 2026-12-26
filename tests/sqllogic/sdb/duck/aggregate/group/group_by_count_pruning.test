@@ -421,3 +421,21 @@ SELECT count(*), sum(c) FROM (SELECT k, count(*) AS c, median(v) AS m FROM far_p
 5	13
 
 endloop
+
+statement ok
+SET threads = 4
+
+query
+WITH RECURSIVE steps(step, half, c) AS (
+	SELECT 1, 0, 0::BIGINT
+	UNION ALL
+	(SELECT step + 1, v % 2, count(*) FROM steps, far_pairs WHERE step < 6 GROUP BY step + 1, v % 2 ORDER BY count(*) DESC LIMIT 1)
+)
+SELECT step, half, c FROM steps ORDER BY step
+----
+1	0	0
+2	0	1400002
+3	0	1400002
+4	0	1400002
+5	0	1400002
+6	0	1400002

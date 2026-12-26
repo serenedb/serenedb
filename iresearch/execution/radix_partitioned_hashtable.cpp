@@ -1228,7 +1228,8 @@ void RadixPartitionedHashTable::Combine(ExecutionContext &context, GlobalSinkSta
 	if (!lstate.ht) {
 		return;
 	}
-	if (auto pruning = gstate.Pruning(); pruning && pruning->Samples()) {
+	const auto merges = gstate.active_threads != 1 || gstate.any_abandoned;
+	if (auto pruning = gstate.Pruning(); pruning && pruning->Samples() && merges) {
 		pruning->Sample(*lstate.ht);
 	}
 

@@ -353,7 +353,7 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM slk_bytea WHERE b > '\xabab'::BYTE
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  IRESEARCH_SCAN (est=1000) Table: slk_bytea; Output: row-count only; Column Filter: (b > '\\xAB\\xAB'::BLOB)
+  IRESEARCH_SCAN (est=1000) Table: slk_bytea; Output: row-count only; Column Filter: (b > '\\xabab'::BLOB)
 
 
 query

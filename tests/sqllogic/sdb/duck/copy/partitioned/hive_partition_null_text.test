@@ -24,6 +24,19 @@ WHERE code = 'null';
 id	code
 2	null
 
+statement count 2
+COPY (SELECT * FROM (VALUES (1, ''), (2, 'x')) t(id, code))
+TO '${__TEST_DIR__}/hive_partition_empty_text' (FORMAT parquet, PARTITION_BY (code));
+
+query
+SELECT id, code = '' AS is_empty, code IS NULL AS is_null
+FROM read_parquet('${__TEST_DIR__}/hive_partition_empty_text/*/*.parquet', hive_partitioning = true, hive_types = {'code': 'name'})
+ORDER BY id;
+----
+id	is_empty	is_null
+1	t	f
+2	f	f
+
 statement count 3
 COPY (SELECT * FROM (VALUES (1, '7'), (2, 'null'), (3, 'NULL')) t(id, code))
 TO '${__TEST_DIR__}/hive_partition_null_typed' (FORMAT parquet, PARTITION_BY (code));

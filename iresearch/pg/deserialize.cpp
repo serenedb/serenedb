@@ -1599,10 +1599,10 @@ struct ArrayElementDecoder {
 ArrayElementDecoder ElementDecoderOf(
   const duckdb::LogicalType& type,
   size_t max_ndim = std::numeric_limits<size_t>::max()) {
-  const auto* element = &ChildOf(type);
+  const auto* element = &duckdb::ListOrArrayChildType(type);
   size_t ndim = 1;
   for (; ndim < max_ndim && IsArrayDimension(*element); ++ndim) {
-    element = &ChildOf(*element);
+    element = &duckdb::ListOrArrayChildType(*element);
   }
   return {ndim, GetDeserialization<ElementsSink>(*element, VarFormat::Binary)};
 }

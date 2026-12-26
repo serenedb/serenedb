@@ -194,7 +194,7 @@ Value HivePartitioning::GetValue(ClientContext& context, std::string_view key,
   const bool is_null = [&] {
     switch (type.id()) {
       case LogicalTypeId::VARCHAR:
-        return unescaped.empty();
+        return unescaped.empty() && type.IsJSONType();
       case LogicalTypeId::BLOB:
         return IsNull(str_val);
       default:

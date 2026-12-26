@@ -291,7 +291,7 @@ Returns a `VARCHAR` with the SHA-1 hash of the `blob`.
 
 #### `sha256(blob)`
 
-Returns the SHA-256 hash of the `blob` as a `BLOB` of 32 bytes, as PostgreSQL does; `encode(sha256(blob), 'hex')` writes it as text. For a `VARCHAR`, [`sha256`](text.md#sha256value) returns the text itself.
+Returns the SHA-256 hash of the `blob` as a `BLOB` of 32 bytes, as PostgreSQL does; `encode(sha256(blob), 'hex')` writes it as text. For a `VARCHAR`, [`sha256`](text.md#sha256value) returns the hash as hexadecimal text.
 
 <SqlLogicTest id="reference/sql/functions/binary/sha256" />
 

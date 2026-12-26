@@ -141,10 +141,4 @@ inline bool IsArrayDimension(const duckdb::LogicalType& type) {
   }
 }
 
-inline const duckdb::LogicalType& ChildOf(const duckdb::LogicalType& type) {
-  return type.id() == duckdb::LogicalTypeId::ARRAY
-           ? duckdb::ArrayType::GetChildType(type)
-           : duckdb::ListType::GetChildType(type);
-}
-
 }  // namespace irs::pg

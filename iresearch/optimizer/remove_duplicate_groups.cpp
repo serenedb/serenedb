@@ -81,7 +81,7 @@ void CollectGroupRemovals(const LogicalAggregate &aggr, std::vector<GroupRemoval
 		if (group->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
 			continue;
 		}
-		if (group->IsFoldable() || !group->IsConsistent()) {
+		if (group->IsFoldable() || group->IsVolatile()) {
 			continue;
 		}
 		column_binding_set_t colrefs;
@@ -115,7 +115,7 @@ void CollectGroupRemovals(const LogicalAggregate &aggr, std::vector<GroupRemoval
 	}
 	for (auto group_idx : ProjectionIndex::GetIndexes(groups.size())) {
 		const auto &group = groups[group_idx];
-		if (removed[group_idx.GetIndex()] || !group->IsFoldable() || !group->IsConsistent()) {
+		if (removed[group_idx.GetIndex()] || !group->IsFoldable()) {
 			continue;
 		}
 		removals.push_back({group_idx, ProjectionIndex(survivor.GetIndex()), nullptr, true});

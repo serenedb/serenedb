@@ -289,6 +289,7 @@ struct DecompressionFunction {
   duckdb::InsertionOrderPreservingMap<std::string> (*get_segment_info)(
     const ColumnSegment& segment) = nullptr;
   CompressionValidity validity = CompressionValidity::RequiresValidity;
+  bool filters_only_selected = false;
 };
 
 struct Codec {

@@ -2,7 +2,6 @@
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/function/lambda_functions.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 
@@ -22,20 +21,12 @@ void ExecuteFunctionState::ResolveDictionaryInput() {
 	    expr.GetReturnType().InternalType() == PhysicalType::STRUCT) {
 		return; // FIXME: get this working for STRUCT
 	}
-	auto &bound_function = expr.Cast<BoundFunctionExpression>();
-	auto &function = bound_function.Function();
-	if (function.GetStability() != FunctionStability::CONSISTENT) {
+	if (expr.IsVolatile()) {
 		return;
-	}
-	if (function.HasBindLambdaCallback()) {
-		auto lambda_expr = bound_function.BindInfo()->Cast<LambdaFunctionData>().GetLambdaExpression();
-		if (lambda_expr && (!lambda_expr->IsConsistent() || lambda_expr->IsVolatile())) {
-			return;
-		}
 	}
 
 	// Set input_col_idx accordingly, marking the expression as eligible for dictionary optimization
-	auto &children = bound_function.GetChildren();
+	auto &children = expr.Cast<BoundFunctionExpression>().GetChildren();
 	for (idx_t child_idx = 0; child_idx < children.size(); child_idx++) {
 		auto &child = *children[child_idx];
 		if (child.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT ||

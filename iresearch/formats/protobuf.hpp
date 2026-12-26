@@ -256,11 +256,12 @@ class ProtobufReader {
   Packed<int64_t, DecodeSint64> ReadPackedSint64() {
     return PackedVarints<int64_t, DecodeSint64>();
   }
-  Packed<uint64_t, DecodeFixed<uint64_t>, sizeof(uint64_t)>
+  Packed<uint64_t, ProtobufReader::DecodeFixed<uint64_t>, sizeof(uint64_t)>
   ReadPackedFixed64() {
     return PackedFixed<uint64_t>();
   }
-  Packed<double, DecodeFixed<double>, sizeof(double)> ReadPackedDouble() {
+  Packed<double, ProtobufReader::DecodeFixed<double>, sizeof(double)>
+  ReadPackedDouble() {
     return PackedFixed<double>();
   }
 
@@ -291,13 +292,13 @@ class ProtobufReader {
   }
 
   template<typename T>
-  Packed<T, DecodeFixed<T>, sizeof(T)> PackedFixed() {
+  Packed<T, ProtobufReader::DecodeFixed<T>, sizeof(T)> PackedFixed() {
     const auto bytes = ReadView();
     if (bytes.size() % sizeof(T) != 0) {
       ThrowProtobufError("a packed field ends inside a value");
     }
-    return Packed<T, DecodeFixed<T>, sizeof(T)>(bytes.data(),
-                                                bytes.data() + bytes.size());
+    return Packed<T, ProtobufReader::DecodeFixed<T>, sizeof(T)>(
+      bytes.data(), bytes.data() + bytes.size());
   }
 
   ByteCursor<Errors> cursor;

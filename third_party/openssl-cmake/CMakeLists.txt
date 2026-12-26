@@ -13,8 +13,8 @@ option(OPENSSL_NO_ASM "Build OpenSSL from the portable C sources instead of the 
 if(NOT (ARCH_AMD64 OR ARCH_AARCH64 OR ARCH_PPC64LE OR ARCH_S390X OR ARCH_RISCV64 OR ARCH_LOONGARCH64))
     message(STATUS "OpenSSL: no assembly for ${CMAKE_SYSTEM_PROCESSOR}, building the portable C sources")
     set(OPENSSL_NO_ASM ON)
-elseif(SDB_SANITIZE MATCHES "^Memory")
-    message(STATUS "OpenSSL: MSan build, building the portable C sources instead of the assembly")
+elseif(SDB_NO_ASSEMBLY OR SDB_SANITIZE MATCHES "^Memory")
+    message(STATUS "OpenSSL: building the portable C sources instead of the assembly")
     set(OPENSSL_NO_ASM ON)
 endif()
 

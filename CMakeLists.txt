@@ -171,6 +171,13 @@ if(NOT SDB_ALLOC MATCHES "^(SYS|JE)$")
 endif()
 option(SDB_JEMALLOC_PROF "jemalloc heap profiling, with SDB_ALLOC=JE" OFF)
 
+option(
+    SDB_NO_ASSEMBLY
+    "build the portable C sources of OpenSSL and OpenBLAS instead of their assembly"
+    OFF
+)
+option(SDB_UNITY "compile the sources of a DuckDB library as one file" ON)
+
 set(SDB_SANITIZE
     ""
     CACHE STRING

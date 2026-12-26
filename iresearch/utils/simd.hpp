@@ -75,8 +75,10 @@ namespace irs::simd {
 template<typename T, size_t N>
 using Vec = T __attribute__((vector_size(sizeof(T) * N)));
 
+#ifndef __FTLC__
 template<size_t N>
 using Bools = bool __attribute__((ext_vector_type(N)));
+#endif
 
 using U8x8 = Vec<uint8_t, 8>;
 using U8x16 = Vec<uint8_t, 16>;
@@ -158,6 +160,13 @@ template<typename V>
 IRS_FORCE_INLINE MaskBits<kLanes<V>> MoveMask(const V& lanes) noexcept {
   constexpr size_t kN = kLanes<V>;
   static_assert(std::has_single_bit(kN) && kN >= 2 && kN <= 64);
+#ifdef __FTLC__
+  MaskBits<kN> bits = 0;
+  for (size_t i = 0; i != kN; ++i) {
+    bits |= static_cast<MaskBits<kN>>(MaskBits<kN>{lanes[i] != 0} << i);
+  }
+  return bits;
+#else
   const auto bits =
     std::bit_cast<MaskBits<kN>>(__builtin_convertvector(lanes, Bools<kN>));
   if constexpr (kN < 8) {
@@ -165,6 +174,36 @@ IRS_FORCE_INLINE MaskBits<kLanes<V>> MoveMask(const V& lanes) noexcept {
   } else {
     return bits;
   }
+#endif
+}
+
+template<typename V>
+IRS_FORCE_INLINE V LanesFromMask(MaskBits<kLanes<V>> bits) noexcept {
+#ifdef __FTLC__
+  V lanes{};
+  for (size_t i = 0; i != kLanes<V>; ++i) {
+    lanes[i] = static_cast<Element<V>>((bits >> i) & 1);
+  }
+  return lanes;
+#else
+  return __builtin_convertvector(std::bit_cast<Bools<kLanes<V>>>(bits), V);
+#endif
+}
+
+template<size_t N>
+IRS_FORCE_INLINE Vec<float, N> FromHalfFloats(
+  const Vec<uint16_t, N>& halves) noexcept {
+#ifdef __FTLC__
+  Vec<float, N> lanes{};
+  for (size_t i = 0; i != N; ++i) {
+    lanes[i] = static_cast<float>(
+      std::bit_cast<_Float16>(static_cast<uint16_t>(halves[i])));
+  }
+  return lanes;
+#else
+  return __builtin_convertvector(std::bit_cast<Vec<_Float16, N>>(halves),
+                                 Vec<float, N>);
+#endif
 }
 
 template<typename V>

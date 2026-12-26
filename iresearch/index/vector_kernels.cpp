@@ -168,11 +168,11 @@ IRS_TARGET_AVX512 IRS_FORCE_INLINE std::array<F32x16, kSums> Sums512(
     i += kLanes512;
   }
   if (i < d) {
-    using Lanes = float __attribute__((ext_vector_type(kLanes512)));
-    const auto mask =
-      std::bit_cast<simd::Bools<kLanes512>>(static_cast<uint16_t>(
-        _bzhi_u32(~uint32_t{0}, static_cast<uint32_t>(d - i))));
-    add(total, terms(__builtin_masked_load(mask, inputs + i, Lanes{})...));
+    const auto mask = static_cast<__mmask16>(
+      _bzhi_u32(~uint32_t{0}, static_cast<uint32_t>(d - i)));
+    add(
+      total,
+      terms(std::bit_cast<F32x16>(_mm512_maskz_loadu_ps(mask, inputs + i))...));
   }
   return total;
 }

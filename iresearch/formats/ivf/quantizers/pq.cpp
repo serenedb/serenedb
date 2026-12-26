@@ -1340,9 +1340,9 @@ class ProductQuantizer8Reader final : public QuantizerReader {
         table, base + __builtin_convertvector(simd::Load<simd::U8x8>(code + j),
                                               simd::I32x8));
       const auto pairs =
-        simd::Halves(std::bit_cast<simd::Vec<_Float16, 16>>(g));
-      const auto lo = __builtin_convertvector(pairs[0], simd::F32x8);
-      const auto hi = __builtin_convertvector(pairs[1], simd::F32x8);
+        simd::Halves(std::bit_cast<simd::Vec<uint16_t, 16>>(g));
+      const auto lo = simd::FromHalfFloats<8>(pairs[0]);
+      const auto hi = simd::FromHalfFloats<8>(pairs[1]);
       const auto q0 = simd::Load<simd::F32x8>(q + 2 * j);
       const auto q1 = simd::Load<simd::F32x8>(q + 2 * j + 8);
       if constexpr (M == VectorMetric::L2Sqr) {

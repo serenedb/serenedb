@@ -305,7 +305,6 @@ class FilterVerdicts {
   using U32x8 = simd::U32x8;
   using I32x8 = simd::I32x8;
   using U8x8 = simd::U8x8;
-  using Bools8 = simd::Bools<8>;
 
   struct InRange {
     uint32_t lo;
@@ -373,8 +372,7 @@ class FilterVerdicts {
       if constexpr (std::is_invocable_v<Accepted, U32x8>) {
         U32x8 eight;
         std::memcpy(&eight, code_of + i, sizeof(eight));
-        accepts = std::bit_cast<uint8_t>(
-          __builtin_convertvector(accepted(eight), Bools8));
+        accepts = simd::MoveMask(accepted(eight));
       } else {
         for (uint32_t lane = 0; lane < 8; ++lane) {
           accepts |= static_cast<uint8_t>(accepted(code_of[i + lane]) << lane);

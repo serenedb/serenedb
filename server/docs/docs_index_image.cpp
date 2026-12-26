@@ -29,7 +29,7 @@
 
 namespace sdb::docs {
 
-#ifndef __APPLE__
+#if !defined(__APPLE__) && !defined(__FTLC__)
 extern "C" std::uint8_t sdb_docs_region[];
 #endif
 
@@ -42,7 +42,7 @@ struct alignas(kIndexAlignment) Header {
   std::uint64_t size = 0;
 };
 
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(__FTLC__)
 constexpr std::size_t kCapacity = std::size_t{4} << 20;
 
 struct Region {

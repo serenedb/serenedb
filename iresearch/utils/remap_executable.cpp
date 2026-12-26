@@ -57,9 +57,10 @@
 #include <unistd.h>
 #endif
 
-#if defined(__linux__) && (defined(__x86_64__) || defined(__aarch64__)) && \
-  defined(__OPTIMIZE__) && !defined(__LLVM_INSTR_PROFILE_GENERATE) &&      \
-  !defined(ABSL_HAVE_ADDRESS_SANITIZER) &&                                 \
+#if !defined(__FTLC__) && defined(__linux__) &&                             \
+  (defined(__x86_64__) || defined(__aarch64__)) && defined(__OPTIMIZE__) && \
+  !defined(__LLVM_INSTR_PROFILE_GENERATE) &&                                \
+  !defined(ABSL_HAVE_ADDRESS_SANITIZER) &&                                  \
   !defined(ABSL_HAVE_THREAD_SANITIZER) && !defined(ABSL_HAVE_MEMORY_SANITIZER)
 #define IRS_REMAP_EXECUTABLE 1
 #if defined(__x86_64__)

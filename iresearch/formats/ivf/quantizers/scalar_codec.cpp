@@ -112,10 +112,8 @@ IRS_FORCE_INLINE Lanes<L> DecodeRaw(const uint8_t* code, size_t i) noexcept {
       return (f + 0.5f) * (1.f / 15.f);
     }
   } else if constexpr (K == FP16) {
-    return __builtin_convertvector(
-      std::bit_cast<simd::Vec<_Float16, kW>>(
-        simd::Load<simd::Vec<uint16_t, kW>>(code + 2 * i)),
-      F);
+    return simd::FromHalfFloats<kW>(
+      simd::Load<simd::Vec<uint16_t, kW>>(code + 2 * i));
   } else {
     const auto bits =
       __builtin_convertvector(simd::Load<simd::Vec<uint16_t, kW>>(code + 2 * i),

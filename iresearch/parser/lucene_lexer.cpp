@@ -621,6 +621,8 @@ static const flex_int16_t yy_chk[500] =
  Copyright holder is SereneDB GmbH, Berlin, Germany
 */
 
+#undef REJECT
+
 #include <fast_float/fast_float.h>
 
 #include <cstring>

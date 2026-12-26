@@ -19,7 +19,9 @@ endfunction()
 
 function(add_library_unity name mode)
     set(sources ${ARGN})
-    enable_unity_build(${name} sources)
+    if(SDB_UNITY)
+        enable_unity_build(${name} sources)
+    endif()
     add_library(${name} OBJECT ${sources})
 endfunction()
 

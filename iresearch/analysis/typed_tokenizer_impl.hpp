@@ -44,7 +44,8 @@ bool TypedTokenizer<Impl>::FillValues(Impl& self,
     const bool ok = DispatchFill(
       self, ctx.layout, traits,
       [&](auto layout_tag, auto... tags) IRS_FORCE_INLINE {
-        return append.template operator()<layout_tag(), tags()...>(value);
+        return append.template operator()<decltype(layout_tag)::value,
+                                          decltype(tags)::value...>(value);
       });
     if (!ok) [[unlikely]] {
       sink.RejectValue();
@@ -64,8 +65,9 @@ bool TypedTokenizer<Impl>::ScanWithProgress(const duckdb::string_t& value,
   const auto traits =
     ComputeValueTraits(value, impl->Impl::WantedBlockTraits(), known);
   return DispatchTags(*impl, traits, [&](auto... tags) IRS_FORCE_INLINE {
-    return impl->template DoFill<TokenLayout::TermsPos, tags()...>(
-      value, sink, sink.Progress());
+    return impl
+      ->template DoFill<TokenLayout::TermsPos, decltype(tags)::value...>(
+        value, sink, sink.Progress());
   });
 }
 
@@ -86,11 +88,12 @@ bool TypedTokenizer<Impl>::Fill(const duckdb::string_t& value, TokenSink& sink,
   auto* impl = static_cast<Impl*>(this);
   ctx.traits =
     ComputeValueTraits(value, impl->Impl::WantedBlockTraits(), ctx.traits);
-  return DispatchFill(*impl, ctx.layout, ctx.traits,
-                      [&](auto layout_tag, auto... tags) IRS_FORCE_INLINE {
-                        return impl->template DoFill<layout_tag(), tags()...>(
-                          value, sink);
-                      });
+  return DispatchFill(
+    *impl, ctx.layout, ctx.traits,
+    [&](auto layout_tag, auto... tags) IRS_FORCE_INLINE {
+      return impl->template DoFill<decltype(layout_tag)::value,
+                                   decltype(tags)::value...>(value, sink);
+    });
 }
 
 template<typename Impl>
@@ -108,7 +111,8 @@ void TypedTokenizer<Impl>::Fill(const duckdb::UnifiedVectorFormat& fmt,
                  ForEachValidRow(
                    fmt, count, [&](uint32_t i, uint32_t idx) IRS_FORCE_INLINE {
                      sink.BeginValue(first_doc + i, data[idx].GetSize());
-                     if (!impl->template DoFill<layout_tag(), tags()...>(
+                     if (!impl->template DoFill<decltype(layout_tag)::value,
+                                                decltype(tags)::value...>(
                            data[idx], sink)) [[unlikely]] {
                        sink.RejectValue();
                      }

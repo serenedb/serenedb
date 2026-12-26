@@ -539,11 +539,19 @@ struct RowsAsked {
 };
 
 template<bool kSurvivors, typename Entry, typename Row, typename ValueOf>
-IRS_FORCE_INLINE void WriteRows(idx_t count, idx_t span, Entry entry_at,
-                                Row row_at, duckdb::Vector& result,
-                                ValueOf value_of) {
+IRS_FORCE_INLINE void WriteOutputs(idx_t count, idx_t span, bool nullable,
+                                   Entry entry_at, Row row_at,
+                                   duckdb::Vector& result, ValueOf value_of) {
   auto* out =
     duckdb::FlatVector::GetDataMutable<decltype(value_of(idx_t{}))>(result);
+  if constexpr (!kSurvivors) {
+    if (!nullable) {
+      for (idx_t i = 0; i < count; ++i) {
+        out[row_at(i)] = value_of(entry_at(i));
+      }
+      return;
+    }
+  }
   auto& validity = duckdb::FlatVector::ValidityMutable(result);
   if constexpr (kSurvivors) {
     validity.SetAllInvalid(span);
@@ -607,9 +615,10 @@ struct Outputs<LeafT, ColumnOutput::Values> {
              duckdb::Vector& result) {
     EnsureEntries(asked, entry_at);
     entries.ReferenceHeap(result);
-    WriteRows<kSurvivors>(asked.count, asked.span, entry_at, row_at, result,
-                          [values = entries.values](idx_t code)
-                            IRS_FORCE_INLINE { return values[code]; });
+    WriteOutputs<kSurvivors>(asked.count, asked.span, nullable, entry_at,
+                             row_at, result,
+                             [values = entries.values](idx_t code)
+                               IRS_FORCE_INLINE { return values[code]; });
   }
 
   void FilterEveryEntry(const duckdb::Expression& expr,
@@ -1198,9 +1207,9 @@ struct Outputs {
   template<bool kSurvivors = false, typename Entry, typename Row>
   void Write(const RowsAsked& asked, Entry entry_at, Row row_at,
              duckdb::Vector& result) {
-    const auto write = [&](auto value_of) IRS_FORCE_INLINE {
-      WriteRows<kSurvivors>(asked.count, asked.span, entry_at, row_at, result,
-                            value_of);
+    const auto write = [&](bool nullable, auto value_of) IRS_FORCE_INLINE {
+      WriteOutputs<kSurvivors>(asked.count, asked.span, nullable, entry_at,
+                               row_at, result, value_of);
     };
     if (!derived && RowsPayWhole(asked)) {
       DeriveAll(asked.few);
@@ -1210,23 +1219,25 @@ struct Outputs {
       if constexpr (kSlices) {
         ReferenceOnce(heap_reference, data, result);
       }
-      write([values = duckdb::FlatVector::GetData<Value>(data)](idx_t code)
+      write(strings.nullable,
+            [values = duckdb::FlatVector::GetData<Value>(data)](idx_t code)
               IRS_FORCE_INLINE { return values[code]; });
       return;
     }
     if constexpr (kFromSizes<Leaf, O>) {
-      write([this](idx_t code) IRS_FORCE_INLINE { return Length(code); });
+      write(true, [this](idx_t code) IRS_FORCE_INLINE { return Length(code); });
     } else {
       if constexpr (!kReadsText<O>) {
         if (ReadsEncoded(asked)) {
           lengths.resize(strings.entries.header.entry_count);
-          write([this, marked = Marks().data()](idx_t code) IRS_FORCE_INLINE {
-            if ((marked[code] & kMeasured) == 0) {
-              marked[code] |= kMeasured;
-              lengths[code] = Length(code);
-            }
-            return lengths[code];
-          });
+          write(true,
+                [this, marked = Marks().data()](idx_t code) IRS_FORCE_INLINE {
+                  if ((marked[code] & kMeasured) == 0) {
+                    marked[code] |= kMeasured;
+                    lengths[code] = Length(code);
+                  }
+                  return lengths[code];
+                });
           return;
         }
       }
@@ -1243,7 +1254,8 @@ struct Outputs {
                        std::min<uint64_t>(value.GetSize(), bytes));
         }
       }
-      write([values, args = column.Args()](idx_t code)
+      write(strings.nullable,
+            [values, args = column.Args()](idx_t code)
               IRS_FORCE_INLINE { return OutputOf<O>(values[code], args); });
     }
   }

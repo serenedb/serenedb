@@ -77,6 +77,10 @@ class ListBuilder {
     _ends.push_back(all.size());
   }
 
+  void NoLists() {
+    _ends.insert(_ends.end(), std::size(kLists), _list.members.size());
+  }
+
   void Common(std::span<const Oid> a, std::span<const Oid> b) {
     absl::c_set_intersection(a, b, std::back_inserter(_list.members));
     _ends.push_back(_list.members.size());
@@ -132,8 +136,13 @@ RoleList ListOf(std::span<const Oid> roles, const RoleOptions& options,
     builder.Add({
       .role = role,
       .options = own,
+      .predefined = duckdb::PredefinedRoleOf(role),
       .superuser = Has(own, RoleOption::Superuser),
     });
+    if (role != owner && EdgesOf(edges, role).empty()) {
+      builder.NoLists();
+      continue;
+    }
     builder.List(Reached(walk, edges, owner, role, &RoleEdge::inherit), role);
     builder.List(Reached(walk, edges, owner, role, &RoleEdge::set), role);
     const auto memberships = Reached(walk, edges, owner, role, nullptr);
@@ -150,11 +159,8 @@ RoleList ListOf(std::span<const Oid> roles, const RoleOptions& options,
   }
   auto list = std::move(builder).Finish();
   for (auto& access : list.roles) {
-    for (const auto capability : duckdb::PREDEFINED_ROLES) {
-      if (access.Uses(
-            static_cast<Oid>(duckdb::PredefinedRoleOid(capability)))) {
-        access.predefined |= capability;
-      }
+    for (const auto held : access.closure) {
+      access.predefined |= duckdb::PredefinedRoleOf(held);
     }
   }
   return list;

@@ -571,6 +571,21 @@ def test_io_threads(tmp_path: Path) -> None:
         server.stop()
 
 
+def test_flags_say_where_their_value_comes_from(tmp_path: Path) -> None:
+    datadir = tmp_path / "given"
+    server = _Server(datadir, args=("--io_threads=3",))
+    try:
+        assert server.wait_ready(), server.output()
+        rows = _rows(server, "SELECT name, setting, source FROM sdb_flags WHERE name IN "
+                             "('server_directory', 'io_threads', 'cpu_threads', 'tls_cert') ORDER BY name")
+        assert rows[1:] == [("io_threads", "3", "command line"),
+                            ("server_directory", str(datadir), "command line"),
+                            ("tls_cert", "", "default")]
+        assert int(rows[0][1]) > 0 and rows[0][2] == "default"
+    finally:
+        server.stop()
+
+
 def _threads(datadir: Path, env: dict[str, str] | None = None) -> int:
     server = _Server(datadir, env=env)
     try:

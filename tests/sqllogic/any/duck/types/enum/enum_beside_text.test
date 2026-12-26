@@ -1,0 +1,92 @@
+# Beside a text that isn't a literal an enum is a text, whichever comes first.
+
+statement ok
+CREATE TYPE ebt_mood AS ENUM ('sad', 'ok', 'happy');
+
+statement ok
+CREATE TABLE ebt_t (i INT, t TEXT, m ebt_mood);
+
+statement ok
+INSERT INTO ebt_t VALUES (1, 'woof', NULL), (2, NULL, 'sad'), (3, 'happy', 'ok');
+
+query
+SELECT coalesce(t, m) AS tm, coalesce(m, t) AS mt FROM ebt_t ORDER BY i;
+----
+tm	mt
+woof	woof
+sad	sad
+happy	ok
+
+query
+SELECT CASE WHEN i = 1 THEN t ELSE m END AS tm, CASE WHEN i = 1 THEN m ELSE t END AS mt FROM ebt_t ORDER BY i;
+----
+tm	mt
+woof	NULL
+sad	NULL
+ok	happy
+
+query
+SELECT * FROM (SELECT t AS v FROM ebt_t UNION ALL SELECT m FROM ebt_t) u ORDER BY v;
+----
+v
+happy
+ok
+sad
+woof
+NULL
+NULL
+
+query
+SELECT * FROM (SELECT m AS v FROM ebt_t UNION SELECT t FROM ebt_t) u ORDER BY v;
+----
+v
+happy
+ok
+sad
+woof
+NULL
+
+query
+SELECT [t, m] AS list, greatest(t, m) AS most FROM ebt_t ORDER BY i;
+----
+list	most
+{woof,NULL}	woof
+{NULL,sad}	sad
+{happy,ok}	ok
+
+query
+SELECT count(*) AS n FROM ebt_t WHERE m IN (SELECT t FROM ebt_t WHERE t IS NOT NULL);
+----
+n
+0
+
+query
+SELECT i FROM ebt_t WHERE m NOT IN (SELECT t FROM ebt_t WHERE t IS NOT NULL) ORDER BY i;
+----
+i
+2
+3
+
+# A number equals the label that is written like it.
+statement ok
+CREATE TYPE ebt_num AS ENUM ('1', '2', '30');
+
+statement ok
+CREATE TABLE ebt_n (i INT, v ebt_num);
+
+statement ok
+INSERT INTO ebt_n VALUES (1, '1'), (2, '30'), (30, '30');
+
+query
+SELECT i, i = v AS same, v = i AS turned FROM ebt_n ORDER BY i;
+----
+i	same	turned
+1	t	t
+2	f	f
+30	t	t
+
+query
+SELECT count(*) AS n FROM ebt_n WHERE i = v;
+----
+n
+2

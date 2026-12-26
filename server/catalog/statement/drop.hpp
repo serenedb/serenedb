@@ -39,7 +39,6 @@ void Drop(Change& change, std::span<const Dropped> targets, bool cascade);
 void DropReplaced(Change& change, const Object& replaced,
                   std::span<const Dropped> targets);
 
-bool Reads(const duckdb::ParsedExpression& expression, Oid column);
 bool Uses(const CatalogView& view, const duckdb::LogicalType& type, Oid object);
 
 }  // namespace sdb::catalog

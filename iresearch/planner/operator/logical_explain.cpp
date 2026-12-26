@@ -13,6 +13,8 @@
 
 #include <absl/strings/str_cat.h>
 
+#include "catalog/lookup.hpp"
+#include "catalog/print.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/planner/logical_plan_sql_exporter.hpp"
@@ -85,7 +87,9 @@ std::unique_ptr<LogicalOperator> LogicalExplain::CreateSQLResult(
     if (keyed) {
       chunk.data[0].Append(Value("sql"));
     }
-    chunk.data.back().Append(Value(exported.GetValue().query->ToString()));
+    const auto names = sdb::catalog::SessionLookup(context);
+    const sdb::catalog::Printer printer{names, names.Scope().place};
+    chunk.data.back().Append(Value(printer.Query(*exported.GetValue().query)));
     collection->Append(chunk);
   }
   return std::make_unique<LogicalColumnDataGet>(

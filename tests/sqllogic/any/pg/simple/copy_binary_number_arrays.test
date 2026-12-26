@@ -1,0 +1,82 @@
+control substitution on
+
+show-column-names false
+
+
+statement ok
+CREATE TABLE cbna AS
+SELECT n,
+  array_agg((i * 450 - 16000)::INT2 ORDER BY i) AS i2,
+  array_agg((i * 30000000 - 1050000000)::INT4 ORDER BY i) AS i4,
+  array_agg(i::INT8 * 123456789012345678 ORDER BY i) AS i8,
+  array_agg((i / 8.0)::FLOAT4 ORDER BY i) AS f4,
+  array_agg((i / 3.0)::FLOAT8 ORDER BY i) AS f8,
+  array_agg((i % 2 = 0)::BOOLEAN ORDER BY i) AS b,
+  array_agg(CASE WHEN i % 33 <> 0 THEN i::INT4 END ORDER BY i) AS i4n,
+  array_agg(CASE WHEN i <> n THEN (i / 8.0)::FLOAT4 END ORDER BY i) AS f4n,
+  array_agg(CASE WHEN i % 7 <> 0 THEN repeat('x', i::INT4) END ORDER BY i) AS t
+FROM generate_series(1, 70) n JOIN generate_series(1, 70) i ON i <= n
+GROUP BY n;
+
+
+statement ok
+COPY cbna TO '${__TEST_DIR__}/cbna.bin' (FORMAT binary);
+
+
+statement ok
+CREATE TABLE cbna_back AS SELECT * FROM cbna WITH NO DATA;
+
+
+statement count 70
+COPY cbna_back FROM '${__TEST_DIR__}/cbna.bin' (FORMAT binary);
+
+
+query
+SELECT count(*), bool_and(a.i2 = b.i2), bool_and(a.i4 = b.i4), bool_and(a.i8 = b.i8), bool_and(a.f4 = b.f4), bool_and(a.f8 = b.f8), bool_and(a.b = b.b), bool_and(a.i4n::TEXT = b.i4n::TEXT), bool_and(a.f4n::TEXT = b.f4n::TEXT), bool_and(a.t::TEXT = b.t::TEXT)
+FROM cbna a JOIN cbna_back b ON a.n = b.n;
+----
+70	t	t	t	t	t	t	t	t	t
+
+
+query
+SELECT i2, i4, i8, f4, i4n, f4n FROM cbna_back WHERE n = 3;
+----
+{-15550,-15100,-14650}	{-1020000000,-990000000,-960000000}	{123456789012345678,246913578024691356,370370367037037034}	{0.125,0.25,0.375}	{1,2,3}	{0.125,0.25,NULL}
+
+
+query
+SELECT cardinality(i4n), i4n[32], i4n[33], i4n[34], i4n[66], i4n[70], f4n[69], f4n[70] FROM cbna_back WHERE n = 70;
+----
+70	32	NULL	34	NULL	70	8.625	NULL
+
+
+statement ok
+CREATE TABLE cbna_wide (v INT8[]);
+
+
+statement ok
+COPY (SELECT i4 FROM cbna WHERE n = 40) TO '${__TEST_DIR__}/cbna_i4.bin' (FORMAT binary);
+
+
+onlyif postgres
+statement error
+COPY cbna_wide FROM '${__TEST_DIR__}/cbna_i4.bin' (FORMAT binary);
+----
+db error: ERROR: binary data has array element type 23 (integer) instead of expected 20 (bigint)
+
+
+skipif postgres
+statement error
+COPY cbna_wide FROM '${__TEST_DIR__}/cbna_i4.bin' (FORMAT binary);
+----
+<REGEX>:.*incorrect binary data format.*
+
+
+query
+SELECT count(*) FROM cbna_wide;
+----
+0
+
+
+statement ok
+DROP TABLE cbna, cbna_back, cbna_wide;

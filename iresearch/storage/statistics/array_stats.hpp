@@ -11,38 +11,11 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/storage/statistics/stats_merge_type.hpp"
+#include "iresearch/storage/statistics/list_stats.hpp"
 
 namespace duckdb {
 
-class BaseStatistics;
-struct SelectionVector;
-class Vector;
-class Serializer;
-class Deserializer;
-class Value;
-
-struct ArrayStats {
-  static void Construct(BaseStatistics& stats);
-  static BaseStatistics CreateUnknown(LogicalType type);
-  static BaseStatistics CreateEmpty(LogicalType type);
-
-  static const BaseStatistics& GetChildStats(const BaseStatistics& stats);
-  static BaseStatistics& GetChildStats(BaseStatistics& stats);
-  static void SetChildStats(BaseStatistics& stats,
-                            std::unique_ptr<BaseStatistics> new_stats);
-
-  static void Serialize(const BaseStatistics& stats, Serializer& serializer);
-  static void Deserialize(Deserializer& deserializer, BaseStatistics& base);
-
-  static child_list_t<Value> ToStruct(const BaseStatistics& stats);
-
-  static void Merge(BaseStatistics& stats, const BaseStatistics& other,
-                    StatsMergeType merge_type = StatsMergeType::MERGE_STATS);
-  static void Copy(BaseStatistics& stats, const BaseStatistics& other);
+struct ArrayStats : ElementStats<ArrayType> {
   static void Verify(const BaseStatistics& stats, const Vector& vector,
                      const SelectionVector& sel, idx_t count);
 };

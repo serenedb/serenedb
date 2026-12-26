@@ -197,6 +197,10 @@ inline bool IsOidvector(const duckdb::LogicalType& type) {
   return type.BaseOid() == kOidvector;
 }
 
+inline bool IsCatalogVector(const duckdb::LogicalType& type) {
+  return IsInt2vector(type) || IsOidvector(type);
+}
+
 inline duckdb::LogicalType INT2VECTOR() {
   return NamedType<kInt2Vector>(
     [] { return duckdb::LogicalType::LIST(duckdb::LogicalType::SMALLINT); });

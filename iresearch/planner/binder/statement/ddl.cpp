@@ -249,11 +249,11 @@ const TypeExpression* FindMissingType(const sdb::catalog::Lookup& lookup,
     }
     ParsedExpressionIterator::EnumerateChildren(part, self);
   };
-  TypeVisitor::Contains(type, [&](const LogicalType& part) {
+  TypeVisitor::Contains(type, [&](const LogicalType& part) -> bool {
     if (part.id() == LogicalTypeId::UNBOUND) {
       visit(*UnboundType::GetTypeExpression(part));
     }
-    return missing != nullptr;
+    return missing;
   });
   return missing;
 }
@@ -589,16 +589,12 @@ sdb::catalog::Functions FindRoutines(Binder& binder, const SoughtTarget& sought,
         return !own || own->type != Type::Procedure;
     }
   };
-  const auto key = sdb::catalog::FunctionName({}, types);
   const bool is_macro =
     sought.type == ObjectType::Macro || sought.type == ObjectType::TableMacro;
-  absl::erase_if(found, [&](const Object* function) {
-    if (!sought.name.arguments) {
-      return !is_of_type(*function);
-    }
-    const auto* own = function->If<sdb::catalog::FunctionDefinition>();
-    return own && sdb::catalog::FunctionName({}, own->parameters) != key;
-  });
+  if (!sought.name.arguments) {
+    absl::erase_if(
+      found, [&](const Object* function) { return !is_of_type(*function); });
+  }
   const auto own = absl::c_find_if(found, [](const Object* function) {
     return !sdb::catalog::IsBuiltin(function->header.oid);
   });

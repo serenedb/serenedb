@@ -60,9 +60,9 @@ bool ColumnAliasBinder::BindAlias(ExpressionBinder& enclosing_binder,
 }
 
 bool ColumnAliasBinder::DoesColumnAliasExist(
-  const ColumnRefExpression& colref) {
+  const Binder& binder, const ColumnRefExpression& colref) const {
   return ExpressionBinder::IsPotentialAlias(colref) &&
-         bind_state.HasAlias(colref);
+         bind_state.HasAlias(binder, colref);
 }
 
 }  // namespace duckdb

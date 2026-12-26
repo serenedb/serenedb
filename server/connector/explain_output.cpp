@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/explain_output.h"
+#include "connector/explain_output.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/container/inlined_vector.h>
@@ -43,9 +43,9 @@
 #include <system_error>
 #include <variant>
 
-#include "connector/functions/vector.h"
+#include "connector/functions/vector.hpp"
 #include "connector/search_filter_printer.hpp"
-#include "utils/json_builder.h"
+#include "utils/json_builder.hpp"
 
 namespace sdb::connector {
 namespace {

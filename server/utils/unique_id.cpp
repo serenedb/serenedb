@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "server/utils/unique_id.h"
+#include "server/utils/unique_id.hpp"
 
 #include <absl/base/internal/endian.h>
 #include <absl/random/random.h>

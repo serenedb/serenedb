@@ -244,9 +244,11 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression &op, idx_t depth)
 		auto &name_exp = *children[1];
 		const auto &extract_expr_type = extract_exp.GetReturnType();
 		if (!HasFields(extract_expr_type)) {
-			return BindResult(absl::StrCat("Cannot extract field ", name_exp.ToString(), " from expression \"",
-			                               extract_exp.ToString(),
-			                               "\" because it is not a struct, union, map, json or geometry"));
+			const bool is_row = extract_expr_type.id() == LogicalTypeId::TUPLE;
+			return BindResult(BinderException(
+			    Exception::InitializeExtraInfo(is_row ? "COLUMN_NOT_FOUND" : "WRONG_OBJECT_TYPE", {}),
+			    absl::StrCat("Cannot extract field ", name_exp.ToString(), " from expression \"", extract_exp.ToString(),
+			                 "\" because it is not a struct, union, map, json or geometry")));
 		}
 		if (extract_expr_type.id() == LogicalTypeId::UNION) {
 			function_name = "union_extract";

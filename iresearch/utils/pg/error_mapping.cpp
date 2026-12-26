@@ -143,6 +143,9 @@ int DuckExceptionToErrcode(const duckdb::ErrorData& error) {
   if (subtype == "CANNOT_COERCE") {
     return ERRCODE_CANNOT_COERCE;
   }
+  if (subtype == "WRONG_OBJECT_TYPE") {
+    return ERRCODE_WRONG_OBJECT_TYPE;
+  }
   if (subtype == "UNDEFINED_TABLE") {
     return ERRCODE_UNDEFINED_TABLE;
   }

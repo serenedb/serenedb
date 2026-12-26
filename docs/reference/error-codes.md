@@ -218,7 +218,7 @@ The tables list the codes SereneDB returns, with the condition name of each code
 | `42725` | `ambiguous_function` | A function name matches several functions where it must name one, as in a `regproc` cast: `more than one function named "abs"` |
 | `42803` | `grouping_error` | A column is neither grouped nor aggregated: `column "a" must appear in the GROUP BY clause or must be part of an aggregate function.`. Also an aggregate function in a place without groups: `WHERE clause cannot contain aggregates!` |
 | `42804` | `datatype_mismatch` | A value has a type its place does not take: `Column 'm' has unsupported type MAP(VARCHAR, INTEGER) and can not be indexed` |
-| `42809` | `wrong_object_type` | A statement for one kind of object names another kind: `"t" is not a view` |
+| `42809` | `wrong_object_type` | A statement for one kind of object names another kind: `"t" is not a view`. A query reads a field of a value that has none |
 | `42883` | `undefined_function` | A function does not exist: `function "f" does not exist` |
 | `42939` | `reserved_name` | A name uses a reserved prefix: `unacceptable schema name "pg_mine"` |
 | `42P01` | `undefined_table` | A table, view or sequence does not exist, or the role cannot see it: `relation "t" does not exist` |

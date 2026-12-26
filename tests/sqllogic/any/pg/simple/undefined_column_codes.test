@@ -105,6 +105,14 @@ statement error (42703)
 ALTER TABLE ucc_t DROP COLUMN nosuch;
 
 
+statement error (42703)
+SELECT (ROW(1, 2.0)).nosuch;
+
+
+statement error (42809)
+SELECT (a).nosuch FROM ucc_t;
+
+
 statement error (42P01)
 SELECT nosuch.a FROM ucc_t;
 

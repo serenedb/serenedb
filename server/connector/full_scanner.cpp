@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/full_scanner.h"
+#include "connector/full_scanner.hpp"
 
 #include <absl/algorithm/container.h>
 

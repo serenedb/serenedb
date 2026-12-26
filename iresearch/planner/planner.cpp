@@ -1,179 +1,204 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/planner/planner.hpp"
 
-#include "catalog/plan_uses.h"
-#include "connector/optimizer/wrap_unsupported_types.h"
+#include <absl/strings/str_cat.h>
+
+#include "catalog/plan_uses.hpp"
+#include "connector/optimizer/wrap_unsupported_types.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/prepared_statement_data.hpp"
 #include "iresearch/main/query_profiler.hpp"
 #include "iresearch/main/settings.hpp"
+#include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/joinside.hpp"
+#include "iresearch/planner/logical_plan_verifier.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
-#include "iresearch/planner/subquery/flatten_dependent_join.hpp"
-#include "iresearch/planner/subquery/recursive_dependent_join_planner.hpp"
 #include "iresearch/planner/operator/logical_dependent_join.hpp"
+#include "iresearch/planner/operator/logical_explain.hpp"
 #include "iresearch/planner/operator/logical_trigger.hpp"
 #include "iresearch/planner/planner_pass.hpp"
-#include "iresearch/planner/logical_plan_verifier.hpp"
-#include "iresearch/planner/operator/logical_explain.hpp"
-#include "iresearch/optimizer/optimizer.hpp"
-
-#include <absl/strings/str_cat.h>
+#include "iresearch/planner/subquery/flatten_dependent_join.hpp"
+#include "iresearch/planner/subquery/recursive_dependent_join_planner.hpp"
 
 namespace duckdb {
 
-Planner::Planner(ClientContext &context) : context(context), binder(Binder::CreateBinder(context)) {
-}
+Planner::Planner(ClientContext& context)
+  : context(context), binder(Binder::CreateBinder(context)) {}
 
-static void RenderSQLExplain(std::unique_ptr<LogicalOperator> &op, ClientContext &context, Binder &binder) {
-	if (op->type == LogicalOperatorType::LOGICAL_PREPARE || op->type == LogicalOperatorType::LOGICAL_EXECUTE) {
-		for (auto &child : op->children) {
-			RenderSQLExplain(child, context, binder);
-		}
-	} else if (op->type == LogicalOperatorType::LOGICAL_EXPLAIN) {
-		auto &explain = op->Cast<LogicalExplain>();
-		if (explain.explain_type == ExplainType::EXPLAIN_SQL) {
-			op = explain.CreateSQLResult(context, binder.GenerateTableIndex());
-		}
-	}
+static void RenderSQLExplain(std::unique_ptr<LogicalOperator>& op,
+                             ClientContext& context, Binder& binder) {
+  if (op->type == LogicalOperatorType::LOGICAL_PREPARE ||
+      op->type == LogicalOperatorType::LOGICAL_EXECUTE) {
+    for (auto& child : op->children) {
+      RenderSQLExplain(child, context, binder);
+    }
+  } else if (op->type == LogicalOperatorType::LOGICAL_EXPLAIN) {
+    auto& explain = op->Cast<LogicalExplain>();
+    if (explain.explain_type == ExplainType::EXPLAIN_SQL) {
+      op = explain.CreateSQLResult(context, binder.GenerateTableIndex());
+    }
+  }
 }
 
 void Planner::Optimize() {
-	auto &profiler = QueryProfiler::Get(context);
+  auto& profiler = QueryProfiler::Get(context);
 #ifdef DEBUG
-	plan->Verify(context);
+  plan->Verify(context);
 #endif
-	const bool optimize = Settings::Get<EnableOptimizerSetting>(context);
-	if (plan->RequireOptimizer()) {
-		{
-			auto optimizer_timer = profiler.StartTimer<MetricOptimizerTotalTime>();
-			Optimizer optimizer(*binder, context);
-			if (optimize) {
-				plan = optimizer.Optimize(std::move(plan));
-			} else {
-				plan = optimizer.LowerMandatoryAggregateRewrites(std::move(plan));
-			}
-			D_ASSERT(plan);
-		}
+  const bool optimize = Settings::Get<EnableOptimizerSetting>(context);
+  if (plan->RequireOptimizer()) {
+    {
+      auto optimizer_timer = profiler.StartTimer<MetricOptimizerTotalTime>();
+      Optimizer optimizer(*binder, context);
+      if (optimize) {
+        plan = optimizer.Optimize(std::move(plan));
+      } else {
+        plan = optimizer.LowerMandatoryAggregateRewrites(std::move(plan));
+      }
+      D_ASSERT(plan);
+    }
 #ifdef DEBUG
-		plan->Verify(context);
+    plan->Verify(context);
 #endif
-	}
-	RenderSQLExplain(plan, context, *binder);
+  }
+  RenderSQLExplain(plan, context, *binder);
 }
 
-// Pre-decorrelation pass: replace LogicalTrigger with LogicalDependentJoin so the standard
-// FlattenDependentJoins machinery can decorrelate the trigger body.
-static void RewriteTriggersToDependent(Binder &binder, LogicalOperator &op) {
-	StackDepth::Check();
-	for (auto &child : op.children) {
-		if (child) {
-			RewriteTriggersToDependent(binder, *child);
-		}
-	}
-	for (idx_t i = 0; i < op.children.size(); i++) {
-		if (!op.children[i] || op.children[i]->type != LogicalOperatorType::LOGICAL_TRIGGER) {
-			continue;
-		}
-		auto &trig = op.children[i]->Cast<LogicalTrigger>();
-		auto dep_join = std::make_unique<LogicalDependentJoin>(JoinType::INNER);
-		dep_join->correlated_columns = std::move(trig.correlated_columns);
-		// Trigger bodies have side effects and must fire once per row. Dedup on a synthetic per-row
-		// row_number() key instead of the NEW columns (mirrors PerformDuplicateElimination's
-		// perform_delim=false path). otherwise rows with identical NEW values would underfire.
-		auto binding = ColumnBinding(binder.GenerateTableIndex(), ProjectionIndex(0));
-		CorrelatedColumnInfo info(binding, LogicalType::BIGINT, "delim_index", 0);
-		dep_join->correlated_columns.AddColumn(std::move(info));
-		dep_join->correlated_columns.SetDelimIndexToZero();
-		dep_join->perform_delim = false;
-		dep_join->children.push_back(std::move(trig.children[0]));
-		dep_join->children.push_back(std::move(trig.children[1]));
-		op.children[i] = std::move(dep_join);
-	}
+// Pre-decorrelation pass: replace LogicalTrigger with LogicalDependentJoin so
+// the standard FlattenDependentJoins machinery can decorrelate the trigger
+// body.
+static void RewriteTriggersToDependent(Binder& binder, LogicalOperator& op) {
+  StackDepth::Check();
+  for (auto& child : op.children) {
+    if (child) {
+      RewriteTriggersToDependent(binder, *child);
+    }
+  }
+  for (idx_t i = 0; i < op.children.size(); i++) {
+    if (!op.children[i] ||
+        op.children[i]->type != LogicalOperatorType::LOGICAL_TRIGGER) {
+      continue;
+    }
+    auto& trig = op.children[i]->Cast<LogicalTrigger>();
+    auto dep_join = std::make_unique<LogicalDependentJoin>(JoinType::INNER);
+    dep_join->correlated_columns = std::move(trig.correlated_columns);
+    // Trigger bodies have side effects and must fire once per row. Dedup on a
+    // synthetic per-row row_number() key instead of the NEW columns (mirrors
+    // PerformDuplicateElimination's perform_delim=false path). otherwise rows
+    // with identical NEW values would underfire.
+    auto binding =
+      ColumnBinding(binder.GenerateTableIndex(), ProjectionIndex(0));
+    CorrelatedColumnInfo info(binding, LogicalType::BIGINT, "delim_index", 0);
+    dep_join->correlated_columns.AddColumn(std::move(info));
+    dep_join->correlated_columns.SetDelimIndexToZero();
+    dep_join->perform_delim = false;
+    dep_join->children.push_back(std::move(trig.children[0]));
+    dep_join->children.push_back(std::move(trig.children[1]));
+    op.children[i] = std::move(dep_join);
+  }
 }
 
 #ifdef D_ASSERT_IS_ENABLED
-static bool ContainsDependentJoin(const LogicalOperator &op) {
-	if (op.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
-		return true;
-	}
-	for (auto &child : op.children) {
-		if (ContainsDependentJoin(*child)) {
-			return true;
-		}
-	}
-	return false;
+static bool ContainsDependentJoin(const LogicalOperator& op) {
+  if (op.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
+    return true;
+  }
+  for (auto& child : op.children) {
+    if (ContainsDependentJoin(*child)) {
+      return true;
+    }
+  }
+  return false;
 }
 
-static bool VerifyCanonicalComparisonJoins(const LogicalOperator &plan) {
-	if (plan.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
-	    plan.type == LogicalOperatorType::LOGICAL_DELIM_JOIN || plan.type == LogicalOperatorType::LOGICAL_ASOF_JOIN) {
-		auto &join = plan.Cast<LogicalComparisonJoin>();
-		irs::containers::NodeHashSet<TableIndex> left_bindings;
-		irs::containers::NodeHashSet<TableIndex> right_bindings;
-		LogicalJoin::GetTableReferences(*join.children[0], left_bindings);
-		LogicalJoin::GetTableReferences(*join.children[1], right_bindings);
-		for (auto &condition : join.conditions) {
-			if (!condition.IsComparison()) {
-				continue;
-			}
-			auto left_side = JoinSide::GetCurrentJoinSide(condition.GetLHS(), left_bindings, right_bindings);
-			auto right_side = JoinSide::GetCurrentJoinSide(condition.GetRHS(), left_bindings, right_bindings);
-			// A condition side can be independent of both children, for example a constant or an outer reference.
-			// It is non-canonical only when it requires the opposite child or both children.
-			if (left_side == JoinSide::RIGHT || left_side == JoinSide::BOTH || right_side == JoinSide::LEFT ||
-			    right_side == JoinSide::BOTH) {
-				return false;
-			}
-		}
-	}
-	for (auto &child : plan.children) {
-		if (!VerifyCanonicalComparisonJoins(*child)) {
-			return false;
-		}
-	}
-	return true;
+static bool VerifyCanonicalComparisonJoins(const LogicalOperator& plan) {
+  if (plan.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
+      plan.type == LogicalOperatorType::LOGICAL_DELIM_JOIN ||
+      plan.type == LogicalOperatorType::LOGICAL_ASOF_JOIN) {
+    auto& join = plan.Cast<LogicalComparisonJoin>();
+    irs::containers::NodeHashSet<TableIndex> left_bindings;
+    irs::containers::NodeHashSet<TableIndex> right_bindings;
+    LogicalJoin::GetTableReferences(*join.children[0], left_bindings);
+    LogicalJoin::GetTableReferences(*join.children[1], right_bindings);
+    for (auto& condition : join.conditions) {
+      if (!condition.IsComparison()) {
+        continue;
+      }
+      auto left_side = JoinSide::GetCurrentJoinSide(
+        condition.GetLHS(), left_bindings, right_bindings);
+      auto right_side = JoinSide::GetCurrentJoinSide(
+        condition.GetRHS(), left_bindings, right_bindings);
+      // A condition side can be independent of both children, for example a
+      // constant or an outer reference. It is non-canonical only when it
+      // requires the opposite child or both children.
+      if (left_side == JoinSide::RIGHT || left_side == JoinSide::BOTH ||
+          right_side == JoinSide::LEFT || right_side == JoinSide::BOTH) {
+        return false;
+      }
+    }
+  }
+  for (auto& child : plan.children) {
+    if (!VerifyCanonicalComparisonJoins(*child)) {
+      return false;
+    }
+  }
+  return true;
 }
 
-static bool VerifyPlannedExpressions(const LogicalOperator &plan) {
-	bool valid = true;
-	LogicalOperatorVisitor::EnumerateExpressions(plan, [&](const std::unique_ptr<Expression> *expression) {
-		if ((*expression)->HasSubquery()) {
-			valid = false;
-		}
-		ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
-		    **expression, [&](const BoundColumnRefExpression &column_ref) { valid &= column_ref.Depth() == 0; });
-	});
-	if (!valid) {
-		return false;
-	}
-	for (auto &child : plan.children) {
-		if (!VerifyPlannedExpressions(*child)) {
-			return false;
-		}
-	}
-	return true;
+static bool VerifyPlannedExpressions(const LogicalOperator& plan) {
+  bool valid = true;
+  LogicalOperatorVisitor::EnumerateExpressions(
+    plan, [&](const std::unique_ptr<Expression>* expression) {
+      if ((*expression)->HasSubquery()) {
+        valid = false;
+      }
+      ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+        **expression, [&](const BoundColumnRefExpression& column_ref) {
+          valid &= column_ref.Depth() == 0;
+        });
+    });
+  if (!valid) {
+    return false;
+  }
+  for (auto& child : plan.children) {
+    if (!VerifyPlannedExpressions(*child)) {
+      return false;
+    }
+  }
+  return true;
 }
 #endif
 
-static void CheckParameterGaps(const SQLStatement &statement) {
-	const auto &parameters = statement.named_param_map;
-	idx_t highest = 0;
-	for (auto &entry : parameters) {
-		highest = std::max(highest, entry.second);
-	}
-	if (highest == parameters.size()) {
-		return;
-	}
-	idx_t unused = 1;
-	while (parameters.contains(absl::StrCat(unused))) {
-		unused++;
-	}
-	throw ParameterNotAllowedException("could not determine data type of parameter $%d", unused);
+static void CheckParameterGaps(const SQLStatement& statement) {
+  const auto& parameters = statement.named_param_map;
+  idx_t highest = 0;
+  for (auto& entry : parameters) {
+    highest = std::max(highest, entry.second);
+  }
+  if (highest == parameters.size()) {
+    return;
+  }
+  idx_t unused = 1;
+  while (parameters.contains(absl::StrCat(unused))) {
+    unused++;
+  }
+  throw ParameterNotAllowedException(
+    "could not determine data type of parameter $%d", unused);
 }
 
 std::unique_ptr<LogicalOperator> Planner::Decorrelate(
@@ -246,4 +271,4 @@ std::shared_ptr<PreparedStatementData> Planner::PrepareSQLStatement(
   return prepared;
 }
 
-} // namespace duckdb
+}  // namespace duckdb

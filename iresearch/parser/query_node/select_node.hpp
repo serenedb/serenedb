@@ -11,6 +11,7 @@
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/parser/query_node.hpp"
 #include "iresearch/parser/tableref.hpp"
+#include "iresearch/parser/tableref/expressionlistref.hpp"
 #include "iresearch/parser/parsed_data/sample_options.hpp"
 #include "iresearch/parser/group_by_node.hpp"
 #include "iresearch/common/enums/aggregate_handling.hpp"
@@ -24,6 +25,10 @@ public:
 
 public:
 	DUCKDB_API SelectNode();
+	static std::unique_ptr<SelectNode> Of(std::unique_ptr<ParsedExpression> item, std::unique_ptr<TableRef> from);
+	static std::unique_ptr<SelectNode> AllOf(std::unique_ptr<TableRef> from);
+
+	optional_ptr<ExpressionListRef> GetValuesList() const;
 
 	//! The projection list
 	std::vector<std::unique_ptr<ParsedExpression>> select_list;
@@ -57,6 +62,9 @@ public:
 
 	void Serialize(Serializer &serializer) const override;
 	static std::unique_ptr<QueryNode> Deserialize(Deserializer &deserializer);
+
+private:
+	void VerifyGroups(const Deserializer &deserializer) const;
 };
 
 } // namespace duckdb

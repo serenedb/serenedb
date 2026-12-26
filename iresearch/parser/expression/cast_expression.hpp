@@ -34,8 +34,8 @@ public:
 	const TypeExpression &TargetType() const {
 		return *cast_type;
 	}
-	const std::unique_ptr<TypeExpression> &GetTargetType() const {
-		return cast_type;
+	auto &GetTargetType(this auto &self) {
+		return self.cast_type;
 	}
 	TypeExpression &TargetTypeMutable() {
 		return *cast_type;

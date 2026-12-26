@@ -3,7 +3,8 @@
     "class": "TableRef",
     "class_type": "type",
     "includes": [
-      "iresearch/parser/tableref/list.hpp"
+      "iresearch/parser/tableref/list.hpp",
+      "iresearch/parser/text_form.hpp"
     ],
     "members": [
       {
@@ -45,54 +46,81 @@
     "members": [
       {
         "id": 200,
-        "name": "schema_name",
-        "serialize_property": "qualified_name.Schema()",
-        "type": "Identifier"
+        "name": "qualified_name",
+        "type": "QualifiedName"
       },
       {
         "id": 201,
-        "name": "table_name",
-        "serialize_property": "qualified_name.Name()",
-        "type": "Identifier"
+        "name": "reference",
+        "type": "Reference",
+        "default": "Reference()"
       },
       {
         "id": 202,
-        "name": "column_name_alias",
-        "type": "std::vector<Identifier>"
+        "name": "seen",
+        "type": "SeenRelation",
+        "default": "SeenRelation()"
       },
       {
         "id": 203,
-        "name": "catalog_name",
-        "serialize_property": "qualified_name.Catalog()",
-        "type": "Identifier"
+        "name": "column_name_alias",
+        "type": "std::vector<Identifier>"
       },
       {
         "id": 204,
         "name": "at_clause",
         "type": "AtClause*"
-      },
-      {
-        "id": 205,
-        "name": "qualified_name",
-        "serialize_property": "qualified_name",
-        "deserialize_property": "qualified_name",
-        "type": "QualifiedName",
-        "deserialize_default": "QualifiedName()",
-        "deserialize_skip_assign": true
       }
     ],
-    "finalize_deserialization": [
-      "if (!qualified_name.Path().empty()) {",
-      "\tresult->SetQualifiedName(std::move(qualified_name));",
-      "}"
+    "text": [
+      {
+        "name": "schema_name",
+        "type": "Identifier",
+        "serialize_property": "text_form::SchemaOf(qualified_name)"
+      },
+      {
+        "name": "table_name",
+        "type": "Identifier",
+        "serialize_property": "qualified_name.name"
+      },
+      "column_name_alias",
+      {
+        "name": "catalog_name",
+        "type": "Identifier",
+        "serialize_property": "qualified_name.place"
+      },
+      "at_clause",
+      {
+        "name": "qualified_name",
+        "type": "QualifiedName",
+        "property": "qualified_name",
+        "parts": [
+          "catalog_name",
+          "schema_name",
+          "table_name"
+        ]
+      }
+    ]
+  },
+  {
+    "class": "FileRef",
+    "base": "TableRef",
+    "enum": "FILE",
+    "members": [
+      {
+        "id": 200,
+        "name": "path",
+        "type": "std::string"
+      },
+      {
+        "id": 201,
+        "name": "column_name_alias",
+        "type": "std::vector<Identifier>"
+      }
     ],
-    "methods": {
-      "SetQualifiedName": [
-        "catalog_name",
-        "schema_name",
-        "table_name"
-      ]
-    }
+    "constructor": [
+      "path"
+    ]
   },
   {
     "class": "JoinRef",
@@ -177,7 +205,17 @@
         "id": 201,
         "name": "column_name_alias",
         "type": "std::vector<Identifier>"
+      },
+      {
+        "id": 202,
+        "name": "lateral",
+        "type": "bool",
+        "default": "false"
       }
+    ],
+    "text": [
+      "subquery",
+      "column_name_alias"
     ]
   },
   {
@@ -223,7 +261,18 @@
         "name": "with_ordinality",
         "type": "OrdinalityType",
         "default": "OrdinalityType::WITHOUT_ORDINALITY"
+      },
+      {
+        "id": 203,
+        "name": "seen",
+        "type": "SeenRelation",
+        "default": "SeenRelation()"
       }
+    ],
+    "text": [
+      "function",
+      "column_name_alias",
+      "with_ordinality"
     ]
   },
   {
@@ -252,9 +301,6 @@
         "name": "values",
         "type": "std::vector<std::vector<ParsedExpression*>>"
       }
-    ],
-    "finalize_deserialization": [
-      "deserializer.RequirePart(\"values\", !result->values.empty());"
     ]
   },
   {
@@ -318,9 +364,6 @@
         "name": "include_nulls",
         "type": "bool"
       }
-    ],
-    "finalize_deserialization": [
-      "deserializer.RequirePart(\"pivots\", !result->pivots.empty());"
     ]
   },
   {
@@ -330,55 +373,52 @@
     "members": [
       {
         "id": 200,
-        "name": "table_name",
-        "serialize_property": "qualified_name.Name()",
-        "type": "Identifier"
-      },
-      {
-        "id": 201,
-        "name": "query",
-        "type": "QueryNode*",
-        "nullable": true
-      },
-      {
-        "id": 202,
         "name": "show_type",
         "type": "ShowType"
       },
       {
-        "id": 203,
-        "name": "catalog_name",
-        "serialize_property": "qualified_name.Catalog()",
-        "type": "Identifier"
-      },
-      {
-        "id": 204,
-        "name": "schema_name",
-        "serialize_property": "qualified_name.Schema()",
-        "type": "Identifier"
-      },
-      {
-        "id": 205,
-        "name": "qualified_name",
-        "serialize_property": "qualified_name",
-        "deserialize_property": "qualified_name",
+        "id": 201,
+        "name": "name",
         "type": "QualifiedName",
-        "deserialize_default": "QualifiedName()",
-        "deserialize_skip_assign": true
+        "default": "QualifiedName()"
+      },
+      {
+        "id": 202,
+        "name": "query",
+        "type": "QueryNode*",
+        "nullable": true
       }
     ],
-    "finalize_deserialization": [
-      "if (!qualified_name.Path().empty()) {",
-      "\tresult->qualified_name = std::move(qualified_name);",
-      "}"
-    ],
-    "methods": {
-      "SetQualifiedName": [
-        "catalog_name",
-        "schema_name",
-        "table_name"
-      ]
-    }
+    "text": [
+      {
+        "name": "table_name",
+        "type": "Identifier",
+        "serialize_property": "name.name"
+      },
+      "query",
+      "show_type",
+      {
+        "name": "catalog_name",
+        "type": "Identifier",
+        "serialize_property": "name.place"
+      },
+      {
+        "name": "schema_name",
+        "type": "Identifier",
+        "serialize_property": "text_form::SchemaOf(name)"
+      },
+      {
+        "name": "qualified_name",
+        "type": "QualifiedName",
+        "property": "name",
+        "parts": [
+          "catalog_name",
+          "schema_name",
+          "table_name"
+        ],
+        "optional": true
+      }
+    ]
   },
   {
     "class": "AtClause",

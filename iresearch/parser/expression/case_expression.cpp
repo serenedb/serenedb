@@ -2,7 +2,6 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/parser/expression/comparison_expression.hpp"
 
 namespace duckdb {
 
@@ -15,26 +14,9 @@ std::string CaseExpression::ToString() const {
 
 void CaseExpression::Serialize(Serializer &serializer) const {
 	ParsedExpression::Serialize(serializer);
-	const auto keeps_operand = serializer.ShouldSerialize(StorageVersion::SDB_V1);
-	if (operand && !keeps_operand) {
-		std::vector<CaseCheck> checks;
-		checks.reserve(case_checks.size());
-		const auto row_operand = ComparisonExpression::IsRowConstructor(*operand);
-		for (auto &check : case_checks) {
-			const auto type = row_operand || ComparisonExpression::IsRowConstructor(*check.when_expr)
-			                      ? ExpressionType::COMPARE_NOT_DISTINCT_FROM
-			                      : ExpressionType::COMPARE_EQUAL;
-			checks.push_back({std::make_unique<ComparisonExpression>(type, operand->Copy(), check.when_expr->Copy()),
-			                  check.then_expr->Copy()});
-		}
-		serializer.WritePropertyWithDefault<std::vector<CaseCheck>>(200, "case_checks", checks);
-	} else {
-		serializer.WritePropertyWithDefault<std::vector<CaseCheck>>(200, "case_checks", case_checks);
-	}
+	serializer.WritePropertyWithDefault<std::vector<CaseCheck>>(200, "case_checks", case_checks);
 	serializer.WritePropertyWithDefault<std::unique_ptr<ParsedExpression>>(201, "else_expr", else_expr);
-	if (keeps_operand) {
-		serializer.WritePropertyWithDefault<std::unique_ptr<ParsedExpression>>(16586, "operand", operand);
-	}
+	serializer.WritePropertyWithDefault<std::unique_ptr<ParsedExpression>>(16586, "operand", operand);
 }
 
 std::unique_ptr<ParsedExpression> CaseExpression::Deserialize(Deserializer &deserializer) {

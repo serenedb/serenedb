@@ -80,11 +80,7 @@
         "nullable": true
       }
     ],
-    "finalize_deserialization": [
-      "if (!result->groups.SetsNameGroups()) {",
-      "\tdeserializer.ThrowInvalid(\"A grouping set names a group that doesn't exist\");",
-      "}"
-    ]
+    "verify": "VerifyGroups"
   },
   {
     "class": "SetOperationNode",
@@ -109,9 +105,7 @@
         "nullable": true
       }
     ],
-    "finalize_deserialization": [
-      "result->VerifyChildren(deserializer);"
-    ]
+    "verify": "VerifyChildren"
   },
   {
     "class": "RecursiveCTENode",
@@ -180,12 +174,6 @@
         "id": 203,
         "name": "set_info",
         "type": "UpdateSetInfo*"
-      },
-      {
-        "id": 204,
-        "name": "prioritize_table_when_binding",
-        "type": "bool",
-        "default": "false"
       }
     ]
   },
@@ -217,26 +205,6 @@
         "id": 203,
         "name": "returning_list",
         "type": "std::vector<ParsedExpression*>"
-      },
-      {
-        "id": 16584,
-        "name": "is_truncate",
-        "type": "bool"
-      },
-      {
-        "id": 16585,
-        "name": "truncate_cascade",
-        "type": "bool"
-      },
-      {
-        "id": 16586,
-        "name": "truncate_restart_identity",
-        "type": "bool"
-      },
-      {
-        "id": 16587,
-        "name": "truncate_group",
-        "type": "std::vector<TableRef*>"
       }
     ]
   },
@@ -247,7 +215,8 @@
     "includes": [
       "iresearch/parser/query_node/insert_query_node.hpp",
       "iresearch/parser/statement/insert_statement.hpp",
-      "iresearch/parser/statement/select_statement.hpp"
+      "iresearch/parser/statement/select_statement.hpp",
+      "iresearch/parser/text_form.hpp"
     ],
     "members": [
       {
@@ -263,21 +232,20 @@
       },
       {
         "id": 202,
-        "name": "table",
-        "type": "Identifier",
-        "serialize_property": "qualified_name.Name()"
+        "name": "qualified_name",
+        "type": "QualifiedName"
       },
       {
         "id": 203,
-        "name": "schema",
-        "type": "Identifier",
-        "serialize_property": "qualified_name.Schema()"
+        "name": "reference",
+        "type": "Reference",
+        "default": "Reference()"
       },
       {
         "id": 204,
-        "name": "catalog",
-        "type": "Identifier",
-        "serialize_property": "qualified_name.Catalog()"
+        "name": "seen",
+        "type": "SeenRelation",
+        "default": "SeenRelation()"
       },
       {
         "id": 205,
@@ -291,9 +259,8 @@
       },
       {
         "id": 207,
-        "name": "table_ref",
-        "type": "TableRef*",
-        "nullable": true
+        "name": "alias",
+        "type": "Identifier"
       },
       {
         "id": 208,
@@ -306,29 +273,42 @@
         "name": "column_order",
         "type": "InsertColumnOrder",
         "default": "InsertColumnOrder::INSERT_BY_POSITION"
-      },
-      {
-        "id": 210,
-        "name": "qualified_name",
-        "serialize_property": "qualified_name",
-        "deserialize_property": "qualified_name",
-        "type": "QualifiedName",
-        "deserialize_default": "QualifiedName()",
-        "deserialize_skip_assign": true
       }
     ],
-    "finalize_deserialization": [
-      "if (!qualified_name.Path().empty()) {",
-      "\tresult->qualified_name = std::move(qualified_name);",
-      "}"
-    ],
-    "methods": {
-      "SetQualifiedName": [
-        "catalog",
-        "schema",
-        "table"
-      ]
-    }
+    "text": [
+      "select_statement",
+      "columns",
+      {
+        "name": "table",
+        "type": "Identifier",
+        "serialize_property": "qualified_name.name"
+      },
+      {
+        "name": "schema",
+        "type": "Identifier",
+        "serialize_property": "text_form::SchemaOf(qualified_name)"
+      },
+      {
+        "name": "catalog",
+        "type": "Identifier",
+        "serialize_property": "qualified_name.place"
+      },
+      "returning_list",
+      "on_conflict_info",
+      "alias",
+      "default_values",
+      "column_order",
+      {
+        "name": "qualified_name",
+        "type": "QualifiedName",
+        "property": "qualified_name",
+        "parts": [
+          "catalog",
+          "schema",
+          "table"
+        ]
+      }
+    ]
   },
   {
     "class": "MergeQueryNode",
@@ -370,26 +350,6 @@
         "name": "returning_list",
         "type": "std::vector<ParsedExpression*>"
       }
-    ]
-  },
-  {
-    "class": "CopyQueryNode",
-    "base": "QueryNode",
-    "enum": "COPY_QUERY_NODE",
-    "includes": [
-      "iresearch/parser/query_node/copy_query_node.hpp",
-      "iresearch/parser/parsed_data/copy_info.hpp"
-    ],
-    "members": [
-      {
-        "id": 200,
-        "name": "info",
-        "type": "CopyInfo*",
-        "base": "ParseInfo"
-      }
-    ],
-    "constructor": [
-      "info"
     ]
   }
 ]

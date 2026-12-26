@@ -7,10 +7,10 @@ statement ok
 CREATE DATABASE db;
 
 statement ok
-CREATE TABLE db.t (id VARCHAR, ts TIMESTAMP, value INTEGER, PRIMARY KEY (id, ts));
+CREATE TABLE db.public.t (id VARCHAR, ts TIMESTAMP, value INTEGER, PRIMARY KEY (id, ts));
 
 statement ok
-INSERT OR IGNORE INTO db.t
+INSERT OR IGNORE INTO db.public.t
 	SELECT range || 'hello this is a long prefix', current_timestamp, range
 	FROM range(1_000_000);
 

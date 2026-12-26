@@ -12,6 +12,12 @@ namespace duckdb {
 SetOperationNode::SetOperationNode() : QueryNode(QueryNodeType::SET_OPERATION_NODE) {
 }
 
+SetOperationNode::SetOperationNode(SetOperationType setop_type, std::vector<std::unique_ptr<QueryNode>> children,
+                                   bool setop_all)
+    : QueryNode(QueryNodeType::SET_OPERATION_NODE), setop_type(setop_type), setop_all(setop_all),
+      children(std::move(children)) {
+}
+
 std::string SetOperationNode::ToString() const {
 	const auto keyword = [&]() -> std::string_view {
 		switch (setop_type) {

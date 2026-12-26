@@ -89,7 +89,13 @@ SELECT * FROM my_datalake.bronze_${__DATABASE__}.T;
 
 # an unqualified name still resolves to the default namespace
 statement ok
-CREATE TABLE my_datalake.T2 AS SELECT 43;
+USE my_datalake;
+
+statement ok
+CREATE TABLE T2 AS SELECT 43;
+
+statement ok
+USE ${__DATABASE__};
 
 query
 SELECT * FROM my_datalake.bronze_${__DATABASE__}.T2;
@@ -108,10 +114,16 @@ ATTACH '' AS my_datalake (
 );
 
 # unqualified now resolves to 'main'
+statement ok
+USE my_datalake;
+
 query
-SELECT * FROM my_datalake.T;
+SELECT * FROM T;
 ----
 42
+
+statement ok
+USE ${__DATABASE__};
 
 # while 'bronze' is still reachable as an ordinary namespace
 query

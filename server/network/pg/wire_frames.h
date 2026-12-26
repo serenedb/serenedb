@@ -33,14 +33,10 @@
 #include <string_view>
 #include <utility>
 
+#include "pg/column_origin.h"
 #include "pg/command_tag.h"
 #include "server/utils/message_buffer.h"
 
-namespace duckdb {
-
-class ClientContext;
-
-}  // namespace duckdb
 namespace sdb::network::pg {
 
 inline irs::pg::VarFormat FormatFor(std::span<const irs::pg::VarFormat> formats,
@@ -92,9 +88,10 @@ void WriteCopyHeader(message::Buffer& out,
 // The int16 -1 PGCOPY trailer as its own CopyData frame (end of the rows).
 void WriteCopyBinaryFooter(message::Buffer& out, bool binary_header);
 
-void WriteRowDescription(message::Buffer& out, duckdb::ClientContext& context,
+void WriteRowDescription(message::Buffer& out,
                          std::span<const duckdb::LogicalType> types,
                          std::span<const duckdb::Identifier> names,
+                         std::span<const sdb::pg::ColumnOrigin> origins,
                          std::span<const irs::pg::VarFormat> formats);
 
 // CommandComplete: writes the PG verb and, for row-returning/affecting tags,

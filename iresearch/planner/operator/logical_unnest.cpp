@@ -33,7 +33,7 @@ std::vector<TableIndex> LogicalUnnest::GetTableIndex() const {
 
 std::string LogicalUnnest::GetName() const {
 #ifdef DEBUG
-	if (DBConfigOptions::debug_print_bindings) {
+	if (RuntimeOptions::debug_print_bindings) {
 		return absl::StrCat(LogicalOperator::GetName(), " #", unnest_index.index);
 	}
 #endif

@@ -143,10 +143,12 @@ pg_type	consumables
 
 
 query
-SELECT count(*) AS n FROM pg_description WHERE classoid = 'pg_am'::regclass;
+SELECT a.amname, d.description
+FROM pg_description d JOIN pg_am a ON a.oid = d.objoid
+WHERE d.classoid = 'pg_am'::regclass;
 ----
-n
-0
+amname	description
+heap	heap table access method
 
 
 query
@@ -235,13 +237,26 @@ n
 
 
 query
-SELECT count(*) AS n
+SELECT classoid::regclass::text AS class, objsubid, description
 FROM pg_description
 WHERE objoid IN ('pg_catalog.pg_class'::regclass, 'pg_catalog.int4'::regtype,
-                 'pg_catalog'::regnamespace, 'pg_catalog.lower(text)'::regprocedure);
+                 'pg_catalog'::regnamespace, 'pg_catalog.lower(text)'::regprocedure)
+ORDER BY class;
 ----
-n
-0
+class	objsubid	description
+pg_namespace	0	system catalog schema
+pg_proc	0	lowercase
+pg_type	0	-2 billion to 2 billion integer, 4-byte storage
+
+
+query
+SELECT obj_description('pg_catalog'::regnamespace, 'pg_namespace') AS schema,
+       obj_description('pg_catalog.int4'::regtype, 'pg_type') AS type,
+       obj_description('pg_catalog.lower(text)'::regprocedure, 'pg_proc') AS function,
+       obj_description('pg_catalog.pg_class'::regclass, 'pg_class') IS NULL AS no_table;
+----
+schema	type	function	no_table
+system catalog schema	-2 billion to 2 billion integer, 4-byte storage	lowercase	t
 
 
 statement ok

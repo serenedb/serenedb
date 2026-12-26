@@ -20,6 +20,7 @@ public:
 
 public:
 	SetOperationNode();
+	SetOperationNode(SetOperationType setop_type, std::vector<std::unique_ptr<QueryNode>> children, bool setop_all);
 
 	//! The type of set operation
 	SetOperationType setop_type = SetOperationType::NONE;

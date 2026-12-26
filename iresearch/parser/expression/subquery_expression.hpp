@@ -22,6 +22,8 @@ public:
 public:
 	SubqueryExpression();
 
+	static std::unique_ptr<SubqueryExpression> Scalar(std::unique_ptr<QueryNode> node);
+
 public:
 	const std::unique_ptr<SelectStatement> &Subquery() const {
 		return subquery;
@@ -53,6 +55,13 @@ public:
 	void SetPerCall() {
 		per_call = true;
 	}
+	bool IsOfBody() const {
+		return of_body;
+	}
+	void SetOfBody() {
+		per_call = true;
+		of_body = true;
+	}
 
 	bool HasSubquery() const override {
 		return true;
@@ -72,11 +81,14 @@ public:
 	static std::unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);
 
 private:
+	void VerifyChild(const Deserializer &deserializer) const;
+
 	//! The subquery type
 	SubqueryType subquery_type;
 	//! The comparison type of the child expression with the subquery (in case of ANY, ALL operators), empty otherwise
 	ExpressionType comparison_type;
 	bool per_call = false;
+	bool of_body = false;
 	//! The actual subquery
 	std::unique_ptr<SelectStatement> subquery;
 	//! the child expression to compare with (in case of IN, ANY, ALL operators, empty for EXISTS queries and scalar

@@ -6,7 +6,10 @@
       "type"
     ],
     "includes": [
-      "iresearch/parser/expression/list.hpp"
+      "iresearch/parser/expression/list.hpp",
+      "iresearch/parser/result_modifier.hpp",
+      "iresearch/parser/text_form.hpp",
+      "iresearch/utils/down_cast.hpp"
     ],
     "functions": [
       "Equals",
@@ -49,12 +52,38 @@
         "hash_skip": true
       },
       {
-        "name": "is_named_parameter",
-        "type": "bool",
+        "name": "scope",
+        "type": "uint16_t",
+        "serialize_skip": true,
+        "equals_skip": true,
+        "hash_skip": true
+      },
+      {
+        "name": "parts_behind",
+        "type": "uint16_t",
+        "serialize_skip": true,
+        "equals_skip": true,
+        "hash_skip": true
+      },
+      {
+        "name": "node",
+        "type": "uint32_t",
         "serialize_skip": true,
         "equals_skip": true,
         "hash_skip": true
       }
+    ],
+    "text": [
+      "class",
+      {
+        "name": "type",
+        "type": "ExpressionType",
+        "property": "type",
+        "serialize_property": "text_form::TypeOf(*this)"
+      },
+      "alias",
+      "query_location",
+      "query_location_length"
     ]
   },
   {
@@ -170,6 +199,20 @@
         "type": "std::vector<Identifier>"
       },
       {
+        "id": 201,
+        "name": "column",
+        "type": "sdb::catalog::Oid",
+        "default": "0",
+        "equals_skip": true
+      },
+      {
+        "id": 202,
+        "name": "fields",
+        "type": "uint32_t",
+        "default": "0",
+        "equals_skip": true
+      },
+      {
         "name": "macro_parameter",
         "type": "optional_idx",
         "serialize_skip": true,
@@ -180,6 +223,19 @@
         "type": "bool",
         "serialize_skip": true,
         "hash_skip": true
+      },
+      {
+        "name": "resolved",
+        "type": "bool",
+        "serialize_skip": true,
+        "equals_skip": true
+      }
+    ],
+    "text": [
+      {
+        "name": "column_names",
+        "type": "std::vector<Identifier>",
+        "setter": "SetNames"
       }
     ]
   },
@@ -287,8 +343,7 @@
         "type": "OrderModifier*",
         "base": "ResultModifier",
         "accessor_mut": "OrderByMutable()",
-        "accessor": "OrderBy()",
-        "nullable": true
+        "accessor": "OrderBy()"
       },
       {
         "id": 205,
@@ -306,21 +361,19 @@
         "accessor": "IsOperator()"
       },
       {
-        "id": 16584,
-        "name": "from_operator",
+        "id": 208,
+        "name": "from_keyword",
         "type": "bool",
-        "version": "sdb_v1",
         "equals_skip": true,
-        "accessor_mut": "FromOperatorMutable()",
-        "accessor": "IsFromOperator()"
+        "accessor_mut": "FromKeywordMutable()",
+        "accessor": "IsFromKeyword()"
       },
       {
-        "id": 16585,
-        "name": "builtin",
-        "type": "bool",
-        "version": "sdb_v1",
-        "accessor_mut": "BuiltinMutable()",
-        "accessor": "IsBuiltin()"
+        "id": 202,
+        "name": "reference",
+        "type": "Reference",
+        "default": "Reference()",
+        "hash_skip": true
       },
       {
         "id": 207,
@@ -337,7 +390,45 @@
         "accessor": "GetArguments()"
       }
     ],
-    "custom_implementation": true
+    "text": [
+      {
+        "name": "function_name",
+        "type": "Identifier",
+        "serialize_property": "qualified_name.name"
+      },
+      {
+        "name": "schema",
+        "type": "Identifier",
+        "serialize_property": "text_form::SchemaOf(qualified_name)"
+      },
+      "filter",
+      "order_bys",
+      "distinct",
+      "is_operator",
+      "export_state",
+      {
+        "name": "catalog",
+        "type": "Identifier",
+        "serialize_property": "qualified_name.place"
+      },
+      "arguments",
+      {
+        "name": "qualified_name",
+        "type": "QualifiedName",
+        "property": "qualified_name",
+        "parts": [
+          "catalog",
+          "schema",
+          "function_name"
+        ]
+      },
+      {
+        "name": "builtin",
+        "type": "bool",
+        "serialize_property": "IsBuiltin()",
+        "setter": "SetBuiltin"
+      }
+    ]
   },
   {
     "class": "LambdaExpression",
@@ -376,9 +467,7 @@
     "constructor": [
       "type"
     ],
-    "finalize_deserialization": [
-      "result->VerifyChildCount(deserializer);"
-    ]
+    "verify": "VerifyChildCount"
   },
   {
     "class": "ParameterExpression",
@@ -453,6 +542,11 @@
         "type": "qualified_column_set_t",
         "default": "qualified_column_set_t()",
         "hash_skip": true
+      },
+      {
+        "id": 209,
+        "name": "skips_generated",
+        "type": "bool"
       }
     ]
   },
@@ -489,11 +583,15 @@
         "type": "bool",
         "serialize_skip": true,
         "hash_skip": true
+      },
+      {
+        "name": "of_body",
+        "type": "bool",
+        "serialize_skip": true,
+        "hash_skip": true
       }
     ],
-    "finalize_deserialization": [
-      "deserializer.RequirePart(\"child\", result->subquery_type != SubqueryType::ANY || result->child);"
-    ]
+    "verify": "VerifyChild"
   },
   {
     "class": "WindowExpression",
@@ -504,6 +602,13 @@
         "id": 200,
         "name": "qualified_name",
         "type": "QualifiedName"
+      },
+      {
+        "id": 201,
+        "name": "reference",
+        "type": "Reference",
+        "default": "Reference()",
+        "hash_skip": true
       },
       {
         "id": 204,
@@ -589,7 +694,47 @@
         "accessor": "GetArguments()"
       }
     ],
-    "custom_implementation": true
+    "text": [
+      {
+        "name": "function_name",
+        "type": "Identifier",
+        "serialize_property": "qualified_name.name"
+      },
+      {
+        "name": "schema",
+        "type": "Identifier",
+        "serialize_property": "text_form::SchemaOf(qualified_name)"
+      },
+      {
+        "name": "catalog",
+        "type": "Identifier",
+        "serialize_property": "qualified_name.place"
+      },
+      "partitions",
+      "orders",
+      "start",
+      "end",
+      "start_expr",
+      "end_expr",
+      "ignore_nulls",
+      "filter_expr",
+      "exclude_clause",
+      "distinct",
+      "arg_orders",
+      "has_ignore_nulls",
+      "arguments",
+      {
+        "name": "qualified_name",
+        "type": "QualifiedName",
+        "property": "qualified_name",
+        "parts": [
+          "catalog",
+          "schema",
+          "function_name"
+        ]
+      }
+    ],
+    "verify": "VerifyOffsets"
   },
   {
     "class": "TypeExpression",
@@ -598,62 +743,60 @@
     "members": [
       {
         "id": 200,
-        "name": "catalog",
-        "serialize_property": "qualified_name.Catalog()",
-        "type": "Identifier",
-        "equals_skip": true,
-        "hash_skip": true
+        "name": "qualified_name",
+        "type": "QualifiedName"
       },
       {
         "id": 201,
-        "name": "schema",
-        "serialize_property": "qualified_name.Schema()",
-        "type": "Identifier",
-        "equals_skip": true,
+        "name": "reference",
+        "type": "Reference",
+        "default": "Reference()",
         "hash_skip": true
       },
       {
         "id": 202,
-        "name": "type_name",
-        "serialize_property": "qualified_name.Name()",
-        "type": "Identifier",
-        "equals_skip": true,
-        "hash_skip": true
+        "name": "children",
+        "type": "std::vector<std::unique_ptr<ParsedExpression>>",
+        "accessor_mut": "GetChildren()",
+        "named": true
       },
       {
         "id": 203,
-        "name": "children",
-        "type": "std::vector<std::unique_ptr<ParsedExpression>>",
-        "accessor_mut": "GetChildren()"
-      },
-      {
-        "id": 204,
-        "name": "qualified_name",
-        "serialize_property": "qualified_name",
-        "deserialize_property": "qualified_name",
-        "type": "QualifiedName",
-        "deserialize_default": "QualifiedName()",
-        "deserialize_skip_assign": true
-      },
-      {
-        "id": 205,
         "name": "bound_type",
         "type": "LogicalType",
         "default": "LogicalType::INVALID",
         "hash_skip": true
       }
     ],
-    "finalize_deserialization": [
-      "if (!qualified_name.Path().empty()) {",
-      "\tresult->SetQualifiedName(std::move(qualified_name));",
-      "}"
-    ],
-    "methods": {
-      "SetQualifiedName": [
-        "catalog",
-        "schema",
-        "type_name"
-      ]
-    }
+    "text": [
+      {
+        "name": "catalog",
+        "type": "Identifier",
+        "serialize_property": "qualified_name.place"
+      },
+      {
+        "name": "schema",
+        "type": "Identifier",
+        "serialize_property": "text_form::SchemaOf(qualified_name)"
+      },
+      {
+        "name": "type_name",
+        "type": "Identifier",
+        "serialize_property": "text_form::NameOf(*this).name"
+      },
+      "children",
+      {
+        "name": "qualified_name",
+        "type": "QualifiedName",
+        "serialize_property": "text_form::NameOf(*this)",
+        "setter": "SetName",
+        "parts": [
+          "catalog",
+          "schema",
+          "type_name"
+        ]
+      },
+      "bound_type"
+    ]
   }
 ]

@@ -1,7 +1,9 @@
 #include "iresearch/parser/query_node/select_node.hpp"
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
-#include "iresearch/parser/expression_util.hpp"
+#include "iresearch/parser/expression/star_expression.hpp"
+#include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 
 namespace duckdb {
@@ -10,10 +12,30 @@ SelectNode::SelectNode()
     : QueryNode(QueryNodeType::SELECT_NODE), aggregate_handling(AggregateHandling::STANDARD_HANDLING) {
 }
 
+std::unique_ptr<SelectNode> SelectNode::Of(
+  std::unique_ptr<ParsedExpression> item, std::unique_ptr<TableRef> from) {
+  auto node = std::make_unique<SelectNode>();
+  node->select_list.push_back(std::move(item));
+  node->from_table = std::move(from);
+  return node;
+}
+
+std::unique_ptr<SelectNode> SelectNode::AllOf(std::unique_ptr<TableRef> from) {
+  return Of(std::make_unique<StarExpression>(), std::move(from));
+}
+
+optional_ptr<ExpressionListRef> SelectNode::GetValuesList() const {
+	const bool is_list = from_table && from_table->type == TableReferenceType::EXPRESSION_LIST && !where_clause &&
+	                     !having && !qualify && !sample && groups.grouping_sets.empty() &&
+	                     aggregate_handling == AggregateHandling::STANDARD_HANDLING && select_list.size() == 1 &&
+	                     !select_list[0]->HasAlias() && select_list[0]->Equals(StarExpression());
+	return is_list ? &from_table->Cast<ExpressionListRef>() : nullptr;
+}
+
 std::string SelectNode::ToString() const {
 	if (from_table && from_table->type == TableReferenceType::SHOW_REF) {
 		D_ASSERT(select_list.size() == 1);
-		return from_table->ToString();
+		return WithResultModifiers(absl::StrCat(cte_map.ToString(), from_table->ToString()));
 	}
 	// search for a distinct modifier
 	const auto distinct = absl::StrJoin(modifiers, "", [](std::string *out, const std::unique_ptr<ResultModifier> &modifier) {
@@ -24,6 +46,9 @@ std::string SelectNode::ToString() const {
 		absl::StrAppend(out, "DISTINCT ", targets.empty() ? "" : "ON (",
 		                absl::StrJoin(targets, ", ", ToStringFormatter()), targets.empty() ? "" : ") ");
 	});
+	if (const auto values = GetValuesList(); values && values->expected_names.empty() && distinct.empty()) {
+		return WithResultModifiers(absl::StrCat(cte_map.ToString(), values->ValuesToString()));
+	}
 	const bool has_from = from_table && from_table->type != TableReferenceType::EMPTY_FROM;
 	// if we are dealing with multiple grouping sets, we have to add a few additional brackets
 	const bool grouping_sets = groups.grouping_sets.size() > 1;
@@ -63,8 +88,11 @@ bool SelectNode::Equals(const QueryNode *other_p) const {
 	}
 	auto &other = other_p->Cast<SelectNode>();
 
+	if (aggregate_handling != other.aggregate_handling) {
+		return false;
+	}
 	// SELECT
-	if (!ExpressionUtil::ListEquals(select_list, other.select_list)) {
+	if (!ParsedExpression::NamedListEquals(select_list, other.select_list)) {
 		return false;
 	}
 	// FROM
@@ -114,6 +142,13 @@ std::unique_ptr<QueryNode> SelectNode::Copy() const {
 	result->sample = sample ? sample->Copy() : nullptr;
 	this->CopyProperties(*result);
 	return std::move(result);
+}
+
+void SelectNode::VerifyGroups(const Deserializer &deserializer) const {
+	const ProjectionIndex count(groups.group_expressions.size());
+	if (absl::c_any_of(groups.grouping_sets, [&](const GroupingSet &set) { return !set.empty() && *set.rbegin() >= count; })) {
+		deserializer.ThrowInvalid("A grouping set names a group that doesn't exist");
+	}
 }
 
 } // namespace duckdb

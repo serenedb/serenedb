@@ -53,11 +53,6 @@
         "type": "OnConflictAction"
       },
       {
-        "id": 101,
-        "name": "indexed_columns",
-        "type": "std::vector<Identifier>"
-      },
-      {
         "id": 102,
         "name": "set_info",
         "type": "UpdateSetInfo*",
@@ -68,6 +63,11 @@
         "name": "condition",
         "type": "ParsedExpression*",
         "nullable": true
+      },
+      {
+        "id": 104,
+        "name": "target",
+        "type": "std::vector<ParsedExpression*>"
       }
     ]
   },

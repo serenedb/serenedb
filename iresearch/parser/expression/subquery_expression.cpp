@@ -3,12 +3,20 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/serializer/deserializer.hpp"
 
 namespace duckdb {
 
 SubqueryExpression::SubqueryExpression()
     : ParsedExpression(ExpressionType::SUBQUERY, ExpressionClass::SUBQUERY), subquery_type(SubqueryType::INVALID),
       comparison_type(ExpressionType::INVALID) {
+}
+
+std::unique_ptr<SubqueryExpression> SubqueryExpression::Scalar(std::unique_ptr<QueryNode> node) {
+	auto result = std::make_unique<SubqueryExpression>();
+	result->subquery_type = SubqueryType::SCALAR;
+	result->subquery = std::make_unique<SelectStatement>(std::move(node));
+	return result;
 }
 
 std::string SubqueryExpression::ToString() const {
@@ -25,6 +33,10 @@ std::string SubqueryExpression::ToString() const {
 	default:
 		throw InternalException("Unrecognized type for subquery");
 	}
+}
+
+void SubqueryExpression::VerifyChild(const Deserializer &deserializer) const {
+	deserializer.RequirePart("child", child || subquery_type != SubqueryType::ANY);
 }
 
 } // namespace duckdb

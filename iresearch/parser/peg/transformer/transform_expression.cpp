@@ -1865,8 +1865,8 @@ static int64_t TransformParameterNumber(const PEGTransformer &transformer, Parse
 		            __builtin_add_overflow(param_number, c - '0', &param_number);
 	}
 	if (overflow || !std::in_range<int32_t>(param_number)) {
-		throw ParserException(transformer.GetLocation(parse_result),
-		                      "parameter number too large at or near \"%s%s\"", sigil, text);
+		throw ParserException(transformer.GetLocation(parse_result), "parameter number too large at or near \"%s%s\"",
+		                      sigil, text);
 	}
 	if (param_number <= 0) {
 		throw ParserException("Parameter numbers must be greater than 0");

@@ -256,8 +256,7 @@ class Store final : public catalog::Running,
 
   [[nodiscard]] std::shared_ptr<Merge> Claim(
     MergeOrigin origin, const irs::CompactionPolicy& policy,
-    irs::MergeProgress progress,
-    const irs::Workers& workers);
+    irs::MergeProgress progress, const irs::Workers& workers);
 
   ResultWithTime CompactUnsafe(const irs::CompactionPolicy& policy,
                                const irs::MergeProgress& progress,

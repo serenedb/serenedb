@@ -720,8 +720,7 @@ void Store::MergePiecesLocked(
     written = merger.FlushPiece(id);
   } else {
     written = RunMerge(
-      merger, DescribeMerge(id, _id, MergeOrigin::Pieces, views),
-      nullptr);
+      merger, DescribeMerge(id, _id, MergeOrigin::Pieces, views), nullptr);
     irs::RemoveIndexFiles(catalog::StorageFileSystem(), _pieces->Root(),
                           irs::SegmentFileNames(written.segment->Files()));
   }

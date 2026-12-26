@@ -586,8 +586,7 @@ void JobScheduler::AddToHistory(const JobRunRecord& run) {
 }
 
 std::vector<JobRunRecord> JobScheduler::GetHistory() {
-  return _history.Get(HistorySize(),
-                      [](const JobRunRecord&) { return true; });
+  return _history.Get(HistorySize(), [](const JobRunRecord&) { return true; });
 }
 
 void JobScheduler::Stop() noexcept {

@@ -68,7 +68,6 @@ yaclib::Task<std::unique_ptr<duckdb::QueryResult>> RunSql(
   co_return std::move(result);
 }
 
-
 void AppendScore(sdb::utils::JsonBuilder& sb, float score) {
   char buffer[irs::pg::kNumberStrMaxLen];
   const auto* end =

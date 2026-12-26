@@ -127,8 +127,7 @@ std::vector<RunningMergeRow> MergeRegistry::Running() const {
 }
 
 std::vector<FinishedMerge> MergeRegistry::History() {
-  return _history.Get(HistorySize(),
-                      [](const FinishedMerge&) { return true; });
+  return _history.Get(HistorySize(), [](const FinishedMerge&) { return true; });
 }
 
 }  // namespace sdb::search

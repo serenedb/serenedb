@@ -72,6 +72,7 @@ irs::pg::SqlErrorData ByteaInputError(std::string_view input,
 namespace {
 
 std::optional<irs::pg::SqlErrorData> ByteaIn(std::string_view input,
+                                             size_t escape,
                                              duckdb::Vector& result_vec,
                                              duckdb::string_t& bytes) {
   using PG = duckdb::TextForm::Postgres;
@@ -79,8 +80,8 @@ std::optional<irs::pg::SqlErrorData> ByteaIn(std::string_view input,
     duckdb::TextParse::BlobCapacity<PG>(input.data(), input.size());
   auto target = duckdb::StringVector::EmptyString(result_vec, capacity);
   duckdb::idx_t written = 0;
-  const auto parsed = duckdb::TextParse::Blob<PG>(
-    input.data(), input.size(), target.GetDataWriteable(), written);
+  const auto parsed = duckdb::TextParse::PostgresBlob(
+    input.data(), input.size(), escape, target.GetDataWriteable(), written);
   if (!parsed.Ok()) {
     return ByteaInputError(input, parsed);
   }
@@ -92,11 +93,17 @@ std::optional<irs::pg::SqlErrorData> ByteaIn(std::string_view input,
 bool TextToBytea(duckdb::Vector& source, duckdb::Vector& result,
                  duckdb::idx_t count, duckdb::CastParameters& parameters) {
   bool converted = true;
+  duckdb::StringVector::AddHeapReference(result, source);
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
     source, result, count,
-    [&](duckdb::string_t input) -> std::optional<duckdb::string_t> {
+    [&](const duckdb::string_t& input) -> std::optional<duckdb::string_t> {
+      const auto text = input.AsView();
+      const auto escape = text.find('\\');
+      if (escape == std::string_view::npos) {
+        return input;
+      }
       duckdb::string_t bytes;
-      if (auto error = ByteaIn(input.AsView(), result, bytes)) {
+      if (auto error = ByteaIn(text, escape, result, bytes)) {
         InputError(std::move(*error), parameters);
         converted = false;
         return std::nullopt;

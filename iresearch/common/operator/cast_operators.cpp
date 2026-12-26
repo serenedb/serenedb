@@ -2286,10 +2286,7 @@ template<typename T>
 static bool TryParseDecimal(string_t input, T& result,
                             CastParameters& parameters, uint8_t width,
                             uint8_t scale, char separator) {
-  if (TextParse::Decimal(input.GetData(), input.GetSize(),
-                         TextParse::Limit(input), separator, width, scale,
-                         result)
-        .Ok()) {
+  if (TextParse::Decimals(&input, 1, separator, width, scale, &result)) {
     return true;
   }
   HandleCastError::AssignStringToDecimalError(input, width, scale, separator,
@@ -2324,6 +2321,21 @@ bool TryCastToDecimal::Operation(string_t input, hugeint_t& result,
                                  uint8_t scale) {
   return TryParseDecimal(input, result, parameters, width, scale, '.');
 }
+
+template<typename DST>
+bool TryCastToDecimal::Batch(const string_t* input, idx_t count, DST* result,
+                             uint8_t width, uint8_t scale) {
+  return TextParse::Decimals(input, count, '.', width, scale, result);
+}
+
+template bool TryCastToDecimal::Batch(const string_t*, idx_t, int16_t*, uint8_t,
+                                      uint8_t);
+template bool TryCastToDecimal::Batch(const string_t*, idx_t, int32_t*, uint8_t,
+                                      uint8_t);
+template bool TryCastToDecimal::Batch(const string_t*, idx_t, int64_t*, uint8_t,
+                                      uint8_t);
+template bool TryCastToDecimal::Batch(const string_t*, idx_t, hugeint_t*,
+                                      uint8_t, uint8_t);
 
 template<>
 bool TryCastToDecimalCommaSeparated::Operation(string_t input, int16_t& result,

@@ -29,6 +29,10 @@ struct TryCastToDecimal {
                                uint8_t scale) {
     throw NotImplementedException("Unimplemented type for TryCastToDecimal!");
   }
+
+  template<typename DST>
+  static bool Batch(const string_t* input, idx_t count, DST* result,
+                    uint8_t width, uint8_t scale);
 };
 
 struct TryCastToDecimalCommaSeparated {

@@ -43,6 +43,7 @@
 #include "iresearch/common/types/time.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/formats/byte_escaper.hpp"
+#include "iresearch/utils/simd.hpp"
 
 namespace duckdb {
 
@@ -227,24 +228,138 @@ struct SplitNumber {
   return true;
 }
 
+struct DigitPlaces {
+  static constexpr idx_t kChars = 16;
+
+  alignas(64) static constexpr auto kSources = [] {
+    using Sources = std::array<uint8_t, kChars>;
+    constexpr uint8_t kNoChar = 0x80;
+    std::array<std::array<Sources, 2 * kChars>, kChars + 1> table{};
+    for (idx_t end = 0; end <= kChars; end++) {
+      for (idx_t dot = 0; dot <= end; dot++) {
+        const idx_t zeros = kChars - end + (dot != end);
+        for (idx_t place = 0; place < kChars; place++) {
+          const idx_t digit = place < zeros ? 0 : place - zeros;
+          table[end][dot][place] =
+            place < zeros ? kNoChar
+                          : static_cast<uint8_t>(digit + (digit >= dot));
+        }
+      }
+    }
+    return table;
+  }();
+};
+
+[[gnu::always_inline]] inline uint64_t DigitsBefore(
+  const irs::simd::U8x16& chars, idx_t end, idx_t dot) {
+  namespace simd = irs::simd;
+  const auto digits = simd::Lookup16(
+    chars, simd::Load<simd::U8x16>(DigitPlaces::kSources[end][dot].data()));
+  const auto pairs = simd::MulAddPairs<16>(
+    digits,
+    simd::I8x16{10, 1, 10, 1, 10, 1, 10, 1, 10, 1, 10, 1, 10, 1, 10, 1});
+  const auto fours = std::bit_cast<simd::U64x2>(
+    simd::MulAddPairs(pairs, simd::I16x8{100, 1, 100, 1, 100, 1, 100, 1}));
+  const auto eights = (fours & 0xFFFFFFFF) * 10000 + (fours >> 32);
+  return eights[0] * 100000000 + eights[1];
+}
+
+[[gnu::always_inline]] inline irs::simd::U8x16 FirstChars(const char* value,
+                                                          idx_t size) {
+  namespace simd = irs::simd;
+  if (size > DigitPlaces::kChars) {
+    return simd::Load<simd::U8x16>(value);
+  }
+  const auto tail = std::max<idx_t>(size, 8) - 8;
+  return std::bit_cast<simd::U8x16>(
+    simd::U64x2{absl::little_endian::Load64(value),
+                absl::little_endian::Load64(value + tail) >>
+                  ((DigitPlaces::kChars - size) % 8 * 8)});
+}
+
+[[gnu::always_inline]] inline irs::simd::U8x16 FirstChars(
+  const string_t& text) {
+  namespace simd = irs::simd;
+  if (!text.IsInlined()) {
+    return FirstChars(text.GetPointer(), text.GetSize());
+  }
+  return __builtin_shufflevector(simd::Load<simd::U8x16>(&text), simd::U8x16{},
+                                 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+                                 17, 18, 19);
+}
+
 template<typename T>
-[[gnu::always_inline]] inline bool FastDecimal(const char* value, idx_t size,
-                                               const char* limit, T& out,
-                                               char separator, uint8_t width,
-                                               uint8_t scale) {
-  SplitNumber split;
-  if (width > 18 || !SplitDecimalDigits(value, size, limit, separator, split) ||
-      split.integer_digits > static_cast<idx_t>(width - scale) ||
-      split.fraction_digits > scale) {
+[[gnu::always_inline]] inline bool FastDecimal(irs::simd::U8x16 chars,
+                                               const char* value, idx_t size,
+                                               T& out, char separator,
+                                               uint8_t width, uint8_t scale) {
+  namespace simd = irs::simd;
+  static constexpr idx_t kChars = DigitPlaces::kChars;
+  static constexpr bool kNarrow = sizeof(T) <= sizeof(int64_t);
+  using Number = std::conditional_t<kNarrow, uint64_t, unsigned __int128>;
+  if (size - 1 >= 2 * kChars) {
     return false;
   }
-  uint64_t joined;
-  if (!JoinedDigits(split, limit, joined)) {
+  const auto minus =
+    static_cast<int64_t>(uint64_t{static_cast<uint8_t>(value[0] ^ '-')} - 1) >>
+    63;
+  chars = (chars - uint8_t{'0'}) ^
+          std::bit_cast<simd::U8x16>(simd::U64x2{
+            static_cast<uint64_t>(minus) & static_cast<uint8_t>('-' - '0'), 0});
+  uint64_t numeric = simd::MoveMask(chars < uint8_t{10});
+  if (size > kChars) {
+    const auto last =
+      simd::Load<simd::U8x16>(value + size - kChars) - uint8_t{'0'};
+    numeric |= uint64_t{simd::MoveMask(last < uint8_t{10})} << (size - kChars);
+  }
+  const uint64_t size_bit = uint64_t{1} << size;
+  const uint64_t other = (size_bit - 1) & ~numeric;
+  const idx_t has_dot = other != 0;
+  const idx_t dot = std::countr_zero(other | size_bit);
+  if ((other & (other - 1)) != 0 || (has_dot && value[dot] != separator) ||
+      size + minus == has_dot) {
     return false;
   }
+  const idx_t cut = dot + has_dot + scale;
+  const idx_t end = std::min(size, cut);
+  Number number;
+  if (end <= kChars) [[likely]] {
+    number = DigitsBefore(chars, end, dot);
+  } else {
+    const idx_t begin = end - kChars;
+    const bool dot_in_last = has_dot && dot >= begin;
+    if (kNarrow && end + minus - has_dot > 19) {
+      return false;
+    }
+    const auto last = simd::Load<simd::U8x16>(value + begin) - uint8_t{'0'};
+    number = Number{DigitsBefore(chars, begin, std::min(dot, begin))} *
+               PowerOfTen(kChars - dot_in_last) +
+             DigitsBefore(last, kChars, dot_in_last ? dot - begin : kChars);
+  }
+  if (end != size) {
+    number += value[end] >= '5';
+  }
+  const auto power = [](idx_t exponent) -> Number {
+    if constexpr (kNarrow) {
+      return PowerOfTen(exponent);
+    } else {
+      return static_cast<unsigned __int128>(
+        Hugeint::POWERS_OF_TEN[exponent].ToInt128());
+    }
+  };
+  const idx_t raise = cut - end;
+  if (number >= power(width - raise)) {
+    return false;
+  }
+  using Signed = std::conditional_t<kNarrow, int64_t, __int128>;
+  const Signed sign = minus;
   const auto result =
-    static_cast<int64_t>(joined * PowerOfTen(scale - split.fraction_digits));
-  out = static_cast<T>(split.negative ? -result : result);
+    (static_cast<Signed>(number * power(raise)) ^ sign) - sign;
+  if constexpr (kNarrow) {
+    out = static_cast<T>(result);
+  } else {
+    out = hugeint_t::FromInt128(absl::int128(result));
+  }
   return true;
 }
 
@@ -454,12 +569,28 @@ struct TextParse {
   [[gnu::always_inline]] static TextParsed Decimal(
     const char* value, idx_t size, const char* limit, char separator,
     uint8_t width, uint8_t scale, T& out) {
-    if constexpr (sizeof(T) <= sizeof(int64_t)) {
-      if (FastDecimal<T>(value, size, limit, out, separator, width, scale)) {
-        return Parsed(size);
-      }
+    if (value + 8 <= limit &&
+        FastDecimal<T>(FirstChars(value, size), value, size, out, separator,
+                       width, scale)) {
+      return Parsed(size);
     }
     return DecimalSlow<T>(value, size, separator, width, scale, out);
+  }
+
+  template<typename T>
+  static bool Decimals(const string_t* texts, idx_t count, char separator,
+                       uint8_t width, uint8_t scale, T* out) {
+    for (idx_t i = 0; i < count; i++) {
+      const auto& text = texts[i];
+      const auto size = text.GetSize();
+      if (!FastDecimal<T>(FirstChars(text), text.GetData(), size, out[i],
+                          separator, width, scale) &&
+          !DecimalSlow<T>(text.GetData(), size, separator, width, scale, out[i])
+             .Ok()) {
+        return false;
+      }
+    }
+    return true;
   }
 
   static bool DecimalSyntax(const char* value, idx_t size, char separator) {

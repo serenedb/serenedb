@@ -1,13 +1,6 @@
-#!/usr/bin/env python3
-import os
+"""Check that a server file is checked where it is opened, not by a test of the roles that may open it."""
 import re
-import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from fix_enum_trailing_comma import blanked  # noqa: E402
-
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-TREES = ("server", "iresearch")
 CAPABILITY_TEST = re.compile(
     r"\bPrivilegeTarget::Role\(\s*(?:duckdb::)?RoleCapability::(?:Read|Write)ServerFiles\b"
 )
@@ -18,29 +11,9 @@ ALLOWED = {
 }
 
 
-def main():
-    failed = False
-    script = os.path.relpath(__file__, ROOT)
-    for tree in TREES:
-        for directory, _, files in os.walk(os.path.join(ROOT, tree)):
-            for name in sorted(files):
-                if not name.endswith((".cpp", ".hpp", ".h")):
-                    continue
-                path = os.path.join(directory, name)
-                relative = os.path.relpath(path, ROOT)
-                if relative in ALLOWED:
-                    continue
-                with open(path, encoding="utf-8") as source:
-                    text = blanked(source.read())
-                for match in CAPABILITY_TEST.finditer(text):
-                    line = text.count("\n", 0, match.start()) + 1
-                    print(
-                        f"{relative}:{line}: open the file instead: every open asks ClientContext::CheckFileAccess "
-                        f"(a place that names a file without opening it is listed in {script})"
-                    )
-                    failed = True
-    return 1 if failed else 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+def check(source):
+    if "PrivilegeTarget::Role" in source.text and source.path not in ALLOWED:
+        for m in CAPABILITY_TEST.finditer(source.code):
+            yield source.line(m.start()), (
+                "open the file instead: every open asks ClientContext::CheckFileAccess (a place that names a file "
+                "without opening it is listed in scripts/check_server_file_checks.py)")

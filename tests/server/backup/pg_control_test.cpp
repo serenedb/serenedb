@@ -31,7 +31,7 @@
 #include <iterator>
 #include <string>
 
-#include "backup/pg_control.h"
+#include "backup/pg_control.hpp"
 
 namespace sdb::backup {
 namespace {

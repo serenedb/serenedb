@@ -46,12 +46,12 @@
 #include <memory>
 #include <vector>
 
-#include "catalog/session.h"
+#include "catalog/session.hpp"
 #include "iresearch/analysis/token_type.hpp"
 #include "iresearch/analysis/tokenizer_config.hpp"
 #include "iresearch/utils/pg/error_mapping.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "pg/connection_context.h"
+#include "pg/connection_context.hpp"
 
 namespace irs::analysis {
 namespace {

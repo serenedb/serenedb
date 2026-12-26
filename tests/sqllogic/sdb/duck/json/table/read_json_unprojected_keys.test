@@ -10,7 +10,7 @@ COPY (SELECT ('{"a":1,"A":2}' || chr(10) || '{"A":3}' || chr(10) || '{"a":4}' ||
 query
 SELECT * FROM read_json('${__TEST_DIR__}/keys_differ_in_case.json');
 ----
-a	A_1
+a	A
 1	2
 NULL	3
 4	NULL
@@ -26,9 +26,9 @@ NULL
 
 
 query
-SELECT "A_1" FROM read_json('${__TEST_DIR__}/keys_differ_in_case.json');
+SELECT "A" FROM read_json('${__TEST_DIR__}/keys_differ_in_case.json');
 ----
-A_1
+A
 2
 3
 NULL

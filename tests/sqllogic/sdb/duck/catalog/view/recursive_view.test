@@ -10,13 +10,11 @@ INSERT INTO test(val) VALUES (1), (2), (3);
 statement ok
 CREATE OR REPLACE VIEW foo AS (SELECT * FROM test);
 
-statement ok
-CREATE OR REPLACE VIEW foo AS (SELECT * FROM foo);
-
+# serened refuses a view that would read itself, where DuckDB fails when it is read
 statement error
-SELECT * FROM foo;
+CREATE OR REPLACE VIEW foo AS (SELECT * FROM foo);
 ----
-<REGEX>:.*infinite recursion detected.*
+db error: ERROR: infinite recursion detected in rules for relation "foo"
 
 
 # more complex recursive view definition
@@ -26,11 +24,11 @@ CREATE OR REPLACE VIEW foo AS (SELECT * FROM test);
 statement ok
 CREATE OR REPLACE VIEW foo2 AS (SELECT * FROM foo);
 
-# serened names the scalar subquery's column ?column?, so the view would rename val: https://github.com/serenedb/serenedb/issues/3641
+# as above
 statement error
 CREATE OR REPLACE VIEW foo AS (SELECT (SELECT * FROM foo2));
 ----
-db error: ERROR: cannot change name of view column "val" to "?column?"
+db error: ERROR: infinite recursion detected in rules for relation "foo"
 
 
 # foo still reads test: CREATE OR REPLACE VIEW failed above

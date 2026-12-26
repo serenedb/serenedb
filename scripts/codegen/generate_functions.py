@@ -9,6 +9,15 @@ function_groups = {
     'function': ['scalar', 'aggregate', 'window'],
 }
 
+FUNCTION_TYPES = {
+    'scalar_function': 'static ScalarFunction GetFunction();',
+    'scalar_function_set': 'static ScalarFunctionSet GetFunctions();',
+    'aggregate_function': 'static AggregateFunction GetFunction();',
+    'aggregate_function_set': 'static AggregateFunctionSet GetFunctions();',
+    'window_function': 'static WindowFunction GetFunction();',
+    'window_function_set': 'static WindowFunctionSet GetFunctions();',
+}
+
 
 def get_header():
     return '''//===----------------------------------------------------------------------===//
@@ -137,27 +146,11 @@ def create_header_file(args, path, all_function_list, function_type_set):
         if struct_name in function_type_set:
             raise Exception("Duplicate entry " + struct_name)
         function_type_set[struct_name] = entry['type']
-        if entry['type'] == 'scalar_function':
-            function_text = 'static ScalarFunction GetFunction();'
-            all_function_list.append([entry['name'], f"DUCKDB_SCALAR_FUNCTION({struct_name})"])
-        elif entry['type'] == 'scalar_function_set':
-            function_text = 'static ScalarFunctionSet GetFunctions();'
-            all_function_list.append([entry['name'], f"DUCKDB_SCALAR_FUNCTION_SET({struct_name})"])
-        elif entry['type'] == 'aggregate_function':
-            function_text = 'static AggregateFunction GetFunction();'
-            all_function_list.append([entry['name'], f"DUCKDB_AGGREGATE_FUNCTION({struct_name})"])
-        elif entry['type'] == 'aggregate_function_set':
-            function_text = 'static AggregateFunctionSet GetFunctions();'
-            all_function_list.append([entry['name'], f"DUCKDB_AGGREGATE_FUNCTION_SET({struct_name})"])
-        elif entry['type'] == 'window_function':
-            function_text = 'static WindowFunction GetFunction();'
-            all_function_list.append([entry['name'], f"DUCKDB_WINDOW_FUNCTION({struct_name})"])
-        elif entry['type'] == 'window_function_set':
-            function_text = 'static WindowFunctionSet GetFunctions();'
-            all_function_list.append([entry['name'], f"DUCKDB_WINDOW_FUNCTION_SET({struct_name})"])
-        else:
+        if entry['type'] not in FUNCTION_TYPES:
             print("Unknown entry type " + entry['type'] + ' for entry ' + struct_name)
             exit(1)
+        function_text = FUNCTION_TYPES[entry['type']]
+        all_function_list.append([entry['name'], struct_name])
         if 'variants' in entry:
             parameter_line = get_parameter_line(entry['variants'])
             description_line = get_description_line(entry['variants'])
@@ -202,23 +195,8 @@ def create_header_file(args, path, all_function_list, function_type_set):
                         alias_struct_name += str(alias_count)
                     alias_count += 1
 
-                aliased_type = entry['type']
-                if aliased_type == 'scalar_function':
-                    all_function_list.append([alias, f"DUCKDB_SCALAR_FUNCTION_ALIAS({alias_struct_name})"])
-                elif aliased_type == 'scalar_function_set':
-                    all_function_list.append([alias, f"DUCKDB_SCALAR_FUNCTION_SET_ALIAS({alias_struct_name})"])
-                elif aliased_type == 'aggregate_function':
-                    all_function_list.append([alias, f"DUCKDB_AGGREGATE_FUNCTION_ALIAS({alias_struct_name})"])
-                elif aliased_type == 'aggregate_function_set':
-                    all_function_list.append([alias, f"DUCKDB_AGGREGATE_FUNCTION_SET_ALIAS({alias_struct_name})"])
-                elif aliased_type == 'window_function':
-                    all_function_list.append([alias, f"DUCKDB_WINDOW_FUNCTION_ALIAS({alias_struct_name})"])
-                elif aliased_type == 'window_function_set':
-                    all_function_list.append([alias, f"DUCKDB_WINDOW_FUNCTION_SET_ALIAS({alias_struct_name})"])
-                else:
-                    print("Unknown entry type " + aliased_type + ' for entry ' + struct_name)
-                    exit(1)
-                function_type_set[alias_struct_name] = aliased_type
+                all_function_list.append([alias, alias_struct_name])
+                function_type_set[alias_struct_name] = entry['type']
                 new_text += (
                     '''struct {STRUCT} {
 	using ALIAS = {ALIAS};
@@ -239,7 +217,7 @@ def create_header_file(args, path, all_function_list, function_type_set):
 def create_function_list_file(args, group, all_function_list):
     new_text = ''
     for entry in sorted(all_function_list, key=lambda x: x[0]):
-        new_text += '\t' + entry[1] + ',\n'
+        new_text += f'  MakeStaticFunction<{entry[1]}>(),\n'
     write_if_changed(os.path.join(args.out, 'iresearch', group, 'function_list.gen.inc'), new_text)
 
 

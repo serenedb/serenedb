@@ -40,7 +40,7 @@ pk_crash_id_not_null	n
 pk_crash_pkey	p
 
 connection after_crash
-statement error CHECK constraint failed
+statement error new row for relation "ncc_crash" violates check constraint "c_pos"
 INSERT INTO ncc_crash VALUES (-1);
 
 connection after_crash

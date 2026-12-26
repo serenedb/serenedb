@@ -4,6 +4,7 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/markdown/markdown_utils.hpp"
 #include "iresearch/markdown/md_block_vocabulary.hpp"
@@ -152,8 +153,8 @@ std::unique_ptr<FunctionData> MarkdownCopyFunction::Bind(ClientContext &context,
 	}
 
 	const auto find_column = [&](const std::string &column) {
-		const auto found = FindCopyColumn(names, column);
-		return found.IsValid() ? found.GetIndex() : DConstants::INVALID_INDEX;
+		const auto found = FindListed(names, column);
+		return found ? found.position : DConstants::INVALID_INDEX;
 	};
 
 	// For document mode, resolve column indices
@@ -573,7 +574,7 @@ void MarkdownCopyFunction::WriteSection(message::Writer &writer, int32_t level, 
 	}
 
 	if (!title.empty()) {
-		writer.Write(std::string_view("######", NumericCast<size_t>(MinValue(MaxValue(level, 1), 6))));
+		writer.Write(std::string_view("######", NumericCast<size_t>(std::min(std::max(level, 1), 6))));
 		writer.Write(" ");
 		writer.Write(title);
 		writer.Write("\n");

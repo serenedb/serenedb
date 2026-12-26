@@ -20,17 +20,13 @@
 
 #pragma once
 
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/duckdb.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/vector.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/type_limits.hpp>
-#include <span>
-#include <string_view>
 
-#include "catalog/entry/search_table.h"
 #include "connector/column_id.h"
-#include "connector/index_expression.hpp"
 
 namespace sdb::connector {
 

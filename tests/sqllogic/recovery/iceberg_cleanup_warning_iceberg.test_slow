@@ -1,0 +1,109 @@
+# A rollback goes through when it can't delete the files the transaction wrote, and the server log has the warning.
+
+control substitution on
+
+
+statement ok retry 20 backoff 250ms
+${ICEBERG_BOOTSTRAP}
+
+
+statement ok
+CREATE SERVER srv_${__DATABASE__} FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS});
+
+
+statement ok
+CREATE SCHEMA srv_${__DATABASE__}.${__DATABASE__};
+
+
+statement ok
+CREATE TABLE srv_${__DATABASE__}.${__DATABASE__}.t (id INTEGER);
+
+
+statement ok
+SET logging_storage = 'memory';
+
+
+statement ok
+SET enable_logging = true;
+
+
+statement ok
+SET warnings_as_errors = true;
+
+
+statement ok
+SET sdb_faults = 'iceberg_cleanup_delete_fails';
+
+
+statement ok
+BEGIN;
+
+
+statement count 1
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.t VALUES (1);
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT message FROM sdb_logs WHERE log_level = 'WARNING' AND message LIKE 'Iceberg Transaction Cleanup%';
+----
+message
+Iceberg Transaction Cleanup, failed to delete one or more of 1 data_file(s): IO Error: intentional debug error
+
+
+# It goes through as well when the log leaves the warning out or is off.
+foreach unlogged logging_level='error' enable_logging=false
+
+statement ok
+SET ${unlogged};
+
+
+statement ok
+BEGIN;
+
+
+statement count 1
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.t VALUES (1);
+
+
+statement ok
+ROLLBACK;
+
+
+endloop
+
+statement ok
+SET enable_logging = true;
+
+
+statement ok
+RESET logging_level;
+
+
+query
+SELECT count(*) FROM sdb_logs WHERE log_level = 'WARNING' AND message LIKE 'Iceberg Transaction Cleanup%';
+----
+count
+1
+
+
+query
+SELECT count(*) FROM srv_${__DATABASE__}.${__DATABASE__}.t;
+----
+count
+0
+
+
+statement ok
+SET sdb_faults = '-iceberg_cleanup_delete_fails';
+
+
+statement ok
+DROP TABLE srv_${__DATABASE__}.${__DATABASE__}.t;
+
+
+statement ok
+DROP SCHEMA srv_${__DATABASE__}.${__DATABASE__};

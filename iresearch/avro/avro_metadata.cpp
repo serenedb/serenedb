@@ -46,7 +46,7 @@ std::unique_ptr<GlobalTableFunctionState> AvroMetadataInit(ClientContext &contex
 
 void AvroMetadataFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
 	auto &gstate = data_p.global_state->Cast<AvroMetadataGlobalState>();
-	const idx_t count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, gstate.metadata.size() - gstate.offset);
+	const idx_t count = std::min<idx_t>(STANDARD_VECTOR_SIZE, gstate.metadata.size() - gstate.offset);
 	auto keys = FlatVector::Writer<string_t>(output.data[0], count);
 	auto values = FlatVector::Writer<string_t>(output.data[1], count);
 	for (idx_t i = 0; i < count; i++) {

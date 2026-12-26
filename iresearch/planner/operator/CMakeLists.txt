@@ -6,10 +6,6 @@ add_library_unity(
   logical_column_data_get.cpp
   logical_comparison_join.cpp
   logical_copy_to_file.cpp
-  logical_copy_database.cpp
-  logical_create.cpp
-  logical_create_index.cpp
-  logical_create_table.cpp
   logical_cross_product.cpp
   logical_cteref.cpp
   logical_delete.cpp
@@ -19,7 +15,6 @@ add_library_unity(
   logical_dummy_scan.cpp
   logical_empty_result.cpp
   logical_explain.cpp
-  logical_export.cpp
   logical_expression_get.cpp
   logical_extension_operator.cpp
   logical_filter.cpp
@@ -39,24 +34,15 @@ add_library_unity(
   logical_materialized_cte.cpp
   logical_sample.cpp
   logical_secure_view.cpp
-  logical_set.cpp
   logical_reset.cpp
   logical_set_operation.cpp
-  logical_alter.cpp
-  logical_attach.cpp
-  logical_connect.cpp
-  logical_external_resource.cpp
-  logical_detach.cpp
-  logical_disconnect.cpp
-  logical_drop.cpp
-  logical_transaction.cpp
   logical_top_n.cpp
   logical_trigger.cpp
   logical_unconditional_join.cpp
   logical_unnest.cpp
   logical_update.cpp
-  logical_vacuum.cpp
-  logical_window.cpp)
+  logical_window.cpp
+  logical_write.cpp)
 set(ALL_OBJECT_FILES
     ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_planner_operator>
     PARENT_SCOPE)

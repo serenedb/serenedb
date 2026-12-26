@@ -1,5 +1,9 @@
 control substitution on
 
+# The PostgreSQL database behind an attached server is dropped in the middle of
+# a listing, after its schemas and before its tables. The listing leaves out
+# what it can't read any more instead of failing.
+
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS lfra_${__DATABASE__} (TYPE postgres);
 
@@ -8,8 +12,22 @@ statement ok
 CALL postgres_execute('lfra_${__DATABASE__}', 'CREATE DATABASE lfrdb_${__DATABASE__}', use_transaction := false);
 
 
+connection lister
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} dbname=lfrdb_${__DATABASE__} user=${PGUSER}' AS lfr_${__DATABASE__} (TYPE postgres);
+
+
+connection lister
+statement ok
+CREATE TABLE lfr_${__DATABASE__}.public.t (id INTEGER);
+
+
+connection lister
+query
+SELECT count(*) AS n FROM sdb_tables() WHERE database_name = 'lfr_${__DATABASE__}' AND schema_name = 'public';
+----
+n
+1
 
 
 connection default
@@ -18,8 +36,11 @@ SET sdb_faults = 'catalog_all_schemas_listed';
 
 
 connection lister
-statement async ok
-SELECT (SELECT count(*) FROM sdb_functions()) + (SELECT count(*) FROM sdb_sequences()) > 0;
+query async
+SELECT count(*) AS n FROM sdb_tables() WHERE database_name = 'lfr_${__DATABASE__}' AND schema_name = 'public';
+----
+n
+0
 
 
 connection default
@@ -37,11 +58,10 @@ statement ok
 SET sdb_faults = 'catalog_all_schemas_listed:release';
 
 
-connection lister
 wait
 
 
-connection default
+connection lister
 statement ok
 DETACH lfr_${__DATABASE__};
 

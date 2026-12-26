@@ -2,15 +2,18 @@
 redirect_from:
     - /docs/data_import_and_export/opentelemetry
     - /docs/data/opentelemetry
-title: OpenTelemetry
-description: "Send OpenTelemetry logs, traces and metrics to SereneDB over OTLP/HTTP and query them in SQL tables, with BM25 search on log bodies and facets on attributes."
+title: "OpenTelemetry storage backend with SQL"
+sidebar_label: OpenTelemetry
+description: "Send OpenTelemetry logs, traces and metrics to SereneDB over OTLP/HTTP and query them in SQL, with BM25 search on log bodies and facets on attributes."
 split: headings
 sidebar_position: 1
 ---
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-SereneDB stores OpenTelemetry logs, traces and metrics in a fixed set of tables with inverted indexes, so a log body is full-text searchable and rankable with BM25 as soon as its export commits.
+SereneDB stores OpenTelemetry logs, traces and metrics in a fixed set of tables with inverted indexes, so a log body is full-text searchable and rankable with BM25 as soon as its export commits. [Observability](./index.md) shows how these tables, their indexes and the cold tiers fit together.
+
+For [log analysis](https://serenedb.com/use-cases/log-analysis) on these tables, from a search over log bodies to error counts per service, see the use-case page.
 
 The schema ships in the repository as [`resources/otel/otel_schema.sql`](https://github.com/serenedb/serenedb/blob/main/resources/otel/otel_schema.sql). Apply it with `psql`, or let the `otel` listener create it at startup.
 
@@ -127,7 +130,7 @@ Each table must keep every shipped column in its shipped type, in any order; col
 Until the tables an export writes to exist and match, the export answers `503`, which OTLP clients retry with backoff: what they send while you set the tables up arrives once the tables are in place, as long as the client is still retrying. A JSON export to a missing table gets:
 
 ```json
-{"code":14,"message":"the OpenTelemetry schema is missing: Table with name otel_logs does not exist! …","details":[]}
+{"code":14,"message":"the OpenTelemetry schema is missing: relation \"otel_logs\" does not exist","details":[]}
 ```
 
 For example, this `otel_logs` stores `body` compressed with zstd and indexes it with `otel_words`, which splits identifiers such as `downstream_remote_disconnect` into their parts, and its index adds the `error.type` log attribute, kept whole by `otel_keyword`, a `keyword` dictionary; the other six tables are as shipped:

@@ -10,7 +10,6 @@
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/helper.hpp"
-#include "iresearch/common/likely.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/read_within_page.hpp"
 #include "iresearch/common/stack_depth.hpp"
@@ -19,6 +18,7 @@
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/formats/json_ranges.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/shared.hpp"
 #include "simdutf.h"
 
 #include <absl/base/internal/endian.h>
@@ -318,7 +318,7 @@ struct JSONBuildContext {
 		node.str = keep && !text.empty() ? Keep(text) : text.data();
 		return node;
 	}
-	DUCKDB_NOINLINE const char *Keep(std::string_view text) {
+	[[gnu::noinline]] const char *Keep(std::string_view text) {
 		auto copy = keep->Allocate(text.size());
 		memcpy(copy, text.data(), text.size());
 		return const_char_ptr_cast(copy);
@@ -384,9 +384,9 @@ private:
 		}
 		return *out++;
 	}
-	DUCKDB_NOINLINE void GrowFull() {
+	[[gnu::noinline]] void GrowFull() {
 		const auto used = Size();
-		Grow(used, MaxValue<idx_t>(used, 16));
+		Grow(used, std::max<idx_t>(used, 16));
 	}
 	void Grow(idx_t used, idx_t extra) {
 		context.nodes.resize(used + extra);
@@ -975,7 +975,7 @@ static void FindJSONLenientTokens(const char *data, idx_t len, std::vector<idx_t
 	ScanJsonBlocks(data, len, escape_carry, in_string, [&](const JsonBlock &block) {
 		const idx_t offset = block.offset;
 		if (copy) {
-			memcpy(copy + offset, data + offset, MinValue<idx_t>(CSV_BLOCK_BYTES, len - offset));
+			memcpy(copy + offset, data + offset, std::min<idx_t>(CSV_BLOCK_BYTES, len - offset));
 		}
 		const uint64_t significant = ~block.vector.EqualAny(' ', '\n', '\r', '\t') & block.valid;
 		const uint64_t outside = ~(block.strings | block.quotes);
@@ -1145,7 +1145,7 @@ static optional_idx ParseInto(JSONTreeParserState &st, JSONReadFlags flags, cons
 static const char *PadJSONInput(JSONTreeParserState &st, const char *data, idx_t len) {
 	const idx_t readable = len + JSONTreeParser::PADDING;
 	if (readable > st.input.GetSize()) {
-		st.input = st.buffers.allocator.Allocate(MaxValue<idx_t>(readable, st.input.GetSize() * 2));
+		st.input = st.buffers.allocator.Allocate(std::max<idx_t>(readable, st.input.GetSize() * 2));
 	}
 	auto input = char_ptr_cast(st.input.get());
 	CopyPaddedJSON(input, data, len);
@@ -1502,23 +1502,15 @@ bool JSONPathTree::Add(const std::vector<JSONPathStep> &steps, idx_t path) {
 		id = next;
 	}
 	nodes[id].paths.push_back(NumericCast<uint32_t>(path));
-	depth = MaxValue<idx_t>(depth, steps.size());
+	depth = std::max<idx_t>(depth, steps.size());
 	paths++;
 	return true;
 }
 
-DUCKDB_NOINLINE static string_t CopyJSONText(ArenaAllocator &arena, std::string_view text) {
+static IRS_FORCE_INLINE string_t KeepJSONText(ArenaAllocator &arena, std::string_view text, bool borrow) {
 	const auto size = UnsafeNumericCast<uint32_t>(text.size());
-	auto copy = char_ptr_cast(arena.Allocate(size));
-	memcpy(copy, text.data(), size);
-	return string_t(copy, size);
-}
-
-static inline string_t KeepJSONText(ArenaAllocator &arena, std::string_view text, bool borrow) {
-	if (borrow || text.size() <= string_t::INLINE_LENGTH) {
-		return string_t(text.data(), UnsafeNumericCast<uint32_t>(text.size()));
-	}
-	return CopyJSONText(arena, text);
+	const string_t value{text.data(), size};
+	return size <= string_t::INLINE_LENGTH || borrow ? value : arena.CopyLongString(value);
 }
 
 static simdjson::error_code KeepMinifiedJSON(ArenaAllocator &arena, std::string_view text, string_t &result,
@@ -1848,7 +1840,7 @@ struct JSONPathCapture {
 			}
 			if (size == capacity) {
 				ListVector::SetListSize(list, size);
-				ListVector::Reserve(list, MaxValue(size + 1, (size + 1) * matches.key_expected / matches.key_rows));
+				ListVector::Reserve(list, std::max(size + 1, (size + 1) * matches.key_expected / matches.key_rows));
 				capacity = ListVector::GetListCapacity(list);
 				keys = FlatVector::GetDataMutable<string_t>(ListVector::GetChildMutable(list));
 			}
@@ -1966,7 +1958,7 @@ public:
 			stamps.resize(tree.NodeCount(), 0);
 		}
 		if (!tree.Descends() && tree.Depth() <= PLAIN_DEPTH) {
-			remaining = EXHAUSTIVE || tree.Wildcard() ? NumericLimits<idx_t>::Maximum() : tree.PathCount();
+			remaining = EXHAUSTIVE || tree.Wildcard() ? std::numeric_limits<idx_t>::max() : tree.PathCount();
 			return Plain(document, type, 0);
 		}
 		if constexpr (EXHAUSTIVE) {
@@ -1975,7 +1967,7 @@ public:
 		active.clear();
 		frames.clear();
 		active.push_back(0);
-		remaining = tree.Wildcard() ? NumericLimits<idx_t>::Maximum() : tree.PathCount();
+		remaining = tree.Wildcard() ? std::numeric_limits<idx_t>::max() : tree.PathCount();
 		if (auto error = Enter(document, type, 0, 1, 0)) {
 			return error;
 		}
@@ -2090,8 +2082,8 @@ private:
 		}
 	}
 
-	DUCKDB_NOINLINE void GrowItems() {
-		const auto capacity = MaxValue<idx_t>(16, matches.items.size() * 2);
+	[[gnu::noinline]] void GrowItems() {
+		const auto capacity = std::max<idx_t>(16, matches.items.size() * 2);
 		matches.items.resize(capacity);
 		matches.valid.resize(capacity);
 		if (matches.named) {
@@ -3016,7 +3008,7 @@ void JSONStringWriter::Rewind(idx_t size) {
 }
 
 void JSONStringWriter::Grow(idx_t n) {
-	const idx_t size = MaxValue<idx_t>(MaxValue<idx_t>(Capacity() * 2, used + n), 1024);
+	const idx_t size = std::max<idx_t>(std::max<idx_t>(Capacity() * 2, used + n), 1024);
 	if (!target) {
 		buffer.resize_and_overwrite(size, [](char *, size_t new_size) { return new_size; });
 		return;
@@ -3026,7 +3018,7 @@ void JSONStringWriter::Grow(idx_t n) {
 		target_capacity = size;
 		return;
 	}
-	buffer.resize_and_overwrite(MaxValue<idx_t>(buffer.size(), size), [&](char *out, size_t new_size) {
+	buffer.resize_and_overwrite(std::max<idx_t>(buffer.size(), size), [&](char *out, size_t new_size) {
 		memcpy(out, target, used);
 		return new_size;
 	});
@@ -3065,12 +3057,8 @@ char *JSONStringWriter::WriteUnsignedInteger(char *out, uint64_t value) {
 	return NumberText::WriteUnsigned(value, out);
 }
 
-char *JSONStringWriter::WriteCheckedDouble(char *out, double value, JSONWriteFlags flags) {
-	auto end = WriteDouble(out, value, flags);
-	if (!end) {
-		throw SerializationException("Failed to write JSON: NaN and Infinity are not allowed");
-	}
-	return end;
+void JSONStringWriter::ThrowNotFinite() {
+	throw SerializationException("Failed to write JSON: NaN and Infinity are not allowed");
 }
 
 char *JSONStringWriter::WriteCheckedString(char *out, std::string_view value, JSONWriteFlags flags) {
@@ -3100,7 +3088,8 @@ void JSONStringWriter::PutSignedInteger(int64_t value) {
 	used += NumericCast<idx_t>(WriteSignedInteger(out, value) - out);
 }
 
-void JSONStringWriter::PutDouble(double value) {
+template <typename T>
+void JSONStringWriter::PutDouble(T value) {
 	auto out = Reserve(MAX_DOUBLE_LENGTH);
 	used += NumericCast<idx_t>(WriteCheckedDouble(out, value, flags) - out);
 }
@@ -3167,6 +3156,11 @@ void JSONStringWriter::UnsignedInteger(uint64_t value) {
 void JSONStringWriter::SignedInteger(int64_t value) {
 	BeforeValue();
 	PutSignedInteger(value);
+}
+
+void JSONStringWriter::Float(float value) {
+	BeforeValue();
+	PutDouble(value);
 }
 
 void JSONStringWriter::Double(double value) {
@@ -3334,13 +3328,6 @@ void JSONStringWriter::Value(const JSONNode &root) {
 
 void JSONStringWriter::Value(const JSONBuildValue &root) {
 	WriteTree<JSONBuildTree>(root, build_frames);
-}
-
-char *JSONStringWriter::WriteDouble(char *out, double value, JSONWriteFlags flags) {
-	if (!std::isfinite(value) && !HasFlag(flags, JSONWriteFlags::ALLOW_INF_AND_NAN)) {
-		return nullptr;
-	}
-	return NumberText::WriteFloat<NumberText::Json>(value, out);
 }
 
 idx_t JSONStringWriter::StringLength(std::string_view value) {

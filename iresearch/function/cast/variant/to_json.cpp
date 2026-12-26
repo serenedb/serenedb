@@ -119,7 +119,7 @@ struct JSONConverterBase {
 	}
 
 	static void VisitFloat(float val, VariantJSONWriter &json) {
-		json.Writer().Double(val);
+		json.Writer().Float(val);
 	}
 
 	static void VisitDouble(double val, VariantJSONWriter &json) {
@@ -245,8 +245,7 @@ VariantJSONWriter::VariantJSONWriter(optional_ptr<ClientContext> context_p)
     : writer(JSONWriteFlags::ALLOW_INF_AND_NAN), context(context_p) {
 }
 
-VariantJSONWriter::~VariantJSONWriter() {
-}
+VariantJSONWriter::~VariantJSONWriter() = default;
 
 void VariantJSONWriter::WriteScalar(LogicalTypeId id, uint8_t width, uint8_t scale, const void *value, bool text) {
 	auto &entry = id == LogicalTypeId::DECIMAL ? decimals[(static_cast<uint32_t>(width) << 8) | scale]

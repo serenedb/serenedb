@@ -100,7 +100,7 @@ SELECT column_name, column_type FROM (DESCRIBE FROM test_alter_default) AS a
 col_bigint	BIGINT
 col_bool	BOOLEAN
 col_date	DATE
-col_float	DOUBLE
+col_float	FLOAT
 col_integer	INTEGER
 col_interval	INTERVAL
 col_null	VARCHAR
@@ -111,5 +111,16 @@ col_uuid	UUID
 col_varchar	VARCHAR
 id	INTEGER
 
+# PostgreSQL evaluates an expression itself.
+statement ok
+ALTER TABLE test_alter_default ADD COLUMN col_expression VARCHAR DEFAULT CONCAT('foo', 'bar')
+
+query
+SELECT DISTINCT col_expression FROM test_alter_default
+----
+foobar
+
 statement error
-ALTER TABLE test_alter_default ADD COLUMN col_err VARCHAR DEFAULT CONCAT('foo', 'bar')
+ALTER TABLE test_alter_default ADD COLUMN col_err VARCHAR DEFAULT no_such_function('foo')
+----
+db error: ERROR: function no_such_function(unknown) does not exist<slt:ignore>

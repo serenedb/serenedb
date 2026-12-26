@@ -287,7 +287,7 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileCombineSchema(ClientConte
 			// the schema of this file was not auto-detected - fall back to combining the types
 			return nullptr;
 		}
-		JSONStructure::MergeNodes(merged, *json_data.structure);
+		JSONStructure::MergeNodes(merged, *json_data.structure, true);
 		if (!first_file) {
 			first_file = json_data;
 		}
@@ -311,8 +311,6 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileCombineSchema(ClientConte
 	names.clear();
 	JSONScan::StructureToColumns(context, result->options, merged, result->feature_columns, return_types, names);
 
-	// the JSON reader looks columns up by their exact key, so the keys are kept before the column names that are
-	// duplicates for us (e.g. "id" and "Id") are renamed
 	result->key_names = IdentifiersToStrings(names);
 	JSONScan::DeduplicateColumnNames(names);
 	result->options.name_list = names;
@@ -337,7 +335,7 @@ static std::unique_ptr<NodeStatistics> ReadSingleJSONFileCardinality(ClientConte
 		return std::make_unique<NodeStatistics>(json_data.estimated_cardinality_per_file.GetIndex());
 	}
 	if (json_data.file_size) {
-		return EstimateRows(json_data.file_size, MaxValue<idx_t>(json_data.types.size(), 1) * 5);
+		return EstimateRows(json_data.file_size, std::max<idx_t>(json_data.types.size(), 1) * 5);
 	}
 	return std::make_unique<NodeStatistics>(42);
 }

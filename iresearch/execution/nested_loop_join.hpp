@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/execution/nested_loop_join.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -14,16 +17,21 @@
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 
 namespace duckdb {
+
 class ColumnDataCollection;
 
 struct NestedLoopJoinInner {
-	static idx_t Perform(idx_t &ltuple, idx_t &rtuple, DataChunk &left_conditions, DataChunk &right_conditions,
-	                     SelectionVector &lvector, SelectionVector &rvector, const std::vector<JoinCondition> &conditions);
+  static idx_t Perform(idx_t& ltuple, idx_t& rtuple, DataChunk& left_conditions,
+                       DataChunk& right_conditions, SelectionVector& lvector,
+                       SelectionVector& rvector,
+                       const std::vector<JoinCondition>& conditions);
 };
 
 struct NestedLoopJoinMark {
-	static void Perform(DataChunk &left, ColumnDataCollection &right, bool found_match[],
-	                    const std::vector<JoinCondition> &conditions, optional_ptr<bool> found_unknown = nullptr);
+  static void Perform(DataChunk& left, ColumnDataCollection& right,
+                      bool found_match[],
+                      const std::vector<JoinCondition>& conditions,
+                      optional_ptr<bool> found_unknown = nullptr);
 };
 
-} // namespace duckdb
+}  // namespace duckdb

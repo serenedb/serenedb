@@ -81,17 +81,14 @@ public:
 			return JsonKeyUse::UNKNOWN;
 		}
 		auto &strength = found[hint.column];
-		if (strength == hint.strength) {
-			return JsonKeyUse::DUPLICATE;
+		if (ABSL_PREDICT_TRUE(strength == 0)) {
+			strength = hint.strength;
+			return JsonKeyUse::TAKE;
 		}
-		if (strength > hint.strength) {
-			return JsonKeyUse::SKIP;
+		if (strength >= hint.strength) {
+			return strength == hint.strength ? JsonKeyUse::DUPLICATE : JsonKeyUse::SKIP;
 		}
-		if (ABSL_PREDICT_FALSE(strength == FOLDED)) {
-			return JsonKeyUse::SECOND_SPELLING;
-		}
-		strength = hint.strength;
-		return JsonKeyUse::TAKE;
+		return std::exchange(strength, hint.strength) == FOLDED ? JsonKeyUse::SECOND_SPELLING : JsonKeyUse::TAKE;
 	}
 
 private:

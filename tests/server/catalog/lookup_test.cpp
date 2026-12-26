@@ -28,10 +28,10 @@
 #include <string_view>
 #include <vector>
 
-#include "../engine_context.h"
-#include "catalog/lookup.h"
-#include "catalog/print.h"
-#include "objects.h"
+#include "../engine_context.hpp"
+#include "catalog/lookup.hpp"
+#include "catalog/print.hpp"
+#include "objects.hpp"
 
 namespace sdb::catalog {
 namespace {

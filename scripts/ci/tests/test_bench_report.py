@@ -1,5 +1,6 @@
 import json
 import math
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -323,22 +324,25 @@ def test_the_table_of_a_run_has_a_row_per_job_with_its_cost(tmp_path, capsys):
     for i, c in enumerate(rows):
         (tmp_path / str(i)).mkdir()
         (tmp_path / str(i) / "comparison.json").write_text(json.dumps(c))
+    def block(name, *jobs):
+        return [f"#### {name}", "", "| on | place | this run | best other | cost |",
+                "| --- | ---: | ---: | --- | ---: |", *jobs, ""]
+
     assert bench_report.main(["table", "--dir", str(tmp_path)]) == 0
     assert capsys.readouterr().out.splitlines() == [
-        "| benchmark | on | place | this run | best other | cost |", "| --- | --- | ---: | ---: | --- | ---: |",
-        "| clickbench serenedb | m.large | 2 of 3 | x1.50 | Fast x1.00 | |",
-        "| tpch 10 | c6a.metal | | x0.97 | previous run 0123 of 2026-12-23 | |",
-        "| vectorbench ci | c7i.24xlarge | | | No published results. | |"]
+        *block("clickbench serenedb", "| m.large | 2 of 3 | x1.50 | Fast x1.00 | |"),
+        *block("tpch 10", "| c6a.metal | | x0.97 | previous run 0123 of 2026-12-23 | |"),
+        *block("vectorbench ci", "| c7i.24xlarge | | | No published results. | |")][:-1]
     for name, cost in (("0", job_cost("tpch", "10", "c6a.metal", 1.234)),
                        ("3", job_cost("searchbench", "ci", "m7i.8xlarge", 0.5))):
         (tmp_path / name).mkdir(exist_ok=True)
         (tmp_path / name / "cost.json").write_text(json.dumps(cost))
     assert bench_report.main(["table", "--dir", str(tmp_path)]) == 0
-    assert capsys.readouterr().out.splitlines()[2:] == [
-        "| clickbench serenedb | m.large | 2 of 3 | x1.50 | Fast x1.00 | |",
-        "| searchbench ci | m7i.8xlarge | | | no result | $0.50 |",
-        "| tpch 10 | c6a.metal | | x0.97 | previous run 0123 of 2026-12-23 | $1.23 |",
-        "| vectorbench ci | c7i.24xlarge | | | No published results. | |", "",
+    assert capsys.readouterr().out.splitlines() == [
+        *block("clickbench serenedb", "| m.large | 2 of 3 | x1.50 | Fast x1.00 | |"),
+        *block("searchbench ci", "| m7i.8xlarge | | | no result | $0.50 |"),
+        *block("tpch 10", "| c6a.metal | | x0.97 | previous run 0123 of 2026-12-23 | $1.23 |"),
+        *block("vectorbench ci", "| c7i.24xlarge | | | No published results. | |"),
         "Cost: $1.73 for the VMs of 2 jobs, from the boot of each VM to the end of its benchmark."]
     assert bench_report.main(["table", "--dir", str(tmp_path / "none")]) == 0
     assert capsys.readouterr().out == ""
@@ -348,7 +352,8 @@ def slow(query, part, ratio):
     return {"query": query, "part": part, "ours": ratio, "best": 1.0, "best_system": "Fast", "ratio": ratio}
 
 
-def test_the_queries_slower_than_the_threshold_are_one_collapsed_table_by_machine(tmp_path, capsys, monkeypatch):
+def test_the_queries_slower_than_the_threshold_are_a_collapsed_table_by_machine_per_benchmark(tmp_path, capsys,
+                                                                                             monkeypatch):
     found = [{"benchmark": "clickbench", "label": "serenedb", "machine": "m.large", "place": 2, "systems": 3,
               "ours": 1.5, "unit": "x", "leader": "Fast", "leader_score": 1.0,
               "queries": [slow("Q33", "hot", 75.0), slow("Q1", "hot", 1.1),
@@ -358,26 +363,39 @@ def test_the_queries_slower_than_the_threshold_are_one_collapsed_table_by_machin
              {"benchmark": "clickbench", "label": "serenedb", "machine": "m.small", "place": 1, "systems": 3,
               "ours": 1.2, "unit": "x", "leader": "Slow", "leader_score": 1.4, "queries": [slow("Q33", "hot", 60.0)]},
              {"benchmark": "tpch", "label": "10", "machine": "m.large", "previous": "0123 of 2026-12-23",
-              "ours": 0.97, "unit": "x", "queries": [slow("Q01", "time", 1.05)]},
+              "ours": 1.2, "unit": "x", "queries": [{**slow("Q01", "time", 1.25), "best_system": "previous"},
+                                                    slow("Q02", "time", 1.05)]},
              {"benchmark": "vectorbench", "label": "ci", "machine": "c7i.24xlarge", "note": "No published results."}]
     for i, c in enumerate(found):
         (tmp_path / str(i)).mkdir()
         (tmp_path / str(i) / "comparison.json").write_text(json.dumps(c))
-    table = ["| benchmark | query | | c7i.24xlarge | m.large | m.small |", "| --- | --- | --- | ---: | ---: | ---: |",
-             "| clickbench serenedb | Q33 | hot | | x75 | x60 |",
-             '| clickbench serenedb | [Q5](https://github.com/o/r/blob/abc1234/q.sql#L6 "SELECT 1;") | cold | | x2.00 | |',
-             "| clickbench serenedb | Q2 | hot | | x1.30 | |", "| clickbench serenedb | Q9 | hot | | x1.20 | |"]
-    summary = "<details><summary>4 queries slower than x1.15 against the best other system or the previous run"
-    assert bench_report.main(["slower", "--dir", str(tmp_path)]) == 0
-    assert capsys.readouterr().out.splitlines() == [summary + "</summary>", "", *table, "", "</details>"]
     (tmp_path / "4").mkdir()
     (tmp_path / "4" / "cost.json").write_text(json.dumps(job_cost("searchbench", "ci", "m7i.8xlarge", 0.5)))
-    monkeypatch.setattr(bench_report, "SLOWER_ROWS", 2)
+    clickbench = ["| query | | m.large | m.small |", "| --- | --- | ---: | ---: |",
+                  "| Q33 | hot | x75 Fast | x60 Fast |",
+                  '| [Q5](https://github.com/o/r/blob/abc1234/q.sql#L6 "SELECT 1;") | cold | x2.00 Fast | |',
+                  "| Q2 | hot | x1.30 Fast | |", "| Q9 | hot | x1.20 Fast | |"]
+    tpch = ["<details><summary>tpch 10: 1 query slower than x1.15 against the previous run of main</summary>", "",
+            "| query | | m.large |", "| --- | --- | ---: |", "| Q01 | time | x1.25 |", "", "</details>"]
+    summary = "<details><summary>clickbench serenedb: 4 queries slower than x1.15 against the fastest other system"
     assert bench_report.main(["slower", "--dir", str(tmp_path)]) == 0
-    assert capsys.readouterr().out.splitlines() == [summary + ", the 2 slowest below</summary>", "", *table[:4], "",
-                                                    "</details>"]
+    assert capsys.readouterr().out.splitlines() == [summary + "</summary>", "", *clickbench, "", "</details>", "",
+                                                    *tpch]
+    monkeypatch.setattr(bench_report, "SLOWER_ROWS", 4)
+    monkeypatch.setattr(bench_report, "SLOWER_MIN_ROWS", 1)
+    assert bench_report.main(["slower", "--dir", str(tmp_path)]) == 0
+    assert capsys.readouterr().out.splitlines() == [summary + ", the 2 slowest below</summary>", "", *clickbench[:4],
+                                                    "", "</details>", "", *tpch]
     assert bench_report.main(["slower", "--dir", str(tmp_path), "--threshold", "100"]) == 0
     assert capsys.readouterr().out == ""
+
+
+def test_a_refused_aws_call_says_what_aws_answered(monkeypatch):
+    monkeypatch.setattr(bench_report.subprocess, "run", lambda argv, **kw: subprocess.CompletedProcess(
+        argv, 254, "", "An error occurred (UnauthorizedOperation) when calling the DescribeSpotPriceHistory operation\n"))
+    with pytest.raises(RuntimeError, match=r"aws ec2 describe-spot-price-history failed: An error occurred "
+                                           r"\(UnauthorizedOperation\)"):
+        bench_report.aws("eu-central-1", "ec2", "describe-spot-price-history", "--instance-types", "c6a.large")
 
 
 def product(service, family, unit, usd, **attributes):

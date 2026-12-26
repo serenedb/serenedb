@@ -1,0 +1,176 @@
+statement ok
+CREATE TABLE chain_docs (id int, doc json);
+
+
+statement ok
+INSERT INTO chain_docs VALUES
+  (1, '{"user": {"name": "Ann", "tags": ["x", {"k": 1.50}], "0": "zero"}, "n": 1}'),
+  (2, '{"user": {"name": null, "tags": []}}'),
+  (3, '{"user": ["first", "second", ["third"]]}'),
+  (4, '{"name": {"user": "swapped"}, "user": "scalar"}'),
+  (5, '{"user": null}'),
+  (6, '[{"user": 1}]'),
+  (7, '"text"'),
+  (8, NULL),
+  (9, '{"user": {"name": {"first": "Bo", "last": "Cy"}, "tags": [[1, 2], [3, 4]]}}'),
+  (10, '{"user": {"name": "a \"quoted\" \u00e9", "": "empty key", "tags": {"0": "object", "-1": "minus"}}}');
+
+
+query
+SELECT id,
+       doc->'user'->>'name' AS name,
+       doc->'user'->'name' AS json,
+       doc->'user'->'name'->>'first' AS first
+FROM chain_docs
+ORDER BY id;
+----
+id	name	json	first
+1	Ann	"Ann"	NULL
+2	NULL	null	NULL
+3	NULL	NULL	NULL
+4	NULL	NULL	NULL
+5	NULL	NULL	NULL
+6	NULL	NULL	NULL
+7	NULL	NULL	NULL
+8	NULL	NULL	NULL
+9	{"first": "Bo", "last": "Cy"}	{"first": "Bo", "last": "Cy"}	Bo
+10	a "quoted" é	"a \\"quoted\\" \\u00e9"	NULL
+
+
+query
+SELECT id,
+       doc->'user'->'tags'->0 AS index,
+       doc->'user'->'tags'->>'0' AS key,
+       doc->'user'->'tags'->>(-1) AS last,
+       doc->'user'->'tags'->>'-1' AS minus,
+       doc->'user'->0 AS first,
+       doc->'user'->>'0' AS zero
+FROM chain_docs
+ORDER BY id;
+----
+id	index	key	last	minus	first	zero
+1	"x"	NULL	{"k": 1.50}	NULL	NULL	zero
+2	NULL	NULL	NULL	NULL	NULL	NULL
+3	NULL	NULL	NULL	NULL	"first"	NULL
+4	NULL	NULL	NULL	NULL	NULL	NULL
+5	NULL	NULL	NULL	NULL	NULL	NULL
+6	NULL	NULL	NULL	NULL	NULL	NULL
+7	NULL	NULL	NULL	NULL	NULL	NULL
+8	NULL	NULL	NULL	NULL	NULL	NULL
+9	[1, 2]	NULL	[3, 4]	NULL	NULL	NULL
+10	NULL	object	NULL	minus	NULL	NULL
+
+
+query
+SELECT id,
+       doc->'user'->'tags'->1->>'k' AS four,
+       doc->'user'->'tags'->1->>0 AS nested,
+       doc->0->>'user' AS root,
+       doc->'user'->>'' AS empty,
+       doc#>'{user,tags}'->>1 AS path_then_index,
+       doc->'user'#>>'{tags,0}' AS key_then_path,
+       doc#>'{}'->>'n' AS empty_path
+FROM chain_docs
+ORDER BY id;
+----
+id	four	nested	root	empty	path_then_index	key_then_path	empty_path
+1	1.50	NULL	NULL	NULL	{"k": 1.50}	x	1
+2	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+3	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+4	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+5	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+6	NULL	NULL	1	NULL	NULL	NULL	NULL
+7	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+8	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+9	NULL	3	NULL	NULL	[3, 4]	[1, 2]	NULL
+10	NULL	NULL	NULL	empty key	NULL	object	NULL
+
+
+query
+SELECT id,
+       json_extract_path(doc, 'user', 'tags')->>'0' AS function_then_key,
+       json_extract_path_text(doc->'user', 'tags', '0') AS key_then_function
+FROM chain_docs
+ORDER BY id;
+----
+id	function_then_key	key_then_function
+1	NULL	x
+2	NULL	NULL
+3	NULL	NULL
+4	NULL	NULL
+5	NULL	NULL
+6	NULL	NULL
+7	NULL	NULL
+8	NULL	NULL
+9	NULL	[1, 2]
+10	object	object
+
+
+query
+SELECT id, doc->'user'->>NULL AS no_key, doc->NULL->>'name' AS no_step
+FROM chain_docs
+WHERE id < 3
+ORDER BY id;
+----
+id	no_key	no_step
+1	NULL	NULL
+2	NULL	NULL
+
+
+query
+SELECT id, doc->'user'->>k AS by_column
+FROM chain_docs, (VALUES ('name'), ('tags')) AS v(k)
+WHERE id IN (1, 9)
+ORDER BY id, k;
+----
+id	by_column
+1	Ann
+1	["x", {"k": 1.50}]
+9	{"first": "Bo", "last": "Cy"}
+9	[[1, 2], [3, 4]]
+
+
+query
+SELECT id
+FROM chain_docs
+WHERE doc->'user'->>'name' IS NOT NULL AND doc->'user'->'tags'->>0 IS NOT NULL
+ORDER BY id;
+----
+id
+1
+9
+
+
+query
+SELECT doc->'user'->>'name' AS name, count(*) AS n, min(doc->'user'->'tags'->>0) AS tag
+FROM chain_docs
+GROUP BY 1
+ORDER BY 1 NULLS FIRST;
+----
+name	n	tag
+NULL	7	NULL
+Ann	1	x
+a "quoted" é	1	NULL
+{"first": "Bo", "last": "Cy"}	1	[1, 2]
+
+
+query
+SELECT a.id, b.id AS other
+FROM chain_docs a JOIN chain_docs b ON a.doc->'user'->>'name' = b.doc->'user'->>'name'
+WHERE a.id < b.id
+ORDER BY 1, 2;
+----
+id	other
+
+
+query
+SELECT (doc->'user'->>'name')::text || '!' AS shout, ('{"a": {"b": 1}}'::json->'a'->>'b')::int + id AS constant
+FROM chain_docs
+WHERE id = 1;
+----
+shout	constant
+Ann!	2
+
+
+statement ok
+DROP TABLE chain_docs;

@@ -35,10 +35,21 @@ FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/null/multiple_nulls.csv', auto_
 <slt:ignore>CSV Reader function option "nullstr" requires a non-empty list of possible null strings (varchar) as input<slt:ignore>
 
 
-# serened's COPY TO takes a list for NULL as the list's text, here [] (https://github.com/serenedb/serenedb/issues/3778)
-statement ok
+# A file is written with one text for NULL
+statement error
 COPY (SELECT NULL::INTEGER AS a) TO '${__TEST_DIR__}/empty_nullstr.csv'
 (FORMAT CSV, NULLSTR ([]::VARCHAR[]));
+----
+db error: ERROR: NULL requires a single string value
+
+
+statement ok
+COPY (SELECT 'x' AS a, NULL AS b) TO '${__TEST_DIR__}/one_nullstr.csv' (FORMAT CSV, NULLSTR ['a']);
+
+query
+SELECT content = E'x,a\n' FROM read_text('${__TEST_DIR__}/one_nullstr.csv');
+----
+t
 
 
 # Test nullstr = ['a', NULL]
@@ -130,6 +141,32 @@ CREATE TABLE data (a VARCHAR, b VARCHAR, c VARCHAR)
 statement ok
 COPY data FROM '${TEST_RESOURCES}/duckdb/data/csv/null/multiple_nulls.csv' (nullstr  ['','none','null'], HEADER 1);
 
+statement ok
+CREATE TABLE data_with_format AS FROM data LIMIT 0;
+
+statement ok
+COPY data_with_format FROM '${TEST_RESOURCES}/duckdb/data/csv/null/multiple_nulls.csv' (FORMAT csv, nullstr ['','none','null'], HEADER);
+
+query
+FROM data EXCEPT ALL FROM data_with_format;
+----
+
+query
+FROM data_with_format EXCEPT ALL FROM data;
+----
+
+statement error
+COPY data_with_format FROM '${TEST_RESOURCES}/duckdb/data/csv/null/multiple_nulls.csv' (FORMAT csv, nullstr ([]::VARCHAR[]), HEADER);
+----
+<slt:ignore>CSV Reader function option "nullstr" requires a non-empty list of possible null strings (varchar) as input<slt:ignore>
+
+
+statement error
+COPY data_with_format FROM '${TEST_RESOURCES}/duckdb/data/csv/null/multiple_nulls.csv' (FORMAT text, nullstr ['none','null'], DELIMITER ',');
+----
+db error: ERROR: NULL requires a single string value
+
+
 statement error NULL is not supported
 COPY data FROM '${TEST_RESOURCES}/duckdb/data/csv/null/multiple_nulls.csv' (nullstr NULL, HEADER 1);
 
@@ -152,8 +189,13 @@ Mark	NULL	NULL
 Pedro	31	1.73
 Thijs	26	NULL
 
-# serened's COPY TO takes a list for NULL as the list's text, here [a, b], whose comma is the delimiter (https://github.com/serenedb/serenedb/issues/3778)
 statement error
 COPY data TO '${__TEST_DIR__}/multiple_nulls.csv' (nullstr ['a', 'b']);
 ----
-db error: ERROR: COPY delimiter character must not appear in the NULL specification
+db error: ERROR: NULL requires a single string value
+
+
+statement error
+COPY data TO '${__TEST_DIR__}/multiple_nulls.csv' (nullstr [NULL]);
+----
+db error: ERROR: NULL requires a single string value

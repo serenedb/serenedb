@@ -439,7 +439,7 @@ std::optional<BlockCodec> ParseBlockCodecOption(
       }
     }
   }
-  throw BinderException(
+  throw InvalidInputException(
     "Unsupported COMPRESSION '%s' for %s, expected one of: %s", value, format,
     absl::StrJoin(names, ", "));
 }

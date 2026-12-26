@@ -1,0 +1,51 @@
+control substitution on
+
+# An option value that a writer or a reader doesn't know is an error that names the option and its values
+statement error
+COPY (SELECT TIMESTAMPTZ '2024-01-01 12:00:00+00' AS ts) TO '${__TEST_DIR__}/ovn.parquet' (TIMESTAMP_IS_ADJUSTED_TO_UTC 'MAYBE');
+----
+db error: ERROR: Expected timestamp_is_adjusted_to_utc 'AUTO', 'TRUE' or 'FALSE'
+
+
+statement ok
+COPY (SELECT TIMESTAMPTZ '2024-01-01 12:00:00+00' AS ts) TO '${__TEST_DIR__}/ovn.parquet' (TIMESTAMP_IS_ADJUSTED_TO_UTC 'false');
+
+
+statement error
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/ovn.parquet' (GEOPARQUET_VERSION 'V3');
+----
+db error: ERROR: Expected geoparquet_version 'NONE', 'V1', 'V2' or 'BOTH'
+
+
+statement error (22023)
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/ovn.parquet' (PARQUET_VERSION 'V3');
+
+
+statement error (22023)
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/ovn.parquet' (COMPRESSION 'zip');
+
+
+foreach format csv json
+
+statement error
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/ovn.${format}' (FORMAT ${format}, COMPRESSION 'zip');
+----
+db error: ERROR: Unsupported COMPRESSION 'zip', expected one of: auto, none, gzip, zstd
+
+
+statement ok
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/ovn.${format}' (FORMAT ${format}, COMPRESSION 'gzip');
+
+
+statement error (22023)
+SELECT * FROM read_${format}('${__TEST_DIR__}/ovn.${format}', compression = 'zip');
+
+
+query
+SELECT count(*) AS n FROM read_${format}('${__TEST_DIR__}/ovn.${format}', compression = 'gzip');
+----
+n
+1
+
+
+endloop

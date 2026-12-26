@@ -608,7 +608,7 @@ UserId	Info
 # What is stored names the column that was found.
 
 statement ok
-CREATE VIEW ciac_view AS SELECT userid, name AS who, info.cityname FROM (SELECT c.*, {'CityName': 'Rom'} AS "Info" FROM ciac_file c) i WHERE UserId = 1 ORDER BY userid LIMIT 1;
+CREATE VIEW ciac_view AS SELECT userid, name AS who, info.cityname FROM (SELECT c.*, {'CityName': 'Rom'} AS "Info" FROM ciac_file c) i WHERE UserId = 1 ORDER BY userid, who LIMIT 1;
 
 
 statement ok

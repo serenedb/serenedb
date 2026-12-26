@@ -51,7 +51,10 @@ static std::string TextOf(ClientContext &context, const Value &value) {
 	return value.IsNull() ? "NULL" : StringValue::Get(value.CastAs(context, LogicalType::VARCHAR));
 }
 
-static std::string LabelOf(const ParsedExpression &aggregate) {
+static Identifier LabelOf(const ParsedExpression &aggregate) {
+	if (!aggregate.GetAlias().empty()) {
+		return aggregate.GetAlias();
+	}
 	std::vector<std::pair<std::string, std::string>> unquoted;
 	ParsedExpressionIterator::VisitExpressionClass(
 	    aggregate, ExpressionClass::COLUMN_REF, [&](const ParsedExpression &child) {
@@ -62,7 +65,7 @@ static std::string LabelOf(const ParsedExpression &aggregate) {
 			    }
 		    }
 	    });
-	return absl::StrReplaceAll(aggregate.ToString(), unquoted);
+	return Identifier(absl::StrReplaceAll(aggregate.ToString(), unquoted));
 }
 
 static std::string NameOfPivot(ClientContext &context, const PivotColumnEntry &entry) {
@@ -227,12 +230,9 @@ static std::unique_ptr<SelectNode> PivotFilteredAggregate(Binder &binder, PivotR
 			auto &aggregate_filter = aggregates[0].get().FilterMutable();
 			aggregate_filter = ConjunctionExpression::Conjoin(
 			    std::move(aggregate_filter), aggregate == ref.aggregates.back() ? std::move(filter) : filter->Copy());
-			auto &aggr_name = aggregate->GetAlias();
 			// if there are multiple aggregates specified we add the name of the aggregate as well
-			auto name = ref.aggregates.size() > 1 || !aggr_name.empty()
-			                ? absl::StrCat(pivot_value.name, "_",
-			                               aggr_name.empty() ? LabelOf(*aggregate)
-			                                                 : aggr_name.GetIdentifierName())
+			auto name = ref.aggregates.size() > 1 || !aggregate->GetAlias().empty()
+			                ? absl::StrCat(pivot_value.name, "_", LabelOf(*aggregate).GetIdentifierName())
 			                : pivot_value.name;
 			copied_aggr->SetAlias(Identifier(std::move(name)));
 			subquery->select_list.push_back(std::move(copied_aggr));
@@ -275,10 +275,7 @@ static std::unique_ptr<SelectNode> PivotInitialAggregate(Binder &binder, PivotBi
 	// finally add the aggregates
 	for (auto &aggregate : ref.aggregates) {
 		auto aggregate_alias = absl::StrCat("__internal_pivot_aggregate", ++aggregate_count);
-		auto aggr_name = aggregate->GetAlias();
-		if (aggr_name.empty() && ref.aggregates.size() > 1) {
-			aggr_name = Identifier(LabelOf(*aggregate));
-		}
+		auto aggr_name = ref.aggregates.size() > 1 ? LabelOf(*aggregate) : aggregate->GetAlias();
 		if (!aggr_name.empty()) {
 			aggr_name = Identifier(absl::StrCat("_", aggr_name.GetIdentifierName()));
 		}
@@ -933,7 +930,7 @@ std::unique_ptr<SelectNode> Binder::BindPivot(std::shared_ptr<Binder> source, Pi
 	if (absl::c_any_of(ref.pivots, takes_values)) {
 		if (ref.aggregates.size() > 1) {
 			for (auto &aggregate : ref.aggregates) {
-				aggregate->SetAlias(aggregate->GetName());
+				aggregate->SetAlias(LabelOf(*aggregate));
 			}
 		}
 		for (FunctionExpression &aggregate : pivot_aggregates) {

@@ -1198,12 +1198,8 @@ static bool PlanGrowth(const RadixHTGlobalSinkState& gstate,
   const auto rare_rows = rare_part * gstate.input_rows /
                          static_cast<double>(gstate.number_of_threads);
   const auto expected_groups = LossyNumericCast<idx_t>(groups);
-  const auto capacity =
-    std::max(GroupedAggregateHashTable::GetCapacityForCount(
-               expected_groups + expected_groups / SPARE_SHARE +
-               2 * STANDARD_VECTOR_SIZE),
-             GroupedAggregateHashTable::GetRoomyCapacity(
-               expected_groups, gstate.SureCacheBytes()));
+  const auto capacity = GroupedAggregateHashTable::GetCapacityForCount(
+    expected_groups + expected_groups / SPARE_SHARE + 2 * STANDARD_VECTOR_SIZE);
   const auto row_bytes =
     static_cast<double>(ht.GetPartitionedData().SizeInBytes()) /
     static_cast<double>(ht.GetMaterializedCount());
@@ -1211,15 +1207,19 @@ static bool PlanGrowth(const RadixHTGlobalSinkState& gstate,
     groups * row_bytes + static_cast<double>(capacity * sizeof(ht_entry_t));
   const auto saved_rows =
     std::max(0., rare_rows - irs::ExpectedDistinct(groups, rare_rows));
-  const auto pays_for_slots =
-    saved_rows * row_bytes >=
-    SAVED_BYTES_PER_SLOT * static_cast<double>(capacity);
-  if (capacity <= ht.Capacity() || !pays_for_slots ||
+  const auto pays_for = [&](const idx_t slots) {
+    return saved_rows * row_bytes >=
+           SAVED_BYTES_PER_SLOT * static_cast<double>(slots);
+  };
+  if (capacity <= ht.Capacity() || !pays_for(capacity) ||
       !gstate.GrowingPays(table_bytes, row_bytes, saved_rows / rare_rows)) {
     return false;
   }
+  const auto roomy = GroupedAggregateHashTable::GetRoomyCapacity(
+    expected_groups, gstate.SureCacheBytes());
   lstate.expected_groups = expected_groups;
-  lstate.local_sink_capacity = capacity;
+  lstate.local_sink_capacity =
+    pays_for(roomy) ? std::max(capacity, roomy) : capacity;
   lstate.adapted = true;
   ht.EnableHLL(false);
   return true;

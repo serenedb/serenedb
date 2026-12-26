@@ -1,0 +1,107 @@
+control substitution on
+
+# An equality delete holds the values that are stored in the files. A view that
+# shows such a column with another type has no column for them, then REINDEX
+# reads the files again that the deletes cover.
+# Metadata of the table: version 2 has four rows, 3 deletes name = 'b' (its list
+# of manifests isn't among the resources), 4 deletes id = 1, 5 deletes id = 3 with
+# name = 'c', 6 adds two rows, 7 deletes name = 'f'.
+
+system ok
+cp -r $TEST_RESOURCES/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable $__TEST_DIR__/rved && chmod -R u+w $__TEST_DIR__/rved && printf 2 > $__TEST_DIR__/rved/metadata/version-hint.text
+
+
+statement ok
+CREATE VIEW rved_plain AS
+SELECT id, name, bir FROM iceberg_scan('${__TEST_DIR__}/rved', allow_moved_paths = true);
+
+
+statement ok
+CREATE VIEW rved_cast AS
+SELECT id::BOOLEAN AS id, name, bir::VARCHAR AS bir FROM iceberg_scan('${__TEST_DIR__}/rved', allow_moved_paths = true);
+
+
+statement ok
+CREATE INDEX rved_plain_idx ON rved_plain USING inverted (id, name, bir);
+
+
+statement ok
+CREATE INDEX rved_cast_idx ON rved_cast USING inverted (id, name, bir);
+
+
+query
+SELECT id, name, bir FROM rved_cast_idx ORDER BY name;
+----
+id	name	bir
+t	a	2025-01-01
+t	b	2025-01-02
+t	c	2025-01-03
+t	d	2025-01-04
+
+
+system ok
+printf 4 > $__TEST_DIR__/rved/metadata/version-hint.text
+
+
+statement ok
+REINDEX INDEX rved_plain_idx;
+
+
+statement ok
+REINDEX INDEX rved_cast_idx;
+
+
+query
+SELECT (SELECT string_agg(name, ',' ORDER BY name) FROM rved_plain_idx) AS plain,
+       (SELECT string_agg(name, ',' ORDER BY name) FROM rved_cast_idx) AS with_cast;
+----
+plain	with_cast
+c,d	c,d
+
+
+system ok
+printf 5 > $__TEST_DIR__/rved/metadata/version-hint.text
+
+
+statement ok
+REINDEX INDEX rved_plain_idx;
+
+
+statement ok
+REINDEX INDEX rved_cast_idx;
+
+
+query
+SELECT (SELECT string_agg(name, ',' ORDER BY name) FROM rved_plain_idx) AS plain,
+       (SELECT string_agg(name, ',' ORDER BY name) FROM rved_cast_idx) AS with_cast;
+----
+plain	with_cast
+d	d
+
+
+system ok
+printf 7 > $__TEST_DIR__/rved/metadata/version-hint.text
+
+
+statement ok
+REINDEX INDEX rved_plain_idx;
+
+
+statement ok
+REINDEX INDEX rved_cast_idx;
+
+
+query
+SELECT id, name, bir FROM rved_plain_idx ORDER BY name;
+----
+id	name	bir
+4	d	2025-01-04
+5	e	2025-01-05
+
+
+query
+SELECT id, name, bir FROM rved_cast_idx ORDER BY name;
+----
+id	name	bir
+t	d	2025-01-04
+t	e	2025-01-05

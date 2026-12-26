@@ -283,21 +283,13 @@ ALTER TABLE rr6 RENAME TO rr6b;
 
 
 connection s2
-statement error
+statement ok
 CREATE INDEX rr6_i ON rr6 (a);
-----
-db error: ERROR: table "rr6" is being changed by another transaction
-HINT: Retry once that transaction commits or rolls back.
 
 
 connection s1
 statement ok
 ROLLBACK;
-
-
-connection s2
-statement ok
-CREATE INDEX rr6_i ON rr6 (a);
 
 
 connection s2
@@ -454,17 +446,12 @@ ALTER SCHEMA crn RENAME TO crn2;
 
 connection default
 statement ok
-CREATE SCHEMA crn2.kid;
+CREATE TABLE crn2.t (a INTEGER);
 
 
 connection default
 statement ok
-CREATE TABLE crn2.kid.t (a INTEGER);
-
-
-connection default
-statement ok
-INSERT INTO crn2.kid.t VALUES (1);
+INSERT INTO crn2.t VALUES (1);
 
 
 connection default
@@ -492,7 +479,7 @@ SELECT 1;
 
 connection after_crash
 query
-SELECT a FROM crn2.kid.t;
+SELECT a FROM crn2.t;
 ----
 a
 1

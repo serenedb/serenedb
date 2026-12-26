@@ -4,11 +4,15 @@
 // Includes
 //======================================================================================================================
 
-#include <cstdint>
-#include <cstddef>
+#include <algorithm>
+#include <array>
+#include <bit>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <limits>
+#include <numbers>
 
 #include "iresearch/common/assert.hpp"
 
@@ -39,27 +43,6 @@ public:
 } // namespace sgl
 
 //======================================================================================================================
-// Math
-//======================================================================================================================
-namespace sgl {
-namespace math {
-// Avoid including <algorithm> in the header to keep dependencies minimal
-template <class T>
-const T &max(const T &a, const T &b) {
-	return (a < b) ? b : a;
-}
-template <class T>
-const T &min(const T &a, const T &b) {
-	return !(b < a) ? a : b;
-}
-
-template <class T>
-T clamp(const T &value, const T &min_value, const T &max_value) {
-	return (value < min_value) ? min_value : (value > max_value ? max_value : value);
-}
-} // namespace math
-} // namespace sgl
-//======================================================================================================================
 // Vertex
 //======================================================================================================================
 
@@ -87,6 +70,9 @@ struct vertex_xy {
 	}
 	vertex_xy operator/(const double scalar) const {
 		return {x / scalar, y / scalar};
+	}
+	vertex_xy multiply_add(const double factor, const vertex_xy &summand) const {
+		return {x * factor + summand.x, y * factor + summand.y};
 	}
 
 	double dot(const vertex_xy &other) const {
@@ -116,6 +102,15 @@ struct vertex_xyzm {
 	vertex_xyzm operator/(const double scalar) const {
 		return {x / scalar, y / scalar, z / scalar, m / scalar};
 	}
+	vertex_xyzm multiply_add(const double factor, const vertex_xyzm &summand) const {
+		return {x * factor + summand.x, y * factor + summand.y, z * factor + summand.z, m * factor + summand.m};
+	}
+
+	double operator[](const size_t index) const {
+		return vertex_xyzm(*this)[index];
+	}
+
+	bool operator==(const vertex_xyzm &other) const = default;
 
 	double &operator[](const size_t index) {
 		switch (index) {
@@ -156,6 +151,21 @@ struct extent_xy {
 		        {std::numeric_limits<double>::lowest(), std::numeric_limits<double>::lowest()}};
 	}
 
+	static extent_xy of_segment(const vertex_xy &beg, const vertex_xy &end) {
+		return {{std::min(beg.x, end.x), std::min(beg.y, end.y)}, {std::max(beg.x, end.x), std::max(beg.y, end.y)}};
+	}
+
+	void extend(const extent_xy &other) {
+		min.x = std::min(min.x, other.min.x);
+		min.y = std::min(min.y, other.min.y);
+		max.x = std::max(max.x, other.max.x);
+		max.y = std::max(max.y, other.max.y);
+	}
+
+	void extend(const vertex_xy &vertex) {
+		extend({vertex, vertex});
+	}
+
 	bool contains(const vertex_xy &other) const {
 		return (min.x <= other.x && max.x >= other.x && min.y <= other.y && max.y >= other.y);
 	}
@@ -169,14 +179,14 @@ struct extent_xy {
 			return 0.0;
 		}
 
-		const auto dx = math::max(min.x - other.x, other.x - max.x);
-		const auto dy = math::max(min.y - other.y, other.y - max.y);
+		const auto dx = std::max(min.x - other.x, other.x - max.x);
+		const auto dy = std::max(min.y - other.y, other.y - max.y);
 		return std::sqrt(dx * dx + dy * dy);
 	}
 
 	double distance_to_sq(const extent_xy &other) const {
-		const auto dx = math::max(0.0, math::max(min.x - other.max.x, other.min.x - max.x));
-		const auto dy = math::max(0.0, math::max(min.y - other.max.y, other.min.y - max.y));
+		const auto dx = std::max(0.0, std::max(min.x - other.max.x, other.min.x - max.x));
+		const auto dy = std::max(0.0, std::max(min.y - other.max.y, other.min.y - max.y));
 		return dx * dx + dy * dy;
 	}
 
@@ -189,22 +199,6 @@ struct extent_xy {
 			return 0.0;
 		}
 		return (max.x - min.x) * (max.y - min.y);
-	}
-};
-
-struct extent_xyzm {
-	vertex_xyzm min;
-	vertex_xyzm max;
-
-	static extent_xyzm smallest() {
-		return {{std::numeric_limits<double>::max(), std::numeric_limits<double>::max(),
-		         std::numeric_limits<double>::max(), std::numeric_limits<double>::max()},
-		        {std::numeric_limits<double>::lowest(), std::numeric_limits<double>::lowest(),
-		         std::numeric_limits<double>::lowest(), std::numeric_limits<double>::lowest()}};
-	}
-
-	static extent_xyzm zero() {
-		return {{0, 0, 0, 0}, {0, 0, 0, 0}};
 	}
 };
 
@@ -568,7 +562,6 @@ private:
 namespace sgl {
 
 enum class point_in_polygon_result {
-	INVALID = 0,
 	INTERIOR,
 	EXTERIOR,
 	BOUNDARY,
@@ -604,7 +597,7 @@ public:
 	}
 
 public:
-	bool try_get_distance_recursive(uint32_t depth, uint32_t entry, const vertex_xy &vertex, double &distance) const;
+	bool try_get_distance_recursive(uint32_t depth, uint32_t entry, const vertex_xy &vertex, double &distance_sq) const;
 
 	struct prepared_index {
 		static constexpr uint32_t NODE_SIZE = 32;
@@ -645,36 +638,13 @@ double get_perimeter(const geometry &geom);
 // Get the total number of vertices in all parts of the geometry
 uint32_t get_total_vertex_count(const geometry &geom);
 
-// Get the total extent of all parts of the geometry, and return the number of vertices
-uint32_t get_total_extent_xy(const geometry &geom, extent_xy &ext);
-
-// Get the total extent of all parts of the geometry, and return the number of vertices
-uint32_t get_total_extent_xyzm(const geometry &geom, extent_xyzm &ext);
-
 // Get the max surface dimension of the geometry, ignoring empty parts
 // Empty geometries are not counted, and if the whole geometry is empty, -1 is returned
 int32_t get_max_surface_dimension(const geometry &geom, bool ignore_empty);
 
 bool get_centroid(const geometry &geom, vertex_xyzm &centroid);
 
-bool get_centroid_from_polygons(const geometry &geom, vertex_xyzm &centroid);
-
-bool get_centroid_from_points(const geometry &geom, vertex_xyzm &centroid);
-
-bool get_centroid_from_linestrings(const geometry &geom, vertex_xyzm &centroid);
-
 bool get_euclidean_distance(const geometry &lhs_geom, const geometry &rhs_geom, double &result);
-
-// Visits all geometries in the geometry, calling the callback for each vertex
-void visit_vertices_xy(const geometry &geom, void *state, void (*callback)(void *state, const vertex_xy &vertex));
-void visit_vertices_xyzm(const geometry &geom, void *state, void (*callback)(void *state, const vertex_xyzm &vertex));
-void transform_vertices(allocator &allocator, geometry &geom, void *state,
-                        void (*callback)(void *state, vertex_xyzm &vertex));
-
-void visit_point_geometries(const geometry &geom, void *state, void (*callback)(void *state, const geometry &part));
-void visit_linestring_geometries(const geometry &geom, void *state,
-                                 void (*callback)(void *state, const geometry &part));
-void visit_polygon_geometries(const geometry &geom, void *state, void (*callback)(void *state, const geometry &part));
 
 // Flips vertices, by replacing the vertex arrays in each geometry with a newly allocated array where
 // the x and y coordinates are swapped.
@@ -695,9 +665,8 @@ void collect_vertices(allocator &alloc, const geometry &geom, geometry &result);
 
 bool is_closed(const geometry &geom);
 
-void extract_points(geometry &geom, geometry &result);
-void extract_linestrings(geometry &geom, geometry &result);
-void extract_polygons(geometry &geom, geometry &result);
+// Moves all parts of the type out of the geometry and into the result, which becomes a multi geometry of this type
+void extract_parts(geometry &geom, geometry_type type, geometry &result);
 
 void locate_along(allocator &alloc, const geometry &linear_geom, double measure, double offset, geometry &out_geom);
 void locate_between(allocator &alloc, const geometry &linear_geom, double measure_beg, double measure_end,
@@ -727,146 +696,22 @@ namespace multi_linestring {
 bool is_closed(const geometry &geom);
 }
 
-namespace polygon {
-void init_from_bbox(allocator &alloc, double min_x, double min_y, double max_x, double max_y, geometry &result);
-}
-
-} // namespace sgl
-
-//======================================================================================================================
-// Conversion
-//======================================================================================================================
-
-namespace sgl {
-
-class wkt_reader {
+class box_polygon : public geometry {
 public:
-	explicit wkt_reader(allocator &alloc) : alloc(alloc), buf(nullptr), end(nullptr), pos(nullptr), error(nullptr) {
+	box_polygon(double min_x, double min_y, double max_x, double max_y)
+	    : geometry(geometry_type::POLYGON, false, false),
+	      vertices {{{min_x, min_y}, {min_x, max_y}, {max_x, max_y}, {max_x, min_y}, {min_x, min_y}}},
+	      ring(geometry_type::LINESTRING, false, false) {
+		ring.set_vertex_array(vertices.data(), vertices.size());
+		append_part(&ring);
 	}
 
-	wkt_reader(const wkt_reader &other) = delete;
-	wkt_reader &operator=(const wkt_reader &other) = delete;
-	wkt_reader(wkt_reader &&other) = delete;
-	wkt_reader &operator=(wkt_reader &&other) = delete;
-
-	bool try_parse(geometry &out, const char *buf, const size_t size) {
-		return try_parse(out, buf, buf + size);
-	}
-	bool try_parse(geometry &out, const char *cstr) {
-		return try_parse(out, cstr, cstr + strlen(cstr));
-	}
-	bool try_parse(geometry &out, const char *buf, const char *end);
-
-	const char *get_error_message() const;
+	box_polygon(const box_polygon &other) = delete;
+	box_polygon &operator=(const box_polygon &other) = delete;
 
 private:
-	void match_ws();
-	bool match_str(const char *str);
-	bool match_char(char c);
-	bool match_number(double &val);
-
-	allocator &alloc;
-	const char *buf;
-	const char *end;
-	const char *pos;
-	const char *error;
-};
-
-enum class wkb_reader_error {
-	OK = 0,
-	UNSUPPORTED_TYPE = 1,
-	OUT_OF_BOUNDS = 2,
-	RECURSION_LIMIT = 3,
-	MIXED_ZM = 4,
-	INVALID_CHILD_TYPE = 5,
-	TRAILING_DATA = 6,
-};
-
-class wkb_reader {
-public:
-	explicit wkb_reader(allocator &alloc)
-	    : alloc(alloc), buf(nullptr), end(nullptr), pos(nullptr), copy_vertices(false), allow_mixed_zm(false),
-	      nan_as_empty(false), error(wkb_reader_error::OK), srid(0), type_id(0), le(false), has_mixed_zm(false),
-	      has_any_z(false), has_any_m(false), stack_depth(0) {
-	}
-
-	bool try_parse(geometry &out, const char *buf, const size_t size) {
-		return try_parse(out, buf, buf + size);
-	}
-	bool try_parse(geometry &out, const char *cstr) {
-		return try_parse(out, cstr, cstr + strlen(cstr));
-	}
-	bool try_parse(geometry &out, const char *buf, const char *end);
-
-	bool try_parse_stats(extent_xy &out_extent, size_t &out_vertex_count, const char *buf, const size_t size) {
-		return try_parse_stats(out_extent, out_vertex_count, buf, buf + size);
-	}
-	bool try_parse_stats(extent_xy &out_extent, size_t &out_vertex_count, const char *cstr) {
-		return try_parse_stats(out_extent, out_vertex_count, cstr, cstr + strlen(cstr));
-	}
-	bool try_parse_stats(extent_xy &out_extent, size_t &out_vertex_count, const char *buf, const char *end);
-
-	// Options
-	void set_copy_vertices(const bool value) {
-		copy_vertices = value;
-	}
-	void set_allow_mixed_zm(const bool value) {
-		allow_mixed_zm = value;
-	}
-	void set_nan_as_empty(const bool value) {
-		nan_as_empty = value;
-	}
-
-	// Inspect
-	wkb_reader_error get_error() const {
-		return error;
-	}
-
-	bool parsed_mixed_zm() const {
-		return has_mixed_zm;
-	}
-	bool parsed_any_z() const {
-		return has_any_z;
-	}
-	bool parsed_any_m() const {
-		return has_any_m;
-	}
-
-	// This might allocate memory using the allocator, or return a static string.
-	// Returns nullptr if there is no error.
-	const char *get_error_message() const;
-
-private:
-	static constexpr auto MAX_STACK_DEPTH = 32;
-
-	bool skip(size_t size);
-	bool read_u8(bool &val);
-	bool read_u8(uint8_t &val);
-	bool read_u32(uint32_t &val);
-	bool read_f64(double &val);
-	bool read_point(geometry *val);
-	bool read_line(geometry *val);
-
-	allocator &alloc;
-	const char *buf;
-	const char *end;
-	const char *pos;
-
-	bool copy_vertices;
-	bool allow_mixed_zm;
-	bool nan_as_empty;
-
-	wkb_reader_error error;
-
-	uint32_t srid;
-	uint32_t type_id;
-	bool le;
-	bool has_mixed_zm;
-	bool has_any_z;
-	bool has_any_m;
-
-	size_t stack_depth;
-	uint32_t stack_buf[16] = {0};
+	std::array<vertex_xy, 5> vertices;
+	geometry ring;
 };
 
 } // namespace sgl
@@ -881,13 +726,12 @@ namespace math {
 inline double haversine_distance(const double lat1_p, const double lon1_p, const double lat2_p, const double lon2_p) {
 	// Radius of the earth in km
 	constexpr auto R = 6371000.0;
-	constexpr auto PI = 3.14159265358979323846;
 
 	// Convert to radians
-	const auto lat1 = lat1_p * PI / 180.0;
-	const auto lon1 = lon1_p * PI / 180.0;
-	const auto lat2 = lat2_p * PI / 180.0;
-	const auto lon2 = lon2_p * PI / 180.0;
+	const auto lat1 = lat1_p * std::numbers::pi / 180.0;
+	const auto lon1 = lon1_p * std::numbers::pi / 180.0;
+	const auto lat2 = lat2_p * std::numbers::pi / 180.0;
+	const auto lon2 = lon2_p * std::numbers::pi / 180.0;
 
 	const auto dlat = lat2 - lat1;
 	const auto dlon = lon2 - lon1;
@@ -908,9 +752,9 @@ inline uint32_t hilbert_interleave(uint32_t x) {
 	return x;
 }
 
-inline uint32_t hilbert_encode(uint32_t n, uint32_t x, uint32_t y) {
-	x = x << (16 - n);
-	y = y << (16 - n);
+inline uint32_t hilbert_encode(uint16_t cell_x, uint16_t cell_y) {
+	const uint32_t x = cell_x;
+	const uint32_t y = cell_y;
 
 	// Initial prefix scan round, prime with x and y
 	uint32_t a = x ^ y;
@@ -956,21 +800,20 @@ inline uint32_t hilbert_encode(uint32_t n, uint32_t x, uint32_t y) {
 	const uint32_t i0 = x ^ y;
 	const uint32_t i1 = b | (0xFFFF ^ (i0 | a));
 
-	return ((hilbert_interleave(i1) << 1) | hilbert_interleave(i0)) >> (32 - 2 * n);
+	return (hilbert_interleave(i1) << 1) | hilbert_interleave(i0);
 }
 
-inline uint32_t hilbert_f32_to_u32(float f) {
+inline uint16_t hilbert_cell(float f) {
 	if (std::isnan(f)) {
-		return 0xFFFFFFFF;
+		return std::numeric_limits<uint16_t>::max();
 	}
-	uint32_t res;
-	memcpy(&res, &f, sizeof(res));
-	if ((res & 0x80000000) != 0) {
-		res ^= 0xFFFFFFFF;
-	} else {
-		res |= 0x80000000;
-	}
-	return res;
+	const auto bits = std::bit_cast<uint32_t>(f);
+	return static_cast<uint16_t>((std::signbit(f) ? ~bits : bits | 0x80000000) >> 16);
+}
+
+template <typename T>
+T hilbert_scale(T min, T max) {
+	return max > min ? std::numeric_limits<uint16_t>::max() / (max - min) : T(0);
 }
 
 } // namespace math

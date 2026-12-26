@@ -50,9 +50,10 @@ connection con1
 statement ok
 CREATE SEQUENCE seq2
 
+# integers is still there and serened, as PostgreSQL, says that first, so the default needs a name of its own
 connection con1
 statement error must be a constant expression
-CREATE TABLE integers(i INTEGER DEFAULT nextval('seq' || CAST(nextval('seq') AS VARCHAR)), j INTEGER)
+CREATE TABLE other_integers(i INTEGER DEFAULT nextval('seq' || CAST(nextval('seq') AS VARCHAR)), j INTEGER)
 
 # integers is still there, so this replaces it
 connection con1

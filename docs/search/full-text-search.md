@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/indexes/inverted/full-text-search
-title: Full-Text Search
+title: "Full-text search in SQL: phrases, fuzzy, prefix"
+sidebar_label: Full-Text Search
 description: "Search text columns of an inverted index with the @@ operator: phrases, prefix and fuzzy matches, and boolean queries. Highlight matches with ts_highlight."
 sidebar_position: 4
 split: headings
@@ -10,21 +11,34 @@ split: headings
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 import DocCallout from "@site/src/components/DocCallout";
 
-Once a column is covered by an [inverted index](./index.md), you search it with the `@@` **match operator**. The left side is the indexed column; the right side is a query expression of type [`TSQUERY`](../reference/sql/types/tsquery.md). Queries select **from the index by name**:
+**Full-text search** in SereneDB finds the rows of a table or view whose text contains given words, phrases, word patterns or near spellings, and answers from an [inverted index](./index.md) in plain SQL.
+
+If you are evaluating SereneDB as a [full-text search database with BM25 ranking](https://serenedb.com/use-cases/full-text-search-database), start there; this page is the reference for the `@@` operator and its query types.
+
+Once a column is covered by an inverted index, you search it with the `@@` **match operator**. The left side is the indexed column; the right side is a query expression of type [`TSQUERY`](../reference/sql/types/tsquery.md). Queries select **from the index by name**:
 
 ```sql
 SELECT ... FROM index_name WHERE column @@ query;
 ```
 
-Every query family below produces a `TSQUERY`. The simplest is a bare string literal, which is analyzed by the column's [text search dictionary](../reference/sql/statements/create-text-search-dictionary/index.md) into one or more tokens; multi-token input matches any token (`OR` semantics):
+Most examples on this page use a `sentences` table whose `b` column is indexed with a lower-casing, non-stemming dictionary. Fuzzy matching uses `products`, n-gram matching `titles`, offsets `docs`, phrases without positions `notes` and range queries `prices`. Run the statements below in an empty database, and every example on the page runs in order:
 
-<SqlLogicTest id="search/full-text-search/example_001" />
+<details>
+<summary>Setup: schema and sample data</summary>
+
+<SqlLogicTest id="search/full-text-search/setup" />
+
+</details>
 
 <DocCallout type="tip">
 
-Most examples on this page use a `sentences` table whose `b` column is indexed with a lower-casing, non-stemming dictionary. For a full reference of every function and operator, see [Full-Text Search Functions](../reference/sql/functions/search/full-text.md).
+For a full reference of every function and operator, see [Full-Text Search Functions](../reference/sql/functions/search/full-text.md).
 
 </DocCallout>
+
+Every query family below produces a `TSQUERY`. The simplest is a bare string literal, which is analyzed by the column's [text search dictionary](../reference/sql/statements/create-text-search-dictionary/index.md) into one or more tokens; multi-token input matches any token (`OR` semantics):
+
+<SqlLogicTest id="search/full-text-search/example_001" />
 
 ## Term and phrase search {#phrase-search}
 
@@ -197,6 +211,8 @@ For compatibility with PostgreSQL full-text search, SereneDB accepts the familia
 
 ## Highlighting {#highlighting}
 
+[Highlighting Search Results](./highlighting.md) shows how to use your own tags and cut short snippets around each hit; this section lists the functions.
+
 [`ts_highlight`](../reference/sql/functions/search/highlighting.md) wraps matched terms in markup. Its standalone form takes a text and an array of start/end byte offsets (such as those produced by `ts_offsets`); the default markup is `<b>...</b>`, and `StartSel`/`StopSel` options override it:
 
 <SqlLogicTest id="search/full-text-search/example_026" />
@@ -233,6 +249,8 @@ Matching is a yes/no filter. To score and order matches by relevance — `BM25` 
 
 - [Inverted Index](./index.md) — creating the index
 - [Full-Text Search Functions](../reference/sql/functions/search/full-text.md) — complete function reference
+- [Search Functions](../reference/sql/functions/search/index.md) — every function for full-text, vector and geospatial search
 - [`tsquery` data type](../reference/sql/types/tsquery.md)
+- [Match Several Terms](./recipes/matching/several-terms.md) — rows that contain at least N of a list of terms
 - [Vector Search](./vector-search.md) · [Hybrid Search](./hybrid-search.md) · [Geospatial Search](./geospatial-search.md)
 - [Search cookbook](./recipes/index.md)

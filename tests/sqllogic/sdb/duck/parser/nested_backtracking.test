@@ -1,0 +1,231 @@
+control substitution on
+
+# description: Nested CTEs, nested joins and runs of prefix operators are parsed without re-parsing the nesting
+
+statement ok
+CREATE TABLE t(x INTEGER);
+
+# nested data-modifying CTEs, every statement kind in the nesting accepts a WITH clause
+statement error
+WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t;
+----
+<REGEX>:.*data-modifying statement must be at the top level.*
+
+
+statement error
+FROM query(repeat('WITH a AS (', 40) || 'DELETE FROM t' || repeat(') DELETE FROM t', 40));
+----
+<REGEX>:.*Expected a single SELECT statement.*
+
+
+statement error
+FROM query(repeat('WITH a AS (', 40) || 'INSERT INTO t VALUES (1)' || repeat(') INSERT INTO t VALUES (1)', 40));
+----
+<REGEX>:.*Expected a single SELECT statement.*
+
+
+statement error
+FROM query(repeat('WITH a AS (', 40) || 'UPDATE t SET x = 1' || repeat(') UPDATE t SET x = 1', 40));
+----
+<REGEX>:.*Expected a single SELECT statement.*
+
+
+statement error
+FROM query(repeat('WITH a AS (', 40) || 'DELETE FROM t' || repeat(') MERGE INTO t USING t AS s ON t.x = s.x WHEN MATCHED THEN DELETE', 40));
+----
+<REGEX>:.*Expected a single SELECT statement.*
+
+
+statement error
+FROM query(repeat('WITH a AS (', 40) || 'DELETE FROM t RETURNING x' || repeat(') DELETE FROM t WHERE x IN (SELECT x FROM a) RETURNING x', 40));
+----
+<REGEX>:.*Expected a single SELECT statement.*
+
+
+# a few levels
+statement error
+WITH a AS (WITH a AS (DELETE FROM t) DELETE FROM t) DELETE FROM t;
+----
+<REGEX>:.*data-modifying statement must be at the top level.*
+
+
+statement error
+WITH a AS (WITH a AS (WITH a AS (INSERT INTO t VALUES (1)) UPDATE t SET x = 2) UPDATE t SET x = 2) UPDATE t SET x = 2;
+----
+<REGEX>:.*data-modifying statement must be at the top level.*
+
+
+query
+WITH a AS (DELETE FROM t RETURNING x) SELECT count(*) FROM a;
+----
+count
+0
+
+# inside the statements that embed another statement
+statement error
+EXPLAIN WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t;
+----
+<REGEX>:.*data-modifying statement must be at the top level.*
+
+
+statement error
+PREPARE nested_cte AS WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t;
+----
+<REGEX>:.*data-modifying statement must be at the top level.*
+
+
+statement error
+CREATE VIEW nested_cte_view AS WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t;
+----
+<REGEX>:.*syntax error at or near "DELETE".*
+
+
+statement error
+SELECT * FROM (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t);
+----
+<REGEX>:.*syntax error at or near "DELETE".*
+
+
+statement error
+COPY (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) TO '${__TEST_DIR__}/nested_cte.csv';
+----
+<REGEX>:.*syntax error at or near "DELETE".*
+
+
+statement error
+INSERT INTO t WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM t;
+----
+<REGEX>:.*syntax error at or near "DELETE".*
+
+
+# the same nesting cut off at the deepest point
+statement error
+WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (WITH a AS (;
+----
+<REGEX>:.*syntax error at or near ";".*
+
+
+statement error
+FROM query(repeat('WITH a AS (', 40) || 'SELECT FROM WHERE' || repeat(') SELECT 1', 40));
+----
+<REGEX>:.*syntax error at or near "WHERE".*
+
+
+statement error
+FROM query(repeat('WITH a AS (', 40) || 'DELETE FROM' || repeat(') DELETE FROM t', 40));
+----
+<REGEX>:.*syntax error at or near "\)".*
+
+
+# an error deep in the nesting is reported at its own position
+statement error
+WITH a AS (WITH a AS (WITH a AS (DELETE FROM) DELETE FROM t) DELETE FROM t) DELETE FROM t;
+----
+db error: ERROR: syntax error at or near ")"
+
+
+statement error
+WITH a AS (WITH a AS (WITH a AS (DELETE FROM t) DELETE FROM t) DELETE FROM) DELETE FROM t;
+----
+db error: ERROR: syntax error at or near ")"
+
+
+statement error
+WITH a AS (WITH a AS (WITH a AS (DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM;
+----
+db error: ERROR: syntax error at or near ";"
+
+
+# deeply nested parenthesized joins, as the target of a NEAREST join and of a regular join
+statement error
+FROM query('SELECT * FROM ' || repeat('t JOIN (', 100) || 't JOIN t NEAREST BY DISTANCE x' || repeat(') NEAREST BY DISTANCE x', 100));
+----
+<REGEX>:.*Ambiguous reference to table "t".*
+
+
+statement error
+FROM query('SELECT * FROM ' || repeat('t JOIN (', 100) || 't JOIN t ON true' || repeat(') ON true', 100));
+----
+<REGEX>:.*Ambiguous reference to table.*
+
+
+statement error
+FROM query('SELECT * FROM ' || repeat('t JOIN (', 20000) || ';');
+----
+db error: ERROR: stack depth limit exceeded
+
+
+statement error
+FROM query('SELECT * FROM ' || repeat('t JOIN (', 20000) || 't' || repeat(') NEAREST BY DISTANCE x', 20000));
+----
+db error: ERROR: stack depth limit exceeded
+
+
+statement error
+FROM query('SELECT * FROM ' || repeat('t JOIN (', 20000) || 't JOIN t' || repeat(') ON true', 20000));
+----
+db error: ERROR: stack depth limit exceeded
+
+
+# nested joins inside nested data-modifying CTEs
+statement error
+FROM query(repeat('WITH a AS (', 20) || 'SELECT * FROM ' || repeat('t JOIN (', 20) || 't JOIN t NEAREST BY DISTANCE x' || repeat(') NEAREST BY DISTANCE x', 20) || repeat(') DELETE FROM t', 20));
+----
+<REGEX>:.*Expected a single SELECT statement.*
+
+
+# nesting beyond the stack limit is rejected while it is parsed
+statement error
+FROM query(repeat('WITH a AS (', 20000) || 'DELETE FROM t' || repeat(') DELETE FROM t', 20000));
+----
+db error: ERROR: stack depth limit exceeded
+
+
+# long runs of prefix operators
+statement error
+FROM query('SELECT ' || repeat('- ', 100000) || ';');
+----
+<REGEX>:.*syntax error at or near ";".*
+
+
+statement error
+FROM query('SELECT ' || repeat('- + ', 50000) || ';');
+----
+<REGEX>:.*syntax error at or near ";".*
+
+
+statement error
+FROM query('SELECT ' || repeat('- ', 50000) || '@ ;');
+----
+<REGEX>:.*syntax error at or near ";".*
+
+
+statement error
+FROM query('SELECT 1 ' || repeat('+ - ', 50000) || ';');
+----
+<REGEX>:.*syntax error at or near ";".*
+
+
+query
+FROM query('SELECT ' || repeat('- ', 100) || '~ 1 AS v');
+----
+v
+-2
+
+query
+FROM query('SELECT ' || repeat('- ', 100) || '@ -3 AS v');
+----
+v
+3
+
+query
+FROM query('SELECT ' || repeat('- + ', 50) || '~ 1 AS v');
+----
+v
+-2
+
+# a long valid run is stopped by the expression depth limit
+statement error
+FROM query('SELECT ' || repeat('- ', 100000) || '~ 1');
+----
+db error: ERROR: stack depth limit exceeded

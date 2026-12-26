@@ -23,7 +23,7 @@ class MetricsUtils {
 public:
 	template<class T>
 	static bool IsMetric(const std::string &metric_name) {
-		return StringUtil::Equals(metric_name, T::Name);
+		return metric_name == T::Name;
 	}
 
 	static bool MetricInGroup(const std::string &metric_name, const std::string &group_name) {

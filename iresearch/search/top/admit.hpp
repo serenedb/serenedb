@@ -139,6 +139,8 @@ class Admit {
   [[no_unique_address]] irs::detail::Narrowing<Table> _table;
 };
 
+extern template class Admit<irs::detail::TableFilter*>;
+
 struct ScoreBatch {
   template<typename Lead, typename Others, typename Score, typename Table>
   IRS_FORCE_INLINE void Flush(Lead& lead, Others& others, Score&& score,

@@ -11,8 +11,8 @@
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/atomic.hpp"
 #include <array>
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/numeric_utils.hpp"
+#include <limits>
 #include <vector>
 #include <absl/synchronization/mutex.h>
 #include "iresearch/common/optional_ptr.hpp"
@@ -24,7 +24,7 @@ class Task;
 
 class TaskSchedulerQueue {
 public:
-	static constexpr idx_t NO_TOP = NumericLimits<uint32_t>::Maximum();
+	static constexpr idx_t NO_TOP = std::numeric_limits<uint32_t>::max();
 	static constexpr int64_t TURN_NANOS = 10000000;
 
 	TaskSchedulerQueue();
@@ -74,7 +74,7 @@ public:
 	}
 
 	idx_t GetTasksInQueue() const {
-		return NumericCast<idx_t>(MaxValue<int64_t>(queued.load(std::memory_order_relaxed), 0));
+		return NumericCast<idx_t>(std::max<int64_t>(queued.load(std::memory_order_relaxed), 0));
 	}
 
 	bool Selecting() const {

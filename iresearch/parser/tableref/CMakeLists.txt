@@ -6,6 +6,7 @@ add_library_unity(
   bound_ref_wrapper.cpp
   emptytableref.cpp
   expressionlistref.cpp
+  file_ref.cpp
   column_data_ref.cpp
   joinref.cpp
   match_recognize_ref.cpp

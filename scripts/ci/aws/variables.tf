@@ -68,6 +68,61 @@ variable "runner_idle_minutes" {
   default     = 3
 }
 
+variable "build_pools" {
+  description = <<-EOT
+    The AWS build VMs of each architecture, which take the build jobs no build box took: their labels (the
+    benchmarks of the boxes also ask for lan, so they never land here), 32 vCPU, as many as a box gives a build, so
+    that the account's spot vCPU quota holds several at once, since builds queue for want of a free machine rather
+    than a faster one, 4 GiB per vCPU, since ninja compiles nproc + 2 sanitizer translation units at once, three types
+    fastest first, which spot takes in this order where it has capacity, since it has one of them almost always and
+    seldom a single one. They have no count of their own: the account's spot vCPU quota limits them, and a VM it
+    cannot hold does not start, so its job waits for a box.
+  EOT
+  type = map(object({
+    labels         = list(string)
+    instance_types = list(string)
+  }))
+  default = {
+    x64 = {
+      labels         = ["linux-amd64", "build"]
+      instance_types = ["m8a.8xlarge", "m7a.8xlarge", "m6a.8xlarge"]
+    }
+    arm64 = {
+      labels         = ["linux-arm64", "build"]
+      instance_types = ["m8g.8xlarge", "m7g.8xlarge", "m6g.8xlarge"]
+    }
+  }
+}
+
+variable "build_runner_idle_minutes" {
+  description = "A build VM stays this long after a build for the next one, which then finds the build image and the compiler cache of the last one on it."
+  type        = number
+  default     = 10
+}
+
+variable "build_runner_disk_gb" {
+  type    = number
+  default = 300
+}
+
+variable "build_box_wait_seconds" {
+  description = "How long a queued build job may take to reach a free build box, which GitHub gives it within seconds, before an AWS build VM starts for it."
+  type        = number
+  default     = 15
+}
+
+variable "bench_runners_maximum_count" {
+  description = "Benchmark VMs of one machine type of scripts/ci/bench_machines.json that may run at once."
+  type        = number
+  default     = 2
+}
+
+variable "bench_runner_boot_minutes" {
+  description = "How long a benchmark VM may take to register before it counts as an orphan: a metal one takes minutes to boot."
+  type        = number
+  default     = 15
+}
+
 variable "lambda_dir" {
   description = "Directory of the module's Lambda packages, which fetch-lambdas.sh downloads."
   type        = string

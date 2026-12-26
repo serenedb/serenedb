@@ -1,0 +1,36 @@
+statement ok
+CREATE TABLE svs_t (i INT);
+
+connection reader
+statement ok
+BEGIN;
+
+connection reader
+statement ok
+SET VARIABLE svs_rows = (SELECT count(*) FROM svs_t);
+
+connection writer
+statement ok
+INSERT INTO svs_t VALUES (1);
+
+connection reader
+query
+SELECT getvariable('svs_rows') AS first, count(*) AS second FROM svs_t;
+----
+first	second
+0	0
+
+connection reader
+statement ok
+COMMIT;
+
+connection reader
+query
+SELECT count(*) AS n FROM svs_t;
+----
+n
+1
+
+connection default
+statement ok
+DROP TABLE svs_t;

@@ -5,10 +5,10 @@ statement ok
 CREATE DATABASE db;
 
 statement ok
-CREATE TABLE db.t(a INTEGER)
+CREATE TABLE db.public.t(a INTEGER)
 
 statement ok
-INSERT INTO db.t VALUES (1)
+INSERT INTO db.public.t VALUES (1)
 
 connection con1
 statement ok
@@ -16,12 +16,12 @@ BEGIN
 
 connection con1
 query
-SELECT * FROM db.t
+SELECT * FROM db.public.t
 ----
 1
 
 statement ok
-INSERT INTO db.t VALUES (2)
+INSERT INTO db.public.t VALUES (2)
 
 connection con1
 statement ok
@@ -30,7 +30,7 @@ CHECKPOINT db
 # Insert within the transaction after checkpoint.
 connection con1
 statement ok
-INSERT INTO db.t VALUES (3)
+INSERT INTO db.public.t VALUES (3)
 
 connection con1
 statement ok
@@ -38,7 +38,7 @@ COMMIT
 
 # All values should be visible: 1 (before txn), 2 (concurrent insert), 3 (in-txn post-checkpoint).
 query
-SELECT * FROM db.t ORDER BY a
+SELECT * FROM db.public.t ORDER BY a
 ----
 1
 2

@@ -1364,17 +1364,18 @@ void UnixMemoryMappedFile::Prefetch(idx_t location, idx_t nr_bytes) {
   if (location >= size) {
     return;
   }
-  nr_bytes = std::min(nr_bytes, size - location);
-  for (idx_t at = 0; at < nr_bytes; at += WILL_NEED_CHUNK) {
-    const auto chunk = std::min(WILL_NEED_CHUNK, nr_bytes - at);
+  const auto page = irs::PageSize();
+  const auto end = location + std::min(nr_bytes, size - location);
+  for (auto at = location / page * page; at < end; at += WILL_NEED_CHUNK) {
+    const auto chunk = std::min(WILL_NEED_CHUNK, end - at);
 #ifdef __APPLE__
     radvisory advice;
-    advice.ra_offset = NumericCast<off_t>(location + at);
+    advice.ra_offset = NumericCast<off_t>(at);
     advice.ra_count = NumericCast<int>(chunk);
     ::fcntl(fd, F_RDADVISE, &advice);
 #else
-    ::posix_fadvise(fd, NumericCast<off_t>(location + at),
-                    NumericCast<off_t>(chunk), POSIX_FADV_WILLNEED);
+    ::posix_fadvise(fd, NumericCast<off_t>(at), NumericCast<off_t>(chunk),
+                    POSIX_FADV_WILLNEED);
 #endif
   }
 }
@@ -1386,7 +1387,7 @@ void UnixMemoryMappedFile::Populate(idx_t location, idx_t nr_bytes) {
   nr_bytes = std::min(nr_bytes, size - location);
   Prefetch(location, nr_bytes);
 #ifdef MADV_POPULATE_READ
-  static const auto page = NumericCast<idx_t>(sysconf(_SC_PAGESIZE));
+  const auto page = irs::PageSize();
   const auto begin = location / page * page;
   const auto end = AlignValue(location + nr_bytes, page);
   ::madvise(data + begin, end - begin, MADV_POPULATE_READ);
@@ -1399,7 +1400,7 @@ std::pair<idx_t, idx_t> UnixMemoryMappedFile::DropPages(idx_t location,
     return {0, 0};
   }
   nr_bytes = std::min(nr_bytes, size - location);
-  static const auto page = NumericCast<idx_t>(sysconf(_SC_PAGESIZE));
+  const auto page = irs::PageSize();
   const auto begin = AlignValue(location, page);
   const auto end = (location + nr_bytes) / page * page;
   if (begin >= end) {
@@ -1430,7 +1431,7 @@ bool UnixMemoryMappedFile::IsCached(idx_t location, idx_t nr_bytes) {
     return true;
   }
   nr_bytes = std::min(nr_bytes, size - location);
-  static const auto page = NumericCast<idx_t>(sysconf(_SC_PAGESIZE));
+  const auto page = irs::PageSize();
   const auto begin = location / page * page;
   const auto end = AlignValue(location + nr_bytes, page);
   struct cachestat_range range = {begin, end - begin};
@@ -1508,7 +1509,7 @@ std::unique_ptr<MemoryMappedFile> LocalFileSystem::MemoryMapFile(
 
   data_ptr_t data = nullptr;
   idx_t tail = 0;
-  static const auto page = NumericCast<idx_t>(sysconf(_SC_PAGESIZE));
+  const auto page = irs::PageSize();
   const idx_t spare = AlignValue(mapping_size, page) - mapping_size;
   void* mapped = nullptr;
   if (!open_write && options.tail > spare) {

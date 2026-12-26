@@ -70,8 +70,8 @@ query
 SELECT indexdef FROM pg_indexes WHERE tablename = 'fp_doc' ORDER BY indexname
 ----
 indexdef
-CREATE INDEX fp_doc_key ON public.fp_doc USING inverted (id, (CAST(m2.x AS varchar))) WHERE (CAST(m2.x AS varchar) = 'a')
-CREATE INDEX fp_doc_qualified ON public.fp_doc USING inverted (id, (CAST(m2.x AS varchar)))
+CREATE INDEX fp_doc_key ON public.fp_doc USING inverted (id, (CAST((m2).x AS varchar))) WHERE (CAST((m2).x AS varchar) = 'a')
+CREATE INDEX fp_doc_qualified ON public.fp_doc USING inverted (id, (CAST((m2).x AS varchar)))
 
 statement ok
 INSERT INTO fp_doc VALUES (1, '{"x": "a"}'::JSON::VARIANT, 'b'), (2, '{"x": "c"}'::JSON::VARIANT, 'a')

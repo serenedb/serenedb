@@ -24,7 +24,7 @@
 #include <iresearch/planner/logical_operator.hpp>
 #include <memory>
 
-#include "connector/optimizer/plan_index.h"
+#include "connector/optimizer/plan_index.hpp"
 
 namespace sdb::optimizer {
 

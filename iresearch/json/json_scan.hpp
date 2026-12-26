@@ -48,6 +48,8 @@ struct JSONScanData : public TableFunctionData {
 
   void InitializeFormats();
   void InitializeFormats(bool auto_detect);
+  void SetKeys(const std::vector<Identifier>& names,
+               const std::vector<LogicalType>& types);
 
  public:
   //! JSON reader options
@@ -55,6 +57,7 @@ struct JSONScanData : public TableFunctionData {
 
   //! The set of keys to extract (case sensitive)
   std::vector<std::string> key_names;
+  bool names_differ_only_in_case = false;
   //! For JSONRecordType::FEATURES: where each column reads its value from, in
   //! bind order
   std::vector<JSONFeatureColumn> feature_columns;

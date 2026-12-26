@@ -11,14 +11,19 @@
 
 #include "iresearch/json/json_scan.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <functional>
+
 #include "iresearch/common/bind_helpers.hpp"
+#include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/multi_file/multi_file_list.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
+#include "iresearch/common/type_visitor.hpp"
 #include "iresearch/formats/copy_options.hpp"
 #include "iresearch/json/json_structure.hpp"
 #include "iresearch/json/json_transform.hpp"
@@ -26,10 +31,36 @@
 #include "iresearch/main/query_result.hpp"
 
 namespace duckdb {
+namespace {
+
+template<typename NAMED, typename NAME>
+bool DifferOnlyInCase(const std::vector<NAMED>& named, NAME&& name) {
+  case_insensitive_set_view_t seen;
+  return absl::c_any_of(named, [&](const NAMED& entry) {
+    return !seen.insert(name(entry).GetIdentifierName()).second;
+  });
+}
+
+}  // namespace
 
 JSONScanData::JSONScanData() {}
 
 JSONScanData::~JSONScanData() = default;
+
+void JSONScanData::SetKeys(const std::vector<Identifier>& names,
+                           const std::vector<LogicalType>& types) {
+  key_names = IdentifiersToStrings(names);
+  names_differ_only_in_case =
+    DifferOnlyInCase(names, std::identity{}) ||
+    absl::c_any_of(types, [](const LogicalType& type) {
+      return TypeVisitor::Contains(type, [](const LogicalType& nested) {
+        return nested.id() == LogicalTypeId::STRUCT &&
+               DifferOnlyInCase(
+                 StructType::GetChildTypes(nested),
+                 [](const auto& field) -> auto& { return field.first; });
+      });
+    });
+}
 
 void JSONScanData::InitializeFormats() {
   InitializeFormats(options.auto_detect);
@@ -393,7 +424,7 @@ void JSONScan::BindSchema(
                          sampled_sources, return_types, names);
     D_ASSERT(return_types.size() == names.size());
   }
-  json_data.key_names = IdentifiersToStrings(names);
+  json_data.SetKeys(names, return_types);
 }
 
 void JSONScan::FinalizeBind(JSONScanData& json_data,

@@ -133,9 +133,19 @@ std::string JsonObjectErrorMessage(JsonObjectError error,
   }
 }
 
-void JsonKeyMap::Add(const std::string& name, idx_t column) {
+void JsonKeyMap::Add(const std::string& name, idx_t position, idx_t column) {
   keys.emplace(name, column);
-  folded_keys.emplace(name, column);
+  const Folded added{position, column};
+  auto& first = folded_keys.try_emplace(name, added).first->second;
+  if (position < first.position) {
+    first = added;
+  }
+}
+
+void JsonKeyMap::AddUnread(const std::string& name, idx_t position) {
+  if (folded_keys.contains(name)) {
+    Add(name, position, DConstants::INVALID_INDEX);
+  }
 }
 
 void JsonKeyMap::Classify(std::string_view key, JsonKeyHint& hint) const {
@@ -149,7 +159,7 @@ void JsonKeyMap::Classify(std::string_view key, JsonKeyHint& hint) const {
   }
   auto folded = folded_keys.find(key);
   if (folded != folded_keys.end()) {
-    hint.column = folded->second;
+    hint.column = folded->second.column;
     hint.strength = 1;
   }
 }
@@ -245,14 +255,19 @@ idx_t PlanJsonNode(std::vector<JsonDirectNode>& nodes, const LogicalType& type,
           kept[slot] = true;
           node.slots.push_back(slot);
           node.names.push_back(name);
-          node.keys.Add(name, i);
+          node.keys.Add(name, slot, i);
           node.children.push_back(
             PlanJsonNode(nodes, StructType::GetChildType(type, slot),
                          index ? &index->GetChildIndex(i) : nullptr, plan));
         }
         for (idx_t slot = 0; slot < child_count; slot++) {
-          if (!kept[slot]) {
-            node.unprojected.push_back(slot);
+          if (kept[slot]) {
+            continue;
+          }
+          node.unprojected.push_back(slot);
+          if (plan.names_differ_only_in_case) {
+            node.keys.AddUnread(
+              StructType::GetChildName(type, slot).GetIdentifierName(), slot);
           }
         }
         node.unknown_key_error = projected == child_count;

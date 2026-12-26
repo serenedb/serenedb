@@ -871,3 +871,67 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM srf_requests WHERE status IN (200,
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   IRESEARCH_SCAN (est=10000) Table: srf_requests; Output: row-count only; Column Filter: (status IN (200, 304))
+
+
+# When both sides of a join are groups, the side with the runtime filter is the one that groups more rows.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*), sum(a.n + a.s + a.lo + a.hi + a.first_id + a.last_id + b.m) FROM (SELECT k, count(*) AS n, sum(v) AS s, min(v) AS lo, max(v) AS hi, min(id) AS first_id, max(id) AS last_id FROM srf_big GROUP BY k) a JOIN (SELECT few_k, max(id) AS m FROM srf_many WHERE low = 1 GROUP BY few_k) b ON a.k = b.few_k WHERE a.n >= 10;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum(#0)
+  PROJECTION (est=77) Projections: ((((((CAST(n AS HUGEINT) + s) + CAST(lo AS HUGEINT)) + CAST(hi AS HUGEINT)) + CAST(first_id AS HUGEINT)) + CAST(last_id AS HUGEINT)) + CAST(m AS HUGEINT))
+    HASH_JOIN (est=77) Join Type: INNER; Conditions: k = few_k
+      FILTER (est=1000) Expression: (n >= 10)
+        PERFECT_HASH_GROUP_BY (est=1000) Groups: #0; Aggregates: count_star(), sum_no_overflow(#1), min(#1), max(#1), min(#2), max(#2)
+          IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: k, v, id; Column Filter: (k <= 399)
+      PERFECT_HASH_GROUP_BY (est=385) Groups: #0; Aggregates: max(#1)
+        IRESEARCH_SCAN (est=1334) Table: srf_many; Projections: few_k, id; Column Filter: (low = 1)
+
+
+query
+SELECT count(*), sum(a.n + a.s + a.lo + a.hi + a.first_id + a.last_id + b.m) FROM (SELECT k, count(*) AS n, sum(v) AS s, min(v) AS lo, max(v) AS hi, min(id) AS first_id, max(id) AS last_id FROM srf_big GROUP BY k) a JOIN (SELECT few_k, max(id) AS m FROM srf_many WHERE low = 1 GROUP BY few_k) b ON a.k = b.few_k WHERE a.n >= 10;
+----
+count	sum
+400	22137158
+
+
+# Few rows of a side say nothing about its keys when it groups them.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM (SELECT k, count(*) AS n FROM srf_big GROUP BY k) a JOIN (SELECT most_k, max(id) AS m FROM srf_many GROUP BY most_k) b ON a.k = b.most_k;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=889) Join Type: INNER; Conditions: k = most_k
+    PERFECT_HASH_GROUP_BY (est=1000) Groups: #0
+      IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: k; Column Filter: (k <= 899)
+    PERFECT_HASH_GROUP_BY (est=889) Groups: #0
+      IRESEARCH_SCAN (est=4000) Table: srf_many; Projections: most_k
+
+
+# The groups can have lost rows to another subquery before the join.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*), sum(t.v) FROM (SELECT DISTINCT ON (k) k, v, id FROM srf_big ORDER BY k, v DESC, id) t WHERE NOT EXISTS (SELECT 1 FROM srf_countries c WHERE c.id = t.v) AND t.k IN (SELECT m.most_k FROM srf_many m WHERE m.id % 30 = 7) AND t.id >= 3000;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum_no_overflow(#0)
+  HASH_JOIN (est=8) Join Type: SEMI; Conditions: k = #0
+    HASH_JOIN (est=40) Join Type: ANTI; Conditions: v IS NOT DISTINCT FROM v
+      ORDER_BY (est=200) Order By: k ASC
+        FILTER (est=200) Expression: (k <= 899)
+          PROJECTION (est=200) Projections: #0, #1
+            FILTER (est=200) Expression: (id >= 3000)
+              HASH_GROUP_BY (est=1000) Groups: #0; Aggregates: arg_min_null(#1, #2), arg_min_null(#3, #2)
+                PROJECTION (est=50000) Projections: k, #1, create_sort_key(v, 'DESC NULLS LAST', id, 'ASC NULLS LAST'), #2
+                  IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: k, v, id
+      IRESEARCH_SCAN (est=50) Table: srf_countries; Projections: id
+    IRESEARCH_SCAN (est=134) Table: srf_many; Projections: most_k; Column Filter: ((id % 30) = 7)
+
+
+query
+SELECT count(*), sum(t.v) FROM (SELECT DISTINCT ON (k) k, v, id FROM srf_big ORDER BY k, v DESC, id) t WHERE NOT EXISTS (SELECT 1 FROM srf_countries c WHERE c.id = t.v) AND t.k IN (SELECT m.most_k FROM srf_many m WHERE m.id % 30 = 7) AND t.id >= 3000;
+----
+count	sum
+30	2880

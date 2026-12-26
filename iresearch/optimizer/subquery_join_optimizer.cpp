@@ -100,9 +100,6 @@ bool ReadsGroup(const LogicalOperator& groups, const Expression& key) {
       return column->table_index ==
              downCast<LogicalAggregate>(op.get()).group_index;
     }
-    if (op.get().children.size() != 1) {
-      return false;
-    }
     if (op.get().type == LogicalOperatorType::LOGICAL_PROJECTION) {
       auto& projection = downCast<LogicalProjection>(op.get());
       if (column->table_index != projection.table_index) {
@@ -110,7 +107,11 @@ bool ReadsGroup(const LogicalOperator& groups, const Expression& key) {
       }
       column = FindOnlyColumn(projection.GetExpression(*column));
     }
-    op = *op.get().children[0];
+    const auto source = SubqueryJoinOptimizer::RowSource(op);
+    if (!source) {
+      return false;
+    }
+    op = *source;
   }
   return false;
 }
@@ -616,6 +617,26 @@ bool SubqueryJoinOptimizer::HasUniqueKeys(LogicalComparisonJoin& join) {
     }
   }
   return KeysAreUnique(*join.children[1], keys);
+}
+
+optional_ptr<LogicalOperator> SubqueryJoinOptimizer::RowSource(
+  const LogicalOperator& op) {
+  if (op.children.size() == 1) {
+    return op.children[0].get();
+  }
+  if (op.type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
+    return nullptr;
+  }
+  switch (downCast<LogicalComparisonJoin>(op).join_type) {
+    case JoinType::SEMI:
+    case JoinType::ANTI:
+      return op.children[0].get();
+    case JoinType::RIGHT_SEMI:
+    case JoinType::RIGHT_ANTI:
+      return op.children[1].get();
+    default:
+      return nullptr;
+  }
 }
 
 bool SubqueryJoinOptimizer::HoldsFewKeys(ClientContext& context,

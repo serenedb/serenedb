@@ -42,6 +42,7 @@ class SubqueryJoinOptimizer : private LogicalOperatorVisitor {
 
   static bool BoundsDecideInequality(ClientContext& context,
                                      const LogicalType& type);
+  static optional_ptr<LogicalOperator> RowSource(const LogicalOperator& op);
   static bool HoldsFewKeys(ClientContext& context, LogicalComparisonJoin& join,
                            idx_t side);
   static bool HasUniqueKeys(LogicalComparisonJoin& join);

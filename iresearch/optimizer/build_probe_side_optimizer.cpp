@@ -212,17 +212,15 @@ bool BuildProbeSideOptimizer::ComparesRepeatedKeys(
          SubqueryJoinOptimizer::RepeatsKeys(context, join);
 }
 
-static idx_t EstimateGroupedRows(LogicalOperator& groups,
+static idx_t EstimateGroupedRows(const LogicalOperator& groups,
                                  ClientContext& context) {
   idx_t result = 0;
-  std::reference_wrapper<LogicalOperator> op = groups;
-  while (op.get().children.size() == 1) {
-    const bool groups_rows =
-      op.get().type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY;
-    op = *op.get().children[0];
-    if (groups_rows) {
-      result = std::max(result, op.get().EstimateCardinality(context));
+  std::reference_wrapper<const LogicalOperator> op = groups;
+  while (auto source = SubqueryJoinOptimizer::RowSource(op)) {
+    if (op.get().type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
+      result = std::max(result, source->EstimateCardinality(context));
     }
+    op = *source;
   }
   return result;
 }
@@ -230,10 +228,11 @@ static idx_t EstimateGroupedRows(LogicalOperator& groups,
 static bool GroupsCorrelatedRows(const LogicalOperator& groups) {
   std::reference_wrapper<const LogicalOperator> op = groups;
   while (op.get().type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
-    if (op.get().children.size() != 1) {
+    const auto source = SubqueryJoinOptimizer::RowSource(op);
+    if (!source) {
       return false;
     }
-    op = *op.get().children[0];
+    op = *source;
   }
   return downCast<LogicalAggregate>(op.get()).grouping_sets.empty();
 }
@@ -250,13 +249,16 @@ static idx_t MaxScannedRows(LogicalOperator& op, ClientContext& context) {
 
 bool BuildProbeSideOptimizer::FiltersGroups(LogicalComparisonJoin& join,
                                             const idx_t side) {
+  auto& outer = *join.children[side];
   auto& groups = *join.children[1 - side];
-  const auto join_type =
-    side == 1 ? join.join_type : InverseJoinType(join.join_type);
+  auto join_type = join.join_type;
+  auto flipped_type = InverseJoinType(join.join_type);
+  if (side == 1) {
+    std::swap(join_type, flipped_type);
+  }
   if (!active_recursive_cte_indexes.empty() ||
-      !CTEInlining::EndsInAggregate(groups) ||
-      (join_type != JoinType::RIGHT_ANTI &&
-       !JoinFilterPushdownUtil::JoinTypeIsSupported(join_type)) ||
+      (flipped_type != JoinType::RIGHT_ANTI &&
+       !JoinFilterPushdownUtil::JoinTypeIsSupported(flipped_type)) ||
       JoinFilterPushdownOptimizer::JoinsRowsWithTheirKeys(join,
                                                           cte_definitions)) {
     return false;
@@ -268,17 +270,26 @@ bool BuildProbeSideOptimizer::FiltersGroups(LogicalComparisonJoin& join,
     MaxDynamicFilterTargetCardinality(join, 1 - side, IsEqualityComparison));
   const auto grouped_rows =
     std::min(filtered_rows, EstimateGroupedRows(groups, context));
-  const auto rows = join.children[side]->EstimateCardinality(context);
+  const auto outer_grouped_rows = EstimateGroupedRows(outer, context);
+  if (grouped_rows == 0 ||
+      (JoinFilterPushdownUtil::JoinTypeIsSupported(join_type) &&
+       JoinFilterPushdownOptimizer::IsFiltering(groups, filtering) &&
+       std::min(outer_grouped_rows, MaxDynamicFilterTargetCardinality(
+                                      join, side)) >= grouped_rows)) {
+    return false;
+  }
+  const auto rows = outer.EstimateCardinality(context);
   const auto outer_is_small = [&](idx_t min_grouped_rows_per_row) {
-    return GetBuildSize(join.children[side]->types, rows) <=
+    return GetBuildSize(outer.types, rows) <=
            GetBuildSize(groups.types, grouped_rows / min_grouped_rows_per_row);
   };
   const bool keeps_few_rows =
-    rows <= MaxScannedRows(*join.children[side], context) /
+    outer_grouped_rows == 0 &&
+    rows <= MaxScannedRows(outer, context) /
               JoinFilterBuildSideHeuristics::MIN_SCANNED_ROWS_PER_KEPT_ROW;
   const bool is_filtering =
     bounded_rows > 0 || keeps_few_rows ||
-    JoinFilterPushdownOptimizer::IsFiltering(*join.children[side], filtering);
+    JoinFilterPushdownOptimizer::IsFiltering(outer, filtering);
   const auto min_grouped_rows_per_row =
     is_filtering
       ? JoinFilterBuildSideHeuristics::MIN_GROUPED_ROWS_PER_FILTERED_ROW

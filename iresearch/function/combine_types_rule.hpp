@@ -1,39 +1,49 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/function/combine_types_rule.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
 #include "iresearch/common/types.hpp"
 
 namespace duckdb {
+
 class ClientContext;
 
 class LogicalTypeResolver {
-public:
-	explicit LogicalTypeResolver(optional_ptr<ClientContext> context_p) : context(context_p) {
-	}
-	virtual ~LogicalTypeResolver() = default;
+ public:
+  explicit LogicalTypeResolver(optional_ptr<ClientContext> context_p)
+    : context(context_p) {}
+  virtual ~LogicalTypeResolver() = default;
 
-	virtual bool Operation(const LogicalType &left, const LogicalType &right, LogicalType &result) = 0;
+  virtual bool Operation(const LogicalType& left, const LogicalType& right,
+                         LogicalType& result) = 0;
 
-public:
-	optional_ptr<ClientContext> context;
+ public:
+  optional_ptr<ClientContext> context;
 };
 
-typedef bool (*combine_types_rule_function_t)(LogicalTypeResolver &resolver, const LogicalType &left,
-                                              const LogicalType &right, LogicalType &result);
+typedef bool (*combine_types_rule_function_t)(LogicalTypeResolver& resolver,
+                                              const LogicalType& left,
+                                              const LogicalType& right,
+                                              LogicalType& result);
 
 struct CombineTypesRule {
-	bool (*matches)(const LogicalType &left, const LogicalType &right); // order-insensitive in (left, right)
-	combine_types_rule_function_t function;
+  bool (*matches)(
+    const LogicalType& left,
+    const LogicalType& right);  // order-insensitive in (left, right)
+  combine_types_rule_function_t function;
 };
 
-//! The built-in combine rules, used to seed CastFunctionSet and as the fallback when no context is available
-const std::vector<CombineTypesRule> &DefaultCombineTypesRules();
+//! The built-in combine rules, used to seed CastFunctionSet and as the fallback
+//! when no context is available
+const std::vector<CombineTypesRule>& DefaultCombineTypesRules();
 
-} // namespace duckdb
+}  // namespace duckdb

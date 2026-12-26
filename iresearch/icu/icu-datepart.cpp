@@ -9,6 +9,8 @@
 
 #include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/common/enums/date_part_specifier.hpp"
+#include "iresearch/common/serializer/deserializer.hpp"
+#include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/vector_operations/unary_executor.hpp"
@@ -145,7 +147,7 @@ struct ICUDatePart : public ICUDateFunc {
 		if (info->IsGregorian() || !IsCalendarPart(part)) {
 			bound_function.SetStatisticsCallback(ZonedDatePart::Statistics(part));
 		} else {
-			bound_function.SetArgProperties({});
+			bound_function.DropArgProperties();
 		}
 		return info;
 	}

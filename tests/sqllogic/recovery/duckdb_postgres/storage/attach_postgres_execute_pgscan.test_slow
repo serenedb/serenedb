@@ -24,10 +24,10 @@ statement ok
 CALL postgres_execute('s', 'CREATE UNLOGGED TABLE public.my_unlogged_table(i INTEGER)')
 
 statement ok
-INSERT INTO s.my_unlogged_table VALUES(42)
+INSERT INTO s.public.my_unlogged_table VALUES(42)
 
 query
-FROM s.my_unlogged_table
+FROM s.public.my_unlogged_table
 ----
 42
 

@@ -1,3 +1,3 @@
 ExportStatement <- 'EXPORT' 'DATABASE' ExportSource? StringLiteral GenericCopyOptionList?
-ExportSource <- CatalogName 'TO'
+ExportSource <- PlaceName 'TO'
 ImportStatement <- 'IMPORT' 'DATABASE' StringLiteral

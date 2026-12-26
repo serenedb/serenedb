@@ -179,7 +179,7 @@ bool RowIsValue(const BaseTableFunction& function, const TableFunctionRef& ref,
 
 void Binder::FindTablesInTexts(const Value& names, SubqueryRef& tables) {
   using enum sdb::catalog::AclMode;
-  std::span<const NamedText> texts{global_binder_state->named_texts};
+  auto texts = KnownTexts();
   const auto find = [&](const Value& name, QueryNode& rows) {
     const auto& text = StringValue::Get(name);
     const auto known =

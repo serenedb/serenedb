@@ -411,6 +411,7 @@ struct GlobalBinderState {
   std::deque<BodyScope> scopes;
   optional_ptr<DefinitionRecorder> recorder;
   std::vector<NamedText> named_texts;
+  size_t texts_of_call = 0;
   std::vector<RelationInText> relations_in_texts;
   std::vector<CallSite> calls;
   std::shared_ptr<PlanningReads> reads;
@@ -609,12 +610,16 @@ class Binder : public std::enable_shared_from_this<Binder> {
     }
   }
   [[nodiscard]] auto TextsOfCall() {
-    ++global_binder_state->open_calls;
-    return absl::Cleanup{[&state = *global_binder_state] {
-      if (--state.open_calls == 0) {
-        state.named_texts.clear();
-      }
-    }};
+    auto& state = *global_binder_state;
+    ++state.open_calls;
+    return absl::Cleanup{
+      [&state, outer = std::exchange(state.texts_of_call,
+                                     state.named_texts.size())] {
+        state.texts_of_call = outer;
+        if (--state.open_calls == 0) {
+          state.named_texts.clear();
+        }
+      }};
   }
 
   void BindLogicalType(LogicalType& type);
@@ -749,6 +754,10 @@ class Binder : public std::enable_shared_from_this<Binder> {
          BinderType binder_type);
 
   sdb::catalog::Relation InScope(sdb::catalog::Relation relation) const;
+  std::span<const NamedText> KnownTexts() const noexcept {
+    const auto& state = *global_binder_state;
+    return std::span{state.named_texts}.subspan(state.texts_of_call);
+  }
   const NamedText* KnownText(std::string_view text,
                              bool inside_of_constant = false) const;
   sdb::catalog::PrivilegeCheck CheckRight(

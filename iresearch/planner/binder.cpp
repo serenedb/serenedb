@@ -614,8 +614,7 @@ std::unique_ptr<ParsedExpression> Binder::KeepBound(
 const NamedText* Binder::KnownText(std::string_view text,
                                    bool inside_of_constant) const {
   const NamedText* around = nullptr;
-  for (const auto& known :
-       std::views::reverse(global_binder_state->named_texts)) {
+  for (const auto& known : std::views::reverse(KnownTexts())) {
     if (known.text == text) {
       return &known;
     }

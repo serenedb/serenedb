@@ -513,6 +513,9 @@ int64_t CastRules::ImplicitCast(const LogicalType &from, const LogicalType &to) 
 		auto cost = ImplicitCastBaseType(from, to);
 		return cost < 0 ? cost : cost + 1;
 	}
+	if (from.IsNamed() && StructType::IsStruct(from.id()) && from != to) {
+		return 1;
+	}
 	return ImplicitCastBaseType(from, to);
 }
 

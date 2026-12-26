@@ -533,3 +533,177 @@ a	v
 0	7
 2	7
 4	7
+
+statement ok
+CREATE TABLE rep_limit (
+  a INTEGER USING COMPRESSION rle, b INTEGER USING COMPRESSION rle, n INTEGER USING COMPRESSION rle, d INTEGER USING COMPRESSION dict
+) WITH (compaction_interval = 0, row_group_size = 16384)
+
+statement count 65536
+INSERT INTO rep_limit
+SELECT i // 4000, i // 5, CASE WHEN i // 5 % 3 <> 0 THEN i // 5 END, i % 3000 FROM generate_series(0, 65535) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) rep_limit
+
+foreach column a b n d
+
+query
+SELECT (SELECT count(*) FROM (SELECT DISTINCT ${column} FROM rep_limit LIMIT 1)) AS one,
+  (SELECT count(*) FROM (SELECT DISTINCT ${column} FROM rep_limit LIMIT 10)) AS ten,
+  (SELECT count(*) FROM (SELECT DISTINCT ${column} FROM rep_limit LIMIT 10 OFFSET 5)) AS after_five,
+  (SELECT count(*) FROM (SELECT DISTINCT ${column} FROM rep_limit WHERE ${column} >= 4 LIMIT 10)) AS filtered,
+  (SELECT count(*) FROM (SELECT DISTINCT ${column}, a AS other FROM rep_limit LIMIT 10)) AS two_columns,
+  (SELECT count(*) FROM (SELECT DISTINCT ${column} FROM rep_limit LIMIT 0)) AS zero
+----
+one	ten	after_five	filtered	two_columns	zero
+1	10	10	10	10	0
+
+endloop
+
+query
+SELECT (SELECT count(*) FROM (SELECT DISTINCT a FROM rep_limit LIMIT 3000)) AS a, (SELECT count(*) FROM (SELECT DISTINCT b FROM rep_limit LIMIT 3000)) AS b,
+  (SELECT count(*) FROM (SELECT DISTINCT n FROM rep_limit LIMIT 3000)) AS n, (SELECT count(*) FROM (SELECT DISTINCT d FROM rep_limit LIMIT 3000)) AS d
+----
+a	b	n	d
+17	3000	3000	3000
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT a FROM rep_limit LIMIT 10
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    STREAMING_LIMIT (est=0, rows=10, time=0.000000s) Limit: 10
+      PROJECTION (est=65536, rows=13, time=0.000000s) Projections: CAST(#0 AS INTEGER)
+        LIMITED_DISTINCT (rows=13, time=0.000000s) Groups: #0; Limit: 10
+          PROJECTION (est=65536, rows=16, time=0.000000s) Projections: CAST(a AS TINYINT)
+            TABLE_SCAN (est=65536, rows=16, time=0.000000s) Table: rep_limit; Projections: a
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT a FROM rep_limit LIMIT 10 OFFSET 5
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    STREAMING_LIMIT (est=0, rows=10, time=0.000000s) Limit: 10; Offset: 5
+      PROJECTION (est=65536, rows=17, time=0.000000s) Projections: CAST(#0 AS INTEGER)
+        LIMITED_DISTINCT (rows=17, time=0.000000s) Groups: #0; Limit: 15
+          PROJECTION (est=65536, rows=21, time=0.000000s) Projections: CAST(a AS TINYINT)
+            TABLE_SCAN (est=65536, rows=21, time=0.000000s) Table: rep_limit; Projections: a
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT a FROM rep_limit LIMIT 3000
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    STREAMING_LIMIT (est=0, rows=17, time=0.000000s) Limit: 3000
+      PROJECTION (est=65536, rows=17, time=0.000000s) Projections: CAST(#0 AS INTEGER)
+        LIMITED_DISTINCT (rows=17, time=0.000000s) Groups: #0; Limit: 3000
+          PROJECTION (est=65536, rows=21, time=0.000000s) Projections: CAST(a AS TINYINT)
+            TABLE_SCAN (est=65536, rows=21, time=0.000000s) Table: rep_limit; Projections: a
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT b FROM rep_limit LIMIT 10
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    STREAMING_LIMIT (est=0, rows=10, time=0.000000s) Limit: 10
+      PROJECTION (est=65536, rows=10, time=0.000000s) Projections: CAST(#0 AS INTEGER)
+        LIMITED_DISTINCT (rows=10, time=0.000000s) Groups: #0; Limit: 10
+          PROJECTION (est=65536, rows=10, time=0.000000s) Projections: CAST(b AS SMALLINT)
+            TABLE_SCAN (est=65536, rows=10, time=0.000000s) Table: rep_limit; Projections: b
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT b FROM rep_limit LIMIT 10 OFFSET 5
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    STREAMING_LIMIT (est=0, rows=10, time=0.000000s) Limit: 10; Offset: 5
+      PROJECTION (est=65536, rows=15, time=0.000000s) Projections: CAST(#0 AS INTEGER)
+        LIMITED_DISTINCT (rows=15, time=0.000000s) Groups: #0; Limit: 15
+          PROJECTION (est=65536, rows=15, time=0.000000s) Projections: CAST(b AS SMALLINT)
+            TABLE_SCAN (est=65536, rows=15, time=0.000000s) Table: rep_limit; Projections: b
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT b FROM rep_limit LIMIT 3000
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    STREAMING_LIMIT (est=0, rows=3000, time=0.000000s) Limit: 3000
+      PROJECTION (est=65536, rows=3277, time=0.000000s) Projections: CAST(#0 AS INTEGER)
+        LIMITED_DISTINCT (rows=3277, time=0.000000s) Groups: #0; Limit: 3000
+          PROJECTION (est=65536, rows=3278, time=0.000000s) Projections: CAST(b AS SMALLINT)
+            TABLE_SCAN (est=65536, rows=3278, time=0.000000s) Table: rep_limit; Projections: b
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT d FROM rep_limit LIMIT 10
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    STREAMING_LIMIT (est=0, rows=10, time=0.000000s) Limit: 10
+      PROJECTION (est=65536, rows=10, time=0.000000s) Projections: CAST(#0 AS INTEGER)
+        LIMITED_DISTINCT (rows=10, time=0.000000s) Groups: #0; Limit: 10
+          PROJECTION (est=65536, rows=10, time=0.000000s) Projections: CAST(d AS SMALLINT)
+            TABLE_SCAN (est=65536, rows=10, time=0.000000s) Table: rep_limit; Projections: d
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT d FROM rep_limit LIMIT 10 OFFSET 5
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    STREAMING_LIMIT (est=0, rows=10, time=0.000000s) Limit: 10; Offset: 5
+      PROJECTION (est=65536, rows=15, time=0.000000s) Projections: CAST(#0 AS INTEGER)
+        LIMITED_DISTINCT (rows=15, time=0.000000s) Groups: #0; Limit: 15
+          PROJECTION (est=65536, rows=15, time=0.000000s) Projections: CAST(d AS SMALLINT)
+            TABLE_SCAN (est=65536, rows=15, time=0.000000s) Table: rep_limit; Projections: d
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT d FROM rep_limit LIMIT 3000
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    STREAMING_LIMIT (est=0, rows=3000, time=0.000000s) Limit: 3000
+      PROJECTION (est=65536, rows=3000, time=0.000000s) Projections: CAST(#0 AS INTEGER)
+        LIMITED_DISTINCT (rows=3000, time=0.000000s) Groups: #0; Limit: 3000
+          PROJECTION (est=65536, rows=3000, time=0.000000s) Projections: CAST(d AS SMALLINT)
+            TABLE_SCAN (est=65536, rows=3000, time=0.000000s) Table: rep_limit; Projections: d
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT b, a FROM rep_limit LIMIT 10
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    STREAMING_LIMIT (est=0, rows=10, time=0.000000s) Limit: 10
+      PROJECTION (est=65536, rows=410, time=0.000000s) Projections: CAST(#0 AS INTEGER), CAST(#1 AS INTEGER)
+        LIMITED_DISTINCT (rows=410, time=0.000000s) Groups: #0, #1; Limit: 10
+          PROJECTION (est=65536, rows=410, time=0.000000s) Projections: CAST(b AS SMALLINT), CAST(a AS TINYINT)
+            TABLE_SCAN (est=65536, rows=410, time=0.000000s) Table: rep_limit; Projections: b, a
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1

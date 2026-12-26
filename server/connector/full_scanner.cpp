@@ -237,9 +237,16 @@ bool FullScanner::CanSkipRepeats() {
   return can;
 }
 
+static uint64_t ReadEnd(uint64_t start_row, uint64_t end_row,
+                        duckdb::optional_idx limit) {
+  return limit.IsValid()
+           ? std::min<uint64_t>(end_row, start_row + STANDARD_VECTOR_SIZE)
+           : end_row;
+}
+
 std::optional<FullScanner::DifferentRows> FullScanner::ScanDifferent(
-  uint64_t start_row, uint64_t end_row, duckdb::DataChunk& output,
-  absl::FunctionRef<void()> read_ahead) {
+  uint64_t start_row, uint64_t end_row, duckdb::optional_idx limit,
+  duckdb::DataChunk& output, absl::FunctionRef<void()> read_ahead) {
   if (start_row < _repeats_until) {
     return std::nullopt;
   }
@@ -259,8 +266,9 @@ std::optional<FullScanner::DifferentRows> FullScanner::ScanDifferent(
     read_ahead();
   }
   const auto rows =
-    one_column ? ScanColumn(start_row, end_row, filter, output)
-               : ScanColumns(start_row, end_row, filter, output, read_ahead);
+    one_column ? ScanColumn(start_row, end_row, limit, filter, output)
+               : ScanColumns(start_row, ReadEnd(start_row, end_row, limit),
+                             filter, output, read_ahead);
   if (!rows) {
     return std::nullopt;
   }
@@ -276,8 +284,8 @@ std::optional<FullScanner::DifferentRows> FullScanner::ScanDifferent(
 }
 
 std::optional<FullScanner::DifferentRows> FullScanner::ScanColumn(
-  uint64_t start_row, uint64_t end_row, irs::ColFilterChain::Col* filter,
-  duckdb::DataChunk& output) {
+  uint64_t start_row, uint64_t end_row, duckdb::optional_idx limit,
+  irs::ColFilterChain::Col* filter, duckdb::DataChunk& output) {
   const auto& column = _different.front();
   const auto& reader = *column.reader;
   auto& state = *column.state;
@@ -304,7 +312,9 @@ std::optional<FullScanner::DifferentRows> FullScanner::ScanColumn(
   const bool null_row =
     stats.CanHaveNull() && start_row == block.begin &&
     !(has_entries && (_entries.complete || _next_entry != 0));
-  const uint32_t room = STANDARD_VECTOR_SIZE - null_row;
+  const uint32_t room =
+    std::clamp<duckdb::idx_t>(limit.IsValid() ? limit.GetIndex() : kNoRow, 1,
+                              STANDARD_VECTOR_SIZE - null_row);
   DifferentRows rows;
   if (has_entries) {
     rows.count = NextEntries(room, out);
@@ -312,7 +322,7 @@ std::optional<FullScanner::DifferentRows> FullScanner::ScanColumn(
       rows.scanned = block.end - block.begin;
     }
   } else {
-    end_row = std::min(end_row, block.end);
+    end_row = std::min(ReadEnd(start_row, end_row, limit), block.end);
     for (auto begin = start_row;;) {
       const auto read = ReadRuns(column, runs, begin, end_row,
                                  room - rows.count, out, rows.count);

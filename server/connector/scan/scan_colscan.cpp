@@ -95,8 +95,10 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
       }
     };
     if (l.skips_repeats) {
-      if (const auto different = scanner.ScanDifferent(l.doc_cursor, l.doc_end,
-                                                       output, read_ahead)) {
+      const auto limit = std::exchange(l.started, true) ? duckdb::optional_idx{}
+                                                        : g.distinct_limit;
+      if (const auto different = scanner.ScanDifferent(
+            l.doc_cursor, l.doc_end, limit, output, read_ahead)) {
         l.doc_cursor += different->scanned;
         l.produced_rows += different->scanned - different->count;
         if (different->count == 0) {

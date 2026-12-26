@@ -155,6 +155,7 @@ struct TableFunctionInitInput {
   const sdb::catalog::RunScope* scope = nullptr;
   optional_idx row_limit;
   bool repeats_matter = true;
+  optional_idx distinct_limit;
 };
 
 struct TableFunctionInput {

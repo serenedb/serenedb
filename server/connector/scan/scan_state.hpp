@@ -372,6 +372,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   duckdb::ScanSamplingInfo sampling;
   duckdb::optional_idx sample_seed;
   duckdb::optional_idx row_limit;
+  duckdb::optional_idx distinct_limit;
 
   std::vector<duckdb::idx_t> projected_columns;
   std::vector<duckdb::LogicalType> projected_types;
@@ -654,6 +655,7 @@ struct ColScanLocalState final : public ScanLocalState {
   irs::GenericDocsMask mask = irs::MakeGenericDocsMask(nullptr);
   bool has_mask = false;
   bool skips_repeats = false;
+  bool started = false;
   std::vector<std::unique_ptr<FullScanner>> full_scanners;
   std::shared_ptr<duckdb::SelectionData> live_sel_data;
   duckdb::SelectionVector live_sel;

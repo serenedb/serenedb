@@ -276,8 +276,8 @@ static bool CanFail(const Expression& expression) {
 }
 
 void PhysicalPlanGenerator::SkipRepeats(PhysicalOperator& input,
-                                        bool drops_rows, bool below_join,
-                                        bool can_fail) {
+                                        optional_idx limit, bool drops_rows,
+                                        bool below_join, bool can_fail) {
   StackDepth::Check();
   bool needs_every_row = false;
   const auto look_at = [&](const Expression& expression) {
@@ -288,7 +288,7 @@ void PhysicalPlanGenerator::SkipRepeats(PhysicalOperator& input,
   switch (input.type) {
     case PhysicalOperatorType::TABLE_SCAN: {
       auto& scan = input.Cast<PhysicalTableScan>();
-      drops_rows = drops_rows || scan.dynamic_filters;
+      drops_rows = drops_rows || limit.IsValid() || scan.dynamic_filters;
       if (scan.table_filters) {
         for (const auto& entry : *scan.table_filters) {
           const auto& filter = *ExpressionFilter::GetExpressionFilter(
@@ -300,6 +300,7 @@ void PhysicalPlanGenerator::SkipRepeats(PhysicalOperator& input,
         }
       }
       scan.repeats_matter = needs_every_row || (drops_rows && can_fail);
+      scan.distinct_limit = limit;
       return;
     }
     case PhysicalOperatorType::PROJECTION:
@@ -341,7 +342,7 @@ void PhysicalPlanGenerator::SkipRepeats(PhysicalOperator& input,
     return;
   }
   for (auto& child : input.children) {
-    SkipRepeats(child, drops_rows, below_join, can_fail);
+    SkipRepeats(child, limit, drops_rows, below_join, can_fail);
   }
 }
 
@@ -377,11 +378,11 @@ void PhysicalPlanGenerator::SkipRepeats(PhysicalOperator& left,
     case JoinType::SEMI:
     case JoinType::ANTI:
     case JoinType::MARK:
-      SkipRepeats(right, true);
+      SkipRepeats(right, {}, true);
       break;
     case JoinType::RIGHT_SEMI:
     case JoinType::RIGHT_ANTI:
-      SkipRepeats(left, true);
+      SkipRepeats(left, {}, true);
       break;
     default:
       break;

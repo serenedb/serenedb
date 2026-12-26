@@ -101,8 +101,8 @@ class FullScanner {
 
   bool CanSkipRepeats();
   std::optional<DifferentRows> ScanDifferent(
-    uint64_t start_row, uint64_t end_row, duckdb::DataChunk& output,
-    absl::FunctionRef<void()> read_ahead);
+    uint64_t start_row, uint64_t end_row, duckdb::optional_idx limit,
+    duckdb::DataChunk& output, absl::FunctionRef<void()> read_ahead);
 
  private:
   void FillAbsent(duckdb::DataChunk& output) const;
@@ -147,6 +147,7 @@ class FullScanner {
   };
 
   std::optional<DifferentRows> ScanColumn(uint64_t start_row, uint64_t end_row,
+                                          duckdb::optional_idx limit,
                                           irs::ColFilterChain::Col* filter,
                                           duckdb::DataChunk& output);
   duckdb::idx_t NextEntries(uint32_t room, duckdb::Vector& output);

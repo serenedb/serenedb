@@ -141,8 +141,9 @@ class PhysicalPlanGenerator {
     ClientContext& context,
     const std::vector<std::unique_ptr<Expression>>& partitions,
     PhysicalOperator& child, std::vector<column_t>& partition_columns);
-  static void SkipRepeats(PhysicalOperator& input, bool drops_rows = false,
-                          bool below_join = false, bool can_fail = false);
+  static void SkipRepeats(PhysicalOperator& input, optional_idx limit = {},
+                          bool drops_rows = false, bool below_join = false,
+                          bool can_fail = false);
   static void SkipRepeats(
     PhysicalOperator& input,
     const std::vector<std::unique_ptr<Expression>>& aggregates);

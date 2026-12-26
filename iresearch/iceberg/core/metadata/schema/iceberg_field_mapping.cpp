@@ -4,7 +4,6 @@ namespace duckdb {
 
 void IcebergFieldMapping::ParseFieldMappings(JSONValue obj, std::vector<IcebergFieldMapping> &mappings, idx_t &mapping_index,
                                              idx_t parent_mapping_index) {
-	case_insensitive_map_t<IcebergFieldMapping> result;
 	obj.IterateArray([&](JSONValue val) {
 		auto names = val.GetMember("names");
 		auto field_id = val.GetMember("field-id");

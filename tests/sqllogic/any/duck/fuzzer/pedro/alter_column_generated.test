@@ -14,13 +14,13 @@ ALTER TABLE t0 ALTER c1 SET NOT NULL;
 statement error
 ALTER TABLE t0 ALTER c0 SET NOT NULL;
 ----
-<REGEX>:.*Unsupported constraint.*
+<REGEX>:.*(Unsupported constraint|not-null constraints on virtual generated columns are not supported).*
 
 
 statement error
 INSERT INTO t0 VALUES (NULL);
 ----
-<REGEX>:.*NOT NULL.*failed.*
+<REGEX>:.*(NOT NULL.*failed|null value in column "c1" of relation "t0" violates not-null constraint).*
 
 
 statement ok

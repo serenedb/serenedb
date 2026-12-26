@@ -55,7 +55,7 @@ db error: ERROR: relation "wrong_t_name" does not exist<slt:ignore>
 statement error
 VACUUM (COMPACT_TABLE) index_t;
 ----
-db error: ERROR: relation "index_t" does not exist<slt:ignore>
+db error: ERROR: "index_t" is not a table
 
 
 query
@@ -111,15 +111,13 @@ DROP TEXT SEARCH DICTIONARY test_english;
 statement error
 CREATE INDEX test_index ON invalid USING inverted (invalid);
 ----
-db error: ERROR: Table with name invalid does not exist!
-Did you mean "pg_index"?
+db error: ERROR: relation "invalid" does not exist<slt:ignore>
 
 
 statement error
 CREATE INDEX test_index ON invalid USING inverted (invalid);
 ----
-db error: ERROR: Table with name invalid does not exist!
-Did you mean "pg_index"?
+db error: ERROR: relation "invalid" does not exist<slt:ignore>
 
 
 statement ok
@@ -129,8 +127,7 @@ CREATE TABLE test(i int);
 statement error
 CREATE INDEX test_index ON test USING inverted (invalid);
 ----
-db error: ERROR: Referenced column "invalid" not found in FROM clause!
-Candidate bindings: "i"
+db error: ERROR: column "invalid" does not exist
 
 
 statement ok
@@ -174,7 +171,7 @@ indexrelid	indrelid
 statement error
 DROP INDEX test_index;
 ----
-db error: ERROR: Index with name test_index does not exist!<slt:ignore>
+db error: ERROR: index "test_index" does not exist
 
 
 statement ok
@@ -253,7 +250,7 @@ db error: ERROR: Unknown built-in opclass 'test_english' on 'c' (known: included
 statement error
 CREATE INDEX index_ts on tstest USING inverted(ts_lexize('test_english', c));
 ----
-db error: ERROR: text search dictionary "test_english" does not exist
+db error: ERROR: text search dictionary "test_english" does not exist<slt:ignore>
 
 
 statement ok
@@ -341,19 +338,19 @@ CREATE INDEX view_idx ON view_idx_view USING inverted(b);
 statement error
 INSERT INTO view_idx_view VALUES (1, 'hello');
 ----
-db error: ERROR: view_idx_view is not an table
+db error: ERROR: cannot insert into view "view_idx_view"
 
 
 statement error
 UPDATE view_idx_view SET b = 'world' WHERE a = 1;
 ----
-db error: ERROR: Can only update base table
+db error: ERROR: cannot update view "view_idx_view"
 
 
 statement error
 DELETE FROM view_idx_view WHERE a = 1;
 ----
-db error: ERROR: Can only delete from base table
+db error: ERROR: cannot delete from view "view_idx_view"
 
 
 # The index itself has no DML surface either: only REFRESH's internal
@@ -361,13 +358,14 @@ db error: ERROR: Can only delete from base table
 statement error
 DELETE FROM view_idx WHERE b = 'hello';
 ----
-db error: ERROR: Can only delete from base table
+db error: ERROR: cannot open relation "view_idx"
+DETAIL: This operation is not supported for indexes.
 
 
 statement error
 COPY view_idx_view FROM '${__TEST_DIR__}/nonexistent.parquet' (FORMAT PARQUET);
 ----
-db error: ERROR: view_idx_view is not an table
+db error: ERROR: cannot insert into view "view_idx_view"
 
 
 statement ok
@@ -389,8 +387,8 @@ CREATE INDEX idx_dml_idx ON idx_dml_test USING inverted(b);
 statement error
 INSERT INTO idx_dml_idx VALUES (1, 'hello');
 ----
-db error: ERROR: Table with name idx_dml_idx does not exist!
-Did you mean "idx_dml_test"?
+db error: ERROR: cannot open relation "idx_dml_idx"
+DETAIL: This operation is not supported for indexes.
 
 
 statement error
@@ -410,15 +408,15 @@ DETAIL: This operation is not supported for indexes.
 statement error
 COPY idx_dml_idx FROM '${__TEST_DIR__}/nonexistent.parquet' (FORMAT PARQUET);
 ----
-db error: ERROR: Table with name idx_dml_idx does not exist!
-Did you mean "idx_dml_test"?
+db error: ERROR: cannot open relation "idx_dml_idx"
+DETAIL: This operation is not supported for indexes.
 
 
 statement error
 CREATE INDEX idx_dml_idx2 ON idx_dml_idx USING inverted(b);
 ----
-db error: ERROR: View with name idx_dml_idx does not exist!
-Did you mean "idx_dml_test"?
+db error: ERROR: cannot open relation "idx_dml_idx"
+DETAIL: This operation is not supported for indexes.
 
 
 statement ok
@@ -512,7 +510,7 @@ CREATE TABLE empty_soul();
 statement error
 CREATE INDEX empty_index ON empty_soul USING inverted(a);
 ----
-db error: ERROR: Referenced column "a" was not found because the FROM clause is missing
+db error: ERROR: column "a" does not exist
 
 
 statement ok
@@ -558,8 +556,11 @@ wait
 
 # Native MVCC: writing into the dropped table is a transaction conflict.
 connection conn1
-statement error db error: ERROR: Attempting to write to table t but another transaction dropped it
+statement error
 INSERT INTO t VALUES (3, 'lol');
+----
+db error: ERROR: could not serialize access due to concurrent update of "t"
+
 
 connection conn1
 statement ok

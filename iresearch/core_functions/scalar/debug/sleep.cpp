@@ -8,10 +8,12 @@
 namespace duckdb {
 
 struct NullResultType {
-	using STRUCT_STATE = PrimitiveTypeState;
+	struct RESULT_STATE {
+		Vector &result;
+	};
 
-	static void AssignResult(Vector &result, idx_t i, NullResultType) {
-		FlatVector::SetNull(result, i, true);
+	static void AssignResult(RESULT_STATE &state, idx_t i, NullResultType) {
+		FlatVector::SetNull(state.result, i, true);
 	}
 };
 

@@ -1,363 +1,263 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/parallel/task_scheduler_pool.hpp"
 
-#include "iresearch/parallel/task_scheduler.hpp"
+#include <pthread.h>
+
 #include <algorithm>
-#include "iresearch/main/database.hpp"
+#include <utility>
+
+#ifdef __linux__
+#include <sched.h>
+#include <unistd.h>
+#endif
+
+#include "iresearch/common/enums/thread_pin_mode.hpp"
 #include "iresearch/main/settings.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/thread.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/storage/block_allocator.hpp"
 #include "lightweightsemaphore.h"
 
-#include <functional>
-#include <stdexcept>
-#include <thread>
-#include <type_traits>
-
-#if defined(_WIN32)
-#include <windows.h>
-#elif defined(__GNUC__)
-#include <sched.h>
-#include <unistd.h>
-#if defined(__GLIBC__)
-#include <pthread.h>
-#endif
-#endif
-
 namespace duckdb {
+namespace {
 
-// Threshold for AUTO thread pinning.
-static constexpr idx_t THREAD_PIN_THRESHOLD = 64;
+constexpr size_t kSmallestStack = 8 << 20;
 
-#if defined(__APPLE__)
+#ifdef __linux__
 
-// macOS pthreads default to a 512KB stack and ignore RLIMIT_STACK, whereas glibc
-// sizes them from it (~8MB). duckdb's recursive optimizer overflows 512KB, and
-// std::thread has no stack-size knob, so run workers on pthreads with an 8MB stack.
-struct TaskSchedulerThread {
-	explicit TaskSchedulerThread(std::function<void()> entry) {
-		// Box the entry on the heap so it can pass through pthread's void* arg;
-		// the running thread adopts and frees it in Trampoline.
-		auto boxed_entry = std::make_unique<std::function<void()>>(std::move(entry));
-		pthread_attr_t attr;
-		pthread_attr_init(&attr);
-		pthread_attr_setstacksize(&attr, 8 * 1024 * 1024);
-		const int rc = pthread_create(&handle, &attr, &Trampoline, boxed_entry.get());
-		pthread_attr_destroy(&attr);
-		if (rc != 0) {
-			throw std::runtime_error("could not create task scheduler thread");
-		}
-		boxed_entry.release(); // ownership passes to the running thread
-	}
-	void Join() {
-		pthread_join(handle, nullptr);
-	}
-	bool IsCurrentThread() const {
-		return pthread_equal(handle, pthread_self()) != 0;
-	}
-	void SetAffinity(const std::vector<int> &, idx_t) {
-	}
-	void SetAffinityAll(const std::vector<int> &) {
-	}
+constexpr idx_t kPinnedThreads = 64;
 
-	static void *Trampoline(void *arg) {
-		std::unique_ptr<std::function<void()>> fn(static_cast<std::function<void()> *>(arg));
-		(*fn)();
-		return nullptr;
-	}
-	pthread_t handle;
+class Affinity final {
+ public:
+  Affinity() {
+    CPU_ZERO(&_cpus);
+    sched_getaffinity(getpid(), sizeof(_cpus), &_cpus);
+  }
+
+  bool Pins(idx_t count, idx_t external) const {
+    const auto mode =
+      Settings::Get<PinThreadsSetting>(irs::Runtime::Get().Config());
+    return mode != ThreadPinMode::OFF &&
+           static_cast<idx_t>(CPU_COUNT(&_cpus)) >= count &&
+           (mode == ThreadPinMode::ON || count + external >= kPinnedThreads);
+  }
+
+  void Pin(pthread_t thread) {
+    do {
+      ++_cpu;
+    } while (!CPU_ISSET(_cpu, &_cpus));
+    cpu_set_t own;
+    CPU_ZERO(&own);
+    CPU_SET(_cpu, &own);
+    Set(thread, own);
+  }
+
+  void Release(pthread_t thread) const {
+    if (CPU_COUNT(&_cpus) != 0) {
+      Set(thread, _cpus);
+    }
+  }
+
+ private:
+  static void Set(pthread_t thread, const cpu_set_t& cpus) {
+    pthread_setaffinity_np(thread, sizeof(cpus), &cpus);
+  }
+
+  cpu_set_t _cpus;
+  int _cpu = -1;
 };
 
 #else
 
-struct TaskSchedulerThread {
-	explicit TaskSchedulerThread(std::function<void()> entry) : internal_thread(std::move(entry)) {
-	}
-	void Join() {
-		internal_thread.join();
-	}
-	bool IsCurrentThread() const {
-		return internal_thread.get_id() == std::this_thread::get_id();
-	}
-	void SetAffinity(const std::vector<int> &available_cpus, idx_t thread_idx) {
-#if defined(__GLIBC__)
-		if (thread_idx < available_cpus.size()) {
-			const auto cpu_id = available_cpus[thread_idx];
-			cpu_set_t cpuset;
-			CPU_ZERO(&cpuset);
-			CPU_SET(cpu_id, &cpuset);
-			// if we did not manage to set affinity, the thread just does not have affinity, which is OK
-			pthread_setaffinity_np(internal_thread.native_handle(), sizeof(cpu_set_t), &cpuset);
-		}
-#endif
-	}
-	void SetAffinityAll(const std::vector<int> &available_cpus) {
-#if defined(__GLIBC__)
-		if (available_cpus.empty()) {
-			return;
-		}
-		cpu_set_t cpuset;
-		CPU_ZERO(&cpuset);
-		for (const auto cpu_id : available_cpus) {
-			CPU_SET(cpu_id, &cpuset);
-		}
-		pthread_setaffinity_np(internal_thread.native_handle(), sizeof(cpu_set_t), &cpuset);
-#endif
-	}
-
-	std::thread internal_thread;
+struct Affinity final {
+  bool Pins(idx_t, idx_t) const { return false; }
+  void Pin(pthread_t) {}
+  void Release(pthread_t) const {}
 };
 
 #endif
 
-struct TaskSchedulerSpare {
-	std::unique_ptr<TaskSchedulerThread> thread;
-	std::atomic<bool> marker {true};
-	std::atomic<bool> done {false};
-	duckdb_moodycamel::LightweightSemaphore wake;
+}  // namespace
+
+struct TaskSchedulerPool::Worker {
+  void Join() { pthread_join(thread, nullptr); }
+
+  std::atomic<bool> marker{true};
+  std::atomic<bool> done{false};
+  duckdb_moodycamel::LightweightSemaphore wake;
+  absl::AnyInvocable<void(Worker&)> run;
+  pthread_t thread;
 };
 
-TaskSchedulerPool::TaskSchedulerPool(DatabaseInstance &db_p)
-    : db(db_p), requested_thread_count(0), current_thread_count(1) {
-}
-
+TaskSchedulerPool::TaskSchedulerPool() = default;
 TaskSchedulerPool::~TaskSchedulerPool() = default;
 
-void TaskSchedulerPool::SetThreads(idx_t n) {
-	requested_thread_count = n;
+std::unique_ptr<TaskSchedulerPool::Worker> TaskSchedulerPool::Launch(
+  absl::AnyInvocable<void(Worker&)> run) {
+  auto worker = std::make_unique<Worker>();
+  worker->run = std::move(run);
+  const auto entry = [](void* argument) -> void* {
+    auto& self = *static_cast<Worker*>(argument);
+    self.run(self);
+    self.done = true;
+    return nullptr;
+  };
+  pthread_attr_t attributes;
+  pthread_attr_init(&attributes);
+  size_t stack = 0;
+  pthread_attr_getstacksize(&attributes, &stack);
+  pthread_attr_setstacksize(&attributes, std::max(stack, kSmallestStack));
+  const auto error =
+    pthread_create(&worker->thread, &attributes, entry, worker.get());
+  pthread_attr_destroy(&attributes);
+  return error == 0 ? std::move(worker) : nullptr;
 }
 
-idx_t TaskSchedulerPool::NumberOfThreads() {
-	return current_thread_count.load();
+void TaskSchedulerPool::Reap(Workers& workers) {
+  std::erase_if(workers, [](const std::unique_ptr<Worker>& worker) {
+    if (!worker->done) {
+      return false;
+    }
+    worker->Join();
+    return true;
+  });
 }
 
-static std::vector<int> GetProcessCPUMask() {
-#if defined(__GLIBC__)
-	cpu_set_t cpuset;
-	CPU_ZERO(&cpuset);
-	if (sched_getaffinity(getpid(), sizeof(cpu_set_t), &cpuset) != 0) {
-		return {};
-	}
-	std::vector<int> available_cpus;
-	for (int cpu = 0; cpu < CPU_SETSIZE; ++cpu) {
-		if (CPU_ISSET(cpu, &cpuset)) {
-			available_cpus.push_back(cpu);
-		}
-	}
-	return available_cpus;
-#else
-	return {};
-#endif
+void TaskSchedulerPool::SetThreads(idx_t count, idx_t external) {
+  absl::MutexLock lock{_mutex};
+  _requested = count;
+  _external = external;
 }
 
-// Returns the available CPU ids when the pool should pin its threads, or an empty vector to skip pinning.
-// Thread count means the number of threads that the pool should contain.
-static std::vector<int> GetAvailableCPUsForPinning(ThreadPinMode pin_thread_mode, idx_t thread_count,
-                                              idx_t external_threads) {
-	if (pin_thread_mode == ThreadPinMode::OFF) {
-		return {};
-	}
-
-	// Only pin when there're enough cores available.
-	auto available_cpus = GetProcessCPUMask();
-	if (available_cpus.size() < thread_count) {
-		return {};
-	}
-
-	// If mode is ON, we need to pin the threads.
-	if (pin_thread_mode == ThreadPinMode::ON) {
-		return available_cpus;
-	}
-
-	// Under AUTO mode, only pin when thread count from user setting exceeds the threshold.
-	if (thread_count + external_threads >= THREAD_PIN_THRESHOLD) {
-		return available_cpus;
-	}
-
-	return {};
+void TaskSchedulerPool::Resize(TaskScheduler& scheduler, idx_t count) {
+  while (_workers.size() > count) {
+    _workers.back()->marker = false;
+    _leaving.push_back(std::move(_workers.back()));
+    _workers.pop_back();
+  }
+  while (_workers.size() < count) {
+    auto worker = Launch(
+      [&scheduler](Worker& self) { scheduler.ExecuteForever(&self.marker); });
+    if (!worker) {
+      break;
+    }
+    _workers.push_back(std::move(worker));
+  }
+  scheduler.SetTargetThreads(_workers.size());
+  scheduler.WakeAll();
 }
 
-static void ThreadExecuteTasks(TaskScheduler *scheduler, std::atomic<bool> *marker) {
-	scheduler->ExecuteForever(marker);
+void TaskSchedulerPool::RelaunchThreads(TaskScheduler& scheduler) {
+  {
+    absl::MutexLock lock{_spare_mutex};
+    _spares_stopped = false;
+  }
+  absl::MutexLock lock{_mutex};
+  Reap(_leaving);
+  if (_workers.size() != _requested) {
+    Resize(scheduler, _requested);
+    Affinity affinity;
+    const bool pins = affinity.Pins(_workers.size(), _external);
+    for (const auto& worker : _workers) {
+      pins ? affinity.Pin(worker->thread) : affinity.Release(worker->thread);
+    }
+    BlockAllocator::Get().FlushAll();
+  }
+  _current = _workers.size() + _external;
 }
 
-void TaskSchedulerPool::ReapSpares() {
-	std::erase_if(spares, [](const std::unique_ptr<TaskSchedulerSpare> &spare) {
-		if (!spare->done.load()) {
-			return false;
-		}
-		spare->thread->Join();
-		return true;
-	});
+void TaskSchedulerPool::Join(TaskScheduler& scheduler) {
+  StopSpares(scheduler);
+  Workers stopped;
+  {
+    absl::MutexLock lock{_mutex};
+    _requested = 0;
+    Resize(scheduler, 0);
+    stopped = std::exchange(_leaving, {});
+    _current = 0;
+  }
+  for (const auto& worker : stopped) {
+    worker->Join();
+  }
 }
 
-bool TaskSchedulerPool::Rest(TaskScheduler &scheduler, TaskSchedulerSpare &spare) {
-	{
-		absl::MutexLock guard(spare_lock);
-		if (spares_stopped || !spare.marker.load()) {
-			return false;
-		}
-		resting.push_back(&spare);
-	}
-	if (!spare.wake.wait(TaskScheduler::INITIAL_FLUSH_WAIT)) {
-		scheduler.FlushThread();
-		spare.wake.wait();
-	}
-	return spare.marker.load();
+bool TaskSchedulerPool::Rest(TaskScheduler& scheduler, Worker& spare) {
+  {
+    absl::MutexLock lock{_spare_mutex};
+    if (_spares_stopped || !spare.marker) {
+      return false;
+    }
+    _resting.push_back(&spare);
+  }
+  if (!spare.wake.wait(TaskScheduler::INITIAL_FLUSH_WAIT)) {
+    scheduler.FlushThread();
+    spare.wake.wait();
+  }
+  return spare.marker;
 }
 
-void TaskSchedulerPool::StopSpares(TaskScheduler &scheduler) {
-	std::vector<std::unique_ptr<TaskSchedulerSpare>> stopped;
-	{
-		absl::MutexLock guard(spare_lock);
-		spares_stopped = true;
-		for (auto &spare : spares) {
-			spare->marker = false;
-		}
-		for (auto *spare : resting) {
-			spare->wake.signal();
-		}
-		resting.clear();
-		stopped = std::move(spares);
-		spares.clear();
-	}
-	scheduler.WakeAll();
-	for (auto &spare : stopped) {
-		spare->thread->Join();
-	}
+void TaskSchedulerPool::StopSpares(TaskScheduler& scheduler) {
+  Workers stopped;
+  {
+    absl::MutexLock lock{_spare_mutex};
+    _spares_stopped = true;
+    for (const auto& spare : _spares) {
+      spare->marker = false;
+    }
+    for (auto* spare : _resting) {
+      spare->wake.signal();
+    }
+    _resting.clear();
+    stopped = std::exchange(_spares, {});
+  }
+  scheduler.WakeAll();
+  for (const auto& spare : stopped) {
+    spare->Join();
+  }
 }
 
-bool TaskSchedulerPool::SpawnSpare(TaskScheduler &scheduler) {
-	absl::MutexLock guard(spare_lock);
-	if (spares_stopped) {
-		return false;
-	}
-	if (!resting.empty()) {
-		resting.back()->wake.signal();
-		resting.pop_back();
-		return true;
-	}
-	ReapSpares();
-	auto spare = std::make_unique<TaskSchedulerSpare>();
-	try {
-		spare->thread = std::make_unique<TaskSchedulerThread>([&scheduler, this, spare_ptr = spare.get()] {
-			do {
-				scheduler.ExecuteSpare(&spare_ptr->marker);
-			} while (Rest(scheduler, *spare_ptr));
-			scheduler.FlushThread();
-			spare_ptr->done = true;
-		});
-	} catch (std::exception &ex) {
-		return false;
-	}
-	spare->thread->SetAffinityAll(GetProcessCPUMask());
-	spares.push_back(std::move(spare));
-	return true;
+bool TaskSchedulerPool::SpawnSpare(TaskScheduler& scheduler) {
+  absl::MutexLock lock{_spare_mutex};
+  if (_spares_stopped) {
+    return false;
+  }
+  if (!_resting.empty()) {
+    _resting.back()->wake.signal();
+    _resting.pop_back();
+    return true;
+  }
+  Reap(_spares);
+  auto spare = Launch([this, &scheduler](Worker& self) {
+    do {
+      scheduler.ExecuteSpare(&self.marker);
+    } while (Rest(scheduler, self));
+    scheduler.FlushThread();
+  });
+  if (!spare) {
+    return false;
+  }
+  Affinity{}.Release(spare->thread);
+  _spares.push_back(std::move(spare));
+  return true;
 }
 
-void TaskSchedulerPool::RelaunchThreads(TaskScheduler &scheduler, bool destroy) {
-	auto &config = DBConfig::GetConfig(db);
-	auto new_thread_count = destroy ? 0 : requested_thread_count.load();
-
-	idx_t external_threads = 0;
-	ThreadPinMode pin_thread_mode = ThreadPinMode::AUTO;
-	if (!destroy) {
-		// If we are destroying, i.e., calling ~TaskScheduler, we don't want to read the settings
-		external_threads = Settings::Get<ExternalThreadsSetting>(config);
-		pin_thread_mode = Settings::Get<PinThreadsSetting>(db);
-	}
-
-	if (destroy) {
-		StopSpares(scheduler);
-	} else if (spares_stopped.load(std::memory_order_relaxed)) {
-		absl::MutexLock guard(spare_lock);
-		spares_stopped = false;
-	}
-
-	if (threads.size() == new_thread_count) {
-		current_thread_count = threads.size() + external_threads;
-		scheduler.SetTargetThreads(threads.size());
-		return;
-	}
-
-	// Resolve thread pinning once: it applies both to the kept caller (re-pinned to its new index below) and to the
-	// threads spawned afterwards.
-	const auto available_cpus = GetAvailableCPUsForPinning(pin_thread_mode, new_thread_count, external_threads);
-	const auto process_cpus = available_cpus.empty() ? GetProcessCPUMask() : std::vector<int>();
-
-	// Stop every worker except the calling thread, detecting it in the same pass. A SET threads runs on the session's
-	// own pool worker, which cannot join itself, so it is kept alive and reconciled by the spawn step below. We stop
-	// even when increasing so the survivors follow the current affinity mask.
-	idx_t self = threads.size();
-	idx_t stopped = 0;
-	for (idx_t i = 0; i < threads.size(); i++) {
-		if (self == threads.size() && threads[i]->IsCurrentThread()) {
-			self = i;
-			continue;
-		}
-		*markers[i] = false;
-		stopped++;
-	}
-	scheduler.SetTargetThreads(self < threads.size() ? 1 : 0);
-	if (stopped > 0) {
-		scheduler.WakeAll();
-	}
-	// now join the stopped threads to ensure they are fully stopped before erasing them
-	for (idx_t i = 0; i < threads.size(); i++) {
-		if (i != self) {
-			threads[i]->Join();
-		}
-	}
-	// erase the threads/markers, keeping the calling worker (if any) as thread 0
-	if (self < threads.size()) {
-		auto kept_thread = std::move(threads[self]);
-		auto kept_marker = std::move(markers[self]);
-		threads.clear();
-		markers.clear();
-		// re-pin the survivor to index 0 so the pinned set stays contiguous with the new threads, which pin to
-		// 1..N-1 below
-		if (!available_cpus.empty()) {
-			kept_thread->SetAffinity(available_cpus, 0);
-		} else {
-			kept_thread->SetAffinityAll(process_cpus);
-		}
-		threads.push_back(std::move(kept_thread));
-		markers.push_back(std::move(kept_marker));
-	} else {
-		threads.clear();
-		markers.clear();
-	}
-
-	if (threads.size() < new_thread_count) {
-		// we are increasing the number of threads: launch them and run tasks on them
-		idx_t create_new_threads = new_thread_count - threads.size();
-
-		for (idx_t i = 0; i < create_new_threads; i++) {
-			// launch a thread and assign it a cancellation marker
-			auto marker = std::unique_ptr<std::atomic<bool>>(new std::atomic<bool>(true));
-			std::unique_ptr<TaskSchedulerThread> thread_wrapper;
-			try {
-				thread_wrapper = std::make_unique<TaskSchedulerThread>(
-				    [&scheduler, marker_ptr = marker.get()] { ThreadExecuteTasks(&scheduler, marker_ptr); });
-				if (!available_cpus.empty()) {
-					thread_wrapper->SetAffinity(available_cpus, threads.size());
-				} else {
-					thread_wrapper->SetAffinityAll(process_cpus);
-				}
-			} catch (std::exception &ex) {
-				// thread constructor failed - this can happen when the system has too many threads allocated
-				// in this case we cannot allocate more threads - stop launching them
-				break;
-			}
-			threads.push_back(std::move(thread_wrapper));
-			markers.push_back(std::move(marker));
-		}
-	}
-	current_thread_count = threads.size() + external_threads;
-	scheduler.SetTargetThreads(threads.size());
-	if (!destroy) {
-		BlockAllocator::Get().FlushAll();
-	}
-}
-
-}; // namespace duckdb
+}  // namespace duckdb

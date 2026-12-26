@@ -80,7 +80,7 @@ ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(const uhugeint_t &v
 	return ExceptionFormatValue(value);
 }
 
-std::string ExceptionFormatValue::Format(std::string_view msg, std::vector<ExceptionFormatValue> &values) {
+std::string ExceptionFormatValue::Format(std::string_view msg, std::span<const ExceptionFormatValue> values) {
 	try {
 		std::vector<FormatArgument> format_args;
 		format_args.reserve(values.size());

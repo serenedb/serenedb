@@ -57,10 +57,12 @@ SELECT schema.table FROM "table"
 ----
 ("(42)")
 
-query
+# serened names a table by the end of its full name, so the database stands in front of the schema only
+statement error
 SELECT database.table FROM "table"
 ----
-("(42)")
+<REGEX>:.*Referenced table "database" not found.*
+
 
 query
 SELECT database.schema.table FROM "table"

@@ -17,7 +17,6 @@
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
@@ -409,10 +408,10 @@ CsvScanGlobal::CsvScanGlobal(ClientContext &context_p, const CSVReaderOptions &o
 		CsvScanColumn column;
 		column.file_column = source.projection[i].first;
 		column.output_column = source.projection[i].second;
-		column.type = source.types[i];
+		column.type = source.types[i].IsDomain() ? source.types[i] : source.types[i].Base();
 		const bool rendered = options.rendering == ValueRendering::POSTGRES && !source.sniffing &&
 		                      column.type.id() != LogicalTypeId::VARCHAR;
-		auto parse_type = column.type.HasAlias() || rendered ? LogicalType::VARCHAR : column.type;
+		auto parse_type = column.type.IsNamed() || rendered ? LogicalType::VARCHAR : column.type;
 		if (CsvDecodesDirectly(parse_type)) {
 			column.parse_type = parse_type;
 			column.validate_utf8 = true;
@@ -441,7 +440,7 @@ CsvScanGlobal::CsvScanGlobal(ClientContext &context_p, const CSVReaderOptions &o
 			if (filter.column != DConstants::INVALID_INDEX && expression_filter.column_indexes.empty() &&
 			    !columns[filter.column].force_not_null) {
 				auto &column = columns[filter.column];
-				const bool string_column = column.type.id() == LogicalTypeId::VARCHAR && !column.type.HasAlias() &&
+				const bool string_column = column.type.id() == LogicalTypeId::VARCHAR && !column.type.IsNamed() &&
 				                           column.parse_type.id() == LogicalTypeId::VARCHAR;
 				if (!CollectRawPredicates(*expression_filter.expr, string_column, filter.raw)) {
 					filter.raw.clear();
@@ -1359,7 +1358,7 @@ void CsvScan::Report(idx_t row, CSVError &error, bool force) {
 
 bool CsvScan::NeedsFlushCast(const CsvScanColumn &column) {
 	auto &type = column.type;
-	return type.HasAlias() || (type.id() != LogicalTypeId::VARCHAR && column.parse_type.id() == LogicalTypeId::VARCHAR);
+	return type.IsNamed() || (type.id() != LogicalTypeId::VARCHAR && column.parse_type.id() == LogicalTypeId::VARCHAR);
 }
 
 bool CsvScan::EvaluatesOnFieldBytes(const Expression &expr) {

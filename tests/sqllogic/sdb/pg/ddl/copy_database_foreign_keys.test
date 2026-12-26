@@ -9,7 +9,7 @@ CREATE TABLE cdfk_src_${__DATABASE__}.public.z_parent (id INT PRIMARY KEY);
 
 
 statement ok
-CREATE TABLE cdfk_src_${__DATABASE__}.public.a_child (id INT PRIMARY KEY, pid INT REFERENCES z_parent (id));
+CREATE TABLE cdfk_src_${__DATABASE__}.public.a_child (id INT PRIMARY KEY, pid INT REFERENCES cdfk_src_${__DATABASE__}.public.z_parent (id));
 
 
 statement ok
@@ -41,11 +41,11 @@ CREATE TABLE cdfk_src_${__DATABASE__}.public.cyc_a (id INT PRIMARY KEY, b INT);
 
 
 statement ok
-CREATE TABLE cdfk_src_${__DATABASE__}.public.cyc_b (id INT PRIMARY KEY, a INT REFERENCES cyc_a (id));
+CREATE TABLE cdfk_src_${__DATABASE__}.public.cyc_b (id INT PRIMARY KEY, a INT REFERENCES cdfk_src_${__DATABASE__}.public.cyc_a (id));
 
 
 statement ok
-ALTER TABLE cdfk_src_${__DATABASE__}.public.cyc_a ADD FOREIGN KEY (b) REFERENCES cyc_b (id);
+ALTER TABLE cdfk_src_${__DATABASE__}.public.cyc_a ADD FOREIGN KEY (b) REFERENCES cdfk_src_${__DATABASE__}.public.cyc_b (id);
 
 
 statement ok

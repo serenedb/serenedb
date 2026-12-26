@@ -25,6 +25,7 @@
 
 #include <cstdint>
 #include <exception>
+#include <iresearch/common/json_document.hpp>
 #include <iresearch/utils/serializer.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 #include <memory>
@@ -208,10 +209,11 @@ class McpHandler final : public HttpHandler {
   yaclib::Task<> Handle(RequestContext& ctx, const HttpRequest& request,
                         HttpResponseWriter& writer) final {
     const auto body = FlattenBody(request.body, simdjson::SIMDJSON_PADDING);
+    const std::string_view text{body.data(),
+                                body.size() - simdjson::SIMDJSON_PADDING};
     utils::JsonParser json;
     simdjson::ondemand::object object;
-    if (json.Parse({body.data(), body.size() - simdjson::SIMDJSON_PADDING},
-                   body.size()) != simdjson::SUCCESS) {
+    if (json.Parse(text, body.size()) != simdjson::SUCCESS) {
       writer.Json(HttpStatus::BadRequest,
                   Error({}, RpcCode::ParseError, "Parse error"));
       co_return {};
@@ -219,12 +221,15 @@ class McpHandler final : public HttpHandler {
     auto& doc = json.Document();
     if (const auto error = doc.get_object().get(object);
         error != simdjson::SUCCESS) {
-      writer.Json(HttpStatus::BadRequest,
-                  error == simdjson::INCORRECT_TYPE
-                    ? Error({}, RpcCode::InvalidRequest,
-                            "Invalid Request: expected a single JSON-RPC "
-                            "object")
-                    : Error({}, RpcCode::ParseError, "Parse error"));
+      duckdb::JSONParseError ignored;
+      writer.Json(
+        HttpStatus::BadRequest,
+        error == simdjson::INCORRECT_TYPE &&
+            duckdb::JSONDocument::TryParse(text.data(), text.size(), ignored)
+          ? Error({}, RpcCode::InvalidRequest,
+                  "Invalid Request: expected a single JSON-RPC "
+                  "object")
+          : Error({}, RpcCode::ParseError, "Parse error"));
       co_return {};
     }
     // The envelope first, so a bad id or method is an invalid request while a

@@ -24,45 +24,29 @@
 
 namespace duckdb {
 
-bool PEGTransformerFactory::TransformStartKeyword(PEGTransformer&) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformBeginKeyword(PEGTransformer&) {
-  return false;
-}
-
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformBeginTransaction(
-  PEGTransformer&, const bool& start_or_begin, const bool&,
-  const std::optional<TransactionInfo>& modes) {
+  PEGTransformer&, const bool&, const std::optional<TransactionInfo>& modes) {
   auto info = modes.value_or(TransactionInfo{});
   info.type = TransactionType::BEGIN_TRANSACTION;
-  info.start = start_or_begin;
   return std::make_unique<TransactionStatement>(info);
 }
 
 bool PEGTransformerFactory::TransformChainClause(PEGTransformer&,
-                                                 const bool& chain_or_no_chain) {
-  return chain_or_no_chain;
+                                                 const bool& no_chain) {
+  return !no_chain;
 }
 
-bool PEGTransformerFactory::TransformNoChain(PEGTransformer&) { return false; }
-
-bool PEGTransformerFactory::TransformChain(PEGTransformer&) { return true; }
-
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCommitTransaction(
-  PEGTransformer&, const bool&, const std::optional<bool>& chain_clause) {
+  PEGTransformer&, const bool&, const std::optional<bool>& chain) {
   return std::make_unique<TransactionStatement>(TransactionInfo{
-    .type = TransactionType::COMMIT, .chain = chain_clause.value_or(false)});
+    .type = TransactionType::COMMIT, .chain = chain.value_or(false)});
 }
 
 std::unique_ptr<SQLStatement>
-PEGTransformerFactory::TransformRollbackTransaction(PEGTransformer&,
-                                                    const bool&,
-                                                    const std::optional<bool>&
-                                                      chain_clause) {
+PEGTransformerFactory::TransformRollbackTransaction(
+  PEGTransformer&, const bool&, const std::optional<bool>& chain) {
   return std::make_unique<TransactionStatement>(TransactionInfo{
-    .type = TransactionType::ROLLBACK, .chain = chain_clause.value_or(false)});
+    .type = TransactionType::ROLLBACK, .chain = chain.value_or(false)});
 }
 
 TransactionInfo PEGTransformerFactory::TransformTransactionModes(

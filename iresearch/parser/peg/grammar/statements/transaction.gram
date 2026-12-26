@@ -4,9 +4,7 @@ BeginTransaction <- StartOrBegin Transaction? TransactionModes?
 RollbackTransaction <- AbortOrRollback Transaction? ChainClause?
 CommitTransaction <- CommitOrEnd Transaction? ChainClause?
 
-StartOrBegin <- StartKeyword / BeginKeyword
-StartKeyword <- 'START'
-BeginKeyword <- 'BEGIN'
+StartOrBegin <- 'START' / 'BEGIN'
 Transaction <- 'WORK' / 'TRANSACTION'
 TransactionModes <- TransactionMode NextTransactionMode*
 NextTransactionMode <- ','? TransactionMode
@@ -23,10 +21,8 @@ RepeatableRead <- 'REPEATABLE' 'READ'
 Serializable <- 'SERIALIZABLE'
 AbortOrRollback <- 'ABORT' / 'ROLLBACK'
 CommitOrEnd <- 'COMMIT' / 'END'
-ChainClause <- 'AND' ChainOrNoChain
-ChainOrNoChain <- NoChain / Chain
-NoChain <- 'NO' 'CHAIN'
-Chain <- 'CHAIN'
+ChainClause <- 'AND' NoChain? 'CHAIN'
+NoChain <- 'NO'
 DeferrableClause <- NotDeferrable / Deferrable
 Deferrable <- 'DEFERRABLE'
 NotDeferrable <- 'NOT' 'DEFERRABLE'

@@ -88,11 +88,7 @@ class Transaction final {
   bool Deferrable() const noexcept { return _deferrable; }
   void SetDeferrable(bool on) noexcept { _deferrable = on; }
   TransactionModes Modes() const noexcept {
-    return {
-      .isolation = _isolation,
-      .read_only = _read_only,
-      .deferrable = _deferrable,
-    };
+    return {_isolation, _read_only, _deferrable};
   }
   bool HadQuery() const noexcept { return _queried; }
   void Queried() noexcept { _first_query = !std::exchange(_queried, true); }

@@ -30,8 +30,7 @@ std::string TransactionInfo::ToString() const {
     return absl::StrCat(type == TransactionType::COMMIT ? "COMMIT" : "ROLLBACK",
                         chain ? " AND CHAIN;" : ";");
   }
-  return absl::StrCat(start ? "START TRANSACTION" : "BEGIN", ModesToString(),
-                      ";");
+  return absl::StrCat("BEGIN", ModesToString(), ";");
 }
 
 std::string TransactionInfo::ModesToString() const {

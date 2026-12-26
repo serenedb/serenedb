@@ -1362,13 +1362,7 @@ Bool:
     - WithData
     - WithDataOnly
     - WithNoData
-    - StartOrBegin
-    - StartKeyword
-    - BeginKeyword
     - ChainClause
-    - ChainOrNoChain
-    - NoChain
-    - Chain
     - CommitAction
     - PreserveOrDelete
     - Generated
@@ -2090,6 +2084,7 @@ excluded_rules:
   - Database
   - AbortOrRollback
   - CommitOrEnd
+  - StartOrBegin
   - Transaction
   - VariableAssign
   - RowOrRows
@@ -2115,3 +2110,4 @@ excluded_rules:
   - SetData
   - ExcludeOrExcept
   - ShowSettingAlias
+  - NoChain

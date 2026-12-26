@@ -272,11 +272,11 @@ void ClientContext::EndBlock(const TransactionInfo& info) {
     WarnUser("there is no transaction in progress",
              ERRCODE_NO_ACTIVE_SQL_TRANSACTION);
   }
-  if (commit && !_session->Aborted()) {
+  if (!commit || _session->Aborted()) {
+    _session->Rollback(*this);
+  } else {
     _session->Commit(*this);
     SuppressInterrupts();
-  } else {
-    _session->Rollback(*this);
   }
   if (info.chain) {
     _session->Chain(*this);

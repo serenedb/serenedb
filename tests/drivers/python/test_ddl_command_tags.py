@@ -70,22 +70,6 @@ def test_ddl_command_tags():
         c.close()
 
 
-def test_transaction_command_tags():
-    with psycopg.connect(**conn_kwargs(), autocommit=True) as c, c.cursor() as cur:
-        for statement, tag in (
-            ("BEGIN", "BEGIN"),
-            ("COMMIT AND CHAIN", "COMMIT"),
-            ("ROLLBACK AND CHAIN", "ROLLBACK"),
-            ("END", "COMMIT"),
-            ("START TRANSACTION", "START TRANSACTION"),
-            ("ABORT", "ROLLBACK"),
-            ("START TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY", "START TRANSACTION"),
-            ("COMMIT WORK", "COMMIT"),
-        ):
-            cur.execute(statement)
-            assert cur.statusmessage == tag
-
-
 def test_add_column_with_a_volatile_default_command_tag():
     prefix = f"cmdtag_add_{os.getpid()}"
     c = psycopg.connect(**conn_kwargs(), autocommit=True)

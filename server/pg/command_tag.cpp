@@ -315,11 +315,10 @@ CommandTag BuildCommandTag(const duckdb::SQLStatement& statement,
         TagsOf(statement.Cast<duckdb::DropStatement>().info.type).drop);
     case StatementType::ALTER_STATEMENT:
       return make(AlterTag(*statement.Cast<duckdb::AlterStatement>().info));
-    case StatementType::TRANSACTION_STATEMENT: {
-      const auto& info = statement.Cast<duckdb::TransactionStatement>().info;
-      switch (info.type) {
+    case StatementType::TRANSACTION_STATEMENT:
+      switch (statement.Cast<duckdb::TransactionStatement>().info.type) {
         case duckdb::TransactionType::BEGIN_TRANSACTION:
-          return make(info.start ? "START TRANSACTION" : "BEGIN");
+          return make("BEGIN");
         case duckdb::TransactionType::COMMIT:
           return make("COMMIT");
         case duckdb::TransactionType::ROLLBACK:
@@ -328,7 +327,6 @@ CommandTag BuildCommandTag(const duckdb::SQLStatement& statement,
           SDB_UNREACHABLE();
       }
       SDB_UNREACHABLE();
-    }
     default:
       return make(duckdb::StatementTypeToString(statement.type));
   }

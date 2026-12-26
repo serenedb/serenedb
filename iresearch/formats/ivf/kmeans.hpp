@@ -35,8 +35,19 @@ struct KMeansParams {
   bool inner_product = false;
 };
 
+class KMeansAssigner {
+ public:
+  virtual ~KMeansAssigner() = default;
+
+  virtual void Load(const float* x, size_t n) = 0;
+
+  virtual void Assign(const float* centroids, size_t k, float* dis,
+                      int64_t* ids) = 0;
+};
+
 std::vector<float> TrainLloyd(const float* x, size_t n, size_t d, size_t k,
-                              const KMeansParams& params);
+                              const KMeansParams& params,
+                              KMeansAssigner* assigner = nullptr);
 
 std::vector<float> TrainSuperKMeans(const float* x, size_t n, size_t d,
                                     size_t k, const KMeansParams& params,

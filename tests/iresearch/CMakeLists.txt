@@ -159,6 +159,7 @@ add_library(
     formats/formats_15_tests.cpp
     formats/formats_test_case_base.cpp
     formats/hnsw/hnsw_test.cpp
+    formats/ivf/build_backend_test.cpp
     formats/ivf/centroids_test.cpp
     formats/ivf/fast_scan_test.cpp
     formats/ivf/kmeans_test.cpp
@@ -355,6 +356,13 @@ target_link_libraries(
         iresearch-test-writer
         search-benchmark-common
 )
+if(SDB_IVF_BUILD_CUDA)
+    target_sources(
+        iresearch-tests
+        PRIVATE formats/ivf/build_backend_cuda_test.cpp
+    )
+    target_link_libraries(iresearch-tests PRIVATE CUDA::cudart_static)
+endif()
 
 add_library(iresearch-load-tests OBJECT search/load_test.cpp)
 target_link_libraries(

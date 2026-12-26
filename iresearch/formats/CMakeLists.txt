@@ -146,6 +146,8 @@ target_sources(
         hnsw/hnsw_writer.cpp
         ivf/centroids.cpp
         ivf/clustering.cpp
+        ivf/build_backend.cpp
+        ivf/build_backend_cpu.cpp
         ivf/ivf_reader.cpp
         ivf/ivf_writer.cpp
         ivf/kmeans.cpp
@@ -163,3 +165,20 @@ target_sources(
         ivf/quantizers/tq.cpp
         ivf/random.cpp
 )
+
+if(SDB_IVF_BUILD_CUDA)
+    target_sources(
+        iresearch
+        PRIVATE
+            ivf/build_backend_cuda.cpp
+            ivf/cuda/flat_search.cpp
+            ivf/cuda/rotation.cpp
+            ivf/cuda/runtime.cpp
+            ivf/cuda/kernels/select_best.cu
+    )
+    target_compile_definitions(iresearch PRIVATE SDB_IVF_BUILD_CUDA)
+    target_link_libraries(
+        iresearch
+        PRIVATE CUDA::cudart_static CUDA::cublas_static
+    )
+endif()

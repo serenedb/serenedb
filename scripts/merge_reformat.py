@@ -134,7 +134,7 @@ def block_of(text):
 
 def converted(text, path, moved, block=None):
     text = with_new_names(text, path, moved)
-    if CPP.search(path) and not GENERATED.search(path):
+    if path.startswith(SOURCES) and CPP.search(path) and not GENERATED.search(path):
         text = without_macros(text)
         if path.startswith("iresearch/"):
             text = COMMENT.sub(without_tabs, text)
@@ -180,7 +180,7 @@ def reformat(root, config, paths):
 
 
 def reformat_all():
-    files = [path for path in run("git", "ls-files", "-z").split("\0") if path.startswith(SOURCES + FORMATTED)]
+    files = [path for path in run("git", "ls-files", "-z").split("\0") if path.startswith((*SOURCES, *FORMATTED, "third_party/"))]
     if os.path.exists(MACROS):
         os.remove(MACROS)
         files.remove(MACROS)

@@ -117,6 +117,8 @@ def test_all_changes_the_whole_tree(repo):
     repo.write("server/tabs.h", "\tint x;\n")
     repo.write("tests/drivers/c/client.h", "\tint x;\n")
     repo.write("tests/x.test", "\tselect 1\n")
+    repo.write("third_party/dbgen/dbgen.cpp", '#include "catalog/kind.h"\n\tint x;\n')
+    repo.write("third_party/dbgen/kind.h", "\tint x;\n")
     repo.write("iresearch/macros.cpp", '#include "iresearch/common/winapi.hpp"\n#include <a.h>\n'
                                        'DUCKDB_API static void A();\nDUCKDB_API\nvoid B(duckdb_fmt::memory_buffer);\n'
                                        'int C = duckdb_zstd::ZSTD_x();\n')
@@ -126,6 +128,8 @@ def test_all_changes_the_whole_tree(repo):
     assert repo.read("server/tabs.hpp") == "  int x;\n"
     assert repo.read("tests/drivers/c/client.h") == "  int x;\n"
     assert repo.read("tests/x.test") == "\tselect 1\n"
+    assert repo.read("third_party/dbgen/dbgen.cpp") == '#include "catalog/kind.hpp"\n\tint x;\n'
+    assert repo.read("third_party/dbgen/kind.h") == "\tint x;\n"
     assert repo.read("server/user.cpp") == ('#include "iresearch/icu/icu_list_range.hpp"\n#include "catalog/kind.hpp"\n'
                                             '#include <stdio.h>\n#include "search/list_ingest_impl.hpp"\n')
     assert repo.read("iresearch/macros.cpp") == ("#include <a.h>\nstatic void A();\nvoid B(fmt::memory_buffer);\n"

@@ -43,6 +43,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/numeric_stats.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -208,7 +209,7 @@ struct DecimalArithmeticBindData : public FunctionData {
   }
 
   bool Equals(const FunctionData& other_p) const override {
-    const auto& other = other_p.Cast<DecimalArithmeticBindData>();
+    const auto& other = downCast<DecimalArithmeticBindData>(other_p);
     return other.check_overflow == check_overflow;
   }
 
@@ -278,7 +279,7 @@ std::unique_ptr<BaseStatistics> PropagateNumericStats(
   } else {
     // no potential overflow: replace with non-overflowing operator
     if (input.bind_data) {
-      auto& bind_data = input.bind_data->Cast<DecimalArithmeticBindData>();
+      auto& bind_data = downCast<DecimalArithmeticBindData>(*input.bind_data);
       bind_data.check_overflow = false;
     }
     expr.FunctionMutable().SetFunctionCallback(
@@ -432,7 +433,7 @@ std::unique_ptr<FunctionData> BindDecimalAddSubtract(
 void SerializeDecimalArithmetic(Serializer& serializer,
                                 const optional_ptr<FunctionData> bind_data_p,
                                 const BoundScalarFunction& function) {
-  auto& bind_data = bind_data_p->Cast<DecimalArithmeticBindData>();
+  auto& bind_data = downCast<DecimalArithmeticBindData>(*bind_data_p);
   serializer.WriteProperty(100, "check_overflow", bind_data.check_overflow);
   serializer.WriteProperty(101, "return_type", function.GetReturnType());
   serializer.WriteProperty(102, "arguments", function.GetArguments());
@@ -863,7 +864,7 @@ struct DecimalNegateBindData : public FunctionData {
   }
 
   bool Equals(const FunctionData& other_p) const override {
-    const auto& other = other_p.Cast<DecimalNegateBindData>();
+    const auto& other = downCast<DecimalNegateBindData>(other_p);
     return other.bound_type == bound_type;
   }
 

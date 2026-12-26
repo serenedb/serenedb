@@ -35,6 +35,7 @@
 #include "iresearch/inet/inet_type.hpp"
 #include "iresearch/main/builtins.hpp"
 #include "iresearch/pg/types/logical.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -261,7 +262,7 @@ static std::unique_ptr<FunctionLocalState> InitChildCastLocalState(
 
 static std::unique_ptr<FunctionLocalState> InitStructToInetLocalState(
   CastLocalStateParameters& parameters) {
-  auto& cast_data = parameters.cast_data->Cast<StructToInetCastData>();
+  auto& cast_data = downCast<StructToInetCastData>(*parameters.cast_data);
   auto result = std::make_unique<StructToInetLocalState>();
   result->to_fields = InitChildCastLocalState(parameters, cast_data.to_fields);
   result->to_variant =
@@ -425,8 +426,8 @@ static bool JSONOrVariantToInet(const StructToInetCastData& cast_data,
 template<bool CIDR>
 static bool StructToInetCast(Vector& source, Vector& result, idx_t count,
                              CastParameters& parameters) {
-  auto& cast_data = parameters.cast_data->Cast<StructToInetCastData>();
-  auto& local_state = parameters.local_state->Cast<StructToInetLocalState>();
+  auto& cast_data = downCast<StructToInetCastData>(*parameters.cast_data);
+  auto& local_state = downCast<StructToInetLocalState>(*parameters.local_state);
   if (cast_data.to_text.HasFunction()) {
     return JSONOrVariantToInet<CIDR>(cast_data, local_state, source, result,
                                      count, parameters);

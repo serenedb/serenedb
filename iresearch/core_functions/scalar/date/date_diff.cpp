@@ -38,6 +38,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/storage/statistics/numeric_stats.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -403,7 +404,7 @@ std::unique_ptr<BaseStatistics> CompleteMonthsStatistics(
     return nullptr;
   }
   const auto months = MonthsPerPart(GetDatePartSpecifier(
-    StringValue::Get(part.Cast<BoundConstantExpression>().GetValue())));
+    StringValue::Get(downCast<BoundConstantExpression>(part).GetValue())));
   int64_t min;
   int64_t max;
   CompletePartsRange(MonthNumber(first_end) - MonthNumber(last_start),
@@ -442,9 +443,8 @@ void CountPartsFunction(DataChunk& args, ExpressionState&, Vector& result) {
 template<typename Counter, typename T>
 void CountZonedPartsFunction(DataChunk& args, ExpressionState& state,
                              Vector& result) {
-  const auto& info = state.expr.Cast<BoundFunctionExpression>()
-                       .BindInfo()
-                       ->Cast<ICUDateFunc::BindData>();
+  const auto& info = downCast<ICUDateFunc::BindData>(
+    *downCast<BoundFunctionExpression>(state.expr).BindInfo());
   CountParts<Counter, T>(args, result, ZonedCount{info.zone.get()});
 }
 
@@ -459,7 +459,8 @@ scalar_function_t ZonedFunction(LogicalTypeId type) {
 template<typename Counter, DatePartSpecifier PART, typename T>
 std::unique_ptr<BaseStatistics> PropagateZonedCount(
   ClientContext&, FunctionStatisticsInput& input) {
-  const auto* zone = input.bind_data->Cast<ICUDateFunc::BindData>().zone.get();
+  const auto* zone =
+    downCast<ICUDateFunc::BindData>(*input.bind_data).zone.get();
   const auto start = LocalRange::TryGet<T>(input.child_stats[1], zone);
   const auto end = LocalRange::TryGet<T>(input.child_stats[2], zone);
   if (!start || !end) {

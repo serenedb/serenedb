@@ -28,6 +28,7 @@
 #include "iresearch/iceberg/core/metadata/snapshot/iceberg_snapshot.hpp"
 #include "iresearch/iceberg/function/iceberg_functions.hpp"
 #include "iresearch/iceberg/function/iceberg_listing.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -56,7 +57,7 @@ constexpr std::tuple kColumns{
 
 ListedRows<Snapshot> List(ClientContext&, TableFunctionInitInput& input) {
   const auto& snapshots =
-    input.bind_data->Cast<ListedScan>().scan->metadata.snapshots;
+    downCast<ListedScan>(*input.bind_data).scan->metadata.snapshots;
   std::vector<Snapshot> rows;
   rows.reserve(snapshots.size());
   for (const auto& [id, snapshot] : snapshots) {

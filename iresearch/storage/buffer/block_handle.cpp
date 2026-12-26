@@ -378,7 +378,7 @@ std::unique_ptr<Block> AllocateBlock(
       // Reuse the entire buffer.
       auto& block = reinterpret_cast<Block&>(*reusable_buffer);
       block.id = block_id;
-      return irs::utils::downCast<Block>(std::move(reusable_buffer));
+      return downCast<Block>(std::move(reusable_buffer));
     }
     auto block = block_manager.CreateBlock(block_id, reusable_buffer.get());
     reusable_buffer.reset();

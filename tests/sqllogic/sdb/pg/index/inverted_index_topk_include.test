@@ -1,10 +1,7 @@
 hash-threshold 100
 
-# Top-K precomputed path (`SearchScan.score_top_k` set by
-# TryAttachScoreTopK in optimizer/iresearch_plan.cpp) has to
-# materialise INCLUDE columns from the typed columnstore -- the
-# planner only routes IndexSource::Materialize for non-INCLUDE
-# projections.
+# The top-K path has to materialise INCLUDE columns from the
+# columns of the index, only the others come from the table.
 
 statement ok
 CREATE TABLE docs (id INTEGER PRIMARY KEY, body VARCHAR, val INTEGER, label VARCHAR);

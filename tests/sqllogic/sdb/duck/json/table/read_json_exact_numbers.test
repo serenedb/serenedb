@@ -38,3 +38,35 @@ SELECT d FROM read_ndjson('${__TEST_DIR__}/numbers.ndjson', columns = number_col
 ----
 1234567890123456.78
 12.50
+
+# NaN and Infinity are the same values with a DECIMAL column next to them as without one
+statement ok
+COPY (SELECT '{"id":1,"raw":{"low":-inf,"list":[nan,INFINITY]},"place":{"type":"Point","coordinates":[NaN,-Infinity]},"ratio":inf,"price":1.25}' AS line)
+TO '${__TEST_DIR__}/special_numbers.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '', DELIMITER '|');
+
+query
+SELECT id, raw, ST_AsText(place), ratio, price FROM read_json('${__TEST_DIR__}/special_numbers.ndjson', columns = {'id': 'INTEGER', 'raw': 'JSON', 'place': 'GEOMETRY', 'ratio': 'DOUBLE', 'price': 'DECIMAL(5,2)'});
+----
+1	{"low":-Infinity,"list":[NaN,Infinity]}	POINT (nan -inf)	Infinity	1.25
+
+query
+SELECT id, raw, ST_AsText(place), ratio, price FROM read_json('${__TEST_DIR__}/special_numbers.ndjson', columns = {'id': 'INTEGER', 'raw': 'JSON', 'place': 'GEOMETRY', 'ratio': 'DOUBLE', 'price': 'DOUBLE'});
+----
+1	{"low":-Infinity,"list":[NaN,Infinity]}	POINT (nan -inf)	Infinity	1.25
+
+statement ok
+CREATE TABLE special_numbers (id INTEGER, raw JSON, place GEOMETRY, ratio DOUBLE, price DECIMAL(5,2));
+
+statement ok
+COPY special_numbers FROM '${__TEST_DIR__}/special_numbers.ndjson' (FORMAT json);
+
+query
+SELECT id, raw, ST_AsText(place), ratio, price FROM special_numbers;
+----
+1	{"low":-Infinity,"list":[NaN,Infinity]}	POINT (nan -inf)	Infinity	1.25
+
+query
+SELECT v.raw, ST_AsText(v.place), v.price
+FROM (SELECT from_json('{"raw": [nan, -inf], "place": {"type": "Point", "coordinates": [Infinity, NaN]}, "price": 1.5}', '{"raw": "JSON", "place": "GEOMETRY", "price": "DECIMAL(5,2)"}') AS v);
+----
+[NaN,-Infinity]	POINT (inf nan)	1.50

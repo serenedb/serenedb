@@ -91,7 +91,7 @@ connection c_ved user=go_rev_vedernikoff password=go_rev_vedernikoff_pw
 statement error
 SELECT id FROM go_mop_deadinside;
 ----
-db error: ERROR: Table with name go_mop_deadinside does not exist!<slt:ignore>
+db error: ERROR: relation "go_mop_deadinside" does not exist<slt:ignore>
 
 
 # ---- Re-GRANT plainly: privilege returns WITHOUT the option. ----

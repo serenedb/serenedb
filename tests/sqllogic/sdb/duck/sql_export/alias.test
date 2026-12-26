@@ -8,13 +8,12 @@ CREATE TABLE names("MiXeD" INTEGER, other INTEGER);
 statement ok
 INSERT INTO names VALUES (1,2),(NULL,3),(1,2);
 
-# serened folds the unquoted name mixed to lower case, as PostgreSQL does, so it doesn't match the column "MiXeD"
-statement error
+query rowsort
 SELECT alias(mixed), alias(other) AS "explicit name" FROM names
 ----
-db error: ERROR: Referenced column "mixed" not found in FROM clause!
-Candidate bindings: "MiXeD"
-
+MiXeD	explicit name
+MiXeD	explicit name
+MiXeD	explicit name
 
 query rowsort
 SELECT alias(renamed) FROM (SELECT "MiXeD" AS renamed FROM names)

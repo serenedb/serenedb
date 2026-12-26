@@ -259,7 +259,7 @@ Outcome Run(const irs::ByPhraseOptions& phrase, const Doc& doc, bool dense) {
   WhitespaceTokenizer whitespace;
   ExplicitTokenizer explicit_positions;
   const auto value = dense ? doc.Text() : doc.Explicit();
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   {
     auto writer = dir.Session(tests::IndexOptions{});
     Field field{.value = value};
@@ -624,7 +624,7 @@ TEST(PhrasePositionsTest, positions_left_in_cache_blocks) {
     }
   }
   WhitespaceTokenizer whitespace;
-  const tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  const tests::IndexDir dir{TestEnv::MemoryRoot()};
   {
     auto writer = dir.Session(tests::IndexOptions{});
     Field field{.tokenizer = &whitespace, .value = text};

@@ -81,14 +81,17 @@ public:
 			return JsonKeyUse::UNKNOWN;
 		}
 		auto &strength = found[hint.column];
-		if (ABSL_PREDICT_TRUE(strength == 0)) {
-			strength = hint.strength;
-			return JsonKeyUse::TAKE;
-		}
 		if (strength >= hint.strength) {
 			return strength == hint.strength ? JsonKeyUse::DUPLICATE : JsonKeyUse::SKIP;
 		}
 		return std::exchange(strength, hint.strength) == FOLDED ? JsonKeyUse::SECOND_SPELLING : JsonKeyUse::TAKE;
+	}
+	static bool TakeUnseen(const JsonKeyHint &hint, uint8_t *found) {
+		if (hint.column == DConstants::INVALID_INDEX || found[hint.column] != 0) {
+			return false;
+		}
+		found[hint.column] = hint.strength;
+		return true;
 	}
 
 private:
@@ -351,20 +354,22 @@ public:
 					}
 				}
 			}
-			const auto use = NoteKey(*hint, found, escaped, unknown_error, duplicate_error, pending, pending_key);
-			if (use != JsonKeyUse::TAKE) {
+			if (!JsonKeyMap::TakeUnseen(*hint, found)) {
+				const auto use = NoteKey(*hint, found, escaped, unknown_error, duplicate_error, pending, pending_key);
 				if (use == JsonKeyUse::SECOND_SPELLING) {
 					return JsonFieldsEnd::TWO_SPELLINGS;
 				}
-				if constexpr (RETRY_ON_PENDING) {
-					if (pending != JsonObjectError::NONE) {
-						return JsonFieldsEnd::RETRY;
+				if (use != JsonKeyUse::TAKE) {
+					if constexpr (RETRY_ON_PENDING) {
+						if (pending != JsonObjectError::NONE) {
+							return JsonFieldsEnd::RETRY;
+						}
 					}
+					if (!skip(field)) {
+						return JsonFieldsEnd::STOPPED;
+					}
+					continue;
 				}
-				if (!skip(field)) {
-					return JsonFieldsEnd::STOPPED;
-				}
-				continue;
 			}
 			if (!take(hint->column, field)) {
 				return JsonFieldsEnd::STOPPED;

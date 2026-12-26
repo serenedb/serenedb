@@ -19,13 +19,21 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/strings/str_cat.h>
+#include <gtest/gtest.h>
 
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/search/count/make.hpp>
 #include <iresearch/search/count/root.hpp>
 #include <iresearch/search/filters/all_filter.hpp>
+#include <iresearch/search/filters/automaton_filter.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
+#include <iresearch/search/filters/boolean_rules.hpp>
 #include <iresearch/search/filters/granular_range_filter.hpp>
+#include <iresearch/search/filters/levenshtein_filter.hpp>
+#include <iresearch/search/filters/phrase_filter.hpp>
+#include <iresearch/search/filters/prefix_filter.hpp>
+#include <iresearch/search/filters/range_filter.hpp>
+#include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/search/queries/docs_mask_query.hpp>
 #include <iresearch/utils/numeric_utils.hpp>
 #include <iterator>
@@ -34,7 +42,6 @@
 
 #include "filter_test_case_base.hpp"
 #include "index/index_tests.hpp"
-#include "tests_shared.hpp"
 
 namespace {
 
@@ -433,6 +440,163 @@ TEST_P(CountSingleValuedTest, split_counts_fill_their_range_of_many_terms) {
     }
     EXPECT_EQ(MultiIn(lo, hi), parts + count->Finish());
   }
+}
+
+TEST_P(CountSingleValuedTest, term_filters_count_from_terms) {
+  auto writer = open_writer(tests::kOmCreate);
+  Build(writer);
+  auto reader = open_reader();
+  ASSERT_EQ(1, reader.size());
+  const auto& segment = reader[0];
+
+  const auto whole = [&](const irs::Filter& filter, bool parallel = false) {
+    const auto terms = irs::optimizer::AnalyzeCount(filter);
+    return terms && !(parallel && terms->split_for_output) &&
+           irs::optimizer::CountsFromTerms(*terms, segment);
+  };
+  const auto check = [&]<typename F> {
+    F filter;
+    *filter.mutable_dict() = irs::NumericLayout::kNumbers;
+    *filter.mutable_field_id() = kSingle;
+    EXPECT_TRUE(whole(filter, true));
+    *filter.mutable_field_id() = kMulti;
+    EXPECT_FALSE(whole(filter));
+    *filter.mutable_field_id() = kBlock + 1;
+    EXPECT_TRUE(whole(filter));
+  };
+  check.operator()<irs::ByPrefix>();
+  check.operator()<irs::ByPrefixes>();
+  check.operator()<irs::ByRange>();
+  check.operator()<irs::AutomatonFilter>();
+  check.operator()<irs::LevenshteinAutomatonFilter>();
+
+  irs::ByTerm term;
+  *term.mutable_field_id() = kMulti;
+  *term.mutable_dict() = irs::NumericLayout::kNumbers;
+  term.mutable_options()->term = Encode(5);
+  EXPECT_TRUE(whole(term, true));
+  EXPECT_TRUE(whole(irs::Empty{}, true));
+  EXPECT_TRUE(whole(irs::All{}));
+  EXPECT_FALSE(whole(irs::All{}, true));
+  EXPECT_FALSE(whole(irs::ByPhrase{}));
+
+  irs::BooleanFilter tokens;
+  tokens.Add(Term(kMulti, 2100), irs::Occur::Should);
+  tokens.SetMinShouldMatch(1);
+  EXPECT_TRUE(whole(tokens, true));
+  tokens.Add(Term(kMulti, 300), irs::Occur::Should);
+  EXPECT_FALSE(whole(tokens));
+
+  irs::LevenshteinAutomatonFilter fuzzy;
+  *fuzzy.mutable_field_id() = kMulti;
+  *fuzzy.mutable_dict() = irs::NumericLayout::kNumbers;
+  fuzzy.mutable_options()->max_terms = 1;
+  EXPECT_TRUE(whole(fuzzy, true));
+  fuzzy.mutable_options()->with_ties = true;
+  EXPECT_FALSE(whole(fuzzy));
+
+  irs::BooleanFilter wrapped;
+  wrapped.Add(Range(kSingle, 100, 4100), irs::Occur::Must);
+  EXPECT_TRUE(whole(wrapped));
+  EXPECT_FALSE(whole(wrapped, true));
+  wrapped.Add(Term(kUnique, 5), irs::Occur::Must);
+  EXPECT_FALSE(whole(wrapped));
+
+  irs::BooleanFilter list;
+  list.Add(Term(kSingle, 5), irs::Occur::Should);
+  list.SetMinShouldMatch(1);
+  EXPECT_TRUE(whole(list, true));
+  list.Add(Term(kSingle, 6), irs::Occur::Should);
+  EXPECT_TRUE(whole(list));
+  EXPECT_FALSE(whole(list, true));
+  list.Add(Term(kSingle, 7), irs::Occur::Should);
+  list.SetMinShouldMatch(2);
+  EXPECT_FALSE(whole(list));
+  list.SetMinShouldMatch(1);
+  list.Add(Term(kUnique, 6), irs::Occur::Should);
+  EXPECT_FALSE(whole(list));
+
+  irs::BooleanFilter both;
+  both.Add(Term(kSingle, 5), irs::Occur::Must);
+  both.Add(Term(kSingle, 6), irs::Occur::Must);
+  EXPECT_TRUE(whole(both, true));
+  both.Add(Term(kMulti, 6), irs::Occur::MustNot);
+  EXPECT_FALSE(whole(both));
+
+  irs::BooleanFilter negated;
+  negated.Add(std::make_unique<irs::All>(), irs::Occur::Must);
+  negated.Add(Term(kMulti, 5), irs::Occur::MustNot);
+  EXPECT_TRUE(whole(negated));
+  EXPECT_FALSE(whole(negated, true));
+  negated.Add(
+    irs::TermClause{.field = kMulti, .dict = irs::NumericLayout::kNulls},
+    irs::Occur::MustNot);
+  EXPECT_TRUE(whole(negated));
+  negated.Add(Term(kMulti, 6), irs::Occur::MustNot);
+  EXPECT_FALSE(whole(negated));
+
+  irs::BooleanFilter mixed;
+  mixed.Add(Term(kSingle, 5), irs::Occur::Should);
+  mixed.Add(
+    irs::TermClause{.field = kSingle, .dict = irs::NumericLayout::kNulls},
+    irs::Occur::Should);
+  mixed.SetMinShouldMatch(1);
+  EXPECT_TRUE(whole(mixed));
+  mixed.Add(
+    irs::TermClause{.field = kSingle, .dict = irs::StringLayout::kStrings},
+    irs::Occur::Should);
+  EXPECT_FALSE(whole(mixed));
+
+  irs::BooleanFilter elements;
+  elements.Add(irs::TermClause{.field = kSingle,
+                               .dict = irs::NumericListLayout::kNumbers,
+                               .term = Encode(5)},
+               irs::Occur::Should);
+  elements.Add(irs::TermClause{.field = kSingle,
+                               .dict = irs::NumericListLayout::kNullElements},
+               irs::Occur::Should);
+  elements.SetMinShouldMatch(1);
+  EXPECT_FALSE(whole(elements));
+}
+
+TEST(CountTermBounds, union_requires_disjoint_intervals) {
+  const auto prefix = [](irs::bstring term) {
+    auto filter = std::make_unique<irs::ByPrefix>();
+    *filter->mutable_field_id() = kSingle;
+    filter->mutable_options()->term = std::move(term);
+    return filter;
+  };
+  const auto range = [](irs::BoundType end) {
+    auto filter = std::make_unique<irs::ByRange>();
+    *filter->mutable_field_id() = kSingle;
+    auto& bounds = filter->mutable_options()->range;
+    bounds.max = {'b'};
+    bounds.max_type = end;
+    return filter;
+  };
+  const auto can_union = [](irs::Filter::ptr left, irs::Filter::ptr right) {
+    irs::BooleanFilter filter;
+    filter.Add(std::move(left), irs::Occur::Should);
+    filter.Add(std::move(right), irs::Occur::Should);
+    filter.SetMinShouldMatch(1);
+    return irs::optimizer::AnalyzeCount(filter);
+  };
+  EXPECT_TRUE(can_union(prefix({'b'}), range(irs::BoundType::Exclusive)));
+  EXPECT_FALSE(can_union(prefix({'b'}), range(irs::BoundType::Inclusive)));
+  EXPECT_TRUE(can_union(prefix({'a', 0xff}), prefix({'b'})));
+  EXPECT_FALSE(can_union(prefix({0xff}), prefix({0xff, 0})));
+  EXPECT_FALSE(can_union(prefix({'a'}), prefix({'a', 'b'})));
+  EXPECT_FALSE(can_union(prefix({'a'}), std::make_unique<irs::ByPhrase>()));
+
+  irs::BooleanFilter filter;
+  filter.Add(prefix({'a'}), irs::Occur::Should);
+  filter.Add(irs::TermClause{.field = kSingle, .term = {'b'}},
+             irs::Occur::Should);
+  filter.SetMinShouldMatch(1);
+  EXPECT_TRUE(irs::optimizer::AnalyzeCount(filter));
+  filter.Add(irs::TermClause{.field = kSingle, .term = {'a', 0}},
+             irs::Occur::Should);
+  EXPECT_FALSE(irs::optimizer::AnalyzeCount(filter));
 }
 
 TEST_P(CountSingleValuedTest, split_counts_cut_through_runs_of_rows) {

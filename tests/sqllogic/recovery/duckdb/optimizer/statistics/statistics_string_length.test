@@ -6,7 +6,7 @@ control substitution on
 # description: Statistics propagation for the length function based on string length statistics
 
 statement ok
-CREATE DATABASE legacy;
+CREATE SCHEMA legacy;
 
 statement ok
 CREATE TABLE legacy.zeros AS

@@ -20,20 +20,13 @@
 
 #include "connector/functions/es_write.h"
 
-#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 #include <simdjson.h>
 
 #include <iresearch/common/enums/merge_action_type.hpp>
 #include <iresearch/common/vector/unified_vector_format.hpp>
 #include <iresearch/common/vector_operations/vector_operations.hpp>
-#include <iresearch/execution/executor.hpp>
-#include <iresearch/execution/operator/helper/physical_result_sink.hpp>
-#include <iresearch/execution/physical_plan_generator.hpp>
-#include <iresearch/main/buffered_data/simple_buffered_data.hpp>
-#include <iresearch/main/client_data.hpp>
-#include <iresearch/main/prepared_statement_data.hpp>
-#include <iresearch/main/query_profiler.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
 #include <iresearch/parser/expression/comparison_expression.hpp>
 #include <iresearch/parser/expression/constant_expression.hpp>
@@ -44,28 +37,29 @@
 #include <iresearch/parser/query_node/select_node.hpp>
 #include <iresearch/parser/tableref/basetableref.hpp>
 #include <iresearch/parser/tableref/table_function_ref.hpp>
-#include <iresearch/planner/planner.hpp>
+#include <iresearch/planner/binder.hpp>
+#include <iresearch/planner/binder/statement/ddl.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <yaclib/coro/await.hpp>
 
-#include "pg/connection_context.h"
+#include "catalog/kind.h"
+#include "catalog/transaction.h"
+#include "connector/functions/es_common.h"
+#include "search/writes.h"
 #include "utils/simdjson_sink.h"
 
 namespace sdb::connector {
 namespace {
 
 std::unique_ptr<duckdb::BaseTableRef> Target(std::string_view index) {
-  auto table = std::make_unique<duckdb::BaseTableRef>();
-  table->SetQualifiedName(duckdb::Identifier{}, duckdb::Identifier{"es"},
-                          duckdb::Identifier{index});
-  return table;
+  return std::make_unique<duckdb::BaseTableRef>(InEsSchema(index));
 }
 
 auto IdColumn() {
   return std::make_unique<duckdb::ColumnRefExpression>(
-    duckdb::Identifier{"_id"});
+    duckdb::Identifier{kEsIdColumn});
 }
 
 std::string FirstActionIndex(std::string_view body, size_t capacity) {
@@ -183,8 +177,8 @@ void MatchReturnedIds(std::span<EsWriteItem*> items, EsWriteGroup::Ids& lookup,
 
 class SqlWriter final : public EsWriter {
  public:
-  SqlWriter(duckdb::ClientContext& context, const duckdb::RoleAccess& role)
-    : EsWriter{context, false}, _context{context}, _role{role} {}
+  SqlWriter(duckdb::ClientContext& context, const catalog::RunScope* scope)
+    : EsWriter{context, false}, _context{context}, _scope{scope} {}
 
  private:
   Query ExecuteInsert(EsInsert insert, const EsBulkInput& input) final {
@@ -198,12 +192,13 @@ class SqlWriter final : public EsWriter {
   }
 
   Query Execute(std::unique_ptr<duckdb::SQLStatement> statement, Args args) {
-    duckdb::PreparedStatementData data{statement->type};
-    duckdb::Planner planner{_context};
-    planner.binder->BindAsFunctionBody(_role);
-    planner.parameter_data = args;
+    const auto binder = duckdb::BinderToRun(_context, _scope);
+    duckdb::BoundParameterMap parameters{args};
+    binder->SetParameters(parameters);
+    duckdb::BoundStatement bound;
     try {
-      planner.CreatePlan(std::move(statement));
+      bound = binder->Bind(*statement);
+      binder->CheckPrivileges();
     } catch (const std::exception& ex) {
       duckdb::ErrorData error{ex};
       switch (irs::pg::ToSqlError(error).errcode) {
@@ -217,45 +212,14 @@ class SqlWriter final : public EsWriter {
           throw;
       }
     }
-    _context.OnBoundPlan(*planner.binder, *planner.plan);
-    planner.Optimize();
-    data.properties = std::move(planner.properties);
-    data.names = std::move(planner.names);
-    data.types = std::move(planner.types);
-    data.value_map = std::move(planner.value_map);
-    if (!args.empty()) {
-      data.Bind(_context, args);
-    }
-    duckdb::PhysicalPlanGenerator physical{_context};
-    data.physical_plan = physical.Plan(std::move(planner.plan));
-    auto sink = std::make_unique<duckdb::PhysicalResultSink>(
-      *data.physical_plan, data, duckdb::ResultOrdering::UNORDERED);
-    auto buffer = std::make_shared<duckdb::SimpleBufferedData>(
-      _context, duckdb::ResultLifetime::RETAINED,
-      duckdb::ResultFormatContext{
-        data.types, data.names, _context.GetClientProperties(), sink->ordering},
-      nullptr);
-    sink->SetResultBuffer(buffer);
-    duckdb::Executor executor{_context};
-    const absl::Cleanup cancel = [&] { executor.CancelTasks(); };
-    executor.SetCallerDrives(true);
-    executor.SetDriverOnly(true);
-    executor.SetResultBuffer(std::move(buffer));
-    executor.Initialize(std::move(sink));
-    duckdb::QueryResultState state;
-    while (!duckdb::IsTerminal(state = executor.ExecuteTask())) {
-      if (state != duckdb::QueryResultState::NOT_READY) {
-        executor.WaitForTask();
-      }
-    }
-    auto result = executor.GetResult();
-    _context.OnStatementEnd();
-    ConnectionContext::Get(_context).Transaction().ResetSearchPins(false);
+    binder->GetStatementProperties().parallel_unsafe = true;
+    auto result = _context.RunBound(*binder, std::move(bound));
+    _context.Transaction().EndStatement(_context);
     co_return result;
   }
 
   duckdb::ClientContext& _context;
-  const duckdb::RoleAccess& _role;
+  const catalog::RunScope* _scope;
 };
 
 }  // namespace
@@ -267,8 +231,7 @@ std::string EsInsert::Key() const {
 std::unique_ptr<duckdb::InsertStatement> EsInsert::Statement(
   const EsBulkInput* input) const {
   auto node = std::make_unique<duckdb::InsertQueryNode>();
-  node->SetQualifiedName(duckdb::Identifier{}, duckdb::Identifier{"es"},
-                         duckdb::Identifier{index});
+  node->qualified_name = InEsSchema(index);
   node->column_order = duckdb::InsertColumnOrder::INSERT_BY_POSITION;
   std::vector<std::unique_ptr<duckdb::ParsedExpression>> args;
   args.emplace_back(duckdb::ConstantExpression::String(std::string{index}));
@@ -280,16 +243,16 @@ std::unique_ptr<duckdb::InsertStatement> EsInsert::Statement(
     source->bind_info = std::make_shared<EsGroupedSource>(*input);
   }
   source->function = duckdb::FunctionExpression::Builtin(
-    duckdb::Identifier{"es_bulk_source"}, std::move(args));
+    duckdb::Identifier{"es_bulk_source"}, std::move(args),
+    catalog::Kind::TableFunction);
   auto select = std::make_unique<duckdb::SelectNode>();
   select->select_list.emplace_back(std::make_unique<duckdb::StarExpression>());
   select->from_table = std::move(source);
   node->select_statement = std::make_unique<duckdb::SelectStatement>();
   node->select_statement->node = std::move(select);
   if (mode != EsInsertMode::Insert) {
-    node->table_ref = Target(index);
     node->on_conflict_info = std::make_unique<duckdb::OnConflictInfo>();
-    node->on_conflict_info->indexed_columns.emplace_back("_id");
+    node->on_conflict_info->target.emplace_back(IdColumn());
     auto& returning = node->returning_list;
     returning.emplace_back(IdColumn());
     if (mode == EsInsertMode::Ignore) {
@@ -481,18 +444,11 @@ yaclib::Task<> EsWriter::ApplyBulk(
 }
 
 void ApplyEsWrites(duckdb::ClientContext& context,
-                   const duckdb::RoleAccess& role, std::span<EsWriteItem> items,
+                   const catalog::RunScope* scope, std::span<EsWriteItem> items,
                    const char* limit) {
-  auto& profiler = duckdb::ClientData::Get(context).profiler;
-  auto nested = std::make_shared<duckdb::QueryProfiler>(context);
-  profiler.swap(nested);
-  const absl::Cleanup restore = [&] { profiler.swap(nested); };
-  SqlWriter writer{context, role};
-  ConnectionContext::Get(context)
-    .Transaction()
-    .SearchTxn()
-    .WithNestedStatements(
-      context, [&] { (void)writer.ApplyBatch(items, limit).Get().Ok(); });
+  SqlWriter writer{context, scope};
+  context.Transaction().Writes().WithNestedStatements(
+    context, [&] { (void)writer.ApplyBatch(items, limit).Get().Ok(); });
 }
 
 }  // namespace sdb::connector

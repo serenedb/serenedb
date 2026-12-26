@@ -96,14 +96,14 @@ query
 SELECT pg_get_viewdef('vsm_offset'::regclass) AS definition;
 ----
 definition
-(SELECT x FROM public.vsm ORDER BY x LIMIT 3) OFFSET 1;
+(SELECT x FROM vsm ORDER BY x LIMIT 3) OFFSET 1;
 
 
 query
 SELECT pg_get_viewdef('vsm_plain'::regclass) AS definition;
 ----
 definition
-SELECT x FROM public.vsm ORDER BY x LIMIT 3 OFFSET 1;
+SELECT x FROM vsm ORDER BY x LIMIT 3 OFFSET 1;
 
 
 statement ok

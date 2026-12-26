@@ -428,7 +428,7 @@ statement error
 SELECT * FROM sdb_es_apply_bulk('slt_apply', '{"delete":{"_id":"a"}}
 ');
 ----
-db error: ERROR: Cannot write to database "<slt:ignore>" - transaction is launched in read-only mode
+db error: ERROR: cannot execute SELECT in a read-only transaction
 
 
 statement ok

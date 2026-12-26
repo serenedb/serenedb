@@ -20,14 +20,18 @@
 
 #pragma once
 
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry_retriever.hpp>
-#include <iresearch/catalog/permissions.hpp>
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/table_function.hpp>
+#include <iresearch/parser/qualified_name.hpp>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
+
+#include "catalog/lookup.h"
+#include "catalog/relation.h"
+#include "catalog/rights.h"
+#include "catalog/scope.h"
 
 namespace sdb::connector {
 
@@ -38,26 +42,19 @@ inline constexpr std::string_view kEsSourceColumn = "_source";
 struct EsIndexBindData final : duckdb::TableFunctionData {
   std::string index;
   std::string body;
+  std::shared_ptr<const catalog::RunScope> scope;
 };
 
-struct EsOnceState final : duckdb::GlobalTableFunctionState {
-  duckdb::RoleAccess role;
-  bool done = false;
+duckdb::QualifiedName InEsSchema(std::string_view name);
 
-  static std::unique_ptr<duckdb::GlobalTableFunctionState> Init(
-    duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
-    auto state = std::make_unique<EsOnceState>();
-    state->role = duckdb::Role(context, input.bound_role);
-    return state;
-  }
-};
-
-duckdb::optional_ptr<duckdb::TableCatalogEntry> FindEsTable(
-  duckdb::AclMode use, duckdb::CatalogEntryRetriever& retriever,
-  std::string_view index);
+std::optional<catalog::LocalRelation> FindEsTable(const catalog::Lookup& lookup,
+                                                  std::string_view index,
+                                                  catalog::AclMode use);
+catalog::LocalRelation GetEsTable(const catalog::Lookup& lookup,
+                                  std::string_view index, catalog::AclMode use);
 
 std::unique_ptr<duckdb::FunctionData> BindEsIndexArgs(
-  duckdb::TableFunctionBindInput& input);
+  duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input);
 
 void RegisterEsIndexFunctions(duckdb::BuiltinFunctions& loader);
 void RegisterEsDoc(duckdb::BuiltinFunctions& loader);

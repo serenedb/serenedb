@@ -20,14 +20,16 @@
 
 #pragma once
 
+#include <absl/container/btree_map.h>
+#include <absl/container/inlined_vector.h>
 #include <absl/functional/function_ref.h>
 #include <absl/synchronization/mutex.h>
 
 #include <array>
+#include <atomic>
 #include <bitset>
 #include <cstdint>
-#include <iresearch/catalog/permissions.hpp>
-#include <iresearch/common/identifier.hpp>
+#include <iresearch/common/types/column/column_data_collection.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/common/types/string_heap.hpp>
@@ -47,34 +49,44 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/entry/inverted_index.h"
-#include "catalog/entry/search_table.h"
+#include "catalog/definition.h"
+#include "catalog/object.h"
+#include "catalog/oid.h"
+#include "catalog/role_graph.h"
+#include "catalog/walk.h"
 #include "connector/column_id.h"
 #include "connector/constraint_keys.h"
+#include "connector/file_manifest.h"
 #include "connector/search_sink_writer.hpp"
 #include "search/hot_keys.h"
+#include "search/key_spec.h"
+#include "search/layout.h"
 #include "search/search_table_changes.h"
 #include "search/store.h"
 #include "search/store_commit.h"
 #include "search/store_version.h"
 #include "search/table_keys.h"
 
+namespace sdb::catalog {
+
+class Transaction;
+
+}  // namespace sdb::catalog
 namespace sdb::search {
 
 struct StoreWrites {
   mutable absl::Mutex mutex;
   std::shared_ptr<Store> store;
-  const duckdb::CatalogEntry* owner = nullptr;
-  const catalog::SearchTableEntry* table = nullptr;
+  LayoutPtr layout;
+  std::vector<const catalog::Definition*> definitions;
+  std::vector<catalog::Oid> checked_rules;
+  std::vector<catalog::Oid> unknown_rules;
   std::vector<std::unique_ptr<irs::SegmentSession>> transactions;
   LocalTableChangesEntry changes;
-  std::vector<irs::WrittenSegment> own_segments;
-  std::optional<uint64_t> version;
+  std::vector<HeldSegment> own_segments;
   std::vector<irs::DocMap> own_maps;
   uint64_t rows_generation = 0;
   std::shared_ptr<const StoreVersion> rebuilt;
-  bool rebuilt_newer = false;
-  bool adopting = false;
   uint64_t revision = 0;
   struct Pin {
     const StoreVersion* state = nullptr;
@@ -88,7 +100,10 @@ struct StoreWrites {
   std::optional<Pin> pin;
   std::atomic<const Pin*> pinned{nullptr};
   StoreWrites* listed = nullptr;
-  irs::WrittenSegment piece;
+  HeldSegment piece;
+  uint64_t piece_id = 0;
+  std::unique_ptr<duckdb::ColumnDataCollection> piece_rows;
+  std::shared_ptr<const irs::DocumentMask> piece_removed;
   std::shared_ptr<const FileManifest> manifest;
   struct ChangedRows {
     Tick snapshot = 0;
@@ -98,12 +113,15 @@ struct StoreWrites {
   LoggedRows rows;
   StoreCommit commit;
   bool prepared = false;
-  bool dropping = false;
+  bool own_layout = false;
+  bool reads_without_added = false;
+  bool replaces_rows = false;
+  bool alone = false;
   // The keys the table enforces, and what this transaction's rows were
   // checked against: the keys of the rows it still buffers, how many of those
   // rows and of its own segments were checked, and the committed rows all of
   // them were checked against.
-  std::vector<KeySpec> keys;
+  std::span<const KeySpec> keys;
   HotKeys buffered_keys;
   duckdb::idx_t keyed_rows = 0;
   uint64_t keyed_generation = 0;
@@ -113,9 +131,20 @@ struct StoreWrites {
   struct VerifiedKey {
     KeySpec spec;
     std::shared_ptr<const StoreVersion> state;
-    const catalog::SearchTableEntry* table = nullptr;
   };
   std::vector<VerifiedKey> verified_keys;
+  struct VerifiedReference {
+    KeySpec spec;
+    std::shared_ptr<const StoreVersion> state;
+    std::shared_ptr<const StoreVersion> referenced;
+    catalog::Oid role = 0;
+  };
+  std::vector<VerifiedReference> verified_references;
+  struct VerifiedRules {
+    std::vector<catalog::Oid> rules;
+    std::shared_ptr<const StoreVersion> state;
+  };
+  std::vector<VerifiedRules> verified_rules;
   // The unique keys of the rows this transaction removed, for every unique
   // key a foreign key references, and how many of them were checked; a key
   // first referenced after the transaction removed rows misses theirs until
@@ -130,13 +159,18 @@ struct StoreWrites {
   duckdb::StringHeap removed_heap;
   bool removed_rows = false;
   std::vector<std::vector<duckdb::string_t>> statement_references;
+  irs::containers::FlatHashMap<irs::field_id, std::vector<duckdb::string_t>>
+    kept_references;
+  irs::containers::FlatHashMap<irs::field_id,
+                               irs::containers::FlatHashSet<std::string>>
+    missing_references;
   duckdb::StringHeap statement_heap;
-  std::optional<duckdb::idx_t> writer;
-  // The committed rows of a referenced or referencing table the first check
-  // against it saw, by store.
-  irs::containers::FlatHashMap<duckdb::idx_t,
-                               std::shared_ptr<const StoreVersion>>
-    related_checked;
+  std::optional<catalog::Oid> writer;
+  using CheckedByForeignKey =
+    irs::containers::FlatHashMap<irs::field_id,
+                                 std::shared_ptr<const StoreVersion>>;
+  CheckedByForeignKey referenced_checked;
+  CheckedByForeignKey referencing_checked;
 };
 
 enum class KeyConflict : uint8_t {
@@ -203,7 +237,7 @@ class ConflictArbiter {
  private:
   struct Arbiter {
     irs::field_id field = 0;
-    catalog::ConstraintKey key;
+    ConstraintKey key;
     KeyProbe held;
     std::unique_ptr<ProposedKeys> proposed;
   };
@@ -237,27 +271,36 @@ class ConflictArbiter {
 };
 
 struct LogSection {
-  const duckdb::CatalogEntry* owner = nullptr;
+  catalog::Oid relation = 0;
   StoreDelta delta;
 };
 
+using Stores = absl::InlinedVector<Store*, 4>;
+
+struct NextLayout {
+  Store* store = nullptr;
+  LayoutPtr layout;
+};
+
+using NextLayouts = absl::btree_map<catalog::Oid, NextLayout>;
+
 class Writes {
  public:
-  Writes(duckdb::transaction_t session, const std::atomic<Tick>& snapshot,
+  Writes(catalog::Transaction& transaction, const std::atomic<Tick>& snapshot,
          catalog::WalkCounters& walks)
-    : _session{session}, _snapshot{snapshot}, _walks{walks} {}
+    : _transaction{transaction}, _snapshot{snapshot}, _walks{walks} {}
   ~Writes() { Abort(); }
 
   void RegisterWriter(const std::shared_ptr<Store>& store,
-                      const catalog::SearchTableEntry& table);
+                      const catalog::Object& table, bool makes_rows = true);
+  LayoutPtr LayoutToWrite(const Store& store);
 
-  void FollowVersion(const Store& store, uint64_t before);
-
-  void AdoptTable(const std::shared_ptr<Store>& store,
-                  const catalog::SearchTableEntry& table);
+  void Relayout(const std::shared_ptr<Store>& store, LayoutPtr layout);
+  void ReplaceRows(const std::shared_ptr<Store>& store);
+  void Discard(const Store& store);
 
   void RewriteOwn(duckdb::ClientContext& context,
-                  const std::shared_ptr<Store>& store, duckdb::Catalog& catalog,
+                  const std::shared_ptr<Store>& store,
                   absl::FunctionRef<void(const irs::SegmentView&,
                                          connector::SearchSinkInsertBaseImpl&)>
                     feed);
@@ -267,19 +310,17 @@ class Writes {
                                           const irs::DocumentMask&)>
                      feed);
 
-  void Adopting(const std::shared_ptr<Store>& store);
-  void Rebuilt(const std::shared_ptr<Store>& store,
-               std::shared_ptr<const StoreVersion> state, bool newer);
+  void Rewritten(const std::shared_ptr<Store>& store,
+                 std::shared_ptr<const StoreVersion> state);
 
   void AddOwnSegments(const std::shared_ptr<Store>& store,
                       std::unique_ptr<irs::SegmentSession> trx,
                       std::span<const irs::WrittenSegment> flushed,
-                      uint64_t version);
+                      const NumbersPtr& holds);
 
   void AddInlineRows(duckdb::ClientContext& context,
                      const std::shared_ptr<Store>& store,
                      std::span<const connector::ColumnId> column_ids,
-                     duckdb::Catalog& catalog,
                      std::unique_ptr<duckdb::ColumnDataCollection> rows,
                      uint64_t bytes, uint64_t flush_above);
 
@@ -294,17 +335,12 @@ class Writes {
   void AddSearchTruncate(duckdb::ClientContext& context,
                          const std::shared_ptr<Store>& store);
 
-  void RegisterIndex(const std::shared_ptr<Store>& store,
-                     const duckdb::CatalogEntry& index);
   void SetManifest(const std::shared_ptr<Store>& store,
                    std::shared_ptr<const FileManifest> manifest);
 
-  void ClaimExclusive(const std::shared_ptr<Store>& store,
-                      Store::Exclusive kind);
-
   ReadView Read(duckdb::ClientContext& context, Store& store);
-  Tick PlanVersion(const Store& store);
-  Tick LayoutVersion(const Store& store);
+  LayoutPtr LayoutToRead(duckdb::ClientContext& context, Store& store);
+  const StoreVersion* CommittedVersion(const Store& store);
   const StoreVersion& PinnedVersion(duckdb::ClientContext& context,
                                     Store& store);
   void ResetPins(bool all) noexcept;
@@ -312,8 +348,12 @@ class Writes {
                             absl::FunctionRef<void()> execute);
   StoreRead LatestView(duckdb::ClientContext& context, Store& store);
 
-  bool Empty() const noexcept { return _writes.empty(); }
-
+  void KeepReferences(duckdb::ClientContext& context,
+                      const std::shared_ptr<Store>& store,
+                      duckdb::DataChunk& rows,
+                      std::span<const connector::ColumnId> column_ids,
+                      const duckdb::Vector& row_ids,
+                      std::span<const connector::ColumnId> assigned);
   void CheckKeys(duckdb::ClientContext& context, const Store& store,
                  KeyConflict conflict,
                  const ConflictArbiter* arbiter = nullptr);
@@ -328,83 +368,88 @@ class Writes {
   // the referenced table does not hold; the commit checks them again if the
   // referenced table changes before it.
   void VerifyReferences(duckdb::ClientContext& context,
-                        const catalog::SearchTableEntry& table,
-                        const KeySpec& spec);
+                        const catalog::Object& table, const KeySpec& spec);
 
   void VerifyUniqueKey(duckdb::ClientContext& context,
-                       const catalog::SearchTableEntry& table,
-                       const KeySpec& spec);
+                       const catalog::Object& table, const KeySpec& spec);
 
+  void VerifyRules(duckdb::ClientContext& context, const catalog::Object& table,
+                   std::vector<catalog::Oid> rules, bool snapshot_checked);
+
+  bool Truncates(const Store& store) const;
+  void RequireAlone(const Store& store);
+  bool HasChanges() const;
+  bool WritesRows(const Store& store) const;
+  const StoreWrites* FindDropped() const noexcept;
+  [[noreturn]] void Lose(const StoreWrites& w);
   void PrepareCommit(duckdb::ClientContext& context);
-  std::vector<LogSection> TakeLog(duckdb::ClientContext& context);
-  bool CrossTable() const;
-  std::vector<absl::Mutex*> CommitMutexes(
-    std::span<const std::shared_ptr<Store>> layouts) const;
-  void Apply(duckdb::ClientContext& context, Tick tick,
-             std::span<const std::shared_ptr<Store>> layouts) noexcept;
-  void BeforePublish() noexcept;
+  void AddLocked(Stores& stores) const;
+  bool Validate(duckdb::ClientContext& context, const NextLayouts& layouts);
+  std::vector<LogSection> TakeLog();
+  void Apply(duckdb::ClientContext& context, Tick tick);
   void Finish() noexcept;
 
+  Tick Conflict() const noexcept {
+    return _conflict.load(std::memory_order_relaxed);
+  }
   void Abort() noexcept;
 
  private:
   StoreWrites::Pin CommittedPin(const Store& store);
   StoreWrites& EnsureStoreWrites(const std::shared_ptr<Store>& store);
-  StoreWrites* FindStoreWrites(duckdb::idx_t store_id) const;
+  StoreWrites* FindStoreWrites(catalog::Oid store_id) const;
   bool HasOwnWrites(const Store& store);
   const StoreWrites::Pin& EnsurePin(duckdb::ClientContext& context,
                                     StoreWrites& w);
   Tick Snapshot() const noexcept {
     return _snapshot.load(std::memory_order_acquire);
   }
-  void Adopt(StoreWrites& w, const catalog::SearchTableEntry& table);
-  void AddIndexKeys(StoreWrites& w, const catalog::SearchTableEntry& table);
-  void Flush(duckdb::ClientContext& context, StoreWrites& w);
+  const catalog::Object* TableOf(const StoreWrites& w) const;
+  std::string_view ConstraintOf(const KeySpec& spec) const;
+  std::vector<ReferencingKey> Referencing(catalog::Oid table) const;
   StoreWrites* Related(const Store& store, StoreWrites& w);
-  // The catalog as it is now, with this transaction's own changes.
-  duckdb::CatalogTransaction Latest(
-    const catalog::SearchTableEntry& table) const {
-    return duckdb::CatalogTransaction{table.catalog.GetDatabase(), _session,
-                                      duckdb::VisibilityBound::AllCommitted()};
-  }
+  void WaitFor(Tick commit) noexcept;
+  LayoutPtr LayoutToPack(const StoreWrites& w);
   void CheckChanged(const StoreWrites& w,
                     std::span<const StoreWrites::ChangedRows> changed);
+  void CheckLayout(const StoreWrites& w);
   [[noreturn]] void ThrowDuplicateOrConflict(duckdb::ClientContext& context,
-                                             const duckdb::RoleAccess& role,
+                                             const catalog::RoleAccess& role,
                                              const StoreWrites& w,
                                              const KeySpec& spec,
                                              std::string_view key, bool upsert);
+  using KeepsMissing =
+    absl::FunctionRef<bool(const duckdb::string_t& key, size_t rows)>;
   void CheckReferences(duckdb::ClientContext& context,
-                       const duckdb::RoleAccess& role, StoreWrites& w,
+                       const catalog::RoleAccess& role, StoreWrites& w,
                        const KeySpec& spec,
-                       std::span<const duckdb::string_t> keys);
+                       std::span<const duckdb::string_t> keys,
+                       KeepsMissing keeps);
   void CheckRemovedKeys(duckdb::ClientContext& context,
-                        const duckdb::RoleAccess& role, StoreWrites& w,
+                        const catalog::RoleAccess& role, StoreWrites& w,
                         bool commit);
+  void CheckTruncated(const catalog::RoleAccess& role, StoreWrites& w);
   void CatchUpKeys(duckdb::ClientContext& context, StoreWrites& w);
-  std::shared_ptr<const StoreVersion> VerifyAllReferences(
-    duckdb::ClientContext& context, const duckdb::RoleAccess& role,
-    const catalog::SearchTableEntry& table, const KeySpec& spec);
+  void CheckNewRules(duckdb::ClientContext& context, StoreWrites& w);
+  void CatchUpVerified(duckdb::ClientContext& context, StoreWrites& w,
+                       bool last);
+  void CatchUpKey(duckdb::ClientContext& context, StoreWrites& w,
+                  StoreWrites::VerifiedKey& verified, bool last);
+  void CatchUpReference(duckdb::ClientContext& context, StoreWrites& w,
+                        StoreWrites::VerifiedReference& verified,
+                        const catalog::Object* table, bool last);
 
-  struct ReferenceCheck {
-    const catalog::SearchTableEntry* table = nullptr;
-    KeySpec spec;
-    std::shared_ptr<const StoreVersion> referenced;
-    duckdb::idx_t role = 0;
-  };
-
-  duckdb::transaction_t _session;
+  catalog::Transaction& _transaction;
   const std::atomic<Tick>& _snapshot;
   catalog::WalkCounters& _walks;
   mutable absl::Mutex _mutex;
   std::atomic<StoreWrites*> _listed{nullptr};
   std::atomic<bool> _statement_checks{false};
-  std::vector<ReferenceCheck> _reference_checks;
-  Tick _conflict = 0;
+  std::atomic<Tick> _conflict{0};
   // Node-based: the entry is well past FlatHashMap's size cut-off, and the
   // buffer is held by reference across a statement, so the nodes must not
   // move.
-  irs::containers::NodeHashMap<duckdb::idx_t, StoreWrites> _writes;
+  irs::containers::NodeHashMap<catalog::Oid, StoreWrites> _writes;
 };
 
 }  // namespace sdb::search

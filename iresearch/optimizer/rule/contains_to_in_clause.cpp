@@ -10,9 +10,9 @@ namespace duckdb {
 
 ContainsToInClauseRule::ContainsToInClauseRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
 	auto func = std::make_unique<FunctionExpressionMatcher>();
-	static const case_insensitive_set_view_t functions {"contains", "list_contains", "list_has", "array_contains",
-	                                                    "array_has"};
-	func->function = std::make_unique<ManyFunctionMatcher>(&functions);
+	static constexpr std::string_view kFunctions[] {"contains", "list_contains", "list_has", "array_contains",
+	                                                "array_has"};
+	func->function = std::make_unique<ManyFunctionMatcher>(kFunctions);
 	func->matchers.push_back(std::make_unique<FoldableConstantMatcher>());
 	func->matchers.push_back(std::make_unique<ExpressionMatcher>());
 	func->policy = SetMatcher::Policy::ORDERED;

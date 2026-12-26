@@ -21,16 +21,11 @@
 #pragma once
 
 #include <cstddef>
-#include <cstdint>
 #include <iresearch/common/types/string_type.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/string_vector.hpp>
-#include <iresearch/utils/bit_utils.hpp>
 #include <memory>
-#include <span>
 #include <string_view>
-
-#include "catalog/entry/search_table.h"
 
 namespace sdb::connector {
 

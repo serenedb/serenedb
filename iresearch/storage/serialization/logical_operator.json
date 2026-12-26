@@ -2,11 +2,11 @@
   {
     "class": "LogicalOperator",
     "class_type": "type",
-    "set_parameters": [
-      "type"
-    ],
+    "write_only": true,
+    "copied": true,
     "includes": [
-      "iresearch/planner/operator/list.hpp"
+      "iresearch/planner/operator/list.hpp",
+      "iresearch/utils/copy_of.hpp"
     ],
     "members": [
       {
@@ -19,11 +19,6 @@
         "name": "children",
         "type": "std::vector<LogicalOperator*>"
       }
-    ],
-    "finalize_deserialization": [
-      "if (type == LogicalOperatorType::LOGICAL_UPDATE) {",
-      "\tLogicalUpdate::RewriteInPlaceUpdates(*result);",
-      "}"
     ]
   },
   {
@@ -230,6 +225,11 @@
         "name": "unpruned_offset",
         "type": "optional_idx",
         "default": "optional_idx()"
+      },
+      {
+        "name": "projection_map",
+        "type": "std::vector<ProjectionIndex>",
+        "serialize_skip": true
       }
     ],
     "constructor": [
@@ -337,41 +337,13 @@
         "id": 210,
         "name": "source_filters",
         "type": "std::vector<Expression*>"
+      },
+      {
+        "name": "propagate_statistics",
+        "type": "bool",
+        "serialize_skip": true
       }
     ]
-  },
-  {
-    "class": "LogicalColumnDataGet",
-    "base": "LogicalOperator",
-    "enum": "LOGICAL_CHUNK_GET",
-    "members": [
-      {
-        "id": 200,
-        "name": "table_index",
-        "type": "TableIndex"
-      },
-      {
-        "id": 201,
-        "name": "chunk_types",
-        "type": "std::vector<LogicalType>"
-      },
-      {
-        "id": 202,
-        "name": "collection",
-        "type": "optionally_owned_ptr<ColumnDataCollection>"
-      },
-      {
-        "id": 203,
-        "name": "column_ids",
-        "type": "std::vector<column_t>"
-      }
-    ],
-    "constructor": [
-      "table_index",
-      "chunk_types",
-      "collection"
-    ],
-    "custom_implementation": true
   },
   {
     "class": "LogicalDelimGet",
@@ -451,6 +423,10 @@
         "name": "bindings",
         "type": "std::vector<ColumnBinding>"
       }
+    ],
+    "constructor": [
+      "return_types",
+      "bindings"
     ]
   },
   {
@@ -482,6 +458,11 @@
         "id": 205,
         "name": "is_recurring",
         "type": "bool"
+      },
+      {
+        "name": "correlated_columns",
+        "type": "idx_t",
+        "serialize_skip": true
       }
     ],
     "constructor": [
@@ -540,6 +521,11 @@
         "name": "delim_flipped",
         "type": "bool",
         "default": "false"
+      },
+      {
+        "name": "convert_mark_to_semi",
+        "type": "bool",
+        "serialize_skip": true
       }
     ],
     "constructor": [
@@ -690,6 +676,11 @@
         "id": 207,
         "name": "internal_types",
         "type": "std::vector<LogicalType>"
+      },
+      {
+        "name": "correlated_columns",
+        "type": "CorrelatedColumns",
+        "serialize_skip": true
       }
     ]
   },
@@ -718,597 +709,12 @@
         "name": "materialize",
         "type": "CTEMaterialize",
         "default": "CTEMaterialize::CTE_MATERIALIZE_DEFAULT"
+      },
+      {
+        "name": "correlated_columns",
+        "type": "CorrelatedColumns",
+        "serialize_skip": true
       }
-    ]
-  },
-  {
-    "class": "LogicalInsert",
-    "base": "LogicalOperator",
-    "enum": "LOGICAL_INSERT",
-    "includes": [
-      "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp",
-      "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-    ],
-    "members": [
-      {
-        "id": 200,
-        "name": "table_info",
-        "type": "CreateInfo*",
-        "serialize_property": "table.GetInfo()"
-      },
-      {
-        "id": 201,
-        "name": "insert_values",
-        "type": "std::vector<std::vector<Expression*>>"
-      },
-      {
-        "id": 203,
-        "name": "expected_types",
-        "type": "std::vector<LogicalType>"
-      },
-      {
-        "id": 204,
-        "name": "table_index",
-        "type": "TableIndex"
-      },
-      {
-        "id": 205,
-        "name": "return_chunk",
-        "type": "bool"
-      },
-      {
-        "id": 206,
-        "name": "bound_defaults",
-        "type": "std::vector<Expression*>"
-      },
-      {
-        "id": 207,
-        "name": "action_type",
-        "type": "OnConflictAction",
-        "default": "OnConflictAction::THROW"
-      },
-      {
-        "id": 209,
-        "name": "on_conflict_filter",
-        "type": "irs::containers::NodeHashSet<idx_t>"
-      },
-      {
-        "id": 212,
-        "name": "set_columns",
-        "type": "std::vector<PhysicalIndex>"
-      },
-      {
-        "id": 16603,
-        "name": "replace_in_place",
-        "type": "bool",
-        "default": "false"
-      },
-      {
-        "id": 16604,
-        "name": "columns",
-        "type": "std::vector<PhysicalIndex>"
-      },
-      {
-        "id": 16605,
-        "name": "returning_virtual_columns",
-        "type": "std::vector<column_t>"
-      }
-    ],
-    "constructor": [
-      "$ClientContext",
-      "table_info"
-    ]
-  },
-  {
-    "class": "LogicalDelete",
-    "base": "LogicalOperator",
-    "enum": "LOGICAL_DELETE",
-    "members": [
-      {
-        "id": 200,
-        "name": "table_info",
-        "type": "CreateInfo*",
-        "serialize_property": "table.GetInfo()"
-      },
-      {
-        "id": 201,
-        "name": "table_index",
-        "type": "TableIndex"
-      },
-      {
-        "id": 202,
-        "name": "return_chunk",
-        "type": "bool"
-      },
-      {
-        "id": 203,
-        "name": "expressions",
-        "type": "std::vector<Expression*>"
-      },
-      {
-        "id": 204,
-        "name": "return_columns",
-        "type": "std::vector<idx_t>"
-      },
-      {
-        "id": 16584,
-        "name": "is_truncate",
-        "type": "bool"
-      },
-      {
-        "id": 16585,
-        "name": "truncate_group",
-        "type": "std::vector<idx_t>"
-      },
-      {
-        "id": 16586,
-        "name": "row_id_handling",
-        "type": "RowIdHandling",
-        "default": "RowIdHandling::ASSUME_UNIQUE"
-      },
-      {
-        "id": 16587,
-        "name": "returning_virtual_columns",
-        "type": "std::vector<column_t>"
-      }
-    ],
-    "constructor": [
-      "$ClientContext",
-      "table_info&"
-    ]
-  },
-  {
-    "class": "LogicalUpdate",
-    "base": "LogicalOperator",
-    "enum": "LOGICAL_UPDATE",
-    "members": [
-      {
-        "id": 200,
-        "name": "table_info",
-        "type": "CreateInfo*",
-        "serialize_property": "table.GetInfo()"
-      },
-      {
-        "id": 201,
-        "name": "table_index",
-        "type": "TableIndex"
-      },
-      {
-        "id": 202,
-        "name": "return_chunk",
-        "type": "bool"
-      },
-      {
-        "id": 203,
-        "name": "expressions",
-        "type": "std::vector<Expression*>"
-      },
-      {
-        "id": 204,
-        "name": "columns",
-        "type": "std::vector<PhysicalIndex>"
-      },
-      {
-        "id": 205,
-        "name": "bound_defaults",
-        "type": "std::vector<Expression*>"
-      },
-      {
-        "id": 206,
-        "name": "update_is_del_and_insert",
-        "type": "bool"
-      },
-      {
-        "id": 207,
-        "name": "capture_old_rows",
-        "type": "bool",
-        "default": "false"
-      },
-      {
-        "id": 208,
-        "name": "old_row_columns",
-        "type": "std::vector<idx_t>"
-      },
-      {
-        "id": 209,
-        "name": "row_id_handling",
-        "type": "RowIdHandling",
-        "default": "RowIdHandling::ASSUME_UNIQUE"
-      },
-      {
-        "id": 16584,
-        "name": "update_column_count",
-        "type": "idx_t"
-      },
-      {
-        "id": 16585,
-        "name": "old_value_positions",
-        "type": "std::vector<idx_t>"
-      },
-      {
-        "id": 16586,
-        "name": "old_value_inputs",
-        "type": "std::vector<idx_t>"
-      },
-      {
-        "id": 16587,
-        "name": "in_place_unchanged_rows",
-        "type": "bool"
-      }
-    ],
-    "constructor": [
-      "$ClientContext",
-      "table_info&"
-    ]
-  },
-  {
-    "class": "LogicalMergeInto",
-    "base": "LogicalOperator",
-    "enum": "LOGICAL_MERGE_INTO",
-    "members": [
-      {
-        "id": 200,
-        "name": "table_info",
-        "type": "CreateInfo*",
-        "serialize_property": "table.GetInfo()"
-      },
-      {
-        "id": 201,
-        "name": "table_index",
-        "type": "TableIndex"
-      },
-      {
-        "id": 202,
-        "name": "bound_defaults",
-        "type": "std::vector<Expression*>"
-      },
-      {
-        "id": 203,
-        "name": "row_id_start",
-        "type": "idx_t"
-      },
-      {
-        "id": 204,
-        "name": "source_marker",
-        "type": "optional_idx"
-      },
-      {
-        "id": 205,
-        "name": "actions",
-        "type": "std::map<MergeActionCondition, std::vector<std::unique_ptr<BoundMergeIntoAction>>>"
-      },
-      {
-        "id": 206,
-        "name": "return_chunk",
-        "type": "bool"
-      },
-      {
-        "id": 207,
-        "name": "delete_return_columns",
-        "type": "std::vector<idx_t>"
-      }
-    ],
-    "constructor": [
-      "$ClientContext",
-      "table_info&"
-    ]
-  },
-  {
-    "class": "BoundMergeIntoAction",
-    "members": [
-      {
-        "id": 200,
-        "name": "action_type",
-        "type": "MergeActionType"
-      },
-      {
-        "id": 201,
-        "name": "condition",
-        "type": "Expression*"
-      },
-      {
-        "id": 202,
-        "name": "columns",
-        "type": "std::vector<PhysicalIndex>"
-      },
-      {
-        "id": 203,
-        "name": "expressions",
-        "type": "std::vector<Expression*>"
-      },
-      {
-        "id": 205,
-        "name": "update_is_del_and_insert",
-        "type": "bool"
-      },
-      {
-        "id": 16584,
-        "name": "update_column_count",
-        "type": "idx_t"
-      },
-      {
-        "id": 16585,
-        "name": "old_value_positions",
-        "type": "std::vector<idx_t>"
-      },
-      {
-        "id": 16586,
-        "name": "old_value_inputs",
-        "type": "std::vector<idx_t>"
-      },
-      {
-        "id": 16587,
-        "name": "in_place_unchanged_rows",
-        "type": "bool"
-      },
-      {
-        "id": 16588,
-        "name": "on_conflict_update",
-        "type": "bool",
-        "default": "false"
-      }
-    ]
-  },
-  {
-    "class": "LogicalCreateTable",
-    "base": "LogicalOperator",
-    "enum": "LOGICAL_CREATE_TABLE",
-    "members": [
-      {
-        "id": 200,
-        "name": "info",
-        "type": "CreateInfo*",
-        "serialize_property": "info->base"
-      }
-    ],
-    "constructor": [
-      "$ClientContext",
-      "info"
-    ]
-  },
-  {
-    "class": "LogicalCreate",
-    "base": "LogicalOperator",
-    "enum": [
-      "LOGICAL_CREATE_SEQUENCE",
-      "LOGICAL_CREATE_VIEW",
-      "LOGICAL_CREATE_SCHEMA",
-      "LOGICAL_CREATE_MACRO",
-      "LOGICAL_CREATE_TYPE",
-      "LOGICAL_CREATE_TRIGGER",
-      "LOGICAL_CREATE_JOB",
-      "LOGICAL_CREATE_ROLE",
-      "LOGICAL_CREATE_FOREIGN_SERVER",
-      "LOGICAL_CREATE_TOKENIZER",
-      "LOGICAL_CREATE_DATABASE",
-      "LOGICAL_CREATE_TABLESPACE",
-      "LOGICAL_CREATE_SUBSCRIPTION"
-    ],
-    "members": [
-      {
-        "id": 200,
-        "name": "info",
-        "type": "CreateInfo*"
-      }
-    ],
-    "constructor": [
-      "type",
-      "$ClientContext",
-      "info"
-    ]
-  },
-  {
-    "class": "LogicalExplain",
-    "base": "LogicalOperator",
-    "enum": "LOGICAL_EXPLAIN",
-    "members": [
-      {
-        "id": 200,
-        "name": "explain_type",
-        "type": "ExplainType"
-      },
-      {
-        "id": 201,
-        "name": "physical_plan",
-        "type": "std::string"
-      },
-      {
-        "id": 202,
-        "name": "logical_plan_unopt",
-        "type": "std::string"
-      },
-      {
-        "id": 203,
-        "name": "logical_plan_opt",
-        "type": "std::string"
-      },
-      {
-        "id": 204,
-        "name": "sql_output_names",
-        "type": "std::vector<Identifier>",
-        "default": "std::vector<Identifier>()"
-      }
-    ],
-    "constructor": [
-      "explain_type"
-    ]
-  },
-  {
-    "class": "LogicalSet",
-    "base": "LogicalOperator",
-    "enum": "LOGICAL_SET",
-    "members": [
-      {
-        "id": 200,
-        "name": "name",
-        "type": "Identifier"
-      },
-      {
-        "id": 201,
-        "name": "value",
-        "type": "Value"
-      },
-      {
-        "id": 202,
-        "name": "scope",
-        "type": "SetScope"
-      }
-    ],
-    "constructor": [
-      "name",
-      "value",
-      "scope"
-    ]
-  },
-  {
-    "class": "LogicalReset",
-    "base": "LogicalOperator",
-    "enum": "LOGICAL_RESET",
-    "members": [
-      {
-        "id": 200,
-        "name": "name",
-        "type": "Identifier"
-      },
-      {
-        "id": 201,
-        "name": "scope",
-        "type": "SetScope"
-      }
-    ],
-    "constructor": [
-      "name",
-      "scope"
-    ]
-  },
-  {
-    "class": "LogicalAlter",
-    "base": "LogicalOperator",
-    "enum": "LOGICAL_ALTER",
-    "members": [
-      {
-        "id": 200,
-        "name": "info",
-        "type": "AlterInfo*",
-        "base": "ParseInfo"
-      }
-    ],
-    "constructor": [
-      "info"
-    ]
-  },
-  {
-    "class": "LogicalAttach",
-    "base": "LogicalOperator",
-    "enum": "LOGICAL_ATTACH",
-    "members": [
-      {
-        "id": 200,
-        "name": "info",
-        "type": "AttachInfo*",
-        "base": "ParseInfo"
-      }
-    ],
-    "constructor": [
-      "info"
-    ]
-  },
-  {
-    "class": "LogicalTransaction",
-    "base": "LogicalOperator",
-    "enum": "LOGICAL_TRANSACTION",
-    "members": [
-      {
-        "id": 200,
-        "name": "info",
-        "type": "TransactionInfo*",
-        "base": "ParseInfo"
-      }
-    ],
-    "constructor": [
-      "info"
-    ]
-  },
-  {
-    "class": "LogicalDrop",
-    "base": "LogicalOperator",
-    "enum": "LOGICAL_DROP",
-    "members": [
-      {
-        "id": 200,
-        "name": "info",
-        "type": "DropInfo*",
-        "base": "ParseInfo"
-      }
-    ],
-    "constructor": [
-      "info"
-    ]
-  },
-  {
-    "class": "LogicalDetach",
-    "base": "LogicalOperator",
-    "enum": "LOGICAL_DETACH",
-    "members": [
-      {
-        "id": 200,
-        "name": "info",
-        "type": "DetachInfo*",
-        "base": "ParseInfo"
-      }
-    ],
-    "constructor": [
-      "info"
-    ]
-  },
-  {
-    "class": "LogicalConnect",
-    "base": "LogicalOperator",
-    "enum": "LOGICAL_CONNECT",
-    "members": [
-      {
-        "id": 200,
-        "name": "info",
-        "type": "ConnectInfo*",
-        "base": "ParseInfo"
-      }
-    ],
-    "constructor": [
-      "info"
-    ]
-  },
-  {
-    "class": "LogicalExternalResource",
-    "base": "LogicalOperator",
-    "enum": "LOGICAL_EXTERNAL_RESOURCE",
-    "includes": [
-      "iresearch/planner/operator/logical_external_resource.hpp"
-    ],
-    "members": [
-      {
-        "id": 200,
-        "name": "data",
-        "type": "BoundExternalResource"
-      }
-    ],
-    "constructor": [
-      "data"
-    ]
-  },
-  {
-    "class": "LogicalDisconnect",
-    "base": "LogicalOperator",
-    "enum": "LOGICAL_DISCONNECT",
-    "members": [
-      {
-        "id": 200,
-        "name": "info",
-        "type": "DisconnectInfo*",
-        "base": "ParseInfo"
-      }
-    ],
-    "constructor": [
-      "info"
     ]
   },
   {
@@ -1329,101 +735,8 @@
     ]
   },
   {
-    "class": "LogicalGet",
-    "base": "LogicalOperator",
-    "enum": "LOGICAL_GET",
-    "custom_implementation": true
-  },
-  {
-    "class": "LogicalCopyDatabase",
-    "base": "LogicalOperator",
-    "enum": "LOGICAL_COPY_DATABASE",
-    "members": [
-      {
-        "id": 200,
-        "name": "info",
-        "type": "CopyDatabaseInfo*",
-        "base": "ParseInfo"
-      }
-    ],
-    "constructor": [
-      "info"
-    ]
-  },
-  {
-    "class": "LogicalCopyToFile",
-    "base": "LogicalOperator",
-    "enum": "LOGICAL_COPY_TO_FILE",
-    "custom_implementation": true
-  },
-  {
-    "class": "LogicalCreateIndex",
-    "base": "LogicalOperator",
-    "enum": "LOGICAL_CREATE_INDEX",
-    "members": [
-      {
-        "id": 200,
-        "name": "info",
-        "type": "CreateIndexInfo*",
-        "base": "CreateInfo"
-      },
-      {
-        "id": 201,
-        "name": "unbound_expressions",
-        "type": "std::vector<Expression*>"
-      },
-      {
-        "id": 202,
-        "name": "alter_table_info",
-        "type": "std::unique_ptr<AlterTableInfo>",
-        "base": "ParseInfo"
-      }
-    ],
-    "constructor": [
-      "$ClientContext",
-      "info",
-      "unbound_expressions",
-      "alter_table_info"
-    ]
-  },
-  {
-    "class": "LogicalExtensionOperator",
-    "base": "LogicalOperator",
-    "enum": "LOGICAL_EXTENSION_OPERATOR",
-    "custom_implementation": true
-  },
-  {
-    "class": "LogicalVacuum",
-    "base": "LogicalOperator",
-    "enum": "LOGICAL_VACUUM",
-    "custom_implementation": true
-  },
-  {
-    "class": "LogicalExport",
-    "base": "LogicalOperator",
-    "enum": "LOGICAL_EXPORT",
-    "members": [
-      {
-        "id": 200,
-        "name": "copy_info",
-        "type": "CopyInfo*",
-        "base": "ParseInfo"
-      },
-      {
-        "id": 201,
-        "name": "exported_tables",
-        "type": "BoundExportData*",
-        "base": "ParseInfo"
-      }
-    ],
-    "constructor": [
-      "$ClientContext",
-      "copy_info",
-      "exported_tables"
-    ]
-  },
-  {
     "class": "FilenamePattern",
+    "write_only": true,
     "pointer_type": "none",
     "members": [
       {
@@ -1431,13 +744,11 @@
         "name": "segments",
         "type": "std::vector<FileNameSegment>"
       }
-    ],
-    "constructor": [
-      "segments"
     ]
   },
   {
     "class": "FileNameSegment",
+    "write_only": true,
     "pointer_type": "none",
     "members": [
       {

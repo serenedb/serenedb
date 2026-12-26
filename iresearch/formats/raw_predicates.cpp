@@ -18,7 +18,7 @@ namespace {
 
 bool IsStringColumnRef(const Expression &expr) {
 	return ExpressionFilter::IsSimpleFilterColumnRef(expr) && expr.GetReturnType().id() == LogicalTypeId::VARCHAR &&
-	       !expr.GetReturnType().HasAlias();
+	       !expr.GetReturnType().IsNamed();
 }
 
 const std::string *StringConstant(const Expression &expr) {
@@ -193,8 +193,7 @@ bool RawPasses(const std::vector<RawPredicate> &predicates, const char *value, i
 RawContains::RawContains(std::shared_ptr<const LikeMatcher> like_p) : like(std::move(like_p)) {
 }
 
-RawContains::~RawContains() {
-}
+RawContains::~RawContains() = default;
 
 std::shared_ptr<RawContains> RawContains::TryCreate(const std::vector<RawPredicate> &predicates) {
 	if (predicates.size() != 1) {

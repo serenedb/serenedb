@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/base/internal/endian.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 #include <benchmark/benchmark.h>
@@ -28,7 +29,6 @@
 #include <climits>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/common/bswap.hpp>
 #include <iresearch/common/operator/comparison_operators.hpp>
 #include <iresearch/common/radix.hpp>
 #include <iresearch/common/types/string_type.hpp>
@@ -200,14 +200,14 @@ template<typename T, typename Key>
   for (size_t i = 0; i < kValues; ++i) {
     Bits<T> raw;
     std::memcpy(&raw, in + i, sizeof(raw));
-    out[i] = duckdb::BSwapIfLE(key(std::bit_cast<T>(raw)));
+    out[i] = absl::big_endian::FromHost(key(std::bit_cast<T>(raw)));
   }
 }
 
 template<typename T, typename Key>
 [[gnu::noinline]] void EncodeBlock(const T* in, Bits<T>* out, Key key) {
   for (size_t i = 0; i < kValues; ++i) {
-    out[i] = duckdb::BSwapIfLE(key(in[i]));
+    out[i] = absl::big_endian::FromHost(key(in[i]));
   }
 }
 
@@ -215,14 +215,14 @@ template<typename T, typename Value>
 [[gnu::noinline]] void DecodeOne(const Bits<T>* in, T* out, Value value) {
 #pragma clang loop vectorize(disable) interleave(disable)
   for (size_t i = 0; i < kValues; ++i) {
-    out[i] = value(duckdb::BSwapIfLE(in[i]));
+    out[i] = value(absl::big_endian::FromHost(in[i]));
   }
 }
 
 template<typename T, typename Value>
 [[gnu::noinline]] void DecodeBlock(const Bits<T>* in, T* out, Value value) {
   for (size_t i = 0; i < kValues; ++i) {
-    out[i] = value(duckdb::BSwapIfLE(in[i]));
+    out[i] = value(absl::big_endian::FromHost(in[i]));
   }
 }
 

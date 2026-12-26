@@ -83,7 +83,7 @@ connection c_user user=afa_user password=afa_pw
 statement error
 SELECT afa_read(1);
 ----
-db error: ERROR: Table with name afa_secret does not exist!<slt:ignore>
+db error: ERROR: relation "afa_secret" does not exist<slt:ignore>
 
 
 connection c_user user=afa_user password=afa_pw
@@ -131,7 +131,7 @@ connection c_user user=afa_user password=afa_pw
 statement error
 SELECT afa_read(1);
 ----
-db error: ERROR: Table with name afa_secret does not exist!<slt:ignore>
+db error: ERROR: relation "afa_secret" does not exist<slt:ignore>
 
 
 query
@@ -170,20 +170,11 @@ by_int	by_text
 int	text
 
 
-onlyif postgres
 connection c_owner user=afa_owner password=afa_pw
 statement error
 ALTER FUNCTION afa_ov(boolean) STABLE;
 ----
 db error: ERROR: function afa_ov(boolean) does not exist
-
-
-skipif postgres
-connection c_owner user=afa_owner password=afa_pw
-statement error
-ALTER FUNCTION afa_ov(boolean) STABLE;
-----
-db error: ERROR: function afa_ov(BOOLEAN) does not exist
 
 
 connection c_owner user=afa_owner password=afa_pw
@@ -221,21 +212,13 @@ connection c_user user=afa_user password=afa_pw
 statement error
 SELECT afa_read(1);
 ----
-db error: ERROR: Scalar Function with name afa_read does not exist!<slt:ignore>
+db error: ERROR: function "afa_read" does not exist<slt:ignore>
 
 
-onlyif postgres
 statement error
 ALTER FUNCTION afa_missing(int) STABLE;
 ----
 db error: ERROR: function afa_missing(integer) does not exist
-
-
-skipif postgres
-statement error
-ALTER FUNCTION afa_missing(int) STABLE;
-----
-db error: ERROR: function afa_missing(INTEGER) does not exist
 
 
 statement error
@@ -282,16 +265,8 @@ ALTER FUNCTION afa_read(int) SET search_path = 1 + 1;
 db error: ERROR: SET search_path: expected identifier or string literal
 
 
-onlyif postgres
 statement ok
 ALTER FUNCTION afa_ov(int) STRICT;
-
-
-skipif postgres
-statement error
-ALTER FUNCTION afa_ov(int) STRICT;
-----
-db error: ERROR: ALTER FUNCTION cannot change whether a function is strict
 
 
 statement ok

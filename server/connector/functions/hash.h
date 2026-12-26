@@ -20,10 +20,10 @@
 
 #pragma once
 
-#include <iresearch/main/database.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 
 namespace sdb::connector {
 
-void RegisterHashFunctions(duckdb::DatabaseInstance& db);
+void RegisterHashFunctions(duckdb::BuiltinFunctions& loader);
 
 }  // namespace sdb::connector

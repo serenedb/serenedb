@@ -21,11 +21,8 @@
 #include <simdjson.h>
 
 #include <algorithm>
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/common/enums/database_modification_type.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/main/database_manager.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/utils/enum_name.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -44,7 +41,6 @@ namespace sdb::connector {
 namespace {
 
 struct EsActionsState final : duckdb::GlobalTableFunctionState {
-  duckdb::optional_idx role;
   EsBatch batch;
   std::vector<int64_t> starts;
   size_t position = 0;
@@ -60,7 +56,6 @@ struct EsActionsState final : duckdb::GlobalTableFunctionState {
       padded.substr(0, padded.size() - simdjson::SIMDJSON_PADDING),
       padded.size());
     if constexpr (Apply) {
-      state->role = input.bound_role;
       return state;
     }
     auto& items = state->batch.items;
@@ -90,7 +85,7 @@ std::unique_ptr<duckdb::FunctionData> EsActionsBind(
   duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input,
   std::vector<duckdb::LogicalType>& return_types,
   std::vector<duckdb::Identifier>& names) {
-  auto data = BindEsIndexArgs(input);
+  auto data = BindEsIndexArgs(context, input);
   if (input.inputs[1].IsNull()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("bulk body cannot be NULL"));
@@ -108,13 +103,7 @@ std::unique_ptr<duckdb::FunctionData> EsActionsBind(
   if (input.binder) {
     auto& properties = input.binder->GetStatementProperties();
     properties.parallel_unsafe = true;
-    properties.RegisterDBModify(
-      duckdb::Catalog::GetCatalog(
-        context, duckdb::DatabaseManager::GetDefaultDatabase(context)),
-      context,
-      duckdb::DatabaseModificationType::INSERT_DATA |
-        duckdb::DatabaseModificationType::UPDATE_DATA |
-        duckdb::DatabaseModificationType::DELETE_DATA);
+    properties.Writes(0);
   }
   names = {"ordinal", "action", "_index", "_id", "result", "error"};
   return_types = {duckdb::LogicalType::BIGINT,  duckdb::LogicalType::VARCHAR,
@@ -130,7 +119,7 @@ void EsActionsExecute(duckdb::ClientContext& context,
   auto& state = input.global_state->Cast<EsActionsState>();
   if (Apply && state.position == 0) {
     const auto& data = input.bind_data->Cast<EsIndexBindData>();
-    ApplyEsWrites(context, duckdb::Role(context, state.role), state.batch.items,
+    ApplyEsWrites(context, data.scope.get(), state.batch.items,
                   data.body.data() + data.body.size());
   }
   const auto& items = state.batch.items;

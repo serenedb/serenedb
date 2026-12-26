@@ -28,7 +28,6 @@ struct FileNameSegment {
 
 public:
 	void Serialize(Serializer &serializer) const;
-	static FileNameSegment Deserialize(Deserializer &deserializer);
 };
 
 class FilenamePattern {
@@ -41,7 +40,6 @@ public:
 	std::string CreateFilename(FileSystem &fs, const std::string &path, const std::string &extension, idx_t offset) const;
 
 	void Serialize(Serializer &serializer) const;
-	static FilenamePattern Deserialize(Deserializer &deserializer);
 
 	bool HasUUID() const;
 

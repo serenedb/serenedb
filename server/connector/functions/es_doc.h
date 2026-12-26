@@ -42,8 +42,6 @@ using EsFieldColumns = irs::containers::FlatHashMap<std::string, size_t>;
 using EsFieldOrder = std::array<const EsFieldColumns::value_type*, 16>;
 
 struct EsWriteBindData final : duckdb::TableFunctionData {
-  bool RegistersDataVersions() const final { return true; }
-
   std::string index;
   std::string id;
   std::optional<duckdb::Value> sql_body;

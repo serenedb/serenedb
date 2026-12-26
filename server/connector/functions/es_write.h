@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <iresearch/catalog/role_graph.hpp>
 #include <iresearch/main/query_result.hpp>
 #include <iresearch/parser/statement/delete_statement.hpp>
 #include <iresearch/parser/statement/insert_statement.hpp>
@@ -29,6 +28,7 @@
 #include <yaclib/coro/task.hpp>
 #include <yaclib/lazy/task.hpp>
 
+#include "catalog/scope.h"
 #include "connector/functions/es_bulk.h"
 
 namespace sdb::connector {
@@ -125,7 +125,7 @@ class EsWriter {
 };
 
 void ApplyEsWrites(duckdb::ClientContext& context,
-                   const duckdb::RoleAccess& role, std::span<EsWriteItem> items,
+                   const catalog::RunScope* scope, std::span<EsWriteItem> items,
                    const char* limit);
 
 }  // namespace sdb::connector

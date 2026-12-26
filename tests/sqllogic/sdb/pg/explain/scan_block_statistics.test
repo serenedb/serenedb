@@ -235,7 +235,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
     PROJECTION (est=32768, rows=8, time=0.000000s) Projections: __internal_date_trunc_unbucket(#0, 86400000000, 0), #1
       PERFECT_HASH_GROUP_BY (est=32768, rows=8, time=0.000000s) Groups: #0; Aggregates: sum_no_overflow(#1)
         PROJECTION (est=65536, rows=65536, time=0.000000s) Projections: __internal_date_trunc_bucket(ts, 86400000000, 0), octet_length(url)
-          TABLE_SCAN (est=65536, rows=65536, time=0.000000s) Table: sbx; Projections: ts, octet_length(url); Answered Blocks: 4 of 32; Compared Keys: 18,432
+          TABLE_SCAN (est=65536, rows=65536, time=0.000000s) Table: sbx; Projections: ts, octet_length(url); Answered Blocks: 4 of 32; Compared Keys: 8,192
             Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
 
 
@@ -309,7 +309,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
     PROJECTION (est=4, rows=4, time=0.000000s) Projections: CAST(#0 AS INTEGER), sum(octet_length(url))
       PERFECT_HASH_GROUP_BY (est=4, rows=4, time=0.000000s) Groups: #0; Aggregates: sum_no_overflow(#1)
         PROJECTION (est=65536, rows=65536, time=0.000000s) Projections: CAST(shard AS TINYINT), octet_length(url)
-          TABLE_SCAN (est=65536, rows=65536, time=0.000000s) Table: sbx; Projections: shard, octet_length(url); Answered Blocks: 0 of 32; Compared Keys: 32,768
+          TABLE_SCAN (est=65536, rows=65536, time=0.000000s) Table: sbx; Projections: shard, octet_length(url); Answered Blocks: 0 of 32; Compared Keys: 8,192
             Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
 
 
@@ -337,7 +337,7 @@ QUERY (time=0.0000s)
 RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
     HASH_GROUP_BY (est=41426, rows=4, time=0.000000s) Groups: #0; Aggregates: min(#1), max(#1), sum_no_overflow(#2)
-      TABLE_SCAN (est=65536, rows=65536, time=0.000000s) Table: sbx; Projections: owner, id, octet_length(url); Answered Blocks: 32 of 40; Compared Keys: 65,536
+      TABLE_SCAN (est=65536, rows=65536, time=0.000000s) Table: sbx; Projections: owner, id, octet_length(url); Answered Blocks: 31 of 40; Compared Keys: 65,536
         Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
 
 
@@ -381,7 +381,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
     PROJECTION (est=100, rows=100, time=0.000000s) Projections: CAST(#0 AS INTEGER), sum(octet_length(url))
       PERFECT_HASH_GROUP_BY (est=100, rows=100, time=0.000000s) Groups: #0; Aggregates: sum_no_overflow(#1)
         PROJECTION (est=65536, rows=65536, time=0.000000s) Projections: CAST(zone AS TINYINT), octet_length(url)
-          TABLE_SCAN (est=65536, rows=65536, time=0.000000s) Table: sbx; Projections: zone, octet_length(url); Answered Blocks: 16 of 32; Compared Keys: 65,536
+          TABLE_SCAN (est=65536, rows=65536, time=0.000000s) Table: sbx; Projections: zone, octet_length(url); Answered Blocks: 9 of 32; Compared Keys: 51,200
             Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
 
 
@@ -758,6 +758,117 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
 
 statement ok
 DROP TABLE sbx_few;
+
+
+# A block that is a whole segment can only be answered if every filter is decided for the segment.
+statement ok
+CREATE TABLE sbx_whole (id INTEGER, turn INTEGER, note TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO sbx_whole SELECT i, i % 3, md5(i::TEXT) FROM range(5000) r(i) ORDER BY i;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sbx_whole;
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT min(id), sum(octet_length(note)) FROM sbx_whole WHERE turn < 2;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: min(#0), sum_no_overflow(#1)
+      TABLE_SCAN (est=1000, rows=3334, time=0.000000s) Table: sbx_whole; Projections: id, octet_length(note)
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+        Column Filter:
+          Column {Field: turn; Check: turn < 2}
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT min(id), sum(octet_length(note)) FROM sbx_whole WHERE turn < 3;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: min(#0), sum_no_overflow(#1)
+      TABLE_SCAN (est=5000, rows=5000, time=0.000000s) Table: sbx_whole; Projections: id, octet_length(note); Answered Blocks: 2 of 2
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT turn, min(id) FROM sbx_whole GROUP BY turn;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    PROJECTION (est=3, rows=3, time=0.000000s) Projections: CAST(#0 AS INTEGER), min(id)
+      PERFECT_HASH_GROUP_BY (est=3, rows=3, time=0.000000s) Groups: #0; Aggregates: min(#1)
+        PROJECTION (est=5000, rows=5000, time=0.000000s) Projections: CAST(turn AS TINYINT), id
+          TABLE_SCAN (est=5000, rows=5000, time=0.000000s) Table: sbx_whole; Projections: turn, id; Answered Blocks: 0 of 1
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT id // 5000, min(id), sum(octet_length(note)) FROM sbx_whole GROUP BY 1;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    PROJECTION (est=2500, rows=1, time=0.000000s) Projections: CAST(#0 AS INTEGER), min(id), sum(octet_length(note))
+      PERFECT_HASH_GROUP_BY (est=2500, rows=1, time=0.000000s) Groups: #0; Aggregates: min(#1), sum_no_overflow(#2)
+        PROJECTION (est=5000, rows=5000, time=0.000000s) Projections: CAST((id // 5000) AS TINYINT), id, octet_length(note)
+          TABLE_SCAN (est=5000, rows=5000, time=0.000000s) Table: sbx_whole; Projections: id, octet_length(note); Answered Blocks: 1 of 1
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+
+statement ok
+DROP TABLE sbx_whole;
+
+
+# Keys that change all the time are looked at more and more rarely, also from one segment to the next.
+statement ok
+CREATE TABLE sbx_parts (id INTEGER, shard INTEGER, note TEXT) WITH (compaction_interval = 0, block_size = 16384);
+
+
+control substitution on
+
+loop part 0 8
+
+statement ok
+INSERT INTO sbx_parts SELECT i, i % 7, md5(i::TEXT) || md5((i + 1)::TEXT) FROM range(${part} * 4096, (${part} + 1) * 4096) r(i) ORDER BY i;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sbx_parts;
+
+
+endloop
+
+control substitution off
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT shard, sum(octet_length(note)) FROM sbx_parts GROUP BY shard;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    PROJECTION (est=7, rows=7, time=0.000000s) Projections: CAST(#0 AS INTEGER), sum(octet_length(note))
+      PERFECT_HASH_GROUP_BY (est=7, rows=7, time=0.000000s) Groups: #0; Aggregates: sum_no_overflow(#1)
+        PROJECTION (est=32768, rows=32768, time=0.000000s) Projections: CAST(shard AS TINYINT), octet_length(note)
+          TABLE_SCAN (est=32768, rows=32768, time=0.000000s) Table: sbx_parts; Projections: shard, octet_length(note); Answered Blocks: 0 of 40; Compared Keys: 6,144
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 8 of 8
+
+
+statement ok
+DROP TABLE sbx_parts;
 
 
 statement ok

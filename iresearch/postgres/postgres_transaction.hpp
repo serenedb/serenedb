@@ -29,7 +29,7 @@
 #include <string_view>
 #include <vector>
 
-#include "catalog/source.h"
+#include "catalog/source.hpp"
 #include "iresearch/postgres/postgres_connection.hpp"
 #include "iresearch/postgres/postgres_source.hpp"
 

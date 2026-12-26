@@ -25,16 +25,19 @@
 namespace duckdb {
 
 class MonotonePredicateRule : public Rule {
-public:
-	using zone_transitions_t = bool (*)(ClientContext &context, int64_t from, int64_t to, std::vector<int64_t> &transitions);
+ public:
+  using zone_transitions_t = bool (*)(ClientContext& context, int64_t from,
+                                      int64_t to,
+                                      std::vector<int64_t>& transitions);
 
-	MonotonePredicateRule();
+  MonotonePredicateRule();
 
-	std::unique_ptr<Expression> Apply(ExpressionRewriter &rewriter, LogicalOperator &op,
-	                                  std::vector<std::reference_wrapper<Expression>> &bindings, bool &changes_made,
-	                                  bool is_root) const override;
+  std::unique_ptr<Expression> Apply(
+    ExpressionRewriter& rewriter, LogicalOperator& op,
+    std::vector<std::reference_wrapper<Expression>>& bindings,
+    bool& changes_made, bool is_root) const override;
 
-	static zone_transitions_t zone_transitions;
+  static zone_transitions_t zone_transitions;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

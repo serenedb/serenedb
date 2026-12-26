@@ -1,9 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/optimizer/rule/list_comprehension_rewrite.hpp
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -11,14 +15,16 @@
 
 namespace duckdb {
 
-//! Rewrites list comprehensions that use struct_pack for filter/result into list_filter + list_apply
+//! Rewrites list comprehensions that use struct_pack for filter/result into
+//! list_filter + list_apply
 class ListComprehensionRewriteRule : public Rule {
-public:
-	ListComprehensionRewriteRule();
+ public:
+  ListComprehensionRewriteRule();
 
-	std::unique_ptr<Expression> Apply(ExpressionRewriter &rewriter, LogicalOperator &op,
-	                                  std::vector<std::reference_wrapper<Expression>> &bindings, bool &fixed_point,
-	                                  bool is_root) const override;
+  std::unique_ptr<Expression> Apply(
+    ExpressionRewriter& rewriter, LogicalOperator& op,
+    std::vector<std::reference_wrapper<Expression>>& bindings,
+    bool& fixed_point, bool is_root) const override;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

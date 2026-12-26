@@ -24,8 +24,8 @@
 #include <magic_enum/magic_enum.hpp>
 #include <span>
 
-#include "catalog/builtin.h"
-#include "catalog/definition.h"
+#include "catalog/builtin.hpp"
+#include "catalog/definition.hpp"
 #include "iresearch/function/table/catalog_listing.hpp"
 #include "iresearch/function/table/system_functions.hpp"
 #include "iresearch/function/type_constructor.hpp"
@@ -164,9 +164,8 @@ CatalogRows<ListedType> ListTypes(ClientContext& context,
       rows.push_back({type, nullptr, TypeOf(*type.object)});
       continue;
     }
-    const auto& definition =
-      static_cast<const catalog::BuiltinTypeDefinition&>(
-        *type.object->definition);
+    const auto& definition = static_cast<const catalog::BuiltinTypeDefinition&>(
+      *type.object->definition);
     bool first = true;
     for (const auto& constructor : definition.constructors.functions) {
       rows.push_back(
@@ -278,8 +277,9 @@ const catalog::FunctionDescription& ChooseDescription(
   optional_idx best_distance;
   for (const auto& description : row.descriptions) {
     const auto distance = DistanceOf(description, types);
-    if (distance.IsValid() && (!best_distance.IsValid() ||
-                               distance.GetIndex() < best_distance.GetIndex())) {
+    if (distance.IsValid() &&
+        (!best_distance.IsValid() ||
+         distance.GetIndex() < best_distance.GetIndex())) {
       best_distance = distance;
       best = &description;
     }
@@ -295,9 +295,8 @@ const catalog::FunctionDescription& DescriptionOf(ListedFunction& row) {
 }
 
 std::span<const TypedKwarg> OptionsOf(const ListedFunction& row) {
-  const auto options = ReturnsTable(row)
-                         ? row.function->GetSignature().GetTypedKwargs()
-                         : nullptr;
+  const auto options =
+    ReturnsTable(row) ? row.function->GetSignature().GetTypedKwargs() : nullptr;
   return options ? options->GetOptions() : std::span<const TypedKwarg>{};
 }
 
@@ -324,9 +323,8 @@ std::vector<std::optional<std::string>> ParameterTypesOf(
   std::vector<std::optional<std::string>> types;
   if (const auto* function = SqlFunctionOf(row)) {
     for (const auto& parameter : InputsOf(*function)) {
-      types.push_back(parameter.type
-                        ? std::optional{parameter.type->ToString()}
-                        : std::nullopt);
+      types.push_back(parameter.type ? std::optional{parameter.type->ToString()}
+                                     : std::nullopt);
     }
     return types;
   }
@@ -358,20 +356,20 @@ std::optional<std::string> BodyOf(const ListedFunction& row) {
     return std::nullopt;
   }
   const auto printer = PrinterOf(*row.schema, *row.object);
-  return std::visit(
-    absl::Overload{
-      [](const std::string& text) { return text; },
-      [&](const catalog::StoredExpression& expression) {
-        return printer.Expression(*expression);
-      },
-      [&](const std::vector<catalog::StoredQuery>& queries) {
-        return absl::StrJoin(
-          queries, "; ", [&](std::string* out, const auto& query) {
-            absl::StrAppend(out, printer.Query(*query));
-          });
-      },
-    },
-    function->body);
+  return std::visit(absl::Overload{
+                      [](const std::string& text) { return text; },
+                      [&](const catalog::StoredExpression& expression) {
+                        return printer.Expression(*expression);
+                      },
+                      [&](const std::vector<catalog::StoredQuery>& queries) {
+                        return absl::StrJoin(
+                          queries, "; ",
+                          [&](std::string* out, const auto& query) {
+                            absl::StrAppend(out, printer.Query(*query));
+                          });
+                      },
+                    },
+                    function->body);
 }
 
 std::string_view TypeOfFunction(const ListedFunction& row) {
@@ -462,7 +460,8 @@ std::optional<FunctionStability> StabilityOf(const auto& function) {
   }
 }
 
-void AddFunction(const ListedObject& object, std::vector<ListedFunction>& rows) {
+void AddFunction(const ListedObject& object,
+                 std::vector<ListedFunction>& rows) {
   const auto& header = object.object->header;
   if (catalog::IsBuiltinFunction(header.kind)) {
     irs::Resolve<catalog::BuiltinFunctionAxis>(header.kind, [&]<typename D> {
@@ -494,8 +493,8 @@ CatalogRows<ListedFunction> ListFunctions(ClientContext& context,
                     Kind::TableFunction, Kind::Function})) {
     AddFunction(function, rows);
   }
-  for (const auto& pragma : ListObjects(context, listed, NameSet::Pragmas,
-                                        {Kind::PragmaFunction})) {
+  for (const auto& pragma :
+       ListObjects(context, listed, NameSet::Pragmas, {Kind::PragmaFunction})) {
     AddFunction(pragma, rows);
   }
   return {std::move(listed), std::move(rows)};

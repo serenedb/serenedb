@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/optimizer/rule/join_filter_derivation.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -12,8 +15,9 @@
 
 namespace duckdb {
 
-//! Join-dependent filter derivation as proposed in https://homepages.cwi.nl/~boncz/snb-challenge/chokepoints-tpctc.pdf
-//! This rule inspects filters like this:
+//! Join-dependent filter derivation as proposed in
+//! https://homepages.cwi.nl/~boncz/snb-challenge/chokepoints-tpctc.pdf This
+//! rule inspects filters like this:
 //!     SELECT *
 //!     FROM nation n1
 //!     JOIN nation n2
@@ -21,18 +25,21 @@ namespace duckdb {
 //!            AND n2.n_name = 'GERMANY')
 //!        OR (n1.n_name = 'GERMANY'
 //!            AND n2.n_name = 'FRANCE'));
-//! The join filter as a whole cannot be pushed down, because it references tables from both sides.
-//! However, we can derive from this two filters that can be pushed down, namely:
+//! The join filter as a whole cannot be pushed down, because it references
+//! tables from both sides. However, we can derive from this two filters that
+//! can be pushed down, namely:
 //!     WHERE (n1.n_name = 'FRANCE' OR n1.n_name = 'GERMANY')
 //!      AND (n2.n_name = 'GERMANY' OR n2.n_name = 'FRANCE')
-//! By adding this filter, we can reduce both sides of the join before performing the join on the original condition.
+//! By adding this filter, we can reduce both sides of the join before
+//! performing the join on the original condition.
 class JoinDependentFilterRule : public Rule {
-public:
-	JoinDependentFilterRule();
+ public:
+  JoinDependentFilterRule();
 
-	std::unique_ptr<Expression> Apply(ExpressionRewriter &rewriter, LogicalOperator &op,
-	                                  std::vector<std::reference_wrapper<Expression>> &bindings, bool &changes_made,
-	                                  bool is_root) const override;
+  std::unique_ptr<Expression> Apply(
+    ExpressionRewriter& rewriter, LogicalOperator& op,
+    std::vector<std::reference_wrapper<Expression>>& bindings,
+    bool& changes_made, bool is_root) const override;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

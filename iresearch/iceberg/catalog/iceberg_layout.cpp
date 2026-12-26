@@ -87,8 +87,7 @@ struct Place {
   const Place* in = nullptr;
 };
 
-[[noreturn]] void ThrowNotWritten(const Place& place,
-                                  std::string_view reason) {
+[[noreturn]] void ThrowNotWritten(const Place& place, std::string_view reason) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                   ERR_MSG("Cannot write \"", place.ToString(), "\": ", reason,
                           " has no data file representation"));
@@ -99,14 +98,14 @@ LogicalType WrittenType(const LogicalType& type, const Place& place) {
   switch (type.id()) {
     case LogicalTypeId::STRUCT: {
       duckdb::child_list_t<LogicalType> fields;
-      for (const auto& [name, field] : duckdb::StructType::GetChildTypes(type)) {
+      for (const auto& [name, field] :
+           duckdb::StructType::GetChildTypes(type)) {
         if (IsWritten(field)) {
           fields.emplace_back(name, WrittenType(field, {name, &place}));
         }
       }
       if (fields.empty()) {
-        ThrowNotWritten(place,
-                        "a struct whose fields are all of type unknown");
+        ThrowNotWritten(place, "a struct whose fields are all of type unknown");
       }
       return LogicalType::STRUCT(std::move(fields));
     }
@@ -238,8 +237,7 @@ class Builder final {
                 "leaving no columns to write"));
     }
     if (row_ids) {
-      _field_ids.emplace_back("_row_id",
-                              Value::BIGINT(Files::ROW_ID_FIELD_ID));
+      _field_ids.emplace_back("_row_id", Value::BIGINT(Files::ROW_ID_FIELD_ID));
       Add("_row_id", LogicalType::BIGINT,
           std::make_unique<duckdb::BoundReferenceExpression>(
             LogicalType::BIGINT, _places.size()));
@@ -261,12 +259,11 @@ class Builder final {
       _layout->partition_columns.push_back(_layout->names.size());
       auto value = Transform(field.transform, field.source_id);
       auto type = value->GetReturnType();
-      Add(field.GetPartitionSpecFieldName(), std::move(type),
-          std::move(value));
+      Add(field.GetPartitionSpecFieldName(), std::move(type), std::move(value));
     }
     _layout->writes_partition_columns = by_columns;
-    if (const auto directories = _metadata.GetTableProperty(
-          "write.object-storage.partitioned-paths");
+    if (const auto directories =
+          _metadata.GetTableProperty("write.object-storage.partitioned-paths");
         !directories.empty()) {
       _layout->partition_directories = duckdb::BooleanValue::Get(
         Value{std::string{directories}}.DefaultCastAs(LogicalType::BOOLEAN));

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/pg/wire_collector.h"
+#include "network/pg/wire_collector.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -35,9 +35,9 @@
 #include <optional>
 #include <vector>
 
-#include "network/pg/wire_frames.h"
-#include "network/stream_transport.h"
-#include "pg/connection_context.h"
+#include "network/pg/wire_frames.hpp"
+#include "network/stream_transport.hpp"
+#include "pg/connection_context.hpp"
 
 namespace sdb::network::pg {
 namespace {

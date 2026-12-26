@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/optimizer/rule/in_clause_simplification.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -12,34 +15,40 @@
 
 namespace duckdb {
 
-// The in clause simplification rule rewrites cases where left is a column ref with a cast and right are constant values
+// The in clause simplification rule rewrites cases where left is a column ref
+// with a cast and right are constant values
 class InClauseSimplificationRule : public Rule {
-public:
-	InClauseSimplificationRule();
+ public:
+  InClauseSimplificationRule();
 
-	std::unique_ptr<Expression> Apply(ExpressionRewriter &rewriter, LogicalOperator &op,
-	                                  std::vector<std::reference_wrapper<Expression>> &bindings, bool &changes_made,
-	                                  bool is_root) const override;
+  std::unique_ptr<Expression> Apply(
+    ExpressionRewriter& rewriter, LogicalOperator& op,
+    std::vector<std::reference_wrapper<Expression>>& bindings,
+    bool& changes_made, bool is_root) const override;
 };
 
-// The in enum simplification rule rewrites cases where a left enum::VARCHAR is compared with right string literals
+// The in enum simplification rule rewrites cases where a left enum::VARCHAR is
+// compared with right string literals
 class InEnumSimplificationRule : public Rule {
-public:
-	InEnumSimplificationRule();
+ public:
+  InEnumSimplificationRule();
 
-	std::unique_ptr<Expression> Apply(ExpressionRewriter &rewriter, LogicalOperator &op,
-	                                  std::vector<std::reference_wrapper<Expression>> &bindings, bool &changes_made,
-	                                  bool is_root) const override;
+  std::unique_ptr<Expression> Apply(
+    ExpressionRewriter& rewriter, LogicalOperator& op,
+    std::vector<std::reference_wrapper<Expression>>& bindings,
+    bool& changes_made, bool is_root) const override;
 };
 
-// The enum equals simplification rule rewrites cases where a left enum::VARCHAR is compared a right string literal
+// The enum equals simplification rule rewrites cases where a left enum::VARCHAR
+// is compared a right string literal
 class EnumCompareSimplificationRule : public Rule {
-public:
-	EnumCompareSimplificationRule();
+ public:
+  EnumCompareSimplificationRule();
 
-	std::unique_ptr<Expression> Apply(ExpressionRewriter &rewriter, LogicalOperator &op,
-	                                  std::vector<std::reference_wrapper<Expression>> &bindings, bool &changes_made,
-	                                  bool is_root) const override;
+  std::unique_ptr<Expression> Apply(
+    ExpressionRewriter& rewriter, LogicalOperator& op,
+    std::vector<std::reference_wrapper<Expression>>& bindings,
+    bool& changes_made, bool is_root) const override;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

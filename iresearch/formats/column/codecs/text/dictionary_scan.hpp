@@ -589,10 +589,11 @@ struct Outputs<LeafT, ColumnOutput::Values> {
   }
 
   bool ServesWhole(const RowsAsked& asked) {
-    if (!sliced) {
-      return Ready() || asked.decodes;
+    if (!asked.decodes && !Ready()) {
+      return false;
     }
-    return (asked.decodes && asked.count * 2 > STANDARD_VECTOR_SIZE) ||
+    return !sliced ||
+           (asked.decodes && asked.count * 2 > STANDARD_VECTOR_SIZE) ||
            asked.Expected() >= entries.header.entry_count;
   }
 
@@ -731,19 +732,26 @@ struct Outputs<LeafT, ColumnOutput::Values> {
       return;
     }
     if constexpr (kReadsChains<Leaf>) {
-      const auto& h = entries.header;
-      if (asked.few ||
-          (!room && uint64_t{asked.count} * h.row_count * kMeanChainWalk <=
-                      uint64_t{asked.span} * h.entry_count)) {
+      if (asked.few || FewChains(asked)) {
         entries.EnsureRows(asked.count, entry_at);
         return;
       }
     }
-    entries.EnsureEach(asked.count, entry_at,
-                       asked.few || asked.count <= kSparseRows);
+    entries.EnsureEach(asked.count, entry_at, ReadsSingles(asked));
     if (entries.Complete()) {
       Admit();
     }
+  }
+
+  bool FewChains(const RowsAsked& asked) const noexcept {
+    const auto& h = entries.header;
+    return kReadsChains<Leaf> && !room &&
+           asked.count * h.row_count * kMeanChainWalk <=
+             asked.span * h.entry_count;
+  }
+
+  bool ReadsSingles(const RowsAsked& asked) const noexcept {
+    return asked.few || asked.count <= kSparseRows || FewChains(asked);
   }
 
   template<typename Entry>
@@ -1113,26 +1121,41 @@ struct Outputs {
     if constexpr (kFromSizes<Leaf, O>) {
       return rows * kGroup >= entries;
     }
-    if (strings.WillBeCached() && !asked.decodes) {
+    if (O == ColumnOutput::CharLength || !ReadsEncoded(asked)) {
+      return (asked.decodes || strings.Ready()) && rows >= entries;
+    }
+    if (strings.WillBeCached() || !HeadsSave()) {
       return false;
     }
-    if (O == ColumnOutput::CharLength || !ReadsEncoded(asked)) {
-      return rows >= entries;
+    if (asked.decodes || h.frame_count == 0) {
+      return true;
     }
     if (counted != 0) {
       rows = rows * distinct / counted;
     }
-    const uint64_t length = h.raw_bytes / entries;
-    const uint64_t whole = entries * (length + kFrameRowCost);
-    const uint64_t one_by_one = rows * (kWalk * length + kSingleRowCost);
+    const uint64_t whole = h.raw_bytes + entries * kFrameRowCost;
+    const uint64_t singles =
+      rows * (kWalk * h.raw_bytes / entries + kSingleRowCost);
     if constexpr (kSlices) {
-      const uint64_t head = std::min(length, column.TextBytes());
-      const uint64_t heads = entries * (head + 2 * kFrameRowCost);
-      return heads <=
-             (asked.decodes ? whole + rows * kFrameRowCost : one_by_one);
+      return entries * (Head() + 2 * kFrameRowCost) <=
+             (strings.ReadsSingles(asked)
+                ? singles
+                : std::min<uint64_t>(rows, h.frame_count) * whole /
+                    h.frame_count);
     } else {
-      return asked.decodes || whole <= one_by_one;
+      return whole <= singles;
     }
+  }
+
+  uint64_t Head() const noexcept {
+    const auto& h = strings.entries.header;
+    const auto head = std::min(h.raw_bytes / h.entry_count, column.TextBytes());
+    return head + head / 8;
+  }
+
+  bool HeadsSave() const noexcept {
+    const auto& h = strings.entries.header;
+    return !kSlices || Head() * h.entry_count <= h.raw_bytes;
   }
 
   bool FiltersAtOnce() const noexcept { return kFromSizes<Leaf, O> || Ready(); }
@@ -1258,7 +1281,7 @@ struct Outputs {
 
   IRS_NO_INLINE void DeriveAll(bool few = false) {
     if constexpr (!kFromSizes<Leaf, O>) {
-      if (!strings.ReadsEncoded(few)) {
+      if (!strings.ReadsEncoded(few) || !HeadsSave()) {
         strings.EnsureDictionary();
       }
     }
@@ -1363,6 +1386,9 @@ struct DictionaryScan final : SegmentScanState {
     const auto entry_at = [&](idx_t i) { return codes.get_index(i); };
     if (state.few_rows && !*state.few_rows) {
       dictionary.DecodeForCache(vector_count, decodes, entry_at);
+      if (sel_count == 0) {
+        return;
+      }
     }
     if (sel_count != vector_count) {
       code_sel->SliceInPlace(sel, sel_count);
@@ -1402,6 +1428,11 @@ struct DictionaryScan final : SegmentScanState {
       sel_count = 0;
       return;
     }
+    auto& strings = dictionary.Strings();
+    if (state.strings_follow && verdicts.Matches() * 4 >= dict_count &&
+        strings.WillBeCached()) {
+      strings.EnsureDictionary();
+    }
     const bool every_row = !lazy && verdicts.Matches() == dict_count;
     if (every_row && state.filter_only) {
       return;
@@ -1416,7 +1447,6 @@ struct DictionaryScan final : SegmentScanState {
     if (state.filter_only) {
       return;
     }
-    const auto& strings = dictionary.Strings();
     const auto asked =
       Ask(state, sel_count, vector_count,
           (strings.room || dense) && verdicts.Matches() * 4 >= dict_count);

@@ -593,6 +593,8 @@ void ColumnReader::OpenScanSegment(ScanState& s) const {
   s.st.internal_index = 0;
   s.st.rows_read = 0;
   s.st.rows_expected = static_cast<uint64_t>(share * segment.count);
+  s.st.strings_follow =
+    s.projected && !Functions(s.window.block, *s.projected).prefix_bytes;
 }
 
 void ColumnReader::BeginScanVector(ScanState& s) const {
@@ -985,6 +987,11 @@ bool ColumnReader::SelectsAcross(const ScanState& s,
 
 namespace {
 
+bool IsDictionary(duckdb::CompressionType codec) noexcept {
+  return codecs::IsText(codec) &&
+         codecs::ShapeOf(codec) == codecs::Shape::Dictionary;
+}
+
 size_t LongRun(std::span<const duckdb::sel_t> rows) noexcept {
   for (size_t i = 0; i + codecs::kSparseRows < rows.size(); ++i) {
     if (rows[i + codecs::kSparseRows] - rows[i] == codecs::kSparseRows) {
@@ -1007,17 +1014,24 @@ void ColumnReader::SelectAcross(ScanState& s,
   const bool few_runs = FewRuns(sel, hits, span);
   std::span<const duckdb::sel_t> listed{sel.data(), hits};
   duckdb::idx_t row = 0;
-  while (!listed.empty()) {
-    const auto first = listed.front();
-    SkipRows(s, first - row);
+  while (row < span) {
+    const auto block = s.window.block + (RowsLeft(s) == 0);
+    if (few_runs || !IsDictionary(_segments[block].codec->type)) {
+      if (listed.empty()) {
+        break;
+      }
+      SkipRows(s, listed.front() - row);
+      row = listed.front();
+    }
+    const auto first = row;
     BeginScanVector(s);
     const auto& segment = *s.segments.back();
     auto rows = std::min<duckdb::idx_t>(span - first, RowsLeft(s));
     auto taken =
       listed.first(absl::c_lower_bound(listed, first + rows) - listed.begin());
+    const bool dictionary = IsDictionary(segment.codec);
     s.st.few_rows = false;
-    if (few_runs && codecs::IsText(segment.codec) &&
-        codecs::ShapeOf(segment.codec) == codecs::Shape::Dictionary) {
+    if (few_runs && dictionary) {
       const auto run = LongRun(taken);
       s.st.few_rows = run != 0;
       if (run != 0) {
@@ -1034,7 +1048,7 @@ void ColumnReader::SelectAcross(ScanState& s,
     segment.function.select(segment, s.st, rows, out, at, piece, taken.size(),
                             duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
     s.st.rows_read += taken.size();
-    row = taken.back() + 1;
+    row = dictionary && !few_runs ? first + rows : taken.back() + 1;
     Advance(s, row - first);
     at += taken.size();
     listed = listed.subspan(taken.size());

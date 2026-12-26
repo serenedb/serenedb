@@ -136,7 +136,8 @@ duckdb::string_t ReadContext::ReadString(duckdb::Vector& result,
                                          duckdb::block_id_t block,
                                          int32_t offset) {
   SDB_ASSERT(offset == 0);
-  const auto size = StringSize(block);
+  uint32_t size = 0;
+  [[clang::always_inline]] size = StringSize(block);
   if (_mapping) {
     const auto pos = static_cast<uint64_t>(block) + sizeof(uint32_t);
     return duckdb::string_t{

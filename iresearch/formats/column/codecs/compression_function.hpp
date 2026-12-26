@@ -112,6 +112,7 @@ struct ColumnScanState {
   uint64_t rows_expected = 0;
   bool dynamic_filter = false;
   bool filter_only = false;
+  bool strings_follow = false;
   std::optional<bool> few_rows;
 };
 

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/view_fast_path.h"
+#include "connector/view_fast_path.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -55,12 +55,12 @@
 #include <ranges>
 #include <string_view>
 
-#include "catalog/builtin.h"
-#include "catalog/relation.h"
-#include "catalog/remote_plan.h"
-#include "catalog/transaction.h"
-#include "catalog/view.h"
-#include "connector/iceberg_files_reader.h"
+#include "catalog/builtin.hpp"
+#include "catalog/relation.hpp"
+#include "catalog/remote_plan.hpp"
+#include "catalog/transaction.hpp"
+#include "catalog/view.hpp"
+#include "connector/iceberg_files_reader.hpp"
 
 namespace sdb::connector {
 namespace {

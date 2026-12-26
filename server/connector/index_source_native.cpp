@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/index_source_native.h"
+#include "connector/index_source_native.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -43,7 +43,7 @@
 #include <ranges>
 #include <string_view>
 
-#include "connector/iceberg_files_reader.h"
+#include "connector/iceberg_files_reader.hpp"
 
 namespace sdb::connector {
 namespace {

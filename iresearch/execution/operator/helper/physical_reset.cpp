@@ -27,11 +27,10 @@
 
 namespace duckdb {
 
-PhysicalReset::PhysicalReset(PhysicalPlan& physical_plan,
-                             std::string_view name, SetScope scope,
-                             idx_t estimated_cardinality)
-  : PhysicalOperator{physical_plan, TYPE, {LogicalType::BOOLEAN},
-                     estimated_cardinality},
+PhysicalReset::PhysicalReset(PhysicalPlan& physical_plan, std::string_view name,
+                             SetScope scope, idx_t estimated_cardinality)
+  : PhysicalOperator{
+      physical_plan, TYPE, {LogicalType::BOOLEAN}, estimated_cardinality},
     _name{physical_plan.ArenaRef().MakeString(name)},
     _scope{scope} {}
 

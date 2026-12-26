@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/iceberg_files_reader.h"
+#include "connector/iceberg_files_reader.hpp"
 
 #include <iresearch/common/multi_file/multi_file_states.hpp>
 

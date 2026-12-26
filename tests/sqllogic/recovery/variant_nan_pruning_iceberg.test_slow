@@ -1,0 +1,97 @@
+# NaN is above every other number, and the bounds of a data file can't hold it. A path of a VARIANT that holds NaN has no bounds, so no comparison skips the file and loses the NaN, and the other paths keep theirs.
+
+control substitution on
+
+
+statement ok retry 20 backoff 250ms
+${ICEBERG_BOOTSTRAP}
+
+
+statement ok
+CREATE SERVER srv_${__DATABASE__} FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS});
+
+
+statement ok
+CREATE SCHEMA srv_${__DATABASE__}.${__DATABASE__};
+
+
+statement ok
+CREATE TABLE srv_${__DATABASE__}.${__DATABASE__}.t (id INTEGER, v VARIANT) WITH ('format-version' = 3);
+
+
+statement count 4
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.t VALUES
+  (1, {'d': 1.0::DOUBLE, 'f': 1.0::REAL, 'n': 1, 'o': {'d': 1.0::DOUBLE}}),
+  (2, {'d': 2.0::DOUBLE, 'f': 2.0::REAL, 'n': 2, 'o': {'d': 2.0::DOUBLE}}),
+  (3, {'d': 3.0::DOUBLE, 'f': 3.0::REAL, 'n': 3, 'o': {'d': 3.0::DOUBLE}}),
+  (4, {'d': 'NaN'::DOUBLE, 'f': 'NaN'::REAL, 'n': 3, 'o': {'d': 'NaN'::DOUBLE}});
+
+
+statement count 1
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.t VALUES (5, {'d': 2.0::DOUBLE, 'f': 2.0::REAL, 'n': 2, 'o': {'d': 2.0::DOUBLE}});
+
+
+statement ok
+CALL enable_logging('Iceberg', storage = 'memory');
+
+
+foreach condition v.d>5::DOUBLE v.d>5 v.d>=5.5 v.d='NaN'::DOUBLE v.d='NaN'::REAL v.f>5::REAL v.f>5 v.f>=5.5 v.f='NaN'::REAL v.f='NaN'::DOUBLE v.o.d>5 v.o.d='NaN'::DOUBLE
+
+query
+SELECT id, variant_typeof(v) AS type FROM srv_${__DATABASE__}.${__DATABASE__}.t WHERE ${condition};
+----
+id	type
+4	OBJECT(d, f, n, o)
+
+
+query
+SELECT count(*) FROM sdb_logs() WHERE type = 'Iceberg' AND message LIKE '%skipped%';
+----
+count
+1
+
+
+statement ok
+CALL truncate_sdb_logs();
+
+
+query
+SELECT id FROM srv_${__DATABASE__}.${__DATABASE__}.t WHERE ${condition};
+----
+id
+4
+
+
+statement ok
+CALL truncate_sdb_logs();
+
+endloop
+
+
+foreach condition v.n>5 v.n>=4.5 v.n<1 v.n='NaN'::DOUBLE
+
+query
+SELECT id, variant_typeof(v) AS type FROM srv_${__DATABASE__}.${__DATABASE__}.t WHERE ${condition};
+----
+id	type
+
+
+query
+SELECT count(*) FROM sdb_logs() WHERE type = 'Iceberg' AND message LIKE '%skipped%';
+----
+count
+2
+
+
+statement ok
+CALL truncate_sdb_logs();
+
+endloop
+
+
+query
+SELECT lower_bound, upper_bound FROM iceberg_column_stats('srv_${__DATABASE__}.${__DATABASE__}.t') WHERE column_name = 'v' ORDER BY length(lower_bound);
+----
+lower_bound	upper_bound
+{'$[\\'n\\']': 1}	{'$[\\'n\\']': 3}
+{'$[\\'d\\']': 2, '$[\\'f\\']': 2, '$[\\'n\\']': 2, '$[\\'o\\'][\\'d\\']': 2}	{'$[\\'d\\']': 2, '$[\\'f\\']': 2, '$[\\'n\\']': 2, '$[\\'o\\'][\\'d\\']': 2}

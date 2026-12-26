@@ -16,9 +16,9 @@ insert into tbl select * from (VALUES
 ) t(col)
 
 # VARIANT comparison uses a total, type-first sort-key order (via variant_comparator) instead of
-# throwing on incompatible types. Integers, decimals and bignums fold into one NUMBER rank and
-# compare by numeric value; FLOAT/DOUBLE fold into REAL; the remaining types order by type rank
-# first, value second. Here the VARCHAR values rank above NUMBER, so they sort after 100.5.
+# throwing on incompatible types. All numbers fold into one NUMBER rank and compare by numeric
+# value; the remaining types order by type rank first, value second. Here the VARCHAR values rank
+# above NUMBER, so they sort after 100.5.
 # serened sends a VARIANT to the client as JSON
 query
 select col from tbl where col > 100 order by col

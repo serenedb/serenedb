@@ -119,17 +119,24 @@ SELECT (-100.5)::DECIMAL(5,1)::VARIANT > 0
 ----
 f
 
-# real fold: FLOAT and DOUBLE with the same value produce the same sort key
+# FLOAT and DOUBLE with the same value produce the same sort key
 query
 SELECT variant_comparator(1.5::FLOAT::VARIANT) = variant_comparator(1.5::DOUBLE::VARIANT)
 ----
 t
 
-# NUMBER and REAL are still distinct ranks (1::INT is not equal to 1.0::DOUBLE)
+# DuckDB keeps NUMBER and REAL distinct ranks (1::INT is not equal to 1.0::DOUBLE), SereneDB compares all numbers by value
+onlyif duckdb
 query
 SELECT variant_comparator(1::INTEGER::VARIANT) = variant_comparator(1.0::DOUBLE::VARIANT)
 ----
 f
+
+skipif duckdb
+query
+SELECT variant_comparator(1::INTEGER::VARIANT) = variant_comparator(1.0::DOUBLE::VARIANT)
+----
+t
 
 # booleans: false sorts before true
 query

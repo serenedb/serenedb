@@ -213,6 +213,7 @@ void IcebergVariantBounds::AddStatsEntry(
   std::optional<idx_t> null_count;
   std::optional<idx_t> num_values;
   bool is_leaf = false;
+  bool has_nan = false;
   for (auto& stat : col_stats) {
     auto& stat_children = StructValue::GetChildren(stat);
     auto& name = StringValue::Get(stat_children[0]);
@@ -226,6 +227,8 @@ void IcebergVariantBounds::AddStatsEntry(
       num_values = StringUtil::ToUnsigned(StringValue::Get(stat_children[1]));
     } else if (name == "column_size_bytes") {
       is_leaf = true;
+    } else if (name == "has_nan") {
+      has_nan = StringValue::Get(stat_children[1]) == "true";
     }
   }
   //! Containers have no physical column size, and their counts exclude absent
@@ -233,7 +236,7 @@ void IcebergVariantBounds::AddStatsEntry(
   if (!is_leaf && num_values && null_count && *null_count == 0) {
     non_null_containers.insert(bound.field_names);
   }
-  if (bound.min_value || bound.max_value) {
+  if (!has_nan && (bound.min_value || bound.max_value)) {
     fields.push_back(std::move(bound));
   }
 }

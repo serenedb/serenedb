@@ -26,7 +26,6 @@ class VariantNode;
 enum class VariantComparisonType : uint8_t {
   BOOLEAN = 1,
   NUMBER,
-  REAL,
   VARCHAR,
   BLOB,
   UUID,
@@ -50,41 +49,12 @@ enum class VariantComparisonType : uint8_t {
   NULL_VALUE,
 };
 
-//===--------------------------------------------------------------------===//
-// NUMBER rank encoding
-//===--------------------------------------------------------------------===//
-// All integers, decimals and bignums fold into a single NUMBER rank and are
-// compared by numeric value. To make values of different scales/widths
-// comparable (and equal when numerically equal), each value is reduced to an
-// order-preserving "decimal-scientific" form:
-//
-//     value = sign * d1.d2 ... dk * 10^adjexp     (d1 != 0, trailing zeros
-//     stripped)
-//
-// and encoded as [class][adjexp][digits][terminator], where everything after
-// the class byte is complemented for negatives. This makes e.g. 1::TINYINT,
-// 1::BIGINT, 1.00::DECIMAL and 1::BIGNUM all encode identically, and orders
-// them numerically (so -100.5 < 0 < 1.5 < 15 < ...).
-struct VariantNumberKey {
-  //! 0 = negative, 1 = zero, 2 = positive (so negatives sort before zero before
-  //! positives)
-  data_t number_class;
-  int64_t adjusted_exponent;
-  //! significant decimal digits ('0'..'9'), leading digit non-zero, trailing
-  //! zeros stripped
-  std::string digits;
-
-  bool operator==(const VariantNumberKey& other) const = default;
-};
-
 VariantComparisonType GetVariantComparisonType(VariantLogicalType type);
-//! Compute the canonical logical value in the REAL rank, this is not directly
-//! byte comparable.
-double VariantGetRealValue(VariantLogicalType type_id, const VariantNode& node);
-//! Compute the number key for any value in the NUMBER rank (integer, decimal or
-//! bignum)
-VariantNumberKey VariantGetNumberKey(VariantLogicalType type_id,
-                                     const VariantNode& node);
+void VariantAppendNumberKey(VariantLogicalType type_id, const VariantNode& node,
+                            std::string& key);
+bool VariantNumbersEqual(VariantLogicalType left_type, const VariantNode& left,
+                         VariantLogicalType right_type,
+                         const VariantNode& right);
 //! Compute the nanoseconds since the epoch for any TIMESTAMP rank value
 hugeint_t VariantGetTimestampValue(VariantLogicalType type_id,
                                    const VariantNode& node);

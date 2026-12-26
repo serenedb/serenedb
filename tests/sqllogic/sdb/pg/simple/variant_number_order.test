@@ -1,0 +1,531 @@
+# Numbers in a VARIANT compare by value, whatever their types are. A REAL or DOUBLE PRECISION counts as the decimal number it prints as. DuckDB sorts every REAL and DOUBLE above every other number.
+
+# Values at one position are equal, and a lower position sorts first.
+statement ok
+CREATE TABLE ordered (pos INTEGER, v VARIANT);
+
+
+statement ok
+INSERT INTO ordered VALUES
+  (0, true::VARIANT),
+  (1, '-Infinity'::DOUBLE::VARIANT),
+  (1, '-Infinity'::REAL::VARIANT),
+  (2, ('-1' || repeat('0', 400))::BIGNUM::VARIANT),
+  (3, '-1.7976931348623157e308'::DOUBLE::VARIANT),
+  (3, ('-17976931348623157' || repeat('0', 292))::BIGNUM::VARIANT),
+  (4, '-3.4028235e38'::REAL::VARIANT),
+  (4, ('-34028235' || repeat('0', 31))::BIGNUM::VARIANT),
+  (5, '-170141183460469231731687303715884105728'::HUGEINT::VARIANT),
+  (5, '-170141183460469231731687303715884105728'::BIGNUM::VARIANT),
+  (6, '-170141183460469231731687303715884105728'::HUGEINT::DOUBLE::VARIANT),
+  (7, '-99999999999999999999999999999999999999'::DECIMAL(38, 0)::VARIANT),
+  (8, '-9223372036854775808'::DOUBLE::VARIANT),
+  (8, '-9223372036854776000'::DECIMAL(19, 0)::VARIANT),
+  (9, '-9223372036854775809'::HUGEINT::VARIANT),
+  (10, '-9223372036854775808'::BIGINT::VARIANT),
+  (10, '-9223372036854775808.00'::DECIMAL(38, 2)::VARIANT),
+  (11, (-9007199254740993)::BIGINT::VARIANT),
+  (12, (-9007199254740992)::BIGINT::VARIANT),
+  (12, (-9007199254740992)::DOUBLE::VARIANT),
+  (13, (-9007199254740991)::BIGINT::VARIANT),
+  (13, (-9007199254740991)::DOUBLE::VARIANT),
+  (14, (-100.5)::DECIMAL(4, 1)::VARIANT),
+  (14, (-100.5)::DOUBLE::VARIANT),
+  (14, (-100.5)::REAL::VARIANT),
+  (15, (-1)::TINYINT::VARIANT),
+  (15, (-1)::HUGEINT::VARIANT),
+  (15, (-1)::BIGNUM::VARIANT),
+  (15, (-1)::DOUBLE::VARIANT),
+  (15, (-1)::REAL::VARIANT),
+  (15, (-1)::DECIMAL(38, 37)::VARIANT),
+  (16, (-0.1)::DOUBLE::VARIANT),
+  (16, (-0.1)::REAL::VARIANT),
+  (16, (-0.1)::DECIMAL(9, 8)::VARIANT),
+  (17, '-5e-324'::DOUBLE::VARIANT),
+  (18, 0::UTINYINT::VARIANT),
+  (18, 0::BIGNUM::VARIANT),
+  (18, 0::DECIMAL(38, 38)::VARIANT),
+  (18, 0::DOUBLE::VARIANT),
+  (18, '-0.0'::DOUBLE::VARIANT),
+  (18, '-0.0'::REAL::VARIANT),
+  (19, '5e-324'::DOUBLE::VARIANT),
+  (20, '1e-45'::REAL::VARIANT),
+  (20, '1e-45'::DOUBLE::VARIANT),
+  (21, '0.00000000000000000000000000000000000001'::DECIMAL(38, 38)::VARIANT),
+  (21, '1e-38'::DOUBLE::VARIANT),
+  (21, '1e-38'::REAL::VARIANT),
+  (22, '0.09999999999999999999999999999999999999'::DECIMAL(38, 38)::VARIANT),
+  (23, 0.1::DOUBLE::VARIANT),
+  (23, 0.1::REAL::VARIANT),
+  (23, 0.1::DECIMAL(1, 1)::VARIANT),
+  (23, 0.1::DECIMAL(38, 38)::VARIANT),
+  (24, '0.1000000000000000055511151231257827'::DECIMAL(38, 34)::VARIANT),
+  (25, 0.1::REAL::DOUBLE::VARIANT),
+  (25, 0.10000000149011612::DECIMAL(17, 17)::VARIANT),
+  (26, (1 / 3::DOUBLE)::VARIANT),
+  (26, 0.3333333333333333::DECIMAL(16, 16)::VARIANT),
+  (27, '0.33333333333333333333333333333333333333'::DECIMAL(38, 38)::VARIANT),
+  (28, (1 / 3::DOUBLE)::REAL::VARIANT),
+  (28, 0.33333334::DOUBLE::VARIANT),
+  (29, 1::TINYINT::VARIANT),
+  (29, 1::SMALLINT::VARIANT),
+  (29, 1::INTEGER::VARIANT),
+  (29, 1::BIGINT::VARIANT),
+  (29, 1::HUGEINT::VARIANT),
+  (29, 1::UTINYINT::VARIANT),
+  (29, 1::USMALLINT::VARIANT),
+  (29, 1::UINTEGER::VARIANT),
+  (29, 1::UBIGINT::VARIANT),
+  (29, 1::UHUGEINT::VARIANT),
+  (29, 1::BIGNUM::VARIANT),
+  (29, 1::REAL::VARIANT),
+  (29, 1::DOUBLE::VARIANT),
+  (29, 1::DECIMAL(2, 1)::VARIANT),
+  (29, 1::DECIMAL(9, 8)::VARIANT),
+  (29, 1::DECIMAL(18, 17)::VARIANT),
+  (29, 1::DECIMAL(38, 37)::VARIANT),
+  (30, 1.0000000000000002::DOUBLE::VARIANT),
+  (30, 1.0000000000000002::DECIMAL(17, 16)::VARIANT),
+  (31, 1.0000001::REAL::VARIANT),
+  (31, 1.0000001::DOUBLE::VARIANT),
+  (32, 1.5::DECIMAL(2, 1)::VARIANT),
+  (32, 1.5::REAL::VARIANT),
+  (33, 2::BIGINT::VARIANT),
+  (33, 2::DOUBLE::VARIANT),
+  (34, 10::UTINYINT::VARIANT),
+  (34, 10::REAL::VARIANT),
+  (35, 255::UTINYINT::VARIANT),
+  (35, 255::DOUBLE::VARIANT),
+  (36, 65535::USMALLINT::VARIANT),
+  (36, 65535::REAL::VARIANT),
+  (37, 16777216::INTEGER::VARIANT),
+  (37, 16777216::REAL::VARIANT),
+  (38, 16777217::INTEGER::VARIANT),
+  (38, 16777217::DOUBLE::VARIANT),
+  (39, 4294967295::UINTEGER::VARIANT),
+  (39, 4294967295::DOUBLE::VARIANT),
+  (40, 9007199254740992::BIGINT::VARIANT),
+  (40, 9007199254740992::DOUBLE::VARIANT),
+  (41, 9007199254740993::BIGINT::VARIANT),
+  (41, 9007199254740993::DECIMAL(38, 10)::VARIANT),
+  (42, 9007199254740994::BIGINT::VARIANT),
+  (42, 9007199254740994::DOUBLE::VARIANT),
+  (43, 9223372036854775807::BIGINT::VARIANT),
+  (43, 9223372036854775807::BIGNUM::VARIANT),
+  (44, 9223372036854775808::UBIGINT::VARIANT),
+  (45, 9223372036854775808::DOUBLE::VARIANT),
+  (45, 9223372036854776000::UBIGINT::VARIANT),
+  (46, 18446744073709551615::UBIGINT::VARIANT),
+  (47, 18446744073709551615::DOUBLE::VARIANT),
+  (47, 18446744073709552000::HUGEINT::VARIANT),
+  (48, 99999999999999999999999::HUGEINT::VARIANT),
+  (49, 1e23::DOUBLE::VARIANT),
+  (49, 100000000000000000000000::HUGEINT::VARIANT),
+  (50, '170141183460469231731687303715884105727'::HUGEINT::VARIANT),
+  (51, '170141183460469231731687303715884105728'::UHUGEINT::VARIANT),
+  (52, '3.4028235e38'::REAL::VARIANT),
+  (52, '3.4028235e38'::DOUBLE::VARIANT),
+  (53, '340282366920938463463374607431768211455'::UHUGEINT::VARIANT),
+  (53, '340282366920938463463374607431768211455'::BIGNUM::VARIANT),
+  (54, '1.7976931348623157e308'::DOUBLE::VARIANT),
+  (55, ('1' || repeat('0', 400))::BIGNUM::VARIANT),
+  (56, ('1' || repeat('0', 399) || '1')::BIGNUM::VARIANT),
+  (57, 'Infinity'::DOUBLE::VARIANT),
+  (57, 'Infinity'::REAL::VARIANT),
+  (58, 'NaN'::DOUBLE::VARIANT),
+  (58, 'NaN'::REAL::VARIANT),
+  (59, ''::VARIANT),
+  (60, '1'::VARIANT),
+  (61, '1'::BLOB::VARIANT),
+  (62, '2020-01-01'::DATE::VARIANT),
+  (63, [0]::VARIANT);
+
+
+query
+SELECT a.pos, a.v, b.pos, b.v
+FROM ordered AS a, ordered AS b
+WHERE (a.v < b.v) <> (a.pos < b.pos)
+  OR (a.v <= b.v) <> (a.pos <= b.pos)
+  OR (a.v = b.v) <> (a.pos = b.pos)
+  OR (a.v >= b.v) <> (a.pos >= b.pos)
+  OR (a.v IS NOT DISTINCT FROM b.v) <> (a.pos = b.pos)
+ORDER BY a.pos, b.pos;
+----
+pos	v	pos	v
+
+
+query
+SELECT count(*) FROM (SELECT pos, dense_rank() OVER (ORDER BY v) - 1 AS by_value FROM ordered) WHERE pos <> by_value;
+----
+count
+0
+
+
+query
+SELECT count(*) FROM (SELECT pos, max(pos) OVER () - dense_rank() OVER (ORDER BY v DESC) + 1 AS by_value FROM ordered) WHERE pos <> by_value;
+----
+count
+0
+
+
+query
+SELECT count(*) AS groups, sum((values = 1)::INTEGER) AS of_one_position
+FROM (SELECT count(DISTINCT pos) AS values FROM ordered GROUP BY v);
+----
+groups	of_one_position
+64	64
+
+
+query
+SELECT a.pos, a.v, b.pos, b.v
+FROM ordered AS a, ordered AS b
+WHERE variant_contains(a.v, b.v) <> (a.pos = b.pos) AND variant_typeof(a.v) NOT LIKE 'ARRAY%'
+ORDER BY a.pos, b.pos;
+----
+pos	v	pos	v
+
+
+# In an array or an object a number decides the order before anything that follows it.
+query
+SELECT a.pos, a.v, b.pos, b.v
+FROM ordered AS a, ordered AS b
+WHERE a.pos < b.pos AND NOT ([a.v, NULL]::VARIANT < [b.v]::VARIANT AND {'a': a.v, '😀': NULL}::VARIANT < {'a': b.v}::VARIANT)
+ORDER BY a.pos, b.pos;
+----
+pos	v	pos	v
+
+
+# Numbers of every type and many digits, against the same numbers as exact decimals.
+statement ok
+CREATE TABLE numbers AS
+WITH seeds AS (
+  SELECT (hash(i) % 2000001)::BIGINT - 1000000 AS n, (hash(i + 100000) % 7)::INTEGER AS scale, i FROM range(4000) AS r(i)
+), doubles AS (
+  SELECT i, n, (n / 10 ^ scale)::DOUBLE AS d, (n / 7.0)::DOUBLE AS long FROM seeds
+)
+SELECT n::INTEGER::VARIANT AS v, n::DECIMAL(38, 20) AS exact FROM doubles
+UNION ALL
+SELECT d::VARIANT, d::VARCHAR::DECIMAL(38, 20) FROM doubles
+UNION ALL
+SELECT d::REAL::VARIANT, d::REAL::VARCHAR::DECIMAL(38, 20) FROM doubles
+UNION ALL
+SELECT long::VARIANT, long::VARCHAR::DECIMAL(38, 20) FROM doubles
+UNION ALL
+SELECT long::VARCHAR::DECIMAL(38, 20)::VARIANT, long::VARCHAR::DECIMAL(38, 20) FROM doubles
+UNION ALL
+SELECT (long::VARCHAR::DECIMAL(38, 20) + (i % 3 - 1) * 0.00000000000000000001)::DECIMAL(38, 20)::VARIANT, long::VARCHAR::DECIMAL(38, 20) + (i % 3 - 1) * 0.00000000000000000001 FROM doubles
+UNION ALL
+SELECT d::DECIMAL(18, 6)::VARIANT, d::DECIMAL(18, 6) FROM doubles
+UNION ALL
+SELECT long::DECIMAL(9, 2)::VARIANT, long::DECIMAL(9, 2) FROM doubles
+UNION ALL
+SELECT n::BIGNUM::VARIANT, n::DECIMAL(38, 20) FROM doubles;
+
+
+query
+SELECT count(*) AS numbers, count(*) FILTER (by_value <> by_exact) AS misplaced
+FROM (SELECT dense_rank() OVER (ORDER BY v) AS by_value, dense_rank() OVER (ORDER BY exact) AS by_exact FROM numbers);
+----
+numbers	misplaced
+36000	0
+
+
+query
+SELECT count(*) = (SELECT count(DISTINCT exact) FROM numbers) AS same FROM (SELECT DISTINCT v FROM numbers);
+----
+same
+t
+
+
+query
+SELECT count(*) = (SELECT count(*) FROM numbers AS a JOIN numbers AS b ON a.exact = b.exact) AS same
+FROM numbers AS a JOIN numbers AS b ON a.v = b.v;
+----
+same
+t
+
+
+# The numbers of a JSON document.
+query
+SELECT x, variant_typeof(x) AS type
+FROM (SELECT unnest(['1000000', '0.001', '2', '1.5', '1.50', '-3', '1e2', '100', '12345678901234567890123']::JSON[])::VARIANT AS x)
+ORDER BY x, type;
+----
+x	type
+-3	INT64
+0.001	DOUBLE
+1.5	DOUBLE
+1.5	DOUBLE
+2	INT64
+100.0	DOUBLE
+100	INT64
+1000000	INT64
+1.2345678901234568e22	DOUBLE
+
+
+# Every operator that compares, groups or joins.
+statement ok
+CREATE TABLE t (id INTEGER, v VARIANT);
+
+
+statement ok
+INSERT INTO t VALUES
+  (1, 1::INTEGER::VARIANT),
+  (2, 1::DOUBLE::VARIANT),
+  (3, 1::DECIMAL(5, 2)::VARIANT),
+  (4, 2.5::REAL::VARIANT),
+  (5, 2.5::DECIMAL(2, 1)::VARIANT),
+  (6, 10::BIGINT::VARIANT),
+  (7, 9.5::DOUBLE::VARIANT),
+  (8, NULL),
+  (9, '1'::VARIANT);
+
+
+query
+SELECT string_agg(id::VARCHAR, ',' ORDER BY v NULLS LAST, id) AS ascending, string_agg(id::VARCHAR, ',' ORDER BY v DESC NULLS LAST, id) AS descending FROM t;
+----
+ascending	descending
+1,2,3,4,5,7,6,9,8	9,6,7,4,5,1,2,3,8
+
+
+query
+SELECT list(id ORDER BY id) AS ids FROM t GROUP BY v ORDER BY v NULLS LAST;
+----
+ids
+{1,2,3}
+{4,5}
+{7}
+{6}
+{9}
+{8}
+
+
+query
+SELECT id FROM t ORDER BY v DESC NULLS LAST, id LIMIT 3;
+----
+id
+9
+6
+7
+
+
+query
+SELECT count(*) FROM (SELECT DISTINCT v FROM t);
+----
+count
+6
+
+
+query
+SELECT list(id ORDER BY id) AS ids FROM t WHERE v = 1;
+----
+ids
+{1,2,3}
+
+
+query
+SELECT list(id ORDER BY id) AS ids FROM t WHERE v IN (1::DOUBLE, 10::DOUBLE);
+----
+ids
+{1,2,3,6}
+
+
+query
+SELECT list(id ORDER BY id) AS ids FROM t WHERE v BETWEEN 1.5 AND 9.5::REAL;
+----
+ids
+{4,5,7}
+
+
+query
+SELECT list(id ORDER BY id) AS ids FROM t WHERE v < 2.5 AND v >= 1::DOUBLE;
+----
+ids
+{1,2,3}
+
+
+query
+SELECT a.id, list(b.id ORDER BY b.id) AS equal FROM t AS a JOIN t AS b ON a.v = b.v GROUP BY a.id ORDER BY a.id;
+----
+id	equal
+1	{1,2,3}
+2	{1,2,3}
+3	{1,2,3}
+4	{4,5}
+5	{4,5}
+6	{6}
+7	{7}
+9	{9}
+
+
+query
+SELECT a.id, list(b.id ORDER BY b.id) AS below FROM t AS a JOIN t AS b ON a.v > b.v GROUP BY a.id ORDER BY a.id;
+----
+id	below
+4	{1,2,3}
+5	{1,2,3}
+6	{1,2,3,4,5,7}
+7	{1,2,3,4,5}
+9	{1,2,3,4,5,6,7}
+
+
+query
+SELECT a.id, b.id AS nearest FROM t AS a ASOF JOIN (SELECT * FROM t WHERE id IN (1, 5, 7)) AS b ON a.v >= b.v ORDER BY a.id;
+----
+id	nearest
+1	1
+2	1
+3	1
+4	5
+5	5
+6	7
+7	7
+9	7
+
+
+query
+SELECT id FROM t WHERE v IN (SELECT x::DOUBLE::VARIANT FROM (VALUES (1), (10)) AS s(x)) ORDER BY id;
+----
+id
+1
+2
+3
+6
+
+
+query
+SELECT id, rank() OVER (ORDER BY v), count(*) OVER (PARTITION BY v) FROM t ORDER BY id;
+----
+id	rank	count
+1	1	3
+2	1	3
+3	1	3
+4	4	2
+5	4	2
+6	7	1
+7	6	1
+8	9	1
+9	8	1
+
+
+query
+SELECT count(*) FROM (SELECT v FROM t INTERSECT SELECT x::DOUBLE::VARIANT FROM (VALUES (1), (10), (11)) AS s(x));
+----
+count
+2
+
+
+query
+SELECT count(*) FROM (SELECT v FROM t EXCEPT SELECT x::DOUBLE::VARIANT FROM (VALUES (1), (10), (11)) AS s(x));
+----
+count
+4
+
+
+query
+SELECT count(*) FROM (SELECT v FROM t UNION SELECT x::DOUBLE::VARIANT FROM (VALUES (1), (10), (11)) AS s(x));
+----
+count
+7
+
+
+query
+SELECT min(v) AS min, max(v) AS max, arg_min(id, v) AS first, arg_max(id, v) AS last FROM t WHERE id IN (4, 6, 7);
+----
+min	max	first	last
+2.5	10	4	6
+
+
+query
+SELECT greatest(9.5::DOUBLE::VARIANT, 10::VARIANT) AS greatest, least(9.5::DOUBLE::VARIANT, 10::VARIANT) AS least, nullif(1::VARIANT, 1::DOUBLE::VARIANT) AS nullif;
+----
+greatest	least	nullif
+10	9.5	NULL
+
+
+query
+SELECT
+  (SELECT max(v) FROM (VALUES (2::INTEGER::VARIANT), (1.5::DOUBLE::VARIANT)) AS s(v)) AS max,
+  list_max([2::INTEGER::VARIANT, 1.5::DOUBLE::VARIANT]) AS list_max,
+  list_min([2::INTEGER::VARIANT, 1.5::DOUBLE::VARIANT]) AS list_min,
+  list_sort([2::INTEGER::VARIANT, 10::VARIANT, 1.5::DOUBLE::VARIANT]) AS list_sort,
+  2::VARIANT > ANY(ARRAY[1.5::DOUBLE::VARIANT, 9.5::DOUBLE::VARIANT]) AS any,
+  2::VARIANT > ALL(ARRAY[1.5::DOUBLE::VARIANT, 9.5::DOUBLE::VARIANT]) AS all;
+----
+max	list_max	list_min	list_sort	any	all
+2	2	1.5	{1.5,2,10}	t	f
+
+
+query
+SELECT ('{"a": 1000}'::JSON::VARIANT)['a'] > ('{"a": 0.5}'::JSON::VARIANT)['a'] AS fields, 1::VARIANT IS DISTINCT FROM 1::DOUBLE::VARIANT AS is_distinct, 1::VARIANT <> 1::DOUBLE::VARIANT AS unequal;
+----
+fields	is_distinct	unequal
+t	f	f
+
+
+# Numbers inside arrays and objects.
+query
+SELECT
+  [1, 2]::VARIANT = [1::DOUBLE, 2::DOUBLE]::VARIANT AS arrays_equal,
+  {'a': 1, 'b': [2.5]}::VARIANT = {'b': [2.5::DOUBLE], 'a': 1::REAL}::VARIANT AS objects_equal,
+  [9.5::DOUBLE]::VARIANT < [10]::VARIANT AS array_below,
+  [1::DOUBLE]::VARIANT < [1, 0]::VARIANT AS shorter_below,
+  ['12345678901234567890.5'::DECIMAL(38, 1), 1]::VARIANT < ['12345678901234567890.5'::DECIMAL(38, 1), 2]::VARIANT AS after_long_below;
+----
+arrays_equal	objects_equal	array_below	shorter_below	after_long_below
+t	t	t	t	t
+
+
+query
+SELECT
+  variant_contains([1::DOUBLE, 2.5::DOUBLE]::VARIANT, 1::VARIANT) AS integer_in_doubles,
+  variant_contains([1, 2]::VARIANT, 2::REAL::VARIANT) AS real_in_integers,
+  variant_contains([0.1::REAL]::VARIANT, 0.1::VARIANT) AS decimal_in_reals,
+  variant_contains({'a': {'b': 5}}::VARIANT, {'b': 5::DOUBLE}::VARIANT) AS object,
+  variant_contains(['NaN'::DOUBLE]::VARIANT, 'NaN'::REAL::VARIANT) AS nan,
+  variant_contains(['0.0'::DOUBLE]::VARIANT, '-0.0'::DOUBLE::VARIANT) AS zero,
+  variant_contains([1, 2]::VARIANT, 1.5::DOUBLE::VARIANT) AS absent,
+  variant_contains([1, 2]::VARIANT, '1'::VARIANT) AS text;
+----
+integer_in_doubles	real_in_integers	decimal_in_reals	object	nan	zero	absent	text
+t	t	t	t	t	t	f	f
+
+
+# Values of different kinds sort by kind, numbers after booleans and before strings.
+query
+SELECT variant_typeof(v) AS vtype
+FROM (VALUES
+    ({'a': 1}::VARIANT),
+    ([1]::VARIANT),
+    ('101'::BIT::VARIANT),
+    ('POINT(1 2)'::GEOMETRY::VARIANT),
+    (INTERVAL '1 day'::VARIANT),
+    ('10:00:00+01'::TIMETZ::VARIANT),
+    ('10:00:00'::TIME::VARIANT),
+    ('2026-01-01 00:00:00+00'::TIMESTAMPTZ::VARIANT),
+    ('2026-01-01 00:00:00'::TIMESTAMP::VARIANT),
+    ('2025-01-01'::DATE::VARIANT),
+    ('00000000-0000-0000-0000-000000000000'::UUID::VARIANT),
+    ('a'::BYTEA::VARIANT),
+    ('a'::VARIANT),
+    ('NaN'::DOUBLE::VARIANT),
+    (false::VARIANT)
+) AS t(v)
+ORDER BY v;
+----
+vtype
+BOOL_FALSE
+DOUBLE
+VARCHAR
+BLOB
+UUID
+DATE
+TIMESTAMP_MICROS
+TIMESTAMP_MICROS_TZ
+TIME_MICROS
+TIME_MICROS_TZ
+INTERVAL
+GEOMETRY
+BITSTRING
+ARRAY(1)
+OBJECT(a)

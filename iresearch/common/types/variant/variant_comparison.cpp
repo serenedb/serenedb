@@ -11,13 +11,19 @@
 
 #include "iresearch/common/types/variant_comparison.hpp"
 
-#include <absl/strings/str_cat.h>
-
+#include <cmath>
+#include <compare>
+#include <limits>
 #include <magic_enum/magic_enum.hpp>
 
+#include "fast_float/fast_float.h"
+#include "iresearch/common/number_text_float.hpp"
+#include "iresearch/common/operator/comparison_operators.hpp"
+#include "iresearch/common/radix.hpp"
 #include "iresearch/common/types/bignum.hpp"
 #include "iresearch/common/types/uhugeint.hpp"
 #include "iresearch/common/types/variant_iterator.hpp"
+#include "iresearch/utils/shared.hpp"
 
 namespace duckdb {
 namespace {
@@ -27,80 +33,206 @@ constexpr int64_t NANOS_PER_MILLI = 1000000;
 constexpr int64_t NANOS_PER_SEC = 1000000000;
 constexpr int64_t NANOS_PER_DAY = 86400LL * NANOS_PER_SEC;
 
-//! Build a number key from a sign, the decimal digits of the magnitude (no
-//! leading zeros, as e.g. produced by Uhugeint::ToString) and a base-10 scale
-//! (value = magnitude / 10^scale)
-VariantNumberKey BuildNumberKey(bool negative,
-                                std::string_view magnitude_digits,
-                                int64_t scale) {
-  VariantNumberKey key;
-  // find the first non-zero digit (magnitude strings have no leading zeros, but
-  // be defensive)
-  idx_t first = 0;
-  while (first < magnitude_digits.size() && magnitude_digits[first] == '0') {
-    first++;
-  }
-  if (first == magnitude_digits.size()) {
-    // the value is zero
-    key.number_class = 1;
-    key.adjusted_exponent = 0;
-    return key;
-  }
-  key.number_class = negative ? 0 : 2;
-  // position of the leading digit: (#digits after leading zeros - 1) - scale
-  key.adjusted_exponent =
-    static_cast<int64_t>(magnitude_digits.size() - first) - 1 - scale;
-  // strip trailing zeros (keep at least the leading digit)
-  idx_t last = magnitude_digits.size();
-  while (last > first + 1 && magnitude_digits[last - 1] == '0') {
-    last--;
-  }
-  key.digits = magnitude_digits.substr(first, last - first);
-  return key;
+constexpr uint64_t MAX_EXACT_INTEGER = uint64_t(1)
+                                       << std::numeric_limits<double>::digits;
+constexpr uint64_t MAX_EXACT_DECIMAL =
+  NumberText::POW10[std::numeric_limits<double>::digits10] - 1;
+
+constexpr data_t DIGITS_FOLLOW = 0xFF;
+
+struct SignificantDigits {
+  SignificantDigits() = default;
+  SignificantDigits(std::string_view text, int64_t last_exponent)
+    : exponent(last_exponent + static_cast<int64_t>(text.size()) - 1),
+      digits(text.substr(0, text.find_last_not_of('0') + 1)) {}
+
+  int64_t exponent = 0;
+  std::string_view digits;
+
+  auto operator<=>(const SignificantDigits& other) const = default;
+};
+
+void AppendDouble(uint64_t encoded, std::string& key) {
+  data_t bytes[sizeof(encoded)];
+  Radix::EncodeData<uint64_t>(bytes, encoded);
+  key.append(const_char_ptr_cast(bytes), sizeof(bytes));
 }
 
-//! Decompose a 128-bit signed value (hugeint) into (sign, magnitude)
-uhugeint_t HugeintMagnitude(const hugeint_t value, bool& negative) {
-  negative = value.upper < 0;
-  uint64_t hi = static_cast<uint64_t>(value.upper);
-  uint64_t lo = value.lower;
+void AppendDigits(bool negative, const SignificantDigits& number,
+                  std::string& key) {
+  const auto digits = number.digits;
+  const idx_t pairs = (digits.size() + 1) / 2;
+  key.push_back(static_cast<char>(DIGITS_FOLLOW));
+  const auto start = key.size();
+  key.resize_and_overwrite(start + sizeof(int32_t) + pairs, [&](char* data,
+                                                                size_t size) {
+    auto* out = data + start;
+    Radix::EncodeData<int32_t>(data_ptr_cast(out),
+                               static_cast<int32_t>(number.exponent));
+    out += sizeof(int32_t);
+    for (idx_t i = 0; i < pairs; i++) {
+      const auto high = digits[2 * i] - '0';
+      const auto low = 2 * i + 1 < digits.size() ? digits[2 * i + 1] - '0' : 0;
+      out[i] = static_cast<char>((high * 10 + low) * 2 + (i + 1 < pairs));
+    }
+    if (negative) {
+      for (auto i = start; i < size; i++) {
+        data[i] = static_cast<char>(~data[i]);
+      }
+    }
+    return size;
+  });
+}
+
+IRS_NO_INLINE void AppendLongNumber(double nearest,
+                                    const SignificantDigits& number,
+                                    std::string& key) {
+  const bool negative = std::signbit(nearest);
+  auto order = std::strong_ordering::less;
+  if (std::isfinite(nearest)) {
+    const auto shortest = fmt::zmij::to_decimal(std::abs(nearest));
+    char text[NumberText::SLACK];
+    const auto* end = NumberText::WriteUnsigned(shortest.sig, text);
+    order = number <=> SignificantDigits({text, end}, shortest.exp);
+  }
   if (negative) {
-    // two's complement negate to get the magnitude
-    hi = ~hi;
-    lo = ~lo;
-    if (++lo == 0) {
-      ++hi;
-    }
+    order = 0 <=> order;
   }
-  return uhugeint_t(hi, lo);
+  AppendDouble(Radix::EncodeDouble(nearest) - (order < 0), key);
+  if (order != 0) {
+    AppendDigits(negative, number, key);
+  }
 }
 
-//! Decimal-digit string of a 128-bit magnitude. Uses a cheap 64-bit conversion
-//! when the value fits in 64 bits, avoiding the slower 128-bit
-//! Uhugeint::ToString.
-std::string MagnitudeToString(uhugeint_t magnitude) {
-  if (magnitude.upper == 0) {
-    return absl::StrCat(magnitude.lower);
-  }
-  return Uhugeint::ToString(magnitude);
+template<typename VISIT>
+IRS_NO_INLINE void VisitLongDecimal(double nearest, uint64_t significand,
+                                    int exponent, VISIT& visit) {
+  char text[NumberText::SLACK];
+  const auto* end = NumberText::WriteUnsigned(significand, text);
+  visit(nearest, SignificantDigits({text, end}, exponent));
 }
 
-//! Build a number key from a native (<= 64-bit) integer value, computing the
-//! magnitude in 64-bit arithmetic instead of widening every value to
-//! uhugeint_t.
-template<typename T>
-VariantNumberKey IntegerNumberKey(T value) {
-  bool negative = false;
-  auto magnitude = static_cast<uint64_t>(value);
-  if constexpr (std::is_signed_v<T>) {
-    if (value < 0) {
-      negative = true;
-      magnitude =
-        static_cast<uint64_t>(0) -
-        magnitude;  // unsigned negate -> |value| (also handles the minimum)
-    }
+template<typename VISIT>
+void VisitDecimal(bool negative, uint64_t significand, int exponent,
+                  VISIT& visit) {
+  const auto magnitude =
+    exponent == 0 ? static_cast<double>(significand)
+                  : fast_float::integer_times_pow10(significand, exponent);
+  const auto nearest = negative ? -magnitude : magnitude;
+  if (significand <= (exponent == 0 ? MAX_EXACT_INTEGER : MAX_EXACT_DECIMAL)) {
+    visit(nearest, SignificantDigits());
+    return;
   }
-  return BuildNumberKey(negative, absl::StrCat(magnitude), 0);
+  VisitLongDecimal(nearest, significand, exponent, visit);
+}
+
+template<typename VISIT>
+IRS_NO_INLINE void VisitDecimal(bool negative, NumberText::Wide significand,
+                                int exponent, VISIT& visit) {
+  if (significand.upper == 0) {
+    VisitDecimal(negative, significand.lower, exponent, visit);
+    return;
+  }
+  char text[2 * NumberText::SLACK];
+  auto* digits_end = NumberText::WriteUnsigned(
+    uhugeint_t(significand.upper, significand.lower), text);
+  *digits_end = 'e';
+  const auto* end = NumberText::WriteSigned(int64_t(exponent), digits_end + 1);
+  double nearest;
+  fast_float::from_chars(text, end, nearest);
+  visit(negative ? -nearest : nearest,
+        SignificantDigits({text, digits_end}, exponent));
+}
+
+template<typename T, typename VISIT>
+void VisitInteger(T value, int exponent, VISIT& visit) {
+  VisitDecimal(value < 0, NumberText::Magnitude(value), exponent, visit);
+}
+
+template<typename VISIT>
+IRS_NO_INLINE void VisitBignum(bignum_t value, VISIT& visit) {
+  const auto text = Bignum::BignumToVarchar(value);
+  double nearest;
+  fast_float::from_chars(text.data(), text.data() + text.size(), nearest);
+  visit(nearest, SignificantDigits(
+                   std::string_view(text).substr(text.starts_with('-')), 0));
+}
+
+template<typename VISIT>
+void VisitFloat(float value, VISIT& visit) {
+  if (!std::isfinite(value)) {
+    visit(value, SignificantDigits());
+    return;
+  }
+  const auto shortest = fmt::zmij::to_decimal(value);
+  const auto magnitude =
+    fast_float::integer_times_pow10(shortest.sig, shortest.exp);
+  visit(shortest.negative ? -magnitude : magnitude, SignificantDigits());
+}
+
+template<typename VISIT>
+void VisitNumber(VariantLogicalType type_id, const VariantNode& node,
+                 VISIT&& visit) {
+  switch (type_id) {
+    case VariantLogicalType::INT8:
+      return VisitInteger(Load<int8_t>(node.GetDataPointer()), 0, visit);
+    case VariantLogicalType::INT16:
+      return VisitInteger(Load<int16_t>(node.GetDataPointer()), 0, visit);
+    case VariantLogicalType::INT32:
+      return VisitInteger(Load<int32_t>(node.GetDataPointer()), 0, visit);
+    case VariantLogicalType::INT64:
+      return VisitInteger(Load<int64_t>(node.GetDataPointer()), 0, visit);
+    case VariantLogicalType::INT128:
+      return VisitInteger(Load<hugeint_t>(node.GetDataPointer()), 0, visit);
+    case VariantLogicalType::UINT8:
+      return VisitInteger(Load<uint8_t>(node.GetDataPointer()), 0, visit);
+    case VariantLogicalType::UINT16:
+      return VisitInteger(Load<uint16_t>(node.GetDataPointer()), 0, visit);
+    case VariantLogicalType::UINT32:
+      return VisitInteger(Load<uint32_t>(node.GetDataPointer()), 0, visit);
+    case VariantLogicalType::UINT64:
+      return VisitInteger(Load<uint64_t>(node.GetDataPointer()), 0, visit);
+    case VariantLogicalType::UINT128: {
+      const auto value = Load<uhugeint_t>(node.GetDataPointer());
+      return VisitDecimal(false, NumberText::Wide{value.upper, value.lower}, 0,
+                          visit);
+    }
+    case VariantLogicalType::DECIMAL: {
+      const auto decimal = node.GetDecimal();
+      const auto exponent = -static_cast<int>(decimal.scale);
+      switch (decimal.GetPhysicalType()) {
+        case PhysicalType::INT16:
+          return VisitInteger(Load<int16_t>(decimal.value_ptr), exponent,
+                              visit);
+        case PhysicalType::INT32:
+          return VisitInteger(Load<int32_t>(decimal.value_ptr), exponent,
+                              visit);
+        case PhysicalType::INT64:
+          return VisitInteger(Load<int64_t>(decimal.value_ptr), exponent,
+                              visit);
+        default:
+          return VisitInteger(Load<hugeint_t>(decimal.value_ptr), exponent,
+                              visit);
+      }
+    }
+    case VariantLogicalType::BIGNUM:
+      return VisitBignum(bignum_t(node.GetString()), visit);
+    case VariantLogicalType::FLOAT:
+      return VisitFloat(Load<float>(node.GetDataPointer()), visit);
+    case VariantLogicalType::DOUBLE:
+      return visit(Load<double>(node.GetDataPointer()), SignificantDigits());
+    default:
+      throw InternalException("%s is not a number type of VARIANT",
+                              magic_enum::enum_name(type_id));
+  }
+}
+
+double NearestDouble(VariantLogicalType type_id, const VariantNode& node) {
+  double result;
+  VisitNumber(type_id, node, [&](double nearest, const SignificantDigits&) {
+    result = nearest;
+  });
+  return result;
 }
 
 }  // namespace
@@ -112,8 +244,7 @@ VariantComparisonType GetVariantComparisonType(VariantLogicalType type) {
     case VariantLogicalType::BOOL_TRUE:
     case VariantLogicalType::BOOL_FALSE:
       return VariantComparisonType::BOOLEAN;
-      // all integers, decimals and bignums fold into a single NUMBER rank
-      // (compared by numeric value)
+      // all numbers fold into a single NUMBER rank (compared by numeric value)
     case VariantLogicalType::INT8:
     case VariantLogicalType::INT16:
     case VariantLogicalType::INT32:
@@ -126,11 +257,9 @@ VariantComparisonType GetVariantComparisonType(VariantLogicalType type) {
     case VariantLogicalType::UINT128:
     case VariantLogicalType::DECIMAL:
     case VariantLogicalType::BIGNUM:
-      return VariantComparisonType::NUMBER;
-      // FLOAT and DOUBLE fold into a single REAL rank
     case VariantLogicalType::FLOAT:
     case VariantLogicalType::DOUBLE:
-      return VariantComparisonType::REAL;
+      return VariantComparisonType::NUMBER;
     case VariantLogicalType::VARCHAR:
       return VariantComparisonType::VARCHAR;
     case VariantLogicalType::BLOB:
@@ -172,82 +301,36 @@ VariantComparisonType GetVariantComparisonType(VariantLogicalType type) {
                                     magic_enum::enum_name(type));
   }
 }
-double VariantGetRealValue(VariantLogicalType type_id,
-                           const VariantNode& node) {
-  switch (type_id) {
-    case VariantLogicalType::FLOAT:
-      // fold FLOAT into the REAL rank by widening to double (lossless)
-      return static_cast<double>(node.GetData<float>());
-    case VariantLogicalType::DOUBLE:
-      return node.GetData<double>();
-    default:
-      throw InternalException("VariantGetRealValue called on non-REAL type");
-  }
+
+void VariantAppendNumberKey(VariantLogicalType type_id, const VariantNode& node,
+                            std::string& key) {
+  VisitNumber(type_id, node,
+              [&](double nearest, const SignificantDigits& number) {
+                if (number.digits.empty()) {
+                  AppendDouble(Radix::EncodeDouble(nearest), key);
+                } else {
+                  AppendLongNumber(nearest, number, key);
+                }
+              });
 }
 
-VariantNumberKey VariantGetNumberKey(VariantLogicalType type_id,
-                                     const VariantNode& node) {
-  switch (type_id) {
-    case VariantLogicalType::DECIMAL: {
-      const auto decimal_data = node.GetDecimal();
-      const auto unscaled = [&]() -> hugeint_t {
-        switch (decimal_data.GetPhysicalType()) {
-          case PhysicalType::INT16:
-            return hugeint_t(Load<int16_t>(decimal_data.value_ptr));
-          case PhysicalType::INT32:
-            return hugeint_t(Load<int32_t>(decimal_data.value_ptr));
-          case PhysicalType::INT64:
-            return hugeint_t(Load<int64_t>(decimal_data.value_ptr));
-          default:
-            return Load<hugeint_t>(decimal_data.value_ptr);
-        }
-      }();
-      bool negative;
-      const auto magnitude = HugeintMagnitude(unscaled, negative);
-      return BuildNumberKey(negative, MagnitudeToString(magnitude),
-                            decimal_data.scale);
-    }
-    case VariantLogicalType::BIGNUM: {
-      const auto bignum_blob = node.GetString();
-      const auto decimal_string =
-        Bignum::BignumToVarchar(bignum_t(bignum_blob));
-      const bool negative = !decimal_string.empty() && decimal_string[0] == '-';
-      const idx_t offset = negative ? 1 : 0;
-      return BuildNumberKey(negative,
-                            std::string_view(decimal_string).substr(offset), 0);
-    }
-    // integer types - use the native width for the magnitude, only widening to
-    // 128-bit when necessary
-    case VariantLogicalType::INT8:
-      return IntegerNumberKey(Load<int8_t>(node.GetDataPointer()));
-    case VariantLogicalType::INT16:
-      return IntegerNumberKey(Load<int16_t>(node.GetDataPointer()));
-    case VariantLogicalType::INT32:
-      return IntegerNumberKey(Load<int32_t>(node.GetDataPointer()));
-    case VariantLogicalType::INT64:
-      return IntegerNumberKey(Load<int64_t>(node.GetDataPointer()));
-    case VariantLogicalType::UINT8:
-      return IntegerNumberKey(Load<uint8_t>(node.GetDataPointer()));
-    case VariantLogicalType::UINT16:
-      return IntegerNumberKey(Load<uint16_t>(node.GetDataPointer()));
-    case VariantLogicalType::UINT32:
-      return IntegerNumberKey(Load<uint32_t>(node.GetDataPointer()));
-    case VariantLogicalType::UINT64:
-      return IntegerNumberKey(Load<uint64_t>(node.GetDataPointer()));
-    case VariantLogicalType::INT128: {
-      bool negative;
-      const auto magnitude =
-        HugeintMagnitude(Load<hugeint_t>(node.GetDataPointer()), negative);
-      return BuildNumberKey(negative, MagnitudeToString(magnitude), 0);
-    }
-    case VariantLogicalType::UINT128:
-      return BuildNumberKey(
-        false, MagnitudeToString(Load<uhugeint_t>(node.GetDataPointer())), 0);
-    default:
-      throw InternalException(
-        "VariantGetNumberKey called on non-number type %s",
-        magic_enum::enum_name(type_id));
+bool VariantNumbersEqual(VariantLogicalType left_type, const VariantNode& left,
+                         VariantLogicalType right_type,
+                         const VariantNode& right) {
+  if (left_type == VariantLogicalType::FLOAT &&
+      right_type == VariantLogicalType::FLOAT) {
+    return Equals::Operation(Load<float>(left.GetDataPointer()),
+                             Load<float>(right.GetDataPointer()));
   }
+  if (!Equals::Operation(NearestDouble(left_type, left),
+                         NearestDouble(right_type, right))) {
+    return false;
+  }
+  std::string left_key;
+  std::string right_key;
+  VariantAppendNumberKey(left_type, left, left_key);
+  VariantAppendNumberKey(right_type, right, right_key);
+  return left_key == right_key;
 }
 
 hugeint_t VariantGetTimestampValue(VariantLogicalType type_id,

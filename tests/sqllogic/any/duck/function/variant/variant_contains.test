@@ -216,7 +216,8 @@ SELECT
 ----
 t	t	f
 
-# Number values compare by normalized value, while NUMBER and REAL remain distinct categories.
+# Number values compare by normalized value. In SereneDB so do FLOAT and DOUBLE with the others, while DuckDB keeps NUMBER and REAL distinct categories.
+onlyif duckdb
 query
 SELECT
     variant_contains('100000000000000000000000000000000000000'::BIGNUM::VARIANT,
@@ -224,6 +225,15 @@ SELECT
     variant_contains(1::INTEGER::VARIANT, 1::DOUBLE::VARIANT);
 ----
 t	f
+
+skipif duckdb
+query
+SELECT
+    variant_contains('100000000000000000000000000000000000000'::BIGNUM::VARIANT,
+                     '100000000000000000000000000000000000000.0'::BIGNUM::VARIANT),
+    variant_contains(1::INTEGER::VARIANT, 1::DOUBLE::VARIANT);
+----
+t	t
 
 # Signed, zero, fractional, and BIGNUM values compare across NUMBER types.
 query
@@ -235,7 +245,7 @@ SELECT
 ----
 t	t	t	f
 
-# FLOAT and DOUBLE compare by their normalized REAL value.
+# FLOAT and DOUBLE compare by value.
 query
 SELECT
     variant_contains(1.5::FLOAT::VARIANT, 1.5::DOUBLE::VARIANT),

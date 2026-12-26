@@ -40,6 +40,20 @@ Fields can be extracted from nested `VARIANT` values using dot notation or the `
 
 <SqlLogicTest id="reference/sql/types/variant/example_004" />
 
+## Comparing and Sorting
+
+Numbers compare by value, whatever their types are. An `INTEGER`, a `DECIMAL` and a `DOUBLE` that hold the same number are equal in conditions, in joins and in `GROUP BY`, also inside arrays and objects. `ORDER BY` sorts them together:
+
+<SqlLogicTest id="reference/sql/types/variant/sort_numbers" />
+
+The string `'20'` is not a number, so a comparison with `20` doesn't find it:
+
+<SqlLogicTest id="reference/sql/types/variant/compare_number" />
+
+A `REAL` or a `DOUBLE` counts as the decimal number it prints as, so `0.1::REAL` is equal to `0.1`. `NaN` is equal to itself and greater than every other number, `Infinity` included.
+
+Values of different kinds are never equal and sort by kind: booleans, numbers, strings, `BYTEA`, `UUID`, dates and timestamps, timestamps with time zone, times, times with time zone, intervals, geometries, bit strings, arrays, objects.
+
 ## Parquet Support
 
 SereneDB supports reading and writing `VARIANT` types from [Parquet files](../../../data/formats/parquet.md), including _shredding,_ a technique that stores nested data as flat values for more efficient access.

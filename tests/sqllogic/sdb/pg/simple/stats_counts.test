@@ -1,3 +1,5 @@
+control substitution on
+
 statement ok
 CREATE TABLE stats_counts (id INTEGER, n INTEGER, name TEXT, list INTEGER[]) WITH (compaction_interval = 0)
 
@@ -25,6 +27,13 @@ SELECT stats(m)::VARCHAR AS m, stats(place)::VARCHAR AS place FROM (SELECT n AS 
 ----
 m	place
 {'max': 9, 'min': 5, 'null_count': 1, 'sum': 21, 'value_count': 3}	{'null_count': NULL, 'value_count': NULL}
+
+# a LIMIT is not taken into account
+query
+SELECT stats(n)::VARCHAR AS n FROM (SELECT n FROM stats_counts LIMIT 2) LIMIT 1
+----
+n
+{'max': 9, 'min': 5, 'null_count': 1, 'sum': 21, 'value_count': 3}
 
 # with other rows, or as part of an expression, only their absence is known
 query
@@ -61,7 +70,7 @@ query
 SELECT stats(nullif(n, 5))::VARCHAR AS nulled, stats(list[1])::VARCHAR AS first, stats(CASE WHEN id > 1 THEN n ELSE id END)::VARCHAR AS either, stats(coalesce(n, id))::VARCHAR AS filled, stats(-id)::VARCHAR AS negative FROM stats_counts LIMIT 1
 ----
 nulled	first	either	filled	negative
-{'max': 9, 'min': 5, 'null_count': NULL, 'value_count': NULL}	{'max': 3, 'min': 1, 'null_count': NULL, 'value_count': NULL}	{'max': 9, 'min': 1, 'null_count': NULL, 'value_count': NULL}	{'max': 9, 'min': 1, 'null_count': 0, 'value_count': NULL}	{'max': -1, 'min': -4, 'null_count': 0, 'value_count': NULL}
+{'max': 9, 'min': 5, 'null_count': NULL, 'value_count': NULL}	{'max': 3, 'min': 1, 'null_count': NULL, 'value_count': NULL}	{'max': 9, 'min': 1, 'null_count': NULL, 'value_count': NULL}	{'max': 9, 'min': 1, 'null_count': NULL, 'value_count': NULL}	{'max': -1, 'min': -4, 'null_count': 0, 'value_count': NULL}
 
 query
 SELECT stats(m)::VARCHAR AS m, stats(id)::VARCHAR AS id FROM (SELECT nullif(n, 5) AS m, id FROM stats_counts) LIMIT 1
@@ -90,3 +99,51 @@ n	id
 
 statement ok
 DROP TABLE stats_counts
+
+# nested columns count their rows, and their fields and elements too
+statement ok
+CREATE TABLE stats_nested (pair STRUCT(a INTEGER, b TEXT), list INTEGER[], two INTEGER[2], any_value VARIANT) WITH (compaction_interval = 0)
+
+statement ok
+INSERT INTO stats_nested VALUES ({'a': 1, 'b': 'x'}, [1, NULL], [1, 2], 1::VARIANT), ({'a': NULL, 'b': 'yz'}, [], [3, 4], 2::VARIANT)
+
+statement ok
+VACUUM (FLUSH_TABLE) stats_nested
+
+query
+SELECT stats(pair)::VARCHAR AS pair FROM stats_nested LIMIT 1
+----
+pair
+{'child_stats': {'a': {'max': 1, 'min': 1, 'null_count': 1, 'sum': 1, 'value_count': 1}, 'b': {'has_unicode': false, 'max': yz, 'max_string_length': 2, 'min': x, 'min_string_length': 1, 'null_count': 0, 'total_string_length': 3, 'value_count': 2}}, 'null_count': 0, 'value_count': 2}
+
+query
+SELECT stats(list)::VARCHAR AS list, stats(two)::VARCHAR AS two, (stats(any_value)).value_count AS variants FROM stats_nested LIMIT 1
+----
+list	two	variants
+{'child_stats': {'max': 1, 'min': 1, 'null_count': 1, 'sum': 1, 'value_count': 1}, 'null_count': 0, 'value_count': 2}	{'child_stats': {'max': 4, 'min': 1, 'null_count': 0, 'sum': 10, 'value_count': 4}, 'null_count': 0, 'value_count': 2}	2
+
+# the counts and the bounds outlive the next segment
+statement ok
+INSERT INTO stats_nested VALUES (NULL, NULL, [5, 6], NULL), ({'a': 7, 'b': 'z'}, [8], [7, 8], 3::VARIANT)
+
+statement ok
+VACUUM (FLUSH_TABLE) stats_nested
+
+query
+SELECT pair.null_count AS nulls, pair.value_count AS pairs, pair.child_stats.a.max AS a, list.null_count AS list_nulls, list.value_count AS lists, list.child_stats.max AS element, list.child_stats.value_count AS elements, two.child_stats.value_count AS in_arrays FROM (SELECT stats(pair) AS pair, stats(list) AS list, stats(two) AS two FROM stats_nested LIMIT 1) s
+----
+nulls	pairs	a	list_nulls	lists	element	elements	in_arrays
+1	3	7	1	3	8	2	8
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, [1, NULL]), (2, NULL), (3, [])) v(id, list)) TO '${__TEST_DIR__}/stats_counts.parquet'
+
+# the footer of a Parquet file counts a missing and an empty list as a NULL element
+query
+SELECT stats(id)::VARCHAR AS id, stats(list)::VARCHAR AS list FROM read_parquet('${__TEST_DIR__}/stats_counts.parquet') LIMIT 1
+----
+id	list
+{'max': 3, 'min': 1, 'null_count': 0, 'value_count': 3}	{'child_stats': {'max': 1, 'min': 1, 'null_count': NULL, 'value_count': NULL}, 'null_count': NULL, 'value_count': NULL}
+
+statement ok
+DROP TABLE stats_nested

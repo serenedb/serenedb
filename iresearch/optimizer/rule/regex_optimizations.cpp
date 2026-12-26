@@ -13,6 +13,8 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <vector>
+
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/scalar/regexp.hpp"
@@ -96,9 +98,14 @@ static LikeString GetLikeStringEscaped(re2::Regexp* regexp,
 
 static LikeString LikeMatchFromRegex(re2::RE2& pattern) {
   LikeString ret = LikeString();
-  auto num_subs = pattern.Regexp()->nsub();
-  auto subs = pattern.Regexp()->sub();
-  auto cur_sub_index = 0;
+  std::vector<re2::Regexp*> subs(
+    pattern.Regexp()->sub(),
+    pattern.Regexp()->sub() + pattern.Regexp()->nsub());
+  std::erase_if(subs,
+                [](auto* sub) { return sub->op() == re2::kRegexpEmptyMatch; });
+  const auto num_subs = subs.size();
+  ret.exists = num_subs != 0;
+  size_t cur_sub_index = 0;
   while (cur_sub_index < num_subs) {
     switch (subs[cur_sub_index]->op()) {
       case re2::kRegexpAnyChar:
@@ -107,8 +114,9 @@ static LikeString LikeMatchFromRegex(re2::RE2& pattern) {
         break;
       case re2::kRegexpStar:
         // .* is a Star operator is a anyChar operator as a child.
-        // any other child operator would represent a pattern LIKE cannot match.
-        if (subs[cur_sub_index]->nsub() == 1 &&
+        // any other child operator would represent a pattern LIKE cannot match,
+        // except at an edge, where it can match nothing.
+        if (cur_sub_index == 0 || cur_sub_index + 1 == num_subs ||
             subs[cur_sub_index]->sub()[0]->op() == re2::kRegexpAnyChar) {
           ret.like_string += "%";
           break;
@@ -117,9 +125,6 @@ static LikeString LikeMatchFromRegex(re2::RE2& pattern) {
         return ret;
       case re2::kRegexpLiteralString:
       case re2::kRegexpLiteral: {
-        // if this is the only matching op, we should have directly called
-        // GetEscapedLikeString
-        D_ASSERT(!(cur_sub_index == 0 && cur_sub_index + 1 == num_subs));
         // if the kRegexpLiteral or kRegexpLiteralString is the only op to match
         // the string can directly be converted into a contains
         LikeString escaped_like_string =
@@ -136,18 +141,16 @@ static LikeString LikeMatchFromRegex(re2::RE2& pattern) {
       case re2::kRegexpBeginText:
         // anchors are represented by the absence of a leading / trailing '%',
         // so they must be at the edges
-        if (cur_sub_index != 0) {
+        if (cur_sub_index != 0 || num_subs == 1) {
           ret.exists = false;
           return ret;
         }
         break;
       case re2::kRegexpEndText:
-        if (cur_sub_index + 1 != num_subs) {
+        if (cur_sub_index + 1 != num_subs || num_subs == 1) {
           ret.exists = false;
           return ret;
         }
-        break;
-      case re2::kRegexpEmptyMatch:
         break;
       default:
         // some other regexp op that doesn't have an equivalent to a like string

@@ -83,6 +83,7 @@ endif()
 message(STATUS "SERENEDB PLAIN VERSION: ${SERENEDB_PLAIN_VERSION}")
 message(STATUS "SERENEDB VERSION: ${SERENEDB_VERSION}")
 
+set(CMAKE_CXX_FLAGS_INIT "-nostdinc++ -nostdlib++")
 project(
     serenedb
     LANGUAGES CXX C ASM

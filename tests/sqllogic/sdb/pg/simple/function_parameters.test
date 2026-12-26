@@ -61,6 +61,24 @@ A [red] fox and a blue fox	{2,5}
 
 
 statement ok
+PREPARE fpa_query AS SELECT ts_offsets('fpa_dict', 'the quick fox', $1) AS at, ts_highlight('fpa_dict', 'the quick fox', $1) AS found;
+
+
+query
+EXECUTE fpa_query('quick');
+----
+at	found
+{4,9}	the <b>quick</b> fox
+
+
+query
+EXECUTE fpa_query('fox');
+----
+at	found
+{10,13}	the quick <b>fox</b>
+
+
+statement ok
 PREPARE fpa_tokens AS SELECT split_text('Red Fox', case := $1) AS words, generate_ngrams('abc', min_gram := $2, max_gram := 2) AS ngrams, length(minhash(ARRAY['a', 'b', 'c'], $3)::text) > 2 AS hashed;
 
 

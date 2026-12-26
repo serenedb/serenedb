@@ -121,7 +121,7 @@ SELECT count(*) FROM expression_t WHERE mixed_nullable < b OR a < 0;
 # Throwing and volatile expressions are not admitted for row-group pruning
 # Multi-column OR filters are canonical across equivalent subplans
 statement ok
-PRAGMA explain_output='optimized_only';
+SET explain_output='optimized_only';
 
 statement ok
 SET explain_output_format = 'CLI'

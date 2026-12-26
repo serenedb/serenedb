@@ -131,8 +131,8 @@ statement error
 select course, count(*) from students group by rollup () order by 1, 2;
 
 
-statement error Scalar Function with name rollup does not exist
+statement error function "rollup" does not exist
 select course, count(*) from students group by rollup (rollup (course)) order by 1, 2;
 
-statement error Scalar Function with name grouping_sets does not exist
+statement error function "grouping_sets" does not exist
 select course, count(*) from students group by rollup (grouping_sets (course)) order by 1, 2;

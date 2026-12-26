@@ -145,7 +145,7 @@ connection c_v user=own_acl_vedernikoff password=own_acl_vedernikoff_pw
 statement error
 SELECT id FROM own_mop_babsky;
 ----
-db error: ERROR: Table with name own_mop_babsky does not exist!<slt:ignore>
+db error: ERROR: relation "own_mop_babsky" does not exist<slt:ignore>
 
 
 query

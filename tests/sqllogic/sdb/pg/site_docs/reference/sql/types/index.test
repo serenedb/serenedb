@@ -363,6 +363,17 @@ SELECT
 two_lines	accent
 first line\nsecond line	café
 
+# DOCS_TEST: escapes_continued
+
+# DOCS_TEST_BODY
+
+query
+SELECT E'Ships within two days,\n'
+    'and it\'s free of charge' AS note;
+----
+note
+Ships within two days,\nand it's free of charge
+
 # DOCS_TEST_END
 
 query

@@ -36,7 +36,6 @@
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/index/merge/sort_spec.hpp>
 #include <iresearch/index/segment_session.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <limits>
 #include <map>
 #include <memory>
@@ -222,7 +221,6 @@ void BM_Flush(benchmark::State& state) {
     state.ResumeTiming();
     static constinit std::atomic<uint64_t> dirs{0};
     const tests::IndexDir dir{
-      irs::Runtime::Get().Db(),
       absl::StrCat(duckdb::MemoryFileSystem::PREFIX, "sorted_flush/",
                    dirs.fetch_add(1, std::memory_order_relaxed))};
     tests::IndexOptions options;

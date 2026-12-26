@@ -25,6 +25,7 @@
 #include <iresearch/duckdb.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/buffer/buffer_pool.hpp>
+#include <iresearch/storage/object_cache.hpp>
 #include <span>
 #include <string>
 #include <thread>
@@ -42,10 +43,9 @@ namespace {
 using namespace tests::fuzz;
 using irs::analysis::TokenizerPool;
 
-std::shared_ptr<TokenizerPool> GetPool(duckdb::DatabaseInstance& db,
-                                       std::string_view key, const Spec& spec,
+std::shared_ptr<TokenizerPool> GetPool(std::string_view key, const Spec& spec,
                                        duckdb::ClientContext& ctx) {
-  return TokenizerPool::Get(db, key, [&] {
+  return TokenizerPool::Get(key, [&] {
     return ::tests::Bound(spec.config(), duckdb::LogicalType{spec.input}, ctx);
   });
 }
@@ -79,7 +79,7 @@ void ExpectSame(std::span<const Result> want, std::span<const Result> got,
 }  // namespace
 
 TEST(TokenizerLifecycle, PooledInstancesStayEquivalent) {
-  duckdb::DuckDB db = ::tests::NewInstance();
+  duckdb::GlobalObjectCache::Get().EvictToReduceMemory(size_t{1} << 40);
   size_t pool_id = 0;
 
   for (const auto* spec : SelectedSpecs()) {
@@ -87,8 +87,7 @@ TEST(TokenizerLifecycle, PooledInstancesStayEquivalent) {
     const auto values = SpecCorpus(*spec, Seed(), 48);
 
     auto conn = Connect();
-    auto pool =
-      GetPool(*db.instance, std::to_string(pool_id++), *spec, *conn.context);
+    auto pool = GetPool(std::to_string(pool_id++), *spec, *conn.context);
     ASSERT_TRUE(pool);
     ASSERT_EQ(0u, pool->IdleCount());
 
@@ -121,11 +120,9 @@ TEST(TokenizerLifecycle, PooledInstancesStayEquivalent) {
 }
 
 TEST(TokenizerLifecycle, PoolCapDropsExcessInstances) {
-  duckdb::DuckDB db = ::tests::NewInstance();
   const auto* spec = SelectedSpecs().front();
   auto conn = Connect();
   const auto pool = std::make_shared<TokenizerPool>(
-    *db.instance,
     ::tests::Bound(spec->config(), duckdb::LogicalType{spec->input},
                    *conn.context),
     2);
@@ -138,12 +135,10 @@ TEST(TokenizerLifecycle, PoolCapDropsExcessInstances) {
 }
 
 TEST(TokenizerLifecycle, AnInstanceThePoolCannotChargeIsDropped) {
-  duckdb::DuckDB db = ::tests::NewInstance();
   auto conn = Connect();
   auto& root = duckdb::BufferPool::Get().Root();
   for (const auto* spec : SelectedSpecs()) {
     const auto pool = std::make_shared<TokenizerPool>(
-      *db.instance,
       ::tests::Bound(spec->config(), duckdb::LogicalType{spec->input},
                      *conn.context),
       1);
@@ -162,7 +157,6 @@ TEST(TokenizerLifecycle, AnInstanceThePoolCannotChargeIsDropped) {
 }
 
 TEST(TokenizerLifecycle, OnePoolPerDictionaryAcrossThreads) {
-  duckdb::DuckDB db = ::tests::NewInstance();
   const auto* spec = SelectedSpecs().front();
   const auto values = SpecCorpus(*spec, Seed(), 32);
 
@@ -179,7 +173,7 @@ TEST(TokenizerLifecycle, OnePoolPerDictionaryAcrossThreads) {
   for (unsigned t = 0; t < threads; ++t) {
     pool_threads.emplace_back([&] {
       auto worker_conn = Connect();
-      auto pool = GetPool(*db.instance, "shared", *spec, *worker_conn.context);
+      auto pool = GetPool("shared", *spec, *worker_conn.context);
       if (!pool) {
         ++failures;
         return;

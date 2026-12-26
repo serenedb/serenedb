@@ -21,9 +21,7 @@ struct RemapColumnInfo {
 	optional_idx default_index;
 	std::vector<RemapColumnInfo> child_remap_info;
 
-	inline bool operator==(const RemapColumnInfo &rhs) const {
-		return index == rhs.index && default_index == rhs.default_index && child_remap_info == rhs.child_remap_info;
-	};
+	bool operator==(const RemapColumnInfo &rhs) const = default;
 };
 
 struct RemapStructBindData : public FunctionData {
@@ -327,7 +325,7 @@ struct RemapEntry {
 		auto &target_type = target_entry->second.type;
 
 		bool source_is_nested = HasMappedChildren(source_type);
-		bool target_is_nested = HasMappedChildren(target_type) && (source_is_nested || !target_type.HasAlias());
+		bool target_is_nested = HasMappedChildren(target_type) && (source_is_nested || !target_type.IsNamed());
 		RemapEntry remap;
 		remap.index = entry->second.index;
 		remap.target_type = target_entry->second.type;

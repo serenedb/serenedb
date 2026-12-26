@@ -4,6 +4,7 @@
 #include "iresearch/icu/datetime/grego.hpp"
 
 #include <cmath>
+#include <numbers>
 
 namespace duckdb {
 namespace datetime {
@@ -180,7 +181,7 @@ int32_t ChineseCalendar::WinterSolstice(int32_t gyear) const {
 	const auto millis = DaysToMillis(double(Grego::FieldsToDay(gyear, 11, 1)));
 	Astronomer astronomer(millis);
 	const auto days = MillisToDays(astronomer.GetSunTime(Astronomer::WINTER_SOLSTICE, true));
-	if (days < NumericLimits<int32_t>::Minimum() || days > NumericLimits<int32_t>::Maximum()) {
+	if (days < std::numeric_limits<int32_t>::min() || days > std::numeric_limits<int32_t>::max()) {
 		Fail();
 		return 0;
 	}
@@ -191,7 +192,7 @@ int32_t ChineseCalendar::WinterSolstice(int32_t gyear) const {
 
 int32_t ChineseCalendar::GetMajorSolarTerm(int32_t days) const {
 	Astronomer astronomer(DaysToMillis(days));
-	auto term = (int32_t(6 * astronomer.GetSunLongitude() / 3.14159265358979323846) + 2) % 12;
+	auto term = (int32_t(6 * astronomer.GetSunLongitude() / std::numbers::pi) + 2) % 12;
 	if (term < 1) {
 		term += 12;
 	}
@@ -362,7 +363,7 @@ int64_t ChineseCalendar::ComputeMonthStart(int32_t eyear, int32_t month, bool is
 	// move a month outside of the year into range, adjusting the year with it
 	if (month < 0 || month > 11) {
 		const auto years = int64_t(eyear) + FloorDiv::Divide(month, 12, month);
-		if (years < NumericLimits<int32_t>::Minimum() || years > NumericLimits<int32_t>::Maximum()) {
+		if (years < std::numeric_limits<int32_t>::min() || years > std::numeric_limits<int32_t>::max()) {
 			Fail();
 			return 0;
 		}
@@ -431,7 +432,7 @@ int32_t ChineseCalendar::GetActualMaximum(CalendarField field) {
 void ChineseCalendar::OffsetMonth(int32_t new_moon, int32_t dom, int32_t delta) {
 	// move to the middle of the month before the one that is wanted, then find its new moon
 	const auto value = double(new_moon) + Astronomer::SYNODIC_MONTH * (double(delta) - 0.5);
-	if (value < NumericLimits<int32_t>::Minimum() || value > NumericLimits<int32_t>::Maximum()) {
+	if (value < std::numeric_limits<int32_t>::min() || value > std::numeric_limits<int32_t>::max()) {
 		Fail();
 		return;
 	}

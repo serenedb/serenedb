@@ -11,6 +11,6 @@ statement ok
 SELECT collname FROM pg_collation
 
 statement error
-PRAGMA collations=3
+SET collations=3
 ----
 <REGEX>:.*unrecognized configuration parameter.*

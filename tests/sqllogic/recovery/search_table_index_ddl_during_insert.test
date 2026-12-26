@@ -8,9 +8,11 @@ CREATE TEXT SEARCH DICTIONARY dic_sti AS
     split_text() | normalize_tokens('en_US.UTF-8', accent := false)
     WITH (frequency, position, norm);
 
+# The rows of one INSERT are more than a table takes in memory at once, so the
+# statement writes them into a segment itself.
 statement ok
 CREATE TABLE sti (id BIGINT, body TEXT)
-  WITH (compaction_interval = 0);
+  WITH (compaction_interval = 0, compaction_floor_segment_bytes = 10000);
 
 statement ok
 INSERT INTO sti VALUES (1, 'fox before');
@@ -20,7 +22,7 @@ SET sdb_faults = 'search_insert_sink_before_config';
 
 connection writer
 statement async ok
-INSERT INTO sti SELECT 100 + i, 'fox ' || repeat('pad ', 250) FROM range(100) r(i);
+INSERT INTO sti SELECT 100 + i, 'fox ' || i || repeat(' pad', 250) FROM range(100) r(i);
 
 connection default
 statement ok retry 40 backoff 250ms
@@ -53,7 +55,7 @@ SET sdb_faults = 'search_insert_sink_before_config';
 
 connection writer
 statement async ok
-INSERT INTO sti SELECT 200 + i, 'fox ' || repeat('pad ', 250) FROM range(100) r(i);
+INSERT INTO sti SELECT 200 + i, 'fox ' || i || repeat(' pad', 250) FROM range(100) r(i);
 
 connection default
 statement ok retry 40 backoff 250ms
@@ -79,7 +81,7 @@ SET sdb_faults = 'search_insert_sink_after_config';
 
 connection writer
 statement async ok
-INSERT INTO sti SELECT 300 + i, 'fox ' || repeat('pad ', 250) FROM range(100) r(i);
+INSERT INTO sti SELECT 300 + i, 'fox ' || i || repeat(' pad', 250) FROM range(100) r(i);
 
 connection default
 statement ok retry 40 backoff 250ms

@@ -311,6 +311,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalGet& op) {
     std::move(op.virtual_columns));
   auto& cast_table_scan = table_scan.Cast<PhysicalTableScan>();
   cast_table_scan.dynamic_filters = op.dynamic_filters;
+  cast_table_scan.filters_implied_by_join = op.filters_implied_by_join;
   cast_table_scan.scope = op.scope;
   if (filter) {
     filter->children.push_back(table_scan);

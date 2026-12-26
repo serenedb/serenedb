@@ -16,7 +16,9 @@
 #include "connector/relation_plan.hpp"
 #include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/operator/subtract.hpp"
+#include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/hugeint.hpp"
+#include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/optimizer/relation_statistics/relation_statistics_helper.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
@@ -31,6 +33,8 @@
 #include "iresearch/storage/statistics/numeric_stats.hpp"
 
 namespace duckdb {
+
+static constexpr idx_t MIN_SPAN_OF_KEYS = 1024;
 
 static idx_t CapMinMaxDistinctCount(uint64_t distinct_count,
                                     idx_t base_table_cardinality) {
@@ -320,8 +324,9 @@ static idx_t InspectFilterExpression(idx_t cardinality, const Expression& expr,
     }
     return cardinality_after_filters;
   }
-  const auto column_count =
-    GetDistinctCountFromStats(base_stats, cardinality).distinct_count;
+  const auto distinct_count =
+    GetDistinctCountFromStats(base_stats, cardinality);
+  const auto column_count = distinct_count.distinct_count;
   if (column_count == 0) {
     return cardinality;
   }
@@ -331,7 +336,10 @@ static idx_t InspectFilterExpression(idx_t cardinality, const Expression& expr,
     const bool is_selective = static_cast<double>(value_count) <
                               static_cast<double>(column_count) *
                                 RelationStatisticsHelper::DEFAULT_SELECTIVITY;
-    return is_selective && ReadsWholeColumn(*children[0])
+    const bool is_counted =
+      distinct_count.source != DistinctCountSource::MIN_MAX ||
+      column_count >= MIN_SPAN_OF_KEYS;
+    return is_selective && is_counted && ReadsWholeColumn(*children[0])
              ? (cardinality * value_count + column_count - 1) / column_count
              : cardinality;
   }
@@ -351,17 +359,26 @@ static std::optional<double> GetPosition(const Value& value) {
   if (value.IsNull()) {
     return std::nullopt;
   }
+  const auto if_finite = [](bool is_finite, auto position) {
+    return is_finite ? std::optional(static_cast<double>(position))
+                     : std::nullopt;
+  };
   if (value.type().IsNumeric()) {
-    return value.GetValue<double>();
+    const auto position = value.GetValue<double>();
+    return if_finite(std::isfinite(position), position);
   }
   if (!value.type().IsTemporal()) {
     return std::nullopt;
   }
   switch (value.type().InternalType()) {
-    case PhysicalType::INT32:
-      return static_cast<double>(value.GetValueUnsafe<int32_t>());
-    case PhysicalType::INT64:
-      return static_cast<double>(value.GetValueUnsafe<int64_t>());
+    case PhysicalType::INT32: {
+      const date_t date(value.GetValueUnsafe<int32_t>());
+      return if_finite(date.IsFinite(), date.days);
+    }
+    case PhysicalType::INT64: {
+      const timestamp_t timestamp(value.GetValueUnsafe<int64_t>());
+      return if_finite(timestamp.IsFinite(), timestamp.value);
+    }
     default:
       return std::nullopt;
   }
@@ -447,50 +464,28 @@ std::optional<ValueRange> RelationStatisticsHelper::FindValueRange(
   return std::nullopt;
 }
 
-RangeEstimate RelationStatisticsHelper::EstimateRowsInRange(
-  LogicalGet& get, ClientContext& context) {
+idx_t RelationStatisticsHelper::EstimateRowsInRange(LogicalGet& get,
+                                                    ClientContext& context) {
   const auto rows = get.EstimateSourceCardinality(context);
   double selectivity = 1;
-  bool has_other_filters = false;
   for (auto& entry : get.table_filters) {
     const auto statistics =
       GetColumnStatistics(get, context, get.GetColumnIndex(entry.GetIndex()));
     const auto range = statistics ? GetValueRange(*statistics) : std::nullopt;
-    auto matching = range.value_or(ValueRange{});
+    if (!range || range->min >= range->max) {
+      continue;
+    }
+    auto matching = *range;
     NarrowRange(*ExpressionFilter::GetExpressionFilter(entry.Filter(),
                                                        "EstimateRowsInRange")
                    .expr,
                 matching.min, matching.max);
-    if (!range || range->min >= range->max ||
-        (matching.min == range->min && matching.max == range->max)) {
-      has_other_filters = has_other_filters ||
-                          !ExpressionFilter::IsOptionalFilter(entry.Filter());
-      continue;
-    }
     selectivity =
       std::min(selectivity, std::max(matching.max - matching.min, 0.0) /
                               (range->max - range->min));
   }
-  return {
-    LossyNumericCast<idx_t>(std::ceil(static_cast<double>(rows) * selectivity)),
-    !has_other_filters};
-}
-
-idx_t RelationStatisticsHelper::EstimateRowsKept(LogicalOperator& op,
-                                                 ClientContext& context) {
-  std::reference_wrapper<LogicalOperator> source = op;
-  while (source.get().type == LogicalOperatorType::LOGICAL_PROJECTION) {
-    source = *source.get().children[0];
-  }
-  if (source.get().type == LogicalOperatorType::LOGICAL_GET &&
-      source.get().Cast<LogicalGet>().table_filters.HasFilters()) {
-    const auto estimate =
-      EstimateRowsInRange(source.get().Cast<LogicalGet>(), context);
-    if (estimate.covers_all_filters) {
-      return estimate.rows;
-    }
-  }
-  return op.EstimateCardinality(context);
+  return LossyNumericCast<idx_t>(
+    std::ceil(static_cast<double>(rows) * selectivity));
 }
 
 idx_t RelationStatisticsHelper::InspectTableFilter(idx_t cardinality,

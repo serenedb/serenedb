@@ -44,8 +44,8 @@ class SubqueryJoinOptimizer : private LogicalOperatorVisitor {
                                      const LogicalType& type);
   static bool HoldsFewKeys(ClientContext& context, LogicalComparisonJoin& join,
                            idx_t side);
-  static bool RepeatsOuterKeys(ClientContext& context,
-                               LogicalComparisonJoin& join);
+  static bool HasUniqueKeys(LogicalComparisonJoin& join);
+  static bool RepeatsKeys(ClientContext& context, LogicalComparisonJoin& join);
 
  private:
   class JoinEstimates;
@@ -59,7 +59,6 @@ class SubqueryJoinOptimizer : private LogicalOperatorVisitor {
   void VisitChildren(LogicalOperator& op);
   bool ReadsAllRows(LogicalOperator& op);
   bool RestrictBelowOuterJoin(std::unique_ptr<LogicalOperator>& op);
-  bool HasUniqueKeys(LogicalComparisonJoin& join);
   bool HasSmallerOuterSide(LogicalComparisonJoin& join,
                            JoinEstimates& estimates);
   bool HasFewMatchingOuterRows(LogicalComparisonJoin& join,

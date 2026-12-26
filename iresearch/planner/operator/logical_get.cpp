@@ -450,6 +450,7 @@ std::unique_ptr<LogicalOperator> LogicalGet::Copy() const {
   copy->relation = relation;
   copy->projection_ids = projection_ids;
   copy->table_filters = std::move(*table_filters.Copy());
+  copy->filters_implied_by_join = filters_implied_by_join;
   copy->parameters = parameters;
   copy->named_parameters = named_parameters;
   copy->source_ordinality = source_ordinality;

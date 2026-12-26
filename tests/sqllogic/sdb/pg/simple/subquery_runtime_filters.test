@@ -669,3 +669,94 @@ SELECT count(x), sum(x) FROM (SELECT (SELECT max(b.v) FROM srf_big b WHERE b.k =
 ----
 count	sum
 1500	143190
+
+
+# The outer keys start at 1, and that alone would leave nearly all rows of the scan: it still waits for the keys of the join above.
+
+statement ok
+CREATE TABLE srf_events AS SELECT i AS id, CASE WHEN i % 20 = 0 THEN 0 ELSE 1 + i % 5000 END AS user_id FROM range(200000) r(i);
+
+
+statement ok
+CREATE TABLE srf_users AS SELECT i AS id, i % 50 AS country FROM range(1, 5001) r(i);
+
+
+statement ok
+CREATE TABLE srf_countries AS SELECT i AS id, 'region ' || i % 25 AS region FROM range(50) r(i);
+
+
+statement ok
+SET threads = 4;
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT count(*), sum(e.n) FROM srf_users u JOIN srf_countries c ON c.id = u.country LEFT JOIN (SELECT user_id, count(*) AS n FROM srf_events GROUP BY user_id) e ON e.user_id = u.id WHERE c.region = 'region 3';
+----
+
+
+query
+SELECT count(*), sum(e.n) FROM srf_users u JOIN srf_countries c ON c.id = u.country LEFT JOIN (SELECT user_id, count(*) AS n FROM srf_events GROUP BY user_id) e ON e.user_id = u.id WHERE c.region = 'region 3';
+----
+
+
+statement ok
+SET threads = 1;
+
+
+# Outer rows that hold most keys can't filter the groups, so the few groups are built on and not the many rows.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*), sum(b.v) FROM srf_big b JOIN (SELECT k, avg(v) AS mean FROM srf_big GROUP BY k) g ON g.k = b.k AND b.v > g.mean WHERE b.id >= 30000;
+----
+
+
+query
+SELECT count(*), sum(b.v) FROM srf_big b JOIN (SELECT k, avg(v) AS mean FROM srf_big GROUP BY k) g ON g.k = b.k AND b.v > g.mean WHERE b.id >= 30000;
+----
+
+
+# Only keys that are groups count: a number of rows on the other side says nothing about the rows below the grouping.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM srf_many m WHERE m.low IN (SELECT count(*) FROM srf_big b WHERE b.v % 3 = m.low GROUP BY b.k);
+----
+
+
+query
+SELECT count(*) FROM srf_many m WHERE m.low IN (SELECT count(*) FROM srf_big b WHERE b.v % 3 = m.low GROUP BY b.k);
+----
+
+
+# With unique inner keys every outer row is compared with one row at most, so the few outer rows are built on.
+
+statement ok
+CREATE TABLE srf_customers(id INT PRIMARY KEY, country INT NOT NULL);
+
+
+statement ok
+INSERT INTO srf_customers SELECT i, i % 200 FROM range(50000) r(i);
+
+
+statement ok
+CREATE TABLE srf_orders AS SELECT i AS id, i % 200 AS customer, i % 150 AS country FROM range(1000) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM srf_orders o WHERE EXISTS (SELECT 1 FROM srf_customers c WHERE c.id = o.customer AND c.country <> o.country);
+----
+
+
+query
+SELECT count(*) FROM srf_orders o WHERE EXISTS (SELECT 1 FROM srf_customers c WHERE c.id = o.customer AND c.country <> o.country);
+----
+
+
+# Two of the 400 values that a status could have may still be most of the rows.
+
+statement ok
+CREATE TABLE srf_requests AS SELECT i AS id, CASE WHEN i % 100 = 0 THEN 599 ELSE 200 END AS status FROM range(50000) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM srf_requests WHERE status IN (200, 304);
+----

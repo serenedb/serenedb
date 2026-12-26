@@ -72,19 +72,42 @@ constexpr idx_t ROWS_PER_UNCOUNTED_KEY = 8;
 constexpr idx_t MIN_RESTRICTED_ROWS = 100000;
 constexpr idx_t MIN_RESTRICTED_GROUPED_ROWS = STANDARD_VECTOR_SIZE;
 
-std::optional<DistinctCount> MaxDistinctCount(const Expression& expr,
-                                              const RelationStats& stats) {
-  std::optional<ColumnBinding> column;
+std::optional<ColumnBinding> FindOnlyColumn(const Expression& expr) {
+  std::optional<ColumnBinding> result;
   bool several_columns = false;
   ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
     expr, [&](const BoundColumnRefExpression& colref) {
-      several_columns |= column && *column != colref.Binding();
-      column = colref.Binding();
+      several_columns |= result && *result != colref.Binding();
+      result = colref.Binding();
     });
-  auto column_stats =
-    column && !several_columns ? stats.GetColumnStats(*column) : nullptr;
+  return several_columns ? std::nullopt : result;
+}
+
+std::optional<DistinctCount> MaxDistinctCount(const Expression& expr,
+                                              const RelationStats& stats) {
+  const auto column = FindOnlyColumn(expr);
+  auto column_stats = column ? stats.GetColumnStats(*column) : nullptr;
   return column_stats ? std::optional(column_stats->distinct_count)
                       : std::nullopt;
+}
+
+bool ReadsGroup(const LogicalOperator& groups, const Expression& key) {
+  std::reference_wrapper<const LogicalOperator> op = groups;
+  auto column = FindOnlyColumn(key);
+  while (column) {
+    if (op.get().type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
+      return column->table_index ==
+             op.get().Cast<LogicalAggregate>().group_index;
+    }
+    if (op.get().children.size() != 1) {
+      return false;
+    }
+    if (op.get().type == LogicalOperatorType::LOGICAL_PROJECTION) {
+      column = FindOnlyColumn(*op.get().expressions[column->column_index]);
+    }
+    op = *op.get().children[0];
+  }
+  return false;
 }
 
 bool IsKey(const JoinCondition& condition, bool only_null_safe) {
@@ -93,23 +116,19 @@ bool IsKey(const JoinCondition& condition, bool only_null_safe) {
                         : condition.IsEquality();
 }
 
-std::optional<idx_t> CountKeys(const LogicalComparisonJoin& join, idx_t side,
-                               const RelationStats& stats,
-                               bool only_null_safe = false) {
-  std::vector<DistinctCount> distinct_counts;
-  for (auto& condition : join.conditions) {
-    if (!IsKey(condition, only_null_safe)) {
-      continue;
+template<typename IsKey>
+std::vector<idx_t> FindKeys(const LogicalComparisonJoin& join, IsKey is_key) {
+  std::vector<idx_t> result;
+  for (idx_t i = 0; i < join.conditions.size(); i++) {
+    if (is_key(join.conditions[i])) {
+      result.push_back(i);
     }
-    const auto distinct_count = MaxDistinctCount(
-      side == 0 ? condition.GetLHS() : condition.GetRHS(), stats);
-    if (!distinct_count) {
-      return std::nullopt;
-    }
-    distinct_counts.push_back(*distinct_count);
   }
-  return RelationStatisticsHelper::EstimateDistinctCardinality(
-    distinct_counts, stats.cardinality);
+  return result;
+}
+
+const Expression& KeyOf(const JoinCondition& condition, idx_t side) {
+  return side == 0 ? condition.GetLHS() : condition.GetRHS();
 }
 
 bool IsRangeComparison(const JoinCondition& condition) {
@@ -130,11 +149,17 @@ class SubqueryJoinOptimizer::JoinEstimates {
  public:
   JoinEstimates(ClientContext& context, LogicalComparisonJoin& join,
                 bool only_null_safe_keys = false)
-    : context(context), join(join), only_null_safe_keys(only_null_safe_keys) {}
+    : JoinEstimates(context, join,
+                    FindKeys(join, [&](const JoinCondition& condition) {
+                      return IsKey(condition, only_null_safe_keys);
+                    })) {}
+
+  JoinEstimates(ClientContext& context, LogicalComparisonJoin& join,
+                std::vector<idx_t> keys)
+    : context(context), join(join), keys(std::move(keys)) {}
 
   idx_t Rows(idx_t side) const {
-    return RelationStatisticsHelper::EstimateRowsKept(*join.children[side],
-                                                      context);
+    return join.children[side]->EstimateCardinality(context);
   }
 
   idx_t RowsRead(idx_t side) const {
@@ -173,24 +198,34 @@ class SubqueryJoinOptimizer::JoinEstimates {
     return statistics[side] ? &*statistics[side] : nullptr;
   }
 
+  std::optional<idx_t> CountKeys(idx_t side) {
+    const auto stats = Statistics(side);
+    if (!stats) {
+      return std::nullopt;
+    }
+    std::vector<DistinctCount> distinct_counts;
+    for (auto key : keys) {
+      const auto distinct_count =
+        MaxDistinctCount(KeyOf(join.conditions[key], side), *stats);
+      if (!distinct_count) {
+        return std::nullopt;
+      }
+      distinct_counts.push_back(*distinct_count);
+    }
+    return RelationStatisticsHelper::EstimateDistinctCardinality(
+      distinct_counts, stats->cardinality);
+  }
+
   idx_t Keys(idx_t side) {
     const auto rows = Rows(side);
-    const auto stats = Statistics(side);
-    return stats
-             ? std::min(rows, CountKeys(join, side, *stats, only_null_safe_keys)
-                                .value_or(rows))
-             : rows;
+    return std::min(rows, CountKeys(side).value_or(rows));
   }
 
   bool HasCountedKeys(idx_t side) {
     const auto stats = Statistics(side);
-    return stats &&
-           absl::c_all_of(join.conditions, [&](const JoinCondition& condition) {
-             if (!IsKey(condition, only_null_safe_keys)) {
-               return true;
-             }
-             const auto distinct_count = MaxDistinctCount(
-               side == 0 ? condition.GetLHS() : condition.GetRHS(), *stats);
+    return stats && absl::c_all_of(keys, [&](idx_t key) {
+             const auto distinct_count =
+               MaxDistinctCount(KeyOf(join.conditions[key], side), *stats);
              return distinct_count &&
                     distinct_count->source >= DistinctCountSource::HLL;
            });
@@ -236,7 +271,7 @@ class SubqueryJoinOptimizer::JoinEstimates {
 
   ClientContext& context;
   LogicalComparisonJoin& join;
-  const bool only_null_safe_keys;
+  const std::vector<idx_t> keys;
   std::array<std::optional<RelationStats>, 2> statistics;
   std::array<bool, 2> extracted{};
 };
@@ -253,7 +288,6 @@ std::unique_ptr<LogicalAggregate> GroupByJoinKeys(Binder& binder,
   auto result = std::make_unique<LogicalAggregate>(
     binder.GenerateTableIndex(), binder.GenerateTableIndex(),
     std::vector<std::unique_ptr<Expression>>());
-  GroupingSet keys;
   for (auto& condition : join.conditions) {
     if (!condition.IsEquality()) {
       continue;
@@ -263,9 +297,7 @@ std::unique_ptr<LogicalAggregate> GroupByJoinKeys(Binder& binder,
     auto group = std::make_unique<BoundColumnRefExpression>(
       key->GetReturnType(), ColumnBinding(result->group_index, group_idx));
     result->groups.push_back(std::exchange(key, std::move(group)));
-    keys.insert(group_idx);
   }
-  result->grouping_sets.push_back(std::move(keys));
   return result;
 }
 
@@ -560,16 +592,26 @@ bool SubqueryJoinOptimizer::HasUniqueKeys(LogicalComparisonJoin& join) {
 bool SubqueryJoinOptimizer::HoldsFewKeys(ClientContext& context,
                                          LogicalComparisonJoin& join,
                                          idx_t side) {
-  JoinEstimates estimates(context, join);
+  const idx_t grouped_side = 1 - side;
+  auto groups = FindKeys(join, [&](const JoinCondition& condition) {
+    return condition.IsEquality() && ReadsGroup(*join.children[grouped_side],
+                                                KeyOf(condition, grouped_side));
+  });
+  if (groups.empty()) {
+    return false;
+  }
+  JoinEstimates estimates(context, join, std::move(groups));
   return estimates.Keys(side) <=
-         estimates.Rows(1 - side) / MIN_KEYS_PER_HELD_KEY;
+         estimates.Keys(grouped_side) / MIN_KEYS_PER_HELD_KEY;
 }
 
-bool SubqueryJoinOptimizer::RepeatsOuterKeys(ClientContext& context,
-                                             LogicalComparisonJoin& join) {
-  return JoinEstimates(context, join)
-    .RepeatsKeys(0, MIN_OUTER_ROWS_PER_JOINED_KEY)
-    .value_or(false);
+bool SubqueryJoinOptimizer::RepeatsKeys(ClientContext& context,
+                                        LogicalComparisonJoin& join) {
+  JoinEstimates estimates(context, join);
+  return estimates.RepeatsKeys(0, MIN_OUTER_ROWS_PER_JOINED_KEY)
+           .value_or(false) &&
+         !HasUniqueKeys(join) &&
+         estimates.RepeatsKeys(1, MIN_INNER_ROWS_PER_JOINED_KEY).value_or(true);
 }
 
 bool SubqueryJoinOptimizer::HasSmallerOuterSide(LogicalComparisonJoin& join,
@@ -594,10 +636,9 @@ bool SubqueryJoinOptimizer::HasSmallerOuterSide(LogicalComparisonJoin& join,
   }
   auto outer_keys = estimates.Keys(0);
   if (outer.get().type == LogicalOperatorType::LOGICAL_GET) {
-    outer_keys =
-      std::min(outer_keys, RelationStatisticsHelper::EstimateRowsInRange(
-                             outer.get().Cast<LogicalGet>(), optimizer.context)
-                             .rows);
+    outer_keys = std::min(outer_keys,
+                          RelationStatisticsHelper::EstimateRowsInRange(
+                            outer.get().Cast<LogicalGet>(), optimizer.context));
   }
   auto inner_keys = estimates.Keys(1);
   if (!estimates.HasCountedKeys(1)) {
@@ -678,7 +719,7 @@ optional_idx SubqueryJoinOptimizer::CountRepeatedKeys(
   if (!stats || stats->cardinality < STANDARD_VECTOR_SIZE) {
     return {};
   }
-  const auto key_count = CountKeys(join, 1, *stats);
+  const auto key_count = estimates.CountKeys(1);
   if (!key_count) {
     return {};
   }
@@ -774,8 +815,7 @@ class SubqueryJoinOptimizer::OuterRows {
       binder(parent.optimizer.binder),
       outputs(join.GetColumnBindings()),
       columns(join.children[0]->GetColumnBindings()),
-      rows(RelationStatisticsHelper::EstimateRowsKept(
-        *join.children[0], parent.optimizer.context)),
+      rows(join.children[0]->EstimateCardinality(parent.optimizer.context)),
       result_rows(join.EstimateCardinality(parent.optimizer.context)),
       cte_index(binder.GenerateTableIndex()),
       names(AggregateRewriteHelper::GenerateColumnNames("__correlated_column",

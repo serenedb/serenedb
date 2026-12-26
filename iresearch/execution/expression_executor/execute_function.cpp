@@ -117,28 +117,29 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
     return false;  // Dictionary is too large, bail
   }
 
-  if (!output_dictionary ||
-      current_input_dictionary_id != input_dictionary_id) {
+  if (current_input_dictionary_id != input_dictionary_id) {
+    current_input_dictionary_id = input_dictionary_id;
+    output_dictionary.reset();
+    previous_dictionary_rows = std::exchange(dictionary_rows, 0);
+  }
+  dictionary_rows += args.size();
+  if (!output_dictionary) {
     if (failed_input_dictionary_id == input_dictionary_id) {
       return false;
     }
-    // We haven't seen this dictionary before
+    // We haven't executed the expression on this dictionary before
     const auto chunk_fill_ratio =
       static_cast<double>(args.size()) / STANDARD_VECTOR_SIZE;
     if (input_dictionary_size > STANDARD_VECTOR_SIZE &&
-        chunk_fill_ratio <= CHUNK_FILL_RATIO_THRESHOLD) {
+        chunk_fill_ratio <= CHUNK_FILL_RATIO_THRESHOLD &&
+        std::max(dictionary_rows, previous_dictionary_rows) <
+          input_dictionary_size) {
       // If the dictionary size is <= STANDARD_VECTOR_SIZE, we always do the
       // optimization. If it's greater, we only do it if the chunk is more than
-      // 50% full, or once the emptier chunks of this dictionary have had as
-      // many rows as it has entries. This protects against selective filters.
-      if (sparse_dictionary_id != input_dictionary_id) {
-        sparse_dictionary_id = input_dictionary_id;
-        sparse_dictionary_rows = 0;
-      }
-      sparse_dictionary_rows += args.size();
-      if (sparse_dictionary_rows < input_dictionary_size) {
-        return false;
-      }
+      // 50% full, or if this dictionary or the one before it had at least as
+      // many rows as this one has entries. This protects against selective
+      // filters.
+      return false;
     }
 
     // We can do dictionary optimization! Re-initialize
@@ -189,7 +190,6 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
     args.SetChildCardinality(args.size());
 
     output_dictionary = std::move(new_dictionary);
-    current_input_dictionary_id = input_dictionary_id;
   }
 
   // Result references the dictionary
@@ -203,8 +203,9 @@ void ExecuteFunctionState::ResetDictionaryStates() {
   // Clear the cached dictionary information
   current_input_dictionary_id.clear();
   failed_input_dictionary_id.clear();
-  sparse_dictionary_id.clear();
   output_dictionary.reset();
+  dictionary_rows = 0;
+  previous_dictionary_rows = 0;
 
   for (const auto& child_state : child_states) {
     child_state->ResetDictionaryStates();

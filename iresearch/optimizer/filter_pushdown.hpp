@@ -33,7 +33,7 @@ class FilterPushdown {
 
   struct Options {
     bool convert_mark_joins = true;
-    bool extend_scan_filters = true;
+    bool implied_by_join = false;
     ProjectionMode projection_mode = ProjectionMode::ALLOW_COMPUTED_EXPRESSIONS;
   };
 

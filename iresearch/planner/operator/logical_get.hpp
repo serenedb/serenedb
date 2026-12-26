@@ -66,6 +66,8 @@ class LogicalGet : public LogicalOperator {
   std::vector<ProjectionIndex> projection_ids;
   //! Filters pushed down for table scan
   TableFilterSet table_filters;
+  //! The filters are only the known range of the other side of a join
+  bool filters_implied_by_join = false;
   //! The set of input parameters for the table function
   std::vector<Value> parameters;
   //! The set of named input parameters for the table function

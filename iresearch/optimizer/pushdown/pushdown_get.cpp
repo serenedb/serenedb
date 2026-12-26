@@ -197,12 +197,15 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(
   // into the function would renumber the surviving rows rather than report
   // their original positions
   const bool keeps_scan_filters =
-    get.table_filters.HasFilters() && !options.extend_scan_filters;
+    options.implied_by_join && get.table_filters.HasFilters();
   if (keeps_scan_filters || !get.function.filter_pushdown ||
       requires_partial_pushdown || assigns_ordinality) {
     // these filters cannot be pushed into the scan: push a LogicalFilter on top
     push_remaining_filters();
     return FinishPushdown(std::move(op));
+  }
+  if (!filters.empty()) {
+    get.filters_implied_by_join = options.implied_by_join;
   }
   if (PushFilters() == FilterResult::UNSATISFIABLE) {
     return std::make_unique<LogicalEmptyResult>(std::move(op));

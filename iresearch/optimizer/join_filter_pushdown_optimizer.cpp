@@ -246,8 +246,8 @@ bool JoinFilterPushdownUtil::JoinTypeIsSupported(JoinType join_type) {
       // left/outer always need to include every row from probe side
       // anti - the probe rows without a match are the result
       // right_anti - join filters are generated (see CanGenerateJoinFilters),
-      // but the build side optimizer, which asks this function as well, does
-      // not take them into account
+      // but the build side optimizer, which asks this function as well, decides
+      // about them on its own
       return false;
     default:
       return true;

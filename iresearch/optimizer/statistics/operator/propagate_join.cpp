@@ -202,11 +202,10 @@ void StatisticsPropagator::PropagateStatistics(
     // [0, 25], k: [75, 100] we can set i: [0, 25] after the first comparison,
     // and statically determine that the second comparison is false
 
-    // note that we can't update statistics the same for all join types
-    // mark and single joins don't filter any tuples -> so there is no
-    // propagation possible anti joins have inverse statistics propagation (i.e.
-    // if we have an anti join on i: [0, 100] and j: [0, 25], the resulting
-    // stats are i:[25,100]) for now we don't handle anti joins
+    // note that we can't update statistics the same for all join types: mark,
+    // single, left and anti joins keep rows of one side that match nothing, so
+    // only the side that is searched for matches is reduced to the range of the
+    // other one
     auto comparison = condition.GetComparisonType();
     if (comparison == ExpressionType::COMPARE_NOT_DISTINCT_FROM && stats_left &&
         stats_right) {
@@ -515,7 +514,7 @@ void StatisticsPropagator::CreateFilterFromJoinStats(
   FilterPushdown filter_pushdown(
     optimizer,
     {.convert_mark_joins = false,
-     .extend_scan_filters = false,
+     .implied_by_join = true,
      .projection_mode =
        FilterPushdown::ProjectionMode::REWRITE_COMPUTED_EXPRESSIONS});
   child = filter_pushdown.Rewrite(std::move(child));

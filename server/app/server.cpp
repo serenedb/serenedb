@@ -29,6 +29,7 @@
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/main/builtins.hpp>
+#include <iresearch/parser/peg/compiled_grammar.hpp>
 #include <iresearch/runtime/async_runtime.hpp>
 #include <iresearch/utils/crash_handler.hpp>
 #include <iresearch/utils/log.hpp>
@@ -105,6 +106,7 @@ int RunWithEngine(int argc, char* argv[], absl::FunctionRef<int()> body) {
                                  SdbStartTable, std::move(stop));
     log_remap();
   }};
+  const std::jthread build_grammar{[] { duckdb::CompiledGrammar::Base(); }};
   duckdb::RegisterBuiltins(false);
   irs::AsyncRuntime runtime{&server::query::ConfigureServer};
   SDB_INFO(STARTUP, "starting SereneDB ", SERENEDB_VERSION);

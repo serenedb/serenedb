@@ -61,6 +61,7 @@
 #include "iresearch/formats/column/filter_selection.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/enum_name.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/simd.hpp"
@@ -932,7 +933,7 @@ template<typename R>
 void Scan(const ColumnSegment&, ColumnScanState& state, idx_t scan_count,
           duckdb::Vector& result, idx_t result_offset,
           duckdb::ScanVectorType scan_type) {
-  auto& frames = state.scan_state->Cast<ScanState<R>>().frames;
+  auto& frames = utils::downCast<ScanState<R>>(*state.scan_state).frames;
   const uint64_t start = state.GetPositionInSegment();
   if (ScanConstant(frames, start, scan_count, scan_type, result) ||
       ScanStored(frames, start, scan_count, scan_type, result) ||
@@ -949,7 +950,7 @@ void Select(const ColumnSegment&, ColumnScanState& state, idx_t vector_count,
             duckdb::Vector& result, idx_t result_offset,
             const duckdb::SelectionVector& sel, idx_t sel_count,
             duckdb::ScanVectorType scan_type) {
-  auto& frames = state.scan_state->Cast<ScanState<R>>().frames;
+  auto& frames = utils::downCast<ScanState<R>>(*state.scan_state).frames;
   const uint64_t start = state.GetPositionInSegment();
   if (ScanConstant(frames, start, vector_count, scan_type, result)) {
     return;
@@ -1143,7 +1144,7 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
             duckdb::SelectionVector& sel, idx_t& sel_count,
             const duckdb::TableFilter& /*filter*/,
             duckdb::TableFilterState& filter_state) {
-  auto& scan = state.scan_state->Cast<ScanState<R>>();
+  auto& scan = utils::downCast<ScanState<R>>(*state.scan_state);
   if (state.dynamic_filter) {
     scan.frame_verdict = {};
     scan.value_verdict = {};
@@ -1152,7 +1153,8 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
   auto verdict = duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE;
   if constexpr (std::is_integral_v<typename R::Value>) {
     const auto& checker =
-      *filter_state.Cast<duckdb::ExpressionFilterState>().zonemap_checker;
+      *utils::downCast<duckdb::ExpressionFilterState>(filter_state)
+         .zonemap_checker;
     if (checker.IsFullyCompiled()) {
       verdict = FramesVerdict(scan, segment.stats.GetType(), start,
                               start + vector_count, checker);

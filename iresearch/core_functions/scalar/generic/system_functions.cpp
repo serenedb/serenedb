@@ -25,10 +25,10 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/lookup.h"
-#include "catalog/search_path.h"
-#include "catalog/transaction.h"
-#include "catalog/view.h"
+#include "catalog/lookup.hpp"
+#include "catalog/search_path.hpp"
+#include "catalog/transaction.hpp"
+#include "catalog/view.hpp"
 #include "iresearch/common/vector/constant_vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/vector_iterator.hpp"
@@ -38,6 +38,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/pg/types/logical.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -46,7 +47,7 @@ namespace catalog = sdb::catalog;
 
 catalog::Lookup LookupOf(ClientContext& context, const Expression& call) {
   return catalog::RunLookup(
-    context, call.Cast<BoundFunctionExpression>().Scope().get());
+    context, downCast<BoundFunctionExpression>(call).Scope().get());
 }
 
 Value NameValue(std::string_view name) {
@@ -69,9 +70,9 @@ void CurrentDatabase(DataChunk& input, ExpressionState& state, Vector& result) {
 void CurrentSchema(DataChunk& input, ExpressionState& state, Vector& result) {
   const auto schemas =
     LookupOf(state.GetContext(), state.expr).SchemasOnPath(false);
-  result.Reference(schemas.empty() ? Value{irs::pg::NAME()}
-                                   : NameValue(schemas.front().name),
-                   count_t(input.size()));
+  result.Reference(
+    schemas.empty() ? Value{irs::pg::NAME()} : NameValue(schemas.front().name),
+    count_t(input.size()));
 }
 
 struct SchemaLists final : FunctionLocalState {
@@ -100,9 +101,8 @@ std::unique_ptr<FunctionLocalState> InitSchemaLists(
 }
 
 void CurrentSchemas(DataChunk& input, ExpressionState& state, Vector& result) {
-  auto& lists = ExecuteFunctionState::GetFunctionState(state)
-                  ->Cast<SchemaLists>()
-                  .lists;
+  auto& lists =
+    downCast<SchemaLists>(*ExecuteFunctionState::GetFunctionState(state)).lists;
   const VectorIterator<bool> include_implicit{input.data[0]};
   const auto list_of = [&](idx_t row) -> idx_t {
     const auto include = include_implicit[row];
@@ -146,7 +146,7 @@ std::unique_ptr<FunctionLocalState> InitSchemasOnPath(
 
 void InSearchPath(DataChunk& input, ExpressionState& state, Vector& result) {
   const auto& path =
-    ExecuteFunctionState::GetFunctionState(state)->Cast<SchemasOnPath>();
+    downCast<SchemasOnPath>(*ExecuteFunctionState::GetFunctionState(state));
   BinaryExecutor::Execute<string_t, string_t, bool>(
     input.data[0], input.data[1], result, [&](string_t place, string_t schema) {
       return path.Contains(place.AsView(), schema.AsView());

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/constraint_keys.h"
+#include "connector/constraint_keys.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -40,14 +40,15 @@
 #include <iresearch/planner/expression_iterator.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/down_cast.hpp>
 
-#include "catalog/definition.h"
-#include "catalog/lookup.h"
-#include "catalog/print.h"
-#include "catalog/rights.h"
-#include "catalog/view.h"
+#include "catalog/definition.hpp"
+#include "catalog/lookup.hpp"
+#include "catalog/print.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/view.hpp"
 #include "connector/index_expression.hpp"
-#include "connector/table_columns.h"
+#include "connector/table_columns.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -80,7 +81,8 @@ std::vector<std::string> NamesOfUniqueKey(duckdb::ClientContext& context,
 
 void CollectReads(const duckdb::Expression& expr, std::vector<KeyRead>& reads) {
   if (expr.GetExpressionClass() == duckdb::ExpressionClass::BOUND_COLUMN_REF) {
-    const auto& ref = expr.Cast<duckdb::BoundColumnRefExpression>();
+    const auto& ref =
+      irs::utils::downCast<duckdb::BoundColumnRefExpression>(expr);
     const auto column =
       static_cast<ColumnId>(ref.Binding().column_index.GetIndex());
     if (absl::c_none_of(

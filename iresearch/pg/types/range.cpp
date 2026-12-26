@@ -32,6 +32,7 @@
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/pg/types/range.hpp>
 #include <iresearch/pg/types/range_ops.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <type_traits>
 
 namespace irs::pg {
@@ -340,7 +341,8 @@ bool RangeToText(duckdb::Vector& source, duckdb::Vector& result,
 std::unique_ptr<duckdb::FunctionLocalState> InitRangeCast(
   duckdb::CastLocalStateParameters& parameters) {
   auto state = std::make_unique<RangeCastState>();
-  const auto& element = parameters.cast_data->Cast<RangeCastData>().element;
+  const auto& element =
+    irs::utils::downCast<RangeCastData>(*parameters.cast_data).element;
   if (element.HasInitLocalState()) {
     duckdb::CastLocalStateParameters element_parameters{parameters,
                                                         element.GetCastData()};
@@ -351,9 +353,10 @@ std::unique_ptr<duckdb::FunctionLocalState> InitRangeCast(
 
 bool CastElements(duckdb::Vector& source, duckdb::Vector& result,
                   duckdb::idx_t count, duckdb::CastParameters& parameters) {
-  const auto& element = parameters.cast_data->Cast<RangeCastData>().element;
+  const auto& element =
+    irs::utils::downCast<RangeCastData>(*parameters.cast_data).element;
   SDB_ASSERT(parameters.local_state);
-  auto& state = parameters.local_state->Cast<RangeCastState>();
+  auto& state = irs::utils::downCast<RangeCastState>(*parameters.local_state);
   duckdb::CastParameters element_parameters{parameters, element.GetCastData(),
                                             state.element.get()};
   return element.Cast(source, result, count, element_parameters);

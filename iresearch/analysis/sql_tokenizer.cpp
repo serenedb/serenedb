@@ -43,15 +43,16 @@
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/planner/expression_binder/row_binder.hpp>
 #include <iresearch/planner/stored_definition.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <memory>
 #include <vector>
 
-#include "catalog/session.h"
+#include "catalog/session.hpp"
 #include "iresearch/analysis/token_type.hpp"
 #include "iresearch/analysis/tokenizer_config.hpp"
 #include "iresearch/utils/pg/error_mapping.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "pg/connection_context.h"
+#include "pg/connection_context.hpp"
 
 namespace irs::analysis {
 namespace {
@@ -67,7 +68,7 @@ void MarkBuiltins(std::string_view owner, duckdb::ParsedExpression& expr) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG(owner, ": parameters are not allowed"));
     case duckdb::ExpressionClass::FUNCTION: {
-      auto& call = expr.Cast<duckdb::FunctionExpression>();
+      auto& call = irs::utils::downCast<duckdb::FunctionExpression>(expr);
       const std::string_view name = call.FunctionName();
       const auto* builtin = duckdb::FindBuiltinCall(call);
       if (!builtin) {
@@ -166,7 +167,8 @@ bool IsDirectCall(const duckdb::Expression& expr) {
   if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_FUNCTION) {
     return false;
   }
-  const auto& call = expr.Cast<duckdb::BoundFunctionExpression>();
+  const auto& call =
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
   if (!call.Function().HasFunctionCallback()) {
     return false;
   }
@@ -181,7 +183,8 @@ bool IsDirectCall(const duckdb::Expression& expr) {
         break;
       case duckdb::ExpressionClass::BOUND_CONSTANT: {
         const auto& value =
-          child->Cast<duckdb::BoundConstantExpression>().GetValue();
+          irs::utils::downCast<duckdb::BoundConstantExpression>(*child)
+            .GetValue();
         if (propagates_null && value.IsNull()) {
           return false;
         }
@@ -263,7 +266,8 @@ struct SqlCall {
         args.data[0].Reference(input);
         return;
       }
-      const auto& call = expr.Cast<duckdb::BoundFunctionExpression>();
+      const auto& call =
+        irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
       function = call.Function().GetFunctionCallback();
       state = &node_state;
       const auto& exprs = call.GetChildren();
@@ -281,7 +285,8 @@ struct SqlCall {
             break;
           case duckdb::ExpressionClass::BOUND_CONSTANT:
             args.data[i].Reference(
-              child.Cast<duckdb::BoundConstantExpression>().GetValue(),
+              irs::utils::downCast<duckdb::BoundConstantExpression>(child)
+                .GetValue(),
               duckdb::count_t(1));
             break;
           default:

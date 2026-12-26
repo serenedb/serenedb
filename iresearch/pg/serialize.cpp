@@ -49,6 +49,7 @@
 #include <iresearch/pg/wire.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/dispatch.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -59,8 +60,8 @@
 #include <type_traits>
 #include <utility>
 
-#include "connector/functions/ts_query_codec.h"
-#include "pg/catalog/functions/pg_catalog/regproc.h"
+#include "connector/functions/ts_query_codec.hpp"
+#include "pg/catalog/functions/pg_catalog/regproc.hpp"
 
 namespace irs::pg {
 
@@ -291,7 +292,9 @@ struct DecimalBinCore {
   static Bound Bind(SerializationContext&, const RUVF& vdata) {
     return {
       duckdb::UnifiedVectorFormat::GetDataUnsafe<PhysicalType>(vdata.unified),
-      vdata.logical_type.GetTypeInfo().Cast<duckdb::DecimalTypeInfo>().scale};
+      irs::utils::downCast<duckdb::DecimalTypeInfo>(
+        vdata.logical_type.GetTypeInfo())
+        .scale};
   }
 };
 

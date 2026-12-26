@@ -1,7 +1,13 @@
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
-#include "iresearch/parser/expression/star_expression.hpp"
-#include "iresearch/common/enums/date_part_specifier.hpp"
-#include "iresearch/common/marked_name.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/functional/overload.h>
 #include <absl/strings/ascii.h>
@@ -9,8 +15,13 @@
 #include <absl/strings/strip.h>
 #include <fast_float/fast_float.h>
 
+#include "iresearch/common/enums/date_part_specifier.hpp"
+#include "iresearch/common/marked_name.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
+#include "iresearch/parser/expression/star_expression.hpp"
+#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -20,21 +31,21 @@ namespace {
 void AppendKeywords(ParseResult& parse_result, std::string& out) {
   switch (parse_result.type) {
     case ParseResultType::KEYWORD:
-      absl::StrAppend(
-        &out, out.empty() ? "" : " ",
-        absl::AsciiStrToUpper(parse_result.Cast<KeywordParseResult>().keyword));
+      absl::StrAppend(&out, out.empty() ? "" : " ",
+                      absl::AsciiStrToUpper(
+                        downCast<KeywordParseResult>(parse_result).keyword));
       return;
     case ParseResultType::CHOICE:
-      return AppendKeywords(parse_result.Cast<ChoiceParseResult>().GetResult(),
-                            out);
+      return AppendKeywords(
+        downCast<ChoiceParseResult>(parse_result).GetResult(), out);
     case ParseResultType::OPTIONAL:
-      if (auto& optional = parse_result.Cast<OptionalParseResult>();
+      if (auto& optional = downCast<OptionalParseResult>(parse_result);
           optional.HasResult()) {
         AppendKeywords(optional.GetResult(), out);
       }
       return;
     case ParseResultType::LIST:
-      for (auto child : parse_result.Cast<ListParseResult>().GetChildren()) {
+      for (auto child : downCast<ListParseResult>(parse_result).GetChildren()) {
         AppendKeywords(child.get(), out);
       }
       return;
@@ -47,7 +58,7 @@ const ParsedExpression& WithoutPlus(const ParsedExpression& expression) {
   if (expression.GetExpressionClass() != ExpressionClass::FUNCTION) {
     return expression;
   }
-  const auto& call = expression.Cast<FunctionExpression>();
+  const auto& call = downCast<FunctionExpression>(expression);
   const auto& operands = call.GetArguments();
   if (!call.IsOperator() || call.FunctionName() != "+" ||
       operands.size() != 1) {
@@ -55,7 +66,7 @@ const ParsedExpression& WithoutPlus(const ParsedExpression& expression) {
   }
   const auto& number = operands.front().GetExpression();
   return number.GetExpressionClass() == ExpressionClass::CONSTANT &&
-             !number.Cast<ConstantExpression>()
+             !downCast<ConstantExpression>(number)
                 .GetLiteral()
                 .ToString()
                 .starts_with('-')
@@ -65,41 +76,45 @@ const ParsedExpression& WithoutPlus(const ParsedExpression& expression) {
 
 }  // namespace
 
-void PEGTransformerFactory::RegisterDefaultTransforms(ParsedGrammar &grammar) {
-	for (auto &generated : GeneratedTransforms()) {
-		grammar.SetTransform(generated.rule_name, generated.transform, generated.collapsible);
-	}
+void PEGTransformerFactory::RegisterDefaultTransforms(ParsedGrammar& grammar) {
+  for (auto& generated : GeneratedTransforms()) {
+    grammar.SetTransform(generated.rule_name, generated.transform,
+                         generated.collapsible);
+  }
 }
 
-std::span<std::reference_wrapper<ParseResult>> PEGTransformerFactory::ExtractParseResultsFromList(ParseResult &parse_result) {
-	// List(D) <- D (',' D)* ','?
-	return parse_result.Cast<ListParseResult>().GetChildren();
+std::span<std::reference_wrapper<ParseResult>>
+PEGTransformerFactory::ExtractParseResultsFromList(ParseResult& parse_result) {
+  // List(D) <- D (',' D)* ','?
+  return downCast<ListParseResult>(parse_result).GetChildren();
 }
 
-ParseResult &PEGTransformerFactory::ExtractResultFromParens(ParseResult &parse_result) {
-	// Parens(D) <- '(' D ')'
-	auto &list_pr = parse_result.Cast<ListParseResult>();
-	return list_pr.GetChild(1);
+ParseResult& PEGTransformerFactory::ExtractResultFromParens(
+  ParseResult& parse_result) {
+  // Parens(D) <- '(' D ')'
+  auto& list_pr = downCast<ListParseResult>(parse_result);
+  return list_pr.GetChild(1);
 }
 
-bool PEGTransformerFactory::ExpressionIsEmptyStar(const ParsedExpression &expr) {
-	if (expr.GetExpressionClass() != ExpressionClass::STAR) {
-		return false;
-	}
-	auto &star = expr.Cast<StarExpression>();
-	if (star.IsColumns() || star.Expression()) {
-		return false;
-	}
-	if (!star.ExcludeList().empty()) {
-		return false;
-	}
-	if (!star.ReplaceList().empty()) {
-		return false;
-	}
-	if (!star.RenameList().empty()) {
-		return false;
-	}
-	return true;
+bool PEGTransformerFactory::ExpressionIsEmptyStar(
+  const ParsedExpression& expr) {
+  if (expr.GetExpressionClass() != ExpressionClass::STAR) {
+    return false;
+  }
+  auto& star = downCast<StarExpression>(expr);
+  if (star.IsColumns() || star.Expression()) {
+    return false;
+  }
+  if (!star.ExcludeList().empty()) {
+    return false;
+  }
+  if (!star.ReplaceList().empty()) {
+    return false;
+  }
+  if (!star.RenameList().empty()) {
+    return false;
+  }
+  return true;
 }
 
 void PEGTransformerFactory::ThrowRedundantOptions() {
@@ -152,11 +167,11 @@ QualifiedName PEGTransformerFactory::JoinParts(
 std::string PEGTransformerFactory::ConstantText(
   const ParsedExpression& expression) {
   if (expression.GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
-    const auto& literal = expression.Cast<ConstantExpression>().GetLiteral();
+    const auto& literal = downCast<ConstantExpression>(expression).GetLiteral();
     return literal.IsNull() ? std::string{} : literal.ToValue().ToString();
   }
   if (expression.GetExpressionType() == ExpressionType::COLUMN_REF) {
-    return expression.Cast<ColumnRefExpression>()
+    return downCast<ColumnRefExpression>(expression)
       .GetColumnName()
       .GetIdentifierName();
   }
@@ -170,7 +185,7 @@ int64_t PEGTransformerFactory::IntegerOf(const ParsedExpression& expression) {
                     ERR_MSG("Expected an integer constant instead of ",
                             expression.ToString()));
   }
-  const auto& literal = constant.Cast<ConstantExpression>().GetLiteral();
+  const auto& literal = downCast<ConstantExpression>(constant).GetLiteral();
   const auto text =
     literal.kind == LiteralKind::STRING ? literal.text : literal.ToString();
   int64_t value = 0;
@@ -198,10 +213,10 @@ sdb::catalog::Options PEGTransformerFactory::ValuesOf(
         return Value::BOOLEAN(true);
       }
       if (expression->GetExpressionClass() == ExpressionClass::CONSTANT) {
-        return expression->Cast<ConstantExpression>().GetLiteral().ToValue();
+        return downCast<ConstantExpression>(*expression).GetLiteral().ToValue();
       }
       if (expression->GetExpressionClass() == ExpressionClass::COLUMN_REF &&
-          !expression->Cast<ColumnRefExpression>().IsQualified()) {
+          !downCast<ColumnRefExpression>(*expression).IsQualified()) {
         return Value{ConstantText(*expression)};
       }
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -213,27 +228,28 @@ sdb::catalog::Options PEGTransformerFactory::ValuesOf(
   return values;
 }
 
-LogicalType PEGTransformerFactory::GetIntervalTargetType(DatePartSpecifier date_part) {
-	switch (date_part) {
-	case DatePartSpecifier::YEAR:
-	case DatePartSpecifier::MONTH:
-	case DatePartSpecifier::DAY:
-	case DatePartSpecifier::WEEK:
-	case DatePartSpecifier::QUARTER:
-	case DatePartSpecifier::DECADE:
-	case DatePartSpecifier::CENTURY:
-	case DatePartSpecifier::MILLENNIUM:
-		return LogicalType::INTEGER;
-	case DatePartSpecifier::HOUR:
-	case DatePartSpecifier::MINUTE:
-	case DatePartSpecifier::MICROSECONDS:
-		return LogicalType::BIGINT;
-	case DatePartSpecifier::MILLISECONDS:
-	case DatePartSpecifier::SECOND:
-		return LogicalType::DOUBLE;
-	default:
-		throw InternalException("Unsupported interval post-fix");
-	}
+LogicalType PEGTransformerFactory::GetIntervalTargetType(
+  DatePartSpecifier date_part) {
+  switch (date_part) {
+    case DatePartSpecifier::YEAR:
+    case DatePartSpecifier::MONTH:
+    case DatePartSpecifier::DAY:
+    case DatePartSpecifier::WEEK:
+    case DatePartSpecifier::QUARTER:
+    case DatePartSpecifier::DECADE:
+    case DatePartSpecifier::CENTURY:
+    case DatePartSpecifier::MILLENNIUM:
+      return LogicalType::INTEGER;
+    case DatePartSpecifier::HOUR:
+    case DatePartSpecifier::MINUTE:
+    case DatePartSpecifier::MICROSECONDS:
+      return LogicalType::BIGINT;
+    case DatePartSpecifier::MILLISECONDS:
+    case DatePartSpecifier::SECOND:
+      return LogicalType::DOUBLE;
+    default:
+      throw InternalException("Unsupported interval post-fix");
+  }
 }
 
-} // namespace duckdb
+}  // namespace duckdb

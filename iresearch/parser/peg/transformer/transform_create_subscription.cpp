@@ -21,6 +21,7 @@
 #include "iresearch/parser/parsed_data/alter_object_info.hpp"
 #include "iresearch/parser/parsed_data/create_subscription_info.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -52,8 +53,8 @@ std::unique_ptr<AlterSubscriptionInfo> Alter(Action action) {
 
 std::unique_ptr<CreateInfo>
 PEGTransformerFactory::TransformCreateSubscriptionStmt(
-  PEGTransformer& transformer, const Identifier& name,
-  std::string connection, const std::vector<Identifier>& publications,
+  PEGTransformer& transformer, const Identifier& name, std::string connection,
+  const std::vector<Identifier>& publications,
   const std::optional<ParsedOptions>& options) {
   auto info = std::make_unique<CreateSubscriptionInfo>();
   info->name = name;
@@ -67,7 +68,7 @@ std::unique_ptr<AlterInfo>
 PEGTransformerFactory::TransformAlterSubscriptionStmt(
   PEGTransformer& transformer, const QualifiedName& name,
   std::unique_ptr<AlterInfo> action) {
-  action->Cast<AlterSubscriptionInfo>().target =
+  downCast<AlterSubscriptionInfo>(*action).target =
     TargetOf(ObjectType::Subscription, false, name);
   return action;
 }
@@ -113,8 +114,8 @@ std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformSubscriptionRefresh(
 std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformSubscriptionSkip(
   PEGTransformer& transformer, OptionClause option) {
   auto info = Alter(Action::Skip);
-  info->options = OptionsOf(
-    TransformOptionList(transformer, {{std::move(option)}}));
+  info->options =
+    OptionsOf(TransformOptionList(transformer, {{std::move(option)}}));
   return info;
 }
 

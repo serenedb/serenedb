@@ -28,8 +28,8 @@
 #include <string_view>
 #include <utility>
 
-#include "catalog/names.h"
-#include "catalog/search_path.h"
+#include "catalog/names.hpp"
+#include "catalog/search_path.hpp"
 #include "iresearch/main/query_result.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/lambda_expression.hpp"
@@ -40,6 +40,7 @@
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/planner/definition_recorder.hpp"
 #include "iresearch/planner/expression_binder/having_binder.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -112,7 +113,8 @@ std::unique_ptr<ParsedExpression> StructField(
   size_t part) {
   const auto& parts = written.ColumnNames();
   auto access = StructField(std::move(base), parts[part]);
-  auto& field = *access->Cast<OperatorExpression>().GetChildrenMutable().back();
+  auto& field =
+    *downCast<OperatorExpression>(*access).GetChildrenMutable().back();
   field.node = written.node;
   field.parts_behind = static_cast<uint16_t>(parts.size() - 1 - part);
   return access;
@@ -123,7 +125,7 @@ void SpellField(Binder& binder, const LogicalType& type,
   if (field.GetExpressionClass() != ExpressionClass::CONSTANT) {
     return;
   }
-  auto& literal = field.Cast<ConstantExpression>().GetLiteralMutable();
+  auto& literal = downCast<ConstantExpression>(field).GetLiteralMutable();
   auto& written = literal.text;
   const auto columns = sdb::catalog::ColumnsOfRow(binder.View(), type);
   if (const auto column = std::exchange(literal.named_oid, 0)) {
@@ -164,7 +166,7 @@ void ReplaceColumns(
       });
     return;
   }
-  const auto& written = expression->Cast<ColumnRefExpression>();
+  const auto& written = downCast<ColumnRefExpression>(*expression);
   auto column = written.column != 0 ? replace(written.column) : nullptr;
   if (!column) {
     return;
@@ -224,7 +226,7 @@ std::vector<Identifier> RowNames(const ParsedExpression& row) {
   if (row.GetExpressionClass() != ExpressionClass::FUNCTION) {
     return {};
   }
-  const auto& function = row.Cast<FunctionExpression>();
+  const auto& function = downCast<FunctionExpression>(row);
   if (!function.IsBuiltin() || function.FunctionName() != kWholeRow) {
     return {};
   }
@@ -246,9 +248,9 @@ std::span<const Identifier> TableOfRow(const ParsedExpression& row) {
     return {};
   }
   const auto& field =
-    row.Cast<FunctionExpression>().GetArguments().front().GetExpression();
+    downCast<FunctionExpression>(row).GetArguments().front().GetExpression();
   const std::span<const Identifier> parts{
-    field.Cast<ColumnRefExpression>().ColumnNames()};
+    downCast<ColumnRefExpression>(field).ColumnNames()};
   return parts.first(parts.size() - 1);
 }
 
@@ -270,7 +272,7 @@ ColumnQualifier::Resolved ColumnQualifier::ReferenceTo(
     written.fields + written.ColumnNames().size() - 1 - part);
   Resolved resolved{.name = name, .used_parts = part + 1};
   if (table.GetBindingType() == BindingType::TABLE) {
-    const auto& relation = table.Cast<TableBinding>();
+    const auto& relation = downCast<TableBinding>(table);
     const auto position = table.GetBindingIndex(column);
     if (relation.IsVirtualGenerated(position)) {
       _binder.NoteRead(table, position, written, fields);
@@ -627,7 +629,7 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::FieldsOf(
 const LogicalType* ColumnQualifier::TypeOf(
   const ParsedExpression& expression) const {
   if (expression.GetExpressionType() == ExpressionType::COLUMN_REF) {
-    const auto& column = expression.Cast<ColumnRefExpression>();
+    const auto& column = downCast<ColumnRefExpression>(expression);
     if (!column.IsQualified()) {
       return nullptr;
     }
@@ -644,13 +646,13 @@ const LogicalType* ColumnQualifier::TypeOf(
   if (expression.GetExpressionType() != ExpressionType::STRUCT_EXTRACT) {
     return nullptr;
   }
-  const auto& children = expression.Cast<OperatorExpression>().GetChildren();
+  const auto& children = downCast<OperatorExpression>(expression).GetChildren();
   const auto* type = TypeOf(*children[0]);
   if (!type || children[1]->GetExpressionClass() != ExpressionClass::CONSTANT) {
     return nullptr;
   }
-  const auto field =
-    FindField(*type, children[1]->Cast<ConstantExpression>().GetLiteral().text);
+  const auto field = FindField(
+    *type, downCast<ConstantExpression>(*children[1]).GetLiteral().text);
   return field ? &StructType::GetChildType(*type, field.position) : nullptr;
 }
 
@@ -658,7 +660,7 @@ void ColumnQualifier::SpellField(ParsedExpression& access) {
   if (access.GetExpressionType() != ExpressionType::STRUCT_EXTRACT) {
     return;
   }
-  auto& children = access.Cast<OperatorExpression>().GetChildrenMutable();
+  auto& children = downCast<OperatorExpression>(access).GetChildrenMutable();
   if (const auto* type = TypeOf(*children[0])) {
     duckdb::SpellField(_binder, *type, *children[1]);
   }
@@ -669,18 +671,17 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::ColumnOfRow(
   if (access.GetExpressionType() != ExpressionType::STRUCT_EXTRACT) {
     return nullptr;
   }
-  auto& children = access.Cast<OperatorExpression>().GetChildrenMutable();
+  auto& children = downCast<OperatorExpression>(access).GetChildrenMutable();
   if (children[1]->GetExpressionClass() != ExpressionClass::CONSTANT ||
       RowNames(*children[0]).empty()) {
     return nullptr;
   }
-  const auto& field = children[1]->Cast<ConstantExpression>();
-  auto& row = children[0]->Cast<FunctionExpression>().GetArgumentsMutable();
+  const auto& field = downCast<ConstantExpression>(*children[1]);
+  auto& row = downCast<FunctionExpression>(*children[0]).GetArgumentsMutable();
   const auto column =
     FindName(row, field.GetLiteral().text,
              [](const FunctionArgument& argument) -> std::string_view {
-               return argument.GetExpression()
-                 .Cast<ColumnRefExpression>()
+               return downCast<ColumnRefExpression>(argument.GetExpression())
                  .GetColumnName();
              });
   if (!column) {
@@ -689,7 +690,7 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::ColumnOfRow(
   auto& reference = *row[column.position].GetExpressionMutable();
   reference.node = field.node;
   ErrorData error;
-  return QualifyColumnName(reference.Cast<ColumnRefExpression>(), error);
+  return QualifyColumnName(downCast<ColumnRefExpression>(reference), error);
 }
 
 std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnName(
@@ -731,7 +732,7 @@ void ColumnQualifier::QualifyColumnNames(
   bool children_within_function = false;
   switch (expression->GetExpressionType()) {
     case ExpressionType::COLUMN_REF: {
-      auto& column = expression->Cast<ColumnRefExpression>();
+      auto& column = downCast<ColumnRefExpression>(*expression);
       if (SpellLambdaParameter(column, lambda_params)) {
         return;
       }
@@ -742,7 +743,7 @@ void ColumnQualifier::QualifyColumnNames(
       return;
     }
     case ExpressionType::POSITIONAL_REFERENCE: {
-      auto& position = expression->Cast<PositionalReferenceExpression>();
+      auto& position = downCast<PositionalReferenceExpression>(*expression);
       if (position.GetAlias().empty() && !within_function && !body_parameters) {
         idx_t count = 0;
         const auto column =
@@ -754,7 +755,7 @@ void ColumnQualifier::QualifyColumnNames(
       break;
     }
     case ExpressionType::FUNCTION: {
-      auto& function = expression->Cast<FunctionExpression>();
+      auto& function = downCast<FunctionExpression>(*expression);
       if (!ExpressionBinder::IsUnnestFunction(function.FunctionName())) {
         QualifyFunction(function, lambda_params);
       }
@@ -762,7 +763,7 @@ void ColumnQualifier::QualifyColumnNames(
       break;
     }
     case ExpressionType::LAMBDA: {
-      auto& lambda = expression->Cast<LambdaExpression>();
+      auto& lambda = downCast<LambdaExpression>(*expression);
       lambda_params.push_back(lambda.ParameterNames());
       QualifyColumnNames(lambda.RightMutable(), lambda_params, true);
       lambda_params.pop_back();

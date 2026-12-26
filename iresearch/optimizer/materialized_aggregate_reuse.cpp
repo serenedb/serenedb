@@ -27,6 +27,7 @@
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_materialized_cte.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -85,7 +86,7 @@ static bool CollectInnerGraph(LogicalOperator& op,
                               optional_ptr<LogicalComparisonJoin> domain_semi,
                               RelationGraph& graph) {
   if (op.type == LogicalOperatorType::LOGICAL_PROJECTION) {
-    auto& projection = op.Cast<LogicalProjection>();
+    auto& projection = downCast<LogicalProjection>(op);
     if (projection.children.size() != 1) {
       return false;
     }
@@ -97,7 +98,7 @@ static bool CollectInnerGraph(LogicalOperator& op,
     return CollectInnerGraph(*projection.children[0], domain_semi, graph);
   }
   if (op.type == LogicalOperatorType::LOGICAL_FILTER) {
-    auto& filter = op.Cast<LogicalFilter>();
+    auto& filter = downCast<LogicalFilter>(op);
     if (filter.children.size() != 1) {
       return false;
     }
@@ -110,7 +111,7 @@ static bool CollectInnerGraph(LogicalOperator& op,
            CollectInnerGraph(*filter.children[0], domain_semi, graph);
   }
   if (op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
-    auto& join = op.Cast<LogicalComparisonJoin>();
+    auto& join = downCast<LogicalComparisonJoin>(op);
     if (join.HasProjectionMap() || join.HasArbitraryConditions() ||
         join.children.size() != 2) {
       return false;
@@ -143,7 +144,7 @@ static bool CollectInnerGraph(LogicalOperator& op,
   if (op.type != LogicalOperatorType::LOGICAL_GET) {
     return false;
   }
-  auto& get = op.Cast<LogicalGet>();
+  auto& get = downCast<LogicalGet>(op);
   auto table = get.GetTable();
   if (!table || !get.children.empty() || FindSource(graph, table)) {
     return false;
@@ -156,7 +157,7 @@ static optional_ptr<LogicalCTERef> GetDomainCTERef(LogicalOperator& op) {
   std::reference_wrapper<LogicalOperator> current(op);
   while (current.get().type == LogicalOperatorType::LOGICAL_PROJECTION &&
          current.get().children.size() == 1) {
-    auto& projection = current.get().Cast<LogicalProjection>();
+    auto& projection = downCast<LogicalProjection>(current.get());
     for (auto& expression : projection.expressions) {
       if (expression->IsVolatile()) {
         return nullptr;
@@ -165,14 +166,14 @@ static optional_ptr<LogicalCTERef> GetDomainCTERef(LogicalOperator& op) {
     current = *projection.children[0];
   }
   return current.get().type == LogicalOperatorType::LOGICAL_CTE_REF
-           ? current.get().Cast<LogicalCTERef>()
+           ? downCast<LogicalCTERef>(current.get())
            : optional_ptr<LogicalCTERef>();
 }
 
 static optional_idx TraceDomainOutput(LogicalOperator& op, idx_t output_idx,
                                       TableIndex cte_index) {
   if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
-    auto& ref = op.Cast<LogicalCTERef>();
+    auto& ref = downCast<LogicalCTERef>(op);
     return ref.cte_index == cte_index ? optional_idx(output_idx)
                                       : optional_idx();
   }
@@ -180,7 +181,7 @@ static optional_idx TraceDomainOutput(LogicalOperator& op, idx_t output_idx,
     return optional_idx();
   }
   if (op.type == LogicalOperatorType::LOGICAL_PROJECTION) {
-    auto& projection = op.Cast<LogicalProjection>();
+    auto& projection = downCast<LogicalProjection>(op);
     if (output_idx >= projection.expressions.size()) {
       return optional_idx();
     }
@@ -192,7 +193,7 @@ static optional_idx TraceDomainOutput(LogicalOperator& op, idx_t output_idx,
              : optional_idx();
   }
   if (op.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
-    auto& aggregate = op.Cast<LogicalAggregate>();
+    auto& aggregate = downCast<LogicalAggregate>(op);
     if (output_idx >= aggregate.groups.size()) {
       return optional_idx();
     }
@@ -222,7 +223,7 @@ static std::optional<DomainSemiInfo> FindDomainSemi(LogicalOperator& op) {
   if (op.type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
     return std::nullopt;
   }
-  auto& join = op.Cast<LogicalComparisonJoin>();
+  auto& join = downCast<LogicalComparisonJoin>(op);
   if (join.join_type == JoinType::INNER) {
     auto left = FindDomainSemi(*join.children[0]);
     auto right = FindDomainSemi(*join.children[1]);
@@ -298,8 +299,8 @@ static bool SameSourceFilter(const TableFilter& left,
       right.filter_type != TableFilterType::EXPRESSION_FILTER) {
     return false;
   }
-  return Expression::Equals(*left.Cast<ExpressionFilter>().expr,
-                            *right.Cast<ExpressionFilter>().expr);
+  return Expression::Equals(*downCast<ExpressionFilter>(left).expr,
+                            *downCast<ExpressionFilter>(right).expr);
 }
 
 static bool IsDomainCorrelationFilter(
@@ -309,7 +310,7 @@ static bool IsDomainCorrelationFilter(
   if (filter.filter_type != TableFilterType::EXPRESSION_FILTER) {
     return false;
   }
-  auto& expression = *filter.Cast<ExpressionFilter>().expr;
+  auto& expression = *downCast<ExpressionFilter>(filter).expr;
   if (expression.GetExpressionType() !=
         ExpressionType::COMPARE_NOT_DISTINCT_FROM ||
       expression.IsVolatile()) {
@@ -325,8 +326,8 @@ static bool IsDomainCorrelationFilter(
   if (children.size() == 2 &&
       children[0].get().GetExpressionClass() == ExpressionClass::BOUND_REF &&
       children[1].get().GetExpressionClass() == ExpressionClass::BOUND_REF &&
-      children[0].get().Cast<BoundReferenceExpression>().Index() ==
-        children[1].get().Cast<BoundReferenceExpression>().Index()) {
+      downCast<BoundReferenceExpression>(children[0].get()).Index() ==
+        downCast<BoundReferenceExpression>(children[1].get()).Index()) {
     return true;
   }
   std::optional<ColumnBinding> external_binding;
@@ -417,7 +418,7 @@ static std::unique_ptr<Expression> RewriteToCTE(
       return nullptr;
     }
     if (scope.type == LogicalOperatorType::LOGICAL_PROJECTION) {
-      auto& projection = scope.Cast<LogicalProjection>();
+      auto& projection = downCast<LogicalProjection>(scope);
       if (projection.children.size() != 1 ||
           output_idx.GetIndex() >= projection.expressions.size()) {
         success = false;
@@ -465,7 +466,7 @@ bool AggregateReuseOptimizer::TryReuseMaterializedAggregate(
   if (op->type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
     return false;
   }
-  auto& aggregate = op->Cast<LogicalAggregate>();
+  auto& aggregate = downCast<LogicalAggregate>(*op);
   if (aggregate.children.size() != 1 || aggregate.expressions.empty() ||
       !HasCompleteGrouping(aggregate)) {
     return false;
@@ -480,7 +481,7 @@ bool AggregateReuseOptimizer::TryReuseMaterializedAggregate(
         expression->GetExpressionClass() != ExpressionClass::BOUND_AGGREGATE) {
       return false;
     }
-    auto& bound_aggregate = expression->Cast<BoundAggregateExpression>();
+    auto& bound_aggregate = downCast<BoundAggregateExpression>(*expression);
     if (!bound_aggregate.IsDistinct() &&
         bound_aggregate.Function().GetDistinctDependent() !=
           AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT) {

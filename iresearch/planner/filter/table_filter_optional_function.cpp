@@ -12,6 +12,7 @@
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/filter/table_filter_function_helpers.hpp"
 #include "iresearch/planner/filter/table_filter_functions.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -25,7 +26,7 @@ std::unique_ptr<FunctionData> OptionalFilterFunctionData::Copy() const {
 }
 
 bool OptionalFilterFunctionData::Equals(const FunctionData& other_p) const {
-  auto& other = other_p.Cast<OptionalFilterFunctionData>();
+  auto& other = downCast<OptionalFilterFunctionData>(other_p);
   if (!child_filter_expr && !other.child_filter_expr) {
     return true;
   }
@@ -41,7 +42,7 @@ static void OptionalFilterSerialize(Serializer& serializer,
   if (!bind_data) {
     return;
   }
-  auto& data = bind_data->Cast<OptionalFilterFunctionData>();
+  auto& data = downCast<OptionalFilterFunctionData>(*bind_data);
   serializer.WritePropertyWithDefault<std::unique_ptr<Expression>>(
     200, "child_filter_expr", data.child_filter_expr);
 }
@@ -77,7 +78,7 @@ FilterPropagateResult OptionalFilterScalarFun::FilterPrune(
   if (!input.bind_data) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
-  auto& data = input.bind_data->Cast<OptionalFilterFunctionData>();
+  auto& data = downCast<OptionalFilterFunctionData>(*input.bind_data);
   if (!data.child_filter_expr) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }

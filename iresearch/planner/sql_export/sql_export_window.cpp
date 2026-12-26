@@ -19,6 +19,7 @@
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/planner/sql_export/bound_expression_sql_exporter_internal.hpp"
 #include "iresearch/planner/sql_export_helpers.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -33,13 +34,13 @@ struct WindowSQLFrame {
 static std::optional<Value> NumericRangeLiteral(
   const ParsedExpression& literal) {
   if (literal.GetExpressionClass() == ExpressionClass::CONSTANT) {
-    auto value = literal.Cast<ConstantExpression>().GetLiteral().ToValue();
+    auto value = downCast<ConstantExpression>(literal).GetLiteral().ToValue();
     return value.type().IsNumeric() && !value.IsNull()
              ? std::optional<Value>(value)
              : std::optional<Value>();
   }
   if (literal.GetExpressionClass() == ExpressionClass::CAST) {
-    auto& cast = literal.Cast<CastExpression>();
+    auto& cast = downCast<CastExpression>(literal);
     auto type = UnboundType::TryDefaultBind(cast.TargetType());
     auto child = NumericRangeLiteral(cast.Child());
     if (child && type.IsNumeric() && !cast.IsTryCast()) {
@@ -77,7 +78,7 @@ static optional_ptr<const Expression> RangeOffset(
   const bool endpoint_is_order =
     has_literal_offset && Expression::Equals(*endpoint, *order.expression);
   if (endpoint_is_order) {
-    auto& value = literal->Cast<BoundConstantExpression>().GetValue();
+    auto& value = downCast<BoundConstantExpression>(*literal).GetValue();
     if (!value.IsNull() && value.type().IsNumeric() &&
         value == Value::Numeric(value.type(), 0)) {
       return literal.get();
@@ -91,12 +92,12 @@ static optional_ptr<const Expression> RangeOffset(
   const bool offset_is_constant =
     offset.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT;
   if (offset_is_constant &&
-      offset.Cast<BoundConstantExpression>().GetValue().IsNull()) {
+      downCast<BoundConstantExpression>(offset).GetValue().IsNull()) {
     return nullptr;
   }
   if (has_literal_offset && offset_is_constant) {
-    auto& original = literal->Cast<BoundConstantExpression>().GetValue();
-    auto& current = offset.Cast<BoundConstantExpression>().GetValue();
+    auto& original = downCast<BoundConstantExpression>(*literal).GetValue();
+    auto& current = downCast<BoundConstantExpression>(offset).GetValue();
     const bool has_numeric_offsets =
       original.type().IsNumeric() && current.type().IsNumeric();
     if (!original.IsNull() && has_numeric_offsets && original == current) {

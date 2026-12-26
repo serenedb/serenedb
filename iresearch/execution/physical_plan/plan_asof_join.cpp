@@ -32,6 +32,7 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -53,7 +54,7 @@ static std::unique_ptr<Expression> CreatePredicateFromConditions(
 
 static bool HasOnlyReferenceChildren(const Expression& aggregate) {
   return absl::c_all_of(
-    aggregate.Cast<BoundAggregateExpression>().GetChildren(),
+    downCast<BoundAggregateExpression>(aggregate).GetChildren(),
     [](const auto& child) {
       return child->GetExpressionClass() == ExpressionClass::BOUND_REF;
     });
@@ -121,7 +122,7 @@ optional_ptr<PhysicalOperator> PhysicalPlanGenerator::PlanAsOfLoopJoin(
 
     ExpressionIterator::EnumerateExpression(predicate, [&](Expression& child) {
       if (child.GetExpressionClass() == ExpressionClass::BOUND_REF) {
-        auto& ref = child.Cast<BoundReferenceExpression>();
+        auto& ref = downCast<BoundReferenceExpression>(child);
         if (ref.Index() < lhs_width) {
           ref.IndexMutable() = ref.Index() + rhs_width;
         } else {

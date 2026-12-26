@@ -22,6 +22,8 @@
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/utils/down_cast.hpp"
+
 namespace duckdb {
 
 std::string ShowRef::ToString() const {
@@ -57,7 +59,7 @@ bool ShowRef::Equals(const TableRef& other_ref) const {
   if (!TableRef::Equals(other_ref)) {
     return false;
   }
-  const auto& other = other_ref.Cast<ShowRef>();
+  const auto& other = downCast<ShowRef>(other_ref);
   if (static_cast<bool>(query) != static_cast<bool>(other.query) ||
       (query && !query->Equals(other.query.get()))) {
     return false;

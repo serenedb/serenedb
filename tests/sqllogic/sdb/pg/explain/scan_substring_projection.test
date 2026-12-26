@@ -309,6 +309,45 @@ t	t	t	t
 
 
 statement ok
+CREATE TABLE ssp_short (
+  i INT,
+  p TEXT USING COMPRESSION fsst,
+  d TEXT USING COMPRESSION dict_fsst
+) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO ssp_short
+SELECT i, v, v
+FROM (SELECT i, repeat('v', CASE WHEN i < 150000 THEN i % 9 ELSE i % 40 END) AS v FROM range(200000) r(i)) s;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ssp_short;
+
+
+statement ok
+UPDATE ssp_short SET p = repeat('ж', 30), d = repeat('é', 30) WHERE i % 50000 = 7;
+
+
+statement ok
+INSERT INTO ssp_short SELECT i, repeat('q', 50), repeat('q', 50) FROM range(200000, 200100) r(i);
+
+
+query
+SELECT left(p, 12) AS plain, left(d, 12) AS dict, count(*) FROM ssp_short WHERE length(p) >= 8 GROUP BY ALL ORDER BY ALL;
+----
+plain	dict	count
+qqqqqqqqqqqq	qqqqqqqqqqqq	100
+vvvvvvvv	vvvvvvvv	17915
+vvvvvvvvv	vvvvvvvvv	1250
+vvvvvvvvvv	vvvvvvvvvv	1250
+vvvvvvvvvvv	vvvvvvvvvvv	1250
+vvvvvvvvvvvv	vvvvvvvvvvvv	35000
+жжжжжжжжжжжж	éééééééééééé	4
+
+
+statement ok
 CREATE TABLE ssp_tail (
   i INT,
   p TEXT USING COMPRESSION fsst,

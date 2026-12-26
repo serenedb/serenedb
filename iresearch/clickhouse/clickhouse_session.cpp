@@ -40,6 +40,7 @@
 #include <iresearch/database_connector/sql_writer.hpp>
 #include <iresearch/parser/statement/drop_statement.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <optional>
@@ -513,7 +514,7 @@ class ClickHouseSession final : public SqlSession {
               const RemotePath& target) final {
     if (statement.type == duckdb::StatementType::DROP_STATEMENT &&
         target.size() == 1 &&
-        !statement.Cast<duckdb::DropStatement>().info.cascade &&
+        !irs::utils::downCast<duckdb::DropStatement>(statement).info.cascade &&
         HasRows(call, "looking into a database",
                 absl::StrCat("SELECT name FROM system.tables WHERE database = ",
                              QuotedText(kClickHouseDialect, target.front()),

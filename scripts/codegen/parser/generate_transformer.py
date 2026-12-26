@@ -239,12 +239,12 @@ class TransformGenerator:
         if value.shape == ValueShape.SINGLE:
             return f"transformer.Transform<{result_type}>({value.parse_expr})"
         container = "ListParseResult" if value.shape == ValueShape.LIST else "RepeatParseResult"
-        return f"transformer.TransformAll<{result_type}>({value.parse_expr}.Cast<{container}>().GetChildren())"
+        return f"transformer.TransformAll<{result_type}>(downCast<{container}>({value.parse_expr}).GetChildren())"
 
     def generate_sequence(self, rule_name, ast, body):
         info = self.rule_types[rule_name]
         args = plan_sequence(ast, self.syntax_only_rules)
-        lines = ["auto &list_pr = parse_result.Cast<ListParseResult>();"]
+        lines = ["auto &list_pr = downCast<ListParseResult>(parse_result);"]
         if not body:
             if len(args) != 1 or args[0].is_optional or self.value_type(args[0].value) != info.cpp_type:
                 raise UnsupportedRule("needs a hand-written transform")
@@ -252,7 +252,7 @@ class TransformGenerator:
             return self.add_function(rule_name, "ParseResult &parse_result", lines)
         call_args = ["transformer"]
         for arg in args:
-            optional = f"{arg.parse_expr}.Cast<OptionalParseResult>()"
+            optional = f"downCast<OptionalParseResult>({arg.parse_expr})"
             if not arg.value:
                 lines.append(f"const bool {arg.var_name} = {optional}.HasResult();")
                 call_args.append(arg.var_name)

@@ -12,6 +12,7 @@
 #include "iresearch/optimizer/filter_pushdown.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -20,7 +21,7 @@ using Filter = FilterPushdown::Filter;
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownFilter(
   std::unique_ptr<LogicalOperator> op) {
   D_ASSERT(op->type == LogicalOperatorType::LOGICAL_FILTER);
-  auto& filter = op->Cast<LogicalFilter>();
+  auto& filter = downCast<LogicalFilter>(*op);
   if (filter.HasProjectionMap()) {
     return FinishPushdown(std::move(op));
   }

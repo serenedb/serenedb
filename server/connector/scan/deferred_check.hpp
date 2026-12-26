@@ -26,6 +26,7 @@
 #include <iresearch/search/filters/deferral.hpp>
 #include <iresearch/search/filters/filter.hpp>
 #include <iresearch/search/filters/geo_filter.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <memory>
 #include <span>
 #include <string_view>
@@ -46,7 +47,7 @@ struct SharedCheckBind final : duckdb::FunctionData {
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
-    return data == other.Cast<SharedCheckBind>().data;
+    return data == irs::utils::downCast<SharedCheckBind>(other).data;
   }
 
   std::shared_ptr<const T> data;
@@ -57,7 +58,7 @@ std::unique_ptr<duckdb::FunctionLocalState> InitCheck(
   duckdb::ExpressionState&, const duckdb::BoundFunctionExpression&,
   duckdb::FunctionData* bind_data) {
   return std::make_unique<State>(
-    *bind_data->Cast<SharedCheckBind<Data>>().data);
+    *irs::utils::downCast<SharedCheckBind<Data>>(*bind_data).data);
 }
 
 std::vector<DeferredCheck> MakeChecks(irs::Deferral deferral);

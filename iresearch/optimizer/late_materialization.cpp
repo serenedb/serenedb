@@ -33,6 +33,7 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_sample.hpp"
 #include "iresearch/planner/operator/logical_top_n.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -70,7 +71,7 @@ std::vector<ColumnBinding> LateMaterialization::ConstructRHS(
     D_ASSERT(child.get().children.size() == 1);
     child = *child.get().children[0];
   }
-  auto& get = child.get().Cast<LogicalGet>();
+  auto& get = downCast<LogicalGet>(child.get());
 
   // project the columns up the stack
   std::vector<ColumnBinding> bindings;
@@ -86,15 +87,15 @@ std::vector<ColumnBinding> LateMaterialization::ConstructRHS(
     auto& op = stack[i - 1].get();
     switch (op.type) {
       case LogicalOperatorType::LOGICAL_PROJECTION: {
-        auto& proj = op.Cast<LogicalProjection>();
+        auto& proj = downCast<LogicalProjection>(op);
         // push projection of the columns
         for (idx_t c = 0; c < bindings.size(); c++) {
           auto existing =
             absl::c_find_if(proj.expressions, [&](const auto& expr) {
               return expr->GetExpressionClass() ==
                        ExpressionClass::BOUND_COLUMN_REF &&
-                     expr->template Cast<BoundColumnRefExpression>()
-                         .Binding() == bindings[c];
+                     downCast<BoundColumnRefExpression>(*expr).Binding() ==
+                       bindings[c];
             });
           if (existing != proj.expressions.end()) {
             bindings[c] = ColumnBinding(
@@ -111,7 +112,7 @@ std::vector<ColumnBinding> LateMaterialization::ConstructRHS(
         break;
       }
       case LogicalOperatorType::LOGICAL_FILTER: {
-        auto& filter = op.Cast<LogicalFilter>();
+        auto& filter = downCast<LogicalFilter>(op);
         // column bindings pass-through this operator as-is UNLESS the filter
         // has a projection map
         if (filter.HasProjectionMap()) {
@@ -132,7 +133,7 @@ std::vector<ColumnBinding> LateMaterialization::ConstructRHS(
   // child projection above it; the columns we just pushed are not in that map,
   // so they would be projected away again before the join can read them.
   if (op->type == LogicalOperatorType::LOGICAL_TOP_N) {
-    auto& top_n = op->Cast<LogicalTopN>();
+    auto& top_n = downCast<LogicalTopN>(*op);
     if (top_n.HasProjectionMap()) {
       MapThroughProjectionMap(top_n.projection_map, *top_n.children[0],
                               bindings);
@@ -149,20 +150,20 @@ void LateMaterialization::ReplaceTopLevelTableIndex(LogicalOperator& root,
     switch (op.type) {
       case LogicalOperatorType::LOGICAL_PROJECTION: {
         // reached a projection - modify the table index and return
-        auto& proj = op.Cast<LogicalProjection>();
+        auto& proj = downCast<LogicalProjection>(op);
         proj.table_index = new_index;
         return;
       }
       case LogicalOperatorType::LOGICAL_GET: {
         // reached the root get - modify the table index and return
-        auto& get = op.Cast<LogicalGet>();
+        auto& get = downCast<LogicalGet>(op);
         get.table_index = new_index;
         return;
       }
       case LogicalOperatorType::LOGICAL_TOP_N: {
         // visit the expressions of the operator and continue into the child
         // node
-        auto& top_n = op.Cast<LogicalTopN>();
+        auto& top_n = downCast<LogicalTopN>(op);
         for (auto& order : top_n.orders) {
           ReplaceTableReferences(order.expression, new_index);
         }
@@ -201,7 +202,7 @@ std::unique_ptr<Expression> LateMaterialization::GetExpression(
   LogicalOperator& op, ProjectionIndex column_index) {
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_GET: {
-      auto& get = op.Cast<LogicalGet>();
+      auto& get = downCast<LogicalGet>(op);
       ColumnBinding column_binding(get.table_index, column_index);
       auto& column_id = get.GetColumnIndex(column_binding);
       auto column_name = get.GetColumnName(column_id);
@@ -211,7 +212,7 @@ std::unique_ptr<Expression> LateMaterialization::GetExpression(
       return std::move(expr);
     }
     case LogicalOperatorType::LOGICAL_PROJECTION: {
-      auto& proj = op.Cast<LogicalProjection>();
+      auto& proj = downCast<LogicalProjection>(op);
       ColumnBinding column_binding(proj.table_index, column_index);
       auto& expr = proj.GetExpression(column_binding);
       return expr.Copy();
@@ -508,7 +509,7 @@ bool LateMaterialization::TryLateMaterialization(
       case LogicalOperatorType::LOGICAL_PROJECTION: {
         // recurse into the child node - but ONLY visit expressions that are
         // referenced
-        auto& proj = child.get().Cast<LogicalProjection>();
+        auto& proj = downCast<LogicalProjection>(child.get());
         source_operators.push_back(child);
 
         for (auto& expr : proj.expressions) {
@@ -548,7 +549,7 @@ bool LateMaterialization::TryLateMaterialization(
         return false;
     }
   }
-  auto& get = child.get().Cast<LogicalGet>();
+  auto& get = downCast<LogicalGet>(child.get());
   column_binding_set_t required_columns;
   for (auto& entry : column_references) {
     required_columns.insert(entry.first);
@@ -622,7 +623,7 @@ bool LateMaterialization::TryLateMaterialization(
   auto root_type = op->type;
   if (root_type == LogicalOperatorType::LOGICAL_TOP_N) {
     // for top-n we need to re-order by the top-n conditions
-    auto& top_n = op->Cast<LogicalTopN>();
+    auto& top_n = downCast<LogicalTopN>(*op);
     for (auto& order : top_n.orders) {
       auto expr = order.expression->Copy();
       final_orders.emplace_back(order.type, order.null_order, std::move(expr));
@@ -755,7 +756,7 @@ bool LateMaterialization::OptimizeLargeLimit(LogicalLimit& limit,
     current_op = *current_op.get().children[0];
   }
   // if there are any filters we shouldn't do large limit optimization
-  auto& get = current_op.get().Cast<LogicalGet>();
+  auto& get = downCast<LogicalGet>(current_op.get());
   if (!get.function.late_materialization || get.table_filters.HasFilters()) {
     return false;
   }
@@ -766,7 +767,7 @@ std::unique_ptr<LogicalOperator> LateMaterialization::Optimize(
   std::unique_ptr<LogicalOperator> op) {
   switch (op->type) {
     case LogicalOperatorType::LOGICAL_LIMIT: {
-      auto& limit = op->Cast<LogicalLimit>();
+      auto& limit = downCast<LogicalLimit>(*op);
       if (limit.limit_val.Type() != LimitNodeType::CONSTANT_VALUE) {
         break;
       }
@@ -789,7 +790,7 @@ std::unique_ptr<LogicalOperator> LateMaterialization::Optimize(
       break;
     }
     case LogicalOperatorType::LOGICAL_TOP_N: {
-      auto& top_n = op->Cast<LogicalTopN>();
+      auto& top_n = downCast<LogicalTopN>(*op);
       // for the top-n we need to visit the order elements
       if (TryLateMaterialization(op, top_n.limit, top_n.limit <= max_row_count,
                                  true)) {
@@ -798,7 +799,7 @@ std::unique_ptr<LogicalOperator> LateMaterialization::Optimize(
       break;
     }
     case LogicalOperatorType::LOGICAL_SAMPLE: {
-      auto& sample = op->Cast<LogicalSample>();
+      auto& sample = downCast<LogicalSample>(*op);
       if (sample.sample_options->is_percentage) {
         break;
       }
@@ -812,7 +813,7 @@ std::unique_ptr<LogicalOperator> LateMaterialization::Optimize(
     }
     case LogicalOperatorType::LOGICAL_EXPLAIN:
       lookups =
-        op->Cast<LogicalExplain>().explain_type != ExplainType::EXPLAIN_SQL;
+        downCast<LogicalExplain>(*op).explain_type != ExplainType::EXPLAIN_SQL;
       break;
     default:
       break;

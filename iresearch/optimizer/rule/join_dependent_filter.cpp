@@ -16,6 +16,7 @@
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_join.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -50,7 +51,7 @@ static inline void ExtractConjunctedExpressions(
   irs::containers::NodeHashMap<
     TableIndex, std::vector<std::unique_ptr<Expression>>>& expressions) {
   if (expression.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
-    auto& conjunction = expression.Cast<BoundConjunctionExpression>();
+    auto& conjunction = downCast<BoundConjunctionExpression>(expression);
     for (auto& child : conjunction.GetChildren()) {
       ExtractConjunctedExpressions(*child, expressions);
     }
@@ -82,7 +83,7 @@ std::unique_ptr<Expression> JoinDependentFilterRule::Apply(
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
     case LogicalOperatorType::LOGICAL_ASOF_JOIN: {
       // Only applies to these join types
-      const auto& join = op.Cast<LogicalJoin>();
+      const auto& join = downCast<LogicalJoin>(op);
       switch (join.join_type) {
         case JoinType::INNER:
         case JoinType::SEMI:
@@ -97,7 +98,7 @@ std::unique_ptr<Expression> JoinDependentFilterRule::Apply(
   }
 
   // The expression must be an OR
-  auto& conjunction = bindings[0].get().Cast<BoundConjunctionExpression>();
+  auto& conjunction = downCast<BoundConjunctionExpression>(bindings[0].get());
   if (conjunction.GetExpressionType() != ExpressionType::CONJUNCTION_OR) {
     return nullptr;
   }
@@ -166,7 +167,7 @@ std::unique_ptr<Expression> JoinDependentFilterRule::Apply(
   std::unique_ptr<Expression> result =
     std::make_unique<BoundConjunctionExpression>(
       ExpressionType::CONJUNCTION_AND);
-  auto& result_conjunction = result->Cast<BoundConjunctionExpression>();
+  auto& result_conjunction = downCast<BoundConjunctionExpression>(*result);
   result_conjunction.GetChildrenMutable().push_back(conjunction.Copy());
 
   if (derived_filter->GetChildrenMutable().size() == 1) {

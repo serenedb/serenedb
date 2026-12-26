@@ -17,6 +17,7 @@
 #include "iresearch/common/types/uuid.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -99,7 +100,7 @@ std::shared_ptr<VectorBuffer> DictionaryBuffer::SliceWithCache(
   if (cache_entry != cache.cache.end()) {
     // cached entry exists: use the cached selection vector with our dictionary
     // entry
-    auto& cached_dict = cache_entry->second->Cast<DictionaryBuffer>();
+    auto& cached_dict = downCast<DictionaryBuffer>(*cache_entry->second);
     result = std::make_shared<DictionaryBuffer>(cached_dict.GetSelVector(),
                                                 count, entry);
   } else {
@@ -207,7 +208,7 @@ DictionaryVector::CreateReusableGlobalDictionary(const LogicalType& type,
 const Vector& DictionaryVector::GetCachedHashes(const Vector& input) {
   D_ASSERT(CanCacheHashes(input));
 
-  const auto& entry = input.Buffer().Cast<DictionaryBuffer>().GetEntry();
+  const auto& entry = downCast<DictionaryBuffer>(input.Buffer()).GetEntry();
   absl::MutexLock guard(entry.cached_hashes_lock);
 
   if (!entry.cached_hashes) {

@@ -20,6 +20,7 @@
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/function/table/system_functions.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -515,7 +516,7 @@ static std::unique_ptr<FunctionData> TestAllTypesBind(
 
 static std::unique_ptr<GlobalTableFunctionState> TestAllTypesInit(
   ClientContext& context, TableFunctionInitInput& input) {
-  auto& bind_data = input.bind_data->Cast<TestAllTypesBindData>();
+  auto& bind_data = downCast<TestAllTypesBindData>(*input.bind_data);
   auto result = std::make_unique<TestAllTypesData>();
   // 3 rows: min, max and NULL
   result->entries.resize(3);
@@ -531,7 +532,7 @@ static std::unique_ptr<GlobalTableFunctionState> TestAllTypesInit(
 static void TestAllTypesFunction(ClientContext& context,
                                  TableFunctionInput& data_p,
                                  DataChunk& output) {
-  auto& data = data_p.global_state->Cast<TestAllTypesData>();
+  auto& data = downCast<TestAllTypesData>(*data_p.global_state);
   if (data.offset >= data.entries.size()) {
     // finished returning values
     return;

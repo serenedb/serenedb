@@ -25,6 +25,7 @@
 #include "iresearch/parallel/pipeline_executor.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -93,7 +94,7 @@ RecursiveCTEState::RecursiveCTEState(ClientContext& context,
     D_ASSERT(op.payload_aggregates[i]->GetExpressionClass() ==
              ExpressionClass::BOUND_AGGREGATE);
     auto& bound_aggr_expr =
-      op.payload_aggregates[i]->Cast<BoundAggregateExpression>();
+      downCast<BoundAggregateExpression>(*op.payload_aggregates[i]);
     for (auto& child_expr : bound_aggr_expr.GetChildren()) {
       executor.AddExpression(*child_expr);
       aggr_input_types.push_back(child_expr->GetReturnType());
@@ -144,13 +145,13 @@ RecursiveCTEState::RecursiveCTEState(ClientContext& context,
       for (idx_t payload_idx = 0; can_reuse_new_group_candidates &&
                                   payload_idx < op.payload_types.size();
            payload_idx++) {
-        auto& aggregate =
-          op.payload_aggregates[payload_idx]->Cast<BoundAggregateExpression>();
+        auto& aggregate = downCast<BoundAggregateExpression>(
+          *op.payload_aggregates[payload_idx]);
         auto& children = aggregate.GetChildren();
         can_reuse_new_group_candidates =
           aggregate.Function().HasSingleValueIdentity() && !children.empty() &&
           children[0]->GetExpressionClass() == ExpressionClass::BOUND_REF &&
-          children[0]->Cast<BoundReferenceExpression>().Index() ==
+          downCast<BoundReferenceExpression>(*children[0]).Index() ==
             op.payload_idx[payload_idx];
       }
       can_reuse_changed_group_candidates = can_reuse_new_group_candidates &&
@@ -463,7 +464,7 @@ class RecursiveCTELocalPreaggregationState {
     std::vector<LogicalType> aggregate_input_types;
     for (auto& payload_aggregate : op.payload_aggregates) {
       auto& bound_aggregate =
-        payload_aggregate->Cast<BoundAggregateExpression>();
+        downCast<BoundAggregateExpression>(*payload_aggregate);
       for (auto& child : bound_aggregate.GetChildren()) {
         payload_executor.AddExpression(*child);
         aggregate_input_types.push_back(child->GetReturnType());
@@ -708,7 +709,7 @@ class RecursiveCTELocalState : public LocalSinkState {
     if (!output) {
       return;
     }
-    auto& recursive_state = gstate.Cast<RecursiveCTEState>();
+    auto& recursive_state = downCast<RecursiveCTEState>(gstate);
     if (recursive_state.GetOperator().union_all &&
         !recursive_state.UsesLocalUnionAllOutput()) {
       return;
@@ -1457,7 +1458,8 @@ SourceResultType PhysicalRecursiveCTEStateScan::GetDataInternal(
   if (!recursive_cte || !recursive_cte->sink_state) {
     throw InternalException("USING KEY state scan has no recursive state");
   }
-  auto& recursive_state = recursive_cte->sink_state->Cast<RecursiveCTEState>();
+  auto& recursive_state =
+    downCast<RecursiveCTEState>(*recursive_cte->sink_state);
   if (!recursive_state.GetMetrics().Enabled()) {
     return GetDataFromState(chunk, input, recursive_state);
   }
@@ -1473,8 +1475,8 @@ SourceResultType PhysicalRecursiveCTEStateScan::GetDataInternal(
 SourceResultType PhysicalRecursiveCTEStateScan::GetDataFromState(
   DataChunk& chunk, OperatorSourceInput& input,
   RecursiveCTEState& recursive_state) const {
-  auto& gstate = input.global_state.Cast<RecursiveCTEStateScanGlobalState>();
-  auto& lstate = input.local_state.Cast<RecursiveCTEStateScanLocalState>();
+  auto& gstate = downCast<RecursiveCTEStateScanGlobalState>(input.global_state);
+  auto& lstate = downCast<RecursiveCTEStateScanLocalState>(input.local_state);
   while (true) {
     {
       absl::MutexLock guard(gstate.lock);
@@ -1513,7 +1515,7 @@ SourceResultType PhysicalRecursiveCTEStateScan::GetDataFromState(
 
 ProgressData PhysicalRecursiveCTEStateScan::GetProgress(
   ClientContext& context, GlobalSourceState& gstate_p) const {
-  auto& gstate = gstate_p.Cast<RecursiveCTEStateScanGlobalState>();
+  auto& gstate = downCast<RecursiveCTEStateScanGlobalState>(gstate_p);
   idx_t total_groups = gstate.total_groups;
   ProgressData progress;
   progress.total = static_cast<double>(std::max<idx_t>(total_groups, 1));
@@ -1533,20 +1535,20 @@ PhysicalRecursiveCTEStateScan::ParamsToString() const {
 SinkResultType PhysicalRecursiveCTE::Sink(ExecutionContext& context,
                                           DataChunk& chunk,
                                           OperatorSinkInput& input) const {
-  auto& gstate = input.global_state.Cast<RecursiveCTEState>();
+  auto& gstate = downCast<RecursiveCTEState>(input.global_state);
 
   if (!using_key && union_all) {
     if (!gstate.UsesLocalUnionAllOutput()) {
       gstate.AppendOutput(chunk);
       return SinkResultType::NEED_MORE_INPUT;
     }
-    auto& lstate = input.local_state.Cast<RecursiveCTELocalState>();
+    auto& lstate = downCast<RecursiveCTELocalState>(input.local_state);
     D_ASSERT(lstate.output);
     lstate.output->Append(lstate.append_state, chunk);
     return SinkResultType::NEED_MORE_INPUT;
   }
   if (!using_key) {
-    auto& lstate = input.local_state.Cast<RecursiveCTELocalState>();
+    auto& lstate = downCast<RecursiveCTELocalState>(input.local_state);
     D_ASSERT(lstate.output);
     if (!gstate.HasDistinctPartitions()) {
       gstate.SinkSerialDistinct(chunk, lstate);
@@ -1560,7 +1562,7 @@ SinkResultType PhysicalRecursiveCTE::Sink(ExecutionContext& context,
     gstate.AppendOutput(chunk);
     return SinkResultType::NEED_MORE_INPUT;
   }
-  auto& lstate = input.local_state.Cast<RecursiveCTELocalState>();
+  auto& lstate = downCast<RecursiveCTELocalState>(input.local_state);
   lstate.SinkUsingKeyOutput(chunk, gstate);
   return SinkResultType::NEED_MORE_INPUT;
 }
@@ -1568,16 +1570,16 @@ SinkResultType PhysicalRecursiveCTE::Sink(ExecutionContext& context,
 void PhysicalRecursiveCTE::PrepareFinalize(ClientContext& context,
                                            GlobalSinkState& sink_state) const {
   if (using_key) {
-    sink_state.Cast<RecursiveCTEState>().CommitUsingKeyUpdates();
+    downCast<RecursiveCTEState>(sink_state).CommitUsingKeyUpdates();
   }
 }
 
 SinkCombineResultType PhysicalRecursiveCTE::Combine(
   ExecutionContext& context, OperatorSinkCombineInput& input) const {
-  auto& gstate = input.global_state.Cast<RecursiveCTEState>();
+  auto& gstate = downCast<RecursiveCTEState>(input.global_state);
   if (using_key) {
     if (!union_all) {
-      auto& lstate = input.local_state.Cast<RecursiveCTELocalState>();
+      auto& lstate = downCast<RecursiveCTELocalState>(input.local_state);
       if (!lstate.buffer_using_key_output && !lstate.direct_using_key_output &&
           lstate.output && lstate.output->Count() >= STANDARD_VECTOR_SIZE &&
           lstate.using_key_candidate_count > gstate.CurrentInputCount() &&
@@ -1610,7 +1612,7 @@ SinkCombineResultType PhysicalRecursiveCTE::Combine(
     if (union_all && !gstate.UsesLocalUnionAllOutput()) {
       return SinkCombineResultType::FINISHED;
     }
-    auto& lstate = input.local_state.Cast<RecursiveCTELocalState>();
+    auto& lstate = downCast<RecursiveCTELocalState>(input.local_state);
     D_ASSERT(lstate.output);
     gstate.CombineOutput(*lstate.output);
   }
@@ -1623,7 +1625,7 @@ SinkCombineResultType PhysicalRecursiveCTE::Combine(
 SourceResultType PhysicalRecursiveCTE::GetDataInternal(
   ExecutionContext& context, DataChunk& chunk,
   OperatorSourceInput& input) const {
-  auto& gstate = sink_state->Cast<RecursiveCTEState>();
+  auto& gstate = downCast<RecursiveCTEState>(*sink_state);
   return gstate.GetData(context, chunk, input);
 }
 
@@ -1648,7 +1650,8 @@ SourceResultType RecursiveCTEState::GetData(ExecutionContext& context,
     source_phase = RecursiveCTESourcePhase::RECURSING_KEY;
   }
   return GetUsingKeyData(
-    context, chunk, input.global_state.Cast<RecursiveCTEGlobalSourceState>());
+    context, chunk,
+    downCast<RecursiveCTEGlobalSourceState>(input.global_state));
 }
 
 SourceResultType RecursiveCTEState::GetUsingKeyData(
@@ -1747,8 +1750,8 @@ SourceResultType RecursiveCTEState::GetUnionData(ExecutionContext& context,
                                                  DataChunk& chunk,
                                                  OperatorSourceInput& input) {
   D_ASSERT(!op.using_key);
-  auto& source = input.global_state.Cast<RecursiveCTEGlobalSourceState>();
-  auto& local = input.local_state.Cast<RecursiveCTELocalSourceState>();
+  auto& source = downCast<RecursiveCTEGlobalSourceState>(input.global_state);
+  auto& local = downCast<RecursiveCTELocalSourceState>(input.local_state);
   while (true) {
     if (!local.scanning) {
       absl::MutexLock guard(source.lock);
@@ -1942,7 +1945,7 @@ ProgressData RecursiveCTEGlobalSourceState::GetProgress() {
 
 ProgressData PhysicalRecursiveCTE::GetProgress(
   ClientContext& context, GlobalSourceState& gstate) const {
-  return gstate.Cast<RecursiveCTEGlobalSourceState>().GetProgress();
+  return downCast<RecursiveCTEGlobalSourceState>(gstate).GetProgress();
 }
 
 std::vector<std::reference_wrapper<const PhysicalOperator>>

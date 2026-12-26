@@ -14,6 +14,7 @@
 #include "iresearch/common/vector/constant_vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -95,7 +96,7 @@ void GroupingSetTable::PopulateGroupChunk(DataChunk& group_chunk,
     // Retrieve the expression containing the index in the input chunk
     auto& group = op.groups[group_idx];
     D_ASSERT(group->GetExpressionType() == ExpressionType::BOUND_REF);
-    auto& bound_ref_expr = group->Cast<BoundReferenceExpression>();
+    auto& bound_ref_expr = downCast<BoundReferenceExpression>(*group);
     // Reference from input_chunk[group.index] -> group_chunk[chunk_index]
     group_chunk.data[chunk_index++].Reference(
       input_chunk.data[bound_ref_expr.Index()]);

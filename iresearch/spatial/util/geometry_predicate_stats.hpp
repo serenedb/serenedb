@@ -28,6 +28,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/geometry_stats.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -98,7 +99,7 @@ struct GeometryPredicateBindData : public FunctionData {
     return std::move(copy);
   }
   bool Equals(const FunctionData& other_p) const override {
-    auto& other = other_p.Cast<GeometryPredicateBindData>();
+    auto& other = downCast<GeometryPredicateBindData>(other_p);
     return has_const == other.has_const && column_idx == other.column_idx &&
            const_extent.x_min == other.const_extent.x_min &&
            const_extent.x_max == other.const_extent.x_max &&

@@ -14,6 +14,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -43,7 +44,7 @@ std::string OperatorExpression::ToString() const {
   }
   const auto& field = *children[1];
   if (field.GetExpressionClass() == ExpressionClass::CONSTANT) {
-    if (const auto& literal = field.Cast<ConstantExpression>().GetLiteral();
+    if (const auto& literal = downCast<ConstantExpression>(field).GetLiteral();
         literal.kind == LiteralKind::STRING) {
       return absl::StrCat("(", children[0]->ToString(), ").",
                           SQLIdentifier::ToString(literal.text));

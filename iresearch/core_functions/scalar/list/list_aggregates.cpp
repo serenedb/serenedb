@@ -28,6 +28,7 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -77,7 +78,7 @@ struct ListAggregatesBindData : public FunctionData {
   }
 
   bool Equals(const FunctionData& other_p) const override {
-    auto& other = other_p.Cast<ListAggregatesBindData>();
+    auto& other = downCast<ListAggregatesBindData>(other_p);
     return stype == other.stype && aggr_expr->Equals(*other.aggr_expr);
   }
   void Serialize(Serializer& serializer) const {
@@ -99,7 +100,7 @@ struct ListAggregatesBindData : public FunctionData {
                                 const BoundScalarFunction& function) {
     const ListAggregatesBindData* bind_data = nullptr;
     if (bind_data_p) {
-      bind_data = &bind_data_p->Cast<ListAggregatesBindData>();
+      bind_data = &downCast<ListAggregatesBindData>(*bind_data_p);
     }
     serializer.WritePropertyWithDefault(100, "bind_data", bind_data,
                                         (const ListAggregatesBindData*)nullptr);
@@ -131,8 +132,8 @@ std::unique_ptr<FunctionLocalState> ListAggregatesInitLocalState(
   if (!bind_data) {
     return std::move(result);
   }
-  auto& aggr = bind_data->Cast<ListAggregatesBindData>()
-                 .aggr_expr->Cast<BoundAggregateExpression>();
+  auto& aggr = downCast<BoundAggregateExpression>(
+    *downCast<ListAggregatesBindData>(*bind_data).aggr_expr);
   auto& aggr_children = aggr.GetChildren();
   std::vector<LogicalType> result_types;
   for (idx_t child_idx = 1; child_idx < aggr_children.size(); child_idx++) {
@@ -304,11 +305,11 @@ void ListAggregatesFunction(DataChunk& args, ExpressionState& state,
   }
 
   // get the aggregate function
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-  auto& info = func_expr.BindInfo()->Cast<ListAggregatesBindData>();
-  auto& aggr = info.aggr_expr->Cast<BoundAggregateExpression>();
-  auto& local_state = ExecuteFunctionState::GetFunctionState(state)
-                        ->Cast<ListAggregatesLocalState>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  auto& info = downCast<ListAggregatesBindData>(*func_expr.BindInfo());
+  auto& aggr = downCast<BoundAggregateExpression>(*info.aggr_expr);
+  auto& local_state = downCast<ListAggregatesLocalState>(
+    *ExecuteFunctionState::GetFunctionState(state));
   auto& allocator = local_state.arena;
   allocator.Reset();
   AggregateFinalizeInputData aggr_input_data(aggr, allocator);
@@ -371,7 +372,7 @@ void ListAggregatesFunction(DataChunk& args, ExpressionState& state,
           update_count);
         continue;
       }
-      inputs.emplace_back(child.Cast<BoundConstantExpression>().GetValue(),
+      inputs.emplace_back(downCast<BoundConstantExpression>(child).GetValue(),
                           count_t(update_count));
     }
     aggr.Function().GetStateUpdateCallback()(inputs.data(), aggr_input_data,

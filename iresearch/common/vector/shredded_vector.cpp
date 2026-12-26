@@ -18,6 +18,7 @@
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -144,19 +145,19 @@ std::shared_ptr<VectorBuffer> ShreddedVectorBuffer::FlattenSliceInternal(
 const Vector& ShreddedVector::GetUnshreddedVector(const Vector& vec) {
   VerifyShreddedVector(vec);
   return StructVector::GetEntries(
-    vec.GetBufferRef()->Cast<ShreddedVectorBuffer>().GetChild())[0];
+    downCast<ShreddedVectorBuffer>(*vec.GetBufferRef()).GetChild())[0];
 }
 
 const Vector& ShreddedVector::GetShreddedVector(const Vector& vec) {
   VerifyShreddedVector(vec);
   return StructVector::GetEntries(
-    vec.GetBufferRef()->Cast<ShreddedVectorBuffer>().GetChild())[1];
+    downCast<ShreddedVectorBuffer>(*vec.GetBufferRef()).GetChild())[1];
 }
 
 Vector& ShreddedVector::GetShreddedVector(Vector& vec) {
   VerifyShreddedVector(vec);
   return StructVector::GetEntries(
-    vec.BufferMutable().Cast<ShreddedVectorBuffer>().GetChild())[1];
+    downCast<ShreddedVectorBuffer>(vec.BufferMutable()).GetChild())[1];
 }
 
 bool ShreddedVector::IsFullyShredded(const Vector& vec) {

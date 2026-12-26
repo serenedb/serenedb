@@ -86,22 +86,9 @@ class QueryNode {
   void CopyProperties(QueryNode& other) const;
 
  public:
-  template<typename TARGET>
-  TARGET& Cast() {
-    if (type != TARGET::TYPE) {
-      throw InternalException(
-        "Failed to cast query node to type - query node type mismatch");
-    }
-    return reinterpret_cast<TARGET&>(*this);
-  }
-
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    if (type != TARGET::TYPE) {
-      throw InternalException(
-        "Failed to cast query node to type - query node type mismatch");
-    }
-    return reinterpret_cast<const TARGET&>(*this);
+  template<typename T>
+  bool AllowsDownCast() const {
+    return type == T::TYPE;
   }
 };
 

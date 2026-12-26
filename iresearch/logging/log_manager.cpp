@@ -239,7 +239,7 @@ std::unique_ptr<TableRef> LogManager::ReadFile(LogTable table) {
     return nullptr;
   }
   FlushStorage();
-  return irs::utils::downCast<CsvLogStorage>(*_storage).Read(table);
+  return downCast<CsvLogStorage>(*_storage).Read(table);
 }
 
 LogScan LogManager::BeginScan(LogTable table) const {

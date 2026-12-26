@@ -39,6 +39,7 @@
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/statistics/numeric_stats.hpp"
 #include "iresearch/storage/statistics/string_stats.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -435,21 +436,21 @@ class NumericPrefixRangeFilter : public PrefixRangeFilter {
 
   void InsertKeys(Vector& keys, BuildState& state) const override {
     D_ASSERT(!IsPublished());
-    auto& bitmap_state = state.Cast<PrefixRangeBitmapBuildState>();
+    auto& bitmap_state = downCast<PrefixRangeBitmapBuildState>(state);
     bitmap.template InsertKeys<T, NumericConverter<T>, false>(
       keys, bitmap_state.bitmap);
   }
 
   void InsertKeysParallel(Vector& keys, BuildState& state) const override {
     D_ASSERT(!IsPublished());
-    auto& bitmap_state = state.Cast<PrefixRangeBitmapBuildState>();
+    auto& bitmap_state = downCast<PrefixRangeBitmapBuildState>(state);
     bitmap.template InsertKeys<T, NumericConverter<T>, true>(
       keys, bitmap_state.bitmap);
   }
 
   void MergeBuildState(std::unique_ptr<BuildState> state) override {
     D_ASSERT(!IsPublished());
-    bitmap.MergeBuildState(state->Cast<PrefixRangeBitmapBuildState>());
+    bitmap.MergeBuildState(downCast<PrefixRangeBitmapBuildState>(*state));
   }
 
   idx_t GetBuildStateSize() const override {
@@ -516,21 +517,21 @@ class StringPrefixRangeFilter : public PrefixRangeFilter {
 
   void InsertKeys(Vector& keys, BuildState& state) const override {
     D_ASSERT(!IsPublished());
-    auto& bitmap_state = state.Cast<PrefixRangeBitmapBuildState>();
+    auto& bitmap_state = downCast<PrefixRangeBitmapBuildState>(state);
     bitmap.template InsertKeys<string_t, StringPrefixConverter, false>(
       keys, bitmap_state.bitmap);
   }
 
   void InsertKeysParallel(Vector& keys, BuildState& state) const override {
     D_ASSERT(!IsPublished());
-    auto& bitmap_state = state.Cast<PrefixRangeBitmapBuildState>();
+    auto& bitmap_state = downCast<PrefixRangeBitmapBuildState>(state);
     bitmap.template InsertKeys<string_t, StringPrefixConverter, true>(
       keys, bitmap_state.bitmap);
   }
 
   void MergeBuildState(std::unique_ptr<BuildState> state) override {
     D_ASSERT(!IsPublished());
-    bitmap.MergeBuildState(state->Cast<PrefixRangeBitmapBuildState>());
+    bitmap.MergeBuildState(downCast<PrefixRangeBitmapBuildState>(*state));
   }
 
   idx_t GetBuildStateSize() const override {
@@ -706,7 +707,7 @@ std::unique_ptr<FunctionData> PrefixRangeFunctionData::Copy() const {
 }
 
 bool PrefixRangeFunctionData::Equals(const FunctionData& other_p) const {
-  auto& other = other_p.Cast<PrefixRangeFunctionData>();
+  auto& other = downCast<PrefixRangeFunctionData>(other_p);
   return filter.get() == other.filter.get() &&
          filters_null_values == other.filters_null_values &&
          key_column_name == other.key_column_name && key_type == other.key_type;
@@ -757,7 +758,7 @@ static idx_t SelectPrefixRange(Vector& input,
 static std::unique_ptr<FunctionLocalState> PrefixRangeInitLocalState(
   ExpressionState& state, const BoundFunctionExpression& expr,
   FunctionData* bind_data) {
-  auto& data = bind_data->Cast<PrefixRangeFunctionData>();
+  auto& data = downCast<PrefixRangeFunctionData>(*bind_data);
   if (!data.filter) {
     return nullptr;
   }
@@ -769,15 +770,15 @@ static idx_t PrefixRangeSelect(DataChunk& args, ExpressionState& state,
                                optional_ptr<const SelectionVector> sel,
                                optional_ptr<SelectionVector> true_sel,
                                optional_ptr<SelectionVector> false_sel) {
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-  auto& func_data = func_expr.BindInfo()->Cast<PrefixRangeFunctionData>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  auto& func_data = downCast<PrefixRangeFunctionData>(*func_expr.BindInfo());
   auto count = args.size();
   if (!func_data.filter || !func_data.filter->IsInitialized()) {
     return SetAllTrueSelection(count, sel, true_sel, false_sel);
   }
   auto local_state_ptr = ExecuteFunctionState::GetFunctionState(state);
   D_ASSERT(local_state_ptr);
-  auto& local_state = local_state_ptr->Cast<PrefixRangeLocalState>();
+  auto& local_state = downCast<PrefixRangeLocalState>(*local_state_ptr);
   if (func_data.n_vectors_to_check != 0 && !local_state.IsActive()) {
     local_state.Update(0, 0);
     return SetAllTrueSelection(count, sel, true_sel, false_sel);
@@ -819,7 +820,7 @@ FilterPropagateResult PrefixRangeScalarFun::FilterPrune(
   if (!input.bind_data) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
-  auto& data = input.bind_data->Cast<PrefixRangeFunctionData>();
+  auto& data = downCast<PrefixRangeFunctionData>(*input.bind_data);
   if (!data.filter || !data.filter->IsInitialized()) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }

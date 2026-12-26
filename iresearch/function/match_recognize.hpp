@@ -17,6 +17,7 @@
 #include "iresearch/function/function.hpp"
 #include "iresearch/parser/tableref/match_recognize_ref.hpp"
 #include "iresearch/planner/expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -220,7 +221,7 @@ struct MatchRecognizeFunctionData : FunctionData {
     return std::move(res);
   }
   bool Equals(const FunctionData& other_p) const override {
-    auto& other = other_p.Cast<MatchRecognizeFunctionData>();
+    auto& other = downCast<MatchRecognizeFunctionData>(other_p);
     if (navigations.size() != other.navigations.size()) {
       return false;
     }

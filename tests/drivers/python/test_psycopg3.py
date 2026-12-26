@@ -2028,6 +2028,33 @@ def test_a_file_named_by_a_parameter_keeps_its_columns(tmp_path):
         assert cur.fetchall() == [("a1", 3), ("b2", 5)]
 
 
+def test_a_search_reads_the_table_of_another_serenedb():
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        options = {
+            "host": c.info.host,
+            "port": c.info.port,
+            "dbname": c.info.dbname,
+            "user": c.info.user,
+            "password": c.info.password,
+        }
+        listed = ", ".join(f"{name} '{value}'" for name, value in options.items() if value)
+        c.execute("DROP SERVER IF EXISTS other_serenedb CASCADE")
+        c.execute("DROP TABLE IF EXISTS far_docs")
+        c.execute("CREATE TABLE far_docs (id BIGINT PRIMARY KEY, title TEXT)")
+        try:
+            c.execute("INSERT INTO far_docs VALUES (1, 'red fox'), (2, 'blue owl')")
+            c.execute(
+                f"CREATE SERVER other_serenedb FOREIGN DATA WRAPPER postgres_fdw OPTIONS ({listed})"
+            )
+            c.execute("CREATE VIEW near_docs AS SELECT id, title FROM other_serenedb.public.far_docs")
+            c.execute("CREATE INDEX near_docs_i ON near_docs USING inverted(id, title)")
+            found = c.execute("SELECT id, title FROM near_docs_i WHERE title @@ 'red fox'")
+            assert found.fetchall() == [(1, "red fox")]
+        finally:
+            c.execute("DROP SERVER IF EXISTS other_serenedb CASCADE")
+            c.execute("DROP TABLE far_docs")
+
+
 def test_a_statement_that_refuses_a_parameter_value_can_run_again():
     with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
         query = "SELECT 1 AS one, list_aggregate([1, 2], %s) AS total"

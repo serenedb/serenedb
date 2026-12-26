@@ -20,7 +20,9 @@
 #include <utility>
 
 #include "iresearch/common/multi_file/multi_file_data.hpp"
+#include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/types.hpp"
+#include "iresearch/common/types/decimal.hpp"
 #include "iresearch/common/value_operations/value_operations.hpp"
 #include "iresearch/iceberg/common/iceberg_constants.hpp"
 #include "iresearch/iceberg/core/metadata/schema/iceberg_type.hpp"
@@ -46,7 +48,8 @@ static std::string AddEscapesToBlob(std::string_view hexadecimal_string) {
 
 Value IcebergColumnDefinition::ParsePrimitiveValue(
   const LogicalType& type,
-  const rest_api_objects::PrimitiveTypeValue& default_value) {
+  const rest_api_objects::PrimitiveTypeValue& default_value,
+  std::string_view field_name) {
   if (default_value.null_type_value) {
     return Value(type);
   }
@@ -57,23 +60,37 @@ Value IcebergColumnDefinition::ParsePrimitiveValue(
 
   switch (type.id()) {
     case LogicalTypeId::BOOLEAN: {
-      D_ASSERT(default_value.boolean_type_value);
+      if (!default_value.boolean_type_value) {
+        break;
+      }
       return Value::BOOLEAN(default_value.boolean_type_value->value);
     }
     case LogicalTypeId::INTEGER: {
-      D_ASSERT(default_value.integer_type_value);
-      return Value::INTEGER(default_value.integer_type_value->value);
+      auto& number = default_value.integer_type_value;
+      if (!number || (default_value.long_type_value &&
+                      default_value.long_type_value->value != number->value)) {
+        break;
+      }
+      return Value::INTEGER(number->value);
     }
     case LogicalTypeId::BIGINT: {
-      D_ASSERT(default_value.long_type_value);
+      if (!default_value.long_type_value) {
+        break;
+      }
       return Value::BIGINT(default_value.long_type_value->value);
     }
     case LogicalTypeId::FLOAT: {
-      D_ASSERT(default_value.float_type_value);
-      return Value::FLOAT(default_value.float_type_value->value);
+      float number;
+      if (!default_value.float_type_value ||
+          !TryCast::Operation(default_value.float_type_value->value, number)) {
+        break;
+      }
+      return Value::FLOAT(number);
     }
     case LogicalTypeId::DOUBLE: {
-      D_ASSERT(default_value.double_type_value);
+      if (!default_value.double_type_value) {
+        break;
+      }
       return Value::DOUBLE(default_value.double_type_value->value);
     }
     case LogicalTypeId::DECIMAL:
@@ -85,11 +102,16 @@ Value IcebergColumnDefinition::ParsePrimitiveValue(
     case LogicalTypeId::TIMESTAMP_TZ_NS:
     case LogicalTypeId::VARCHAR:
     case LogicalTypeId::UUID: {
-      D_ASSERT(default_value.string_type_value);
+      if (!default_value.string_type_value) {
+        break;
+      }
       return Value(default_value.string_type_value->value).DefaultCastAs(type);
     }
     case LogicalTypeId::BLOB: {
-      D_ASSERT(default_value.binary_type_value);
+      if (!default_value.binary_type_value ||
+          default_value.binary_type_value->value.size() % 2 != 0) {
+        break;
+      }
       return Value::BLOB(
         AddEscapesToBlob(default_value.binary_type_value->value));
     }
@@ -97,6 +119,9 @@ Value IcebergColumnDefinition::ParsePrimitiveValue(
       throw NotImplementedException(
         "ParsePrimitiveValue not implemented for type: %s", type.ToString());
   }
+  throw InvalidConfigurationException(
+    "Invalid JSON value for field '%s' of type %s", field_name,
+    type.ToString());
 }
 
 LogicalType IcebergColumnDefinition::ParsePrimitiveType(
@@ -107,8 +132,6 @@ LogicalType IcebergColumnDefinition::ParsePrimitiveType(
 
 LogicalType IcebergColumnDefinition::ParseDecimalType(
   std::string_view type_str) {
-  D_ASSERT(type_str[7] == '(');
-  D_ASSERT(type_str.back() == ')');
   const auto start = type_str.find('(');
   const auto end = type_str.rfind(')');
   const std::pair<std::string_view, std::string_view> digits = absl::StrSplit(
@@ -118,7 +141,9 @@ LogicalType IcebergColumnDefinition::ParseDecimalType(
     fast_float::chars_format::skip_white_space};
   int32_t width = 0;
   int32_t scale = 0;
-  if (fast_float::from_chars_advanced(digits.first.data(),
+  if (!absl::StartsWith(type_str, "decimal(") ||
+      !absl::EndsWith(type_str, ")") ||
+      fast_float::from_chars_advanced(digits.first.data(),
                                       digits.first.data() + digits.first.size(),
                                       width, syntax)
           .ec != std::errc{} ||
@@ -126,8 +151,16 @@ LogicalType IcebergColumnDefinition::ParseDecimalType(
         digits.second.data(), digits.second.data() + digits.second.size(),
         scale, syntax)
           .ec != std::errc{}) {
-    throw InvalidConfigurationException("Invalid decimal type format: %s",
-                                        type_str);
+    throw InvalidConfigurationException(
+      "Invalid decimal type \"%s\" - expected decimal(precision, scale)",
+      type_str);
+  }
+  if (width < 1 || width > Decimal::MAX_WIDTH_DECIMAL || scale < 0 ||
+      scale > width) {
+    throw InvalidConfigurationException(
+      "Invalid decimal type \"%s\" - precision must be between 1 and %d and "
+      "scale between 0 and the precision",
+      type_str, Decimal::MAX_WIDTH_DECIMAL);
   }
   return LogicalType::DECIMAL(width, scale);
 }
@@ -291,11 +324,11 @@ IcebergColumnDefinition::ParseStructField(
 
   if (field.initial_default) {
     res->initial_default = std::make_unique<Value>(
-      ParsePrimitiveValue(res->type, *field.initial_default));
+      ParsePrimitiveValue(res->type, *field.initial_default, field.name));
   }
   if (field.write_default) {
     res->write_default = std::make_unique<Value>(
-      ParsePrimitiveValue(res->type, *field.write_default));
+      ParsePrimitiveValue(res->type, *field.write_default, field.name));
   }
 
   return res;

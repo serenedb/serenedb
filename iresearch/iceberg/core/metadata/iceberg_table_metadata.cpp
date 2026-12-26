@@ -115,14 +115,18 @@ const IcebergTableSchema& IcebergTableMetadata::GetSchemaFromId(
 optional_ptr<const IcebergPartitionSpec>
 IcebergTableMetadata::FindPartitionSpecById(int32_t spec_id) const {
   auto it = partition_specs.find(spec_id);
-  D_ASSERT(it != partition_specs.end());
+  if (it == partition_specs.end()) {
+    return nullptr;
+  }
   return it->second;
 }
 
 optional_ptr<const IcebergSortOrder> IcebergTableMetadata::FindSortOrderById(
   int32_t sort_id) const {
   auto it = sort_specs.find(sort_id);
-  D_ASSERT(it != sort_specs.end());
+  if (it == sort_specs.end()) {
+    return nullptr;
+  }
   return it->second;
 }
 
@@ -156,7 +160,10 @@ bool IcebergTableMetadata::HasPartitionSpec() const {
 const IcebergPartitionSpec& IcebergTableMetadata::GetLatestPartitionSpec()
   const {
   auto res = FindPartitionSpecById(default_spec_id);
-  D_ASSERT(res);
+  if (!res) {
+    throw InvalidConfigurationException(
+      "Partition spec id %d not found in Iceberg metadata", default_spec_id);
+  }
   return *res;
 }
 
@@ -168,7 +175,10 @@ const IcebergSortOrder& IcebergTableMetadata::GetLatestSortOrder() const {
   D_ASSERT(HasSortOrder());
   auto sort_order_id = default_sort_order_id.GetIndex();
   auto res = FindSortOrderById(sort_order_id);
-  D_ASSERT(res);
+  if (!res) {
+    throw InvalidConfigurationException(
+      "Sort order id %d not found in Iceberg metadata", sort_order_id);
+  }
   return *res;
 }
 
@@ -439,6 +449,12 @@ IcebergTableMetadata::IcebergTableMetadata(IcebergTableMetadataSchemas schemas)
 
 IcebergTableMetadata IcebergTableMetadata::FromTableMetadata(
   const rest_api_objects::TableMetadata& table_metadata) {
+  if (table_metadata.format_version < 1) {
+    throw InvalidConfigurationException(
+      "'format-version' %d in the metadata.json file is not a valid Iceberg "
+      "format version",
+      table_metadata.format_version);
+  }
   if (table_metadata.format_version > MAX_ICEBERG_FORMAT_VERSION) {
     throw NotImplementedException(
       "Iceberg format-version %d is not supported, the highest supported "
@@ -449,7 +465,11 @@ IcebergTableMetadata IcebergTableMetadata::FromTableMetadata(
     schemas;
   if (table_metadata.schemas) {
     for (auto& schema : *table_metadata.schemas) {
-      D_ASSERT(schema.object_1.schema_id);
+      if (!schema.object_1.schema_id) {
+        throw InvalidConfigurationException(
+          "'schema-id' field is missing from a schema in the metadata.json "
+          "file");
+      }
       schemas.emplace(*schema.object_1.schema_id,
                       IcebergTableSchema::ParseSchema(schema));
     }
@@ -464,16 +484,22 @@ IcebergTableMetadata IcebergTableMetadata::FromTableMetadata(
   IcebergTableMetadata res(IcebergTableMetadataSchemas(std::move(schemas)));
 
   res.table_uuid = table_metadata.table_uuid;
-  D_ASSERT(table_metadata.location);
+  if (!table_metadata.location) {
+    throw InvalidConfigurationException(
+      "'location' field is missing from the metadata.json file");
+  }
   res.location = *table_metadata.location;
   res.iceberg_version = table_metadata.format_version;
-  D_ASSERT(table_metadata.last_updated_ms);
+  if (!table_metadata.last_updated_ms) {
+    throw InvalidConfigurationException(
+      "'last-updated-ms' field is missing from the metadata.json file");
+  }
   res.last_updated_ms = timestamp_ms_t(*table_metadata.last_updated_ms);
 
   if (table_metadata.snapshots) {
     for (auto& snapshot : *table_metadata.snapshots) {
       res.snapshots.emplace(snapshot.snapshot_id,
-                            IcebergSnapshot::ParseSnapshot(snapshot, res));
+                            IcebergSnapshot::ParseSnapshot(snapshot));
     }
   }
   if (table_metadata.snapshot_log) {
@@ -489,7 +515,11 @@ IcebergTableMetadata IcebergTableMetadata::FromTableMetadata(
   }
   if (table_metadata.partition_specs) {
     for (auto& spec : *table_metadata.partition_specs) {
-      D_ASSERT(spec.spec_id);
+      if (!spec.spec_id) {
+        throw InvalidConfigurationException(
+          "'spec-id' field is missing from a partition spec in the "
+          "metadata.json file");
+      }
       res.partition_specs.emplace(
         *spec.spec_id,
         IcebergPartitionSpec::ParseFromJson(spec, res.iceberg_version));
@@ -747,8 +777,10 @@ std::string IcebergTableMetadata::ToJSON() const {
                writer.CreateSignedInteger(current_schema_id));
   root_obj.Add("partition-specs", PartitionsToJSON(writer));
   root_obj.Add("default-spec-id", writer.CreateSignedInteger(default_spec_id));
-  root_obj.Add("last-partition-id",
-               writer.CreateSignedInteger(last_partition_field_id.GetIndex()));
+  if (last_partition_field_id.IsValid()) {
+    root_obj.Add("last-partition-id", writer.CreateSignedInteger(
+                                        last_partition_field_id.GetIndex()));
+  }
   root_obj.Add("properties", TablePropertiesToJSON(writer));
   if (current_snapshot_id) {
     root_obj.Add("current-snapshot-id",
@@ -757,8 +789,10 @@ std::string IcebergTableMetadata::ToJSON() const {
   root_obj.Add("snapshots", SnapshotsToJSON(writer));
   root_obj.Add("snapshot-log", SnapshotLogToJSON(writer));
   root_obj.Add("sort-orders", SortOrdersToJSON(writer));
-  root_obj.Add("default-sort-order-id",
-               writer.CreateSignedInteger(default_sort_order_id.GetIndex()));
+  if (default_sort_order_id.IsValid()) {
+    root_obj.Add("default-sort-order-id",
+                 writer.CreateSignedInteger(default_sort_order_id.GetIndex()));
+  }
   if (iceberg_version >= 3) {
     // Required since v3 (row lineage)
     root_obj.Add("next-row-id",

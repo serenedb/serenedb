@@ -1,0 +1,154 @@
+control substitution on
+
+
+system ok
+cp -r "${TEST_RESOURCES}/duckdb_iceberg/data/persistent/hive_partitioned_table" "$__TEST_DIR__/events" && chmod -R u+w "$__TEST_DIR__/events"
+
+system ok
+cd "$__TEST_DIR__/events/metadata" && edit() { sed "$2" v4.metadata.json > "v$1.metadata.json"; } &&
+edit no_location '/"location" :/d' &&
+edit no_time '/"last-updated-ms" :/d' &&
+edit no_schema_id '/"schema-id" : 0,/d' &&
+edit no_spec_id '/"spec-id" : 1,/d' &&
+edit version_0 's/"format-version" : 2/"format-version" : 0/' &&
+edit version_1 's/"format-version" : 2/"format-version" : 1/' &&
+edit boolean 's/"type" : "long"/"type" : "boolean", "initial-default" : "yes"/' &&
+edit int 's/"type" : "long"/"type" : "int", "initial-default" : "5"/' &&
+edit large_int 's/"type" : "long"/"type" : "int", "initial-default" : 5000000000/' &&
+edit long 's/"type" : "long"/"type" : "long", "initial-default" : "5"/' &&
+edit float 's/"type" : "long"/"type" : "float", "initial-default" : "5"/' &&
+edit large_float 's/"type" : "long"/"type" : "float", "initial-default" : 1e300/' &&
+edit double 's/"type" : "long"/"type" : "double", "initial-default" : "5"/' &&
+edit string 's/"type" : "long"/"type" : "string", "initial-default" : 5/' &&
+edit binary 's/"type" : "long"/"type" : "binary", "initial-default" : 5/' &&
+edit odd_binary 's/"type" : "long"/"type" : "binary", "initial-default" : "abc"/' &&
+edit decimal 's/"type" : "long"/"type" : "decimal"/' &&
+edit open_decimal 's/"type" : "long"/"type" : "decimal(4, 2"/' &&
+edit text_decimal 's/"type" : "long"/"type" : "decimal(a, b)"/' &&
+edit scale 's/"type" : "long"/"type" : "decimal(2, 5)"/' &&
+edit precision 's/"type" : "long"/"type" : "decimal(50, 2)"/'
+
+statement error
+SELECT * FROM iceberg_scan('${__TEST_DIR__}/events', allow_moved_paths => true, version => 'no_location');
+----
+db error: ERROR: 'location' field is missing from the metadata.json file
+
+
+statement error
+SELECT * FROM iceberg_scan('${__TEST_DIR__}/events', allow_moved_paths => true, version => 'no_time');
+----
+db error: ERROR: 'last-updated-ms' field is missing from the metadata.json file
+
+
+statement error
+SELECT * FROM iceberg_scan('${__TEST_DIR__}/events', allow_moved_paths => true, version => 'no_schema_id');
+----
+db error: ERROR: 'schema-id' field is missing from a schema in the metadata.json file
+
+
+statement error
+SELECT * FROM iceberg_scan('${__TEST_DIR__}/events', allow_moved_paths => true, version => 'no_spec_id');
+----
+db error: ERROR: 'spec-id' field is missing from a partition spec in the metadata.json file
+
+
+statement error
+SELECT * FROM iceberg_scan('${__TEST_DIR__}/events', allow_moved_paths => true, version => 'version_0');
+----
+db error: ERROR: 'format-version' 0 in the metadata.json file is not a valid Iceberg format version
+
+
+statement error
+SELECT * FROM iceberg_scan('${__TEST_DIR__}/events', allow_moved_paths => true, version => 'version_1');
+----
+db error: ERROR: Manifest file has format-version 2, which is newer than the table's format-version 1
+
+
+statement error
+SELECT * FROM iceberg_scan('${__TEST_DIR__}/events', allow_moved_paths => true, version => 'boolean');
+----
+db error: ERROR: Invalid JSON value for field 'user_id' of type BOOLEAN
+
+
+statement error
+SELECT * FROM iceberg_scan('${__TEST_DIR__}/events', allow_moved_paths => true, version => 'int');
+----
+db error: ERROR: Invalid JSON value for field 'user_id' of type INTEGER
+
+
+statement error
+SELECT * FROM iceberg_scan('${__TEST_DIR__}/events', allow_moved_paths => true, version => 'large_int');
+----
+db error: ERROR: Invalid JSON value for field 'user_id' of type INTEGER
+
+
+statement error
+SELECT * FROM iceberg_scan('${__TEST_DIR__}/events', allow_moved_paths => true, version => 'long');
+----
+db error: ERROR: Invalid JSON value for field 'user_id' of type BIGINT
+
+
+statement error
+SELECT * FROM iceberg_scan('${__TEST_DIR__}/events', allow_moved_paths => true, version => 'float');
+----
+db error: ERROR: Invalid JSON value for field 'user_id' of type FLOAT
+
+
+statement error
+SELECT * FROM iceberg_scan('${__TEST_DIR__}/events', allow_moved_paths => true, version => 'large_float');
+----
+db error: ERROR: Invalid JSON value for field 'user_id' of type FLOAT
+
+
+statement error
+SELECT * FROM iceberg_scan('${__TEST_DIR__}/events', allow_moved_paths => true, version => 'double');
+----
+db error: ERROR: Invalid JSON value for field 'user_id' of type DOUBLE
+
+
+statement error
+SELECT * FROM iceberg_scan('${__TEST_DIR__}/events', allow_moved_paths => true, version => 'string');
+----
+db error: ERROR: Invalid JSON value for field 'user_id' of type VARCHAR
+
+
+statement error
+SELECT * FROM iceberg_scan('${__TEST_DIR__}/events', allow_moved_paths => true, version => 'binary');
+----
+db error: ERROR: Invalid JSON value for field 'user_id' of type BLOB
+
+
+statement error
+SELECT * FROM iceberg_scan('${__TEST_DIR__}/events', allow_moved_paths => true, version => 'odd_binary');
+----
+db error: ERROR: Invalid JSON value for field 'user_id' of type BLOB
+
+
+statement error
+SELECT * FROM iceberg_scan('${__TEST_DIR__}/events', allow_moved_paths => true, version => 'decimal');
+----
+db error: ERROR: Invalid decimal type "decimal" - expected decimal(precision, scale)
+
+
+statement error
+SELECT * FROM iceberg_scan('${__TEST_DIR__}/events', allow_moved_paths => true, version => 'open_decimal');
+----
+db error: ERROR: Invalid decimal type "decimal(4, 2" - expected decimal(precision, scale)
+
+
+statement error
+SELECT * FROM iceberg_scan('${__TEST_DIR__}/events', allow_moved_paths => true, version => 'text_decimal');
+----
+db error: ERROR: Invalid decimal type "decimal(a, b)" - expected decimal(precision, scale)
+
+
+statement error
+SELECT * FROM iceberg_scan('${__TEST_DIR__}/events', allow_moved_paths => true, version => 'scale');
+----
+db error: ERROR: Invalid decimal type "decimal(2, 5)" - precision must be between 1 and 38 and scale between 0 and the precision
+
+
+statement error
+SELECT * FROM iceberg_scan('${__TEST_DIR__}/events', allow_moved_paths => true, version => 'precision');
+----
+db error: ERROR: Invalid decimal type "decimal(50, 2)" - precision must be between 1 and 38 and scale between 0 and the precision

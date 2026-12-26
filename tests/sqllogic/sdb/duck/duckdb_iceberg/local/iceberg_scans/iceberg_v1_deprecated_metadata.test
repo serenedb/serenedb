@@ -73,3 +73,21 @@ order by id
 id	amount
 1	10
 3	NULL
+
+# A scan plan holds the snapshots of the table, also those that list their manifests themselves.
+statement ok
+SET VARIABLE legacy_v1_tasks = (
+    SELECT list(task) FROM (
+        SELECT * FROM iceberg_scan_plan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/iceberg_v1_deprecated/default/legacy_v1', allow_moved_paths = true)
+    ) task
+);
+
+query
+select id, category, amount
+from iceberg_scan_tasks(getvariable('legacy_v1_tasks'))
+order by id
+----
+id	category	amount
+1	alpha	10
+2	beta	20
+3	alpha	NULL

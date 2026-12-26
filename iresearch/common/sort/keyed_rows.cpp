@@ -31,7 +31,9 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/sorting/ordered_words.hpp"
 #include "iresearch/common/type_visitor.hpp"
+#include "iresearch/common/vector/constant_vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
+#include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/unified_vector_format.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
@@ -56,8 +58,8 @@ struct TextWordsAxis : Axis<size_t{1}, size_t{2}, size_t{3}, size_t{4}> {
   static constexpr size_t Of(size_t words) { return words; }
 };
 
-bool DecodesExactly(const duckdb::LogicalType& type) {
-  return !duckdb::TypeVisitor::Contains(
+bool MayDecodeInexactly(const duckdb::LogicalType& type) {
+  return duckdb::TypeVisitor::Contains(
     type, [](const duckdb::LogicalType& each) {
       const auto physical = each.InternalType();
       return physical == duckdb::PhysicalType::FLOAT ||
@@ -129,6 +131,16 @@ void PackTexts(const duckdb::Vector& texts, size_t count, size_t words,
   }
 }
 
+void PutIntoLists(const duckdb::Vector& values, size_t count,
+                  duckdb::Vector& lists) {
+  duckdb::ListVector::GetChildMutable(lists).Reference(values);
+  duckdb::ListVector::SetListSize(lists, count);
+  auto* const entries = FlatVector::GetDataMutable<duckdb::list_entry_t>(lists);
+  for (size_t i = 0; i < count; ++i) {
+    entries[i] = {i, 1};
+  }
+}
+
 }  // namespace
 
 KeyedRows::KeyedRows(std::span<const duckdb::BoundOrderByNode> orders,
@@ -163,8 +175,15 @@ KeyedRows::KeyedRows(std::span<const duckdb::BoundOrderByNode> orders,
         {.column = column, .is_encoded = true}, duckdb::LogicalType::BLOB,
         {duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_FIRST},
         {.shared = {.has_text = true}});
-      if (texts == Texts::Packed && input && DecodesExactly(type)) {
+      if (texts == Texts::Packed && input) {
         column_of[*input] = column;
+        if (MayDecodeInexactly(type) &&
+            absl::c_linear_search(projection, *input)) {
+          _exact.push_back(
+            {.column = AddColumn(duckdb::LogicalType::LIST(type)),
+             .encoded = column});
+          _can_have_null = true;
+        }
       }
       continue;
     }
@@ -223,6 +242,11 @@ size_t KeyedRows::AddColumn(const duckdb::LogicalType& type) {
   return _types.size() - 1;
 }
 
+std::optional<size_t> KeyedRows::ExactColumn(size_t encoded) const {
+  const auto exact = std::ranges::find(_exact, encoded, &Exact::encoded);
+  return exact != _exact.end() ? std::optional{exact->column} : std::nullopt;
+}
+
 void KeyedRows::AddKey(Key key, const duckdb::LogicalType& type,
                        const duckdb::OrderModifiers& modifiers,
                        KeyRange range) {
@@ -241,6 +265,9 @@ void KeyedRows::Initialize(duckdb::Allocator& allocator,
                 std::max<size_t>(words, 1),
                 words != 0 || IsEncodedKey(_order_types[order]));
   }
+  for (const auto& exact : _exact) {
+    is_written[exact.column] = true;
+  }
   rows.Initialize(allocator, _types, is_written);
 }
 
@@ -257,8 +284,16 @@ void KeyedRows::Fill(const duckdb::DataChunk& input,
     if (const size_t words = _text_words[column]; words != 0) {
       PackTexts(values, count, words, &rows.data[column]);
     } else if (IsEncodedKey(_order_types[order])) {
-      duckdb::CreateSortKeyHelpers::CreateSortKey(
+      const bool decode_exactly = duckdb::CreateSortKeyHelpers::CreateSortKey(
         values, count, _order_modifiers[order], rows.data[column]);
+      if (const auto exact = ExactColumn(column); !exact) {
+        continue;
+      } else if (decode_exactly) {
+        duckdb::ConstantVector::SetNull(rows.data[*exact],
+                                        duckdb::count_t(count));
+      } else {
+        PutIntoLists(values, count, rows.data[*exact]);
+      }
     } else {
       rows.data[column].Reference(values);
     }

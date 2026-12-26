@@ -51,7 +51,7 @@ ParallelSort::ParallelSort(duckdb::ClientContext& context,
                            RowSorter::Reader reader)
   : _context{context},
     _keys{std::move(keys)},
-    _columns{OrdersOf(types, _keys), types, output, KeyedRows::Texts::Whole},
+    _columns{OrdersOf(types, _keys), types, output, KeyedRows::Texts::Packed},
     _format{context, _columns},
     _sorter{context, _format, nullptr, rows, reader} {}
 

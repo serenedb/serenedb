@@ -225,10 +225,10 @@ class SharedGroups : public LimitedGroups {
   SharedGroups(duckdb::Allocator& allocator, size_t most, size_t threads);
 
   static size_t MostGroups(size_t most, size_t threads);
+  static double PartOfLookupsMissed(size_t most, size_t threads);
 
   void Prepare() { _tags.ClearTogether(); }
   bool HelpPrepare() { return _tags.HelpClear(); }
-  size_t Bytes() const { return _tags.Bytes(); }
   void Expect(duckdb::hash_t hash) const;
   void ExpectNew(duckdb::hash_t hash) const;
   bool Knows(duckdb::hash_t hash) const;
@@ -244,6 +244,7 @@ class SharedGroups : public LimitedGroups {
     return static_cast<uint16_t>((hash >> 48) | 1);
   }
   static bool IsGroup(uint16_t held) { return (held & 1) != 0; }
+  static size_t SlotsFor(size_t most, size_t threads);
 
   SharedSlots<uint16_t> _tags;
 };
@@ -400,10 +401,14 @@ bool ComeInOrder(duckdb::Allocator& allocator, const GroupBound& bound,
 struct LimitedInput {
   size_t threads;
   bool threads_share_cores;
+  bool is_partitioned;
+  bool in_key_order;
+  size_t row_bytes;
   double rare_part;
   double rows_per_group;
   double part_of_groups;
   double part_of_frequent_within_bound;
+  double part_of_lookups_missed;
   double saved_work;
 };
 
@@ -413,7 +418,7 @@ GroupLimiter CheapestLimiter(const LimitedInput& input);
 
 class RowSample {
  public:
-  explicit RowSample(double input_rows);
+  RowSample(double input_rows, size_t threads);
 
   void Add(std::span<const duckdb::hash_t> hashes, size_t rows);
   bool KnowsEnough() const;
@@ -422,21 +427,34 @@ class RowSample {
   double RowsPerRareGroup() const;
 
  private:
-  static constexpr uint32_t kCount = 3;
+  using Slot = std::atomic<uint16_t>;
 
-  static uint32_t TagOf(duckdb::hash_t hash) {
-    return static_cast<uint32_t>(hash) & ~kCount;
+  static constexpr uint16_t kCount = 3;
+
+  struct Groups {
+    size_t seen_once;
+    size_t seen_twice;
+    size_t seen_often;
+
+    size_t RareSeen() const { return seen_once + 2 * seen_twice; }
+  };
+
+  static uint16_t TagOf(duckdb::hash_t hash) {
+    return static_cast<uint16_t>(hash & ~duckdb::hash_t{kCount});
   }
 
-  size_t SlotOf(duckdb::hash_t hash) const;
-  size_t RareSeen() const { return _groups_seen[1] + 2 * _groups_seen[2]; }
+  template<typename Use>
+  void Find(duckdb::hash_t hash, const Use& use) const;
+  Groups Seen() const;
 
   const double _input_rows;
   const size_t _wanted;
-  std::vector<uint32_t> _slots;
-  size_t _sampled = 0;
-  size_t _rows = 0;
-  std::array<size_t, kCount + 1> _groups_seen{};
+  const size_t _most_of_chunk;
+  const size_t _mask;
+  const std::unique_ptr<Slot[]> _slots;
+  ABSL_CACHELINE_ALIGNED std::atomic<size_t> _sampled{0};
+  std::atomic<size_t> _rows{0};
+  std::array<std::atomic<int64_t>, kCount> _groups{};
 };
 
 std::vector<duckdb::data_ptr_t> FirstRows(
@@ -522,6 +540,9 @@ class GroupsInBound {
   double PartOfFrequentWithin(const RowSample& sample, double part_of_groups);
   size_t AddTo(duckdb::GroupedAggregateHashTable& table,
                const std::vector<duckdb::idx_t>& filter);
+  void AppendTo(duckdb::DataChunk& groups, duckdb::DataChunk& payload) const {
+    _selected.AppendTo(groups, payload);
+  }
 
   void FindFrequent() { _frequent.Find(_selected.HashesOfRuns()); }
   void SplitByHash(size_t radix_bits);

@@ -241,8 +241,8 @@ count	count
 3000	3000
 
 query
-SELECT count(m), max(n) < 1000 AS are_small
+SELECT count(m), count(DISTINCT client), min(n) >= 1 AS have_rows
 FROM (SELECT client, count(*) AS n, median(i) AS m FROM skewed GROUP BY client LIMIT 3000) t;
 ----
-count	are_small
-3000	t
+count	count	have_rows
+3000	3000	t

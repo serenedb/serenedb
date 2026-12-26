@@ -140,7 +140,8 @@ double RowSorter::SortedPart() const {
 size_t RowSorter::PageBytes() const {
   constexpr size_t kLeast = size_t{1} << 14;
   constexpr size_t kMost = size_t{1} << 18;
-  return std::clamp(ThreadShare() / kPagesPerThread, kLeast, kMost);
+  return std::max(std::clamp(ThreadShare() / kPagesPerThread, kLeast, kMost),
+                  RowBytes());
 }
 
 size_t RowSorter::KeptBytes() const {
@@ -154,7 +155,9 @@ size_t RowSorter::KeptBytes() const {
 }
 
 size_t RowSorter::MergingBytes(size_t runs) const {
-  return 4 * RoundRowsOf(_format, _pieces.size() + runs, _threads) *
+  return 4 *
+           RoundRowsOf(runs == 0 ? _format.Width() : RowBytes(),
+                       _pieces.size() + runs, _threads) *
            sizeof(ordering::WordRow) +
          runs * kPagesPerRun * PageBytes();
 }
@@ -729,8 +732,8 @@ void RowSorter::CutRuns(std::vector<SpilledPage>& cut) {
     bytes += run.bytes;
     run.CutPages(PartitionIndex(0, run.pages.size(),
                                 [&](size_t page) {
-                                  return IsInside(run.pages[page].FirstRow(),
-                                                  *bound);
+                                  return IsInside(
+                                    run.pages[page].first_row.Least(), *bound);
                                 }),
                  cut);
     rows -= run.size;

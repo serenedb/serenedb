@@ -80,11 +80,13 @@ void PageWriter::Finish() {
 }
 
 void PageWriter::Flush() {
+  constexpr size_t kKeyShare = 32;
   const size_t row_bytes = _rows * _format.Width();
   const size_t bytes = row_bytes + _heap_bytes;
   RowPage page{
     .rows = _rows,
-    .first_keys = _format.CopyKeys(_page.data(), _heap.data()),
+    .first_row =
+      _format.BoundsOf(_page.data(), _heap.data(), _page_bytes / kKeyShare),
   };
   _page.resize(std::max(bytes, _page.size()));
   if (_heap_bytes != 0) {

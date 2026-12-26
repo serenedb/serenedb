@@ -309,7 +309,6 @@ public:
 	void CreateFirstGroups();
 	void StartLimit();
 	void JudgeLimit(double estimated_groups, bool gets_rows_in_order);
-	bool LimitPays(double groups) const;
 	bool CutsGroups() const {
 		return (first_groups && first_groups->IsFinal()) || (group_bound && group_bound->boundary.Key().HasValue());
 	}
@@ -907,47 +906,6 @@ void DecideAdaptation(RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lst
 	}
 }
 
-struct LimitedGroupsCost {
-	double part;
-	double rows_per_group;
-	bool threads_share_cores;
-
-	double RowsOfFirstGroups(const double missed_part) const {
-		static constexpr double ROWS_PER_SHARED_GROUP = 1;
-		static constexpr double ROWS_PER_LOOKUP = 0.17;
-		const auto rows_per_miss = threads_share_cores ? 0.45 : 1;
-		const auto rows_before = 1 - std::pow(1 - part, 1 / rows_per_group);
-		const auto rows_after = 1 - rows_before;
-		return rows_before + part * rows_after + (ROWS_PER_LOOKUP + rows_per_miss * missed_part) * rows_after +
-		       ROWS_PER_SHARED_GROUP * part / rows_per_group;
-	}
-
-	double RowsOfBound() const {
-		static constexpr double ROWS_PER_ROW_WITHIN = 1.2;
-		static constexpr double ROWS_PER_ROW_BEYOND = 0.2;
-		const auto rows_per_counted_group = threads_share_cores ? 0.8 : 0.3;
-		const auto rows_within = irs::PartWithinBound(part, rows_per_group);
-		const auto counted_groups = irs::PartWithinBound(part, 1);
-		return ROWS_PER_ROW_WITHIN * rows_within + ROWS_PER_ROW_BEYOND * (1 - rows_within) +
-		       rows_per_counted_group * counted_groups / rows_per_group;
-	}
-};
-
-bool RadixHTGlobalSinkState::LimitPays(const double groups) const {
-	static constexpr double MOST_PART_OF_CACHE = 0.5;
-	const LimitedGroupsCost cost {
-	    .part = std::min(1., static_cast<double>(radix_ht.op.group_limit.limit.GetIndex()) / groups),
-	    .rows_per_group = std::max(1., input_rows / groups),
-	    .threads_share_cores = ThreadsShareCores(),
-	};
-	if (!first_groups) {
-		return cost.RowsOfBound() <= (HasFewThreads() ? 0.9 : 1);
-	}
-	const auto cached_bytes = MOST_PART_OF_CACHE * static_cast<double>(irs::CpuGroups::OfProcess().CacheBytes());
-	const auto missed_part = 1 - std::min(1., cached_bytes / static_cast<double>(first_groups->Bytes()));
-	return cost.RowsOfFirstGroups(missed_part) <= (HasFewThreads() ? 0.7 : 1);
-}
-
 static idx_t EstimatesOfLimit(const idx_t threads, const double input_rows) {
 	static constexpr idx_t THREADS_PER_ESTIMATE = 4;
 	static constexpr idx_t MOST_ESTIMATES = 8;
@@ -969,20 +927,27 @@ void RadixHTGlobalSinkState::JudgeLimit(const double estimated_groups, const boo
 	const auto &group_limit = radix_ht.op.group_limit;
 	const auto limit = group_limit.limit.GetIndex();
 	const auto comes_in_order = 2 * estimates_in_order > estimate_count;
-	const auto cheapest = irs::CheapestLimiter({.threads = number_of_threads,
-	                                            .threads_share_cores = ThreadsShareCores(),
-	                                            .rare_part = 1,
-	                                            .rows_per_group = std::max(1., input_rows / groups),
-	                                            .part_of_groups = static_cast<double>(limit) / groups,
-	                                            .part_of_frequent_within_bound = 0,
-	                                            .saved_work = group_limit.SavedWork()});
-	if (!first_groups && !comes_in_order && group_limit.MayTakeFirstGroups() &&
-	    cheapest == irs::GroupLimiter::FirstGroups) {
+	const auto pays_in_order =
+	    config.GrowsTables() || static_cast<double>(limit) <= MOST_PART_IN_ORDER * groups;
+	const auto limiter =
+	    comes_in_order
+	        ? (pays_in_order ? irs::GroupLimiter::Bound : irs::GroupLimiter::None)
+	        : irs::CheapestLimiter(
+	              {.threads = number_of_threads,
+	               .threads_share_cores = ThreadsShareCores(),
+	               .is_partitioned = true,
+	               .in_key_order = !group_limit.MayTakeFirstGroups(),
+	               .row_bytes = radix_ht.GetLayout().GetRowWidth(),
+	               .rare_part = 1,
+	               .rows_per_group = std::max(1., input_rows / groups),
+	               .part_of_groups = static_cast<double>(limit) / groups,
+	               .part_of_frequent_within_bound = 0,
+	               .part_of_lookups_missed = irs::SharedGroups::PartOfLookupsMissed(limit, number_of_threads),
+	               .saved_work = group_limit.SavedWork()});
+	if (limiter == irs::GroupLimiter::FirstGroups) {
 		first_groups = std::make_unique<irs::SharedGroups>(BufferAllocator::Get(context), limit, number_of_threads);
 	}
-	const auto pays = config.GrowsTables() || (comes_in_order ? static_cast<double>(limit) <= MOST_PART_IN_ORDER * groups
-	                                                          : LimitPays(groups));
-	limit_use = pays ? LimitUse::CUTS_GROUPS : LimitUse::GIVEN_UP;
+	limit_use = limiter == irs::GroupLimiter::None ? LimitUse::GIVEN_UP : LimitUse::CUTS_GROUPS;
 }
 
 static double EstimateGroupsOfAll(const RadixHTGlobalSinkState &gstate, const RadixHTLocalSinkState &lstate) {
@@ -1075,17 +1040,17 @@ static void JoinFirstGroups(const RadixHTGlobalSinkState &gstate, RadixHTLocalSi
 	}
 }
 
-static bool AddToFirstGroups(const RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lstate, DataChunk &payload,
-                             const std::vector<idx_t> &filter) {
+static bool AddToFirstGroups(const RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lstate, DataChunk &groups,
+                             DataChunk &payload, const std::vector<idx_t> &filter) {
 	auto &ht = *lstate.ht;
 	if (!lstate.first_groups) {
 		if (ht.GetSinkCount() != 0 && !gstate.first_groups->HelpPrepare()) {
-			ht.AddChunk(lstate.group_chunk, payload, filter);
+			ht.AddChunk(groups, payload, filter);
 			return true;
 		}
 		JoinFirstGroups(gstate, lstate);
 	}
-	return lstate.first_groups->AddTo(ht, lstate.group_chunk, payload, filter);
+	return lstate.first_groups->AddTo(ht, groups, payload, filter);
 }
 
 void RadixPartitionedHashTable::DecideLimit(GlobalSinkState &gstate, const bool cuts_groups) {
@@ -1432,6 +1397,14 @@ void MaybeRepartition(ClientContext &context, RadixHTGlobalSinkState &gstate, Ra
 
 SinkResultType RadixPartitionedHashTable::Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input,
                                                DataChunk &payload_input, const std::vector<idx_t> &filter) const {
+	auto &group_chunk = input.local_state.Cast<RadixHTLocalSinkState>().group_chunk;
+	PopulateGroupChunk(group_chunk, chunk);
+	return SinkGroups(context, group_chunk, input, payload_input, filter);
+}
+
+SinkResultType RadixPartitionedHashTable::SinkGroups(ExecutionContext &context, DataChunk &groups,
+                                                     OperatorSinkInput &input, DataChunk &payload,
+                                                     const std::vector<idx_t> &filter) const {
 	auto &gstate = input.global_state.Cast<RadixHTGlobalSinkState>();
 	auto &lstate = input.local_state.Cast<RadixHTLocalSinkState>();
 	if (gstate.found_groups && !gstate.found_groups->IsOpen()) {
@@ -1442,10 +1415,8 @@ SinkResultType RadixPartitionedHashTable::Sink(ExecutionContext &context, DataCh
 		lstate.StartTable(gstate);
 	}
 
-	auto &group_chunk = lstate.group_chunk;
-	PopulateGroupChunk(group_chunk, chunk);
 	if (gstate.pruning) {
-		gstate.pruning->CheckSigns(payload_input);
+		gstate.pruning->CheckSigns(payload);
 	}
 
 	auto &ht = *lstate.ht;
@@ -1454,28 +1425,28 @@ SinkResultType RadixPartitionedHashTable::Sink(ExecutionContext &context, DataCh
 		if (!lstate.found_groups) {
 			lstate.found_groups = std::make_unique<irs::FoundGroups>(*gstate.found_groups, gstate.number_of_threads);
 		}
-		lstate.found_groups->AddTo(ht, group_chunk);
+		lstate.found_groups->AddTo(ht, groups);
 		if (!gstate.found_groups->IsOpen()) {
 			return SinkResultType::FINISHED;
 		}
 	} else if (limit_use != LimitUse::CUTS_GROUPS) {
-		ht.AddChunk(group_chunk, payload_input, filter);
+		ht.AddChunk(groups, payload, filter);
 	} else if (gstate.first_groups) {
-		if (!AddToFirstGroups(gstate, lstate, payload_input, filter)) {
+		if (!AddToFirstGroups(gstate, lstate, groups, payload, filter)) {
 			return SinkResultType::NEED_MORE_INPUT;
 		}
 	} else if (gstate.group_bound) {
 		if (!lstate.bounded_groups) {
 			JoinBound(context.client, gstate, lstate);
 		}
-		auto &groups = *lstate.groups_in_bound;
-		if (groups.Select(group_chunk, payload_input) == 0 ||
-		    lstate.bounded_groups->CountAhead(ht, groups, group_chunk, payload_input) == 0) {
+		auto &in_bound = *lstate.groups_in_bound;
+		if (in_bound.Select(groups, payload) == 0 ||
+		    lstate.bounded_groups->CountAhead(ht, in_bound, groups, payload) == 0) {
 			return SinkResultType::NEED_MORE_INPUT;
 		}
-		lstate.bounded_groups->AddTo(ht, groups, filter);
+		lstate.bounded_groups->AddTo(ht, in_bound, filter);
 	} else {
-		ht.AddChunk(group_chunk, payload_input, filter);
+		ht.AddChunk(groups, payload, filter);
 	}
 
 	// Decide whether we should adapt our strategy to the data

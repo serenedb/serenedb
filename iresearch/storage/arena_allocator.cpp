@@ -28,7 +28,7 @@ bool ArenaAllocator::HasRoomBehindLargeBlock(idx_t size) {
 	head->used = static_cast<idx_t>(position - head->Data());
 	auto *const large = std::exchange(head, head->next);
 	large->next = std::exchange(head->next, large);
-	position = head->Data() + head->used;
+	position = head->Data() + AlignValue(head->used);
 	end = head->Data() + head->maximum_size;
 	return size <= static_cast<idx_t>(end - position);
 }

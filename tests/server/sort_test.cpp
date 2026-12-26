@@ -39,6 +39,7 @@
 #include <iresearch/common/sorting/key_vectors.hpp>
 #include <iresearch/common/sorting/keyed_rows.hpp>
 #include <iresearch/common/sorting/row_format.hpp>
+#include <iresearch/common/sorting/row_merge.hpp>
 #include <iresearch/common/sorting/row_pieces.hpp>
 #include <iresearch/common/sorting/sort.hpp>
 #include <iresearch/common/sorting/sorted_rows.hpp>
@@ -1449,59 +1450,123 @@ TEST_F(SortTest, SortedRowsThatTakeMuchMemoryGiveItToOthers) {
   ASSERT_NO_FATAL_FAILURE(CheckPlaces(*rows, table, 4));
 }
 
-TEST_F(SortTest, PagesOfFilesHoldNothingUnwrittenAndLeaveOnlyKeysInMemory) {
-  auto& allocator = duckdb::Allocator::DefaultAllocator();
-  auto& context = *_connection.context;
-  auto& manager = duckdb::BufferManager::GetBufferManager(context);
-  using Rows = irs::RowUnit::Rows;
-  const auto check = [&](const Table& table, bool streams, Rows placed) {
-    const auto nodes = NodesOf(table, {{1, duckdb::OrderType::ASCENDING,
-                                        duckdb::OrderByNullType::NULLS_LAST}});
-    std::vector<duckdb::idx_t> projection(table.types.size());
-    absl::c_iota(projection, duckdb::idx_t{0});
-    const irs::KeyedRows columns{nodes, table.types, projection,
-                                 irs::KeyedRows::Texts::Packed};
-    const irs::RowFormat format{context, columns};
-    duckdb::ExpressionExecutor executor{context, *nodes[0].expression};
+class RunsOfRows {
+ public:
+  using WordRow = irs::ordering::WordRow;
+  using Placed = irs::RowUnit::Rows;
+
+  RunsOfRows(duckdb::ClientContext& context,
+             const std::vector<LogicalType>& types,
+             duckdb::OrderModifiers modifiers)
+    : _context{context},
+      _columns{NodesOf(types[1], modifiers), types, AllOf(types),
+               irs::KeyedRows::Texts::Packed},
+      _format{context, _columns} {}
+
+  const irs::RowFormat& Format() const { return _format; }
+
+  template<typename Use>
+  void Sort(const Table& table, bool streams, Placed placed, Use use) const {
+    auto& allocator = duckdb::Allocator::DefaultAllocator();
     duckdb::DataChunk keys;
-    keys.Initialize(allocator, columns.OrderTypes());
+    keys.InitializeEmpty(_columns.OrderTypes());
     duckdb::DataChunk rows;
-    columns.Initialize(allocator, rows);
-    irs::RowUnit unit{format, allocator};
+    _columns.Initialize(allocator, rows);
+    irs::RowUnit unit{_format, allocator};
     for (const auto& chunk : table.chunks) {
-      keys.Reset();
-      executor.Execute(*chunk, keys);
-      columns.Fill(*chunk, keys, rows);
+      keys.data[0].Reference(chunk->data[1]);
+      keys.SetChildCardinality(chunk->size());
+      _columns.Fill(*chunk, keys, rows);
       unit.Append(rows, table.rows, streams);
     }
     unit.Sort();
     const auto piece = unit.TakeFirst(unit.Size(), streams, placed);
-    std::vector<irs::ordering::WordRow> sorted(piece.size);
+    std::vector<WordRow> sorted(piece.size);
     for (size_t row = 0; row != sorted.size(); ++row) {
       sorted[row].row = piece.Row(row);
     }
+    use(piece, sorted);
+  }
+
+  std::vector<irs::SpilledPage> Write(std::span<const WordRow> rows,
+                                      size_t page_bytes) const {
     const std::shared_ptr<duckdb::TemporaryRunFile> file =
-      manager.CreateTemporaryRunFile(duckdb::MemoryTag::ORDER_BY);
-    irs::RunWriter writer{context, format, file, size_t{1} << 18};
-    writer.Add(sorted);
+      duckdb::BufferManager::GetBufferManager(_context).CreateTemporaryRunFile(
+        duckdb::MemoryTag::ORDER_BY);
+    irs::RunWriter writer{_context, _format, file, page_bytes};
+    writer.Add(rows);
     writer.Finish();
-    size_t written = 0;
-    for (const auto& page : writer.TakePages()) {
-      const auto key = format.SortKeyOf(page.FirstRow());
-      ASSERT_EQ(format.SortKeyOf(sorted[written].row), key);
-      ASSERT_LE(page.first_keys.GetSize(), format.Width() + key.size());
-      written += page.rows;
-    }
-    ASSERT_EQ(table.rows, written);
+    return writer.TakePages();
+  }
+
+  irs::SpilledRun RunOf(const Table& table, size_t page_bytes) const {
+    irs::SpilledRun run;
+    Sort(table, true, Placed::Copied, [&](const auto& piece, const auto& rows) {
+      run.ranges = piece.ranges;
+      run.Add(Write(rows, page_bytes));
+    });
+    return run;
+  }
+
+ private:
+  static std::vector<duckdb::BoundOrderByNode> NodesOf(
+    const LogicalType& key, duckdb::OrderModifiers modifiers) {
+    std::vector<duckdb::BoundOrderByNode> nodes;
+    nodes.emplace_back(
+      modifiers.order_type, modifiers.null_type,
+      std::make_unique<duckdb::BoundReferenceExpression>(key, 1));
+    return nodes;
+  }
+  static std::vector<duckdb::idx_t> AllOf(
+    const std::vector<LogicalType>& types) {
+    std::vector<duckdb::idx_t> all(types.size());
+    absl::c_iota(all, duckdb::idx_t{0});
+    return all;
+  }
+
+  duckdb::ClientContext& _context;
+  irs::KeyedRows _columns;
+  irs::RowFormat _format;
+};
+
+constexpr duckdb::OrderModifiers OrderOf(bool falls) {
+  return falls ? duckdb::OrderModifiers{duckdb::OrderType::DESCENDING,
+                                        duckdb::OrderByNullType::NULLS_FIRST}
+               : duckdb::OrderModifiers{duckdb::OrderType::ASCENDING,
+                                        duckdb::OrderByNullType::NULLS_LAST};
+}
+
+std::string TextFrom(std::mt19937_64& rng, size_t most) {
+  std::string text(rng() % (most + 1), 'a');
+  absl::c_generate(text, [&] { return static_cast<char>('a' + rng() % 3); });
+  return text;
+}
+
+TEST_F(SortTest, PagesOfFilesHoldNothingUnwrittenAndLeaveOnlyKeysInMemory) {
+  using Placed = RunsOfRows::Placed;
+  const auto check = [&](const Table& table, bool streams, Placed placed) {
+    const RunsOfRows runs{*_connection.context, table.types, OrderOf(false)};
+    const auto& format = runs.Format();
+    runs.Sort(table, streams, placed, [&](const auto&, const auto& sorted) {
+      size_t written = 0;
+      for (const auto& page : runs.Write(sorted, size_t{1} << 18)) {
+        const auto key = format.SortKeyOf(sorted[written].row);
+        ASSERT_EQ(key, format.SortKeyOf(page.first_row.Least()));
+        ASSERT_EQ(page.first_row.Least(), page.first_row.Most());
+        ASSERT_LE(page.first_row.Bytes(), format.Width() + key.size() + 8);
+        written += page.rows;
+      }
+      ASSERT_EQ(table.rows, written);
+    });
   };
   std::mt19937_64 rng{12};
   constexpr size_t kRows = 2 * STANDARD_VECTOR_SIZE + 100;
   for (const auto& [streams, placed] :
-       std::vector<std::pair<bool, Rows>>{{false, Rows::Copied},
-                                          {true, Rows::Copied},
-                                          {false, Rows::InBlocks},
-                                          {true, Rows::InBlocks},
-                                          {false, Rows::Collected}}) {
+       std::vector<std::pair<bool, Placed>>{{false, Placed::Copied},
+                                            {true, Placed::Copied},
+                                            {false, Placed::InBlocks},
+                                            {true, Placed::InBlocks},
+                                            {false, Placed::Collected}}) {
     std::vector<LogicalType> all{LogicalType::UBIGINT};
     for (const auto& type : AllTypes()) {
       SCOPED_TRACE(type.ToString());
@@ -1511,6 +1576,276 @@ TEST_F(SortTest, PagesOfFilesHoldNothingUnwrittenAndLeaveOnlyKeysInMemory) {
     }
     ASSERT_NO_FATAL_FAILURE(check(MakeTable(all, kRows, rng), streams, placed));
   }
+}
+
+TEST_F(SortTest, PagesKeepOnlyBoundsOfLongKeysInMemory) {
+  constexpr size_t kPageBytes = size_t{1} << 14;
+  constexpr size_t kKept = kPageBytes / 32;
+  std::mt19937_64 rng{41};
+  const std::array starts{std::string{}, std::string(kKept - 4, 'x'),
+                          std::string(kKept + 100, 'x'),
+                          std::string(kKept + 100, '\xFF')};
+  for (const auto& start : starts) {
+    for (const bool falls : {false, true}) {
+      SCOPED_TRACE(absl::StrCat(start.size(), " bytes shared", falls));
+      const auto table = TableOf(
+        {LogicalType::UBIGINT, LogicalType::BLOB}, 1000, [&](size_t, size_t) {
+          return Value::BLOB_RAW(absl::StrCat(start, TextFrom(rng, 6000)));
+        });
+      const RunsOfRows runs{*_connection.context, table.types, OrderOf(falls)};
+      runs.Sort(table, true, RunsOfRows::Placed::Copied,
+                [&](const auto& piece, const auto& sorted) {
+                  const auto plan = runs.Format().PlanFor(piece.ranges);
+                  const auto keys = plan.SortKeys();
+                  const auto is_less = keys.LessFrom(0);
+                  size_t written = 0;
+                  size_t cut = 0;
+                  for (const auto& page : runs.Write(sorted, kPageBytes)) {
+                    const auto first = keys.ItemOf(sorted[written].row);
+                    const auto least = keys.ItemOf(page.first_row.Least());
+                    const auto most = keys.ItemOf(page.first_row.Most());
+                    ASSERT_FALSE(is_less(first, least));
+                    ASSERT_FALSE(is_less(most, first));
+                    if (least.row != most.row) {
+                      ASSERT_TRUE(is_less(least, first));
+                      ASSERT_TRUE(is_less(first, most));
+                      ASSERT_LE(page.first_row.Bytes(),
+                                2 * (runs.Format().Width() + kKept + 16));
+                      ++cut;
+                    }
+                    written += page.rows;
+                  }
+                  ASSERT_EQ(table.rows, written);
+                  ASSERT_EQ(start.ends_with('\xFF'), cut == 0);
+                });
+    }
+  }
+}
+
+TEST_F(SortTest, RunsOfLongKeysLeaveLittleInMemory) {
+  constexpr size_t kRows = 800;
+  constexpr size_t kText = 100000;
+  std::mt19937_64 rng{46};
+  const auto table = TableOf(
+    {LogicalType::UBIGINT, LogicalType::VARCHAR}, kRows, [&](size_t, size_t) {
+      return Value{absl::StrCat(absl::Hex(rng(), absl::kZeroPad16),
+                                std::string(kText, 'x'))};
+    });
+  const std::vector<Order> orders{
+    {1, duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_LAST}};
+  AlwaysSpill(true);
+  const auto used = [] { return duckdb::BufferPool::Get().GetUsedMemory(); };
+  const auto before = used();
+  {
+    const auto sorted = SinkTable(table, orders, {0, 1}, 2);
+    EXPECT_LE(used(), before + kRows * kText / 8);
+  }
+  CheckOnce(table, orders, {0, 1}, 2);
+  AlwaysSpill(false);
+}
+
+TEST_F(SortTest, PartsOfRunsWithSmallPages) {
+  constexpr size_t kRuns = 3;
+  constexpr size_t kRows = 8000;
+  struct Case {
+    const char* name;
+    LogicalType type;
+    std::function<Value(std::mt19937_64&)> value;
+  };
+  const std::string shared(400, 'x');
+  const auto cases = std::to_array<Case>({
+    {"many numbers", LogicalType::BIGINT,
+     [](auto& rng) { return Value::BIGINT(rng() % 100000); }},
+    {"three numbers", LogicalType::BIGINT,
+     [](auto& rng) { return Value::BIGINT(rng() % 3); }},
+    {"texts with one long start", LogicalType::VARCHAR,
+     [&](auto& rng) { return Value{absl::StrCat(shared, TextFrom(rng, 40))}; }},
+    {"texts with a few long starts", LogicalType::VARCHAR,
+     [&](auto& rng) {
+       return Value{absl::StrCat(TextFrom(rng, 2), shared, TextFrom(rng, 40))};
+     }},
+  });
+  std::mt19937_64 rng{42};
+  for (const auto& [name, type, value] : cases) {
+    std::vector<Table> tables;
+    for (size_t run = 0; run != kRuns; ++run) {
+      tables.push_back(TableOf({LogicalType::UBIGINT, type}, kRows,
+                               [&](size_t, size_t) { return value(rng); }));
+    }
+    for (const bool falls : {false, true}) {
+      const RunsOfRows runs{*_connection.context, tables[0].types,
+                            OrderOf(falls)};
+      const auto& format = runs.Format();
+      std::vector<std::string> expected;
+      for (const auto& table : tables) {
+        runs.Sort(table, true, RunsOfRows::Placed::Copied,
+                  [&](const auto&, const auto& sorted) {
+                    for (const auto& row : sorted) {
+                      expected.push_back(format.SortKeyOf(row.row));
+                    }
+                  });
+      }
+      absl::c_sort(expected);
+      for (const size_t rows_of_page : {3, 100}) {
+        SCOPED_TRACE(absl::StrCat(name, ", falls: ", falls, ", ", rows_of_page,
+                                  " rows of a page"));
+        const size_t page_bytes =
+          rows_of_page *
+          (format.Width() + (type.id() == duckdb::LogicalTypeId::VARCHAR
+                               ? shared.size() + 30
+                               : 0));
+        const irs::RowRange range{.begin = 1234, .end = expected.size() - 777};
+        for (const auto& parts :
+             {irs::MergeParts{.count = 9, .range = range},
+              irs::MergeParts{
+                .exact_rows = 1500, .batch_rows = 1500, .range = range}}) {
+          SCOPED_TRACE(
+            absl::StrCat("exact rows of a part: ", parts.exact_rows));
+          irs::SpilledRuns spilled;
+          for (const auto& table : tables) {
+            spilled.push_back(runs.RunOf(table, page_bytes));
+          }
+          irs::RowMerge merge{
+            *_connection.context, format, {}, std::move(spilled), parts};
+          ASSERT_GT(merge.Parts(), 1);
+          std::vector<std::vector<std::string>> found(merge.Parts());
+          std::atomic<size_t> next_part{0};
+          OnThreads(4, [&](size_t, duckdb::ExecutionContext&) {
+            irs::RowMerge::Scan::Buffers buffers;
+            std::vector<irs::ordering::WordRow> rows(700);
+            for (size_t part; (part = next_part.fetch_add(1)) < found.size();) {
+              irs::RowMerge::Scan scan{merge, part, buffers};
+              if (parts.exact_rows != 0) {
+                ASSERT_EQ(range.begin + part * parts.exact_rows, scan.First());
+              }
+              while (const size_t count = scan.Next(rows)) {
+                for (const auto& row : std::span{rows}.first(count)) {
+                  found[part].push_back(format.SortKeyOf(row.row));
+                }
+                scan.Forget();
+              }
+              scan.Finish();
+            }
+          });
+          size_t at = range.begin;
+          for (const auto& part : found) {
+            for (const auto& key : part) {
+              ASSERT_EQ(expected[at], key) << at;
+              ++at;
+            }
+          }
+          ASSERT_EQ(range.end, at);
+        }
+      }
+    }
+  }
+}
+
+TEST_F(SortTest, SearchesAmongPagesOfLongKeys) {
+  constexpr size_t kRows = 4000;
+  std::mt19937_64 rng{43};
+  for (const size_t shared : {0, 9000}) {
+    for (const bool falls : {false, true}) {
+      SCOPED_TRACE(absl::StrCat(shared, " bytes shared, falls: ", falls));
+      const auto table =
+        TableOf({LogicalType::UBIGINT, LogicalType::VARCHAR}, kRows,
+                [&](size_t, size_t) {
+                  return Value{absl::StrCat(std::string(shared, 'x'),
+                                            TextFrom(rng, 5000))};
+                });
+      const auto modifiers = OrderOf(falls);
+      const std::vector<Order> orders{
+        {1, modifiers.order_type, modifiers.null_type}};
+      AlwaysSpill(true);
+      const auto sorted = SinkTable(table, orders, {0, 1}, 3);
+      const auto rows = MergeRows(sorted, 3);
+      AlwaysSpill(false);
+      auto expected = KeysOf(table, orders);
+      absl::c_sort(expected);
+      irs::SortedRows::Reader reader{*rows};
+      for (size_t row = 0; row != kRows; ++row) {
+        ASSERT_EQ(expected[row], rows->Format().SortKeyOf(reader.At(row).row))
+          << "row " << row;
+        reader.Forget();
+      }
+      for (size_t i = 0; i != 300; ++i) {
+        const auto probe = expected[rng() % kRows];
+        const size_t from = rng() % 3 == 0 ? rng() % kRows : 0;
+        const size_t end =
+          rng() % 3 == 0 ? from + rng() % (kRows - from) : kRows;
+        const auto before = static_cast<size_t>(
+          absl::c_lower_bound(expected, probe) - expected.begin());
+        ASSERT_EQ(
+          std::clamp(before, from, std::max(from, end)),
+          reader.RowsBefore(from, end, [&](const irs::ordering::WordRow& row) {
+            return rows->Format().SortKeyOf(row.row) < probe;
+          }));
+        if (i % 20 == 0) {
+          reader.Forget();
+        }
+      }
+    }
+  }
+}
+
+TEST_F(SortTest,
+       NestedKeysAreStoredBesideTheirKeysOnlyWhereThoseLoseSomething) {
+  constexpr size_t kRows = 6 * STANDARD_VECTOR_SIZE;
+  constexpr size_t kNumbers = 32;
+  const auto lossy = std::to_array<Value>(
+    {Value::DOUBLE(-0.0),
+     Value::DOUBLE(std::numeric_limits<double>::quiet_NaN()),
+     Value::DOUBLE(-std::numeric_limits<double>::quiet_NaN())});
+  const auto numbers = LogicalType::LIST(LogicalType::DOUBLE);
+  const auto spans = LogicalType::LIST(LogicalType::INTERVAL);
+  std::mt19937_64 rng{44};
+  const auto table_with = [&](size_t lossy_chunk) {
+    return TableOf(
+      {LogicalType::UBIGINT, numbers}, kRows, [&](size_t row, size_t) {
+        if (row % 97 == 0) {
+          return Value{numbers};
+        }
+        std::vector<Value> values;
+        for (size_t i = 0; i != kNumbers; ++i) {
+          values.push_back(Value::DOUBLE(static_cast<double>(rng() % 4)));
+        }
+        if (row / STANDARD_VECTOR_SIZE == lossy_chunk && row % 5 == 0) {
+          values[rng() % kNumbers] = lossy[rng() % lossy.size()];
+        }
+        return Value::LIST(LogicalType::DOUBLE, std::move(values));
+      });
+  };
+  const auto exact = table_with(kRows);
+  const auto mixed = table_with(3);
+  for (const bool falls : {false, true}) {
+    const auto modifiers = OrderOf(falls);
+    const std::vector<Order> orders{
+      {1, modifiers.order_type, modifiers.null_type}};
+    Check(exact, orders, {0, 1}, 3);
+    Check(mixed, orders, {0, 1}, 3);
+    Check(mixed, orders, {0}, 3);
+    const RunsOfRows runs{*_connection.context, exact.types, modifiers};
+    const auto bytes = runs.RunOf(exact, size_t{1} << 18).bytes;
+    constexpr size_t kKeyBytes = kNumbers * (1 + sizeof(double)) + 2;
+    constexpr size_t kChunkOfValues =
+      STANDARD_VECTOR_SIZE * kNumbers * sizeof(double);
+    EXPECT_LE(bytes, kRows * (runs.Format().Width() + kKeyBytes + 8));
+    EXPECT_GE(runs.RunOf(mixed, size_t{1} << 18).bytes,
+              bytes + kChunkOfValues * 9 / 10);
+  }
+  Check(
+    TableOf({LogicalType::UBIGINT, spans}, kRows,
+            [&](size_t row, size_t) {
+              const auto months = static_cast<int32_t>(rng() % 3);
+              const bool is_normal = row < kRows / 2;
+              return Value::LIST(
+                LogicalType::INTERVAL,
+                {Value::INTERVAL(is_normal ? months : 0,
+                                 is_normal ? 0 : 30 * months, 0)});
+            }),
+    {{1, duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_LAST},
+     {0, duckdb::OrderType::DESCENDING, duckdb::OrderByNullType::NULLS_LAST}},
+    {0, 1}, 3);
 }
 
 TEST_F(SortTest, PiecesInBlocksGiveTheirMemoryBack) {
@@ -2200,6 +2535,30 @@ TEST_F(SortTest, TheTopOfTextsWithABoundOfTheirLength) {
                  3, 100, 6000);
       }
     });
+  }
+}
+
+TEST_F(SortTest, TheTopOfTextsThatShareMoreThanAPageKeeps) {
+  constexpr size_t kRows = 24 * STANDARD_VECTOR_SIZE;
+  Run("SET threads = 4");
+  Run("SET memory_limit = '40MB'");
+  std::mt19937_64 rng{45};
+  for (const size_t shared : {0, 1300}) {
+    const auto table = TableOf(
+      {LogicalType::UBIGINT, LogicalType::VARCHAR}, kRows, [&](size_t, size_t) {
+        return Value{
+          absl::StrCat(std::string(shared, 'x'), TextFrom(rng, 100))};
+      });
+    for (const bool falls : {false, true}) {
+      SCOPED_TRACE(absl::StrCat(shared, " bytes shared, falls: ", falls));
+      const auto modifiers = OrderOf(falls);
+      const std::vector<Order> orders{
+        {1, modifiers.order_type, modifiers.null_type}};
+      InMemoryAndThroughFiles([&] {
+        CheckTop(table, orders, 4, 0, 2000);
+        CheckTop(table, orders, 1, 100, 5000);
+      });
+    }
   }
 }
 

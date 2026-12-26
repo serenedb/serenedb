@@ -82,8 +82,15 @@ class SortedRows {
   void MergePart(size_t part, RowMerge::Scan::Buffers& buffers,
                  std::shared_ptr<duckdb::TemporaryRunFile>& file);
   void JoinPages();
-  Item FirstOf(size_t page) const {
-    return _plan.SortKeys().ItemOf(_pages[page].FirstRow());
+  template<typename Before>
+  size_t PageAfter(size_t page, size_t end, Before before) const {
+    const auto keys = _plan.SortKeys();
+    if (!before(keys.ItemOf(_pages[page].first_row.Least()))) {
+      return page;
+    }
+    return PartitionIndex(page + 1, end, [&](size_t page) {
+      return before(keys.ItemOf(_pages[page].first_row.Most()));
+    });
   }
   bool TakeRoom(size_t bytes);
   duckdb::BufferHandle Pin(size_t number, duckdb::AllocatedData& compressed);
@@ -137,12 +144,15 @@ class SortedRows::Reader {
     }
     At(from);
     size_t known = std::min(_begin + _size, end);
-    if (known != end && before(_items[known - 1 - _begin])) {
-      const auto& pages = _rows._pages;
-      const size_t page = PartitionIndex(
-        PageOf(pages, from) + 1, PageOf(pages, end - 1) + 1,
-        [&](size_t page) { return before(_rows.FirstOf(page)); });
-      from = std::max(from, pages[page - 1].first);
+    const auto& pages = _rows._pages;
+    while (known != end && before(_items[known - 1 - _begin])) {
+      const size_t next = PageOf(pages, known);
+      const size_t after =
+        _rows.PageAfter(next, PageOf(pages, end - 1) + 1, before);
+      if (after == next) {
+        return known;
+      }
+      from = pages[after - 1].first;
       At(from);
       known = std::min(_begin + _size, end);
     }

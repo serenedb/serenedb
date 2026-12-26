@@ -23,15 +23,19 @@
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
 #include <absl/base/optimization.h>
+#include <absl/container/inlined_vector.h>
 
 #include <algorithm>
 #include <bit>
 #include <cstring>
+#include <string_view>
 #include <utility>
 
 #include "iresearch/common/types/row/tuple_data_allocator.hpp"
 #include "iresearch/common/vector/constant_vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
+#include "iresearch/common/vector/list_vector.hpp"
+#include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/math_utils.hpp"
@@ -126,38 +130,74 @@ std::string RowFormat::SortKeyOf(uint64_t row) const {
     });
 }
 
-duckdb::AllocatedData RowFormat::CopyKeys(data_ptr_t row,
-                                          data_ptr_t heap) const {
-  const auto visit_texts = [&](const auto& visit) {
-    for (size_t i = 0; i < _columns.Keys().size(); ++i) {
-      const size_t column = _columns.Keys()[i].column;
-      if (_columns.KeyTypes()[i].InternalType() !=
-            duckdb::PhysicalType::VARCHAR ||
-          (_columns.CanHaveNull() &&
-           !RowWords::IsValid(reinterpret_cast<uintptr_t>(row), column))) {
-        continue;
-      }
-      const size_t offset = Layout().GetOffsets()[column];
-      const auto text = duckdb::Load<duckdb::string_t>(row + offset);
-      if (!text.IsInlined()) {
-        visit(offset, text);
-      }
+KeyBounds RowFormat::BoundsOf(data_ptr_t row, data_ptr_t heap,
+                              size_t most_text) const {
+  constexpr std::string_view kBehindAll = "\xFE\xFE\xFE\xFE\xFE\xFE\xFE\xFE";
+  constexpr size_t kLeastText = SharedText::kMost + kBehindAll.size();
+  struct Text {
+    size_t offset;
+    std::string_view bytes;
+    std::string_view least_tail;
+    std::string_view most_tail;
+  };
+  absl::InlinedVector<Text, 4> texts;
+  bool is_cut = false;
+  for (size_t i = 0; i < _columns.Keys().size(); ++i) {
+    const size_t column = _columns.Keys()[i].column;
+    if (_columns.KeyTypes()[i].InternalType() !=
+          duckdb::PhysicalType::VARCHAR ||
+        (_columns.CanHaveNull() &&
+         !RowWords::IsValid(reinterpret_cast<uintptr_t>(row), column))) {
+      continue;
+    }
+    const size_t offset = Layout().GetOffsets()[column];
+    const auto stored = duckdb::Load<duckdb::string_t>(row + offset);
+    if (stored.IsInlined()) {
+      continue;
+    }
+    Text text{
+      .offset = offset,
+      .bytes = {duckdb::const_char_ptr_cast(heap) +
+                  reinterpret_cast<uintptr_t>(stored.GetPointer()),
+                stored.GetSize()},
+    };
+    const size_t kept = std::max(most_text, kLeastText);
+    if (text.bytes.size() > kept + kBehindAll.size() &&
+        text.bytes.substr(kept, kBehindAll.size()) < kBehindAll) {
+      const bool falls = _columns.KeyModifiers()[i].order_type ==
+                         duckdb::OrderType::DESCENDING;
+      text.bytes = text.bytes.substr(0, kept);
+      (falls ? text.least_tail : text.most_tail) = kBehindAll;
+      is_cut = true;
+    }
+    texts.push_back(text);
+  }
+  const auto bytes_with = [&](std::string_view Text::* tail) {
+    return absl::c_accumulate(
+      texts, _keys_width, [&](size_t bytes, const Text& text) {
+        return bytes + text.bytes.size() + (text.*tail).size();
+      });
+  };
+  const auto copy_with = [&](std::string_view Text::* tail, data_ptr_t to) {
+    std::memcpy(to, row, _keys_width);
+    data_ptr_t end = to + _keys_width;
+    for (const Text& text : texts) {
+      const auto* const begin = duckdb::const_char_ptr_cast(end);
+      end = std::ranges::copy(text.bytes, end).out;
+      end = std::ranges::copy(text.*tail, end).out;
+      const auto size = text.bytes.size() + (text.*tail).size();
+      duckdb::Store(duckdb::string_t{begin, static_cast<uint32_t>(size)},
+                    to + text.offset);
     }
   };
-  size_t bytes = _keys_width;
-  visit_texts([&](size_t, const auto& text) { bytes += text.GetSize(); });
-  auto copy = _allocator.Allocate(bytes);
-  std::memcpy(copy.get(), row, _keys_width);
-  data_ptr_t to = copy.get() + _keys_width;
-  visit_texts([&](size_t offset, const auto& text) {
-    const auto size = static_cast<uint32_t>(text.GetSize());
-    std::memcpy(to, heap + reinterpret_cast<uintptr_t>(text.GetPointer()),
-                size);
-    duckdb::Store(duckdb::string_t{duckdb::const_char_ptr_cast(to), size},
-                  copy.get() + offset);
-    to += size;
-  });
-  return copy;
+  const size_t least = duckdb::AlignValue(bytes_with(&Text::least_tail));
+  auto bounds =
+    _allocator.Allocate(is_cut ? least + bytes_with(&Text::most_tail) : least);
+  copy_with(&Text::least_tail, bounds.get());
+  if (is_cut) {
+    copy_with(&Text::most_tail, bounds.get() + least);
+  }
+  return {std::move(bounds), is_cut ? least : 0};
 }
 
 RowFormat::Parts RowFormat::PartsFor(std::span<const KeyRange> ranges) const {
@@ -237,12 +277,22 @@ void RowFormat::StoreTextWords(const duckdb::DataChunk& rows, size_t begin,
 RowGatherer::RowGatherer(const RowFormat& format,
                          std::vector<duckdb::column_t> columns)
   : _format{format} {
+  const size_t gathered = columns.size();
+  for (size_t i = 0; i < gathered; ++i) {
+    if (const auto order = format.Columns().EncodedOrder(columns[i])) {
+      Decoded decoded{.at = static_cast<uint32_t>(i), .order = *order};
+      if (const auto exact = format.Columns().ExactColumn(columns[i])) {
+        decoded.exact = static_cast<uint32_t>(columns.size());
+        columns.push_back(*exact);
+      }
+      _decoded.push_back(decoded);
+    }
+  }
   duckdb::TupleDataCollection::InitializeChunkState(
     _state, format.Columns().Types(), std::move(columns));
-  for (uint32_t i = 0; i < _state.column_ids.size(); ++i) {
+  for (uint32_t i = 0; i < gathered; ++i) {
     const auto column = _state.column_ids[i];
-    if (const auto order = format.Columns().EncodedOrder(column)) {
-      _decoded.push_back({i, *order});
+    if (format.Columns().EncodedOrder(column)) {
       continue;
     }
     const auto type = format.Columns().Types()[column].InternalType();
@@ -286,8 +336,8 @@ void RowGatherer::Gather(size_t count, duckdb::DataChunk& to,
   for (const uint32_t i : _nested) {
     GatherColumn(i, all, count, to.data[i]);
   }
-  for (const auto& [at, order] : _decoded) {
-    DecodeColumn(at, order, count, to.data[at]);
+  for (const Decoded& column : _decoded) {
+    DecodeColumn(column, count, to.data[column.at]);
   }
   to.SetChildCardinality(count);
 }
@@ -327,12 +377,40 @@ void RowGatherer::GatherColumn(size_t at, const duckdb::SelectionVector& rows,
                         _state.cached_cast_vectors[at].get());
 }
 
-void RowGatherer::DecodeColumn(size_t at, size_t order, size_t count,
+void RowGatherer::DecodeColumn(const Decoded& column, size_t count,
                                duckdb::Vector& to) {
-  GatherColumn(at, *FlatVector::IncrementalSelectionVector(), count, _encoded);
+  GatherColumn(column.at, *FlatVector::IncrementalSelectionVector(), count,
+               _encoded);
   duckdb::CreateSortKeyHelpers::DecodeSortKeys(
     {FlatVector::GetData<duckdb::string_t>(_encoded), count}, to,
-    _format.Columns().OrderModifiers()[order]);
+    _format.Columns().OrderModifiers()[column.order]);
+  if (column.exact) {
+    CopyExact(*column.exact, count, to);
+  }
+}
+
+void RowGatherer::CopyExact(uint32_t at, size_t count, duckdb::Vector& to) {
+  const auto column = _state.column_ids[at];
+  const std::span rows{Rows(), count};
+  const auto has_exact = [&](data_ptr_t row) {
+    return RowWords::IsValid(reinterpret_cast<uintptr_t>(row), column);
+  };
+  auto begin = absl::c_find_if(rows, has_exact);
+  if (begin == rows.end()) {
+    return;
+  }
+  duckdb::Vector lists{_format.Columns().Types()[column]};
+  GatherColumn(at, *FlatVector::IncrementalSelectionVector(), count, lists);
+  const auto& values = duckdb::ListVector::GetChild(lists);
+  size_t copied = 0;
+  while (begin != rows.end()) {
+    const auto end = std::find_if_not(begin, rows.end(), has_exact);
+    const auto run = static_cast<size_t>(end - begin);
+    duckdb::VectorOperations::Copy(values, to, copied + run, copied,
+                                   static_cast<size_t>(begin - rows.begin()));
+    copied += run;
+    begin = std::find_if(end, rows.end(), has_exact);
+  }
 }
 
 void RowGatherer::GatherTexts(size_t begin, size_t count, size_t column,

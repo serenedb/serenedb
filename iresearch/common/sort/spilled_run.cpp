@@ -79,10 +79,25 @@ void PageReader::Read(const SpilledPage& page, duckdb::AllocatedData& memory) {
              memory.get() + page.rows * _format.Width());
 }
 
-uint64_t HeldPages::Rows(const SpilledRun& run, size_t page) {
-  auto held = absl::c_find_if(_pages, [&](const Page& each) {
+std::vector<HeldPages::Page>::iterator HeldPages::Find(const SpilledRun& run,
+                                                       size_t page) {
+  return absl::c_find_if(_pages, [&](const Page& each) {
     return each.run == &run && each.number == page;
   });
+}
+
+duckdb::AllocatedData HeldPages::Take(const SpilledRun& run, size_t page) {
+  const auto held = Find(run, page);
+  if (held == _pages.end()) {
+    return {};
+  }
+  auto memory = std::move(held->memory);
+  _pages.erase(held);
+  return memory;
+}
+
+uint64_t HeldPages::Rows(const SpilledRun& run, size_t page) {
+  auto held = Find(run, page);
   if (held == _pages.end()) {
     Page read{.run = &run, .number = page, .memory = {}};
     _reader.Read(run.pages[page], read.memory);
@@ -94,13 +109,17 @@ uint64_t HeldPages::Rows(const SpilledRun& run, size_t page) {
 
 RunReader::RunReader(duckdb::ClientContext& context,
                      duckdb::Allocator& allocator, const RowFormat& format,
-                     const SpilledRun& run, size_t page, size_t end)
+                     const SpilledRun& run, size_t page, size_t end,
+                     duckdb::AllocatedData first)
   : _reader{context, allocator, format},
     _format{format},
     _run{run},
     _next{page},
-    _end{end} {
-  HintNext();
+    _end{end},
+    _first{std::move(first)} {
+  if (!_first.IsSet()) {
+    HintNext();
+  }
 }
 
 void RunReader::HintNext() const {
@@ -131,6 +150,10 @@ RunReader::Page RunReader::ReadPage(size_t kept) {
     _pages.erase(_pages.begin());
   }
   Page read;
+  if (_first.IsSet()) {
+    read.memory = std::move(_first);
+    return read;
+  }
   if (!_free.empty()) {
     read = std::move(_free.back());
     _free.pop_back();

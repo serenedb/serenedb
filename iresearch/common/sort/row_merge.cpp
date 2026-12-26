@@ -28,6 +28,7 @@
 #include <array>
 #include <cmath>
 #include <iterator>
+#include <numeric>
 #include <span>
 #include <utility>
 
@@ -70,9 +71,8 @@ std::vector<KeyRange> RangesOf(size_t keys, const SortedPieces& pieces,
   return ranges;
 }
 
-size_t RoundRowsOf(const RowFormat& format, size_t inputs, size_t threads) {
-  return ordering::RoundRows(inputs,
-                             format.Width() + 2 * sizeof(ordering::WordRow),
+size_t RoundRowsOf(size_t row_bytes, size_t inputs, size_t threads) {
+  return ordering::RoundRows(inputs, row_bytes + 2 * sizeof(ordering::WordRow),
                              CachedBytes(threads));
 }
 
@@ -90,21 +90,34 @@ RowMerge::RowMerge(duckdb::ClientContext& context, const RowFormat& format,
     _batch_rows{parts.batch_rows},
     _range{parts.range},
     _finished{FreesFinishedRows() ? std::make_unique<Finished>() : nullptr} {
+  size_t bytes = 0;
   for (const SortedPiece& piece : _pieces) {
     _rows += piece.size;
+    bytes += piece.size * _format.Width();
   }
   for (const SpilledRun& run : _runs) {
     _rows += run.size;
+    bytes += run.bytes;
   }
+  _row_bytes = math::DivCeil64(bytes, _rows);
+  _pages_start_alike = HasPagesThatStartAlike();
   _holds_words = absl::c_any_of(
     _pieces, [&](const SortedPiece& piece) { return HoldsWords(piece); });
   _range.end = std::min(_range.end, _rows);
   SDB_ASSERT(_range.begin < _range.end);
   if (_range.begin != 0) {
-    _first = std::make_shared<const Edge>(ExactEdge(_range.begin, nullptr));
+    HeldPages pages{_context, _allocator, _format};
+    _first =
+      std::make_shared<const Edge>(ExactEdge(_range.begin, nullptr, pages));
   }
   if (_range.end != _rows) {
-    _last = std::make_shared<const Edge>(ExactEdge(_range.end, _first.get()));
+    HeldPages pages{_context, _allocator, _format};
+    _last = std::make_shared<const Edge>(
+      ExactEdge(_range.end, _first.get(), pages));
+  }
+  if (_exact_rows == 0 && _pages_start_alike) {
+    _exact_rows = math::DivCeil64(Rows(), std::min(parts.count, _threads));
+    _batch_rows = _exact_rows;
   }
   if (_exact_rows != 0) {
     _parts = math::DivCeil64(Rows(), _exact_rows);
@@ -214,6 +227,22 @@ size_t RowMerge::CountRows(const Slices& slices) {
                             });
 }
 
+bool RowMerge::HasPagesThatStartAlike() const {
+  const auto keys = _plan.SortKeys();
+  const auto is_less = keys.LessFrom(0);
+  return absl::c_any_of(_runs, [&](const SpilledRun& run) {
+    for (size_t page = 1; page < run.pages.size(); ++page) {
+      const KeyBounds& bounds = run.pages[page].first_row;
+      if (!bounds.AreExact() &&
+          !is_less(keys.ItemOf(run.pages[page - 1].first_row.Least()),
+                   keys.ItemOf(bounds.Least()))) {
+        return true;
+      }
+    }
+    return false;
+  });
+}
+
 std::vector<RowMerge::Sample> RowMerge::SampleRows(const Slices& slices,
                                                    size_t step) const {
   std::vector<Sample> samples;
@@ -235,8 +264,11 @@ std::vector<RowMerge::Sample> RowMerge::SampleRows(const Slices& slices,
       const SpilledPage& page = run.pages[number];
       const size_t middle = page.first + std::max(page.rows, step) / 2;
       if (middle >= counted + step) {
-        samples.push_back(
-          {{{0, page.FirstRow()}, input, page.first}, middle - counted});
+        const Item item{0, page.first_row.Least()};
+        samples.push_back({page.first_row.AreExact()
+                             ? Border{item, input, page.first}
+                             : Border{item, _pieces.size() + _runs.size(), 0},
+                           middle - counted});
         counted = middle;
       }
     }
@@ -259,22 +291,44 @@ std::shared_ptr<const RowMerge::Edge> RowMerge::EdgeBefore(
   if (shared.edge) {
     return std::move(shared.edge);
   }
-  shared.edge =
-    std::make_shared<const Edge>(from ? FindEdge(part, from) : FindEdge(part));
+  HeldPages pages{_context, _allocator, _format};
+  shared.edge = std::make_shared<const Edge>(
+    from ? FindEdge(part, from, pages) : FindEdge(part, pages));
+  if (_exact_rows != 0) {
+    shared.first_pages.reserve(_runs.size());
+    for (size_t i = 0; i < _runs.size(); ++i) {
+      const size_t first =
+        FirstPage(_runs[i], _pieces.size() + i, *shared.edge, pages);
+      shared.first_pages.push_back(pages.Take(_runs[i], first));
+    }
+  }
   return shared.edge;
 }
 
-RowMerge::Edge RowMerge::FindEdge(size_t part, const Edge* from) const {
+std::vector<duckdb::AllocatedData> RowMerge::TakeFirstPages(
+  size_t part) const {
+  std::vector<duckdb::AllocatedData> pages;
+  if (part != 0) {
+    SharedEdge& shared = _edges[part - 1];
+    const absl::MutexLock lock{&shared.mutex};
+    pages = std::move(shared.first_pages);
+  }
+  pages.resize(_runs.size());
+  return pages;
+}
+
+RowMerge::Edge RowMerge::FindEdge(size_t part, const Edge* from,
+                                  HeldPages& pages) const {
   if (_exact_rows != 0) {
-    return ExactEdge(_range.begin + part * _exact_rows, from);
+    return ExactEdge(_range.begin + part * _exact_rows, from, pages);
   }
   const Border& border = _borders[part - 1];
   return {border, RowsBefore(border, from), {}};
 }
 
-RowMerge::Edge RowMerge::FindEdge(size_t part) const {
+RowMerge::Edge RowMerge::FindEdge(size_t part, HeldPages& pages) const {
   if (!_finished) {
-    return FindEdge(part, nullptr);
+    return FindEdge(part, nullptr, pages);
   }
   Finished& finished = *_finished;
   std::shared_ptr<const Edge> from;
@@ -294,13 +348,13 @@ RowMerge::Edge RowMerge::FindEdge(size_t part) const {
       finished.searches.erase(searches);
     }
   };
-  return FindEdge(part, from.get());
+  return FindEdge(part, from.get(), pages);
 }
 
-RowMerge::Edge RowMerge::ExactEdge(size_t rank, const Edge* from) const {
+RowMerge::Edge RowMerge::ExactEdge(size_t rank, const Edge* from,
+                                   HeldPages& pages) const {
   constexpr size_t kFewRows = size_t{1} << 14;
   constexpr size_t kFirstSamples = size_t{1} << 11;
-  HeldPages pages{_context, _allocator, _format};
   Slices around = AllRows();
   size_t after = rank;
   if (from) {
@@ -322,11 +376,13 @@ RowMerge::Edge RowMerge::ExactEdge(size_t rank, const Edge* from) const {
   }
   size_t left = CountRows(around);
   for (size_t samples = kFirstSamples; left > kFewRows; samples *= 2) {
-    NarrowTo(rank, samples, around, pages);
+    const bool has_read = NarrowTo(rank, samples, around, pages);
     const size_t before = std::exchange(left, CountRows(around));
-    if (HasRuns() && left > before / 2) {
+    if (has_read && left > before / 2) {
       break;
     }
+  }
+  while (NarrowByPage(rank, around)) {
   }
 
   std::vector<Border> rows = RowsOf(around, pages);
@@ -354,7 +410,7 @@ RowMerge::Edge RowMerge::ExactEdge(size_t rank, const Edge* from) const {
   return edge;
 }
 
-void RowMerge::NarrowTo(size_t rank, size_t wanted_samples, Slices& around,
+bool RowMerge::NarrowTo(size_t rank, size_t wanted_samples, Slices& around,
                         HeldPages& pages) const {
   Slices read = around;
   for (Slice& slice : read) {
@@ -363,37 +419,87 @@ void RowMerge::NarrowTo(size_t rank, size_t wanted_samples, Slices& around,
     }
   }
   const size_t step = std::max<size_t>(CountRows(read) / wanted_samples, 1);
+  size_t rows_of_pages = 0;
+  size_t fewest_of_page = 0;
+  for (const Slice& slice : std::span{read}.subspan(_pieces.size())) {
+    if (slice.begin != slice.end) {
+      const SpilledRun& run = _runs[slice.input - _pieces.size()];
+      const size_t rows = run.size / run.pages.size();
+      fewest_of_page =
+        rows_of_pages == 0 ? rows : std::min(fewest_of_page, rows);
+      rows_of_pages += rows;
+    }
+  }
+  const bool reads = rows_of_pages != 0 && step <= fewest_of_page;
   auto samples = SampleRows(read, step);
   if (samples.empty()) {
-    return;
+    return reads;
   }
   ordering::RankSamples(std::span{samples}, _plan.SortKeys().LessFrom(0));
   size_t near = rank;
   for (const Slice& slice : around) {
     near -= slice.begin;
   }
-  const size_t error = RankError(read, step);
+  const size_t error = RankError(read, step) + (reads ? 0 : rows_of_pages);
   const auto rows_near = [&](size_t rows) {
     const auto after = absl::c_upper_bound(
       samples, rows,
       [](size_t rows, const Sample& sample) { return rows < sample.before; });
-    return RowsBefore(std::prev(after)->border, around, pages);
+    const Border& border = std::prev(after)->border;
+    if (!reads) {
+      return RowsNear(border, around);
+    }
+    auto exact = RowsBefore(border, around, pages);
+    return RowCount{.least = exact, .most = std::move(exact)};
   };
   if (near > error) {
-    const auto begins = rows_near(near - error);
-    if (absl::c_accumulate(begins, size_t{0}) <= rank) {
+    const RowCount before = rows_near(near - error);
+    if (absl::c_accumulate(before.most, size_t{0}) <= rank) {
       for (Slice& slice : around) {
-        slice.begin = begins[slice.input];
+        slice.begin = before.least[slice.input];
         slice.reach = 4 * error / around.size() + 1;
       }
     }
   }
-  const auto ends = rows_near(near + error);
-  const bool are_behind = absl::c_accumulate(ends, size_t{0}) > rank;
+  const RowCount behind = rows_near(near + error);
+  const bool are_behind = absl::c_accumulate(behind.least, size_t{0}) > rank;
   for (Slice& slice : around) {
-    slice.end = are_behind ? ends[slice.input] : slice.end;
+    slice.end = are_behind ? behind.most[slice.input] : slice.end;
     slice.reach = 0;
   }
+  return reads;
+}
+
+bool RowMerge::NarrowByPage(size_t rank, Slices& around) const {
+  size_t most_apart = 2;
+  size_t input = 0;
+  size_t middle = 0;
+  for (const Slice& slice : std::span{around}.subspan(_pieces.size())) {
+    if (slice.begin == slice.end) {
+      continue;
+    }
+    const SpilledRun& run = _runs[slice.input - _pieces.size()];
+    const size_t first = run.PageOf(slice.begin);
+    const size_t last = run.PageOf(slice.end - 1);
+    if (last - first > most_apart) {
+      most_apart = last - first;
+      input = slice.input;
+      middle = std::midpoint(first, last);
+    }
+  }
+  if (middle == 0) {
+    return false;
+  }
+  const SpilledRun& run = _runs[input - _pieces.size()];
+  HeldPages pages{_context, _allocator, _format};
+  const Border border{_plan.SortKeys().ItemOf(pages.Rows(run, middle)), input,
+                      run.pages[middle].first};
+  const auto rows = RowsBefore(border, around, pages);
+  const bool is_behind = absl::c_accumulate(rows, size_t{0}) > rank;
+  for (Slice& slice : around) {
+    (is_behind ? slice.end : slice.begin) = rows[slice.input];
+  }
+  return true;
 }
 
 size_t RowMerge::RankError(const Slices& slices, size_t step) const {
@@ -456,16 +562,44 @@ std::vector<size_t> RowMerge::RowsBefore(const Border& border,
                                          HeldPages& pages) const {
   std::vector<size_t> rows(around.size());
   SearchPieces(border, std::span{around}.first(_pieces.size()), rows);
+  for (const Slice& slice : std::span{around}.subspan(_pieces.size())) {
+    rows[slice.input] = RowsBefore(slice, border, pages);
+  }
+  return rows;
+}
+
+size_t RowMerge::RowsBefore(const Slice& slice, const Border& border,
+                            HeldPages& pages) const {
+  const SpilledRun& run = _runs[slice.input - _pieces.size()];
+  const PageRange within = run.PagesOf(slice.begin, slice.end);
+  const size_t before = PagesBefore(run, slice.input, border, within, pages);
+  if (before == within.begin) {
+    return slice.begin;
+  }
+  const SpilledPage& page = run.pages[before - 1];
+  return std::clamp(
+    page.first +
+      RowsBefore(slice.input, pages.Rows(run, before - 1), page, border),
+    slice.begin, slice.end);
+}
+
+RowMerge::RowCount RowMerge::RowsNear(const Border& border,
+                                      const Slices& around) const {
+  RowCount rows;
+  rows.least.resize(around.size());
+  SearchPieces(border, std::span{around}.first(_pieces.size()), rows.least);
+  rows.most = rows.least;
   for (size_t i = 0; i < _runs.size(); ++i) {
     const SpilledRun& run = _runs[i];
-    const size_t input = _pieces.size() + i;
-    size_t before = 0;
-    if (const size_t number = PagesBefore(run, input, border); number != 0) {
-      const SpilledPage& page = run.pages[number - 1];
-      before = page.first +
-               RowsBefore(input, pages.Rows(run, number - 1), page, border);
-    }
-    rows[input] = std::clamp(before, around[input].begin, around[input].end);
+    const Slice& slice = around[_pieces.size() + i];
+    const PageCount pages = PagesNear(run, slice.input, border);
+    const size_t least =
+      pages.least == 0 ? 0 : run.pages[pages.least - 1].first;
+    const size_t most = pages.most == run.pages.size()
+                          ? run.size
+                          : run.pages[pages.most].first;
+    rows.least[slice.input] = std::clamp(least, slice.begin, slice.end);
+    rows.most[slice.input] = std::clamp(most, slice.begin, slice.end);
   }
   return rows;
 }
@@ -533,18 +667,61 @@ size_t RowMerge::RowsBefore(size_t input, uint64_t rows,
   });
 }
 
-size_t RowMerge::PagesBefore(const SpilledRun& run, size_t input,
-                             const Border& border) const {
-  return PartitionIndex(0, run.pages.size(), [&](size_t i) {
-    const SpilledPage& page = run.pages[i];
-    return IsBefore(
-      {_plan.SortKeys().ItemOf(page.FirstRow()), input, page.first}, border);
+RowMerge::PageCount RowMerge::PagesNear(const SpilledRun& run, size_t input,
+                                        const Border& border) const {
+  const size_t pages = run.pages.size();
+  const auto is_before = [&](size_t page, uint64_t first_row) {
+    return IsBefore({_plan.SortKeys().ItemOf(first_row), input,
+                     run.pages[page].first},
+                    border);
+  };
+  const size_t least = PartitionIndex(0, pages, [&](size_t page) {
+    return is_before(page, run.pages[page].first_row.Most());
   });
+  const size_t most = GallopIndex(least, pages, [&](size_t page) {
+    return is_before(page, run.pages[page].first_row.Least());
+  });
+  return {least, most};
+}
+
+size_t RowMerge::PagesBefore(const SpilledRun& run, size_t input,
+                             const Border& border, PageRange within,
+                             HeldPages& pages) const {
+  const PageCount near = PagesNear(run, input, border);
+  return PartitionIndex(
+    std::clamp(near.least, within.begin, within.end),
+    std::clamp(near.most, within.begin, within.end), [&](size_t page) {
+      return IsBefore({_plan.SortKeys().ItemOf(pages.Rows(run, page)), input,
+                       run.pages[page].first},
+                      border);
+    });
 }
 
 size_t RowMerge::FirstPage(const SpilledRun& run, size_t input,
-                           const Edge* from) const {
-  const size_t before = from ? PagesBefore(run, input, from->border) : 0;
+                           const Edge& from, HeldPages& pages) const {
+  if (input < from.rows.size()) {
+    return run.PagesEndedBy(from.rows[input]);
+  }
+  const size_t before =
+    PagesBefore(run, input, from.border, {0, run.pages.size()}, pages);
+  return before == 0 ? 0 : before - 1;
+}
+
+size_t RowMerge::EndPage(const SpilledRun& run, size_t input,
+                         const Edge& until, HeldPages& pages) const {
+  if (input < until.rows.size()) {
+    const size_t before = until.rows[input];
+    return before == 0 ? 0 : run.PageOf(before - 1) + 1;
+  }
+  return PagesBefore(run, input, until.border, {0, run.pages.size()}, pages);
+}
+
+size_t RowMerge::PassedPages(const SpilledRun& run, size_t input,
+                             const Edge& edge) const {
+  if (input < edge.rows.size()) {
+    return run.PagesEndedBy(edge.rows[input]);
+  }
+  const size_t before = PagesNear(run, input, edge.border).least;
   return before == 0 ? 0 : before - 1;
 }
 
@@ -599,7 +776,7 @@ RowMerge::Unneeded RowMerge::TakeUnneeded(Finished& finished,
     auto& pages = _runs[i].pages;
     const size_t end =
       are_all ? pages.size()
-              : FirstPage(_runs[i], _pieces.size() + i, edge);
+              : PassedPages(_runs[i], _pieces.size() + i, *edge);
     for (size_t& page = finished.passed_pages[i]; page < end; ++page) {
       auto file = std::move(pages[page].file);
       if (unneeded.files.empty() || unneeded.files.back() != file) {
@@ -636,19 +813,26 @@ RowMerge::PartSource::PartSource(RowMerge& merge, size_t part)
       begin = block_end;
     }
   }
+  auto first_pages = merge.TakeFirstPages(part);
+  HeldPages pages{merge._context, merge._allocator, merge._format};
   for (size_t i = 0; i < merge._runs.size(); ++i) {
     const SpilledRun& run = merge._runs[i];
     const size_t input = pieces + i;
-    const size_t first = merge.FirstPage(run, input, _from.get());
-    const size_t end =
-      _until ? merge.PagesBefore(run, input, _until->border) : run.pages.size();
+    const size_t first =
+      _from ? merge.FirstPage(run, input, *_from, pages) : 0;
+    const size_t end = _until ? merge.EndPage(run, input, *_until, pages)
+                              : run.pages.size();
     if (first < end) {
       const SpilledPage& last = run.pages[end - 1];
       const size_t begin = run.pages[first].first;
+      auto& first_page = first_pages[i];
+      if (!first_page.IsSet()) {
+        first_page = pages.Take(run, first);
+      }
       _inputs.push_back({
         .size = last.first + last.rows - begin,
-        .run = std::make_unique<RunPages>(run, first, end, merge._context,
-                                          merge._allocator, merge._format),
+        .run = std::make_unique<RunPages>(merge, run, first, end,
+                                          std::move(first_page)),
         .number = input,
         .begin = begin,
       });
@@ -665,11 +849,14 @@ size_t RowMerge::PartSource::First() const {
 }
 
 size_t RowMerge::PartSource::RoundRows() const {
-  return RoundRowsOf(_merge._format, _inputs.size(), _merge._threads);
+  return RoundRowsOf(_merge._row_bytes, _inputs.size(), _merge._threads);
 }
 
-void RowMerge::PartSource::Borders(std::vector<Border>& borders) const {
+bool RowMerge::PartSource::Borders(std::vector<Border>& borders) const {
   constexpr size_t kSamplesPerRound = 4;
+  if (_merge._pages_start_alike) {
+    return false;
+  }
   Slices slices;
   slices.reserve(_inputs.size());
   size_t rows = 0;
@@ -683,6 +870,7 @@ void RowMerge::PartSource::Borders(std::vector<Border>& borders) const {
     borders = ordering::ChooseBorders(std::span{samples}, rows / round + 1,
                                       SortKeys().LessFrom(0));
   }
+  return true;
 }
 
 void RowMerge::PartSource::Prefetch(const Item* items, size_t count) const {
@@ -732,7 +920,8 @@ size_t RowMerge::PartSource::RowsFrom(size_t input, size_t begin, size_t count,
 ordering::WordRow RowMerge::PartSource::Least(size_t input) const {
   const Input& from = _inputs[input];
   SDB_ASSERT(from.run);
-  return SortKeys().ItemOf(from.run->run.pages[from.run->first].FirstRow());
+  return SortKeys().ItemOf(
+    from.run->run.pages[from.run->first].first_row.Least());
 }
 
 ordering::WordRow RowMerge::PartSource::At(size_t input, size_t row) const {
@@ -760,9 +949,7 @@ void RowMerge::PartSource::ReadPages(Input& from, size_t kept, size_t begin) {
   while (begin == reader.Known() && !reader.Ended()) {
     reader.ReadNext(kept, [&](size_t page, uint64_t rows) {
       const auto cut = CutPage(from, page, rows);
-      if (page == from.run->first) {
-        from.begin += cut.begin;
-      }
+      from.begin += cut.begin;
       return cut;
     });
   }

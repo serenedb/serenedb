@@ -51,6 +51,14 @@ public:
 		return DecodeFloating<double, uint64_t>(input);
 	}
 
+	static inline bool DecodesExactly(float x) {
+		return DecodesExactly<float, uint32_t>(x);
+	}
+
+	static inline bool DecodesExactly(double x) {
+		return DecodesExactly<double, uint64_t>(x);
+	}
+
 private:
 	template <class T>
 	static void EncodeSigned(data_ptr_t dataptr, T value);
@@ -70,6 +78,13 @@ private:
 		key = magnitude == 0 ? SIGN : key;
 		key = magnitude == INFINITE ? static_cast<U>(~negative & (~U(0) - 1)) : key;
 		return magnitude > INFINITE ? static_cast<U>(~U(0)) : key;
+	}
+
+	template <class F, class U>
+	static inline bool DecodesExactly(F x) {
+		constexpr U SIGN = U(1) << (sizeof(U) * 8 - 1);
+		const auto bits = std::bit_cast<U>(x);
+		return (bits != SIGN) & ((bits & ~SIGN) <= std::bit_cast<U>(std::numeric_limits<F>::infinity()));
 	}
 
 	template <class F, class U>

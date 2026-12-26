@@ -1734,7 +1734,7 @@ TEST_F(ArenaAllocatorTest, WithoutACapacityEveryChunkHasItsAllocationsSize) {
 
 TEST_F(ArenaAllocatorTest, LargeAllocationsLeaveTheRoomBeforeThemToSmallOnes) {
   constexpr size_t kLarge = 17 * kMiB;
-  constexpr size_t kSmall = 100;
+  constexpr size_t kSmall = 104;
   constexpr size_t kPairs = 6;
   duckdb::ArenaAllocator arena{_allocator};
   std::vector<std::pair<duckdb::data_ptr_t, duckdb::data_ptr_t>> pairs;
@@ -1760,6 +1760,18 @@ TEST_F(ArenaAllocatorTest, LargeAllocationsLeaveTheRoomBeforeThemToSmallOnes) {
   EXPECT_LE(arena.AllocationSize(), kLargeOnes * (kLarge + kKiB) + 16 * kMiB);
   EXPECT_EQ(kPairs * (kLarge + kSmall) + kPairs / 3 * (kLarge - kLarge / 2),
             arena.SizeInBytes());
+  EXPECT_EQ(arena.AllocationSize(), _account.Used());
+}
+
+TEST_F(ArenaAllocatorTest, TheRoomBeforeALargeAllocationStaysAligned) {
+  duckdb::ArenaAllocator arena{_allocator};
+  for (const size_t odd : {1, 3, 7}) {
+    auto* const text = arena.Allocate(odd);
+    arena.Allocate(17 * kMiB);
+    auto* const aligned = arena.AllocateAligned(3 * sizeof(uint64_t));
+    EXPECT_LT(aligned - text, 1 * kKiB);
+    EXPECT_EQ(0, reinterpret_cast<uintptr_t>(aligned) % sizeof(uint64_t));
+  }
   EXPECT_EQ(arena.AllocationSize(), _account.Used());
 }
 

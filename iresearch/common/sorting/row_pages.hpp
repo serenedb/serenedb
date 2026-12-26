@@ -37,11 +37,7 @@ namespace irs {
 struct RowPage {
   size_t rows = 0;
   size_t first = 0;
-  duckdb::AllocatedData first_keys;
-
-  uint64_t FirstRow() const {
-    return reinterpret_cast<uintptr_t>(first_keys.get());
-  }
+  KeyBounds first_row;
 };
 
 template<typename Page>

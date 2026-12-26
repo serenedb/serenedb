@@ -254,12 +254,7 @@ physical_plan	<!REGEX>:.*Group Limit.*
 query
 EXPLAIN SELECT k, count(*) FROM long_out_of_order GROUP BY k LIMIT 1200000
 ----
-physical_plan	<REGEX>:.*Group Limit: 1200000.*
-
-query
-EXPLAIN SELECT k, count(*) FROM long_out_of_order GROUP BY k LIMIT 1200000
-----
-physical_plan	<!REGEX>:.*Dynamic Filter.*
+physical_plan	<REGEX>:.*Group Limit: 1200000.*Dynamic Filter.*
 
 query
 SELECT count(*), count(DISTINCT k), min(c), max(c) FROM (SELECT k, count(*) AS c FROM long_in_order GROUP BY k LIMIT 1200000) q

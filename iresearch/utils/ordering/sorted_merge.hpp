@@ -98,9 +98,9 @@ class SortedMerge {
     const size_t rounds = std::max<size_t>(rows / _round_rows, 1);
     _borders.clear();
     if constexpr (requires { source.Borders(_borders); }) {
-      source.Borders(_borders);
+      _takes_rounds = source.Borders(_borders);
       _has_borders = true;
-      _in_rounds = inputs > 1;
+      _in_rounds = _takes_rounds && inputs > 1;
     }
     _cursors.clear();
     _cursors.reserve(inputs);
@@ -129,7 +129,8 @@ class SortedMerge {
       _tree.Replay(_run, Head(_run));
     }
     if (!_in_rounds && _watch.stretches >= kStretchesWatched) {
-      if (StretchesAreCheaper(_watch.rows, _watch.stretches)) {
+      if (!_takes_rounds ||
+          StretchesAreCheaper(_watch.rows, _watch.stretches)) {
         _watch = {};
       } else {
         EnterRounds();
@@ -661,6 +662,7 @@ class SortedMerge {
     size_t{0})) _less;
   bool _tied_words_are_equal;
   bool _has_borders = false;
+  bool _takes_rounds = true;
   bool _in_rounds = false;
   bool _has_tree = false;
   size_t _next_border = 0;

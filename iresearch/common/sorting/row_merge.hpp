@@ -59,7 +59,7 @@ inline size_t CachedBytes(size_t threads) {
 
 std::vector<KeyRange> RangesOf(size_t keys, const SortedPieces& pieces,
                                const SpilledRuns& runs);
-size_t RoundRowsOf(const RowFormat& format, size_t inputs, size_t threads);
+size_t RoundRowsOf(size_t row_bytes, size_t inputs, size_t threads);
 
 struct RowRange {
   size_t begin = 0;
@@ -116,15 +116,26 @@ class RowMerge {
 
   using Slices = std::vector<Slice>;
 
+  struct PageCount {
+    size_t least;
+    size_t most;
+  };
+
   struct Edge {
     Border border;
     std::vector<size_t> rows;
     duckdb::AllocatedData kept;
   };
 
+  struct RowCount {
+    std::vector<size_t> least;
+    std::vector<size_t> most;
+  };
+
   struct SharedEdge {
     absl::Mutex mutex;
     std::shared_ptr<const Edge> edge;
+    std::vector<duckdb::AllocatedData> first_pages;
   };
 
   struct Searches {
@@ -172,7 +183,7 @@ class RowMerge {
     }
     size_t First() const;
     size_t RoundRows() const;
-    void Borders(std::vector<Border>& borders) const;
+    bool Borders(std::vector<Border>& borders) const;
     Item Least(size_t input) const;
     void Prefetch(const Item* items, size_t count) const;
     void Forget();
@@ -186,11 +197,13 @@ class RowMerge {
 
    private:
     struct RunPages {
-      RunPages(const SpilledRun& run, size_t first, size_t end,
-               duckdb::ClientContext& context, duckdb::Allocator& allocator,
-               const RowFormat& format)
-        : run{run}, first{first}, end{end}, reader{context, allocator, format,
-                                                   run,     first,     end} {}
+      RunPages(const RowMerge& merge, const SpilledRun& run, size_t first,
+               size_t end, duckdb::AllocatedData first_page)
+        : run{run},
+          first{first},
+          end{end},
+          reader{merge._context, merge._allocator, merge._format,        run,
+                 first,          end,              std::move(first_page)} {}
 
       const SpilledRun& run;
       size_t first;
@@ -228,25 +241,38 @@ class RowMerge {
   bool IsBefore(const Border& row, const Border& border) const;
   Slices AllRows() const;
   static size_t CountRows(const Slices& slices);
+  bool HasPagesThatStartAlike() const;
   std::vector<Sample> SampleRows(const Slices& slices, size_t step) const;
   std::shared_ptr<const Edge> EdgeBefore(size_t part, const Edge* from) const;
-  Edge FindEdge(size_t part) const;
-  Edge FindEdge(size_t part, const Edge* from) const;
-  Edge ExactEdge(size_t rank, const Edge* from) const;
-  void NarrowTo(size_t rank, size_t wanted_samples, Slices& around,
+  std::vector<duckdb::AllocatedData> TakeFirstPages(size_t part) const;
+  Edge FindEdge(size_t part, HeldPages& pages) const;
+  Edge FindEdge(size_t part, const Edge* from, HeldPages& pages) const;
+  Edge ExactEdge(size_t rank, const Edge* from, HeldPages& pages) const;
+  bool NarrowTo(size_t rank, size_t wanted_samples, Slices& around,
                 HeldPages& pages) const;
+  bool NarrowByPage(size_t rank, Slices& around) const;
   size_t RankError(const Slices& slices, size_t step) const;
   std::vector<Border> RowsOf(const Slices& slices, HeldPages& pages) const;
   std::vector<size_t> RowsBefore(const Border& border, const Edge* from) const;
   std::vector<size_t> RowsBefore(const Border& border, const Slices& around,
                                  HeldPages& pages) const;
+  RowCount RowsNear(const Border& border, const Slices& around) const;
   void SearchPieces(const Border& border, std::span<const Slice> pieces,
                     std::vector<size_t>& rows) const;
+  size_t RowsBefore(const Slice& slice, const Border& border,
+                    HeldPages& pages) const;
   size_t RowsBefore(size_t input, uint64_t rows, const SpilledPage& page,
                     const Border& border) const;
-  size_t PagesBefore(const SpilledRun& run, size_t input,
-                     const Border& border) const;
-  size_t FirstPage(const SpilledRun& run, size_t input, const Edge* from) const;
+  PageCount PagesNear(const SpilledRun& run, size_t input,
+                      const Border& border) const;
+  size_t PagesBefore(const SpilledRun& run, size_t input, const Border& border,
+                     PageRange within, HeldPages& pages) const;
+  size_t FirstPage(const SpilledRun& run, size_t input, const Edge& from,
+                   HeldPages& pages) const;
+  size_t EndPage(const SpilledRun& run, size_t input, const Edge& until,
+                 HeldPages& pages) const;
+  size_t PassedPages(const SpilledRun& run, size_t input,
+                     const Edge& edge) const;
   bool FreesFinishedRows() const {
     return HasRuns() || absl::c_any_of(_pieces, &SortedPiece::IsInBlocks);
   }
@@ -266,6 +292,8 @@ class RowMerge {
   size_t _batch_rows;
   RowRange _range;
   size_t _rows = 0;
+  size_t _row_bytes;
+  bool _pages_start_alike;
   size_t _parts = 1;
   std::shared_ptr<const Edge> _first;
   std::shared_ptr<const Edge> _last;

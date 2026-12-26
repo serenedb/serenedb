@@ -52,6 +52,7 @@ class SharedFloor {
   }
 
   void Merge(std::span<const score_t> lowers) {
+    constexpr size_t kCheapToCut = 4096;
     if (_k == 0 || lowers.empty()) {
       return;
     }
@@ -59,18 +60,21 @@ class SharedFloor {
     const auto floor = _floor.load(std::memory_order_relaxed);
     for (const auto lower : lowers) {
       if (lower > floor) {
-        _best.Push(lower);
+        _best.Add(lower);
       }
     }
-    if (_best.Full() && _best.Worst() > floor) {
-      _floor.store(_best.Worst(), std::memory_order_release);
+    const auto* const worst = _k <= kCheapToCut || lowers.size() >= _k
+                                ? _best.Worst()
+                                : _best.NearWorst();
+    if (worst && *worst > floor) {
+      _floor.store(*worst, std::memory_order_release);
     }
   }
 
  private:
   uint32_t _k;
   absl::Mutex _mutex;
-  ordering::TopValues<score_t> _best ABSL_GUARDED_BY(_mutex);
+  ordering::BestValues<score_t> _best ABSL_GUARDED_BY(_mutex);
   std::atomic<score_t> _floor{std::numeric_limits<score_t>::lowest()};
 };
 

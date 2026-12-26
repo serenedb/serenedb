@@ -59,7 +59,7 @@ struct CreateSortKeyHelpers {
 	static void AppendSortKey(const LogicalType &type, const_data_ptr_t value, OrderModifiers modifiers,
 	                          std::string &key);
 	static void CreateSortKey(const Vector &input, OrderModifiers modifiers, Vector &result);
-	static void CreateSortKey(const Vector &input, idx_t count, OrderModifiers modifiers, Vector &result);
+	static bool CreateSortKey(const Vector &input, idx_t count, OrderModifiers modifiers, Vector &result);
 	static bool IsNullSortKey(const_data_ptr_t data, OrderByNullType null_order);
 	static idx_t DecodeSortKey(string_t sort_key, Vector &result, idx_t result_idx, OrderModifiers modifiers);
 	static void DecodeSortKeys(std::span<const string_t> sort_keys, Vector &result, OrderModifiers modifiers);

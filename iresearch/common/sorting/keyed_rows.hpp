@@ -79,6 +79,7 @@ class KeyedRows {
   }
   const std::vector<KeyRange>& KeyRanges() const { return _key_ranges; }
   std::optional<size_t> EncodedOrder(size_t column) const;
+  std::optional<size_t> ExactColumn(size_t encoded) const;
 
   void Initialize(duckdb::Allocator& allocator, duckdb::DataChunk& rows) const;
   void Fill(const duckdb::DataChunk& input, const duckdb::DataChunk& orders,
@@ -112,6 +113,11 @@ class KeyedRows {
     size_t from;
   };
 
+  struct Exact {
+    size_t column;
+    size_t encoded;
+  };
+
   size_t AddColumn(const duckdb::LogicalType& type);
   void AddKey(Key key, const duckdb::LogicalType& type,
               const duckdb::OrderModifiers& modifiers, KeyRange range);
@@ -120,6 +126,7 @@ class KeyedRows {
   std::vector<size_t> _text_words;
   std::vector<Column> _inputs;
   std::vector<Column> _computed;
+  std::vector<Exact> _exact;
   std::vector<Key> _keys;
   std::vector<duckdb::column_t> _output;
   std::vector<duckdb::LogicalType> _output_types;

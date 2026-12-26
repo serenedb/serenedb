@@ -35,6 +35,8 @@ public:
 	void TakeTable(GlobalSinkState &gstate, LocalSinkState &lstate, std::unique_ptr<GroupedAggregateHashTable> table) const;
 	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input,
 	                    DataChunk &aggregate_input_chunk, const std::vector<idx_t> &filter) const;
+	SinkResultType SinkGroups(ExecutionContext &context, DataChunk &groups, OperatorSinkInput &input,
+	                          DataChunk &payload, const std::vector<idx_t> &filter) const;
 	void Combine(ExecutionContext &context, GlobalSinkState &gstate, LocalSinkState &lstate) const;
 	void Finalize(ClientContext &context, GlobalSinkState &gstate) const;
 	static void SetMultiScan(GlobalSinkState &sink);

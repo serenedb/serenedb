@@ -148,6 +148,22 @@ class BlockValues {
   size_t _width;
 };
 
+class KeyBounds {
+ public:
+  KeyBounds() = default;
+  KeyBounds(duckdb::AllocatedData bounds, size_t most)
+    : _bounds{std::move(bounds)}, _most{most} {}
+
+  uint64_t Least() const { return reinterpret_cast<uintptr_t>(_bounds.get()); }
+  uint64_t Most() const { return Least() + _most; }
+  bool AreExact() const { return _most == 0; }
+  size_t Bytes() const { return _bounds.GetSize(); }
+
+ private:
+  duckdb::AllocatedData _bounds;
+  size_t _most = 0;
+};
+
 class RowFormat {
  public:
   using Parts = std::vector<ordering::KeyPart<RowWords::Source>>;
@@ -173,8 +189,8 @@ class RowFormat {
   }
 
   std::string SortKeyOf(uint64_t row) const;
-  duckdb::AllocatedData CopyKeys(duckdb::data_ptr_t row,
-                                 duckdb::data_ptr_t heap) const;
+  KeyBounds BoundsOf(duckdb::data_ptr_t row, duckdb::data_ptr_t heap,
+                     size_t most_text) const;
   Parts PartsFor(std::span<const KeyRange> ranges) const;
   Plan PlanFor(std::span<const KeyRange> ranges) const {
     return Plan{RowWords{}, PartsFor(ranges)};
@@ -246,12 +262,15 @@ class RowGatherer {
                     size_t count, duckdb::Vector& to);
   void GatherTexts(size_t begin, size_t count, size_t column, size_t words,
                    duckdb::Vector& to);
-  void DecodeColumn(size_t at, size_t order, size_t count, duckdb::Vector& to);
 
   struct Decoded {
     uint32_t at;
     size_t order;
+    std::optional<uint32_t> exact;
   };
+
+  void DecodeColumn(const Decoded& column, size_t count, duckdb::Vector& to);
+  void CopyExact(uint32_t at, size_t count, duckdb::Vector& to);
 
   const RowFormat& _format;
   duckdb::TupleDataChunkState _state;

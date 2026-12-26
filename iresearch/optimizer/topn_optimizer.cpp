@@ -211,7 +211,7 @@ void TopN::PushdownGroupLimitFilter(LogicalLimit &limit) {
 			group_limit.split_column = SplitsAggregate(context, *aggregate) ? optional_idx(order.group) : optional_idx();
 			return;
 		}
-		if (total > GroupedAggregateData::MostUnpartitionedGroups(context)) {
+		if (!GroupedAggregateData::LimitCutsGroups(context, total, groups)) {
 			return;
 		}
 	}

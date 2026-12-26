@@ -44,6 +44,11 @@ struct SpilledPage : RowPage {
   duckdb::TemporaryRunFile::Range range;
 };
 
+struct PageRange {
+  size_t begin = 0;
+  size_t end = 0;
+};
+
 struct SpilledRun {
   std::vector<SpilledPage> pages;
   std::vector<KeyRange> ranges;
@@ -53,6 +58,13 @@ struct SpilledRun {
   void Add(std::vector<SpilledPage> more);
   void CutPages(size_t count, std::vector<SpilledPage>& cut);
   size_t PageOf(size_t row) const { return irs::PageOf(pages, row); }
+  PageRange PagesOf(size_t begin, size_t end) const {
+    return begin == end ? PageRange{}
+                        : PageRange{PageOf(begin), PageOf(end - 1) + 1};
+  }
+  size_t PagesEndedBy(size_t row) const {
+    return row == size ? pages.size() : PageOf(row);
+  }
 };
 
 class RunFiles {
@@ -113,6 +125,7 @@ class HeldPages {
     : _reader{context, allocator, format} {}
 
   uint64_t Rows(const SpilledRun& run, size_t page);
+  duckdb::AllocatedData Take(const SpilledRun& run, size_t page);
 
  private:
   struct Page {
@@ -120,6 +133,8 @@ class HeldPages {
     size_t number;
     duckdb::AllocatedData memory;
   };
+
+  std::vector<Page>::iterator Find(const SpilledRun& run, size_t page);
 
   PageReader _reader;
   std::vector<Page> _pages;
@@ -129,7 +144,7 @@ class RunReader {
  public:
   RunReader(duckdb::ClientContext& context, duckdb::Allocator& allocator,
             const RowFormat& format, const SpilledRun& run, size_t page,
-            size_t end);
+            size_t end, duckdb::AllocatedData first);
 
   struct Rows {
     uint64_t first;
@@ -178,6 +193,7 @@ class RunReader {
   const SpilledRun& _run;
   size_t _next;
   size_t _end;
+  duckdb::AllocatedData _first;
   size_t _known = 0;
   std::vector<Page> _pages;
   std::vector<Page> _retired;

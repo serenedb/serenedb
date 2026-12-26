@@ -25,8 +25,8 @@
 #include <string>
 #include <vector>
 
-#include "catalog/rights.h"
-#include "objects.h"
+#include "catalog/rights.hpp"
+#include "objects.hpp"
 
 namespace sdb::catalog {
 namespace {

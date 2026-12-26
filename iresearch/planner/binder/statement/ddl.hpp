@@ -28,14 +28,14 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/definition.h"
-#include "catalog/lookup.h"
-#include "catalog/object.h"
-#include "catalog/oid.h"
-#include "catalog/operation.h"
-#include "catalog/privileges.h"
-#include "catalog/statement/change.h"
-#include "catalog/statement/create.h"
+#include "catalog/definition.hpp"
+#include "catalog/lookup.hpp"
+#include "catalog/object.hpp"
+#include "catalog/oid.hpp"
+#include "catalog/operation.hpp"
+#include "catalog/privileges.hpp"
+#include "catalog/statement/change.hpp"
+#include "catalog/statement/create.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -120,7 +120,8 @@ BoundStatement BindCommand(Binder& binder,
 template<typename F>
 class RunCommand final : public Command {
  public:
-  RunCommand(std::string_view name, F run) : _name{name}, _run{std::move(run)} {}
+  RunCommand(std::string_view name, F run)
+    : _name{name}, _run{std::move(run)} {}
 
   std::string_view Name() const noexcept final { return _name; }
   void Run(ClientContext& context, GlobalSinkState*) const final {
@@ -134,8 +135,8 @@ class RunCommand final : public Command {
 
 template<typename F>
 BoundStatement BindRun(Binder& binder, std::string_view name, F run) {
-  return BindCommand(
-    binder, std::make_unique<RunCommand<F>>(name, std::move(run)));
+  return BindCommand(binder,
+                     std::make_unique<RunCommand<F>>(name, std::move(run)));
 }
 
 template<typename F>

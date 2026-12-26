@@ -1,63 +1,89 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/icu/text/text_unit.hpp"
 
-#include "iresearch/common/exception.hpp"
 #include <absl/synchronization/mutex.h>
+
 #include <memory>
-#include "iresearch/utils/containers/node_hash_map.hpp"
+
+#include "iresearch/common/exception.hpp"
 #include "iresearch/formats/block_codecs.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {
 namespace text {
-
 namespace {
 
 class UnitCache {
-public:
-	static UnitCache &Get() {
-		static UnitCache cache;
-		return cache;
-	}
+ public:
+  static UnitCache& Get() {
+    static UnitCache cache;
+    return cache;
+  }
 
-	LoadedUnit Load(const TextUnit &unit) {
-		absl::MutexLock guard(lock);
-		auto &loaded = units[&unit];
-		if (!loaded) {
-			auto data = std::unique_ptr<uint8_t[]>(new uint8_t[unit.size]);
-			std::string error;
-			if (!decompressor.TryDecompress(BlockCodec::ZSTD, unit.data, unit.compressed_size, data.get(), unit.size,
-			                                error)) {
-				throw InternalException("Failed to decompress the text data");
-			}
-			loaded = std::move(data);
-		}
-		return {loaded.get(), unit.size};
-	}
+  LoadedUnit Load(const TextUnit& unit) {
+    absl::MutexLock guard(lock);
+    auto& loaded = units[&unit];
+    if (!loaded) {
+      auto data = std::unique_ptr<uint8_t[]>(new uint8_t[unit.size]);
+      std::string error;
+      if (!decompressor.TryDecompress(BlockCodec::ZSTD, unit.data,
+                                      unit.compressed_size, data.get(),
+                                      unit.size, error)) {
+        throw InternalException("Failed to decompress the text data");
+      }
+      loaded = std::move(data);
+    }
+    return {loaded.get(), unit.size};
+  }
 
-private:
-	absl::Mutex lock;
-	BlockDecompressor decompressor;
-	irs::containers::NodeHashMap<const TextUnit *, std::unique_ptr<uint8_t[]>> units;
+ private:
+  absl::Mutex lock;
+  BlockDecompressor decompressor;
+  irs::containers::NodeHashMap<const TextUnit*, std::unique_ptr<uint8_t[]>>
+    units;
 };
 
-} // namespace
+}  // namespace
 
-LoadedUnit LoadUnit(const TextUnit &unit) {
-	return UnitCache::Get().Load(unit);
+LoadedUnit LoadUnit(const TextUnit& unit) {
+  return UnitCache::Get().Load(unit);
 }
 
 TextUnitReader::TextUnitReader(LoadedUnit unit, uint32_t array_count)
-    : counts(reinterpret_cast<const uint32_t *>(unit.data)), position(unit.data), end(unit.data + unit.size), array(0) {
-	auto header = array_count * sizeof(uint32_t);
-	header += (8 - header % 8) % 8;
-	position += header;
-	Check();
+  : counts(reinterpret_cast<const uint32_t*>(unit.data)),
+    position(unit.data),
+    end(unit.data + unit.size),
+    array(0) {
+  auto header = array_count * sizeof(uint32_t);
+  header += (8 - header % 8) % 8;
+  position += header;
+  Check();
 }
 
 void TextUnitReader::Check() const {
-	if (position > end) {
-		throw InternalException("Text data is corrupt");
-	}
+  if (position > end) {
+    throw InternalException("Text data is corrupt");
+  }
 }
 
-} // namespace text
-} // namespace duckdb
+}  // namespace text
+}  // namespace duckdb

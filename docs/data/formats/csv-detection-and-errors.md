@@ -255,6 +255,8 @@ To clean up a file you need to know which lines are broken and why. With `store_
 
 Every kind of [structural error](#structural-errors) is recorded. A line with several errors gets one row per error.
 
+The two tables belong to your session. Other sessions can use the same names without affecting your file IDs or errors. Within a session, reuse the same pair of names or choose two unused names.
+
 ### Reject scans
 
 `reject_scans` has these columns:

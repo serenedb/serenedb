@@ -1,0 +1,58 @@
+# An index on an expression that casts to a domain is used by every query with
+# that cast, not only by some of them.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY iidk_kw AS keyword();
+
+
+statement ok
+CREATE DOMAIN iidk_name AS VARCHAR CHECK (length(VALUE) < 50);
+
+
+statement ok
+CREATE DOMAIN iidk_short_name AS iidk_name CHECK (length(VALUE) < 20);
+
+
+statement ok
+CREATE TABLE iidk_t (id INTEGER, name VARCHAR) WITH (compaction_interval = 0);
+
+
+statement ok
+CREATE INDEX iidk_idx ON iidk_t USING inverted (
+  (name::iidk_name) iidk_kw, (lower(name::iidk_short_name)) iidk_kw, (name::iidk_name) included());
+
+
+statement ok
+INSERT INTO iidk_t VALUES (1, 'Red'), (2, 'Blue'), (3, 'red');
+
+
+statement ok
+VACUUM (FLUSH_TABLE) iidk_t;
+
+
+loop i 0 12
+
+
+query
+SELECT 'domain' AS key, string_agg(id::VARCHAR, ',' ORDER BY id) AS ids FROM iidk_t WHERE name::iidk_name @@ 'Red'
+UNION ALL SELECT 'function of a domain', string_agg(id::VARCHAR, ',' ORDER BY id) FROM iidk_t WHERE lower(name::iidk_short_name) @@ 'red'
+ORDER BY key;
+----
+key	ids
+domain	1
+function of a domain	1,3
+
+
+query
+EXPLAIN (FORMAT compact)
+SELECT name::iidk_name AS value FROM iidk_t WHERE name::iidk_name @@ 'Red' AND lower(name::iidk_short_name) @@ 'red';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: iidk_t; Projections: CAST(name AS iidk_name)
+  Index Filter:
+    And
+      Terms {Field: CAST(name AS iidk_name)(string); Values: 'Red'}
+      Terms {Field: lower(CAST(name AS iidk_short_name))(string); Values: 'red'}
+
+
+endloop

@@ -338,8 +338,8 @@ query
 SELECT _id, n, length(_source::TEXT) AS stored FROM es.slt_es_ids WHERE n >= 4 ORDER BY n;
 ----
 _id	n	stored
-y	4	82
-z	5	3073
+y	4	75
+z	5	3068
 
 
 query

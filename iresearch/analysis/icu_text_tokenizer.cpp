@@ -30,7 +30,7 @@
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::analysis {
-namespace {
+namespace icu_text {
 
 using Options = IcuTextTokenizer::Options;
 using Accept = Options::Accept;
@@ -119,12 +119,18 @@ class IcuTextAnalyzerImpl final : public TypedTokenizer<IcuTextAnalyzerImpl<S>>,
   bool _scan_ascii;
 };
 
-}  // namespace
+}  // namespace icu_text
 }  // namespace irs::analysis
 namespace irs {
 
-template<analysis::IcuTextTokenizer::Options::Separate S>
-struct Type<analysis::IcuTextAnalyzerImpl<S>>
+template<>
+struct Type<analysis::icu_text::IcuTextAnalyzerImpl<
+  analysis::IcuTextTokenizer::Options::Separate::Word>>
+  : Type<analysis::IcuTextTokenizer> {};
+
+template<>
+struct Type<analysis::icu_text::IcuTextAnalyzerImpl<
+  analysis::IcuTextTokenizer::Options::Separate::Sentence>>
   : Type<analysis::IcuTextTokenizer> {};
 
 }  // namespace irs
@@ -137,7 +143,7 @@ Tokenizer::ptr IcuTextTokenizer::Make(const Options& options,
                     ERR_MSG("split_text_icu: locale is required"));
   }
   return Resolve(options.separate, [&]<Options::Separate S> -> Tokenizer::ptr {
-    return std::make_unique<IcuTextAnalyzerImpl<S>>(options);
+    return std::make_unique<icu_text::IcuTextAnalyzerImpl<S>>(options);
   });
 }
 

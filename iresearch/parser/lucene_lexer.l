@@ -20,6 +20,8 @@
 
 %{
 
+#undef REJECT
+
 #include <fast_float/fast_float.h>
 
 #include <cstring>

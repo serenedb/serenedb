@@ -74,6 +74,7 @@ BoundCastInfo BoundCastInfo::Copy() const {
                               init_local_state);
   result.statistics = statistics;
   result.bucket_rewrite = bucket_rewrite;
+  result.annotates_predicate = annotates_predicate;
   return result;
 }
 

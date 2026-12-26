@@ -1,0 +1,499 @@
+# GROUP BY over a view or a subquery of an index answers as on the index itself.
+
+statement ok
+CREATE TABLE fpr (id INTEGER PRIMARY KEY, tag VARCHAR, kind VARCHAR, n INTEGER, txt VARCHAR);
+
+statement ok
+CREATE INDEX fpr_idx ON fpr USING inverted (id, tag, kind, n) INCLUDE (txt);
+
+statement ok
+INSERT INTO fpr VALUES
+  (1, 'a', 'x', 10, '1'), (2, 'a', 'y', 20, '2'), (3, 'b', 'x', 30, 'none'),
+  (4, 'a', NULL, 40, '4'), (5, NULL, 'x', 50, '5'), (6, 'c', 'z', 60, '6');
+
+statement ok
+CREATE VIEW fpr_v AS SELECT *, BM25(fpr_idx.tableoid) AS s FROM fpr_idx;
+
+statement ok
+CREATE VIEW fpr_nested AS SELECT kind AS k, tag AS t, id AS i, s AS r FROM fpr_v;
+
+statement ok
+CREATE VIEW fpr_computed AS SELECT id, tag, upper(kind) AS kind FROM fpr_idx;
+
+statement ok
+CREATE VIEW fpr_filtered AS SELECT * FROM fpr_idx WHERE txt != 'none';
+
+statement ok
+CREATE VIEW fpr_union AS SELECT * FROM fpr_idx UNION ALL SELECT * FROM fpr_idx;
+
+query
+SELECT kind, count(*) AS c FROM fpr_idx WHERE tag @@ 'a' GROUP BY kind ORDER BY kind;
+----
+kind	c
+x	1
+y	1
+NULL	1
+
+query
+SELECT kind, count(*) AS c FROM fpr_v WHERE tag @@ 'a' GROUP BY kind ORDER BY kind;
+----
+kind	c
+x	1
+y	1
+NULL	1
+
+query
+SELECT kind, count(*) AS c FROM (SELECT * FROM fpr_idx) WHERE tag @@ 'a' GROUP BY kind ORDER BY kind;
+----
+kind	c
+x	1
+y	1
+NULL	1
+
+query
+SELECT k, count(*) AS c FROM fpr_nested WHERE t @@ 'a' GROUP BY k ORDER BY k;
+----
+k	c
+x	1
+y	1
+NULL	1
+
+query
+SELECT k, count(*) AS c FROM fpr_nested WHERE t = 'a' GROUP BY k ORDER BY k;
+----
+k	c
+x	1
+y	1
+NULL	1
+
+query
+SELECT k, count(*) AS c FROM fpr_nested WHERE i > 1 GROUP BY k ORDER BY k;
+----
+k	c
+x	2
+y	1
+z	1
+NULL	1
+
+query
+SELECT kind, count(*) AS c FROM fpr_v WHERE tag @@ 'a' AND kind = 'x' GROUP BY kind ORDER BY kind;
+----
+kind	c
+x	1
+
+query
+SELECT kind, count(*) AS c FROM fpr_v WHERE (tag = 'a')::score(NULL) GROUP BY kind ORDER BY kind;
+----
+kind	c
+x	1
+y	1
+NULL	1
+
+query
+SELECT kind, count(*) AS c FROM fpr_v WHERE (tag = 'a')::score('constant(2)') GROUP BY kind ORDER BY kind;
+----
+kind	c
+x	1
+y	1
+NULL	1
+
+query
+SELECT kind, tag, count(*) AS c FROM fpr_v WHERE n @@ ts_ge(20) GROUP BY kind, tag ORDER BY kind, tag;
+----
+kind	tag	c
+x	b	1
+x	NULL	1
+y	a	1
+z	c	1
+NULL	a	1
+
+query
+SELECT kind, count(*) AS c FROM fpr_union WHERE tag @@ 'a' GROUP BY kind ORDER BY kind;
+----
+kind	c
+x	2
+y	2
+NULL	2
+
+query
+EXPLAIN (FORMAT compact) SELECT kind, count(*) AS c FROM fpr_v WHERE tag @@ 'a' GROUP BY kind;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
+  IRESEARCH_SCAN (est=1) Index: fpr_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: kind
+    Index Filter:
+      Term {Field: tag(string); Value: a}
+
+query
+SELECT kind, count(*) AS c FROM fpr_computed WHERE tag @@ 'a' GROUP BY kind ORDER BY kind;
+----
+kind	c
+X	1
+Y	1
+NULL	1
+
+query
+SELECT tag, count(*) AS c FROM fpr_computed WHERE kind = 'X' GROUP BY tag ORDER BY tag;
+----
+tag	c
+a	1
+b	1
+NULL	1
+
+query
+SELECT kind, count(*) AS c FROM fpr_filtered WHERE txt::int > 1 GROUP BY kind ORDER BY kind;
+----
+kind	c
+x	1
+y	1
+z	1
+NULL	1
+
+query
+SELECT kind, count(*) AS c FROM fpr_filtered WHERE txt::int > 1 AND tag @@ 'a' GROUP BY kind ORDER BY kind;
+----
+kind	c
+y	1
+NULL	1
+
+# On the index the dictionary counts the values; over a projection the rows are counted.
+query
+EXPLAIN (FORMAT compact) SELECT kind, count(*) AS c FROM fpr_idx WHERE tag @@ 'a' GROUP BY kind;
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: kind, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=3) Index: fpr_idx; Lookup: search; TsDict: kind; Projections: sdb_inverted_index_term$kind, sdb_inverted_index_term_count$kind
+      Index Filter:
+        Term {Field: tag(string); Value: a}
+
+query
+EXPLAIN (FORMAT compact) SELECT kind, count(*) AS c FROM (SELECT * FROM fpr_idx) WHERE tag @@ 'a' GROUP BY kind;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
+  IRESEARCH_SCAN (est=1) Index: fpr_idx; Lookup: search; Projections: kind
+    Index Filter:
+      Term {Field: tag(string); Value: a}
+
+query
+EXPLAIN (FORMAT compact) SELECT k, count(*) AS c FROM fpr_nested WHERE t @@ 'a' GROUP BY k;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
+  IRESEARCH_SCAN (est=1) Index: fpr_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: kind
+    Index Filter:
+      Term {Field: tag(string); Value: a}
+
+query
+EXPLAIN (FORMAT compact) SELECT kind, count(*) AS c FROM fpr_union WHERE tag @@ 'a' GROUP BY kind;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
+  UNION
+    IRESEARCH_SCAN (est=1) Index: fpr_idx; Lookup: search; Projections: kind
+      Index Filter:
+        Term {Field: tag(string); Value: a}
+    IRESEARCH_SCAN (est=1) Index: fpr_idx; Lookup: search; Projections: kind
+      Index Filter:
+        Term {Field: tag(string); Value: a}
+
+query
+EXPLAIN (FORMAT compact) SELECT kind, count(*) AS c FROM fpr_v WHERE (tag = 'a')::score(NULL) GROUP BY kind;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
+  IRESEARCH_SCAN (est=1) Index: fpr_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: kind
+    Index Filter:
+      Term {Field: tag(string); Value: a; Score: unscored}
+
+query
+EXPLAIN (FORMAT compact) SELECT kind, count(*) AS c FROM fpr_computed WHERE tag @@ 'a' GROUP BY kind;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
+  PROJECTION (est=1) Projections: kind
+    IRESEARCH_SCAN (est=1) Index: fpr_idx; Lookup: search; Projections: kind
+      Index Filter:
+        Term {Field: tag(string); Value: a}
+
+# Without a condition above the projection the dictionary still counts.
+query
+EXPLAIN (FORMAT compact) SELECT kind, count(*) AS c FROM fpr_v GROUP BY kind;
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: kind, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=3) Index: fpr_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); TsDict: kind; Projections: sdb_inverted_index_term$kind, sdb_inverted_index_term_count$kind
+
+statement ok
+CREATE VIEW fpr_match AS SELECT * FROM fpr_idx WHERE tag @@ 'a';
+
+query
+SELECT kind, count(*) AS c FROM fpr_match GROUP BY kind ORDER BY kind;
+----
+kind	c
+x	1
+y	1
+NULL	1
+
+query
+EXPLAIN (FORMAT compact) SELECT kind, count(*) AS c FROM fpr_match GROUP BY kind;
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: kind, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=3) Index: fpr_idx; Lookup: search; TsDict: kind; Projections: sdb_inverted_index_term$kind, sdb_inverted_index_term_count$kind
+      Index Filter:
+        Term {Field: tag(string); Value: a}
+
+query
+SELECT kind, count(*) AS c FROM fpr_match WHERE n @@ ts_ge(20) GROUP BY kind ORDER BY kind;
+----
+kind	c
+y	1
+NULL	1
+
+query
+EXPLAIN (FORMAT compact) SELECT kind, count(*) AS c FROM fpr_match WHERE n @@ ts_ge(20) GROUP BY kind;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
+  IRESEARCH_SCAN (est=1) Index: fpr_idx; Lookup: search; Projections: kind
+    Index Filter:
+      And
+        Terms {Field: tag(string); Values: 'a'}
+        Granular Range {Field: n(numeric); Range: >=20}
+
+# Other conditions and aggregates.
+query
+SELECT kind, count(*) AS c FROM fpr_idx WHERE tag @@ 'a' OR tag = 'b' GROUP BY kind ORDER BY kind;
+----
+kind	c
+x	2
+y	1
+NULL	1
+
+query
+SELECT kind, count(*) AS c FROM fpr_v WHERE tag @@ 'a' OR tag = 'b' GROUP BY kind ORDER BY kind;
+----
+kind	c
+x	2
+y	1
+NULL	1
+
+query
+SELECT kind, count(*) AS c FROM fpr_idx WHERE NOT (tag @@ 'a') GROUP BY kind ORDER BY kind;
+----
+kind	c
+x	1
+z	1
+
+query
+SELECT kind, count(*) AS c FROM fpr_v WHERE NOT (tag @@ 'a') GROUP BY kind ORDER BY kind;
+----
+kind	c
+x	1
+z	1
+
+query
+SELECT kind, count(*) AS c FROM fpr_idx WHERE kind @@ 'x' GROUP BY kind;
+----
+kind	c
+x	3
+
+query
+SELECT kind, count(*) AS c FROM fpr_v WHERE kind @@ 'x' GROUP BY kind;
+----
+kind	c
+x	3
+
+query
+SELECT kind, count(*) AS c FROM fpr_idx WHERE n @@ ts_ge(20) GROUP BY kind HAVING count(*) > 1 ORDER BY kind;
+----
+kind	c
+x	2
+
+query
+SELECT kind, count(*) AS c FROM fpr_v WHERE n @@ ts_ge(20) GROUP BY kind HAVING count(*) > 1 ORDER BY kind;
+----
+kind	c
+x	2
+
+query
+SELECT kind, count(*) AS c FROM fpr_idx WHERE n @@ ts_ge(20) GROUP BY kind ORDER BY c DESC, kind LIMIT 1;
+----
+kind	c
+x	2
+
+query
+SELECT kind, count(*) AS c FROM fpr_v WHERE n @@ ts_ge(20) GROUP BY kind ORDER BY c DESC, kind LIMIT 1;
+----
+kind	c
+x	2
+
+query
+SELECT kind FROM fpr_idx WHERE tag @@ 'a' GROUP BY kind ORDER BY kind;
+----
+kind
+x
+y
+NULL
+
+query
+SELECT kind FROM fpr_v WHERE tag @@ 'a' GROUP BY kind ORDER BY kind;
+----
+kind
+x
+y
+NULL
+
+query
+SELECT DISTINCT kind FROM fpr_idx WHERE tag @@ 'a' ORDER BY kind;
+----
+kind
+x
+y
+NULL
+
+query
+SELECT DISTINCT kind FROM fpr_v WHERE tag @@ 'a' ORDER BY kind;
+----
+kind
+x
+y
+NULL
+
+query
+SELECT kind, count(*) AS c, sum(n) AS n FROM fpr_idx WHERE tag @@ 'a' GROUP BY kind ORDER BY kind;
+----
+kind	c	n
+x	1	10
+y	1	20
+NULL	1	40
+
+query
+SELECT kind, count(*) AS c, sum(n) AS n FROM fpr_v WHERE tag @@ 'a' GROUP BY kind ORDER BY kind;
+----
+kind	c	n
+x	1	10
+y	1	20
+NULL	1	40
+
+query
+SELECT count(DISTINCT kind) AS c, min(kind) AS lo, max(kind) AS hi FROM fpr_idx WHERE tag @@ 'a';
+----
+c	lo	hi
+2	x	y
+
+query
+SELECT count(DISTINCT kind) AS c, min(kind) AS lo, max(kind) AS hi FROM fpr_v WHERE tag @@ 'a';
+----
+c	lo	hi
+2	x	y
+
+query
+SELECT kind, tag, count(*) AS c FROM fpr_idx WHERE n @@ ts_ge(20) GROUP BY ROLLUP (kind, tag) ORDER BY kind, tag, c;
+----
+kind	tag	c
+x	b	1
+x	NULL	1
+x	NULL	2
+y	a	1
+y	NULL	1
+z	c	1
+z	NULL	1
+NULL	a	1
+NULL	NULL	1
+NULL	NULL	5
+
+query
+SELECT kind, tag, count(*) AS c FROM fpr_v WHERE n @@ ts_ge(20) GROUP BY ROLLUP (kind, tag) ORDER BY kind, tag, c;
+----
+kind	tag	c
+x	b	1
+x	NULL	1
+x	NULL	2
+y	a	1
+y	NULL	1
+z	c	1
+z	NULL	1
+NULL	a	1
+NULL	NULL	1
+NULL	NULL	5
+
+query
+SELECT kind, count(*) AS c FROM fpr_idx WHERE tag @@ 'a' AND random() >= 0 GROUP BY kind ORDER BY kind;
+----
+kind	c
+x	1
+y	1
+NULL	1
+
+query
+SELECT kind, count(*) AS c FROM fpr_v WHERE tag @@ 'a' AND random() >= 0 GROUP BY kind ORDER BY kind;
+----
+kind	c
+x	1
+y	1
+NULL	1
+
+query
+EXPLAIN (FORMAT compact) SELECT min(kind) AS lo, max(kind) AS hi FROM fpr_v WHERE tag @@ 'a';
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: min(#0), max(#0)
+  IRESEARCH_SCAN (est=2) Index: fpr_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); TsDict: kind; Projections: sdb_inverted_index_term$kind
+    Index Filter:
+      Term {Field: tag(string); Value: a}
+
+query
+EXPLAIN (FORMAT compact) SELECT kind, count(*) AS c FROM fpr_v WHERE tag @@ 'a' AND random() >= 0 GROUP BY kind;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
+  FILTER (est=1) Expression: (random() >= 0)
+    IRESEARCH_SCAN (est=1) Index: fpr_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: kind
+      Index Filter:
+        Term {Field: tag(string); Value: a}
+
+# A parameter.
+statement ok
+PREPARE fpr_count_idx AS SELECT kind, count(*) AS c FROM fpr_idx WHERE tag @@ $1 GROUP BY kind ORDER BY kind;
+
+query
+EXECUTE fpr_count_idx('a');
+----
+kind	c
+x	1
+y	1
+NULL	1
+
+statement ok
+PREPARE fpr_count AS SELECT kind, count(*) AS c FROM fpr_v WHERE tag @@ $1 GROUP BY kind ORDER BY kind;
+
+query
+EXECUTE fpr_count('a');
+----
+kind	c
+x	1
+y	1
+NULL	1
+
+query
+EXPLAIN (FORMAT compact) EXECUTE fpr_count('a');
+----
+QUERY PLAN
+EXECUTE
+  ORDER_BY (est=1) Order By: kind ASC
+    HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
+      IRESEARCH_SCAN (est=1) Index: fpr_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: kind
+        Index Filter:
+          Term {Field: tag(string); Value: a}
+
+# A column outside the index has no match, through the view neither.
+statement error
+SELECT kind, count(*) AS c FROM fpr_v WHERE txt @@ '1' GROUP BY kind;
+----
+db error: ERROR: @@ requires an inverted-indexed column on one side
+HINT: Use: <indexed_col> @@ <tsquery_expr>, or query through the index relation (FROM <index_name>). CREATE INDEX ... USING inverted(<col>) if none exists.

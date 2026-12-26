@@ -1,0 +1,627 @@
+# A query over a view or a subquery of an index answers as on the index itself.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY prj_words AS split_text(case := 'lower') WITH (frequency, position);
+
+statement ok
+CREATE TABLE prj (id INTEGER PRIMARY KEY, tag VARCHAR, kind VARCHAR, n INTEGER, txt VARCHAR, body VARCHAR);
+
+statement ok
+CREATE INDEX prj_idx ON prj USING inverted (id, tag, kind, n, body prj_words) INCLUDE (txt);
+
+statement ok
+INSERT INTO prj VALUES
+  (1, 'a', 'x', 10, '1', 'red fox'), (2, 'a', 'y', 20, '2', 'red red dog'), (3, 'b', 'x', 30, 'none', 'blue fox'),
+  (4, 'a', NULL, 40, '4', 'red cat runs far'), (5, NULL, 'x', 50, '5', 'fox'), (6, 'c', 'z', 60, '6', NULL);
+
+statement ok
+CREATE VIEW prj_v AS SELECT *, BM25(prj_idx.tableoid) AS s FROM prj_idx;
+
+statement ok
+CREATE VIEW prj_nested AS SELECT kind AS k, tag AS t, id AS i, s AS r FROM prj_v;
+
+statement ok
+CREATE VIEW prj_computed AS SELECT id, tag, upper(kind) AS kind FROM prj_idx;
+
+statement ok
+CREATE VIEW prj_filtered AS SELECT * FROM prj_idx WHERE txt != 'none';
+
+statement ok
+CREATE VIEW prj_match AS SELECT *, BM25(prj_idx.tableoid) AS s FROM prj_idx WHERE body @@ 'red';
+
+statement ok
+CREATE VIEW prj_union AS SELECT * FROM prj_idx UNION ALL SELECT * FROM prj_idx;
+
+query
+SELECT id, BM25(prj_idx.tableoid)::numeric(10, 4) AS s FROM prj_idx WHERE (tag = 'a')::score('constant(3)') OR (kind = 'x')::boost(2) ORDER BY id;
+----
+id	s
+1	3.4900
+2	3.0000
+3	0.4900
+4	3.0000
+5	0.4900
+
+query
+SELECT id, s::numeric(10, 4) AS s FROM prj_v WHERE (tag = 'a')::score('constant(3)') OR (kind = 'x')::boost(2) ORDER BY id;
+----
+id	s
+1	3.4900
+2	3.0000
+3	0.4900
+4	3.0000
+5	0.4900
+
+query
+SELECT i AS id, r::numeric(10, 4) AS s FROM prj_nested WHERE (t = 'a')::score('constant(3)') OR (k = 'x')::boost(2) ORDER BY i;
+----
+id	s
+1	3.4900
+2	3.0000
+3	0.4900
+4	3.0000
+5	0.4900
+
+query
+SELECT id FROM prj_v WHERE (tag = 'a')::score(NULL) ORDER BY id;
+----
+id
+1
+2
+4
+
+query
+SELECT id FROM (SELECT * FROM prj_idx) WHERE (tag = 'a')::score(NULL) ORDER BY id;
+----
+id
+1
+2
+4
+
+query
+SELECT id FROM prj_union WHERE (tag = 'a')::score(NULL) ORDER BY id;
+----
+id
+1
+1
+2
+2
+4
+4
+
+query
+SELECT id FROM prj_v WHERE (tag = 'a' OR kind = 'x' OR n > 35)::min_match(2) ORDER BY id;
+----
+id
+1
+4
+5
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM prj_v WHERE (tag = 'a')::score(NULL);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: prj_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id
+  Index Filter:
+    Term {Field: tag(string); Value: a; Score: unscored}
+
+# A filter that can throw runs after the view's own.
+query
+SELECT id FROM prj_filtered WHERE txt::int > 1 AND (tag = 'a')::score(NULL) ORDER BY id;
+----
+id
+2
+4
+
+# A marked condition that decides nothing isn't evaluated.
+query
+SELECT id FROM prj_idx WHERE tag IS NOT NULL AND (length(tag) = 1 OR (kind = 'x')::boost(2)) ORDER BY id;
+----
+id
+1
+2
+3
+4
+6
+
+query
+SELECT id FROM prj_v WHERE tag IS NOT NULL AND (length(tag) = 1 OR (kind = 'x')::boost(2)) ORDER BY id;
+----
+id
+1
+2
+3
+4
+6
+
+# The index can't answer the marked condition.
+statement error
+SELECT id FROM prj_v WHERE (txt || 'x' = '1x')::score(NULL);
+----
+db error: ERROR: ::score(...) used on a predicate the inverted index could not claim: Expected indexed column reference on the left and constant on the right
+HINT: score is only meaningful inside an inverted-index match. Move it into an `@@` match or remove it.
+
+
+# The marks reach the scan through each kind of view, as on the index.
+query
+EXPLAIN (FORMAT compact) SELECT id, BM25(prj_idx.tableoid) AS s FROM prj_idx WHERE (tag = 'a')::score('constant(3)') OR (kind = 'x')::boost(2);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: prj_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+  Index Filter:
+    Or
+      Terms {Field: tag(string); Values: 'a' [constant(value=3)]}
+      Terms {Field: kind(string); Values: 'x' (2)}
+
+query
+EXPLAIN (FORMAT compact) SELECT id, s FROM prj_v WHERE (tag = 'a')::score('constant(3)') OR (kind = 'x')::boost(2);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: prj_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+  Index Filter:
+    Or
+      Terms {Field: tag(string); Values: 'a' [constant(value=3)]}
+      Terms {Field: kind(string); Values: 'x' (2)}
+
+query
+EXPLAIN (FORMAT compact) SELECT i, r FROM prj_nested WHERE (t = 'a')::score('constant(3)') OR (k = 'x')::boost(2);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: prj_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+  Index Filter:
+    Or
+      Terms {Field: tag(string); Values: 'a' [constant(value=3)]}
+      Terms {Field: kind(string); Values: 'x' (2)}
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM (SELECT * FROM prj_idx) WHERE (tag = 'a')::score('constant(3)') OR (kind = 'x')::boost(2);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: prj_idx; Lookup: search; Projections: id
+  Index Filter:
+    Or
+      Terms {Field: tag(string); Values: 'a' [constant(value=3)]}
+      Terms {Field: kind(string); Values: 'x' (2)}
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM prj_union WHERE (tag = 'a')::score(NULL);
+----
+QUERY PLAN
+UNION
+  IRESEARCH_SCAN (est=1) Index: prj_idx; Lookup: search; Projections: id
+    Index Filter:
+      Term {Field: tag(string); Value: a; Score: unscored}
+  IRESEARCH_SCAN (est=1) Index: prj_idx; Lookup: search; Projections: id
+    Index Filter:
+      Term {Field: tag(string); Value: a; Score: unscored}
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM prj_idx WHERE (tag = 'a' OR kind = 'x' OR n > 35)::min_match(2);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: prj_idx; Lookup: search; Projections: id
+  Index Filter:
+    Bool
+      Should {Min Match: 2}
+        Terms {Field: tag(string); Values: 'a'}
+        Terms {Field: kind(string); Values: 'x'}
+        Granular Range {Field: n(numeric); Range: >35}
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM prj_v WHERE (tag = 'a' OR kind = 'x' OR n > 35)::min_match(2);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: prj_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id
+  Index Filter:
+    Bool
+      Should {Min Match: 2}
+        Terms {Field: tag(string); Values: 'a'}
+        Terms {Field: kind(string); Values: 'x'}
+        Granular Range {Field: n(numeric); Range: >35}
+
+# A condition on the view's score next to a mark.
+query
+SELECT id, BM25(prj_idx.tableoid)::numeric(10, 4) AS s FROM prj_idx WHERE (body @@ 'red')::boost(2) AND BM25(prj_idx.tableoid) >= 0.1 ORDER BY id;
+----
+id	s
+1	0.6436
+2	0.8060
+4	0.6436
+
+query
+SELECT id, s::numeric(10, 4) AS s FROM prj_v WHERE (body @@ 'red')::boost(2) AND s >= 0.1 ORDER BY id;
+----
+id	s
+1	0.6436
+2	0.8060
+4	0.6436
+
+query
+SELECT id, BM25(prj_idx.tableoid)::numeric(10, 4) AS s FROM prj_idx WHERE (body @@ 'red')::boost(2) AND BM25(prj_idx.tableoid) >= 0.7 ORDER BY id;
+----
+id	s
+2	0.8060
+
+query
+SELECT id, s::numeric(10, 4) AS s FROM prj_v WHERE (body @@ 'red')::boost(2) AND s >= 0.7 ORDER BY id;
+----
+id	s
+2	0.8060
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM prj_v WHERE (body @@ 'red')::boost(2) AND s >= 0.7;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: prj_idx; Lookup: search; Column Filter: (sdb_inverted_index_score >= 0.7); Score: bm25(k1=1.2, b=0.75); Min Score: 0.7; Projections: id
+  Index Filter:
+    Term {Field: body(string); Value: red; Boost: 2}
+
+# Top-k by the view's score runs in the index.
+query
+SELECT id, BM25(prj_idx.tableoid)::numeric(10, 4) AS s FROM prj_idx WHERE (body @@ 'red')::boost(2) ORDER BY BM25(prj_idx.tableoid) DESC LIMIT 1;
+----
+id	s
+2	0.8060
+
+query
+SELECT id, s::numeric(10, 4) AS s FROM prj_v WHERE (body @@ 'red')::boost(2) ORDER BY prj_v.s DESC LIMIT 1;
+----
+id	s
+2	0.8060
+
+query
+EXPLAIN (FORMAT compact) SELECT id, BM25(prj_idx.tableoid) AS s FROM prj_idx WHERE (body @@ 'red')::boost(2) ORDER BY s DESC LIMIT 1;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: prj_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 1; Projections: id, sdb_inverted_index_score
+  Index Filter:
+    Term {Field: body(string); Value: red; Boost: 2}
+
+query
+EXPLAIN (FORMAT compact) SELECT id, s FROM prj_v WHERE (body @@ 'red')::boost(2) ORDER BY s DESC LIMIT 1;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: prj_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 1; Projections: id, sdb_inverted_index_score
+  Index Filter:
+    Term {Field: body(string); Value: red; Boost: 2}
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM prj_union WHERE (tag = 'a')::boost(2) ORDER BY id LIMIT 1;
+----
+QUERY PLAN
+TOP_N (est=1) Top: 1; Order By: id ASC
+  UNION
+    IRESEARCH_SCAN (est=1) Index: prj_idx; Lookup: search; Column Filter: optional: Dynamic Filter (id < ?); Projections: id
+      Index Filter:
+        Term {Field: tag(string); Value: a; Boost: 2}
+    IRESEARCH_SCAN (est=1) Index: prj_idx; Lookup: search; Column Filter: optional: Dynamic Filter (id < ?); Projections: id
+      Index Filter:
+        Term {Field: tag(string); Value: a; Boost: 2}
+
+# Marks combine with the view's own match, with each other, under NOT and in a group.
+query
+SELECT id, BM25(prj_idx.tableoid)::numeric(10, 4) AS s FROM prj_idx WHERE body @@ 'red' AND (kind = 'y')::boost(2);
+----
+id	s
+2	1.6633
+
+query
+SELECT id, s::numeric(10, 4) AS s FROM prj_match WHERE (kind = 'y')::boost(2);
+----
+id	s
+2	1.6633
+
+query
+EXPLAIN (FORMAT compact) SELECT id, s FROM prj_match WHERE (kind = 'y')::boost(2);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: prj_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+  Index Filter:
+    And
+      Terms {Field: kind(string); Values: 'y' (2)}
+      Terms {Field: body(string); Values: 'red'}
+
+query
+SELECT id FROM prj_idx WHERE (tag = 'a')::boost(2) AND (kind = 'x')::boost(3) ORDER BY id;
+----
+id
+1
+
+query
+SELECT id FROM prj_v WHERE (tag = 'a')::boost(2) AND (kind = 'x')::boost(3) ORDER BY id;
+----
+id
+1
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM prj_v WHERE (tag = 'a')::boost(2) AND (kind = 'x')::boost(3);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: prj_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id
+  Index Filter:
+    And
+      Terms {Field: tag(string); Values: 'a' (2)}
+      Terms {Field: kind(string); Values: 'x' (3)}
+
+query
+SELECT id FROM prj_idx WHERE NOT (tag = 'a')::boost(2) ORDER BY id;
+----
+id
+3
+6
+
+query
+SELECT id FROM prj_v WHERE NOT (tag = 'a')::boost(2) ORDER BY id;
+----
+id
+3
+6
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM prj_v WHERE NOT (tag = 'a')::boost(2);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: prj_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id
+  Index Filter:
+    Not
+      Terms {Field: tag(string); Values: 'a'}
+      Terms {Field: tag(null)}
+
+query
+SELECT id FROM prj_idx WHERE ((tag = 'a')::boost(2) OR kind = 'x')::score(NULL) ORDER BY id;
+----
+id
+1
+2
+3
+4
+5
+
+query
+SELECT id FROM prj_v WHERE ((tag = 'a')::boost(2) OR kind = 'x')::score(NULL) ORDER BY id;
+----
+id
+1
+2
+3
+4
+5
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM prj_v WHERE ((tag = 'a')::boost(2) OR kind = 'x')::score(NULL);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: prj_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id
+  Index Filter:
+    Or {Score: unscored}
+      Terms {Field: tag(string); Values: 'a' (2)}
+      Terms {Field: kind(string); Values: 'x'}
+
+# Only the part that can throw stays above the scan.
+query
+EXPLAIN (FORMAT compact) SELECT id FROM prj_filtered WHERE txt::int > 1 AND (tag = 'a')::score(NULL);
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: #1
+  FILTER (est=1) Expression: (CAST(txt AS INTEGER) > 1)
+    IRESEARCH_SCAN (est=1) Index: prj_idx; Lookup: search; Column Filter: (txt != 'none'); Projections: txt, id
+      Index Filter:
+        Term {Field: tag(string); Value: a; Score: unscored}
+
+# So does a condition on a volatile column.
+statement ok
+CREATE VIEW prj_volatile AS SELECT *, random() AS q FROM prj_idx;
+
+query
+SELECT id FROM prj_volatile WHERE (tag = 'a')::boost(2) AND q >= 0 ORDER BY id;
+----
+id
+1
+2
+4
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM prj_volatile WHERE (tag = 'a')::boost(2) AND q >= 0;
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: #0
+  FILTER (est=1) Expression: (q >= 0)
+    PROJECTION (est=1) Projections: id, q
+      IRESEARCH_SCAN (est=1) Index: prj_idx; Lookup: search; Projections: id
+        Index Filter:
+          Term {Field: tag(string); Value: a; Boost: 2}
+
+# Operators between the mark and the view.
+statement ok
+CREATE TABLE prj_names (id INTEGER PRIMARY KEY, name VARCHAR);
+
+statement ok
+INSERT INTO prj_names VALUES (1, 'one'), (2, 'two'), (3, 'three'), (7, 'seven');
+
+query
+SELECT v.id, name FROM prj_v AS v JOIN prj_names AS p ON v.id = p.id WHERE (tag = 'a')::boost(2) ORDER BY v.id;
+----
+id	name
+1	one
+2	two
+
+query
+SELECT p.id, tag FROM prj_names AS p LEFT JOIN prj_v AS v ON v.id = p.id AND (tag = 'a')::boost(2) ORDER BY p.id;
+----
+id	tag
+1	a
+2	a
+3	NULL
+7	NULL
+
+query
+SELECT name FROM prj_names AS p WHERE EXISTS (SELECT 1 FROM prj_v AS v WHERE v.id = p.id AND (tag = 'a')::boost(2)) ORDER BY name;
+----
+name
+one
+two
+
+query
+SELECT p.id, v.id AS vid FROM prj_names AS p, LATERAL (SELECT * FROM prj_v WHERE prj_v.id = p.id) AS v WHERE (tag = 'a')::boost(2) ORDER BY p.id;
+----
+id	vid
+1	1
+2	2
+
+query
+SELECT id, rn FROM (SELECT id, tag, row_number() OVER (PARTITION BY tag ORDER BY id) AS rn FROM prj_v) WHERE (tag = 'a')::boost(2) ORDER BY id;
+----
+id	rn
+1	1
+2	2
+4	3
+
+query
+SELECT tag, c FROM (SELECT tag, count(*) AS c FROM prj_v GROUP BY tag) WHERE (tag = 'a')::boost(2);
+----
+tag	c
+a	3
+
+query
+SELECT id, u FROM (SELECT id, tag, unnest([1, 2]) AS u FROM prj_v) WHERE (tag = 'a')::boost(2) ORDER BY id, u;
+----
+id	u
+1	1
+1	2
+2	1
+2	2
+4	1
+4	2
+
+query
+SELECT id FROM (SELECT id, tag FROM prj_v EXCEPT SELECT id, tag FROM prj_v WHERE id = 1) WHERE (tag = 'a')::boost(2) ORDER BY id;
+----
+id
+2
+4
+
+query
+WITH c AS (SELECT * FROM prj_v) SELECT id FROM c WHERE (tag = 'a')::boost(2) ORDER BY id;
+----
+id
+1
+2
+4
+
+query
+SELECT count(*) AS c FROM prj_v WHERE (tag = 'a')::boost(2);
+----
+c
+3
+
+query
+EXPLAIN (FORMAT compact) SELECT v.id, name FROM prj_v AS v JOIN prj_names AS p ON v.id = p.id WHERE (tag = 'a')::boost(2) ORDER BY v.id;
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: #0, __internal_decompress_string(#1)
+  ORDER_BY (est=1) Order By: id ASC
+    PROJECTION (est=1) Projections: id, __internal_compress_string_ubigint(name)
+      HASH_JOIN (est=1) Join Type: INNER; Conditions: id = id
+        IRESEARCH_SCAN (est=4) Table: prj_names; Projections: id, name
+        IRESEARCH_SCAN (est=1) Index: prj_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id
+          Index Filter:
+            Term {Field: tag(string); Value: a; Boost: 2}
+
+query
+EXPLAIN (FORMAT compact) SELECT p.id, tag FROM prj_names AS p LEFT JOIN prj_v AS v ON v.id = p.id AND (tag = 'a')::boost(2) ORDER BY p.id;
+----
+QUERY PLAN
+PROJECTION (est=4) Projections: CAST(#0 AS INTEGER), #1
+  ORDER_BY (est=4) Order By: id ASC
+    PROJECTION (est=4) Projections: CAST(id AS TINYINT), tag
+      HASH_JOIN (est=4) Join Type: LEFT; Conditions: id = id
+        IRESEARCH_SCAN (est=4) Table: prj_names; Projections: id
+        IRESEARCH_SCAN (est=1) Index: prj_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, tag
+          Index Filter:
+            Term {Field: tag(string); Value: a; Boost: 2}
+
+query
+EXPLAIN (FORMAT compact) SELECT id, rn FROM (SELECT id, tag, row_number() OVER (PARTITION BY tag ORDER BY id) AS rn FROM prj_v) WHERE (tag = 'a')::boost(2) ORDER BY id;
+----
+QUERY PLAN
+ORDER_BY (est=1) Order By: id ASC
+  PROJECTION (est=1) Projections: id, rn
+    WINDOW (est=1) Projections: row_number() OVER (PARTITION BY tag ORDER BY id ASC NULLS LAST)
+      IRESEARCH_SCAN (est=1) Index: prj_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, tag
+        Index Filter:
+          Term {Field: tag(string); Value: a; Boost: 2}
+
+query
+EXPLAIN (FORMAT compact) SELECT tag, c FROM (SELECT tag, count(*) AS c FROM prj_v GROUP BY tag) WHERE (tag = 'a')::boost(2);
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: tag, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    FILTER (est=1) Expression: (sdb_inverted_index_term$tag IS NOT NULL)
+      IRESEARCH_SCAN (est=1) Index: prj_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); TsDict: tag; Projections: sdb_inverted_index_term$tag, sdb_inverted_index_term_count$tag
+        Index Filter:
+          Term {Field: tag(string); Value: a; Boost: 2}
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) AS c FROM prj_v WHERE (tag = 'a')::boost(2);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=1) Projections: 42
+    IRESEARCH_SCAN (est=1) Index: prj_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Output: row-count only
+      Index Filter:
+        Term {Field: tag(string); Value: a; Boost: 2}
+
+# A parameter.
+statement ok
+PREPARE prj_boost AS SELECT id, s::numeric(10, 4) AS s FROM prj_v WHERE (tag = $1)::boost(2) ORDER BY id;
+
+statement ok
+PREPARE prj_boost_idx AS SELECT id, BM25(prj_idx.tableoid)::numeric(10, 4) AS s FROM prj_idx WHERE (tag = $1)::boost(2) ORDER BY id;
+
+query
+EXECUTE prj_boost_idx('a');
+----
+id	s
+1	0.4900
+2	0.4900
+4	0.4900
+
+query
+EXECUTE prj_boost('a');
+----
+id	s
+1	0.4900
+2	0.4900
+4	0.4900
+
+query
+EXECUTE prj_boost('b');
+----
+id	s
+3	1.2603
+
+# The view computes the column, or picks its rows before the condition.
+query
+SELECT id FROM prj_computed WHERE (tag = 'a')::score(NULL) ORDER BY id;
+----
+id
+1
+2
+4
+
+statement error
+SELECT id FROM prj_computed WHERE (kind = 'X')::score(NULL);
+----
+db error: ERROR: ::score(...) used on a predicate the inverted index could not claim: Expected indexed column reference on the left and constant on the right
+HINT: score is only meaningful inside an inverted-index match. Move it into an `@@` match or remove it.
+
+
+statement ok
+CREATE VIEW prj_first AS SELECT * FROM prj_idx ORDER BY id LIMIT 3;
+
+statement error
+SELECT id FROM prj_first WHERE (tag = 'a')::score(NULL);
+----
+db error: ERROR: ::score(...) is only meaningful on a predicate the inverted index answers.
+HINT: A predicate the index does not answer, such as IN (subquery), is checked after the search and adds nothing to the score: remove ::score from it.

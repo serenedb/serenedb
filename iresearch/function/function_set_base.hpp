@@ -75,21 +75,21 @@ class FunctionSet {
     TypeScopedLast();
   }
 
-  void Merge(FunctionSet other) {
+  bool Merge(FunctionSet other) {
     for (auto& added : other.functions) {
-      const auto same = absl::c_find_if(functions, [&](const auto& function) {
-        return added->GetSignature().IsSameOverload(function->GetSignature());
-      });
-      if (same == functions.end()) {
-        functions.push_back(std::move(added));
-      } else {
-        *same = std::move(added);
+      if (absl::c_any_of(functions, [&](const auto& function) {
+            return added->GetSignature().IsSameOverload(
+              function->GetSignature());
+          })) {
+        return false;
       }
+      functions.push_back(std::move(added));
     }
     if (other.no_match_error) {
       no_match_error = other.no_match_error;
     }
     TypeScopedLast();
+    return true;
   }
 
   void Pin() {

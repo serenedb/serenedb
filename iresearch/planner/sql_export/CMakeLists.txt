@@ -15,8 +15,11 @@ add_library_unity(
   sql_export_sources.cpp
   sql_export_values.cpp
   sql_export_window.cpp
-  table_function_sql_export.cpp)
+  table_function_sql_export.cpp
+)
 
 set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_planner_sql_export>
-    PARENT_SCOPE)
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_planner_sql_export>
+    PARENT_SCOPE
+)

@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/planner/operator/logical_cross_product.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -14,18 +17,24 @@ namespace duckdb {
 
 //! LogicalCrossProduct represents a cross product between two relations
 class LogicalCrossProduct : public LogicalUnconditionalJoin {
-	LogicalCrossProduct() : LogicalUnconditionalJoin(LogicalOperatorType::LOGICAL_CROSS_PRODUCT) {};
+  LogicalCrossProduct()
+    : LogicalUnconditionalJoin(LogicalOperatorType::LOGICAL_CROSS_PRODUCT) {};
 
-public:
-	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_CROSS_PRODUCT;
+ public:
+  static constexpr const LogicalOperatorType TYPE =
+    LogicalOperatorType::LOGICAL_CROSS_PRODUCT;
 
-public:
-	LogicalCrossProduct(std::unique_ptr<LogicalOperator> left, std::unique_ptr<LogicalOperator> right);
+ public:
+  LogicalCrossProduct(std::unique_ptr<LogicalOperator> left,
+                      std::unique_ptr<LogicalOperator> right);
 
-public:
-	static std::unique_ptr<LogicalOperator> Create(std::unique_ptr<LogicalOperator> left, std::unique_ptr<LogicalOperator> right);
+ public:
+  static std::unique_ptr<LogicalOperator> Create(
+    std::unique_ptr<LogicalOperator> left,
+    std::unique_ptr<LogicalOperator> right);
 
-	void Serialize(Serializer &serializer) const override;
-	std::unique_ptr<LogicalOperator> Copy() const final;
+  void Serialize(Serializer& serializer) const override;
+  std::unique_ptr<LogicalOperator> Copy() const final;
 };
-} // namespace duckdb
+
+}  // namespace duckdb

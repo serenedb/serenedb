@@ -6,8 +6,11 @@ add_library_unity(
   arrow_type_extension.cpp
   arrow_schema_util.cpp
   arrow_wrapper.cpp
-  schema_metadata.cpp)
+  schema_metadata.cpp
+)
 add_subdirectory(appender)
 set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_common_arrow>
-    PARENT_SCOPE)
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_common_arrow>
+    PARENT_SCOPE
+)

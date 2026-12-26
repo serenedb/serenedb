@@ -26,18 +26,18 @@
 namespace duckdb {
 
 class DatePartReader {
-public:
-	DatePartSpecifier Read(string_t name) {
-		if (part == DatePartSpecifier::INVALID || name != last_name) {
-			part = GetDatePartSpecifier(name.AsView());
-			last_name = name;
-		}
-		return part;
-	}
+ public:
+  DatePartSpecifier Read(string_t name) {
+    if (part == DatePartSpecifier::INVALID || name != last_name) {
+      part = GetDatePartSpecifier(name.AsView());
+      last_name = name;
+    }
+    return part;
+  }
 
-private:
-	string_t last_name;
-	DatePartSpecifier part = DatePartSpecifier::INVALID;
+ private:
+  string_t last_name;
+  DatePartSpecifier part = DatePartSpecifier::INVALID;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

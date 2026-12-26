@@ -18,9 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "test_functions.h"
+#include "test_functions.hpp"
 
-#include "query/server_engine.h"
+#include "query/server_engine.hpp"
 
 namespace sdb::test {
 namespace {

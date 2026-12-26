@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/segment_info.h"
+#include "connector/segment_info.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -30,7 +30,7 @@
 #include <iresearch/utils/assert.hpp>
 #include <optional>
 
-#include "connector/column_id.h"
+#include "connector/column_id.hpp"
 
 namespace sdb::connector {
 namespace {

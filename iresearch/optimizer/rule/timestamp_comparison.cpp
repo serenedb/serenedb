@@ -16,8 +16,6 @@
 #include "iresearch/common/types.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/optimizer/expression_rewriter.hpp"
-#include "iresearch/optimizer/matcher/expression_matcher.hpp"
-#include "iresearch/optimizer/matcher/type_matcher_id.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
@@ -27,33 +25,6 @@
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
-
-TimeStampComparison::TimeStampComparison(ExpressionRewriter& rewriter)
-  : Rule(rewriter), context(rewriter.context) {
-  // match on an equality comparison between a timestamp column cast to DATE and
-  // a foldable DATE constant
-  auto op = std::make_unique<ComparisonExpressionMatcher>();
-  op->policy = SetMatcher::Policy::UNORDERED;
-  op->expr_type = std::make_unique<SpecificExpressionTypeMatcher>(
-    ExpressionType::COMPARE_EQUAL);
-
-  // one side is timestamp cast to date
-  auto left = std::make_unique<CastExpressionMatcher>();
-  left->type = std::make_unique<TypeMatcherId>(LogicalTypeId::DATE);
-  left->matcher = std::make_unique<ExpressionMatcher>();
-  left->matcher->expr_class = ExpressionClass::BOUND_COLUMN_REF;
-  left->matcher->type =
-    std::make_unique<TypeMatcherId>(LogicalTypeId::TIMESTAMP);
-  op->matchers.push_back(std::move(left));
-
-  // other side is any foldable DATE constant expression; bottom-up rewriting
-  // can fold CAST(VARCHAR AS DATE)
-  auto right = std::make_unique<FoldableConstantMatcher>();
-  right->type = std::make_unique<TypeMatcherId>(LogicalTypeId::DATE);
-  op->matchers.push_back(std::move(right));
-
-  root = std::move(op);
-}
 
 static optional_ptr<BoundFunctionExpression> GetTimestampCast(
   Expression& expr) {
@@ -83,9 +54,8 @@ static Value DateToTimestampValue(date_t date, dtime_t time) {
 }
 
 std::unique_ptr<Expression> TimeStampComparison::Apply(
-  LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  ExpressionRewriter& rewriter, LogicalOperator& op,
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& comparison = downCast<BoundFunctionExpression>(bindings[0].get());
   D_ASSERT(comparison.GetChildren().size() == 2);
 
@@ -109,7 +79,7 @@ std::unique_ptr<Expression> TimeStampComparison::Apply(
     ExpressionType::CONJUNCTION_AND);
 
   Value result;
-  if (ExpressionExecutor::TryEvaluateFoldable(context, *cast_constant,
+  if (ExpressionExecutor::TryEvaluateFoldable(rewriter.context, *cast_constant,
                                               result)) {
     D_ASSERT(result.type() == LogicalType::DATE);
     auto original_val = result.GetValue<duckdb::date_t>();

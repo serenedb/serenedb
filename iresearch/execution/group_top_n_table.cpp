@@ -20,6 +20,8 @@
 
 #include "iresearch/execution/group_top_n_table.hpp"
 
+#include <atomic>
+
 #include "iresearch/common/row_operations/row_operations.hpp"
 #include "iresearch/common/types/row/partitioned_tuple_data.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
@@ -387,7 +389,7 @@ class GroupTopNGlobalSourceState : public GlobalSourceState {
       next(top_n.Offset()) {}
 
   const std::vector<column_t> column_ids;
-  idx_t next;
+  std::atomic<idx_t> next;
 };
 
 class GroupTopNLocalSourceState : public LocalSourceState {
@@ -561,15 +563,16 @@ SourceResultType GroupTopNTable::GetData(ExecutionContext&, DataChunk& chunk,
   auto& gstate = downCast<GroupTopNGlobalSourceState>(input.global_state);
   auto& lstate = downCast<GroupTopNLocalSourceState>(input.local_state);
   const auto end = sink.output ? sink.output->Count() : 0;
-  if (gstate.next >= end) {
+  const auto begin = gstate.next.load(std::memory_order_relaxed);
+  if (begin >= end) {
     return SourceResultType::FINISHED;
   }
-  const auto count = std::min<idx_t>(STANDARD_VECTOR_SIZE, end - gstate.next);
+  const auto count = std::min<idx_t>(STANDARD_VECTOR_SIZE, end - begin);
   auto& scan_chunk = lstate.scan_chunk;
   scan_chunk.Reset();
-  sink.output->Scan(gstate.next, count, lstate.rows, gstate.column_ids,
-                    scan_chunk, lstate.cast_vectors);
-  gstate.next += count;
+  sink.output->Scan(begin, count, lstate.rows, gstate.column_ids, scan_chunk,
+                    lstate.cast_vectors);
+  gstate.next.store(begin + count, std::memory_order_relaxed);
   scan_chunk.SetChildCardinality(count);
   RowOperations::FinalizeStates(lstate.row_state, lstate.layout, lstate.rows,
                                 scan_chunk, group_types.size());
@@ -584,7 +587,8 @@ ProgressData GroupTopNTable::GetProgress(ClientContext&,
   auto& gstate = downCast<GroupTopNGlobalSourceState>(gstate_p);
   const auto end = sink.output ? sink.output->Count() : 0;
   ProgressData progress;
-  progress.done = static_cast<double>(std::min(gstate.next, end));
+  progress.done = static_cast<double>(
+    std::min(gstate.next.load(std::memory_order_relaxed), end));
   progress.total = static_cast<double>(std::max<idx_t>(end, 1));
   return progress;
 }

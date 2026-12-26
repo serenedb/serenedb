@@ -22,11 +22,11 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
 
 statement ok
-CREATE OR REPLACE TABLE s.ordered_tbl AS SELECT generate_series AS i FROM generate_series(0, 99999)
+CREATE OR REPLACE TABLE s.public.ordered_tbl AS SELECT generate_series AS i FROM generate_series(0, 99999)
 
 # Verify table has expected row count
 query
-SELECT count(*) FROM s.ordered_tbl
+SELECT count(*) FROM s.public.ordered_tbl
 ----
 100000
 
@@ -38,13 +38,13 @@ statement ok
 SET explain_output_format = 'CLI'
 
 query
-EXPLAIN SELECT * FROM s.ordered_tbl LIMIT 5;
+EXPLAIN SELECT * FROM s.public.ordered_tbl LIMIT 5;
 ----
-logical_opt	<!REGEX>:.*LIMIT.*
+logical_opt	<REGEX>:^[^L]*POSTGRES_SCAN.*Pushed Limit: LIMIT 5.*
 
 # Verify correct results with default settings
 query rowsort
-SELECT * FROM s.ordered_tbl LIMIT 5
+SELECT * FROM s.public.ordered_tbl LIMIT 5
 ----
 0
 1
@@ -58,12 +58,12 @@ statement ok
 SET pg_pages_per_task=1
 
 query
-EXPLAIN SELECT * FROM s.ordered_tbl LIMIT 5;
+EXPLAIN SELECT * FROM s.public.ordered_tbl LIMIT 5;
 ----
-logical_opt	<!REGEX>:.*LIMIT.*
+logical_opt	<REGEX>:^[^L]*POSTGRES_SCAN.*Pushed Limit: LIMIT 5.*
 
 query rowsort
-SELECT * FROM s.ordered_tbl LIMIT 5
+SELECT * FROM s.public.ordered_tbl LIMIT 5
 ----
 0
 1
@@ -73,7 +73,7 @@ SELECT * FROM s.ordered_tbl LIMIT 5
 
 # Test 3: LIMIT with OFFSET
 query rowsort
-SELECT * FROM s.ordered_tbl LIMIT 5 OFFSET 10
+SELECT * FROM s.public.ordered_tbl LIMIT 5 OFFSET 10
 ----
 10
 11
@@ -83,7 +83,7 @@ SELECT * FROM s.ordered_tbl LIMIT 5 OFFSET 10
 
 # Test 4: LIMIT with ORDER BY 
 query
-SELECT * FROM s.ordered_tbl ORDER BY i DESC LIMIT 5
+SELECT * FROM s.public.ordered_tbl ORDER BY i DESC LIMIT 5
 ----
 99999
 99998
@@ -93,7 +93,7 @@ SELECT * FROM s.ordered_tbl ORDER BY i DESC LIMIT 5
 
 # Test 5: LIMIT with WHERE clause
 query rowsort
-SELECT * FROM s.ordered_tbl WHERE i >= 1000 LIMIT 5
+SELECT * FROM s.public.ordered_tbl WHERE i >= 1000 LIMIT 5
 ----
 1000
 1001
@@ -103,18 +103,18 @@ SELECT * FROM s.ordered_tbl WHERE i >= 1000 LIMIT 5
 
 # Test 6: LIMIT 1 should return exactly 1 row
 query
-SELECT count(*) FROM (SELECT * FROM s.ordered_tbl LIMIT 1)
+SELECT count(*) FROM (SELECT * FROM s.public.ordered_tbl LIMIT 1)
 ----
 1
 
 # Test 7: Larger LIMIT values
 query
-SELECT count(*) FROM (SELECT * FROM s.ordered_tbl LIMIT 100)
+SELECT count(*) FROM (SELECT * FROM s.public.ordered_tbl LIMIT 100)
 ----
 100
 
 query
-SELECT count(*) FROM (SELECT * FROM s.ordered_tbl LIMIT 1000)
+SELECT count(*) FROM (SELECT * FROM s.public.ordered_tbl LIMIT 1000)
 ----
 1000
 
@@ -123,7 +123,7 @@ statement ok
 SET pg_pages_per_task=1
 
 query
-SELECT count(*) FROM (SELECT * FROM s.ordered_tbl LIMIT 50)
+SELECT count(*) FROM (SELECT * FROM s.public.ordered_tbl LIMIT 50)
 ----
 50
 
@@ -132,7 +132,7 @@ statement ok
 BEGIN
 
 query rowsort
-SELECT * FROM s.ordered_tbl LIMIT 3
+SELECT * FROM s.public.ordered_tbl LIMIT 3
 ----
 0
 1
@@ -146,7 +146,7 @@ statement ok
 RESET pg_pages_per_task
 
 query rowsort
-SELECT * FROM s.ordered_tbl LIMIT 5
+SELECT * FROM s.public.ordered_tbl LIMIT 5
 ----
 0
 1
@@ -156,4 +156,4 @@ SELECT * FROM s.ordered_tbl LIMIT 5
 
 # Cleanup
 statement ok
-DROP TABLE IF EXISTS s.ordered_tbl
+DROP TABLE IF EXISTS s.public.ordered_tbl

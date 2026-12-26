@@ -124,3 +124,23 @@ SELECT getvariable('my_var') AS my_var;
 ----
 my_var
 NULL
+
+# DOCS_TEST: example_008
+
+# DOCS_TEST_BODY
+
+control substitution off
+
+statement ok
+$my_var := 30;
+
+statement ok
+$my_var := getvariable('my_var') + 12;
+
+query
+SELECT getvariable('my_var') AS my_var;
+----
+my_var
+42
+
+control substitution on

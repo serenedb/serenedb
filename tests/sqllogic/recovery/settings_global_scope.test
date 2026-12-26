@@ -1,6 +1,6 @@
 # ----------------------------------------------------------------------
-# SET GLOBAL semantics: the GLOBAL scope persists across the rollback of
-# the surrounding transaction (matches DuckDB's GLOBAL semantics, not PG).
+# SET GLOBAL semantics: a global setting changes at once for everybody, so it
+# is no part of a transaction and is refused inside of a block.
 #
 # Hosted under recovery/ because each test there runs against its own
 # serened instance. Parallel sqllogic runs can't tolerate a single global
@@ -13,15 +13,35 @@ statement ok
 BEGIN;
 
 
-statement ok
+statement error
 SET GLOBAL default_transaction_read_only TO true;
+----
+db error: ERROR: parameter "default_transaction_read_only" is global and cannot be set inside a transaction
 
 
 statement ok
 ROLLBACK;
 
 
-# GLOBAL SET is not tracked for rollback -- value persists.
+query
+SHOW default_transaction_read_only;
+----
+default_transaction_read_only
+off
+
+
+statement ok
+SET GLOBAL default_transaction_read_only TO true;
+
+
+query
+SHOW default_transaction_read_only;
+----
+default_transaction_read_only
+on
+
+
+connection other
 query
 SHOW default_transaction_read_only;
 ----

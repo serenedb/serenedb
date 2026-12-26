@@ -9,7 +9,7 @@ statement ok
 CALL dbgen(sf=0.01);
 
 statement ok
-PRAGMA threads=4
+SET threads=4
 
 query
 SELECT

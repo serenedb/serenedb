@@ -5,8 +5,6 @@
 #include "iresearch/main/query_result.hpp"
 
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/json/json_structure.hpp"
 #include "iresearch/json/json_transform.hpp"
 #include "iresearch/common/multi_file/multi_file_list.hpp"
@@ -21,8 +19,7 @@ namespace duckdb {
 JSONScanData::JSONScanData() {
 }
 
-JSONScanData::~JSONScanData() {
-}
+JSONScanData::~JSONScanData() = default;
 
 void JSONScanData::InitializeFormats() {
 	InitializeFormats(options.auto_detect);
@@ -67,10 +64,6 @@ void JSONScan::Serialize(Serializer &serializer, const optional_ptr<FunctionData
 	throw NotImplementedException("JSONScan Serialize not implemented");
 }
 
-std::unique_ptr<FunctionData> JSONScan::Deserialize(Deserializer &deserializer, BoundTableFunction &) {
-	throw NotImplementedException("JSONScan Deserialize not implemented");
-}
-
 void JSONScan::TableFunctionDefaults(TableFunction &table_function) {
 	table_function.GetSignature().WithTypedKwargs("options", [](TypedKwargs &options) {
 		options.Add("maximum_object_size", LogicalType::UINTEGER)
@@ -83,7 +76,6 @@ void JSONScan::TableFunctionDefaults(TableFunction &table_function) {
 	});
 
 	table_function.serialize = Serialize;
-	table_function.deserialize = Deserialize;
 
 	table_function.projection_pushdown = true;
 	table_function.filter_pushdown = true;
@@ -138,7 +130,7 @@ bool JSONScan::ParseOption(ClientContext &context, const Identifier &key, const 
 		return true;
 	}
 	if (key == "maximum_object_size") {
-		options.maximum_object_size = MaxValue<idx_t>(UIntegerValue::Get(value), options.maximum_object_size);
+		options.maximum_object_size = std::max<idx_t>(UIntegerValue::Get(value), options.maximum_object_size);
 		return true;
 	}
 	if (key == "format") {
@@ -188,7 +180,7 @@ bool JSONScan::ParseOption(ClientContext &context, const Identifier &key, const 
 	if (key == "sample_size") {
 		auto arg = BigIntValue::Get(value);
 		if (arg == -1) {
-			options.sample_size = NumericLimits<idx_t>::Maximum();
+			options.sample_size = std::numeric_limits<idx_t>::max();
 		} else if (arg > 0) {
 			options.sample_size = arg;
 		} else {
@@ -202,7 +194,7 @@ bool JSONScan::ParseOption(ClientContext &context, const Identifier &key, const 
 	if (key == "maximum_depth") {
 		auto arg = BigIntValue::Get(value);
 		if (arg == -1) {
-			options.max_depth = NumericLimits<idx_t>::Maximum();
+			options.max_depth = std::numeric_limits<idx_t>::max();
 		} else {
 			options.max_depth = arg;
 		}
@@ -219,7 +211,7 @@ bool JSONScan::ParseOption(ClientContext &context, const Identifier &key, const 
 	if (key == "map_inference_threshold") {
 		auto arg = BigIntValue::Get(value);
 		if (arg == -1) {
-			options.map_inference_threshold = NumericLimits<idx_t>::Maximum();
+			options.map_inference_threshold = std::numeric_limits<idx_t>::max();
 		} else if (arg >= 0) {
 			options.map_inference_threshold = arg;
 		} else {
@@ -272,7 +264,7 @@ bool JSONScan::ParseOption(ClientContext &context, const Identifier &key, const 
 	if (key == "maximum_sample_files") {
 		auto arg = BigIntValue::Get(value);
 		if (arg == -1) {
-			options.maximum_sample_files = NumericLimits<idx_t>::Maximum();
+			options.maximum_sample_files = std::numeric_limits<idx_t>::max();
 		} else if (arg > 0) {
 			options.maximum_sample_files = arg;
 		} else {

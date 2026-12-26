@@ -28,14 +28,13 @@ struct MemoryFile;
 //! allocation, which maps in place once written. AddFile makes a file of memory its caller keeps for as long as the
 //! file system. A directory is a path prefix: it exists while a file is under it, and listing or removing it goes
 //! through every file, which only a dropped index and tests do.
+enum class MemoryFileBacking : uint8_t { HEAP, BLOCKS };
+
 class MemoryFileSystem : public FileSystem {
 public:
 	static constexpr const char *PREFIX = "memory://";
 
-	//! Files in blocks of the external file cache of [db]
-	explicit MemoryFileSystem(DatabaseInstance &db);
-	//! Files on the heap, for an instance no virtual filesystem knows
-	MemoryFileSystem();
+	explicit MemoryFileSystem(MemoryFileBacking backing = MemoryFileBacking::HEAP);
 	~MemoryFileSystem() override;
 
 	//! Opens a file for reading
@@ -91,7 +90,7 @@ private:
 	void Unlink(const MemoryFile &file);
 	static std::string_view Normalize(std::string_view path);
 
-	optional_ptr<DatabaseInstance> db;
+	const MemoryFileBacking backing;
 	absl::Mutex lock;
 	absl::flat_hash_map<std::string, std::shared_ptr<MemoryFile>> files ABSL_GUARDED_BY(lock);
 };

@@ -1,6 +1,5 @@
 #include "iresearch/formats/copy_fields.hpp"
 
-#include "iresearch/common/likely.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/formats/byte_escaper.hpp"
@@ -191,8 +190,8 @@ std::string_view CopyEndMarkerScanner::Hold(std::string_view chunk, idx_t at) {
 	return chunk.substr(0, at);
 }
 
-DUCKDB_NOINLINE bool CopyEndMarkerScanner::StopsAtMarker(std::string_view chunk, idx_t offset, uint64_t candidates,
-                                                         std::string_view &result) {
+[[gnu::noinline]] bool CopyEndMarkerScanner::StopsAtMarker(std::string_view chunk, idx_t offset, uint64_t candidates,
+                                                           std::string_view &result) {
 	const char *data = chunk.data();
 	const idx_t size = chunk.size();
 	for (; candidates; candidates &= candidates - 1) {
@@ -281,7 +280,7 @@ std::string CopyInvalidUtf8(std::string_view bytes) {
 		offset = valid;
 		length = irs::utf8_utils::ClassifyLead(static_cast<uint8_t>(bytes[offset])).claimed;
 	}
-	const auto invalid = bytes.substr(offset, MinValue<idx_t>(offset + length, bytes.size()) - offset);
+	const auto invalid = bytes.substr(offset, std::min<idx_t>(offset + length, bytes.size()) - offset);
 	return absl::StrCat("invalid byte sequence for encoding \"UTF8\":",
 	                    absl::StrJoin(invalid, "", [](std::string *out, char byte) {
 		                    absl::StrAppend(out, " 0x", absl::Hex(static_cast<uint8_t>(byte), absl::kZeroPad2));

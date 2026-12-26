@@ -3,7 +3,6 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/transaction/meta_transaction.hpp"
 
 namespace duckdb {
 
@@ -35,7 +34,7 @@ std::unique_ptr<FunctionData> GetVariableBind(BindScalarFunctionInput &input) {
 	auto variable_name = input.GetConstant(0);
 	Value value;
 	if (!variable_name.IsNull()) {
-		ClientConfig::GetConfig(context).GetUserVariable(variable_name.ToString(), value);
+		context.config.GetUserVariable(StringValue::Get(variable_name), value);
 	}
 	function.SetReturnType(value.type());
 	return std::make_unique<GetVariableBindData>(std::move(value));

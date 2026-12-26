@@ -34,7 +34,7 @@
 #include <iresearch/common/numeric_utils.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/virtual_file_system.hpp>
-#include <iresearch/main/database.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <thread>
 #include <vector>
 
@@ -94,11 +94,10 @@ class ObjectHandle final : public duckdb::FileHandle {
 
 }  // namespace
 
-SimulatedObjectStore& SimulatedObjectStore::Register(
-  duckdb::DatabaseInstance& db) {
+SimulatedObjectStore& SimulatedObjectStore::Register() {
   auto store = std::make_unique<SimulatedObjectStore>();
   auto& result = *store;
-  db.GetFileSystem().RegisterSubSystem(std::move(store));
+  irs::Runtime::Get().Files().RegisterSubSystem(std::move(store));
   return result;
 }
 

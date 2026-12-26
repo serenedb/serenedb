@@ -2,7 +2,8 @@
 redirect_from:
     - /docs/sql/functions/search/tokenizers/encode_geopoint
     - /docs/sql/statements/create_text_search_dictionary/geopoint
-title: "encode_geopoint"
+title: "encode_geopoint: index points for geo search"
+sidebar_label: encode_geopoint
 description: "Index points stored as latitude and longitude fields of a JSON value for geospatial search, so rows can be found by region or distance."
 split: headings
 sidebar_position: 4
@@ -10,7 +11,7 @@ sidebar_position: 4
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# encode_geopoint
+# encode_geopoint: index points for geo search
 
 The `encode_geopoint` template is a geospatial analyzer for the common case where each row is a single point whose coordinates are already stored as latitude and longitude. Rather than requiring [GeoJSON](https://geojson.org/), it reads the two coordinates straight from a JSON value and emits the [S2](http://s2geometry.io/) cell-ID terms that the [inverted index](../../../../../search/index.md) stores and matches — so the column can be queried by region and distance just like a [`encode_geojson`](./encode-geojson.md) column.
 

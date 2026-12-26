@@ -1,0 +1,99 @@
+statement ok
+CREATE TABLE chain_plans (id int, doc json, other json, k text);
+
+
+statement ok
+INSERT INTO chain_plans
+SELECT i, ('{"user": {"id": ' || i || ', "tags": ["a", "b' || i || '"]}, "n": {"m": {"k": ' || i % 3 || '}}}')::json, '{"a": {"b": 1}}', 'id'
+FROM generate_series(1, 5) AS i;
+
+
+query
+EXPLAIN (FORMAT compact) SELECT doc->'user'->>'id' FROM chain_plans;
+----
+QUERY PLAN
+PROJECTION (est=5) Projections: json_extract_path_text(doc, 'user', 'id')
+  IRESEARCH_SCAN (est=5) Table: chain_plans; Projections: doc
+
+
+query
+EXPLAIN (FORMAT compact) SELECT doc->'n'->'m'->'k', doc->'user'->'tags'->>1 FROM chain_plans;
+----
+QUERY PLAN
+PROJECTION (est=5) Projections: json_extract_path(doc, 'n', 'm', 'k'), json_extract_path_text(doc, 'user', 'tags', 1)
+  IRESEARCH_SCAN (est=5) Table: chain_plans; Projections: doc
+
+
+query
+EXPLAIN (FORMAT compact) SELECT doc#>'{n,m}'->>'k', json_extract_path(doc, 'user')->'tags'->>0 FROM chain_plans;
+----
+QUERY PLAN
+PROJECTION (est=5) Projections: json_extract_path_text(doc, ['n', 'm'], 'k'), json_extract_path_text(doc, 'user', 'tags', 0)
+  IRESEARCH_SCAN (est=5) Table: chain_plans; Projections: doc
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM chain_plans WHERE doc->'n'->'m'->>'k' = '1';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: chain_plans; Projections: id; Column Filter: (json_extract_path_text(doc, 'n', 'm', 'k') = '1')
+
+
+query
+EXPLAIN (FORMAT compact) SELECT doc->'user'->>'id', doc->'user'->>'tags' FROM chain_plans;
+----
+QUERY PLAN
+PROJECTION (est=5) Projections: (#0 ->> 'id'), (#0 ->> 'tags')
+  PROJECTION (est=5) Projections: json_extract(doc, 'user')
+    IRESEARCH_SCAN (est=5) Table: chain_plans; Projections: doc
+
+
+query
+EXPLAIN (FORMAT compact) SELECT doc->'user'->>k, doc->'user'->>NULL, (doc->>'user')::json->>'id' FROM chain_plans;
+----
+QUERY PLAN
+PROJECTION (est=5) Projections: (#0 ->> k), (#0 ->> NULL::BIGINT), (CAST((doc ->> 'user') AS JSON) ->> 'id')
+  PROJECTION (est=5) Projections: json_extract(doc, 'user'), k, doc
+    IRESEARCH_SCAN (est=5) Table: chain_plans; Projections: doc, k
+
+
+query
+EXPLAIN (FORMAT compact) SELECT doc->'n'->'m'->>'k', count(*) FROM chain_plans GROUP BY 1;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=2) Groups: #0; Aggregates: count_star()
+  PROJECTION (est=5) Projections: json_extract_path_text(doc, 'n', 'm', 'k')
+    IRESEARCH_SCAN (est=5) Table: chain_plans; Projections: doc
+
+
+query
+SELECT id, doc->'user'->>'id' AS user_id, doc->'user'->'tags'->>1 AS tag, doc->'n'->'m'->'k' AS k
+FROM chain_plans
+WHERE doc->'n'->'m'->>'k' <> '0'
+ORDER BY id;
+----
+id	user_id	tag	k
+1	1	b1	1
+2	2	b2	2
+4	4	b4	1
+5	5	b5	2
+
+
+query
+EXPLAIN (SQL) SELECT doc->'user'->'tags'->>0 AS position, doc#>'{n,m}'->'k' AS list, json_extract_path_text(other->'a', 'b') AS path FROM chain_plans;
+----
+QUERY PLAN
+SELECT "->>"(json_extract(json_extract(r0.column1, CAST('user' AS varchar)), CAST('tags' AS varchar)), CAST(0 AS bigint)) AS "position", json_extract(pg_json_extract_path(r0.column1, CAST(list_value('n', 'm') AS varchar[])), CAST('k' AS varchar)) AS list, json_extract_path_text(json_extract(r0.column2, CAST('a' AS varchar)), CAST('b' AS varchar)) AS path FROM <slt:ignore>.public.chain_plans AS r0(column0, column1, column2, column3)
+
+
+query
+SELECT id, doc->'user'->'tags'->>'0' AS key, doc->'user'->'tags'->>0 AS position, doc#>'{user,tags}'->'0' AS list, json_extract_path_text(doc->'user', 'tags', '0') AS path
+FROM chain_plans
+WHERE id = 1;
+----
+id	key	position	list	path
+1	NULL	a	NULL	a
+
+
+statement ok
+DROP TABLE chain_plans;

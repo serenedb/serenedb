@@ -284,7 +284,12 @@ CsvOptionValue ParsePostgresOption(const CopyDialect &dialect, const Identifier 
 		if (values.size() != 1) {
 			ThrowInvalid("NULL requires a single string value");
 		}
-		return TextOption(CopyOptionId::NULL_STR, values[0].ToString());
+		const auto &value = values[0];
+		const bool in_list = value.type().id() == LogicalTypeId::LIST && !value.IsNull();
+		if (in_list && ListValue::GetChildren(value).size() != 1) {
+			ThrowInvalid("NULL requires a single string value");
+		}
+		return TextOption(CopyOptionId::NULL_STR, (in_list ? ListValue::GetChildren(value)[0] : value).ToString());
 	}
 	if (key == "header") {
 		CsvOptionValue option;
@@ -1068,9 +1073,19 @@ CopyFormatOptions ParseCopyFormatOptions(CopyFormat format, bool from, const ide
 	result.delimiter = dialect.default_delimiter;
 	result.null_str = dialect.default_null;
 	bool escape_set = false;
-	for (auto &entry : options) {
+	const auto apply = [&](const auto &entry) {
 		ApplyCopyOption(result, ParseCopyOption(dialect, entry.first, entry.second));
 		escape_set |= entry.first == "escape";
+	};
+	for (const auto option : COPY_FORMAT_OPTIONS) {
+		if (const auto entry = options.find(Identifier {option}); entry != options.end()) {
+			apply(*entry);
+		}
+	}
+	for (const auto &entry : options) {
+		if (!IsCopyFormatOption(entry.first)) {
+			apply(entry);
+		}
 	}
 	if (format == CopyFormat::CSV && !escape_set) {
 		result.escape = result.quote;

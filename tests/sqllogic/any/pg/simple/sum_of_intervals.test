@@ -1,0 +1,70 @@
+# sum() of intervals adds months, days and time each for themselves, as + does
+statement ok
+CREATE TABLE soi (id INT, part TEXT, i INTERVAL);
+
+
+statement ok
+INSERT INTO soi VALUES (1, 'a', '1 month 2 days 03:00:00'), (2, 'a', '-3 days 22:30:00'), (3, 'b', '1 day'), (4, 'b', NULL), (5, 'c', NULL);
+
+
+query
+SELECT sum(i) AS total, avg(i) AS average, pg_typeof(sum(i)) AS type FROM soi;
+----
+total	average	type
+1 mon 25:30:00	10 days 08:30:00	interval
+
+
+query
+SELECT part, sum(i) AS total, sum(DISTINCT i) AS different, sum(i) FILTER (WHERE id > 1) AS some FROM soi GROUP BY part ORDER BY part;
+----
+part	total	different	some
+a	1 mon -1 days +25:30:00	1 mon -1 days +25:30:00	-3 days +22:30:00
+b	1 day	1 day	1 day
+c	NULL	NULL	NULL
+
+
+query
+SELECT id, sum(i) OVER (ORDER BY id) AS so_far, sum(i) OVER (ORDER BY id ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS of_two FROM soi ORDER BY id;
+----
+id	so_far	of_two
+1	1 mon 2 days 03:00:00	1 mon 2 days 03:00:00
+2	1 mon -1 days +25:30:00	1 mon -1 days +25:30:00
+3	1 mon 25:30:00	-2 days +22:30:00
+4	1 mon 25:30:00	1 day
+5	1 mon 25:30:00	NULL
+
+
+query
+SELECT sum(i) AS nothing FROM soi WHERE id > 5;
+----
+nothing
+NULL
+
+
+query
+SELECT sum(i) = interval '100000 days' AS many FROM (SELECT interval '1 day' AS i FROM generate_series(1, 100000)) AS d;
+----
+many
+t
+
+
+query
+SELECT count(*) AS groups, count(DISTINCT total) AS totals, min(total) AS total FROM (SELECT g % 1000 AS k, sum(make_interval(days => 1, secs => g % 7)) AS total FROM generate_series(0, 6999) AS g GROUP BY g % 1000) AS s;
+----
+groups	totals	total
+1000	1	7 days 00:00:21
+
+
+query
+SELECT sum(x) AS numbers FROM (VALUES (1), (2)) AS v(x);
+----
+numbers
+3
+
+
+statement error (22008)
+SELECT sum(i) FROM (VALUES (interval '2147483647 days'), (interval '1 day')) AS v(i);
+
+
+statement ok
+DROP TABLE soi;

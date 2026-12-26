@@ -57,6 +57,7 @@ struct ServerDirectory {
   std::string temp;
 };
 
+std::string ResolvedPath(const std::string& path);
 duckdb::FileSystem& StorageFileSystem();
 bool RemoveTree(const std::string& path) noexcept;
 void BeginStorageWork() noexcept;

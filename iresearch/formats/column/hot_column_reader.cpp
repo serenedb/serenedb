@@ -40,7 +40,6 @@
 #include "iresearch/formats/column/codecs/numeric/bitpacking_blocks.hpp"
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/immutable_payloads.hpp"
-#include "iresearch/formats/column/row_totals.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -94,9 +93,8 @@ void CollectNumeric(duckdb::BaseStatistics& stats, const ChunkView& chunk) {
       writer.Merge(stats);
       stats.SetNullCount(chunk.count - valid);
       if (duckdb::BaseStatistics::TotalOf(stats.GetType()) ==
-            duckdb::StatsTotal::VALUES &&
-          SumFits(stats, chunk.count)) {
-        stats.SetTotal(duckdb::hugeint_t::FromInt128(measured.sum));
+          duckdb::StatsTotal::VALUES) {
+        duckdb::NumericStats::SetSum(stats, measured.sum, chunk.count);
       }
       return;
     }
@@ -220,8 +218,10 @@ duckdb::BaseStatistics HotChunkStats::Get(const duckdb::LogicalType& type,
                                           const WriteChunk& chunk) {
   const auto collect = [&] {
     auto stats = ChunkStatistics(type, chunk.data, chunk.count);
-    if (!stats.HasAdditiveStatistics()) {
-      RowTotals{{{&chunk, 1}, chunk.count}}.SetNext(stats, chunk.count);
+    if (!stats.NullCount().IsValid()) {
+      stats.SetNullCount(
+        chunk.count -
+        duckdb::FlatVector::Validity(chunk.data).CountValid(chunk.count));
     }
     return stats;
   };

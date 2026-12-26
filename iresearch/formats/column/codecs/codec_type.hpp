@@ -30,8 +30,6 @@
 
 namespace irs::codecs {
 
-inline constexpr size_t kBlockValues = 1024;
-
 using CodecSet = std::bitset<std::to_underlying(
   duckdb::CompressionType::COMPRESSION_SERENEDB_COUNT)>;
 

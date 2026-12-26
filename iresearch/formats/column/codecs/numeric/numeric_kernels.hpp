@@ -33,7 +33,6 @@
 #include <type_traits>
 #include <utility>
 
-#include "iresearch/formats/column/codecs/codec_type.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/dispatch.hpp"
@@ -548,7 +547,7 @@ uint32_t ExpandRuns(std::span<const uint32_t> ends, const U* values,
   return run;
 }
 
-using codecs::kBlockValues;
+inline constexpr size_t kBlockValues = 1024;
 
 template<typename U>
 using LaneWord = std::conditional_t<sizeof(U) == 8, uint64_t, uint32_t>;

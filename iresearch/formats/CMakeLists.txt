@@ -39,7 +39,6 @@ target_sources(
         column/norms_writer.cpp
         column/segment_norms.cpp
         column/read_context.cpp
-        column/row_totals.cpp
         column/variant_column_reader.cpp
         format_utils.cpp
         index/field_writer.cpp

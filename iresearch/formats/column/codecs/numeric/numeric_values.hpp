@@ -58,9 +58,6 @@ class Values final : public State {
 
   explicit Values(ColumnDataCheckpointData& data)
     : _chunks{data.rows.chunks}, _sums{data.sums} {
-    if (_sums) {
-      _sums->resize((data.rows.count + kBlockValues - 1) / kBlockValues);
-    }
     if (!ReadInPlace()) {
       Gather(data.rows.count);
     }
@@ -70,9 +67,6 @@ class Values final : public State {
   Values(ColumnDataCheckpointData& data, std::span<const U> run_values,
          std::span<const uint32_t> run_rows)
     : _chunks{data.rows.chunks}, _sums{data.sums} {
-    if (_sums) {
-      _sums->resize((data.rows.count + kBlockValues - 1) / kBlockValues);
-    }
     SDB_VERIFY(ReadInPlace());
     MeasureRuns(run_values, run_rows);
   }
@@ -90,6 +84,8 @@ class Values final : public State {
   }
 
   size_t Size() const noexcept { return _size; }
+
+  duckdb::hugeint_t Sum() const noexcept { return _sum; }
 
   bool Usable() const noexcept { return _any_valid; }
 
@@ -225,6 +221,9 @@ class Values final : public State {
     if (stats.GetStatsType() == duckdb::StatisticsType::NUMERIC_STATS) {
       _stats.Merge(stats);
     }
+    if (_sums) {
+      duckdb::NumericStats::SetSum(stats, _sum, _size);
+    }
     return stats;
   }
 
@@ -282,18 +281,10 @@ class Values final : public State {
     }
   }
 
-  void AddToSum(size_t block, absl::int128 values) {
-    if (_sums) {
-      (*_sums)[block] += values;
-    }
-  }
-
   void StartWith(U first) {
     absl::c_fill(_owned, first);
-    for (size_t row = 0; row < _owned.size(); row += kBlockValues) {
-      AddToSum(row / kBlockValues,
-               absl::int128{static_cast<Ordered>(first)} *
-                 -absl::int128{std::min(kBlockValues, _owned.size() - row)});
+    if (_sums) {
+      _sum -= SumOfRun(static_cast<Ordered>(first), _owned.size());
     }
     _last = first;
     _any_valid = true;
@@ -319,7 +310,7 @@ class Values final : public State {
                             });
       if (filled.rows != 0) {
         MarkNulls(at + row, at + end);
-        AddToSum(block, -filled.sum);
+        _sum -= filled.sum;
       }
       row = end;
     }
@@ -379,7 +370,7 @@ class Values final : public State {
         _sums ? MeasureBlock<kSigned>(values, count)
               : MeasureBlock<kSigned, false>(values, count);
       _bounds[b] = bounds;
-      AddToSum(b, sum);
+      _sum += sum;
       runs += (b == 0 || values[0] != last) + changes;
       stepped = stepped && EveryStepIs(values, count, last, _step);
       last = values[count - 1];
@@ -423,25 +414,19 @@ class Values final : public State {
         ++r;
       }
       BlockBounds<U> bounds{values[r], values[r]};
-      size_t row = first;
-      absl::int128 sum = 0;
-      const auto add = [&](size_t stop) {
-        sum += absl::int128{static_cast<Ordered>(values[r])} *
-               absl::int128{stop - row};
-        row = stop;
-      };
       for (; r + 1 < count && run_rows[r + 1] < end; ++r) {
-        add(run_rows[r + 1]);
         const U value = values[r + 1];
         bounds.lo = Less(value, bounds.lo) ? value : bounds.lo;
         bounds.hi = Less(bounds.hi, value) ? value : bounds.hi;
       }
-      add(end);
-      AddToSum(b, sum);
       _bounds[b] = bounds;
       ExtendBounds(b, bounds);
     }
     SDB_ASSERT(count > 1 && count < _size);
+    for (size_t i = 0; _sums && i < count; ++i) {
+      const auto end = i + 1 < count ? run_rows[i + 1] : _size;
+      _sum += SumOfRun(static_cast<Ordered>(values[i]), end - run_rows[i]);
+    }
     _first = values[0];
     _runs = static_cast<uint32_t>(count);
     UpdateStatsBounds();
@@ -629,7 +614,8 @@ class Values final : public State {
   }
 
   std::span<const WriteChunk> _chunks;
-  FrameSums* _sums = nullptr;
+  bool _sums;
+  duckdb::hugeint_t _sum{0};
   duckdb::StatsWriter<T> _stats;
   std::vector<const U*> _blocks;
   std::vector<BlockBounds<U>> _bounds;

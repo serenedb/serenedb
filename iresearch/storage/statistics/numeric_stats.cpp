@@ -347,6 +347,23 @@ void NumericStats::SetMax(BaseStatistics& stats, const Value& new_max) {
   SetNumericValueInternal(new_max, stats.GetType(), data.max, data.has_max);
 }
 
+void NumericStats::SetSum(BaseStatistics& stats, hugeint_t sum, idx_t rows) {
+  if (stats.GetType().InternalType() == PhysicalType::INT128) {
+    if (!HasMinMax(stats)) {
+      return;
+    }
+    const auto min = GetMinUnsafe<hugeint_t>(stats);
+    const auto max = GetMaxUnsafe<hugeint_t>(stats);
+    const auto count = Hugeint::Convert(rows);
+    hugeint_t bound;
+    if (min <= max && (!Hugeint::TryMultiply(min, count, bound) ||
+                       !Hugeint::TryMultiply(max, count, bound))) {
+      return;
+    }
+  }
+  stats.SetTotal(sum);
+}
+
 Value NumericValueUnionToValueInternal(const LogicalType& type,
                                        const NumericValueUnion& val) {
   switch (type.InternalType()) {

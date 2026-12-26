@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <absl/numeric/int128.h>
-
 #include <algorithm>
 #include <bit>
 #include <cstdint>
@@ -120,8 +118,18 @@ template<typename V>
 struct BlockMeasure {
   BlockBounds<V> bounds;
   uint32_t changes = 0;
-  absl::int128 sum = 0;
+  duckdb::hugeint_t sum{0};
 };
+
+template<typename T>
+IRS_FORCE_INLINE duckdb::hugeint_t SumOfRun(T value, uint64_t rows) noexcept {
+  const auto count = duckdb::Hugeint::Convert(rows);
+  if constexpr (std::is_same_v<T, duckdb::hugeint_t>) {
+    return value * count;
+  } else {
+    return duckdb::Hugeint::Convert(value) * count;
+  }
+}
 
 template<bool kSigned, bool kSums = true, typename V>
 BlockMeasure<V> MeasureBlock(const V* values, size_t count) noexcept {
@@ -130,8 +138,7 @@ BlockMeasure<V> MeasureBlock(const V* values, size_t count) noexcept {
   const auto first = static_cast<Ordered>(values[0]);
   if (values[0] == values[count - 1] &&
       std::memcmp(values, values + 1, (count - 1) * sizeof(V)) == 0) {
-    return {.bounds = {values[0], values[0]},
-            .sum = absl::int128{first} * absl::int128{count}};
+    return {.bounds = {values[0], values[0]}, .sum = SumOfRun(first, count)};
   }
   if constexpr (sizeof(V) < sizeof(uint32_t)) {
     uint16_t same = 0;
@@ -144,7 +151,7 @@ BlockMeasure<V> MeasureBlock(const V* values, size_t count) noexcept {
     }
     return {.bounds = BoundsOf<kSigned>(values, count),
             .changes = static_cast<uint32_t>(count - 1 - same),
-            .sum = sum};
+            .sum = duckdb::Hugeint::Convert(sum)};
   } else {
     constexpr int kHalf = 4 * sizeof(V);
     constexpr auto kSign = V{kSigned && sizeof(V) > sizeof(uint32_t)}
@@ -165,11 +172,12 @@ BlockMeasure<V> MeasureBlock(const V* values, size_t count) noexcept {
         high += static_cast<Half>(value ^ kSign) >> kHalf;
       }
     }
-    const auto least = (absl::int128{high} << kHalf) -
-                       absl::int128{absl::uint128{kSign} * count};
+    const auto least =
+      SumOfRun(high, uint64_t{1} << kHalf) - SumOfRun(kSign, count);
+    const auto rest = static_cast<V>(low - static_cast<V>(least.lower));
     return {.bounds = {static_cast<V>(lo), static_cast<V>(hi)},
             .changes = static_cast<uint32_t>(count - 1 - same),
-            .sum = least + static_cast<V>(low - static_cast<V>(least))};
+            .sum = least + duckdb::Hugeint::Convert(rest)};
   }
 }
 
@@ -181,7 +189,7 @@ IRS_FORCE_INLINE BlockMeasure<V> MeasureValid(
   using Wide = std::conditional_t<kSigned, int64_t, uint64_t>;
   auto lo = std::numeric_limits<Ordered>::max();
   auto hi = std::numeric_limits<Ordered>::lowest();
-  absl::int128 sum = 0;
+  duckdb::hugeint_t sum{0};
   duckdb::ForEachWord(
     validity, first, end,
     [&](size_t row, size_t rows, duckdb::validity_t valid) IRS_FORCE_INLINE {
@@ -205,9 +213,9 @@ IRS_FORCE_INLINE BlockMeasure<V> MeasureValid(
           high += wide;
         }
       }
-      sum += sizeof(V) == sizeof(Wide)
-               ? (absl::int128{high} << 32) + absl::int128{low}
-               : absl::int128{high};
+      sum += sizeof(V) == sizeof(Wide) ? SumOfRun(high, uint64_t{1} << 32) +
+                                           duckdb::Hugeint::Convert(low)
+                                       : duckdb::Hugeint::Convert(high);
     });
   return {.bounds = {static_cast<V>(lo), static_cast<V>(hi)}, .sum = sum};
 }
@@ -218,10 +226,24 @@ inline constexpr bool kHasSum =
   (std::is_integral_v<T> && !std::is_same_v<T, bool>);
 
 template<typename T>
+duckdb::hugeint_t SumOf(const T* values, size_t count) noexcept {
+  if constexpr (std::is_same_v<T, duckdb::hugeint_t>) {
+    duckdb::hugeint_t sum{0};
+    for (size_t i = 0; i < count; ++i) {
+      sum += values[i];
+    }
+    return sum;
+  } else {
+    const auto* bits = reinterpret_cast<const std::make_unsigned_t<T>*>(values);
+    return MeasureBlock<std::is_signed_v<T>>(bits, count).sum;
+  }
+}
+
+template<typename T>
 struct RowMeasure {
   T lo;
   T hi;
-  absl::int128 sum;
+  duckdb::hugeint_t sum;
 };
 
 template<typename T>
@@ -232,17 +254,16 @@ IRS_FORCE_INLINE RowMeasure<T> MeasureRows(const T* values,
   if constexpr (std::is_same_v<T, duckdb::hugeint_t>) {
     T lo = duckdb::NumericLimits<T>::Maximum();
     T hi = duckdb::NumericLimits<T>::Minimum();
-    absl::uint128 sum = 0;
+    duckdb::hugeint_t sum{0};
     for (size_t row = first; row < end; ++row) {
       if (all_valid || validity.RowIsValidUnsafe(row)) {
         const T value = values[row];
         lo = std::min(lo, value);
         hi = std::max(hi, value);
-        sum +=
-          absl::MakeUint128(static_cast<uint64_t>(value.upper), value.lower);
+        sum += value;
       }
     }
-    return {lo, hi, static_cast<absl::int128>(sum)};
+    return {lo, hi, sum};
   } else {
     constexpr bool kSigned = std::is_signed_v<T>;
     const auto* bits = reinterpret_cast<const std::make_unsigned_t<T>*>(values);
@@ -258,7 +279,7 @@ inline constexpr size_t kFillSlack = duckdb::ValidityMask::BITS_PER_VALUE;
 
 struct FilledNulls {
   size_t rows = 0;
-  absl::int128 sum = 0;
+  duckdb::hugeint_t sum{0};
 };
 
 template<typename Ordered, bool kSums, typename V, typename At>
@@ -276,7 +297,7 @@ FilledNulls FillNulls(V* out, size_t rows, duckdb::validity_t valid, V& before,
       last = i == next ? last : out[i - 1];
       out[i] = last;
       if constexpr (kSums) {
-        filled.sum += static_cast<Ordered>(last);
+        filled.sum += duckdb::Hugeint::Convert(static_cast<Ordered>(last));
       }
       next = i + 1;
     });
@@ -285,8 +306,7 @@ FilledNulls FillNulls(V* out, size_t rows, duckdb::validity_t valid, V& before,
   }
   const auto fill = [&](size_t i) {
     if constexpr (kSums) {
-      filled.sum +=
-        absl::int128{static_cast<Ordered>(last)} * absl::int128{i - next};
+      filled.sum += SumOfRun(static_cast<Ordered>(last), i - next);
       next = i + 1;
     }
   };

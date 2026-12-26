@@ -67,6 +67,7 @@ struct NumericStats {
   static void SetMin(BaseStatistics& stats, const Value& val);
   //! Sets the max value of the statistics
   static void SetMax(BaseStatistics& stats, const Value& val);
+  static void SetSum(BaseStatistics& stats, hugeint_t sum, idx_t rows);
 
   template<typename T>
   static void SetMax(BaseStatistics& stats, T val) {

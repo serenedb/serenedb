@@ -39,6 +39,7 @@
 #include <span>
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
+#include "iresearch/formats/column/codecs/numeric/bitpacking_blocks.hpp"
 #include "iresearch/formats/column/codecs/numeric_axis.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -186,7 +187,8 @@ struct FixedSizeAppender {
 
   static void Begin(CompressedSegment&) {}
 
-  static idx_t Append(ColumnDataCheckpointData&, CompressedSegment& segment,
+  static idx_t Append(ColumnDataCheckpointData& column,
+                      CompressedSegment& segment,
                       const duckdb::UnifiedVectorFormat& data, idx_t offset,
                       idx_t count) {
     constexpr idx_t kMaxRows = kBlockSize / sizeof(T);
@@ -204,6 +206,15 @@ struct FixedSizeAppender {
     } else {
       SegmentStats stats{segment.stats};
       Copy(stats, data, source, target, offset, copy);
+    }
+    if constexpr (kStats && numeric::kHasSum<T>) {
+      if (column.sums && copy != 0) {
+        SDB_ASSERT(!data.sel->IsSet());
+        const auto nulls =
+          copy - duckdb::CountValid(data.validity, offset, offset + copy);
+        segment.sum += numeric::SumOf(target, copy) -
+                       numeric::SumOfRun(duckdb::NullValue<T>(), nulls);
+      }
     }
     segment.count += copy;
     return copy;

@@ -34,6 +34,7 @@
 #include <type_traits>
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
+#include "iresearch/formats/column/codecs/numeric/bitpacking_blocks.hpp"
 #include "iresearch/formats/column/codecs/numeric_axis.hpp"
 #include "iresearch/formats/column/filter_selection.hpp"
 #include "iresearch/utils/assert.hpp"
@@ -257,8 +258,9 @@ constexpr Codec kValidity{
 };
 
 template<typename T>
-bool EveryValueIsEqual(std::span<const WriteChunk> chunks,
+bool EveryValueIsEqual(const ColumnDataCheckpointData& data,
                        duckdb::BaseStatistics& stats, std::string_view& bytes) {
+  const auto chunks = data.rows.chunks;
   if constexpr (kStored<T>) {
     duckdb::StatsWriter<T> writer{stats.GetType()};
     const T* first = nullptr;
@@ -290,17 +292,28 @@ bool EveryValueIsEqual(std::span<const WriteChunk> chunks,
     if (stats.GetStatsType() != duckdb::StatisticsType::NUMERIC_STATS) {
       return false;
     }
+    uint64_t valid = 0;
     for (const auto& chunk : chunks) {
       for (const auto value : chunk.data.Values<T>()) {
         if (!value.IsValid()) {
           stats.SetHasNullFast();
           continue;
         }
+        ++valid;
         stats.SetHasNoNullFast();
         stats.UpdateNumericStats<T>(value.GetValue());
       }
       if (!duckdb::NumericStats::IsConstant(stats)) {
         return false;
+      }
+    }
+    if constexpr (numeric::kHasSum<T>) {
+      if (data.sums) {
+        duckdb::NumericStats::SetSum(
+          stats,
+          numeric::SumOfRun(duckdb::NumericStats::GetMinUnsafe<T>(stats),
+                            valid),
+          data.rows.count);
       }
     }
     return true;
@@ -316,9 +329,9 @@ bool CompressRows(const Codec& codec, ColumnDataCheckpointData& data) {
   const auto physical = data.type.InternalType();
   const bool constant =
     physical == duckdb::PhysicalType::VARCHAR
-      ? EveryValueIsEqual<duckdb::string_t>(data.rows.chunks, stats, bytes)
+      ? EveryValueIsEqual<duckdb::string_t>(data, stats, bytes)
       : Resolve<NumericAxis>(physical, [&]<typename T>() {
-          return EveryValueIsEqual<T>(data.rows.chunks, stats, bytes);
+          return EveryValueIsEqual<T>(data, stats, bytes);
         });
   if (!constant) {
     return false;

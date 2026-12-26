@@ -27,7 +27,9 @@
 #include <iresearch/common/bitpacking.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/types.hpp>
+#include <iresearch/common/types/validity_range.hpp>
 #include <iresearch/common/vector/array_vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/immutable_strings.hpp>
 #include <iresearch/common/vector/list_vector.hpp>
 #include <iresearch/common/vector/string_vector.hpp>
@@ -47,7 +49,6 @@
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/col_writer.hpp"
 #include "iresearch/formats/column/immutable_payloads.hpp"
-#include "iresearch/formats/column/row_totals.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/math_utils.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -239,6 +240,21 @@ void EmitEmptyValidity(uint64_t rows, std::vector<ColumnBlockMeta>& sink) {
   sink.push_back(std::move(m));
 }
 
+uint64_t CountNulls(const WriteRows& rows, uint64_t begin, uint64_t end) {
+  uint64_t nulls = 0;
+  uint64_t row = 0;
+  for (const auto& chunk : rows.chunks) {
+    const auto from = std::max(begin, row);
+    const auto to = std::min(end, row + chunk.count);
+    if (from < to) {
+      const auto& validity = duckdb::FlatVector::Validity(chunk.data);
+      nulls += to - from - duckdb::CountValid(validity, from - row, to - row);
+    }
+    row += chunk.count;
+  }
+  return nulls;
+}
+
 void DropAllValidMask(WriteChunk& chunk) {
   auto& validity = duckdb::FlatVector::ValidityMutable(chunk.data);
   if (validity.CheckAllValid(chunk.count)) {
@@ -265,7 +281,7 @@ bool ColumnWriter::Compress(const duckdb::LogicalType& type,
   bool flushed = false;
   bool needs_validity = false;
   const bool top_level = &sink == &_meta.data;
-  RowTotals totals{rows};
+  uint64_t written = 0;
   std::string shared;
   SharedBlock staged;
   const auto flush = [&](const codecs::Codec& codec,
@@ -282,7 +298,10 @@ bool ColumnWriter::Compress(const duckdb::LogicalType& type,
       shared = shared_bytes;
     }
     if (top_level) {
-      totals.SetNext(stats, block_rows);
+      const auto end = written + block_rows;
+      stats.SetNullCount(stats.CanHaveNull() ? CountNulls(rows, written, end)
+                                             : 0);
+      written = end;
     }
     SDB_IF_FAILURE("irs::ColumnWriterOmitsTotals") {
       stats.ResetAdditiveStatistics();
@@ -299,10 +318,8 @@ bool ColumnWriter::Compress(const duckdb::LogicalType& type,
     .tuning = tuning,
     .disabled = _disabled,
     .rows = rows,
-    .sums = top_level && duckdb::BaseStatistics::TotalOf(type) ==
-                           duckdb::StatsTotal::VALUES
-              ? &totals.Frames()
-              : nullptr,
+    .sums = top_level &&
+            duckdb::BaseStatistics::TotalOf(type) == duckdb::StatsTotal::VALUES,
   };
   codecs::Compress(Enabled(method, type) ? method : COMPRESSION_AUTO, data);
   return flushed && !needs_validity;

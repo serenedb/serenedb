@@ -1,10 +1,22 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/formats/raw_predicates.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -17,33 +29,44 @@ class Expression;
 struct LikeMatcher;
 struct LikeSegment;
 
-enum class RawPredicateKind : uint8_t { COMPARE, IS_NULL, IS_NOT_NULL, LIKE, NOT_LIKE };
+enum class RawPredicateKind : uint8_t {
+  COMPARE,
+  IS_NULL,
+  IS_NOT_NULL,
+  LIKE,
+  NOT_LIKE,
+};
 
 struct RawPredicate {
-	RawPredicateKind kind;
-	ExpressionType compare = ExpressionType::INVALID;
-	std::vector<std::string> values;
-	bool anchored_start = false;
-	bool anchored_end = false;
-	std::shared_ptr<const LikeMatcher> like;
+  RawPredicateKind kind;
+  ExpressionType compare = ExpressionType::INVALID;
+  std::vector<std::string> values;
+  bool anchored_start = false;
+  bool anchored_end = false;
+  std::shared_ptr<const LikeMatcher> like;
 };
 
-bool CollectRawPattern(const Expression &expr, bool negated, std::vector<RawPredicate> &out);
-bool CollectRawPredicates(const Expression &expr, bool string_column, std::vector<RawPredicate> &out);
-bool RawPasses(const std::vector<RawPredicate> &predicates, const char *value, idx_t size, bool null);
+bool CollectRawPattern(const Expression& expr, bool negated,
+                       std::vector<RawPredicate>& out);
+bool CollectRawPredicates(const Expression& expr, bool string_column,
+                          std::vector<RawPredicate>& out);
+bool RawPasses(const std::vector<RawPredicate>& predicates, const char* value,
+               idx_t size, bool null);
 
 class RawContains {
-public:
-	explicit RawContains(std::shared_ptr<const LikeMatcher> like);
-	~RawContains();
+ public:
+  explicit RawContains(std::shared_ptr<const LikeMatcher> like);
+  ~RawContains();
 
-	static std::shared_ptr<RawContains> TryCreate(const std::vector<RawPredicate> &predicates);
+  static std::shared_ptr<RawContains> TryCreate(
+    const std::vector<RawPredicate>& predicates);
 
-	const LikeSegment &Needle() const;
-	idx_t Find(const char *base, const uint32_t *starts, const uint32_t *ends, idx_t count, uint32_t *matches) const;
+  const LikeSegment& Needle() const;
+  idx_t Find(const char* base, const uint32_t* starts, const uint32_t* ends,
+             idx_t count, uint32_t* matches) const;
 
-private:
-	const std::shared_ptr<const LikeMatcher> like;
+ private:
+  const std::shared_ptr<const LikeMatcher> like;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

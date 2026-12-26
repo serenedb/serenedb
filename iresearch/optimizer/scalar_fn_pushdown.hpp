@@ -1,32 +1,42 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/optimizer/scalar_fn_pushdown.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
+
 #include "iresearch/optimizer/type_pushdown.hpp"
 
 namespace duckdb {
 
 struct ScalarFnCollect final : LogicalOperatorVisitor {
-	static constexpr bool CASTS = false;
+  static constexpr bool CASTS = false;
 
-	Analyses &analyses;
-	const Projections &projections;
-	optional_ptr<const LogicalOperator> reader;
-	bool some_rows = false;
+  Analyses& analyses;
+  const Projections& projections;
+  optional_ptr<const LogicalOperator> reader;
+  bool some_rows = false;
 
-	ScalarFnCollect(Analyses &analyses, const Projections &projections);
-	void VisitOperator(LogicalOperator &op) override;
-	std::unique_ptr<Expression> VisitReplace(BoundCaseExpression &expr, std::unique_ptr<Expression> *ptr) override;
-	std::unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expr, std::unique_ptr<Expression> *ptr) override;
-	std::unique_ptr<Expression> VisitReplace(BoundConjunctionExpression &expr, std::unique_ptr<Expression> *ptr) override;
-	std::unique_ptr<Expression> VisitReplace(BoundFunctionExpression &expr, std::unique_ptr<Expression> *ptr) override;
-	std::unique_ptr<Expression> VisitReplace(BoundOperatorExpression &expr, std::unique_ptr<Expression> *ptr) override;
-	std::unique_ptr<Expression> VisitBranches(std::unique_ptr<Expression> *ptr);
+  ScalarFnCollect(Analyses& analyses, const Projections& projections);
+  void VisitOperator(LogicalOperator& op) override;
+  std::unique_ptr<Expression> VisitReplace(
+    BoundCaseExpression& expr, std::unique_ptr<Expression>* ptr) override;
+  std::unique_ptr<Expression> VisitReplace(
+    BoundColumnRefExpression& expr, std::unique_ptr<Expression>* ptr) override;
+  std::unique_ptr<Expression> VisitReplace(
+    BoundConjunctionExpression& expr,
+    std::unique_ptr<Expression>* ptr) override;
+  std::unique_ptr<Expression> VisitReplace(
+    BoundFunctionExpression& expr, std::unique_ptr<Expression>* ptr) override;
+  std::unique_ptr<Expression> VisitReplace(
+    BoundOperatorExpression& expr, std::unique_ptr<Expression>* ptr) override;
+  std::unique_ptr<Expression> VisitBranches(std::unique_ptr<Expression>* ptr);
 };
 
 /*
@@ -35,24 +45,28 @@ struct ScalarFnCollect final : LogicalOperatorVisitor {
  * columns and logical projections referencing this column.
  */
 struct ScalarFnReplace final : LogicalOperatorVisitor {
-	Analyses &analyses;
-	const Projections &projections;
+  Analyses& analyses;
+  const Projections& projections;
 
-	ScalarFnReplace(Analyses &analyses, const Projections &aliases);
-	void VisitOperator(LogicalOperator &op) override;
-	std::unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expr, std::unique_ptr<Expression> *ptr) override;
-	std::unique_ptr<Expression> VisitReplace(BoundFunctionExpression &expr, std::unique_ptr<Expression> *ptr) override;
+  ScalarFnReplace(Analyses& analyses, const Projections& aliases);
+  void VisitOperator(LogicalOperator& op) override;
+  std::unique_ptr<Expression> VisitReplace(
+    BoundColumnRefExpression& expr, std::unique_ptr<Expression>* ptr) override;
+  std::unique_ptr<Expression> VisitReplace(
+    BoundFunctionExpression& expr, std::unique_ptr<Expression>* ptr) override;
 };
 
 class ScalarFnPushdown {
-public:
-	explicit inline ScalarFnPushdown(ClientContext &context) : context(context) {
-	}
-	std::unique_ptr<LogicalOperator> Optimize(std::unique_ptr<LogicalOperator> op) {
-		return PushdownOptimize<ScalarFnCollect, ScalarFnReplace>(context, std::move(op));
-	}
+ public:
+  explicit inline ScalarFnPushdown(ClientContext& context) : context(context) {}
+  std::unique_ptr<LogicalOperator> Optimize(
+    std::unique_ptr<LogicalOperator> op) {
+    return PushdownOptimize<ScalarFnCollect, ScalarFnReplace>(context,
+                                                              std::move(op));
+  }
 
-private:
-	ClientContext &context;
+ private:
+  ClientContext& context;
 };
-} // namespace duckdb
+
+}  // namespace duckdb

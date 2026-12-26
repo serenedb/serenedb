@@ -25,34 +25,39 @@
 
 namespace duckdb {
 
-void RegexpReplaceConstant::Execute(const Vector &strings, string_t replace, RegexLocalState &lstate, Vector &result) {
-	const auto &re = lstate.constant_pattern;
-	const duckdb_re2::StringPiece rewrite(replace.GetData(), replace.GetSize());
-	bool rewrite_checked = false;
-	const int nvec = 1 + duckdb_re2::RE2::MaxSubmatch(rewrite);
-	StringVector::AddHeapReference(result, strings);
-	std::string buffer;
-	duckdb_re2::StringPiece vec[10];
-	auto &matcher = lstate.Matcher(nvec);
-	UnaryExecutor::Execute<string_t, string_t>(strings, result, [&](const string_t &input) {
-		if (!rewrite_checked) {
-			std::string rewrite_error;
-			if (!re.CheckRewriteString(rewrite, &rewrite_error)) {
-				throw InvalidInputException("Invalid replacement string for regexp_replace: %s", rewrite_error);
-			}
-			rewrite_checked = true;
-		}
-		if (!matcher.Match(duckdb_re2::StringPiece(input.GetData(), input.GetSize()), vec)) {
-			return input;
-		}
-		const auto match_begin = static_cast<idx_t>(vec[0].data() - input.GetData());
-		const auto match_end = match_begin + vec[0].size();
-		buffer.assign(input.GetData(), match_begin);
-		re.Rewrite(&buffer, rewrite, vec, nvec);
-		buffer.append(input.GetData() + match_end, input.GetSize() - match_end);
-		regexp_util::VerifyUTF8Result(re, buffer.data(), buffer.size());
-		return StringVector::AddString(result, buffer);
-	});
+void RegexpReplaceConstant::Execute(const Vector& strings, string_t replace,
+                                    RegexLocalState& lstate, Vector& result) {
+  const auto& re = lstate.constant_pattern;
+  const re2::StringPiece rewrite(replace.GetData(), replace.GetSize());
+  bool rewrite_checked = false;
+  const int nvec = 1 + re2::RE2::MaxSubmatch(rewrite);
+  StringVector::AddHeapReference(result, strings);
+  std::string buffer;
+  re2::StringPiece vec[10];
+  auto& matcher = lstate.Matcher(nvec);
+  UnaryExecutor::Execute<string_t, string_t>(
+    strings, result, [&](const string_t& input) {
+      if (!rewrite_checked) {
+        std::string rewrite_error;
+        if (!re.CheckRewriteString(rewrite, &rewrite_error)) {
+          throw InvalidInputException(
+            "Invalid replacement string for regexp_replace: %s", rewrite_error);
+        }
+        rewrite_checked = true;
+      }
+      if (!matcher.Match(re2::StringPiece(input.GetData(), input.GetSize()),
+                         vec)) {
+        return input;
+      }
+      const auto match_begin =
+        static_cast<idx_t>(vec[0].data() - input.GetData());
+      const auto match_end = match_begin + vec[0].size();
+      buffer.assign(input.GetData(), match_begin);
+      re.Rewrite(&buffer, rewrite, vec, nvec);
+      buffer.append(input.GetData() + match_end, input.GetSize() - match_end);
+      regexp_util::VerifyUTF8Result(re, buffer.data(), buffer.size());
+      return StringVector::AddString(result, buffer);
+    });
 }
 
-} // namespace duckdb
+}  // namespace duckdb

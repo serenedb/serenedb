@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/scan/scan_bind.h"
+#include "connector/scan/scan_bind.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -46,17 +46,17 @@
 #include <magic_enum/magic_enum.hpp>
 #include <ranges>
 
-#include "catalog/plan_uses.h"
-#include "catalog/transaction.h"
-#include "catalog/view.h"
-#include "connector/optimizer/iresearch_plan.h"
-#include "connector/scan/deferred_check.h"
-#include "connector/scan/scan_function.h"
+#include "catalog/plan_uses.hpp"
+#include "catalog/transaction.hpp"
+#include "catalog/view.hpp"
+#include "connector/optimizer/iresearch_plan.hpp"
+#include "connector/scan/deferred_check.hpp"
+#include "connector/scan/scan_function.hpp"
 #include "connector/search_filter_builder.hpp"
-#include "connector/table_columns.h"
-#include "search/scorer_options.h"
-#include "search/store.h"
-#include "search/writes.h"
+#include "connector/table_columns.hpp"
+#include "search/scorer_options.hpp"
+#include "search/store.hpp"
+#include "search/writes.hpp"
 
 namespace sdb::connector {
 namespace {

@@ -53,25 +53,14 @@ enum class StatisticsType : uint8_t {
 
 struct ExtraStatsData {
   virtual ~ExtraStatsData() = default;
-
-  template<typename TARGET>
-  TARGET& Cast() {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<TARGET&>(*this);
-  }
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<const TARGET&>(*this);
-  }
 };
 
 class BaseStatistics {
   friend struct NumericStats;
   friend struct StringStats;
   friend struct StructStats;
-  friend struct ListStats;
-  friend struct ArrayStats;
+  template<typename TYPE>
+  friend struct ElementStats;
   friend struct GeometryStats;
   friend struct VariantStats;
 

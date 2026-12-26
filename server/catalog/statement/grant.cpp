@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
+#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
@@ -172,8 +173,9 @@ void ChangeGrants(Change& change, const Object& object,
                             object.header.name));
   }
   const Granting granting{change, object, request, grantor};
-  for (const auto& named : request.columns) {
-    static_cast<void>(RequireColumnOf(change.Context(), object, named.column));
+  irs::containers::FlatHashMap<Oid, AclMode> named;
+  for (const auto& [column, rights] : request.columns) {
+    named[RequireColumnOf(change.Context(), object, column)] |= rights;
   }
   const auto& now = *change.Find(object.header.oid);
   auto header = now.header;
@@ -181,26 +183,22 @@ void ChangeGrants(Change& change, const Object& object,
     GiveGrants(header, owner);
     granting.OnObject(header, request.rights);
   }
-  const auto& of_object = now.header.grants;
   const auto implied =
     request.revoke ? request.rights & kColumnPrivileges : AclMode::NoRights;
-  const bool warns = !granting.MayGrant(implied, of_object);
-  ForEachColumn(object, [&](const auto& column) {
-    auto rights = implied;
-    for (const auto& named : request.columns) {
-      if (named.column == column.name) {
-        rights |= named.rights;
+  if (implied != AclMode::NoRights || !named.empty()) {
+    const auto& of_object = now.header.grants;
+    const bool warns = !granting.MayGrant(implied, of_object);
+    ForEachColumn(object, [&](const auto& column) {
+      const auto it = named.find(column.oid);
+      const auto rights = it == named.end() ? implied : implied | it->second;
+      const auto* part = FindPart(header, column.oid);
+      if (rights != AclMode::NoRights &&
+          (rights != implied || warns || (part && !part->grants.empty()))) {
+        granting.OnColumn(header, of_object, column, rights);
       }
-    }
-    const bool has_grants = absl::c_any_of(header.parts, [&](const Part& part) {
-      return part.oid == column.oid && !part.grants.empty();
     });
-    if (rights != AclMode::NoRights &&
-        (rights != implied || has_grants || warns)) {
-      granting.OnColumn(header, of_object, column, rights);
-    }
-  });
-  DropEmptyParts(header);
+    DropEmptyParts(header);
+  }
   change.Put(now, std::move(header));
 }
 
@@ -296,9 +294,8 @@ void RevokeAll(Change& change, const Object& object, Oid role) {
     request.rights = RightsOf(header.kind).privileges;
   } else {
     ForEachColumn(object, [&](const auto& column) {
-      if (absl::c_any_of(header.parts, [&](const Part& part) {
-            return part.oid == column.oid && is_grantee(part.grants);
-          })) {
+      if (const auto* part = FindPart(header, column.oid);
+          part && is_grantee(part->grants)) {
         request.columns.emplace_back(column.name, kColumnPrivileges);
       }
     });

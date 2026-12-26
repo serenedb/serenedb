@@ -28,6 +28,7 @@
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_materialized_cte.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -53,7 +54,7 @@ void JoinFilterPushdownOptimizer::Optimize(LogicalOperator& op) {
 void JoinFilterPushdownOptimizer::CollectCTEFilters(LogicalOperator& op) {
   if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
     CollectCTEFilters(*op.children[1]);
-    GenerateCTEFilters(op.Cast<LogicalMaterializedCTE>());
+    GenerateCTEFilters(downCast<LogicalMaterializedCTE>(op));
     CollectCTEFilters(*op.children[0]);
     return;
   }
@@ -67,12 +68,12 @@ static void CollectCTEConsumers(
   std::vector<std::reference_wrapper<LogicalCTERef>>& references,
   std::vector<std::reference_wrapper<LogicalComparisonJoin>>& joins) {
   if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
-    auto& ref = op.Cast<LogicalCTERef>();
+    auto& ref = downCast<LogicalCTERef>(op);
     if (ref.cte_index == cte_index) {
       references.push_back(ref);
     }
   } else if (op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
-    joins.push_back(op.Cast<LogicalComparisonJoin>());
+    joins.push_back(downCast<LogicalComparisonJoin>(op));
   }
   for (auto& child : op.children) {
     CollectCTEConsumers(*child, cte_index, references, joins);

@@ -26,6 +26,7 @@
 #include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/function/copy_function.hpp"
 #include "iresearch/pg/types/mapping.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace ext_arrow {
@@ -180,7 +181,7 @@ std::unique_ptr<GlobalFunctionData> ArrowWriteInitializeGlobal(
   ClientContext& context, FunctionData& bind_data,
   const std::string& file_path) {
   auto global_state = std::make_unique<ArrowWriteGlobalState>();
-  auto& arrow_bind = bind_data.Cast<ArrowWriteBindData>();
+  auto& arrow_bind = downCast<ArrowWriteBindData>(bind_data);
 
   auto& fs = FileSystem::GetFileSystem(context);
   global_state->writer = std::make_unique<ArrowStreamWriter>(
@@ -201,7 +202,7 @@ void ArrowWriteFlushCollection(ArrowWriteGlobalState& global_state,
 
 void ArrowWriteFinalize(ClientContext& context, FunctionData& bind_data,
                         GlobalFunctionData& gstate) {
-  auto& global_state = gstate.Cast<ArrowWriteGlobalState>();
+  auto& global_state = downCast<ArrowWriteGlobalState>(gstate);
   if (global_state.combine_buffer) {
     ArrowWriteFlushCollection(global_state,
                               *global_state.writer->NewSerializer(),
@@ -257,10 +258,10 @@ void ArrowWriteAppend(ArrowWriteGlobalState& global_state,
 void ArrowWriteSink(ExecutionContext& context, FunctionData& bind_data_p,
                     GlobalFunctionData& gstate, LocalFunctionData& lstate,
                     DataChunk& input) {
-  auto& global_state = gstate.Cast<ArrowWriteGlobalState>();
-  auto& local_state = lstate.Cast<ArrowWriteLocalState>();
+  auto& global_state = downCast<ArrowWriteGlobalState>(gstate);
+  auto& local_state = downCast<ArrowWriteLocalState>(lstate);
   const auto batch_rows =
-    ArrowWriteBatchRows(bind_data_p.Cast<ArrowWriteBindData>());
+    ArrowWriteBatchRows(downCast<ArrowWriteBindData>(bind_data_p));
   if (!local_state.serializer) {
     local_state.serializer = global_state.writer->NewSerializer();
     local_state.buffer =
@@ -284,8 +285,8 @@ void ArrowWriteSink(ExecutionContext& context, FunctionData& bind_data_p,
 
 void ArrowWriteCombine(ExecutionContext& context, FunctionData& bind_data_p,
                        GlobalFunctionData& gstate, LocalFunctionData& lstate) {
-  auto& global_state = gstate.Cast<ArrowWriteGlobalState>();
-  auto& local_state = lstate.Cast<ArrowWriteLocalState>();
+  auto& global_state = downCast<ArrowWriteGlobalState>(gstate);
+  auto& local_state = downCast<ArrowWriteLocalState>(lstate);
   if (local_state.appender) {
     ArrowWriteFlushAppender(global_state, local_state);
   }
@@ -300,7 +301,7 @@ void ArrowWriteCombine(ExecutionContext& context, FunctionData& bind_data_p,
     global_state.combine_buffer = std::move(local_state.buffer);
   }
   const auto batch_rows =
-    ArrowWriteBatchRows(bind_data_p.Cast<ArrowWriteBindData>());
+    ArrowWriteBatchRows(downCast<ArrowWriteBindData>(bind_data_p));
   if (global_state.combine_buffer->Count() < batch_rows / 2) {
     return;
   }
@@ -311,7 +312,7 @@ void ArrowWriteCombine(ExecutionContext& context, FunctionData& bind_data_p,
 
 optional_idx ArrowWriteDesiredBatchSize(ClientContext& context,
                                         FunctionData& bind_data_p) {
-  auto& bind_data = bind_data_p.Cast<ArrowWriteBindData>();
+  auto& bind_data = downCast<ArrowWriteBindData>(bind_data_p);
   return optional_idx(bind_data.row_group_size);
 }
 
@@ -323,7 +324,7 @@ struct ArrowWriteBatchData : public PreparedBatchData {
 std::unique_ptr<PreparedBatchData> ArrowWritePrepareBatch(
   ClientContext& context, FunctionData& bind_data, GlobalFunctionData& gstate,
   std::unique_ptr<ColumnDataCollection> collection) {
-  auto& global_state = gstate.Cast<ArrowWriteGlobalState>();
+  auto& global_state = downCast<ArrowWriteGlobalState>(gstate);
 
   auto batch = std::make_unique<ArrowWriteBatchData>();
   batch->serializer = global_state.writer->NewSerializer();
@@ -336,8 +337,8 @@ std::unique_ptr<PreparedBatchData> ArrowWritePrepareBatch(
 void ArrowWriteFlushBatch(ClientContext& context, FunctionData& bind_data,
                           GlobalFunctionData& gstate,
                           PreparedBatchData& batch_p) {
-  auto& global_state = gstate.Cast<ArrowWriteGlobalState>();
-  auto& batch = batch_p.Cast<ArrowWriteBatchData>();
+  auto& global_state = downCast<ArrowWriteGlobalState>(gstate);
+  auto& batch = downCast<ArrowWriteBatchData>(batch_p);
   global_state.writer->Flush(*batch.serializer);
 }
 

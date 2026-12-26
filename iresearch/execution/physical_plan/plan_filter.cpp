@@ -14,7 +14,6 @@
 #include "iresearch/execution/operator/filter/physical_filter.hpp"
 #include "iresearch/execution/operator/projection/physical_projection.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/optimizer/matcher/expression_matcher.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
@@ -23,6 +22,7 @@
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -38,7 +38,7 @@ void TrySetMinimum(PhysicalOperator& plan,
     if (!BoundComparisonExpression::IsComparison(*filter)) {
       continue;
     }
-    auto& comparison = filter->Cast<BoundFunctionExpression>();
+    auto& comparison = downCast<BoundFunctionExpression>(*filter);
     ExpressionType type;
     const auto constant =
       ExpressionFilter::TryGetColumnConstantComparison(comparison, type);
@@ -51,7 +51,7 @@ void TrySetMinimum(PhysicalOperator& plan,
                                  ? BoundComparisonExpression::Right(comparison)
                                  : left;
     const auto source = PhysicalHashAggregate::AggregateColumn(
-      plan, column.Cast<BoundReferenceExpression>().Index());
+      plan, downCast<BoundReferenceExpression>(column).Index());
     if (!source.column.IsValid() || source.decompressed ||
         source.column.GetIndex() < data.groups.size() ||
         source.column.GetIndex() >=
@@ -64,7 +64,7 @@ void TrySetMinimum(PhysicalOperator& plan,
       continue;
     }
     const auto& aggregate =
-      data.aggregates[index]->Cast<BoundAggregateExpression>();
+      downCast<BoundAggregateExpression>(*data.aggregates[index]);
     const auto pruned =
       PrunedValue::Of(aggregate.Function(), aggregate.BindInfo().get());
     const auto minimum = pruned ? pruned->Minimum(type, value) : std::nullopt;

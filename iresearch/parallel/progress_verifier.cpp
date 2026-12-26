@@ -24,6 +24,7 @@
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/pipeline.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -56,7 +57,7 @@ std::string ProgressVerifier::OperatorName(const PhysicalOperator& op) {
     // table functions implement progress individually - attribute to the
     // function
     return absl::AsciiStrToUpper(
-      op.Cast<PhysicalTableScan>().function.GetName().GetIdentifierName());
+      downCast<PhysicalTableScan>(op).function.GetName().GetIdentifierName());
   }
   return std::string(PhysicalOperatorToString(op.type));
 }

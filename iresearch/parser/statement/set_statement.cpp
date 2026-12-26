@@ -27,6 +27,7 @@
 #include "catalog/search_path.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -51,7 +52,7 @@ std::string_view PathOf(const Identifier& name, const ParsedExpression& value) {
       value.GetExpressionClass() != ExpressionClass::CONSTANT) {
     return {};
   }
-  const auto& literal = value.Cast<ConstantExpression>().GetLiteral();
+  const auto& literal = downCast<ConstantExpression>(value).GetLiteral();
   return literal.kind == LiteralKind::STRING ? std::string_view{literal.text}
                                              : std::string_view{};
 }

@@ -24,6 +24,7 @@
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/operator/logical_limit.hpp"
 #include "iresearch/planner/sql_export/logical_plan_sql_exporter_internal.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -136,7 +137,7 @@ LimitSQLExporter::LimitExpressionResult LimitSQLExporter::ExportLimitExpression(
   const LogicalPlanVerificationPath& path,
   const LogicalPlanVerificationPath& expression_path) {
   if (expression.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-    auto& column = expression.Cast<BoundColumnRefExpression>();
+    auto& column = downCast<BoundColumnRefExpression>(expression);
     return column.Depth() == 0
              ? ResolveLimitColumn(column.Binding(), input, path)
              : LimitBindingFailure(path);
@@ -180,7 +181,8 @@ LimitSQLExporter::LimitExpressionResult LimitSQLExporter::ExportLimitExpression(
     [&](std::unique_ptr<ParsedExpression>& expr) {
       if (expr->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
         for (auto& entry : replacements) {
-          if (expr->Cast<ColumnRefExpression>().ColumnNames() == entry.first) {
+          if (downCast<ColumnRefExpression>(*expr).ColumnNames() ==
+              entry.first) {
             expr = entry.second->Copy();
             return;
           }

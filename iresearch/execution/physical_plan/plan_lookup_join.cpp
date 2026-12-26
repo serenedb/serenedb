@@ -22,6 +22,7 @@
 #include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/operator/logical_lookup_join.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -30,7 +31,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalLookupJoin& op) {
   auto& ids = CreatePlan(*op.children[0]);
   auto& get = op.GetSource();
   auto lookup = get.function.get_lookup_function(context, get);
-  auto& source_scan = CreatePlan(*op.children[1]).Cast<PhysicalTableScan>();
+  auto& source_scan = downCast<PhysicalTableScan>(CreatePlan(*op.children[1]));
   source_scan.estimated_cardinality = op.estimated_cardinality;
   if (lookup.to_string) {
     source_scan.function.to_string = lookup.to_string;
@@ -41,7 +42,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalLookupJoin& op) {
   std::vector<idx_t> row_id_columns;
   std::vector<std::string> key_names;
   for (auto& expr : op.expressions) {
-    row_id_columns.push_back(expr->Cast<BoundReferenceExpression>().Index());
+    row_id_columns.push_back(downCast<BoundReferenceExpression>(*expr).Index());
     key_names.push_back(expr->ToString());
   }
   return Make<PhysicalLookupJoin>(

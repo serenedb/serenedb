@@ -35,6 +35,7 @@
 #include <iresearch/planner/expression_iterator.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/down_cast.hpp>
 
 namespace sdb::connector {
 
@@ -119,7 +120,8 @@ void NativeIndexSource::BindFiles(duckdb::ClientContext& context,
     }
   }
   _source = BindFastPathSource(context, fast_path);
-  const auto& multi_bd = _source->bind_data->Cast<duckdb::MultiFileBindData>();
+  const auto& multi_bd =
+    irs::utils::downCast<duckdb::MultiFileBindData>(*_source->bind_data);
   if (_paths.empty()) {
     _paths.push_back(multi_bd.file_list->GetFirstFile().path);
   }
@@ -215,7 +217,8 @@ const NativeIndexSource::FileConstants& NativeIndexSource::ConstantsOf(
   if (!inserted || _file_constants.empty()) {
     return constants;
   }
-  const auto& multi_bd = _source->bind_data->Cast<duckdb::MultiFileBindData>();
+  const auto& multi_bd =
+    irs::utils::downCast<duckdb::MultiFileBindData>(*_source->bind_data);
   const auto& path = _paths[file];
   const auto partitions = duckdb::HivePartitioning::Parse(path);
   constants.values.reserve(_file_constants.size());

@@ -26,6 +26,7 @@
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_join.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -189,14 +190,14 @@ bool LogicalOperator::ReturnsOneRow(
     case LogicalOperatorType::LOGICAL_DUMMY_SCAN:
       return true;
     case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
-      return Cast<LogicalAggregate>().groups.empty();
+      return downCast<LogicalAggregate>(*this).groups.empty();
     case LogicalOperatorType::LOGICAL_PROJECTION:
       return children[0]->ReturnsOneRow(one_row_ctes);
     case LogicalOperatorType::LOGICAL_EXPRESSION_GET:
-      return Cast<LogicalExpressionGet>().expressions.size() == 1 &&
+      return downCast<LogicalExpressionGet>(*this).expressions.size() == 1 &&
              children[0]->ReturnsOneRow(one_row_ctes);
     case LogicalOperatorType::LOGICAL_LIMIT: {
-      auto& limit = Cast<LogicalLimit>();
+      auto& limit = downCast<LogicalLimit>(*this);
       const auto is_constant = [](const BoundLimitNode& node, idx_t value) {
         return node.Type() == LimitNodeType::CONSTANT_VALUE &&
                node.GetConstantValue() == value;
@@ -212,13 +213,13 @@ bool LogicalOperator::ReturnsOneRow(
     case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE: {
       auto ctes = one_row_ctes;
       if (children[0]->ReturnsOneRow(ctes)) {
-        ctes.push_back(Cast<LogicalMaterializedCTE>().table_index);
+        ctes.push_back(downCast<LogicalMaterializedCTE>(*this).table_index);
       }
       return children[1]->ReturnsOneRow(ctes);
     }
     case LogicalOperatorType::LOGICAL_CTE_REF:
       return absl::c_linear_search(one_row_ctes,
-                                   Cast<LogicalCTERef>().cte_index);
+                                   downCast<LogicalCTERef>(*this).cte_index);
     default:
       return false;
   }

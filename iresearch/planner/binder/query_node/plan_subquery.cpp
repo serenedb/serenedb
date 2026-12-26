@@ -45,6 +45,7 @@
 #include "iresearch/planner/operator/logical_window.hpp"
 #include "iresearch/planner/subquery/flatten_dependent_join.hpp"
 #include "iresearch/planner/subquery/recursive_dependent_join_planner.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -170,8 +171,9 @@ static std::unique_ptr<Expression> PlanExtremumRewrite(
   std::unique_ptr<Expression> x_is_null =
     std::make_unique<BoundOperatorExpression>(ExpressionType::OPERATOR_IS_NULL,
                                               LogicalType::BOOLEAN);
-  x_is_null->Cast<BoundOperatorExpression>().GetChildrenMutable().push_back(
-    x_expr.Copy());
+  downCast<BoundOperatorExpression>(*x_is_null)
+    .GetChildrenMutable()
+    .push_back(x_expr.Copy());
   current_else = std::make_unique<BoundCaseExpression>(
     std::move(x_is_null), null_val->Copy(), std::move(current_else));
 
@@ -188,7 +190,7 @@ static std::unique_ptr<Expression> PlanExtremumRewrite(
   std::unique_ptr<Expression> count_star_is_null =
     std::make_unique<BoundOperatorExpression>(ExpressionType::OPERATOR_IS_NULL,
                                               LogicalType::BOOLEAN);
-  count_star_is_null->Cast<BoundOperatorExpression>()
+  downCast<BoundOperatorExpression>(*count_star_is_null)
     .GetChildrenMutable()
     .push_back(count_star_ref->Copy());
   current_else = std::make_unique<BoundCaseExpression>(
@@ -740,7 +742,7 @@ bool PlanSubqueryConjunctsSeparately(LogicalFilter& filter,
     child = std::move(conjunct_filter);
   }
   if (remaining.empty()) {
-    auto& top = child->Cast<LogicalFilter>();
+    auto& top = downCast<LogicalFilter>(*child);
     filter.expressions = std::move(top.expressions);
     filter.projection_map = std::move(top.projection_map);
     filter.children[0] = std::move(top.children[0]);
@@ -780,7 +782,7 @@ void RecursiveDependentJoinPlanner::PlanJoinSubqueries(
 
   auto side = GetCurrentJoinSide(join, *expr);
   auto& root = GetJoinSideRoot(join, side, uncorrelated_side);
-  auto& subquery = expr->Cast<BoundSubqueryExpression>();
+  auto& subquery = downCast<BoundSubqueryExpression>(*expr);
   expr = binder.PlanSubquery(subquery, root);
 }
 
@@ -791,7 +793,7 @@ void RecursiveDependentJoinPlanner::PlanJoinExpressions(LogicalOperator& op) {
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_ASOF_JOIN:
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
-      auto& join = op.Cast<LogicalComparisonJoin>();
+      auto& join = downCast<LogicalComparisonJoin>(op);
       for (auto& cond : join.conditions) {
         if (cond.IsComparison()) {
           PlanJoinSubqueries(join, cond.LeftReference(), JoinSide::LEFT);
@@ -804,7 +806,7 @@ void RecursiveDependentJoinPlanner::PlanJoinExpressions(LogicalOperator& op) {
       break;
     }
     case LogicalOperatorType::LOGICAL_ANY_JOIN: {
-      auto& join = op.Cast<LogicalAnyJoin>();
+      auto& join = downCast<LogicalAnyJoin>(op);
       PlanJoinSubqueries(join, join.condition, JoinSide::LEFT);
       break;
     }
@@ -818,12 +820,12 @@ void RecursiveDependentJoinPlanner::PlanJoinChildFilters(LogicalOperator& op) {
     return;
   }
 
-  auto& join = op.Cast<LogicalJoin>();
+  auto& join = downCast<LogicalJoin>(op);
   for (auto& child : join.children) {
     if (child->type != LogicalOperatorType::LOGICAL_FILTER) {
       continue;
     }
-    auto& filter = child->Cast<LogicalFilter>();
+    auto& filter = downCast<LogicalFilter>(*child);
     D_ASSERT(filter.children.size() == 1);
     if (PlanSubqueryConjunctsSeparately(
           filter, [&](std::unique_ptr<Expression>& expr,
@@ -843,7 +845,7 @@ BindingReplacementGraph RecursiveDependentJoinPlanner::PlanOperator(
   StackDepth::Check();
   PlanJoinChildFilters(*op_ptr);
   if (op_ptr->type == LogicalOperatorType::LOGICAL_ANY_JOIN &&
-      op_ptr->Cast<LogicalAnyJoin>().condition->HasSubquery()) {
+      downCast<LogicalAnyJoin>(*op_ptr).condition->HasSubquery()) {
     return PlanAnyJoinCondition(op_ptr);
   }
   const OutputValidation output_validation(*op_ptr);
@@ -852,7 +854,7 @@ BindingReplacementGraph RecursiveDependentJoinPlanner::PlanOperator(
     // Collect all recursive CTEs during recursive descend
     if (op_ptr->type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE ||
         op_ptr->type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
-      auto& rec_cte = op_ptr->Cast<LogicalCTE>();
+      auto& rec_cte = downCast<LogicalCTE>(*op_ptr);
       binder.recursive_ctes[rec_cte.table_index] = op_ptr.get();
     }
     auto plan_conjunct = [&](std::unique_ptr<Expression>& expr,
@@ -864,8 +866,8 @@ BindingReplacementGraph RecursiveDependentJoinPlanner::PlanOperator(
     if (HasJoinConditionExpressions(op_ptr->type)) {
       PlanJoinExpressions(*op_ptr);
     } else if (op_ptr->type != LogicalOperatorType::LOGICAL_FILTER ||
-               !PlanSubqueryConjunctsSeparately(op_ptr->Cast<LogicalFilter>(),
-                                                plan_conjunct)) {
+               !PlanSubqueryConjunctsSeparately(
+                 downCast<LogicalFilter>(*op_ptr), plan_conjunct)) {
       for (idx_t i = 0; i < op_ptr->children.size(); i++) {
         root = std::move(op_ptr->children[i]);
         D_ASSERT(root);
@@ -933,7 +935,7 @@ void RecursiveDependentJoinPlanner::RegisterCTEs(LogicalOperator& op) {
   StackDepth::Check();
   if (op.type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE ||
       op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
-    binder.recursive_ctes[op.Cast<LogicalCTE>().table_index] = &op;
+    binder.recursive_ctes[downCast<LogicalCTE>(op).table_index] = &op;
   }
   for (auto& child : op.children) {
     RegisterCTEs(*child);
@@ -965,7 +967,7 @@ BindingReplacementGraph RecursiveDependentJoinPlanner::PlanAnyJoinCondition(
     return operator_replacements;
   }
 
-  auto& join = op_ptr->Cast<LogicalAnyJoin>();
+  auto& join = downCast<LogicalAnyJoin>(*op_ptr);
   D_ASSERT(join.condition);
   PlanJoinSubqueries(join, join.condition, JoinSide::LEFT);
   for (idx_t child_index = 0; child_index < join.children.size();
@@ -1049,7 +1051,7 @@ void Binder::PlanSubqueries(std::unique_ptr<Expression>& expr_ptr,
 
   // check if this is a subquery node
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_SUBQUERY) {
-    auto& subquery = expr.Cast<BoundSubqueryExpression>();
+    auto& subquery = downCast<BoundSubqueryExpression>(expr);
     // subquery node! plan it
     expr_ptr = PlanSubquery(subquery, root);
   }

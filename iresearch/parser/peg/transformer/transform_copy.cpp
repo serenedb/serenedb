@@ -23,6 +23,7 @@
 #include "iresearch/parser/statement/copy_database_statement.hpp"
 #include "iresearch/parser/statement/copy_statement.hpp"
 #include "iresearch/parser/tableref/file_ref.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -112,7 +113,7 @@ void SetOption(CopyInfo& info, const GenericCopyOption& option) {
 void SetFile(CopyInfo& info, std::unique_ptr<ParsedExpression> path,
              const std::optional<std::vector<GenericCopyOption>>& options) {
   if (path->GetExpressionClass() == ExpressionClass::CONSTANT) {
-    info.file_path = path->Cast<ConstantExpression>()
+    info.file_path = downCast<ConstantExpression>(*path)
                        .GetLiteral()
                        .ToValue()
                        .GetValue<std::string>();

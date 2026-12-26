@@ -34,8 +34,8 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
-#include "catalog/secret.h"
-#include "catalog/view.h"
+#include "catalog/secret.hpp"
+#include "catalog/view.hpp"
 
 namespace sdb::remote {
 namespace {
@@ -112,19 +112,17 @@ void CheckGlueWarehouse(std::string_view warehouse) {
 }
 
 bool IsGiven(const catalog::ServerDefinition& server) {
-  return absl::c_any_of(IcebergOptions(),
-                        [&](const catalog::SourceOption& option) {
-                          return option.login &&
-                                 server.options.contains(option.name);
-                        });
+  return absl::c_any_of(
+    IcebergOptions(), [&](const catalog::SourceOption& option) {
+      return option.login && server.options.contains(option.name);
+    });
 }
 
 }  // namespace
 
 IcebergCredentials::IcebergCredentials(const catalog::Options& options) {
   const Reader reader{options};
-  if (const auto it = options.find("extra_http_headers");
-      it != options.end()) {
+  if (const auto it = options.find("extra_http_headers"); it != options.end()) {
     irs::http::MergeHeaders(it->second, headers);
   }
   token = reader.Text("token");
@@ -151,8 +149,8 @@ IcebergCredentials::IcebergCredentials(const catalog::Options& options) {
   }
   server_uri = reader.Text("oauth2_server_uri");
   if (server_uri.empty() && reader.Has("uri")) {
-    server_uri = absl::StrCat(WithoutSlashes(reader.Text("uri")),
-                              "/v1/oauth/tokens");
+    server_uri =
+      absl::StrCat(WithoutSlashes(reader.Text("uri")), "/v1/oauth/tokens");
     guessed_server_uri = true;
   }
 }
@@ -227,8 +225,7 @@ IcebergSettings::IcebergSettings(const catalog::Options& options)
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FDW_OPTION_NAME_NOT_FOUND),
                     ERR_MSG("Missing 'uri' option for Iceberg attach"));
   }
-  uri =
-    WithScheme(uri, login == IcebergLogin::SigV4 ? "https://" : "http://");
+  uri = WithScheme(uri, login == IcebergLogin::SigV4 ? "https://" : "http://");
   vended_credentials = reader.Chosen("access_delegation_mode",
                                      IcebergDelegation::VendedCredentials) ==
                        IcebergDelegation::VendedCredentials;
@@ -393,8 +390,8 @@ void CompleteIceberg(catalog::RemoteCall& call,
                             "\" is not of type iceberg"));
   }
   const bool given = IsGiven(server);
-  const bool google = secret && !given &&
-                      std::string_view{secret->GetProvider()} == "google";
+  const bool google =
+    secret && !given && std::string_view{secret->GetProvider()} == "google";
   if (google) {
     settings.insert_or_assign(std::string{kLogin}, duckdb::Value{"google"});
   }
@@ -460,9 +457,8 @@ catalog::ObjectPtr SigningSecret(catalog::RemoteCall& call) {
           call.session, call.secrets, absl::StrCat("__default_", type))) {
       return secret;
     }
-    if (auto secret =
-          catalog::FindSecret(&call.session, call.secrets, type,
-                              absl::StrCat(type, "://"))) {
+    if (auto secret = catalog::FindSecret(&call.session, call.secrets, type,
+                                          absl::StrCat(type, "://"))) {
       return secret;
     }
   }

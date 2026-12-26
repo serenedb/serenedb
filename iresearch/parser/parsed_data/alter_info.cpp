@@ -27,7 +27,7 @@
 
 #include <magic_enum/magic_enum.hpp>
 
-#include "catalog/search_path.h"
+#include "catalog/search_path.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/parsed_data/alter_object_info.hpp"

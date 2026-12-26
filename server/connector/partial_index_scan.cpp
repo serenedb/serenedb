@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/partial_index_scan.h"
+#include "connector/partial_index_scan.hpp"
 
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
@@ -30,9 +30,9 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/definition.h"
-#include "connector/scan/scan_bind.h"
-#include "connector/table_columns.h"
+#include "catalog/definition.hpp"
+#include "connector/scan/scan_bind.hpp"
+#include "connector/table_columns.hpp"
 
 namespace sdb::connector {
 namespace {

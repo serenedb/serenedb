@@ -29,8 +29,7 @@ std::string FileRef::ToString() const {
 }
 
 bool FileRef::Equals(const TableRef& other_ref) const {
-  return TableRef::Equals(other_ref) &&
-         path == other_ref.Cast<FileRef>().path;
+  return TableRef::Equals(other_ref) && path == other_ref.Cast<FileRef>().path;
 }
 
 std::unique_ptr<TableRef> FileRef::Copy() {

@@ -598,13 +598,16 @@ void ReleaseDroppedLocations() {
   }
 }
 
-LockedOwner LockOwner(std::string_view what, const std::string& directory) {
+LockedOwner LockOwner(std::string_view what, const std::string& directory,
+                      bool durable) {
   auto& fs = StorageFileSystem();
   auto path = fs.JoinPath(directory, kOwnerFile);
   fs.OpenFile(path, duckdb::FileFlags::FILE_FLAGS_WRITE |
                       duckdb::FileFlags::FILE_FLAGS_FILE_CREATE)
     ->Close();
-  fs.SyncDirectory(directory);
+  if (durable) {
+    fs.SyncDirectory(directory);
+  }
   auto lock = FileLock::Take(path, FileLock::Mode::Exclusive);
   if (!lock.ok()) {
     THROW_SQL_ERROR(

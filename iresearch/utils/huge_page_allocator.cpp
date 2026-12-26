@@ -25,11 +25,6 @@
 #include <sys/mman.h>
 
 namespace irs {
-namespace {
-
-constexpr size_t kHugePage = size_t{2} << 20;
-
-}  // namespace
 
 void* AllocateHugePages(size_t bytes) {
   if (bytes < kHugePage) {

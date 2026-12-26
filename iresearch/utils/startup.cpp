@@ -18,12 +18,14 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <sys/mman.h>
 #include <sys/syscall.h>
 
 #include <cstddef>
 #include <cstdint>
 
 #include "iresearch/utils/cpu_features.hpp"
+#include "iresearch/utils/start_table.hpp"
 
 #if defined(__x86_64__)
 #include <cpuid.h>
@@ -57,6 +59,15 @@ long Syscall(long number, long first, long second, long third) {
   __asm__ volatile("svc 0" : "+r"(x0) : "r"(x8), "r"(x1), "r"(x2) : "memory");
   return x0;
 #endif
+}
+
+void ReadCommonBlocks() {
+  for (uint16_t i = 0; i < SdbStartTable.common; ++i) {
+    const auto* block =
+      __executable_start + SdbStartTable.blocks[i] * kStartBlock;
+    Syscall(SYS_madvise, reinterpret_cast<long>(block), kStartBlock,
+            MADV_WILLNEED);
+  }
 }
 
 struct Message {
@@ -187,6 +198,7 @@ extern "C" {
 
 void SdbCheckCpu(const long* stack) {
   using irs::kRequiredCpuFeatures;
+  irs::ReadCommonBlocks();
   bool supported = true;
   for (const auto* feature = kRequiredCpuFeatures; feature->name; ++feature) {
     supported = supported && irs::Supported(*feature, stack);

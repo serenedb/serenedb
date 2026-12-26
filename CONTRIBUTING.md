@@ -63,6 +63,7 @@ The build type sets the defaults of the codegen options; each can be set on its 
 | `SDB_DEBUG_INFO` | `FULL` | `STACK` | `STACK` |
 | `SDB_LTO` (ThinLTO) | off | off | on |
 | `SDB_REMAP_EXECUTABLE` (serened's `--remap_executable` default) | off | off | on |
+| `SDB_ORDER_FUNCTIONS` ([functions in the order of their use](#the-order-of-the-functions)) | off | off | on with `SDB_LTO` and `SDB_STATIC` on Linux |
 
 `SDB_DEBUG_INFO` is `NONE`, `STACK` (line tables: symbolized stacks and perf, inlined frames included) or `FULL` (variables and types, tuned for lldb). Every preset builds with `FULL`, CI with `STACK`, and the release packages ship their `STACK` debug info separately, in a `-dbgsym` tarball and a `-dbg` package.
 
@@ -87,7 +88,7 @@ The build makes one binary, `serenedb`, and everything else is one of its comman
 - With `SDB_BENCH_MICRO`, off by default (`cmake --preset perf -DSDB_BENCH_MICRO=ON`), `serenedb bench-micro <bench> [args...]` runs one micro benchmark (see [Performance](.claude/rules/cpp.md#performance)), and `search-benchmark-game-build` and `search-benchmark-game-query`, links to `serenedb`, are the search benchmark game's tools.
 - The `bench` and `perf` presets link none of them: their `serenedb` holds no test or benchmark code, and its credits list only what it links.
 
-`serenedb bench-micro` and the search benchmark game's tools copy their machine code into huge pages at startup (optimized x86-64 and arm64 Linux builds without sanitizers or coverage), so a benchmark doesn't measure where the linker placed the hot code. `IRS_PERF_MAP=1` writes the `/tmp/perf-<pid>.map` that `perf report` needs to name the copied code, and `IRS_REMAP_EXECUTABLE=0` keeps the code in place for `perf annotate`; both work for serened too. `IRS_SIMD_LEVEL=baseline` turns off the instruction set extensions iresearch picks at runtime (AVX-512; dotprod, i8mm and SVE on arm64), to measure the baseline code on a machine that has them. `IRS_SEEDING` sets how `search-benchmark-game-query` starts a top-k query: `on`, its default, first finds a score threshold to start from; `off` starts without one, as SQL always does; `write` also appends each TOP_k query's k-th score to `IRS_SEEDING_FILE`; `read` starts each query from the score recorded there.
+`serenedb bench-micro` and the search benchmark game's tools move their machine code into huge pages at startup (on Linux), so a benchmark doesn't measure where the linker placed the hot code. `IRS_PERF_MAP=1` writes the `/tmp/perf-<pid>.map` that `perf report` needs to name the moved code, and `IRS_REMAP_EXECUTABLE=0` keeps the code in place for `perf annotate`; both work for serened too. `IRS_SIMD_LEVEL=baseline` turns off the instruction set extensions iresearch picks at runtime (AVX-512; dotprod, i8mm and SVE on arm64), to measure the baseline code on a machine that has them. `IRS_SEEDING` sets how `search-benchmark-game-query` starts a top-k query: `on`, its default, first finds a score threshold to start from; `off` starts without one, as SQL always does; `write` also appends each TOP_k query's k-th score to `IRS_SEEDING_FILE`; `read` starts each query from the score recorded there.
 
 ### The search-benchmark-game build
 
@@ -105,6 +106,16 @@ cmake --build build_sbg -t search-benchmark-game
 - To skip it, configure with `-DSDB_EMBEDDED_DOCS=OFF`; that build has no documentation to read.
 - The build indexes the docs in memory with the freshly linked `serenedb`, `serenedb docs-index <corpus> <image>`, and `scripts/embed_docs_index.py` embeds the image into `serenedb`; no index files or data directory are written.
 - On macOS the index gets a fixed 4 MiB region. When the build fails because the index outgrew it, raise `kCapacity` in `server/docs/docs_index_image.cpp`.
+
+### The order of the functions
+
+A server starting from a cold disk should read only the code it uses, so the builds with `SDB_ORDER_FUNCTIONS` (the `bench` preset and the release packages) link `serenedb` twice: `scripts/order_functions.py` runs the first binary on the examples of the docs, TPC-H, TPC-DS, the messages of a driver and the tests in its `COMMON_TESTS`, everything once on new data and once after a restart, and the second link places the functions they called next to each other: the starts' first, then the others by how many tests called them.
+
+- The training and the second link take two to three minutes of every link, more on a machine that is busy with other builds, and about 2.5 GB of disk space beside the binary. The second link takes the machine code of the first one from LLD's ThinLTO cache: the one the build has set with `--thinlto-cache-dir`, or one of its own for that time. A server of it that runs for more than ten minutes is stopped, and what it called until then counts. It needs a machine that can run the binary and trace a process of its own (ptrace, which Docker allows by default); cross builds leave it off.
+- `-DSDB_ORDER_FUNCTIONS=OFF` links once. That binary behaves the same, but as a Release build it reads and moves all of its code at every start.
+- A new kind of statement is covered as soon as an example of the docs runs it, a new type or codec as soon as `tests/sqllogic/generators/sdb/pg/simple/search_table_codec_types.py` lists it. A test of what many clients send belongs into `COMMON_TESTS`.
+- The training calls only the kernels for its own CPU and for the bit widths in its data; the others join them by name. So a kernel for a CPU is named like the one it replaces plus `Avx512`, `512`, `Wide`, `Vnni`, `Sve` or `Dotprod`, and a bit width is an unsigned template parameter.
+- Two links of the same tree place a few functions differently, so their binaries are not identical.
 
 ### The TPC data generators
 

@@ -212,15 +212,15 @@ void Storage::Lock(const catalog::ServerDirectory& layout) {
                 "': ", duckdb::ErrorData{e}.RawMessage());
     }
   }
-  const auto lock_owner = [&](const std::string& path) {
+  const auto lock_owner = [&](const std::string& path, bool durable) {
     create(path);
     try {
-      return catalog::LockOwner("directory", path);
+      return catalog::LockOwner("directory", path, durable);
     } catch (const std::exception& e) {
       SDB_FATAL(GENERAL, duckdb::ErrorData{e}.RawMessage());
     }
   };
-  _wal_owner = lock_owner(layout.wal);
+  _wal_owner = lock_owner(layout.wal, true);
   if (!layout.temp.empty()) {
     create(layout.temp);
     if (std::error_code ec;
@@ -232,7 +232,7 @@ void Storage::Lock(const catalog::ServerDirectory& layout) {
                 "': give --wal_directory and --temp_directory different "
                 "directories");
     }
-    _temp_owner = lock_owner(layout.temp);
+    _temp_owner = lock_owner(layout.temp, false);
   }
 }
 

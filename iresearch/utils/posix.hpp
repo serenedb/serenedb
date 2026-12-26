@@ -26,6 +26,8 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <cstdint>
+
 namespace irs {
 
 #ifdef __APPLE__
@@ -40,6 +42,11 @@ inline timespec ModificationTime(const struct stat& info) noexcept {
 #else
   return info.st_mtim;
 #endif
+}
+
+inline uint64_t PageSize() noexcept {
+  static const auto size = static_cast<uint64_t>(::sysconf(_SC_PAGESIZE));
+  return size;
 }
 
 inline bool OpenPipe(int (&ends)[2]) noexcept {

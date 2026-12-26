@@ -1257,7 +1257,7 @@ void UnixMemoryMappedFile::Populate(idx_t location, idx_t nr_bytes) {
 	nr_bytes = std::min(nr_bytes, size - location);
 	Prefetch(location, nr_bytes);
 #ifdef MADV_POPULATE_READ
-	static const auto page = NumericCast<idx_t>(sysconf(_SC_PAGESIZE));
+	const auto page = irs::PageSize();
 	const auto begin = location / page * page;
 	const auto end = AlignValue(location + nr_bytes, page);
 	::madvise(data + begin, end - begin, MADV_POPULATE_READ);
@@ -1269,7 +1269,7 @@ std::pair<idx_t, idx_t> UnixMemoryMappedFile::DropPages(idx_t location, idx_t nr
 		return {0, 0};
 	}
 	nr_bytes = std::min(nr_bytes, size - location);
-	static const auto page = NumericCast<idx_t>(sysconf(_SC_PAGESIZE));
+	const auto page = irs::PageSize();
 	const auto begin = AlignValue(location, page);
 	const auto end = (location + nr_bytes) / page * page;
 	if (begin >= end) {
@@ -1299,7 +1299,7 @@ bool UnixMemoryMappedFile::IsCached(idx_t location, idx_t nr_bytes) {
 		return true;
 	}
 	nr_bytes = std::min(nr_bytes, size - location);
-	static const auto page = NumericCast<idx_t>(sysconf(_SC_PAGESIZE));
+	const auto page = irs::PageSize();
 	const auto begin = location / page * page;
 	const auto end = AlignValue(location + nr_bytes, page);
 	struct cachestat_range range = {begin, end - begin};
@@ -1371,7 +1371,7 @@ std::unique_ptr<MemoryMappedFile> LocalFileSystem::MemoryMapFile(const OpenFileI
 
 	data_ptr_t data = nullptr;
 	idx_t tail = 0;
-	static const auto page = NumericCast<idx_t>(sysconf(_SC_PAGESIZE));
+	const auto page = irs::PageSize();
 	const idx_t spare = AlignValue(mapping_size, page) - mapping_size;
 	void *mapped = nullptr;
 	if (!open_write && options.tail > spare) {

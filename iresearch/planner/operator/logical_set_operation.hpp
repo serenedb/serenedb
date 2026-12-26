@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/planner/operator/logical_set_operation.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -13,42 +16,48 @@
 namespace duckdb {
 
 class LogicalSetOperation : public LogicalOperator {
-	LogicalSetOperation(TableIndex table_index, idx_t column_count, LogicalOperatorType type, bool setop_all,
-	                    bool allow_out_of_order);
+  LogicalSetOperation(TableIndex table_index, idx_t column_count,
+                      LogicalOperatorType type, bool setop_all,
+                      bool allow_out_of_order);
 
-public:
-	LogicalPlanSQLExportResult ToSQL(LogicalPlanSQLExportContext &context,
-	                                 const LogicalPlanVerificationPath &path) override;
+ public:
+  LogicalPlanSQLExportResult ToSQL(
+    LogicalPlanSQLExportContext& context,
+    const LogicalPlanVerificationPath& path) override;
 
-	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_INVALID;
+  static constexpr const LogicalOperatorType TYPE =
+    LogicalOperatorType::LOGICAL_INVALID;
 
-public:
-	LogicalSetOperation(TableIndex table_index, idx_t column_count, std::unique_ptr<LogicalOperator> top,
-	                    std::unique_ptr<LogicalOperator> bottom, LogicalOperatorType type, bool setop_all,
-	                    bool allow_out_of_order = true);
-	LogicalSetOperation(TableIndex table_index, idx_t column_count, std::vector<std::unique_ptr<LogicalOperator>> children,
-	                    LogicalOperatorType type, bool setop_all, bool allow_out_of_order = true);
+ public:
+  LogicalSetOperation(TableIndex table_index, idx_t column_count,
+                      std::unique_ptr<LogicalOperator> top,
+                      std::unique_ptr<LogicalOperator> bottom,
+                      LogicalOperatorType type, bool setop_all,
+                      bool allow_out_of_order = true);
+  LogicalSetOperation(TableIndex table_index, idx_t column_count,
+                      std::vector<std::unique_ptr<LogicalOperator>> children,
+                      LogicalOperatorType type, bool setop_all,
+                      bool allow_out_of_order = true);
 
-	TableIndex table_index;
-	idx_t column_count;
-	bool setop_all;
-	//! Whether or not UNION statements can be executed out of order
-	bool allow_out_of_order;
+  TableIndex table_index;
+  idx_t column_count;
+  bool setop_all;
+  //! Whether or not UNION statements can be executed out of order
+  bool allow_out_of_order;
 
-public:
-	std::vector<ColumnBinding> GetColumnBindings() override {
-		return GenerateColumnBindings(table_index, column_count);
-	}
+ public:
+  std::vector<ColumnBinding> GetColumnBindings() override {
+    return GenerateColumnBindings(table_index, column_count);
+  }
 
-	void Serialize(Serializer &serializer) const override;
-	std::unique_ptr<LogicalOperator> Copy() const final;
+  void Serialize(Serializer& serializer) const override;
+  std::unique_ptr<LogicalOperator> Copy() const final;
 
-	std::vector<TableIndex> GetTableIndex() const override;
-	std::string GetName() const override;
+  std::vector<TableIndex> GetTableIndex() const override;
+  std::string GetName() const override;
 
-protected:
-	void ResolveTypes() override {
-		types = children[0]->types;
-	}
+ protected:
+  void ResolveTypes() override { types = children[0]->types; }
 };
-} // namespace duckdb
+
+}  // namespace duckdb

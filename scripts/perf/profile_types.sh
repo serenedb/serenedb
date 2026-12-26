@@ -45,8 +45,8 @@ declare -A EXPR=(
 	[array]="SUM(arr_i32[1] + arr_i32[2] + arr_i32[3])"
 	[list]="SUM(list_sum(lst_i32))"
 	[map]="SUM(list_sum(map_values(map_i32)))"
-	[lstStr]="SUM(list_sum(list_transform(lst_struct, p -> p.v)))"
-	[deep]="SUM(length(deep.name)) + SUM(list_sum(list_transform(deep.vals, p -> p.v)))"
+	[lstStr]="SUM(list_sum(list_transform(lst_struct, lambda p: p.v)))"
+	[deep]="SUM(length(deep.name)) + SUM(list_sum(list_transform(deep.vals, lambda p: p.v)))"
 )
 
 start_server() {

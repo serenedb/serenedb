@@ -27,6 +27,7 @@
 #include <iresearch/common/vector/vector_writer.hpp>
 #include <iresearch/function/aggregate_function.hpp>
 #include <iresearch/pg/types/cast.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/pg/types/range.hpp>
 #include <iresearch/pg/types/range_ops.hpp>
 #include <iresearch/utils/system_compiler.hpp>
@@ -462,11 +463,6 @@ duckdb::AggregateFunction Aggregate(const duckdb::LogicalType& input,
   };
 }
 
-duckdb::LogicalType MakeMultirangeType(const duckdb::LogicalType& range,
-                                       std::string_view alias) {
-  return duckdb::LogicalType::LIST(range).WithAlias(std::string{alias});
-}
-
 template<typename Traits>
 void RegisterMultirangeType(duckdb::CastFunctionSet& casts,
                             Functions& functions) {
@@ -594,48 +590,33 @@ void RegisterMultiranges(duckdb::CastFunctionSet& casts, Functions& functions) {
 }  // namespace ranges
 
 duckdb::LogicalType INT4MULTIRANGE() {
-  static const auto kType =
-    ranges::MakeMultirangeType(INT4RANGE(), kInt4multirangeAlias);
-  return kType;
+  return NamedType<kInt4Multirange>(
+    [] { return duckdb::LogicalType::LIST(INT4RANGE()); });
 }
 
 duckdb::LogicalType INT8MULTIRANGE() {
-  static const auto kType =
-    ranges::MakeMultirangeType(INT8RANGE(), kInt8multirangeAlias);
-  return kType;
+  return NamedType<kInt8Multirange>(
+    [] { return duckdb::LogicalType::LIST(INT8RANGE()); });
 }
 
 duckdb::LogicalType NUMMULTIRANGE() {
-  static const auto kType =
-    ranges::MakeMultirangeType(NUMRANGE(), kNummultirangeAlias);
-  return kType;
+  return NamedType<kNummultirange>(
+    [] { return duckdb::LogicalType::LIST(NUMRANGE()); });
 }
 
 duckdb::LogicalType DATEMULTIRANGE() {
-  static const auto kType =
-    ranges::MakeMultirangeType(DATERANGE(), kDatemultirangeAlias);
-  return kType;
+  return NamedType<kDatemultirange>(
+    [] { return duckdb::LogicalType::LIST(DATERANGE()); });
 }
 
 duckdb::LogicalType TSMULTIRANGE() {
-  static const auto kType =
-    ranges::MakeMultirangeType(TSRANGE(), kTsmultirangeAlias);
-  return kType;
+  return NamedType<kTsmultirange>(
+    [] { return duckdb::LogicalType::LIST(TSRANGE()); });
 }
 
 duckdb::LogicalType TSTZMULTIRANGE() {
-  static const auto kType =
-    ranges::MakeMultirangeType(TSTZRANGE(), kTstzmultirangeAlias);
-  return kType;
-}
-
-bool IsMultirange(const duckdb::LogicalType& type) {
-  static constexpr std::array kAliases = {
-    kInt4multirangeAlias, kInt8multirangeAlias, kNummultirangeAlias,
-    kDatemultirangeAlias, kTsmultirangeAlias,   kTstzmultirangeAlias,
-  };
-  return type.id() == duckdb::LogicalTypeId::LIST && type.HasAlias() &&
-         absl::c_linear_search(kAliases, type.GetAlias());
+  return NamedType<kTstzmultirange>(
+    [] { return duckdb::LogicalType::LIST(TSTZRANGE()); });
 }
 
 std::optional<irs::pg::SqlErrorData> SplitMultirange(

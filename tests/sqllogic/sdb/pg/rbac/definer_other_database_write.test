@@ -48,7 +48,7 @@ connection c_caller user=dodw_caller password=dodw_pw
 statement error
 INSERT INTO dodw_other_${__DATABASE__}.public.dodw_t VALUES (1);
 ----
-db error: ERROR: Table with name "dodw_other_<slt:ignore>.public.dodw_t" does not exist because schema "dodw_other_<slt:ignore>.public" does not exist.
+db error: ERROR: relation "dodw_other_<slt:ignore>.public.dodw_t" does not exist<slt:ignore>
 
 
 connection c_caller user=dodw_caller password=dodw_pw

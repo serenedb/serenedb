@@ -17,40 +17,39 @@ ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS 
 # when there are "clone tables" they become case sensitive
 # Only the quoted name preserves mixed case. All unquoted spellings resolve to the lowercase table and its column s.
 query
-SELECT * FROM s."SameCaseName"
+SELECT * FROM s.public."SameCaseName"
 ----
 i
 42
 
 query
-SELECT * FROM s.SameCaseName
+SELECT * FROM s.public.SameCaseName
 ----
 s
 hello world
 
 query
-SELECT * FROM s.samecasename
+SELECT * FROM s.public.samecasename
 ----
 s
 hello world
 
 query
-SELECT * FROM s.SAMECASENAME
+SELECT * FROM s.public.SAMECASENAME
 ----
 s
 hello world
 
-# we can query other tables in case insensitive manner as well
-# Order by i so both spellings must return the same two OIDs in the same column.
+# A name that exists only in another case is found, with and without quotes.
 query
-SELECT * FROM s.oids ORDER BY i
+SELECT * FROM s.public.OIDS ORDER BY i
 ----
 i
 42
 43
 
 query
-SELECT * FROM s."OiDs" ORDER BY i
+SELECT * FROM s.public."OiDs" ORDER BY i
 ----
 i
 42

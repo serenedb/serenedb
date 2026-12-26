@@ -1,0 +1,297 @@
+statement ok
+CREATE TABLE pui (id int PRIMARY KEY, k int, active bool);
+
+
+statement ok
+CREATE UNIQUE INDEX pui_active ON pui (k) WHERE active;
+
+
+statement count 6
+INSERT INTO pui VALUES (1, 1, false), (2, 1, false), (3, 1, NULL), (4, 1, true), (5, NULL, true), (6, NULL, true);
+
+
+statement error
+INSERT INTO pui VALUES (7, 1, true);
+----
+db error: ERROR: duplicate key value violates unique constraint "pui_active"
+DETAIL: Key (k)=(1) already exists.
+
+
+statement error
+INSERT INTO pui VALUES (7, 2, true), (8, 2, true);
+----
+db error: ERROR: duplicate key value violates unique constraint "pui_active"
+DETAIL: Key (k)=(2) already exists.
+
+
+statement count 3
+INSERT INTO pui VALUES (7, 2, true), (8, 2, false), (9, 2, false);
+
+
+statement error
+UPDATE pui SET active = true WHERE id = 1;
+----
+db error: ERROR: duplicate key value violates unique constraint "pui_active"
+DETAIL: Key (k)=(1) already exists.
+
+
+statement count 1
+UPDATE pui SET active = false WHERE id = 4;
+
+
+statement count 1
+UPDATE pui SET active = true WHERE id = 1;
+
+
+statement error
+UPDATE pui SET active = true WHERE id = 2;
+----
+db error: ERROR: duplicate key value violates unique constraint "pui_active"
+DETAIL: Key (k)=(1) already exists.
+
+
+statement count 1
+UPDATE pui SET k = 2 WHERE id = 2;
+
+
+statement error
+UPDATE pui SET k = 2 WHERE id = 1;
+----
+db error: ERROR: duplicate key value violates unique constraint "pui_active"
+DETAIL: Key (k)=(2) already exists.
+
+
+statement count 1
+DELETE FROM pui WHERE id = 7;
+
+
+statement count 1
+UPDATE pui SET k = 2 WHERE id = 1;
+
+
+query
+SELECT * FROM pui ORDER BY id;
+----
+id	k	active
+1	2	t
+2	2	f
+3	1	NULL
+4	1	f
+5	NULL	t
+6	NULL	t
+8	2	f
+9	2	f
+
+
+query
+SELECT id FROM pui WHERE k = 2 ORDER BY id;
+----
+id
+1
+2
+8
+9
+
+
+statement count 0
+INSERT INTO pui VALUES (10, 2, true) ON CONFLICT DO NOTHING;
+
+
+statement error (there is no unique or exclusion constraint matching the ON CONFLICT specification|The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT or INDEX)
+INSERT INTO pui VALUES (10, 2, true) ON CONFLICT (k) DO NOTHING;
+
+
+statement error (there is no unique or exclusion constraint matching the ON CONFLICT specification|The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT or INDEX)
+INSERT INTO pui VALUES (10, 2, true) ON CONFLICT (k) WHERE k > 0 DO NOTHING;
+
+
+statement error (there is no unique or exclusion constraint matching the ON CONFLICT specification|The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT or INDEX)
+INSERT INTO pui VALUES (10, 2, true) ON CONFLICT (k) DO UPDATE SET k = 3;
+
+
+statement count 0
+INSERT INTO pui VALUES (10, 2, true) ON CONFLICT (k) WHERE active DO NOTHING;
+
+
+query
+INSERT INTO pui VALUES (10, 2, true) ON CONFLICT (k) WHERE active DO UPDATE SET id = excluded.id RETURNING *;
+----
+id	k	active
+10	2	t
+
+
+query
+INSERT INTO pui VALUES (11, 2, false) ON CONFLICT (k) WHERE active DO UPDATE SET id = 100 RETURNING *;
+----
+id	k	active
+11	2	f
+
+
+query
+INSERT INTO pui VALUES (12, 2, true) ON CONFLICT (k) WHERE k > 5 AND active DO UPDATE SET id = excluded.id RETURNING *;
+----
+id	k	active
+12	2	t
+
+
+query
+INSERT INTO pui VALUES (13, 1, true) ON CONFLICT (k) WHERE active DO UPDATE SET id = 100 RETURNING *;
+----
+id	k	active
+13	1	t
+
+
+query
+INSERT INTO pui VALUES (12, 5, false) ON CONFLICT (id) WHERE active DO UPDATE SET active = false RETURNING *;
+----
+id	k	active
+12	2	f
+
+
+statement ok
+ALTER TABLE pui RENAME COLUMN active TO live;
+
+
+statement error
+INSERT INTO pui VALUES (14, 1, true);
+----
+db error: ERROR: duplicate key value violates unique constraint "pui_active"
+DETAIL: Key (k)=(1) already exists.
+
+
+statement count 0
+INSERT INTO pui VALUES (14, 1, true) ON CONFLICT (k) WHERE live DO NOTHING;
+
+
+statement error argument of WHERE must be type boolean, not type text
+ALTER TABLE pui ALTER COLUMN live TYPE text;
+
+statement ok
+ALTER TABLE pui ALTER COLUMN k TYPE bigint;
+
+
+statement error
+INSERT INTO pui VALUES (14, 1, true);
+----
+db error: ERROR: duplicate key value violates unique constraint "pui_active"
+DETAIL: Key (k)=(1) already exists.
+
+
+statement count 1
+INSERT INTO pui VALUES (14, 1, false);
+
+
+statement ok
+ALTER TABLE pui DROP COLUMN live;
+
+
+statement count 2
+INSERT INTO pui VALUES (15, 1), (16, 1);
+
+
+statement ok
+CREATE TABLE pui_build (k text, n int);
+
+
+statement count 5
+INSERT INTO pui_build VALUES ('a', 1), ('A', 10), ('b', 10), ('B', 10), ('b', 1);
+
+
+statement error
+CREATE UNIQUE INDEX pui_build_large ON pui_build (lower(k)) WHERE n > 5;
+----
+db error: ERROR: could not create unique index "pui_build_large"
+DETAIL: Key (lower(k))=(b) is duplicated.
+
+
+statement count 1
+UPDATE pui_build SET n = 2 WHERE k = 'B';
+
+
+statement ok
+CREATE UNIQUE INDEX pui_build_large ON pui_build (lower(k)) WHERE n > 5;
+
+
+statement error
+INSERT INTO pui_build VALUES ('B', 6);
+----
+db error: ERROR: duplicate key value violates unique constraint "pui_build_large"
+DETAIL: Key (lower(k))=(b) already exists.
+
+
+statement ok
+ALTER TABLE pui_build ALTER COLUMN n TYPE bigint;
+
+
+statement error
+INSERT INTO pui_build VALUES ('B', 6);
+----
+db error: ERROR: duplicate key value violates unique constraint "pui_build_large"
+DETAIL: Key (lower(k))=(b) already exists.
+
+
+statement error
+ALTER TABLE pui_build ALTER COLUMN n TYPE int USING n + 5;
+----
+db error: ERROR: could not create unique index "pui_build_large"
+DETAIL: Key (lower(k))=(a) is duplicated.
+
+
+query
+INSERT INTO pui_build VALUES ('B', 7), ('c', 8) ON CONFLICT (lower(k)) WHERE n > 5 DO UPDATE SET n = excluded.n + 1 RETURNING *;
+----
+k	n
+b	8
+c	8
+
+
+statement ok
+CREATE TABLE pui_two (k int, a bool, b bool);
+
+
+statement ok
+CREATE UNIQUE INDEX pui_two_a ON pui_two (k) WHERE a;
+
+
+statement ok
+CREATE UNIQUE INDEX pui_two_b ON pui_two (k) WHERE b;
+
+
+statement count 2
+INSERT INTO pui_two VALUES (1, true, false), (1, false, true);
+
+
+statement count 0
+INSERT INTO pui_two VALUES (1, true, false) ON CONFLICT (k) WHERE a AND b DO NOTHING;
+
+
+statement count 0
+INSERT INTO pui_two VALUES (1, false, true) ON CONFLICT (k) WHERE a AND b DO NOTHING;
+
+
+statement error
+INSERT INTO pui_two VALUES (1, false, true) ON CONFLICT (k) WHERE a DO NOTHING;
+----
+db error: ERROR: duplicate key value violates unique constraint "pui_two_b"
+DETAIL: Key (k)=(1) already exists.
+
+
+statement ok
+CREATE UNIQUE INDEX pui_two_never ON pui_two (k) WHERE false;
+
+
+statement count 1
+INSERT INTO pui_two VALUES (1, false, false);
+
+
+query
+SELECT * FROM pui_two ORDER BY a, b;
+----
+k	a	b
+1	f	f
+1	f	t
+1	t	f
+
+
+statement ok
+DROP TABLE pui, pui_build, pui_two;

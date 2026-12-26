@@ -1,6 +1,5 @@
 #include "iresearch/function/scalar/operator_functions.hpp"
 #include "iresearch/function/scalar_function.hpp"
-#include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/common/exception.hpp"
@@ -8,7 +7,6 @@
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
-#include "iresearch/main/config.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 
 #include <absl/strings/str_cat.h>
@@ -17,9 +15,8 @@ namespace duckdb {
 
 static BoundCastInfo BindCastScalarFunction(ClientContext &context, const LogicalType &source,
                                             const LogicalType &target) {
-	auto &cast_functions = DBConfig::GetConfig(context).GetCastFunctions();
 	GetCastFunctionInput input(context);
-	return cast_functions.GetCastFunction(source, target, input);
+	return CastFunctionSet::Get().GetCastFunction(source, target, input);
 }
 
 static BoundCastInfo BindDefaultCastScalarFunction(const LogicalType &source, const LogicalType &target) {
@@ -34,7 +31,7 @@ static BoundCastInfo BindDefaultCastScalarFunction(const LogicalType &source, co
 //! Expression::PropagatesNullValues() accurate for the optimizer.
 template <class FUNC>
 static void SetCastNullHandling(FUNC &function, const LogicalType &target_type) {
-	if (target_type.id() == LogicalTypeId::UNION || TypeCatalogEntry::IsDomain(target_type)) {
+	if (target_type.id() == LogicalTypeId::UNION || target_type.IsDomain()) {
 		function.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
 	}
 }
@@ -111,8 +108,7 @@ static std::unique_ptr<FunctionLocalState> CastInitLocalState(ExpressionState &s
 	}
 	auto context_ptr = state.root.executor->HasContext() ? &state.root.executor->GetContext() : nullptr;
 	CastLocalStateParameters parameters(context_ptr, cast_data.bound_cast.GetCastData());
-	parameters.bound_role = expr.BoundRole();
-	parameters.search_path = expr.BoundSearchPath().get();
+	parameters.scope = expr.Scope().get();
 	return cast_data.bound_cast.InitLocalState(parameters);
 }
 
@@ -217,7 +213,7 @@ bool BoundCastExpression::IsCast(const Expression &expr) {
 		return false;
 	}
 	auto &cast = expr.Cast<BoundFunctionExpression>();
-	return !TypeCatalogEntry::IsDomain(cast.GetReturnType()) || !cast.BindInfo() || IsDefaultCast(cast);
+	return !cast.GetReturnType().IsDomain() || !cast.BindInfo() || IsDefaultCast(cast);
 }
 
 const Expression &BoundCastExpression::Child(const BoundFunctionExpression &cast_expr) {

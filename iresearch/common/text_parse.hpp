@@ -581,12 +581,12 @@ private:
 	template <class STORE, bool NEGATIVE>
 	static bool AppendDigit(STORE &value, uint8_t digit) {
 		if (NEGATIVE) {
-			if (DUCKDB_UNLIKELY(value < (NumericLimits<STORE>::Minimum() + digit) / 10)) {
+			if (value < (NumericLimits<STORE>::Minimum() + digit) / 10) [[unlikely]] {
 				return false;
 			}
 			value = UnsafeNumericCast<STORE>(value * 10 - digit);
 		} else {
-			if (DUCKDB_UNLIKELY(value > (NumericLimits<STORE>::Maximum() - digit) / 10)) {
+			if (value > (NumericLimits<STORE>::Maximum() - digit) / 10) [[unlikely]] {
 				return false;
 			}
 			value = UnsafeNumericCast<STORE>(value * 10 + digit);

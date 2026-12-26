@@ -117,21 +117,22 @@ The `html` format:
 
 Over the PostgreSQL protocol, `EXPLAIN` returns a single column, `QUERY PLAN`, as PostgreSQL does. A `text` or `compact` plan comes back as one row per line. The other formats come back as one row per plan holding the whole document, so a client can parse a `json` plan as it arrives.
 
-`EXPLAIN (SQL)` returns the optimized logical plan as a SQL query, or fails with `EXPLAIN (SQL) cannot render ...` when the plan holds something it can't write. A built-in table function keeps its schema there, as in `pg_catalog."range"(...)`, so a table macro of the same name earlier on the search path doesn't replace it.
+`EXPLAIN (SQL)` returns the optimized logical plan as a SQL query, or fails with `EXPLAIN (SQL) cannot render ...` when the plan holds something it can't write. A built-in table function keeps its schema there, as in `pg_catalog.range(...)`, so a table macro of the same name earlier on the search path doesn't replace it.
 
 <a id="pragmas"></a>
 
 ## Profiling settings
 
-Profiling records the plan and metrics of every query a session runs, without changing the queries. These settings turn it on and off and choose what it records. Change them with `PRAGMA` or `SET`, and go back to the default with `RESET` followed by the setting's name. [Profiling](../../reference/settings.md#profiling) on the settings page has more on each.
+Profiling records the plan and metrics of every query a session runs, without changing the queries. These settings turn it on and choose what it records. Change them with `SET`, and go back to the default with `RESET` followed by the setting's name. [Profiling](../../reference/settings.md#profiling) on the settings page has more on each.
 
 | Setting | Description | Default | Options |
 | --- | --- | --- | --- |
-| [`enable_profiling`](../../reference/settings.md#enable-profiling), [`enable_profile`](../../reference/settings.md#enable-profiling) | Turn on profiling | `query_tree` | `query_tree`, `json`, `query_tree_optimizer`, `no_output` |
+| [`enable_profiling`](../../reference/settings.md#enable-profiling) | Turn on profiling | `query_tree` | `query_tree`, `json`, `query_tree_optimizer`, `no_output` |
 | [`profiling_coverage`](../../reference/settings.md#profiling-coverage) | Choose the statements to profile | `SELECT` | `SELECT`, `ALL` |
 | [`profiling_output`](../../reference/settings.md#profiling-output) | Write the profiles to a file | The standard error of `serened` | A file path |
 | [`tracked_metrics`](../../reference/settings.md#logging-metrics-and-profiling) | Choose the metrics to collect | `[*]` | A list of metric glob patterns, such as `['query.*', 'optimizer.*']` |
-| [`disable_profiling`](../../reference/settings.md#disable-profiling), [`disable_profile`](../../reference/settings.md#disable-profiling) | Turn off profiling | | |
+
+[`PRAGMA disable_profiling`](../../reference/settings.md#disable-profiling) turns profiling off, and `PRAGMA enable_profiling` turns it on without naming a format. `PRAGMA disable_profile` and `PRAGMA enable_profile` are the same statements under shorter names.
 
 <a id="table-functions"></a>
 

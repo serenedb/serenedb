@@ -1,0 +1,12 @@
+# description: The examples in the function list write blobs the way the server reads them
+
+query
+SELECT function_name, example FROM (SELECT function_name, unnest(examples) AS example FROM sdb_functions()) WHERE example ~ '\\x[0-9A-Fa-f]+\\x' ORDER BY function_name, example
+----
+function_name	example
+
+query
+SELECT hex('\xAABB'::BLOB) AS hex, md5('\xAABB'::BLOB) AS md5, length('\xAABB'::BLOB) AS length, repeat('\xAABB'::BLOB, 2) AS repeated, decode('\xC3BC'::BLOB) AS decoded
+----
+hex	md5	length	repeated	decoded
+AABB	58cea1f6b2b06520613e09af90dc1c47	2	\\xaabbaabb	ü

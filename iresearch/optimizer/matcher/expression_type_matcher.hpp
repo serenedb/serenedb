@@ -19,8 +19,7 @@ namespace duckdb {
 //! The ExpressionTypeMatcher class contains a set of matchers that can be used to pattern match ExpressionTypes
 class ExpressionTypeMatcher {
 public:
-	virtual ~ExpressionTypeMatcher() {
-	}
+	virtual ~ExpressionTypeMatcher() = default;
 
 	virtual bool Match(ExpressionType type) = 0;
 };

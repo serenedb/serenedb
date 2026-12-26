@@ -1,0 +1,346 @@
+# A statement makes its change with what it saw at its start, in READ COMMITTED
+# too. When another session drops what the change uses, or begins to use what it
+# drops, while the statement waits for the table, the statement fails.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY acu_dict AS split_text(case := 'lower');
+
+
+statement ok
+CREATE FUNCTION acu_f(a INTEGER) RETURNS INTEGER LANGUAGE SQL IMMUTABLE RETURN a + 1;
+
+
+statement ok
+CREATE TABLE acu_p (id INTEGER PRIMARY KEY);
+
+
+statement ok
+CREATE TYPE acu_mood AS ENUM ('ok');
+
+
+statement ok
+CREATE TABLE acu_t (id INTEGER, body TEXT, b INTEGER);
+
+
+statement ok
+INSERT INTO acu_t VALUES (1, 'Quick Fox', 1);
+
+
+connection changing
+statement ok
+SET default_transaction_isolation = 'read committed';
+
+
+statement ok
+SET sdb_faults = 'pause_after_layout_claim';
+
+
+connection changing
+statement async error
+CREATE INDEX acu_i ON acu_t USING inverted (body acu_dict);
+----
+db error: ERROR: could not serialize access due to concurrent update of "acu_dict"
+
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_after_layout_claim:parked';
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY acu_dict;
+
+
+statement ok
+SET sdb_faults = 'pause_after_layout_claim:release';
+
+
+wait
+
+
+statement ok
+SET sdb_faults = 'pause_after_layout_claim';
+
+
+connection changing
+statement async error
+CREATE INDEX acu_i ON acu_t (acu_f(b));
+----
+db error: ERROR: could not serialize access due to concurrent update of "acu_f"
+
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_after_layout_claim:parked';
+
+
+statement ok
+DROP FUNCTION acu_f;
+
+
+statement ok
+SET sdb_faults = 'pause_after_layout_claim:release';
+
+
+wait
+
+
+statement ok
+SET sdb_faults = 'pause_after_layout_claim';
+
+
+connection changing
+statement async error
+ALTER TABLE acu_t ADD FOREIGN KEY (id) REFERENCES acu_p (id) NOT VALID;
+----
+db error: ERROR: could not serialize access due to concurrent update of "acu_p"
+
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_after_layout_claim:parked';
+
+
+statement ok
+DROP TABLE acu_p;
+
+
+statement ok
+SET sdb_faults = 'pause_after_layout_claim:release';
+
+
+wait
+
+
+statement ok
+SET sdb_faults = 'pause_after_layout_claim';
+
+
+connection changing
+statement async error
+ALTER TABLE acu_t ADD COLUMN mood acu_mood DEFAULT 'ok';
+----
+db error: ERROR: could not serialize access due to concurrent update of "acu_mood"
+
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_after_layout_claim:parked';
+
+
+statement ok
+DROP TYPE acu_mood;
+
+
+statement ok
+SET sdb_faults = 'pause_after_layout_claim:release';
+
+
+wait
+
+
+statement ok
+SET sdb_faults = 'pause_after_layout_claim';
+
+
+connection changing
+statement async error
+ALTER TABLE acu_t DROP COLUMN b;
+----
+db error: ERROR: could not serialize access due to concurrent update of "acu_t"
+
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_after_layout_claim:parked';
+
+
+statement ok
+CREATE VIEW acu_v AS SELECT b FROM acu_t;
+
+
+statement ok
+SET sdb_faults = 'pause_after_layout_claim:release';
+
+
+wait
+
+
+query
+SELECT t.*, v.b AS seen FROM acu_t t, acu_v v;
+----
+id	body	b	seen
+1	Quick Fox	1	1
+
+
+query
+SELECT count(*) AS n FROM pg_indexes WHERE tablename = 'acu_t';
+----
+n
+0
+
+
+query
+SELECT count(*) AS n FROM pg_constraint WHERE conrelid = 'acu_t'::regclass;
+----
+n
+0
+
+
+# The rows that others commit meanwhile are in the index, and the transaction
+# keeps the snapshot of its first change.
+connection changing
+statement ok
+BEGIN;
+
+
+statement ok
+SET sdb_faults = 'pause_after_layout_claim';
+
+
+connection changing
+statement async ok
+CREATE INDEX acu_i ON acu_t USING inverted (body);
+
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_after_layout_claim:parked';
+
+
+statement ok
+INSERT INTO acu_t VALUES (2, 'Red Fox', 2);
+
+
+statement ok
+SET sdb_faults = 'pause_after_layout_claim:release';
+
+
+wait
+
+
+connection changing
+query
+SELECT id FROM acu_t ORDER BY id;
+----
+id
+1
+
+
+connection changing
+statement ok
+COMMIT;
+
+
+query
+SELECT id FROM acu_i WHERE body @@ 'Red Fox';
+----
+id
+2
+
+
+# The same for a REPEATABLE READ transaction that builds an index in two steps
+# while another session writes: what it has read is given back with the first
+# step.
+statement ok
+CREATE TABLE acu_g (id INTEGER, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO acu_g VALUES (1, 'fox');
+
+
+statement ok
+VACUUM (FLUSH_TABLE) acu_g;
+
+
+statement ok
+INSERT INTO acu_g VALUES (2, 'fox');
+
+
+statement ok
+VACUUM (FLUSH_TABLE) acu_g;
+
+
+connection building
+statement ok
+SET search_backfill_group_bytes = 1;
+
+
+connection building
+statement ok
+BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ;
+
+
+connection building
+query
+SELECT count(*) AS n FROM acu_g;
+----
+n
+2
+
+
+statement ok
+SET sdb_faults = 'pause_search_backfill_before_publish';
+
+
+connection building
+statement async ok
+CREATE INDEX acu_gi ON acu_g USING inverted (body);
+
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_search_backfill_before_publish:parked';
+
+
+statement ok
+INSERT INTO acu_g VALUES (3, 'fox');
+
+
+statement ok
+SET sdb_faults = 'pause_search_backfill_before_publish:release';
+
+
+wait
+
+
+connection building
+query error
+SELECT count(*) AS n FROM acu_g;
+----
+db error: ERROR: could not serialize access due to concurrent update of "acu_g"
+
+
+connection building
+statement ok
+ROLLBACK;
+
+
+# A unique index is believed by whoever reads the table, and the rows of an
+# older snapshot weren't checked.
+connection building
+statement ok
+BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ;
+
+
+connection building
+query
+SELECT count(*) AS n FROM acu_g;
+----
+n
+3
+
+
+statement ok
+INSERT INTO acu_g VALUES (4, 'fox');
+
+
+connection building
+statement ok
+CREATE UNIQUE INDEX acu_gu ON acu_g (id);
+
+
+connection building
+query error
+SELECT id FROM acu_g ORDER BY id;
+----
+db error: ERROR: could not serialize access due to concurrent update of "acu_g"
+
+
+connection building
+statement ok
+ROLLBACK;

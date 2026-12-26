@@ -11,7 +11,6 @@
 #include "iresearch/iceberg/function/iceberg_functions.hpp"
 #include "iresearch/iceberg/core/expression/iceberg_hash.hpp"
 
-#include "iresearch/duckdb.hpp"
 #include "iresearch/common/vector_operations/binary_executor.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/common/types/hugeint.hpp"
@@ -73,7 +72,7 @@ static std::unique_ptr<FunctionData> IcebergBucketDecimalBind(BindScalarFunction
 	return nullptr;
 }
 
-ScalarFunctionSet IcebergFunctions::GetIcebergBucketFunction() {
+static ScalarFunctionSet BucketFunctions() {
 	ScalarFunctionSet set("iceberg_bucket");
 	// (num_buckets, value) -> INTEGER
 	set.AddFunction(ScalarFunction({LogicalType::INTEGER, LogicalType::INTEGER}, LogicalType::INTEGER,
@@ -175,7 +174,7 @@ static std::unique_ptr<FunctionData> IcebergTruncateDecimalBind(BindScalarFuncti
 	return nullptr;
 }
 
-ScalarFunctionSet IcebergFunctions::GetIcebergTruncateFunction() {
+static ScalarFunctionSet TruncateFunctions() {
 	ScalarFunctionSet set("iceberg_truncate");
 	// (width, value) -> same type as value
 	set.AddFunction(ScalarFunction({LogicalType::INTEGER, LogicalType::INTEGER}, LogicalType::INTEGER,
@@ -192,6 +191,11 @@ ScalarFunctionSet IcebergFunctions::GetIcebergTruncateFunction() {
 	}
 	set.SetFallible();
 	return set;
+}
+
+void AddIcebergTransforms(BuiltinFunctions &loader) {
+	loader.AddFunction(BucketFunctions());
+	loader.AddFunction(TruncateFunctions());
 }
 
 } // namespace duckdb

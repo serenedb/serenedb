@@ -46,7 +46,7 @@ db error: ERROR: cannot change name of view column "col" to "?column?"
 
 
 query rowsort expected_res
-from db1.v1;
+from db1.public.v1;
 ----
 
 statement ok
@@ -54,7 +54,7 @@ use db2.s1;
 
 # Try selecting from the v1 view (querying db1.s1.t1)
 query rowsort expected_res
-from db1.v1;
+from db1.public.v1;
 ----
 
 reset label expected_res

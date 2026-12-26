@@ -8,10 +8,11 @@
 
 #pragma once
 
+#include "iresearch/common/error_data.hpp"
+#include "iresearch/common/json_document.hpp"
 #include "iresearch/common/message_buffer.hpp"
 #include "iresearch/formats/value_text.hpp"
 #include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/function/replacement_scan.hpp"
 #include "iresearch/main/setting_info.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
 #include "iresearch/common/json_raw_reader.hpp"
@@ -100,12 +101,11 @@ public:
 	static std::vector<ScalarFunctionSet> GetScalarFunctions();
 	static std::vector<PragmaFunctionSet> GetPragmaFunctions();
 	static std::vector<TableFunctionSet> GetTableFunctions();
-	static std::unique_ptr<TableRef> ReadJSONReplacement(ClientContext &context, ReplacementScanInput &input);
 	static TableFunction GetJSONTableFunction(Identifier name, std::shared_ptr<JSONScanInfo> function_info);
 	static CopyFunction GetJSONCopyFunction();
 	static ScalarFunction GetJSONCopyToJSONFunction();
 	static CopyFunction GetGeoJSONCopyFunction();
-	static LogicalType GetJSONCopyPayloadType(ClientContext &context, const LogicalType &type);
+	static LogicalType GetJSONCopyPayloadType(const LogicalType &type);
 	static std::unique_ptr<FunctionData> BindJSONCopyFormats(ClientContext &context, const std::string &date_format,
 	                                                    const std::string &timestamp_format);
 	static std::unique_ptr<FunctionData> BindGeoJSONCopy(ClientContext &context, const LogicalType &payload_type,

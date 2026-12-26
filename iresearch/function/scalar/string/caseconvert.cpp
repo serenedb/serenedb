@@ -10,9 +10,14 @@
 #include "iresearch/storage/statistics/string_stats.hpp"
 
 #include "iresearch/analysis/text/case/case.hpp"
+#include "iresearch/icu/properties/unicode_properties.hpp"
+#include "iresearch/utils/utf8_character_utils.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
+
+#include <bitset>
 
 namespace duckdb {
 namespace {
@@ -112,7 +117,66 @@ std::unique_ptr<BaseStatistics> CaseConvertPropagateStats(ClientContext &context
 	return result.ToUnique();
 }
 
+using CharacterSet = std::bitset<irs::utf8_utils::kMaxChar32 + 1>;
+
+const CharacterSet &LettersAndDigits() {
+	static const auto characters = [] {
+		auto result = std::make_unique<CharacterSet>();
+		std::vector<text::PropertyRange> ranges;
+		const bool known = text::UnicodeProperties::Lookup("alnum", ranges);
+		SDB_ASSERT(known);
+		for (const auto &range : ranges) {
+			for (auto c = range.first; c <= range.last; c++) {
+				result->set(c);
+			}
+		}
+		return result;
+	}();
+	return *characters;
+}
+
+size_t CapitalizeWords(std::string_view input, char *output) {
+	const auto &letters_and_digits = LettersAndDigits();
+	auto it = const_data_ptr_cast(input.data());
+	const auto end = it + input.size();
+	auto out = output;
+	bool in_word = false;
+	while (it != end) {
+		if (*it < 0x80) {
+			const auto c = in_word ? absl::ascii_tolower(*it) : absl::ascii_toupper(*it);
+			in_word = absl::ascii_isalnum(c);
+			*out++ = c;
+			it++;
+			continue;
+		}
+		auto c = irs::utf8_utils::ToChar32(it);
+		c = in_word ? irs::utf8_utils::CharToLowerSimple(c) : irs::utf8_utils::CharToUpperSimple(c);
+		in_word = letters_and_digits[c];
+		out += irs::utf8_utils::FromChar32(c, out);
+	}
+	return out - output;
+}
+
+struct InitcapOperator {
+	template <typename INPUT_TYPE, typename RESULT_TYPE>
+	static RESULT_TYPE Operation(const INPUT_TYPE &input, StringHeap &heap) {
+		const auto view = input.AsView();
+		return WriteBoundedString(heap, view.size(), irs::analysis::casing::CaseConvertUtf8Bound(view.size()),
+		                          [&](char *output) { return CapitalizeWords(view, output); });
+	}
+};
+
+void InitcapFunction(DataChunk &args, ExpressionState &, Vector &result) {
+	UnaryExecutor::ExecuteString<string_t, string_t, InitcapOperator>(args.data[0], result);
+}
+
 } // namespace
+
+ScalarFunction InitcapFun::GetFunction() {
+	ScalarFunction fun("initcap", {}, LogicalType::VARCHAR, InitcapFunction);
+	fun.GetSignature().AddParameter("string", LogicalType::VARCHAR);
+	return fun;
+}
 
 ScalarFunction LowerFun::GetFunction() {
 	ScalarFunction fun("lower", {}, LogicalType::VARCHAR, CaseConvertFunction<false>, nullptr,

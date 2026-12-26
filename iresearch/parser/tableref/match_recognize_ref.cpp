@@ -4,21 +4,12 @@
 #include <absl/strings/str_join.h>
 
 #include "iresearch/common/sql_identifier.hpp"
-#include "iresearch/parser/expression_util.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
+#include "iresearch/utils/copy_of.hpp"
 
 namespace duckdb {
 
 MatchRecognizeRef::MatchRecognizeRef() : TableRef(TableReferenceType::MATCH_RECOGNIZE) {
-}
-
-static std::vector<std::unique_ptr<ParsedExpression>> CopyExpressions(const std::vector<std::unique_ptr<ParsedExpression>> &expressions) {
-	std::vector<std::unique_ptr<ParsedExpression>> result;
-	result.reserve(expressions.size());
-	for (auto &expression : expressions) {
-		result.push_back(expression->Copy());
-	}
-	return result;
 }
 
 //===--------------------------------------------------------------------===//
@@ -26,12 +17,12 @@ static std::vector<std::unique_ptr<ParsedExpression>> CopyExpressions(const std:
 //===--------------------------------------------------------------------===//
 std::unique_ptr<MatchRecognizeConfig> MatchRecognizeConfig::Copy() const {
 	auto result = std::make_unique<MatchRecognizeConfig>();
-	result->partition_expressions = CopyExpressions(partition_expressions);
+	result->partition_expressions = irs::utils::CopyOf(partition_expressions);
 	for (auto &order : order_by_expressions) {
 		result->order_by_expressions.emplace_back(order.type, order.null_order, order.expression->Copy());
 	}
-	result->measures_expression_list = CopyExpressions(measures_expression_list);
-	result->defines_expression_list = CopyExpressions(defines_expression_list);
+	result->measures_expression_list = irs::utils::CopyOf(measures_expression_list);
+	result->defines_expression_list = irs::utils::CopyOf(defines_expression_list);
 	result->rows_per_match = rows_per_match;
 	result->after_match = after_match;
 	result->after_match_variable = after_match_variable;
@@ -46,21 +37,11 @@ bool MatchRecognizeConfig::Equals(const MatchRecognizeConfig &other) const {
 	    after_match_variable != other.after_match_variable || define_auto != other.define_auto) {
 		return false;
 	}
-	if (!ExpressionUtil::ListEquals(partition_expressions, other.partition_expressions) ||
-	    !ExpressionUtil::ListEquals(measures_expression_list, other.measures_expression_list) ||
-	    !ExpressionUtil::ListEquals(defines_expression_list, other.defines_expression_list)) {
+	if (!ParsedExpression::ListEquals(partition_expressions, other.partition_expressions) ||
+	    !ParsedExpression::NamedListEquals(measures_expression_list, other.measures_expression_list) ||
+	    !ParsedExpression::NamedListEquals(defines_expression_list, other.defines_expression_list) ||
+	    !OrderByNode::ListEquals(order_by_expressions, other.order_by_expressions)) {
 		return false;
-	}
-	if (order_by_expressions.size() != other.order_by_expressions.size()) {
-		return false;
-	}
-	for (idx_t i = 0; i < order_by_expressions.size(); i++) {
-		auto &mine = order_by_expressions[i];
-		auto &theirs = other.order_by_expressions[i];
-		if (mine.type != theirs.type || mine.null_order != theirs.null_order ||
-		    !mine.expression->Equals(*theirs.expression)) {
-			return false;
-		}
 	}
 	if (subsets.size() != other.subsets.size()) {
 		return false;
@@ -153,7 +134,6 @@ bool MatchRecognizeRef::Equals(const TableRef &other_p) const {
 
 std::unique_ptr<TableRef> MatchRecognizeRef::Copy() {
 	auto copy = std::make_unique<MatchRecognizeRef>(input->Copy(), config->Copy());
-	copy->column_name_alias = column_name_alias;
 	CopyProperties(*copy);
 	return std::move(copy);
 }

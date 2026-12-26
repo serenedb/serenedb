@@ -20,13 +20,7 @@ struct TerminalProgressBarDisplayedProgressInfo {
 	optional_idx percentage;
 	optional_idx estimated_seconds_remaining;
 
-	bool operator==(const TerminalProgressBarDisplayedProgressInfo &other) const {
-		return percentage == other.percentage && estimated_seconds_remaining == other.estimated_seconds_remaining;
-	}
-
-	bool operator!=(const TerminalProgressBarDisplayedProgressInfo &other) const {
-		return !(*this == other);
-	}
+	bool operator==(const TerminalProgressBarDisplayedProgressInfo &other) const = default;
 };
 
 struct ProgressBarDisplayInfo {
@@ -55,8 +49,7 @@ public:
 		displayed_progress_info = {optional_idx(), optional_idx()};
 	}
 
-	~TerminalProgressBarDisplay() override {
-	}
+	~TerminalProgressBarDisplay() override = default;
 
 public:
 	void Update(double percentage) override;

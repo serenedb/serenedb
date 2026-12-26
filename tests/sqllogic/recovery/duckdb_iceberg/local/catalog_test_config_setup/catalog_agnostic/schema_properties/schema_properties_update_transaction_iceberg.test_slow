@@ -63,7 +63,7 @@ myprop1	1
 myprop3	3
 
 # set/remove_iceberg_schema_properties mutate the catalog, so they must be rejected inside a read-only
-# transaction. This only holds if the bind declares the modification (RegisterDBModify).
+# transaction.
 statement ok
 BEGIN TRANSACTION READ ONLY;
 

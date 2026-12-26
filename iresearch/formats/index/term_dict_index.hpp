@@ -78,18 +78,18 @@ class DictIndex {
   bytes_view MinTerm() const noexcept { return _min; }
   bytes_view MaxTerm() const noexcept { return _max; }
 
-  uint32_t BlockOf(bytes_view term) const noexcept {
-    return OneBlock() ? 0 : _trie.trie.BlockOf(term);
-  }
   uint32_t BlockOf(Probe key) const noexcept {
-    return BlockOf(KeyOf(key).substr(_prefix_size));
+    return OneBlock() ? 0 : _trie.trie.BlockOf(KeyOf(key).substr(_prefix_size));
   }
-  uint32_t BlockHolding(bytes_view term) const noexcept {
-    return OneBlock() ? 0 : _trie.trie.BlockHolding(term);
+  uint32_t BlockHolding(Probe key) const noexcept {
+    return OneBlock()
+             ? 0
+             : _trie.trie.BlockHolding(KeyOf(key).substr(_prefix_size));
   }
-  uint32_t BlockHolding(bytes_view term,
-                        PrefixTrie::Finger& finger) const noexcept {
-    return OneBlock() ? 0 : _trie.trie.BlockHolding(term, finger);
+  uint32_t BlockHolding(Probe key, PrefixTrie::Finger& finger) const noexcept {
+    return OneBlock()
+             ? 0
+             : _trie.trie.BlockHolding(KeyOf(key).substr(_prefix_size), finger);
   }
   uint32_t FindFrom(uint32_t block, Probe key) const noexcept {
     return std::max(block, BlockOf(key));

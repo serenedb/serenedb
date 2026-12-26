@@ -156,7 +156,8 @@ uint32_t DictIndex::BlockEnd(bytes_view upper) const {
   if (upper.empty() || upper > MaxTerm()) {
     return _blocks;
   }
-  return BlockOf(upper) + 1;
+  PaddedKey key;
+  return BlockOf(key.Assign(KeyPrefix(), upper)) + 1;
 }
 
 void DictIndexBuilder::FinishMasks(DictSections& sections) const {

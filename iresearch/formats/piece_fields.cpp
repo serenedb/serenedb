@@ -46,36 +46,6 @@ enum class Position : uint8_t {
   After,
 };
 
-struct TermBound {
-  size_t offset;
-  bool exact = false;
-};
-
-TermBound SeekTerm(const PieceTermReader& field, bytes_view term,
-                   size_t near = 0) noexcept {
-  bool exact = false;
-  const auto below = [&](size_t i) {
-    const auto order = field.TermOf(i) <=> term;
-    exact |= order == 0;
-    return order < 0;
-  };
-  size_t lo = 0;
-  size_t hi = field.size();
-  if (near != 0) {
-    lo = GallopIndex(near, hi, below);
-    return {lo, exact};
-  }
-  while (lo < hi) {
-    const auto middle = lo + (hi - lo) / 2;
-    if (below(middle)) {
-      lo = middle + 1;
-    } else {
-      hi = middle;
-    }
-  }
-  return {lo, exact};
-}
-
 template<bool kHasPayload>
 class PieceTermIterator : public SeekTermIterator {
  public:
@@ -127,17 +97,13 @@ class PieceTermIterator : public SeekTermIterator {
                               return _field->TermOf(entry) < term;
                             }) -
         _matches.begin());
-      if (!Stand()) {
-        return SeekResult::End;
-      }
-      return _term.value == target ? SeekResult::Found : SeekResult::NotFound;
+    } else {
+      _at = _field->LowerBound(target);
     }
-    const auto bound = SeekTerm(*_field, target);
-    _at = bound.offset;
     if (!Stand()) {
       return SeekResult::End;
     }
-    return bound.exact ? SeekResult::Found : SeekResult::NotFound;
+    return _term.value == target ? SeekResult::Found : SeekResult::NotFound;
   }
 
   bool seek(bytes_view target) final {
@@ -271,12 +237,22 @@ void PieceTermReader::Seal(uint64_t docs, uint64_t total_freq) {
 }
 
 size_t PieceTermReader::LowerBound(bytes_view term) const noexcept {
-  return SeekTerm(*this, term).offset;
+  size_t lo = 0;
+  size_t hi = _entries.size();
+  while (lo < hi) {
+    const auto mid = lo + (hi - lo) / 2;
+    if (TermOf(mid) < term) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo;
 }
 
 size_t PieceTermReader::Find(bytes_view term) const noexcept {
-  const auto bound = SeekTerm(*this, term);
-  return bound.exact ? bound.offset : _entries.size();
+  const auto i = LowerBound(term);
+  return i != _entries.size() && TermOf(i) == term ? i : _entries.size();
 }
 
 SeekTermIterator::ptr PieceTermReader::iterator() const {
@@ -317,36 +293,10 @@ PostingMeta PieceTermReader::Lookup(bytes_view term) const {
 
 void PieceTermReader::LookupBatch(size_t count, TermAt term,
                                   FoundTerm found) const {
-  constexpr size_t kNear = 8;
-  constexpr size_t kDense = 64;
-  if (_entries.empty()) {
-    return;
-  }
-  const bool dense = _entries.size() < count * kDense;
-  size_t next = 0;
-  bool near = false;
   for (size_t i = 0; i != count; ++i) {
-    const auto key = term(i);
-    SDB_ASSERT(i == 0 || term(i - 1) <= key);
-    const auto order = TermOf(next) <=> key;
-    if (order > 0) {
-      i = GallopIndex(i + 1, count,
-                      [&](size_t j) { return term(j) < TermOf(next); }) -
-          1;
-      continue;
+    if (const auto at = Find(term(i)); at != _entries.size()) {
+      found(i, MetaAt(at), [&] { return PositionsAt(at); });
     }
-    if (order < 0) {
-      const auto bound = SeekTerm(*this, key, near ? next + 1 : 0);
-      near = dense || bound.offset - next < kNear;
-      next = bound.offset;
-      if (next == _entries.size()) {
-        return;
-      }
-      if (!bound.exact) {
-        continue;
-      }
-    }
-    found(i, MetaAt(next), [&] { return PositionsAt(next); });
   }
 }
 

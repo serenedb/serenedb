@@ -1,4 +1,6 @@
 #include "iresearch/optimizer/filter_pullup.hpp"
+
+#include "connector/search_filter_builder.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
@@ -40,7 +42,8 @@ std::unique_ptr<LogicalOperator> FilterPullup::PullupAggregate(std::unique_ptr<L
 	std::vector<std::unique_ptr<Expression>> kept;
 	std::vector<std::unique_ptr<Expression>> pulled;
 	for (auto &filter : filters_expr_pullup) {
-		if (can_fail || filter->IsVolatile() || !ReadsOnlyGroups(*filter, groups)) {
+		if (can_fail || filter->IsVolatile() || !ReadsOnlyGroups(*filter, groups) ||
+		    sdb::connector::ContainsIndexOnlyPredicate(*filter)) {
 			kept.push_back(std::move(filter));
 			continue;
 		}

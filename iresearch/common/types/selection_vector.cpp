@@ -153,7 +153,7 @@ constexpr idx_t SPARSE_WORD_ROWS = 4;
 
 template<bool MAPPED, idx_t SPARSE_ROWS>
 idx_t SelectMaskRows(const uint64_t* mask, idx_t count, sel_t* result,
-                     const sel_t* source) {
+                     const sel_t* source, sel_t offset) {
   const auto row_of = [&](sel_t row) {
     if constexpr (MAPPED) {
       return source[row];
@@ -165,12 +165,12 @@ idx_t SelectMaskRows(const uint64_t* mask, idx_t count, sel_t* result,
   const auto write_word = [&](uint64_t bits, idx_t word) {
     if (UnsafeNumericCast<idx_t>(std::popcount(bits)) <= SPARSE_ROWS) {
       for (; bits != 0; bits &= bits - 1) {
-        result[result_count++] =
-          row_of(UnsafeNumericCast<sel_t>(word * 64 + std::countr_zero(bits)));
+        result[result_count++] = row_of(UnsafeNumericCast<sel_t>(
+          offset + word * 64 + std::countr_zero(bits)));
       }
       return;
     }
-    for (auto first = UnsafeNumericCast<sel_t>(word * 64); bits != 0;
+    for (auto first = UnsafeNumericCast<sel_t>(offset + word * 64); bits != 0;
          bits >>= 8, first += 8) {
       const auto& positions = SET_BIT_POSITIONS[bits & 0xFF];
       for (idx_t j = 0; j < 8; j++) {
@@ -197,14 +197,26 @@ idx_t SelectionVector::SelectMask(const uint64_t* mask, idx_t count,
   D_ASSERT(count <= capacity);
   const auto* source = sel ? sel->data() : nullptr;
   if (capacity >= AlignValue<idx_t, 8>(count)) {
-    return source ? SelectMaskRows<true, SPARSE_WORD_ROWS>(mask, count,
-                                                           sel_vector, source)
+    return source ? SelectMaskRows<true, SPARSE_WORD_ROWS>(
+                      mask, count, sel_vector, source, 0)
                   : SelectMaskRows<false, SPARSE_WORD_ROWS>(
-                      mask, count, sel_vector, nullptr);
+                      mask, count, sel_vector, nullptr, 0);
   }
   return source
-           ? SelectMaskRows<true, WORD_ROWS>(mask, count, sel_vector, source)
-           : SelectMaskRows<false, WORD_ROWS>(mask, count, sel_vector, nullptr);
+           ? SelectMaskRows<true, WORD_ROWS>(mask, count, sel_vector, source, 0)
+           : SelectMaskRows<false, WORD_ROWS>(mask, count, sel_vector, nullptr,
+                                              0);
+}
+
+idx_t SelectionVector::SelectMaskFrom(idx_t at, const uint64_t* mask,
+                                      idx_t count, sel_t first) {
+  D_ASSERT(at + count <= capacity);
+  if (capacity - at >= AlignValue<idx_t, 8>(count)) {
+    return SelectMaskRows<false, SPARSE_WORD_ROWS>(mask, count, sel_vector + at,
+                                                   nullptr, first);
+  }
+  return SelectMaskRows<false, WORD_ROWS>(mask, count, sel_vector + at, nullptr,
+                                          first);
 }
 
 void SelectionVector::Verify(idx_t count, idx_t vector_size) const {

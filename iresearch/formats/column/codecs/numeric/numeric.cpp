@@ -56,6 +56,7 @@
 #include "iresearch/formats/column/codecs/numeric/numeric_writer.hpp"
 #include "iresearch/formats/column/codecs/numeric/plain.hpp"
 #include "iresearch/formats/column/codecs/numeric/runs.hpp"
+#include "iresearch/formats/column/codecs/numeric/runs_filter.hpp"
 #include "iresearch/formats/column/codecs/numeric/wide.hpp"
 #include "iresearch/formats/column/codecs/numeric_axis.hpp"
 #include "iresearch/formats/column/filter_selection.hpp"
@@ -793,11 +794,7 @@ inline FrameHeader SegmentFrames(const_data_ptr_t base,
   return ParseFrames(base, segment.size, segment.count, segment.codec);
 }
 
-inline constexpr uint64_t kWalkedRunRows = 4;
-inline constexpr idx_t kRunBurst = 32;
 inline constexpr uint32_t kEntryBatch = 512;
-
-static_assert(STANDARD_VECTOR_SIZE / kWalkedRunRows <= kEntryBatch);
 
 template<typename T>
 struct EntryBatch {
@@ -842,12 +839,20 @@ struct ScanState final : SegmentScanState {
     return *batch;
   }
 
+  RunsFilter<R>& Runs(const duckdb::LogicalType& type) {
+    if (!runs) [[unlikely]] {
+      runs = std::make_unique<RunsFilter<R>>(type);
+    }
+    return *runs;
+  }
+
   duckdb::BufferHandle handle;
   R frames;
   std::unique_ptr<duckdb::BaseStatistics> filter_stats;
   RangeVerdict<typename R::Value> frame_verdict;
   RangeVerdict<typename R::Value> value_verdict;
   std::unique_ptr<EntryBatch<typename R::Value>> batch;
+  std::unique_ptr<RunsFilter<R>> runs;
   [[no_unique_address]] typename R::Matches matches;
 };
 
@@ -1008,75 +1013,6 @@ duckdb::FilterPropagateResult FramesVerdict(
 }
 
 template<typename R>
-bool FilterRuns(ScanState<R>& scan, uint64_t start, idx_t count,
-                duckdb::Vector& result, duckdb::SelectionVector& sel,
-                idx_t& sel_count, duckdb::TableFilterState& filter_state) {
-  using T = typename R::Value;
-  auto& frames = scan.frames;
-  frames.Seek(start);
-  if (start + count > frames.FrameEnd()) {
-    return false;
-  }
-  auto& batch = scan.Batch(result.GetType());
-  auto& values = batch.values;
-  const auto runs =
-    frames.ReadRuns(start, count,
-                    std::span{values}.first(std::min<size_t>(
-                      count / kWalkedRunRows, std::size(values))));
-  if (runs.count == 0) {
-    return false;
-  }
-  duckdb::SelectionVector accepted;
-  idx_t accepted_count = runs.count;
-  FilterSelection(accepted, batch.vector, filter_state, runs.count,
-                  accepted_count);
-  auto* out = duckdb::FlatVector::GetDataMutable<T>(result);
-  auto* picked = sel.data();
-  SDB_ASSERT(picked != accepted.data());
-  const bool every_row = sel_count == count;
-  const idx_t burst_end = count >= kRunBurst ? count - kRunBurst + 1 : 0;
-  idx_t kept = 0;
-  idx_t next = 0;
-  for (idx_t i = 0; i < accepted_count; ++i) {
-    const auto run = static_cast<uint32_t>(accepted.get_index(i));
-    const auto rows = frames.RunRows(runs.first + run, start, count);
-    const auto value = values[run];
-    const idx_t length = rows.end - rows.begin;
-    idx_t filled = 0;
-    if (rows.begin < burst_end) {
-      for (; filled < kRunBurst; ++filled) {
-        out[rows.begin + filled] = value;
-      }
-    }
-    if (filled < length) {
-      std::fill(out + rows.begin + filled, out + rows.end, value);
-    }
-    if (every_row) {
-      idx_t listed = 0;
-      if (rows.begin < burst_end) {
-        for (; listed < kRunBurst; ++listed) {
-          picked[kept + listed] =
-            static_cast<duckdb::sel_t>(rows.begin + listed);
-        }
-      }
-      for (; listed < length; ++listed) {
-        picked[kept + listed] = static_cast<duckdb::sel_t>(rows.begin + listed);
-      }
-      kept += length;
-      continue;
-    }
-    while (next < sel_count && sel.get_index(next) < rows.begin) {
-      ++next;
-    }
-    for (; next < sel_count && sel.get_index(next) < rows.end; ++next) {
-      sel.set_index(kept++, sel.get_index(next));
-    }
-  }
-  sel_count = kept;
-  return true;
-}
-
-template<typename R>
 IRS_NO_INLINE void CountMatchingEntries(
   ScanState<R>& scan, const duckdb::LogicalType& type,
   duckdb::TableFilterState& filter_state) {
@@ -1177,8 +1113,10 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
   const bool every_row =
     verdict == duckdb::FilterPropagateResult::FILTER_ALWAYS_TRUE;
   if constexpr (R::kFiltersRuns) {
-    if (!every_row && FilterRuns(scan, start, vector_count, result, sel,
-                                 sel_count, filter_state)) {
+    if (!every_row &&
+        scan.Runs(result.GetType())
+          .Filter(scan.frames, start, vector_count, !state.filter_only, result,
+                  sel, sel_count, filter_state)) {
       return;
     }
   } else if constexpr (R::kFiltersEntries) {
@@ -1435,9 +1373,7 @@ class WideReader {
   }
 
   void Read(uint64_t row, uint64_t count, W* out) {
-    if (_lows.size() < count) {
-      _lows.resize(count);
-    }
+    auto* lows = Sized(_lows, count);
     if (!_high) {
       if constexpr (R::kHasRuns) {
         ReadRunFrames(row, count, out);
@@ -1446,11 +1382,8 @@ class WideReader {
       }
       return;
     }
-    _low.Read(row, count, _lows.data());
-    if (_highs.size() < count) {
-      _highs.resize(count);
-    }
-    _high->Read(row, count, _highs.data());
+    _low.Read(row, count, lows);
+    _high->Read(row, count, Sized(_highs, count));
     for (uint64_t i = 0; i < count; ++i) {
       out[i] = WideValue<W>(absl::MakeUint128(_highs[i], _lows[i]));
     }
@@ -1471,10 +1404,7 @@ class WideReader {
   void FetchRows(const duckdb::idx_t* rows, duckdb::idx_t count, W* out,
                  const duckdb::SelectionVector& sel, duckdb::idx_t offset) {
     const duckdb::SelectionVector in_order;
-    if (_lows.size() < count) {
-      _lows.resize(count);
-    }
-    _low.FetchRows(rows, count, _lows.data(), in_order, 0);
+    _low.FetchRows(rows, count, Sized(_lows, count), in_order, 0);
     if (!_high) {
       const auto base = Base();
       for (duckdb::idx_t i = 0; i < count; ++i) {
@@ -1482,10 +1412,7 @@ class WideReader {
       }
       return;
     }
-    if (_highs.size() < count) {
-      _highs.resize(count);
-    }
-    _high->FetchRows(rows, count, _highs.data(), in_order, 0);
+    _high->FetchRows(rows, count, Sized(_highs, count), in_order, 0);
     for (duckdb::idx_t i = 0; i < count; ++i) {
       out[offset + sel.get_index(i)] =
         WideValue<W>(absl::MakeUint128(_highs[i], _lows[i]));
@@ -1494,10 +1421,7 @@ class WideReader {
 
   void ReadOffsets(uint64_t row, uint64_t count, W* out) {
     _low.Read(row, count, _lows.data());
-    const auto base = Base();
-    for (uint64_t i = 0; i < count; ++i) {
-      out[i] = WideValue<W>(base + _lows[i]);
-    }
+    Widen(count, out);
   }
 
   void ReadRunFrames(uint64_t row, uint64_t count, W* out) {
@@ -1524,23 +1448,28 @@ class WideReader {
 
   void Seek(uint64_t row) { _low.Seek(row); }
 
+  uint64_t FrameBegin() const noexcept { return _low.FrameBegin(); }
+
   uint64_t FrameEnd() const noexcept { return _high ? 0 : _low.FrameEnd(); }
 
-  auto ReadRuns(uint64_t row, uint64_t count, std::span<W> values) {
-    if (_lows.size() < values.size()) {
-      _lows.resize(values.size());
-    }
-    const auto runs =
-      _low.ReadRuns(row, count, std::span{_lows.data(), values.size()});
-    const auto base = Base();
-    for (uint32_t i = 0; i < runs.count; ++i) {
-      values[i] = WideValue<W>(base + _lows[i]);
-    }
-    return runs;
+  uint32_t RunCount() const noexcept { return _low.RunCount(); }
+
+  const uint32_t* RunEnds() const noexcept { return _low.RunEnds(); }
+
+  bool ShortRuns() const noexcept { return _low.ShortRuns(); }
+
+  auto RunsOf(uint64_t row, uint64_t count) noexcept {
+    return _low.RunsOf(row, count);
   }
 
-  auto RunRows(uint32_t run, uint64_t row, uint64_t count) const noexcept {
-    return _low.RunRows(run, row, count);
+  void RunValues(uint32_t first, uint32_t count, W* out) {
+    _low.RunValues(first, count, Sized(_lows, count));
+    Widen(count, out);
+  }
+
+  void CopyFrom(uint32_t run, uint64_t row, uint64_t count, W* out) {
+    _low.CopyFrom(run, row, count, Sized(_lows, count));
+    Widen(count, out);
   }
 
   bool RunHolds(uint64_t row, uint64_t count, W& value) {
@@ -1595,6 +1524,20 @@ class WideReader {
 
   absl::uint128 Base() const noexcept {
     return absl::MakeUint128(_header.base_high, _header.base_low);
+  }
+
+  static uint64_t* Sized(ScratchVector<uint64_t>& parts, uint64_t count) {
+    if (parts.size() < count) {
+      parts.resize(count);
+    }
+    return parts.data();
+  }
+
+  void Widen(uint64_t count, W* out) const noexcept {
+    const auto base = Base();
+    for (uint64_t i = 0; i < count; ++i) {
+      out[i] = WideValue<W>(base + _lows[i]);
+    }
   }
 
   WideHeader _header;

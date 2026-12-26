@@ -65,7 +65,8 @@ struct QuotedBlockMasks {
   uint64_t raw_quote, uint64_t line_feed, uint64_t delimiter,
   uint64_t in_quotes, uint64_t after_delimiter, uint64_t after_term) {
   QuotedBlockMasks masks;
-  masks.in = (raw_quote ? CsvPrefixXor(raw_quote) : 0) ^ CsvSpread(in_quotes);
+  masks.in =
+    (raw_quote ? irs::simd::PrefixXor(raw_quote) : 0) ^ CsvSpread(in_quotes);
   masks.terms = line_feed & ~masks.in;
   masks.delims = delimiter & ~masks.in;
   masks.from_delims = (masks.delims << 1) | after_delimiter;
@@ -84,8 +85,6 @@ struct QuotedBlockMasks {
 
 struct GenericRunSimd {
   using Vector = CsvVector;
-
-  static uint64_t PrefixXor(uint64_t bits) { return CsvPrefixXor(bits); }
 
   template<bool STRICT_ROWS>
   static bool Consume(const RowRunArgs& args,
@@ -1098,7 +1097,8 @@ bool RowLexer::FeedBlocks(RowCursor& cursor, const char* data, idx_t base,
       }
       quote = raw_quote & ~drop_q & ~escaped;
       const uint64_t toggles = quote ^ opens;
-      in = ((toggles ? CsvPrefixXor(toggles) : 0) ^ CsvSpread(c.in_quotes)) &
+      in = ((toggles ? irs::simd::PrefixXor(toggles) : 0) ^
+            CsvSpread(c.in_quotes)) &
            valid;
       region = 0;
       comment_starts = 0;

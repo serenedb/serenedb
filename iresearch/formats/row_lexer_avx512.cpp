@@ -58,11 +58,6 @@ struct Avx512RunSimd {
     __m512i bytes;
   };
 
-  static uint64_t PrefixXor(uint64_t bits) {
-    return static_cast<uint64_t>(_mm_cvtsi128_si64(_mm_clmulepi64_si128(
-      _mm_set_epi64x(0, static_cast<int64_t>(bits)), _mm_set1_epi8(-1), 0)));
-  }
-
   static __m512i Top(uint64_t bit) {
     return _mm512_set_epi64(static_cast<int64_t>(bit << 63), 0, 0, 0, 0, 0, 0,
                             0);
@@ -191,8 +186,8 @@ struct Avx512RunSimd {
                                 _mm512_clmulepi64_epi128(quote, ones, 0x01));
         parities[group] = _mm512_movepi64_mask(local[group]);
       }
-      carries =
-        (PrefixXor(JoinMasks(parities)) << 1) ^ (uint64_t(0) - in_quotes);
+      carries = (irs::simd::PrefixXor(JoinMasks(parities)) << 1) ^
+                (uint64_t(0) - in_quotes);
       __m512i previous_bounds = Top(after_term | after_delimiter);
       __m512i previous_closers = Top(after_closer);
       __mmask8 wrong_blocks[GROUPS];

@@ -1033,7 +1033,7 @@ IRS_NO_INLINE duckdb::idx_t ColumnReader::FilterBlocks(
       while (run < approved && part_rows.get_index(run) == first + (run - i)) {
         ++run;
       }
-      if (null_check == NullCheckKind::None) {
+      if (null_check == NullCheckKind::None && !s.st.filter_only) {
         duckdb::ImmutableStrings::Copy(part, result, first + (run - i), first,
                                        base + first);
       }

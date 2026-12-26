@@ -331,6 +331,7 @@ class RunsReader final : public FrameReader<T> {
   static constexpr uint32_t kExpandedRunRows =
     sizeof(T) < sizeof(uint32_t) ? 8 * sizeof(T) : 64;
   static constexpr size_t kNearRuns = 32;
+  static constexpr uint32_t kLinearRuns = 16;
 
  public:
   RunsReader(duckdb::const_data_ptr_t base, const FrameHeader& frames,
@@ -420,9 +421,38 @@ class RunsReader final : public FrameReader<T> {
     uint32_t end = 0;
   };
 
+  uint64_t FrameBegin() const noexcept { return this->_begin; }
+
   uint64_t FrameEnd() const noexcept { return this->_end; }
 
+  uint32_t RunCount() const noexcept {
+    return static_cast<uint32_t>(_ends.size());
+  }
+
+  const uint32_t* RunEnds() const noexcept { return _ends.data(); }
+
   bool LongRuns() const noexcept { return _long_runs; }
+
+  bool ShortRuns() const noexcept { return _short_runs; }
+
+  Runs RunsOf(uint64_t row, uint64_t count) noexcept {
+    const auto pos = static_cast<uint32_t>(row - this->_begin);
+    const auto first = pos == 0 ? 0 : RunOf(pos);
+    const auto last = LastRunOf(first, pos + static_cast<uint32_t>(count));
+    _hint = last;
+    return {first, last - first + 1};
+  }
+
+  void RunValues(uint32_t first, uint32_t count, T* out) const noexcept {
+    std::memcpy(out, _values.data() + first, size_t{count} * sizeof(T));
+    this->Rescale(out, count);
+  }
+
+  void CopyFrom(uint32_t run, uint64_t row, uint64_t count, T* out) noexcept {
+    _hint = run;
+    Copy(row, count, out);
+    this->Rescale(out, count);
+  }
 
   Runs ReadRuns(uint64_t row, uint64_t count, std::span<T> values) noexcept {
     const auto pos = static_cast<uint32_t>(row - this->_begin);
@@ -580,6 +610,24 @@ class RunsReader final : public FrameReader<T> {
       return _hint + 1;
     }
     return FindRun(pos);
+  }
+
+  uint32_t LastRunOf(uint32_t first, uint32_t end) const noexcept {
+    const auto* ends = _ends.data();
+    const auto last = static_cast<uint32_t>(_ends.size()) - 1;
+    if (end == ends[last]) {
+      return last;
+    }
+    auto run = first;
+    for (const auto near = std::min(last, first + kLinearRuns);
+         run < near && ends[run] < end;) {
+      ++run;
+    }
+    if (ends[run] >= end) {
+      return run;
+    }
+    return static_cast<uint32_t>(
+      PartitionIndex(run + 1, last, [&](size_t r) { return ends[r] < end; }));
   }
 
   IRS_NO_INLINE uint32_t FindRun(uint32_t pos) const noexcept {

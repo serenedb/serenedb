@@ -26,6 +26,7 @@
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/formats/byte_escaper.hpp"
+#include "iresearch/utils/simd.hpp"
 
 namespace duckdb {
 
@@ -63,14 +64,14 @@ struct JsonBlock : CsvEscapedBlock {
 template<typename VISIT>
 void ScanJsonBlocks(const char* data, idx_t size, uint64_t& escape_carry,
                     uint64_t& in_string, VISIT&& visit) {
-  CsvScanEscapedBlocks(data, size, '\\', escape_carry,
-                       [&](const CsvEscapedBlock& escaped_block) {
-                         JsonBlock block{escaped_block};
-                         block.quotes = block.Marks('"') & ~block.escaped;
-                         block.strings = CsvPrefixXor(block.quotes) ^ in_string;
-                         in_string = CsvSpread(block.strings >> 63);
-                         return visit(static_cast<const JsonBlock&>(block));
-                       });
+  CsvScanEscapedBlocks(
+    data, size, '\\', escape_carry, [&](const CsvEscapedBlock& escaped_block) {
+      JsonBlock block{escaped_block};
+      block.quotes = block.Marks('"') & ~block.escaped;
+      block.strings = irs::simd::PrefixXor(block.quotes) ^ in_string;
+      in_string = CsvSpread(block.strings >> 63);
+      return visit(static_cast<const JsonBlock&>(block));
+    });
 }
 
 inline idx_t JsonContainerEnd(const char* data, idx_t size) {

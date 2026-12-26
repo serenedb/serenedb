@@ -35,6 +35,7 @@
 #endif
 
 #include <absl/base/dynamic_annotations.h>
+#include <absl/base/internal/endian.h>
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/cpu_features.hpp"
@@ -646,6 +647,24 @@ IRS_FORCE_INLINE inline U32x8 Gather(const uint32_t* base,
     out[i] = base[index[i]];
   }
   return out;
+#endif
+}
+
+IRS_FORCE_INLINE inline uint64_t PrefixXor(uint64_t bits) noexcept {
+#if defined(__PCLMUL__)
+  return static_cast<uint64_t>(_mm_cvtsi128_si64(_mm_clmulepi64_si128(
+    _mm_set_epi64x(0, static_cast<int64_t>(bits)), _mm_set1_epi8(-1), 0)));
+#elif defined(__aarch64__)
+  const auto product = vmull_p64(bits, ~uint64_t{0});
+  return absl::little_endian::Load64(&product);
+#else
+  bits ^= bits << 1;
+  bits ^= bits << 2;
+  bits ^= bits << 4;
+  bits ^= bits << 8;
+  bits ^= bits << 16;
+  bits ^= bits << 32;
+  return bits;
 #endif
 }
 

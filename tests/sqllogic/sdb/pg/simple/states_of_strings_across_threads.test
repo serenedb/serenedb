@@ -1,0 +1,27 @@
+# States that keep strings are filled by several threads, each with memory of its own.
+statement ok
+SET threads = 4;
+
+
+statement ok
+CREATE TABLE sst AS
+SELECT i % 20000 AS g, md5(((i % 20000 + i // 20000) % 31)::TEXT) AS s,
+       md5((CASE WHEN i // 20000 < 6 THEN i % 20000 % 7 ELSE (i % 20000 + i // 20000) % 31 + 7 END)::TEXT) AS m
+FROM range(200000) t(i);
+
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE w.h <> g.h) AS wrong
+FROM (SELECT DISTINCT g, histogram(s) OVER (PARTITION BY g) AS h FROM sst) w JOIN (SELECT g, histogram(s) AS h FROM sst GROUP BY g) g USING (g);
+----
+groups	wrong
+20000	0
+
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE w.m <> g.m OR abs(w.e - g.e) > 1e-9) AS wrong
+FROM (SELECT DISTINCT g, mode(m) OVER (PARTITION BY g) AS m, entropy(m) OVER (PARTITION BY g) AS e FROM sst) w
+JOIN (SELECT g, mode(m) AS m, entropy(m) AS e FROM sst GROUP BY g) g USING (g);
+----
+groups	wrong
+20000	0

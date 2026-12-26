@@ -33,7 +33,7 @@ In one terminal, start serened with auth off and PG wire on `localhost:5432`:
 
 ```
 ninja serened
-./build/bin/serened /tmp/datadir \
+./build_dev/bin/serened /tmp/datadir \
     --listen postgres://0.0.0.0:5432 \
     2>/tmp/serened.log
 ```

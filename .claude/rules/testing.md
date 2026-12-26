@@ -51,13 +51,13 @@ paths:
 - DuckDB's and the extensions' SQL tests are sqllogic and recovery tests ([tests/sqllogic/README.md](../../tests/sqllogic/README.md), "DuckDB's tests").
 - re2 fork suites, in a build with `SDB_GTEST`: `test.py --suite re2`.
 - CRoaring fork tests, in a build with `SDB_GTEST`: `git submodule update --init --checkout third_party/cmocka` (`git submodule update` skips it otherwise, and a build without it leaves CRoaring's tests out; run it again after a cmocka bump), then `ninja croaring-tests` and `test.py --suite croaring`. Their data paths, to their own data and to `tests/resources`, are relative to `third_party/croaring`, so a binary run by hand runs from there.
-- Coverage of a change, as CI's `dev` reports it: a build with `-DSDB_COVERAGE=On` (`cmake --preset clangd -B build_cov -DSDB_COVERAGE=On`), the tests through `test.py --build-dir build_cov`, then `scripts/coverage/diff.py --build-dir build_cov --profiles out/test/profiles --out out/coverage`; `--html` also renders the changed files. What the whole system leaves uncovered comes from the nightly ([ci.md](ci.md)): `scripts/coverage/nightly.py show <component or path>`.
+- Coverage of a change, as CI's `dev` reports it: a build with `-DSDB_COVERAGE=On` (`cmake --preset dev -B build_cov -DSDB_COVERAGE=On`), the tests through `test.py --build-dir build_cov`, then `scripts/coverage/diff.py --build-dir build_cov --profiles out/test/profiles --out out/coverage`; `--html` also renders the changed files. What the whole system leaves uncovered comes from the nightly ([ci.md](ci.md)): `scripts/coverage/nightly.py show <component or path>`.
 
 ```bash
-scripts/ci/test.py --build-dir build_clangd --suite sqllogic --test 'sqllogic:*:sdb/pg/simple/*'
-scripts/ci/test.py --build-dir build_clangd --suite recovery --test 'recovery:recovery/<file>.test'
+scripts/ci/test.py --build-dir build_dev --suite sqllogic --test 'sqllogic:*:sdb/pg/simple/*'
+scripts/ci/test.py --build-dir build_dev --suite recovery --test 'recovery:recovery/<file>.test'
 scripts/ci/test.py --suite sqllogic --server 127.0.0.1:<port> --test 'sqllogic:*:sdb/pg/simple/*'
-scripts/ci/test.py --build-dir build_clangd --suite gtest --test 'gtest:serenedb-tests:*StorageVersion*'
+scripts/ci/test.py --build-dir build_dev --suite gtest --test 'gtest:serenedb-tests:*StorageVersion*'
 ```
 
 ## When you change ...

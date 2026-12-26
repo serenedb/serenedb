@@ -7,8 +7,8 @@ The files run through our fork of [sqllogictest-rs](../../third_party/sqllogicte
 `scripts/ci/test.py` runs them the way CI does: every file once per wire protocol, on a pool of serened servers it starts from the build, with the services a file needs (MinIO, the Iceberg REST fixture, PostgreSQL, ...) in Docker:
 
 ```bash
-scripts/ci/test.py --build-dir build_clangd --suite sqllogic --test 'sqllogic:*:sdb/pg/simple/*'
-scripts/ci/test.py --build-dir build_clangd --suite sqllogic --list
+scripts/ci/test.py --build-dir build_dev --suite sqllogic --test 'sqllogic:*:sdb/pg/simple/*'
+scripts/ci/test.py --build-dir build_dev --suite sqllogic --list
 ```
 
 The summary lands in `out/test/summary.txt`, every file's result in `out/test/results.jsonl`, and a failed file's runner log under `out/test/units/`.
@@ -123,8 +123,8 @@ its connection names across crashes, in a loop too. The first record after the c
 waits for serened with `retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION`.
 
 ```bash
-scripts/ci/test.py --build-dir build_clangd --suite recovery
-scripts/ci/test.py --build-dir build_clangd --suite recovery --test 'recovery:recovery/alter_rename.test'
+scripts/ci/test.py --build-dir build_dev --suite recovery
+scripts/ci/test.py --build-dir build_dev --suite recovery --test 'recovery:recovery/alter_rename.test'
 ```
 
 A failed test keeps its serened logs, one per restart, under `out/test/units/<test>/server/`.
@@ -160,7 +160,7 @@ make sense on the fixture (explicit `sigv4`, literal `iceberg_scan('s3://...')` 
 `LoadTable`, so keep `--jobs` at 2 there:
 
 ```bash
-BIGLAKE_PROJECT=<project> BIGLAKE_CATALOG=<catalog> scripts/ci/test.py --build-dir build_clangd \
+BIGLAKE_PROJECT=<project> BIGLAKE_CATALOG=<catalog> scripts/ci/test.py --build-dir build_dev \
   --biglake --suite sqllogic --suite recovery --jobs 2 --test '*_iceberg.test_slow'
 ```
 

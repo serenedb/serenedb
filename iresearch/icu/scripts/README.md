@@ -24,7 +24,7 @@ The generators need `python3` and a C compiler: they compress with the `zstd` co
 1. Record the current behaviour, so that the effect of the update can be reviewed:
 
    ```bash
-   ninja -C build serenedb
+   ninja -C build_dev serenedb
    python3 iresearch/icu/scripts/collation_snapshot.py record /tmp/collation_before.tsv
    ```
 
@@ -44,7 +44,7 @@ The generators need `python3` and a C compiler: they compress with the `zstd` co
 3. Rebuild and see what changed:
 
    ```bash
-   ninja -C build serenedb
+   ninja -C build_dev serenedb
    python3 iresearch/icu/scripts/collation_snapshot.py record /tmp/collation_after.tsv
    python3 iresearch/icu/scripts/collation_snapshot.py compare /tmp/collation_before.tsv /tmp/collation_after.tsv
    ```
@@ -68,7 +68,7 @@ The generators need `python3` and a C compiler: they compress with the `zstd` co
    CLDR charts):
 
    ```bash
-   scripts/ci/test.py --build-dir build --suite sqllogic --test 'sqllogic:*:sdb/duck/any/collate/*'
+   scripts/ci/test.py --build-dir build_dev --suite sqllogic --test 'sqllogic:*:sdb/duck/any/collate/*'
    ```
 
 The generator writes one file, so the update is `collation_data.cpp` plus the two version

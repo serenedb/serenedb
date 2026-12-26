@@ -21,8 +21,8 @@ print_banner() {
 	echo ""
 }
 
-if [ "$#" -eq 0 ]; then
-	echo "Usage: $0 <target1> [target2 ...]"
+if [ "$#" -eq 0 ] || [ -z "$CONFIG" ]; then
+	echo "Usage: CONFIG=<preset of CMakePresets.json> $0 <target1> [target2 ...]"
 	exit 1
 fi
 
@@ -31,16 +31,7 @@ TARGETS=("$@")
 LOG_SUFFIX="${TARGETS[*]}"
 LOG_SUFFIX="${LOG_SUFFIX// /_}"
 
-: "${BUILD_DIR:=build}"
-: "${SDB_DEV:=On}"
-: "${SDB_LTO:=Off}"
-: "${SDB_GTEST:=Off}"
-: "${SDB_VTUNE:=Off}"
-: "${SDB_ALLOC:=JE}"
-: "${SANITIZERS:=None}"
-: "${SDB_STATIC:=On}"
-: "${SDB_FAULT_INJECTION:=On}"
-: "${SDB_COVERAGE:=Off}"
+: "${BUILD_DIR:=build_$CONFIG}"
 
 cd /serenedb
 git config --global --add safe.directory '*'
@@ -48,26 +39,7 @@ git config --global --add safe.directory '*'
 # Build steps tee into out/logs; not every caller pre-creates it (make-package).
 mkdir -p /serenedb/out/logs
 
-mkdir -p $BUILD_DIR
-cd $BUILD_DIR
-
-CMAKE_FLAGS=(
-	"-GNinja"
-	"-DCMAKE_BUILD_TYPE=$BUILDMODE"
-	"-DSDB_DEBUG_INFO=$SDB_DEBUG_INFO"
-	"-DSDB_SPLIT_DWARF=Off"
-	"-DCMAKE_C_COMPILER=/usr/bin/clang"
-	"-DCMAKE_CXX_COMPILER=/usr/bin/clang++"
-	"-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld"
-	"-DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=lld"
-	"-DSDB_UPDATE_SUBMODULES=Off"
-	"-DSDB_DEV=$SDB_DEV"
-	"-DSDB_FAULT_INJECTION=$SDB_FAULT_INJECTION"
-	"-DSDB_GTEST=$SDB_GTEST"
-	"-DSDB_LTO=$SDB_LTO"
-	"-DSDB_COVERAGE=$SDB_COVERAGE"
-	"-DSDB_VTUNE=$SDB_VTUNE"
-)
+CMAKE_FLAGS=(--preset "$CONFIG" -B "$BUILD_DIR")
 
 if [[ -n "${SERENEDB_VERSION_PATCH:-}" && "${SERENEDB_VERSION_PATCH}" != "0" ]]; then
 	CMAKE_FLAGS+=("-DSERENEDB_VERSION_PATCH=${SERENEDB_VERSION_PATCH}")
@@ -78,15 +50,10 @@ if [[ -n "${EXTRA_CMAKE_FLAGS:-}" ]]; then
 	CMAKE_FLAGS+=("${EXTRA_FLAGS[@]}")
 fi
 
-if [[ "$SANITIZERS" == "None" || -z "$SANITIZERS" ]]; then
-	CMAKE_FLAGS+=("-DSDB_STATIC=$SDB_STATIC" "-DSDB_ALLOC=$SDB_ALLOC" "-DSDB_SANITIZE=")
-else
-	CMAKE_FLAGS+=("-DSDB_STATIC=Off" "-DSDB_ALLOC=SYS" "-DSDB_SANITIZE=$SANITIZERS")
-fi
-
 print_banner "CMAKE CONFIGURATION" "${TARGETS[*]}"
-echo "nproc=$(nproc) cmake ${CMAKE_FLAGS[*]} .." | tee /serenedb/out/logs/cmake_${LOG_SUFFIX}.log
-cmake "${CMAKE_FLAGS[@]}" .. 2>&1 | tee -a /serenedb/out/logs/cmake_${LOG_SUFFIX}.log || exit 1
+echo "nproc=$(nproc) cmake ${CMAKE_FLAGS[*]}" | tee /serenedb/out/logs/cmake_${LOG_SUFFIX}.log
+cmake "${CMAKE_FLAGS[@]}" 2>&1 | tee -a /serenedb/out/logs/cmake_${LOG_SUFFIX}.log || exit 1
+cd "$BUILD_DIR"
 
 export CC=/usr/bin/clang
 export CXX=/usr/bin/clang++
@@ -98,8 +65,7 @@ ninja "${TARGETS[@]}" 2>&1 | tee -a /serenedb/out/logs/make_${LOG_SUFFIX}.log ||
 ccache --show-log-stats -v | tee -a /serenedb/out/logs/ccache_${LOG_SUFFIX}.log
 
 print_banner "SYSTEM DEPENDENCY CHECK" "${TARGETS[*]}"
-if [[ "$SANITIZERS" == "None" || -z "$SANITIZERS" ]]; then
-	/serenedb/scripts/ci/check-system-deps.sh "$PWD" None "$SDB_STATIC" || exit 1
-else
-	/serenedb/scripts/ci/check-system-deps.sh "$PWD" "$SANITIZERS" Off || exit 1
-fi
+cached() {
+	sed -n "s/^$1:[A-Z]*=//p" CMakeCache.txt
+}
+/serenedb/scripts/ci/check-system-deps.sh "$PWD" "$(cached SDB_SANITIZE)" "$(cached SDB_STATIC)" || exit 1

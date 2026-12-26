@@ -44,10 +44,10 @@ The suite is opt-in: `test.py` runs it only when asked. It needs `psql` 18
 checks out the `third_party/postgres` submodule, which a plain checkout leaves out.
 
 ```bash
-scripts/ci/test.py --build-dir build_clangd --suite pg-regress                         # every file
-scripts/ci/test.py --build-dir build_clangd --suite pg-regress --test 'pg-regress:join'
-scripts/ci/test.py --build-dir build_clangd --pg-regress                               # beside the default suites
-scripts/ci/test.py --build-dir build_clangd --suite pg-regress --override              # record failing/
+scripts/ci/test.py --build-dir build_dev --suite pg-regress                         # every file
+scripts/ci/test.py --build-dir build_dev --suite pg-regress --test 'pg-regress:join'
+scripts/ci/test.py --build-dir build_dev --pg-regress                               # beside the default suites
+scripts/ci/test.py --build-dir build_dev --suite pg-regress --override              # record failing/
 tests/pg_regress/regress.py join --port <port>                                         # against your server
 ```
 

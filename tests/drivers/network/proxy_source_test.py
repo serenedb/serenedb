@@ -7,7 +7,7 @@ without a source must not match any host rule. A client a proxy relays through
 a unix socket listener is judged the same way, not as a local connection.
 
 Runnable standalone:
-    python3 tests/drivers/network/proxy_source_test.py --serened ./build/bin/serened
+    python3 tests/drivers/network/proxy_source_test.py --serened ./build_dev/bin/serened
 """
 
 import argparse
@@ -162,7 +162,7 @@ def run(binary: str) -> int:
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--serened", default="./build/bin/serened",
+    ap.add_argument("--serened", default="./build_dev/bin/serened",
                     help="path to the serened binary")
     args = ap.parse_args()
     if not os.path.exists(args.serened):

@@ -13,7 +13,7 @@ checked against the release notes instead of being taken on trust.
 
 A snapshot holds one hash per collation per block of code points, which keeps it small while
 still pointing at the characters that changed. Use --serenedb to pick the binary to record with,
-it defaults to build/bin/serenedb.
+it defaults to build_dev/bin/serenedb.
 """
 
 import os
@@ -23,7 +23,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from generator import from_root  # noqa: E402
 
-DEFAULT_SERENEDB = from_root("build", "bin", "serenedb")
+DEFAULT_SERENEDB = from_root("build_dev", "bin", "serenedb")
 
 #! the code points of a snapshot row, small enough to point at a script or a block of one
 BLOCK_SIZE = 4096

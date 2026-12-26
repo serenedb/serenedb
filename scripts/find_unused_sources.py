@@ -31,10 +31,9 @@ THIRD_PARTY = REPO_ROOT / "third_party"
 # dirs, etc.
 EXCLUDED_ROOTS = {
     REPO_ROOT / "build_perf",
-    REPO_ROOT / "build_clangd",
+    REPO_ROOT / "build_dev",
     REPO_ROOT / "third_party",
     REPO_ROOT / "build",
-    REPO_ROOT / "build_clangd",
     REPO_ROOT / "build_data",
     REPO_ROOT / ".cache",
     REPO_ROOT / ".git",
@@ -193,9 +192,9 @@ def gather_all_sources() -> set[Path]:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--build-dir", default="build",
+    ap.add_argument("--build-dir", default="build_dev",
                     help="Build directory containing compile_commands.json "
-                         "(default: build)")
+                         "(default: build_dev)")
     ap.add_argument("--delete", action="store_true",
                     help="Delete the unused files. Without this flag the "
                          "script only prints them.")

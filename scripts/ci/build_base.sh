@@ -24,13 +24,14 @@ main() {
 		return 0
 	fi
 	scripts=$(mktemp -d)
-	cp -a scripts/ci "$scripts/"
+	cp -a scripts/ci CMakePresets.json "$scripts/"
 	touch "$scripts/outputs"
-	echo "building $base with the build scripts and image of $head"
+	echo "building $base with the build scripts, presets and image of $head"
 	git checkout -q --force "$base" && git submodule update -q --init --force --recursive || return 1
 	cp -a "$scripts/ci/." scripts/ci/
+	cp -a "$scripts/CMakePresets.json" .
 	git -c user.name=serenedb-ci -c user.email=ci@localhost -c commit.gpgsign=false \
-		commit -q --no-verify --allow-empty -a -m "$base with the build scripts of $head" || return 1
+		commit -q --no-verify --allow-empty -a -m "$base with the build scripts and presets of $head" || return 1
 	GITHUB_OUTPUT="$scripts/outputs" ./scripts/ci/build_bundle.sh "$@"
 	rc=$?
 	sed -n 's/^digest=/base_digest=/p' "$scripts/outputs" >>"${GITHUB_OUTPUT:-/dev/null}"

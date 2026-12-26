@@ -190,7 +190,7 @@ def main():
     print("wrote %s (%s)" % (GENERATED, version))
     print("")
     print("Now rebuild and run the time zone tests:")
-    print("    scripts/ci/test.py --build-dir build --suite sqllogic --test 'sqllogic:*:sdb/duck/any/timezone/*'")
+    print("    scripts/ci/test.py --build-dir build_dev --suite sqllogic --test 'sqllogic:*:sdb/duck/any/timezone/*'")
     return 0
 
 

@@ -118,22 +118,10 @@ jobs:
 
       - name: Set build flags
         run: |
-          # Hardcoded release configuration
           {
-            echo "BUILDMODE=Release"
-            echo "SDB_DEBUG_INFO=STACK"
-            echo "SDB_DEV=Off"
-            echo "SDB_GTEST=Off"
-            echo "SDB_FAULT_INJECTION=Off"
-            echo "SDB_LTO=On"
-            echo "SDB_COVERAGE=Off"
-            echo "SANITIZERS="
-            echo "SDB_ALLOC=JE"
-            echo "SDB_VTUNE=Off"
             echo "DEB_TAR_PACKAGES=true"
             echo "STRIP_TARBALL=true"
             echo "DEBUG_SYMBOLS=true"
-            echo "SDB_STATIC=On"
           } >> "$GITHUB_ENV"
 
           # Version
@@ -179,14 +167,7 @@ jobs:
             --cap-add=SYS_PTRACE \
             --security-opt seccomp=unconfined \
             --env-file ./docker.env \
-            -e SDB_GTEST=Off \
-            -e BUILDMODE=Release \
-            -e SDB_DEBUG_INFO=STACK \
-            -e SDB_DEV=Off \
-            -e SDB_FAULT_INJECTION=Off \
-            -e SDB_LTO=On \
-            -e SDB_COVERAGE=Off \
-            -e SDB_VTUNE=Off \
+            -e CONFIG=release \
             -e BUILD_DIR=build \
             -e EXTRA_CMAKE_FLAGS="-DCMAKE_INSTALL_PREFIX=/usr${EXTRA_FLAGS:+ $EXTRA_FLAGS}" \
             -v "${WORKSPACE}:/serenedb" \

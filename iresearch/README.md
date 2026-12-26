@@ -19,9 +19,9 @@ IResearch is a high-performance C++ search engine library. It's up to [5x faster
 ```bash
 git clone --recursive https://github.com/serenedb/serenedb
 cd serenedb
-cmake --preset lldb
-cmake --build build --target serenedb
-./build/bin/serenedb iresearch-examples basic
+cmake --preset dev
+cmake --build build_dev --target serenedb
+./build_dev/bin/serenedb iresearch-examples basic
 ```
 
 To depend on iresearch from your own CMake project, vendor SereneDB as a submodule and link against the `iresearch` target:

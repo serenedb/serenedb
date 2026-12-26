@@ -55,10 +55,10 @@ and query it in-process, so no server and no dataset are needed.
 | [text_filters.cpp](iresearch/text_filters.cpp) | The advanced text filters built by hand rather than through the parser -- `ByPhrase`, `ByNGramSimilarity`, `ByRegexp`, `ByWildcard`, `ByEditDistance` -- each against the same corpus so you can compare what they match |
 | [geo.cpp](iresearch/geo.cpp) | S2-based geospatial search: index GeoJSON points with the geojson analyzer, then run a shape `Intersects` filter against a polygon and a distance filter against a center and radius |
 
-They are built into `serenedb` in a build with the gtest suites (`SDB_GTEST`, the `lldb` preset's); pick an example by name and run from the build directory:
+They are built into `serenedb` in a build with the gtest suites (`SDB_GTEST`, the `dev` preset's); pick an example by name and run from the build directory:
 
 ```bash
-cd build && ninja serenedb
+cd build_dev && ninja serenedb
 ./bin/serenedb iresearch-examples basic
 ./bin/serenedb iresearch-examples text_filters
 ./bin/serenedb iresearch-examples geo

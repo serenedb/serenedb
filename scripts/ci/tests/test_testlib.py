@@ -20,6 +20,7 @@ import ci  # noqa: E402
 import generated  # noqa: E402
 import services  # noqa: E402
 from testlib import cli, proc, report, scheduler, servers  # noqa: E402
+from testlib.config import CONFIGS  # noqa: E402
 from testlib.scheduler import (CRASHED, FAILED, INTERRUPTED, PASSED, SKIPPED, Outcome,  # noqa: E402
                                Result, Unit)
 from testlib.suites import Skip, drivers, fuzz, gtest, plan, sqllogic  # noqa: E402
@@ -197,6 +198,16 @@ def test_a_build_makes_only_the_binaries_of_the_suites_it_tests(config, args, ta
     res = subprocess.run(["bash", "-c", script, "config.sh", config, *args], cwd=ROOT,
                          capture_output=True, text=True, check=True)
     assert res.stdout.strip() == targets
+
+
+@pytest.mark.parametrize("config", sorted(CONFIGS))
+def test_ci_builds_each_config_with_its_preset_and_adds_only_the_coverage_of_dev(config):
+    presets = {p["name"] for p in json.loads((ROOT / "CMakePresets.json").read_text())["configurePresets"]}
+    assert config in presets
+    script = 'source scripts/ci/config.sh && sdb_config "$0" && echo "$CONFIG|$BUILD_DIR|$EXTRA_CMAKE_FLAGS"'
+    res = subprocess.run(["bash", "-c", script, config], cwd=ROOT, capture_output=True, text=True, check=True)
+    extra = "-DSDB_COVERAGE=On" if config == "dev" else ""
+    assert res.stdout.strip() == f"{config}|build_{config}|{extra}"
 
 
 def test_the_bugfix_check_fails_a_changed_test_that_did_not_run():

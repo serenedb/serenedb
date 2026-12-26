@@ -11,7 +11,7 @@ pg-wire startup directly over a source-bound socket and classifies the server's
 first auth reply as TRUST / AUTH_REQUESTED / REJECTED.
 
 Runnable standalone:
-    python3 tests/drivers/network/hba_mask_test.py --serened ./build/bin/serened
+    python3 tests/drivers/network/hba_mask_test.py --serened ./build_dev/bin/serened
 It starts its own serened on a free port with --listen=0.0.0.0, sets the HBA
 ruleset over a superuser (loopback) connection, then runs the source-IP matrix.
 """
@@ -501,7 +501,7 @@ def run(binary: str) -> int:
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--serened", default="./build/bin/serened",
+    ap.add_argument("--serened", default="./build_dev/bin/serened",
                     help="path to the serened binary")
     args = ap.parse_args()
     if not os.path.exists(args.serened):

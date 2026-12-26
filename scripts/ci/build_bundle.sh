@@ -65,8 +65,7 @@ ccache_container
 	"${network[@]}" \
 	-e HOME=/serenedb/out/home \
 	"${CCACHE_ARGS[@]}" \
-	-e BUILD_DIR -e BUILDMODE -e SDB_DEBUG_INFO -e SDB_DEV -e SDB_GTEST -e SDB_FAULT_INJECTION \
-	-e SDB_LTO -e SDB_COVERAGE -e SDB_VTUNE -e SDB_ALLOC -e SANITIZERS -e EXTRA_CMAKE_FLAGS \
+	-e CONFIG -e BUILD_DIR -e EXTRA_CMAKE_FLAGS \
 	-v "$WORKSPACE:/serenedb" \
 	"$BUILD_IMAGE" /serenedb/scripts/ci/build.bash "${TARGETS[@]}"
 

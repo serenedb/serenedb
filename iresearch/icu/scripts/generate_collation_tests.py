@@ -5,7 +5,7 @@ The test orders the strings every collation tailors, which is what its rules are
 compares a hash of the result. Regenerate it after updating the collation data (see README.md)
 and read the diff: a collation whose hash changed is a collation whose ordering changed.
 
-    python3 iresearch/icu/scripts/generate_collation_tests.py [--serenedb=build/bin/serenedb]
+    python3 iresearch/icu/scripts/generate_collation_tests.py [--serenedb=build_dev/bin/serenedb]
 """
 
 import hashlib
@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import generate_collation_data as gen  # noqa: E402
 from generator import Stamp, from_root  # noqa: E402
 
-DEFAULT_SERENEDB = from_root("build", "bin", "serenedb")
+DEFAULT_SERENEDB = from_root("build_dev", "bin", "serenedb")
 TEST_PATH = from_root("tests", "sqllogic", "any", "duck", "collate", "collation_tailorings.test_slow")
 STAMP = Stamp(
     __file__,

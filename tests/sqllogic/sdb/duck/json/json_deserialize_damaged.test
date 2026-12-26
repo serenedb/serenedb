@@ -87,10 +87,10 @@ SELECT join_type, json_deserialize_sql(json_set(json_serialize_sql('SELECT * FRO
 FROM (VALUES ('LEFT'), ('SEMI'), ('SINGLE'), ('RIGHT_ANTI')) t(join_type) ORDER BY join_type;
 ----
 join_type	sql
-LEFT	SELECT * FROM (a LEFT JOIN b ON (x < y))
-RIGHT_ANTI	SELECT * FROM (a JOIN BY (TYPE RIGHT_ANTI) b ON (x < y))
-SEMI	SELECT * FROM (a SEMI JOIN b ON (x < y))
-SINGLE	SELECT * FROM (a JOIN BY (TYPE SINGLE) b ON (x < y))
+LEFT	SELECT * FROM (a LEFT JOIN b ON ((x < y)))
+RIGHT_ANTI	SELECT * FROM (a JOIN BY (TYPE RIGHT_ANTI) b ON ((x < y)))
+SEMI	SELECT * FROM (a SEMI JOIN b ON ((x < y)))
+SINGLE	SELECT * FROM (a JOIN BY (TYPE SINGLE) b ON ((x < y)))
 
 
 statement error

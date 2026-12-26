@@ -23,6 +23,7 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -122,7 +123,8 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalGet& op) {
       std::move(projection_indices), std::move(table_filters),
       op.estimated_cardinality, std::move(op.projected_input));
     table_in_out.children.push_back(child);
-    auto& cast_table_in_out = table_in_out.Cast<PhysicalTableInOutFunction>();
+    auto& cast_table_in_out =
+      downCast<PhysicalTableInOutFunction>(table_in_out);
     cast_table_in_out.ordinality_idx = ordinality_idx;
     cast_table_in_out.scope = op.scope;
     return table_in_out;
@@ -253,7 +255,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalGet& op) {
       IdentifiersToStrings(op.names), std::move(table_filters),
       op.estimated_cardinality, std::move(op.extra_info),
       std::move(op.parameters), std::move(op.virtual_columns));
-    table_scan.Cast<PhysicalTableScan>().scope = op.scope;
+    downCast<PhysicalTableScan>(table_scan).scope = op.scope;
     // first check if an additional projection is necessary
     if (column_ids.size() == op.returned_types.size()) {
       bool projection_necessary = false;
@@ -309,7 +311,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalGet& op) {
     std::move(table_filters), op.estimated_cardinality,
     std::move(op.extra_info), std::move(op.parameters),
     std::move(op.virtual_columns));
-  auto& cast_table_scan = table_scan.Cast<PhysicalTableScan>();
+  auto& cast_table_scan = downCast<PhysicalTableScan>(table_scan);
   cast_table_scan.dynamic_filters = op.dynamic_filters;
   cast_table_scan.scope = op.scope;
   if (filter) {

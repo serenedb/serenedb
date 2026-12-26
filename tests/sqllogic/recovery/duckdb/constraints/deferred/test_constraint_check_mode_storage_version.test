@@ -56,7 +56,7 @@ ALTER TABLE t2 ADD UNIQUE(i);
 statement error
 ALTER TABLE t2 ADD PRIMARY KEY(j);
 ----
-db error: ERROR: table "t2" can have only one primary key: PRIMARY KEY(j) IMMEDIATE
+db error: ERROR: multiple primary keys for table "t2" are not allowed
 
 
 statement ok
@@ -70,19 +70,19 @@ statement ok
 CREATE DATABASE mem;
 
 statement ok
-CREATE TABLE mem.t(i INTEGER UNIQUE IMMEDIATE, j INTEGER);
+CREATE TABLE mem.public.t(i INTEGER UNIQUE IMMEDIATE, j INTEGER);
 
 statement ok
-ALTER TABLE mem.t ADD PRIMARY KEY(j) IMMEDIATE;
+ALTER TABLE mem.public.t ADD PRIMARY KEY(j) IMMEDIATE;
 
 statement ok
 CREATE DATABASE db;
 
 statement ok
-CREATE TABLE db.t(i INTEGER UNIQUE IMMEDIATE, j INTEGER);
+CREATE TABLE db.public.t(i INTEGER UNIQUE IMMEDIATE, j INTEGER);
 
 statement ok
-ALTER TABLE db.t ADD PRIMARY KEY(j) IMMEDIATE;
+ALTER TABLE db.public.t ADD PRIMARY KEY(j) IMMEDIATE;
 
 statement ok
 SET sdb_faults = 'shutdown_on_packet';

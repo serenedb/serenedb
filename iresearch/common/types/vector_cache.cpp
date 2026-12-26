@@ -20,7 +20,7 @@ public:
 			auto &child_type = ListType::GetChildType(type);
 			child_caches.push_back(std::make_unique<VectorCacheEntry>(allocator, child_type, capacity));
 			auto child_vector = std::make_unique<Vector>(child_type, nullptr);
-			buffer = make_buffer<VectorListBuffer>(allocator, capacity, std::move(child_vector));
+			buffer = std::make_shared<VectorListBuffer>(allocator, capacity, std::move(child_vector));
 			break;
 		}
 		case PhysicalType::ARRAY: {
@@ -39,14 +39,14 @@ public:
 				child_caches.push_back(std::make_unique<VectorCacheEntry>(allocator, child_type.second, capacity));
 				child_vectors.emplace_back(child_type.second, nullptr);
 			}
-			buffer = make_buffer<VectorStructBuffer>(std::move(child_vectors), capacity);
+			buffer = std::make_shared<VectorStructBuffer>(std::move(child_vectors), capacity);
 			break;
 		}
 		case PhysicalType::VARCHAR:
-			buffer = make_buffer<VectorStringBuffer>(allocator, capacity);
+			buffer = std::make_shared<VectorStringBuffer>(allocator, capacity);
 			break;
 		default:
-			buffer = make_buffer<StandardVectorBuffer>(allocator, capacity, GetTypeIdSize(internal_type));
+			buffer = std::make_shared<StandardVectorBuffer>(allocator, capacity, GetTypeIdSize(internal_type));
 			break;
 		}
 	}
@@ -55,7 +55,7 @@ public:
 		D_ASSERT(type == result.GetType());
 		auto internal_type = type.InternalType();
 		buffer->ClearAuxiliaryData();
-		result.SetBuffer(buffer_ptr<VectorBuffer>(buffer));
+		result.SetBuffer(std::shared_ptr<VectorBuffer>(buffer));
 		result.BufferMutable().ResetCapacity(capacity);
 		result.BufferMutable().SetVectorTypeOnly(VectorType::FLAT_VECTOR);
 		switch (internal_type) {
@@ -107,7 +107,7 @@ private:
 	//! Child caches (if any). Used for nested types.
 	std::vector<std::unique_ptr<VectorCacheEntry>> child_caches;
 	//! Buffer data for the vector (if any)
-	buffer_ptr<VectorBuffer> buffer;
+	std::shared_ptr<VectorBuffer> buffer;
 	//! Capacity of the vector
 	capacity_t capacity;
 };
@@ -119,16 +119,11 @@ VectorCache::VectorCache(Allocator &allocator, const LogicalType &type_p, const 
 	cache_entry = std::make_unique<VectorCacheEntry>(allocator, type_p, capacity_p);
 }
 
-VectorCache::~VectorCache() {
-}
+VectorCache::~VectorCache() = default;
 
-VectorCache::VectorCache(VectorCache &&other) noexcept : cache_entry(std::move(other.cache_entry)) {
-}
+VectorCache::VectorCache(VectorCache &&other) noexcept = default;
 
-VectorCache &VectorCache::operator=(VectorCache &&other) noexcept {
-	cache_entry = std::move(other.cache_entry);
-	return *this;
-}
+VectorCache &VectorCache::operator=(VectorCache &&other) noexcept = default;
 
 void VectorCache::ResetFromCache(Vector &result) const {
 	if (!cache_entry) {

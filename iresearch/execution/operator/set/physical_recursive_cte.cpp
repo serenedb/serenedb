@@ -8,7 +8,7 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
-#include "iresearch/main/settings.hpp"
+#include "iresearch/common/fault_points.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -45,8 +45,7 @@ PhysicalRecursiveCTE::PhysicalRecursiveCTE(PhysicalPlan &physical_plan, Identifi
 	children.push_back(bottom);
 }
 
-PhysicalRecursiveCTE::~PhysicalRecursiveCTE() {
-}
+PhysicalRecursiveCTE::~PhysicalRecursiveCTE() = default;
 
 idx_t PhysicalRecursiveCTE::NextMetricsInvocation() const {
 	return metrics_invocations.fetch_add(1) + 1;
@@ -56,7 +55,7 @@ idx_t PhysicalRecursiveCTE::NextMetricsInvocation() const {
 // Sink State
 //===--------------------------------------------------------------------===//
 RecursiveCTEState::RecursiveCTEState(ClientContext &context, const PhysicalRecursiveCTE &op)
-    : allow_executor_reuse(Settings::Get<EnableCachingOperatorsSetting>(context)), op(op), executor(context),
+    : allow_executor_reuse(!SDB_FAILURE_ARMED("disable_caching_operators")), op(op), executor(context),
       new_group_addresses(LogicalType::POINTER), new_groups(STANDARD_VECTOR_SIZE), metrics(context, op),
       scheduler(op.shared_executor_pool, allow_executor_reuse),
       intermediate_table(context, op.using_key ? op.internal_types : op.GetTypes()), context(context),

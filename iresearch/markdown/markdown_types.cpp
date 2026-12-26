@@ -1,13 +1,9 @@
 #include "iresearch/markdown/markdown_types.hpp"
 
-#include <absl/strings/str_cat.h>
-
-#include "iresearch/markdown/markdown_utils.hpp"
 #include "iresearch/markdown/md_block_functions.hpp"
 #include "iresearch/markdown/md_block_vocabulary.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
-#include "iresearch/common/error_data.hpp"
-#include "iresearch/common/operator/cast_operators.hpp"
+#include "iresearch/pg/catalog/builtin_types.hpp"
 
 namespace duckdb {
 
@@ -18,12 +14,8 @@ using Vocab = MdBlockVocabulary;
 //===--------------------------------------------------------------------===//
 
 LogicalType MarkdownTypes::MarkdownType() {
-	// One alias per type: the second call REPLACED the first, so this type's alias
-	// has always been "md" rather than "markdown" (verified: typeof('x'::markdown)
-	// returns md). Both names still resolve, because each is registered as a type
-	// name separately -- the alias only decides what typeof() prints. Kept as `md`
-	// to preserve that observable behaviour; changing it is a separate decision.
-	return LogicalType(LogicalType::VARCHAR).WithAlias("md");
+	static const auto type = LogicalType::Builtin(LogicalType::VARCHAR, irs::pg::kSdbMarkdown, "md");
+	return type;
 }
 
 //===--------------------------------------------------------------------===//
@@ -47,62 +39,8 @@ LogicalType MarkdownTypes::MdBlockType() {
 	return LogicalType::STRUCT(std::move(struct_children));
 }
 
-static bool IsMarkdownType(const LogicalType &t) {
-	return t.id() == LogicalTypeId::VARCHAR && t.HasAlias() && (t.GetAlias() == "markdown" || t.GetAlias() == "md");
-}
-
 //===--------------------------------------------------------------------===//
 // Markdown Cast Functions
-//===--------------------------------------------------------------------===//
-
-static bool MarkdownToHTMLCast(Vector &source, Vector &result, idx_t count, CastParameters &parameters) {
-	bool success = true;
-	UnaryExecutor::Execute<string_t, string_t>(source, result, count, [&](string_t md_str) -> std::optional<string_t> {
-		if (md_str.GetSize() == 0) {
-			return string_t();
-		}
-
-		try {
-			const std::string html_str = markdown_utils::MarkdownToHTML(md_str.AsView());
-			return StringVector::AddString(result, html_str.c_str(), html_str.length());
-		} catch (const std::exception &e) {
-			if (success) {
-				HandleCastError::AssignError(
-				    absl::StrCat("Error converting Markdown to HTML: ", ErrorData(e).RawMessage()), parameters);
-				success = false;
-			}
-			return std::nullopt;
-		}
-	});
-
-	return success;
-}
-
-static bool MarkdownToTextCast(Vector &source, Vector &result, idx_t count, CastParameters &parameters) {
-	bool success = true;
-	UnaryExecutor::Execute<string_t, string_t>(source, result, count, [&](string_t md_str) -> std::optional<string_t> {
-		if (md_str.GetSize() == 0) {
-			return string_t();
-		}
-
-		try {
-			const std::string text_str = markdown_utils::MarkdownToText(md_str.AsView());
-			return StringVector::AddString(result, text_str.c_str(), text_str.length());
-		} catch (const std::exception &e) {
-			if (success) {
-				HandleCastError::AssignError(
-				    absl::StrCat("Error converting Markdown to text: ", ErrorData(e).RawMessage()), parameters);
-				success = false;
-			}
-			return std::nullopt;
-		}
-	});
-
-	return success;
-}
-
-//===--------------------------------------------------------------------===//
-// List-to-Markdown Cast Functions
 //===--------------------------------------------------------------------===//
 
 static bool MdBlockListToMarkdownCast(Vector &source, Vector &result, idx_t count, CastParameters &parameters) {
@@ -139,12 +77,9 @@ static BoundCastInfo BindDefaultMdBlockCast(BindCastInput &input, const LogicalT
 //===--------------------------------------------------------------------===//
 
 void MarkdownTypes::Register(BuiltinFunctions &loader) {
-	// Get the Markdown type
 	const auto markdown_type = MarkdownType();
-
-	// Register the Markdown type alias in the catalog
-	loader.AddType("markdown", markdown_type);
-	loader.AddType("md", markdown_type);
+	loader.AddType("md", markdown_type, irs::pg::kSdbMarkdown);
+	loader.AddType("markdown", markdown_type, irs::pg::kSdbTypeAliases + 38);
 
 	// Register Markdown<->VARCHAR cast functions (isomorphic - raw markdown)
 	loader.AddCastFunction(LogicalType(LogicalTypeId::VARCHAR), markdown_type, DefaultCasts::ReinterpretCast,

@@ -1,501 +1,437 @@
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/macro_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/view_catalog_entry.hpp"
-#include "iresearch/catalog/permissions.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database_manager.hpp"
-#include "iresearch/main/settings.hpp"
-#include "iresearch/parser/constraints/check_constraint.hpp"
-#include "iresearch/parser/constraints/unique_constraint.hpp"
-#include "iresearch/parser/expression/cast_expression.hpp"
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/parser/parsed_data/alter_job_info.hpp"
-#include "iresearch/parser/parsed_data/alter_scalar_function_info.hpp"
-#include "iresearch/parser/parsed_data/alter_schema_info.hpp"
-#include "iresearch/parser/parsed_data/alter_table_info.hpp"
-#include "iresearch/parser/parsed_data/comment_on_column_info.hpp"
-#include "iresearch/parser/parsed_data/create_macro_info.hpp"
-#include "iresearch/parser/parsed_data/create_subscription_info.hpp"
-#include "iresearch/parser/statement/alter_statement.hpp"
-#include "iresearch/parser/tableref/basetableref.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/constraints/bound_unique_constraint.hpp"
-#include "iresearch/planner/operator/logical_create.hpp"
-#include "iresearch/planner/operator/logical_create_index.hpp"
-#include "iresearch/planner/operator/logical_get.hpp"
-#include "iresearch/planner/operator/logical_alter.hpp"
-#include "iresearch/parser/parsed_data/alter_domain_info.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
-#include "iresearch/utils/down_cast.hpp"
+
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "catalog/rights.h"
+#include "catalog/session.h"
+#include "catalog/source.h"
+#include "catalog/statement/alter.h"
+#include "catalog/statement/describe.h"
+#include "catalog/statement/role.h"
+#include "catalog/statement/sequence.h"
+#include "catalog/statement/table.h"
+#include "iresearch/parser/statement/alter_statement.hpp"
+#include "iresearch/planner/binder/statement/ddl.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 
-BoundStatement Binder::BindAlterAddIndex(BoundStatement &result, CatalogEntry &entry,
-                                         std::unique_ptr<AlterInfo> alter_info) {
-	if (entry.type != CatalogType::TABLE_ENTRY) {
-		throw BinderException("Cannot execute the `ALTER TABLE` statement on `%s`, only `Table` entries are accepted.",
-		                      CatalogTypeToString(entry.type));
-	}
-	auto &table_info = alter_info->Cast<AlterTableInfo>();
-	auto &constraint_info = table_info.Cast<AddConstraintInfo>();
-	auto &table = entry.Cast<TableCatalogEntry>();
-	auto &column_list = table.GetColumns();
+using sdb::catalog::AclMode;
+using sdb::catalog::Change;
+using sdb::catalog::DatabaseDefinition;
+using sdb::catalog::Kind;
+using sdb::catalog::Object;
+using sdb::catalog::Oid;
+using sdb::catalog::ServerDefinition;
 
-	auto bound_constraint =
-	    BindUniqueConstraint(*constraint_info.constraint, table_info.GetQualifiedName().Name(), column_list);
-	auto &bound_unique = bound_constraint->Cast<BoundUniqueConstraint>();
-	const auto existing_pk = table.GetPrimaryKey();
-	if (bound_unique.is_primary_key && existing_pk) {
-		throw CatalogException("table %s can have only one primary key: %s", table.name, existing_pk->ToString());
-	}
-	auto &unique_constraint = constraint_info.constraint->Cast<UniqueConstraint>();
+namespace {
 
-	// Create the CreateIndexInfo.
-	auto create_index_info = std::make_unique<CreateIndexInfo>();
-	create_index_info->table = table_info.GetQualifiedName().Name();
-	create_index_info->index_type = "ART";
-	create_index_info->constraint_type = unique_constraint.GetIndexConstraintType();
+struct Targets {
+  std::vector<Oid> objects;
+  Oid part = 0;
+  std::optional<BoundStatement> elsewhere;
+};
 
-	for (const auto &physical_index : bound_unique.keys) {
-		auto &col = column_list.GetColumn(physical_index);
-		std::unique_ptr<ParsedExpression> parsed =
-		    std::make_unique<ColumnRefExpression>(col.GetName(), table_info.GetQualifiedName().Name());
-		create_index_info->expressions.push_back(parsed->Copy());
-		create_index_info->parsed_expressions.push_back(parsed->Copy());
-	}
-
-	auto index_name = unique_constraint.GetName(table_info.GetQualifiedName().Name());
-	create_index_info->SetIndexName(index_name);
-	D_ASSERT(!create_index_info->GetIndexName().empty());
-
-	// Plan the table scan.
-	TableDescription table_description(table_info.GetQualifiedName());
-	auto table_ref = std::make_unique<BaseTableRef>(table_description);
-	auto bound_table = Bind(*table_ref);
-	if (bound_table.plan->type != LogicalOperatorType::LOGICAL_GET) {
-		throw BinderException("can only add an index to a base table");
-	}
-	auto &get = bound_table.plan->Cast<LogicalGet>();
-	get.names = StringsToIdentifiers(column_list.GetColumnNames());
-
-	auto alter_table_info = irs::utils::downCast<AlterTableInfo>(std::move(alter_info));
-	result.plan = table.catalog.BindAlterAddIndex(*this, table, std::move(bound_table.plan),
-	                                              std::move(create_index_info), std::move(alter_table_info));
-	return std::move(result);
+Targets TargetsOf(Binder& binder, std::string_view command,
+                  const AlterTarget& target, AclMode use,
+                  const AlterInfo& info) {
+  Targets targets;
+  if (!IsRoutine(target.type)) {
+    auto found = FindTarget(binder, target, use);
+    targets.elsewhere = AlterElsewhere(binder, command, found, info);
+    if (!targets.elsewhere) {
+      targets.objects.push_back(found.object->header.oid);
+      targets.part = found.part;
+    }
+    return targets;
+  }
+  std::string missing;
+  for (const auto* routine :
+       FindRoutines(binder,
+                    {
+                      .type = target.type,
+                      .name = target.object,
+                      .use = use,
+                      .if_exists = target.if_exists,
+                      .named_as_written = info.type == AlterType::Comment,
+                    },
+                    &missing)) {
+    targets.objects.push_back(routine->header.oid);
+    Writes(binder, routine->header.oid);
+  }
+  if (targets.objects.empty()) {
+    targets.elsewhere = BindNotice(binder, command, std::move(missing));
+  }
+  return targets;
 }
 
-static void BindAlterTypes(Binder &binder, AlterInfo &info, optional_ptr<Catalog> catalog) {
-	auto require_usage = [&](const LogicalType &type) {
-		if (catalog) {
-			binder.RequireTypeUsage(type, *catalog);
-		}
-	};
-	if (info.type == AlterType::ALTER_TABLE) {
-		auto &table_info = info.Cast<AlterTableInfo>();
-		switch (table_info.alter_table_type) {
-		case AlterTableType::ADD_COLUMN: {
-			auto &add_info = table_info.Cast<AddColumnInfo>();
-			binder.BindLogicalType(add_info.new_column.TypeMutable());
-			require_usage(add_info.new_column.Type());
-		} break;
-		case AlterTableType::ADD_FIELD: {
-			auto &add_info = table_info.Cast<AddFieldInfo>();
-			binder.BindLogicalType(add_info.new_field.TypeMutable());
-			require_usage(add_info.new_field.Type());
-		} break;
-		case AlterTableType::ALTER_COLUMN_TYPE: {
-			auto &alter_column_info = table_info.Cast<ChangeColumnTypeInfo>();
-			binder.BindLogicalType(alter_column_info.target_type);
-			require_usage(alter_column_info.target_type);
-			if (!alter_column_info.expression) {
-				// without USING, the column is cast to the target type
-				alter_column_info.expression = std::make_unique<CastExpression>(
-				    alter_column_info.target_type, std::make_unique<ColumnRefExpression>(alter_column_info.column_path));
-			}
-		} break;
-		default:
-			break;
-		}
-	}
-	if (info.type == AlterType::ALTER_JOB) {
-		auto &job_info = info.Cast<AlterJobInfo>();
-		if (job_info.alter_job_type == AlterJobType::SET_SCHEDULE) {
-			binder.BindJobSchedule(job_info.schedule, job_info.parsed_schedule);
-		}
-	}
+BoundStatement BindRename(Binder& binder, RenameInfo& info) {
+  constexpr std::string_view kCommand = "RENAME";
+  const auto type = info.target.type;
+  auto targets = TargetsOf(
+    binder, kCommand, info.target,
+    type == ObjectType::Role ? AclMode::NoRights : AclMode::Rename, info);
+  if (targets.elsewhere) {
+    return *std::move(targets.elsewhere);
+  }
+  if (type == ObjectType::Subscription) {
+    CheckSubscription(binder, binder.View().Get(targets.objects.front()));
+  }
+  return BindChange(
+    binder, kCommand,
+    [objects = std::move(targets.objects), part = targets.part,
+     new_name = std::string{info.new_name}](Change& change) {
+      auto& context = change.Context();
+      for (const auto oid : objects) {
+        const auto& object = change.Get(oid);
+        const auto kind = object.header.kind;
+        if (part != 0) {
+          RenameConstraint(change, object, ConstraintOfIndex(object, part),
+                           new_name);
+        } else if (kind == Kind::Role) {
+          const auto& session = context.Session();
+          RenameRole(change, object, new_name, session.SessionRole(),
+                     session.CurrentRole());
+        } else {
+          if (sdb::catalog::IsPlace(kind)) {
+            AwaitLeft(context, object, "rename");
+          }
+          Rename(change, object, new_name);
+        }
+      }
+    });
 }
 
-static void QualifyAlterUserFunctions(Binder &binder, const SchemaCatalogEntry &schema, AlterInfo &info) {
-	if (info.type == AlterType::ALTER_DOMAIN) {
-		auto &domain_info = info.Cast<AlterDomainInfo>();
-		if (domain_info.alter_domain_type == AlterDomainType::SET_DEFAULT) {
-			binder.QualifyUserFunctions(schema, *domain_info.default_value);
-		} else if (domain_info.alter_domain_type == AlterDomainType::ADD_CONSTRAINT) {
-			binder.QualifyUserFunctions(schema, *domain_info.constraint->Cast<CheckConstraint>().expression);
-		}
-		return;
-	}
-	if (info.type != AlterType::ALTER_TABLE) {
-		return;
-	}
-	auto &table_info = info.Cast<AlterTableInfo>();
-	switch (table_info.alter_table_type) {
-	case AlterTableType::ADD_COLUMN:
-		binder.QualifyUserFunctions(schema, table_info.Cast<AddColumnInfo>().new_column);
-		break;
-	case AlterTableType::ADD_FIELD:
-		binder.QualifyUserFunctions(schema, table_info.Cast<AddFieldInfo>().new_field);
-		break;
-	case AlterTableType::SET_DEFAULT: {
-		auto &expression = table_info.Cast<SetDefaultInfo>().expression;
-		if (expression) {
-			binder.QualifyUserFunctions(schema, *expression);
-		}
-		break;
-	}
-	case AlterTableType::ADD_CONSTRAINT: {
-		auto &constraint = *table_info.Cast<AddConstraintInfo>().constraint;
-		if (constraint.type == ConstraintType::CHECK) {
-			binder.QualifyUserFunctions(schema, *constraint.Cast<CheckConstraint>().expression);
-		}
-		break;
-	}
-	case AlterTableType::ALTER_COLUMN_TYPE:
-		binder.QualifyUserFunctions(schema, *table_info.Cast<ChangeColumnTypeInfo>().expression);
-		break;
-	default:
-		break;
-	}
+Oid SchemaFor(Binder& binder, const Object& object, const Identifier& schema) {
+  const auto& view = binder.View();
+  const auto& lookup = binder.GetLookup();
+  const auto place = view.PlaceOf(object);
+  const bool temporary = schema == sdb::catalog::kTemporarySchema;
+  std::vector<Identifier> parts;
+  if (!temporary && place != 0 && place != lookup.Scope().place) {
+    parts.emplace_back(view.Get(place).header.name);
+  }
+  parts.push_back(schema);
+  if (!temporary) {
+    static_cast<void>(
+      lookup.Get(sdb::catalog::NameSet::Schemas,
+                 {.name = QualifiedName::SchemaFromParts(parts)}));
+  }
+  parts.emplace_back(object.header.name);
+  const auto name = QualifiedName::FromParts(std::move(parts));
+  const auto to = lookup.WhereToCreate({.name = name}, false).schema;
+  if (temporary != (place == 0)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("cannot move objects into or out of temporary schemas"));
+  }
+  return to;
 }
 
-[[noreturn]] static void ThrowWrongKindForSetSchema(const std::string &message, std::string_view hint = {}) {
-	auto extra_info = Exception::InitializeExtraInfo("WRONG_OBJECT_TYPE", optional_idx());
-	if (!hint.empty()) {
-		extra_info["hint"] = hint;
-	}
-	throw CatalogException(extra_info, message);
+BoundStatement BindSetSchema(Binder& binder, SetSchemaInfo& info) {
+  constexpr std::string_view kCommand = "SET_SCHEMA";
+  auto targets = TargetsOf(binder, kCommand, info.target, AclMode::Own, info);
+  if (targets.elsewhere) {
+    return *std::move(targets.elsewhere);
+  }
+  const auto& first = binder.View().Get(targets.objects.front());
+  if (first.header.kind == Kind::Index) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+      ERR_MSG("cannot change schema of index \"", first.header.name, "\""),
+      ERR_HINT("Change the schema of the table instead."));
+  }
+  const auto to = SchemaFor(binder, first, info.schema);
+  return BindChange(binder, kCommand,
+                    [objects = std::move(targets.objects),
+                     to](Change& change) {
+                      const auto& schema = change.Get(to);
+                      for (const auto oid : objects) {
+                        SetSchema(change, change.Get(oid), schema);
+                      }
+                    });
 }
 
-static void VerifyDomain(const CatalogEntry &entry) {
-	if (!entry.Cast<TypeCatalogEntry>().IsDomain()) {
-		throw BinderException("%s is not a domain", entry.name.GetIdentifierName());
-	}
+BoundStatement BindSetOwner(Binder& binder, SetOwnerInfo& info) {
+  constexpr std::string_view kCommand = "SET_OWNER";
+  auto targets = TargetsOf(binder, kCommand, info.target, AclMode::Own, info);
+  if (targets.elsewhere) {
+    return *std::move(targets.elsewhere);
+  }
+  return BindChange(binder, kCommand,
+                    [objects = std::move(targets.objects),
+                     to = FindRole(binder, info.owner)->header.oid](
+                      Change& change) {
+                      const auto& owner = change.Get(to);
+                      for (const auto oid : objects) {
+                        SetOwner(change, change.Get(oid), owner);
+                      }
+                    });
 }
 
-template <class LOOKUP>
-static optional_ptr<CatalogEntry> BindSetSchemaEntry(SetSchemaInfo &info, const LOOKUP &lookup) {
-	const auto declared = info.entry_catalog_type;
-	std::vector<CatalogType> kinds {declared};
-	if (declared == CatalogType::TABLE_ENTRY) {
-		kinds.push_back(CatalogType::SEQUENCE_ENTRY);
-	}
-	for (auto kind : kinds) {
-		auto entry = lookup(kind, OnEntryNotFound::RETURN_NULL);
-		if (!entry) {
-			continue;
-		}
-		if (declared == CatalogType::VIEW_ENTRY && entry->type != CatalogType::VIEW_ENTRY) {
-			ThrowWrongKindForSetSchema(absl::StrCat("\"", entry->name.GetIdentifierName(), "\" is not a view"));
-		}
-		info.entry_catalog_type = entry->type;
-		return entry;
-	}
-	if (declared == CatalogType::TABLE_ENTRY) {
-		if (auto index = lookup(CatalogType::INDEX_ENTRY, OnEntryNotFound::RETURN_NULL)) {
-			ThrowWrongKindForSetSchema(
-			    absl::StrCat("cannot change schema of index \"", index->name.GetIdentifierName(), "\""),
-			    "Change the schema of the table instead.");
-		}
-	}
-	return lookup(declared, info.if_not_found);
+Oid PartOfComment(Binder& binder, const CommentInfo& info,
+                  const Object& object) {
+  if (!info.constraint.empty()) {
+    if (object.header.kind == Kind::Table) {
+      return RequireConstraint(object, info.constraint, "for table").oid;
+    }
+    const auto* type = object.If<sdb::catalog::TypeDefinition>();
+    const auto part =
+      type ? ConstraintNamed(*type->domain, info.constraint) : 0;
+    if (part == 0) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+        ERR_MSG("constraint \"", info.constraint, "\" for ",
+                Describe(binder.GetLookup(), object), " does not exist"));
+    }
+    return part;
+  }
+  if (info.column.empty()) {
+    return 0;
+  }
+  if (object.header.kind != Kind::Table && object.header.kind != Kind::View) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+      ERR_MSG("\"", object.header.name, "\" is not a table or view"));
+  }
+  return RequireColumnOf(binder.context, object, info.column);
 }
 
-BoundStatement Binder::Bind(AlterStatement &stmt) {
-	BoundStatement result;
-	result.names = {"Success"};
-	result.types = {LogicalType::BOOLEAN};
-	GetStatementProperties().return_type = StatementReturnType::NOTHING;
-	if (auto plan = BindAlter(stmt.info)) {
-		result.plan = std::move(plan);
-		return result;
-	}
-	result.plan = std::make_unique<LogicalAlter>(std::move(stmt.info));
-	return result;
+BoundStatement BindComment(Binder& binder, CommentInfo& info) {
+  constexpr std::string_view kCommand = "COMMENT";
+  const auto type = info.target.type;
+  if (type == ObjectType::Database || type == ObjectType::Trigger ||
+      type == ObjectType::Table) {
+    const auto& name = info.target.object;
+    auto found =
+      type == ObjectType::Trigger
+        ? FindTrigger(binder, info.table, name.name.name, false)
+        : FindTarget(binder, {
+                               .type = type,
+                               .name = name,
+                               .use = AclMode::Own,
+                               .if_exists = type == ObjectType::Database,
+                               .any_relation = !info.column.empty(),
+                             });
+    if (type == ObjectType::Database && !found.object) {
+      return BindChange(
+        binder, kCommand,
+        [message = absl::StrCat("database \"", name.name.name,
+                                "\" does not exist")](Change& change) {
+          change.Warn(ERRCODE_UNDEFINED_DATABASE, message);
+        });
+    }
+    if (auto elsewhere = AlterElsewhere(binder, kCommand, found, info)) {
+      return *std::move(elsewhere);
+    }
+    return BindChange(binder, kCommand,
+                      [oid = found.object->header.oid,
+                       part = PartOfComment(binder, info, *found.object),
+                       comment = info.comment](Change& change) {
+                        SetComment(change, change.Get(oid), part, comment);
+                      });
+  }
+  auto targets = TargetsOf(binder, kCommand, info.target, AclMode::Own, info);
+  if (targets.elsewhere) {
+    return *std::move(targets.elsewhere);
+  }
+  const auto part =
+    targets.part != 0
+      ? targets.part
+      : PartOfComment(binder, info,
+                      binder.View().Get(targets.objects.front()));
+  return BindChange(binder, kCommand,
+                    [objects = std::move(targets.objects), part,
+                     comment = info.comment](Change& change) {
+                      for (const auto oid : objects) {
+                        SetComment(change, change.Get(oid), part, comment);
+                      }
+                    });
 }
 
-std::unique_ptr<LogicalOperator> Binder::BindAlter(std::unique_ptr<AlterInfo> &info) {
-	auto &properties = GetStatementProperties();
-	// Special handling for ALTER DATABASE - doesn't use schema binding
-	if (info->type == AlterType::ALTER_DATABASE) {
-		throw NotImplementedException("renaming a database is not supported");
-	}
-
-	if (info->type == AlterType::ALTER_SCHEMA) {
-		// resolve the schema path the same way as CREATE SCHEMA does
-		auto &schema_info = info->Cast<AlterSchemaInfo>();
-		schema_info.SetQualifiedName(ResolveSchemaName(entry_retriever, schema_info.GetQualifiedName()));
-		auto &catalog = Catalog::GetCatalog(context, schema_info.SchemaCatalog());
-		properties.RegisterDBModify(catalog, context, DatabaseModificationType::ALTER_TABLE);
-		auto found = entry_retriever.FindSchema(
-		    schema_info.alter_schema_type == AlterSchemaType::RENAME_SCHEMA ? AclMode::Rename : AclMode::Own,
-		    schema_info.SchemaCatalog(), schema_info.SchemaPath(), OnEntryNotFound::RETURN_NULL);
-		if (found.schema && schema_info.alter_schema_type == AlterSchemaType::RENAME_SCHEMA) {
-			RequireParentCreate(*found.schema);
-		}
-		if (!found.schema && found.hidden) {
-			if (info->if_not_found == OnEntryNotFound::THROW_EXCEPTION) {
-				throw CatalogException::MissingEntry(CatalogType::SCHEMA_ENTRY, schema_info.SchemaPath().back(), "");
-			}
-			info.reset();
-		}
-		return nullptr;
-	}
-
-	if (info->type == AlterType::SET_COMMENT &&
-	    (info->GetCatalogType() == CatalogType::DATABASE_ENTRY || info->GetCatalogType() == CatalogType::ROLE_ENTRY)) {
-		const auto type = info->GetCatalogType();
-		auto &name = info->GetQualifiedName();
-		if (!entry_retriever.GetEntry(AclMode::Own, EntryLookupInfo(type, name),
-		                              type == CatalogType::DATABASE_ENTRY ? OnEntryNotFound::RETURN_NULL
-		                                                                  : OnEntryNotFound::THROW_EXCEPTION)) {
-			context.WarnUser(absl::StrCat("database \"", name.Name().GetIdentifierName(), "\" does not exist"));
-			info.reset();
-		}
-		return nullptr;
-	}
-
-	if (info->type == AlterType::ALTER_SUBSCRIPTION) {
-		auto &alter = info->Cast<AlterSubscriptionInfo>();
-		auto &subscription = *entry_retriever.GetEntry(
-		    alter.alter_subscription_type == AlterSubscriptionType::RENAME ? AclMode::Rename : AclMode::Own,
-		    EntryLookupInfo(CatalogType::SUBSCRIPTION_ENTRY, info->GetQualifiedName()));
-		auto &catalog = subscription.ParentCatalog();
-		info->SetQualifiedName(catalog.GetName(), Identifier(), subscription.name);
-		catalog.RequireSubscription(context, CheckAs(), subscription, alter);
-		properties.RegisterDBModify(catalog, context, DatabaseModificationType::ALTER_TABLE);
-		return nullptr;
-	}
-
-	if (info->type == AlterType::ALTER_OWNED) {
-		ResolveOwned(info->Cast<AlterOwnedInfo>());
-		auto &catalog = Catalog::GetCatalog(context, DatabaseManager::GetDefaultDatabase(context));
-		info->SetQualifiedName(catalog.GetName(), Identifier(), Identifier());
-		properties.RegisterDBModify(
-		    catalog, context, DatabaseModificationType::ALTER_TABLE | DatabaseModificationType::DROP_CATALOG_ENTRY);
-		return nullptr;
-	}
-
-	if (info->type == AlterType::ALTER_TABLESPACE) {
-		auto found = entry_retriever.Find(AclMode::Rename,
-		                                  EntryLookupInfo(CatalogType::TABLESPACE_ENTRY, info->GetQualifiedName()),
-		                                  OnEntryNotFound::RETURN_NULL);
-		if (!found.entry) {
-			return nullptr;
-		}
-		RefuseSystemTablespace(*found.entry);
-		return nullptr;
-	}
-	if (info->type == AlterType::ALTER_ROLE) {
-		BindAlterRole(info->Cast<AlterRoleInfo>());
-		return nullptr;
-	}
-	if (info->type == AlterType::ALTER_DATABASE_SETTINGS) {
-		BindAlterDatabaseSettings(info->Cast<AlterDatabaseSettingsInfo>());
-		return nullptr;
-	}
-	if (info->type == AlterType::ALTER_PERMISSIONS) {
-		if (!BindAlterPermissions(info->Cast<AlterPermissionsInfo>(), properties)) {
-			info.reset();
-		}
-		return nullptr;
-	}
-
-	// resolve the (possibly nested) catalog/schema qualification of the altered entry
-	info->SetQualifiedName(BindTableName(info->GetQualifiedName()));
-
-	if (info->type == AlterType::ALTER_SCALAR_FUNCTION &&
-	    info->Cast<AlterScalarFunctionInfo>().alter_scalar_function_type ==
-	        AlterScalarFunctionType::SET_FUNCTION_ATTRIBUTES) {
-		auto &attributes = info->Cast<AlterFunctionAttributesInfo>();
-		auto &function = *BindRoutine(attributes.GetQualifiedName(), attributes, AclMode::Own,
-		                              OnEntryNotFound::THROW_EXCEPTION, CatalogType::MACRO_ENTRY, false, true);
-		if (function.internal) {
-			throw PermissionException("permission denied for function %s", function.name.GetIdentifierName());
-		}
-		auto &routine = function.Cast<MacroCatalogEntry>();
-		auto create_info = routine.GetInfo();
-		const auto position = absl::c_find_if(routine.macros,
-		                                      [&](const std::unique_ptr<MacroFunction> &candidate) {
-			                                      return routine.OverloadOid(*candidate) == attributes.overload_oid;
-		                                      }) -
-		                      routine.macros.begin();
-		auto &macro = *create_info->Cast<CreateMacroInfo>().macros[position];
-		if (attributes.set_strict && macro.strict != attributes.strict) {
-			throw NotImplementedException("ALTER FUNCTION cannot change whether a function is strict");
-		}
-		if (attributes.set_security) {
-			macro.security_definer = attributes.security_definer;
-		}
-		if (attributes.set_stability) {
-			macro.stability = attributes.stability;
-		}
-		if (attributes.replace_config) {
-			macro.config = attributes.config;
-			Settings::ResolveCurrentValues(context, macro.config);
-		}
-		create_info->on_conflict = OnCreateConflict::ALTER_ON_CONFLICT;
-		auto &schema = function.ParentSchema(context);
-		properties.RegisterDBModify(schema.ParentCatalog(), context, DatabaseModificationType::ALTER_TABLE);
-		return std::make_unique<LogicalCreate>(LogicalOperatorType::LOGICAL_CREATE_MACRO, std::move(create_info), &schema);
-	}
-
-	// ALTER FUNCTION ... RENAME TO ... skips entry lookup (scalar-vs-table
-	// macro is ambiguous at parse time).
-	if (info->type == AlterType::ALTER_SCALAR_FUNCTION &&
-	    info->Cast<AlterScalarFunctionInfo>().alter_scalar_function_type ==
-	        AlterScalarFunctionType::RENAME_SCALAR_FUNCTION) {
-		auto &rename = info->Cast<RenameScalarFunctionInfo>();
-		const bool unqualified = rename.GetQualifiedName().Schema().empty();
-		auto routine = BindRoutine(rename.GetQualifiedName(), rename, AclMode::Rename, rename.if_not_found);
-		if (!routine) {
-			info.reset();
-			return nullptr;
-		}
-		if (unqualified) {
-			rename.SetQualifiedName(routine->Cast<StandardEntry>().GetQualifiedName(routine->name));
-		}
-		auto &catalog = Catalog::GetCatalog(context, info->GetQualifiedName().Catalog());
-		properties.RegisterDBModify(catalog, context, DatabaseModificationType::ALTER_TABLE);
-		return nullptr;
-	}
-
-	optional_ptr<CatalogEntry> entry;
-	auto use = AclMode::Own;
-	if (info->type != AlterType::SET_COLUMN_COMMENT && info->GetNewName()) {
-		use = AclMode::Rename;
-	}
-	auto lookup = [&](CatalogType type, OnEntryNotFound if_not_found) {
-		return entry_retriever.Find(use, EntryLookupInfo(type, info->GetQualifiedName()), if_not_found).entry;
-	};
-	if (info->type == AlterType::SET_COLUMN_COMMENT) {
-		// Extra step for column comments: They can alter a table or a view, and we resolve that here.
-		auto &column_comment = info->Cast<SetColumnCommentInfo>();
-		entry = lookup(CatalogType::TABLE_ENTRY, column_comment.if_not_found);
-		if (entry) {
-			column_comment.catalog_entry_type = entry->type;
-		}
-		if (entry && column_comment.catalog_entry_type == CatalogType::VIEW_ENTRY) {
-			// when running SET COLUMN on a VIEW - ensure the view is bound
-			auto &view = entry->Cast<ViewCatalogEntry>();
-			view.BindView(context);
-		}
-	} else if (info->GetNewName() && (info->GetCatalogType() == CatalogType::TABLE_ENTRY ||
-	                                  info->GetCatalogType() == CatalogType::INDEX_ENTRY)) {
-		auto &target_catalog = Catalog::GetCatalog(context, info->GetQualifiedName().Catalog());
-		const bool rename_spans_tables_and_indexes = target_catalog.Compatibility() == SqlCompatibility::POSTGRES;
-		const auto declared = info->GetCatalogType();
-		const auto other = declared == CatalogType::TABLE_ENTRY ? CatalogType::INDEX_ENTRY : CatalogType::TABLE_ENTRY;
-		entry = lookup(declared, OnEntryNotFound::RETURN_NULL);
-		if (!entry && rename_spans_tables_and_indexes) {
-			entry = lookup(other, OnEntryNotFound::RETURN_NULL);
-			if (entry) {
-				auto data = info->GetAlterEntryData();
-				auto new_name = *info->GetNewName();
-				const auto allow_internal = info->allow_internal;
-				if (other == CatalogType::INDEX_ENTRY) {
-					info = std::make_unique<RenameIndexInfo>(data, std::move(new_name));
-				} else {
-					info = std::make_unique<RenameTableInfo>(data, std::move(new_name));
-				}
-				info->allow_internal = allow_internal;
-			}
-		}
-		if (!entry) {
-			entry = lookup(declared, info->if_not_found);
-		}
-	} else if (info->type == AlterType::SET_SCHEMA && info->GetCatalogType() != CatalogType::MACRO_ENTRY &&
-	           info->GetCatalogType() != CatalogType::TABLE_MACRO_ENTRY) {
-		entry = BindSetSchemaEntry(info->Cast<SetSchemaInfo>(), lookup);
-	} else if (info->type == AlterType::SET_SCHEMA) {
-		auto &set_schema = info->Cast<SetSchemaInfo>();
-		entry = BindRoutine(set_schema.GetQualifiedName(), set_schema, AclMode::Own, set_schema.if_not_found,
-		                    set_schema.entry_catalog_type);
-		if (!entry) {
-			info.reset();
-			return nullptr;
-		}
-		set_schema.entry_catalog_type = entry->type;
-	} else if (info->type == AlterType::SET_COMMENT && (info->GetCatalogType() == CatalogType::MACRO_ENTRY ||
-	                                                    info->GetCatalogType() == CatalogType::TABLE_MACRO_ENTRY)) {
-		auto &comment = info->Cast<SetCommentInfo>();
-		entry = BindRoutine(comment.GetQualifiedName(), comment, AclMode::Own, comment.if_not_found,
-		                    comment.entry_catalog_type, false, true);
-		if (entry->type == CatalogType::TABLE_MACRO_ENTRY) {
-			comment.entry_catalog_type = CatalogType::TABLE_MACRO_ENTRY;
-		}
-	} else {
-		// For any other ALTER, we retrieve the catalog entry directly.
-		entry = lookup(info->GetCatalogType(), info->if_not_found);
-	}
-
-	if (!entry) {
-		info.reset();
-		return nullptr;
-	}
-
-	D_ASSERT(!entry->deleted);
-	if (info->type == AlterType::ALTER_DOMAIN ||
-	    (info->type == AlterType::SET_SCHEMA && info->Cast<SetSchemaInfo>().is_domain) ||
-	    (info->type == AlterType::SET_COMMENT && info->Cast<SetCommentInfo>().is_domain)) {
-		VerifyDomain(*entry);
-	}
-	optional_ptr<SchemaCatalogEntry> target;
-	if (auto new_schema = info->GetNewSchema()) {
-		EntryLookupInfo schema_lookup(CatalogType::SCHEMA_ENTRY,
-		                              QualifiedName(entry->ParentCatalog().GetName(), Identifier(), *new_schema));
-		target = entry_retriever.GetSchema(AclMode::Create, schema_lookup, OnEntryNotFound::RETURN_NULL);
-		if (!target) {
-			throw CatalogException::MissingObject(CatalogType::SCHEMA_ENTRY, *new_schema);
-		}
-		RequireUserSchema(*target, entry->name);
-	}
-	if (info->type == AlterType::CHANGE_OWNERSHIP) {
-		BindOwnedBy(info->Cast<ChangeOwnershipInfo>().owner_path, entry->ParentCatalog(), entry->ParentSchemaPath());
-	}
-	auto &catalog = entry->ParentCatalog();
-
-	// Bind types in the same catalog as the entry
-	auto type_binder = Binder::CreateBinder(context, *this);
-	type_binder->SetSearchPath(entry->ParentSchema(context));
-
-	BindAlterTypes(*type_binder, *info, &catalog);
-	if (catalog.Compatibility() == SqlCompatibility::POSTGRES) {
-		auto &schema = entry->ParentSchema(context);
-		QualifyAlterUserFunctions(*this, schema, *info);
-		if (info->type == AlterType::SET_SCHEMA && entry->type == CatalogType::TABLE_ENTRY) {
-			VerifyMovedTableExpressions(context, entry->Cast<TableCatalogEntry>(), *target);
-		}
-	}
-
-	if (catalog.IsSystemCatalog()) {
-		throw BinderException("Can not comment on System Catalog entries");
-	}
-	if (!entry->temporary) {
-		// We can only alter temporary tables and views in read-only mode.
-		properties.RegisterDBModify(catalog, context, DatabaseModificationType::ALTER_TABLE);
-	}
-	info->SetQualifiedName(QualifiedName::FromCatalogSchema(
-	    catalog.GetName(), entry->ParentSchemaPath(catalog.GetCatalogTransaction(context)),
-	    info->GetQualifiedName().Name()));
-
-	if (!info->IsAddUniqueConstraint()) {
-		return nullptr;
-	}
-	BoundStatement result;
-	return std::move(BindAlterAddIndex(result, *entry, std::move(info)).plan);
+BoundStatement BindAlterSequence(Binder& binder, AlterSequenceInfo& info) {
+  constexpr std::string_view kCommand = "ALTER_SEQUENCE";
+  auto found = FindTarget(binder, info.target, AclMode::Own);
+  if (auto elsewhere = AlterElsewhere(binder, kCommand, found, info)) {
+    return *std::move(elsewhere);
+  }
+  return BindChange(
+    binder, kCommand,
+    [oid = found.object->header.oid, restart = info.restart,
+     with = info.restart_with, owned_by = info.owned_by](Change& change) {
+      if (owned_by) {
+        auto sequence = change.Get(oid);
+        OwnSequence(change, sequence, *owned_by);
+        change.Put(std::move(sequence));
+      }
+      if (restart) {
+        RestartSequence(change, change.Get(oid), with);
+      }
+    });
 }
 
-} // namespace duckdb
+BoundStatement BindAlterSchema(Binder& binder, AlterSchemaInfo& info) {
+  constexpr std::string_view kCommand = "ALTER_SCHEMA";
+  auto found = FindTarget(binder, info.target, AclMode::Own);
+  if (auto elsewhere = AlterElsewhere(binder, kCommand, found, info)) {
+    return *std::move(elsewhere);
+  }
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG("a schema of a database has no options"));
+}
+
+}  // namespace
+
+BoundStatement BindAlterDatabase(Binder& binder, AlterDatabaseInfo& info) {
+  constexpr std::string_view kCommand = "ALTER_DATABASE";
+  auto found = FindTarget(binder, info.target, AclMode::Own);
+  if (auto elsewhere = AlterElsewhere(binder, kCommand, found, info)) {
+    return *std::move(elsewhere);
+  }
+  const auto& object = *found.object;
+  const auto oid = object.header.oid;
+  if (sdb::catalog::IsSession(oid)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("a temporary database has no limits of connections"));
+  }
+  auto definition =
+    std::make_shared<DatabaseDefinition>(object.As<DatabaseDefinition>());
+  const auto& [connection_limit, allow_connections] = info.options;
+  if (connection_limit) {
+    definition->connection_limit = *connection_limit;
+  }
+  if (allow_connections) {
+    if (!*allow_connections && binder.context.Session().Place() == oid) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("cannot disallow connections for current database"));
+    }
+    definition->allow_connections = *allow_connections;
+  }
+  return BindRedefine(binder, kCommand, object, std::move(definition));
+}
+
+BoundStatement BindAlterServer(Binder& binder, AlterServerInfo& info) {
+  constexpr std::string_view kCommand = "ALTER_SERVER";
+  using Action = AlterServerInfo::Action;
+  auto found = FindTarget(binder, info.target, AclMode::Own);
+  if (auto elsewhere = AlterElsewhere(binder, kCommand, found, info)) {
+    return *std::move(elsewhere);
+  }
+  auto server = *found.object;
+  const auto oid = server.header.oid;
+  auto definition =
+    std::make_shared<ServerDefinition>(server.As<ServerDefinition>());
+  for (const auto& [action, name, value] : info.options) {
+    const bool there = HasServerOption(*definition, name);
+    if (action == Action::Add && there) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
+        ERR_MSG("option \"", name, "\" provided more than once"));
+    }
+    if (action != Action::Add && !there) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+                      ERR_MSG("option \"", name, "\" not found"));
+    }
+    if (action == Action::Drop) {
+      DropServerOption(*definition, name);
+    } else {
+      SetServerOption(binder.context,
+                      sdb::catalog::IsSession(oid)
+                        ? sdb::catalog::SecretsOf::Session
+                        : sdb::catalog::SecretsOf::InstanceOnly,
+                      *definition, name, Value{value});
+    }
+  }
+  const auto before = std::exchange(server.definition, definition);
+  CheckServer(server, *binder.View().Role(server.header.owner, 0));
+  return BindRun(
+    binder, kCommand,
+    [oid, before, after = std::move(definition)](ClientContext& context) {
+      Change change{context};
+      const auto& now = change.Get(oid);
+      if (now.definition != before) {
+        sdb::catalog::ThrowConcurrentUpdate(now.header.name);
+      }
+      change.Put(now, after);
+      std::move(change).Apply();
+      ConnectServer(context, context.View().Get(oid));
+    });
+}
+
+BoundStatement Binder::Bind(AlterStatement& statement) {
+  auto& info = *statement.info;
+  switch (info.type) {
+    using enum AlterType;
+    case Rename:
+      return BindRename(*this, info.Cast<RenameInfo>());
+    case SetSchema:
+      return BindSetSchema(*this, info.Cast<SetSchemaInfo>());
+    case SetOwner:
+      return BindSetOwner(*this, info.Cast<SetOwnerInfo>());
+    case Comment:
+      return BindComment(*this, info.Cast<CommentInfo>());
+    case Grant:
+      return BindGrant(*this, info.Cast<GrantInfo>());
+    case DefaultPrivileges:
+      return BindDefaultPrivileges(*this, info.Cast<DefaultPrivilegesInfo>());
+    case Membership:
+      return BindMembership(*this, info.Cast<MembershipInfo>());
+    case Role:
+      return BindAlterRole(*this, info.Cast<AlterRoleInfo>());
+    case Settings:
+      return BindAlterSettings(*this, info.Cast<AlterSettingsInfo>());
+    case Owned:
+      return BindAlterOwned(*this, info.Cast<AlterOwnedInfo>());
+    case Table:
+      return BindAlterTable(*this, info.Cast<AlterTableInfo>());
+    case Index:
+      return BindAlterIndex(*this, info.Cast<AlterIndexInfo>());
+    case Sequence:
+      return BindAlterSequence(*this, info.Cast<AlterSequenceInfo>());
+    case Function:
+      return BindAlterFunction(*this, info.Cast<AlterFunctionInfo>());
+    case Domain:
+      return BindAlterDomain(*this, info.Cast<AlterDomainInfo>());
+    case Job:
+      return BindAlterJob(*this, info.Cast<AlterJobInfo>());
+    case Schema:
+      return BindAlterSchema(*this, info.Cast<AlterSchemaInfo>());
+    case Database:
+      return BindAlterDatabase(*this, info.Cast<AlterDatabaseInfo>());
+    case Server:
+      return BindAlterServer(*this, info.Cast<AlterServerInfo>());
+    case Subscription:
+      return BindAlterSubscription(*this, info.Cast<AlterSubscriptionInfo>());
+  }
+  SDB_ASSERT(false);
+  return {};
+}
+
+}  // namespace duckdb

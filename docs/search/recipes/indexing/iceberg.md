@@ -13,6 +13,8 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 An Iceberg table in your own object storage is the source of truth; SereneDB keeps a derived search index over it. Any engine — Spark, BigQuery, Flink, SereneDB itself — writes rows to the table; one `REINDEX` makes everything committed before it searchable, atomically. Full-text (BM25), vector similarity and hybrid queries then run against the index in one SQL statement.
 
+[Data lake search engine](https://serenedb.com/use-cases/search-over-data-lake) covers search over Parquet and Iceberg files in place more broadly.
+
 ```mermaid
 flowchart LR
     w["writers<br/>Spark · BigQuery · SereneDB · any engine"] -->|"INSERT / UPDATE / DELETE<br/>atomic commits"| t[("Iceberg table<br/>object storage + REST catalog")]
@@ -40,7 +42,7 @@ The warehouse data lives in object storage; give SereneDB credentials for it. A 
 
 ## Attach the catalog
 
-`CREATE SERVER` attaches the Iceberg REST catalog as a database. The server row persists in the SereneDB catalog and re-attaches at boot, so everything built on it survives restarts unattended. `max_table_staleness` bounds how old a cached table version may be served between refreshes:
+`CREATE SERVER` makes the tables of an Iceberg REST catalog queryable as `chunks_catalog.⟨namespace⟩.⟨table⟩`. The server is stored in the SereneDB catalog, so everything built on it survives restarts unattended. With `max_staleness`, queries use what SereneDB knows of a table for that long before they ask the catalog again:
 
 <SqlLogicTest id="cookbook/search/insert_to_searchable_iceberg/example_server" />
 
@@ -52,7 +54,7 @@ Skip this if the table already exists — the point of the pattern is that any e
 
 ## Index it
 
-Expose the table through a view (casting the embedding list to a fixed-size vector) that names it by its full path, `chunks_catalog.docs.chunks`, so searches never have to look it up in the catalog ([why](../../views.md#referencing-the-source)). Then index the view: filter columns as plain terms, the text column through an analyzer for BM25, the vector column with IVF for similarity search. See [Indexes over views](../../views.md) for everything the index can do:
+Expose the table through a view, which casts the embedding list to a fixed-size vector. Searches that the index answers alone never ask the catalog ([Referencing the source](../../views.md#referencing-the-source)). Then index the view: filter columns as plain terms, the text column through an analyzer for BM25, the vector column with IVF for similarity search. See [Indexes over views](../../views.md) for everything the index can do:
 
 <SqlLogicTest id="cookbook/search/insert_to_searchable_iceberg/example_index" />
 

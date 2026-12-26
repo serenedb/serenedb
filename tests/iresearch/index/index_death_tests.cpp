@@ -84,7 +84,7 @@ class FailingFileSystem final : public tests::HookFileSystem {
     CLOSE,
   };
 
-  FailingFileSystem() : FailingFileSystem{tests::DatabaseFileSystem()} {}
+  FailingFileSystem() : FailingFileSystem{irs::Runtime::Get().Files()} {}
 
   explicit FailingFileSystem(duckdb::FileSystem& inner) noexcept
     : tests::HookFileSystem{inner} {}
@@ -137,7 +137,7 @@ class IndexDeathTest : public TestBase {
   tests::IndexDir LocalFiles(duckdb::FileSystem& fs) {
     const auto path = test_dir() / absl::StrCat("index", ++_roots);
     std::filesystem::create_directories(path);
-    return tests::IndexDir{irs::Runtime::Get().Db(), fs, path.string()};
+    return tests::IndexDir{fs, path.string()};
   }
 
   void OpenReader(

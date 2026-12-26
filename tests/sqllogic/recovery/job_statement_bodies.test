@@ -39,9 +39,9 @@ SELECT job_name, replace(body, '${__TEST_DIR__}', 'DIR') AS body FROM sdb_jobs()
 ----
 job_name	body
 jsbr_copy	COPY FROM DATABASE jsbr_a TO jsbr_b
-jsbr_import	IMPORT DATABASE 'DIR/jsbr_dump';
-jsbr_reindex	REINDEX INDEX CONCURRENTLY jsbr_s.jsbr_idx;
-jsbr_vacuum	VACUUM (COMPACT_TABLE) jsbr_t;
+jsbr_import	IMPORT DATABASE 'DIR/jsbr_dump'
+jsbr_reindex	REINDEX INDEX CONCURRENTLY jsbr_s.jsbr_idx
+jsbr_vacuum	VACUUM (COMPACT_TABLE) jsbr_t
 
 
 connection r1

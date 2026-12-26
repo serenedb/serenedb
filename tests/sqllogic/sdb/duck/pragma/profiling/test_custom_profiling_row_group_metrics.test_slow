@@ -44,10 +44,10 @@ RESET threads;
 # --- Full seq_scan: all 4 row groups scanned ---
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SET tracked_metrics = ['operator.row_groups_scanned', 'operator.total_row_groups_to_scan', 'operator.type', 'query.total_row_groups_scanned', 'query.total_row_groups_to_scan'];
@@ -59,7 +59,7 @@ statement ok
 PRAGMA disable_profiling;
 
 statement ok
-CREATE VIEW operator_metrics AS
+CREATE MACRO operator_metrics() AS TABLE
 WITH RECURSIVE ops(op) AS (
     SELECT unnest(operator)::JSON AS op FROM '${__TEST_DIR__}/profiling_output.json'
     UNION ALL
@@ -72,30 +72,30 @@ FROM ops
 WHERE op->>'type' = 'TABLE_SCAN';
 
 statement ok
-CREATE VIEW cumulative_metrics AS
+CREATE MACRO cumulative_metrics() AS TABLE
 SELECT query.total_row_groups_scanned::BIGINT AS scanned,
        query.total_row_groups_to_scan::BIGINT AS total
 FROM '${__TEST_DIR__}/profiling_output.json';
 
 # serened's table scan reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM operator_metrics WHERE operator_type = 'TABLE_SCAN';
+SELECT * FROM operator_metrics() WHERE operator_type = 'TABLE_SCAN';
 ----
 TABLE_SCAN	4	0
 
 # serened's table scan reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM cumulative_metrics;
+SELECT * FROM cumulative_metrics();
 ----
 4	0
 
 # --- Filtered scan: skips 3 of 4 row groups ---
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SET tracked_metrics = ['operator.row_groups_scanned', 'operator.total_row_groups_to_scan', 'operator.type', 'query.total_row_groups_scanned', 'query.total_row_groups_to_scan'];
@@ -108,13 +108,13 @@ PRAGMA disable_profiling;
 
 # serened's table scan reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM operator_metrics WHERE operator_type = 'TABLE_SCAN';
+SELECT * FROM operator_metrics() WHERE operator_type = 'TABLE_SCAN';
 ----
 TABLE_SCAN	1	0
 
 # serened's table scan reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM cumulative_metrics;
+SELECT * FROM cumulative_metrics();
 ----
 1	0
 
@@ -124,10 +124,10 @@ statement ok
 CREATE INDEX idx ON t(i);
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SET tracked_metrics = ['operator.row_groups_scanned', 'operator.total_row_groups_to_scan', 'operator.type', 'query.total_row_groups_scanned', 'query.total_row_groups_to_scan'];
@@ -140,13 +140,13 @@ PRAGMA disable_profiling;
 
 # serened's scan with an index filter still claims each of the table's row groups, and reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM operator_metrics WHERE operator_type = 'TABLE_SCAN';
+SELECT * FROM operator_metrics() WHERE operator_type = 'TABLE_SCAN';
 ----
 TABLE_SCAN	4	0
 
 # serened's scan with an index filter still claims each of the table's row groups, and reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM cumulative_metrics;
+SELECT * FROM cumulative_metrics();
 ----
 4	0
 
@@ -156,10 +156,10 @@ DROP INDEX idx;
 # --- Empty table: 0 / 0 ---
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SET tracked_metrics = ['operator.row_groups_scanned', 'operator.total_row_groups_to_scan', 'operator.type', 'query.total_row_groups_scanned', 'query.total_row_groups_to_scan'];
@@ -172,23 +172,23 @@ PRAGMA disable_profiling;
 
 # serened writes no profile for a count(*) it answers from table statistics, so this reads the profile an earlier query wrote: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM operator_metrics WHERE operator_type = 'TABLE_SCAN';
+SELECT * FROM operator_metrics() WHERE operator_type = 'TABLE_SCAN';
 ----
 TABLE_SCAN	4	0
 
 # serened writes no profile for a count(*) it answers from table statistics, so this reads the profile an earlier query wrote: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM cumulative_metrics;
+SELECT * FROM cumulative_metrics();
 ----
 4	0
 
 # --- Single-row-group table: folded count(*) skips the scan ---
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SET tracked_metrics = ['operator.row_groups_scanned', 'operator.total_row_groups_to_scan', 'operator.type', 'query.total_row_groups_scanned', 'query.total_row_groups_to_scan'];
@@ -201,23 +201,23 @@ PRAGMA disable_profiling;
 
 # serened writes no profile for a count(*) it answers from table statistics, so this reads the profile an earlier query wrote: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM operator_metrics WHERE operator_type = 'TABLE_SCAN';
+SELECT * FROM operator_metrics() WHERE operator_type = 'TABLE_SCAN';
 ----
 TABLE_SCAN	4	0
 
 # serened writes no profile for a count(*) it answers from table statistics, so this reads the profile an earlier query wrote: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM cumulative_metrics;
+SELECT * FROM cumulative_metrics();
 ----
 4	0
 
 # --- Cumulative metrics are correct when count(*) is folded ---
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SET tracked_metrics = ['operator.row_groups_scanned', 'operator.total_row_groups_to_scan', 'operator.type', 'query.total_row_groups_scanned', 'query.total_row_groups_to_scan'];
@@ -230,26 +230,26 @@ PRAGMA disable_profiling;
 
 # serened writes no profile for a count(*) it answers from table statistics, so this reads the profile an earlier query wrote: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM operator_metrics WHERE operator_type = 'TABLE_SCAN';
+SELECT * FROM operator_metrics() WHERE operator_type = 'TABLE_SCAN';
 ----
 TABLE_SCAN	4	0
 
 # serened writes no profile for a count(*) it answers from table statistics, so this reads the profile an earlier query wrote: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM cumulative_metrics;
+SELECT * FROM cumulative_metrics();
 ----
 4	0
 
 # --- Multi-threaded folded count(*) also skips the scan ---
 
 statement ok
-PRAGMA threads=4;
+SET threads=4;
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SET tracked_metrics = ['operator.row_groups_scanned', 'operator.total_row_groups_to_scan', 'operator.type', 'query.total_row_groups_scanned', 'query.total_row_groups_to_scan'];
@@ -262,23 +262,23 @@ PRAGMA disable_profiling;
 
 # serened writes no profile for a count(*) it answers from table statistics, so this reads the profile an earlier query wrote: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM operator_metrics WHERE operator_type = 'TABLE_SCAN';
+SELECT * FROM operator_metrics() WHERE operator_type = 'TABLE_SCAN';
 ----
 TABLE_SCAN	4	0
 
 # serened writes no profile for a count(*) it answers from table statistics, so this reads the profile an earlier query wrote: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM cumulative_metrics;
+SELECT * FROM cumulative_metrics();
 ----
 4	0
 
 # --- Multi-threaded filtered scan: pruning still leaves 1 ---
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SET tracked_metrics = ['operator.row_groups_scanned', 'operator.total_row_groups_to_scan', 'operator.type', 'query.total_row_groups_scanned', 'query.total_row_groups_to_scan'];
@@ -291,23 +291,23 @@ PRAGMA disable_profiling;
 
 # serened's table scan reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM operator_metrics WHERE operator_type = 'TABLE_SCAN';
+SELECT * FROM operator_metrics() WHERE operator_type = 'TABLE_SCAN';
 ----
 TABLE_SCAN	1	0
 
 # serened's table scan reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM cumulative_metrics;
+SELECT * FROM cumulative_metrics();
 ----
 1	0
 
 # --- Multi-scan query (join): each scan reports its own table's row groups ---
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SET tracked_metrics = ['operator.row_groups_scanned', 'operator.total_row_groups_to_scan', 'operator.type', 'query.total_row_groups_scanned', 'query.total_row_groups_to_scan'];
@@ -320,7 +320,7 @@ PRAGMA disable_profiling;
 
 # serened's table scan reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM operator_metrics WHERE operator_type = 'TABLE_SCAN' ORDER BY total;
+SELECT * FROM operator_metrics() WHERE operator_type = 'TABLE_SCAN' ORDER BY total;
 ----
 TABLE_SCAN	1	0
 TABLE_SCAN	1	0
@@ -328,24 +328,24 @@ TABLE_SCAN	1	0
 # serened's table scan reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
 SELECT sum(scanned)::BIGINT, sum(total)::BIGINT
-FROM operator_metrics
+FROM operator_metrics()
 WHERE operator_type = 'TABLE_SCAN';
 ----
 2	0
 
 # serened's table scan reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM cumulative_metrics;
+SELECT * FROM cumulative_metrics();
 ----
 2	0
 
 # --- Repeated scan query: same table's row groups are counted once per scan operator ---
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SET tracked_metrics = ['operator.row_groups_scanned', 'operator.total_row_groups_to_scan', 'operator.type', 'query.total_row_groups_scanned', 'query.total_row_groups_to_scan'];
@@ -358,7 +358,7 @@ PRAGMA disable_profiling;
 
 # serened's table scan reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM operator_metrics WHERE operator_type = 'TABLE_SCAN' ORDER BY scanned, total;
+SELECT * FROM operator_metrics() WHERE operator_type = 'TABLE_SCAN' ORDER BY scanned, total;
 ----
 TABLE_SCAN	1	0
 TABLE_SCAN	1	0
@@ -366,30 +366,30 @@ TABLE_SCAN	1	0
 # serened's table scan reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
 SELECT sum(scanned)::BIGINT, sum(total)::BIGINT
-FROM operator_metrics
+FROM operator_metrics()
 WHERE operator_type = 'TABLE_SCAN';
 ----
 2	0
 
 # serened's table scan reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM cumulative_metrics;
+SELECT * FROM cumulative_metrics();
 ----
 2	0
 
 # --- Self-insert: total reflects the scan target, not row groups appended by the same statement ---
 
 statement ok
-PRAGMA threads=1;
+SET threads=1;
 
 statement ok
 BEGIN TRANSACTION;
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SET tracked_metrics = ['operator.row_groups_scanned', 'operator.total_row_groups_to_scan', 'operator.type', 'query.total_row_groups_scanned', 'query.total_row_groups_to_scan'];
@@ -402,13 +402,13 @@ PRAGMA disable_profiling;
 
 # serened's table scan reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM operator_metrics WHERE operator_type = 'TABLE_SCAN';
+SELECT * FROM operator_metrics() WHERE operator_type = 'TABLE_SCAN';
 ----
 TABLE_SCAN	4	0
 
 # serened's table scan reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM cumulative_metrics;
+SELECT * FROM cumulative_metrics();
 ----
 4	0
 
@@ -418,10 +418,10 @@ ROLLBACK;
 # --- Execution stopped early: statistics should reflect work done until stop trigger (operator) ---
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SET tracked_metrics = ['operator.row_groups_scanned', 'operator.total_row_groups_to_scan', 'operator.type'];
@@ -433,7 +433,7 @@ statement ok
 PRAGMA disable_profiling;
 
 statement ok
-CREATE VIEW row_groups_scanned_operator_metrics AS
+CREATE MACRO row_groups_scanned_operator_metrics() AS TABLE
 WITH RECURSIVE ops(op) AS (
     SELECT unnest(operator)::JSON AS op FROM '${__TEST_DIR__}/profiling_output.json'
     UNION ALL
@@ -447,17 +447,17 @@ WHERE op->>'type' = 'TABLE_SCAN';
 
 # serened's table scan reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM row_groups_scanned_operator_metrics WHERE operator_type = 'TABLE_SCAN';
+SELECT * FROM row_groups_scanned_operator_metrics() WHERE operator_type = 'TABLE_SCAN';
 ----
 TABLE_SCAN	1	0
 
 # --- Execution stopped early: statistics should reflect work done until stop trigger (cumulative) ---
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SET tracked_metrics = ['query.total_row_groups_scanned', 'query.total_row_groups_to_scan'];
@@ -470,14 +470,14 @@ PRAGMA disable_profiling;
 
 # serened's table scan reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM cumulative_metrics;
+SELECT * FROM cumulative_metrics();
 ----
 1	0
 
 # --- Transaction-local append: pruning covers distinct persistent and local ranges ---
 
 statement ok
-PRAGMA threads=1;
+SET threads=1;
 
 statement ok
 BEGIN TRANSACTION;
@@ -488,10 +488,10 @@ statement ok
 INSERT INTO mixed_t SELECT range + 5000000 FROM range(200000);
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SET tracked_metrics = ['operator.row_groups_scanned', 'operator.total_row_groups_to_scan', 'operator.type', 'query.total_row_groups_scanned', 'query.total_row_groups_to_scan'];
@@ -506,13 +506,13 @@ PRAGMA disable_profiling;
 
 # serened counts one row group where DuckDB counts a committed one and one the transaction added, and reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM operator_metrics WHERE operator_type = 'TABLE_SCAN';
+SELECT * FROM operator_metrics() WHERE operator_type = 'TABLE_SCAN';
 ----
 TABLE_SCAN	1	0
 
 # serened counts one row group where DuckDB counts a committed one and one the transaction added, and reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM cumulative_metrics;
+SELECT * FROM cumulative_metrics();
 ----
 1	0
 
@@ -529,10 +529,10 @@ INSERT INTO persistent_local_rg SELECT range + 10 FROM range(10);
 
 # Reset profiling output after the previous filtered scan left stale TABLE_SCAN metrics.
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SELECT count(*) FROM empty_t;
@@ -541,10 +541,10 @@ statement ok
 PRAGMA disable_profiling;
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SET tracked_metrics = ['operator.row_groups_scanned', 'operator.total_row_groups_to_scan', 'operator.type', 'query.total_row_groups_scanned', 'query.total_row_groups_to_scan'];
@@ -557,13 +557,13 @@ PRAGMA disable_profiling;
 
 # serened writes no profile for a count(*) it answers from table statistics, so this reads the profile an earlier query wrote: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM operator_metrics WHERE operator_type = 'TABLE_SCAN';
+SELECT * FROM operator_metrics() WHERE operator_type = 'TABLE_SCAN';
 ----
 TABLE_SCAN	1	0
 
 # serened writes no profile for a count(*) it answers from table statistics, so this reads the profile an earlier query wrote: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM cumulative_metrics;
+SELECT * FROM cumulative_metrics();
 ----
 1	0
 
@@ -579,10 +579,10 @@ statement ok
 INSERT INTO local_t SELECT range FROM range(400000);
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SELECT count(*) FROM empty_t;
@@ -591,10 +591,10 @@ statement ok
 PRAGMA disable_profiling;
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SET tracked_metrics = ['operator.row_groups_scanned', 'operator.total_row_groups_to_scan', 'operator.type', 'query.total_row_groups_scanned', 'query.total_row_groups_to_scan'];
@@ -607,13 +607,13 @@ PRAGMA disable_profiling;
 
 # serened writes no profile for a count(*) it answers from table statistics, so this reads the profile an earlier query wrote: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM operator_metrics WHERE operator_type = 'TABLE_SCAN';
+SELECT * FROM operator_metrics() WHERE operator_type = 'TABLE_SCAN';
 ----
 TABLE_SCAN	1	0
 
 # serened writes no profile for a count(*) it answers from table statistics, so this reads the profile an earlier query wrote: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM cumulative_metrics;
+SELECT * FROM cumulative_metrics();
 ----
 1	0
 

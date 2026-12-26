@@ -11,6 +11,7 @@
 
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/scalar/generic_common.hpp"
+#include "iresearch/main/settings.hpp"
 #include "iresearch/optimizer/statistics_propagator.hpp"
 #include "iresearch/planner/expression/bound_between_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
@@ -314,7 +315,7 @@ bool StatisticsPropagator::SimplifyFilter(
   return changed;
 }
 
-FilterPropagateResult StatisticsPropagator::HandleFilter(
+FilterPropagateResult StatisticsPropagator::PropagateCondition(
   std::unique_ptr<Expression>& condition) {
   irs::containers::NodeHashSet<TableIndex> original_bindings;
   if (mode == StatisticsPropagationMode::FILTER_SIMPLIFICATION) {
@@ -326,7 +327,12 @@ FilterPropagateResult StatisticsPropagator::HandleFilter(
     filter_bindings_changed |=
       original_bindings != GetFilterBindings(*condition);
   }
-  auto prune_result = ClassifyFilter(*condition);
+  return ClassifyFilter(*condition);
+}
+
+FilterPropagateResult StatisticsPropagator::HandleFilter(
+  std::unique_ptr<Expression>& condition) {
+  auto prune_result = PropagateCondition(condition);
   if (prune_result == FilterPropagateResult::NO_PRUNING_POSSIBLE) {
     // cannot prune this filter: propagate statistics from the filter
     UpdateFilterStatistics(*condition);
@@ -343,10 +349,13 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
     return std::make_unique<NodeStatistics>(0U, 0U);
   }
 
+  const bool runs_in_any_order =
+    Settings::Get<FilterReorderSetting>(context) == FilterReorder::ALWAYS;
   // then propagate to each of the expressions
   for (idx_t i = 0; i < filter.expressions.size(); i++) {
     auto& condition = filter.expressions[i];
-    auto prune_result = HandleFilter(condition);
+    auto prune_result = runs_in_any_order ? PropagateCondition(condition)
+                                          : HandleFilter(condition);
     if (prune_result == FilterPropagateResult::FILTER_ALWAYS_TRUE) {
       // filter is always true; it is useless to execute it
       // erase this condition
@@ -360,7 +369,7 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
         if (filter.projection_map.empty()) {
           node_ptr = std::move(filter.children[0]);
         }
-        break;
+        return std::move(node_stats);
       }
     } else if ((prune_result == FilterPropagateResult::FILTER_ALWAYS_FALSE ||
                 prune_result == FilterPropagateResult::FILTER_FALSE_OR_NULL) &&
@@ -370,6 +379,11 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
       // by an empty result block
       ReplaceWithEmptyResult(node_ptr);
       return std::make_unique<NodeStatistics>(0U, 0U);
+    }
+  }
+  if (runs_in_any_order) {
+    for (auto& condition : filter.expressions) {
+      UpdateFilterStatistics(*condition);
     }
   }
   // the max cardinality of a filter is the cardinality of the input (i.e. no

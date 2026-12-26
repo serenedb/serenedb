@@ -28,7 +28,7 @@ An unquoted identifier follows three rules:
 
 Unicode spaces, such as the no-break space in text copied from a web page, separate words as an ASCII space does, where PostgreSQL reads them as letters of a name. Inside quotes they are part of the text.
 
-A quoted identifier can hold any text, such as spaces, punctuation or a keyword. Write a double quote inside it twice. An empty quoted identifier is refused. Single quotes write a string constant.
+A quoted identifier can hold any text, such as spaces, punctuation or a keyword. Write a double quote inside it twice. An empty quoted identifier is refused. Single quotes write a string constant. `U&"caf\00E9"` is the name `café`, written with [Unicode escapes](types/index.md#unicode-escape-string-literals).
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/quoted" />
 

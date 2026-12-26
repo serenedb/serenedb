@@ -12,6 +12,8 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
+#include <absl/strings/match.h>
+#include <absl/strings/strip.h>
 
 #include <array>
 
@@ -20,6 +22,7 @@
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/formats/byte_escaper.hpp"
 #include "iresearch/parser/peg/keyword_helper.hpp"
+#include "iresearch/parser/peg/special_string_utils.hpp"
 #include "iresearch/parser/peg/tokenizer/tokenizer.hpp"
 #include "iresearch/utils/shared.hpp"
 
@@ -373,6 +376,22 @@ static idx_t SkipToSpecial(std::string_view sql, idx_t pos,
   return std::min(FindSpecial(sql, pos, match), sql.size() - 1);
 }
 
+static idx_t UnicodeTokenEnd(std::string_view sql, idx_t start, idx_t end) {
+  if (!HasUnicodePrefix(sql.substr(start))) {
+    return end;
+  }
+  constexpr std::string_view keyword = "UESCAPE";
+  auto rest = absl::StripLeadingAsciiWhitespace(sql.substr(end));
+  if (!absl::StartsWithIgnoreCase(rest, keyword)) {
+    return end;
+  }
+  rest = absl::StripLeadingAsciiWhitespace(rest.substr(keyword.size()));
+  if (rest.size() < 3 || rest[0] != '\'' || rest[2] != '\'') {
+    return end;
+  }
+  return NumericCast<idx_t>(rest.data() + 3 - sql.data());
+}
+
 static bool ContinuesString(const TokenizerBehavior& behavior, idx_t string_end,
                             idx_t pos) {
   if (behavior.tokens.empty()) {
@@ -548,8 +567,19 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior& behavior) const {
             last_pos = i + 1;
             break;
           case StandardByteClass::SPECIAL_STRING_PREFIX:
+            if (HasUnicodePrefix(sql.substr(i, 3))) {
+              quoted_identifier_delimiter = '"';
+              state = sql[i + 2] == '"' ? TokenizeState::QUOTED_IDENTIFIER
+                                        : TokenizeState::STRING_LITERAL;
+              last_pos = i;
+              continues_string = false;
+              escape_string = false;
+              i += 2;
+              break;
+            }
             // Look ahead to see if a quote follows
-            if (i + 1 < sql.size() && sql[i + 1] == '\'') {
+            if (i + 1 < sql.size() && sql[i + 1] == '\'' && c != 'U' &&
+                c != 'u') {
               state = TokenizeState::STRING_LITERAL;
               last_pos = i;
               continues_string = false;
@@ -694,6 +724,7 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior& behavior) const {
             // escaped - skip escape
             i++;
           } else {
+            i = UnicodeTokenEnd(sql, last_pos, i + 1) - 1;
             behavior.PushToken(last_pos, i + 1, TokenType::STRING_LITERAL);
             behavior.tokens.back().continues_string = continues_string;
             last_pos = i + 1;
@@ -710,6 +741,7 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior& behavior) const {
             // escaped - skip escape
             i++;
           } else {
+            i = UnicodeTokenEnd(sql, last_pos, i + 1) - 1;
             behavior.PushToken(last_pos, i + 1, TokenType::IDENTIFIER);
             last_pos = i + 1;
             state = TokenizeState::STANDARD;

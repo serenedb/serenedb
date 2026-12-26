@@ -15,8 +15,12 @@
 #include <absl/strings/ascii.h>
 #include <fast_float/fast_float.h>
 
+#include <optional>
+
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
@@ -84,15 +88,30 @@ std::string_view ParseResultAllocator::Unquote(std::string_view body,
   return FinishText(data, CopyUnquoted(body, quote, data));
 }
 
-static uint32_t ReadUnicodeEscape(std::string_view text, idx_t& pos) {
-  const idx_t digits = text[pos] == 'u' ? 4 : 8;
+struct UnicodeEscapeForms {
+  int error;
+  std::string_view text;
+
+  [[noreturn]] void ThrowInvalid() const {
+    THROW_SQL_ERROR(ERR_CODE(error), ERR_MSG("invalid Unicode escape"),
+                    ERR_HINT("Unicode escapes must be ", text, "."));
+  }
+};
+
+static constexpr UnicodeEscapeForms ESCAPE_STRING_FORMS{
+  ERRCODE_INVALID_ESCAPE_SEQUENCE, "\\uXXXX or \\UXXXXXXXX"};
+static constexpr UnicodeEscapeForms UNICODE_STRING_FORMS{ERRCODE_SYNTAX_ERROR,
+                                                         "\\XXXX or \\+XXXXXX"};
+
+static uint32_t ReadHexDigits(std::string_view text, idx_t& pos, idx_t digits,
+                              const UnicodeEscapeForms& forms) {
   if (pos + digits >= text.size()) {
-    throw ParserException("invalid Unicode escape");
+    forms.ThrowInvalid();
   }
   uint32_t code_point = 0;
   for (idx_t k = 1; k <= digits; k++) {
     if (!absl::ascii_isxdigit(text[pos + k])) {
-      throw ParserException("invalid Unicode escape");
+      forms.ThrowInvalid();
     }
     code_point = (code_point << 4) | StringUtil::GetHexValue(text[pos + k]);
   }
@@ -100,20 +119,14 @@ static uint32_t ReadUnicodeEscape(std::string_view text, idx_t& pos) {
   return code_point;
 }
 
-static idx_t CopyUnicodeEscape(std::string_view text, idx_t& pos,
-                               char* target) {
-  auto code_point = ReadUnicodeEscape(text, pos);
+template<typename NEXT>
+static idx_t CopyCodePoint(uint32_t code_point, NEXT&& next, char* target) {
   if (code_point >= 0xD800 && code_point <= 0xDBFF) {
-    if (pos + 2 >= text.size() || text[pos + 1] != '\\' ||
-        (text[pos + 2] != 'u' && text[pos + 2] != 'U')) {
+    const std::optional<uint32_t> low = next();
+    if (!low || *low < 0xDC00 || *low > 0xDFFF) {
       throw ParserException("invalid Unicode surrogate pair");
     }
-    pos += 2;
-    const auto low = ReadUnicodeEscape(text, pos);
-    if (low < 0xDC00 || low > 0xDFFF) {
-      throw ParserException("invalid Unicode surrogate pair");
-    }
-    code_point = 0x10000 + ((code_point - 0xD800) << 10) + (low - 0xDC00);
+    code_point = 0x10000 + ((code_point - 0xD800) << 10) + (*low - 0xDC00);
   } else if (code_point >= 0xDC00 && code_point <= 0xDFFF) {
     throw ParserException("invalid Unicode surrogate pair");
   }
@@ -123,6 +136,82 @@ static idx_t CopyUnicodeEscape(std::string_view text, idx_t& pos,
   int size = 0;
   irs::utf8_utils::CodepointToUtf8(static_cast<int>(code_point), size, target);
   return static_cast<idx_t>(size);
+}
+
+static idx_t CopyUnicodeEscape(std::string_view text, idx_t& pos,
+                               char* target) {
+  const auto read = [&] {
+    return ReadHexDigits(text, pos, text[pos] == 'u' ? 4 : 8,
+                         ESCAPE_STRING_FORMS);
+  };
+  const auto next = [&]() -> std::optional<uint32_t> {
+    if (pos + 2 >= text.size() || text[pos + 1] != '\\' ||
+        (text[pos + 2] != 'u' && text[pos + 2] != 'U')) {
+      return std::nullopt;
+    }
+    pos += 2;
+    return read();
+  };
+  return CopyCodePoint(read(), next, target);
+}
+
+static char UnicodeEscapeCharacter(std::string_view clause) {
+  if (clause.empty()) {
+    return '\\';
+  }
+  const char escape = clause[clause.size() - 2];
+  if (absl::ascii_isxdigit(escape) || absl::ascii_isspace(escape) ||
+      escape == '+' || escape == '\'' || escape == '"' ||
+      !absl::ascii_isascii(escape)) {
+    throw ParserException(
+      "invalid Unicode escape character at or near \"'%s'\"",
+      std::string(1, escape));
+  }
+  return escape;
+}
+
+idx_t ParseResultAllocator::CopyUnicode(std::string_view token,
+                                        idx_t prefix_length, char* target) {
+  const char quote = token[prefix_length - 1];
+  idx_t end = token.find(quote, prefix_length);
+  while (end + 1 < token.size() && token[end + 1] == quote) {
+    end = token.find(quote, end + 2);
+  }
+  const auto text = token.substr(prefix_length, end - prefix_length);
+  const char escape = UnicodeEscapeCharacter(token.substr(end + 1));
+  idx_t size = 0;
+  for (idx_t pos = 0; pos < text.size(); pos++) {
+    if (text[pos] != escape) {
+      target[size++] = text[pos];
+      pos += text[pos] == quote;
+      continue;
+    }
+    if (pos + 1 < text.size() && text[pos + 1] == escape) {
+      target[size++] = escape;
+      pos++;
+      continue;
+    }
+    const auto read = [&] {
+      const bool six = pos + 1 < text.size() && text[pos + 1] == '+';
+      pos += six;
+      return ReadHexDigits(text, pos, six ? 6 : 4, UNICODE_STRING_FORMS);
+    };
+    const auto next = [&]() -> std::optional<uint32_t> {
+      if (pos + 2 >= text.size() || text[pos + 1] != escape ||
+          text[pos + 2] == escape) {
+        return std::nullopt;
+      }
+      pos++;
+      return read();
+    };
+    size += CopyCodePoint(read(), next, target + size);
+  }
+  return size;
+}
+
+std::string_view ParseResultAllocator::UnquoteUnicode(std::string_view token) {
+  auto data = AllocateText(token.size());
+  return FinishText(data, CopyUnicode(token, 3, data));
 }
 
 idx_t ParseResultAllocator::CopyUnescaped(std::string_view body, char* target) {

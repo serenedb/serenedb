@@ -53,6 +53,7 @@ std::unique_ptr<ParsedExpression> StringLiteralParseResult::ToExpression() {
   switch (string_type) {
     case SpecialStringCharacter::STANDARD:
     case SpecialStringCharacter::ESCAPE_STRING:
+    case SpecialStringCharacter::UNICODE_STRING:
       return ConstantExpression::String(std::string(result));
     case SpecialStringCharacter::NATIONAL_STRING:
       return std::make_unique<CastExpression>(

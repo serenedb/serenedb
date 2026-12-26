@@ -112,13 +112,18 @@ static std::unique_ptr<Expression> PlanExtremumRewrite(
                  cmp_type == ExpressionType::COMPARE_GREATERTHANOREQUALTO);
 
   auto& compare_type = expr.GetChildTargets()[0];
-  auto collated_child = BoundCastExpression::AddCastToType(
+  auto child_key = BoundComparisonExpression::CastOperand(
     binder, bound_colref->Copy(), compare_type);
-  const auto collated = ExpressionBinder::PushCollation(
-    binder.context, collated_child, compare_type);
+  const bool enum_order = child_type.id() != compare_type.id() &&
+                          (child_type.id() == LogicalTypeId::ENUM ||
+                           compare_type.id() == LogicalTypeId::ENUM);
+  auto counted_child = enum_order ? child_key->Copy() : bound_colref->Copy();
+  const bool compares_key =
+    ExpressionBinder::PushCollation(binder.context, child_key, compare_type) ||
+    enum_order;
   std::vector<std::unique_ptr<Expression>> min_max_children;
-  min_max_children.push_back(collated ? std::move(collated_child)
-                                      : bound_colref->Copy());
+  min_max_children.push_back(compares_key ? std::move(child_key)
+                                          : std::move(bound_colref));
 
   auto extremum_fun = GetBuiltinAggregateFunction(
     binder.context, is_min ? MinFun::Name : MaxFun::Name,
@@ -137,7 +142,7 @@ static std::unique_ptr<Expression> PlanExtremumRewrite(
 
   // 3. count_child = COUNT(child)
   std::vector<std::unique_ptr<Expression>> count_child_children;
-  count_child_children.push_back(bound_colref->Copy());
+  count_child_children.push_back(std::move(counted_child));
   auto count_fun = GetBuiltinAggregateFunction(
     binder.context, CountFun::Name, {count_child_children[0]->GetReturnType()});
   auto count_child_aggr = function_binder.BindAggregateFunction(
@@ -183,9 +188,9 @@ static std::unique_ptr<Expression> PlanExtremumRewrite(
 
   // 3. WHEN X > MIN(Y) THEN TRUE
   auto x_key =
-    BoundCastExpression::AddCastToType(binder, x_expr.Copy(), compare_type);
+    BoundComparisonExpression::CastOperand(binder, x_expr.Copy(), compare_type);
   std::unique_ptr<Expression> extremum_key = std::move(extremum_ref);
-  if (collated) {
+  if (compares_key) {
     ExpressionBinder::PushCollation(binder.context, x_key, compare_type);
   } else {
     extremum_key = BoundCastExpression::AddCastToType(
@@ -436,7 +441,8 @@ static std::unique_ptr<Expression> PlanUncorrelatedSubquery(
         for (idx_t i = 0; i < expr.GetChildTypes().size(); i++) {
           auto& child_type = expr.GetChildTypes()[i];
           auto& compare_type = expr.GetChildTargets()[i];
-          auto colref = BoundCastExpression::AddDefaultCastToType(
+          auto colref = BoundComparisonExpression::CastOperand(
+            binder,
             std::make_unique<BoundColumnRefExpression>(child_type,
                                                        plan_columns[i]),
             compare_type);
@@ -469,7 +475,8 @@ static std::unique_ptr<Expression> PlanUncorrelatedSubquery(
              child_idx++) {
           auto& child_type = expr.GetChildTypes()[child_idx];
           auto& compare_type = expr.GetChildTargets()[child_idx];
-          auto right_expr = BoundCastExpression::AddDefaultCastToType(
+          auto right_expr = BoundComparisonExpression::CastOperand(
+            binder,
             std::make_unique<BoundColumnRefExpression>(child_type,
                                                        plan_columns[child_idx]),
             compare_type);
@@ -667,7 +674,8 @@ static std::unique_ptr<Expression> PlanCorrelatedSubquery(
       auto left_expr = std::move(expr.GetChildrenMutable()[0]);
       auto& child_type = expr.GetChildTypes()[0];
       auto& compare_type = expr.GetChildTargets()[0];
-      auto right_expr = BoundCastExpression::AddDefaultCastToType(
+      auto right_expr = BoundComparisonExpression::CastOperand(
+        binder,
         std::make_unique<BoundColumnRefExpression>(child_type, plan_columns[0]),
         compare_type);
       const auto collation_type =

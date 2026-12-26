@@ -331,7 +331,7 @@ class Builder final {
           return type;
       }
     }();
-    source = duckdb::BoundCastExpression::AddDefaultCastToType(
+    source = duckdb::BoundCastExpression::AddSessionFreeCastToType(
       std::move(source), type);
     return Call("date_diff", Constant(Value{part}), Constant(std::move(epoch)),
                 std::move(source));

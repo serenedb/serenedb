@@ -1037,7 +1037,7 @@ static void SimplifyJoinFilterCastChain(JoinFilterPushdownColumn& column,
   column.input_expression =
     std::make_unique<BoundReferenceExpression>(column.storage_type, idx_t(0));
   if (target_type != column.storage_type) {
-    column.input_expression = BoundCastExpression::AddDefaultCastToType(
+    column.input_expression = BoundCastExpression::AddSessionFreeCastToType(
       std::move(column.input_expression), target_type, true);
   }
 }

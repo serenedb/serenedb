@@ -959,8 +959,8 @@ std::unique_ptr<LogicalOperator> TopNWindowElimination::UpdateTopmostBindings(
       std::make_unique<BoundColumnRefExpression>(original.types[i],
                                                  new_binding);
     if (original.types[i] != types[i]) {
-      proj_expr = BoundCastExpression::AddDefaultCastToType(
-        std::move(proj_expr), types[i]);
+      proj_expr = BoundCastExpression::AddCastToType(
+        context, std::move(proj_expr), types[i]);
     }
     proj_exprs.emplace_back(std::move(proj_expr));
     new_binding.table_index = proj_table;

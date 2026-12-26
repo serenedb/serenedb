@@ -65,11 +65,15 @@ Values of two different enum types are equal when they have the same label:
 
 <SqlLogicTest id="reference/sql/types/enum/example_010" />
 
-To sort values of two different enum types against each other, cast both to `TEXT`.
+Two different enum types sort against each other as text.
+
+`COALESCE`, `CASE`, `UNION` and lists give text when they combine an enum with a text column or with another enum type. A quoted literal, such as `COALESCE(mood, 'sad')`, takes the type of the enum instead.
 
 When an enum is compared with text, the text converts to the enum type. A text that isn't one of its values becomes `NULL`, so the comparison is `NULL` and matches no row, with `<>` as well. `IS DISTINCT FROM` and `IS NOT DISTINCT FROM` compare the two as text instead, so such a text is distinct from every row, also from a `NULL`. Here no name is a mood:
 
 <SqlLogicTest id="reference/sql/types/enum/example_011" />
+
+When an enum is compared with a number or a date, the text of its value converts to that type, and becomes `NULL` if it is no number or date.
 
 A constant that is one of the values finds its rows:
 

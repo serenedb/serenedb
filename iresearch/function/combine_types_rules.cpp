@@ -35,7 +35,11 @@ static bool CombineNamedTypes(LogicalTypeResolver& logical_type_resolver,
 }
 
 static bool MatchesNamed(const LogicalType& left, const LogicalType& right) {
-  return left.IsNamed() || right.IsNamed();
+  const auto decides = [](const LogicalType& type, const LogicalType& other) {
+    return type.IsNamed() && (type.id() != LogicalTypeId::ENUM ||
+                              other.id() == LogicalTypeId::STRING_LITERAL);
+  };
+  return decides(left, right) || decides(right, left);
 }
 
 // ===========================================
@@ -335,10 +339,14 @@ static bool CombineEnum(LogicalTypeResolver& logical_type_resolver,
                         const LogicalType& left, const LogicalType& right,
                         LogicalType& result) {
   // for enums, match the varchar rules
-  if (left.id() == LogicalTypeId::ENUM) {
-    return logical_type_resolver.Operation(LogicalType::VARCHAR, right, result);
+  const bool left_is_enum = left.id() == LogicalTypeId::ENUM;
+  if (left_is_enum
+        ? logical_type_resolver.Operation(LogicalType::VARCHAR, right, result)
+        : logical_type_resolver.Operation(left, LogicalType::VARCHAR, result)) {
+    return true;
   }
-  return logical_type_resolver.Operation(left, LogicalType::VARCHAR, result);
+  result = left_is_enum ? left : right;
+  return result.IsNamed();
 }
 
 static bool CombineVariant(LogicalTypeResolver&, const LogicalType& left,

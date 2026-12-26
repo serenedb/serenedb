@@ -111,7 +111,7 @@ static std::unique_ptr<Expression> AddCastToTypeInternal(
                                    bind_source, binder);
 }
 
-std::unique_ptr<Expression> BoundCastExpression::AddDefaultCastToType(
+std::unique_ptr<Expression> BoundCastExpression::AddSessionFreeCastToType(
   std::unique_ptr<Expression> expr, const LogicalType& target_type,
   bool try_cast) {
   CastFunctionSet default_set;

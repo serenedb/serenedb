@@ -63,9 +63,9 @@ struct BoundCastExpression {
     BoundFunctionExpression& cast_expr, const BaseStatistics& child_stats,
     optional_ptr<ClientContext> context = nullptr);
 
-  //! Cast an expression to the specified SQL type, using only the built-in SQL
-  //! casts
-  static std::unique_ptr<Expression> AddDefaultCastToType(
+  //! Cast an expression with the built-in SQL casts only: without a session, a
+  //! local time is a time in UTC
+  static std::unique_ptr<Expression> AddSessionFreeCastToType(
     std::unique_ptr<Expression> expr, const LogicalType& target_type,
     bool try_cast = false);
   //! Cast an expression to the specified SQL type if required

@@ -15,6 +15,8 @@
 
 namespace duckdb {
 
+class Binder;
+
 //! The BoundComparisonExpression has been moved to a function expression
 //! This class exists only as a set of helper methods
 struct BoundComparisonExpression {
@@ -50,6 +52,11 @@ struct BoundComparisonExpression {
                                 const LogicalType& right_type,
                                 LogicalType& result_type,
                                 ExpressionType comparison_type);
+  //! Casts one side of a comparison to the type both sides are compared in. A
+  //! text that is no value of an enum becomes NULL.
+  static std::unique_ptr<Expression> CastOperand(
+    Binder& binder, std::unique_ptr<Expression> operand,
+    const LogicalType& type);
 };
 
 }  // namespace duckdb

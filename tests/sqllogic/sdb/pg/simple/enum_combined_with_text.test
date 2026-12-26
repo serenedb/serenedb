@@ -1,0 +1,99 @@
+# COALESCE, CASE, UNION and lists that hold an enum beside a text or another enum type give text, and two enum types compare by their labels.
+statement ok
+CREATE TYPE ecb_mood AS ENUM ('sad', 'ok', 'happy');
+
+
+statement ok
+CREATE TYPE ecb_pet AS ENUM ('happy', 'beaming');
+
+
+statement ok
+CREATE TABLE ecb_a (t TEXT, m ecb_mood);
+
+
+statement ok
+INSERT INTO ecb_a VALUES ('woof', NULL), ('sad', NULL), (NULL, 'ok');
+
+
+query
+SELECT coalesce(t, m) AS tm, coalesce(m, t) AS mt, pg_typeof(coalesce(t, m)) AS type, greatest(m, 'happy'::ecb_pet) AS most, CASE WHEN t = 'woof' THEN 'beaming'::ecb_pet ELSE 'sad'::ecb_mood END AS choice FROM ecb_a ORDER BY tm;
+----
+tm	mt	type	most	choice
+ok	ok	text	ok	sad
+sad	sad	text	happy	sad
+woof	woof	text	happy	beaming
+
+
+query
+SELECT 'sad'::ecb_mood AS m UNION ALL SELECT 'beaming'::ecb_pet ORDER BY m;
+----
+m
+beaming
+sad
+
+
+query
+SELECT ['sad'::ecb_mood, 'beaming'::ecb_pet] AS moods, [m, t] AS row_texts FROM ecb_a ORDER BY t;
+----
+moods	row_texts
+{sad,beaming}	{NULL,sad}
+{sad,beaming}	{NULL,woof}
+{sad,beaming}	{ok,NULL}
+
+
+statement ok
+INSERT INTO ecb_a (m) SELECT coalesce(m, t) FROM ecb_a WHERE t = 'sad';
+
+
+# a literal still takes the enum's type
+query
+SELECT pg_typeof(coalesce(m, 'sad')) AS c, pg_typeof(CASE WHEN true THEN m ELSE 'ok' END) AS d, pg_typeof([m, 'ok']) AS l, count(*) AS rows FROM ecb_a GROUP BY ALL;
+----
+c	d	l	rows
+ecb_mood	ecb_mood	ecb_mood[]	4
+
+
+statement error
+SELECT coalesce(m, 'woof') FROM ecb_a;
+----
+db error: ERROR: Could not convert string 'woof' to ecb_mood
+
+
+statement ok
+CREATE TYPE ecb_1 AS ENUM ('a', 'b', 'c');
+
+
+statement ok
+CREATE TYPE ecb_2 AS ENUM ('a', 'b', 'zz');
+
+
+statement ok
+CREATE TABLE ecb_t (x ecb_1, y ecb_2);
+
+
+statement ok
+INSERT INTO ecb_t VALUES ('a', 'a'), ('b', 'zz'), ('c', 'zz');
+
+
+query
+SELECT x = y AS eq, y = x AS swapped, x <> y AS ne, x IN (y) AS listed, x IN (SELECT y FROM ecb_t) AS in_subquery, x < ALL (SELECT y FROM ecb_t) AS below_all FROM ecb_t ORDER BY x;
+----
+eq	swapped	ne	listed	in_subquery	below_all
+t	t	f	t	t	f
+f	f	t	f	f	f
+f	f	t	f	f	f
+
+
+query
+SELECT count(*) FILTER (WHERE x <> y) AS ne, count(*) FILTER (WHERE y <> x) AS swapped, (SELECT count(*) FROM ecb_t a JOIN ecb_t b ON a.x = b.y) AS joined, (SELECT count(*) FROM ecb_t WHERE x = y) AS filtered FROM ecb_t;
+----
+ne	swapped	joined	filtered
+2	2	1	1
+
+
+statement ok
+DROP TABLE ecb_a, ecb_t;
+
+
+statement ok
+DROP TYPE ecb_mood, ecb_pet, ecb_1, ecb_2;

@@ -82,8 +82,8 @@ std::unique_ptr<Expression> EnumComparisonRule::Apply(
     return nullptr;
   }
 
-  auto cast_left_to_right = BoundCastExpression::AddDefaultCastToType(
-    std::move(BoundCastExpression::ChildMutable(left_child)),
+  auto cast_left_to_right = BoundCastExpression::AddCastToType(
+    GetContext(), std::move(BoundCastExpression::ChildMutable(left_child)),
     BoundCastExpression::Child(right_child).GetReturnType(), true);
   return BoundComparisonExpression::Create(
     root.GetExpressionType(), std::move(cast_left_to_right),

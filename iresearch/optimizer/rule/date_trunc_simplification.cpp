@@ -412,8 +412,8 @@ std::unique_ptr<Expression> DateTruncSimplificationRule::CreateTrunc(
 
   // Ensure that the RHS type matches the column type.
   if (trunc->GetReturnType().id() != return_type.id()) {
-    trunc = BoundCastExpression::AddDefaultCastToType(std::move(trunc),
-                                                      return_type, true);
+    trunc = BoundCastExpression::AddCastToType(
+      rewriter.context, std::move(trunc), return_type, true);
   }
 
   if (trunc->IsFoldable()) {
@@ -463,8 +463,8 @@ std::unique_ptr<Expression> DateTruncSimplificationRule::CreateTruncAdd(
 
   // Ensure that the RHS type matches the column type.
   if (trunc->GetReturnType().id() != return_type.id()) {
-    trunc = BoundCastExpression::AddDefaultCastToType(std::move(trunc),
-                                                      return_type, true);
+    trunc = BoundCastExpression::AddCastToType(
+      rewriter.context, std::move(trunc), return_type, true);
   }
 
   if (trunc->IsFoldable()) {
@@ -536,8 +536,8 @@ void DateTruncSimplificationRule::ReplaceDateTruncWithColumn(
 
 std::unique_ptr<Expression> DateTruncSimplificationRule::CastAndEvaluate(
   std::unique_ptr<Expression> rhs, const LogicalType& return_type) {
-  auto cast = BoundCastExpression::AddDefaultCastToType(std::move(rhs),
-                                                        return_type, true);
+  auto cast = BoundCastExpression::AddCastToType(
+    rewriter.context, std::move(rhs), return_type, true);
   if (cast->IsFoldable()) {
     Value result;
     if (!ExpressionExecutor::TryEvaluateFoldable(rewriter.context, *cast,

@@ -411,8 +411,8 @@ std::unique_ptr<ColumnReader> GeometryColumnReader::Create(
   auto func = StGeomfromwkbFun::GetFunction();
   func.SetName("ST_GeomFromWKB");
   auto read_expr = func.Bind(context, std::move(args));
-  auto type_expr = BoundCastExpression::AddDefaultCastToType(
-    std::move(read_expr), schema.type);
+  auto type_expr = BoundCastExpression::AddCastToType(
+    context, std::move(read_expr), schema.type);
   std::vector<std::unique_ptr<ColumnReader>> expression_children;
   expression_children.push_back(std::move(string_reader));
   return std::make_unique<ExpressionColumnReader>(

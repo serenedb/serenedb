@@ -57,6 +57,11 @@ static bool SwitchVarcharComparison(const LogicalType& type) {
   }
 }
 
+static bool ConvertsTextTo(const LogicalType& type, const LogicalType& other) {
+  return type.id() == LogicalTypeId::ENUM && type.IsNamed() &&
+         other.id() == LogicalTypeId::VARCHAR;
+}
+
 bool BoundComparisonExpression::TryBindComparison(
   ClientContext& context, const LogicalType& left_type,
   const LogicalType& right_type, LogicalType& result_type,
@@ -75,7 +80,9 @@ bool BoundComparisonExpression::TryBindComparison(
         return false;
     }
   }();
-  if (is_equality) {
+  const bool has_enum = left_type.id() == LogicalTypeId::ENUM ||
+                        right_type.id() == LogicalTypeId::ENUM;
+  if (is_equality || has_enum) {
     res = LogicalType::ForceMaxLogicalType(context, left_type, right_type);
   } else {
     if (!LogicalType::TryGetMaxLogicalType(context, left_type, right_type,
@@ -119,6 +126,10 @@ bool BoundComparisonExpression::TryBindComparison(
       } else if (right_type.id() != LogicalTypeId::VARCHAR &&
                  SwitchVarcharComparison(right_type)) {
         res = LogicalType::NormalizeType(right_type);
+      } else if (ConvertsTextTo(left_type, right_type)) {
+        res = left_type;
+      } else if (ConvertsTextTo(right_type, left_type)) {
+        res = right_type;
       } else {
         // else: check if collations are compatible
         auto left_collation = StringType::GetCollation(left_type);
@@ -128,6 +139,10 @@ bool BoundComparisonExpression::TryBindComparison(
           throw BinderException(
             "Cannot combine types with different collation!");
         }
+        if (res.IsNamed() &&
+            !(left_collation.empty() && right_collation.empty())) {
+          res = left_collation.empty() ? right_type : left_type;
+        }
       }
       break;
     default:
@@ -135,6 +150,16 @@ bool BoundComparisonExpression::TryBindComparison(
   }
   result_type = res;
   return true;
+}
+
+std::unique_ptr<Expression> BoundComparisonExpression::CastOperand(
+  Binder& binder, std::unique_ptr<Expression> operand,
+  const LogicalType& type) {
+  const bool from_enum = operand->GetReturnType().id() == LogicalTypeId::ENUM &&
+                         type.id() != LogicalTypeId::VARCHAR;
+  return BoundCastExpression::AddCastToType(
+    binder, std::move(operand), type,
+    from_enum || type.id() == LogicalTypeId::ENUM);
 }
 
 LogicalType BoundComparisonExpression::BindComparison(
@@ -180,11 +205,9 @@ bool ExpressionBinder::PrepareComparison(ExpressionType comparison_type,
   }
   // add casts (if necessary)
   left =
-    BoundCastExpression::AddCastToType(binder, std::move(left), input_type,
-                                       input_type.id() == LogicalTypeId::ENUM);
-  right =
-    BoundCastExpression::AddCastToType(binder, std::move(right), input_type,
-                                       input_type.id() == LogicalTypeId::ENUM);
+    BoundComparisonExpression::CastOperand(binder, std::move(left), input_type);
+  right = BoundComparisonExpression::CastOperand(binder, std::move(right),
+                                                 input_type);
 
   const auto collation_type = ComparisonCollationType(comparison_type);
   PushCollation(context, left, input_type, collation_type);

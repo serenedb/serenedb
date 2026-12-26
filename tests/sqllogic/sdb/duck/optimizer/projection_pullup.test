@@ -89,7 +89,7 @@ logical_opt	<!REGEX>:.*PROJECTION.*PROJECTION.*
 query
 EXPLAIN SELECT a3 FROM (SELECT a2 AS a3 FROM (SELECT a1 AS a2 FROM (SELECT a AS a1 FROM tbl) AS t0) AS t1) AS t2 WHERE a3 % 2 = 0;
 ----
-logical_opt	<REGEX>:.*SCAN.*Filter: \(\(a % 2\) = 0\).*
+logical_opt	<REGEX>:.*SCAN.*Filter: \(a % 2\) = 0.*
 
 query
 EXPLAIN with cte_1 as (select * from t1) select * from cte_1 join t2 on a=b limit 3;

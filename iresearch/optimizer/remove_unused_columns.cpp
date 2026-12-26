@@ -675,6 +675,13 @@ void RemoveUnusedColumns::VisitOperator(
   }
 }
 
+void RemoveUnusedColumns::VisitRowExpressions(LogicalOperator& op) {
+  moves_failing_casts =
+    op.children[0]->type == LogicalOperatorType::LOGICAL_GET;
+  VisitOperatorExpressions(op);
+  moves_failing_casts = false;
+}
+
 void RemoveUnusedColumns::PruneOperator(
   std::unique_ptr<LogicalOperator>& op_ref) {
   StackDepth::Check();
@@ -768,7 +775,7 @@ void RemoveUnusedColumns::PruneOperator(
       // responsible for not breaking ROLLUP by skipping when multiple grouping
       // sets are present
       RemoveUnusedColumns remove(*this, everything_referenced);
-      remove.VisitOperatorExpressions(op);
+      remove.VisitRowExpressions(op);
       remove.VisitOperator(op.children[0]);
       return;
     }
@@ -1001,7 +1008,7 @@ void RemoveUnusedColumns::PruneOperator(
       }
       // then recurse into the children of this projection
       RemoveUnusedColumns remove(*this, false);
-      remove.VisitOperatorExpressions(op);
+      remove.VisitRowExpressions(op);
       remove.VisitOperator(op.children[0]);
       return;
     }
@@ -2162,12 +2169,14 @@ void BaseColumnPruner::AddBinding(BoundColumnRefExpression& col) {
 }
 
 static bool TryGetCastChild(std::unique_ptr<Expression>& expr,
+                            bool moves_failing_casts,
                             optional_ptr<std::unique_ptr<Expression>>& child) {
   if (!BoundCastExpression::IsCast(*expr)) {
     return false;
   }
   auto& cast = downCast<BoundFunctionExpression>(*expr);
-  if (BoundCastExpression::IsTryCast(cast)) {
+  if (BoundCastExpression::IsTryCast(cast) ||
+      (cast.CanThrow() && !moves_failing_casts)) {
     return false;
   }
 
@@ -2175,11 +2184,16 @@ static bool TryGetCastChild(std::unique_ptr<Expression>& expr,
   return true;
 }
 
+static bool IsUnfilteredAggregate(const Expression& expr) {
+  return expr.GetExpressionClass() == ExpressionClass::BOUND_AGGREGATE &&
+         !downCast<BoundAggregateExpression>(expr).GetFilter();
+}
+
 void BaseColumnPruner::VisitExpression(
   std::unique_ptr<Expression>* expression) {
   //! Check if this is a struct extract wrapped in a cast
   optional_ptr<std::unique_ptr<Expression>> cast_child;
-  if (TryGetCastChild(*expression, cast_child)) {
+  if (TryGetCastChild(*expression, moves_failing_casts, cast_child)) {
     if (HandleExtractExpression(cast_child.get(), expression)) {
       // already handled
       return;
@@ -2192,7 +2206,10 @@ void BaseColumnPruner::VisitExpression(
     return;
   }
   // recurse
+  const bool moves_here = moves_failing_casts;
+  moves_failing_casts = moves_here && IsUnfilteredAggregate(**expression);
   LogicalOperatorVisitor::VisitExpression(expression);
+  moves_failing_casts = moves_here;
 }
 
 std::unique_ptr<Expression> BaseColumnPruner::VisitReplace(

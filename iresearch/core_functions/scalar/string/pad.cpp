@@ -3,6 +3,7 @@
 #include <algorithm>
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/common/vector_operations/binary_executor.hpp"
 #include "iresearch/common/vector_operations/ternary_executor.hpp"
 #include <utility>
 
@@ -57,33 +58,44 @@ static string_t PadString(ExpressionState &state, Vector &result, const string_t
 	return target;
 }
 
+static idx_t PadLength(int32_t count) {
+	return UnsafeNumericCast<idx_t>(std::max<int32_t>(count, 0));
+}
+
 template <bool LEFT>
 static void PadFunction(DataChunk &args, ExpressionState &state, Vector &result) {
+	if (args.ColumnCount() == 2) {
+		BinaryExecutor::Execute<string_t, int32_t, string_t>(
+		    args.data[0], args.data[1], result, [&](const string_t &str, int32_t count) {
+			    return PadString<LEFT>(state, result, str, PadLength(count), string_t(" ", 1));
+		    });
+		return;
+	}
 	TernaryExecutor::Execute<string_t, int32_t, string_t, string_t>(
 	    args.data[0], args.data[1], args.data[2], result,
-	    [&](const string_t &str, int32_t len, const string_t &pad) {
-		    return PadString<LEFT>(state, result, str, UnsafeNumericCast<idx_t>(std::max<int32_t>(len, 0)), pad);
+	    [&](const string_t &str, int32_t count, const string_t &pad) {
+		    return PadString<LEFT>(state, result, str, PadLength(count), pad);
 	    });
 }
 
-ScalarFunction LpadFun::GetFunction() {
-	ScalarFunction func({}, LogicalType::VARCHAR, PadFunction<true>);
-	func.GetSignature()
-	    .AddParameter("string", LogicalType::VARCHAR)
-	    .AddParameter("count", LogicalType::INTEGER)
-	    .AddParameter("character", LogicalType::VARCHAR);
+template <bool LEFT>
+static ScalarFunctionSet PadFunctions() {
+	ScalarFunction func({}, LogicalType::VARCHAR, PadFunction<LEFT>);
+	func.GetSignature().AddParameter("string", LogicalType::VARCHAR).AddParameter("count", LogicalType::INTEGER);
 	func.SetFallible();
-	return func;
+	ScalarFunctionSet set;
+	set.AddFunction(func);
+	func.GetSignature().AddParameter("character", LogicalType::VARCHAR);
+	set.AddFunction(func);
+	return set;
 }
 
-ScalarFunction RpadFun::GetFunction() {
-	ScalarFunction func({}, LogicalType::VARCHAR, PadFunction<false>);
-	func.GetSignature()
-	    .AddParameter("string", LogicalType::VARCHAR)
-	    .AddParameter("count", LogicalType::INTEGER)
-	    .AddParameter("character", LogicalType::VARCHAR);
-	func.SetFallible();
-	return func;
+ScalarFunctionSet LpadFun::GetFunctions() {
+	return PadFunctions<true>();
+}
+
+ScalarFunctionSet RpadFun::GetFunctions() {
+	return PadFunctions<false>();
 }
 
 } // namespace duckdb

@@ -897,7 +897,7 @@ Returns the earliest of its arguments, leaving out NULLs.
 
 ### isfinite(value) {#isfinitetimestamp}
 
-Returns true when a `DATE`, `TIMESTAMP` or `TIMESTAMPTZ` is finite, and false for `infinity` and `-infinity`.
+Returns true when a `DATE`, `TIMESTAMP` or `TIMESTAMPTZ` is finite, and false for `infinity` and `-infinity`. An `INTERVAL` is always finite.
 
 <a id="isinfdate"></a>
 <a id="isinftimestamptz"></a>

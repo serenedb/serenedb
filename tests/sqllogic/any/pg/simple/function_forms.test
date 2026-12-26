@@ -75,3 +75,21 @@ SELECT NULL COLLATE "C" AS value, NULL COLLATE "C" < 'a' AS less, 'a' COLLATE "C
 ----
 value	less	equal
 NULL	NULL	NULL
+
+
+query
+SELECT lpad('hi', 5) AS left, rpad('hi', 5) || '|' AS right, lpad('hello', 3) AS cut, rpad('hello', -1) AS negative, lpad('ÄÖ', 4) AS wide, lpad(NULL, 3) AS no_text, lpad('hi', NULL) AS no_count;
+----
+left	right	cut	negative	wide	no_text	no_count
+   hi	hi   |	hel	(empty)	  ÄÖ	NULL	NULL
+
+
+query
+SELECT factorial(20::bigint) AS big, factorial(0::bigint) AS zero, factorial(5) AS small, isfinite(interval '1 day') AS finite, isfinite(NULL::interval) AS unknown;
+----
+big	zero	small	finite	unknown
+2432902008176640000	1	120	t	NULL
+
+
+statement error (22003)
+SELECT factorial((-3)::bigint);

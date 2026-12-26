@@ -24,10 +24,10 @@
 #include <optional>
 #include <utility>
 
-#include "catalog/session.h"
-#include "catalog/source.h"
-#include "catalog/transaction.h"
-#include "catalog/transactions.h"
+#include "catalog/session.hpp"
+#include "catalog/source.hpp"
+#include "catalog/transaction.hpp"
+#include "catalog/transactions.hpp"
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/time_point.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
@@ -65,7 +65,7 @@
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/timeout.hpp"
-#include "pg/command_tag.h"
+#include "pg/command_tag.hpp"
 
 namespace duckdb {
 namespace {
@@ -196,8 +196,7 @@ void ClientContext::EnsureTransaction() {
               SupportedIsolation(
                 Settings::Get<DefaultTransactionIsolationSetting>(*this)),
               Settings::Get<DefaultTransactionReadOnlySetting>(*this))
-      .SetDeferrable(
-        Settings::Get<DefaultTransactionDeferrableSetting>(*this));
+      .SetDeferrable(Settings::Get<DefaultTransactionDeferrableSetting>(*this));
   }
 }
 
@@ -542,9 +541,9 @@ void ClientContext::CheckWrites(const StatementProperties& properties,
   }
   auto& transaction = Transaction();
   if (transaction.ReadOnly()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_READ_ONLY_SQL_TRANSACTION),
-                    ERR_MSG("cannot execute ", command,
-                            " in a read-only transaction"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_READ_ONLY_SQL_TRANSACTION),
+      ERR_MSG("cannot execute ", command, " in a read-only transaction"));
   }
   transaction.WriteTo(*properties.writes);
 }
@@ -608,10 +607,10 @@ std::unique_ptr<QueryResult> ClientContext::SubmitPlan(
   ClientContextLock& lock, std::shared_ptr<PreparedStatementData> prepared,
   const QueryParameters& parameters) {
   prepared->Bind(*this, ArgumentsOf(parameters));
-  auto collector = config.get_result_collector
-                     ? config.get_result_collector(*this, *prepared)
-                     : PhysicalResultCollector::GetResultCollector(*this,
-                                                                   *prepared);
+  auto collector =
+    config.get_result_collector
+      ? config.get_result_collector(*this, *prepared)
+      : PhysicalResultCollector::GetResultCollector(*this, *prepared);
   const auto delegating =
     collector->Cast<PhysicalResultCollector>().BuildsOwnResult();
   if (delegating) {
@@ -888,8 +887,7 @@ std::unique_ptr<QueryResult> ClientContext::RunBound(Binder& binder,
   prepared->names = std::move(statement.names);
   prepared->types = std::move(statement.types);
   prepared->properties = binder.GetStatementProperties();
-  prepared->physical_plan =
-    PhysicalPlanGenerator{*this}.Plan(std::move(plan));
+  prepared->physical_plan = PhysicalPlanGenerator{*this}.Plan(std::move(plan));
   RunToEnd(std::move(prepared));
   return GetExecutor().GetResult();
 }

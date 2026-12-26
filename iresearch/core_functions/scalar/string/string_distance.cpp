@@ -38,7 +38,6 @@
 #include <vector>
 
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/types/bit.hpp"
 #include "iresearch/common/types/decimal.hpp"
@@ -865,15 +864,6 @@ void SerializeCheck(Serializer& serializer,
   serializer.WriteProperty(201, "comparison_type", check.comparison);
 }
 
-std::unique_ptr<FunctionData> DeserializeCheck(Deserializer& deserializer,
-                                               BoundScalarFunction&) {
-  const auto name = deserializer.ReadProperty<std::string>(200, "function_name");
-  const auto comparison =
-    deserializer.ReadProperty<ExpressionType>(201, "comparison_type");
-  return std::make_unique<DistanceCheckData>(ParseCheckedFunction(name),
-                                             comparison);
-}
-
 ScalarFunction MakeDistanceCheck(std::vector<LogicalType> arguments) {
   ScalarFunction function(DistanceCheckFun::Name, std::move(arguments),
                           LogicalType::BOOLEAN, CheckDistances, BindCheck);
@@ -881,7 +871,6 @@ ScalarFunction MakeDistanceCheck(std::vector<LogicalType> arguments) {
   function.SetUnbindCallback(UnbindCheck);
   function.SetToStringCallback(CheckToString);
   function.SetSerializeCallback(SerializeCheck);
-  function.SetDeserializeCallback(DeserializeCheck);
   return function;
 }
 

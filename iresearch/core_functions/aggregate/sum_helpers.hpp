@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <cmath>
 #include <type_traits>
 #include <utility>
 
@@ -81,6 +82,9 @@ static inline void KahanAddInternal(double input, double& summed, double& err) {
   double diff = input - err;
   double newval = summed + diff;
   err = (newval - summed) - diff;
+  if (!std::isfinite(newval)) [[unlikely]] {
+    err = 0;
+  }
   summed = newval;
 }
 

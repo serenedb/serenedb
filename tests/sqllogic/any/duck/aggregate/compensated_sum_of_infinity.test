@@ -1,0 +1,29 @@
+show-column-names false
+
+# A compensated sum with an infinite value or an overflow is infinite, as the plain sum
+query
+SELECT kahan_sum(x), fsum(x), sum(x), favg(x), avg(x) FROM (VALUES ('inf'::DOUBLE), (1.0), (2.0)) v(x);
+----
+Infinity	Infinity	Infinity	Infinity	Infinity
+
+query
+SELECT kahan_sum(x), favg(x) FROM (VALUES (1.0::DOUBLE), ('-inf'), (2.0), (3.0)) v(x);
+----
+-Infinity	-Infinity
+
+query
+SELECT isnan(kahan_sum(x)), isnan(favg(x)), isnan(sum(x)) FROM (VALUES ('inf'::DOUBLE), ('-inf'), (2.0)) v(x);
+----
+t	t	t
+
+query
+SELECT kahan_sum(x), sum(x) FROM (VALUES (1e308::DOUBLE), (1e308), (1.0), (2.0)) v(x);
+----
+Infinity	Infinity
+
+query
+SELECT g, round(kahan_sum(x), 6) FROM (SELECT i % 3 AS g, CASE WHEN i = 7 THEN 'inf'::DOUBLE ELSE 0.1 END AS x FROM range(30000) r(i)) GROUP BY g ORDER BY g;
+----
+0	1000
+1	Infinity
+2	1000

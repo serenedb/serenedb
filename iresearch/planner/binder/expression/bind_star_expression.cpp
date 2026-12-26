@@ -275,15 +275,11 @@ static void TryTransformStarLike(std::unique_ptr<ParsedExpression>& root,
   belongs_to_star(function);
   function.reference = {.builtin = sdb::catalog::Kind::ScalarFunction};
   auto& right = function.GetArgumentsMutable()[1];
-  if (function.FunctionName() == "regexp_full_match" &&
-      right.GetExpression().GetExpressionClass() == ExpressionClass::FUNCTION) {
+  if (function.FunctionName() == "regexp_full_match" && function.IsOperator()) {
     auto& prefixed = right.GetExpressionMutable()->Cast<FunctionExpression>();
-    if (prefixed.FunctionName() == "||" &&
-        prefixed.GetArguments().size() == 2) {
-      belongs_to_star(prefixed);
-      auto pattern = std::move(prefixed.GetArgumentsMutable()[1]);
-      right = std::move(pattern);
-    }
+    belongs_to_star(prefixed);
+    auto pattern = std::move(prefixed.GetArgumentsMutable()[1]);
+    right = std::move(pattern);
   }
   // `* SIMILAR TO '[regex]'` filters column names by regex (it becomes
   // COLUMNS('[regex]') below), so it is not the SQL SIMILAR TO predicate the

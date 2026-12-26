@@ -377,10 +377,9 @@ struct ICUTimeBucket : public ICUDateFunc {
   struct TimeZoneTernaryOperator {
     static inline timestamp_tz_t Operation(interval_t bucket_width,
                                            timestamp_tz_t ts, string_t tz,
-                                           TZCalendar& calendar_p,
                                            CalendarCacheState& cache) {
+      auto& calendar_p = cache.GetTZCalendar(tz);
       auto calendar = calendar_p.GetCalendar();
-      cache.SetTimeZone(calendar, tz);
 
       timestamp_tz_t origin;
       BucketWidthType bucket_width_type =
@@ -415,8 +414,6 @@ struct ICUTimeBucket : public ICUDateFunc {
                                     Vector& result) {
     D_ASSERT(args.ColumnCount() == 2);
 
-    auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-    auto& info = func_expr.BindInfo()->Cast<BindData>();
     auto& cache =
       ExecuteFunctionState::GetFunctionState(state)->Cast<CalendarCacheState>();
     const auto& bucket_width_arg = args.data[0];
@@ -425,8 +422,7 @@ struct ICUTimeBucket : public ICUDateFunc {
       return;
     }
 
-    TZCalendar calendar(*info.calendar, info.cal_setting);
-    cache.SetTimeZone(calendar.GetCalendar(), string_t("UTC"));
+    auto& calendar = cache.GetTZCalendar(string_t("UTC"));
 
     if (bucket_width_arg.GetVectorType() == VectorType::CONSTANT_VECTOR) {
       if (ConstantVector::IsNull(bucket_width_arg)) {
@@ -486,8 +482,6 @@ struct ICUTimeBucket : public ICUDateFunc {
                                           Vector& result) {
     D_ASSERT(args.ColumnCount() == 3);
 
-    auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-    auto& info = func_expr.BindInfo()->Cast<BindData>();
     auto& cache =
       ExecuteFunctionState::GetFunctionState(state)->Cast<CalendarCacheState>();
     const auto& bucket_width_arg = args.data[0];
@@ -497,8 +491,7 @@ struct ICUTimeBucket : public ICUDateFunc {
       return;
     }
 
-    TZCalendar calendar(*info.calendar, info.cal_setting);
-    cache.SetTimeZone(calendar.GetCalendar(), string_t("UTC"));
+    auto& calendar = cache.GetTZCalendar(string_t("UTC"));
 
     if (bucket_width_arg.GetVectorType() == VectorType::CONSTANT_VECTOR) {
       if (ConstantVector::IsNull(bucket_width_arg)) {
@@ -565,8 +558,6 @@ struct ICUTimeBucket : public ICUDateFunc {
                                           Vector& result) {
     D_ASSERT(args.ColumnCount() == 3);
 
-    auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-    auto& info = func_expr.BindInfo()->Cast<BindData>();
     auto& cache =
       ExecuteFunctionState::GetFunctionState(state)->Cast<CalendarCacheState>();
     const auto& bucket_width_arg = args.data[0];
@@ -576,8 +567,7 @@ struct ICUTimeBucket : public ICUDateFunc {
       return;
     }
 
-    TZCalendar calendar(*info.calendar, info.cal_setting);
-    cache.SetTimeZone(calendar.GetCalendar(), string_t("UTC"));
+    auto& calendar = cache.GetTZCalendar(string_t("UTC"));
 
     if (bucket_width_arg.GetVectorType() == VectorType::CONSTANT_VECTOR &&
         origin_arg.GetVectorType() == VectorType::CONSTANT_VECTOR) {
@@ -653,8 +643,6 @@ struct ICUTimeBucket : public ICUDateFunc {
                                             Vector& result) {
     D_ASSERT(args.ColumnCount() == 3);
 
-    auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-    auto& info = func_expr.BindInfo()->Cast<BindData>();
     auto& cache =
       ExecuteFunctionState::GetFunctionState(state)->Cast<CalendarCacheState>();
     const auto& bucket_width_arg = args.data[0];
@@ -665,7 +653,6 @@ struct ICUTimeBucket : public ICUDateFunc {
       return;
     }
 
-    TZCalendar calendar(*info.calendar, info.cal_setting);
     if (bucket_width_arg.GetVectorType() == VectorType::CONSTANT_VECTOR &&
         tz_arg.GetVectorType() == VectorType::CONSTANT_VECTOR) {
       if (ConstantVector::IsNull(bucket_width_arg) ||
@@ -675,8 +662,8 @@ struct ICUTimeBucket : public ICUDateFunc {
       }
       interval_t bucket_width =
         *ConstantVector::GetData<interval_t>(bucket_width_arg);
-      cache.SetTimeZone(calendar.GetCalendar(),
-                        *ConstantVector::GetData<string_t>(tz_arg));
+      auto& calendar =
+        cache.GetTZCalendar(*ConstantVector::GetData<string_t>(tz_arg));
       timestamp_tz_t origin;
       BucketWidthType bucket_width_type = ClassifyBucketWidth(bucket_width);
       switch (bucket_width_type) {
@@ -719,7 +706,7 @@ struct ICUTimeBucket : public ICUDateFunc {
             bucket_width_arg, ts_arg, tz_arg, result,
             [&](interval_t bucket_width, timestamp_tz_t ts, string_t tz) {
               return TimeZoneTernaryOperator::Operation(bucket_width, ts, tz,
-                                                        calendar, cache);
+                                                        cache);
             });
           break;
         default:
@@ -732,7 +719,7 @@ struct ICUTimeBucket : public ICUDateFunc {
         bucket_width_arg, ts_arg, tz_arg, result,
         [&](interval_t bucket_width, timestamp_tz_t ts, string_t tz) {
           return TimeZoneTernaryOperator::Operation(bucket_width, ts, tz,
-                                                    calendar, cache);
+                                                    cache);
         });
     }
   }
@@ -742,24 +729,19 @@ struct ICUTimeBucket : public ICUDateFunc {
                                                   Vector& result) {
     D_ASSERT(args.ColumnCount() == 4);
 
-    auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-    auto& info = func_expr.BindInfo()->Cast<BindData>();
     auto& cache =
       ExecuteFunctionState::GetFunctionState(state)->Cast<CalendarCacheState>();
     if (ICUTimeBucketFast::TryTimeZoneOrigin(args, result)) {
       return;
     }
 
-    TZCalendar calendar(*info.calendar, info.cal_setting);
-
     VariadicExecutor::Execute<timestamp_tz_t, interval_t, timestamp_tz_t,
                               string_t, timestamp_tz_t>(
       args, result,
       [&](interval_t bucket_width, timestamp_tz_t ts, string_t tz,
           timestamp_tz_t origin) -> std::optional<timestamp_tz_t> {
-        cache.SetTimeZone(calendar.GetCalendar(), tz);
         return OriginTernaryOperator::Operation(bucket_width, ts, origin,
-                                                calendar);
+                                                cache.GetTZCalendar(tz));
       });
   }
 

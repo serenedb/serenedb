@@ -917,6 +917,7 @@ bool StrpTimeFormat::Parse(const char* data, size_t size, ParseResult& result,
   result_data[5] = 0;
   result_data[6] = 0;
   result_data[7] = 0;
+  result.tz.clear();
   // skip leading spaces
   while (size > 0 && absl::ascii_isspace(*data)) {
     data++;

@@ -78,7 +78,7 @@ std::unique_ptr<FunctionData> ICUDateFunc::Bind(
   return std::make_unique<BindData>(input.GetClientContext());
 }
 
-const ICUDateFunc::CalendarCacheState::CacheEntry&
+ICUDateFunc::CalendarCacheState::CacheEntry&
 ICUDateFunc::CalendarCacheState::GetEntry(const string_t& tz_id) {
   if (last && last->first.size() == tz_id.GetSize() &&
       memcmp(last->first.data(), tz_id.GetData(), tz_id.GetSize()) == 0) {
@@ -92,9 +92,10 @@ ICUDateFunc::CalendarCacheState::GetEntry(const string_t& tz_id) {
     auto resolved = tz_str;
     new_entry.tz = ICUHelpers::GetInputTimeZone(resolved, &new_entry.error);
     if (new_entry.tz) {
-      new_entry.calendar = base_calendar->Copy();
-      new_entry.calendar->SetTimeZone(new_entry.tz->Copy());
-      new_entry.zone = TimestampTzZone::WithoutTable(*new_entry.calendar);
+      auto* calendar =
+        new_entry.calendar.emplace(*base_calendar, cal_setting).GetCalendar();
+      calendar->SetTimeZone(new_entry.tz->Copy());
+      new_entry.zone = TimestampTzZone::WithoutTable(*calendar);
     }
     entry = cache.emplace(std::move(tz_str), std::move(new_entry)).first;
   }
@@ -102,12 +103,13 @@ ICUDateFunc::CalendarCacheState::GetEntry(const string_t& tz_id) {
   return entry->second;
 }
 
-Calendar* ICUDateFunc::CalendarCacheState::GetCalendar(const string_t& tz_id) {
+TZCalendar& ICUDateFunc::CalendarCacheState::GetTZCalendar(
+  const string_t& tz_id) {
   auto& entry = GetEntry(tz_id);
   if (!entry.calendar) {
     throw NotImplementedException(entry.error);
   }
-  return entry.calendar.get();
+  return *entry.calendar;
 }
 
 const TimestampTzZone* ICUDateFunc::CalendarCacheState::GetZone(
@@ -119,42 +121,16 @@ const TimestampTzZone* ICUDateFunc::CalendarCacheState::GetZone(
   return entry.zone.get();
 }
 
-void ICUDateFunc::CalendarCacheState::SetTimeZone(Calendar* calendar,
-                                                  const string_t& tz_id,
-                                                  std::string* error_message) {
-  auto& entry = GetEntry(tz_id);
-  if (!entry.tz) {
-    if (error_message) {
-      *error_message = entry.error;
-      return;
-    }
-    throw NotImplementedException(entry.error);
-  }
-  calendar->SetTimeZone(entry.tz->Copy());
-}
-
-bool ICUDateFunc::CalendarCacheState::TrySetTimeZone(Calendar* calendar,
-                                                     const string_t& tz_id) {
-  auto& entry = GetEntry(tz_id);
-  if (!entry.tz) {
-    return false;
-  }
-  calendar->SetTimeZone(entry.tz->Copy());
-  return true;
-}
-
 std::unique_ptr<FunctionLocalState> ICUDateFunc::InitCalendarCache(
   ExpressionState& state, const BoundFunctionExpression& expr,
   FunctionData* bind_data) {
-  auto& info = bind_data->Cast<BindData>();
-  return std::make_unique<CalendarCacheState>(*info.calendar);
+  return std::make_unique<CalendarCacheState>(bind_data->Cast<BindData>());
 }
 
 std::unique_ptr<FunctionLocalState> ICUDateFunc::InitCastCalendarCache(
   CastLocalStateParameters& parameters) {
   auto& cast_data = parameters.cast_data->Cast<CastData>();
-  auto& info = cast_data.info->Cast<BindData>();
-  return std::make_unique<CalendarCacheState>(*info.calendar);
+  return std::make_unique<CalendarCacheState>(cast_data.info->Cast<BindData>());
 }
 
 timestamp_tz_t ICUDateFunc::GetTimeUnsafe(Calendar* calendar, uint64_t micros) {

@@ -585,18 +585,16 @@ void DateSubtractInZoneFunction(duckdb::DataChunk& args,
                                 duckdb::Vector& result) {
   auto& zones = duckdb::ExecuteFunctionState::GetFunctionState(state)
                   ->Cast<duckdb::ICUDateFunc::CalendarCacheState>();
-  auto calendar = SessionCalendar(state);
-  const auto subtract = [&](duckdb::timestamp_tz_t instant,
-                            duckdb::interval_t span) {
-    return duckdb::ICUDateFunc::Sub(calendar, instant, span);
-  };
   auto& zone = args.data[2];
   if (zone.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR) {
-    zones.SetTimeZone(calendar.GetCalendar(),
-                      *duckdb::ConstantVector::GetData<duckdb::string_t>(zone));
+    auto& calendar = zones.GetTZCalendar(
+      *duckdb::ConstantVector::GetData<duckdb::string_t>(zone));
     duckdb::BinaryExecutor::Execute<duckdb::timestamp_tz_t, duckdb::interval_t,
                                     duckdb::timestamp_tz_t>(
-      args.data[0], args.data[1], result, args.size(), subtract);
+      args.data[0], args.data[1], result, args.size(),
+      [&](duckdb::timestamp_tz_t instant, duckdb::interval_t span) {
+        return duckdb::ICUDateFunc::Sub(calendar, instant, span);
+      });
     return;
   }
   duckdb::TernaryExecutor::Execute<duckdb::timestamp_tz_t, duckdb::interval_t,
@@ -604,8 +602,7 @@ void DateSubtractInZoneFunction(duckdb::DataChunk& args,
     args.data[0], args.data[1], zone, result,
     [&](duckdb::timestamp_tz_t instant, duckdb::interval_t span,
         duckdb::string_t name) {
-      zones.SetTimeZone(calendar.GetCalendar(), name);
-      return subtract(instant, span);
+      return duckdb::ICUDateFunc::Sub(zones.GetTZCalendar(name), instant, span);
     });
 }
 

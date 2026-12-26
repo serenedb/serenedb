@@ -109,6 +109,7 @@ class Calendar {
   virtual bool HasFailed() const = 0;
   //! Sets a field. The time is recomputed the next time it is needed.
   virtual void Set(CalendarField field, int32_t value) = 0;
+  virtual void Clear(CalendarField field) = 0;
   //! Adds an amount to a field, keeping the wall clock time invariant for date
   //! fields. Several adds make up one operation, so a failure in any of them is
   //! kept until the next call to SetTime rather than being cleared by the add
@@ -154,6 +155,7 @@ class FieldCalendar : public Calendar {
   int32_t Get(CalendarField field) override;
   bool HasFailed() const override { return failed; }
   void Set(CalendarField field, int32_t value) override;
+  void Clear(CalendarField field) override;
   void Add(CalendarField field, int32_t amount) override;
   int32_t FieldDifference(int64_t target, CalendarField field) override;
 
@@ -293,6 +295,7 @@ class FieldCalendar : public Calendar {
   int32_t ComputeZoneOffset(int64_t millis, int64_t millis_in_day) const;
   int32_t ComputeJulianDay();
   void UpdateTime();
+  void PrepareChange();
   //! The highest stamp of a range of fields
   int32_t NewestStamp(CalendarField first, CalendarField last,
                       int32_t best_so_far) const;

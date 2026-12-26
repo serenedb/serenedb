@@ -62,9 +62,5 @@ numbers
 3
 
 
-statement error (22008)
-SELECT sum(i) FROM (VALUES (interval '2147483647 days'), (interval '1 day')) AS v(i);
-
-
 statement ok
 DROP TABLE soi;

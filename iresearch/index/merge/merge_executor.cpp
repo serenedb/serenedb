@@ -37,7 +37,6 @@
 #include <iresearch/utils/down_cast.hpp>
 #include <utility>
 
-#include "iresearch/index/file_names.hpp"
 #include "iresearch/index/merge/merge_admission.hpp"
 #include "iresearch/index/merge/merge_work.hpp"
 #include "iresearch/index/segment.hpp"
@@ -294,7 +293,7 @@ RunningMerge::RunningMerge(duckdb::ClientContext& context,
                            const MergeProgress& progress, bool presorted)
   : _directory{std::move(directory)},
     _id{id},
-    _tracker{_directory->Fs(), _directory->Root(), FileName(id), 0,
+    _tracker{_directory->Fs(), _directory->Root(), id, 0,
              _directory->Released()},
     _plan{_directory, _tracker, doc_map, options, progress, presorted},
     _statement{std::in_place, context, _plan} {}

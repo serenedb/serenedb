@@ -114,6 +114,7 @@ std::vector<ParkedFiles> Pins::Remove(std::string_view name) {
 
 void Pins::AddSnapshot(const irs::FileKinds& files) {
   absl::MutexLock lock{&_mutex};
+  _unstored = true;
   for (const auto& [id, kinds] : files) {
     _snapshot[id] |= kinds;
   }
@@ -122,12 +123,18 @@ void Pins::AddSnapshot(const irs::FileKinds& files) {
 std::vector<ParkedFiles> Pins::ReplaceSnapshot(irs::FileKinds files) {
   std::vector<ParkedFiles> freed;
   absl::MutexLock lock{&_mutex};
+  _unstored = false;
   _snapshot.swap(files);
   absl::erase_if(_parked, [&](auto& parked) {
     _mutex.AssertHeld();
     return Free(parked.second, freed);
   });
   return freed;
+}
+
+bool Pins::ParkedForUnstored() const {
+  absl::ReaderMutexLock lock{&_mutex};
+  return _unstored && !_parked.empty();
 }
 
 uint8_t Pins::ParkHeld(std::string_view root, uint64_t id, uint8_t kinds) {

@@ -37,7 +37,6 @@
 #include "iresearch/formats/flush_state.hpp"
 #include "iresearch/formats/index/index_writer.hpp"
 #include "iresearch/formats/piece_fields.hpp"
-#include "iresearch/index/file_names.hpp"
 #include "iresearch/index/flush_order.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
@@ -136,8 +135,8 @@ void SegmentWriter::Start(uint64_t id) {
       /*compaction=*/false);
   }
   const auto* active = ActiveFieldOptions();
-  auto& tracker = _tracker.emplace(_directory->Fs(), _directory->Root(),
-                                   FileName(id), 0, _directory->Released());
+  auto& tracker = _tracker.emplace(_directory->Fs(), _directory->Root(), id, 0,
+                                   _directory->Released());
   _col_writer = std::make_unique<ColWriter>(tracker);
   _col_writer->SetFieldOptions(active);
   _fields.SetNormsWriter(&_norms_writer.emplace(tracker));

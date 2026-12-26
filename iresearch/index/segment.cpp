@@ -214,7 +214,7 @@ Segment::~Segment() {
     if (_parts[part] && _parts[part]->Release(part) && released) {
       const auto kinds =
         static_cast<uint8_t>(_entry.files.kinds & kFileParts[part]);
-      released->Release(FileName(_entry.files.Id(LowestKind(kinds))), kinds);
+      released->Release(_entry.files.Id(LowestKind(kinds)), kinds);
     }
   }
 }

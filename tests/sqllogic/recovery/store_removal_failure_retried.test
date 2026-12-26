@@ -94,11 +94,85 @@ left_over
 
 
 statement ok
+CREATE TABLE srf_delays_idle_checkpoints (id INT) WITH (compaction_interval = 3600000);
+
+
+statement ok
+CREATE TEMP TABLE srf_before_live AS SELECT file FROM glob('${SDB_DATADIR}/segments/*');
+
+
+statement ok
+CREATE TABLE srf_live (id INT PRIMARY KEY, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO srf_live SELECT i, 'fox ' || i FROM range(0, 100) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) srf_live;
+
+
+statement ok
+INSERT INTO srf_live SELECT i, 'fox ' || i FROM range(100, 200) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) srf_live;
+
+
+statement ok
+CREATE TEMP TABLE srf_live_merged AS SELECT file FROM glob('${SDB_DATADIR}/segments/*')
+WHERE file NOT IN (SELECT file FROM srf_before_live);
+
+
+statement ok
+SET sdb_faults = 'storage_removal_fails';
+
+
+statement ok
+VACUUM (COMPACT_TABLE) srf_live;
+
+
+query
+SELECT (SELECT count(*) FROM srf_live_merged) > 0 AS merged,
+       count(*) = (SELECT count(*) FROM srf_live_merged) AS all_present
+FROM glob('${SDB_DATADIR}/segments/*') WHERE file IN (SELECT file FROM srf_live_merged);
+----
+merged	all_present
+t	t
+
+
+statement ok
+SET sdb_faults = '-storage_removal_fails';
+
+
+statement ok
+INSERT INTO srf_live SELECT i, 'fox ' || i FROM range(200, 300) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) srf_live;
+
+
+statement ok
+VACUUM (COMPACT_TABLE) srf_live;
+
+
+query ok retry 40 backoff 250ms
+SELECT count(*) AS left_over FROM glob('${SDB_DATADIR}/segments/*')
+WHERE file IN (SELECT file FROM srf_live_merged);
+----
+left_over
+0
+
+
+statement ok
 CREATE TEMP TABLE srf_before AS SELECT file FROM glob('${SDB_DATADIR}/segments/*');
 
 
 statement ok
-CREATE TABLE srf_at_stop (id INT PRIMARY KEY, body TEXT) WITH (compaction_interval = 0);
+CREATE TABLE srf_at_stop(id INT PRIMARY KEY, body TEXT) WITH (compaction_interval = 0);
 
 
 statement ok
@@ -164,3 +238,11 @@ id	body
 1	kept
 2	kept while the removal fails
 3	kept once it works
+
+
+connection after_restart
+query
+SELECT count(*) AS n, sum(id) AS ids FROM srf_live;
+----
+n	ids
+300	44850

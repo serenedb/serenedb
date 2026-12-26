@@ -261,17 +261,18 @@ TEST(ChangedFilesTest, CountsTheFilesOfOneSideOnly) {
   rewritten.Add(irs::kSegFile, 9, 1000, {});
   rewritten.Add(irs::kColFile, 5, 10, {});
   rewritten.Add(irs::kIdxFile, 9, 10000, {});
+  rewritten.Add(irs::kDocFile, 5, 100000, {});
 
   irs::ChangedFiles added;
   added.Add(rewritten);
-  EXPECT_EQ(added.Bytes(), 11010);
+  EXPECT_EQ(added.Bytes(), 111010);
 
   irs::ChangedFiles changed;
   EXPECT_EQ(changed.Bytes(), 0);
   changed.Drop(replaced);
   EXPECT_EQ(changed.Bytes(), 111);
   changed.Add(rewritten);
-  EXPECT_EQ(changed.Bytes(), 11101);
+  EXPECT_EQ(changed.Bytes(), 111101);
 }
 
 TEST_F(DocRemovalTest, BuildGroupsTheDocsOfEachSegment) {

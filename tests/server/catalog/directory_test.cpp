@@ -172,6 +172,15 @@ TEST_F(CatalogDirectoryTest, WorkThatEndedUntidyStaysSoAfterARetry) {
     ::testing::ExitedWithCode(EXIT_SUCCESS), "");
 }
 
+TEST_F(CatalogDirectoryTest, StorageIsNotTidyWhileWorkIsOpen) {
+  Drain();
+  const bool tidy = StorageTidy();
+  BeginStorageWork();
+  EXPECT_FALSE(StorageTidy());
+  EndStorageWork(true);
+  EXPECT_EQ(StorageTidy(), tidy);
+}
+
 TEST_F(CatalogDirectoryTest, AStoreDirectoryOnAnObjectStore) {
   auto& objects = ObjectStore();
   auto& fs = StorageFileSystem();

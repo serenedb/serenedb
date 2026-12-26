@@ -52,6 +52,7 @@ class Pins final {
   std::vector<ParkedFiles> Remove(std::string_view name);
   void AddSnapshot(const irs::FileKinds& files);
   std::vector<ParkedFiles> ReplaceSnapshot(irs::FileKinds files);
+  bool ParkedForUnstored() const;
   uint8_t ParkHeld(std::string_view root, uint64_t id, uint8_t kinds);
   bool Holds(uint64_t segment) const;
   bool Contains(std::string_view name) const;
@@ -68,6 +69,7 @@ class Pins final {
     ABSL_GUARDED_BY(_mutex);
   irs::containers::FlatHashMap<uint64_t, uint32_t> _held
     ABSL_GUARDED_BY(_mutex);
+  bool _unstored ABSL_GUARDED_BY(_mutex) = false;
   irs::FileKinds _snapshot ABSL_GUARDED_BY(_mutex);
   irs::containers::FlatHashMap<uint64_t, ParkedFiles> _parked
     ABSL_GUARDED_BY(_mutex);

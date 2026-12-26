@@ -404,9 +404,14 @@ void DisableSubscriptions(Log& log, LogContents& contents) {
   }
 }
 
+struct ListedFile {
+  std::string name;
+  uint64_t segment = 0;
+};
+
 struct StoreListing {
   std::string directory;
-  std::vector<std::string> files;
+  std::vector<ListedFile> files;
   uint64_t top_segment = 0;
 };
 
@@ -423,7 +428,7 @@ std::vector<StoreListing> ListStores(std::vector<std::string> directories) {
           if (!duckdb::FileSystem::IsDirectory(info) &&
               irs::ParseSegmentId(info.path, id)) {
             listing.top_segment = std::max(listing.top_segment, id);
-            listing.files.push_back(std::move(info.path));
+            listing.files.emplace_back(std::move(info.path), id);
           }
         },
         nullptr, {.strict = true});
@@ -483,14 +488,12 @@ bool RemoveOrphans(std::span<const StoreListing> listings,
       }
     }
     std::vector<std::string> orphans;
-    for (const auto& file : listing.files) {
+    for (const auto& [file, segment] : listing.files) {
       if (keep.contains(file)) {
         continue;
       }
-      uint64_t id = 0;
       const auto kind = irs::ParseFileKind(file);
-      if (kind && irs::ParseSegmentId(file, id) &&
-          pins.ParkHeld(listing.directory, id, *kind) != 0) {
+      if (kind && pins.ParkHeld(listing.directory, segment, *kind) != 0) {
         continue;
       }
       orphans.push_back(file);
@@ -540,6 +543,7 @@ void ParkUnused(const FilesByTablespace& snapshot, FilesByTablespace used) {
     for (const auto& [id, kinds] : placed.files) {
       if (const auto unused = static_cast<uint8_t>(kinds & ~in_use[id]);
           unused != 0) {
+        irs::ReserveSegmentId(*SegmentIds(), id);
         pins.ParkHeld(placed.directory, id, unused);
       }
     }
@@ -630,9 +634,13 @@ void StartCatalog(const CatalogStart& start) {
     },
     [&] {
       snapshot_files = ReplayedFiles(directory, contents);
+      irs::FileKinds named;
       for (const auto& [_, placed] : snapshot_files) {
-        Pins::Get().AddSnapshot(placed.files);
+        for (const auto& [id, kinds] : placed.files) {
+          named[id] |= kinds;
+        }
       }
+      Pins::Get().ReplaceSnapshot(std::move(named));
     });
   contents.oids = std::max(contents.oids, replayed.oids);
   const bool stopped = contents.stopped || replayed.clean;
@@ -710,7 +718,8 @@ void StartCatalog(const CatalogStart& start) {
 }
 
 void LogStop() {
-  if (auto* log = Transactions::Get().GetLog(); log && StorageTidy()) {
+  if (auto* log = Transactions::Get().GetLog();
+      log && StorageTidy() && !Pins::Get().ParkedForUnstored()) {
     log->Append(StoppedRecord(true));
   }
 }

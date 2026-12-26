@@ -262,6 +262,10 @@ void ReleaseLocation(const std::string& path) noexcept {
     return;
   }
   try {
+    SDB_IF_FAILURE("location_release_log_fails") {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                      ERR_MSG("could not create the next WAL file"));
+    }
     for (const auto oid : freed) {
       log->Append(ReleasedRecord(oid));
     }

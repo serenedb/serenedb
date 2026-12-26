@@ -788,9 +788,10 @@ bool Transactions::SettleLog() {
 }
 
 bool Transactions::MaintainInBackground(bool snapshot) {
-  if (!snapshot || !_log) {
+  if (!snapshot) {
     return true;
   }
+  SDB_ASSERT(_log);
   if (_checkpoints.IsClosed() ||
       _truncating.exchange(true, std::memory_order_acq_rel)) {
     return false;

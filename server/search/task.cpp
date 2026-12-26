@@ -361,8 +361,7 @@ bool Quiet(Targets& targets, Tick& settled_commit) {
   }
   absl::MutexLock lock{&targets.mutex};
   return absl::c_none_of(targets.all, [](const auto& target) {
-    if (target->state == TargetState::Merging ||
-        target->state == TargetState::Settling) {
+    if (target->state != TargetState::Idle) {
       return true;
     }
     if (target->compaction_interval == 0) {
@@ -370,8 +369,7 @@ bool Quiet(Targets& targets, Tick& settled_commit) {
     }
     const auto store = target->store.lock();
     return store && !store->IsDropped() &&
-           (target->quiet_claims == 0 ||
-            target->state == TargetState::Cascade || store->Unsettled());
+           (target->quiet_claims == 0 || store->Unsettled());
   });
 }
 

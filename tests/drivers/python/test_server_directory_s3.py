@@ -245,8 +245,9 @@ def test_a_failed_handover_stop_exits_with_failure_and_keeps_the_owner(
 
 
 @pytest.mark.faults
+@pytest.mark.parametrize("removal_failed_before_the_stop", [False, True])
 def test_an_untidy_handover_stop_exits_with_failure_and_keeps_the_owner(
-        tmp_path: Path) -> None:
+        tmp_path: Path, removal_failed_before_the_stop: bool) -> None:
     with FakeS3() as fake:
         prefix = f"untidy-{tmp_path.name}"
         url = f"s3://bucket/{prefix}"
@@ -267,6 +268,8 @@ def test_an_untidy_handover_stop_exits_with_failure_and_keeps_the_owner(
                 conn.execute("CHECKPOINT")
                 fake.delete_error = "AccessDenied"
                 conn.execute("DROP TABLE dropped")
+                if removal_failed_before_the_stop:
+                    conn.execute("CHECKPOINT")
                 conn.execute("SET sdb_faults = 'handover_at_stop'")
         finally:
             code = first.stop()

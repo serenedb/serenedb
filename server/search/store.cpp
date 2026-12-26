@@ -53,6 +53,8 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
+#include <optional>
+#include <type_traits>
 #include <utility>
 
 #include "catalog/directory.hpp"
@@ -102,11 +104,10 @@ std::vector<std::string> UnpinnedFiles(
   auto& pins = catalog::Pins::Get();
   std::vector<std::string> files;
   for (auto& segment : segments) {
-    if (uint64_t id = 0; irs::ParseSegmentId(segment.name, id)) {
-      segment.kinds = static_cast<uint8_t>(
-        segment.kinds & ~pins.ParkHeld(root, id, segment.kinds));
-    }
-    auto names = irs::SegmentFileNames(segment.name, segment.kinds);
+    segment.kinds = static_cast<uint8_t>(
+      segment.kinds & ~pins.ParkHeld(root, segment.id, segment.kinds));
+    auto names =
+      irs::SegmentFileNames(irs::FileName(segment.id), segment.kinds);
     irs::containers::ReserveMore(files, names.size());
     absl::c_move(names, std::back_inserter(files));
   }
@@ -216,6 +217,8 @@ irs::WrittenSegment RunMerge(irs::MergeWriter& merger, uint64_t id,
 
 template<typename Build, typename Apply>
 void CommitOwn(const Store& store, Build&& build, Apply&& apply) {
+  constexpr bool kLogs =
+    !std::is_same_v<std::invoke_result_t<Build>, std::nullopt_t>;
   auto& transactions = catalog::Transactions::Get();
   std::optional<catalog::RecordBuffer> record;
   catalog::Transactions::Placed placed;
@@ -231,14 +234,16 @@ void CommitOwn(const Store& store, Build&& build, Apply&& apply) {
     }
     catalog::PastPlace(placed.commit, [&] { apply(placed.commit); });
   }
-  const bool logged = placed.range.end.lsn != 0;
-  if (logged) {
-    catalog::PastPlace(placed.commit, [&] {
-      auto& log = *transactions.GetLog();
-      log.Write(placed.range, *record);
-      log.Sync(placed.range.end.lsn);
-      transactions.MaintainLog(placed.range.end);
-    });
+  const bool logged = kLogs && placed.range.end.lsn != 0;
+  if constexpr (kLogs) {
+    if (logged) {
+      catalog::PastPlace(placed.commit, [&] {
+        auto& log = *transactions.GetLog();
+        log.Write(placed.range, *record);
+        log.Sync(placed.range.end.lsn);
+        transactions.MaintainLog(placed.range.end);
+      });
+    }
   }
   transactions.Publish(placed.commit, false, false);
   if (logged) {
@@ -729,8 +734,7 @@ std::shared_ptr<const StoreVersion> Store::CommitReplace(
 }
 
 void Store::CommitUnlogged(absl::FunctionRef<void(Tick)> apply) {
-  CommitOwn(
-    *this, [] { return std::optional<catalog::RecordBuffer>{}; }, apply);
+  CommitOwn(*this, [] { return std::nullopt; }, apply);
 }
 
 void Store::WriteOut() {

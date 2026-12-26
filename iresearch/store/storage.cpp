@@ -29,7 +29,6 @@
 #include <iresearch/common/path.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/runtime/runtime_files.hpp>
-#include <iterator>
 #include <utility>
 #include <vector>
 
@@ -40,12 +39,12 @@
 
 namespace irs {
 
-void ReleasedSegments::Release(std::string name, uint8_t kinds) {
+void ReleasedSegments::Release(uint64_t id, uint8_t kinds) {
   std::shared_ptr<const Released> released;
   if (kinds != 0) {
     absl::MutexLock lock{&_mutex};
     if (!_closed) {
-      _segments.emplace_back(std::move(name), kinds);
+      _segments.emplace_back(id, kinds);
       released = _released;
     }
   }
@@ -76,8 +75,7 @@ std::vector<ReleasedSegment> ReleasedSegments::Take() {
 
 void ReleasedSegments::Return(std::vector<ReleasedSegment> segments) {
   absl::MutexLock lock{&_mutex};
-  _segments.insert(_segments.end(), std::make_move_iterator(segments.begin()),
-                   std::make_move_iterator(segments.end()));
+  _segments.append_range(segments);
 }
 
 bool ReleasedSegments::Empty() const {
@@ -110,11 +108,16 @@ void ReleasedSegments::OnRelease(Released released) {
 }
 
 FileTracker::FileTracker(duckdb::FileSystem& fs, std::string_view root,
-                         std::string_view name, uint8_t kinds,
+                         std::string_view name)
+  : _fs{fs}, _root{root}, _name{name} {}
+
+FileTracker::FileTracker(duckdb::FileSystem& fs, std::string_view root,
+                         uint64_t id, uint8_t kinds,
                          std::shared_ptr<ReleasedSegments> released)
   : _fs{fs},
     _root{root},
-    _name{name},
+    _name{FileName(id)},
+    _id{id},
     _released{std::move(released)},
     _kinds{kinds} {
   if (_released) {
@@ -124,7 +127,7 @@ FileTracker::FileTracker(duckdb::FileSystem& fs, std::string_view root,
 
 FileTracker::~FileTracker() {
   if (_released) {
-    _released->Release(std::move(_name), Kinds());
+    _released->Release(_id, Kinds());
   }
 }
 
@@ -239,7 +242,7 @@ void RemoveReleased(duckdb::FileSystem& fs, std::string_view root,
   auto segments = released.Take();
   std::vector<std::string> names;
   for (const auto& segment : segments) {
-    auto files = SegmentFileNames(segment.name, segment.kinds);
+    auto files = SegmentFileNames(FileName(segment.id), segment.kinds);
     irs::containers::ReserveMore(names, files.size());
     for (auto& name : files) {
       names.push_back(std::move(name));

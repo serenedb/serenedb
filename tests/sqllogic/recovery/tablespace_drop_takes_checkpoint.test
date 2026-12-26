@@ -97,6 +97,10 @@ t	1
 
 
 statement ok
+SELECT pg_sleep(1);
+
+
+statement ok
 SET sdb_faults = 'pause_after_log_maintenance:release';
 
 

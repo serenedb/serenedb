@@ -1,0 +1,86 @@
+control substitution on
+
+
+loop i 0 100
+
+
+statement ok
+CREATE SCHEMA fcf_makes_the_snapshot_larger_${i};
+
+
+endloop
+
+
+statement ok
+CREATE TABLE fcf_dropped (id INT) WITH (compaction_interval = 0);
+
+
+statement ok
+CREATE TABLE fcf_kept (id INT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO fcf_kept SELECT i FROM range(0, 10) t(i);
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+INSERT INTO fcf_dropped SELECT i FROM range(0, 10) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) fcf_dropped;
+
+
+statement ok
+SET sdb_faults = 'fail_log_snapshot_write';
+
+
+statement error
+CHECKPOINT;
+----
+db error: ERROR: could not write the log snapshot
+
+
+statement ok
+SET sdb_faults = '-fail_log_snapshot_write';
+
+
+statement ok
+DROP TABLE fcf_dropped;
+
+
+query
+SELECT count(*) > 0 AS kept FROM glob('${SDB_DATADIR}/segments/*');
+----
+kept
+t
+
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_stop
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) AS n, sum(id) AS ids FROM fcf_kept;
+----
+n	ids
+10	45
+
+
+connection after_stop
+query
+SELECT count(*) - (SELECT sum(value) FROM sdb_metrics WHERE metric = 'num_files'
+                   AND relation_id = 'fcf_kept'::regclass) AS left_over
+FROM glob('${SDB_DATADIR}/segments/*');
+----
+left_over
+0

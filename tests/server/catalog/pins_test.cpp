@@ -132,10 +132,13 @@ TEST(PinsTest, SnapshotsThatFailedHoldTheirFilesUntilOneSucceeds) {
     pins.ReplaceSnapshot({{1, irs::kSegFile}, {4, irs::kSegFile}}).empty());
   pins.AddSnapshot({{2, irs::kSegFile}, {4, irs::kSegFile}});
   pins.AddSnapshot({{3, irs::kSegFile}});
+  EXPECT_FALSE(pins.ParkedForUnstored());
   for (const auto id : Segments{1, 2, 3, 4}) {
     EXPECT_EQ(pins.ParkHeld("/root", id, irs::kSegFile), irs::kSegFile);
   }
+  EXPECT_TRUE(pins.ParkedForUnstored());
   EXPECT_EQ(pins.ReplaceSnapshot({{3, irs::kSegFile}}).size(), 3);
+  EXPECT_FALSE(pins.ParkedForUnstored());
   EXPECT_FALSE(pins.Holds(1));
   EXPECT_FALSE(pins.Holds(2));
   EXPECT_TRUE(pins.Holds(3));

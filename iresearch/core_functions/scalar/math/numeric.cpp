@@ -1395,10 +1395,10 @@ struct ExpOperator {
   template<typename TA, typename TR>
   static inline TR Operation(TA left) {
     auto result = std::exp(left);
-    if (result != 0 && Value::IsFinite(result)) {
+    if (result != 0 && std::isfinite(result)) {
       return result;
     }
-    if (Value::IsFinite(left)) {
+    if (std::isfinite(left)) {
       if (result == 0) {
         throw OutOfRangeException("value out of range: underflow");
       }
@@ -1436,18 +1436,25 @@ struct PowOperator {
   template<typename TA, typename TB, typename TR>
   static inline TR Operation(TA base, TB exponent) {
     if (base == 0.0 && exponent < 0.0) {
-      throw OutOfRangeException("zero raised to a negative power is undefined");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ARGUMENT_FOR_POWER_FUNCTION),
+                      ERR_MSG("zero raised to a negative power is undefined"));
     }
     auto result = std::pow(base, exponent);
-    if (result != 0.0 && Value::IsFinite(result)) {
+    if (result != 0.0 && std::isfinite(result)) {
       return result;
     }
-    if (Value::IsFinite(base) && Value::IsFinite(exponent)) {
+    if (base < 0.0 && !std::isnan(exponent) &&
+        std::floor(exponent) != exponent) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ARGUMENT_FOR_POWER_FUNCTION),
+                      ERR_MSG("a negative number raised to a non-integer power "
+                              "yields a complex result"));
+    }
+    if (std::isfinite(base) && std::isfinite(exponent)) {
       if (result == 0.0) {
         if (base != 0.0) {
           throw OutOfRangeException("value out of range: underflow");
         }
-      } else if (!Value::IsNan(result)) {
+      } else {
         throw OutOfRangeException("value out of range: overflow");
       }
     }
@@ -1543,7 +1550,8 @@ struct SqrtOperator {
   template<typename TA, typename TR>
   static inline TR Operation(TA input) {
     if (input < 0) {
-      throw OutOfRangeException("cannot take square root of a negative number");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ARGUMENT_FOR_POWER_FUNCTION),
+                      ERR_MSG("cannot take square root of a negative number"));
     }
     return std::sqrt(input);
   }
@@ -1596,16 +1604,16 @@ ScalarFunction CbrtFun::GetFunction() {
 //===--------------------------------------------------------------------===//
 namespace {
 
-struct LnOperator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    if (input < 0) {
-      throw OutOfRangeException("cannot take logarithm of a negative number");
+template<typename OP>
+struct PositiveInputWrapper {
+  template<typename INPUT_TYPE, typename RESULT_TYPE>
+  static RESULT_TYPE Operation(INPUT_TYPE input) {
+    if (input <= 0) [[unlikely]] {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ARGUMENT_FOR_LOG),
+                      ERR_MSG("cannot take logarithm of ",
+                              input == 0 ? "zero" : "a negative number"));
     }
-    if (input == 0) {
-      throw OutOfRangeException("cannot take logarithm of zero");
-    }
-    return std::log(input);
+    return OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input);
   }
 };
 
@@ -1615,6 +1623,7 @@ struct IEEELnOperator {
     return std::log(input);
   }
 };
+using LnOperator = PositiveInputWrapper<IEEELnOperator>;
 
 }  // namespace
 ScalarFunction LnFun::GetFunction() {
@@ -1632,25 +1641,13 @@ ScalarFunction LnFun::GetFunction() {
 //===--------------------------------------------------------------------===//
 namespace {
 
-struct Log10Operator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    if (input < 0) {
-      throw OutOfRangeException("cannot take logarithm of a negative number");
-    }
-    if (input == 0) {
-      throw OutOfRangeException("cannot take logarithm of zero");
-    }
-    return std::log10(input);
-  }
-};
-
 struct IEEELog10Operator {
   template<typename TA, typename TR>
   static inline TR Operation(TA input) {
     return std::log10(input);
   }
 };
+using Log10Operator = PositiveInputWrapper<IEEELog10Operator>;
 
 }  // namespace
 
@@ -1739,25 +1736,13 @@ ScalarFunctionSet LogFun::GetFunctions() {
 //===--------------------------------------------------------------------===//
 namespace {
 
-struct Log2Operator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    if (input < 0) {
-      throw OutOfRangeException("cannot take logarithm of a negative number");
-    }
-    if (input == 0) {
-      throw OutOfRangeException("cannot take logarithm of zero");
-    }
-    return std::log2(input);
-  }
-};
-
 struct IEEELog2Operator {
   template<typename TA, typename TR>
   static inline TR Operation(TA input) {
     return std::log2(input);
   }
 };
+using Log2Operator = PositiveInputWrapper<IEEELog2Operator>;
 
 }  // namespace
 
@@ -2035,12 +2020,11 @@ template<typename OP>
 struct NoInfiniteDoubleWrapper {
   template<typename INPUT_TYPE, typename RESULT_TYPE>
   static RESULT_TYPE Operation(INPUT_TYPE input) {
-    if (!Value::IsFinite(input)) [[unlikely]] {
-      if (Value::IsNan(input)) {
+    if (!std::isfinite(input)) [[unlikely]] {
+      if (std::isnan(input)) {
         return input;
       }
-      throw OutOfRangeException(
-        "input value %lf is out of range for numeric function", input);
+      throw OutOfRangeException("input is out of range");
     }
     return OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input);
   }
@@ -2122,7 +2106,7 @@ struct ASinOperator {
   template<typename TA, typename TR>
   static inline TR Operation(TA input) {
     if (input < -1 || input > 1) {
-      throw InvalidInputException("ASIN is undefined outside [-1,1]");
+      throw OutOfRangeException("input is out of range");
     }
     return (double)std::asin(input);
   }
@@ -2140,8 +2124,7 @@ struct IEEEASinOperator {
 ScalarFunction AsinFun::GetFunction() {
   auto function = NameXArgument(
     ScalarFunction({}, LogicalType::DOUBLE, nullptr,
-                   BindIEEEFloatingUnary<NoInfiniteDoubleWrapper<ASinOperator>,
-                                         IEEEASinOperator>),
+                   BindIEEEFloatingUnary<ASinOperator, IEEEASinOperator>),
     LogicalType::DOUBLE);
   function.SetFallible();
   return function;
@@ -2203,7 +2186,7 @@ struct ACos {
   template<typename TA, typename TR>
   static inline TR Operation(TA input) {
     if (input < -1 || input > 1) {
-      throw InvalidInputException("ACOS is undefined outside [-1,1]");
+      throw OutOfRangeException("input is out of range");
     }
     return (double)std::acos(input);
   }
@@ -2219,11 +2202,10 @@ struct IEEEACos {
 }  // namespace
 
 ScalarFunction AcosFun::GetFunction() {
-  auto function = NameXArgument(
-    ScalarFunction(
-      {}, LogicalType::DOUBLE, nullptr,
-      BindIEEEFloatingUnary<NoInfiniteDoubleWrapper<ACos>, IEEEACos>),
-    LogicalType::DOUBLE);
+  auto function =
+    NameXArgument(ScalarFunction({}, LogicalType::DOUBLE, nullptr,
+                                 BindIEEEFloatingUnary<ACos, IEEEACos>),
+                  LogicalType::DOUBLE);
   function.SetFallible();
   return function;
 }
@@ -2257,6 +2239,16 @@ namespace {
 struct AcoshOperator {
   template<typename TA, typename TR>
   static inline TR Operation(TA input) {
+    if (input < 1) {
+      throw OutOfRangeException("input is out of range");
+    }
+    return (double)std::acosh(input);
+  }
+};
+
+struct IEEEAcoshOperator {
+  template<typename TA, typename TR>
+  static inline TR Operation(TA input) {
     return (double)std::acosh(input);
   }
 };
@@ -2264,11 +2256,12 @@ struct AcoshOperator {
 }  // namespace
 
 ScalarFunction AcoshFun::GetFunction() {
-  return NameXArgument(
-    ScalarFunction(
-      {}, LogicalType::DOUBLE,
-      ScalarFunction::UnaryFunction<double, double, AcoshOperator>),
+  auto function = NameXArgument(
+    ScalarFunction({}, LogicalType::DOUBLE, nullptr,
+                   BindIEEEFloatingUnary<AcoshOperator, IEEEAcoshOperator>),
     LogicalType::DOUBLE);
+  function.SetFallible();
+  return function;
 }
 
 //===--------------------------------------------------------------------===//
@@ -2350,7 +2343,7 @@ struct AtanhOperator {
   template<typename TA, typename TR>
   static inline TR Operation(TA input) {
     if (input < -1 || input > 1) {
-      throw InvalidInputException("ATANH is undefined outside [-1,1]");
+      throw OutOfRangeException("input is out of range");
     }
     if (input == 1) {
       return INFINITY;
@@ -2385,26 +2378,6 @@ ScalarFunction AtanhFun::GetFunction() {
 //===--------------------------------------------------------------------===//
 namespace {
 
-template<typename OP>
-struct NoInfiniteNoZeroDoubleWrapper {
-  template<typename INPUT_TYPE, typename RESULT_TYPE>
-  static RESULT_TYPE Operation(INPUT_TYPE input) {
-    if (!Value::IsFinite(input)) [[unlikely]] {
-      if (Value::IsNan(input)) {
-        return input;
-      }
-      throw OutOfRangeException(
-        "input value %lf is out of range for numeric function", input);
-    }
-    if ((double)input == 0.0 || (double)input == -0.0) [[unlikely]] {
-      throw OutOfRangeException(
-        "input value %lf is out of range for numeric function cotangent",
-        input);
-    }
-    return OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input);
-  }
-};
-
 struct CotOperator {
   template<typename TA, typename TR>
   static inline TR Operation(TA input) {
@@ -2417,8 +2390,7 @@ ScalarFunction CotFun::GetFunction() {
   auto function = NameXArgument(
     ScalarFunction(
       {}, LogicalType::DOUBLE, nullptr,
-      BindIEEEFloatingUnary<NoInfiniteNoZeroDoubleWrapper<CotOperator>,
-                            CotOperator>),
+      BindIEEEFloatingUnary<NoInfiniteDoubleWrapper<CotOperator>, CotOperator>),
     LogicalType::DOUBLE);
   function.SetFallible();
   return function;
@@ -2429,13 +2401,27 @@ ScalarFunction CotFun::GetFunction() {
 //===--------------------------------------------------------------------===//
 namespace {
 
+IRS_NO_INLINE double CheckedGamma(double input) {
+  const double result = std::tgamma(input);
+  if (result != 0 && std::isfinite(result)) {
+    return result;
+  }
+  if (result == 0) {
+    throw OutOfRangeException("value out of range: underflow");
+  }
+  if (!std::isnan(input) && input != std::numeric_limits<double>::infinity()) {
+    throw OutOfRangeException("value out of range: overflow");
+  }
+  return result;
+}
+
 struct GammaOperator {
   template<typename TA, typename TR>
   static inline TR Operation(TA input) {
-    if (input == 0) {
-      throw OutOfRangeException("cannot take gamma of zero");
+    if (input > 1e-300 && input < 171) [[likely]] {
+      return std::tgamma(input);
     }
-    return std::tgamma(input);
+    return CheckedGamma(input);
   }
 };
 
@@ -2462,13 +2448,21 @@ ScalarFunction GammaFun::GetFunction() {
 //===--------------------------------------------------------------------===//
 namespace {
 
+IRS_NO_INLINE double CheckedLogGamma(double input) {
+  const double result = std::lgamma(input);
+  if (std::isinf(result) && std::isfinite(input)) {
+    throw OutOfRangeException("value out of range: overflow");
+  }
+  return result;
+}
+
 struct LogGammaOperator {
   template<typename TA, typename TR>
   static inline TR Operation(TA input) {
-    if (input == 0) {
-      throw OutOfRangeException("cannot take log gamma of zero");
+    if (input > 0 && input < 1e300) [[likely]] {
+      return std::lgamma(input);
     }
-    return std::lgamma(input);
+    return CheckedLogGamma(input);
   }
 };
 

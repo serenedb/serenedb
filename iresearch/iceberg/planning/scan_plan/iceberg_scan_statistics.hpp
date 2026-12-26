@@ -15,10 +15,9 @@ public:
 
 	std::optional<idx_t> EstimateCardinality() const;
 	std::optional<idx_t> ExactRowCount() const;
-
-private:
 	std::optional<idx_t> CountDataRows() const;
 
+private:
 	const std::vector<BoundIcebergManifestListEntry> &data_manifests;
 	const std::vector<bool> &data_manifest_matches;
 	const std::vector<BoundIcebergManifestListEntry> &delete_manifests;

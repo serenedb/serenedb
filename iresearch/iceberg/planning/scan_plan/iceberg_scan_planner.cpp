@@ -320,13 +320,13 @@ std::unique_ptr<NodeStatistics> IcebergScanPlanner::GetCardinality() const {
 	}
 	absl::MutexLock guard(shared_state->lock);
 	InitializeView(guard);
-	auto cardinality =
-	    IcebergScanStatistics(data_manifests, data_manifest_matches, delete_manifests, delete_manifest_matches)
-	        .EstimateCardinality();
-	if (!cardinality) {
+	const IcebergScanStatistics statistics(data_manifests, data_manifest_matches, delete_manifests,
+	                                       delete_manifest_matches);
+	const auto estimate = statistics.EstimateCardinality();
+	if (!estimate) {
 		return nullptr;
 	}
-	return std::make_unique<NodeStatistics>(*cardinality, *cardinality);
+	return std::make_unique<NodeStatistics>(*estimate, *statistics.CountDataRows());
 }
 
 void IcebergScanPlanner::GetStatistics(std::vector<PartitionStatistics> &result) const {

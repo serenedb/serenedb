@@ -135,7 +135,7 @@ class ColFilterStateCache {
 };
 
 // One segment's bound `.col` filters plus the per-block filter chain shared
-// by the filter engines (HitBatcher::EmitFiltered, FullScanner::Scan):
+// by the filter engines (HitBatcher, FullScanner):
 // cached zonemap verdict ->
 // codec GatherFilter narrowing -> Slice/Reference (or deferred dense gather)
 // of the projected filter columns.

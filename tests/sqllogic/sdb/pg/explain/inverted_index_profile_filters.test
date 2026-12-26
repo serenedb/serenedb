@@ -319,7 +319,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
           Automaton {Field: msg(string); Pattern: user-1[0-9]-abc; Posting Lists: 10; Estimated Matches: 666; Postings: 666; Time: 0µs}
           Starts With {Field: code(string); Prefix: code00; Posting Lists: 100; Estimated Matches: 2,000; Postings: 2,000; Time: 0µs}
       Index Filter Execute: Total: 0µs; Rows: 66
-        docs::BooleanWindow {Plans: 1; Calls: 18; Plan: 0µs; Total: 0µs; Time: 0µs; Rows: 66}
+        docs::BooleanWindow {Plans: 1; Calls: 10; Plan: 0µs; Total: 0µs; Time: 0µs; Rows: 66}
           fill::Impl<fill::BitsetDocs> {Filter: Automaton; Plans: 1; Calls: 5; Time: 0µs; Rows: 612}
           fill::Impl<fill::BitsetDocs> {Filter: Starts With; Plans: 1; Calls: 5; Time: 0µs; Rows: 2,000}
 

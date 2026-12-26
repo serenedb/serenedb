@@ -34,6 +34,7 @@
 #include "iresearch/index/column_extract.hpp"
 #include "iresearch/index/segment_reader.hpp"
 #include "iresearch/index/table_filter_iterator.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -47,10 +48,8 @@ class HitBatcher {
   HitBatcher& operator=(const HitBatcher&) = delete;
   ~HitBatcher();
 
-  // `filters` are this segment's ACTIVE pushed `.col`/score table filters,
-  // applied in-scan (RowGroup::Scan-style: codec Filter narrows survivors,
-  // decoded once into the projected output slot then Sliced). The caller has
-  // already classified them against the segment's whole-file statistics
+  // `filters` are this segment's ACTIVE pushed `.col`/score table filters.
+  // The caller has already classified them against the segment's statistics
   // (ClassifySegmentColFilters) -- no re-check here, and `states` is the
   // worker's filter-state cache backing them. Both empty/null on the
   // count/top-k paths, where the plan applies the filters instead.
@@ -73,7 +72,7 @@ class HitBatcher {
   irs::score_t* ScoreHead() { return ScoreData() + _len; }
   void CommitWindow(duckdb::idx_t n) noexcept {
     _len += n;
-    SDB_ASSERT(_len <= STANDARD_VECTOR_SIZE);
+    SDB_ASSERT(_len <= kStaged);
   }
 
   void Finalize();
@@ -121,35 +120,40 @@ class HitBatcher {
     std::unique_ptr<irs::ColumnReader::PointReader> point;
     std::unique_ptr<ExtractBinding> extract_binding;
     std::array<std::unique_ptr<irs::ColumnReader::VectorScratch>, 2> scratch;
+    const duckdb::Vector* values = nullptr;
   };
 
   enum class Pending : uint8_t {
     None,
+    // One window whose rows are filtered straight into the output.
+    Unfiltered,
     Dense,
     Scratch,
   };
+
+  static constexpr duckdb::idx_t kStaged = 2 * STANDARD_VECTOR_SIZE;
 
   bool HasFilters() const noexcept {
     return !_filters.Empty() || _score_filter != nullptr;
   }
 
+  // Drops the rows of the last group that the filters reject; the values they
+  // read go to `values`.
+  bool FilterGroup(duckdb::DataChunk& values);
   void CloseGroup();
   void PrefetchColumns(uint64_t anchor, duckdb::idx_t span);
-  void ScatterGroup(uint64_t anchor, duckdb::idx_t span);
-  std::pair<uint64_t, duckdb::idx_t> BuildSel(duckdb::idx_t first,
-                                              duckdb::idx_t n);
+  void ScatterGroup();
+  void BuildSel(duckdb::idx_t first, duckdb::idx_t n);
   bool DrainCompact();
   void FinishBatch(Batch& batch, duckdb::idx_t count);
   void FillAbsent(duckdb::DataChunk& output) const;
-  Batch EmitFiltered(duckdb::DataChunk& output);
   void Compact();
   float* ScoreData();
   duckdb::Vector* ScoreVector() noexcept {
     auto& s = _score_bufs[_score_idx];
     return s ? &s->vector : nullptr;
   }
-  void MaterializeColumn(Column& c, uint64_t anchor, duckdb::idx_t span,
-                         duckdb::idx_t hits, duckdb::idx_t first,
+  void MaterializeColumn(Column& c, duckdb::idx_t hits, duckdb::idx_t first,
                          duckdb::Vector& out, duckdb::idx_t at, bool dense);
   duckdb::Vector& Scratch(Column& c);
   duckdb::Vector& PkOut();
@@ -173,9 +177,7 @@ class HitBatcher {
   uint32_t _seg_idx = 0;
   const irs::ColumnReader* _rg_col = nullptr;
 
-  irs::SlackBuf<irs::doc_id_t, STANDARD_VECTOR_SIZE,
-                irs::doc_limits::kDocsSlack>
-    _docs;
+  irs::ScratchVector<irs::doc_id_t> _docs;
   // Score staging IS the output: the emitted batch's chunk References the
   // staged vector (no copy), so batches ping-pong between two cache-backed
   // buffers -- Compact() flips and carries the leftover tail across.
@@ -189,6 +191,8 @@ class HitBatcher {
   uint64_t _rg_cache_end = 0;
   uint64_t _prefetched_begin = 1;
   uint64_t _prefetched_end = 0;
+  uint64_t _checked = 0;
+  uint64_t _next_batch = 0;
 
   // Codec scans may zero-copy the output (e.g. FixedSizeScan SetData's the
   // vector straight at the pinned block), so every batch goes through
@@ -202,9 +206,16 @@ class HitBatcher {
   ColFilterChain _filters;
   const duckdb::TableFilter* _score_filter = nullptr;
   duckdb::TableFilterState* _score_state = nullptr;
+  duckdb::DataChunk _filtered;
+  // Whether the last window kept enough rows for a batch of its own.
+  bool _keeps_rows = false;
 
+  // The rows of the last group as distances to its first one, from before the
+  // filters. Filtered values refer to them.
   std::shared_ptr<duckdb::SelectionData> _sel_data;
   duckdb::SelectionVector _sel;
+  uint64_t _anchor = 0;
+  duckdb::idx_t _span = 0;
 
   Pending _ready = Pending::None;
   bool _compact = false;

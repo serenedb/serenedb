@@ -162,7 +162,7 @@ set s3_endpoint='127.0.0.1:1';
 statement error
 SELECT * FROM '${prefix}test-bucket/whatever.parquet';
 ----
-db error: ERROR: Failed to connect to 127.0.0.1 port 1: <slt:ignore> error for HTTP HEAD to 'http://127.0.0.1:1/test-bucket/whatever.parquet'
+db error: ERROR: Failed to connect to 127.0.0.1 port 1: Connection refused for HTTP HEAD to 'http://127.0.0.1:1/test-bucket/whatever.parquet'
 
 
 statement ok

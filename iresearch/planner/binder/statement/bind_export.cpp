@@ -79,12 +79,13 @@ std::string PlainName(std::string_view name) {
 
 auto KeepSettings(ClientContext& context,
                   std::span<const std::string_view> names) {
-  std::vector<Value> own;
+  std::vector<OwnSetting> own;
   own.reserve(names.size());
+  const auto& settings = context.config.user_settings;
   for (const auto name : names) {
-    const auto* set =
-      context.config.user_settings.Find(Settings::IndexOf(name));
-    own.push_back(set ? set->value : Value{});
+    const auto index = Settings::IndexOf(name);
+    const auto* set = settings.Find(index);
+    own.emplace_back(set ? set->value : Value{}, settings.IsChosen(index));
   }
   return absl::Cleanup{[&context, names, own = std::move(own)] {
     for (size_t i = 0; i != names.size(); ++i) {
@@ -110,7 +111,7 @@ class Exporter final {
 
   void Run() {
     const auto settings = KeepSettings(_context, kFloatDigits);
-    Settings::Restore(_context, kFloatDigits[0], Value::INTEGER(1));
+    Settings::Restore(_context, kFloatDigits[0], {.value = Value::INTEGER(1)});
     const auto& directory = _written.file_path;
     const auto place = _place.header.oid;
     const auto& caller = _binder->GetLookup();

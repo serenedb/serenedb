@@ -19,11 +19,19 @@
 #include "iresearch/function/scalar/list_functions.hpp"
 #include "iresearch/function/scalar/nested_functions.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
+#include "iresearch/pg/types/logical.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/storage/statistics/list_stats.hpp"
 
 namespace duckdb {
+
+static optional_idx TryGetVectorOffset(const list_entry_t& entry,
+                                       const int64_t offset) {
+  const auto place = static_cast<uint64_t>(offset);
+  return place < entry.length ? optional_idx{entry.offset + place}
+                              : optional_idx{};
+}
 
 static optional_idx TryGetChildOffset(const list_entry_t& list_entry,
                                       const int64_t offset) {
@@ -56,10 +64,11 @@ static optional_idx TryGetChildOffset(const list_entry_t& list_entry,
 
 static bool IsFirstOfSingleElementLists(const Vector& list,
                                         const Vector& offsets,
-                                        const idx_t count) {
+                                        const idx_t count,
+                                        const int64_t first) {
   if (count == 0 || offsets.GetVectorType() != VectorType::CONSTANT_VECTOR ||
       ConstantVector::IsNull(offsets) ||
-      ConstantVector::GetData<int64_t>(offsets)[0] != 1 ||
+      ConstantVector::GetData<int64_t>(offsets)[0] != first ||
       list.GetVectorType() != VectorType::FLAT_VECTOR ||
       !FlatVector::Validity(list).CannotHaveNull() ||
       ListVector::GetListSize(list) != count ||
@@ -74,11 +83,12 @@ static bool IsFirstOfSingleElementLists(const Vector& list,
   return single;
 }
 
+template<bool FromZero>
 static void ExecuteListExtract(Vector& result, const Vector& list,
                                const Vector& offsets) {
   D_ASSERT(list.GetType().id() == LogicalTypeId::LIST);
   const auto count = list.size();
-  if (IsFirstOfSingleElementLists(list, offsets, count)) {
+  if (IsFirstOfSingleElementLists(list, offsets, count, FromZero ? 0 : 1)) {
     result.Reference(ListVector::GetChild(list));
     return;
   }
@@ -101,7 +111,9 @@ static void ExecuteListExtract(Vector& result, const Vector& list,
     }
 
     const auto child_offset =
-      TryGetChildOffset(list_entry.GetValue(), offsets_entry.GetValue());
+      FromZero
+        ? TryGetVectorOffset(list_entry.GetValue(), offsets_entry.GetValue())
+        : TryGetChildOffset(list_entry.GetValue(), offsets_entry.GetValue());
 
     if (!child_offset.IsValid()) {
       invalid_offsets.push_back(i);
@@ -158,7 +170,7 @@ static void ListExtractFunction(DataChunk& args, ExpressionState& state,
 
   switch (base.GetType().id()) {
     case LogicalTypeId::LIST:
-      ExecuteListExtract(result, base, subscript);
+      ExecuteListExtract<false>(result, base, subscript);
       break;
     case LogicalTypeId::VARCHAR:
       ExecuteStringExtract(result, base, subscript);
@@ -171,11 +183,23 @@ static void ListExtractFunction(DataChunk& args, ExpressionState& state,
   }
 }
 
+static void VectorExtractFunction(DataChunk& args, ExpressionState& state,
+                                  Vector& result) {
+  ExecuteListExtract<true>(result, args.data[0], args.data[1]);
+}
+
 static std::unique_ptr<FunctionData> ListExtractBind(
   BindScalarFunctionInput& input) {
   auto& context = input.GetClientContext();
   auto& arguments = input.GetArguments();
-  D_ASSERT(input.GetBoundFunction().GetArguments().size() == 2);
+  auto& function = input.GetBoundFunction();
+  D_ASSERT(function.GetArguments().size() == 2);
+  if (const auto& type = arguments[0]->GetReturnType();
+      irs::pg::IsCatalogVector(type)) {
+    function.GetArguments()[0] = type;
+    function.SetFunctionCallback(VectorExtractFunction);
+    return nullptr;
+  }
   arguments[0] =
     BoundCastExpression::AddArrayCastToList(context, std::move(arguments[0]));
   return nullptr;

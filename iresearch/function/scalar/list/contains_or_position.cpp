@@ -119,8 +119,7 @@ static std::unique_ptr<BaseStatistics> ListPositionPropagateStats(
 static void VectorPositionFunction(DataChunk& input, ExpressionState& state,
                                    Vector& result) {
   ListSearchFunction<int32_t, true>(input, state, result);
-  const auto count =
-    result.GetVectorType() == VectorType::CONSTANT_VECTOR ? 1 : input.size();
+  const auto count = input.size();
   auto* positions = FlatVector::GetDataMutable<int32_t>(result);
   const auto validity = result.Validity();
   for (idx_t i = 0; i < count; i++) {
@@ -130,8 +129,11 @@ static void VectorPositionFunction(DataChunk& input, ExpressionState& state,
 
 static std::unique_ptr<FunctionData> ListPositionBind(
   BindScalarFunctionInput& input) {
-  if (irs::pg::IsCatalogVector(input.GetArguments()[0]->GetReturnType())) {
-    input.GetBoundFunction().SetFunctionCallback(VectorPositionFunction);
+  if (const auto& type = input.GetArguments()[0]->GetReturnType();
+      irs::pg::IsCatalogVector(type)) {
+    auto& function = input.GetBoundFunction();
+    function.GetArguments()[0] = type;
+    function.SetFunctionCallback(VectorPositionFunction);
   }
   return nullptr;
 }

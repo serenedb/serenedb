@@ -1923,9 +1923,11 @@ void JSONFunctions::RegisterJSONCreateCastFunctions(BuiltinFunctions& loader) {
       }
     }();
     // We prefer going to JSON over going to VARCHAR if a function can do either
-    const auto source_to_json_cost = std::max<int64_t>(
-      loader.Casts().ImplicitCastCost(source_type, LogicalType::VARCHAR) - 1,
-      0);
+    static constexpr int64_t kCostBelowText = 148;
+    const auto to_text =
+      loader.Casts().ImplicitCastCost(source_type, LogicalType::VARCHAR);
+    const auto source_to_json_cost =
+      to_text < 0 ? kCostBelowText : std::max<int64_t>(to_text - 1, 0);
     loader.AddCastFunction(source_type, LogicalType::JSON(), AnyToJSONCastBind,
                            source_to_json_cost);
   }

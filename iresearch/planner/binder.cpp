@@ -721,7 +721,7 @@ void Binder::AllowLocation(std::string_view location) {
 std::unique_ptr<Expression> Binder::BindName(std::string_view text,
                                              std::unique_ptr<Expression> cast) {
   const auto* constant = KnownText(text);
-  if (!constant) {
+  if (!constant || constant->cast) {
     return cast;
   }
   if (const auto oid = constant->reference.oid; oid != 0) {

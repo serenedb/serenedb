@@ -57,3 +57,30 @@ SELECT '__atn_x'::regtype AS x, '__atn_x_1'::regtype AS y, '_atn_w_1'::regtype A
 ----
 x	y	w	none
 atn_x[]	_atn_x[]	atn_w[]	NULL
+
+# Names that differ only in leading underscores are found at once, however many
+# there are.
+statement ok
+SET statement_timeout = '20s';
+
+foreach name atn_u _atn_u __atn_u ___atn_u ____atn_u _____atn_u ______atn_u _______atn_u ________atn_u _________atn_u __________atn_u ___________atn_u ____________atn_u _____________atn_u ______________atn_u _______________atn_u
+
+statement ok
+CREATE TYPE ${name} AS (x int);
+
+endloop
+
+query
+SELECT count(*) AS types, count(DISTINCT typname) AS names FROM pg_type WHERE typname LIKE '%atn\_u%';
+----
+types	names
+32	32
+
+query
+SELECT '__________atn_u'::regtype AS type, '________________atn_u'::regtype AS array_type, to_regtype('_________________atn_u') AS none;
+----
+type	array_type	none
+__________atn_u	atn_u[]	NULL
+
+statement ok
+RESET statement_timeout;

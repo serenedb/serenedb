@@ -140,7 +140,7 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
   virtual void AddNotice(irs::pg::SqlErrorData notice) = 0;
   virtual void WarnUserNoThrow(irs::pg::SqlErrorData warning) noexcept = 0;
   virtual void OnSettingChange(std::string_view name, SetScope scope,
-                               const Value& previous);
+                               OwnSetting previous);
   virtual void OnQueryBegin() {}
   virtual void OnQueryEnd() {}
   virtual void OnBoundPlan(std::unique_ptr<LogicalOperator>& plan) {}

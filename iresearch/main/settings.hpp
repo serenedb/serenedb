@@ -107,7 +107,7 @@ struct Settings {
   static void ResetAll(ClientContext& context, SetScope scope, bool discard);
   static void KeepAsDefault(ClientContext& context, std::string_view name);
   static void Restore(ClientContext& context, std::string_view name,
-                      const Value& previous);
+                      const OwnSetting& previous);
 
   static Value FormatDisplayValue(ClientContext& context, const Value& value);
   static std::optional<std::string> ShownText(ClientContext& context,

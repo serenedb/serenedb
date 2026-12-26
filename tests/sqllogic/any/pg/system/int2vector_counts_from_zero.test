@@ -84,3 +84,58 @@ SELECT array_position(ARRAY[3, 4], 4) AS of_array, array_positions(ARRAY[3, 4, 3
 ----
 of_array	places	lower	slice
 2	{1,3}	1	{3,4}
+
+# There is nothing before place 0, neither for one element nor for a slice.
+query
+SELECT i, v[i] AS one, v[i:] AS rest, v[:i] AS up_to, v[i:i] AS slice
+FROM (SELECT '3 4 5'::int2vector AS v) t, unnest(ARRAY[-2, -1, 0, 2, 3, NULL]) i ORDER BY i;
+----
+i	one	rest	up_to	slice
+-2	NULL	{3,4,5}	{}	{}
+-1	NULL	{3,4,5}	{}	{}
+0	3	{3,4,5}	{3}	{3}
+2	5	{5}	{3,4,5}	{5}
+3	NULL	{}	{3,4,5}	{}
+NULL	NULL	NULL	NULL	NULL
+
+query
+SELECT v[-2] AS before, v['0'] AS written, v[-2:1] AS from_before, v[0:-2] AS none, v[-2147483648:1] AS low, v[0:2147483647] AS high, v[2147483647] AS far, v[NULL:1] AS unknown
+FROM (SELECT '3 4 5'::int2vector AS v) t;
+----
+before	written	from_before	none	low	high	far	unknown
+NULL	3	{3,4}	{}	{3,4}	{3,4,5}	NULL	NULL
+
+query
+SELECT ('3 4 5'::int2vector)[0] AS first, ('3 4 5'::int2vector)[2] AS last, ('3'::oidvector)[0] AS only, ('3'::oidvector)[1] AS none;
+----
+first	last	only	none
+3	5	3	NULL
+
+# A parameter whose type is left open counts in the same way.
+statement ok
+PREPARE ivz_key AS SELECT a.attname FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[$1]
+WHERE i.indrelid = 'ivz_t'::regclass;
+
+query
+EXECUTE ivz_key(0);
+----
+attname
+b
+
+query
+EXECUTE ivz_key(1);
+----
+attname
+a
+
+statement ok
+PREPARE ivz_slice AS SELECT ('3 4 5'::int2vector)[$1:$2] AS slice;
+
+query
+EXECUTE ivz_slice(0, 1);
+----
+slice
+{3,4}
+
+statement ok
+DEALLOCATE ALL;

@@ -25,6 +25,7 @@
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/function/scalar/struct_utils.hpp"
 #include "iresearch/function/variant/variant_shredding.hpp"
+#include "iresearch/pg/types/logical.hpp"
 #include "iresearch/planner/expression/list.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/utils/down_cast.hpp"
@@ -250,6 +251,7 @@ static bool TryFoldNestedValue(ClientContext& context, const Expression& expr,
     auto& index = values[1];
     if (name == "struct_extract" ||
         index.type().id() != LogicalTypeId::BIGINT ||
+        irs::pg::IsCatalogVector(input.type()) ||
         ListType::GetChildType(input.type()) != return_type) {
       return false;
     }

@@ -696,12 +696,13 @@ NamedType Search::ProbeType(const CatalogVersion& version, Oid schema,
   if (const auto* found = Probe(version, {schema, NameSet::Types, name})) {
     return {.object = found};
   }
+  ArrayNames known;
   for (const auto other : ElementNamesOf(name)) {
     const auto* element = Probe(version, {schema, NameSet::Types, other});
     if (!element) {
       continue;
     }
-    const auto array = ArrayTypeName(version, *element);
+    const auto array = ArrayTypeName(version, *element, known);
     if (_any_case ? absl::EqualsIgnoreCase(array, name) : array == name) {
       return {.object = element, .array = true};
     }

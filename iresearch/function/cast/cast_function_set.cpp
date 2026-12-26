@@ -91,7 +91,7 @@ BoundCastInfo CastFunctionSet::GetCastFunction(
   }
 
   if (source.id() == LogicalTypeId::VARCHAR && source.IsNamed() &&
-      !source.IsJSONType()) {
+      !source.IsJSONType() && target.id() != LogicalTypeId::UNION) {
     return DefaultCasts::Reinterpreting(
       GetCastFunction(source.WithoutName(), target, get_input));
   }
@@ -211,16 +211,8 @@ struct MapCastInfo : public BindCastInfo {
     auto source_type_entry = source_type_entries.find(source);
     if (source_type_entry != source_type_entries.end()) {
       auto entry = GetTargetEntry(source_type_entry->second, target);
-      if (entry) {
+      if (entry || !HasFamilyKey(source.id())) {
         return entry;
-      }
-    }
-    if (!HasFamilyKey(source.id())) {
-      if (source.IsNamed() && target.IsJSONType()) {
-        return GetEntry(source.WithoutName(), target);
-      }
-      if (source_type_entry != source_type_entries.end()) {
-        return nullptr;
       }
     }
     source_type_entry = RelaxedTypeMatch(source_type_entries, source);
@@ -387,6 +379,10 @@ static BoundCastInfo MapCastFunction(BindCastInput& input,
   D_ASSERT(input.info);
   auto& map_info = downCast<MapCastInfo>(*input.info);
   auto entry = map_info.GetEntry(source, target);
+  if (!entry && source.IsNamed() && target.IsJSONType() &&
+      !HasFamilyKey(source.id())) {
+    entry = map_info.GetEntry(source.WithoutName(), target);
+  }
   if (entry) {
     if (entry->bind_function) {
       return entry->bind_function(input, source, target);

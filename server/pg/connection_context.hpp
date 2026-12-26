@@ -220,7 +220,7 @@ class ConnectionContext final : public duckdb::ClientContext {
   void AddNotice(irs::pg::SqlErrorData notice) final;
   void WarnUserNoThrow(irs::pg::SqlErrorData warning) noexcept final;
   void OnSettingChange(std::string_view name, duckdb::SetScope scope,
-                       const duckdb::Value& previous) final;
+                       duckdb::OwnSetting previous) final;
   void OnQueryBegin() final;
   void OnQueryEnd() final;
   void OnBoundPlan(std::unique_ptr<duckdb::LogicalOperator>& plan) final;
@@ -236,7 +236,7 @@ class ConnectionContext final : public duckdb::ClientContext {
   };
 
   struct SavedSetting {
-    duckdb::Value value;
+    duckdb::OwnSetting own;
     catalog::Oid session_role = 0;
     catalog::Oid chosen_role = 0;
   };
@@ -256,7 +256,7 @@ class ConnectionContext final : public duckdb::ClientContext {
   std::string LogText(const irs::pg::SqlErrorData& notice) const;
   void QueueForClient(irs::pg::SqlErrorData notice);
 
-  void Save(std::string_view name, bool is_local, duckdb::Value previous);
+  void Save(std::string_view name, bool is_local, duckdb::OwnSetting previous);
   void Restore(std::string_view name, const SavedSetting& saved) noexcept;
 
   const std::string _user;

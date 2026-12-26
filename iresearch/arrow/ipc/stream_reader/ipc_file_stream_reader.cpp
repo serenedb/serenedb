@@ -265,7 +265,7 @@ bool IPCFileStreamReader::TryIndexStream() {
 			break;
 		}
 		const auto header_size = sizeof(prefix) + static_cast<idx_t>(prefix.metadata_size);
-		if (header_size > file_size - offset || header_size > static_cast<idx_t>(NumericLimits<int32_t>::Maximum()) ||
+		if (header_size > file_size - offset || header_size > static_cast<idx_t>(std::numeric_limits<int32_t>::max()) ||
 		    !read_header(offset, header_size) || scratch.type != ArrowIpcMessageType::RECORD_BATCH) {
 			return false;
 		}

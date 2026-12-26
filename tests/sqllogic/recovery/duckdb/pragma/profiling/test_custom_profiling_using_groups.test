@@ -13,10 +13,10 @@ control substitution on
 
 # Test wildcard: all metrics
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SET tracked_metrics = ['*'];
@@ -35,8 +35,7 @@ SELECT unnest(current_setting('tracked_metrics')::VARCHAR[]) ORDER BY ALL;
 statement ok
 CREATE OR REPLACE TABLE metrics_output AS SELECT * FROM '${__TEST_DIR__}/profiling_output.json';
 
-# a query's profile has no parser.total_time: https://github.com/serenedb/serenedb/issues/3718
-statement error
+statement ok
 SELECT operator[1].extra_info,
 	optimizer,
 	optimizer.total_time,
@@ -58,16 +57,13 @@ SELECT operator[1].extra_info,
 	system.peak_temp_dir_size,
 	system.total_memory_allocated
 FROM metrics_output;
-----
-<REGEX>:.*Referenced table "parser" not found.*
-
 
 # Test query.* glob: query metrics only
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SET tracked_metrics = ['query.*'];
@@ -96,10 +92,10 @@ FROM metrics_output;
 
 # Test system.* glob: system metrics only
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SET tracked_metrics = ['system.*'];
@@ -127,10 +123,10 @@ FROM metrics_output;
 
 # Test storage.* glob: storage metrics only
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SET tracked_metrics = ['storage.*'];
@@ -156,10 +152,10 @@ f
 
 # Test operator.* glob: operator metrics only
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SET tracked_metrics = ['operator.*'];
@@ -189,10 +185,10 @@ FROM (
 
 # Test optimizer.* glob: individual optimizer timings only
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SET tracked_metrics = ['optimizer.*'];
@@ -216,10 +212,10 @@ SELECT optimizer FROM metrics_output;
 
 # Test combined globs: optimizer.* and parser.*
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SET tracked_metrics = ['optimizer.*', 'parser.*', 'physical_planner.*', 'planner.*'];
@@ -241,8 +237,7 @@ planner.*
 statement ok
 CREATE OR REPLACE TABLE metrics_output AS SELECT * FROM '${__TEST_DIR__}/profiling_output.json';
 
-# a query's profile has no parser.total_time: https://github.com/serenedb/serenedb/issues/3718
-statement error
+statement ok
 SELECT optimizer.total_time,
 	optimizer,
 	parser.total_time,
@@ -253,16 +248,13 @@ SELECT optimizer.total_time,
 	planner.binding_time,
 	planner.total_time
 FROM metrics_output;
-----
-<REGEX>:.*Referenced table "parser" not found.*
-
 
 # Test multiple globs combined
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SET tracked_metrics = ['io.*', 'operator.*', 'query.*', 'storage.*', 'system.*'];
@@ -301,10 +293,10 @@ FROM metrics_output;
 
 # Test phase timing globs combined with execution
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SET tracked_metrics = ['optimizer.*', 'parser.*', 'physical_planner.*', 'planner.*', 'system.*', 'storage.*'];
@@ -328,8 +320,7 @@ system.*
 statement ok
 CREATE OR REPLACE TABLE metrics_output AS SELECT * FROM '${__TEST_DIR__}/profiling_output.json';
 
-# a query's profile has no parser.total_time: https://github.com/serenedb/serenedb/issues/3718
-statement error
+statement ok
 SELECT optimizer.total_time,
 	optimizer,
 	parser.total_time,
@@ -344,5 +335,3 @@ SELECT optimizer.total_time,
 	system.peak_temp_dir_size,
 	system.total_memory_allocated
 FROM metrics_output;
-----
-<REGEX>:.*Referenced table "parser" not found.*

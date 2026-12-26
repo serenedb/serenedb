@@ -45,7 +45,7 @@ Dense searches also use an index that you create with SQL, whatever its name, as
 The store checks for its index and the index's type once, on the first search, and remembers the answer. [`apply_vector_index()`](#apply_vector_index) and [`drop_vector_index()`](#drop_vector_index) update it. If the index is dropped in another way, for example with SQL or through another store object, every dense search of a store that has already used the index fails:
 
 ```text
-Table with name my_docslangchainvectorindex does not exist!
+relation "my_docslangchainvectorindex" does not exist
 ```
 
 Create the store again, or call one of the two methods on it.

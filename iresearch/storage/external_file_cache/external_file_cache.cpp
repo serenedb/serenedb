@@ -4,7 +4,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parallel/task.hpp"
 #include "iresearch/parallel/task_executor.hpp"
@@ -13,27 +13,13 @@
 #include "iresearch/utils/crypto_hash.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/base/dynamic_annotations.h>
 #include <absl/cleanup/cleanup.h>
 #include <bit>
 #include <cstring>
 
-#if defined(__has_feature)
-#if __has_feature(memory_sanitizer)
-#include <sanitizer/msan_interface.h>
-#endif
-#endif
-
 namespace duckdb {
-
 namespace {
-
-void UnpoisonPastEnd(data_ptr_t data, idx_t size) {
-#if defined(__has_feature)
-#if __has_feature(memory_sanitizer)
-	__msan_unpoison(data, size);
-#endif
-#endif
-}
 
 constexpr idx_t MAX_IN_FLIGHT = 16 * ExternalFileCache::MAX_FILE_IN_FLIGHT;
 
@@ -162,7 +148,7 @@ void ExternalFileCacheBlocks::ForEach(FUNC &&callback) {
 
 ExternalFileCacheBlocks::ExternalFileCacheBlocks(idx_t block_size, idx_t file_size)
     : block_shift(NumericCast<uint8_t>(std::countr_zero(block_size))) {
-	D_ASSERT(IsPowerOfTwo(block_size));
+	D_ASSERT(std::has_single_bit(block_size));
 	auto directory = std::make_unique<Directory>(std::max<idx_t>(1, (BlockCountOf(file_size) + CHUNK - 1) / CHUNK));
 	current.store(directory.get(), std::memory_order_release);
 	absl::MutexLock guard(lock);
@@ -527,9 +513,8 @@ FilePin ExternalFileCacheAppender::ShareWindow(idx_t count) {
 
 void ExternalFileCacheAppender::Finish(const std::string &version_tag, timestamp_t last_modified) {
 	if (current.IsValid()) {
-		const auto &blocks = file->Blocks();
-		const auto end = blocks.OffsetInBlock(size);
-		UnpoisonPastEnd(current.GetDataMutable() + end, blocks.BlockSize() - end);
+		ABSL_ANNOTATE_MEMORY_IS_INITIALIZED(current.GetDataMutable() + file->Blocks().OffsetInBlock(size),
+		                                    file->Blocks().BlockSize() - file->Blocks().OffsetInBlock(size));
 		current.Reset();
 	}
 	if (!file->IsUnbacked()) {
@@ -616,24 +601,20 @@ private:
 // ExternalFileCache
 //===--------------------------------------------------------------------===//
 
-ExternalFileCache::ExternalFileCache(DatabaseInstance &db_p)
-    : db(db_p), buffer_manager(BufferManager::GetBufferManager(db_p)) {
+ExternalFileCache::ExternalFileCache()
+    : buffer_manager(irs::Runtime::Get().Buffers()) {
 }
 
 ExternalFileCache::~ExternalFileCache() {
 	StopFetching();
 }
 
-ExternalFileCache &ExternalFileCache::Get(DatabaseInstance &db) {
-	return db.GetExternalFileCache();
-}
-
 ExternalFileCache &ExternalFileCache::Get(ClientContext &context) {
-	return context.db->GetExternalFileCache();
+	return irs::Runtime::Get().FileCache();
 }
 
-FilePin ExternalFileCache::AllocateUncached(DatabaseInstance &db, idx_t size) {
-	auto buffer = BufferManager::GetBufferManager(db).Allocate(MemoryTag::EXTERNAL_FILE_CACHE, size);
+FilePin ExternalFileCache::AllocateUncached(idx_t size) {
+	auto buffer = irs::Runtime::Get().Buffers().Allocate(MemoryTag::EXTERNAL_FILE_CACHE, size);
 	buffer.GetBlockHandle()->GetMemory().SetDestroyBufferUpon(DestroyBufferUpon::UNPIN);
 	const auto data = buffer.GetFileBuffer().InternalBuffer();
 	return FilePin(std::move(buffer), data, size);
@@ -678,7 +659,7 @@ std::optional<ExternalFileCache::FileRecord> ExternalFileCache::NewVersion(FileR
 		replaced = std::move(record);
 	} else if (files.size() >= sweep_at) {
 		sweep = true;
-		sweep_at = NumericLimits<idx_t>::Maximum();
+		sweep_at = std::numeric_limits<idx_t>::max();
 	}
 	record =
 	    FileRecord {info, std::make_shared<ExternalFileCacheBlocks>(block_size, info.validation.file_size.GetIndex())};
@@ -929,7 +910,7 @@ void ExternalFileCache::WaitForLoad(BlockMemory &memory) {
 	if (fetch) {
 		fetch->Run();
 	}
-	auto &scheduler = TaskScheduler::GetScheduler(db);
+	auto &scheduler = irs::Runtime::Get().Scheduler();
 	while (!scheduler.HasWorkers() && memory.IsLoading()) {
 		std::shared_ptr<Task> task;
 		if (!TakeFetchTask(task)) {
@@ -992,7 +973,7 @@ FilePin ExternalFileCache::PinCopy(InputFile &file, idx_t offset, idx_t size) {
 		MarkUnused(file, offset, size);
 	};
 	if (file.ReuseForbidden()) {
-		auto result = AllocateUncached(db, size);
+		auto result = AllocateUncached(size);
 		read(result.GetDataMutable());
 		return result;
 	}
@@ -1084,7 +1065,7 @@ void ExternalFileCache::Fetch(InputFile &file, idx_t first_block, std::span<opti
 		}
 		D_ASSERT(block_bytes <= loads[i]->buffer->Size());
 		auto data = loads[i]->buffer->GetDataMutable();
-		UnpoisonPastEnd(data + block_bytes, claimed[i]->GetMemoryUsage() - block_bytes);
+		ABSL_ANNOTATE_MEMORY_IS_INITIALIZED(data + block_bytes, claimed[i]->GetMemoryUsage() - block_bytes);
 		targets.push_back({data, block_bytes});
 	}
 	// hands out the first [count] blocks of the request, whose bytes are in
@@ -1320,7 +1301,7 @@ FilePin ExternalFileCache::PinBytes(InputFile &file, idx_t offset, idx_t size) {
 		return pin;
 	}
 	auto pins = PinRange(file, offset, size);
-	auto result = AllocateUncached(db, size);
+	auto result = AllocateUncached(size);
 	idx_t done = 0;
 	for (auto &pin : pins) {
 		memcpy(result.GetDataMutable() + done, pin.Ptr(), pin.Size());
@@ -1373,7 +1354,7 @@ void ExternalFileCache::FetchConcurrently(InputFile &file, std::vector<RunPlan> 
 		}
 		return;
 	}
-	auto fetch = std::make_shared<ConcurrentFetch>(TaskScheduler::GetScheduler(db), file.shared_from_this(),
+	auto fetch = std::make_shared<ConcurrentFetch>(irs::Runtime::Get().Scheduler(), file.shared_from_this(),
 	                                               plans.size(), pins.size());
 	for (auto &plan : plans) {
 		auto &claimed = fetch->claimed.emplace_back(std::move(plan.claimed));
@@ -1397,7 +1378,7 @@ void ExternalFileCache::FetchConcurrently(InputFile &file, std::vector<RunPlan> 
 			absl::MutexLock guard(fetch_lock);
 			if (!stopped) {
 				if (!fetch_tasks) {
-					fetch_tasks = std::make_unique<TaskExecutor>(TaskScheduler::GetScheduler(db), TaskSchedulerType::ASYNC);
+					fetch_tasks = std::make_unique<TaskExecutor>(irs::Runtime::Get().Scheduler(), TaskSchedulerType::ASYNC);
 				}
 				fetch_tasks->ScheduleTask([fetch]() { fetch->executor.Join(); }, "ExternalFileCacheFetchTask");
 				fetch.reset();
@@ -1591,7 +1572,7 @@ void ExternalFileCache::ReadInto(InputFile &file, idx_t offset, data_ptr_t targe
 		read_piece(offset, size);
 		return;
 	}
-	TaskExecutor executor(TaskScheduler::GetScheduler(db), TaskScheduler::CurrentAccount(), TaskSchedulerType::ASYNC);
+	TaskExecutor executor(irs::Runtime::Get().Scheduler(), TaskScheduler::CurrentAccount(), TaskSchedulerType::ASYNC);
 	for (idx_t done = 0; done < size; done += piece_bytes) {
 		executor.ScheduleTask(
 		    [&read_piece, piece_offset = offset + done, piece_size = std::min(piece_bytes, size - done)]() {
@@ -1613,7 +1594,7 @@ void ExternalFileCache::ScheduleFetch(InputFile &file, idx_t first_block, std::v
 		return;
 	}
 	if (!fetch_tasks) {
-		fetch_tasks = std::make_unique<TaskExecutor>(TaskScheduler::GetScheduler(db), TaskSchedulerType::ASYNC);
+		fetch_tasks = std::make_unique<TaskExecutor>(irs::Runtime::Get().Scheduler(), TaskSchedulerType::ASYNC);
 	}
 	// the tasks keep the file open
 	const auto held = file.shared_from_this();
@@ -1732,7 +1713,7 @@ std::vector<CachedFileInformation> ExternalFileCache::GetCachedFileInformation()
 }
 
 idx_t ExternalFileCache::NewBlockSize() const {
-	return Settings::Get<ExternalFileCacheRemoteMinBlockSizeSetting>(db);
+	return Settings::Get<ExternalFileCacheRemoteMinBlockSizeSetting>(irs::Runtime::Get().Config());
 }
 
 void ExternalFileCache::ReadSource(InputFile &file, FileHandle &source, std::span<const FileReadTarget> targets,
@@ -1773,8 +1754,8 @@ void ExternalFileCache::ReadSource(InputFile &file, FileHandle &source, std::spa
 }
 
 idx_t ExternalFileCache::PieceBlocks(const InputFile &file) const {
-	const idx_t piece = file.Info().on_disk ? Settings::Get<ExternalFileCacheLocalMaxBlockSizeSetting>(db)
-	                                        : Settings::Get<ExternalFileCacheRemoteMaxBlockSizeSetting>(db);
+	const idx_t piece = file.Info().on_disk ? Settings::Get<ExternalFileCacheLocalMaxBlockSizeSetting>(irs::Runtime::Get().Config())
+	                                        : Settings::Get<ExternalFileCacheRemoteMaxBlockSizeSetting>(irs::Runtime::Get().Config());
 	return std::max<idx_t>(1, file.Blocks().BlockOf(std::min(piece, MAX_REQUEST)));
 }
 

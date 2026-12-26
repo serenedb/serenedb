@@ -41,6 +41,12 @@ Give the path of a `.metadata.json` file. A path to the table's folder fails whe
 ERROR:  Failed to read iceberg table. No version was provided and no version-hint could be found, globbing the filesystem to locate the latest version is disabled by default as this is considered unsafe and could result in reading uncommitted data. To enable this use 'SET unsafe_enable_version_guessing = true;'
 ```
 
+To read a table that was copied or moved after it was written, pass `allow_moved_paths = true`. Its files are then found by their place in the table: `orders/metadata/v2.metadata.json` selects that snapshot and reads its files under `orders/`. The same holds for a metadata file directly in `orders/`, and for one in the directory the table's `write.metadata.path` names inside `orders/`. A file recorded outside the table's location is looked up by its last `data/` or `metadata/` directory; one with neither fails the scan with `Could not create full path from Iceberg Path (…) and the relative path (…)`.
+
+### Save a scan plan for a copied table
+
+When you call `iceberg_scan_plan` with `allow_moved_paths = true`, the plan includes an extra `original_file_path` column. Keep it when passing tasks to `iceberg_scan_tasks`. The data and delete files open at their new locations, but position deletes still identify rows by the original data path. Without the column, a task fails if its delete file names the data file it belongs to. If the delete file names none, it is not applied: the rows it deletes are returned, without an error. A plan can include snapshots from before an upgrade to Iceberg v3, when row IDs were absent.
+
 ## Attach an Iceberg REST catalog
 
 A REST catalog needs two sets of credentials:
@@ -61,6 +67,32 @@ The sections below list every supported method for both, what each is for, and w
 | A local catalog without security (docker-compose, CI)               | none                                                                         | [no authentication](#no-authentication)                       |
 
 For production, use machine identities that SereneDB can renew on its own: service accounts, OAuth2 clients and SigV4 keys. Credentials that come from a person's login, and tokens pasted by hand, are for development.
+
+### Options of a catalog server {#catalog-options}
+
+The `OPTIONS` of an `iceberg_fdw` server take the credentials described in the next sections, the options of every server, such as `secret`, `read_only` and [`max_staleness`](../../reference/sql/statements/create-server.md#options), and the ones in this table. [`ATTACH`](../../reference/sql/statements/attach.md) takes the same options in its list.
+
+| Option | Meaning | Default |
+| --- | --- | --- |
+| `warehouse` | The warehouse of the catalog: its name, the ARN of a table bucket for S3 Tables, or an account or catalog for Glue | The catalog picks one |
+| `uri` | The address of the REST API | Required, except with `endpoint_type` |
+| `endpoint_type` | `s3_tables` or `glue` finds the address of the AWS service and signs the requests, see [AWS SigV4](#aws-sigv4-s3-tables-and-glue) | `rest` |
+| `authorization_type` | How SereneDB identifies itself: `oauth2`, `google`, `sigv4` or `none`. It cannot be combined with `endpoint_type` | `oauth2` |
+| `access_delegation_mode` | `vended_credentials` asks the catalog for storage credentials with each table; `none` reads and writes the data files with [your own secret](#bring-your-own-storage-secret) | `vended_credentials` |
+| `default_schema` | The namespace that `USE` of the server makes current. A missing one fails the statement that creates the server | None |
+| `support_nested_namespaces` | Lists namespaces inside of namespaces too, as schemas such as `"sales.eu"` | `false` |
+| `table_resolution` | What a listing such as `sdb_columns()` shows of a table: with `lazy` its columns as of its last use, and none before the first; `eager` reads every table for each listing, one request per table | `lazy` |
+| `default_region` | The region of the data files for credentials that name none | None |
+| `sigv4_service`, `sigv4_region` | The service and the region in the signature of a request with `sigv4` | Those of the AWS endpoint, when `endpoint_type` names one |
+| `extra_http_headers` | Headers that every request to the catalog carries, as the text of a map: `'{x-goog-user-project=my-project}'` | None |
+| `stage_create_tables` | Creates a table together with its first rows, at the `COMMIT`. With `false`, `CREATE TABLE` creates it in the catalog at once, and a `ROLLBACK` leaves it there | `true`, and `false` with `endpoint_type` |
+| `skip_create_table_metadata_updates` | Together with `stage_create_tables 'false'`: does not send the definition of a new table again with its first rows, for catalogs that refuse that | `false` |
+| `disable_multi_table_commit` | Never commits several tables with one request. A transaction that changes a second table then fails | `false`, when the catalog offers such commits |
+| `remove_files_on_delete` | Removes the files that a failed or rolled back statement wrote | `true`, and `false` with `endpoint_type` |
+| `purge_requested` | `DROP TABLE` asks the catalog to delete the files of the table too | `false`, and `true` with `endpoint_type` |
+| `default_table_location_from_namespace` | Puts a table that is created without a location below the `location` property of its namespace | `false` |
+| `use_metadata_location` | Reads the metadata of a table from its file instead of the answer of the catalog | `false` |
+| `encode_entire_prefix` | Sends the prefix that the catalog configures as one path segment, with its slashes encoded | `false` |
 
 ## Catalog authentication methods
 

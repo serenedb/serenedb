@@ -1,4 +1,7 @@
-#include "iresearch/iceberg/iceberg_options.hpp"
+#include "iresearch/iceberg/planning/snapshot/iceberg_snapshot_lookup.hpp"
+
+#include "iresearch/common/exception.hpp"
+#include "iresearch/common/types/value.hpp"
 
 namespace duckdb {
 
@@ -15,7 +18,7 @@ IcebergSnapshotLookup IcebergSnapshotLookup::FromTimestamp(timestamp_ms_t snapsh
 	return IcebergSnapshotLookup(SnapshotFromTimestamp(snapshot_timestamp));
 }
 
-IcebergSnapshotLookup IcebergSnapshotLookup::FromAtClause(optional_ptr<BoundAtClause> at) {
+IcebergSnapshotLookup IcebergSnapshotLookup::FromAtClause(const BoundAtClause *at) {
 	if (!at) {
 		return FromLatest();
 	}
@@ -26,13 +29,13 @@ IcebergSnapshotLookup IcebergSnapshotLookup::FromAtClause(optional_ptr<BoundAtCl
 	if (value.IsNull()) {
 		throw InvalidInputException("NULL values can not be used as the 'unit' of a time travel clause");
 	}
-	if (unit == "version") {
+	if (unit == "VERSION") {
 		return FromSnapshotId(value.DefaultCastAs(LogicalType::BIGINT).GetValue<int64_t>());
-	} else if (unit == "timestamp") {
+	} else if (unit == "TIMESTAMP") {
 		return FromTimestamp(value.DefaultCastAs(LogicalType::TIMESTAMP_MS).GetValue<timestamp_ms_t>());
 	} else {
 		throw InvalidInputException(
-		    "Unit '%s' for time travel is not valid, supported options are 'version' and 'timestamp'",
+		    "Unit '%s' for time travel is not valid, supported options are 'VERSION' and 'TIMESTAMP'",
 		    unit.GetIdentifierName());
 	}
 }

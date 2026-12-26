@@ -22,19 +22,14 @@
 #pragma once
 
 #include <cstdint>
+#include <iresearch/runtime/async_runtime.hpp>
 #include <optional>
 #include <string>
 
-#include "catalog/boot.h"
-#include "catalog/database_directory.h"
+#include "catalog/directory.h"
 #include "search/engine.h"
 #include "server/utils/lockfile.h"
 
-namespace irs {
-
-class Runtime;
-
-}  // namespace irs
 namespace sdb {
 
 struct StorageConfig {
@@ -51,27 +46,26 @@ StorageConfig ReadStorageConfig();
 
 class Storage final {
  public:
-  Storage(irs::Runtime& runtime, const StorageConfig& config);
+  Storage(irs::AsyncRuntime& runtime, const StorageConfig& config);
   ~Storage();
 
   bool Close() noexcept;
 
  private:
   enum class State : uint8_t {
-    kStarting,
-    kRunning,
-    kClosed,
+    Starting,
+    Running,
+    Closed,
   };
 
   void Lock(const catalog::ServerDirectory& layout);
 
-  irs::Runtime& _runtime;
+  irs::AsyncRuntime& _runtime;
   FileLock _lock;
   std::optional<catalog::LockedOwner> _wal_owner;
   std::optional<catalog::LockedOwner> _temp_owner;
   search::SearchEngine _search;
-  catalog::ServerDirectory _layout;
-  State _state = State::kStarting;
+  State _state = State::Starting;
 };
 
 }  // namespace sdb

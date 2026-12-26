@@ -87,7 +87,7 @@ sr_grp	sr_grp	postgres	off
 statement error
 SELECT * FROM sr_secret;
 ----
-db error: ERROR: Table with name sr_secret does not exist!<slt:ignore>
+db error: ERROR: relation "sr_secret" does not exist<slt:ignore>
 
 
 # A table granted to sr_grp stays readable under the switched role.

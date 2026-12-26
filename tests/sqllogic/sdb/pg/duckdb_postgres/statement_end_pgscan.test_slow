@@ -42,6 +42,27 @@ x
 42
 
 query
+SELECT * FROM postgres_query('ste_${__DATABASE__}', 'SELECT 42' || chr(12288) || '/* note */') AS q(x);
+----
+x
+42
+
+query
+SELECT * FROM postgres_query('ste_${__DATABASE__}', 'SELECT 42' || chr(160) || '-- note') AS q(x);
+----
+x
+42
+
+query
+SELECT x = 'é' || chr(12288) AS same, y FROM postgres_query('ste_${__DATABASE__}', 'SELECT ''é' || chr(12288) || ''' AS x, 1 AS y' || chr(12288) || '/* é */' || chr(12288));
+----
+same	y
+t	1
+
+statement ok
+CALL postgres_execute('ste_${__DATABASE__}', 'CREATE TEMP TABLE ste_t (i int)' || chr(12288) || '/* note */');
+
+query
 SELECT * FROM postgres_query('ste_${__DATABASE__}', 'SELECT ''a; -- b'' AS x');
 ----
 x

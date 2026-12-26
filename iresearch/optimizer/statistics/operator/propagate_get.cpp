@@ -9,6 +9,7 @@
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/table_filter.hpp"
+#include "iresearch/planner/table_filter_state.hpp"
 
 namespace duckdb {
 
@@ -36,8 +37,7 @@ FilterPropagateResult StatisticsPropagator::PropagateTableFilter(ColumnBinding s
 
 	// Check statistics BEFORE HandleFilter (CheckStatistics needs pre-update stats)
 	auto check_result = filter.Cast<ExpressionFilter>().CheckStatistics(stats);
-	const bool holds_for_all_but_null =
-	    stats.CanHaveNull() && filter.Cast<ExpressionFilter>().HoldsForAllButNull(context, stats);
+	const auto initial_stats = stats.Copy();
 
 	// Save original expression for stats update (HandleFilter may modify filter_expr)
 	auto original_expr = expr_filter.expr->Copy();
@@ -58,10 +58,13 @@ FilterPropagateResult StatisticsPropagator::PropagateTableFilter(ColumnBinding s
 		// For NO_PRUNING_POSSIBLE, the caller calls UpdateFilterStatistics which handles stats update
 		propagate_result = check_result;
 	}
-	if (propagate_result == FilterPropagateResult::FILTER_TRUE_OR_NULL && !holds_for_all_but_null) {
-		return FilterPropagateResult::NO_PRUNING_POSSIBLE;
+	if (propagate_result != FilterPropagateResult::FILTER_TRUE_OR_NULL) {
+		return propagate_result;
 	}
-	return propagate_result;
+	const ExpressionFilter original(std::move(original_expr));
+	auto state = TableFilterState::Initialize(context, original);
+	return original.HoldsForAllButNull(initial_stats, *state) ? propagate_result
+	                                                          : FilterPropagateResult::NO_PRUNING_POSSIBLE;
 }
 
 void StatisticsPropagator::UpdateFilterStatistics(BaseStatistics &input, const TableFilter &filter) {

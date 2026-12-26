@@ -103,19 +103,6 @@ double ColFilterVerify::Share() const {
   return share;
 }
 
-static bool HoldsForAllButNull(duckdb::ClientContext& context,
-                               const irs::ColFilterSpec& spec,
-                               const duckdb::BaseStatistics& stats,
-                               irs::ColFilterStateCache& states) {
-  const auto& filter = spec.filter->Cast<duckdb::ExpressionFilter>();
-  auto valid_stats = stats.Copy();
-  valid_stats.Set(duckdb::StatsInfo::CANNOT_HAVE_NULL_VALUES);
-  return filter.CheckStatistics(valid_stats, states.State(context, filter)) ==
-           duckdb::FilterPropagateResult::FILTER_ALWAYS_TRUE &&
-         !filter.expr->CanThrow() &&
-         !states.AdmitsNull(context, filter, *spec.extract_type);
-}
-
 void ClassifySegmentColFilters(
   const irs::SegmentView& seg, ScanGlobalState& g,
   std::span<const ScanGlobalState::ColFilter> filters,
@@ -172,10 +159,9 @@ void ClassifySegmentColFilters(
       continue;
     }
     const auto& stats = reader->MergedStatistics();
-    const auto verdict =
-      spec.filter->Cast<duckdb::ExpressionFilter>().CheckStatistics(
-        stats, states.State(*g.client_context, *spec.filter));
-    switch (verdict) {
+    const auto& filter = spec.filter->Cast<duckdb::ExpressionFilter>();
+    auto& state = states.State(*g.client_context, filter);
+    switch (filter.CheckStatistics(stats, state)) {
       case duckdb::FilterPropagateResult::FILTER_ALWAYS_FALSE:
       case duckdb::FilterPropagateResult::FILTER_FALSE_OR_NULL:
         out.segment_dead = true;
@@ -188,7 +174,7 @@ void ClassifySegmentColFilters(
         break;
       case duckdb::FilterPropagateResult::FILTER_TRUE_OR_NULL:
         if (!spec.optional && !spec.is_dynamic && spec.not_null &&
-            HoldsForAllButNull(*g.client_context, spec, stats, states)) {
+            filter.HoldsForAllButNull(stats, state)) {
           spec.filter = spec.not_null;
           spec.null_check = irs::NullCheckKind::IsNotNull;
         }

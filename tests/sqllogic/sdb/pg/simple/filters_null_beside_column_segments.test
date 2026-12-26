@@ -24,7 +24,7 @@ query
 SELECT id, s FROM fnbs_t WHERE s.b ORDER BY id;
 ----
 id	s
-1	(t,abc1,(t))
+1	(t,abc1,"(t)")
 2	(t,abc2,"()")
 
 

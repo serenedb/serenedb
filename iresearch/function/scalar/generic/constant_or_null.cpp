@@ -80,6 +80,22 @@ std::unique_ptr<FunctionData> ConstantOrNullBind(BindScalarFunctionInput &input)
 	return std::make_unique<ConstantOrNullBindData>(std::move(value));
 }
 
+FilterPropagateResult ConstantOrNullFilterPrune(const FunctionStatisticsPruneInput &input) {
+	auto &value = input.bind_data->Cast<ConstantOrNullBindData>().value;
+	if (value.type().id() != LogicalTypeId::BOOLEAN || value.IsNull()) {
+		return FilterPropagateResult::NO_PRUNING_POSSIBLE;
+	}
+	bool can_have_null = false;
+	for (idx_t i = 1; i < input.child_stats.size(); i++) {
+		auto stats = input.ChildStats(i);
+		can_have_null |= !stats || stats->CanHaveNull();
+	}
+	if (BooleanValue::Get(value)) {
+		return can_have_null ? FilterPropagateResult::FILTER_TRUE_OR_NULL : FilterPropagateResult::FILTER_ALWAYS_TRUE;
+	}
+	return can_have_null ? FilterPropagateResult::FILTER_FALSE_OR_NULL : FilterPropagateResult::FILTER_ALWAYS_FALSE;
+}
+
 } // namespace
 
 bool ConstantOrNull::IsConstantOrNull(BoundFunctionExpression &expr, const Value &val) {
@@ -96,6 +112,7 @@ ScalarFunction ConstantOrNullFun::GetFunction() {
 	auto fun = ScalarFunction("constant_or_null", {}, LogicalType::ANY, ConstantOrNullFunction);
 	fun.GetSignature().AddParameter("arg1", LogicalType::ANY).AddParameter("arg2", LogicalType::ANY);
 	fun.SetBindCallback(ConstantOrNullBind);
+	fun.SetFilterPruneCallback(ConstantOrNullFilterPrune);
 	fun.GetSignature().AddArgs("args", LogicalType::ANY);
 	return fun;
 }

@@ -554,6 +554,8 @@ void ChangeRemote(duckdb::ClientContext& context, const Object& server,
                   const duckdb::SQLStatement& statement,
                   const RemotePath& target);
 void RemoteChanged(RemoteSession& session, const RemotePath& path);
+void ForgetRemote(duckdb::ClientContext& context, Source& source,
+                  const RemoteObject& object) noexcept;
 void RequireWritable(const RemoteSession& session);
 
 RemoteCall CallOf(duckdb::ClientContext& context, const Object& server);

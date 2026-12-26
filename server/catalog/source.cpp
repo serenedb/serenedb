@@ -1083,6 +1083,16 @@ void RemoteChanged(RemoteSession& session, const RemotePath& path) {
   }
 }
 
+void ForgetRemote(duckdb::ClientContext& context, Source& source,
+                  const RemoteObject& object) noexcept {
+  context.OutdatePlan();
+  if (object.path.empty()) {
+    source.Known().ForgetQuery(object.text);
+  } else {
+    source.Known().Forget(object.path);
+  }
+}
+
 void RequireWritable(const RemoteSession& session) {
   const auto& state = session.State();
   if (state.read_only) {

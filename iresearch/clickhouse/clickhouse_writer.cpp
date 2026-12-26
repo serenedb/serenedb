@@ -67,9 +67,11 @@ std::vector<duckdb::Identifier> NamesOf(const catalog::RemoteObject& object,
 
 class Insert final : public catalog::RemoteSink {
  public:
-  Insert(const ClickHouseChannel& channel, const catalog::RemoteObject& object,
-         std::span<const uint32_t> columns)
-    : _channel{channel},
+  Insert(catalog::RemoteSession& session, const ClickHouseChannel& channel,
+         const catalog::RemoteObject& object, std::span<const uint32_t> columns)
+    : _session{session},
+      _channel{channel},
+      _object{object},
       _writer{_channel.context, SentTypes(object, columns),
               NamesOf(object, columns), _channel.settings.compression} {
     const auto& own = OwnOf(object);
@@ -126,6 +128,9 @@ class Insert final : public catalog::RemoteSink {
     if (_writer.Empty() && _empty_rows.empty()) {
       return;
     }
+    absl::Cleanup failed = [&] {
+      catalog::RemoteChanged(_session, _object.path);
+    };
     ClickHouseExecute(
       _channel, {
                   .op = "inserting",
@@ -136,11 +141,14 @@ class Insert final : public catalog::RemoteSink {
                             : std::vector<std::span<const char>>{_empty_rows},
                   .writes = true,
                 });
+    std::move(failed).Cancel();
     _writer.Clear();
     _empty_rows.clear();
   }
 
+  catalog::RemoteSession& _session;
   const ClickHouseChannel _channel;
+  const catalog::RemoteObject& _object;
   std::string _sql;
   std::string _params = "&query=";
   std::vector<const ClickHouseType*> _checked;
@@ -299,7 +307,7 @@ std::unique_ptr<catalog::RemoteSink> ClickHouseWrite(
   catalog::RemoteSession& session, const ClickHouseChannel& channel,
   const catalog::RemoteObject& object, const catalog::WriteRequest& request) {
   if (request.kind == catalog::WriteKind::Insert) {
-    return std::make_unique<Insert>(channel, object, request.given);
+    return std::make_unique<Insert>(session, channel, object, request.given);
   }
   return std::make_unique<Mutation>(session, channel, object, request);
 }

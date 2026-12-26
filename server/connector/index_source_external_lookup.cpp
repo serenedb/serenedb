@@ -20,6 +20,8 @@
 
 #include "connector/index_source_external_lookup.h"
 
+#include <absl/cleanup/cleanup.h>
+
 #include <iresearch/common/vector/struct_vector.hpp>
 #include <iresearch/common/vector_operations/vector_operations.hpp>
 #include <iresearch/common/vector_size.hpp>
@@ -98,6 +100,9 @@ duckdb::idx_t ExternalLookupIndexSource::Materialize(
   const auto& server = context.View().Get(_fast_path.server);
   auto& session = context.Transaction().Remote(context, server);
   auto call = catalog::CallOf(context, server);
+  absl::Cleanup failed = [&] {
+    catalog::ForgetRemote(context, *session.State().source, *_fast_path.remote);
+  };
   const auto rows =
     session.Fetch(call, *_fast_path.remote, _key, _key_chunk, _columns);
   duckdb::idx_t found = 0;
@@ -115,6 +120,7 @@ duckdb::idx_t ExternalLookupIndexSource::Materialize(
     }
     found += batch;
   }
+  std::move(failed).Cancel();
   _tf_target.SetChildCardinality(found);
 
   RunCastPass(output, found);

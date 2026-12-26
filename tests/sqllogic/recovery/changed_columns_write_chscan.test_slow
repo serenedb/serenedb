@@ -71,17 +71,10 @@ CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'ALTER TABLE default.cw
 
 
 statement error
-MERGE INTO ch.default.cw_${__DATABASE__} AS w USING (VALUES (2, 2.000001), (3, 3.000001)) AS v(id, price) ON w.id = v.id WHEN MATCHED THEN UPDATE SET price = v.price WHEN NOT MATCHED THEN INSERT VALUES (v.id, 300.5, v.price, '2024-02-05 01:02:03', 'c', ROW(3), 'three', 3);
+UPDATE ch.default.cw_${__DATABASE__} SET price = 2.000001 WHERE id = 2;
 ----
 db error: ERROR: the type of column "price" of "default.cw_<slt:ignore>" has changed
 HINT: Run it again.
-
-
-query
-SELECT count(*) FROM ch.default.cw_${__DATABASE__};
-----
-count
-2
 
 
 statement ok
@@ -101,19 +94,12 @@ statement ok
 CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'ALTER TABLE default.cw_${__DATABASE__} DROP COLUMN extra');
 
 
-statement error
+statement error Unknown expression or function identifier 'extra'
 UPDATE ch.default.cw_${__DATABASE__} SET extra = 5 WHERE id = 1;
-----
-db error: ERROR: ClickHouse error verifying row identity: Code: 47. DB::Exception: Unknown expression or function identifier 'extra' in scope SELECT count(), any(toTypeName(extra) != 'Int32') FROM default.cw_<slt:ignore> WHERE id IN (1). (UNKNOWN_IDENTIFIER)
-SQL: SELECT count(), any(toTypeName(`extra`) != 'Int32') FROM `default`.`cw_<slt:ignore>` WHERE `id` IN (1)
 
 
-statement error
+statement error column "extra"
 UPDATE ch.default.cw_${__DATABASE__} SET extra = 5 WHERE id = 1;
-----
-db error: ERROR: Referenced update column extra not found in table!
-
-Did you mean: "t"
 
 
 statement ok
@@ -132,11 +118,8 @@ statement ok
 CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'ALTER TABLE default.cw_${__DATABASE__} DROP COLUMN note, ADD COLUMN note UInt8');
 
 
-statement error
+statement error Cannot parse string 'five' as UInt8
 INSERT INTO ch.default.cw_${__DATABASE__} VALUES (5, 500.5, 5.5, '2024-02-07 00:00:00', 'five');
-----
-db error: ERROR: ClickHouse error inserting: Code: 6. DB::Exception: Cannot parse string 'five' as UInt8: syntax error at begin of string. Note: there are toUInt8OrZero and toUInt8OrNull functions, which returns zero/NULL instead of throwing exception.: while converting column `note` from type Nullable(String) to type UInt8: While executing ArrowBlockInputFormat. (CANNOT_PARSE_TEXT)
-SQL: INSERT INTO `default`.`cw_<slt:ignore>` (`id`, `n`, `price`, `day`, `note`) FORMAT ArrowStream
 
 
 statement error

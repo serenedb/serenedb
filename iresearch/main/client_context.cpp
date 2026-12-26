@@ -516,6 +516,13 @@ bool ClientContext::InterruptPending() const {
   return IsInterrupted() || DeadlinePassed(query_deadline);
 }
 
+void ClientContext::OutdatePlan() noexcept {
+  if (_active_query && _active_query->prepared &&
+      _active_query->prepared->uses) {
+    _active_query->prepared->uses->Outdate();
+  }
+}
+
 SettingLookupResult ClientContext::TryGetCurrentSetting(std::string_view name,
                                                         Value& result) const {
   if (const auto* option = RuntimeConfig::GetOptionByName(name)) {

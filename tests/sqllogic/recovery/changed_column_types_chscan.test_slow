@@ -205,11 +205,8 @@ statement ok
 CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'ALTER TABLE default.ct_${__DATABASE__} RENAME COLUMN extra TO more');
 
 
-statement error
+statement error Unknown expression identifier 'extra'
 SELECT extra FROM ch.default.ct_${__DATABASE__} WHERE id = 1;
-----
-db error: ERROR: ClickHouse error running a scan: Code: 47. DB::Exception: Unknown expression identifier 'extra' in scope SELECT id, extra FROM default.ct_<slt:ignore> WHERE id = 1. (UNKNOWN_IDENTIFIER)
-SQL: SELECT `id`, `extra` FROM `default`.`ct_<slt:ignore>` WHERE `id` = 1
 
 
 query
@@ -226,11 +223,8 @@ price
 100.5000
 
 
-statement error
+statement error Cannot parse string 'changed column 99' as UInt8
 SELECT * FROM clickhouse_query('ch', 'SELECT price, toUInt8(materialize(''changed column 99'')) AS n FROM default.ct_${__DATABASE__} WHERE id = 1');
-----
-db error: ERROR: ClickHouse error running a scan: Code: 6. DB::Exception: Cannot parse string 'changed column 99' as UInt8: syntax error at begin of string. Note: there are toUInt8OrZero and toUInt8OrNull functions, which returns zero/NULL instead of throwing exception.: while executing 'FUNCTION toUInt8(materialize('changed column 99'_String) :: 0) -> toUInt8(materialize('changed column 99'_String)) UInt8 : 3'. (CANNOT_PARSE_TEXT)
-SQL: SELECT if(toUInt8(multiIf(toTypeName(`price`) != 'Decimal(12, 4)', 'changed column 0', '1')), reinterpret(`price`, 'Int64'), reinterpret(`price`, 'Int64')), `n` FROM (SELECT price, toUInt8(materialize('changed column 99')) AS n FROM default.ct_<slt:ignore> WHERE id = 1)
 
 
 statement ok
@@ -273,11 +267,25 @@ price
 100.5
 
 
+statement error
+EXECUTE price_of_query;
+----
+db error: ERROR: the type of column "price" has changed
+HINT: Run it again.
+
+
 query
 EXECUTE price_of_query;
 ----
 price
 100.5
+
+
+statement error
+EXECUTE price_of_table;
+----
+db error: ERROR: the type of column "price" of "default.ct_<slt:ignore>" has changed
+HINT: Run it again.
 
 
 query
@@ -426,6 +434,13 @@ SELECT id, price FROM ch_old.default.cts_${__DATABASE__} ORDER BY id;
 id	price
 1	100.500
 2	2.000
+
+
+statement error
+SELECT id, price FROM ch.default.cts_${__DATABASE__} ORDER BY id;
+----
+db error: ERROR: the type of column "price" of "default.cts_<slt:ignore>" has changed
+HINT: Run it again.
 
 
 query

@@ -73,8 +73,12 @@ id	macs	grid	mood	p
 2	{08:00:2b:01:02:05}	{{08:00:2b:01:02:05}}	sad	(8,y)
 
 
-statement error Error reading table "docs" - cast to varchar not implemented for composite column "q"
+statement error
 SELECT id, q FROM pgrt_idx WHERE body @@ ts_phrase('servis');
+----
+db error: ERROR: cannot read column "q" of "s<slt:ignore>_rt.docs"
+DETAIL: A field of its type <slt:ignore> can only be read as text.
+
 
 
 statement ok

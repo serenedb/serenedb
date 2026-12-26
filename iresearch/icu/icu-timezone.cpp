@@ -10,8 +10,9 @@
 #include "iresearch/icu/icu-datefunc.hpp"
 #include "iresearch/icu/icu-timezone-stats.hpp"
 #include "iresearch/icu/icu-zone-lut-casts.hpp"
-#include "iresearch/transaction/meta_transaction.hpp"
+#include "catalog/transaction.h"
 #include "iresearch/common/operator/cast_operators.hpp"
+#include "iresearch/main/client_context.hpp"
 #include "iresearch/main/settings.hpp"
 
 namespace duckdb {
@@ -285,8 +286,7 @@ struct ICUFromNaiveTimestamp : public ICUDateFunc {
 	}
 
 	static void AddCasts(BuiltinFunctions &loader) {
-		auto &config = DBConfig::GetConfig(loader.GetDatabaseInstance());
-		auto &casts = config.GetCastFunctions();
+		auto &casts = loader.Casts();
 
 		AddCast(casts, LogicalType::TIMESTAMP, LogicalType::TIMESTAMP_TZ);
 		AddCast(casts, LogicalType::TIMESTAMP_MS, LogicalType::TIMESTAMP_TZ);
@@ -500,8 +500,7 @@ struct ICUToNaiveTimestamp : public ICUDateFunc {
 	}
 
 	static void AddCasts(BuiltinFunctions &loader) {
-		auto &config = DBConfig::GetConfig(loader.GetDatabaseInstance());
-		auto &casts = config.GetCastFunctions();
+		auto &casts = loader.Casts();
 
 		AddCast(casts, LogicalType::TIMESTAMP_TZ, LogicalType::TIMESTAMP);
 		AddCast(casts, LogicalType::TIMESTAMP_TZ, LogicalType::TIMESTAMP_MS);
@@ -520,42 +519,16 @@ struct ICUToNaiveTimestamp : public ICUDateFunc {
 };
 
 struct ICULocalTimestampFunc : public ICUDateFunc {
-	struct BindDataNow : public BindData {
-		explicit BindDataNow(ClientContext &context) : BindData(context) {
-			now = MetaTransaction::Get(context).start_timestamp;
-		}
-
-		BindDataNow(const BindDataNow &other) : BindData(other), now(other.now) {
-		}
-
-		bool Equals(const FunctionData &other_p) const override {
-			auto &other = other_p.Cast<const BindDataNow>();
-			if (now != other.now) {
-				return false;
-			}
-
-			return BindData::Equals(other_p);
-		}
-
-		std::unique_ptr<FunctionData> Copy() const override {
-			return std::make_unique<BindDataNow>(*this);
-		}
-
-		timestamp_t now;
-	};
-
-	static std::unique_ptr<FunctionData> BindNow(BindScalarFunctionInput &input) {
-		return std::make_unique<BindDataNow>(input.GetClientContext());
-	}
-
 	static timestamp_t GetLocalTimestamp(ExpressionState &state) {
 		auto &func_expr = state.expr.Cast<BoundFunctionExpression>();
-		auto &info = func_expr.BindInfo()->Cast<BindDataNow>();
+		auto &info = func_expr.BindInfo()->Cast<BindData>();
 		CalendarPtr calendar_ptr(info.calendar->Copy());
-		auto calendar = calendar_ptr.get();
+		return ICUToNaiveTimestamp::Operation(calendar_ptr.get(), state.GetContext().Transaction().Start());
+	}
 
-		const auto now = timestamp_tz_t(info.now);
-		return ICUToNaiveTimestamp::Operation(calendar, now);
+	static ScalarFunction WithinQuery(ScalarFunction function) {
+		function.SetStability(FunctionStability::CONSISTENT_WITHIN_QUERY);
+		return function;
 	}
 
 	static void Execute(DataChunk &input, ExpressionState &state, Vector &result) {
@@ -567,7 +540,7 @@ struct ICULocalTimestampFunc : public ICUDateFunc {
 
 	static void AddFunction(const Identifier &name, BuiltinFunctions &loader) {
 		ScalarFunctionSet set {name};
-		set.AddFunction(ScalarFunction({}, LogicalType::TIMESTAMP, Execute, BindNow));
+		set.AddFunction(WithinQuery(ScalarFunction({}, LogicalType::TIMESTAMP, Execute, Bind)));
 		loader.AddFunction(set);
 	}
 };
@@ -583,7 +556,8 @@ struct ICULocalTimeFunc : public ICUDateFunc {
 
 	static void AddFunction(const Identifier &name, BuiltinFunctions &loader) {
 		ScalarFunctionSet set {name};
-		set.AddFunction(ScalarFunction({}, LogicalType::TIME, Execute, ICULocalTimestampFunc::BindNow));
+		set.AddFunction(
+		    ICULocalTimestampFunc::WithinQuery(ScalarFunction({}, LogicalType::TIME, Execute, Bind)));
 		loader.AddFunction(set);
 	}
 };

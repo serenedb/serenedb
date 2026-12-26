@@ -32,16 +32,16 @@ static bool GetFiniteDomain(const LogicalType &type, int64_t &lo, int64_t &hi, b
 	has_infinity = false;
 	switch (type.id()) {
 	case LogicalTypeId::TINYINT:
-		lo = NumericLimits<int8_t>::Minimum();
-		hi = NumericLimits<int8_t>::Maximum();
+		lo = std::numeric_limits<int8_t>::min();
+		hi = std::numeric_limits<int8_t>::max();
 		return true;
 	case LogicalTypeId::SMALLINT:
-		lo = NumericLimits<int16_t>::Minimum();
-		hi = NumericLimits<int16_t>::Maximum();
+		lo = std::numeric_limits<int16_t>::min();
+		hi = std::numeric_limits<int16_t>::max();
 		return true;
 	case LogicalTypeId::INTEGER:
-		lo = NumericLimits<int32_t>::Minimum();
-		hi = NumericLimits<int32_t>::Maximum();
+		lo = std::numeric_limits<int32_t>::min();
+		hi = std::numeric_limits<int32_t>::max();
 		return true;
 	case LogicalTypeId::DATE:
 		// exclude the ±infinity sentinels so bisection stays inside the finite, totally-ordered range
@@ -163,6 +163,10 @@ std::unique_ptr<Expression> MonotonePreimageRule::Apply(LogicalOperator &op, std
 		return nullptr;
 	}
 	auto m = func.Function().GetArgProperties(0).monotonicity;
+	const bool above_zero = m == Monotonicity::NON_DECREASING_ABOVE_ZERO;
+	if (above_zero) {
+		m = Monotonicity::NON_DECREASING;
+	}
 	if (!IsKnownMonotonic(m) || m == Monotonicity::CONSTANT) {
 		return nullptr;
 	}
@@ -193,6 +197,9 @@ std::unique_ptr<Expression> MonotonePreimageRule::Apply(LogicalOperator &op, std
 			return nullptr;
 		}
 		c = std::move(*cast);
+	}
+	if (above_zero && c <= Value::Numeric(c.type(), 0)) {
+		return nullptr;
 	}
 
 	// normalize the comparison so the function is on the left: f(col) OP c

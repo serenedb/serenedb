@@ -92,17 +92,6 @@ static void SelectivityOptionalFilterSerialize(Serializer &serializer, const opt
 	serializer.WritePropertyWithDefault<idx_t>(202, "n_vectors_to_check", data.n_vectors_to_check);
 }
 
-static std::unique_ptr<FunctionData> SelectivityOptionalFilterDeserialize(Deserializer &deserializer,
-                                                                     BoundScalarFunction &function) {
-	auto child_filter_expr = deserializer.ReadPropertyWithDefault<std::unique_ptr<Expression>>(200, "child_filter_expr");
-	SetPropertiesOfFilter(function, child_filter_expr);
-	auto selectivity_threshold =
-	    deserializer.ReadPropertyWithExplicitDefault<float>(201, "selectivity_threshold", 0.5f);
-	auto n_vectors_to_check = deserializer.ReadPropertyWithExplicitDefault<idx_t>(202, "n_vectors_to_check", idx_t(6));
-	return std::make_unique<SelectivityOptionalFilterFunctionData>(std::move(child_filter_expr), selectivity_threshold,
-	                                                        n_vectors_to_check);
-}
-
 struct SelectivityOptionalFilterLocalState : public FunctionLocalState {
 	SelectivityOptionalFilterLocalState(ClientContext &context, const Expression &child_filter_expr,
 	                                    idx_t n_vectors_to_check, float selectivity_threshold)
@@ -156,7 +145,7 @@ static idx_t SelectivityOptionalFilterSelect(DataChunk &args, ExpressionState &s
 
 ScalarFunction SelectivityOptionalFilterScalarFun::GetFunction(const LogicalType &input_type) {
 	ScalarFunction func(NAME, {input_type}, LogicalType::BOOLEAN, nullptr, TableFilterFunctions::Bind);
-	// Construction and deserialization refine this from the private row predicate.
+	// Construction refines this from the private row predicate.
 	func.SetErrorMode(FunctionErrors::CAN_THROW_RUNTIME_ERROR);
 	func.GetSignature().GetParameter(0).SetName("col");
 	func.SetInitStateCallback(SelectivityOptionalFilterInitLocalState);
@@ -164,7 +153,6 @@ ScalarFunction SelectivityOptionalFilterScalarFun::GetFunction(const LogicalType
 	func.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
 	func.SetFilterPruneCallback(SelectivityOptionalFilterScalarFun::FilterPrune);
 	func.SetSerializeCallback(SelectivityOptionalFilterSerialize);
-	func.SetDeserializeCallback(SelectivityOptionalFilterDeserialize);
 	func.SetToStringCallback(TableFilterFunctionToString);
 	return func;
 }

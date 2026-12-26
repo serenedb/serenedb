@@ -7,27 +7,26 @@ control substitution on
 statement error
 PRAGMA disable_checkpoint_on_shutdown;
 ----
-db error: ERROR: Pragma Function with name disable_checkpoint_on_shutdown does not exist!
-Did you mean "disable_optimizer"?
+db error: ERROR: pragma "disable_checkpoint_on_shutdown" does not exist
 
 
 statement ok
 CREATE DATABASE checkpoint_prof;
 
 statement ok
-CREATE TABLE checkpoint_prof.tbl(id INTEGER, category INTEGER);
+CREATE TABLE checkpoint_prof.public.tbl(id INTEGER, category INTEGER);
 
 statement ok
-INSERT INTO checkpoint_prof.tbl SELECT range, range % 100 FROM range(10000);
+INSERT INTO checkpoint_prof.public.tbl SELECT range, range % 100 FROM range(10000);
 
 statement ok
 CHECKPOINT checkpoint_prof;
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/cp_noop.json';
+SET profiling_output = '${__TEST_DIR__}/cp_noop.json';
 
 statement ok
 SET tracked_metrics = ['storage.checkpoint_latency', 'query.total_time'];
@@ -41,20 +40,20 @@ CHECKPOINT checkpoint_prof;
 statement ok
 PRAGMA disable_profiling;
 
-# A noop checkpoint emits no storage metrics at all — verify the profiling output is otherwise valid.
+# A noop checkpoint emits no storage metrics at all -- verify the profiling output is otherwise valid.
 query
 SELECT query.total_time > 0 FROM '${__TEST_DIR__}/cp_noop.json';
 ----
 t
 
 statement ok
-INSERT INTO checkpoint_prof.tbl SELECT range + 100000, range % 100 FROM range(10000);
+INSERT INTO checkpoint_prof.public.tbl SELECT range + 100000, range % 100 FROM range(10000);
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/cp_first.json';
+SET profiling_output = '${__TEST_DIR__}/cp_first.json';
 
 statement ok
 CHECKPOINT checkpoint_prof;
@@ -74,18 +73,17 @@ Candidate tables: "cp_first"
 statement error
 SELECT CASE WHEN latency > 0 THEN 'true' ELSE 'false' END FROM first_cp;
 ----
-db error: ERROR: Table with name first_cp does not exist!
-Did you mean "pg_stat_replication_slots"?
+db error: ERROR: relation "first_cp" does not exist<slt:ignore>
 
 
 statement ok
-INSERT INTO checkpoint_prof.tbl SELECT range + 200000, range % 100 FROM range(10000);
+INSERT INTO checkpoint_prof.public.tbl SELECT range + 200000, range % 100 FROM range(10000);
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/cp_second.json';
+SET profiling_output = '${__TEST_DIR__}/cp_second.json';
 
 statement ok
 CHECKPOINT checkpoint_prof;
@@ -105,20 +103,18 @@ Candidate tables: "cp_second"
 statement error
 SELECT CASE WHEN latency > 0 THEN 'true' ELSE 'false' END FROM second_cp;
 ----
-db error: ERROR: Table with name second_cp does not exist!
-Did you mean "sdb_metrics"?
+db error: ERROR: relation "second_cp" does not exist<slt:ignore>
 
 
 # first_cp and second_cp don't exist, since the statements that create them fail: https://github.com/serenedb/serenedb/issues/3718
 statement error
 SELECT CASE WHEN (SELECT latency FROM first_cp) + (SELECT latency FROM second_cp) > (SELECT latency FROM first_cp) THEN 'true' ELSE 'false' END;
 ----
-db error: ERROR: Table with name first_cp does not exist!
-Did you mean "pg_stat_replication_slots"?
+db error: ERROR: relation "first_cp" does not exist<slt:ignore>
 
 
 statement ok
-INSERT INTO checkpoint_prof.tbl SELECT range + 1000000, range % 100 FROM range(10000);
+INSERT INTO checkpoint_prof.public.tbl SELECT range + 1000000, range % 100 FROM range(10000);
 
 concurrentloop threadid 0 10
 
@@ -126,7 +122,7 @@ loop x 0 10
 
 onlyif threadid<>0
 statement maybe .*
-INSERT INTO checkpoint_prof.tbl SELECT range + (2000000 + ${threadid} * 10000 + ${x} * 1000), range % 100 FROM range(1000);
+INSERT INTO checkpoint_prof.public.tbl SELECT range + (2000000 + ${threadid} * 10000 + ${x} * 1000), range % 100 FROM range(1000);
 
 # profiling_coverage is a session setting, and only ALL profiles serened's CHECKPOINT statement, as its docs say
 onlyif threadid=0
@@ -135,11 +131,11 @@ SET profiling_coverage='ALL';
 
 onlyif threadid=0
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 onlyif threadid=0
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/cp_concurrent_${x}.json';
+SET profiling_output = '${__TEST_DIR__}/cp_concurrent_${x}.json';
 
 onlyif threadid=0
 statement maybe .*

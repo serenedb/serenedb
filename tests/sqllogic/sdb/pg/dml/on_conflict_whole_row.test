@@ -1,0 +1,105 @@
+statement ok
+CREATE TABLE ocw_named (id INT PRIMARY KEY DEFAULT 1, a INT, b INT DEFAULT 9);
+
+
+statement ok
+INSERT INTO ocw_named VALUES (1, 1, 1);
+
+
+# A column that the query doesn't give has its default in the proposed row.
+query
+INSERT INTO ocw_named BY NAME SELECT 1 AS id, 7 AS a ON CONFLICT (id) DO UPDATE SET a = excluded.a + excluded.b RETURNING *;
+----
+id	a	b
+1	16	1
+
+
+query
+INSERT INTO ocw_named BY NAME SELECT 2 AS id ON CONFLICT (id) DO UPDATE SET a = excluded.b RETURNING *;
+----
+id	a	b
+2	NULL	9
+
+
+# INSERT OR REPLACE changes only what is given.
+query
+INSERT OR REPLACE INTO ocw_named BY NAME SELECT 1 AS id, 3 AS a RETURNING *;
+----
+id	a	b
+1	3	1
+
+
+query
+INSERT OR REPLACE INTO ocw_named (a, id) VALUES (4, 1) RETURNING b, a;
+----
+b	a
+1	4
+
+
+query
+INSERT INTO ocw_named DEFAULT VALUES ON CONFLICT (id) DO UPDATE SET a = excluded.b RETURNING *;
+----
+id	a	b
+1	9	1
+
+
+# A field of the proposed row has the type of the column in every spelling.
+statement ok
+CREATE TABLE ocw_field (k INT PRIMARY KEY, s STRUCT(f INT), a INT, b INT, c INT);
+
+
+statement ok
+INSERT INTO ocw_field VALUES (1, {'f': 1}, 0, 0, 0);
+
+
+query
+INSERT INTO ocw_field SELECT 1, {'f': 2.6}, 0, 0, 0 ON CONFLICT (k)
+DO UPDATE SET a = excluded.s.f * 10, b = (excluded.s).f * 10, c = excluded.s['f'] * 10 WHERE excluded.s.f = (excluded.s).f RETURNING a, b, c;
+----
+a	b	c
+30	30	30
+
+
+statement ok
+DROP TABLE ocw_field;
+
+
+# Every proposed row takes one number, also the one that becomes an update, and the row that is
+# inserted has the number that was proposed.
+statement ok
+CREATE SEQUENCE ocw_seq;
+
+
+statement ok
+CREATE TABLE ocw_numbered (id INT PRIMARY KEY, n BIGINT GENERATED ALWAYS AS (nextval('ocw_seq')) STORED, tenfold BIGINT GENERATED ALWAYS AS (n * 10) STORED, noted BIGINT);
+
+
+query rowsort
+INSERT INTO ocw_numbered (id) VALUES (1), (2) RETURNING *;
+----
+id	n	tenfold	noted
+1	1	10	NULL
+2	2	20	NULL
+
+
+query rowsort
+INSERT INTO ocw_numbered (id) VALUES (2), (3) ON CONFLICT (id) DO UPDATE SET noted = excluded.tenfold RETURNING *;
+----
+id	n	tenfold	noted
+2	2	20	30
+3	4	40	NULL
+
+
+query
+SELECT currval('ocw_seq');
+----
+currval
+4
+
+
+statement ok
+DROP TABLE ocw_named, ocw_numbered;
+
+
+statement ok
+DROP SEQUENCE ocw_seq;

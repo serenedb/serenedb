@@ -132,20 +132,19 @@ statement ok
 CALL postgres_execute('pgwt_${__DATABASE__}', 'CREATE TABLE plain (n int, i inet, c cidr, m macaddr, o oid, l pg_lsn, p point, r4 int4range, s text, bt bytea, tz timestamptz, a varchar[], v2 varchar[][], pr pair)');
 
 statement ok
-SET pg_use_text_protocol = true;
+ALTER SERVER pgwt_${__DATABASE__} OPTIONS (ADD use_text_protocol 'true');
 
 statement ok
 INSERT INTO pgwt_${__DATABASE__}.public.plain VALUES (99, '10.9.9.9/8', '10.0.0.0/8', '08:00:2b:01:02:04', 43, '3/4', '(5,6)', '[2,3)', 'it''s "x" \ y', '\xdead'::BLOB, TIMESTAMPTZ '2020-01-02 03:04:05+02', ['a''b', NULL, 'c,d'], [['p'], ['q']], {'t': 'x''y', 'v': 'w', 'n': 1, 'a': ['z']}), (100, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
 
 statement ok
-RESET pg_use_text_protocol;
+ALTER SERVER pgwt_${__DATABASE__} OPTIONS (DROP use_text_protocol);
 
-# Both rows must travel in one plain INSERT. The number of spaces before VALUES
-# changed when remote defaults gained a column list for partial inserts.
+# Both rows must travel in one plain INSERT.
 query
 SELECT count(*) AS statements FROM sdb_logs_parsed('PostgresQueryLog')
 WHERE connection_id = current_connection_id()
-  AND regexp_matches(query, '^INSERT INTO "public"[.]"plain" +VALUES [(]');
+  AND query LIKE '%INSERT INTO "public"."plain" VALUES (%';
 ----
 statements
 1
@@ -184,13 +183,13 @@ SELECT * FROM postgres_query('pgwt_${__DATABASE__}', 'SELECT i::text, mo::text, 
 i	mo	m
 192.168.0.1/24	$7.25	08:00:2b:01:02:05
 
+# BEGIN travels with the first statement of a transaction. The INSERT whose only row can't be sent sent nothing.
 query
-SELECT DISTINCT query FROM sdb_logs_parsed('PostgresQueryLog') WHERE connection_id = current_connection_id() AND query LIKE 'COPY "public".% FROM STDIN%' ORDER BY query;
+SELECT DISTINCT regexp_extract(query, 'COPY "public".*') AS query FROM sdb_logs_parsed('PostgresQueryLog') WHERE connection_id = current_connection_id() AND query LIKE '%COPY "public".% FROM STDIN%' ORDER BY query;
 ----
 query
 COPY "public"."arrs" FROM STDIN (FORMAT BINARY)
 COPY "public"."comp" FROM STDIN (FORMAT BINARY)
-COPY "public"."dst" ("vc") FROM STDIN (FORMAT BINARY)
 COPY "public"."dst" ("vc", "ta") FROM STDIN (FORMAT BINARY)
 COPY "public"."dst" FROM STDIN (FORMAT BINARY)
 COPY "public"."made" FROM STDIN (FORMAT BINARY)

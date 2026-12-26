@@ -4,7 +4,7 @@ control comparemode duckdb
 # description: Issue 4950: Subquery is not transformed into an anti-join by the optimizer
 
 statement ok
-pragma explain_output = optimized_only
+SET explain_output = optimized_only
 
 statement ok
 create table lineitem (l_orderkey int, l_suppkey int, l_partkey int);
@@ -16,7 +16,6 @@ insert into lineitem values (1,1,42),(1,2,43),(3,3,44),(4,5,45),(5,5,46),(6,5,47
 statement ok
 SET explain_output_format = 'CLI'
 
-# serened keeps the INNER join, since its tables don't show the optimizer that l_suppkey holds no NULLs: https://github.com/serenedb/serenedb/issues/3695
 query
 explain select * from lineitem l1 where exists (
     select * from lineitem l2
@@ -25,7 +24,7 @@ explain select * from lineitem l1 where exists (
         and l2.l_suppkey <> l1.l_suppkey
 );
 ----
-logical_opt	<REGEX>:.*INNER.*
+logical_opt	<!REGEX>:.*INNER.*
 
 # SINGLE join - same story
 query rowsort
@@ -77,7 +76,6 @@ select count(*) from lineitem l1 where exists (
 ----
 2
 
-# as in the first plan above
 query
 explain select count(*) from lineitem l1 where exists (
      select l_partkey from lineitem l2
@@ -86,4 +84,4 @@ explain select count(*) from lineitem l1 where exists (
          and l2.l_suppkey <> l1.l_suppkey
 );
 ----
-logical_opt	<REGEX>:.*INNER.*
+logical_opt	<!REGEX>:.*INNER.*

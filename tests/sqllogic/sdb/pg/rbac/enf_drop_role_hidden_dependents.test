@@ -76,11 +76,11 @@ statement error
 DROP ROLE edrh_victim;
 ----
 db error: ERROR: role "edrh_victim" cannot be dropped because some objects depend on it
-DETAIL: owner of table edrh_hidden.edrh_owned
-privileges for table edrh_hidden.edrh_payroll
+DETAIL: privileges for table edrh_hidden.edrh_payroll
+owner of table edrh_hidden.edrh_owned
+privileges for default privileges on new relations belonging to role postgres in schema edrh_hidden
 privileges for function edrh_hidden.edrh_f()
 privileges for table edrh_shown.edrh_listed
-privileges for default privileges on new relations belonging to role postgres in schema edrh_hidden
 
 
 statement ok

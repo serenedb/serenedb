@@ -1,6 +1,6 @@
-# The columns of a dropped index stay in a search table while a transaction
-# that can still see the index runs, and a compaction removes them once none
-# can: the table then is as large as a twin that never had the index.
+# A compaction removes the columns of a dropped index from a search table: the
+# table then is as large as a twin that never had the index. A transaction that
+# can still see the index goes on to read the segments from before.
 
 control substitution on
 
@@ -74,10 +74,17 @@ statement ok
 VACUUM (COMPACT_TABLE) sdc_twin;
 
 query
-SELECT sdc_ratio() > 1.3 AS kept_for_reader;
+SELECT sdc_ratio() < 1.1 AS released;
 ----
-kept_for_reader
+released
 t
+
+connection reader
+query
+SELECT count(*) AS n, count(DISTINCT body || '-') AS bodies FROM sdc_idx;
+----
+n	bodies
+2000	2000
 
 connection reader
 statement ok

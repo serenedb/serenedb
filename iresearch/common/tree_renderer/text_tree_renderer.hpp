@@ -75,8 +75,7 @@ class TextTreeRenderer : public TreeRenderer {
 public:
 	explicit TextTreeRenderer(TextTreeRendererConfig config_p = TextTreeRendererConfig()) : config(config_p) {
 	}
-	~TextTreeRenderer() override {
-	}
+	~TextTreeRenderer() override = default;
 
 public:
 	bool RendersLines() override {

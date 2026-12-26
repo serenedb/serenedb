@@ -1,33 +1,30 @@
 control substitution on
 
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS defaults_${__DATABASE__} (TYPE postgres);
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS defaults_${__DATABASE__} (TYPE postgres, use_text_protocol false, use_information_schema_introspection false);
 
 foreach plain false true
 
 statement ok
-SET pg_use_text_protocol = ${plain};
+ALTER SERVER defaults_${__DATABASE__} OPTIONS (SET use_text_protocol '${plain}', SET use_information_schema_introspection '${plain}');
 
 statement ok
-SET pg_use_information_schema_introspection = ${plain};
+CREATE TABLE defaults_${__DATABASE__}.public.omitted_${__DATABASE__}(i BIGINT PRIMARY KEY, j BIGINT DEFAULT 42);
 
 statement ok
-CREATE TABLE defaults_${__DATABASE__}.omitted_${__DATABASE__}(i BIGINT PRIMARY KEY, j BIGINT DEFAULT 42);
+CALL sdb_clear_server_cache();
 
 statement ok
-CALL pg_clear_cache();
-
-statement ok
-INSERT INTO defaults_${__DATABASE__}.omitted_${__DATABASE__}(i) VALUES (1);
+INSERT INTO defaults_${__DATABASE__}.public.omitted_${__DATABASE__}(i) VALUES (1);
 
 statement ok
 CALL postgres_execute('defaults_${__DATABASE__}', 'INSERT INTO omitted_${__DATABASE__}(i) VALUES (2)');
 
 statement ok
-INSERT INTO defaults_${__DATABASE__}.omitted_${__DATABASE__}(j, i) VALUES (NULL, 3), (77, 4);
+INSERT INTO defaults_${__DATABASE__}.public.omitted_${__DATABASE__}(j, i) VALUES (NULL, 3), (77, 4);
 
 query
-SELECT i, j FROM defaults_${__DATABASE__}.omitted_${__DATABASE__} ORDER BY i;
+SELECT i, j FROM defaults_${__DATABASE__}.public.omitted_${__DATABASE__} ORDER BY i;
 ----
 i	j
 1	42
@@ -36,7 +33,7 @@ i	j
 4	77
 
 statement ok
-DROP TABLE defaults_${__DATABASE__}.omitted_${__DATABASE__};
+DROP TABLE defaults_${__DATABASE__}.public.omitted_${__DATABASE__};
 
 statement ok
 CALL postgres_execute('defaults_${__DATABASE__}', $$
@@ -50,22 +47,22 @@ CALL postgres_execute('defaults_${__DATABASE__}', $$
 $$);
 
 statement ok
-CALL pg_clear_cache();
+CALL sdb_clear_server_cache();
 
 statement ok
-INSERT INTO defaults_${__DATABASE__}.generated_${__DATABASE__}(payload, "Mixed""Case")
+INSERT INTO defaults_${__DATABASE__}.public.generated_${__DATABASE__}(payload, "Mixed""Case")
 VALUES (7, 'alpha'), (8, 'beta');
 
 statement ok
-INSERT INTO defaults_${__DATABASE__}.generated_${__DATABASE__}(label, n)
+INSERT INTO defaults_${__DATABASE__}.public.generated_${__DATABASE__}(label, n)
 SELECT 'gamma', NULL;
 
 statement ok
-INSERT INTO defaults_${__DATABASE__}.generated_${__DATABASE__} DEFAULT VALUES;
+INSERT INTO defaults_${__DATABASE__}.public.generated_${__DATABASE__} DEFAULT VALUES;
 
 query
 SELECT id, "Mixed""Case" AS name, n, payload, label
-FROM defaults_${__DATABASE__}.generated_${__DATABASE__} ORDER BY id;
+FROM defaults_${__DATABASE__}.public.generated_${__DATABASE__} ORDER BY id;
 ----
 id	name	n	payload	label
 1	alpha	42	7	from postgres
@@ -74,7 +71,7 @@ id	name	n	payload	label
 4	postgres	42	5	from postgres
 
 statement ok
-DROP TABLE defaults_${__DATABASE__}.generated_${__DATABASE__};
+DROP TABLE defaults_${__DATABASE__}.public.generated_${__DATABASE__};
 
 endloop
 
@@ -82,7 +79,7 @@ statement ok
 DETACH defaults_${__DATABASE__};
 
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg (TYPE postgres);
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg (TYPE postgres, use_text_protocol false, use_information_schema_introspection false);
 
 statement ok
 CREATE SCHEMA pg.${__DATABASE__};
@@ -96,10 +93,7 @@ SET logging_level = 'debug';
 foreach plain false true
 
 statement ok
-SET pg_use_text_protocol = ${plain};
-
-statement ok
-SET pg_use_information_schema_introspection = ${plain};
+ALTER SERVER pg OPTIONS (SET use_text_protocol '${plain}', SET use_information_schema_introspection '${plain}');
 
 statement ok
 CALL postgres_execute('pg', 'CREATE TABLE ${__DATABASE__}.t(i BIGINT PRIMARY KEY, j BIGINT DEFAULT 42, k TEXT)');
@@ -123,7 +117,7 @@ statement ok
 CREATE TABLE pg.${__DATABASE__}.stored(a INT, b INT GENERATED ALWAYS AS (a * 2) STORED);
 
 statement ok
-CALL pg_clear_cache();
+CALL sdb_clear_server_cache();
 
 # DEFAULT stands for PostgreSQL's default in every statement.
 statement ok
@@ -173,6 +167,16 @@ i	j	k
 7	42	NULL
 8	42	merged
 
+# More rows than one chunk holds.
+statement count 5000
+INSERT INTO pg.${__DATABASE__}.t(i) SELECT * FROM range(100, 5100);
+
+query
+SELECT count(*) AS rows, sum(i) AS total, sum(j) AS filled FROM pg.${__DATABASE__}.t WHERE i >= 100;
+----
+rows	total	filled
+5000	12997500	210000
+
 statement ok
 INSERT INTO pg.${__DATABASE__}.serial VALUES (DEFAULT, DEFAULT, 1), (DEFAULT, DEFAULT, 2);
 
@@ -205,7 +209,7 @@ rows	last	total
 1000	1000	7000
 
 query
-SELECT count(*) AS statements FROM sdb_logs_parsed('PostgresQueryLog') WHERE query LIKE 'INSERT INTO%filled_${plain}%';
+SELECT count(*) AS statements FROM sdb_logs_parsed('PostgresQueryLog') WHERE query LIKE '%INSERT INTO%filled_${plain}%';
 ----
 statements
 1
@@ -313,7 +317,7 @@ WHEN MATCHED THEN UPDATE SET c = 6
 WHEN NOT MATCHED THEN INSERT (a, b, c) VALUES (s.a, 'merged', 7);
 
 statement ok
-CALL pg_clear_cache();
+CALL sdb_clear_server_cache();
 
 endloop
 
@@ -347,14 +351,14 @@ CALL postgres_execute('pg', 'DROP DOMAIN ${__DATABASE__}.thirteen');
 
 endloop
 
-# ON CONFLICT needs the constraints of the table, which information_schema.columns doesn't have.
+# INSERT OR REPLACE needs the constraints of the table, which information_schema.columns doesn't have.
 statement ok
-SET pg_use_information_schema_introspection = false;
+ALTER SERVER pg OPTIONS (SET use_information_schema_introspection 'false');
 
 foreach plain false true
 
 statement ok
-SET pg_use_text_protocol = ${plain};
+ALTER SERVER pg OPTIONS (SET use_text_protocol '${plain}');
 
 statement ok
 CALL postgres_execute('pg', 'CREATE TABLE ${__DATABASE__}.t(i BIGINT PRIMARY KEY, j BIGINT DEFAULT 42, k TEXT)');
@@ -363,7 +367,7 @@ statement ok
 CALL postgres_execute('pg', 'CREATE TABLE ${__DATABASE__}.serial(id SERIAL PRIMARY KEY, n INT)');
 
 statement ok
-CALL pg_clear_cache();
+CALL sdb_clear_server_cache();
 
 statement ok
 INSERT INTO pg.${__DATABASE__}.t VALUES (1, 10, 'old'), (2, 20, 'old'), (3, 30, 'old');
@@ -378,7 +382,7 @@ INSERT INTO pg.${__DATABASE__}.t(i, j, k) VALUES (1, DEFAULT, 'new'), (5, DEFAUL
 statement count 1
 INSERT INTO pg.${__DATABASE__}.t(i) VALUES (2) ON CONFLICT (i) DO UPDATE SET j = excluded.j;
 
-statement error Cannot read excluded."j": the INSERT leaves the column to the default of an attached table
+statement count 1
 INSERT INTO pg.${__DATABASE__}.t(i) VALUES (2) ON CONFLICT (i) DO UPDATE SET j = excluded.j + 1;
 
 statement count 2
@@ -396,7 +400,7 @@ SELECT i, j, k FROM pg.${__DATABASE__}.t ORDER BY i;
 ----
 i	j	k
 1	10	new
-2	42	old
+2	43	old
 3	30	replaced
 4	42	new
 5	42	new
@@ -414,7 +418,7 @@ id	n
 1	1
 2	2
 
-# A key with a column that is left to PostgreSQL's default can't be checked here: PostgreSQL would skip or update the row.
+# PostgreSQL finds the conflict, also of a key with a column that is left to its default.
 statement ok
 CALL postgres_execute('pg', 'CREATE TABLE ${__DATABASE__}.two_keys(i INT PRIMARY KEY, j INT DEFAULT 42 UNIQUE, k TEXT)');
 
@@ -424,7 +428,7 @@ CALL postgres_execute('pg', 'CREATE TABLE ${__DATABASE__}.tenants(tenant INT DEF
 statement count 1
 INSERT INTO pg.${__DATABASE__}.two_keys(i, k) VALUES (1, 'old') ON CONFLICT DO NOTHING;
 
-statement error duplicate key value violates unique constraint
+statement count 0
 INSERT INTO pg.${__DATABASE__}.two_keys(i, k) VALUES (2, 'new') ON CONFLICT DO NOTHING;
 
 statement count 0
@@ -433,8 +437,14 @@ INSERT INTO pg.${__DATABASE__}.two_keys VALUES (2, 42, 'new') ON CONFLICT DO NOT
 statement count 1
 INSERT INTO pg.${__DATABASE__}.tenants(id, v) VALUES (5, 'old') ON CONFLICT (tenant, id) DO UPDATE SET v = excluded.v;
 
-statement error duplicate key value violates unique constraint
+statement count 1
 INSERT INTO pg.${__DATABASE__}.tenants(id, v) VALUES (5, 'new') ON CONFLICT (tenant, id) DO UPDATE SET v = excluded.v;
+
+query
+SELECT tenant, id, v FROM pg.${__DATABASE__}.tenants;
+----
+tenant	id	v
+1	5	new
 
 statement count 1
 INSERT INTO pg.${__DATABASE__}.tenants VALUES (1, 5, 'named') ON CONFLICT (tenant, id) DO UPDATE SET v = excluded.v;
@@ -444,6 +454,49 @@ SELECT i, j, k, tenant, id, v FROM pg.${__DATABASE__}.two_keys, pg.${__DATABASE_
 ----
 i	j	k	tenant	id	v
 1	42	old	1	5	named
+
+# Only PostgreSQL knows the value of an identity key, so a row without one is new. The other keys are still checked here.
+statement ok
+CALL postgres_execute('pg', 'CREATE TABLE ${__DATABASE__}.users(id INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, email TEXT UNIQUE)');
+
+statement ok
+CALL sdb_clear_server_cache();
+
+statement count 1
+INSERT INTO pg.${__DATABASE__}.users(email) VALUES ('a') ON CONFLICT (id) DO NOTHING;
+
+statement count 1
+INSERT INTO pg.${__DATABASE__}.users(email) VALUES ('a'), ('b'), ('b') ON CONFLICT DO NOTHING;
+
+query
+SELECT email FROM pg.${__DATABASE__}.users ORDER BY id;
+----
+email
+a
+b
+
+# No column of the key has a default: it is NULL, which equals no other row's.
+statement ok
+CREATE TABLE pg.${__DATABASE__}.pair(a INT, b INT, v TEXT, UNIQUE (a, b));
+
+statement count 2
+INSERT INTO pg.${__DATABASE__}.pair(v) VALUES ('one'), ('two') ON CONFLICT (a, b) DO NOTHING;
+
+# The table itself is called excluded.
+statement count 1
+INSERT INTO pg.${__DATABASE__}.t AS excluded VALUES (1, 2, 'dup'), (9, 3, 'b'), (9, 3, 'b') ON CONFLICT (i) DO NOTHING;
+
+# BY NAME leaves out the columns that the query doesn't name.
+statement count 2
+INSERT INTO pg.${__DATABASE__}.t BY NAME SELECT 'by name' AS k, i FROM (VALUES (8), (10)) s(i) ON CONFLICT (i) DO UPDATE SET k = excluded.k;
+
+query
+SELECT i, j, k FROM pg.${__DATABASE__}.t WHERE i > 7 ORDER BY i;
+----
+i	j	k
+8	42	by name
+9	3	b
+10	42	by name
 
 # The key stands behind a virtual column.
 statement ok
@@ -460,8 +513,12 @@ INSERT INTO pg.${__DATABASE__}.virtual_key(k, v) VALUES (7, 'new ${reload}'), ($
 statement count 0
 INSERT INTO pg.${__DATABASE__}.virtual_key(k, v) VALUES (7, 'skipped') ON CONFLICT DO NOTHING;
 
-statement error Cannot read excluded."g": the INSERT leaves the column to the default of an attached table
-INSERT INTO pg.${__DATABASE__}.virtual_key(k, v) VALUES (7, 'x') ON CONFLICT (k) DO UPDATE SET v = excluded.g;
+# NULL keys are never equal, and rows of one statement don't meet each other.
+statement ok
+CALL postgres_execute('pg', 'CREATE TABLE IF NOT EXISTS ${__DATABASE__}.null_keys(k INT UNIQUE, v INT)');
+
+statement count 2
+INSERT INTO pg.${__DATABASE__}.null_keys VALUES (NULL, 1), (NULL, 2) ON CONFLICT DO NOTHING;
 
 query
 SELECT count(*) FROM pg.${__DATABASE__}.virtual_key WHERE k = 7 AND v = 'new ${reload}';
@@ -470,7 +527,7 @@ count
 1
 
 statement ok
-CALL pg_clear_cache();
+CALL sdb_clear_server_cache();
 
 endloop
 
@@ -487,15 +544,30 @@ statement ok
 CALL postgres_execute('pg', 'CREATE VIEW ${__DATABASE__}.t_view AS SELECT i, j FROM ${__DATABASE__}.t');
 
 statement ok
-CALL pg_clear_cache();
+CALL sdb_clear_server_cache();
 
 statement error DEFAULT for column "j" of the attached table "t_view" must be in every row of the VALUES list or in none
 INSERT INTO pg.${__DATABASE__}.t_view VALUES (9, DEFAULT), (10, 5);
 
+# PostgreSQL can't COPY into a view, but INSERT works.
+statement count 2
+INSERT INTO pg.${__DATABASE__}.t_view VALUES (90, 900), (91, 910);
+
+statement count 1
+INSERT INTO pg.${__DATABASE__}.t_view (i) VALUES (92);
+
+query
+SELECT i, j, k FROM pg.${__DATABASE__}.t WHERE i >= 90 ORDER BY i;
+----
+i	j	k
+90	900	NULL
+91	910	NULL
+92	42	NULL
+
 statement ok
 CALL postgres_execute('pg', 'DROP VIEW ${__DATABASE__}.t_view');
 
-foreach dropped t serial two_keys tenants virtual_key
+foreach dropped t serial two_keys tenants users pair virtual_key null_keys
 
 statement ok
 DROP TABLE pg.${__DATABASE__}.${dropped};

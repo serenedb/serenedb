@@ -47,7 +47,7 @@ public:
 
 	//! Information for WITH ORDINALITY
 	optional_idx ordinality_idx;
-	optional_idx bound_role;
+	std::shared_ptr<const sdb::catalog::RunScope> scope;
 
 	OrderPreservationType OperatorOrder() const override {
 		return function.order_preservation_type;

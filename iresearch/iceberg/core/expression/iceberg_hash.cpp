@@ -8,6 +8,10 @@
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/types/uuid.hpp"
 
+#include <absl/base/internal/endian.h>
+
+#include <bit>
+
 namespace duckdb {
 
 //! MurmurHash3 32-bit implementation
@@ -17,14 +21,14 @@ int32_t IcebergHash::Murmur3Hash32(const uint8_t *data, idx_t len, uint32_t seed
 	const idx_t nblocks = len / 4;
 
 	for (idx_t i = 0; i < nblocks; i++) {
-		uint32_t k1 = LoadLE<uint32_t>(data + i * sizeof(uint32_t));
+		uint32_t k1 = absl::little_endian::Load32(data + i * sizeof(uint32_t));
 
 		k1 *= C1;
-		k1 = RotateLeft(k1, 15);
+		k1 = std::rotl(k1, 15);
 		k1 *= C2;
 
 		h1 ^= k1;
-		h1 = RotateLeft(h1, 13);
+		h1 = std::rotl(h1, 13);
 		h1 = h1 * 5 + 0xe6546b64;
 	}
 
@@ -41,7 +45,7 @@ int32_t IcebergHash::Murmur3Hash32(const uint8_t *data, idx_t len, uint32_t seed
 	case 1:
 		k1 ^= tail[0];
 		k1 *= C1;
-		k1 = RotateLeft(k1, 15);
+		k1 = std::rotl(k1, 15);
 		k1 *= C2;
 		h1 ^= k1;
 	}
@@ -63,9 +67,7 @@ int32_t IcebergHash::HashInt32(int32_t value) {
 //! Hash int64 value as 8 bytes (little-endian), matching Java's ByteBuffer.putLong behavior
 int32_t IcebergHash::HashInt64(int64_t value) {
 	uint8_t bytes[8];
-	for (int i = 0; i < 8; i++) {
-		bytes[i] = static_cast<uint8_t>(value >> (i * 8));
-	}
+	absl::little_endian::Store64(bytes, static_cast<uint64_t>(value));
 	return Murmur3Hash32(bytes, 8, SEED);
 }
 
@@ -114,28 +116,12 @@ int32_t IcebergHash::HashDecimal(const Value &value) {
 
 	if (is_hugeint) {
 		// Write 16 bytes big-endian
-		buf[0] = static_cast<uint8_t>(hugeint_val.upper >> 56);
-		buf[1] = static_cast<uint8_t>(hugeint_val.upper >> 48);
-		buf[2] = static_cast<uint8_t>(hugeint_val.upper >> 40);
-		buf[3] = static_cast<uint8_t>(hugeint_val.upper >> 32);
-		buf[4] = static_cast<uint8_t>(hugeint_val.upper >> 24);
-		buf[5] = static_cast<uint8_t>(hugeint_val.upper >> 16);
-		buf[6] = static_cast<uint8_t>(hugeint_val.upper >> 8);
-		buf[7] = static_cast<uint8_t>(hugeint_val.upper);
-		buf[8] = static_cast<uint8_t>(hugeint_val.lower >> 56);
-		buf[9] = static_cast<uint8_t>(hugeint_val.lower >> 48);
-		buf[10] = static_cast<uint8_t>(hugeint_val.lower >> 40);
-		buf[11] = static_cast<uint8_t>(hugeint_val.lower >> 32);
-		buf[12] = static_cast<uint8_t>(hugeint_val.lower >> 24);
-		buf[13] = static_cast<uint8_t>(hugeint_val.lower >> 16);
-		buf[14] = static_cast<uint8_t>(hugeint_val.lower >> 8);
-		buf[15] = static_cast<uint8_t>(hugeint_val.lower);
+		absl::big_endian::Store64(buf, static_cast<uint64_t>(hugeint_val.upper));
+		absl::big_endian::Store64(buf + 8, hugeint_val.lower);
 		byte_len = 16;
 	} else {
 		// Write 8 bytes big-endian
-		for (int i = 7; i >= 0; i--) {
-			buf[7 - i] = static_cast<uint8_t>(unscaled >> (i * 8));
-		}
+		absl::big_endian::Store64(buf, static_cast<uint64_t>(unscaled));
 		byte_len = 8;
 	}
 
@@ -158,9 +144,7 @@ int32_t IcebergHash::HashDecimal(const Value &value) {
 //! Serializes to minimum big-endian two's complement bytes, matching Java BigDecimal.unscaledValue().toByteArray()
 int32_t IcebergHash::HashDecimalInt64(int64_t unscaled) {
 	uint8_t buf[8];
-	for (int i = 7; i >= 0; i--) {
-		buf[7 - i] = static_cast<uint8_t>(unscaled >> (i * 8));
-	}
+	absl::big_endian::Store64(buf, static_cast<uint64_t>(unscaled));
 	idx_t start = 0;
 	while (start < 7) {
 		uint8_t sign_ext = (buf[start + 1] & 0x80) ? 0xFF : 0x00;
@@ -176,22 +160,8 @@ int32_t IcebergHash::HashDecimalInt64(int64_t unscaled) {
 //! Hash raw unscaled decimal stored as hugeint (INT128 physical type)
 int32_t IcebergHash::HashDecimalHugeInt(hugeint_t unscaled) {
 	uint8_t buf[16];
-	buf[0] = static_cast<uint8_t>(unscaled.upper >> 56);
-	buf[1] = static_cast<uint8_t>(unscaled.upper >> 48);
-	buf[2] = static_cast<uint8_t>(unscaled.upper >> 40);
-	buf[3] = static_cast<uint8_t>(unscaled.upper >> 32);
-	buf[4] = static_cast<uint8_t>(unscaled.upper >> 24);
-	buf[5] = static_cast<uint8_t>(unscaled.upper >> 16);
-	buf[6] = static_cast<uint8_t>(unscaled.upper >> 8);
-	buf[7] = static_cast<uint8_t>(unscaled.upper);
-	buf[8] = static_cast<uint8_t>(unscaled.lower >> 56);
-	buf[9] = static_cast<uint8_t>(unscaled.lower >> 48);
-	buf[10] = static_cast<uint8_t>(unscaled.lower >> 40);
-	buf[11] = static_cast<uint8_t>(unscaled.lower >> 32);
-	buf[12] = static_cast<uint8_t>(unscaled.lower >> 24);
-	buf[13] = static_cast<uint8_t>(unscaled.lower >> 16);
-	buf[14] = static_cast<uint8_t>(unscaled.lower >> 8);
-	buf[15] = static_cast<uint8_t>(unscaled.lower);
+	absl::big_endian::Store64(buf, static_cast<uint64_t>(unscaled.upper));
+	absl::big_endian::Store64(buf + 8, unscaled.lower);
 	idx_t start = 0;
 	while (start < 15) {
 		uint8_t sign_ext = (buf[start + 1] & 0x80) ? 0xFF : 0x00;

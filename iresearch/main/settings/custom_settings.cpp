@@ -204,7 +204,8 @@ void AllocatorBulkDeallocationFlushThresholdSetting::SetGlobal(
   BufferPool::Get().SetAllocatorBulkDeallocationFlushThreshold(bytes);
 }
 
-uint64_t AllocatorFlushThresholdSetting::Number(std::string_view, const Value& value) {
+uint64_t AllocatorFlushThresholdSetting::Number(std::string_view,
+                                                const Value& value) {
   return StringUtil::ParseFormattedBytes(StringValue::Get(value));
 }
 
@@ -402,7 +403,8 @@ void DisabledLogTypes::SetGlobal(RuntimeConfig&, const Value& input) {
   Logs().SetDisabledLogTypes(SplitList(input));
 }
 
-uint64_t DisabledOptimizersSetting::Number(std::string_view, const Value& value) {
+uint64_t DisabledOptimizersSetting::Number(std::string_view,
+                                           const Value& value) {
   static_assert(magic_enum::enum_values<OptimizerType>().back() <
                 OptimizerType{64});
   uint64_t disabled = 0;
@@ -415,7 +417,8 @@ uint64_t DisabledOptimizersSetting::Number(std::string_view, const Value& value)
 
 void DisabledOptimizersSetting::OnSet(SettingCallbackInfo&, Value& input) {
   std::vector<std::string_view> names;
-  for (auto disabled = Number(input); disabled != 0; disabled &= disabled - 1) {
+  for (auto disabled = Number(Name, input); disabled != 0;
+       disabled &= disabled - 1) {
     names.push_back(
       OptimizerTypeToString(static_cast<OptimizerType>(
         std::countr_zero(disabled))));

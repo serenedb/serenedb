@@ -156,8 +156,7 @@ E SettingEnum(std::string_view name, std::string_view text) {
 template<typename T>
 uint64_t SettingNumber(std::string_view name, const Value& value) {
   if constexpr (std::is_enum_v<T>) {
-    return static_cast<uint64_t>(
-      SettingEnum<T>(name, StringValue::Get(value)));
+    return static_cast<uint64_t>(SettingEnum<T>(name, StringValue::Get(value)));
   } else if constexpr (std::is_same_v<T, double>) {
     return std::bit_cast<uint64_t>(DoubleValue::Get(value));
   } else {

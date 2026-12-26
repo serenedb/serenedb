@@ -320,14 +320,14 @@ Value Settings::ValueOf(ClientContext& context, std::string_view name,
     return std::move(*value);
   }
   if (type.id() == LogicalTypeId::BOOLEAN) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("parameter \"", name,
-                            "\" requires a Boolean value"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("parameter \"", name, "\" requires a Boolean value"));
   }
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-    ERR_MSG("invalid value for parameter \"", name, "\": \"",
-            input.ToString(), "\""),
+    ERR_MSG("invalid value for parameter \"", name, "\": \"", input.ToString(),
+            "\""),
     ERR_HINT("The parameter has the type ", type.ToString(), "."));
 }
 

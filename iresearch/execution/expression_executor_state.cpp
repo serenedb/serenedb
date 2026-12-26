@@ -1,102 +1,117 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/execution/expression_executor_state.hpp"
 
+#include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/common/vector/vector_iterator.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
-#include "iresearch/common/vector/vector_iterator.hpp"
 
 namespace duckdb {
 
-void ExpressionState::AddChild(const Expression &child_expr) {
-	types.push_back(child_expr.GetReturnType());
-	auto child_state = ExpressionExecutor::InitializeState(child_expr, root);
-	child_states.push_back(std::move(child_state));
+void ExpressionState::AddChild(const Expression& child_expr) {
+  types.push_back(child_expr.GetReturnType());
+  auto child_state = ExpressionExecutor::InitializeState(child_expr, root);
+  child_states.push_back(std::move(child_state));
 
-	auto expr_class = child_expr.GetExpressionClass();
-	auto initialize_child = expr_class != ExpressionClass::BOUND_REF && expr_class != ExpressionClass::BOUND_CONSTANT &&
-	                        expr_class != ExpressionClass::BOUND_PARAMETER;
-	initialize.push_back(initialize_child);
+  auto expr_class = child_expr.GetExpressionClass();
+  auto initialize_child = expr_class != ExpressionClass::BOUND_REF &&
+                          expr_class != ExpressionClass::BOUND_CONSTANT &&
+                          expr_class != ExpressionClass::BOUND_PARAMETER;
+  initialize.push_back(initialize_child);
 }
 
 void ExpressionState::Finalize() {
-	if (types.empty()) {
-		return;
-	}
-	intermediate_chunk.Initialize(GetAllocator(), types, initialize);
+  if (types.empty()) {
+    return;
+  }
+  intermediate_chunk.Initialize(GetAllocator(), types, initialize);
 }
 
-Allocator &ExpressionState::GetAllocator() {
-	return root.executor->GetAllocator();
+Allocator& ExpressionState::GetAllocator() {
+  return root.executor->GetAllocator();
 }
 
-bool ExpressionState::HasContext() {
-	return root.executor->HasContext();
-}
+bool ExpressionState::HasContext() { return root.executor->HasContext(); }
 
 void ExpressionState::InterruptCheck() {
-	if (HasContext()) {
-		GetContext().InterruptCheck();
-	}
+  if (HasContext()) {
+    GetContext().InterruptCheck();
+  }
 }
 
-ClientContext &ExpressionState::GetContext() {
-	if (!HasContext()) {
-		throw BinderException("Cannot use %s in this context",
-		                      (expr.Cast<BoundFunctionExpression>()).Function().GetName());
-	}
-	return root.executor->GetContext();
+ClientContext& ExpressionState::GetContext() {
+  if (!HasContext()) {
+    throw BinderException(
+      "Cannot use %s in this context",
+      (expr.Cast<BoundFunctionExpression>()).Function().GetName());
+  }
+  return root.executor->GetContext();
 }
 
-ExpressionState::ExpressionState(const Expression &expr, ExpressionExecutorState &root) : expr(expr), root(root) {
-}
+ExpressionState::ExpressionState(const Expression& expr,
+                                 ExpressionExecutorState& root)
+  : expr(expr), root(root) {}
 
-ExpressionExecutorState::ExpressionExecutorState() {
-}
+ExpressionExecutorState::ExpressionExecutorState() {}
 
-void ExpressionState::Verify(ExpressionExecutorState &root_executor) {
-	D_ASSERT(&root_executor == &root);
-	for (auto &entry : child_states) {
-		entry->Verify(root_executor);
-	}
+void ExpressionState::Verify(ExpressionExecutorState& root_executor) {
+  D_ASSERT(&root_executor == &root);
+  for (auto& entry : child_states) {
+    entry->Verify(root_executor);
+  }
 }
 
 void ExpressionState::ResetDictionaryStates() {
-	for (const auto &child : child_states) {
-		child->ResetDictionaryStates();
-	}
+  for (const auto& child : child_states) {
+    child->ResetDictionaryStates();
+  }
 }
 
-UndecidedRows::UndecidedRows(const Expression &expr)
-    : deciding_value(expr.GetExpressionType() != ExpressionType::CONJUNCTION_AND) {
-	ExpressionIterator::EnumerateChildren(
-	    expr, [&](const Expression &operand) { guarded.push_back(operand.CanThrow() || operand.IsVolatile()); });
+UndecidedRows::UndecidedRows(const Expression& expr)
+  : deciding_value(expr.GetExpressionType() !=
+                   ExpressionType::CONJUNCTION_AND) {
+  ExpressionIterator::EnumerateChildren(expr, [&](const Expression& operand) {
+    guarded.push_back(operand.CanThrow() || operand.IsVolatile());
+  });
 }
 
-idx_t UndecidedRows::Select(const Vector &decided, const SelectionVector *sel, idx_t count) {
-	if (!input.data()) {
-		input.Initialize();
-		positions.Initialize();
-	}
-	const auto values = decided.Values<bool>();
-	idx_t undecided = 0;
-	for (idx_t row = 0; row < count; row++) {
-		const auto value = values[row];
-		const bool is_undecided = !value.IsValid() || value.GetValue() != deciding_value;
-		positions.set_index(row, is_undecided ? undecided : 0);
-		input.AppendIf(undecided, sel ? sel->get_index(row) : row, is_undecided);
-	}
-	return undecided;
+idx_t UndecidedRows::Select(const Vector& decided, const SelectionVector* sel,
+                            idx_t count) {
+  if (!input.data()) {
+    input.Initialize();
+    positions.Initialize();
+  }
+  const auto values = decided.Values<bool>();
+  idx_t undecided = 0;
+  for (idx_t row = 0; row < count; row++) {
+    const auto value = values[row];
+    const bool is_undecided =
+      !value.IsValid() || value.GetValue() != deciding_value;
+    positions.set_index(row, is_undecided ? undecided : 0);
+    input.AppendIf(undecided, sel ? sel->get_index(row) : row, is_undecided);
+  }
+  return undecided;
 }
 
 void ExpressionExecutorState::Verify() {
 #ifdef D_ASSERT_IS_ENABLED
-	DUCKDB_DEBUG_VERIFY_GUARD();
-	D_ASSERT(executor);
-	root_state->Verify(*this);
+  DUCKDB_DEBUG_VERIFY_GUARD();
+  D_ASSERT(executor);
+  root_state->Verify(*this);
 #endif
 }
 
-} // namespace duckdb
+}  // namespace duckdb

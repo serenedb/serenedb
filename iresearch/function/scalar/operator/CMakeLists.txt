@@ -6,7 +6,10 @@ add_library_unity(
   cast.cpp
   decimal_division.cpp
   multiply.cpp
-  subtract.cpp)
+  subtract.cpp
+)
 set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_func_ops_main>
-    PARENT_SCOPE)
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_func_ops_main>
+    PARENT_SCOPE
+)

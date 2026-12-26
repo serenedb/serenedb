@@ -1,39 +1,48 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// collation_normalizer.hpp
-//
-// Canonical decomposition (NFD) of the text that is collated.
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/common/constants.hpp"
+// Canonical decomposition (NFD) of the text that is collated.
+
 #include <vector>
+
+#include "iresearch/common/constants.hpp"
 
 namespace duckdb {
 namespace collation {
 
 class Normalizer {
-public:
-	//! What the decoded text contains, so that the passes over it can be skipped
-	enum TextFlags : uint32_t {
-		TEXT_HAS_HANGUL = 1, // a Hangul syllable, which is always decomposed
-		TEXT_HAS_MARKS = 2   // a character that can carry a combining class
-	};
+ public:
+  //! What the decoded text contains, so that the passes over it can be skipped
+  enum TextFlags : uint32_t {
+    TEXT_HAS_HANGUL = 1,  // a Hangul syllable, which is always decomposed
+    TEXT_HAS_MARKS = 2,   // a character that can carry a combining class
+  };
 
-	//! Decodes UTF-8 into code points, invalid bytes are decoded as U+FFFD
-	static uint32_t Decode(const char *data, idx_t size, std::vector<uint32_t> &result);
-	//! Whether the combining marks in the text are in canonical order
-	static bool IsFCD(const std::vector<uint32_t> &text);
-	//! Replaces the text with its canonical decomposition (NFD)
-	static void Decompose(std::vector<uint32_t> &text, std::vector<uint32_t> &scratch);
-	//! Decomposes Hangul syllables into jamo, which are always collated separately
-	static void DecomposeHangul(std::vector<uint32_t> &text, std::vector<uint32_t> &scratch);
-	//! The canonical combining class of a code point
-	static uint8_t CombiningClass(uint32_t codepoint);
+  //! Decodes UTF-8 into code points, invalid bytes are decoded as U+FFFD
+  static uint32_t Decode(const char* data, idx_t size,
+                         std::vector<uint32_t>& result);
+  //! Whether the combining marks in the text are in canonical order
+  static bool IsFCD(const std::vector<uint32_t>& text);
+  //! Replaces the text with its canonical decomposition (NFD)
+  static void Decompose(std::vector<uint32_t>& text,
+                        std::vector<uint32_t>& scratch);
+  //! Decomposes Hangul syllables into jamo, which are always collated
+  //! separately
+  static void DecomposeHangul(std::vector<uint32_t>& text,
+                              std::vector<uint32_t>& scratch);
+  //! The canonical combining class of a code point
+  static uint8_t CombiningClass(uint32_t codepoint);
 };
 
-} // namespace collation
-} // namespace duckdb
+}  // namespace collation
+}  // namespace duckdb

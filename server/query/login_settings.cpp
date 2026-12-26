@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "query/login_settings.h"
+#include "query/login_settings.hpp"
 
 #include <absl/strings/match.h>
 
@@ -27,13 +27,13 @@
 #include <string>
 #include <utility>
 
-#include "catalog/definition.h"
-#include "catalog/kind.h"
-#include "catalog/names.h"
-#include "catalog/object.h"
-#include "catalog/session.h"
-#include "catalog/source.h"
-#include "catalog/view.h"
+#include "catalog/definition.hpp"
+#include "catalog/kind.hpp"
+#include "catalog/names.hpp"
+#include "catalog/object.hpp"
+#include "catalog/session.hpp"
+#include "catalog/source.hpp"
+#include "catalog/view.hpp"
 
 namespace sdb {
 namespace {

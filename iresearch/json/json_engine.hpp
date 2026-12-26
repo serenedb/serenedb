@@ -282,8 +282,8 @@ private:
 	bool direct_duplicate_error = false;
 };
 
-bool JsonDetectFormat(const char *data, idx_t size, bool complete, JSONTreeParser &parser, JSONFormat &format,
-                      JSONRecordType &record_type);
+bool JsonDetectFormat(const char *data, idx_t size, bool complete, bool ignore_errors, JSONTreeParser &parser,
+                      JSONFormat &format, JSONRecordType &record_type);
 bool JsonWalkPushdown(const Expression &expr);
 
 } // namespace duckdb

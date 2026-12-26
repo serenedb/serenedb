@@ -427,10 +427,25 @@ bool CompareLeaf(const T &leaf, const JsonPathPredicate &predicate) {
 	}
 }
 
+std::optional<bool> FollowsBrokenLine(const char *data, idx_t size, bool complete, JSONTreeParser &parser) {
+	idx_t offset = 0;
+	SkipWhitespace(data, offset, size);
+	if (offset == size) {
+		return complete ? std::optional<bool>(true) : std::nullopt;
+	}
+	const auto line_end = NextNewline(data + offset, size - offset);
+	if (line_end == nullptr && !complete) {
+		return std::nullopt;
+	}
+	JSONParseError error;
+	const auto root = parser.Parse(data + offset, line_end ? line_end - data - offset : size - offset, error);
+	return root && root->type == JSONValueType::OBJECT;
+}
+
 } // namespace
 
-bool JsonDetectFormat(const char *data, idx_t size, bool complete, JSONTreeParser &parser, JSONFormat &format,
-                      JSONRecordType &record_type) {
+bool JsonDetectFormat(const char *data, idx_t size, bool complete, bool ignore_errors, JSONTreeParser &parser,
+                      JSONFormat &format, JSONRecordType &record_type) {
 	auto line_end = NextNewline(data, size);
 	if (line_end != nullptr) {
 		idx_t line_size = line_end - data;
@@ -454,6 +469,19 @@ bool JsonDetectFormat(const char *data, idx_t size, bool complete, JSONTreeParse
 	auto remaining = size - offset;
 	if (remaining == 0 || data[offset] == '{') {
 		record_type = JSONRecordType::RECORDS;
+		JSONParseError error;
+		idx_t read_size = 0;
+		if (ignore_errors && remaining > 0 && line_end != nullptr &&
+		    !parser.ParsePrefix(data + offset, remaining, read_size, error)) {
+			const auto by_line = FollowsBrokenLine(line_end, data + size - line_end, complete, parser);
+			if (!by_line) {
+				return false;
+			}
+			if (*by_line) {
+				format = JSONFormat::NEWLINE_DELIMITED;
+				return true;
+			}
+		}
 		format = JSONFormat::UNSTRUCTURED;
 		return complete || (decided && remaining > 0);
 	}
@@ -635,7 +663,7 @@ void JsonScanGlobal::Detect() {
 		}
 		JSONRecordType record_type;
 		if ((complete || !options.geojson.value_or(false)) &&
-		    JsonDetectFormat(data, read, complete, parser, format, record_type)) {
+		    JsonDetectFormat(data, read, complete, options.ignore_errors, parser, format, record_type)) {
 			return;
 		}
 		want = format == JSONFormat::ARRAY ? limit : std::min(want * 2, limit);

@@ -38,6 +38,8 @@
 #include "iresearch/common/time_point.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/execution/column_binding_resolver.hpp"
+#include "iresearch/execution/operator/helper/physical_execute.hpp"
+#include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
 #include "iresearch/logging/log_manager.hpp"
 #include "iresearch/logging/logger.hpp"
@@ -517,9 +519,16 @@ bool ClientContext::InterruptPending() const {
 }
 
 void ClientContext::OutdatePlan() noexcept {
-  if (_active_query && _active_query->prepared &&
-      _active_query->prepared->uses) {
-    _active_query->prepared->uses->Outdate();
+  const auto* plan = _active_query ? _active_query->prepared.get() : nullptr;
+  while (plan) {
+    if (plan->uses) {
+      plan->uses->Outdate();
+    }
+    const auto* root =
+      plan->physical_plan ? &plan->physical_plan->Root() : nullptr;
+    plan = root && root->type == PhysicalOperatorType::EXECUTE
+             ? root->Cast<PhysicalExecute>().prepared.get()
+             : nullptr;
   }
 }
 

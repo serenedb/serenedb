@@ -41,6 +41,7 @@ struct ArrayBoundCastData : public BoundCastData {
     : child_cast_info(std::move(child_cast)) {}
 
   BoundCastInfo child_cast_info;
+  NestedChildText child_text{};
 
   static std::unique_ptr<BoundCastData> BindArrayToArrayCast(
     BindCastInput& input, const LogicalType& source, const LogicalType& target);
@@ -49,13 +50,18 @@ struct ArrayBoundCastData : public BoundCastData {
 
  public:
   std::unique_ptr<BoundCastData> Copy() const override {
-    return std::make_unique<ArrayBoundCastData>(child_cast_info.Copy());
+    auto copy = std::make_unique<ArrayBoundCastData>(child_cast_info.Copy());
+    copy->child_text = child_text;
+    return std::move(copy);
   }
 };
 
 struct ListCast {
   static bool ListToListCast(Vector& source, Vector& result, idx_t count,
                              CastParameters& parameters);
+  static void WriteText(const Vector& elements,
+                        const NestedChildText& child_text, Vector& result,
+                        idx_t count);
 };
 
 struct StructBoundCastData : public BoundCastData {

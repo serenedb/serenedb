@@ -35,7 +35,7 @@
 #include <vector>
 
 #include "connector/functions/ts_common.hpp"
-#include "connector/inet_terms.h"
+#include "connector/inet_terms.hpp"
 
 namespace sdb::connector {
 namespace {

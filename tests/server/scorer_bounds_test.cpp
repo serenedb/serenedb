@@ -25,7 +25,7 @@
 #include <utility>
 #include <variant>
 
-#include "search/scorer_options.h"
+#include "search/scorer_options.hpp"
 
 namespace {
 

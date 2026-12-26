@@ -1522,32 +1522,65 @@ const std::vector<DeserializationFunction<VectorSink>>& GetRecordFieldDecoders(
   return fns;
 }
 
-struct ArraySlots {
-  duckdb::Vector& child;
-  duckdb::idx_t first;
-};
-
-std::optional<ArraySlots> ReserveArray(duckdb::Vector& vec, duckdb::idx_t row,
-                                       duckdb::idx_t count) {
-  const auto& type = vec.GetType();
-  if (type.id() == duckdb::LogicalTypeId::ARRAY) {
-    if (count != duckdb::ArrayType::GetSize(type)) {
-      return std::nullopt;
+class ElementSlots {
+ public:
+  ElementSlots(duckdb::Vector& vec, duckdb::idx_t row)
+    : _vec{vec},
+      _row{row},
+      _fixed{vec.GetType().id() == duckdb::LogicalTypeId::ARRAY},
+      _child{_fixed ? duckdb::ArrayVector::GetChildMutable(vec)
+                    : duckdb::ListVector::GetChildMutable(vec)} {
+    if (_fixed) {
+      const auto size = duckdb::ArrayType::GetSize(vec.GetType());
+      _first = row * size;
+      _capacity = _first + size;
+    } else {
+      _first = duckdb::ListVector::GetListSize(vec);
+      _capacity = duckdb::ListVector::GetListCapacity(vec);
     }
-    return ArraySlots{duckdb::ArrayVector::GetChildMutable(vec), row * count};
+    _end = _first;
   }
-  const auto first = duckdb::ListVector::GetListSize(vec);
-  duckdb::ListVector::Reserve(vec, first + count);
-  return ArraySlots{duckdb::ListVector::GetChildMutable(vec), first};
-}
+  ~ElementSlots() {
+    if (!_fixed) {
+      duckdb::ListVector::SetListSize(_vec, _end);
+    }
+  }
+  ElementSlots(const ElementSlots&) = delete;
+  ElementSlots& operator=(const ElementSlots&) = delete;
 
-void FinishArray(duckdb::Vector& vec, duckdb::idx_t row, duckdb::idx_t first,
-                 duckdb::idx_t count) {
-  if (vec.GetType().id() != duckdb::LogicalTypeId::ARRAY) {
-    Out<duckdb::list_entry_t>(vec)[row] = {first, count};
-    duckdb::ListVector::SetListSize(vec, first + count);
+  bool Add(duckdb::idx_t count) {
+    if (_end + count > _capacity) [[unlikely]] {
+      if (_fixed) {
+        return false;
+      }
+      duckdb::ListVector::Reserve(_vec, _end + count);
+      _capacity = duckdb::ListVector::GetListCapacity(_vec);
+    }
+    _end += count;
+    return true;
   }
-}
+
+  bool Finish() {
+    if (_fixed) {
+      return _end == _capacity;
+    }
+    Out<duckdb::list_entry_t>(_vec)[_row] = {_first, _end - _first};
+    return true;
+  }
+
+  duckdb::Vector& Child() const { return _child; }
+  duckdb::idx_t First() const { return _first; }
+  duckdb::idx_t Last() const { return _end - 1; }
+
+ private:
+  duckdb::Vector& _vec;
+  duckdb::idx_t _row;
+  bool _fixed;
+  duckdb::Vector& _child;
+  duckdb::idx_t _first;
+  duckdb::idx_t _end;
+  duckdb::idx_t _capacity;
+};
 
 constexpr size_t kArrayHeaderBytes = 12;
 constexpr size_t kArrayDimBytes = 8;
@@ -1568,25 +1601,24 @@ bool DecodeBinaryDim(DeserializeContext& ctx, std::string_view dims,
                      DeserializationFunction<ElementsSink> decode,
                      duckdb::Vector& vec, duckdb::idx_t row) {
   const auto count = BinaryArrayDim(dims);
-  const auto slots = ReserveArray(vec, row, count);
-  if (!slots) {
+  ElementSlots slots{vec, row};
+  if (!slots.Add(count)) {
     return false;
   }
   dims.remove_prefix(kArrayDimBytes);
   if (dims.empty()) {
-    if (count != 0 && !decode(ctx, data, slots->child, slots->first, count)) {
+    if (count != 0 && !decode(ctx, data, slots.Child(), slots.First(), count)) {
       return false;
     }
   } else {
     for (duckdb::idx_t i = 0; i < count; ++i) {
-      if (!DecodeBinaryDim(ctx, dims, data, decode, slots->child,
-                           slots->first + i)) {
+      if (!DecodeBinaryDim(ctx, dims, data, decode, slots.Child(),
+                           slots.First() + i)) {
         return false;
       }
     }
   }
-  FinishArray(vec, row, slots->first, count);
-  return true;
+  return slots.Finish();
 }
 
 struct ArrayElementDecoder {
@@ -1906,46 +1938,6 @@ bool DecodeRecordFields(
   return ok && f == field_fns.size();
 }
 
-class TextScratch {
- public:
-  explicit TextScratch(DeserializeContext& ctx) : _ctx{ctx} {
-    if (_ctx.text_scratch.size() == _ctx.text_depth) {
-      _ctx.text_scratch.emplace_back();
-    }
-    _scratch = &_ctx.text_scratch[_ctx.text_depth++];
-  }
-  ~TextScratch() { --_ctx.text_depth; }
-  TextScratch(const TextScratch&) = delete;
-  TextScratch& operator=(const TextScratch&) = delete;
-
-  std::string& operator*() const { return *_scratch; }
-
- private:
-  DeserializeContext& _ctx;
-  std::string* _scratch;
-};
-
-class ArrayElements {
- public:
-  explicit ArrayElements(DeserializeContext& ctx)
-    : _elements{ctx.text_elements}, _base{_elements.size()} {}
-  ~ArrayElements() { _elements.resize(_base); }
-  ArrayElements(const ArrayElements&) = delete;
-  ArrayElements& operator=(const ArrayElements&) = delete;
-
-  bool Split(std::string_view body, char delim) {
-    return duckdb::SplitPostgresArray(
-      body, delim,
-      [&](std::string_view raw, bool) { _elements.push_back(raw); });
-  }
-  size_t size() const { return _elements.size() - _base; }
-  std::string_view operator[](size_t i) const { return _elements[_base + i]; }
-
- private:
-  std::vector<std::string_view>& _elements;
-  size_t _base;
-};
-
 class TextArrayDecoder {
  public:
   TextArrayDecoder(DeserializeContext& ctx, const duckdb::LogicalType& type)
@@ -1970,33 +1962,28 @@ class TextArrayDecoder {
     if (!StripWrap(text, '{', '}')) {
       return false;
     }
-    ArrayElements elements{_ctx};
-    if (!elements.Split(text, _delim)) {
-      return false;
-    }
-    const auto count = static_cast<duckdb::idx_t>(elements.size());
-    const auto slots = ReserveArray(sink.vec, sink.row, count);
-    if (!slots) {
-      return false;
-    }
+    ElementSlots slots{sink.vec, sink.row};
+    std::string scratch;
     const bool nested = inner_lists != 0 || _element_is_array;
-    TextScratch scratch{_ctx};
-    for (duckdb::idx_t i = 0; i < count; ++i) {
-      VectorSink element{slots->child, slots->first + i};
-      std::string_view val = elements[i];
-      bool is_null = nested && IsNullElement(val);
-      if (!nested || val.starts_with('"')) {
-        val = ResolveArrayLeaf(val, *scratch, is_null);
-      }
-      if (is_null) {
-        duckdb::FlatVector::SetNull(element.vec, element.row, true);
-      } else if (inner_lists != 0 ? !Decode(val, element, inner_lists - 1)
-                                  : !_decode(_ctx, val, element)) {
-        return false;
-      }
-    }
-    FinishArray(sink.vec, sink.row, slots->first, count);
-    return true;
+    return duckdb::SplitPostgresArray(
+             text, _delim,
+             [&](std::string_view element, bool group) {
+               if (!slots.Add(1)) {
+                 return false;
+               }
+               bool is_null = false;
+               if (!nested || !group) {
+                 element = ResolveArrayLeaf(element, scratch, is_null);
+               }
+               VectorSink slot{slots.Child(), slots.Last()};
+               if (is_null) {
+                 duckdb::FlatVector::SetNull(slot.vec, slot.row, true);
+                 return true;
+               }
+               return inner_lists != 0 ? Decode(element, slot, inner_lists - 1)
+                                       : _decode(_ctx, element, slot);
+             }) &&
+           slots.Finish();
   }
 
   DeserializeContext& _ctx;
@@ -2021,28 +2008,25 @@ bool DeserializeTextStruct(DeserializeContext& ctx, std::string_view data,
   const auto& field_fns =
     GetRecordFieldDecoders(ctx, vec.GetType(), VarFormat::Text);
   auto& entries = duckdb::StructVector::GetEntries(vec);
-  TextScratch scratch{ctx};
+  std::string scratch;
   return DecodeRecordFields(
     ctx, body, field_fns,
-    [&](size_t f) -> duckdb::Vector& { return entries[f]; }, *scratch, row);
+    [&](size_t f) -> duckdb::Vector& { return entries[f]; }, scratch, row);
 }
 
-// Decode the count map entries (each a STRUCT(key,value)) into the list child,
-// then point this row's list_entry at the slice. `decode_entry` writes one
-// entry STRUCT into the child struct vector at the given index.
-template<typename DecodeEntry>
-bool FinishMap(duckdb::Vector& vec, duckdb::idx_t row, duckdb::idx_t cur,
-               duckdb::idx_t count, DecodeEntry&& decode_entry) {
-  auto& key_child = duckdb::MapVector::GetKeys(vec);
-  auto& value_child = duckdb::MapVector::GetValues(vec);
+template<typename Decode>
+bool DecodeElements(duckdb::Vector& vec, duckdb::idx_t row, duckdb::idx_t count,
+                    Decode&& decode) {
+  ElementSlots slots{vec, row};
+  if (!slots.Add(count)) {
+    return false;
+  }
   for (duckdb::idx_t i = 0; i < count; ++i) {
-    if (!decode_entry(i, cur + i, key_child, value_child)) {
+    if (!decode(slots.Child(), slots.First() + i)) {
       return false;
     }
   }
-  Out<duckdb::list_entry_t>(vec)[row] = {cur, count};
-  duckdb::ListVector::SetListSize(vec, cur + count);
-  return true;
+  return slots.Finish();
 }
 
 bool DeserializeBinaryMap(DeserializeContext& ctx, std::string_view data,
@@ -2053,10 +2037,8 @@ bool DeserializeBinaryMap(DeserializeContext& ctx, std::string_view data,
   const auto ndims = absl::big_endian::Load<int32_t>(data.data());
   const auto& field_fns =
     GetRecordFieldDecoders(ctx, vec.GetType(), VarFormat::Binary);
-  const auto cur = duckdb::ListVector::GetListSize(vec);
   if (ndims == 0) {
-    Out<duckdb::list_entry_t>(vec)[row] = {cur, 0};
-    return true;
+    return ElementSlots{vec, row}.Finish();
   }
   if (ndims != 1 || data.size() < 12 + 8) {
     return false;
@@ -2068,11 +2050,9 @@ bool DeserializeBinaryMap(DeserializeContext& ctx, std::string_view data,
       static_cast<size_t>(count) > (data.size() - offset) / kMinEntrySize) {
     return false;
   }
-  duckdb::ListVector::Reserve(vec, cur + static_cast<duckdb::idx_t>(count));
-  return FinishMap(
-    vec, row, cur, static_cast<duckdb::idx_t>(count),
-    [&](duckdb::idx_t, duckdb::idx_t index, duckdb::Vector& key_child,
-        duckdb::Vector& value_child) {
+  return DecodeElements(
+    vec, row, static_cast<duckdb::idx_t>(count),
+    [&](duckdb::Vector& child, duckdb::idx_t index) {
       // Each entry is a non-null STRUCT(key,value) on the wire: int32 elem len
       // then the binary record body { int32 nfields, per field oid+len+bytes }.
       if (offset + 4 > data.size()) {
@@ -2113,7 +2093,8 @@ bool DeserializeBinaryMap(DeserializeContext& ctx, std::string_view data,
         fo += len;
         return true;
       };
-      return field(field_fns[0], key_child) && field(field_fns[1], value_child);
+      auto& entries = duckdb::StructVector::GetEntries(child);
+      return field(field_fns[0], entries[0]) && field(field_fns[1], entries[1]);
     });
 }
 
@@ -2128,36 +2109,22 @@ bool DeserializeTextMap(DeserializeContext& ctx, std::string_view data,
   }
   const auto& field_fns =
     GetRecordFieldDecoders(ctx, vec.GetType(), VarFormat::Text);
-  const auto cur = duckdb::ListVector::GetListSize(vec);
-  ArrayElements elements{ctx};
-  if (!elements.Split(body, ',')) {
-    return false;
-  }
-  const auto count = static_cast<duckdb::idx_t>(elements.size());
-  duckdb::ListVector::Reserve(vec, cur + count);
-  auto& key_child = duckdb::MapVector::GetKeys(vec);
-  auto& value_child = duckdb::MapVector::GetValues(vec);
-  TextScratch entry_scratch{ctx};
-  TextScratch field_scratch{ctx};
-  for (duckdb::idx_t i = 0; i < count; ++i) {
-    bool is_null = false;
-    std::string_view entry =
-      ResolveArrayLeaf(elements[i], *entry_scratch, is_null);
-    if (is_null || !StripWrap(entry, '(', ')')) {
-      return false;
-    }
-    if (!DecodeRecordFields(
-          ctx, entry, field_fns,
-          [&](size_t f) -> duckdb::Vector& {
-            return f == 0 ? key_child : value_child;
-          },
-          *field_scratch, cur + i)) {
-      return false;
-    }
-  }
-  Out<duckdb::list_entry_t>(vec)[row] = {cur, count};
-  duckdb::ListVector::SetListSize(vec, cur + count);
-  return true;
+  ElementSlots slots{vec, row};
+  auto& entries = duckdb::StructVector::GetEntries(slots.Child());
+  std::string entry_scratch;
+  std::string field_scratch;
+  return duckdb::SplitPostgresArray(
+           body, ',',
+           [&](std::string_view entry, bool) {
+             bool is_null = false;
+             entry = ResolveArrayLeaf(entry, entry_scratch, is_null);
+             return !is_null && StripWrap(entry, '(', ')') && slots.Add(1) &&
+                    DecodeRecordFields(
+                      ctx, entry, field_fns,
+                      [&](size_t f) -> duckdb::Vector& { return entries[f]; },
+                      field_scratch, slots.Last());
+           }) &&
+         slots.Finish();
 }
 
 // The nested decoders rebuild into a Vector child structure. ValueSink decodes
@@ -2401,16 +2368,9 @@ bool DeserializeBinaryRange(DeserializeContext& ctx, std::string_view data,
 template<typename Decode>
 bool DecodeMultirange(duckdb::Vector& vec, duckdb::idx_t row,
                       duckdb::idx_t count, Decode&& decode) {
-  const auto cur = duckdb::ListVector::GetListSize(vec);
-  duckdb::ListVector::Reserve(vec, cur + count);
-  auto& child = duckdb::ListVector::GetChildMutable(vec);
-  for (duckdb::idx_t i = 0; i < count; ++i) {
-    if (!decode(child, cur + i)) {
-      return false;
-    }
+  if (!DecodeElements(vec, row, count, decode)) {
+    return false;
   }
-  Out<duckdb::list_entry_t>(vec)[row] = {cur, count};
-  duckdb::ListVector::SetListSize(vec, cur + count);
   FinishMultirange(vec, row);
   return true;
 }
@@ -2538,12 +2498,10 @@ bool DeserializeTextVector(DeserializeContext&, std::string_view data,
   if (Parse(data, values)) {
     return false;
   }
-  const auto cur = duckdb::ListVector::GetListSize(vec);
-  duckdb::ListVector::Reserve(vec, cur + values.size());
-  absl::c_copy(values, Out<T>(duckdb::ListVector::GetChildMutable(vec)) + cur);
-  Out<duckdb::list_entry_t>(vec)[row] = {cur, values.size()};
-  duckdb::ListVector::SetListSize(vec, cur + values.size());
-  return true;
+  ElementSlots slots{vec, row};
+  slots.Add(values.size());
+  absl::c_copy(values, Out<T>(slots.Child()) + slots.First());
+  return slots.Finish();
 }
 
 // The wire form of a TSQUERY value is its query text (OID 25 in both
@@ -2911,18 +2869,14 @@ bool TextNumericArrayShape(std::string_view data, NumericShape& shape,
     return false;
   }
   int32_t inner = 0;
-  bool ok = true;
   std::string scratch;
   const bool scanned = duckdb::SplitPostgresArray(
     body, ',', [&](std::string_view raw, bool group) {
-      if (!ok) {
-        return;
-      }
       if (group) {
         int32_t nested = 0;
-        ok = TextNumericArrayShape(raw, shape, nested);
+        const bool ok = TextNumericArrayShape(raw, shape, nested);
         inner = std::max(inner, nested);
-        return;
+        return ok;
       }
       bool is_null = false;
       const auto leaf = ResolveArrayLeaf(raw, scratch, is_null);
@@ -2931,9 +2885,10 @@ bool TextNumericArrayShape(std::string_view data, NumericShape& shape,
         TextNumericShape(leaf, element);
         Widen(shape, element);
       }
+      return true;
     });
   depth = inner + 1;
-  return scanned && ok;
+  return scanned;
 }
 
 duckdb::LogicalType ShapeType(const NumericShape& shape,

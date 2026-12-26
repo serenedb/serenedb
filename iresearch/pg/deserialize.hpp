@@ -22,7 +22,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <deque>
 #include <exception>
 #include <iresearch/common/json_document.hpp>
 #include <iresearch/common/operator/cast_operators.hpp>
@@ -73,9 +72,6 @@ struct DeserializeContext {
   bool numeric_nan_as_null = false;
   bool trusted_text = false;
   std::optional<duckdb::JSONTreeParser> json;
-  std::vector<std::string_view> text_elements;
-  std::deque<std::string> text_scratch;
-  size_t text_depth = 0;
 
   duckdb::Calendar* CalendarFor(std::string_view tz_name);
   XmlOption SessionXmlOption();

@@ -387,8 +387,8 @@ struct PostgresArrayGrammar {
 //! Splits the body of a PostgreSQL array, the text inside its braces. Each
 //! element is a nested
 //! `{...}` group (emitted with group = true), a quoted string or a plain run;
-//! it is handed to `emit` trimmed, with its quotes and escapes kept. Empty or
-//! blank text has no elements.
+//! it is handed to `emit` trimmed, with its quotes and escapes kept; false from
+//! `emit` ends the split. Empty or blank text has no elements.
 template<typename EMIT>
 bool SplitPostgresArray(std::string_view body, char delimiter, EMIT&& emit) {
   const idx_t size = body.size();
@@ -422,7 +422,9 @@ bool SplitPostgresArray(std::string_view body, char delimiter, EMIT&& emit) {
     }
     const auto blank = absl::StripTrailingAsciiWhitespace(
       body.substr(escaped_end, pos - escaped_end));
-    emit(body.substr(begin, escaped_end + blank.size() - begin), group);
+    if (!emit(body.substr(begin, escaped_end + blank.size() - begin), group)) {
+      return false;
+    }
     pos = SkipArraySpace(body, pos);
     if (pos >= size) {
       return true;

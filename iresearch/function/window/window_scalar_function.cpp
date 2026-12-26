@@ -9,8 +9,6 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/cleanup/cleanup.h>
-
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/execution/operator/aggregate/aggregate_object.hpp"
 #include "iresearch/function/aggregate_function.hpp"
@@ -85,32 +83,17 @@ void AggregateScalarFunc(DataChunk& args, ExpressionState& state,
 
   // Aggregate each row separately
   AggregateObject aggr(wexpr);
-  AggregateStateInput agg_input(aggr.function, bind_info);
-
-  auto callbacks = aggr.function.GetCallbacks();
-  const idx_t state_size = callbacks.GetStateSizeCallback()(agg_input);
+  const idx_t state_size = aggr.function.GetStateSize(bind_info);
   std::vector<data_t> agg_state(state_size * count);
 
-  // Allocate the states
-  Vector statev(LogicalType::POINTER);
-  auto states = FlatVector::GetDataMutable<data_ptr_t>(statev);
-  auto state_ptr = agg_state.data();
-  for (idx_t i = 0; i < count; ++i) {
-    states[i] = state_ptr;
-    state_ptr += state_size;
-  }
-
   // Initialise the states
-  auto initialize = callbacks.GetStateInitCallback();
-  initialize(agg_input, states, count);
+  Vector statev(LogicalType::POINTER);
+  SetStateAddresses(statev, agg_state.data(), state_size, count);
+  const AggregateStates states(aggr.function, bind_info, statev, count,
+                               arena_allocator);
 
   AggregateFinalizeInputData aggr_bind_info(aggr.function, bind_info,
                                             arena_allocator);
-  absl::Cleanup destroy_states = [&] {
-    if (callbacks.HasStateDestructorCallback()) {
-      callbacks.GetStateDestructorCallback()(statev, aggr_bind_info, count);
-    }
-  };
 
   // Update the state if the frame is not empty
   if (width) {

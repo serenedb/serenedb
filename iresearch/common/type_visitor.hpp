@@ -108,12 +108,13 @@ struct TypeVisitor {
 
   template<typename F>
   static LogicalType VisitReplace(const LogicalType& type, F&& func) {
-    if (type.IsNamed()) {
-      return func(type);
-    }
-    return func(ReplaceChildren(type, [&](const LogicalType& child) {
-      return VisitReplace(child, func);
-    }));
+    bool changed = false;
+    const auto replaced = ReplaceChildren(type, [&](const LogicalType& child) {
+      auto result = VisitReplace(child, func);
+      changed = changed || &result.GetTypeInfo() != &child.GetTypeInfo();
+      return result;
+    });
+    return func(changed ? replaced : type);
   }
 
   template<typename F>

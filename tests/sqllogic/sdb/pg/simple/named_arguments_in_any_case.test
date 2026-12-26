@@ -12,8 +12,8 @@ positional	exact	folded	swapped
 statement error
 SELECT nac_scalar(3, x => 4);
 ----
-db error: ERROR: Macro nac_scalar() does not support the supplied arguments. You might need to add explicit type casts.
-Candidate macros:
+db error: ERROR: Function nac_scalar() does not support the supplied arguments. You might need to add explicit type casts.
+Candidate functions:
 	nac_scalar(X INTEGER, y INTEGER := 5)
 
 

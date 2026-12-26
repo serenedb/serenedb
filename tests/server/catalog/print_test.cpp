@@ -708,7 +708,7 @@ TEST_F(PrintTest, ARenamedColumn) {
             "orders");
   EXPECT_EQ(QueryOf(marked),
             "SELECT number AS id, public.rate(orders.number), "
-            "public.rate(number.id.x) FROM public.orders");
+            "public.rate((number).id.x) FROM public.orders");
 }
 
 TEST_F(PrintTest, AStarKeepsTheColumnsOfItsDay) {

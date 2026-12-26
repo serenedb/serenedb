@@ -56,6 +56,7 @@ namespace sdb::catalog {
 class Session;
 
 enum class Isolation : uint8_t {
+  ReadUncommitted,
   ReadCommitted,
   RepeatableRead,
 };
@@ -157,7 +158,7 @@ class Transaction final {
     Operations operations;
   };
   struct Drawn {
-    const Counter* counter = nullptr;
+    std::shared_ptr<const Counter> counter;
     Oid sequence = 0;
   };
   struct Advanced {

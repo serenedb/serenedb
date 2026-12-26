@@ -390,7 +390,7 @@ SELECT len(md_extract_tags(repeat('#', 200000)));
 ----
 0
 
-# A fence is indented by spaces or tabs only, the same for tags and md_stats:
+# A fence is indented by spaces only, the same for tags and md_stats:
 # a form feed before ``` does not open a code block for either
 # serened finds the tag, as DuckDB's own test expects; DuckDB 2.0.1 opens a code block for tags there
 query
@@ -399,8 +399,11 @@ SELECT len(md_extract_tags(chr(12) || '```' || chr(10) || '#tag' || chr(10) || c
 ----
 1	1
 
+# A tab makes the line an indented code block that ends before the next line, for tags and md_extract_code_blocks;
+# md_stats approximates and takes it for a fence.
 query
 SELECT len(md_extract_tags(chr(9) || '```' || chr(10) || '#tag' || chr(10) || chr(9) || '```')),
+       list_transform(md_extract_code_blocks(chr(9) || '```' || chr(10) || '#tag' || chr(10) || chr(9) || '```'), lambda b: contains(b.code, '#tag')),
        md_stats(chr(9) || '```' || chr(10) || '# H' || chr(10) || chr(9) || '```').heading_count;
 ----
-0	0
+1	{f}	0

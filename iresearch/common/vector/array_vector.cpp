@@ -81,6 +81,7 @@ void VectorArrayBuffer::VerifyInternal(const LogicalType& type,
                                        const SelectionVector& sel,
                                        idx_t count) const {
   D_ASSERT(type.InternalType() == PhysicalType::ARRAY);
+  D_ASSERT(child->GetVectorType() == VectorType::FLAT_VECTOR);
   if (!sel.IsSet() && count == Size()) {
     child->Verify();
     return;

@@ -1,0 +1,54 @@
+# An array whose elements all failed TRY_CAST holds NULLs, which the vector functions refuse as any other NULL element.
+
+statement ok
+CREATE TABLE array_null_cast AS SELECT ['00000000-0000-0000-0000-000000000001'::UUID, '00000000-0000-0000-0000-000000000002'::UUID, '00000000-0000-0000-0000-000000000003'::UUID]::UUID[3] AS u, [1, 2, 3]::FLOAT[3] AS f;
+
+
+control substitution on
+
+
+foreach name array_distance array_inner_product array_cosine_similarity array_cosine_distance array_negative_inner_product array_cross_product
+
+
+statement error
+SELECT ${name}(TRY_CAST(u AS FLOAT[3]), f) FROM array_null_cast;
+----
+<REGEX>:.*ERROR: (array|l2)_[a-z0-9_]+: left argument can not contain NULL values.*
+
+
+statement error
+SELECT ${name}(f, TRY_CAST(u AS FLOAT[3])) FROM array_null_cast;
+----
+<REGEX>:.*ERROR: (array|l2)_[a-z0-9_]+: right argument can not contain NULL values.*
+
+
+endloop
+
+
+foreach name l2_norm l2_normalize
+
+
+statement error
+SELECT ${name}(TRY_CAST(u AS FLOAT[3])) FROM array_null_cast;
+----
+<REGEX>:.*ERROR: (array|l2)_[a-z0-9_]+: argument can not contain NULL values.*
+
+
+endloop
+
+
+foreach name l1_normalize l2_normalize
+
+
+query
+SELECT ${name}(NULL::FLOAT[3]) AS alone, coalesce(${name}(NULL::FLOAT[3]), [0, 0, 1]::FLOAT[3]) AS replaced;
+----
+alone	replaced
+NULL	{0,0,1}
+
+
+endloop
+
+
+statement ok
+DROP TABLE array_null_cast;

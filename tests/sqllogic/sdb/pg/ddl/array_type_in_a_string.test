@@ -1,0 +1,70 @@
+# A string that names the array of a type is printed with today's name of the type
+# and the marks that were written.
+
+control substitution on
+
+statement ok
+CREATE DATABASE ats_from_${__DATABASE__};
+
+statement ok
+USE ats_from_${__DATABASE__};
+
+statement ok
+CREATE TYPE mood AS ENUM ('a');
+
+statement ok
+CREATE TABLE tt (a INT);
+
+statement ok
+CREATE VIEW v AS SELECT 'mood[]'::regtype AS marked, '_mood'::regtype AS plain, 'public.mood [3]'::regtype AS sized, 'tt[]'::regtype AS rows, 'mood'::regtype AS element, 'int4[]'::regtype AS builtin;
+
+statement ok
+CREATE TABLE d (t REGTYPE DEFAULT 'mood[]'::regtype);
+
+query
+SELECT * FROM v;
+----
+marked	plain	sized	rows	element	builtin
+mood[]	mood[]	mood[]	tt[]	mood	integer[]
+
+statement ok
+ALTER TYPE mood RENAME TO "New Mood";
+
+query
+SELECT pg_get_viewdef('v') AS def;
+----
+def
+ SELECT CAST('"New Mood"[]' AS regtype) AS marked, CAST('public."_New Mood"' AS regtype) AS plain, CAST('"New Mood" [3]' AS regtype) AS sized, CAST('tt[]' AS regtype) AS rows, CAST('"New Mood"' AS regtype) AS element, CAST('int4[]' AS regtype) AS builtin;
+
+query
+SELECT pg_get_expr(adbin, adrelid) AS def FROM pg_attrdef WHERE adrelid = 'd'::regclass;
+----
+def
+CAST('"New Mood"[]' AS regtype)
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/ats_export';
+
+statement ok
+CREATE DATABASE ats_to_${__DATABASE__};
+
+statement ok
+USE ats_to_${__DATABASE__};
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/ats_export';
+
+query
+SELECT * FROM v;
+----
+marked	plain	sized	rows	element	builtin
+"New Mood"[]	"New Mood"[]	"New Mood"[]	tt[]	"New Mood"	integer[]
+
+statement ok
+USE ${__DATABASE__};
+
+statement ok
+DROP DATABASE ats_from_${__DATABASE__};
+
+statement ok
+DROP DATABASE ats_to_${__DATABASE__};

@@ -51,6 +51,7 @@
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -224,13 +225,13 @@ bool PathOf(const Expression& expr, std::vector<std::string>& path,
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return false;
   }
-  auto& function = expr.Cast<BoundFunctionExpression>();
+  auto& function = downCast<BoundFunctionExpression>(expr);
   auto& children = function.GetChildren();
   if (children.size() != 2 ||
       children[1]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
     return false;
   }
-  auto& key = children[1]->Cast<BoundConstantExpression>().GetValue();
+  auto& key = downCast<BoundConstantExpression>(*children[1]).GetValue();
   if (key.IsNull() || key.type().id() != LogicalTypeId::VARCHAR) {
     return false;
   }
@@ -335,13 +336,13 @@ bool CollectWalk(const Expression& expr, idx_t column,
       }
       bool any = false;
       for (auto& child :
-           expr.Cast<BoundConjunctionExpression>().GetChildren()) {
+           downCast<BoundConjunctionExpression>(expr).GetChildren()) {
         any = CollectWalk(*child, column, out) || any;
       }
       return any;
     }
     case ExpressionClass::BOUND_OPERATOR: {
-      auto& op = expr.Cast<BoundOperatorExpression>();
+      auto& op = downCast<BoundOperatorExpression>(expr);
       auto& children = op.GetChildren();
       const auto type = op.GetExpressionType();
       JsonPathPredicate predicate{column, {}, false, JsonPathCheck::IS_NULL};
@@ -364,7 +365,7 @@ bool CollectWalk(const Expression& expr, idx_t column,
             return false;
           }
           predicate.constants.push_back(
-            children[i]->Cast<BoundConstantExpression>().GetValue());
+            downCast<BoundConstantExpression>(*children[i]).GetValue());
         }
       } else {
         return false;
@@ -374,7 +375,7 @@ bool CollectWalk(const Expression& expr, idx_t column,
       return true;
     }
     case ExpressionClass::BOUND_FUNCTION: {
-      auto& function = expr.Cast<BoundFunctionExpression>();
+      auto& function = downCast<BoundFunctionExpression>(expr);
       auto type = function.GetExpressionType();
       if (!BoundComparisonExpression::IsComparison(type) ||
           type == ExpressionType::COMPARE_DISTINCT_FROM ||
@@ -400,7 +401,7 @@ bool CollectWalk(const Expression& expr, idx_t column,
         return false;
       }
       predicate.constants.push_back(
-        children[1 - side]->Cast<BoundConstantExpression>().GetValue());
+        downCast<BoundConstantExpression>(*children[1 - side]).GetValue());
       FinishWalk(predicate, children[side]->GetReturnType());
       out.push_back(std::move(predicate));
       return true;

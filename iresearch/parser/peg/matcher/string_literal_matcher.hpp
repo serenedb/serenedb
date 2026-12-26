@@ -56,7 +56,8 @@ private:
 			return first.substr(delimiter_length, first.size() - 2 * delimiter_length);
 		}
 		const bool escapes = string_info.type == SpecialStringCharacter::ESCAPE_STRING;
-		if (pieces.size() == 1 && !escapes) {
+		const bool unicode = string_info.type == SpecialStringCharacter::UNICODE_STRING;
+		if (pieces.size() == 1 && !escapes && !unicode) {
 			return allocator.Unquote(QuotedBody(first, string_info.prefix_len), '\'');
 		}
 		idx_t capacity = 0;
@@ -66,6 +67,11 @@ private:
 		auto data = allocator.AllocateText(capacity);
 		idx_t size = 0;
 		for (auto &piece : pieces) {
+			if (unicode) {
+				size += ParseResultAllocator::CopyUnicode(piece.text, string_info.prefix_len, data + size);
+				string_info.prefix_len = 1;
+				continue;
+			}
 			const auto body = QuotedBody(piece.text, string_info.prefix_len);
 			size += escapes ? ParseResultAllocator::CopyUnescaped(body, data + size)
 			                : ParseResultAllocator::CopyUnquoted(body, '\'', data + size);

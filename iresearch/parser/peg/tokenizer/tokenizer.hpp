@@ -218,6 +218,9 @@ public:
 		if (c == 'B' || c == 'b') {
 			return true;
 		}
+		if (c == 'U' || c == 'u') {
+			return true;
+		}
 		return false;
 	}
 	static TokenType TokenizeStateToType(TokenizeState state);

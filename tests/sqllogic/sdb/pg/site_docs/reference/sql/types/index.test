@@ -425,6 +425,17 @@ SELECT E'\xff';
 db error: ERROR: Invalid UTF-8 in escape string literal at byte offset 0: byte mismatch
 
 
+# DOCS_TEST: unicode_escapes
+# DOCS_TEST_BODY
+query
+SELECT
+    U&'caf\00E9' AS four_digits,
+    U&'\+01F418' AS six_digits,
+    U&'caf!00E9 \ !!' UESCAPE '!' AS other_character;
+----
+four_digits	six_digits	other_character
+café	🐘	café \\ !
+
 # DOCS_TEST: dollar_quotes
 
 # DOCS_TEST_BODY

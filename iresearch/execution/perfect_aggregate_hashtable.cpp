@@ -51,8 +51,7 @@ PerfectAggregateHashTable::PerfectAggregateHashTable(
   layout_ptr->Initialize(std::move(aggregate_objects_p));
   tuple_size = layout_ptr->GetRowWidth();
 
-  if (sizeof(uintptr_t) == sizeof(uint64_t) &&
-      clustered_state.n_clustered > 1 &&
+  if (clustered_state.n_clustered > 1 &&
       total_groups * tuple_size < ClusteredAggr::MAX_GID_COUNT) {
     clustered_state.Initialize();
   }

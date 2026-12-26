@@ -985,16 +985,13 @@ bool ColumnReader::SelectsAcross(const ScanState& s,
 
 namespace {
 
-duckdb::idx_t RunsEnd(const duckdb::SelectionVector& sel, duckdb::idx_t i,
-                      duckdb::idx_t end) noexcept {
-  for (auto k = i; k < end;) {
-    const auto run = column_internal::ConsecutiveRows(sel, k, end);
-    if (run > codecs::kSparseRows) {
-      return k == i ? k + run : k;
+size_t LongRun(std::span<const duckdb::sel_t> rows) noexcept {
+  for (size_t i = 0; i + codecs::kSparseRows < rows.size(); ++i) {
+    if (rows[i + codecs::kSparseRows] - rows[i] == codecs::kSparseRows) {
+      return i;
     }
-    k += run;
   }
-  return end;
+  return rows.size();
 }
 
 }  // namespace
@@ -1003,38 +1000,44 @@ void ColumnReader::SelectAcross(ScanState& s,
                                 const duckdb::SelectionVector& sel,
                                 duckdb::idx_t hits, duckdb::idx_t span,
                                 duckdb::Vector& out, duckdb::idx_t at) const {
+  SDB_ASSERT(sel.IsSet());
   out.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
   auto& piece = column_internal::Allocated(s.piece);
+  auto* piece_rows = piece.data();
   const bool few_runs = FewRuns(sel, hits, span);
+  std::span<const duckdb::sel_t> listed{sel.data(), hits};
   duckdb::idx_t row = 0;
-  for (duckdb::idx_t i = 0; i < hits;) {
-    SkipRows(s, sel.get_index(i) - row);
-    row = sel.get_index(i);
+  while (!listed.empty()) {
+    const auto first = listed.front();
+    SkipRows(s, first - row);
     BeginScanVector(s);
     const auto& segment = *s.segments.back();
-    auto rows = std::min<duckdb::idx_t>(span - row, RowsLeft(s));
-    auto end = i + 1;
-    while (end < hits && sel.get_index(end) - row < rows) {
-      ++end;
-    }
+    auto rows = std::min<duckdb::idx_t>(span - first, RowsLeft(s));
+    auto taken =
+      listed.first(absl::c_lower_bound(listed, first + rows) - listed.begin());
     s.st.few_rows = false;
     if (few_runs && codecs::IsText(segment.codec) &&
         codecs::ShapeOf(segment.codec) == codecs::Shape::Dictionary) {
-      end = RunsEnd(sel, i, end);
-      const auto run = sel.get_index(end - 1) + 1 - row;
-      s.st.few_rows = run != end - i || run <= codecs::kSparseRows;
-      rows = *s.st.few_rows ? rows : run;
+      const auto run = LongRun(taken);
+      s.st.few_rows = run != 0;
+      if (run != 0) {
+        taken = taken.first(run);
+      } else {
+        rows = PartitionIndex(codecs::kSparseRows, taken.size(),
+                              [&](size_t i) { return taken[i] - first == i; });
+        taken = taken.first(rows);
+      }
     }
-    for (auto k = i; k < end; ++k) {
-      piece.set_index(k - i, sel.get_index(k) - row);
+    for (size_t i = 0; i < taken.size(); ++i) {
+      piece_rows[i] = taken[i] - first;
     }
-    segment.function.select(segment, s.st, rows, out, at + i, piece, end - i,
+    segment.function.select(segment, s.st, rows, out, at, piece, taken.size(),
                             duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
-    s.st.rows_read += end - i;
-    const auto taken = sel.get_index(end - 1) + 1 - row;
-    Advance(s, taken);
-    row += taken;
-    i = end;
+    s.st.rows_read += taken.size();
+    row = taken.back() + 1;
+    Advance(s, row - first);
+    at += taken.size();
+    listed = listed.subspan(taken.size());
   }
   s.st.few_rows.reset();
   SkipRows(s, span - row);

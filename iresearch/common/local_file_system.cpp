@@ -277,7 +277,13 @@ public:
 		}
 	};
 	bool IsAnonymousInput() const override {
-		return path == "/dev/stdin" || path == "/dev/fd/0";
+		struct stat source, input;
+		if (fstat(fd, &source) != 0 || fstat(STDIN_FILENO, &input) != 0 || source.st_dev != input.st_dev ||
+		    source.st_ino != input.st_ino) {
+			return false;
+		}
+		struct stat entry;
+		return lstat(path.c_str(), &entry) == 0 && (entry.st_dev != source.st_dev || entry.st_ino != source.st_ino);
 	}
 
 	bool IsPipe() override {

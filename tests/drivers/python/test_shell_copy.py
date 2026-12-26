@@ -72,6 +72,27 @@ def test_sniff_csv_compression_options(tmp_path: Path) -> None:
     assert result.returncode != 0 and "must specify the same codec" in result.stderr
 
 
+def test_stdin_alias_and_named_file(tmp_path: Path) -> None:
+    alias = tmp_path / "input"
+    alias.symlink_to("/dev/stdin")
+    data = gzip.compress(b"hello")
+    shell = [SERENEDB_BIN, "shell", "-X", "-A", "-t", "-c"]
+    for path in (alias, "/dev/fd/0"):
+        query = f"SELECT octet_length(content) FROM read_blob('{path}')"
+        result = subprocess.run(shell + [query], input=data, capture_output=True, timeout=5)
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == b"5"
+
+    named = tmp_path / "data"
+    named.write_bytes(data)
+    with named.open("rb") as source:
+        result = subprocess.run(
+            shell + [f"SELECT octet_length(content) FROM read_blob('{named}')"],
+            stdin=source, capture_output=True, timeout=5)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == str(len(data)).encode()
+
+
 @pytest.mark.parametrize("compressed", [False, True])
 def test_arrow_stream_input(tmp_path: Path, compressed: bool) -> None:
     shell = [SERENEDB_BIN, "shell", "-X", "-A", "-t", "-c"]

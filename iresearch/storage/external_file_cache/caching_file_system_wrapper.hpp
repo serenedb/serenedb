@@ -34,6 +34,10 @@ public:
 
 	DUCKDB_API ~CachingFileHandleWrapper() override;
 
+	bool IsAnonymousInput() const override {
+		return caching_handle->IsAnonymousInput();
+	}
+
 	DUCKDB_API void Close() override;
 
 private:

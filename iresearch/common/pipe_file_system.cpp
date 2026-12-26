@@ -29,6 +29,10 @@ public:
 	int64_t ReadChunk(void *buffer, int64_t nr_bytes);
 	int64_t WriteChunk(void *buffer, int64_t nr_bytes);
 
+	bool IsAnonymousInput() const override {
+		return child_handle->IsAnonymousInput();
+	}
+
 	void Close() override {
 	}
 

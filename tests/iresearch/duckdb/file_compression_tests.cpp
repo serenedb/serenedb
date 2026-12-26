@@ -186,6 +186,29 @@ TEST_F(FileCompressionTest, RegisteredCodec) {
   EXPECT_EQ(query->Collection().GetValue(0, 0).GetValue<int64_t>(), 0);
 }
 
+TEST_F(FileCompressionTest, CacheUsesOpenedFile) {
+  auto db = tests::NewInstance();
+  Connection connection{db};
+  auto settings = connection.Query(
+    "SET cache_local_files=true; "
+    "SET validate_external_file_cache='NO_VALIDATION'");
+  ASSERT_FALSE(settings->HasError()) << settings->GetError();
+  auto fs = CachingFileSystem::Get(*connection.context);
+  OpenFileInfo file((test_dir() / "plain.gz").string());
+  std::ofstream(file.path) << "plain";
+  auto flags = FileFlags::FILE_FLAGS_READ | FileCompressionType::AUTO_DETECT;
+  auto open = [&] { return fs.OpenFile(*connection.context, file, flags); };
+  auto plain = open();
+  EXPECT_TRUE(plain->CacheAllowed());
+  plain->Read(5, 0);
+  file.SetReadCompression(FileCompressionType::GZIP);
+  auto compressed = open();
+  EXPECT_FALSE(compressed->CanSeek());
+  EXPECT_FALSE(compressed->CacheAllowed());
+  file.SetReadCompression(FileCompressionType::UNCOMPRESSED);
+  EXPECT_TRUE(open()->CacheAllowed());
+}
+
 TEST_F(FileCompressionTest, SeekabilityThroughCache) {
   class MixedFiles : public LocalFileSystem {
    public:

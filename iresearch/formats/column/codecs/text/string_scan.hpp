@@ -423,7 +423,7 @@ struct EntryScan {
   std::vector<uint8_t> entry_decoded;
   uint64_t entry_heap_bytes = 0;
   std::string probe;
-  std::string heads;
+  ScratchVector<char> heads;
 };
 
 std::shared_ptr<DecodedDictionary> CachedDictionary(
@@ -477,7 +477,8 @@ inline uint64_t DictionaryBytes(const Header& h) noexcept {
   return h.raw_bytes + uint64_t{h.entry_count} * (sizeof(duckdb::string_t) + 1);
 }
 
-inline char* Reserve(std::string& scratch, uint64_t bytes) {
+template<typename Scratch>
+char* Reserve(Scratch& scratch, uint64_t bytes) {
   if (scratch.size() < bytes) {
     scratch.resize(std::max<uint64_t>(bytes, scratch.size() * 2));
   }
@@ -488,7 +489,8 @@ inline char* Reserve(duckdb::ArenaAllocator& arena, uint64_t bytes) {
   return duckdb::char_ptr_cast(arena.Allocate(bytes));
 }
 
-inline void Release(std::string&, uint64_t) noexcept {}
+template<typename Scratch>
+void Release(Scratch&, uint64_t) noexcept {}
 
 inline void Release(duckdb::ArenaAllocator& arena, uint64_t bytes) {
   arena.ShrinkHead(bytes);

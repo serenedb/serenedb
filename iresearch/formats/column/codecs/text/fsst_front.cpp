@@ -333,7 +333,7 @@ template<typename Impl, typename Visit>
 IRS_FORCE_INLINE uint32_t ChainHeads(const fsst::Decoder<Impl>& fsst,
                                      const char* in, const Chain& chain,
                                      uint32_t rows, uint32_t want,
-                                     std::string& buf, Visit&& visit) {
+                                     ScratchVector<char>& buf, Visit&& visit) {
   auto* out = Reserve(buf, want + fsst::kPrefixSlack);
   const auto walk = [&](uint32_t used, auto need_of,
                         auto visits) IRS_FORCE_INLINE {
@@ -934,8 +934,14 @@ struct Scan {
         s, f, i, end, entry_at,
         [&](duckdb::idx_t i, uint32_t rows, const Chain& entries)
           IRS_FORCE_INLINE {
+            const uint64_t encoded =
+              entries.off[std::bit_width(rows)] - entries.off[0];
+            const auto want =
+              std::min<uint64_t>(m.raw_len + encoded * fsst::kMaxExpansion,
+                                 std::numeric_limits<uint32_t>::max());
             uint64_t length = 0;
-            ChainHeads(decoder, s.Data(), entries, rows, m.raw_len, chain,
+            ChainHeads(decoder, s.Data(), entries, rows,
+                       static_cast<uint32_t>(want), chain,
                        [&](std::string_view value, bool same) IRS_FORCE_INLINE {
                          if (!same) {
                            length = OutputOf<O>(value);
@@ -984,7 +990,7 @@ struct Scan {
   uint64_t group_heap_bytes = 0;
   uint32_t group_frame = kNoFrame;
   std::string probe;
-  std::string chain;
+  ScratchVector<char> chain;
 };
 
 template<typename Impl>

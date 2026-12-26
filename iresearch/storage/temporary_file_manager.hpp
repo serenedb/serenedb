@@ -358,7 +358,7 @@ private:
 	//! The size in bytes of the temporary files that are currently alive
 	std::atomic<idx_t> &size_on_disk;
 	//! The max amount of disk space that can be used
-	idx_t max_swap_space;
+	std::atomic<idx_t> max_swap_space;
 	optional_ptr<BlockCopyStore> copies;
 	//! How many compression adaptivities we have so that threads don't all share the same one
 	static constexpr idx_t COMPRESSION_ADAPTIVITIES = 64;

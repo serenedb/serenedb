@@ -1,10 +1,10 @@
-# DuckDB PEG Parser Grammar
+# The PEG grammar
 
-This document describes the PEG (Parsing Expression Grammar) system used by DuckDB's autocomplete extension, including the grammar syntax, build process, and transformer code generation.
+This document describes the PEG (Parsing Expression Grammar) of the SQL parser: the grammar syntax, the build, and the transformers that turn a parse result into a tree.
 
 ## Grammar Syntax
 
-Grammar rules are defined in `.gram` files located in `extension/autocomplete/grammar/statements/`. Each file typically corresponds to one SQL statement type (e.g., `select.gram`, `insert.gram`, `alter.gram`).
+Grammar rules are defined in `.gram` files in `grammar/statements/`. Each file typically corresponds to one SQL statement type (e.g., `select.gram`, `insert.gram`, `alter.gram`).
 
 ### Rule Definitions
 
@@ -49,7 +49,7 @@ UpdateSetClause <- 'SET' List(UpdateSetExpression)
 The `?` operator makes an element optional (zero or one):
 
 ```
-CreateStatement <- 'CREATE' OrReplace? Temporary? CreateStatementVariation
+CreateStatement <- 'CREATE' OrReplace? Persistence? CreateStatementVariation
 SelectClause <- 'SELECT' DistinctClause? TargetList
 ```
 
@@ -178,19 +178,16 @@ The parameters are the values of the rule's elements, in the order of the gramma
 A body takes a parameter by value when it moves from it, and by const reference otherwise. Example for `ShowTables <- ShowOrDescribe 'TABLES' 'FROM' QualifiedName`:
 
 ```cpp
-std::unique_ptr<QueryNode> PEGTransformerFactory::TransformShowTables(PEGTransformer &transformer,
-                                                                 const ShowType &show_or_describe,
-                                                                 const QualifiedName &qualified_name) {
-	auto showref = std::make_unique<ShowRef>();
-	showref->show_type = ShowType::SHOW_FROM;
-	showref->SetSchemaName(qualified_name.Name());
-	// ... build and return the AST node
-}
+std::unique_ptr<QueryNode> PEGTransformerFactory::TransformShowTables(
+  PEGTransformer& transformer, const ShowType& type,
+  const QualifiedName& target);
 ```
 
 The body of a choice takes the value of the alternative that matched, when all alternatives have the same type.
 
 A body that needs more than these values takes `(PEGTransformer &transformer, ParseResult &parse_result)` instead. It gets the parse result of the rule, for a choice the one of the alternative that matched, and transforms the children it needs with `transformer.Transform<T>(child)`.
+
+A rule with `pass_tokens: true` in `grammar_types.yml` also gives its body the tokens it matched, as the last parameter (`std::span<const MatcherToken> tokens`).
 
 ### Generated Files
 

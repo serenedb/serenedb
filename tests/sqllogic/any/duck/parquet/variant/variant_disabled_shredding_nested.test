@@ -20,42 +20,42 @@ statement error
 COPY (SELECT 42::VARIANT AS v) TO '${__TEST_DIR__}/invalid_nested_shredding.parquet'
 (SHREDDING {v: 'STRUCT(kept INTEGER, raw ${invalid_type})'});
 ----
-<REGEX>:.*Type with name .* does not exist!.*
+<REGEX>:.*(Type with name .* does not exist!|type ".*" does not exist).*
 
 
 statement error
 COPY (SELECT 42::VARIANT AS v) TO '${__TEST_DIR__}/invalid_nested_shredding.parquet'
 (SHREDDING {v: '${invalid_type}[]'});
 ----
-<REGEX>:.*Type with name .* does not exist!.*
+<REGEX>:.*(Type with name .* does not exist!|type ".*" does not exist).*
 
 
 statement error
 COPY (SELECT 42::VARIANT AS v) TO '${__TEST_DIR__}/invalid_nested_shredding.parquet'
 (SHREDDING {v: 'STRUCT(nested STRUCT(raw ${invalid_type}))'});
 ----
-<REGEX>:.*Type with name .* does not exist!.*
+<REGEX>:.*(Type with name .* does not exist!|type ".*" does not exist).*
 
 
 statement error
 COPY (SELECT 42::VARIANT AS v) TO '${__TEST_DIR__}/invalid_nested_shredding.parquet'
 (SHREDDING {v: '${invalid_type}[][]'});
 ----
-<REGEX>:.*Type with name .* does not exist!.*
+<REGEX>:.*(Type with name .* does not exist!|type ".*" does not exist).*
 
 
 statement error
 COPY (SELECT 42::VARIANT AS v) TO '${__TEST_DIR__}/invalid_nested_shredding.parquet'
 (SHREDDING {v: 'STRUCT(raw ${invalid_type})[]'});
 ----
-<REGEX>:.*Type with name .* does not exist!.*
+<REGEX>:.*(Type with name .* does not exist!|type ".*" does not exist).*
 
 
 statement error
 COPY (SELECT 42::VARIANT AS v) TO '${__TEST_DIR__}/invalid_nested_shredding.parquet'
 (SHREDDING {v: 'STRUCT(items STRUCT(raw ${invalid_type}[])[])'});
 ----
-<REGEX>:.*Type with name .* does not exist!.*
+<REGEX>:.*(Type with name .* does not exist!|type ".*" does not exist).*
 
 
 endloop

@@ -9,8 +9,18 @@ statement ok
 INSERT INTO test VALUES (1, 1), (2, 2)
 
 # we disallow ALTER TYPE on a column with a CHECK constraint
+onlyif duckdb
 statement error
 ALTER TABLE test ALTER i SET DATA TYPE VARCHAR
+
+# SereneDB converts the key along with the column, as PostgreSQL does
+skipif duckdb
+statement ok
+ALTER TABLE test ALTER i SET DATA TYPE VARCHAR
+
+skipif duckdb
+statement error duplicate key value violates unique constraint "test_i_key"
+INSERT INTO test VALUES ('2', 3)
 
 # but we can change the other column
 statement ok

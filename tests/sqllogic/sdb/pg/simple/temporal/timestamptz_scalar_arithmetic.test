@@ -2725,13 +2725,13 @@ SET TimeZone = 'Europe/Berlin';
 query
 SELECT strftime('infinity'::TIMESTAMPTZ, '%Y'), strftime('-infinity'::TIMESTAMPTZ, '%Y'), strftime(NULL::TIMESTAMPTZ, '%Y'), ('infinity'::TIMESTAMPTZ + INTERVAL '1 day')::VARCHAR, ('-infinity'::TIMESTAMPTZ - INTERVAL '1 month')::VARCHAR, (NULL::TIMESTAMPTZ + INTERVAL '1 day')::VARCHAR, date_diff('day', 'infinity'::TIMESTAMPTZ, TIMESTAMPTZ '2025-01-01 00:00:00+00'), date_sub('hour', TIMESTAMPTZ '2025-01-01 00:00:00+00', '-infinity'::TIMESTAMPTZ), date_diff('day', NULL::TIMESTAMPTZ, TIMESTAMPTZ '2025-01-01 00:00:00+00');
 ----
-strftime	strftime	strftime	text	text	text	date_diff	date_sub	date_diff
+strftime	strftime	strftime	varchar	varchar	varchar	date_diff	date_sub	date_diff
 infinity	-infinity	NULL	infinity	-infinity	NULL	NULL	NULL	NULL
 
 query
 SELECT (TIMESTAMPTZ '2025-01-31 12:00:00+00' + INTERVAL '1 month')::VARCHAR, (TIMESTAMPTZ '2024-02-29 12:00:00+00' + INTERVAL '1 year')::VARCHAR, (TIMESTAMPTZ '2024-02-29 12:00:00+00' - INTERVAL '12 months')::VARCHAR, (TIMESTAMPTZ '2025-03-31 12:00:00+00' - INTERVAL '1 month')::VARCHAR, (TIMESTAMPTZ '2025-01-01 00:00:00+00' + INTERVAL '300 years')::VARCHAR, (TIMESTAMPTZ '2025-01-01 00:00:00+00' - INTERVAL '2000000 days')::VARCHAR, (TIMESTAMPTZ '2025-01-01 00:00:00+00' + INTERVAL '3000000 hours')::VARCHAR;
 ----
-text	text	text	text	text	text	text
+varchar	varchar	varchar	varchar	varchar	varchar	varchar
 2025-02-28 13:00:00+01	2025-02-28 13:00:00+01	2023-02-28 13:00:00+01	2025-02-28 14:00:00+01	2325-01-01 01:00:00+01	3452-03-10 (BC) 01:00:00+00:53:28	2367-03-30 02:00:00+02
 
 statement error
@@ -2758,7 +2758,7 @@ SELECT ('infinity'::TIMESTAMPTZ - TIMESTAMPTZ '2025-01-01 00:00:00+00')::VARCHAR
 query
 SELECT (TIMESTAMPTZ '1850-06-01 12:00:00+00' - TIMESTAMPTZ '2150-06-01 12:00:00+00')::VARCHAR, age(TIMESTAMPTZ '2150-06-01 12:00:00+00', TIMESTAMPTZ '1850-06-01 12:00:00+00')::VARCHAR, (TIMESTAMPTZ '2025-10-26 00:30:00.000123+00' - TIMESTAMPTZ '2025-10-24 22:00:00.000456+00')::VARCHAR, (TIMESTAMPTZ '1965-10-26 00:30:00.000123+00' - TIMESTAMPTZ '1965-10-24 22:00:00.000456+00')::VARCHAR, strftime(TIMESTAMPTZ '1965-10-26 00:30:00.000123+00'::TIMESTAMPTZ_NS, '%S.%n'), strftime(TIMESTAMPTZ '1850-06-01 12:00:00.5+00'::TIMESTAMPTZ_NS, '%Y-%m-%d %S.%n');
 ----
-text	age	text	text	strftime	strftime
+varchar	age	varchar	varchar	strftime	strftime
 -109573 days -01:06:32	300 years 01:06:32	1 day 02:29:59.999667	1 day 02:29:59.999667	00.000123000	1850-06-01 28.500000000
 
 statement ok
@@ -2767,7 +2767,7 @@ SET Calendar = 'japanese';
 query
 SELECT strftime(TIMESTAMPTZ '2025-10-26 00:30:00+00', '%Y-%m-%d %H:%M %z'), (TIMESTAMPTZ '2025-10-26 00:30:00+00' + INTERVAL '1 day')::VARCHAR, date_diff('day', TIMESTAMPTZ '2025-10-25 00:30:00+00', TIMESTAMPTZ '2025-10-26 00:30:00+00');
 ----
-strftime	text	date_diff
+strftime	varchar	date_diff
 2025-10-26 02:30 +02	2025-10-27 02:30:00+01	1
 
 statement ok

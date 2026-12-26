@@ -1,6 +1,8 @@
-#include <absl/strings/match.h>
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <magic_enum/magic_enum.hpp>
+#include <utility>
+#include "iresearch/common/limits.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/execution/expression_executor.hpp"
@@ -8,7 +10,6 @@
 #include "iresearch/function/aggregate/distributive_functions.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/function_binder.hpp"
-#include "iresearch/main/config.hpp"
 #include "iresearch/common/enums/debug_order_verification.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/positional_reference_expression.hpp"
@@ -24,6 +25,7 @@
 #include "iresearch/parser/tableref/basetableref.hpp"
 #include "iresearch/parser/tableref/joinref.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/table_binding.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
@@ -41,7 +43,6 @@
 #include "iresearch/planner/expression_binder/where_binder.hpp"
 #include "iresearch/planner/query_node/bound_select_node.hpp"
 #include "iresearch/planner/operator/logical_sample.hpp"
-#include "iresearch/main/settings.hpp"
 
 #include <limits>
 
@@ -139,11 +140,6 @@ void Binder::PrepareModifiers(OrderBinder &order_binder, QueryNode &statement, B
 			auto bound_distinct = std::make_unique<BoundDistinctModifier>();
 			bound_distinct->distinct_type =
 			    distinct.distinct_on_targets.empty() ? DistinctType::DISTINCT : DistinctType::DISTINCT_ON;
-			if (distinct.distinct_on_targets.empty()) {
-				for (idx_t i = 0; i < result.names.size(); i++) {
-					distinct.distinct_on_targets.push_back(ConstantExpression::Integer(NumericCast<int64_t>(1 + i)));
-				}
-			}
 			order_binder.SetQueryComponent("DISTINCT ON");
 			auto &order_binders = order_binder.GetBinders();
 			for (auto &distinct_on_target : distinct.distinct_on_targets) {
@@ -175,7 +171,6 @@ void Binder::PrepareModifiers(OrderBinder &order_binder, QueryNode &statement, B
 		case ResultModifierType::ORDER_MODIFIER: {
 			auto &order = mod->Cast<OrderModifier>();
 			auto bound_order = std::make_unique<BoundOrderModifier>();
-			auto &config = DBConfig::GetConfig(context);
 			D_ASSERT(!order.orders.empty());
 			auto &order_binders = order_binder.GetBinders();
 			if (order.orders.size() == 1 && order.orders[0].expression->GetExpressionType() == ExpressionType::STAR) {
@@ -183,10 +178,9 @@ void Binder::PrepareModifiers(OrderBinder &order_binder, QueryNode &statement, B
 				if (star.ExcludeList().empty() && star.ReplaceList().empty() && !star.Expression()) {
 					// ORDER BY ALL
 					// replace the order list with the all elements in the SELECT list
-					auto order_type = config.ResolveOrder(context, order.orders[0].type);
-					auto null_order = config.ResolveNullOrder(context, order_type, order.orders[0].null_order);
-					auto constant_expr = std::make_unique<BoundConstantExpression>(Value("ALL"));
-					bound_order->orders.emplace_back(order_type, null_order, std::move(constant_expr));
+					const auto [type, nulls] = ResolveOrder(order.orders[0]);
+					bound_order->orders.emplace_back(type, nulls,
+					                                 std::make_unique<BoundConstantExpression>(Value("ALL")));
 					bound_modifier = std::move(bound_order);
 					break;
 				}
@@ -210,31 +204,28 @@ void Binder::PrepareModifiers(OrderBinder &order_binder, QueryNode &statement, B
 				if (can_replace) {
 					std::vector<std::unique_ptr<ParsedExpression>> sort_key_parameters;
 					for (auto &order_node : order.orders) {
+						const auto [type, nulls] = ResolveOrder(order_node);
 						sort_key_parameters.push_back(std::move(order_node.expression));
-						auto type = config.ResolveOrder(context, order_node.type);
-						auto null_order = config.ResolveNullOrder(context, type, order_node.null_order);
 						sort_key_parameters.push_back(ConstantExpression::String(
-						    absl::StrCat(magic_enum::enum_name(type), " ", magic_enum::enum_name(null_order))));
+						    absl::StrCat(magic_enum::enum_name(type), " ", magic_enum::enum_name(nulls))));
 					}
 					order.orders.clear();
 					auto create_sort_key =
-					    std::make_unique<FunctionExpression>("create_sort_key", std::move(sort_key_parameters));
+					    FunctionExpression::Builtin("create_sort_key", std::move(sort_key_parameters));
 					order.orders.emplace_back(OrderType::ASCENDING, OrderByNullType::NULLS_LAST,
 					                          std::move(create_sort_key));
 				}
 			}
 			for (auto &order_node : order.orders) {
+				const auto [type, nulls] = ResolveOrder(order_node);
 				std::vector<std::unique_ptr<ParsedExpression>> order_list;
 				order_binders[0].get().ExpandStarExpression(std::move(order_node.expression), order_list);
-
-				auto type = config.ResolveOrder(context, order_node.type);
-				auto null_order = config.ResolveNullOrder(context, type, order_node.null_order);
 				for (auto &order_expr : order_list) {
 					auto bound_expr = BindOrderExpression(order_binder, std::move(order_expr));
 					if (!bound_expr) {
 						continue;
 					}
-					bound_order->orders.emplace_back(type, null_order, std::move(bound_expr));
+					bound_order->orders.emplace_back(type, nulls, std::move(bound_expr));
 				}
 			}
 			if (!bound_order->orders.empty()) {
@@ -287,17 +278,14 @@ static std::unique_ptr<Expression> FinalizeBindOrderExpression(std::unique_ptr<E
 		return nullptr;
 	}
 	case LogicalTypeId::STRUCT: {
-		// collation
-		auto &struct_values = StructValue::GetChildren(constant.GetValue());
-		if (struct_values.size() > 2) {
-			throw InternalException("Expected one or two children: index and optional collation");
-		}
-		auto index = UBigIntValue::Get(struct_values[0]);
-		std::string collation;
-		if (struct_values.size() == 2) {
-			collation = StringValue::Get(struct_values[1]);
-		}
-		auto result = CreateOrderExpression(std::move(expr), names, sql_types, table_index, ProjectionIndex(index));
+		auto &target = constant.GetValue();
+		auto &values = StructValue::GetChildren(target);
+		const auto number = UBigIntValue::Get(values[0]);
+		const auto collation = StringValue::Get(values[1]);
+		const auto index = StructType::GetChildName(target.type(), 0) == OrderBinder::kPosition
+		                       ? ProjectionIndex(bind_state.PlaceOf(number))
+		                       : bind_state.GetFinalIndex(number);
+		auto result = CreateOrderExpression(std::move(expr), names, sql_types, table_index, index);
 		if (!collation.empty()) {
 			if (sql_types[index].id() != LogicalTypeId::VARCHAR) {
 				throw BinderException(*result, "COLLATE can only be applied to varchar columns");
@@ -332,14 +320,20 @@ void Binder::BindModifiers(BoundQueryNode &result, TableIndex table_index, const
 		switch (bound_mod->type) {
 		case ResultModifierType::DISTINCT_MODIFIER: {
 			auto &distinct = bound_mod->Cast<BoundDistinctModifier>();
-			// set types of distinct targets
-			for (auto &expr : distinct.target_distincts) {
-				expr = FinalizeBindOrderExpression(std::move(expr), table_index, names, sql_types, bind_state);
-				if (!expr) {
-					throw InternalException("DISTINCT ON ORDER BY ALL not supported");
+			auto &targets = distinct.target_distincts;
+			if (distinct.distinct_type == DistinctType::DISTINCT) {
+				targets.reserve(names.size());
+				for (idx_t i = 0; i < names.size(); i++) {
+					targets.push_back(std::make_unique<BoundColumnRefExpression>(
+					    names[i], sql_types[i], ColumnBinding(table_index, ProjectionIndex(i))));
+				}
+			} else {
+				for (auto &expr : targets) {
+					expr = FinalizeBindOrderExpression(std::move(expr), table_index, names, sql_types, bind_state);
+					D_ASSERT(expr);
 				}
 			}
-			for (auto &expr : distinct.target_distincts) {
+			for (auto &expr : targets) {
 				ExpressionBinder::PushCollation(context, expr, expr->GetReturnType(),
 				                                CollationType::EQUALITY_COLLATIONS);
 			}
@@ -401,6 +395,7 @@ BoundStatement Binder::BindNode(SelectNode &statement) {
 
 	// first bind the FROM table statement
 	auto from = std::move(statement.from_table);
+	from_level = active_binders.size();
 	auto from_table = Bind(*from);
 	return BindSelectNode(statement, std::move(from_table));
 }
@@ -509,57 +504,61 @@ static void InlineLateralAliases(std::unique_ptr<Expression> &expr, const BoundS
 	                                      [&](std::unique_ptr<Expression> &child) { InlineLateralAliases(child, node); });
 }
 
-BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from_table) {
-	D_ASSERT(from_table.plan);
-	D_ASSERT(!statement.from_table);
-	auto result_ptr = std::make_unique<BoundSelectNode>();
-	auto &result = *result_ptr;
-	result.projection_index = GenerateTableIndex();
-	result.group_index = GenerateTableIndex();
-	result.aggregate_index = GenerateTableIndex();
-	result.groupings_index = GenerateTableIndex();
-	result.window_index = GenerateTableIndex();
-	result.prune_index = GenerateTableIndex();
-
-	result.from_table = std::move(from_table);
-	// bind the sample clause
-	if (statement.sample) {
-		result.from_table.plan =
-		    std::make_unique<LogicalSample>(std::move(statement.sample), std::move(result.from_table.plan));
-	}
-
-	// do this before column expansion to preserve FILTER semantics,
-	// without normalization the enclosing expression would be duplicated once per column
-	NormalizeFilterStarExpressions(statement);
-
+IRS_NO_INLINE std::vector<bool> Binder::NameSelectList(SelectNode &statement, BoundSelectNode &result) {
 	// visit the select list and expand any "*" statements
+	auto &bind_state = result.bind_state;
+	auto &sources = bind_state.sources;
 	std::vector<std::unique_ptr<ParsedExpression>> new_select_list;
-	ExpandStarExpressions(statement.select_list, new_select_list);
+	ExpandStarExpressions(statement.select_list, new_select_list, sources);
 
 	if (new_select_list.empty()) {
 		throw BinderException("SELECT list is empty after resolving * expressions!");
 	}
 	statement.select_list = std::move(new_select_list);
 
-	auto &bind_state = result.bind_state;
 	const bool has_modifiers = !statement.modifiers.empty();
+	const bool has_groups = !statement.groups.group_expressions.empty();
 	std::vector<bool> has_alias(statement.select_list.size(), false);
 	for (idx_t i = 0; i < statement.select_list.size(); i++) {
 		auto &expr = statement.select_list[i];
-		result.names.emplace_back(expr->GetColumnName());
+		const bool from_star = !sources.empty() && !sources[i].name.empty();
+		result.names.push_back(from_star ? sources[i].name : Identifier(expr->GetColumnName()));
 		const bool positional =
 		    expr->GetExpressionType() == ExpressionType::POSITIONAL_REFERENCE && expr->GetAlias().empty();
 		ExpressionBinder::QualifyColumnNames(*this, expr);
-		if (!expr->GetAlias().empty()) {
-			bind_state.alias_map[expr->GetAlias()] = i;
-			result.names[i] = expr->GetAlias();
-			has_alias[i] = true;
-		} else if (expr->GetExpressionType() == ExpressionType::COLUMN_REF) {
-			result.names[i] = bind_context.GetColumnDisplayName(expr->Cast<ColumnRefExpression>());
+		has_alias[i] = !expr->GetAlias().empty();
+		if (!from_star) {
+			if (positional) {
+				result.names[i] = bind_context.GetColumnDisplayName(
+				    *bind_context.PositionToColumn(expr->Cast<PositionalReferenceExpression>()));
+			} else {
+				result.names[i] = bind_context.ShownName(*expr, std::move(result.names[i]));
+			}
 		}
-		if (positional && has_alias[i]) {
-			result.names[i] = bind_context.GetColumnDisplayName(
-			    *bind_context.PositionToColumn(expr->Cast<PositionalReferenceExpression>()));
+		if (!from_star && GetRecorder() && expr->node == 0 && expr->GetExpressionType() == ExpressionType::COLUMN_REF) {
+			if (auto source = bind_context.SourceOf(expr->Cast<ColumnRefExpression>()); source.node != 0) {
+				sources.resize(statement.select_list.size());
+				source.name = result.names[i];
+				source.key.clear();
+				sources[i] = std::move(source);
+			}
+		}
+		if (result.names[i].StartsWith(kHiddenColumn)) {
+			sources.resize(statement.select_list.size());
+			sources[i].name = Identifier(result.names[i].GetIdentifierName().substr(kHiddenColumn.size()));
+			sources[i].key = std::exchange(result.names[i], sources[i].name);
+		}
+		auto &key = !sources.empty() && !sources[i].key.empty() ? sources[i].key
+		            : has_alias[i]                              ? expr->GetAlias()
+		                                                        : result.names[i];
+		const bool has_key = !key.StartsWith(kHiddenColumn);
+		if (has_key && has_alias[i]) {
+			bind_state.alias_map.Set(key, i);
+		} else if (has_key && (has_modifiers || has_groups) && !bind_state.name_map.Add(key, i)) {
+			const auto known = bind_state.name_map.FindExactly(key).position;
+			if (known != DConstants::INVALID_INDEX && !statement.select_list[known]->Equals(*expr)) {
+				bind_state.name_map.Set(key, DConstants::INVALID_INDEX);
+			}
 		}
 		if (has_modifiers) {
 			bind_state.projection_map[*expr] = i;
@@ -571,117 +570,123 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 		}
 	}
 	result.column_count = statement.select_list.size();
+	return has_alias;
+}
 
-	if (statement.where_clause) {
-		// bind any star expressions in the WHERE clause
-		BindWhereStarExpression(statement.where_clause);
-	}
+IRS_NO_INLINE void Binder::QualifyGroups(SelectNode &statement, BoundSelectNode &result) {
+	auto &bind_state = result.bind_state;
+	const auto names_output = [&](const ParsedExpression &group) {
+		if (group.GetExpressionType() != ExpressionType::COLUMN_REF) {
+			return false;
+		}
+		auto &column = group.Cast<ColumnRefExpression>();
+		auto &name = column.GetColumnName();
+		if (column.IsQualified() || bind_context.Knows(name)) {
+			return false;
+		}
+		return bind_state.FindOutputExactly(*this, column) ||
+		       (bind_context.OtherSpelling({.name = name}, column.GetQueryLocation()).empty() &&
+		        bind_state.FindOutput(*this, column));
+	};
 	for (idx_t i = 0; i < statement.groups.group_expressions.size(); i++) {
 		auto &grp = statement.groups.group_expressions[i];
-		ExpressionBinder::QualifyColumnNames(*this, grp);
+		if (!names_output(*grp)) {
+			ExpressionBinder::QualifyColumnNames(*this, grp);
+		}
 
-		GroupBinder::ReplaceSelectRef(statement, bind_state, ProjectionIndex(i), grp);
+		GroupBinder::ReplaceSelectRef(*this, statement, bind_state, ProjectionIndex(i), grp);
 
 		// set up a mapping of expression -> group index so we can map expressions in the select list / having to groups
 		auto grp_copy = grp->Copy();
 		bind_state.group_map[*grp_copy] = ProjectionIndex(i);
 		bind_state.unbound_groups.push_back(std::move(grp_copy));
 	}
+}
 
-	if (statement.qualify) {
-		ExpressionBinder::QualifyColumnNames(*this, statement.qualify);
-	}
+IRS_NO_INLINE void Binder::BindWhere(SelectNode &statement, BoundSelectNode &result) {
+	ColumnAliasBinder alias_binder(result.bind_state);
+	WhereBinder where_binder(*this, context, alias_binder);
+	std::unique_ptr<ParsedExpression> condition = std::move(statement.where_clause);
+	auto where_clause = where_binder.Bind(condition);
+	result.from_table.plan = PlanFilter(std::move(where_clause), std::move(result.from_table.plan));
+}
 
-	// prepare binding of all the result modifiers; including DISTINCT and ORDER BY targets
-	OrderBinder order_binder({*this}, statement, bind_state);
-	PrepareModifiers(order_binder, statement, result);
-
-	// first visit the WHERE clause
-	// the WHERE clause happens before the GROUP BY, PROJECTION or HAVING clauses
-	if (statement.where_clause) {
-		ColumnAliasBinder alias_binder(bind_state);
-		WhereBinder where_binder(*this, context, alias_binder);
-		std::unique_ptr<ParsedExpression> condition = std::move(statement.where_clause);
-		auto where_clause = where_binder.Bind(condition);
-		result.from_table.plan = PlanFilter(std::move(where_clause), std::move(result.from_table.plan));
-	}
-
+IRS_NO_INLINE void Binder::BindGroups(SelectNode &statement, BoundSelectNode &result) {
+	auto &bind_state = result.bind_state;
 	auto &group_expressions = statement.groups.group_expressions;
-
-	if (!group_expressions.empty()) {
-		// the statement has a GROUP BY clause, bind it
-		GroupBinder group_binder(*this, context, result, bind_state);
-		for (idx_t i = 0; i < group_expressions.size(); i++) {
-			// bind the groups
-			LogicalType group_type;
-			auto bound_expr = group_binder.Bind(group_expressions[i], &group_type);
-			if (bound_expr->GetExpressionType() == ExpressionType::BOUND_EXPANDED) {
-				throw BinderException("UNNEST of struct cannot be used in GROUP BY clause");
-			}
-			D_ASSERT(bound_expr->GetReturnType().id() != LogicalTypeId::INVALID);
-
-			// find out whether the expression contains a subquery, it can't be copied if so
-			bool contains_subquery = bound_expr->HasSubquery();
-			// the group and the first(x) aggregate below are separate expression trees, so we need our own
-			// copy - it must be made before pushing the collation, which can replace the expression
-			std::unique_ptr<Expression> uncollated_expr = contains_subquery ? nullptr : bound_expr->Copy();
-
-			// push a potential collation, if necessary
-			bool requires_collation =
-			    ExpressionBinder::PushCollation(context, bound_expr, group_type, CollationType::EQUALITY_COLLATIONS);
-			if (!contains_subquery && requires_collation) {
-				// if there is a collation on a group x, we should group by the collated expr,
-				// but also push a first(x) aggregate in case x is selected (uncollated)
-
-				auto first_fun =
-				    GetBuiltinAggregateFunction(context, FirstFun::Name, {uncollated_expr->GetReturnType()});
-				std::vector<std::unique_ptr<Expression>> first_children;
-				first_children.push_back(std::move(uncollated_expr));
-
-				FunctionBinder function_binder(*this);
-				auto function = function_binder.BindAggregateFunction(std::move(first_fun), std::move(first_children));
-				function->SetAlias("__collated_group");
-
-				auto collated_idx = ColumnBinding::PushExpression(result.aggregates, std::move(function));
-				bind_state.collated_groups[ProjectionIndex(i)] = collated_idx;
-			}
-			result.groups.group_expressions.push_back(std::move(bound_expr));
+	GroupBinder group_binder(*this, context, result, bind_state);
+	for (idx_t i = 0; i < group_expressions.size(); i++) {
+		// bind the groups
+		LogicalType group_type;
+		auto bound_expr = group_binder.Bind(group_expressions[i], &group_type);
+		if (bound_expr->GetExpressionType() == ExpressionType::BOUND_EXPANDED) {
+			throw BinderException("UNNEST of struct cannot be used in GROUP BY clause");
 		}
-	}
-	result.groups.grouping_sets = std::move(statement.groups.grouping_sets);
+		D_ASSERT(bound_expr->GetReturnType().id() != LogicalTypeId::INVALID);
 
-	// bind the HAVING clause, if any
-	if (statement.having) {
-		HavingBinder having_binder(*this, context, result, statement.aggregate_handling);
-		ExpressionBinder::QualifyColumnNames(having_binder, statement.having);
-		result.having = having_binder.Bind(statement.having);
-	}
+		// find out whether the expression contains a subquery, it can't be copied if so
+		bool contains_subquery = bound_expr->HasSubquery();
+		// the group and the first(x) aggregate below are separate expression trees, so we need our own
+		// copy - it must be made before pushing the collation, which can replace the expression
+		std::unique_ptr<Expression> uncollated_expr = contains_subquery ? nullptr : bound_expr->Copy();
 
-	// bind the QUALIFY clause, if any
-	std::vector<BoundColumnReferenceInfo> bound_qualify_columns;
-	if (statement.qualify) {
-		if (statement.aggregate_handling == AggregateHandling::FORCE_AGGREGATES) {
-			throw BinderException("Combining QUALIFY with GROUP BY ALL is not supported yet");
+		// push a potential collation, if necessary
+		bool requires_collation =
+		    ExpressionBinder::PushCollation(context, bound_expr, group_type, CollationType::EQUALITY_COLLATIONS);
+		if (!contains_subquery && requires_collation) {
+			// if there is a collation on a group x, we should group by the collated expr,
+			// but also push a first(x) aggregate in case x is selected (uncollated)
+
+			auto first_fun =
+			    GetBuiltinAggregateFunction(context, FirstFun::Name, {uncollated_expr->GetReturnType()});
+			std::vector<std::unique_ptr<Expression>> first_children;
+			first_children.push_back(std::move(uncollated_expr));
+
+			FunctionBinder function_binder(*this);
+			auto function = function_binder.BindAggregateFunction(std::move(first_fun), std::move(first_children));
+			function->SetAlias("__collated_group");
+
+			auto collated_idx = ColumnBinding::PushExpression(result.aggregates, std::move(function));
+			bind_state.collated_groups[ProjectionIndex(i)] = collated_idx;
 		}
-		QualifyBinder qualify_binder(*this, context, result);
-		result.qualify = qualify_binder.Bind(statement.qualify);
-		if (qualify_binder.HasBoundColumns()) {
-			if (qualify_binder.BoundAggregates()) {
-				throw BinderException("Cannot mix aggregates with non-aggregated columns!");
-			}
-			bound_qualify_columns = qualify_binder.GetBoundColumns();
-		}
+		result.groups.group_expressions.push_back(std::move(bound_expr));
 	}
+}
 
-	// after that, we bind to the SELECT list
-	result.lateral_aliases_by_value = true;
-	SelectBinder select_binder(*this, context, result);
+IRS_NO_INLINE void Binder::BindHaving(SelectNode &statement, BoundSelectNode &result) {
+	HavingBinder having_binder(*this, context, result, statement.aggregate_handling);
+	ExpressionBinder::QualifyColumnNames(having_binder, statement.having);
+	result.having = having_binder.Bind(statement.having);
+}
 
+IRS_NO_INLINE std::vector<BoundColumnReferenceInfo> Binder::BindQualify(SelectNode &statement, BoundSelectNode &result) {
+	if (statement.aggregate_handling == AggregateHandling::FORCE_AGGREGATES) {
+		throw BinderException("Combining QUALIFY with GROUP BY ALL is not supported yet");
+	}
+	QualifyBinder qualify_binder(*this, context, result);
+	result.qualify = qualify_binder.Bind(statement.qualify);
+	if (!qualify_binder.HasBoundColumns()) {
+		return {};
+	}
+	if (qualify_binder.BoundAggregates()) {
+		throw BinderException("Cannot mix aggregates with non-aggregated columns!");
+	}
+	return qualify_binder.GetBoundColumns();
+}
+
+IRS_NO_INLINE std::vector<LogicalType> Binder::BindSelectList(SelectBinder &select_binder, SelectNode &statement, BoundSelectNode &result,
+                                                              const std::vector<bool> &has_alias) {
+	auto &bind_state = result.bind_state;
+	auto &sources = bind_state.sources;
 	// if we expand select-list expressions, e.g., via UNNEST, then we need to possibly
 	// adjust the column index of the already bound ORDER BY modifiers, and not only set their types
 	std::vector<idx_t> group_by_all_indexes;
 	std::vector<Identifier> new_names;
+	std::vector<ColumnSource> new_sources;
 	std::vector<LogicalType> internal_sql_types;
+	const bool keeps_sources =
+	    !sources.empty() &&
+	    (GetRecorder() || absl::c_any_of(sources, [](const ColumnSource &source) { return !source.key.empty(); }));
 
 	for (idx_t i = 0; i < statement.select_list.size(); i++) {
 		bool is_window = statement.select_list[i]->IsWindow();
@@ -712,6 +717,9 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 				result.types.push_back(struct_expr->GetReturnType());
 				internal_sql_types.push_back(struct_expr->GetReturnType());
 				result.select_list.push_back(std::move(struct_expr));
+			}
+			if (keeps_sources) {
+				new_sources.resize(new_names.size());
 			}
 			bind_state.AddExpandedColumn(struct_expressions.size());
 			continue;
@@ -745,6 +753,9 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 		if (is_original_column) {
 			new_names.push_back(std::move(result.names[i]));
 			result.types.push_back(result_type);
+			if (keeps_sources) {
+				new_sources.push_back(std::move(sources[i]));
+			}
 		}
 		internal_sql_types.push_back(result_type);
 
@@ -774,6 +785,89 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 	result.column_count = new_names.size();
 	result.names = std::move(new_names);
 	result.need_prune = result.select_list.size() > result.column_count;
+	sources = std::move(new_sources);
+	return internal_sql_types;
+}
+
+[[noreturn]] IRS_NO_INLINE static void ThrowUngrouped(const BoundColumnReferenceInfo &column, AggregateHandling handling) {
+	if (handling == AggregateHandling::FORCE_AGGREGATES) {
+		throw BinderException(column.query_location,
+		                      "column %s must appear in the GROUP BY clause or must be part of an aggregate function.\n"
+		                      "GROUP BY ALL will only group entries in the SELECT list. Add it to the SELECT list or "
+		                      "GROUP BY this entry explicitly.",
+		                      column.name);
+	}
+	throw BinderException(column.query_location,
+	                      "column %s must appear in the GROUP BY clause or must be part of an aggregate function.\n"
+	                      "Either add it to the GROUP BY list, or use ANY_VALUE(%s) if the exact value of %s is not "
+	                      "important.",
+	                      column.name, column.name, column.name);
+}
+
+BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement &&from_table) {
+	D_ASSERT(from_table.plan);
+	D_ASSERT(!statement.from_table);
+	auto result_ptr = std::make_unique<BoundSelectNode>();
+	auto &result = *result_ptr;
+	result.projection_index = GenerateTableIndex();
+	result.group_index = GenerateTableIndex();
+	result.aggregate_index = GenerateTableIndex();
+	result.groupings_index = GenerateTableIndex();
+	result.window_index = GenerateTableIndex();
+	result.prune_index = GenerateTableIndex();
+
+	result.from_table = std::move(from_table);
+	// bind the sample clause
+	if (statement.sample) {
+		result.from_table.plan =
+		    std::make_unique<LogicalSample>(std::move(statement.sample), std::move(result.from_table.plan));
+	}
+
+	// do this before column expansion to preserve FILTER semantics,
+	// without normalization the enclosing expression would be duplicated once per column
+	NormalizeFilterStarExpressions(statement);
+
+	const auto has_alias = NameSelectList(statement, result);
+
+	if (statement.where_clause) {
+		// bind any star expressions in the WHERE clause
+		BindWhereStarExpression(statement.where_clause);
+	}
+	QualifyGroups(statement, result);
+
+	if (statement.qualify) {
+		ExpressionBinder::QualifyColumnNames(*this, statement.qualify);
+	}
+
+	// prepare binding of all the result modifiers; including DISTINCT and ORDER BY targets
+	{
+		OrderBinder order_binder({*this}, statement, result.bind_state);
+		PrepareModifiers(order_binder, statement, result);
+	}
+
+	// first visit the WHERE clause
+	// the WHERE clause happens before the GROUP BY, PROJECTION or HAVING clauses
+	if (statement.where_clause) {
+		BindWhere(statement, result);
+	}
+	if (!statement.groups.group_expressions.empty()) {
+		BindGroups(statement, result);
+	}
+	result.groups.grouping_sets = std::move(statement.groups.grouping_sets);
+
+	if (statement.having) {
+		BindHaving(statement, result);
+	}
+	std::vector<BoundColumnReferenceInfo> bound_columns;
+	if (statement.qualify) {
+		bound_columns = BindQualify(statement, result);
+	}
+
+	// after that, we bind to the SELECT list
+	result.lateral_aliases_by_value = true;
+	SelectBinder select_binder(*this, context, result);
+
+	const auto sql_types = BindSelectList(select_binder, statement, result, has_alias);
 
 	// in the normal select binder, we bind columns as if there is no aggregation
 	// i.e. in the query [SELECT i, SUM(i) FROM integers;] the "i" will be bound as a normal column
@@ -783,31 +877,12 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 	    !result.groups.grouping_sets.empty()) {
 		if (statement.aggregate_handling == AggregateHandling::NO_AGGREGATES_ALLOWED) {
 			throw BinderException("Aggregates cannot be present in a Project relation!");
-		} else {
-			std::vector<BoundColumnReferenceInfo> bound_columns;
-			if (select_binder.HasBoundColumns()) {
-				bound_columns = select_binder.GetBoundColumns();
-			}
-			for (auto &bound_qualify_col : bound_qualify_columns) {
-				bound_columns.push_back(bound_qualify_col);
-			}
-			if (!bound_columns.empty()) {
-				if (statement.aggregate_handling == AggregateHandling::FORCE_AGGREGATES) {
-					throw BinderException(
-					    bound_columns[0].query_location,
-					    "column %s must appear in the GROUP BY clause or must be part of an aggregate function.\n"
-					    "GROUP BY ALL will only group entries in the SELECT list. Add it to the SELECT list or "
-					    "GROUP BY this entry explicitly.",
-					    bound_columns[0].name);
-				} else {
-					throw BinderException(
-					    bound_columns[0].query_location,
-					    "column %s must appear in the GROUP BY clause or must be part of an aggregate function.\n"
-					    "Either add it to the GROUP BY list, or use ANY_VALUE(%s) if the exact value of %s is not "
-					    "important.",
-					    bound_columns[0].name, bound_columns[0].name, bound_columns[0].name);
-				}
-			}
+		}
+		if (select_binder.HasBoundColumns()) {
+			ThrowUngrouped(select_binder.GetBoundColumns()[0], statement.aggregate_handling);
+		}
+		if (!bound_columns.empty()) {
+			ThrowUngrouped(bound_columns[0], statement.aggregate_handling);
 		}
 	}
 
@@ -818,11 +893,12 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 	}
 
 	// now that the SELECT list is bound, we set the types of DISTINCT/ORDER BY expressions
-	BindModifiers(result, result.projection_index, result.names, internal_sql_types, bind_state);
+	BindModifiers(result, result.projection_index, result.names, sql_types, result.bind_state);
 
 	BoundStatement result_statement;
 	result_statement.types = result.types;
 	result_statement.names = result.names;
+	result_statement.sources = std::move(result.bind_state.sources);
 	result_statement.plan = CreatePlan(result);
 	result_statement.extra_info.original_expressions = std::move(result.bind_state.original_expressions);
 	return result_statement;

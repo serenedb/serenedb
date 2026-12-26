@@ -1,39 +1,17 @@
 TopLevelStatement <- Statement? (';'+ / EndOfInput)
 
 Statement <-
-	ExternalResourceStatement /
-	CreateDatabaseStatement /
-	DropDatabaseStatement /
-	CreateTSDictionaryStatement /
-	DropTSDictionaryStatement /
-	CreateServerStatement /
-	DropServerStatement /
-	CreateTablespaceStatement /
-	DropTablespaceStatement /
-	AlterTablespaceStatement /
-	DropSubscriptionStatement /
-	AlterSubscriptionStatement /
-	CreateRoleStatement /
-	DropRoleStatement /
-	ReassignOwnedStatement /
-	DropOwnedStatement /
-	CreatePolicyStatement /
-	AlterPolicyStatement /
-	DropPolicyStatement /
-	AlterTableRowSecurityStatement /
-	AlterOwnerStatement /
-	AlterDefaultPrivilegesStatement /
-	AlterRoleStatement /
-	AlterGroupStatement /
-	GrantStatement /
-	RevokeStatement /
 	CreateStatement /
 	SelectStatement /
 	SetStatement /
 	PragmaStatement /
 	CallStatement /
 	InsertStatement /
+	DropOwnedStatement /
 	DropStatement /
+	ReassignOwnedStatement /
+	GrantStatement /
+	RevokeStatement /
 	CopyStatement /
 	ExplainStatement /
 	UpdateStatement /
@@ -52,18 +30,12 @@ Statement <-
 	ResetStatement /
 	ExportStatement /
 	ImportStatement /
-	CommentDomainStatement /
-	CommentRoutineStatement /
 	CommentStatement /
 	DeallocateStatement /
 	DiscardStatement /
 	TruncateStatement /
 	AnalyzeStatement /
 	MergeIntoStatement /
-	ConnectStatement /
-	DisconnectStatement /
-	CreatePublicationStatement /
-	CreateSubscriptionStatement /
 	ListenStatement /
 	NotifyStatement /
 	UnlistenStatement /
@@ -107,12 +79,18 @@ TypeVariations <- TimeType / IntervalType / BitType / RowType / VariantType / Ma
 SimpleType <- CharacterSimpleType / QualifiedSimpleType
 CharacterSimpleType <- CharacterType TypeModifiers?
 QualifiedSimpleType <- QualifiedTypeName TypeModifiers?
-CharacterType <- ('CHARACTER' 'VARYING'?) /
-                 ('CHAR' 'VARYING'?) /
-                 ('NATIONAL' 'CHARACTER' 'VARYING'?) /
-                 ('NATIONAL' 'CHAR' 'VARYING'?) /
-                 ('NCHAR' 'VARYING'?) /
-                 'VARCHAR'
+CharacterType <- VaryingCharacterType / FixedCharacterType
+VaryingCharacterType <- 'VARCHAR' /
+                        ('CHARACTER' 'VARYING') /
+                        ('CHAR' 'VARYING') /
+                        ('NATIONAL' 'CHARACTER' 'VARYING') /
+                        ('NATIONAL' 'CHAR' 'VARYING') /
+                        ('NCHAR' 'VARYING')
+FixedCharacterType <- 'CHARACTER' /
+                      'CHAR' /
+                      ('NATIONAL' 'CHARACTER') /
+                      ('NATIONAL' 'CHAR') /
+                      'NCHAR'
 
 IntervalType <- IntervalWithSpecifier / IntervalWithoutSpecifier
 IntervalWithSpecifier <- IntervalWithRangeSpecifier / IntervalWithSimpleSpecifier
@@ -200,7 +178,6 @@ CatalogReservedSchemaTypeName <- CatalogQualification ReservedSchemaQualificatio
 SchemaReservedTypeName <- SchemaQualification ReservedTypeName
 TypeModifiers <- Parens(List(Expression)?)
 RowType <- RowOrStruct ColIdTypeList?
-SetofType <- 'SETOF' Type
 UnionType <- 'UNION' ColIdTypeList
 ColIdTypeList <- Parens(List(ColIdType))
 MapType <- 'MAP' Parens(List(TypeExpression))?

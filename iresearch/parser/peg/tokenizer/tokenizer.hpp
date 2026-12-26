@@ -59,6 +59,7 @@ public:
 	virtual void OnStatementEnd(idx_t pos);
 	virtual void OnLastToken(TokenizeState state, std::string_view last_word, idx_t last_pos);
 	virtual void OnInvalidPrefixedInteger(idx_t start, idx_t end);
+	virtual void OnMarkedName(idx_t start);
 
 	//! Sentinel appended at the end of the token vector on a clean exit. Override to return
 	//! `END_OF_INPUT_AUTOCOMPLETE` for autocomplete behavior. Dirty exits (unterminated comment /

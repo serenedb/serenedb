@@ -149,12 +149,23 @@ statement ok
 CREATE TABLE vrd.nonconst (a bigint DEFAULT nextval('vrd.s2' || ''));
 
 
+onlyif postgres
 query
 SELECT count(*) AS deps FROM pg_depend
 WHERE refobjid = 'vrd.s2'::regclass AND objid IN (SELECT oid FROM pg_attrdef WHERE adrelid = 'vrd.nonconst'::regclass);
 ----
 deps
 0
+
+
+# The constant spells the whole name, so the default follows the sequence when it is renamed.
+skipif postgres
+query
+SELECT count(*) AS deps FROM pg_depend
+WHERE refobjid = 'vrd.s2'::regclass AND objid IN (SELECT oid FROM pg_attrdef WHERE adrelid = 'vrd.nonconst'::regclass);
+----
+deps
+1
 
 
 query

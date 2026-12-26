@@ -58,8 +58,8 @@ template<typename RESULT_TYPE, typename INPUT_TYPE>
 template<typename OP>
 struct VectorTryCastOperator {
   template<typename INPUT_TYPE, typename RESULT_TYPE>
-  static RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask& mask, idx_t idx,
-                               VectorTryCastData& data) {
+  static RESULT_TYPE Operation(const INPUT_TYPE& input, ValidityMask& mask,
+                               idx_t idx, VectorTryCastData& data) {
     RESULT_TYPE output;
     if (OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input, output))
       [[likely]] {

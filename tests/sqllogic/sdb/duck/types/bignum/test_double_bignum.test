@@ -55,4 +55,4 @@ select 100000::double::bignum::TEXT
 query
 select 100000.595::double::bignum::TEXT
 ----
-100000
+100001

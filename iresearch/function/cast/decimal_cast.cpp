@@ -11,6 +11,7 @@
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/common/types/bignum.hpp"
 #include "iresearch/common/types/cast_helpers.hpp"
 #include "iresearch/common/types/decimal.hpp"
 #include "iresearch/common/vector_operations/general_cast.hpp"
@@ -321,6 +322,8 @@ BoundCastInfo DefaultCasts::DecimalCastSwitch(BindCastInput& input,
       return FromDecimalCast<hugeint_t>;
     case LogicalTypeId::UHUGEINT:
       return FromDecimalCast<uhugeint_t>;
+    case LogicalTypeId::BIGNUM:
+      return Bignum::NumericToBignumCastSwitch(source);
     case LogicalTypeId::DECIMAL: {
       // decimal to decimal cast
       // first we need to figure out the source and target internal types

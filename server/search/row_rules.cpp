@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "search/row_rules.h"
+#include "search/row_rules.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -45,11 +45,11 @@
 #include <string_view>
 #include <utility>
 
-#include "catalog/definition.h"
-#include "catalog/transaction.h"
-#include "connector/full_scanner.h"
-#include "connector/row_checks.h"
-#include "connector/table_columns.h"
+#include "catalog/definition.hpp"
+#include "catalog/transaction.hpp"
+#include "connector/full_scanner.hpp"
+#include "connector/row_checks.hpp"
+#include "connector/table_columns.hpp"
 
 namespace sdb::search {
 namespace {

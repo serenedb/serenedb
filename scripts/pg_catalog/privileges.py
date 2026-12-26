@@ -5,8 +5,8 @@ from . import source
 from .common import (PG_OUTPUT_DIR, REPO_ROOT, camel, cpp_bool, cpp_char,
                      cpp_str)
 
-KIND = os.path.join(REPO_ROOT, 'server', 'catalog', 'kind.h')
-PRIVILEGES = os.path.join(PG_OUTPUT_DIR, 'server', 'catalog', 'privileges.h')
+KIND = os.path.join(REPO_ROOT, 'server', 'catalog', 'kind.hpp')
+PRIVILEGES = os.path.join(PG_OUTPUT_DIR, 'server', 'catalog', 'privileges.hpp')
 
 LEVELS = ('None', 'Instance', 'Database', 'Schema', 'Relation')
 
@@ -79,7 +79,7 @@ def check(classes, defaults, nouns):
     if missing or unknown or unmatched:
         raise SystemExit(
             'scripts/pg_catalog/privileges.py: KINDS must name every Kind of '
-            f'server/catalog/kind.h once (missing {missing}, unknown or '
+            f'server/catalog/kind.hpp once (missing {missing}, unknown or '
             f'repeated {unknown}) and only PostgreSQL object types (unknown '
             f'{unmatched})')
 
@@ -112,8 +112,8 @@ def generate(gen):
         '#include <string_view>',
         '#include <type_traits>',
         '',
-        '#include "catalog/kind.h"',
-        '#include "catalog/oid.h"',
+        '#include "catalog/kind.hpp"',
+        '#include "catalog/oid.hpp"',
         '',
         'namespace sdb::catalog {',
         '',

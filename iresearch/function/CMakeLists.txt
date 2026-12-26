@@ -32,7 +32,10 @@ add_library_unity(
   table_function.cpp
   type_constructor.cpp
   window_function.cpp
-  copy_blob.cpp)
+  copy_blob.cpp
+)
 set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_function>
-    PARENT_SCOPE)
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_function>
+    PARENT_SCOPE
+)

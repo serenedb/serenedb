@@ -140,6 +140,9 @@ class Connection final : public duckdb::InterruptListener {
   void WatchInterrupts(const duckdb::ClientContext* context) noexcept {
     _watched = context;
   }
+  void SetDeadline(Deadline until) noexcept {
+    _stream.SetTimeouts(network::Clock::duration::max(), until);
+  }
   bool Cancel();
   bool Alive();
   bool InCopy() const noexcept { return _copy != 0; }

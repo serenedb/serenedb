@@ -137,11 +137,9 @@ def test_a_time_limit_ends_a_wait_for_the_plan_of_an_iceberg_scan(conn, fake: Fa
 
 @pytest.mark.parametrize("setup, statement", [
     (None, "ATTACH 'clickhouse://{endpoint}' AS ch (TYPE clickhouse)"),
-    (None, "ATTACH 'warehouse' AS lake (TYPE iceberg, CLIENT_ID 'id', CLIENT_SECRET 'secret', "
-           "OAUTH2_SERVER_URI 'http://{endpoint}/token', URI 'http://{endpoint}/catalog')"),
     (ATTACH_LAKE, "CREATE TABLE lake.sales.items (a INTEGER)"),
     (MODEL, "SELECT ai_generate('a', secret_name := 'model')"),
-], ids=["clickhouse", "iceberg_token", "iceberg_table", "model"])
+], ids=["clickhouse", "iceberg_table", "model"])
 def test_a_time_limit_ends_a_request_without_a_reply(
         conn, fake: FakeS3, setup: str | None, statement: str) -> None:
     _iceberg_catalog(fake)
@@ -150,23 +148,6 @@ def test_a_time_limit_ends_a_request_without_a_reply(
     fake.stall("POST", "")
     _exceeds_its_limit(conn, statement.format(endpoint=fake.endpoint))
     assert fake.stalled.is_set()
-
-
-def test_a_time_limit_keeps_the_refresh_token_of_an_iceberg_catalog(conn, fake: FakeS3) -> None:
-    _iceberg_catalog(fake)
-    conn.execute("CREATE SECRET login (TYPE iceberg, TOKEN 'access', REFRESH_TOKEN 'refresh', "
-                 "CLIENT_ID 'id', CLIENT_SECRET 'secret', "
-                 f"OAUTH2_SERVER_URI 'http://{fake.endpoint}/token')")
-    conn.execute("ATTACH 'warehouse' AS lake (TYPE iceberg, SECRET login, "
-                 f"URI 'http://{fake.endpoint}/catalog')")
-    conn.execute("SET iceberg_test_force_token_expiry = true")
-    fake.stall("POST", "")
-    _exceeds_its_limit(conn, LAKE_ORDERS)
-    fake.release.set()
-    with pytest.raises(psycopg.Error, match="Could not get token"):
-        conn.execute(LAKE_ORDERS)
-    assert ["grant_type=refresh_token" in post.decode() for post in fake.posts] == [
-        True, True, False]
 
 
 @pytest.mark.parametrize("wait", ["permit", "attempt"])

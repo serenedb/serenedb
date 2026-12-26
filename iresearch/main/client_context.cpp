@@ -148,7 +148,8 @@ void ClientContext::ProcessError(ErrorData& error,
                                  std::string_view query) const {
   if (error.Type() == ExceptionType::INTERRUPT &&
       DeadlinePassed(query_deadline)) {
-    error = ErrorData{InterruptException{InterruptException::TIMEOUT_MESSAGE}};
+    error = ErrorData{ExceptionType::INTERRUPT,
+                      InterruptException::TIMEOUT_MESSAGE};
   }
   error.FinalizeError();
   if (Settings::Get<ErrorsAsJSONSetting>(*this)) {

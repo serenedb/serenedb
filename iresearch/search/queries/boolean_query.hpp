@@ -158,6 +158,11 @@ class BooleanBuilder {
 
   void Inherit(const BooleanQuery& nested);
 
+  bool Unmatched(Occur next) const noexcept {
+    return _empty || (next == Occur::MustNot &&
+                      _clauses[OccurIndex(Occur::Should)].size() < _msm);
+  }
+
   QueryBuilder::ptr Finish();
 
  private:

@@ -430,7 +430,7 @@ QueryBuilder::ptr BooleanBuilder::Finish() {
   auto& must = _clauses[OccurIndex(Occur::Must)];
   auto& should = _clauses[OccurIndex(Occur::Should)];
   auto& must_not = _clauses[OccurIndex(Occur::MustNot)];
-  if (_empty || should.size() < _msm) {
+  if (Unmatched(Occur::MustNot)) {
     return QueryBuilder::Empty();
   }
   auto msm = _msm;

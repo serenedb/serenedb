@@ -41,8 +41,7 @@ TableFunctionBinder::TableFunctionBinder(Binder& binder, ClientContext& context,
 BindResult TableFunctionBinder::BindLambdaReference(LambdaRefExpression& expr,
                                                     idx_t depth) {
   D_ASSERT(lambda_bindings && expr.LambdaIndex() < lambda_bindings->size());
-  auto& lambda_ref = downCast<LambdaRefExpression>(expr);
-  return (*lambda_bindings)[expr.LambdaIndex()].Bind(lambda_ref, depth);
+  return (*lambda_bindings)[expr.LambdaIndex()].Bind(expr, depth);
 }
 
 BindResult TableFunctionBinder::BindColumnReference(

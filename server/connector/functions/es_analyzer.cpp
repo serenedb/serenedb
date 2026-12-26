@@ -43,11 +43,9 @@
 namespace sdb::connector {
 namespace {
 
-// Names the dictionary of the fields without `analyzer`.
-constexpr std::string_view kAnalyzerTag = kEsAnalyzerTag;
-// Numbered; "<dictionary> <analyzer>".
+// Followed by the name of the analyzer, with its dictionary as the value.
 constexpr std::string_view kAnalyzersTag = "es.analyzers.";
-// Numbered; "<filters> <normalizer>".
+// Followed by the name of the normalizer, with its filters as the value.
 constexpr std::string_view kNormalizersTag = "es.normalizers.";
 constexpr std::string_view kUnsupported = "unsupported";
 
@@ -328,31 +326,26 @@ EsAnalyzers::EsAnalyzers(const EsIndexSettings& settings)
 
 EsAnalyzers::EsAnalyzers(const catalog::Tags& tags)
   : _default{kEsStandardDictionary} {
-  const auto add = [](auto& names, std::string_view value) {
-    const std::pair<std::string, std::string> parts =
-      absl::StrSplit(value, absl::MaxSplits(' ', 1));
-    names.emplace(parts.second, parts.first);
-  };
-  for (const auto& [tag, value] : tags) {
-    if (tag == kAnalyzerTag) {
-      _default = value;
-    } else if (tag.starts_with(kAnalyzersTag)) {
-      add(_configured, value);
-    } else if (tag.starts_with(kNormalizersTag)) {
-      add(_normalizers, value);
-    }
+  if (const auto tag = tags.find(kEsAnalyzerTag); tag != tags.end()) {
+    _default = tag->second;
   }
+  ForEachEsTag(tags, kAnalyzersTag,
+               [&](std::string_view name, std::string_view dictionary) {
+                 _configured.emplace(name, dictionary);
+               });
+  ForEachEsTag(tags, kNormalizersTag,
+               [&](std::string_view name, std::string_view filters) {
+                 _normalizers.emplace(name, filters);
+               });
 }
 
 void EsAnalyzers::Store(catalog::Tags& tags) const {
-  tags[std::string{kAnalyzerTag}] = _default;
+  tags[std::string{kEsAnalyzerTag}] = _default;
   for (const auto& [name, dictionary] : _configured) {
-    tags[absl::StrCat(kAnalyzersTag, tags.size())] =
-      absl::StrCat(dictionary, " ", name);
+    tags[absl::StrCat(kAnalyzersTag, name)] = dictionary;
   }
   for (const auto& [name, filters] : _normalizers) {
-    tags[absl::StrCat(kNormalizersTag, tags.size())] =
-      absl::StrCat(filters, " ", name);
+    tags[absl::StrCat(kNormalizersTag, name)] = filters;
   }
 }
 

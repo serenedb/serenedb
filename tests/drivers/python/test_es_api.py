@@ -1269,6 +1269,23 @@ def test_es9_disabled_object(conn, client, fresh_indices):
                  "the object [z] is not supported yet", kind="mapper_parsing_exception")
 
 
+def test_removed_settings_forget_no_field(conn, fresh_indices):
+    name = fresh_indices("settings_fields")
+    assert _request(conn, "PUT", f"/{name}", {
+        "settings": {"max_result_window": 100}, "mappings": {"properties": {
+            "n": {"type": "long"}, "m": {"type": "long"}, "x": {"type": "alias", "path": "n"}, "a": DISABLED}}})[0] == 200
+    assert _request(conn, "PUT", f"/{name}/_settings", {"index.max_result_window": None})[0] == 200
+    for field in "bcde":
+        assert _request(conn, "PUT", f"/{name}/_doc/{field}", {field: {"v": 1}})[0] == 201
+    assert _request(conn, "PUT", f"/{name}/_mapping", {"properties": {
+        "f": DISABLED, "x": {"type": "alias", "path": "m"}, "y": {"type": "alias", "path": "n"}}})[0] == 200
+    assert _request(conn, "GET", f"/{name}/_mapping")[1][name]["mappings"]["properties"] == {
+        "n": {"type": "long"}, "m": {"type": "long"}, "x": {"type": "alias", "path": "m"},
+        "y": {"type": "alias", "path": "n"}, **dict.fromkeys("abcdef", DISABLED)}
+    assert _request(conn, "PUT", f"/{name}/_doc/1", {"a": 5})[0] == 201
+    assert _request(conn, "GET", f"/{name}/_mapping")[1][name]["mappings"]["properties"]["a"] == DISABLED
+
+
 def test_es9_underscore_names(client, fresh_indices):
     name = fresh_indices("underscore")
     client.index(index=name, id="1", document={"_x": 1, "_type": "word"}, refresh=True)

@@ -661,18 +661,18 @@ std::string EsMappings(const catalog::LocalRelation& relation, bool internal) {
     }
     sb.AppendQuoted(name);
   };
-  for (const auto& [tag, name] : table.tags) {
-    if (absl::StartsWith(tag, kEsDisabledTag)) {
-      start_field(name);
-      sb.AppendRaw(R"(:{"type":"object","enabled":false})");
-    }
-  }
-  for (const auto& [name, path] : EsFieldAliases(table)) {
-    start_field(name);
-    sb.AppendRaw(R"(:{"type":"alias")");
-    AppendEsParameter(sb, "path", path);
-    sb.EndObject();
-  }
+  ForEachEsTag(table.tags, kEsDisabledTag,
+               [&](std::string_view name, std::string_view) {
+                 start_field(name);
+                 sb.AppendRaw(R"(:{"type":"object","enabled":false})");
+               });
+  ForEachEsTag(table.tags, kEsFieldAliasTag,
+               [&](std::string_view name, std::string_view path) {
+                 start_field(name);
+                 sb.AppendRaw(R"(:{"type":"alias")");
+                 AppendEsParameter(sb, "path", path);
+                 sb.EndObject();
+               });
   for (const auto& column : table.columns) {
     const auto& name = column.name;
     if (name == kEsIdColumn || name == kEsSourceColumn) {
@@ -772,16 +772,7 @@ void SetFieldAliases(const EsTypeMapping& mapping, catalog::Tags& tags,
         "]: an alias must refer to an existing field in the mappings, which is "
         "neither an alias nor an object."));
     }
-    auto value = absl::StrCat(name, ".", path);
-    const auto known = absl::c_find_if(tags, [&](const auto& tag) {
-      return absl::StartsWith(tag.first, kEsFieldAliasTag) &&
-             EsTopName(tag.second) == name;
-    });
-    if (known == tags.end()) {
-      tags[absl::StrCat(kEsFieldAliasTag, tags.size())] = std::move(value);
-    } else {
-      tags[known->first] = std::move(value);
-    }
+    tags[absl::StrCat(kEsFieldAliasTag, name)] = path;
   }
 }
 
@@ -834,10 +825,7 @@ void CheckCopyTargets(std::string_view index, const EsTypeMapping& mapping,
                                      "] is not supported yet: it names the "
                                      "field itself"));
       }
-      if (absl::c_any_of(tags, [&](const auto& tag) {
-            return tag.first.starts_with(kEsDisabledTag) &&
-                   tag.second == target;
-          })) {
+      if (tags.contains(absl::StrCat(kEsDisabledTag, target))) {
         refuse("Cannot copy to field [", target,
                "] since it is mapped as an object");
       }
@@ -908,7 +896,7 @@ void CreateEsIndex(duckdb::ClientContext& context,
   for (const auto& [name, field] : mapping.properties) {
     ValidateEsFieldName(index, name);
     if (field.type == kEsDisabledType) {
-      options->tags[absl::StrCat(kEsDisabledTag, options->tags.size())] = name;
+      options->tags.try_emplace(absl::StrCat(kEsDisabledTag, name));
       continue;
     }
     if (field.type == kEsAliasType) {
@@ -997,8 +985,7 @@ void AddEsFields(duckdb::ClientContext& context, const catalog::RunScope* scope,
     }
     if (disable) {
       if (!was_disabled) {
-        auto& tags = definition().tags;
-        tags[absl::StrCat(kEsDisabledTag, tags.size())] = name;
+        definition().tags.try_emplace(absl::StrCat(kEsDisabledTag, name));
       }
       continue;
     }

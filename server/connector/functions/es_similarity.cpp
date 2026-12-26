@@ -25,7 +25,6 @@
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
-#include <absl/strings/str_split.h>
 
 #include <array>
 #include <cmath>
@@ -39,7 +38,7 @@
 namespace sdb::connector {
 namespace {
 
-// Numbered; "<scorer>\n<similarity>".
+// Followed by the name of the similarity, with its scorer as the value.
 constexpr std::string_view kSimilaritiesTag = "es.similarities.";
 constexpr std::string_view kBoolean = "constant(1)";
 
@@ -206,19 +205,15 @@ EsSimilarities::EsSimilarities(std::map<std::string, std::string> configured)
                 std::make_move_iterator(configured.end())} {}
 
 EsSimilarities::EsSimilarities(const catalog::Tags& tags) {
-  for (const auto& [tag, value] : tags) {
-    if (tag.starts_with(kSimilaritiesTag)) {
-      const std::pair<std::string, std::string> parts =
-        absl::StrSplit(value, absl::MaxSplits('\n', 1));
-      _configured.emplace(parts.second, parts.first);
-    }
-  }
+  ForEachEsTag(tags, kSimilaritiesTag,
+               [&](std::string_view name, std::string_view scorer) {
+                 _configured.emplace(name, scorer);
+               });
 }
 
 void EsSimilarities::Store(catalog::Tags& tags) const {
   for (const auto& [name, scorer] : _configured) {
-    tags[absl::StrCat(kSimilaritiesTag, tags.size())] =
-      absl::StrCat(scorer, "\n", name);
+    tags[absl::StrCat(kSimilaritiesTag, name)] = scorer;
   }
 }
 

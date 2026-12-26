@@ -1136,9 +1136,9 @@ class FieldDiscovery {
             [&](std::string_view parameter) {
               return EsTag(column, absl::StrCat(kEsParameterTag, parameter));
             }));
-        _count += 1 + absl::c_count_if(column.tags, [](const auto& tag) {
-                    return absl::StartsWith(tag.first, kEsFieldsTag);
-                  });
+        ++_count;
+        ForEachEsTag(column.tags, kEsFieldsTag,
+                     [&](std::string_view, std::string_view) { ++_count; });
       }
     }
     _settings = &table->tags;
@@ -1547,23 +1547,20 @@ void RefuseEsMapping(std::string_view reason) {
 irs::containers::FlatHashSet<std::string> EsDisabledFields(
   const catalog::TableDefinition& table) {
   irs::containers::FlatHashSet<std::string> fields;
-  for (const auto& [tag, name] : table.tags) {
-    if (absl::StartsWith(tag, kEsDisabledTag)) {
-      fields.emplace(name);
-    }
-  }
+  ForEachEsTag(table.tags, kEsDisabledTag,
+               [&](std::string_view name, std::string_view) {
+                 fields.emplace(name);
+               });
   return fields;
 }
 
 irs::containers::FlatHashMap<std::string, std::string> EsFieldAliases(
   const catalog::TableDefinition& table) {
   irs::containers::FlatHashMap<std::string, std::string> aliases;
-  for (const auto& [tag, value] : table.tags) {
-    if (absl::StartsWith(tag, kEsFieldAliasTag)) {
-      const auto name = EsTopName(value);
-      aliases.emplace(name, value.substr(name.size() + 1));
-    }
-  }
+  ForEachEsTag(table.tags, kEsFieldAliasTag,
+               [&](std::string_view name, std::string_view path) {
+                 aliases.emplace(name, path);
+               });
   return aliases;
 }
 

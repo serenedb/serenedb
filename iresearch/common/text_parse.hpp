@@ -561,15 +561,26 @@ struct TextParse {
   }
 
   template<typename FORM>
-  static TextParsed Blob(const char* value, idx_t size, char* out, idx_t& bytes,
-                         idx_t plain = 0) {
+  static TextParsed Blob(const char* value, idx_t size, char* out,
+                         idx_t& bytes) {
     if constexpr (POSTGRES_FORM<FORM>) {
-      return PostgresHexBlob(value, size)
-               ? HexBlob(value, 2, size, out, bytes)
-               : EscapeBlob(value, size, out, bytes, plain);
+      return PostgresBlob(value, size, FindEscape(value, 0, size), out, bytes);
     } else {
       return BlobScan<FORM, true>(value, size, out, bytes);
     }
+  }
+
+  static idx_t FindEscape(const char* value, idx_t pos, idx_t size) {
+    const auto* escape =
+      static_cast<const char*>(memchr(value + pos, '\\', size - pos));
+    return escape ? static_cast<idx_t>(escape - value) : size;
+  }
+
+  static TextParsed PostgresBlob(const char* value, idx_t size, idx_t escape,
+                                 char* out, idx_t& bytes) {
+    return PostgresHexBlob(value, size)
+             ? HexBlob(value, 2, size, out, bytes)
+             : EscapeBlob(value, size, escape, out, bytes);
   }
 
   static TextParsed HexBlob(const char* value, idx_t pos, idx_t size, char* out,
@@ -597,37 +608,34 @@ struct TextParse {
     }
   }
 
-  static TextParsed EscapeBlob(const char* value, idx_t size, char* out,
-                               idx_t& bytes, idx_t plain = 0) {
-    memcpy(out, value, plain);
-    idx_t written = plain;
-    for (idx_t i = plain; i < size;) {
-      const auto* slash =
-        static_cast<const char*>(memchr(value + i, '\\', size - i));
-      const idx_t next = slash ? static_cast<idx_t>(slash - value) : size;
-      memcpy(out + written, value + i, next - i);
-      written += next - i;
-      i = next;
+  static TextParsed EscapeBlob(const char* value, idx_t size, idx_t escape,
+                               char* out, idx_t& bytes) {
+    idx_t written = 0;
+    idx_t i = 0;
+    while (true) {
+      memcpy(out + written, value + i, escape - i);
+      written += escape - i;
+      i = escape;
       if (i == size) {
-        break;
+        bytes = written;
+        return Parsed(size);
       }
       if (i + 1 < size && value[i + 1] == '\\') {
         out[written++] = '\\';
         i += 2;
-        continue;
+      } else {
+        if (i + 3 >= size || !Blob::OctalDigit(value[i + 1], '3') ||
+            !Blob::OctalDigit(value[i + 2], '7') ||
+            !Blob::OctalDigit(value[i + 3], '7')) {
+          return Failed(TextFailure::ESCAPE, i);
+        }
+        out[written++] =
+          static_cast<char>(((value[i + 1] - '0') << 6) |
+                            ((value[i + 2] - '0') << 3) | (value[i + 3] - '0'));
+        i += 4;
       }
-      if (i + 3 >= size || !Blob::OctalDigit(value[i + 1], '3') ||
-          !Blob::OctalDigit(value[i + 2], '7') ||
-          !Blob::OctalDigit(value[i + 3], '7')) {
-        return Failed(TextFailure::ESCAPE, i);
-      }
-      out[written++] =
-        static_cast<char>(((value[i + 1] - '0') << 6) |
-                          ((value[i + 2] - '0') << 3) | (value[i + 3] - '0'));
-      i += 4;
+      escape = FindEscape(value, i, size);
     }
-    bytes = written;
-    return Parsed(size);
   }
 
  private:

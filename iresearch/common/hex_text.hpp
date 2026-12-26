@@ -68,8 +68,8 @@ struct HexText {
     if (!irs::simd::AllLanes((number < uint8_t{10}) | is_letter)) {
       return false;
     }
-    const Digits values = (digits & uint8_t{0xF}) +
-                          (std::bit_cast<Digits>(is_letter) & uint8_t{9});
+    const Digits values =
+      (digits & uint8_t{0xF}) + (std::bit_cast<Digits>(is_letter) & uint8_t{9});
     const auto pairs = std::bit_cast<Pairs>(values);
     const Pairs joined = pairs << 4 | pairs >> 8;
     irs::simd::Store(out, __builtin_convertvector(joined, Bytes));

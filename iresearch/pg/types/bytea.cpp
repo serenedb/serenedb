@@ -72,7 +72,7 @@ irs::pg::SqlErrorData ByteaInputError(std::string_view input,
 namespace {
 
 std::optional<irs::pg::SqlErrorData> ByteaIn(std::string_view input,
-                                             size_t plain,
+                                             size_t escape,
                                              duckdb::Vector& result_vec,
                                              duckdb::string_t& bytes) {
   using PG = duckdb::TextForm::Postgres;
@@ -80,8 +80,8 @@ std::optional<irs::pg::SqlErrorData> ByteaIn(std::string_view input,
     duckdb::TextParse::BlobCapacity<PG>(input.data(), input.size());
   auto target = duckdb::StringVector::EmptyString(result_vec, capacity);
   duckdb::idx_t written = 0;
-  const auto parsed = duckdb::TextParse::Blob<PG>(
-    input.data(), input.size(), target.GetDataWriteable(), written, plain);
+  const auto parsed = duckdb::TextParse::PostgresBlob(
+    input.data(), input.size(), escape, target.GetDataWriteable(), written);
   if (!parsed.Ok()) {
     return ByteaInputError(input, parsed);
   }

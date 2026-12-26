@@ -455,8 +455,10 @@ void DecodeFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
       }
       if (absl::EqualsIgnoreCase(format, "escape")) {
         return read(input.size(), [&](char* out, duckdb::idx_t& size) {
-          return duckdb::TextParse::EscapeBlob(input.data(), input.size(), out,
-                                               size);
+          return duckdb::TextParse::EscapeBlob(
+            input.data(), input.size(),
+            duckdb::TextParse::FindEscape(input.data(), 0, input.size()), out,
+            size);
         });
       }
       if (absl::EqualsIgnoreCase(format, "base64")) {

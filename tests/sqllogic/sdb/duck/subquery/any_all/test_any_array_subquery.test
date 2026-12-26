@@ -91,4 +91,4 @@ t	t	NULL
 statement error
 SELECT 1 === ANY(ARRAY[1]);
 ----
-<REGEX>:.*Scalar Function with name === does not exist.*
+db error: ERROR: operator does not exist: integer === integer

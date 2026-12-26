@@ -64,7 +64,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM aop_items WHERE title ~ ANY (tags);
 ----
 QUERY PLAN
 PROJECTION (est=4) Projections: #2
-  FILTER (est=4) Expression: regexp_matches(title, ANY (tags))
+  FILTER (est=4) Expression: (title ~ ANY (tags))
     IRESEARCH_SCAN (est=20) Table: aop_items; Projections: title, tags, id
 
 

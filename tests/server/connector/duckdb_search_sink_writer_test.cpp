@@ -36,11 +36,11 @@
 #include <iresearch/utils/bytes_utils.hpp>
 #include <iresearch/utils/numeric_utils.hpp>
 
-#include "../engine_context.h"
-#include "../search_test_utils.h"
-#include "connector/column_id.h"
-#include "connector/common.h"
-#include "connector/functions/tokenizer_functions.h"
+#include "../engine_context.hpp"
+#include "../search_test_utils.hpp"
+#include "connector/column_id.hpp"
+#include "connector/common.hpp"
+#include "connector/functions/tokenizer_functions.hpp"
 #include "connector/search_sink_writer.hpp"
 #include "gtest/gtest.h"
 #include "index_dir.hpp"

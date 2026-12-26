@@ -32,9 +32,8 @@ std::string CopyQueryNode::ToString() const {
 }
 
 bool CopyQueryNode::Equals(const QueryNode* other) const {
-  return this == other ||
-         (QueryNode::Equals(other) &&
-          info->Equals(*other->Cast<CopyQueryNode>().info));
+  return this == other || (QueryNode::Equals(other) &&
+                           info->Equals(*other->Cast<CopyQueryNode>().info));
 }
 
 std::unique_ptr<QueryNode> CopyQueryNode::Copy() const {

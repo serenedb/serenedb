@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/search_sink_rows.h"
+#include "connector/search_sink_rows.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -27,10 +27,10 @@
 #include <iresearch/storage/buffer_manager.hpp>
 #include <utility>
 
-#include "catalog/definition.h"
-#include "catalog/transaction.h"
-#include "connector/table_columns.h"
-#include "search/search_table_changes.h"
+#include "catalog/definition.hpp"
+#include "catalog/transaction.hpp"
+#include "connector/table_columns.hpp"
+#include "search/search_table_changes.hpp"
 
 namespace sdb::connector {
 namespace {

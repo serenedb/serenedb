@@ -1,128 +1,152 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 
 #include "iresearch/common/exception/parser_exception.hpp"
+#include "iresearch/parser/expression/cast_expression.hpp"
 #include "iresearch/parser/expression_depth_check.hpp"
 #include "iresearch/parser/peg/compiled_grammar.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
-#include "iresearch/parser/expression/cast_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
 std::string_view ParseResult::Name() const {
-	if (rule) {
-		return rule->name;
-	}
-	switch (type) {
-	case ParseResultType::CHOICE:
-		return static_cast<const ChoiceParseResult &>(*this).GetResult().Name();
-	case ParseResultType::OPTIONAL: {
-		auto &optional = static_cast<const OptionalParseResult &>(*this);
-		return optional.HasResult() ? optional.GetResult().Name() : std::string_view();
-	}
-	default:
-		return std::string_view();
-	}
+  if (rule) {
+    return rule->name;
+  }
+  switch (type) {
+    case ParseResultType::CHOICE:
+      return static_cast<const ChoiceParseResult&>(*this).GetResult().Name();
+    case ParseResultType::OPTIONAL: {
+      auto& optional = static_cast<const OptionalParseResult&>(*this);
+      return optional.HasResult() ? optional.GetResult().Name()
+                                  : std::string_view();
+    }
+    default:
+      return std::string_view();
+  }
 }
 
 void ParseResult::ThrowCastError(ParseResultType target) const {
-	throw InternalException("Failed to cast parse result of type %s to type %s for rule %s",
-	                        ParseResultToString(type), ParseResultToString(target), Name());
+  throw InternalException(
+    "Failed to cast parse result of type %s to type %s for rule %s",
+    ParseResultToString(type), ParseResultToString(target), Name());
 }
 
 void ParseResult::ThrowChildIndexError() {
-	throw InternalException("Child index out of bounds");
+  throw InternalException("Child index out of bounds");
 }
 
 std::unique_ptr<ParsedExpression> StringLiteralParseResult::ToExpression() {
-	switch (string_type) {
-	case SpecialStringCharacter::STANDARD:
-	case SpecialStringCharacter::ESCAPE_STRING:
-		return ConstantExpression::String(std::string(result));
-	case SpecialStringCharacter::NATIONAL_STRING:
-		return std::make_unique<CastExpression>(LogicalType::VARCHAR, ConstantExpression::String(std::string(result)));
-	case SpecialStringCharacter::HEXADECIMAL_STRING:
-		// result contains raw hex digits (e.g. "FF" for X'FF')
-		return ConstantExpression::Hex(std::string(result));
-	case SpecialStringCharacter::BIT_STRING:
-		return ConstantExpression::Bit(std::string(result));
-	}
-	return ConstantExpression::String(std::string(result));
+  switch (string_type) {
+    case SpecialStringCharacter::STANDARD:
+    case SpecialStringCharacter::ESCAPE_STRING:
+      return ConstantExpression::String(std::string(result));
+    case SpecialStringCharacter::NATIONAL_STRING:
+      return std::make_unique<CastExpression>(
+        LogicalType::VARCHAR, ConstantExpression::String(std::string(result)));
+    case SpecialStringCharacter::HEXADECIMAL_STRING:
+      // result contains raw hex digits (e.g. "FF" for X'FF')
+      return ConstantExpression::Hex(std::string(result));
+    case SpecialStringCharacter::BIT_STRING:
+      return ConstantExpression::Bit(std::string(result));
+  }
+  return ConstantExpression::String(std::string(result));
 }
 
 void ParseResult::ThrowEmptyOptionalError() {
-	throw InternalException("OptionalParseResult is null");
+  throw InternalException("OptionalParseResult is null");
 }
 
-void PEGTransformer::ThrowMissingTransform(const ParseResult &parse_result) {
-	throw InternalException("No transform is registered for rule '%s'", parse_result.Name());
+void PEGTransformer::ThrowMissingTransform(const ParseResult& parse_result) {
+  throw InternalException("No transform is registered for rule '%s'",
+                          parse_result.Name());
 }
 
-void PEGTransformer::ThrowUnexpectedResult(const ParseResult &parse_result) {
-	throw InternalException("Transformer for rule '%s' returned an unexpected type.", parse_result.Name());
+void PEGTransformer::ThrowUnexpectedResult(const ParseResult& parse_result) {
+  throw InternalException(
+    "Transformer for rule '%s' returned an unexpected type.",
+    parse_result.Name());
 }
 
 #ifdef D_ASSERT_IS_ENABLED
-void PEGTransformer::VerifyHeight(const ParseResult &parse_result, ParsedExpression &expr) const {
-	DUCKDB_DEBUG_VERIFY_GUARD();
-	ExpressionDepthCheck measure;
-	measure.Verify(expr);
-	if (measure.deepest > height) {
-		throw InternalException("Rule %s built an expression %llu levels deep at height %llu", parse_result.Name(),
-		                        measure.deepest, height);
-	}
+void PEGTransformer::VerifyHeight(const ParseResult& parse_result,
+                                  ParsedExpression& expr) const {
+  DUCKDB_DEBUG_VERIFY_GUARD();
+  ExpressionDepthCheck measure;
+  measure.Verify(expr);
+  if (measure.deepest > height) {
+    throw InternalException(
+      "Rule %s built an expression %llu levels deep at height %llu",
+      parse_result.Name(), measure.deepest, height);
+  }
 }
 #endif
 
-void PEGTransformer::ParamTypeCheck(PreparedParamType last_type, PreparedParamType new_type) {
-	// Mixing positional/auto-increment and named parameters is not supported
-	if (last_type == PreparedParamType::INVALID) {
-		return;
-	}
-	if (last_type == PreparedParamType::NAMED) {
-		if (new_type != PreparedParamType::NAMED) {
-			throw NotImplementedException("Mixing named and positional parameters is not supported yet");
-		}
-	}
-	if (last_type != PreparedParamType::NAMED) {
-		if (new_type == PreparedParamType::NAMED) {
-			throw NotImplementedException("Mixing named and positional parameters is not supported yet");
-		}
-	}
+void PEGTransformer::ParamTypeCheck(PreparedParamType last_type,
+                                    PreparedParamType new_type) {
+  // Mixing positional/auto-increment and named parameters is not supported
+  if (last_type == PreparedParamType::INVALID) {
+    return;
+  }
+  if (last_type == PreparedParamType::NAMED) {
+    if (new_type != PreparedParamType::NAMED) {
+      throw NotImplementedException(
+        "Mixing named and positional parameters is not supported yet");
+    }
+  }
+  if (last_type != PreparedParamType::NAMED) {
+    if (new_type == PreparedParamType::NAMED) {
+      throw NotImplementedException(
+        "Mixing named and positional parameters is not supported yet");
+    }
+  }
 }
 
-bool PEGTransformer::GetParam(const Identifier &identifier, idx_t &index, PreparedParamType type) {
-	ParamTypeCheck(last_param_type, type);
-	auto entry = named_parameter_map.find(identifier);
-	if (entry == named_parameter_map.end()) {
-		return false;
-	}
-	index = entry->second;
-	return true;
+bool PEGTransformer::GetParam(const Identifier& identifier, idx_t& index,
+                              PreparedParamType type) {
+  ParamTypeCheck(last_param_type, type);
+  auto entry = named_parameter_map.find(identifier);
+  if (entry == named_parameter_map.end()) {
+    return false;
+  }
+  index = entry->second;
+  return true;
 }
 
-void PEGTransformer::SetParam(const Identifier &identifier, idx_t index, PreparedParamType type) {
-	ParamTypeCheck(last_param_type, type);
-	last_param_type = type;
-	D_ASSERT(!named_parameter_map.count(identifier));
-	named_parameter_map[identifier] = index;
+void PEGTransformer::SetParam(const Identifier& identifier, idx_t index,
+                              PreparedParamType type) {
+  ParamTypeCheck(last_param_type, type);
+  last_param_type = type;
+  D_ASSERT(!named_parameter_map.count(identifier));
+  named_parameter_map[identifier] = index;
 }
 
 void PEGTransformer::ClearParameters() {
-	prepared_statement_parameter_index = 0;
-	last_param_type = PreparedParamType::INVALID;
-	named_parameter_map.clear();
-	has_anonymous_parameters = false;
+  prepared_statement_parameter_index = 0;
+  last_param_type = PreparedParamType::INVALID;
+  named_parameter_map.clear();
+  has_anonymous_parameters = false;
 }
 
 idx_t PEGTransformer::ParamCount() const {
-	return prepared_statement_parameter_index;
+  return prepared_statement_parameter_index;
 }
 
 void PEGTransformer::SetParamCount(idx_t new_count) {
-	prepared_statement_parameter_index = new_count;
+  prepared_statement_parameter_index = new_count;
 }
 
 void PEGTransformer::PivotEntryCheck(std::string_view type) const {
@@ -153,27 +177,31 @@ void PEGTransformer::RequireNoInto() const {
   }
 }
 
-bool PEGTransformer::IsWindowFrameDefault(WindowBoundary start, WindowBoundary end) {
-	bool start_is_default = (start == WindowBoundary::UNBOUNDED_PRECEDING);
-	bool end_is_default = (end == WindowBoundary::CURRENT_ROW_RANGE);
-	return start_is_default && end_is_default;
+bool PEGTransformer::IsWindowFrameDefault(WindowBoundary start,
+                                          WindowBoundary end) {
+  bool start_is_default = (start == WindowBoundary::UNBOUNDED_PRECEDING);
+  bool end_is_default = (end == WindowBoundary::CURRENT_ROW_RANGE);
+  return start_is_default && end_is_default;
 }
 
-void PEGTransformer::RegisterWindowClause(const Identifier &window_name, const WindowExpression &window) {
-	D_ASSERT(named_windows);
-	if (named_windows->contains(window_name)) {
-		throw ParserException("window %s is already defined", window_name);
-	}
-	(*named_windows)[window_name] = {irs::utils::downCast<WindowExpression>(window.Copy()), height};
+void PEGTransformer::RegisterWindowClause(const Identifier& window_name,
+                                          const WindowExpression& window) {
+  D_ASSERT(named_windows);
+  if (named_windows->contains(window_name)) {
+    throw ParserException("window %s is already defined", window_name);
+  }
+  (*named_windows)[window_name] = {
+    irs::utils::downCast<WindowExpression>(window.Copy()), height};
 }
 
-std::unique_ptr<WindowExpression> PEGTransformer::GetWindowClause(const Identifier &window_name) {
-	if (!named_windows || !named_windows->contains(window_name)) {
-		throw ParserException("window %s does not exist", window_name);
-	}
-	auto &named_window = named_windows->at(window_name);
-	height = std::max(height, named_window.height);
-	return irs::utils::downCast<WindowExpression>(named_window.window->Copy());
+std::unique_ptr<WindowExpression> PEGTransformer::GetWindowClause(
+  const Identifier& window_name) {
+  if (!named_windows || !named_windows->contains(window_name)) {
+    throw ParserException("window %s does not exist", window_name);
+  }
+  auto& named_window = named_windows->at(window_name);
+  height = std::max(height, named_window.height);
+  return irs::utils::downCast<WindowExpression>(named_window.window->Copy());
 }
 
-} // namespace duckdb
+}  // namespace duckdb

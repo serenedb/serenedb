@@ -1,0 +1,32 @@
+control substitution on
+
+# The error of invalid UTF-8 names the byte in the line or record, as a syntax error does
+statement ok
+COPY (SELECT '\x7b2261223a202278ff79227d0a'::BLOB) TO '${__TEST_DIR__}/utf8_first.json' (FORMAT BLOB);
+
+
+statement error
+SELECT * FROM read_json('${__TEST_DIR__}/utf8_first.json');
+----
+db error: ERROR: Malformed JSON in file "<slt:ignore>/utf8_first.json", at byte 9 in record/value 1: invalid utf-8 encoding in string.
+
+
+statement ok
+COPY (SELECT encode('{"a": "ok"}' || chr(10)) || '\x7b2261223a202278797aff227d0a'::BLOB) TO '${__TEST_DIR__}/utf8_line.json' (FORMAT BLOB);
+
+
+statement error
+SELECT * FROM read_json('${__TEST_DIR__}/utf8_line.json');
+----
+db error: ERROR: Malformed JSON in file "<slt:ignore>/utf8_line.json", at byte 11 in line 2: invalid utf-8 encoding in string.
+
+
+# also in the sequence that a line cuts off
+statement ok
+COPY (SELECT encode('{"a": "' || repeat('é', 40)) || '\xe282227d0a'::BLOB) TO '${__TEST_DIR__}/utf8_cut.json' (FORMAT BLOB);
+
+
+statement error
+SELECT * FROM read_json('${__TEST_DIR__}/utf8_cut.json');
+----
+db error: ERROR: Malformed JSON in file "<slt:ignore>/utf8_cut.json", at byte 88 in record/value 1: invalid utf-8 encoding in string.

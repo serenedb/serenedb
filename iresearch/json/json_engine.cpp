@@ -1231,7 +1231,8 @@ bool JsonScan::IgnoreParseError(idx_t record, const JSONParseError &error) {
 void JsonScan::ParseError(idx_t record, const JSONParseError &error, const std::string &extra) {
 	global.AddError(unit, record,
 	                absl::StrCat("Malformed JSON in file \"", global.source->Path(), "\", at byte ", error.position + 1,
-	                             " in ", UnitName(global.format), " {line}: ", error.message, ". ", extra));
+	                             " in ", UnitName(global.format), " {line}: ", error.message, extra.empty() ? "." : ". ",
+	                             extra));
 	stopped = true;
 }
 

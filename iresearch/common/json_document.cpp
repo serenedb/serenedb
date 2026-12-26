@@ -1307,6 +1307,8 @@ static optional_idx ParseCleanJSON(JSONTreeParserState &st, JSONReadFlags flags,
 		if (code == simdjson::STRING_ERROR || code == simdjson::UNESCAPED_CHARS) {
 			const auto fault = JSONStringFault(data, len, message);
 			position = fault.IsValid() ? fault.GetIndex() : position;
+		} else if (code == simdjson::UTF8_ERROR) {
+			position = simdutf::validate_utf8_with_errors(data, len).count;
 		}
 		st.nodes.resize(root);
 		return JSONParseFailure(error, message, position);

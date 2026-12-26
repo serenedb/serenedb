@@ -562,3 +562,91 @@ INSERT OR REPLACE INTO ua_interval VALUES (INTERVAL '24 hours', 2) RETURNING k, 
 ----
 k	a
 1 day	2
+
+
+statement ok
+CREATE TABLE ua_action (k INT PRIMARY KEY, a INT, b TEXT DEFAULT 'd');
+
+
+statement ok
+INSERT INTO ua_action SELECT i, i, 'x' FROM generate_series(0, 4998, 2) AS t(i);
+
+
+query
+EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ua_action VALUES (1, 1, 'e') RETURNING merge_action, k;
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: merge_action, k
+  INSERT On Conflict: REPLACE; Patched Columns: a, b
+    COLUMN_DATA_SCAN (est=1)
+
+
+query rowsort
+INSERT OR REPLACE INTO ua_action VALUES (2, -2, 'w'), (3, -3, 'v')
+RETURNING merge_action, k, a, b, merge_action = 'UPDATE' AS updated;
+----
+merge_action	k	a	b	updated
+INSERT	3	-3	v	f
+UPDATE	2	-2	w	t
+
+
+query
+WITH written AS (
+  INSERT OR REPLACE INTO ua_action SELECT i, i, 'y' FROM generate_series(0, 4999) AS t(i)
+  RETURNING merge_action, k
+)
+SELECT merge_action, count(*), min(k), max(k), bool_and((k % 2 = 0 OR k = 3) = (merge_action = 'UPDATE')) AS matches
+FROM written GROUP BY merge_action ORDER BY merge_action;
+----
+merge_action	count	min	max	matches
+INSERT	2499	1	4999	t
+UPDATE	2501	0	4998	t
+
+
+statement ok
+SET sdb_faults = 'force_update_to_del_and_insert';
+
+
+query rowsort
+INSERT OR REPLACE INTO ua_action VALUES (4999, 0, 'z'), (5000, 0, 'z') RETURNING merge_action, k;
+----
+merge_action	k
+INSERT	5000
+UPDATE	4999
+
+
+statement ok
+SET sdb_faults = '-force_update_to_del_and_insert';
+
+
+statement ok
+PREPARE ua_put AS INSERT OR REPLACE INTO ua_action VALUES ($1, 0, 'p') RETURNING merge_action, b;
+
+
+query
+EXECUTE ua_put(5001);
+----
+merge_action	b
+INSERT	p
+
+
+query
+EXECUTE ua_put(5001);
+----
+merge_action	b
+UPDATE	p
+
+
+statement ok
+DEALLOCATE ua_put;
+
+
+statement ok
+CREATE TABLE ua_named (k INT PRIMARY KEY, merge_action TEXT);
+
+
+query
+INSERT OR REPLACE INTO ua_named VALUES (1, 'mine') RETURNING merge_action;
+----
+merge_action
+mine

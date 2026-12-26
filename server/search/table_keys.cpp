@@ -22,14 +22,11 @@
 
 #include <absl/algorithm/container.h>
 
-#include <bitset>
-#include <iresearch/common/vector_size.hpp>
 #include <iresearch/formats/posting/reader.hpp>
 #include <iresearch/index/docs_mask/docs_mask.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <memory>
-#include <numeric>
 #include <utility>
 
 #include "catalog/definition.hpp"
@@ -40,22 +37,14 @@
 namespace sdb::search {
 namespace {
 
+constexpr size_t kMinBatch = 4;
+
 irs::bytes_view Bytes(std::string_view key) noexcept {
   return {reinterpret_cast<const irs::byte_type*>(key.data()), key.size()};
 }
 
 std::string_view Chars(irs::bytes_view term) noexcept {
   return {reinterpret_cast<const char*>(term.data()), term.size()};
-}
-
-const irs::TermReader* KeyField(const irs::SegmentView& sub,
-                                irs::field_id field) {
-  for (const auto* reader : sub.Fields(field)) {
-    if (reader->meta().dict == connector::kConstraintKeyDict) {
-      return reader;
-    }
-  }
-  return nullptr;
 }
 
 bool Names(const ConflictTarget& target, const UniqueForm& key) {
@@ -76,6 +65,16 @@ bool Names(const ConflictTarget& target, const UniqueForm& key) {
 }
 
 }  // namespace
+
+const irs::TermReader* KeyField(const irs::SegmentView& sub,
+                                irs::field_id field) {
+  for (const auto* reader : sub.Fields(field)) {
+    if (reader->meta().dict == connector::kConstraintKeyDict) {
+      return reader;
+    }
+  }
+  return nullptr;
+}
 
 std::vector<ConflictKey> ConflictKeys(const catalog::CatalogView& view,
                                       const catalog::Object& table,
@@ -122,6 +121,18 @@ void KeyProbe::Add(const Segment& segment) {
   }
 }
 
+void KeyProbe::RestrictTo(std::span<const Segment> segments) {
+  std::erase_if(_segments, [&](const Source& source) {
+    return source.field->size() == 0 ||
+           absl::c_none_of(segments, [&](const Segment& segment) {
+             const auto* field = KeyField(segment.sub, _field);
+             return field && field->size() != 0 &&
+                    field->min() <= source.field->max() &&
+                    source.field->min() <= field->max();
+           });
+  });
+}
+
 void KeyProbe::AddLive(const LiveSegments& live, const LiveSegments* since) {
   AddLive(live, [&](uint64_t id) { return since && since->Find(id); });
 }
@@ -141,71 +152,131 @@ void KeyProbe::AddLive(const LiveSegments& live,
   }
 }
 
-void KeyProbe::ForEach(std::string_view key,
-                       absl::FunctionRef<bool(const KeyHolder&)> visit) const {
-  bool more = true;
-  for (const auto& source : _segments) {
-    source.field->ReadDocs(Bytes(key), [&](irs::doc_id_t doc) {
-      if (source.masks.Contains(doc)) {
+bool KeyProbe::Buffered(irs::bytes_view key) const {
+  return absl::c_any_of(_hots, [&](const Hot& hot) {
+    bool found = false;
+    hot.keys->ForEach(_field, Chars(key), [&](irs::doc_id_t doc) {
+      found = doc < hot.docs && !(hot.removed && hot.removed->Contains(doc));
+      return !found;
+    });
+    return found;
+  });
+}
+
+irs::doc_id_t KeyProbe::Source::LiveDoc(const irs::PostingMeta& meta) const {
+  auto live = irs::doc_limits::kEOF;
+  if (meta.docs_count != 0) {
+    field->ReadDocs(meta, [&](irs::doc_id_t doc) {
+      if (masks.Contains(doc)) {
         return true;
       }
-      more = visit({.segment = source.id, .doc = doc});
-      return more;
+      live = doc;
+      return false;
     });
-    if (!more) {
+  }
+  return live;
+}
+
+bool KeyProbe::Source::Holds(irs::bytes_view key) const {
+  return !irs::doc_limits::eof(LiveDoc(field->Lookup(key)));
+}
+
+void KeyProbe::Source::Lookup(
+  size_t count, irs::TermReader::TermAt key,
+  absl::FunctionRef<void(size_t index, irs::doc_id_t doc)> visit) const {
+  const auto visit_live = [&](size_t i, const irs::PostingMeta& meta) {
+    if (const auto doc = LiveDoc(meta); !irs::doc_limits::eof(doc)) {
+      visit(i, doc);
+    }
+  };
+  if (count < kMinBatch) {
+    for (size_t i = 0; i != count; ++i) {
+      visit_live(i, field->Lookup(key(i)));
+    }
+    return;
+  }
+  field->LookupBatch(
+    count, key,
+    [&](size_t i, const irs::PostingMeta& meta, irs::TermReader::PositionsOf) {
+      visit_live(i, meta);
+    });
+}
+
+void KeyProbe::ForEachSorted(
+  size_t count, irs::TermReader::TermAt key, std::vector<Missing>& missing,
+  absl::FunctionRef<void(size_t index, const KeyHolder& holder)> visit) const {
+  missing.clear();
+  irs::containers::ReserveMore(missing, count);
+  for (size_t i = 0; i != count; ++i) {
+    missing.push_back({.key = key(i), .index = i});
+  }
+  for (const auto& source : _segments) {
+    if (missing.empty()) {
       return;
     }
-  }
-  for (const auto& hot : _hots) {
-    hot.keys->ForEach(_field, key, [&](irs::doc_id_t doc) {
-      if (doc >= hot.docs || (hot.removed && hot.removed->Contains(doc))) {
-        return true;
-      }
-      more = visit({.segment = hot.id, .doc = doc});
-      return more;
-    });
-    if (!more) {
-      return;
+    bool found = false;
+    source.Lookup(
+      missing.size(), [&](size_t i) { return missing[i].key; },
+      [&](size_t i, irs::doc_id_t doc) {
+        found = true;
+        visit(std::exchange(missing[i].index, count),
+              {.segment = source.id, .doc = doc});
+      });
+    if (found) {
+      std::erase_if(missing,
+                    [&](const Missing& row) { return row.index == count; });
     }
   }
 }
 
-void KeyProbe::ForEachSorted(
-  std::span<const std::string_view> keys, std::vector<uint32_t>& rest,
-  absl::FunctionRef<void(size_t index, const KeyHolder& holder)> visit) const {
-  SDB_ASSERT(keys.size() <= STANDARD_VECTOR_SIZE);
-  SDB_ASSERT(_hots.empty());
-  rest.resize(keys.size());
-  std::iota(rest.begin(), rest.end(), 0);
-  std::bitset<STANDARD_VECTOR_SIZE> found;
-  for (const auto& source : _segments) {
-    if (rest.empty()) {
-      return;
+size_t KeyProbe::FirstMatch(size_t count, irs::TermReader::TermAt key) const {
+  if (count < kMinBatch) {
+    size_t i = 0;
+    while (i != count && !Exists(Chars(key(i)))) {
+      ++i;
     }
-    source.field->LookupBatch(
-      rest.size(), [&](size_t i) { return Bytes(keys[rest[i]]); },
-      [&](size_t i, const irs::PostingMeta& meta,
-          irs::TermReader::PositionsOf) {
-        source.field->ReadDocs(meta, [&](irs::doc_id_t doc) {
-          if (source.masks.Contains(doc)) {
-            return true;
-          }
-          found[rest[i]] = true;
-          visit(rest[i], {.segment = source.id, .doc = doc});
-          return false;
-        });
-      });
-    std::erase_if(rest, [&](uint32_t index) { return found[index]; });
+    return i;
+  }
+  for (const auto& source : _segments) {
+    auto match = count;
+    source.Lookup(count, key,
+                  [&](size_t i, irs::doc_id_t) { match = std::min(match, i); });
+    count = match;
+  }
+  if (_hots.empty()) {
+    return count;
+  }
+  size_t i = 0;
+  while (i != count && !Buffered(key(i))) {
+    ++i;
+  }
+  return i;
+}
+
+void KeyProbe::ForEachMissing(size_t count, irs::TermReader::TermAt key,
+                              absl::FunctionRef<void(size_t)> visit) const {
+  if (count < kMinBatch) {
+    for (size_t i = 0; i != count; ++i) {
+      if (!Exists(Chars(key(i)))) {
+        visit(i);
+      }
+    }
+    return;
+  }
+  std::vector<Missing> missing;
+  ForEachSorted(count, key, missing, [](size_t, const KeyHolder&) {});
+  for (const auto& row : missing) {
+    if (!Buffered(row.key)) {
+      visit(row.index);
+    }
   }
 }
 
 bool KeyProbe::Exists(std::string_view key) const {
-  bool found = false;
-  ForEach(key, [&](const KeyHolder&) {
-    found = true;
-    return false;
-  });
-  return found;
+  return absl::c_any_of(
+           _segments,
+           [&](const Source& source) { return source.Holds(Bytes(key)); }) ||
+         Buffered(Bytes(key));
 }
 
 void ForEachSegmentKey(
@@ -246,7 +317,10 @@ void ForEachSegmentKey(
       }
       const auto* gone =
         merged ? merged.get() : (deleted ? deleted : segment.removed);
-      auto postings = irs::OpenPostings(*reader, irs::IndexFeatures::None);
+      irs::PostingsCursor::ptr postings;
+      if (gone && !gone->Empty()) {
+        postings = irs::OpenPostings(*reader, irs::IndexFeatures::None);
+      }
       heap.push_back(cursors.size());
       cursors.push_back({.merged = std::move(merged),
                          .gone = gone,
@@ -275,6 +349,10 @@ void ForEachSegmentKey(
     size_t rows = 0;
     for (const auto i : at) {
       auto& cursor = cursors[i];
+      if (!cursor.postings) {
+        rows += cursor.terms->cookie().docs_count;
+        continue;
+      }
       cursor.postings->Reset(cursor.terms->cookie(), {});
       auto gone = irs::MakeGenericDocsMask(cursor.gone);
       while (const auto n = cursor.postings->NextDocs(docs, nullptr)) {

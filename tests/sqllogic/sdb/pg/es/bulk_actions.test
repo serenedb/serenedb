@@ -1,0 +1,260 @@
+query
+SELECT ordinal, action, _index, _id, _source, batch_start, error
+FROM sdb_es_bulk_actions('a', '{"index":{"_id":1}}
+{"n":1}
+{"create":{"_index":"b","_id":"1"}}
+{"n":2}
+{"delete":{"_id":false}}
+{"create":{"_id":"1"}}
+{"n":3}
+{"delete":{"_index":"b","_id":1}}
+{"delete":{"_id":1}}
+{"index":{"_id":"2"}}
+{"n":4}
+')
+ORDER BY ordinal;
+----
+ordinal	action	_index	_id	_source	batch_start	error
+1	index	a	1	{"n":1}	1	NULL
+2	create	b	1	{"n":2}	2	NULL
+3	delete	a	false	NULL	1	NULL
+4	create	a	1	{"n":3}	4	NULL
+5	delete	b	1	NULL	5	NULL
+6	delete	a	1	NULL	6	NULL
+7	index	a	2	{"n":4}	6	NULL
+
+query
+SELECT ordinal, action, _index, _id, _source, batch_start
+FROM sdb_es_bulk_actions('', chr(13) || chr(10) ||
+  ' { "delete" : { "_index" : "very-long-index-\u0061", "_id" : "a\"b" } }' ||
+  chr(13) || chr(10) || chr(10) ||
+  '{"index":{"_index":"very-long-index-a","_id":"a\u0022b"}}' ||
+  chr(13) || chr(10) || '{"text":"non-ASCII αβ"}' || chr(13) || chr(10))
+ORDER BY ordinal;
+----
+ordinal	action	_index	_id	_source	batch_start
+1	delete	very-long-index-a	a"b	NULL	1
+2	index	very-long-index-a	a"b	{"text":"non-ASCII αβ"}	2
+
+query
+SELECT ordinal, batch_start
+FROM sdb_es_bulk_actions('a', '{"index":{"_id":"k-9"}}
+{}
+{"create":{}}
+{}
+{"delete":{"_id":"k-10"}}
+{"create":{"_id":"k-12"}}
+{}
+{"index":{"_id":"k-11"}}
+{}
+{"delete":{"_index":"b","_id":"k-9"}}
+{"delete":{"_id":"k-\u0039"}}
+{"index":{"_id":"k-9"}}
+{}
+{"create":{"_index":"b","_id":"k-9"}}
+{}
+')
+ORDER BY ordinal;
+----
+ordinal	batch_start
+1	1
+2	1
+3	1
+4	1
+5	1
+6	6
+7	7
+8	8
+9	9
+
+query
+SELECT ordinal, length(_id), batch_start, error
+FROM sdb_es_bulk_actions('a', '{"create":{"_id":""}}
+{}
+{"create":{"_id":null}}
+{}
+{"delete":{"_id":"ok"}}
+')
+ORDER BY ordinal;
+----
+ordinal	length	batch_start	error
+1	0	NULL	if _id is specified it must not be empty
+2	20	2	NULL
+3	2	2	NULL
+
+query
+SELECT count(*), count(DISTINCT _id), min(length(_id)), max(length(_id)),
+       max(batch_start), sum(ordinal)
+FROM sdb_es_bulk_actions('a', repeat('{"index":{}}' || chr(10) || '{}' || chr(10), 4097));
+----
+count	count	min	max	max	sum
+4097	4097	20	20	1	8394753
+
+query
+SELECT count(*), count(_source), count(error), max(batch_start)
+FROM sdb_es_bulk_actions('a', repeat('{"delete":{"_id":"same"}}' || chr(10), 2049));
+----
+count	count	count	max
+2049	0	0	2049
+
+statement ok
+PREPARE slt_bulk_actions AS
+SELECT ordinal, action, _index, _id, batch_start
+FROM sdb_es_bulk_actions('a', '{"delete":{"_id":"escaped\u002didentifier"}}
+{"create":{"_id":"escaped-identifier"}}
+{}
+')
+ORDER BY ordinal;
+
+query
+EXECUTE slt_bulk_actions;
+----
+ordinal	action	_index	_id	batch_start
+1	delete	a	escaped-identifier	1
+2	create	a	escaped-identifier	2
+
+query
+EXECUTE slt_bulk_actions;
+----
+ordinal	action	_index	_id	batch_start
+1	delete	a	escaped-identifier	1
+2	create	a	escaped-identifier	2
+
+statement ok
+DEALLOCATE slt_bulk_actions;
+
+statement ok
+CALL es_create_index('slt_actions', '{}');
+
+statement ok
+PREPARE slt_action_ids AS
+INSERT INTO es.slt_actions (_id, _source)
+SELECT _id, _source
+FROM sdb_es_bulk_actions('slt_actions', '{"index":{}}
+{"value":1000}
+{"create":{"_id":null,"_index":null,"routing":null}}
+{"value":2000}
+');
+
+statement ok
+EXECUTE slt_action_ids;
+
+statement ok
+EXECUTE slt_action_ids;
+
+statement ok
+DEALLOCATE slt_action_ids;
+
+query
+SELECT _source, count(DISTINCT _id), min(length(_id))
+FROM es.slt_actions
+GROUP BY _source
+ORDER BY _source;
+----
+_source	count	min
+{"value":1000}	2	20
+{"value":2000}	2	20
+
+statement count 1
+INSERT INTO es.slt_actions VALUES ('a', '{"value":0}');
+
+query
+SELECT ordinal, action, batch_start
+FROM sdb_es_bulk_actions('slt_actions', '{"delete":{"_id":"a"}}
+{"create":{"_id":"a"}}
+{"value":1}
+')
+ORDER BY ordinal;
+----
+ordinal	action	batch_start
+1	delete	1
+2	create	2
+
+query
+SELECT _source FROM es.slt_actions WHERE _id = 'a';
+----
+_source
+{"value":0}
+
+statement ok
+BEGIN;
+
+query
+DELETE FROM es.slt_actions WHERE _id IN (
+  SELECT _id FROM sdb_es_bulk_actions('slt_actions', '{"delete":{"_id":"a"}}
+{"delete":{"_id":"missing"}}
+')
+) RETURNING _id;
+----
+_id
+a
+
+statement ok
+ROLLBACK;
+
+statement error
+DELETE FROM es.slt_actions WHERE _id IN (
+  SELECT _id FROM sdb_es_bulk_actions('slt_actions', '{"delete":{"_id":"a"}}
+{"delete":{}}
+')
+);
+----
+db error: ERROR: id is missing
+
+
+query
+SELECT _source FROM es.slt_actions WHERE _id = 'a';
+----
+_source
+{"value":0}
+
+statement ok
+CALL es_drop_index('slt_actions');
+
+statement error
+SELECT * FROM sdb_es_bulk_actions('a', NULL);
+----
+db error: ERROR: bulk body cannot be NULL
+
+
+statement error
+SELECT * FROM sdb_es_bulk_actions(NULL, '');
+----
+db error: ERROR: index name cannot be NULL
+
+
+statement error
+SELECT * FROM sdb_es_bulk_actions('a', chr(10) || chr(13) || chr(10));
+----
+db error: ERROR: no requests added
+
+
+statement error
+SELECT * FROM sdb_es_bulk_actions('a', '{"index":{}}
+{}');
+----
+db error: ERROR: The bulk request must be terminated by a newline
+
+
+statement error
+SELECT * FROM sdb_es_bulk_actions('a', '{"delete":{}}
+');
+----
+db error: ERROR: id is missing
+
+
+statement error
+SELECT * FROM sdb_es_bulk_actions('', '{"create":{}}
+{}
+');
+----
+db error: ERROR: index is missing
+
+
+statement error
+SELECT * FROM sdb_es_bulk_actions('a', '{"index":{"_id":"ok"}}
+{}
+{"delete":{"_id":"bad","if_seq_no":1}}
+') LIMIT 1;
+----
+db error: ERROR: conditional writes are not supported

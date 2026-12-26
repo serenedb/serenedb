@@ -20,8 +20,9 @@
 
 #include "connector/duckdb_physical_search_insert.hpp"
 
-#include <bitset>
+#include <iresearch/common/enums/merge_action_type.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/execution/physical_plan_generator.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/down_cast.hpp>
@@ -235,35 +236,28 @@ duckdb::SinkResultType SereneDBSearchUpsert::Sink(
     AppendChunk(context, gstate, lstate, chunk);
     return duckdb::SinkResultType::NEED_MORE_INPUT;
   }
-  if (!_in_place) {
-    gstate.arbiter->Replace(
-      chunk, column_ids,
-      [&](duckdb::idx_t, const search::KeyHolder& holder) {
-        lstate.replaced.Add(static_cast<uint32_t>(holder.segment), holder.doc);
-      },
-      lstate.conflict);
-    AppendChunk(context, gstate, lstate, chunk);
-    return duckdb::SinkResultType::NEED_MORE_INPUT;
-  }
+  Rows replaced;
   auto& order = lstate.segment_rows.order;
   order.clear();
   gstate.arbiter->Replace(
     chunk, column_ids,
     [&](duckdb::idx_t row, const search::KeyHolder& holder) {
-      order.emplace_back(
-        MakeRowPosition(static_cast<uint32_t>(holder.segment), holder.doc),
-        static_cast<duckdb::sel_t>(row));
+      const auto segment = static_cast<uint32_t>(holder.segment);
+      replaced.set(row);
+      if (_in_place) {
+        order.emplace_back(MakeRowPosition(segment, holder.doc),
+                           static_cast<duckdb::sel_t>(row));
+      } else {
+        lstate.replaced.Add(segment, holder.doc);
+      }
     },
     lstate.conflict);
   if (order.empty()) {
-    AppendChunk(context, gstate, lstate, chunk);
+    lstate.rows.Append(context.client, gstate.table, chunk);
+    AddWritten(lstate.written, chunk, replaced);
     return duckdb::SinkResultType::NEED_MORE_INPUT;
   }
-  lstate.written.Add(chunk);
-  std::bitset<STANDARD_VECTOR_SIZE> patched_rows;
-  for (const auto& [position, row] : order) {
-    patched_rows.set(row);
-  }
+  AddWritten(lstate.written, chunk, replaced);
   search::PatchSegmentRows(lstate.patches, _patched,
                            context.client.Transaction()
                              .Writes()
@@ -272,7 +266,7 @@ duckdb::SinkResultType SereneDBSearchUpsert::Sink(
                            lstate.segment_rows, chunk);
   duckdb::idx_t inserted = 0;
   for (duckdb::idx_t row = 0; row != chunk.size(); ++row) {
-    if (!patched_rows[row]) {
+    if (!replaced[row]) {
       lstate.kept.set_index(inserted++, row);
     }
   }
@@ -281,6 +275,32 @@ duckdb::SinkResultType SereneDBSearchUpsert::Sink(
     lstate.rows.Append(context.client, gstate.table, chunk);
   }
   return duckdb::SinkResultType::NEED_MORE_INPUT;
+}
+
+void SereneDBSearchUpsert::AddWritten(WrittenRows& written,
+                                      duckdb::DataChunk& chunk,
+                                      const Rows& replaced) const {
+  const auto columns = chunk.ColumnCount();
+  if (!written.returned || columns == GetTypes().size()) {
+    written.Add(chunk);
+    return;
+  }
+  duckdb::Vector action{duckdb::LogicalType::VARCHAR, chunk.size()};
+  auto* actions = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(action);
+  for (duckdb::idx_t row = 0; row != chunk.size(); ++row) {
+    actions[row] = duckdb::MergeActionName(
+      replaced[row] ? duckdb::MergeActionType::MERGE_UPDATE
+                    : duckdb::MergeActionType::MERGE_INSERT);
+  }
+  duckdb::FlatVector::SetSize(action, chunk.size());
+  duckdb::DataChunk rows;
+  rows.InitializeEmpty(GetTypes());
+  for (duckdb::idx_t column = 0; column != columns; ++column) {
+    rows.data[column].Reference(chunk.data[column]);
+  }
+  rows.data[columns].Reference(action);
+  rows.SetCardinalityUnsafe(chunk.size());
+  written.Add(rows);
 }
 
 duckdb::SinkCombineResultType SereneDBSearchUpsert::Combine(

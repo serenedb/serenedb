@@ -7,6 +7,8 @@ sidebar_position: 5
 split: headings
 ---
 
+import SqlLogicTest from "@site/src/components/SqlLogicTest";
+
 # Elasticsearch API
 
 A SereneDB server can answer a subset of the Elasticsearch REST API over HTTP. Code and tools written for Elasticsearch, such as the official client libraries, ingestion jobs that post to `_bulk` and `curl` scripts, can create indices, write documents and search them without changes, as long as they stay inside the subset this page describes.
@@ -81,7 +83,9 @@ An index is a table in the `es` schema (see [Indices in SQL](#indices-in-sql)), 
 | Request | Privilege |
 |---|---|
 | `PUT /<index>` | `CREATE` on the `es` schema, or on the database while `es` does not exist |
-| writing documents | `INSERT` on the index's table |
+| creating documents | `INSERT` on the index's table |
+| replacing documents | `INSERT`, `UPDATE` and `SELECT` on the index's table |
+| deleting documents | `DELETE` and `SELECT` on the index's table |
 | reading documents, searching | `SELECT` on the index's table |
 | `GET /<index>`, `HEAD /<index>`, `GET /<index>/_mapping` | any privilege on the index's table |
 | `POST /<index>/_refresh` | `MAINTAIN` on the index's table |
@@ -154,10 +158,12 @@ SELECT ts_lexize('es.standard', 'The Café RUNNING runs');
 
 | Request | Writes |
 |---|---|
-| `PUT /<index>/_doc/<id>` | one document under that ID; `POST` works too |
+| `PUT /<index>/_doc/<id>` | add or replace the document under that ID. `POST` works too |
+| `PUT /<index>/_create/<id>` | add a document only if the ID is unused. `POST` works too |
+| `DELETE /<index>/_doc/<id>` | remove one document |
 | `POST /<index>/_doc` | one document under a generated 20-character ID |
 | `POST /<index>/_bulk` | many documents from NDJSON; `PUT` works too |
-| `POST /_bulk` | the same, into the index named by `_index` in the action lines |
+| `POST /_bulk` | write to the index each action names in `_index` |
 
 ```bash
 curl -s -u postgres: -X PUT http://127.0.0.1:9200/articles/_doc/1 \
@@ -169,12 +175,16 @@ curl -s -u postgres: -X PUT http://127.0.0.1:9200/articles/_doc/1 \
 {"_index":"articles","_id":"1","_version":1,"result":"created","_shards":{"total":1,"successful":1,"failed":0},"_seq_no":0,"_primary_term":1}
 ```
 
-- Documents are create-only. Writing an ID that already exists fails with `409 version_conflict_engine_exception`, whatever the endpoint or bulk action. There is no way to replace, update or delete a document through this API.
+- Indexing returns `201 created` for a new ID and `200 updated` for a replacement. Replacement removes fields omitted from the new document. Use `_create` or `?op_type=create` to get `409 version_conflict_engine_exception` if the ID already exists.
+- Deleting a document returns `200 deleted` or, if the ID is absent, `404 not_found`.
 - The index must exist. A write to a missing index fails with `404 index_not_found_exception`, and no write creates an index.
 - A document is one JSON object. Fields outside the mapping are kept in `_source` and returned with the document, but queries, sorts and aggregations cannot use them.
 - An ID is at most 512 bytes and cannot be empty.
+- Conditional writes are not supported: `if_seq_no`, `if_primary_term`, `version` and `version_type` fail with `400 action_request_validation_exception`.
+- There are no ingest pipelines: a write with a `pipeline` URL parameter fails with `400 illegal_argument_exception`.
+- When requests write the same document at the same time, each write replaces the one before it. A request that keeps losing to other writers fails with `429 es_rejected_execution_exception`, which clients retry.
 
-A mapped field takes a single JSON value. An array fails with `400 mapper_parsing_exception`, and so does a value the field does not accept:
+A mapped field takes a single JSON value. An array fails with `400 document_parsing_exception`, and so does a value the field does not accept:
 
 | Mapping type | Accepts |
 |---|---|
@@ -204,10 +214,34 @@ EOF
 
 `draft` is not in the mapping, so it lives only in `_source`.
 
-- An action line is `index` or `create`, followed by its document line. The two behave the same, since every write creates. A `delete` or `update` action fails the request with `400`.
-- A bulk request writes to one index: the one in the URL or, for a bare `/_bulk`, the one named by `_index` in the first action line. Every `_index` in the body must name that index.
-- `_id` is optional. Other action metadata, such as `routing`, is accepted and ignored.
-- A bulk request is all or nothing. A bad line or an existing ID fails the whole request with an error response, and none of its documents is written. A successful response therefore always has `"errors": false`.
+- Follow `index` or `create` with a document line. A `delete` action needs an `_id` and takes just one line. End the last line with a newline.
+- Each action can set `_index`. The index in the URL supplies the default. One request can write to several indices, and operations on the same ID in an index run in order.
+- A number or boolean in `_id` becomes its text representation. A missing or null `_id` on `index` or `create` generates a 20-character URL-safe ID. Generated IDs can share a prefix. Use the full ID for lookups and deletes.
+- An empty ID string fails that item. Unsupported action parameters, such as `pipeline` and `version`, and missing delete IDs fail the request before any write. `routing` and `_type` are accepted and have no effect. A parameter set to `null` counts as missing.
+- Malformed action lines fail the request before any write. A valid request returns HTTP `200` with one result per action in request order. Check `errors` and each item's `status` and `error` before retrying. Other items can succeed when a document fails to parse or a `create` conflicts. If an ID in the request exists already and the role lacks `SELECT` on `_id`, every document for that index fails with `status: 403`.
+- Deleting a missing ID returns an item with `status: 404` and `result: not_found` and does not set `errors`. Deleting from a missing index sets `errors`.
+
+### Inspecting bulk requests in SQL
+
+Use `sdb_es_bulk_actions(default_index, ndjson)` to check a bulk request without writing documents. Pass an empty string as the default index when every action specifies its own `_index`. The function returns one row per action. Order by `ordinal` to see the actions in request order, starting at 1.
+
+<SqlLogicTest id="integrations/elasticsearch-api/bulk_actions" />
+
+Within each index, repeating an ID starts another batch so that writes to that ID stay in order. `batch_start` gives the ordinal of the first action in the batch. A delete has a NULL `_source`. An empty ID on an index or create action has an `error` and a NULL `batch_start`. Invalid action lines fail the whole query.
+
+The function reads the action metadata and returns document lines as supplied. It does not check document mappings, index privileges or conflicts with stored documents. An omitted ID produces a fresh ID on every execution, including a later HTTP write.
+
+### Applying bulk requests in SQL
+
+Use `sdb_es_apply_bulk(default_index, ndjson)` to write documents to existing indices. The arguments follow the same rules as `sdb_es_bulk_actions`. The following example uses an index named `articles_bulk` with a `title` field.
+
+<SqlLogicTest id="integrations/elasticsearch-api/apply_bulk" />
+
+Each row gives the request ordinal, action, index, document ID, result and error. The result is `created`, `updated`, `deleted` or `not_found`. A failed item has a NULL result and an error message. A malformed action fails the whole statement before any writes.
+
+The function runs with your privileges and requires `SELECT` on `_id` in addition to the write privileges listed above. The writes participate in the SQL transaction. Use `ROLLBACK` to undo successful actions. Filtering the output or limiting the rows you read can hide action results, and a query that needs no rows, such as one with `LIMIT 0`, writes nothing. Use the inspection function to preview a request.
+
+The rest of the statement sees the indices as they were before the function ran. It cannot update or delete rows of an index the function wrote to; use a second statement for that.
 
 ### Refresh and request bodies
 
@@ -224,7 +258,7 @@ EOF
 | `GET /<index>/_source/<id>` | the document alone; a missing ID answers `404` |
 | `POST /<index>/_mget` | the documents for `{"ids": [...]}` or `{"docs": [{"_id": ...}]}`, in request order, each with its own `found`; `GET` works too |
 
-`_source` is the document exactly as it was sent. `_version` is always `1` and `_seq_no` always `0`, since a document never changes after it is written.
+`_source` is the document exactly as it was sent. The fields `_version` and `_seq_no` are fixed at `1` and `0`. Do not use them for concurrency control.
 
 ## Indices in SQL
 
@@ -491,7 +525,7 @@ for hit in resp["hits"]["hits"]:
 5 0.1333625465631485 Faceted search with SQL
 ```
 
-The client's defaults fit the API: `helpers.bulk` posts to `/_bulk` with `_index` on every action line. The client raises its usual exceptions for the [errors](#errors) below, such as `ConflictError` for an existing ID and `NotFoundError` for a missing index.
+The client's `helpers.bulk` and `helpers.parallel_bulk` post to `/_bulk` with `_index` on every action line. To delete a document, pass `{"_op_type": "delete", "_index": "articles", "_id": "5"}`. The helpers raise `BulkIndexError` by default for item failures, including a missing ID.
 
 ## Cluster endpoints
 
@@ -509,10 +543,10 @@ None of them reflects the real state of the server.
 
 ## What is not supported
 
-- Replacing, updating or deleting documents. An existing ID answers `409`, and `_update`, `_update_by_query`, `_delete_by_query` and `DELETE /<index>/_doc/<id>` answer `404`.
+- Partial updates, `_update`, `_update_by_query`, `_delete_by_query` and conditional writes.
 - Creating an index on first write, dynamic mapping and mapping changes.
 - `object` and `nested` fields, arrays, other field types, analyzers and multi-fields.
-- Requests across several indices, index patterns, aliases, index templates, `_msearch` and `_analyze`.
+- Searches across several indices, index patterns, aliases, index templates, `_msearch` and `_analyze`.
 - The `q` URL parameter and query clauses or parameters beyond the ones listed above.
 - `highlight`, `search_after`, `fields`, `collapse` and other search body keys beyond the ones listed above.
 - Sub-aggregations and other aggregation types.
@@ -529,7 +563,9 @@ Errors use the Elasticsearch envelope:
 |---|---|---|
 | 400 | `parsing_exception` | the body is not a JSON object, a `term` or `range` number is malformed, or a `_count` body has keys other than `query` |
 | 400 | `illegal_argument_exception` | an unsupported clause, parameter, aggregation or bulk action; an invalid `size`, `from` or document ID |
-| 400 | `mapper_parsing_exception` | an invalid mapping; a document or value that does not parse |
+| 400 | `mapper_parsing_exception` | an invalid mapping |
+| 400 | `document_parsing_exception` | a document or value that does not parse |
+| 400 | `action_request_validation_exception` | a delete action without an ID; a conditional write |
 | 400 | `invalid_index_name_exception` | an index name outside the naming rules |
 | 400 | `resource_already_exists_exception` | the index already exists |
 | 400 | `query_shard_exception` | a sort or aggregation on a field that is not in the mapping |
@@ -537,8 +573,8 @@ Errors use the Elasticsearch envelope:
 | 404 | `index_not_found_exception` | the index does not exist |
 | 404 | `resource_not_found_exception` | `_source/<id>` for a missing document |
 | 404 | `search_context_missing_exception` | a scroll ID that does not decode |
-| 409 | `version_conflict_engine_exception` | a document with that ID already exists |
-| 429 | `es_rejected_execution_exception` | the role or the listener's database has reached its `CONNECTION LIMIT` |
+| 409 | `version_conflict_engine_exception` | a create-only write uses an existing ID |
+| 429 | `es_rejected_execution_exception` | the role or the listener's database has reached its `CONNECTION LIMIT`; other writers kept changing the same documents |
 | 500 | `exception` | any other failure |
 
 A few answers have no envelope:

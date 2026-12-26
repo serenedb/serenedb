@@ -286,15 +286,19 @@ static bool TryFoldNestedValue(ClientContext& context, const Expression& expr,
   return false;
 }
 
-static bool TryTakeConstant(const Expression& expr, Value& result) {
-  if (expr.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT ||
-      expr.GetReturnType().IsNested()) {
-    return false;
+static const Value* TryGetConstant(const Expression& expr) {
+  if (expr.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
+    return nullptr;
   }
-  auto& value = downCast<BoundConstantExpression>(expr).GetValue();
-  D_ASSERT(value.type().InternalType() == expr.GetReturnType().InternalType());
-  result = value.WithType(expr.GetReturnType());
-  return true;
+  const auto& type = expr.GetReturnType();
+  if (type.IsNested() && (type.id() != LogicalTypeId::LIST ||
+                          ListType::GetChildType(type).IsNested())) {
+    return nullptr;
+  }
+  const auto& value = downCast<BoundConstantExpression>(expr).GetValue();
+  return RefersToSameObject(value.type().GetTypeInfo(), type.GetTypeInfo())
+           ? &value
+           : nullptr;
 }
 
 Value ExpressionExecutor::EvaluateScalar(ClientContext& context,
@@ -302,9 +306,11 @@ Value ExpressionExecutor::EvaluateScalar(ClientContext& context,
                                          bool allow_unfoldable) {
   D_ASSERT(allow_unfoldable || expr.IsFoldable());
   D_ASSERT(expr.IsScalar());
+  if (const auto* value = TryGetConstant(expr)) {
+    return *value;
+  }
   Value nested;
-  if (TryTakeConstant(expr, nested) ||
-      TryFoldNestedValue(context, expr, nested)) {
+  if (TryFoldNestedValue(context, expr, nested)) {
     return nested;
   }
   // use an ExpressionExecutor to execute the expression
@@ -321,30 +327,33 @@ Value ExpressionExecutor::EvaluateScalar(ClientContext& context,
   return result_value.WithType(expr.GetReturnType());
 }
 
-static idx_t FoldedValueSize(const Vector& vector, idx_t count,
-                             idx_t max_size) {
-  idx_t size = count * sizeof(Value);
-  if (size > max_size) {
-    return size;
+static idx_t FoldedValueCount(const Vector& vector, idx_t count,
+                              idx_t max_count) {
+  if (count > max_count) {
+    return count;
   }
   auto& type = vector.GetType();
   switch (type.InternalType()) {
     case PhysicalType::LIST:
-      return size + FoldedValueSize(ListVector::GetChild(vector),
-                                    ListVector::GetListSize(vector), max_size);
+      return count + FoldedValueCount(ListVector::GetChild(vector),
+                                      ListVector::GetListSize(vector),
+                                      max_count);
     case PhysicalType::ARRAY:
-      return size + FoldedValueSize(ArrayVector::GetChild(vector),
-                                    count * ArrayType::GetSize(type), max_size);
-    case PhysicalType::STRUCT:
+      return count + FoldedValueCount(ArrayVector::GetChild(vector),
+                                      count * ArrayType::GetSize(type),
+                                      max_count);
+    case PhysicalType::STRUCT: {
+      auto total = count;
       for (auto& child : StructVector::GetEntries(vector)) {
-        size += FoldedValueSize(child, count, max_size);
-        if (size > max_size) {
+        total += FoldedValueCount(child, count, max_count);
+        if (total > max_count) {
           break;
         }
       }
-      return size;
+      return total;
+    }
     default:
-      return size;
+      return count;
   }
 }
 
@@ -353,7 +362,16 @@ ExpressionExecutor::FoldResult ExpressionExecutor::EvaluateFoldable(
   idx_t max_size) {
   D_ASSERT(expr.IsFoldable());
   D_ASSERT(expr.IsScalar());
-  if (TryTakeConstant(expr, result)) {
+  const auto max_count = max_size / sizeof(Value);
+  if (const auto* value = TryGetConstant(expr)) {
+    if (value->type().id() == LogicalTypeId::LIST) {
+      const auto count =
+        value->IsNull() ? 0 : ListValue::GetChildren(*value).size();
+      if (count + 1 > max_count) {
+        return FoldResult::TOO_LARGE;
+      }
+    }
+    result = *value;
     return FoldResult::FOLDED;
   }
   if (TryFoldNestedValue(context, expr, result)) {
@@ -364,7 +382,7 @@ ExpressionExecutor::FoldResult ExpressionExecutor::EvaluateFoldable(
     Vector vector(expr.GetReturnType());
     executor.ExecuteExpression(vector);
     D_ASSERT(vector.GetVectorType() == VectorType::CONSTANT_VECTOR);
-    if (FoldedValueSize(vector, 1, max_size) > max_size) {
+    if (FoldedValueCount(vector, 1, max_count) > max_count) {
       return FoldResult::TOO_LARGE;
     }
     result = vector.GetValue(0).WithType(expr.GetReturnType());

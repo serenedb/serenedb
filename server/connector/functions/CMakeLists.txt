@@ -5,6 +5,11 @@ target_sources(
         backup.cpp
         encode_key.cpp
         es.cpp
+        es_actions.cpp
+        es_bulk.cpp
+        es_doc.cpp
+        es_index.cpp
+        es_write.cpp
         formatting.cpp
         functions.cpp
         hash.cpp

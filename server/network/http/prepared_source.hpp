@@ -38,23 +38,29 @@ struct CachedStatement {
   std::optional<duckdb::ErrorData> error;
 };
 
-inline CachedStatement PrepareCached(RequestContext& ctx, PreparedSlotId slot,
-                                     std::string_view sql) {
+template<typename Build>
+CachedStatement PrepareCached(RequestContext& ctx, PreparedSlotId slot,
+                              std::string_view key, Build&& build) {
   try {
     auto& connection = ctx.Connection();
     auto& cache = ctx.PreparedSlot(slot);
-    if (auto* statement = cache.Find(sql)) {
+    if (auto* statement = cache.Find(key)) {
       return {.statement = statement};
     }
-    auto statement = connection.Prepare(sql);
+    auto statement = connection.Prepare(build());
     if (statement->HasError()) {
       return {.error = statement->GetErrorObject()};
     }
-    return {.statement = &cache.Insert(std::string{sql}, std::move(statement),
+    return {.statement = &cache.Insert(std::string{key}, std::move(statement),
                                        PreparedSlotCapacity(slot))};
   } catch (const std::exception& error) {
     return {.error = duckdb::ErrorData{error}};
   }
+}
+
+inline CachedStatement PrepareCached(RequestContext& ctx, PreparedSlotId slot,
+                                     std::string_view sql) {
+  return PrepareCached(ctx, slot, sql, [&] { return sql; });
 }
 
 }  // namespace sdb::network

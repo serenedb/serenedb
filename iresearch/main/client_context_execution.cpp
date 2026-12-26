@@ -873,12 +873,13 @@ std::unique_ptr<QueryResult> ClientContext::RunBound(Binder& binder,
   };
   planned_properties = &binder.GetStatementProperties();
   auto plan = Planner::Decorrelate(binder, std::move(statement.plan));
+  auto prepared =
+    std::make_shared<PreparedStatementData>(StatementType::SELECT_STATEMENT);
+  OnBoundPlan(binder, *plan, *prepared);
   Optimizer optimizer{binder, *this};
   plan = Settings::Get<EnableOptimizerSetting>(*this)
            ? optimizer.Optimize(std::move(plan))
            : optimizer.LowerMandatoryAggregateRewrites(std::move(plan));
-  auto prepared =
-    std::make_shared<PreparedStatementData>(StatementType::SELECT_STATEMENT);
   prepared->names = std::move(statement.names);
   prepared->types = std::move(statement.types);
   prepared->properties = binder.GetStatementProperties();

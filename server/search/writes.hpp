@@ -93,6 +93,7 @@ struct StoreWrites {
     std::unique_ptr<const StoreVersion> own;
     const FileManifest* manifest = nullptr;
     uint64_t revision = 0;
+    bool outdated = false;
 
     const StoreVersion& Version() const noexcept { return own ? *own : *state; }
   };
@@ -212,8 +213,7 @@ class ConflictArbiter {
     std::vector<std::string_view> keys;
     std::vector<size_t> hashes;
     std::vector<std::pair<std::string_view, duckdb::idx_t>> rows;
-    std::vector<std::string_view> sorted;
-    std::vector<uint32_t> rest;
+    std::vector<KeyProbe::Missing> missing;
     std::vector<std::pair<duckdb::idx_t, KeyHolder>> holders;
     std::vector<uint16_t> by_shard;
   };
@@ -344,6 +344,8 @@ class Writes {
   const StoreVersion& PinnedVersion(duckdb::ClientContext& context,
                                     Store& store);
   void ResetPins(bool all) noexcept;
+  void WithNestedStatements(duckdb::ClientContext& context,
+                            absl::FunctionRef<void()> execute);
   StoreRead LatestView(duckdb::ClientContext& context, Store& store);
 
   void KeepReferences(duckdb::ClientContext& context,
@@ -393,6 +395,7 @@ class Writes {
   void Abort() noexcept;
 
  private:
+  StoreWrites::Pin CommittedPin(const Store& store);
   StoreWrites& EnsureStoreWrites(const std::shared_ptr<Store>& store);
   StoreWrites* FindStoreWrites(catalog::Oid store_id) const;
   bool HasOwnWrites(const Store& store);

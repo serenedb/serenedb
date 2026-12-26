@@ -47,6 +47,7 @@ class LogicalInsert final : public LogicalWrite {
   sdb::search::ConflictTarget conflict_target;
   std::vector<PhysicalIndex> set_columns;
   std::vector<PhysicalIndex> columns;
+  std::vector<column_t> returning_virtual_columns;
   std::shared_ptr<const OnConflictInfo> on_conflict;
 
  protected:

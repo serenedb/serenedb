@@ -22,6 +22,7 @@
 
 #include <absl/functional/function_ref.h>
 
+#include <bitset>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <memory>
 #include <string>
@@ -99,6 +100,11 @@ class SereneDBSearchUpsert final : public SereneDBSearchInsert {
     duckdb::OperatorSinkFinalizeInput& input) const final;
 
  private:
+  using Rows = std::bitset<STANDARD_VECTOR_SIZE>;
+
+  void AddWritten(WrittenRows& written, duckdb::DataChunk& chunk,
+                  const Rows& replaced) const;
+
   bool _replace;
   bool _in_place;
   search::ConflictTarget _target;

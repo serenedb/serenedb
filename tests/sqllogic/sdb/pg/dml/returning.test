@@ -96,3 +96,48 @@ a
 
 statement ok
 DROP TABLE ret_idx;
+
+
+# merge_action tells inserted rows from updated ones.
+
+statement ok
+CREATE TABLE mact (k INT PRIMARY KEY, v INT);
+
+statement ok
+INSERT INTO mact VALUES (1, 10), (2, 20);
+
+query rowsort
+INSERT INTO mact VALUES (1, 11), (3, 30) ON CONFLICT (k) DO UPDATE SET v = excluded.v RETURNING k, v, merge_action;
+----
+k	v	merge_action
+1	11	UPDATE
+3	30	INSERT
+
+
+query rowsort
+INSERT INTO mact VALUES (1, 12), (2, 5), (4, 40) ON CONFLICT (k) DO UPDATE SET v = excluded.v WHERE mact.v < excluded.v RETURNING merge_action, k;
+----
+merge_action	k
+INSERT	4
+UPDATE	1
+
+
+query
+SELECT * FROM mact ORDER BY k;
+----
+k	v
+1	12
+2	20
+3	30
+4	40
+
+
+query
+INSERT INTO mact VALUES (5, 50) ON CONFLICT (k) DO UPDATE SET v = excluded.v RETURNING *;
+----
+k	v
+5	50
+
+
+statement ok
+DROP TABLE mact;

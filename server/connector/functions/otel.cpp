@@ -213,8 +213,7 @@ class Out {
   void String(std::string_view text) {
     Expect<C, Type::Varchar>();
     auto& vector = Slot<C>();
-    duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vector)[_row] =
-      duckdb::StringVector::AddString(vector, text.data(), text.size());
+    SetString(vector, _row, text);
     Valid(vector);
   }
 
@@ -275,12 +274,10 @@ class Out {
   template<auto C, typename Range, typename Project>
   void Texts(const Range& items, Project project) {
     Expect<C, Type::List, Type::Varchar>();
-    List<C>(
-      items, [&](duckdb::Vector& child, duckdb::idx_t i, const auto& item) {
-        const std::string_view text = project(item);
-        duckdb::FlatVector::GetDataMutable<duckdb::string_t>(child)[i] =
-          duckdb::StringVector::AddString(child, text.data(), text.size());
-      });
+    List<C>(items,
+            [&](duckdb::Vector& child, duckdb::idx_t i, const auto& item) {
+              SetString(child, i, project(item));
+            });
   }
 
  private:

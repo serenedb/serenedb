@@ -11,6 +11,8 @@
 
 #include "iresearch/optimizer/rule/contains_to_in_clause.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/optimizer/expression_rewriter.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
@@ -45,17 +47,9 @@ std::unique_ptr<Expression> ContainsToInClauseRule::Apply(
     return nullptr;
   }
 
-  // Collect non-NULL elements from the list.
-  const auto& child_type = ListType::GetChildType(list_val.type());
-  std::vector<Value> non_null_elements;
-  for (const auto& elem : ListValue::GetChildren(list_val)) {
-    if (!elem.IsNull()) {
-      non_null_elements.emplace_back(elem.DefaultCastAs(child_type));
-    }
-  }
-
-  // No non-NULL elements: never contains any value.
-  if (non_null_elements.empty()) {
+  const auto& elements = ListValue::GetChildren(list_val);
+  if (absl::c_all_of(elements,
+                     [](const Value& elem) { return elem.IsNull(); })) {
     changes_made = true;
     return ExpressionRewriter::ConstantOrNull(
       rewriter.context, probe_arg->Copy(), Value::BOOLEAN(false));
@@ -68,10 +62,15 @@ std::unique_ptr<Expression> ContainsToInClauseRule::Apply(
 
   auto in_expr = std::make_unique<BoundOperatorExpression>(
     ExpressionType::COMPARE_IN, LogicalType::BOOLEAN);
-  in_expr->GetChildrenMutable().push_back(probe_arg->Copy());
-  for (auto& v : non_null_elements) {
-    in_expr->GetChildrenMutable().push_back(
-      std::make_unique<BoundConstantExpression>(std::move(v)));
+  auto& children = in_expr->GetChildrenMutable();
+  children.reserve(elements.size() + 1);
+  children.push_back(probe_arg->Copy());
+  const auto& child_type = ListType::GetChildType(list_val.type());
+  for (const auto& elem : elements) {
+    if (!elem.IsNull()) {
+      children.push_back(std::make_unique<BoundConstantExpression>(
+        elem.type() == child_type ? elem : elem.DefaultCastAs(child_type)));
+    }
   }
   changes_made = true;
   return std::move(in_expr);

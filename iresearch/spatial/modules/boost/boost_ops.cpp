@@ -746,7 +746,10 @@ std::vector<RoundedPoint> RoundedPoints(const BoostSingle& lhs,
       }
     });
   });
-  std::ranges::sort(rounded, PointLess, &RoundedPoint::from);
+  absl::c_sort(rounded,
+               [](const RoundedPoint& left, const RoundedPoint& right) {
+                 return PointLess(left.from, right.from);
+               });
   return rounded;
 }
 
@@ -848,8 +851,11 @@ BoostGeometry Overlay(const BoostOverlay op, const BoostGeometry& lhs_geom,
     boost::variant2::visit(
       [&](auto& part) {
         bg::for_each_point(part, [&](BoostPoint& point) {
-          const auto found = std::ranges::lower_bound(rounded, point, PointLess,
-                                                      &RoundedPoint::from);
+          const auto found = absl::c_lower_bound(
+            rounded, point,
+            [](const RoundedPoint& entry, const BoostPoint& at) {
+              return PointLess(entry.from, at);
+            });
           if (found != rounded.end() &&
               ComparePoints(found->from, point) == 0) {
             point = found->to;
@@ -936,11 +942,11 @@ BoostMultiPolygon PolygonsOf(Islands islands) {
 }
 
 void MoveApart(Islands& islands, const BoostBox& other, Islands& out) {
-  const auto apart = std::ranges::partition(islands, [&](const Island& island) {
+  const auto apart = absl::c_partition(islands, [&](const Island& island) {
     return ShareArea(island.box, other);
   });
-  absl::c_move(apart, std::back_inserter(out));
-  islands.erase(apart.begin(), apart.end());
+  std::move(apart, islands.end(), std::back_inserter(out));
+  islands.erase(apart, islands.end());
 }
 
 Islands UnionOf(Islands lhs, Islands rhs) {
@@ -1012,11 +1018,11 @@ Islands UnionOfCircles(std::span<BoostPoint> centers,
   const bool wide = box.max_corner().x() - box.min_corner().x() >
                     box.max_corner().y() - box.min_corner().y();
   const auto half = centers.size() / 2;
-  std::ranges::nth_element(
-    centers, centers.begin() + half,
-    [&](const BoostPoint& left, const BoostPoint& right) {
-      return wide ? left.x() < right.x() : left.y() < right.y();
-    });
+  absl::c_nth_element(centers, centers.begin() + half,
+                      [&](const BoostPoint& left, const BoostPoint& right) {
+                        return wide ? left.x() < right.x()
+                                    : left.y() < right.y();
+                      });
   return UnionOf(UnionOfCircles(centers.first(half), offsets),
                  UnionOfCircles(centers.subspan(half), offsets));
 }

@@ -173,7 +173,7 @@ CALL sdb_clear_server_cache('analytics');
 
 Without an argument, `sdb_clear_server_cache()` does the same for every server the role may use. Changes made through the server are seen at once.
 
-When the type of a ClickHouse column has changed, the next statement that reads or updates the column fails with an error such as `the type of column "price" of "default.sales" has changed`, SQLSTATE `0A000`, and changes nothing. Run it again, it uses the new type then.
+When the type of a column has changed on the remote, the next statement that reads or updates the column, or inserts into it in PostgreSQL, fails with an error such as `the type of column "price" of "public.sales" has changed`, SQLSTATE `0A000`, and changes nothing. Run it again, it uses the new type then.
 
 A transaction asks an Iceberg catalog for the current state of each table it uses. With `max_staleness`, it takes a state that is not older than that without asking.
 

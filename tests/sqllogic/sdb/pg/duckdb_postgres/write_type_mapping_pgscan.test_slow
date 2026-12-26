@@ -144,7 +144,7 @@ ALTER SERVER pgwt_${__DATABASE__} OPTIONS (DROP use_text_protocol);
 query
 SELECT count(*) AS statements FROM sdb_logs_parsed('PostgresQueryLog')
 WHERE connection_id = current_connection_id()
-  AND query LIKE '%INSERT INTO "public"."plain" VALUES (%';
+  AND query LIKE '%INSERT INTO "public"."plain" (%) VALUES (%';
 ----
 statements
 1
@@ -188,14 +188,14 @@ query
 SELECT DISTINCT regexp_extract(query, 'COPY "public".*') AS query FROM sdb_logs_parsed('PostgresQueryLog') WHERE connection_id = current_connection_id() AND query LIKE '%COPY "public".% FROM STDIN%' ORDER BY query;
 ----
 query
-COPY "public"."arrs" FROM STDIN (FORMAT BINARY)
-COPY "public"."comp" FROM STDIN (FORMAT BINARY)
+COPY "public"."arrs" ("id", "va", "ba", "na", "v2", "ia") FROM STDIN (FORMAT BINARY)
+COPY "public"."comp" ("id", "p") FROM STDIN (FORMAT BINARY)
+COPY "public"."dst" ("n", "n10_2", "bp", "vc", "j", "i", "c", "m", "mo", "b", "o", "nm", "l", "p", "r4", "d", "ia", "ta", "ts", "tz", "u", "bt") FROM STDIN (FORMAT BINARY)
 COPY "public"."dst" ("vc", "ta") FROM STDIN (FORMAT BINARY)
-COPY "public"."dst" FROM STDIN (FORMAT BINARY)
-COPY "public"."made" FROM STDIN (FORMAT BINARY)
-COPY "public"."many" FROM STDIN (FORMAT BINARY)
-COPY "public"."many_text" FROM STDIN (FORMAT TEXT)
-COPY "public"."textual" FROM STDIN (FORMAT TEXT)
+COPY "public"."made" ("i", "m", "l", "o", "p", "ia", "u1", "h") FROM STDIN (FORMAT BINARY)
+COPY "public"."many" ("id", "s") FROM STDIN (FORMAT BINARY)
+COPY "public"."many_text" ("id", "s", "j") FROM STDIN (FORMAT TEXT)
+COPY "public"."textual" ("jb", "tv", "va", "id") FROM STDIN (FORMAT TEXT)
 
 statement ok
 DETACH pgwt_${__DATABASE__};

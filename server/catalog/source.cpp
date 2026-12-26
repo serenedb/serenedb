@@ -707,7 +707,7 @@ bool Descriptions::Holds(RemoteCall& call, RemoteSession& session,
   return true;
 }
 
-void Descriptions::Forget(const RemotePath& path) {
+void Descriptions::Forget(const RemotePath& path, bool with_types) {
   absl::MutexLock lock{&_mutex};
   const auto now = Next();
   _forgotten = now.question;
@@ -715,7 +715,8 @@ void Descriptions::Forget(const RemotePath& path) {
   absl::erase_if(
     _entries, [&](const EntryPtr& known) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex) {
       auto& entry = *known;
-      if (!IsIn(entry.name.path, path)) {
+      if (!IsIn(entry.name.path, path) &&
+          !(with_types && entry.name.set == NameSet::Types)) {
         return false;
       }
       entry.answer = now;
@@ -1089,7 +1090,7 @@ void ForgetRemote(duckdb::ClientContext& context, Source& source,
   if (object.path.empty()) {
     source.Known().ForgetQuery(object.text);
   } else {
-    source.Known().Forget(object.path);
+    source.Known().Forget(object.path, true);
   }
 }
 

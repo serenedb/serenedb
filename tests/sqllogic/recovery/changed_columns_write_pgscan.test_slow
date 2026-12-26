@@ -1,0 +1,347 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pg (TYPE postgres);
+
+
+statement ok
+CREATE SCHEMA pg.s${__DATABASE__}_cw;
+
+
+statement ok
+CALL postgres_execute('host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER} application_name=elsewhere', 'CREATE DOMAIN s${__DATABASE__}_cw.positive AS int CHECK (VALUE > 0)');
+
+
+statement ok
+CALL postgres_execute('host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER} application_name=elsewhere', 'CREATE TABLE s${__DATABASE__}_cw.w (id int, price int, note varchar(10), p s${__DATABASE__}_cw.positive)');
+
+
+statement ok
+INSERT INTO pg.s${__DATABASE__}_cw.w VALUES (1, 100, 'one', 5);
+
+
+statement ok
+INSERT INTO pg.s${__DATABASE__}_cw.w VALUES (2, 200, 'two', 6);
+
+
+# SereneDB keeps the columns of a table from the first query that uses it.
+# A binary COPY.
+statement ok
+CREATE TABLE pg.s${__DATABASE__}_cw.b (id INTEGER, price INTEGER);
+
+
+statement ok
+INSERT INTO pg.s${__DATABASE__}_cw.b VALUES (1, 100);
+
+
+statement ok
+SELECT count(*) FROM sdb_clear_server_cache();
+
+
+statement ok
+SELECT * FROM pg.s${__DATABASE__}_cw.b;
+
+
+statement ok
+CALL postgres_execute('host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER} application_name=elsewhere', 'ALTER TABLE s${__DATABASE__}_cw.b ALTER price TYPE real');
+
+
+statement error
+INSERT INTO pg.s${__DATABASE__}_cw.b VALUES (2, 100.7);
+----
+db error: ERROR: the type of column "price" of "<slt:ignore>.b" has changed
+HINT: Run it again.
+
+
+statement ok
+INSERT INTO pg.s${__DATABASE__}_cw.b VALUES (2, 100.7);
+
+
+query
+SELECT * FROM postgres_query('pg', 'SELECT * FROM s${__DATABASE__}_cw.b ORDER BY id');
+----
+id	price
+1	100
+2	100.7
+
+
+# A text COPY.
+statement ok
+SELECT count(*) FROM sdb_clear_server_cache();
+
+
+statement ok
+SELECT * FROM pg.s${__DATABASE__}_cw.w;
+
+
+statement ok
+CALL postgres_execute('host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER} application_name=elsewhere', 'ALTER TABLE s${__DATABASE__}_cw.w ALTER price TYPE numeric(10,2)');
+
+
+statement error
+INSERT INTO pg.s${__DATABASE__}_cw.w VALUES (3, 300.25, 'three', 7);
+----
+db error: ERROR: the type of column "price" of "<slt:ignore>.w" has changed
+HINT: Run it again.
+
+
+statement ok
+INSERT INTO pg.s${__DATABASE__}_cw.w VALUES (3, 300.25, 'three', 7);
+
+
+statement ok
+SELECT count(*) FROM sdb_clear_server_cache();
+
+
+statement ok
+SELECT * FROM pg.s${__DATABASE__}_cw.w;
+
+
+statement ok
+CALL postgres_execute('host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER} application_name=elsewhere', 'ALTER TABLE s${__DATABASE__}_cw.w ALTER price TYPE numeric(10,3)');
+
+
+statement error
+INSERT INTO pg.s${__DATABASE__}_cw.w VALUES (4, 400.125, 'four', 8);
+----
+db error: ERROR: the type of column "price" of "<slt:ignore>.w" has changed
+HINT: Run it again.
+
+
+statement ok
+INSERT INTO pg.s${__DATABASE__}_cw.w VALUES (4, 400.125, 'four', 8);
+
+
+statement error
+INSERT INTO pg.s${__DATABASE__}_cw.w VALUES (9, 1, 'nine', -1);
+----
+db error: ERROR: value for domain s<slt:ignore>_cw.positive violates check constraint "positive_check"
+
+
+# UPDATE compares the columns it writes.
+statement ok
+SELECT count(*) FROM sdb_clear_server_cache();
+
+
+statement ok
+SELECT * FROM pg.s${__DATABASE__}_cw.w;
+
+
+statement ok
+CALL postgres_execute('host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER} application_name=elsewhere', 'ALTER TABLE s${__DATABASE__}_cw.w ALTER price TYPE numeric(12,4), ADD COLUMN extra int DEFAULT 7');
+
+
+statement ok
+UPDATE pg.s${__DATABASE__}_cw.w SET note = 'uno' WHERE id = 1;
+
+
+statement error
+UPDATE pg.s${__DATABASE__}_cw.w SET price = 100.0625 WHERE id = 1;
+----
+db error: ERROR: the type of column "price" of "<slt:ignore>.w" has changed
+HINT: Run it again.
+
+
+statement ok
+UPDATE pg.s${__DATABASE__}_cw.w SET price = 100.0625 WHERE id = 1;
+
+
+statement ok
+MERGE INTO pg.s${__DATABASE__}_cw.w AS w USING (VALUES (2, 200.0625), (5, 500.0625)) AS v(id, price) ON w.id = v.id WHEN MATCHED THEN UPDATE SET price = v.price WHEN NOT MATCHED THEN INSERT VALUES (v.id, v.price, 'five', 9, 1);
+
+
+query
+SELECT * FROM postgres_query('pg', 'SELECT * FROM s${__DATABASE__}_cw.w ORDER BY id');
+----
+id	price	note	p	extra
+1	100.0625	uno	5	7
+2	200.0625	two	6	7
+3	300.2500	three	7	7
+4	400.1250	four	8	7
+5	500.0625	five	9	1
+
+
+# An INSERT names the columns it writes, so one more column in PostgreSQL does not matter.
+statement ok
+SELECT count(*) FROM sdb_clear_server_cache();
+
+
+statement ok
+SELECT * FROM pg.s${__DATABASE__}_cw.b;
+
+
+statement ok
+CALL postgres_execute('host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER} application_name=elsewhere', 'ALTER TABLE s${__DATABASE__}_cw.b ADD COLUMN extra int');
+
+
+statement ok
+INSERT INTO pg.s${__DATABASE__}_cw.b VALUES (3, 300.5);
+
+
+statement ok
+SELECT count(*) FROM sdb_clear_server_cache();
+
+
+statement ok
+SELECT * FROM pg.s${__DATABASE__}_cw.b;
+
+
+statement ok
+CALL postgres_execute('host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER} application_name=elsewhere', 'ALTER TABLE s${__DATABASE__}_cw.b ADD COLUMN more int DEFAULT 9');
+
+
+statement ok
+INSERT INTO pg.s${__DATABASE__}_cw.b (id, price) VALUES (5, 350.5);
+
+
+query
+SELECT * FROM postgres_query('pg', 'SELECT * FROM s${__DATABASE__}_cw.b WHERE id = 5');
+----
+id	price	extra	more
+5	350.5	NULL	9
+
+
+statement ok
+CALL postgres_execute('host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER} application_name=elsewhere', 'DELETE FROM s${__DATABASE__}_cw.b WHERE id = 5');
+
+
+statement ok
+CALL postgres_execute('host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER} application_name=elsewhere', 'ALTER TABLE s${__DATABASE__}_cw.b DROP COLUMN more');
+
+
+# The values never go to other columns than the ones they were meant for.
+statement ok
+SELECT count(*) FROM sdb_clear_server_cache();
+
+
+statement ok
+SELECT * FROM pg.s${__DATABASE__}_cw.b;
+
+
+statement ok
+CALL postgres_execute('host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER} application_name=elsewhere', 'ALTER TABLE s${__DATABASE__}_cw.b DROP COLUMN id, ADD COLUMN late int');
+
+
+statement error
+INSERT INTO pg.s${__DATABASE__}_cw.b VALUES (4, 400.5, 1);
+----
+db error: ERROR: column "id" does not exist
+
+
+statement ok
+INSERT INTO pg.s${__DATABASE__}_cw.b VALUES (400.5, 1, 4);
+
+
+statement ok
+SELECT count(*) FROM sdb_clear_server_cache();
+
+
+statement ok
+SELECT * FROM pg.s${__DATABASE__}_cw.b;
+
+
+# PostgreSQL itself refuses a column that the INSERT names and that is gone.
+statement ok
+CALL postgres_execute('host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER} application_name=elsewhere', 'ALTER TABLE s${__DATABASE__}_cw.b RENAME COLUMN late TO arrived');
+
+
+statement error
+INSERT INTO pg.s${__DATABASE__}_cw.b (late, price) VALUES (5, 500.5);
+----
+db error: ERROR: column "late" does not exist
+
+
+statement ok
+INSERT INTO pg.s${__DATABASE__}_cw.b (arrived, price) VALUES (5, 500.5);
+
+
+query
+SELECT * FROM postgres_query('pg', 'SELECT * FROM s${__DATABASE__}_cw.b ORDER BY price');
+----
+price	extra	arrived
+100	NULL	NULL
+100.7	NULL	NULL
+300.5	NULL	NULL
+400.5	1	4
+500.5	NULL	5
+
+
+# The rows of a transaction before the change stay out as well.
+statement ok
+SELECT count(*) FROM sdb_clear_server_cache();
+
+
+statement ok
+SELECT * FROM pg.s${__DATABASE__}_cw.b;
+
+
+statement ok
+CALL postgres_execute('host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER} application_name=elsewhere', 'ALTER TABLE s${__DATABASE__}_cw.b ALTER price TYPE double precision');
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+INSERT INTO pg.s${__DATABASE__}_cw.w VALUES (6, 600, 'six', 1, 1);
+
+
+statement error
+INSERT INTO pg.s${__DATABASE__}_cw.b VALUES (600.5, 1, 1);
+----
+db error: ERROR: the type of column "price" of "<slt:ignore>.b" has changed
+HINT: Run it again.
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT (SELECT count(*) FROM pg.s${__DATABASE__}_cw.w) AS w, (SELECT count(*) FROM pg.s${__DATABASE__}_cw.b) AS b;
+----
+w	b
+5	5
+
+
+# A table that is gone.
+statement ok
+SELECT count(*) FROM sdb_clear_server_cache();
+
+
+statement ok
+SELECT * FROM pg.s${__DATABASE__}_cw.b;
+
+
+statement ok
+CALL postgres_execute('host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER} application_name=elsewhere', 'DROP TABLE s${__DATABASE__}_cw.b');
+
+
+statement error
+INSERT INTO pg.s${__DATABASE__}_cw.b VALUES (600.5, 1, 1);
+----
+db error: ERROR: relation "s<slt:ignore>_cw.b" does not exist
+
+
+statement ok
+CALL postgres_execute('host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER} application_name=elsewhere', 'CREATE TABLE s${__DATABASE__}_cw.b (label text)');
+
+
+statement ok
+INSERT INTO pg.s${__DATABASE__}_cw.b VALUES ('new');
+
+
+query
+SELECT * FROM pg.s${__DATABASE__}_cw.b;
+----
+label
+new
+
+
+statement ok
+DROP SCHEMA pg.s${__DATABASE__}_cw CASCADE;
+
+
+statement ok
+DETACH pg;

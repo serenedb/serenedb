@@ -382,7 +382,8 @@ class Descriptions final {
     ABSL_LOCKS_EXCLUDED(_mutex);
   bool Holds(RemoteCall& call, RemoteSession& session, uint64_t number,
              absl::Duration max_staleness) ABSL_LOCKS_EXCLUDED(_mutex);
-  void Forget(const RemotePath& path) ABSL_LOCKS_EXCLUDED(_mutex);
+  void Forget(const RemotePath& path, bool with_types = false)
+    ABSL_LOCKS_EXCLUDED(_mutex);
   void ForgetQuery(std::string_view text) ABSL_LOCKS_EXCLUDED(_mutex);
 
  private:

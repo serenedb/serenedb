@@ -107,6 +107,8 @@ A `numeric` value with more digits after the point than its `DECIMAL` is rounded
 
 `INSERT` and `UPDATE` write each value as the PostgreSQL type of its column. A `DECIMAL` keeps every digit of its scale, so a `numeric` value read as `DECIMAL(38, 10)` and written back shows ten digits after the point. `CREATE TABLE`, also with `AS`, `ALTER TABLE … ADD COLUMN` and `CREATE TYPE` give each column or field the PostgreSQL type that maps to its type in the table above, so an `INET` column becomes `inet` and an `INET[]` column `inet[]`. `BIT` becomes `bit varying`, in arrays too, so a value of any length keeps all its bits. Types PostgreSQL lacks become the nearest one: `TINYINT` becomes `smallint`; `UTINYINT`, `USMALLINT` and `UINTEGER` become `bigint`; `UBIGINT` becomes `numeric(20, 0)`; `HUGEINT` becomes `double precision`; `TIMESTAMP_S`, `TIMESTAMP_MS` and `TIMESTAMP_NS` become `timestamp`. An unnamed `STRUCT` or `ENUM` cannot be created this way, and any other type becomes `varchar`.
 
+SereneDB keeps the columns of a PostgreSQL table from the first query that uses it. When the type of a column has changed in PostgreSQL, the first statement that uses the column fails, and the next one uses the new type. See [Changes on the remote](../../reference/sql/statements/create-server.md#changes-on-the-remote).
+
 ## Write to PostgreSQL tables {#write-to-the-attached-database}
 
 `INSERT`, `UPDATE` and `DELETE` change the tables of an attached database on the PostgreSQL server:

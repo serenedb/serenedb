@@ -56,9 +56,9 @@
 #include <iresearch/formats/byte_escaper.hpp>
 #include <iresearch/formats/copy_fields.hpp>
 #include <iresearch/function/cast/default_casts.hpp>
-#include <iresearch/icu/icu-datefunc.hpp>
-#include <iresearch/icu/icu-helpers.hpp>
-#include <iresearch/icu/icu-zone-lut.hpp>
+#include <iresearch/icu/icu_datefunc.hpp>
+#include <iresearch/icu/icu_helpers.hpp>
+#include <iresearch/icu/icu_zone_lut.hpp>
 #include <iresearch/inet/inet_ipaddress.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/settings.hpp>
@@ -77,6 +77,7 @@
 #include <iresearch/pg/types/tid.hpp>
 #include <iresearch/pg/types/vector.hpp>
 #include <iresearch/utils/dispatch.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -89,10 +90,10 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/session.h"
-#include "connector/functions/ts_query_codec.h"
-#include "pg/catalog/functions/pg_catalog/regproc.h"
-#include "pg/catalog/utils/session.h"
+#include "catalog/session.hpp"
+#include "connector/functions/ts_query_codec.hpp"
+#include "pg/catalog/functions/pg_catalog/regproc.hpp"
+#include "pg/catalog/utils/session.hpp"
 
 namespace irs::pg {
 
@@ -665,7 +666,8 @@ PgDecimalRead PgDecimalMagnitude(const DeserializeContext& context,
   if (value.sign == kNumericNaN && context.numeric_nan_as_null) {
     return PgDecimalRead::Null;
   }
-  const auto& decimal = type.GetTypeInfo().Cast<duckdb::DecimalTypeInfo>();
+  const auto& decimal =
+    irs::utils::downCast<duckdb::DecimalTypeInfo>(type.GetTypeInfo());
   const auto& limit = duckdb::Hugeint::POWERS_OF_TEN[decimal.width];
   if (!IsFinite(value) ||
       !PgNumericMagnitude(value, decimal.scale, magnitude) ||
@@ -719,7 +721,7 @@ struct DecimalIntBin {
     }
     const auto value = static_cast<int64_t>(absl::Uint128Low64(magnitude));
     const auto& decimal =
-      type.GetTypeInfo().template Cast<duckdb::DecimalTypeInfo>();
+      irs::utils::downCast<duckdb::DecimalTypeInfo>(type.GetTypeInfo());
     sink.template Decimal<Phys>(static_cast<Phys>(negative ? -value : value),
                                 decimal.width, decimal.scale);
     return true;
@@ -747,7 +749,7 @@ struct DecimalHugeintBin {
       return false;
     }
     const auto& decimal =
-      type.GetTypeInfo().template Cast<duckdb::DecimalTypeInfo>();
+      irs::utils::downCast<duckdb::DecimalTypeInfo>(type.GetTypeInfo());
     sink.template Decimal<duckdb::hugeint_t>(value, decimal.width,
                                              decimal.scale);
     return true;
@@ -1165,7 +1167,7 @@ struct DecimalText {
       return true;
     }
     const auto& decimal =
-      sink.Type().GetTypeInfo().template Cast<duckdb::DecimalTypeInfo>();
+      irs::utils::downCast<duckdb::DecimalTypeInfo>(sink.Type().GetTypeInfo());
     const auto width = decimal.width;
     const auto scale = decimal.scale;
     Phys result;

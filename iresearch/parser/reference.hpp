@@ -23,8 +23,8 @@
 #include <string>
 #include <vector>
 
-#include "catalog/kind.h"
-#include "catalog/oid.h"
+#include "catalog/kind.hpp"
+#include "catalog/oid.hpp"
 #include "iresearch/common/types.hpp"
 
 namespace duckdb {

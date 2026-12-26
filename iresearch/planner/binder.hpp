@@ -36,17 +36,17 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/definition.h"
-#include "catalog/kind.h"
-#include "catalog/lookup.h"
-#include "catalog/object.h"
-#include "catalog/oid.h"
-#include "catalog/privileges.h"
-#include "catalog/relation.h"
-#include "catalog/rights.h"
-#include "catalog/role_graph.h"
-#include "catalog/secrets_of.h"
-#include "catalog/view.h"
+#include "catalog/definition.hpp"
+#include "catalog/kind.hpp"
+#include "catalog/lookup.hpp"
+#include "catalog/object.hpp"
+#include "catalog/oid.hpp"
+#include "catalog/privileges.hpp"
+#include "catalog/relation.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/role_graph.hpp"
+#include "catalog/secrets_of.hpp"
+#include "catalog/view.hpp"
 #include "connector/relation_column.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/enums/copy_option_mode.hpp"
@@ -73,21 +73,21 @@
 #include "iresearch/planner/bound_statement.hpp"
 #include "iresearch/planner/bound_tokens.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/planning_reads.hpp"
 #include "iresearch/planner/joinside.hpp"
 #include "iresearch/planner/logical_operator.hpp"
+#include "iresearch/planner/planning_reads.hpp"
 #include "iresearch/planner/routine.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
-#include "search/conflict_target.h"
+#include "search/conflict_target.hpp"
 
-namespace duckdb_re2 {
+namespace re2 {
 
 class RE2;
 
-}  // namespace duckdb_re2
+}  // namespace re2
 namespace sdb::connector {
 
 struct RelationKey;
@@ -464,8 +464,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
                      bool restricted = false);
   const sdb::catalog::RoleAccess& OwnerOf(const sdb::catalog::Object& object);
   bool ReadsAsAnother(const BodyScope& body) const {
-    return body.lookup.ActsAs().privileges !=
-           scope->lookup.ActsAs().privileges;
+    return body.lookup.ActsAs().privileges != scope->lookup.ActsAs().privileges;
   }
   bool TakesNames(const sdb::catalog::FunctionDefinition& routine,
                   const BodyScope& body) const {
@@ -541,9 +540,9 @@ class Binder : public std::enable_shared_from_this<Binder> {
   void NoteNames(std::span<const Identifier> names);
   void NoteStar(const Binding& binding);
   void NoteStar(const ParsedExpression& star, const LogicalType& value);
-  void RecordRelation(
-    uint32_t node, const sdb::catalog::Relation& relation, SeenRelation name,
-    std::span<const sdb::connector::RelationColumn> columns);
+  void RecordRelation(uint32_t node, const sdb::catalog::Relation& relation,
+                      SeenRelation name,
+                      std::span<const sdb::connector::RelationColumn> columns);
   static void ListColumns(
     SeenRelation& seen,
     std::span<const sdb::connector::RelationColumn> columns);
@@ -684,7 +683,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
     std::unique_ptr<ParsedExpression>& replacement);
   static std::string ReplaceColumnsAlias(std::string_view alias,
                                          std::string_view column_name,
-                                         optional_ptr<duckdb_re2::RE2> regex);
+                                         optional_ptr<re2::RE2> regex);
 
   optional_ptr<CTEBinding> GetCTEBinding(const QualifiedName& name,
                                          bool any_case = false);
@@ -811,7 +810,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
   BoundCTEData PrepareCTE(const Identifier& ctename,
                           CommonTableExpressionInfo& statement,
                           bool continues_chain);
-  BoundStatement FinishCTE(BoundCTEData& bound_cte, BoundStatement&& child_data);
+  BoundStatement FinishCTE(BoundCTEData& bound_cte,
+                           BoundStatement&& child_data);
   std::unique_ptr<LogicalOperator> WithOpenCTEs(
     std::unique_ptr<LogicalOperator> plan, idx_t column_count);
   std::unique_ptr<LogicalOperator> ReadAgain(BoundStatement& rows, bool once);
@@ -912,9 +912,9 @@ class Binder : public std::enable_shared_from_this<Binder> {
     std::vector<std::unique_ptr<ParsedExpression>> all_columns);
   BoundStatement BindBoundPivot(PivotRef& expr);
   std::vector<PivotColumnEntry> ValuesOfQuery(QueryNode& query);
-  std::vector<PivotColumnEntry> ValuesInRows(BoundStatement& rows,
-                                             const std::vector<Identifier>& names,
-                                             const ParsedExpression& value);
+  std::vector<PivotColumnEntry> ValuesInRows(
+    BoundStatement& rows, const std::vector<Identifier>& names,
+    const ParsedExpression& value);
   void ExtractUnpivotEntries(Binder& child_binder, PivotColumnEntry& entry,
                              std::vector<UnpivotEntry>& unpivot_entries);
 
@@ -941,11 +941,13 @@ class Binder : public std::enable_shared_from_this<Binder> {
                              std::span<const LogicalType> types,
                              std::span<const sdb::catalog::Oid> oids = {},
                              const virtual_column_map_t& virtual_columns = {});
-  BoundStatement BindCall(
-    BoundTableFunction function, const TableFunctionRef& ref,
-    std::vector<Value> parameters, named_argument_map_t named_parameters,
-    std::vector<LogicalType> input_types, std::vector<Identifier> input_names,
-    std::unique_ptr<LogicalOperator>& input_plan);
+  BoundStatement BindCall(BoundTableFunction function,
+                          const TableFunctionRef& ref,
+                          std::vector<Value> parameters,
+                          named_argument_map_t named_parameters,
+                          std::vector<LogicalType> input_types,
+                          std::vector<Identifier> input_names,
+                          std::unique_ptr<LogicalOperator>& input_plan);
 
   BoundLimitNode BindLimitValue(OrderBinder& order_binder,
                                 std::unique_ptr<ParsedExpression> limit_val,
@@ -978,7 +980,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   void ReplaceUnpackedStarExpression(std::unique_ptr<ParsedExpression>& expr,
                                      std::vector<StarColumn>& replacements,
                                      StarExpression& star,
-                                     optional_ptr<duckdb_re2::RE2> regex);
+                                     optional_ptr<re2::RE2> regex);
   void BindWhereStarExpression(std::unique_ptr<ParsedExpression>& expr);
   void NormalizeFilterStarExpression(ParsedExpression& expr);
   void NormalizeFilterStarExpressions(SelectNode& statement);
@@ -1005,9 +1007,10 @@ class Binder : public std::enable_shared_from_this<Binder> {
   void BindGeneratedColumns(const WriteTarget& target, const LogicalGet& get,
                             AssignedValues& assigned);
   void EvaluateOnce(LogicalProjection& projection);
-  std::unique_ptr<TableBinding> WrittenRows(
-    const QueryNode& node, const WriteTarget& target, TableIndex index,
-    std::vector<ColumnIndex>& columns);
+  std::unique_ptr<TableBinding> WrittenRows(const QueryNode& node,
+                                            const WriteTarget& target,
+                                            TableIndex index,
+                                            std::vector<ColumnIndex>& columns);
   BoundStatement BindReturning(
     std::vector<std::unique_ptr<ParsedExpression>> returning_list,
     std::unique_ptr<TableBinding> rows);
@@ -1069,8 +1072,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
                        BoundMergeIntoAction& result);
   void BindMergeInsert(MergeIntoAction& action, const MergeRows& rows,
                        BoundMergeIntoAction& result);
-  std::unique_ptr<BoundMergeIntoAction> BindMergeAction(
-    MergeIntoAction& action, const MergeRows& rows);
+  std::unique_ptr<BoundMergeIntoAction> BindMergeAction(MergeIntoAction& action,
+                                                        const MergeRows& rows);
 
   std::shared_ptr<Binder> parent;
   BinderType binder_type = BinderType::REGULAR_BINDER;

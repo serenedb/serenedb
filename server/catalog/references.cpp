@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/references.h"
+#include "catalog/references.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/functional/overload.h>
@@ -37,6 +37,7 @@
 #include <iresearch/parser/tableref/expressionlistref.hpp>
 #include <iresearch/parser/tableref/table_function_ref.hpp>
 #include <iresearch/utils/dispatch.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -44,9 +45,9 @@
 #include <utility>
 #include <variant>
 
-#include "catalog/definition.h"
-#include "catalog/tree.h"
-#include "search/index_form.h"
+#include "catalog/definition.hpp"
+#include "catalog/tree.hpp"
+#include "search/index_form.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -57,15 +58,16 @@ concept Is = std::same_as<std::remove_const_t<T>, D>;
 void VisitNode(auto& expression, auto& visitor) {
   switch (expression.GetExpressionClass()) {
     case duckdb::ExpressionClass::FUNCTION:
-      visitor.Refer(
-        expression.template Cast<duckdb::FunctionExpression>().reference.oid);
+      visitor.Refer(irs::utils::downCast<duckdb::FunctionExpression>(expression)
+                      .reference.oid);
       break;
     case duckdb::ExpressionClass::WINDOW:
-      visitor.Refer(
-        expression.template Cast<duckdb::WindowExpression>().reference.oid);
+      visitor.Refer(irs::utils::downCast<duckdb::WindowExpression>(expression)
+                      .reference.oid);
       break;
     case duckdb::ExpressionClass::CONSTANT: {
-      auto& constant = expression.template Cast<duckdb::ConstantExpression>();
+      auto& constant =
+        irs::utils::downCast<duckdb::ConstantExpression>(expression);
       if constexpr (requires { constant.GetLiteralMutable(); }) {
         visitor.Refer(constant.GetLiteralMutable().named_oid);
       } else {
@@ -75,10 +77,10 @@ void VisitNode(auto& expression, auto& visitor) {
     }
     case duckdb::ExpressionClass::COLUMN_REF:
       visitor.Refer(
-        expression.template Cast<duckdb::ColumnRefExpression>().column);
+        irs::utils::downCast<duckdb::ColumnRefExpression>(expression).column);
       break;
     case duckdb::ExpressionClass::TYPE: {
-      auto& type = expression.template Cast<duckdb::TypeExpression>();
+      auto& type = irs::utils::downCast<duckdb::TypeExpression>(expression);
       visitor.Refer(type.reference.oid);
       visitor.Type(type.BoundType());
       break;
@@ -99,18 +101,19 @@ void VisitRelation(auto& relation, auto& visitor) {
   switch (relation.type) {
     using enum duckdb::TableReferenceType;
     case BASE_TABLE: {
-      auto& table = relation.template Cast<duckdb::BaseTableRef>();
+      auto& table = irs::utils::downCast<duckdb::BaseTableRef>(relation);
       visitor.Refer(table.reference.oid);
       VisitSeen(table.seen, visitor);
       break;
     }
     case TABLE_FUNCTION:
-      VisitSeen(relation.template Cast<duckdb::TableFunctionRef>().seen,
+      VisitSeen(irs::utils::downCast<duckdb::TableFunctionRef>(relation).seen,
                 visitor);
       break;
     case EXPRESSION_LIST:
       for (auto& type :
-           relation.template Cast<duckdb::ExpressionListRef>().expected_types) {
+           irs::utils::downCast<duckdb::ExpressionListRef>(relation)
+             .expected_types) {
         visitor.TypeOfDay(type);
       }
       break;
@@ -121,7 +124,7 @@ void VisitRelation(auto& relation, auto& visitor) {
 
 void VisitQuery(auto& query, auto& visitor) {
   if (query.type == duckdb::QueryNodeType::INSERT_QUERY_NODE) {
-    auto& insert = query.template Cast<duckdb::InsertQueryNode>();
+    auto& insert = irs::utils::downCast<duckdb::InsertQueryNode>(query);
     visitor.Refer(insert.reference.oid);
     VisitSeen(insert.seen, visitor);
   }

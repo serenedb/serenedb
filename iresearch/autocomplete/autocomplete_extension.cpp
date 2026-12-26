@@ -34,12 +34,12 @@
 #include <variant>
 #include <vector>
 
-#include "catalog/builtin.h"
-#include "catalog/definition.h"
-#include "catalog/lookup.h"
-#include "catalog/rights.h"
-#include "catalog/session.h"
-#include "catalog/view.h"
+#include "catalog/builtin.hpp"
+#include "catalog/definition.hpp"
+#include "catalog/lookup.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/session.hpp"
+#include "catalog/view.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/string_util.hpp"
@@ -59,6 +59,7 @@
 #include "iresearch/parser/peg/tokenizer/parser_tokenizer.hpp"
 #include "iresearch/parser/peg/transformer/parse_result.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -339,7 +340,7 @@ std::unique_ptr<FunctionData> BindCompletion(ClientContext& context,
 
 ListedRows<AutoCompleteSuggestion> ListSuggestions(
   ClientContext& context, TableFunctionInitInput& input) {
-  const auto& data = input.bind_data->Cast<StatementBindData>();
+  const auto& data = downCast<StatementBindData>(*input.bind_data);
   SessionCatalogProvider provider{context,
                                   catalog::RunRole(context, input.scope)};
   auto parameters = data.parameters;
@@ -376,7 +377,7 @@ ListedRows<MatcherToken> ListTokens(ClientContext& context,
                                     TableFunctionInitInput& input) {
   std::vector<MatcherToken> tokens;
   HighlightTokenizerBehavior behavior{
-    input.bind_data->Cast<StatementBindData>().sql, tokens};
+    downCast<StatementBindData>(*input.bind_data).sql, tokens};
   CompiledGrammar::Base().GetTokenizer().TokenizeInput(behavior);
   Recognize(context, tokens, /*annotate_tokens=*/true);
   std::erase_if(tokens, [](const MatcherToken& token) {
@@ -439,7 +440,7 @@ struct FormatSQLBindData final : FunctionData {
     return copy;
   }
   bool Equals(const FunctionData& other) const final {
-    const auto& that = other.Cast<FormatSQLBindData>().config;
+    const auto& that = downCast<FormatSQLBindData>(other).config;
     return config.indent_size == that.indent_size &&
            config.inline_threshold == that.inline_threshold &&
            config.keyword_case == that.keyword_case;
@@ -501,10 +502,10 @@ std::unique_ptr<FunctionData> BindFormatSQL(BindScalarFunctionInput& input) {
 }
 
 void FormatStatements(DataChunk& args, ExpressionState& state, Vector& result) {
-  const auto& config = state.expr.Cast<BoundFunctionExpression>()
-                         .BindInfo()
-                         ->Cast<FormatSQLBindData>()
-                         .config;
+  const auto& config =
+    downCast<FormatSQLBindData>(
+      *downCast<BoundFunctionExpression>(state.expr).BindInfo())
+      .config;
   auto& heap = StringVector::GetStringHeap(result);
   UnaryExecutor::Execute<string_t, string_t>(
     args.data[0], result, [&](string_t sql) {

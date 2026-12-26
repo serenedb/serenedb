@@ -57,9 +57,9 @@
 #include <tuple>
 #include <utility>
 
-#include "catalog/secret.h"
-#include "catalog/transaction.h"
-#include "pg/connection_context.h"
+#include "catalog/secret.hpp"
+#include "catalog/transaction.hpp"
+#include "pg/connection_context.hpp"
 
 namespace sdb::remote {
 namespace {
@@ -247,10 +247,9 @@ void IcebergSession::DescribeAll(RemoteCall& call,
     });
     for (auto& [object, failure] : loaded) {
       if (!failure.empty()) {
-        call.session.WarnUser(
-          absl::StrCat("Could not resolve the columns of Iceberg table '",
-                       absl::StrJoin(object->path, "."),
-                       "' while listing: ", failure));
+        call.session.WarnUser(absl::StrCat(
+          "Could not resolve the columns of Iceberg table '",
+          absl::StrJoin(object->path, "."), "' while listing: ", failure));
       }
       if (object) {
         found(std::move(*object));
@@ -274,8 +273,7 @@ std::optional<RemoteObject> IcebergSession::Describe(
   return RemoteObject{.path = path, .kind = RemoteKind::Namespace};
 }
 
-std::optional<bool> IcebergSession::KnowsSchema(
-  std::string_view schema) const {
+std::optional<bool> IcebergSession::KnowsSchema(std::string_view schema) const {
   absl::MutexLock lock{&_mutex};
   if (absl::c_linear_search(_created_schemas, schema)) {
     return true;
@@ -372,8 +370,9 @@ RemoteObject IcebergSession::Planned(RemoteCall& call,
                                      const RemotePath& target) {
   auto table = std::make_unique<IcebergTable>();
   table->metadata =
-    DraftTable(call.session, create.Cast<duckdb::CreateStatement>()
-                               .info->Cast<duckdb::CreateTableInfo>());
+    DraftTable(call.session,
+               irs::utils::downCast<duckdb::CreateTableInfo>(
+                 *irs::utils::downCast<duckdb::CreateStatement>(create).info));
   return DescribeTable(target, std::move(table), nullptr);
 }
 
@@ -401,9 +400,9 @@ std::unique_ptr<catalog::FileLayout> IcebergSession::Layout(
   const catalog::WriteRequest& request) {
   CheckWrite(object, request);
   OpenChange(object.path);
-  return LayoutOf(call.session, *TableOf(object).metadata,
-                  request.kind == catalog::WriteKind::Update &&
-                    object.row_ids_written != 0);
+  return LayoutOf(
+    call.session, *TableOf(object).metadata,
+    request.kind == catalog::WriteKind::Update && object.row_ids_written != 0);
 }
 
 std::unique_ptr<catalog::RemoteSink> IcebergSession::Write(
@@ -441,17 +440,15 @@ IcebergChange* IcebergSession::OpenChange(const RemotePath& path) const {
   return it->change.get();
 }
 
-void IcebergSession::ChangeTable(
-  RemoteCall& call, const RemoteObject& table,
-  absl::FunctionRef<void(IcebergChange&)> edit) {
+void IcebergSession::ChangeTable(RemoteCall& call, const RemoteObject& table,
+                                 absl::FunctionRef<void(IcebergChange&)> edit) {
   catalog::RequireWritable(*this);
   AskKeys(call, table.path, TableOf(table));
   absl::MutexLock changing{&_changing};
   auto* change = OpenChange(table.path);
   std::unique_ptr<IcebergChange> first;
   if (!change) {
-    first =
-      std::make_unique<IcebergChange>(table.path, CopyOf(TableOf(table)));
+    first = std::make_unique<IcebergChange>(table.path, CopyOf(TableOf(table)));
     change = first.get();
   }
   edit(*change);
@@ -526,15 +523,19 @@ void IcebergSession::Change(RemoteCall& call,
   switch (statement.type) {
     case duckdb::StatementType::CREATE_STATEMENT: {
       absl::MutexLock changing{&_changing};
-      Create(call, *statement.Cast<duckdb::CreateStatement>().info, target);
+      Create(call,
+             *irs::utils::downCast<duckdb::CreateStatement>(statement).info,
+             target);
       return;
     }
     case duckdb::StatementType::ALTER_STATEMENT:
-      Alter(call, *statement.Cast<duckdb::AlterStatement>().info, target);
+      Alter(call, *irs::utils::downCast<duckdb::AlterStatement>(statement).info,
+            target);
       return;
     case duckdb::StatementType::DROP_STATEMENT: {
       absl::MutexLock changing{&_changing};
-      Drop(call, statement.Cast<duckdb::DropStatement>().info, target);
+      Drop(call, irs::utils::downCast<duckdb::DropStatement>(statement).info,
+           target);
       return;
     }
     case duckdb::StatementType::TRUNCATE_STATEMENT: {
@@ -555,8 +556,8 @@ void IcebergSession::Create(RemoteCall& call, const duckdb::CreateInfo& info,
                             const RemotePath& target) {
   if (info.on_conflict == duckdb::OnCreateConflict::REPLACE_ON_CONFLICT) {
     if (info.kind == catalog::Kind::Table) {
-      std::ignore =
-        DraftTable(call.session, info.Cast<duckdb::CreateTableInfo>());
+      std::ignore = DraftTable(
+        call.session, irs::utils::downCast<duckdb::CreateTableInfo>(info));
     }
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -572,7 +573,8 @@ void IcebergSession::Create(RemoteCall& call, const duckdb::CreateInfo& info,
                            catalog::NameExists(NameSet::Schemas, name));
       return;
     }
-    CreateSchema(call, info.Cast<duckdb::CreateSchemaInfo>(), name);
+    CreateSchema(call, irs::utils::downCast<duckdb::CreateSchemaInfo>(info),
+                 name);
     return;
   }
   const bool view = info.kind == catalog::Kind::View;
@@ -597,13 +599,15 @@ void IcebergSession::Create(RemoteCall& call, const duckdb::CreateInfo& info,
       catalog::NameMissing(NameSet::Schemas, target.front()));
   }
   if (!view) {
-    CreateTable(call, info.Cast<duckdb::CreateTableInfo>(), target);
+    CreateTable(call, irs::utils::downCast<duckdb::CreateTableInfo>(info),
+                target);
     return;
   }
   if (!_rest.Can(IcebergCan::CreateView)) {
     catalog::ThrowRemoteCannot(call.server, "create views");
   }
-  auto draft = DraftView(call, info.Cast<duckdb::CreateViewInfo>(), target);
+  auto draft =
+    DraftView(call, irs::utils::downCast<duckdb::CreateViewInfo>(info), target);
   absl::MutexLock lock{&_mutex};
   _created_views.push_back(std::move(draft));
 }
@@ -697,9 +701,10 @@ void IcebergSession::DropSchema(RemoteCall& call, const duckdb::DropInfo& info,
   };
   absl::MutexLock lock{&_mutex};
   if ((_moved && within(_moved->to)) ||
-      absl::c_any_of(_changes, [&](const Changed& changed) {
-        return within(changed.change->Path());
-      }) ||
+      absl::c_any_of(_changes,
+                     [&](const Changed& changed) {
+                       return within(changed.change->Path());
+                     }) ||
       absl::c_any_of(_created_views, [&](const RemoteObject& view) {
         return within(view.path);
       })) {
@@ -743,22 +748,24 @@ void IcebergSession::Alter(RemoteCall& call, const duckdb::AlterInfo& info,
   switch (info.type) {
     case duckdb::AlterType::Rename:
       Rename(call, table,
-             {target.front(), info.Cast<duckdb::RenameInfo>()
+             {target.front(), irs::utils::downCast<duckdb::RenameInfo>(info)
                                 .new_name.GetIdentifierName()});
       return;
     case duckdb::AlterType::SetSchema:
       Rename(call, table,
-             {info.Cast<duckdb::SetSchemaInfo>().schema.GetIdentifierName(),
+             {irs::utils::downCast<duckdb::SetSchemaInfo>(info)
+                .schema.GetIdentifierName(),
               target.back()});
       return;
     case duckdb::AlterType::Comment:
       ChangeTable(call, table, [&](IcebergChange& change) {
-        CommentOn(change, info.Cast<duckdb::CommentInfo>());
+        CommentOn(change, irs::utils::downCast<duckdb::CommentInfo>(info));
       });
       return;
     case duckdb::AlterType::Table:
       ChangeTable(call, table, [&](IcebergChange& change) {
-        AlterTable(call.session, change, info.Cast<duckdb::AlterTableInfo>());
+        AlterTable(call.session, change,
+                   irs::utils::downCast<duckdb::AlterTableInfo>(info));
       });
       return;
     default:
@@ -869,9 +876,8 @@ void IcebergSession::Keep(RemoteCall& call, Storage storage) {
   }
 }
 
-void IcebergSession::TakeKeys(
-  RemoteCall& call, const RemoteObject& table,
-  std::vector<api::StorageCredential> credentials) {
+void IcebergSession::TakeKeys(RemoteCall& call, const RemoteObject& table,
+                              std::vector<api::StorageCredential> credentials) {
   auto copy = CopyOf(TableOf(table));
   copy->credentials = std::move(credentials);
   absl::MutexLock asking{&_asking};
@@ -915,9 +921,7 @@ RemoteKeys IcebergSession::RenewKeys(RemoteCall& call,
     given->WaitWithRenewal();
   }
   const auto* renewed = FindLike(keys, seen);
-  return renewed            ? *renewed
-         : keys.size() == 1 ? keys.front()
-                            : nullptr;
+  return renewed ? *renewed : keys.size() == 1 ? keys.front() : nullptr;
 }
 
 bool IcebergSession::MadeFile(std::string_view path) const {
@@ -998,10 +1002,9 @@ IcebergOutcome IcebergSession::Send(RemoteCall& call, bool& sent) {
     for (const auto& changed : _changes) {
       changes.push_back(changed.change.get());
     }
-    const auto outcome =
-      CommitTables(call, _rest, changes, [&](const RemotePath& path) {
-        return LoadTable(call, path);
-      });
+    const auto outcome = CommitTables(
+      call, _rest, changes,
+      [&](const RemotePath& path) { return LoadTable(call, path); });
     sent = true;
     _changes.clear();
     if (outcome != IcebergOutcome::Done) {
@@ -1009,10 +1012,10 @@ IcebergOutcome IcebergSession::Send(RemoteCall& call, bool& sent) {
     }
   }
   if (_moved && _moved->to.empty()) {
-    if (!ask(Method::Delete, _rest.PathOf(_moved->from, "tables"), {},
-             absl::StrCat("purgeRequested=", _rest.Settings().purge_requested
-                                               ? "true"
-                                               : "false"))) {
+    if (!ask(
+          Method::Delete, _rest.PathOf(_moved->from, "tables"), {},
+          absl::StrCat("purgeRequested=",
+                       _rest.Settings().purge_requested ? "true" : "false"))) {
       return IcebergOutcome::Unknown;
     }
   } else if (_moved) {

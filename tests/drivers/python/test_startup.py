@@ -738,9 +738,12 @@ def test_verify_full_listener_with_its_own_ca(tmp_path: Path) -> None:
 
 @pytest.mark.skipif(platform.system() != "Linux",
                     reason="abstract unix sockets are Linux-only")
-def test_abstract_unix_socket(tmp_path: Path) -> None:
+@pytest.mark.parametrize("query, suffix",
+                         [("", ""), ("?port=5432", "/.s.PGSQL.5432")])
+def test_abstract_unix_socket(tmp_path: Path, query: str, suffix: str) -> None:
     name = f"sdb-test-{os.getpid()}-{time.monotonic_ns()}"
-    server = _Server(tmp_path / "data", f"postgres:///@{name}")
+    server = _Server(tmp_path / "data", f"postgres:///@{name}{query}")
+    name += suffix
     try:
         deadline = time.monotonic() + 60
         while True:
@@ -754,6 +757,24 @@ def test_abstract_unix_socket(tmp_path: Path) -> None:
             assert time.monotonic() < deadline, server.output()
             time.sleep(0.2)
         _wait_logged(server, f"(unix:@{name})")
+    finally:
+        server.stop()
+
+
+@pytest.mark.parametrize("path", [
+    "/" + "s" * 100,
+    pytest.param("/@" + "s" * 100, marks=pytest.mark.skipif(
+        platform.system() != "Linux",
+        reason="abstract unix sockets are Linux-only")),
+])
+def test_unix_socket_path_too_long(tmp_path: Path, path: str) -> None:
+    url = f"postgres://{path}?port=5432"
+    name = path.replace("/@", "@") + "/.s.PGSQL.5432"
+    server = _Server(tmp_path / "data", url)
+    try:
+        assert server.proc.wait(timeout=60) != 0, server.output()
+        assert (f"unix socket path '{name}' in endpoint '{url}' is too long"
+                in server.output()), server.output()
     finally:
         server.stop()
 

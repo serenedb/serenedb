@@ -107,6 +107,16 @@ inline auto On(duckdb::ClientContext& context) {
   };
 }
 
+inline auto On(duckdb::ClientContext* context) {
+  return [context](size_t count, absl::FunctionRef<void(size_t)> body) {
+    if (context) {
+      On (*context)(count, body);
+    } else {
+      Serial(count, body);
+    }
+  };
+}
+
 inline auto On(const Workers& workers) {
   return [&workers](size_t count, absl::FunctionRef<void(size_t)> body) {
     ParallelFor(workers, count, body);

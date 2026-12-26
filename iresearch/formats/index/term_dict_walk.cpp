@@ -257,19 +257,27 @@ class ColdPlan final : public ColdBlocks {
 };
 
 template<typename A>
-void Readahead(Cursor& cursor, ColdPlan<A>& plan, const A& a) {
-  const auto& field = cursor.Field();
+BlockRange WalkBlocks(const TermReaderImpl& field, const A& a,
+                      BlockRange part) {
   PaddedKey key;
-  const uint32_t begin =
-    field.Index().BlockOf(key.Assign(field.KeyPrefix(), a.LowerBound()));
-  const uint32_t end = field.Index().BlockEnd(UpperBound(a));
-  if (begin >= end) {
+  return {
+    .begin = std::max(part.begin, field.Index().BlockOf(key.Assign(
+                                    field.KeyPrefix(), a.LowerBound()))),
+    .end = std::min(part.end, field.Index().BlockEnd(UpperBound(a))),
+  };
+}
+
+template<typename A>
+void Readahead(Cursor& cursor, ColdPlan<A>& plan, BlockRange blocks) {
+  if (blocks.begin >= blocks.end) {
     cursor.ReadaheadUntil(0, false);
     return;
   }
-  const uint64_t range = field.BlockOffset(end) - field.BlockOffset(begin);
-  cursor.ReadaheadUntil(range <= kMaxWalkPrefetch ? 0 : end, false);
-  plan.Arm(end);
+  const auto& field = cursor.Field();
+  const uint64_t range =
+    field.BlockOffset(blocks.end) - field.BlockOffset(blocks.begin);
+  cursor.ReadaheadUntil(range <= kMaxWalkPrefetch ? 0 : blocks.end, false);
+  plan.Arm(blocks.end);
   cursor.WatchCold(plan);
 }
 
@@ -278,21 +286,23 @@ class AcceptorIterator : public SeekTermIterator {
  public:
   using State = typename A::State;
 
-  AcceptorIterator(const TermReaderImpl& field, const A& a)
+  AcceptorIterator(const TermReaderImpl& field, const A& a, KeyFilter filter,
+                   BlockRange part)
     : _a{&a},
       _trie{UsesTrie(field.Index(), a) ? &field.Index().Trie() : nullptr},
       _k{field.KeyPrefix().size()},
       _by_literal{MatchesByLiteral(a)},
       _cursor{field},
-      _masks{field.Index(), a},
+      _masks{field.Index(), a, part},
       _plan{field, _masks, a, _trie},
-      _filter{MakeFilter(a)},
+      _filter{std::move(filter)},
       _targets{a, field.KeyPrefix().size()} {
     if constexpr (A::kHasPayload) {
       _pay.value = {&_payload, sizeof(_payload)};
     }
     if (!field.OneBlock()) {
-      Readahead(_cursor, _plan, a);
+      _walk = WalkBlocks(field, a, part);
+      Readahead(_cursor, _plan, _walk);
     }
   }
 
@@ -335,6 +345,23 @@ class AcceptorIterator : public SeekTermIterator {
 
   bool seek(bytes_view target) final {
     return seek_ge(target) == SeekResult::Found;
+  }
+
+  void Limit(uint32_t loads) final { _limit = loads; }
+
+  uint32_t Rest() const noexcept final { return _rest; }
+
+  ptr Part(size_t part, size_t parts) const final {
+    SDB_ASSERT(part < parts);
+    const auto cut = [&](size_t i) {
+      return _stop + static_cast<uint32_t>(i * (_walk.end - _stop) / parts);
+    };
+    return std::make_unique<AcceptorIterator>(
+      _cursor.Field(), *_a, _filter.Fork(),
+      BlockRange{
+        .begin = cut(part),
+        .end = part + 1 == parts ? BlockRange::kLast : cut(part + 1),
+      });
   }
 
   const PostingMeta& cookie() const final { return _cursor.Meta(); }
@@ -404,6 +431,21 @@ class AcceptorIterator : public SeekTermIterator {
     _term.value = {};
     _in_region = false;
     return false;
+  }
+
+  bool Load(uint32_t block) {
+    if (_loads == _limit) {
+      _walk.end = std::max(block + 1, _walk.end);
+      _stop = block;
+      _rest = 1 + static_cast<uint32_t>(uint64_t{_loads} * (_walk.end - block) /
+                                        (block - _walk.begin + 1));
+      _masks.StopAt(block);
+      _prunes = true;
+      return false;
+    }
+    ++_loads;
+    _cursor.Load(block);
+    return true;
   }
 
   bool Start(bytes_view term) {
@@ -514,8 +556,8 @@ class AcceptorIterator : public SeekTermIterator {
         !Below(region, _targets.Key())) {
       return false;
     }
-    if (!current) {
-      _cursor.Load(region.block);
+    if (!current && !Load(region.block)) {
+      return false;
     }
     if (!entries.LowerBound(_targets.View())) {
       _cur = Cur::kEnd;
@@ -638,8 +680,9 @@ class AcceptorIterator : public SeekTermIterator {
       _exit = Exit::kNoTarget;
       return false;
     }
-    if (_cursor.BlockIndex() != block) {
-      _cursor.Load(block);
+    if (_cursor.BlockIndex() != block && !Load(block)) {
+      _exit = Exit::kBlockEnd;
+      return false;
     }
     auto& entries = _cursor.Entries();
     if (!entries.LowerBound(_targets.View())) {
@@ -676,12 +719,12 @@ class AcceptorIterator : public SeekTermIterator {
                         _probe.Key()) ||
              StepBlocks();
     }
-    for (uint32_t block = _at + 1; block < blocks; ++block) {
-      if (!_masks.Holds(block)) {
-        continue;
+    for (uint32_t block = _masks.NextHolding(_at + 1); block < blocks;
+         block = _masks.NextHolding(block + 1)) {
+      if (!Load(block)) {
+        return false;
       }
       _at = block;
-      _cursor.Load(block);
       auto& entries = _cursor.Entries();
       if (_by_literal) {
         if (!_filter.Enter(entries)) {
@@ -1253,6 +1296,11 @@ class AcceptorIterator : public SeekTermIterator {
   PaddedKey _probe;
   Region _region{};
   HoldingCursor _holding;
+  BlockRange _walk;
+  uint32_t _stop = 0;
+  uint32_t _rest = 0;
+  uint32_t _loads = 0;
+  uint32_t _limit = std::numeric_limits<uint32_t>::max();
   uint32_t _at = 0;
   size_t _valid = 0;
   Cur _cur = Cur::kNone;
@@ -1264,7 +1312,8 @@ class AcceptorIterator : public SeekTermIterator {
 
 template<typename A>
 SeekTermIterator::ptr Walk(const TermReaderImpl& field, const A& a) {
-  return std::make_unique<AcceptorIterator<A>>(field, a);
+  return std::make_unique<AcceptorIterator<A>>(field, a, MakeFilter(a),
+                                               BlockRange{});
 }
 
 }  // namespace

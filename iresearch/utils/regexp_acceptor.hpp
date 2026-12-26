@@ -203,6 +203,25 @@ class RegexpAcceptor {
   static constexpr size_t kFloodRows = 256;
   static constexpr size_t kChunkBytes = size_t{64} << 10;
 
+  struct Target {
+    size_t begin{0};
+    uint32_t size{0};
+    bool match{false};
+    bool assertions{false};
+  };
+
+  struct Scratch {
+    std::vector<int> queue;
+    std::vector<int> next;
+    std::vector<int> resolved;
+    std::vector<int> stack;
+    std::vector<uint32_t> index;
+    std::vector<uint32_t> next_index;
+    std::vector<uint32_t> resolved_index;
+    std::vector<int> sets;
+    std::vector<Target> targets;
+  };
+
   void Compile(bytes_view pattern, RegexpSyntax syntax, bool wildcard,
                int64_t max_mem);
   void CompileParts(std::span<const Part> parts, int64_t max_mem);
@@ -229,10 +248,11 @@ class RegexpAcceptor {
   }
 
   State StepSlow(State from, uint8_t c) const;
-  ByteSet DeadBytesLocked() const;
+  ByteSet DeadBytes() const;
   void Build(Row* row) const;
-  void BuildLocked(Row* row) const;
-  State InternLocked(const std::vector<int>& queue, uint32_t context) const;
+  Scratch& ThreadScratch() const;
+  void AddTarget(Scratch& scratch, uint32_t context) const;
+  State InternLocked(Scratch& scratch, const Target& target) const;
   size_t RowBytes(size_t set_size) const noexcept;
   Row* AllocateLocked(size_t set_size) const;
   void AddToQueue(std::vector<int>& queue, std::vector<uint32_t>& index,
@@ -268,12 +288,6 @@ class RegexpAcceptor {
   mutable size_t _dfa_mem{0};
   mutable Row* _dead{nullptr};
   mutable Row* _unknown{nullptr};
-  mutable std::vector<int> _queue;
-  mutable std::vector<uint32_t> _index;
-  mutable std::vector<int> _stack;
-  mutable std::vector<int> _canon;
-  mutable std::vector<int> _resolved;
-  mutable std::vector<uint32_t> _resolved_index;
   std::unique_ptr<re2::Prog> _bytes_prog;
   int _split{0};
 };

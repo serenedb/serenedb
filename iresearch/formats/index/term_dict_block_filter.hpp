@@ -373,6 +373,8 @@ class InfixFilter {
     _checked = false;
   }
 
+  void DropHits() noexcept { _hits_generation = 0; }
+
   uint32_t FirstLiveGroup(const BlockCursor& cursor) {
     if (_checks != kInfixProbe || cursor.View().fixed) {
       return 0;
@@ -897,6 +899,15 @@ class KeyFilter {
       _filter.emplace<InfixFilter>(infix);
     }
     _defers = Active();
+  }
+
+  KeyFilter Fork() const {
+    KeyFilter fork{*this};
+    fork.Restart();
+    if (auto* infix = std::get_if<InfixFilter>(&fork._filter)) {
+      infix->DropHits();
+    }
+    return fork;
   }
 
   bool Active() const noexcept {

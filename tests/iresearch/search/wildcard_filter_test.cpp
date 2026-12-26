@@ -25,6 +25,7 @@
 #include <iresearch/search/filters/all_filter.hpp>
 #include <iresearch/search/filters/automaton_filter.hpp>
 #include <iresearch/search/filters/filter_optimizer.hpp>
+#include <iresearch/search/filters/filter_visitor.hpp>
 #include <iresearch/search/filters/prefix_filter.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/search/filters/wildcard_filter.hpp>
@@ -442,10 +443,9 @@ TEST_P(WildcardFilterTestCase, visit) {
   {
     auto term = irs::ViewCast<irs::byte_type>(std::string_view("abc"));
     tests::EmptyFilterVisitor visitor;
-    auto field_visitor = irs::AutomatonFilter::visitor(
-      irs::MakePatternSource(term, irs::PatternKind::Wildcard));
-    ASSERT_TRUE(field_visitor);
-    field_visitor(segment, *reader, visitor);
+    const auto source =
+      irs::MakePatternSource(term, irs::PatternKind::Wildcard);
+    irs::VisitTerms(segment, *reader, *source->Iterator(*reader), visitor);
     ASSERT_EQ(1, visitor.prepare_calls_counter());
     ASSERT_EQ(1, visitor.visit_calls_counter());
     ASSERT_EQ((std::vector<std::pair<std::string_view, irs::score_t>>{
@@ -459,10 +459,9 @@ TEST_P(WildcardFilterTestCase, visit) {
   {
     auto prefix = irs::ViewCast<irs::byte_type>(std::string_view("ab%"));
     tests::EmptyFilterVisitor visitor;
-    auto field_visitor = irs::AutomatonFilter::visitor(
-      irs::MakePatternSource(prefix, irs::PatternKind::Wildcard));
-    ASSERT_TRUE(field_visitor);
-    field_visitor(segment, *reader, visitor);
+    const auto source =
+      irs::MakePatternSource(prefix, irs::PatternKind::Wildcard);
+    irs::VisitTerms(segment, *reader, *source->Iterator(*reader), visitor);
     ASSERT_EQ(1, visitor.prepare_calls_counter());
     ASSERT_EQ(6, visitor.visit_calls_counter());
     ASSERT_EQ((std::vector<std::pair<std::string_view, irs::score_t>>{
@@ -480,10 +479,9 @@ TEST_P(WildcardFilterTestCase, visit) {
   {
     auto wildcard = irs::ViewCast<irs::byte_type>(std::string_view("a_c%"));
     tests::EmptyFilterVisitor visitor;
-    auto field_visitor = irs::AutomatonFilter::visitor(
-      irs::MakePatternSource(wildcard, irs::PatternKind::Wildcard));
-    ASSERT_TRUE(field_visitor);
-    field_visitor(segment, *reader, visitor);
+    const auto source =
+      irs::MakePatternSource(wildcard, irs::PatternKind::Wildcard);
+    irs::VisitTerms(segment, *reader, *source->Iterator(*reader), visitor);
     ASSERT_EQ(1, visitor.prepare_calls_counter());
     ASSERT_EQ(5, visitor.visit_calls_counter());
     ASSERT_EQ((std::vector<std::pair<std::string_view, irs::score_t>>{

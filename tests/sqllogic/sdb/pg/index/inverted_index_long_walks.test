@@ -1,0 +1,209 @@
+control substitution on
+
+# A pattern that has to read a large part of a segment's dictionary reads it on
+# several threads. It finds what it finds on one thread, and what the same
+# pattern finds in a table without an index.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY lwalk_words AS split_text(case := 'lower') WITH (frequency, position, norm);
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY lwalk_places AS split_text(case := 'lower') WITH (frequency);
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY lwalk_pairs AS generate_shingles(split_text_csv(' '), 2, 2) WITH (frequency, position);
+
+
+statement ok
+CREATE TABLE lwalk_plain AS
+SELECT i AS id, md5(i::VARCHAR) AS word, md5(i::VARCHAR) || ' ' || md5((i + 1000000)::VARCHAR) AS body
+FROM range(0, 120000) t(i);
+
+
+statement ok
+CREATE TABLE lwalk_t (id INTEGER, word VARCHAR, body VARCHAR)
+WITH (compaction_interval = 0);
+
+
+statement ok
+CREATE INDEX lwalk_idx ON lwalk_t USING inverted (id, word, body lwalk_words);
+
+
+statement ok
+CREATE INDEX lwalk_text_idx ON lwalk_t USING inverted (id, body lwalk_places) INCLUDE (body);
+
+
+statement ok
+CREATE INDEX lwalk_pair_idx ON lwalk_t USING inverted (id, body lwalk_pairs);
+
+
+statement ok
+INSERT INTO lwalk_t SELECT id, word, body FROM lwalk_plain;
+
+
+statement ok
+VACUUM (COMPACT_TABLE) lwalk_t;
+
+
+statement ok
+CREATE VIEW lwalk_expected AS
+SELECT
+  (SELECT count(*) || ' ' || sum(id) FROM lwalk_plain
+     WHERE regexp_full_match(word, '.*(abc|1f3|77e).*')) AS infixes,
+  (SELECT count(*) || ' ' || sum(id) FROM lwalk_plain
+     WHERE word LIKE '%abcd%') AS literal,
+  (SELECT count(*) || ' ' || sum(id) FROM lwalk_plain
+     WHERE regexp_full_match(word, '[02468].*[ace]')) AS some_prefixes,
+  (SELECT count(*) || ' ' || sum(id) FROM lwalk_plain
+     WHERE regexp_full_match(word, 'a.*(00|11).*')) AS one_prefix,
+  (SELECT count(*) || ' ' || sum(id) FROM lwalk_plain
+     WHERE regexp_full_match(word, '.*(abc|1f3|77e).*') AND id < 60000
+        OR regexp_full_match(word, '.*(5a5|c3c).*')) AS two_patterns,
+  (SELECT count(*) FROM lwalk_plain
+     WHERE regexp_full_match(word, '.*(ghi|xyz).*')) AS nothing;
+
+
+statement ok
+CREATE VIEW lwalk_found AS
+SELECT
+  (SELECT count(*) || ' ' || sum(id) FROM lwalk_idx
+     WHERE word @@ ts_regexp('.*(abc|1f3|77e).*')) AS infixes,
+  (SELECT count(*) || ' ' || sum(id) FROM lwalk_idx
+     WHERE word @@ ts_like('%abcd%')) AS literal,
+  (SELECT count(*) || ' ' || sum(id) FROM lwalk_idx
+     WHERE word @@ ts_regexp('[02468].*[ace]')) AS some_prefixes,
+  (SELECT count(*) || ' ' || sum(id) FROM lwalk_idx
+     WHERE word @@ ts_regexp('a.*(00|11).*')) AS one_prefix,
+  (SELECT count(*) || ' ' || sum(id) FROM lwalk_idx
+     WHERE word @@ ts_regexp('.*(abc|1f3|77e).*') AND id < 60000
+        OR word @@ ts_regexp('.*(5a5|c3c).*')) AS two_patterns,
+  (SELECT count(*) FROM lwalk_idx
+     WHERE word @@ ts_regexp('.*(ghi|xyz).*')) AS nothing;
+
+
+query
+SELECT * FROM lwalk_expected;
+----
+infixes	literal	some_prefixes	one_prefix	two_patterns	nothing
+2633 161780650	53 3443926	6851 409990803	1510 91789770	3038 147412020	0
+
+
+statement ok
+SET threads = 1;
+
+
+query
+SELECT * FROM lwalk_found;
+----
+infixes	literal	some_prefixes	one_prefix	two_patterns	nothing
+2633 161780650	53 3443926	6851 409990803	1510 91789770	3038 147412020	0
+
+
+statement ok
+SET threads = 8;
+
+
+query
+SELECT * FROM lwalk_found;
+----
+infixes	literal	some_prefixes	one_prefix	two_patterns	nothing
+2633 161780650	53 3443926	6851 409990803	1510 91789770	3038 147412020	0
+
+
+query
+SELECT count(*), sum(id), round(sum(score)::NUMERIC, 2) AS score
+FROM (SELECT id, BM25(lwalk_idx.tableoid) AS score
+      FROM lwalk_idx
+      WHERE body @@ ts_regexp('.*(abc|1f3|77e).*'));
+----
+count	sum	score
+5217	321208809	5217.00
+
+
+query
+SELECT count(*), sum(id), sum(len(places) // 2) AS places
+FROM (SELECT id, ts_offsets(body) AS places
+      FROM lwalk_idx
+      WHERE body @@ ts_regexp('.*(abc|1f3|77e).*'));
+----
+count	sum	places
+5217	321208809	5274
+
+
+query
+SELECT count(*), sum(id), sum(len(regexp_extract_all(body, '[0-9a-f]*(?:abc|1f3|77e)[0-9a-f]*'))) AS places
+FROM lwalk_plain
+WHERE regexp_matches(body, 'abc|1f3|77e');
+----
+count	sum	places
+5217	321208809	5274
+
+
+# a pattern that stands for one word of a phrase
+
+statement ok
+CREATE VIEW lwalk_phrases_expected AS
+SELECT
+  (SELECT count(*) || ' ' || sum(id) FROM lwalk_plain
+     WHERE regexp_matches(body, 'ab c')) AS both,
+  (SELECT count(*) || ' ' || sum(id) FROM lwalk_plain
+     WHERE regexp_matches(body, '(abc|1f3)[0-9a-f]* 7')) AS first,
+  (SELECT count(*) || ' ' || sum(id) FROM lwalk_plain
+     WHERE regexp_matches(body, '^c.* [0-9a-f]*77e')) AS last,
+  (SELECT count(*) || ' ' || sum(id) FROM lwalk_plain
+     WHERE regexp_matches(body, 'ab c|^c.*ab$')) AS either_order;
+
+
+statement ok
+CREATE VIEW lwalk_phrases_found AS
+SELECT
+  (SELECT count(*) || ' ' || sum(id) FROM lwalk_idx
+     WHERE body @@ (ts_like('%ab') ## ts_like('c%'))) AS both,
+  (SELECT count(*) || ' ' || sum(id) FROM lwalk_idx
+     WHERE body @@ (ts_regexp('.*(abc|1f3).*') ## ts_like('7%'))) AS first,
+  (SELECT count(*) || ' ' || sum(id) FROM lwalk_idx
+     WHERE body @@ (ts_starts_with('c') ## ts_like('%77e%'))) AS last,
+  (SELECT count(*) || ' ' || sum(id) FROM lwalk_idx
+     WHERE body @@ to_tsquery('"*ab c*"~2')) AS either_order;
+
+
+statement ok
+CREATE VIEW lwalk_phrases_other AS
+SELECT
+  (SELECT count(*) || ' ' || sum(id) FROM lwalk_text_idx
+     WHERE body @@ (ts_like('%ab') ## ts_like('c%'))) AS without_positions,
+  (SELECT count(*) || ' ' || sum(id) FROM lwalk_pair_idx
+     WHERE body @@ (ts_like('%ab') ## ts_like('c%'))) AS shingles;
+
+
+query
+SELECT * FROM lwalk_phrases_expected;
+----
+both	first	last	either_order
+34 2064582	111 7177886	48 3019237	65 4056029
+
+
+foreach threads 1 8
+
+
+statement ok
+SET threads = ${threads};
+
+
+query
+SELECT * FROM lwalk_phrases_found;
+----
+both	first	last	either_order
+34 2064582	111 7177886	48 3019237	65 4056029
+
+
+query
+SELECT * FROM lwalk_phrases_other;
+----
+without_positions	shingles
+34 2064582	34 2064582
+
+
+endloop

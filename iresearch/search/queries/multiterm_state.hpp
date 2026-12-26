@@ -69,6 +69,22 @@ class MultiTermState {
     _positions.push_back(positions);
   }
 
+  void Append(std::span<const MultiTermState> parts) {
+    size_t terms = _terms.size();
+    size_t positions = _positions.size();
+    for (const auto& part : parts) {
+      terms += part._terms.size();
+      positions += part._positions.size();
+    }
+    _terms.reserve(terms);
+    _positions.reserve(positions);
+    for (const auto& part : parts) {
+      _terms.insert(_terms.end(), part._terms.begin(), part._terms.end());
+      _positions.insert(_positions.end(), part._positions.begin(),
+                        part._positions.end());
+    }
+  }
+
   auto& Terms() noexcept { return _terms; }
   const auto& Terms() const noexcept { return _terms; }
   auto TermsSize() const { return _terms.size(); }

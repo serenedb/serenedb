@@ -511,6 +511,14 @@ struct SeekTermIterator : TermIterator {
   // read the block after it to have somewhere to stand. Every exact-match
   // filter goes through here for that reason.
   virtual bool seek(bytes_view value) = 0;
+
+  virtual void Limit(uint32_t /*loads*/) {}
+
+  virtual uint32_t Rest() const noexcept { return 0; }
+
+  virtual ptr Part(size_t /*part*/, size_t /*parts*/) const {
+    SDB_UNREACHABLE();
+  }
 };
 
 // Position iterator to the specified min term or to the next term

@@ -59,4 +59,13 @@ struct FilterVisitor {
   virtual bool Visit(score_t boost) = 0;
 };
 
+inline void VisitTerms(const SegmentView& segment, const TermReader& field,
+                       SeekTermIterator& terms, FilterVisitor& visitor) {
+  if (!terms.next()) {
+    return;
+  }
+  visitor.Prepare(segment, field, terms);
+  VisitTerms(terms, visitor);
+}
+
 }  // namespace irs

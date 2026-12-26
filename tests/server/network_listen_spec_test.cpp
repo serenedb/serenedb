@@ -37,6 +37,7 @@
 
 using namespace sdb;
 using namespace sdb::network;
+using irs::pg::SslMode;
 
 namespace {
 

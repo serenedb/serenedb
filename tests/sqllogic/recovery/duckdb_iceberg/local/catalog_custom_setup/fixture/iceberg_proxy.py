@@ -20,15 +20,18 @@ BUCKET = os.environ["MINIO_BUCKET"]
 WAREHOUSE = f"/{BUCKET}/warehouse/"
 ROOT = "vended_credentials_refresh/"
 URL = Path("proxy.url")
+KEYS_ENDPOINT = "GET /v1/{prefix}/namespaces/{namespace}/tables/{table}/credentials"
 TABLES = {
     "empty_table": "SCAN",
     "vended_refresh_table": "TABLE_SCAN",
     "vended_mixed_delete_refresh_a": "MIXED_REFRESH_A",
     "vended_mixed_delete_refresh_b": "MIXED_REFRESH_B",
     **{f"vended_{name}_refresh": name.upper() for name in
-       ("init", "range", "head", "get", "put", "post", "list", "delete", "direct_delete", "same_bad", "range_fail")},
+       ("init", "range", "head", "get", "put", "post", "list", "delete", "direct_delete", "same_bad", "range_fail",
+        "soon", "soon_fail")},
 }
 REFRESHED = set()
+ENDS = {}
 SIGNER = S3SigV4Auth(Credentials(os.environ["MINIO_ACCESS_KEY"], os.environ["MINIO_SECRET_KEY"]), "s3", "us-east-1")
 
 
@@ -56,6 +59,10 @@ def seed_files():
         data = large if name.startswith("range") else tiny
         status, _, _ = storage("PUT", WAREHOUSE + ROOT + name + "/data.parquet", {}, data)
         assert status == 200, (name, status)
+    for name in ("soon", "soon_fail"):
+        for i in range(8):
+            status, _, _ = storage("PUT", WAREHOUSE + ROOT + f"{name}/data_{i}.parquet", {}, tiny)
+            assert status == 200, (name, status)
 
 
 def vend(name):
@@ -69,12 +76,16 @@ def vend(name):
         if name not in ("SCAN", "DIRECT_DELETE"):
             prefix += ROOT + name.lower()
         key_id = ("NEW_" if name in REFRESHED and name != "SAME_BAD" else "OLD_") + name + "_KEY"
+    ends = {}
+    if name.startswith("SOON"):
+        ends["s3.session-token-expires-at-ms"] = str(ENDS.setdefault(name, int(time.time() * 1000) + 240_000))
     return {"prefix": prefix, "config": {
         "s3.access-key-id": key_id,
         "s3.secret-access-key": key_id + "_SECRET",
         "s3.region": "us-east-1",
         "s3.endpoint": "http://" + S3,
         "s3.path-style-access": "true",
+        **ends,
     }}
 
 
@@ -106,7 +117,7 @@ def reject(key, method, path, query, ranged, body):
         "POST": method == "POST" and "uploads" in query,
         "LIST": method == "GET" and "list-type" in query,
         "DELETE": method == "POST" and "delete" in query,
-        "DIRECT_DELETE": method == "DELETE",
+        "DIRECT_DELETE": method == "POST" and "delete" in query,
         "SAME_BAD": True,
         "RANGE_FAIL": method == "GET" and ranged,
     }.get(name):
@@ -126,9 +137,15 @@ class Proxy(BaseHTTPRequestHandler):
         if name == "DIRECT_DELETE" and self.command == "POST" and b"add-snapshot" in body:
             return json_response(500, {"error": {"message": "forced direct delete refresh rollback",
                                                   "type": "TestFailure", "code": 500, "stack": []}})
+        if name == "SOON_FAIL" and table[2]:
+            return json_response(500, {"error": {"message": "no keys at the moment",
+                                                  "type": "TestFailure", "code": 500, "stack": []}})
         if name and self.command == "GET" and table[2]:
             return json_response(200, {"storage-credentials": [vend(name)]})
         result = forward(REST, self.command, path, headers, body)
+        if urlsplit(path).path == "/v1/config" and result[0] == 200:
+            config = json.loads(result[2])
+            return json_response(200, {**config, "endpoints": [*config["endpoints"], KEYS_ENDPOINT]})
         if name and self.command == "GET" and result[0] == 200:
             return json_response(200, {**json.loads(result[2]), "storage-credentials": [vend(name)]})
         return result

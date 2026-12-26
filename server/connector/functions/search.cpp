@@ -22,8 +22,6 @@
 
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
-#include <iresearch/catalog/catalog_entry_retriever.hpp>
-#include <iresearch/catalog/entry_lookup_info.hpp>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/extension_type_info.hpp>
 #include <iresearch/common/types/vector.hpp>
@@ -37,20 +35,17 @@
 #include <iresearch/function/cast/default_casts.hpp>
 #include <iresearch/function/function_set.hpp>
 #include <iresearch/function/scalar_function.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/settings.hpp>
 #include <iresearch/optimizer/optimizer_pass.hpp>
+#include <iresearch/parser/qualified_name.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
-#include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/planner/logical_operator_visitor.hpp>
+#include <iresearch/search/scorers/scorer_options.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
 #include <iresearch/utils/utf8_utils.hpp>
 
-#include "catalog/entry/inverted_index.h"
-#include "catalog/entry/tokenizer.h"
 #include "connector/explain_output.h"
 #include "connector/functions/minhash.h"
 #include "connector/functions/tokenizer_functions.h"
@@ -60,6 +55,7 @@
 #include "connector/functions/ts_offsets.h"
 #include "connector/functions/ts_query.h"
 #include "connector/functions/ts_query_codec.h"
+#include "pg/tsdictionary.h"
 
 namespace sdb::connector {
 
@@ -142,7 +138,7 @@ void RegisterTsDictFunctions(duckdb::BuiltinFunctions& loader) {
 }
 
 void RegisterScorerFunctions(duckdb::BuiltinFunctions& loader) {
-  using S = catalog::ScorerOptions;
+  using S = irs::ScorerOptions;
   using LT = duckdb::LogicalType;
   struct Scorer {
     std::string_view name;
@@ -316,65 +312,34 @@ bool IsSearchStub(const duckdb::BoundFunctionExpression& call) {
          });
 }
 
-duckdb::optional_ptr<catalog::TokenizerCatalogEntry> FindTokenizer(
-  duckdb::ClientContext& context, const duckdb::RoleAccess& role,
-  duckdb::optional_ptr<const std::vector<duckdb::CatalogSearchEntry>>
-    search_path,
-  std::string_view name) {
-  duckdb::CatalogEntryRetriever retriever{context, role};
-  if (search_path) {
-    retriever.ReplaceSearchPath(*search_path);
-  }
-  auto dict = retriever.GetEntry(
-    duckdb::AclMode::NoRights,
-    duckdb::EntryLookupInfo{
-      duckdb::CatalogType::TOKENIZER_ENTRY,
-      duckdb::QualifiedName::Parse(
-        name,
-        duckdb::Settings::Get<duckdb::PreserveIdentifierCaseSetting>(context))},
-    duckdb::OnEntryNotFound::RETURN_NULL);
-  if (!dict) {
-    return nullptr;
-  }
-  return &dict->Cast<catalog::TokenizerCatalogEntry>();
+const catalog::Object* FindDictionary(duckdb::ClientContext& context,
+                                      const catalog::RunScope* scope,
+                                      std::string_view name) {
+  const auto parsed = duckdb::QualifiedName::Parse(name);
+  return catalog::RunLookup(context, scope)
+    .Find(catalog::NameSet::Dictionaries, {.name = parsed});
 }
 
-catalog::Tokenizer::TokenizerWrapper AcquireTokenizer(
-  duckdb::ClientContext& context, const duckdb::RoleAccess& role,
-  duckdb::optional_ptr<const std::vector<duckdb::CatalogSearchEntry>>
-    search_path,
+irs::analysis::TokenizerPool::Lease AcquireTokenizer(
+  duckdb::ClientContext& context, const catalog::RunScope* scope,
   std::string_view name, const duckdb::LogicalType& input) {
-  const auto dict = FindTokenizer(context, role, search_path, name);
-  if (!dict) {
+  const auto* dictionary = FindDictionary(context, scope, name);
+  if (!dictionary) {
     return {};
   }
-  return irs::analysis::TokenizerPool::Acquire(dict->Bind(context, input),
-                                               context);
+  return irs::analysis::TokenizerPool::Acquire(
+    pg::PoolOf(context, *dictionary, input), context);
 }
 
-duckdb::optional_ptr<catalog::TokenizerCatalogEntry> BindDictionary(
-  duckdb::BindScalarFunctionInput& input, std::string_view name) {
-  const duckdb::EntryLookupInfo lookup{
-    duckdb::CatalogType::TOKENIZER_ENTRY,
-    duckdb::QualifiedName::Parse(
-      name, duckdb::Settings::Get<duckdb::PreserveIdentifierCaseSetting>(
-              input.GetClientContext()))};
-  auto entry =
-    input.HasBinder()
-      ? input.GetBinder().EntryRetriever().GetEntry(
-          duckdb::AclMode::NoRights, lookup,
-          duckdb::OnEntryNotFound::RETURN_NULL)
-      : duckdb::CatalogEntryRetriever{input.GetClientContext()}.GetEntry(
-          duckdb::AclMode::NoRights, lookup,
-          duckdb::OnEntryNotFound::RETURN_NULL);
-  if (!entry) {
-    return nullptr;
-  }
-  return &entry->Cast<catalog::TokenizerCatalogEntry>();
+const catalog::Object* BindDictionary(duckdb::BindScalarFunctionInput& input,
+                                      std::string_view name) {
+  return input.HasBinder()
+           ? input.GetBinder().FindNamed(catalog::NameSet::Dictionaries, name,
+                                         catalog::AclMode::NoRights)
+           : FindDictionary(input.GetClientContext(), nullptr, name);
 }
 
-void RegisterSearchFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::BuiltinFunctions loader(db);
+void RegisterSearchFunctions(duckdb::BuiltinFunctions& loader) {
   RegisterScorerFunctions(loader);
   RegisterPositionFunctions(loader);
   RegisterGeoFunctions(loader);

@@ -1082,6 +1082,10 @@ struct Outputs {
   }
 
   bool RowsPayWhole(const RowsAsked& asked) {
+    if (asked.few && strings.room &&
+        strings.entries.header.row_count > 2 * STANDARD_VECTOR_SIZE) {
+      return false;
+    }
     const bool encoded = ReadsEncoded(asked);
     if (kSlices && encoded) {
       return HeadsPay(asked);

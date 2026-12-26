@@ -86,7 +86,8 @@ struct GatherBands {
 GatherBands BandsFor(const codecs::DecompressionFunction& function,
                      duckdb::CompressionType codec,
                      const duckdb::LogicalType& type) noexcept {
-  if (function.prefix_bytes && codecs::ShapeOf(codec) == codecs::Shape::Plain) {
+  if (function.prefix_bytes && codecs::IsText(codec) &&
+      codecs::ShapeOf(codec) == codecs::Shape::Plain) {
     return {0, 200};
   }
   const bool text = type.InternalType() == duckdb::PhysicalType::VARCHAR;
@@ -988,7 +989,8 @@ void ColumnReader::SelectAcross(ScanState& s,
                                 duckdb::Vector& out, duckdb::idx_t at) const {
   out.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
   auto& piece = column_internal::Allocated(s.piece);
-  s.st.few_rows = hits * 4 < span && FewRuns(sel, hits, span);
+  s.st.few_rows =
+    hits * 4 < span && ReadShare(s) * 4 < 1 && FewRuns(sel, hits, span);
   duckdb::idx_t row = 0;
   for (duckdb::idx_t i = 0; i < hits;) {
     SkipRows(s, sel.get_index(i) - row);

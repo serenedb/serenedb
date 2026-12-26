@@ -9,14 +9,14 @@ CREATE TABLE tbl1 (
 );
 
 #Generated column references a foreign key directly
-statement error Failed to create foreign key: referenced column "b" is a generated column
+statement error (Failed to create foreign key: referenced column "b" is a generated column|foreign key constraints on virtual generated columns are not supported)
 CREATE TABLE tbl2 (
 	a INTEGER,
 	b AS (a) REFERENCES tbl1(a),
 );
 
 #Creating a foreign key constraint on a generated column
-statement error Failed to create foreign key: referenced column "b" is a generated column
+statement error (Failed to create foreign key: referenced column "b" is a generated column|foreign key constraints on virtual generated columns are not supported)
 CREATE TABLE tbl2 (
 	a INTEGER,
 	b AS (a),
@@ -49,7 +49,7 @@ CREATE TABLE tbl3 (
 	FOREIGN KEY (a) REFERENCES tbl2 (also_price)
 );
 ----
-<REGEX>:.*Failed to create foreign key.*
+<REGEX>:.*(Failed to create foreign key|there is no unique constraint matching given keys for referenced table "tbl2").*
 
 
 #Show that normal uses of FOREIGN_KEY constraint work mixed with generated columns

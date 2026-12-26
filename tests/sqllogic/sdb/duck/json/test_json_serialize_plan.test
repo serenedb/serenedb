@@ -89,7 +89,7 @@ SELECT json_serialize_plan('SELECT AND LAUNCH ROCKETS WHERE 1 = 1');
 # Example with binding error
 # The binding error message "did you mean table xyz" is not deterministic, so use a LIKE here.
 query
-SELECT json_serialize_plan('SELECT * FROM nonexistent_table') LIKE '%Table with name nonexistent_table does not exist%';
+SELECT json_serialize_plan('SELECT * FROM nonexistent_table') LIKE '%relation %nonexistent_table% does not exist%';
 ----
 t
 
@@ -101,11 +101,10 @@ SELECT json_serialize_plan('SELECT 42', format := true) LIKE '{' || chr(10) || '
 ----
 t
 
-# serened's json() of a JSON value returns NULL: https://github.com/serenedb/serenedb/issues/3689
 query
 SELECT json(json_serialize_plan('SELECT 42', format := true)) = json_serialize_plan('SELECT 42');
 ----
-NULL
+t
 
 statement ok
 CREATE TABLE moods (m ENUM('sad', 'ok', 'happy'));

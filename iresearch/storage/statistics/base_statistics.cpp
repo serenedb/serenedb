@@ -54,8 +54,7 @@ void BaseStatistics::Construct(BaseStatistics &stats, LogicalType type) {
 	}
 }
 
-BaseStatistics::~BaseStatistics() {
-}
+BaseStatistics::~BaseStatistics() = default;
 
 BaseStatistics::BaseStatistics(BaseStatistics &&other) noexcept {
 	std::swap(type, other.type);

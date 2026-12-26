@@ -134,7 +134,7 @@ connection c_bab user=cci2_babsky password=cci2_babsky_pw
 statement error
 SELECT clickclack FROM cci2_iceberg;
 ----
-db error: ERROR: Table with name cci2_iceberg does not exist!<slt:ignore>
+db error: ERROR: relation "cci2_iceberg" does not exist<slt:ignore>
 
 
 # ============================================================================

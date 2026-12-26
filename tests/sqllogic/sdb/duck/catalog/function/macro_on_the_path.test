@@ -1,0 +1,96 @@
+show-column-names false
+
+statement ok
+CREATE SCHEMA mp_1;
+
+statement ok
+CREATE SCHEMA mp_2;
+
+statement ok
+CREATE MACRO mp_1.f(x) AS 'macro';
+
+statement ok
+CREATE FUNCTION mp_2.f(int) RETURNS text LANGUAGE sql AS 'SELECT ''function''';
+
+statement ok
+CREATE MACRO mp_1.g(x bigint) AS 'bigint';
+
+statement ok
+CREATE MACRO mp_2.g(x int) AS 'int';
+
+statement ok
+CREATE MACRO mp_1.upper(x) AS 'mine';
+
+statement ok
+CREATE MACRO mp_1.range(n) AS TABLE SELECT 42 AS i;
+
+statement ok
+CREATE MACRO mp_1.h(x int) AS 'typed', (x) AS 'any';
+
+# a macro without types comes first: nothing behind it takes its calls
+statement ok
+SET search_path = mp_1, mp_2;
+
+query
+SELECT f(1), f('a'::text), g(1), g(1::bigint), h(1), h('a'::text);
+----
+macro	macro	int	bigint	typed	any
+
+# and it never takes a call from a function before it
+statement ok
+SET search_path = mp_2, mp_1;
+
+query
+SELECT f(1), f('a'::text), g(1), g(1::bigint);
+----
+function	macro	int	bigint
+
+# the built-in functions are before every schema of the path that doesn't name pg_catalog
+query
+SELECT upper('a'), count(*) FROM range(3);
+----
+A	3
+
+statement ok
+SET search_path = mp_1, pg_catalog;
+
+query
+SELECT upper('a'), pg_catalog.upper('a');
+----
+mine	A
+
+query
+SELECT i FROM range(3);
+----
+42
+
+query
+SELECT count(*) FROM pg_catalog.range(3);
+----
+3
+
+statement ok
+RESET search_path;
+
+statement ok
+DROP SCHEMA mp_1 CASCADE;
+
+statement ok
+DROP SCHEMA mp_2 CASCADE;
+
+# histogram is a built-in aggregate and a built-in table macro of the same schema
+query
+SELECT map_values(histogram(n, [1, 2])) FROM range(3) t(n);
+----
+{2,1}
+
+statement ok
+CREATE TABLE mp_rows AS SELECT n FROM range(3) t(n);
+
+query
+SELECT sum(count)::int FROM histogram('mp_rows', n);
+----
+3
+
+statement ok
+DROP TABLE mp_rows;

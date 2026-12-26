@@ -13,8 +13,7 @@ SimpleBufferedData::SimpleBufferedData(ClientContext &context, ResultLifetime li
       buffered_count(0), buffer_size(total_buffer_size) {
 }
 
-SimpleBufferedData::~SimpleBufferedData() {
-}
+SimpleBufferedData::~SimpleBufferedData() = default;
 
 bool SimpleBufferedData::BufferSaturated() {
 	absl::MutexLock lock(glock);

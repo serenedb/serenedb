@@ -1,6 +1,8 @@
+#include "iresearch/common/bind_helpers.hpp"
 #include "iresearch/common/enums/role_capability.hpp"
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/multi_file/multi_file_data.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
@@ -187,6 +189,7 @@ public:
 	                       std::vector<LogicalType> &return_types, std::vector<Identifier> &names,
 	                       std::unique_ptr<TableFunctionMultiFileWrapper> interface_p,
 	                       std::shared_ptr<MultiFileList> expanded = nullptr) {
+		BindTypeNames(input);
 		auto interface = std::move(interface_p);
 		auto multi_file_reader = MultiFileReader::Create(input.table_function);
 
@@ -380,6 +383,7 @@ public:
 			current_reader_data.file_state = MultiFileFileState::OPEN;
 			return true;
 		} catch (...) {
+			SDB_PARK_ONCE_ON_FAILURE("pause_failed_file_open");
 			parallel_lock.lock();
 			global_state.error_opening_file = true;
 			throw;
@@ -559,6 +563,7 @@ public:
 		};
 		while (still_opening()) {
 			parallel_lock.unlock();
+			SDB_PARK_ONCE_ON_FAILURE("pause_async_open_wait");
 			// the open may be queued behind other async work or the async pool may be gone, so run tasks inline
 			const bool ran_task = read_ahead.TryRunPendingTask();
 			parallel_lock.lock();
@@ -2278,7 +2283,7 @@ std::unique_ptr<FunctionData> TableFunctionMultiFileWrapper::MultiFileBindCopyRu
 	interface->copy_rules = std::move(rules);
 	auto parsed = input.info.Copy();
 	parsed->options.clear();
-	CopyFromFunctionBindInput parsed_input(*parsed, input.tf, input.table);
+	CopyFromFunctionBindInput parsed_input {*parsed, input.tf, input.relation, input.binder};
 	return MultiFileFunction::MultiFileBindCopyInterface(context, parsed_input, expected_names, expected_types,
 	                                                     std::move(interface));
 }
@@ -2310,10 +2315,6 @@ public:
 	bool MinMaxIsExact(const StorageIndex &storage_index) final {
 		return !bind_data.IsHivePartitioningColumn(storage_index.GetPrimaryIndex()) &&
 		       file->MinMaxIsExact(storage_index);
-	}
-
-	bool HasPendingWrites() final {
-		return file->HasPendingWrites();
 	}
 
 private:

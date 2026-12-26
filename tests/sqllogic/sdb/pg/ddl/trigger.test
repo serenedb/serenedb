@@ -1,15 +1,6 @@
-# Triggers on serenedb relations. The rows of a Transactional table are a duckdb
-# store table, and duckdb resolves a bound scan's table from the scan itself --
-# which is the store table, not the relation the user named. A trigger hangs off
-# the relation, so every step here (CREATE, the DML that fires it, DROP, and the
-# catalog projection) has to reach the named entry: creating it against the
-# store table put it in a schema the user cannot address, made DROP TRIGGER
-# report it missing, and left sdb_triggers() empty.
-#
-# Search-backed tables take triggers too. Trigger expansion reads the affected
-# rows through RETURNING, which the search write operators now project, so both
-# granularities fire -- the row trigger reads OLD off the deleted row and the
-# statement trigger leaves the affected-row count alone.
+# Triggers on serenedb relations: CREATE, the DML that fires them, DROP, and
+# sdb_triggers(). Both granularities fire, the row trigger reads OLD off the
+# deleted row and the statement trigger leaves the affected-row count alone.
 
 
 statement ok
@@ -35,7 +26,7 @@ CREATE TRIGGER trg_upd AFTER UPDATE ON trg_t FOR EACH STATEMENT
   INSERT INTO trg_audit VALUES ('stmt_update', 0);
 
 
-# The projection names the relation and its own schema, not the store table.
+# The projection names the relation and its schema.
 query
 SELECT schema_name, trigger_name, table_name, action_timing,
        event_manipulation, for_each
@@ -69,8 +60,7 @@ stmt_insert	0
 stmt_update	0
 
 
-# The trigger set is shared by every version of the relation, so a reshape that
-# replaces the entry has to carry it. Both an ADD COLUMN and a retype rebuild.
+# The triggers survive every change of the relation.
 statement ok
 ALTER TABLE trg_t ADD COLUMN c INT;
 
@@ -98,8 +88,7 @@ tag	a
 row_delete	2
 
 
-# DROP TRIGGER resolves the relation by name; it used to look at an entry that
-# never held the trigger and report every one of them missing.
+# DROP TRIGGER finds the trigger on the table that it names.
 statement ok
 DROP TRIGGER trg_upd ON trg_t;
 
@@ -127,10 +116,10 @@ DROP TRIGGER IF EXISTS trg_upd ON trg_t;
 statement error
 DROP TRIGGER trg_upd ON trg_t;
 ----
-db error: ERROR: Trigger with name "trg_upd" does not exist on table "trg_t"
+db error: ERROR: trigger "trg_upd" for table "trg_t" does not exist
 
 
-# Upstream duckdb limits, reported through the relation's own name.
+# Kinds of triggers that aren't supported, reported with the relation's name.
 statement error
 CREATE TRIGGER trg_before BEFORE DELETE ON trg_t FOR EACH ROW
   INSERT INTO trg_audit VALUES ('before', OLD.a);
@@ -152,7 +141,7 @@ CREATE TRIGGER trg_norow AFTER DELETE ON trg_t FOR EACH ROW
 db error: ERROR: FOR EACH ROW trigger "trg_norow" on table "trg_t" must reference at least one NEW or OLD column in the trigger body (use FOR EACH STATEMENT if row data is not needed)
 
 
-# Search-backed tables: both granularities, reached through RETURNING.
+# Both granularities, with rows in segments.
 statement ok
 CREATE TABLE trg_s(a INT, b TEXT);
 
@@ -212,8 +201,7 @@ statement ok
 DROP TRIGGER trg_srow ON trg_s;
 
 
-# A relation that owns no trigger by that name reports it missing rather than
-# failing the cast that used to reach past the entry.
+# A relation that owns no trigger by that name reports it missing.
 statement ok
 DROP TRIGGER IF EXISTS trg_srow ON trg_s;
 

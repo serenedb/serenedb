@@ -48,8 +48,7 @@ enum class TreeRenderType {
 //! the sink can render it as plain text, print it directly, or apply syntax highlighting.
 class BaseTreeRenderer {
 public:
-	virtual ~BaseTreeRenderer() {
-	}
+	virtual ~BaseTreeRenderer() = default;
 
 	virtual void Render(std::string_view text, TreeRenderType type) = 0;
 

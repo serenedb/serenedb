@@ -296,7 +296,7 @@ std::unique_ptr<GlobalTableFunctionState> TestVectorTypesInit(ClientContext &con
 
 	auto result = std::make_unique<TestVectorTypesData>();
 
-	auto test_types = TestAllTypesFun::GetTestTypes();
+	auto test_types = TestTypes();
 
 	std::map<LogicalTypeId, TestType> test_type_map;
 	for (auto &test_type : test_types) {
@@ -310,12 +310,12 @@ std::unique_ptr<GlobalTableFunctionState> TestVectorTypesInit(ClientContext &con
 	TestVectorDictionary::Generate(info);
 	TestVectorSequence::Generate(info);
 	for (auto &entry : result->entries) {
-		entry->Verify(context);
+		entry->Verify();
 	}
 	if (bind_data.all_flat) {
 		for (auto &entry : result->entries) {
 			entry->Flatten();
-			entry->Verify(context);
+			entry->Verify();
 		}
 	}
 	return std::move(result);
@@ -340,7 +340,7 @@ static double TestVectorTypesProgress(ClientContext &context, const FunctionData
 	return 100.0 * static_cast<double>(data.offset) / static_cast<double>(data.entries.size());
 }
 
-void TestVectorTypesFun::RegisterFunction(BuiltinFunctions &set) {
+TableFunction TestVectorTypes() {
 	TableFunction test_vector_types("test_vector_types",
 	                                FunctionSignature().AddPositionalOnly("column", LogicalType::ANY),
 	                                TestVectorTypesFunction, TestVectorTypesBind, TestVectorTypesInit);
@@ -348,8 +348,7 @@ void TestVectorTypesFun::RegisterFunction(BuiltinFunctions &set) {
 	    .AddArgs("args", LogicalType::ANY)
 	    .WithTypedKwargs("options", [](TypedKwargs &options) { options.Add("all_flat", LogicalType::BOOLEAN); });
 	test_vector_types.table_scan_progress = TestVectorTypesProgress;
-
-	set.AddFunction(std::move(test_vector_types));
+	return test_vector_types;
 }
 
 } // namespace duckdb

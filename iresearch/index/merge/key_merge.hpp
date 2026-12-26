@@ -42,6 +42,17 @@ struct KeyColumn {
   duckdb::LogicalType type;
 };
 
+struct MergeKeys {
+  MergeKeys(const MergeDocMap& doc_map, std::span<const SortKey> spec);
+
+  std::vector<KeyColumn> columns;
+  std::vector<duckdb::LogicalType> types;
+  std::vector<duckdb::OrderModifiers> modifiers;
+};
+
+std::vector<size_t> OrderByFirstRow(const MergeDocMap& doc_map,
+                                    std::span<const SortKey> spec);
+
 class KeyOrder {
  public:
   static constexpr uint64_t kNotIsolated = std::numeric_limits<uint64_t>::max();
@@ -71,7 +82,10 @@ class KeyOrder {
 
   KeyOrder(MergeDocMap& doc_map, const std::vector<SortKey>& spec,
            const duckdb::GlobalObjectCache::Scope* cache, bool presorted = true)
-    : _doc_map{doc_map}, _spec{spec}, _cache{cache}, _presorted{presorted} {}
+    : _doc_map{doc_map},
+      _keys{doc_map, spec},
+      _cache{cache},
+      _presorted{presorted} {}
 
   KeyOrder(const KeyOrder&) = delete;
   KeyOrder& operator=(const KeyOrder&) = delete;
@@ -126,7 +140,7 @@ class KeyOrder {
   void IsolateInputs();
 
   MergeDocMap& _doc_map;
-  const std::vector<SortKey>& _spec;
+  MergeKeys _keys;
   const duckdb::GlobalObjectCache::Scope* _cache;
   bool _presorted;
   bool _permuted = false;
@@ -136,9 +150,6 @@ class KeyOrder {
   uint64_t _key_row_bytes = 0;
   uint64_t _cursor_row_bytes = 0;
   uint64_t _expand_bytes = 0;
-  std::vector<KeyColumn> _keys;
-  std::vector<duckdb::LogicalType> _types;
-  std::vector<duckdb::OrderModifiers> _modifiers;
   std::vector<Phase> _phases;
   std::optional<duckdb::PresortedMerge> _merge;
   std::optional<duckdb::PresortedPartitionState> _partition;

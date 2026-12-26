@@ -1,0 +1,274 @@
+control substitution on
+
+
+statement ok
+CREATE TABLE rfk_delays_idle_checkpoints (id INT) WITH (compaction_interval = 3600000);
+
+
+statement ok
+CREATE MACRO rfk_left_over() AS (
+  (SELECT count(*) FROM glob('${SDB_DATADIR}/segments/*'))
+  - (SELECT coalesce(sum(value), 0) FROM sdb_metrics WHERE metric = 'num_files'));
+
+
+statement ok
+CREATE TABLE rfk_merged (id INT, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO rfk_merged SELECT i, 'row ' || i FROM range(0, 1000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) rfk_merged;
+
+
+statement ok
+INSERT INTO rfk_merged SELECT i, 'row ' || i FROM range(1000, 2000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) rfk_merged;
+
+
+statement ok
+CREATE TABLE rfk_dropped (id INT, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO rfk_dropped SELECT i, 'row ' || i FROM range(0, 1000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) rfk_dropped;
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+CREATE TEMP TABLE rfk_named AS SELECT file FROM glob('${SDB_DATADIR}/segments/*');
+
+
+statement ok
+CREATE TABLE rfk_not_named (id INT, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO rfk_not_named SELECT i, 'row ' || i FROM range(0, 1000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) rfk_not_named;
+
+
+statement ok
+CREATE TEMP TABLE rfk_not_named_files AS SELECT file FROM glob('${SDB_DATADIR}/segments/*')
+  WHERE file NOT IN (SELECT file FROM rfk_named);
+
+
+query
+SELECT (SELECT count(*) FROM rfk_named) > 0 AS named, (SELECT count(*) FROM rfk_not_named_files) > 0 AS not_named;
+----
+named	not_named
+t	t
+
+
+statement ok
+VACUUM (COMPACT_TABLE) rfk_merged;
+
+
+statement ok
+DROP TABLE rfk_dropped;
+
+
+statement ok
+DROP TABLE rfk_not_named;
+
+
+query ok retry 40 backoff 250ms
+SELECT count(*) AS not_named_left FROM glob('${SDB_DATADIR}/segments/*')
+WHERE file IN (SELECT file FROM rfk_not_named_files);
+----
+not_named_left
+0
+
+
+query
+SELECT count(*) = (SELECT count(*) FROM rfk_named) AS all_named_kept FROM glob('${SDB_DATADIR}/segments/*')
+WHERE file IN (SELECT file FROM rfk_named);
+----
+all_named_kept
+t
+
+
+statement ok
+CREATE TEMP TABLE rfk_named_by_failed AS SELECT file FROM glob('${SDB_DATADIR}/segments/*')
+  WHERE file NOT IN (SELECT file FROM rfk_named);
+
+
+statement ok
+SET sdb_faults = 'fail_log_snapshot_write';
+
+
+statement error
+CHECKPOINT;
+----
+db error: ERROR: could not write the log snapshot
+
+
+statement ok
+SET sdb_faults = '-fail_log_snapshot_write';
+
+
+statement ok
+INSERT INTO rfk_merged SELECT i, 'row ' || i FROM range(2000, 3000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) rfk_merged;
+
+
+statement ok
+DELETE FROM rfk_not_named_files;
+
+
+statement ok
+INSERT INTO rfk_not_named_files SELECT file FROM glob('${SDB_DATADIR}/segments/*')
+WHERE file NOT IN (SELECT file FROM rfk_named) AND file NOT IN (SELECT file FROM rfk_named_by_failed);
+
+
+statement ok
+VACUUM (COMPACT_TABLE) rfk_merged;
+
+
+query ok retry 40 backoff 250ms
+SELECT count(*) AS not_named_left FROM glob('${SDB_DATADIR}/segments/*')
+WHERE file IN (SELECT file FROM rfk_not_named_files);
+----
+not_named_left
+0
+
+
+query
+SELECT (SELECT count(*) FROM rfk_named_by_failed) > 0 AS more_named,
+       count(*) FILTER (WHERE file IN (SELECT file FROM rfk_named)) = (SELECT count(*) FROM rfk_named) AS all_named_kept,
+       count(*) FILTER (WHERE file IN (SELECT file FROM rfk_named_by_failed))
+         = (SELECT count(*) FROM rfk_named_by_failed) AS all_named_by_failed_kept
+FROM glob('${SDB_DATADIR}/segments/*');
+----
+more_named	all_named_kept	all_named_by_failed_kept
+t	t	t
+
+
+statement ok
+CHECKPOINT;
+
+
+query ok retry 40 backoff 250ms
+SELECT rfk_left_over() AS left_over;
+----
+left_over
+0
+
+
+statement ok
+INSERT INTO rfk_merged SELECT i, 'row ' || i FROM range(3000, 4000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) rfk_merged;
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+VACUUM (COMPACT_TABLE) rfk_merged;
+
+
+query
+SELECT rfk_left_over() > 0 AS kept;
+----
+kept
+t
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) AS n, sum(id) AS ids FROM rfk_merged;
+----
+n	ids
+4000	7998000
+
+
+connection after_crash
+query ok retry 40 backoff 250ms
+SELECT rfk_left_over() AS left_over;
+----
+left_over
+0
+
+
+connection after_crash
+statement ok
+INSERT INTO rfk_merged SELECT i, 'row ' || i FROM range(4000, 5000) t(i);
+
+
+connection after_crash
+statement ok
+VACUUM (FLUSH_TABLE) rfk_merged;
+
+
+connection after_crash
+statement ok
+CHECKPOINT;
+
+
+connection after_crash
+statement ok
+VACUUM (COMPACT_TABLE) rfk_merged;
+
+
+connection after_crash
+query
+SELECT rfk_left_over() > 0 AS kept;
+----
+kept
+t
+
+
+connection after_crash
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+
+connection after_crash
+statement error connection closed
+SELECT 1;
+
+
+connection after_stop
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) AS n, sum(id) AS ids FROM rfk_merged;
+----
+n	ids
+5000	12497500
+
+
+connection after_stop
+query
+SELECT rfk_left_over() AS left_over;
+----
+left_over
+0

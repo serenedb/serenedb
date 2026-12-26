@@ -112,7 +112,12 @@ tables
 
 
 connection after_table_drop
-query
+statement ok
+CHECKPOINT;
+
+
+connection after_table_drop
+query ok retry 40 backoff 250ms
 SELECT dlc_files() - dlc_owned()
        - (SELECT coalesce(sum(value), 0) FROM dlc_db.pg_catalog.sdb_metrics WHERE metric = 'num_files') AS leftover;
 ----
@@ -184,6 +189,11 @@ db error: ERROR: database "dlc_db" was dropped by another transaction
 
 
 connection dropper
+statement ok
+CHECKPOINT;
+
+
+connection dropper
 query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT dlc_files() - dlc_owned() AS leftover;
 ----
@@ -240,7 +250,12 @@ databases
 
 
 connection after_database_drop
-query
+statement ok
+CHECKPOINT;
+
+
+connection after_database_drop
+query ok retry 40 backoff 250ms
 SELECT dlc_files() - dlc_owned() AS leftover;
 ----
 leftover

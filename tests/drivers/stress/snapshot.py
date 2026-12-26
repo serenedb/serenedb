@@ -138,12 +138,15 @@ def take(conn, run_tag, datadir=None, scan_artifacts=False):
         # still has its files. Boot's orphan sweep is the real contract, so
         # this only runs where that contract applies: after a restart. Even
         # then the server is still writing out the rows it replayed from the
-        # WAL, and a segment's files are on disk before its store owns them,
-        # so the scan waits for the counts to agree; an orphan never does.
+        # WAL, and a segment's files are on disk before its store owns them;
+        # files the last WAL snapshot names stay until the next one, so the scan
+        # takes checkpoints while it waits for the counts to agree; an orphan
+        # never does.
         if scan_artifacts:
             try:
                 snap.orphan_files = settled_orphans(
-                    lambda: scan_datadir(datadir, owned_files(conn)))
+                    lambda: scan_datadir(datadir, owned_files(conn)),
+                    lambda: conn.execute("CHECKPOINT"))
             except Exception as exc:
                 snap.errors.append(f"store scan failed: {exc}")
     return snap
@@ -152,10 +155,11 @@ def take(conn, run_tag, datadir=None, scan_artifacts=False):
 ORPHAN_SETTLE_S = 60.0
 
 
-def settled_orphans(sample, timeout=ORPHAN_SETTLE_S, poll=0.25):
+def settled_orphans(sample, checkpoint, timeout=ORPHAN_SETTLE_S, poll=0.25):
     deadline = time.monotonic() + timeout
     found = sample()
     while found and time.monotonic() < deadline:
+        checkpoint()
         time.sleep(poll)
         found = sample()
     return found

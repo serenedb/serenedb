@@ -152,7 +152,11 @@ n	hit
 3000	1
 
 connection after_commit_crash
-query
+statement ok
+CHECKPOINT;
+
+connection after_commit_crash
+query ok retry 40 backoff 250ms
 SELECT lx_stale() AS stale;
 ----
 stale
@@ -215,6 +219,10 @@ def
 CREATE INDEX lxs_x ON public.lxs USING inverted (body, id)
 
 connection after_alter_crash
+statement ok
+CHECKPOINT;
+
+connection after_alter_crash
 query ok retry 40 backoff 250ms
 SELECT lx_stale() AS stale;
 ----
@@ -242,6 +250,10 @@ ROLLBACK;
 connection after_alter_crash
 statement ok
 RESET search_backfill_group_bytes;
+
+connection after_alter_crash
+statement ok
+CHECKPOINT;
 
 connection after_alter_crash
 query ok retry 40 backoff 250ms
@@ -327,7 +339,11 @@ hit
 1
 
 connection after_regular_crash
-query
+statement ok
+CHECKPOINT;
+
+connection after_regular_crash
+query ok retry 40 backoff 250ms
 SELECT lx_stale() AS stale;
 ----
 stale

@@ -1972,6 +1972,7 @@ def test_a_secret_replaced_while_a_removal_outside_sessions_reads_it(
                 assert written, fake.keys("bucket")
                 conn.execute(f"SET sdb_faults = '{fault}'")
                 conn.execute("DROP TABLE gone")
+                conn.execute("CHECKPOINT")
 
                 def parked() -> bool:
                     try:

@@ -1,9 +1,9 @@
 control substitution on
 
 # A dropped search table, inverted index or database has its files removed
-# in the background after the commit. A crash in the middle of that removal
-# must leave a data directory that boots without the dropped object and with
-# everything else intact.
+# in the background once the first checkpoint after the drop is stored. A crash
+# in the middle of that removal must leave a data directory that boots without
+# the dropped object and with everything else intact.
 #
 # The fault point stops a removal once it deleted one file of the object, and
 # parks it there; the crash comes while it is parked.
@@ -78,6 +78,10 @@ SET sdb_faults = 'pause_removal_midway';
 
 statement ok
 DROP TABLE dsr_s;
+
+
+statement ok
+CHECKPOINT;
 
 
 statement ok retry 40 backoff 250ms
@@ -164,6 +168,11 @@ SET sdb_faults = 'pause_removal_midway';
 connection after_index
 statement ok
 DROP DATABASE dsr_db;
+
+
+connection after_index
+statement ok
+CHECKPOINT;
 
 
 connection after_index
@@ -267,6 +276,11 @@ COMMIT;
 
 
 connection after_database
+statement ok
+CHECKPOINT;
+
+
+connection after_database
 statement ok retry 40 backoff 250ms
 SET sdb_faults = '-pause_removal_midway:parked';
 
@@ -356,6 +370,11 @@ DROP TABLE dsr_si;
 
 
 connection after_replace
+statement ok
+CHECKPOINT;
+
+
+connection after_replace
 statement ok retry 40 backoff 250ms
 SET sdb_faults = '-pause_removal_midway:parked';
 
@@ -435,6 +454,11 @@ SET sdb_faults = 'pause_removal_midway';
 connection after_search_index
 statement ok
 CREATE OR REPLACE INDEX dsr_ri ON dsr_rv USING inverted (id, body);
+
+
+connection after_search_index
+statement ok
+CHECKPOINT;
 
 
 connection after_search_index
@@ -526,6 +550,11 @@ DROP INDEX dsr_v_idx;
 
 
 connection after_index_replace
+statement ok
+CHECKPOINT;
+
+
+connection after_index_replace
 statement ok retry 40 backoff 250ms
 SET sdb_faults = '-pause_removal_midway:parked';
 
@@ -604,6 +633,11 @@ SET sdb_faults = 'pause_removal_midway';
 connection after_view_index
 statement ok
 DROP TABLE dsr_t2;
+
+
+connection after_view_index
+statement ok
+CHECKPOINT;
 
 
 connection after_view_index
@@ -715,6 +749,11 @@ SET sdb_faults = 'pause_removal_midway';
 connection after_table_with_index
 statement ok
 DROP DATABASE dsr_all;
+
+
+connection after_table_with_index
+statement ok
+CHECKPOINT;
 
 
 connection after_table_with_index

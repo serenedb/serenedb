@@ -2,6 +2,10 @@ control substitution on
 
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+CREATE TABLE rmc_delays_idle_checkpoints (id INT) WITH (compaction_interval = 3600000);
+
+
+statement ok
 CREATE TABLE rmc_gone (id BIGINT PRIMARY KEY, tag TEXT)
   WITH (compaction_interval = 0);
 

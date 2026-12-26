@@ -153,7 +153,7 @@ void Store::Throw(const Call& call, const Failure& failure) const {
   const auto method = http::MethodName(call.method);
   const auto display = Display(call.key);
   if (!failure.Received()) {
-    throw duckdb::IOException("%s error for HTTP %s to '%s'", failure.error,
+    throw duckdb::IOException("%s for HTTP %s to '%s'", failure.error,
                               std::string{method},
                               failure.url.empty() ? display : failure.url);
   }

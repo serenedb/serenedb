@@ -5,7 +5,7 @@ query
 SELECT count(*), bool_and(hex(unhex(t)) = upper(if(n % 2 = 1, '0', '') || t)), sum(octet_length(unhex(t)))
 FROM (SELECT n, substr(repeat('0123456789abcdefABCDEF', 8), 1, n) AS t FROM range(0, 150) r(n));
 ----
-150	true	5625
+150	t	5625
 
 
 query

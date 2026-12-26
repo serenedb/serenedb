@@ -660,7 +660,7 @@ VM_STUBS = {
 case "$*" in *api/token*) echo token ;; *instance-id*) echo i-7 ;; *placement/region*) echo eu-central-1 ;; *) echo data >"$out" ;; esac''',
     "aws": '''case "$*" in *get-parameter*) [[ -n "${NO_CONFIG:-}" ]] && exit 1; cat "$CONFIG" ;; esac''',
     "unzip": 'mkdir -p "${@: -1}/aws"; printf "#!/bin/bash\\n" >"${@: -1}/aws/install"; chmod +x "${@: -1}/aws/install"',
-    "sudo": 'shift 3; exec "$@"', "sha256sum": "cat >/dev/null", "seq": '[[ $1 == 120 ]] && echo 1 || /usr/bin/seq 3', "sleep": "exec /bin/sleep 0.2",
+    "sudo": 'shift 3; exec "$@"', "sha256sum": "cat >/dev/null", "seq": "/usr/bin/seq 3", "sleep": "exec /bin/sleep 0.2",
     "fuser": "exit 1", "tar": "true", "logger": "cat", "tee": "cat", "dpkg": "echo amd64", "pgrep": '[[ -e "$RAN" ]]',
     **{name: "true" for name in ("systemctl", "apt-get", "usermod", "install", "chown", "amazon-cloudwatch-agent-ctl", "shutdown", "rm")},
 }
@@ -697,7 +697,7 @@ def test_a_vm_runs_its_one_job_and_shuts_down(tmp_path):
 
 def test_a_vm_without_a_job_or_without_its_registration_shuts_down_too(tmp_path):
     done, log = run_vm(tmp_path / "idle", job_comes=False)
-    assert "no job came" in done.stdout and log[-1] == "shutdown -h now"
+    assert "no job came in 2 minutes" in done.stdout and log[-1] == "shutdown -h now"
     done, log = run_vm(tmp_path / "unknown", NO_CONFIG="1")
     assert done.returncode != 0 and log[-1] == "shutdown -h now" and not any("run.sh" in line for line in log)
 

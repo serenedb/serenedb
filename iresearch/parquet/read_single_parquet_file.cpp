@@ -643,17 +643,12 @@ bool ParquetScanFunction::ProjectionExpressionPushdown(
   // the file is read with this bind data, and every other bind of it takes the
   // expression from here
   parquet_data.AddProjectionExpression(idx, expression);
-  bind_data.types[idx] = type;
-  bind_data.columns[idx].type = type;
+  TableFunctionMultiFileWrapper::SetColumnType(bind_data, idx, type);
   // the reader of the file was bound before the expression was pushed down -
   // update its types
   reader.types[idx] = type;
   if (idx < reader.columns.size()) {
     reader.columns[idx].type = type;
-  }
-  auto& data = bind_data.bind_data->Cast<TableFunctionMultiFileData>();
-  if (idx < data.options.expected_types.size()) {
-    data.options.expected_types[idx] = type;
   }
   return true;
 }

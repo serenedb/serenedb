@@ -129,6 +129,8 @@ class MultiFileList {
     MultiFileDynamicPushdownInfo& dynamic_pushdown_info) const;
 
   virtual std::vector<OpenFileInfo> GetAllFiles() const;
+  virtual std::vector<OpenFileInfo> GetSchemaFiles(ClientContext& context,
+                                                   idx_t max_files) const;
   virtual FileExpandResult GetExpandResult() const = 0;
   //! Get the total file count - forces all files to be expanded / known so the
   //! exact count can be computed

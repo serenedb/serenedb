@@ -30,13 +30,13 @@
 #include <iresearch/function/table/catalog_listing.hpp>
 #include <iresearch/main/query_result.hpp>
 #include <iresearch/main/settings.hpp>
+#include <iresearch/main/user_settings.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
 #include <iresearch/parser/query_node/select_node.hpp>
 #include <iresearch/parser/tableref/basetableref.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
@@ -148,14 +148,44 @@ const std::shared_ptr<search::Store> StoreOf(const Object& index) {
   return std::static_pointer_cast<search::Store>(index.running);
 }
 
+class ReadsCurrentFiles final {
+ public:
+  explicit ReadsCurrentFiles(duckdb::ClientContext& context)
+    : _settings{context.config.user_settings}, _kept{_settings} {
+    _settings.Set(duckdb::EnableHTTPMetadataCacheSetting::SettingIndex,
+                  duckdb::Value::BOOLEAN(false));
+    _settings.Set(duckdb::ValidateExternalFileCacheSetting::SettingIndex,
+                  duckdb::Value{"VALIDATE_ALL"});
+  }
+  ReadsCurrentFiles(const ReadsCurrentFiles&) = delete;
+  ReadsCurrentFiles& operator=(const ReadsCurrentFiles&) = delete;
+  ~ReadsCurrentFiles() { _settings = std::move(_kept); }
+
+ private:
+  duckdb::LocalUserSettings& _settings;
+  duckdb::LocalUserSettings _kept;
+};
+
 struct NextFiles {
   std::shared_ptr<const FileManifest> manifest;
   uint64_t first_id = 0;
 };
 
-NextFiles NumberFiles(const FileManifest& manifest, FileDiff& files) {
+bool HoldsOtherFields(const search::IcebergTableColumns& indexed,
+                      const search::IcebergTableColumns& now) {
+  return indexed.columns.empty() != now.columns.empty() ||
+         absl::c_any_of(indexed.columns, [&](const auto& column) {
+           const auto* same_name = now.Find(column.name);
+           return same_name && !duckdb::Value::NotDistinctFrom(
+                                 same_name->identifier, column.identifier);
+         });
+}
+
+NextFiles NumberFiles(const FileManifest& manifest, const Source& source,
+                      FileDiff& files) {
   auto next = std::make_shared<FileManifest>();
   next->version = files.version;
+  next->table = source.table;
   next->entries.reserve(manifest.entries.size() + files.scan.size());
   const irs::containers::FlatHashSet<uint64_t> removed{files.del_files.begin(),
                                                        files.del_files.end()};
@@ -173,8 +203,7 @@ NextFiles NumberFiles(const FileManifest& manifest, FileDiff& files) {
   return {.manifest = std::move(next), .first_id = first_id};
 }
 
-void ScanCoveredAgain(const Source& source, FileDiff& files,
-                      IcebergObserve& observe) {
+void ScanCoveredAgain(FileDiff& files, IcebergObserve& observe) {
   irs::containers::FlatHashSet<uint64_t> covered;
   covered.reserve(observe.eq_covered.size());
   for (auto& file : observe.eq_covered) {
@@ -186,14 +215,9 @@ void ScanCoveredAgain(const Source& source, FileDiff& files,
   std::erase_if(observe.del_masks, [&](const IcebergObserve::DeleteMask& mask) {
     return covered.contains(mask.file_id);
   });
-  irs::containers::FlatHashMap<std::string_view, size_t> listed;
-  listed.reserve(source.files.size());
-  for (size_t i = 0; i != source.files.size(); ++i) {
-    listed.emplace(source.files[i].path, i);
-  }
-  absl::c_sort(files.scan, [&](const search::FileManifestEntry& left,
-                               const search::FileManifestEntry& right) {
-    return listed.at(left.path) < listed.at(right.path);
+  absl::c_sort(files.scan, [](const search::FileManifestEntry& left,
+                              const search::FileManifestEntry& right) {
+    return left.file_id < right.file_id;
   });
 }
 
@@ -221,7 +245,13 @@ class Refresh final {
                     read.version->LiveDocs() > 0)) {
       return Rebuild();
     }
+    if (HoldsOtherFields(manifest.table, source->table)) {
+      return Rebuild();
+    }
     if (source->version != 0 && source->version == manifest.version) {
+      if (source->table != manifest.table) {
+        Record(manifest, *source);
+      }
       return Refreshed{.action = RefreshAction::UpToDate};
     }
     source->files = ListSourceFiles(*source->list);
@@ -268,8 +298,19 @@ class Refresh final {
       source.bind->Cast<duckdb::MultiFileBindData>().file_list.get();
     source.iceberg_list =
       dynamic_cast<duckdb::IcebergMultiFileList*>(source.list);
-    source.version = SnapshotOf(*source.list);
+    if (source.iceberg_list) {
+      source.version = SnapshotOf(*source.list);
+      source.table =
+        TableColumnsOf(source.bind->Cast<duckdb::MultiFileBindData>());
+    }
     return source;
+  }
+
+  void Record(const FileManifest& manifest, const Source& source) {
+    auto same = std::make_shared<FileManifest>(manifest);
+    same->version = source.version;
+    same->table = source.table;
+    _writes.SetManifest(_store, std::move(same));
   }
 
   bool ComputeAgain() {
@@ -305,10 +346,8 @@ class Refresh final {
       .removed = files.removed,
     };
     if (files.Empty()) {
-      if (files.version != manifest.version) {
-        auto same = std::make_shared<FileManifest>(manifest);
-        same->version = files.version;
-        _writes.SetManifest(_store, std::move(same));
+      if (files.version != manifest.version || source.table != manifest.table) {
+        Record(manifest, source);
       }
       return done;
     }
@@ -323,11 +362,15 @@ class Refresh final {
     std::vector<IcebergObserve::DeleteMask> masks;
     if constexpr (std::is_same_v<Observe, IcebergObserve>) {
       if (!observe.eq_covered.empty() && !FindDeleted(source, observe, rows)) {
-        ScanCoveredAgain(source, files, observe);
+        ScanCoveredAgain(files, observe);
       }
       masks = std::move(observe.del_masks);
+    } else {
+      for (auto& file : files.scan) {
+        FillFileTail(_context, source.fast_path, file);
+      }
     }
-    if (!Update(manifest, files, std::move(masks), std::move(rows))) {
+    if (!Update(manifest, source, files, std::move(masks), std::move(rows))) {
       return std::nullopt;
     }
     done.action = RefreshAction::Delta;
@@ -384,10 +427,10 @@ class Refresh final {
     }
   }
 
-  bool Update(const FileManifest& manifest, FileDiff& files,
-              std::vector<IcebergObserve::DeleteMask> masks,
+  bool Update(const FileManifest& manifest, const Source& source,
+              FileDiff& files, std::vector<IcebergObserve::DeleteMask> masks,
               std::vector<std::pair<uint64_t, int64_t>> rows) {
-    const auto next = NumberFiles(manifest, files);
+    const auto next = NumberFiles(manifest, source, files);
     const auto binder = duckdb::Binder::CreateBinder(_context);
     std::optional<IndexRows> added;
     if (!files.scan.empty()) {
@@ -504,6 +547,7 @@ void RefreshIndex(duckdb::ClientContext& context, catalog::Oid oid) {
   const auto& view = context.View();
   const auto& index = view.Get(oid);
   const auto place = view.PlaceOf(index);
+  const ReadsCurrentFiles current{context};
   ReindexRun run{
     .place_oid = place,
     .index_oid = oid,

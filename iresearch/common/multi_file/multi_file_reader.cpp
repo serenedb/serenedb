@@ -604,6 +604,9 @@ void MultiFileReader::BindOptions(MultiFileOptions& options,
                                   std::vector<LogicalType>& return_types,
                                   std::vector<Identifier>& names,
                                   MultiFileReaderBindData& bind_data) {
+  if (!options.add_generated_columns) {
+    return;
+  }
   // Add the file_row_number column - it is read from the row number virtual
   // column of the reader
   if (options.file_row_number) {
@@ -1030,115 +1033,33 @@ MultiFileReaderVirtualColumnBinding MultiFileReader::GetVirtualColumnExpression(
     {column_id});
 }
 
-MultiFileReaderBindData MultiFileReader::BindUnionReader(
-  ClientContext& context, std::vector<LogicalType>& return_types,
-  std::vector<Identifier>& names, MultiFileList& files,
-  MultiFileBindData& result, TableFunctionFileReaderOptions& options,
-  MultiFileOptions& file_options) {
-  D_ASSERT(file_options.union_by_name);
-  std::vector<Identifier> union_col_names;
-  std::vector<LogicalType> union_col_types;
-
-  // obtain the set of union column names + types by unifying the types of all
-  // of the files note that this requires opening readers for each file and
-  // reading the metadata of each file note also that it requires fully
-  // expanding the MultiFileList
-  auto materialized_file_list = files.GetAllFiles();
-  auto union_readers = UnionByName::UnionCols(
-    context, materialized_file_list, union_col_types, union_col_names, options,
-    file_options, *this, *result.interface);
-
-  std::move(union_readers.begin(), union_readers.end(),
-            std::back_inserter(result.union_readers));
-  // perform the binding on the obtained set of names + types
-  MultiFileReaderBindData bind_data;
-  BindOptions(file_options, files, union_col_types, union_col_names, bind_data);
-  names = union_col_names;
-  return_types = union_col_types;
-  result.Initialize(context, *result.union_readers[0]);
-  D_ASSERT(names.size() == return_types.size());
-  return bind_data;
-}
-
 MultiFileReaderBindData MultiFileReader::BindReader(
   ClientContext& context, std::vector<LogicalType>& return_types,
   std::vector<Identifier>& names, MultiFileList& files,
   MultiFileBindData& result, TableFunctionFileReaderOptions& options,
   MultiFileOptions& file_options) {
-  if (file_options.union_by_name) {
-    return BindUnionReader(context, return_types, names, files, result, options,
-                           file_options);
-  }
-  if (file_options.maximum_sample_files > 1) {
-    return BindSampledReader(context, return_types, names, files, result,
-                             options, file_options);
-  }
-  return BindFirstReader(context, return_types, names, files, result, options,
-                         file_options);
-}
-
-MultiFileReaderBindData MultiFileReader::BindFirstReader(
-  ClientContext& context, std::vector<LogicalType>& return_types,
-  std::vector<Identifier>& names, MultiFileList& files,
-  MultiFileBindData& result, TableFunctionFileReaderOptions& options,
-  MultiFileOptions& file_options) {
-  auto reader = CreateReader(context, files.GetFirstFile(), options,
-                             file_options, *result.interface);
-  auto& columns = reader->GetColumns();
-  for (auto& column : columns) {
-    return_types.emplace_back(column.type);
-    names.emplace_back(column.name);
-  }
-  result.Initialize(std::move(reader));
-  MultiFileReaderBindData bind_data;
-  BindOptions(file_options, files, return_types, names, bind_data);
-  return bind_data;
-}
-
-MultiFileReaderBindData MultiFileReader::BindSampledReader(
-  ClientContext& context, std::vector<LogicalType>& return_types,
-  std::vector<Identifier>& names, MultiFileList& files,
-  MultiFileBindData& result, TableFunctionFileReaderOptions& options,
-  MultiFileOptions& file_options) {
-  // gather the files we want to sample - note that we deliberately do not
-  // expand the entire file list here
-  std::vector<OpenFileInfo> sampled_files;
-  MultiFileListScanData file_scan;
-  files.InitializeScan(file_scan);
-  OpenFileInfo file;
-  bool sampled_all_files = true;
-  while (files.Scan(file_scan, file)) {
-    if (sampled_files.size() >= file_options.maximum_sample_files) {
-      sampled_all_files = false;
-      break;
+  const auto max_files = file_options.union_by_name
+                           ? NumericLimits<idx_t>::Maximum()
+                           : file_options.maximum_sample_files;
+  const auto schema_files = files.GetSchemaFiles(context, max_files);
+  if (schema_files.size() > 1 ||
+      (file_options.union_by_name && !schema_files.empty())) {
+    auto readers =
+      UnionByName::UnionCols(context, schema_files, return_types, names,
+                             options, file_options, *this, *result.interface);
+    result.Initialize(context, *readers[0]);
+    if (files.GetFileCount(readers.size() + 1).count == readers.size()) {
+      result.union_readers = std::move(readers);
     }
-    sampled_files.push_back(std::move(file));
-  }
-  if (sampled_files.size() <= 1) {
-    // only a single file - there is nothing to combine
-    return BindFirstReader(context, return_types, names, files, result, options,
-                           file_options);
-  }
-
-  // open the sampled files and combine their schemas into one
-  std::vector<Identifier> union_col_names;
-  std::vector<LogicalType> union_col_types;
-  auto sampled_readers = UnionByName::UnionCols(
-    context, sampled_files, union_col_types, union_col_names, options,
-    file_options, *this, *result.interface);
-  names = union_col_names;
-  return_types = union_col_types;
-
-  if (sampled_all_files) {
-    // we have opened every file - keep the readers around so they do not need
-    // to be opened again
-    std::move(sampled_readers.begin(), sampled_readers.end(),
-              std::back_inserter(result.union_readers));
-    result.Initialize(context, *result.union_readers[0]);
   } else {
-    // we only sampled a subset - the readers cannot be re-used, keep only the
-    // reader of the first file
-    result.Initialize(context, *sampled_readers[0]);
+    auto reader = CreateReader(
+      context, schema_files.empty() ? files.GetFirstFile() : schema_files[0],
+      options, file_options, *result.interface);
+    for (auto& column : reader->GetColumns()) {
+      return_types.emplace_back(column.type);
+      names.emplace_back(column.name);
+    }
+    result.Initialize(std::move(reader));
   }
   MultiFileReaderBindData bind_data;
   BindOptions(file_options, files, return_types, names, bind_data);
@@ -1385,7 +1306,7 @@ void MultiFileOptions::AutoDetectHivePartitioning(MultiFileList& files,
   if (auto_detect_hive_partitioning) {
     hive_partitioning = AutoDetectHivePartitioningInternal(files, context);
   }
-  if (hive_partitioning && hive_types_autocast) {
+  if (add_generated_columns && hive_partitioning && hive_types_autocast) {
     AutoDetectHiveTypesInternal(files, context);
   }
 }

@@ -55,6 +55,8 @@ class IcebergScanPlanner {
   //! manifests.
   std::optional<IcebergDataFileDescriptor> GetDataFileDescriptor(
     idx_t file_id) const;
+  irs::containers::NodeHashMap<int32_t, Value> GetPartitionConstants(
+    idx_t file_id) const;
   void StartPrefetch() const;
   void StopPrefetch() const;
   idx_t GetTotalFileCount() const;

@@ -32,18 +32,24 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "connector/file_manifest.hpp"
 #include "connector/index_source_view.hpp"
 
+namespace duckdb {
+
+struct MultiFileOptions;
+
+}  // namespace duckdb
 namespace sdb::connector {
 
 class NativeIndexSource final : public ViewIndexSourceBase {
  public:
   NativeIndexSource(duckdb::ClientContext& context, ViewFastPath fast_path,
                     const search::FileManifest* file_manifest,
-                    const LookupColumns& columns,
+                    std::string index_name, const LookupColumns& columns,
                     duckdb::TableFilterSet* pushed_filters);
 
   duckdb::idx_t Materialize(duckdb::ClientContext& context, duckdb::Vector& pk,
@@ -51,9 +57,21 @@ class NativeIndexSource final : public ViewIndexSourceBase {
                             duckdb::DataChunk& output) final;
 
  private:
+  struct AskedColumn {
+    std::string_view name;
+    const duckdb::MultiFileColumnDefinition* field = nullptr;
+  };
+
+  struct ReadColumn {
+    duckdb::idx_t column;
+    AskedColumn source;
+    std::unique_ptr<duckdb::ExpressionFilter> filter;
+  };
+
   struct FileConstant {
     duckdb::idx_t column;
     std::optional<std::string> partition;
+    std::optional<int32_t> partition_field;
     std::unique_ptr<duckdb::ExpressionFilter> filter;
   };
 
@@ -68,14 +86,19 @@ class NativeIndexSource final : public ViewIndexSourceBase {
     bool match = true;
   };
 
-  void BindFiles(duckdb::ClientContext& context,
-                 const search::FileManifest* file_manifest,
-                 const LookupColumns& columns);
-  // Re-keys the scan's output-slot-keyed filters onto this reader's projected
-  // columns, dropping non-lookup slots (e.g. the score) that have no source
+  void ListFiles(duckdb::ClientContext& context,
+                 const search::FileManifest& manifest);
+  duckdb::MultiFileOptions FindFileOptions(
+    duckdb::ClientContext& context, std::span<const AskedColumn> columns) const;
+  void ListColumns(duckdb::ClientContext& context, const LookupColumns& columns,
+                   const duckdb::TableFilterSet* filters);
+  // Drops the filters of non-lookup slots (e.g. the score) that have no source
   // column -- forwarding those to the reader mismatches column types.
-  void BuildPushedFilters(duckdb::ClientContext& context,
-                          const duckdb::TableFilterSet* input_filters);
+  std::unique_ptr<duckdb::ExpressionFilter> FilterOf(
+    duckdb::ClientContext& context, const duckdb::TableFilterSet* filters,
+    duckdb::idx_t column) const;
+  void BindFiles(duckdb::ClientContext& context, duckdb::idx_t hit);
+  std::shared_ptr<IcebergFilesInfo> FieldsToRead() const;
   bool HasDerivedColumns() const noexcept {
     return !_file_constants.empty() || _row_number;
   }
@@ -85,6 +108,9 @@ class NativeIndexSource final : public ViewIndexSourceBase {
                       duckdb::idx_t count);
   void FillDerivedColumns(duckdb::ClientContext& context, duckdb::idx_t rows);
 
+  duckdb::idx_t Lookup(duckdb::ClientContext& context);
+
+  std::string _index_name;
   std::unique_ptr<duckdb::LogicalGet> _source;
   duckdb::TableFunction _lookup;
   std::unique_ptr<duckdb::GlobalTableFunctionState> _global;
@@ -93,11 +119,11 @@ class NativeIndexSource final : public ViewIndexSourceBase {
   // pruning + native FilterSelection); the lookup scan compacts to survivors.
   // Null when none.
   std::unique_ptr<duckdb::TableFilterSet> _pushed_filters;
-  bool _no_files = false;
-  std::vector<duckdb::idx_t> _lookup_columns;
+  std::vector<ReadColumn> _lookup_columns;
   std::vector<FileConstant> _file_constants;
   std::optional<RowNumber> _row_number;
-  std::vector<std::string> _paths;
+  const search::IcebergTableColumns* _table = nullptr;
+  std::vector<const search::FileManifestEntry*> _files;
   irs::containers::FlatHashMap<uint64_t, duckdb::idx_t> _file_positions;
   irs::containers::FlatHashMap<duckdb::idx_t, FileConstants> _constants;
   duckdb::DataChunk _keys;

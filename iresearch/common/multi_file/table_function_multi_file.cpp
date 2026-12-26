@@ -846,6 +846,22 @@ void TableFunctionMultiFileWrapper::ReleaseBindData(
   }
 }
 
+void TableFunctionMultiFileWrapper::SetColumnType(MultiFileBindData& bind_data,
+                                                  idx_t column,
+                                                  const LogicalType& type) {
+  bind_data.types[column] = type;
+  bind_data.columns[column] = MultiFileColumnDefinition::CreateFromNameAndType(
+    bind_data.names[column], type);
+  if (!bind_data.reader_bind.schema.empty()) {
+    bind_data.reader_bind.schema[column].type = type;
+  }
+  auto& options =
+    bind_data.bind_data->Cast<TableFunctionMultiFileData>().options;
+  if (column < options.expected_types.size()) {
+    options.expected_types[column] = type;
+  }
+}
+
 void TableFunctionMultiFileWrapper::BindReader(
   ClientContext& context, std::vector<LogicalType>& return_types,
   std::vector<Identifier>& names, MultiFileBindData& bind_data) {

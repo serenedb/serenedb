@@ -39,6 +39,7 @@
 #include "iresearch/main/query_profiler.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/storage/external_file_cache/external_file_cache.hpp"
+#include "iresearch/storage/external_file_cache/external_file_cache_util.hpp"
 
 #ifndef _WIN32
 #include <dirent.h>
@@ -495,9 +496,20 @@ std::unique_ptr<FileHandle> FileSystem::OpenFile(
   optional_ptr<FileOpener> opener) {
   if (SupportsOpenFileExtended()) {
     return OpenFileExtended(file, flags, opener);
-  } else {
-    return OpenFile(file.path, flags, opener);
   }
+  auto handle = OpenFile(file.path, flags, opener);
+  const auto indexed = file.Indexed();
+  if (handle && indexed) {
+    const auto current =
+      ExternalFileCacheUtil::GetValidationInfo(handle->Stats());
+    if (ExternalFileCacheUtil::ChangedSinceIndexed(*indexed, current) &&
+        !ExternalFileCacheUtil::OnlyGrewSinceIndexed(*indexed, current,
+                                                     *handle)) {
+      ExternalFileCacheUtil::ThrowChangedSinceIndexed(file.path,
+                                                      indexed->indexed_by);
+    }
+  }
+  return handle;
 }
 
 bool FileSystem::SupportsOpenFileExtended() const { return false; }

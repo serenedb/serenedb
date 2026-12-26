@@ -565,11 +565,6 @@ class TableFunctionMultiFileWrapper {
     std::vector<LogicalType>& return_types, std::vector<Identifier>& names,
     TableFunction single_file_function,
     TableFunctionMultiFileSettings settings);
-  static std::unique_ptr<FunctionData> MultiFileBindWith(
-    ClientContext& context, TableFunctionBindInput& input,
-    std::vector<LogicalType>& return_types, std::vector<Identifier>& names,
-    TableFunction single_file_function, TableFunctionMultiFileSettings settings,
-    std::vector<OpenFileInfo> expanded);
 
   //! Binds a COPY ... FROM over the wrapped function - assign this to
   //! CopyFunction::copy_from_bind, together with the wrapped multi-file
@@ -600,6 +595,9 @@ class TableFunctionMultiFileWrapper {
   //! opened at this point, so their row groups are unknown
   static std::vector<PartitionStatistics> GetPartitionStats(
     ClientContext& context, GetPartitionStatsInput& input);
+
+  static void SetColumnType(MultiFileBindData& bind_data, idx_t column,
+                            const LogicalType& type);
 
  public:
   void InitializeFileOptions(MultiFileOptions& file_options) const;

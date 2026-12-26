@@ -1,0 +1,303 @@
+control substitution on
+
+system ok
+mkdir -p $__TEST_DIR__/deleted_files/widened $__TEST_DIR__/deleted_files/union $__TEST_DIR__/deleted_files/csv $__TEST_DIR__/deleted_files/json $__TEST_DIR__/deleted_files/notes
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY deleted_files_words AS split_text(case := 'lower') WITH (frequency, position);
+
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, 'payment timed out', DATE '2026-09-01'), (2, 'lookup timed out', DATE '2026-09-02'), (3, 'payment retried', DATE '2026-09-03')) AS t(id, body, day)) TO '${__TEST_DIR__}/deleted_files/days' (FORMAT parquet, PARTITION_BY (day));
+
+
+statement ok
+CREATE VIEW deleted_files_days AS SELECT * FROM read_parquet('${__TEST_DIR__}/deleted_files/days/*/*.parquet', hive_partitioning = true, filename = 'source', file_row_number = true);
+
+
+statement ok
+CREATE INDEX deleted_files_days_i ON deleted_files_days USING inverted(body deleted_files_words) INCLUDE (body);
+
+
+system ok
+rm -r $__TEST_DIR__/deleted_files/days/day=2026-09-01
+
+
+query
+SELECT id, day, body FROM deleted_files_days_i WHERE body @@ 'lookup';
+----
+id	day	body
+2	2026-09-02	lookup timed out
+
+
+query
+SELECT id, body FROM deleted_files_days_i WHERE body @@ 'payment' AND day = DATE '2026-09-03';
+----
+id	body
+3	payment retried
+
+
+query
+SELECT id, body FROM deleted_files_days_i WHERE body @@ 'payment' AND source = '${__TEST_DIR__}/deleted_files/days/day=2026-09-03/data_0.parquet';
+----
+id	body
+3	payment retried
+
+
+query
+SELECT id, body FROM deleted_files_days_i WHERE body @@ 'payment' AND day = DATE '2026-09-02';
+----
+id	body
+
+
+query
+SELECT id, body FROM deleted_files_days_i WHERE body @@ 'payment' AND file_row_number > 0;
+----
+id	body
+
+
+query
+SELECT day, file_row_number, replace(source, '${__TEST_DIR__}/', '') AS source, body FROM deleted_files_days_i WHERE body @@ 'payment' ORDER BY day;
+----
+day	file_row_number	source	body
+2026-09-01	0	deleted_files/days/day=2026-09-01/data_0.parquet	payment timed out
+2026-09-03	0	deleted_files/days/day=2026-09-03/data_0.parquet	payment retried
+
+
+statement error
+SELECT id, day FROM deleted_files_days_i WHERE body @@ 'payment';
+----
+db error: ERROR: Cannot open file "<slt:ignore>/deleted_files/days/day=2026-09-01/data_0.parquet": No such file or directory
+
+
+statement ok
+REINDEX INDEX deleted_files_days_i;
+
+
+query
+SELECT id, day, body FROM deleted_files_days_i WHERE body @@ 'payment';
+----
+id	day	body
+3	2026-09-03	payment retried
+
+
+system ok
+rm -r $__TEST_DIR__/deleted_files/days
+
+
+query
+SELECT day, body FROM deleted_files_days_i WHERE body @@ 'payment';
+----
+day	body
+2026-09-03	payment retried
+
+
+statement ok
+COPY (SELECT 1 AS id, 'red fox' AS body) TO '${__TEST_DIR__}/deleted_files/widened/a.parquet';
+
+
+statement ok
+COPY (SELECT 'red owl' AS body, 2::BIGINT AS id, 'extra' AS note) TO '${__TEST_DIR__}/deleted_files/widened/b.parquet';
+
+
+statement ok
+COPY (SELECT 'red cat' AS body, 3::SMALLINT AS id) TO '${__TEST_DIR__}/deleted_files/widened/c.parquet';
+
+
+statement ok
+CREATE VIEW deleted_files_widened AS SELECT * FROM read_parquet('${__TEST_DIR__}/deleted_files/widened/*.parquet');
+
+
+statement ok
+CREATE INDEX deleted_files_widened_i ON deleted_files_widened USING inverted(body deleted_files_words);
+
+
+statement ok
+CREATE VIEW deleted_files_texts AS SELECT id::VARCHAR AS id, body FROM read_parquet('${__TEST_DIR__}/deleted_files/widened/*.parquet');
+
+
+statement ok
+CREATE INDEX deleted_files_texts_i ON deleted_files_texts USING inverted(body deleted_files_words);
+
+
+system ok
+rm $__TEST_DIR__/deleted_files/widened/a.parquet
+
+
+query
+SELECT id, body, pg_typeof(id) FROM deleted_files_widened_i WHERE body @@ 'owl' OR body @@ 'cat' ORDER BY id;
+----
+id	body	pg_typeof
+2	red owl	integer
+3	red cat	integer
+
+
+query
+SELECT id, body FROM deleted_files_widened_i WHERE body @@ 'owl' AND id > 1;
+----
+id	body
+2	red owl
+
+
+query
+SELECT id, body FROM deleted_files_widened_i WHERE body @@ 'cat' AND id = 3;
+----
+id	body
+3	red cat
+
+
+query
+SELECT id, body FROM deleted_files_texts_i WHERE body @@ 'owl' AND id = '2';
+----
+id	body
+2	red owl
+
+
+statement ok
+COPY (SELECT 1 AS id, 'red fox' AS body, 'gone' AS note) TO '${__TEST_DIR__}/deleted_files/union/a.parquet';
+
+
+statement ok
+COPY (SELECT 2 AS id, 'red owl' AS body) TO '${__TEST_DIR__}/deleted_files/union/b.parquet';
+
+
+statement ok
+COPY (SELECT 'kept' AS note, 3 AS id, 'red cat' AS body) TO '${__TEST_DIR__}/deleted_files/union/c.parquet';
+
+
+statement ok
+CREATE VIEW deleted_files_union AS SELECT id, body, note FROM read_parquet('${__TEST_DIR__}/deleted_files/union/*.parquet', union_by_name = true);
+
+
+statement ok
+CREATE INDEX deleted_files_union_i ON deleted_files_union USING inverted(body deleted_files_words);
+
+
+system ok
+rm $__TEST_DIR__/deleted_files/union/a.parquet
+
+
+query
+SELECT id, body, note FROM deleted_files_union_i WHERE (body @@ 'owl' OR body @@ 'cat') AND id > 1 ORDER BY id;
+----
+id	body	note
+2	red owl	NULL
+3	red cat	kept
+
+
+statement ok
+COPY (SELECT 'x1' AS code, 'red fox' AS body) TO '${__TEST_DIR__}/deleted_files/csv/a.csv' (FORMAT csv, HEADER);
+
+
+statement ok
+COPY (SELECT '0012' AS code, 'red owl' AS body) TO '${__TEST_DIR__}/deleted_files/csv/b.csv' (FORMAT csv, HEADER);
+
+
+statement ok
+COPY (SELECT '0013' AS code, 'red cat' AS body) TO '${__TEST_DIR__}/deleted_files/csv/c.csv' (FORMAT csv, HEADER);
+
+
+statement ok
+CREATE VIEW deleted_files_csv AS SELECT * FROM read_csv('${__TEST_DIR__}/deleted_files/csv/*.csv');
+
+
+statement ok
+CREATE INDEX deleted_files_csv_i ON deleted_files_csv USING inverted(body deleted_files_words);
+
+
+system ok
+rm $__TEST_DIR__/deleted_files/csv/a.csv
+
+
+query
+SELECT code, body FROM deleted_files_csv_i WHERE body @@ 'owl' OR body @@ 'cat' ORDER BY code;
+----
+code	body
+0012	red owl
+0013	red cat
+
+
+query
+SELECT code, body FROM deleted_files_csv_i WHERE body @@ 'cat' AND code = '0013';
+----
+code	body
+0013	red cat
+
+
+statement ok
+COPY (SELECT 1 AS id, 'red fox' AS body, 'x1' AS code) TO '${__TEST_DIR__}/deleted_files/json/a.json';
+
+
+statement ok
+COPY (SELECT 2 AS id, 'red owl' AS body, 12 AS code) TO '${__TEST_DIR__}/deleted_files/json/b.json';
+
+
+statement ok
+CREATE VIEW deleted_files_json AS SELECT * FROM read_json('${__TEST_DIR__}/deleted_files/json/*.json');
+
+
+statement ok
+CREATE INDEX deleted_files_json_i ON deleted_files_json USING inverted(body deleted_files_words);
+
+
+system ok
+rm $__TEST_DIR__/deleted_files/json/a.json
+
+
+query
+SELECT id, body, code FROM deleted_files_json_i WHERE body @@ 'owl';
+----
+id	body	code
+2	red owl	12
+
+
+system ok
+(echo '# Intro'; echo 'red fox'; echo '# Install'; echo 'blue fox') > $__TEST_DIR__/deleted_files/notes/a.md
+
+
+system ok
+(echo '# Intro'; echo 'red owl'; echo '# Install'; echo 'blue owl') > $__TEST_DIR__/deleted_files/notes/b.md
+
+
+statement ok
+CREATE VIEW deleted_files_notes AS SELECT title, content FROM read_markdown_sections('${__TEST_DIR__}/deleted_files/notes/*.md');
+
+
+statement ok
+CREATE INDEX deleted_files_notes_i ON deleted_files_notes USING inverted(content deleted_files_words);
+
+
+statement ok
+CREATE VIEW deleted_files_install AS SELECT title, content FROM read_markdown_sections('${__TEST_DIR__}/deleted_files/notes/*.md#install');
+
+
+statement ok
+CREATE INDEX deleted_files_install_i ON deleted_files_install USING inverted(content deleted_files_words);
+
+
+query
+SELECT title, rtrim(content::VARCHAR, chr(10)) AS content FROM deleted_files_install_i WHERE content @@ 'blue' ORDER BY content;
+----
+title	content
+Install	blue fox
+Install	blue owl
+
+
+system ok
+rm $__TEST_DIR__/deleted_files/notes/a.md
+
+
+query
+SELECT title, rtrim(content::VARCHAR, chr(10)) AS content FROM deleted_files_notes_i WHERE content @@ 'owl' ORDER BY title;
+----
+title	content
+Install	blue owl
+Intro	red owl
+
+
+query
+SELECT title, rtrim(content::VARCHAR, chr(10)) AS content FROM deleted_files_install_i WHERE content @@ 'owl';
+----
+title	content
+Install	blue owl

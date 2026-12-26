@@ -302,8 +302,7 @@ IcebergMultiFileReader::AddEqualityDeleteColumns(
 }
 
 static void ApplyFieldMapping(
-  MultiFileColumnDefinition& col,
-  const std::vector<IcebergFieldMapping>& mappings,
+  MultiFileColumnDefinition& col, std::span<const IcebergFieldMapping> mappings,
   const irs::containers::NodeHashMap<std::string, idx_t>& fields,
   ClientContext& context,
   optional_ptr<MultiFileColumnDefinition> parent = nullptr) {
@@ -366,9 +365,9 @@ void IcebergMultiFileReader::ApplyPartitionConstants(
     auto& column = global_columns[id.GetPrimaryIndex()];
     auto field_id = column.GetIdentifierFieldId();
     auto value = constants.find(field_id);
-    if (!local_ids.count(field_id) && value != constants.end() &&
-        !value->second.IsNull()) {
-      reader_data.constant_map.Add(MultiFileGlobalIndex(i), value->second);
+    if (!local_ids.count(field_id) && value != constants.end()) {
+      reader_data.constant_map.Add(MultiFileGlobalIndex(i),
+                                   value->second.DefaultCastAs(column.type));
     }
   }
 }
@@ -403,8 +402,7 @@ ReaderInitializeType IcebergMultiFileReader::InitializeTaskReader(
   const std::vector<ColumnIndex>& global_column_ids,
   optional_ptr<TableFilterSet> table_filters, ClientContext& context,
   MultiFileGlobalState& gstate, const IcebergTableMetadataSchemas& schemas,
-  const std::vector<IcebergFieldMapping>& mappings,
-  IcebergDeletePlan delete_plan,
+  std::span<const IcebergFieldMapping> mappings, IcebergDeletePlan delete_plan,
   const irs::containers::NodeHashMap<int32_t, Value>& partition_constants) {
   auto& iceberg_state =
     gstate.multi_file_reader_state->Cast<IcebergMultiFileReaderGlobalState>();

@@ -22,15 +22,19 @@
 
 #include <absl/algorithm/container.h>
 
+#include <iresearch/common/enums/cache_validation_mode.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/common/multi_file/multi_file_states.hpp>
 #include <iresearch/common/serializer/binary_deserializer.hpp>
 #include <iresearch/common/serializer/binary_serializer.hpp>
 #include <iresearch/main/client_context.hpp>
+#include <iresearch/storage/external_file_cache/caching_file_system.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache_util.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/serializer.hpp>
 
+#include "catalog/transaction.hpp"
 #include "iresearch/iceberg/core/deletes/iceberg_delete_data.hpp"
 #include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
 #include "iresearch/iceberg/core/metadata/snapshot/iceberg_snapshot.hpp"
@@ -45,6 +49,13 @@ void FileManifest::Write(duckdb::BinarySerializer& out) const {
     return;
   }
   irs::utils::WriteTuple(out, *this);
+}
+
+const duckdb::MultiFileColumnDefinition* IcebergTableColumns::Find(
+  std::string_view name) const {
+  const auto it = absl::c_find_if(
+    columns, [&](const auto& column) { return column.name == name; });
+  return it == columns.end() ? nullptr : &*it;
 }
 
 std::shared_ptr<const FileManifest> FileManifest::Read(
@@ -64,29 +75,51 @@ const std::vector<duckdb::MultiFileColumnDefinition>& GlobalScanColumns(
                                          : bind.reader_bind.schema;
 }
 
+void FillDataFile(const duckdb::IcebergMultiFileList& list,
+                  const duckdb::OpenFileInfo& file, duckdb::idx_t position,
+                  search::FileManifestEntry& entry) {
+  entry.size = file.extended_info->file_size.GetIndex();
+  entry.partition_constants =
+    list.GetScanPlanner().GetPartitionConstants(position);
+}
+
 }  // namespace
 
 void FillFileIdentity(duckdb::ClientContext& context,
                       const duckdb::OpenFileInfo& file,
                       search::FileManifestEntry& entry) {
-  if (const auto& ext = file.extended_info) {
-    if (ext->etag) {
-      entry.etag = *ext->etag;
-      if (!entry.etag.empty()) {
-        return;
-      }
-    }
-    if (ext->last_modified) {
-      entry.mtime_micros = ext->last_modified->value;
-      return;
-    }
+  duckdb::CacheValidationInfo version;
+  if (const auto& listed = file.extended_info) {
+    version = duckdb::ExternalFileCacheUtil::GetValidationInfo(*listed);
+    version.observed_at.value = context.Transaction().Start().value;
   }
-  auto& fs = duckdb::FileSystem::GetFileSystem(context);
-  auto handle = fs.OpenFile(file.path, duckdb::FileFlags::FILE_FLAGS_READ);
-  entry.etag = fs.GetVersionTag(*handle);
-  if (entry.etag.empty()) {
-    entry.mtime_micros = fs.GetLastModifiedTime(*handle).value;
+  const bool cache_may_answer =
+    duckdb::CachingFileSystem::ShouldCacheFile(file.path) &&
+    duckdb::ExternalFileCacheUtil::GetCacheValidationMode(file, context) !=
+      duckdb::CacheValidationMode::VALIDATE_ALL;
+  if (cache_may_answer ||
+      !duckdb::CacheValidation::HasValidationMetadata(version)) {
+    version = duckdb::CachingFileSystem::Get(context)
+                .OpenFile(context, file, duckdb::FileFlags::FILE_FLAGS_READ)
+                ->GetValidationInfo();
   }
+  entry.etag = std::move(version.version_tag);
+  entry.mtime_micros = version.last_modified.value;
+  if (version.file_size.IsValid()) {
+    entry.size = version.file_size.GetIndex();
+  }
+  entry.observed_micros = version.observed_at.value;
+}
+
+void FillFileTail(duckdb::ClientContext& context, const ViewFastPath& source,
+                  search::FileManifestEntry& entry) {
+  if (!entry.size || !source.FilesCanGrow() ||
+      duckdb::FileSystem::IsRemoteFile(entry.path)) {
+    return;
+  }
+  const auto file = duckdb::FileSystem::GetFileSystem(context).OpenFile(
+    entry.path, duckdb::FileFlags::FILE_FLAGS_READ);
+  entry.tail = duckdb::ExternalFileCacheUtil::TailChecksum(*file, *entry.size);
 }
 
 std::vector<duckdb::OpenFileInfo> ListSourceFiles(
@@ -110,19 +143,44 @@ int64_t SnapshotOf(const duckdb::MultiFileList& list) {
   return snapshot ? snapshot->snapshot_id.value_or(0) : 0;
 }
 
+search::IcebergTableColumns TableColumnsOf(
+  const duckdb::MultiFileBindData& bind) {
+  search::IcebergTableColumns table{
+    .columns = bind.reader_bind.schema,
+    .name_mappings =
+      dynamic_cast<const duckdb::IcebergMultiFileList&>(*bind.file_list)
+        .GetScanPlanner()
+        .GetMetadata()
+        .mappings,
+  };
+  for (size_t i = 0; i != table.columns.size(); ++i) {
+    table.columns[i].name = bind.names[i];
+  }
+  return table;
+}
+
 std::shared_ptr<const search::FileManifest> CaptureManifest(
-  duckdb::ClientContext& context, const duckdb::MultiFileList& list) {
-  auto files = ListSourceFiles(list);
+  duckdb::ClientContext& context, const ViewFastPath& source,
+  const duckdb::MultiFileBindData& bind) {
+  const auto* table =
+    dynamic_cast<const duckdb::IcebergMultiFileList*>(bind.file_list.get());
+  auto files = ListSourceFiles(*bind.file_list);
   auto manifest = std::make_shared<search::FileManifest>();
-  manifest->version = SnapshotOf(list);
+  if (table) {
+    manifest->version = SnapshotOf(*table);
+    manifest->table = TableColumnsOf(bind);
+  }
   manifest->entries.reserve(files.size());
   for (size_t i = 0; i != files.size(); ++i) {
     auto& entry = manifest->entries[i];
     entry.file_id = i;
-    if (manifest->version == 0) {
+    entry.path = files[i].path;
+    if (table) {
+      FillDataFile(*table, files[i], i, entry);
+    } else {
       FillFileIdentity(context, files[i], entry);
+      FillFileTail(context, source, entry);
     }
-    entry.path = std::move(files[i].path);
   }
   return manifest;
 }
@@ -185,10 +243,21 @@ void ExtractMaskRows(duckdb::IcebergMultiFileList& list,
 
 }  // namespace
 
+void IcebergObserve::Fill(const duckdb::OpenFileInfo& file,
+                          search::FileManifestEntry& live) const {
+  FillDataFile(_list, file, live.file_id, live);
+}
+
+bool IcebergObserve::IsAdded(
+  const duckdb::IcebergFileScanTask& task) const noexcept {
+  return task.sequence_number && IsNew(task.sequence_number);
+}
+
 bool IcebergObserve::Same(const search::FileManifestEntry&,
                           const search::FileManifestEntry& live) const {
   const auto task = _list.GetScanPlanner().GetScanTask(live.file_id);
-  return task && absl::c_none_of(task->delete_files, [&](const auto& file) {
+  return task && !IsAdded(*task) &&
+         absl::c_none_of(task->delete_files, [&](const auto& file) {
            return IsNew(file.sequence_number);
          });
 }
@@ -197,7 +266,7 @@ bool IcebergObserve::TryMask(size_t listing_idx,
                              const search::FileManifestEntry& entry,
                              const search::FileManifestEntry& live) {
   const auto task = _list.GetScanPlanner().GetScanTask(listing_idx);
-  if (!task) {
+  if (!task || IsAdded(*task)) {
     return false;
   }
   bool positional_new = false;

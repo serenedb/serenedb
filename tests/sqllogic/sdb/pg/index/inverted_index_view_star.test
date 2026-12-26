@@ -278,6 +278,17 @@ statement ok
 COPY (SELECT 'red fox' AS body, 2 AS "A", 1 AS a) TO '${__TEST_DIR__}/view_star_case.parquet' (FORMAT parquet);
 
 
+statement error
+SELECT a, body, "A" FROM view_star_case_i WHERE body @@ 'fox';
+----
+db error: ERROR: index "view_star_case_i" is out of date: file "<slt:ignore>/view_star_case.parquet" changed
+HINT: Run REINDEX INDEX "view_star_case_i".
+
+
+statement ok
+REINDEX INDEX view_star_case_i;
+
+
 query
 SELECT a, body, "A" FROM view_star_case_i WHERE body @@ 'fox';
 ----

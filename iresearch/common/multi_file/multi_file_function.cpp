@@ -224,8 +224,7 @@ class MultiFileFunction : public TableFunction {
   static std::unique_ptr<FunctionData> MultiFileBindInterface(
     ClientContext& context, TableFunctionBindInput& input,
     std::vector<LogicalType>& return_types, std::vector<Identifier>& names,
-    std::unique_ptr<TableFunctionMultiFileWrapper> interface_p,
-    std::shared_ptr<MultiFileList> expanded = nullptr) {
+    std::unique_ptr<TableFunctionMultiFileWrapper> interface_p) {
     BindTypeNames(input);
     auto interface = std::move(interface_p);
     auto multi_file_reader = MultiFileReader::Create(input.table_function);
@@ -245,9 +244,9 @@ class MultiFileFunction : public TableFunction {
       }
     }
 
-    auto file_list = expanded ? std::move(expanded)
-                              : multi_file_reader->CreateFileList(
-                                  context, input.inputs[0], glob_input);
+    auto file_list = input.file_list ? std::move(input.file_list)
+                                     : multi_file_reader->CreateFileList(
+                                         context, input.inputs[0], glob_input);
 
     auto options = std::make_unique<TableFunctionFileReaderOptions>();
     for (auto& kv : input.named_parameters) {
@@ -260,6 +259,7 @@ class MultiFileFunction : public TableFunction {
       }
       throw NotImplementedException("Unimplemented option %s", kv.first);
     }
+    file_options.add_generated_columns = input.add_generated_columns;
     return MultiFileBindInternal(
       context, std::move(multi_file_reader), std::move(file_list), return_types,
       names, std::move(file_options), std::move(options), std::move(interface),
@@ -2631,17 +2631,6 @@ std::unique_ptr<FunctionData> TableFunctionMultiFileWrapper::MultiFileBindWith(
   return MultiFileFunction::MultiFileBindInterface(
     context, input, return_types, names,
     Wrap(std::move(single_file_function), std::move(settings)));
-}
-
-std::unique_ptr<FunctionData> TableFunctionMultiFileWrapper::MultiFileBindWith(
-  ClientContext& context, TableFunctionBindInput& input,
-  std::vector<LogicalType>& return_types, std::vector<Identifier>& names,
-  TableFunction single_file_function, TableFunctionMultiFileSettings settings,
-  std::vector<OpenFileInfo> expanded) {
-  return MultiFileFunction::MultiFileBindInterface(
-    context, input, return_types, names,
-    Wrap(std::move(single_file_function), std::move(settings)),
-    std::make_shared<SimpleMultiFileList>(std::move(expanded)));
 }
 
 static std::unique_ptr<FunctionData> TableFunctionMultiFileBind(

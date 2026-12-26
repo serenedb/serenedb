@@ -67,6 +67,19 @@ plain
 
 
 connection after_crash
+statement error
+SELECT id, note FROM vicn_new WHERE upper(note) @@ 'FOX';
+----
+db error: ERROR: index "vicn_new" is out of date: file "<slt:ignore>/vicn.parquet" changed
+HINT: Run REINDEX INDEX "vicn_new".
+
+
+connection after_crash
+statement ok
+REINDEX INDEX vicn_new;
+
+
+connection after_crash
 query
 SELECT id, note FROM vicn_new WHERE upper(note) @@ 'FOX';
 ----

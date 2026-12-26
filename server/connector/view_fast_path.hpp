@@ -25,6 +25,7 @@
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/main/client_context.hpp>
+#include <iresearch/parser/reference.hpp>
 #include <iresearch/planner/operator/logical_get.hpp>
 #include <memory>
 #include <optional>
@@ -37,6 +38,12 @@
 #include "catalog/oid.hpp"
 #include "catalog/source.hpp"
 
+namespace duckdb {
+
+class MultiFileList;
+struct MultiFileOptions;
+
+}  // namespace duckdb
 namespace sdb::connector {
 
 struct ExternalKeyColumn {
@@ -112,14 +119,18 @@ struct ViewFastPath {
   catalog::RemotePath path;
   std::shared_ptr<const catalog::RemoteObject> remote;
   std::string function_name;
+  bool samples_files = false;
   bool is_glob = false;
-  // 0 = not pinned. Set at query time from the index's commit payload.
-  int64_t pinned_snapshot = 0;
   PkSpec pk_spec = PkSpec::FileRowNumber;
   // ExternalColumnKey: the key columns in order (any types, count >= 1).
   std::vector<ExternalKeyColumn> key_columns;
   bool supports_filters = false;
   bool supports_delta = false;
+
+  bool ReadsIceberg() const { return function_name == "iceberg_scan"; }
+  bool FilesCanGrow() const {
+    return function_name != "read_parquet" && function_name != "read_arrow";
+  }
 
   // The stored pk column's type -- what the create sink stages and
   // generated_pk declares/projects: one case per pk spec. A new spec must
@@ -134,10 +145,23 @@ std::optional<ViewFastPath> ResolveViewFastPath(
 std::vector<duckdb::idx_t> SourceColumnsOf(
   const ViewFastPath& view, std::span<const std::string_view> of_source);
 
+std::vector<const duckdb::SeenColumn*> ColumnsSeenBy(const ViewFastPath& view);
+
 std::vector<duckdb::column_t> BackfillPkVirtualColumns(const ViewFastPath& fp);
 
 std::unique_ptr<duckdb::LogicalGet> BindFastPathSource(
-  duckdb::ClientContext& context, const ViewFastPath& fp);
+  duckdb::ClientContext& context, const ViewFastPath& fp,
+  std::shared_ptr<duckdb::MultiFileList> files = nullptr);
+
+struct IcebergFilesInfo;
+
+std::unique_ptr<duckdb::LogicalGet> BindIcebergFiles(
+  duckdb::ClientContext& context, ViewFastPath fp,
+  std::shared_ptr<duckdb::MultiFileList> files,
+  std::shared_ptr<IcebergFilesInfo> info);
+
+duckdb::MultiFileOptions FileOptionsOf(duckdb::ClientContext& context,
+                                       const ViewFastPath& fp);
 
 std::string FormatLookupLabel(const ViewFastPath& fp);
 

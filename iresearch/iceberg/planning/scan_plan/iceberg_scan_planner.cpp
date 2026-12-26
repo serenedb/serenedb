@@ -309,6 +309,17 @@ IcebergScanPlanner::GetDataFileDescriptor(idx_t file_id) const {
   return CreateDataFileDescriptor(data_manifest_entries[file_id]);
 }
 
+irs::containers::NodeHashMap<int32_t, Value>
+IcebergScanPlanner::GetPartitionConstants(idx_t file_id) const {
+  absl::MutexLock guard(shared_state->lock);
+  GetDataFile(file_id, guard);
+  EnsureScanOrderApplied(guard);
+  const auto& entry = data_manifest_entries.at(file_id);
+  return IcebergPartitionConstants::Resolve(
+    CreateDataFileDescriptor(entry).partition_spec_id,
+    entry.entry.data_file.partition_info, GetMetadata(), GetSchema());
+}
+
 std::optional<IcebergFileScanTask> IcebergScanPlanner::GetScanTask(
   idx_t file_id) const {
   std::optional<BoundIcebergManifestEntry> entry;

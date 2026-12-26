@@ -12,6 +12,7 @@
 #include "pdqsort.h"
 
 #include <algorithm>
+#include <bit>
 
 namespace duckdb {
 
@@ -79,7 +80,7 @@ std::optional<int64_t> PrunedValue::Minimum(const ExpressionType comparison, con
 		return std::nullopt;
 	}
 	const auto key = Key(value);
-	if (!key || (exclusive && *key == NumericLimits<int64_t>::Maximum())) {
+	if (!key || (exclusive && *key == std::numeric_limits<int64_t>::max())) {
 		return std::nullopt;
 	}
 	return *key + int64_t(exclusive);
@@ -112,7 +113,7 @@ void GroupPruning::Sample(const GroupedAggregateHashTable &table) {
 	if (found == 0 || found < limit) {
 		return;
 	}
-	static constexpr auto UNKNOWN = NumericLimits<int64_t>::Minimum();
+	static constexpr auto UNKNOWN = std::numeric_limits<int64_t>::min();
 	auto amounts = std::make_unique_for_overwrite<int64_t[]>(found);
 	ReadAmounts(group_rows.get(), found, amounts.get(), UNKNOWN);
 	if (value.amount != PrunedAmount::COUNT) {
@@ -262,7 +263,7 @@ void TopCandidates::Compact() {
 		distinct = true;
 	}
 	if (count >= pruning.limit) {
-		pruning.ReadAmounts(begin, count, amounts.get(), NumericLimits<int64_t>::Minimum());
+		pruning.ReadAmounts(begin, count, amounts.get(), std::numeric_limits<int64_t>::min());
 		pruning.RaiseFloor(pruning.NthLargest(amounts.get(), count));
 	}
 	const auto floor = pruning.Floor();
@@ -332,7 +333,7 @@ double RowBins::RowsPerGroup(TupleDataCollection &data) {
 	const auto chunk_count = data.ChunkCount();
 	const auto whole = row_count <= PIECES * PIECE_ROWS;
 	const auto pieces = whole ? chunk_count : std::min(PIECES, chunk_count);
-	sampled_hashes.assign(NextPowerOfTwo(2 * std::min(row_count, PIECES * PIECE_ROWS)), 0);
+	sampled_hashes.assign(std::bit_ceil(2 * std::min(row_count, PIECES * PIECE_ROWS)), 0);
 	const auto mask = sampled_hashes.size() - 1;
 	idx_t sample_rows = 0;
 	idx_t sample_groups = 0;
@@ -388,7 +389,7 @@ bool RowBins::Prunes(const idx_t row_count, const double mean_amount, const doub
 	bits = MINIMUM_BIN_BITS;
 	if (!pruning.value.Adds()) {
 		lowest_key = pruning.Floor();
-		if (lowest_key == NumericLimits<int64_t>::Minimum() || double(lowest_key) <= mean_amount) {
+		if (lowest_key == std::numeric_limits<int64_t>::min() || double(lowest_key) <= mean_amount) {
 			return false;
 		}
 		const auto groups = double(row_count) / group_rows;
@@ -445,7 +446,7 @@ bool RowBins::Prepare(const idx_t row_count, const double mean_amount, const dou
 }
 
 RowBins::Loads RowBins::MergedLoads(const uint32_t maximum) const {
-	static constexpr auto UNBOUNDED = NumericLimits<uint64_t>::Maximum();
+	static constexpr auto UNBOUNDED = std::numeric_limits<uint64_t>::max();
 	switch (round) {
 	case Round::HEAVIEST:
 		return {heaviest_load, UNBOUNDED, false};
@@ -535,7 +536,7 @@ void RowBins::AddRows(typename BINS::Word words[], const optional_idx position, 
 	const auto at_position = positional && position.IsValid();
 	D_ASSERT(!at_position || position.GetIndex() + count <= row_bins_capacity);
 	const auto bins_of_rows = at_position ? row_bins.get() + position.GetIndex() : nullptr;
-	static constexpr auto HIGHEST = NumericLimits<int64_t>::Maximum();
+	static constexpr auto HIGHEST = std::numeric_limits<int64_t>::max();
 	irs::Resolve(at_position, [&]<bool POSITIONAL> IRS_FORCE_INLINE {
 		if constexpr (BINS::ADDS) {
 			pruning.ResolveAdded(pruning.nulls_first ? HIGHEST : 0, [&](const auto amount_of) IRS_FORCE_INLINE {

@@ -22,29 +22,29 @@ ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS 
 # attnums and the remaining columns. UNIQUE(a, b, c) has attnums {3, 4, 5}, and
 # dropping 'e' (attnum 2) must not break resolution of the conflict target.
 statement ok
-CREATE OR REPLACE TABLE s1.tbl(d INTEGER, e INTEGER, a INTEGER, b INTEGER, c INTEGER, UNIQUE(a, b, c));
+CREATE OR REPLACE TABLE s1.public.tbl(d INTEGER, e INTEGER, a INTEGER, b INTEGER, c INTEGER, UNIQUE(a, b, c));
 
 statement ok
-ALTER TABLE s1.tbl DROP COLUMN e;
+ALTER TABLE s1.public.tbl DROP COLUMN e;
 
 statement ok
-INSERT INTO s1.tbl(a, b, c, d) VALUES (1, 2, 3, 4);
+INSERT INTO s1.public.tbl(a, b, c, d) VALUES (1, 2, 3, 4);
 
 # DO NOTHING leaves the existing row untouched
 statement ok
-INSERT INTO s1.tbl(a, b, c, d) VALUES (1, 2, 3, 99) ON CONFLICT (a, b, c) DO NOTHING;
+INSERT INTO s1.public.tbl(a, b, c, d) VALUES (1, 2, 3, 99) ON CONFLICT (a, b, c) DO NOTHING;
 
 query
-SELECT d, a, b, c FROM s1.tbl
+SELECT d, a, b, c FROM s1.public.tbl
 ----
 4	1	2	3
 
 # DO UPDATE targets the conflicting row
 statement ok
-INSERT INTO s1.tbl(a, b, c, d) VALUES (1, 2, 3, 7) ON CONFLICT (a, b, c) DO UPDATE SET d = excluded.d;
+INSERT INTO s1.public.tbl(a, b, c, d) VALUES (1, 2, 3, 7) ON CONFLICT (a, b, c) DO UPDATE SET d = excluded.d;
 
 query
-SELECT d, a, b, c FROM s1.tbl
+SELECT d, a, b, c FROM s1.public.tbl
 ----
 7	1	2	3
 
@@ -52,62 +52,62 @@ SELECT d, a, b, c FROM s1.tbl
 # columns: the real UNIQUE key is (a, b) (attnums {3, 4}), so (b, c) is not a
 # valid conflict target while (a, b) is.
 statement ok
-CREATE OR REPLACE TABLE s1.tbl2(d INTEGER, e INTEGER, a INTEGER, b INTEGER, c INTEGER, f INTEGER, UNIQUE(a, b));
+CREATE OR REPLACE TABLE s1.public.tbl2(d INTEGER, e INTEGER, a INTEGER, b INTEGER, c INTEGER, f INTEGER, UNIQUE(a, b));
 
 statement ok
-ALTER TABLE s1.tbl2 DROP COLUMN e;
+ALTER TABLE s1.public.tbl2 DROP COLUMN e;
 
-statement error The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT
-INSERT INTO s1.tbl2(a, b, c) VALUES (1, 2, 3) ON CONFLICT (b, c) DO NOTHING;
+statement error there is no unique or exclusion constraint matching the ON CONFLICT specification
+INSERT INTO s1.public.tbl2(a, b, c) VALUES (1, 2, 3) ON CONFLICT (b, c) DO NOTHING;
 
 statement ok
-INSERT INTO s1.tbl2(a, b, c) VALUES (1, 2, 3) ON CONFLICT (a, b) DO NOTHING;
+INSERT INTO s1.public.tbl2(a, b, c) VALUES (1, 2, 3) ON CONFLICT (a, b) DO NOTHING;
 
 # PRIMARY KEY decodes conkey the same way; verify the gap case there too.
 statement ok
-CREATE OR REPLACE TABLE s1.tbl3(d INTEGER, e INTEGER, a INTEGER, b INTEGER, PRIMARY KEY(a, b));
+CREATE OR REPLACE TABLE s1.public.tbl3(d INTEGER, e INTEGER, a INTEGER, b INTEGER, PRIMARY KEY(a, b));
 
 statement ok
-ALTER TABLE s1.tbl3 DROP COLUMN e;
+ALTER TABLE s1.public.tbl3 DROP COLUMN e;
 
 statement ok
-INSERT INTO s1.tbl3(a, b, d) VALUES (1, 2, 10);
+INSERT INTO s1.public.tbl3(a, b, d) VALUES (1, 2, 10);
 
 statement ok
-INSERT INTO s1.tbl3(a, b, d) VALUES (1, 2, 20) ON CONFLICT (a, b) DO UPDATE SET d = excluded.d;
+INSERT INTO s1.public.tbl3(a, b, d) VALUES (1, 2, 20) ON CONFLICT (a, b) DO UPDATE SET d = excluded.d;
 
 query
-SELECT a, b, d FROM s1.tbl3
+SELECT a, b, d FROM s1.public.tbl3
 ----
 1	2	20
 
 # Dropping a column that comes physically *after* the key columns leaves no gap
 # in the key's attnums, but must still resolve correctly.
 statement ok
-CREATE OR REPLACE TABLE s1.tbl4(a INTEGER, b INTEGER, e INTEGER, c INTEGER, UNIQUE(a, b));
+CREATE OR REPLACE TABLE s1.public.tbl4(a INTEGER, b INTEGER, e INTEGER, c INTEGER, UNIQUE(a, b));
 
 statement ok
-ALTER TABLE s1.tbl4 DROP COLUMN e;
+ALTER TABLE s1.public.tbl4 DROP COLUMN e;
 
 statement ok
-INSERT INTO s1.tbl4(a, b, c) VALUES (1, 2, 3);
+INSERT INTO s1.public.tbl4(a, b, c) VALUES (1, 2, 3);
 
 statement ok
-INSERT INTO s1.tbl4(a, b, c) VALUES (1, 2, 99) ON CONFLICT (a, b) DO NOTHING;
+INSERT INTO s1.public.tbl4(a, b, c) VALUES (1, 2, 99) ON CONFLICT (a, b) DO NOTHING;
 
 query
-SELECT a, b, c FROM s1.tbl4
+SELECT a, b, c FROM s1.public.tbl4
 ----
 1	2	3
 
 statement ok
-DROP TABLE s1.tbl
+DROP TABLE s1.public.tbl
 
 statement ok
-DROP TABLE s1.tbl2
+DROP TABLE s1.public.tbl2
 
 statement ok
-DROP TABLE s1.tbl3
+DROP TABLE s1.public.tbl3
 
 statement ok
-DROP TABLE s1.tbl4
+DROP TABLE s1.public.tbl4

@@ -3,6 +3,8 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
+#include <algorithm>
+
 #include "iresearch/common/exception.hpp"
 
 #include "iresearch/utils/containers/node_hash_set.hpp"
@@ -10,7 +12,7 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/block_copy_store.hpp"
 #include "iresearch/storage/buffer/temporary_file_information.hpp"
-#include "iresearch/main/database.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/main/settings.hpp"
 #include "zstd.h"
 
@@ -184,12 +186,11 @@ void BlockIndexManager::SetMaxIndex(const idx_t new_index, const TemporaryBuffer
 //===--------------------------------------------------------------------===//
 TemporaryFileHandle::TemporaryFileHandle(TemporaryFileManager &manager, TemporaryFileIdentifier identifier_p,
                                          idx_t temp_file_count)
-    : db(manager.db), identifier(identifier_p), max_allowed_index((1 << temp_file_count) * MAX_ALLOWED_INDEX_BASE),
+    : identifier(identifier_p), max_allowed_index((1 << temp_file_count) * MAX_ALLOWED_INDEX_BASE),
       path(manager.CreateTemporaryFileName(identifier)), index_manager(manager) {
 }
 
-TemporaryFileHandle::~TemporaryFileHandle() {
-}
+TemporaryFileHandle::~TemporaryFileHandle() = default;
 
 TemporaryFileHandle::TemporaryFileLock::TemporaryFileLock(absl::Mutex &mutex) : lock(mutex) {
 }
@@ -280,7 +281,7 @@ bool TemporaryFileHandle::DeleteIfEmpty() {
 	}
 	// the file is empty: delete it
 	handle.reset();
-	auto &fs = FileSystem::GetFileSystem(db);
+	auto &fs = irs::Runtime::Get().Files();
 	fs.RemoveFile(path);
 	return true;
 }
@@ -297,7 +298,7 @@ void TemporaryFileHandle::CreateFileIfNotExists(TemporaryFileLock &) {
 	if (handle) {
 		return;
 	}
-	auto &fs = FileSystem::GetFileSystem(db);
+	auto &fs = irs::Runtime::Get().Files();
 	auto open_flags = FileFlags::FILE_FLAGS_READ | FileFlags::FILE_FLAGS_WRITE | FileFlags::FILE_FLAGS_FILE_CREATE |
 	                  FileFlags::FILE_FLAGS_DISABLE_LOGGING;
 	handle = fs.OpenFile(path, open_flags);
@@ -310,7 +311,7 @@ void TemporaryFileHandle::RemoveTempBlockIndex(TemporaryFileLock &, idx_t index)
 		// as a result we can truncate the file
 #ifndef WIN32 // this ended up causing issues when sorting
 		auto max_index = index_manager.GetMaxIndex();
-		auto &fs = FileSystem::GetFileSystem(db);
+		auto &fs = irs::Runtime::Get().Files();
 		fs.Truncate(*handle, NumericCast<int64_t>(GetPositionInFile(max_index)));
 #endif
 	}
@@ -443,9 +444,9 @@ void TemporaryFileCompressionAdaptivity::Update(const TemporaryCompressionLevel 
 //===--------------------------------------------------------------------===//
 // TemporaryFileManager
 //===--------------------------------------------------------------------===//
-TemporaryFileManager::TemporaryFileManager(DatabaseInstance &db, const std::string &temp_directory_p,
+TemporaryFileManager::TemporaryFileManager(const std::string &temp_directory_p,
                                            std::atomic<idx_t> &size_on_disk_p, std::string file_prefix_p)
-    : file_prefix(std::move(file_prefix_p)), db(db), temp_directory(temp_directory_p), files(*this),
+    : file_prefix(std::move(file_prefix_p)), temp_directory(temp_directory_p), files(*this),
       size_on_disk(size_on_disk_p), max_swap_space(0) {
 }
 
@@ -561,7 +562,7 @@ idx_t TemporaryFileManager::GetTotalUsedSpaceInBytes() const {
 }
 
 optional_idx TemporaryFileManager::GetMaxSwapSpace() const {
-	return max_swap_space;
+	return max_swap_space.load(std::memory_order_relaxed);
 }
 
 static idx_t GetDefaultMax(const std::string &path) {
@@ -587,6 +588,9 @@ void TemporaryFileManager::SetMaxSwapSpace(optional_idx limit) {
 	}
 
 	auto current_size_on_disk = GetTotalUsedSpaceInBytes();
+	if (copies) {
+		current_size_on_disk -= std::min(current_size_on_disk, copies->Bytes());
+	}
 	if (current_size_on_disk > new_limit) {
 		auto used = StringUtil::BytesToHumanReadableString(current_size_on_disk);
 		auto max = StringUtil::BytesToHumanReadableString(new_limit);
@@ -597,11 +601,14 @@ To get usage information of the temp_directory, use 'CALL sdb_temporary_files();
 		)",
 		    used, max);
 	}
-	max_swap_space = new_limit;
+	max_swap_space.store(new_limit, std::memory_order_relaxed);
+	if (copies) {
+		copies->MakeRoom(0);
+	}
 }
 
 void TemporaryFileManager::IncreaseSizeOnDisk(idx_t bytes) {
-	if (copies && GetTotalUsedSpaceInBytes() + bytes > max_swap_space) {
+	if (copies && GetTotalUsedSpaceInBytes() + bytes > max_swap_space.load(std::memory_order_relaxed)) {
 		copies->MakeRoom(bytes);
 	}
 	ReserveSizeOnDisk(bytes);
@@ -609,9 +616,10 @@ void TemporaryFileManager::IncreaseSizeOnDisk(idx_t bytes) {
 
 void TemporaryFileManager::ReserveSizeOnDisk(idx_t bytes) {
 	auto current_size_on_disk = GetTotalUsedSpaceInBytes();
-	if (current_size_on_disk + bytes > max_swap_space) {
+	const auto limit = max_swap_space.load(std::memory_order_relaxed);
+	if (current_size_on_disk + bytes > limit) {
 		auto used = StringUtil::BytesToHumanReadableString(current_size_on_disk);
-		auto max = StringUtil::BytesToHumanReadableString(max_swap_space);
+		auto max = StringUtil::BytesToHumanReadableString(limit);
 		auto data_size = StringUtil::BytesToHumanReadableString(bytes);
 		throw OutOfMemoryException(R"(failed to offload data block of size %s (%s/%s used).
 This limit was set by the 'max_temp_directory_size' setting.
@@ -646,7 +654,7 @@ std::unique_ptr<FileBuffer> TemporaryFileManager::ReadTemporaryBuffer(QueryConte
 		*eviction_size = PhysicalBlockSize(index.identifier.size);
 	}
 
-	auto &buffer_manager = BufferManager::GetBufferManager(db);
+	auto &buffer_manager = irs::Runtime::Get().Buffers();
 	auto block_header_size = index.block_header_size.GetIndex();
 	auto buffer = buffer_manager.ConstructManagedBuffer(index.alloc_size - block_header_size, block_header_size,
 	                                                    std::move(reusable_buffer), index.buffer_type);
@@ -749,8 +757,6 @@ static idx_t NextInstanceId() {
 	return next_id++;
 }
 
-//! Whether this process still owes a directory its sweep. Leaked, mutex included: a DatabaseInstance
-//! can be created during static destruction, and locking a destroyed mutex throws.
 static bool ClaimDirectorySweep(const std::string &temp_directory) {
 	struct SweptDirectories {
 		absl::Mutex lock;
@@ -762,7 +768,7 @@ static bool ClaimDirectorySweep(const std::string &temp_directory) {
 }
 
 std::string TemporaryFileManager::CreateTemporaryFileName(const TemporaryFileIdentifier &identifier) const {
-	return FileSystem::GetFileSystem(db).JoinPath(
+	return irs::Runtime::Get().Files().JoinPath(
 	    temp_directory, absl::StrCat(file_prefix, "storage_", TemporaryBufferSizeToSize(identifier.size), "-",
 	                                 identifier.file_index.GetIndex(), ".tmp"));
 }
@@ -787,10 +793,10 @@ void TemporaryFileManager::EraseFileHandle(TemporaryFileManagerLock &, const Tem
 //===--------------------------------------------------------------------===//
 // TemporaryDirectoryHandle
 //===--------------------------------------------------------------------===//
-TemporaryDirectoryHandle::TemporaryDirectoryHandle(DatabaseInstance &db, std::string path_p, std::atomic<idx_t> &size_on_disk,
+TemporaryDirectoryHandle::TemporaryDirectoryHandle(std::string path_p, std::atomic<idx_t> &size_on_disk,
                                                    optional_idx max_swap_space)
-    : db(db), temp_directory(std::move(path_p)) {
-	auto &fs = FileSystem::GetFileSystem(db);
+    : temp_directory(std::move(path_p)) {
+	auto &fs = irs::Runtime::Get().Files();
 	D_ASSERT(!temp_directory.empty());
 	if (!fs.DirectoryExists(temp_directory)) {
 		fs.CreateDirectory(temp_directory);
@@ -802,14 +808,14 @@ TemporaryDirectoryHandle::TemporaryDirectoryHandle(DatabaseInstance &db, std::st
 	if (ClaimDirectorySweep(temp_directory)) {
 		SweepAbandonedInstances();
 	}
-	temp_file = std::make_unique<TemporaryFileManager>(db, temp_directory, size_on_disk, file_prefix);
+	temp_file = std::make_unique<TemporaryFileManager>(temp_directory, size_on_disk, file_prefix);
 	temp_file->SetMaxSwapSpace(max_swap_space);
-	copies = std::make_unique<BlockCopyStore>(db, temp_directory, *temp_file, file_prefix);
+	copies = std::make_unique<BlockCopyStore>(temp_directory, *temp_file, file_prefix);
 	temp_file->SetCopies(copies.get());
 }
 
 void TemporaryDirectoryHandle::ClaimOwner() {
-	auto &fs = FileSystem::GetFileSystem(db);
+	auto &fs = irs::Runtime::Get().Files();
 	auto name_prefix = TemporaryFileNamePrefix();
 	owner.pid = ProcessUtil::CurrentProcessId();
 	// Creating the marker is what claims the id, because it is the only step that is atomic against
@@ -834,7 +840,7 @@ void TemporaryDirectoryHandle::ClaimOwner() {
 }
 
 std::vector<std::string> TemporaryDirectoryHandle::ListOwnFiles() {
-	auto &fs = FileSystem::GetFileSystem(db);
+	auto &fs = irs::Runtime::Get().Files();
 	auto name_prefix = TemporaryFileNamePrefix();
 	auto marker_name = TemporaryOwnerMarkerName(name_prefix, owner);
 	std::vector<std::string> result;
@@ -853,7 +859,7 @@ std::vector<std::string> TemporaryDirectoryHandle::ListOwnFiles() {
 }
 
 void TemporaryDirectoryHandle::SweepAbandonedInstances() {
-	auto &fs = FileSystem::GetFileSystem(db);
+	auto &fs = irs::Runtime::Get().Files();
 	try {
 		auto name_prefix = TemporaryFileNamePrefix();
 		// the instance an id belongs to never affects the verdict, only the process it ran in does
@@ -888,8 +894,6 @@ TemporaryDirectoryHandle::~TemporaryDirectoryHandle() {
 	try {
 		CleanupTemporaryDirectory();
 	} catch (...) { // NOLINT
-		            // ~DatabaseInstance resets the log manager before the buffer manager that owns us, so there is
-		            // nowhere to report this; a later instance reaps whatever was left behind
 	}
 }
 
@@ -897,7 +901,7 @@ void TemporaryDirectoryHandle::CleanupTemporaryDirectory() {
 	if (temp_directory.empty()) {
 		return;
 	}
-	auto &fs = FileSystem::GetFileSystem(db);
+	auto &fs = irs::Runtime::Get().Files();
 	// only our own: we are their owner, so no process has to be judged to know they are free. What
 	// others left behind is the first-spill sweep's business
 	fs.RemoveFiles(ListOwnFiles());
@@ -919,8 +923,8 @@ BlockCopyStore &TemporaryDirectoryHandle::GetCopies() const {
 	return *copies;
 }
 
-void TemporaryDirectoryHandle::RemoveLeftovers(DatabaseInstance &db, const std::string &directory, bool keep_copies) {
-	auto &fs = FileSystem::GetFileSystem(db);
+void TemporaryDirectoryHandle::RemoveLeftovers(const std::string &directory, bool keep_copies) {
+	auto &fs = irs::Runtime::Get().Files();
 	if (!fs.DirectoryExists(directory)) {
 		return;
 	}

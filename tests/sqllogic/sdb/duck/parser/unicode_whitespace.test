@@ -1,0 +1,73 @@
+# description: Outside quotes, Unicode spaces such as the no-break space (U+00A0) and the em space (U+2003) separate words as an ASCII space does
+
+query
+SELECT 1 +　2 AS​x;
+----
+x
+3
+
+# after a number, also one with a prefix or a trailing dot
+query
+SELECT 7 AS plain, 0x1F AS hex, 1. AS dot;
+----
+plain	hex	dot
+7	31	1
+
+# after the name of a parameter
+statement ok
+PREPARE unicode_sum AS SELECT $a + $b AS total;
+
+query
+EXECUTE unicode_sum(a := 2, b := 3);
+----
+total
+5
+
+# two parameters with nothing else between them are not a dollar quote
+statement ok
+PREPARE unicode_between AS SELECT 5 BETWEEN $a AND $b AS inside;
+
+query
+EXECUTE unicode_between(a := 1, b := 9);
+----
+inside
+t
+
+# between two parts of a string
+query
+SELECT 'a' 
+'b' -- isn't one
+ 'c' AS joined;
+----
+joined
+abc
+
+# at the end of the text
+query
+SELECT json_deserialize_sql(json_serialize_sql('SELECT 42 ')) AS no_break, json_deserialize_sql(json_serialize_sql('SELECT a​')) AS zero_width;
+----
+no_break	zero_width
+SELECT 42	SELECT a
+
+# after a quote in a comment, and around a string that keeps its own
+query
+/* it's */ SELECT 'a b' = 'a' || chr(160) || 'b' AS same;
+----
+same
+t
+
+# other characters that begin with the same bytes are letters: at the start of a name, inside it and at its end
+query
+SELECT 1 AS “a, 2 AS b‐c, 3 AS d”
+----
+“a	b‐c	d”
+1	2	3
+
+# the characters that separate words, of the blocks Latin-1, General Punctuation, CJK Symbols and Arabic Presentation Forms-B
+query
+SELECT string_agg(to_hex(c), ' ' ORDER BY c) AS spaces
+FROM (SELECT unnest(range(128, 256) || range(8192, 8304) || range(12288, 12352) || range(65136, 65280))::INTEGER AS c)
+WHERE json_deserialize_sql(json_serialize_sql('SELECT a' || chr(c) || 'b')) = 'SELECT a AS b';
+----
+spaces
+a0 2000 2001 2002 2003 2004 2005 2006 2007 2008 2009 200a 200b 202f 205f 2060 3000 feff

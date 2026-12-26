@@ -8,7 +8,6 @@
 
 #pragma once
 
-#include "iresearch/common/bswap.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/storage/statistics/numeric_stats.hpp"
 #include "iresearch/storage/statistics/string_stats.hpp"
@@ -16,6 +15,8 @@
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/main/error_manager.hpp"
+
+#include <absl/base/internal/endian.h>
 
 #include <limits>
 #include <type_traits>
@@ -116,12 +117,12 @@ static inline int CompareInlineBytes(const_data_ptr_t a, const_data_ptr_t b) {
 	const uint32_t a_prefix = Load<uint32_t>(a);
 	const uint32_t b_prefix = Load<uint32_t>(b);
 	if (a_prefix != b_prefix) {
-		return BSwapIfLE(a_prefix) < BSwapIfLE(b_prefix) ? -1 : 1;
+		return absl::big_endian::ToHost32(a_prefix) < absl::big_endian::ToHost32(b_prefix) ? -1 : 1;
 	}
 	const uint64_t a_rest = Load<uint64_t>(a + sizeof(uint32_t));
 	const uint64_t b_rest = Load<uint64_t>(b + sizeof(uint32_t));
 	if (a_rest != b_rest) {
-		return BSwapIfLE(a_rest) < BSwapIfLE(b_rest) ? -1 : 1;
+		return absl::big_endian::ToHost64(a_rest) < absl::big_endian::ToHost64(b_rest) ? -1 : 1;
 	}
 	return 0;
 }

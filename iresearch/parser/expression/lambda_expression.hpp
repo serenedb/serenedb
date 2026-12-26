@@ -38,8 +38,11 @@ public:
 
 	std::vector<std::reference_wrapper<const ColumnRefExpression>> ExtractColumnRefExpressions() const;
 	identifier_set_t ParameterNames() const;
-	//! Returns true, if the column_name is a lambda parameter name
+	void RenameParameter(const Identifier &from, const Identifier &to);
+	static const Identifier *FindParameter(const std::vector<identifier_set_t> &lambda_params, const Identifier &written);
 	static bool IsLambdaParameter(const std::vector<identifier_set_t> &lambda_params, const Identifier &column_name);
+	static bool IsLambdaParameter(const std::vector<identifier_set_t> &lambda_params,
+	                              const ColumnRefExpression &column);
 
 	std::string ToString() const override;
 	bool Equals(const ParsedExpression &other) const override;

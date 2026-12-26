@@ -22,14 +22,16 @@
 
 #include <iresearch/common/file_opener.hpp>
 #include <iresearch/common/optional_ptr.hpp>
+#include <iresearch/common/types/value.hpp>
 #include <iresearch/http/client.hpp>
+#include <string_view>
 
 namespace irs::http {
 
 void ParseProxy(std::string_view value, Proxy& proxy);
+void MergeHeaders(const duckdb::Value& headers,
+                  std::vector<std::pair<std::string, std::string>>& into);
 
-Options ReadOptions(
-  duckdb::optional_ptr<duckdb::FileOpener> opener,
-  duckdb::optional_ptr<duckdb::FileOpenerInfo> info = nullptr);
+Options ReadOptions(duckdb::optional_ptr<duckdb::FileOpener> opener);
 
 }  // namespace irs::http

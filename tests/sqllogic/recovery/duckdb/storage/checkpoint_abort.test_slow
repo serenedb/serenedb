@@ -11,9 +11,8 @@ CREATE TABLE integers AS SELECT * FROM range(100000) tbl(i);
 statement ok
 CHECKPOINT;
 
-# the import dropped DuckDB's debug_checkpoint_abort, which serened's checkpoint reads too
 statement ok
-SET debug_checkpoint_abort='before_header'
+SET sdb_faults = 'checkpoint_abort_before_header'
 
 query
 SELECT MIN(i), MAX(i), COUNT(*) FROM integers
@@ -61,7 +60,7 @@ loop i 0 10
 
 # as above, again after each restart
 statement ok
-SET debug_checkpoint_abort='before_header'
+SET sdb_faults = 'checkpoint_abort_before_header'
 
 statement ok
 UPDATE integers SET i=i;

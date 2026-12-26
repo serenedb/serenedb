@@ -29,7 +29,7 @@ namespace duckdb {
 
 namespace {
 
-constexpr idx_t MAX_CONTENT_BYTES = NumericLimits<uint32_t>::Maximum();
+constexpr idx_t MAX_CONTENT_BYTES = std::numeric_limits<uint32_t>::max();
 constexpr idx_t KEPT_BUFFER_BYTES = idx_t(1) << 20;
 
 enum class FileColumn : uint8_t { FILENAME, CONTENT, SIZE, LAST_MODIFIED, FILE_ROW_NUMBER, NONE };

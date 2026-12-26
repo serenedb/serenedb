@@ -2,38 +2,44 @@ add_library_unity(
   duckdb_bind_statement
   OBJECT
   bind_alter.cpp
-  bind_attach.cpp
+  bind_alter_table.cpp
   bind_call.cpp
-  bind_checkpoint.cpp
-  bind_connect.cpp
-  bind_external_resource.cpp
   bind_copy.cpp
   bind_copy_database.cpp
   bind_create.cpp
-  bind_create_domain.cpp
+  bind_create_function.cpp
   bind_create_table.cpp
+  bind_create_trigger.cpp
+  bind_create_type.cpp
+  bind_create_view.cpp
   bind_delete.cpp
-  bind_detach.cpp
   bind_discard.cpp
   bind_drop.cpp
   bind_execute.cpp
   bind_explain.cpp
   bind_export.cpp
   bind_grant.cpp
+  bind_index.cpp
   bind_insert.cpp
   bind_job.cpp
   bind_logical_plan.cpp
   bind_merge_into.cpp
+  bind_place.cpp
   bind_pragma.cpp
   bind_prepare.cpp
   bind_role.cpp
-  bind_routine.cpp
   bind_select.cpp
   bind_set.cpp
+  bind_subscription.cpp
   bind_summarize.cpp
-  bind_transaction.cpp
+  bind_truncate.cpp
   bind_update.cpp
-  bind_vacuum.cpp)
+  bind_vacuum.cpp
+  ddl.cpp
+  label_command.cpp
+  struct_fields.cpp
+  table_builder.cpp
+  write_target.cpp)
 set(ALL_OBJECT_FILES
     ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_bind_statement>
     PARENT_SCOPE)

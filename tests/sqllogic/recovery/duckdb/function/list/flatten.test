@@ -157,7 +157,7 @@ statement ok
 CREATE DATABASE flatten_db WITH (ROW_GROUP_SIZE = 2048);
 
 statement ok
-CREATE TABLE flatten_db.inputs AS
+CREATE TABLE flatten_db.public.inputs AS
 SELECT CASE
            WHEN i < 2048 THEN NULL::INTEGER[][]
            WHEN i < 4096 THEN [NULL::INTEGER[]]
@@ -166,7 +166,7 @@ SELECT CASE
 FROM range(6144) tbl(i)
 
 query
-SELECT count(*) FROM flatten_db.inputs WHERE flatten(nested) IS NOT NULL;
+SELECT count(*) FROM flatten_db.public.inputs WHERE flatten(nested) IS NOT NULL;
 ----
 4096
 

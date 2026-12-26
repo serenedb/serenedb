@@ -233,11 +233,6 @@ idx_t PlanJsonNode(std::vector<JsonDirectNode> &nodes, const LogicalType &type, 
 
 using JsonFieldFailures = std::forward_list<std::pair<idx_t, std::string>>;
 
-struct JsonFoldedField {
-	optional_ptr<JsonFieldFailures> failures;
-	idx_t column = 0;
-};
-
 class JsonDirectDecoder {
 public:
 	JsonDirectDecoder(const std::vector<JsonDirectNode> &nodes, JSONTransformOptions &options, JSONTreeParser &parser,
@@ -377,20 +372,11 @@ public:
 				}
 			}
 			const auto column = hint->column;
-			const bool is_folded = hint->strength == JsonKeyMap::FOLDED;
-			const auto outer = folded;
-			if (is_folded) {
-				folded = {folded_failures, column};
-			}
+			const bool failed_before = failed;
 			const bool taken = take(column, field);
-			if (is_folded) {
-				folded = outer;
-			}
-			if (ABSL_PREDICT_FALSE(!taken)) {
-				if (!is_folded || Failure() != JsonDecodeStatus::CONVERSION) {
-					return JsonFieldsEnd::STOPPED;
-				}
-				folded_failures.emplace_front(column, std::move(options.error_message));
+			if (ABSL_PREDICT_FALSE(!taken || failed != failed_before) &&
+			    !HoldBack(column, found[column] == JsonKeyMap::FOLDED, taken, folded_failures)) {
+				return JsonFieldsEnd::STOPPED;
 			}
 		}
 		if (ABSL_PREDICT_FALSE(!folded_failures.empty()) && !Settle(folded_failures, found)) {
@@ -398,6 +384,7 @@ public:
 		}
 		return JsonFieldsEnd::DONE;
 	}
+	[[gnu::noinline]] bool HoldBack(idx_t column, bool is_folded, bool taken, JsonFieldFailures &folded_failures);
 	[[gnu::noinline]] bool Settle(JsonFieldFailures &folded_failures, const uint8_t *found);
 	void Null(idx_t id, idx_t row);
 	bool Finish(idx_t id, idx_t count);
@@ -445,7 +432,6 @@ public:
 	}
 	void Reset(bool keep_going_p) {
 		conversion = false;
-		folded = {};
 		keep_going = keep_going_p;
 		failed = false;
 		first_error.clear();
@@ -531,7 +517,6 @@ private:
 	std::vector<char> key_wrap;
 	bool conversion = false;
 	bool keep_going = false;
-	JsonFoldedField folded;
 	bool failed = false;
 	std::string first_error;
 	idx_t first_error_row = 0;

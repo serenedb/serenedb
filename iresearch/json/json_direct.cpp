@@ -428,12 +428,7 @@ void JsonDirectDecoder::Grow(idx_t id) {
 
 bool JsonDirectDecoder::Fail(std::string message) {
 	if (keep_going) {
-		if (folded.failures) {
-			auto &failures = *folded.failures;
-			if (failures.empty() || failures.front().first != folded.column) {
-				failures.emplace_front(folded.column, std::move(message));
-			}
-		} else if (!failed) {
+		if (!failed) {
 			failed = true;
 			first_error = std::move(message);
 			first_error_row = current_row;
@@ -443,6 +438,19 @@ bool JsonDirectDecoder::Fail(std::string message) {
 	options.error_message = std::move(message);
 	conversion = true;
 	return false;
+}
+
+bool JsonDirectDecoder::HoldBack(idx_t column, bool is_folded, bool taken, JsonFieldFailures &folded_failures) {
+	if (!is_folded) {
+		return taken;
+	}
+	if (taken) {
+		failed = false;
+	} else if (Failure() != JsonDecodeStatus::CONVERSION) {
+		return false;
+	}
+	folded_failures.emplace_front(column, std::move(taken ? first_error : options.error_message));
+	return true;
 }
 
 bool JsonDirectDecoder::Settle(JsonFieldFailures &folded_failures, const uint8_t *found) {

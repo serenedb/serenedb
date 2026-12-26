@@ -1,4 +1,7 @@
 # A filter on d becomes one on year(d) below the window. It keeps the rows that have no year(d).
+control substitution on
+
+
 statement ok
 CREATE TABLE wpwv_t (id INTEGER, d DATE, ts TIMESTAMP);
 

@@ -428,7 +428,12 @@ void JsonDirectDecoder::Grow(idx_t id) {
 
 bool JsonDirectDecoder::Fail(std::string message) {
 	if (keep_going) {
-		if (!failed) {
+		if (folded.failures) {
+			auto &failures = *folded.failures;
+			if (failures.empty() || failures.front().first != folded.column) {
+				failures.emplace_front(folded.column, std::move(message));
+			}
+		} else if (!failed) {
 			failed = true;
 			first_error = std::move(message);
 			first_error_row = current_row;
@@ -438,6 +443,16 @@ bool JsonDirectDecoder::Fail(std::string message) {
 	options.error_message = std::move(message);
 	conversion = true;
 	return false;
+}
+
+bool JsonDirectDecoder::Settle(JsonFieldFailures &folded_failures, const uint8_t *found) {
+	folded_failures.reverse();
+	for (auto &[column, message] : folded_failures) {
+		if (found[column] == JsonKeyMap::FOLDED && !Fail(std::move(message))) {
+			return false;
+		}
+	}
+	return true;
 }
 
 JsonDecodeStatus JsonDirectDecoder::Failure() {
@@ -681,11 +696,16 @@ bool JsonDirectDecoder::Struct(idx_t id, ondemand::value &value, idx_t row) {
 		    auto child = std::move(field).value();
 		    return Accepts(child);
 	    },
-	    [&](idx_t column, ondemand::field &field, bool replaces) {
-		    return DecodeField(node.children[column], field, row, replaces);
+	    [&](idx_t column) {
+		    Null(node.children[column], row);
+		    return true;
+	    },
+	    [&](idx_t column, ondemand::field &field) {
+		    auto child = std::move(field).value();
+		    return Decode(node.children[column], child, row);
 	    });
 	if (end != JsonFieldsEnd::DONE) {
-		return end == JsonFieldsEnd::CONVERSION && Fail(std::move(options.error_message));
+		return false;
 	}
 	if (pending == JsonObjectError::NONE && options.error_missing_key) {
 		for (idx_t i = 0; i < node.children.size(); i++) {

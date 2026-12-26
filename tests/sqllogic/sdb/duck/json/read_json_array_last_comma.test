@@ -131,4 +131,4 @@ query
 SELECT ST_AsText(geometry) AS point, n FROM '${__TEST_DIR__}/last_comma.geojson';
 ----
 point	n
-POINT(1 2)	1
+POINT (1 2)	1

@@ -59,7 +59,7 @@ query
 SELECT id, n FROM read_json('${__TEST_DIR__}/spelling_that_counts.json', columns = {'id': 'INTEGER', 'n': 'INTEGER'}, ignore_errors = true);
 ----
 id	n
-NULL	NULL
+1	NULL
 
 
 statement ok

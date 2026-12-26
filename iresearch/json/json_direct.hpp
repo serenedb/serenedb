@@ -21,6 +21,7 @@
 #include "simdjson.h"
 
 #include <cmath>
+#include <forward_list>
 
 namespace duckdb {
 
@@ -61,7 +62,7 @@ struct JsonKeyHint {
 
 enum class JsonKeyUse : uint8_t { TAKE, REPLACE, SKIP, UNKNOWN, DUPLICATE };
 
-enum class JsonFieldsEnd : uint8_t { DONE, STOPPED, SYNTAX, CONVERSION, RETRY };
+enum class JsonFieldsEnd : uint8_t { DONE, STOPPED, SYNTAX, RETRY };
 
 enum class JsonFieldIntercept : uint8_t { NONE, NEXT, STOP };
 
@@ -80,13 +81,15 @@ public:
 			return JsonKeyUse::UNKNOWN;
 		}
 		auto &strength = found[hint.column];
-		if (strength == hint.strength) {
-			return JsonKeyUse::DUPLICATE;
+		if (ABSL_PREDICT_TRUE(strength == 0)) {
+			strength = hint.strength;
+			return JsonKeyUse::TAKE;
 		}
-		if (strength > hint.strength) {
-			return JsonKeyUse::SKIP;
+		if (strength >= hint.strength) {
+			return strength == hint.strength ? JsonKeyUse::DUPLICATE : JsonKeyUse::SKIP;
 		}
-		return std::exchange(strength, hint.strength) == FOLDED ? JsonKeyUse::REPLACE : JsonKeyUse::TAKE;
+		strength = hint.strength;
+		return JsonKeyUse::REPLACE;
 	}
 
 private:
@@ -228,7 +231,12 @@ idx_t PlanJsonNode(std::vector<JsonDirectNode> &nodes, const LogicalType &type, 
 	}
 }
 
-using JsonFieldFailures = std::vector<std::pair<idx_t, std::string>>;
+using JsonFieldFailures = std::forward_list<std::pair<idx_t, std::string>>;
+
+struct JsonFoldedField {
+	optional_ptr<JsonFieldFailures> failures;
+	idx_t column = 0;
+};
 
 class JsonDirectDecoder {
 public:
@@ -319,11 +327,11 @@ public:
 		}
 		return use;
 	}
-	template <bool UNESCAPE, bool RETRY_ON_PENDING, class INTERCEPT, class SKIP, class TAKE>
+	template <bool UNESCAPE, bool RETRY_ON_PENDING, class INTERCEPT, class SKIP, class REPLACE, class TAKE>
 	[[gnu::always_inline]] JsonFieldsEnd
 	Fields(simdjson::ondemand::object &object, const JsonKeyMap &keys, std::vector<JsonKeyHint> &hints, uint8_t *found,
 	       bool unknown_error, bool duplicate_error, JsonObjectError &pending, std::string_view &pending_key,
-	       INTERCEPT &&intercept, SKIP &&skip, TAKE &&take) {
+	       INTERCEPT &&intercept, SKIP &&skip, REPLACE &&replace, TAKE &&take) {
 		idx_t position = 0;
 		JsonFieldFailures folded_failures;
 		for (auto field_result : object) {
@@ -352,69 +360,45 @@ public:
 				}
 			}
 			const auto use = NoteKey(*hint, found, escaped, unknown_error, duplicate_error, pending, pending_key);
-			if (use != JsonKeyUse::TAKE && use != JsonKeyUse::REPLACE) {
+			if (ABSL_PREDICT_FALSE(use != JsonKeyUse::TAKE)) {
 				if constexpr (RETRY_ON_PENDING) {
 					if (pending != JsonObjectError::NONE) {
 						return JsonFieldsEnd::RETRY;
 					}
 				}
-				if (!skip(field)) {
-					return JsonFieldsEnd::STOPPED;
+				if (use != JsonKeyUse::REPLACE) {
+					if (!skip(field)) {
+						return JsonFieldsEnd::STOPPED;
+					}
+					continue;
 				}
-				continue;
+				if (!replace(hint->column)) {
+					return JsonFieldsEnd::RETRY;
+				}
 			}
 			const auto column = hint->column;
-			const bool folded = found[column] == JsonKeyMap::FOLDED;
-			const auto status = ABSL_PREDICT_FALSE(folded && keep_going)
-			                        ? TakeFolded(column, field, take, folded_failures)
-			                        : take(column, field, use == JsonKeyUse::REPLACE);
-			if (ABSL_PREDICT_FALSE(status != JsonFieldsEnd::DONE)) {
-				if (!folded || status != JsonFieldsEnd::CONVERSION) {
-					return status;
+			const bool is_folded = hint->strength == JsonKeyMap::FOLDED;
+			const auto outer = folded;
+			if (is_folded) {
+				folded = {folded_failures, column};
+			}
+			const bool taken = take(column, field);
+			if (is_folded) {
+				folded = outer;
+			}
+			if (ABSL_PREDICT_FALSE(!taken)) {
+				if (!is_folded || Failure() != JsonDecodeStatus::CONVERSION) {
+					return JsonFieldsEnd::STOPPED;
 				}
-				folded_failures.emplace_back(column, std::move(options.error_message));
+				folded_failures.emplace_front(column, std::move(options.error_message));
 			}
 		}
-		for (auto &[column, message] : folded_failures) {
-			if (found[column] == JsonKeyMap::FOLDED && !Fail(std::move(message))) {
-				return EndOf(Failure());
-			}
+		if (ABSL_PREDICT_FALSE(!folded_failures.empty()) && !Settle(folded_failures, found)) {
+			return JsonFieldsEnd::STOPPED;
 		}
 		return JsonFieldsEnd::DONE;
 	}
-	template <class TAKE>
-	[[gnu::noinline]] JsonFieldsEnd TakeFolded(idx_t column, simdjson::ondemand::field &field, TAKE &take,
-	                                           JsonFieldFailures &failures) {
-		const bool earlier_failed = std::exchange(failed, false);
-		auto earlier_error = std::exchange(first_error, {});
-		const auto earlier_row = first_error_row;
-		const auto status = take(column, field, false);
-		if (failed) {
-			failures.emplace_back(column, std::move(first_error));
-		}
-		failed = earlier_failed;
-		first_error = std::move(earlier_error);
-		first_error_row = earlier_row;
-		return status;
-	}
-	static JsonFieldsEnd EndOf(JsonDecodeStatus status) {
-		switch (status) {
-		case JsonDecodeStatus::DECODED:
-			return JsonFieldsEnd::DONE;
-		case JsonDecodeStatus::CONVERSION:
-			return JsonFieldsEnd::CONVERSION;
-		default:
-			return JsonFieldsEnd::SYNTAX;
-		}
-	}
-	[[gnu::always_inline]] JsonFieldsEnd DecodeField(idx_t id, simdjson::ondemand::field &field, idx_t row,
-	                                                 bool replaces) {
-		if (ABSL_PREDICT_FALSE(replaces)) {
-			Null(id, row);
-		}
-		auto value = std::move(field).value();
-		return ABSL_PREDICT_TRUE(Decode(id, value, row)) ? JsonFieldsEnd::DONE : EndOf(Failure());
-	}
+	[[gnu::noinline]] bool Settle(JsonFieldFailures &folded_failures, const uint8_t *found);
 	void Null(idx_t id, idx_t row);
 	bool Finish(idx_t id, idx_t count);
 	Vector &Target(idx_t id) {
@@ -461,6 +445,7 @@ public:
 	}
 	void Reset(bool keep_going_p) {
 		conversion = false;
+		folded = {};
 		keep_going = keep_going_p;
 		failed = false;
 		first_error.clear();
@@ -546,6 +531,7 @@ private:
 	std::vector<char> key_wrap;
 	bool conversion = false;
 	bool keep_going = false;
+	JsonFoldedField folded;
 	bool failed = false;
 	std::string first_error;
 	idx_t first_error_row = 0;

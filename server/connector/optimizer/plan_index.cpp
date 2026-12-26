@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/optimizer/plan_index.h"
+#include "connector/optimizer/plan_index.hpp"
 
 #include <absl/algorithm/container.h>
 

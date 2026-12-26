@@ -27,7 +27,7 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/relation.h"
+#include "catalog/relation.hpp"
 #include "iresearch/common/enums/copy_option_mode.hpp"
 #include "iresearch/common/insertion_order_preserving_map.hpp"
 #include "iresearch/common/optional_idx.hpp"

@@ -31,6 +31,7 @@
 #include <span>
 #include <vector>
 
+#include "iresearch/formats/index/index_meta.hpp"
 #include "iresearch/index/vector_distance.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/lazy.hpp"
@@ -40,15 +41,6 @@ namespace irs {
 
 class ColumnReader;
 class ReadContext;
-
-struct IvfMeta {
-  uint64_t offset = 0;
-  uint64_t size = 0;
-  uint64_t stats = 0;
-  uint32_t d = 0;
-  VectorMetric metric = VectorMetric::L2Sqr;
-  uint32_t level = 0;
-};
 
 struct CentroidsNodeView {
   std::span<const float> centroids;

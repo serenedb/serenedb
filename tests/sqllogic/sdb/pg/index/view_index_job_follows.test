@@ -1,0 +1,133 @@
+# The index of a view and the job that refreshes it go where the view goes, and
+# belong to who the view belongs to.
+
+control substitution on
+
+system ok
+rm -rf $__TEST_DIR__/vij_files && mkdir -p $__TEST_DIR__/vij_files
+
+
+statement count 1
+COPY (SELECT 1 AS id, 'first file' AS body) TO '${__TEST_DIR__}/vij_files/f1.parquet' (FORMAT PARQUET);
+
+
+statement ok
+CREATE ROLE vij_first;
+
+
+statement ok
+CREATE ROLE vij_second;
+
+
+statement ok
+GRANT pg_read_server_files TO vij_first, vij_second;
+
+
+statement ok
+CREATE SCHEMA vij_s1;
+
+
+statement ok
+CREATE SCHEMA vij_s2;
+
+
+statement ok
+CREATE VIEW vij_s1.v AS SELECT * FROM read_parquet('${__TEST_DIR__}/vij_files/f*.parquet');
+
+
+statement ok
+GRANT USAGE ON SCHEMA vij_s1, vij_s2 TO vij_first, vij_second;
+
+
+statement ok
+ALTER VIEW vij_s1.v OWNER TO vij_first;
+
+
+statement ok
+CREATE INDEX vij_i ON vij_s1.v USING inverted (id, body) WITH (reindex_interval = 100);
+
+
+query ok retry 120 backoff 250ms
+SELECT run_count > 0 AND failure_count = 0 AS runs FROM sdb_jobs()
+WHERE database_name = current_database() AND job_name = 'vij_i';
+----
+runs
+t
+
+
+statement ok
+ALTER VIEW vij_s1.v SET SCHEMA vij_s2;
+
+
+query
+SELECT i.schema_name AS index_in, j.schema_name AS job_in, j.body
+FROM sdb_indexes() i JOIN sdb_jobs() j ON j.job_name = i.index_name AND j.database_name = i.database_name
+WHERE i.database_name = current_database() AND i.index_name = 'vij_i';
+----
+index_in	job_in	body
+vij_s2	vij_s2	REINDEX INDEX vij_s2.vij_i
+
+
+statement ok
+ALTER VIEW vij_s2.v OWNER TO vij_second;
+
+
+query
+SELECT relname, relowner::regrole AS owner FROM pg_class WHERE relnamespace = 'vij_s2'::regnamespace ORDER BY relname;
+----
+relname	owner
+v	vij_second
+vij_i	vij_second
+
+
+# Nothing of the first owner is left.
+statement ok
+DROP SCHEMA vij_s1;
+
+
+statement ok
+REVOKE USAGE ON SCHEMA vij_s2 FROM vij_first;
+
+
+statement ok
+DROP ROLE vij_first;
+
+
+# A database with the name of the schema is something else.
+statement ok
+CREATE DATABASE vij_s2;
+
+
+statement count 1
+COPY (SELECT 2 AS id, 'second file' AS body) TO '${__TEST_DIR__}/vij_f2.parquet' (FORMAT PARQUET);
+
+
+system ok
+mv $__TEST_DIR__/vij_f2.parquet $__TEST_DIR__/vij_files/f2.parquet
+
+
+query ok retry 200 backoff 250ms
+SELECT count(*) AS n FROM vij_s2.vij_i;
+----
+n
+2
+
+
+query
+SELECT failure_count, last_error FROM sdb_jobs()
+WHERE database_name = current_database() AND job_name = 'vij_i';
+----
+failure_count	last_error
+0	NULL
+
+
+statement ok
+DROP DATABASE vij_s2;
+
+
+statement ok
+DROP SCHEMA vij_s2 CASCADE;
+
+
+statement ok
+DROP ROLE vij_second;

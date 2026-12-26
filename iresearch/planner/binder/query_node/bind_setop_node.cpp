@@ -1,4 +1,3 @@
-#include "iresearch/main/query_result.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression_map.hpp"
@@ -8,6 +7,7 @@
 #include "iresearch/parser/query_node/set_operation_node.hpp"
 #include "iresearch/parser/statement/select_statement.hpp"
 #include "iresearch/parser/tableref/subqueryref.hpp"
+#include "iresearch/function/function_overloads.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
@@ -16,46 +16,15 @@
 #include "iresearch/planner/query_node/bound_set_operation_node.hpp"
 #include "iresearch/planner/expression_binder/select_bind_state.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
+#include "iresearch/planner/table_binding.hpp"
+#include "iresearch/utils/assert.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+
+#include <utility>
 
 namespace duckdb {
-namespace {
-
-class SetOpColumn {
-public:
-	explicit SetOpColumn(ClientContext &context) : _context(context) {
-	}
-
-	void Add(const BoundStatement &child, idx_t column) {
-		if (const auto constant = ExpressionBinder::UntypedConstant(child, column)) {
-			_constants.push_back(*constant);
-		} else {
-			Combine(child.types[column]);
-		}
-	}
-
-	LogicalType Type() {
-		const bool gives_type = _type.id() != LogicalTypeId::INVALID && _type.id() != LogicalTypeId::SQLNULL;
-		if (!_constants.empty() && (!gives_type || !absl::c_all_of(_constants, [&](const Value &constant) {
-			    return ExpressionBinder::ReadsAs(_context, constant, _type);
-		    }))) {
-			Combine(LogicalType::VARCHAR);
-		}
-		return _type;
-	}
-
-private:
-	void Combine(const LogicalType &type) {
-		_type = _type.id() == LogicalTypeId::INVALID ? type : LogicalType::ForceMaxLogicalType(_context, _type, type);
-	}
-
-	ClientContext &_context;
-	LogicalType _type;
-	std::vector<std::reference_wrapper<const Value>> _constants;
-};
-
-} // namespace
 
 struct SetOpAliasGatherer {
 public:
@@ -70,27 +39,82 @@ private:
 	SelectBindState &bind_state;
 };
 
+namespace {
+
+const Value *TextConstant(const BoundStatement &child, idx_t column) {
+	const auto &plan = *child.plan;
+	if (plan.type != LogicalOperatorType::LOGICAL_PROJECTION || plan.expressions.size() != child.types.size()) {
+		return nullptr;
+	}
+	const auto argument = ArgumentTypeOf({}, *plan.expressions[column]);
+	return argument.type->id() == LogicalTypeId::STRING_LITERAL ? argument.untyped : nullptr;
+}
+
+class SetOpColumn {
+public:
+	explicit SetOpColumn(ClientContext &context) : _context(context) {
+	}
+
+	void Add(const BoundStatement &child, idx_t column) {
+		if (const auto *constant = TextConstant(child, column)) {
+			_constants.push_back(constant);
+		} else {
+			Combine(child.types[column]);
+		}
+	}
+
+	LogicalType Type() {
+		const bool gives_type = _type.id() != LogicalTypeId::INVALID && _type.id() != LogicalTypeId::SQLNULL;
+		if (!_constants.empty() && (!gives_type || !absl::c_all_of(_constants, [&](const Value *constant) {
+			    return ReadsAs(_context, *constant, _type);
+		    }))) {
+			Combine(LogicalType::VARCHAR);
+		}
+		return _type;
+	}
+
+private:
+	void Combine(const LogicalType &type) {
+		_type = _type.id() == LogicalTypeId::INVALID ? type : LogicalType::ForceMaxLogicalType(_context, _type, type);
+	}
+
+	ClientContext &_context;
+	LogicalType _type;
+	std::vector<const Value *> _constants;
+};
+
+void NumberUnnamedColumns(std::vector<Identifier> &names) {
+	idx_t count = 0;
+	for (auto &name : names) {
+		if (name.GetIdentifierName() == BaseExpression::ANONYMOUS_COLUMN_NAME && count++ != 0) {
+			name = Identifier(absl::StrCat(kRepeatedColumn, name.GetIdentifierName(), ":", count - 1));
+		}
+	}
+}
+
+std::vector<Identifier> NumberedNames(const BoundStatement &stmt) {
+	auto names = stmt.names;
+	for (idx_t i = 0; i < stmt.sources.size(); i++) {
+		if (stmt.sources[i].key.StartsWith(kRepeatedColumn)) {
+			names[i] = stmt.sources[i].key;
+		}
+	}
+	return names;
+}
+
+} // namespace
+
 void SetOpAliasGatherer::GatherAliases(BoundStatement &stmt, const std::vector<idx_t> &reorder_idx) {
 	if (stmt.extra_info.setop_type != SetOperationType::NONE) {
-		GatherSetOpAliases(stmt.extra_info.setop_type, stmt.names, stmt.extra_info.bound_children, reorder_idx);
+		GatherSetOpAliases(stmt.extra_info.setop_type, NumberedNames(stmt), stmt.extra_info.bound_children,
+		                   reorder_idx);
 		return;
 	}
 
-	// query node
-	auto &select_names = stmt.names;
-	// fill the alias lists with the names
-	D_ASSERT(reorder_idx.size() == select_names.size());
-	for (idx_t i = 0; i < select_names.size(); i++) {
-		auto &name = select_names[i];
-		// first check if the alias is already in there
-		auto entry = bind_state.alias_map.find(name);
-
-		idx_t index = reorder_idx[i];
-
-		if (entry == bind_state.alias_map.end()) {
-			// the alias is not in there yet, just assign it
-			bind_state.alias_map[name] = index;
-		}
+	SDB_ASSERT(reorder_idx.size() == stmt.names.size());
+	for (idx_t i = 0; i < stmt.names.size(); i++) {
+		const bool renamed = i < stmt.sources.size() && !stmt.sources[i].key.empty();
+		bind_state.alias_map.Add(renamed ? stmt.sources[i].key : stmt.names[i], reorder_idx[i]);
 	}
 	// check if the expression matches one of the expressions in the original expression list
 	auto &select_list = stmt.extra_info.original_expressions;
@@ -169,9 +193,8 @@ void Binder::BuildUnionByNameInfo(BoundSetOperationNode &result) {
 		auto &child_names = child.names;
 		// `?column?` is the placeholder for a column the user did not name, so several of them are not a
 		// duplicate-name conflict: they only need distinct keys to line up positionally
-		QueryResult::DeduplicateColumns(child_names, [](const Identifier &name) {
-			return name.GetIdentifierName() == BaseExpression::ANONYMOUS_COLUMN_NAME;
-		});
+		NumberUnnamedColumns(child_names);
+		child_names = SpellLike(result.names, std::move(child_names));
 		identifier_map_t<ProjectionIndex> node_name_map;
 		for (idx_t i = 0; i < child_names.size(); ++i) {
 			auto &col_name = child_names[i];
@@ -378,6 +401,26 @@ static std::unique_ptr<SelectNode> WrapSetOpForOrdering(const SetOperationNode &
 	return outer;
 }
 
+static std::vector<ColumnSource> SourcesByName(const BoundSetOperationNode &node) {
+	std::vector<ColumnSource> sources;
+	if (absl::c_all_of(node.bound_children, [](const BoundStatement &child) { return child.sources.empty(); })) {
+		return sources;
+	}
+	sources.resize(node.names.size());
+	for (idx_t i = 0; i < node.names.size(); i++) {
+		for (auto &child : node.bound_children) {
+			const auto name = absl::c_find(child.names, node.names[i]);
+			if (name != child.names.end()) {
+				if (!child.sources.empty()) {
+					sources[i] = child.sources[static_cast<idx_t>(name - child.names.begin())];
+				}
+				break;
+			}
+		}
+	}
+	return sources;
+}
+
 BoundStatement Binder::BindNode(SetOperationNode &statement) {
 	if (SetOpNeedsOrderWrap(statement)) {
 		auto wrapped = WrapSetOpForOrdering(statement);
@@ -405,12 +448,15 @@ BoundStatement Binder::BindNode(SetOperationNode &statement) {
 		result.child_binders.push_back(std::move(child_binder));
 	}
 
+	SelectBindState bind_state;
 	if (result.setop_type == SetOperationType::UNION_BY_NAME) {
 		// UNION BY NAME - merge the columns from all sides
 		BuildUnionByNameInfo(result);
+		bind_state.sources = SourcesByName(result);
 	} else {
 		// UNION ALL BY POSITION - the columns of both sides must match exactly
 		result.names = result.bound_children[0].names;
+		bind_state.sources = result.bound_children[0].sources;
 		auto result_columns = result.bound_children[0].types.size();
 		for (idx_t i = 1; i < result.bound_children.size(); ++i) {
 			if (result.bound_children[i].types.size() != result_columns) {
@@ -436,7 +482,6 @@ BoundStatement Binder::BindNode(SetOperationNode &statement) {
 		}
 	}
 
-	SelectBindState bind_state;
 	if (!statement.modifiers.empty()) {
 		// handle the ORDER BY/DISTINCT clauses
 		std::vector<std::reference_wrapper<Binder>> binders;
@@ -452,12 +497,22 @@ BoundStatement Binder::BindNode(SetOperationNode &statement) {
 		PrepareModifiers(order_binder, statement, result);
 	}
 
+	for (idx_t i = 0; i < result.names.size(); i++) {
+		if (result.names[i].StartsWith(kRepeatedColumn)) {
+			bind_state.sources.resize(result.names.size());
+			auto &source = bind_state.sources[i];
+			source.name = Identifier(BaseExpression::ANONYMOUS_COLUMN_NAME);
+			source.key = std::exchange(result.names[i], source.name);
+		}
+	}
+
 	// finally bind the types of the ORDER/DISTINCT clause expressions
 	BindModifiers(result, result.setop_index, result.names, result.types, bind_state);
 
 	BoundStatement result_statement;
 	result_statement.types = result.types;
 	result_statement.names = result.names;
+	result_statement.sources = std::move(bind_state.sources);
 	result_statement.plan = CreatePlan(result);
 	result_statement.extra_info.setop_type = statement.setop_type;
 	result_statement.extra_info.bound_children = std::move(result.bound_children);

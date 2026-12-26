@@ -77,7 +77,7 @@ SET max_execution_time=200
 # as above
 statement error
 SELECT sum(r) FROM (
-  SELECT list_reduce(range(i, i + 200), lambda acc, x: acc + damerau_levenshtein(repeat('ab', 300 + x % 7), repeat('ba', 300))) AS r
+  SELECT list_reduce(range(i, i + 20000), lambda acc, x: acc + damerau_levenshtein(repeat('ab', 300 + x % 7), repeat('ba', 300))) AS r
   FROM range(64) t(i))
 ----
 <REGEX>:.*(Query exceeded maximum execution time|canceling statement due to statement timeout).*

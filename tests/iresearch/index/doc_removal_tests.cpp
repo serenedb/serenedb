@@ -51,7 +51,7 @@ namespace {
 constexpr uint32_t kSegments = 8;
 
 struct IndexOfSegments {
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   tests::Reader reader = [this] {
     auto writer = dir.Session();
     for (uint32_t segment = 0; segment != kSegments; ++segment) {

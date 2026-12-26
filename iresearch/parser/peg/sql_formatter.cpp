@@ -16,7 +16,6 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include "iresearch/parser/peg/keyword_helper/duckdb_keyword_helper.hpp"
 #include "iresearch/parser/peg/tokenizer/highlight_tokenizer.hpp"
 #include "iresearch/parser/peg/compiled_grammar.hpp"
 #include "iresearch/common/string_util.hpp"
@@ -97,11 +96,9 @@ SQLFormatter::SQLFormatter(const FormatterConfig &config) : config(config) {
 }
 
 std::string SQLFormatter::Format(const std::string &sql) {
-	auto &keyword_helper = DuckDBKeywordHelper::Instance();
 	std::vector<MatcherToken> tokens;
 	HighlightTokenizerBehavior behavior(sql, tokens);
-	Tokenizer tokenizer(keyword_helper);
-	tokenizer.TokenizeInput(behavior);
+	CompiledGrammar::Base().GetTokenizer().TokenizeInput(behavior);
 	if (!tokens.empty()) {
 		auto back_type = tokens.back().type;
 		if (back_type == TokenType::END_OF_INPUT || back_type == TokenType::END_OF_INPUT_AUTOCOMPLETE) {

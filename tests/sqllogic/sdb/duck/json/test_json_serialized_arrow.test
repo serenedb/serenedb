@@ -40,7 +40,7 @@ t
 statement error
 SELECT * FROM json_execute_serialized_sql($${"error":false,"statements":[{"node":{"type":"SELECT_NODE","cte_map":{},"select_list":[{"class":"LAMBDA","type":"LAMBDA","alias":"v","lhs":{"class":"LAMBDA","type":"LAMBDA","lhs":{"class":"COLUMN_REF","type":"COLUMN_REF","column_names":["doc"]},"expr":{"class":"CONSTANT","type":"VALUE_CONSTANT","literal":{"kind":"STRING","text":"a"}},"syntax_type":"SINGLE_ARROW"},"expr":{"class":"CONSTANT","type":"VALUE_CONSTANT","literal":{"kind":"STRING","text":"b"}},"syntax_type":"SINGLE_ARROW"}],"from_table":{"type":"BASE_TABLE","table_name":"plan_docs","qualified_name":{"path":["plan_docs"]}},"aggregate_handling":"STANDARD_HANDLING"}}]}$$);
 ----
-db error: ERROR: invalid lambda expression
+db error: ERROR: Invalid lambda parameters! Parameters must be unqualified comma-separated names like x or x, y.
 
 
 statement error
@@ -59,6 +59,26 @@ statement error
 SELECT json_deserialize_sql($${"error":false,"statements":[{"node":{"type":"SELECT_NODE","cte_map":{},"select_list":[{"class":"LAMBDA","type":"LAMBDA","lhs":{"class":"FUNCTION","type":"FUNCTION","function_name":"json","arguments":[{"name":"","expression":{"class":"COLUMN_REF","type":"COLUMN_REF","column_names":["doc"]}}]},"expr":{"class":"CONSTANT","type":"VALUE_CONSTANT","literal":{"kind":"STRING","text":"a"}},"syntax_type":"SINGLE_ARROW"}],"from_table":{"type":"BASE_TABLE","table_name":"plan_docs","qualified_name":{"path":["plan_docs"]}},"aggregate_handling":"STANDARD_HANDLING"}}]}$$);
 ----
 db error: ERROR: Invalid lambda parameters! Parameters must be unqualified comma-separated names like x or x, y.
+
+
+# A plan in which a -> has lost an operand is refused.
+
+statement error
+SELECT json_deserialize_sql(json_remove(json_serialize_sql($$SELECT 1 -> 'a'$$), '$.statements[0].node.select_list[0].children'));
+----
+db error: ERROR: The -> operator must have two operands
+
+
+statement error
+SELECT * FROM json_execute_serialized_sql(json_remove(json_serialize_sql($$SELECT list_transform([1], 1 -> 'a') AS v$$), '$.statements[0].node.select_list[0].arguments[1].expression.children'));
+----
+db error: ERROR: The -> operator must have two operands
+
+
+statement error
+SELECT * FROM json_execute_serialized_sql(json_remove(json_serialize_sql($$SELECT missing -> 'a' AS v$$), '$.statements[0].node.select_list[0].children[1]'));
+----
+db error: ERROR: The -> operator must have two operands
 
 
 statement ok

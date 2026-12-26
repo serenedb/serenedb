@@ -12,6 +12,7 @@
 #include "iresearch/planner/operator/logical_any_join.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_cross_product.hpp"
+#include "iresearch/planner/operator/logical_dependent_join.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_positional_join.hpp"
 #include "iresearch/planner/tableref/bound_joinref.hpp"
@@ -447,6 +448,7 @@ std::unique_ptr<LogicalOperator> Binder::CreatePlan(BoundJoinRef &ref) {
 		}
 		auto new_plan = PlanLateralJoin(std::move(left), std::move(right), ref.correlated_columns, ref.type,
 		                                std::move(ref.condition));
+		new_plan->Cast<LogicalDependentJoin>().left_per_outer_row = ref.left_per_outer_row;
 		return new_plan;
 	}
 	switch (ref.ref_type) {
@@ -458,7 +460,7 @@ std::unique_ptr<LogicalOperator> Binder::CreatePlan(BoundJoinRef &ref) {
 		break;
 	}
 	auto has_dependent_condition = ref.ref_type == JoinRefType::REGULAR && ref.type != JoinType::INNER &&
-	                               IsDependentCondition(*ref.condition) && ref.duplicate_eliminated_columns.empty();
+	                               IsDependentCondition(*ref.condition);
 	if (has_dependent_condition) {
 		// only the conjuncts that remain at the join need dependent join planning
 		ref.condition = PushSingleSideConjuncts(ref.type, ref.ref_type, left, right, std::move(ref.condition));
@@ -497,25 +499,9 @@ std::unique_ptr<LogicalOperator> Binder::CreatePlan(BoundJoinRef &ref) {
 	// now create the join operator from the join condition
 	auto result = LogicalComparisonJoin::CreateJoin(context, ref.type, ref.ref_type, std::move(left), std::move(right),
 	                                                std::move(ref.condition));
-	optional_ptr<LogicalOperator> join;
-	if (result->type == LogicalOperatorType::LOGICAL_FILTER) {
-		join = result->children[0].get();
-	} else {
-		join = result.get();
-	}
-
 	if (ref.type == JoinType::MARK) {
-		join->Cast<LogicalJoin>().mark_index = ref.mark_index;
-		PlanMarkJoin(*join);
-	}
-	if (!ref.duplicate_eliminated_columns.empty()) {
-		D_ASSERT(join->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN);
-		auto &comp_join = join->Cast<LogicalComparisonJoin>();
-		comp_join.type = LogicalOperatorType::LOGICAL_DELIM_JOIN;
-		comp_join.delim_flipped = ref.delim_flipped;
-		for (auto &col : ref.duplicate_eliminated_columns) {
-			comp_join.duplicate_eliminated_columns.emplace_back(col->Copy());
-		}
+		result->Cast<LogicalJoin>().mark_index = ref.mark_index;
+		PlanMarkJoin(*result);
 	}
 	return result;
 }

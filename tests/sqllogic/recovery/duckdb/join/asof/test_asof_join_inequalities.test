@@ -41,7 +41,7 @@ SET sdb_faults = 'asof_iejoin'
 foreach threshold 0 32
 
 statement ok
-PRAGMA asof_loop_join_threshold = ${threshold};
+SET asof_loop_join_threshold = ${threshold};
 
 #
 # Strictly Greater Than

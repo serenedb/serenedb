@@ -1,9 +1,7 @@
 # A CHECK constraint that references a user-defined type (e.g. CAST(col AS enum))
-# cannot be bound by the store catalog, so it is carried from the facade-bound
-# plan into the bound-constraint list of every write operator. Verify enforcement
-# on INSERT / UPDATE / DELETE / upsert / MERGE (every clause form), in both the
-# passing and the failing case. 'n' is a valid enum label that fails the
-# predicate, isolating CHECK enforcement from the cast itself.
+# holds for every write: INSERT / UPDATE / DELETE / upsert / MERGE (every clause
+# form), in both the passing and the failing case. 'n' is a valid enum label that
+# fails the predicate, isolating CHECK enforcement from the cast itself.
 
 
 statement ok
@@ -26,7 +24,8 @@ INSERT INTO ct VALUES (10, 'y')
 statement error
 INSERT INTO ct VALUES (11, 'n')
 ----
-db error: ERROR: CHECK constraint failed on table <slt:ignore>
+db error: ERROR: new row for relation "ct" violates check constraint "ct_s_check"
+DETAIL: Failing row contains (11, n).
 
 
 # --- UPDATE ---
@@ -37,7 +36,8 @@ UPDATE ct SET s = 'y' WHERE id = 1
 statement error
 UPDATE ct SET s = 'n' WHERE id = 1
 ----
-db error: ERROR: CHECK constraint failed on table <slt:ignore>
+db error: ERROR: new row for relation "ct" violates check constraint "ct_s_check"
+DETAIL: Failing row contains (1, n).
 
 
 # --- DELETE: no CHECK, must not be falsely rejected ---
@@ -54,7 +54,8 @@ INSERT INTO ct VALUES (2, 'y') ON CONFLICT (id) DO UPDATE SET s = 'y'
 statement error
 INSERT INTO ct VALUES (2, 'y') ON CONFLICT (id) DO UPDATE SET s = 'n'
 ----
-db error: ERROR: CHECK constraint failed on table <slt:ignore>
+db error: ERROR: new row for relation "ct" violates check constraint "ct_s_check"
+DETAIL: Failing row contains (2, n).
 
 
 # upsert still checks the INSERT arm's incoming row, even with DO NOTHING
@@ -62,7 +63,8 @@ db error: ERROR: CHECK constraint failed on table <slt:ignore>
 statement error
 INSERT INTO ct VALUES (12, 'n') ON CONFLICT (id) DO NOTHING
 ----
-db error: ERROR: CHECK constraint failed on table <slt:ignore>
+db error: ERROR: new row for relation "ct" violates check constraint "ct_s_check"
+DETAIL: Failing row contains (12, n).
 
 
 # --- MERGE: matched -> UPDATE ---
@@ -75,7 +77,8 @@ statement error
 MERGE INTO ct USING (SELECT 1 AS id, 'n' AS s) src ON ct.id = src.id
   WHEN MATCHED THEN UPDATE SET s = src.s
 ----
-db error: ERROR: CHECK constraint failed on table <slt:ignore>
+db error: ERROR: new row for relation "ct" violates check constraint "ct_s_check"
+DETAIL: Failing row contains (1, n).
 
 
 # --- MERGE: not matched -> INSERT ---
@@ -88,7 +91,8 @@ statement error
 MERGE INTO ct USING (SELECT 21 AS id, 'n' AS s) src ON ct.id = src.id
   WHEN NOT MATCHED THEN INSERT (id, s) VALUES (src.id, src.s)
 ----
-db error: ERROR: CHECK constraint failed on table <slt:ignore>
+db error: ERROR: new row for relation "ct" violates check constraint "ct_s_check"
+DETAIL: Failing row contains (21, n).
 
 
 # --- MERGE: matched AND <condition> -> UPDATE ---
@@ -97,7 +101,8 @@ statement error
 MERGE INTO ct USING (SELECT 1 AS id, 'n' AS s) src ON ct.id = src.id
   WHEN MATCHED AND ct.id = 1 THEN UPDATE SET s = src.s
 ----
-db error: ERROR: CHECK constraint failed on table <slt:ignore>
+db error: ERROR: new row for relation "ct" violates check constraint "ct_s_check"
+DETAIL: Failing row contains (1, n).
 
 
 # --- MERGE: not matched AND <condition> -> INSERT ---
@@ -106,16 +111,15 @@ statement error
 MERGE INTO ct USING (SELECT 31 AS id, 'n' AS s) src ON ct.id = src.id
   WHEN NOT MATCHED AND src.id > 0 THEN INSERT (id, s) VALUES (src.id, src.s)
 ----
-db error: ERROR: CHECK constraint failed on table <slt:ignore>
+db error: ERROR: new row for relation "ct" violates check constraint "ct_s_check"
+DETAIL: Failing row contains (31, n).
 
 
 # --- MERGE: not matched by source -> UPDATE ---
 
-statement error
+statement error new row for relation "ct" violates check constraint "ct_s_check"
 MERGE INTO ct USING (SELECT 1 AS id) src ON ct.id = src.id
   WHEN NOT MATCHED BY SOURCE THEN UPDATE SET s = 'n'
-----
-db error: ERROR: CHECK constraint failed on table <slt:ignore>
 
 
 # --- MERGE: multi-clause, the INSERT arm carries the invalid value ---
@@ -125,7 +129,8 @@ MERGE INTO ct USING (SELECT 40 AS id, 'n' AS s) src ON ct.id = src.id
   WHEN MATCHED THEN UPDATE SET s = src.s
   WHEN NOT MATCHED THEN INSERT (id, s) VALUES (src.id, src.s)
 ----
-db error: ERROR: CHECK constraint failed on table <slt:ignore>
+db error: ERROR: new row for relation "ct" violates check constraint "ct_s_check"
+DETAIL: Failing row contains (40, n).
 
 
 # --- MERGE: matched -> DELETE, no CHECK, must not be falsely rejected ---
@@ -185,14 +190,14 @@ statement error
 INSERT INTO uq_expr VALUES (3, 'y')
 ----
 db error: ERROR: duplicate key value violates unique constraint "uq_expr_k"
-DETAIL: Key (CAST(s AS chk_kind))=(y) already exists.
+DETAIL: Key ((CAST(s AS chk_kind)))=(y) already exists.
 
 
 statement error
 UPDATE uq_expr SET s = 'y' WHERE id = 2
 ----
 db error: ERROR: duplicate key value violates unique constraint "uq_expr_k"
-DETAIL: Key (CAST(s AS chk_kind))=(y) already exists.
+DETAIL: Key ((CAST(s AS chk_kind)))=(y) already exists.
 
 
 query

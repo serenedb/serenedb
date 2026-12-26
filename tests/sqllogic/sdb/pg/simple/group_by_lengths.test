@@ -352,7 +352,7 @@ SET disabled_optimizers = 'compressed_materialization';
 query error
 SELECT v, count(*), sum(n) FROM '${__TEST_DIR__}/gbl_wrong_stats.parquet' GROUP BY v;
 ----
-db error: ERROR: Perfect hash aggregate: aggregate group 4294967292 exceeded total groups 8. This likely means that the statistics in your data source are corrupt.
+db error: ERROR: Perfect hash aggregate: aggregate group 18446744073709551612 exceeded total groups 8. This likely means that the statistics in your data source are corrupt.
 * PRAGMA disable_optimizer to disable optimizations that rely on correct statistics
 
 
@@ -377,6 +377,81 @@ v	rows	total
 1000	2048	15989760
 1001	2048	16514048
 1002	2048	17038336
+
+
+# the value right below the stated minimum has the number of the NULL group
+query error
+SELECT v, count(*), sum(n) FROM '${__TEST_DIR__}/gbl_wrong_stats.parquet' WHERE n BETWEEN 1536 AND 1791 GROUP BY v;
+----
+db error: ERROR: Perfect hash aggregate: aggregate group 18446744073709551615 exceeded total groups 8. This likely means that the statistics in your data source are corrupt.
+* PRAGMA disable_optimizer to disable optimizations that rely on correct statistics
+
+
+# the same column as entries of a dictionary
+statement ok
+COPY (SELECT 1000 + (i // 256 + 6) % 8 AS v, i AS n FROM range(16384) t(i) ORDER BY i) TO '${__TEST_DIR__}/gbl_dict.parquet' (FORMAT parquet, COMPRESSION uncompressed);
+
+
+statement ok
+COPY (SELECT from_hex(left(h, length(h)::INT - 1600) || replace(right(h, 1600), 'E803000000000000', 'ED03000000000000')) FROM (SELECT hex(content) AS h FROM read_blob('${__TEST_DIR__}/gbl_dict.parquet')))
+TO '${__TEST_DIR__}/gbl_dict_wrong_stats.parquet' (FORMAT blob);
+
+
+query error
+SELECT v, count(*) FROM '${__TEST_DIR__}/gbl_dict_wrong_stats.parquet' GROUP BY v;
+----
+db error: ERROR: Perfect hash aggregate: aggregate group 18446744073709551612 exceeded total groups 8. This likely means that the statistics in your data source are corrupt.
+* PRAGMA disable_optimizer to disable optimizations that rely on correct statistics
+
+
+query error
+SELECT v, count(*) FROM '${__TEST_DIR__}/gbl_dict_wrong_stats.parquet' WHERE n BETWEEN 1536 AND 1791 GROUP BY v;
+----
+db error: ERROR: Perfect hash aggregate: aggregate group 18446744073709551615 exceeded total groups 8. This likely means that the statistics in your data source are corrupt.
+* PRAGMA disable_optimizer to disable optimizations that rely on correct statistics
+
+
+# a stated maximum below the largest value: a value 2^32 above the minimum, and one that would be carried into the group column before it
+statement ok
+COPY (SELECT CASE WHEN i // 256 % 8 = 3 THEN 4294968296 ELSE 1000 + i // 256 % 8 END AS v, i AS n FROM range(16384) t(i) ORDER BY i) TO '${__TEST_DIR__}/gbl_high.parquet' (FORMAT parquet, COMPRESSION uncompressed, DICTIONARY_SIZE_LIMIT 1);
+
+
+statement ok
+COPY (SELECT from_hex(left(h, length(h)::INT - 1600) || replace(right(h, 1600), 'E803000001000000', 'EE03000000000000')) FROM (SELECT hex(content) AS h FROM read_blob('${__TEST_DIR__}/gbl_high.parquet')))
+TO '${__TEST_DIR__}/gbl_high_wrong_stats.parquet' (FORMAT blob);
+
+
+query
+SELECT stats_min, stats_max FROM parquet_metadata('${__TEST_DIR__}/gbl_high_wrong_stats.parquet') WHERE path_in_schema = 'v';
+----
+stats_min	stats_max
+1000	1006
+
+
+query error
+SELECT v, count(*), sum(n) FROM '${__TEST_DIR__}/gbl_high_wrong_stats.parquet' GROUP BY v;
+----
+db error: ERROR: Perfect hash aggregate: aggregate group 4294967297 exceeded total groups 16. This likely means that the statistics in your data source are corrupt.
+* PRAGMA disable_optimizer to disable optimizations that rely on correct statistics
+
+
+query error
+SELECT v, count(*), sum(n), arg_max(n, n) FROM '${__TEST_DIR__}/gbl_high_wrong_stats.parquet' GROUP BY v;
+----
+db error: ERROR: Perfect hash aggregate: aggregate group 4294967297 exceeded total groups 16. This likely means that the statistics in your data source are corrupt.
+* PRAGMA disable_optimizer to disable optimizations that rely on correct statistics
+
+
+statement ok
+COPY (SELECT from_hex(left(h, length(h)::INT - 1600) || replace(right(h, 1600), 'EF03000000000000', 'EB03000000000000')) FROM (SELECT hex(content) AS h FROM read_blob('${__TEST_DIR__}/gbl_stats.parquet')))
+TO '${__TEST_DIR__}/gbl_low_max.parquet' (FORMAT blob);
+
+
+query error
+SELECT (n % 2)::BOOLEAN::TINYINT AS odd, v, count(*), sum(n) FROM '${__TEST_DIR__}/gbl_low_max.parquet' GROUP BY 1, 2;
+----
+db error: ERROR: Perfect hash aggregate: aggregate group 8 exceeded total groups 8. This likely means that the statistics in your data source are corrupt.
+* PRAGMA disable_optimizer to disable optimizations that rely on correct statistics
 
 
 statement ok

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/es/common.h"
+#include "network/http/es/common.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <simdjson.h>
@@ -28,8 +28,8 @@
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <utility>
 
-#include "network/pg/wire_frames.h"
-#include "utils/json_builder.h"
+#include "network/pg/wire_frames.hpp"
+#include "utils/json_builder.hpp"
 
 namespace sdb::network::http::es {
 
@@ -84,6 +84,7 @@ EsError DescribeError(const duckdb::ErrorData& error, std::string_view index) {
       return {HttpStatus::Forbidden, "security_exception",
               std::move(data.errmsg)};
     case ERRCODE_TOO_MANY_CONNECTIONS:
+    case ERRCODE_T_R_SERIALIZATION_FAILURE:
       return {HttpStatus::TooManyRequests, "es_rejected_execution_exception",
               std::move(data.errmsg)};
     default:

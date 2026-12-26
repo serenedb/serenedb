@@ -656,7 +656,7 @@ std::vector<uint32_t> SeedGraph(HnswGraphWriter& graph,
   const auto rows = valid.size();
   graph.Reset(rows, m);
 
-  pcg32 rng{seed};
+  absl::random_internal::pcg32_oneseq_engine rng{seed};
   for (size_t i = 0; i < rows; ++i) {
     if (valid[i] != 0) {
       graph.SetLevel(static_cast<uint32_t>(i), HnswRandomLevel(rng, m));
@@ -730,12 +730,11 @@ bool BuildGraphFromMerge(HnswGraphWriter& graph, const Factory& factory,
   std::vector<uint32_t> remap(src_rows, kHnswInvalidNode);
   uint64_t rank = 0;
   auto mask = MakeGenericDocsMask(donor.reader->Deleted());
-  const auto end = static_cast<doc_id_t>(src_rows + doc_limits::min());
-  VisitLive(mask, doc_limits::min(), end,
-            [&](doc_id_t window, std::span<const uint32_t> live) {
+  VisitLive(mask, doc_limits::kMin, src_rows,
+            [&](uint32_t window, std::span<const uint32_t> live) {
               const auto base = donor.out_base + rank;
               if (base + live.size() <= rows) {
-                auto* out = remap.data() + (window - doc_limits::min());
+                auto* out = remap.data() + window;
                 for (size_t i = 0; i != live.size(); ++i) {
                   out[live[i]] = static_cast<uint32_t>(base + i);
                 }
@@ -747,7 +746,7 @@ bool BuildGraphFromMerge(HnswGraphWriter& graph, const Factory& factory,
   }
 
   graph.Reset(rows, m);
-  pcg32 rng{seed};
+  absl::random_internal::pcg32_oneseq_engine rng{seed};
   for (size_t r = 0; r < src_rows; ++r) {
     if (remap[r] != kHnswInvalidNode &&
         src_graph.LevelOf(static_cast<uint32_t>(r)) != 0) {
@@ -999,26 +998,21 @@ std::vector<float> TrainPanoramaBasis(const std::vector<float>& vectors,
                     vectors.begin() + (row + 1) * d);
     }
   }
-  return std::move(TrainPcaRotation(sample.data(), sample.size() / d, d).A);
+  return TrainPcaRotation(sample.data(), sample.size() / d, d);
 }
 
 void RotateForPanorama(std::vector<float>& vectors, size_t rows, uint32_t d,
                        std::span<const float> basis, const Workers& workers,
                        std::vector<float>& rotation) {
   SDB_ASSERT(basis.size() == size_t{d} * d);
-  faiss::LinearTransform transform{static_cast<int>(d), static_cast<int>(d),
-                                   /*have_bias=*/false};
-  transform.A.assign(basis.begin(), basis.end());
-  transform.is_trained = true;
   rotation.assign(basis.begin(), basis.end());
   ParallelFor(workers, (rows + kPanoramaApplyRows - 1) / kPanoramaApplyRows,
               [&](size_t part) {
                 const size_t first = part * kPanoramaApplyRows;
                 const size_t n = std::min(kPanoramaApplyRows, rows - first);
                 std::vector<float> chunk(n * d);
-                transform.apply_noalloc(static_cast<faiss::idx_t>(n),
-                                        vectors.data() + first * d,
-                                        chunk.data());
+                ApplyRotation(rotation.data(), d, n, vectors.data() + first * d,
+                              chunk.data());
                 std::copy_n(chunk.data(), n * d, vectors.data() + first * d);
               });
 }
@@ -1026,9 +1020,7 @@ void RotateForPanorama(std::vector<float>& vectors, size_t rows, uint32_t d,
 std::vector<float> RowNorms(const std::vector<float>& vectors, size_t rows,
                             uint32_t d) {
   std::vector<float> norms(rows);
-  for (size_t row = 0; row < rows; ++row) {
-    norms[row] = faiss::fvec_norm_L2sqr(vectors.data() + row * d, d);
-  }
+  NormsL2Sqr(vectors.data(), rows, d, norms.data());
   return norms;
 }
 

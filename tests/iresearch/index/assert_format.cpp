@@ -424,6 +424,8 @@ class TermIterator : public irs::SeekTermIterator {
 
   const irs::PostingMeta& cookie() const final { return _meta; }
 
+  irs::PostingPositions positions() const final { return {}; }
+
  private:
   void Position() {
     _value.value = _prev->value;
@@ -578,11 +580,12 @@ void AssertTerm(const Field& expected_field, irs::TermIterator& expected_term,
 
   ASSERT_EQ(expected_term.cookie().docs_count, actual_term.cookie().docs_count);
 
-  AssertDocs(
-    requested_features,
-    expected_field.postings(expected_term.value(), requested_features), [&] {
-      return PostingsOf(actual_field, actual_term.cookie(), requested_features);
-    });
+  AssertDocs(requested_features,
+             expected_field.postings(expected_term.value(), requested_features),
+             [&] {
+               return PostingsOf(actual_field, actual_term.cookie(),
+                                 requested_features, actual_term.positions());
+             });
 }
 
 irs::TermIterator::ptr ExpectedTerms(const Field& expected_field,

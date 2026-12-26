@@ -15,22 +15,27 @@ add_library_unity(
   built_in_functions.cpp
   cast_rules.cpp
   combine_types_rules.cpp
+  coordinate_systems.cpp
   copy_function.cpp
+  default_macros.cpp
+  default_types.cpp
   encoding_function.cpp
+  file_readers.cpp
   function.cpp
   function_binder.cpp
   function_list.cpp
+  function_overloads.cpp
+  function_serialization.cpp
   function_set.cpp
   pragma_function.cpp
-  macro_function.cpp
-  register_function_list.cpp
-  scalar_macro_function.cpp
-  table_macro_function.cpp
   scalar_function.cpp
   table_function.cpp
   type_constructor.cpp
   window_function.cpp
-  copy_blob.cpp)
+  copy_blob.cpp
+)
 set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_function>
-    PARENT_SCOPE)
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_function>
+    PARENT_SCOPE
+)

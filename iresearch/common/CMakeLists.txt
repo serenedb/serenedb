@@ -1,6 +1,6 @@
 add_subdirectory(allocator)
 add_subdirectory(arrow)
-add_subdirectory(crypto)
+add_subdirectory(build_info)
 add_subdirectory(enums)
 add_subdirectory(exception)
 add_subdirectory(multi_file)
@@ -25,15 +25,11 @@ add_library_unity(
   box_renderer_context.cpp
   client_box_renderer_context.cpp
   column_data_collection_render_interface.cpp
-  cgroups.cpp
   column_index.cpp
   csv_writer.cpp
   compressed_file_system.cpp
   constants.cpp
   checksum.cpp
-  encryption_functions.cpp
-  encryption_state.cpp
-  encryption_types.cpp
   exception.cpp
   exception_format_value.cpp
   explain_value.cpp
@@ -43,10 +39,8 @@ add_library_unity(
   file_system.cpp
   filename_pattern.cpp
   path.cpp
-  fsst.cpp
   gzip_file_system.cpp
   handle_file_writer.cpp
-  identifier.cpp
   memory_safety.cpp
   hive_partitioning.cpp
   json_document.cpp
@@ -56,6 +50,7 @@ add_library_unity(
   local_file_system.cpp
   memory_file_system.cpp
   memory_mapped_file.cpp
+  name_lookup.cpp
   enum_util.cpp
   error_data.cpp
   opener_file_system.cpp
@@ -70,7 +65,6 @@ add_library_unity(
   string_format.cpp
   message_buffer.cpp
   string_util.cpp
-  storage_compatibility.cpp
   render_tree.cpp
   thread_util.cpp
   time_point.cpp
@@ -80,12 +74,31 @@ add_library_unity(
   bignum.cpp
   clustered_aggregate.cpp
   virtual_file_system.cpp
-  windows_util.cpp)
+  windows_util.cpp
+)
+sdb_instantiation_axis(
+  DUCKDB_BITPACKING_TYPES
+  "u8 T=uint8_t"
+  "u16 T=uint16_t"
+  "u32 T=uint32_t"
+  "u64 T=uint64_t"
+)
+sdb_instantiate(
+  duckdb_common
+  DIR common
+  PREFIX bitpacking
+  NAMESPACE duckdb::bitpacking
+  INCLUDE iresearch/common/bitpacking_kernels.hpp
+  CALL "template const Kernels<@TYPE.T@> *const KERNELS<@TYPE.T@>;"
+  AXES TYPE=DUCKDB_BITPACKING_TYPES
+)
 include(CheckCXXSymbolExists)
 check_cxx_symbol_exists(fdatasync unistd.h DUCKDB_HAVE_FDATASYNC)
 if(DUCKDB_HAVE_FDATASYNC)
-  target_compile_definitions(duckdb_common PRIVATE DUCKDB_HAVE_FDATASYNC=1)
+    target_compile_definitions(duckdb_common PRIVATE DUCKDB_HAVE_FDATASYNC=1)
 endif()
 set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_common>
-    PARENT_SCOPE)
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_common>
+    PARENT_SCOPE
+)

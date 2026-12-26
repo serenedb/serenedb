@@ -1,66 +1,70 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/common/enums/date_part_specifier.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
+
+#include <langinfo.h>
 
 #include "iresearch/common/constants.hpp"
 
 // <langinfo.h>, pulled in by libc++ locale support, defines ERA as a macro
-#ifdef ERA
 #undef ERA
-#endif
 
 namespace duckdb {
 
 enum class DatePartSpecifier : uint8_t {
-	//	BIGINT values
-	YEAR,
-	MONTH,
-	DAY,
-	DECADE,
-	CENTURY,
-	MILLENNIUM,
-	MICROSECONDS,
-	MILLISECONDS,
-	SECOND,
-	MINUTE,
-	HOUR,
-	DOW,
-	ISODOW,
-	WEEK,
-	ISOYEAR,
-	QUARTER,
-	DOY,
-	YEARWEEK,
-	ERA,
-	TIMEZONE,
-	TIMEZONE_HOUR,
-	TIMEZONE_MINUTE,
+  // BIGINT values
+  YEAR,
+  MONTH,
+  DAY,
+  DECADE,
+  CENTURY,
+  MILLENNIUM,
+  MICROSECONDS,
+  MILLISECONDS,
+  SECOND,
+  MINUTE,
+  HOUR,
+  DOW,
+  ISODOW,
+  WEEK,
+  ISOYEAR,
+  QUARTER,
+  DOY,
+  YEARWEEK,
+  ERA,
+  TIMEZONE,
+  TIMEZONE_HOUR,
+  TIMEZONE_MINUTE,
 
-	//	DOUBLE values
-	EPOCH,
-	JULIAN_DAY,
+  // DOUBLE values
+  EPOCH,
+  JULIAN_DAY,
 
-	//	Invalid
-	INVALID,
+  // Invalid
+  INVALID,
 
-	//	Type ranges
-	BEGIN_BIGINT = YEAR,
-	BEGIN_DOUBLE = EPOCH,
-	BEGIN_INVALID = INVALID,
+  // Type ranges
+  BEGIN_BIGINT = YEAR,
+  BEGIN_DOUBLE = EPOCH,
+  BEGIN_INVALID = INVALID,
 };
 
 inline bool IsBigintDatepart(DatePartSpecifier part_code) {
-	return size_t(part_code) < size_t(DatePartSpecifier::BEGIN_DOUBLE);
+  return size_t(part_code) < size_t(DatePartSpecifier::BEGIN_DOUBLE);
 }
 
-DUCKDB_API bool TryGetDatePartSpecifier(std::string_view specifier, DatePartSpecifier &result);
-DUCKDB_API DatePartSpecifier GetDatePartSpecifier(std::string_view specifier);
-DUCKDB_API std::string_view DatePartUnaryFunctionName(DatePartSpecifier part);
+bool TryGetDatePartSpecifier(std::string_view specifier,
+                             DatePartSpecifier& result);
+DatePartSpecifier GetDatePartSpecifier(std::string_view specifier);
+std::string_view DatePartUnaryFunctionName(DatePartSpecifier part);
 
-} // namespace duckdb
+}  // namespace duckdb

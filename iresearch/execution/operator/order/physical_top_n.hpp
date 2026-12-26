@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/execution/operator/order/physical_top_n.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -13,75 +16,87 @@
 #include "iresearch/planner/bound_query_node.hpp"
 
 namespace duckdb {
+
 struct DynamicFilterData;
 
 //! Represents a physical ordering of the data. Note that this will not change
 //! the data but only add a selection vector.
 class PhysicalTopN : public PhysicalOperator {
-public:
-	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::TOP_N;
+ public:
+  static constexpr const PhysicalOperatorType TYPE =
+    PhysicalOperatorType::TOP_N;
 
-public:
-	PhysicalTopN(PhysicalPlan &physical_plan, std::vector<LogicalType> types, std::vector<BoundOrderByNode> orders, idx_t limit,
-	             idx_t offset, std::shared_ptr<DynamicFilterData> dynamic_filter, idx_t estimated_cardinality,
-	             std::vector<idx_t> projections);
-	~PhysicalTopN() override;
+ public:
+  PhysicalTopN(PhysicalPlan& physical_plan, std::vector<LogicalType> types,
+               std::vector<BoundOrderByNode> orders, idx_t limit, idx_t offset,
+               std::shared_ptr<DynamicFilterData> dynamic_filter,
+               idx_t estimated_cardinality, std::vector<idx_t> projections);
+  ~PhysicalTopN() override;
 
-	std::vector<BoundOrderByNode> orders;
-	idx_t limit;
-	idx_t offset;
-	//! Dynamic table filter (if any)
-	std::shared_ptr<DynamicFilterData> dynamic_filter;
-	std::vector<idx_t> projections;
-	SortKeyType sort_key_type;
+  std::vector<BoundOrderByNode> orders;
+  idx_t limit;
+  idx_t offset;
+  //! Dynamic table filter (if any)
+  std::shared_ptr<DynamicFilterData> dynamic_filter;
+  std::vector<idx_t> projections;
+  SortKeyType sort_key_type;
 
-public:
-	// Source interface
-	std::unique_ptr<LocalSourceState> GetLocalSourceState(ExecutionContext &context,
-	                                                 GlobalSourceState &gstate) const override;
-	std::unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const override;
-	ProgressData GetProgress(ClientContext &context, GlobalSourceState &gstate) const override;
-	SourceResultType GetDataInternal(ExecutionContext &context, DataChunk &chunk,
-	                                 OperatorSourceInput &input) const override;
-	OperatorPartitionData GetPartitionData(ExecutionContext &context, DataChunk &chunk, GlobalSourceState &gstate,
-	                                       LocalSourceState &lstate,
-	                                       const OperatorPartitionInfo &partition_info) const override;
+ public:
+  // Source interface
+  std::unique_ptr<LocalSourceState> GetLocalSourceState(
+    ExecutionContext& context, GlobalSourceState& gstate) const override;
+  std::unique_ptr<GlobalSourceState> GetGlobalSourceState(
+    ClientContext& context) const override;
+  ProgressData GetProgress(ClientContext& context,
+                           GlobalSourceState& gstate) const override;
+  SourceResultType GetDataInternal(ExecutionContext& context, DataChunk& chunk,
+                                   OperatorSourceInput& input) const override;
+  OperatorPartitionData GetPartitionData(
+    ExecutionContext& context, DataChunk& chunk, GlobalSourceState& gstate,
+    LocalSourceState& lstate,
+    const OperatorPartitionInfo& partition_info) const override;
 
-	bool IsSource() const override {
-		return true;
-	}
+  bool IsSource() const override { return true; }
 
-	bool ParallelSource() const override {
-		return true;
-	}
+  bool ParallelSource() const override { return true; }
 
-	bool SupportsPartitioning(const OperatorPartitionInfo &partition_info) const override {
-		if (partition_info.RequiresPartitionColumns()) {
-			return false;
-		}
-		return true;
-	}
+  bool SupportsPartitioning(
+    const OperatorPartitionInfo& partition_info) const override {
+    if (partition_info.RequiresPartitionColumns()) {
+      return false;
+    }
+    return true;
+  }
 
-	OrderPreservationType SourceOrder() const override {
-		return OrderPreservationType::FIXED_ORDER;
-	}
+  OrderPreservationType SourceOrder() const override {
+    return OrderPreservationType::FIXED_ORDER;
+  }
 
-public:
-	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const override;
-	SinkCombineResultType Combine(ExecutionContext &context, OperatorSinkCombineInput &input) const override;
-	SinkFinalizeType Finalize(Pipeline &pipeline, Event &event, ClientContext &context,
-	                          OperatorSinkFinalizeInput &input) const override;
-	std::unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const override;
-	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
+ public:
+  SinkResultType Sink(ExecutionContext& context, DataChunk& chunk,
+                      OperatorSinkInput& input) const override;
+  SinkCombineResultType Combine(ExecutionContext& context,
+                                OperatorSinkCombineInput& input) const override;
+  SinkFinalizeType Finalize(Pipeline& pipeline, Event& event,
+                            ClientContext& context,
+                            OperatorSinkFinalizeInput& input) const override;
+  std::unique_ptr<LocalSinkState> GetLocalSinkState(
+    ExecutionContext& context) const override;
+  std::unique_ptr<GlobalSinkState> GetGlobalSinkState(
+    ClientContext& context) const override;
 
-	bool IsSink() const override {
-		return true;
-	}
-	bool ParallelSink() const override {
-		return true;
-	}
+  bool IsSink() const override { return true; }
+  bool ParallelSink() const override { return true; }
 
-	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
+  struct OrderParam {
+    std::string expression;
+    OrderType type;
+  };
+
+  InsertionOrderPreservingMap<std::string> ParamsToString() const override;
+  static void TopNParamsToString(
+    InsertionOrderPreservingMap<std::string>& result, idx_t limit, idx_t offset,
+    const std::vector<OrderParam>& order_params);
 };
 
-} // namespace duckdb
+}  // namespace duckdb

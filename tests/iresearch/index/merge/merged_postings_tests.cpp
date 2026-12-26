@@ -50,6 +50,7 @@ uint32_t OffsLen(uint32_t pos) { return pos % 7 + 1; }
 
 struct FakeTerms {
   const irs::PostingMeta& cookie() const { return meta; }
+  irs::PostingPositions positions() const { return {}; }
 
   std::vector<Doc> docs;
   std::vector<uint32_t> stream;
@@ -61,7 +62,7 @@ class FakePostings final : public irs::PostingsCursor {
  public:
   explicit FakePostings(const FakeTerms& terms) : _terms{terms} {}
 
-  void Reset(const irs::PostingMeta&) final {
+  void Reset(const irs::PostingMeta&, const irs::PostingPositions&) final {
     _next = 0;
     _announced = 0;
     _read = 0;
@@ -112,6 +113,18 @@ void Seal(FakeTerms& terms) {
   }
   terms.meta.docs_count = static_cast<uint32_t>(terms.docs.size());
   terms.meta.freq = static_cast<uint32_t>(terms.stream.size());
+}
+
+void FillReversed(uint32_t docs, FakeTerms& terms, irs::DocRemap& remap) {
+  remap.id_map.resize(docs);
+  for (uint32_t doc = 0; doc != docs; ++doc) {
+    auto& entry = terms.docs.emplace_back();
+    entry.doc = doc;
+    entry.pos.push_back(doc + 1);
+    remap.id_map[doc] = docs - 1 - doc;
+  }
+  terms.block = irs::doc_limits::kBlockSize;
+  Seal(terms);
 }
 
 struct FakeInput {
@@ -174,8 +187,8 @@ class ReorderedPostingsTest : public ::testing::Test {
  protected:
   void SetUp() final {
     const std::vector<std::pair<size_t, std::vector<irs::doc_id_t>>> shapes{
-      {8, {1, 3, 6}},
-      {5, {5}},
+      {8, {0, 2, 5}},
+      {5, {4}},
       {4, {}},
     };
     size_t live = 0;
@@ -183,21 +196,21 @@ class ReorderedPostingsTest : public ::testing::Test {
       live += docs - masked.size();
     }
     std::vector<irs::doc_id_t> targets(live);
-    std::iota(targets.begin(), targets.end(), irs::doc_limits::min());
+    std::iota(targets.begin(), targets.end(), irs::doc_limits::kMin);
     std::shuffle(targets.begin(), targets.end(), std::mt19937{5});
     size_t next = 0;
     for (size_t i = 0; i != shapes.size(); ++i) {
       const auto& [docs, masked] = shapes[i];
       auto& terms = _terms.emplace_back();
       auto& remap = _remaps.emplace_back();
-      remap.id_map.assign(docs + irs::doc_limits::min(),
-                          irs::doc_limits::eof());
-      for (irs::doc_id_t doc = irs::doc_limits::min(); doc <= docs; ++doc) {
-        auto& entry = terms.docs.emplace_back(Doc{.doc = doc});
+      remap.id_map.assign(docs, irs::doc_limits::kEOF);
+      for (uint32_t doc = 0; doc != docs; ++doc) {
+        auto& entry = terms.docs.emplace_back();
+        entry.doc = doc;
         for (uint32_t k = 0; k != 1 + (doc + i) % 3; ++k) {
           entry.pos.push_back(static_cast<uint32_t>(i * 1000 + doc * 10 + k));
         }
-        if (!absl::c_linear_search(masked, doc)) {
+        if (!absl::c_linear_search(masked, entry.doc)) {
           remap.id_map[doc] = targets[next++];
         }
       }
@@ -290,15 +303,7 @@ TEST_F(ReorderedPostingsTest, DocsWithoutPositions) {
 TEST_F(ReorderedPostingsTest, AStoppedMergeYieldsNoDocs) {
   FakeTerms big;
   irs::DocRemap remap;
-  constexpr auto kDocs =
-    static_cast<irs::doc_id_t>(3 * irs::ReorderedPostings::kProgressStepDocs);
-  remap.id_map.resize(kDocs + irs::doc_limits::min());
-  for (irs::doc_id_t doc = irs::doc_limits::min(); doc <= kDocs; ++doc) {
-    big.docs.push_back(Doc{.doc = doc, .pos = {doc}});
-    remap.id_map[doc] = kDocs + irs::doc_limits::min() - doc;
-  }
-  big.block = irs::doc_limits::kBlockSize;
-  Seal(big);
+  FillReversed(3 * irs::ReorderedPostings::kProgressStepDocs, big, remap);
   std::vector<FakeInput> inputs;
   inputs.push_back(MakeInput(big, remap));
   const std::vector<size_t> group{0};
@@ -316,16 +321,10 @@ TEST_F(ReorderedPostingsTest, ATermBuffersItsPostingsOnceUntilCleared) {
 #ifndef SERENEDB_HAVE_JEMALLOC
   GTEST_SKIP() << "needs jemalloc's per-thread counters";
 #else
-  constexpr irs::doc_id_t kDocs = 8193;
+  constexpr uint32_t kDocs = 8193;
   FakeTerms big;
   irs::DocRemap remap;
-  remap.id_map.resize(kDocs + irs::doc_limits::min());
-  for (irs::doc_id_t doc = irs::doc_limits::min(); doc <= kDocs; ++doc) {
-    big.docs.push_back(Doc{.doc = doc, .pos = {doc}});
-    remap.id_map[doc] = kDocs + irs::doc_limits::min() - doc;
-  }
-  big.block = irs::doc_limits::kBlockSize;
-  Seal(big);
+  FillReversed(kDocs, big, remap);
   std::vector<FakeInput> inputs;
   inputs.push_back(MakeInput(big, remap));
   const std::vector<size_t> group{0};

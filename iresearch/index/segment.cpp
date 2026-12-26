@@ -112,15 +112,14 @@ std::shared_ptr<const SegmentReader> OpenReader(
   const SegmentDirectory& directory, const SegmentFiles& files,
   SegmentMeta&& meta) {
   return std::make_shared<const SegmentReader>(
-    directory.Db(), directory.Fs(), directory.Root(), files, std::move(meta),
-    directory.Hnsw());
+    directory.Fs(), directory.Root(), files, std::move(meta), directory.Hnsw());
 }
 
 }  // namespace
 
 std::shared_ptr<const Segment> OpenWritten(
   const std::shared_ptr<const SegmentDirectory>& directory,
-  FileTracker& tracker, uint64_t id, doc_id_t docs,
+  FileTracker& tracker, uint64_t id, uint32_t docs,
   std::shared_ptr<SegmentReader>&& columns, IndexInputs index, KeptPart kept) {
   const bool keep_columns = kept.from && kept.part == SegmentPart::Columns;
   const bool keep_index = kept.from && kept.part == SegmentPart::Index;
@@ -133,8 +132,7 @@ std::shared_ptr<const Segment> OpenWritten(
   SegmentMeta kept_index;
   if (keep_index) {
     const auto& from = kept.from->Directory();
-    kept_index =
-      ReadSegment(from.Db(), from.Fs(), from.Root(), kept.from->Files());
+    kept_index = ReadSegment(from.Fs(), from.Root(), kept.from->Files());
   }
   const auto bytes = WriteSegment(tracker, [&](duckdb::BinarySerializer& out) {
     WriteSegmentColumns(out, keep_columns ? kept.from->Reader() : *columns);
@@ -156,9 +154,8 @@ std::shared_ptr<const Segment> OpenWritten(
     if (directory->Pack()) {
       CompactFiles(directory->Fs(), directory->Root(), tracker.Name(), written);
     }
-    reader = OpenReader(
-      *directory, files,
-      ParseSegmentBody(directory->Db(), files, format_utils::View(bytes)));
+    reader = OpenReader(*directory, files,
+                        ParseSegmentBody(files, format_utils::View(bytes)));
   } else {
     columns->OpenIndex(std::move(index), directory->Hnsw());
     reader = std::move(columns);
@@ -222,7 +219,7 @@ Segment::~Segment() {
   }
 }
 
-Segment::Segment(uint64_t id, doc_id_t docs, uint64_t bytes,
+Segment::Segment(uint64_t id, uint32_t docs, uint64_t bytes,
                  std::shared_ptr<const SegmentReader>&& reader)
   : Segment{Private{},
             nullptr,
@@ -252,8 +249,8 @@ const SegmentReader& Segment::Reader() const {
   return *_reader.Get([&] {
     const auto& directory = Directory();
     return OpenReader(directory, _entry.files,
-                      ReadSegment(directory.Db(), directory.Fs(),
-                                  directory.Root(), _entry.files));
+                      ReadSegment(directory.Fs(), directory.Root(),
+                                  _entry.files, directory.Renumber()));
   });
 }
 

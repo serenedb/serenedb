@@ -5,7 +5,7 @@ show-column-names false
 statement ok
 CREATE TABLE Stock(item_id int NOT NULL, balance int, CHECK (balance>0));
 
-statement error NOT NULL constraint
+statement error (NOT NULL constraint|null value in column "item_id" of relation "stock" violates not-null constraint)
 MERGE INTO Stock USING (VALUES (NULL, NULL)) new_accounts(item_id, balance) USING (item_id)
 WHEN NOT MATCHED THEN INSERT VALUES (new_accounts.item_id, new_accounts.balance)
 
@@ -14,7 +14,7 @@ MERGE INTO Stock USING (VALUES (1, 10)) new_accounts(item_id, balance) USING (it
 WHEN NOT MATCHED THEN INSERT VALUES (new_accounts.item_id, new_accounts.balance)
 
 # trying to delete too much
-statement error CHECK constraint
+statement error (CHECK constraint|new row for relation "stock" violates check constraint)
 MERGE INTO Stock USING (VALUES (1, 15)) sales(item_id, volume) USING (item_id)
 WHEN MATCHED THEN UPDATE SET balance = balance - volume
 
@@ -25,7 +25,7 @@ CREATE TABLE Items(item_id int NOT NULL, total_cost INTEGER, base_cost INTEGER, 
 statement ok
 INSERT INTO Items VALUES (1, 10, 8, 2);
 
-statement error CHECK constraint
+statement error (CHECK constraint|new row for relation "items" violates check constraint)
 MERGE INTO Items USING (VALUES (1, 15)) new_prices(item_id, total_cost) USING (item_id)
 WHEN MATCHED THEN UPDATE SET total_cost = new_prices.total_cost
 

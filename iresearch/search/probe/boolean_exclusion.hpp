@@ -20,14 +20,12 @@
 
 #pragma once
 
-#include <algorithm>
 #include <cstdint>
 #include <span>
 #include <tuple>
 #include <utility>
 
 #include "iresearch/search/detail/exclusion_of.hpp"
-#include "iresearch/search/detail/with_mask.hpp"
 #include "iresearch/search/probe/all_docs.hpp"
 #include "iresearch/search/probe/boolean_planner.hpp"
 
@@ -35,105 +33,64 @@ namespace irs::probe {
 
 template<typename Scoring, typename P>
 Node::ptr ExclusionMaker<Scoring, P>::Make(const BooleanQuery& query,
+                                           Node::ptr held,
+                                           detail::Exclusion& exclusion,
                                            uint64_t interrogations,
                                            const Scoring& scoring,
-                                           const detail::ScoredCtx& ctx,
-                                           score_t absorbed) {
+                                           const detail::ScoredCtx& ctx) {
   const auto& segment = query.Segment();
   const std::span must = query.Terms(Occur::Must);
-  const std::span must_filters = query.Queries(Occur::Must);
-  const std::span should = query.Terms(Occur::Should);
-  const std::span should_filters = query.Queries(Occur::Should);
-  const std::span excludes = query.Terms(Occur::MustNot);
-  const std::span exclude_filters = query.Queries(Occur::MustNot);
-  const auto min_match = query.MinShouldMatch();
-  SDB_ASSERT(!excludes.empty() || !exclude_filters.empty());
-  const bool no_must = must.empty() && must_filters.empty();
-  const uint64_t docs_count = segment.Docs();
-  uint64_t lead = detail::IncludeCandidates(must, must_filters, segment);
-  if (no_must && min_match != 0) {
-    lead = std::min(docs_count,
-                    detail::LeadCandidates(should, should_filters,
-                                           static_cast<doc_id_t>(docs_count)));
-  }
-  const auto reach = std::max<uint64_t>(
-    1, docs_count == 0 ? 0 : interrogations * lead / docs_count);
+  const auto excluded = [&]<typename Musts, typename Optional>(
+                          auto&& musts, auto&& optional,
+                          auto score) -> Node::ptr {
+    return detail::BuildExclusion<Node::ptr, P>(
+      exclusion, segment, [&]<typename Exclude>(auto&& args) -> Node::ptr {
+        return MakeSparse<Musts, Optional, Exclude>(
+          score, std::forward<decltype(musts)>(musts),
+          std::forward<decltype(optional)>(optional),
+          std::forward<decltype(args)>(args));
+      });
+  };
   if constexpr (detail::kScores<Scoring>) {
-    if (absorbed == 0 && min_match == 0 && should.empty() &&
-        should_filters.empty() && must.size() == 1 && must_filters.empty() &&
-        detail::ScoresPerDocTerm(must.front())) {
-      const auto& posting = must.front();
-      const auto& own = *posting.state.reader;
-      const auto* const doc = detail::DocOf(own);
-      return Resolve<P>(detail::DocOf(own), [&]<typename Input> -> Node::ptr {
-        return detail::BuildExcludeSideOf<Node::ptr, Input, P>(
-          excludes, exclude_filters, nullptr, segment, reach, lead,
-          [&]<typename Exclude>(auto&& excluded) -> Node::ptr {
-            return MakeSparse<detail::PostingProbeScored<Input>, utils::Empty,
-                              Exclude>(
-              detail::Inherited{},
-              std::forward_as_tuple(
-                posting.state.cookie, doc, segment, own,
-                scoring.recipe.Args(posting.stats, posting.boost)),
-              std::forward_as_tuple(),
-              std::forward<decltype(excluded)>(excluded));
-          });
-      });
+    if (held) {
+      return excluded.template operator()<Erased, utils::Empty>(
+        std::forward_as_tuple(std::move(held)), std::forward_as_tuple(),
+        detail::Inherited{});
     }
-    auto include =
-      MakeIncluded<P>(query, interrogations, scoring, ctx, absorbed);
-    if (!include) {
-      return {};
-    }
-    return detail::BuildExcludeSide<Node::ptr, P>(
-      excludes, exclude_filters, nullptr, segment, reach, lead,
-      [&]<typename Exclude>(auto&& excluded) -> Node::ptr {
-        return MakeSparse<Erased, utils::Empty, Exclude>(
-          detail::Inherited{}, std::forward_as_tuple(std::move(include)),
-          std::forward_as_tuple(), std::forward<decltype(excluded)>(excluded));
-      });
+    const auto& posting = must.front();
+    const auto& own = *posting.state.reader;
+    const auto* const doc = detail::DocOf(own);
+    return Resolve<P>(doc, [&]<typename Input> -> Node::ptr {
+      return excluded
+        .template operator()<detail::PostingProbeScored<Input>, utils::Empty>(
+          std::forward_as_tuple(
+            posting.state.cookie, doc, segment, own,
+            scoring.recipe.Args(posting.stats, posting.boost)),
+          std::forward_as_tuple(), detail::Inherited{});
+    });
   } else {
-    Node::ptr optional;
-    if (min_match != 0) {
-      optional = MakeOptional(should, should_filters, min_match, segment,
-                              no_must ? interrogations : reach, scoring, ctx,
-                              score_t{0});
-      if (!optional) {
-        return {};
-      }
-    }
-    const auto excluded = [&]<typename Musts, typename Optional>(
-                            auto&& musts, auto&& optional_args) -> Node::ptr {
-      return detail::BuildExcludeSide<Node::ptr, P>(
-        excludes, exclude_filters, nullptr, segment, reach, lead,
-        [&]<typename Exclude>(auto&& exclude) -> Node::ptr {
-          return MakeSparse<Musts, Optional, Exclude>(
-            utils::Empty{}, std::forward<decltype(musts)>(musts),
-            std::forward<decltype(optional_args)>(optional_args),
-            std::forward<decltype(exclude)>(exclude));
-        });
-    };
-    if (no_must) {
-      if (!optional) {
-        if (detail::OnlyMask(excludes, exclude_filters)) {
-          return MakeLiveDocs(segment);
-        }
+    const std::span must_filters = query.Queries(Occur::Must);
+    if (must.empty() && must_filters.empty()) {
+      if (!held) {
         return excluded.template operator()<AllDocs, utils::Empty>(
-          std::forward_as_tuple(segment), std::forward_as_tuple());
+          std::forward_as_tuple(segment), std::forward_as_tuple(),
+          utils::Empty{});
       }
       return excluded.template operator()<utils::Empty, Erased>(
-        std::forward_as_tuple(), std::forward_as_tuple(std::move(optional)));
+        std::forward_as_tuple(), std::forward_as_tuple(std::move(held)),
+        utils::Empty{});
     }
     return BuildMusts<P>(
       must, must_filters, segment, interrogations, scoring, ctx,
       [&]<typename Musts>(auto&& musts) -> Node::ptr {
-        if (!optional) {
+        if (!held) {
           return excluded.template operator()<Musts, utils::Empty>(
-            std::forward<decltype(musts)>(musts), std::forward_as_tuple());
+            std::forward<decltype(musts)>(musts), std::forward_as_tuple(),
+            utils::Empty{});
         }
         return excluded.template operator()<Musts, Erased>(
           std::forward<decltype(musts)>(musts),
-          std::forward_as_tuple(std::move(optional)));
+          std::forward_as_tuple(std::move(held)), utils::Empty{});
       });
   }
 }

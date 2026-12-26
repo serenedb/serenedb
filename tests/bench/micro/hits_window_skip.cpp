@@ -26,11 +26,9 @@
 #include <filesystem>
 #include <iresearch/analysis/delimited_tokenizer.hpp>
 #include <iresearch/common/allocator.hpp>
-#include <iresearch/common/file_system.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/detail/column_collector.hpp>
 #include <iresearch/search/detail/stats_arena.hpp>
 #include <iresearch/search/detail/window.hpp>
@@ -111,10 +109,7 @@ const Index& IndexOf(size_t docs) {
                ("serenedb-bench-hits-window-" + std::to_string(docs));
   std::filesystem::remove_all(index.path);
   std::filesystem::create_directories(index.path);
-  auto* db = &irs::Runtime::Get().Db();
-  auto& fs = duckdb::FileSystem::GetFileSystem(*db);
-  const auto root = index.path.string();
-  tests::IndexDir dir{*db, fs, root};
+  tests::IndexDir dir{index.path.string()};
 
   tests::IndexOptions opts;
   opts.fields =
@@ -165,13 +160,12 @@ void BmScan(benchmark::State& state, std::string_view lhs, std::string_view rhs,
   constexpr uint32_t kCapacity = irs::doc_limits::kMinCapacity;
   irs::SlackBuf<irs::doc_id_t, kCapacity, irs::doc_limits::kDocsSlack> docs;
   irs::SlackBuf<irs::score_t, kCapacity, irs::doc_limits::kScoresSlack> scores;
-  const auto end =
-    irs::doc_limits::min() + static_cast<irs::doc_id_t>(segment.Docs());
+  const irs::doc_id_t end = segment.Docs();
   uint64_t hits = 0;
   for (auto _ : state) {
     irs::ColumnArgsFetcher fetcher;
     auto plan = query->PlanScored({.scorer = kScorer, .fetcher = fetcher});
-    for (auto window = irs::doc_limits::min(); window < end;
+    for (auto window = irs::doc_limits::kMin; window < end;
          window += irs::detail::kWindowDocs) {
       const auto stop = std::min<irs::doc_id_t>(window + take, end);
       for (auto min = window; min < stop; min += kCapacity) {

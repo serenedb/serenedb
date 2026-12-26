@@ -1,119 +1,119 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/execution/operator/aggregate/group_limit_bound.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include <absl/synchronization/mutex.h>
 #include "iresearch/common/sorting/sort_key_boundary.hpp"
-#include "iresearch/common/types/string_heap.hpp"
-#include "iresearch/common/types/vector_cache.hpp"
 #include "iresearch/execution/aggregate_hashtable.hpp"
 #include "iresearch/planner/group_limit.hpp"
 
 namespace duckdb {
 
 class GroupBoundKeys {
-public:
-	virtual ~GroupBoundKeys() = default;
+ public:
+  virtual ~GroupBoundKeys() = default;
 
-	virtual bool Add(DataChunk &groups, const std::vector<OrderModifiers> &order) = 0;
-	virtual string_t LimitKey() = 0;
-	virtual void AppendKeys(std::string &bytes, std::vector<idx_t> &ends) = 0;
+  virtual bool Add(DataChunk& groups,
+                   const std::vector<OrderModifiers>& order) = 0;
+  virtual string_t LimitKey() = 0;
+  virtual void MayRepeat() = 0;
+};
 
-	void MayRepeat() {
-		may_repeat = true;
-	}
+class AdmittedGroups {
+ public:
+  idx_t Add(GroupedAggregateHashTable& table, DataChunk& groups,
+            DataChunk& payload, const std::vector<idx_t>& filter,
+            const SelectionVector& sel, idx_t admitted);
 
-protected:
-	explicit GroupBoundKeys(idx_t limit_p) : limit(limit_p), next_compaction(limit_p) {
-	}
-
-	const idx_t limit;
-	bool full = false;
-	bool may_repeat = false;
-	idx_t next_compaction;
+ private:
+  DataChunk admitted_groups;
+  DataChunk admitted_payload;
 };
 
 class GroupLimitBound {
-public:
-	GroupLimitBound(const std::vector<LogicalType> &group_types, const GroupLimit &group_limit);
+ public:
+  GroupLimitBound(const std::vector<LogicalType>& group_types,
+                  const GroupLimit& group_limit, bool unique_keys);
 
-	static std::unique_ptr<GroupLimitBound> TryCreate(const std::vector<LogicalType> &group_types, const GroupLimit &group_limit);
+  static std::unique_ptr<GroupLimitBound> TryCreate(
+    const std::vector<LogicalType>& group_types, const GroupLimit& group_limit);
 
-	bool Ordered() const {
-		return ordered;
-	}
-	idx_t Limit() const {
-		return limit;
-	}
-	const std::vector<column_t> &Columns() const {
-		return columns;
-	}
-	const std::vector<LogicalType> &Types() const {
-		return types;
-	}
-	const std::vector<OrderModifiers> &Order() const {
-		return order;
-	}
-	const SortKeyBoundary &Boundary() const {
-		return boundary;
-	}
+  idx_t Limit() const { return limit; }
+  idx_t SortKeyWidth() const { return key_width; }
+  const std::vector<column_t>& Columns() const { return columns; }
+  const std::vector<LogicalType>& Types() const { return types; }
+  const std::vector<OrderModifiers>& Order() const { return order; }
+  const SortKeyBoundary& Boundary() const { return boundary; }
 
-	std::unique_ptr<GroupBoundKeys> CreateKeys(Allocator &allocator) const;
-	void Publish(GroupBoundKeys &keys);
-	bool Freeze(std::vector<string_t> &keys);
-	void Reset();
+  std::unique_ptr<GroupBoundKeys> CreateKeys(Allocator& allocator) const;
+  void PublishKey(string_t key) { boundary.Update(key); }
+  void Reset() { boundary.Reset(); }
 
-private:
-	std::vector<column_t> columns;
-	std::vector<LogicalType> types;
-	std::vector<OrderModifiers> order;
-	idx_t limit;
-	idx_t key_width;
-	SortKeyBoundary boundary;
-	absl::Mutex lock;
-	std::string key_bytes ABSL_GUARDED_BY(lock);
-	std::vector<idx_t> key_ends ABSL_GUARDED_BY(lock);
-	bool frozen ABSL_GUARDED_BY(lock) = false;
-	bool ordered;
+ private:
+  std::vector<column_t> columns;
+  std::vector<LogicalType> types;
+  std::vector<OrderModifiers> order;
+  idx_t limit;
+  idx_t key_width;
+  SortKeyBoundary boundary;
+};
+
+class GroupLimitBoundFilter {
+ public:
+  GroupLimitBoundFilter(Allocator& allocator, const GroupLimitBound& bound);
+
+  idx_t Admit(const GroupLimitBound& bound, DataChunk& groups,
+              SelectionVector& sel);
+  idx_t SelectBefore(DataChunk& ordered_groups, SelectionVector& sel);
+  bool Filtered() const { return filtered; }
+
+ private:
+  SortKeyBoundaryFilter filter;
+  DataChunk ordered;
+  bool filtered = false;
 };
 
 class GroupLimitBoundSink {
-public:
-	GroupLimitBoundSink(Allocator &allocator, const GroupLimitBound &bound);
+ public:
+  GroupLimitBoundSink(Allocator& allocator, const GroupLimitBound& bound);
 
-	idx_t Select(GroupLimitBound &bound, DataChunk &groups, SelectionVector &sel);
-	void AddNewGroups(GroupLimitBound &bound, GroupedAggregateHashTable &ht, idx_t new_groups,
-	                  const std::vector<LogicalType> &group_types, bool abandoned);
+  idx_t Admit(const GroupLimitBound& bound, DataChunk& groups,
+              SelectionVector& sel) {
+    return admission.Admit(bound, groups, sel);
+  }
+  void AddNewGroups(GroupLimitBound& bound, GroupedAggregateHashTable& ht,
+                    idx_t new_groups,
+                    const std::vector<LogicalType>& group_types,
+                    bool abandoned);
 
-private:
-	void Add(GroupLimitBound &bound, DataChunk &groups);
+ private:
+  void Add(GroupLimitBound& bound, DataChunk& groups);
 
-	SortKeyBoundaryFilter filter;
-	DataChunk ordered;
-	bool filtered = false;
-	SelectionVector candidate_sel;
-	DataChunk candidate_groups;
-	DataChunk new_group_chunk;
-	std::unique_ptr<GroupBoundKeys> keys;
-	idx_t table_groups = 0;
-	idx_t created_groups = 0;
+  GroupLimitBoundFilter admission;
+  DataChunk ordered;
+  SelectionVector candidate_sel;
+  DataChunk candidate_groups;
+  DataChunk new_group_chunk;
+  std::unique_ptr<GroupBoundKeys> keys;
+  idx_t table_groups = 0;
+  idx_t created_groups = 0;
 };
 
-class GroupLimitBoundSource {
-public:
-	GroupLimitBoundSource(Allocator &allocator, const GroupLimitBound &bound);
-
-	optional_idx Select(const GroupLimitBound &bound, DataChunk &groups, SelectionVector &sel);
-
-private:
-	SortKeyBoundaryFilter filter;
-	DataChunk ordered;
-};
-
-} // namespace duckdb
+}  // namespace duckdb

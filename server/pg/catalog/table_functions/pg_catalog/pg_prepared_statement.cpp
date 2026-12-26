@@ -19,8 +19,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/main/client_context_state.hpp>
-#include <iresearch/main/client_data.hpp>
 #include <iresearch/main/prepared_statement_data.hpp>
 #include <iresearch/parser/sql_statement.hpp>
 #include <iresearch/pg/types/mapping.hpp>
@@ -28,8 +26,7 @@
 #include <string>
 #include <vector>
 
-#include "pg/catalog/engine/system_table.h"
-#include "pg/catalog/tables/tables.h"
+#include "pg/catalog/tables/tables.hpp"
 
 using irs::pg::Type2Oid;
 
@@ -76,16 +73,14 @@ std::optional<std::vector<uint32_t>> ResultTypes(
   return oids;
 }
 
-SystemRows<PreparedStatement> LoadPreparedStatements(SystemScan& scan) {
-  auto& context = scan.Context();
+SystemRows<PreparedStatement> LoadPreparedStatements(
+  duckdb::ClientContext& context) {
   std::vector<PreparedStatement> rows;
-  for (const auto& [name, entry] :
-       duckdb::ClientData::Get(context).prepared_statements) {
+  for (const auto& [name, entry] : context.prepared_statements) {
     if (duckdb::ClientContext::IsPreparedStatementHandle(name)) {
       continue;
     }
-    const auto& text = name.GetIdentifierName();
-    rows.push_back({.name = text,
+    rows.push_back({.name = name,
                     .entry = entry,
                     .parameter_types = ParameterTypes(*entry->plan),
                     .result_types = ResultTypes(*entry->plan)});
@@ -125,6 +120,7 @@ class PgPreparedStatement final
 
 }  // namespace
 
-SystemTable gPgPreparedStatement = SystemTableOf<PgPreparedStatement>();
+constinit const SystemTable gPgPreparedStatement =
+  SystemTableOf<PgPreparedStatement>();
 
 }  // namespace sdb::pg

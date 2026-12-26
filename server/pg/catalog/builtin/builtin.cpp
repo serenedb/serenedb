@@ -18,23 +18,18 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/builtin/builtin.h"
+#include "pg/catalog/builtin/builtin.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
 
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/catalog/catalog_entry/collate_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_transaction.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
 #include <vector>
 
-#include "pg/catalog/tables/tables.h"
-#include "pg/catalog/views/system_views.h"
+#include "catalog/builtin.hpp"
+#include "pg/catalog/tables/tables.hpp"
+#include "pg/catalog/views/system_views.hpp"
 
 using irs::pg::BuiltinType;
 using irs::pg::FindByOid;
@@ -147,32 +142,19 @@ static_assert(absl::c_all_of(kAllTypes, [](const BuiltinType& type) {
 
 const std::vector<BuiltinCollation>& Collations() {
   static const auto kAll = [] {
-    auto& db = irs::Runtime::Get().Db();
-    std::vector<const duckdb::CollateCatalogEntry*> entries;
-    auto& system = duckdb::Catalog::GetSystemCatalog(db);
-    system
-      .GetSchema(duckdb::CatalogTransaction::GetSystemTransaction(db),
-                 *system.GetDefaultSchema())
-      .Scan(duckdb::CatalogType::COLLATION_ENTRY,
-            [&](duckdb::CatalogEntry& entry) {
-              entries.emplace_back(&entry.Cast<duckdb::CollateCatalogEntry>());
-            });
-    absl::c_sort(entries, [](const auto* lhs, const auto* rhs) {
-      return lhs->name.GetIdentifierName() < rhs->name.GetIdentifierName();
-    });
     std::vector<BuiltinCollation> collations{std::begin(kCollations),
                                              std::end(kCollations)};
-    auto next = static_cast<int32_t>(kFirstCollation);
-    irs::containers::ReserveMore(collations, entries.size());
-    for (const auto* entry : entries) {
-      const std::string_view name = entry->name.GetIdentifierName();
-      const bool icu =
-        absl::StartsWith(entry->function.name.GetIdentifierName(), "collate_");
-      collations.emplace_back(next++, name, icu ? 'i' : 'b',
-                              icu ? name : std::string_view{},
-                              entry->not_required_for_equality);
-    }
-    SDB_ASSERT(static_cast<duckdb::idx_t>(next) <= kFirstBuiltinFunction);
+    catalog::Builtins::Get().Version().ForEachIn(
+      static_cast<catalog::Oid>(irs::pg::kPgCatalogSchema),
+      catalog::NameSet::Collations,
+      [&](std::string_view name, const catalog::ObjectPtr& object) {
+        const auto& collation = object->As<catalog::CollationDefinition>();
+        const bool icu = absl::StartsWith(
+          collation.function.name.GetIdentifierName(), "collate_");
+        collations.emplace_back(
+          static_cast<int32_t>(object->header.oid), name, icu ? 'i' : 'b',
+          icu ? name : std::string_view{}, collation.not_required_for_equality);
+      });
     absl::c_sort(collations, kByOid);
     return collations;
   }();

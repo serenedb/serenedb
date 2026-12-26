@@ -27,6 +27,7 @@ AZURITE_IMAGE = "mcr.microsoft.com/azure-storage/azurite:3.37.0"
 ICEBERG_REST_IMAGE = "apache/iceberg-rest-fixture:1.10.1"
 KEV_IMAGE = "serenedb/serenedb-test-kev:1.0-0.5b-1534a08c"
 CLICKHOUSE_IMAGE = "clickhouse/clickhouse-server:24.8"
+DOWNLOAD_SECONDS = 7200
 AZURITE_ACCOUNT = "devstoreaccount1"
 AZURITE_KEY = ("Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/"
                "K1SZFPTOtr/KBHBeksoGMGw==")
@@ -42,8 +43,10 @@ SUFFIX_SERVICES = {
     "_chscan": ("clickhouse",),
 }
 DEPENDS = {"iceberg": ("minio",)}
-DATA_SERVICES = {"${RESOURCES}/tests/iceberg": "iceberg-data", "${TEST_RESOURCES}": "resources"}
+ICEBERG_DATA = "${RESOURCES}/tests/iceberg"
 TEST_RESOURCES = "tests/resources"
+TEST_RESOURCES_USE = re.compile(r"""[${]TEST_RESOURCES\b|\bTEST_RESOURCES\s*(?:[+/]|,\s*f?["'])""")
+TEST_RESOURCES_DIRECTORY = re.compile(r"""\bTEST_RESOURCES\}?(?:\s*\+\s*f?["'])?/(\w+)""")
 DUCKDB_S3_BUCKETS = ("test-bucket", "test-bucket-2", "test-bucket-public")
 DUCKDB_S3_PRESIGNED = {
     "S3_SMALL_CSV_PRESIGNED_URL": ("phonenumbers.csv", "duckdb/data/csv/phonenumbers.csv"),
@@ -52,16 +55,48 @@ DUCKDB_S3_PRESIGNED = {
 }
 DUCKDB_AZURE_CONTAINERS = (("testing-private", None), ("testing-public", "blob"), ("writes", None))
 DUCKDB_POSTGRES_FIXTURES = ("all_pg_types.sql", "decimals.sql", "other.sql")
+INFERENCE_CPUS = min(8, os.cpu_count() or 8)
+MAX_CPU_SHARES = 262144
 
 
-def check_out(root, submodule):
+def check_out(root, submodule, directory=None):
+    partial = directory and not os.environ.get("CI")
     lock = Path(tempfile.gettempdir()) / f"sdb-checkout-{hashlib.sha256(str(root).encode()).hexdigest()[:12]}.lock"
+
+    def git(*args, cwd=root, **kwargs):
+        return subprocess.run(["git", "-C", str(cwd), *args], **{"check": True, **kwargs})
+
     with open(lock, "w") as held:
         fcntl.flock(held, fcntl.LOCK_EX)
-        subprocess.run(["git", "-C", str(root), "submodule", "update", "--init", "--checkout", "--depth=1",
-                        submodule], check=True)
-        subprocess.run(["git", "-C", str(Path(root) / submodule), "checkout-index", "--all", "--force", "--quiet"],
-                       check=True)
+        path = Path(root) / submodule
+        if partial and not _cloned(git, submodule):
+            url = git("config", "-f", ".gitmodules", f"submodule.{submodule}.url", capture_output=True,
+                      text=True).stdout.strip()
+            git("clone", "-q", "--no-checkout", "--depth=1", "--filter=blob:none", url, submodule)
+            git("submodule", "absorbgitdirs", submodule)
+            git("sparse-checkout", "set", "--cone", directory, cwd=path)
+        git("submodule", "update", "--init", "--checkout", "--depth=1", submodule)
+        if directory:
+            sparse = git("sparse-checkout", "list", cwd=path, check=False, capture_output=True, text=True)
+            if sparse.returncode == 0 and not partial:
+                git("sparse-checkout", "disable", cwd=path)
+            elif sparse.returncode == 0 and directory not in sparse.stdout.splitlines():
+                git("sparse-checkout", "add", directory, cwd=path)
+        git("checkout-index", "--all", "--force", "--quiet", cwd=path)
+
+
+def _cloned(git, submodule):
+    git_dir = git("rev-parse", "--path-format=absolute", "--git-path", f"modules/{submodule}", capture_output=True,
+                  text=True).stdout.strip()
+    return Path(git_dir).exists()
+
+
+def resources_read_in(path, text):
+    directories = TEST_RESOURCES_DIRECTORY.findall(text)
+    if len(directories) != len(TEST_RESOURCES_USE.findall(text)):
+        raise ValueError(f"{path}: a test names the directory of tests/resources it reads right after the variable: "
+                         "${TEST_RESOURCES}/<directory>/ in SQL, {TEST_RESOURCES}/<directory>/ in python")
+    return [f"resources/{directory}" for directory in sorted(set(directories))]
 
 
 def fixture_image_tag(name):
@@ -85,7 +120,7 @@ def services_for_test(path):
         text = Path(path).read_text(errors="replace")
     except OSError:
         return found
-    return found + [service for marker, service in DATA_SERVICES.items() if marker in text]
+    return found + (["iceberg-data"] if ICEBERG_DATA in text else []) + resources_read_in(path, text)
 
 
 def with_dependencies(names):
@@ -108,12 +143,21 @@ def _owner_args():
     return ["--label", f"serenedb.owner={owner}"] if owner else []
 
 
+def _inference_args(threads_variable):
+    return ["--cpu-shares", str(MAX_CPU_SHARES), "-e", f"{threads_variable}={INFERENCE_CPUS}"]
+
+
 def _docker(*args, check=True, capture=False, input_bytes=None, timeout=600):
     return subprocess.run(
         ["docker", *args], check=check, input=input_bytes, timeout=timeout,
         stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
         stderr=subprocess.PIPE if capture else subprocess.DEVNULL,
     )
+
+
+def _fetch(image):
+    if _docker("image", "inspect", image, check=False).returncode != 0:
+        _docker("pull", image, timeout=DOWNLOAD_SECONDS)
 
 
 def wait_for(what, predicate, timeout, interval=1.0):
@@ -162,6 +206,7 @@ class ServiceSet:
             return
         name = f"{self.name}-{peer}-pod"
         publish = [a for ip, port in fixed_ports for a in ("-p", f"{ip}:{port}:{port}")]
+        _fetch(POD_IMAGE)
         _docker("run", "-d", "--name", name, *_owner_args(), "--network", self._ensure_network(),
                 *publish, POD_IMAGE, "sleep", "infinity")
         self.pods[peer] = name
@@ -187,6 +232,7 @@ class ServiceSet:
             for port in ports:
                 network += ["-p", f"{self.bind}::{port}"]
         self.containers[service] = name
+        _fetch(image)
         _docker("run", "-d", "--name", name, *_owner_args(), *network, *extra, image, *args)
         return name
 
@@ -198,6 +244,7 @@ class ServiceSet:
             network = ["--network", f"container:{self.pods[peer]}"]
         else:
             network = ["--network", self._ensure_network()]
+        _fetch(image)
         res = _docker("run", "--rm", "--name", name, *_owner_args(), *network, *extra, image, *args,
                       check=False, capture=True, timeout=timeout)
         if res.returncode != 0:
@@ -231,15 +278,15 @@ class ServiceSet:
     def start(self, names):
         for name in with_dependencies(names):
             if name not in self.started:
-                getattr(self, "_start_" + name.replace("-", "_"))()
+                if name.startswith("resources/"):
+                    check_out(REPO, TEST_RESOURCES, name.removeprefix("resources/"))
+                else:
+                    getattr(self, "_start_" + name.replace("-", "_"))()
                 self.started.add(name)
         return dict(self.env)
 
     def _start_iceberg_data(self):
         subprocess.run([str(REPO / "scripts" / "ensure_iceberg_fixture.sh")], check=True)
-
-    def _start_resources(self):
-        check_out(REPO, TEST_RESOURCES)
 
     def _start_biglake(self):
         self.env.update(biglake_env())
@@ -264,7 +311,7 @@ class ServiceSet:
             _docker("exec", name, "mc", "mb", f"local/{b}")
         _docker("exec", name, "mc", "version", "enable", "local/test-bucket")
         _docker("exec", name, "mc", "anonymous", "set", "download", "local/test-bucket-public")
-        check_out(REPO, TEST_RESOURCES)
+        check_out(REPO, TEST_RESOURCES, "duckdb")
         e = self.env
         for var, (key, source) in DUCKDB_S3_PRESIGNED.items():
             if source:
@@ -290,7 +337,7 @@ class ServiceSet:
     def _provision_duckdb_azure(self, port):
         for container, access in DUCKDB_AZURE_CONTAINERS:
             _azurite_create_container(self.host, port, container, access)
-        check_out(REPO, TEST_RESOURCES)
+        check_out(REPO, TEST_RESOURCES, "duckdb_azure")
         data = REPO / TEST_RESOURCES / "duckdb_azure" / "data"
         for path in sorted(p for p in data.rglob("*") if p.is_file()):
             body = path.read_bytes()
@@ -298,7 +345,7 @@ class ServiceSet:
                 _azurite_put_blob(self.host, port, container, str(path.relative_to(data)), body)
 
     def _start_iceberg(self):
-        check_out(REPO, TEST_RESOURCES)
+        check_out(REPO, TEST_RESOURCES, "duckdb_iceberg")
         minio = self.containers["minio"]
         name = self._run("iceberg", ICEBERG_REST_IMAGE, ports=(8181,), extra=[
             "--ulimit", "nofile=65536:65536",
@@ -338,7 +385,7 @@ class ServiceSet:
 
     def _start_ollama(self):
         image = f"serenedb/serenedb-test-ollama:{fixture_image_tag('ollama')}"
-        name = self._run("ollama", image, ports=(11434,))
+        name = self._run("ollama", image, ports=(11434,), extra=_inference_args("LLAMA_ARG_THREADS"))
         _wait("Ollama", lambda: _docker("exec", name, "ollama", "list",
                                        check=False).returncode == 0, 60)
         model = os.environ.get("OLLAMA_MODEL", "all-minilm")
@@ -359,7 +406,7 @@ class ServiceSet:
                         OLLAMA_MODEL=model, OLLAMA_CHAT_MODEL=chat)
 
     def _start_kev(self):
-        name = self._run("kev", KEV_IMAGE, ports=(8009,))
+        name = self._run("kev", KEV_IMAGE, ports=(8009,), extra=_inference_args("OMP_NUM_THREADS"))
         probe = "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8009/v1/models')"
         _wait("Kev", lambda: _docker("exec", name, "python", "-c", probe,
                                     check=False).returncode == 0, 180)
@@ -394,7 +441,7 @@ class ServiceSet:
         for db in ("postgis", "postgresscanner"):
             psql("postgres", f"CREATE DATABASE {db} TEMPLATE template0 LOCALE 'C.UTF-8'")
         psql("postgis", "CREATE EXTENSION postgis")
-        check_out(REPO, TEST_RESOURCES)
+        check_out(REPO, TEST_RESOURCES, "duckdb_postgres")
         for fixture in DUCKDB_POSTGRES_FIXTURES:
             psql("postgresscanner", data=(REPO / TEST_RESOURCES / "duckdb_postgres" / "test" / fixture).read_bytes())
 

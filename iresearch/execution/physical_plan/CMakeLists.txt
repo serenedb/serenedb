@@ -5,15 +5,10 @@ add_library_unity(
   plan_any_join.cpp
   plan_asof_join.cpp
   plan_column_data_get.cpp
+  plan_command.cpp
   plan_comparison_join.cpp
-  plan_copy_database.cpp
   plan_copy_to_file.cpp
-  plan_create.cpp
-  plan_create_index.cpp
-  plan_create_table.cpp
-  plan_create_secret.cpp
   plan_cross_product.cpp
-  plan_delete.cpp
   plan_delim_get.cpp
   plan_delim_join.cpp
   plan_distinct.cpp
@@ -21,14 +16,10 @@ add_library_unity(
   plan_empty_result.cpp
   plan_execute.cpp
   plan_explain.cpp
-  plan_export.cpp
   plan_filter.cpp
   plan_get.cpp
-  plan_insert.cpp
   plan_limit.cpp
   plan_lookup_join.cpp
-  plan_maintenance.cpp
-  plan_merge_into.cpp
   plan_order.cpp
   plan_pivot.cpp
   plan_positional_join.cpp
@@ -40,22 +31,16 @@ add_library_unity(
   plan_reset.cpp
   plan_sample.cpp
   plan_secure_view.cpp
-  plan_alter.cpp
-  plan_attach.cpp
-  plan_connect.cpp
-  plan_external_resource.cpp
-  plan_detach.cpp
-  plan_disconnect.cpp
-  plan_drop.cpp
-  plan_transaction.cpp
   plan_top_n.cpp
-  plan_update.cpp
   plan_window.cpp
-  plan_vacuum.cpp
+  plan_write.cpp
   plan_unnest.cpp
   plan_expression_get.cpp
   plan_recursive_cte.cpp
-  plan_cte.cpp)
+  plan_cte.cpp
+)
 set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_physical_plan>
-    PARENT_SCOPE)
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_physical_plan>
+    PARENT_SCOPE
+)

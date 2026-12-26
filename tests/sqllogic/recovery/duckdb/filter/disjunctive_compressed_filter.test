@@ -1,0 +1,50 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Disjunctive scan filters handle dictionaries and run arrays larger than a vector
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE runs AS SELECT (i//10)::INTEGER AS v FROM range(100000) t(i);
+
+statement ok
+CHECKPOINT;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+query
+SELECT count(*) FROM runs WHERE v BETWEEN 1000 AND 4000 OR v BETWEEN 6000 AND 9000;
+----
+60020
+
+statement ok
+COPY (SELECT lpad((i%10000)::VARCHAR,6,'0') AS v FROM range(100000) t(i))
+TO '${__TEST_DIR__}/disjunctive_compressed_filter.parquet' (FORMAT parquet);
+
+query
+SELECT count(*) > 0 FROM parquet_metadata('${__TEST_DIR__}/disjunctive_compressed_filter.parquet')
+WHERE encodings LIKE '%DICTIONARY%';
+----
+true
+
+query
+SELECT count(*) FROM '${__TEST_DIR__}/disjunctive_compressed_filter.parquet'
+WHERE v BETWEEN '001000' AND '004000' OR v BETWEEN '006000' AND '009000';
+----
+60020

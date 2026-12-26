@@ -29,14 +29,15 @@
 #include <string_view>
 #include <vector>
 
-#include "network/http/listen.h"
-#include "network/listen_protocol.h"
-#include "network/listen_spec.h"
-#include "network/pg/hba.h"
-#include "network/pg/listen.h"
+#include "network/http/listen.hpp"
+#include "network/listen_protocol.hpp"
+#include "network/listen_spec.hpp"
+#include "network/pg/hba.hpp"
+#include "network/pg/listen.hpp"
 
 using namespace sdb;
 using namespace sdb::network;
+using irs::pg::SslMode;
 
 namespace {
 

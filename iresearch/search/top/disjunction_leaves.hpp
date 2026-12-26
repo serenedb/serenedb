@@ -59,7 +59,7 @@ class DisjunctionLead {
   }
 
   doc_id_t Seek(doc_id_t target) {
-    auto next = doc_limits::eof();
+    auto next = doc_limits::kEOF;
     for (auto& leaf : _leaves) {
       auto doc = leaf.Value();
       if (doc < target) {
@@ -94,8 +94,7 @@ class DisjunctionLead {
     return bound;
   }
 
-  template<typename Visitor>
-  void ForEachScoredBlock(doc_id_t max, Visitor&& visit) {
+  void ForEachScoredBlock(doc_id_t max, BlockVisit visit) {
     ABSL_CACHELINE_ALIGNED uint64_t mask[irs::detail::kWindowWords];
     ABSL_CACHELINE_ALIGNED score_t window[irs::detail::kWindowDocs];
     while (_doc < max) {
@@ -114,7 +113,7 @@ class DisjunctionLead {
         }
       }
       Emit(min, mask, window, visit);
-      auto next = doc_limits::eof();
+      auto next = doc_limits::kEOF;
       for (const auto& leaf : _leaves) {
         next = std::min(next, leaf.Value());
       }
@@ -123,9 +122,8 @@ class DisjunctionLead {
   }
 
  private:
-  template<typename Visitor>
   static void Emit(doc_id_t min, const uint64_t* IRS_RESTRICT mask,
-                   const score_t* IRS_RESTRICT window, Visitor&& visit) {
+                   const score_t* IRS_RESTRICT window, BlockVisit visit) {
     ABSL_CACHELINE_ALIGNED doc_id_t docs[doc_limits::kBlockSize];
     ABSL_CACHELINE_ALIGNED score_t scores[doc_limits::kBlockSize];
     uint32_t len = 0;
@@ -147,7 +145,10 @@ class DisjunctionLead {
   }
 
   irs::containers::Fixed<Leaf> _leaves;
-  doc_id_t _doc = doc_limits::invalid();
+  doc_id_t _doc = doc_limits::kInvalid;
 };
+
+extern template class DisjunctionLead<duckdb::MemoryReader>;
+extern template class DisjunctionLead<duckdb::InputFileReader>;
 
 }  // namespace irs::top

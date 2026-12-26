@@ -1,33 +1,32 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/parser/expression_util.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/parser/base_expression.hpp"
 #include <vector>
 
+#include "iresearch/parser/base_expression.hpp"
+
 namespace duckdb {
-class ParsedExpression;
+
 class Expression;
 
 class ExpressionUtil {
-public:
-	//! ListEquals: check if a list of two expressions is equal (order is important)
-	static bool ListEquals(const std::vector<std::unique_ptr<ParsedExpression>> &a,
-	                       const std::vector<std::unique_ptr<ParsedExpression>> &b);
-	static bool ListEquals(const std::vector<std::unique_ptr<Expression>> &a, const std::vector<std::unique_ptr<Expression>> &b);
-	static bool SetEquals(const std::vector<std::unique_ptr<Expression>> &a, const std::vector<std::unique_ptr<Expression>> &b);
-
-private:
-	template <class T>
-	static bool ExpressionListEquals(const std::vector<std::unique_ptr<T>> &a, const std::vector<std::unique_ptr<T>> &b);
-	template <class T>
-	static bool ExpressionSetEquals(const std::vector<std::unique_ptr<T>> &a, const std::vector<std::unique_ptr<T>> &b);
+ public:
+  //! ListEquals: check if a list of two expressions is equal (order is
+  //! important)
+  static bool ListEquals(const std::vector<std::unique_ptr<Expression>>& a,
+                         const std::vector<std::unique_ptr<Expression>>& b);
+  static bool SetEquals(const std::vector<std::unique_ptr<Expression>>& a,
+                        const std::vector<std::unique_ptr<Expression>>& b);
 };
 
-} // namespace duckdb
+}  // namespace duckdb

@@ -1,0 +1,51 @@
+# A sequence a job creates belongs to the column its OWNED BY names, as when the statement runs directly.
+
+statement ok
+CREATE TABLE "Job seq owner" (v INT);
+
+
+statement ok
+CREATE JOB job_seq_owned AFTER 1 HOUR SUSPENDED AS CREATE SEQUENCE job_seq_of_v OWNED BY "Job seq owner".v;
+
+
+statement ok
+CREATE JOB job_seq_free AFTER 1 HOUR SUSPENDED AS CREATE SEQUENCE job_seq_of_none CYCLE OWNED BY NONE;
+
+
+query
+SELECT body FROM sdb_jobs() WHERE database_name = current_database() AND job_name IN ('job_seq_owned', 'job_seq_free') ORDER BY job_name;
+----
+body
+CREATE SEQUENCE job_seq_of_none CYCLE OWNED BY NONE
+CREATE SEQUENCE job_seq_of_v OWNED BY "Job seq owner".v
+
+
+statement ok
+EXECUTE JOB job_seq_owned;
+
+
+statement ok
+EXECUTE JOB job_seq_free;
+
+
+statement ok
+DROP TABLE "Job seq owner";
+
+
+query
+SELECT relname FROM pg_class WHERE relkind = 'S' AND relname LIKE 'job_seq_of_%';
+----
+relname
+job_seq_of_none
+
+
+statement ok
+DROP SEQUENCE job_seq_of_none;
+
+
+statement ok
+DROP JOB job_seq_owned;
+
+
+statement ok
+DROP JOB job_seq_free;

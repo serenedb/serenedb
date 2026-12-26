@@ -24,7 +24,7 @@
 #include <iresearch/index/merge/doc_map.hpp>
 #include <iresearch/index/merge/merge_progress.hpp>
 #include <iresearch/index/merge/merged_postings.hpp>
-#include <iresearch/index/merge/merged_terms.tpp>
+#include <iresearch/index/merge/merged_terms_impl.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -205,14 +205,12 @@ TEST_F(TermMergeTest, AFinishedIterationHoldsNoTermBuffers) {
   ASSERT_EQ(2, inputs.size());
   std::vector<irs::DocRemap> remaps;
   remaps.reserve(inputs.size());
-  auto target = static_cast<irs::doc_id_t>(2 * kDocs + irs::doc_limits::min());
+  irs::doc_id_t target = 2 * kDocs;
   for (const auto* input : inputs) {
     auto& remap = remaps.emplace_back();
-    remap.id_map.resize(input->Docs() + irs::doc_limits::min(),
-                        irs::doc_limits::eof());
-    for (irs::doc_id_t doc = irs::doc_limits::min(); doc <= input->Docs();
-         ++doc) {
-      remap.id_map[doc] = --target;
+    remap.id_map.resize(input->Docs());
+    for (auto& doc : remap.id_map) {
+      doc = --target;
     }
   }
   const auto& meta = inputs.front()->Field(kTextField)->meta();

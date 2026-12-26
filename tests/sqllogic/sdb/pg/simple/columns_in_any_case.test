@@ -1,0 +1,754 @@
+# A column or field is searched by its exact name first, and only if there is
+# none, in any case. Every column keeps its own name.
+
+control substitution on
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, 'anna'), (2, 'bert')) t("UserId", "Name")) TO '${__TEST_DIR__}/users.csv' (FORMAT csv, HEADER);
+
+
+statement ok
+COPY (SELECT 1 AS "UserId", {'CityName': 'Rom', 'zip': 5} AS "Info") TO '${__TEST_DIR__}/users.json' (FORMAT json);
+
+
+query
+SELECT * FROM '${__TEST_DIR__}/users.csv' ORDER BY userid LIMIT 1;
+----
+UserId	Name
+1	anna
+
+
+query
+SELECT userid, UserId AS id, "UserId", users.USERID FROM '${__TEST_DIR__}/users.csv' ORDER BY userid LIMIT 1;
+----
+UserId	id	UserId	UserId
+1	1	1	1
+
+
+query
+SELECT "userid", "USERID" AS id FROM '${__TEST_DIR__}/users.csv' ORDER BY "USERid" LIMIT 1;
+----
+UserId	id
+1	1
+
+
+query
+SELECT max(userid) AS last, count(*) FILTER (name = 'anna') AS annas FROM '${__TEST_DIR__}/users.csv' WHERE UserId > 0;
+----
+last	annas
+2	1
+
+
+query
+SELECT Info.CityName, info.zip, "Info"."CityName" AS city FROM '${__TEST_DIR__}/users.json';
+----
+CityName	zip	city
+Rom	5	Rom
+
+
+query
+SELECT * FROM read_json('${__TEST_DIR__}/users.json', columns := {UserId: 'BIGINT'});
+----
+userid
+1
+
+
+query
+SELECT typeof(userid) AS type FROM read_csv('${__TEST_DIR__}/users.csv', types := {UserId: 'VARCHAR'}) LIMIT 1;
+----
+type
+VARCHAR
+
+
+query
+SELECT * EXCLUDE (UserId) FROM '${__TEST_DIR__}/users.csv' ORDER BY name;
+----
+Name
+anna
+bert
+
+
+query
+SELECT * REPLACE (UserId + 1 AS UserId) RENAME (name AS who) FROM '${__TEST_DIR__}/users.csv' ORDER BY who;
+----
+UserId	who
+2	anna
+3	bert
+
+
+query
+SELECT Name AS "Who", count(*) FROM '${__TEST_DIR__}/users.csv' GROUP BY who HAVING WHO <> 'bert' ORDER BY WHO;
+----
+Who	count
+anna	1
+
+
+query
+SELECT * FROM '${__TEST_DIR__}/users.csv' PIVOT (count(*) FOR name IN ('anna', 'bert') GROUP BY userid) ORDER BY userid;
+----
+UserId	anna	bert
+1	1	0
+2	0	1
+
+
+query
+SELECT * FROM '${__TEST_DIR__}/users.csv' UNPIVOT (value FOR key IN (userid)) ORDER BY value;
+----
+Name	key	value
+anna	UserId	1
+bert	UserId	2
+
+
+query
+SELECT * FROM '${__TEST_DIR__}/users.csv' MATCH_RECOGNIZE (PARTITION BY name ORDER BY userid MEASURES last(a.userid) AS last PATTERN (a+) DEFINE a AS a.userid > 0) ORDER BY name;
+----
+Name	last
+anna	1
+bert	2
+
+
+# Tables written with SQL and one made from a file.
+
+statement ok
+CREATE TABLE ciac_sql (UserId INT, Name TEXT);
+
+
+statement ok
+INSERT INTO ciac_sql BY NAME SELECT * FROM '${__TEST_DIR__}/users.csv';
+
+
+query
+SELECT * FROM ciac_sql ORDER BY userid;
+----
+userid	name
+1	anna
+2	bert
+
+
+statement ok
+CREATE TABLE ciac_file AS SELECT * FROM '${__TEST_DIR__}/users.csv';
+
+
+query
+INSERT INTO ciac_file (UserId, Name) VALUES (3, 'eva') RETURNING userid, name;
+----
+UserId	Name
+3	eva
+
+
+statement count 1
+UPDATE ciac_file SET Name = 'x' WHERE UserId = 1;
+
+
+statement count 1
+DELETE FROM ciac_file WHERE UserId = 2;
+
+
+query
+MERGE INTO ciac_file f USING ciac_sql s ON f.userid = s.userid WHEN MATCHED THEN UPDATE SET name = s.name WHEN NOT MATCHED THEN INSERT (userid, name) VALUES (s.userid, s.name) RETURNING f.userid, f.name;
+----
+UserId	Name
+1	anna
+2	bert
+
+
+statement ok
+CREATE TABLE ciac_key ("Id" INT PRIMARY KEY, "Text" TEXT);
+
+
+statement ok
+INSERT INTO ciac_key VALUES (1, 'a');
+
+
+statement ok
+INSERT INTO ciac_key VALUES (1, 'b'), (2, 'c') ON CONFLICT (id) DO UPDATE SET text = excluded.text || ciac_key.text WHERE excluded.id = 1;
+
+
+query
+SELECT * FROM ciac_key ORDER BY id;
+----
+Id	Text
+1	ba
+2	c
+
+
+statement ok
+COPY ciac_file (userid) TO '${__TEST_DIR__}/ids.csv' (FORMAT csv, HEADER);
+
+
+query
+SELECT * FROM '${__TEST_DIR__}/ids.csv' ORDER BY ALL;
+----
+UserId
+1
+2
+3
+
+
+statement ok
+COPY ciac_file (userid) FROM '${__TEST_DIR__}/ids.csv' (FORMAT csv, HEADER);
+
+
+query
+SELECT count(*), count(name) AS names FROM ciac_file;
+----
+count	names
+6	3
+
+
+query
+SELECT count(*) FROM '${__TEST_DIR__}/users.csv' a JOIN ciac_sql USING (UserId);
+----
+count
+2
+
+
+query
+SELECT userid, a."UserId", s.userid FROM '${__TEST_DIR__}/users.csv' a JOIN ciac_sql s USING (userid) ORDER BY 1 LIMIT 1;
+----
+UserId	UserId	userid
+1	1	1
+
+
+# NATURAL JOIN is PostgreSQL's: UserId and userid are two names.
+
+query
+SELECT count(*) FROM '${__TEST_DIR__}/users.csv' a NATURAL JOIN ciac_sql;
+----
+count
+4
+
+
+# A partition column keeps the name of its folder.
+
+statement ok
+COPY (SELECT 1 AS "UserId", 2024 AS "Year") TO '${__TEST_DIR__}/several' (FORMAT csv, HEADER, PARTITION_BY (year));
+
+
+query
+SELECT userid, year FROM '${__TEST_DIR__}/several/*/*.csv' WHERE year = 2024;
+----
+UserId	Year
+1	2024
+
+
+# Where names meet names, the first spelling stays.
+
+query
+SELECT * FROM (SELECT 1 AS "UserId" UNION ALL BY NAME SELECT 2 AS userid) ORDER BY userid;
+----
+UserId
+1
+2
+
+
+query
+SELECT * FROM (SELECT 1 AS "UserId", 2 AS userid UNION ALL BY NAME SELECT 3 AS userid) ORDER BY "userid";
+----
+UserId	userid
+1	2
+NULL	3
+
+
+query
+SELECT [{'CityName': 1}, {'cityname': 2}] AS list, {'CityName': 1, 'b': 2}::STRUCT(b INT, cityname INT) AS cast;
+----
+list	cast
+{(1),(2)}	(2,1)
+
+
+query
+SELECT typeof([{'CityName': 1}, {'cityname': 2}]) AS list, typeof([{'A': 1}, {'a': 2, 'A': 3}]) AS both_spellings;
+----
+list	both_spellings
+STRUCT("CityName" INTEGER)[]	STRUCT("A" INTEGER, a INTEGER)[]
+
+
+query
+SELECT typeof({'ID': 7}::STRUCT(id INTEGER)) AS type, to_json({'ID': 7}::STRUCT(id INTEGER)) AS value, to_json({'ID': 7}::STRUCT(id BIGINT)) AS other_type;
+----
+type	value	other_type
+STRUCT(id INTEGER)	{"id":7}	{"id":7}
+
+
+query
+SELECT ({'ID': 7}::STRUCT(id INTEGER)).*;
+----
+id
+7
+
+
+query
+SELECT union_value("CityName" := 1)::UNION(cityname INT, b TEXT) AS u;
+----
+u
+1
+
+
+# Fields of structs. A string is data and matches exactly.
+
+query
+SELECT s.cityname, (s).CityName AS parens, s."CityName" AS quoted, struct_extract(s, 'CityName') AS string FROM (SELECT {'CityName': 'Rom', 'b': 2} AS s);
+----
+CityName	parens	quoted	string
+Rom	Rom	Rom	Rom
+
+
+query
+SELECT s.* EXCLUDE (cityname), struct_update(s, cityname := 'Bonn') AS updated FROM (SELECT {'CityName': 'Rom', 'b': 2} AS s);
+----
+b	updated
+2	(Bonn,2)
+
+
+statement error Could not find key "cityname" in struct
+SELECT struct_extract({'CityName': 'Rom'}, 'cityname');
+
+
+statement error Could not find key "cityname" in struct
+SELECT ({'CityName': 'Rom'})['cityname'];
+
+
+query
+SELECT ({'CityName': 'Rom'})."cityname";
+----
+cityname
+Rom
+
+
+query
+SELECT list_transform([{'N': 1}, {'N': 2}], lambda n: n.n + 1) AS r;
+----
+r
+{2,3}
+
+
+# Several names that fit.
+
+statement ok
+CREATE TABLE ciac_both (userid INT, "UserId" INT);
+
+
+statement ok
+INSERT INTO ciac_both VALUES (1, 2);
+
+
+query
+SELECT UserId, "UserId" FROM ciac_both;
+----
+userid	UserId
+1	2
+
+
+query
+SELECT * EXCLUDE (UserId) FROM ciac_both;
+----
+UserId
+2
+
+
+statement ok
+CREATE TABLE ciac_capitals ("UserId" INT, "USERID" INT);
+
+
+statement ok
+INSERT INTO ciac_capitals VALUES (1, 2);
+
+
+statement error
+SELECT userid FROM ciac_capitals;
+----
+db error: ERROR: column reference "userid" is ambiguous
+HINT: Several names differ only in case. Write the one you mean with quotes.
+
+
+statement error column reference "userid" is ambiguous
+SELECT * EXCLUDE (userid) FROM ciac_capitals;
+
+
+statement error column reference "userid" is ambiguous
+INSERT INTO ciac_capitals (userid) VALUES (1);
+
+
+statement error column "UserId" specified more than once
+INSERT INTO ciac_sql (userid, "UserId") VALUES (1, 2);
+
+
+statement error column reference "userid" is ambiguous
+SELECT c.userid FROM ciac_capitals c;
+
+
+query
+SELECT "UserId", "USERID" FROM ciac_capitals;
+----
+UserId	USERID
+1	2
+
+
+# All tables of a FROM are asked for the exact name first.
+
+query
+SELECT userid FROM ciac_sql, ciac_capitals ORDER BY 1;
+----
+userid
+1
+2
+
+
+query
+SELECT c.userid FROM ciac_sql, (SELECT 7 AS "UserId") c LIMIT 1;
+----
+UserId
+7
+
+
+# The exact name of an outer query and a nearer column in another case are two
+# meanings. The table or the exact name says which one is meant.
+
+statement error
+SELECT (SELECT userid FROM (SELECT 7 AS "UserId") i) FROM ciac_sql;
+----
+db error: ERROR: column reference "userid" is ambiguous
+DETAIL: It could refer to "UserId", which is nearer, or to "userid", which is written the same way.
+HINT: Write "UserId" with quotes, or "userid" with the name of its table or function.
+
+
+statement error column reference "userid" is ambiguous
+SELECT s.userid FROM ciac_sql s WHERE EXISTS (SELECT 1 FROM '${__TEST_DIR__}/users.csv' WHERE UserId = s.userid + 1);
+
+
+query
+SELECT (SELECT i.userid FROM (SELECT 7 AS "UserId") i) AS by_table, (SELECT "UserId" FROM (SELECT 7 AS "UserId") i) AS exact, (SELECT s.userid FROM (SELECT 7 AS "UserId") i) AS outer_one, (SELECT USERID FROM (SELECT 7 AS n) i) AS only_outer FROM ciac_sql s ORDER BY 3;
+----
+by_table	exact	outer_one	only_outer
+7	7	1	1
+7	7	2	2
+
+
+query
+SELECT s.userid FROM ciac_sql s WHERE EXISTS (SELECT 1 FROM '${__TEST_DIR__}/users.csv' f WHERE f.userid = s.userid + 1) ORDER BY 1;
+----
+userid
+1
+
+
+statement error column reference "userid" is ambiguous
+SELECT (SELECT max(n) FROM (SELECT 7 AS n) i GROUP BY n ORDER BY (SELECT userid FROM (SELECT 1 AS "UserId") k)) FROM ciac_sql;
+
+
+statement error column reference "x" is ambiguous
+SELECT (SELECT n AS "X" FROM (SELECT 7 AS n) i ORDER BY x LIMIT 1) FROM (SELECT 1 AS x) o;
+
+
+statement error column reference "x" is ambiguous
+SELECT (SELECT n AS "X" FROM (SELECT 7 AS n) i GROUP BY x) FROM (SELECT 1 AS x) o;
+
+
+query
+SELECT (SELECT n AS "X" FROM (SELECT 7 AS n UNION ALL SELECT 8) i ORDER BY "X" DESC LIMIT 1) AS a, (SELECT n AS "Y" FROM (SELECT 7 AS n UNION ALL SELECT 8) i ORDER BY y DESC LIMIT 1) AS b FROM (SELECT 1 AS x) o;
+----
+a	b
+8	8
+
+
+# An alias of the SELECT list in WHERE is a column of nobody else.
+
+query
+SELECT (SELECT n + 1 AS "X" FROM (SELECT 7 AS n) i WHERE x = 1) AS outer_x, (SELECT n + 1 AS "Z" FROM (SELECT 7 AS n) i WHERE z = 8) AS alias FROM (SELECT 1 AS x) o;
+----
+outer_x	alias
+8	8
+
+
+# Statements that change the columns of a table match exactly.
+
+statement ok
+ALTER TABLE ciac_file DROP COLUMN IF EXISTS userid;
+
+
+statement error column "userid"
+ALTER TABLE ciac_file RENAME COLUMN userid TO id;
+
+
+statement error column "userid"
+COMMENT ON COLUMN ciac_file.userid IS 'x';
+
+
+query
+SELECT column_name FROM information_schema.columns WHERE table_name = 'ciac_file' AND table_catalog = current_database() ORDER BY ordinal_position;
+----
+column_name
+UserId
+Name
+
+
+# Options that name columns.
+
+statement ok
+COPY (SELECT * FROM '${__TEST_DIR__}/users.csv') TO '${__TEST_DIR__}/parts' (FORMAT csv, HEADER, PARTITION_BY (UserId));
+
+
+query
+SELECT userid, name FROM read_csv('${__TEST_DIR__}/parts/*/*.csv', hive_partitioning := true) ORDER BY userid;
+----
+UserId	Name
+1	anna
+2	bert
+
+
+query
+SELECT typeof(userid) AS type FROM read_csv('${__TEST_DIR__}/parts/*/*.csv', hive_partitioning := true, hive_types := {userid: SMALLINT}) LIMIT 1;
+----
+type
+SMALLINT
+
+
+statement error Duplicate column "UserId" in HIVE_TYPES
+SELECT * FROM read_csv('${__TEST_DIR__}/parts/*/*.csv', hive_partitioning := true, hive_types := {userid: SMALLINT, 'UserId': INT});
+
+
+statement error Duplicate column "UserId" in COLUMN_TYPES
+SELECT * FROM read_csv('${__TEST_DIR__}/users.csv', types := {userid: SMALLINT, 'USERID': INT});
+
+
+statement ok
+COPY (SELECT 1 AS "UserId", 'a' AS "Name") TO '${__TEST_DIR__}/quoted.csv' (FORMAT csv, HEADER false, FORCE_QUOTE (userid));
+
+
+query
+SELECT trim(content, chr(10)) AS content FROM read_text('${__TEST_DIR__}/quoted.csv');
+----
+content
+"1",a
+
+
+statement ok
+COPY (SELECT 1 AS "UserId", {'CityName': 1} AS "Info") TO '${__TEST_DIR__}/ids.parquet' (FORMAT parquet, FIELD_IDS {userid: 5, info: {__duckdb_field_id: 6, cityname: 7}});
+
+
+query
+SELECT name, field_id FROM parquet_schema('${__TEST_DIR__}/ids.parquet') WHERE field_id IS NOT NULL ORDER BY field_id;
+----
+name	field_id
+UserId	5
+Info	6
+CityName	7
+
+
+statement error Column "UserId" specified more than once in FIELD_IDS
+COPY (SELECT 1 AS "UserId") TO '${__TEST_DIR__}/twice.parquet' (FORMAT parquet, FIELD_IDS {userid: 5, 'UserId': 6});
+
+
+# Files with other spellings of the same columns.
+
+statement ok
+COPY (SELECT 1 AS "UserId", 'x' AS "Note") TO '${__TEST_DIR__}/many_1.csv' (FORMAT csv, HEADER);
+
+
+statement ok
+COPY (SELECT 2 AS userid, 'y' AS note) TO '${__TEST_DIR__}/many_2.csv' (FORMAT csv, HEADER);
+
+
+query
+SELECT * FROM read_csv('${__TEST_DIR__}/many_*.csv') ORDER BY userid;
+----
+UserId	Note
+1	x
+2	y
+
+
+query
+SELECT * FROM read_csv('${__TEST_DIR__}/many_*.csv', union_by_name := true) ORDER BY userid;
+----
+UserId	Note
+1	x
+2	y
+
+
+statement ok
+COPY (SELECT 1 AS "UserId", {'CityName': 1} AS "Info") TO '${__TEST_DIR__}/many_1.parquet' (FORMAT parquet);
+
+
+statement ok
+COPY (SELECT {'cityname': 2} AS info, 2 AS userid) TO '${__TEST_DIR__}/many_2.parquet' (FORMAT parquet);
+
+
+query
+SELECT * FROM read_parquet('${__TEST_DIR__}/many_*.parquet') ORDER BY userid;
+----
+UserId	Info
+1	(1)
+2	(2)
+
+
+query
+SELECT * FROM read_parquet('${__TEST_DIR__}/many_*.parquet', union_by_name := true) ORDER BY userid;
+----
+UserId	Info
+1	(1)
+2	(2)
+
+
+statement ok
+COPY (SELECT 1 AS "UserId", {'CityName': 1} AS "Info") TO '${__TEST_DIR__}/many_1.json' (FORMAT json);
+
+
+statement ok
+COPY (SELECT 2 AS userid, {'cityname': 2} AS info) TO '${__TEST_DIR__}/many_2.json' (FORMAT json);
+
+
+query
+SELECT * FROM read_json('${__TEST_DIR__}/many_*.json') ORDER BY userid;
+----
+UserId	Info
+1	(1)
+2	(2)
+
+
+# What is stored names the column that was found.
+
+statement ok
+CREATE VIEW ciac_view AS SELECT userid, name AS who, info.cityname FROM (SELECT c.*, {'CityName': 'Rom'} AS "Info" FROM ciac_file c) i WHERE UserId = 1 ORDER BY userid LIMIT 1;
+
+
+statement ok
+CREATE VIEW ciac_joined AS SELECT userid, count(*) AS n FROM ciac_file JOIN ciac_key k ON userid = k.id GROUP BY UserId;
+
+
+query
+SELECT * FROM ciac_view;
+----
+UserId	who	CityName
+1	anna	Rom
+
+
+query
+SELECT pg_get_viewdef('ciac_joined'::regclass) LIKE '%"UserId"%"Id"%"UserId"%' AS real_names;
+----
+real_names
+t
+
+
+statement ok
+ALTER TABLE ciac_file ADD COLUMN userid INT DEFAULT 100;
+
+
+query
+SELECT v.userid, j.userid, j.n FROM ciac_view v, ciac_joined j ORDER BY 2;
+----
+UserId	UserId	n
+1	1	2
+1	2	2
+
+
+query
+SELECT userid, "UserId" FROM ciac_file ORDER BY 2 LIMIT 1;
+----
+userid	UserId
+100	1
+
+
+statement ok
+ALTER TABLE ciac_file RENAME COLUMN "UserId" TO number;
+
+
+query
+SELECT v.userid, j.userid, j.n FROM ciac_view v, ciac_joined j ORDER BY 2;
+----
+UserId	UserId	n
+1	1	2
+1	2	2
+
+
+statement ok
+CREATE FUNCTION ciac_name(id INT) RETURNS TEXT LANGUAGE sql BEGIN ATOMIC SELECT text FROM ciac_key WHERE ciac_key.id = $1; END;
+
+
+query
+SELECT ciac_name(2) AS name;
+----
+name
+c
+
+
+statement ok
+CREATE TABLE ciac_rules ("UserId" INT CHECK (userid > 0), twice INT GENERATED ALWAYS AS (UserId * 2) STORED, "Name" TEXT);
+
+
+statement error violates check constraint
+INSERT INTO ciac_rules (userid) VALUES (0);
+
+
+statement ok
+CREATE INDEX ciac_index ON ciac_rules (userid, (lower(name)));
+
+
+statement ok
+CREATE INDEX ciac_words ON ciac_rules USING inverted (name) INCLUDE (userid);
+
+
+statement ok
+INSERT INTO ciac_rules (userid, name) VALUES (4, 'Eva');
+
+
+query
+SELECT userid, twice, name FROM ciac_rules WHERE lower(name) = 'eva';
+----
+UserId	twice	Name
+4	8	Eva
+
+
+query
+SELECT indexdef LIKE '%"UserId"%lower("Name")%' AS real_names FROM pg_indexes WHERE indexname = 'ciac_index';
+----
+real_names
+t
+
+
+# Rights belong to the column that was found.
+
+statement ok
+CREATE ROLE ciac_${__DATABASE__};
+
+
+statement ok
+GRANT SELECT ("UserId") ON ciac_rules TO ciac_${__DATABASE__};
+
+
+statement error column "userid"
+GRANT SELECT (userid) ON ciac_rules TO ciac_${__DATABASE__};
+
+
+statement ok
+SET ROLE ciac_${__DATABASE__};
+
+
+query
+SELECT userid FROM ciac_rules;
+----
+UserId
+4
+
+
+statement error permission denied for table ciac_rules
+SELECT name FROM ciac_rules;
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+DROP VIEW ciac_view, ciac_joined;
+
+
+statement ok
+DROP FUNCTION ciac_name(INT);
+
+
+statement ok
+DROP TABLE ciac_sql, ciac_file, ciac_key, ciac_both, ciac_capitals, ciac_rules;
+
+
+statement ok
+DROP ROLE ciac_${__DATABASE__};

@@ -673,14 +673,14 @@ TEST_F(SortedMergeTest, UnsortedInputsAreOrderedRowByRow) {
     SCOPED_TRACE(i);
     EXPECT_EQ(irs::KeyOrder::kNotIsolated, order.IsolatedBegin(i));
     const auto& id_map = map[i].remap.id_map;
-    for (irs::doc_id_t doc = irs::doc_limits::min(); doc <= keys[i].size();
-         ++doc) {
+    ASSERT_EQ(keys[i].size(), id_map.size());
+    for (size_t doc = 0; doc != id_map.size(); ++doc) {
       if (id++ % 7 == 0) {
         EXPECT_TRUE(irs::doc_limits::eof(id_map[doc])) << doc;
         continue;
       }
-      const auto row = row_of[rank++];
-      ASSERT_EQ(row + irs::doc_limits::min(), id_map[doc]) << doc;
+      const uint32_t row = id_map[doc];
+      ASSERT_EQ(row_of[rank++], row) << doc;
       ASSERT_EQ(i, ids[row]) << doc;
     }
   }
@@ -825,14 +825,14 @@ TEST_F(SortedMergeTest, UnsortedInputsLargerThanARunMergeTheirSortedRuns) {
     for (size_t id = 0, rank = 0, i = 0; i != keys.size(); ++i) {
       SCOPED_TRACE(i);
       const auto& id_map = map[i].remap.id_map;
-      for (irs::doc_id_t doc = irs::doc_limits::min(); doc <= keys[i].size();
-           ++doc) {
+      ASSERT_EQ(keys[i].size(), id_map.size());
+      for (size_t doc = 0; doc != id_map.size(); ++doc) {
         if (id++ % 7 == 0) {
           ASSERT_TRUE(irs::doc_limits::eof(id_map[doc])) << doc;
           continue;
         }
-        const auto row = row_of[rank++];
-        ASSERT_EQ(row + irs::doc_limits::min(), id_map[doc]) << doc;
+        const uint32_t row = id_map[doc];
+        ASSERT_EQ(row_of[rank++], row) << doc;
         ASSERT_EQ(i, ids[row]) << doc;
       }
     }
@@ -898,13 +898,13 @@ TEST_F(SortedMergeTest, KeyOrderMapsAtMostAStepOfDocsAtATime) {
     for (size_t id = 0, row = 0, i = 0; i != inputs.size(); ++i) {
       SCOPED_TRACE(i);
       const auto& id_map = map[i].remap.id_map;
-      for (irs::doc_id_t doc = irs::doc_limits::min(); doc <= kSizes[i];
-           ++doc) {
+      ASSERT_EQ(kSizes[i], id_map.size());
+      for (size_t doc = 0; doc != id_map.size(); ++doc) {
         if (id++ % 7 == 0) {
           ASSERT_TRUE(irs::doc_limits::eof(id_map[doc])) << doc;
           continue;
         }
-        ASSERT_EQ(row + irs::doc_limits::min(), id_map[doc]) << doc;
+        ASSERT_EQ(static_cast<irs::doc_id_t>(row), id_map[doc]) << doc;
         ASSERT_EQ(i, ids[row++]) << doc;
       }
     }
@@ -1436,7 +1436,7 @@ TEST(SortedMergeAnnTest, IvfClustersCoverTheSortedDocs) {
   }
   std::ranges::sort(clustered);
   std::vector<irs::doc_id_t> all(2 * kDocs);
-  std::iota(all.begin(), all.end(), irs::doc_limits::min());
+  std::iota(all.begin(), all.end(), irs::doc_limits::kMin);
   EXPECT_EQ(all, clustered);
   for (auto* dump : {&expected, &actual}) {
     std::erase_if(dump->fields,
@@ -1448,10 +1448,10 @@ TEST(SortedMergeAnnTest, IvfClustersCoverTheSortedDocs) {
 TEST(SortedMergeStatisticsTest, PostingsAndScoreBoundsMatchASortedRebuild) {
   const irs::BM25 bm25;
   constexpr BoundsCase kCases[]{
-    {11, 300, " root "},
-    {12, 300, " root "},
-    {13, 300, " root "},
-    {14, 40, " bound "},
+    {11, 300, " run "},
+    {12, 300, " run "},
+    {13, 300, " run "},
+    {14, 40, " best "},
   };
   for (const auto& [seed, docs_per_segment, bounds] : kCases) {
     SCOPED_TRACE(seed);
@@ -1518,10 +1518,10 @@ TEST(SortedMergeStatisticsTest, PostingsAndScoreBoundsMatchASortedRebuild) {
 TEST(SortedMergeStatisticsTest, UnsortedInputsMatchASortedRebuild) {
   const irs::BM25 bm25;
   constexpr BoundsCase kCases[]{
-    {21, 300, " root "},
-    {22, 300, " root "},
-    {23, 300, " root "},
-    {24, 40, " bound "},
+    {21, 300, " run "},
+    {22, 300, " run "},
+    {23, 300, " run "},
+    {24, 40, " best "},
   };
   for (const auto& [seed, docs_per_segment, bounds] : kCases) {
     SCOPED_TRACE(seed);
@@ -1587,7 +1587,7 @@ class SortedMergeListTest : public ::testing::TestWithParam<bool> {};
 TEST_P(SortedMergeListTest, RepeatedListsKeepTheirValues) {
   constexpr irs::field_id kKey = 3000;
   const bool interleaved = GetParam();
-  duckdb::Connection connection{irs::Runtime::Get().Db()};
+  duckdb::Connection connection;
   const auto dir = MemoryDir();
   auto writer = MakeWriter(dir, DEFAULT_ROW_GROUP_SIZE, PlainColumns);
   for (int64_t s = 0; s != 2; ++s) {
@@ -1606,7 +1606,7 @@ TEST_P(SortedMergeListTest, RepeatedListsKeepTheirValues) {
       for (duckdb::idx_t i = 0; i != chunk->size(); ++i) {
         auto doc = trx.Insert();
         if (i == 0) {
-          first = doc.DocId() - irs::doc_limits::min();
+          first = static_cast<uint32_t>(doc.DocId());
         }
         columns = doc.Columns();
       }

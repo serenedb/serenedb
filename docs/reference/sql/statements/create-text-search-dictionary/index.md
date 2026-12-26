@@ -36,7 +36,7 @@ CREATE TEXT SEARCH DICTIONARY [IF NOT EXISTS] name AS <chain> [WITH (<flag> [, .
          | <dictionary name>
 ```
 
-- **Template stage.** `split_text(case := 'lower')` is the [`split_text`](../../functions/search/tokenizers/split-text.md) template with its options as arguments. Named arguments use `name := value` and take the option names of the template's page; positional arguments bind to the options in the order `HELP` prints them, which is also the order of the template page's option table, so `generate_ngrams(2, 3)` sets `MIN_GRAM` and `MAX_GRAM` and `split_text_csv(',')` sets `DELIMITER`. A `NULL` argument leaves its option at the default. Template and option names are case-insensitive. A list-valued option takes a list, `remove_stopwords(['the', 'a'])`, a fixed-size array, or the string spelling documented on its template page.
+- **Template stage.** `split_text(case := 'lower')` is the [`split_text`](../../functions/search/tokenizers/split-text.md) template with its options as arguments. Named arguments use `name := value` and take the option names of the template's page; positional arguments bind to the options in the order `HELP` prints them, which is also the order of the template page's option table, so `generate_ngrams(2, 3)` sets `MIN_GRAM` and `MAX_GRAM` and `split_text_csv(',')` sets `DELIMITER`. A `NULL` argument leaves its option at the default. A list-valued option takes a list, `remove_stopwords(['the', 'a'])`, a fixed-size array, or the string spelling documented on its template page.
 - **Chain.** `a | b | c` runs the stages in order, each one re-analyzing every token the previous one produced, and creates a [`pipeline`](./pipeline.md); a single stage creates that template directly. Parentheses group, and `(a | b) | c` is the same three-step pipeline as `a | b | c`.
 - **Wrappers.** [`generate_shingles`](../../functions/search/tokenizers/generate-shingles.md) and [`generate_wildcard_ngrams`](../../functions/search/tokenizers/generate-wildcard-ngrams.md) analyze the tokens of a nested analyzer, so they take a chain as their first argument: `generate_shingles(split_text_csv(' ') | normalize_tokens(case := 'lower'), 2, 3)`.
 - **Union.** A list of chains runs all of them over the same input and merges the tokens, which is the [`union`](./union.md) template: `[keyword(), generate_ngrams(2, 2)]`.
@@ -65,7 +65,7 @@ An existing dictionary as a building block:
 | `frequency`, `position`, `norm`, `offset` | boolean | `false` | The [feature flags](#feature-flags) |
 | `help` | boolean | `false` | Report every template as a call signature with its options, defaults and descriptions, as an error message, and create nothing |
 
-Names in the `WITH` clause are case-insensitive, and a flag written without a value means `= true`, so `WITH (frequency, position)` is the same as `WITH (frequency = true, position = true)`. Template names and option names in the expression are case-insensitive too, and so are the values of the enum-valued options — `case`, `break`, `mode`, `input_type` and the like. Every analyzer option comes from the template it belongs to and is documented on that template's page.
+A flag written without a value means `= true`, so `WITH (frequency, position)` is the same as `WITH (frequency = true, position = true)`. Flags, templates and their options follow the rules for [names](../../identifiers-and-keywords.md): written without quotes, their case does not matter. Neither does the case of the values of the enum-valued options — `case`, `break`, `mode`, `input_type` and the like. Every analyzer option comes from the template it belongs to and is documented on that template's page.
 
 ## Examples
 
@@ -81,11 +81,17 @@ Because `english_dict` stems its input, the query term `searching` is reduced to
 
 <SqlLogicTest id="reference/sql/statements/create-text-search-dictionary/index/example_003" />
 
-`ALTER TEXT SEARCH DICTIONARY ... SET SCHEMA` moves a dictionary to another schema:
+`ALTER TEXT SEARCH DICTIONARY` gives a dictionary another name with `RENAME TO`, and moves it to another schema with `SET SCHEMA`:
 
 <SqlLogicTest id="reference/sql/statements/create-text-search-dictionary/index/example_008" />
 
-The move needs the `CREATE` privilege on the target schema, which must not already hold a dictionary of that name, and moving a dictionary into the schema it is already in changes nothing. A dictionary that an index uses can't be moved.
+Both need the `CREATE` privilege on the schema that holds the dictionary afterwards, and no other dictionary of that name in it. Moving a dictionary into the schema it is already in changes nothing. The indexes and columns that use the dictionary follow it.
+
+`CREATE TEMPORARY TEXT SEARCH DICTIONARY` creates a dictionary in the schema `pg_temp`. Only the session sees it, and it is dropped when the session ends. The indexes of temporary tables can use it:
+
+<SqlLogicTest id="reference/sql/statements/create-text-search-dictionary/index/example_009" />
+
+An index of any other table refuses it. When a dictionary on the [search path](../use.md#relationship-to-search_path) has the same name, that one is used, unless the temporary one is written as `pg_temp.name`.
 
 ## Templates
 

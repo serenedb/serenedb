@@ -1,80 +1,104 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
 #pragma once
 
 #include "iresearch/iceberg/core/deletes/iceberg_delete_data.hpp"
-#include "iresearch/iceberg/core/deletes/iceberg_equality_delete.hpp"
 #include "iresearch/iceberg/core/deletes/iceberg_delete_file.hpp"
+#include "iresearch/iceberg/core/deletes/iceberg_equality_delete.hpp"
 
 namespace duckdb {
 
-using position_delete_map_t = irs::containers::NodeHashMap<std::string, std::shared_ptr<IcebergDeleteData>>;
+using position_delete_map_t =
+  irs::containers::NodeHashMap<std::string, std::shared_ptr<IcebergDeleteData>>;
 
 struct IcebergDeletePlan {
-	//! Equality-delete values are materialized separately from positional deletes, which become a DeleteFilter.
-	std::vector<std::reference_wrapper<const IcebergEqualityDeleteFile>> equality_deletes;
-	std::unique_ptr<DeleteFilter> positional_deletes;
+  //! Equality-delete values are materialized separately from positional
+  //! deletes, which become a DeleteFilter.
+  std::vector<std::reference_wrapper<const IcebergEqualityDeleteFile>>
+    equality_deletes;
+  std::unique_ptr<DeleteFilter> positional_deletes;
 };
 
-//! Only execution dependencies: no manifest discovery, filtering, or scan-plan provider.
+//! Only execution dependencies: no manifest discovery, filtering, or scan-plan
+//! provider.
 struct IcebergDeleteExecutionContext {
-	ClientContext &context;
-	FileSystem &fs;
-	const std::string &table_path;
-	const IcebergOptions &options;
-	const IcebergTableMetadata &metadata;
+  ClientContext& context;
+  FileSystem& fs;
+  const IcebergTableMetadata& metadata;
 };
 
 //! Contents are immutable after publication through complete under lock.
 //! Execution state for one delete file. This deliberately lives outside scan
 //! planning: it caches the result of reading the selected delete descriptor.
 struct IcebergDeleteFileLoadState {
-	absl::Mutex lock;
-	bool complete = false;
-	ErrorData error;
-	std::shared_ptr<IcebergEqualityDeleteFile> equality_delete;
-	position_delete_map_t positional_deletes;
+  absl::Mutex lock;
+  bool complete = false;
+  ErrorData error;
+  std::shared_ptr<IcebergEqualityDeleteFile> equality_delete;
+  position_delete_map_t positional_deletes;
 };
 
-//! A selected descriptor and the load state exclusively populated by its builder.
+//! A selected descriptor and the load state exclusively populated by its
+//! builder.
 struct IcebergDeleteScanEntry {
-	IcebergDeleteFile file;
-	std::shared_ptr<IcebergDeleteFileLoadState> load;
+  IcebergDeleteFile file;
+  std::shared_ptr<IcebergDeleteFileLoadState> load;
 };
 
-//! Intermediate to store the created delete file before adding it to the LoadState
+//! Intermediate to store the created delete file before adding it to the
+//! LoadState
 struct IcebergEqualityDeleteScanResult {
-	//! The LoadState to store the result into, after grabbing the lock
-	std::shared_ptr<IcebergDeleteFileLoadState> load;
-	//! The resulting equality delete data
-	std::shared_ptr<IcebergEqualityDeleteFile> delete_file;
+  //! The LoadState to store the result into, after grabbing the lock
+  std::shared_ptr<IcebergDeleteFileLoadState> load;
+  //! The resulting equality delete data
+  std::shared_ptr<IcebergEqualityDeleteFile> delete_file;
 };
 
 //! Equality-delete results to publish after the batch completes.
 //! Positional contents are built in each file's exclusively owned load state.
 struct IcebergDeleteScanResult {
-	std::vector<IcebergEqualityDeleteScanResult> equality_delete_data;
+  std::vector<IcebergEqualityDeleteScanResult> equality_delete_data;
 };
 
 struct IcebergDeleteFileScanner {
-	static IcebergDeleteScanResult ScanFiles(const IcebergDeleteExecutionContext &context,
-	                                         const std::vector<IcebergDeleteScanEntry> &entries);
+  static IcebergDeleteScanResult ScanFiles(
+    const IcebergDeleteExecutionContext& context,
+    const std::vector<IcebergDeleteScanEntry>& entries);
 };
 
-//! Materialized delete contents and synchronization for executing planned tasks.
-//! The scan planner only selects descriptors; this state reads and caches them.
+//! Materialized delete contents and synchronization for executing planned
+//! tasks. The scan planner only selects descriptors; this state reads and
+//! caches them.
 class IcebergDeleteExecutionState {
-public:
-	IcebergDeletePlan ProcessDeletes(const IcebergDeleteExecutionContext &context, const std::string &data_file_path,
-	                                 const std::vector<IcebergDeleteFile> &descriptors);
-	std::shared_ptr<IcebergDeleteData> GetExistingPositionalDeleteData(const std::string &file_path) const;
+ public:
+  IcebergDeletePlan ProcessDeletes(
+    const IcebergDeleteExecutionContext& context,
+    const std::string& data_file_path,
+    const std::vector<IcebergDeleteFile>& descriptors);
+  std::shared_ptr<IcebergDeleteData> GetExistingPositionalDeleteData(
+    std::string_view file_path) const;
 
-private:
-	mutable absl::Mutex lock;
-	//! Assembled task results retained for DELETE/UPDATE, never used to filter another task.
-	position_delete_map_t positional_delete_data;
-	//! File identities select buckets; complete descriptors retain scan semantics.
-	irs::containers::NodeHashMap<IcebergFileIdentity, std::vector<std::pair<IcebergDeleteFile, std::shared_ptr<IcebergDeleteFileLoadState>>>,
-	              IcebergFileIdentityHash>
-	    descriptor_loads;
+ private:
+  mutable absl::Mutex lock;
+  //! Assembled task results retained for DELETE/UPDATE, never used to filter
+  //! another task.
+  position_delete_map_t positional_delete_data;
+  //! File identities select buckets; complete descriptors retain scan
+  //! semantics.
+  irs::containers::NodeHashMap<
+    IcebergFileIdentity,
+    std::vector<std::pair<IcebergDeleteFile,
+                          std::shared_ptr<IcebergDeleteFileLoadState>>>>
+    descriptor_loads;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

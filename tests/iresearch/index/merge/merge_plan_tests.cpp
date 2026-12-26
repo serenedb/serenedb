@@ -19,7 +19,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
-#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
@@ -39,7 +38,6 @@
 #include <iresearch/index/merge/merge_plan.hpp>
 #include <iresearch/index/merge/merge_work.hpp>
 #include <iresearch/index/segment_reader.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/statistics/distinct_statistics.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iterator>
@@ -57,6 +55,7 @@
 #include "index/merge/support/segment_dump.hpp"
 #include "index/merge/support/segment_gen.hpp"
 #include "insert_field.hpp"
+#include "test_resources.hpp"
 #include "tests_shared.hpp"
 
 namespace {
@@ -224,8 +223,8 @@ TEST_F(MergePlanTest, AMergeOfOnlyDeletedDocsFinishesWithoutFiles) {
 using OversizedSegment = tests::EmptySegment;
 
 TEST_F(MergePlanTest, MergeUpToTheDocIdLimitIsPlanned) {
-  const OversizedSegment most{
-    static_cast<irs::doc_id_t>(irs::kMergeDocsMax - 1)};
+  constexpr uint32_t kMaxDocs = irs::doc_limits::kMaxDocs;
+  const OversizedSegment most{kMaxDocs - 1};
   const OversizedSegment one{1};
   _doc_map.clear();
   _doc_map.emplace_back(&most);
@@ -233,7 +232,7 @@ TEST_F(MergePlanTest, MergeUpToTheDocIdLimitIsPlanned) {
   const auto out = MemoryDir();
   auto plan = MakePlan(out);
   ASSERT_TRUE(PreparePlan(plan, 1));
-  EXPECT_EQ(irs::kMergeDocsMax, plan.Docs());
+  EXPECT_EQ(kMaxDocs, plan.Docs());
   EXPECT_FALSE(plan.Units().empty());
 }
 
@@ -272,7 +271,7 @@ TEST_F(MergePlanTest, DocIdsAreMappedAtMostAStepOfDocsAtATime) {
   EXPECT_LE(widest, irs::kMergeStepRows);
   EXPECT_LT(2, mapping_steps);
   EXPECT_EQ(first.LiveDocs() + 1000 + last.LiveDocs(), plan.Docs());
-  irs::doc_id_t next = irs::doc_limits::min();
+  irs::doc_id_t next = irs::doc_limits::kMin;
   for (size_t i = 0; i != std::size(segments); ++i) {
     SCOPED_TRACE(i);
     const auto& remap = _doc_map[i].remap;
@@ -283,8 +282,8 @@ TEST_F(MergePlanTest, DocIdsAreMappedAtMostAStepOfDocsAtATime) {
       continue;
     }
     const auto* mask = segments[i]->Deleted();
-    for (irs::doc_id_t doc = irs::doc_limits::min(); doc <= segments[i]->Docs();
-         ++doc) {
+    ASSERT_EQ(segments[i]->Docs(), remap.id_map.size());
+    for (uint32_t doc = 0; doc != segments[i]->Docs(); ++doc) {
       if (mask->Contains(doc)) {
         ASSERT_TRUE(irs::doc_limits::eof(remap.id_map[doc])) << doc;
       } else {
@@ -326,7 +325,7 @@ TEST_F(MergePlanTest, AStopIsFinalForEveryUnit) {
 }
 
 TEST_F(MergePlanTest, MergePastTheDocIdLimitIsRefused) {
-  const OversizedSegment most{static_cast<irs::doc_id_t>(irs::kMergeDocsMax)};
+  const OversizedSegment most{irs::doc_limits::kMaxDocs};
   const OversizedSegment one{1};
   _doc_map.clear();
   _doc_map.emplace_back(&most);
@@ -335,8 +334,6 @@ TEST_F(MergePlanTest, MergePastTheDocIdLimitIsRefused) {
   auto plan = MakePlan(out);
   EXPECT_THROW(std::ignore = PreparePlan(plan, 1), irs::SqlException);
   EXPECT_TRUE(plan.Units().empty());
-  EXPECT_LT(irs::kMergeDocsMax + irs::doc_limits::min(),
-            irs::doc_limits::eof());
 }
 
 TEST_F(MergePlanTest, NormAndColumnUnitsMergeInAnyOrder) {
@@ -674,9 +671,8 @@ TEST_F(ColumnSplitTest, SplitTextPartsTrainTheirOwnSegments) {
 }
 
 TEST_F(ColumnSplitTest, SplitTextUnderAForcedNumericCodecStillTrains) {
-  auto con = irs::Runtime::Get().CreateConnection();
-  ASSERT_FALSE(con->Query("SET force_compression = 'bitpacking'")->HasError());
-  absl::Cleanup reset = [&] { con->Query("SET force_compression = 'auto'"); };
+  const tests::ScopedSetting forced{"force_compression",
+                                    duckdb::Value{"bitpacking"}};
   ExpectEveryPartTrains(30000, true, 8192);
 }
 
@@ -1035,15 +1031,10 @@ TEST_F(ColumnSplitTest, ColumnsHoldingVariantsStayWhole) {
     removed.emplace_back(absl::StrCat("doc-", row));
   }
   RemoveTerms(*_writer, kIdField, removed);
-  auto con = irs::Runtime::Get().CreateConnection();
-  const absl::Cleanup restore = [&] {
-    con->Query("RESET GLOBAL variant_minimum_shredding_size");
-  };
   for (const int64_t min_rows : {-1, 0}) {
     SCOPED_TRACE(min_rows);
-    const auto set = con->Query(
-      absl::StrCat("SET GLOBAL variant_minimum_shredding_size = ", min_rows));
-    ASSERT_FALSE(set->HasError()) << set->GetError();
+    const tests::ScopedSetting shredding{"variant_minimum_shredding_size",
+                                         duckdb::Value::BIGINT(min_rows)};
     const auto out = MemoryDir();
     std::span<const irs::MergeUnit> units;
     const auto merged = Merge(out, 256, 16, &units);
@@ -1626,8 +1617,7 @@ TEST_F(ColumnCopyTest, BlocksThatPointOutsideThemselvesAreReencoded) {
          .codec_params = irs::ColCodecParams{.tier = irs::WriteTier::Flush}});
       duckdb::Vector v{duckdb::LogicalType::VARCHAR, 1};
       v.SetValue(0, duckdb::Value{std::string(row % 5 == 0 ? 5000 : 10, 'q')});
-      cw.Append(static_cast<uint64_t>(doc.DocId()) - irs::doc_limits::min(), v,
-                1);
+      cw.Append(static_cast<uint32_t>(doc.DocId()), v, 1);
     });
   }
   const auto out = MemoryDir();

@@ -58,7 +58,7 @@ namespace {
 class SegmentKeyReader final : public duckdb::PresortedMergeReader {
  public:
   SegmentKeyReader(const SegmentView& reader, std::span<const KeyColumn> keys,
-                   duckdb::ObjectCache* cache)
+                   const duckdb::GlobalObjectCache::Scope* cache)
     : _cs{&reader.Base().Reader()}, _cache{cache} {
     for (const auto& key : keys) {
       _columns.emplace_back(
@@ -84,7 +84,7 @@ class SegmentKeyReader final : public duckdb::PresortedMergeReader {
           column.point =
             std::make_unique<ColumnReader::PointReader>(*_cs, *column.reader);
           if (_cache) {
-            column.point->SetCache(_cache);
+            column.point->SetCache(duckdb::GlobalObjectCache::Handle{*_cache});
           }
         }
         auto& value = column.value.Reset();
@@ -143,7 +143,7 @@ class SegmentKeyReader final : public duckdb::PresortedMergeReader {
     if (!column.probe.ctx) {
       auto ctx = std::make_shared<ReadContext>(*_cs);
       if (_cache) {
-        ctx->SetCache(_cache);
+        ctx->SetCache(duckdb::GlobalObjectCache::Handle{*_cache});
       }
       column.probe = column.reader->InitScan(std::move(ctx));
       column.probe_scratch.emplace(column.type);
@@ -161,14 +161,14 @@ class SegmentKeyReader final : public duckdb::PresortedMergeReader {
   }
 
   const SegmentReader* _cs;
-  duckdb::ObjectCache* _cache;
+  const duckdb::GlobalObjectCache::Scope* _cache;
   std::vector<std::unique_ptr<Column>> _columns;
 };
 
 class SegmentKeys final : public duckdb::PresortedMergeInput {
  public:
   SegmentKeys(const SegmentView& reader, std::span<const KeyColumn> keys,
-              duckdb::ObjectCache* cache)
+              const duckdb::GlobalObjectCache::Scope* cache)
     : _reader{reader}, _keys{keys}, _cache{cache} {}
 
   duckdb::idx_t Count() const final { return _reader.Docs(); }
@@ -180,7 +180,7 @@ class SegmentKeys final : public duckdb::PresortedMergeInput {
  private:
   const SegmentView& _reader;
   std::span<const KeyColumn> _keys;
-  duckdb::ObjectCache* _cache;
+  const duckdb::GlobalObjectCache::Scope* _cache;
 };
 
 class SortedRunsItem final : public MergeItem {
@@ -188,7 +188,8 @@ class SortedRunsItem final : public MergeItem {
   SortedRunsItem(MergeDocMap& doc_map, std::vector<KeyColumn> keys,
                  const std::vector<duckdb::LogicalType>& types,
                  std::vector<duckdb::OrderModifiers> modifiers, uint64_t rows,
-                 duckdb::ObjectCache* cache, MergeOrder& order)
+                 const duckdb::GlobalObjectCache::Scope* cache,
+                 MergeOrder& order)
     : _doc_map{doc_map},
       _keys{std::move(keys)},
       _cache{cache},
@@ -229,7 +230,7 @@ class SortedRunsItem final : public MergeItem {
       const auto& reader = *_doc_map[_input].reader;
       if (reader.LiveDocs() != 0) {
         _reader.emplace(reader, _keys, _cache);
-        _first = doc_limits::min();
+        _first = 0;
       } else {
         ++_input;
       }
@@ -243,17 +244,17 @@ class SortedRunsItem final : public MergeItem {
       _permutation.resize(_rows);
       _rank_rows.resize(_rows);
       _input = 0;
-      _first = doc_limits::min();
+      _first = 0;
       _phase = Phase::Merge;
       return;
     }
     const auto& reader = *_doc_map[_input].reader;
     auto mask = MakeGenericDocsMask(reader);
-    const auto count = static_cast<doc_id_t>(
-      std::min<uint64_t>(LiveEnd(reader) - _first, STANDARD_VECTOR_SIZE));
+    const auto count =
+      std::min<uint32_t>(reader.Docs() - _first, STANDARD_VECTOR_SIZE);
     const auto alive = mask.FillLive(_first, count, _live.data());
     if (alive != 0) {
-      _reader->Read(_first - doc_limits::min(), count, _chunk);
+      _reader->Read(_first, count, _chunk);
       if (alive != count) {
         _chunk.Slice(duckdb::SelectionVector{_live.data(), alive}, alive);
       }
@@ -261,7 +262,7 @@ class SortedRunsItem final : public MergeItem {
       _appended += alive;
     }
     _first += count;
-    if (_first == LiveEnd(reader)) {
+    if (_first == reader.Docs()) {
       _reader.reset();
       ++_input;
     }
@@ -291,21 +292,21 @@ class SortedRunsItem final : public MergeItem {
     const auto& reader = *_doc_map[_input].reader;
     auto* const id_map = _doc_map[_input].remap.id_map.data();
     auto mask = MakeGenericDocsMask(reader);
-    const auto end = static_cast<doc_id_t>(
-      std::min<uint64_t>(LiveEnd(reader), _first + kMergeStepRows));
-    VisitLive(
-      mask, _first, end, [&](doc_id_t window, std::span<const uint32_t> live) {
-        for (const auto doc : live) {
-          const auto row = _rank_rows[_rank++];
-          _order.Set(row, _input);
-          id_map[window + doc] = static_cast<doc_id_t>(row + doc_limits::min());
-        }
-      });
+    const uint32_t end =
+      std::min<uint64_t>(reader.Docs(), _first + kMergeStepRows);
+    VisitLive(mask, _first, end,
+              [&](uint32_t window, std::span<const uint32_t> live) {
+                for (const auto doc : live) {
+                  const auto row = _rank_rows[_rank++];
+                  _order.Set(row, _input);
+                  id_map[window + doc] = row;
+                }
+              });
     _first = end;
-    if (_first != LiveEnd(reader)) {
+    if (_first != reader.Docs()) {
       return true;
     }
-    _first = doc_limits::min();
+    _first = 0;
     if (++_input != _doc_map.size()) {
       return true;
     }
@@ -318,7 +319,7 @@ class SortedRunsItem final : public MergeItem {
 
   MergeDocMap& _doc_map;
   std::vector<KeyColumn> _keys;
-  duckdb::ObjectCache* _cache;
+  const duckdb::GlobalObjectCache::Scope* _cache;
   MergeOrder& _order;
   uint64_t _rows;
   std::optional<duckdb::RowSort> _sort;
@@ -329,7 +330,7 @@ class SortedRunsItem final : public MergeItem {
   std::vector<uint32_t> _rank_rows;
   Phase _phase = Phase::Read;
   size_t _input = 0;
-  doc_id_t _first = doc_limits::min();
+  uint32_t _first = 0;
   uint64_t _appended = 0;
   uint64_t _sorted = 0;
   uint64_t _merged = 0;
@@ -357,33 +358,33 @@ class KeyOrder::ConcatItem final : public MergeItem {
       return false;
     }
     const auto& reader = _order.Reader(_input);
-    if (_first == doc_limits::min()) {
-      _order._isolated[_input] = _next - doc_limits::min();
+    if (_first == 0) {
+      _order._isolated[_input] = _next;
     }
     auto* const id_map = _order._doc_map[_input].remap.id_map.data();
     auto mask = MakeGenericDocsMask(reader);
-    const auto end = static_cast<doc_id_t>(
-      std::min<uint64_t>(LiveEnd(reader), _first + kMergeStepRows));
+    const uint32_t end =
+      std::min<uint64_t>(reader.Docs(), _first + kMergeStepRows);
     VisitLive(mask, _first, end,
-              [&](doc_id_t window, std::span<const uint32_t> live) {
+              [&](uint32_t window, std::span<const uint32_t> live) {
                 for (const auto doc : live) {
-                  _order._order->Set(_next - doc_limits::min(), _input);
+                  _order._order->Set(_next, _input);
                   id_map[window + doc] = _next++;
                 }
               });
     _first = end;
-    if (_first != LiveEnd(reader)) {
+    if (_first != reader.Docs()) {
       return true;
     }
-    _first = doc_limits::min();
+    _first = 0;
     return ++_input != _order._doc_map.size();
   }
 
  private:
   KeyOrder& _order;
   size_t _input = 0;
-  doc_id_t _first = doc_limits::min();
-  doc_id_t _next = doc_limits::min();
+  uint32_t _first = 0;
+  uint32_t _next = 0;
 };
 
 class KeyOrder::ExpandItem final : public MergeItem {
@@ -451,10 +452,7 @@ void KeyOrder::PlanParts() {
     for (size_t p = 0; p != count; ++p) {
       const auto first = merge.PartitionBegin(p, i);
       const auto end = merge.PartitionBegin(p + 1, i);
-      live_in[p] +=
-        end - first -
-        mask.CountIn(static_cast<doc_id_t>(first + doc_limits::min()),
-                     static_cast<doc_id_t>(end + doc_limits::min()));
+      live_in[p] += end - first - mask.CountIn(first, end);
       memory[p] += CursorBytes(end - first);
     }
   }
@@ -575,8 +573,7 @@ std::unique_ptr<MergeItem> KeyOrder::StartItem(size_t phase, size_t index) {
       }
       return call([this, index] {
         auto& input = _doc_map[index];
-        input.remap.id_map.resize(input.reader->Docs() + doc_limits::min(),
-                                  doc_limits::eof());
+        input.remap.id_map.resize(input.reader->Docs(), doc_limits::kEOF);
         if (_merge) {
           _merge->Sample(*_partition, index);
         }
@@ -650,17 +647,14 @@ void KeyOrder::Place(size_t partition, size_t input, uint64_t begin,
   auto& part = _parts[partition];
   auto& remap = _doc_map[input].remap;
   auto& span = part.spans[input];
-  const auto first = static_cast<doc_id_t>(begin + doc_limits::min());
-  const auto end = static_cast<doc_id_t>(first + count);
   auto mask = MakeGenericDocsMask(Reader(input));
-  VisitLive(mask, first, end,
-            [&](doc_id_t window, std::span<const uint32_t> live) {
+  VisitLive(mask, begin, begin + count,
+            [&](uint32_t window, std::span<const uint32_t> live) {
               for (const auto offset : live) {
-                const auto doc = static_cast<doc_id_t>(window + offset);
-                SDB_ASSERT(remap.id_map[doc] == doc_limits::eof());
+                auto& doc = remap.id_map[window + offset];
+                SDB_ASSERT(doc_limits::eof(doc));
                 _order->Set(part.next, input);
-                remap.id_map[doc] =
-                  static_cast<doc_id_t>(part.next + doc_limits::min());
+                doc = part.next;
                 span.first = std::min(span.first, part.next);
                 span.last = part.next++;
               }

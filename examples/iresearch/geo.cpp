@@ -26,10 +26,10 @@
 #include <iresearch/analysis/geo_tokenizer.hpp>
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/filters/geo_filter.hpp>
 #include <iresearch/utils/geo/shape_container.hpp>
@@ -37,11 +37,11 @@
 #include <string>
 #include <vector>
 
-#include "examples.h"
+#include "examples.hpp"
 #include "s2/s2latlng.h"
 #include "s2/s2loop.h"
 #include "s2/s2polygon.h"
-#include "segments.h"
+#include "segments.hpp"
 
 // This example demonstrates iresearch's S2-based geospatial filters:
 //   1. Index a corpus of points (GeoJSON) with the geojson analyzer
@@ -53,11 +53,6 @@
 // false positives. The "store" side is wired through the .col writer.
 
 namespace {
-
-// Per-segment .col writer needs a duckdb::DatabaseInstance for codec lookup
-// and the buffer manager. main() holds the process-wide
-// irs::Runtime; this helper just hands out a reference.
-duckdb::DatabaseInstance& Db() { return irs::Runtime::Get().Db(); }
 
 // Stored-geometry column id. The geo filter reads this column back to
 // re-check each candidate (S2 cells are an approximation).
@@ -72,7 +67,7 @@ struct GeoField {
   irs::analysis::Tokenizer::ptr analyzer{irs::analysis::GeoJsonTokenizer::Make(
     irs::analysis::GeoJsonTokenizer::Options{},
     {.input = duckdb::LogicalTypeId::VARCHAR,
-     .cache = Db().GetSharedObjectCache()})};
+     .cache = irs::Runtime::Get().SharedObjects()})};
 
   irs::field_id Id() const noexcept { return id; }
 
@@ -106,8 +101,7 @@ void AppendStoredShape(irs::ColumnWriter& cw, irs::doc_id_t doc,
   slots[0] =
     duckdb::StringVector::AddStringOrBlob(v, shape.data(), shape.size());
   duckdb::FlatVector::ValidityMutable(v).SetAllValid(1);
-  const uint64_t row = static_cast<uint64_t>(doc) - irs::doc_limits::min();
-  cw.Append(row, v, /*count=*/1);
+  cw.Append(static_cast<uint32_t>(doc), v, /*count=*/1);
 }
 
 // A single corpus entry: row name plus the GeoJSON geometry text.
@@ -169,7 +163,7 @@ constexpr std::string_view kCorpus = R"([
 examples::Segments BuildIndex(std::string_view root,
                               const std::vector<GeoEntry>& docs,
                               std::vector<std::string>& names_out) {
-  examples::Segments segments{Db(), root};
+  examples::Segments segments{root};
 
   GeoField geo;
 
@@ -218,13 +212,12 @@ std::vector<std::string> RunFilter(std::span<const irs::SegmentView> reader,
     // carries slack beyond the window it is asked for.
     constexpr auto kWindow = irs::doc_limits::kMinCapacity;
     irs::SlackBuf<irs::doc_id_t, kWindow, irs::doc_limits::kDocsSlack> docs;
-    const auto end =
-      irs::doc_limits::min() + static_cast<irs::doc_id_t>(reader[seg].Docs());
-    for (auto min = irs::doc_limits::min(); min < end; min += kWindow) {
+    const irs::doc_id_t end = reader[seg].Docs();
+    for (auto min = irs::doc_limits::kMin; min < end; min += kWindow) {
       const auto max = std::min<irs::doc_id_t>(min + kWindow, end);
       const auto n = plan->Run(min, max, docs.data());
       for (uint32_t i = 0; i != n; ++i) {
-        const auto idx = docs[i] - irs::doc_limits::min();
+        const uint32_t idx = docs[i];
         if (idx < names.size()) {
           hits.push_back(names[idx]);
         }
@@ -252,11 +245,9 @@ void PrintHits(std::string_view label, const std::vector<std::string>& hits) {
 }  // namespace
 
 int GeoMain() {
-  // Bracket the process-wide duckdb::DuckDB lifetime; Db() reads it back.
   irs::Runtime runtime;
 
-  // Nested scope so the reader destructs before the runtime tears
-  // down the duckdb::DuckDB it was dispatching through.
+  // Nested scope so the reader destructs before the runtime.
   {
     auto docs = ParseCorpus(kCorpus);
     std::vector<std::string> names;

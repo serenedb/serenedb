@@ -1,319 +1,271 @@
-#include "iresearch/common/error_data.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/parser/statement/explain_statement.hpp"
-#include "iresearch/main/database.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
+#include <absl/strings/str_cat.h>
+
+#include <memory>
+#include <utility>
+
+#include "catalog/session.hpp"
 #include "iresearch/common/enums/debug_statement_verification.hpp"
-#include "iresearch/main/settings.hpp"
-#include "iresearch/parser/parser.hpp"
-#include "iresearch/parser/statement/delete_statement.hpp"
-#include "iresearch/parser/statement/insert_statement.hpp"
-#include "iresearch/parser/statement/update_statement.hpp"
-#include "iresearch/parser/statement/transaction_statement.hpp"
-#include "iresearch/parser/query_node/update_query_node.hpp"
+#include "iresearch/common/error_data.hpp"
 #include "iresearch/common/serializer/binary_deserializer.hpp"
 #include "iresearch/common/serializer/binary_serializer.hpp"
 #include "iresearch/common/serializer/memory_stream.hpp"
 #include "iresearch/common/types/uuid.hpp"
+#include "iresearch/main/client_context.hpp"
+#include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/parameter_expression.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
+#include "iresearch/parser/parser.hpp"
+#include "iresearch/parser/query_node/delete_query_node.hpp"
+#include "iresearch/parser/query_node/insert_query_node.hpp"
+#include "iresearch/parser/query_node/update_query_node.hpp"
+#include "iresearch/parser/statement/delete_statement.hpp"
 #include "iresearch/parser/statement/execute_statement.hpp"
+#include "iresearch/parser/statement/explain_statement.hpp"
+#include "iresearch/parser/statement/insert_statement.hpp"
 #include "iresearch/parser/statement/prepare_statement.hpp"
-
-#include <absl/algorithm/container.h>
-#include <absl/strings/str_cat.h>
+#include "iresearch/parser/statement/select_statement.hpp"
+#include "iresearch/parser/statement/update_statement.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
+namespace {
 
-struct PreparedStatementVerification {
-	PreparedStatementVerification() {
-	}
+using Constants = identifier_map_t<std::unique_ptr<ParsedExpression>>;
 
-	void ConvertConstants(QueryNode &node);
-	void ConvertConstants(std::unique_ptr<ParsedExpression> &child);
-
-	identifier_map_t<std::unique_ptr<ParsedExpression>> values;
-};
-
-void PreparedStatementVerification::ConvertConstants(QueryNode &node) {
-	ParsedExpressionIterator::EnumerateQueryNodeChildren(
-	    node, [&](std::unique_ptr<ParsedExpression> &child) { ConvertConstants(child); });
+const std::unique_ptr<ParsedExpression>* NavigationOffset(
+  ParsedExpression& expression) {
+  static constexpr std::string_view kNavigation[] = {"first", "last", "next",
+                                                     "prev"};
+  if (expression.GetExpressionClass() != ExpressionClass::FUNCTION) {
+    return nullptr;
+  }
+  auto& function = downCast<FunctionExpression>(expression);
+  auto& arguments = function.GetArgumentsMutable();
+  if (arguments.size() != 2 || !function.GetQualifiedName().schema.empty() ||
+      !absl::c_linear_search(kNavigation, function.FunctionName())) {
+    return nullptr;
+  }
+  return &arguments[1].GetExpressionMutable();
 }
 
-void PreparedStatementVerification::ConvertConstants(std::unique_ptr<ParsedExpression> &expr) {
-	if (expr->GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
-		// constant: extract the constant value
-		auto alias = expr->GetAlias();
-		expr->ClearAlias();
-		// check if the value already exists
-		idx_t index = values.size();
-		auto identifier = Identifier(absl::StrCat(index + 1));
-		const auto predicate = [&](const std::pair<const Identifier, std::unique_ptr<ParsedExpression>> &pair) {
-			return pair.second->Equals(*expr.get());
-		};
-		auto result = absl::c_find_if(values, predicate);
-		if (result == values.end()) {
-			// If it doesn't exist yet, add it
-			values[identifier] = std::move(expr);
-		} else {
-			identifier = result->first;
-		}
-
-		// replace it with an expression
-		auto parameter = std::make_unique<ParameterExpression>();
-		parameter->IdentifierMutable() = identifier;
-		parameter->SetAlias(alias);
-		expr = std::move(parameter);
-		return;
-	}
-	ParsedExpressionIterator::EnumerateChildren(*expr,
-	                                            [&](std::unique_ptr<ParsedExpression> &child) { ConvertConstants(child); });
+void TakeConstants(std::unique_ptr<ParsedExpression>& expression,
+                   Constants& constants) {
+  if (expression->GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
+    const auto* offset = NavigationOffset(*expression);
+    ParsedExpressionIterator::EnumerateChildren(
+      *expression, [&](std::unique_ptr<ParsedExpression>& child) {
+        if (&child != offset) {
+          TakeConstants(child, constants);
+        }
+      });
+    return;
+  }
+  const auto alias = expression->GetAlias();
+  expression->ClearAlias();
+  auto known = absl::c_find_if(constants, [&](const auto& constant) {
+    return constant.second->Equals(*expression);
+  });
+  if (known == constants.end()) {
+    known = constants
+              .emplace(Identifier{absl::StrCat(constants.size() + 1)},
+                       std::move(expression))
+              .first;
+  }
+  auto parameter = std::make_unique<ParameterExpression>();
+  parameter->IdentifierMutable() = known->first;
+  parameter->SetAlias(alias);
+  expression = std::move(parameter);
 }
 
-//! Swap in a statement produced by verification, carrying over the source text of the statement the user
-//! issued - the rewrite is an internal detail, so errors and logging must keep reporting the original query
-static void ReplaceStatement(std::unique_ptr<SQLStatement> &statement, std::unique_ptr<SQLStatement> replacement) {
-	replacement->query = statement->query;
-	statement = std::move(replacement);
+std::unique_ptr<SQLStatement> Reparsed(ClientContext& context,
+                                       SQLStatement& statement) {
+  Parser parser{context};
+  parser.ParseQuery(statement.ToString());
+  return std::move(parser.statements[0]);
 }
 
-void ClientContext::StatementVerification(ClientContextLock &lock, std::unique_ptr<SQLStatement> &statement,
-                                          QueryParameters query_parameters) {
-	auto verification = Settings::Get<DebugVerifyStatementSetting>(*this);
-	if (verification == DebugStatementVerification::COPY_STATEMENT) {
-		if (statement->type == StatementType::LOGICAL_PLAN_STATEMENT) {
-			// COPY verification not supported for plan statements
-			return;
-		}
-		ReplaceStatement(statement, statement->Copy());
-	} else if (verification == DebugStatementVerification::REPARSE_STATEMENT) {
-		// ToString() writes identifiers as they were folded when the statement was first parsed, so folding
-		// them a second time would corrupt any identifier that was quoted in the original statement
-		Parser parser(*this, IdentifierCaseMode::PRESERVE_CASE);
-		ErrorData error;
-		parser.ParseQuery(statement->ToString());
-		// FIXME: these properties don't round-trip in ToString(), so we overwrite them manually
-		if (statement->type == StatementType::UPDATE_STATEMENT) {
-			// re-apply `prioritize_table_when_binding` (which is normally set during transform)
-			parser.statements[0]->Cast<UpdateStatement>().node->prioritize_table_when_binding =
-			    statement->Cast<UpdateStatement>().node->prioritize_table_when_binding;
-		} else if (statement->type == StatementType::TRANSACTION_STATEMENT) {
-			// re-apply invalidation policy
-			auto &reparsed_transaction_stmt = parser.statements[0]->Cast<TransactionStatement>();
-			auto &previous_transaction_stmt = statement->Cast<TransactionStatement>();
-			reparsed_transaction_stmt.info->invalidation_policy = previous_transaction_stmt.info->invalidation_policy;
-			// re-apply auto rollback
-			reparsed_transaction_stmt.info->auto_rollback = statement->Cast<TransactionStatement>().info->auto_rollback;
-		}
-		ReplaceStatement(statement, std::move(parser.statements[0]));
-	} else if (verification == DebugStatementVerification::SERIALIZE_STATEMENT) {
-		switch (statement->type) {
-		case StatementType::SELECT_STATEMENT:
-		case StatementType::INSERT_STATEMENT:
-		case StatementType::DELETE_STATEMENT:
-		case StatementType::UPDATE_STATEMENT:
-			break;
-		default:
-			// unsupported statement for serialization
-			return;
-		}
-		Allocator allocator;
-		MemoryStream stream(allocator);
-		SerializationOptions options;
-		options.storage_compatibility = StorageCompatibility::SereneDBLatest();
-		optional_ptr<SelectStatement> to_serialize_stmt;
-		optional_ptr<QueryNode> to_serialize_node;
-		switch (statement->type) {
-		case StatementType::SELECT_STATEMENT:
-			to_serialize_stmt = statement->Cast<SelectStatement>();
-			break;
-		case StatementType::INSERT_STATEMENT:
-			to_serialize_node = (QueryNode &)*statement->Cast<InsertStatement>().node;
-			break;
-		case StatementType::DELETE_STATEMENT:
-			to_serialize_node = (QueryNode &)*statement->Cast<DeleteStatement>().node;
-			break;
-		case StatementType::UPDATE_STATEMENT:
-			to_serialize_node = (QueryNode &)*statement->Cast<UpdateStatement>().node;
-			break;
-		default:
-			throw InternalException("Unsupported type for serialization verification");
-		}
-		// do the round-trip
-		std::unique_ptr<SelectStatement> deserialized_stmt;
-		std::unique_ptr<QueryNode> deserialized_node;
-		if (to_serialize_stmt) {
-			BinarySerializer::Serialize(*to_serialize_stmt, stream, options);
-			stream.Rewind();
-			deserialized_stmt = BinaryDeserializer::Deserialize<SelectStatement>(stream);
-		} else {
-			BinarySerializer::Serialize(*to_serialize_node, stream, options);
-			stream.Rewind();
-			deserialized_node = BinaryDeserializer::Deserialize<QueryNode>(stream);
-		}
-
-		switch (statement->type) {
-		case StatementType::SELECT_STATEMENT:
-			ReplaceStatement(statement, std::move(deserialized_stmt));
-			break;
-		case StatementType::INSERT_STATEMENT: {
-			auto result = std::make_unique<InsertStatement>();
-			result->node = irs::utils::downCast<InsertQueryNode>(std::move(deserialized_node));
-			ReplaceStatement(statement, std::move(result));
-			break;
-		}
-		case StatementType::DELETE_STATEMENT: {
-			auto result = std::make_unique<DeleteStatement>();
-			result->node = irs::utils::downCast<DeleteQueryNode>(std::move(deserialized_node));
-			ReplaceStatement(statement, std::move(result));
-			break;
-		}
-		case StatementType::UPDATE_STATEMENT: {
-			auto result = std::make_unique<UpdateStatement>();
-			result->node = irs::utils::downCast<UpdateQueryNode>(std::move(deserialized_node));
-			ReplaceStatement(statement, std::move(result));
-			break;
-		}
-		default:
-			throw InternalException("Unsupported type for serialization verification");
-		}
-	} else if (verification == DebugStatementVerification::PREPARED_STATEMENT) {
-		if (statement->type != StatementType::SELECT_STATEMENT) {
-			// only supported for SELECT (for now?)
-			return;
-		}
-		if (!statement->named_param_map.empty()) {
-			// not supported for statements that already take parameters
-			return;
-		}
-		if (query_parameters.statement_args && !query_parameters.statement_args->empty()) {
-			// not supported for statements that already have parameters
-			return;
-		}
-		auto &select_stmt = statement->Cast<SelectStatement>();
-		auto node = select_stmt.node->Copy();
-
-		// convert constants in the query node to parameters
-		// i.e. turn SELECT 'hello', 42 into SELECT ?, ?
-		PreparedStatementVerification prep_verifier;
-		prep_verifier.ConvertConstants(*node);
-
-		// create the prepared select
-		// i.e. PREPARE p AS SELECT ?, ?
-		auto prepare_base = std::make_unique<SelectStatement>();
-		prepare_base->node = std::move(node);
-		for (auto &kv : prep_verifier.values) {
-			prepare_base->named_param_map[kv.first] = 0;
-		}
-
-		// create the PREPARE and EXECUTE statements
-		auto name = absl::StrCat("__duckdb_verification_prepared_statement_", UUID::ToString(UUID::GenerateRandomUUID()));
-		auto prepare = std::make_unique<PrepareStatement>();
-		prepare->name = Identifier(name);
-		prepare->statement = std::move(prepare_base);
-
-		// execute the PREPARE
-		ErrorData error;
-		try {
-			auto prepare_result = RunStatementInternal(lock, std::move(prepare), query_parameters);
-			if (prepare_result->HasError()) {
-				error = prepare_result->GetErrorObject();
-			}
-		} catch (std::exception &ex) {
-			error = ErrorData(ex);
-		}
-		if (error.HasError()) {
-			// FIXME: this is extremely lenient...
-			if (error.Type() == ExceptionType::INTERNAL) {
-				error.Throw("Failed prepare during verify: ");
-			}
-			return;
-		}
-
-		// create and return the EXECUTE statement
-		// i.e. EXECUTE p('hello', 42)
-		auto execute = std::make_unique<ExecuteStatement>();
-		execute->name = Identifier(std::move(name));
-		execute->named_values = std::move(prep_verifier.values);
-
-		ReplaceStatement(statement, std::move(execute));
-	} else if (verification == DebugStatementVerification::EXPLAIN_STATEMENT ||
-	           verification == DebugStatementVerification::EXPLAIN_SQL ||
-	           verification == DebugStatementVerification::EXPLAIN_SQL_STRICT) {
-		const bool export_sql = verification != DebugStatementVerification::EXPLAIN_STATEMENT;
-		if (export_sql && statement->type != StatementType::SELECT_STATEMENT) {
-			return;
-		}
-		if (statement->type == StatementType::EXPLAIN_STATEMENT) {
-			// don't explain explain...
-			return;
-		}
-		if (!statement->named_param_map.empty()) {
-			// not supported for statements that already take parameters
-			return;
-		}
-		if (query_parameters.statement_args && !query_parameters.statement_args->empty()) {
-			// not supported for statements that already have parameters
-			return;
-		}
-		auto explain_and_replace = [&]() {
-			// deliberately left without source text: the EXPLAIN runs as a nested statement, and giving it a
-			// query would let it consume the error location that belongs to the statement we are verifying
-			auto explain_stmt = std::make_unique<ExplainStatement>(
-			    statement->Copy(), export_sql ? ExplainType::EXPLAIN_SQL : ExplainType::EXPLAIN_STANDARD);
-			explain_stmt->allow_unsupported_sql = verification == DebugStatementVerification::EXPLAIN_SQL;
-			// Disable the profiler during the verification EXPLAIN to prevent it from consuming the profiler context
-			// (which would lose parser timing captured before StatementVerification was called) and from
-			// overwriting the profiling output file with the EXPLAIN's profiling data.
-			auto &client_config = ClientConfig::GetConfig(*this);
-			bool saved_profiler = client_config.enable_profiler;
-			ScopedConfigSetting suppress_profiling(
-			    client_config, [](ClientConfig &config) { config.enable_profiler = false; },
-			    [saved_profiler](ClientConfig &config) { config.enable_profiler = saved_profiler; });
-			auto explain_result = RunStatementInternal(lock, std::move(explain_stmt), query_parameters, false);
-			explain_result->ThrowIfError();
-			if (!export_sql) {
-				return;
-			}
-			auto chunk = explain_result->Fetch();
-			if (!chunk || chunk->size() == 0) {
-				D_ASSERT(verification == DebugStatementVerification::EXPLAIN_SQL);
-				return;
-			}
-			D_ASSERT(chunk && chunk->size() == 1 && chunk->ColumnCount() == 2);
-			auto sql = chunk->GetValue(1, 0).GetValue<std::string>();
-			auto parser_options = GetParserOptions();
-			parser_options.identifier_case_mode = IdentifierCaseMode::PRESERVE_CASE;
-			Parser parser(parser_options);
-			parser.ParseQuery(sql);
-			if (parser.statements.size() != 1 || parser.statements[0]->type != StatementType::SELECT_STATEMENT ||
-			    !parser.statements[0]->named_param_map.empty()) {
-				throw InternalException("SQL export verification did not produce one parameter-free SELECT");
-			}
-			ReplaceStatement(statement, std::move(parser.statements[0]));
-		};
-		// The generated SQL encodes what the optimizer derived under the planning snapshot (statistics, exact
-		// cardinalities), so it must execute in the transaction the EXPLAIN planned it in
-		const bool shared_transaction = export_sql && transaction.IsAutoCommit();
-		if (shared_transaction) {
-			transaction.SetAutoCommit(false);
-		}
-		try {
-			explain_and_replace();
-		} catch (...) {
-			if (shared_transaction) {
-				if (transaction.HasActiveTransaction()) {
-					transaction.Rollback(nullptr);
-				}
-				transaction.SetAutoCommit(true);
-			}
-			throw;
-		}
-		if (shared_transaction) {
-			// the transaction stays open and the verified statement commits it
-			transaction.SetAutoCommit(true);
-		}
-	}
+template<typename Statement, typename Node>
+std::unique_ptr<SQLStatement> RoundTrip(SQLStatement& statement) {
+  Allocator allocator;
+  MemoryStream stream{allocator};
+  const QueryNode& node = *downCast<Statement>(statement).node;
+  BinarySerializer::Serialize(node, stream);
+  stream.Rewind();
+  auto result = std::make_unique<Statement>();
+  result->node =
+    downCast<Node>(BinaryDeserializer::Deserialize<QueryNode>(stream));
+  return result;
 }
 
-} // namespace duckdb
+std::unique_ptr<SQLStatement> Stored(SQLStatement& statement) {
+  switch (statement.type) {
+    case StatementType::SELECT_STATEMENT:
+      return RoundTrip<SelectStatement, QueryNode>(statement);
+    case StatementType::INSERT_STATEMENT:
+      return RoundTrip<InsertStatement, InsertQueryNode>(statement);
+    case StatementType::DELETE_STATEMENT:
+      return RoundTrip<DeleteStatement, DeleteQueryNode>(statement);
+    case StatementType::UPDATE_STATEMENT:
+      return RoundTrip<UpdateStatement, UpdateQueryNode>(statement);
+    default:
+      return nullptr;
+  }
+}
+
+bool TakesArguments(const SQLStatement& statement,
+                    const QueryParameters& parameters) {
+  return !statement.named_param_map.empty() ||
+         (parameters.statement_args && !parameters.statement_args->empty());
+}
+
+}  // namespace
+
+std::unique_ptr<SQLStatement> ClientContext::VerifyPrepared(
+  ClientContextLock& lock, SQLStatement& statement) {
+  Constants constants;
+  auto select = std::make_unique<SelectStatement>(
+    downCast<SelectStatement>(statement).node->Copy());
+  ParsedExpressionIterator::EnumerateQueryNodeChildren(
+    *select->node, [&](std::unique_ptr<ParsedExpression>& child) {
+      TakeConstants(child, constants);
+    });
+  for (const auto& constant : constants) {
+    select->named_param_map[constant.first] = 0;
+  }
+  const Identifier name{
+    absl::StrCat("sdb_verified_", UUID::ToString(UUID::GenerateRandomUUID()))};
+  auto prepare = std::make_unique<PrepareStatement>();
+  prepare->name = name;
+  prepare->statement = std::move(select);
+  QueryParameters parameters;
+  parameters.result_eagerness = ResultEagerness::FORCED;
+  const auto prepared =
+    RunStatement(lock, std::move(prepare), parameters, false);
+  if (prepared->HasError()) {
+    if (prepared->GetErrorType() == ExceptionType::INTERNAL) {
+      prepared->ThrowError("Failed prepare during verify: ");
+    }
+    return nullptr;
+  }
+  auto execute = std::make_unique<ExecuteStatement>();
+  execute->name = name;
+  execute->named_values = std::move(constants);
+  return execute;
+}
+
+std::unique_ptr<SQLStatement> ClientContext::VerifyExplained(
+  ClientContextLock& lock, SQLStatement& statement, bool as_sql, bool strict) {
+  const auto shared = as_sql && _session->AutoCommit();
+  if (shared) {
+    _session->SetAutoCommit(false);
+  }
+  const absl::Cleanup end = [&, profiles = config.enable_profiler,
+                             collector = config.get_result_collector] {
+    config.enable_profiler = profiles;
+    config.get_result_collector = collector;
+    if (shared && _session->Aborted()) {
+      _session->Rollback(*this);
+    } else if (shared) {
+      _session->SetAutoCommit(true);
+    }
+  };
+  config.enable_profiler = false;
+  config.get_result_collector = nullptr;
+
+  auto explain = std::make_unique<ExplainStatement>(
+    statement.Copy(),
+    as_sql ? ExplainType::EXPLAIN_SQL : ExplainType::EXPLAIN_STANDARD);
+  explain->allow_unsupported_sql = as_sql && !strict;
+  QueryParameters parameters;
+  parameters.result_eagerness = ResultEagerness::FORCED;
+  const auto explained =
+    RunStatement(lock, std::move(explain), parameters, false);
+  explained->ThrowIfError();
+  if (!as_sql) {
+    return nullptr;
+  }
+  const auto chunk = explained->Fetch();
+  if (!chunk || chunk->size() == 0) {
+    D_ASSERT(!strict);
+    return nullptr;
+  }
+  Parser parser{*this};
+  parser.ParseQuery(
+    chunk->GetValue(chunk->ColumnCount() - 1, 0).GetValue<std::string>());
+  if (parser.statements.size() != 1 ||
+      parser.statements[0]->type != StatementType::SELECT_STATEMENT ||
+      !parser.statements[0]->named_param_map.empty()) {
+    THROW_SQL_ERROR(
+      ERR_MSG("SQL export verification did not produce one "
+              "parameter-free SELECT"));
+  }
+  return std::move(parser.statements[0]);
+}
+
+void ClientContext::StatementVerification(
+  ClientContextLock& lock, std::unique_ptr<SQLStatement>& statement,
+  const QueryParameters& parameters) {
+  if (statement->type == StatementType::LOGICAL_PLAN_STATEMENT) {
+    return;
+  }
+  const auto verification = ArmedDebugStatementVerification();
+  const auto selects = statement->type == StatementType::SELECT_STATEMENT;
+  auto verified = [&] -> std::unique_ptr<SQLStatement> {
+    switch (verification) {
+      case DebugStatementVerification::NONE:
+        return nullptr;
+      case DebugStatementVerification::COPY_STATEMENT:
+        return statement->Copy();
+      case DebugStatementVerification::REPARSE_STATEMENT:
+        return Reparsed(*this, *statement);
+      case DebugStatementVerification::SERIALIZE_STATEMENT:
+        return Stored(*statement);
+      case DebugStatementVerification::PREPARED_STATEMENT:
+        return selects && !TakesArguments(*statement, parameters)
+                 ? VerifyPrepared(lock, *statement)
+                 : nullptr;
+      case DebugStatementVerification::EXPLAIN_STATEMENT:
+        return statement->type == StatementType::EXPLAIN_STATEMENT ||
+                   TakesArguments(*statement, parameters)
+                 ? nullptr
+                 : VerifyExplained(lock, *statement, false, false);
+      case DebugStatementVerification::EXPLAIN_SQL:
+      case DebugStatementVerification::EXPLAIN_SQL_STRICT:
+        return selects && !TakesArguments(*statement, parameters)
+                 ? VerifyExplained(
+                     lock, *statement, true,
+                     verification ==
+                       DebugStatementVerification::EXPLAIN_SQL_STRICT)
+                 : nullptr;
+    }
+  }();
+  if (verified) {
+    verified->query = std::move(statement->query);
+    statement = std::move(verified);
+  }
+}
+
+}  // namespace duckdb

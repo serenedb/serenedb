@@ -18,28 +18,28 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/httpfs/crypto.hpp>
 #include <iresearch/httpfs/http_file_system.hpp>
 #include <iresearch/httpfs/s3/file_system.hpp>
 #include <iresearch/httpfs/secrets.hpp>
 #include <iresearch/httpfs/settings.hpp>
 #include <iresearch/main/builtins.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/storage/buffer_manager.hpp>
+#include <iresearch/runtime/runtime.hpp>
+#include <memory>
 
 namespace duckdb {
 
 void RegisterHttpfs(BuiltinFunctions& loader) {
-  auto& instance = loader.GetDatabaseInstance();
-  auto& config = DBConfig::GetConfig(instance);
-  irs::httpfs::ApplyEnvironment(config);
   irs::httpfs::RegisterSecrets(loader);
-  config.encryption_util = std::make_shared<AESStateSSLFactory>();
-  auto& fs = instance.GetFileSystem();
-  fs.RegisterSubSystem(std::make_unique<irs::httpfs::HttpFileSystem>());
-  fs.RegisterSubSystem(std::make_unique<irs::httpfs::HfFileSystem>());
-  fs.RegisterSubSystem(std::make_unique<irs::httpfs::s3::S3FileSystem>(
-    BufferManager::GetBufferManager(instance)));
+}
+
+void SetupHttpfs() {
+  auto& runtime = irs::Runtime::Get();
+  irs::httpfs::ApplyEnvironment(runtime.Config());
+  auto& files = runtime.Files();
+  files.RegisterSubSystem(std::make_unique<irs::httpfs::HttpFileSystem>());
+  files.RegisterSubSystem(std::make_unique<irs::httpfs::HfFileSystem>());
+  files.RegisterSubSystem(
+    std::make_unique<irs::httpfs::s3::S3FileSystem>(runtime.Buffers()));
 }
 
 }  // namespace duckdb

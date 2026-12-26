@@ -18,21 +18,28 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
-#include <iresearch/parser/constraints/unique_constraint.hpp>
+#include <array>
 #include <iresearch/pg/types/mapping.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <limits>
 #include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
 
-#include "pg/catalog/tables/tables.h"
-#include "pg/catalog/utils/columns.h"
-#include "pg/catalog/utils/lookup.h"
-#include "pg/catalog/utils/types.h"
+#include "catalog/names.hpp"
+#include "connector/table_columns.hpp"
+#include "pg/catalog/engine/scan_function.hpp"
+#include "pg/catalog/tables/tables.hpp"
+#include "pg/catalog/utils/acl.hpp"
+#include "pg/catalog/utils/columns.hpp"
+#include "pg/catalog/utils/lookup.hpp"
+#include "pg/catalog/utils/types.hpp"
+#include "search/index_form.hpp"
+
+using sdb::catalog::Kind;
+using sdb::catalog::Object;
+using sdb::catalog::Oid;
 
 namespace sdb::pg {
 namespace {
@@ -41,45 +48,57 @@ constexpr SystemIndex kIndexes[] = {
   {kPgAttributeSql["attrelid"], SystemLookup::Object},
 };
 
-struct Attribute {
-  duckdb::idx_t relid;
-  std::string_view name;
-  int16_t attnum;
-  const duckdb::LogicalType& type;
-  const SystemSqlColumn* system = nullptr;
-  mutable std::optional<ColumnType> described = std::nullopt;
-
+struct AttributeRow {
   const ColumnType& Described() const {
     if (!described) {
-      described = DescribeColumn(type, system);
+      described = DescribeColumnType(type);
+      if (system) {
+        described->collation = system->collation;
+        described->ndims = system->ndims;
+      }
     }
     return *described;
   }
+
+  Oid relid = 0;
+  std::string_view name;
+  int16_t attnum = 0;
+  const duckdb::LogicalType& type;
+  const SystemSqlColumn* system = nullptr;
+  mutable std::optional<ColumnType> described;
 };
 
-struct TableAttribute : Attribute {
-  const duckdb::ColumnDefinition& column;
-  const std::vector<bool>& not_null;
+struct TableColumn : AttributeRow {
+  const Object& table;
+  const catalog::Column& column;
+  bool not_null = false;
 };
 
-struct ViewAttribute : Attribute {
-  std::span<const duckdb::AclItem> acl;
+struct SystemColumnRow : AttributeRow {
+  bool is_public = false;
 };
 
-char Generated(const duckdb::ColumnDefinition& column) {
-  switch (column.Category()) {
-    case duckdb::TableColumnType::STANDARD:
+struct ViewColumnRow : AttributeRow {
+  const Object& view;
+  Oid column = 0;
+};
+
+char Generated(const catalog::Column& column) {
+  switch (column.content) {
+    using enum catalog::Column::Content;
+    case Plain:
+    case Default:
       return '\0';
-    case duckdb::TableColumnType::GENERATED_VIRTUAL:
+    case Virtual:
       return 'v';
-    case duckdb::TableColumnType::GENERATED_STORED:
+    case Stored:
       return 's';
   }
 }
 
 constexpr std::tuple kAttribute{
-  Col<"attrelid">(&Attribute::relid),
-  Col<"attnum">(&Attribute::attnum),
+  Col<"attrelid">(&AttributeRow::relid),
+  Col<"attnum">(&AttributeRow::attnum),
   Col<"atttypid">([](const auto& row) { return row.Described().oid; }),
   Col<"attlen">([](const auto& row) { return row.Described().len; }),
   Col<"atttypmod">([](const auto& row) { return row.Described().typmod; }),
@@ -87,9 +106,17 @@ constexpr std::tuple kAttribute{
   Col<"attbyval">([](const auto& row) { return row.Described().byval; }),
   Col<"attalign">([](const auto& row) { return row.Described().align; }),
   Col<"attstorage">([](const auto& row) { return row.Described().storage; }),
-  Col<"attislocal">([](const auto&) { return true; }),
+  Col<"attislocal">(kAlways<true>),
   Col<"attcollation">(
-    [](const auto& row) { return row.Described().collation; })};
+    [](const auto& row) { return row.Described().collation; }),
+};
+
+constexpr auto kText = Col<"attname">(&AttributeRow::name);
+
+SystemAcl ColumnAcl(const Object& relation, Oid column,
+                    const SystemScan& scan) {
+  return scan.Area().owner != 0 ? std::nullopt : GrantsOf(relation, column);
+}
 
 class PgAttribute final : public SystemTableScan<kPgAttributeSql> {
  public:
@@ -97,8 +124,13 @@ class PgAttribute final : public SystemTableScan<kPgAttributeSql> {
 
   static constexpr duckdb::idx_t kRows = 100000;
 
-  static constexpr std::tuple kSources{
-    CatalogSource{kRelationTypes, SystemSchemas::Visit, kIndexes}};
+  static constexpr std::tuple kSources{CatalogSource{
+    .scope = SystemScope::Schemas,
+    .kinds = kRelations,
+    .indexes = kIndexes,
+    .builtin = true,
+    .of_all_sessions = true,
+  }};
 
   static constexpr SystemFact kFacts[] = {
     {kSql["attnum"], 1, std::numeric_limits<int16_t>::max()},
@@ -106,154 +138,159 @@ class PgAttribute final : public SystemTableScan<kPgAttributeSql> {
   };
 
   static constexpr auto kColumn =
-    Shape<kSql, const Attribute>(kAttribute, Col<"attname">(&Attribute::name));
+    Shape<kSql, const AttributeRow>(kAttribute, kText);
 
-  static constexpr auto kTableColumn = Shape<kSql, const TableAttribute>(
-    kAttribute, Col<"attname">([](const auto& row) -> const auto& {
-      return row.column.Name();
+  static constexpr auto kTableColumn = Shape<kSql, const TableColumn>(
+    kAttribute, Col<"attname">([](const auto& row) {
+      return SystemStableText{row.column.name};
     }),
-    Col<"attnotnull">(
-      [](const auto& row) { return row.not_null[row.column.Logical().index]; }),
+    Col<"attnotnull">(&TableColumn::not_null),
     Col<"atthasdef">([](const auto& row) { return HasAttrdef(row.column); }),
     Col<"attgenerated">([](const auto& row) { return Generated(row.column); }),
-    Col<"attacl">([](const auto& row) { return AclOf(row.column.Acl()); }));
+    Col<"attacl">([](const auto& row, SystemScan& scan) {
+      return ColumnAcl(row.table, row.column.oid, scan);
+    }));
 
-  static constexpr auto kViewColumn = Shape<kSql, const ViewAttribute>(
-    kAttribute, Col<"attname">(&Attribute::name),
-    Col<"attacl">([](const auto& row) { return AclOf(row.acl); }));
+  static constexpr auto kSystemColumn = Shape<kSql, const SystemColumnRow>(
+    kAttribute, kText,
+    Col<"attnotnull">([](const auto& row) { return row.system->not_null; }),
+    Col<"attacl">([](const auto& row) -> SystemAcl {
+      static constexpr catalog::Grant kPublicSelect{
+        catalog::kPublic, catalog::kBootstrapRole, catalog::AclMode::Select};
+      return row.is_public ? SystemAcl{std::span{&kPublicSelect, 1}}
+                           : std::nullopt;
+    }));
 
-  static constexpr auto kSequenceColumn = Shape<kSql, const Attribute>(
-    kAttribute, Col<"attname">(&Attribute::name),
-    Col<"attnotnull">([](const auto&) { return true; }));
+  static constexpr auto kViewColumn = Shape<kSql, const ViewColumnRow>(
+    kAttribute, kText, Col<"attacl">([](const auto& row, SystemScan& scan) {
+      return ColumnAcl(row.view, row.column, scan);
+    }));
 
-  static constexpr SystemTypeShape kTypeShapes[] = {
-    {duckdb::CatalogType::TABLE_ENTRY, SystemShapeOf<kTableColumn>::kProvided},
-    {duckdb::CatalogType::TABLE_ENTRY, SystemShapeOf<kColumn>::kProvided},
-    {duckdb::CatalogType::VIEW_ENTRY, SystemShapeOf<kViewColumn>::kProvided},
-    {duckdb::CatalogType::INDEX_ENTRY, SystemShapeOf<kColumn>::kProvided},
-    {duckdb::CatalogType::SEQUENCE_ENTRY,
-     SystemShapeOf<kSequenceColumn>::kProvided},
-    {duckdb::CatalogType::TYPE_ENTRY, SystemShapeOf<kColumn>::kProvided},
+  static constexpr auto kSequenceColumn = Shape<kSql, const AttributeRow>(
+    kAttribute, kText, Col<"attnotnull">(kAlways<true>));
+
+  static constexpr SystemKindShape kShapes[] = {
+    {Kind::Table, SystemShapeOf<kTableColumn>::kProvided},
+    {Kind::Table, SystemShapeOf<kColumn>::kProvided},
+    {Kind::SystemTable, SystemShapeOf<kSystemColumn>::kProvided},
+    {Kind::View, SystemShapeOf<kViewColumn>::kProvided},
+    {Kind::Index, SystemShapeOf<kColumn>::kProvided},
+    {Kind::Sequence, SystemShapeOf<kSequenceColumn>::kProvided},
+    {Kind::Type, SystemShapeOf<kColumn>::kProvided},
   };
 
-  void Row(duckdb::TableCatalogEntry& table) {
-    _relations.emplace(table.oid, &table);
-    if (Allows<"attrelid">(table.oid)) {
-      const auto not_null =
-        Reads<"attnotnull">() ? NotNullColumns(table) : std::vector<bool>{};
-      const auto system = SystemColumns(table);
-      for (const auto& column : table.GetColumns().Logical()) {
+  void Row(const Object& object, const catalog::TableDefinition& table) {
+    const auto oid = object.header.oid;
+    if (Allows<"attrelid">(oid)) {
+      if (Reads<"attnotnull">()) {
+        _required.Load(table.constraints);
+      }
+      int16_t attnum = 0;
+      for (const auto& column : table.columns) {
         Emit<kTableColumn>(
-          {{table.oid,
-            {},
-            Attnum(column),
-            column.Type(),
-            system.empty() ? nullptr : &system[column.Logical().index]},
+          {{.relid = oid, .attnum = ++attnum, .type = column.type},
+           object,
            column,
-           not_null});
+           _required.Has(column.oid)});
       }
     }
-    for (const auto& key : KeyIndexes(table)) {
-      if (Allows<"attrelid">(key.index_oid)) {
-        IndexColumns(key.index_oid, table, KeyAttnums(table.GetColumns(), key),
-                     {});
+    for (const auto& constraint : table.constraints) {
+      if (constraint.index == 0 || !Allows<"attrelid">(constraint.index)) {
+        continue;
+      }
+      int16_t attnum = 0;
+      for (const auto key : constraint.columns) {
+        const auto& column = *catalog::ColumnOf(table, key);
+        Emit<kColumn>({constraint.index, column.name, ++attnum, column.type});
       }
     }
   }
 
-  void Row(duckdb::ViewCatalogEntry& view) {
-    _relations.emplace(view.oid, &view);
-    if (!Allows<"attrelid">(view.oid)) {
-      return;
-    }
-    const auto columns = ViewColumns(Context(), view);
-    if (!columns) {
-      return;
-    }
-    for (size_t i = 0; i < columns->types.size(); ++i) {
-      Emit<kViewColumn>({{view.oid, columns->names[i].GetIdentifierName(),
-                          static_cast<int16_t>(i + 1), columns->types[i]},
-                         view.ColumnAcl(i)});
+  void Row(const Object& object,
+           const catalog::SystemTableDefinition& definition) {
+    const auto& info =
+      irs::utils::downCast<SystemTableInfo>(*definition.scan.function_info);
+    const auto& sql = info.table.Sql();
+    for (size_t i = 0; i < sql.columns.size(); ++i) {
+      const auto& column = sql.columns[i];
+      Emit<kSystemColumn>(
+        {{object.header.oid, column.name, static_cast<int16_t>(i + 1),
+          info.types[i], &column},
+         ((sql.public_columns >> i) & 1) != 0});
     }
   }
 
-  void Row(const duckdb::IndexCatalogEntry& index) {
-    if (!Allows<"attrelid">(index.oid)) {
-      return;
-    }
-    const auto it = _relations.find(index.table_oid);
-    if (auto relation =
-          it != _relations.end()
-            ? duckdb::optional_ptr<duckdb::CatalogEntry>{it->second}
-            : FindById(index.table_oid)) {
-      IndexColumns(index.oid, *relation,
-                   IndexAttnums(Context(), index, *relation),
-                   IndexExpressions(index));
+  void Row(const Object& object, const catalog::ViewDefinition&) {
+    int16_t attnum = 0;
+    for (const auto& column :
+         duckdb::Binder::ColumnsOfView(Context(), object)) {
+      Emit<kViewColumn>(
+        {{object.header.oid, column.name, ++attnum, column.type},
+         object,
+         column.oid});
     }
   }
 
-  void Row(duckdb::SequenceCatalogEntry& sequence) {
-    if (!Allows<"attrelid">(sequence.oid)) {
-      return;
+  void Row(const Object& object, const catalog::IndexDefinition& index) {
+    const auto& relation = View().Get(object.header.parent);
+    const auto names = Reads<"attname">() ? IndexAttributeNames(View(), object)
+                                          : std::vector<std::string>{};
+    const auto elements = IndexElements(index);
+    for (size_t i = 0; i < elements.size(); ++i) {
+      Emit<kColumn>({object.header.oid,
+                     names.empty() ? std::string_view{} : names[i],
+                     static_cast<int16_t>(i + 1),
+                     ElementType(index, elements[i], relation, i)});
     }
-    static const std::array<duckdb::LogicalType, 3> kTypes{
+  }
+
+  void Row(const Object& object, const catalog::SequenceDefinition&) {
+    static const std::array<duckdb::LogicalType, 3> kSequenceTypes{
       duckdb::LogicalType::BIGINT, duckdb::LogicalType::BIGINT,
       duckdb::LogicalType::BOOLEAN};
     for (size_t i = 0; i < kSequenceColumns.size(); ++i) {
-      Emit<kSequenceColumn>({sequence.oid, kSequenceColumns[i],
-                             static_cast<int16_t>(i + 1), kTypes[i]});
+      Emit<kSequenceColumn>({object.header.oid, kSequenceColumns[i],
+                             static_cast<int16_t>(i + 1), kSequenceTypes[i]});
     }
   }
 
-  void Row(const duckdb::TypeCatalogEntry& type) {
-    if (!duckdb::StructType::IsStruct(type.user_type) ||
-        !Allows<"attrelid">(type.oid)) {
+  void Row(const Object& object, const catalog::TypeDefinition& type) {
+    if (!IsComposite(object)) {
       return;
     }
-    const auto tuple = type.user_type.id() == duckdb::LogicalTypeId::TUPLE;
-    const auto& children = duckdb::StructType::GetChildTypes(type.user_type);
-    for (size_t i = 0; i < children.size(); ++i) {
+    const auto tuple = type.type.id() == duckdb::LogicalTypeId::TUPLE;
+    const auto& fields = duckdb::StructType::GetChildTypes(type.type);
+    for (size_t i = 0; i < fields.size(); ++i) {
+      const auto& [name, field] = fields[i];
       const auto attnum = static_cast<int16_t>(i + 1);
       if (tuple) {
-        Emit<kColumn>({type.oid, duckdb::TupleType::GetChildName(i), attnum,
-                       children[i].second});
+        Emit<kColumn>({object.header.oid, duckdb::TupleType::GetChildName(i),
+                       attnum, field});
       } else {
-        Emit<kColumn>({type.oid, children[i].first.GetIdentifierName(), attnum,
-                       children[i].second});
+        Emit<kColumn>(
+          {object.header.oid, name.GetIdentifierName(), attnum, field});
       }
     }
   }
 
  private:
-  template<typename R>
-  void IndexColumns(
-    duckdb::idx_t oid, duckdb::CatalogEntry& relation, const R& attnums,
-    std::span<const duckdb::ParsedExpression* const> expressions) {
-    const auto columns =
-      relation.type == duckdb::CatalogType::VIEW_ENTRY
-        ? ViewColumns(Context(), relation.Cast<duckdb::ViewCatalogEntry>())
-        : nullptr;
-    const auto names =
-      IndexAttributeNames(relation, columns.get(), attnums, expressions);
-    int16_t attnum = 0;
-    for (const int16_t key : attnums) {
-      const auto& name = names[static_cast<size_t>(attnum)];
-      if (key != 0) {
-        Emit<kColumn>({oid, name, ++attnum,
-                       IndexColumnAt(relation, columns.get(), key).type});
-        continue;
-      }
-      const auto type = IndexExpressionType(
-        Context(), relation, *expressions[static_cast<size_t>(attnum)]);
-      Emit<kColumn>({oid, name, ++attnum, type});
+  const duckdb::LogicalType& ElementType(const catalog::IndexDefinition& index,
+                                         const IndexElement& element,
+                                         const Object& relation,
+                                         size_t position) {
+    if (const auto* table = relation.If<catalog::TableDefinition>();
+        table && element.column != 0) {
+      return catalog::ColumnOf(*table, element.column)->type;
     }
+    SDB_ASSERT(index.form);
+    return index.form->keys[position].type;
   }
 
-  irs::containers::FlatHashMap<duckdb::idx_t, duckdb::CatalogEntry*> _relations;
+  connector::NotNullColumns _required;
 };
 
 }  // namespace
 
-SystemTable gPgAttribute = SystemTableOf<PgAttribute>();
+constinit const SystemTable gPgAttribute = SystemTableOf<PgAttribute>();
 
 }  // namespace sdb::pg

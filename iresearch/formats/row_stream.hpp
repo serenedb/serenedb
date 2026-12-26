@@ -1,36 +1,34 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/formats/row_stream.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
 #include "iresearch/formats/row_ranges.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/client_context_state.hpp"
-
-#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
-class RowStreamState : public ClientContextState {
-public:
-	explicit RowStreamState(std::shared_ptr<RowSource> source_p) : source(std::move(source_p)) {
-	}
-
-	std::shared_ptr<RowSource> source;
-};
-
-inline std::string RowStreamKey(std::string_view path) {
-	return absl::StrCat("row_stream:", path);
+inline std::shared_ptr<RowSource> FindRowStream(const ClientContext& context,
+                                                std::string_view path) {
+  const auto& stream = context.row_stream;
+  return stream.path == path ? stream.source : nullptr;
 }
 
-inline std::shared_ptr<RowSource> FindRowStream(ClientContext &context, std::string_view path) {
-	auto state = context.registered_state->Get<RowStreamState>(RowStreamKey(path));
-	return state ? state->source : nullptr;
-}
-
-} // namespace duckdb
+}  // namespace duckdb

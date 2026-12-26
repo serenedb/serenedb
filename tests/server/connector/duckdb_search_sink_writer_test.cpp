@@ -23,7 +23,6 @@
 
 #include <array>
 #include <iresearch/analysis/geo_tokenizer.hpp>
-#include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
@@ -34,15 +33,14 @@
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/main/config.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/bytes_utils.hpp>
 #include <iresearch/utils/numeric_utils.hpp>
 
-#include "../engine_context.h"
-#include "connector/column_id.h"
-#include "connector/common.h"
+#include "../engine_context.hpp"
+#include "../search_test_utils.hpp"
+#include "connector/column_id.hpp"
+#include "connector/common.hpp"
+#include "connector/functions/tokenizer_functions.hpp"
 #include "connector/search_sink_writer.hpp"
 #include "gtest/gtest.h"
 #include "index_dir.hpp"
@@ -63,7 +61,7 @@ class DocCursor {
         _size = _postings->NextDocs(_docs, nullptr);
         _at = 0;
         if (_size == 0) {
-          return _doc = irs::doc_limits::eof();
+          return _doc = irs::doc_limits::kEOF;
         }
       }
       _doc = _docs[_at++];
@@ -81,7 +79,7 @@ class DocCursor {
   irs::doc_id_t _docs[irs::doc_limits::kBlockSize];
   uint32_t _at = 0;
   uint32_t _size = 0;
-  irs::doc_id_t _doc = irs::doc_limits::invalid();
+  irs::doc_id_t _doc = irs::doc_limits::kInvalid;
 };
 
 irs::doc_id_t SeekPostings(DocCursor& postings, irs::doc_id_t target) {
@@ -95,7 +93,7 @@ irs::doc_id_t SeekPostings(DocCursor& postings, irs::doc_id_t target) {
 std::unique_ptr<DocCursor> Docs(const irs::TermReader& field,
                                 const irs::PostingMeta& meta) {
   auto cursor = irs::OpenPostings(field, irs::IndexFeatures::None);
-  cursor->Reset(meta);
+  cursor->Reset(meta, {});
   return std::make_unique<DocCursor>(std::move(cursor), nullptr);
 }
 
@@ -103,16 +101,11 @@ std::unique_ptr<DocCursor> MaskPostings(const irs::SegmentView& segment,
                                         const irs::TermReader& field,
                                         const irs::PostingMeta& meta) {
   auto cursor = irs::OpenPostings(field, irs::IndexFeatures::None);
-  cursor->Reset(meta);
+  cursor->Reset(meta, {});
   return std::make_unique<DocCursor>(std::move(cursor), segment.Deleted());
 }
 
 constexpr irs::field_id kPKFieldId = connector::kGeneratedPKId;
-
-// Process-wide DuckDB instance, owned by irs::Runtime. tests_main
-// brings it up before RUN_ALL_TESTS and tears it down before main returns,
-// so the lifetime envelope strictly covers every test body.
-duckdb::DatabaseInstance& TestDb() { return ::irs::Runtime::Get().Db(); }
 
 // Builds a flat-storage Vector of typed `T` from a list of values; all rows
 // are valid (no nulls).
@@ -184,28 +177,11 @@ duckdb::Vector MakeSqlNullVector(duckdb::idx_t count) {
 }
 
 class DuckDBSearchSinkWriterTest : public ::testing::Test {
- public:
-  static catalog::ColumnTokenizer AnalyzerProvider(irs::field_id) {
-    static auto gKeywordTokenizer = std::make_shared<catalog::Tokenizer>(
-      search::Features{}, irs::analysis::TokenizerOptions{
-                            .config = irs::KeywordTokenizer::Options{}});
-    auto& context = sdb::test::EngineContext();
-    auto tokenizer = irs::analysis::TokenizerPool::Acquire(
-      gKeywordTokenizer->Bind(context, duckdb::LogicalType::VARCHAR), context);
-    return {.analyzer = std::move(tokenizer),
-            .features = irs::IndexFeatures::None};
-  }
-
  protected:
-  ::tests::IndexDir _dir{TestDb(), "memory://sink_writer"};
+  ::tests::IndexDir _dir{test::MemoryRoot("sink_writer")};
 };
 
 TEST(TokenizerPoolTest, AGeoLeaseKeepsTheInputItWasBoundFor) {
-  auto dict = std::make_shared<catalog::Tokenizer>(
-    search::Features{},
-    irs::analysis::TokenizerOptions{
-      .config = irs::analysis::GeoJsonTokenizer::Options{}});
-
   constexpr std::string_view kPoint =
     R"({"type":"Point","coordinates":[37.6156,55.7522]})";
 
@@ -227,15 +203,19 @@ TEST(TokenizerPoolTest, AGeoLeaseKeepsTheInputItWasBoundFor) {
     return ok && consumer.count > 0;
   };
 
-  auto& context = sdb::test::EngineContext();
-  const auto geometry = dict->Bind(context, duckdb::LogicalType::GEOMETRY());
+  auto& context = test::EngineContext();
+  const auto pool_of = [&](const duckdb::LogicalType& input) {
+    return search::PoolOf(BindOptions(
+      context, {.config = irs::analysis::GeoJsonTokenizer::Options{}}, input));
+  };
+  const auto geometry = pool_of(duckdb::LogicalType::GEOMETRY());
   auto wkb = irs::analysis::TokenizerPool::Acquire(geometry, context);
   auto* wkb_instance = wkb.get();
   ASSERT_FALSE(fill(*wkb));
   wkb.reset();
 
   auto text = irs::analysis::TokenizerPool::Acquire(
-    dict->Bind(context, duckdb::LogicalType::VARCHAR), context);
+    pool_of(duckdb::LogicalType::VARCHAR), context);
   ASSERT_NE(wkb_instance, text.get());
   ASSERT_TRUE(fill(*text));
   text.reset();
@@ -250,7 +230,7 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertDeleteMultipleColumns) {
   const std::vector<connector::ColumnId> col_id{
     connector::ColumnId{1}, connector::ColumnId{2}, connector::ColumnId{3},
     connector::ColumnId{4}, connector::ColumnId{5}};
-  DuckDBSearchSinkInsertWriter sink{trx, AnalyzerProvider, col_id};
+  DuckDBSearchSinkInsertWriter sink{trx, test::KeywordTokenizer, col_id};
 
   // Indexed term values per row (per column).
   const std::vector<std::string_view> string_values{
@@ -340,10 +320,10 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertDeleteMultipleColumns) {
     const auto* pk_column = cs_reader->Column(kPKFieldId);
     ASSERT_NE(nullptr, pk_column);
     irs::ReadContext pk_ctx{*cs_reader};
-    auto read_pk_at = [&](irs::doc_id_t doc_id) -> int64_t {
+    auto read_pk_at = [&](uint64_t row) -> int64_t {
       auto pk_state = pk_column->InitScan(pk_ctx);
       duckdb::Vector out(duckdb::LogicalType::BIGINT, 1);
-      const std::array<uint64_t, 1> rows{doc_id - irs::doc_limits::min()};
+      const std::array<uint64_t, 1> rows{row};
       irs::column_internal::GatherRows(*pk_column, pk_state, rows, out, 0);
       return duckdb::FlatVector::GetData<int64_t>(out)[0];
     };
@@ -424,8 +404,8 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertDeleteMultipleColumns) {
     const auto snapshot = _dir.Read();
     ASSERT_EQ(1, snapshot.size());
     irs::DocRemovalBuilder removal;
-    removal.Add(0, 2);
-    removal.Add(0, 4);
+    removal.Add(0, 1);
+    removal.Add(0, 3);
     _dir.Remove(*std::move(removal).Finish(snapshot));
   }
 
@@ -451,11 +431,11 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertNullsColumns) {
   const std::vector<std::string_view> string_data{std::string_view{"foo", 3},
                                                   std::string_view{"bar", 3}};
 
-  catalog::InvertedIndexField varchar_entry;
-  catalog::InvertedIndexField unknown_entry;
+  search::FormField varchar_entry;
+  search::FormField unknown_entry;
   EntryInfoProvider entry_provider =
     [varchar_field = col_id[0], unknown_field = col_id[1], &varchar_entry,
-     &unknown_entry](irs::field_id id) -> const catalog::InvertedIndexField* {
+     &unknown_entry](irs::field_id id) -> const search::FormField* {
     if (id == varchar_field) {
       return &varchar_entry;
     }
@@ -465,7 +445,7 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertNullsColumns) {
     return nullptr;
   };
 
-  DuckDBSearchSinkInsertWriter sink{trx, AnalyzerProvider, col_id,
+  DuckDBSearchSinkInsertWriter sink{trx, test::KeywordTokenizer, col_id,
                                     std::move(entry_provider)};
   auto pk_vec =
     MakeNumericVector<int64_t>(duckdb::LogicalType::BIGINT, {1, 2, 3, 4});
@@ -498,22 +478,22 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertNullsColumns) {
   const auto* pk_column = cs_reader->Column(kPKFieldId);
   ASSERT_NE(nullptr, pk_column);
   irs::ReadContext pk_ctx{*cs_reader};
-  auto read_pk_at = [&](irs::doc_id_t doc_id) -> int64_t {
+  auto read_pk_at = [&](uint64_t row) -> int64_t {
     auto pk_state = pk_column->InitScan(pk_ctx);
     duckdb::Vector out(duckdb::LogicalType::BIGINT, 1);
-    const std::array<uint64_t, 1> rows{doc_id - irs::doc_limits::min()};
+    const std::array<uint64_t, 1> rows{row};
     irs::column_internal::GatherRows(*pk_column, pk_state, rows, out, 0);
     return duckdb::FlatVector::GetData<int64_t>(out)[0];
   };
   auto find_doc_for_pk = [&](int64_t target) -> irs::doc_id_t {
     const uint64_t rows = pk_column->RowCount();
     for (uint64_t row = 0; row < rows; ++row) {
-      const auto doc = static_cast<irs::doc_id_t>(row + irs::doc_limits::min());
+      const irs::doc_id_t doc = row;
       if (read_pk_at(doc) == target) {
         return doc;
       }
     }
-    return irs::doc_limits::invalid();
+    return irs::doc_limits::kInvalid;
   };
   auto varchar_terms = segment.Field(connector::ColumnId{1});
   ASSERT_NE(nullptr, varchar_terms);
@@ -623,12 +603,12 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertListNullRowsApartFromNullElements) {
   auto trx = _dir.Session();
 
   const connector::ColumnId col_id{1};
-  catalog::InvertedIndexField list_entry;
+  search::FormField list_entry;
   EntryInfoProvider entry_provider =
-    [&](irs::field_id id) -> const catalog::InvertedIndexField* {
+    [&](irs::field_id id) -> const search::FormField* {
     return id == col_id ? &list_entry : nullptr;
   };
-  DuckDBSearchSinkInsertWriter sink{trx, AnalyzerProvider,
+  DuckDBSearchSinkInsertWriter sink{trx, test::KeywordTokenizer,
                                     std::vector<connector::ColumnId>{col_id},
                                     std::move(entry_provider)};
   auto pk_vec =
@@ -671,7 +651,7 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertListNullRowsApartFromNullElements) {
          doc = docs->Next()) {
       auto pk_state = pk_column->InitScan(pk_ctx);
       duckdb::Vector out(duckdb::LogicalType::BIGINT, 1);
-      const std::array<uint64_t, 1> rows{doc - irs::doc_limits::min()};
+      const std::array<uint64_t, 1> rows{static_cast<uint32_t>(doc)};
       irs::column_internal::GatherRows(*pk_column, pk_state, rows, out, 0);
       pks.push_back(duckdb::FlatVector::GetData<int64_t>(out)[0]);
     }
@@ -694,13 +674,14 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertJsonListLeavesInTheirMembers) {
   auto trx = _dir.Session();
 
   const connector::ColumnId col_id{1};
-  catalog::InvertedIndexField list_entry;
-  list_entry.text_dictionary = 1;
+  search::FormField list_entry;
+  list_entry.tokenizer =
+    std::make_shared<irs::analysis::BoundTokenizerOptions>();
   EntryInfoProvider entry_provider =
-    [&](irs::field_id id) -> const catalog::InvertedIndexField* {
+    [&](irs::field_id id) -> const search::FormField* {
     return id == col_id ? &list_entry : nullptr;
   };
-  DuckDBSearchSinkInsertWriter sink{trx, AnalyzerProvider,
+  DuckDBSearchSinkInsertWriter sink{trx, test::KeywordTokenizer,
                                     std::vector<connector::ColumnId>{col_id},
                                     std::move(entry_provider)};
   auto pk_vec =
@@ -745,7 +726,7 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertJsonListLeavesInTheirMembers) {
          doc = docs->Next()) {
       auto pk_state = pk_column->InitScan(pk_ctx);
       duckdb::Vector out(duckdb::LogicalType::BIGINT, 1);
-      const std::array<uint64_t, 1> rows{doc - irs::doc_limits::min()};
+      const std::array<uint64_t, 1> rows{static_cast<uint32_t>(doc)};
       irs::column_internal::GatherRows(*pk_column, pk_state, rows, out, 0);
       pks.push_back(duckdb::FlatVector::GetData<int64_t>(out)[0]);
     }
@@ -784,7 +765,7 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertJsonListLeavesInTheirMembers) {
 TEST_F(DuckDBSearchSinkWriterTest, InsertStringPrefix) {
   auto trx = _dir.Session();
   const connector::ColumnId col_id{1};
-  DuckDBSearchSinkInsertWriter sink{trx, AnalyzerProvider, {col_id}};
+  DuckDBSearchSinkInsertWriter sink{trx, test::KeywordTokenizer, {col_id}};
 
   auto pk_vec = MakeNumericVector<int64_t>(duckdb::LogicalType::BIGINT, {1});
   sink.Init(1, &pk_vec);
@@ -805,10 +786,10 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertStringPrefix) {
   const auto* pk_column = cs_reader->Column(kPKFieldId);
   ASSERT_NE(nullptr, pk_column);
   irs::ReadContext pk_ctx{*cs_reader};
-  auto read_pk_at = [&](irs::doc_id_t doc_id) -> int64_t {
+  auto read_pk_at = [&](uint64_t row) -> int64_t {
     auto pk_state = pk_column->InitScan(pk_ctx);
     duckdb::Vector out(duckdb::LogicalType::BIGINT, 1);
-    const std::array<uint64_t, 1> rows{doc_id - irs::doc_limits::min()};
+    const std::array<uint64_t, 1> rows{row};
     irs::column_internal::GatherRows(*pk_column, pk_state, rows, out, 0);
     return duckdb::FlatVector::GetData<int64_t>(out)[0];
   };

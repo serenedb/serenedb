@@ -12,9 +12,10 @@ Build and launch: `CONTRIBUTING.md`. Topic rules: `.claude/rules/`, each page lo
 ## Evidence
 
 - Code is the evidence: PR descriptions, comments, docs and memory are claims. Read the implementation and its callers before relying on them.
-- An estimate is said to be one; only a measurement is presented as a result.
+- An estimate is said to be one; only a measurement is presented as a result. A number says what it is compared with.
 - A bug gets a reproducer first, preferably end to end (sqllogic, recovery, driver): a unit test can drive an API in ways no caller does. It fails for the reason the fix claims, then passes.
 - Understand the mechanism before fixing it, and fix the root cause in the design: a quick fix that silences the symptom (catch-all error skipping, a guard, a new lock around a race) only hides the bug.
+- A hot spot shows where time, memory or disk goes, not why. Find the reason first (why this work is done at all, or this often), remove it, and prove that with a number nothing else in the change can move. Making the spot itself faster, or winning the loss back somewhere else, only hides the reason: it comes on top, with its own before and after.
 - A bug is a pattern: look for the same mistake in the other callers, siblings and files, and fix every instance or file the ones outside the change.
 - A failure found while working gets fixed, whoever caused it, never set aside as pre-existing. Ask instead when an issue or PR already covers it, or when the fix needs a decision.
 - Before filing an issue or writing a fix, search issues and PRs, closed ones too (`gh issue list --state all --search ...`, `gh pr list --state all --search ...`): add to an existing issue, link an existing fix.
@@ -22,11 +23,13 @@ Build and launch: `CONTRIBUTING.md`. Topic rules: `.claude/rules/`, each page lo
 ## Done
 
 - A change is done when the same PR has its tests ([testing.md](.claude/rules/testing.md)) covering every changed line ([ci.md](.claude/rules/ci.md)) and, for anything users can see, its `docs/` page ([docs.md](.claude/rules/docs.md)).
+- Before showing C++ code, reread it against "One implementation" and "Performance" in [cpp.md](.claude/rules/cpp.md), and fix what it finds.
 
 ## Running things
 
 - Build and run only what the task needs: the touched targets and the tests that cover the change. Anything broader goes to a Dev only CI run ([pull-requests.md](.claude/rules/pull-requests.md)); full suites, sanitizer builds and benchmarks run locally only when asked.
 - Run the smallest thing that answers the question, once, with the full output in a log, and answer from the log. A noisy or flaky result is a question to answer, not a reason to rerun or run longer.
+- Performance work goes in this order: implement everything; build for measuring; measure; polish everything the numbers show; build and measure again to confirm, as few times as possible; only then build for tests, test, and confirm once more. Never run tests before the implementation is polished, and never rebuild everything to measure one changed line.
 - Wrap a test run in a timeout of 2-3 times its usual duration, so a hang ends itself.
 - Before saying done: `pre-commit run --files <changed files>`. Never as a git hook: it stashes unstaged changes, breaking a checkout someone else edits.
 

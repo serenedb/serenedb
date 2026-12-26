@@ -39,7 +39,7 @@ class SetLeaves {
       _live{size,
             [this](Leaf*& slot, size_t i) noexcept { slot = &_leaves[i]; }},
       _next{size, [](doc_id_t& slot,
-                     size_t) noexcept { slot = doc_limits::invalid(); }},
+                     size_t) noexcept { slot = doc_limits::kInvalid; }},
       _live_count{size} {}
 
   SetLeaves(SetLeaves&&) = delete;
@@ -58,7 +58,7 @@ class SetLeaves {
 
   template<typename Op>
   doc_id_t Visit(doc_id_t max, Op&& op) {
-    doc_id_t next = doc_limits::eof();
+    doc_id_t next = doc_limits::kEOF;
     for (size_t i = 0; i < _live_count;) {
       if (_next[i] < max) {
         const auto doc = op(*_live[i]);
@@ -89,8 +89,8 @@ class MixedSetLeaves {
   template<typename FirstArgs, typename SecondArgs>
   MixedSetLeaves(std::piecewise_construct_t, FirstArgs&& first,
                  SecondArgs&& second)
-    : _first{std::make_from_tuple<SetLeaves<First>>(
-        std::forward<FirstArgs>(first))},
+    : _first{
+        std::make_from_tuple<SetLeaves<First>>(std::forward<FirstArgs>(first))},
       _second{std::make_from_tuple<SetLeaves<Second>>(
         std::forward<SecondArgs>(second))} {}
 

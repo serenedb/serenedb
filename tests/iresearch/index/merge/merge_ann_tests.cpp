@@ -106,7 +106,7 @@ void WriteVector(irs::ColWriter& cs, irs::doc_id_t doc,
   duckdb::FlatVector::ValidityMutable(v).SetAllValid(1);
   duckdb::FlatVector::ValidityMutable(child).SetAllValid(kDim);
   duckdb::FlatVector::SetSize(v, 1);
-  cs.OpenColumn(kVec, type).Append(doc - irs::doc_limits::min(), v, 1);
+  cs.OpenColumn(kVec, type).Append(static_cast<uint32_t>(doc), v, 1);
 }
 
 void WriteKey(irs::ColWriter& cs, irs::doc_id_t doc, int64_t key) {
@@ -115,7 +115,7 @@ void WriteKey(irs::ColWriter& cs, irs::doc_id_t doc, int64_t key) {
   duckdb::FlatVector::ValidityMutable(v).SetAllValid(1);
   duckdb::FlatVector::SetSize(v, 1);
   cs.OpenColumn(kKey, duckdb::LogicalType::BIGINT)
-    .Append(doc - irs::doc_limits::min(), v, 1);
+    .Append(static_cast<uint32_t>(doc), v, 1);
 }
 
 float Distance(const std::vector<float>& l, const std::vector<float>& r) {
@@ -201,8 +201,7 @@ double Recall(const tests::Reader& reader, const Vectors& vecs,
     }
     absl::c_partial_sort(scored, scored.begin() + kK);
     for (size_t i = 0; i != kK; ++i) {
-      const auto doc =
-        static_cast<irs::doc_id_t>(scored[i].second) + irs::doc_limits::min();
+      const irs::doc_id_t doc = scored[i].second;
       ++total;
       matched += absl::c_any_of(
         hits, [doc](const irs::ScoreDoc& hit) { return hit.doc == doc; });
@@ -294,7 +293,7 @@ TEST(MergeAnnTest, MergesBuildTheGraphOnTheirWorkers) {
   ASSERT_EQ(2U, dir.Read().size());
 
   const irs::Workers workers{
-    .scheduler = duckdb::TaskScheduler::GetScheduler(irs::Runtime::Get().Db()),
+    .scheduler = irs::Runtime::Get().Scheduler(),
     .width = 4,
   };
   options.workers = &workers;
@@ -340,7 +339,7 @@ TEST(MergeAnnTest, AReusedGraphFollowsItsRowsPastDeletedOnes) {
   irs::DocRemovalBuilder removal;
   for (uint32_t row = 0; row != kBig; ++row) {
     if (row % 5 == 2 || (row >= kWindow - 50 && row < kWindow + 50)) {
-      removal.Add(1, irs::doc_limits::min() + row);
+      removal.Add(1, row);
       continue;
     }
     live.push_back(vecs[kSmall + row]);

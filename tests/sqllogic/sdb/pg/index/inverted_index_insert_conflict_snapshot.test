@@ -1,28 +1,9 @@
 hash-threshold 100
 
-# Regression test for the snapshot data-race fixed by moving the
-# rocksdb txn + snapshot setup from lazy pipeline-init callers to the
-# single-threaded plan-generation phase (PlanInsert / PlanMergeInto /
-# PlanDelete / PlanUpdate).
+# INSERT ... ON CONFLICT reads the table and writes it in the same statement, on
+# several threads: the sink and the scan of the target start in parallel.
 #
-# Before the fix:
-#   - PhysicalMergeInto sink-init (SereneDBPhysicalInsert::GetGlobalSinkState)
-#     called Transaction::EnsureRocksDBTransaction on worker T_a.
-#   - Target-scan source-init (PKFullScanInitGlobal -> InitCommonState)
-#     called the same lazy init on a different worker T_b, in parallel.
-#   - Both wrote `_rocksdb_snapshot` and both invoked
-#     rocksdb::Transaction::SetSnapshot() concurrently (TSan log
-#     2026-05-11). The later writer's SetSnapshot() also freed the
-#     earlier's SnapshotImpl, dangling any raw pointer the earlier
-#     caller had already cached (DuckDBWriteConflictResolver::Init).
-#
-# After the fix EnsureRocksDBTransaction's mutating branches run only
-# on the plan-generation thread; pipeline workers re-enter the function
-# but both `if (!_rocksdb_transaction)` and `if (!_rocksdb_snapshot)`
-# short-circuit -- no concurrent writes, no rocksdb API violation,
-# nothing for TSan to flag.
-#
-# Run with TSan to verify the race is gone (no warning under load):
+# Run with TSan to verify that they share nothing unprotected:
 #   scripts/ci/test.py --build-dir <tsan build> --test 'sqllogic:*:sdb/pg/index/inverted_index_insert_conflict_snapshot.test'
 
 statement ok

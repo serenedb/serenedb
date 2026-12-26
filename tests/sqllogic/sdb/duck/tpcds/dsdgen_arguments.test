@@ -1,0 +1,62 @@
+show-column-names false
+control comparemode duckdb
+
+# description: dsdgen options of other types than VARCHAR, and how catalog and schema arguments resolve
+
+statement ok
+CALL dsdgen(sf=0, suffix=1234567890123456789)
+
+query
+SELECT count(*) FROM call_center1234567890123456789
+----
+0
+
+statement ok
+CREATE SCHEMA "dsdgen_args_a.b"
+
+statement ok
+SET search_path TO "dsdgen_args_a.b"
+
+statement ok
+CALL dsdgen(sf=0)
+
+query
+SELECT count(*) FROM "dsdgen_args_a.b".call_center
+----
+0
+
+statement ok
+RESET search_path
+
+statement ok
+CREATE SCHEMA "dsdgen_args_a""b"""
+
+statement ok
+CALL dsdgen(sf=0, schema='"dsdgen_args_a""b"""')
+
+query
+SELECT count(*) FROM "dsdgen_args_a""b""".call_center
+----
+0
+
+statement ok
+CREATE DATABASE dsdgen_args_other
+
+statement ok
+CALL dsdgen(sf=0, catalog='dsdgen_args_other', suffix='_other')
+
+query
+SELECT count(*) FROM dsdgen_args_other.public.call_center_other
+----
+0
+
+statement error
+CALL dsdgen(sf=0, catalog='dsdgen_args_missing')
+----
+db error: ERROR: schema "dsdgen_args_missing.public" does not exist
+DETAIL: There is no database or server "dsdgen_args_missing" here.
+HINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
+
+
+statement ok
+DROP DATABASE dsdgen_args_other

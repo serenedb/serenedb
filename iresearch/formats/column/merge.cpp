@@ -159,7 +159,7 @@ std::vector<uint64_t> SourceRowGroupStarts(const MergeSource& source,
 }
 
 std::vector<std::unique_ptr<ColumnReader>> ConcatInMemory(
-  duckdb::DatabaseInstance& db, std::span<const MergeSource> sources,
+  std::span<const MergeSource> sources,
   const IndexFieldOptions* field_options) {
   SDB_ASSERT(absl::c_none_of(
     sources, [](const MergeSource& s) { return s.reader->HasDeletes(); }));
@@ -177,7 +177,7 @@ std::vector<std::unique_ptr<ColumnReader>> ConcatInMemory(
                             ? field_options->GetColumnOptions(id).distinct
                             : DistinctStats::None;
     columns.push_back(
-      HotColumnReader::Concat(db, id, first_col->Type(), distinct, parts));
+      HotColumnReader::Concat(id, first_col->Type(), distinct, parts));
   }
   return columns;
 }
@@ -204,9 +204,7 @@ std::span<duckdb::sel_t> ColumnMerger::KeptFor(size_t si, uint64_t pos) {
       const auto begin = w * STANDARD_VECTOR_SIZE;
       const auto count = static_cast<uint32_t>(
         std::min<uint64_t>(docs - begin, STANDARD_VECTOR_SIZE));
-      kept.rows.resize(
-        at + mask.FillLive(static_cast<doc_id_t>(begin + doc_limits::min()),
-                           count, kept.rows.data() + at));
+      kept.rows.resize(at + mask.FillLive(begin, count, kept.rows.data() + at));
       kept.starts.push_back(static_cast<uint32_t>(kept.rows.size()));
     }
     SDB_ASSERT(kept.rows.size() == source.alive_count);
@@ -950,7 +948,8 @@ class ColumnMerger::PartItem final : public MergeItem {
 
 ColumnMerger::ColumnMerger(std::span<const MergeSource> sources,
                            const IndexFieldOptions* field_options,
-                           const MergeOrder* order, duckdb::ObjectCache& cache)
+                           const MergeOrder* order,
+                           const duckdb::GlobalObjectCache::Scope& cache)
   : _sources{sources},
     _field_options{field_options},
     _order{order},
@@ -961,7 +960,6 @@ ColumnMerger::ColumnMerger(std::span<const MergeSource> sources,
     if (!s.col_reader) {
       continue;
     }
-    _db = &s.col_reader->Database();
     for (const auto& col : s.reader->Columns()) {
       if (field_options &&
           field_options->GetFieldKind(col->Id()) == FieldKind::None) {

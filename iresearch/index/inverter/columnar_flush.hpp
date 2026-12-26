@@ -61,7 +61,7 @@ struct ScatterScratch {
   std::vector<RankedTerm> ranked;
   std::vector<RankedTerm> ranked_alt;
   std::vector<uint32_t> radix_counts;
-  std::vector<uint32_t*> docs;
+  std::vector<doc_id_t*> docs;
   std::vector<uint32_t*> pos;
   std::vector<uint32_t*> offs_start;
   std::vector<uint32_t*> offs_end;
@@ -88,7 +88,7 @@ class ScatteredField : util::Noncopyable {
   uint32_t KeyWidth() const noexcept { return _width == kNoWidth ? 0 : _width; }
   uint64_t TermBytes() const noexcept { return _term_bytes; }
 
-  uint32_t* const* DocBlocks() const noexcept {
+  doc_id_t* const* DocBlocks() const noexcept {
     return _s->docs.empty() ? nullptr : _s->docs.data();
   }
 
@@ -119,8 +119,8 @@ class ScatteredField : util::Noncopyable {
   void RekeyPastSharedPrefix(std::span<const duckdb::string_t> entries,
                              uint64_t min_key, uint64_t max_key);
   uint64_t PrefixSums();
-  uint32_t** AssignBlocks(std::vector<uint32_t*>& col, size_t nblocks,
-                          size_t& next);
+  template<typename T>
+  T** AssignBlocks(std::vector<T*>& col, size_t nblocks, size_t& next);
   void RadixSortByKey();
   template<TokenLayout kLayout>
   void RemapLogDocs(const DocOrder& order);
@@ -130,7 +130,7 @@ class ScatteredField : util::Noncopyable {
 
   template<typename Log>
   bool ScatterEntry(const Log& log, const LogEntry& entry, uint32_t ntokens,
-                    doc_id_t doc, uint32_t** docs, uint32_t** positions,
+                    doc_id_t doc, doc_id_t** docs, uint32_t** positions,
                     uint32_t** offs_start, uint32_t** offs_end);
 
   duckdb::Allocator* _allocator;

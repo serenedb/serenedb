@@ -2,7 +2,7 @@
 redirect_from:
     - /docs/clients/langchain-serenedb/indexes
 title: Indexes and Tuning
-description: "Build and tune the IVF or HNSW index of a langchain-serenedb store. Pick a distance strategy, tune recall per query and choose which metadata the index covers."
+description: "Build and tune the IVF or HNSW index of a langchain-serenedb store: pick a distance strategy, tune recall per query and choose the metadata it covers."
 sidebar_position: 5
 split: headings
 ---
@@ -13,6 +13,7 @@ SereneDB serves approximate nearest neighbor search from an [inverted index](../
 
 ```sql
 CREATE INDEX idx ON tbl USING inverted (embedding ivf (metric = 'cosine', quant = 'sq8'));
+CREATE INDEX idx ON tbl USING inverted (embedding hnsw (metric = 'cosine', m = 32));
 ```
 
 [`IVFIndex`](#ivfindex) builds an `ivf` index, which groups the vectors into clusters. [`HNSWIndex`](#hnswindex) builds an `hnsw` index, which links the vectors into a graph. [Vector Search](../../search/vector-search.md) describes both kinds and their options.
@@ -34,17 +35,17 @@ This page covers the classes that describe that index, the store methods that bu
 
 ## One index per collection {#one-index}
 
-A store has exactly **one** inverted index, and its name is derived from the table: `<table_name>langchainvectorindex`. It is not configurable -- the store always knows the name without you tracking it. That single index is either vector-only, or the combined content + embedding index used for [hybrid search](./hybrid-search.md).
+A store has exactly **one** inverted index, and its name is derived from the table: `<table_name>langchainvectorindex`. It is not configurable -- the store always knows the name without you tracking it. That single index is either vector-only, or the combined content + embedding index used for [hybrid search](./hybrid-search.md), and its vector part is either [IVF](#ivfindex) or [HNSW](#hnswindex).
 
 Whether it exists changes how a [dense search](./vector-store.md#dense) is executed. With an index built for the store's [distance strategy](#distancestrategy), SereneDB answers an `ORDER BY embedding <op> query LIMIT k` from the index: the search is fast and its answer approximate. Without one, SereneDB computes the distance of every row: the answer is exact, and the search is slower on a large table.
 
 Dense searches also use an index that you create with SQL, whatever its name, as long as its `metric` matches the store's distance strategy. Hybrid searches need the index under the derived name.
 
 :::caution
-The store checks for its index once, on the first search, and remembers the answer. [`apply_vector_index()`](#apply_vector_index) and [`drop_vector_index()`](#drop_vector_index) update it. If the index is dropped in another way, for example with SQL or through another store object, every dense search of a store that has already used the index fails:
+The store checks for its index and the index's type once, on the first search, and remembers the answer. [`apply_vector_index()`](#apply_vector_index) and [`drop_vector_index()`](#drop_vector_index) update it. If the index is dropped in another way, for example with SQL or through another store object, every dense search of a store that has already used the index fails:
 
 ```text
-Table with name my_docslangchainvectorindex does not exist!
+relation "my_docslangchainvectorindex" does not exist
 ```
 
 Create the store again, or call one of the two methods on it.
@@ -79,11 +80,11 @@ The IVF index configuration. Every field is optional.
 | `quant` | `Optional[str]` | `None` | Vector quantization: one of the values listed under [Quantization](../../search/vector-search.md#quantization), or `"none"`. The database default is `"sq8"`, and `"none"` for metric `l1`. Quantized modes require metric `l2`, `ip` or `cosine`, and `"rabitq"` requires `l2` or `ip`. |
 | `pq_m` | `Optional[int]` | `None` | Number of PQ sub-quantizers; must divide the vector dimension. Valid only with `quant="pq"`. |
 | `rabitq_bits` | `Optional[int]` | `None` | RaBitQ bit count, 1-9. Valid only with `quant="rabitq"`. Deprecated: it emits a `DeprecationWarning` and is sent as `nb_bits`. |
-| `nb_bits` | `Optional[float]` | `None` | Bit count of the `"rabitq"`, `"tq"`, `"bq"` and `"osq"` modes. [Creating a vector index](../../search/vector-search.md#creating-a-vector-index) lists the values each mode takes. |
+| `nb_bits` | `Optional[float]` | `None` | Bit count of the `"rabitq"`, `"tq"`, `"bq"` and `"osq"` modes. [Quantization](../../search/vector-search.md#quantization) lists the values each mode takes, the same for `ivf` and `hnsw`. |
 | `query_bits` | `Optional[int]` | `None` | Bits used to encode the query vector. Valid only with `quant="bq"` or `quant="osq"`. |
 | `compression` | `Optional[bool]` | `None` | `False` stores index vectors uncompressed. The database default is `True`. |
 
-**How it works.** A field left `None` is omitted from the DDL, so SereneDB applies its own default -- including the number of coarse clusters, which is auto-scaled from the row count. `index_options()` renders the operator-class spec:
+**How it works.** A field left `None` is omitted from the DDL, so SereneDB applies its own default -- including the number of coarse clusters, which is auto-scaled from the row count, and the quantization. `index_options()` renders the operator-class spec:
 
 ```python
 IVFIndex().index_options()
@@ -93,13 +94,16 @@ IVFIndex(
     distance_strategy=DistanceStrategy.EUCLIDEAN, quant="sq8", compression=False
 ).index_options()
 # "ivf (metric = 'l2', quant = 'sq8', compression = false)"
+
+IVFIndex(quant="bq", nb_bits=1.5, query_bits=4).index_options()
+# "ivf (metric = 'cosine', quant = 'bq', nb_bits = 1.5, query_bits = 4)"
 ```
 
 Option combinations are validated by the database at `CREATE INDEX` time, not in Python, so an invalid pairing surfaces as a SereneDB error. `partial_indexes` is the exception -- the integration does not build [partial indexes](../../reference/sql/statements/create-index.md#partial-indexes), so a non-empty value raises immediately. A `rabitq_bits` that differs from `nb_bits` raises `ValueError` too, because both set the same option.
 
 `get_index_metric()` returns the metric string the current `distance_strategy` implies.
 
-See [Quantization](../../search/vector-search.md#quantization) for the recall/memory trade-offs, and note that quantized indexes benefit from [`rescore_width`](#ivfqueryoptions).
+See [Quantization](../../search/vector-search.md#quantization) for the recall/memory trade-offs, and [Re-scoring](../../search/vector-search.md#rescoring) for how [`rescore_width`](#ivfqueryoptions) recovers the recall a quantized index loses.
 
 ## `HNSWIndex` {#hnswindex}
 
@@ -126,7 +130,7 @@ HNSWIndex(m=16, ef_construction=100).index_options()
 # "hnsw (metric = 'cosine', m = 16, ef_construction = 100)"
 ```
 
-The database validates the option combinations at `CREATE INDEX` time here too. See [HNSW](../../search/vector-search.md#hnsw) for what each option trades.
+The database validates the option combinations at `CREATE INDEX` time here too. `HNSWIndex` has no `rabitq_bits`; use `nb_bits`. Tune its queries with [`HNSWQueryOptions`](#hnswqueryoptions), and see [HNSW](../../search/vector-search.md#hnsw) for what each option trades.
 
 ## Building and dropping the index {#index-lifecycle}
 
@@ -149,6 +153,8 @@ Metadata entries from the store's [`metadata_index`](#metadata-index) are append
 
 ```python
 store.apply_vector_index(IVFIndex(quant="sq8"))
+# or
+store.apply_vector_index(HNSWIndex(m=16))
 ```
 
 To remove an index, call [`drop_vector_index()`](#drop_vector_index). To change the options or the index type, drop the index and build it again, because `apply_vector_index()` fails with `relation "my_docslangchainvectorindex" already exists` while the table has one:
@@ -181,6 +187,7 @@ It does not require the store to carry a `HybridSearchConfig` -- building the in
 ```python
 store.apply_hybrid_search_index()                            # default IVF + default dictionary
 store.apply_hybrid_search_index(IVFIndex(quant="sq4"))       # combined index with smaller codes
+store.apply_hybrid_search_index(HNSWIndex())                 # HNSW for the vector side
 store.apply_hybrid_search_index(
     index_config=HybridIndexConfig(dictionary_name="my_dict")
 )
@@ -278,7 +285,7 @@ Per-query HNSW tuning, passed once as `index_query_options` to the store factory
 | `filter_mode` | `Optional[str]` | `None` | How a search with a [metadata filter](./filtering.md) walks the graph, as `sdb_hnsw_filter_mode`. The modes are listed under [Filtered search](../../search/vector-search.md#filtered-search). |
 | `column_filter` | `Optional[str]` | `None` | How the search tests a filter against the stored values, as `sdb_hnsw_column_filter`. The modes `"auto"`, `"fold"` and `"read"` are described under [Session settings](../../search/visibility-and-maintenance.md#session-settings). |
 
-A field left `None` is omitted, so SereneDB's own default applies: `-1` for the two numbers, which lets the engine choose, and `auto` for the two modes. Leave `filter_mode` and `column_filter` unset unless you are measuring: `auto` picks the mode for each search.
+A field left `None` is omitted, so SereneDB's own default applies: `-1` for the two numbers, which lets the engine choose, and `auto` for the two modes. Leave `filter_mode` and `column_filter` unset unless you are measuring: `auto` picks the mode for each search. Both accept bare words only -- anything else raises `ValueError` -- and the database decides which words are valid.
 
 ```python
 from langchain_serenedb import HNSWQueryOptions
@@ -376,7 +383,7 @@ The following are importable from `langchain_serenedb.indexes` but are not expor
 | Symbol | What it is |
 | :--- | :--- |
 | `BaseIndex` | Abstract dataclass behind `IVFIndex` and `HNSWIndex`; the extension point for a new index type. Subclasses implement `index_options()` and inherit `get_index_metric()`. |
-| `QueryOptions` | Abstract base of `IVFQueryOptions` and `HNSWQueryOptions`, declaring `to_parameter()` and `to_string()`. Its `index_type` names the index the options are for. |
+| `QueryOptions` | Abstract base of `IVFQueryOptions` and `HNSWQueryOptions`, declaring `to_parameter()` and `to_string()`. Its `index_type` names the index the options are for, or is `None` for options that suit any index. |
 | `StrategyMixin` | Supplies `operator`, `search_function` and `index_metric` to `DistanceStrategy`. |
 | `DEFAULT_DISTANCE_STRATEGY` | `DistanceStrategy.COSINE_DISTANCE`. |
 | `DEFAULT_INDEX_NAME_SUFFIX` | `"langchainvectorindex"` -- appended to the table name to derive the index name. |

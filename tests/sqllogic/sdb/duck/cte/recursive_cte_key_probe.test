@@ -10,7 +10,7 @@ statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
 statement ok
-PRAGMA explain_output='physical_only';
+SET explain_output='physical_only';
 
 # A canonical complete-key inner join uses the physical state probe.
 statement ok
@@ -91,13 +91,6 @@ SELECT * FROM t;
 NULL	2	0
 NULL	NULL	0
 
-# Executor-state reuse is not required for lookup correctness.
-statement ok
-SET debug_enable_caching_operators=false;
-
-statement ok
-RESET debug_enable_caching_operators;
-
 # Reused complete-key probe state rebinds to each nested recursive CTE hash table.
 statement ok
 SET threads=1;
@@ -153,13 +146,6 @@ SET disabled_optimizers='join_order,build_side_probe_side';
 
 statement ok
 RESET disabled_optimizers;
-
-# Caching-operator reuse is not required by the partial probe state.
-statement ok
-SET debug_enable_caching_operators=false;
-
-statement ok
-RESET debug_enable_caching_operators;
 
 # A key join's hidden recurring-state reference prevents its containing build from being retained across epochs.
 statement ok

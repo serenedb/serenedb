@@ -1,4 +1,28 @@
-#include "iresearch/core_functions/scalar/date_functions.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <absl/strings/ascii.h>
+
+#include <algorithm>
+#include <magic_enum/magic_enum.hpp>
+
 #include "iresearch/common/enums/date_part_specifier.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/operator/subtract.hpp"
@@ -6,459 +30,499 @@
 #include "iresearch/common/types/interval.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/vector_operations/ternary_executor.hpp"
+#include "iresearch/core_functions/scalar/date_functions.hpp"
+#include "iresearch/core_functions/scalar/date_part_reader.hpp"
+#include "iresearch/core_functions/scalar/zoned_date_functions.hpp"
+#include "iresearch/core_functions/scalar/zoned_timestamp.hpp"
+#include "iresearch/icu/icu_datefunc.hpp"
+#include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
-
-// This function is an implementation of the "period-crossing" date difference function from T-SQL
-// https://docs.microsoft.com/en-us/sql/t-sql/functions/datediff-transact-sql?view=sql-server-ver15
-
 namespace {
+
+constexpr int64_t MonthsPerPart(DatePartSpecifier part) {
+  switch (part) {
+    case DatePartSpecifier::MONTH:
+      return 1;
+    case DatePartSpecifier::QUARTER:
+      return Interval::MONTHS_PER_QUARTER;
+    case DatePartSpecifier::YEAR:
+    case DatePartSpecifier::ISOYEAR:
+      return Interval::MONTHS_PER_YEAR;
+    case DatePartSpecifier::DECADE:
+      return Interval::MONTHS_PER_DECADE;
+    case DatePartSpecifier::CENTURY:
+      return Interval::MONTHS_PER_CENTURY;
+    case DatePartSpecifier::MILLENNIUM:
+      return Interval::MONTHS_PER_MILLENIUM;
+    default:
+      return 0;
+  }
+}
+
+constexpr int64_t MicrosPerPart(DatePartSpecifier part) {
+  switch (part) {
+    case DatePartSpecifier::MICROSECONDS:
+      return 1;
+    case DatePartSpecifier::MILLISECONDS:
+      return Interval::MICROS_PER_MSEC;
+    case DatePartSpecifier::SECOND:
+      return Interval::MICROS_PER_SEC;
+    case DatePartSpecifier::MINUTE:
+      return Interval::MICROS_PER_MINUTE;
+    case DatePartSpecifier::HOUR:
+      return Interval::MICROS_PER_HOUR;
+    case DatePartSpecifier::DAY:
+      return Interval::MICROS_PER_DAY;
+    case DatePartSpecifier::WEEK:
+      return Interval::MICROS_PER_WEEK;
+    default:
+      return 0;
+  }
+}
+
+int64_t Subtract(int64_t end, int64_t start) {
+  return SubtractOperatorOverflowCheck::Operation<int64_t, int64_t, int64_t>(
+    end, start);
+}
+
+int64_t MonthNumber(date_t date) {
+  int32_t year, month, day;
+  Date::Convert(date, year, month, day);
+  return year * Interval::MONTHS_PER_YEAR + month - 1;
+}
+
+// This function is an implementation of the "period-crossing" date difference
+// function from T-SQL
+// https://docs.microsoft.com/en-us/sql/t-sql/functions/datediff-transact-sql?view=sql-server-ver15
 struct DateDiff {
-	template <class TA, class TB, class TR, class OP>
-	static inline void BinaryExecute(const Vector &left, const Vector &right, Vector &result) {
-		BinaryExecutor::Execute<TA, TB, TR>(left, right, result, [&](TA startdate, TB enddate) -> std::optional<TR> {
-			if (startdate.IsFinite() && enddate.IsFinite()) {
-				return OP::template Operation<TA, TB, TR>(startdate, enddate);
-			} else {
-				return std::nullopt;
-			}
-		});
-	}
+  static constexpr auto NAME = "DATEDIFF";
 
-	//	We need to truncate down, not towards 0
-	static inline int64_t Truncate(int64_t value, int64_t units) {
-		return (value + (value < 0)) / units - (value < 0);
-	}
-	static inline int64_t Diff(int64_t start, int64_t end, int64_t units) {
-		return Truncate(end, units) - Truncate(start, units);
-	}
+  template<DatePartSpecifier PART>
+  static constexpr bool CountsInstants() {
+    return MicrosPerPart(PART) > 0 &&
+           MicrosPerPart(PART) <= Interval::MICROS_PER_SEC;
+  }
 
-	struct YearOperator {
-		template <class TA, class TB, class TR>
-		static inline TR Operation(TA startdate, TB enddate) {
-			return Date::ExtractYear(enddate) - Date::ExtractYear(startdate);
-		}
-	};
+  template<DatePartSpecifier PART>
+  static int64_t Count(date_t start, date_t end) {
+    constexpr auto months = MonthsPerPart(PART);
+    constexpr auto micros = MicrosPerPart(PART);
+    if constexpr (PART == DatePartSpecifier::ISOYEAR) {
+      return Date::ExtractISOYearNumber(end) -
+             Date::ExtractISOYearNumber(start);
+    } else if constexpr (months >= Interval::MONTHS_PER_YEAR) {
+      constexpr auto years = months / Interval::MONTHS_PER_YEAR;
+      return Date::ExtractYear(end) / years - Date::ExtractYear(start) / years;
+    } else if constexpr (months > 0) {
+      return MonthNumber(end) / months - MonthNumber(start) / months;
+    } else if constexpr (micros >= Interval::MICROS_PER_SEC) {
+      const auto days = int64_t(end.days) - int64_t(start.days);
+      if constexpr (PART == DatePartSpecifier::WEEK) {
+        // Weeks do not count Monday crossings, just distance
+        return days / Interval::DAYS_PER_WEEK;
+      } else {
+        return days * (Interval::MICROS_PER_DAY / micros);
+      }
+    } else {
+      return Subtract(Date::EpochMicroseconds(end) / micros,
+                      Date::EpochMicroseconds(start) / micros);
+    }
+  }
 
-	struct MonthOperator {
-		template <class TA, class TB, class TR>
-		static inline TR Operation(TA startdate, TB enddate) {
-			int32_t start_year, start_month, start_day;
-			Date::Convert(startdate, start_year, start_month, start_day);
-			int32_t end_year, end_month, end_day;
-			Date::Convert(enddate, end_year, end_month, end_day);
+  template<DatePartSpecifier PART>
+  static int64_t Count(timestamp_t start, timestamp_t end) {
+    constexpr auto micros = MicrosPerPart(PART);
+    if constexpr (PART == DatePartSpecifier::MICROSECONDS) {
+      return Subtract(end.value, start.value);
+    } else if constexpr (micros > 0 && micros < Interval::MICROS_PER_DAY) {
+      return Truncate(end.value, micros) - Truncate(start.value, micros);
+    } else {
+      return Count<PART>(Timestamp::GetDate(start), Timestamp::GetDate(end));
+    }
+  }
 
-			return (end_year * 12 + end_month - 1) - (start_year * 12 + start_month - 1);
-		}
-	};
+  template<DatePartSpecifier PART>
+  static int64_t Count(const LocalTimestamp& start, const LocalTimestamp& end) {
+    return Count<PART>(start.date, end.date);
+  }
 
-	struct DayOperator {
-		template <class TA, class TB, class TR>
-		static inline TR Operation(TA startdate, TB enddate) {
-			return TR(Date::EpochDays(enddate)) - TR(Date::EpochDays(startdate));
-		}
-	};
+  template<DatePartSpecifier PART>
+  static int64_t Count(const ZonedTimestamp& start, const ZonedTimestamp& end) {
+    constexpr auto micros = MicrosPerPart(PART);
+    if constexpr (micros > 0 && micros < Interval::MICROS_PER_DAY) {
+      const auto shift =
+        start.PastUnitStart(micros) - end.PastUnitStart(micros);
+      int64_t elapsed;
+      if (!TrySubtractOperator::Operation(end.instant.value,
+                                          start.instant.value, elapsed) ||
+          !TryAddOperator::Operation(elapsed, shift, elapsed)) [[unlikely]] {
+        return static_cast<int64_t>(
+          (__int128(end.instant.value) - start.instant.value + shift) / micros);
+      }
+      return elapsed / micros;
+    } else {
+      return Count<PART>(start.date, end.date);
+    }
+  }
 
-	struct DecadeOperator {
-		template <class TA, class TB, class TR>
-		static inline TR Operation(TA startdate, TB enddate) {
-			return Date::ExtractYear(enddate) / 10 - Date::ExtractYear(startdate) / 10;
-		}
-	};
+  template<DatePartSpecifier PART>
+  static int64_t Count(dtime_t start, dtime_t end) {
+    constexpr auto micros = MicrosPerPart(PART);
+    return end.value / micros - start.value / micros;
+  }
 
-	struct CenturyOperator {
-		template <class TA, class TB, class TR>
-		static inline TR Operation(TA startdate, TB enddate) {
-			return Date::ExtractYear(enddate) / 100 - Date::ExtractYear(startdate) / 100;
-		}
-	};
-
-	struct MilleniumOperator {
-		template <class TA, class TB, class TR>
-		static inline TR Operation(TA startdate, TB enddate) {
-			return Date::ExtractYear(enddate) / 1000 - Date::ExtractYear(startdate) / 1000;
-		}
-	};
-
-	struct QuarterOperator {
-		template <class TA, class TB, class TR>
-		static inline TR Operation(TA startdate, TB enddate) {
-			int32_t start_year, start_month, start_day;
-			Date::Convert(startdate, start_year, start_month, start_day);
-			int32_t end_year, end_month, end_day;
-			Date::Convert(enddate, end_year, end_month, end_day);
-
-			return (end_year * 12 + end_month - 1) / Interval::MONTHS_PER_QUARTER -
-			       (start_year * 12 + start_month - 1) / Interval::MONTHS_PER_QUARTER;
-		}
-	};
-
-	struct WeekOperator {
-		template <class TA, class TB, class TR>
-		static inline TR Operation(TA startdate, TB enddate) {
-			//	Weeks do not count Monday crossings, just distance
-			return (TR(enddate.days) - TR(startdate.days)) / Interval::DAYS_PER_WEEK;
-		}
-	};
-
-	struct ISOYearOperator {
-		template <class TA, class TB, class TR>
-		static inline TR Operation(TA startdate, TB enddate) {
-			return Date::ExtractISOYearNumber(enddate) - Date::ExtractISOYearNumber(startdate);
-		}
-	};
-
-	struct MicrosecondsOperator {
-		template <class TA, class TB, class TR>
-		static inline TR Operation(TA startdate, TB enddate) {
-			const auto start = Date::EpochMicroseconds(startdate);
-			const auto end = Date::EpochMicroseconds(enddate);
-			return SubtractOperatorOverflowCheck::Operation<int64_t, int64_t, int64_t>(end, start);
-		}
-	};
-
-	struct MillisecondsOperator {
-		template <class TA, class TB, class TR>
-		static inline TR Operation(TA startdate, TB enddate) {
-			return Date::EpochMicroseconds(enddate) / Interval::MICROS_PER_MSEC -
-			       Date::EpochMicroseconds(startdate) / Interval::MICROS_PER_MSEC;
-		}
-	};
-
-	struct SecondsOperator {
-		template <class TA, class TB, class TR>
-		static inline TR Operation(TA startdate, TB enddate) {
-			return Date::Epoch(enddate) - Date::Epoch(startdate);
-		}
-	};
-
-	struct MinutesOperator {
-		template <class TA, class TB, class TR>
-		static inline TR Operation(TA startdate, TB enddate) {
-			return Date::Epoch(enddate) / Interval::SECS_PER_MINUTE -
-			       Date::Epoch(startdate) / Interval::SECS_PER_MINUTE;
-		}
-	};
-
-	struct HoursOperator {
-		template <class TA, class TB, class TR>
-		static inline TR Operation(TA startdate, TB enddate) {
-			return Date::Epoch(enddate) / Interval::SECS_PER_HOUR - Date::Epoch(startdate) / Interval::SECS_PER_HOUR;
-		}
-	};
+ private:
+  // We need to truncate down, not towards 0
+  static int64_t Truncate(int64_t value, int64_t units) {
+    return (value + (value < 0)) / units - (value < 0);
+  }
 };
 
-// TIMESTAMP specialisations
-template <>
-int64_t DateDiff::YearOperator::Operation(timestamp_t startdate, timestamp_t enddate) {
-	return YearOperator::Operation<date_t, date_t, int64_t>(Timestamp::GetDate(startdate), Timestamp::GetDate(enddate));
-}
+struct DateSub {
+  static constexpr auto NAME = "DATESUB";
 
-template <>
-int64_t DateDiff::MonthOperator::Operation(timestamp_t startdate, timestamp_t enddate) {
-	return MonthOperator::Operation<date_t, date_t, int64_t>(Timestamp::GetDate(startdate),
-	                                                         Timestamp::GetDate(enddate));
-}
+  template<DatePartSpecifier PART>
+  static constexpr bool CountsInstants() {
+    return MicrosPerPart(PART) > 0 &&
+           MicrosPerPart(PART) < Interval::MICROS_PER_DAY;
+  }
 
-template <>
-int64_t DateDiff::DayOperator::Operation(timestamp_t startdate, timestamp_t enddate) {
-	return DayOperator::Operation<date_t, date_t, int64_t>(Timestamp::GetDate(startdate), Timestamp::GetDate(enddate));
-}
+  template<DatePartSpecifier PART>
+  static int64_t Count(timestamp_t start, timestamp_t end) {
+    if constexpr (MonthsPerPart(PART) > 0) {
+      return Count<PART>(LocalTimestamp(start.value, 0),
+                         LocalTimestamp(end.value, 0));
+    } else {
+      return Subtract(end.value, start.value) / MicrosPerPart(PART);
+    }
+  }
 
-template <>
-int64_t DateDiff::DecadeOperator::Operation(timestamp_t startdate, timestamp_t enddate) {
-	return DecadeOperator::Operation<date_t, date_t, int64_t>(Timestamp::GetDate(startdate),
-	                                                          Timestamp::GetDate(enddate));
-}
+  template<DatePartSpecifier PART>
+  static int64_t Count(const LocalTimestamp& start, const LocalTimestamp& end) {
+    if constexpr (MonthsPerPart(PART) > 0) {
+      return CompleteMonths(start, end) / MonthsPerPart(PART);
+    } else {
+      return CompleteDays(start, end) /
+             (MicrosPerPart(PART) / Interval::MICROS_PER_DAY);
+    }
+  }
 
-template <>
-int64_t DateDiff::CenturyOperator::Operation(timestamp_t startdate, timestamp_t enddate) {
-	return CenturyOperator::Operation<date_t, date_t, int64_t>(Timestamp::GetDate(startdate),
-	                                                           Timestamp::GetDate(enddate));
-}
+  template<DatePartSpecifier PART>
+  static int64_t Count(date_t start, date_t end) {
+    return Count<PART>(Timestamp::FromDatetime(start, dtime_t(0)),
+                       Timestamp::FromDatetime(end, dtime_t(0)));
+  }
 
-template <>
-int64_t DateDiff::MilleniumOperator::Operation(timestamp_t startdate, timestamp_t enddate) {
-	return MilleniumOperator::Operation<date_t, date_t, int64_t>(Timestamp::GetDate(startdate),
-	                                                             Timestamp::GetDate(enddate));
-}
+  template<DatePartSpecifier PART>
+  static int64_t Count(dtime_t start, dtime_t end) {
+    return (end.value - start.value) / MicrosPerPart(PART);
+  }
 
-template <>
-int64_t DateDiff::QuarterOperator::Operation(timestamp_t startdate, timestamp_t enddate) {
-	return QuarterOperator::Operation<date_t, date_t, int64_t>(Timestamp::GetDate(startdate),
-	                                                           Timestamp::GetDate(enddate));
-}
+ private:
+  static int64_t CompleteDays(const LocalTimestamp& start,
+                              const LocalTimestamp& end) {
+    const auto days = int64_t(end.date.days) - int64_t(start.date.days);
+    return days - (days > 0 && end.time < start.time) +
+           (days < 0 && end.time > start.time);
+  }
 
-template <>
-int64_t DateDiff::WeekOperator::Operation(timestamp_t startdate, timestamp_t enddate) {
-	return WeekOperator::Operation<date_t, date_t, int64_t>(Timestamp::GetDate(startdate), Timestamp::GetDate(enddate));
-}
-
-template <>
-int64_t DateDiff::ISOYearOperator::Operation(timestamp_t startdate, timestamp_t enddate) {
-	return ISOYearOperator::Operation<date_t, date_t, int64_t>(Timestamp::GetDate(startdate),
-	                                                           Timestamp::GetDate(enddate));
-}
-
-template <>
-int64_t DateDiff::MicrosecondsOperator::Operation(timestamp_t startdate, timestamp_t enddate) {
-	const auto start = Timestamp::GetEpochMicroSeconds(startdate);
-	const auto end = Timestamp::GetEpochMicroSeconds(enddate);
-	return SubtractOperatorOverflowCheck::Operation<int64_t, int64_t, int64_t>(end, start);
-}
-
-template <>
-int64_t DateDiff::MillisecondsOperator::Operation(timestamp_t startdate, timestamp_t enddate) {
-	D_ASSERT(startdate.IsFinite());
-	D_ASSERT(enddate.IsFinite());
-	return Diff(startdate.value, enddate.value, Interval::MICROS_PER_MSEC);
-}
-
-template <>
-int64_t DateDiff::SecondsOperator::Operation(timestamp_t startdate, timestamp_t enddate) {
-	D_ASSERT(startdate.IsFinite());
-	D_ASSERT(enddate.IsFinite());
-	return Diff(startdate.value, enddate.value, Interval::MICROS_PER_SEC);
-}
-
-template <>
-int64_t DateDiff::MinutesOperator::Operation(timestamp_t startdate, timestamp_t enddate) {
-	D_ASSERT(startdate.IsFinite());
-	D_ASSERT(enddate.IsFinite());
-	return Diff(startdate.value, enddate.value, Interval::MICROS_PER_MINUTE);
-}
-
-template <>
-int64_t DateDiff::HoursOperator::Operation(timestamp_t startdate, timestamp_t enddate) {
-	D_ASSERT(startdate.IsFinite());
-	D_ASSERT(enddate.IsFinite());
-	return Diff(startdate.value, enddate.value, Interval::MICROS_PER_HOUR);
-}
-
-// TIME specialisations
-template <>
-int64_t DateDiff::YearOperator::Operation(dtime_t startdate, dtime_t enddate) {
-	throw NotImplementedException("\"time\" units \"year\" not recognized");
-}
-
-template <>
-int64_t DateDiff::MonthOperator::Operation(dtime_t startdate, dtime_t enddate) {
-	throw NotImplementedException("\"time\" units \"month\" not recognized");
-}
-
-template <>
-int64_t DateDiff::DayOperator::Operation(dtime_t startdate, dtime_t enddate) {
-	throw NotImplementedException("\"time\" units \"day\" not recognized");
-}
-
-template <>
-int64_t DateDiff::DecadeOperator::Operation(dtime_t startdate, dtime_t enddate) {
-	throw NotImplementedException("\"time\" units \"decade\" not recognized");
-}
-
-template <>
-int64_t DateDiff::CenturyOperator::Operation(dtime_t startdate, dtime_t enddate) {
-	throw NotImplementedException("\"time\" units \"century\" not recognized");
-}
-
-template <>
-int64_t DateDiff::MilleniumOperator::Operation(dtime_t startdate, dtime_t enddate) {
-	throw NotImplementedException("\"time\" units \"millennium\" not recognized");
-}
-
-template <>
-int64_t DateDiff::QuarterOperator::Operation(dtime_t startdate, dtime_t enddate) {
-	throw NotImplementedException("\"time\" units \"quarter\" not recognized");
-}
-
-template <>
-int64_t DateDiff::WeekOperator::Operation(dtime_t startdate, dtime_t enddate) {
-	throw NotImplementedException("\"time\" units \"week\" not recognized");
-}
-
-template <>
-int64_t DateDiff::ISOYearOperator::Operation(dtime_t startdate, dtime_t enddate) {
-	throw NotImplementedException("\"time\" units \"isoyear\" not recognized");
-}
-
-template <>
-int64_t DateDiff::MicrosecondsOperator::Operation(dtime_t startdate, dtime_t enddate) {
-	return enddate.value - startdate.value;
-}
-
-template <>
-int64_t DateDiff::MillisecondsOperator::Operation(dtime_t startdate, dtime_t enddate) {
-	return enddate.value / Interval::MICROS_PER_MSEC - startdate.value / Interval::MICROS_PER_MSEC;
-}
-
-template <>
-int64_t DateDiff::SecondsOperator::Operation(dtime_t startdate, dtime_t enddate) {
-	return enddate.value / Interval::MICROS_PER_SEC - startdate.value / Interval::MICROS_PER_SEC;
-}
-
-template <>
-int64_t DateDiff::MinutesOperator::Operation(dtime_t startdate, dtime_t enddate) {
-	return enddate.value / Interval::MICROS_PER_MINUTE - startdate.value / Interval::MICROS_PER_MINUTE;
-}
-
-template <>
-int64_t DateDiff::HoursOperator::Operation(dtime_t startdate, dtime_t enddate) {
-	return enddate.value / Interval::MICROS_PER_HOUR - startdate.value / Interval::MICROS_PER_HOUR;
-}
-
-template <typename TA, typename TB, typename TR>
-int64_t DifferenceDates(DatePartSpecifier type, TA startdate, TB enddate) {
-	switch (type) {
-	case DatePartSpecifier::YEAR:
-		return DateDiff::YearOperator::template Operation<TA, TB, TR>(startdate, enddate);
-	case DatePartSpecifier::MONTH:
-		return DateDiff::MonthOperator::template Operation<TA, TB, TR>(startdate, enddate);
-	case DatePartSpecifier::DAY:
-	case DatePartSpecifier::DOW:
-	case DatePartSpecifier::ISODOW:
-	case DatePartSpecifier::DOY:
-	case DatePartSpecifier::JULIAN_DAY:
-		return DateDiff::DayOperator::template Operation<TA, TB, TR>(startdate, enddate);
-	case DatePartSpecifier::DECADE:
-		return DateDiff::DecadeOperator::template Operation<TA, TB, TR>(startdate, enddate);
-	case DatePartSpecifier::CENTURY:
-		return DateDiff::CenturyOperator::template Operation<TA, TB, TR>(startdate, enddate);
-	case DatePartSpecifier::MILLENNIUM:
-		return DateDiff::MilleniumOperator::template Operation<TA, TB, TR>(startdate, enddate);
-	case DatePartSpecifier::QUARTER:
-		return DateDiff::QuarterOperator::template Operation<TA, TB, TR>(startdate, enddate);
-	case DatePartSpecifier::WEEK:
-	case DatePartSpecifier::YEARWEEK:
-		return DateDiff::WeekOperator::template Operation<TA, TB, TR>(startdate, enddate);
-	case DatePartSpecifier::ISOYEAR:
-		return DateDiff::ISOYearOperator::template Operation<TA, TB, TR>(startdate, enddate);
-	case DatePartSpecifier::MICROSECONDS:
-		return DateDiff::MicrosecondsOperator::template Operation<TA, TB, TR>(startdate, enddate);
-	case DatePartSpecifier::MILLISECONDS:
-		return DateDiff::MillisecondsOperator::template Operation<TA, TB, TR>(startdate, enddate);
-	case DatePartSpecifier::SECOND:
-	case DatePartSpecifier::EPOCH:
-		return DateDiff::SecondsOperator::template Operation<TA, TB, TR>(startdate, enddate);
-	case DatePartSpecifier::MINUTE:
-		return DateDiff::MinutesOperator::template Operation<TA, TB, TR>(startdate, enddate);
-	case DatePartSpecifier::HOUR:
-		return DateDiff::HoursOperator::template Operation<TA, TB, TR>(startdate, enddate);
-	default:
-		throw NotImplementedException("Specifier type not implemented for DATEDIFF");
-	}
-}
-
-struct DateDiffTernaryOperator {
-	template <typename TS, typename TA, typename TB, typename TR>
-	static inline std::optional<TR> Operation(TS part, TA startdate, TB enddate) {
-		if (startdate.IsFinite() && enddate.IsFinite()) {
-			return DifferenceDates<TA, TB, TR>(GetDatePartSpecifier(part.AsView()), startdate, enddate);
-		} else {
-			return std::nullopt;
-		}
-	}
+  static int64_t CompleteMonths(const LocalTimestamp& start,
+                                const LocalTimestamp& end) {
+    if (start.date > end.date ||
+        (start.date == end.date && start.time > end.time)) {
+      return -CompleteMonths(end, start);
+    }
+    int32_t start_year, start_month, start_day;
+    int32_t end_year, end_month, end_day;
+    Date::Convert(start.date, start_year, start_month, start_day);
+    Date::Convert(end.date, end_year, end_month, end_day);
+    const bool ends_month = end_day == Date::MonthDays(end_year, end_month);
+    if (ends_month) {
+      start_day = std::min(start_day, end_day);
+    }
+    const bool incomplete =
+      end_day < start_day || (end_day == start_day && end.time < start.time);
+    return (int64_t(end_year) - start_year) * Interval::MONTHS_PER_YEAR +
+           end_month - start_month - incomplete;
+  }
 };
 
-template <typename TA, typename TB, typename TR>
-void DateDiffBinaryExecutor(DatePartSpecifier type, const Vector &left, const Vector &right, Vector &result) {
-	switch (type) {
-	case DatePartSpecifier::YEAR:
-		DateDiff::BinaryExecute<TA, TB, TR, DateDiff::YearOperator>(left, right, result);
-		break;
-	case DatePartSpecifier::MONTH:
-		DateDiff::BinaryExecute<TA, TB, TR, DateDiff::MonthOperator>(left, right, result);
-		break;
-	case DatePartSpecifier::DAY:
-	case DatePartSpecifier::DOW:
-	case DatePartSpecifier::ISODOW:
-	case DatePartSpecifier::DOY:
-	case DatePartSpecifier::JULIAN_DAY:
-		DateDiff::BinaryExecute<TA, TB, TR, DateDiff::DayOperator>(left, right, result);
-		break;
-	case DatePartSpecifier::DECADE:
-		DateDiff::BinaryExecute<TA, TB, TR, DateDiff::DecadeOperator>(left, right, result);
-		break;
-	case DatePartSpecifier::CENTURY:
-		DateDiff::BinaryExecute<TA, TB, TR, DateDiff::CenturyOperator>(left, right, result);
-		break;
-	case DatePartSpecifier::MILLENNIUM:
-		DateDiff::BinaryExecute<TA, TB, TR, DateDiff::MilleniumOperator>(left, right, result);
-		break;
-	case DatePartSpecifier::QUARTER:
-		DateDiff::BinaryExecute<TA, TB, TR, DateDiff::QuarterOperator>(left, right, result);
-		break;
-	case DatePartSpecifier::WEEK:
-	case DatePartSpecifier::YEARWEEK:
-		DateDiff::BinaryExecute<TA, TB, TR, DateDiff::WeekOperator>(left, right, result);
-		break;
-	case DatePartSpecifier::ISOYEAR:
-		DateDiff::BinaryExecute<TA, TB, TR, DateDiff::ISOYearOperator>(left, right, result);
-		break;
-	case DatePartSpecifier::MICROSECONDS:
-		DateDiff::BinaryExecute<TA, TB, TR, DateDiff::MicrosecondsOperator>(left, right, result);
-		break;
-	case DatePartSpecifier::MILLISECONDS:
-		DateDiff::BinaryExecute<TA, TB, TR, DateDiff::MillisecondsOperator>(left, right, result);
-		break;
-	case DatePartSpecifier::SECOND:
-	case DatePartSpecifier::EPOCH:
-		DateDiff::BinaryExecute<TA, TB, TR, DateDiff::SecondsOperator>(left, right, result);
-		break;
-	case DatePartSpecifier::MINUTE:
-		DateDiff::BinaryExecute<TA, TB, TR, DateDiff::MinutesOperator>(left, right, result);
-		break;
-	case DatePartSpecifier::HOUR:
-		DateDiff::BinaryExecute<TA, TB, TR, DateDiff::HoursOperator>(left, right, result);
-		break;
-	default:
-		throw NotImplementedException("Specifier type not implemented for DATEDIFF");
-	}
+void CompletePartsRange(int64_t fewest_months, int64_t most_months,
+                        int64_t months_per_part, int64_t& min, int64_t& max) {
+  min = (fewest_months - (fewest_months > 0)) / months_per_part;
+  max = (most_months + (most_months < 0)) / months_per_part;
 }
 
-template <typename T>
-void DateDiffFunction(DataChunk &args, ExpressionState &state, Vector &result) {
-	D_ASSERT(args.ColumnCount() == 3);
-	const auto &part_arg = args.data[0];
-	const auto &start_arg = args.data[1];
-	const auto &end_arg = args.data[2];
+struct PlainCount {
+  template<typename Counter, DatePartSpecifier PART, typename T>
+  int64_t Operation(T start, T end) const {
+    constexpr auto micros = MicrosPerPart(PART);
+    if constexpr (std::is_same_v<T, dtime_t> &&
+                  (micros == 0 || micros >= Interval::MICROS_PER_DAY)) {
+      throw NotImplementedException(
+        "\"time\" units \"%s\" not recognized",
+        absl::AsciiStrToLower(magic_enum::enum_name(PART)));
+    } else {
+      return Counter::template Count<PART>(start, end);
+    }
+  }
+};
 
-	if (part_arg.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-		// Common case of constant part.
-		if (ConstantVector::IsNull(part_arg)) {
-			throw InternalException("DateDiff called with constant NULL part");
-		}
-		const auto type = GetDatePartSpecifier(ConstantVector::GetData<string_t>(part_arg)->GetString());
-		DateDiffBinaryExecutor<T, T, int64_t>(type, start_arg, end_arg, result);
-	} else {
-		TernaryExecutor::Execute<string_t, T, T, int64_t>(part_arg, start_arg, end_arg, result,
-		                                                  DateDiffTernaryOperator::Operation<string_t, T, T, int64_t>);
-	}
+struct ZonedCount {
+  template<typename Counter, DatePartSpecifier PART, typename T>
+  int64_t Operation(T start_p, T end_p) const {
+    const auto start = ZonedTimestamp::Instant(start_p);
+    const auto end = ZonedTimestamp::Instant(end_p);
+    if constexpr (Counter::template CountsInstants<PART>()) {
+      return Counter::template Count<PART>(timestamp_t(start.value),
+                                           timestamp_t(end.value));
+    } else {
+      return Counter::template Count<PART>(ZonedTimestamp(start, zone),
+                                           ZonedTimestamp(end, zone));
+    }
+  }
+
+  const TimestampTzZone* zone;
+};
+
+template<typename Counter, typename Visitor>
+auto VisitCountedPart(DatePartSpecifier part, Visitor&& visit) {
+  using enum DatePartSpecifier;
+  switch (part) {
+    case YEAR:
+      return visit(std::integral_constant<DatePartSpecifier, YEAR>());
+    case MONTH:
+      return visit(std::integral_constant<DatePartSpecifier, MONTH>());
+    case DAY:
+    case DOW:
+    case ISODOW:
+    case DOY:
+    case JULIAN_DAY:
+      return visit(std::integral_constant<DatePartSpecifier, DAY>());
+    case DECADE:
+      return visit(std::integral_constant<DatePartSpecifier, DECADE>());
+    case CENTURY:
+      return visit(std::integral_constant<DatePartSpecifier, CENTURY>());
+    case MILLENNIUM:
+      return visit(std::integral_constant<DatePartSpecifier, MILLENNIUM>());
+    case QUARTER:
+      return visit(std::integral_constant<DatePartSpecifier, QUARTER>());
+    case WEEK:
+    case YEARWEEK:
+      return visit(std::integral_constant<DatePartSpecifier, WEEK>());
+    case ISOYEAR:
+      return visit(std::integral_constant<DatePartSpecifier, ISOYEAR>());
+    case MICROSECONDS:
+      return visit(std::integral_constant<DatePartSpecifier, MICROSECONDS>());
+    case MILLISECONDS:
+      return visit(std::integral_constant<DatePartSpecifier, MILLISECONDS>());
+    case SECOND:
+    case EPOCH:
+      return visit(std::integral_constant<DatePartSpecifier, SECOND>());
+    case MINUTE:
+      return visit(std::integral_constant<DatePartSpecifier, MINUTE>());
+    case HOUR:
+      return visit(std::integral_constant<DatePartSpecifier, HOUR>());
+    default:
+      throw NotImplementedException("Specifier type not implemented for %s",
+                                    Counter::NAME);
+  }
 }
 
-} // namespace
+template<typename Counter, typename T, typename COUNT>
+void CountParts(DataChunk& args, Vector& result, COUNT count) {
+  D_ASSERT(args.ColumnCount() == 3);
+  const auto& part_arg = args.data[0];
+  const auto& start_arg = args.data[1];
+  const auto& end_arg = args.data[2];
 
-// Names the "part,startdate,enddate" triple shared by date_diff's per-type overloads.
-static ScalarFunction NamePartStartEndArguments(ScalarFunction fun, const LogicalType &type) {
-	fun.GetSignature()
-	    .AddParameter("part", LogicalType::VARCHAR)
-	    .AddParameter("startdate", type)
-	    .AddParameter("enddate", type);
-	return fun;
+  if (part_arg.GetVectorType() != VectorType::CONSTANT_VECTOR) {
+    DatePartReader parts;
+    TernaryExecutor::Execute<string_t, T, T, int64_t>(
+      part_arg, start_arg, end_arg, result,
+      [&](string_t name, T start, T end) -> std::optional<int64_t> {
+        if (!start.IsFinite() || !end.IsFinite()) {
+          return std::nullopt;
+        }
+        return VisitCountedPart<Counter>(parts.Read(name), [&](auto part) {
+          return count.template Operation<Counter, decltype(part)::value>(start,
+                                                                          end);
+        });
+      });
+    return;
+  }
+
+  // Common case of constant part.
+  if (ConstantVector::IsNull(part_arg)) {
+    throw InternalException("%s called with constant NULL part", Counter::NAME);
+  }
+  const auto name = *ConstantVector::GetData<string_t>(part_arg);
+  VisitCountedPart<Counter>(
+    GetDatePartSpecifier(name.AsView()), [&](auto part) {
+      BinaryExecutor::Execute<T, T, int64_t>(
+        start_arg, end_arg, result,
+        [count](T start, T end) -> std::optional<int64_t> {
+          if (!start.IsFinite() || !end.IsFinite()) {
+            return std::nullopt;
+          }
+          return count.template Operation<Counter, decltype(part)::value>(start,
+                                                                          end);
+        });
+    });
+}
+
+template<typename Counter, typename T>
+void CountPartsFunction(DataChunk& args, ExpressionState&, Vector& result) {
+  CountParts<Counter, T>(args, result, PlainCount());
+}
+
+template<typename Counter, typename T>
+void CountZonedPartsFunction(DataChunk& args, ExpressionState& state,
+                             Vector& result) {
+  const auto& info = downCast<ICUDateFunc::BindData>(
+    *downCast<BoundFunctionExpression>(state.expr).BindInfo());
+  CountParts<Counter, T>(args, result, ZonedCount{info.zone.get()});
+}
+
+template<typename Counter>
+scalar_function_t ZonedFunction(LogicalTypeId type) {
+  if (type == LogicalTypeId::TIMESTAMP_TZ_NS) {
+    return CountZonedPartsFunction<Counter, timestamp_tz_ns_t>;
+  }
+  return CountZonedPartsFunction<Counter, timestamp_tz_t>;
+}
+
+template<typename Counter, DatePartSpecifier PART, typename T>
+std::unique_ptr<BaseStatistics> PropagateZonedCount(
+  ClientContext&, FunctionStatisticsInput& input) {
+  const auto* zone =
+    downCast<ICUDateFunc::BindData>(*input.bind_data).zone.get();
+  const auto start = LocalRange::TryGet<T>(input.child_stats[1], zone);
+  const auto end = LocalRange::TryGet<T>(input.child_stats[2], zone);
+  if (!start || !end) {
+    return nullptr;
+  }
+  int64_t min;
+  int64_t max;
+  if constexpr (constexpr auto micros = MicrosPerPart(PART);
+                micros > 0 && micros < Interval::MICROS_PER_DAY) {
+    int64_t first_start;
+    int64_t last_start;
+    int64_t first_end;
+    int64_t last_end;
+    if (!start->TryUnitStarts(micros, first_start, last_start) ||
+        !end->TryUnitStarts(micros, first_end, last_end) ||
+        !TrySubtractOperator::Operation(first_end, last_start, min) ||
+        !TrySubtractOperator::Operation(last_end, first_start, max)) {
+      return nullptr;
+    }
+    min /= micros;
+    max /= micros;
+  } else if constexpr (std::is_same_v<Counter, DateSub> &&
+                       MonthsPerPart(PART) > 0) {
+    CompletePartsRange(
+      MonthNumber(end->min.date) - MonthNumber(start->max.date),
+      MonthNumber(end->max.date) - MonthNumber(start->min.date),
+      MonthsPerPart(PART), min, max);
+  } else {
+    min = Counter::template Count<PART>(start->max, end->min);
+    max = Counter::template Count<PART>(start->min, end->max);
+  }
+  auto result = NumericStats::CreateEmpty(LogicalType::BIGINT);
+  NumericStats::SetMin(result, min);
+  NumericStats::SetMax(result, max);
+  result.CombineValidity(input.child_stats[1], input.child_stats[2]);
+  return result.ToUnique();
+}
+
+template<typename Counter>
+function_statistics_t ZonedStatistics(DatePartSpecifier part,
+                                      LogicalTypeId type) {
+  return VisitCountedPart<Counter>(
+    part, [type](auto tag) -> function_statistics_t {
+      constexpr auto PART = decltype(tag)::value;
+      if constexpr (Counter::template CountsInstants<PART>()) {
+        return nullptr;
+      } else if (type == LogicalTypeId::TIMESTAMP_TZ_NS) {
+        return PropagateZonedCount<Counter, PART, timestamp_tz_ns_t>;
+      } else {
+        return PropagateZonedCount<Counter, PART, timestamp_tz_t>;
+      }
+    });
+}
+
+template<typename Counter>
+int64_t CountZonedPart(DatePartSpecifier part, timestamp_tz_t start,
+                       timestamp_tz_t end, const TimestampTzZone* zone) {
+  return VisitCountedPart<Counter>(part, [&](auto tag) {
+    return ZonedCount{zone}.template Operation<Counter, decltype(tag)::value>(
+      start, end);
+  });
+}
+
+template<typename Counter, typename T>
+ScalarFunction MakeCountFunction(const LogicalType& type) {
+  ScalarFunction function({}, LogicalType::BIGINT,
+                          CountPartsFunction<Counter, T>);
+  function.GetSignature()
+    .AddParameter("part", LogicalType::VARCHAR)
+    .AddParameter("startdate", type)
+    .AddParameter("enddate", type);
+  return function;
+}
+
+template<typename Counter>
+ScalarFunctionSet MakeCountFunctions(Identifier name) {
+  ScalarFunctionSet functions(std::move(name));
+  functions.AddFunction(MakeCountFunction<Counter, date_t>(LogicalType::DATE));
+  functions.AddFunction(
+    MakeCountFunction<Counter, timestamp_t>(LogicalType::TIMESTAMP));
+  functions.AddFunction(MakeCountFunction<Counter, dtime_t>(LogicalType::TIME));
+  // throws for unsupported date parts, and when the difference overflows
+  functions.SetFallible();
+  functions.SetArgProperties(1, ArgProperties().NonIncreasing());
+  functions.SetArgProperties(2, ArgProperties().NonDecreasing());
+  return functions;
+}
+
+}  // namespace
+
+scalar_function_t ZonedDateDiff::Function(LogicalTypeId type) {
+  return ZonedFunction<DateDiff>(type);
+}
+
+function_statistics_t ZonedDateDiff::Statistics(DatePartSpecifier part,
+                                                LogicalTypeId type) {
+  return ZonedStatistics<DateDiff>(part, type);
+}
+
+int64_t ZonedDateDiff::Count(DatePartSpecifier part, timestamp_tz_t start,
+                             timestamp_tz_t end, const TimestampTzZone* zone) {
+  return CountZonedPart<DateDiff>(part, start, end, zone);
+}
+
+scalar_function_t ZonedDateSub::Function(LogicalTypeId type) {
+  return ZonedFunction<DateSub>(type);
+}
+
+function_statistics_t ZonedDateSub::Statistics(DatePartSpecifier part,
+                                               LogicalTypeId type) {
+  return ZonedStatistics<DateSub>(part, type);
+}
+
+int64_t ZonedDateSub::Count(DatePartSpecifier part, timestamp_tz_t start,
+                            timestamp_tz_t end, const TimestampTzZone* zone) {
+  return CountZonedPart<DateSub>(part, start, end, zone);
 }
 
 ScalarFunctionSet DateDiffFun::GetFunctions() {
-	ScalarFunctionSet date_diff("date_diff");
-	date_diff.AddFunction(NamePartStartEndArguments(ScalarFunction({}, LogicalType::BIGINT, DateDiffFunction<date_t>),
-	                                                LogicalType::DATE));
-	date_diff.AddFunction(NamePartStartEndArguments(
-	    ScalarFunction({}, LogicalType::BIGINT, DateDiffFunction<timestamp_t>), LogicalType::TIMESTAMP));
-	date_diff.AddFunction(NamePartStartEndArguments(ScalarFunction({}, LogicalType::BIGINT, DateDiffFunction<dtime_t>),
-	                                                LogicalType::TIME));
-	// throws for unsupported date parts, and when the difference overflows
-	date_diff.SetFallible();
-	date_diff.SetArgProperties(1, ArgProperties().NonIncreasing());
-	date_diff.SetArgProperties(2, ArgProperties().NonDecreasing());
-	return date_diff;
+  return MakeCountFunctions<DateDiff>("date_diff");
 }
 
-} // namespace duckdb
+ScalarFunctionSet DateSubFun::GetFunctions() {
+  return MakeCountFunctions<DateSub>("date_sub");
+}
+
+}  // namespace duckdb

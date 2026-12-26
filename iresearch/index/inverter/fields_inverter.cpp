@@ -41,9 +41,8 @@ std::span<const doc_id_t> SlotDocs(const std::vector<doc_id_t>& docs,
     return docs;
   }
   remapped.resize(docs.size());
-  absl::c_transform(docs, remapped.begin(), [&](doc_id_t doc) {
-    return order.NewDoc(doc - doc_limits::min());
-  });
+  absl::c_transform(docs, remapped.begin(),
+                    [&](doc_id_t doc) { return order.NewDoc(doc); });
   absl::c_sort(remapped);
   return remapped;
 }

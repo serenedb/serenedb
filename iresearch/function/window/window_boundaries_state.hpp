@@ -1,20 +1,23 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/function/window/window_boundaries_state.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
+#include "iresearch/common/vector_operations/aggregate_executor.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/function/window/window_collection.hpp"
-#include "iresearch/parser/expression/window_expression.hpp"
-#include "iresearch/common/vector_operations/aggregate_executor.hpp"
 #include "iresearch/function/window_function.hpp"
+#include "iresearch/parser/expression/window_expression.hpp"
 
 namespace duckdb {
 
@@ -22,123 +25,148 @@ class BoundWindowExpression;
 class WindowExecutorGlobalState;
 
 struct WindowInputExpression {
-	WindowInputExpression(DataChunk &chunk, column_t col_idx)
-	    : ptype(PhysicalType::INVALID), scalar(true), chunk(chunk), col_idx(col_idx) {
-		if (col_idx < chunk.data.size()) {
-			auto &col = chunk.data[col_idx];
-			ptype = col.GetType().InternalType();
-			scalar = (col.GetVectorType() == VectorType::CONSTANT_VECTOR);
-			if (!scalar && col.GetVectorType() != VectorType::FLAT_VECTOR) {
-				col.Flatten();
-			}
-		}
-	}
+  WindowInputExpression(DataChunk& chunk, column_t col_idx)
+    : ptype(PhysicalType::INVALID),
+      scalar(true),
+      chunk(chunk),
+      col_idx(col_idx) {
+    if (col_idx < chunk.data.size()) {
+      auto& col = chunk.data[col_idx];
+      ptype = col.GetType().InternalType();
+      scalar = (col.GetVectorType() == VectorType::CONSTANT_VECTOR);
+      if (!scalar && col.GetVectorType() != VectorType::FLAT_VECTOR) {
+        col.Flatten();
+      }
+    }
+  }
 
-	inline PhysicalType InternalType() const {
-		return ptype;
-	}
+  inline PhysicalType InternalType() const { return ptype; }
 
-	template <typename T>
-	inline T GetCell(idx_t i) const {
-		D_ASSERT(!chunk.data.empty());
-		if (scalar) {
-			return *ConstantVector::GetData<T>(chunk.data[col_idx]);
-		}
-		return FlatVector::GetData<T>(chunk.data[col_idx])[i];
-	}
+  template<typename T>
+  inline T GetCell(idx_t i) const {
+    D_ASSERT(!chunk.data.empty());
+    if (scalar) {
+      return *ConstantVector::GetData<T>(chunk.data[col_idx]);
+    }
+    return FlatVector::GetData<T>(chunk.data[col_idx])[i];
+  }
 
-	inline bool CellIsNull(idx_t i) const {
-		D_ASSERT(!chunk.data.empty());
-		auto &col = chunk.data[col_idx];
+  inline bool CellIsNull(idx_t i) const {
+    D_ASSERT(!chunk.data.empty());
+    auto& col = chunk.data[col_idx];
 
-		if (scalar) {
-			return ConstantVector::IsNull(col);
-		}
-		return FlatVector::IsNull(col, i);
-	}
+    if (scalar) {
+      return ConstantVector::IsNull(col);
+    }
+    return FlatVector::IsNull(col, i);
+  }
 
-	inline void CopyCell(Vector &target, idx_t target_offset, idx_t width = 1) const {
-		D_ASSERT(!chunk.data.empty());
-		auto &source = chunk.data[col_idx];
-		auto source_offset = scalar ? 0 : target_offset;
-		VectorOperations::Copy(source, target, source_offset + width, source_offset, target_offset);
-	}
+  inline void CopyCell(Vector& target, idx_t target_offset,
+                       idx_t width = 1) const {
+    D_ASSERT(!chunk.data.empty());
+    auto& source = chunk.data[col_idx];
+    auto source_offset = scalar ? 0 : target_offset;
+    VectorOperations::Copy(source, target, source_offset + width, source_offset,
+                           target_offset);
+  }
 
-private:
-	PhysicalType ptype;
-	bool scalar;
-	DataChunk &chunk;
-	const column_t col_idx;
+ private:
+  PhysicalType ptype;
+  bool scalar;
+  DataChunk& chunk;
+  const column_t col_idx;
 };
 
 class WindowBoundariesState {
-public:
-	using CollectionPtr = optional_ptr<WindowCollection>;
+ public:
+  using CollectionPtr = optional_ptr<WindowCollection>;
 
-	static bool HasPrecedingRange(const BoundWindowExpression &wexpr);
-	static bool HasFollowingRange(const BoundWindowExpression &wexpr);
-	static void AddImpliedBounds(WindowBoundsSet &bounds, const BoundWindowExpression &wexpr);
-	static idx_t FindNextStart(const ValidityMask &mask, idx_t l, const idx_t r, idx_t &n);
-	static idx_t FindPrevStart(const ValidityMask &mask, const idx_t l, idx_t r, idx_t &n);
-	static void ClampFrame(const idx_t count, idx_t *values, const idx_t *begin, const idx_t *end) {
-		for (idx_t i = 0; i < count; ++i) {
-			values[i] = MinValue(MaxValue(values[i], begin[i]), end[i]);
-		}
-	}
+  static bool HasPrecedingRange(const BoundWindowExpression& wexpr);
+  static bool HasFollowingRange(const BoundWindowExpression& wexpr);
+  static void AddImpliedBounds(WindowBoundsSet& bounds,
+                               const BoundWindowExpression& wexpr);
+  static WindowBoundsSet RequiredBounds(const BoundWindowExpression& wexpr);
+  static bool RequiresPeers(const BoundWindowExpression& wexpr);
+  static idx_t FindNextStart(const ValidityMask& mask, idx_t l, const idx_t r,
+                             idx_t& n);
+  static idx_t FindPrevStart(const ValidityMask& mask, const idx_t l, idx_t r,
+                             idx_t& n);
+  static void ClampFrame(const idx_t count, idx_t* values, const idx_t* begin,
+                         const idx_t* end) {
+    for (idx_t i = 0; i < count; ++i) {
+      values[i] = std::min(std::max(values[i], begin[i]), end[i]);
+    }
+  }
 
-	WindowBoundariesState(ExecutionContext &context, const WindowExecutorGlobalState &gstate);
+  WindowBoundariesState(ExecutionContext& context,
+                        const WindowExecutorGlobalState& gstate);
 
-	void Finalize(CollectionPtr collection);
-	void UpdateBounds(idx_t row_idx, DataChunk &eval_chunk, idx_t count);
+  void Finalize(CollectionPtr collection);
+  void UpdateBounds(idx_t row_idx, DataChunk& eval_chunk, idx_t count);
 
-	//! The requested bounds.
-	DataChunk bounds;
-	//! The state used for reading the range collection
-	std::unique_ptr<WindowCursor> range;
+  //! The requested bounds.
+  DataChunk bounds;
+  //! The state used for reading the range collection
+  std::unique_ptr<WindowCursor> range;
 
-private:
-	// Generate the partition start indices
-	void PartitionBegin(idx_t row_idx, const idx_t count, bool is_jump);
-	void PartitionEnd(idx_t row_idx, const idx_t count, bool is_jump);
-	void PeerBegin(idx_t row_idx, const idx_t count, bool is_jump);
-	void PeerEnd(idx_t row_idx, const idx_t count);
-	void ValidBegin(idx_t row_idx, const idx_t count, bool is_jump);
-	void ValidEnd(idx_t row_idx, const idx_t count, bool is_jump);
-	void FrameBegin(idx_t row_idx, const idx_t count, WindowInputExpression &boundary_begin);
-	void FrameEnd(idx_t row_idx, const idx_t count, WindowInputExpression &boundary_end);
+ private:
+  struct GroupBound {
+    idx_t partition = DConstants::INVALID_INDEX;
+    idx_t peer = DConstants::INVALID_INDEX;
+    int64_t distance = 0;
+    idx_t bound = 0;
+    idx_t missing = 0;
+  };
 
-	// Frame management
-	const ValidityMask &partition_mask;
-	const ValidityMask &order_mask;
+  int64_t GroupOffset(WindowInputExpression& boundary, idx_t chunk_idx,
+                      bool preceding) const;
+  idx_t FindGroup(idx_t partition_begin, idx_t partition_end, idx_t peer_begin,
+                  int64_t distance, GroupBound& prev) const;
 
-	// Cached lookups
-	WindowBoundsSet required;
-	const ExpressionType type;
-	const idx_t input_size;
-	const WindowBoundary start_boundary;
-	const WindowBoundary end_boundary;
-	const idx_t boundary_start_idx;
-	const idx_t boundary_end_idx;
-	const size_t partition_count;
-	const size_t order_count;
-	const OrderType range_sense;
-	const bool has_preceding_range;
-	const bool has_following_range;
-	const idx_t range_idx;
+  // Generate the partition start indices
+  void PartitionBegin(idx_t row_idx, const idx_t count, bool is_jump);
+  void PartitionEnd(idx_t row_idx, const idx_t count, bool is_jump);
+  void PeerBegin(idx_t row_idx, const idx_t count, bool is_jump);
+  void PeerEnd(idx_t row_idx, const idx_t count);
+  void ValidBegin(idx_t row_idx, const idx_t count, bool is_jump);
+  void ValidEnd(idx_t row_idx, const idx_t count, bool is_jump);
+  void FrameBegin(idx_t row_idx, const idx_t count,
+                  WindowInputExpression& boundary_begin);
+  void FrameEnd(idx_t row_idx, const idx_t count,
+                WindowInputExpression& boundary_end);
 
-	// Carried between chunks
-	idx_t next_pos = 0;
-	idx_t partition_start = 0;
-	idx_t partition_end = 0;
-	idx_t peer_start = 0;
-	idx_t valid_start = 0;
-	idx_t valid_end = 0;
+  // Frame management
+  const ValidityMask& partition_mask;
+  const ValidityMask& order_mask;
 
-	FrameBounds prev;
+  // Cached lookups
+  WindowBoundsSet required;
+  const ExpressionType type;
+  const idx_t input_size;
+  const WindowBoundary start_boundary;
+  const WindowBoundary end_boundary;
+  const idx_t boundary_start_idx;
+  const idx_t boundary_end_idx;
+  const size_t partition_count;
+  const size_t order_count;
+  const OrderType range_sense;
+  const bool has_preceding_range;
+  const bool has_following_range;
+  const idx_t range_idx;
 
-	// Extra range cursor
-	optional_ptr<WindowCursor> range_lo;
-	std::unique_ptr<WindowCursor> range_hi;
+  // Carried between chunks
+  idx_t next_pos = 0;
+  idx_t partition_start = 0;
+  idx_t partition_end = 0;
+  idx_t peer_start = 0;
+  idx_t valid_start = 0;
+  idx_t valid_end = 0;
+
+  FrameBounds prev;
+
+  // Extra range cursor
+  optional_ptr<WindowCursor> range_lo;
+  std::unique_ptr<WindowCursor> range_hi;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

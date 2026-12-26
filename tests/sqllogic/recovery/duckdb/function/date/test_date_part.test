@@ -296,11 +296,11 @@ SELECT LAST_DAY(DATE '1900-02-12'), LAST_DAY(DATE '1992-02-12'), LAST_DAY(DATE '
 ----
 1900-02-28	1992-02-29	2000-02-29
 
-# serened prints a BC date with a negative year: https://github.com/serenedb/serenedb/issues/1571
+# serened prints a BC date as PostgreSQL does
 query rowsort
 SELECT LAST_DAY(d) FROM dates;
 ----
--0043-03-31
+0044-03-31 BC
 1992-01-31
 1992-03-31
 1992-05-31
@@ -313,7 +313,7 @@ NULL
 query rowsort
 SELECT LAST_DAY(d::timestamp) FROM dates;
 ----
--0043-03-31
+0044-03-31 BC
 1992-01-31
 1992-03-31
 1992-05-31
@@ -456,13 +456,13 @@ NULL	NULL
 2022-01-01	1640995200000000000
 infinity	NULL
 
-# serened prints a BC date with a negative year (https://github.com/serenedb/serenedb/issues/1571), and an infinite date as PostgreSQL does
+# serened prints a BC date and an infinite date as PostgreSQL does
 query
 SELECT d, epoch_us(d) FROM dates ORDER BY ALL;
 ----
 NULL	NULL
 -infinity	NULL
--0043-03-15	-63517824000000000
+0044-03-15 BC	-63517824000000000
 1992-01-01	694224000000000
 1992-03-03	699580800000000
 1992-05-05	705024000000000
@@ -475,7 +475,7 @@ SELECT d, epoch_ms(d) FROM dates ORDER BY ALL;
 ----
 NULL	NULL
 -infinity	NULL
--0043-03-15	-63517824000000
+0044-03-15 BC	-63517824000000
 1992-01-01	694224000000
 1992-03-03	699580800000
 1992-05-05	705024000000
@@ -488,7 +488,7 @@ SELECT d, nanosecond(d) FROM dates ORDER BY ALL;
 ----
 NULL	NULL
 -infinity	NULL
--0043-03-15	0
+0044-03-15 BC	0
 1992-01-01	0
 1992-03-03	0
 1992-05-05	0
@@ -519,7 +519,7 @@ ORDER BY 1;
 ----
 NULL	NULL
 -infinity	(,,,)
--0043-03-15	(-43,3,15,-63517824000)
+0044-03-15 BC	(-43,3,15,-63517824000)
 1992-01-01	(1992,1,1,694224000)
 1992-03-03	(1992,3,3,699580800)
 1992-05-05	(1992,5,5,705024000)
@@ -535,7 +535,7 @@ ORDER BY 1;
 ----
 NULL	NULL
 -infinity	(,,,,)
--0043-03-15	(0,-1,-1,-4,1)
+0044-03-15 BC	(0,-1,-1,-4,1)
 1992-01-01	(1,2,20,199,1)
 1992-03-03	(1,2,20,199,1)
 1992-05-05	(1,2,20,199,2)
@@ -551,7 +551,7 @@ ORDER BY 1;
 ----
 NULL	NULL
 -infinity	(,,,)
--0043-03-15	(5,5,74,1705428)
+0044-03-15 BC	(5,5,74,1705428)
 1992-01-01	(3,3,1,2448623)
 1992-03-03	(2,2,63,2448685)
 1992-05-05	(2,2,126,2448748)
@@ -572,7 +572,7 @@ ORDER BY 1;
 ----
 NULL	NULL
 -infinity	(,,)
--0043-03-15	(-43,11,-4311)
+0044-03-15 BC	(-43,11,-4311)
 1992-01-01	(1992,1,199201)
 1992-03-03	(1992,10,199210)
 1992-05-05	(1992,19,199219)

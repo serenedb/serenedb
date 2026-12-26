@@ -66,8 +66,6 @@
 
 namespace {
 
-duckdb::DatabaseInstance& Db() { return irs::Runtime::Get().Db(); }
-
 void DropCachedBlocks(duckdb::ExternalFileCache& cache) {
   cache.SetEnabled(false);
   cache.SetEnabled(true);
@@ -90,7 +88,7 @@ void AwaitGets(const irs::SimulatedObjectStore& store, uint64_t gets) {
 
 TEST(ObjectStoreIndexTest, a_single_block_field_prefetches_its_block) {
   auto& store = tests::ObjectStore();
-  const tests::IndexDir dir{Db(), Root()};
+  const tests::IndexDir dir{Root()};
   {
     auto writer = dir.Session();
     for (size_t segment = 0; segment != 3; ++segment) {
@@ -105,7 +103,7 @@ TEST(ObjectStoreIndexTest, a_single_block_field_prefetches_its_block) {
   const auto restarted = dir.Reopen();
   const auto reader = restarted.Read();
   reader.Open();
-  DropCachedBlocks(duckdb::ExternalFileCache::Get(Db()));
+  DropCachedBlocks(irs::Runtime::Get().FileCache());
   store.ResetRequests();
 
   const auto term = irs::ViewCast<irs::byte_type>(std::string_view{"A"});
@@ -130,7 +128,7 @@ TEST(ObjectStoreIndexTest, a_single_block_field_prefetches_its_block) {
 TEST(ObjectStoreIndexTest, prefetched_term_blocks_serve_the_lookups) {
   constexpr size_t kNames = 4096;
   auto& store = tests::ObjectStore();
-  const tests::IndexDir dir{Db(), Root()};
+  const tests::IndexDir dir{Root()};
   {
     auto writer = dir.Session();
     for (size_t segment = 0; segment != 3; ++segment) {
@@ -146,7 +144,7 @@ TEST(ObjectStoreIndexTest, prefetched_term_blocks_serve_the_lookups) {
   const auto restarted = dir.Reopen();
   const auto reader = restarted.Read();
   reader.Open();
-  DropCachedBlocks(duckdb::ExternalFileCache::Get(Db()));
+  DropCachedBlocks(irs::Runtime::Get().FileCache());
   store.ResetRequests();
 
   const auto term =
@@ -173,7 +171,7 @@ TEST(ObjectStoreIndexTest, norms_are_read_when_first_scored) {
   constexpr size_t kDocs = 100000;
   constexpr irs::field_id kText = 1;
   auto& store = tests::ObjectStore();
-  const tests::IndexDir dir{Db(), Root()};
+  const tests::IndexDir dir{Root()};
   {
     auto writer = dir.Session();
     tests::Document doc;
@@ -193,7 +191,7 @@ TEST(ObjectStoreIndexTest, norms_are_read_when_first_scored) {
     dir.Commit(writer);
   }
   const auto restarted = dir.Reopen();
-  DropCachedBlocks(duckdb::ExternalFileCache::Get(Db()));
+  DropCachedBlocks(irs::Runtime::Get().FileCache());
   store.ResetRequests();
   const auto reader = restarted.Read();
   ASSERT_FALSE(reader.empty());
@@ -217,7 +215,7 @@ TEST(ObjectStoreIndexTest, norms_are_read_when_first_scored) {
 
 TEST(ObjectStoreIndexTest, released_segments_go_in_one_request) {
   auto& store = tests::ObjectStore();
-  const tests::IndexDir dir{Db(), Root()};
+  const tests::IndexDir dir{Root()};
   tests::JsonDocGenerator gen{TestBase::resource("simple_sequential.json"),
                               &tests::GenericJsonFieldFactory};
   auto writer = dir.Session();
@@ -251,7 +249,7 @@ std::shared_ptr<duckdb::InputFile> WriteUncached(const tests::IndexDir& dir) {
     }
     out->Close();
   }
-  DropCachedBlocks(duckdb::ExternalFileCache::Get(Db()));
+  DropCachedBlocks(irs::Runtime::Get().FileCache());
   auto file = dir.Open("blocks", duckdb::MappedFileAccess::NORMAL);
   tests::ObjectStore().ResetRequests();
   return file;
@@ -259,7 +257,7 @@ std::shared_ptr<duckdb::InputFile> WriteUncached(const tests::IndexDir& dir) {
 
 TEST(ObjectStoreIndexTest, sequential_reads_fetch_ahead) {
   tests::ObjectStore();
-  const tests::IndexDir dir{Db(), Root()};
+  const tests::IndexDir dir{Root()};
   const auto file = WriteUncached(dir);
   duckdb::InputFileReader in{*file};
   while (in.Position() < file->GetSize()) {
@@ -270,7 +268,7 @@ TEST(ObjectStoreIndexTest, sequential_reads_fetch_ahead) {
 
 TEST(ObjectStoreIndexTest, large_reads_fetch_their_range_at_once) {
   tests::ObjectStore();
-  const tests::IndexDir dir{Db(), Root()};
+  const tests::IndexDir dir{Root()};
   const auto file = WriteUncached(dir);
   duckdb::InputFileReader in{*file};
   irs::bstring buf(kBlocks * kBlock, 0);
@@ -282,8 +280,8 @@ TEST(ObjectStoreIndexTest, large_reads_fetch_their_range_past_capped_hints) {
   constexpr uint64_t kHinted = duckdb::ExternalFileCache::MAX_FILE_IN_FLIGHT;
   constexpr uint64_t kRead = kBlocks * kBlock;
   auto& store = tests::ObjectStore();
-  auto& cache = duckdb::ExternalFileCache::Get(Db());
-  const tests::IndexDir dir{Db(), Root()};
+  auto& cache = irs::Runtime::Get().FileCache();
+  const tests::IndexDir dir{Root()};
   {
     const std::vector<irs::byte_type> block(kBlock, 0x5A);
     auto out = dir.Create("large");
@@ -337,9 +335,9 @@ TEST(ObjectStoreIndexTest, collected_column_blocks_serve_gathers) {
   const auto valid = [](uint64_t row) { return row % 7 != 0; };
 
   tests::ObjectStore();
-  const tests::IndexDir dir{Db(), Root()};
+  const tests::IndexDir dir{Root()};
   {
-    irs::ColWriter writer{Db(), dir.Tracker("seg")};
+    irs::ColWriter writer{dir.Tracker("seg")};
     auto& plain = writer.OpenColumn(
       kPlain, duckdb::LogicalType::BIGINT,
       {.row_group_size = kRgSize,
@@ -425,7 +423,7 @@ TEST(ObjectStoreIndexTest, collected_column_blocks_serve_gathers) {
     ASSERT_NE(nullptr, column);
     column->CollectBlocks(rows.front(), rows.back(), extents);
   }
-  auto& cache = duckdb::ExternalFileCache::Get(Db());
+  auto& cache = irs::Runtime::Get().FileCache();
   DropCachedBlocks(cache);
   for (auto& extent : extents) {
     reader.File()->Prefetch({&extent, 1});
@@ -465,7 +463,7 @@ int64_t Mixed(uint64_t row) {
 
 void WriteMixedColumn(const tests::IndexDir& dir, irs::field_id id,
                       uint32_t rg_size, uint64_t rows) {
-  irs::ColWriter writer{Db(), dir.Tracker("seg")};
+  irs::ColWriter writer{dir.Tracker("seg")};
   auto& plain =
     writer.OpenColumn(id, duckdb::LogicalType::BIGINT,
                       {.skip_validity = true, .row_group_size = rg_size});
@@ -487,7 +485,7 @@ TEST(ObjectStoreIndexTest, a_column_scan_fetches_ahead_in_one_request) {
   constexpr uint64_t kRows = 32 * kRgSize;
   constexpr irs::field_id kPlain = 1;
   auto& store = tests::ObjectStore();
-  const tests::IndexDir dir{Db(), Root()};
+  const tests::IndexDir dir{Root()};
   WriteMixedColumn(dir, kPlain, kRgSize, kRows);
   const irs::SegmentReader reader = irs::tests::OpenColReader(dir, "seg");
   const auto* column = reader.Column(kPlain);
@@ -499,7 +497,7 @@ TEST(ObjectStoreIndexTest, a_column_scan_fetches_ahead_in_one_request) {
     ASSERT_GT(kRgSize * sizeof(int64_t) + 4096, block.byte_size);
   }
 
-  DropCachedBlocks(duckdb::ExternalFileCache::Get(Db()));
+  DropCachedBlocks(irs::Runtime::Get().FileCache());
   store.ResetRequests();
   irs::ReadContext ctx{reader};
   auto state = column->InitScan(ctx);
@@ -520,7 +518,7 @@ TEST(ObjectStoreIndexTest, a_centroid_layer_is_fetched_in_one_request) {
   constexpr size_t kNodes = 8;
   constexpr size_t kChildren = 256;
   auto& store = tests::ObjectStore();
-  const tests::IndexDir dir{Db(), Root()};
+  const tests::IndexDir dir{Root()};
   irs::IvfMeta meta{.d = kDim, .metric = irs::VectorMetric::L2Sqr, .level = 1};
   {
     irs::CentroidsNode root{1, kDim};
@@ -550,7 +548,7 @@ TEST(ObjectStoreIndexTest, a_centroid_layer_is_fetched_in_one_request) {
   ASSERT_LT(kNodes * kBlock, file->GetSize());
   const irs::CentroidsTree tree{meta, 0, *file};
   ASSERT_EQ(kNodes, tree.Root().size);
-  DropCachedBlocks(duckdb::ExternalFileCache::Get(Db()));
+  DropCachedBlocks(irs::Runtime::Get().FileCache());
   store.ResetRequests();
   duckdb::InputFileReader in{*file};
   const std::vector<float> query(kDim, 0.F);
@@ -565,7 +563,7 @@ TEST(ObjectStoreIndexTest, gathers_read_column_blocks_across_cache_blocks) {
   constexpr uint64_t kRows = 4 * kRgSize;
   constexpr irs::field_id kPlain = 1;
   tests::ObjectStore();
-  const tests::IndexDir dir{Db(), Root()};
+  const tests::IndexDir dir{Root()};
   WriteMixedColumn(dir, kPlain, kRgSize, kRows);
   const irs::SegmentReader reader = irs::tests::OpenColReader(dir, "seg");
   const auto* column = reader.Column(kPlain);
@@ -579,7 +577,7 @@ TEST(ObjectStoreIndexTest, gathers_read_column_blocks_across_cache_blocks) {
   }
   ASSERT_LT(4, rows.size());
 
-  auto& cache = duckdb::ExternalFileCache::Get(Db());
+  auto& cache = irs::Runtime::Get().FileCache();
   const auto gather = [&] {
     irs::ReadContext ctx{reader};
     auto state = column->InitScan(ctx);
@@ -602,9 +600,9 @@ TEST(ObjectStoreIndexTest, collected_variant_blocks_serve_gathers) {
   constexpr uint32_t kRgSize = 64 * 1024;
   constexpr irs::field_id kVariant = 4;
   tests::ObjectStore();
-  const tests::IndexDir dir{Db(), Root()};
+  const tests::IndexDir dir{Root()};
   {
-    irs::ColWriter writer{Db(), dir.Tracker("seg")};
+    irs::ColWriter writer{dir.Tracker("seg")};
     auto& variants = writer.OpenColumn(kVariant, duckdb::LogicalType::VARIANT(),
                                        {.row_group_size = kRgSize});
     const auto source_type =
@@ -640,7 +638,7 @@ TEST(ObjectStoreIndexTest, collected_variant_blocks_serve_gathers) {
   std::vector<duckdb::FileRange> extents;
   column->CollectBlocks(rows.front(), rows.back(), extents);
   ASSERT_FALSE(extents.empty());
-  auto& cache = duckdb::ExternalFileCache::Get(Db());
+  auto& cache = irs::Runtime::Get().FileCache();
   DropCachedBlocks(cache);
   for (auto& extent : extents) {
     reader.File()->Prefetch({&extent, 1});
@@ -659,7 +657,7 @@ TEST(ObjectStoreIndexTest, collected_variant_blocks_serve_gathers) {
 
 TEST(ObjectStoreIndexTest, reads_past_the_end_are_refused) {
   tests::ObjectStore();
-  const tests::IndexDir dir{Db(), Root()};
+  const tests::IndexDir dir{Root()};
   {
     auto out = dir.Create("short");
     out->Write<uint32_t>(42);
@@ -677,9 +675,9 @@ TEST(ObjectStoreIndexTest, reads_past_the_end_are_refused) {
 TEST(ObjectStoreIndexTest, a_listing_skips_nested_objects) {
   tests::ObjectStore();
   const auto root = Root();
-  const tests::IndexDir dir{Db(), root};
+  const tests::IndexDir dir{root};
   dir.Create("top")->Close();
-  const tests::IndexDir nested{Db(), absl::StrCat(root, "/nested")};
+  const tests::IndexDir nested{absl::StrCat(root, "/nested")};
   nested.Create("inner")->Close();
 
   EXPECT_EQ(std::vector<std::string>{"top"}, dir.Files());
@@ -690,7 +688,7 @@ TEST(ObjectStoreIndexTest, posting_heads_prefetch_every_clause) {
   constexpr irs::field_id kWords = 1;
   constexpr irs::field_id kText = 2;
   tests::ObjectStore();
-  const tests::IndexDir dir{Db(), Root()};
+  const tests::IndexDir dir{Root()};
   {
     auto writer = dir.Session();
     tests::Document doc;
@@ -736,14 +734,13 @@ TEST(ObjectStoreIndexTest, posting_heads_prefetch_every_clause) {
   either.Add(clause("short"), irs::Occur::Should);
   either.SetMinShouldMatch(1);
   const auto terms_query = either.PrepareSegment(segment, {});
-  auto& cache = duckdb::ExternalFileCache::Get(Db());
+  auto& cache = irs::Runtime::Get().FileCache();
   DropCachedBlocks(cache);
   irs::PrefetchPostingHeads(*only_query, 2);
   EXPECT_FALSE(words.doc->IsResident(long_list.doc_start, 1));
   irs::PrefetchPostingHeads(*terms_query, 2);
   EXPECT_TRUE(words.doc->IsResident(long_list.doc_start, 1));
-  EXPECT_TRUE(
-    words.doc->IsResident(long_list.doc_start + long_list.doc_delta, 1));
+  EXPECT_TRUE(words.doc->IsResident(long_list.doc_start + long_list.index, 1));
   EXPECT_TRUE(words.doc->IsResident(short_list.doc_start, 1));
 
   irs::ByPhrase phrase;
@@ -754,12 +751,16 @@ TEST(ObjectStoreIndexTest, posting_heads_prefetch_every_clause) {
     irs::ViewCast<irs::byte_type>(std::string_view{"fox"});
   const auto phrase_query = phrase.PrepareSegment(segment, {});
   const auto [text, quick] = meta(kText, "quick");
+  const auto quick_pos =
+    segment.Field(kText)
+      ->LookupRecord(irs::ViewCast<irs::byte_type>(std::string_view{"quick"}))
+      .pos;
   ASSERT_NE(nullptr, text.pos);
   DropCachedBlocks(cache);
-  EXPECT_FALSE(text.pos->IsResident(quick.pos_start, 1));
+  EXPECT_FALSE(text.pos->IsResident(quick_pos.pos_start, 1));
   irs::PrefetchPostingHeads(*phrase_query, 1);
   EXPECT_TRUE(text.doc->IsResident(quick.doc_start, 1));
-  EXPECT_TRUE(text.pos->IsResident(quick.pos_start, 1));
+  EXPECT_TRUE(text.pos->IsResident(quick_pos.pos_start, 1));
 
   irs::ByPrefix prefix;
   *prefix.mutable_field_id() = kWords;
@@ -779,15 +780,15 @@ TEST(ObjectStoreIndexTest, posting_heads_prefetch_every_clause) {
     irs::ViewCast<irs::byte_type>(std::string_view{"fox"});
   const auto variadic_query = variadic.PrepareSegment(segment, {});
   DropCachedBlocks(cache);
-  EXPECT_FALSE(text.pos->IsResident(quick.pos_start, 1));
+  EXPECT_FALSE(text.pos->IsResident(quick_pos.pos_start, 1));
   irs::PrefetchPostingHeads(*variadic_query, 1);
   EXPECT_TRUE(text.doc->IsResident(quick.doc_start, 1));
-  EXPECT_TRUE(text.pos->IsResident(quick.pos_start, 1));
+  EXPECT_TRUE(text.pos->IsResident(quick_pos.pos_start, 1));
 }
 
 TEST(ObjectStoreIndexTest, random_reads_fetch_only_their_blocks) {
   tests::ObjectStore();
-  const tests::IndexDir dir{Db(), Root()};
+  const tests::IndexDir dir{Root()};
   const auto file = WriteUncached(dir);
   duckdb::InputFileReader in{*file};
   for (uint64_t block = 0; block < kBlocks; block += 2) {
@@ -804,7 +805,7 @@ TEST(ObjectStoreIndexTest, random_reads_fetch_only_their_blocks) {
 
 TEST(ObjectStoreIndexTest, a_long_one_time_read_fetches_every_block_in_runs) {
   tests::ObjectStore();
-  const tests::IndexDir dir{Db(), Root()};
+  const tests::IndexDir dir{Root()};
   constexpr uint64_t kSize = uint64_t{200} << 20;
   const std::vector<irs::byte_type> block(kBlock, 0x5A);
   {
@@ -814,7 +815,7 @@ TEST(ObjectStoreIndexTest, a_long_one_time_read_fetches_every_block_in_runs) {
     }
     out->Close();
   }
-  DropCachedBlocks(duckdb::ExternalFileCache::Get(Db()));
+  DropCachedBlocks(irs::Runtime::Get().FileCache());
   const auto file = dir.Open("long", duckdb::MappedFileAccess::NORMAL);
   tests::ObjectStore().ResetRequests();
   duckdb::InputFileReader in{*file};
@@ -827,23 +828,24 @@ TEST(ObjectStoreIndexTest, a_long_one_time_read_fetches_every_block_in_runs) {
 struct LeafSink {
   static constexpr bool kOrdered = true;
 
-  void Run(uint64_t prev, uint32_t len) {
+  void Run(irs::doc_id_t prev, uint32_t len) {
     for (uint32_t i = 1; i <= len; ++i) {
-      docs.push_back(static_cast<irs::doc_id_t>(prev + i));
+      docs.push_back(prev + i);
     }
   }
 
-  void Bitset(uint64_t prev, const irs::UnalignedWord* bits, uint32_t words,
-              uint64_t) {
+  void Bitset(irs::doc_id_t prev, const irs::UnalignedWord* bits,
+              uint32_t words, irs::doc_id_t) {
     positions.push_back(in->Position());
+    const auto origin = irs::block_codec::BitsetBase(prev);
     for (uint32_t i = 0; i != words * 64; ++i) {
       if ((bits[i / 64] >> (i % 64)) & 1) {
-        docs.push_back(static_cast<irs::doc_id_t>(prev + 1 + i));
+        docs.push_back(origin + i);
       }
     }
   }
 
-  void Doc(size_t doc) { docs.push_back(static_cast<irs::doc_id_t>(doc)); }
+  void Doc(irs::doc_id_t doc) { docs.push_back(doc); }
 
   const duckdb::InputFileReader* in = nullptr;
   std::vector<irs::doc_id_t> docs;
@@ -853,7 +855,7 @@ struct LeafSink {
 TEST(ObjectStoreIndexTest,
      a_bitset_leaf_reaches_its_sink_in_the_block_it_lies_in) {
   tests::ObjectStore();
-  const tests::IndexDir dir{Db(), Root()};
+  const tests::IndexDir dir{Root()};
   constexpr uint32_t kLen = irs::doc_limits::kBlockSize;
   std::vector<irs::doc_id_t> sparse(kLen);
   std::vector<irs::doc_id_t> dense;
@@ -870,7 +872,7 @@ TEST(ObjectStoreIndexTest,
   uint32_t buf[irs::block_io::kEncWords];
   duckdb::MemoryStream leaves;
   irs::block_io::WriteTailDelta(kLen, leaves, sparse.data(),
-                                irs::doc_limits::invalid(), buf);
+                                irs::doc_limits::kInvalid, buf);
   irs::block_io::WriteTail(kLen, leaves, freqs.data(), buf);
   const auto bitset_at = leaves.GetPosition();
   irs::block_io::WriteTailDelta(kLen, leaves, dense.data(), sparse.back(), buf);
@@ -888,7 +890,7 @@ TEST(ObjectStoreIndexTest,
     out->WriteData(leaves.GetData(), leaves.GetPosition());
     out->Close();
   }
-  DropCachedBlocks(duckdb::ExternalFileCache::Get(Db()));
+  DropCachedBlocks(irs::Runtime::Get().FileCache());
   const auto file = dir.Open("bitset.doc", duckdb::MappedFileAccess::NORMAL);
   ASSERT_EQ(nullptr, file->Data());
   irs::PostingMeta meta;
@@ -902,7 +904,7 @@ TEST(ObjectStoreIndexTest,
   irs::DocsBuf docs;
   LeafSink sink{.in = &in};
   irs::detail::ReadPosting(meta, in, enc.data, holes.data, docs,
-                           /*has_score_bounds=*/false, /*has_freq=*/true, sink);
+                           /*has_freq=*/true, sink);
 
   auto expected = sparse;
   expected.insert(expected.end(), dense.begin(), dense.end());
@@ -958,7 +960,7 @@ void ReadValues(const tests::IndexDir& dir, uint32_t checksum) {
 
 TEST(ObjectStoreIndexTest, written_files_read_back_from_their_cache_blocks) {
   tests::ObjectStore();
-  const tests::IndexDir dir{Db(), Root()};
+  const tests::IndexDir dir{Root()};
   uint32_t checksum = 0;
   {
     auto out = dir.Create("values");
@@ -971,7 +973,7 @@ TEST(ObjectStoreIndexTest, written_files_read_back_from_their_cache_blocks) {
   ReadValues(dir, checksum);
   EXPECT_EQ(0, tests::ObjectStore().Requests().get);
 
-  DropCachedBlocks(duckdb::ExternalFileCache::Get(Db()));
+  DropCachedBlocks(irs::Runtime::Get().FileCache());
   ReadValues(dir, checksum);
   EXPECT_NE(0, tests::ObjectStore().Requests().get);
 }
@@ -982,7 +984,7 @@ TEST(ObjectStoreIndexTest, a_merge_reads_its_segments_ahead) {
   constexpr size_t kWords = 24;
   constexpr irs::field_id kText = 1;
   auto& store = tests::ObjectStore();
-  const tests::IndexDir dir{Db(), Root()};
+  const tests::IndexDir dir{Root()};
   {
     auto writer = dir.Session();
     tests::Document doc;
@@ -1016,9 +1018,9 @@ TEST(ObjectStoreIndexTest, a_merge_reads_its_segments_ahead) {
     }
   }
   ASSERT_LT(128, blocks);
-  DropCachedBlocks(duckdb::ExternalFileCache::Get(Db()));
+  DropCachedBlocks(irs::Runtime::Get().FileCache());
   store.ResetRequests();
-  const tests::IndexDir merged{Db(), TestEnv::MemoryRoot()};
+  const tests::IndexDir merged{TestEnv::MemoryRoot()};
   irs::MergeWriter merger{merged.Directory(), irs::SegmentWriterOptions{}};
   merger.Reset(reader);
   const tests::merge::MergeSession session{1};
@@ -1032,7 +1034,7 @@ TEST(ObjectStoreIndexTest, a_merge_reads_its_segments_ahead) {
 #ifdef SDB_FAULT_INJECTION
 TEST(ObjectStoreIndexTest, a_write_short_of_cache_blocks_uploads_every_byte) {
   tests::ObjectStore();
-  const tests::IndexDir dir{Db(), Root()};
+  const tests::IndexDir dir{Root()};
   absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
   uint32_t checksum = 0;
   {

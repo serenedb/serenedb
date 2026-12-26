@@ -3,10 +3,11 @@ add_library_unity(
   OBJECT
   aggregate_export.cpp
   write_log.cpp
-  current_transaction_id.cpp
-  current_connection_id.cpp
-  current_query_id.cpp
-  parse_log_message.cpp)
+  session_numbers.cpp
+  parse_log_message.cpp
+)
 set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_func_system>
-    PARENT_SCOPE)
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_func_system>
+    PARENT_SCOPE
+)

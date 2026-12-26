@@ -2,6 +2,7 @@
 import os
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CHECKS = (
@@ -11,14 +12,22 @@ CHECKS = (
     ("iresearch/storage/versions/generate.py", "--check"),
     ("scripts/licenses.py", "--check"),
     ("scripts/contributors.py", "--check"),
+    ("scripts/update_openssl.py", "--check"),
+    ("iresearch/icu/scripts/generate_collation_data.py", "--check"),
+    ("iresearch/icu/scripts/generate_collation_tests.py", "--check"),
+    ("iresearch/icu/scripts/generate_text_data.py", "--check"),
+    ("iresearch/icu/scripts/generate_property_data.py", "--check"),
+    ("iresearch/icu/scripts/update_tz_data.py", "--check"),
 )
 
 
 def main():
-    stale = [check for check in CHECKS
-             if subprocess.run([sys.executable, *check], cwd=ROOT).returncode != 0]
-    for script, _ in stale:
-        print(f"{script} reports its outputs stale: rerun it", file=sys.stderr)
+    with ThreadPoolExecutor() as pool:
+        results = pool.map(lambda check: subprocess.run([sys.executable, *check], cwd=ROOT, capture_output=True,
+                                                        text=True), CHECKS)
+    stale = [(script, result) for (script, _), result in zip(CHECKS, results) if result.returncode != 0]
+    for script, result in stale:
+        print(f"{result.stdout}{result.stderr}{script} reports its outputs stale: rerun it", file=sys.stderr)
     return 1 if stale else 0
 
 

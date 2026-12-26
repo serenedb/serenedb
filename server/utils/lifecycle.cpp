@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "server/utils/lifecycle.h"
+#include "server/utils/lifecycle.hpp"
 
 #ifdef __APPLE__
 #include <fcntl.h>
@@ -33,6 +33,7 @@
 #include <filesystem>
 #include <iresearch/common/path.hpp>
 #include <iresearch/utils/log.hpp>
+#include <iresearch/utils/posix.hpp>
 #include <string>
 #include <utility>
 
@@ -58,15 +59,13 @@ int gShutdownWriteFd = -1;
 int OpenShutdownFd() noexcept {
 #ifdef __APPLE__
   int fds[2];
-  if (::pipe(fds) < 0) {
+  if (!irs::OpenPipe(fds)) {
     static constexpr char msg[] =
       "fatal: pipe() failed during lifecycle init\n";
     ssize_t unused = ::write(STDERR_FILENO, msg, sizeof(msg) - 1);
     (void)unused;
     ::_exit(EXIT_FAILURE);
   }
-  ::fcntl(fds[0], F_SETFD, FD_CLOEXEC);
-  ::fcntl(fds[1], F_SETFD, FD_CLOEXEC);
   ::fcntl(fds[1], F_SETFL, ::fcntl(fds[1], F_GETFL) | O_NONBLOCK);
   gShutdownWriteFd = fds[1];
   return fds[0];

@@ -143,8 +143,6 @@ Value Wide(const LogicalType& type, uint64_t g) {
 
 class ColCodecPathsTest : public TestBase {
  protected:
-  duckdb::DatabaseInstance& Db() { return *_db.instance; }
-
   static std::vector<Value> Expected(const Case& c) {
     std::vector<Value> rows;
     rows.reserve(c.rows);
@@ -156,7 +154,7 @@ class ColCodecPathsTest : public TestBase {
 
   void Write(const tests::IndexDir& dir, const Case& c,
              const std::vector<Value>& rows) {
-    irs::ColWriter w{Db(), dir.Tracker(kSeg), c.tier};
+    irs::ColWriter w{dir.Tracker(kSeg), c.tier};
     auto& cw = w.OpenColumn(
       kField, c.type, {.row_group_size = c.rg_size, .compression = c.codec});
     for (uint64_t pos = 0; pos < c.rows;) {
@@ -339,15 +337,15 @@ class ColCodecPathsTest : public TestBase {
     constexpr duckdb::idx_t kOffset = 5;
     for (const uint64_t step :
          {uint64_t{1}, uint64_t{7}, uint64_t{97}, uint64_t{300}}) {
-      std::vector<uint32_t> batch;
+      std::vector<irs::doc_id_t> batch;
       for (uint64_t g = step / 2; g < c.rows; g += step) {
-        batch.push_back(static_cast<uint32_t>(g));
+        batch.push_back(g);
         if (batch.size() + kOffset < STANDARD_VECTOR_SIZE &&
             g + step < c.rows) {
           continue;
         }
         duckdb::Vector out{c.type, STANDARD_VECTOR_SIZE};
-        cursor.FetchRows(batch, 0, out, kOffset);
+        cursor.FetchRows(batch, out, kOffset);
         for (size_t k = 0; k < batch.size(); ++k) {
           ASSERT_NO_FATAL_FAILURE(
             ExpectRow(c, rows, out, kOffset + k, batch[k]));
@@ -493,7 +491,7 @@ class ColCodecPathsTest : public TestBase {
 
   void CheckFilterForms(const Case& c, const std::vector<Value>& rows,
                         irs::SegmentReader& r, const irs::ColumnReader& col) {
-    duckdb::Connection con{_db};
+    duckdb::Connection con;
     auto lo = c.value(0);
     auto hi = lo;
     auto mid = lo;
@@ -586,7 +584,7 @@ class ColCodecPathsTest : public TestBase {
   void Check(const Case& c) {
     SCOPED_TRACE(c.name);
     const auto rows = Expected(c);
-    tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
     ASSERT_NO_FATAL_FAILURE(Write(dir, c, rows));
     irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
     const auto* col = r.Column(kField);
@@ -609,8 +607,6 @@ class ColCodecPathsTest : public TestBase {
     ASSERT_NO_FATAL_FAILURE(CheckFilterForms(c, rows, r, *col));
     DescribeBlocks(r, *col);
   }
-
-  duckdb::DuckDB _db = ::tests::NewInstance();
 };
 
 const std::vector<LogicalType>& IntegerTypes() {

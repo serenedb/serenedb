@@ -1,8 +1,8 @@
 import os
 
-from .common import DUCKDB_INCLUDE, camel, cpp_str
+from .common import DUCKDB_OUTPUT, camel, cpp_str
 
-ROLE_CAPABILITY = os.path.join(DUCKDB_INCLUDE, 'common', 'enums',
+ROLE_CAPABILITY = os.path.join(DUCKDB_OUTPUT, 'common', 'enums',
                                'role_capability.hpp')
 
 OPTIONS = {

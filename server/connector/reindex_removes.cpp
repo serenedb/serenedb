@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/reindex_removes.h"
+#include "connector/reindex_removes.hpp"
 
 #include <absl/algorithm/container.h>
 #include <roaring/roaring64.h>
@@ -35,13 +35,11 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <limits>
-#include <roaring/roaring.hh>
 #include <span>
 #include <utility>
 #include <vector>
 
-#include "connector/term_dict.h"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "connector/term_dict.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -49,7 +47,6 @@ namespace {
 using DeleteMask = IcebergObserve::DeleteMask;
 using EqRow = std::pair<uint64_t, int64_t>;
 using DeadRows = roaring::api::roaring64_bitmap_t;
-using DeletionVector = irs::containers::NodeHashMap<int32_t, roaring::Roaring>;
 
 constexpr int64_t kMinRow = std::numeric_limits<int64_t>::min();
 constexpr int64_t kMaxRow = std::numeric_limits<int64_t>::max();
@@ -65,27 +62,6 @@ bool ContainsIn(const DeadRows* rows, int64_t row) {
   SDB_ASSERT(row >= 0);
   return rows && roaring::api::roaring64_bitmap_contains(
                    rows, static_cast<uint64_t>(row));
-}
-
-bool AnyIn(const DeletionVector* dv, int64_t first, int64_t last) {
-  return dv && absl::c_any_of(*dv, [&](const auto& bucket) {
-           const auto base = static_cast<int64_t>(bucket.first) << 32;
-           const auto from = std::max(first, base);
-           const auto to = std::min(
-             last, base + int64_t{std::numeric_limits<uint32_t>::max()});
-           return from <= to &&
-                  roaring::api::roaring_bitmap_intersect_with_range(
-                    &bucket.second.roaring, from - base, to - base + 1);
-         });
-}
-
-bool ContainsIn(const DeletionVector* dv, int64_t row) {
-  if (!dv) {
-    return false;
-  }
-  const auto bucket = dv->find(static_cast<int32_t>(row >> 32));
-  return bucket != dv->end() &&
-         bucket->second.contains(static_cast<uint32_t>(row));
 }
 
 auto RowAtOrAfter(std::span<const EqRow> rows, int64_t row) {
@@ -113,26 +89,22 @@ auto MaskAtOrAfter(std::span<const DeleteMask> masks, uint64_t file) {
 
 struct FileDeletes {
   bool whole = false;
-  const DeleteMask* mask = nullptr;
+  const DeadRows* rows = nullptr;
   std::span<const EqRow> eq_rows;
 
   bool Empty() const {
     SDB_ASSERT(!whole);
-    return !mask && eq_rows.empty();
+    return !rows && eq_rows.empty();
   }
 
   bool Any(int64_t first, int64_t last) const {
     SDB_ASSERT(!whole);
-    return (mask && (AnyIn(mask->rows.get(), first, last) ||
-                     AnyIn(mask->dv.get(), first, last))) ||
-           AnyIn(eq_rows, first, last);
+    return AnyIn(rows, first, last) || AnyIn(eq_rows, first, last);
   }
 
   bool Contains(int64_t row) const {
     SDB_ASSERT(!whole);
-    return (mask && (ContainsIn(mask->rows.get(), row) ||
-                     ContainsIn(mask->dv.get(), row))) ||
-           ContainsIn(eq_rows, row);
+    return ContainsIn(rows, row) || ContainsIn(eq_rows, row);
   }
 };
 
@@ -159,10 +131,11 @@ struct Deletes {
     const auto eq_first = absl::c_lower_bound(eq_rows, EqRow{file, kMinRow});
     const auto eq_last =
       std::upper_bound(eq_first, eq_rows.end(), EqRow{file, kMaxRow});
-    return {
-      .whole = absl::c_binary_search(files, file),
-      .mask = mask != masks.end() && mask->file_id == file ? &*mask : nullptr,
-      .eq_rows = {eq_first, eq_last}};
+    return {.whole = absl::c_binary_search(files, file),
+            .rows = mask != masks.end() && mask->file_id == file
+                      ? mask->rows.get()
+                      : nullptr,
+            .eq_rows = {eq_first, eq_last}};
   }
 };
 
@@ -171,10 +144,6 @@ std::pair<T, T> Bounds(const duckdb::BaseStatistics& stats) {
   SDB_ASSERT(duckdb::NumericStats::HasMinMax(stats));
   return {duckdb::NumericStats::GetMin<T>(stats),
           duckdb::NumericStats::GetMax<T>(stats)};
-}
-
-irs::doc_id_t DocAt(uint64_t row) {
-  return static_cast<irs::doc_id_t>(irs::doc_limits::min() + row);
 }
 
 template<typename T>
@@ -269,7 +238,7 @@ class SegmentRemoves {
       if (!_docs) {
         _docs = &_removal.Group(_index);
       }
-      _docs->AddRange(DocAt(_range_begin), DocAt(_range_end));
+      _docs->AddRange(_range_begin, _range_end);
     }
     _range_begin = _range_end = 0;
   }

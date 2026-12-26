@@ -49,6 +49,7 @@
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/std.hpp"
+#include "iresearch/utils/string_distance/units.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
 namespace irs {
@@ -61,11 +62,20 @@ IRS_FORCE_INLINE score_t Similarity(uint32_t distance, uint32_t size) noexcept {
                  static_cast<score_t>(std::max(size, uint32_t{1}));
 }
 
+uint32_t SizeOf(bytes_view text, TextUnit unit) noexcept {
+  return static_cast<uint32_t>(
+    string_distance::CountUnits(unit, ViewCast<char>(text)));
+}
+
 struct AggregatedStatsVisitor : util::Noncopyable {
   AggregatedStatsVisitor(MultiTermState& state,
                          BlendedTermsCollector* collector, uint32_t thread,
-                         const byte_type* stats) noexcept
-    : state{state}, collector{collector}, thread{thread}, stats{stats} {}
+                         const byte_type* stats, bool positions) noexcept
+    : state{state},
+      collector{collector},
+      thread{thread},
+      stats{stats},
+      positions{positions} {}
 
   void operator()(const SegmentView&, const TermReader& field, uint32_t) const {
     state.Prepare(&field);
@@ -75,13 +85,18 @@ struct AggregatedStatsVisitor : util::Noncopyable {
     if (collector) {
       collector->Collect(thread, term, cookie);
     }
-    state.Push(cookie, boost, stats);
+    if (positions) {
+      state.Push(cookie, state.Reader()->LookupRecord(term).pos, boost, stats);
+    } else {
+      state.Push(cookie, boost, stats);
+    }
   }
 
   MultiTermState& state;
   BlendedTermsCollector* collector;
   uint32_t thread;
   const byte_type* stats;
+  bool positions;
   bytes_view term;
   score_t boost{kNoBoost};
 };
@@ -102,7 +117,7 @@ class LevenshteinIterator : public WrappedTermIterator {
     : WrappedTermIterator{std::move(impl)},
       _payload{irs::get<PayAttr>(*_impl)},
       _no_distance{options.no_distance},
-      _bytes{options.bytes},
+      _unit{options.unit},
       _target_size{options.utf8_target_size} {
     if (_payload && _payload->value.empty()) {
       _payload = nullptr;
@@ -138,25 +153,15 @@ class LevenshteinIterator : public WrappedTermIterator {
   void Score() noexcept {
     const byte_type distance =
       _payload ? _payload->value.front() : _no_distance;
-    _boost.value = Similarity(distance, Utf8SizeUpTo(_impl->value()));
-  }
-
-  uint32_t Utf8SizeUpTo(bytes_view term) const noexcept {
-    if (_bytes) {
-      return static_cast<uint32_t>(std::min<size_t>(term.size(), _target_size));
-    }
-    const auto* it = term.data();
-    const auto* end = it + term.size();
-    uint32_t size = 0;
-    for (; it != end && size != _target_size; it = utf8_utils::Next(it, end)) {
-      ++size;
-    }
-    return size;
+    const auto compared =
+      _impl->value().substr(0, size_t{utf8_utils::kMaxCharSize} * _target_size);
+    _boost.value =
+      Similarity(distance, std::min(SizeOf(compared, _unit), _target_size));
   }
 
   const PayAttr* _payload;
   byte_type _no_distance;
-  bool _bytes;
+  TextUnit _unit;
   uint32_t _target_size;
   TermBoost _boost;
 };
@@ -213,7 +218,7 @@ void WalkTopTerms(const TermReader& reader,
         distance = narrowed;
         AssignAfterKey(past, it->value());
         auto acceptor = MakeLevenshteinPrefixAcceptor(
-          MakeLevenshteinAcceptor(description, prefix, term, options.bytes));
+          MakeLevenshteinAcceptor(description, prefix, term, options.unit));
         it.emplace(options.starts_with ? reader.iterator(*acceptor)
                                        : reader.iterator(*acceptor->Inner()),
                    options);
@@ -274,6 +279,7 @@ class SelectedTermsIterator : public TermIterator {
   bytes_view value() const noexcept final { return _impl->value(); }
 
   const PostingMeta& cookie() const final { return _impl->cookie(); }
+  PostingPositions positions() const final { return _impl->positions(); }
 
   Attribute* GetMutable(TypeInfo::type_id id) noexcept final {
     if (irs::Type<TermBoost>::id() == id) {
@@ -300,12 +306,6 @@ class SelectedTermsIterator : public TermIterator {
   TermBoost _boost;
 };
 
-uint32_t Utf8TargetSize(bytes_view prefix, bytes_view term, bool bytes) {
-  return std::max(
-    1U, static_cast<uint32_t>(LevenshteinAcceptor::Length(prefix, bytes) +
-                              LevenshteinAcceptor::Length(term, bytes)));
-}
-
 QueryBuilder::ptr PrepareLevenshteinSegment(
   const SegmentView& segment, const PrepareContext& ctx, irs::field_id field,
   DictRef dict, const LevenshteinAutomatonOptions& options, size_t terms_limit,
@@ -326,12 +326,12 @@ QueryBuilder::ptr PrepareLevenshteinSegment(
 
   const auto stats = ctx.Record().stats;
   if (!terms_limit) {
-    AllTermsVisitor term_collector{query->State(), collector, ctx.thread,
-                                   stats};
+    AllTermsVisitor term_collector{query->State(), collector, ctx.thread, stats,
+                                   ctx.needs_terms};
     VisitImpl(segment, *reader, options, term_collector);
   } else {
     AggregatedStatsVisitor aggregate_stats{query->State(), collector,
-                                           ctx.thread, stats};
+                                           ctx.thread, stats, ctx.needs_terms};
     if (options.with_ties) {
       SelectTopTerms<TiedTermsSelector<TopTermState<score_t>>>(
         segment, *reader, options, terms_limit, aggregate_stats);
@@ -354,7 +354,7 @@ Filter::ptr MakeLevenshteinFilter(const FieldTarget& target,
                                 opts.provider,
                                 opts.with_transpositions,
                                 opts.starts_with,
-                                opts.bytes,
+                                opts.unit,
                                 opts.prefix,
                                 opts.term,
                                 max_terms};
@@ -403,16 +403,17 @@ PrepareCollector::ptr LevenshteinAutomatonFilter::MakeCollectorImpl(
 
 LevenshteinAutomatonOptions::LevenshteinAutomatonOptions(
   const ParametricDescription& d, ByEditDistanceAllOptions::pdp_f provider,
-  bool with_transpositions, bool starts_with, bool bytes, bytes_view prefix,
+  bool with_transpositions, bool starts_with, TextUnit unit, bytes_view prefix,
   bytes_view term, size_t max_terms)
-  : parametric{MakeLevenshteinAcceptor(d, prefix, term, bytes)},
+  : parametric{MakeLevenshteinAcceptor(d, prefix, term, unit)},
     source{MakeFuzzySource(parametric, starts_with)},
     provider{provider ? provider : &DefaultPDP},
-    utf8_target_size{Utf8TargetSize(prefix, term, bytes)},
+    utf8_target_size{
+      std::max(uint32_t{1}, SizeOf(prefix, unit) + SizeOf(term, unit))},
     no_distance{static_cast<byte_type>(d.max_distance() + 1)},
     with_transpositions{with_transpositions},
     starts_with{starts_with},
-    bytes{bytes},
+    unit{unit},
     max_terms{max_terms} {
   target.reserve(prefix.size() + term.size());
   target += prefix;

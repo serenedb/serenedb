@@ -1,16 +1,10 @@
 show-column-names false
 control comparemode duckdb
 
-control substitution on
-
 # description: Test NULL order setting
 
-foreach statement_type PRAGMA SET
-
-foreach null_order_type null_order default_null_order
-
 statement ok
-${statement_type} ${null_order_type}='nulls_last'
+SET default_null_order='nulls_last'
 
 query
 SELECT * FROM range(3) UNION ALL SELECT NULL ORDER BY 1
@@ -21,7 +15,7 @@ SELECT * FROM range(3) UNION ALL SELECT NULL ORDER BY 1
 NULL
 
 statement ok
-${statement_type} ${null_order_type}='nulls_first'
+SET default_null_order='nulls_first'
 
 query
 SELECT * FROM range(3) UNION ALL SELECT NULL ORDER BY 1
@@ -32,11 +26,13 @@ NULL
 2
 
 statement error
-${statement_type} ${null_order_type}='unknown_null_order'
+SET default_null_order='unknown_null_order'
 ----
 <REGEX>:.*Unrecognized parameter for option.*
 
 
-endloop
-
-endloop
+# a qualified name is not reduced to its last part
+statement error
+SET default_null_order = this_doesnt_exist.nulls_last
+----
+<slt:ignore>Unrecognized parameter for option NULL_ORDER "this_doesnt_exist.nulls_last"<slt:ignore>

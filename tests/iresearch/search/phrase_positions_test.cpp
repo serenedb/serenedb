@@ -259,7 +259,7 @@ Outcome Run(const irs::ByPhraseOptions& phrase, const Doc& doc, bool dense) {
   WhitespaceTokenizer whitespace;
   ExplicitTokenizer explicit_positions;
   const auto value = dense ? doc.Text() : doc.Explicit();
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   {
     auto writer = dir.Session(tests::IndexOptions{});
     Field field{.value = value};
@@ -406,7 +406,7 @@ class PhraseIndex : public tests::FamilyIndex {
 
 tests::Families Expected(std::span<const Outcome> outcomes) {
   tests::Families out;
-  for (irs::doc_id_t doc = 0; doc != outcomes.size(); ++doc) {
+  for (irs::doc_id_t doc = 0; std::cmp_not_equal(doc, outcomes.size()); ++doc) {
     if (!outcomes[doc].matched) {
       continue;
     }
@@ -624,7 +624,7 @@ TEST(PhrasePositionsTest, positions_left_in_cache_blocks) {
     }
   }
   WhitespaceTokenizer whitespace;
-  const tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  const tests::IndexDir dir{TestEnv::MemoryRoot()};
   {
     auto writer = dir.Session(tests::IndexOptions{});
     Field field{.tokenizer = &whitespace, .value = text};

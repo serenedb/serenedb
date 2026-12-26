@@ -89,6 +89,196 @@ _id	n
 42	1
 ab	2
 
+query
+SELECT _id, n FROM es_bulk('slt_es_w', '{"create":{"_id":false,"_index":"slt_es_w"}}
+{"n":3}
+' || chr(10) || '
+{"index":{"_id":"a\"b"}}
+{"n":4}') ORDER BY n;
+----
+_id	n
+false	3
+a"b	4
+
+query
+SELECT _id, n FROM es_bulk('slt_es_w', '{"index":{"_id":"a-2/3"}}
+{"n":1}
+{"index":{"_id":"αβ"}}
+{"n":2}
+{"index":{"_id":"a\u0022b"}}
+{"n":3}
+') ORDER BY n;
+----
+_id	n
+a-2/3	1
+αβ	2
+a"b	3
+
+query
+SELECT _id, n FROM es_bulk('slt_es_w', ' { "create" : { "_index" : "slt_es_w", "_id" : "x" } }
+{"n":1}
+ { "create" : { "_index" : "slt_es_w", "_id" : "a b" } }
+{"n":2}
+ { "create" : { "_index" : "slt_es_w", "_id" : "a\u0022b" } }
+{"n":3}
+{"index":{"_id":12}}
+{"n":4}
+{"index":{"_id":123}}
+{"n":5}') ORDER BY n;
+----
+_id	n
+x	1
+a b	2
+a"b	3
+12	4
+123	5
+
+statement error (?i)if _id is specified it must not be empty
+SELECT * FROM es_bulk('slt_es_w', '{"index":{"_id":""}}
+{}');
+
+query
+SELECT count(title), count(n), count(flag) FROM es_bulk('slt_es_w',
+  repeat('{"index":{}}' || chr(10) || '{"title":"short","flag":true}' || chr(10) ||
+         '{"index":{}}' || chr(10) || '{"n":4,"title":null}' || chr(10) ||
+         '{"index":{}}' || chr(10) || '{}' || chr(10), 1500));
+----
+count	count	count
+1500	1500	1500
+
+query
+SELECT _id, title, n, flag FROM es_bulk('slt_es_w', '{"index":{"_id":"a"}}
+{"title":"first","n":1,"flag":true}
+{"index":{"_id":"b"}}
+{"t\u0069tle":"second","\u006e":2,"flag":false}
+{"index":{"_id":"c"}}
+{"other":{"n":3},"flag":true,"title":"third"}
+{"index":{"_id":"d"}}
+{"n":4,"title":null}
+{"index":{"_id":"e"}}
+{"n":5,"a":0,"b":0,"c":0,"d":0,"e":0,"f":0,"g":0,"h":0,"i":0,"j":0,"k":0,"l":0,"m":0,"o":0,"p":0,"title":"wide"}
+{"index":{"_id":"f"}}
+{"n":6,"unknown":7}
+') ORDER BY _id;
+----
+_id	title	n	flag
+a	first	1	t
+b	second	2	f
+c	third	NULL	t
+d	NULL	4	NULL
+e	wide	5	NULL
+f	NULL	6	NULL
+
+statement ok
+CALL es_create_index('slt_es_keys', '{"mappings":{"properties":{"n":{"type":"long"},"\\u006e":{"type":"long"},"x\"y":{"type":"long"}}}}');
+
+query
+SELECT _id, n, "\u006e" AS literal_name, "x""y" AS quoted_name FROM es_bulk('slt_es_keys', '{"index":{"_id":"a"}}
+{"\\u006e":1}
+{"index":{"_id":"b"}}
+{"\u006e":2}
+{"index":{"_id":"c"}}
+{"n"  :3}
+{"index":{"_id":"d"}}
+{"n":4}
+{"index":{"_id":"e"}}
+{"\\u006e":5}
+{"index":{"_id":"f"}}
+{"x\"y":6}
+{"index":{"_id":"g"}}
+{"x\u0022y":7}
+') ORDER BY _id;
+----
+_id	n	literal_name	quoted_name
+a	NULL	1	NULL
+b	2	NULL	NULL
+c	3	NULL	NULL
+d	4	NULL	NULL
+e	NULL	5	NULL
+f	NULL	NULL	6
+g	NULL	NULL	7
+
+statement ok
+CALL es_drop_index('slt_es_keys');
+
+statement error (?i)must be no longer than 512
+SELECT * FROM es_bulk('slt_es_w', '{"index":{"_id":"' || repeat('x', 513) || '"}}' || chr(10) || '{}');
+
+statement error (?i)expected a single action
+SELECT * FROM es_bulk('slt_es_w', '{"index":{"_id":"a"}}{"index":{"_id":"b"}}
+{}');
+
+statement error (?i)no requests added
+SELECT * FROM es_bulk('slt_es_w', chr(13) || chr(10) || chr(10));
+
+statement error (?i)no requests added
+SELECT * FROM es_bulk('slt_es_w', '');
+
+statement error (?i)no requests added
+EXPLAIN SELECT * FROM es_bulk('slt_es_w', '');
+
+statement error (?i)request body is required
+SELECT * FROM es_doc('slt_es_w', 'empty', '');
+
+statement error (?i)es_bulk body cannot be NULL
+SELECT * FROM es_bulk('slt_es_w', NULL);
+
+statement error (?i)es_doc id and body cannot be NULL
+SELECT * FROM es_doc('slt_es_w', 'null', NULL);
+
+statement ok
+PREPARE es_single AS SELECT _id, _source, n FROM es_doc('slt_es_w', 'abc', '{"n":1234,"title":"hello world"}');
+
+query
+EXECUTE es_single;
+----
+_id	_source	n
+abc	{"n":1234,"title":"hello world"}	1234
+
+query
+EXECUTE es_single;
+----
+_id	_source	n
+abc	{"n":1234,"title":"hello world"}	1234
+
+statement ok
+DEALLOCATE es_single;
+
+statement ok
+PREPARE es_last_line AS SELECT _id, _source, n FROM es_bulk('slt_es_w', '{"index":{"_id":"a"}}
+{"n":1}
+{"create":{"_id":"b\u0032"}}
+{"n":2}') ORDER BY n;
+
+query
+EXECUTE es_last_line;
+----
+_id	_source	n
+a	{"n":1}	1
+b2	{"n":2}	2
+
+query
+EXECUTE es_last_line;
+----
+_id	_source	n
+a	{"n":1}	1
+b2	{"n":2}	2
+
+statement ok
+DEALLOCATE es_last_line;
+
+statement error (?i)line \[4\].*expected one of \[create, index\]
+SELECT * FROM es_bulk('slt_es_w', '
+{"create":{}}
+{"n":1}
+{"delete":{"_id":"a"}}
+');
+
+statement error (?i)line \[1\].*_id must be a scalar
+SELECT * FROM es_bulk('slt_es_w', '{"index":{"_id":[]}}
+{}
+');
+
 statement error (?i)_index must match the request index
 SELECT * FROM es_bulk('slt_es_w', '{"create":{"_index":"other"}}
 {}
@@ -158,6 +348,42 @@ count
 1
 
 query
+EXPLAIN (FORMAT compact) DELETE FROM es.slt_es_w WHERE list_contains(ARRAY['x','a','b','c','d','e','f']::varchar[], _id) RETURNING _id;
+----
+QUERY PLAN
+PROJECTION (est=2) Projections: _id
+  DELETE Table: slt_es_w; Row Ids: ASSUME_UNIQUE
+    IRESEARCH_SCAN (est=2) Table: slt_es_w
+      Index Filter:
+        Or
+          Terms {Field: _id(string); Values: 'a', 'b', 'c', 'd', 'e', 'f', 'x'}
+
+query
+DELETE FROM es.slt_es_w WHERE list_contains(ARRAY['x','a','b','c','d','e','f']::varchar[], _id) RETURNING _id;
+----
+_id
+b
+
+statement ok
+PREPARE es_auto_ids AS INSERT INTO es.slt_es_w
+SELECT * FROM es_bulk('slt_es_w', repeat('{"create":{}}' || chr(10) || '{"n":33}' || chr(10), 33));
+
+statement ok
+EXECUTE es_auto_ids;
+
+statement ok
+EXECUTE es_auto_ids;
+
+statement ok
+DEALLOCATE es_auto_ids;
+
+query
+SELECT count(*) AS docs, count(DISTINCT _id) AS ids FROM es.slt_es_w WHERE n = 33 AND length(_id) = 20;
+----
+docs	ids
+66	66
+
+query
 CALL es_drop_index('slt_es_w');
 ----
 acknowledged
@@ -166,6 +392,21 @@ t
 
 statement ok
 CALL es_create_index('slt_es_big', '{"mappings":{"properties":{"n":{"type":"long"}}}}');
+
+query
+SELECT count(*) FROM es_bulk('slt_es_big', chr(10) || repeat('{"create":{}}' || chr(10) || '{"index":{"n":1}}' || chr(10), 20000));
+----
+count
+20000
+
+query
+SELECT count(*), sum(n) FROM es_bulk('slt_es_big', '{"index":{}}' || chr(10) || '{"n":1,"s":"' || repeat('x', 786432) || '"}' || chr(10) || '{"create":{}}' || chr(10) || '{"n":2}');
+----
+count	sum
+2	3
+
+statement error (?i)line \[240001\].*expected one of
+INSERT INTO es.slt_es_big SELECT * FROM es_bulk('slt_es_big', repeat('{"index":{}}' || chr(10) || '{"n":1}' || chr(10), 120000) || '{"delete":{}}' || chr(10) || repeat('{"create":{}}' || chr(10) || '{"n":2}' || chr(10), 300000) || '{"update":{}}' || chr(10));
 
 
 query

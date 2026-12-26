@@ -46,14 +46,14 @@
 #include <yaclib/coro/task.hpp>
 #include <yaclib/lazy/make.hpp>
 
-#include "network/acceptor.h"
-#include "network/cancel_registry.h"
-#include "network/http/codecs/codec.h"
-#include "network/http/compression.h"
-#include "network/http/handler.h"
-#include "network/http/router.h"
-#include "network/http/session.h"
-#include "server/utils/message_buffer.h"
+#include "network/acceptor.hpp"
+#include "network/cancel_registry.hpp"
+#include "network/http/codecs/codec.hpp"
+#include "network/http/compression.hpp"
+#include "network/http/handler.hpp"
+#include "network/http/router.hpp"
+#include "network/http/session.hpp"
+#include "server/utils/message_buffer.hpp"
 
 using namespace sdb;
 using network::http::Acceptance;
@@ -156,7 +156,7 @@ class EchoHandler final : public network::HttpHandler {
 
 class Harness {
  public:
-  Harness() : _context{_router} {
+  Harness() : _context{.router = _router, .login = false} {
     _router.Add(network::HttpMethod::Get, "/large",
                 std::make_unique<FixedHandler>(kLarge));
     _router.Add(network::HttpMethod::Head, "/large",

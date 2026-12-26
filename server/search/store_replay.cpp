@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "search/store_replay.h"
+#include "search/store_replay.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -27,7 +27,7 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <utility>
 
-#include "search/store.h"
+#include "search/store.hpp"
 
 namespace sdb::search {
 namespace {
@@ -67,7 +67,7 @@ void StoreReplay::Add(const irs::SegmentEntry& segment) {
 }
 
 void StoreReplay::Append(
-  duckdb::Catalog& catalog, uint64_t first,
+  uint64_t first,
   std::shared_ptr<const std::vector<connector::ColumnId>> columns,
   std::unique_ptr<duckdb::DataChunk> rows) {
   _replayed = true;
@@ -76,7 +76,6 @@ void StoreReplay::Append(
   if (rows->size() == 0) {
     return;
   }
-  _catalog = &catalog;
   _memory_end = first + rows->size();
   _chunks.push_back(
     {.first = first, .rows = std::move(rows), .columns = std::move(columns)});
@@ -93,8 +92,8 @@ void StoreReplay::DeleteMemory(uint64_t base, const irs::DocumentMask& docs) {
   std::array<irs::MaskRun, 64> runs;
   while (const auto count = cursor.ReadRuns(runs)) {
     for (const auto& run : std::span{runs}.first(count)) {
-      const auto from = base + run.min - irs::doc_limits::min();
-      const auto to = base + run.max + 1 - irs::doc_limits::min();
+      const auto from = base + run.min;
+      const auto to = base + run.max + 1;
       auto it = absl::c_upper_bound(
         _chunks, from,
         [](uint64_t row, const Chunk& chunk) { return row < chunk.first; });
@@ -105,10 +104,7 @@ void StoreReplay::DeleteMemory(uint64_t base, const irs::DocumentMask& docs) {
         const auto begin = std::max(from, it->first);
         const auto end = std::min(to, it->first + it->rows->size());
         if (begin < end) {
-          it->deleted.AddRange(static_cast<irs::doc_id_t>(
-                                 begin - it->first + irs::doc_limits::min()),
-                               static_cast<irs::doc_id_t>(
-                                 end - it->first + irs::doc_limits::min()));
+          it->deleted.AddRange(begin - it->first, end - it->first);
         }
       }
     }
@@ -150,7 +146,8 @@ std::vector<StoreReplay::Piece>& StoreReplay::Cut() {
       continue;
     }
     if (!open || chunk.first != end || taken >= target ||
-        taken + chunk.rows->size() > irs::doc_limits::kMaxDocs) {
+        taken + chunk.rows->size() > irs::doc_limits::kMaxDocs ||
+        *chunk.columns != *_chunks[open->begin].columns) {
       open = &_pieces.emplace_back(Piece{.begin = i});
       taken = 0;
     }
@@ -162,7 +159,7 @@ std::vector<StoreReplay::Piece>& StoreReplay::Cut() {
 }
 
 std::vector<std::shared_ptr<StoreEntry>> StoreReplay::Entries(
-  const Store& store) && {
+  const Store& store, const Layout& layout) && {
   std::vector<std::shared_ptr<StoreEntry>> entries;
   entries.reserve(_segments.size() + _pieces.size());
   const auto finish = [&](std::shared_ptr<StoreEntry> entry,
@@ -187,7 +184,8 @@ std::vector<std::shared_ptr<StoreEntry>> StoreReplay::Entries(
   for (auto& [id, segment] : _segments) {
     SDB_ENSURE(segment.opened.segment, "segment ", id,
                " of the WAL was never opened");
-    auto entry = store.SegmentEntry(std::move(segment.opened));
+    auto entry = store.SegmentEntry(
+      {.written = std::move(segment.opened), .holds = layout.Holds()});
     SDB_ENSURE(entry->Id() == id && entry->Docs() == segment.logged.rows,
                "the WAL gives segment ", id, " ", segment.logged.rows,
                " rows, its files segment ", entry->Id(), " ", entry->Docs());
@@ -195,13 +193,14 @@ std::vector<std::shared_ptr<StoreEntry>> StoreReplay::Entries(
   }
   for (auto& piece : _pieces) {
     const auto chunks = Chunks(piece);
-    auto entry =
-      store.PieceEntry(std::move(piece.written), chunks.front().first, {});
+    auto entry = store.PieceEntry(
+      {.written = std::move(piece.written), .holds = layout.Holds()},
+      chunks.front().first, layout, {});
     irs::DocumentMaskBuilder deleted;
-    irs::doc_id_t offset = 0;
+    uint32_t offset = 0;
     for (auto& chunk : chunks) {
       deleted.AddShifted(chunk.deleted, offset);
-      offset += static_cast<irs::doc_id_t>(chunk.rows->size());
+      offset += chunk.rows->size();
     }
     std::vector<irs::FieldPatch> patches;
     SlicePatches(_memory_patches, entry->first, entry->first + entry->Docs(),

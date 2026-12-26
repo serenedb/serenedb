@@ -309,8 +309,7 @@ class ColFilterChain {
   // survivors to `out`, otherwise the words are left zeroed.
   template<bool Keep>
   duckdb::idx_t WalkMask(
-    irs::doc_id_t base,
-    std::conditional_t<Keep, const uint64_t*, uint64_t*> mask,
+    uint32_t base, std::conditional_t<Keep, const uint64_t*, uint64_t*> mask,
     duckdb::idx_t words, utils::Need<Keep, uint64_t*> out);
 
   template<bool Keep>
@@ -343,7 +342,7 @@ class ColFilterChain {
   // FilterDocs' block-run selection. FilterSelection repoints `_sel` to a
   // buffer sized to the entering survivor count, so every block rebinds it to
   // the full-capacity `_sel_data` store before refilling.
-  duckdb::buffer_ptr<duckdb::SelectionData> _sel_data;
+  std::shared_ptr<duckdb::SelectionData> _sel_data;
   duckdb::SelectionVector _sel;
   // Adaptive execution order over `_cols` (duckdb ScanFilterInfo): cheaper /
   // more selective filters drift to the front by measured runtime. Kept

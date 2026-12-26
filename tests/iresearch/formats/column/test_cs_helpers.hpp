@@ -14,6 +14,8 @@
 /// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 /// See the License for the specific language governing permissions and
 /// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
@@ -78,7 +80,7 @@ inline bool NullsInData(const ColumnReader& column) {
 // doc -- BLOB matches that shape exactly.
 ColumnWriter& OpenBlobColumn(ColWriter& w, field_id id);
 
-// Append one BLOB row at `doc - doc_limits::min()`. Wraps the
+// Append one BLOB row at `doc`. Wraps the
 // per-row-at-a-time append pattern legacy tests use (one Insert per
 // doc). For tests that already have a typed Vector available, call
 // ColumnWriter::Append directly.

@@ -41,6 +41,7 @@ statement error
 SET names = 'x';
 ----
 db error: ERROR: unrecognized configuration parameter "names"
+
 Did you mean: <slt:ignore>
 
 

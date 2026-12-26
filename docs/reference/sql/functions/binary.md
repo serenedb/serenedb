@@ -182,7 +182,7 @@ These operators and functions work on `BLOB` values. The [text similarity functi
 | [`reverse(blob)`](#reverseblob)                    | Reverses the order of the bytes of `blob`. |
 | [`rtrim(blob, bytes)`](#btrimblob-bytes)           | Removes the bytes that occur in `bytes` from the end of `blob`. |
 | [`sha1(blob)`](#sha1blob)                          | Returns a `VARCHAR` with the SHA-1 hash of the `blob`.                                                                                                                                                                                  |
-| [`sha256(blob)`](#sha256blob)                      | Returns a `VARCHAR` with the SHA-256 hash of the `blob`.                                                                                                                                                                                |
+| [`sha256(blob)`](#sha256blob)                      | Returns the SHA-256 hash of the `blob` as a `BLOB`.                                                                                                                                                                                     |
 | [`substr(blob, start[, length])`](#substringblob-start-length) | Alias for `substring`. |
 | [`substring(blob, start[, length])`](#substringblob-start-length) | Extracts `length` bytes of `blob` from byte `start` on, or every byte from `start` to the end. |
 | [`to_base64(blob)`](#to_base64blob)                | Converts a `blob` to a base64 encoded string.                                                                                                                                                                                           |
@@ -291,7 +291,7 @@ Returns a `VARCHAR` with the SHA-1 hash of the `blob`.
 
 #### `sha256(blob)`
 
-Returns a `VARCHAR` with the SHA-256 hash of the `blob`.
+Returns the SHA-256 hash of the `blob` as a `BLOB` of 32 bytes, as PostgreSQL does; `encode(sha256(blob), 'hex')` writes it as text. For a `VARCHAR`, [`sha256`](text.md#sha256value) returns the hash as hexadecimal text.
 
 <SqlLogicTest id="reference/sql/functions/binary/sha256" />
 

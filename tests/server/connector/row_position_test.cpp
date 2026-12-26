@@ -22,7 +22,7 @@
 #include <limits>
 #include <vector>
 
-#include "connector/row_position.h"
+#include "connector/row_position.hpp"
 #include "gtest/gtest.h"
 
 namespace {

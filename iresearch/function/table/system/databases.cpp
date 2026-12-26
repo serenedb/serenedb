@@ -20,20 +20,20 @@
 
 #include <utility>
 
-#include "catalog/definition.h"
-#include "catalog/lookup.h"
-#include "catalog/rights.h"
-#include "catalog/source.h"
-#include "catalog/statement/table.h"
-#include "catalog/view.h"
+#include "catalog/definition.hpp"
+#include "catalog/lookup.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/source.hpp"
+#include "catalog/statement/table.hpp"
+#include "catalog/view.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/function/table/catalog_listing.hpp"
 #include "iresearch/function/table/system_functions.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
-#include "pg/catalog/utils/sizes.h"
-#include "search/store_options.h"
+#include "pg/catalog/utils/sizes.hpp"
+#include "search/store_options.hpp"
 
 namespace duckdb {
 namespace {
@@ -54,9 +54,9 @@ struct ListedPlace {
 InsertionOrderPreservingMap<std::string> OptionsOf(const ListedPlace& row) {
   InsertionOrderPreservingMap<std::string> options;
   const auto* server = row.Server();
-  const auto values =
-    server ? catalog::OptionsOf(*row.view, *server)
-           : row.object->As<catalog::DatabaseDefinition>().options;
+  const auto values = server
+                        ? catalog::OptionsOf(*row.view, *server)
+                        : row.object->As<catalog::DatabaseDefinition>().options;
   for (const auto& [name, value] : values) {
     if (!server || !catalog::IsPassword(*server, name)) {
       options.insert(name, value.ToString());
@@ -72,10 +72,9 @@ constexpr std::tuple kPlaceColumns{
   Col{"comment",
       [](const auto& row) { return NonEmptyText(row.object->header.comment); }},
   Col{"internal", [](const auto&) { return false; }},
-  Col{"temporary",
-      [](const auto& row) {
-        return catalog::IsSession(row.object->header.oid);
-      }},
+  Col{
+    "temporary",
+    [](const auto& row) { return catalog::IsSession(row.object->header.oid); }},
   Col{"type",
       [](const auto& row) -> std::string_view {
         return row.Server() ? catalog::SourceKindOf(*row.object).name
@@ -191,8 +190,7 @@ ListedRows<ListedSize> ListSizes(ClientContext& context,
 }  // namespace
 
 TableFunction SdbDatabases() {
-  auto function =
-    ListingFunction<kPlaceColumns, ListPlaces>("sdb_databases");
+  auto function = ListingFunction<kPlaceColumns, ListPlaces>("sdb_databases");
   function.required_capability = RoleCapability::Superuser;
   return function;
 }

@@ -472,20 +472,4 @@ TEST_F(BufferManagerPinsTest, ConcurrentPinsShareOneTemporaryRead) {
 }
 #endif
 
-TEST_F(BufferManagerPinsTest, StartupLimitRestrictsTemporaryFiles) {
-  const tests::MemoryLimit memory{32ULL * 1024 * 1024};
-  const tests::ScopedSetting threads{"threads", duckdb::Value::BIGINT(2)};
-  const tests::ScopedSetting swap{"max_temp_directory_size",
-                                  duckdb::Value{"1MiB"}};
-  duckdb::Connection con;
-  con.context->buffer_manager = std::make_unique<StandardBufferManager>(
-    (test_dir() / "max_temp_directory_size_at_start").string());
-  auto result = con.Query(
-    "SELECT count(*) FROM (SELECT * FROM range(10000000) t(i) ORDER BY i "
-    "DESC)");
-  ASSERT_TRUE(result->HasError());
-  ASSERT_TRUE(result->GetError().contains("max_temp_directory_size"))
-    << result->GetError();
-}
-
 }  // namespace

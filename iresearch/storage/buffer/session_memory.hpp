@@ -16,15 +16,13 @@
 namespace duckdb {
 
 struct SessionMemory {
-	explicit SessionMemory(SharedBudget &root) : budget(root, SharedBudget::kUnlimited) {
-	}
-	~SessionMemory() {
-		SDB_ASSERT(!budget.Used());
-	}
+  explicit SessionMemory(SharedBudget& root)
+    : budget(root, SharedBudget::kUnlimited) {}
+  ~SessionMemory() { SDB_ASSERT(!budget.Used()); }
 
-	SharedBudget budget;
-	Allocator allocator {&budget};
-	TemporaryMemoryLevel temporary {budget};
+  SharedBudget budget;
+  Allocator allocator{&budget};
+  TemporaryMemoryLevel temporary{budget};
 };
 
-} // namespace duckdb
+}  // namespace duckdb

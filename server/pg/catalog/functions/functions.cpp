@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/functions/functions.h"
+#include "pg/catalog/functions/functions.hpp"
 
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <memory>

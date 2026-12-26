@@ -34,8 +34,8 @@
 #include <unistd.h>
 #endif
 
-#include "app/embedded.h"
-#include "bench_module.h"
+#include "app/embedded.hpp"
+#include "bench_module.hpp"
 #include "test_resources.hpp"
 
 namespace sdb::bench {

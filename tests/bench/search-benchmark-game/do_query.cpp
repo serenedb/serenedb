@@ -29,9 +29,9 @@
 #include <iresearch/utils/remap_executable.hpp>
 #include <string>
 
-#include "commands.h"
-#include "executor.h"
-#include "line_source.h"
+#include "commands.hpp"
+#include "executor.hpp"
+#include "line_source.hpp"
 
 namespace {
 

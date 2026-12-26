@@ -87,6 +87,12 @@ void InterruptState::Callback() const {
   }
 }
 
+void CallbackAll(const std::vector<InterruptState>& interrupts) {
+  for (auto& interrupt : interrupts) {
+    interrupt.Callback();
+  }
+}
+
 void InterruptDoneSignalState::Signal() {
   lock.Lock();
   done = true;

@@ -333,9 +333,9 @@ std::unique_ptr<DataChunk> JoinFilterPushdownInfo::FinalizeMinMax(
   JoinFilterGlobalState& gstate) const {
   // finalize the min/max aggregates
   std::vector<LogicalType> min_max_types;
-  min_max_types.reserve(min_max_aggregates.size());
-  for (auto& aggr_expr : min_max_aggregates) {
-    min_max_types.push_back(aggr_expr->GetReturnType());
+  min_max_types.reserve(min_max_aggregates->size());
+  for (auto& aggregate : *min_max_aggregates) {
+    min_max_types.push_back(aggregate.function.GetReturnType());
   }
   auto final_min_max = std::make_unique<DataChunk>();
   final_min_max->Initialize(Allocator::DefaultAllocator(), min_max_types, 1);

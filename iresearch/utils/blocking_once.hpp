@@ -36,33 +36,32 @@ class BlockingOnce {
   }
 
   template<typename F>
-  void Call(F&& f) {
+  [[nodiscard]] bool TryCall(F&& f) {
     auto state = _state.load(std::memory_order_acquire);
-    while (state != kDone) {
-      if (state == kIdle && _state.compare_exchange_strong(
-                              state, kRunning, std::memory_order_acq_rel)) {
-        absl::Cleanup reset = [&] {
-          _state.store(kIdle, std::memory_order_release);
-          _state.notify_all();
-        };
-        std::forward<F>(f)();
-        std::move(reset).Cancel();
-        _state.store(kDone, std::memory_order_release);
-        _state.notify_all();
-        return;
+    if (state != kIdle || !_state.compare_exchange_strong(
+                            state, kRunning, std::memory_order_acq_rel)) {
+      return state == kDone;
+    }
+    absl::Cleanup reset = [&] {
+      _state.store(kIdle, std::memory_order_release);
+      _state.notify_all();
+    };
+    f();
+    std::move(reset).Cancel();
+    _state.store(kDone, std::memory_order_release);
+    _state.notify_all();
+    return true;
+  }
+
+  template<typename F>
+  void Call(F&& f) {
+    while (!TryCall(f)) {
+      const bool first = _waiters.fetch_add(1, std::memory_order_relaxed) == 0;
+      {
+        const duckdb::TaskScheduler::BlockingScope blocking{first};
+        _state.wait(kRunning, std::memory_order_acquire);
       }
-      if (state == kRunning) {
-        const bool first =
-          _waiters.fetch_add(1, std::memory_order_relaxed) == 0;
-        {
-          const duckdb::TaskScheduler::BlockingScope blocking{first};
-          do {
-            _state.wait(kRunning, std::memory_order_acquire);
-            state = _state.load(std::memory_order_acquire);
-          } while (state == kRunning);
-        }
-        _waiters.fetch_sub(1, std::memory_order_relaxed);
-      }
+      _waiters.fetch_sub(1, std::memory_order_relaxed);
     }
   }
 

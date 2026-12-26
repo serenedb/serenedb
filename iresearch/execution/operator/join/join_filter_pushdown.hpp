@@ -29,6 +29,7 @@ class JoinHashTable;
 class PhysicalOperator;
 class PhysicalComparisonJoin;
 class BloomFilter;
+struct AggregateObject;
 struct GlobalUngroupedAggregateState;
 struct LocalUngroupedAggregateState;
 
@@ -143,7 +144,7 @@ struct JoinFilterPushdownInfo {
   //! The probes to push the filter into
   std::vector<JoinFilterPushdownFilter> probe_info;
   //! Min/Max aggregates
-  std::vector<std::unique_ptr<Expression>> min_max_aggregates;
+  std::shared_ptr<const std::vector<AggregateObject>> min_max_aggregates;
   //! Whether the build side has a filter -> we might be able to push down a
   //! bloom filter into the probe side
   bool build_side_has_filter;

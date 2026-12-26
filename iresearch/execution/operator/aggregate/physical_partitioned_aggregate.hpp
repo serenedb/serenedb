@@ -43,6 +43,7 @@ class PhysicalPartitionedAggregate : public PhysicalOperator {
   std::vector<std::unique_ptr<Expression>> groups;
   //! The aggregates that have to be computed
   std::vector<std::unique_ptr<Expression>> aggregates;
+  std::shared_ptr<const std::vector<AggregateObject>> aggregate_objects;
 
  public:
   // Source interface

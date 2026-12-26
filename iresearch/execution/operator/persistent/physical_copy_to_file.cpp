@@ -3060,9 +3060,7 @@ void PartitionedCopy::NotifyFlushProgress() {
   }
   // Waking outside the lock is safe: parking re-checks flush_progress under the
   // lock
-  for (auto& blocked_sink : to_wake) {
-    blocked_sink.Callback();
-  }
+  CallbackAll(to_wake);
 }
 
 template<typename FUNC>

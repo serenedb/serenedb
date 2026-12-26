@@ -13,6 +13,7 @@
 
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -58,6 +59,18 @@ std::vector<AggregateObject> AggregateObject::CreateAggregateObjects(
     aggregates.emplace_back(binding);
   }
   return aggregates;
+}
+
+std::shared_ptr<const std::vector<AggregateObject>>
+AggregateObject::CreateShared(
+  const std::vector<std::unique_ptr<Expression>>& expressions) {
+  std::vector<AggregateObject> aggregates;
+  aggregates.reserve(expressions.size());
+  for (auto& expression : expressions) {
+    aggregates.emplace_back(downCast<BoundAggregateExpression>(*expression));
+  }
+  return std::make_shared<const std::vector<AggregateObject>>(
+    std::move(aggregates));
 }
 
 AggregateFilterData::AggregateFilterData(

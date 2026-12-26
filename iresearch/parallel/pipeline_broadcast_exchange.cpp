@@ -632,7 +632,7 @@ PipelineBroadcastExchangeLocalState::PipelineBroadcastExchangeLocalState(
     supports_batch_index(exchange.SupportsBatchIndex()) {
   std::vector<std::reference_wrapper<Pipeline>> direct_pipeline_refs;
   {
-    absl::MutexLock guard(exchange.lock);
+    absl::ReaderMutexLock guard(exchange.lock);
     auto summary = exchange.GetConsumerSummaryLocked();
     D_ASSERT(summary.unresolved == 0);
     mode = summary.ExchangeConsumerCount() > 0 && summary.buffered == 0 &&
@@ -2055,7 +2055,7 @@ PipelineBroadcastExchange::GetConsumerSummaryLocked() const {
 
 PipelineBroadcastExchangeConsumerSummary
 PipelineBroadcastExchange::GetConsumerSummary() const {
-  absl::MutexLock guard(lock);
+  absl::ReaderMutexLock guard(lock);
   return GetConsumerSummaryLocked();
 }
 
@@ -2224,13 +2224,6 @@ void PipelineBroadcastExchange::LogTransitions(
                "PipelineBroadcastExchange", event,
                {{"active_consumers", absl::StrCat(entry.consumer_count)},
                 {"buffered_chunks", absl::StrCat(entry.buffered_chunks)}});
-  }
-}
-
-void PipelineBroadcastExchange::CallbackAll(
-  std::vector<InterruptState>& interrupts) {
-  for (auto& interrupt : interrupts) {
-    interrupt.Callback();
   }
 }
 

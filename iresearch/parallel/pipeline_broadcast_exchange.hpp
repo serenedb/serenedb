@@ -316,7 +316,7 @@ class PipelineBroadcastExchange {
   void DeactivateConsumerLocked(ConsumerState& consumer, idx_t position)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   PipelineBroadcastExchangeConsumerSummary GetConsumerSummaryLocked() const
-    ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+    ABSL_SHARED_LOCKS_REQUIRED(lock);
   AppendAdmission PrepareAppendLocked(
     const InterruptState& interrupt_state,
     std::vector<ExchangeLogEntry>& log_entries)
@@ -384,7 +384,6 @@ class PipelineBroadcastExchange {
   void WakeAppendersLocked(std::vector<InterruptState>& appenders)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   void LogTransitions(const std::vector<ExchangeLogEntry>& log_entries) const;
-  static void CallbackAll(std::vector<InterruptState>& interrupts);
 
  private:
   ClientContext& context;

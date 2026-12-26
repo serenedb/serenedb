@@ -26,6 +26,8 @@
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/planner/filter/table_filter_function_helpers.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/pairwise_merge.hpp"
+#include "iresearch/utils/weighted_part.hpp"
 #include "pdqsort.h"
 
 namespace duckdb {
@@ -319,7 +321,11 @@ template<SortKeyType SORT_KEY_TYPE>
 void TopNKeyHeap<SORT_KEY_TYPE>::PublishBoundary(SortKeyBoundary& boundary) {
   D_ASSERT(!heap.empty());
   if (heap.size() >= heap_size) {
-    boundary.Update(KeyBytes(heap.front()));
+    const auto key = KeyBytes(heap.front());
+    const auto& known = boundary_filter->Key();
+    if (known.empty() || key < string_t(known)) {
+      boundary.Update(key);
+    }
   } else if (heap_size > 8 * STANDARD_VECTOR_SIZE &&
              heap.size() >= next_contribution) {
     if (producer == DConstants::INVALID_INDEX) {
@@ -461,12 +467,19 @@ void TopNHeap::Sink(DataChunk& input,
 template<SortKeyType SORT_KEY_TYPE>
 void TopNKeyHeap<SORT_KEY_TYPE>::Combine(TopNHeap& other_p) {
   auto& other = downCast<TopNKeyHeap>(other_p);
-  // "other" is sorted at this point
+  auto end = other.heap.end();
+  if (heap.size() >= heap_size) {
+    // this heap is full - only entries below its latest one can get in
+    end = std::partition(other.heap.begin(), end, [&](const SORT_KEY& key) {
+      return key < heap.front();
+    });
+  }
+  duckdb_pdqsort::pdqsort_branchless(other.heap.begin(), end);
   idx_t match_count = 0;
   // merge the heap of other into this
-  for (idx_t i = 0; i < other.heap.size(); i++) {
+  for (auto entry = other.heap.begin(); entry != end; ++entry) {
     // heap is full - check the latest entry
-    auto new_entry = other.heap[i];
+    auto new_entry = *entry;
     if (!EntryShouldBeAdded(new_entry)) {
       break;  // We can break out of the loop here since we sorted the heap
     }
@@ -564,12 +577,16 @@ void TopNHeap::Scan(TopNScanState& state, DataChunk& chunk, idx_t& pos) {
 class TopNGlobalSinkState : public GlobalSinkState {
  public:
   TopNGlobalSinkState(ClientContext& context, const PhysicalTopN& op)
-    : heap(CreateTopNHeap(context, op)),
-      boundary_value(op.orders[0].expression->GetReturnType(),
+    : boundary_value(op.orders[0].expression->GetReturnType(),
                      OrderModifiers(op.orders[0].type, op.orders[0].null_order),
-                     op.dynamic_filter) {}
+                     op.dynamic_filter) {
+    // no other heap has more rows, so this one takes them in: one thread keeps
+    // the order of equal keys
+    merge.Add({CreateTopNHeap(context, op), op.limit + op.offset},
+              irs::WeightedPart<TopNHeap>::Merge);
+  }
 
-  absl::Mutex lock;
+  irs::PairwiseMerge<irs::WeightedPart<TopNHeap>> merge;
   std::unique_ptr<TopNHeap> heap;
   SortKeyBoundary boundary_value;
 };
@@ -616,10 +633,9 @@ SinkCombineResultType PhysicalTopN::Combine(
   auto& gstate = downCast<TopNGlobalSinkState>(input.global_state);
   auto& lstate = downCast<TopNLocalSinkState>(input.local_state);
 
-  // scan the local top N and append it to the global heap
-  lstate.heap->Finalize();
-  absl::MutexLock guard(gstate.lock);
-  gstate.heap->Combine(*lstate.heap);
+  const auto rows = lstate.heap->Count();
+  gstate.merge.Add({std::move(lstate.heap), rows},
+                   irs::WeightedPart<TopNHeap>::Merge);
 
   return SinkCombineResultType::FINISHED;
 }
@@ -632,6 +648,7 @@ SinkFinalizeType PhysicalTopN::Finalize(
   OperatorSinkFinalizeInput& input) const {
   auto& gstate = downCast<TopNGlobalSinkState>(input.global_state);
   // global finalize: compute the final top N
+  gstate.heap = gstate.merge.Take().value;
   gstate.heap->Finalize();
   return SinkFinalizeType::READY;
 }

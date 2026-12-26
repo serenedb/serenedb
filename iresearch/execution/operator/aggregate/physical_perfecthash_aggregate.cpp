@@ -22,6 +22,8 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/pairwise_merge.hpp"
+#include "iresearch/utils/weighted_part.hpp"
 
 namespace duckdb {
 
@@ -106,12 +108,7 @@ PhysicalPerfectHashAggregate::CreateHT(Allocator& allocator,
 //===--------------------------------------------------------------------===//
 class PerfectHashAggregateGlobalState : public GlobalSinkState {
  public:
-  PerfectHashAggregateGlobalState(const PhysicalPerfectHashAggregate& op,
-                                  ClientContext& context)
-    : ht(op.CreateHT(Allocator::Get(context), context)) {}
-
-  //! The lock for updating the global aggregate state
-  absl::Mutex lock;
+  irs::PairwiseMerge<irs::WeightedPart<PerfectAggregateHashTable>> merge;
   //! The global aggregate hash table
   std::unique_ptr<PerfectAggregateHashTable> ht;
 };
@@ -134,7 +131,7 @@ class PerfectHashAggregateLocalState : public LocalSinkState {
 
 std::unique_ptr<GlobalSinkState>
 PhysicalPerfectHashAggregate::GetGlobalSinkState(ClientContext& context) const {
-  return std::make_unique<PerfectHashAggregateGlobalState>(*this, context);
+  return std::make_unique<PerfectHashAggregateGlobalState>();
 }
 
 std::unique_ptr<LocalSinkState> PhysicalPerfectHashAggregate::GetLocalSinkState(
@@ -197,10 +194,24 @@ SinkCombineResultType PhysicalPerfectHashAggregate::Combine(
     return SinkCombineResultType::FINISHED;
   }
 
-  absl::MutexLock l(gstate.lock);
-  gstate.ht->Combine(*lstate.ht);
+  gstate.merge.Add({std::move(lstate.ht)},
+                   irs::WeightedPart<PerfectAggregateHashTable>::Merge);
 
   return SinkCombineResultType::FINISHED;
+}
+
+//===--------------------------------------------------------------------===//
+// Finalize
+//===--------------------------------------------------------------------===//
+SinkFinalizeType PhysicalPerfectHashAggregate::Finalize(
+  Pipeline& pipeline, Event& event, ClientContext& context,
+  OperatorSinkFinalizeInput& input) const {
+  auto& gstate = downCast<PerfectHashAggregateGlobalState>(input.global_state);
+  gstate.ht = gstate.merge.Take().value;
+  if (!gstate.ht) {
+    gstate.ht = CreateHT(Allocator::Get(context), context);
+  }
+  return SinkFinalizeType::READY;
 }
 
 //===--------------------------------------------------------------------===//

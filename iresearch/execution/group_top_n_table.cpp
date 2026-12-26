@@ -31,6 +31,7 @@
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/temporary_memory_manager.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/pairwise_merge.hpp"
 #include "pdqsort.h"
 
 namespace duckdb {
@@ -356,7 +357,7 @@ class GroupTopNGlobalSinkState : public GlobalSinkState {
   std::unique_ptr<TemporaryMemoryState> temporary_memory_state;
   std::unique_ptr<GroupLimitBound> bound;
   const idx_t row_width;
-  std::unique_ptr<GroupTopNRun> run ABSL_GUARDED_BY(lock);
+  irs::PairwiseMerge<std::unique_ptr<GroupTopNRun>> merge;
   std::unique_ptr<GroupTopNRun> output;
 
  private:
@@ -449,10 +450,7 @@ void GroupTopNTable::ResetGlobalSinkState(ClientContext&,
                                           GlobalSinkState& gstate_p,
                                           idx_t thread_count) const {
   auto& gstate = downCast<GroupTopNGlobalSinkState>(gstate_p);
-  {
-    const absl::MutexLock guard{gstate.lock};
-    gstate.run.reset();
-  }
+  gstate.merge.Take();
   gstate.output.reset();
   gstate.bound->Reset();
   gstate.Reserve(thread_count);
@@ -504,29 +502,18 @@ void GroupTopNTable::Combine(ExecutionContext&, GlobalSinkState& gstate_p,
   if (!lstate.run) {
     return;
   }
-  auto run = std::move(lstate.run);
-  run->Finish();
-  while (true) {
-    std::unique_ptr<GroupTopNRun> other;
-    {
-      const absl::MutexLock guard{gstate.lock};
-      if (!gstate.run) {
-        gstate.run = std::move(run);
-        return;
-      }
-      other = std::move(gstate.run);
-    }
+  lstate.run->Finish();
+  gstate.merge.Add(std::move(lstate.run), [](auto& run, auto& other) {
     if (!run->ShouldAbsorb(*other)) {
       std::swap(run, other);
     }
     run->Merge(*other);
-  }
+  });
 }
 
 void GroupTopNTable::Finalize(ClientContext&, GlobalSinkState& gstate_p) const {
   auto& gstate = downCast<GroupTopNGlobalSinkState>(gstate_p);
-  const absl::MutexLock guard{gstate.lock};
-  gstate.output = std::move(gstate.run);
+  gstate.output = gstate.merge.Take();
   gstate.temporary_memory_state->SetZero();
 }
 

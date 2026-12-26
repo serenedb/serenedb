@@ -62,7 +62,7 @@ n
 statement error
 SELECT (SELECT count(*) FROM egs_t GROUP BY GROUPING SETS ((), ()));
 ----
-db error: ERROR: more than one row returned by a subquery used as an expression
+db error: ERROR: More than one row returned by a subquery used as an expression - scalar subqueries can only return a single row.<slt:ignore>
 
 
 query

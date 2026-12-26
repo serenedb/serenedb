@@ -69,18 +69,24 @@ DROP TABLE csv_two_casts;
 
 
 query
-EXPLAIN (FORMAT compact) SELECT CAST(CAST(c AS SMALLINT) AS TEXT) AS nested, CAST(c AS SMALLINT) AS output FROM read_csv('${__TEST_DIR__}/csv_two_casts_int.csv');
+EXPLAIN (FORMAT compact) SELECT CAST(CAST(c AS SMALLINT) AS TEXT), CAST(c AS SMALLINT) FROM read_csv('${__TEST_DIR__}/csv_two_casts_int.csv');
 ----
 QUERY PLAN
+PROJECTION (est=1) Projections: CAST(#0 AS VARCHAR), #0
+  READ_CSV (est=1) Function: READ_CSV; Projections: c
 
 
 query
-EXPLAIN (FORMAT compact) SELECT CAST(CAST(c AS TEXT) AS TEXT) AS nested, CAST(c AS SMALLINT) AS output FROM read_csv('${__TEST_DIR__}/csv_two_casts_int.csv');
+EXPLAIN (FORMAT compact) SELECT CAST(CAST(c AS TEXT) AS BYTEA), CAST(c AS SMALLINT) FROM read_csv('${__TEST_DIR__}/csv_two_casts_int.csv');
 ----
 QUERY PLAN
+PROJECTION (est=1) Projections: CAST(CAST(c AS VARCHAR) AS BLOB), CAST(c AS SMALLINT)
+  READ_CSV (est=1) Function: READ_CSV; Projections: c
 
 
 query
-EXPLAIN (FORMAT compact) SELECT CAST(CAST(c AS SMALLINT) + 1 AS TEXT) AS nested FROM read_csv('${__TEST_DIR__}/csv_two_casts_int.csv');
+EXPLAIN (FORMAT compact) SELECT CAST(CAST(c AS SMALLINT) + 1 AS TEXT) FROM read_csv('${__TEST_DIR__}/csv_two_casts_int.csv');
 ----
 QUERY PLAN
+PROJECTION (est=1) Projections: CAST((CAST(c AS SMALLINT) + 1) AS VARCHAR)
+  READ_CSV (est=1) Function: READ_CSV; Projections: c

@@ -38,7 +38,7 @@ template <>
 date_t AddOperator::Operation(date_t left, int32_t right) {
 	date_t result;
 	if (!TryAddOperator::Operation(left, right, result)) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("date out of range"));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Date out of range"));
 	}
 	return result;
 }
@@ -57,7 +57,7 @@ timestamp_t AddOperator::Operation(date_t left, dtime_t right) {
 	}
 	timestamp_t result;
 	if (!Timestamp::TryFromDatetime(left, right, result)) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("date out of range for timestamp"));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Timestamp out of range"));
 	}
 	return result;
 }
@@ -71,7 +71,7 @@ timestamp_t AddOperator::Operation(date_t left, dtime_tz_t right) {
 	}
 	timestamp_t result;
 	if (!Timestamp::TryFromDatetime(left, right, result)) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("timestamp out of range"));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Timestamp with time zone out of range"));
 	}
 	return result;
 }

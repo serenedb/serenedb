@@ -37,12 +37,12 @@ date_t SubtractOperator::Operation(date_t left, int32_t right) {
 	}
 	int32_t days;
 	if (!TrySubtractOperator::Operation(left.days, right, days)) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("date out of range"));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Date out of range"));
 	}
 
 	date_t result(days);
 	if (!result.IsFinite()) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("date out of range"));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Date out of range"));
 	}
 	return result;
 }

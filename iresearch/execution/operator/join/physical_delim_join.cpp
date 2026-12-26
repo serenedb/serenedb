@@ -15,6 +15,7 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 

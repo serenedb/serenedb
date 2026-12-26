@@ -13,6 +13,7 @@
 #include "iresearch/utils/down_cast.hpp"
 
 #include "iresearch/parser/expression/case_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 

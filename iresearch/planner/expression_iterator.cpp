@@ -13,6 +13,7 @@
 #include "iresearch/utils/down_cast.hpp"
 
 #include "iresearch/planner/expression/bound_lambda_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 

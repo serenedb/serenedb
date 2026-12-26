@@ -22,6 +22,7 @@
 #include "iresearch/utils/down_cast.hpp"
 
 #include "iresearch/common/sql_identifier.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 

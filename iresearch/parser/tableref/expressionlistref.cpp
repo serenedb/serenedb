@@ -16,6 +16,8 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include "iresearch/utils/down_cast.hpp"
+
 namespace duckdb {
 
 std::string ExpressionListRef::ToString() const {

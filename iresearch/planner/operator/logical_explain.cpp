@@ -63,7 +63,8 @@ std::unique_ptr<LogicalOperator> LogicalExplain::CreateSQLResult(ClientContext &
 			chunk.data[0].Append(Value("sql"));
 		}
 		const auto names = sdb::catalog::SessionLookup(context);
-		chunk.data.back().Append(Value(sdb::catalog::Printer {names}.Query(*exported.GetValue().query)));
+		const sdb::catalog::Printer printer {names, names.Scope().place};
+		chunk.data.back().Append(Value(printer.Query(*exported.GetValue().query)));
 		collection->Append(chunk);
 	}
 	return std::make_unique<LogicalColumnDataGet>(table_index, std::move(result_types), std::move(collection));

@@ -42,11 +42,11 @@ endloop
 statement ok
 SET explain_output_format = 'CLI'
 
-# serened prints a built-in function's name alone: pg_catalog comes first on its search path, as in PostgreSQL
+# serened names the schema of a built-in function when the search path holds another one of its name
 query
 EXPLAIN (SQL) SELECT s LIKE 'a%' FROM (VALUES ('abc'),('cab'),(NULL)) v(s);
 ----
-sql	<REGEX>:.*[ (]prefix[(].*
+sql	<REGEX>:.*[ (]pg_catalog[.]prefix[(].*
 
 # serened's functions are in pg_catalog, as PostgreSQL's are, and it has no catalog system or schema main
 query rowsort

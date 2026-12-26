@@ -70,6 +70,8 @@ struct Candidate {
   idx_t cost = 0;
 };
 
+using Candidates = absl::InlinedVector<Candidate, 2>;
+
 ListedType ListedTypeOf(const LogicalType& type) {
   const auto* row = irs::pg::FindBaseType(irs::pg::CatalogTypeOid(type.Base()));
   const char category = [&] {
@@ -103,18 +105,18 @@ bool HasNoType(const LogicalType& type) noexcept {
 }
 
 template<typename Key>
-void KeepLowest(std::vector<Candidate>& candidates, const Key& key) {
+void KeepLowest(Candidates& candidates, const Key& key) {
   auto lowest = std::numeric_limits<size_t>::max();
   for (const auto& candidate : candidates) {
     lowest = std::min<size_t>(lowest, key(candidate));
   }
-  std::erase_if(candidates, [&](const Candidate& candidate) {
+  absl::erase_if(candidates, [&](const Candidate& candidate) {
     return key(candidate) != lowest;
   });
 }
 
 void KeepAsPostgres(CastFunctionSet& casts, std::span<const LogicalType> types,
-                    std::vector<Candidate>& candidates) {
+                    Candidates& candidates) {
   std::vector<LogicalType> bases;
   bases.reserve(types.size());
   ListedTypes given(types.size());
@@ -190,7 +192,7 @@ void KeepAsPostgres(CastFunctionSet& casts, std::span<const LogicalType> types,
              }) == 0;
     };
     if (absl::c_any_of(candidates, fits)) {
-      std::erase_if(candidates, std::not_fn(fits));
+      absl::erase_if(candidates, std::not_fn(fits));
     }
   };
   if (agree) {
@@ -265,11 +267,11 @@ std::string CandidateOf(const catalog::CatalogView& view,
   return absl::StrCat(text, ")");
 }
 
-std::vector<Candidate> CandidatesOf(
-  std::span<const catalog::Object* const> overloads,
-  const catalog::ArgumentNames& written, std::span<const LogicalType> types) {
+Candidates CandidatesOf(std::span<const catalog::Object* const> overloads,
+                        const catalog::ArgumentNames& written,
+                        std::span<const LogicalType> types) {
   auto& casts = CastFunctionSet::Get();
-  std::vector<Candidate> candidates;
+  Candidates candidates;
   for (const auto* function : overloads) {
     if (!candidates.empty() &&
         candidates.back().function->header.parent != function->header.parent &&
@@ -307,7 +309,7 @@ std::vector<Candidate> CandidatesOf(
   KeepLowest(candidates,
              [](const Candidate& candidate) { return candidate.cost; });
   const auto schema = candidates.front().function->header.parent;
-  std::erase_if(candidates, [&](const Candidate& candidate) {
+  absl::erase_if(candidates, [&](const Candidate& candidate) {
     return candidate.function->header.parent != schema;
   });
   return candidates;

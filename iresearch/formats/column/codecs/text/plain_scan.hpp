@@ -30,6 +30,7 @@
 #include "iresearch/formats/column/codecs/text/string_layout.hpp"
 #include "iresearch/formats/column/codecs/text/string_scan.hpp"
 #include "iresearch/formats/column/codecs/text/string_scan_impl.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
 
@@ -161,15 +162,16 @@ struct PlainScan final : SegmentScanState {
 template<typename Leaf, ColumnOutput O, typename Entry>
 void DeriveRows(const ColumnSegment& segment, ColumnScanState& state,
                 idx_t count, Entry entry_at, duckdb::Vector& result, idx_t at) {
-  state.scan_state->Cast<PlainScan<Leaf>>().entries.template Derive<O>(
-    count, entry_at, segment.column.Args(), result,
-    duckdb::FlatVector::GetDataMutable<OutputValue<O>>(result) + at);
+  utils::downCast<PlainScan<Leaf>>(*state.scan_state)
+    .entries.template Derive<O>(
+      count, entry_at, segment.column.Args(), result,
+      duckdb::FlatVector::GetDataMutable<OutputValue<O>>(result) + at);
 }
 
 template<typename Leaf, ColumnOutput O>
 bool ReadsWholeStrings(const ColumnSegment& segment, ColumnScanState& state) {
   if constexpr (kMeasuresCodes<Leaf> && O == ColumnOutput::Substring) {
-    const auto& scan = state.scan_state->Cast<PlainScan<Leaf>>();
+    const auto& scan = utils::downCast<PlainScan<Leaf>>(*state.scan_state);
     return !HeadsSave(scan.entries.header, segment.column);
   }
   return false;

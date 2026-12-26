@@ -29,6 +29,7 @@
 #include <iresearch/storage/statistics/string_stats.hpp>
 #include <iresearch/storage/statistics/struct_stats.hpp>
 #include <iresearch/storage/statistics/variant_stats.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/string.hpp>
 #include <vector>
 
@@ -369,7 +370,7 @@ std::vector<duckdb::PartitionStatistics> IResearchScanPartitionStats(
   if (!input.bind_data) {
     return result;
   }
-  const auto& bind = input.bind_data->Cast<ScanBindData>();
+  const auto& bind = irs::utils::downCast<ScanBindData>(*input.bind_data);
   if (!bind.ReadsEveryRow()) {
     return result;
   }
@@ -470,7 +471,7 @@ std::unique_ptr<duckdb::BaseStatistics> IResearchScanStatistics(
   if (!input.bind_data) {
     return nullptr;
   }
-  const auto& bind = input.bind_data->Cast<ScanBindData>();
+  const auto& bind = irs::utils::downCast<ScanBindData>(*input.bind_data);
   if (!input.column_index.HasPrimaryIndex() || bind.IsPointRead()) {
     return nullptr;
   }

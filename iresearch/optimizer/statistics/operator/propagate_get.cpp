@@ -22,13 +22,14 @@
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/table_filter.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
 static void GetColumnIndex(const std::unique_ptr<Expression>& expr,
                            idx_t& index, Identifier& alias) {
   if (expr->GetExpressionType() == ExpressionType::BOUND_REF) {
-    auto& bound_ref = expr->Cast<BoundReferenceExpression>();
+    auto& bound_ref = downCast<BoundReferenceExpression>(*expr);
     index = bound_ref.Index();
     alias = bound_ref.GetAlias();
     return;
@@ -53,7 +54,7 @@ FilterPropagateResult StatisticsPropagator::PropagateTableFilter(
 
   // Check statistics BEFORE HandleFilter (CheckStatistics needs pre-update
   // stats)
-  auto check_result = filter.Cast<ExpressionFilter>().CheckStatistics(stats);
+  auto check_result = downCast<ExpressionFilter>(filter).CheckStatistics(stats);
 
   // Save original expression for stats update (HandleFilter may modify
   // filter_expr)
@@ -98,7 +99,7 @@ void StatisticsPropagator::UpdateExpressionFilterStatistics(
       }
       ExpressionType compare_type;
       auto constant = ExpressionFilter::TryGetColumnConstantComparison(
-        expr.Cast<BoundFunctionExpression>(), compare_type);
+        downCast<BoundFunctionExpression>(expr), compare_type);
       if (!constant) {
         break;
       }
@@ -114,7 +115,7 @@ void StatisticsPropagator::UpdateExpressionFilterStatistics(
       break;
     }
     case ExpressionClass::BOUND_CONJUNCTION: {
-      auto& conj = expr.Cast<BoundConjunctionExpression>();
+      auto& conj = downCast<BoundConjunctionExpression>(expr);
       if (conj.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
         for (auto& child : conj.GetChildren()) {
           UpdateExpressionFilterStatistics(input, *child);
@@ -123,7 +124,7 @@ void StatisticsPropagator::UpdateExpressionFilterStatistics(
       break;
     }
     case ExpressionClass::BOUND_OPERATOR: {
-      auto& op = expr.Cast<BoundOperatorExpression>();
+      auto& op = downCast<BoundOperatorExpression>(expr);
       if (expr.GetExpressionType() == ExpressionType::OPERATOR_IS_NOT_NULL &&
           !op.GetChildren().empty() &&
           ExpressionFilter::IsSimpleFilterColumnRef(*op.GetChildren()[0])) {
@@ -142,7 +143,7 @@ static bool IsConstantOrNullFilter(const TableFilter& table_filter) {
   if (expr_filter.expr->GetExpressionType() != ExpressionType::BOUND_FUNCTION) {
     return false;
   }
-  auto& func = expr_filter.expr->Cast<BoundFunctionExpression>();
+  auto& func = downCast<BoundFunctionExpression>(*expr_filter.expr);
   return ConstantOrNull::IsConstantOrNull(func, Value::BOOLEAN(true));
 }
 
@@ -153,7 +154,7 @@ static bool CanReplaceConstantOrNull(const TableFilter& table_filter) {
   }
   auto& expr_filter = ExpressionFilter::GetExpressionFilter(
     table_filter, "CanReplaceConstantOrNull");
-  auto& func = expr_filter.expr->Cast<BoundFunctionExpression>();
+  auto& func = downCast<BoundFunctionExpression>(*expr_filter.expr);
   if (ConstantOrNull::IsConstantOrNull(func, Value::BOOLEAN(true))) {
     for (auto child = ++func.GetChildren().begin();
          child != func.GetChildren().end(); child++) {

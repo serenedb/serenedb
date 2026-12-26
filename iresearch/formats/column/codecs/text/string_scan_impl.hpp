@@ -51,6 +51,7 @@
 #include "iresearch/formats/column/immutable_payloads.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/system_compiler.hpp"
 
@@ -572,7 +573,7 @@ template<typename Scan>
 void ScanVector(const ColumnSegment&, ColumnScanState& state, idx_t scan_count,
                 duckdb::Vector& result, idx_t result_offset,
                 duckdb::ScanVectorType scan_type) {
-  auto& scan = state.scan_state->Cast<Scan>();
+  auto& scan = utils::downCast<Scan>(*state.scan_state);
   if (scan_type == duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR) {
     scan.ScanVector(state, result, scan_count);
     return;
@@ -585,8 +586,9 @@ void Select(const ColumnSegment&, ColumnScanState& state, idx_t vector_count,
             duckdb::Vector& result, idx_t result_offset,
             const duckdb::SelectionVector& sel, idx_t sel_count,
             duckdb::ScanVectorType scan_type) {
-  state.scan_state->Cast<Scan>().Select(
-    state, result, result_offset, vector_count, sel, sel_count, scan_type);
+  utils::downCast<Scan>(*state.scan_state)
+    .Select(state, result, result_offset, vector_count, sel, sel_count,
+            scan_type);
 }
 
 template<typename Scan>
@@ -594,8 +596,8 @@ void Filter(const ColumnSegment&, ColumnScanState& state, idx_t vector_count,
             duckdb::Vector& result, duckdb::SelectionVector& sel,
             idx_t& sel_count, const duckdb::TableFilter& filter,
             duckdb::TableFilterState& filter_state) {
-  state.scan_state->Cast<Scan>().Filter(state, result, vector_count, sel,
-                                        sel_count, filter, filter_state);
+  utils::downCast<Scan>(*state.scan_state)
+    .Filter(state, result, vector_count, sel, sel_count, filter, filter_state);
 }
 
 template<typename Scan>

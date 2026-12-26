@@ -17,6 +17,7 @@
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
 #include "iresearch/utils/copy_of.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -161,7 +162,7 @@ bool MatchRecognizeRef::Equals(const TableRef& other_p) const {
   if (!TableRef::Equals(other_p)) {
     return false;
   }
-  auto& other = other_p.Cast<MatchRecognizeRef>();
+  auto& other = downCast<MatchRecognizeRef>(other_p);
   if (!input->Equals(*other.input)) {
     return false;
   }

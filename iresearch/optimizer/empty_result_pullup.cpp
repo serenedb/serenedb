@@ -16,6 +16,7 @@
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -31,10 +32,10 @@ std::unique_ptr<LogicalOperator> EmptyResultPullup::PullUpEmptyJoinChildren(
     case LogicalOperatorType::LOGICAL_DELIM_JOIN:
     case LogicalOperatorType::LOGICAL_ASOF_JOIN:
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
-      join_type = op->Cast<LogicalComparisonJoin>().join_type;
+      join_type = downCast<LogicalComparisonJoin>(*op).join_type;
       break;
     case LogicalOperatorType::LOGICAL_ANY_JOIN:
-      join_type = op->Cast<LogicalAnyJoin>().join_type;
+      join_type = downCast<LogicalAnyJoin>(*op).join_type;
       break;
     case LogicalOperatorType::LOGICAL_EXCEPT:
       join_type = JoinType::ANTI;

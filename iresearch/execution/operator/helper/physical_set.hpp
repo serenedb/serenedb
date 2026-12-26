@@ -39,8 +39,8 @@ class PhysicalSet final : public PhysicalOperator {
   PhysicalSet(PhysicalPlan& physical_plan,
               absl::InlinedVector<SettingValue, 1> values, SetScope scope,
               std::string_view statement, idx_t estimated_cardinality)
-    : PhysicalOperator{physical_plan, TYPE, {LogicalType::BOOLEAN},
-                       estimated_cardinality},
+    : PhysicalOperator{
+        physical_plan, TYPE, {LogicalType::BOOLEAN}, estimated_cardinality},
       _values{std::move(values)},
       _statement{statement},
       _scope{scope} {}

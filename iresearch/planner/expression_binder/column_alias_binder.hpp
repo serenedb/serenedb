@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/planner/expression_binder/column_alias_binder.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -16,20 +19,23 @@ namespace duckdb {
 class ColumnRefExpression;
 struct SelectBindState;
 
-//! A helper binder for WhereBinder and HavingBinder which support alias as a columnref.
+//! A helper binder for WhereBinder and HavingBinder which support alias as a
+//! columnref.
 class ColumnAliasBinder {
-public:
-	explicit ColumnAliasBinder(SelectBindState &bind_state);
+ public:
+  explicit ColumnAliasBinder(SelectBindState& bind_state);
 
-	std::unique_ptr<ParsedExpression> ResolveAlias(Binder &binder, ColumnRefExpression &colref);
-	bool BindAlias(ExpressionBinder &enclosing_binder, std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,
-	               bool root_expression, BindResult &result);
-	// Check if the column reference is an SELECT item alias.
-	bool DoesColumnAliasExist(const ColumnRefExpression &colref);
+  std::unique_ptr<ParsedExpression> ResolveAlias(Binder& binder,
+                                                 ColumnRefExpression& colref);
+  bool BindAlias(ExpressionBinder& enclosing_binder,
+                 std::unique_ptr<ParsedExpression>& expr_ptr, idx_t depth,
+                 bool root_expression, BindResult& result);
+  // Check if the column reference is an SELECT item alias.
+  bool DoesColumnAliasExist(const ColumnRefExpression& colref);
 
-private:
-	SelectBindState &bind_state;
-	irs::containers::NodeHashSet<idx_t> visited_select_indexes;
+ private:
+  SelectBindState& bind_state;
+  irs::containers::NodeHashSet<idx_t> visited_select_indexes;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

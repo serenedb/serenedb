@@ -46,10 +46,10 @@
 #include <magic_enum/magic_enum.hpp>
 #include <utility>
 
-#include "catalog/lookup.h"
-#include "connector/functions/ts_query_codec.h"
+#include "catalog/lookup.hpp"
+#include "connector/functions/ts_query_codec.hpp"
 #include "connector/search_filter_builder.hpp"
-#include "connector/term_dict.h"
+#include "connector/term_dict.hpp"
 
 namespace irs::analysis {
 

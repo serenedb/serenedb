@@ -26,8 +26,8 @@
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/main/connection.hpp>
 
-#include "catalog/builtin.h"
-#include "query/server_engine.h"
+#include "catalog/builtin.hpp"
+#include "query/server_engine.hpp"
 
 namespace {
 

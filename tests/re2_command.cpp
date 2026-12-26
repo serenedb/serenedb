@@ -24,7 +24,7 @@
 #include <iresearch/utils/command.hpp>
 #include <string_view>
 
-#include "gtest_command.h"
+#include "gtest_command.hpp"
 
 namespace sdb::test {
 namespace {

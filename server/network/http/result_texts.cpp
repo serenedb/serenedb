@@ -116,9 +116,11 @@ void ColumnTexts::AppendChunk(duckdb::Vector& vector, duckdb::idx_t count) {
     case duckdb::LogicalTypeId::BOOLEAN:
     case duckdb::LogicalTypeId::INTEGER:
     case duckdb::LogicalTypeId::BIGINT:
-    case duckdb::LogicalTypeId::FLOAT:
     case duckdb::LogicalTypeId::DOUBLE:
       AppendValueTexts<duckdb::TextForm::Json>(vector, count);
+      return;
+    case duckdb::LogicalTypeId::FLOAT:
+      AppendCast(vector, count, duckdb::LogicalType::DOUBLE);
       return;
     case duckdb::LogicalTypeId::TIMESTAMP:
       AppendEpochMillis(vector, count);

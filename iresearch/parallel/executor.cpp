@@ -9,8 +9,7 @@
 #include "iresearch/execution/physical_operator.hpp"
 #include "iresearch/main/buffered_data/buffered_data.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/client_data.hpp"
-#include "iresearch/main/settings.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/parallel/meta_pipeline.hpp"
 #include "iresearch/parallel/pipeline_complete_event.hpp"
 #include "iresearch/parallel/pipeline_event.hpp"
@@ -22,24 +21,24 @@
 #include "iresearch/parallel/progress_verifier.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/parallel/thread_context.hpp"
-#include "iresearch/transaction/meta_transaction.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/synchronization/mutex.h>
 
 #include <algorithm>
 #include <chrono>
+#include <thread>
 
 namespace duckdb {
 
 Executor::DriverScope::DriverScope(Executor &executor_p) : executor(executor_p) {
 	absl::MutexLock slot_lock(executor.inline_task_lock);
-	executor.drivers.push_back(ThreadUtil::GetThreadId());
+	executor.drivers.push_back(std::this_thread::get_id());
 }
 
 Executor::DriverScope::~DriverScope() {
 	absl::MutexLock slot_lock(executor.inline_task_lock);
-	auto entry = std::find(executor.drivers.rbegin(), executor.drivers.rend(), ThreadUtil::GetThreadId());
+	auto entry = std::find(executor.drivers.rbegin(), executor.drivers.rend(), std::this_thread::get_id());
 	D_ASSERT(entry != executor.drivers.rend());
 	executor.drivers.erase(std::next(entry).base());
 }
@@ -53,7 +52,7 @@ bool Executor::TrySubmitInlineTask(const std::shared_ptr<Task> &task_p) {
 		if (inline_task) {
 			return false;
 		}
-		if (absl::c_linear_search(drivers, ThreadUtil::GetThreadId())) {
+		if (absl::c_linear_search(drivers, std::this_thread::get_id())) {
 			inline_task = task_p;
 			// The slot bypasses ConcurrentQueue::Enqueue, which normally stamps the
 			// token (the ProcessPartial reschedule path reads it).
@@ -289,14 +288,16 @@ void Executor::InitializeInternal(PhysicalOperator &plan) {
 		absl::MutexLock elock(executor_lock);
 		physical_plan = &plan;
 
-		this->profiler = ClientData::Get(context).profiler;
+		this->profiler = context.profiler;
 		this->producer = scheduler.CreateProducer(driver_only ? scheduler.CreateAccount(SchedulerClass::DRIVER)
 		                                                      : context.GetSchedulerAccount());
 
-		auto verify_progress = Settings::Get<DebugVerifyProgressSetting>(context);
+		const auto verify_progress = SDB_FAILURE_ARMED("verify_progress")       ? DebugProgressVerification::ERROR
+		                             : SDB_FAILURE_ARMED("verify_progress_log") ? DebugProgressVerification::LOG
+		                                                                        : DebugProgressVerification::NONE;
 		if (verify_progress != DebugProgressVerification::NONE) {
-			progress_verifier = std::make_unique<ProgressVerifier>(context, verify_progress,
-			                                                Settings::Get<DebugVerifyProgressIgnoreSetting>(context));
+			progress_verifier = std::make_unique<ProgressVerifier>(
+			    context, verify_progress, SDB_FAILURE_VALUE("verify_progress_ignore").value_or(""));
 		}
 
 		// build and ready the pipelines
@@ -366,7 +367,7 @@ void Executor::CancelTasks() {
 		inline_to_destroy = std::move(inline_task);
 	}
 	inline_to_destroy.reset();
-	// Drain all tasks first — they hold references to pipelines/events/states,
+	// Drain all tasks first -- they hold references to pipelines/events/states,
 	// so those must stay alive until all tasks have completed
 	if (producer) {
 		auto &scheduler = TaskScheduler::GetScheduler(context);
@@ -388,7 +389,7 @@ void Executor::CancelTasks() {
 			task_from_producer.reset();
 		}
 	}
-	// Now safe to destroy pipelines, events and states — no tasks reference them
+	// Now safe to destroy pipelines, events and states -- no tasks reference them
 	std::vector<std::shared_ptr<Pipeline>> finished;
 	{
 		absl::MutexLock elock(executor_lock);
@@ -530,7 +531,7 @@ void Executor::AddToBeRescheduled(std::shared_ptr<Task> &task_p) {
 			if (to_be_rescheduled_tasks.find(*task_p) != to_be_rescheduled_tasks.end()) {
 				return;
 			}
-			// Save the reference before move — evaluation order of operator[] key and assignment value is unspecified pre-C++17
+			// Save the reference before move -- evaluation order of operator[] key and assignment value is unspecified pre-C++17
 			auto &task_ref = *task_p;
 			to_be_rescheduled_tasks[task_ref] = std::move(task_p);
 			// Only a result-sink park needs the consumer, so only a store that can park wakes it

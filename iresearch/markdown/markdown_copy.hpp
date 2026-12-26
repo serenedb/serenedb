@@ -1,6 +1,5 @@
 #pragma once
 
-#include "iresearch/duckdb.hpp"
 #include "iresearch/function/copy_function.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/formats/copy_rows_writer.hpp"

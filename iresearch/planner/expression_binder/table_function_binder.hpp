@@ -39,7 +39,7 @@ private:
 	//! Whether sql_value_functions (GetSQLValueFunctionName) are considered when binding column refs
 	bool accept_sql_value_functions = true;
 	bool identifiers_are_strings = false;
-	bool inside_struct_literal = false;
+	bool names_are_values = false;
 };
 
 } // namespace duckdb

@@ -15,7 +15,7 @@ INSERT INTO clickclack_recov_t VALUES (1), (2);
 
 
 statement ok
-CREATE FUNCTION babsky_recov_count() AS (SELECT count(*) FROM clickclack_recov_t);
+CREATE FUNCTION babsky_recov_count() RETURNS bigint RETURN (SELECT count(*) FROM clickclack_recov_t);
 
 
 statement ok

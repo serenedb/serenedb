@@ -2,7 +2,8 @@
 redirect_from:
     - /docs/sql/functions/search/tokenizers/expand_wordnet_synonyms
     - /docs/sql/statements/create_text_search_dictionary/wordnet-synonyms
-title: "expand_wordnet_synonyms"
+title: "expand_wordnet_synonyms: WordNet synonyms"
+sidebar_label: expand_wordnet_synonyms
 description: "Map each word to its WordNet synset ID, so synonyms such as `quick` and `fast` match in full-text search. Takes an inline WordNet Prolog database."
 split: headings
 sidebar_position: 7
@@ -10,7 +11,7 @@ sidebar_position: 7
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# expand_wordnet_synonyms
+# expand_wordnet_synonyms: WordNet synonyms
 
 The `expand_wordnet_synonyms` template expands tokens using a [WordNet](https://wordnet.princeton.edu/) Prolog synonyms database supplied inline via the required `SYNONYMS` option. Where [`expand_solr_synonyms`](./expand-solr-synonyms.md) rewrites a word to its sibling words, this template rewrites each word to the **synset id(s)** it belongs to — the concept identifier shared by all words of the same sense, taken verbatim from the record's first field.
 

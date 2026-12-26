@@ -4860,8 +4860,7 @@ SetT MakeStringTSet(const std::string_view (&a)[N]) {
   }
   return s;
 }
-using StringTCsSet = absl::flat_hash_set<duckdb::string_t, duckdb::StringHash,
-                                         duckdb::StringEquality>;
+using StringTCsSet = absl::flat_hash_set<duckdb::string_t, duckdb::StringHash>;
 using StringTCiSet = absl::flat_hash_set<duckdb::string_t, duckdb::StringCIHash,
                                          duckdb::StringCIEquality>;
 template<std::size_t N>

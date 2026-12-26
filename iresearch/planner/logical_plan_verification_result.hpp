@@ -28,7 +28,7 @@ struct LogicalPlanVerificationPathComponent {
 	LogicalPlanVerificationPathComponentType type;
 	idx_t ordinal;
 
-	DUCKDB_API bool operator==(const LogicalPlanVerificationPathComponent &other) const;
+	bool operator==(const LogicalPlanVerificationPathComponent &other) const = default;
 };
 
 struct LogicalPlanVerificationPath {
@@ -36,7 +36,7 @@ struct LogicalPlanVerificationPath {
 	std::vector<LogicalPlanVerificationPathComponent> components;
 
 	DUCKDB_API bool IsValid() const;
-	DUCKDB_API bool operator==(const LogicalPlanVerificationPath &other) const;
+	bool operator==(const LogicalPlanVerificationPath &other) const = default;
 	DUCKDB_API bool operator<(const LogicalPlanVerificationPath &other) const;
 };
 
@@ -52,14 +52,12 @@ enum class LogicalPlanVerificationConstructType {
 };
 
 struct LogicalPlanVerificationFunctionIdentity {
-	std::string catalog;
-	std::string schema;
 	std::string name;
 	std::vector<LogicalType> arguments;
 	LogicalType return_type;
 
 	DUCKDB_API bool IsValid() const;
-	DUCKDB_API bool operator==(const LogicalPlanVerificationFunctionIdentity &other) const;
+	bool operator==(const LogicalPlanVerificationFunctionIdentity &other) const = default;
 };
 
 struct LogicalPlanVerificationTypeMismatch {
@@ -67,7 +65,7 @@ struct LogicalPlanVerificationTypeMismatch {
 	LogicalType actual_type;
 
 	DUCKDB_API bool IsValid() const;
-	DUCKDB_API bool operator==(const LogicalPlanVerificationTypeMismatch &other) const;
+	bool operator==(const LogicalPlanVerificationTypeMismatch &other) const = default;
 };
 
 struct LogicalPlanVerificationConstructIdentity {
@@ -91,7 +89,7 @@ struct LogicalPlanVerificationConstructIdentity {
 	DUCKDB_API static LogicalPlanVerificationConstructIdentity ExportFeature(std::string identifier);
 
 	DUCKDB_API bool IsValid() const;
-	DUCKDB_API bool operator==(const LogicalPlanVerificationConstructIdentity &other) const;
+	bool operator==(const LogicalPlanVerificationConstructIdentity &other) const = default;
 	DUCKDB_API bool operator<(const LogicalPlanVerificationConstructIdentity &other) const;
 };
 
@@ -125,9 +123,7 @@ struct LogicalPlanVerificationIssue {
 };
 
 struct LogicalPlanVerificationSuccess {
-	bool operator==(const LogicalPlanVerificationSuccess &other) const {
-		return true;
-	}
+	bool operator==(const LogicalPlanVerificationSuccess &other) const = default;
 };
 
 template <class T>

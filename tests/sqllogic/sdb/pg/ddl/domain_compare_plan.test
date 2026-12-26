@@ -66,7 +66,7 @@ QUERY PLAN
 ╰──────────────────────────╯
 
 query
-EXPLAIN SELECT count(*) FROM t_plan WHERE v = -1;
+EXPLAIN SELECT count(*) FROM t_plan WHERE v = 17;
 ----
 QUERY PLAN
 ╭─ UNGROUPED_AGGREGATE ──────────────────╮
@@ -76,9 +76,22 @@ QUERY PLAN
 ╭─ IRESEARCH_SCAN ───┴───────────────────╮
 │ Table: t_plan                          │
 │ Output: row-count only                 │
-│ Column Filter: CAST(v AS INTEGER) = -1 │
+│ Column Filter: CAST(v AS INTEGER) = 17 │
 │ ~1 row                                 │
 ╰────────────────────────────────────────╯
+
+# The statistics of a domain column are those of its base type, so a constant beyond them reads nothing.
+
+query
+EXPLAIN SELECT count(*) FROM t_plan WHERE v = -1;
+----
+QUERY PLAN
+╭─ UNGROUPED_AGGREGATE ────╮
+│ Aggregates: count_star() │
+│ ~1 row                   │
+╰─────────────┬────────────╯
+╭─ EMPTY_RESULT ───────────╮
+╰──────────────────────────╯
 
 query
 EXPLAIN SELECT count(*) FROM t_plan WHERE b = 7::int2;

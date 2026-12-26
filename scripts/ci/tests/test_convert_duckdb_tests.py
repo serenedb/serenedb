@@ -777,7 +777,7 @@ def test_the_data_a_loop_reads_is_every_file_of_the_loop(conv, tmp_path):
 @pytest.mark.parametrize("attach", ["ATTACH 'host=x' AS p (TYPE postgres)", "ATTACH 'f.sqlite' AS s (TYPE sqlite)"])
 def test_another_catalog_type_is_not_a_duckdb_database(conv, tmp_path, attach):
     out = convert_text(conv, tmp_path, f"statement ok\n{attach}\n\nquery I\nSELECT 1\n----\n1\n")
-    assert sql_of(conv, out)[0] == attach and out.isolated
+    assert sql_of(conv, out)[0] == attach and not out.isolated
 
 
 def test_detach_drops_our_database(conv, tmp_path):
@@ -816,7 +816,7 @@ def test_a_database_detached_and_attached_again_survives_a_restart(conv, tmp_pat
     out = convert_text(conv, tmp_path, REATTACH)
     assert sql_of(conv, out) == ["CREATE DATABASE db1;", "CREATE TABLE db1.public.t AS SELECT 42 AS i",
                                  "SET sdb_faults = 'shutdown_on_packet';", "SELECT 1;", "SELECT 1;",
-                                 "SELECT * FROM db1.t"]
+                                 "SELECT * FROM db1.public.t"]
     assert sql_of(conv, out, duck=True) == ["ATTACH '${__TEST_DIR__}/f.db' AS db1",
                                             "CREATE TABLE db1.main.t AS SELECT 42 AS i", "DETACH db1",
                                             "SELECT * FROM db1.t", "ATTACH '${__TEST_DIR__}/f.db' AS db1",
@@ -915,8 +915,65 @@ def test_duckdbs_default_catalog_and_schema_are_ours(conv, tmp_path):
                                        "statement ok\nCREATE TABLE memory.main.t(i INTEGER)\n\nstatement ok\n"
                                        "USE memory\n\nquery I\nSELECT * FROM memory.t, db1.main.u\n----\n")
     assert sql_of(conv, out)[1:] == ["USE db1", "CREATE TABLE ${__DATABASE__}.public.t(i INTEGER)",
-                                     "USE ${__DATABASE__}", "SELECT * FROM ${__DATABASE__}.t, db1.public.u"]
+                                     "USE ${__DATABASE__}", "SELECT * FROM ${__DATABASE__}.public.t, db1.public.u"]
     assert "control substitution on" in conv.render(out.records)[0]
+
+
+@pytest.mark.parametrize("sql, named", [
+    ("SELECT * FROM db1.t, other", "SELECT * FROM db1.public.t, other"),
+    ("SELECT * FROM DB1.\"t\"", "SELECT * FROM DB1.public.\"t\""),
+    ("SELECT db1.f(1) FROM db1.t WHERE db1.t.i = 1", "SELECT db1.public.f(1) FROM db1.public.t WHERE db1.public.t.i = 1"),
+    ("SELECT nextval('db1.seq'), 'db1.seq'", "SELECT nextval('db1.public.seq'), 'db1.seq'"),
+    ("SHOW TABLES FROM db1.main", "SHOW TABLES FROM db1.public"),
+    ("SELECT * FROM db1.s.t JOIN db1.information_schema.tables ON true", None),
+    ("DROP SCHEMA db1.s CASCADE", None),
+    ("SELECT db1.t FROM other", None),
+    ("SELECT db1.i FROM other AS db1", None),
+    ("SELECT 'db1.t' -- db1.t", None),
+])
+def test_an_object_of_another_database_is_named_with_its_schema(conv, tmp_path, sql, named):
+    out = convert_text(conv, tmp_path, "statement ok\nATTACH ':memory:' AS db1\n\nstatement ok\nCREATE SCHEMA db1.s\n\n"
+                                       f"statement ok\nCREATE TABLE db1.t(i INTEGER)\n\nstatement ok\n{sql}\n")
+    assert sql_of(conv, out) == ["CREATE DATABASE db1;", "CREATE SCHEMA db1.s", "CREATE TABLE db1.public.t(i INTEGER)",
+                                 named or sql]
+    assert sql_of(conv, out, duck=True)[-1] == sql
+
+
+@pytest.mark.parametrize("options, schema", [("TYPE POSTGRES", "public"), ("TYPE POSTGRES, SCHEMA 'other'", "other")])
+def test_a_table_of_an_attached_postgres_database_is_named_with_its_schema(conv, tmp_path, options, schema):
+    out = convert_text(conv, tmp_path, f"statement ok\nATTACH 'dbname=x' AS s ({options})\n\n"
+                                       "statement ok\nSELECT * FROM s.t, s.pg_catalog.pg_class\n")
+    assert sql_of(conv, out)[1] == f"SELECT * FROM s.{schema}.t, s.pg_catalog.pg_class"
+
+
+def test_use_of_a_schema_sets_the_search_path(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "statement ok\nCREATE SCHEMA s\n\nstatement ok\nUSE s;\n\nstatement ok\nUSE other\n")
+    assert sql_of(conv, out) == ["CREATE SCHEMA s", "SET search_path = s;", "USE other"]
+
+
+def test_a_name_in_duckdbs_temp_catalog_is_in_pg_temp(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "# a temporary table\nquery I\nSELECT 'temp.t', i FROM temp.main.t\n----\n1\n")
+    assert conv.render(out.records)[0] == (
+        "# a temporary table\nonlyif duckdb\nquery\nSELECT 'temp.t', i FROM temp.main.t\n----\n1\n\n"
+        "skipif duckdb\nquery\nSELECT 'temp.t', i FROM pg_temp.t\n----\n1\n")
+    assert conv.own_text(out.records).endswith(
+        "\n\n# a temporary table\nquery\nSELECT 'temp.t', i FROM pg_temp.t\n----\n1\n")
+    out = convert_text(conv, tmp_path, "statement ok\nCREATE SCHEMA temp\n\nstatement ok\nSELECT * FROM temp.t\n")
+    assert sql_of(conv, out)[1] == "SELECT * FROM temp.t"
+
+
+def test_each_connection_attaches_and_makes_its_secrets_itself(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "statement ok\nCREATE SECRET x (TYPE S3)\n\n"
+                                       "statement ok\nATTACH 'dbname=x' AS s (TYPE POSTGRES)\n\n"
+                                       "statement ok con1\nBEGIN\n\nstatement ok con1\nCOMMIT\n\n"
+                                       "statement ok\nDETACH s\n\nstatement ok con2\nSELECT 1\n\n"
+                                       "concurrentloop i 0 2\n\nstatement ok\nSELECT 2\n\nendloop\n")
+    secret, attach = "CREATE SECRET x (TYPE S3)", "ATTACH 'dbname=x' AS s (TYPE POSTGRES)"
+    assert [(o.connection, o.sql) for o in out.records if o.kind == "statement"] == [
+        (None, secret), (None, attach), ("con1", secret), ("con1", attach), ("con1", "BEGIN"), ("con1", "COMMIT"),
+        (None, "DETACH s"), ("con2", secret), ("con2", "SELECT 1"), (None, secret), (None, "SELECT 2")]
+    assert conv.render(out.records)[0].count("skipif duckdb\n") == 4
+    assert "skipif duckdb" not in conv.own_text(out.records)
 
 
 @pytest.mark.parametrize("sql, parts", [
@@ -1094,13 +1151,47 @@ def test_a_file_of_nothing_but_test_settings_tests_them(conv, tmp_path):
                                                                      "PRAGMA disable_verify_parallelism"]
 
 
-@pytest.mark.parametrize("sql", ["PRAGMA threads=1", "SET threads TO 4", "SET worker_threads=2", "RESET threads",
-                                 "SET debug_force_external=true", "RESET debug_force_external"])
-def test_a_thread_count_or_forced_spill_the_test_sets_is_kept_and_a_verification_mode_dropped(conv, tmp_path, sql):
+@pytest.mark.parametrize("sql", ["SET threads=1", "SET threads TO 4", "SET worker_threads=2", "RESET threads"])
+def test_a_thread_count_the_test_sets_is_kept_and_a_verification_mode_dropped(conv, tmp_path, sql):
     out = convert_text(conv, tmp_path, f"statement ok\n{sql}\n\nstatement ok\nPRAGMA verify_parallelism\n\n"
                                        "query I\nSELECT 1\n----\n1\n")
     assert [o.sql for o in out.records if o.kind == "statement"] == [sql]
     assert not out.isolated
+
+
+@pytest.mark.parametrize("sql,converted", [
+    ("SET debug_force_external=true", "SET sdb_faults = 'force_external'"),
+    ("PRAGMA debug_force_external='true';", "SET sdb_faults = 'force_external';"),
+    ("SET debug_force_external TO false", "SET sdb_faults = '-force_external'"),
+    ("RESET debug_force_external;", "SET sdb_faults = '-force_external';"),
+    ("SET debug_force_commit_failure=true;", "SET sdb_faults = 'catalog_append_fails';"),
+    ("SET debug_force_commit_failure=false;", "SET sdb_faults = '-catalog_append_fails';"),
+])
+def test_a_forced_spill_or_failure_arms_the_fault_point_on_a_server_of_its_own(conv, tmp_path, sql, converted):
+    out = convert_text(conv, tmp_path, f"statement ok\n{sql}\n\nquery I\nSELECT 1\n----\n1\n")
+    assert [o.sql for o in out.records if o.kind == "statement"] == [converted]
+    assert out.isolated
+
+
+def test_a_forced_commit_failure_has_the_text_of_the_fault_point(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "statement ok\nCREATE TABLE t(i INTEGER)\n\n"
+                                       "statement error\nCOMMIT\n----\nForced commit failure\n\n"
+                                       "statement error\nCOMMIT\n----\n<REGEX>:.*Forced commit failure.*\n")
+    texts = [o.header + "\n".join(o.results or []) for o in out.records if o.kind == "statement"]
+    assert texts[1] == "statement error could not append the transaction"
+    assert texts[2] == "statement error<REGEX>:.*could not append the transaction.*"
+
+
+@pytest.mark.parametrize("sql,converted", [
+    ("PRAGMA explain_output = OPTIMIZED_ONLY;", "SET explain_output = OPTIMIZED_ONLY;"),
+    ("pragma threads=1", "SET threads=1"),
+    ("PRAGMA enable_profiling", "PRAGMA enable_profiling"),
+    ("PRAGMA json_execute_serialized_sql(json_serialize_sql('SELECT 1 = 1'))",
+     "PRAGMA json_execute_serialized_sql(json_serialize_sql('SELECT 1 = 1'))"),
+])
+def test_a_pragma_that_assigns_a_setting_becomes_set(conv, tmp_path, sql, converted):
+    out = convert_text(conv, tmp_path, f"statement ok\n{sql}\n\nquery I\nSELECT 1\n----\n1\n")
+    assert [o.sql for o in out.records if o.kind == "statement"] == [converted]
 
 
 def test_an_echoed_input_in_a_long_error_is_cut_to_its_ends(conv):
@@ -1263,10 +1354,10 @@ def test_a_failure_on_serened_gets_its_class(conv, outcome, want, got, names, cl
 
 
 @pytest.mark.parametrize("sql, isolation", [
-    ("ATTACH 'dbname=x' AS pg (TYPE POSTGRES)", "attaches a catalog"),
-    ("ATTACH '' AS lake (TYPE ICEBERG, URI 'http://x')", "attaches a catalog"),
-    ("CREATE SECRET s (TYPE S3, KEY_ID 'k', SECRET 's')", "creates a secret"),
-    ("CREATE OR REPLACE PERSISTENT SECRET (TYPE S3)", "creates a secret"),
+    ("ATTACH 'dbname=x' AS pg (TYPE POSTGRES)", None),
+    ("ATTACH '' AS lake (TYPE ICEBERG, URI 'http://x')", None),
+    ("CREATE SECRET s (TYPE S3, KEY_ID 'k', SECRET 's')", None),
+    ("CREATE OR REPLACE PERSISTENT SECRET (TYPE S3)", "creates a persistent secret"),
     ("CALL enable_logging('QueryLog')", "changes the logging"),
     ("CALL disable_logging()", "changes the logging"),
     ("CALL truncate_duckdb_logs()", "changes the logging"),
@@ -1277,13 +1368,6 @@ def test_a_failure_on_serened_gets_its_class(conv, outcome, want, got, names, cl
     ("CREATE TABLE n AS SELECT * FROM duckdb_approx_database_count()", "lists every database's catalog"),
     ("CREATE TABLE duckdb_views_copy (i INTEGER)", None),
     ("SELECT suggestion FROM sql_auto_complete('SELECT * FROM t')", "lists every database's catalog"),
-    ("CALL register_external_resource('mock@local', 'r1', MAP {'id': 'abc'})",
-     "uses the registry of external resources"),
-    ("SELECT count(*) FROM duckdb_external_resources()", "uses the registry of external resources"),
-    ("CALL register_external_resource_type('q@x', kind := 'catalog', create_function := 'c')",
-     "uses the registry of external resources"),
-    ("SELECT count(*) FROM duckdb_external_resource_types()", "uses the registry of external resources"),
-    ("SELECT * FROM create_external_resource('mock@local', 'r1')", "uses the registry of external resources"),
     ("SELECT table_name FROM information_schema.tables WHERE table_name = 't'", None),
     ("SELECT name FROM duckdb_settings()", None),
     ("SELECT 1", None),
@@ -1341,8 +1425,8 @@ def test_what_the_whole_cluster_shares_is_listed_on_a_server_of_its_own(conv, tm
     assert any("listing" in o.tags for o in out.records) == listed
 
 
-def test_a_secret_or_catalog_expected_to_fail_keeps_the_shared_server(conv, tmp_path):
-    out = convert_text(conv, tmp_path, "statement error\nCREATE SECRET s (TYPE NOPE)\n----\nunknown\n\n"
+def test_a_secret_expected_to_fail_keeps_the_shared_server(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "statement error\nCREATE PERSISTENT SECRET s (TYPE NOPE)\n----\nunknown\n\n"
                                        "query I\nSELECT 1\n----\n1\n")
     assert not out.isolated
 
@@ -1409,7 +1493,7 @@ def test_a_postgres_test_reads_its_own_copy_of_the_fixture_database(source, tmp_
     out = convert_text(conv, tmp_path, "require-env POSTGRES_TEST_DATABASE_AVAILABLE\n\n"
                                        "statement ok\nATTACH 'dbname=postgresscanner port=5432' AS s (TYPE POSTGRES)\n\n"
                                        "query I\nSELECT 1\n----\n1\n")
-    assert out.services == ["postgres"] and out.isolated
+    assert out.services == ["postgres"] and not out.isolated
     sql = sql_of(conv, out)
     assert "TEMPLATE postgresscanner" in sql[1]
     assert sql[3] == ("ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s "
@@ -1420,7 +1504,7 @@ def test_a_postgres_test_attaching_the_fixture_database_without_require_env_take
     conv = source("duckdb_postgres")
     out = convert_text(conv, tmp_path, "statement ok\nATTACH 'dbname=postgresscanner' AS s (TYPE POSTGRES)\n\n"
                                        "query I\nSELECT 1\n----\n1\n")
-    assert out.services == ["postgres"] and out.isolated
+    assert out.services == ["postgres"] and not out.isolated
     assert sql_of(conv, out)[3] == ("ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' "
                                     "AS s (TYPE POSTGRES)")
 
@@ -1463,7 +1547,7 @@ def test_an_iceberg_catalog_test_opens_with_the_fixture_s_on_init_and_namespaces
                                        "statement ok\nCREATE TABLE my_datalake.myschema.t AS SELECT 1\n\n"
                                        "query I\nSELECT count(*) FROM my_datalake.myschema.t, my_datalake.t2\n----\n1\n",
                        rel="local/catalog_test_config_setup/t.test")
-    assert out.services == ["iceberg"] and out.isolated
+    assert out.services == ["iceberg"] and not out.isolated
     assert sql_of(conv, out) == [
         "CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',"
         "ENDPOINT '${MINIO_HOST}:${MINIO_PORT}');",

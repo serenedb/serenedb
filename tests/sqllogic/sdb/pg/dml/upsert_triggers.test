@@ -1,0 +1,353 @@
+statement ok
+CREATE TABLE upt (k INT PRIMARY KEY, v INT, w INT);
+
+
+statement ok
+CREATE TABLE upt_log (id SERIAL, what TEXT);
+
+
+statement ok
+CREATE TRIGGER upt_updated AFTER UPDATE ON upt FOR EACH STATEMENT INSERT INTO upt_log (what) VALUES ('after update');
+
+
+statement ok
+INSERT INTO upt VALUES (1, 1, 1);
+
+
+statement count 1
+INSERT INTO upt VALUES (1, 2, 2) ON CONFLICT (k) DO UPDATE SET v = excluded.v;
+
+
+query
+SELECT string_agg(what, ', ' ORDER BY id) AS fired FROM upt_log;
+----
+fired
+after update
+
+
+statement ok
+CREATE TRIGGER upt_after_insert AFTER INSERT ON upt FOR EACH STATEMENT INSERT INTO upt_log (what) VALUES ('after insert');
+
+
+statement ok
+CREATE TRIGGER upt_before_insert BEFORE INSERT ON upt FOR EACH STATEMENT INSERT INTO upt_log (what) VALUES ('before insert');
+
+
+statement ok
+CREATE TRIGGER upt_before_update BEFORE UPDATE ON upt FOR EACH STATEMENT INSERT INTO upt_log (what) VALUES ('before update');
+
+
+statement ok
+CREATE TRIGGER upt_w AFTER UPDATE OF w ON upt FOR EACH STATEMENT INSERT INTO upt_log (what) VALUES ('after update of w');
+
+
+statement ok
+TRUNCATE upt_log;
+
+
+query
+INSERT INTO upt VALUES (1, 3, 3) ON CONFLICT (k) DO UPDATE SET v = excluded.v RETURNING *;
+----
+k	v	w
+1	3	1
+
+
+query
+SELECT string_agg(what, ', ' ORDER BY id) AS fired FROM upt_log;
+----
+fired
+before insert, before update, after update, after insert
+
+
+statement ok
+TRUNCATE upt_log;
+
+
+statement count 1
+INSERT INTO upt VALUES (2, 4, 4) ON CONFLICT (k) DO UPDATE SET w = excluded.w;
+
+
+query
+SELECT string_agg(what, ', ' ORDER BY what) AS fired FROM upt_log;
+----
+fired
+after insert, after update, after update of w, before insert, before update
+
+
+statement ok
+TRUNCATE upt_log;
+
+
+statement count 1
+INSERT OR REPLACE INTO upt (k, v) VALUES (2, 5);
+
+
+query
+SELECT string_agg(what, ', ' ORDER BY what) AS fired FROM upt_log;
+----
+fired
+after insert, after update, before insert, before update
+
+
+statement ok
+TRUNCATE upt_log;
+
+
+statement count 1
+INSERT OR REPLACE INTO upt VALUES (2, 6, 6);
+
+
+query
+SELECT string_agg(what, ', ' ORDER BY what) AS fired FROM upt_log;
+----
+fired
+after insert, after update, after update of w, before insert, before update
+
+
+statement ok
+TRUNCATE upt_log;
+
+
+statement count 0
+INSERT INTO upt VALUES (1, 4, 4) ON CONFLICT DO NOTHING;
+
+
+query
+SELECT string_agg(what, ', ' ORDER BY id) AS fired FROM upt_log;
+----
+fired
+before insert, after insert
+
+
+statement ok
+ALTER TABLE upt DISABLE TRIGGER upt_updated;
+
+
+statement ok
+TRUNCATE upt_log;
+
+
+statement count 1
+INSERT INTO upt VALUES (1, 7, 7) ON CONFLICT (k) DO UPDATE SET v = excluded.v;
+
+
+query
+SELECT string_agg(what, ', ' ORDER BY id) AS fired FROM upt_log;
+----
+fired
+before insert, before update, after insert
+
+
+query
+SELECT * FROM upt ORDER BY k;
+----
+k	v	w
+1	7	1
+2	6	6
+
+
+statement ok
+CREATE TABLE upt_rows (k INT PRIMARY KEY, v INT);
+
+
+statement ok
+CREATE TRIGGER upt_changed AFTER UPDATE ON upt_rows REFERENCING OLD TABLE AS was FOR EACH STATEMENT INSERT INTO upt_log (what) SELECT 'old ' || v FROM was;
+
+
+statement error
+INSERT INTO upt_rows VALUES (1, 1) ON CONFLICT (k) DO UPDATE SET v = 2;
+----
+db error: ERROR: ON CONFLICT DO UPDATE is not yet supported with REFERENCING OLD TABLE AS triggers
+
+
+statement count 1
+INSERT INTO upt_rows VALUES (1, 1) ON CONFLICT (k) DO NOTHING;
+
+
+statement error
+MERGE INTO upt_rows t USING (VALUES (1)) s (x) ON t.k = s.x WHEN MATCHED THEN UPDATE SET v = 2;
+----
+db error: ERROR: MERGE INTO is not yet supported with REFERENCING OLD TABLE AS triggers
+
+
+statement count 1
+MERGE INTO upt_rows t USING (VALUES (1), (2)) s (x) ON t.k = s.x WHEN NOT MATCHED THEN INSERT VALUES (s.x, 2);
+
+
+statement ok
+CREATE TRIGGER upt_gone AFTER DELETE ON upt_rows REFERENCING OLD TABLE AS was FOR EACH STATEMENT INSERT INTO upt_log (what) SELECT 'gone ' || v FROM was;
+
+
+statement ok
+TRUNCATE upt_log;
+
+
+statement count 1
+MERGE INTO upt_rows t USING (VALUES (2)) s (x) ON t.k = s.x WHEN MATCHED THEN DELETE;
+
+
+query
+SELECT string_agg(what, ', ' ORDER BY id) AS fired FROM upt_log;
+----
+fired
+gone 2
+
+
+statement error
+MERGE INTO upt_rows t USING (VALUES (1), (3)) s (x) ON t.k = s.x WHEN MATCHED THEN DELETE WHEN NOT MATCHED THEN INSERT VALUES (s.x, 2);
+----
+db error: ERROR: MERGE INTO is not yet supported with REFERENCING OLD TABLE AS triggers
+
+
+statement ok
+CREATE TABLE upt_merge (k INT PRIMARY KEY, v INT, w INT);
+
+
+statement ok
+INSERT INTO upt_merge VALUES (1, 1, 1), (2, 2, 2);
+
+
+statement ok
+CREATE TRIGGER m_before_insert BEFORE INSERT ON upt_merge FOR EACH STATEMENT INSERT INTO upt_log (what) VALUES ('before insert');
+
+
+statement ok
+CREATE TRIGGER m_after_insert AFTER INSERT ON upt_merge FOR EACH STATEMENT INSERT INTO upt_log (what) VALUES ('after insert');
+
+
+statement ok
+CREATE TRIGGER m_before_update BEFORE UPDATE ON upt_merge FOR EACH STATEMENT INSERT INTO upt_log (what) VALUES ('before update');
+
+
+statement ok
+CREATE TRIGGER m_after_update AFTER UPDATE ON upt_merge FOR EACH STATEMENT INSERT INTO upt_log (what) VALUES ('after update');
+
+
+statement ok
+CREATE TRIGGER m_after_update_w AFTER UPDATE OF w ON upt_merge FOR EACH STATEMENT INSERT INTO upt_log (what) VALUES ('after update of w');
+
+
+statement ok
+CREATE TRIGGER m_before_delete BEFORE DELETE ON upt_merge FOR EACH STATEMENT INSERT INTO upt_log (what) VALUES ('before delete');
+
+
+statement ok
+CREATE TRIGGER m_after_delete AFTER DELETE ON upt_merge FOR EACH STATEMENT INSERT INTO upt_log (what) VALUES ('after delete');
+
+
+statement ok
+TRUNCATE upt_log;
+
+
+query rowsort
+MERGE INTO upt_merge t USING (VALUES (1), (2), (3)) s (x) ON t.k = s.x
+WHEN MATCHED AND k = 1 THEN DELETE
+WHEN MATCHED THEN UPDATE SET v = 7
+WHEN NOT MATCHED THEN INSERT VALUES (s.x, 9)
+RETURNING merge_action, *;
+----
+merge_action	k	v	w
+DELETE	1	1	1
+INSERT	3	9	NULL
+UPDATE	2	7	2
+
+
+query
+SELECT string_agg(what, ', ' ORDER BY id) AS fired FROM upt_log;
+----
+fired
+before insert, before update, before delete, after delete, after update, after insert
+
+
+statement ok
+TRUNCATE upt_log;
+
+
+statement count 0
+MERGE INTO upt_merge t USING (VALUES (1), (2), (3)) s (x) ON t.k = s.x WHEN MATCHED THEN DO NOTHING;
+
+
+query
+SELECT count(*) AS n FROM upt_log;
+----
+n
+0
+
+
+statement count 2
+MERGE INTO upt_merge t USING (VALUES (2), (3)) s (x) ON t.k = s.x WHEN MATCHED THEN UPDATE SET w = s.x;
+
+
+query
+SELECT string_agg(what, ', ' ORDER BY id) AS fired FROM upt_log;
+----
+fired
+before update, after update, after update of w
+
+
+statement ok
+CREATE TABLE upt_people (id INT, name TEXT);
+
+
+statement ok
+CREATE TRIGGER people_inserted AFTER INSERT ON upt_people FOR EACH STATEMENT
+MERGE INTO upt_people t USING (VALUES (1)) s (x) ON t.id = s.x WHEN MATCHED THEN UPDATE SET name = 'first' WHEN NOT MATCHED THEN INSERT VALUES (s.x, 'made');
+
+
+statement ok
+CREATE TRIGGER people_updated AFTER UPDATE ON upt_people FOR EACH STATEMENT INSERT INTO upt_log (what) VALUES ('people updated');
+
+
+statement ok
+TRUNCATE upt_log;
+
+
+statement ok
+INSERT INTO upt_people VALUES (2, 'b');
+
+
+query
+SELECT string_agg(what, ', ' ORDER BY id) AS fired FROM upt_log;
+----
+fired
+people updated
+
+
+query
+SELECT * FROM upt_people ORDER BY id;
+----
+id	name
+1	made
+2	b
+
+
+statement ok
+CREATE TABLE upt_each (x INT, y TEXT);
+
+
+statement error
+CREATE TRIGGER each_upserts AFTER INSERT ON upt_each FOR EACH ROW INSERT INTO upt_merge VALUES (new.x, new.x, new.x) ON CONFLICT (k) DO UPDATE SET v = excluded.v;
+----
+db error: ERROR: FOR EACH ROW trigger "each_upserts" on table "upt_each" writes with MERGE INTO or ON CONFLICT DO UPDATE (not yet supported in row triggers)
+
+
+statement ok
+CREATE TABLE upt_copy (x INT, y TEXT);
+
+
+statement ok
+CREATE TRIGGER each_copies AFTER INSERT ON upt_each FOR EACH ROW INSERT INTO upt_copy VALUES (new.x, new.y);
+
+
+statement error
+MERGE INTO upt_each t USING (VALUES (1)) s (x) ON t.x = s.x WHEN NOT MATCHED THEN INSERT VALUES (s.x, 'a');
+----
+db error: ERROR: MERGE INTO is not yet supported on tables with FOR EACH ROW triggers
+
+
+statement count 0
+MERGE INTO upt_each t USING (VALUES (1)) s (x) ON t.x = s.x WHEN MATCHED THEN UPDATE SET y = 'a';
+
+
+statement ok
+DROP TABLE upt, upt_rows, upt_merge, upt_people, upt_each, upt_copy, upt_log;

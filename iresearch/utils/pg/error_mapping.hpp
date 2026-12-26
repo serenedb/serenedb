@@ -33,6 +33,8 @@ SqlErrorData ToSqlError(const std::exception& exception);
 
 SqlErrorData ToSqlError(const duckdb::ErrorData& error);
 
+bool IsCausedByValue(const std::exception& exception);
+
 [[noreturn]] void ThrowWithContext(
   std::string_view context, const std::exception& exception,
   std::source_location location = std::source_location::current());

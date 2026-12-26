@@ -52,21 +52,21 @@ COPY test_3 TO '${prefix}test-bucket-public/${__DATABASE__}/url_encode/should:av
 
 # For S3 urls spaces are fine
 query
-SELECT * FROM "${prefix}test-bucket-public/${__DATABASE__}/url_encode/just because you can doesnt mean you should.parquet" LIMIT 1;
+SELECT * FROM '${prefix}test-bucket-public/${__DATABASE__}/url_encode/just because you can doesnt mean you should.parquet' LIMIT 1;
 ----
 ?column?
 1
 
 # In S3 urls, + means a plus symbol
 query
-SELECT * FROM "${prefix}test-bucket-public/${__DATABASE__}/url_encode/just+dont+use+plus+or+spaces+please.parquet" LIMIT 1;
+SELECT * FROM '${prefix}test-bucket-public/${__DATABASE__}/url_encode/just+dont+use+plus+or+spaces+please.parquet' LIMIT 1;
 ----
 ?column?
 2
 
 # Colons in S3 urls are encoded by duckdb internaly like boto3 (issue #5502)
 query
-SELECT * FROM "${prefix}test-bucket-public/${__DATABASE__}/url_encode/should:avoid:using:colon:in:paths.parquet" LIMIT 1;
+SELECT * FROM '${prefix}test-bucket-public/${__DATABASE__}/url_encode/should:avoid:using:colon:in:paths.parquet' LIMIT 1;
 ----
 ?column?
 3
@@ -76,34 +76,34 @@ mode skip https://github.com/serenedb/serenedb/issues/4036
 # NOTE! For HTTP(s) urls, the + symbol is not encoded by duckdb, leaving it up to the server to decide if it should be interpreted
 # as a space or a plus. In the case of AWS S3, they are interpreted as encoded spaces, however Minio does not
 #query I
-#SELECT * FROM "http://test-bucket-public.{DUCKDB_S3_ENDPOINT}/url_encode/just+because+you+can+doesnt+mean+you+should.parquet" LIMIT 1;
+#SELECT * FROM 'http://test-bucket-public.{DUCKDB_S3_ENDPOINT}/url_encode/just+because+you+can+doesnt+mean+you+should.parquet' LIMIT 1;
 #----
 #1
 
 # For HTTP urls, we also allow regular spaces, which will get encoded to %20 by duckdb
 query
-SELECT * FROM "http://test-bucket-public.${MINIO_HOST}:${MINIO_PORT}/${__DATABASE__}/url_encode/just because you can doesnt mean you should.parquet" LIMIT 1;
+SELECT * FROM 'http://test-bucket-public.${MINIO_HOST}:${MINIO_PORT}/${__DATABASE__}/url_encode/just because you can doesnt mean you should.parquet' LIMIT 1;
 ----
 1
 
 mode unskip
 
 query
-SELECT * FROM "http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/url_encode/just%20because%20you%20can%20doesnt%20mean%20you%20should.parquet" LIMIT 1;
+SELECT * FROM 'http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/url_encode/just%20because%20you%20can%20doesnt%20mean%20you%20should.parquet' LIMIT 1;
 ----
 ?column?
 1
 
 # For HTTP urls from AWS with + symbols, encoding them with %2B is required
 query
-SELECT * FROM "http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/url_encode/just%2Bdont%2Buse%2Bplus%2Bor%2Bspaces%2Bplease.parquet" LIMIT 1;
+SELECT * FROM 'http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/url_encode/just%2Bdont%2Buse%2Bplus%2Bor%2Bspaces%2Bplease.parquet' LIMIT 1;
 ----
 ?column?
 2
 
 # However Minio interprets them as spaces so this works too
 query
-SELECT * FROM "http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/url_encode/just+dont+use+plus+or+spaces+please.parquet" LIMIT 1;
+SELECT * FROM 'http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/url_encode/just+dont+use+plus+or+spaces+please.parquet' LIMIT 1;
 ----
 ?column?
 2
@@ -113,7 +113,7 @@ statement ok
 COPY test_4 TO '${prefix}test-bucket-public/${__DATABASE__}/url_encode/question?marks?are?even?worse.parquet' (FORMAT 'parquet');
 
 query
-SELECT * FROM "${prefix}test-bucket-public/${__DATABASE__}/url_encode/question?marks?are?even?worse.parquet" LIMIT 1;
+SELECT * FROM '${prefix}test-bucket-public/${__DATABASE__}/url_encode/question?marks?are?even?worse.parquet' LIMIT 1;
 ----
 ?column?
 4
@@ -137,14 +137,14 @@ statement ok
 COPY test_4 TO '${prefix}test-bucket-public/${__DATABASE__}/url_encode/question?marks?and*stars[and]brackets.parquet' (FORMAT 'parquet');
 
 query
-SELECT * FROM "${prefix}test-bucket-public/${__DATABASE__}/url_encode/question?marks?and*stars[and]brackets.parquet" LIMIT 1;
+SELECT * FROM '${prefix}test-bucket-public/${__DATABASE__}/url_encode/question?marks?and*stars[and]brackets.parquet' LIMIT 1;
 ----
 ?column?
 4
 
 # HTTP urls will be encoded here
 query
-SELECT * FROM "http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/url_encode/question%3Fmarks%3Fand%2Astars%5Band%5Dbrackets.parquet" LIMIT 1;
+SELECT * FROM 'http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/url_encode/question%3Fmarks%3Fand%2Astars%5Band%5Dbrackets.parquet' LIMIT 1;
 ----
 ?column?
 4

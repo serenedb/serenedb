@@ -1,0 +1,82 @@
+# A setting for all roles in all databases is server-wide, so this file has a
+# server of its own.
+
+statement ok
+ALTER ROLE ALL SET statement_timeout = '50s';
+
+
+query
+SELECT setdatabase, setrole, setconfig FROM pg_db_role_setting;
+----
+setdatabase	setrole	setconfig
+0	0	{statement_timeout=50s}
+
+
+query
+SHOW statement_timeout;
+----
+statement_timeout
+0
+
+
+connection later
+query
+SHOW statement_timeout;
+----
+statement_timeout
+50s
+
+
+# What a role has of its own comes before it.
+statement ok
+ALTER ROLE CURRENT_USER SET statement_timeout = '40s';
+
+
+connection own
+query
+SHOW statement_timeout;
+----
+statement_timeout
+40s
+
+
+statement ok
+ALTER ROLE CURRENT_USER RESET statement_timeout;
+
+
+statement ok
+CREATE ROLE ara_other;
+
+
+statement ok
+SET ROLE ara_other;
+
+
+statement error
+ALTER ROLE ALL SET statement_timeout = '30s';
+----
+db error: ERROR: permission denied to alter setting
+DETAIL: Only roles with the SUPERUSER attribute may alter settings globally.
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+ALTER USER ALL RESET statement_timeout;
+
+
+query
+SELECT count(*) AS stored FROM pg_db_role_setting;
+----
+stored
+0
+
+
+connection last
+query
+SHOW statement_timeout;
+----
+statement_timeout
+0

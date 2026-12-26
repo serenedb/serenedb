@@ -20,27 +20,20 @@
 
 #pragma once
 
-#include <iresearch/main/database.hpp>
+#include <iresearch/function/built_in_functions.hpp>
+#include <iresearch/main/config.hpp>
 #include <iresearch/utils/registry.hpp>
 #include <string_view>
 
-namespace duckdb {
-
-struct DBConfig;
-
-}  // namespace duckdb
 namespace sdb::server::query {
 
-void ConfigureServerDBConfig(duckdb::DBConfig& config);
-
-void ConfigureShellDBConfig(duckdb::DBConfig& config);
-
-void RegisterServerExtensions(duckdb::DatabaseInstance& db);
+void ConfigureServer(duckdb::RuntimeConfig& config);
+void ConfigureShell(duckdb::RuntimeConfig& config);
 
 struct SqlFunctions {
   static constexpr std::string_view kKind = "sql functions";
 
-  void (*register_functions)(duckdb::DatabaseInstance& db);
+  void (*register_functions)(duckdb::BuiltinFunctions& loader);
 };
 
 }  // namespace sdb::server::query

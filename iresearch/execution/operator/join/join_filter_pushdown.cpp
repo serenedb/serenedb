@@ -6,6 +6,7 @@
 #include "iresearch/execution/operator/aggregate/ungrouped_aggregate_state.hpp"
 #include "iresearch/execution/operator/join/physical_comparison_join.hpp"
 #include "iresearch/logging/log_manager.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/optimizer/filter_combiner.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
@@ -50,7 +51,7 @@ idx_t JoinFilterPushdownInfo::GetMemoryBudget(ClientContext &context) {
 
 //! Whether the build side is expected to exceed the memory budget and spill
 static bool JoinIsLikelyExternal(ClientContext &context, const PhysicalComparisonJoin &op) {
-	if (Settings::Get<DebugForceExternalSetting>(context)) {
+	SDB_IF_FAILURE("force_external") {
 		return true;
 	}
 	idx_t row_width = sizeof(data_ptr_t) + sizeof(hash_t); // per-row pointer table and hash overhead
@@ -92,11 +93,9 @@ static bool ShouldBuildBloomFilterInSink(ClientContext &context, const PhysicalC
 	return JoinIsLikelyExternal(context, op);
 }
 
-JoinFilterGlobalState::~JoinFilterGlobalState() {
-}
+JoinFilterGlobalState::~JoinFilterGlobalState() = default;
 
-JoinFilterLocalState::~JoinFilterLocalState() {
-}
+JoinFilterLocalState::~JoinFilterLocalState() = default;
 
 std::unique_ptr<JoinFilterGlobalState> JoinFilterPushdownInfo::GetGlobalState(ClientContext &context,
                                                                          const PhysicalOperator &op) const {
@@ -303,7 +302,7 @@ static std::unique_ptr<Expression> CreateRuntimeFilterExpression(JoinHashTable &
 	if (is_bloom_filter) {
 		auto bloom_filter = ht.GetBloomFilter(key_idx);
 		// the filter escapes to probe-side scans here, so a later recursive iteration must not reuse it
-		bloom_filter->MarkPublished();
+		bloom_filter->EnsurePublished();
 		return std::make_unique<BoundFunctionExpression>(
 		    BoundScalarFunction(BloomFilterScalarFun::GetFunction(filter_input_type)), std::move(children),
 		    std::make_unique<BloomFilterFunctionData>(std::move(bloom_filter), filters_null_values, key_name, key_type,
@@ -311,7 +310,7 @@ static std::unique_ptr<Expression> CreateRuntimeFilterExpression(JoinHashTable &
 	}
 	auto prefix_range_filter = ht.GetPrefixRangeFilter(key_idx);
 	D_ASSERT(prefix_range_filter && prefix_range_filter->IsInitialized());
-	ht.MarkPrefixRangeFilterPublished(key_idx);
+	ht.EnsurePrefixRangeFilterPublished(key_idx);
 	return std::make_unique<BoundFunctionExpression>(
 	    BoundScalarFunction(PrefixRangeScalarFun::GetFunction(filter_input_type)), std::move(children),
 	    std::make_unique<PrefixRangeFunctionData>(prefix_range_filter, filters_null_values, key_name, key_type,
@@ -644,7 +643,7 @@ std::vector<JoinFilterPushdownCandidate> JoinFilterPushdownInfo::FilterFinalizer
 idx_t JoinFilterPushdownInfo::FilterFinalizer::SetRuntimeFilterBudget(
     const std::vector<JoinFilterPushdownCandidate> &candidates) {
 	if (!ht || ht->HasSingleEqualityKey()) {
-		return NumericLimits<idx_t>::Maximum();
+		return std::numeric_limits<idx_t>::max();
 	}
 
 	std::vector<bool> runtime_filter_keys(op.conditions.size(), false);

@@ -20,6 +20,8 @@ SereneDB reads Markdown files with three table functions:
 
 `files` is a path, a glob, a directory or a list of them, see [Reading Several Files](#reading-several-files). The [Markdown functions](../../reference/sql/functions/markdown.md) work on the text these functions return.
 
+[Documentation search](https://serenedb.com/use-cases/documentation-search) puts a search and an MCP server over a repository of Markdown docs.
+
 ## Reading Documents
 
 `read_markdown` returns a row per file:
@@ -146,6 +148,8 @@ cat README.md | serenedb shell -c "SELECT * FROM read_markdown('/dev/stdin')"
 A path that matches no file, a file that does not end in `.md` or `.markdown` and a file that cannot be read, such as one that is not valid UTF-8, are errors: `File or directory does not exist: missing.md`, `File is not a markdown file: notes.txt`, `Error reading Markdown file ...`. `ignore_errors = true` skips them with a warning instead:
 
 <SqlLogicTest id="data/formats/markdown/example_007" />
+
+For HTTP and HTTPS URLs, enable [`allow_asterisks_in_http_paths`](../../reference/settings.md#security) to read a path containing a literal `*`. With `ignore_errors = true`, the reader skips a URL that answers `404 Not Found`, with a warning; any other HTTP error, such as `403 Forbidden`, raises an error.
 
 ## Parameters
 

@@ -1,0 +1,344 @@
+# One ALTER TABLE with several actions is one change: all of it happens or
+# nothing does, and an action sees the columns that the ones before it made.
+
+statement ok
+CREATE TABLE asa_t (id INT PRIMARY KEY, weight INT NOT NULL);
+
+
+statement ok
+INSERT INTO asa_t VALUES (1, 2);
+
+
+statement ok
+ALTER TABLE asa_t
+  ALTER COLUMN weight TYPE BIGINT USING weight * 10,
+  ALTER COLUMN weight DROP NOT NULL,
+  ADD COLUMN c INT DEFAULT 3,
+  ADD CONSTRAINT asa_w CHECK (weight > 5),
+  DROP CONSTRAINT IF EXISTS nope;
+
+
+query
+SELECT id, weight, pg_typeof(weight) AS type, c FROM asa_t;
+----
+id	weight	type	c
+1	20	bigint	3
+
+
+statement ok
+INSERT INTO asa_t (id) VALUES (2);
+
+
+statement error
+INSERT INTO asa_t (id, weight) VALUES (3, 1);
+----
+db error: ERROR: new row for relation "asa_t" violates check constraint "asa_w"
+DETAIL: Failing row contains (3, 1, 3).
+
+
+statement error (syntax error at or near "RENAME"|RENAME cannot be combined with other actions)
+ALTER TABLE asa_t ADD COLUMN d INT, RENAME COLUMN c TO e;
+
+
+statement ok
+ALTER TABLE asa_t
+  ADD COLUMN d INT,
+  ADD CONSTRAINT asa_d CHECK (d > 0),
+  ALTER COLUMN d SET DEFAULT 7,
+  DROP COLUMN c;
+
+
+statement ok
+INSERT INTO asa_t (id, weight) VALUES (4, 40);
+
+
+query
+SELECT * FROM asa_t ORDER BY id;
+----
+id	weight	d
+1	20	NULL
+2	NULL	NULL
+4	40	7
+
+
+# Old rows have the value that the column was added with.
+statement ok
+ALTER TABLE asa_t ADD COLUMN y INT DEFAULT 6, ALTER COLUMN y SET DEFAULT 8;
+
+
+statement ok
+INSERT INTO asa_t (id, weight) VALUES (5, 50);
+
+
+query
+SELECT id, y FROM asa_t ORDER BY id;
+----
+id	y
+1	6
+2	6
+4	6
+5	8
+
+
+statement ok
+ALTER TABLE asa_t DROP COLUMN y;
+
+
+statement ok
+DELETE FROM asa_t WHERE id = 5;
+
+
+# A column is dropped before another one of its name is added.
+statement ok
+ALTER TABLE asa_t DROP COLUMN d, ADD COLUMN d TEXT DEFAULT 'again';
+
+
+query
+SELECT * FROM asa_t ORDER BY id;
+----
+id	weight	d
+1	20	again
+2	NULL	again
+4	40	again
+
+
+statement error
+ALTER TABLE asa_t ADD COLUMN f INT, ADD COLUMN f INT;
+----
+db error: ERROR: column "f" of relation "asa_t" already exists
+
+
+statement error (column "nothing" does not exist|Referenced column "nothing" not found)
+ALTER TABLE asa_t ADD COLUMN g INT, ADD CONSTRAINT asa_none CHECK (nothing > 0);
+
+
+statement error check constraint "asa_big" of relation "asa_t" is violated by some row
+ALTER TABLE asa_t ADD COLUMN h INT DEFAULT 1, ADD CONSTRAINT asa_big CHECK (weight > 30);
+
+
+query
+SELECT string_agg(attname, ',' ORDER BY attnum) AS columns FROM pg_attribute
+WHERE attrelid = 'asa_t'::regclass AND attnum > 0 AND NOT attisdropped;
+----
+columns
+id,weight,d
+
+
+statement ok
+DROP TABLE asa_t;
+
+
+# The type of a column that has a key: the key and those that refer to it stay.
+statement ok
+CREATE TABLE asa_k (id INT PRIMARY KEY, name VARCHAR(30) UNIQUE);
+
+
+statement ok
+INSERT INTO asa_k VALUES (1, 'a'), (2, 'b');
+
+
+statement ok
+CREATE TABLE asa_c (k_id INT REFERENCES asa_k (id));
+
+
+statement ok
+INSERT INTO asa_c VALUES (1);
+
+
+statement ok
+ALTER TABLE asa_k ALTER COLUMN id TYPE BIGINT;
+
+
+statement ok
+ALTER TABLE asa_k ALTER COLUMN name TYPE VARCHAR(150);
+
+
+statement error
+INSERT INTO asa_k VALUES (2, 'x');
+----
+db error: ERROR: duplicate key value violates unique constraint "asa_k_pkey"
+DETAIL: Key (id)=(2) already exists.
+
+
+statement error
+INSERT INTO asa_k VALUES (3, 'b');
+----
+db error: ERROR: duplicate key value violates unique constraint "asa_k_name_key"
+DETAIL: Key (name)=(b) already exists.
+
+
+statement error
+INSERT INTO asa_c VALUES (9);
+----
+db error: ERROR: insert or update on table "asa_c" violates foreign key constraint "asa_c_k_id_fkey"
+DETAIL: Key (k_id)=(9) is not present in table "asa_k".
+
+
+statement error
+DELETE FROM asa_k WHERE id = 1;
+----
+db error: ERROR: update or delete on table "asa_k" violates foreign key constraint "asa_c_k_id_fkey" on table "asa_c"
+DETAIL: Key (id)=(1) is still referenced from table "asa_c".
+
+
+statement error could not create unique index "asa_k_name_key"
+ALTER TABLE asa_k ALTER COLUMN name TYPE INT USING 1;
+
+
+query
+SELECT pg_typeof(id) AS id, name FROM asa_k ORDER BY asa_k.id;
+----
+id	name
+bigint	a
+bigint	b
+
+
+statement ok
+DROP TABLE asa_c, asa_k;
+
+
+# Two of a name, however they come.
+statement ok
+CREATE TABLE asa_a (a INT, b INT);
+
+
+statement error
+ALTER TABLE asa_a ADD COLUMN a INT;
+----
+db error: ERROR: column "a" of relation "asa_a" already exists
+
+
+statement error
+ALTER TABLE asa_a RENAME COLUMN a TO b;
+----
+db error: ERROR: column "b" of relation "asa_a" already exists
+
+
+statement error
+CREATE TABLE asa_a2 (a INT, a INT);
+----
+db error: ERROR: column "a" specified more than once
+
+
+statement error multiple primary keys for table "asa_m" are not allowed
+CREATE TABLE asa_m (a INT PRIMARY KEY, b INT, PRIMARY KEY (b));
+
+
+statement ok
+CREATE TABLE asa_m (a INT PRIMARY KEY, b INT);
+
+
+statement error
+ALTER TABLE asa_m ADD PRIMARY KEY (b);
+----
+db error: ERROR: multiple primary keys for table "asa_m" are not allowed
+
+
+statement error
+ALTER TABLE asa_m ADD COLUMN c INT PRIMARY KEY;
+----
+db error: ERROR: multiple primary keys for table "asa_m" are not allowed
+
+
+statement ok
+CREATE FUNCTION asa_f(x INT) RETURNS INT LANGUAGE sql AS 'SELECT 1';
+
+
+statement error
+CREATE FUNCTION asa_f(y INT) RETURNS INT LANGUAGE sql AS 'SELECT 2';
+----
+db error: ERROR: function "asa_f" already exists with same argument types
+
+
+statement ok
+DROP FUNCTION asa_f(INT);
+
+
+statement ok
+DROP TABLE asa_a, asa_m;
+
+
+# IF NOT EXISTS: nothing of the column is made when it is there, all of it when
+# it isn't.
+statement ok
+CREATE TABLE asa_i (a INT, id INT);
+
+
+statement ok
+INSERT INTO asa_i VALUES (1, 100), (2, 200);
+
+
+statement ok
+ALTER TABLE asa_i ADD COLUMN IF NOT EXISTS id SERIAL PRIMARY KEY;
+
+
+query
+SELECT * FROM asa_i ORDER BY a;
+----
+a	id
+1	100
+2	200
+
+
+query
+SELECT count(*) AS made FROM pg_class
+WHERE relname LIKE 'asa_i_id_seq%' OR relname LIKE 'asa_i_pkey%';
+----
+made
+0
+
+
+statement ok
+ALTER TABLE asa_i ADD COLUMN IF NOT EXISTS y INT NOT NULL DEFAULT 1;
+
+
+statement ok
+ALTER TABLE asa_i ADD COLUMN IF NOT EXISTS u INT UNIQUE;
+
+
+statement ok
+ALTER TABLE asa_i ADD COLUMN IF NOT EXISTS p SERIAL PRIMARY KEY;
+
+
+query
+SELECT count(*) AS n, sum(y) AS y, count(u) AS u, sum(p) AS p FROM asa_i;
+----
+n	y	u	p
+2	2	0	3
+
+
+statement ok
+ALTER TABLE IF EXISTS asa_i ADD COLUMN k INT UNIQUE;
+
+
+statement ok
+INSERT INTO asa_i (a, k) VALUES (3, 7);
+
+
+statement error
+INSERT INTO asa_i (a, k) VALUES (4, 7);
+----
+db error: ERROR: duplicate key value violates unique constraint "asa_i_k_key"
+DETAIL: Key (k)=(7) already exists.
+
+
+statement error null value in column "y" of relation "asa_i" violates not-null constraint
+INSERT INTO asa_i (a, y) VALUES (4, NULL);
+
+
+query
+SELECT conname FROM pg_constraint
+WHERE conrelid = 'asa_i'::regclass AND contype IN ('p', 'u') ORDER BY conname;
+----
+conname
+asa_i_k_key
+asa_i_pkey
+asa_i_u_key
+
+
+statement ok
+ALTER TABLE IF EXISTS asa_nothing ADD COLUMN k INT UNIQUE;
+
+
+statement ok
+DROP TABLE asa_i;

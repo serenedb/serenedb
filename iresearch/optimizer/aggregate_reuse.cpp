@@ -106,7 +106,7 @@ std::optional<TableColumnOrigin> GetTableColumnOrigin(LogicalOperator &op, idx_t
 	     (get.table_filters.HasFilters() || (get.dynamic_filters && get.dynamic_filters->HasFilters())))) {
 		return std::nullopt;
 	}
-	return TableColumnOrigin {*table, get.GetColumnIndex(ProjectionIndex(output_idx))};
+	return TableColumnOrigin {table, get.GetColumnIndex(ProjectionIndex(output_idx))};
 }
 
 std::optional<TableColumnOrigin> GetTableColumnOrigin(LogicalOperator &op, const Expression &expression,
@@ -116,7 +116,7 @@ std::optional<TableColumnOrigin> GetTableColumnOrigin(LogicalOperator &op, const
 }
 
 bool SameOrigin(const TableColumnOrigin &left, const TableColumnOrigin &right) {
-	return &left.table.get() == &right.table.get() && left.column == right.column;
+	return left.table == right.table && left.column == right.column;
 }
 
 static optional_idx GetJoinOutputReference(const Expression &expression, LogicalComparisonJoin &join,

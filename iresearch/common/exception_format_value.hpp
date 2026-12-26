@@ -13,11 +13,11 @@
 #include "iresearch/common/sql_identifier.hpp"
 
 #include <ostream>
+#include <span>
 #include <vector>
 
 namespace duckdb {
 
-class String;
 class Identifier;
 
 enum class PhysicalType : uint8_t;
@@ -34,7 +34,6 @@ struct ExceptionFormatValue {
 	DUCKDB_API ExceptionFormatValue(int64_t int_val);       // NOLINT
 	DUCKDB_API ExceptionFormatValue(idx_t uint_val);        // NOLINT
 	DUCKDB_API ExceptionFormatValue(std::string str_val);        // NOLINT
-	DUCKDB_API ExceptionFormatValue(const String &str_val); // NOLINT
 	DUCKDB_API ExceptionFormatValue(hugeint_t hg_val);      // NOLINT
 	DUCKDB_API ExceptionFormatValue(uhugeint_t uhg_val);    // NOLINT
 
@@ -54,7 +53,7 @@ public:
 		const char *ptr = value;
 		return CreateFormatValue<const char *>(ptr);
 	}
-	static std::string Format(std::string_view msg, std::vector<ExceptionFormatValue> &values);
+	static std::string Format(std::string_view msg, std::span<const ExceptionFormatValue> values);
 };
 
 template <>

@@ -15,9 +15,8 @@ bool OperatorMatcher::HasSpecialPrecedence(std::string_view operator_name) {
 			return false;
 		}
 	case 2:
-		return operator_name == "->" || operator_name == "<=" || operator_name == ">=" || operator_name == "!=" ||
-		       operator_name == "==" || operator_name == "<>" || operator_name == "~~" || operator_name == "~*" ||
-		       operator_name == "!~";
+		return operator_name == "<=" || operator_name == ">=" || operator_name == "!=" || operator_name == "==" ||
+		       operator_name == "<>" || operator_name == "~~" || operator_name == "~*" || operator_name == "!~";
 	case 3:
 		return operator_name == "~~*" || operator_name == "~~~" || operator_name == "!~~" || operator_name == "!~*";
 	case 4:

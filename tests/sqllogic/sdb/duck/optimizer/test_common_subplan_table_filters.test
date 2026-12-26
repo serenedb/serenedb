@@ -10,7 +10,7 @@ statement ok
 INSERT INTO csp_filter_key VALUES (1, 0), (2, 2), (3, 0), (4, 4);
 
 statement ok
-PRAGMA explain_output='optimized_only';
+SET explain_output='optimized_only';
 
 # Different table filters must not be extracted as a common subplan
 statement ok

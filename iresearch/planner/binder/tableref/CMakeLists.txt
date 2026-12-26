@@ -9,6 +9,7 @@ add_library_unity(
   bind_joinref.cpp
   bind_match_recognize_ref.cpp
   bind_pivot.cpp
+  bind_routine.cpp
   bind_showref.cpp
   bind_subqueryref.cpp
   bind_table_function.cpp

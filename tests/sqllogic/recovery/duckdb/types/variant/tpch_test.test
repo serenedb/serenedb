@@ -12,7 +12,7 @@ statement ok
 CREATE DATABASE foo;
 
 statement ok
-create table foo.variant_lineitem as select variant_normalize(STRUCT_PACK(*COLUMNS(*))::VARIANT) from lineitem;
+create table foo.public.variant_lineitem as select variant_normalize(STRUCT_PACK(*COLUMNS(*))::VARIANT) from lineitem;
 
 # Always shred
 # the file is about shredding, so it keeps this SET of a global setting: it has a server of its own
@@ -21,14 +21,14 @@ SET variant_minimum_shredding_size = 0;
 
 # write the rows out before any read: serened shreds a VARIANT only when it writes a table's rows out (https://github.com/serenedb/serenedb/issues/3745)
 statement ok
-VACUUM (FLUSH_TABLE) foo.variant_lineitem
+VACUUM (FLUSH_TABLE) foo.public.variant_lineitem
 
 statement ok
 checkpoint;
 
 # serened sends a VARIANT to the client as JSON, as its VARIANT docs show
 query rowsort
-select * from foo.variant_lineitem limit 10;
+select * from foo.public.variant_lineitem limit 10;
 ----
 {"l_comment":" pending foxes. slyly re","l_commitdate":"1996-03-14","l_discount":0.1,"l_extendedprice":22200.48,"l_linenumber":5,"l_linestatus":"O","l_orderkey":1,"l_partkey":25,"l_quantity":24.0,"l_receiptdate":"1996-04-01","l_returnflag":"N","l_shipdate":"1996-03-30","l_shipinstruct":"NONE","l_shipmode":"FOB","l_suppkey":8,"l_tax":0.04}
 {"l_comment":" unusual accounts. eve","l_commitdate":"1993-12-20","l_discount":0.1,"l_extendedprice":45080.98,"l_linenumber":2,"l_linestatus":"F","l_orderkey":3,"l_partkey":20,"l_quantity":49.0,"l_receiptdate":"1993-11-24","l_returnflag":"R","l_shipdate":"1993-11-09","l_shipinstruct":"TAKE BACK RETURN","l_shipmode":"RAIL","l_suppkey":10,"l_tax":0.0}
@@ -42,7 +42,7 @@ select * from foo.variant_lineitem limit 10;
 {"l_comment":"ven requests. deposits breach a","l_commitdate":"1997-01-14","l_discount":0.0,"l_extendedprice":38269.8,"l_linenumber":1,"l_linestatus":"O","l_orderkey":2,"l_partkey":107,"l_quantity":38.0,"l_receiptdate":"1997-02-02","l_returnflag":"N","l_shipdate":"1997-01-28","l_shipinstruct":"TAKE BACK RETURN","l_shipmode":"RAIL","l_suppkey":2,"l_tax":0.05}
 
 query rowsort
-select COLUMNS(*)::JSON from foo.variant_lineitem limit 10;
+select COLUMNS(*)::JSON from foo.public.variant_lineitem limit 10;
 ----
 {"l_comment":" pending foxes. slyly re","l_commitdate":"1996-03-14","l_discount":0.1,"l_extendedprice":22200.48,"l_linenumber":5,"l_linestatus":"O","l_orderkey":1,"l_partkey":25,"l_quantity":24.0,"l_receiptdate":"1996-04-01","l_returnflag":"N","l_shipdate":"1996-03-30","l_shipinstruct":"NONE","l_shipmode":"FOB","l_suppkey":8,"l_tax":0.04}
 {"l_comment":" unusual accounts. eve","l_commitdate":"1993-12-20","l_discount":0.1,"l_extendedprice":45080.98,"l_linenumber":2,"l_linestatus":"F","l_orderkey":3,"l_partkey":20,"l_quantity":49.0,"l_receiptdate":"1993-11-24","l_returnflag":"R","l_shipdate":"1993-11-09","l_shipinstruct":"TAKE BACK RETURN","l_shipmode":"RAIL","l_suppkey":10,"l_tax":0.0}

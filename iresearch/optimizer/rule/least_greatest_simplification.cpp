@@ -7,8 +7,8 @@ namespace duckdb {
 
 LeastGreatestSimplificationRule::LeastGreatestSimplificationRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
 	auto function = std::make_unique<FunctionExpressionMatcher>();
-	static const case_insensitive_set_view_t functions {"least", "greatest"};
-	function->function = std::make_unique<ManyFunctionMatcher>(&functions);
+	static constexpr std::string_view kFunctions[] {"least", "greatest"};
+	function->function = std::make_unique<ManyFunctionMatcher>(kFunctions);
 	function->matchers.push_back(std::make_unique<ExpressionMatcher>());
 	function->matchers.push_back(std::make_unique<ExpressionMatcher>());
 	function->policy = SetMatcher::Policy::ORDERED;

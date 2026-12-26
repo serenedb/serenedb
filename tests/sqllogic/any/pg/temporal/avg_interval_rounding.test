@@ -45,3 +45,15 @@ i	a
 2	00:00:05
 3	00:00:03.333333
 4	00:00:00.333333
+
+
+query
+SELECT n, avg(x) AS a, INTERVAL '1 month' / n AS divided FROM (
+  SELECT n, CASE WHEN i = 1 THEN INTERVAL '1 month' ELSE INTERVAL '0' END AS x
+  FROM (VALUES (7), (9), (11)) s(n), LATERAL generate_series(1, n) g(i)) t
+GROUP BY n ORDER BY n;
+----
+n	a	divided
+7	4 days 06:51:25.6896	4 days 06:51:25.6896
+9	3 days 07:59:59.9712	3 days 07:59:59.9712
+11	2 days 17:27:16.3872	2 days 17:27:16.3872

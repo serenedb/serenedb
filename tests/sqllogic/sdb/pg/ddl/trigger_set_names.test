@@ -1,0 +1,33 @@
+statement ok
+CREATE TABLE tsn ("Id" INT, "Val" INT, val INT);
+
+
+statement ok
+CREATE TABLE tsn_ev (x INT);
+
+
+statement ok
+CREATE TRIGGER tsn_upd AFTER INSERT ON tsn_ev FOR EACH STATEMENT UPDATE tsn SET "Val" = 1, val = 2;
+
+
+statement ok
+CREATE TRIGGER tsn_mrg AFTER INSERT ON tsn_ev FOR EACH STATEMENT MERGE INTO tsn USING (SELECT 1 AS k) s ON "Id" = s.k WHEN MATCHED THEN UPDATE SET "Val" = 2 WHEN NOT MATCHED THEN INSERT ("Id", "Val") VALUES (s.k, 3);
+
+
+query
+SELECT tgname, strpos(pg_get_triggerdef(oid), 'SET "Val" = ') > 0 AS set_quoted, strpos(pg_get_triggerdef(oid), 'INSERT ("Id", "Val")') > 0 AS insert_quoted FROM pg_trigger WHERE tgname IN ('tsn_upd', 'tsn_mrg') AND tgrelid = 'tsn_ev'::regclass ORDER BY tgname;
+----
+tgname	set_quoted	insert_quoted
+tsn_mrg	t	t
+tsn_upd	t	f
+
+
+statement ok
+INSERT INTO tsn_ev VALUES (1);
+
+
+query
+SELECT count(*) AS n FROM tsn;
+----
+n
+1

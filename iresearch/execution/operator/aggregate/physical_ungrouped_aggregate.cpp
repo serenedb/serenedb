@@ -1,719 +1,816 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/execution/operator/aggregate/physical_ungrouped_aggregate.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 #include <algorithm>
+#include <functional>
+#include <iterator>
+
+#include "iresearch/common/atomic.hpp"
 #include "iresearch/common/clustered_aggregate.hpp"
 #include "iresearch/common/enums/debug_verification_mode.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/execution/operator/aggregate/aggregate_object.hpp"
 #include "iresearch/execution/operator/aggregate/distinct_aggregate_data.hpp"
+#include "iresearch/execution/operator/aggregate/ungrouped_aggregate_state.hpp"
 #include "iresearch/execution/radix_partitioned_hashtable.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/parallel/base_pipeline_event.hpp"
+#include "iresearch/parallel/executor_task.hpp"
 #include "iresearch/parallel/interrupt.hpp"
 #include "iresearch/parallel/thread_context.hpp"
-#include "iresearch/parallel/executor_task.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
-#include "iresearch/execution/operator/aggregate/ungrouped_aggregate_state.hpp"
-
-#include "iresearch/common/atomic.hpp"
-
-#include <absl/algorithm/container.h>
-#include <absl/strings/str_cat.h>
-#include <absl/strings/str_join.h>
-#include <functional>
-#include <iterator>
+#include "iresearch/utils/containers/node_hash_set.hpp"
 
 namespace duckdb {
 
-PhysicalUngroupedAggregate::PhysicalUngroupedAggregate(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
-                                                       std::vector<std::unique_ptr<Expression>> expressions,
-                                                       idx_t estimated_cardinality,
-                                                       TupleDataValidityType distinct_validity)
-    : PhysicalOperator(physical_plan, PhysicalOperatorType::UNGROUPED_AGGREGATE, std::move(types),
-                       estimated_cardinality),
-      aggregates(std::move(expressions)), aggregate_objects(AggregateObject::CreateShared(aggregates)) {
-	distinct_collection_info = DistinctAggregateCollectionInfo::Create(aggregates);
-	if (!distinct_collection_info) {
-		return;
-	}
-	distinct_data = std::make_unique<DistinctAggregateData>(*distinct_collection_info, distinct_validity);
+PhysicalUngroupedAggregate::PhysicalUngroupedAggregate(
+  PhysicalPlan& physical_plan, std::vector<LogicalType> types,
+  std::vector<std::unique_ptr<Expression>> expressions,
+  idx_t estimated_cardinality, TupleDataValidityType distinct_validity)
+  : PhysicalOperator(physical_plan, PhysicalOperatorType::UNGROUPED_AGGREGATE,
+                     std::move(types), estimated_cardinality),
+    aggregates(std::move(expressions)),
+    aggregate_objects(AggregateObject::CreateShared(aggregates)) {
+  distinct_collection_info =
+    DistinctAggregateCollectionInfo::Create(aggregates);
+  if (!distinct_collection_info) {
+    return;
+  }
+  distinct_data = std::make_unique<DistinctAggregateData>(
+    *distinct_collection_info, distinct_validity);
 }
 
 //===--------------------------------------------------------------------===//
 // Ungrouped Aggregate State
 //===--------------------------------------------------------------------===//
-UngroupedAggregateState::UngroupedAggregateState(Allocator &allocator,
-                                                 std::shared_ptr<const std::vector<AggregateObject>> aggregate_objects)
-    : aggregates(std::move(aggregate_objects)), arena(allocator) {
-	const auto count = aggregates->size();
-	idx_t size = count * (sizeof(data_ptr_t) + sizeof(idx_t));
-	for (auto &aggregate : *aggregates) {
-		size += aggregate.payload_size;
-	}
-	owned_data = irs::MakeCacheLines(size);
-	aggregate_data = reinterpret_cast<data_ptr_t *>(owned_data.get());
-	counts = reinterpret_cast<idx_t *>(aggregate_data + count);
-	std::fill_n(counts, count, 0);
-	auto state_ptr = data_ptr_cast(counts + count);
-	for (idx_t i = 0; i < count; i++) {
-		auto &aggregate = (*aggregates)[i];
-		AggregateStateInput state_input(aggregate.function, aggregate.GetFunctionData());
-		aggregate.function.GetStateInitCallback()(state_input, &state_ptr, 1);
-		aggregate_data[i] = state_ptr;
-		state_ptr += aggregate.payload_size;
-	}
+UngroupedAggregateState::UngroupedAggregateState(
+  Allocator& allocator,
+  std::shared_ptr<const std::vector<AggregateObject>> aggregate_objects)
+  : aggregates(std::move(aggregate_objects)), arena(allocator) {
+  const auto count = aggregates->size();
+  idx_t size = count * (sizeof(data_ptr_t) + sizeof(idx_t));
+  for (auto& aggregate : *aggregates) {
+    size += aggregate.payload_size;
+  }
+  owned_data = irs::MakeCacheLines(size);
+  aggregate_data = reinterpret_cast<data_ptr_t*>(owned_data.get());
+  counts = reinterpret_cast<idx_t*>(aggregate_data + count);
+  std::fill_n(counts, count, 0);
+  auto state_ptr = data_ptr_cast(counts + count);
+  for (idx_t i = 0; i < count; i++) {
+    auto& aggregate = (*aggregates)[i];
+    AggregateStateInput state_input(aggregate.function,
+                                    aggregate.GetFunctionData());
+    aggregate.function.GetStateInitCallback()(state_input, &state_ptr, 1);
+    aggregate_data[i] = state_ptr;
+    state_ptr += aggregate.payload_size;
+  }
 }
 
 UngroupedAggregateState::~UngroupedAggregateState() {
-	for (idx_t i = 0; i < aggregates->size(); i++) {
-		auto &aggregate = (*aggregates)[i];
-		auto &func = aggregate.function;
-		auto destructor = func.GetStateDestructorCallback();
-		if (!destructor) {
-			continue;
-		}
-		Vector state_vector(Value::POINTER(CastPointerToValue(aggregate_data[i])), count_t(1));
-		state_vector.SetVectorType(VectorType::FLAT_VECTOR);
+  for (idx_t i = 0; i < aggregates->size(); i++) {
+    auto& aggregate = (*aggregates)[i];
+    auto& func = aggregate.function;
+    auto destructor = func.GetStateDestructorCallback();
+    if (!destructor) {
+      continue;
+    }
+    Vector state_vector(Value::POINTER(CastPointerToValue(aggregate_data[i])),
+                        count_t(1));
+    state_vector.SetVectorType(VectorType::FLAT_VECTOR);
 
-		ArenaAllocator allocator(Allocator::DefaultAllocator());
-		AggregateInputData aggr_input_data(func, aggregate.GetFunctionData(), allocator);
-		destructor(state_vector, aggr_input_data, 1);
-	}
+    ArenaAllocator allocator(Allocator::DefaultAllocator());
+    AggregateInputData aggr_input_data(func, aggregate.GetFunctionData(),
+                                       allocator);
+    destructor(state_vector, aggr_input_data, 1);
+  }
 }
 
-void UngroupedAggregateState::Combine(UngroupedAggregateState &other) {
-	data_ptr_t source_ptr;
-	data_ptr_t dest_ptr;
-	Vector source_state(LogicalType::POINTER, data_ptr_cast(&source_ptr), 1);
-	Vector dest_state(LogicalType::POINTER, data_ptr_cast(&dest_ptr), 1);
-	for (idx_t aggr_idx = 0; aggr_idx < aggregates->size(); aggr_idx++) {
-		auto &aggregate = (*aggregates)[aggr_idx];
-		auto &func = aggregate.function;
-		if (!func.HasStateCombineCallback()) {
-			throw InternalException(absl::StrCat("Aggregate function ", func.GetName().GetIdentifierName(),
-			                                     " does not support combining of states"));
-		}
-		source_ptr = other.aggregate_data[aggr_idx];
-		dest_ptr = aggregate_data[aggr_idx];
-		AggregateInputData aggr_input_data(func, aggregate.GetFunctionData(), arena,
-		                                   AggregateCombineType::ALLOW_DESTRUCTIVE);
-		func.GetStateCombineCallback()(source_state, dest_state, aggr_input_data, 1);
-		counts[aggr_idx] += other.counts[aggr_idx];
-	}
-	if (!other.arena.IsEmpty()) {
-		combined_arenas.push_back(std::move(other.arena));
-	}
-	absl::c_move(other.combined_arenas, std::back_inserter(combined_arenas));
+void UngroupedAggregateState::Combine(UngroupedAggregateState& other) {
+  data_ptr_t source_ptr;
+  data_ptr_t dest_ptr;
+  Vector source_state(LogicalType::POINTER, data_ptr_cast(&source_ptr), 1);
+  Vector dest_state(LogicalType::POINTER, data_ptr_cast(&dest_ptr), 1);
+  for (idx_t aggr_idx = 0; aggr_idx < aggregates->size(); aggr_idx++) {
+    auto& aggregate = (*aggregates)[aggr_idx];
+    auto& func = aggregate.function;
+    if (!func.HasStateCombineCallback()) {
+      throw InternalException(
+        absl::StrCat("Aggregate function ", func.GetName().GetIdentifierName(),
+                     " does not support combining of states"));
+    }
+    source_ptr = other.aggregate_data[aggr_idx];
+    dest_ptr = aggregate_data[aggr_idx];
+    AggregateInputData aggr_input_data(func, aggregate.GetFunctionData(), arena,
+                                       AggregateCombineType::ALLOW_DESTRUCTIVE);
+    func.GetStateCombineCallback()(source_state, dest_state, aggr_input_data,
+                                   1);
+    counts[aggr_idx] += other.counts[aggr_idx];
+  }
+  if (!other.arena.IsEmpty()) {
+    combined_arenas.push_back(std::move(other.arena));
+  }
+  absl::c_move(other.combined_arenas, std::back_inserter(combined_arenas));
 }
 
 //===--------------------------------------------------------------------===//
 // Global State
 //===--------------------------------------------------------------------===//
 class UngroupedAggregateGlobalSinkState : public GlobalSinkState {
-public:
-	UngroupedAggregateGlobalSinkState(const PhysicalUngroupedAggregate &op, ClientContext &client)
-	    : finished(false), state(BufferAllocator::Get(client), op.aggregate_objects) {
-		if (op.distinct_data) {
-			distinct_state = std::make_unique<DistinctAggregateState>(*op.distinct_data, client);
-		}
-	}
+ public:
+  UngroupedAggregateGlobalSinkState(const PhysicalUngroupedAggregate& op,
+                                    ClientContext& client)
+    : finished(false),
+      state(BufferAllocator::Get(client), op.aggregate_objects) {
+    if (op.distinct_data) {
+      distinct_state =
+        std::make_unique<DistinctAggregateState>(*op.distinct_data, client);
+    }
+  }
 
-	//! Whether or not the aggregate is finished
-	bool finished;
-	//! The global aggregate state
-	GlobalUngroupedAggregateState state;
-	//! The data related to the distinct aggregates (if there are any)
-	std::unique_ptr<DistinctAggregateState> distinct_state;
+  //! Whether or not the aggregate is finished
+  bool finished;
+  //! The global aggregate state
+  GlobalUngroupedAggregateState state;
+  //! The data related to the distinct aggregates (if there are any)
+  std::unique_ptr<DistinctAggregateState> distinct_state;
 };
 
 //===--------------------------------------------------------------------===//
 // Ungrouped Aggregate Execute State
 //===--------------------------------------------------------------------===//
-UngroupedAggregateExecuteState::UngroupedAggregateExecuteState(ClientContext &context,
-                                                               const std::vector<std::unique_ptr<Expression>> &aggregates,
-                                                               const std::vector<AggregateObject> &aggregate_objects,
-                                                               const std::vector<LogicalType> &child_types)
-    : aggregates(aggregates), child_executor(context), aggregate_input_chunk(), filter_set() {
-	std::vector<LogicalType> payload_types;
-	auto &allocator = BufferAllocator::Get(context);
-	for (auto &aggregate : aggregates) {
-		D_ASSERT(aggregate->GetExpressionClass() == ExpressionClass::BOUND_AGGREGATE);
-		auto &aggr = aggregate->Cast<BoundAggregateExpression>();
-		// initialize the payload chunk
-		for (auto &child : aggr.GetChildren()) {
-			if (child->GetExpressionClass() != ExpressionClass::BOUND_REF) {
-				written_columns.push_back(payload_types.size());
-			}
-			payload_types.push_back(child->GetReturnType());
-			child_executor.AddExpression(*child);
-		}
-	}
-	if (!payload_types.empty()) { // for select count(*) from t; there is no payload at all
-		aggregate_input_chunk.Initialize(allocator, payload_types);
-	}
-	filter_set.Initialize(context, aggregate_objects, child_types);
+UngroupedAggregateExecuteState::UngroupedAggregateExecuteState(
+  ClientContext& context,
+  const std::vector<std::unique_ptr<Expression>>& aggregates,
+  const std::vector<AggregateObject>& aggregate_objects,
+  const std::vector<LogicalType>& child_types)
+  : aggregates(aggregates),
+    child_executor(context),
+    aggregate_input_chunk(),
+    filter_set() {
+  std::vector<LogicalType> payload_types;
+  auto& allocator = BufferAllocator::Get(context);
+  for (auto& aggregate : aggregates) {
+    D_ASSERT(aggregate->GetExpressionClass() ==
+             ExpressionClass::BOUND_AGGREGATE);
+    auto& aggr = aggregate->Cast<BoundAggregateExpression>();
+    // initialize the payload chunk
+    for (auto& child : aggr.GetChildren()) {
+      if (child->GetExpressionClass() != ExpressionClass::BOUND_REF) {
+        written_columns.push_back(payload_types.size());
+      }
+      payload_types.push_back(child->GetReturnType());
+      child_executor.AddExpression(*child);
+    }
+  }
+  if (!payload_types
+         .empty()) {  // for select count(*) from t; there is no payload at all
+    aggregate_input_chunk.Initialize(allocator, payload_types);
+  }
+  filter_set.Initialize(context, aggregate_objects, child_types);
 }
 
 void UngroupedAggregateExecuteState::Reset() {
-	for (auto column : written_columns) {
-		aggregate_input_chunk.ResetColumn(column);
-	}
+  for (auto column : written_columns) {
+    aggregate_input_chunk.ResetColumn(column);
+  }
 }
 
-void UngroupedAggregateExecuteState::Sink(LocalUngroupedAggregateState &state, DataChunk &input) {
-	DataChunk &payload_chunk = aggregate_input_chunk;
+void UngroupedAggregateExecuteState::Sink(LocalUngroupedAggregateState& state,
+                                          DataChunk& input) {
+  DataChunk& payload_chunk = aggregate_input_chunk;
 
-	idx_t payload_idx = 0;
-	idx_t next_payload_idx = 0;
+  idx_t payload_idx = 0;
+  idx_t next_payload_idx = 0;
 
-	for (idx_t aggr_idx = 0; aggr_idx < aggregates.size(); aggr_idx++) {
-		auto &aggregate = aggregates[aggr_idx]->Cast<BoundAggregateExpression>();
+  for (idx_t aggr_idx = 0; aggr_idx < aggregates.size(); aggr_idx++) {
+    auto& aggregate = aggregates[aggr_idx]->Cast<BoundAggregateExpression>();
 
-		payload_idx = next_payload_idx;
-		next_payload_idx = payload_idx + aggregate.GetChildren().size();
+    payload_idx = next_payload_idx;
+    next_payload_idx = payload_idx + aggregate.GetChildren().size();
 
-		if (aggregate.IsDistinct()) {
-			continue;
-		}
+    if (aggregate.IsDistinct()) {
+      continue;
+    }
 
-		idx_t payload_cnt = 0;
-		idx_t chunk_count;
-		// resolve the filter (if any)
-		if (aggregate.GetFilter()) {
-			auto &filtered_data = filter_set.GetFilterData(aggr_idx);
-			chunk_count = filtered_data.ApplyFilter(input);
+    idx_t payload_cnt = 0;
+    idx_t chunk_count;
+    // resolve the filter (if any)
+    if (aggregate.GetFilter()) {
+      auto& filtered_data = filter_set.GetFilterData(aggr_idx);
+      chunk_count = filtered_data.ApplyFilter(input);
 
-			child_executor.SetChunk(filtered_data.filtered_payload);
-		} else {
-			chunk_count = input.size();
-			child_executor.SetChunk(input);
-		}
+      child_executor.SetChunk(filtered_data.filtered_payload);
+    } else {
+      chunk_count = input.size();
+      child_executor.SetChunk(input);
+    }
 
-		// resolve the child expressions of the aggregate (if any)
-		for (idx_t i = 0; i < aggregate.GetChildren().size(); ++i) {
-			child_executor.ExecuteExpression(payload_idx + payload_cnt, payload_chunk.data[payload_idx + payload_cnt]);
-			payload_cnt++;
-		}
+    // resolve the child expressions of the aggregate (if any)
+    for (idx_t i = 0; i < aggregate.GetChildren().size(); ++i) {
+      child_executor.ExecuteExpression(
+        payload_idx + payload_cnt,
+        payload_chunk.data[payload_idx + payload_cnt]);
+      payload_cnt++;
+    }
 
-		state.Sink(payload_chunk, payload_idx, aggr_idx, chunk_count);
-	}
+    state.Sink(payload_chunk, payload_idx, aggr_idx, chunk_count);
+  }
 }
 
 //===--------------------------------------------------------------------===//
 // Local State
 //===--------------------------------------------------------------------===//
-LocalUngroupedAggregateState::LocalUngroupedAggregateState(const GlobalUngroupedAggregateState &gstate)
-    : state(gstate.CreateState()), repeated_state_vector(LogicalType::POINTER) {
-}
+LocalUngroupedAggregateState::LocalUngroupedAggregateState(
+  const GlobalUngroupedAggregateState& gstate)
+  : state(gstate.CreateState()), repeated_state_vector(LogicalType::POINTER) {}
 
 class UngroupedAggregateLocalSinkState : public LocalSinkState {
-public:
-	UngroupedAggregateLocalSinkState(const PhysicalUngroupedAggregate &op, const std::vector<LogicalType> &child_types,
-	                                 UngroupedAggregateGlobalSinkState &gstate_p, ExecutionContext &context)
-	    : op(op), state(std::make_unique<LocalUngroupedAggregateState>(gstate_p.state)),
-	      execute_state(context.client, op.aggregates, *op.aggregate_objects, child_types) {
-		auto &gstate = gstate_p.Cast<UngroupedAggregateGlobalSinkState>();
-		InitializeDistinctAggregates(op, gstate, context);
-	}
+ public:
+  UngroupedAggregateLocalSinkState(const PhysicalUngroupedAggregate& op,
+                                   const std::vector<LogicalType>& child_types,
+                                   UngroupedAggregateGlobalSinkState& gstate_p,
+                                   ExecutionContext& context)
+    : op(op),
+      state(std::make_unique<LocalUngroupedAggregateState>(gstate_p.state)),
+      execute_state(context.client, op.aggregates, *op.aggregate_objects,
+                    child_types) {
+    auto& gstate = gstate_p.Cast<UngroupedAggregateGlobalSinkState>();
+    InitializeDistinctAggregates(op, gstate, context);
+  }
 
-	bool SupportsReuse() const override {
-		return true;
-	}
+  bool SupportsReuse() const override { return true; }
 
-	void Reset(ExecutionContext &context, GlobalSinkState &gstate_p) override {
-		auto &gstate = gstate_p.Cast<UngroupedAggregateGlobalSinkState>();
-		state->state = gstate.state.CreateState();
-		execute_state.Reset();
-		radix_states.clear();
-		InitializeDistinctAggregates(op, gstate, context);
-	}
+  void Reset(ExecutionContext& context, GlobalSinkState& gstate_p) override {
+    auto& gstate = gstate_p.Cast<UngroupedAggregateGlobalSinkState>();
+    state->state = gstate.state.CreateState();
+    execute_state.Reset();
+    radix_states.clear();
+    InitializeDistinctAggregates(op, gstate, context);
+  }
 
-	const PhysicalUngroupedAggregate &op;
-	//! The local aggregate state
-	std::unique_ptr<LocalUngroupedAggregateState> state;
-	//! The ungrouped aggregate execute state
-	UngroupedAggregateExecuteState execute_state;
-	//! The local sink states of the distinct aggregates hash tables
-	std::vector<std::unique_ptr<LocalSinkState>> radix_states;
+  const PhysicalUngroupedAggregate& op;
+  //! The local aggregate state
+  std::unique_ptr<LocalUngroupedAggregateState> state;
+  //! The ungrouped aggregate execute state
+  UngroupedAggregateExecuteState execute_state;
+  //! The local sink states of the distinct aggregates hash tables
+  std::vector<std::unique_ptr<LocalSinkState>> radix_states;
 
-public:
-	void InitializeDistinctAggregates(const PhysicalUngroupedAggregate &op,
-	                                  const UngroupedAggregateGlobalSinkState &gstate, ExecutionContext &context) {
-		if (!op.distinct_data) {
-			return;
-		}
-		auto &data = *op.distinct_data;
-		auto &state = *gstate.distinct_state;
-		D_ASSERT(!data.radix_tables.empty());
+ public:
+  void InitializeDistinctAggregates(
+    const PhysicalUngroupedAggregate& op,
+    const UngroupedAggregateGlobalSinkState& gstate,
+    ExecutionContext& context) {
+    if (!op.distinct_data) {
+      return;
+    }
+    auto& data = *op.distinct_data;
+    auto& state = *gstate.distinct_state;
+    D_ASSERT(!data.radix_tables.empty());
 
-		const idx_t aggregate_count = state.radix_states.size();
-		radix_states.resize(aggregate_count);
+    const idx_t aggregate_count = state.radix_states.size();
+    radix_states.resize(aggregate_count);
 
-		auto &distinct_info = *op.distinct_collection_info;
+    auto& distinct_info = *op.distinct_collection_info;
 
-		for (auto &idx : distinct_info.indices) {
-			idx_t table_idx = distinct_info.table_map[idx];
-			if (data.radix_tables[table_idx] == nullptr) {
-				// This aggregate has identical input as another aggregate, so no table is created for it
-				continue;
-			}
-			auto &radix_table = *data.radix_tables[table_idx];
-			radix_states[table_idx] = radix_table.GetLocalSinkState(context);
-		}
-	}
+    for (auto& idx : distinct_info.indices) {
+      idx_t table_idx = distinct_info.table_map[idx];
+      if (data.radix_tables[table_idx] == nullptr) {
+        // This aggregate has identical input as another aggregate, so no table
+        // is created for it
+        continue;
+      }
+      auto& radix_table = *data.radix_tables[table_idx];
+      radix_states[table_idx] = radix_table.GetLocalSinkState(context);
+    }
+  }
 };
 
 //===--------------------------------------------------------------------===//
 // Sink
 //===--------------------------------------------------------------------===//
 bool PhysicalUngroupedAggregate::SinkOrderDependent() const {
-	for (auto &expr : aggregates) {
-		auto &aggr = expr->Cast<BoundAggregateExpression>();
-		if (aggr.Function().GetOrderDependent() == AggregateOrderDependent::ORDER_DEPENDENT) {
-			return true;
-		}
-	}
-	return false;
+  for (auto& expr : aggregates) {
+    auto& aggr = expr->Cast<BoundAggregateExpression>();
+    if (aggr.Function().GetOrderDependent() ==
+        AggregateOrderDependent::ORDER_DEPENDENT) {
+      return true;
+    }
+  }
+  return false;
 }
 
-std::unique_ptr<GlobalSinkState> PhysicalUngroupedAggregate::GetGlobalSinkState(ClientContext &context) const {
-	return std::make_unique<UngroupedAggregateGlobalSinkState>(*this, context);
+std::unique_ptr<GlobalSinkState> PhysicalUngroupedAggregate::GetGlobalSinkState(
+  ClientContext& context) const {
+  return std::make_unique<UngroupedAggregateGlobalSinkState>(*this, context);
 }
 
-std::unique_ptr<LocalSinkState> PhysicalUngroupedAggregate::GetLocalSinkState(ExecutionContext &context) const {
-	D_ASSERT(sink_state);
-	auto &gstate = sink_state->Cast<UngroupedAggregateGlobalSinkState>();
-	return std::make_unique<UngroupedAggregateLocalSinkState>(*this, children[0].get().GetTypes(), gstate, context);
+std::unique_ptr<LocalSinkState> PhysicalUngroupedAggregate::GetLocalSinkState(
+  ExecutionContext& context) const {
+  D_ASSERT(sink_state);
+  auto& gstate = sink_state->Cast<UngroupedAggregateGlobalSinkState>();
+  return std::make_unique<UngroupedAggregateLocalSinkState>(
+    *this, children[0].get().GetTypes(), gstate, context);
 }
 
-void PhysicalUngroupedAggregate::SinkDistinct(ExecutionContext &context, DataChunk &chunk,
-                                              OperatorSinkInput &input) const {
-	auto &sink = input.local_state.Cast<UngroupedAggregateLocalSinkState>();
-	auto &global_sink = input.global_state.Cast<UngroupedAggregateGlobalSinkState>();
-	D_ASSERT(distinct_data);
-	auto &distinct_state = *global_sink.distinct_state;
-	auto &distinct_info = *distinct_collection_info;
-	auto &distinct_indices = distinct_info.Indices();
+void PhysicalUngroupedAggregate::SinkDistinct(ExecutionContext& context,
+                                              DataChunk& chunk,
+                                              OperatorSinkInput& input) const {
+  auto& sink = input.local_state.Cast<UngroupedAggregateLocalSinkState>();
+  auto& global_sink =
+    input.global_state.Cast<UngroupedAggregateGlobalSinkState>();
+  D_ASSERT(distinct_data);
+  auto& distinct_state = *global_sink.distinct_state;
+  auto& distinct_info = *distinct_collection_info;
+  auto& distinct_indices = distinct_info.Indices();
 
-	DataChunk empty_chunk;
+  DataChunk empty_chunk;
 
-	auto &distinct_filter = distinct_info.Indices();
+  auto& distinct_filter = distinct_info.Indices();
 
-	for (auto &idx : distinct_indices) {
-		auto &aggregate = aggregates[idx]->Cast<BoundAggregateExpression>();
+  for (auto& idx : distinct_indices) {
+    auto& aggregate = aggregates[idx]->Cast<BoundAggregateExpression>();
 
-		idx_t table_idx = distinct_info.table_map[idx];
-		if (!distinct_data->radix_tables[table_idx]) {
-			// This distinct aggregate shares its data with another
-			continue;
-		}
-		D_ASSERT(distinct_data->radix_tables[table_idx]);
-		auto &radix_table = *distinct_data->radix_tables[table_idx];
-		auto &radix_global_sink = *distinct_state.radix_states[table_idx];
-		auto &radix_local_sink = *sink.radix_states[table_idx];
-		OperatorSinkInput sink_input {radix_global_sink, radix_local_sink, input.interrupt_state};
+    idx_t table_idx = distinct_info.table_map[idx];
+    if (!distinct_data->radix_tables[table_idx]) {
+      // This distinct aggregate shares its data with another
+      continue;
+    }
+    D_ASSERT(distinct_data->radix_tables[table_idx]);
+    auto& radix_table = *distinct_data->radix_tables[table_idx];
+    auto& radix_global_sink = *distinct_state.radix_states[table_idx];
+    auto& radix_local_sink = *sink.radix_states[table_idx];
+    OperatorSinkInput sink_input{radix_global_sink, radix_local_sink,
+                                 input.interrupt_state};
 
-		if (aggregate.GetFilter()) {
-			// The hashtable can apply a filter, but only on the payload
-			// And in our case, we need to filter the groups (the distinct aggr children)
+    if (aggregate.GetFilter()) {
+      // The hashtable can apply a filter, but only on the payload
+      // And in our case, we need to filter the groups (the distinct aggr
+      // children)
 
-			// Apply the filter before inserting into the hashtable
-			auto &filtered_data = sink.execute_state.filter_set.GetFilterData(idx);
-			filtered_data.ApplyFilter(chunk);
+      // Apply the filter before inserting into the hashtable
+      auto& filtered_data = sink.execute_state.filter_set.GetFilterData(idx);
+      filtered_data.ApplyFilter(chunk);
 
-			radix_table.Sink(context, filtered_data.filtered_payload, sink_input, empty_chunk, distinct_filter);
-		} else {
-			radix_table.Sink(context, chunk, sink_input, empty_chunk, distinct_filter);
-		}
-	}
+      radix_table.Sink(context, filtered_data.filtered_payload, sink_input,
+                       empty_chunk, distinct_filter);
+    } else {
+      radix_table.Sink(context, chunk, sink_input, empty_chunk,
+                       distinct_filter);
+    }
+  }
 }
 
-SinkResultType PhysicalUngroupedAggregate::Sink(ExecutionContext &context, DataChunk &chunk,
-                                                OperatorSinkInput &input) const {
-	auto &sink = input.local_state.Cast<UngroupedAggregateLocalSinkState>();
+SinkResultType PhysicalUngroupedAggregate::Sink(
+  ExecutionContext& context, DataChunk& chunk, OperatorSinkInput& input) const {
+  auto& sink = input.local_state.Cast<UngroupedAggregateLocalSinkState>();
 
-	// perform the aggregation inside the local state
-	sink.execute_state.Reset();
+  // perform the aggregation inside the local state
+  sink.execute_state.Reset();
 
-	if (distinct_data) {
-		SinkDistinct(context, chunk, input);
-	}
+  if (distinct_data) {
+    SinkDistinct(context, chunk, input);
+  }
 
-	sink.execute_state.Sink(*sink.state, chunk);
-	return SinkResultType::NEED_MORE_INPUT;
+  sink.execute_state.Sink(*sink.state, chunk);
+  return SinkResultType::NEED_MORE_INPUT;
 }
 
-void LocalUngroupedAggregateState::Sink(DataChunk &payload_chunk, idx_t payload_idx, idx_t aggr_idx, idx_t count) {
-	state->counts[aggr_idx] += count;
-	auto &aggregate = (*state->aggregates)[aggr_idx];
-	auto &func = aggregate.function;
-	idx_t payload_cnt = aggregate.child_count;
-	D_ASSERT(payload_idx + payload_cnt <= payload_chunk.data.size());
-	auto start_of_input = payload_cnt == 0 ? nullptr : &payload_chunk.data[payload_idx];
-	AggregateInputData aggr_input_data(func, aggregate.GetFunctionData(), state->arena);
-	auto cluster_update = func.GetStateClusterUpdateCallback();
-	if (cluster_update) {
-		ClusteredAggr clustered;
-		clustered.SetSingleRun(state->aggregate_data[aggr_idx], count);
-		aggr_input_data.clustered = &clustered;
-		cluster_update(start_of_input, aggr_input_data, payload_cnt, clustered, count);
-	} else {
-		FlatVector::SetSize(repeated_state_vector, count);
-		std::fill_n(FlatVector::GetDataMutable<data_ptr_t>(repeated_state_vector), count, state->aggregate_data[aggr_idx]);
-		func.GetStateUpdateCallback()(start_of_input, aggr_input_data, payload_cnt, repeated_state_vector, count);
-	}
+void LocalUngroupedAggregateState::Sink(DataChunk& payload_chunk,
+                                        idx_t payload_idx, idx_t aggr_idx,
+                                        idx_t count) {
+  state->counts[aggr_idx] += count;
+  auto& aggregate = (*state->aggregates)[aggr_idx];
+  auto& func = aggregate.function;
+  idx_t payload_cnt = aggregate.child_count;
+  D_ASSERT(payload_idx + payload_cnt <= payload_chunk.data.size());
+  auto start_of_input =
+    payload_cnt == 0 ? nullptr : &payload_chunk.data[payload_idx];
+  AggregateInputData aggr_input_data(func, aggregate.GetFunctionData(),
+                                     state->arena);
+  auto cluster_update = func.GetStateClusterUpdateCallback();
+  if (cluster_update) {
+    ClusteredAggr clustered;
+    clustered.SetSingleRun(state->aggregate_data[aggr_idx], count);
+    aggr_input_data.clustered = &clustered;
+    cluster_update(start_of_input, aggr_input_data, payload_cnt, clustered,
+                   count);
+  } else {
+    FlatVector::SetSize(repeated_state_vector, count);
+    std::fill_n(FlatVector::GetDataMutable<data_ptr_t>(repeated_state_vector),
+                count, state->aggregate_data[aggr_idx]);
+    func.GetStateUpdateCallback()(start_of_input, aggr_input_data, payload_cnt,
+                                  repeated_state_vector, count);
+  }
 }
 
 //===--------------------------------------------------------------------===//
 // Combine
 //===--------------------------------------------------------------------===//
-void PhysicalUngroupedAggregate::CombineDistinct(ExecutionContext &context, OperatorSinkCombineInput &input) const {
-	auto &gstate = input.global_state.Cast<UngroupedAggregateGlobalSinkState>();
-	auto &lstate = input.local_state.Cast<UngroupedAggregateLocalSinkState>();
+void PhysicalUngroupedAggregate::CombineDistinct(
+  ExecutionContext& context, OperatorSinkCombineInput& input) const {
+  auto& gstate = input.global_state.Cast<UngroupedAggregateGlobalSinkState>();
+  auto& lstate = input.local_state.Cast<UngroupedAggregateLocalSinkState>();
 
-	if (!distinct_data) {
-		return;
-	}
-	auto &distinct_state = gstate.distinct_state;
-	auto table_count = distinct_data->radix_tables.size();
-	for (idx_t table_idx = 0; table_idx < table_count; table_idx++) {
-		D_ASSERT(distinct_data->radix_tables[table_idx]);
-		auto &radix_table = *distinct_data->radix_tables[table_idx];
-		auto &radix_global_sink = *distinct_state->radix_states[table_idx];
-		auto &radix_local_sink = *lstate.radix_states[table_idx];
+  if (!distinct_data) {
+    return;
+  }
+  auto& distinct_state = gstate.distinct_state;
+  auto table_count = distinct_data->radix_tables.size();
+  for (idx_t table_idx = 0; table_idx < table_count; table_idx++) {
+    D_ASSERT(distinct_data->radix_tables[table_idx]);
+    auto& radix_table = *distinct_data->radix_tables[table_idx];
+    auto& radix_global_sink = *distinct_state->radix_states[table_idx];
+    auto& radix_local_sink = *lstate.radix_states[table_idx];
 
-		radix_table.Combine(context, radix_global_sink, radix_local_sink);
-	}
+    radix_table.Combine(context, radix_global_sink, radix_local_sink);
+  }
 }
 
-SinkCombineResultType PhysicalUngroupedAggregate::Combine(ExecutionContext &context,
-                                                          OperatorSinkCombineInput &input) const {
-	auto &gstate = input.global_state.Cast<UngroupedAggregateGlobalSinkState>();
-	auto &lstate = input.local_state.Cast<UngroupedAggregateLocalSinkState>();
-	D_ASSERT(!gstate.finished);
+SinkCombineResultType PhysicalUngroupedAggregate::Combine(
+  ExecutionContext& context, OperatorSinkCombineInput& input) const {
+  auto& gstate = input.global_state.Cast<UngroupedAggregateGlobalSinkState>();
+  auto& lstate = input.local_state.Cast<UngroupedAggregateLocalSinkState>();
+  D_ASSERT(!gstate.finished);
 
-	// finalize: combine the local state into the global state
-	// all aggregates are combinable: we might be doing a parallel aggregate
-	// use the combine method to combine the partial aggregates
-	OperatorSinkCombineInput distinct_input {gstate, lstate, input.interrupt_state};
-	CombineDistinct(context, distinct_input);
+  // finalize: combine the local state into the global state
+  // all aggregates are combinable: we might be doing a parallel aggregate
+  // use the combine method to combine the partial aggregates
+  OperatorSinkCombineInput distinct_input{gstate, lstate,
+                                          input.interrupt_state};
+  CombineDistinct(context, distinct_input);
 
-	gstate.state.combined.Add(std::move(lstate.state->state));
+  gstate.state.combined.Add(std::move(lstate.state->state));
 
-	auto &client_profiler = QueryProfiler::Get(context.client);
-	context.thread.profiler.Flush(*this);
-	client_profiler.Flush(context.thread.profiler);
+  auto& client_profiler = QueryProfiler::Get(context.client);
+  context.thread.profiler.Flush(*this);
+  client_profiler.Flush(context.thread.profiler);
 
-	return SinkCombineResultType::FINISHED;
+  return SinkCombineResultType::FINISHED;
 }
 
 //===--------------------------------------------------------------------===//
 // Finalize
 //===--------------------------------------------------------------------===//
 class UngroupedDistinctAggregateFinalizeEvent : public BasePipelineEvent {
-public:
-	UngroupedDistinctAggregateFinalizeEvent(ClientContext &context, const PhysicalUngroupedAggregate &op_p,
-	                                        UngroupedAggregateGlobalSinkState &gstate_p, Pipeline &pipeline_p)
-	    : BasePipelineEvent(pipeline_p), context(context), op(op_p), gstate(gstate_p), tasks_scheduled(0),
-	      tasks_done(0) {
-	}
+ public:
+  UngroupedDistinctAggregateFinalizeEvent(
+    ClientContext& context, const PhysicalUngroupedAggregate& op_p,
+    UngroupedAggregateGlobalSinkState& gstate_p, Pipeline& pipeline_p)
+    : BasePipelineEvent(pipeline_p),
+      context(context),
+      op(op_p),
+      gstate(gstate_p),
+      tasks_scheduled(0),
+      tasks_done(0) {}
 
-public:
-	void Schedule() override;
-	void FinalizeTask() {
-		absl::MutexLock finalize(lock);
-		D_ASSERT(!gstate.finished);
-		D_ASSERT(tasks_done < tasks_scheduled);
-		if (++tasks_done == tasks_scheduled) {
-			gstate.finished = true;
-		}
-	}
+ public:
+  void Schedule() override;
+  void FinalizeTask() {
+    absl::MutexLock finalize(lock);
+    D_ASSERT(!gstate.finished);
+    D_ASSERT(tasks_done < tasks_scheduled);
+    if (++tasks_done == tasks_scheduled) {
+      gstate.finished = true;
+    }
+  }
 
-private:
-	ClientContext &context;
+ private:
+  ClientContext& context;
 
-	const PhysicalUngroupedAggregate &op;
-	UngroupedAggregateGlobalSinkState &gstate;
+  const PhysicalUngroupedAggregate& op;
+  UngroupedAggregateGlobalSinkState& gstate;
 
-	absl::Mutex lock;
-	idx_t tasks_scheduled;
-	idx_t tasks_done;
+  absl::Mutex lock;
+  idx_t tasks_scheduled;
+  idx_t tasks_done;
 
-public:
-	std::vector<std::unique_ptr<GlobalSourceState>> global_source_states;
-	//! Per radix table: indexes of the distinct aggregates reading that table
-	std::vector<std::vector<idx_t>> table_aggregate_indexes;
+ public:
+  std::vector<std::unique_ptr<GlobalSourceState>> global_source_states;
+  //! Per radix table: indexes of the distinct aggregates reading that table
+  std::vector<std::vector<idx_t>> table_aggregate_indexes;
 };
 
 class UngroupedDistinctAggregateFinalizeTask : public ExecutorTask {
-public:
-	UngroupedDistinctAggregateFinalizeTask(Executor &executor, std::shared_ptr<Event> event_p,
-	                                       const PhysicalUngroupedAggregate &op,
-	                                       UngroupedAggregateGlobalSinkState &state_p)
-	    : ExecutorTask(executor, std::move(event_p)), op(op), gstate(state_p), aggregate_state(gstate.state) {
-	}
+ public:
+  UngroupedDistinctAggregateFinalizeTask(
+    Executor& executor, std::shared_ptr<Event> event_p,
+    const PhysicalUngroupedAggregate& op,
+    UngroupedAggregateGlobalSinkState& state_p)
+    : ExecutorTask(executor, std::move(event_p)),
+      op(op),
+      gstate(state_p),
+      aggregate_state(gstate.state) {}
 
-	TaskExecutionResult ExecuteTask(TaskExecutionMode mode) override;
+  TaskExecutionResult ExecuteTask(TaskExecutionMode mode) override;
 
-	std::string TaskType() const override {
-		return "UngroupedDistinctAggregateFinalizeTask";
-	}
+  std::string TaskType() const override {
+    return "UngroupedDistinctAggregateFinalizeTask";
+  }
 
-private:
-	TaskExecutionResult AggregateDistinct();
+ private:
+  TaskExecutionResult AggregateDistinct();
 
-private:
-	const PhysicalUngroupedAggregate &op;
-	UngroupedAggregateGlobalSinkState &gstate;
+ private:
+  const PhysicalUngroupedAggregate& op;
+  UngroupedAggregateGlobalSinkState& gstate;
 
-	// Distinct aggregation state
-	LocalUngroupedAggregateState aggregate_state;
-	idx_t aggregation_idx = 0;
-	std::unique_ptr<LocalSourceState> radix_table_lstate;
-	bool blocked = false;
+  // Distinct aggregation state
+  LocalUngroupedAggregateState aggregate_state;
+  idx_t aggregation_idx = 0;
+  std::unique_ptr<LocalSourceState> radix_table_lstate;
+  bool blocked = false;
 };
 
 void UngroupedDistinctAggregateFinalizeEvent::Schedule() {
-	D_ASSERT(gstate.distinct_state);
-	auto &aggregates = op.aggregates;
-	auto &distinct_data = *op.distinct_data;
+  D_ASSERT(gstate.distinct_state);
+  auto& aggregates = op.aggregates;
+  auto& distinct_data = *op.distinct_data;
 
-	idx_t n_tasks = 0;
-	table_aggregate_indexes.assign(distinct_data.radix_tables.size(), {});
-	for (idx_t agg_idx = 0; agg_idx < aggregates.size(); agg_idx++) {
-		// If aggregate is not distinct, skip it
-		if (!distinct_data.IsDistinct(agg_idx)) {
-			global_source_states.push_back(nullptr);
-			continue;
-		}
-		D_ASSERT(distinct_data.info.table_map.count(agg_idx));
+  idx_t n_tasks = 0;
+  table_aggregate_indexes.assign(distinct_data.radix_tables.size(), {});
+  for (idx_t agg_idx = 0; agg_idx < aggregates.size(); agg_idx++) {
+    // If aggregate is not distinct, skip it
+    if (!distinct_data.IsDistinct(agg_idx)) {
+      global_source_states.push_back(nullptr);
+      continue;
+    }
+    D_ASSERT(distinct_data.info.table_map.count(agg_idx));
 
-		// Distinct aggregates with equal inputs share a radix table: the first of them owns the
-		// table and scans it once for all of them, so only the owner gets a global source state
-		auto table_idx = distinct_data.info.table_map.at(agg_idx);
-		auto &table_aggregates = table_aggregate_indexes[table_idx];
-		table_aggregates.push_back(agg_idx);
-		if (table_aggregates.size() > 1) {
-			global_source_states.push_back(nullptr);
-			continue;
-		}
-		auto &radix_table_p = *distinct_data.radix_tables[table_idx];
-		n_tasks += radix_table_p.MaxThreads(*gstate.distinct_state->radix_states[table_idx]);
-		global_source_states.push_back(radix_table_p.GetGlobalSourceState(context));
-	}
-	n_tasks = std::max<idx_t>(n_tasks, 1);
-	n_tasks = std::min<idx_t>(n_tasks, TaskScheduler::QueryThreads(context));
+    // Distinct aggregates with equal inputs share a radix table: the first of
+    // them owns the table and scans it once for all of them, so only the owner
+    // gets a global source state
+    auto table_idx = distinct_data.info.table_map.at(agg_idx);
+    auto& table_aggregates = table_aggregate_indexes[table_idx];
+    table_aggregates.push_back(agg_idx);
+    if (table_aggregates.size() > 1) {
+      global_source_states.push_back(nullptr);
+      continue;
+    }
+    auto& radix_table_p = *distinct_data.radix_tables[table_idx];
+    n_tasks +=
+      radix_table_p.MaxThreads(*gstate.distinct_state->radix_states[table_idx]);
+    global_source_states.push_back(radix_table_p.GetGlobalSourceState(context));
+  }
+  n_tasks = std::max<idx_t>(n_tasks, 1);
+  n_tasks = std::min<idx_t>(n_tasks, TaskScheduler::QueryThreads(context));
 
-	std::vector<std::shared_ptr<Task>> tasks;
-	for (idx_t i = 0; i < n_tasks; i++) {
-		tasks.push_back(
-		    std::make_unique<UngroupedDistinctAggregateFinalizeTask>(pipeline->executor, shared_from_this(), op, gstate));
-		tasks_scheduled++;
-	}
-	SetTasks(std::move(tasks));
+  std::vector<std::shared_ptr<Task>> tasks;
+  for (idx_t i = 0; i < n_tasks; i++) {
+    tasks.push_back(std::make_unique<UngroupedDistinctAggregateFinalizeTask>(
+      pipeline->executor, shared_from_this(), op, gstate));
+    tasks_scheduled++;
+  }
+  SetTasks(std::move(tasks));
 }
 
-TaskExecutionResult UngroupedDistinctAggregateFinalizeTask::ExecuteTask(TaskExecutionMode mode) {
-	auto res = AggregateDistinct();
-	if (res == TaskExecutionResult::TASK_BLOCKED) {
-		return res;
-	}
-	event->FinishTask();
-	return TaskExecutionResult::TASK_FINISHED;
+TaskExecutionResult UngroupedDistinctAggregateFinalizeTask::ExecuteTask(
+  TaskExecutionMode mode) {
+  auto res = AggregateDistinct();
+  if (res == TaskExecutionResult::TASK_BLOCKED) {
+    return res;
+  }
+  event->FinishTask();
+  return TaskExecutionResult::TASK_FINISHED;
 }
 
-TaskExecutionResult UngroupedDistinctAggregateFinalizeTask::AggregateDistinct() {
-	D_ASSERT(gstate.distinct_state);
-	auto &distinct_state = *gstate.distinct_state;
-	auto &distinct_data = *op.distinct_data;
+TaskExecutionResult
+UngroupedDistinctAggregateFinalizeTask::AggregateDistinct() {
+  D_ASSERT(gstate.distinct_state);
+  auto& distinct_state = *gstate.distinct_state;
+  auto& distinct_data = *op.distinct_data;
 
-	auto &aggregates = op.aggregates;
-	auto &state = aggregate_state;
+  auto& aggregates = op.aggregates;
+  auto& state = aggregate_state;
 
-	// Thread-local contexts
-	ThreadContext thread_context(executor.context);
-	ExecutionContext execution_context(executor.context, thread_context, nullptr);
+  // Thread-local contexts
+  ThreadContext thread_context(executor.context);
+  ExecutionContext execution_context(executor.context, thread_context, nullptr);
 
-	auto &finalize_event = event->Cast<UngroupedDistinctAggregateFinalizeEvent>();
+  auto& finalize_event = event->Cast<UngroupedDistinctAggregateFinalizeEvent>();
 
-	// Now loop through the distinct aggregates, scanning the distinct HTs
+  // Now loop through the distinct aggregates, scanning the distinct HTs
 
-	// This needs to be preserved in case the radix_table.GetData blocks
-	auto &agg_idx = aggregation_idx;
+  // This needs to be preserved in case the radix_table.GetData blocks
+  auto& agg_idx = aggregation_idx;
 
-	for (; agg_idx < aggregates.size(); agg_idx++) {
-		// If aggregate is not distinct, skip it
-		if (!distinct_data.IsDistinct(agg_idx)) {
-			continue;
-		}
+  for (; agg_idx < aggregates.size(); agg_idx++) {
+    // If aggregate is not distinct, skip it
+    if (!distinct_data.IsDistinct(agg_idx)) {
+      continue;
+    }
 
-		// Only the owner of a shared radix table scans it; the distinct rows it reads update the
-		// state of every aggregate sharing the table, so non-owners have no global source state
-		auto &global_source = finalize_event.global_source_states[agg_idx];
-		if (!global_source) {
-			continue;
-		}
+    // Only the owner of a shared radix table scans it; the distinct rows it
+    // reads update the state of every aggregate sharing the table, so
+    // non-owners have no global source state
+    auto& global_source = finalize_event.global_source_states[agg_idx];
+    if (!global_source) {
+      continue;
+    }
 
-		const auto table_idx = distinct_data.info.table_map.at(agg_idx);
-		auto &radix_table = *distinct_data.radix_tables[table_idx];
-		auto &aggregate_indexes = finalize_event.table_aggregate_indexes[table_idx];
-		if (!blocked) {
-			// Because we can block, we need to make sure we preserve this state
-			radix_table_lstate = radix_table.GetLocalSourceState(execution_context);
-		}
-		auto &lstate = *radix_table_lstate;
+    const auto table_idx = distinct_data.info.table_map.at(agg_idx);
+    auto& radix_table = *distinct_data.radix_tables[table_idx];
+    auto& aggregate_indexes = finalize_event.table_aggregate_indexes[table_idx];
+    if (!blocked) {
+      // Because we can block, we need to make sure we preserve this state
+      radix_table_lstate = radix_table.GetLocalSourceState(execution_context);
+    }
+    auto& lstate = *radix_table_lstate;
 
-		auto &sink = *distinct_state.radix_states[table_idx];
-		InterruptState interrupt_state(shared_from_this());
-		OperatorSourceInput source_input {*global_source, lstate, interrupt_state};
+    auto& sink = *distinct_state.radix_states[table_idx];
+    InterruptState interrupt_state(shared_from_this());
+    OperatorSourceInput source_input{*global_source, lstate, interrupt_state};
 
-		DataChunk output_chunk;
-		output_chunk.Initialize(executor.context, distinct_state.distinct_output_chunks[table_idx]->GetTypes());
+    DataChunk output_chunk;
+    output_chunk.Initialize(
+      executor.context,
+      distinct_state.distinct_output_chunks[table_idx]->GetTypes());
 
-		DataChunk payload_chunk;
-		payload_chunk.InitializeEmpty(distinct_data.grouped_aggregate_data[table_idx]->group_types);
-		payload_chunk.SetChildCardinality(0);
+    DataChunk payload_chunk;
+    payload_chunk.InitializeEmpty(
+      distinct_data.grouped_aggregate_data[table_idx]->group_types);
+    payload_chunk.SetChildCardinality(0);
 
-		const idx_t payload_cnt = aggregates[agg_idx]->Cast<BoundAggregateExpression>().GetChildren().size();
+    const idx_t payload_cnt = aggregates[agg_idx]
+                                ->Cast<BoundAggregateExpression>()
+                                .GetChildren()
+                                .size();
 
-		while (true) {
-			output_chunk.Reset();
+    while (true) {
+      output_chunk.Reset();
 
-			auto res = radix_table.GetData(execution_context, output_chunk, sink, source_input);
-			if (res == SourceResultType::FINISHED) {
-				D_ASSERT(output_chunk.size() == 0);
-				break;
-			} else if (res == SourceResultType::BLOCKED) {
-				blocked = true;
-				return TaskExecutionResult::TASK_BLOCKED;
-			}
+      auto res = radix_table.GetData(execution_context, output_chunk, sink,
+                                     source_input);
+      if (res == SourceResultType::FINISHED) {
+        D_ASSERT(output_chunk.size() == 0);
+        break;
+      } else if (res == SourceResultType::BLOCKED) {
+        blocked = true;
+        return TaskExecutionResult::TASK_BLOCKED;
+      }
 
-			// We dont need to resolve the filter, we already did this in Sink
-			for (idx_t i = 0; i < payload_cnt; i++) {
-				payload_chunk.data[i].Reference(output_chunk.data[i]);
-			}
+      // We dont need to resolve the filter, we already did this in Sink
+      for (idx_t i = 0; i < payload_cnt; i++) {
+        payload_chunk.data[i].Reference(output_chunk.data[i]);
+      }
 
-			// Update the aggregate state of every aggregate that shares this table
-			for (const auto aggregate_index : aggregate_indexes) {
-				state.Sink(payload_chunk, 0, aggregate_index, output_chunk.size());
-			}
-		}
-		blocked = false;
-	}
+      // Update the aggregate state of every aggregate that shares this table
+      for (const auto aggregate_index : aggregate_indexes) {
+        state.Sink(payload_chunk, 0, aggregate_index, output_chunk.size());
+      }
+    }
+    blocked = false;
+  }
 
-	// After scanning the distinct HTs, we can combine the thread-local agg states with the thread-global
-	gstate.state.combined.Add(std::move(state.state));
-	finalize_event.FinalizeTask();
-	return TaskExecutionResult::TASK_FINISHED;
+  // After scanning the distinct HTs, we can combine the thread-local agg states
+  // with the thread-global
+  gstate.state.combined.Add(std::move(state.state));
+  finalize_event.FinalizeTask();
+  return TaskExecutionResult::TASK_FINISHED;
 }
 
-SinkFinalizeType PhysicalUngroupedAggregate::FinalizeDistinct(Pipeline &pipeline, Event &event, ClientContext &context,
-                                                              GlobalSinkState &gstate_p) const {
-	auto &gstate = gstate_p.Cast<UngroupedAggregateGlobalSinkState>();
-	D_ASSERT(distinct_data);
-	auto &distinct_state = *gstate.distinct_state;
+SinkFinalizeType PhysicalUngroupedAggregate::FinalizeDistinct(
+  Pipeline& pipeline, Event& event, ClientContext& context,
+  GlobalSinkState& gstate_p) const {
+  auto& gstate = gstate_p.Cast<UngroupedAggregateGlobalSinkState>();
+  D_ASSERT(distinct_data);
+  auto& distinct_state = *gstate.distinct_state;
 
-	for (idx_t table_idx = 0; table_idx < distinct_data->radix_tables.size(); table_idx++) {
-		auto &radix_table_p = distinct_data->radix_tables[table_idx];
-		auto &radix_state = *distinct_state.radix_states[table_idx];
-		radix_table_p->Finalize(context, radix_state);
-	}
-	auto new_event = std::make_shared<UngroupedDistinctAggregateFinalizeEvent>(context, *this, gstate, pipeline);
-	event.InsertEvent(std::move(new_event));
-	return SinkFinalizeType::READY;
+  for (idx_t table_idx = 0; table_idx < distinct_data->radix_tables.size();
+       table_idx++) {
+    auto& radix_table_p = distinct_data->radix_tables[table_idx];
+    auto& radix_state = *distinct_state.radix_states[table_idx];
+    radix_table_p->Finalize(context, radix_state);
+  }
+  auto new_event = std::make_shared<UngroupedDistinctAggregateFinalizeEvent>(
+    context, *this, gstate, pipeline);
+  event.InsertEvent(std::move(new_event));
+  return SinkFinalizeType::READY;
 }
 
-SinkFinalizeType PhysicalUngroupedAggregate::Finalize(Pipeline &pipeline, Event &event, ClientContext &context,
-                                                      OperatorSinkFinalizeInput &input) const {
-	auto &gstate = input.global_state.Cast<UngroupedAggregateGlobalSinkState>();
+SinkFinalizeType PhysicalUngroupedAggregate::Finalize(
+  Pipeline& pipeline, Event& event, ClientContext& context,
+  OperatorSinkFinalizeInput& input) const {
+  auto& gstate = input.global_state.Cast<UngroupedAggregateGlobalSinkState>();
 
-	if (distinct_data) {
-		return FinalizeDistinct(pipeline, event, context, input.global_state);
-	}
+  if (distinct_data) {
+    return FinalizeDistinct(pipeline, event, context, input.global_state);
+  }
 
-	D_ASSERT(!gstate.finished);
-	gstate.finished = true;
-	return SinkFinalizeType::READY;
+  D_ASSERT(!gstate.finished);
+  gstate.finished = true;
+  return SinkFinalizeType::READY;
 }
 
 //===--------------------------------------------------------------------===//
 // Source
 //===--------------------------------------------------------------------===//
 class UngroupedAggregateGlobalSourceState : public GlobalSourceState {
-public:
-	std::atomic<bool> finished {false};
+ public:
+  std::atomic<bool> finished{false};
 };
 
-std::unique_ptr<GlobalSourceState> PhysicalUngroupedAggregate::GetGlobalSourceState(ClientContext &context) const {
-	return std::make_unique<UngroupedAggregateGlobalSourceState>();
+std::unique_ptr<GlobalSourceState>
+PhysicalUngroupedAggregate::GetGlobalSourceState(ClientContext& context) const {
+  return std::make_unique<UngroupedAggregateGlobalSourceState>();
 }
 
-ProgressData PhysicalUngroupedAggregate::GetProgress(ClientContext &context, GlobalSourceState &gstate) const {
-	auto &state = gstate.Cast<UngroupedAggregateGlobalSourceState>();
-	return ProgressData {state.finished ? 1.0 : 0.0, 1.0, false};
+ProgressData PhysicalUngroupedAggregate::GetProgress(
+  ClientContext& context, GlobalSourceState& gstate) const {
+  auto& state = gstate.Cast<UngroupedAggregateGlobalSourceState>();
+  return ProgressData{state.finished ? 1.0 : 0.0, 1.0, false};
 }
 
-void VerifyNullHandling(DataChunk &chunk, const UngroupedAggregateState &state,
-                        const std::vector<std::unique_ptr<Expression>> &aggregates) {
-	if (RuntimeOptions::global_verification_mode != DebugVerificationMode::VERIFY_FUNCTIONS) {
-		return;
-	}
-	for (idx_t aggr_idx = 0; aggr_idx < aggregates.size(); aggr_idx++) {
-		auto &aggr = aggregates[aggr_idx]->Cast<BoundAggregateExpression>();
-		if (state.counts[aggr_idx] == 0 &&
-		    aggr.Function().GetNullHandling() == FunctionNullHandling::DEFAULT_NULL_HANDLING) {
-			// Default is when 0 values go in, NULL comes out
-			UnifiedVectorFormat vdata;
-			chunk.data[aggr_idx].ToUnifiedFormat(vdata);
-			if (vdata.validity.RowIsValid(vdata.sel->get_index(0))) {
-				throw InternalException(
-				    "VerifyNullHandling failed for aggregate function %s: no rows were aggregated but the result "
-				    "is not NULL - aggregates with default NULL handling should return NULL when no rows are "
-				    "aggregated",
-				    aggr.Function().GetName());
-			}
-		}
-	}
+void VerifyNullHandling(
+  DataChunk& chunk, const UngroupedAggregateState& state,
+  const std::vector<std::unique_ptr<Expression>>& aggregates) {
+  if (RuntimeOptions::global_verification_mode !=
+      DebugVerificationMode::VERIFY_FUNCTIONS) {
+    return;
+  }
+  for (idx_t aggr_idx = 0; aggr_idx < aggregates.size(); aggr_idx++) {
+    auto& aggr = aggregates[aggr_idx]->Cast<BoundAggregateExpression>();
+    if (state.counts[aggr_idx] == 0 &&
+        aggr.Function().GetNullHandling() ==
+          FunctionNullHandling::DEFAULT_NULL_HANDLING) {
+      // Default is when 0 values go in, NULL comes out
+      UnifiedVectorFormat vdata;
+      chunk.data[aggr_idx].ToUnifiedFormat(vdata);
+      if (vdata.validity.RowIsValid(vdata.sel->get_index(0))) {
+        throw InternalException(
+          "VerifyNullHandling failed for aggregate function %s: no rows were "
+          "aggregated but the result "
+          "is not NULL - aggregates with default NULL handling should return "
+          "NULL when no rows are "
+          "aggregated",
+          aggr.Function().GetName());
+      }
+    }
+  }
 }
 
-void GlobalUngroupedAggregateState::Finalize(DataChunk &result, idx_t column_offset) {
-	if (!combined) {
-		combined.Add(CreateState());
-	}
-	result.SetChildCardinality(1);
-	for (idx_t aggr_idx = 0; aggr_idx < aggregates->size(); aggr_idx++) {
-		auto &aggregate = (*aggregates)[aggr_idx];
-		auto &func = aggregate.function;
-		Vector state_vector(Value::POINTER(CastPointerToValue(combined->aggregate_data[aggr_idx])), count_t(1));
-		AggregateFinalizeInputData aggr_input_data(func, aggregate.GetFunctionData(), combined->arena);
-		func.GetStateFinalizeCallback()(state_vector, aggr_input_data, result.data[column_offset + aggr_idx], 1, 0);
-		FlatVector::SetSize(result.data[column_offset + aggr_idx], count_t(1));
-	}
+void GlobalUngroupedAggregateState::Finalize(DataChunk& result,
+                                             idx_t column_offset) {
+  if (!combined) {
+    combined.Add(CreateState());
+  }
+  result.SetChildCardinality(1);
+  for (idx_t aggr_idx = 0; aggr_idx < aggregates->size(); aggr_idx++) {
+    auto& aggregate = (*aggregates)[aggr_idx];
+    auto& func = aggregate.function;
+    Vector state_vector(
+      Value::POINTER(CastPointerToValue(combined->aggregate_data[aggr_idx])),
+      count_t(1));
+    AggregateFinalizeInputData aggr_input_data(
+      func, aggregate.GetFunctionData(), combined->arena);
+    func.GetStateFinalizeCallback()(state_vector, aggr_input_data,
+                                    result.data[column_offset + aggr_idx], 1,
+                                    0);
+    FlatVector::SetSize(result.data[column_offset + aggr_idx], count_t(1));
+  }
 }
 
-SourceResultType PhysicalUngroupedAggregate::GetDataInternal(ExecutionContext &context, DataChunk &chunk,
-                                                             OperatorSourceInput &input) const {
-	auto &gstate = sink_state->Cast<UngroupedAggregateGlobalSinkState>();
-	D_ASSERT(gstate.finished);
+SourceResultType PhysicalUngroupedAggregate::GetDataInternal(
+  ExecutionContext& context, DataChunk& chunk,
+  OperatorSourceInput& input) const {
+  auto& gstate = sink_state->Cast<UngroupedAggregateGlobalSinkState>();
+  D_ASSERT(gstate.finished);
 
-	// initialize the result chunk with the aggregate values
-	gstate.state.Finalize(chunk);
-	VerifyNullHandling(chunk, *gstate.state.combined, aggregates);
-	input.global_state.Cast<UngroupedAggregateGlobalSourceState>().finished = true;
+  // initialize the result chunk with the aggregate values
+  gstate.state.Finalize(chunk);
+  VerifyNullHandling(chunk, *gstate.state.combined, aggregates);
+  input.global_state.Cast<UngroupedAggregateGlobalSourceState>().finished =
+    true;
 
-	return SourceResultType::FINISHED;
+  return SourceResultType::FINISHED;
 }
 
-InsertionOrderPreservingMap<std::string> PhysicalUngroupedAggregate::ParamsToString() const {
-	InsertionOrderPreservingMap<std::string> result;
-	result["Aggregates"] = absl::StrJoin(aggregates, "\n", AggregateNameFormatter());
-	SetEstimatedCardinality(result, estimated_cardinality);
-	return result;
+InsertionOrderPreservingMap<std::string>
+PhysicalUngroupedAggregate::ParamsToString() const {
+  InsertionOrderPreservingMap<std::string> result;
+  result["Aggregates"] =
+    absl::StrJoin(aggregates, "\n", AggregateNameFormatter());
+  SetEstimatedCardinality(result, estimated_cardinality);
+  return result;
 }
 
-} // namespace duckdb
+}  // namespace duckdb

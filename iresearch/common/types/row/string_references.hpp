@@ -20,13 +20,13 @@
 
 #pragma once
 
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/vector/dictionary_vector.hpp"
-
 #include <memory>
 #include <mutex>
 #include <vector>
+
+#include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/common/types/data_chunk.hpp"
+#include "iresearch/common/vector/dictionary_vector.hpp"
 
 namespace duckdb {
 
@@ -35,78 +35,69 @@ class Pipeline;
 class TemporaryMemoryState;
 
 class StringReferenceLimits {
-	friend class StringReferences;
+  friend class StringReferences;
 
-public:
-	StringReferenceLimits(ClientContext &context, TemporaryMemoryState &memory_state)
-	    : context(context), memory_state(memory_state) {
-	}
+ public:
+  StringReferenceLimits(ClientContext& context,
+                        TemporaryMemoryState& memory_state)
+    : context(context), memory_state(memory_state) {}
 
-private:
-	void Find(Pipeline &pipeline);
+ private:
+  void Find(Pipeline& pipeline);
 
-	ClientContext &context;
-	TemporaryMemoryState &memory_state;
-	std::once_flag once;
-	idx_t memory = 0;
-	idx_t table_rows = 0;
+  ClientContext& context;
+  TemporaryMemoryState& memory_state;
+  std::once_flag once;
+  idx_t memory = 0;
+  idx_t table_rows = 0;
 };
 
 class StringReferences {
-public:
-	StringReferences() = default;
-	StringReferences(const StringReferences &) = delete;
-	StringReferences &operator=(const StringReferences &) = delete;
-	~StringReferences() {
-		Clear();
-	}
+ public:
+  StringReferences() = default;
+  StringReferences(const StringReferences&) = delete;
+  StringReferences& operator=(const StringReferences&) = delete;
+  ~StringReferences() { Clear(); }
 
-	void SetLimits(StringReferenceLimits &limits, optional_ptr<Pipeline> pipeline, idx_t threads, idx_t row_width);
+  void SetLimits(StringReferenceLimits& limits, optional_ptr<Pipeline> pipeline,
+                 idx_t threads, idx_t row_width);
 
-	bool MayRefer(const DataChunk &chunk);
-	bool Holds(const DataChunk &chunk, const std::vector<column_t> &columns) const;
-	bool TryHold(const DataChunk &chunk, const std::vector<column_t> &columns, idx_t text_size);
-	void Absorb(StringReferences &other);
-	void Clear();
+  bool MayRefer(const DataChunk& chunk);
+  bool Holds(const DataChunk& chunk,
+             const std::vector<column_t>& columns) const;
+  bool TryHold(const DataChunk& chunk, const std::vector<column_t>& columns,
+               idx_t text_size);
+  void Absorb(StringReferences& other);
+  void Clear();
 
-	void AddRows(idx_t count) {
-		added_rows += count;
-	}
-	void AddReferred(idx_t bytes) {
-		referred_size += bytes;
-	}
-	bool Empty() const {
-		return dictionaries.empty();
-	}
-	idx_t SizeInBytes() const {
-		return size;
-	}
-	idx_t ReferredSize() const {
-		return referred_size;
-	}
+  void AddRows(idx_t count) { added_rows += count; }
+  void AddReferred(idx_t bytes) { referred_size += bytes; }
+  bool Empty() const { return dictionaries.empty(); }
+  idx_t SizeInBytes() const { return size; }
+  idx_t ReferredSize() const { return referred_size; }
 
-private:
-	std::vector<std::shared_ptr<const DictionaryEntry>> dictionaries;
-	std::vector<const DictionaryEntry *> latest;
-	idx_t size = 0;
-	idx_t referred_size = 0;
-	idx_t copied_size = 0;
+ private:
+  std::vector<std::shared_ptr<const DictionaryEntry>> dictionaries;
+  std::vector<const DictionaryEntry*> latest;
+  idx_t size = 0;
+  idx_t referred_size = 0;
+  idx_t copied_size = 0;
 
-	optional_ptr<StringReferenceLimits> limits;
-	optional_ptr<Pipeline> pipeline;
-	idx_t threads = 1;
-	idx_t row_width = 0;
-	idx_t memory = 0;
-	idx_t table_rows = 0;
-	idx_t scanned_rows = 0;
-	idx_t added_rows = 0;
-	idx_t block_rows = 0;
-	const DictionaryEntry *block = nullptr;
-	bool may_refer = false;
+  optional_ptr<StringReferenceLimits> limits;
+  optional_ptr<Pipeline> pipeline;
+  idx_t threads = 1;
+  idx_t row_width = 0;
+  idx_t memory = 0;
+  idx_t table_rows = 0;
+  idx_t scanned_rows = 0;
+  idx_t added_rows = 0;
+  idx_t block_rows = 0;
+  const DictionaryEntry* block = nullptr;
+  bool may_refer = false;
 
-	bool IsHeld(column_t column, const CachedTexts &texts) const {
-		return column < latest.size() && latest[column] == texts.dictionary;
-	}
+  bool IsHeld(column_t column, const CachedTexts& texts) const {
+    return column < latest.size() && latest[column] == texts.dictionary;
+  }
 };
 
-} // namespace duckdb
+}  // namespace duckdb

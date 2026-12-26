@@ -1,83 +1,93 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/execution/operator/aggregate/physical_ungrouped_aggregate.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/planner/expression.hpp"
-#include "iresearch/execution/operator/aggregate/grouped_aggregate_data.hpp"
 #include "iresearch/execution/operator/aggregate/distinct_aggregate_data.hpp"
-#include "iresearch/parser/group_by_node.hpp"
+#include "iresearch/execution/operator/aggregate/grouped_aggregate_data.hpp"
+#include "iresearch/execution/physical_operator.hpp"
 #include "iresearch/execution/radix_partitioned_hashtable.hpp"
+#include "iresearch/parser/group_by_node.hpp"
+#include "iresearch/planner/expression.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {
 
-//! PhysicalUngroupedAggregate is an aggregate operator that can only perform aggregates without any groups
+//! PhysicalUngroupedAggregate is an aggregate operator that can only perform
+//! aggregates without any groups
 class PhysicalUngroupedAggregate : public PhysicalOperator {
-public:
-	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::UNGROUPED_AGGREGATE;
+ public:
+  static constexpr const PhysicalOperatorType TYPE =
+    PhysicalOperatorType::UNGROUPED_AGGREGATE;
 
-public:
-	PhysicalUngroupedAggregate(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
-	                           std::vector<std::unique_ptr<Expression>> expressions, idx_t estimated_cardinality,
-	                           TupleDataValidityType distinct_validity);
+ public:
+  PhysicalUngroupedAggregate(
+    PhysicalPlan& physical_plan, std::vector<LogicalType> types,
+    std::vector<std::unique_ptr<Expression>> expressions,
+    idx_t estimated_cardinality, TupleDataValidityType distinct_validity);
 
-	//! The aggregates that have to be computed
-	std::vector<std::unique_ptr<Expression>> aggregates;
-	std::shared_ptr<const std::vector<AggregateObject>> aggregate_objects;
-	std::unique_ptr<DistinctAggregateData> distinct_data;
-	std::unique_ptr<DistinctAggregateCollectionInfo> distinct_collection_info;
+  //! The aggregates that have to be computed
+  std::vector<std::unique_ptr<Expression>> aggregates;
+  std::shared_ptr<const std::vector<AggregateObject>> aggregate_objects;
+  std::unique_ptr<DistinctAggregateData> distinct_data;
+  std::unique_ptr<DistinctAggregateCollectionInfo> distinct_collection_info;
 
-public:
-	// Source interface
-	std::unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const override;
-	ProgressData GetProgress(ClientContext &context, GlobalSourceState &gstate) const override;
-	SourceResultType GetDataInternal(ExecutionContext &context, DataChunk &chunk,
-	                                 OperatorSourceInput &input) const override;
+ public:
+  // Source interface
+  std::unique_ptr<GlobalSourceState> GetGlobalSourceState(
+    ClientContext& context) const override;
+  ProgressData GetProgress(ClientContext& context,
+                           GlobalSourceState& gstate) const override;
+  SourceResultType GetDataInternal(ExecutionContext& context, DataChunk& chunk,
+                                   OperatorSourceInput& input) const override;
 
-	bool IsSource() const override {
-		return true;
-	}
+  bool IsSource() const override { return true; }
 
-public:
-	// Sink interface
-	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const override;
-	SinkCombineResultType Combine(ExecutionContext &context, OperatorSinkCombineInput &input) const override;
-	SinkFinalizeType Finalize(Pipeline &pipeline, Event &event, ClientContext &context,
-	                          OperatorSinkFinalizeInput &input) const override;
+ public:
+  // Sink interface
+  SinkResultType Sink(ExecutionContext& context, DataChunk& chunk,
+                      OperatorSinkInput& input) const override;
+  SinkCombineResultType Combine(ExecutionContext& context,
+                                OperatorSinkCombineInput& input) const override;
+  SinkFinalizeType Finalize(Pipeline& pipeline, Event& event,
+                            ClientContext& context,
+                            OperatorSinkFinalizeInput& input) const override;
 
-	std::unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const override;
-	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
+  std::unique_ptr<LocalSinkState> GetLocalSinkState(
+    ExecutionContext& context) const override;
+  std::unique_ptr<GlobalSinkState> GetGlobalSinkState(
+    ClientContext& context) const override;
 
-	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
+  InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 
-	bool IsSink() const override {
-		return true;
-	}
+  bool IsSink() const override { return true; }
 
-	bool ParallelSink() const override {
-		return true;
-	}
-	PipelineExternalInputSupport GetExternalInputSupport() const override {
-		return PipelineExternalInputSupport::SUPPORTED;
-	}
+  bool ParallelSink() const override { return true; }
+  PipelineExternalInputSupport GetExternalInputSupport() const override {
+    return PipelineExternalInputSupport::SUPPORTED;
+  }
 
-	bool SinkOrderDependent() const override;
+  bool SinkOrderDependent() const override;
 
-private:
-	//! Finalize the distinct aggregates
-	SinkFinalizeType FinalizeDistinct(Pipeline &pipeline, Event &event, ClientContext &context,
-	                                  GlobalSinkState &gstate) const;
-	//! Combine the distinct aggregates
-	void CombineDistinct(ExecutionContext &context, OperatorSinkCombineInput &input) const;
-	//! Sink the distinct aggregates
-	void SinkDistinct(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const;
+ private:
+  //! Finalize the distinct aggregates
+  SinkFinalizeType FinalizeDistinct(Pipeline& pipeline, Event& event,
+                                    ClientContext& context,
+                                    GlobalSinkState& gstate) const;
+  //! Combine the distinct aggregates
+  void CombineDistinct(ExecutionContext& context,
+                       OperatorSinkCombineInput& input) const;
+  //! Sink the distinct aggregates
+  void SinkDistinct(ExecutionContext& context, DataChunk& chunk,
+                    OperatorSinkInput& input) const;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

@@ -27,7 +27,7 @@
 #include <string>
 #include <string_view>
 
-#include "network/pg/bind_decoder.h"
+#include "network/pg/bind_decoder.hpp"
 
 using namespace sdb::network::pg;
 

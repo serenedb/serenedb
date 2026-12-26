@@ -191,6 +191,7 @@ class FlattenDependentJoins {
   UnnestingState PushDownWindow(std::unique_ptr<LogicalOperator>& plan,
                                 bool propagate_null_values,
                                 std::vector<ColumnBinding> state);
+  void FixColumnPositions(std::unique_ptr<LogicalOperator>& plan) const;
   UnnestingState PushDownSetOperation(std::unique_ptr<LogicalOperator>& plan,
                                       std::vector<ColumnBinding> state);
   UnnestingState PushDownExpressionGet(std::unique_ptr<LogicalOperator>& plan,

@@ -39,7 +39,8 @@ class RelationStatisticsHelper {
   static constexpr double DEFAULT_SELECTIVITY = 0.2;
 
  public:
-  static idx_t InspectTableFilter(idx_t cardinality, const TableFilter& filter,
+  static idx_t InspectTableFilter(ClientContext& context, idx_t cardinality,
+                                  const TableFilter& filter,
                                   BaseStatistics& base_stats);
   static idx_t EstimateRowsInRange(LogicalGet& get, ClientContext& context);
   static std::optional<ValueRange> FindValueRange(LogicalOperator& op,

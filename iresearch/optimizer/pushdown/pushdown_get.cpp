@@ -206,7 +206,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(
     return FinishPushdown(std::move(op));
   }
   if (!filters.empty()) {
-    get.filters_implied_by_join = options.implied_by_join;
+    get.filters_implied_by_join =
+      options.implied_by_join && !get.table_filters.HasMultiColumnFilters();
   }
   if (PushFilters() == FilterResult::UNSATISFIABLE) {
     return std::make_unique<LogicalEmptyResult>(std::move(op));

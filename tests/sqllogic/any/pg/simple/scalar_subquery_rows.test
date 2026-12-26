@@ -84,3 +84,59 @@ SELECT v.id, v.n, v.name FROM (
 id	n	name
 2	2	name of 14
 5	1	name of 35
+
+
+# An aggregate over no rows returns one row. Grouping it by a column of the outer query keeps that row, with the outer value.
+
+statement ok
+CREATE TABLE sq_facts AS SELECT * FROM (VALUES (7, 10), (7, 20), (21, 5)) v(ref, x);
+
+
+query
+SELECT o.id, (SELECT o.ref FROM (SELECT max(f.x) AS top FROM sq_facts f WHERE f.ref = o.ref) s GROUP BY o.ref) AS ref FROM sq_outer o WHERE o.id < 5 ORDER BY o.id;
+----
+id	ref
+1	7
+2	14
+3	21
+4	28
+
+
+query
+SELECT o.id, (SELECT o.ref FROM (SELECT max(f.x) AS top FROM sq_facts f WHERE f.ref = o.ref) s GROUP BY top, o.ref) AS ref, (SELECT DISTINCT o.ref FROM (SELECT max(f.x) AS top FROM sq_facts f WHERE f.ref = o.ref) s) AS once FROM sq_outer o WHERE o.id < 5 ORDER BY o.id;
+----
+id	ref	once
+1	7	7
+2	14	14
+3	21	21
+4	28	28
+
+
+query
+SELECT o.id, (SELECT (SELECT o.ref FROM (SELECT max(f.x) AS top FROM sq_facts f WHERE f.ref = i.ref) s GROUP BY o.ref) FROM sq_outer i WHERE i.id = o.id) AS ref FROM sq_outer o WHERE o.id < 5 ORDER BY o.id;
+----
+id	ref
+1	7
+2	14
+3	21
+4	28
+
+
+# Joins read the numbers of a window function and the elements of an array.
+
+statement ok
+CREATE TABLE sq_many AS SELECT i AS id FROM generate_series(0, 99999) g(i);
+
+
+query
+SELECT count(*) AS n, sum(w.c) AS total FROM sq_many o JOIN (SELECT count(*) OVER (PARTITION BY v) AS c, row_number() OVER (ORDER BY v) AS rn FROM (SELECT id % 10 AS v FROM sq_many WHERE id < 1000) t) w ON o.id = w.rn;
+----
+n	total
+1000	100000
+
+
+query
+SELECT count(*) AS n, sum(g.k) AS total FROM sq_many o JOIN (SELECT unnest(ARRAY[k, k + 1]) AS u, k FROM (SELECT id % 10 AS k FROM sq_many WHERE id < 1000 GROUP BY 1) q) g ON g.u = o.id;
+----
+n	total
+20	90

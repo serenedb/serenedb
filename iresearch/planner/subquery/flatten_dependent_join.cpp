@@ -1415,7 +1415,8 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownAggregate(
   const bool is_distinct =
     propagate_null_values && aggr.expressions.empty() &&
     absl::c_all_of(aggr.groups, [](const std::unique_ptr<Expression>& group) {
-      return group->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF;
+      return group->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF &&
+             downCast<BoundColumnRefExpression>(*group).Depth() == 0;
     });
   const bool skips_null_rows =
     (aggr.groups.empty() || is_distinct) && aggr.grouping_sets.size() <= 1 &&
@@ -2079,6 +2080,15 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownWindow(
   return result;
 }
 
+void FlattenDependentJoins::FixColumnPositions(
+  std::unique_ptr<LogicalOperator>& plan) const {
+  if (plan->type == LogicalOperatorType::LOGICAL_CROSS_PRODUCT ||
+      plan->HasProjectionMap()) {
+    plan = LogicalProjection::CreateIdentity(binder.GenerateTableIndex(),
+                                             std::move(plan));
+  }
+}
+
 FlattenDependentJoins::UnnestingState
 FlattenDependentJoins::PushDownSetOperation(
   std::unique_ptr<LogicalOperator>& plan, std::vector<ColumnBinding> state) {
@@ -2103,11 +2113,8 @@ FlattenDependentJoins::PushDownSetOperation(
     result.bindings = child_state.bindings;
     result.replacement_graph.Merge(child_state.replacement_graph);
   }
-  for (idx_t i = 0; i < plan->children.size(); i++) {
-    if (plan->children[i]->type == LogicalOperatorType::LOGICAL_CROSS_PRODUCT) {
-      plan->children[i] = LogicalProjection::CreateIdentity(
-        binder.GenerateTableIndex(), std::move(plan->children[i]));
-    }
+  for (auto& child : plan->children) {
+    FixColumnPositions(child);
   }
 
 #ifdef D_ASSERT_IS_ENABLED
@@ -2242,6 +2249,7 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownCTE(
     PushDownCorrelatedNode(plan->children[0], false, std::move(state));
   ColumnBindingRewrite::ApplyToChild(plan, 0, std::move(old_left_bindings),
                                      result.replacement_graph);
+  FixColumnPositions(plan->children[0]);
 
   auto& cte = downCast<LogicalCTE>(*plan);
 
@@ -2273,6 +2281,9 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownCTE(
                                      right_state.replacement_graph);
   RewriteCorrelatedBindings(*plan, right_state.bindings);
   result.replacement_graph.Merge(right_state.replacement_graph);
+  if (plan->type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE) {
+    FixColumnPositions(plan->children[1]);
+  }
 
 #ifdef D_ASSERT_IS_ENABLED
   if (DUCKDB_DEBUG_VERIFY_ENABLED()) {

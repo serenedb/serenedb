@@ -104,7 +104,11 @@ bool ReadsGroup(const LogicalOperator& groups, const Expression& key) {
       return false;
     }
     if (op.get().type == LogicalOperatorType::LOGICAL_PROJECTION) {
-      column = FindOnlyColumn(*op.get().expressions[column->column_index]);
+      auto& projection = downCast<LogicalProjection>(op.get());
+      if (column->table_index != projection.table_index) {
+        return false;
+      }
+      column = FindOnlyColumn(projection.GetExpression(*column));
     }
     op = *op.get().children[0];
   }

@@ -433,7 +433,7 @@ count
 0
 
 
-# A search for a few values of a column is estimated by its number of distinct values, and a condition on a computed value is not.
+# A search for a few values of a column is estimated by its number of distinct values, and a computed value has no more of them than its range.
 
 query
 EXPLAIN (FORMAT compact) SELECT count(*) FROM srf_big WHERE id IN (3, 5);
@@ -448,7 +448,35 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM srf_big WHERE id % 7 = 3;
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  IRESEARCH_SCAN (est=10000) Table: srf_big; Output: row-count only; Column Filter: ((id % 7) = 3)
+  IRESEARCH_SCAN (est=7143) Table: srf_big; Output: row-count only; Column Filter: ((id % 7) = 3)
+
+
+statement ok
+CREATE TABLE srf_people (id INT PRIMARY KEY, email TEXT UNIQUE, born DATE);
+
+statement ok
+INSERT INTO srf_people SELECT i, 'User' || i || '@x', DATE '1990-01-01' + i::INT FROM range(12000) r(i);
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM srf_people WHERE lower(email) = 'user5@x';
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=1) Table: srf_people; Output: row-count only; Column Filter: (email ~~* 'user5@x')
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM srf_people WHERE trim(email) IN ('User5@x', 'User6@x');
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=2) Table: srf_people; Output: row-count only; Column Filter: "(\\"trim\\"(email) IN ('User5@x', 'User6@x'))"
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM srf_people WHERE month(born) = 5;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=1000) Table: srf_people; Output: row-count only; Column Filter: (month(born) = 5)
 
 
 query

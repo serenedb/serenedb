@@ -214,7 +214,7 @@ STREAMING_LIMIT (est=0) Limit: 7
 
 
 # The kept row of a group has no NULL where its input has none, so a filter that is always true goes, and the values that
-# only it reads. A narrow DECIMAL is compared through its sort key.
+# only it reads. A DECIMAL is compared through its sort key, which all values share.
 
 query
 EXPLAIN (FORMAT compact) SELECT count(*) FROM (SELECT DISTINCT ON (kind) kind, day, cat FROM (SELECT kind, day, day + 1 AS cat, (day / 7)::DECIMAL(9,2) AS price FROM ev) e ORDER BY kind, price) q WHERE day >= 0 AND cat > 0;
@@ -246,6 +246,18 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: max(#0)
     PERFECT_HASH_GROUP_BY (est=7) Groups: #0; Aggregates: arg_min_null(#1, #2)
       PROJECTION (est=500000) Projections: kind, #1, create_sort_key(price, 'ASC NULLS LAST')
         PROJECTION (est=500000) Projections: kind, day, price
+          IRESEARCH_SCAN (est=500000) Table: ev; Projections: kind, day
+
+
+query
+EXPLAIN (FORMAT compact) SELECT max(day), max(cat) FROM (SELECT DISTINCT ON (kind) kind, day, -day AS cat FROM ev ORDER BY kind, (day / 7)::DECIMAL(15,2)) q;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: max(#0), max(#1)
+  ORDER_BY (est=7) Order By: kind ASC
+    HASH_GROUP_BY (est=7) Groups: #0; Aggregates: arg_min_null(#1, #2), arg_min_null(#3, #2)
+      PROJECTION (est=500000) Projections: kind, #1, create_sort_key(#3, 'ASC NULLS LAST'), #2
+        PROJECTION (est=500000) Projections: kind, day, cat, CAST((day // 7) AS DECIMAL(15,2))
           IRESEARCH_SCAN (est=500000) Table: ev; Projections: kind, day
 
 

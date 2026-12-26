@@ -275,6 +275,98 @@ id
 51
 
 
+# A correlated subquery whose branches have a limit has no more columns than without a search function beside it.
+
+statement ok
+CREATE TABLE sbs_a(k INT, x INT);
+
+statement ok
+INSERT INTO sbs_a VALUES (2, 1), (2, 2), (2, 3), (2, 4), (6, 7);
+
+statement ok
+CREATE TABLE sbs_b(k INT, x INT);
+
+statement ok
+INSERT INTO sbs_b VALUES (2, 10), (6, 20), (6, 30);
+
+
+query
+SELECT o.id, (SELECT sum(s.x) FROM ((SELECT x FROM sbs_a a WHERE a.k = o.id ORDER BY x LIMIT 2) UNION ALL (SELECT x FROM sbs_b b WHERE b.k = o.id)) s) AS total FROM (SELECT q.id, BM25(q.tableoid) AS score FROM sbs_idx q WHERE q.body @@ ts_phrase('quick') AND q.id < 8) o ORDER BY o.id;
+----
+id	total
+2	13
+4	NULL
+6	57
+
+
+query
+SELECT o.id, (SELECT sum(s.x) FROM ((SELECT x FROM sbs_a a WHERE a.k = o.id ORDER BY x LIMIT 3) INTERSECT (SELECT x FROM sbs_a a WHERE a.k = o.id ORDER BY x DESC LIMIT 3)) s) AS total FROM (SELECT q.id, BM25(q.tableoid) AS score FROM sbs_idx q WHERE q.body @@ ts_phrase('quick') AND q.id < 8) o ORDER BY o.id;
+----
+id	total
+2	5
+4	NULL
+6	7
+
+
+query
+SELECT o.id, (SELECT sum(s.x) FROM ((SELECT x FROM sbs_a a WHERE a.k = o.id ORDER BY x LIMIT 3) EXCEPT ALL (SELECT x FROM sbs_a a WHERE a.k = o.id ORDER BY x DESC LIMIT 1)) s) AS total FROM (SELECT q.id, ts_highlight(q.body) AS h FROM sbs_idx q WHERE q.body @@ ts_phrase('quick') AND q.id < 8) o ORDER BY o.id;
+----
+id	total
+2	6
+4	NULL
+6	NULL
+
+
+query
+SELECT o.id, l.x FROM (SELECT q.id, BM25(q.tableoid) AS score FROM sbs_idx q WHERE q.body @@ ts_phrase('quick') AND q.id < 8) o, LATERAL ((SELECT x FROM sbs_a a WHERE a.k = o.id ORDER BY x LIMIT 2) UNION (SELECT x FROM sbs_b b WHERE b.k = o.id ORDER BY x LIMIT 1)) l ORDER BY 1, 2;
+----
+id	x
+2	1
+2	2
+2	10
+6	7
+6	20
+
+
+query
+SELECT o.id, (WITH RECURSIVE r(x) AS ((SELECT x FROM sbs_a a WHERE a.k = o.id ORDER BY x LIMIT 1) UNION ALL SELECT x + 1 FROM r WHERE x < 5) SELECT sum(x) FROM r) AS total FROM (SELECT q.id, BM25(q.tableoid) AS score FROM sbs_idx q WHERE q.body @@ ts_phrase('quick') AND q.id < 8) o ORDER BY o.id;
+----
+id	total
+2	15
+4	NULL
+6	7
+
+
+query
+SELECT o.id, (WITH RECURSIVE r(x) AS (SELECT 1 UNION ALL (SELECT a.x + 1 FROM r JOIN sbs_a a ON a.x = r.x AND a.k = o.id ORDER BY a.x LIMIT 1)) SELECT sum(x) FROM r) AS total FROM (SELECT q.id, BM25(q.tableoid) AS score FROM sbs_idx q WHERE q.body @@ ts_phrase('quick') AND q.id < 8) o ORDER BY o.id;
+----
+id	total
+2	15
+4	1
+6	1
+
+
+query
+SELECT o.id, (WITH c AS MATERIALIZED (SELECT x FROM sbs_a a WHERE a.k = o.id ORDER BY x LIMIT 2) SELECT sum(c.x * d.x) FROM c, c d) AS total FROM (SELECT q.id, BM25(q.tableoid) AS score FROM sbs_idx q WHERE q.body @@ ts_phrase('quick') AND q.id < 8) o ORDER BY o.id;
+----
+id	total
+2	9
+4	NULL
+6	49
+
+
+query
+SELECT t.author, (WITH c AS MATERIALIZED (SELECT q.id, q.tableoid FROM sbs_idx q WHERE q.body @@ ts_phrase('quick') AND q.author = t.author ORDER BY q.id LIMIT 2) SELECT string_agg(c.id::TEXT || (BM25(c.tableoid) > 0)::TEXT || (SELECT count(*) FROM c d WHERE d.id <= c.id)::TEXT, ' ' ORDER BY c.id) FROM c) AS found FROM sbs_t t WHERE t.author < 3 GROUP BY t.author ORDER BY t.author;
+----
+author	found
+0	10true1 20true2
+1	6true1 16true2
+2	2true1 12true2
+
+
+statement ok
+DROP TABLE sbs_a, sbs_b;
+
 statement ok
 CREATE VIEW sbs_v AS SELECT q.id, ts_highlight(q.body) AS h, (SELECT count(*) FROM sbs_t t WHERE t.id < q.id) AS n FROM sbs_idx q WHERE q.body @@ ts_phrase('quick') AND EXISTS (SELECT 1 FROM sbs_t t WHERE t.author = q.author);
 

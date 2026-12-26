@@ -53,6 +53,7 @@
 #include "iresearch/parser/tableref/subqueryref.hpp"
 #include "iresearch/parser/tableref/table_function_ref.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/bound_parameter_map.hpp"
 #include "iresearch/planner/body_error.hpp"
 #include "iresearch/planner/column_qualifier.hpp"
 #include "iresearch/planner/definition_recorder.hpp"
@@ -97,9 +98,23 @@ bool IsText(const ParsedExpression& expression) {
            LiteralKind::STRING;
 }
 
+bool WaitsForValues(optional_ptr<BoundParameterMap> parameters,
+                    std::span<const FunctionArgument> arguments) {
+  return parameters && parameters->GetParameterData().empty() &&
+         absl::c_any_of(arguments,
+                        [](const FunctionArgument& argument) {
+                          return argument.GetExpression().HasParameter();
+                        }) &&
+         absl::c_none_of(arguments, [](const FunctionArgument& argument) {
+           return argument.HasName();
+         });
+}
+
 CallShape ShapeOf(const TableFunctionSet& functions,
-                  std::span<const FunctionArgument> arguments) {
-  if (absl::c_all_of(arguments, [](const FunctionArgument& argument) {
+                  std::span<const FunctionArgument> arguments,
+                  bool waits_for_values) {
+  if (!waits_for_values &&
+      absl::c_all_of(arguments, [](const FunctionArgument& argument) {
         return argument.GetExpression().IsScalar();
       })) {
     return CallShape::Table;
@@ -493,8 +508,11 @@ CallArguments Binder::BindArguments(const Object& function,
     return input;
   };
   CallArguments result;
+  auto parameters = global_binder_state->parameters;
+  const bool waits_for_values = WaitsForValues(parameters, arguments);
   const auto shape =
-    ShapeOf(function.As<TableFunctionDefinition>().functions, arguments);
+    ShapeOf(function.As<TableFunctionDefinition>().functions, arguments,
+            waits_for_values);
   if (shape == CallShape::InOut) {
     SelectNode input;
     input.from_table = std::make_unique<EmptyTableRef>();
@@ -509,6 +527,12 @@ CallArguments Binder::BindArguments(const Object& function,
     }
     result.input = bind_input(input);
     result.input_types = result.input.types;
+    if (waits_for_values) {
+      if (absl::c_linear_search(result.input_types, LogicalType::UNKNOWN)) {
+        throw ParameterNotResolvedException{};
+      }
+      parameters->rebind = true;
+    }
     if (result.input_types.size() == arguments.size()) {
       for (const auto text : texts) {
         result.input_types[text] = LogicalTypeId::STRING_LITERAL;

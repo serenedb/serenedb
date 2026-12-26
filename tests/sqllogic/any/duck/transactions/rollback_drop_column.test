@@ -25,8 +25,7 @@ connection con1
 statement ok
 ALTER TABLE t1 DROP COLUMN extra
 
-# an INSERT, so that the ADD COLUMN below makes con1's COMMIT fail on both engines; serened commits a DELETE beside it:
-# https://github.com/serenedb/serenedb/issues/3650
+# an INSERT, so that the ADD COLUMN below makes con1's COMMIT fail on both engines; serened commits a DELETE beside it
 connection con1
 statement ok
 INSERT INTO t2 VALUES (100)
@@ -39,7 +38,7 @@ connection con1
 statement error
 COMMIT
 ----
-<REGEX>:.*(has been altered by a different transaction|was altered by a concurrent transaction).*
+<REGEX>:.*(has been altered by a different transaction|could not serialize access due to concurrent update of "t2").*
 
 
 statement ok

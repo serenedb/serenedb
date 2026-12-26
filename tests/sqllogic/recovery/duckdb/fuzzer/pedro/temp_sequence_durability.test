@@ -20,5 +20,5 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-statement error Sequence with name s0 does not exist
+statement error relation "s0" does not exist
 SELECT nextval('s0');

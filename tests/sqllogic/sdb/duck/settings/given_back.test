@@ -1,0 +1,255 @@
+control substitution on
+
+
+statement ok
+SET operator_memory_limit = '1234567B';
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET operator_memory_limit = '5MB';
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SHOW operator_memory_limit;
+----
+operator_memory_limit
+1.1 MiB
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET LOCAL operator_memory_limit = '5MB';
+
+
+statement ok
+COMMIT;
+
+
+query
+SHOW operator_memory_limit;
+----
+operator_memory_limit
+1.1 MiB
+
+
+statement ok
+RESET operator_memory_limit;
+
+
+query
+SHOW operator_memory_limit;
+----
+operator_memory_limit
+(empty)
+
+
+statement ok
+CREATE ROLE sgb_limited LOGIN PASSWORD 'sgb';
+
+
+statement ok
+ALTER ROLE sgb_limited SET operator_memory_limit = '1234567B';
+
+
+connection limited user=sgb_limited password=sgb
+statement ok
+SET operator_memory_limit = '5MB';
+
+
+connection limited user=sgb_limited password=sgb
+statement ok
+RESET operator_memory_limit;
+
+
+connection limited user=sgb_limited password=sgb
+query
+SELECT name, setting, source FROM pg_settings WHERE name IN ('max_streaming_buffer_size', 'operator_memory_limit') ORDER BY name;
+----
+name	setting	source
+max_streaming_buffer_size	10.0 MiB	default
+operator_memory_limit	1.1 MiB	default
+
+
+statement ok
+DROP ROLE sgb_limited;
+
+
+statement ok
+SET enable_profiling = 'json';
+
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/given_back.json';
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+RESET profiling_output;
+
+
+statement ok
+SET enable_profiling = 'html';
+
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/given_back.html';
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT current_setting('enable_profiling') AS format, current_setting('profiling_output') LIKE '%/given_back.json' AS json;
+----
+format	json
+json	t
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+PRAGMA disable_profiling;
+
+
+query
+SHOW enable_profiling;
+----
+enable_profiling
+(empty)
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SHOW enable_profiling;
+----
+enable_profiling
+json
+
+
+statement ok
+CALL disable_profiling();
+
+
+statement ok
+CALL enable_profiling();
+
+
+query
+SHOW enable_profiling;
+----
+enable_profiling
+json
+
+
+statement ok
+PRAGMA disable_profiling;
+
+
+statement ok
+RESET ALL;
+
+
+statement ok
+PRAGMA enable_profiling;
+
+
+query
+SELECT current_setting('enable_profiling') AS format, current_setting('profiling_output') AS output;
+----
+format	output
+query_tree	(empty)
+
+
+statement ok
+RESET enable_profiling;
+
+
+statement error
+CALL enable_profiling(format := 'json', save_location := '${__TEST_DIR__}/given_back.html');
+----
+db error: ERROR: EnableProfiling: the save_location must be a .txt file or match the specified format.
+
+
+query
+SHOW enable_profiling;
+----
+enable_profiling
+(empty)
+
+
+statement ok
+SET enable_progress_bar = false;
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET progress_bar_time = 100;
+
+
+query
+SHOW enable_progress_bar;
+----
+enable_progress_bar
+on
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT current_setting('enable_progress_bar') AS bar, current_setting('progress_bar_time') AS milliseconds;
+----
+bar	milliseconds
+off	2000
+
+
+statement ok
+SET progress_bar_time = 100;
+
+
+statement ok
+RESET progress_bar_time;
+
+
+query
+SELECT current_setting('enable_progress_bar') AS bar, current_setting('progress_bar_time') AS milliseconds;
+----
+bar	milliseconds
+on	2000
+
+
+statement error
+SET progress_bar_time = -1;
+----
+db error: ERROR: progress_bar_time must not be negative
+
+
+query
+SHOW progress_bar_time;
+----
+progress_bar_time
+2000

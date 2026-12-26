@@ -1,0 +1,74 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <simdjson.h>
+
+#include <cstdint>
+#include <iresearch/function/function.hpp>
+#include <span>
+#include <string>
+#include <string_view>
+
+namespace duckdb {
+
+class Binder;
+
+}  // namespace duckdb
+namespace sdb::connector::ai {
+
+struct EndpointRef;
+
+struct ChatConfig {
+  double temperature = 0;
+  int32_t max_tokens = 0;
+  std::string response_format;
+
+  bool operator==(const ChatConfig&) const = default;
+};
+
+struct ChatTemplate {
+  std::string prefix;
+  std::string suffix;
+};
+
+void AddChatOptions(duckdb::FunctionSignature& signature);
+
+ChatConfig BindChat(const duckdb::BindFunctionInput& input,
+                    duckdb::optional_ptr<duckdb::Binder> binder,
+                    std::string_view fn, duckdb::idx_t options,
+                    double default_temperature, EndpointRef& endpoint);
+
+std::string StrictJsonSchema(std::string_view name, std::string_view properties,
+                             std::span<const std::string> required);
+
+std::string StrictJsonSchema(std::string_view name, std::string_view key,
+                             std::string_view type);
+
+ChatTemplate MakeChatTemplate(std::string_view model, const ChatConfig& cfg,
+                              std::string_view system);
+
+std::string BuildChatBody(const ChatTemplate& chat, std::string_view user);
+
+std::string Chat(std::string_view fn, simdjson::ondemand::object& reply,
+                 std::string_view raw, int32_t max_tokens);
+
+}  // namespace sdb::connector::ai

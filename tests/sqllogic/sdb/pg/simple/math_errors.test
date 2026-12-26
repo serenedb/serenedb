@@ -10,16 +10,16 @@ SELECT div('-9223372036854775808'::bigint, (-1)::bigint);
 db error: ERROR: bigint out of range
 
 
-# gcd overflow: gcd(INT_MIN)
+# gcd overflow: the divisor of INT_MIN and INT_MIN doesn't fit
 
 statement error
-SELECT gcd('-2147483648'::int, 1);
+SELECT gcd('-2147483648'::int, '-2147483648'::int);
 ----
 db error: ERROR: integer out of range
 
 
 statement error
-SELECT gcd('-9223372036854775808'::bigint, 1::bigint);
+SELECT gcd('-9223372036854775808'::bigint, 0::bigint);
 ----
 db error: ERROR: bigint out of range
 

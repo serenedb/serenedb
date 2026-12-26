@@ -1,0 +1,183 @@
+statement ok
+CREATE TABLE fbc_t (a INT PRIMARY KEY, b INT);
+
+
+statement ok
+INSERT INTO fbc_t VALUES (1, 10), (2, 20), (3, 30);
+
+
+statement ok
+CREATE FUNCTION fbc_count() RETURNS BIGINT LANGUAGE sql AS 'SELECT count(*) FROM fbc_t';
+
+
+statement ok
+CREATE FUNCTION fbc_atomic() RETURNS BIGINT LANGUAGE sql BEGIN ATOMIC SELECT count(*) FROM fbc_t; END;
+
+
+statement ok
+CREATE FUNCTION fbc_plus(n INT) RETURNS BIGINT LANGUAGE sql AS 'SELECT count(*) + n FROM fbc_t';
+
+
+statement ok
+CREATE FUNCTION fbc_same(n INT) RETURNS INT LANGUAGE sql AS 'SELECT n';
+
+
+statement ok
+CREATE FUNCTION fbc_rows() RETURNS TABLE (r INT) LANGUAGE sql AS 'SELECT a FROM fbc_t';
+
+
+statement ok
+CREATE FUNCTION fbc_own(n INT) RETURNS TABLE (r INT) LANGUAGE sql AS 'WITH fbc_t AS (SELECT n AS a) SELECT a FROM fbc_t';
+
+
+statement ok
+CREATE FUNCTION fbc_passes_table() RETURNS INT LANGUAGE sql AS 'SELECT fbc_same((SELECT max(a) FROM fbc_t))';
+
+
+statement ok
+CREATE FUNCTION fbc_passes_own(n INT) RETURNS BIGINT LANGUAGE sql AS 'WITH fbc_t AS (SELECT n AS a) SELECT fbc_plus((SELECT max(a) FROM fbc_t))';
+
+
+query
+WITH fbc_t AS (SELECT 9 AS a) SELECT fbc_count() AS plain, fbc_atomic() AS atomic;
+----
+plain	atomic
+3	3
+
+
+query
+WITH fbc_t AS (SELECT 9 AS a) SELECT r FROM fbc_rows() ORDER BY r;
+----
+r
+1
+2
+3
+
+
+query
+WITH fbc_t AS (SELECT 100 AS a) SELECT fbc_plus((SELECT max(a) FROM fbc_t)::int) AS subquery_argument, fbc_plus(a) AS column_argument FROM fbc_t;
+----
+subquery_argument	column_argument
+103	103
+
+
+query
+WITH fbc_t AS (SELECT 9 AS a) SELECT a FROM fbc_t WHERE fbc_count() = 3;
+----
+a
+9
+
+
+query
+WITH fbc_t AS (SELECT 9 AS a), z AS (SELECT fbc_count() AS n) SELECT n FROM z;
+----
+n
+3
+
+
+query
+WITH fbc_t AS (SELECT 9 AS a) SELECT r FROM fbc_own(4);
+----
+r
+4
+
+
+query
+WITH fbc_t AS (SELECT 9 AS a) SELECT fbc_passes_table() AS passes_table, fbc_passes_own(200) AS passes_own;
+----
+passes_table	passes_own
+3	203
+
+
+query
+WITH fbc_t AS (SELECT 9 AS a) SELECT fbc_passes_own((SELECT a FROM fbc_t)) AS from_caller, fbc_same((SELECT a FROM fbc_t)) AS same;
+----
+from_caller	same
+12	9
+
+
+statement ok
+CREATE FUNCTION fbc_add() RETURNS void LANGUAGE sql AS 'INSERT INTO fbc_t SELECT max(a) + 1, 0 FROM fbc_t';
+
+
+query
+WITH fbc_t AS (SELECT 50 AS a) SELECT fbc_add() IS NULL AS called;
+----
+called
+t
+
+
+query
+SELECT max(a) AS max FROM fbc_t;
+----
+max
+4
+
+
+statement count 1
+WITH fbc_t AS (SELECT 1 AS a) UPDATE fbc_t SET b = 0 WHERE a = 1;
+
+
+statement count 1
+WITH fbc_t AS (SELECT 1 AS a) UPDATE fbc_t SET b = c.a + 5 FROM fbc_t AS c WHERE fbc_t.a = c.a + 1;
+
+
+statement count 1
+WITH fbc_t AS (SELECT 3 AS a) DELETE FROM fbc_t WHERE a IN (SELECT a FROM fbc_t);
+
+
+statement count 1
+WITH fbc_t AS (SELECT 1 AS a) MERGE INTO fbc_t USING (SELECT 2 AS k) s ON fbc_t.a = s.k WHEN MATCHED THEN UPDATE SET b = 99;
+
+
+statement count 1
+WITH fbc_t AS (SELECT 1 AS a) INSERT INTO fbc_t VALUES (1, 7) ON CONFLICT (a) DO UPDATE SET b = excluded.b;
+
+
+query
+SELECT * FROM fbc_t ORDER BY a;
+----
+a	b
+1	7
+2	99
+4	0
+
+
+statement ok
+DROP FUNCTION fbc_passes_own(INT);
+
+
+statement ok
+DROP FUNCTION fbc_passes_table();
+
+
+statement ok
+DROP FUNCTION fbc_same(INT);
+
+
+statement ok
+DROP FUNCTION fbc_plus(INT);
+
+
+statement ok
+DROP FUNCTION fbc_own(INT);
+
+
+statement ok
+DROP FUNCTION fbc_rows();
+
+
+statement ok
+DROP FUNCTION fbc_count();
+
+
+statement ok
+DROP FUNCTION fbc_atomic();
+
+
+statement ok
+DROP FUNCTION fbc_add();
+
+
+statement ok
+DROP TABLE fbc_t;

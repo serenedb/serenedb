@@ -21,7 +21,7 @@
 #include "iresearch/utils/parallel_for.hpp"
 
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/main/database.hpp>
+#include <iresearch/runtime/runtime.hpp>
 
 namespace irs {
 
@@ -33,8 +33,8 @@ Workers QueryWorkers(duckdb::ClientContext& context) {
   };
 }
 
-Workers IoWorkers(duckdb::DatabaseInstance& db) {
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(db);
+Workers IoWorkers() {
+  auto& scheduler = irs::Runtime::Get().Scheduler();
   const auto async = static_cast<size_t>(scheduler.NumberOfAsyncThreads());
   if (async == 0) {
     return {

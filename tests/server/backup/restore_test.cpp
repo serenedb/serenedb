@@ -38,19 +38,21 @@
 #include <string>
 #include <vector>
 
-#include "backup/backup_label.h"
-#include "backup/backup_session.h"
-#include "backup/pg_control.h"
-#include "backup/restore.h"
-#include "catalog/boot.h"
-#include "catalog/log.h"
-#include "catalog/pins.h"
+#include "backup/backup_label.hpp"
+#include "backup/backup_session.hpp"
+#include "backup/pg_control.hpp"
+#include "backup/restore.hpp"
+#include "catalog/directory.hpp"
+#include "catalog/log.hpp"
+#include "catalog/pins.hpp"
 
 namespace sdb::backup {
 namespace {
 
 const UniqueId kServerId =
   *UniqueId::FromHex("0123456789abcdef0123456789abcdef");
+const UniqueId kRestoredId =
+  *UniqueId::FromHex("0123456789abcdef1111111111111111");
 const UniqueId kOtherServerId =
   *UniqueId::FromHex("fedcba9876543210fedcba9876543210");
 constexpr uint64_t kStartLsn = 1000;
@@ -67,19 +69,17 @@ catalog::RecordBuffer Bytes(const std::string& payload) {
   catalog::RecordBuffer record;
   record.WriteData(reinterpret_cast<const uint8_t*>(payload.data()),
                    payload.size());
-  record.MarkCatalog(0, payload.size());
   return record;
 }
 
-std::span<uint8_t> Whole(std::span<uint8_t> payload) { return payload; }
-
-std::vector<std::vector<uint8_t>> Keep(
-  std::span<const std::span<uint8_t>> parts) {
-  std::vector<std::vector<uint8_t>> kept;
-  for (const auto part : parts) {
-    kept.emplace_back(part.begin(), part.end());
+std::vector<catalog::RecordBuffer> RecordsOf(
+  std::span<const std::string> payloads) {
+  std::vector<catalog::RecordBuffer> records;
+  records.reserve(payloads.size());
+  for (const auto& payload : payloads) {
+    records.push_back(Bytes(payload));
   }
-  return kept;
+  return records;
 }
 
 catalog::ServerDirectory Layout(const std::filesystem::path& root) {
@@ -98,19 +98,19 @@ class RestoreTest : public ::testing::Test {
     std::filesystem::create_directories(_layout->BackupsDir());
     _cut.snapshot = absl::StrCat(catalog::kSessionPinPrefix, kStartLsn);
     {
+      const std::vector all{Payload('A'), Half('B'), Half('C'), Payload('D')};
       const auto fs = duckdb::FileSystem::CreateLocal();
       catalog::Log log{*fs, _layout->wal, _layout->SnapshotPath()};
       log.Replay(
-        [](std::span<uint8_t>, duckdb::StorageVersion) { return false; },
-        &Whole);
+        [](std::span<uint8_t>, duckdb::StorageVersion) { return false; });
       log.SetIdentity({.server_id = kServerId});
-      log.Append(Bytes(Payload('A')));
-      const auto b = log.Append(Bytes(Half('B')));
-      log.WriteSnapshot(b, 0, {}, {}, &Whole, &Keep, false);
+      log.Append(Bytes(all[0]));
+      const auto b = log.Append(Bytes(all[1]));
+      log.WriteSnapshot(b, 0, {}, RecordsOf(std::span{all}.first(2)), false);
       log.Pin(Pin().string());
-      log.Append(Bytes(Half('C')));
-      const auto d = log.Append(Bytes(Payload('D')));
-      log.WriteSnapshot(d, 0, {}, {}, &Whole, &Keep, false);
+      log.Append(Bytes(all[2]));
+      const auto d = log.Append(Bytes(all[3]));
+      log.WriteSnapshot(d, 0, {}, RecordsOf(all), false);
       log.Append(Bytes(Payload('E')));
     }
     std::filesystem::create_directories(StoreDir());
@@ -155,7 +155,8 @@ class RestoreTest : public ::testing::Test {
 
   static void Prepare(const catalog::ServerDirectory& layout) {
     if (const auto copy = FindRestore(layout)) {
-      Restore(layout, *copy);
+      Restore(layout, *copy, {.server_id = kRestoredId});
+      FinishRestore(layout, *copy);
     }
   }
 
@@ -226,7 +227,11 @@ TEST_F(RestoreTest, AppliesEveryFixupAndRetiresTheLabel) {
 
   EXPECT_FALSE(Exists(_root / "recovery.signal"));
   EXPECT_FALSE(Exists(_root / "standby.signal"));
-  EXPECT_TRUE(Exists(_root / "subscriptions.hold"));
+  const auto head = catalog::Log::ReadHead(*duckdb::FileSystem::CreateLocal(),
+                                           _layout->SnapshotPath());
+  ASSERT_TRUE(head);
+  EXPECT_EQ(head->identity.server_id, kRestoredId);
+  EXPECT_FALSE(head->clean);
   const auto control = ReadPgControl(_root.string());
   ASSERT_TRUE(control);
   EXPECT_EQ(control->system_identifier, kServerId.High());

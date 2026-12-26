@@ -18,26 +18,19 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/main/attached_database.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/main/database_file_opener.hpp>
+#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/runtime/runtime_files.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <string_view>
 #include <vector>
 
-#include "catalog/entry/inverted_index.h"
-#include "catalog/entry/search_table.h"
-#include "catalog/log.h"
-#include "catalog/transaction.h"
-#include "pg/catalog/engine/system_table.h"
-#include "pg/catalog/tables/tables.h"
-#include "search/store.h"
-#include "search/store_stats.h"
-#include "server/utils/metrics.h"
+#include "catalog/log.hpp"
+#include "catalog/transactions.hpp"
+#include "pg/catalog/tables/tables.hpp"
+#include "search/store.hpp"
+#include "search/store_stats.hpp"
+#include "server/utils/metrics.hpp"
 
 namespace sdb::pg {
 namespace {
@@ -90,37 +83,31 @@ struct Metric {
   std::string_view description;
 };
 
-SystemRows<Metric> LoadMetrics(SystemScan& scan) {
+SystemRows<Metric> LoadMetrics(duckdb::ClientContext&) {
   std::vector<Metric> rows;
-  rows.reserve(metrics::kGaugeCount);
+  rows.reserve(metrics::kGaugeCount + 14);
   for (size_t i = 0; i < metrics::kGaugeCount; ++i) {
     const auto gauge = static_cast<metrics::Gauge>(i);
     rows.emplace_back(metrics::Name(gauge), metrics::Get(gauge),
                       metrics::Description(gauge));
   }
-  const auto* log = catalog::Transactions::Get().GetLog();
-  rows.emplace_back("catalog_wal_appended_bytes",
-                    log ? static_cast<int64_t>(log->Appended()) : 0,
-                    "bytes appended to the catalog wal since start");
-  rows.emplace_back("catalog_wal_size_on_disk",
-                    log ? static_cast<int64_t>(log->Size()) : 0,
-                    "current catalog wal file size in bytes");
-  rows.emplace_back(
-    "catalog_wal_since_snapshot_bytes",
-    log ? static_cast<int64_t>(log->End() - log->Covered()) : 0,
-    "bytes of the catalog wal written since its last snapshot, which a "
-    "restart replays");
-  rows.emplace_back("catalog_history_bytes",
-                    log ? static_cast<int64_t>(log->HistoryBytes()) : 0,
-                    "bytes of catalog changes the catalog wal snapshot keeps");
   const auto add = [&](std::string_view metric, uint64_t value,
                        std::string_view description) {
     rows.emplace_back(metric, static_cast<int64_t>(value), description);
   };
-  auto& db = *scan.Context().db;
-  const auto stats = db.GetExternalFileCache().GetStatistics();
+  const auto* log = catalog::Transactions::Get().GetLog();
+  add("catalog_wal_appended_bytes", log ? log->Appended() : 0,
+      "bytes appended to the catalog wal since start");
+  add("catalog_wal_size_on_disk", log ? log->Size() : 0,
+      "current catalog wal file size in bytes");
+  add("catalog_wal_since_snapshot_bytes", log ? log->End() - log->Covered() : 0,
+      "bytes of the catalog wal written since its last snapshot, which a "
+      "restart replays");
+  add("catalog_snapshot_bytes", log ? log->SnapshotBytes() : 0,
+      "size of the last snapshot of the catalog wal in bytes");
+  const auto stats = irs::Runtime::Get().FileCache().GetStatistics();
   add("external_file_cache_capacity_bytes",
-      duckdb::BufferManager::GetBufferManager(db).GetMaxMemory(),
+      irs::Runtime::Get().Buffers().GetMaxMemory(),
       "memory the cache of remote and in-memory index files may use, in "
       "bytes");
   add("external_file_cache_used_bytes", stats.used,
@@ -137,7 +124,7 @@ SystemRows<Metric> LoadMetrics(SystemScan& scan) {
       "evicted blocks written to the temporary directory since start");
   add("external_file_cache_spill_reads", stats.spill_reads,
       "blocks read back from the temporary directory since start");
-  const auto uploads = duckdb::DatabaseFileSystem::GetPendingUploads();
+  const auto uploads = duckdb::RuntimeFileSystem::GetPendingUploads();
   add("index_uploads_pending", uploads.files,
       "index files being written to an object store whose upload has not "
       "completed");
@@ -147,8 +134,8 @@ SystemRows<Metric> LoadMetrics(SystemScan& scan) {
   return rows;
 }
 
-constexpr duckdb::CatalogType kStoreTypes[] = {
-  duckdb::CatalogType::INDEX_ENTRY, duckdb::CatalogType::TABLE_ENTRY};
+constexpr catalog::Kind kWithStore[] = {catalog::Kind::Table,
+                                        catalog::Kind::Index};
 
 constexpr SystemIndex kStoreIndexes[] = {
   {kSdbMetricsSql["relation_id"], SystemLookup::Object},
@@ -157,7 +144,7 @@ constexpr SystemIndex kStoreIndexes[] = {
 struct StoreMetric {
   const IndexMetric& metric;
   const StoreStats& stats;
-  duckdb::idx_t relation;
+  catalog::Oid relation = 0;
 };
 
 class SdbMetrics final : public SystemTableScan<kSdbMetricsSql> {
@@ -165,8 +152,11 @@ class SdbMetrics final : public SystemTableScan<kSdbMetricsSql> {
   using SystemTableScan::SystemTableScan;
 
   static constexpr std::tuple kSources{
-    ArraySource<Metric>{&LoadMetrics, {}, {}},
-    CatalogSource{kStoreTypes, SystemSchemas::Skip, kStoreIndexes}};
+    ArraySource<Metric>{&LoadMetrics, {}, {}}, CatalogSource{
+                                                 .scope = SystemScope::Schemas,
+                                                 .kinds = kWithStore,
+                                                 .indexes = kStoreIndexes,
+                                               }};
 
   static constexpr auto kMetric = Shape<kSql, const Metric>(
     Col<"metric">(&Metric::metric), Col<"value">(&Metric::value),
@@ -180,29 +170,13 @@ class SdbMetrics final : public SystemTableScan<kSdbMetricsSql> {
 
   void Row(const Metric& metric) { Emit<kMetric>(metric); }
 
-  void Row(const duckdb::IndexCatalogEntry& index) {
-    if (!Allows<"relation_id">(index.oid) ||
-        index.index_type != catalog::kInvertedIndexTypeName) {
+  template<typename D>
+  void Row(const catalog::Object& object, const D&) {
+    const auto relation = object.header.oid;
+    if (!object.running || !Allows<"relation_id">(relation)) {
       return;
     }
-    if (const auto& storage =
-          index.Cast<catalog::InvertedIndexEntry>().Storage()) {
-      Store(storage->GetStats(), index.oid);
-    }
-  }
-
-  void Row(const duckdb::TableCatalogEntry& table) {
-    if (!Allows<"relation_id">(table.oid)) {
-      return;
-    }
-    if (const auto* search =
-          dynamic_cast<const catalog::SearchTableEntry*>(&table)) {
-      Store(search->Storage()->GetStats(), table.oid);
-    }
-  }
-
- private:
-  void Store(const StoreStats& stats, duckdb::idx_t relation) {
+    const auto stats = object.RunningAs<search::Store>().GetStats();
     for (const auto& metric : kIndexMetrics) {
       Emit<kStoreMetric>({metric, stats, relation});
     }
@@ -211,6 +185,6 @@ class SdbMetrics final : public SystemTableScan<kSdbMetricsSql> {
 
 }  // namespace
 
-SystemTable gSdbMetrics = SystemTableOf<SdbMetrics>();
+constinit const SystemTable gSdbMetrics = SystemTableOf<SdbMetrics>();
 
 }  // namespace sdb::pg

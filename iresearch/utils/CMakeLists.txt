@@ -9,6 +9,7 @@ target_sources(
         cpu_features.cpp
         crash_handler.cpp
         crypto_hash.cpp
+        down_cast.cpp
         fsst.cpp
         fsst12.cpp
         huge_page_allocator.cpp
@@ -63,6 +64,5 @@ target_sources(
         geo/s2/multi_polyline_region.cpp
         geo/shape_container.cpp
         geo/wkb.cpp
-        settings.cpp
         snowball_stemmer.cpp
 )

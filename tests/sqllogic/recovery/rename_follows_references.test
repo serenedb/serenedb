@@ -17,7 +17,11 @@ CREATE VIEW parent_ids AS SELECT id FROM parent;
 
 
 statement ok
-CREATE FUNCTION parent_count() RETURNS BIGINT AS $$ SELECT count(*) FROM parent $$ LANGUAGE sql;
+CREATE FUNCTION parent_count() RETURNS BIGINT RETURN (SELECT count(*) FROM parent);
+
+
+statement ok
+CREATE FUNCTION parent_count_text() RETURNS BIGINT AS $$ SELECT count(*) FROM parent $$ LANGUAGE sql;
 
 
 statement ok
@@ -68,11 +72,18 @@ id	n
 1	1
 
 
+# A body written as a string is looked up when it runs, so it doesn't follow.
+statement error
+SELECT parent_count_text();
+----
+db error: ERROR: relation "parent" does not exist<slt:ignore>
+
+
 query
 SELECT pg_get_viewdef('parent_ids') AS view;
 ----
 view
-SELECT id FROM moved.parent2 AS parent;
+SELECT id FROM moved.parent2;
 
 
 query
@@ -206,8 +217,8 @@ WHERE column_name = 'id' AND table_name IN ('numbered', 'd')
 ORDER BY table_name;
 ----
 table_name	column_default
-d	nextval('after_rename.q')
-numbered	nextval('moved.ids2')
+d	nextval('after_rename.q'::regclass)
+numbered	nextval('moved.ids2'::regclass)
 
 
 query
@@ -244,11 +255,18 @@ id	n
 
 
 connection after_crash
+statement error
+SELECT parent_count_text();
+----
+db error: ERROR: relation "parent" does not exist<slt:ignore>
+
+
+connection after_crash
 query
 SELECT pg_get_viewdef('parent_ids') AS view;
 ----
 view
-SELECT id FROM moved.parent2 AS parent;
+SELECT id FROM moved.parent2;
 
 
 connection after_crash
@@ -308,8 +326,8 @@ WHERE column_name = 'id' AND table_name IN ('numbered', 'd')
 ORDER BY table_name;
 ----
 table_name	column_default
-d	nextval('after_rename.q')
-numbered	nextval('moved.ids2')
+d	nextval('after_rename.q'::regclass)
+numbered	nextval('moved.ids2'::regclass)
 
 
 connection after_crash

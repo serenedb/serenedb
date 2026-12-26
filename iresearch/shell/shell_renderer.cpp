@@ -1,933 +1,966 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/shell/shell_renderer.hpp"
 
-#include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/shell/shell_state.hpp"
-#include "iresearch/common/box_renderer.hpp"
-#include "iresearch/shell/shell_highlight.hpp"
-#include "iresearch/logging/log_storage.hpp"
-#include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/common/types/hash.hpp"
-#include "iresearch/common/json_document.hpp"
-#include "iresearch/formats/byte_escaper.hpp"
-#include "iresearch/formats/csv_encoder.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 #include <absl/strings/str_replace.h>
-#include <stdexcept>
+
 #include <cstring>
+#include <stdexcept>
+
+#include "iresearch/common/box_renderer.hpp"
+#include "iresearch/common/json_document.hpp"
+#include "iresearch/common/types/hash.hpp"
+#include "iresearch/common/types/timestamp.hpp"
+#include "iresearch/formats/byte_escaper.hpp"
+#include "iresearch/formats/csv_encoder.hpp"
+#include "iresearch/logging/log_storage.hpp"
+#include "iresearch/shell/shell_highlight.hpp"
+#include "iresearch/shell/shell_state.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb_shell {
 
 //===--------------------------------------------------------------------===//
 // Print Stream
 //===--------------------------------------------------------------------===//
-PrintStream::PrintStream(ShellState &state) : state(state) {
+PrintStream::PrintStream(ShellState& state) : state(state) {}
+
+void PrintStream::RenderAlignedValue(const char* str, idx_t str_len,
+                                     idx_t width, TextAlignment alignment) {
+  idx_t w = width;
+  idx_t n = state.RenderLength(str, str_len);
+  idx_t space_count = w < n ? 0 : w - n;
+  idx_t lspace;
+  idx_t rspace;
+  if (alignment == TextAlignment::LEFT) {
+    lspace = 0;
+    rspace = space_count;
+  } else if (alignment == TextAlignment::RIGHT) {
+    lspace = space_count;
+    rspace = 0;
+  } else {
+    lspace = space_count / 2;
+    rspace = (space_count + 1) / 2;
+  }
+  if (lspace > 0) {
+    Print(std::string(lspace, ' '));
+  }
+  Print(duckdb::string_t(str, str_len));
+  if (rspace > 0) {
+    Print(std::string(rspace, ' '));
+  }
 }
 
-void PrintStream::RenderAlignedValue(const char *str, idx_t str_len, idx_t width, TextAlignment alignment) {
-	idx_t w = width;
-	idx_t n = state.RenderLength(str, str_len);
-	idx_t space_count = w < n ? 0 : w - n;
-	idx_t lspace;
-	idx_t rspace;
-	if (alignment == TextAlignment::LEFT) {
-		lspace = 0;
-		rspace = space_count;
-	} else if (alignment == TextAlignment::RIGHT) {
-		lspace = space_count;
-		rspace = 0;
-	} else {
-		lspace = space_count / 2;
-		rspace = (space_count + 1) / 2;
-	}
-	if (lspace > 0) {
-		Print(std::string(lspace, ' '));
-	}
-	Print(duckdb::string_t(str, str_len));
-	if (rspace > 0) {
-		Print(std::string(rspace, ' '));
-	}
+void PrintStream::RenderAlignedValue(const std::string& str, idx_t width,
+                                     TextAlignment alignment) {
+  RenderAlignedValue(str.c_str(), str.size(), width, alignment);
+}
+void PrintStream::RenderAlignedValue(duckdb::string_t str, idx_t width,
+                                     TextAlignment alignment) {
+  RenderAlignedValue(str.GetData(), str.GetSize(), width, alignment);
+}
+void PrintStream::PrintDashes(idx_t N) { Print(std::string(N, '-')); }
+
+void PrintStream::PrintSQL(const std::string& sql) {
+  if (!SupportsHighlight()) {
+    // the output stream does not support highlighting (e.g. width measuring /
+    // redirected output)
+    Print(sql);
+    return;
+  }
+  std::string highlighted = sql;
+  // HighlightSQL is a no-op when highlighting is disabled or output is not a
+  // console
+  state.HighlightSQL(highlighted);
+  Print(highlighted);
 }
 
-void PrintStream::RenderAlignedValue(const std::string &str, idx_t width, TextAlignment alignment) {
-	RenderAlignedValue(str.c_str(), str.size(), width, alignment);
-}
-void PrintStream::RenderAlignedValue(duckdb::string_t str, idx_t width, TextAlignment alignment) {
-	RenderAlignedValue(str.GetData(), str.GetSize(), width, alignment);
-}
-void PrintStream::PrintDashes(idx_t N) {
-	Print(std::string(N, '-'));
-}
-
-void PrintStream::PrintSQL(const std::string &sql) {
-	if (!SupportsHighlight()) {
-		// the output stream does not support highlighting (e.g. width measuring / redirected output)
-		Print(sql);
-		return;
-	}
-	std::string highlighted = sql;
-	// HighlightSQL is a no-op when highlighting is disabled or output is not a console
-	state.HighlightSQL(highlighted);
-	Print(highlighted);
-}
-
-// A PrintStream that captures all output into a string instead of writing it out.
-// Used to build a complete SQL statement so it can be highlighted as a whole before printing.
+// A PrintStream that captures all output into a string instead of writing it
+// out. Used to build a complete SQL statement so it can be highlighted as a
+// whole before printing.
 struct StringPrintStream : public PrintStream {
-	explicit StringPrintStream(ShellState &state) : PrintStream(state) {
-	}
+  explicit StringPrintStream(ShellState& state) : PrintStream(state) {}
 
-	void Print(const std::string &str) override {
-		result += str;
-	}
-	void Print(duckdb::string_t str) override {
-		result.append(str.GetData(), str.GetSize());
-	}
-	void Print(const char *str) override {
-		result += str;
-	}
-	void SetBinaryMode() override {
-	}
-	void SetTextMode() override {
-	}
-	bool SupportsHighlight() override {
-		return false;
-	}
+  void Print(const std::string& str) override { result += str; }
+  void Print(duckdb::string_t str) override {
+    result.append(str.GetData(), str.GetSize());
+  }
+  void Print(const char* str) override { result += str; }
+  void SetBinaryMode() override {}
+  void SetTextMode() override {}
+  bool SupportsHighlight() override { return false; }
 
-	std::string result;
+  std::string result;
 };
 
-void PrintStream::OutputQuotedIdentifier(const std::string &str) {
-	Print(SQLIdentifier::ToString(str));
+void PrintStream::OutputQuotedIdentifier(const std::string& str) {
+  Print(SQLIdentifier::ToString(str));
 }
 
 void PrintStream::OutputQuotedString(std::string_view str) {
-	std::string result = "'";
-	for (auto c : str) {
-		if (c == '\'') {
-			result += c;
-		}
-		result += c;
-	}
-	result += "'";
-	Print(result);
+  std::string result = "'";
+  for (auto c : str) {
+    if (c == '\'') {
+      result += c;
+    }
+    result += c;
+  }
+  result += "'";
+  Print(result);
 }
 
 //===--------------------------------------------------------------------===//
 // ShellRenderer
 //===--------------------------------------------------------------------===//
-ShellRenderer::ShellRenderer(ShellState &state)
-    : state(state), show_header(state.showHeader), col_sep(state.colSeparator), row_sep(state.rowSeparator) {
+ShellRenderer::ShellRenderer(ShellState& state)
+  : state(state),
+    show_header(state.showHeader),
+    col_sep(state.colSeparator),
+    row_sep(state.rowSeparator) {}
+
+void ShellRenderer::RenderHeader(PrintStream& out, ResultMetadata& result) {}
+
+void ShellRenderer::RenderRow(PrintStream& out, ResultMetadata& result,
+                              RowData& row) {}
+
+void ShellRenderer::RenderFooter(PrintStream& out, ResultMetadata& result) {}
+
+const char* ShellRenderer::NullValue() { return state.nullValue.c_str(); }
+
+std::string ShellRenderer::ConvertValue(const char* value, idx_t str_len) {
+  return std::string(value, str_len);
 }
 
-void ShellRenderer::RenderHeader(PrintStream &out, ResultMetadata &result) {
-}
-
-void ShellRenderer::RenderRow(PrintStream &out, ResultMetadata &result, RowData &row) {
-}
-
-void ShellRenderer::RenderFooter(PrintStream &out, ResultMetadata &result) {
-}
-
-const char *ShellRenderer::NullValue() {
-	return state.nullValue.c_str();
-}
-
-std::string ShellRenderer::ConvertValue(const char *value, idx_t str_len) {
-	return std::string(value, str_len);
-}
-
-void ShellRenderer::Analyze(RenderingQueryResult &result) {
-}
+void ShellRenderer::Analyze(RenderingQueryResult& result) {}
 
 // RenderingResultIterator is an iterator that EITHER
 // (1) iterates over a query result
 // (2) iterates over a materialized result
 struct RenderingResultIterator {
-public:
-	explicit RenderingResultIterator(optional_ptr<RenderingQueryResult> result_p) : result(result_p) {
-		if (!result) {
-			return;
-		}
-		auto nCol = result->ColumnCount();
-		row_data.data.resize(nCol);
-		row_data.is_null.resize(nCol, false);
-		row_data.row_index = 0;
-		chunk_idx = 0;
-		row_in_chunk = 0;
+ public:
+  explicit RenderingResultIterator(optional_ptr<RenderingQueryResult> result_p)
+    : result(result_p) {
+    if (!result) {
+      return;
+    }
+    auto nCol = result->ColumnCount();
+    row_data.data.resize(nCol);
+    row_data.is_null.resize(nCol, false);
+    row_data.row_index = 0;
+    chunk_idx = 0;
+    row_in_chunk = 0;
 
-		if (!result->exhausted_result && Finished()) {
-			result->TryConvertChunk();
-		}
-		AssignData();
-	}
+    if (!result->exhausted_result && Finished()) {
+      result->TryConvertChunk();
+    }
+    AssignData();
+  }
 
-	optional_ptr<RenderingQueryResult> result;
-	RowData row_data;
-	idx_t chunk_idx;
-	idx_t row_in_chunk;
+  optional_ptr<RenderingQueryResult> result;
+  RowData row_data;
+  idx_t chunk_idx;
+  idx_t row_in_chunk;
 
-public:
-	bool Finished() {
-		return row_data.row_index >= result->loaded_row_count;
-	}
+ public:
+  bool Finished() { return row_data.row_index >= result->loaded_row_count; }
 
-	void AssignData() {
-		if (Finished()) {
-			result = nullptr;
-			return;
-		}
-		// read from the materialized rows
-		auto &chunk = *result->chunks[chunk_idx];
-		idx_t column_count = chunk.ColumnCount();
-		if (row_data.data.size() != column_count) {
-			row_data.data.resize(column_count);
-		}
-		for (idx_t c = 0; c < column_count; c++) {
-			auto &vector = chunk.data[c];
-			if (duckdb::FlatVector::IsNull(vector, row_in_chunk)) {
-				row_data.data[c] = duckdb::string_t(result->renderer.NullValue());
-				row_data.is_null[c] = true;
-			} else {
-				row_data.data[c] = duckdb::FlatVector::GetData<duckdb::string_t>(chunk.data[c])[row_in_chunk];
-				row_data.is_null[c] = false;
-			}
-		}
-	}
+  void AssignData() {
+    if (Finished()) {
+      result = nullptr;
+      return;
+    }
+    // read from the materialized rows
+    auto& chunk = *result->chunks[chunk_idx];
+    idx_t column_count = chunk.ColumnCount();
+    if (row_data.data.size() != column_count) {
+      row_data.data.resize(column_count);
+    }
+    for (idx_t c = 0; c < column_count; c++) {
+      auto& vector = chunk.data[c];
+      if (duckdb::FlatVector::IsNull(vector, row_in_chunk)) {
+        row_data.data[c] = duckdb::string_t(result->renderer.NullValue());
+        row_data.is_null[c] = true;
+      } else {
+        row_data.data[c] = duckdb::FlatVector::GetData<duckdb::string_t>(
+          chunk.data[c])[row_in_chunk];
+        row_data.is_null[c] = false;
+      }
+    }
+  }
 
-	void Next() {
-		if (!result) {
-			return;
-		}
-		// iterate to next position
-		row_data.row_index++;
-		row_in_chunk++;
-		auto &chunk = *result->chunks[chunk_idx];
-		if (row_in_chunk >= chunk.size()) {
-			row_in_chunk = 0;
-			chunk_idx++;
-		}
-		if (!result->exhausted_result && Finished()) {
-			// convert the next chunk (if we have any)
-			result->TryConvertChunk();
-		}
-		// read data from this position
-		AssignData();
-	}
+  void Next() {
+    if (!result) {
+      return;
+    }
+    // iterate to next position
+    row_data.row_index++;
+    row_in_chunk++;
+    auto& chunk = *result->chunks[chunk_idx];
+    if (row_in_chunk >= chunk.size()) {
+      row_in_chunk = 0;
+      chunk_idx++;
+    }
+    if (!result->exhausted_result && Finished()) {
+      // convert the next chunk (if we have any)
+      result->TryConvertChunk();
+    }
+    // read data from this position
+    AssignData();
+  }
 
-	RenderingResultIterator &operator++() {
-		Next();
-		return *this;
-	}
-	bool operator==(const RenderingResultIterator &other) const {
-		return result == other.result;
-	}
-	RowData &operator*() {
-		return row_data;
-	}
+  RenderingResultIterator& operator++() {
+    Next();
+    return *this;
+  }
+  bool operator==(const RenderingResultIterator& other) const {
+    return result == other.result;
+  }
+  RowData& operator*() { return row_data; }
 };
 
-RenderingQueryResult::RenderingQueryResult(duckdb::QueryResult &result, ShellRenderer &renderer)
-    : result(result), renderer(renderer), metadata(result) {
-}
+RenderingQueryResult::RenderingQueryResult(duckdb::QueryResult& result,
+                                           ShellRenderer& renderer)
+  : result(result), renderer(renderer), metadata(result) {}
 
-RenderingQueryResult::RenderingQueryResult(duckdb::QueryResultStream<> &stream, ShellRenderer &renderer)
-    : stream(stream), renderer(renderer), metadata(stream) {
-}
+RenderingQueryResult::RenderingQueryResult(duckdb::QueryResultStream<>& stream,
+                                           ShellRenderer& renderer)
+  : stream(stream), renderer(renderer), metadata(stream) {}
 
 RenderingResultIterator RenderingQueryResult::begin() {
-	return RenderingResultIterator(*this);
+  return RenderingResultIterator(*this);
 }
 
 RenderingResultIterator RenderingQueryResult::end() {
-	return RenderingResultIterator(nullptr);
+  return RenderingResultIterator(nullptr);
 }
 
-SuccessState ShellState::RenderQueryResult(ShellRenderer &renderer, duckdb::QueryResultStream<> &stream,
+SuccessState ShellState::RenderQueryResult(ShellRenderer& renderer,
+                                           duckdb::QueryResultStream<>& stream,
                                            PagerMode pager_overwrite) {
-	RenderingQueryResult render_result(stream, renderer);
-	return RenderPreparedResult(renderer, render_result, pager_overwrite);
+  RenderingQueryResult render_result(stream, renderer);
+  return RenderPreparedResult(renderer, render_result, pager_overwrite);
 }
 
-SuccessState ShellState::RenderQueryResult(ShellRenderer &renderer, duckdb::QueryResult &query_result,
+SuccessState ShellState::RenderQueryResult(ShellRenderer& renderer,
+                                           duckdb::QueryResult& query_result,
                                            PagerMode pager_overwrite) {
-	RenderingQueryResult render_result(query_result, renderer);
-	return RenderPreparedResult(renderer, render_result, pager_overwrite);
+  RenderingQueryResult render_result(query_result, renderer);
+  return RenderPreparedResult(renderer, render_result, pager_overwrite);
 }
 
-SuccessState ShellState::RenderPreparedResult(ShellRenderer &renderer, RenderingQueryResult &render_result,
-                                              PagerMode pager_overwrite) {
-	renderer.Analyze(render_result);
-	if (seenInterrupt) {
-		return SuccessState::FAILURE;
-	}
+SuccessState ShellState::RenderPreparedResult(
+  ShellRenderer& renderer, RenderingQueryResult& render_result,
+  PagerMode pager_overwrite) {
+  renderer.Analyze(render_result);
+  if (seenInterrupt) {
+    return SuccessState::FAILURE;
+  }
 
-	// check if we need to use the pager for the rendering
-	std::unique_ptr<PagerState> pager_setup;
-	if (pager_overwrite == PagerMode::PAGER_AUTOMATIC) {
-		if (ShouldUsePager(renderer, render_result)) {
-			pager_overwrite = PagerMode::PAGER_ON;
-		}
-	}
-	if (pager_overwrite == PagerMode::PAGER_ON) {
-		pager_setup = SetupPager();
-	}
-	// render the query result
-	PrintStream print_stream(*this);
-	return renderer.RenderQueryResult(print_stream, *this, render_result);
+  // check if we need to use the pager for the rendering
+  std::unique_ptr<PagerState> pager_setup;
+  if (pager_overwrite == PagerMode::PAGER_AUTOMATIC) {
+    if (ShouldUsePager(renderer, render_result)) {
+      pager_overwrite = PagerMode::PAGER_ON;
+    }
+  }
+  if (pager_overwrite == PagerMode::PAGER_ON) {
+    pager_setup = SetupPager();
+  }
+  // render the query result
+  PrintStream print_stream(*this);
+  return renderer.RenderQueryResult(print_stream, *this, render_result);
 }
 
-SuccessState ShellRenderer::RenderQueryResult(PrintStream &out, ShellState &state, RenderingQueryResult &result) {
-	if (result.FailedBeforeFirstRow()) {
-		return SuccessState::FAILURE;
-	}
-	RenderHeader(out, result.metadata);
-	for (auto &row_data : result) {
-		if (state.seenInterrupt) {
-			state.Print("Interrupt\n");
-			return SuccessState::FAILURE;
-		}
-		RenderRow(out, result.metadata, row_data);
-	}
-	if (result.HasError()) {
-		// the query failed while streaming - the caller reports it, no footer
-		return SuccessState::FAILURE;
-	}
-	RenderFooter(out, result.metadata);
-	return SuccessState::SUCCESS;
+SuccessState ShellRenderer::RenderQueryResult(PrintStream& out,
+                                              ShellState& state,
+                                              RenderingQueryResult& result) {
+  if (result.FailedBeforeFirstRow()) {
+    return SuccessState::FAILURE;
+  }
+  RenderHeader(out, result.metadata);
+  for (auto& row_data : result) {
+    if (state.seenInterrupt) {
+      state.Print("Interrupt\n");
+      return SuccessState::FAILURE;
+    }
+    RenderRow(out, result.metadata, row_data);
+  }
+  if (result.HasError()) {
+    // the query failed while streaming - the caller reports it, no footer
+    return SuccessState::FAILURE;
+  }
+  RenderFooter(out, result.metadata);
+  return SuccessState::SUCCESS;
 }
 
 bool RenderingQueryResult::HasError() const {
-	return stream && stream->HasError();
+  return stream && stream->HasError();
 }
 
 bool RenderingQueryResult::FailedBeforeFirstRow() {
-	if (loaded_row_count == 0) {
-		TryConvertChunk();
-	}
-	return loaded_row_count == 0 && HasError();
+  if (loaded_row_count == 0) {
+    TryConvertChunk();
+  }
+  return loaded_row_count == 0 && HasError();
 }
 
 //===--------------------------------------------------------------------===//
 // Result Metadata
 //===--------------------------------------------------------------------===//
-std::string GetTypeName(duckdb::LogicalType &type) {
-	switch (type.id()) {
-	case duckdb::LogicalTypeId::BOOLEAN:
-		return "BOOLEAN";
-	case duckdb::LogicalTypeId::TINYINT:
-		return "TINYINT";
-	case duckdb::LogicalTypeId::SMALLINT:
-		return "SMALLINT";
-	case duckdb::LogicalTypeId::INTEGER:
-		return "INTEGER";
-	case duckdb::LogicalTypeId::BIGINT:
-		return "BIGINT";
-	case duckdb::LogicalTypeId::FLOAT:
-		return "FLOAT";
-	case duckdb::LogicalTypeId::DOUBLE:
-		return "DOUBLE";
-	case duckdb::LogicalTypeId::DECIMAL:
-		return "DECIMAL";
-	case duckdb::LogicalTypeId::DATE:
-		return "DATE";
-	case duckdb::LogicalTypeId::TIME:
-	case duckdb::LogicalTypeId::TIME_NS:
-		return "TIME";
-	case duckdb::LogicalTypeId::TIMESTAMP:
-	case duckdb::LogicalTypeId::TIMESTAMP_NS:
-	case duckdb::LogicalTypeId::TIMESTAMP_MS:
-	case duckdb::LogicalTypeId::TIMESTAMP_SEC:
-		return "TIMESTAMP";
-	case duckdb::LogicalTypeId::VARCHAR:
-		return "VARCHAR";
-	case duckdb::LogicalTypeId::LIST:
-		return "LIST";
-	case duckdb::LogicalTypeId::MAP:
-		return "MAP";
-	case duckdb::LogicalTypeId::STRUCT:
-		return "STRUCT";
-	case duckdb::LogicalTypeId::BLOB:
-		return "BLOB";
-	default:
-		return "NULL";
-	}
+std::string GetTypeName(duckdb::LogicalType& type) {
+  switch (type.id()) {
+    case duckdb::LogicalTypeId::BOOLEAN:
+      return "BOOLEAN";
+    case duckdb::LogicalTypeId::TINYINT:
+      return "TINYINT";
+    case duckdb::LogicalTypeId::SMALLINT:
+      return "SMALLINT";
+    case duckdb::LogicalTypeId::INTEGER:
+      return "INTEGER";
+    case duckdb::LogicalTypeId::BIGINT:
+      return "BIGINT";
+    case duckdb::LogicalTypeId::FLOAT:
+      return "FLOAT";
+    case duckdb::LogicalTypeId::DOUBLE:
+      return "DOUBLE";
+    case duckdb::LogicalTypeId::DECIMAL:
+      return "DECIMAL";
+    case duckdb::LogicalTypeId::DATE:
+      return "DATE";
+    case duckdb::LogicalTypeId::TIME:
+    case duckdb::LogicalTypeId::TIME_NS:
+      return "TIME";
+    case duckdb::LogicalTypeId::TIMESTAMP:
+    case duckdb::LogicalTypeId::TIMESTAMP_NS:
+    case duckdb::LogicalTypeId::TIMESTAMP_MS:
+    case duckdb::LogicalTypeId::TIMESTAMP_SEC:
+      return "TIMESTAMP";
+    case duckdb::LogicalTypeId::VARCHAR:
+      return "VARCHAR";
+    case duckdb::LogicalTypeId::LIST:
+      return "LIST";
+    case duckdb::LogicalTypeId::MAP:
+      return "MAP";
+    case duckdb::LogicalTypeId::STRUCT:
+      return "STRUCT";
+    case duckdb::LogicalTypeId::BLOB:
+      return "BLOB";
+    default:
+      return "NULL";
+  }
 }
 
-ResultMetadata::ResultMetadata(const std::vector<duckdb::Identifier> &names,
-                               const std::vector<duckdb::LogicalType> &result_types) {
-	// initialize the result and the column names
-	idx_t nCol = names.size();
-	column_names.reserve(nCol);
-	types.reserve(nCol);
-	irs::containers::ReserveMore(type_names, nCol);
-	for (idx_t c = 0; c < nCol; c++) {
-		column_names.push_back(names[c].GetIdentifierName());
-		types.push_back(result_types[c]);
-		type_names.push_back(GetTypeName(types.back()));
-	}
+ResultMetadata::ResultMetadata(
+  const std::vector<duckdb::Identifier>& names,
+  const std::vector<duckdb::LogicalType>& result_types) {
+  // initialize the result and the column names
+  idx_t nCol = names.size();
+  column_names.reserve(nCol);
+  types.reserve(nCol);
+  irs::containers::ReserveMore(type_names, nCol);
+  for (idx_t c = 0; c < nCol; c++) {
+    column_names.push_back(names[c].GetIdentifierName());
+    types.push_back(result_types[c]);
+    type_names.push_back(GetTypeName(types.back()));
+  }
 }
 
-ResultMetadata::ResultMetadata(duckdb::QueryResult &result) : ResultMetadata(result.GetNames(), result.GetTypes()) {
-}
+ResultMetadata::ResultMetadata(duckdb::QueryResult& result)
+  : ResultMetadata(result.GetNames(), result.GetTypes()) {}
 
-ResultMetadata::ResultMetadata(duckdb::QueryResultStream<> &stream)
-    : ResultMetadata(stream.GetNames(), stream.GetTypes()) {
-}
+ResultMetadata::ResultMetadata(duckdb::QueryResultStream<>& stream)
+  : ResultMetadata(stream.GetNames(), stream.GetTypes()) {}
 
 //===--------------------------------------------------------------------===//
 // Column Renderers
 //===--------------------------------------------------------------------===//
-ColumnRenderer::ColumnRenderer(ShellState &state) : ShellRenderer(state) {
+ColumnRenderer::ColumnRenderer(ShellState& state) : ShellRenderer(state) {}
+
+std::unique_ptr<duckdb::DataChunk> ShellRenderer::ConvertChunk(
+  duckdb::DataChunk& chunk) {
+  // cast to the varchar chunk
+  auto varchar_chunk = std::make_unique<duckdb::DataChunk>();
+  std::vector<duckdb::LogicalType> all_varchar;
+  all_varchar.reserve(chunk.ColumnCount());
+  for (idx_t c = 0; c < chunk.ColumnCount(); c++) {
+    all_varchar.emplace_back(
+      duckdb::LogicalType(duckdb::LogicalTypeId::VARCHAR));
+  }
+  varchar_chunk->Initialize(duckdb::Allocator::DefaultAllocator(), all_varchar);
+
+  for (idx_t c = 0; c < chunk.ColumnCount(); c++) {
+    duckdb::VectorOperations::Cast(*state.conn->context, chunk.data[c],
+                                   varchar_chunk->data[c], chunk.size());
+  }
+  varchar_chunk->SetChildCardinality(chunk.size());
+  varchar_chunk->Flatten();
+  return varchar_chunk;
 }
 
-std::unique_ptr<duckdb::DataChunk> ShellRenderer::ConvertChunk(duckdb::DataChunk &chunk) {
-	// cast to the varchar chunk
-	auto varchar_chunk = std::make_unique<duckdb::DataChunk>();
-	std::vector<duckdb::LogicalType> all_varchar;
-	all_varchar.reserve(chunk.ColumnCount());
-	for (idx_t c = 0; c < chunk.ColumnCount(); c++) {
-		all_varchar.emplace_back(duckdb::LogicalType(duckdb::LogicalTypeId::VARCHAR));
-	}
-	varchar_chunk->Initialize(duckdb::Allocator::DefaultAllocator(), all_varchar);
-
-	for (idx_t c = 0; c < chunk.ColumnCount(); c++) {
-		duckdb::VectorOperations::Cast(*state.conn->context, chunk.data[c], varchar_chunk->data[c], chunk.size());
-	}
-	varchar_chunk->SetChildCardinality(chunk.size());
-	varchar_chunk->Flatten();
-	return varchar_chunk;
-}
-
-void RenderingQueryResult::Drain(ShellState &state) {
-	while (!exhausted_result && !state.seenInterrupt) {
-		auto chunk = stream ? stream->Fetch() : result->Fetch();
-		if (!chunk) {
-			exhausted_result = true;
-		}
-	}
+void RenderingQueryResult::Drain(ShellState& state) {
+  while (!exhausted_result && !state.seenInterrupt) {
+    auto chunk = stream ? stream->Fetch() : result->Fetch();
+    if (!chunk) {
+      exhausted_result = true;
+    }
+  }
 }
 
 bool RenderingQueryResult::TryConvertChunk() {
-	if (exhausted_result) {
-		return false;
-	}
-	auto chunk = stream ? stream->Fetch() : result->Fetch();
-	if (!chunk) {
-		exhausted_result = true;
-		return false;
-	}
-	auto varchar_chunk = renderer.ConvertChunk(*chunk);
-	if (renderer.HasConvertValue()) {
-		for (idx_t c = 0; c < ColumnCount(); c++) {
-			auto &str_vec = varchar_chunk->data[c];
-			auto strings = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(str_vec);
-			for (idx_t r = 0; r < varchar_chunk->size(); r++) {
-				if (duckdb::FlatVector::IsNull(str_vec, r)) {
-					continue;
-				}
-				auto val = strings[r].GetData();
-				auto str_len = strings[r].GetSize();
-				if (!renderer.ShouldConvertValue(val, str_len)) {
-					continue;
-				}
-				strings[r] = duckdb::StringVector::AddStringOrBlob(str_vec, renderer.ConvertValue(val, str_len));
-			}
-		}
-	}
-	loaded_row_count += chunk->size();
-	chunks.push_back(std::move(varchar_chunk));
-	return true;
+  if (exhausted_result) {
+    return false;
+  }
+  auto chunk = stream ? stream->Fetch() : result->Fetch();
+  if (!chunk) {
+    exhausted_result = true;
+    return false;
+  }
+  auto varchar_chunk = renderer.ConvertChunk(*chunk);
+  if (renderer.HasConvertValue()) {
+    for (idx_t c = 0; c < ColumnCount(); c++) {
+      auto& str_vec = varchar_chunk->data[c];
+      auto strings =
+        duckdb::FlatVector::GetDataMutable<duckdb::string_t>(str_vec);
+      for (idx_t r = 0; r < varchar_chunk->size(); r++) {
+        if (duckdb::FlatVector::IsNull(str_vec, r)) {
+          continue;
+        }
+        auto val = strings[r].GetData();
+        auto str_len = strings[r].GetSize();
+        if (!renderer.ShouldConvertValue(val, str_len)) {
+          continue;
+        }
+        strings[r] = duckdb::StringVector::AddStringOrBlob(
+          str_vec, renderer.ConvertValue(val, str_len));
+      }
+    }
+  }
+  loaded_row_count += chunk->size();
+  chunks.push_back(std::move(varchar_chunk));
+  return true;
 }
 
-void ColumnRenderer::Analyze(RenderingQueryResult &result) {
-	auto &state = ShellState::Get();
-	for (auto &column_name : result.metadata.column_names) {
-		column_name = ConvertValue(column_name.c_str(), column_name.size());
-	}
-	// materialize the query result
-	while (result.TryConvertChunk()) {
-		if (state.seenInterrupt) {
-			state.Print("Interrupt\n");
-			return;
-		}
-	}
+void ColumnRenderer::Analyze(RenderingQueryResult& result) {
+  auto& state = ShellState::Get();
+  for (auto& column_name : result.metadata.column_names) {
+    column_name = ConvertValue(column_name.c_str(), column_name.size());
+  }
+  // materialize the query result
+  while (result.TryConvertChunk()) {
+    if (state.seenInterrupt) {
+      state.Print("Interrupt\n");
+      return;
+    }
+  }
 
-	// compute the column widths
-	irs::containers::ReserveMore(column_width, result.ColumnCount());
-	for (idx_t c = 0; c < result.ColumnCount(); c++) {
-		int w = c < state.colWidth.size() ? state.colWidth[c] : 0;
-		if (w < 0) {
-			right_align.push_back(true);
-			w = -w;
-		} else {
-			right_align.push_back(false);
-		}
-		idx_t render_width = static_cast<idx_t>(w);
-		idx_t column_name_width = state.RenderLength(result.metadata.column_names[c]);
-		if (column_name_width > render_width) {
-			render_width = column_name_width;
-		}
-		column_width.push_back(render_width);
-	}
-	for (idx_t column_idx = 0; column_idx < result.ColumnCount(); column_idx++) {
-		for (auto &chunk : result.chunks) {
-			auto &vector = chunk->data[column_idx];
-			auto string_data = duckdb::FlatVector::GetData<duckdb::string_t>(vector);
-			for (idx_t r = 0; r < chunk->size(); r++) {
-				idx_t width;
-				if (duckdb::FlatVector::IsNull(vector, r)) {
-					width = state.RenderLength(state.nullValue);
-				} else {
-					width = state.RenderLength(string_data[r]);
-				}
-				if (width > column_width[column_idx]) {
-					column_width[column_idx] = width;
-				}
-			}
-		}
-	}
+  // compute the column widths
+  irs::containers::ReserveMore(column_width, result.ColumnCount());
+  for (idx_t c = 0; c < result.ColumnCount(); c++) {
+    int w = c < state.colWidth.size() ? state.colWidth[c] : 0;
+    if (w < 0) {
+      right_align.push_back(true);
+      w = -w;
+    } else {
+      right_align.push_back(false);
+    }
+    idx_t render_width = static_cast<idx_t>(w);
+    idx_t column_name_width =
+      state.RenderLength(result.metadata.column_names[c]);
+    if (column_name_width > render_width) {
+      render_width = column_name_width;
+    }
+    column_width.push_back(render_width);
+  }
+  for (idx_t column_idx = 0; column_idx < result.ColumnCount(); column_idx++) {
+    for (auto& chunk : result.chunks) {
+      auto& vector = chunk->data[column_idx];
+      auto string_data = duckdb::FlatVector::GetData<duckdb::string_t>(vector);
+      for (idx_t r = 0; r < chunk->size(); r++) {
+        idx_t width;
+        if (duckdb::FlatVector::IsNull(vector, r)) {
+          width = state.RenderLength(state.nullValue);
+        } else {
+          width = state.RenderLength(string_data[r]);
+        }
+        if (width > column_width[column_idx]) {
+          column_width[column_idx] = width;
+        }
+      }
+    }
+  }
 }
 
-bool ColumnRenderer::ShouldUsePager(RenderingQueryResult &result, PagerMode global_mode) {
-	if (global_mode == PagerMode::PAGER_ON) {
-		return true;
-	}
-	if (result.loaded_row_count >= state.pager_min_rows) {
-		// rows exceed min rows
-		return true;
-	}
-	idx_t max_render_width = state.GetMaxRenderWidth();
-	idx_t total_width = 0;
-	for (auto w : column_width) {
-		total_width += w + 2;
-	}
-	if (total_width > max_render_width) {
-		return true;
-	}
-	return false;
+bool ColumnRenderer::ShouldUsePager(RenderingQueryResult& result,
+                                    PagerMode global_mode) {
+  if (global_mode == PagerMode::PAGER_ON) {
+    return true;
+  }
+  if (result.loaded_row_count >= state.pager_min_rows) {
+    // rows exceed min rows
+    return true;
+  }
+  idx_t max_render_width = state.GetMaxRenderWidth();
+  idx_t total_width = 0;
+  for (auto w : column_width) {
+    total_width += w + 2;
+  }
+  if (total_width > max_render_width) {
+    return true;
+  }
+  return false;
 }
 
-void ColumnRenderer::RenderRow(PrintStream &out, ResultMetadata &result, RowData &row) {
-	auto colSep = GetColumnSeparator();
-	auto rowSep = GetRowSeparator();
-	auto row_start = GetRowStart();
-	if (row_start) {
-		out.Print(row_start);
-	}
-	for (idx_t c = 0; c < row.data.size(); c++) {
-		if (c > 0) {
-			out.Print(colSep);
-		}
-		TextAlignment alignment = right_align[c] ? TextAlignment::RIGHT : TextAlignment::LEFT;
-		out.RenderAlignedValue(row.data[c], column_width[c], alignment);
-	}
-	out.Print(rowSep);
+void ColumnRenderer::RenderRow(PrintStream& out, ResultMetadata& result,
+                               RowData& row) {
+  auto colSep = GetColumnSeparator();
+  auto rowSep = GetRowSeparator();
+  auto row_start = GetRowStart();
+  if (row_start) {
+    out.Print(row_start);
+  }
+  for (idx_t c = 0; c < row.data.size(); c++) {
+    if (c > 0) {
+      out.Print(colSep);
+    }
+    TextAlignment alignment =
+      right_align[c] ? TextAlignment::RIGHT : TextAlignment::LEFT;
+    out.RenderAlignedValue(row.data[c], column_width[c], alignment);
+  }
+  out.Print(rowSep);
 }
 
 class ModeColumnRenderer : public ColumnRenderer {
-public:
-	explicit ModeColumnRenderer(ShellState &state) : ColumnRenderer(state) {
-	}
+ public:
+  explicit ModeColumnRenderer(ShellState& state) : ColumnRenderer(state) {}
 
-	void RenderHeader(PrintStream &out, ResultMetadata &result) override {
-		if (!show_header) {
-			return;
-		}
-		auto column_count = result.ColumnCount();
-		for (idx_t c = 0; c < column_count; c++) {
-			TextAlignment alignment = right_align[c] ? TextAlignment::RIGHT : TextAlignment::LEFT;
-			out.RenderAlignedValue(result.column_names[c], column_width[c], alignment);
-			out.Print(c == column_count - 1 ? "\n" : "  ");
-		}
-		for (idx_t i = 0; i < column_count; i++) {
-			out.PrintDashes(column_width[i]);
-			out.Print(i == column_count - 1 ? "\n" : "  ");
-		}
-	}
+  void RenderHeader(PrintStream& out, ResultMetadata& result) override {
+    if (!show_header) {
+      return;
+    }
+    auto column_count = result.ColumnCount();
+    for (idx_t c = 0; c < column_count; c++) {
+      TextAlignment alignment =
+        right_align[c] ? TextAlignment::RIGHT : TextAlignment::LEFT;
+      out.RenderAlignedValue(result.column_names[c], column_width[c],
+                             alignment);
+      out.Print(c == column_count - 1 ? "\n" : "  ");
+    }
+    for (idx_t i = 0; i < column_count; i++) {
+      out.PrintDashes(column_width[i]);
+      out.Print(i == column_count - 1 ? "\n" : "  ");
+    }
+  }
 
-	const char *GetColumnSeparator() override {
-		return "  ";
-	}
-	const char *GetRowSeparator() override {
-		return "\n";
-	}
+  const char* GetColumnSeparator() override { return "  "; }
+  const char* GetRowSeparator() override { return "\n"; }
 };
 
 class ModeTableRenderer : public ColumnRenderer {
-public:
-	explicit ModeTableRenderer(ShellState &state) : ColumnRenderer(state) {
-	}
+ public:
+  explicit ModeTableRenderer(ShellState& state) : ColumnRenderer(state) {}
 
-	void RenderHeader(PrintStream &out, ResultMetadata &result) override {
-		auto column_count = result.ColumnCount();
-		PrintRowSeparator(out, column_count, "+", column_width);
-		out.Print("| ");
-		for (idx_t c = 0; c < column_count; c++) {
-			out.RenderAlignedValue(result.column_names[c], column_width[c]);
-			out.Print(c == column_count - 1 ? " |\n" : " | ");
-		}
-		PrintRowSeparator(out, column_count, "+", column_width);
-	}
+  void RenderHeader(PrintStream& out, ResultMetadata& result) override {
+    auto column_count = result.ColumnCount();
+    PrintRowSeparator(out, column_count, "+", column_width);
+    out.Print("| ");
+    for (idx_t c = 0; c < column_count; c++) {
+      out.RenderAlignedValue(result.column_names[c], column_width[c]);
+      out.Print(c == column_count - 1 ? " |\n" : " | ");
+    }
+    PrintRowSeparator(out, column_count, "+", column_width);
+  }
 
-	void RenderFooter(PrintStream &out, ResultMetadata &result) override {
-		auto column_count = result.ColumnCount();
-		PrintRowSeparator(out, column_count, "+", column_width);
-	}
+  void RenderFooter(PrintStream& out, ResultMetadata& result) override {
+    auto column_count = result.ColumnCount();
+    PrintRowSeparator(out, column_count, "+", column_width);
+  }
 
-	void PrintRowSeparator(PrintStream &out, idx_t nArg, const char *zSep, const std::vector<idx_t> &actualWidth) {
-		if (nArg > 0) {
-			out.Print(zSep);
-			out.PrintDashes(actualWidth[0] + 2);
-			for (idx_t i = 1; i < nArg; i++) {
-				out.Print(zSep);
-				out.PrintDashes(actualWidth[i] + 2);
-			}
-			out.Print(zSep);
-		}
-		out.Print("\n");
-	}
+  void PrintRowSeparator(PrintStream& out, idx_t nArg, const char* zSep,
+                         const std::vector<idx_t>& actualWidth) {
+    if (nArg > 0) {
+      out.Print(zSep);
+      out.PrintDashes(actualWidth[0] + 2);
+      for (idx_t i = 1; i < nArg; i++) {
+        out.Print(zSep);
+        out.PrintDashes(actualWidth[i] + 2);
+      }
+      out.Print(zSep);
+    }
+    out.Print("\n");
+  }
 
-	const char *GetColumnSeparator() override {
-		return " | ";
-	}
-	const char *GetRowSeparator() override {
-		return " |\n";
-	}
-	const char *GetRowStart() override {
-		return "| ";
-	}
+  const char* GetColumnSeparator() override { return " | "; }
+  const char* GetRowSeparator() override { return " |\n"; }
+  const char* GetRowStart() override { return "| "; }
 };
 
 class ModeMarkdownRenderer : public ColumnRenderer {
-public:
-	//! In agent mode the table is rendered for a machine reader: no alignment padding, the type in the header cell,
-	//! only the first max_rows rows / max_bytes bytes and at most max_cell_width characters per cell, and a footer
-	//! with the row count and a hash of the whole result when they are not obvious from the rows (see
-	//! DetectAgentMode). The result is streamed: after the cap the rows are only counted and hashed, and a query that
-	//! keeps producing rows beyond LOOKAHEAD_ROWS is stopped, with the count reported as a lower bound.
-	explicit ModeMarkdownRenderer(ShellState &state)
-	    : ColumnRenderer(state), compact(state.agent_mode_active), max_rows(state.max_rows), max_bytes(state.max_bytes),
-	      max_cell_width(state.max_cell_width) {
-	}
+ public:
+  //! In agent mode the table is rendered for a machine reader: no alignment
+  //! padding, the type in the header cell, only the first max_rows rows /
+  //! max_bytes bytes and at most max_cell_width characters per cell, and a
+  //! footer with the row count and a hash of the whole result when they are not
+  //! obvious from the rows (see DetectAgentMode). The result is streamed: after
+  //! the cap the rows are only counted and hashed, and a query that keeps
+  //! producing rows beyond LOOKAHEAD_ROWS is stopped, with the count reported
+  //! as a lower bound.
+  explicit ModeMarkdownRenderer(ShellState& state)
+    : ColumnRenderer(state),
+      compact(state.agent_mode_active),
+      max_rows(state.max_rows),
+      max_bytes(state.max_bytes),
+      max_cell_width(state.max_cell_width) {}
 
-	bool RequireMaterializedResult() const override {
-		// the compact table needs no column widths, so it can stream (and stop a query it will not render)
-		return !compact;
-	}
+  bool RequireMaterializedResult() const override {
+    // the compact table needs no column widths, so it can stream (and stop a
+    // query it will not render)
+    return !compact;
+  }
 
-	void Analyze(RenderingQueryResult &result) override {
-		if (!compact) {
-			ColumnRenderer::Analyze(result);
-			row_count = result.loaded_row_count;
-			return;
-		}
-		for (auto &column_name : result.metadata.column_names) {
-			column_name = ConvertValue(column_name.c_str(), column_name.size());
-		}
-		column_width.assign(result.ColumnCount(), 0);
-		right_align.assign(result.ColumnCount(), false);
-	}
+  void Analyze(RenderingQueryResult& result) override {
+    if (!compact) {
+      ColumnRenderer::Analyze(result);
+      row_count = result.loaded_row_count;
+      return;
+    }
+    for (auto& column_name : result.metadata.column_names) {
+      column_name = ConvertValue(column_name.c_str(), column_name.size());
+    }
+    column_width.assign(result.ColumnCount(), 0);
+    right_align.assign(result.ColumnCount(), false);
+  }
 
-	void RemoveRenderLimits() override {
-		max_rows = (size_t)-1;
-		max_bytes = 0;
-		max_cell_width = 0;
-	}
+  void RemoveRenderLimits() override {
+    max_rows = (size_t)-1;
+    max_bytes = 0;
+    max_cell_width = 0;
+  }
 
-	SuccessState RenderQueryResult(PrintStream &out, ShellState &state, RenderingQueryResult &result) override {
-		if (!compact) {
-			return ColumnRenderer::RenderQueryResult(out, state, result);
-		}
-		if (result.FailedBeforeFirstRow()) {
-			return SuccessState::FAILURE;
-		}
-		RenderHeader(out, result.metadata);
-		// the rows are buffered up to the cap (at most max_rows / max_bytes, which is small) so that a result that
-		// fits is rendered whole, and one that does not is rendered as a sample of its first and last rows
-		std::vector<std::string> head_lines;
-		idx_t head_bytes = 0;
-		std::vector<std::string> tail_ring;
-		idx_t tail_next = 0;
-		const idx_t tail_max = std::min<idx_t>(SAMPLE_ROWS, max_rows / 2);
-		auto push_tail = [&](std::string line) {
-			if (tail_max == 0) {
-				return;
-			}
-			if (tail_ring.size() < tail_max) {
-				tail_ring.push_back(std::move(line));
-			} else {
-				tail_ring[tail_next] = std::move(line);
-			}
-			tail_next = (tail_next + 1) % tail_max;
-		};
-		bool capped = false;
-		for (auto &row_data : result) {
-			if (state.seenInterrupt) {
-				state.Print("Interrupt\n");
-				return SuccessState::FAILURE;
-			}
-			auto line = FormatRow(row_data);
-			if (!capped) {
-				// the first row always counts: a budget below one row is no reason to show nothing
-				bool within_rows = head_lines.size() < max_rows;
-				bool within_bytes = max_bytes == 0 || head_bytes < max_bytes || head_lines.empty();
-				if (within_rows && within_bytes) {
-					head_bytes += line.size();
-					head_lines.push_back(line);
-					push_tail(std::move(line));
-					continue;
-				}
-				capped = true;
-				cap_hint = within_rows ? ".maxbytes 0 for all" : ".maxrows -1 for all";
-			}
-			push_tail(std::move(line));
-			// beyond the cap the rows are only counted and hashed - up to a point: the count is then a lower bound
-			if (row_data.row_index >= head_lines.size() + LOOKAHEAD_ROWS) {
-				break;
-			}
-		}
-		if (result.HasError()) {
-			return SuccessState::FAILURE;
-		}
-		row_count = result.loaded_row_count;
-		complete = result.exhausted_result;
-		if (!capped) {
-			for (auto &line : head_lines) {
-				out.Print(line);
-			}
-			head_rows = head_lines.size();
-			RenderFooter(out, result.metadata);
-			return SuccessState::SUCCESS;
-		}
-		// a sample: the first rows within half the byte budget, then the last rows within the other half
-		const idx_t head_max = std::min<idx_t>(SAMPLE_ROWS, max_rows - tail_max);
-		const idx_t half_bytes = max_bytes / 2;
-		idx_t bytes = 0;
-		for (auto &line : head_lines) {
-			if (head_rows >= head_max || (max_bytes > 0 && head_rows > 0 && bytes + line.size() > half_bytes)) {
-				break;
-			}
-			out.Print(line);
-			bytes += line.size();
-			head_rows++;
-		}
-		if (complete && !tail_ring.empty()) {
-			// the ring holds the last rows in arrival order starting at tail_next; take from the end, but never a row
-			// that is part of the head
-			std::vector<std::string> tail_lines;
-			bytes = 0;
-			for (idx_t i = 0; i < tail_ring.size() && head_rows + tail_lines.size() < row_count; i++) {
-				auto &line = tail_ring[(tail_next + tail_ring.size() - 1 - i) % tail_ring.size()];
-				if (max_bytes > 0 && bytes + line.size() > half_bytes) {
-					break;
-				}
-				bytes += line.size();
-				tail_lines.push_back(line);
-			}
-			tail_rows = tail_lines.size();
-			if (tail_rows > 0) {
-				auto omitted = row_count - head_rows - tail_rows;
-				if (omitted > 0) {
-					// a one-cell row is a valid table row (the missing cells read as empty) and stands out
-					out.Print(absl::StrCat(GetRowStart(), "… ", omitted, " rows omitted …", GetRowSeparator()));
-				}
-				for (idx_t i = tail_rows; i > 0; i--) {
-					out.Print(tail_lines[i - 1]);
-				}
-			}
-		}
-		RenderFooter(out, result.metadata);
-		return SuccessState::SUCCESS;
-	}
+  SuccessState RenderQueryResult(PrintStream& out, ShellState& state,
+                                 RenderingQueryResult& result) override {
+    if (!compact) {
+      return ColumnRenderer::RenderQueryResult(out, state, result);
+    }
+    if (result.FailedBeforeFirstRow()) {
+      return SuccessState::FAILURE;
+    }
+    RenderHeader(out, result.metadata);
+    // the rows are buffered up to the cap (at most max_rows / max_bytes, which
+    // is small) so that a result that fits is rendered whole, and one that does
+    // not is rendered as a sample of its first and last rows
+    std::vector<std::string> head_lines;
+    idx_t head_bytes = 0;
+    std::vector<std::string> tail_ring;
+    idx_t tail_next = 0;
+    const idx_t tail_max = std::min<idx_t>(SAMPLE_ROWS, max_rows / 2);
+    auto push_tail = [&](std::string line) {
+      if (tail_max == 0) {
+        return;
+      }
+      if (tail_ring.size() < tail_max) {
+        tail_ring.push_back(std::move(line));
+      } else {
+        tail_ring[tail_next] = std::move(line);
+      }
+      tail_next = (tail_next + 1) % tail_max;
+    };
+    bool capped = false;
+    for (auto& row_data : result) {
+      if (state.seenInterrupt) {
+        state.Print("Interrupt\n");
+        return SuccessState::FAILURE;
+      }
+      auto line = FormatRow(row_data);
+      if (!capped) {
+        // the first row always counts: a budget below one row is no reason to
+        // show nothing
+        bool within_rows = head_lines.size() < max_rows;
+        bool within_bytes =
+          max_bytes == 0 || head_bytes < max_bytes || head_lines.empty();
+        if (within_rows && within_bytes) {
+          head_bytes += line.size();
+          head_lines.push_back(line);
+          push_tail(std::move(line));
+          continue;
+        }
+        capped = true;
+        cap_hint = within_rows ? ".maxbytes 0 for all" : ".maxrows -1 for all";
+      }
+      push_tail(std::move(line));
+      // beyond the cap the rows are only counted and hashed - up to a point:
+      // the count is then a lower bound
+      if (row_data.row_index >= head_lines.size() + LOOKAHEAD_ROWS) {
+        break;
+      }
+    }
+    if (result.HasError()) {
+      return SuccessState::FAILURE;
+    }
+    row_count = result.loaded_row_count;
+    complete = result.exhausted_result;
+    if (!capped) {
+      for (auto& line : head_lines) {
+        out.Print(line);
+      }
+      head_rows = head_lines.size();
+      RenderFooter(out, result.metadata);
+      return SuccessState::SUCCESS;
+    }
+    // a sample: the first rows within half the byte budget, then the last rows
+    // within the other half
+    const idx_t head_max = std::min<idx_t>(SAMPLE_ROWS, max_rows - tail_max);
+    const idx_t half_bytes = max_bytes / 2;
+    idx_t bytes = 0;
+    for (auto& line : head_lines) {
+      if (head_rows >= head_max || (max_bytes > 0 && head_rows > 0 &&
+                                    bytes + line.size() > half_bytes)) {
+        break;
+      }
+      out.Print(line);
+      bytes += line.size();
+      head_rows++;
+    }
+    if (complete && !tail_ring.empty()) {
+      // the ring holds the last rows in arrival order starting at tail_next;
+      // take from the end, but never a row that is part of the head
+      std::vector<std::string> tail_lines;
+      bytes = 0;
+      for (idx_t i = 0;
+           i < tail_ring.size() && head_rows + tail_lines.size() < row_count;
+           i++) {
+        auto& line =
+          tail_ring[(tail_next + tail_ring.size() - 1 - i) % tail_ring.size()];
+        if (max_bytes > 0 && bytes + line.size() > half_bytes) {
+          break;
+        }
+        bytes += line.size();
+        tail_lines.push_back(line);
+      }
+      tail_rows = tail_lines.size();
+      if (tail_rows > 0) {
+        auto omitted = row_count - head_rows - tail_rows;
+        if (omitted > 0) {
+          // a one-cell row is a valid table row (the missing cells read as
+          // empty) and stands out
+          out.Print(absl::StrCat(GetRowStart(), "\u2026 ", omitted,
+                                 " rows omitted \u2026", GetRowSeparator()));
+        }
+        for (idx_t i = tail_rows; i > 0; i--) {
+          out.Print(tail_lines[i - 1]);
+        }
+      }
+    }
+    RenderFooter(out, result.metadata);
+    return SuccessState::SUCCESS;
+  }
 
-	void RenderFooter(PrintStream &out, ResultMetadata &result) override {
-		if (!compact) {
-			return;
-		}
-		if (!complete) {
-			out.Print(absl::StrCat("first ", head_rows, " of at least ", row_count, " rows (query stopped early; ",
-			                       cap_hint, ")\n"));
-		} else if (head_rows + tail_rows < row_count) {
-			if (tail_rows > 0) {
-				out.Print(absl::StrCat("first ", head_rows, " and last ", tail_rows, " of ", row_count, " rows (",
-				                       cap_hint, "), hash ", absl::Hex(result_hash, absl::kZeroPad16), "\n"));
-			} else {
-				out.Print(absl::StrCat("first ", head_rows, " of ", row_count, " rows (", cap_hint, "), hash ",
-				                       absl::Hex(result_hash, absl::kZeroPad16), "\n"));
-			}
-		} else if (row_count == 0 || row_count >= 10) {
-			out.Print(absl::StrCat(row_count, " rows, hash ", absl::Hex(result_hash, absl::kZeroPad16), "\n"));
-		}
-	}
+  void RenderFooter(PrintStream& out, ResultMetadata& result) override {
+    if (!compact) {
+      return;
+    }
+    if (!complete) {
+      out.Print(absl::StrCat("first ", head_rows, " of at least ", row_count,
+                             " rows (query stopped early; ", cap_hint, ")\n"));
+    } else if (head_rows + tail_rows < row_count) {
+      if (tail_rows > 0) {
+        out.Print(absl::StrCat("first ", head_rows, " and last ", tail_rows,
+                               " of ", row_count, " rows (", cap_hint,
+                               "), hash ",
+                               absl::Hex(result_hash, absl::kZeroPad16), "\n"));
+      } else {
+        out.Print(absl::StrCat("first ", head_rows, " of ", row_count,
+                               " rows (", cap_hint, "), hash ",
+                               absl::Hex(result_hash, absl::kZeroPad16), "\n"));
+      }
+    } else if (row_count == 0 || row_count >= 10) {
+      out.Print(absl::StrCat(row_count, " rows, hash ",
+                             absl::Hex(result_hash, absl::kZeroPad16), "\n"));
+    }
+  }
 
-	//! Fingerprint the whole result, not only the rendered rows: two results with the same footer are the same
-	//! result. The sum over the row hashes is independent of the row order (which is arbitrary without ORDER BY)
-	//! while it keeps counting duplicate rows.
-	void HashChunk(duckdb::DataChunk &chunk) {
-		for (idx_t r = 0; r < chunk.size(); r++) {
-			duckdb::hash_t row_hash = 0;
-			for (idx_t c = 0; c < chunk.ColumnCount(); c++) {
-				auto &vector = chunk.data[c];
-				duckdb::hash_t value_hash;
-				if (duckdb::FlatVector::IsNull(vector, r)) {
-					value_hash = NULL_HASH;
-				} else {
-					auto &str = duckdb::FlatVector::GetData<duckdb::string_t>(vector)[r];
-					value_hash = duckdb::Hash(str.GetData(), str.GetSize());
-				}
-				// positional mix, so that swapping two columns changes the hash
-				row_hash = duckdb::Hash<uint64_t>(row_hash ^ value_hash);
-			}
-			result_hash += row_hash;
-		}
-	}
+  //! Fingerprint the whole result, not only the rendered rows: two results with
+  //! the same footer are the same result. The sum over the row hashes is
+  //! independent of the row order (which is arbitrary without ORDER BY) while
+  //! it keeps counting duplicate rows.
+  void HashChunk(duckdb::DataChunk& chunk) {
+    for (idx_t r = 0; r < chunk.size(); r++) {
+      duckdb::hash_t row_hash = 0;
+      for (idx_t c = 0; c < chunk.ColumnCount(); c++) {
+        auto& vector = chunk.data[c];
+        duckdb::hash_t value_hash;
+        if (duckdb::FlatVector::IsNull(vector, r)) {
+          value_hash = NULL_HASH;
+        } else {
+          auto& str = duckdb::FlatVector::GetData<duckdb::string_t>(vector)[r];
+          value_hash = duckdb::Hash(str.GetData(), str.GetSize());
+        }
+        // positional mix, so that swapping two columns changes the hash
+        row_hash = duckdb::Hash<uint64_t>(row_hash ^ value_hash);
+      }
+      result_hash += row_hash;
+    }
+  }
 
-	std::string FormatRow(RowData &row) {
-		std::string line = GetRowStart();
-		for (idx_t c = 0; c < row.data.size(); c++) {
-			if (c > 0) {
-				line += GetColumnSeparator();
-			}
-			line += row.data[c].AsView();
-		}
-		line += GetRowSeparator();
-		return line;
-	}
+  std::string FormatRow(RowData& row) {
+    std::string line = GetRowStart();
+    for (idx_t c = 0; c < row.data.size(); c++) {
+      if (c > 0) {
+        line += GetColumnSeparator();
+      }
+      line += row.data[c].AsView();
+    }
+    line += GetRowSeparator();
+    return line;
+  }
 
-	bool HasConvertValue() override {
-		return true;
-	}
+  bool HasConvertValue() override { return true; }
 
-	//! Whether a cell exceeds max_cell_width; sets `cut` to the byte offset of the first character past it
-	bool ExceedsCellWidth(const char *value, idx_t str_len, idx_t &cut, idx_t &char_count) {
-		if (!compact || max_cell_width == 0) {
-			return false;
-		}
-		char_count = 0;
-		cut = str_len;
-		for (idx_t i = 0; i < str_len; i++) {
-			if (irs::utf8_utils::IsContinuation(value[i])) {
-				continue; // UTF-8 continuation byte
-			}
-			if (char_count == max_cell_width) {
-				cut = i;
-			}
-			char_count++;
-		}
-		return char_count > max_cell_width;
-	}
+  //! Whether a cell exceeds max_cell_width; sets `cut` to the byte offset of
+  //! the first character past it
+  bool ExceedsCellWidth(const char* value, idx_t str_len, idx_t& cut,
+                        idx_t& char_count) {
+    if (!compact || max_cell_width == 0) {
+      return false;
+    }
+    char_count = 0;
+    cut = str_len;
+    for (idx_t i = 0; i < str_len; i++) {
+      if (irs::utf8_utils::IsContinuation(value[i])) {
+        continue;  // UTF-8 continuation byte
+      }
+      if (char_count == max_cell_width) {
+        cut = i;
+      }
+      char_count++;
+    }
+    return char_count > max_cell_width;
+  }
 
-	bool ShouldConvertValue(const char *value, idx_t str_len) override {
-		idx_t cut, char_count;
-		if (ExceedsCellWidth(value, str_len, cut, char_count)) {
-			return true;
-		}
-		for (idx_t i = 0; i < str_len; i++) {
-			if (value[i] == '|') {
-				return true;
-			}
-		}
-		return false;
-	}
+  bool ShouldConvertValue(const char* value, idx_t str_len) override {
+    idx_t cut, char_count;
+    if (ExceedsCellWidth(value, str_len, cut, char_count)) {
+      return true;
+    }
+    for (idx_t i = 0; i < str_len; i++) {
+      if (value[i] == '|') {
+        return true;
+      }
+    }
+    return false;
+  }
 
-	std::string ConvertValue(const char *value, idx_t str_len) override {
-		// cut an over-long cell, but say so: a reader cannot tell a cut value from a short one otherwise
-		idx_t cut, char_count;
-		const bool exceeds = ExceedsCellWidth(value, str_len, cut, char_count);
-		if (exceeds) {
-			str_len = cut;
-		}
-		// when rendering for markdown we need to escape pipes
-		const std::string_view text(value, str_len);
-		auto result = absl::StrReplaceAll(text, {{"|", "\\|"}});
-		if (exceeds) {
-			absl::StrAppend(&result, "…(+", char_count - max_cell_width, " chars)");
-		}
-		return result;
-	}
+  std::string ConvertValue(const char* value, idx_t str_len) override {
+    // cut an over-long cell, but say so: a reader cannot tell a cut value from
+    // a short one otherwise
+    idx_t cut, char_count;
+    const bool exceeds = ExceedsCellWidth(value, str_len, cut, char_count);
+    if (exceeds) {
+      str_len = cut;
+    }
+    // when rendering for markdown we need to escape pipes
+    const std::string_view text(value, str_len);
+    auto result = absl::StrReplaceAll(text, {{"|", "\\|"}});
+    if (exceeds) {
+      absl::StrAppend(&result, "\u2026(+", char_count - max_cell_width,
+                      " chars)");
+    }
+    return result;
+  }
 
-	std::unique_ptr<duckdb::DataChunk> ConvertChunk(duckdb::DataChunk &chunk) override {
-		auto varchar_chunk = ColumnRenderer::ConvertChunk(chunk);
-		if (compact) {
-			// fingerprint the values before they are cut or escaped for rendering
-			HashChunk(*varchar_chunk);
-		}
-		return varchar_chunk;
-	}
+  std::unique_ptr<duckdb::DataChunk> ConvertChunk(
+    duckdb::DataChunk& chunk) override {
+    auto varchar_chunk = ColumnRenderer::ConvertChunk(chunk);
+    if (compact) {
+      // fingerprint the values before they are cut or escaped for rendering
+      HashChunk(*varchar_chunk);
+    }
+    return varchar_chunk;
+  }
 
-	void RenderHeader(PrintStream &out, ResultMetadata &result) override {
-		auto column_count = result.ColumnCount();
-		out.Print(GetRowStart());
-		for (idx_t c = 0; c < column_count; c++) {
-			if (c > 0) {
-				out.Print(GetColumnSeparator());
-			}
-			if (compact) {
-				auto &type = result.types[c];
-				// the NULL type renders quoted (to not read as the keyword) - the header is not SQL
-				auto type_name = type.id() == duckdb::LogicalTypeId::SQLNULL ? "NULL" : type.ToString();
-				out.Print(absl::StrCat(result.column_names[c], ":", type_name));
-			} else {
-				out.RenderAlignedValue(result.column_names[c], column_width[c]);
-			}
-		}
-		out.Print(GetRowSeparator());
-		PrintMarkdownSeparator(out, column_count, "|", result.types, column_width);
-	}
+  void RenderHeader(PrintStream& out, ResultMetadata& result) override {
+    auto column_count = result.ColumnCount();
+    out.Print(GetRowStart());
+    for (idx_t c = 0; c < column_count; c++) {
+      if (c > 0) {
+        out.Print(GetColumnSeparator());
+      }
+      if (compact) {
+        auto& type = result.types[c];
+        // the NULL type renders quoted (to not read as the keyword) - the
+        // header is not SQL
+        auto type_name = type.id() == duckdb::LogicalTypeId::SQLNULL
+                           ? "NULL"
+                           : type.ToString();
+        out.Print(absl::StrCat(result.column_names[c], ":", type_name));
+      } else {
+        out.RenderAlignedValue(result.column_names[c], column_width[c]);
+      }
+    }
+    out.Print(GetRowSeparator());
+    PrintMarkdownSeparator(out, column_count, "|", result.types, column_width);
+  }
 
-	void PrintMarkdownSeparator(PrintStream &out, idx_t nArg, const char *zSep,
-	                            const std::vector<duckdb::LogicalType> &colTypes, const std::vector<idx_t> &actualWidth) {
-		if (nArg > 0) {
-			for (idx_t i = 0; i < nArg; i++) {
-				out.Print(zSep);
-				if (colTypes[i].IsNumeric() && !compact) {
-					// right-align numerics in tables
-					out.PrintDashes(actualWidth[i] + 1);
-					out.Print(":");
-				} else {
-					out.PrintDashes(std::max<idx_t>(actualWidth[i] + 2, 3));
-				}
-			}
-			out.Print(zSep);
-		}
-		out.Print("\n");
-	}
+  void PrintMarkdownSeparator(PrintStream& out, idx_t nArg, const char* zSep,
+                              const std::vector<duckdb::LogicalType>& colTypes,
+                              const std::vector<idx_t>& actualWidth) {
+    if (nArg > 0) {
+      for (idx_t i = 0; i < nArg; i++) {
+        out.Print(zSep);
+        if (colTypes[i].IsNumeric() && !compact) {
+          // right-align numerics in tables
+          out.PrintDashes(actualWidth[i] + 1);
+          out.Print(":");
+        } else {
+          out.PrintDashes(std::max<idx_t>(actualWidth[i] + 2, 3));
+        }
+      }
+      out.Print(zSep);
+    }
+    out.Print("\n");
+  }
 
-	const char *GetColumnSeparator() override {
-		return " | ";
-	}
-	const char *GetRowSeparator() override {
-		return " |\n";
-	}
-	const char *GetRowStart() override {
-		return "| ";
-	}
+  const char* GetColumnSeparator() override { return " | "; }
+  const char* GetRowSeparator() override { return " |\n"; }
+  const char* GetRowStart() override { return "| "; }
 
-	bool ShouldUsePager(RenderingQueryResult &result, PagerMode global_mode) override {
-		// this mode never uses the pager in automatic mode
-		return global_mode == PagerMode::PAGER_ON;
-	}
+  bool ShouldUsePager(RenderingQueryResult& result,
+                      PagerMode global_mode) override {
+    // this mode never uses the pager in automatic mode
+    return global_mode == PagerMode::PAGER_ON;
+  }
 
-private:
-	//! Hash of a NULL cell, distinct from any string's hash
-	static constexpr duckdb::hash_t NULL_HASH = 0x9E3779B97F4A7C15ULL;
-	//! How many rows past the cap are still read (counted and hashed) before the query is stopped
-	static constexpr idx_t LOOKAHEAD_ROWS = 100000;
-	//! How many first and last rows a result that exceeds the cap is sampled to (each side)
-	static constexpr idx_t SAMPLE_ROWS = 20;
+ private:
+  //! Hash of a NULL cell, distinct from any string's hash
+  static constexpr duckdb::hash_t NULL_HASH = 0x9E3779B97F4A7C15ULL;
+  //! How many rows past the cap are still read (counted and hashed) before the
+  //! query is stopped
+  static constexpr idx_t LOOKAHEAD_ROWS = 100000;
+  //! How many first and last rows a result that exceeds the cap is sampled to
+  //! (each side)
+  static constexpr idx_t SAMPLE_ROWS = 20;
 
-	bool compact;
-	idx_t max_rows;
-	idx_t max_bytes;
-	idx_t max_cell_width;
-	idx_t row_count = 0;
-	idx_t head_rows = 0;
-	idx_t tail_rows = 0;
-	bool complete = true;
-	const char *cap_hint = "";
-	duckdb::hash_t result_hash = 0;
+  bool compact;
+  idx_t max_rows;
+  idx_t max_bytes;
+  idx_t max_cell_width;
+  idx_t row_count = 0;
+  idx_t head_rows = 0;
+  idx_t tail_rows = 0;
+  bool complete = true;
+  const char* cap_hint = "";
+  duckdb::hash_t result_hash = 0;
 };
 
 /*
@@ -943,1091 +976,1111 @@ private:
 ** the center.  The characters are here identified by the numbers of
 ** their corresponding lines.
 */
-#define BOX_24   "\342\224\200" /* U+2500 --- */
-#define BOX_13   "\342\224\202" /* U+2502  |  */
-#define BOX_23   "\342\224\214" /* U+250c  ,- */
-#define BOX_34   "\342\224\220" /* U+2510 -,  */
-#define BOX_12   "\342\224\224" /* U+2514  '- */
-#define BOX_14   "\342\224\230" /* U+2518 -'  */
-#define BOX_123  "\342\224\234" /* U+251c  |- */
-#define BOX_134  "\342\224\244" /* U+2524 -|  */
-#define BOX_234  "\342\224\254" /* U+252c -,- */
-#define BOX_124  "\342\224\264" /* U+2534 -'- */
+#define BOX_24 "\342\224\200"   /* U+2500 --- */
+#define BOX_13 "\342\224\202"   /* U+2502  |  */
+#define BOX_23 "\342\224\214"   /* U+250c  ,- */
+#define BOX_34 "\342\224\220"   /* U+2510 -,  */
+#define BOX_12 "\342\224\224"   /* U+2514  '- */
+#define BOX_14 "\342\224\230"   /* U+2518 -'  */
+#define BOX_123 "\342\224\234"  /* U+251c  |- */
+#define BOX_134 "\342\224\244"  /* U+2524 -|  */
+#define BOX_234 "\342\224\254"  /* U+252c -,- */
+#define BOX_124 "\342\224\264"  /* U+2534 -'- */
 #define BOX_1234 "\342\224\274" /* U+253c -|- */
 
 class ModeBoxRenderer : public ColumnRenderer {
-public:
-	explicit ModeBoxRenderer(ShellState &state) : ColumnRenderer(state) {
-	}
+ public:
+  explicit ModeBoxRenderer(ShellState& state) : ColumnRenderer(state) {}
 
-	bool HasConvertValue() override {
-		return true;
-	}
+  bool HasConvertValue() override { return true; }
 
-	bool ShouldConvertValue(const char *value, idx_t str_len) override {
-		for (idx_t i = 0; i < str_len; i++) {
-			if (value[i] == '\n') {
-				return true;
-			}
-		}
-		return false;
-	}
+  bool ShouldConvertValue(const char* value, idx_t str_len) override {
+    for (idx_t i = 0; i < str_len; i++) {
+      if (value[i] == '\n') {
+        return true;
+      }
+    }
+    return false;
+  }
 
-	std::string ConvertValue(const char *value, idx_t str_len) override {
-		return absl::StrReplaceAll(std::string_view(value, str_len), {{"\n", "\\n"}});
-	}
+  std::string ConvertValue(const char* value, idx_t str_len) override {
+    return absl::StrReplaceAll(std::string_view(value, str_len),
+                               {{"\n", "\\n"}});
+  }
 
-	void RenderHeader(PrintStream &out, ResultMetadata &result) override {
-		auto column_count = result.ColumnCount();
-		PrintBoxRowSeparator(out, column_count, BOX_23, BOX_234, BOX_34, column_width);
-		out.Print(BOX_13 " ");
-		for (idx_t c = 0; c < column_count; c++) {
-			out.RenderAlignedValue(result.column_names[c], column_width[c]);
-			out.Print(c == column_count - 1 ? " " BOX_13 "\n" : " " BOX_13 " ");
-		}
-		PrintBoxRowSeparator(out, column_count, BOX_123, BOX_1234, BOX_134, column_width);
-	}
+  void RenderHeader(PrintStream& out, ResultMetadata& result) override {
+    auto column_count = result.ColumnCount();
+    PrintBoxRowSeparator(out, column_count, BOX_23, BOX_234, BOX_34,
+                         column_width);
+    out.Print(BOX_13 " ");
+    for (idx_t c = 0; c < column_count; c++) {
+      out.RenderAlignedValue(result.column_names[c], column_width[c]);
+      out.Print(c == column_count - 1 ? " " BOX_13 "\n" : " " BOX_13 " ");
+    }
+    PrintBoxRowSeparator(out, column_count, BOX_123, BOX_1234, BOX_134,
+                         column_width);
+  }
 
-	void RenderFooter(PrintStream &out, ResultMetadata &result) override {
-		auto column_count = result.ColumnCount();
-		PrintBoxRowSeparator(out, column_count, BOX_12, BOX_124, BOX_14, column_width);
-	}
+  void RenderFooter(PrintStream& out, ResultMetadata& result) override {
+    auto column_count = result.ColumnCount();
+    PrintBoxRowSeparator(out, column_count, BOX_12, BOX_124, BOX_14,
+                         column_width);
+  }
 
-	const char *GetColumnSeparator() override {
-		return " " BOX_13 " ";
-	}
-	const char *GetRowSeparator() override {
-		return " " BOX_13 "\n";
-	}
-	const char *GetRowStart() override {
-		return BOX_13 " ";
-	}
+  const char* GetColumnSeparator() override { return " " BOX_13 " "; }
+  const char* GetRowSeparator() override { return " " BOX_13 "\n"; }
+  const char* GetRowStart() override { return BOX_13 " "; }
 
-private:
-	/* Draw horizontal line N characters long using unicode box
-	** characters
-	*/
-	void PrintBoxLine(PrintStream &out, idx_t N) {
-		std::string box_line;
-		for (idx_t i = 0; i < N; i++) {
-			box_line += BOX_24;
-		}
-		out.Print(box_line);
-	}
+ private:
+  /* Draw horizontal line N characters long using unicode box
+  ** characters
+  */
+  void PrintBoxLine(PrintStream& out, idx_t N) {
+    std::string box_line;
+    for (idx_t i = 0; i < N; i++) {
+      box_line += BOX_24;
+    }
+    out.Print(box_line);
+  }
 
-	/*
-	** Draw a horizontal separator for a RenderMode::Box table.
-	*/
-	void PrintBoxRowSeparator(PrintStream &out, idx_t nArg, const char *zSep1, const char *zSep2, const char *zSep3,
-	                          const std::vector<idx_t> &actualWidth) {
-		idx_t i;
-		if (nArg > 0) {
-			out.Print(zSep1);
-			PrintBoxLine(out, actualWidth[0] + 2);
-			for (i = 1; i < nArg; i++) {
-				out.Print(zSep2);
-				PrintBoxLine(out, actualWidth[i] + 2);
-			}
-			out.Print(zSep3);
-		}
-		out.Print("\n");
-	}
+  /*
+  ** Draw a horizontal separator for a RenderMode::Box table.
+  */
+  void PrintBoxRowSeparator(PrintStream& out, idx_t nArg, const char* zSep1,
+                            const char* zSep2, const char* zSep3,
+                            const std::vector<idx_t>& actualWidth) {
+    idx_t i;
+    if (nArg > 0) {
+      out.Print(zSep1);
+      PrintBoxLine(out, actualWidth[0] + 2);
+      for (i = 1; i < nArg; i++) {
+        out.Print(zSep2);
+        PrintBoxLine(out, actualWidth[i] + 2);
+      }
+      out.Print(zSep3);
+    }
+    out.Print("\n");
+  }
 };
 
 class ModeLatexRenderer : public ColumnRenderer {
-public:
-	explicit ModeLatexRenderer(ShellState &state) : ColumnRenderer(state) {
-	}
+ public:
+  explicit ModeLatexRenderer(ShellState& state) : ColumnRenderer(state) {}
 
-	void RenderHeader(PrintStream &out, ResultMetadata &result) override {
-		auto column_count = result.ColumnCount();
+  void RenderHeader(PrintStream& out, ResultMetadata& result) override {
+    auto column_count = result.ColumnCount();
 
-		out.Print("\\begin{tabular}{|");
-		for (idx_t i = 0; i < column_count; i++) {
-			if (state.ColumnTypeIsInteger(result.type_names[i].c_str())) {
-				out.Print("r");
-			} else {
-				out.Print("l");
-			}
-		}
-		out.Print("|}\n");
-		out.Print("\\hline\n");
-		for (idx_t c = 0; c < column_count; c++) {
-			out.RenderAlignedValue(result.column_names[c], column_width[c]);
-			out.Print(c == column_count - 1 ? GetRowSeparator() : GetColumnSeparator());
-		}
-		out.Print("\\hline\n");
-	}
+    out.Print("\\begin{tabular}{|");
+    for (idx_t i = 0; i < column_count; i++) {
+      if (state.ColumnTypeIsInteger(result.type_names[i].c_str())) {
+        out.Print("r");
+      } else {
+        out.Print("l");
+      }
+    }
+    out.Print("|}\n");
+    out.Print("\\hline\n");
+    for (idx_t c = 0; c < column_count; c++) {
+      out.RenderAlignedValue(result.column_names[c], column_width[c]);
+      out.Print(c == column_count - 1 ? GetRowSeparator()
+                                      : GetColumnSeparator());
+    }
+    out.Print("\\hline\n");
+  }
 
-	void RenderFooter(PrintStream &out, ResultMetadata &) override {
-		out.Print("\\hline\n");
-		out.Print("\\end{tabular}\n");
-	}
+  void RenderFooter(PrintStream& out, ResultMetadata&) override {
+    out.Print("\\hline\n");
+    out.Print("\\end{tabular}\n");
+  }
 
-	const char *GetColumnSeparator() override {
-		return " & ";
-	}
-	const char *GetRowSeparator() override {
-		return " \\\\\n";
-	}
+  const char* GetColumnSeparator() override { return " & "; }
+  const char* GetRowSeparator() override { return " \\\\\n"; }
 
-	bool ShouldUsePager(RenderingQueryResult &result, PagerMode global_mode) override {
-		// this mode never uses the pager in automatic mode
-		return global_mode == PagerMode::PAGER_ON;
-	}
+  bool ShouldUsePager(RenderingQueryResult& result,
+                      PagerMode global_mode) override {
+    // this mode never uses the pager in automatic mode
+    return global_mode == PagerMode::PAGER_ON;
+  }
 };
 
 //===--------------------------------------------------------------------===//
 // Row Renderers
 //===--------------------------------------------------------------------===//
-RowRenderer::RowRenderer(ShellState &state) : ShellRenderer(state) {
-}
+RowRenderer::RowRenderer(ShellState& state) : ShellRenderer(state) {}
 
-void RowRenderer::RenderHeader(PrintStream &out, ResultMetadata &result) {
-}
+void RowRenderer::RenderHeader(PrintStream& out, ResultMetadata& result) {}
 
 struct WidthMeasuringStream : public PrintStream {
-public:
-	explicit WidthMeasuringStream(ShellState &state) : PrintStream(state) {
-	}
+ public:
+  explicit WidthMeasuringStream(ShellState& state) : PrintStream(state) {}
 
-	void ProcessCharacter(char c) {
-		if (c == '\r') {
-			return;
-		}
-		if (c == '\n') {
-			// newline - compute the render width of the current line and reset
-			auto render_width = state.RenderLength(output);
-			if (render_width > max_width) {
-				max_width = render_width;
-			}
-			output.clear();
-			return;
-		}
-		output += c;
-	}
+  void ProcessCharacter(char c) {
+    if (c == '\r') {
+      return;
+    }
+    if (c == '\n') {
+      // newline - compute the render width of the current line and reset
+      auto render_width = state.RenderLength(output);
+      if (render_width > max_width) {
+        max_width = render_width;
+      }
+      output.clear();
+      return;
+    }
+    output += c;
+  }
 
-	void MeasureText(const char *str, idx_t str_len) {
-		for (idx_t i = 0; i < str_len; i++) {
-			auto c = str[i];
-			ProcessCharacter(c);
-		}
-	}
-	void Print(const std::string &str) override {
-		MeasureText(str.c_str(), str.size());
-	}
-	void Print(duckdb::string_t str) override {
-		MeasureText(str.GetData(), str.GetSize());
-	}
-	void Print(const char *str) override {
-		for (idx_t i = 0; str[i]; i++) {
-			auto c = str[i];
-			ProcessCharacter(c);
-		}
-	}
-	void SetBinaryMode() override {
-	}
-	void SetTextMode() override {
-	}
-	bool SupportsHighlight() override {
-		return false;
-	}
+  void MeasureText(const char* str, idx_t str_len) {
+    for (idx_t i = 0; i < str_len; i++) {
+      auto c = str[i];
+      ProcessCharacter(c);
+    }
+  }
+  void Print(const std::string& str) override {
+    MeasureText(str.c_str(), str.size());
+  }
+  void Print(duckdb::string_t str) override {
+    MeasureText(str.GetData(), str.GetSize());
+  }
+  void Print(const char* str) override {
+    for (idx_t i = 0; str[i]; i++) {
+      auto c = str[i];
+      ProcessCharacter(c);
+    }
+  }
+  void SetBinaryMode() override {}
+  void SetTextMode() override {}
+  bool SupportsHighlight() override { return false; }
 
-	std::string output;
-	idx_t max_width = 0;
+  std::string output;
+  idx_t max_width = 0;
 };
 
-bool RowRenderer::ShouldUsePager(RenderingQueryResult &result, PagerMode global_mode) {
-	if (global_mode == PagerMode::PAGER_ON) {
-		return true;
-	}
-	// fetch data until we have either fetched more than the pager min, or we have exhausted the data
-	while (result.loaded_row_count < state.pager_min_rows && result.TryConvertChunk()) {
-	}
-	if (result.loaded_row_count >= state.pager_min_rows) {
-		// rows exceed min rows
-		return true;
-	}
-	D_ASSERT(result.exhausted_result);
-	// figure out how wide the result would be when rendered
-	WidthMeasuringStream stream(state);
-	// make a copy of the result to avoid consuming it
-	RenderQueryResult(stream, state, result);
+bool RowRenderer::ShouldUsePager(RenderingQueryResult& result,
+                                 PagerMode global_mode) {
+  if (global_mode == PagerMode::PAGER_ON) {
+    return true;
+  }
+  // fetch data until we have either fetched more than the pager min, or we have
+  // exhausted the data
+  while (result.loaded_row_count < state.pager_min_rows &&
+         result.TryConvertChunk()) {
+  }
+  if (result.loaded_row_count >= state.pager_min_rows) {
+    // rows exceed min rows
+    return true;
+  }
+  D_ASSERT(result.exhausted_result);
+  // figure out how wide the result would be when rendered
+  WidthMeasuringStream stream(state);
+  // make a copy of the result to avoid consuming it
+  RenderQueryResult(stream, state, result);
 
-	idx_t max_render_width = state.GetMaxRenderWidth();
-	if (stream.max_width > max_render_width) {
-		return true;
-	}
-	return false;
+  idx_t max_render_width = state.GetMaxRenderWidth();
+  if (stream.max_width > max_render_width) {
+    return true;
+  }
+  return false;
 }
 
 class ModeLineRenderer : public RowRenderer {
-public:
-	explicit ModeLineRenderer(ShellState &state) : RowRenderer(state) {
-	}
+ public:
+  explicit ModeLineRenderer(ShellState& state) : RowRenderer(state) {}
 
-	void RenderHeader(PrintStream &out, ResultMetadata &result) override {
-		auto &col_names = result.column_names;
-		// determine the render width by going over the column names
-		header_width = 5;
-		for (idx_t i = 0; i < col_names.size(); i++) {
-			auto len = col_names[i].size();
-			if (len > header_width) {
-				header_width = len;
-			}
-		}
-	}
+  void RenderHeader(PrintStream& out, ResultMetadata& result) override {
+    auto& col_names = result.column_names;
+    // determine the render width by going over the column names
+    header_width = 5;
+    for (idx_t i = 0; i < col_names.size(); i++) {
+      auto len = col_names[i].size();
+      if (len > header_width) {
+        header_width = len;
+      }
+    }
+  }
 
-	void RenderRow(PrintStream &out, ResultMetadata &result, RowData &row) override {
-		if (row.row_index > 0) {
-			out.Print(state.rowSeparator);
-		}
-		auto &data = row.data;
-		auto &col_names = result.column_names;
-		for (idx_t i = 0; i < data.size(); i++) {
-			idx_t space_count = header_width - col_names[i].size();
-			if (space_count > 0) {
-				out.Print(std::string(space_count, ' '));
-			}
-			out.Print(col_names[i]);
-			out.Print(" = ");
-			out.Print(data[i]);
-			out.Print(state.rowSeparator);
-		}
-	}
+  void RenderRow(PrintStream& out, ResultMetadata& result,
+                 RowData& row) override {
+    if (row.row_index > 0) {
+      out.Print(state.rowSeparator);
+    }
+    auto& data = row.data;
+    auto& col_names = result.column_names;
+    for (idx_t i = 0; i < data.size(); i++) {
+      idx_t space_count = header_width - col_names[i].size();
+      if (space_count > 0) {
+        out.Print(std::string(space_count, ' '));
+      }
+      out.Print(col_names[i]);
+      out.Print(" = ");
+      out.Print(data[i]);
+      out.Print(state.rowSeparator);
+    }
+  }
 
-	idx_t header_width = 0;
+  idx_t header_width = 0;
 };
 
 class ModeExplainRenderer : public RowRenderer {
-public:
-	explicit ModeExplainRenderer(ShellState &state) : RowRenderer(state) {
-	}
+ public:
+  explicit ModeExplainRenderer(ShellState& state) : RowRenderer(state) {}
 
-	void RenderRow(PrintStream &out, ResultMetadata &result, RowData &row) override {
-		auto &data = row.data;
-		out.Print(data.back());
-		const auto plan = data.back().AsView();
-		if (!plan.empty() && plan.back() != '\n') {
-			out.Print("\n");
-		}
-		printed_plan = printed_plan || !plan.empty();
-	}
+  void RenderRow(PrintStream& out, ResultMetadata& result,
+                 RowData& row) override {
+    auto& data = row.data;
+    out.Print(data.back());
+    const auto plan = data.back().AsView();
+    if (!plan.empty() && plan.back() != '\n') {
+      out.Print("\n");
+    }
+    printed_plan = printed_plan || !plan.empty();
+  }
 
-	void RenderFooter(PrintStream &out, ResultMetadata &result) override {
-		// after EXPLAIN ANALYZE (interactive), point users at the full (expanded) tree when the pretty tree folded
-		// low-impact operators, and always at the ".web" command which opens the profile in a browser.
-		// (skip it for EXPLAIN ANALYZE (FORMAT WEB), whose result value is empty and which already opened the profile)
-		if (out.SupportsHighlight() && state.stdin_is_interactive && state.stdout_is_console && printed_plan &&
-		    state.last_explain_analyze) {
-			std::string hint = state.last_explain_hid_content
-			                  ? "\ntype .last to show the full tree, .web to open it in a browser\n"
-			                  : "\ntype .web to open the query profile in a browser\n";
-			ShellHighlight highlight(state);
-			highlight.PrintText(hint, PrintOutput::STDOUT, HighlightElementType::FOOTER);
-		}
-	}
+  void RenderFooter(PrintStream& out, ResultMetadata& result) override {
+    // after EXPLAIN ANALYZE (interactive), point users at the full (expanded)
+    // tree when the pretty tree folded low-impact operators, and always at the
+    // ".web" command which opens the profile in a browser. (skip it for EXPLAIN
+    // ANALYZE (FORMAT WEB), whose result value is empty and which already
+    // opened the profile)
+    if (out.SupportsHighlight() && state.stdin_is_interactive &&
+        state.stdout_is_console && printed_plan && state.last_explain_analyze) {
+      std::string hint =
+        state.last_explain_hid_content
+          ? "\ntype .last to show the full tree, .web to open it in a browser\n"
+          : "\ntype .web to open the query profile in a browser\n";
+      ShellHighlight highlight(state);
+      highlight.PrintText(hint, PrintOutput::STDOUT,
+                          HighlightElementType::FOOTER);
+    }
+  }
 
-	bool RequireMaterializedResult() const override {
-		return true;
-	}
-	bool ShouldUsePager(RenderingQueryResult &result, PagerMode global_mode) override {
-		if (global_mode == PagerMode::PAGER_ON) {
-			return true;
-		}
-		// load the (materialized) result so we can measure the rendered tree height
-		while (result.TryConvertChunk()) {
-		}
-		idx_t row_count = 0;
-		for (auto &chunk : result.chunks) {
-			auto &plan_vector = chunk->data.back();
-			auto string_data = duckdb::FlatVector::GetData<duckdb::string_t>(plan_vector);
-			for (idx_t r = 0; r < chunk->size(); r++) {
-				if (duckdb::FlatVector::IsNull(plan_vector, r)) {
-					continue;
-				}
-				auto size = string_data[r].GetSize();
-				auto text = string_data[r].GetData();
-				for (idx_t s_idx = 0; s_idx < size; s_idx++) {
-					if (text[s_idx] == '\n') {
-						row_count++;
-					}
-				}
-				if (size > 0 && text[size - 1] != '\n') {
-					row_count++;
-				}
-			}
-		}
-		// page the tree when it does not fit on the screen (too tall, or too wide for the terminal)
-		return state.ShouldUsePagerForSize(row_count, state.last_explain_width);
-	}
+  bool RequireMaterializedResult() const override { return true; }
+  bool ShouldUsePager(RenderingQueryResult& result,
+                      PagerMode global_mode) override {
+    if (global_mode == PagerMode::PAGER_ON) {
+      return true;
+    }
+    // load the (materialized) result so we can measure the rendered tree height
+    while (result.TryConvertChunk()) {
+    }
+    idx_t row_count = 0;
+    for (auto& chunk : result.chunks) {
+      auto& plan_vector = chunk->data.back();
+      auto string_data =
+        duckdb::FlatVector::GetData<duckdb::string_t>(plan_vector);
+      for (idx_t r = 0; r < chunk->size(); r++) {
+        if (duckdb::FlatVector::IsNull(plan_vector, r)) {
+          continue;
+        }
+        auto size = string_data[r].GetSize();
+        auto text = string_data[r].GetData();
+        for (idx_t s_idx = 0; s_idx < size; s_idx++) {
+          if (text[s_idx] == '\n') {
+            row_count++;
+          }
+        }
+        if (size > 0 && text[size - 1] != '\n') {
+          row_count++;
+        }
+      }
+    }
+    // page the tree when it does not fit on the screen (too tall, or too wide
+    // for the terminal)
+    return state.ShouldUsePagerForSize(row_count, state.last_explain_width);
+  }
 
-private:
-	bool printed_plan = false;
+ private:
+  bool printed_plan = false;
 };
 
 class ModeListRenderer : public RowRenderer {
-public:
-	explicit ModeListRenderer(ShellState &state) : RowRenderer(state) {
-	}
+ public:
+  explicit ModeListRenderer(ShellState& state) : RowRenderer(state) {}
 
-	void RenderHeader(PrintStream &out, ResultMetadata &result) override {
-		if (!show_header) {
-			return;
-		}
-		auto &col_names = result.column_names;
-		for (idx_t i = 0; i < col_names.size(); i++) {
-			if (i > 0) {
-				out.Print(col_sep);
-			}
-			out.Print(col_names[i]);
-		}
-		out.Print(row_sep);
-	}
+  void RenderHeader(PrintStream& out, ResultMetadata& result) override {
+    if (!show_header) {
+      return;
+    }
+    auto& col_names = result.column_names;
+    for (idx_t i = 0; i < col_names.size(); i++) {
+      if (i > 0) {
+        out.Print(col_sep);
+      }
+      out.Print(col_names[i]);
+    }
+    out.Print(row_sep);
+  }
 
-	void RenderRow(PrintStream &out, ResultMetadata &result, RowData &row) override {
-		auto &data = row.data;
-		for (idx_t i = 0; i < data.size(); i++) {
-			if (i > 0) {
-				out.Print(col_sep);
-			}
-			out.Print(data[i]);
-		}
-		out.Print(row_sep);
-	}
+  void RenderRow(PrintStream& out, ResultMetadata& result,
+                 RowData& row) override {
+    auto& data = row.data;
+    for (idx_t i = 0; i < data.size(); i++) {
+      if (i > 0) {
+        out.Print(col_sep);
+      }
+      out.Print(data[i]);
+    }
+    out.Print(row_sep);
+  }
 };
 
 static const duckdb::EntityEscaper HTML_ESCAPER("&<>\"'", "&#39;");
 
 class ModeHtmlRenderer : public RowRenderer {
-public:
-	explicit ModeHtmlRenderer(ShellState &state) : RowRenderer(state) {
-	}
+ public:
+  explicit ModeHtmlRenderer(ShellState& state) : RowRenderer(state) {}
 
-	void RenderHeader(PrintStream &out, ResultMetadata &result) override {
-		if (!show_header) {
-			return;
-		}
-		auto &col_names = result.column_names;
-		out.Print("<tr>");
-		for (idx_t i = 0; i < col_names.size(); i++) {
-			out.Print("<th>");
-			out.Print(HTML_ESCAPER.Escaped(col_names[i]));
-			out.Print("</th>\n");
-		}
-		out.Print("</tr>\n");
-	}
+  void RenderHeader(PrintStream& out, ResultMetadata& result) override {
+    if (!show_header) {
+      return;
+    }
+    auto& col_names = result.column_names;
+    out.Print("<tr>");
+    for (idx_t i = 0; i < col_names.size(); i++) {
+      out.Print("<th>");
+      out.Print(HTML_ESCAPER.Escaped(col_names[i]));
+      out.Print("</th>\n");
+    }
+    out.Print("</tr>\n");
+  }
 
-	void RenderRow(PrintStream &out, ResultMetadata &result, RowData &row) override {
-		auto &data = row.data;
-		out.Print("<tr>");
-		for (idx_t i = 0; i < data.size(); i++) {
-			out.Print("<td>");
-			out.Print(HTML_ESCAPER.Escaped(data[i].AsView()));
-			out.Print("</td>\n");
-		}
-		out.Print("</tr>\n");
-	}
+  void RenderRow(PrintStream& out, ResultMetadata& result,
+                 RowData& row) override {
+    auto& data = row.data;
+    out.Print("<tr>");
+    for (idx_t i = 0; i < data.size(); i++) {
+      out.Print("<td>");
+      out.Print(HTML_ESCAPER.Escaped(data[i].AsView()));
+      out.Print("</td>\n");
+    }
+    out.Print("</tr>\n");
+  }
 
-	bool ShouldUsePager(RenderingQueryResult &result, PagerMode global_mode) override {
-		// this mode never uses the pager in automatic mode
-		return global_mode == PagerMode::PAGER_ON;
-	}
+  bool ShouldUsePager(RenderingQueryResult& result,
+                      PagerMode global_mode) override {
+    // this mode never uses the pager in automatic mode
+    return global_mode == PagerMode::PAGER_ON;
+  }
 };
 
 class ModeTclRenderer : public RowRenderer {
-public:
-	explicit ModeTclRenderer(ShellState &state) : RowRenderer(state) {
-	}
+ public:
+  explicit ModeTclRenderer(ShellState& state) : RowRenderer(state) {}
 
-	void RenderHeader(PrintStream &out, ResultMetadata &result) override {
-		if (!show_header) {
-			return;
-		}
-		auto &col_names = result.column_names;
-		for (idx_t i = 0; i < col_names.size(); i++) {
-			if (i > 0) {
-				out.Print(col_sep);
-			}
-			out.Print(state.EscapeCString(col_names[i]));
-		}
-		out.Print(row_sep);
-	}
+  void RenderHeader(PrintStream& out, ResultMetadata& result) override {
+    if (!show_header) {
+      return;
+    }
+    auto& col_names = result.column_names;
+    for (idx_t i = 0; i < col_names.size(); i++) {
+      if (i > 0) {
+        out.Print(col_sep);
+      }
+      out.Print(state.EscapeCString(col_names[i]));
+    }
+    out.Print(row_sep);
+  }
 
-	void RenderRow(PrintStream &out, ResultMetadata &result, RowData &row) override {
-		auto &data = row.data;
-		for (idx_t i = 0; i < data.size(); i++) {
-			if (i > 0) {
-				out.Print(col_sep);
-			}
-			out.Print(state.EscapeCString(data[i].AsView()));
-		}
-		out.Print(row_sep);
-	}
+  void RenderRow(PrintStream& out, ResultMetadata& result,
+                 RowData& row) override {
+    auto& data = row.data;
+    for (idx_t i = 0; i < data.size(); i++) {
+      if (i > 0) {
+        out.Print(col_sep);
+      }
+      out.Print(state.EscapeCString(data[i].AsView()));
+    }
+    out.Print(row_sep);
+  }
 };
 
 class ModeCsvRenderer : public RowRenderer {
-public:
-	explicit ModeCsvRenderer(ShellState &state) : RowRenderer(state) {
-		quote_bytes.AddRange('\0', '\x1f');
-		quote_bytes.AddRange('\x7f', '\xff');
-		quote_bytes.Add('"');
-		quote_bytes.Add('\'');
-		if (state.colSeparator.size() == 1) {
-			quote_bytes.Add(state.colSeparator[0]);
-		}
-	}
+ public:
+  explicit ModeCsvRenderer(ShellState& state) : RowRenderer(state) {
+    quote_bytes.AddRange('\0', '\x1f');
+    quote_bytes.AddRange('\x7f', '\xff');
+    quote_bytes.Add('"');
+    quote_bytes.Add('\'');
+    if (state.colSeparator.size() == 1) {
+      quote_bytes.Add(state.colSeparator[0]);
+    }
+  }
 
-	void RenderHeader(PrintStream &out, ResultMetadata &result) override {
-		if (!show_header) {
-			return;
-		}
-		out.SetBinaryMode();
-		auto &col_names = result.column_names;
-		for (idx_t i = 0; i < col_names.size(); i++) {
-			if (i > 0) {
-				out.Print(state.colSeparator);
-			}
-			PrintEscapedCSV(out, col_names[i].c_str(), col_names[i].size());
-		}
-		out.Print(row_sep);
-		out.SetTextMode();
-	}
+  void RenderHeader(PrintStream& out, ResultMetadata& result) override {
+    if (!show_header) {
+      return;
+    }
+    out.SetBinaryMode();
+    auto& col_names = result.column_names;
+    for (idx_t i = 0; i < col_names.size(); i++) {
+      if (i > 0) {
+        out.Print(state.colSeparator);
+      }
+      PrintEscapedCSV(out, col_names[i].c_str(), col_names[i].size());
+    }
+    out.Print(row_sep);
+    out.SetTextMode();
+  }
 
-	void RenderRow(PrintStream &out, ResultMetadata &result, RowData &row) override {
-		out.SetBinaryMode();
-		auto &data = row.data;
-		for (idx_t i = 0; i < data.size(); i++) {
-			if (i > 0) {
-				out.Print(state.colSeparator);
-			}
-			PrintEscapedCSV(out, data[i].GetData(), data[i].GetSize());
-		}
-		out.Print(row_sep);
-		out.SetTextMode();
-	}
+  void RenderRow(PrintStream& out, ResultMetadata& result,
+                 RowData& row) override {
+    out.SetBinaryMode();
+    auto& data = row.data;
+    for (idx_t i = 0; i < data.size(); i++) {
+      if (i > 0) {
+        out.Print(state.colSeparator);
+      }
+      PrintEscapedCSV(out, data[i].GetData(), data[i].GetSize());
+    }
+    out.Print(row_sep);
+    out.SetTextMode();
+  }
 
-	void PrintEscapedCSV(PrintStream &out, const char *str, idx_t str_len) {
-		const std::string_view field(str, str_len);
-		const auto &separator = state.colSeparator;
-		const bool needs_quote =
-		    separator.empty() ? !field.empty()
-		                      : quote_bytes.In(field) || (separator.size() > 1 && field.find(separator) != field.npos);
-		if (!needs_quote) {
-			out.Print(duckdb::string_t(str, str_len));
-			return;
-		}
-		quoted.resize_and_overwrite(field.size() + duckdb::CsvEscapes(field, '"', '"') + 2,
-		                            [&](char *data, size_t) { return duckdb::CsvWriteQuoted(data, field, '"', '"'); });
-		out.Print(quoted);
-	}
+  void PrintEscapedCSV(PrintStream& out, const char* str, idx_t str_len) {
+    const std::string_view field(str, str_len);
+    const auto& separator = state.colSeparator;
+    const bool needs_quote =
+      separator.empty()
+        ? !field.empty()
+        : quote_bytes.In(field) ||
+            (separator.size() > 1 && field.find(separator) != field.npos);
+    if (!needs_quote) {
+      out.Print(duckdb::string_t(str, str_len));
+      return;
+    }
+    quoted.resize_and_overwrite(
+      field.size() + duckdb::CsvEscapes(field, '"', '"') + 2,
+      [&](char* data, size_t) {
+        return duckdb::CsvWriteQuoted(data, field, '"', '"');
+      });
+    out.Print(quoted);
+  }
 
-	duckdb::ByteSet quote_bytes;
-	std::string quoted;
+  duckdb::ByteSet quote_bytes;
+  std::string quoted;
 
-	bool ShouldUsePager(RenderingQueryResult &result, PagerMode global_mode) override {
-		// this mode never uses the pager in automatic mode
-		return global_mode == PagerMode::PAGER_ON;
-	}
+  bool ShouldUsePager(RenderingQueryResult& result,
+                      PagerMode global_mode) override {
+    // this mode never uses the pager in automatic mode
+    return global_mode == PagerMode::PAGER_ON;
+  }
 };
 
 class ModeAsciiRenderer : public RowRenderer {
-public:
-	explicit ModeAsciiRenderer(ShellState &state) : RowRenderer(state) {
-		col_sep = "\n";
-		row_sep = "\n";
-	}
+ public:
+  explicit ModeAsciiRenderer(ShellState& state) : RowRenderer(state) {
+    col_sep = "\n";
+    row_sep = "\n";
+  }
 
-	void RenderHeader(PrintStream &out, ResultMetadata &result) override {
-		if (!show_header) {
-			return;
-		}
-		auto &col_names = result.column_names;
-		for (idx_t i = 0; i < col_names.size(); i++) {
-			if (i > 0) {
-				out.Print(col_sep);
-			}
-			out.Print(col_names[i]);
-		}
-		out.Print(row_sep);
-	}
+  void RenderHeader(PrintStream& out, ResultMetadata& result) override {
+    if (!show_header) {
+      return;
+    }
+    auto& col_names = result.column_names;
+    for (idx_t i = 0; i < col_names.size(); i++) {
+      if (i > 0) {
+        out.Print(col_sep);
+      }
+      out.Print(col_names[i]);
+    }
+    out.Print(row_sep);
+  }
 
-	void RenderRow(PrintStream &out, ResultMetadata &result, RowData &row) override {
-		auto &data = row.data;
-		for (idx_t i = 0; i < data.size(); i++) {
-			if (i > 0) {
-				out.Print(col_sep);
-			}
-			out.Print(data[i]);
-		}
-		out.Print(row_sep);
-	}
+  void RenderRow(PrintStream& out, ResultMetadata& result,
+                 RowData& row) override {
+    auto& data = row.data;
+    for (idx_t i = 0; i < data.size(); i++) {
+      if (i > 0) {
+        out.Print(col_sep);
+      }
+      out.Print(data[i]);
+    }
+    out.Print(row_sep);
+  }
 
-	bool ShouldUsePager(RenderingQueryResult &result, PagerMode global_mode) override {
-		// this mode never uses the pager in automatic mode
-		return global_mode == PagerMode::PAGER_ON;
-	}
+  bool ShouldUsePager(RenderingQueryResult& result,
+                      PagerMode global_mode) override {
+    // this mode never uses the pager in automatic mode
+    return global_mode == PagerMode::PAGER_ON;
+  }
 };
 
 class ModeQuoteRenderer : public RowRenderer {
-public:
-	explicit ModeQuoteRenderer(ShellState &state) : RowRenderer(state) {
-	}
+ public:
+  explicit ModeQuoteRenderer(ShellState& state) : RowRenderer(state) {}
 
-	void RenderHeader(PrintStream &out, ResultMetadata &result) override {
-		if (!show_header) {
-			return;
-		}
-		auto &col_names = result.column_names;
-		for (idx_t i = 0; i < col_names.size(); i++) {
-			if (i > 0) {
-				out.Print(col_sep);
-			}
-			out.OutputQuotedString(col_names[i]);
-		}
-		out.Print(row_sep);
-	}
+  void RenderHeader(PrintStream& out, ResultMetadata& result) override {
+    if (!show_header) {
+      return;
+    }
+    auto& col_names = result.column_names;
+    for (idx_t i = 0; i < col_names.size(); i++) {
+      if (i > 0) {
+        out.Print(col_sep);
+      }
+      out.OutputQuotedString(col_names[i]);
+    }
+    out.Print(row_sep);
+  }
 
-	void RenderRow(PrintStream &out, ResultMetadata &result, RowData &row) override {
-		auto &data = row.data;
-		auto &types = result.types;
-		auto &is_null = row.is_null;
-		for (idx_t i = 0; i < data.size(); i++) {
-			if (i > 0) {
-				out.Print(col_sep);
-			}
-			if (types[i].IsNumeric() || is_null[i] || types[i].id() == duckdb::LogicalTypeId::BOOLEAN) {
-				out.Print(data[i]);
-			} else {
-				out.OutputQuotedString(data[i].AsView());
-			}
-		}
-		out.Print(row_sep);
-	}
+  void RenderRow(PrintStream& out, ResultMetadata& result,
+                 RowData& row) override {
+    auto& data = row.data;
+    auto& types = result.types;
+    auto& is_null = row.is_null;
+    for (idx_t i = 0; i < data.size(); i++) {
+      if (i > 0) {
+        out.Print(col_sep);
+      }
+      if (types[i].IsNumeric() || is_null[i] ||
+          types[i].id() == duckdb::LogicalTypeId::BOOLEAN) {
+        out.Print(data[i]);
+      } else {
+        out.OutputQuotedString(data[i].AsView());
+      }
+    }
+    out.Print(row_sep);
+  }
 
-	const char *NullValue() override {
-		return "NULL";
-	}
+  const char* NullValue() override { return "NULL"; }
 };
 
 class ModeJsonRenderer : public RowRenderer {
-public:
-	explicit ModeJsonRenderer(ShellState &state, bool json_array) : RowRenderer(state), json_array(json_array) {
-	}
+ public:
+  explicit ModeJsonRenderer(ShellState& state, bool json_array)
+    : RowRenderer(state), json_array(json_array) {}
 
-	void RenderHeader(PrintStream &out, ResultMetadata &result) override {
-		if (json_array) {
-			// wrap all JSON objects in an array
-			out.Print("[");
-		}
-	}
+  void RenderHeader(PrintStream& out, ResultMetadata& result) override {
+    if (json_array) {
+      // wrap all JSON objects in an array
+      out.Print("[");
+    }
+  }
 
-	bool RequiresQuotes(const duckdb::LogicalType &type) {
-		// Booleans are cast to VARCHAR ("true"/"false") in ConvertChunk; emit them as JSON booleans, not strings.
-		if (type.id() == duckdb::LogicalTypeId::BOOLEAN) {
-			return false;
-		}
-		if (!type.IsNumeric()) {
-			return true;
-		}
-		switch (type.id()) {
-		case duckdb::LogicalTypeId::UBIGINT:
-		case duckdb::LogicalTypeId::HUGEINT:
-		case duckdb::LogicalTypeId::UHUGEINT:
-		case duckdb::LogicalTypeId::DECIMAL:
-			return true;
-		default:
-			return false;
-		}
-	}
+  bool RequiresQuotes(const duckdb::LogicalType& type) {
+    // Booleans are cast to VARCHAR ("true"/"false") in ConvertChunk; emit them
+    // as JSON booleans, not strings.
+    if (type.id() == duckdb::LogicalTypeId::BOOLEAN) {
+      return false;
+    }
+    if (!type.IsNumeric()) {
+      return true;
+    }
+    switch (type.id()) {
+      case duckdb::LogicalTypeId::UBIGINT:
+      case duckdb::LogicalTypeId::HUGEINT:
+      case duckdb::LogicalTypeId::UHUGEINT:
+      case duckdb::LogicalTypeId::DECIMAL:
+        return true;
+      default:
+        return false;
+    }
+  }
 
-	void RenderRow(PrintStream &out, ResultMetadata &result, RowData &row) override {
-		if (row.row_index > 0) {
-			if (json_array) {
-				// wrap all JSON objects in an array
-				out.Print(",");
-			}
-			out.Print("\n");
-		}
-		out.Print("{");
-		auto &data = row.data;
-		auto &is_null = row.is_null;
-		auto &types = result.types;
-		auto &col_names = result.column_names;
-		for (idx_t i = 0; i < col_names.size(); i++) {
-			if (i > 0) {
-				out.Print(",");
-			}
-			PrintJSONString(out, col_names[i]);
-			out.Print(":");
-			if (is_null[i]) {
-				out.Print("null");
-			} else if (types[i].IsNested() || types[i].IsJSONType()) {
-				// nested types have already been converted to the correct JSON format
-				out.Print(data[i]);
-			} else if (!RequiresQuotes(types[i])) {
-				// for numeric types emit the data directly without quoting
-				out.Print(data[i]);
-			} else {
-				// not a nested type - escape here
-				PrintJSONString(out, std::string_view(data[i].GetData(), data[i].GetSize()));
-			}
-		}
-		out.Print("}");
-	}
+  void RenderRow(PrintStream& out, ResultMetadata& result,
+                 RowData& row) override {
+    if (row.row_index > 0) {
+      if (json_array) {
+        // wrap all JSON objects in an array
+        out.Print(",");
+      }
+      out.Print("\n");
+    }
+    out.Print("{");
+    auto& data = row.data;
+    auto& is_null = row.is_null;
+    auto& types = result.types;
+    auto& col_names = result.column_names;
+    for (idx_t i = 0; i < col_names.size(); i++) {
+      if (i > 0) {
+        out.Print(",");
+      }
+      PrintJSONString(out, col_names[i]);
+      out.Print(":");
+      if (is_null[i]) {
+        out.Print("null");
+      } else if (types[i].IsNested() || types[i].IsJSONType()) {
+        // nested types have already been converted to the correct JSON format
+        out.Print(data[i]);
+      } else if (!RequiresQuotes(types[i])) {
+        // for numeric types emit the data directly without quoting
+        out.Print(data[i]);
+      } else {
+        // not a nested type - escape here
+        PrintJSONString(out,
+                        std::string_view(data[i].GetData(), data[i].GetSize()));
+      }
+    }
+    out.Print("}");
+  }
 
-	void PrintJSONString(PrintStream &out, std::string_view text) {
-		escaped.resize_and_overwrite(duckdb::JSONStringWriter::MaxStringLength(text.size()), [&](char *data, size_t) {
-			const char *end =
-			    duckdb::JSONStringWriter::WriteString(data, text, duckdb::JSONWriteFlags::ALLOW_INVALID_UNICODE);
-			return static_cast<size_t>(end - data);
-		});
-		out.Print(escaped);
-	}
+  void PrintJSONString(PrintStream& out, std::string_view text) {
+    escaped.resize_and_overwrite(
+      duckdb::JSONStringWriter::MaxStringLength(text.size()),
+      [&](char* data, size_t) {
+        const char* end = duckdb::JSONStringWriter::WriteString(
+          data, text, duckdb::JSONWriteFlags::ALLOW_INVALID_UNICODE);
+        return static_cast<size_t>(end - data);
+      });
+    out.Print(escaped);
+  }
 
-	static bool RequiresJSONCast(const duckdb::LogicalType &type) {
-		if (type.IsNested()) {
-			// cast nested types to JSON to preserve structure
-			return true;
-		}
-		if (type.IsFloating()) {
-			// cast floating point numbers to JSON to correctly deal with inf / nan
-			return true;
-		}
-		return false;
-	}
+  static bool RequiresJSONCast(const duckdb::LogicalType& type) {
+    if (type.IsNested()) {
+      // cast nested types to JSON to preserve structure
+      return true;
+    }
+    if (type.IsFloating()) {
+      // cast floating point numbers to JSON to correctly deal with inf / nan
+      return true;
+    }
+    return false;
+  }
 
-	std::unique_ptr<duckdb::DataChunk> ConvertChunk(duckdb::DataChunk &chunk) override {
-		// convert all nested types to JSON directly
-		duckdb::DataChunk json_chunk;
-		std::vector<duckdb::LogicalType> all_json;
-		for (idx_t c = 0; c < chunk.ColumnCount(); c++) {
-			if (!RequiresJSONCast(chunk.data[c].GetType())) {
-				all_json.emplace_back(duckdb::LogicalType(duckdb::LogicalTypeId::VARCHAR));
-			} else {
-				all_json.emplace_back(duckdb::LogicalType::JSON());
-			}
-		}
-		json_chunk.Initialize(duckdb::Allocator::DefaultAllocator(), all_json);
+  std::unique_ptr<duckdb::DataChunk> ConvertChunk(
+    duckdb::DataChunk& chunk) override {
+    // convert all nested types to JSON directly
+    duckdb::DataChunk json_chunk;
+    std::vector<duckdb::LogicalType> all_json;
+    for (idx_t c = 0; c < chunk.ColumnCount(); c++) {
+      if (!RequiresJSONCast(chunk.data[c].GetType())) {
+        all_json.emplace_back(
+          duckdb::LogicalType(duckdb::LogicalTypeId::VARCHAR));
+      } else {
+        all_json.emplace_back(duckdb::LogicalType::JSON());
+      }
+    }
+    json_chunk.Initialize(duckdb::Allocator::DefaultAllocator(), all_json);
 
-		for (idx_t c = 0; c < chunk.ColumnCount(); c++) {
-			duckdb::VectorOperations::Cast(*state.conn->context, chunk.data[c], json_chunk.data[c], chunk.size());
-		}
-		json_chunk.SetChildCardinality(chunk.size());
-		json_chunk.Flatten();
-		// now convert the JSON chunk to VARCHAR
-		return ShellRenderer::ConvertChunk(json_chunk);
-	}
+    for (idx_t c = 0; c < chunk.ColumnCount(); c++) {
+      duckdb::VectorOperations::Cast(*state.conn->context, chunk.data[c],
+                                     json_chunk.data[c], chunk.size());
+    }
+    json_chunk.SetChildCardinality(chunk.size());
+    json_chunk.Flatten();
+    // now convert the JSON chunk to VARCHAR
+    return ShellRenderer::ConvertChunk(json_chunk);
+  }
 
-	void RenderFooter(PrintStream &out, ResultMetadata &result) override {
-		if (json_array) {
-			out.Print("]\n");
-		} else {
-			out.Print("\n");
-		}
-	}
+  void RenderFooter(PrintStream& out, ResultMetadata& result) override {
+    if (json_array) {
+      out.Print("]\n");
+    } else {
+      out.Print("\n");
+    }
+  }
 
-	const char *NullValue() override {
-		return "null";
-	}
+  const char* NullValue() override { return "null"; }
 
-	bool ShouldUsePager(RenderingQueryResult &result, PagerMode global_mode) override {
-		// this mode never uses the pager in automatic mode
-		return global_mode == PagerMode::PAGER_ON;
-	}
+  bool ShouldUsePager(RenderingQueryResult& result,
+                      PagerMode global_mode) override {
+    // this mode never uses the pager in automatic mode
+    return global_mode == PagerMode::PAGER_ON;
+  }
 
-	bool json_array;
-	std::string escaped;
+  bool json_array;
+  std::string escaped;
 };
 
 class ModeInsertRenderer : public RowRenderer {
-public:
-	explicit ModeInsertRenderer(ShellState &state) : RowRenderer(state) {
-	}
+ public:
+  explicit ModeInsertRenderer(ShellState& state) : RowRenderer(state) {}
 
-	void RenderRow(PrintStream &out, ResultMetadata &result, RowData &row) override {
-		auto &data = row.data;
-		auto &types = result.types;
-		auto &col_names = result.column_names;
-		auto &is_null = row.is_null;
+  void RenderRow(PrintStream& out, ResultMetadata& result,
+                 RowData& row) override {
+    auto& data = row.data;
+    auto& types = result.types;
+    auto& col_names = result.column_names;
+    auto& is_null = row.is_null;
 
-		// build the full INSERT statement into a buffer so it can be highlighted as a whole
-		StringPrintStream buffer(state);
-		buffer.Print("INSERT INTO ");
-		buffer.Print(state.zDestTable);
-		if (show_header) {
-			buffer.Print("(");
-			for (idx_t i = 0; i < col_names.size(); i++) {
-				if (i > 0) {
-					buffer.Print(",");
-				}
-				buffer.OutputQuotedIdentifier(col_names[i]);
-			}
-			buffer.Print(")");
-		}
-		for (idx_t i = 0; i < data.size(); i++) {
-			buffer.Print(i > 0 ? "," : " VALUES(");
-			if (is_null[i]) {
-				buffer.Print("NULL");
-			} else if (types[i].IsNumeric()) {
-				buffer.Print(data[i]);
-			} else if (state.ShellHasFlag(ShellFlags::SHFLG_Newlines)) {
-				buffer.OutputQuotedString(data[i].AsView());
-			} else {
-				buffer.Print(EscapeNewlines(data[i].AsView()));
-			}
-		}
-		buffer.Print(");\n");
-		out.PrintSQL(buffer.result);
-	}
+    // build the full INSERT statement into a buffer so it can be highlighted as
+    // a whole
+    StringPrintStream buffer(state);
+    buffer.Print("INSERT INTO ");
+    buffer.Print(state.zDestTable);
+    if (show_header) {
+      buffer.Print("(");
+      for (idx_t i = 0; i < col_names.size(); i++) {
+        if (i > 0) {
+          buffer.Print(",");
+        }
+        buffer.OutputQuotedIdentifier(col_names[i]);
+      }
+      buffer.Print(")");
+    }
+    for (idx_t i = 0; i < data.size(); i++) {
+      buffer.Print(i > 0 ? "," : " VALUES(");
+      if (is_null[i]) {
+        buffer.Print("NULL");
+      } else if (types[i].IsNumeric()) {
+        buffer.Print(data[i]);
+      } else if (state.ShellHasFlag(ShellFlags::SHFLG_Newlines)) {
+        buffer.OutputQuotedString(data[i].AsView());
+      } else {
+        buffer.Print(EscapeNewlines(data[i].AsView()));
+      }
+    }
+    buffer.Print(");\n");
+    out.PrintSQL(buffer.result);
+  }
 
-	std::string EscapeNewlines(std::string_view str) {
-		bool needs_concat = false;
-		for (auto c : str) {
-			if (c == '\n' || c == '\r' || c == '\0') {
-				needs_concat = true;
-				break;
-			}
-		}
-		std::string res = needs_concat ? "concat('" : "'";
-		for (auto c : str) {
-			switch (c) {
-			case '\n':
-			case '\r':
-			case '\0':
-				// newline - finish the current string literal and write the newline with a chr function
-				absl::StrAppend(&res, "', chr(",
-				                c == '\n'   ? "10"
-				                : c == '\r' ? "13"
-				                            : "0",
-				                "), '");
-				break;
-			case '\'':
-				// escape the quote
-				res += "''";
-				break;
-			default:
-				res += c;
-				break;
-			}
-		}
-		res += needs_concat ? "')" : "'";
-		return res;
-	}
+  std::string EscapeNewlines(std::string_view str) {
+    bool needs_concat = false;
+    for (auto c : str) {
+      if (c == '\n' || c == '\r' || c == '\0') {
+        needs_concat = true;
+        break;
+      }
+    }
+    std::string res = needs_concat ? "concat('" : "'";
+    for (auto c : str) {
+      switch (c) {
+        case '\n':
+        case '\r':
+        case '\0':
+          // newline - finish the current string literal and write the newline
+          // with a chr function
+          absl::StrAppend(&res, "', chr(",
+                          c == '\n'   ? "10"
+                          : c == '\r' ? "13"
+                                      : "0",
+                          "), '");
+          break;
+        case '\'':
+          // escape the quote
+          res += "''";
+          break;
+        default:
+          res += c;
+          break;
+      }
+    }
+    res += needs_concat ? "')" : "'";
+    return res;
+  }
 
-	bool ShouldUsePager(RenderingQueryResult &result, PagerMode global_mode) override {
-		// this mode never uses the pager in automatic mode
-		return global_mode == PagerMode::PAGER_ON;
-	}
-};
-
-class ModeSemiRenderer : public RowRenderer {
-public:
-	explicit ModeSemiRenderer(ShellState &state) : RowRenderer(state) {
-	}
-
-	void RenderRow(PrintStream &out, ResultMetadata &result, RowData &row) override {
-		/* .schema and .fullschema output */
-		out.PrintSQL(absl::StrCat(row.data[0].AsView(), "\n"));
-	}
+  bool ShouldUsePager(RenderingQueryResult& result,
+                      PagerMode global_mode) override {
+    // this mode never uses the pager in automatic mode
+    return global_mode == PagerMode::PAGER_ON;
+  }
 };
 
 //===--------------------------------------------------------------------===//
 // DuckBox Renderer
 //===--------------------------------------------------------------------===//
 class DuckBoxRenderer : public duckdb::BaseResultRenderer {
-public:
-	DuckBoxRenderer(PrintStream &out, ShellState &state, bool highlight)
-	    : out(out), shell_highlight(state), output(PrintOutput::STDOUT), highlight(highlight) {
-	}
+ public:
+  DuckBoxRenderer(PrintStream& out, ShellState& state, bool highlight)
+    : out(out),
+      shell_highlight(state),
+      output(PrintOutput::STDOUT),
+      highlight(highlight) {}
 
-	void RenderLayout(std::string_view text) override {
-		PrintText(text, HighlightElementType::LAYOUT);
-	}
+  void RenderLayout(std::string_view text) override {
+    PrintText(text, HighlightElementType::LAYOUT);
+  }
 
-	void RenderColumnName(std::string_view text) override {
-		PrintText(text, HighlightElementType::COLUMN_NAME);
-	}
+  void RenderColumnName(std::string_view text) override {
+    PrintText(text, HighlightElementType::COLUMN_NAME);
+  }
 
-	void RenderType(std::string_view text) override {
-		PrintText(text, HighlightElementType::COLUMN_TYPE);
-	}
+  void RenderType(std::string_view text) override {
+    PrintText(text, HighlightElementType::COLUMN_TYPE);
+  }
 
-	void RenderValue(std::string_view text, const duckdb::LogicalType &type) override {
-		if (type.IsNumeric()) {
-			PrintText(text, HighlightElementType::NUMERIC_VALUE);
-		} else if (type.IsTemporal()) {
-			PrintText(text, HighlightElementType::TEMPORAL_VALUE);
-		} else {
-			PrintText(text, HighlightElementType::STRING_VALUE);
-		}
-	}
+  void RenderValue(std::string_view text,
+                   const duckdb::LogicalType& type) override {
+    if (type.IsNumeric()) {
+      PrintText(text, HighlightElementType::NUMERIC_VALUE);
+    } else if (type.IsTemporal()) {
+      PrintText(text, HighlightElementType::TEMPORAL_VALUE);
+    } else {
+      PrintText(text, HighlightElementType::STRING_VALUE);
+    }
+  }
 
-	void RenderStringLiteral(std::string_view text, const duckdb::LogicalType &type) override {
-		PrintText(text, HighlightElementType::STRING_CONSTANT);
-	}
+  void RenderStringLiteral(std::string_view text,
+                           const duckdb::LogicalType& type) override {
+    PrintText(text, HighlightElementType::STRING_CONSTANT);
+  }
 
-	void RenderNull(std::string_view text, const duckdb::LogicalType &type) override {
-		PrintText(text, HighlightElementType::NULL_VALUE);
-	}
+  void RenderNull(std::string_view text,
+                  const duckdb::LogicalType& type) override {
+    PrintText(text, HighlightElementType::NULL_VALUE);
+  }
 
-	void RenderFooter(std::string_view text) override {
-		PrintText(text, HighlightElementType::FOOTER);
-	}
+  void RenderFooter(std::string_view text) override {
+    PrintText(text, HighlightElementType::FOOTER);
+  }
 
-	void PrintText(std::string_view text, HighlightElementType element_type) {
-		if (highlight) {
-			shell_highlight.PrintText(text, output, element_type);
-		} else {
-			out.Print(text);
-		}
-	}
+  void PrintText(std::string_view text, HighlightElementType element_type) {
+    if (highlight) {
+      shell_highlight.PrintText(text, output, element_type);
+    } else {
+      out.Print(text);
+    }
+  }
 
-private:
-	PrintStream &out;
-	ShellHighlight shell_highlight;
-	PrintOutput output;
-	bool highlight = true;
+ private:
+  PrintStream& out;
+  ShellHighlight shell_highlight;
+  PrintOutput output;
+  bool highlight = true;
 };
 
 class ModeDuckBoxRenderer : public ShellRenderer {
-public:
-	explicit ModeDuckBoxRenderer(ShellState &state);
+ public:
+  explicit ModeDuckBoxRenderer(ShellState& state);
 
-	void RemoveRenderLimits() override;
-	void Analyze(RenderingQueryResult &result) override;
-	SuccessState RenderQueryResult(PrintStream &out, ShellState &state, RenderingQueryResult &result) override;
-	bool RequireMaterializedResult() const override {
-		return true;
-	}
-	bool ShouldUsePager(RenderingQueryResult &result, PagerMode global_mode) override;
+  void RemoveRenderLimits() override;
+  void Analyze(RenderingQueryResult& result) override;
+  SuccessState RenderQueryResult(PrintStream& out, ShellState& state,
+                                 RenderingQueryResult& result) override;
+  bool RequireMaterializedResult() const override { return true; }
+  bool ShouldUsePager(RenderingQueryResult& result,
+                      PagerMode global_mode) override;
 
-private:
-	duckdb::BoxRendererConfig config;
-	std::unique_ptr<duckdb::ClientBoxRendererContext> render_context;
-	std::unique_ptr<duckdb::BoxRendererState> render_state;
-	std::unique_ptr<duckdb::ColumnDataCollectionWrapper> wrapper;
-	std::string error_str;
+ private:
+  duckdb::BoxRendererConfig config;
+  std::unique_ptr<duckdb::ClientBoxRendererContext> render_context;
+  std::unique_ptr<duckdb::BoxRendererState> render_state;
+  std::unique_ptr<duckdb::ColumnDataCollectionWrapper> wrapper;
+  std::string error_str;
 };
 
-ModeDuckBoxRenderer::ModeDuckBoxRenderer(ShellState &state) : ShellRenderer(state) {
-	config.max_rows = state.max_rows;
-	config.max_width = state.max_width;
-	if (state.max_analyze_rows == 0) {
-		// if max_analyze_rows is set to 0 (auto) - set max_analyze_rows to 100K if we are rendering to the console
-		if (state.stdout_is_console) {
-			// if we are
-			config.max_analyze_rows = 100000;
-		}
-	} else {
-		config.max_analyze_rows = state.max_analyze_rows;
-	}
-	if (config.max_width == 0) {
-		// if max_width is set to 0 (auto) - set it to infinite if we are writing to a file
-		if (!state.outfile.empty() && state.outfile[0] != '|') {
-			config.max_rows = (size_t)-1;
-			config.max_width = (size_t)-1;
-		}
-		if (!state.stdout_is_console) {
-			config.max_width = (size_t)-1;
-		}
-	}
-	LargeNumberRendering large_rendering = state.large_number_rendering;
-	if (large_rendering == LargeNumberRendering::DEFAULT) {
-		large_rendering = state.stdout_is_console ? LargeNumberRendering::FOOTER : LargeNumberRendering::NONE;
-	}
-	config.null_value = state.nullValue;
-	if (state.columns) {
-		config.render_mode = duckdb::RenderMode::COLUMNS;
-	}
-	config.decimal_separator = state.decimal_separator;
-	config.thousand_separator = state.thousand_separator;
-	config.large_number_rendering = static_cast<duckdb::LargeNumberRendering>(static_cast<int>(large_rendering));
-	if (state.pager_mode != PagerMode::PAGER_OFF) {
-		config.hidden_rows_hint = "use .last to show entire result";
-	}
+ModeDuckBoxRenderer::ModeDuckBoxRenderer(ShellState& state)
+  : ShellRenderer(state) {
+  config.max_rows = state.max_rows;
+  config.max_width = state.max_width;
+  if (state.max_analyze_rows == 0) {
+    // if max_analyze_rows is set to 0 (auto) - set max_analyze_rows to 100K if
+    // we are rendering to the console
+    if (state.stdout_is_console) {
+      // if we are
+      config.max_analyze_rows = 100000;
+    }
+  } else {
+    config.max_analyze_rows = state.max_analyze_rows;
+  }
+  if (config.max_width == 0) {
+    // if max_width is set to 0 (auto) - set it to infinite if we are writing to
+    // a file
+    if (!state.outfile.empty() && state.outfile[0] != '|') {
+      config.max_rows = (size_t)-1;
+      config.max_width = (size_t)-1;
+    }
+    if (!state.stdout_is_console) {
+      config.max_width = (size_t)-1;
+    }
+  }
+  LargeNumberRendering large_rendering = state.large_number_rendering;
+  if (large_rendering == LargeNumberRendering::DEFAULT) {
+    large_rendering = state.stdout_is_console ? LargeNumberRendering::FOOTER
+                                              : LargeNumberRendering::NONE;
+  }
+  config.null_value = state.nullValue;
+  if (state.columns) {
+    config.render_mode = duckdb::RenderMode::COLUMNS;
+  }
+  config.decimal_separator = state.decimal_separator;
+  config.thousand_separator = state.thousand_separator;
+  config.large_number_rendering = static_cast<duckdb::LargeNumberRendering>(
+    static_cast<int>(large_rendering));
+  if (state.pager_mode != PagerMode::PAGER_OFF) {
+    config.hidden_rows_hint = "use .last to show entire result";
+  }
 }
 
 void ModeDuckBoxRenderer::RemoveRenderLimits() {
-	config.max_rows = (size_t)-1;
-	config.max_width = (size_t)-1;
+  config.max_rows = (size_t)-1;
+  config.max_width = (size_t)-1;
 }
 
-void ModeDuckBoxRenderer::Analyze(RenderingQueryResult &result) {
-	duckdb::BoxRenderer renderer(config);
-	auto &con = *state.conn;
-	try {
-		wrapper = std::make_unique<duckdb::ColumnDataCollectionWrapper>(result.result->Collection());
-		render_context = std::make_unique<duckdb::ClientBoxRendererContext>(*con.context);
-		render_state = renderer.Prepare(*render_context, result.metadata.column_names, *wrapper);
-	} catch (std::exception &ex) {
-		// store the error - throw on render
-		error_str = ex.what();
-	}
+void ModeDuckBoxRenderer::Analyze(RenderingQueryResult& result) {
+  duckdb::BoxRenderer renderer(config);
+  auto& con = *state.conn;
+  try {
+    wrapper = std::make_unique<duckdb::ColumnDataCollectionWrapper>(
+      result.result->Collection());
+    render_context =
+      std::make_unique<duckdb::ClientBoxRendererContext>(*con.context);
+    render_state =
+      renderer.Prepare(*render_context, result.metadata.column_names, *wrapper);
+  } catch (std::exception& ex) {
+    // store the error - throw on render
+    error_str = ex.what();
+  }
 }
 
-bool ModeDuckBoxRenderer::ShouldUsePager(RenderingQueryResult &result, PagerMode global_mode) {
-	if (global_mode == PagerMode::PAGER_ON) {
-		return true;
-	}
-	// in duckbox mode the output is automatically truncated to the terminal width if max_width = 0
-	// if max_width is set - check the render width - we use the pager if it exceeds the max render width
-	if (config.max_width != 0) {
-		idx_t max_render_width = state.GetMaxRenderWidth();
-		if (render_state->TotalRenderWidth() > max_render_width) {
-			return true;
-		}
-	}
-	// in duckbox mode the output is truncated to max_rows
-	// if this is larger than pager_min_rows - we actually check the row count of the result
-	if (config.max_rows >= state.pager_min_rows) {
-		// show the pager if the row count exceeds the min rows
-		if (result.result->RowCount() >= state.pager_min_rows) {
-			return true;
-		}
-	}
-	return false;
+bool ModeDuckBoxRenderer::ShouldUsePager(RenderingQueryResult& result,
+                                         PagerMode global_mode) {
+  if (global_mode == PagerMode::PAGER_ON) {
+    return true;
+  }
+  // in duckbox mode the output is automatically truncated to the terminal width
+  // if max_width = 0 if max_width is set - check the render width - we use the
+  // pager if it exceeds the max render width
+  if (config.max_width != 0) {
+    idx_t max_render_width = state.GetMaxRenderWidth();
+    if (render_state->TotalRenderWidth() > max_render_width) {
+      return true;
+    }
+  }
+  // in duckbox mode the output is truncated to max_rows
+  // if this is larger than pager_min_rows - we actually check the row count of
+  // the result
+  if (config.max_rows >= state.pager_min_rows) {
+    // show the pager if the row count exceeds the min rows
+    if (result.result->RowCount() >= state.pager_min_rows) {
+      return true;
+    }
+  }
+  return false;
 }
 
-SuccessState ModeDuckBoxRenderer::RenderQueryResult(PrintStream &out, ShellState &state, RenderingQueryResult &result) {
-	DuckBoxRenderer result_renderer(out, state, state.HighlightResults() && out.SupportsHighlight());
-	try {
-		if (!error_str.empty()) {
-			throw std::runtime_error(error_str);
-		}
-		render_state->Render(result_renderer);
-		return SuccessState::SUCCESS;
-	} catch (std::exception &ex) {
-		result_renderer.RenderLayout(absl::StrCat(duckdb::ErrorData(ex).Message(), "\n"));
-		return SuccessState::FAILURE;
-	}
+SuccessState ModeDuckBoxRenderer::RenderQueryResult(
+  PrintStream& out, ShellState& state, RenderingQueryResult& result) {
+  DuckBoxRenderer result_renderer(
+    out, state, state.HighlightResults() && out.SupportsHighlight());
+  try {
+    if (!error_str.empty()) {
+      throw std::runtime_error(error_str);
+    }
+    render_state->Render(result_renderer);
+    return SuccessState::SUCCESS;
+  } catch (std::exception& ex) {
+    result_renderer.RenderLayout(
+      absl::StrCat(duckdb::ErrorData(ex).Message(), "\n"));
+    return SuccessState::FAILURE;
+  }
 }
 
 //===--------------------------------------------------------------------===//
 // Describe Renderer
 //===--------------------------------------------------------------------===//
 class ModeDescribeRenderer : public ShellRenderer {
-public:
-	explicit ModeDescribeRenderer(ShellState &state) : ShellRenderer(state) {
-	}
+ public:
+  explicit ModeDescribeRenderer(ShellState& state) : ShellRenderer(state) {}
 
-	SuccessState RenderQueryResult(PrintStream &out, ShellState &state, RenderingQueryResult &result) override;
-	bool RequireMaterializedResult() const override {
-		return true;
-	}
-	bool ShouldUsePager(RenderingQueryResult &result, PagerMode global_mode) override {
-		// pager gets handled separately (inside RenderTableMetadata)
-		return false;
-	}
+  SuccessState RenderQueryResult(PrintStream& out, ShellState& state,
+                                 RenderingQueryResult& result) override;
+  bool RequireMaterializedResult() const override { return true; }
+  bool ShouldUsePager(RenderingQueryResult& result,
+                      PagerMode global_mode) override {
+    // pager gets handled separately (inside RenderTableMetadata)
+    return false;
+  }
 };
 
-SuccessState ModeDescribeRenderer::RenderQueryResult(PrintStream &out, ShellState &state, RenderingQueryResult &res) {
-	std::vector<ShellTableInfo> result;
-	ShellTableInfo table;
-	table.table_name = state.describe_table_name;
-	table.columns.reserve(res.result->RowCount());
-	for (auto &row : *res.result) {
-		ShellColumnInfo column;
-		column.column_name = row.GetValue<std::string>(0);
-		column.column_type = row.GetValue<std::string>(1);
-		if (!row.IsNull(2)) {
-			column.is_not_null = row.GetValue<std::string>(2) == "NO";
-		}
-		if (!row.IsNull(3)) {
-			column.is_primary_key = row.GetValue<std::string>(3) == "PRI";
-			column.is_unique = row.GetValue<std::string>(3) == "UNI";
-		}
-		if (!row.IsNull(4)) {
-			column.default_value = row.GetValue<std::string>(4);
-		}
-		table.columns.push_back(std::move(column));
-	}
-	result.push_back(std::move(table));
-	state.RenderTableMetadata(result);
-	return SuccessState::SUCCESS;
+SuccessState ModeDescribeRenderer::RenderQueryResult(
+  PrintStream& out, ShellState& state, RenderingQueryResult& res) {
+  std::vector<ShellTableInfo> result;
+  ShellTableInfo table;
+  table.table_name = state.describe_table_name;
+  table.columns.reserve(res.result->RowCount());
+  for (auto& row : *res.result) {
+    ShellColumnInfo column;
+    column.column_name = row.GetValue<std::string>(0);
+    column.column_type = row.GetValue<std::string>(1);
+    if (!row.IsNull(2)) {
+      column.is_not_null = row.GetValue<std::string>(2) == "NO";
+    }
+    if (!row.IsNull(3)) {
+      column.is_primary_key = row.GetValue<std::string>(3) == "PRI";
+      column.is_unique = row.GetValue<std::string>(3) == "UNI";
+    }
+    if (!row.IsNull(4)) {
+      column.default_value = row.GetValue<std::string>(4);
+    }
+    table.columns.push_back(std::move(column));
+  }
+  result.push_back(std::move(table));
+  state.RenderTableMetadata(result);
+  return SuccessState::SUCCESS;
 }
 
 //===--------------------------------------------------------------------===//
 // Trash Renderer
 //===--------------------------------------------------------------------===//
 class ModeTrashRenderer : public ShellRenderer {
-public:
-	explicit ModeTrashRenderer(ShellState &state) : ShellRenderer(state) {
-	}
+ public:
+  explicit ModeTrashRenderer(ShellState& state) : ShellRenderer(state) {}
 
-	SuccessState RenderQueryResult(PrintStream &out, ShellState &state, RenderingQueryResult &result) override {
-		// the rows are discarded, but the query still runs to completion
-		result.Drain(state);
-		if (state.seenInterrupt) {
-			state.Print("Interrupt\n");
-			return SuccessState::FAILURE;
-		}
-		return SuccessState::SUCCESS;
-	}
-	bool RequireMaterializedResult() const override {
-		// mode trash discards the result
-		return false;
-	}
-	bool ShouldUsePager(RenderingQueryResult &result, PagerMode global_mode) override {
-		// mode trash never uses the pager
-		return false;
-	}
+  SuccessState RenderQueryResult(PrintStream& out, ShellState& state,
+                                 RenderingQueryResult& result) override {
+    // the rows are discarded, but the query still runs to completion
+    result.Drain(state);
+    if (state.seenInterrupt) {
+      state.Print("Interrupt\n");
+      return SuccessState::FAILURE;
+    }
+    return SuccessState::SUCCESS;
+  }
+  bool RequireMaterializedResult() const override {
+    // mode trash discards the result
+    return false;
+  }
+  bool ShouldUsePager(RenderingQueryResult& result,
+                      PagerMode global_mode) override {
+    // mode trash never uses the pager
+    return false;
+  }
 };
 
 //===--------------------------------------------------------------------===//
 // Get Renderer
 //===--------------------------------------------------------------------===//
 std::unique_ptr<ShellRenderer> ShellState::GetRenderer() {
-	return GetRenderer(cMode);
+  return GetRenderer(cMode);
 }
 
 std::unique_ptr<ShellRenderer> ShellState::GetRenderer(RenderMode mode) {
-	switch (mode) {
-	case RenderMode::LINE:
-		return std::make_unique<ModeLineRenderer>(*this);
-	case RenderMode::EXPLAIN:
-		return std::make_unique<ModeExplainRenderer>(*this);
-	case RenderMode::LIST:
-		return std::make_unique<ModeListRenderer>(*this);
-	case RenderMode::HTML:
-		return std::make_unique<ModeHtmlRenderer>(*this);
-	case RenderMode::TCL:
-		return std::make_unique<ModeTclRenderer>(*this);
-	case RenderMode::CSV:
-		return std::make_unique<ModeCsvRenderer>(*this);
-	case RenderMode::ASCII:
-		return std::make_unique<ModeAsciiRenderer>(*this);
-	case RenderMode::QUOTE:
-		return std::make_unique<ModeQuoteRenderer>(*this);
-	case RenderMode::JSON:
-		return std::make_unique<ModeJsonRenderer>(*this, true);
-	case RenderMode::JSONLINES:
-		return std::make_unique<ModeJsonRenderer>(*this, false);
-	case RenderMode::INSERT:
-		return std::make_unique<ModeInsertRenderer>(*this);
-	case RenderMode::SEMI:
-		return std::make_unique<ModeSemiRenderer>(*this);
-	case RenderMode::COLUMN:
-		return std::make_unique<ModeColumnRenderer>(*this);
-	case RenderMode::TABLE:
-		return std::make_unique<ModeTableRenderer>(*this);
-	case RenderMode::MARKDOWN:
-		return std::make_unique<ModeMarkdownRenderer>(*this);
-	case RenderMode::BOX:
-		return std::make_unique<ModeBoxRenderer>(*this);
-	case RenderMode::LATEX:
-		return std::make_unique<ModeLatexRenderer>(*this);
-	case RenderMode::DUCKBOX:
-		return std::make_unique<ModeDuckBoxRenderer>(*this);
-	case RenderMode::DESCRIBE:
-		return std::make_unique<ModeDescribeRenderer>(*this);
-	case RenderMode::TRASH:
-		return std::make_unique<ModeTrashRenderer>(*this);
-	case RenderMode::PSQL:
-		return CreatePsqlRenderer(*this);
-	default:
-		throw std::runtime_error("Unsupported mode for GetRenderer");
-	}
+  switch (mode) {
+    case RenderMode::LINE:
+      return std::make_unique<ModeLineRenderer>(*this);
+    case RenderMode::EXPLAIN:
+      return std::make_unique<ModeExplainRenderer>(*this);
+    case RenderMode::LIST:
+      return std::make_unique<ModeListRenderer>(*this);
+    case RenderMode::HTML:
+      return std::make_unique<ModeHtmlRenderer>(*this);
+    case RenderMode::TCL:
+      return std::make_unique<ModeTclRenderer>(*this);
+    case RenderMode::CSV:
+      return std::make_unique<ModeCsvRenderer>(*this);
+    case RenderMode::ASCII:
+      return std::make_unique<ModeAsciiRenderer>(*this);
+    case RenderMode::QUOTE:
+      return std::make_unique<ModeQuoteRenderer>(*this);
+    case RenderMode::JSON:
+      return std::make_unique<ModeJsonRenderer>(*this, true);
+    case RenderMode::JSONLINES:
+      return std::make_unique<ModeJsonRenderer>(*this, false);
+    case RenderMode::INSERT:
+      return std::make_unique<ModeInsertRenderer>(*this);
+    case RenderMode::COLUMN:
+      return std::make_unique<ModeColumnRenderer>(*this);
+    case RenderMode::TABLE:
+      return std::make_unique<ModeTableRenderer>(*this);
+    case RenderMode::MARKDOWN:
+      return std::make_unique<ModeMarkdownRenderer>(*this);
+    case RenderMode::BOX:
+      return std::make_unique<ModeBoxRenderer>(*this);
+    case RenderMode::LATEX:
+      return std::make_unique<ModeLatexRenderer>(*this);
+    case RenderMode::DUCKBOX:
+      return std::make_unique<ModeDuckBoxRenderer>(*this);
+    case RenderMode::DESCRIBE:
+      return std::make_unique<ModeDescribeRenderer>(*this);
+    case RenderMode::TRASH:
+      return std::make_unique<ModeTrashRenderer>(*this);
+    case RenderMode::PSQL:
+      return CreatePsqlRenderer(*this);
+    default:
+      throw std::runtime_error("Unsupported mode for GetRenderer");
+  }
 }
 
 //===--------------------------------------------------------------------===//
@@ -2036,144 +2089,133 @@ std::unique_ptr<ShellRenderer> ShellState::GetRenderer(RenderMode mode) {
 
 namespace {
 
-//! Column the compact log line pads the left-aligned "LEVEL:type" prefix to, so the elapsed aligns
+//! Column the compact log line pads the left-aligned "LEVEL:type" prefix to, so
+//! the elapsed aligns
 constexpr duckdb::idx_t PRETTY_PREFIX_WIDTH = 20;
 
-//! Width of the right-aligned elapsed field (widest form is "59'59.99" / "01h02'12")
+//! Width of the right-aligned elapsed field (widest form is "59'59.99" /
+//! "01h02'12")
 constexpr duckdb::idx_t ELAPSED_WIDTH = 8;
 
-//! Formats an elapsed duration (micros since CLI launch) with scale-adaptive precision, right-aligned
-//! to ELAPSED_WIDTH so the message column lines up:
+//! Formats an elapsed duration (micros since CLI launch) with scale-adaptive
+//! precision, right-aligned to ELAPSED_WIDTH so the message column lines up:
 //!   < 1 min:  "12.12"     (seconds, 2 decimals)
 //!   < 1 hour: "2'12.12"   (minutes'seconds, 2 decimals)
 //!   >= 1 hour:"01h02'12"  (hours h minutes' seconds)
-//! Rounds at the microsecond level BEFORE decomposing, so a carry rolls the unit over and we never
-//! render an impossible "60.00" / "1'60.00" at a unit boundary.
+//! Rounds at the microsecond level BEFORE decomposing, so a carry rolls the
+//! unit over and we never render an impossible "60.00" / "1'60.00" at a unit
+//! boundary.
 std::string FormatElapsed(int64_t micros) {
-	if (micros < 0) {
-		micros = 0; // clock skew guard: never render a negative elapsed
-	}
-	static constexpr int64_t MICROS_PER_SEC = 1000000;
-	static constexpr int64_t MICROS_PER_MIN = 60 * MICROS_PER_SEC;
-	static constexpr int64_t MICROS_PER_HOUR = 60 * MICROS_PER_MIN;
+  if (micros < 0) {
+    micros = 0;  // clock skew guard: never render a negative elapsed
+  }
+  static constexpr int64_t MICROS_PER_SEC = 1000000;
+  static constexpr int64_t MICROS_PER_MIN = 60 * MICROS_PER_SEC;
+  static constexpr int64_t MICROS_PER_HOUR = 60 * MICROS_PER_MIN;
 
-	// Round to the precision we will display (picked from the raw magnitude), then choose the branch
-	// from the ROUNDED value so a boundary carry promotes seconds->minutes / minutes->hours.
-	int64_t rounded;
-	if (micros < MICROS_PER_HOUR) {
-		rounded = (micros + 5000) / 10000 * 10000; // nearest 10 ms (2 decimals of a second)
-	} else {
-		rounded = (micros + MICROS_PER_SEC / 2) / MICROS_PER_SEC * MICROS_PER_SEC; // nearest second
-	}
+  // Round to the precision we will display (picked from the raw magnitude),
+  // then choose the branch from the ROUNDED value so a boundary carry promotes
+  // seconds->minutes / minutes->hours.
+  int64_t rounded;
+  if (micros < MICROS_PER_HOUR) {
+    rounded = (micros + 5000) / 10000 *
+              10000;  // nearest 10 ms (2 decimals of a second)
+  } else {
+    rounded = (micros + MICROS_PER_SEC / 2) / MICROS_PER_SEC *
+              MICROS_PER_SEC;  // nearest second
+  }
 
-	std::string str;
-	if (rounded < MICROS_PER_MIN) {
-		str = absl::StrFormat("%.2f", double(rounded) / double(MICROS_PER_SEC));
-	} else if (rounded < MICROS_PER_HOUR) {
-		auto minutes = static_cast<int32_t>(rounded / MICROS_PER_MIN);
-		auto seconds = double(rounded % MICROS_PER_MIN) / double(MICROS_PER_SEC);
-		str = absl::StrFormat("%d'%05.2f", minutes, seconds);
-	} else {
-		auto total_seconds = rounded / MICROS_PER_SEC;
-		auto hours = static_cast<int32_t>(total_seconds / 3600);
-		auto minutes = static_cast<int32_t>((total_seconds % 3600) / 60);
-		auto seconds = static_cast<int32_t>(total_seconds % 60);
-		str = absl::StrCat(absl::Dec(hours, absl::kZeroPad2), "h", absl::Dec(minutes, absl::kZeroPad2), "'",
-		                   absl::Dec(seconds, absl::kZeroPad2));
-	}
-	// Right-align within the fixed field so successive lines' elapsed values align on the right
-	if (str.size() < ELAPSED_WIDTH) {
-		str.insert(str.begin(), ELAPSED_WIDTH - str.size(), ' ');
-	}
-	return str;
+  std::string str;
+  if (rounded < MICROS_PER_MIN) {
+    str = absl::StrFormat("%.2f", double(rounded) / double(MICROS_PER_SEC));
+  } else if (rounded < MICROS_PER_HOUR) {
+    auto minutes = static_cast<int32_t>(rounded / MICROS_PER_MIN);
+    auto seconds = double(rounded % MICROS_PER_MIN) / double(MICROS_PER_SEC);
+    str = absl::StrFormat("%d'%05.2f", minutes, seconds);
+  } else {
+    auto total_seconds = rounded / MICROS_PER_SEC;
+    auto hours = static_cast<int32_t>(total_seconds / 3600);
+    auto minutes = static_cast<int32_t>((total_seconds % 3600) / 60);
+    auto seconds = static_cast<int32_t>(total_seconds % 60);
+    str = absl::StrCat(absl::Dec(hours, absl::kZeroPad2), "h",
+                       absl::Dec(minutes, absl::kZeroPad2), "'",
+                       absl::Dec(seconds, absl::kZeroPad2));
+  }
+  // Right-align within the fixed field so successive lines' elapsed values
+  // align on the right
+  if (str.size() < ELAPSED_WIDTH) {
+    str.insert(str.begin(), ELAPSED_WIDTH - str.size(), ' ');
+  }
+  return str;
 }
 
-//! Renders a log message on a single line: collapses every run of whitespace (newlines, tabs,
-//! spaces) to one space and drops other control chars. Keeps one entry on one line (QueryLog
-//! messages are raw, often multi-line SQL) and prevents a payload from injecting escape sequences.
+//! Renders a log message on a single line: collapses every run of whitespace
+//! (newlines, tabs, spaces) to one space and drops other control chars. Keeps
+//! one entry on one line (QueryLog messages are raw, often multi-line SQL) and
+//! prevents a payload from injecting escape sequences.
 std::string SanitizeLogMessage(std::string_view message) {
-	std::string result;
-	result.reserve(message.size());
-	bool prev_space = false;
-	for (char c : message) {
-		auto uc = static_cast<unsigned char>(c);
-		const bool is_whitespace = uc < 0x20 || uc == 0x7f || c == ' ';
-		if (is_whitespace) {
-			if (!prev_space && !result.empty()) {
-				result += ' ';
-			}
-			prev_space = true;
-			continue;
-		}
-		result += c;
-		prev_space = false;
-	}
-	if (!result.empty() && result.back() == ' ') {
-		result.pop_back();
-	}
-	return result;
+  std::string result;
+  result.reserve(message.size());
+  bool prev_space = false;
+  for (char c : message) {
+    auto uc = static_cast<unsigned char>(c);
+    const bool is_whitespace = uc < 0x20 || uc == 0x7f || c == ' ';
+    if (is_whitespace) {
+      if (!prev_space && !result.empty()) {
+        result += ' ';
+      }
+      prev_space = true;
+      continue;
+    }
+    result += c;
+    prev_space = false;
+  }
+  if (!result.empty() && result.back() == ' ') {
+    result.pop_back();
+  }
+  return result;
 }
 
-} // namespace
+}  // namespace
 
-ShellLogStorage::ShellLogStorage(ShellState &state) : shell_highlight(state), start_time(duckdb::TimePoint::Tick()) {
-	// Elapsed time on compact log lines is measured from here (CLI launch / db open)
+void ShellLogStorage::Write(const duckdb::LogEntry& entry) {
+  const auto color = [&] {
+    switch (entry.level) {
+      using enum duckdb::LogLevel;
+      case LOG_TRACE:
+        return HighlightElementType::LOG_TRACE;
+      case LOG_DEBUG:
+        return HighlightElementType::LOG_DEBUG;
+      case LOG_INFO:
+        return HighlightElementType::LOG_INFO;
+      case LOG_WARNING:
+        return HighlightElementType::LOG_WARNING;
+      case LOG_ERROR:
+      case LOG_FATAL:
+        return HighlightElementType::ERROR_TOKEN;
+    }
+    SDB_UNREACHABLE();
+  }();
+  const auto level = magic_enum::enum_name(entry.level);
+  if (entry.level >= duckdb::LogLevel::LOG_WARNING) {
+    if (entry.level == duckdb::LogLevel::LOG_WARNING &&
+        !_printed.emplace(entry.message).second) {
+      return;
+    }
+    _highlight.PrintText(absl::StrCat(level, ":\n", entry.message, "\n\n"),
+                         PrintOutput::STDERR, color);
+    return;
+  }
+  const auto prefix = absl::StrCat(level, ":", entry.type);
+  _highlight.PrintText(prefix, PrintOutput::STDOUT, color);
+  const size_t padding = prefix.size() < PRETTY_PREFIX_WIDTH
+                           ? PRETTY_PREFIX_WIDTH - prefix.size()
+                           : 2;
+  _highlight.PrintText(absl::StrCat(std::string(padding, ' '),
+                                    FormatElapsed(_start.ElapsedMicros()), "  ",
+                                    SanitizeLogMessage(entry.message), "\n"),
+                       PrintOutput::STDOUT, PrintColor::STANDARD,
+                       PrintIntensity::STANDARD);
 }
 
-void ShellLogStorage::WriteLogEntry(duckdb::timestamp_t, duckdb::LogLevel level, std::string_view log_type,
-                                    std::string_view log_message, const duckdb::RegisteredLoggingContext &context) {
-	absl::MutexLock l(lock);
-
-	// Warnings/errors keep the original loud, multi-line representation; lower-severity logs
-	// (INFO/DEBUG/TRACE) get a compact single-line form.
-	const bool loud = level == duckdb::LogLevel::LOG_WARNING || level == duckdb::LogLevel::LOG_ERROR ||
-	                  level == duckdb::LogLevel::LOG_FATAL;
-
-	const auto element_type = [&]() -> HighlightElementType {
-		switch (level) {
-		case duckdb::LogLevel::LOG_TRACE:
-			return HighlightElementType::LOG_TRACE;
-		case duckdb::LogLevel::LOG_DEBUG:
-			return HighlightElementType::LOG_DEBUG;
-		case duckdb::LogLevel::LOG_INFO:
-			return HighlightElementType::LOG_INFO;
-		case duckdb::LogLevel::LOG_WARNING:
-			return HighlightElementType::LOG_WARNING;
-		case duckdb::LogLevel::LOG_ERROR:
-		case duckdb::LogLevel::LOG_FATAL:
-			return HighlightElementType::ERROR_TOKEN;
-		default:
-			throw std::runtime_error("Unsupported log level for WriteLogEntry");
-		}
-	}();
-
-	const auto log_level = magic_enum::enum_name(level);
-
-	if (loud) {
-		// De-duplicate repeated WARNINGS so they don't spam the shell; errors/fatals are always shown
-		if (level == duckdb::LogLevel::LOG_WARNING) {
-			auto log_id = duckdb::StringUtil::CIHash(log_message);
-			if (printed_logs.find(log_id) != printed_logs.end()) {
-				return;
-			}
-			printed_logs.emplace(log_id);
-		}
-
-		shell_highlight.PrintText(absl::StrCat(log_level, ":\n"), PrintOutput::STDOUT, element_type);
-		shell_highlight.PrintText(absl::StrCat(log_message, "\n\n"), PrintOutput::STDOUT, element_type);
-		return;
-	}
-
-	// Compact single-line form: "LEVEL:type   <elapsed>  <message>". Elapsed is measured from CLI
-	// launch. No de-duplication - every logged statement is shown.
-	// Colored prefix (the configurable LOG_* palette), then the rest plain
-	const std::string prefix = absl::StrCat(log_level, ":", log_type);
-	shell_highlight.PrintText(prefix, PrintOutput::STDOUT, element_type);
-
-	shell_highlight.PrintText(
-	    absl::StrCat(std::string(prefix.size() < PRETTY_PREFIX_WIDTH ? PRETTY_PREFIX_WIDTH - prefix.size() : 2, ' '),
-	                 FormatElapsed(start_time.ElapsedMicros()), "  ", SanitizeLogMessage(log_message), "\n"),
-	    PrintOutput::STDOUT, PrintColor::STANDARD, PrintIntensity::STANDARD);
-}
-
-} // namespace duckdb_shell
+}  // namespace duckdb_shell

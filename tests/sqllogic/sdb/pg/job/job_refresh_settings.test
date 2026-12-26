@@ -1,0 +1,107 @@
+control substitution on
+
+
+statement ok
+CREATE ROLE jrs_owner;
+
+
+statement ok
+GRANT pg_read_server_files TO jrs_owner;
+
+
+statement ok
+GRANT CREATE ON SCHEMA public TO jrs_owner;
+
+
+system ok
+rm -rf $__TEST_DIR__/jrs && mkdir -p $__TEST_DIR__/jrs
+
+
+statement count 1
+COPY (SELECT 1 AS id, 'alpha' AS body) TO '${__TEST_DIR__}/jrs/rows1.csv' (HEADER);
+
+
+statement ok
+ALTER ROLE jrs_owner SET file_search_path = '${__TEST_DIR__}/jrs';
+
+
+statement ok
+SET file_search_path = '${__TEST_DIR__}/jrs';
+
+
+statement ok
+SET ROLE jrs_owner;
+
+
+statement ok
+CREATE VIEW jrs_v AS SELECT * FROM read_csv('rows*.csv');
+
+
+statement ok
+CREATE INDEX jrs_idx ON jrs_v USING inverted (id, body) WITH (reindex_interval = 3600000);
+
+
+statement ok
+CREATE TABLE jrs_log (n INT);
+
+
+statement ok
+CREATE JOB jrs_write AFTER 1 HOUR SUSPENDED AS INSERT INTO jrs_log VALUES (1);
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+ALTER ROLE jrs_owner SET default_transaction_read_only = on;
+
+
+statement ok
+ALTER ROLE jrs_owner SET statement_timeout = '1ms';
+
+
+statement count 1
+COPY (SELECT 2 AS id, 'beta' AS body) TO '${__TEST_DIR__}/jrs/rows2.csv' (HEADER);
+
+
+statement ok
+EXECUTE JOB jrs_idx;
+
+
+query
+SELECT id, body FROM jrs_idx ORDER BY id;
+----
+id	body
+1	alpha
+2	beta
+
+
+statement ok
+ALTER ROLE jrs_owner RESET statement_timeout;
+
+
+statement error
+EXECUTE JOB jrs_write;
+----
+db error: ERROR: cannot execute INSERT in a read-only transaction
+
+
+statement ok
+DROP VIEW jrs_v CASCADE;
+
+
+statement ok
+DROP JOB jrs_write;
+
+
+statement ok
+DROP TABLE jrs_log;
+
+
+statement ok
+REVOKE CREATE ON SCHEMA public FROM jrs_owner;
+
+
+statement ok
+DROP ROLE jrs_owner;

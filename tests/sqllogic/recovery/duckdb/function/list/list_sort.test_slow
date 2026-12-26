@@ -448,7 +448,7 @@ order by id;
 
 statement error In a DISTINCT aggregate, ORDER BY expressions must appear in the argument list
 select list(distinct v % 2 order by v) c2 
-from generate_series(20) s(v, i);
+from generate_series(20) s(v);
 
 # bug fixes test for #5694
 

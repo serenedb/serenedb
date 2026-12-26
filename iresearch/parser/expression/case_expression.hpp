@@ -11,6 +11,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 #include <vector>
 

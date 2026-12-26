@@ -37,18 +37,10 @@ DROP FUNCTION ral_f;
 db error: ERROR: function name "ral_f" is not unique<slt:ignore>
 
 
-onlyif postgres
 statement error
 DROP FUNCTION ral_f(boolean);
 ----
 db error: ERROR: function ral_f(boolean) does not exist
-
-
-skipif postgres
-statement error
-DROP FUNCTION ral_f(boolean);
-----
-db error: ERROR: function ral_f(BOOLEAN) does not exist
 
 
 statement ok

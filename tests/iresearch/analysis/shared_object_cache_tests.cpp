@@ -25,16 +25,12 @@
 #include <chrono>
 #include <condition_variable>
 #include <iresearch/common/exception.hpp>
-#include <iresearch/duckdb.hpp>
 #include <iresearch/storage/buffer/buffer_pool.hpp>
-#include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/shared_object_cache.hpp>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
-
-#include "test_resources.hpp"
 
 namespace {
 
@@ -57,10 +53,8 @@ struct SharedTestObject final : duckdb::ObjectCacheEntry {
 struct SharedObjectCacheTest : ::testing::Test {
   static constexpr duckdb::idx_t kObjectSize = 1024 * 1024;
 
-  duckdb::DuckDB db = tests::NewInstance();
-  duckdb::SharedObjectCache& cache{db.instance->GetSharedObjectCache()};
-  duckdb::BufferPool& pool{
-    duckdb::BufferManager::GetBufferManager(*db.instance).GetBufferPool()};
+  duckdb::SharedObjectCache cache;
+  duckdb::BufferPool& pool{duckdb::BufferPool::Get()};
   const duckdb::idx_t initial_memory{pool.GetUsedMemory()};
 
   void SetUp() final {

@@ -20,13 +20,13 @@
 
 #pragma once
 
-#include <iresearch/main/database.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <string>
 #include <string_view>
 
 namespace sdb::connector {
 
-void RegisterPgStringFunctions(duckdb::DatabaseInstance& db);
+void RegisterPgStringFunctions(duckdb::BuiltinFunctions& loader);
 
 std::string LikeEscapePattern(std::string_view pattern,
                               std::string_view escape);

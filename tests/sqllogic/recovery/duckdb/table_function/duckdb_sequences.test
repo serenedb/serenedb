@@ -23,7 +23,7 @@ public	seq	f	1	1	9223372036854775807	1	f
 pg_temp	seq2	t	4	3	5	1	t
 
 query rowsort
-SELECT database_name = current_database() OR database_name = 'temp'
+SELECT database_name = current_database() OR database_name = 'pg_temp'
 FROM sdb_sequences();
 ----
 t

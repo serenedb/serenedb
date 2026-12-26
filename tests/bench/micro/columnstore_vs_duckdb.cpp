@@ -48,7 +48,6 @@
 #include <iresearch/formats/format_utils.hpp>
 #include <iresearch/index/segment_meta.hpp>
 #include <iresearch/index/segment_reader.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <memory>
 #include <string>
 #include <utility>
@@ -85,10 +84,6 @@ duckdb::LogicalType TypeOf(Shape s) {
 bool IsNull(uint64_t g, bool nullable) { return nullable && (g % 10 == 0); }
 
 // ---- iresearch columnstore side -------------------------------------------
-
-// The process-wide irs::Runtime (brought up in main()) supplies the
-// DatabaseInstance the columnstore codecs read their compression registry from.
-duckdb::DatabaseInstance& CsDb() { return irs::Runtime::Get().Db(); }
 
 struct Seg {
   duckdb::MemoryFileSystem fs;
@@ -134,7 +129,7 @@ std::unique_ptr<Seg> BuildSeg(Shape shape, bool nullable) {
   uint64_t col_size = 0;
   {
     irs::FileTracker tracker{seg->fs, kRoot, kSeg};
-    irs::ColWriter w{CsDb(), tracker, irs::WriteTier::Merge};
+    irs::ColWriter w{tracker, irs::WriteTier::Merge};
     auto& cw = w.OpenColumn(kField, type);
     uint64_t pos = 0;
     while (pos < seg->rows) {
@@ -148,7 +143,7 @@ std::unique_ptr<Seg> BuildSeg(Shape shape, bool nullable) {
     }
     w.Commit(seg->rows);
     const auto reader = w.TakeReader();
-    meta = irs::ParseSegmentBody(CsDb(), tracker.Written(0),
+    meta = irs::ParseSegmentBody(tracker.Written(0),
                                  irs::format_utils::View(irs::WriteSegment(
                                    tracker, [&](duckdb::BinarySerializer& out) {
                                      irs::WriteSegmentColumns(out, *reader);
@@ -156,7 +151,6 @@ std::unique_ptr<Seg> BuildSeg(Shape shape, bool nullable) {
     col_size = tracker.Written(0).Size(irs::kColFile);
   }
   seg->reader = std::make_unique<irs::SegmentReader>(
-    CsDb(),
     irs::format_utils::OpenInput(seg->fs, kRoot,
                                  irs::FileName(kSeg, irs::kColFile), col_size,
                                  {}, duckdb::MappedFileAccess::SEQUENTIAL),
@@ -275,7 +269,7 @@ void IrsWriteSeal(benchmark::State& state, Shape shape, bool nullable) {
   for (auto _ : state) {
     duckdb::MemoryFileSystem fs;
     irs::FileTracker tracker{fs, kRoot, kSeg};
-    irs::ColWriter w{CsDb(), tracker, irs::WriteTier::Merge};
+    irs::ColWriter w{tracker, irs::WriteTier::Merge};
     auto& cw = w.OpenColumn(kField, type);
     uint64_t pos = 0;
     while (pos < n) {

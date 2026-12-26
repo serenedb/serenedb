@@ -47,19 +47,21 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 ### Table Modification (ALTER TABLE)
 | Feature            | Support State | Details                                                      |
 |--------------------|---------------|--------------------------------------------------------------|
-| ADD COLUMN         | Yes           | A serial column can't declare `PRIMARY KEY` or `UNIQUE` on a table that already has rows |
+| Several actions    | Yes           | `ALTER TABLE t ADD COLUMN ..., DROP COLUMN ...` changes the table once |
+| ADD COLUMN         | Yes           |  |
 | DROP COLUMN        | Yes           |  |
 | ADD CHECK          | Yes           |                                                              |
-| ADD CONSTRAINT     | Yes           | `CHECK`, `UNIQUE`, `PRIMARY KEY` and `FOREIGN KEY` constraints |
+| ADD CONSTRAINT     | Yes           | `CHECK`, `UNIQUE`, `PRIMARY KEY` and `FOREIGN KEY` constraints; `NOT VALID` for `CHECK` and `FOREIGN KEY` |
 | ADD FOREIGN KEY    | Yes           |  |
+| VALIDATE CONSTRAINT | Yes          |  |
 | DROP CONSTRAINT    | Yes           |                                                              |
-| ALTER COLUMN       | Yes           | `TYPE`, `SET`/`DROP DEFAULT` and `SET NOT NULL` |
+| ALTER COLUMN       | Yes           | `TYPE`, `SET`/`DROP DEFAULT` and `SET`/`DROP NOT NULL` |
 | SET DEFAULT        | Yes           |                                                              |
 | DROP DEFAULT       | Yes           |                                                              |
-| COLUMN TYPE        | Yes           | Not on a column that has a `CHECK` constraint |
+| COLUMN TYPE        | Yes           | Not on a generated column, a column that a generated column reads or a column of `SORTED BY` |
 | RENAME COLUMN      | Yes           |  |
 | RENAME TO          | Yes           |  |
-| SET SCHEMA         | Partial       | Moves a table with its indexes and owned sequences, and with `ALTER VIEW`, `ALTER SEQUENCE`, `ALTER TYPE`, `ALTER FUNCTION` and `ALTER TEXT SEARCH DICTIONARY` a view, sequence, type, function or dictionary; not an entry that another object depends on |
+| SET SCHEMA         | Yes           | Moves a table with its indexes and owned sequences, and with `ALTER VIEW`, `ALTER SEQUENCE`, `ALTER TYPE`, `ALTER FUNCTION` and `ALTER TEXT SEARCH DICTIONARY` a view, sequence, type, function or dictionary; what uses the entry follows it |
 
 ### Privileges
 | Feature               | Support State | Details                                                      |
@@ -86,13 +88,13 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | Ordered Indexes         | Yes           |  |
 | Unique Indexes          | Yes           |                                                    |
 | Indexes on Expressions  | Yes           |                                                    |
-| Partial Indexes         | Partial       | [Indexes](../sql/statements/create-index.md#partial-indexes) honor `WHERE`; a partial `UNIQUE` index is not supported |
+| Partial Indexes         | Yes           | [Indexes](../sql/statements/create-index.md#partial-indexes), `UNIQUE` ones too, honor `WHERE` |
 | INCLUDE                 | Yes           | [Indexes](../sql/statements/create-index.md#include-columns) store `INCLUDE` columns, with or without `USING inverted`; a `UNIQUE` index is unique on its key columns alone, as in PostgreSQL |
 
 ### Misc
 | Feature                    | Support State | Details                                         |
 |----------------------------|---------------|-------------------------------------------------|
-| CREATE SCHEMA              | Partial       | [`CREATE SCHEMA`](../sql/statements/create-schema.md) takes no `CREATE` or `GRANT` statements after the name; it adds `OR REPLACE` and nested schemas |
+| CREATE SCHEMA              | Partial       | [`CREATE SCHEMA`](../sql/statements/create-schema.md) takes no `CREATE` or `GRANT` statements after the name; it adds `OR REPLACE` |
 | DROP SCHEMA                | Yes           |      |
 | search_path                | Yes           |              |
 | Table Inheritance          | No            |                                                                |
@@ -103,7 +105,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | Scheduled Jobs             | Yes           | SereneDB extension, not PostgreSQL syntax: [`CREATE JOB`](../sql/statements/create-job.md) |
 | Functions & Procedures     | Yes           |  |
 | Custom Types               | Yes           |                                                 |
-| Triggers                   | Partial       | The body of `CREATE TRIGGER` is one `INSERT`, `UPDATE`, `DELETE` or `MERGE` statement, which reads the row through `NEW` and `OLD` and the statement's rows through `REFERENCING NEW TABLE` and `OLD TABLE`; `EXECUTE FUNCTION` is not supported. A table has either `FOR EACH ROW` or `FOR EACH STATEMENT` triggers, not both. The body of an `AFTER ... FOR EACH STATEMENT` trigger reads its table as it was before the statement, where PostgreSQL's sees the rows the statement wrote; its transition tables hold them. |
+| Triggers                   | Partial       | The body of `CREATE TRIGGER` is one `INSERT`, `UPDATE`, `DELETE` or `MERGE` statement, which reads the row through `NEW` and `OLD` and the statement's rows through `REFERENCING NEW TABLE` and `OLD TABLE`; `EXECUTE FUNCTION`, `INSTEAD OF` and triggers on views are not supported. A table has either `FOR EACH ROW` or `FOR EACH STATEMENT` triggers for an event, not both. `FOR EACH ROW` triggers are `AFTER INSERT` or `AFTER DELETE`, on tables without generated columns. Their body can't be an `UPDATE`, and a statement that fires them can't be a `MERGE` or have `ON CONFLICT` or `RETURNING`. `INSERT ... ON CONFLICT DO UPDATE` fires the statement triggers of `INSERT` and of `UPDATE`, and `MERGE` those of its actions. Transition tables don't work with `DO UPDATE` and with a `MERGE` that has several kinds of actions, and `OLD TABLE` not with an `UPDATE` of a `MERGE`. The body of an `AFTER ... FOR EACH STATEMENT` trigger reads its table as it was before the statement, where PostgreSQL's sees the rows the statement wrote; its transition tables hold them. |
 | Prepared Statements        | Yes           |                                                 |
 | Advisory Locks             | No            |                                                 |
 
@@ -113,12 +115,12 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | INSERT       | Yes           |    |
 | UPDATE       | Yes           |    |
 | DELETE       | Yes           |    |
-| MERGE        | Partial       | [`MERGE INTO`](../sql/statements/merge-into.md): `RETURNING` returns the columns of the target, and the action is the column `merge_action` instead of the function `merge_action()`; a `WITH` query cannot contain `MERGE` |
+| MERGE        | Partial       | [`MERGE INTO`](../sql/statements/merge-into.md): `RETURNING` returns the columns of the target, and the action is the column `merge_action` instead of the function `merge_action()` |
 | TRUNCATE     | Yes          |  |
 | RETURNING    | Yes           |  |
 | COPY FROM    | Yes           |      |
 | COPY TO      | Yes           |      |
-| ON CONFLICT  | Partial       |   |
+| ON CONFLICT  | Partial       | [Targets](../sql/statements/insert.md#defining-a-conflict-target) are columns, expressions and the predicate of a partial index; `ON CONFLICT ON CONSTRAINT` is not supported. The condition after a target has to contain the predicate of an index as it is written |
 
 ## Queries
 | Feature                    | Support State | Details        |
@@ -270,7 +272,8 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | lower               | Yes           |                                                            |
 | lpad                | Yes           |                                                            |
 | ltrim               | Yes           | Same as `btrim`                                            |
-| normalize           | Partial       | Returns the text unchanged: no normalization form is applied |
+| normalize           | Yes           |                                                            |
+| is_normalized       | Yes           | The syntax `x IS NORMALIZED` is not supported              |
 | octet_length        | Yes           |                                                            |
 | overlay             | Yes           |                                                            |
 | position            | Yes           |                                                            |
@@ -368,14 +371,14 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | LIKE                      | Yes           |                                                     |
 | SIMILAR TO                | Yes           |                                                     |
 | regexp_count              | Partial       | The `flags` argument is not supported               |
-| regexp_instr              | Partial       | Takes `(string, pattern)` or `(string, pattern, start, N)`. The `endoption`, `flags` and `subexpr` arguments are not supported |
+| regexp_instr              | Partial       | The `endoption`, `flags` and `subexpr` arguments are not supported |
 | regexp_like               | Yes           |                                                     |
 | regexp_match              | Partial       | The `flags` argument is not supported               |
 | regexp_matches            | Partial       | Returns `BOOLEAN`, as `regexp_like` does             |
 | regexp_replace            | Partial       | The `start` and `N` arguments are not supported      |
 | regexp_split_to_array     | Yes           |                                                     |
 | regexp_split_to_table     | Partial       | The `flags` argument is not supported               |
-| regexp_substr             | Partial       | The `N`, `flags` and `subexpr` arguments are not supported |
+| regexp_substr             | Partial       | The `flags` and `subexpr` arguments are not supported |
 
 #### Data Type Formatting
 | Feature       | Support State | Details                |
@@ -811,20 +814,19 @@ The `jsonb` type is a `json` value that keeps its text as written (see [`jsonb`]
 | Feature                            | Support State | Details |
 |------------------------------------|---------------|---------|
 | pg_get_constraintdef               | Yes           | `CHECK` expressions are printed in SereneDB's form (for example `!=` and no casts) |
-| pg_get_serial_sequence             | Yes           |  |
 | pg_get_indexdef                    | Yes           | The access method is `inverted`. An inverted index shows its column dictionaries and options, `INCLUDE` columns and settings; ordering (`DESC`, `NULLS FIRST`) is not stored, so it is not shown |
-| pg_get_viewdef                     | Yes           | The view's query in SereneDB's one-line form |
+| pg_get_viewdef                     | Yes           | The view's query in SereneDB's one-line form, each name without its schema where the `search_path` leads to it |
 | pg_get_ruledef                     | Yes           | The `_RETURN` rule of a view, around the same query text |
 | pg_get_triggerdef                  | Yes           | A trigger runs a statement, which takes the place of `EXECUTE FUNCTION` |
-| pg_get_functiondef                 | Yes           | A body given as a string is printed as written. A `RETURN` or `BEGIN ATOMIC` body is printed as a string in SereneDB's form. A macro is printed as `CREATE MACRO` |
+| pg_get_functiondef                 | Yes           | A body given as a string is printed as written, a `RETURN` or `BEGIN ATOMIC` body in SereneDB's form. A macro is printed as `CREATE MACRO` with its text as written |
 | pg_get_function_arguments          | Yes           |  |
 | pg_get_function_identity_arguments | Yes           |  |
 | pg_get_function_result             | Yes           |  |
 | pg_get_function_arg_default        | Yes           |  |
-| pg_get_function_sqlbody            | Partial       | Always `NULL`: the body of a SQL function is kept as source text, shown in `prosrc` and by `pg_get_functiondef` |
+| pg_get_function_sqlbody            | Yes           | The body of a function made with `RETURN` or `BEGIN ATOMIC`; `NULL` for a macro and a body given as a string, which `prosrc` shows |
 | pg_get_partkeydef                  | Yes           | Always `NULL`, as is `pg_get_partition_constraintdef`: there are no partitioned tables |
 | pg_get_statisticsobjdef            | Yes           | Always `NULL`, as are `pg_get_statisticsobjdef_columns` and `pg_get_statisticsobjdef_expressions`: there are no extended statistics |
-| pg_get_serial_sequence             | Yes           | Finds the sequence named by the column's `nextval(...)` default |
+| pg_get_serial_sequence             | Yes           | The sequence that belongs to the column: one made with `SERIAL`, or with `OWNED BY` |
 | pg_get_replica_identity_index      | Yes           | The index of the table's primary key; `NULL` for a table without one |
 | format_type                        | Yes           | Prints type modifiers, for example `numeric(10,2)`, `character varying(50)` and `timestamp(3) without time zone` |
 | to_regclass                        | Yes           | Also `to_regtype`, `to_regtypemod`, `to_regproc`, `to_regprocedure`, `to_regnamespace`, `to_regrole`, `to_regcollation`, `to_regoper` and `to_regoperator`; they return `NULL` where the cast would fail |
@@ -835,14 +837,14 @@ The `jsonb` type is a `json` value that keeps its text as written (see [`jsonb`]
 | pg_collation_for                   | Yes           | An untyped string literal is `text`, so it has the default collation |
 | system_user                        | Yes           | Also the `SYSTEM_USER` keyword. The [authentication method](../../operate/security/client-authentication.md) and the role, for example `scram-sha-256:alice`; `NULL` for a login a `trust` rule admits |
 | pg_get_keywords                    | Yes           | Lists the keywords of SereneDB's parser, among them `pivot` and `qualify`, which PostgreSQL does not reserve. A word the parser takes both as a column name and as a type or function name, such as `struct`, is listed once, as unreserved. `barelabel` and `baredesc` are `NULL`: the parser does not say which keywords can be a bare column label |
-| pg_table_is_visible                | Yes           | Also `pg_type_is_visible` and `pg_function_is_visible`. Functions are compared by name, not by argument types |
-| obj_description                    | Yes           | Also `col_description`. Built-in types, functions and schemas have no description, so they return `NULL` |
-| shobj_description                  | Partial       | Always `NULL`: comments on databases and roles are not stored |
-| pg_describe_object                 | Partial       | Also `pg_identify_object`. Tables, views, indexes, sequences, composite types and their columns, functions, types, schemas, roles, constraints, column defaults, view rules, triggers, databases, collations, languages, access methods and tablespaces; other object classes return `NULL` |
+| pg_table_is_visible                | Yes           | Also `pg_type_is_visible`, `pg_function_is_visible`, `pg_collation_is_visible` and `pg_ts_dict_is_visible` |
+| obj_description                    | Yes           | Also `col_description` |
+| shobj_description                  | Yes           | Comments on databases, roles and tablespaces |
+| pg_describe_object                 | Partial       | Also `pg_identify_object`. Tables, views, indexes, sequences, composite types and their columns, functions, types, schemas, roles and their memberships, default privileges, constraints, column defaults, view rules, triggers, text search dictionaries, databases, servers, foreign-data wrappers, subscriptions, collations, languages, access methods and tablespaces; other object classes return `NULL` |
 | pg_get_acl                         | Yes           |  |
 | pg_relation_is_updatable           | Yes           | Also `pg_column_is_updatable`. Tables are updatable, views are not |
 | pg_sequence_last_value             | Yes           |  |
-| pg_sequence_parameters             | Yes           | Also `pg_get_sequence_data`. `data_type` is always `bigint` |
+| pg_sequence_parameters             | Yes           | Also `pg_get_sequence_data` |
 | pg_options_to_table                | Yes           |  |
 | pg_encoding_to_char                | Yes           | Also `pg_char_to_encoding` |
 | pg_tablespace_location             | Yes           | The location in normal form; an empty string for `pg_default` and `pg_global`, and `NULL` for an OID that is not a tablespace |
@@ -851,7 +853,8 @@ The `jsonb` type is a `json` value that keeps its text as written (see [`jsonb`]
 | pg_size_bytes                      | Yes           |  |
 | pg_column_size                     | Partial       | Counts a value as it is held in memory: a value read from a table counts as a computed one, so a short string takes 4 bytes more than its length. A whole row, as in `pg_column_size(t)`, counts as in PostgreSQL |
 | pg_column_compression              | Yes           | Always `NULL`, as is `pg_column_toast_chunk_id`: values are not compressed or stored out of line one by one |
-| pg_my_temp_schema                  | Partial       | Always `0` |
+| pg_my_temp_schema                  | Yes           | Also `pg_is_other_temp_schema`. `0` until the session makes a temporary object |
+| pg_current_xact_id                 | Partial       | The number that [`txid_current()`](../sql/functions/utility.md#txid_current) returns too. `pg_xact_status` is not supported |
 | acldefault                         | Yes           | Also `aclexplode` |
 | makeaclitem                        | Yes           |  |
 | has_table_privilege                | Yes           | Also `has_column_privilege`, `has_any_column_privilege`, `has_sequence_privilege`, `has_schema_privilege`, `has_database_privilege`, `has_function_privilege`, `has_type_privilege` and `pg_has_role`, with the role and the object given by name or by oid |
@@ -924,27 +927,84 @@ Therefore, there are several instances where PostgreSQL throws an error while Se
 
 <SqlLogicTest id="compatibility/postgresql_comparisons_pgscan/example_001" />
 
-### Case Sensitivity for Quoted Identifiers
+### Names in Another Case {#case-sensitivity-for-quoted-identifiers}
 
-PostgreSQL lowercases unquoted identifiers and keeps the case of quoted ones. A SereneDB server does the same, so the following command creates a table named `mytable`, and the query for `"MyTaBLe"` fails because quotes keep the case:
+Unquoted names fold to lowercase and quoted names keep their case, as in PostgreSQL. A query looks for the exact name first, in the same order as PostgreSQL. Where PostgreSQL then has an error, because nothing has this name, SereneDB looks again and ignores case:
 
-<SqlLogicTest id="sql/dialect/postgresql_compatibility/example_005" />
+<SqlLogicTest id="sql/dialect/postgresql_compatibility/names_other_case" />
 
-The rule works both ways: a table created with a quoted name is not found under an unquoted one.
+**Why:** files and other databases bring names such as `UserId`, and a query should find them without knowing how they are written. A query that works in PostgreSQL keeps its result, since the second look comes only where PostgreSQL fails.
 
-<SqlLogicTest id="sql/dialect/postgresql_compatibility/example_006" />
+Statements that create, change or drop objects match only the exact name, as in PostgreSQL, so `DROP TABLE IF EXISTS users` never drops `"Users"`. [Names in queries](../sql/identifiers-and-keywords.md#columns-in-queries) has all the rules. `serenedb shell` follows them too.
 
-Case insensitivity therefore only works if you never quote identifiers with different cases. Column names follow the same rule, the output columns of a subquery or a file included.
+### Names with Two Meanings {#names-with-two-meanings}
 
-Some names match in any case even when they are quoted, where PostgreSQL tells the cases apart: the table name or alias that qualifies a column (`"T".a`), an output column name in `GROUP BY` and `ORDER BY`, the fields of a `STRUCT`, and the names of built-in functions and types.
+One kind of query works in PostgreSQL and is an error in SereneDB: the exact name belongs to an outer query or is a parameter, and a column of the query itself differs from it only in case. Here PostgreSQL takes the `id` of `orders`, so the condition is true for every order:
 
-`serenedb shell` follows the same rules. With the [`preserve_identifier_case` option](../settings.md) set to `'preserve_case'`, unquoted names keep the case they are written in and match only in that case, so the scripts above complete successfully:
+<SqlLogicTest id="sql/dialect/postgresql_compatibility/names_two_meanings" />
 
-<SqlLogicTest id="sql/dialect/postgresql_compatibility/preserved_case_tables/example_007" />
+**Why:** either `id` could be meant. A wrong guess changes the result without a message, here it would delete all orders. The name of the table or the exact name of the column makes the query clear, and then it means the same in PostgreSQL.
 
-A server runs with `preserve_identifier_case = 'lowercase'`, which stores unquoted names in lowercase:
+### The Word `user`
 
-<SqlLogicTest id="sql/dialect/postgresql_compatibility/example_008" />
+`user` is the column of that name where the query has one, and the current role otherwise. PostgreSQL always takes the role, and a column `user` needs quotes there:
+
+<SqlLogicTest id="sql/dialect/postgresql_compatibility/word_user" />
+
+**Why:** `user` is a usual column in files and logs, and the role in its place would be a wrong result without an error. `current_user`, `session_user`, `current_date` and the other words of this kind are always functions, as in PostgreSQL.
+
+### Aliases of the `SELECT` List
+
+`WHERE`, `GROUP BY`, `HAVING` and the later items of the `SELECT` list can use an alias of the `SELECT` list, where PostgreSQL has an error or knows it only in `GROUP BY` and `ORDER BY`. A column of the same name goes first, so a query that works in PostgreSQL keeps its result:
+
+<SqlLogicTest id="sql/dialect/postgresql_compatibility/select_aliases" />
+
+**Why:** an expression doesn't have to be written twice.
+
+### Repeated Column Names
+
+`CREATE TABLE ... AS` and `CREATE VIEW` number the names that a query repeats. PostgreSQL has the error `column "id" specified more than once`:
+
+<SqlLogicTest id="sql/dialect/postgresql_compatibility/repeated_names" />
+
+**Why:** the result of a join can be saved without listing its columns.
+
+### Long Names
+
+A name keeps all its characters. PostgreSQL cuts it after 63 bytes. **Why:** the columns of files can have longer names, and two of them that begin alike stay two columns.
+
+A name can't start with U+FFFE or U+FFFF. **Why:** Unicode reserves these two characters for the internal use of programs, and SereneDB marks hidden columns of a query with them.
+
+### Other Databases and Foreign Servers
+
+- **A query can use tables of other databases:** `SELECT * FROM shop.public.orders`. PostgreSQL has the error `cross-database references are not implemented`. **Why:** one query can join them, and no data has to be copied between databases. [`USE`](../sql/statements/use.md) changes the current database of a session, where PostgreSQL needs a new connection. Both need the `CONNECT` privilege on the database.
+- **An `oid` stands for one object of the whole instance:** `oid::regclass` of a table in another database gives its full name, `shop.public.orders`, and `pg_get_viewdef` and the other functions by `oid` answer for it. PostgreSQL knows the numbers of the current database only and gives back the number or `NULL`. **Why:** `'shop.public.orders'::regclass` has an `oid`, and the `oid` has to lead back to the same table.
+- **A foreign server belongs to the instance, and its tables have names:** `SELECT * FROM crm.public.users` after `CREATE SERVER crm`. In PostgreSQL, a server belongs to one database, and each of its tables needs a foreign table first. **Why:** `crm.public.users` means the same in every database, and there are no copies of table definitions that become outdated. In return, databases and servers share one set of names. [Differences of `CREATE SERVER`](../sql/statements/create-server.md#differences-from-postgresql) has the details.
+- **`ATTACH` makes a server for one session**, which PostgreSQL doesn't have. **Why:** a look into another database needs no permanent object and no privileges for others.
+
+### Temporary Functions
+
+A temporary function or macro can be called by its name alone. PostgreSQL needs `pg_temp.` before it:
+
+<SqlLogicTest id="sql/dialect/postgresql_compatibility/temporary_function" />
+
+**Why:** temporary tables work by their name alone too. A permanent function that fits the call goes first, so a temporary one can't take the place of a function that the code of other roles calls.
+
+### New Types for Columns of Views
+
+`ALTER TABLE ... ALTER COLUMN ... TYPE` works on a column that a view uses, and the view shows the new type. PostgreSQL refuses it with `cannot alter type of a column used by a view or rule`. When the view's query doesn't work with the new type, the statement fails here too. The same holds for functions with a `RETURN` or `BEGIN ATOMIC` body, and for triggers. **Why:** a view doesn't have to be dropped and created again with all its grants for each change of a type.
+
+### Row Types in Columns
+
+When a column of one table has the row type of another table, as in `CREATE TABLE archive (row_of orders)`, no column of `orders` can be added, dropped or renamed. PostgreSQL refuses only a change of a column's type there, and a new column with a default. **Why:** the rows of `archive` are stored with the fields of `orders`, and each of them would have to be written again.
+
+### Conflicts Are Errors, Not Waits
+
+When two transactions change the same row or the same object, the second one fails with SQLSTATE `40001`, and the client runs it again. PostgreSQL makes it wait for the end of the first one. **Why:** a transaction never waits for the lock of another one. A long query can't hold up an `ALTER TABLE` and everything behind it, and deadlocks don't exist. [Isolation level](../sql/statements/transactions.md#isolation-level) lists what conflicts.
+
+### `CREATE DATABASE` in Transactions
+
+`CREATE DATABASE` can run in a transaction and be rolled back like any other DDL. PostgreSQL refuses it inside of a transaction block. **Why:** a script that sets up a database with its tables either succeeds or leaves nothing behind.
 
 <a id="using-double-equality-sign-for-comparison"></a>
 
@@ -1002,7 +1062,7 @@ Most parts extracted by the [`date_part` function](../sql/functions/date-and-tim
 
 ### Resolution of Type Names in the Schema
 
-For [`CREATE TABLE` statements](../sql/statements/create-table.md), SereneDB attempts to resolve type names in the schema where a table is created. For example:
+SereneDB looks for the type of a column along the `search_path`, as PostgreSQL does, and then in the schema of the table, in [`CREATE TABLE`](../sql/statements/create-table.md) and in `ALTER TABLE`. For example:
 
 <SqlLogicTest id="sql/dialect/postgresql_compatibility/example_011" />
 

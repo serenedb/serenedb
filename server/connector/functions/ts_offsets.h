@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
+#include <iresearch/analysis/tokenizer_pool.hpp>
 #include <iresearch/function/function_set.hpp>
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/main/client_context.hpp>
@@ -29,10 +29,8 @@
 #include <iresearch/search/filters/filter.hpp>
 #include <memory>
 
-#include "catalog/entry/inverted_index.h"
-#include "catalog/entry/search_table.h"
-#include "catalog/entry/tokenizer.h"
 #include "connector/column_id.h"
+#include "search/index_form.h"
 
 namespace sdb::connector {
 
@@ -43,8 +41,7 @@ std::shared_ptr<irs::Filter> BuildFilterFromTSQuery(
   duckdb::optional_ptr<duckdb::Binder> binder);
 
 struct OffsetsBindData final : duckdb::FunctionData {
-  std::shared_ptr<const catalog::InvertedIndexConfig> config;
-  catalog::IndexTokenizers tokenizers;
+  std::shared_ptr<const search::IndexConfig> config;
   ColumnId column_id{};
 
   std::shared_ptr<irs::analysis::TokenizerPool> dict_tokenizer;

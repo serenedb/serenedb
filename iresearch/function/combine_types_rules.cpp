@@ -15,9 +15,29 @@ static bool MatchesBase(const LogicalType &left, const LogicalType &right) {
 	return (left.HasBase() || right.HasBase()) && left != right;
 }
 
+static bool IsUserDefined(const LogicalType &type) {
+	return type.IsNamed() && (type.Oid() == 0 || !sdb::catalog::IsBuiltin(type.Oid()));
+}
+
+static bool HaveSameKind(const LogicalType &left, const LogicalType &right) {
+	return left.id() == right.id() || (StructType::IsStruct(left.id()) && StructType::IsStruct(right.id()));
+}
+
 static bool CombineNamedTypes(LogicalTypeResolver &logical_type_resolver, const LogicalType &left,
                               const LogicalType &right, LogicalType &result) {
-	result = left.IsNamed() ? left : right;
+	if (left == right || !HaveSameKind(left, right) || !(IsUserDefined(left) || IsUserDefined(right))) {
+		result = left.IsNamed() ? left : right;
+		return true;
+	}
+	if (!logical_type_resolver.Operation(left.WithoutName(), right.WithoutName(), result)) {
+		return false;
+	}
+	for (const auto &type : {left, right}) {
+		if (type.IsNamed() && type.WithoutName() == result) {
+			result = type;
+			break;
+		}
+	}
 	return true;
 }
 

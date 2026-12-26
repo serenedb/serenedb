@@ -79,7 +79,7 @@ statement error
 DROP TABLE toa_t;
 ----
 db error: ERROR: cannot drop table toa_t because other objects depend on it
-DETAIL: type toa_row depends on type toa_t
+DETAIL: type toa_row depends on table toa_t
 column x of table toa_u depends on type toa_row<slt:ignore>
 
 

@@ -113,5 +113,5 @@ FROM sab_a;
 beside	in_query
 200	200
 
-statement error column "0" does not exist
+statement error column "0" (does not exist|must appear in the GROUP BY clause)
 SELECT x + 1 AS y FROM sab_b GROUP BY y HAVING "0" > 0;

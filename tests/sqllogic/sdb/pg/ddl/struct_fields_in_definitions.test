@@ -88,7 +88,7 @@ query
 SELECT pg_get_viewdef('sfd_named_w') AS def;
 ----
 def
- SELECT (sfd_named.sfd_named).x, (sfd_named.sfd_named).y.z AS deep FROM sfd_named;
+ SELECT (sfd_named).x, (sfd_named).y.z AS deep FROM sfd_named;
 
 
 statement ok

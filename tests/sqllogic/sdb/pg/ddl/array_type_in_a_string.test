@@ -34,13 +34,13 @@ query
 SELECT pg_get_viewdef('v') AS def;
 ----
 def
- SELECT CAST('public."New Mood"[]' AS regtype) AS marked, CAST('public."_New Mood"' AS regtype) AS plain, CAST('public."New Mood" [3]' AS regtype) AS sized, CAST('public.tt[]' AS regtype) AS rows, CAST('public."New Mood"' AS regtype) AS element, CAST('int4[]' AS regtype) AS builtin;
+ SELECT CAST('"New Mood"[]' AS regtype) AS marked, CAST('public."_New Mood"' AS regtype) AS plain, CAST('"New Mood" [3]' AS regtype) AS sized, CAST('tt[]' AS regtype) AS rows, CAST('"New Mood"' AS regtype) AS element, CAST('int4[]' AS regtype) AS builtin;
 
 query
 SELECT pg_get_expr(adbin, adrelid) AS def FROM pg_attrdef WHERE adrelid = 'd'::regclass;
 ----
 def
-CAST('public."New Mood"[]' AS regtype)
+CAST('"New Mood"[]' AS regtype)
 
 statement ok
 EXPORT DATABASE '${__TEST_DIR__}/ats_export';

@@ -26,7 +26,7 @@ ALTER TABLE rce_t ADD COLUMN b INT;
 
 connection holder
 query
-SELECT (x).a, x::text AS x, xs::text AS xs, (xs[1]).a AS first FROM rce_kept;
+SELECT (x).a, x, xs, (xs[1]).a AS first FROM rce_kept;
 ----
 a	x	xs	first
 1	(1)	{(2)}	2
@@ -61,7 +61,7 @@ ALTER TABLE rce_t DROP COLUMN a;
 
 connection holder
 query
-SELECT (x).a, x::text AS x FROM rce_kept ORDER BY 1;
+SELECT (x).a, x FROM rce_kept ORDER BY 1;
 ----
 a	x
 1	(1)

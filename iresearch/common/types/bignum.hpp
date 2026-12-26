@@ -1,167 +1,186 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/common/types/bignum.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
+#include <limits>
+
+#include "iresearch/common/bignum.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types.hpp"
-#include "iresearch/common/winapi.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
-#include "iresearch/common/bignum.hpp"
-
-#include <limits>
 
 namespace duckdb {
+
 using digit_t = uint32_t;
 using twodigit_t = uint64_t;
 
 struct BoundCastInfo;
 struct CastParameters;
 
-//! The Bignum class is a static class that holds helper functions for the Bignum type.
+//! The Bignum class is a static class that holds helper functions for the
+//! Bignum type.
 class Bignum {
-public:
-	//! This is the maximum number of bytes a BIGNUM can have on it's data size
-	//! i.e., 2^(8*3-1) - 1.
-	DUCKDB_API static constexpr uint32_t MAX_DATA_SIZE = 8388607;
-	//! Header size of a Bignum is always 3 bytes.
-	DUCKDB_API static constexpr uint8_t BIGNUM_HEADER_SIZE = 3;
-	//! Max(e such that 10**e fits in a digit_t)
-	DUCKDB_API static constexpr uint8_t DECIMAL_SHIFT = 9;
-	//! 10 ** DECIMAL_SHIFT
-	DUCKDB_API static constexpr digit_t DECIMAL_BASE = 1000000000;
-	//! Bytes of a digit_t
-	DUCKDB_API static constexpr uint8_t DIGIT_BYTES = sizeof(digit_t);
-	//! Bits of a digit_t
-	DUCKDB_API static constexpr uint8_t DIGIT_BITS = DIGIT_BYTES * 8;
-	//! Verifies if a Bignum is valid. i.e., if it has 3 header bytes. The header correctly represents the number of
-	//! data bytes, and the data bytes has no leading zero bytes.
-	DUCKDB_API static void Verify(const bignum_t &input);
+ public:
+  //! This is the maximum number of bytes a BIGNUM can have on it's data size
+  //! i.e., 2^(8*3-1) - 1.
+  static constexpr uint32_t MAX_DATA_SIZE = 8388607;
+  //! Header size of a Bignum is always 3 bytes.
+  static constexpr uint8_t BIGNUM_HEADER_SIZE = 3;
+  //! Max(e such that 10**e fits in a digit_t)
+  static constexpr uint8_t DECIMAL_SHIFT = 9;
+  //! 10 ** DECIMAL_SHIFT
+  static constexpr digit_t DECIMAL_BASE = 1000000000;
+  //! Bytes of a digit_t
+  static constexpr uint8_t DIGIT_BYTES = sizeof(digit_t);
+  //! Bits of a digit_t
+  static constexpr uint8_t DIGIT_BITS = DIGIT_BYTES * 8;
+  //! Verifies if a Bignum is valid. i.e., if it has 3 header bytes. The header
+  //! correctly represents the number of data bytes, and the data bytes has no
+  //! leading zero bytes.
+  static void Verify(const bignum_t& input);
 
-	//! Sets the header of a bignum (i.e., char* blob), depending on the number of bytes that bignum needs and if it's a
-	//! negative number
-	DUCKDB_API static void SetHeader(char *blob, uint64_t number_of_bytes, bool is_negative);
-	//! Initializes and returns a blob with value 0, allocated in Vector& result
-	DUCKDB_API static bignum_t InitializeBignumZero(Vector &result);
-	DUCKDB_API static std::string InitializeBignumZero();
+  //! Sets the header of a bignum (i.e., char* blob), depending on the number of
+  //! bytes that bignum needs and if it's a negative number
+  static void SetHeader(char* blob, uint64_t number_of_bytes, bool is_negative);
+  //! Initializes and returns a blob with value 0, allocated in Vector& result
+  static bignum_t InitializeBignumZero(Vector& result);
+  static std::string InitializeBignumZero();
 
-	//! Switch Case of To Bignum Conversion
-	DUCKDB_API static BoundCastInfo NumericToBignumCastSwitch(const LogicalType &source);
+  //! Switch Case of To Bignum Conversion
+  static BoundCastInfo NumericToBignumCastSwitch(const LogicalType& source);
 
-	//! ----------------------------------- Varchar Cast ----------------------------------- //
-	//! Function to prepare a varchar for conversion. We trim zero's, check for negative values, and what-not
-	//! Returns false if this is an invalid varchar
-	DUCKDB_API static bool VarcharFormatting(const string_t &value, idx_t &start_pos, idx_t &end_pos, bool &is_negative,
-	                                         bool &is_zero, bool &should_round_up);
-	//! Encodes a VARCHAR into a BIGNUM blob using formatting information returned by VarcharFormatting.
-	DUCKDB_API static std::string EncodeBignum(const string_t &value, idx_t start_pos, idx_t end_pos, bool is_negative,
-	                                      bool is_zero);
-	//! Encodes a VARCHAR into a BIGNUM blob, applying decimal rounding if requested.
-	DUCKDB_API static std::string EncodeVarcharBignum(const string_t &value, idx_t start_pos, idx_t end_pos,
-	                                             bool is_negative, bool is_zero, bool should_round_up);
-	//! Converts a Digit to a char
-	DUCKDB_API static char DigitToChar(int digit);
-	//! Function to convert a string_t into a vector of bytes
-	DUCKDB_API static void GetByteArray(std::vector<uint8_t> &byte_array, bool &is_negative, const string_t &blob);
-	//! Function to convert BIGNUM blob to a VARCHAR
-	DUCKDB_API static std::string BignumToVarchar(const bignum_t &blob);
-	//! Function to convert Varchar to BIGNUM blob
-	DUCKDB_API static std::string VarcharToBignum(const string_t &value);
-	DUCKDB_API static bool TryVarcharToBignum(const string_t &value, std::string &result);
-	DUCKDB_API static bool TryVarcharToBignum(const string_t &value, Vector &result, string_t &out);
-	//! ----------------------------------- Double Cast ----------------------------------- //
-	DUCKDB_API static bool BignumToDouble(const bignum_t &blob, double &result, bool &strict);
-	template <class T>
-	static bool BignumToInt(const bignum_t &blob, T &result, bool &strict) {
-		auto data_byte_size = blob.data.GetSize() - BIGNUM_HEADER_SIZE;
-		auto data = blob.data.GetData();
-		bool is_negative = (data[0] & 0x80) == 0;
+  //! ----------------------------------- Varchar Cast
+  //! ----------------------------------- // Function to prepare a varchar for
+  //! conversion. We trim zero's, check for negative values, and what-not
+  //! Returns false if this is an invalid varchar
+  static bool VarcharFormatting(const string_t& value, idx_t& start_pos,
+                                idx_t& end_pos, bool& is_negative,
+                                bool& is_zero, bool& should_round_up);
+  //! Encodes a VARCHAR into a BIGNUM blob using formatting information returned
+  //! by VarcharFormatting.
+  static std::string EncodeBignum(const string_t& value, idx_t start_pos,
+                                  idx_t end_pos, bool is_negative,
+                                  bool is_zero);
+  //! Encodes a VARCHAR into a BIGNUM blob, applying decimal rounding if
+  //! requested.
+  static std::string EncodeVarcharBignum(const string_t& value, idx_t start_pos,
+                                         idx_t end_pos, bool is_negative,
+                                         bool is_zero, bool should_round_up);
+  //! Converts a Digit to a char
+  static char DigitToChar(int digit);
+  //! Function to convert a string_t into a vector of bytes
+  static void GetByteArray(std::vector<uint8_t>& byte_array, bool& is_negative,
+                           const string_t& blob);
+  //! Function to convert BIGNUM blob to a VARCHAR
+  static std::string BignumToVarchar(const bignum_t& blob);
+  //! Function to convert Varchar to BIGNUM blob
+  static std::string VarcharToBignum(const string_t& value);
+  static bool TryVarcharToBignum(const string_t& value, std::string& result);
+  static bool TryVarcharToBignum(const string_t& value, Vector& result,
+                                 string_t& out);
+  //! ----------------------------------- Double Cast
+  //! ----------------------------------- //
+  static bool BignumToDouble(const bignum_t& blob, double& result,
+                             bool& strict);
+  template<typename T>
+  static bool BignumToInt(const bignum_t& blob, T& result, bool& strict) {
+    auto data_byte_size = blob.data.GetSize() - BIGNUM_HEADER_SIZE;
+    auto data = blob.data.GetData();
+    bool is_negative = (data[0] & 0x80) == 0;
 
-		uhugeint_t abs_value = 0;
-		for (idx_t i = 0; i < data_byte_size; ++i) {
-			uint8_t byte = static_cast<uint8_t>(data[Bignum::BIGNUM_HEADER_SIZE + i]);
-			if (is_negative) {
-				byte = static_cast<uint8_t>(~byte);
-			}
-			abs_value = (abs_value << 8) | byte;
-		}
+    uhugeint_t abs_value = 0;
+    for (idx_t i = 0; i < data_byte_size; ++i) {
+      uint8_t byte = static_cast<uint8_t>(data[Bignum::BIGNUM_HEADER_SIZE + i]);
+      if (is_negative) {
+        byte = static_cast<uint8_t>(~byte);
+      }
+      abs_value = (abs_value << 8) | byte;
+    }
 
-		if (is_negative) {
-			if (abs_value > static_cast<uhugeint_t>(std::numeric_limits<T>::max()) + 1) {
-				ThrowIntRange(true);
-			}
-			result = static_cast<T>(-static_cast<hugeint_t>(abs_value));
-		} else {
-			if (abs_value > static_cast<uhugeint_t>(std::numeric_limits<T>::max())) {
-				ThrowIntRange(false);
-			}
-			result = static_cast<T>(abs_value);
-		}
-		return true;
-	}
-	[[noreturn, gnu::noinline]] DUCKDB_API static void ThrowIntRange(bool negative);
+    if (is_negative) {
+      if (abs_value >
+          static_cast<uhugeint_t>(std::numeric_limits<T>::max()) + 1) {
+        ThrowIntRange(true);
+      }
+      result = static_cast<T>(-static_cast<hugeint_t>(abs_value));
+    } else {
+      if (abs_value > static_cast<uhugeint_t>(std::numeric_limits<T>::max())) {
+        ThrowIntRange(false);
+      }
+      result = static_cast<T>(abs_value);
+    }
+    return true;
+  }
+  [[noreturn, gnu::noinline]] static void ThrowIntRange(bool negative);
 };
 
-//! ----------------------------------- (u)Integral Cast ----------------------------------- //
+//! ----------------------------------- (u)Integral Cast
+//! ----------------------------------- //
 struct IntCastToBignum {
-	template <class SRC>
-	static inline bignum_t Operation(SRC input, StringHeap &heap) {
-		return IntToBignum(heap, input);
-	}
+  template<typename SRC>
+  static inline bignum_t Operation(SRC input, StringHeap& heap) {
+    return IntToBignum(heap, input);
+  }
 };
 
-//! ----------------------------------- (u)HugeInt Cast ----------------------------------- //
+//! ----------------------------------- (u)HugeInt Cast
+//! ----------------------------------- //
 struct HugeintCastToBignum {
-	template <class SRC>
-	static inline bignum_t Operation(SRC input, StringHeap &heap) {
-		throw InternalException("Unsupported type for cast to BIGNUM");
-	}
+  template<typename SRC>
+  static inline bignum_t Operation(SRC input, StringHeap& heap) {
+    throw InternalException("Unsupported type for cast to BIGNUM");
+  }
 };
 
 struct TryCastToBignum {
-	template <class SRC, class DST>
-	static inline bool Operation(SRC input, DST &result, Vector &result_vector, CastParameters &parameters) {
-		throw InternalException("Unsupported type for try cast to BIGNUM");
-	}
+  template<typename SRC, typename DST>
+  static inline bool Operation(SRC input, DST& result, Vector& result_vector,
+                               CastParameters& parameters) {
+    throw InternalException("Unsupported type for try cast to BIGNUM");
+  }
 };
 
-template <>
-DUCKDB_API bool TryCastToBignum::Operation(double double_value, bignum_t &result_value, Vector &result,
-                                           CastParameters &parameters);
+template<>
+bool TryCastToBignum::Operation(double double_value, bignum_t& result_value,
+                                Vector& result, CastParameters& parameters);
 
-template <>
-DUCKDB_API bool TryCastToBignum::Operation(float float_value, bignum_t &result_value, Vector &result,
-                                           CastParameters &parameters);
+template<>
+bool TryCastToBignum::Operation(float float_value, bignum_t& result_value,
+                                Vector& result, CastParameters& parameters);
 
-template <>
-DUCKDB_API bool TryCastToBignum::Operation(string_t input_value, bignum_t &result_value, Vector &result,
-                                           CastParameters &parameters);
+template<>
+bool TryCastToBignum::Operation(string_t input_value, bignum_t& result_value,
+                                Vector& result, CastParameters& parameters);
 
 struct BignumCastToVarchar {
-	template <class SRC>
-	DUCKDB_API static inline string_t Operation(SRC input, StringHeap &heap) {
-		return heap.AddBlob(Bignum::BignumToVarchar(input));
-	}
+  template<typename SRC>
+  static inline string_t Operation(SRC input, StringHeap& heap) {
+    return heap.AddBlob(Bignum::BignumToVarchar(input));
+  }
 };
 
 struct BignumToDoubleCast {
-	template <class SRC, class DST>
-	DUCKDB_API static inline bool Operation(SRC input, DST &result, bool strict = false) {
-		return Bignum::BignumToDouble(input, result, strict);
-	}
+  template<typename SRC, typename DST>
+  static inline bool Operation(SRC input, DST& result, bool strict = false) {
+    return Bignum::BignumToDouble(input, result, strict);
+  }
 };
 
 struct BignumToIntCast {
-	template <class SRC, class DST>
-	DUCKDB_API static inline bool Operation(SRC input, DST &result, bool strict = false) {
-		return Bignum::BignumToInt(input, result, strict);
-	}
+  template<typename SRC, typename DST>
+  static inline bool Operation(SRC input, DST& result, bool strict = false) {
+    return Bignum::BignumToInt(input, result, strict);
+  }
 };
 
-} // namespace duckdb
+}  // namespace duckdb

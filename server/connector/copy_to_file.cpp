@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/copy_to_file.h"
+#include "connector/copy_to_file.hpp"
 
 #include <cstdint>
 #include <iresearch/common/compressed_file_system.hpp>
@@ -32,7 +32,7 @@
 #include <string>
 #include <vector>
 
-#include "connector/optimizer/wrap_unsupported_types.h"
+#include "connector/optimizer/wrap_unsupported_types.hpp"
 
 namespace sdb::connector {
 

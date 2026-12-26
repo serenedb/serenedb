@@ -26,9 +26,9 @@
 #include <variant>
 #include <vector>
 
-#include "catalog/lookup.h"
-#include "catalog/oid.h"
-#include "catalog/statement/create.h"
+#include "catalog/lookup.hpp"
+#include "catalog/oid.hpp"
+#include "catalog/statement/create.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/parser/sql_statement.hpp"
 #include "iresearch/planner/logical_operator.hpp"
@@ -50,9 +50,7 @@ class LogicalFillTable final : public LogicalOperator {
   LogicalFillTable(Table table,
                    std::shared_ptr<const sdb::catalog::RunScope> scope,
                    std::unique_ptr<LogicalOperator> rows)
-    : LogicalOperator{TYPE},
-      table{std::move(table)},
-      scope{std::move(scope)} {
+    : LogicalOperator{TYPE}, table{std::move(table)}, scope{std::move(scope)} {
     children.push_back(std::move(rows));
   }
 

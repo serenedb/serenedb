@@ -1,35 +1,39 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/parser/expression/default_expression.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
 #include "iresearch/parser/parsed_expression.hpp"
 
 namespace duckdb {
+
 //! Represents the default value of a column
 class DefaultExpression : public ParsedExpression {
-public:
-	static constexpr const ExpressionClass TYPE = ExpressionClass::DEFAULT;
+ public:
+  static constexpr const ExpressionClass TYPE = ExpressionClass::DEFAULT;
 
-public:
-	DefaultExpression();
+ public:
+  DefaultExpression();
 
-public:
-	bool IsScalar() const override {
-		return false;
-	}
+ public:
+  bool IsScalar() const override { return false; }
 
-	std::string ToString() const override;
-	bool Equals(const ParsedExpression &other) const override;
+  std::string ToString() const override;
+  bool Equals(const ParsedExpression& other) const override;
 
-	std::unique_ptr<ParsedExpression> Copy() const override;
+  std::unique_ptr<ParsedExpression> Copy() const override;
 
-	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);
+  void Serialize(Serializer& serializer) const override;
+  static std::unique_ptr<ParsedExpression> Deserialize(
+    Deserializer& deserializer);
 };
-} // namespace duckdb
+
+}  // namespace duckdb

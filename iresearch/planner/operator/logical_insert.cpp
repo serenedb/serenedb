@@ -28,8 +28,8 @@ std::vector<ColumnBinding> LogicalInsert::GetColumnBindings() {
 }
 
 void LogicalInsert::ResolveTypes() {
-  types = return_chunk ? RowTypes()
-                       : std::vector<LogicalType>{LogicalType::BIGINT};
+  types =
+    return_chunk ? RowTypes() : std::vector<LogicalType>{LogicalType::BIGINT};
 }
 
 }  // namespace duckdb

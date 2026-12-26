@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/tls_context.h"
+#include "network/tls_context.hpp"
 
 #include <absl/base/no_destructor.h>
 #include <absl/strings/str_cat.h>

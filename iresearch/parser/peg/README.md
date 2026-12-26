@@ -26,7 +26,7 @@ Matching is case-insensitive by default for keyword literals.
 
 ### Choices (Ordered Alternatives)
 
-The `/` operator tries alternatives left-to-right. The first successful match wins (PEG semantics — no ambiguity):
+The `/` operator tries alternatives left-to-right. The first successful match wins (PEG semantics -- no ambiguity):
 
 ```
 DistinctOrAll <- 'DISTINCT' / 'ALL'
@@ -37,7 +37,7 @@ LiteralExpression <- StringLiteral / NumberLiteral / ConstantLiteral
 
 ### Sequences
 
-Elements listed one after another form a sequence — all must match in order:
+Elements listed one after another form a sequence -- all must match in order:
 
 ```
 CastExpression <- CastOrTryCast Parens(Expression 'AS' Type)
@@ -55,8 +55,8 @@ SelectClause <- 'SELECT' DistinctClause? TargetList
 
 ### Repeat (`*` and `+`)
 
-- `*` — zero or more occurrences
-- `+` — one or more occurrences
+- `*` -- zero or more occurrences
+- `+` -- one or more occurrences
 
 ```
 LogicalNotExpression <- 'NOT'* IsExpression
@@ -108,13 +108,13 @@ TODO(Dtenwolde): Implement negative lookahead
 
 Some rules are handled directly by the matcher rather than by grammar expansion. These include:
 
-- `Identifier` / `ReservedIdentifier` — variable/identifier matching
-- `TableName`, `ColumnName`, `SchemaName`, etc. — context-aware identifier matching
-- `StringLiteral` — single-quoted string literals
-- `NumberLiteral` — numeric literals
-- `OperatorLiteral` — operator symbols
+- `Identifier` / `ReservedIdentifier` -- variable/identifier matching
+- `TableName`, `ColumnName`, `SchemaName`, etc. -- context-aware identifier matching
+- `StringLiteral` -- single-quoted string literals
+- `NumberLiteral` -- numeric literals
+- `OperatorLiteral` -- operator symbols
 
-See `matcher.cpp` for a full list. 
+See `matcher.cpp` for a full list.
 
 ### Comments
 

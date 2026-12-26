@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "otel/protobuf.h"
+#include "otel/protobuf.hpp"
 
 #include <absl/strings/escaping.h>
 #include <simdutf.h>

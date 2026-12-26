@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "jobs/scheduler.h"
+#include "jobs/scheduler.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/numeric/int128.h>
@@ -49,13 +49,13 @@
 #include <utility>
 #include <variant>
 
-#include "catalog/kind.h"
-#include "catalog/login.h"
-#include "catalog/rights.h"
-#include "catalog/search_path.h"
-#include "catalog/session.h"
-#include "catalog/view.h"
-#include "pg/connection_context.h"
+#include "catalog/kind.hpp"
+#include "catalog/login.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/search_path.hpp"
+#include "catalog/session.hpp"
+#include "catalog/view.hpp"
+#include "pg/connection_context.hpp"
 
 namespace sdb {
 namespace {

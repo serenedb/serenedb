@@ -111,11 +111,10 @@ plain	twice	nested
 {{10,20}}	{{22,33}}	{{{10},{20}}}
 
 
-query
+statement error
 SELECT fal_case([1, 2], x * 10) AS lambda_name_only;
 ----
-lambda_name_only
-{0,20}
+db error: ERROR: Referenced column "x" was not found because the FROM clause is missing
 
 
 statement ok

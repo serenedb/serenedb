@@ -22,11 +22,11 @@
 #include <string_view>
 #include <vector>
 
-#include "catalog/names.h"
-#include "catalog/start.h"
-#include "pg/catalog/tables/tables.h"
-#include "pg/catalog/utils/acl.h"
-#include "pg/catalog/utils/comments.h"
+#include "catalog/names.hpp"
+#include "catalog/start.hpp"
+#include "pg/catalog/tables/tables.hpp"
+#include "pg/catalog/utils/acl.hpp"
+#include "pg/catalog/utils/comments.hpp"
 
 using sdb::catalog::Object;
 using sdb::catalog::ObjectPtr;

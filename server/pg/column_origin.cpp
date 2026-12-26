@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/column_origin.h"
+#include "pg/column_origin.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -36,11 +36,11 @@
 #include <iterator>
 #include <variant>
 
-#include "catalog/definition.h"
-#include "catalog/object.h"
-#include "catalog/relation.h"
-#include "connector/column_id.h"
-#include "connector/table_columns.h"
+#include "catalog/definition.hpp"
+#include "catalog/object.hpp"
+#include "catalog/relation.hpp"
+#include "connector/column_id.hpp"
+#include "connector/table_columns.hpp"
 
 namespace sdb::pg {
 namespace {

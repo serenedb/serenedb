@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "segments.h"
+#include "segments.hpp"
 
 #include <absl/algorithm/container.h>
 

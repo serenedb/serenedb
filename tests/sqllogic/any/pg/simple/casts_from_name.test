@@ -1,0 +1,48 @@
+# A cast from name reads the text as a cast from text does.
+query
+SELECT '1.2.3.4'::name::inet AS address, '{"a":1}'::name::json AS doc, '08:00:2b:01:02:03'::name::macaddr AS mac,
+       'int4'::name::regtype AS type, '2024-01-02'::name::date AS day;
+----
+address	doc	mac	type	day
+1.2.3.4	{"a":1}	08:00:2b:01:02:03	integer	2024-01-02
+
+
+query
+SELECT ARRAY['1.2.3.4'::name, '::1'::name]::inet[] AS addresses, ARRAY['[1]'::name]::json[] AS docs;
+----
+addresses	docs
+{1.2.3.4,::1}	{[1]}
+
+
+onlyif postgres
+statement error
+SELECT 'x'::name::json;
+----
+db error: ERROR: invalid input syntax for type json
+DETAIL: Token "x" is invalid.
+CONTEXT: JSON data, line 1: x
+
+
+skipif postgres
+statement error
+SELECT 'x'::name::json;
+----
+db error: ERROR: Malformed JSON at byte 0 of input: unexpected character, expected a JSON value.  Input: "x"
+
+
+statement error
+SELECT relname::json FROM pg_class WHERE relname = 'pg_class';
+----
+<slt:ignore>pg_class<slt:ignore>
+
+
+statement error
+SELECT ARRAY['x'::name]::json[];
+----
+<slt:ignore>JSON<slt:ignore>
+
+
+statement error
+SELECT 'x'::name::inet;
+----
+db error: ERROR: invalid input syntax for type inet: "x"

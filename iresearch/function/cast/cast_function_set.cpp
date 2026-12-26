@@ -171,13 +171,18 @@ public:
 			}
 		}
 
+		const bool names_text =
+		    source.id() == LogicalTypeId::VARCHAR && source.IsNamed() && !source.IsJSONType();
 		auto &source_type_entries = source_type_id_entry->second;
 		auto source_type_entry = source_type_entries.find(source);
 		if (source_type_entry != source_type_entries.end()) {
 			auto entry = GetTargetEntry(source_type_entry->second, target);
-			if (entry || !HasFamilyKey(source.id())) {
+			if (entry || (!names_text && !HasFamilyKey(source.id()))) {
 				return entry;
 			}
+		}
+		if (names_text) {
+			return GetEntry(LogicalType::VARCHAR, target);
 		}
 		source_type_entry = RelaxedTypeMatch(source_type_entries, source);
 		if (source_type_entry == source_type_entries.end()) {

@@ -18,7 +18,6 @@
 #include "iresearch/parquet/writer/struct_column_writer.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -105,7 +104,7 @@ class VariantColumnWriter : public StructColumnWriter {
   std::unique_ptr<Expression> TransformExpression(
     std::unique_ptr<BoundReferenceExpression> expr) override {
     std::vector<std::unique_ptr<Expression>> arguments;
-    arguments.push_back(downCast<Expression>(std::move(expr)));
+    arguments.push_back(std::move(expr));
 
     BoundScalarFunction bound_func(GetTransformFunction(true));
     bound_func.SetReturnType(TransformedType());

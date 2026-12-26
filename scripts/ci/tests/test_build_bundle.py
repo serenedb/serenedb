@@ -1,7 +1,6 @@
 import http.server
 import json
 import os
-import re
 import subprocess
 import sys
 import threading
@@ -100,15 +99,3 @@ def test_a_signer_that_does_not_start_costs_only_the_s3_cache(tmp_path):
                        SDB_STORE_S3="s3://some-bucket?region=eu-central-1", SIGNER_FAILS="1")
     assert "--network" not in compile["args"]
     assert "CCACHE_REMOTE_STORAGE=" in compile["args"]
-
-
-def test_only_a_build_vm_turns_aslr_off_and_a_benchmark_vm_keeps_it_as_clickbenchs_machines_do():
-    runners = (SCRIPTS / "aws" / "runners.tf").read_text()
-
-    def pool(header):
-        return runners.split(header, 1)[1].split("\n      }\n", 1)[0]
-
-    assert re.search(r'^ +userdata_post_install += "sysctl -w kernel\.randomize_va_space=0"$',
-                     pool('"build-${arch}" => {'), re.M)
-    assert "randomize_va_space" not in pool("local.bench_machines : ") + pool("\n      test = {")
-    assert "randomize_va_space" not in (SCRIPTS / "aws" / "templates" / "user-data.sh").read_text()

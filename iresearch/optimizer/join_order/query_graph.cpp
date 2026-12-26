@@ -14,6 +14,7 @@
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -109,14 +110,14 @@ void QueryGraphEdges::EnumerateNeighbors(
 //! false otherwise
 static bool JoinRelationSetIsExcluded(
   optional_ptr<JoinRelationSet> node,
-  irs::containers::NodeHashSet<RelationIndex>& exclusion_set) {
+  irs::containers::FlatHashSet<RelationIndex>& exclusion_set) {
   return exclusion_set.find(node->relations[0]) != exclusion_set.end();
 }
 
 const std::vector<RelationIndex> QueryGraphEdges::GetNeighbors(
   JoinRelationSet& node,
-  irs::containers::NodeHashSet<RelationIndex>& exclusion_set) const {
-  irs::containers::NodeHashSet<RelationIndex> result;
+  irs::containers::FlatHashSet<RelationIndex>& exclusion_set) const {
+  irs::containers::FlatHashSet<RelationIndex> result;
   EnumerateNeighbors(node, [&](NeighborInfo& info) -> bool {
     if (!JoinRelationSetIsExcluded(info.neighbor, exclusion_set)) {
       // add the smallest node of the neighbor to the set

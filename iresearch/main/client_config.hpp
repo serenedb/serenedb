@@ -34,7 +34,6 @@
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/main/user_settings.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {
 
@@ -60,7 +59,7 @@ struct ClientConfig {
   std::string profiler_print_format = "query_tree";
   std::string profiler_save_location;
   std::vector<std::string> tracked_metrics{"*"};
-  irs::containers::NodeHashMap<std::string, Value> profiling_renderer_settings;
+  irs::containers::FlatHashMap<std::string, Value> profiling_renderer_settings;
 
   bool enable_progress_bar = false;
   bool print_progress_bar = true;

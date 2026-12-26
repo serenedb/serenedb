@@ -28,6 +28,8 @@
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parallel/thread_context.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
@@ -197,7 +199,7 @@ static void ColumnsReferencedByEqualityIds(
   const std::vector<MultiFileColumnDefinition>& global_columns,
   const std::vector<int32_t>& equality_ids) {
   D_ASSERT(source.ColumnCount() == global_columns.size());
-  irs::containers::NodeHashMap<int32_t, column_t> id_to_column;
+  irs::containers::FlatHashMap<int32_t, column_t> id_to_column;
   for (column_t column_idx = 0; column_idx < global_columns.size();
        column_idx++) {
     auto& column = global_columns[column_idx];
@@ -276,7 +278,7 @@ static std::vector<MultiFileColumnDefinition> BuildEqualityDeleteSchema(
   const std::vector<std::reference_wrapper<const IcebergDeleteScanEntry>>&
     scan_entries) {
   std::vector<MultiFileColumnDefinition> schema;
-  irs::containers::NodeHashSet<int32_t> field_ids;
+  irs::containers::FlatHashSet<int32_t> field_ids;
   for (auto& scan_entry_ref : scan_entries) {
     auto& data_file = scan_entry_ref.get().file;
     for (auto field_id : data_file.equality_ids) {
@@ -489,7 +491,7 @@ IcebergDeletePlan IcebergDeleteExecutionState::ProcessDeletes(
   std::vector<std::shared_ptr<IcebergDeleteFileLoadState>> new_loads;
   {
     absl::MutexLock guard(lock);
-    irs::containers::NodeHashSet<IcebergDeleteFileLoadState*> seen;
+    irs::containers::FlatHashSet<IcebergDeleteFileLoadState*> seen;
     for (auto& descriptor : descriptors) {
       std::shared_ptr<IcebergDeleteFileLoadState> load;
       auto& bucket =

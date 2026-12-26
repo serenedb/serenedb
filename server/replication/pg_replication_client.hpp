@@ -180,7 +180,7 @@ class PgReplicationClient final : public SyncSession {
                                size_t>
     _relation_index;
 
-  irs::containers::NodeHashMap<uint32_t, SpillBuffer> _spools;
+  irs::containers::FlatHashMap<uint32_t, SpillBuffer> _spools;
   irs::containers::FlatHashMap<uint32_t,
                                std::vector<std::pair<uint32_t, size_t>>>
     _subxacts;

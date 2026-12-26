@@ -14,7 +14,8 @@
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/optimizer/join_order/relation_index.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -44,7 +45,7 @@ class JoinRelationSetManager {
   // (todo: profile)
   struct JoinRelationTreeNode {
     std::unique_ptr<JoinRelationSet> relation;
-    irs::containers::NodeHashMap<RelationIndex,
+    irs::containers::FlatHashMap<RelationIndex,
                                  std::unique_ptr<JoinRelationTreeNode>>
       children;
   };
@@ -56,7 +57,7 @@ class JoinRelationSetManager {
   JoinRelationSet& GetJoinRelation(RelationIndex index);
   //! Create or get a JoinRelationSet from a set of relation bindings
   JoinRelationSet& GetJoinRelation(
-    const irs::containers::NodeHashSet<RelationIndex>& bindings);
+    const irs::containers::FlatHashSet<RelationIndex>& bindings);
   //! Create or get a JoinRelationSet from a (sorted, duplicate-free!) list of
   //! relations
   JoinRelationSet& GetJoinRelation(std::unique_ptr<RelationIndex[]> relations,

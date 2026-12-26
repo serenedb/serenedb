@@ -68,7 +68,6 @@
 #include <iresearch/types.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/numeric_utils.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -3608,7 +3607,7 @@ absl::Status MakeSearchFilter(
   const ColumnGetter& column_getter, duckdb::ClientContext& context,
   const ExpressionGetter& expr_getter, FilterScorers* scorers) {
   irs::KeywordTokenizer identity;
-  duckdb::column_binding_map_t<SearchColumnInfo> column_cache;
+  ColumnCache column_cache;
   ExprCache expr_cache;
 
   const auto levenshtein_max_terms =

@@ -16,8 +16,8 @@
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/enums/debug_progress_verification.hpp"
 #include "iresearch/common/optional_idx.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -119,14 +119,14 @@ class ProgressVerifier {
  private:
   ClientContext& context;
   DebugProgressVerification mode;
-  irs::containers::NodeHashSet<std::string> ignore_list;
+  irs::containers::FlatHashSet<std::string> ignore_list;
 
   //! Protects the traces map and the violations
   absl::Mutex lock;
-  irs::containers::NodeHashMap<const Pipeline*, std::unique_ptr<PipelineTrace>>
+  irs::containers::FlatHashMap<const Pipeline*, std::unique_ptr<PipelineTrace>>
     traces;
   std::vector<Violation> violations;
-  irs::containers::NodeHashSet<std::string> reported;
+  irs::containers::FlatHashSet<std::string> reported;
 };
 
 }  // namespace duckdb

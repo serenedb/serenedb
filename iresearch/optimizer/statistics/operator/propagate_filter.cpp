@@ -21,6 +21,7 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -261,9 +262,9 @@ FilterPropagateResult StatisticsPropagator::ClassifyFilter(
   return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 }
 
-static irs::containers::NodeHashSet<TableIndex> GetFilterBindings(
+static irs::containers::FlatHashSet<TableIndex> GetFilterBindings(
   const Expression& condition) {
-  irs::containers::NodeHashSet<TableIndex> bindings;
+  irs::containers::FlatHashSet<TableIndex> bindings;
   ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
     condition, [&](const BoundColumnRefExpression& column_ref) {
       if (column_ref.Depth() == 0) {
@@ -317,7 +318,7 @@ bool StatisticsPropagator::SimplifyFilter(
 
 FilterPropagateResult StatisticsPropagator::HandleFilter(
   std::unique_ptr<Expression>& condition) {
-  irs::containers::NodeHashSet<TableIndex> original_bindings;
+  irs::containers::FlatHashSet<TableIndex> original_bindings;
   if (mode == StatisticsPropagationMode::FILTER_SIMPLIFICATION) {
     original_bindings = GetFilterBindings(*condition);
   }

@@ -55,6 +55,8 @@
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/external_file_cache/external_file_cache.hpp"
 #include "iresearch/storage/storage_info.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "query/config.hpp"
@@ -137,9 +139,9 @@ void CheckProfilerFile(const std::string& location, std::string_view file_type,
   }
 }
 
-irs::containers::NodeHashMap<std::string, Value> RendererSettings(
+irs::containers::FlatHashMap<std::string, Value> RendererSettings(
   const Value& input) {
-  irs::containers::NodeHashMap<std::string, Value> settings;
+  irs::containers::FlatHashMap<std::string, Value> settings;
   for (const auto& entry : MapValue::GetChildren(input)) {
     const auto& pair = StructValue::GetChildren(entry);
     auto name = absl::AsciiStrToLower(StringValue::Get(pair[0]));

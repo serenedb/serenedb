@@ -20,6 +20,7 @@
 #include "iresearch/formats/copy_file_writer.hpp"
 #include "iresearch/function/table/arrow/arrow_duck_schema.hpp"
 #include "iresearch/main/client_properties.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -88,7 +89,7 @@ class ColumnDataCollectionSerializer {
   idx_t body_length = 0;
   ArrowBatchMeasure batch_measure{};
   std::vector<LogicalType> types;
-  irs::containers::NodeHashMap<idx_t,
+  irs::containers::FlatHashMap<idx_t,
                                const std::shared_ptr<ArrowTypeExtensionData>>
     extension_types;
   ArrowIpcBytes header;

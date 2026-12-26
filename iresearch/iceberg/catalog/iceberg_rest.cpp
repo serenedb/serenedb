@@ -50,6 +50,7 @@
 #include <iresearch/main/client_context_file_opener.hpp>
 #include <iresearch/main/settings.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -756,7 +757,7 @@ bool IcebergRest::HasSchema(RemoteCall& call, std::string_view schema) {
   return response.Success();
 }
 
-irs::containers::NodeHashMap<std::string, std::string>
+irs::containers::FlatHashMap<std::string, std::string>
 IcebergRest::PropertiesOf(RemoteCall& call, std::string_view schema) {
   if (!Can(IcebergCan::GetSchema)) {
     catalog::ThrowRemoteCannot(call.server, "read properties of schemas");
@@ -772,7 +773,7 @@ IcebergRest::PropertiesOf(RemoteCall& call, std::string_view schema) {
   return api::GetNamespaceResponse::FromJSON(
            Parse(call, request, response)->GetRoot())
     .properties.value_or(
-      irs::containers::NodeHashMap<std::string, std::string>{});
+      irs::containers::FlatHashMap<std::string, std::string>{});
 }
 
 template<typename T>

@@ -45,7 +45,6 @@
 #include "iresearch/planner/query_node/bound_select_node.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -175,7 +174,7 @@ struct HoistedInputRefs {
   const identifier_set_t& input_tables;
   //! Keyed by what the reference spells, so that one written twice is computed
   //! once
-  irs::containers::NodeHashMap<std::string, std::string> columns;
+  irs::containers::FlatHashMap<std::string, std::string> columns;
   //! The generated names standing for a reference into the input, by what it
   //! was written as
   irs::containers::FlatHashMap<std::string, std::string> universal;
@@ -631,7 +630,7 @@ static std::vector<std::unique_ptr<Expression>> BuildMatcherInputs(
 
   // a navigated column is one the matcher fills in per row, so where it sits
   // among the ones it is handed is what the navigation descriptor names
-  irs::containers::NodeHashSet<idx_t> navigation_fields;
+  irs::containers::FlatHashSet<idx_t> navigation_fields;
   for (auto& navigation : navigations) {
     if (navigation.classifier) {
       // the matcher supplies the classifier itself, in a field placed once its
@@ -675,7 +674,7 @@ static std::vector<std::unique_ptr<Expression>> BuildMatcherInputs(
   // the matcher's own fields come after the ones the plan supplies: the match
   // number first, then one per aggregate for the value it folds to
   match_data.match_number_field = children.size();
-  irs::containers::NodeHashSet<idx_t> aggregate_fields;
+  irs::containers::FlatHashSet<idx_t> aggregate_fields;
   for (idx_t i = 0; i < aggregates.size(); i++) {
     const auto field = match_data.match_number_field + aggregates[i].slot;
     match_data.aggregates.push_back(MatchRecognizeFunctionData::Aggregate{

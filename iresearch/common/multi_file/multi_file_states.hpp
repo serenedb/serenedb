@@ -23,6 +23,7 @@
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/parallel/scan_read_ahead.hpp"
 #include "iresearch/storage/table/row_group_order_options.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -350,7 +351,7 @@ struct MultiFileLookupGroup {
 };
 
 struct MultiFileLookupLocalState : public LocalTableFunctionState {
-  irs::containers::NodeHashMap<idx_t, std::unique_ptr<LocalTableFunctionState>>
+  irs::containers::FlatHashMap<idx_t, std::unique_ptr<LocalTableFunctionState>>
     scan_states;
   std::vector<std::unique_ptr<MultiFileLookupWorkspace>> workspaces;
   std::vector<idx_t> order;

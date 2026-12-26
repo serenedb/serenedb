@@ -12,6 +12,7 @@
 #include "iresearch/common/types/row/tuple_data_layout.hpp"
 
 #include "iresearch/common/sorting/sort_key.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -32,7 +33,7 @@ TupleDataLayout TupleDataLayout::Copy() const {
   result.sort_key_type = this->sort_key_type;
   if (this->struct_layouts) {
     result.struct_layouts =
-      std::make_unique<irs::containers::NodeHashMap<idx_t, TupleDataLayout>>();
+      std::make_unique<irs::containers::FlatHashMap<idx_t, TupleDataLayout>>();
     for (const auto& entry : *this->struct_layouts) {
       result.struct_layouts->emplace(entry.first, entry.second.Copy());
     }
@@ -82,7 +83,7 @@ void TupleDataLayout::Initialize(std::vector<LogicalType> types_p,
       }
       if (!struct_layouts) {
         struct_layouts = std::make_unique<
-          irs::containers::NodeHashMap<idx_t, TupleDataLayout>>();
+          irs::containers::FlatHashMap<idx_t, TupleDataLayout>>();
       }
       auto struct_entry = struct_layouts->emplace(col_idx, TupleDataLayout());
       struct_entry.first->second.Initialize(

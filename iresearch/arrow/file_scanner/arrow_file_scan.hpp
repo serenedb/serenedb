@@ -18,6 +18,7 @@
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"
 #include "iresearch/function/table/arrow.hpp"
 #include "iresearch/parallel/async_result.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 namespace ext_arrow {
@@ -95,7 +96,7 @@ class ArrowFile {
   std::vector<LogicalType> types;
   std::vector<ColumnIndex> column_indexes;
   optional_ptr<TableFilterSet> filters;
-  optional_ptr<const irs::containers::NodeHashMap<ProjectionIndex,
+  optional_ptr<const irs::containers::FlatHashMap<ProjectionIndex,
                                                   BaseFileReaderExpression>>
     expression_map;
   optional_idx file_row_number;

@@ -15,7 +15,7 @@
 #include "iresearch/optimizer/rule.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -41,7 +41,7 @@ class FilterPushdown {
 
   void CheckMarkToSemi(
     LogicalOperator& op,
-    irs::containers::NodeHashSet<TableIndex>& referenced_bindings);
+    irs::containers::FlatHashSet<TableIndex>& referenced_bindings);
 
   //! Whether a filter carrying a barrier may be pushed through this operator -
   //! i.e. whether the operator is guaranteed not to remove any rows. A barred
@@ -50,7 +50,7 @@ class FilterPushdown {
   static bool BarrierCanPassThrough(LogicalOperatorType type);
 
   struct Filter {
-    irs::containers::NodeHashSet<TableIndex> bindings;
+    irs::containers::FlatHashSet<TableIndex> bindings;
     std::unique_ptr<Expression> filter;
     //! Whether the filter contains a barrier - see ExpressionBarrier
     bool has_barrier = false;
@@ -123,31 +123,31 @@ class FilterPushdown {
   // Pushdown an inner join
   std::unique_ptr<LogicalOperator> PushdownInnerJoin(
     std::unique_ptr<LogicalOperator> op,
-    irs::containers::NodeHashSet<TableIndex>& left_bindings,
-    irs::containers::NodeHashSet<TableIndex>& right_bindings);
+    irs::containers::FlatHashSet<TableIndex>& left_bindings,
+    irs::containers::FlatHashSet<TableIndex>& right_bindings);
   // Pushdown a left join
   std::unique_ptr<LogicalOperator> PushdownLeftJoin(
     std::unique_ptr<LogicalOperator> op,
-    irs::containers::NodeHashSet<TableIndex>& left_bindings,
-    irs::containers::NodeHashSet<TableIndex>& right_bindings);
+    irs::containers::FlatHashSet<TableIndex>& left_bindings,
+    irs::containers::FlatHashSet<TableIndex>& right_bindings);
 
   // Pushdown an outer join
   std::unique_ptr<LogicalOperator> PushdownOuterJoin(
     std::unique_ptr<LogicalOperator> op,
-    irs::containers::NodeHashSet<TableIndex>& left_bindings,
-    irs::containers::NodeHashSet<TableIndex>& right_bindings);
+    irs::containers::FlatHashSet<TableIndex>& left_bindings,
+    irs::containers::FlatHashSet<TableIndex>& right_bindings);
   std::unique_ptr<LogicalOperator> PushdownSemiAntiJoin(
     std::unique_ptr<LogicalOperator> op);
   // Pushdown a mark join
   std::unique_ptr<LogicalOperator> PushdownMarkJoin(
     std::unique_ptr<LogicalOperator> op,
-    irs::containers::NodeHashSet<TableIndex>& left_bindings,
-    irs::containers::NodeHashSet<TableIndex>& right_bindings);
+    irs::containers::FlatHashSet<TableIndex>& left_bindings,
+    irs::containers::FlatHashSet<TableIndex>& right_bindings);
   // Pushdown a single join
   std::unique_ptr<LogicalOperator> PushdownSingleJoin(
     std::unique_ptr<LogicalOperator> op,
-    irs::containers::NodeHashSet<TableIndex>& left_bindings,
-    irs::containers::NodeHashSet<TableIndex>& right_bindings);
+    irs::containers::FlatHashSet<TableIndex>& left_bindings,
+    irs::containers::FlatHashSet<TableIndex>& right_bindings);
 
   // AddLogicalFilter used to add an extra LogicalFilter at this level,
   // because in some cases, some expressions can not be pushed down.

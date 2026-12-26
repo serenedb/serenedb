@@ -14,7 +14,7 @@
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -266,7 +266,7 @@ SelectionVectorHelper ReservoirSample::GetReplacementIndexesFast(
     ret.size = 0;
     return ret;
   }
-  irs::containers::NodeHashMap<idx_t, idx_t> replacement_indexes;
+  irs::containers::FlatHashMap<idx_t, idx_t> replacement_indexes;
   SelectionVector chunk_sel(num_to_pop);
 
   auto random_indexes_chunk =
@@ -291,7 +291,7 @@ SelectionVectorHelper ReservoirSample::GetReplacementIndexesFast(
 SelectionVectorHelper ReservoirSample::GetReplacementIndexesSlow(
   const idx_t sample_chunk_offset, const idx_t chunk_length) {
   idx_t remaining = chunk_length;
-  irs::containers::NodeHashMap<idx_t, idx_t> ret_map;
+  irs::containers::FlatHashMap<idx_t, idx_t> ret_map;
   idx_t sample_chunk_index = 0;
 
   idx_t base_offset = 0;
@@ -442,7 +442,7 @@ void ReservoirSample::Verify() {
     D_ASSERT(NumSamplesCollected() >= GetPriorityQueueSize());
   }
   auto base_reservoir_copy = base_reservoir_sample->Copy();
-  irs::containers::NodeHashMap<idx_t, idx_t> index_count;
+  irs::containers::FlatHashMap<idx_t, idx_t> index_count;
   while (!base_reservoir_copy->reservoir_weights.empty()) {
     auto& pair = base_reservoir_copy->reservoir_weights.top();
     if (index_count.find(pair.second) == index_count.end()) {

@@ -30,6 +30,8 @@
 #include "iresearch/planner/operator/logical_recursive_cte.hpp"
 #include "iresearch/planner/operator/logical_set_operation.hpp"
 #include "iresearch/planner/table_binding.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -77,8 +79,8 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
   ExpressionBinder expression_binder(*aggregate_binder, context);
 
   // Set contains column indices that are already bound
-  irs::containers::NodeHashSet<ProjectionIndex> key_references;
-  irs::containers::NodeHashMap<ProjectionIndex, std::unique_ptr<Expression>>
+  irs::containers::FlatHashSet<ProjectionIndex> key_references;
+  irs::containers::FlatHashMap<ProjectionIndex, std::unique_ptr<Expression>>
     payload_references;
   // Temporary copy of return types that we can modify without having a conflict
   // with binding the aggregates
@@ -380,9 +382,9 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
 
     auto group_index = GenerateTableIndex();
     auto aggregate_index = GenerateTableIndex();
-    irs::containers::NodeHashMap<ProjectionIndex, ProjectionIndex>
+    irs::containers::FlatHashMap<ProjectionIndex, ProjectionIndex>
       group_bindings;
-    irs::containers::NodeHashMap<ProjectionIndex, ProjectionIndex>
+    irs::containers::FlatHashMap<ProjectionIndex, ProjectionIndex>
       collated_group_bindings;
     for (idx_t group_idx = 0; group_idx < key_targets.size(); group_idx++) {
       auto& group = downCast<BoundColumnRefExpression>(*key_targets[group_idx]);

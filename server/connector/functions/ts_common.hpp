@@ -70,6 +70,9 @@ H AbslHashValue(H h, const ExprCacheKey& key) {
   return H::combine(std::move(h), key.field, key.type);
 }
 
+using ColumnCache =
+  irs::containers::NodeHashMap<duckdb::ColumnBinding, SearchColumnInfo,
+                               duckdb::ColumnBindingHashFunction>;
 using ExprCache = irs::containers::NodeHashMap<ExprCacheKey, SearchColumnInfo>;
 
 struct FilterContext {
@@ -78,7 +81,7 @@ struct FilterContext {
   irs::PosAttr::value_t slop = 0;
   const ColumnGetter& column_getter;
   const ExpressionGetter* expr_getter = nullptr;
-  duckdb::column_binding_map_t<SearchColumnInfo>& column_cache;
+  ColumnCache& column_cache;
   ExprCache& expr_cache;
   irs::analysis::Tokenizer& identity;
   irs::analysis::Tokenizer& tokenizer;

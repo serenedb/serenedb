@@ -490,7 +490,7 @@ class Sources final {
  private:
   std::atomic<bool> _any{false};
   absl::Mutex _mutex;
-  irs::containers::NodeHashMap<std::string, std::weak_ptr<Source>> _sources
+  irs::containers::FlatHashMap<std::string, std::weak_ptr<Source>> _sources
     ABSL_GUARDED_BY(_mutex);
 };
 

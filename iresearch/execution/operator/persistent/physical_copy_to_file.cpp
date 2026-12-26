@@ -55,6 +55,8 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/operator/logical_copy_to_file.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -108,7 +110,7 @@ struct VectorOfValuesLess {
 };
 
 template<typename T>
-using vector_of_value_map_t = irs::containers::NodeHashMap<
+using vector_of_value_map_t = irs::containers::FlatHashMap<
   std::vector<Value>, T, VectorOfValuesHashFunction, VectorOfValuesEquality>;
 
 //===--------------------------------------------------------------------===//
@@ -761,7 +763,7 @@ class PartitionWriteManager {
   //! directory
   vector_of_value_map_t<std::string> partition_directories
     ABSL_GUARDED_BY(lock);
-  irs::containers::NodeHashMap<std::string, std::vector<Value>>
+  irs::containers::FlatHashMap<std::string, std::vector<Value>>
     directory_partitions ABSL_GUARDED_BY(lock);
 
   friend class PartitionWriteLease;
@@ -2978,7 +2980,7 @@ PartitionedCopy::PartitionedCopy(const PhysicalCopyToFile& op_p,
     flushing(false),
     finalized(false),
     locals(0) {
-  irs::containers::NodeHashSet<idx_t> part_col_set(op.partition_columns.begin(),
+  irs::containers::FlatHashSet<idx_t> part_col_set(op.partition_columns.begin(),
                                                    op.partition_columns.end());
   for (idx_t col_idx = 0; col_idx < op.expected_types.size(); col_idx++) {
     raw_columns.push_back(col_idx);

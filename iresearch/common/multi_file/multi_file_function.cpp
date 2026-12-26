@@ -40,7 +40,7 @@
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/table/row_group_reorderer.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -1143,7 +1143,7 @@ class MultiFileFunction : public TableFunction {
             "The files of the scan changed after the query was planned");
         }
       }
-      irs::containers::NodeHashSet<idx_t> wanted(to_scan.begin(),
+      irs::containers::FlatHashSet<idx_t> wanted(to_scan.begin(),
                                                  to_scan.end());
       std::vector<idx_t> kept;
       for (auto partition : order) {

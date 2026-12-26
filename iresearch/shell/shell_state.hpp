@@ -30,6 +30,7 @@
 #include "iresearch/main/query_result.hpp"
 #include "iresearch/parser/sql_statement.hpp"
 #include "iresearch/shell/duckdb_shell.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb_shell {
 
@@ -400,7 +401,7 @@ struct ShellState {
   //! Path to the rc file
   std::string duckdb_rc_path;
   //! Canonical paths of files currently being processed by .read
-  irs::containers::NodeHashSet<std::string> active_read_files;
+  irs::containers::FlatHashSet<std::string> active_read_files;
   //! Startup text to display
   StartupText startup_text = StartupText::ALL;
   //! Whether or not the loading resources message was displayed
@@ -426,7 +427,7 @@ struct ShellState {
   //! status / progress is rendered
   std::unique_ptr<ShellProgressBar> progress_bar;
   //! User-configured highlight elements
-  irs::containers::NodeHashSet<HighlightElementType> user_configured_elements;
+  irs::containers::FlatHashSet<HighlightElementType> user_configured_elements;
 
 #ifdef HAVE_LINENOISE
   ReadLineVersion rl_version = ReadLineVersion::LINENOISE;

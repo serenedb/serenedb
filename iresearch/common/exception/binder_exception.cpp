@@ -17,6 +17,7 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/function/function.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -24,7 +25,7 @@ BinderException::BinderException(const std::string& msg)
   : Exception(ExceptionType::BINDER, msg) {}
 
 BinderException::BinderException(
-  const irs::containers::NodeHashMap<std::string, std::string>& extra_info,
+  const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
   const std::string& msg)
   : Exception(extra_info, ExceptionType::BINDER, msg) {}
 

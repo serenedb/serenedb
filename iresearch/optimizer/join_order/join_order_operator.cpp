@@ -19,6 +19,8 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/expression_nullability.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -60,7 +62,7 @@ static bool ContainedInUnion(const JoinRelationSet& required,
 static JoinRelationSet& Intersection(JoinRelationSetManager& set_manager,
                                      const JoinRelationSet& left,
                                      const JoinRelationSet& right) {
-  irs::containers::NodeHashSet<RelationIndex> result;
+  irs::containers::FlatHashSet<RelationIndex> result;
   for (idx_t left_idx = 0; left_idx < left.count; left_idx++) {
     for (idx_t right_idx = 0; right_idx < right.count; right_idx++) {
       if (left.relations[left_idx] == right.relations[right_idx]) {
@@ -98,7 +100,7 @@ static bool ContainsRelation(const JoinRelationSet& relations,
 
 static bool ColumnBecomesNull(
   const BoundColumnRefExpression& column, const JoinRelationSet& null_relations,
-  const irs::containers::NodeHashMap<TableIndex, RelationIndex>&
+  const irs::containers::FlatHashMap<TableIndex, RelationIndex>&
     relation_mapping) {
   if (column.Depth() != 0) {
     return false;
@@ -154,7 +156,7 @@ static bool ExpressionRejectsNulls(
 static bool PredicateRejectsNulls(
   const std::vector<JoinCondition>& conditions,
   const JoinRelationSet& null_relations,
-  const irs::containers::NodeHashMap<TableIndex, RelationIndex>&
+  const irs::containers::FlatHashMap<TableIndex, RelationIndex>&
     relation_mapping) {
   auto column_becomes_null = [&](const BoundColumnRefExpression& column) {
     return ColumnBecomesNull(column, null_relations, relation_mapping);
@@ -182,7 +184,7 @@ static bool PredicateRejectsNulls(
 static bool IsAssociative(
   const JoinOrderOperator& left, const JoinOrderOperator& right,
   const JoinRelationSet& shared_relations,
-  const irs::containers::NodeHashMap<TableIndex, RelationIndex>&
+  const irs::containers::FlatHashMap<TableIndex, RelationIndex>&
     relation_mapping) {
   auto left_type = AlgebraicType(left.type);
   auto right_type = AlgebraicType(right.type);
@@ -235,7 +237,7 @@ static JoinRelationSet& PredicateIntersectionOrInput(
 
 static void BuildConflictRules(
   JoinOrderOperator& op, JoinRelationSetManager& set_manager,
-  const irs::containers::NodeHashMap<TableIndex, RelationIndex>&
+  const irs::containers::FlatHashMap<TableIndex, RelationIndex>&
     relation_mapping) {
   op.conflict_rules.clear();
   for (auto& child_ref : op.left_operators) {
@@ -298,7 +300,7 @@ static void SimplifyConflictRules(JoinOrderOperator& op,
 void JoinOrderConflictDetector::Build(
   std::vector<std::unique_ptr<JoinOrderOperator>>& operators,
   JoinRelationSetManager& set_manager,
-  const irs::containers::NodeHashMap<TableIndex, RelationIndex>&
+  const irs::containers::FlatHashMap<TableIndex, RelationIndex>&
     relation_mapping,
   optional_ptr<ClientContext> context) {
   for (auto& op : operators) {

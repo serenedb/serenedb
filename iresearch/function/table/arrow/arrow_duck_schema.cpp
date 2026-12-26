@@ -19,6 +19,7 @@
 #include "iresearch/common/arrow/schema_metadata.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/main/config.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -553,11 +554,11 @@ LogicalType ArrowTypeExtensionData::GetInternalType() const {
   return internal_type;
 }
 
-irs::containers::NodeHashMap<idx_t,
+irs::containers::FlatHashMap<idx_t,
                              const std::shared_ptr<ArrowTypeExtensionData>>
 ArrowTypeExtensionData::GetExtensionTypes(
   ClientContext& context, const std::vector<LogicalType>& duckdb_types) {
-  irs::containers::NodeHashMap<idx_t,
+  irs::containers::FlatHashMap<idx_t,
                                const std::shared_ptr<ArrowTypeExtensionData>>
     extension_types;
   for (idx_t i = 0; i < duckdb_types.size(); i++) {

@@ -17,6 +17,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/query_location.hpp"
 #include "iresearch/parser/query_error_context.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -25,7 +26,7 @@ class BinderException : public Exception {
   explicit BinderException(const std::string& msg);
 
   explicit BinderException(
-    const irs::containers::NodeHashMap<std::string, std::string>& extra_info,
+    const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
     const std::string& msg);
 
   template<typename... ARGS>

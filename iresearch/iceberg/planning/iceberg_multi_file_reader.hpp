@@ -22,7 +22,7 @@
 #include "iresearch/iceberg/planning/iceberg_multi_file_list.hpp"
 #include "iresearch/iceberg/planning/metadata_io/manifest/iceberg_manifest_reader.hpp"
 #include "iresearch/planner/table_filter.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 
 namespace duckdb {
@@ -46,7 +46,7 @@ struct IcebergEqualityDeleteReadState {
 
   std::vector<IcebergEqualityDeleteReadColumn> columns;
   std::vector<LogicalType> types;
-  irs::containers::NodeHashMap<int32_t, idx_t> field_indexes;
+  irs::containers::FlatHashMap<int32_t, idx_t> field_indexes;
   std::unique_ptr<Expression> expression;
   std::shared_ptr<const IcebergEqualityDeleteFastFilter> fast_filter;
 };
@@ -93,7 +93,7 @@ struct IcebergMultiFileReaderGlobalState : public MultiFileReaderGlobalState {
   mutable absl::Mutex equality_delete_read_state_lock;
   //! The values are heap allocated so references remain stable while other
   //! files are initialized in parallel.
-  irs::containers::NodeHashMap<idx_t,
+  irs::containers::FlatHashMap<idx_t,
                                std::unique_ptr<IcebergEqualityDeleteReadState>>
     equality_delete_read_states;
   IcebergEqualityDeleteFastFilterCache equality_delete_fast_filter_cache;
@@ -170,7 +170,7 @@ struct IcebergMultiFileReader : public MultiFileReader {
     MultiFileGlobalState& gstate, const IcebergTableMetadataSchemas& schemas,
     const std::vector<IcebergFieldMapping>& mappings,
     IcebergDeletePlan delete_plan,
-    const irs::containers::NodeHashMap<int32_t, Value>& partition_constants);
+    const irs::containers::FlatHashMap<int32_t, Value>& partition_constants);
 
  private:
   static std::unique_ptr<Expression> CreateEqualityDeleteExpression(
@@ -192,7 +192,7 @@ struct IcebergMultiFileReader : public MultiFileReader {
     std::vector<ColumnIndex>& scan_column_ids, MultiFileReaderData& reader_data,
     ClientContext& context);
   static void ApplyPartitionConstants(
-    const irs::containers::NodeHashMap<int32_t, Value>& constants,
+    const irs::containers::FlatHashMap<int32_t, Value>& constants,
     MultiFileReaderData& reader_data,
     const std::vector<MultiFileColumnDefinition>& global_columns,
     const std::vector<ColumnIndex>& global_column_ids);

@@ -44,6 +44,7 @@
 #include "iresearch/common/random_engine.hpp"
 #include "iresearch/common/swar.hpp"
 #include "iresearch/common/types/string_type.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/string_distance.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
@@ -575,9 +576,9 @@ static std::string JSONValueToString(std::string_view json, JSONValue value) {
   }
 }
 
-irs::containers::NodeHashMap<std::string, std::string> StringUtil::ParseJSONMap(
+irs::containers::FlatHashMap<std::string, std::string> StringUtil::ParseJSONMap(
   std::string_view json, bool ignore_errors) {
-  irs::containers::NodeHashMap<std::string, std::string> result;
+  irs::containers::FlatHashMap<std::string, std::string> result;
   if (json.empty()) {
     return result;
   }
@@ -604,7 +605,7 @@ irs::containers::NodeHashMap<std::string, std::string> StringUtil::ParseJSONMap(
 }
 
 std::string StringUtil::ToJSONMap(
-  const irs::containers::NodeHashMap<std::string, std::string>& map) {
+  const irs::containers::FlatHashMap<std::string, std::string>& map) {
   JSONStringWriter writer(JSONWriteFlags::ALLOW_INVALID_UNICODE);
   writer.StartObject();
   for (auto& entry : map) {
@@ -628,7 +629,7 @@ std::string StringUtil::ValidateJSON(const char* data, const idx_t& len) {
 
 std::string StringUtil::ExceptionToJSONMap(
   ExceptionType type, std::string_view message,
-  const irs::containers::NodeHashMap<std::string, std::string>& map) {
+  const irs::containers::FlatHashMap<std::string, std::string>& map) {
   D_ASSERT(map.find("exception_type") == map.end());
   D_ASSERT(map.find("exception_message") == map.end());
 

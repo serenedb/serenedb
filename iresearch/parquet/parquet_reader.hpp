@@ -52,7 +52,7 @@
 #include "iresearch/parquet/resizable_buffer.hpp"
 #include "iresearch/storage/external_file_cache/caching_file_system.hpp"
 #include "iresearch/storage/table/scan_state.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "parquet_types.h"
 
 namespace duckdb_parquet {
@@ -303,7 +303,7 @@ class ParquetReader : public BaseFileReader {
   ParquetReader(
     ClientContext& context, OpenFileInfo file, ParquetOptions parquet_options,
     std::shared_ptr<ParquetFileMetadataCache> metadata = nullptr,
-    irs::containers::NodeHashMap<idx_t, ParquetReaderProjectionExpression>
+    irs::containers::FlatHashMap<idx_t, ParquetReaderProjectionExpression>
       projection_expressions = {});
   ~ParquetReader() override;
 
@@ -318,7 +318,7 @@ class ParquetReader : public BaseFileReader {
   ParquetIntervalBloomFilterVersion interval_bloom_filter_version{};
   //! Storage indices of columns where expressions like strlen/octet_length are
   //! pushed down
-  irs::containers::NodeHashMap<idx_t, ParquetReaderProjectionExpression>
+  irs::containers::FlatHashMap<idx_t, ParquetReaderProjectionExpression>
     projection_expressions;
   //! The TABLESAMPLE pushed into the scan, and the seed of its percentage-based
   //! random numbers
@@ -505,7 +505,7 @@ class ParquetReader : public BaseFileReader {
   //! Scan handle shared by all scan states of this reader
   mutable std::shared_ptr<CachingFileHandle> shared_scan_handle;
   mutable absl::Mutex variant_stats_lock;
-  mutable irs::containers::NodeHashMap<idx_t, std::unique_ptr<BaseStatistics>>
+  mutable irs::containers::FlatHashMap<idx_t, std::unique_ptr<BaseStatistics>>
     variant_stats_cache;
 };
 

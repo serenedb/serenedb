@@ -29,6 +29,7 @@
 #include "iresearch/storage/statistics/variant_stats.hpp"
 #ifdef D_ASSERT_IS_ENABLED
 #include "iresearch/common/value_operations/value_operations.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #endif
 
 namespace duckdb {
@@ -173,7 +174,7 @@ struct VariantStatsVisitor {
   }
 };
 
-static irs::containers::NodeHashSet<VariantLogicalType> GetVariantType(
+static irs::containers::FlatHashSet<VariantLogicalType> GetVariantType(
   const LogicalType& type) {
   if (type.id() == LogicalTypeId::ANY) {
     return {};
@@ -259,13 +260,13 @@ struct DuckDBVariantShreddingState : public VariantShreddingState {
   ~DuckDBVariantShreddingState() override = default;
 
  public:
-  const irs::containers::NodeHashSet<VariantLogicalType>& GetVariantTypes()
+  const irs::containers::FlatHashSet<VariantLogicalType>& GetVariantTypes()
     override {
     return variant_types;
   }
 
  private:
-  irs::containers::NodeHashSet<VariantLogicalType> variant_types;
+  irs::containers::FlatHashSet<VariantLogicalType> variant_types;
 };
 
 struct UnshreddedValue {

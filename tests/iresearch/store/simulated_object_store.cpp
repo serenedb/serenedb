@@ -42,7 +42,7 @@
 namespace irs {
 namespace {
 
-irs::containers::NodeHashMap<std::string, std::string> MissingInfo() {
+irs::containers::FlatHashMap<std::string, std::string> MissingInfo() {
   return {{"errno", absl::StrCat(ENOENT)}};
 }
 

@@ -21,7 +21,7 @@
 #include "iresearch/planner/logical_tokens.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/node_statistics.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -230,7 +230,7 @@ class StatisticsPropagator {
     std::unique_ptr<NodeStatistics> node_stats;
   };
   //! The map of CTE index -> statistics of its definition
-  irs::containers::NodeHashMap<TableIndex, CTEStatistics> cte_stats_map;
+  irs::containers::FlatHashMap<TableIndex, CTEStatistics> cte_stats_map;
   //! Whether any expression, filter or join condition was removed, leaving
   //! columns that may now be unused
   bool removed_expressions = false;

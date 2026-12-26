@@ -22,6 +22,7 @@
 #include "iresearch/optimizer/join_order/join_relation_set.hpp"
 #include "iresearch/optimizer/join_order/query_graph.hpp"
 #include "iresearch/optimizer/join_order/relation_manager.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -116,8 +117,8 @@ class QueryGraphManager {
   //! used by the cardinality estimator to estimate distinct counts
   std::vector<std::unique_ptr<FilterInfo>> filters_and_bindings;
   std::vector<std::unique_ptr<JoinOrderOperator>> join_operators;
-  irs::containers::NodeHashSet<idx_t> operator_costing_predicates;
-  irs::containers::NodeHashSet<idx_t> reconstructed_operators;
+  irs::containers::FlatHashSet<idx_t> operator_costing_predicates;
+  irs::containers::FlatHashSet<idx_t> reconstructed_operators;
   std::vector<idx_t> inner_companion_roots;
   std::vector<idx_t> graph_component_roots;
   bool required_cross_products_activated = false;

@@ -36,7 +36,7 @@
 #include <iresearch/iceberg/rest_catalog/objects/type.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/utils/blocking_once.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <memory>
 #include <optional>
 #include <string>
@@ -127,7 +127,7 @@ class IcebergRest final {
   bool Names(catalog::RemoteCall& call, std::string_view schema,
              std::string_view kind, absl::FunctionRef<void(std::string)> found);
   bool HasSchema(catalog::RemoteCall& call, std::string_view schema);
-  irs::containers::NodeHashMap<std::string, std::string> PropertiesOf(
+  irs::containers::FlatHashMap<std::string, std::string> PropertiesOf(
     catalog::RemoteCall& call, std::string_view schema);
   std::optional<duckdb::rest_api_objects::LoadTableResult> Table(
     catalog::RemoteCall& call, const catalog::RemotePath& table);

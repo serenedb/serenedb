@@ -25,6 +25,7 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/vector_size.hpp"
 #include "iresearch/formats/copy_options.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 namespace {
@@ -345,7 +346,7 @@ std::string CSVReaderOptions::ToString(
 
 static uint8_t GetCandidateSpecificity(const LogicalType& candidate_type) {
   //! Const ht with accepted auto_types and their weights in specificity
-  const irs::containers::NodeHashMap<uint8_t, uint8_t>
+  const irs::containers::FlatHashMap<uint8_t, uint8_t>
     auto_type_candidates_specificity{
       {static_cast<uint8_t>(LogicalTypeId::VARCHAR), 0},
       {static_cast<uint8_t>(LogicalTypeId::DOUBLE), 1},

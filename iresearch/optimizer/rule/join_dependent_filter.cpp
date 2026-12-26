@@ -16,13 +16,15 @@
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_join.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
 static void GetTableIndices(
   const Expression& root_expr,
-  irs::containers::NodeHashSet<TableIndex>& table_idxs) {
+  irs::containers::FlatHashSet<TableIndex>& table_idxs) {
   ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
     root_expr, [&](const BoundColumnRefExpression& colref) {
       table_idxs.insert(colref.Binding().table_index);
@@ -31,14 +33,14 @@ static void GetTableIndices(
 
 static inline bool ExpressionReferencesMultipleTables(
   const Expression& binding) {
-  irs::containers::NodeHashSet<TableIndex> table_idxs;
+  irs::containers::FlatHashSet<TableIndex> table_idxs;
   GetTableIndices(binding, table_idxs);
   return table_idxs.size() > 1;
 }
 
 static inline void ExtractConjunctedExpressions(
   Expression& expression,
-  irs::containers::NodeHashMap<
+  irs::containers::FlatHashMap<
     TableIndex, std::vector<std::unique_ptr<Expression>>>& expressions) {
   if (expression.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
     auto& conjunction = downCast<BoundConjunctionExpression>(expression);
@@ -46,7 +48,7 @@ static inline void ExtractConjunctedExpressions(
       ExtractConjunctedExpressions(*child, expressions);
     }
   } else if (!expression.IsVolatile()) {
-    irs::containers::NodeHashSet<TableIndex> table_idxs;
+    irs::containers::FlatHashSet<TableIndex> table_idxs;
     GetTableIndices(expression, table_idxs);
     if (table_idxs.size() != 1) {
       return;  // Needs to reference exactly one table
@@ -109,7 +111,7 @@ std::unique_ptr<Expression> JoinDependentFilterRule::Apply(
 
   // Extract all comparison expressions between column references and constants
   // that are AND'ed together
-  auto conjuncted_expressions = std::make_unique<irs::containers::NodeHashMap<
+  auto conjuncted_expressions = std::make_unique<irs::containers::FlatHashMap<
     TableIndex, std::vector<std::unique_ptr<Expression>>>[]>(children.size());
   for (idx_t child_idx = 0; child_idx < children.size(); child_idx++) {
     ExtractConjunctedExpressions(*children[child_idx],

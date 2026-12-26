@@ -27,7 +27,7 @@
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/file_buffer.hpp"
 #include "iresearch/storage/buffer/block_handle.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -90,7 +90,7 @@ class BlockCopyStore {
     std::list<BlockCopyName>::iterator unheld;
   };
   using Entries =
-    irs::containers::NodeHashMap<BlockCopyName, Entry, BlockCopyNameHash>;
+    irs::containers::FlatHashMap<BlockCopyName, Entry, BlockCopyNameHash>;
 
   std::string PathOf(const BlockCopyName& name) const;
   //! Makes the block that called a holder of [entry]

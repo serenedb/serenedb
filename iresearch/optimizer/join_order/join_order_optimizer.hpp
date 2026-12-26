@@ -14,8 +14,8 @@
 #include "iresearch/optimizer/join_order/query_graph_manager.hpp"
 #include "iresearch/parser/expression_map.hpp"
 #include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -39,9 +39,9 @@ class JoinOrderOptimizer {
 
  private:
   struct CTEScopes {
-    irs::containers::NodeHashMap<TableIndex, RelationStats>
+    irs::containers::FlatHashMap<TableIndex, RelationStats>
       materialized_cte_stats;
-    irs::containers::NodeHashSet<TableIndex> recursive_cte_indexes;
+    irs::containers::FlatHashSet<TableIndex> recursive_cte_indexes;
   };
 
   JoinOrderOptimizer(ClientContext& context,
@@ -63,13 +63,13 @@ class JoinOrderOptimizer {
   //! = C}
   expression_map_t<std::vector<FilterInfo*>> equivalence_sets;
 
-  irs::containers::NodeHashSet<std::string> join_nodes_in_full_plan;
+  irs::containers::FlatHashSet<std::string> join_nodes_in_full_plan;
 
   //! Stats of Delim Scans of the Delim Join that is currently being optimized
   optional_ptr<RelationStats> delim_scan_stats;
 
  public:
-  irs::containers::NodeHashSet<TableIndex>& recursive_cte_indexes;
+  irs::containers::FlatHashSet<TableIndex>& recursive_cte_indexes;
 };
 
 }  // namespace duckdb

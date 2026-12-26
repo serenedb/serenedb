@@ -24,6 +24,7 @@
 #include "iresearch/parser/tableref/showref.hpp"
 #include "iresearch/shell/shell_highlight.hpp"
 #include "iresearch/shell/shell_state.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
@@ -584,7 +585,7 @@ void ShellState::RenderTableMetadata(std::vector<ShellTableInfo>& tables) {
       });
 
       // try to colocate different tables on the same lines in a greedy manner
-      irs::containers::NodeHashSet<idx_t> displayed_tables;
+      irs::containers::FlatHashSet<idx_t> displayed_tables;
       for (idx_t table_idx = 0; table_idx < result.size(); table_idx++) {
         if (displayed_tables.find(table_idx) != displayed_tables.end()) {
           // already displayed

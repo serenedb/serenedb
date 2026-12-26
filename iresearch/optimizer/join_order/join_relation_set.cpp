@@ -18,6 +18,7 @@
 
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -102,14 +103,14 @@ JoinRelationSet& JoinRelationSetManager::GetJoinRelation(RelationIndex index) {
 
 JoinRelationSet& JoinRelationSetManager::GetEmptyJoinRelationSet() {
   if (!empty_relation_set) {
-    const irs::containers::NodeHashSet<RelationIndex> empty_bindings = {};
+    const irs::containers::FlatHashSet<RelationIndex> empty_bindings = {};
     empty_relation_set = GetJoinRelation(empty_bindings);
   }
   return *empty_relation_set.get();
 }
 
 JoinRelationSet& JoinRelationSetManager::GetJoinRelation(
-  const irs::containers::NodeHashSet<RelationIndex>& bindings) {
+  const irs::containers::FlatHashSet<RelationIndex>& bindings) {
   // create a sorted vector of the relations
   std::unique_ptr<RelationIndex[]> relations =
     bindings.empty() ? nullptr

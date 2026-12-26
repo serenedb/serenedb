@@ -53,6 +53,9 @@
 #include "iresearch/planner/operator/logical_set_operation.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
 #include "iresearch/planner/subquery/column_binding_layout.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -60,7 +63,7 @@ namespace duckdb {
 #ifdef D_ASSERT_IS_ENABLED
 static void GatherCTEScans(
   const TableIndex cte_index, const LogicalOperator& op,
-  irs::containers::NodeHashSet<TableIndex>& expected_readers) {
+  irs::containers::FlatHashSet<TableIndex>& expected_readers) {
   if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
     auto& cte_scan = downCast<LogicalCTERef>(op);
     if (cte_scan.cte_index != cte_index) {
@@ -76,8 +79,8 @@ static void GatherCTEScans(
 
 static void GatherCTEReaders(
   const LogicalOperator& op,
-  irs::containers::NodeHashMap<
-    TableIndex, irs::containers::NodeHashSet<TableIndex>>& cte_readers) {
+  irs::containers::FlatHashMap<
+    TableIndex, irs::containers::FlatHashSet<TableIndex>>& cte_readers) {
   if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
     cte_readers[downCast<LogicalCTE>(op).table_index];
   } else if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
@@ -122,8 +125,8 @@ RemoveUnusedColumns::TryGetCTEMap() {
 
 void RemoveUnusedColumns::GatherRecursiveDependencies(
   std::unique_ptr<LogicalOperator>& bottom, TableIndex cte_index,
-  const irs::containers::NodeHashSet<ProjectionIndex>& required_columns,
-  irs::containers::NodeHashSet<ProjectionIndex>& recursive_dependencies) {
+  const irs::containers::FlatHashSet<ProjectionIndex>& required_columns,
+  irs::containers::FlatHashSet<ProjectionIndex>& recursive_dependencies) {
   auto bindings = bottom->GetColumnBindings();
 
   RemoveUnusedColumns analysis(optimizer);
@@ -151,7 +154,7 @@ void RemoveUnusedColumns::GatherRecursiveDependencies(
 
 bool RemoveUnusedColumns::ComputeRecursiveRequiredColumns(
   LogicalRecursiveCTE& rec,
-  irs::containers::NodeHashSet<ProjectionIndex>& required_columns) {
+  irs::containers::FlatHashSet<ProjectionIndex>& required_columns) {
   for (auto& entry : column_references) {
     if (entry.first.table_index == rec.table_index) {
       required_columns.insert(entry.first.column_index);
@@ -161,7 +164,7 @@ bool RemoveUnusedColumns::ComputeRecursiveRequiredColumns(
     required_columns.insert(ProjectionIndex(0));
   }
   while (true) {
-    irs::containers::NodeHashSet<ProjectionIndex> recursive_dependencies;
+    irs::containers::FlatHashSet<ProjectionIndex> recursive_dependencies;
     GatherRecursiveDependencies(rec.children[1], rec.table_index,
                                 required_columns, recursive_dependencies);
     const auto old_count = required_columns.size();
@@ -178,7 +181,7 @@ bool RemoveUnusedColumns::ComputeRecursiveRequiredColumns(
 
 void RemoveUnusedColumns::ApplyRecursiveProjections(
   LogicalRecursiveCTE& rec,
-  const irs::containers::NodeHashSet<ProjectionIndex>& required_columns) {
+  const irs::containers::FlatHashSet<ProjectionIndex>& required_columns) {
   D_ASSERT(mode == RemoveUnusedColumnsMode::APPLY);
   for (auto column_idx : required_columns) {
     column_references.emplace(ColumnBinding(rec.table_index, column_idx),
@@ -220,7 +223,7 @@ void RemoveUnusedColumns::ApplyRecursiveProjections(
 std::vector<ReplacementBinding>
 RemoveUnusedColumns::RewriteRecursiveCTEReferences(
   LogicalRecursiveCTE& rec,
-  const irs::containers::NodeHashSet<ProjectionIndex>& required_columns) {
+  const irs::containers::FlatHashSet<ProjectionIndex>& required_columns) {
   D_ASSERT(mode == RemoveUnusedColumnsMode::APPLY);
   CTERefPruner cte_ref_pruner(rec.table_index, required_columns);
   cte_ref_pruner.VisitOperator(*rec.children[1]);
@@ -239,7 +242,7 @@ bool RemoveUnusedColumns::TryPruneRecursiveCTE(LogicalRecursiveCTE& rec) {
       !LogicalSubtreeIsRepeatable(*rec.children[1])) {
     return false;
   }
-  irs::containers::NodeHashSet<ProjectionIndex> required_columns;
+  irs::containers::FlatHashSet<ProjectionIndex> required_columns;
   if (!ComputeRecursiveRequiredColumns(rec, required_columns)) {
     return false;
   }
@@ -606,8 +609,8 @@ void RemoveUnusedColumns::VisitSecureView(LogicalSecureView& view) {
 
 void RemoveUnusedColumns::PruneCTEReferences(
   LogicalOperator& subtree,
-  const irs::containers::NodeHashMap<
-    TableIndex, irs::containers::NodeHashSet<ProjectionIndex>>& pruned,
+  const irs::containers::FlatHashMap<
+    TableIndex, irs::containers::FlatHashSet<ProjectionIndex>>& pruned,
   bool apply_secure_views) {
   // After pruning the left-hand side of a CTE, we need to rewrite the CTE
   // references to account for the removed columns.
@@ -1098,7 +1101,7 @@ void RemoveUnusedColumns::PruneOperator(
                                             readers->second.end());
 #ifdef D_ASSERT_IS_ENABLED
       if (DUCKDB_DEBUG_VERIFY_ENABLED()) {
-        irs::containers::NodeHashSet<TableIndex> expected_readers;
+        irs::containers::FlatHashSet<TableIndex> expected_readers;
         GatherCTEScans(cte.table_index, *cte.children[1], expected_readers);
         D_ASSERT(expected_readers == readers->second);
       }
@@ -1129,7 +1132,7 @@ void RemoveUnusedColumns::PruneOperator(
       }
       rhs_child_optimizer.VisitOperator(cte.children[1]);
 
-      irs::containers::NodeHashSet<ProjectionIndex> referenced_columns_in_rhs;
+      irs::containers::FlatHashSet<ProjectionIndex> referenced_columns_in_rhs;
       for (auto& entry : cte_map_entry.column_references) {
         referenced_columns_in_rhs.insert(entry.first.column_index);
       }
@@ -1223,8 +1226,8 @@ void RemoveUnusedColumns::PruneOperator(
           PruneCTEReferences(*root.cte_region, pending, false);
           pending.clear();
         }
-        irs::containers::NodeHashMap<
-          TableIndex, irs::containers::NodeHashSet<ProjectionIndex>>
+        irs::containers::FlatHashMap<
+          TableIndex, irs::containers::FlatHashSet<ProjectionIndex>>
           pruned;
         pruned.emplace(cte.table_index, std::move(referenced_columns_in_rhs));
         PruneCTEReferences(*cte.children[1], pruned, true);
@@ -1608,7 +1611,7 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
   //! Map of column index to binding, for pushed down struct extracts
   column_index_map<ProjectionIndex> child_map;
   //! Created bindings per original_column (for pushdown extract verification)
-  irs::containers::NodeHashMap<idx_t, idx_t> created_bindings;
+  irs::containers::FlatHashMap<idx_t, idx_t> created_bindings;
 
   // Create "selection vector" that contains all indices of the old 'column_ids'
   // of the LogicalGet
@@ -1746,7 +1749,7 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
       get.table_filters.HasMultiColumnFilters()) {
     // Build a mapping from old ProjectionIndex -> new ProjectionIndex using
     // original_ids
-    irs::containers::NodeHashMap<ProjectionIndex, ProjectionIndex>
+    irs::containers::FlatHashMap<ProjectionIndex, ProjectionIndex>
       old_to_new_pos;
     old_to_new_pos.reserve(original_ids.size());
     for (idx_t new_pos = 0; new_pos < original_ids.size(); new_pos++) {
@@ -1844,14 +1847,14 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
 
 CTERefPruner::CTERefPruner(
   const TableIndex cte_index,
-  const irs::containers::NodeHashSet<ProjectionIndex>& columns)
+  const irs::containers::FlatHashSet<ProjectionIndex>& columns)
   : referenced_columns(own_referenced_columns) {
   own_referenced_columns.emplace(cte_index, columns);
 }
 
 CTERefPruner::CTERefPruner(
-  const irs::containers::NodeHashMap<
-    TableIndex, irs::containers::NodeHashSet<ProjectionIndex>>& columns)
+  const irs::containers::FlatHashMap<
+    TableIndex, irs::containers::FlatHashSet<ProjectionIndex>>& columns)
   : referenced_columns(columns) {}
 
 void CTERefPruner::VisitOperator(LogicalOperator& op) {

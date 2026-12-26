@@ -13,6 +13,7 @@
 
 #include "iresearch/execution/operator/aggregate/grouped_aggregate_data.hpp"
 #include "iresearch/execution/radix_partitioned_hashtable.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -33,7 +34,7 @@ struct DistinctAggregateCollectionInfo {
   std::vector<idx_t> table_indices;
   //! This indirection is used to allow two aggregates to share the same input
   //! data
-  irs::containers::NodeHashMap<idx_t, idx_t> table_map;
+  irs::containers::FlatHashMap<idx_t, idx_t> table_map;
   const std::vector<std::unique_ptr<Expression>>& aggregates;
   // Total amount of children of the distinct aggregates
   idx_t total_child_count;

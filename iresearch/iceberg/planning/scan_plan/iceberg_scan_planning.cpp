@@ -44,6 +44,8 @@
 #include "iresearch/iceberg/rest_catalog/objects/fetch_scan_tasks_result.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/scan_tasks.hpp"
 #include "iresearch/logging/logger.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -81,7 +83,7 @@ template<typename... Parts>
 std::string NewKey() { return UUID::ToString(UUID::GenerateRandomUUID()); }
 
 void Take(const std::optional<CountMap>& counts,
-          irs::containers::NodeHashMap<int32_t, int64_t>& into) {
+          irs::containers::FlatHashMap<int32_t, int64_t>& into) {
   if (!counts || !counts->keys || !counts->values) {
     return;
   }
@@ -97,7 +99,7 @@ void Take(const std::optional<CountMap>& counts,
 
 void Take(const std::optional<ValueMap>& bounds,
           const IcebergTableMetadata& metadata,
-          irs::containers::NodeHashMap<int32_t, Value>& into) {
+          irs::containers::FlatHashMap<int32_t, Value>& into) {
   if (!bounds || !bounds->keys || !bounds->values) {
     return;
   }
@@ -422,7 +424,7 @@ class Planning final {
   std::optional<absl::Duration> _poll_after;
   std::vector<PlannedTask> _tasks;
   std::vector<PlannedFile> _deletes;
-  irs::containers::NodeHashSet<std::string> _known;
+  irs::containers::FlatHashSet<std::string> _known;
   std::vector<std::string> _more;
   IcebergServerSideScanPlan _result;
 };

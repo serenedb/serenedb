@@ -21,6 +21,7 @@
 #include "iresearch/function/copy_function.hpp"
 #include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest.hpp"
 #include "iresearch/parallel/thread_context.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -102,7 +103,7 @@ struct IcebergManifestMetadata {
   const IcebergManifestContentType content;
 };
 
-irs::containers::NodeHashMap<std::string, std::string> GetManifestMetadataMap(
+irs::containers::FlatHashMap<std::string, std::string> GetManifestMetadataMap(
   const IcebergTableMetadata& table_metadata,
   const IcebergManifestMetadata& manifest_metadata);
 

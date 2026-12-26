@@ -17,6 +17,7 @@
 #include "iresearch/execution/operator/csv_scanner/csv_schema.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_state_machine.hpp"
 #include "iresearch/execution/progress_data.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -67,7 +68,7 @@ class CSVFileScan {
   MultiFileLocalColumnIds<MultiFileLocalColumnId> column_ids;
   //! The types the columns must be read as, when they differ from the types
   //! this file has
-  irs::containers::NodeHashMap<column_t, LogicalType> cast_map;
+  irs::containers::FlatHashMap<column_t, LogicalType> cast_map;
   //! Buffer Manager for the CSV File
   std::shared_ptr<CSVBufferManager> buffer_manager;
   //! State Machine for this file

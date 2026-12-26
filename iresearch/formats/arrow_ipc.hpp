@@ -29,7 +29,7 @@
 #include "iresearch/common/arrow/arrow_wrapper.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/formats/flatbuffer.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -222,7 +222,7 @@ class ArrowIpcFieldTree {
 
   std::vector<ArrowIpcField> fields;
   std::vector<idx_t> roots;
-  irs::containers::NodeHashMap<int64_t, idx_t> dictionary_trees;
+  irs::containers::FlatHashMap<int64_t, idx_t> dictionary_trees;
 };
 
 //! Decodes the record batches and dictionaries of one schema into Arrow C

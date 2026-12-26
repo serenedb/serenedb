@@ -30,5 +30,8 @@ namespace sdb::catalog {
 
 void WriteObject(duckdb::BinarySerializer& sink, const Object& object);
 std::shared_ptr<Object> ReadObject(duckdb::BinaryDeserializer& source);
+void WriteChange(duckdb::BinarySerializer& sink, const Object& before,
+                 const Object& after);
+void ReadChange(duckdb::BinaryDeserializer& source, Object& object);
 
 }  // namespace sdb::catalog

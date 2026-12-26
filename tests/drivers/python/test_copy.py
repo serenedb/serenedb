@@ -56,6 +56,10 @@ def _drop(conn: psycopg.Connection, table: str) -> None:
 @pytest.mark.parametrize("options, payload, expected", [
     ("FORMAT csv", gzip.compress(b'1,"one\ntwo"\n'), [(1, "one\ntwo")]),
     ("FORMAT csv, FILE_COMPRESSION gzip", gzip.compress(b"1,ok\n"), [(1, "ok")]),
+    ("FORMAT csv, SAMPLE_SIZE 1000, COMPRESSION gzip", gzip.compress(b"1,ok\n"), [(1, "ok")]),
+    ("FORMAT csv, SAMPLE_SIZE 1000, FILE_COMPRESSION gzip", gzip.compress(b"1,ok\n"), [(1, "ok")]),
+    ("FORMAT csv, SAMPLE_SIZE 1000, COMPRESSION gzip, FILE_COMPRESSION gzip", gzip.compress(b"1,ok\n"), [(1, "ok")]),
+    ("FORMAT csv, AUTO_DETECT true, COMPRESSION gzip", gzip.compress(b"1,ok\n"), [(1, "ok")]),
     ("FORMAT csv, FILE_COMPRESSION none", b"2,raw\n", [(2, "raw")]),
     ("FORMAT ndjson, COMPRESSION gzip", gzip.compress(b'{"x":3,"label":"alias"}\n'), [(3, "alias")]),
     ("FORMAT jsonl, COMPRESSION gzip", gzip.compress(b'{"x":3,"label":"alias"}\n'), [(3, "alias")]),
@@ -83,11 +87,12 @@ def test_copy_stdin_file_compression(conn, table_name, options, payload, expecte
     ("COMPRESSION gzip, FILE_COMPRESSION none", "compression"),
     ("FILE_COMPRESSION none, COMPRESSION gzip", "compression"),
 ])
-def test_copy_invalid_codec(conn, options, key):
+@pytest.mark.parametrize("reader_options", ["", "SAMPLE_SIZE 1000, "])
+def test_copy_invalid_codec(conn, options, key, reader_options):
     conn.execute("CREATE TEMP TABLE bad_codec(id int)")
     with pytest.raises(psycopg.errors.InvalidParameterValue, match=key):
-        with conn.cursor().copy(f"COPY bad_codec FROM STDIN (FORMAT csv, {options})"):
-            pass
+        with conn.cursor().copy(f"COPY bad_codec FROM STDIN (FORMAT csv, {reader_options}{options})"):
+            pytest.fail("invalid codec accepted before CopyInResponse")
 
 
 def test_copy_stdin_truncated_gzip_rolls_back(conn, table_name):
@@ -147,13 +152,20 @@ def test_copy_stdin_zstd_fragmented(conn, table_name):
         _drop(conn, table_name)
 
 
-def test_copy_stdin_decodes_one_layer(conn, table_name):
-    inner = gzip.compress(b"1,ok\n")
+@pytest.mark.parametrize("options, layers", [
+    ("FORMAT csv", 2),
+    ("FORMAT csv, SAMPLE_SIZE 1000, COMPRESSION gzip", 2),
+    ("FORMAT csv, SAMPLE_SIZE 1000, COMPRESSION none", 1),
+])
+def test_copy_stdin_decodes_one_layer(conn, table_name, options, layers):
+    payload = b"1,ok\n"
+    for _ in range(layers):
+        payload = gzip.compress(payload)
     _create_int_varchar(conn, table_name)
     try:
         with pytest.raises(psycopg.Error):
-            with conn.cursor().copy(f'COPY public."{table_name}" FROM STDIN (FORMAT csv)') as cp:
-                cp.write(gzip.compress(inner))
+            with conn.cursor().copy(f'COPY public."{table_name}" FROM STDIN ({options})') as cp:
+                cp.write(payload)
         assert conn.execute(f'SELECT count(*) FROM public."{table_name}"').fetchone() == (0,)
     finally:
         _drop(conn, table_name)

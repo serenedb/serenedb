@@ -2705,4 +2705,46 @@ TEST_F(ColumnValuesTest,
   }
 }
 
+TEST_F(ColumnValuesTest, MergedPartsStartFromTheTuningOfAFinishedPart) {
+  constexpr irs::field_id kId = 1;
+  constexpr uint64_t kRows = 3 * STANDARD_VECTOR_SIZE;
+  const auto type = duckdb::LogicalType::VARCHAR;
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
+  std::vector<duckdb::Value> expected;
+  WriteViaSql(dir, "src", kId, type,
+              absl::StrCat("SELECT 'value-' || i FROM range(", kRows, ") t(i)"),
+              DEFAULT_ROW_GROUP_SIZE, expected);
+  const auto written = tests::MakeSegment(1, kRows, kRows, 0,
+                                          irs::tests::MakeCsReader(dir, "src"));
+  const auto segment = written.View();
+  const std::array sources{
+    irs::MergeSource{.reader = &segment,
+                     .col_reader = &written.segment->Reader(),
+                     .alive_count = kRows},
+  };
+  const duckdb::GlobalObjectCache::Scope cache;
+  irs::ColumnMerger merger{sources, nullptr, nullptr, cache};
+  const std::array ranges{irs::ColumnRange{.begin = 0, .end = kRows}};
+  uint32_t finished = 0;
+  for (const std::string_view name : {"first", "second"}) {
+    SCOPED_TRACE(name);
+    irs::ColWriter out{dir.Tracker(name)};
+    out.AddColumn(kId, 1);
+    const auto item = merger.MergePart(kId, 0, ranges, out);
+    EXPECT_EQ(finished, out.OpenedColumn(kId).Tuning().row_group);
+    while (item->Step()) {
+    }
+    ++finished;
+    ASSERT_TRUE(out.Commit(kRows));
+    dir.Seal(name, *out.TakeReader());
+    irs::SegmentReader merged = irs::tests::OpenColReader(dir, name);
+    const auto values = ScanValues(*merged.Column(kId), merged.Ctx());
+    ASSERT_EQ(kRows, values.size());
+    for (uint64_t row = 0; row != kRows; ++row) {
+      ASSERT_TRUE(duckdb::Value::NotDistinctFrom(values[row], expected[row]))
+        << "row " << row << " got " << values[row].ToString();
+    }
+  }
+}
+
 }  // namespace

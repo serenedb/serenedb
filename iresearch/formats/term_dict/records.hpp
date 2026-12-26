@@ -554,6 +554,14 @@ class BlockRecords {
     _bytes = 0;
   }
 
+  BlockRecords Closed() const {
+    BlockRecords closed;
+    closed._runs.assign(_runs.begin(), _runs.begin() + _closed);
+    closed._closed = _closed;
+    closed._bytes = _bytes;
+    return closed;
+  }
+
   void Rebase(const PostingsBases& shift) noexcept {
     _bytes = 0;
     for (size_t i = 0; i != _closed; ++i) {

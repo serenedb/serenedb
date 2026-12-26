@@ -1,0 +1,166 @@
+# VACUUM (COMPACT_TABLE) to several segments merges neighbours in the table's
+# sort key. Without one, every segment holds rows of the whole load.
+
+control substitution on
+
+
+statement ok
+CREATE TABLE stcn_sorted (tenant INTEGER, name VARCHAR, id BIGINT) SORTED BY (tenant) WITH (compaction_interval = 0);
+
+
+statement ok
+CREATE TABLE stcn_descending (tenant INTEGER, name VARCHAR, id BIGINT) SORTED BY (tenant DESC) WITH (compaction_interval = 0);
+
+
+statement ok
+CREATE TABLE stcn_text (tenant INTEGER, name VARCHAR, id BIGINT) SORTED BY (name) WITH (compaction_interval = 0);
+
+
+statement ok
+CREATE TABLE stcn_second (tenant INTEGER, name VARCHAR, id BIGINT, kind INTEGER DEFAULT 1) SORTED BY (kind, tenant) WITH (compaction_interval = 0);
+
+
+statement ok
+CREATE TABLE stcn_unsorted (tenant INTEGER, name VARCHAR, id BIGINT) WITH (compaction_interval = 0);
+
+
+# The segments of one table are of very different sizes.
+statement ok
+CREATE TABLE stcn_uneven (tenant INTEGER, id BIGINT) SORTED BY (tenant) WITH (compaction_interval = 0);
+
+
+# One segment per INSERT.
+statement ok
+SET threads = 1;
+
+
+foreach tenant 10 50 20 60 30 70 40 80
+
+
+foreach table stcn_sorted stcn_descending stcn_text stcn_second stcn_unsorted
+
+
+statement ok
+INSERT INTO ${table} (tenant, name, id) SELECT ${tenant}, 'the tenant with number ${tenant}', n FROM range(3000) r(n);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ${table};
+
+
+endloop
+
+
+endloop
+
+
+foreach tenant,rows 30,3000 10,60000 60,3000 20,3000 50,3000 40,3000
+
+
+statement ok
+INSERT INTO stcn_uneven SELECT ${tenant}, n * 7919 % 1000003 FROM range(${rows}) r(n);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) stcn_uneven;
+
+
+endloop
+
+
+statement ok
+RESET threads;
+
+
+query
+SELECT count(DISTINCT row_group_id) AS segments FROM pragma_storage_info('stcn_uneven') WHERE column_name = 'id';
+----
+segments
+6
+
+
+statement ok
+SET sdb_compact_target_segments = 4;
+
+
+foreach table stcn_sorted stcn_descending stcn_text stcn_second stcn_unsorted
+
+
+query
+SELECT count(DISTINCT row_group_id) AS segments FROM pragma_storage_info('${table}') WHERE column_name = 'id';
+----
+segments
+8
+
+
+statement ok
+VACUUM (COMPACT_TABLE) ${table};
+
+
+endloop
+
+
+foreach table stcn_sorted stcn_descending stcn_text stcn_second
+
+
+query
+SELECT min(stats.min::INTEGER) AS first_tenant, max(stats.max::INTEGER) AS last_tenant, sum(count) AS rows
+FROM pragma_storage_info('${table}')
+WHERE column_name = 'tenant' AND segment_type = 'INTEGER'
+GROUP BY row_group_id
+ORDER BY first_tenant;
+----
+first_tenant	last_tenant	rows
+10	20	6000
+30	40	6000
+50	60	6000
+70	80	6000
+
+
+endloop
+
+
+query
+SELECT min(stats.min::INTEGER) AS first_tenant, max(stats.max::INTEGER) AS last_tenant, sum(count) AS rows
+FROM pragma_storage_info('stcn_unsorted')
+WHERE column_name = 'tenant' AND segment_type = 'INTEGER'
+GROUP BY row_group_id
+ORDER BY first_tenant;
+----
+first_tenant	last_tenant	rows
+10	30	6000
+20	40	6000
+50	70	6000
+60	80	6000
+
+
+statement ok
+SET sdb_compact_target_segments = 2;
+
+
+statement ok
+VACUUM (COMPACT_TABLE) stcn_uneven;
+
+
+query
+SELECT min(stats.min::INTEGER) AS first_tenant, max(stats.max::INTEGER) AS last_tenant, sum(count) AS rows
+FROM pragma_storage_info('stcn_uneven')
+WHERE column_name = 'tenant' AND segment_type = 'INTEGER'
+GROUP BY row_group_id
+ORDER BY first_tenant;
+----
+first_tenant	last_tenant	rows
+10	10	60000
+20	60	15000
+
+
+query
+SELECT tenant, count(*) AS rows, count(DISTINCT id) AS ids FROM stcn_uneven GROUP BY tenant ORDER BY tenant;
+----
+tenant	rows	ids
+10	60000	60000
+20	3000	3000
+30	3000	3000
+40	3000	3000
+50	3000	3000
+60	3000	3000

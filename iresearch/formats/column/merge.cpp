@@ -245,10 +245,24 @@ ColumnWriterOptions ColumnMerger::WriterOptions(field_id column) const {
 }
 
 ColumnWriter& ColumnMerger::OpenPart(field_id column, uint32_t part,
-                                     uint64_t first_row,
-                                     ColWriter& output) const {
-  return output.OpenColumnPart(column, part, first_row, First(column).Type(),
-                               WriterOptions(column));
+                                     uint64_t first_row, ColWriter& output) {
+  auto& cw = output.OpenColumnPart(column, part, first_row,
+                                   First(column).Type(), WriterOptions(column));
+  absl::MutexLock lock{&_tuning_mutex};
+  if (const auto it = _tuning.find(column); it != _tuning.end()) {
+    cw.SetTuning(it->second);
+  }
+  return cw;
+}
+
+void ColumnMerger::ClosePart(field_id column, uint32_t part, ColumnWriter& cw,
+                             ColWriter& output) {
+  cw.Finish();
+  if (cw.Tuning().row_group != 0) {
+    absl::MutexLock lock{&_tuning_mutex};
+    _tuning.insert_or_assign(column, cw.Tuning());
+  }
+  output.CloseColumnPart(column, part);
 }
 
 struct ColumnMerger::Batch {
@@ -915,7 +929,7 @@ class ColumnMerger::PartItem final : public MergeItem {
     if (std::holds_alternative<std::monostate>(_run)) {
       if (_next == _ranges.size()) {
         _distinct.Finish(*_cw);
-        _output->CloseColumnPart(_column, _part);
+        _merger->ClosePart(_column, _part, *_cw, *_output);
         return false;
       }
       const auto& range = _ranges[_next++];

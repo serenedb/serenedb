@@ -32,12 +32,15 @@
 #include <bit>
 #include <chrono>
 #include <limits>
+#include <span>
 #include <utility>
 
 #include "iresearch/formats/hnsw/bases.hpp"
 #include "iresearch/index/compaction_policy.hpp"
 #include "iresearch/index/docs_mask/doc_removal.hpp"
 #include "iresearch/index/file_names.hpp"
+#include "iresearch/index/merge/doc_map.hpp"
+#include "iresearch/index/merge/key_merge.hpp"
 #include "iresearch/index/merge/order.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/io/buffer/block_manager.hpp"
@@ -52,6 +55,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/app/async_runtime.hpp"
 #include "server/app/lifecycle.hpp"
@@ -216,6 +220,41 @@ size_t MergeInputsMax(const Layout& layout) {
   }
   SDB_IF_FAILURE("sorted_merge_4_inputs_max") { return 4; }
   return irs::kSortedMergeInputsMax;
+}
+
+std::vector<std::vector<uint64_t>> CompactionGroups(
+  std::span<const irs::SegmentView> segments, const Layout& layout,
+  size_t count) {
+  SDB_ASSERT(count < segments.size());
+  std::vector<std::vector<uint64_t>> groups(count);
+  const auto* const sort = layout.Sort();
+  if (!sort) {
+    for (size_t i = 0; i != segments.size(); ++i) {
+      groups[i % count].push_back(segments[i].Id());
+    }
+    return groups;
+  }
+  uint64_t bytes = 0;
+  for (const auto& segment : segments) {
+    bytes += segment.Base().Bytes();
+  }
+  const auto order =
+    irs::OrderByFirstRow(irs::MakeMergeDocMap(segments), *sort);
+  size_t next = 0;
+  for (auto& group : groups) {
+    const auto share = bytes / count;
+    uint64_t taken = 0;
+    do {
+      const auto& segment = segments[order[next]];
+      group.push_back(segment.Id());
+      taken += segment.Base().Bytes();
+      ++next;
+    } while (order.size() - next >= count &&
+             taken + segments[order[next]].Base().Bytes() / 2 <= share);
+    bytes -= taken;
+    --count;
+  }
+  return groups;
 }
 
 irs::WrittenSegment RunMerge(irs::MergeWriter& merger, uint64_t id,
@@ -1091,20 +1130,18 @@ absl::Status Store::VacuumCompact(duckdb::ClientContext& context,
   WriteOut();
   const auto merge = MergeWorkersOf(context);
   const auto workers = GetSearchEngine().BackgroundWorkers(merge.threads);
-  const auto inputs_max = MergeInputsMax(*CurrentLayout());
+  const auto layout = CurrentLayout();
+  const auto inputs_max = MergeInputsMax(*layout);
   for (size_t pass = 0; pass < 8; ++pass) {
     std::vector<std::vector<uint64_t>> groups;
+    std::vector<uint64_t> bytes;
     {
       const auto snapshot = ColdView();
       const auto segments = snapshot->Segments();
       if (segments.size() <= target) {
         break;
       }
-      std::vector<std::vector<uint64_t>> buckets(target);
-      for (size_t i = 0; i < segments.size(); ++i) {
-        buckets[i % target].push_back(segments[i].Id());
-      }
-      for (auto& bucket : buckets) {
+      for (auto& bucket : CompactionGroups(segments, *layout, target)) {
         const auto parts = 1 + (bucket.size() - 1) / inputs_max;
         if (parts == 1) {
           groups.push_back(std::move(bucket));
@@ -1116,10 +1153,25 @@ absl::Status Store::VacuumCompact(duckdb::ClientContext& context,
             bucket.begin() + bucket.size() * (part + 1) / parts);
         }
       }
+      for (const auto& ids : groups) {
+        auto& sum = bytes.emplace_back(0);
+        for (const auto& segment : segments) {
+          const bool merges = ids.size() != 1 || segment.HasDeletes() ||
+                              segment.PatchedDocs() != 0;
+          if (merges && absl::c_linear_search(ids, segment.Id())) {
+            sum += segment.Base().Bytes();
+          }
+        }
+      }
     }
+    const auto total =
+      std::max<uint64_t>(absl::c_accumulate(bytes, uint64_t{0}), 1);
     std::vector<GroupCompaction> results(groups.size());
     irs::ParallelFor(irs::QueryWorkers(context), groups.size(), [&](size_t g) {
-      results[g] = CompactGroup(groups[g], progress, workers, merge);
+      const auto threads = std::max<uint64_t>(
+        irs::math::DivCeil64(merge.threads * bytes[g], total), 1);
+      results[g] = CompactGroup(groups[g], progress, workers,
+                                {.account = merge.account, .threads = threads});
     });
     absl::Status status;
     bool merged = false;

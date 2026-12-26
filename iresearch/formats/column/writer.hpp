@@ -195,6 +195,11 @@ class ColumnWriter final {
 
   void SetBudget(const StagingBudget& budget) noexcept { _budget = budget; }
 
+  const codecs::ColumnTuning& Tuning() const noexcept { return _state.tuning; }
+  void SetTuning(const codecs::ColumnTuning& tuning) noexcept {
+    _state.tuning = tuning;
+  }
+
   void Finish() { SealRowGroup(); }
 
   void SetDistinct(std::shared_ptr<duckdb::DistinctStatistics> distinct);

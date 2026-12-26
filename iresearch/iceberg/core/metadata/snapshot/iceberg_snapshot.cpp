@@ -39,10 +39,11 @@ rest_api_objects::Snapshot IcebergSnapshot::ToRESTObject() const {
 	}
 	res.snapshot_id = *snapshot_id;
 	res.timestamp_ms = timestamp_ms.value;
-	if (manifest_list.empty()) {
-		throw InvalidConfigurationException("Writing snapshots without a manifest list is not supported");
+	if (manifests.empty()) {
+		res.manifest_list = manifest_list;
+	} else {
+		res.manifests = manifests;
 	}
-	res.manifest_list = manifest_list;
 
 	res.summary.operation = IcebergOperationName(operation);
 	res.summary.additional_properties = metrics.ToString();

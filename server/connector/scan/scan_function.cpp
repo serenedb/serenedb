@@ -657,9 +657,13 @@ void IResearchSetScanOrder(
     }
     return;
   }
+  const auto is_volatile = [](const auto& expression) {
+    return expression && expression->IsVolatile();
+  };
   if (!options->single_order_key ||
       (!options->row_limit.IsValid() && !options->row_limit_expression) ||
-      bd.score.HasTopK()) {
+      is_volatile(options->row_limit_expression) ||
+      is_volatile(options->row_offset_expression) || bd.score.HasTopK()) {
     return;
   }
   const auto take_limit = [&] {

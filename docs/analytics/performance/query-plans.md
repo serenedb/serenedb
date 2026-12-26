@@ -79,7 +79,7 @@ Each operator shows the rows it produced and the time spent in it:
 
 <SqlLogicTest id="analytics/performance/query-plans/analyze_001" />
 
-Under an aggregate, a table scan can have an `Answered Blocks` line, such as `61 of 180`: of the blocks that the aggregated columns have in the scanned row groups, how many needed no reading because the [statistics of the block](./schema-and-indexes.md#zonemaps) already held the count, sum or bounds the aggregate asked for.
+Under an aggregate, a table scan can have an `Answered Blocks` line, such as `61 of 180`: of the blocks that the aggregated columns have in the scanned row groups, how many needed no reading because the [statistics of the block](./schema-and-indexes.md#zonemaps) already held the count, sum or bounds the aggregate asked for. `Compared Keys` is the number of rows whose group keys the scan read an extra time to find out whether a block belongs to one group; if it is large and few blocks were answered, the data is not ordered by the group key.
 
 The time of each operator is its **cumulative** wall-clock time. When several threads run the query in parallel, the operators' times can add up to more than the total time of the query.
 

@@ -85,6 +85,35 @@ statement ok
 CREATE VIEW sbc_left AS SELECT i // 700 AS part, sum(octet_length(t)) AS s, avg(octet_length(t)) AS a, count(*) AS c FROM sbc WHERE t <> '' GROUP BY i // 700;
 
 
+# The comparison below is worth something only if blocks are answered.
+query
+EXPLAIN (ANALYZE, FORMAT json) SELECT * FROM sbc_sums;
+----
+QUERY PLAN
+<REGEX>:(?s).*"Answered Blocks": "[1-9].*
+
+
+query
+EXPLAIN (ANALYZE, FORMAT json) SELECT * FROM sbc_bounds;
+----
+QUERY PLAN
+<REGEX>:(?s).*"Answered Blocks": "[1-9].*
+
+
+query
+EXPLAIN (ANALYZE, FORMAT json) SELECT * FROM sbc_filled;
+----
+QUERY PLAN
+<REGEX>:(?s).*"Answered Blocks": "[1-9].*
+
+
+query
+EXPLAIN (ANALYZE, FORMAT json) SELECT part, count(t) FROM sbc GROUP BY part;
+----
+QUERY PLAN
+<REGEX>:(?s).*"Answered Blocks": "[1-9].*
+
+
 query
 SELECT sbc_differing('sbc_sums', 'sbc_sums_read') AS sums,
        sbc_differing('sbc_bounds', 'sbc_bounds_read') AS bounds,

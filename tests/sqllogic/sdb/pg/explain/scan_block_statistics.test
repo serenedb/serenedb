@@ -16,8 +16,11 @@ CREATE TABLE sbx (
   name TEXT,
   owner TEXT,
   url TEXT USING COMPRESSION fsst,
+  link TEXT USING COMPRESSION fsst,
   title TEXT USING COMPRESSION fsst,
   note TEXT USING COMPRESSION lz4,
+  zone INTEGER,
+  area INTEGER,
   n INTEGER
 ) WITH (compaction_interval = 0, row_group_size = 8192, block_size = 65536);
 
@@ -27,9 +30,12 @@ statement ok
 INSERT INTO sbx
 SELECT i, i // 20000, DATE '2026-01-01' + (i // 8192)::INTEGER, TIMESTAMP '2026-01-01' + to_seconds(i * 10), i % 4, 'tenant ' || (i // 20000), 'the owner of tenant ' || (i // 20000),
        'https://example.com/' || md5(i::TEXT) || md5((i + 1)::TEXT) || md5((i + 2)::TEXT) || repeat('x', i % 23),
+       'https://example.com/' || md5(i::TEXT) || md5((i + 1)::TEXT) || md5((i + 2)::TEXT) || repeat('x', i % 23),
        CASE WHEN i < 16384 AND i % 5 = 0 THEN 'заголовок ' || i WHEN i < 32768 AND i % 11 = 0 THEN NULL WHEN i < 32768 AND i % 7 = 0 THEN ''
             ELSE 'title ' || i END,
        CASE WHEN i < 32768 AND i % 7 = 0 THEN '' ELSE md5(i::TEXT) END,
+       CASE WHEN i % 8192 < 6000 THEN i // 8192 ELSE hash(i) % 100 END,
+       CASE WHEN i % 8192 < 6000 THEN i // 8192 ELSE hash(i) % 100000 END,
        i % 1000 - 500
 FROM range(65536) r(i);
 
@@ -325,6 +331,28 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
 # The bounds of these keys are cut off and prove nothing, so the scan looks at the keys themselves.
 query
 EXPLAIN (ANALYZE, FORMAT compact) SELECT owner, min(id), max(id), sum(octet_length(url)) FROM sbx GROUP BY owner;
+----
+
+
+# Where statistics do not tell, the scan compares the keys themselves, each row once however many columns ask.
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT tenant, sum(octet_length(url)) FROM sbx WHERE id < 100000 GROUP BY tenant;
+----
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT tenant, sum(octet_length(url)), max(octet_length(url)), sum(octet_length(link)), min(octet_length(link)), count(*) FROM sbx WHERE id < 100000 GROUP BY tenant;
+----
+
+
+# Both keys have the same runs. A block of zones fits into a page of memory, a block of areas does not and is not read a second time.
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT zone, sum(octet_length(url)) FROM sbx GROUP BY zone;
+----
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT area, sum(octet_length(url)) FROM sbx GROUP BY area;
 ----
 
 

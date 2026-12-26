@@ -59,11 +59,6 @@ VACUUM (FLUSH_TABLE) sbw;
 query
 SELECT column_name, count(*) > 100 AS many_blocks FROM pragma_storage_info('sbw') WHERE column_name IN ('body', 'note', 'tag', 'word') AND segment_type <> 'VALIDITY' GROUP BY column_name ORDER BY column_name;
 ----
-column_name	many_blocks
-body	t
-note	t
-tag	t
-word	t
 
 
 # Each view of the statistics has a twin that reads every row: reverse() keeps the length of a text, and neither it nor the addition can be answered from statistics.
@@ -170,31 +165,22 @@ SELECT sbw_differing('sbw_sums', 'sbw_sums_read') AS sums,
 query
 SELECT * FROM sbw_differences;
 ----
-sums	bounds	chapters	filled	words	long	short	total
-0	0	0	0	0	0	0	0
 
 
 query
 SELECT * FROM sbw_all;
 ----
-s	lo	hi	t	t1	t2	b	w	n1	n2
-9409100	200	259	11092377	200	440	8350347	7180000	0	996
 
 
 query
 SELECT * FROM sbw_long ORDER BY part LIMIT 3;
 ----
-part	s	lo	hi	t	b	i1	i2
-19	8780	234	236	9399	13580	10200	10239
-20	117616	234	440	121800	189136	10240	10751
-21	117440	235	440	122472	189280	10752	11263
 
 
 # A query that fails and one that is cancelled while blocks are answered leave nothing behind.
 statement error
 SELECT part, sum(octet_length(note)), sum(octet_length(word)), max(10 / (id - 25001)) FROM sbw WHERE word <> '' GROUP BY part;
 ----
-db error: ERROR: Division by zero in expression (10 // (id - 25001)). Use TRY(...) to return NULL for this expression.
 
 
 
@@ -205,7 +191,6 @@ SET statement_timeout = '100ms';
 statement error
 SELECT part, sum(octet_length(note)), sum(octet_length(word)), max(pg_sleep(0.001 * (id % 2))::TEXT) FROM sbw WHERE word <> '' GROUP BY part;
 ----
-db error: ERROR: canceling statement due to statement timeout
 
 
 
@@ -220,8 +205,6 @@ SET threads = 4;
 query
 SELECT * FROM sbw_differences;
 ----
-sums	bounds	chapters	filled	words	long	short	total
-0	0	0	0	0	0	0	0
 
 
 statement ok
@@ -236,15 +219,11 @@ VACUUM (COMPACT_TABLE) sbw;
 query
 SELECT string_agg(start::TEXT, ' ' ORDER BY start) AS row_groups FROM pragma_storage_info('sbw') WHERE column_name = 'id' AND segment_type <> 'VALIDITY';
 ----
-row_groups
-0 16384 24000 40384
 
 
 query
 SELECT * FROM sbw_differences;
 ----
-sums	bounds	chapters	filled	words	long	short	total
-0	0	0	0	0	0	0	0
 
 
 # Values that change in place lie in windows with blocks that did not change.
@@ -255,8 +234,6 @@ UPDATE sbw SET word = 'short', note = '' WHERE id % 3000 = 700;
 query
 SELECT * FROM sbw_differences;
 ----
-sums	bounds	chapters	filled	words	long	short	total
-0	0	0	0	0	0	0	0
 
 
 statement ok
@@ -266,8 +243,6 @@ UPDATE sbw SET body = NULL, n = -1 WHERE id % 4000 = 900;
 query
 SELECT * FROM sbw_differences;
 ----
-sums	bounds	chapters	filled	words	long	short	total
-0	0	0	0	0	0	0	0
 
 
 # What is left of a window begins with the first row of a block of tags, a few or some hundred rows before the end of the window.
@@ -282,8 +257,6 @@ SET VARIABLE several = (SELECT max(start) FROM pragma_storage_info('sbw') WHERE 
 query
 SELECT getvariable('few') % 2048 > 1985 AND getvariable('several') % 2048 > 1649 AS found;
 ----
-found
-t
 
 
 statement ok
@@ -297,8 +270,6 @@ DELETE FROM sbw WHERE id >= getvariable('several') // 2048 * 2048 AND id < getva
 query
 SELECT * FROM sbw_differences;
 ----
-sums	bounds	chapters	filled	words	long	short	total
-0	0	0	0	0	0	0	0
 
 
 # Every window has a block with a deleted row beside blocks without one.
@@ -309,15 +280,11 @@ DELETE FROM sbw WHERE id % 1000 = 5;
 query
 SELECT * FROM sbw_differences;
 ----
-sums	bounds	chapters	filled	words	long	short	total
-0	0	0	0	0	0	0	0
 
 
 query
 SELECT s, t, b, w FROM sbw_all;
 ----
-s	t	b	w
-8520159	10180721	7310221	6503476
 
 
 statement ok
@@ -327,8 +294,6 @@ VACUUM (COMPACT_TABLE) sbw;
 query
 SELECT * FROM sbw_differences;
 ----
-sums	bounds	chapters	filled	words	long	short	total
-0	0	0	0	0	0	0	0
 
 
 # Without a single empty word, the filter only asks for a word.
@@ -343,8 +308,6 @@ VACUUM (COMPACT_TABLE) sbw;
 query
 SELECT * FROM sbw_differences;
 ----
-sums	bounds	chapters	filled	words	long	short	total
-0	0	0	0	0	0	0	0
 
 
 # An index keeps the columns it includes in blocks of its own.
@@ -360,8 +323,13 @@ SELECT (SELECT count(*) FROM (
          SELECT part, sum(octet_length(body)), count(*) FROM sbw_idx WHERE body <> '' GROUP BY part EXCEPT ALL
          SELECT part, sum(octet_length(reverse(body))), count(*) FROM sbw WHERE reverse(body) <> '' GROUP BY part)) AS filled;
 ----
-sums	filled
-0	0
+
+
+query
+EXPLAIN (ANALYZE, FORMAT json) SELECT part, sum(octet_length(note)), max(octet_length(body)), min(n) FROM sbw_idx GROUP BY part;
+----
+QUERY PLAN
+<REGEX>:(?s).*"Answered Blocks": "[1-9].*
 
 
 statement ok

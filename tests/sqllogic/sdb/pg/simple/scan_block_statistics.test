@@ -16,6 +16,7 @@ CREATE TABLE sbs (
   title TEXT USING COMPRESSION fsst,
   word TEXT USING COMPRESSION dict_fsst,
   same TEXT,
+  token TEXT USING COMPRESSION fsst,
   n INTEGER,
   price DECIMAL(10, 2),
   ratio DOUBLE
@@ -38,6 +39,10 @@ SELECT i,
             ELSE 'title ' || (i * 7919 % 65536) END,
        CASE WHEN i % 5 = 0 AND i < 8192 THEN NULL ELSE 'w' || (i % 300) END,
        'constant',
+       CASE WHEN i < 16384 THEN 'old' || (i % 1000)
+            WHEN i > 50000 AND i % 1000 = 0 THEN NULL
+            WHEN i > 40000 AND i % 777 = 0 THEN ''
+            ELSE md5(i::TEXT) END,
        i % 1000 - 500,
        (i % 777)::DECIMAL(10, 2) / 4,
        CASE WHEN i % 4096 = 77 THEN 'NaN'::DOUBLE ELSE i / 8.0 END
@@ -87,6 +92,36 @@ INSERT INTO sbs_long SELECT i, i // 90000, 'title ' || repeat('x', i % 40) || i,
 
 statement ok
 VACUUM (FLUSH_TABLE) sbs_long;
+
+
+# Keys that compare as equal without being the same, for as long as whole vectors.
+statement ok
+CREATE TABLE sbs_equal (id INTEGER, wide DOUBLE, narrow REAL, span INTERVAL, s TEXT) WITH (compaction_interval = 0, row_group_size = 8192);
+
+
+statement ok
+INSERT INTO sbs_equal
+SELECT i, CASE WHEN i < 4096 THEN '-0'::DOUBLE WHEN i < 8192 THEN 0 ELSE 1.5 END, CASE WHEN i < 4096 THEN '-0'::REAL WHEN i < 8192 THEN 0 ELSE 1.5 END,
+       CASE WHEN i < 4096 THEN INTERVAL '1 month' WHEN i < 8192 THEN INTERVAL '30 days' ELSE INTERVAL '1 day' END,
+       CASE WHEN i < 4096 THEN 'ab' ELSE 'abcdef' END || (i % 10)
+FROM range(16384) r(i) ORDER BY i;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sbs_equal;
+
+
+# Texts longer than the shortest length the statistics can state.
+statement ok
+CREATE TABLE sbs_huge (id INTEGER, s TEXT USING COMPRESSION zstd) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO sbs_huge SELECT i, repeat('0123456789', CASE WHEN i = 1 THEN 350000 ELSE 220000 END) FROM range(6) r(i) ORDER BY i;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sbs_huge;
 
 
 foreach threads,disabled 1,'summary_pushdown' 1,'' 4,''
@@ -452,6 +487,40 @@ part	s	first	c
 
 
 query
+SELECT wide::TEXT AS k, sum(octet_length(s)) AS s, min(octet_length(s)) AS lo, max(octet_length(s)) AS hi, count(*) AS c FROM sbs_equal GROUP BY 1 ORDER BY 1;
+----
+k	s	lo	hi	c
+-0	12288	3	3	4096
+0	28672	7	7	4096
+1.5	57344	7	7	8192
+
+
+query
+SELECT narrow::TEXT AS k, sum(octet_length(s)) AS s, min(octet_length(s)) AS lo, max(octet_length(s)) AS hi, count(*) AS c FROM sbs_equal GROUP BY 1 ORDER BY 1;
+----
+k	s	lo	hi	c
+-0	12288	3	3	4096
+0	28672	7	7	4096
+1.5	57344	7	7	8192
+
+
+query
+SELECT span::TEXT AS k, sum(octet_length(s)) AS s, min(octet_length(s)) AS lo, max(octet_length(s)) AS hi, count(*) AS c FROM sbs_equal GROUP BY 1 ORDER BY 1;
+----
+k	s	lo	hi	c
+1 day	57344	7	7	8192
+1 mon	12288	3	3	4096
+30 days	28672	7	7	4096
+
+
+query
+SELECT min(octet_length(s)) AS lo, max(octet_length(s)) AS hi, sum(octet_length(s)) AS s, count(*) AS c FROM sbs_huge;
+----
+lo	hi	s	c
+2200000	3500000	14500000	6
+
+
+query
 SELECT sum(octet_length(url)) AS s FROM sbs WHERE id % 2 = 0;
 ----
 s
@@ -698,6 +767,103 @@ endloop
 endloop
 
 
+# The same over texts that are longer than a bound and end their blocks inside a vector.
+foreach aggregate count(token) min(token) max(token) count(length(token)) sum(octet_length(token)) avg(length(token)) min(octet_length(token)) max(length(token))
+
+
+foreach filter length(token)>20 octet_length(token)<>12 length(token)=32 length(token)between(30)and(40) length(token)in(32,33) coalesce(length(token),0)>20 bit_length(token)>100 octet_length(token)*2>40 not(length(token)<20) token>'!' token<'zz' left(token,3)<>'old' token<>'' (token)notnull
+
+
+statement ok
+SET disabled_optimizers = 'summary_pushdown';
+
+
+statement ok
+CREATE TEMP TABLE sbs_read AS SELECT tenant, ${aggregate} AS x FROM sbs WHERE ${filter} GROUP BY tenant;
+
+
+statement ok
+SET disabled_optimizers = '';
+
+
+statement ok
+CREATE TEMP TABLE sbs_answered AS SELECT tenant, ${aggregate} AS x FROM sbs WHERE ${filter} GROUP BY tenant;
+
+
+query
+SELECT count(*) AS differences FROM ((FROM sbs_read EXCEPT ALL FROM sbs_answered) UNION ALL (FROM sbs_answered EXCEPT ALL FROM sbs_read));
+----
+differences
+0
+
+
+statement ok
+DROP TABLE sbs_read;
+
+
+statement ok
+DROP TABLE sbs_answered;
+
+
+endloop
+
+
+endloop
+
+
+# Every level names the key three times.
+statement ok
+SET statement_timeout = '60s';
+
+
+query
+WITH l0 AS (SELECT n AS x, url FROM sbs),
+     l1 AS (SELECT CASE WHEN x > 1 THEN x - 1 ELSE x + 2 END AS x, url FROM l0),
+     l2 AS (SELECT CASE WHEN x > 2 THEN x - 1 ELSE x + 2 END AS x, url FROM l1),
+     l3 AS (SELECT CASE WHEN x > 3 THEN x - 1 ELSE x + 2 END AS x, url FROM l2),
+     l4 AS (SELECT CASE WHEN x > 4 THEN x - 1 ELSE x + 2 END AS x, url FROM l3),
+     l5 AS (SELECT CASE WHEN x > 5 THEN x - 1 ELSE x + 2 END AS x, url FROM l4),
+     l6 AS (SELECT CASE WHEN x > 6 THEN x - 1 ELSE x + 2 END AS x, url FROM l5),
+     l7 AS (SELECT CASE WHEN x > 7 THEN x - 1 ELSE x + 2 END AS x, url FROM l6),
+     l8 AS (SELECT CASE WHEN x > 8 THEN x - 1 ELSE x + 2 END AS x, url FROM l7),
+     l9 AS (SELECT CASE WHEN x > 9 THEN x - 1 ELSE x + 2 END AS x, url FROM l8),
+     l10 AS (SELECT CASE WHEN x > 10 THEN x - 1 ELSE x + 2 END AS x, url FROM l9),
+     l11 AS (SELECT CASE WHEN x > 11 THEN x - 1 ELSE x + 2 END AS x, url FROM l10),
+     l12 AS (SELECT CASE WHEN x > 12 THEN x - 1 ELSE x + 2 END AS x, url FROM l11),
+     l13 AS (SELECT CASE WHEN x > 13 THEN x - 1 ELSE x + 2 END AS x, url FROM l12),
+     l14 AS (SELECT CASE WHEN x > 14 THEN x - 1 ELSE x + 2 END AS x, url FROM l13),
+     l15 AS (SELECT CASE WHEN x > 15 THEN x - 1 ELSE x + 2 END AS x, url FROM l14),
+     l16 AS (SELECT CASE WHEN x > 16 THEN x - 1 ELSE x + 2 END AS x, url FROM l15),
+     l17 AS (SELECT CASE WHEN x > 17 THEN x - 1 ELSE x + 2 END AS x, url FROM l16),
+     l18 AS (SELECT CASE WHEN x > 18 THEN x - 1 ELSE x + 2 END AS x, url FROM l17),
+     l19 AS (SELECT CASE WHEN x > 19 THEN x - 1 ELSE x + 2 END AS x, url FROM l18),
+     l20 AS (SELECT CASE WHEN x > 20 THEN x - 1 ELSE x + 2 END AS x, url FROM l19)
+SELECT count(*) AS groups, sum(s) AS s, sum(c) AS c FROM (SELECT x, sum(octet_length(url)) AS s, count(*) AS c FROM l20 GROUP BY x);
+----
+groups	s	c
+940	4128705	65536
+
+
+statement ok
+RESET statement_timeout;
+
+
+# An expression that nothing uses is computed all the same if the plan keeps it.
+statement ok
+SET disabled_optimizers = 'unused_columns';
+
+
+query
+SELECT sum(l) AS s, count(*) AS c FROM (SELECT octet_length(title) AS l, 100 // octet_length(title) AS q FROM sbs WHERE title <> '');
+----
+s	c
+993999	58301
+
+
+statement ok
+RESET disabled_optimizers;
+
+
 statement ok
 DROP VIEW sbs_first;
 
@@ -708,6 +874,14 @@ DROP TABLE sbs;
 
 statement ok
 DROP TABLE sbs_long;
+
+
+statement ok
+DROP TABLE sbs_equal;
+
+
+statement ok
+DROP TABLE sbs_huge;
 
 
 statement ok

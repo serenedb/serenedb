@@ -93,6 +93,13 @@ RESET disabled_optimizers;
 
 
 query
+EXPLAIN (ANALYZE, FORMAT json) SELECT * FROM sbt_answered;
+----
+QUERY PLAN
+<REGEX>:(?s).*"Answered Blocks": "[1-9].*
+
+
+query
 SELECT count(*) > 2 AS several, sum(n) AS rows, sbt_differing('sbt_answered', 'sbt_read') AS differences FROM sbt_read;
 ----
 several	rows	differences
@@ -137,6 +144,13 @@ CREATE TEMP TABLE sbt_read AS FROM sbt_answered;
 
 statement ok
 RESET disabled_optimizers;
+
+
+query
+EXPLAIN (ANALYZE, FORMAT json) SELECT * FROM sbt_answered;
+----
+QUERY PLAN
+<REGEX>:(?s).*"Answered Blocks": "[1-9].*
 
 
 query

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/vector_explain.h"
+#include "connector/vector_explain.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -29,7 +29,7 @@
 #include <magic_enum/magic_enum.hpp>
 #include <string>
 
-#include "connector/functions/vector.h"
+#include "connector/functions/vector.hpp"
 
 namespace sdb::connector {
 namespace {

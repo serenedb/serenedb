@@ -27,8 +27,8 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/builtin.h"
-#include "catalog/kind.h"
+#include "catalog/builtin.hpp"
+#include "catalog/kind.hpp"
 #include "iresearch/common/enums/file_compression_type.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
@@ -52,10 +52,14 @@ constexpr std::string_view kOsm[] = {"osm.pbf"};
 constexpr std::string_view kArrow[] = {"arrows", "arrow"};
 
 constexpr FileReader kReaders[] = {
-  {"read_csv_auto", kCsv},     {"parquet_scan", kParquet},
-  {"read_json_auto", kJson},   {"read_avro", kAvro},
-  {"st_readshp", kShapefile},  {"st_readosm", kOsm},
-  {"read_markdown", kMarkdownExtensions}, {"read_arrow", kArrow},
+  {"read_csv_auto", kCsv},
+  {"parquet_scan", kParquet},
+  {"read_json_auto", kJson},
+  {"read_avro", kAvro},
+  {"st_readshp", kShapefile},
+  {"st_readosm", kOsm},
+  {"read_markdown", kMarkdownExtensions},
+  {"read_arrow", kArrow},
 };
 
 bool ConsumeSuffixIgnoreCase(std::string_view& name, std::string_view suffix) {

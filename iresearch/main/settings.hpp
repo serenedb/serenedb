@@ -29,8 +29,8 @@
 #include <type_traits>
 #include <vector>
 
-#include "catalog/role_graph.h"
-#include "catalog/scope.h"
+#include "catalog/role_graph.hpp"
+#include "catalog/scope.hpp"
 #include "iresearch/common/enum_util.hpp"
 #include "iresearch/common/enums/arrow_format_version.hpp"
 #include "iresearch/common/enums/cache_validation_mode.hpp"

@@ -1,74 +1,97 @@
-#include "iresearch/main/client_context.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/parser/parsed_expression.hpp"
 
 #include <absl/algorithm/container.h>
 
+#include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/types/hash.hpp"
+#include "iresearch/main/client_context.hpp"
 #include "iresearch/parser/expression/list.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
 
 namespace duckdb {
 
 bool ParsedExpression::IsAggregate() const {
-	bool is_aggregate = false;
-	ParsedExpressionIterator::EnumerateChildren(
-	    *this, [&](const ParsedExpression &child) { is_aggregate |= child.IsAggregate(); });
-	return is_aggregate;
+  bool is_aggregate = false;
+  ParsedExpressionIterator::EnumerateChildren(
+    *this, [&](const ParsedExpression& child) {
+      is_aggregate |= child.IsAggregate();
+    });
+  return is_aggregate;
 }
 
 bool ParsedExpression::IsWindow() const {
-	bool is_window = false;
-	ParsedExpressionIterator::EnumerateChildren(*this,
-	                                            [&](const ParsedExpression &child) { is_window |= child.IsWindow(); });
-	return is_window;
+  bool is_window = false;
+  ParsedExpressionIterator::EnumerateChildren(
+    *this,
+    [&](const ParsedExpression& child) { is_window |= child.IsWindow(); });
+  return is_window;
 }
 
 bool ParsedExpression::IsScalar() const {
-	bool is_scalar = true;
-	ParsedExpressionIterator::EnumerateChildren(*this, [&](const ParsedExpression &child) {
-		if (!child.IsScalar()) {
-			is_scalar = false;
-		}
-	});
-	return is_scalar;
+  bool is_scalar = true;
+  ParsedExpressionIterator::EnumerateChildren(
+    *this, [&](const ParsedExpression& child) {
+      if (!child.IsScalar()) {
+        is_scalar = false;
+      }
+    });
+  return is_scalar;
 }
 
 bool ParsedExpression::HasParameter() const {
-	bool has_parameter = false;
-	ParsedExpressionIterator::EnumerateChildren(
-	    *this, [&](const ParsedExpression &child) { has_parameter |= child.HasParameter(); });
-	return has_parameter;
+  bool has_parameter = false;
+  ParsedExpressionIterator::EnumerateChildren(
+    *this, [&](const ParsedExpression& child) {
+      has_parameter |= child.HasParameter();
+    });
+  return has_parameter;
 }
 
 bool ParsedExpression::HasSubquery() const {
-	bool has_subquery = false;
-	ParsedExpressionIterator::EnumerateChildren(
-	    *this, [&](const ParsedExpression &child) { has_subquery |= child.HasSubquery(); });
-	return has_subquery;
+  bool has_subquery = false;
+  ParsedExpressionIterator::EnumerateChildren(
+    *this, [&](const ParsedExpression& child) {
+      has_subquery |= child.HasSubquery();
+    });
+  return has_subquery;
 }
 
-bool ParsedExpression::Equals(const std::unique_ptr<ParsedExpression> &left, const std::unique_ptr<ParsedExpression> &right) {
-	if (left.get() == right.get()) {
-		return true;
-	}
-	if (!left || !right) {
-		return false;
-	}
-	return left->Equals(*right);
+bool ParsedExpression::Equals(const std::unique_ptr<ParsedExpression>& left,
+                              const std::unique_ptr<ParsedExpression>& right) {
+  if (left.get() == right.get()) {
+    return true;
+  }
+  if (!left || !right) {
+    return false;
+  }
+  return left->Equals(*right);
 }
 
-bool ParsedExpression::ListEquals(const std::vector<std::unique_ptr<ParsedExpression>> &left,
-                                  const std::vector<std::unique_ptr<ParsedExpression>> &right) {
-	return absl::c_equal(left, right, [](const auto &a, const auto &b) { return a->Equals(*b); });
+bool ParsedExpression::ListEquals(
+  const std::vector<std::unique_ptr<ParsedExpression>>& left,
+  const std::vector<std::unique_ptr<ParsedExpression>>& right) {
+  return absl::c_equal(
+    left, right, [](const auto& a, const auto& b) { return a->Equals(*b); });
 }
 
-bool ParsedExpression::NamedListEquals(const std::vector<std::unique_ptr<ParsedExpression>> &left,
-                                       const std::vector<std::unique_ptr<ParsedExpression>> &right) {
-	return absl::c_equal(left, right, [](const auto &a, const auto &b) {
-		return a->Equals(*b) && (a->GetAlias() == b->GetAlias() || a->GetColumnName() == b->GetColumnName());
-	});
+bool ParsedExpression::NamedListEquals(
+  const std::vector<std::unique_ptr<ParsedExpression>>& left,
+  const std::vector<std::unique_ptr<ParsedExpression>>& right) {
+  return absl::c_equal(left, right, [](const auto& a, const auto& b) {
+    return a->Equals(*b) && (a->GetAlias() == b->GetAlias() ||
+                             a->GetColumnName() == b->GetColumnName());
+  });
 }
 
-} // namespace duckdb
+}  // namespace duckdb

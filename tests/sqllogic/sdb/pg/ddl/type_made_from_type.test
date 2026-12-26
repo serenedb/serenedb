@@ -1,0 +1,117 @@
+# A type made from another type with CREATE TYPE ... AS depends on it.
+statement ok
+CREATE TABLE tmft_t (a INT);
+
+
+statement ok
+CREATE TYPE tmft_row AS tmft_t;
+
+
+statement ok
+CREATE TABLE tmft_u (x tmft_row, l tmft_row[]);
+
+
+statement ok
+INSERT INTO tmft_u VALUES (ROW(1), ARRAY[ROW(2)::tmft_row]);
+
+
+statement error
+ALTER TABLE tmft_t ADD COLUMN b INT;
+----
+db error: ERROR: cannot alter table "tmft_t" because column "tmft_u.x" uses its row type
+
+
+statement error
+DROP TABLE tmft_t;
+----
+db error: ERROR: cannot drop table tmft_t because other objects depend on it
+DETAIL: type tmft_row depends on type tmft_t
+column x of table tmft_u depends on type tmft_row
+column l of table tmft_u depends on type tmft_row[]
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+query
+SELECT (x).a, (l[1]).a FROM tmft_u;
+----
+a	a
+1	2
+
+
+statement ok
+CREATE TYPE tmft_mood AS ENUM ('sad', 'happy');
+
+
+statement ok
+CREATE TYPE tmft_feeling AS tmft_mood;
+
+
+statement ok
+CREATE TYPE tmft_feelings AS tmft_mood[];
+
+
+statement ok
+CREATE TYPE tmft_pair AS (n INT, m tmft_mood);
+
+
+statement ok
+CREATE TYPE tmft_same_pair AS tmft_pair;
+
+
+query
+SELECT objid::regtype AS type, refobjid::regtype AS made_from FROM pg_depend WHERE classid = 'pg_type'::regclass AND deptype = 'n' AND objid::regtype::text LIKE 'tmft%' ORDER BY 1, 2;
+----
+type	made_from
+tmft_row	tmft_t
+tmft_feeling	tmft_mood
+tmft_feelings	tmft_mood[]
+tmft_pair	tmft_mood
+tmft_same_pair	tmft_pair
+
+
+statement error
+DROP TYPE tmft_mood;
+----
+db error: ERROR: cannot drop type tmft_mood because other objects depend on it
+DETAIL: type tmft_feeling depends on type tmft_mood
+type tmft_feelings depends on type tmft_mood[]
+type tmft_pair depends on type tmft_mood
+type tmft_same_pair depends on type tmft_pair
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP TYPE tmft_mood CASCADE;
+
+
+query
+SELECT count(*) FROM pg_type WHERE typname LIKE 'tmft%' AND typname NOT LIKE '%tmft_t' AND typname NOT LIKE '%tmft_u' AND typname NOT LIKE '%tmft_row';
+----
+count
+0
+
+
+statement ok
+DROP TABLE tmft_u;
+
+
+statement ok
+ALTER TABLE tmft_t ADD COLUMN b INT;
+
+
+query
+SELECT ROW(1, 2)::tmft_row AS row;
+----
+row
+(1,2)
+
+
+statement ok
+DROP TABLE tmft_t CASCADE;
+
+
+query
+SELECT count(*) FROM pg_type WHERE typname LIKE '%tmft%';
+----
+count
+0

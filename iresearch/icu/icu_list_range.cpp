@@ -19,6 +19,7 @@
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/icu/icu_datefunc.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -98,8 +99,8 @@ struct ICUListRange : public ICUDateFunc {
     D_ASSERT(result.GetType().id() == LogicalTypeId::LIST);
     D_ASSERT(args.ColumnCount() == 3);
 
-    auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-    auto& bind_info = func_expr.BindInfo()->Cast<BindData>();
+    auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+    auto& bind_info = downCast<BindData>(*func_expr.BindInfo());
     TZCalendar calendar(*bind_info.calendar, bind_info.cal_setting);
 
     RangeInfoStruct<INCLUSIVE_BOUND> info(args);

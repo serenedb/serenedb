@@ -15,6 +15,7 @@
 #include "iresearch/planner/expression/expression_barrier.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -64,7 +65,7 @@ bool ExpressionBarrier::IsBarrier(const Expression& expr) {
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return false;
   }
-  return expr.Cast<BoundFunctionExpression>().Function().GetName() ==
+  return downCast<BoundFunctionExpression>(expr).Function().GetName() ==
          BarrierFun::Name;
 }
 

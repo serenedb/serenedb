@@ -68,7 +68,7 @@ std::unique_ptr<FunctionData> ArrowTableFunction::ArrowScanBindDumb(
   ClientContext& context, TableFunctionBindInput& input,
   std::vector<LogicalType>& return_types, std::vector<Identifier>& names) {
   auto bind_data = ArrowScanBind(context, input, return_types, names);
-  auto& arrow_bind_data = bind_data->Cast<ArrowScanFunctionData>();
+  auto& arrow_bind_data = downCast<ArrowScanFunctionData>(*bind_data);
   arrow_bind_data.projection_pushdown_enabled = false;
   return bind_data;
 }
@@ -80,7 +80,7 @@ std::unique_ptr<FunctionData> ArrowTableFunction::ArrowScanBind(
     throw BinderException("arrow_scan requires an ArrowScanFactory bind input");
   }
   DynamicCastCheck<ArrowScanFactory>(input.ref.bind_info.get());
-  auto factory = irs::utils::downCast<ArrowScanFactory>(input.ref.bind_info);
+  auto factory = downCast<ArrowScanFactory>(input.ref.bind_info);
   auto res = std::make_unique<ArrowScanFunctionData>(std::move(factory));
   res->factory->GetSchema(res->schema_root.arrow_schema);
   PopulateArrowTableSchema(context, res->arrow_table,
@@ -152,7 +152,7 @@ bool ArrowTableFunction::ArrowScanParallelStateNext(
 std::unique_ptr<GlobalTableFunctionState>
 ArrowTableFunction::ArrowScanInitGlobal(ClientContext& context,
                                         TableFunctionInitInput& input) {
-  auto& bind_data = input.bind_data->Cast<ArrowScanFunctionData>();
+  auto& bind_data = downCast<ArrowScanFunctionData>(*input.bind_data);
   auto result = std::make_unique<ArrowScanGlobalState>();
   result->stream =
     ProduceArrowScan(bind_data, input.column_ids, input.filters.get());
@@ -217,7 +217,7 @@ ArrowTableFunction::ArrowScanCreateLocalState(ClientContext& context,
     std::make_unique<ArrowArrayWrapper>(), context);
   result->column_ids = input.column_ids;
   result->filters = input.filters.get();
-  auto& bind_data = input.bind_data->Cast<ArrowScanFunctionData>();
+  auto& bind_data = downCast<ArrowScanFunctionData>(*input.bind_data);
   if (!bind_data.projection_pushdown_enabled) {
     result->column_ids.clear();
   } else if (bind_data.evaluate_filters) {
@@ -230,9 +230,9 @@ std::unique_ptr<LocalTableFunctionState>
 ArrowTableFunction::ArrowScanInitLocalInternal(
   ClientContext& context, TableFunctionInitInput& input,
   GlobalTableFunctionState* global_state_p) {
-  auto& global_state = global_state_p->Cast<ArrowScanGlobalState>();
+  auto& global_state = downCast<ArrowScanGlobalState>(*global_state_p);
   auto result = ArrowScanCreateLocalState(context, input);
-  auto& bind_data = input.bind_data->Cast<ArrowScanFunctionData>();
+  auto& bind_data = downCast<ArrowScanFunctionData>(*input.bind_data);
   if (bind_data.projection_pushdown_enabled && !input.projection_ids.empty()) {
     result->all_columns.Initialize(context, global_state.scanned_types);
   }
@@ -256,9 +256,9 @@ void ArrowTableFunction::ArrowScanFunction(ClientContext& context,
     return;
   }
   auto& data = data_p.bind_data->CastNoConst<ArrowScanFunctionData>();  // FIXME
-  auto& state = data_p.local_state->Cast<ArrowScanLocalState>();
+  auto& state = downCast<ArrowScanLocalState>(*data_p.local_state);
   state.scan_filters.UseOrder(data_p.filter_order);
-  auto& global_state = data_p.global_state->Cast<ArrowScanGlobalState>();
+  auto& global_state = downCast<ArrowScanGlobalState>(*data_p.global_state);
   auto& result =
     global_state.CanRemoveFilterColumns() ? state.all_columns : output;
 
@@ -308,7 +308,7 @@ OperatorPartitionData ArrowTableFunction::ArrowGetPartitionData(
     throw InternalException(
       "ArrowTableFunction::GetPartitionData: partition columns not supported");
   }
-  auto& state = input.local_state->Cast<ArrowScanLocalState>();
+  auto& state = downCast<ArrowScanLocalState>(*input.local_state);
   return OperatorPartitionData(state.batch_index);
 }
 
@@ -410,7 +410,7 @@ static bool TableHasViewTypes(const arrow_column_map_t& column_info) {
 
 bool ArrowTableFunction::ArrowPushdownType(const FunctionData& bind_data,
                                            idx_t col_idx) {
-  auto& arrow_bind_data = bind_data.Cast<ArrowScanFunctionData>();
+  auto& arrow_bind_data = downCast<ArrowScanFunctionData>(bind_data);
   const auto& column_info = arrow_bind_data.arrow_table.GetColumns();
   // PyArrow's array_filter kernel doesn't support string_view/binary_view
   // types. The filter is applied to ALL columns in a record batch, so if any

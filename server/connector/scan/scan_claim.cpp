@@ -40,8 +40,8 @@
 #include <tuple>
 #include <vector>
 
-#include "connector/scan/scan_function.h"
-#include "connector/scan/scan_state.h"
+#include "connector/scan/scan_function.hpp"
+#include "connector/scan/scan_state.hpp"
 
 namespace sdb::connector {
 

@@ -153,9 +153,8 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformDescribeBaseTableName(
 std::unique_ptr<TableRef> PEGTransformerFactory::TransformDescribeStringLiteral(
   PEGTransformer& transformer, std::string path) {
   if (path.empty()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_SYNTAX_ERROR),
-      ERR_MSG("Expected a table name, but got an empty string"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("Expected a table name, but got an empty string"));
   }
   return std::make_unique<FileRef>(std::move(path));
 }

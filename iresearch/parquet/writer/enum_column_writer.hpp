@@ -1,25 +1,30 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// writer/enum_column_writer.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
 #include <stdint.h>
-#include <string>
 
-#include "iresearch/parquet/writer/primitive_column_writer.hpp"
-#include "iresearch/parquet/column_writer.hpp"
-#include "iresearch/common/typedefs.hpp"
 #include <memory>
+#include <string>
 #include <vector>
-#include "parquet_types.h"
+
+#include "iresearch/common/typedefs.hpp"
+#include "iresearch/parquet/column_writer.hpp"
 #include "iresearch/parquet/writer/parquet_write_stats.hpp"
+#include "iresearch/parquet/writer/primitive_column_writer.hpp"
+#include "parquet_types.h"
 
 namespace duckdb {
+
 class EnumWriterPageState;
 class ParquetWriter;
 class Vector;
@@ -27,37 +32,45 @@ class WriteStream;
 struct ParquetColumnSchema;
 
 class EnumColumnWriter : public PrimitiveColumnWriter {
-public:
-	EnumColumnWriter(ParquetWriter &writer, ParquetColumnSchema &&column_schema, std::vector<Identifier> schema_path_p);
-	~EnumColumnWriter() override = default;
+ public:
+  EnumColumnWriter(ParquetWriter& writer, ParquetColumnSchema&& column_schema,
+                   std::vector<Identifier> schema_path_p);
+  ~EnumColumnWriter() override = default;
 
-	std::unique_ptr<ColumnWriterStatistics> InitializeStatsState() override;
+  std::unique_ptr<ColumnWriterStatistics> InitializeStatsState() override;
 
-	void WriteVector(WriteStream &temp_writer, ColumnWriterStatistics *stats_p, ColumnWriterPageState *page_state_p,
-	                 Vector &input_column, idx_t chunk_start, idx_t chunk_end) override;
+  void WriteVector(WriteStream& temp_writer, ColumnWriterStatistics* stats_p,
+                   ColumnWriterPageState* page_state_p, Vector& input_column,
+                   idx_t chunk_start, idx_t chunk_end) override;
 
-	std::unique_ptr<ColumnWriterPageState> InitializePageState(PrimitiveColumnWriterState &state, idx_t page_idx) override;
+  std::unique_ptr<ColumnWriterPageState> InitializePageState(
+    PrimitiveColumnWriterState& state, idx_t page_idx) override;
 
-	void FlushPageState(WriteStream &temp_writer, ColumnWriterPageState *state_p) override;
+  void FlushPageState(WriteStream& temp_writer,
+                      ColumnWriterPageState* state_p) override;
 
-	duckdb_parquet::Encoding::type GetEncoding(PrimitiveColumnWriterState &state) override;
+  duckdb_parquet::Encoding::type GetEncoding(
+    PrimitiveColumnWriterState& state) override;
 
-	bool HasDictionary(PrimitiveColumnWriterState &state) override;
+  bool HasDictionary(PrimitiveColumnWriterState& state) override;
 
-	idx_t DictionarySize(PrimitiveColumnWriterState &state_p) override;
+  idx_t DictionarySize(PrimitiveColumnWriterState& state_p) override;
 
-	void FlushDictionary(PrimitiveColumnWriterState &state, ColumnWriterStatistics *stats_p) override;
+  void FlushDictionary(PrimitiveColumnWriterState& state,
+                       ColumnWriterStatistics* stats_p) override;
 
-	idx_t GetRowSize(const Vector &vector, const idx_t index, const PrimitiveColumnWriterState &state) const override;
+  idx_t GetRowSize(const Vector& vector, const idx_t index,
+                   const PrimitiveColumnWriterState& state) const override;
 
-private:
-	template <class T>
-	void WriteEnumInternal(WriteStream &temp_writer, Vector &input_column, idx_t chunk_start, idx_t chunk_end,
-	                       EnumWriterPageState &page_state);
+ private:
+  template<typename T>
+  void WriteEnumInternal(WriteStream& temp_writer, Vector& input_column,
+                         idx_t chunk_start, idx_t chunk_end,
+                         EnumWriterPageState& page_state);
 
-	uint32_t bit_width;
-	//! Tracks which enum values have actually been written.
-	std::vector<bool> seen_enum;
+  uint32_t bit_width;
+  //! Tracks which enum values have actually been written.
+  std::vector<bool> seen_enum;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

@@ -476,7 +476,7 @@ SystemScalar SizeByName(std::string_view name) {
     .name = name,
     .function = Scalar<&SizeOf<Size, std::string_view>>(
       {duckdb::LogicalType::VARCHAR}, duckdb::LogicalType::BIGINT),
-    .stability = duckdb::FunctionStability::VOLATILE,
+    .stability = duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY,
     .fallible = true,
   };
 }
@@ -487,7 +487,7 @@ SystemScalar SizeByOid(std::string_view name, duckdb::LogicalType oid) {
     .name = name,
     .function = Scalar<&SizeOf<Size, int64_t>>({std::move(oid)},
                                                duckdb::LogicalType::BIGINT),
-    .stability = duckdb::FunctionStability::VOLATILE,
+    .stability = duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY,
     .fallible = true,
   };
 }
@@ -505,17 +505,18 @@ void RegisterDbsizeFunctions(duckdb::BuiltinFunctions& loader) {
     loader,
     {
       {"pg_relation_size", Scalar<&RelationSize<true, false>>({regclass}, int8),
-       VOLATILE},
+       CONSISTENT_WITHIN_QUERY},
       {.name = "pg_relation_size",
        .function = Scalar<&ForkSize>({regclass, text}, int8),
-       .stability = VOLATILE,
+       .stability = CONSISTENT_WITHIN_QUERY,
        .fallible = true},
       {"pg_table_size", Scalar<&RelationSize<true, false>>({regclass}, int8),
-       VOLATILE},
+       CONSISTENT_WITHIN_QUERY},
       {"pg_total_relation_size",
-       Scalar<&RelationSize<true, true>>({regclass}, int8), VOLATILE},
+       Scalar<&RelationSize<true, true>>({regclass}, int8),
+       CONSISTENT_WITHIN_QUERY},
       {"pg_indexes_size", Scalar<&RelationSize<false, true>>({regclass}, int8),
-       VOLATILE},
+       CONSISTENT_WITHIN_QUERY},
       SizeByName<&DatabaseSize>("pg_database_size"),
       SizeByOid<&DatabaseSize>("pg_database_size", int8),
       SizeByName<&SchemaSize>("pg_schema_size"),

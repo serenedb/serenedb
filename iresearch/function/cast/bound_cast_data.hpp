@@ -46,6 +46,9 @@ struct ArrayBoundCastData : public BoundCastData {
     BindCastInput& input, const LogicalType& source, const LogicalType& target);
   static std::unique_ptr<FunctionLocalState> InitArrayLocalState(
     CastLocalStateParameters& parameters);
+  static bool CastElements(const BoundCastInfo& element_cast, Vector& source,
+                           Vector& array, idx_t count,
+                           CastParameters& parameters);
 
  public:
   std::unique_ptr<BoundCastData> Copy() const override {

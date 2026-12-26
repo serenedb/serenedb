@@ -1978,6 +1978,16 @@ def test_missing_privilege_is_forbidden(index):
             pg.execute(f"DROP ROLE {role}")
 
 
+def test_write_beside_an_open_drop_of_the_index(conn, index):
+    with psycopg.connect(**conn_kwargs()) as pg:
+        pg.execute("CALL es_drop_index(%s)", (index,))
+        status, body = _request(conn, "PUT", f"/{index}/_doc/1", {"title": "kept"})
+        assert status == 201, body
+        pg.rollback()
+    status, body = _request(conn, "GET", f"/{index}/_doc/1")
+    assert status == 200 and body["_source"] == {"title": "kept"}, body
+
+
 def test_role_connection_limit_is_too_many_requests(index):
     import http.client
 

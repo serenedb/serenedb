@@ -24,6 +24,7 @@ OURS = "this run"
 HISTORY_DAYS = 60
 SLOWER = 1.15
 SLOWER_ROWS = 40
+SLOWER_MIN_ROWS = 10
 RUN = {"id": "SDB_RUN_ID", "sha": "SDB_SHA", "pr": "SDB_PR", "branch": "SDB_BRANCH"}
 IMDS = "http://169.254.169.254/latest"
 UPTIME = Path("/proc/uptime")
@@ -219,8 +220,10 @@ def metadata():
 
 
 def aws(region, *argv):
-    return json.loads(subprocess.run(["aws", *argv, "--region", region, "--output", "json"], capture_output=True,
-                                     text=True, check=True).stdout)
+    res = subprocess.run(["aws", *argv, "--region", region, "--output", "json"], capture_output=True, text=True)
+    if res.returncode:
+        raise RuntimeError(f"aws {' '.join(argv[:2])} failed: {res.stderr.strip()}")
+    return json.loads(res.stdout)
 
 
 def iso(seconds):
@@ -318,47 +321,65 @@ def spent(found):
     return f"{dollars(sum(costs))} for the VMs of {len(costs)} jobs" if costs else ""
 
 
+def by_benchmark(found):
+    groups = {}
+    for (benchmark, label, machine), job in found.items():
+        groups.setdefault(f"{benchmark} {label}", {})[machine] = job
+    return groups
+
+
 def table(args):
     found = jobs(args.dir)
     if not found:
         return
-    lines = [f"| benchmark | on | place | {OURS} | best other | cost |", "| --- | --- | ---: | ---: | --- | ---: |"]
-    for (benchmark, label, machine), job in found.items():
-        c = job.get("comparison", {})
-        if c.get("previous"):
-            cells = ("", number(c["ours"], "x"), f"previous run {c['previous']}")
-        elif c.get("place"):
-            cells = (place(c), number(c["ours"], c["unit"]), f"{c['leader']} {number(c['leader_score'], c['unit'])}")
-        else:
-            cells = ("", "", c.get("note", "no result"))
-        lines.append(md_row(f"{benchmark} {label}", machine, *cells,
-                            dollars(job["cost"]["usd"]["total"]) if "cost" in job else ""))
+    lines = []
+    for name, machines in by_benchmark(found).items():
+        lines += [f"#### {name}\n", f"| on | place | {OURS} | best other | cost |", "| --- | ---: | ---: | --- | ---: |"]
+        for machine, job in machines.items():
+            c = job.get("comparison", {})
+            if c.get("previous"):
+                cells = ("", number(c["ours"], "x"), f"previous run {c['previous']}")
+            elif c.get("place"):
+                cells = (place(c), number(c["ours"], c["unit"]),
+                         f"{c['leader']} {number(c['leader_score'], c['unit'])}")
+            else:
+                cells = ("", "", c.get("note", "no result"))
+            lines.append(md_row(machine, *cells, dollars(job["cost"]["usd"]["total"]) if "cost" in job else ""))
+        lines.append("")
     if spent(found):
-        lines.append(f"\nCost: {spent(found)}, from the boot of each VM to the end of its benchmark.")
-    print("\n".join(lines))
+        lines.append(f"Cost: {spent(found)}, from the boot of each VM to the end of its benchmark.")
+    print("\n".join(lines).rstrip("\n"))
 
 
 def slower(args):
-    found = jobs(args.dir)
     bar = number(args.threshold, "x")
-    slow = {key: [q for q in job["comparison"].get("queries", []) if q["ratio"] >= args.threshold]
-            for key, job in found.items() if "comparison" in job}
-    machines = sorted({machine for _, _, machine in slow})
-    cells, named = {}, {}
-    for (benchmark, label, machine), worst in slow.items():
-        for q in worst:
-            cells.setdefault((f"{benchmark} {label}", q["query"], q["part"]), {})[machine] = q["ratio"]
-            named.setdefault((f"{benchmark} {label}", q["query"]), q)
-    if not cells:
-        return
-    shown = f", the {SLOWER_ROWS} slowest below" if len(cells) > SLOWER_ROWS else ""
-    lines = [f"<details><summary>{len(cells)} queries slower than {bar} against the best other system or the "
-             f"previous run{shown}</summary>\n",
-             "| benchmark | query | | " + " | ".join(machines) + " |", "| --- | --- | --- |" + " ---: |" * len(machines)]
-    for (bench, q, part), by in sorted(cells.items(), key=lambda kv: -max(kv[1].values()))[:SLOWER_ROWS]:
-        lines.append(md_row(bench, query_cell(named[(bench, q)]), part,
-                            *(number(by[m], "x") if m in by else "" for m in machines)))
-    print("\n".join(lines) + "\n\n</details>")
+    blocks = []
+    for name, machines in by_benchmark(jobs(args.dir)).items():
+        compared = {m: job["comparison"] for m, job in machines.items() if "comparison" in job}
+        cells, named = {}, {}
+        for machine, c in compared.items():
+            for q in c.get("queries", []):
+                if q["ratio"] >= args.threshold:
+                    winner = "" if c.get("previous") else f" {q['best_system']}"
+                    cells.setdefault((q["query"], q["part"]), {})[machine] = (q["ratio"], winner)
+                    named.setdefault(q["query"], q)
+        if cells:
+            other = ("the previous run of main" if any(c.get("previous") for c in compared.values())
+                     else "the fastest other system")
+            blocks.append((name, sorted(compared), cells, named, other))
+    rows = max(SLOWER_MIN_ROWS, SLOWER_ROWS // max(1, len(blocks)))
+    lines = []
+    for name, machines, cells, named, other in blocks:
+        shown = f", the {rows} slowest below" if len(cells) > rows else ""
+        count = f"{len(cells)} {'query' if len(cells) == 1 else 'queries'}"
+        lines += [f"<details><summary>{name}: {count} slower than {bar} against {other}{shown}</summary>\n",
+                  "| query | | " + " | ".join(machines) + " |", "| --- | --- |" + " ---: |" * len(machines)]
+        for (q, part), by in sorted(cells.items(), key=lambda kv: -max(r for r, _ in kv[1].values()))[:rows]:
+            lines.append(md_row(query_cell(named[q]), part,
+                                *(f"{number(by[m][0], 'x')}{by[m][1]}" if m in by else "" for m in machines)))
+        lines += ["", "</details>", ""]
+    if lines:
+        print("\n".join(lines).rstrip("\n"))
 
 
 def main(argv=None):

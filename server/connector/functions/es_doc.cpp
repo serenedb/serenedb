@@ -20,6 +20,8 @@
 
 #include "connector/functions/es_doc.hpp"
 
+#include <absl/strings/ascii.h>
+#include <fast_float/fast_float.h>
 #include <simdjson.h>
 
 #include <iresearch/common/text_parse.hpp>
@@ -76,10 +78,24 @@ FieldValue ReadFieldValue(simdjson::ondemand::value& value,
 }
 
 template<typename T>
+[[gnu::noinline]] bool ParseLooseText(std::string_view text, T& out) {
+  text = absl::StripAsciiWhitespace(text);
+  const char* const end = text.data() + text.size();
+  const fast_float::parse_options options{
+    fast_float::chars_format::general |
+    fast_float::chars_format::allow_leading_plus |
+    fast_float::chars_format::no_infnan};
+  const auto [ptr, ec] =
+    fast_float::from_chars_advanced(text.data(), end, out, options);
+  return ec == std::errc{} && ptr == end;
+}
+
+template<typename T>
 bool ParseText(std::string_view text, T& out) {
   return duckdb::TextParse::Number<duckdb::TextForm::DuckDBStrict>(
            text.data(), text.size(), text.data() + text.size(), '.', out)
-    .Ok();
+           .Ok() ||
+         ParseLooseText(text, out);
 }
 
 // ES default coercion: numeric fields accept JSON strings ("42") and

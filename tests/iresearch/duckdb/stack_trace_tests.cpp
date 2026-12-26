@@ -1,0 +1,47 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <absl/strings/match.h>
+
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/common/exception.hpp>
+
+#include "tests_shared.hpp"
+
+namespace {
+
+[[gnu::noinline]] void BreakAnInvariant() {
+  throw duckdb::InternalException("broken invariant");
+}
+
+TEST(StackTraceTest, internal_errors_name_their_frames) {
+  try {
+    BreakAnInvariant();
+    FAIL();
+  } catch (const duckdb::InternalException& e) {
+    const auto message = duckdb::ErrorData{e}.Message();
+    EXPECT_TRUE(absl::StrContains(message, "BreakAnInvariant()")) << message;
+    EXPECT_TRUE(
+      absl::StrContains(message, "internal_errors_name_their_frames_Test"))
+      << message;
+  }
+}
+
+}  // namespace

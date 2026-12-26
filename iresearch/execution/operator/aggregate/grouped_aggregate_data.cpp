@@ -1,9 +1,9 @@
 #include "iresearch/execution/operator/aggregate/grouped_aggregate_data.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
-
-#include <absl/algorithm/container.h>
 
 #include <algorithm>
 

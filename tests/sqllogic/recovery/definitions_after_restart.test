@@ -1,0 +1,208 @@
+# A start reads definitions and binds nothing: what a statement used only while it
+# ran can be gone, and what an object refers to is the same as before.
+
+control substitution on
+
+statement ok
+CREATE TYPE dar_mood AS ENUM ('sad', 'ok');
+
+
+statement ok
+CREATE FUNCTION dar_twice(x INT) RETURNS INT LANGUAGE sql AS 'SELECT x * 2';
+
+
+statement ok
+CREATE TABLE dar_t (x TEXT);
+
+
+statement ok
+INSERT INTO dar_t VALUES ('ok');
+
+
+statement ok
+ALTER TABLE dar_t ALTER COLUMN x TYPE INT USING dar_twice(length(x::dar_mood::TEXT)::INT);
+
+
+statement ok
+DROP TYPE dar_mood;
+
+
+statement ok
+DROP FUNCTION dar_twice;
+
+
+# Made with a path, moved, and used without it.
+statement ok
+CREATE SCHEMA dar_s1;
+
+
+statement ok
+CREATE SCHEMA dar_s2;
+
+
+statement ok
+CREATE TABLE dar_s1.t (x INT);
+
+
+statement ok
+INSERT INTO dar_s1.t VALUES (1);
+
+
+statement ok
+CREATE SEQUENCE dar_s1.seq;
+
+
+statement ok
+CREATE FUNCTION dar_s1.pos(x INT) RETURNS BOOL LANGUAGE sql AS 'SELECT x > 0';
+
+
+statement ok
+SET search_path = dar_s1, public;
+
+
+statement ok
+CREATE VIEW v AS SELECT x FROM t;
+
+
+statement ok
+CREATE TABLE d (id INT CHECK (pos(id)), y BIGINT DEFAULT nextval('seq'), g INT GENERATED ALWAYS AS (CASE WHEN pos(id) THEN 1 ELSE 0 END) STORED);
+
+
+statement ok
+RESET search_path;
+
+
+statement ok
+ALTER VIEW dar_s1.v SET SCHEMA dar_s2;
+
+
+statement ok
+ALTER TABLE dar_s1.d SET SCHEMA dar_s2;
+
+
+statement ok
+INSERT INTO dar_s2.d (id) VALUES (1);
+
+
+# A star means the columns of the day when the view was made or replaced.
+statement ok
+CREATE TABLE dar_c (i INT);
+
+
+statement ok
+INSERT INTO dar_c VALUES (41), (5);
+
+
+statement ok
+CREATE VIEW dar_cv AS SELECT * FROM dar_c;
+
+
+statement ok
+CREATE VIEW dar_cw AS SELECT * FROM dar_c;
+
+
+statement ok
+ALTER TABLE dar_c ADD COLUMN j TEXT DEFAULT 'new';
+
+
+statement ok
+CREATE OR REPLACE VIEW dar_cw AS SELECT * FROM dar_c;
+
+
+statement ok
+COPY (SELECT 1 AS a, 'x' AS b) TO '${__TEST_DIR__}/dar_f.parquet' (FORMAT parquet);
+
+
+statement ok
+CREATE VIEW dar_f AS SELECT * FROM read_parquet('${__TEST_DIR__}/dar_f.parquet');
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT x FROM dar_t;
+----
+x
+4
+
+
+query
+SELECT * FROM dar_s2.v;
+----
+x
+1
+
+
+statement ok
+INSERT INTO dar_s2.d (id) VALUES (2);
+
+
+statement error violates check constraint
+INSERT INTO dar_s2.d (id) VALUES (-1);
+
+
+query
+SELECT id, y > 0 AS numbered, g FROM dar_s2.d ORDER BY id;
+----
+id	numbered	g
+1	t	1
+2	t	1
+
+
+query
+SELECT * FROM dar_cv ORDER BY i;
+----
+i
+5
+41
+
+
+query
+SELECT * FROM dar_cw ORDER BY i;
+----
+i	j
+5	new
+41	new
+
+
+query
+SELECT pg_get_viewdef('dar_cv'::regclass) AS def;
+----
+def
+SELECT * FROM (SELECT i FROM dar_c) AS dar_c;
+
+
+statement ok
+COPY (SELECT 'y' AS b, 'new' AS c, '7' AS a) TO '${__TEST_DIR__}/dar_f.parquet' (FORMAT parquet);
+
+
+query
+SELECT *, pg_typeof(a) AS type FROM dar_f;
+----
+a	b	type
+7	y	integer
+
+
+query
+SELECT pg_get_viewdef('dar_s2.v'::regclass) AS def;
+----
+def
+SELECT x FROM dar_s1.t;
+
+
+statement error
+DROP TABLE dar_s1.t;
+----
+db error: ERROR: cannot drop table dar_s1.t because other objects depend on it
+DETAIL: view dar_s2.v depends on table dar_s1.t
+HINT: Use DROP ... CASCADE to drop the dependent objects too.

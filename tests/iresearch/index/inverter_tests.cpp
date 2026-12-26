@@ -1298,7 +1298,7 @@ TEST(InverterPipelineTest, DenseAfterExplicitDoc) {
 namespace {
 
 TEST(InverterEndToEndTest, InsertKeywordAndTokensThroughWriter) {
-  ::tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  ::tests::IndexDir dir{TestEnv::MemoryRoot()};
   auto writer = dir.Session();
   constexpr field_id kKeyword = 1;
   constexpr field_id kText = 2;
@@ -1401,7 +1401,7 @@ TEST(InverterEndToEndTest, InsertKeywordAndTokensThroughWriter) {
 }
 
 TEST(InverterEndToEndTest, TermCrossingScatterBlockBoundary) {
-  ::tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  ::tests::IndexDir dir{TestEnv::MemoryRoot()};
   auto writer = dir.Session();
   constexpr field_id kFreq3 = 1;
   constexpr field_id kFreq1 = 2;
@@ -1504,7 +1504,7 @@ bool InsertNullIfAny(const SegmentWriter::Batch& doc, field_id id,
 }
 
 TEST(InverterEndToEndTest, NullBlockUvfAllValidMaskCreatesNoField) {
-  ::tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  ::tests::IndexDir dir{TestEnv::MemoryRoot()};
   auto writer = dir.Session();
   constexpr field_id kKeyword = 1;
   constexpr field_id kNull = 2;
@@ -1541,7 +1541,7 @@ TEST(InverterEndToEndTest, NullBlockUvfAllValidMaskCreatesNoField) {
 }
 
 TEST(InverterEndToEndTest, NullBlockUvfInvalidRows) {
-  ::tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  ::tests::IndexDir dir{TestEnv::MemoryRoot()};
   auto writer = dir.Session();
   constexpr field_id kKeyword = 1;
   constexpr field_id kNull = 2;
@@ -2414,7 +2414,7 @@ TEST(InverterEndToEndTest, EmptyPositionalFieldWritesNoStreams) {
     IndexFeatures::Freq | IndexFeatures::Pos | IndexFeatures::Offs;
 
   const auto run_case = [&](bool text_tokens) {
-    ::tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+    ::tests::IndexDir dir{TestEnv::MemoryRoot()};
     auto writer = dir.Session();
     auto batch = std::make_unique<TokenBatch>();
     {

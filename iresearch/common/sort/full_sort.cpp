@@ -279,8 +279,7 @@ private:
 FullSortRunCollector::FullSortRunCollector(ClientContext &client, const FullSort &full_sort,
                                            const LocalSinkState &owner, const idx_t batch)
     : client(client), full_sort(full_sort), owner(owner),
-      allocator(std::make_shared<ColumnDataAllocator>(client, ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR,
-                                                      ColumnDataCollectionLifetime::REGULAR)),
+      allocator(std::make_shared<ColumnDataAllocator>(client, ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR)),
       batch(batch), key_modifiers(FullSort::KeyModifiers(full_sort.orders)),
       order_check(FullSort::KeyTypes(full_sort.orders), key_modifiers, full_sort.sort_ids,
                   full_sort.partition_key_count) {

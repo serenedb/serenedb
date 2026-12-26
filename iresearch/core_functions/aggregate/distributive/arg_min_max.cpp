@@ -546,11 +546,9 @@ std::unique_ptr<FunctionData> BindDecimalArgMinMax(BindAggregateFunctionInput &i
 			break;
 		}
 
-		auto cast_cost = CastFunctionSet::ImplicitCastCost(context, by_type, by_types[i]);
-		if (cast_cost < 0) {
-			continue;
-		}
-		if (cast_cost < lowest_cost) {
+		const auto cast_cost = CastFunctionSet::Get().ImplicitCastCost(by_type, by_types[i]);
+		if (cast_cost >= 0 && cast_cost < lowest_cost) {
+			lowest_cost = cast_cost;
 			best_target = i;
 		}
 	}
@@ -842,7 +840,7 @@ void AddArgMinMaxNFunction(AggregateFunctionSet &set) {
 	function.GetSignature()
 	    .AddParameter("arg", LogicalTypeId::ANY)
 	    .AddParameter("val", LogicalTypeId::ANY)
-	    .AddParameter("N", LogicalType::BIGINT);
+	    .AddParameter("n", LogicalType::BIGINT);
 
 	set.AddFunction(function);
 }

@@ -24,8 +24,6 @@
 
 #include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/main/valid_checker.hpp>
-#include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/utils/assert.hpp>
 
 namespace sdb::pg {
@@ -132,15 +130,12 @@ void ProgressMetrics::Reset() {
   processed.Reset();
 }
 
-BackendState IdleState(duckdb::TransactionContext& transaction) {
-  if (transaction.IsAutoCommit()) {
+BackendState IdleState(const catalog::Session& session) {
+  if (session.AutoCommit()) {
     return BackendState::Idle;
   }
-  if (transaction.HasActiveTransaction() &&
-      duckdb::ValidChecker::IsInvalidated(transaction.ActiveTransaction())) {
-    return BackendState::IdleInTransactionAborted;
-  }
-  return BackendState::IdleInTransaction;
+  return session.Aborted() ? BackendState::IdleInTransactionAborted
+                           : BackendState::IdleInTransaction;
 }
 
 void BackendStatusEntry::Write(const BackendStatus& status) noexcept {
@@ -203,19 +198,14 @@ namespace {
 
 void AddSessionStats(DatabaseStats& stats, const ProgressSource& source,
                      int64_t until_us) {
+  stats.xact_commit += source.xact_commit.load(std::memory_order_relaxed);
+  stats.xact_rollback += source.xact_rollback.load(std::memory_order_relaxed);
   if (!source.client_backend) {
     return;
   }
   ++stats.sessions;
   stats.session_time_us +=
     std::max<int64_t>(until_us - source.backend_start_us, 0);
-}
-
-void TakeTransactions(DatabaseStats& stats, ProgressSource& source) {
-  stats.xact_commit +=
-    source.xact_commit.exchange(0, std::memory_order_relaxed);
-  stats.xact_rollback +=
-    source.xact_rollback.exchange(0, std::memory_order_relaxed);
 }
 
 }  // namespace
@@ -238,19 +228,12 @@ void ProgressRegistry::Register(std::shared_ptr<ProgressSource> source) {
 void ProgressRegistry::Unregister(ProgressSource* source) {
   const auto now = duckdb::Timestamp::GetCurrentTimestamp().value;
   absl::MutexLock lock{&_mu};
-  auto& stats = _ended_stats[source->datid];
-  TakeTransactions(stats, *source);
-  AddSessionStats(stats, *source, now);
-  _sources.erase(source);
-}
-
-void ProgressRegistry::CollectTransactions(ProgressSource& source) {
-  absl::MutexLock lock{&_mu};
-  SDB_ASSERT(!_sources.contains(&source));
-  if (const auto it = _ended_stats.find(source.datid);
-      it != _ended_stats.end()) {
-    TakeTransactions(it->second, source);
+  const auto it = _sources.find(source);
+  if (it == _sources.end()) {
+    return;
   }
+  AddSessionStats(_ended_stats[source->datid], *source, now);
+  _sources.erase(it);
 }
 
 DatabaseStats ProgressRegistry::GetDatabaseStats(int64_t datid) const {
@@ -262,9 +245,6 @@ DatabaseStats ProgressRegistry::GetDatabaseStats(int64_t datid) const {
   }
   for (const auto& [_, source] : _sources) {
     if (source->datid == datid) {
-      stats.xact_commit += source->xact_commit.load(std::memory_order_relaxed);
-      stats.xact_rollback +=
-        source->xact_rollback.load(std::memory_order_relaxed);
       AddSessionStats(stats, *source, now);
     }
   }
@@ -276,47 +256,7 @@ void ProgressRegistry::ForgetDatabase(int64_t datid) {
   _ended_stats.erase(datid);
 }
 
-ProgressRegistration::ProgressRegistration(
-  std::shared_ptr<ProgressSource> source)
-  : _source{std::move(source)} {
-  ProgressRegistry::Instance().Register(_source);
-}
-
-ProgressRegistration& ProgressRegistration::operator=(
-  ProgressRegistration&& other) noexcept {
-  if (this != &other) {
-    Close();
-    _source = std::move(other._source);
-  }
-  return *this;
-}
-
-ProgressRegistration::~ProgressRegistration() { Close(); }
-
-void ProgressRegistration::Close() noexcept {
-  if (_source) {
-    _source->Detach();
-    ProgressRegistry::Instance().Unregister(_source.get());
-    _source.reset();
-  }
-}
-
-size_t ProgressRegistry::OtherSessions(int64_t datid, int32_t pid,
-                                       absl::Duration wait) const {
-  const auto count = [&] {
-    return static_cast<size_t>(
-      absl::c_count_if(_sources, [&](const auto& entry) {
-        return entry.second->client_backend && entry.second->datid == datid &&
-               entry.second->pid != pid;
-      }));
-  };
-  const auto none = [&] { return count() == 0; };
-  absl::MutexLock lock{&_mu};
-  _mu.AwaitWithTimeout(absl::Condition{&none}, wait);
-  return count();
-}
-
-size_t ProgressRegistry::SessionsOf(duckdb::idx_t role) const {
+size_t ProgressRegistry::SessionsOf(catalog::Oid role) const {
   absl::MutexLock lock{&_mu};
   return static_cast<size_t>(absl::c_count_if(_sources, [&](const auto& entry) {
     return entry.second->client_backend && entry.second->role == role;

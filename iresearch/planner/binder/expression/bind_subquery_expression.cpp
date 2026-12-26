@@ -4,6 +4,7 @@
 #include "iresearch/parser/expression/subquery_expression.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/bound_parameter_map.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_subquery_expression.hpp"
@@ -85,38 +86,9 @@ static optional_ptr<std::unique_ptr<ParsedExpression>> UnnestedParameter(Subquer
 	return &argument.GetExpressionMutable();
 }
 
-BindResult ExpressionBinder::BindExpression(SubqueryExpression &expr, idx_t depth) {
-	if (inside_try) {
-		throw BinderException("TRY can not be used in combination with a scalar subquery");
-	}
-	std::unique_ptr<Expression> bound_child;
-	if (auto parameter = UnnestedParameter(expr)) {
-		auto child_result = Bind(expr.GetChildMutable(), depth);
-		if (child_result.HasError()) {
-			return child_result;
-		}
-		bound_child = std::move(child_result.expression);
-		auto element_type = LogicalType::NormalizeType(ExpressionBinder::GetExpressionReturnType(*bound_child));
-		auto parameters = binder.GetParameters();
-		if (parameters && element_type.IsValid() && !element_type.IsUnknown() &&
-		    element_type.id() != LogicalTypeId::SQLNULL) {
-			auto parameter_type = parameters->GetReturnType((*parameter)->Cast<ParameterExpression>().Identifier());
-			if (parameter_type.IsUnknown() || parameter_type.id() == LogicalTypeId::STRING_LITERAL) {
-				*parameter = std::make_unique<CastExpression>(LogicalType::LIST(element_type), std::move(*parameter));
-			}
-		}
-	}
-	// bind the subquery in its own binder
-	auto subquery_binder = Binder::CreateBinder(context, binder);
-	subquery_binder->SetInsideSubquery();
-
-	subquery_binder->BeginSubqueryBind(binder, *this);
-	auto bound_node = subquery_binder->BindNode(*expr.Subquery()->node);
-	subquery_binder->FinishSubqueryBind();
-
-	// check the correlated columns of the subquery for correlated columns with depth > 1
-	for (idx_t i = 0; i < subquery_binder->correlated_columns.size(); i++) {
-		CorrelatedColumnInfo corr = subquery_binder->correlated_columns[i];
+static void AddOuterColumns(Binder &binder, const Binder &subquery) {
+	for (idx_t i = 0; i < subquery.correlated_columns.size(); i++) {
+		CorrelatedColumnInfo corr = subquery.correlated_columns[i];
 		if (corr.depth > 1) {
 			// depth > 1, the column references the query ABOVE the current one
 			// add to the set of correlated columns for THIS query
@@ -124,6 +96,56 @@ BindResult ExpressionBinder::BindExpression(SubqueryExpression &expr, idx_t dept
 			binder.AddCorrelatedColumn(corr);
 		}
 	}
+}
+
+BindResult ExpressionBinder::BindExpression(SubqueryExpression &expr, idx_t depth) {
+	if (inside_try) {
+		throw BinderException("TRY can not be used in combination with a scalar subquery");
+	}
+	if (auto parameter = UnnestedParameter(expr)) {
+		return BindOverParameter(expr, *parameter, depth);
+	}
+	return BindSubquery(expr, nullptr, depth);
+}
+
+IRS_NO_INLINE BindResult ExpressionBinder::BindOverParameter(SubqueryExpression &expr,
+                                                              std::unique_ptr<ParsedExpression> &parameter,
+                                                              idx_t depth) {
+	auto child = Bind(expr.GetChildMutable(), depth);
+	if (child.HasError()) {
+		return child;
+	}
+	const auto element_type = LogicalType::NormalizeType(ExpressionBinder::GetExpressionReturnType(*child.expression));
+	auto parameters = binder.GetParameters();
+	if (parameters && element_type.IsValid() && !element_type.IsUnknown() &&
+	    element_type.id() != LogicalTypeId::SQLNULL) {
+		const auto parameter_type = parameters->GetReturnType(parameter->Cast<ParameterExpression>().Identifier());
+		if (parameter_type.IsUnknown() || parameter_type.id() == LogicalTypeId::STRING_LITERAL) {
+			parameter = std::make_unique<CastExpression>(LogicalType::LIST(element_type), std::move(parameter));
+		}
+	}
+	return BindSubquery(expr, std::move(child.expression), depth);
+}
+
+BindResult ExpressionBinder::BindSubquery(SubqueryExpression &expr, std::unique_ptr<Expression> child, idx_t depth) {
+	// bind the subquery in its own binder
+	auto subquery_binder = Binder::CreateBinder(context, binder);
+	subquery_binder->SetInsideSubquery();
+	if (expr.IsOfBody()) {
+		subquery_binder->StartBody();
+	}
+
+	subquery_binder->BeginSubqueryBind(binder, *this);
+	auto node = subquery_binder->BindNode(*expr.Subquery()->node);
+	subquery_binder->FinishSubqueryBind();
+	return FinishSubquery(expr, std::move(subquery_binder), std::move(node), std::move(child), depth);
+}
+
+IRS_NO_INLINE BindResult ExpressionBinder::FinishSubquery(SubqueryExpression &expr,
+                                                          std::shared_ptr<Binder> &&subquery_binder,
+                                                          BoundStatement &&node, std::unique_ptr<Expression> &&bound_child,
+                                                          idx_t depth) {
+	AddOuterColumns(binder, *subquery_binder);
 	// bind the child expression the subquery is compared against, if any
 	if (expr.GetChild() && !bound_child) {
 		auto child_result = Bind(expr.GetChildMutable(), depth);
@@ -140,7 +162,7 @@ BindResult ExpressionBinder::BindExpression(SubqueryExpression &expr, idx_t dept
 			auto child = std::move(bound_child);
 			// Check if child is an unexpanded struct before extraction
 			has_unexpanded_struct = TypeIsTuple(child->GetReturnType());
-			ExtractSubqueryChildren(child, child_expressions, bound_node.types, expr.GetComparisonType());
+			ExtractSubqueryChildren(child, child_expressions, node.types, expr.GetComparisonType());
 			if (child_expressions.empty()) {
 				child_expressions.push_back(std::move(child));
 			}
@@ -152,7 +174,7 @@ BindResult ExpressionBinder::BindExpression(SubqueryExpression &expr, idx_t dept
 		if (has_unexpanded_struct && expected_columns == 1 && TypeIsTuple(child_expressions[0]->GetReturnType())) {
 			const auto struct_child_count = StructType::GetChildCount(child_expressions[0]->GetReturnType());
 			const bool subquery_returns_single_struct =
-			    bound_node.types.size() == 1 && TypeIsTuple(bound_node.types[0]);
+			    node.types.size() == 1 && TypeIsTuple(node.types[0]);
 			if (!subquery_returns_single_struct) {
 				// The child is a row with N elements, so a scalar/multi-column subquery must expose N columns.
 				// This preserves the historical width mismatch error for cases like:
@@ -160,13 +182,13 @@ BindResult ExpressionBinder::BindExpression(SubqueryExpression &expr, idx_t dept
 				expected_columns = struct_child_count;
 			}
 		}
-		if (bound_node.types.size() != expected_columns) {
-			throw BinderException(expr, "Subquery returns %zu columns - expected %d", bound_node.types.size(),
+		if (node.types.size() != expected_columns) {
+			throw BinderException(expr, "Subquery returns %zu columns - expected %d", node.types.size(),
 			                      expected_columns);
 		}
 	}
 	LogicalType return_type =
-	    expr.GetSubqueryType() == SubqueryType::SCALAR ? bound_node.types[0] : LogicalType(LogicalTypeId::BOOLEAN);
+	    expr.GetSubqueryType() == SubqueryType::SCALAR ? node.types[0] : LogicalType(LogicalTypeId::BOOLEAN);
 	if (return_type.id() == LogicalTypeId::UNKNOWN) {
 		return_type = LogicalType::SQLNULL;
 	}
@@ -177,11 +199,11 @@ BindResult ExpressionBinder::BindExpression(SubqueryExpression &expr, idx_t dept
 		// cast child and subquery child to equivalent types
 		// Special case: if we have a single struct child and multiple subquery types,
 		// this means we kept the struct intact for ordered comparison (e.g., (a,b) < ANY(...))
-		if (child_expressions.size() == 1 && bound_node.types.size() > 1 &&
+		if (child_expressions.size() == 1 && node.types.size() > 1 &&
 		    TypeIsTuple(child_expressions[0]->GetReturnType())) {
 			auto &child = child_expressions[0];
 			auto child_type = ExpressionBinder::GetExpressionReturnType(*child);
-			auto subquery_type = LogicalType::TUPLE(bound_node.types);
+			auto subquery_type = LogicalType::TUPLE(node.types);
 			LogicalType compare_type;
 			if (!LogicalType::TryGetMaxLogicalType(context, child_type, subquery_type, compare_type)) {
 				throw BinderException(
@@ -190,8 +212,8 @@ BindResult ExpressionBinder::BindExpression(SubqueryExpression &expr, idx_t dept
 			}
 			child = BoundCastExpression::AddCastToType(binder, std::move(child), compare_type);
 			result->GetChildrenMutable().push_back(std::move(child));
-			for (idx_t child_idx = 0; child_idx < bound_node.types.size(); child_idx++) {
-				auto &subquery_child_type = bound_node.types[child_idx];
+			for (idx_t child_idx = 0; child_idx < node.types.size(); child_idx++) {
+				auto &subquery_child_type = node.types[child_idx];
 				result->ChildTypesMutable().push_back(subquery_child_type);
 				result->ChildTargetsMutable().push_back(StructType::GetChildType(compare_type, child_idx));
 			}
@@ -200,7 +222,7 @@ BindResult ExpressionBinder::BindExpression(SubqueryExpression &expr, idx_t dept
 			for (idx_t child_idx = 0; child_idx < child_expressions.size(); child_idx++) {
 				auto &child = child_expressions[child_idx];
 				auto child_type = ExpressionBinder::GetExpressionReturnType(*child);
-				auto &subquery_type = bound_node.types[child_idx];
+				auto &subquery_type = node.types[child_idx];
 				LogicalType compare_type;
 				if (!LogicalType::TryGetMaxLogicalType(context, child_type, subquery_type, compare_type)) {
 					throw BinderException(
@@ -216,7 +238,7 @@ BindResult ExpressionBinder::BindExpression(SubqueryExpression &expr, idx_t dept
 		}
 	}
 	result->GetBinderMutable() = std::move(subquery_binder);
-	result->SubqueryMutable() = std::move(bound_node);
+	result->SubqueryMutable() = std::move(node);
 	result->SubqueryTypeMutable() = expr.GetSubqueryType();
 	result->ComparisonTypeMutable() = expr.GetComparisonType();
 	if (expr.IsPerCall()) {

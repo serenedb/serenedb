@@ -230,8 +230,8 @@ SinkResultType PhysicalPerfectHashAggregate::Sink(ExecutionContext &context, Dat
 		}
 	}
 
-	group_chunk.Verify(context.client.db);
-	aggregate_input_chunk.Verify(context.client.db);
+	group_chunk.Verify();
+	aggregate_input_chunk.Verify();
 	D_ASSERT(aggregate_input_chunk.ColumnCount() == 0 || group_chunk.size() == aggregate_input_chunk.size());
 
 	if (!lstate.ht) {

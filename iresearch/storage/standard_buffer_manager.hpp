@@ -24,7 +24,6 @@ class BlockCopyStore;
 class BlockManager;
 class BufferPool;
 class TemporaryMemoryManager;
-class DatabaseInstance;
 class TemporaryDirectoryHandle;
 struct EvictionQueue;
 
@@ -38,11 +37,8 @@ class StandardBufferManager : public BufferManager {
 	friend class BlockManager;
 
 public:
-	StandardBufferManager(DatabaseInstance &db, std::string temp_directory);
+	StandardBufferManager(std::string temp_directory);
 	~StandardBufferManager() override;
-
-public:
-	static std::unique_ptr<StandardBufferManager> CreateBufferManager(DatabaseInstance &db, std::string temp_directory);
 
 	//! Registers a transient memory buffer.
 	std::shared_ptr<BlockHandle> RegisterTransientMemory(const idx_t size, BlockManager &block_manager) final;
@@ -113,12 +109,6 @@ public:
 
 	DUCKDB_API Allocator &GetBufferAllocator() final;
 
-	const DatabaseInstance &GetDatabase() const override {
-		return db;
-	}
-	DatabaseInstance &GetDatabase() override {
-		return db;
-	}
 
 	//! Construct a managed buffer.
 	std::unique_ptr<FileBuffer> ConstructManagedBuffer(idx_t size, idx_t block_header_size, std::unique_ptr<FileBuffer> &&source,
@@ -207,7 +197,6 @@ protected:
 
 protected:
 	//! The database instance
-	DatabaseInstance &db;
 	//! The buffer pool
 	BufferPool &buffer_pool;
 	//! The variables related to temporary file management

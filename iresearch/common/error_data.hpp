@@ -41,7 +41,6 @@ public:
 	DUCKDB_API const std::string &RawMessage() const {
 		return raw_message;
 	}
-	DUCKDB_API void Merge(const ErrorData &other);
 
 	//! Returns true, if this error data contains an exception, else false.
 	inline bool HasError() const {

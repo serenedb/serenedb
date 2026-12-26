@@ -478,7 +478,7 @@ OperatorResultType PhysicalPiecewiseMergeJoin::ResolveComplexJoin(ExecutionConte
 	do {
 		if (state.first_fetch) {
 			state.SortInput(input);
-			state.lhs_payload.Verify(context.client.db);
+			state.lhs_payload.Verify();
 			state.StartMatching();
 			state.first_fetch = false;
 			state.finished = false;
@@ -567,7 +567,7 @@ OperatorResultType PhysicalPiecewiseMergeJoin::ResolveComplexJoin(ExecutionConte
 					StoreRacy(gstate.table->found_match[right_rows[right_sel.get_index(sel->get_index(i))]], true);
 				}
 			}
-			chunk.Verify(context.client.db);
+			chunk.Verify();
 		}
 	} while (chunk.size() == 0);
 	return OperatorResultType::HAVE_MORE_OUTPUT;
@@ -588,7 +588,7 @@ OperatorResultType PhysicalPiecewiseMergeJoin::ExecuteInternal(ExecutionContext 
 		}
 	}
 
-	input.Verify(context.client.db);
+	input.Verify();
 	switch (join_type) {
 	case JoinType::SEMI:
 	case JoinType::ANTI:

@@ -3,6 +3,7 @@
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/operator/interpolate.hpp"
 #include "iresearch/common/operator/subtract.hpp"
+#include "iresearch/function/function_binder.hpp"
 #include "iresearch/function/window/window_aggregator.hpp"
 #include "iresearch/function/window/window_collection.hpp"
 #include "iresearch/function/window/window_index_tree.hpp"
@@ -556,10 +557,18 @@ public:
 };
 
 std::unique_ptr<FunctionData> WindowLeadLagExecutor::Bind(BindWindowFunctionInput &input) {
-	WindowValueExecutor::Bind(input);
-
 	auto &function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
+
+	if (arguments.size() > 2) {
+		const auto &type = arguments[0]->GetReturnType();
+		const auto &default_type = arguments[2]->GetReturnType();
+		if (type.IsDomain() && type != default_type && default_type.id() != LogicalTypeId::SQLNULL) {
+			FunctionBinder::DropDomain(input.GetClientContext(), arguments[0]);
+			function.GetArguments()[0] = arguments[0]->GetReturnType();
+		}
+	}
+	WindowValueExecutor::Bind(input);
 
 	if (arguments.size() > 2) {
 		function.GetArguments()[2] = function.GetReturnType();
@@ -1493,6 +1502,7 @@ static bool IsFillType(const LogicalType &type) {
 }
 
 std::unique_ptr<FunctionData> WindowFillExecutor::Bind(BindWindowFunctionInput &input) {
+	FunctionBinder::DropDomain(input.GetClientContext(), input.GetArguments()[0]);
 	WindowValueExecutor::Bind(input);
 
 	const auto &arguments = input.GetArguments();
@@ -1500,11 +1510,6 @@ std::unique_ptr<FunctionData> WindowFillExecutor::Bind(BindWindowFunctionInput &
 	//	Check FILL arguments support subtraction
 	if (!IsFillType(arguments[0]->GetReturnType())) {
 		throw BinderException("FILL argument must support subtraction");
-	}
-
-	// Can we validate?
-	if (!input.HasOrders() || !input.HasArgumentOrders()) {
-		return nullptr;
 	}
 
 	auto &order_types = input.GetOrderTypes();

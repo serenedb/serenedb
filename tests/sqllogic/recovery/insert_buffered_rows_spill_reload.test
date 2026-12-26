@@ -20,9 +20,11 @@ BEGIN;
 statement ok
 INSERT INTO ibrsr_t SELECT range, 'payload ' || range::VARCHAR || ' ' || repeat('x', 40) FROM range(0, 1500);
 
+connection limits
 statement ok
 SET memory_limit = '200KB';
 
+connection limits
 statement ok
 SET memory_limit = '8MB';
 
@@ -41,9 +43,11 @@ SELECT temporary_storage_bytes AS evicted_bytes FROM sdb_memory() WHERE tag = 'C
 evicted_bytes
 0
 
+connection limits
 statement ok
 SET memory_limit = '200KB';
 
+connection limits
 statement ok
 SET memory_limit = '8MB';
 

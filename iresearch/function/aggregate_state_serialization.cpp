@@ -1,6 +1,5 @@
 #include "iresearch/function/aggregate_state_serialization.hpp"
 
-#include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
 #include "iresearch/common/types/list_segment.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/list_vector.hpp"

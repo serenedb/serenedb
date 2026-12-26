@@ -1,5 +1,6 @@
 add_subdirectory(allocator)
 add_subdirectory(arrow)
+add_subdirectory(build_info)
 add_subdirectory(enums)
 add_subdirectory(exception)
 add_subdirectory(multi_file)
@@ -40,7 +41,6 @@ add_library_unity(
   path.cpp
   gzip_file_system.cpp
   handle_file_writer.cpp
-  identifier.cpp
   memory_safety.cpp
   hive_partitioning.cpp
   json_document.cpp
@@ -50,6 +50,7 @@ add_library_unity(
   local_file_system.cpp
   memory_file_system.cpp
   memory_mapped_file.cpp
+  name_lookup.cpp
   enum_util.cpp
   error_data.cpp
   opener_file_system.cpp
@@ -64,7 +65,6 @@ add_library_unity(
   string_format.cpp
   message_buffer.cpp
   string_util.cpp
-  storage_compatibility.cpp
   render_tree.cpp
   thread_util.cpp
   time_point.cpp

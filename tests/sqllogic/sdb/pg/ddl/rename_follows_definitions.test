@@ -34,8 +34,8 @@ query
 SELECT viewname, definition FROM pg_views WHERE viewname IN ('rfd_cte', 'rfd_both') ORDER BY viewname;
 ----
 viewname	definition
-rfd_both	SELECT p.a, q.z FROM public.rfd_t2 AS p , rfd_s.rfd_t AS q;
-rfd_cte	WITH c AS (SELECT a FROM public.rfd_t2 AS rfd_t) SELECT a FROM c;
+rfd_both	SELECT p.a, q.z FROM rfd_t2 AS p , rfd_s.rfd_t AS q;
+rfd_cte	WITH c AS (SELECT a FROM rfd_t2) SELECT a FROM c;
 
 
 query
@@ -72,7 +72,7 @@ query
 SELECT definition FROM pg_views WHERE schemaname = 'rfd_s' AND viewname = 'reads_public';
 ----
 definition
-SELECT a FROM public.rfd_p2 AS rfd_p;
+SELECT a FROM rfd_p2;
 
 
 query
@@ -91,7 +91,7 @@ CREATE VIEW rfd_next AS SELECT nextval('rfd_seq') AS a, nextval(NULL) AS b;
 
 
 statement ok
-CREATE MACRO rfd_bump(x := 10) AS TABLE SELECT x + nextval('rfd_seq') AS bumped;
+CREATE FUNCTION rfd_bump(x int DEFAULT 10) RETURNS TABLE (bumped bigint) BEGIN ATOMIC SELECT x + nextval('rfd_seq'); END;
 
 
 statement ok
@@ -102,7 +102,7 @@ query
 SELECT definition FROM pg_views WHERE viewname = 'rfd_next';
 ----
 definition
-SELECT nextval('public.rfd_seq2') AS a, nextval(NULL) AS b;
+SELECT nextval('rfd_seq2') AS a, nextval(NULL) AS b;
 
 
 query
@@ -172,18 +172,6 @@ statement ok
 CREATE TYPE rfd_struct AS STRUCT(e rfd_enum);
 
 
-statement error
-ALTER TYPE rfd_enum SET SCHEMA rfd_s;
-----
-db error: ERROR: Cannot alter entry "rfd_enum" because there are entries that depend on it.
-type "rfd_struct" depends on type "rfd_enum".
-Drop the dependent entries first and recreate them after the change.
-
-
-statement ok
-DROP TYPE rfd_struct;
-
-
 statement ok
 ALTER TYPE rfd_enum SET SCHEMA rfd_s;
 
@@ -193,6 +181,25 @@ SELECT 'y'::rfd_s.rfd_enum AS e;
 ----
 e
 y
+
+
+query
+SELECT row('y')::rfd_struct AS s;
+----
+s
+(y)
+
+
+statement error
+DROP TYPE rfd_s.rfd_enum;
+----
+db error: ERROR: cannot drop type rfd_s.rfd_enum because other objects depend on it
+DETAIL: type rfd_struct depends on type rfd_s.rfd_enum
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP TYPE rfd_struct;
 
 
 statement ok
@@ -276,7 +283,7 @@ query
 SELECT definition FROM pg_views WHERE schemaname = 'rfd_bound' AND viewname = 'reads_src';
 ----
 definition
-SELECT a FROM public.rfd_dst AS rfd_src;
+SELECT a FROM rfd_dst;
 
 
 query
@@ -302,7 +309,7 @@ query
 SELECT definition FROM pg_views WHERE schemaname = 'rfd_bound' AND viewname = 'calls_f';
 ----
 definition
-SELECT public.rfd_g(1) AS r;
+SELECT rfd_g(1) AS r;
 
 
 query
@@ -402,7 +409,7 @@ query
 SELECT definition FROM pg_views WHERE schemaname = 'rfd_bound' AND viewname = 'reads_same';
 ----
 definition
-SELECT p.a, q.z FROM public.rfd_same AS p , rfd_s.rfd_same2 AS q;
+SELECT p.a, q.z FROM rfd_same AS p , rfd_s.rfd_same2 AS q;
 
 
 query

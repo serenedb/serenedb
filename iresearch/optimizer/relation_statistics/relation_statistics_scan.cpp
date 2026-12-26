@@ -1,6 +1,6 @@
 #include "iresearch/optimizer/relation_statistics/relation_statistics_helper.hpp"
 
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
+#include "connector/relation_plan.hpp"
 #include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/operator/subtract.hpp"
 #include "iresearch/common/types/hugeint.hpp"
@@ -137,7 +137,7 @@ RelationStats RelationStatisticsHelper::ExtractGetStats(LogicalGet &get, ClientC
 	RelationStats result;
 	auto base_table_cardinality = get.EstimateSourceCardinality(context);
 	auto cardinality_after_filters = base_table_cardinality;
-	result.table_name = get.GetTable() ? get.GetTable()->name : Identifier(get.GetName());
+	result.table_name = get.relation ? Identifier(sdb::connector::NameOf(*get.relation)) : Identifier(get.GetName());
 
 	if (get.table_filters.HasFilters()) {
 		bool has_non_optional_filters = false;

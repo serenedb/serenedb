@@ -1,6 +1,5 @@
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
-#include "iresearch/main/config.hpp"
 #include "iresearch/function/scalar_function.hpp"
 
 namespace duckdb {
@@ -30,10 +29,9 @@ void VectorOperations::DefaultCast(Vector &source, Vector &result, idx_t count, 
 
 bool VectorOperations::TryCast(ClientContext &context, Vector &source, Vector &result, idx_t count,
                                std::string *error_message, bool strict, const bool nullify_parent) {
-	auto &config = DBConfig::GetConfig(context);
-	auto &set = config.GetCastFunctions();
 	GetCastFunctionInput get_input(context);
-	return VectorOperations::TryCast(set, get_input, source, result, count, error_message, strict, nullify_parent);
+	return VectorOperations::TryCast(CastFunctionSet::Get(), get_input, source, result, count, error_message, strict,
+	                                 nullify_parent);
 }
 
 void VectorOperations::Cast(ClientContext &context, Vector &source, Vector &result, idx_t count, bool strict) {

@@ -16,9 +16,7 @@
 
 namespace duckdb {
 class Allocator;
-class AttachedDatabase;
 class ClientContext;
-class DatabaseInstance;
 class ExecutionContext;
 class ThreadContext;
 
@@ -144,7 +142,6 @@ void DeleteArray(T *ptr, idx_t size) {
 struct BufferAllocator {
 	DUCKDB_API static Allocator &Get(MemoryTag tag = MemoryTag::ALLOCATOR);
 	DUCKDB_API static Allocator &Get(ClientContext &context);
-	DUCKDB_API static Allocator &Get(DatabaseInstance &db);
 };
 
 } // namespace duckdb

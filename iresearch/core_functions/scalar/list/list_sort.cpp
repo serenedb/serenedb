@@ -369,8 +369,8 @@ static void ListSortFunction(DataChunk &args, ExpressionState &state, Vector &re
 }
 
 static std::unique_ptr<FunctionData> ListSortBind(ClientContext &context, BoundScalarFunction &bound_function,
-                                             std::vector<std::unique_ptr<Expression>> &arguments, OrderType &order,
-                                             OrderByNullType &null_order) {
+                                             std::vector<std::unique_ptr<Expression>> &arguments, OrderType order,
+                                             OrderByNullType null_order) {
 	LogicalType child_type;
 	if (arguments[0]->GetReturnType() == LogicalTypeId::UNKNOWN) {
 		bound_function.GetArguments()[0] = LogicalTypeId::UNKNOWN;
@@ -398,25 +398,46 @@ static T GetOrder(const Value &order_value) {
 	return EnumFromString<T>(order_name);
 }
 
+struct ListOrder {
+	OrderType order = OrderType::ORDER_DEFAULT;
+	OrderByNullType nulls = OrderByNullType::ORDER_DEFAULT;
+};
+
+static ListOrder TakeOrder(BindScalarFunctionInput &input) {
+	auto &context = input.GetClientContext();
+	auto &function = input.GetBoundFunction();
+	auto &arguments = input.GetArguments();
+	D_ASSERT(!arguments.empty() && arguments.size() <= 3);
+	ListOrder result;
+	if (arguments.size() >= 2) {
+		result.order = GetOrder<OrderType>(input.GetConstant(1));
+	}
+	if (arguments.size() == 3) {
+		result.nulls = GetOrder<OrderByNullType>(input.GetConstant(2));
+	}
+	result.order = RuntimeConfig::ResolveOrder(context, result.order);
+	result.nulls = RuntimeConfig::ResolveNullOrder(context, result.order, result.nulls);
+
+	auto &types = function.GetArguments();
+	arguments.resize(1);
+	types.resize(1);
+	const bool ascending = result.order == OrderType::ASCENDING;
+	const bool nulls_first = result.nulls == OrderByNullType::NULLS_FIRST;
+	if (!ascending || nulls_first) {
+		for (const auto *text : {ascending ? "ASC" : "DESC", nulls_first ? "NULLS FIRST" : "NULLS LAST"}) {
+			arguments.push_back(std::make_unique<BoundConstantExpression>(Value(text)));
+			types.push_back(LogicalType::VARCHAR);
+		}
+	}
+	function.SetNamedArguments(arguments.size(), {});
+	return result;
+}
+
 static std::unique_ptr<FunctionData> ListGradeUpBind(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
-	D_ASSERT(!arguments.empty() && arguments.size() <= 3);
-	auto order = OrderType::ORDER_DEFAULT;
-	auto null_order = OrderByNullType::ORDER_DEFAULT;
-
-	// get the sorting order
-	if (arguments.size() >= 2) {
-		order = GetOrder<OrderType>(input.GetConstant(1));
-	}
-	// get the null sorting order
-	if (arguments.size() == 3) {
-		null_order = GetOrder<OrderByNullType>(input.GetConstant(2));
-	}
-	auto &config = DBConfig::GetConfig(context);
-	order = config.ResolveOrder(context, order);
-	null_order = config.ResolveNullOrder(context, order, null_order);
+	const auto [order, null_order] = TakeOrder(input);
 
 	if (arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
 		bound_function.GetArguments()[0] = LogicalTypeId::UNKNOWN;
@@ -437,25 +458,8 @@ static std::unique_ptr<FunctionData> ListGradeUpBind(BindScalarFunctionInput &in
 }
 
 static std::unique_ptr<FunctionData> ListNormalSortBind(BindScalarFunctionInput &input) {
-	auto &context = input.GetClientContext();
-	auto &bound_function = input.GetBoundFunction();
-	auto &arguments = input.GetArguments();
-	D_ASSERT(!arguments.empty() && arguments.size() <= 3);
-	auto order = OrderType::ORDER_DEFAULT;
-	auto null_order = OrderByNullType::ORDER_DEFAULT;
-
-	// get the sorting order
-	if (arguments.size() >= 2) {
-		order = GetOrder<OrderType>(input.GetConstant(1));
-	}
-	// get the null sorting order
-	if (arguments.size() == 3) {
-		null_order = GetOrder<OrderByNullType>(input.GetConstant(2));
-	}
-	auto &config = DBConfig::GetConfig(context);
-	order = config.ResolveOrder(context, order);
-	null_order = config.ResolveNullOrder(context, order, null_order);
-	return ListSortBind(context, bound_function, arguments, order, null_order);
+	const auto [order, null_order] = TakeOrder(input);
+	return ListSortBind(input.GetClientContext(), input.GetBoundFunction(), input.GetArguments(), order, null_order);
 }
 
 static std::unique_ptr<FunctionData> ListReverseSortBind(BindScalarFunctionInput &input) {
@@ -468,7 +472,7 @@ static std::unique_ptr<FunctionData> ListReverseSortBind(BindScalarFunctionInput
 	if (arguments.size() == 2) {
 		null_order = GetOrder<OrderByNullType>(input.GetConstant(1));
 	}
-	auto &config = DBConfig::GetConfig(context);
+	auto &config = RuntimeConfig::GetConfig(context);
 	order = config.ResolveOrder(context, order);
 	switch (order) {
 	case OrderType::ASCENDING:
@@ -490,7 +494,7 @@ static std::unique_ptr<ParsedExpression> ListSortUnbind(FunctionUnbindInput &inp
 	}
 	auto &data = input.expression.BindInfo()->Cast<ListSortBindData>();
 	if (!data.default_collation ||
-	    TypeVisitor::Contains(data.child_type, [](const LogicalType &type) { return type.HasAlias(); })) {
+	    TypeVisitor::Contains(data.child_type, [](const LogicalType &type) { return type.IsNamed(); })) {
 		return nullptr;
 	}
 	auto type = TypeVisitor::VisitReplace(data.child_type, [&](const LogicalType &child) {

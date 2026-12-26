@@ -11,6 +11,7 @@
 #include "iresearch/main/client_config.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/storage/buffer_manager.hpp"
 
 #include <limits>
 #include <utility>
@@ -320,7 +321,7 @@ void Sort::MaterializeColumnData(ExecutionContext &context, OperatorSourceInput 
 	DataChunk chunk;
 	chunk.Initialize(context.client, types);
 	auto local_column_data =
-	    std::make_unique<BatchedDataCollection>(context.client, types, ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR);
+	    std::make_unique<BatchedDataCollection>(types, &BufferManager::GetBufferManager(context.client));
 	while (true) {
 		// Check for interrupts since this could be a long-running task
 		context.client.InterruptCheck();

@@ -33,6 +33,7 @@
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/index/inverter/columnar_flush.hpp>
 #include <iresearch/index/inverter/columnar_readers.hpp>
+#include <iresearch/main/connection.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <map>
 #include <memory>
@@ -1933,8 +1934,7 @@ void BM_PipelineLegacy(benchmark::State& state) {
   }
   analysis::TokenizerOptions cfg;
   cfg.config = std::move(popts);
-  duckdb::DuckDB db = tests::NewInstance();
-  duckdb::Connection con{db};
+  duckdb::Connection con;
   auto analyzer =
     tests::MakeBound(cfg, duckdb::LogicalType::VARCHAR, *con.context);
 

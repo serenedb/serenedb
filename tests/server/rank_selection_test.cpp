@@ -29,7 +29,6 @@
 #include <iresearch/common/types/string_type.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/connection.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <limits>
 #include <random>
 #include <span>
@@ -96,7 +95,7 @@ class RankSelectionTest : public ::testing::Test {
     }
   }
 
-  duckdb::Connection _connection{irs::Runtime::Get().Db()};
+  duckdb::Connection _connection;
   std::mt19937_64 _rng{1};
 };
 

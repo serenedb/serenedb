@@ -2,8 +2,8 @@
 
 #include <map>
 #include <set>
+#include "catalog/transactions.h"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/connection_manager.hpp"
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
@@ -106,7 +106,7 @@ void TemporaryMemoryManager::UpdateConfiguration(ClientContext &context) {
 	    LossyNumericCast<idx_t>(MAXIMUM_MEMORY_LIMIT_RATIO * static_cast<double>(buffer_manager.GetMaxMemory()));
 	has_temporary_directory = buffer_manager.HasTemporaryDirectory();
 	num_threads = TaskScheduler::QueryThreads(context);
-	num_connections = ConnectionManager::Get(context).GetConnectionCount();
+	num_connections = sdb::catalog::Transactions::Get().SessionCount();
 	query_max_memory = buffer_manager.GetOperatorMemoryLimit();
 }
 

@@ -2,7 +2,7 @@
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/main/settings.hpp"
 
-#include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table.hpp"
+#include "iresearch/iceberg/common/iceberg_file_scan.hpp"
 #include "iresearch/iceberg/core/deletes/iceberg_deletion_vector.hpp"
 #include "iresearch/iceberg/core/metadata/puffin/iceberg_puffin_metadata.hpp"
 #include "iresearch/common/allocator.hpp"
@@ -11,8 +11,6 @@
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/parallel/thread_context.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/tableref/table_function_ref.hpp"
-#include "iresearch/iceberg/function/iceberg_functions.hpp"
 #include "iresearch/iceberg/iceberg_logging.hpp"
 #include "iresearch/iceberg/planning/metadata_io/deletes/iceberg_deletes_file_reader.hpp"
 
@@ -83,9 +81,7 @@ static void ScanPuffinFile(const IcebergDeleteExecutionContext &context, const I
 	auto local_buffer = Allocator::DefaultAllocator().Allocate(length);
 	context.fs.Read(*file_handle, local_buffer.get(), length, offset);
 
-	Value skip_verification;
-	if (!context.context.TryGetCurrentSetting(IcebergUnsafeSkipPuffinVerificationSetting::Name, skip_verification) ||
-	    !skip_verification.GetValue<bool>()) {
+	if (!Settings::Get<IcebergUnsafeSkipPuffinVerificationSetting>(context.context)) {
 		auto verification_result = VerifyPuffinDeletionVector(context.fs, *file_handle, offset, length);
 		if (auto error = std::get_if<std::string>(&verification_result)) {
 			throw InvalidConfigurationException("%s. Older versions of DuckDB wrote deletion vector files as bare "
@@ -283,45 +279,29 @@ static void ScanParquetDeleteFiles(const IcebergDeleteExecutionContext &context,
 		file_info.extended_info->last_modified = timestamp_t(0);
 	}
 
-	auto iceberg_deletes_scan = IcebergFunctions::GetIcebergDeletesScanFunction(context.context);
-	// copied out of the local set: the bind mutates function_info and needs a mutable function
-	auto delete_scan_function =
-	    *iceberg_deletes_scan.GetFunctionByArguments(context.context, {LogicalType::LIST(LogicalType::VARCHAR)});
 	std::vector<MultiFileColumnDefinition> delete_schema =
 	    content == IcebergManifestEntryContentType::POSITION_DELETES
 	        ? BuildPositionalDeleteSchema()
 	        : BuildEqualityDeleteSchema(context.metadata.GetSchemas(), scan_entries);
-
-	std::vector<Value> children;
-	children.push_back(Value::LIST(LogicalType::VARCHAR, std::move(delete_file_paths)));
-	named_argument_map_t named_params;
-	std::vector<LogicalType> input_types;
-	std::vector<Identifier> input_names;
-	TableFunctionRef empty;
-	auto delete_info = std::make_shared<IcebergDeleteScanInfo>(std::move(delete_file_infos), std::move(delete_schema));
-	delete_scan_function.function_info = delete_info;
-
-	// the bind sees the function as a bound call would; nothing is read back off it afterwards
-	BoundTableFunction bound_delete_scan_function(delete_scan_function);
-	TableFunctionBindInput bind_input(children, named_params, input_types, input_names, nullptr, nullptr,
-	                                  bound_delete_scan_function, empty);
-	std::vector<LogicalType> return_types;
-	std::vector<Identifier> return_names;
-	auto bind_data = delete_scan_function.bind(context.context, bind_input, return_types, return_names);
-	auto &multi_file_bind_data = bind_data->Cast<MultiFileBindData>();
+	const IcebergFileScan files(
+	    context.context, "parquet_scan", "iceberg_deletes_scan",
+	    Value::LIST(LogicalType::VARCHAR, std::move(delete_file_paths)),
+	    std::make_shared<IcebergDeleteScanInfo>(std::move(delete_file_infos), std::move(delete_schema)),
+	    IcebergDeleteFileReader::CreateInstance);
+	auto &multi_file_bind_data = files.bind_data->Cast<MultiFileBindData>();
 
 	DataChunk result;
-	result.Initialize(context.context, return_types, STANDARD_VECTOR_SIZE);
+	result.Initialize(context.context, files.types, STANDARD_VECTOR_SIZE);
 	ThreadContext thread_context(context.context);
 	ExecutionContext execution_context(context.context, thread_context, nullptr);
 	std::vector<column_t> column_ids;
-	column_ids.reserve(return_types.size());
-	for (idx_t i = 0; i < return_types.size(); i++) {
+	column_ids.reserve(files.types.size());
+	for (idx_t i = 0; i < files.types.size(); i++) {
 		column_ids.push_back(i);
 	}
-	TableFunctionInitInput input(bind_data.get(), column_ids, std::vector<idx_t>(), nullptr);
-	auto global_state = delete_scan_function.init_global(context.context, input);
-	auto local_state = delete_scan_function.init_local(execution_context, input, global_state.get());
+	TableFunctionInitInput input(files.bind_data.get(), column_ids, std::vector<idx_t>(), nullptr);
+	auto global_state = files.function.init_global(context.context, input);
+	auto local_state = files.function.init_local(execution_context, input, global_state.get());
 	auto &multi_file_local_state = local_state->Cast<MultiFileLocalState>();
 
 	std::vector<std::reference_wrapper<IcebergEqualityDeleteFile>> equality_delete_files;
@@ -339,9 +319,9 @@ static void ScanParquetDeleteFiles(const IcebergDeleteExecutionContext &context,
 	}
 
 	while (true) {
-		TableFunctionInput function_input(bind_data.get(), local_state.get(), global_state.get());
+		TableFunctionInput function_input(files.bind_data.get(), local_state.get(), global_state.get());
 		result.Reset();
-		delete_scan_function.function(context.context, function_input, result);
+		files.function.function(context.context, function_input, result);
 		if (result.size() == 0) {
 			break;
 		}
@@ -412,7 +392,7 @@ static void CompleteDeleteFileLoads(const std::vector<std::shared_ptr<IcebergDel
 } // namespace
 
 std::shared_ptr<IcebergDeleteData>
-IcebergDeleteExecutionState::GetExistingPositionalDeleteData(const std::string &file_path) const {
+IcebergDeleteExecutionState::GetExistingPositionalDeleteData(std::string_view file_path) const {
 	absl::MutexLock guard(lock);
 	auto entry = positional_delete_data.find(file_path);
 	return entry == positional_delete_data.end() ? nullptr : entry->second;

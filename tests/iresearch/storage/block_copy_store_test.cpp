@@ -23,7 +23,7 @@
 #include <filesystem>
 #include <iresearch/common/file_buffer.hpp>
 #include <iresearch/common/file_system.hpp>
-#include <iresearch/duckdb.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/block_allocator.hpp>
 #include <iresearch/storage/block_copy_store.hpp>
 #include <iresearch/storage/temporary_file_manager.hpp>
@@ -41,7 +41,7 @@ constexpr size_t kBytes = size_t{1} << 12;
 struct Copies {
   explicit Copies(const std::filesystem::path& root, size_t space)
     : directory{(root / "copies").string()} {
-    duckdb::FileSystem::GetFileSystem(*db.instance).CreateDirectory(directory);
+    irs::Runtime::Get().Files().CreateDirectory(directory);
     files.SetMaxSwapSpace(space);
     files.SetCopies(&store);
   }
@@ -58,11 +58,10 @@ struct Copies {
     return true;
   }
 
-  duckdb::DuckDB db = tests::NewInstance();
   std::string directory;
   std::atomic<duckdb::idx_t> used = 0;
-  duckdb::TemporaryFileManager files{*db.instance, directory, used, "copies_"};
-  duckdb::BlockCopyStore store{*db.instance, directory, files, "copies_"};
+  duckdb::TemporaryFileManager files{directory, used, "copies_"};
+  duckdb::BlockCopyStore store{directory, files, "copies_"};
 };
 
 class BlockCopyStoreTest : public TestBase {};

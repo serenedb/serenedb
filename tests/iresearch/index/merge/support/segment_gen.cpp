@@ -357,9 +357,7 @@ std::vector<const irs::SegmentView*> Segments(const tests::Reader& reader) {
   return out;
 }
 
-tests::IndexDir MemoryDir() {
-  return {irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
-}
+tests::IndexDir MemoryDir() { return tests::IndexDir{TestEnv::MemoryRoot()}; }
 
 SegmentPtr MergeInto(const tests::IndexDir& out,
                      std::span<const irs::SegmentView* const> inputs,
@@ -432,8 +430,7 @@ WithoutColumnStore::WithoutColumnStore(const irs::SegmentView& source)
       const auto& base = source.Base();
       const auto& directory = base.Directory();
       auto files = base.Files();
-      auto meta = irs::ReadSegment(directory.Db(), directory.Fs(),
-                                   directory.Root(), files);
+      auto meta = irs::ReadSegment(directory.Fs(), directory.Root(), files);
       meta.columns.clear();
       meta.row_group_starts.clear();
       files.kinds &= ~irs::kColFile;
@@ -441,8 +438,8 @@ WithoutColumnStore::WithoutColumnStore(const irs::SegmentView& source)
       return std::make_shared<const irs::Segment>(
         base.Id(), base.Docs(), base.Bytes(),
         std::make_shared<const irs::SegmentReader>(
-          directory.Db(), directory.Fs(), directory.Root(), files,
-          std::move(meta), directory.Hnsw()));
+          directory.Fs(), directory.Root(), files, std::move(meta),
+          directory.Hnsw()));
     }()},
     irs::SegmentView{*segment, source.Deleted(), nullptr, 0} {}
 

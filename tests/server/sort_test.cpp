@@ -59,7 +59,6 @@
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/parallel/thread_context.hpp>
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/buffer/buffer_pool.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/statistics/base_statistics.hpp>
@@ -795,7 +794,7 @@ class SortTest : public ::testing::Test {
                  duckdb::InvalidInputException);
   }
 
-  duckdb::Connection _connection{irs::Runtime::Get().Db()};
+  duckdb::Connection _connection;
   bool _has_statistics = false;
   bool _first_thread_is_alone = false;
   duckdb::idx_t _expected_rows = 0;

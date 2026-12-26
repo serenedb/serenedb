@@ -633,7 +633,8 @@ std::unique_ptr<FunctionData> ApproxTopKBind(BindAggregateFunctionInput &input) 
 std::unique_ptr<FunctionExpression> ApproxTopKUnbind(AggregateFunctionUnbindInput &input) {
 	auto &function = input.expression.Function();
 	input.children.resize(function.GetLogicalArguments().size());
-	return std::make_unique<FunctionExpression>(function.GetQualifiedName(), std::move(input.children));
+	return FunctionExpression::Builtin(function.GetDefinition()->name, std::move(input.children),
+	                                   sdb::catalog::Kind::Aggregate);
 }
 
 } // namespace

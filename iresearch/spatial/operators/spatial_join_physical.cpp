@@ -8,11 +8,11 @@
 #include "iresearch/spatial/geometry/bbox.hpp"
 #include "iresearch/spatial/spatial_types.hpp"
 
-#include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/types/row/tuple_data_collection.hpp"
 #include "iresearch/common/types/row/tuple_data_iterator.hpp"
 #include "iresearch/execution/operator/join/physical_comparison_join.hpp"
+#include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
@@ -364,24 +364,17 @@ private:
 //======================================================================================================================
 
 static std::unique_ptr<Expression> GetBBOXExpression(ClientContext &context, const LogicalType &geom_type) {
-	auto &entry = Catalog::GetBuiltinEntry<ScalarFunctionCatalogEntry>(context, Identifier("ST_Extent_Approx"));
-	const auto &func = *entry.functions.GetFunctionByArguments(context, {geom_type});
-
-	auto child_expr = std::make_unique<BoundReferenceExpression>(geom_type, 0);
 	std::vector<std::unique_ptr<Expression>> children;
-	children.push_back(std::move(child_expr));
-
-	auto bbox_expr = func.Bind(context, std::move(children));
-
-	return std::move(bbox_expr);
+	children.push_back(std::make_unique<BoundReferenceExpression>(geom_type, 0));
+	return GetBuiltinScalarFunction(context, "st_extent_approx", {geom_type})->Bind(context, std::move(children));
 }
 
 // Build a constant GEOMETRY value (a rectangular polygon) covering the given box by constant-folding ST_MakeEnvelope.
 // Used to construct the bounding-box filter pushed into the probe side.
 static Value MakeEnvelopeValue(ClientContext &context, const Box2D<float> &box) {
-	auto &entry = Catalog::GetBuiltinEntry<ScalarFunctionCatalogEntry>(context, Identifier("ST_MakeEnvelope"));
-	auto func = entry.functions.GetFunctionByArguments(
-	    context, {LogicalType::DOUBLE, LogicalType::DOUBLE, LogicalType::DOUBLE, LogicalType::DOUBLE});
+	auto func =
+	    GetBuiltinScalarFunction(context, "st_makeenvelope",
+	                             {LogicalType::DOUBLE, LogicalType::DOUBLE, LogicalType::DOUBLE, LogicalType::DOUBLE});
 
 	std::vector<std::unique_ptr<Expression>> children;
 	children.push_back(std::make_unique<BoundConstantExpression>(Value::DOUBLE(box.min.x)));
@@ -399,8 +392,8 @@ static Value MakeEnvelopeValue(ClientContext &context, const Box2D<float> &box) 
 // - (the convention for expression filters, which are evaluated against the single filtered column).
 static std::unique_ptr<TableFilter> MakeBoundingBoxFilter(ClientContext &context, const Value &envelope,
                                                      const LogicalType &column_type) {
-	auto &entry = Catalog::GetBuiltinEntry<ScalarFunctionCatalogEntry>(context, Identifier("ST_Intersects_Extent"));
-	auto func = entry.functions.GetFunctionByArguments(context, {LogicalType::GEOMETRY(), LogicalType::GEOMETRY()});
+	auto func = GetBuiltinScalarFunction(context, "st_intersects_extent",
+	                                     {LogicalType::GEOMETRY(), LogicalType::GEOMETRY()});
 
 	// The column reference must carry the column's exact type (e.g. GEOMETRY with a CRS)
 	std::vector<std::unique_ptr<Expression>> children;
@@ -579,12 +572,10 @@ public:
 
 		auto &geom_type = op.build_side_key->GetReturnType();
 
-		auto &entry = Catalog::GetBuiltinEntry<ScalarFunctionCatalogEntry>(context, Identifier("ST_IsEmpty"));
-		const auto &func = *entry.functions.GetFunctionByArguments(context, {geom_type});
-
 		std::vector<std::unique_ptr<Expression>> children;
 		children.push_back(std::make_unique<BoundReferenceExpression>(geom_type, 0));
-		auto is_empty_expr = func.Bind(context, std::move(children));
+		auto is_empty_expr =
+		    GetBuiltinScalarFunction(context, "st_isempty", {geom_type})->Bind(context, std::move(children));
 
 		auto is_not_empty_expr =
 		    std::make_unique<BoundOperatorExpression>(ExpressionType::OPERATOR_NOT, LogicalTypeId::BOOLEAN);

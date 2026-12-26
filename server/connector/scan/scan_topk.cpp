@@ -292,7 +292,6 @@ void EnsureIndexSource(duckdb::ClientContext& ctx, const ScanGlobalState& g,
       g.profile.get(),
       MakeIndexSource(ctx, g.Bind(), g.view.manifest,
                       g.lookup_projected_columns, g.projected_types,
-                      g.Bind().columns.ids,
                       const_cast<duckdb::TableFilterSet*>(g.pushed_filters)));
   }
 }

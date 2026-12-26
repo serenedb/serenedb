@@ -227,7 +227,7 @@ AggregateFunctionSet StringAggFun::GetFunctions() {
 	    AggregateFunction::StateInitialize<StringAggState, StringAggFunction>,
 	    StringAggFunction::Update, StringAggFunction::CombineStates,
 	    AggregateFunction::StateFinalize<StringAggState, string_t, StringAggFunction>,
-	    FunctionNullHandling::DEFAULT_NULL_HANDLING, AggregateFunction::NoClusterUpdate(), StringAggBind);
+	    FunctionNullHandling::DEFAULT_NULL_HANDLING, nullptr, StringAggBind);
 
 	string_agg_param.GetSignature().GetParameter(0).SetName("str");
 	string_agg_param.SetSerializeCallback(StringAggSerialize);

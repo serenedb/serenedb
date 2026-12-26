@@ -13,13 +13,11 @@
 #include "iresearch/common/windows.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/logging/file_system_logger.hpp"
-#include "iresearch/logging/log_type.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/client_data.hpp"
-#include "iresearch/main/database.hpp"
+#include "iresearch/main/query_profiler.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/common/windows_util.hpp"
 #include "iresearch/common/operator/multiply.hpp"
-#include "iresearch/logging/log_manager.hpp"
 #include "iresearch/storage/external_file_cache/external_file_cache.hpp"
 
 #include <absl/strings/match.h>
@@ -110,8 +108,7 @@ void FileOpenFlags::Verify() {
 FileSystem::~FileSystem() = default;
 
 FileSystem &FileSystem::GetFileSystem(ClientContext &context) {
-	auto &client_data = ClientData::Get(context);
-	return *client_data.client_file_system;
+	return context.file_system;
 }
 
 bool PathMatched(const std::string &path, const std::string &sub_path) {
@@ -832,18 +829,8 @@ void FileSystem::AbortFileWrite(FileHandle &handle) {
 	handle.Close();
 }
 
-bool FileSystem::HasGlob(const std::string &str) {
-	for (idx_t i = 0; i < str.size(); i++) {
-		switch (str[i]) {
-		case '*':
-		case '?':
-		case '[':
-			return true;
-		default:
-			break;
-		}
-	}
-	return false;
+bool FileSystem::HasGlob(std::string_view path) {
+	return path.find_first_of("*?[") != std::string_view::npos;
 }
 
 std::vector<OpenFileInfo> FileSystem::Glob(const std::string &path, FileOpener *opener) {
@@ -1158,19 +1145,9 @@ FileMetadata FileHandle::Stats() {
 }
 
 void FileHandle::TryAddLogger(FileOpener &opener) {
-	if (flags.DisableLogging()) {
-		return;
-	}
-
-	auto context = opener.TryGetClientContext();
-	if (context && Logger::Get(*context).ShouldLog(FileSystemLogType::NAME, FileSystemLogType::LEVEL)) {
-		logger = context->logger;
-		return;
-	}
-
-	auto database = opener.TryGetDatabase();
-	if (database && Logger::Get(*database).ShouldLog(FileSystemLogType::NAME, FileSystemLogType::LEVEL)) {
-		logger = database->GetLogManager().GlobalLoggerReference();
+	if (!flags.DisableLogging() &&
+	    irs::Runtime::Get().Logs().GetConfig().ShouldLog(FileSystemLogType::NAME, FileSystemLogType::LEVEL)) {
+		logger = Logger::Of(&opener);
 	}
 }
 

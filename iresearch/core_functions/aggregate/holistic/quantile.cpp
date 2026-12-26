@@ -11,6 +11,7 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/aggregate/list_aggregate.hpp"
 #include "iresearch/function/create_sort_key.hpp"
+#include "iresearch/function/function_binder.hpp"
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 
@@ -674,7 +675,7 @@ std::unique_ptr<FunctionData> BindQuantile(BindAggregateFunctionInput &input) {
 // Function definitions
 //===--------------------------------------------------------------------===//
 static bool CanInterpolate(const LogicalType &type) {
-	if (type.HasAlias()) {
+	if (type.Base().IsNamed()) {
 		return false;
 	}
 	switch (type.id()) {
@@ -737,6 +738,7 @@ struct MedianFunction {
 	static std::unique_ptr<FunctionData> Bind(BindAggregateFunctionInput &input) {
 		auto &function = input.GetBoundFunction();
 		auto &arguments = input.GetArguments();
+		FunctionBinder::DropDomain(input.GetClientContext(), arguments[0]);
 		const auto type = arguments[0]->GetReturnType();
 		auto key = CanInterpolate(type) ? nullptr : CollatedQuantileKey(input.GetClientContext(), *arguments[0]);
 		if (key) {

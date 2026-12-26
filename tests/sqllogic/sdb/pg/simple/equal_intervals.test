@@ -234,11 +234,11 @@ statement error
 INSERT INTO unique_spans VALUES ('24 hours', ['1 hour']);
 ----
 db error: ERROR: duplicate key value violates unique constraint "unique_spans_x_key"
-DETAIL: Key (x)=(1 day) already exists.
+DETAIL: Key (x)=(24:00:00) already exists.
 
 
 statement error
 INSERT INTO unique_spans VALUES ('1 hour', ['30 days']);
 ----
 db error: ERROR: duplicate key value violates unique constraint "unique_spans_l_key"
-DETAIL: Key (l)=([1 mon]) already exists.
+DETAIL: Key (l)=([30 days]) already exists.

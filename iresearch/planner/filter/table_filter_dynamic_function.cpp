@@ -122,7 +122,6 @@ ScalarFunction DynamicFilterScalarFun::GetFunction(const LogicalType &input_type
 	func.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
 	func.SetFilterPruneCallback(DynamicFilterScalarFun::FilterPrune);
 	func.SetSerializeCallback(TableFilterFunctionSerialize);
-	func.SetDeserializeCallback(TableFilterFunctionDeserialize);
 	func.SetToStringCallback(TableFilterFunctionToString);
 	return func;
 }

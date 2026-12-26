@@ -410,7 +410,7 @@ std::unique_ptr<FunctionData> BindMedianAbsoluteDeviationDecimal(BindAggregateFu
 AggregateFunctionSet MadFun::GetFunctions() {
 	AggregateFunctionSet mad("mad");
 	AggregateFunction decimal_mad({}, LogicalTypeId::DECIMAL, nullptr, nullptr, nullptr, nullptr, nullptr,
-	                              FunctionNullHandling::DEFAULT_NULL_HANDLING, AggregateFunction::NoClusterUpdate(),
+	                              FunctionNullHandling::DEFAULT_NULL_HANDLING, nullptr,
 	                              BindMedianAbsoluteDeviationDecimal);
 	decimal_mad.GetSignature().AddParameter("x", LogicalTypeId::DECIMAL);
 	mad.AddFunction(decimal_mad);

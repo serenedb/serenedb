@@ -1,6 +1,5 @@
 #include "iresearch/execution/operator/aggregate/physical_ungrouped_aggregate.hpp"
 
-#include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
 #include <algorithm>
 #include "iresearch/common/clustered_aggregate.hpp"
 #include "iresearch/common/enums/debug_verification_mode.hpp"
@@ -738,13 +737,13 @@ ProgressData PhysicalUngroupedAggregate::GetProgress(ClientContext &context, Glo
 
 void VerifyNullHandling(DataChunk &chunk, UngroupedAggregateState &state,
                         const std::vector<std::unique_ptr<Expression>> &aggregates) {
-	if (DBConfigOptions::global_verification_mode != DebugVerificationMode::VERIFY_FUNCTIONS) {
+	if (RuntimeOptions::global_verification_mode != DebugVerificationMode::VERIFY_FUNCTIONS) {
 		return;
 	}
 	for (idx_t aggr_idx = 0; aggr_idx < aggregates.size(); aggr_idx++) {
 		auto &aggr = aggregates[aggr_idx]->Cast<BoundAggregateExpression>();
 		if (state.counts[aggr_idx] == 0 &&
-		    aggr.Function().GetProperties().GetNullHandling() == FunctionNullHandling::DEFAULT_NULL_HANDLING) {
+		    aggr.Function().GetNullHandling() == FunctionNullHandling::DEFAULT_NULL_HANDLING) {
 			// Default is when 0 values go in, NULL comes out
 			UnifiedVectorFormat vdata;
 			chunk.data[aggr_idx].ToUnifiedFormat(vdata);

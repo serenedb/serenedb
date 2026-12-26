@@ -27,7 +27,6 @@
 #include <functional>
 #include <iresearch/index/iterators.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/count/root.hpp>
 #include <iresearch/search/detail/column_collector.hpp>
 #include <iresearch/search/detail/window.hpp>
@@ -40,13 +39,16 @@
 #include <iresearch/utils/bit_utils.hpp>
 #include <limits>
 #include <map>
+#include <memory>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "filter_test_case_base.hpp"
 #include "formats/column/test_cs_helpers.hpp"
 #include "index_dir.hpp"
+#include "tests_param.hpp"
 #include "tests_shared.hpp"
 
 namespace tests {
@@ -121,6 +123,10 @@ inline void ExpectFamilies(const Families& expected, const Families& actual) {
 
 class FamilyIndex {
  public:
+  explicit FamilyIndex(
+    std::shared_ptr<IndexDir> files = MemoryDirectory(nullptr))
+    : _files{std::move(files)} {}
+
   const tests::Reader& Reader() const noexcept { return _reader; }
 
   std::vector<irs::doc_id_t> Docs(const irs::Filter& filter) const {
@@ -277,7 +283,8 @@ class FamilyIndex {
  protected:
   void Open() { _reader = _dir.Read(); }
 
-  IndexDir _dir{TestEnv::MemoryRoot()};
+  std::shared_ptr<IndexDir> _files;
+  IndexDir& _dir = *_files;
 
  private:
   irs::doc_id_t End(size_t segment) const {

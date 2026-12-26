@@ -17114,7 +17114,7 @@
   {
     "query": "\"chicken coo*\"",
     "count": 406,
-    "top_100": 272,
+    "top_100": 331,
     "result_type": "Hash",
     "top_100_result": [
       "e04b9c6e8ac299d477e8c5a189729dac81ed185e8662ec2983565f2977616eb9"

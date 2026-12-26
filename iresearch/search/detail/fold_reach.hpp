@@ -45,4 +45,10 @@ inline bool FoldReachesSegment(doc_id_t docs_count) noexcept {
   return gFoldReach == 0 || gFoldReach >= docs_count;
 }
 
+inline doc_id_t FoldParts(doc_id_t docs_count) noexcept {
+  return FoldReachesSegment(docs_count)
+           ? 1
+           : (docs_count + gFoldReach - 1) / gFoldReach;
+}
+
 }  // namespace irs::detail

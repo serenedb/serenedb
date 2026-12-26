@@ -27,11 +27,14 @@
 #include <limits>
 
 #include "iresearch/search/detail/estimate.hpp"
+#include "iresearch/search/detail/phrase_hits.hpp"
 #include "iresearch/search/detail/phrase_matcher.hpp"
 #include "iresearch/search/queries/phrase_state.hpp"
 #include "iresearch/search/queries/prepared_state_visitor.hpp"
 #include "iresearch/search/queries/query_builder_impl.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
+#include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/lazy.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -59,7 +62,7 @@ class PhraseQuery : public QueryBuilder {
       has_open{absl::c_any_of(this->positions, [](const auto& pos) {
         return pos_limits::IsOpenGap(pos.offs_max);
       })} {
-    uint32_t least = std::numeric_limits<uint32_t>::max();
+    uint64_t least = std::numeric_limits<uint64_t>::max();
     const double docs_count =
       static_cast<double>(std::max<uint64_t>(segment.Docs(), 1));
     double density = 1.0;
@@ -74,7 +77,10 @@ class PhraseQuery : public QueryBuilder {
            ++j) {
         slot += metas[j].docs_count;
       }
-      least = std::min(least, ClampEstimate(slot, segment));
+      if (slot < least) {
+        least = slot;
+        rarest = static_cast<uint32_t>(i);
+      }
       density *=
         std::sqrt(std::min(static_cast<double>(slot), docs_count) / docs_count);
       if (fixed && absl::c_linear_search(metas.first(i), metas[i])) {
@@ -84,7 +90,9 @@ class PhraseQuery : public QueryBuilder {
       leaves += this->state.offsets[i + 1] - this->state.offsets[i];
     }
     _kind = QueryKind::Phrase;
-    _estimate_max = least == std::numeric_limits<uint32_t>::max() ? 0 : least;
+    _estimate_max = least == std::numeric_limits<uint64_t>::max()
+                      ? 0
+                      : ClampEstimate(least, segment);
     _estimate_matches = static_cast<uint32_t>(std::ceil(
       std::sqrt(static_cast<double>(_estimate_max) * docs_count) * density));
     _postings = postings;
@@ -97,6 +105,8 @@ class PhraseQuery : public QueryBuilder {
   Positions positions;
   score_t boost;
   PosAttr::value_t slop{0};
+  uint32_t rarest = 0;
+  duckdb::ClientContext* client = nullptr;
   bool has_intervals;
   bool has_open;
 };
@@ -117,6 +127,15 @@ class PhraseQueryOf
   void Visit(PreparedStateVisitor& visitor, score_t boost) const final {
     visitor.Visit(*this, this->state, boost * this->boost);
   }
+
+  const detail::PhraseHits& Hits() const
+    requires(!Fixed)
+  {
+    return _hits.Get([&] { return detail::ReadPhrase(*this); });
+  }
+
+ private:
+  [[no_unique_address]] utils::Need<!Fixed, Lazy<detail::PhraseHits>> _hits;
 };
 
 extern template class QueryBuilderImpl<FixedPhraseQuery, PhraseQuery>;

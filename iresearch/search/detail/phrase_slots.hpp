@@ -301,6 +301,8 @@ class PhraseSlots {
     return _matcher.FreqBoundOf(freq);
   }
 
+  uint32_t LeastNorm(uint32_t freq) const noexcept { return freq; }
+
   Leaf* BoundLeaf() noexcept {
     if constexpr (kVariadic) {
       return _bound;

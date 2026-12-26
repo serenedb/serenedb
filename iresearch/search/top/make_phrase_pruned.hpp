@@ -53,7 +53,7 @@ Result BuildPrunedPhrase(irs::detail::PhraseKind<M>, const Query& query,
                                       .fetcher = &ctx.fetcher,
                                       .boost = query.Boost()};
     return irs::detail::BuildPhrase<M, true, false, false>(
-      query, [&]<typename Slots>(auto&&... rest) -> Result {
+      query, 0, [&]<typename Slots>(auto&&... rest) -> Result {
         return make.template operator()<Slots>(
           query.Segment(), *query.state.reader, args, ctx.bounds,
           std::forward<decltype(rest)>(rest)...);

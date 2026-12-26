@@ -3,11 +3,8 @@
 #include "iresearch/shell/shell_state.hpp"
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/vector/vector_writer.hpp"
 #include "iresearch/formats/csv_encoder.hpp"
 #include "iresearch/pg/serialize.hpp"
-#include "server/utils/message_buffer.h"
-#include <absl/base/internal/endian.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -93,50 +90,6 @@ private:
 	bool has_next = false;
 };
 
-void RenderText(duckdb::ClientContext &client, duckdb::DataChunk &input, duckdb::DataChunk &output) {
-	constexpr size_t kChunkMin = 4 << 10;
-	constexpr size_t kChunkMax = 1 << 20;
-	irs::pg::SerializationContext context;
-	irs::pg::FillContext(client, context);
-	const auto rows = input.size();
-	const auto columns = input.ColumnCount();
-	const auto types = input.GetTypes();
-	const std::vector<irs::pg::VarFormat> formats(columns, irs::pg::VarFormat::Text);
-	irs::pg::ChunkSerializer serializer{types, formats, context};
-	sdb::message::Buffer buffer{kChunkMin, kChunkMax};
-	serializer.Write(buffer, context, input, 0, rows, {});
-	std::string bytes;
-	const auto chain = buffer.ReleaseChain();
-	for (auto *chunk = chain.head; chunk; chunk = chunk->Next()) {
-		bytes.append(sdb::message::AsChars(chunk->Data(chunk->GetBegin(), chunk->GetEnd())));
-	}
-	struct Cell {
-		size_t at;
-		int32_t length;
-	};
-	std::vector<Cell> cells(rows * columns);
-	size_t at = 0;
-	for (idx_t row = 0; row < rows; ++row) {
-		for (idx_t column = 0; column < columns; ++column) {
-			const auto length = static_cast<int32_t>(absl::big_endian::Load32(bytes.data() + at));
-			at += sizeof(int32_t);
-			cells[column * rows + row] = {at, length};
-			at += length < 0 ? 0 : static_cast<size_t>(length);
-		}
-	}
-	for (idx_t column = 0; column < columns; ++column) {
-		auto text = duckdb::FlatVector::Writer<duckdb::string_t>(output.data[column], rows);
-		for (idx_t row = 0; row < rows; ++row) {
-			const auto &cell = cells[column * rows + row];
-			if (cell.length < 0) {
-				text.WriteNull();
-				continue;
-			}
-			text.WriteValue(duckdb::string_t{bytes.data() + cell.at, static_cast<uint32_t>(cell.length)});
-		}
-	}
-}
-
 class PsqlRenderer : public RowRenderer {
 public:
 	explicit PsqlRenderer(ShellState &state)
@@ -148,8 +101,9 @@ public:
 		auto text = std::make_unique<duckdb::DataChunk>();
 		std::vector<duckdb::LogicalType> types(chunk.ColumnCount(), duckdb::LogicalType::VARCHAR);
 		text->Initialize(duckdb::Allocator::DefaultAllocator(), types);
-		RenderText(*state.conn->context, chunk, *text);
-		text->SetChildCardinality(chunk.size());
+		irs::pg::SerializationContext context;
+		irs::pg::FillContext(*state.conn->context, context);
+		irs::pg::RenderText(context, chunk, *text);
 		text->Flatten();
 		return text;
 	}

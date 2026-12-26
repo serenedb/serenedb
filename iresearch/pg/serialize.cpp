@@ -2285,6 +2285,36 @@ void FillContext(duckdb::ClientContext& client, SerializationContext& context) {
   FillContext(client, context, ReadOutputSettings(client));
 }
 
+void RenderText(SerializationContext& context, const duckdb::DataChunk& input,
+                duckdb::DataChunk& output) {
+  const auto rows = input.size();
+  const auto columns = input.ColumnCount();
+  const std::vector formats(columns, VarFormat::Text);
+  ChunkSerializer serializer{input.GetTypes(), formats, context};
+  duckdb::message::Buffer buffer{4 << 10, 1 << 20};
+  serializer.Write(buffer, context, input, 0, rows, {});
+  std::string bytes;
+  for (const auto piece : buffer.Written()) {
+    bytes.append(reinterpret_cast<const char*>(piece.data()), piece.size());
+  }
+  const auto* at = bytes.data();
+  for (duckdb::idx_t row = 0; row != rows; ++row) {
+    for (duckdb::idx_t column = 0; column != columns; ++column) {
+      const auto size = static_cast<int32_t>(absl::big_endian::Load32(at));
+      at += sizeof(int32_t);
+      auto& text = output.data[column];
+      if (size < 0) {
+        duckdb::FlatVector::SetNull(text, row, true);
+        continue;
+      }
+      duckdb::FlatVector::GetDataMutable<duckdb::string_t>(text)[row] =
+        duckdb::StringVector::AddString(text, at, static_cast<size_t>(size));
+      at += size;
+    }
+  }
+  output.SetChildCardinality(rows);
+}
+
 void SetCopyText(SerializationContext& context, char delim,
                  std::string null_str) {
   context.copy_escaping =

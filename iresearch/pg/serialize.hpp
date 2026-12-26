@@ -238,6 +238,9 @@ class ChunkSerializer {
   duckdb::message::Buffer _scratch{1 << 10, 1 << 20};
 };
 
+void RenderText(SerializationContext& context, const duckdb::DataChunk& input,
+                duckdb::DataChunk& output);
+
 void SetCopyText(SerializationContext& context, char delim,
                  std::string null_str);
 

@@ -100,9 +100,16 @@ duckdb::Vector Keys(duckdb::ClientContext& context, duckdb::Vector& keys,
   if (!KeyIsSentAsText(keys.GetType())) {
     return ArrayOf(keys, count);
   }
-  duckdb::Vector text{duckdb::LogicalType::VARCHAR, count};
-  duckdb::VectorOperations::Cast(context, keys, text, count);
-  return ArrayOf(text, count);
+  irs::pg::SerializationContext serialization;
+  irs::pg::FillContext(context, serialization);
+  duckdb::DataChunk rows;
+  rows.InitializeEmpty({keys.GetType()});
+  rows.data.front().Reference(keys);
+  rows.SetChildCardinality(count);
+  duckdb::DataChunk text;
+  text.Initialize(context, {duckdb::LogicalType::VARCHAR}, count);
+  irs::pg::RenderText(serialization, rows, text);
+  return ArrayOf(text.data.front(), count);
 }
 
 }  // namespace
@@ -282,8 +289,8 @@ PostgresParameters::PostgresParameters(duckdb::ClientContext& context,
       {.oid = types[i], .dimensions = Array{value}.dimensions}, type,
       [](std::string_view, std::string_view) { return nullptr; });
     if (KeepsDigits(parameter, value)) {
-      parameter = duckdb::LogicalType::VARCHAR;
-      type.read = PostgresType::Read::AsText;
+      parameter = value;
+      type = {.read = PostgresType::Read::AsText};
     }
     formats.push_back(WritesAsText(parameter, type)
                         ? irs::pg::VarFormat::Text

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/ts_lexize.h"
+#include "connector/functions/ts_lexize.hpp"
 
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/list_vector.hpp>
@@ -34,13 +34,13 @@
 #include <iresearch/utils/string.hpp>
 #include <magic_enum/magic_enum.hpp>
 
-#include "connector/common.h"
+#include "connector/common.hpp"
 #include "connector/functions/list_token_sink.hpp"
-#include "connector/functions/search.h"
-#include "connector/functions/tokenizer_functions.h"
+#include "connector/functions/search.hpp"
+#include "connector/functions/tokenizer_functions.hpp"
 #include "connector/functions/ts_common.hpp"
-#include "connector/geo_validate.h"
-#include "pg/tsdictionary.h"
+#include "connector/geo_validate.hpp"
+#include "pg/tsdictionary.hpp"
 
 namespace sdb::connector {
 namespace {

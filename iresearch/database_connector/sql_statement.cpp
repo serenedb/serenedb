@@ -127,6 +127,7 @@ class Localizer final {
     Escape escape = Escape::Double;
     bool of_table = false;
     bool truncates_division = false;
+    bool names_trimmed_characters = false;
   };
 
   Localizer(const catalog::RemoteCall& call, Options options) noexcept
@@ -178,6 +179,12 @@ class Localizer final {
         if (_options.truncates_division && function.IsOperator() &&
             function.FunctionName() == "//") {
           function.SetFunctionName(duckdb::Identifier{"/"});
+        }
+        if (_options.names_trimmed_characters &&
+            function.FunctionName() == "trim" &&
+            function.GetArguments().size() == 1) {
+          function.GetArgumentsMutable().emplace_back(
+            duckdb::ConstantExpression::String(" "));
         }
         return;
       }
@@ -335,7 +342,8 @@ class StatementWriter final {
     return {_call,
             {.escape = _dialect.escape,
              .of_table = of_table,
-             .truncates_division = _syntax.truncates_division}};
+             .truncates_division = _syntax.truncates_division,
+             .names_trimmed_characters = _syntax.names_trimmed_characters}};
   }
 
   void Expression(const duckdb::ParsedExpression& expression) {

@@ -68,7 +68,7 @@ using column_internal::BorrowsBlockStrings;
 using column_internal::FetchSegmentRows;
 using enum duckdb::CompressionType;
 
-constexpr uint64_t kTrustedRunBytes = 256 * duckdb::PageResidency::PAGE_SIZE;
+constexpr uint64_t kTrustedRunBytes = 256 * duckdb::PageResidency::kPageSize;
 constexpr size_t kBlocksAhead = 32;
 
 bool BytesInMemory(const duckdb::InputFile& file, uint64_t offset,
@@ -464,7 +464,7 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
       ahead.push_back({.offset = m.file_offset, .size = bytes});
     }
     const auto cost =
-      std::max<uint64_t>(bytes, duckdb::PageResidency::PAGE_SIZE);
+      std::max<uint64_t>(bytes, duckdb::PageResidency::kPageSize);
     if (budget <= cost) {
       break;
     }

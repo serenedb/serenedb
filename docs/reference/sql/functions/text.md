@@ -278,7 +278,7 @@ Converts the `string` to hexadecimal representation. Alias: `to_hex`.
 
 #### `hive_partition_component(name, value)`
 
-Returns the name of the directory that a [Hive partition](../../../data/partitioned-files.md) is stored in, for the partition column `name` and its `value`: `hive_partition_component('year', 2026)` is `year=2026`. The name and the value are encoded as by [`url_encode`](#url_encodestring), and a `NULL` value becomes `__HIVE_DEFAULT_PARTITION__`.
+Returns the name of the directory that a [Hive partition](../../../data/partitioned-files.md) is stored in, for the partition column `name` and its `value`: `hive_partition_component('year', 2026)` is `year=2026`. The name and the value are encoded as by [`url_encode`](#url_encodestring), and a `NULL` value becomes `__HIVE_DEFAULT_PARTITION__`. The first letter of the text `NULL`, in any letter case, is percent-encoded too: `hive_partition_component('city', 'null')` is `city=%6Eull`.
 
 #### `ilike_escape(string, like_specifier, escape_character)`
 

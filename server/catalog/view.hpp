@@ -65,6 +65,14 @@ class CatalogView final {
   const ObjectPtr& HoldingColumn(Oid column) const noexcept {
     return VersionOf(column).HoldingColumn(column);
   }
+  const Object& NewestOf(const Object& object) const noexcept {
+    const auto oid = object.header.oid;
+    if (IsBuiltin(oid) || IsSession(oid)) {
+      return object;
+    }
+    const auto& newest = _newest->Find(oid);
+    return newest ? *newest : object;
+  }
 
   Oid OwnerOf(const Object& object) const noexcept {
     return VersionOf(object.header.oid).OwnerOf(object);

@@ -8,7 +8,7 @@ statement ok
 CREATE TYPE fec_long AS ENUM ('happy', 'ok', 'sad');
 
 statement ok
-CREATE TABLE fec AS SELECT * FROM (VALUES (1, 'sad'::fec_mood, ['sad'::fec_mood]), (2, 'ok', ['ok']), (3, 'happy', ['happy'])) v(id, x, l);
+CREATE TABLE fec AS SELECT * FROM (VALUES (1, 'sad'::fec_mood, ['sad'::fec_mood]), (2, 'ok', ['ok'::fec_mood]), (3, 'happy', ['happy'::fec_mood])) v(id, x, l);
 
 statement error value ok can't be cast to the destination type fec_short
 SELECT x::fec_short FROM fec;

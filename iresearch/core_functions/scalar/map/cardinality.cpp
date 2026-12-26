@@ -1,3 +1,14 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/core_functions/scalar/map_functions.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/common/string_util.hpp"

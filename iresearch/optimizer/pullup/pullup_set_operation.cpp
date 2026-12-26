@@ -1,3 +1,14 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/optimizer/filter_pullup.hpp"
 #include "iresearch/planner/operator/logical_set_operation.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"

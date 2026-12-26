@@ -1,3 +1,14 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2024-2026 Teague Sterling
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/markdown/LICENSE
+///
+/// Copyright holder is Teague Sterling
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/markdown/markdown_reader.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"

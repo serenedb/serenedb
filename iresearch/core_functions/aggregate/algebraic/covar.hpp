@@ -1,13 +1,18 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/core_functions/aggregate/algebraic/covar.hpp
-//
-//
-//===----------------------------------------------------------------------===//
-// COVAR_POP(y,x)
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
+
+// COVAR_POP(y,x)
+
 
 #include "iresearch/core_functions/aggregate/algebraic/batch_moments.hpp"
 

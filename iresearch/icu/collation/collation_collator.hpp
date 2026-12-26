@@ -1,14 +1,18 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// collation_collator.hpp
-//
-// Implementation of the Unicode Collation Algorithm over the Unicode Consortium
-// collation data, generating sort keys that are compatible with ICU.
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
+
+// Implementation of the Unicode Collation Algorithm over the Unicode Consortium
+// collation data, generating sort keys that are compatible with ICU.
 
 #include "iresearch/common/constants.hpp"
 #include <string>

@@ -1,3 +1,16 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
 #include "iresearch/optimizer/rule/arithmetic_simplification.hpp"
 #include "iresearch/optimizer/rule/case_simplification.hpp"
 #include "iresearch/optimizer/rule/concat_flattening.hpp"

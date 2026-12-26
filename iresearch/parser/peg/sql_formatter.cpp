@@ -1,11 +1,15 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// sql_formatter.cpp
-//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
 // SQL pretty-printer that uses the PEG tokenizer for lexical analysis.
-//
-//===----------------------------------------------------------------------===//
 
 #include "iresearch/parser/peg/sql_formatter.hpp"
 

@@ -1,3 +1,14 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2024-2026 Teague Sterling
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/markdown/LICENSE
+///
+/// Copyright holder is Teague Sterling
+////////////////////////////////////////////////////////////////////////////////
+
 #pragma once
 
 // VENDORED COPY -- do not edit by hand without re-syncing from upstream.

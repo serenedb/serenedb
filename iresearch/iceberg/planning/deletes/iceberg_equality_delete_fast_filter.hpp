@@ -1,9 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB - iceberg
-//
-// planning/deletes/iceberg_equality_delete_fast_filter.hpp
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 

@@ -1,12 +1,16 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// parquet_rle_bp_decoder.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
+
 #include "iresearch/parquet/decode_utils.hpp"
 #include "iresearch/parquet/resizable_buffer.hpp"
 

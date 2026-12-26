@@ -1,14 +1,18 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// shell_manual.hpp
-//
-// Renders a "manual page" for a SQL function - a header with the schema/name/type, then numbered
-// signatures and deduplicated Description and Examples sections. Used by the `.manual` command.
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
+
+// Renders a "manual page" for a SQL function - a header with the schema/name/type, then numbered
+// signatures and deduplicated Description and Examples sections. Used by the `.manual` command.
 
 #include "iresearch/shell/shell_state.hpp"
 #include <functional>

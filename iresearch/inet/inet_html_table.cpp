@@ -1,3 +1,14 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
 /* ANSI-C code produced by gperf version 3.0.3 */
 /* Command-line: /Library/Developer/CommandLineTools/usr/bin/gperf -L ANSI-C  */
 /* Computed positions: -k'1-8,12,14' */

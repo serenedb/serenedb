@@ -1,8 +1,16 @@
-//===--------------------------------------------------------------------===//
-// boolean_operators.cpp
-// Description: This file contains the implementation of the boolean
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+// This file contains the implementation of the boolean
 // operations AND OR !
-//===--------------------------------------------------------------------===//
 
 #include "iresearch/common/vector_operations/unary_executor.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"

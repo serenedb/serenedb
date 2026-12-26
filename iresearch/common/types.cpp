@@ -1439,8 +1439,10 @@ LogicalType LogicalType::WithBases() const {
 	if (!TypeVisitor::Contains(*this, [](const LogicalType &type) { return type.HasBase(); })) {
 		return *this;
 	}
-	return TypeVisitor::VisitReplace(
-	    *this, [](const LogicalType &type) { return type.HasBase() ? type.Base().WithBases() : type; });
+	if (IsNamed()) {
+		return HasBase() ? Base().WithBases() : *this;
+	}
+	return TypeVisitor::ReplaceChildren(*this, [](const LogicalType &child) { return child.WithBases(); });
 }
 
 LogicalType LogicalType::WithoutName() const {

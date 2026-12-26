@@ -192,7 +192,7 @@ static void ShreddedVectorReference(const Vector &source, Vector &result, idx_t 
 		return;
 	}
 	// for primitive types we can directly reference the input
-	result.Reference(source);
+	result.Reinterpret(source);
 }
 
 static bool TryToShreddedCast(Vector &source, Vector &result, idx_t count, CastParameters &parameters) {

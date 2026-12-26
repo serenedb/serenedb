@@ -28,8 +28,11 @@ class GroupingSetTable {
 
   std::unique_ptr<GroupedAggregateHashTable> CreateHT(
     ClientContext& context, const idx_t capacity, const idx_t radix_bits) const;
+  void InitializeLayout();
   std::shared_ptr<TupleDataLayout> GetLayoutPtr() const;
   const TupleDataLayout& GetLayout() const;
+  std::vector<column_t> ReadGroupColumns() const;
+  bool CountsGroups() const;
   std::vector<LogicalType> ScanChunkTypes() const;
   void PopulateOutput(DataChunk& scan_chunk, DataChunk& chunk) const;
 
@@ -50,6 +53,7 @@ class GroupingSetTable {
 
  private:
   void SetGroupingValues();
+  std::vector<LogicalType> StoredGroupTypes() const;
 
   std::shared_ptr<TupleDataLayout> layout_ptr;
 };

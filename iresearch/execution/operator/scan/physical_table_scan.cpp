@@ -21,6 +21,7 @@
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/execution/physical_table_scan_enum.hpp"
+#include "iresearch/logging/log_manager.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/utils/down_cast.hpp"
@@ -124,8 +125,12 @@ class TableScanGlobalSourceState : public GlobalSourceState {
     input.partition_info = &partition_info;
     input.scope = op.scope.get();
     input.row_limit = op.row_limit;
+    input.repeats_matter = op.repeats_matter;
+    input.distinct_limit = op.distinct_limit;
     global_state = op.function.init_global(context, input);
     max_threads = global_state ? global_state->MaxThreads() : 0;
+    DUCKDB_LOG(context, PhysicalOperatorLogType, op, "PhysicalTableScan",
+               "Open", {{"threads", absl::StrCat(max_threads)}});
   }
 };
 

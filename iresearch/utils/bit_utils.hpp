@@ -94,6 +94,19 @@ IRS_FORCE_INLINE void ForEachSetBit(uint64_t word, Visit&& visit) {
   }
 }
 
+inline IRS_FORCE_INLINE uint64_t CompressBits(uint64_t bits,
+                                              uint64_t mask) noexcept {
+#ifdef __BMI2__
+  return _pext_u64(bits, mask);
+#else
+  uint64_t packed = 0;
+  ForEachSetBit(bits & mask, [&](uint32_t bit) {
+    packed |= uint64_t{1} << std::popcount(mask & ((uint64_t{1} << bit) - 1));
+  });
+  return packed;
+#endif
+}
+
 inline constexpr size_t kHarleySealWords = 256;
 
 #ifdef __AVX2__

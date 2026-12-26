@@ -11,6 +11,7 @@
 
 #include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -1266,9 +1267,26 @@ InsertionOrderPreservingMap<std::string> PhysicalHashAggregate::ParamsToString()
   InsertionOrderPreservingMap<std::string> result;
   auto& groups = grouped_aggregate_data.groups;
   auto& aggregates = grouped_aggregate_data.aggregates;
-  result["Groups"] = absl::StrJoin(groups, "\n", ExpressionNameFormatter());
+  auto group_names = absl::StrJoin(groups, "\n", ExpressionNameFormatter());
+  result["Groups"] = group_names;
   result["Aggregates"] =
     absl::StrJoin(aggregates, "\n", AggregateNameFormatter());
+  if (absl::c_all_of(groupings, [](const auto& grouping) {
+        return grouping.Table().CountsGroups();
+      })) {
+    result["Counted Groups"] = std::move(group_names);
+  } else {
+    std::vector<const Expression*> unread;
+    for (idx_t i = 0; i < groups.size(); i++) {
+      if (!grouped_aggregate_data.ReadsGroup(i)) {
+        unread.push_back(groups[i].get());
+      }
+    }
+    if (!unread.empty()) {
+      result["Unread Groups"] =
+        absl::StrJoin(unread, "\n", ExpressionNameFormatter());
+    }
+  }
   for (auto& grouping : groupings) {
     grouping.Visit([&](const auto& table) { table.AddParams(result); });
   }

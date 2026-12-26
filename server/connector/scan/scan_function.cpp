@@ -323,6 +323,11 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
 
   ClassifyColumnstoreProjections(*state, bind_data);
   state->shape = DecideShape(*state, ss);
+  state->skips_repeats =
+    !input.repeats_matter && !state->sampling.do_system_sample &&
+    !state->NumbersRows() &&
+    state->doc_address_output_idx == duckdb::DConstants::INVALID_INDEX;
+  state->distinct_limit = input.distinct_limit;
 
   if (state->shape == ScanShape::TsDict) {
     const auto& out = state->output_projection_ids;

@@ -1,0 +1,455 @@
+control substitution on
+
+statement ok
+SET threads = 1
+
+statement ok
+CREATE TABLE rep_null_runs (
+  id INTEGER, one INTEGER USING COMPRESSION rle, lead BIGINT USING COMPRESSION rle, own SMALLINT USING COMPRESSION rle_lz4,
+  many INTEGER USING COMPRESSION rle, d INTEGER USING COMPRESSION dict, wide UUID USING COMPRESSION dict,
+  k TEXT USING COMPRESSION dict_fsst, same INTEGER, none INTEGER USING COMPRESSION rle, t TEXT,
+  r INTEGER USING COMPRESSION rle, s BIGINT USING COMPRESSION rle
+) WITH (compaction_interval = 0, row_group_size = 16384)
+
+statement ok
+CREATE TABLE rep_null_rows (
+  id INTEGER, one INTEGER USING COMPRESSION uncompressed, lead BIGINT USING COMPRESSION uncompressed,
+  own SMALLINT USING COMPRESSION uncompressed, many INTEGER USING COMPRESSION uncompressed,
+  d INTEGER USING COMPRESSION uncompressed, wide UUID USING COMPRESSION uncompressed, k TEXT USING COMPRESSION uncompressed,
+  same INTEGER USING COMPRESSION uncompressed, none INTEGER USING COMPRESSION uncompressed, t TEXT USING COMPRESSION uncompressed,
+  r INTEGER USING COMPRESSION uncompressed, s BIGINT USING COMPRESSION uncompressed
+) WITH (compaction_interval = 0, row_group_size = 16384)
+
+foreach table rep_null_runs rep_null_rows
+
+statement count 65536
+INSERT INTO ${table}
+SELECT i, CASE WHEN i NOT IN (5, 40000) THEN i // 20 END, CASE WHEN i % 16384 >= 100 THEN i::BIGINT // 50 * 1000003 END,
+  CASE WHEN i // 64 % 9 <> 4 THEN i // 64 % 300 END, CASE WHEN i % 30 <> 3 THEN i // 30 END,
+  CASE WHEN i % 1000 <> 7 THEN i % 700 * 1000 END, CASE WHEN i % 5000 <> 1 THEN md5((i % 40)::TEXT)::UUID END,
+  CASE WHEN i % 3000 <> 2 THEN 'a text of the column k, number ' || i % 700 END, CASE WHEN i % 3 <> 0 THEN 42 END,
+  CASE WHEN i // 16384 <> 1 THEN i // 100 END, CASE WHEN i // 16384 <> 2 THEN 'one text' END, i // 40, i::BIGINT // 100 * 1000003
+FROM generate_series(0, 65535) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) ${table}
+
+endloop
+
+query
+SELECT column_name, string_agg(DISTINCT compression, ',' ORDER BY compression) AS compression
+FROM pragma_storage_info('rep_null_runs')
+WHERE segment_type <> 'VALIDITY'
+GROUP BY column_name ORDER BY column_name
+----
+column_name	compression
+d	DICT
+id	BitPacking
+k	DICT_FSST
+lead	RLE
+many	RLE
+none	Constant,RLE
+one	RLE
+own	RLE_LZ4
+r	RLE
+s	RLE
+same	Constant
+t	Constant
+wide	DICT
+
+statement ok
+SET profiling_renderer_settings = {'deterministic': true}
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT one FROM rep_null_runs
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    PROJECTION (est=65536, rows=3278, time=0.000000s) Projections: CAST(#0 AS INTEGER)
+      HASH_GROUP_BY (est=65536, rows=3278, time=0.000000s) Groups: #0
+        PROJECTION (est=65536, rows=3282, time=0.000000s) Projections: CAST(one AS SMALLINT)
+          TABLE_SCAN (est=65536, rows=3282, time=0.000000s) Table: rep_null_runs; Projections: one
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT lead FROM rep_null_runs
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    PROJECTION (est=65536, rows=1307, time=0.000000s) Projections: CAST(#0 AS BIGINT)
+      HASH_GROUP_BY (est=65536, rows=1307, time=0.000000s) Groups: #0
+        PROJECTION (est=65536, rows=1310, time=0.000000s) Projections: CAST(lead AS INTEGER)
+          TABLE_SCAN (est=65536, rows=1310, time=0.000000s) Table: rep_null_runs; Projections: lead
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT many FROM rep_null_runs
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    PROJECTION (est=65536, rows=2186, time=0.000000s) Projections: CAST(#0 AS INTEGER)
+      HASH_GROUP_BY (est=65536, rows=2186, time=0.000000s) Groups: #0
+        PROJECTION (est=65536, rows=2192, time=0.000000s) Projections: CAST(many AS SMALLINT)
+          TABLE_SCAN (est=65536, rows=2192, time=0.000000s) Table: rep_null_runs; Projections: many
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT d FROM rep_null_runs
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    HASH_GROUP_BY (est=65536, rows=701, time=0.000000s) Groups: #0
+      TABLE_SCAN (est=65536, rows=2804, time=0.000000s) Table: rep_null_runs; Projections: d
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT wide FROM rep_null_runs
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    HASH_GROUP_BY (est=65536, rows=41, time=0.000000s) Groups: #0
+      TABLE_SCAN (est=65536, rows=164, time=0.000000s) Table: rep_null_runs; Projections: wide
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT same FROM rep_null_runs
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    PROJECTION (est=65536, rows=2, time=0.000000s) Projections: CAST(#0 AS INTEGER)
+      HASH_GROUP_BY (est=65536, rows=2, time=0.000000s) Groups: #0
+        PROJECTION (est=65536, rows=8, time=0.000000s) Projections: CAST(same AS TINYINT)
+          TABLE_SCAN (est=65536, rows=8, time=0.000000s) Table: rep_null_runs; Projections: same
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT none FROM rep_null_runs
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    PROJECTION (est=65536, rows=494, time=0.000000s) Projections: CAST(#0 AS INTEGER)
+      HASH_GROUP_BY (est=65536, rows=494, time=0.000000s) Groups: #0
+        PROJECTION (est=65536, rows=495, time=0.000000s) Projections: CAST(none AS SMALLINT)
+          TABLE_SCAN (est=65536, rows=495, time=0.000000s) Table: rep_null_runs; Projections: none
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT one, r FROM rep_null_runs
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    PROJECTION (est=65536, rows=3279, time=0.000000s) Projections: CAST(#0 AS INTEGER), CAST(#1 AS INTEGER)
+      HASH_GROUP_BY (est=65536, rows=3279, time=0.000000s) Groups: #0, #1
+        PROJECTION (est=65536, rows=3286, time=0.000000s) Projections: CAST(one AS SMALLINT), CAST(r AS SMALLINT)
+          TABLE_SCAN (est=65536, rows=3286, time=0.000000s) Table: rep_null_runs; Projections: one, r
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT many, s FROM rep_null_runs
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    PROJECTION (est=65536, rows=3278, time=0.000000s) Projections: CAST(#0 AS INTEGER), CAST(#1 AS BIGINT)
+      HASH_GROUP_BY (est=65536, rows=3278, time=0.000000s) Groups: #0, #1
+        PROJECTION (est=65536, rows=6997, time=0.000000s) Projections: CAST(many AS SMALLINT), CAST(s AS INTEGER)
+          TABLE_SCAN (est=65536, rows=6997, time=0.000000s) Table: rep_null_runs; Projections: many, s
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT none, t FROM rep_null_runs
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    PROJECTION (est=65536, rows=495, time=0.000000s) Projections: CAST(#0 AS INTEGER), __internal_decompress_string(#1)
+      HASH_GROUP_BY (est=65536, rows=495, time=0.000000s) Groups: #0, #1
+        PROJECTION (est=65536, rows=498, time=0.000000s) Projections: CAST(none AS SMALLINT), __internal_compress_string_uhugeint(t)
+          TABLE_SCAN (est=65536, rows=498, time=0.000000s) Table: rep_null_runs; Projections: none, t
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT same, r FROM rep_null_runs
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    PROJECTION (est=65536, rows=3278, time=0.000000s) Projections: CAST(#0 AS INTEGER), CAST(#1 AS INTEGER)
+      HASH_GROUP_BY (est=65536, rows=3278, time=0.000000s) Groups: #0, #1
+        PROJECTION (est=65536, rows=65536, time=0.000000s) Projections: CAST(same AS TINYINT), CAST(r AS SMALLINT)
+          TABLE_SCAN (est=65536, rows=65536, time=0.000000s) Table: rep_null_runs; Projections: same, r
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+statement ok
+RESET profiling_renderer_settings
+
+foreach table rep_null_runs rep_null_rows
+
+query
+SELECT count(*) AS n, count(one) AS not_null, sum(one) AS one, min(one) AS low, max(one) AS high FROM (SELECT DISTINCT one FROM ${table})
+----
+n	not_null	one	low	high
+3278	3277	5367726	0	3276
+
+query
+SELECT count(*) AS n, count(lead) AS not_null, sum(lead) AS lead, min(lead) AS low FROM (SELECT DISTINCT lead FROM ${table})
+----
+n	not_null	lead	low
+1307	1306	856738570208	2000006
+
+query
+SELECT count(*) AS n, count(own) AS not_null, sum(own) AS own, min(own) AS low FROM (SELECT DISTINCT own FROM ${table})
+----
+n	not_null	own	low
+301	300	44850	0
+
+query
+SELECT count(*) AS n, count(many) AS not_null, sum(many) AS many, max(many) AS high FROM (SELECT DISTINCT many FROM ${table})
+----
+n	not_null	many	high
+2186	2185	2386020	2184
+
+query
+SELECT count(*) AS n, count(d) AS not_null, sum(d) AS d, max(d) AS high FROM (SELECT DISTINCT d FROM ${table})
+----
+n	not_null	d	high
+701	700	244650000	699000
+
+query
+SELECT count(*) AS n, count(wide) AS not_null, min(wide) AS low, max(wide) AS high FROM (SELECT DISTINCT wide FROM ${table})
+----
+n	not_null	low	high
+41	40	02e74f10-e032-7ad8-68d1-38f2b4fdd6f0	eccbc87e-4b5c-e2fe-2830-8fd9f2a7baf3
+
+query
+SELECT count(*) AS n, count(k) AS not_null, min(k) AS low, max(k) AS high FROM (SELECT DISTINCT k FROM ${table})
+----
+n	not_null	low	high
+701	700	a text of the column k, number 0	a text of the column k, number 99
+
+query
+SELECT DISTINCT same FROM ${table} ORDER BY same
+----
+same
+42
+NULL
+
+query
+SELECT count(*) AS n, count(none) AS not_null, sum(none) AS none FROM (SELECT DISTINCT none FROM ${table})
+----
+n	not_null	none
+494	493	174905
+
+query
+SELECT DISTINCT t FROM ${table} ORDER BY t
+----
+t
+one text
+NULL
+
+query
+SELECT count(DISTINCT one) AS one, count(DISTINCT lead) AS lead, count(DISTINCT own) AS own, count(DISTINCT many) AS many,
+  count(DISTINCT d) AS d, count(DISTINCT wide) AS wide, count(DISTINCT k) AS k, count(DISTINCT same) AS same,
+  count(DISTINCT none) AS none, count(DISTINCT t) AS t
+FROM ${table}
+----
+one	lead	own	many	d	wide	k	same	none	t
+3277	1306	300	2185	700	40	700	1	493	1
+
+query
+SELECT count(*) AS n, count(one) AS one, count(r) AS r, sum(one) AS one_sum, sum(r) AS r_sum FROM (SELECT DISTINCT one, r FROM ${table})
+----
+n	one	r	one_sum	r_sum
+3279	3277	3279	5367726	2684044
+
+query
+SELECT count(*) AS n, count(many) AS many, sum(many) AS many_sum, sum(s) AS s_sum FROM (SELECT DISTINCT many, s FROM ${table})
+----
+n	many	many_sum	s_sum
+3278	2622	2863225	1072893218670
+
+query
+SELECT count(*) AS n, count(lead) AS lead, count(own) AS own, count(one) AS one, sum(lead) AS lead_sum, sum(own) AS own_sum
+FROM (SELECT DISTINCT lead, own, one FROM ${table})
+----
+n	lead	own	one	lead_sum	own_sum
+4752	4724	4222	4750	3098037294084	586172
+
+query
+SELECT none, t, count(*) AS n FROM (SELECT DISTINCT none, t, s FROM ${table}) WHERE none IS NULL OR none % 100 = 3 OR t IS NULL
+GROUP BY none, t ORDER BY none NULLS FIRST LIMIT 4
+----
+none	t	n
+NULL	one text	165
+3	one text	1
+103	one text	1
+327	NULL	1
+
+query
+SELECT count(*) AS n, count(same) AS same, sum(r) AS r FROM (SELECT DISTINCT same, r FROM ${table})
+----
+n	same	r
+3278	1639	2684682
+
+query
+SELECT count(*) AS n, count(k) AS k, count(own) AS own FROM (SELECT DISTINCT k, own FROM ${table})
+----
+n	k	own
+58941	58921	58240
+
+query
+SELECT count(*) AS n FROM generate_series(0, 4000) x(v) WHERE NOT EXISTS (SELECT 1 FROM ${table} WHERE one = v)
+----
+n
+724
+
+query
+SELECT count(*) AS n FROM generate_series(0, 4000) x(v) WHERE v NOT IN (SELECT one FROM ${table})
+----
+n
+0
+
+query
+SELECT count(*) AS n FROM generate_series(0, 4000) x(v) WHERE v NOT IN (SELECT r FROM ${table})
+----
+n
+2362
+
+statement count 1
+DELETE FROM ${table} WHERE id = 5
+
+query
+SELECT count(*) AS n, count(one) AS not_null FROM (SELECT DISTINCT one FROM ${table})
+----
+n	not_null
+3278	3277
+
+statement count 1
+DELETE FROM ${table} WHERE id = 40000
+
+query
+SELECT count(*) AS n, count(one) AS not_null FROM (SELECT DISTINCT one FROM ${table})
+----
+n	not_null
+3277	3277
+
+query
+SELECT count(*) AS n, count(one) AS one, sum(r) AS r FROM (SELECT DISTINCT one, r FROM ${table})
+----
+n	one	r
+3277	3277	2683044
+
+statement count 22
+DELETE FROM ${table} WHERE k IS NULL
+
+statement ok
+VACUUM (COMPACT_TABLE) ${table}
+
+query
+SELECT count(*) AS n, count(one) AS one, count(DISTINCT k) AS k, sum(r) AS r FROM (SELECT DISTINCT one, r, k FROM ${table})
+----
+n	one	k	r
+65512	65512	700	53636003
+
+query
+SELECT count(*) AS n, count(k) AS k FROM (SELECT DISTINCT k FROM ${table})
+----
+n	k
+700	700
+
+endloop
+
+statement ok
+CREATE TABLE rep_wide_runs (
+  a INTEGER USING COMPRESSION rle, b INTEGER USING COMPRESSION rle, c INTEGER USING COMPRESSION rle, d BIGINT USING COMPRESSION rle,
+  e BIGINT USING COMPRESSION rle, f SMALLINT USING COMPRESSION rle, g INTEGER USING COMPRESSION rle, h INTEGER USING COMPRESSION rle,
+  i DOUBLE PRECISION USING COMPRESSION rle, j DATE USING COMPRESSION rle, k1 INTEGER, k2 TEXT, k3 BIGINT, k4 INTEGER, k5 TEXT
+) WITH (compaction_interval = 0, row_group_size = 65536)
+
+statement ok
+CREATE TABLE rep_wide_rows (
+  a INTEGER USING COMPRESSION uncompressed, b INTEGER USING COMPRESSION uncompressed, c INTEGER USING COMPRESSION uncompressed,
+  d BIGINT USING COMPRESSION uncompressed, e BIGINT USING COMPRESSION uncompressed, f SMALLINT USING COMPRESSION uncompressed,
+  g INTEGER USING COMPRESSION uncompressed, h INTEGER USING COMPRESSION uncompressed,
+  i DOUBLE PRECISION USING COMPRESSION uncompressed, j DATE USING COMPRESSION uncompressed,
+  k1 INTEGER USING COMPRESSION uncompressed, k2 TEXT USING COMPRESSION uncompressed, k3 BIGINT USING COMPRESSION uncompressed,
+  k4 INTEGER USING COMPRESSION uncompressed, k5 TEXT USING COMPRESSION uncompressed
+) WITH (compaction_interval = 0, row_group_size = 65536)
+
+foreach table rep_wide_runs rep_wide_rows
+
+statement count 150000
+INSERT INTO ${table}
+SELECT x // 100, (x + 5) // 100, (x + 12) // 100, (x + 21) // 150, (x + 40) // 150, (x + 41) // 300, (x + 70) // 700, x // 9000,
+  (x + 99) // 100 / 4.0, DATE '2020-02-02' + (x + 3) // 1000, 7, 'one long text that is the same in every row', 1000000000007,
+  x // 65536, CASE WHEN x < 65536 THEN 'first' END
+FROM generate_series(0, 149999) t(x)
+
+statement ok
+VACUUM (FLUSH_TABLE) ${table}
+
+query
+SELECT count(*) AS n, sum(a) AS a, sum(b) AS b, sum(c) AS c, sum(d) AS d, sum(e) AS e, sum(f) AS f, sum(g) AS g, sum(h) AS h, sum(i) AS i,
+  min(j) AS low, max(j) AS high, sum(k1) AS k1, sum(length(k2)) AS k2, max(k3) AS k3, sum(k4) AS k4, count(k5) AS k5
+FROM (SELECT DISTINCT a, b, c, d, e, f, g, h, i, j, k1, k2, k3, k4, k5 FROM ${table})
+----
+n	a	b	c	d	e	f	g	h	i	low	high	k1	k2	k3	k4	k5
+8866	6648136	6649786	6651286	4431974	4432975	2215141	946723	69520	1663875.5	2020-02-02	2020-07-01	62062	381238	1000000000007	6115	3872
+
+query
+SELECT count(*) AS n, sum(k1 + k4) AS k, count(k5) AS k5 FROM (SELECT DISTINCT k1, k2, k3, k4, k5 FROM ${table})
+----
+n	k	k5
+3	24	1
+
+endloop
+
+statement ok
+SET profiling_renderer_settings = {'deterministic': true}
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT count(*) FROM (SELECT DISTINCT k1, k2, k3, k4, k5 FROM rep_wide_runs)
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      PROJECTION (est=149999, rows=3, time=0.000000s) Projections: CAST(#0 AS INTEGER), #1, __internal_decompress_integral_bigint(#2, 1000000000007), CAST(#3 AS INTEGER), __internal_decompress_string(#4)
+        HASH_GROUP_BY (est=150000, rows=3, time=0.000000s) Groups: #0, #1, #2, #3, #4; Unread Groups: #0, #1, #2, #3, #4
+          PROJECTION (est=150000, rows=8, time=0.000000s) Projections: CAST(k1 AS TINYINT), k2, __internal_compress_integral_utinyint(k3, 1000000000007), CAST(k4 AS TINYINT), __internal_compress_string_ubigint(k5)
+            TABLE_SCAN (est=150000, rows=8, time=0.000000s) Table: rep_wide_runs; Projections: k1, k2, k3, k4, k5
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT count(*) FROM (SELECT DISTINCT a, b, c, d, k1 FROM rep_wide_runs)
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      PROJECTION (est=149999, rows=5500, time=0.000000s) Projections: CAST(#0 AS INTEGER), CAST(#1 AS INTEGER), CAST(#2 AS INTEGER), CAST(#3 AS BIGINT), CAST(#4 AS INTEGER)
+        HASH_GROUP_BY (est=150000, rows=5500, time=0.000000s) Groups: #0, #1, #2, #3, #4; Unread Groups: #0, #1, #2, #3, #4
+          PROJECTION (est=150000, rows=5506, time=0.000000s) Projections: CAST(a AS SMALLINT), CAST(b AS SMALLINT), CAST(c AS SMALLINT), CAST(d AS SMALLINT), CAST(k1 AS TINYINT)
+            TABLE_SCAN (est=150000, rows=5506, time=0.000000s) Table: rep_wide_runs; Projections: a, b, c, d, k1
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1

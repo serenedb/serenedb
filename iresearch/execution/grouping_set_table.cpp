@@ -11,6 +11,7 @@
 
 #include "iresearch/execution/grouping_set_table.hpp"
 
+#include "iresearch/common/types/row/key_type_axis.hpp"
 #include "iresearch/common/vector/constant_vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
@@ -36,13 +37,16 @@ GroupingSetTable::GroupingSetTable(GroupingSet& grouping_set_p,
     group_types.push_back(op.group_types[entry]);
   }
   SetGroupingValues();
+  InitializeLayout();
+}
 
-  auto group_types_copy = group_types;
-  group_types_copy.emplace_back(LogicalType::HASH);
+void GroupingSetTable::InitializeLayout() {
+  auto types = StoredGroupTypes();
+  types.emplace_back(LogicalType::HASH);
 
   auto layout = std::make_shared<TupleDataLayout>();
   auto aggregate_objects = AggregateObject::CreateAggregateObjects(op.bindings);
-  layout->Initialize(std::move(group_types_copy), std::move(aggregate_objects),
+  layout->Initialize(std::move(types), std::move(aggregate_objects),
                      group_validity);
   layout_ptr = std::move(layout);
 }
@@ -74,8 +78,37 @@ const TupleDataLayout& GroupingSetTable::GetLayout() const {
   return *layout_ptr;
 }
 
+std::vector<column_t> GroupingSetTable::ReadGroupColumns() const {
+  std::vector<column_t> columns;
+  column_t column = 0;
+  for (const auto group : grouping_set) {
+    if (op.ReadsGroup(group)) {
+      columns.push_back(column);
+    }
+    column++;
+  }
+  return columns;
+}
+
+bool GroupingSetTable::CountsGroups() const {
+  return grouping_set.size() == 1 && op.aggregates.empty() &&
+         !op.group_reads.empty() && !op.group_limit.limit.IsValid() &&
+         op.group_reads[*grouping_set.begin()] != GroupRead::VALUES &&
+         HashIdentifiedTypes::Contains(group_types[0].InternalType());
+}
+
+std::vector<LogicalType> GroupingSetTable::StoredGroupTypes() const {
+  const bool stores_hash_only =
+    CountsGroups() &&
+    group_validity == TupleDataValidityType::CANNOT_HAVE_NULL_VALUES;
+  return stores_hash_only ? std::vector<LogicalType>() : group_types;
+}
+
 std::vector<LogicalType> GroupingSetTable::ScanChunkTypes() const {
-  auto types = group_types;
+  std::vector<LogicalType> types;
+  for (const auto column : ReadGroupColumns()) {
+    types.push_back(group_types[column]);
+  }
   types.insert(types.end(), op.aggregate_return_types.begin(),
                op.aggregate_return_types.end());
   return types;
@@ -84,8 +117,8 @@ std::vector<LogicalType> GroupingSetTable::ScanChunkTypes() const {
 std::unique_ptr<GroupedAggregateHashTable> GroupingSetTable::CreateHT(
   ClientContext& context, const idx_t capacity, const idx_t radix_bits) const {
   return std::make_unique<GroupedAggregateHashTable>(
-    context, BufferAllocator::Get(context), group_types, op.payload_types,
-    op.bindings, capacity, radix_bits, group_validity);
+    context, BufferAllocator::Get(context), StoredGroupTypes(),
+    op.payload_types, op.bindings, capacity, radix_bits, group_validity);
 }
 
 void GroupingSetTable::PopulateGroupChunk(DataChunk& group_chunk,
@@ -114,7 +147,11 @@ void GroupingSetTable::PopulateOutput(DataChunk& scan_chunk,
                                       DataChunk& chunk) const {
   idx_t chunk_index = 0;
   for (auto& entry : grouping_set) {
-    chunk.data[entry].Reference(scan_chunk.data[chunk_index++]);
+    if (op.ReadsGroup(entry)) {
+      chunk.data[entry].Reference(scan_chunk.data[chunk_index++]);
+    } else {
+      ConstantVector::SetNull(chunk.data[entry], count_t(scan_chunk.size()));
+    }
   }
   for (auto null_group : null_groups) {
     ConstantVector::SetNull(chunk.data[null_group], count_t(scan_chunk.size()));
@@ -122,7 +159,7 @@ void GroupingSetTable::PopulateOutput(DataChunk& scan_chunk,
   D_ASSERT(grouping_set.size() + null_groups.size() == op.GroupCount());
   for (idx_t col_idx = 0; col_idx < op.aggregates.size(); col_idx++) {
     chunk.data[op.GroupCount() + col_idx].Reference(
-      scan_chunk.data[group_types.size() + col_idx]);
+      scan_chunk.data[chunk_index++]);
   }
   D_ASSERT(op.grouping_functions.size() == grouping_values.size());
   for (idx_t i = 0; i < op.grouping_functions.size(); i++) {

@@ -1,0 +1,108 @@
+control substitution on
+
+statement ok
+SET threads = 4
+
+query
+SELECT count(*) AS groups, count(DISTINCT g) AS different_groups, sum(c) AS counted_rows
+FROM (
+  SELECT i // 100 AS g, count(*) AS c
+  FROM (SELECT unnest(generate_series(0, 1499999)) AS i)
+  GROUP BY g
+  HAVING count(*) > 0
+)
+----
+groups	different_groups	counted_rows
+15000	15000	1500000
+
+query
+SELECT CASE WHEN i < 1200000 THEN i // 100 ELSE 20000 + (i - 1200000) // 3000 END AS g, count(*) AS c
+FROM (SELECT unnest(generate_series(0, 1499999)) AS i)
+GROUP BY g
+ORDER BY c DESC, g
+LIMIT 3
+----
+g	c
+20000	3000
+20001	3000
+20002	3000
+
+statement ok
+SET threads = 1
+
+statement ok
+CREATE TABLE gls_late AS
+SELECT CASE WHEN i % 122880 < 30000 THEN i ELSE i % 1000 END AS x, i FROM generate_series(0, 1966079) t(i)
+
+statement ok
+CREATE TABLE gls_early AS SELECT x, i FROM gls_late ORDER BY i // 122880, i DESC
+
+statement ok
+SET threads = 4
+
+foreach table gls_late gls_early
+
+query
+SELECT count(DISTINCT x) AS n FROM ${table}
+----
+n
+480000
+
+query
+SELECT count(*) AS groups, sum(c) AS counted_rows, max(c) AS most, sum(s) AS sum
+FROM (SELECT x, count(*) AS c, sum(i) AS s FROM ${table} GROUP BY x)
+----
+groups	counted_rows	most	sum
+480000	1966080	1488	1932734300160
+
+query
+SELECT x, count(*) AS c, min(i) AS first, max(i) AS last FROM ${table} GROUP BY x ORDER BY c DESC, x LIMIT 3
+----
+x	c	first	last
+0	1488	0	1966000
+1	1488	1	1966001
+2	1488	2	1966002
+
+endloop
+
+statement ok
+SET threads = 1
+
+statement ok
+CREATE TABLE gls_filtered AS
+SELECT i, i // 20 * 7 AS r, CASE WHEN i // 20 % 9 <> 3 THEN (i // 20)::BIGINT * 1000003 END AS n, 'key ' || i // 30 AS t, i * 7919 % 4001 AS x,
+  hash(i) % 100 AS f
+FROM generate_series(0, 199999) s(i)
+
+foreach threads 1 4
+
+statement ok
+SET threads = ${threads}
+
+foreach key r n t x r,n t,r n,x r,n,t
+
+query
+WITH flat AS MATERIALIZED (SELECT * FROM gls_filtered WHERE f < 60),
+  groups AS MATERIALIZED (SELECT ${key}, count(*) AS rows, sum(i) AS i, min(x) AS low, count(n) AS n_rows FROM gls_filtered WHERE f < 60 GROUP BY ${key}),
+  expected AS MATERIALIZED (SELECT ${key}, count(*) AS rows, sum(i) AS i, min(x) AS low, count(n) AS n_rows FROM flat GROUP BY ${key})
+SELECT (SELECT sum(rows) FROM groups) = (SELECT count(*) FROM flat) AS every_row, (SELECT sum(i) FROM groups) = (SELECT sum(i) FROM flat) AS i,
+  (SELECT count(*) FROM (SELECT * FROM groups EXCEPT ALL SELECT * FROM expected)) AS different
+----
+every_row	i	different
+t	t	0
+
+endloop
+
+query
+SELECT count(*) AS groups, sum(rows) AS rows, max(rows) AS most FROM (SELECT r, count(*) AS rows FROM gls_filtered WHERE i % 20 < 12 GROUP BY r)
+----
+groups	rows	most
+10000	120000	12
+
+query
+SELECT count(*) AS groups, sum(rows) AS rows, max(rows) AS most FROM (SELECT n, count(*) AS rows FROM gls_filtered WHERE i % 20 < 12 GROUP BY n)
+----
+groups	rows	most
+8890	120000	13332
+
+endloop

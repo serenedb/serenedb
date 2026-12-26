@@ -242,6 +242,23 @@ class FilterVerdicts {
     _accepted_bits = AcceptedBits();
   }
 
+  void List(uint32_t first, std::vector<uint32_t>& accepted) const {
+    accepted.clear();
+    accepted.reserve(_matches);
+    if (_ranged) {
+      for (auto entry = std::max(first, _range.lo); entry < _range.hi;
+           ++entry) {
+        accepted.push_back(entry);
+      }
+      return;
+    }
+    for (auto entry = first; entry < _verdicts.size(); ++entry) {
+      if (_verdicts[entry] == kAccepted) {
+        accepted.push_back(entry);
+      }
+    }
+  }
+
   void Defer(uint32_t entries) {
     _ranged = false;
     _verdicts.assign(entries, kUnfiltered);
@@ -828,13 +845,9 @@ struct DictionaryScan final : SegmentScanState {
                       Codes(start, vector_count, sel, sel_count), sel_count);
   }
 
-  void Filter(duckdb::Vector& result, idx_t start, idx_t vector_count,
-              duckdb::SelectionVector& sel, idx_t& sel_count,
-              const duckdb::TableFilter& filter,
-              duckdb::TableFilterState& filter_state) {
-    SDB_ASSERT(!entries.streams);
+  void Judge(const duckdb::TableFilter& filter,
+             duckdb::TableFilterState& filter_state, bool dense) {
     const auto dict_count = entries.header.entry_count;
-    const bool dense = sel_count * 4 >= vector_count;
     if (verdicts.Empty() || BoundMoved()) {
       if (EntryRanges ranges; Resolve(
             *utils::downCast<duckdb::ExpressionFilter>(filter).expr, ranges)) {
@@ -850,6 +863,24 @@ struct DictionaryScan final : SegmentScanState {
     } else if (verdicts.Lazy() && dense) {
       FilterEveryEntry(filter_state);
     }
+  }
+
+  uint32_t AcceptEntries(const duckdb::TableFilter& filter,
+                         duckdb::TableFilterState& filter_state) {
+    Judge(filter, filter_state, true);
+    verdicts.List(nullable ? kNullEntry : kFirstEntry, accepted);
+    EnsureEach(accepted.size(), [&](idx_t i) { return accepted[i]; });
+    return static_cast<uint32_t>(accepted.size());
+  }
+
+  void Filter(duckdb::Vector& result, idx_t start, idx_t vector_count,
+              duckdb::SelectionVector& sel, idx_t& sel_count,
+              const duckdb::TableFilter& filter,
+              duckdb::TableFilterState& filter_state) {
+    SDB_ASSERT(!entries.streams);
+    const auto dict_count = entries.header.entry_count;
+    const bool dense = sel_count * 4 >= vector_count;
+    Judge(filter, filter_state, dense);
     if (!verdicts.Lazy() && verdicts.Matches() == 0) {
       sel_count = 0;
       return;
@@ -958,6 +989,7 @@ struct DictionaryScan final : SegmentScanState {
   idx_t code_sel_size = 0;
   RowCodes code_frames;
   FilterVerdicts verdicts;
+  std::vector<uint32_t> accepted;
   std::shared_ptr<duckdb::DynamicFilterData> bound;
   duckdb::idx_t bound_version = 0;
 };

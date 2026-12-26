@@ -230,7 +230,7 @@ ColumnReader::ColumnReader(field_id id, duckdb::LogicalType type,
                   : 0},
     _id{id},
     _segments{segments} {
-  _touched = std::make_unique<std::atomic<bool>[]>(_segments.size());
+  _notes = std::make_unique<BlockNotes[]>(_segments.size());
   auto stats = duckdb::BaseStatistics::CreateEmpty(
     _segments.empty() ? _type : _segments.front().statistics.GetType());
   _offsets.reserve(_segments.size() + 1);
@@ -349,7 +349,7 @@ std::unique_ptr<codecs::ColumnSegment> ColumnReader::Open(size_t block,
   auto& slot = segment->cache_slot;
   slot.cache_id = _cache_id;
   slot.file_offset = m.file_offset;
-  slot.touched = &_touched[block];
+  slot.touched = &_notes[block].touched;
   slot.cache = ctx.Cache();
   slot.streams = ctx.Streams();
   segment->block = ctx.RegisterColBlock(m.file_offset, m.byte_size);
@@ -657,6 +657,94 @@ duckdb::idx_t ColumnReader::Scan(ScanState& s, duckdb::Vector& result,
                                  duckdb::idx_t count) const {
   NewOutputVector(s);
   return ScanValues(s, result, count, GetVectorScanType(s, count, result), 0);
+}
+
+codecs::FrameRuns ColumnReader::Runs(ScanState& s, uint64_t row) const {
+  const auto window = Locate(row, s.window);
+  const auto& block = _segments[window.block];
+  const auto runs = block.codec->decompression.runs;
+  if (!runs) {
+    return {.begin = row, .end = window.end};
+  }
+  NewOutputVector(s);
+  SkipTo(s, row);
+  BeginScanVector(s);
+  auto result = runs(*s.segments.back(), s.st);
+  result.nulls = block.statistics.CanHaveNull();
+  result.values = block.statistics.CanHaveNoNull();
+  if (row == window.begin) {
+    NoteDifferentRows(window.block, result.count * block.tuple_count /
+                                      (result.end - result.begin));
+  }
+  result.begin += window.begin;
+  result.end += window.begin;
+  return result;
+}
+
+void ColumnReader::RunValues(ScanState& s, uint32_t first,
+                             std::span<const uint64_t> ended,
+                             duckdb::idx_t count, duckdb::Vector& result,
+                             duckdb::idx_t at) const {
+  const auto& segment = *s.segments.back();
+  segment.function.run_values(segment, s.st, first, ended, count, result, at);
+}
+
+codecs::BlockEntries ColumnReader::Entries(
+  ScanState& s, uint64_t row, const duckdb::TableFilter* filter,
+  duckdb::TableFilterState* filter_state) const {
+  const auto block = Locate(row, s.window).block;
+  const auto entries = _segments[block].codec->decompression.entries;
+  if (!entries) {
+    return {};
+  }
+  NewOutputVector(s);
+  SkipTo(s, row);
+  BeginScanVector(s);
+  auto result = entries(*s.segments.back(), s.st, filter, filter_state);
+  NoteDifferentRows(block, result.different);
+  return result;
+}
+
+void ColumnReader::EntryValues(ScanState& s, uint32_t first,
+                               duckdb::idx_t count,
+                               duckdb::Vector& result) const {
+  const auto& segment = *s.segments.back();
+  segment.function.entry_values(segment, s.st, first, count, result);
+}
+
+void ColumnReader::NoteDifferentRows(size_t block,
+                                     uint64_t rows) const noexcept {
+  auto& note = _notes[block].different_rows;
+  if (note.load(std::memory_order_relaxed) != rows) {
+    note.store(static_cast<uint32_t>(rows), std::memory_order_relaxed);
+  }
+}
+
+uint64_t ColumnReader::DifferentRows(bool alone) const noexcept {
+  if (_segments.empty() || Patched()) {
+    return _row_count;
+  }
+  uint64_t rows = 0;
+  for (size_t block = 0; block != _segments.size(); ++block) {
+    const auto& segment = _segments[block];
+    const auto noted =
+      alone || segment.codec->decompression.runs
+        ? _notes[block].different_rows.load(std::memory_order_relaxed)
+        : 0;
+    rows += noted != 0 ? noted : segment.tuple_count;
+  }
+  return rows;
+}
+
+void ColumnReader::ValidRows(ScanState& s, uint64_t row, duckdb::idx_t count,
+                             duckdb::validity_t* valid) const {
+  duckdb::Vector result{duckdb::LogicalType::BOOLEAN,
+                        duckdb::data_ptr_cast(valid), count};
+  duckdb::FlatVector::ValidityMutable(result) =
+    duckdb::ValidityMask{valid, count};
+  NewOutputVector(s);
+  SkipTo(s, row);
+  ScanVector(s, result, count, duckdb::ScanVectorType::SCAN_FLAT_VECTOR, 0);
 }
 
 duckdb::idx_t ColumnReader::ScanCount(ScanState& s, duckdb::Vector& result,

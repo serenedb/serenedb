@@ -21,6 +21,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalAnyJoin& op) {
   D_ASSERT(op.condition);
   auto& left = CreatePlan(*op.children[0]);
   auto& right = CreatePlan(*op.children[1]);
+  SkipRepeats(left, right, op);
 
   // Create the blockwise NL join, which emits full child layouts.
   auto pruned = ExtractPrunedJoinProjection(op, left, right, true, true);

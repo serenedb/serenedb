@@ -71,6 +71,29 @@ struct AggregateHTLookupState : public AggregateHTProbeState {
   std::vector<TupleDataGatherFunction> gather_functions;
 };
 
+struct RetryBackoff {
+  static constexpr idx_t MAX_SKIPPED = 64;
+
+  bool Skips() {
+    if (skipped == 0) {
+      return false;
+    }
+    skipped--;
+    return true;
+  }
+  void Record(const bool succeeded) {
+    if (succeeded) {
+      next = 1;
+      return;
+    }
+    skipped = next;
+    next = std::min(next * 2, MAX_SKIPPED);
+  }
+
+  idx_t skipped = 0;
+  idx_t next = 1;
+};
+
 class GroupedAggregateHashTable : public BaseAggregateHashTable {
  public:
   class PartitionChunks {
@@ -167,6 +190,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   idx_t Capacity() const;
   //! Threshold at which to resize the HT
   idx_t ResizeThreshold() const;
+  idx_t CapacityForChunk(idx_t chunk_size) const;
   static idx_t ResizeThreshold(idx_t capacity);
 
   //! Add the given data to the HT, computing the aggregates grouped by the
@@ -239,8 +263,8 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
                     DataChunk& result) const;
 
   const PartitionedTupleData& GetPartitionedData() const;
-  std::unique_ptr<PartitionedTupleData> AcquirePartitionedData(
-    std::unique_ptr<PartitionedTupleData> replacement = nullptr);
+  std::unique_ptr<PartitionedTupleData> AcquirePartitionedData();
+  std::unique_ptr<PartitionedTupleData> TakePartitionedData();
   void Abandon();
   void Abandon(idx_t capacity);
   void Repartition();
@@ -266,11 +290,12 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   idx_t GetLookupCount() const { return lookup_count; }
   //! Get the total number of tuples materialized currently in this HT
   idx_t GetMaterializedCount() const;
-  //! Skips lookups from here on out
-  void SkipLookups();
+  void SkipLookups(bool skip) { skip_lookups = skip; }
+  bool SkipsLookups() const { return skip_lookups; }
   idx_t GroupRows(data_ptr_t rows[], idx_t max_count) const;
   //! Enable/disable HLL
   void EnableHLL(bool enable);
+  bool HLLEnabled() const { return enable_hll; }
   //! Get HLL count
   idx_t GetHLLUpperBound() const;
 
@@ -302,7 +327,8 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
                            data_ptr_t alive_locations[]);
   //! Reset the HT for a new execution while reusing internal allocations where
   //! possible
-  void ResetForNewIteration(idx_t radix_bits);
+  void ResetForNewIteration(idx_t radix_bits,
+                            std::unique_ptr<PartitionedTupleData> spare_data);
 
  private:
   ClientContext& context;
@@ -391,8 +417,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
     SelectionVector run_starts{STANDARD_VECTOR_SIZE};
     sel_t row_runs[STANDARD_VECTOR_SIZE];
     DataChunk run_groups;
-    idx_t run_skip = 0;
-    idx_t run_backoff = 1;
+    RetryBackoff run_backoff;
 
     RowOperationsState row_state;
   } state;

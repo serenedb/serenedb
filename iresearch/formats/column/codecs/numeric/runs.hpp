@@ -420,15 +420,37 @@ class RunsReader final : public FrameReader<T> {
     uint32_t end = 0;
   };
 
+  uint64_t FrameBegin() const noexcept { return this->_begin; }
+
   uint64_t FrameEnd() const noexcept { return this->_end; }
+
+  uint32_t RunCount() const noexcept {
+    return static_cast<uint32_t>(_ends.size());
+  }
+
+  const uint32_t* RunEnds() const noexcept { return _ends.data(); }
 
   bool LongRuns() const noexcept { return _long_runs; }
 
+  uint32_t RunAt(uint64_t row) noexcept {
+    _hint = RunOf(static_cast<uint32_t>(row - this->_begin));
+    return _hint;
+  }
+
+  void RunValues(uint32_t first, std::span<const uint64_t> ended,
+                 uint64_t count, T* out) const noexcept {
+    const auto* values = _values.data() + first;
+    if (ended.empty()) {
+      std::memcpy(out, values, count * sizeof(T));
+    } else {
+      numeric::ExpandRuns(ended.data(), values, count, out);
+    }
+    this->Rescale(out, count);
+  }
+
   Runs ReadRuns(uint64_t row, uint64_t count, std::span<T> values) noexcept {
-    const auto pos = static_cast<uint32_t>(row - this->_begin);
-    const auto end = pos + static_cast<uint32_t>(count);
-    const auto first = RunOf(pos);
-    _hint = first;
+    const auto end = static_cast<uint32_t>(row - this->_begin + count);
+    const auto first = RunAt(row);
     const auto limit = std::min(values.size(), _ends.size() - first);
     if (limit == 0 || _ends[first + limit - 1] < end) {
       return {};

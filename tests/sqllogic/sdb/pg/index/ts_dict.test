@@ -404,7 +404,7 @@ EXPLAIN (FORMAT compact) SELECT count(DISTINCT cat) FROM td_vol WHERE length(cat
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   PROJECTION (est=0) Projections: 42
-    HASH_GROUP_BY (est=0) Groups: #0
+    HASH_GROUP_BY (est=0) Groups: #0; Counted Groups: #0
       PROJECTION (est=1) Projections: __internal_compress_string_ubigint(cat)
         FILTER (est=1) Expression: ((constant_or_null(0, length(cat)) + nextval('td_vol_seq')) > 0)
           IRESEARCH_SCAN (est=4) Table: td_vol; Projections: cat

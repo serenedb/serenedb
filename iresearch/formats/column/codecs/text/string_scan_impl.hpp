@@ -505,6 +505,35 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
 }
 
 template<typename Scan>
+BlockEntries Entries(const ColumnSegment&, ColumnScanState& state,
+                     const duckdb::TableFilter* filter,
+                     duckdb::TableFilterState* filter_state) {
+  auto& scan = utils::downCast<Scan>(*state.scan_state);
+  SDB_ASSERT(!scan.entries.streams);
+  const auto first = scan.nullable ? Scan::kNullEntry : Scan::kFirstEntry;
+  const auto count = scan.entries.header.entry_count;
+  BlockEntries entries{.different = count - first, .complete = true};
+  if (filter) {
+    entries.count = scan.AcceptEntries(*filter, *filter_state);
+    return entries;
+  }
+  scan.EnsureDictionary();
+  entries.dictionary = scan.entries.dictionary;
+  entries.first = first;
+  entries.count = count;
+  return entries;
+}
+
+template<typename Scan>
+void EntryValues(const ColumnSegment&, ColumnScanState& state, uint32_t first,
+                 idx_t count, duckdb::Vector& result) {
+  auto& scan = utils::downCast<Scan>(*state.scan_state);
+  scan.WriteCodes(result, 0,
+                  duckdb::SelectionVector{scan.accepted.data() + first, count},
+                  count);
+}
+
+template<typename Scan>
 inline constexpr DecompressionFunction kStringDecompression = [] consteval {
   DecompressionFunction f{
     .init_scan = InitScan<Scan>,
@@ -516,6 +545,8 @@ inline constexpr DecompressionFunction kStringDecompression = [] consteval {
   };
   if constexpr (Scan::kShape == Shape::Dictionary) {
     f.filter = Filter<Scan>;
+    f.entries = Entries<Scan>;
+    f.entry_values = EntryValues<Scan>;
   }
   return f;
 }();

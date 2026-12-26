@@ -29,6 +29,7 @@
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/dictionary_vector.hpp>
 #include <iresearch/planner/table_filter.hpp>
 #include <iresearch/planner/table_filter_state.hpp>
 #include <iresearch/storage/buffer/buffer_handle.hpp>
@@ -257,6 +258,24 @@ class CompressedSegment {
   std::unique_ptr<duckdb::data_t[]> _buffer;
 };
 
+struct FrameRuns {
+  std::span<const uint32_t> ends;
+  uint32_t first = 0;
+  uint32_t count = 0;
+  uint64_t begin = 0;
+  uint64_t end = 0;
+  bool nulls = false;
+  bool values = true;
+};
+
+struct BlockEntries {
+  std::shared_ptr<duckdb::DictionaryEntry> dictionary;
+  uint32_t first = 0;
+  uint32_t count = 0;
+  uint32_t different = 0;
+  bool complete = false;
+};
+
 struct DecompressionFunction {
   std::unique_ptr<SegmentScanState> (*init_scan)(const ColumnSegment& segment) =
     nullptr;
@@ -281,6 +300,18 @@ struct DecompressionFunction {
                      duckdb::idx_t result_offset) = nullptr;
   void (*skip)(const ColumnSegment& segment, ColumnScanState& state,
                duckdb::idx_t skip_count) = nullptr;
+  FrameRuns (*runs)(const ColumnSegment& segment,
+                    ColumnScanState& state) = nullptr;
+  void (*run_values)(const ColumnSegment& segment, ColumnScanState& state,
+                     uint32_t first, std::span<const uint64_t> ended,
+                     duckdb::idx_t count, duckdb::Vector& result,
+                     duckdb::idx_t at) = nullptr;
+  BlockEntries (*entries)(const ColumnSegment& segment, ColumnScanState& state,
+                          const duckdb::TableFilter* filter,
+                          duckdb::TableFilterState* filter_state) = nullptr;
+  void (*entry_values)(const ColumnSegment& segment, ColumnScanState& state,
+                       uint32_t first, duckdb::idx_t count,
+                       duckdb::Vector& result) = nullptr;
   duckdb::InsertionOrderPreservingMap<std::string> (*get_segment_info)(
     const ColumnSegment& segment) = nullptr;
   CompressionValidity validity = CompressionValidity::RequiresValidity;

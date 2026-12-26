@@ -12,7 +12,7 @@ Create schema if not exists my_datalake.default_${__DATABASE__};
 # description: Test that IN filters on identity partition columns prune the correct partitions
 
 statement ok
-pragma enable_external_file_cache=false;
+SET enable_external_file_cache=false;
 
 statement ok
 create schema if not exists my_datalake.default_${__DATABASE__};

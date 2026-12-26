@@ -242,7 +242,7 @@ skipif postgres
 statement error
 DROP FUNCTION fop_f(INT);
 ----
-db error: ERROR: function fop_f(INTEGER) does not exist
+db error: ERROR: function fop_f(integer) does not exist
 
 
 onlyif postgres
@@ -256,7 +256,7 @@ skipif postgres
 statement error
 ALTER FUNCTION fop_f(INT) OWNER TO fop_b;
 ----
-db error: ERROR: function fop_f(INTEGER) does not exist
+db error: ERROR: function fop_f(integer) does not exist
 
 
 onlyif postgres
@@ -270,7 +270,7 @@ skipif postgres
 statement error
 ALTER FUNCTION fop_f(INT) STABLE;
 ----
-db error: ERROR: function fop_f(INTEGER) does not exist
+db error: ERROR: function fop_f(integer) does not exist
 
 
 statement ok

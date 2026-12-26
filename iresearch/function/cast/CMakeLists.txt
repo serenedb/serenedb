@@ -26,8 +26,11 @@ add_library_unity(
   uuid_casts.cpp
   bignum_casts.cpp
   nested_to_varchar_cast.cpp
-  vector_cast_helpers.cpp)
+  vector_cast_helpers.cpp
+)
 
 set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_func_cast>
-    PARENT_SCOPE)
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_func_cast>
+    PARENT_SCOPE
+)

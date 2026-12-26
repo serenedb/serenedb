@@ -147,6 +147,7 @@ jobs:
             out/test-*/summary.txt
             out/test-*/meta.json
             out/test-*/pg-regress/
+            out/test-*/es-regress/
           if-no-files-found: ignore
           retention-days: 14
 

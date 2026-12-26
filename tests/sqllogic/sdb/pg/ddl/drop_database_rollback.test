@@ -38,7 +38,8 @@ BEGIN;
 statement error
 DETACH ddb_rb;
 ----
-db error: ERROR: cannot detach database "ddb_rb", use DROP DATABASE
+db error: ERROR: "ddb_rb" is not attached to this session
+HINT: It is a database of the instance, use DROP DATABASE.
 
 
 statement ok

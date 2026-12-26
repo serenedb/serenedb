@@ -203,3 +203,34 @@ DROP FUNCTION describe_price(integer);
 
 statement ok
 DROP FUNCTION describe_price(text);
+
+# DOCS_TEST: example_020
+
+statement ok
+CREATE SCHEMA billing;
+
+statement ok
+CREATE TABLE billing.invoices (id INTEGER, cents INTEGER CONSTRAINT positive CHECK (cents > 0));
+
+# DOCS_TEST_BODY
+
+statement ok
+COMMENT ON SCHEMA billing IS 'what customers pay';
+
+statement ok
+COMMENT ON CONSTRAINT positive ON billing.invoices IS 'no refunds here';
+
+query
+SELECT classoid::regclass AS catalog, description
+FROM pg_description
+WHERE description IN ('what customers pay', 'no refunds here')
+ORDER BY description;
+----
+catalog	description
+pg_constraint	no refunds here
+pg_namespace	what customers pay
+
+# DOCS_TEST_END
+
+statement ok
+DROP SCHEMA billing CASCADE;

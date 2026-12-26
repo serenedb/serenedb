@@ -17,21 +17,29 @@ statement ok
 CREATE TABLE ikod_items (a INTEGER);
 
 
-statement error
+# Like every stored definition, an index may use a function of another database.
+statement ok
 CREATE INDEX ikod_items_double ON ikod_items (ikod_other_${__DATABASE__}.public.ikod_double(a));
-----
-db error: ERROR: cross-database references are not implemented: "ikod_other_<slt:ignore>.public.ikod_double"
 
 
 statement ok
-INSERT INTO ikod_items VALUES (1);
+INSERT INTO ikod_items VALUES (1), (2);
 
 
 query
-SELECT ikod_other_${__DATABASE__}.public.ikod_double(a) AS doubled FROM ikod_items;
+SELECT a, ikod_other_${__DATABASE__}.public.ikod_double(a) AS doubled FROM ikod_items
+WHERE ikod_other_${__DATABASE__}.public.ikod_double(a) = 4;
 ----
-doubled
-2
+a	doubled
+2	4
+
+
+statement error
+DROP FUNCTION ikod_other_${__DATABASE__}.public.ikod_double(INTEGER);
+----
+db error: ERROR: cannot drop function ikod_other_<slt:ignore>.public.ikod_double(integer) because other objects depend on it
+DETAIL: index ikod_items_double depends on function ikod_other_<slt:ignore>.public.ikod_double(integer)
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 statement ok

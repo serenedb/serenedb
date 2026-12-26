@@ -1,0 +1,80 @@
+# description: Parentheses around a table reference require a join, as in v1.5
+
+statement ok
+CREATE TABLE t (x INTEGER)
+
+statement ok
+INSERT INTO t VALUES (7)
+
+statement error
+FROM (CALL query('SELECT 42'))
+----
+<slt:ignore>syntax error at or near ")"<slt:ignore>
+
+
+statement error
+FROM (PRAGMA version)
+----
+<slt:ignore>syntax error at or near ")"<slt:ignore>
+
+
+statement error
+FROM (EXECUTE p)
+----
+<slt:ignore>syntax error at or near ")"<slt:ignore>
+
+
+statement error
+FROM (t)
+----
+<slt:ignore>syntax error at or near ")"<slt:ignore>
+
+
+statement error
+FROM (range(3))
+----
+<slt:ignore>syntax error at or near ")"<slt:ignore>
+
+
+query
+FROM (t a CROSS JOIN t b) SELECT a.x + b.x
+----
+?column?
+14
+
+query
+FROM ((t a CROSS JOIN t b)) j SELECT count(*)
+----
+count
+1
+
+query
+FROM j: (t a CROSS JOIN t b) SELECT count(*)
+----
+count
+1
+
+query
+SELECT count(*) FROM (range(2) a JOIN range(3) b ON a.range = b.range) JOIN range(4) c ON c.range = a.range
+----
+count
+2
+
+# nested parentheses parse in linear time
+query
+FROM ((((((((((((((((((((((((((((((t a CROSS JOIN t b)))))))))))))))))))))))))))))) SELECT count(*)
+----
+count
+1
+
+query
+FROM ((SELECT 1 x)) SELECT x
+----
+x
+1
+
+query
+FROM (VALUES (1)) v(x) SELECT x
+----
+x
+1

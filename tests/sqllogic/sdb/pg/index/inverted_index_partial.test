@@ -10,16 +10,14 @@ query
 EXPLAIN (FORMAT compact) CREATE INDEX pt_live ON goshandr_subscribers USING inverted(label) WHERE live;
 ----
 QUERY PLAN
-EXTENSION
-  EMPTY_RESULT
+CREATE_INDEX
 
 
 query
 EXPLAIN (FORMAT compact) CREATE INDEX pt_full ON goshandr_subscribers USING inverted(label);
 ----
 QUERY PLAN
-EXTENSION
-  EMPTY_RESULT
+CREATE_INDEX
 
 
 statement ok
@@ -380,13 +378,13 @@ CREATE INDEX p_art ON goshandr_subscribers(x) WHERE live;
 statement error
 CREATE INDEX p_bad ON goshandr_subscribers USING inverted(label) WHERE label;
 ----
-db error: ERROR: argument of WHERE must be type boolean, not type VARCHAR
+db error: ERROR: argument of WHERE must be type boolean, not type text
 
 
 statement error
 CREATE INDEX vmin_bad ON vmin USING inverted(label) WHERE label;
 ----
-db error: ERROR: argument of WHERE must be type boolean, not type VARCHAR
+db error: ERROR: argument of WHERE must be type boolean, not type text
 
 
 statement ok
@@ -396,13 +394,13 @@ CREATE TABLE p_bad_empty (label TEXT, n INT);
 statement error
 CREATE INDEX p_bad_empty_inv ON p_bad_empty USING inverted(label) WHERE label;
 ----
-db error: ERROR: argument of WHERE must be type boolean, not type VARCHAR
+db error: ERROR: argument of WHERE must be type boolean, not type text
 
 
 statement error
 CREATE INDEX p_bad_empty_art ON p_bad_empty (n) WHERE n;
 ----
-db error: ERROR: argument of WHERE must be type boolean, not type INTEGER
+db error: ERROR: argument of WHERE must be type boolean, not type integer
 
 
 statement ok
@@ -513,3 +511,28 @@ DROP TABLE vsub;
 
 statement ok
 DROP TABLE goshandr_subscribers CASCADE;
+
+
+# PIVOT takes its columns only from the rows the index holds.
+
+statement ok
+CREATE TABLE pe_pivot (id INT PRIMARY KEY, k INT, t VARCHAR);
+
+statement ok
+INSERT INTO pe_pivot SELECT i, i % 4, 'cat' FROM generate_series(1, 100) AS g(i);
+
+statement ok
+CREATE INDEX pe_pivot_i ON pe_pivot USING inverted (t) WHERE k = 1;
+
+statement ok
+VACUUM (FLUSH_TABLE) pe_pivot;
+
+query
+PIVOT (SELECT k, id FROM pe_pivot_i) ON k USING count(id);
+----
+1
+25
+
+
+statement ok
+DROP TABLE pe_pivot;

@@ -10,7 +10,7 @@ statement ok
 CREATE DATABASE rollback WITH (BLOCK_SIZE = 16384);
 
 statement ok
-CREATE TABLE rollback.tbl AS SELECT range AS i FROM range(100);
+CREATE TABLE rollback.public.tbl AS SELECT range AS i FROM range(100);
 
 statement ok
 ROLLBACK;

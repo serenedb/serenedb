@@ -25,14 +25,13 @@
 
 #include "iresearch/formats/format_utils.hpp"
 #include "iresearch/formats/posting/common.hpp"
-#include "iresearch/formats/posting/stream.hpp"
 #include "iresearch/formats/posting/writer.hpp"
+#include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/formats/term_reader.hpp"
+#include "iresearch/index/iterators.hpp"
 #include "iresearch/utils/bytes_utils.hpp"
 
 namespace irs {
-
-inline constexpr IndexFeatures kPos = IndexFeatures::Freq | IndexFeatures::Pos;
 
 class PostingsReader final {
  public:
@@ -59,13 +58,6 @@ class PostingsReader final {
                          TermReader::Acceptor acceptor);
 
  private:
-  template<typename FieldTraits, typename Factory>
-  static auto IteratorImpl(IndexFeatures enabled, Factory&& factory);
-
-  template<typename Factory>
-  static auto IteratorImpl(IndexFeatures field_features,
-                           IndexFeatures required_features, Factory&& factory);
-
   std::shared_ptr<duckdb::InputFile> _doc_file;
   std::shared_ptr<duckdb::InputFile> _pos_file;
   std::shared_ptr<duckdb::InputFile> _pay_file;
@@ -142,108 +134,6 @@ inline size_t PostingsReader::decode(const byte_type* in,
 
   SDB_ASSERT(p >= in);
   return size_t(std::distance(in, p));
-}
-
-template<typename FieldTraits, typename Factory>
-auto PostingsReader::IteratorImpl(IndexFeatures enabled, Factory&& factory) {
-  switch (ToIndex(enabled)) {
-    case kPosOffs: {
-      using Traits = IteratorTraitsImpl<true, true, true>;
-      if constexpr ((FieldTraits::Features() & Traits::Features()) ==
-                    Traits::Features()) {
-        return std::forward<Factory>(factory)
-          .template operator()<Traits, FieldTraits>();
-      }
-    } break;
-    case kPos: {
-      using Traits = IteratorTraitsImpl<true, true, false>;
-      if constexpr ((FieldTraits::Features() & Traits::Features()) ==
-                    Traits::Features()) {
-        return std::forward<Factory>(factory)
-          .template operator()<Traits, FieldTraits>();
-      }
-    } break;
-    case IndexFeatures::Freq: {
-      using Traits = IteratorTraitsImpl<true, false, false>;
-      if constexpr ((FieldTraits::Features() & Traits::Features()) ==
-                    Traits::Features()) {
-        return std::forward<Factory>(factory)
-          .template operator()<Traits, FieldTraits>();
-      }
-    } break;
-    default:
-      break;
-  }
-  using Traits = IteratorTraitsImpl<false, false, false>;
-  return std::forward<Factory>(factory)
-    .template operator()<Traits, FieldTraits>();
-}
-
-template<typename Factory>
-auto PostingsReader::IteratorImpl(IndexFeatures field_features,
-                                  IndexFeatures required_features,
-                                  Factory&& factory) {
-  // get enabled features as the intersection
-  // between requested and available features
-  const auto enabled = field_features & required_features;
-
-  switch (ToIndex(field_features)) {
-    case kPosOffs: {
-      using FieldTraits = IteratorTraitsImpl<true, true, true>;
-      return IteratorImpl<FieldTraits>(enabled, std::forward<Factory>(factory));
-    }
-    case kPos: {
-      using FieldTraits = IteratorTraitsImpl<true, true, false>;
-      return IteratorImpl<FieldTraits>(enabled, std::forward<Factory>(factory));
-    }
-    case IndexFeatures::Freq: {
-      using FieldTraits = IteratorTraitsImpl<true, false, false>;
-      return IteratorImpl<FieldTraits>(enabled, std::forward<Factory>(factory));
-    }
-    default: {
-      using FieldTraits = IteratorTraitsImpl<false, false, false>;
-      return IteratorImpl<FieldTraits>(enabled, std::forward<Factory>(factory));
-    }
-  }
-}
-
-inline PostingsCursor::ptr PostingsReader::Open(
-  PostingsHandles handles, IndexFeatures field_features,
-  IndexFeatures required_features) {
-  return IteratorImpl(
-    field_features, required_features,
-    [&]<typename IteratorTraits, typename FieldTraits> -> PostingsCursor::ptr {
-      return Resolve(
-        handles.doc, [&]<typename InputType> -> PostingsCursor::ptr {
-          return std::make_unique<
-            PostingsStream<IteratorTraits, FieldTraits, InputType>>(
-            handles.doc, handles.pos, handles.pay);
-        });
-    });
-}
-
-inline void PostingsReader::ForEachDoc(PostingsHandles handles,
-                                       IndexFeatures field_features,
-                                       const PostingMeta& meta,
-                                       TermReader::Acceptor acceptor) {
-  IteratorImpl(
-    field_features, IndexFeatures::None,
-    [&]<typename IteratorTraits, typename FieldTraits> {
-      Resolve(handles.doc, [&]<typename InputType> {
-        PostingsStream<IteratorTraits, FieldTraits, InputType> stream{
-          handles.doc, handles.pos, handles.pay};
-        stream.Reset(meta, {});
-        doc_id_t docs[doc_limits::kBlockSize];
-        while (const auto n = stream.NextDocs(docs, nullptr)) {
-          for (uint32_t i = 0; i != n; ++i) {
-            SDB_ASSERT(doc_limits::valid(docs[i]));
-            if (!acceptor(docs[i])) {
-              return;
-            }
-          }
-        }
-      });
-    });
 }
 
 inline PostingsCursor::ptr OpenPostings(const TermReader& reader,

@@ -14,7 +14,7 @@ CREATE VIEW integers2 AS SELECT 42
 statement error
 CREATE OR REPLACE TABLE integers2(i INTEGER)
 ----
-<REGEX>:.*is of type View.*
+<REGEX>:.*(is of type View|"integers2" is not a table).*
 
 
 statement ok

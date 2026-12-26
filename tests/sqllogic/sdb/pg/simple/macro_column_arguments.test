@@ -1,0 +1,178 @@
+# A column of the table that a macro reads can be its argument. In a view it
+# stays the column that it was, also when it is renamed and a new one takes its
+# name. In another macro the name is looked up at every call.
+
+statement ok
+CREATE TABLE mca_t (a INT, b TEXT);
+
+
+statement ok
+INSERT INTO mca_t VALUES (1, 'x'), (2, 'y'), (2, 'z');
+
+
+statement ok
+CREATE MACRO mca_values(p) AS TABLE SELECT DISTINCT p AS v FROM mca_t;
+
+
+statement ok
+CREATE MACRO mca_max(p) AS (SELECT max(p) FROM mca_t);
+
+
+statement ok
+CREATE VIEW mca_rows AS SELECT v FROM mca_values(a);
+
+
+statement ok
+CREATE VIEW mca_sums AS SELECT v FROM mca_values(a + 10);
+
+
+statement ok
+CREATE VIEW mca_beside AS SELECT m.v FROM (VALUES (100)) q(n), LATERAL mca_values(a + q.n) m;
+
+
+statement ok
+CREATE VIEW mca_lambda AS SELECT v FROM mca_values(list_transform([1, 2], lambda x: x + a));
+
+
+statement ok
+CREATE VIEW mca_one AS SELECT mca_max(a) AS v;
+
+
+statement ok
+CREATE MACRO mca_outer() AS TABLE SELECT v FROM mca_values(a);
+
+
+statement ok
+CREATE VIEW mca_all AS
+SELECT 'rows' AS name, v::TEXT AS v FROM mca_rows
+UNION ALL SELECT 'sums', v::TEXT FROM mca_sums
+UNION ALL SELECT 'beside', v::TEXT FROM mca_beside
+UNION ALL SELECT 'lambda', v::TEXT FROM mca_lambda
+UNION ALL SELECT 'one', v::TEXT FROM mca_one
+UNION ALL SELECT 'outer', v::TEXT FROM mca_outer();
+
+
+query
+SELECT * FROM mca_all ORDER BY name, v;
+----
+name	v
+beside	101
+beside	102
+lambda	[2, 3]
+lambda	[3, 4]
+one	2
+outer	1
+outer	2
+rows	1
+rows	2
+sums	11
+sums	12
+
+
+statement ok
+ALTER TABLE mca_t RENAME a TO before;
+
+
+statement ok
+ALTER TABLE mca_t ADD COLUMN a INT DEFAULT 9;
+
+
+query
+SELECT * FROM mca_all ORDER BY name, v;
+----
+name	v
+beside	101
+beside	102
+lambda	[2, 3]
+lambda	[3, 4]
+one	2
+outer	9
+rows	1
+rows	2
+sums	11
+sums	12
+
+
+query
+SELECT view_name, sql FROM sdb_views() WHERE view_name IN ('mca_rows', 'mca_one') ORDER BY view_name;
+----
+view_name	sql
+mca_one	CREATE VIEW public.mca_one AS SELECT public.mca_max(before) AS v;
+mca_rows	CREATE VIEW public.mca_rows AS SELECT v FROM public.mca_values(before);
+
+
+query
+SELECT v FROM mca_values(before) ORDER BY v;
+----
+v
+1
+2
+
+
+query
+SELECT v FROM mca_values(a);
+----
+v
+9
+
+
+query
+SELECT mca_max(before) AS renamed, mca_max(a) AS added;
+----
+renamed	added
+2	9
+
+
+# A lambda that is only the parameter, called from a view.
+statement ok
+CREATE MACRO mca_repeat(p) AS list_transform([1, 2], lambda x: p);
+
+
+statement ok
+CREATE VIEW mca_repeated AS SELECT DISTINCT mca_repeat(before) AS v FROM mca_t;
+
+
+query
+SELECT * FROM mca_repeated ORDER BY v;
+----
+v
+{1,1}
+{2,2}
+
+
+# A lambda of the body doesn't catch a name of the argument.
+statement ok
+CREATE MACRO mca_shift(p) AS TABLE SELECT list_transform([1, 2], lambda x: p + x) AS v;
+
+
+query
+SELECT m.v FROM (VALUES (70)) q(x), LATERAL mca_shift(x) m;
+----
+v
+{71,72}
+
+
+query
+SELECT m.v FROM (VALUES (70)) q(x), LATERAL mca_shift(x + 1) m;
+----
+v
+{72,73}
+
+
+query
+SELECT m.v FROM (VALUES (70)) q(x), LATERAL mca_shift(list_sum(list_transform([x], lambda x: x + 1))) m;
+----
+v
+{72,73}
+
+
+statement ok
+DROP TABLE mca_t CASCADE;
+
+
+statement ok
+DROP MACRO mca_max, mca_repeat CASCADE;
+
+
+statement ok
+DROP MACRO TABLE mca_values, mca_outer, mca_shift CASCADE;

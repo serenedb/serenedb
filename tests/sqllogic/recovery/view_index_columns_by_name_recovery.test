@@ -1,0 +1,119 @@
+control substitution on
+
+# The columns of a view over a file are known by their names after a restart too:
+# the file can have them in another order, but not without one of them.
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+CREATE TEXT SEARCH DICTIONARY vicn_en AS
+    split_text() | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency, position);
+
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, 'red fox', 'plain'), (2, 'grey owl', 'a fox')) AS t(id, body, note)) TO '${__TEST_DIR__}/vicn.parquet' (FORMAT parquet);
+
+
+statement ok
+CREATE VIEW vicn_v AS SELECT * FROM read_parquet('${__TEST_DIR__}/vicn.parquet');
+
+
+statement ok
+CREATE INDEX vicn_new ON vicn_v USING inverted(body vicn_en, (upper(note)) vicn_en) INCLUDE (note);
+
+
+statement ok
+COPY (SELECT 1 AS id, 'red fox' AS body) TO '${__TEST_DIR__}/vicn_lost.parquet' (FORMAT parquet);
+
+
+statement ok
+CREATE VIEW vicn_lost AS SELECT * FROM read_parquet('${__TEST_DIR__}/vicn_lost.parquet');
+
+
+statement ok
+CREATE INDEX vicn_lost_idx ON vicn_lost USING inverted(id, body vicn_en) WITH (reindex_interval = 100);
+
+
+statement ok
+COPY (SELECT * FROM (VALUES ('new', 'plain', 'red fox', 1), ('new', 'a fox', 'grey owl', 2)) AS t(extra, note, body, id)) TO '${__TEST_DIR__}/vicn.parquet' (FORMAT parquet);
+
+
+statement ok
+COPY (SELECT 1 AS id, 'red fox' AS words) TO '${__TEST_DIR__}/vicn_lost.parquet' (FORMAT parquet);
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT * FROM vicn_v ORDER BY id;
+----
+id	body	note
+1	red fox	plain
+2	grey owl	a fox
+
+
+connection after_crash
+query
+SELECT note FROM vicn_new WHERE body @@ 'fox';
+----
+note
+plain
+
+
+connection after_crash
+query
+SELECT id, note FROM vicn_new WHERE upper(note) @@ 'FOX';
+----
+id	note
+2	a fox
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT last_status, last_error LIKE '%column "body" of relation "read_parquet" does not exist%' AS named
+FROM sdb_jobs() WHERE job_name = 'vicn_lost_idx';
+----
+last_status	named
+failed	t
+
+
+connection after_crash
+query
+SELECT count(*) FROM vicn_lost_idx WHERE body @@ 'fox';
+----
+count
+1
+
+
+connection after_crash
+statement error
+SELECT id FROM vicn_lost;
+----
+db error: ERROR: column "body" of relation "read_parquet" does not exist
+
+
+connection after_crash
+statement error
+REINDEX INDEX vicn_lost_idx;
+----
+db error: ERROR: column "body" of relation "read_parquet" does not exist
+
+
+connection after_crash
+statement ok
+COPY (SELECT 1 AS id, 'red fox' AS body UNION ALL SELECT 2, 'old fox') TO '${__TEST_DIR__}/vicn_lost.parquet' (FORMAT parquet);
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT id FROM vicn_lost_idx WHERE body @@ 'fox' ORDER BY id;
+----
+id
+1
+2

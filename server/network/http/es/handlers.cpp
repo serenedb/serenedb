@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/es/handlers.h"
+#include "network/http/es/handlers.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
@@ -56,40 +56,30 @@
 #include <yaclib/coro/task.hpp>
 #include <yaclib/lazy/make.hpp>
 
-#include "connector/functions/es.h"
-#include "connector/functions/es_bulk.h"
-#include "connector/functions/es_common.h"
-#include "connector/functions/es_mapping.h"
-#include "connector/functions/es_number.h"
-#include "connector/functions/es_vector.h"
-#include "connector/functions/es_write.h"
-#include "network/http/common.h"
-#include "network/http/es/aliases.h"
-#include "network/http/es/common.h"
-#include "network/http/es/dsl.h"
-#include "network/http/es/indices.h"
-#include "network/http/es/parameters.h"
-#include "network/http/es/source_filter.h"
-#include "network/http/handler.h"
-#include "network/http/prepared_source.h"
-#include "network/http/result_texts.h"
-#include "pg/connection_context.h"
-#include "server/utils/simdjson_sink.h"
-#include "utils/json_builder.h"
+#include "connector/functions/es.hpp"
+#include "connector/functions/es_bulk.hpp"
+#include "connector/functions/es_common.hpp"
+#include "connector/functions/es_mapping.hpp"
+#include "connector/functions/es_number.hpp"
+#include "connector/functions/es_vector.hpp"
+#include "connector/functions/es_write.hpp"
+#include "network/http/common.hpp"
+#include "network/http/es/aliases.hpp"
+#include "network/http/es/common.hpp"
+#include "network/http/es/dsl.hpp"
+#include "network/http/es/indices.hpp"
+#include "network/http/es/parameters.hpp"
+#include "network/http/es/settings.hpp"
+#include "network/http/es/source_filter.hpp"
+#include "network/http/handler.hpp"
+#include "network/http/prepared_source.hpp"
+#include "network/http/result_texts.hpp"
+#include "pg/connection_context.hpp"
+#include "server/utils/simdjson_sink.hpp"
+#include "utils/json_builder.hpp"
 
 namespace sdb::network::http::es {
 namespace {
-
-std::optional<std::string> ReadTextBody(const HttpRequest& request,
-                                        http::HttpResponseWriter& writer) {
-  auto body = FlattenBody(request.body);
-  if (!irs::utf8_utils::IsValid(body.data(), body.size())) {
-    WriteError(writer, HttpStatus::BadRequest, "parsing_exception",
-               "request body must be valid UTF-8");
-    return std::nullopt;
-  }
-  return body;
-}
 
 int64_t TookMs(std::chrono::steady_clock::time_point start) {
   return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -225,15 +215,15 @@ class HttpWriter final : public connector::EsWriter {
     std::string index;
     auto& context = *_ctx.Connection().context;
     context.RunFunctionInTransaction([&] {
-      duckdb::CatalogEntryRetriever retriever{context, duckdb::Role(context)};
-      index = connector::ResolveEsWriteIndex(retriever, name, require_alias);
+      index = connector::ResolveEsWriteIndex(catalog::SessionLookup(context),
+                                             name, require_alias);
     });
     return index;
   }
 
   void ChangeMapping(
     std::string_view index,
-    absl::FunctionRef<void(const duckdb::RoleAccess&)> change) final {
+    absl::FunctionRef<void(const catalog::RunScope*)> change) final {
     connector::ChangeEsMapping(*_ctx.Connection().context,
                                std::array{std::string{index}}, change);
   }
@@ -1464,11 +1454,10 @@ yaclib::Task<bool> FetchTargets(RequestContext& ctx, const IndicesRead& read,
   try {
     auto& context = *ctx.Connection().context;
     context.RunFunctionInTransaction([&] {
-      duckdb::CatalogEntryRetriever retriever{context, duckdb::Role(context)};
-      for (auto& [table, filters] :
-           connector::ResolveEsIndices(retriever, read.index, read.options)) {
-        indices.emplace_back(table.name.GetIdentifierName(),
-                             connector::EsMappings(context, table, true),
+      for (auto& [table, filters] : connector::ResolveEsIndices(
+             catalog::SessionLookup(context), read.index, read.options)) {
+        indices.emplace_back(table.object->header.name,
+                             connector::EsMappings(table, true),
                              std::move(filters));
       }
     });
@@ -1592,38 +1581,20 @@ yaclib::Task<> Search(RequestContext& ctx, const HttpRequest& request,
 
   const auto ranked = RowsToRank(targets);
   std::unique_ptr<duckdb::QueryResult> result;
-  std::vector<ColumnTexts> id_columns;
-  std::vector<std::string_view> ids;
-  const auto add_ids = [&](duckdb::QueryResult& rows) {
-    const auto& column = id_columns.emplace_back(rows, 0, CellText::kSqlText);
-    for (size_t row = 0; row < column.size(); ++row) {
-      ids.push_back(column[row]);
-    }
-  };
-  std::vector<float> scores;
-  const bool by_group = ReadsByGroup(targets);
-  if (by_group) {
-    id_columns.reserve(spec.score_groups.size());
-    for (const auto& group : spec.score_groups) {
-      const auto left = ranked.limit - static_cast<int64_t>(ids.size());
-      if (left == 0) {
-        break;
-      }
-      const auto rows =
-        co_await reader.Run(GroupSql(targets.front(), group, left), index);
-      if (!rows) {
-        co_return {};
-      }
-      add_ids(*rows);
-      scores.resize(ids.size(), static_cast<float>(group.score));
-    }
-  } else {
-    result = co_await reader.Run(RankSql(targets, ranked), index);
+  const auto best = BestHits(targets);
+  if (!best.empty()) {
+    result = co_await reader.Run(RankSql(targets, ranked, best), index);
     if (!result) {
       co_return {};
     }
-    add_ids(*result);
   }
+  if (!result || static_cast<int64_t>(result->RowCount()) < ranked.limit) {
+    result = co_await reader.Run(RankSql(targets, ranked, {}), index);
+    if (!result) {
+      co_return {};
+    }
+  }
+  const ColumnTexts ids{*result, 0, CellText::kSqlText};
   const auto returned = static_cast<int64_t>(ids.size());
   const auto ordinals =
     targets.size() == 1
@@ -1665,15 +1636,11 @@ yaclib::Task<> Search(RequestContext& ctx, const HttpRequest& request,
   const bool past_end = returned == 0 && ranked.offset > 0 && spec.size > 0;
   if ((!spec.after.empty() || returned == ranked.limit || past_end) &&
       (past_end || total <= up_to)) {
-    if (targets.size() == 1 && spec.total) {
-      total = *spec.total;
-    } else {
-      auto count_result = co_await reader.Run(CountSql(targets), index);
-      if (!count_result) {
-        co_return {};
-      }
-      total = ColumnValues<int64_t>(*count_result, 0).front();
+    auto count_result = co_await reader.Run(CountSql(targets), index);
+    if (!count_result) {
+      co_return {};
     }
+    total = ColumnValues<int64_t>(*count_result, 0).front();
   }
 
   // Field sorts render null scores like ES.
@@ -1684,7 +1651,8 @@ yaclib::Task<> Search(RequestContext& ctx, const HttpRequest& request,
   const duckdb::idx_t sort_base = 1;
   const duckdb::idx_t score_column = sort_base + spec.sort_fields.size();
   const duckdb::idx_t explanation_column = score_column + 1;
-  if (!by_group && (explains || RanksByScore(targets))) {
+  std::vector<float> scores;
+  if (explains || ReadsScores(targets)) {
     scores = ColumnValues<float>(*result, score_column);
   }
   scores.resize(returned);
@@ -2214,8 +2182,8 @@ class ExplainHandler final : public HttpHandler {
     const auto sql = absl::StrCat(
       "SELECT m.* FROM \"es\".", SqlIdentifier(index),
       " AS d LEFT JOIN (SELECT ", ExplanationColumns(spec),
-      From(target,
-           {absl::StrCat("\"_id\" = ", key), spec.where, spec.optional}),
+      From(target, {absl::StrCat("\"_id\" = ", key), RankedSql(spec.where),
+                    RankedSql(spec.optional)}),
       ") AS m ON TRUE WHERE d.\"_id\" = ", key);
     auto result = co_await reader.Run(sql, index);
     if (!result ||
@@ -2663,15 +2631,18 @@ class IndexInfoHandler final : public HttpHandler {
     const auto expression = SqlLiteral(request.Param("index"));
     auto result = co_await RunSql(
       ctx,
-      absl::StrCat("SELECT a.*, i.mappings FROM sdb_es_aliases(", expression,
-                   ", NULL", options, ") a JOIN sdb_es_indices(", expression,
-                   options, ") i USING (index) ORDER BY index, alias"),
+      absl::StrCat("SELECT a.*, i.mappings, i.settings FROM sdb_es_aliases(",
+                   expression, ", NULL", options, ") a JOIN sdb_es_indices(",
+                   expression, options,
+                   ") i USING (index) ORDER BY index, alias"),
       writer);
     if (!result) {
       co_return {};
     }
     const AliasRows rows{*result};
     const ColumnTexts mappings{*result, 4, CellText::kSqlText};
+    const ColumnTexts settings{*result, 5, CellText::kSqlText};
+    const bool flat = QueryFlag(request, "flat_settings", false);
     sdb::utils::JsonBuilder sb;
     sb.StartObject();
     for (size_t row = 0; row < mappings.size();) {
@@ -2680,15 +2651,15 @@ class IndexInfoHandler final : public HttpHandler {
       }
       const auto index = rows.indices[row];
       const auto mapping = mappings[row];
+      const auto setting = settings[row];
       sb.AppendQuoted(index);
       sb.AppendRaw(":{");
       rows.Append(row, sb);
       sb.AppendRaw(R"(,"mappings":)");
       sb.AppendRaw(mapping);
-      sb.AppendRaw(R"(,"settings":{"index":{"number_of_shards":"1",)"
-                   R"("number_of_replicas":"0","provided_name":)");
-      sb.AppendQuoted(index);
-      sb.AppendRaw("}}}");
+      sb.AppendRaw(R"(,"settings":)");
+      AppendSettings(sb, setting, {}, flat);
+      sb.AppendRaw("}");
     }
     sb.EndObject();
     WriteJson(writer, HttpStatus::Ok, sb.View());
@@ -2861,6 +2832,9 @@ std::unique_ptr<HttpHandler> MakeHandler(Endpoint endpoint) {
     case Endpoint::DeleteAlias:
     case Endpoint::UpdateAliases:
       return MakeAliases(endpoint);
+    case Endpoint::GetSettings:
+    case Endpoint::PutSettings:
+      return MakeSettings(endpoint);
   }
   SDB_UNREACHABLE();
 }

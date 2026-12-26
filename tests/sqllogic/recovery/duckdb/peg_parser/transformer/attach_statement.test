@@ -12,7 +12,8 @@ CREATE DATABASE database;
 statement ok
 CREATE SCHEMA database.schema;
 
-statement error Attached database name "temp" cannot be used because it is a reserved name
+# serened reserves no name of a database
+statement ok
 CREATE DATABASE temp;
 
 statement ok

@@ -1,5 +1,8 @@
 control substitution on
 
+# The remote database goes while two transactions use it: the one that only read
+# commits, the one that wrote can't know what became of its rows.
+
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS rcda_${__DATABASE__} (TYPE postgres);
 
@@ -9,7 +12,8 @@ CALL postgres_execute('rcda_${__DATABASE__}', 'CREATE DATABASE rcddb_${__DATABAS
 
 
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} dbname=rcddb_${__DATABASE__} user=${PGUSER}' AS rcd_${__DATABASE__} (TYPE postgres);
+CREATE SERVER rcd_${__DATABASE__} FOREIGN DATA WRAPPER postgres_fdw
+  OPTIONS (host '${PGHOST}', port '${PGPORT}', database 'rcddb_${__DATABASE__}', user '${PGUSER}');
 
 
 statement ok
@@ -22,8 +26,11 @@ BEGIN;
 
 
 connection reader
-statement ok
-SELECT count(*) FROM sdb_indexes() WHERE database_name = 'rcd_${__DATABASE__}';
+query
+SELECT count(*) AS n FROM rcd_${__DATABASE__}.public.t;
+----
+n
+0
 
 
 connection writer
@@ -50,12 +57,13 @@ connection writer
 statement error
 COMMIT;
 ----
-db error: ERROR: Failed to execute query "COMMIT"<slt:ignore>
+db error: ERROR: server "rcd_<slt:ignore>" did not confirm the commit
+HINT: The changes may be there or not. Check the data before you make them again.
 
 
 connection default
 statement ok
-DETACH rcd_${__DATABASE__};
+DROP SERVER rcd_${__DATABASE__};
 
 
 connection default

@@ -1,0 +1,129 @@
+# description: Expression syntax the grammar accepted by accident is rejected
+
+# NOT before an operator that is already negated
+statement error already negated
+SELECT 'a' NOT !~~ 'b';
+
+statement error already negated
+SELECT 'a' NOT !~~* 'b';
+
+statement error already negated
+SELECT 'a' NOT !~ 'b';
+
+statement error already negated
+SELECT 'a' NOT !~* 'b';
+
+query
+SELECT 'a' NOT LIKE 'b', 'a' NOT ILIKE 'b', 'a' NOT GLOB 'b', 'a' NOT SIMILAR TO 'b', 'a' !~~ 'b';
+----
+?column?	?column?	?column?	?column?	?column?
+t	t	t	t	t
+
+# the "-" end of a slice is only a placeholder in front of a step
+statement error
+SELECT a[1:-] FROM (SELECT [1, 2, 3] a);
+----
+<slt:ignore>syntax error at or near "]"<slt:ignore>
+
+
+statement error
+SELECT a[:-] FROM (SELECT [1, 2, 3] a);
+----
+<slt:ignore>syntax error at or near "]"<slt:ignore>
+
+
+# a step needs a value
+statement error syntax error at or near "]"
+SELECT a[1:3:] FROM (SELECT [1, 2, 3] a);
+
+statement error syntax error at or near "]"
+SELECT a[1:-:] FROM (SELECT [1, 2, 3] a);
+
+query
+SELECT a[:-:2], a[2:-1], a[:-2], a[-2:] FROM (SELECT [1, 2, 3] a);
+----
+a	a	a	a
+{1,3}	{2,3}	{1,2}	{2,3}
+
+# named arguments of a function call have no type
+statement error syntax error at or near "INT"
+SELECT abs(x INT := 1);
+
+statement error syntax error at or near "INT"
+SELECT * FROM range(x INT := 3);
+
+statement ok
+CREATE TEMP MACRO m(a INT := 1) AS a + 1;
+
+query
+SELECT pg_temp.m(), pg_temp.m(a := 5);
+----
+m	m
+2	6
+
+# a number has at most one dot, and none in its exponent
+statement error
+SELECT 1.2.3;
+----
+<slt:ignore>syntax error at or near ".3"<slt:ignore>
+
+
+statement error
+SELECT 1..2;
+----
+<slt:ignore>syntax error at or near ".2"<slt:ignore>
+
+
+statement error
+SELECT .5.;
+----
+<slt:ignore>syntax error at or near ";"<slt:ignore>
+
+
+# a dot after such a number starts a method call or a field access, as after any other value
+statement ok
+SELECT 1.5.abs();
+
+statement ok
+SELECT 1e5.abs();
+
+statement ok
+SELECT 1..abs();
+
+statement error
+SELECT 1.5.x;
+----
+<REGEX>:.*Cannot extract field 'x' from expression "1\.5".*
+
+
+query
+SELECT 1.5, .5, 1., 1e5, 1.5e-3, 1_000.5;
+----
+?column?	?column?	?column?	?column?	?column?	?column?
+1.5	0.5	1	100000	0.0015	1000.5
+
+# a prefixed string literal is not an alias
+statement error syntax error at or near "x'41'"
+SELECT 'abc' x'41';
+
+statement error syntax error at or near "e'ab'"
+SELECT 1 e'ab';
+
+statement ok
+CREATE TABLE t (a INTEGER);
+
+statement error syntax error at or near "x'41'"
+SELECT * FROM t x'41';
+
+query
+SELECT x'41', e'ab', b'101', n'abc';
+----
+?column?	?column?	?column?	varchar
+\\x41	ab	101	abc
+
+# an empty IN list is accepted on purpose: () is an empty tuple, so membership is false
+query
+SELECT 1 IN (), 1 NOT IN ();
+----
+?column?	?column?
+f	t

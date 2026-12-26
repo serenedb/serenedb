@@ -1,0 +1,53 @@
+# The text of a float follows extra_float_digits, so an index that holds it is
+# never asked in place of the table.
+
+statement ok
+CREATE TABLE ftf_t (id INT, f DOUBLE PRECISION);
+
+
+statement ok
+CREATE INDEX ftf_i ON ftf_t USING inverted (id, (f::TEXT));
+
+
+statement ok
+SET extra_float_digits = 0;
+
+
+statement ok
+INSERT INTO ftf_t VALUES (1, 0.1::FLOAT8 + 0.2::FLOAT8);
+
+
+statement ok
+RESET extra_float_digits;
+
+
+statement ok
+INSERT INTO ftf_t VALUES (2, 0.1::FLOAT8 + 0.2::FLOAT8);
+
+
+query
+SELECT id FROM ftf_t WHERE f::TEXT = '0.30000000000000004' ORDER BY id;
+----
+id
+1
+2
+
+
+statement ok
+SET extra_float_digits = 0;
+
+
+query
+SELECT id FROM ftf_t WHERE f::TEXT = '0.3' ORDER BY id;
+----
+id
+1
+2
+
+
+statement ok
+RESET extra_float_digits;
+
+
+statement ok
+DROP TABLE ftf_t;

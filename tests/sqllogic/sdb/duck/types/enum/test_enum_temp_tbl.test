@@ -25,7 +25,7 @@ statement error
 DROP TYPE mood;
 ----
 db error: ERROR: cannot drop type mood because other objects depend on it
-DETAIL: column cur_mood of table tbl_temp depends on type mood
+DETAIL: column cur_mood of table pg_temp.tbl_temp depends on type mood
 HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 

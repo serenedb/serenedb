@@ -17,5 +17,8 @@ DETACH pg_admin_${__DATABASE__};
 statement ok
 SET enable_external_access=false
 
-statement error disabled through configuration
+statement error
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS simple (TYPE POSTGRES)
+----
+db error: ERROR: cannot connect to server "simple"
+DETAIL: The setting enable_external_access is off.

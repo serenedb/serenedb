@@ -34,15 +34,11 @@ CREATE SCHEMA cdg_n1;
 
 
 statement ok
-CREATE SCHEMA cdg_n1.cdg_n2;
+CREATE FUNCTION cdg_n1.cdg_twice(x INT) RETURNS INT LANGUAGE sql IMMUTABLE AS 'SELECT x * 2';
 
 
 statement ok
-CREATE FUNCTION cdg_n1.cdg_n2.cdg_twice(x INT) RETURNS INT LANGUAGE sql IMMUTABLE AS 'SELECT x * 2';
-
-
-statement ok
-CREATE TABLE cdg_n1.cdg_n2.cdg_f (a INT, b INT GENERATED ALWAYS AS (cdg_n1.cdg_n2.cdg_twice(a)) STORED);
+CREATE TABLE cdg_n1.cdg_f (a INT, b INT GENERATED ALWAYS AS (cdg_n1.cdg_twice(a)) STORED);
 
 
 statement ok
@@ -54,7 +50,7 @@ INSERT INTO cdg_v (a) VALUES (1), (2);
 
 
 statement ok
-INSERT INTO cdg_n1.cdg_n2.cdg_f (a) VALUES (1), (2);
+INSERT INTO cdg_n1.cdg_f (a) VALUES (1), (2);
 
 
 statement ok
@@ -82,7 +78,7 @@ INSERT INTO cdg_v (a) VALUES (3);
 
 
 statement ok
-INSERT INTO cdg_n1.cdg_n2.cdg_f (a) VALUES (3);
+INSERT INTO cdg_n1.cdg_f (a) VALUES (3);
 
 
 query
@@ -104,7 +100,7 @@ a	b
 
 
 query
-SELECT a, b FROM cdg_n1.cdg_n2.cdg_f ORDER BY a;
+SELECT a, b FROM cdg_n1.cdg_f ORDER BY a;
 ----
 a	b
 1	2

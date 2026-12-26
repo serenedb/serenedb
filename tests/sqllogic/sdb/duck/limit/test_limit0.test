@@ -13,7 +13,7 @@ SELECT * FROM (SELECT SUM(i) FROM range(100000000000) tbl(i)) LIMIT 0;
 ----
 
 statement ok
-PRAGMA explain_output='OPTIMIZED_ONLY'
+SET explain_output='OPTIMIZED_ONLY'
 
 statement ok
 SET explain_output_format = 'CLI'

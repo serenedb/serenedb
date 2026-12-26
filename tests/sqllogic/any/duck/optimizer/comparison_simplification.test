@@ -9,7 +9,7 @@ statement ok
 CREATE TABLE test(X INTEGER);
 
 statement ok
-PRAGMA explain_output = OPTIMIZED_ONLY;
+SET explain_output = OPTIMIZED_ONLY;
 
 # DATE column compared to TIMESTAMP constant: cast is eliminated for ordering ops
 statement ok
@@ -19,7 +19,7 @@ statement ok
 INSERT INTO date_test VALUES ('2024-01-01'), ('2024-06-15'), ('2025-01-01');
 
 statement ok
-PRAGMA explain_output = PHYSICAL_ONLY;
+SET explain_output = PHYSICAL_ONLY;
 
 # correctness: =/!= against non-midnight preserve NULL semantics
 statement ok

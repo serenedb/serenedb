@@ -16,7 +16,7 @@ VACUUM (COMPACT_TABLE) t1;
 loop i 1 8
 
 statement ok
-pragma threads=${i};
+SET threads=${i};
 
 query nosort result_1
 SELECT * from t1 using sample reservoir(100) repeatable (1) order by a;

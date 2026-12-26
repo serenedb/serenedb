@@ -17,7 +17,7 @@ statement ok
 SET temp_directory='';
 
 statement ok
-PRAGMA memory_limit='3MiB';
+SET memory_limit='3MiB';
 
 # serened's range produces its rows in parallel (docs/reference/sql/select/joins.md), and more threads loading them pin more blocks than 3MiB holds
 statement ok

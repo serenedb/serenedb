@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/es_date.h"
+#include "connector/functions/es_date.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>

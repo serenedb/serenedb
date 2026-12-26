@@ -26,7 +26,6 @@
 #include <cstddef>
 #include <iresearch/common/optional_idx.hpp>
 #include <iresearch/execution/physical_operator_states.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/storage/object_cache.hpp>
 #include <memory>
 
@@ -49,7 +48,7 @@ class MergeWaker {
 
 class MergeAdmission final : public duckdb::ObjectCacheEntry {
  public:
-  static std::shared_ptr<MergeAdmission> Get(duckdb::DatabaseInstance& db);
+  static std::shared_ptr<MergeAdmission> Get();
 
   duckdb::idx_t GetEstimatedCacheMemory() const final { return 0u; }
 

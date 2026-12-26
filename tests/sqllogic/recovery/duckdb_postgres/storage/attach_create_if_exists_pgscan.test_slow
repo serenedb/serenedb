@@ -18,16 +18,16 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s1 (TYPE POSTGRES)
 
 statement ok
-DROP TABLE IF EXISTS s1.test
+DROP TABLE IF EXISTS s1.public.test
 
 statement ok
-CREATE TABLE s1.test(i INTEGER);
+CREATE TABLE s1.public.test(i INTEGER);
 
 statement ok
-CREATE TABLE IF NOT EXISTS s1.test(i INTEGER);
+CREATE TABLE IF NOT EXISTS s1.public.test(i INTEGER);
 
 statement ok
-CREATE OR REPLACE TABLE s1.test(j INTEGER);
+CREATE OR REPLACE TABLE s1.public.test(j INTEGER);
 
 statement ok
-SELECT j FROM s1.test
+SELECT j FROM s1.public.test

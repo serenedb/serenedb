@@ -3,7 +3,7 @@ control substitution on
 
 
 statement ok
-CREATE OR REPLACE SECRET minio_${__DATABASE__} (
+CREATE OR REPLACE PERSISTENT SECRET minio_${__DATABASE__} (
   TYPE s3,
   KEY_ID '${MINIO_ACCESS_KEY}',
   SECRET '${MINIO_SECRET_KEY}',

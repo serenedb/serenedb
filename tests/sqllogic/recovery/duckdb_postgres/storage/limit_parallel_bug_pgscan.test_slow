@@ -23,7 +23,7 @@ ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS 
 
 # Create a large table to enable parallelism
 statement ok
-CREATE OR REPLACE TABLE s.limit_test_large AS
+CREATE OR REPLACE TABLE s.public.limit_test_large AS
 SELECT unnest(generate_series(1, 1000000)) as id,
        CASE floor(random() * 3)::int
            WHEN 0 THEN 'Group A'
@@ -37,13 +37,13 @@ SET pg_pages_per_task=1
 
 # Test 1: Basic LIMIT 1 should return exactly 1 row
 query
-SELECT count(*) FROM (SELECT * FROM s.limit_test_large LIMIT 1)
+SELECT count(*) FROM (SELECT * FROM s.public.limit_test_large LIMIT 1)
 ----
 1
 
 # Test 2: LIMIT 1 with WHERE clause
 query
-SELECT count(*) FROM (SELECT * FROM s.limit_test_large WHERE grp = 'Group A' LIMIT 1)
+SELECT count(*) FROM (SELECT * FROM s.public.limit_test_large WHERE grp = 'Group A' LIMIT 1)
 ----
 1
 
@@ -52,7 +52,7 @@ statement ok
 BEGIN
 
 query
-SELECT count(*) FROM (SELECT * FROM s.limit_test_large LIMIT 1)
+SELECT count(*) FROM (SELECT * FROM s.public.limit_test_large LIMIT 1)
 ----
 1
 
@@ -64,10 +64,10 @@ statement ok
 BEGIN
 
 statement ok
-CREATE INDEX IF NOT EXISTS limit_test_idx ON s.limit_test_large (grp)
+CREATE INDEX IF NOT EXISTS limit_test_idx ON s.public.limit_test_large (grp)
 
 query
-SELECT count(*) FROM (SELECT * FROM s.limit_test_large WHERE grp = 'Group A' LIMIT 1)
+SELECT count(*) FROM (SELECT * FROM s.public.limit_test_large WHERE grp = 'Group A' LIMIT 1)
 ----
 1
 
@@ -75,4 +75,4 @@ statement ok
 ROLLBACK
 
 statement ok
-DROP TABLE IF EXISTS s.limit_test_large
+DROP TABLE IF EXISTS s.public.limit_test_large

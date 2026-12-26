@@ -182,7 +182,7 @@ class ExplainTest : public IndexTestBase {
           {"brown fox brown dog", "color"},
           {"a quick red fox and a quick brown fox", "speed"},
         },
-      };
+    };
     auto writer = open_writer(tests::kOmCreate, tests::IndexOptions{});
     for (const auto& segment : segments) {
       for (const auto& [body, tag] : segment) {

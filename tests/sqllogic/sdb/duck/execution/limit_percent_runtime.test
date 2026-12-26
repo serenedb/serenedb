@@ -1,6 +1,8 @@
 show-column-names false
 control comparemode duckdb
 
+control substitution on
+
 # description: Test runtime LIMIT PERCENT and OFFSET values
 
 skipif postgres
@@ -28,6 +30,24 @@ statement error
 EXECUTE runtime_percent(-1)
 ----
 <REGEX>:.*Limit percent out of range.*
+
+
+statement error
+EXECUTE runtime_percent(150)
+----
+<REGEX>:.*Limit percent out of range.*
+
+
+# The value is checked before the rest of the rows is read.
+foreach percent -1 150 'nan'
+
+statement error
+SELECT CASE WHEN i < 5000 THEN i ELSE error('read too far') END FROM range(10000) t(i) LIMIT (SELECT ${percent}::DOUBLE)%
+----
+<REGEX>:.*Limit percent out of range.*
+
+
+endloop
 
 
 statement ok

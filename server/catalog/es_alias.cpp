@@ -18,29 +18,28 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/es_alias.h"
+#include "catalog/es_alias.hpp"
 
 #include <absl/algorithm/container.h>
 
 #include <array>
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
 #include <iresearch/common/types.hpp>
 #include <iresearch/parser/expression/cast_expression.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
 #include <iresearch/parser/expression/constant_expression.hpp>
-#include <iresearch/parser/parsed_data/create_view_info.hpp>
+#include <iresearch/parser/qualified_name.hpp>
 #include <iresearch/parser/query_node/select_node.hpp>
 #include <iresearch/parser/query_node/set_operation_node.hpp>
 #include <iresearch/parser/tableref/basetableref.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <string_view>
 #include <utility>
 
-#include "catalog/schema.h"
-
 namespace sdb::catalog {
 namespace {
+
+using irs::utils::downCast;
 
 constexpr std::array<std::string_view, 4> kColumns{"id", "source",
                                                    "is_write_index", "filter"};
@@ -65,16 +64,18 @@ const std::string& ConstantText(const duckdb::ParsedExpression& column) {
   static const std::string kNone;
   const auto* value = &column;
   while (value->GetExpressionClass() == duckdb::ExpressionClass::CAST) {
-    value = &value->Cast<duckdb::CastExpression>().Child();
+    value = &downCast<duckdb::CastExpression>(*value).Child();
   }
   return value->GetExpressionClass() == duckdb::ExpressionClass::CONSTANT
-           ? value->Cast<duckdb::ConstantExpression>().GetLiteral().text
+           ? downCast<duckdb::ConstantExpression>(*value).GetLiteral().text
            : kNone;
 }
 
-std::unique_ptr<duckdb::QueryNode> Branch(const EsAliasMember& member) {
-  auto table = std::make_unique<duckdb::BaseTableRef>();
-  table->SetQualifiedName(duckdb::Identifier{}, member.schema, member.table);
+std::unique_ptr<duckdb::QueryNode> Branch(const CatalogView& view,
+                                          const EsAliasMember& member) {
+  const auto& table = view.Get(member.table).header;
+  duckdb::QualifiedName name{duckdb::Identifier{table.name}};
+  name.schema = duckdb::Identifier{view.Get(table.parent).header.name};
   auto node = std::make_unique<duckdb::SelectNode>();
   node->select_list.emplace_back(TextColumn("_id", kColumns[0]));
   node->select_list.emplace_back(TextColumn("_source", kColumns[1]));
@@ -84,104 +85,105 @@ std::unique_ptr<duckdb::QueryNode> Branch(const EsAliasMember& member) {
                                                 : "false",
                                               kColumns[2]));
   node->select_list.emplace_back(TextConstant(member.filter, kColumns[3]));
-  node->from_table = std::move(table);
+  node->from_table = std::make_unique<duckdb::BaseTableRef>(std::move(name));
   return node;
 }
 
-bool ReadBranches(const duckdb::QueryNode& node, EsAliasMembers& members) {
-  if (node.type == duckdb::QueryNodeType::SET_OPERATION_NODE) {
-    const auto& set = node.Cast<duckdb::SetOperationNode>();
-    return set.setop_type == duckdb::SetOperationType::UNION && set.setop_all &&
-           absl::c_all_of(set.children, [&](const auto& child) {
-             return ReadBranches(*child, members);
-           });
-  }
+std::optional<EsAliasMember> ReadBranch(const duckdb::QueryNode& node) {
   if (node.type != duckdb::QueryNodeType::SELECT_NODE) {
-    return false;
+    return std::nullopt;
   }
-  const auto& select = node.Cast<duckdb::SelectNode>();
+  const auto& select = downCast<duckdb::SelectNode>(node);
   if (!absl::c_equal(select.select_list, kColumns,
                      [](const auto& column, std::string_view name) {
                        return column->GetAlias() == duckdb::Identifier{name};
                      }) ||
       select.where_clause || !select.from_table ||
       select.from_table->type != duckdb::TableReferenceType::BASE_TABLE) {
-    return false;
+    return std::nullopt;
+  }
+  const auto table =
+    downCast<duckdb::BaseTableRef>(*select.from_table).reference.oid;
+  if (table == 0) {
+    return std::nullopt;
   }
   const auto& flag = ConstantText(*select.select_list[2]);
-  const auto& name =
-    select.from_table->Cast<duckdb::BaseTableRef>().GetQualifiedName();
-  members.push_back({.schema = name.Schema(),
-                     .table = name.Name(),
-                     .is_write_index = flag.empty()
-                                         ? std::nullopt
-                                         : std::optional{flag == "true"},
-                     .filter = ConstantText(*select.select_list[3])});
-  return true;
+  return EsAliasMember{
+    .table = table,
+    .is_write_index =
+      flag.empty() ? std::nullopt : std::optional{flag == "true"},
+    .filter = ConstantText(*select.select_list[3]),
+  };
+}
+
+const duckdb::SetOperationNode* AsUnion(const duckdb::QueryNode& node) {
+  if (node.type != duckdb::QueryNodeType::SET_OPERATION_NODE) {
+    return nullptr;
+  }
+  const auto& set = downCast<duckdb::SetOperationNode>(node);
+  return set.setop_type == duckdb::SetOperationType::UNION && set.setop_all
+           ? &set
+           : nullptr;
 }
 
 }  // namespace
 
-std::optional<EsAliasMembers> ReadEsAlias(const duckdb::CatalogEntry& entry) {
-  if (entry.type != duckdb::CatalogType::VIEW_ENTRY || entry.internal) {
+std::optional<EsAliasMembers> ReadEsAlias(const Object& relation) {
+  const auto* view = relation.If<ViewDefinition>();
+  if (!view || IsBuiltin(relation.header.oid) ||
+      !absl::c_equal(view->columns, kColumns,
+                     [](const ViewColumn& column, std::string_view name) {
+                       return column.name == name;
+                     })) {
     return std::nullopt;
   }
-  const auto& view = entry.Cast<duckdb::ViewCatalogEntry>();
+  const auto& query = *view->query.Get();
   EsAliasMembers members;
-  if (!view.query || !ReadBranches(*view.query->node, members)) {
+  const auto read = [&](const duckdb::QueryNode& node) {
+    auto member = ReadBranch(node);
+    if (member) {
+      members.push_back(*std::move(member));
+    }
+    return member.has_value();
+  };
+  const auto* set = AsUnion(query);
+  if (set ? !absl::c_all_of(set->children,
+                            [&](const auto& child) { return read(*child); })
+          : !read(query)) {
     return std::nullopt;
   }
   return members;
 }
 
-std::unique_ptr<duckdb::SelectStatement> EsAliasQuery(
-  std::span<const EsAliasMember> members) {
+std::shared_ptr<const duckdb::QueryNode> EsAliasQuery(
+  const CatalogView& view, std::span<const EsAliasMember> members) {
   SDB_ASSERT(!members.empty());
   std::vector<std::unique_ptr<duckdb::QueryNode>> branches;
   branches.reserve(members.size());
   for (const auto& member : members) {
-    branches.emplace_back(Branch(member));
+    branches.emplace_back(Branch(view, member));
   }
-  auto query = std::make_unique<duckdb::SelectStatement>();
-  query->node =
-    branches.size() == 1
-      ? std::move(branches.front())
-      : std::make_unique<duckdb::SetOperationNode>(
-          duckdb::SetOperationType::UNION, std::move(branches), true);
-  return query;
+  if (branches.size() == 1) {
+    return std::move(branches.front());
+  }
+  return std::make_shared<duckdb::SetOperationNode>(
+    duckdb::SetOperationType::UNION, std::move(branches), true);
 }
 
-EsAliasMembers WithoutTables(const duckdb::CatalogEntry& alias,
-                             std::span<duckdb::CatalogEntry* const> tables) {
-  auto members = ReadEsAlias(alias);
-  SDB_ASSERT(members);
-  std::erase_if(*members, [&](const EsAliasMember& member) {
-    return absl::c_any_of(tables, [&](const duckdb::CatalogEntry* table) {
-      return member.table == table->name &&
-             member.schema == table->ParentSchemaName();
-    });
+std::shared_ptr<const ViewDefinition> WithoutTables(
+  const Object& alias, absl::FunctionRef<bool(Oid)> drops) {
+  auto definition =
+    std::make_shared<ViewDefinition>(alias.As<ViewDefinition>());
+  auto query = definition->query.Get()->Copy();
+  SDB_ASSERT(AsUnion(*query));
+  auto& branches = downCast<duckdb::SetOperationNode>(*query).children;
+  std::erase_if(branches, [&](const auto& branch) {
+    return drops(ReadBranch(*branch)->table);
   });
-  return std::move(*members);
-}
-
-void DropFromEsAlias(duckdb::CatalogTransaction transaction,
-                     duckdb::CatalogEntry& alias,
-                     std::span<duckdb::CatalogEntry* const> tables) {
-  auto info = alias.GetInfo();
-  info->Cast<duckdb::CreateViewInfo>().query =
-    EsAliasQuery(WithoutTables(alias, tables));
-  duckdb::LogicalDependencyList kept;
-  for (const auto& dependency : info->dependencies.Set()) {
-    if (absl::c_none_of(tables, [&](const duckdb::CatalogEntry* table) {
-          return dependency.oid == table->oid;
-        })) {
-      kept.AddDependency(dependency);
-    }
-  }
-  info->dependencies = std::move(kept);
-  alias.ParentSchema(transaction)
-    .Cast<Schema>()
-    .Alter(transaction, *info->GetAlterInfo());
+  SDB_ASSERT(!branches.empty());
+  definition->query = ViewQuery::Tree{
+    branches.size() == 1 ? std::move(branches.front()) : std::move(query)};
+  return definition;
 }
 
 }  // namespace sdb::catalog

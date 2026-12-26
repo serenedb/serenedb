@@ -1,104 +1,95 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/planner/expression/bound_function_expression.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/catalog/catalog_search_path.hpp"
+#include <memory>
+#include <utility>
+#include <vector>
+
+#include "catalog/lookup.hpp"
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/planner/expression.hpp"
 
 namespace duckdb {
-class ScalarFunctionCatalogEntry;
 
 //! Represents a function call that has been bound to a base function
 class BoundFunctionExpression : public Expression {
-public:
-	static constexpr const ExpressionClass TYPE = ExpressionClass::BOUND_FUNCTION;
+ public:
+  static constexpr const ExpressionClass TYPE = ExpressionClass::BOUND_FUNCTION;
 
-public:
-	BoundFunctionExpression(BoundScalarFunction bound_function, std::vector<std::unique_ptr<Expression>> arguments,
-	                        std::unique_ptr<FunctionData> bind_info, bool is_operator = false);
+ public:
+  BoundFunctionExpression(BoundScalarFunction bound_function,
+                          std::vector<std::unique_ptr<Expression>> arguments,
+                          std::unique_ptr<FunctionData> bind_info,
+                          bool is_operator = false);
 
-public:
-	const BoundScalarFunction &Function() const {
-		return function;
-	}
-	BoundScalarFunction &FunctionMutable() {
-		return function;
-	}
-	const std::vector<std::unique_ptr<Expression>> &GetChildren() const {
-		return children;
-	}
-	std::vector<std::unique_ptr<Expression>> &GetChildrenMutable() {
-		return children;
-	}
-	const std::unique_ptr<FunctionData> &BindInfo() const {
-		return bind_info;
-	}
-	std::unique_ptr<FunctionData> &BindInfoMutable() {
-		return bind_info;
-	}
-	bool IsOperator() const {
-		return is_operator;
-	}
-	bool &IsOperatorMutable() {
-		return is_operator;
-	}
-	optional_idx BoundRole() const {
-		return bound_role;
-	}
-	optional_idx &BoundRoleMutable() {
-		return bound_role;
-	}
-	const std::shared_ptr<const std::vector<CatalogSearchEntry>> &BoundSearchPath() const {
-		return bound_search_path;
-	}
-	std::shared_ptr<const std::vector<CatalogSearchEntry>> &BoundSearchPathMutable() {
-		return bound_search_path;
-	}
+ public:
+  const BoundScalarFunction& Function() const { return function; }
+  BoundScalarFunction& FunctionMutable() { return function; }
+  const std::vector<std::unique_ptr<Expression>>& GetChildren() const {
+    return children;
+  }
+  std::vector<std::unique_ptr<Expression>>& GetChildrenMutable() {
+    return children;
+  }
+  const std::unique_ptr<FunctionData>& BindInfo() const { return bind_info; }
+  std::unique_ptr<FunctionData>& BindInfoMutable() { return bind_info; }
+  bool IsOperator() const { return is_operator; }
+  bool& IsOperatorMutable() { return is_operator; }
+  const std::shared_ptr<const sdb::catalog::RunScope>& Scope() const {
+    return scope;
+  }
+  void SetScope(std::shared_ptr<const sdb::catalog::RunScope> scope_p) {
+    scope = std::move(scope_p);
+  }
 
-	using Expression::IsVolatile;
-	bool IsConsistent() const override;
-	bool IsFoldable() const override;
-	bool CanThrow() const override;
-	bool RequiresOrderedExecution() const override;
-	bool IsParallelUnsafe() const override;
-	std::string ToString() const override;
-	bool PropagatesNullValues() const override;
-	bool Equals(const BaseExpression &other) const override;
+  using Expression::IsVolatile;
+  bool IsConsistent() const override;
+  bool IsFoldable() const override;
+  bool CanThrow() const override;
+  bool RequiresOrderedExecution() const override;
+  bool IsParallelUnsafe() const override;
+  std::string ToString() const override;
+  bool PropagatesNullValues() const override;
+  bool Equals(const BaseExpression& other) const override;
 
-	std::unique_ptr<Expression> Copy() const override;
-	std::unique_ptr<Expression> CopyWithChildren(std::vector<std::unique_ptr<Expression>> new_children) const;
-	void Verify() const override;
+  std::unique_ptr<Expression> Copy() const override;
+  std::unique_ptr<Expression> CopyWithChildren(
+    std::vector<std::unique_ptr<Expression>> new_children) const;
+  void Verify() const override;
 
-	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<Expression> Deserialize(Deserializer &deserializer);
+  void Serialize(Serializer& serializer) const override;
+  static std::unique_ptr<Expression> Deserialize(Deserializer& deserializer);
 
-protected:
-	bool IsNodeVolatile() const override;
-	hash_t NodeHash() const override;
+ protected:
+  bool IsNodeVolatile() const override;
+  hash_t NodeHash() const override;
 
-private:
-	static ExpressionType GetFunctionExpressionType(const BoundScalarFunction &bound_function,
-	                                                const std::vector<std::unique_ptr<Expression>> &arguments,
-	                                                optional_ptr<FunctionData> bind_info);
+ private:
+  static ExpressionType GetFunctionExpressionType(
+    const BoundScalarFunction& bound_function,
+    const std::vector<std::unique_ptr<Expression>>& arguments,
+    optional_ptr<FunctionData> bind_info);
 
-private:
-	//! The bound function expression
-	BoundScalarFunction function;
-	//! List of child-expressions of the function
-	std::vector<std::unique_ptr<Expression>> children;
-	//! The bound function data (if any)
-	std::unique_ptr<FunctionData> bind_info;
-	//! Whether or not the function is an operator, only used for rendering
-	bool is_operator;
-	optional_idx bound_role;
-	std::shared_ptr<const std::vector<CatalogSearchEntry>> bound_search_path;
+ private:
+  //! The bound function expression
+  BoundScalarFunction function;
+  //! List of child-expressions of the function
+  std::vector<std::unique_ptr<Expression>> children;
+  //! The bound function data (if any)
+  std::unique_ptr<FunctionData> bind_info;
+  //! Whether or not the function is an operator, only used for rendering
+  bool is_operator;
+  std::shared_ptr<const sdb::catalog::RunScope> scope;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

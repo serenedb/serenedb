@@ -1,228 +1,373 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <absl/algorithm/container.h>
+#include <absl/container/btree_set.h>
+
+#include <iterator>
+#include <memory>
+#include <ranges>
+#include <string_view>
+#include <utility>
+
+#include "catalog/plan_uses.hpp"
+#include "catalog/source.hpp"
 #include "iresearch/common/stack_depth.hpp"
-#include "iresearch/parser/query_node/update_query_node.hpp"
-#include "iresearch/parser/query_node/delete_query_node.hpp"
-#include "iresearch/parser/query_node/insert_query_node.hpp"
-#include "iresearch/parser/query_node/merge_query_node.hpp"
-#include "iresearch/parser/query_node/copy_query_node.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/operator/logical_materialized_cte.hpp"
+#include "iresearch/common/types/column/column_data_collection.hpp"
+#include "iresearch/main/client_context.hpp"
+#include "iresearch/main/query_result.hpp"
+#include "iresearch/parser/common_table_expression_info.hpp"
 #include "iresearch/parser/query_node/list.hpp"
-#include "iresearch/parser/statement/select_statement.hpp"
-#include "iresearch/main/database_manager.hpp"
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/catalog/catalog.hpp"
+#include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/body_error.hpp"
+#include "iresearch/planner/definition_recorder.hpp"
+#include "iresearch/planner/logical_operator_deep_copy.hpp"
+#include "iresearch/planner/logical_operator_repeatability.hpp"
+#include "iresearch/planner/logical_operator_visitor.hpp"
+#include "iresearch/planner/operator/logical_column_data_get.hpp"
+#include "iresearch/planner/operator/logical_cteref.hpp"
+#include "iresearch/planner/operator/logical_get.hpp"
+#include "iresearch/planner/operator/logical_materialized_cte.hpp"
+#include "iresearch/planner/subquery/recursive_dependent_join_planner.hpp"
+#include "iresearch/planner/table_binding.hpp"
+#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/system_compiler.hpp"
 
 namespace duckdb {
 
 struct BoundCTEData {
-	Identifier ctename;
-	CTEMaterialize materialized;
-	TableIndex setop_index;
-	std::shared_ptr<Binder> child_binder;
-	std::shared_ptr<CTEBindState> cte_bind_state;
+  Identifier name;
+  CTEMaterialize materialized;
+  TableIndex index;
+  std::shared_ptr<Binder> child_binder;
+  std::shared_ptr<CTEBindState> state;
 };
 
-static bool IsDMLQueryNode(QueryNodeType t) {
-	return t == QueryNodeType::INSERT_QUERY_NODE || t == QueryNodeType::UPDATE_QUERY_NODE ||
-	       t == QueryNodeType::DELETE_QUERY_NODE || t == QueryNodeType::MERGE_QUERY_NODE;
+namespace {
+
+bool Writes(QueryNodeType type) {
+  return type == QueryNodeType::INSERT_QUERY_NODE ||
+         type == QueryNodeType::UPDATE_QUERY_NODE ||
+         type == QueryNodeType::DELETE_QUERY_NODE ||
+         type == QueryNodeType::MERGE_QUERY_NODE;
 }
 
-static bool IsSideEffectingQueryNode(QueryNodeType type) {
-	return IsDMLQueryNode(type) || type == QueryNodeType::COPY_QUERY_NODE;
+bool HasSideEffects(QueryNodeType type) {
+  return Writes(type) || type == QueryNodeType::COPY_QUERY_NODE;
 }
 
-BoundStatement Binder::BindNode(QueryNode &node) {
-	StackDepth::Check();
-	std::reference_wrapper<Binder> current_binder(*this);
-	std::vector<BoundCTEData> bound_ctes;
-	idx_t dml_cte_count = 0;
-	for (auto &cte : node.cte_map.map) {
-		auto cte_type = cte.second->query_node->type;
-		if (IsSideEffectingQueryNode(cte_type)) {
-			if (parent && !cte.second->is_trigger_generated) {
-				if (cte_type == QueryNodeType::COPY_QUERY_NODE) {
-					throw BinderException("WITH clause containing a COPY statement must be at the top level");
-				}
-				throw BinderException("WITH clause containing a data-modifying statement must be at the top level");
-			}
-		}
-		if (IsDMLQueryNode(cte_type)) {
-			++dml_cte_count;
-		}
-		auto continues_chain = !bound_ctes.empty();
-		bound_ctes.push_back(current_binder.get().PrepareCTE(cte.first, *cte.second, continues_chain));
-		current_binder = *bound_ctes.back().child_binder;
-	}
-	BoundStatement result;
-	// now we bind the node
-	switch (node.type) {
-	case QueryNodeType::SELECT_NODE:
-		result = current_binder.get().BindNode(node.Cast<SelectNode>());
-		break;
-	case QueryNodeType::RECURSIVE_CTE_NODE:
-		result = current_binder.get().BindNode(node.Cast<RecursiveCTENode>());
-		break;
-	case QueryNodeType::SET_OPERATION_NODE:
-		result = current_binder.get().BindNode(node.Cast<SetOperationNode>());
-		break;
-	case QueryNodeType::UPDATE_QUERY_NODE:
-		result = current_binder.get().BindNode(node.Cast<UpdateQueryNode>());
-		break;
-	case QueryNodeType::DELETE_QUERY_NODE:
-		result = current_binder.get().BindNode(node.Cast<DeleteQueryNode>());
-		break;
-	case QueryNodeType::INSERT_QUERY_NODE:
-		result = current_binder.get().BindNode(node.Cast<InsertQueryNode>());
-		break;
-	case QueryNodeType::MERGE_QUERY_NODE:
-		result = current_binder.get().BindNode(node.Cast<MergeQueryNode>());
-		break;
-	case QueryNodeType::COPY_QUERY_NODE:
-		result = current_binder.get().BindNode(node.Cast<CopyQueryNode>());
-		break;
-	default:
-		throw InternalException("Unsupported query node type");
-	}
-	for (idx_t i = bound_ctes.size(); i > 0; i--) {
-		auto &finish_binder = i == 1 ? *this : *bound_ctes[i - 2].child_binder;
-		result = finish_binder.FinishCTE(bound_ctes[i - 1], std::move(result));
-	}
-	if (dml_cte_count > 1) {
-		auto &properties = GetStatementProperties();
-		auto &manager = DatabaseManager::Get(context);
-		for (auto &entry : properties.modified_databases) {
-			auto db = manager.GetDatabase(context, entry.first);
-			if (db && !db->GetCatalog().SupportsMultipleDMLCTEs()) {
-				throw BinderException("Multiple DML statements in a single WITH clause are not supported for "
-				                      "database %s",
-				                      entry.first);
-			}
-		}
-	}
-	return result;
+void CollectReferences(const LogicalOperator& plan,
+                       absl::btree_set<idx_t>& ctes) {
+  StackDepth::Check();
+  if (plan.type == LogicalOperatorType::LOGICAL_CTE_REF) {
+    ctes.insert(downCast<LogicalCTERef>(plan).cte_index.index);
+  }
+  for (const auto& child : plan.children) {
+    CollectReferences(*child, ctes);
+  }
+  if (plan.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE ||
+      plan.type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE) {
+    ctes.erase(downCast<LogicalCTE>(plan).table_index.index);
+  }
 }
 
-CTEBindState::CTEBindState(Binder &parent_binder_p, QueryNode &cte_def_p, const std::vector<Identifier> &aliases_p,
-                           optional_ptr<const TriggerCatalogEntry> trigger_p)
-    : parent_binder(parent_binder_p), cte_def(cte_def_p), aliases(aliases_p), trigger(trigger_p),
-      active_binder_count(parent_binder.GetEnclosingScopes().size()) {
+bool HasParameter(const LogicalOperator& plan) {
+  StackDepth::Check();
+  bool found = false;
+  LogicalOperatorVisitor::EnumerateExpressions(
+    plan, [&](const std::unique_ptr<Expression>* expression) {
+      found |= (*expression)->HasParameter();
+    });
+  return found || absl::c_any_of(plan.children, [](const auto& child) {
+           return HasParameter(*child);
+         });
 }
 
-CTEBindState::~CTEBindState() {
+bool ReadsKnownData(const LogicalOperator& plan,
+                    const sdb::catalog::PlanUses& uses) {
+  StackDepth::Check();
+  switch (plan.type) {
+    case LogicalOperatorType::LOGICAL_GET:
+      return absl::c_any_of(
+        uses.Data(), [&](const sdb::catalog::UsedData& used) {
+          return used.scan == downCast<LogicalGet>(plan).table_index;
+        });
+    case LogicalOperatorType::LOGICAL_DUMMY_SCAN:
+    case LogicalOperatorType::LOGICAL_EMPTY_RESULT:
+      return true;
+    default:
+      return !plan.children.empty() &&
+             absl::c_all_of(plan.children, [&](const auto& child) {
+               return ReadsKnownData(*child, uses);
+             });
+  }
 }
 
-bool CTEBindState::IsBound() const {
-	return query_binder.get() != nullptr;
+[[noreturn]] void ThrowNeedsValues(std::string_view source) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG("PIVOT cannot discover columns from ", source,
+                          ". Specify the values in an IN list."));
 }
 
-void CTEBindState::Bind(CTEBinding &binding) {
-	// we are lazily binding the CTE
-	// we need to bind it as if we were binding it during PrepareCTE
-	query_binder = Binder::CreateBinder(parent_binder.context, parent_binder);
-	if (trigger) {
-		query_binder->BindAsTriggerBody(*trigger);
-	}
+}  // namespace
 
-	// we clear any expression binders that were added in the mean-time, to ensure we are not binding to any newly added
-	// correlated columns
-	auto stored_binders = parent_binder.SaveScopesAfter(active_binder_count);
-
-	// add this CTE to the query binder on the RHS with "CANNOT_BE_REFERENCED" to detect recursive references to
-	// ourselves
-	query_binder->bind_context.AddCTEBinding(binding.GetIndex(), binding.GetBindingAlias(), std::vector<Identifier>(),
-	                                         std::vector<LogicalType>(), CTEType::CANNOT_BE_REFERENCED);
-
-	// bind the actual CTE
-	auto &properties = parent_binder.GetStatementProperties();
-	const auto return_type = properties.return_type;
-	query = query_binder->Bind(cte_def);
-	properties.return_type = return_type;
-
-	// after binding - we add the active binders we removed back so we can leave the binder in its original state
-	parent_binder.RestoreScopes(stored_binders);
-
-	// the result types of the CTE are the types of the LHS
-	types = query.types;
-	// names are picked from the LHS, unless aliases are explicitly specified
-	names = query.names;
-	for (idx_t i = 0; i < aliases.size() && i < names.size(); i++) {
-		names[i] = aliases[i];
-	}
+BoundStatement Binder::BindNode(QueryNode& node) {
+  StackDepth::Check();
+  return node.cte_map.map.empty() ? BindMain(node) : BindWithCTEs(node);
 }
 
-BoundCTEData Binder::PrepareCTE(const Identifier &ctename, CommonTableExpressionInfo &statement, bool continues_chain) {
-	BoundCTEData result;
-
-	// first recursively visit the materialized CTE operations
-	// the left side is visited first and is added to the BindContext of the right side
-	D_ASSERT(statement.query_node);
-
-	result.ctename = ctename;
-	result.materialized = statement.materialized;
-	result.setop_index = GenerateTableIndex();
-
-	// instead of eagerly binding the CTE here we add the CTE bind state to the list of CTE bindings
-	// the CTE is bound lazily - when referenced for the first time we perform the binding
-	result.cte_bind_state =
-	    std::make_shared<CTEBindState>(*this, *statement.query_node, statement.aliases, statement.trigger);
-
-	result.child_binder = Binder::CreateBinder(context, this);
-
-	// Add bindings of left side to temporary CTE bindings context
-	// as we are binding a CTE currently, we take precedence over the existing binding.
-	// This implements the CTE shadowing behavior.
-	auto cte_binding = std::make_unique<CTEBinding>(BindingAlias(ctename), result.cte_bind_state, result.setop_index);
-	cte_binding->trigger_generated = statement.is_trigger_generated;
-	auto &binding = *cte_binding;
-	auto &child = *result.child_binder;
-	child.bind_context.AddCTEBinding(std::move(cte_binding));
-	if (continues_chain) {
-		D_ASSERT(cte_chain);
-		child.cte_chain = cte_chain;
-		child.cte_chain_position = cte_chain_position + 1;
-	} else {
-		child.cte_chain = std::make_shared<CTEChain>(child);
-	}
-	child.cte_chain->bindings[binding.GetBindingAlias().GetAlias()].emplace_back(child.cte_chain_position, binding);
-	return result;
+BoundStatement Binder::BindMain(QueryNode& node) {
+  switch (node.type) {
+    case QueryNodeType::SELECT_NODE:
+      return BindNode(downCast<SelectNode>(node));
+    case QueryNodeType::RECURSIVE_CTE_NODE:
+      return BindNode(downCast<RecursiveCTENode>(node));
+    case QueryNodeType::SET_OPERATION_NODE:
+      return BindNode(downCast<SetOperationNode>(node));
+    case QueryNodeType::UPDATE_QUERY_NODE:
+      return BindNode(downCast<UpdateQueryNode>(node));
+    case QueryNodeType::DELETE_QUERY_NODE:
+      return BindNode(downCast<DeleteQueryNode>(node));
+    case QueryNodeType::INSERT_QUERY_NODE:
+      return BindNode(downCast<InsertQueryNode>(node));
+    case QueryNodeType::MERGE_QUERY_NODE:
+      return BindNode(downCast<MergeQueryNode>(node));
+    case QueryNodeType::COPY_QUERY_NODE:
+      return BindNode(downCast<CopyQueryNode>(node));
+    default:
+      SDB_UNREACHABLE();
+  }
 }
 
-BoundStatement Binder::FinishCTE(BoundCTEData &bound_cte, BoundStatement child) {
-	if (!bound_cte.cte_bind_state->IsBound()) {
-		auto node_type = bound_cte.cte_bind_state->cte_def.type;
-		bool has_side_effects = IsSideEffectingQueryNode(node_type);
-		if (has_side_effects) {
-			// Side-effecting CTEs always execute even if not referenced - force bind now
-			auto dummy_binding =
-			    std::make_unique<CTEBinding>(BindingAlias(bound_cte.ctename), bound_cte.cte_bind_state, bound_cte.setop_index);
-			bound_cte.cte_bind_state->Bind(*dummy_binding);
-		} else {
-			// CTE without side effects was not referenced - just ignore it
-			MoveCorrelatedExpressions(*bound_cte.child_binder);
-			return child;
-		}
-	}
-	auto &bind_state = *bound_cte.cte_bind_state;
-	for (auto &c : bind_state.query_binder->correlated_columns) {
-		bound_cte.child_binder->AddCorrelatedColumn(c);
-	}
-
-	BoundStatement result;
-	// the result types of the CTE are the types of the LHS
-	result.types = child.types;
-	result.names = child.names;
-
-	MoveCorrelatedExpressions(*bound_cte.child_binder);
-	MoveCorrelatedExpressions(*bind_state.query_binder);
-
-	auto cte_query = std::move(bind_state.query.plan);
-	auto cte_child = std::move(child.plan);
-
-	auto root = std::make_unique<LogicalMaterializedCTE>(bound_cte.ctename, bound_cte.setop_index, result.types.size(),
-	                                              std::move(cte_query), std::move(cte_child), bound_cte.materialized);
-
-	result.plan = std::move(root);
-	return result;
+IRS_NO_INLINE BoundStatement Binder::BindWithCTEs(QueryNode& node) {
+  std::reference_wrapper<Binder> current = *this;
+  std::vector<BoundCTEData> ctes;
+  idx_t writes = 0;
+  for (auto& [name, cte] : node.cte_map.map) {
+    const auto type = cte->query_node->type;
+    if (HasSideEffects(type) && parent && !cte->is_trigger_generated &&
+        !cte->is_at_top_of_body) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG(
+          "WITH clause containing a ",
+          type == QueryNodeType::COPY_QUERY_NODE ? "COPY" : "data-modifying",
+          " statement must be at the top level"));
+    }
+    writes += Writes(type);
+    ctes.push_back(current.get().PrepareCTE(name, *cte, !ctes.empty()));
+    current = *ctes.back().child_binder;
+  }
+  auto result = current.get().BindMain(node);
+  for (idx_t i = ctes.size(); i > 0; --i) {
+    auto& finish = i == 1 ? *this : *ctes[i - 2].child_binder;
+    result = finish.FinishCTE(ctes[i - 1], std::move(result));
+  }
+  const auto& written = GetStatementProperties().writes;
+  if (writes > 1 && written && *written != 0) {
+    const auto& server = View().Get(*written);
+    if (!sdb::catalog::SourceKindOf(server).writes_in_ctes) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Multiple DML statements in a single WITH clause "
+                              "are not supported for database ",
+                              server.header.name));
+    }
+  }
+  return result;
 }
 
-} // namespace duckdb
+CTEBindState::CTEBindState(Binder& parent_binder,
+                           CommonTableExpressionInfo& cte)
+  : parent_binder{parent_binder},
+    cte{cte},
+    active_binder_count{parent_binder.GetEnclosingScopes().size()} {}
+
+CTEBindState::~CTEBindState() = default;
+
+void CTEBindState::Bind(CTEBinding& binding) {
+  query_binder = Binder::CreateBinder(parent_binder.context, parent_binder);
+  if (cte.trigger) {
+    query_binder->HideScopes();
+    query_binder->EnterTrigger(*cte.trigger);
+  }
+  const auto scopes = parent_binder.SaveScopesAfter(active_binder_count);
+  query_binder->bind_context.AddCTEBinding(binding.GetIndex(),
+                                           binding.GetAlias(), {}, {},
+                                           CTEType::CANNOT_BE_REFERENCED);
+
+  auto& properties = parent_binder.GetStatementProperties();
+  const auto return_type = properties.return_type;
+  const auto bind = [&] { return query_binder->Bind(*cte.query_node); };
+  query = cte.trigger ? InBody(*cte.trigger, bind) : bind();
+  properties.return_type = return_type;
+  parent_binder.RestoreScopes(scopes);
+
+  types = query.types;
+  if (cte.rows_of != 0) {
+    query.sources.resize(query.names.size());
+    for (idx_t i = 0; i < query.sources.size(); ++i) {
+      query.sources[i].node = cte.rows_of;
+      query.sources[i].position = static_cast<uint32_t>(i);
+    }
+    binding.node = cte.rows_of;
+  }
+  names = AliasColumnNames(binding.GetAlias(), NamesOf(query), cte.aliases, 0,
+                           "WITH query");
+  parent_binder.NotePositions(query.sources, cte.aliases.size());
+}
+
+BoundCTEData Binder::PrepareCTE(const Identifier& ctename,
+                                CommonTableExpressionInfo& statement,
+                                bool continues_chain) {
+  SDB_ASSERT(statement.query_node);
+  BoundCTEData result{
+    .name = ctename,
+    .materialized = statement.materialized,
+    .index = GenerateTableIndex(),
+    .child_binder = CreateBinder(context, this),
+    .state = std::make_shared<CTEBindState>(*this, statement),
+  };
+  auto cte = std::make_unique<CTEBinding>(ctename, result.state, result.index);
+  cte->trigger_generated = statement.is_trigger_generated;
+  auto& binding = *cte;
+  auto& child = *result.child_binder;
+  child.bind_context.AddCTEBinding(std::move(cte));
+  if (continues_chain) {
+    SDB_ASSERT(cte_chain);
+    child.cte_chain = cte_chain;
+    child.cte_chain_position = cte_chain_position + 1;
+  } else {
+    child.cte_chain = std::make_shared<CTEChain>(child);
+  }
+  child.cte_chain->bindings[ctename].push_back(
+    {child.cte_chain_position, binding});
+  global_binder_state->open_ctes.try_emplace(
+    result.index, OpenCTE{.name = ctename, .state = *result.state});
+  return result;
+}
+
+std::unique_ptr<LogicalOperator> Binder::WithOpenCTEs(
+  std::unique_ptr<LogicalOperator> plan, idx_t column_count) {
+  RecursiveDependentJoinPlanner::Plan(*this, plan);
+  absl::btree_set<idx_t> references;
+  CollectReferences(*plan, references);
+  while (!references.empty()) {
+    const auto last = std::prev(references.end());
+    const TableIndex index{*last};
+    references.erase(last);
+    const auto known = global_binder_state->open_ctes.find(index);
+    if (known == global_binder_state->open_ctes.end()) {
+      ThrowNeedsValues("the recursive term of a WITH query");
+    }
+    const auto name = known->second.name;
+    auto& state = known->second.state.get();
+    if (HasSideEffects(state.cte.query_node->type)) {
+      ThrowNeedsValues("a data-modifying or COPY CTE");
+    }
+    if (!state.query_binder->correlated_columns.empty()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("PIVOT is not supported in correlated subqueries yet"));
+    }
+    const auto materialized = state.cte.materialized;
+    auto definition = ReadAgain(
+      state.query, materialized == CTEMaterialize::CTE_MATERIALIZE_ALWAYS);
+    CollectReferences(*definition, references);
+    plan = std::make_unique<LogicalMaterializedCTE>(
+      name, index, column_count, std::move(definition), std::move(plan),
+      materialized);
+  }
+  if (HasParameter(*plan)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("PIVOT statements with pivot elements extracted from the data "
+              "cannot have parameters in their source"),
+      ERR_HINT("Specify the values in an IN list."));
+  }
+  return plan;
+}
+
+void Binder::DependOnRows(LogicalOperator& source) {
+  if (const auto& uses = context.uses; uses && ReadsKnownData(source, *uses) &&
+                                       LogicalSubtreeIsRepeatable(source)) {
+    uses->DependsOnData();
+  } else {
+    SetAlwaysRequireRebind();
+  }
+}
+
+std::unique_ptr<LogicalOperator> Binder::ReadAgain(BoundStatement& rows,
+                                                   bool once) {
+  RecursiveDependentJoinPlanner::Plan(*this, rows.plan);
+  const bool kept = rows.plan->type == LogicalOperatorType::LOGICAL_CHUNK_GET;
+  if (kept || (!once && LogicalSubtreeIsRepeatable(*rows.plan))) {
+    if (auto copy = LogicalOperatorDeepCopy{*this}.DeepCopy(*rows.plan)) {
+      return copy;
+    }
+  }
+  const auto index = rows.plan->GetRootIndex();
+  const auto found =
+    ReadNow([&] -> PlanningRead {
+      const auto result = context.RunBound(
+        *this, {
+                 .plan = WithOpenCTEs(std::move(rows.plan), rows.types.size()),
+                 .types = rows.types,
+                 .names = rows.names,
+               });
+      return {.rows = result->TakeCollection()};
+    }).rows;
+  rows.plan = std::make_unique<LogicalColumnDataGet>(index, rows.types, found);
+  return std::make_unique<LogicalColumnDataGet>(GenerateTableIndex(),
+                                                rows.types, found);
+}
+
+BoundStatement Binder::FinishCTE(BoundCTEData& cte, BoundStatement&& child) {
+  global_binder_state->open_ctes.erase(cte.index);
+  auto& state = *cte.state;
+  const bool used =
+    state.IsBound() || HasSideEffects(state.cte.query_node->type);
+  if (!state.IsBound() && (used || GetRecorder())) {
+    CTEBinding unused{cte.name, cte.state, cte.index};
+    state.Bind(unused);
+  }
+  if (!used) {
+    MoveCorrelatedExpressions(*cte.child_binder);
+    return std::move(child);
+  }
+  cte.child_binder->MergeCorrelatedColumns(
+    state.query_binder->correlated_columns);
+
+  BoundStatement result{
+    .types = std::move(child.types),
+    .names = std::move(child.names),
+    .sources = std::move(child.sources),
+  };
+  MoveCorrelatedExpressions(*cte.child_binder);
+  MoveCorrelatedExpressions(*state.query_binder);
+  result.plan = std::make_unique<LogicalMaterializedCTE>(
+    cte.name, cte.index, result.types.size(), std::move(state.query.plan),
+    std::move(child.plan), cte.materialized);
+  return result;
+}
+
+}  // namespace duckdb

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/es_alias.h"
+#include "connector/functions/es_alias.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -30,21 +30,16 @@
 #include <simdjson.h>
 
 #include <algorithm>
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
-#include <iresearch/catalog/permissions.hpp>
-#include <iresearch/common/enums/database_modification_type.hpp>
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/scalar/string_common.hpp>
-#include <iresearch/main/database_manager.hpp>
+#include <iresearch/function/table/listing_function.hpp>
 #include <iresearch/parser/parsed_data/create_view_info.hpp>
 #include <iresearch/parser/parsed_data/drop_info.hpp>
 #include <iresearch/parser/statement/create_statement.hpp>
+#include <iresearch/parser/statement/drop_statement.hpp>
 #include <iresearch/planner/binder.hpp>
-#include <iresearch/planner/operator/logical_create.hpp>
-#include <iresearch/planner/planner.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/enum_name.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -52,14 +47,19 @@
 #include <memory>
 #include <utility>
 
-#include "connector/common.h"
-#include "connector/functions/es_common.h"
-#include "network/http/es/dsl.h"
-#include "server/utils/simdjson_sink.h"
-#include "utils/json_builder.h"
+#include "catalog/definition.hpp"
+#include "catalog/view.hpp"
+#include "connector/functions/es_common.hpp"
+#include "connector/functions/es_settings.hpp"
+#include "network/http/es/dsl.hpp"
+#include "pg/catalog/utils/lookup.hpp"
+#include "server/utils/simdjson_sink.hpp"
+#include "utils/json_builder.hpp"
 
 namespace sdb::connector {
 namespace {
+
+using duckdb::Col;
 
 constexpr std::string_view kAll = "_all";
 
@@ -70,96 +70,104 @@ bool MatchesPattern(std::string_view name, std::string_view pattern) {
                                          pattern.data(), pattern.size(), false);
 }
 
-duckdb::Catalog& EsCatalog(duckdb::ClientContext& context) {
-  return duckdb::Catalog::GetCatalog(
-    context, duckdb::DatabaseManager::GetDefaultDatabase(context));
+bool IsTable(const catalog::LocalRelation& relation) {
+  return relation.object->header.kind == catalog::Kind::Table;
 }
 
-duckdb::optional_ptr<duckdb::CatalogEntry> FindEsRelation(
-  duckdb::CatalogEntryRetriever& retriever, std::string_view name) {
-  auto& context = retriever.GetContext();
-  const duckdb::EntryLookupInfo lookup{
-    duckdb::CatalogType::TABLE_ENTRY,
-    duckdb::QualifiedName{duckdb::DatabaseManager::GetDefaultDatabase(context),
-                          duckdb::Identifier{kEsSchema},
-                          duckdb::Identifier{name}}};
-  if (auto entry = retriever.GetEntry(duckdb::AclMode::NoRights, lookup,
-                                      duckdb::OnEntryNotFound::RETURN_NULL)) {
-    return entry;
-  }
-  // Privileges on an alias are the ones on its indices, so its view is found
-  // without any on the view itself.
-  auto entry = duckdb::CatalogEntryRetriever{duckdb::NoCheck, context}.GetEntry(
-    duckdb::AclMode::NoRights, lookup, duckdb::OnEntryNotFound::RETURN_NULL);
-  if (entry && catalog::ReadEsAlias(*entry) &&
-      duckdb::Check<duckdb::AclMode::Usage>(context, retriever.LookupRole(),
-                                            entry->ParentSchema(context))) {
-    return entry;
-  }
-  return nullptr;
+const std::string& NameOf(const catalog::LocalRelation& relation) {
+  return relation.object->header.name;
 }
 
-duckdb::TableCatalogEntry& AliasedTable(
-  duckdb::CatalogEntryRetriever& retriever, std::string_view alias,
-  const catalog::EsAliasMember& member) {
-  auto table = FindEsTable(duckdb::AclMode::NoRights, retriever,
-                           member.table.GetIdentifierName());
-  if (!table) {
+std::optional<catalog::LocalRelation> FindLocal(const catalog::Lookup& lookup,
+                                                std::string_view name) {
+  const auto qualified = InEsSchema(name);
+  auto found = lookup.FindRelation({.name = qualified});
+  auto* local = found ? std::get_if<catalog::LocalRelation>(&*found) : nullptr;
+  return local ? std::optional{std::move(*local)} : std::nullopt;
+}
+
+// An index or an alias. Privileges on an alias are the ones on its indices, so
+// its view is found without any on the view itself.
+std::optional<catalog::LocalRelation> FindEsRelation(
+  const catalog::Lookup& lookup, std::string_view name) {
+  if (auto relation = FindLocal(lookup, name)) {
+    return relation;
+  }
+  auto relation = FindLocal(WithoutRights(lookup), name);
+  if (!relation || !catalog::ReadEsAlias(*relation->object)) {
+    return std::nullopt;
+  }
+  const auto& view = lookup.View();
+  const auto* schema =
+    relation->version->Find(relation->object->header.parent).get();
+  return schema && catalog::Check(view, *lookup.ActsAs().lookups, *schema,
+                                  catalog::AclMode::Usage)
+           ? relation
+           : std::nullopt;
+}
+
+catalog::LocalRelation AliasedTable(const catalog::Lookup& lookup,
+                                    std::string_view name,
+                                    const catalog::LocalRelation& alias,
+                                    const catalog::EsAliasMember& member) {
+  const auto& object = alias.version->Find(member.table);
+  SDB_ASSERT(object);
+  auto table =
+    FindEsTable(lookup, object->header.name, catalog::AclMode::NoRights);
+  if (!table || table->object->header.oid != member.table) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
-                    ERR_MSG("permission denied for an index of alias ", alias));
+                    ERR_MSG("permission denied for an index of alias ", name));
   }
-  return *table;
+  return *std::move(table);
 }
 
 struct NamedAlias {
   std::string name;
   catalog::EsAliasMembers members;
 
-  bool Has(const duckdb::TableCatalogEntry& table) const {
+  bool Has(const catalog::LocalRelation& table) const {
     return absl::c_any_of(members, [&](const catalog::EsAliasMember& member) {
-      return IsMember(member) && member.table == table.name;
+      return member.table == table.object->header.oid;
     });
-  }
-
-  static bool IsMember(const catalog::EsAliasMember& member) {
-    return member.schema.GetIdentifierName() == kEsSchema;
   }
 };
 
 struct EsNames {
+  std::optional<catalog::CatalogView> directory;
   EsTables tables;
   std::vector<NamedAlias> aliases;
 
-  explicit EsNames(duckdb::CatalogEntryRetriever& retriever) {
-    auto& context = retriever.GetContext();
-    auto schema = EsCatalog(context).GetSchema(
-      duckdb::NoCheck, context, duckdb::Identifier{kEsSchema},
-      duckdb::OnEntryNotFound::RETURN_NULL);
-    if (!schema) {
-      return;
-    }
-    const auto view = retriever.View(*schema);
-    schema->Scan(
-      context, duckdb::CatalogType::TABLE_ENTRY,
-      [&](duckdb::CatalogEntry& entry) {
-        if (entry.type == duckdb::CatalogType::TABLE_ENTRY) {
-          if (retriever.Shows(entry, view)) {
-            tables.emplace_back(entry.Cast<duckdb::TableCatalogEntry>());
+  explicit EsNames(const catalog::Lookup& lookup)
+    : directory{pg::DirectoryView(lookup.Context(), lookup.Scope().place)} {
+    const auto place = lookup.Scope().place;
+    const auto& view = directory ? *directory : lookup.View();
+    const auto& version = view.VersionOf(place);
+    catalog::Observer observer{view, *lookup.ActsAs().lookups};
+    view.ForEachIn(
+      version.Find({place, catalog::NameSet::Schemas, kEsSchema}),
+      catalog::NameSet::Relations,
+      [&](std::string_view name, const catalog::ObjectPtr& object) {
+        if (object->header.kind == catalog::Kind::Table) {
+          if (observer.Sees(*object)) {
+            tables.push_back({.version = &version, .object = object.get()});
           }
-        } else if (auto members = catalog::ReadEsAlias(entry)) {
-          aliases.emplace_back(entry.name.GetIdentifierName(),
-                               std::move(*members));
+        } else if (auto members = catalog::ReadEsAlias(*object)) {
+          aliases.emplace_back(std::string{name}, *std::move(members));
         }
       });
+    absl::c_sort(tables, [](const auto& lhs, const auto& rhs) {
+      return NameOf(lhs) < NameOf(rhs);
+    });
     absl::c_sort(aliases, [](const NamedAlias& lhs, const NamedAlias& rhs) {
       return lhs.name < rhs.name;
     });
   }
+  EsNames(EsNames&&) = delete;
 
   EsTables Matching(std::string_view pattern) const {
     EsTables matching;
-    for (const auto table : tables) {
-      if (MatchesPattern(table.get().name.GetIdentifierName(), pattern) ||
+    for (const auto& table : tables) {
+      if (MatchesPattern(NameOf(table), pattern) ||
           absl::c_any_of(aliases, [&](const NamedAlias& alias) {
             return MatchesPattern(alias.name, pattern) && alias.Has(table);
           })) {
@@ -211,28 +219,16 @@ void ValidateAliasName(std::string_view name) {
   }
 }
 
-duckdb::TableCatalogEntry& RequireEsTable(
-  duckdb::CatalogEntryRetriever& retriever, std::string_view name) {
-  auto entry = FindEsRelation(retriever, name);
-  if (entry && catalog::ReadEsAlias(*entry)) {
+catalog::LocalRelation RequireEsTable(const catalog::Lookup& lookup,
+                                      std::string_view name) {
+  auto relation = FindEsRelation(lookup, name);
+  if (relation && catalog::ReadEsAlias(*relation->object)) {
     ThrowMatchesAlias(name);
   }
-  if (!entry || entry->type != duckdb::CatalogType::TABLE_ENTRY) {
+  if (!relation || !IsTable(*relation)) {
     ThrowNoSuchIndex(name);
   }
-  return entry->Cast<duckdb::TableCatalogEntry>();
-}
-
-void DropEntry(duckdb::ClientContext& context, duckdb::CatalogType type,
-               const duckdb::Identifier& name) {
-  auto& db_catalog = EsCatalog(context);
-  duckdb::DropInfo drop;
-  drop.type = type;
-  drop.SetQualifiedName(duckdb::QualifiedName{
-    db_catalog.GetName(), duckdb::Identifier{kEsSchema}, name});
-  drop.cascade = type == duckdb::CatalogType::TABLE_ENTRY;
-  drop.if_not_found = duckdb::OnEntryNotFound::RETURN_NULL;
-  db_catalog.DropEntry(context, drop);
+  return *std::move(relation);
 }
 
 // An index named by filtered aliases alone is read through any of their
@@ -253,10 +249,9 @@ void ReadFilters(const EsNames& names, std::span<const std::string_view> parts,
       name(part);
       continue;
     }
-    for (const auto table : names.tables) {
-      if (const auto& index = table.get().name.GetIdentifierName();
-          MatchesPattern(index, part)) {
-        name(index);
+    for (const auto& table : names.tables) {
+      if (MatchesPattern(NameOf(table), part)) {
+        name(NameOf(table));
       }
     }
     for (const auto& alias : names.aliases) {
@@ -266,7 +261,7 @@ void ReadFilters(const EsNames& names, std::span<const std::string_view> parts,
     }
   }
   for (auto& [table, filters] : indices) {
-    if (named.contains(table.name.GetIdentifierName())) {
+    if (named.contains(NameOf(table))) {
       continue;
     }
     std::vector<std::string_view> each;
@@ -276,8 +271,7 @@ void ReadFilters(const EsNames& names, std::span<const std::string_view> parts,
           named.contains(alias.name)
             ? absl::c_find_if(alias.members,
                               [&](const catalog::EsAliasMember& member) {
-                                return NamedAlias::IsMember(member) &&
-                                       member.table == table.name;
+                                return member.table == table.object->header.oid;
                               })
             : alias.members.end();
         if (member == alias.members.end()) {
@@ -294,22 +288,23 @@ void ReadFilters(const EsNames& names, std::span<const std::string_view> parts,
 
 class AliasChanges {
  public:
-  AliasChanges(duckdb::ClientContext& context, const duckdb::RoleAccess& role)
-    : _context{context}, _role{role}, _retriever{context, role} {}
+  AliasChanges(duckdb::ClientContext& context, const catalog::RunScope* scope)
+    : _context{context}, _scope{scope} {}
 
   void Resolve(EsAliasAction& action) {
     std::vector<std::string> indices;
     for (const auto& index : action.indices) {
       if (IsPattern(index) || index == kAll) {
-        const auto matching = EsNames{_retriever}.Matching(index);
+        const EsNames names{Lookup()};
+        const auto matching = names.Matching(index);
         if (matching.empty()) {
           ThrowNoSuchIndex(index);
         }
-        for (const auto table : matching) {
-          indices.emplace_back(table.get().name.GetIdentifierName());
+        for (const auto& table : matching) {
+          indices.push_back(NameOf(table));
         }
       } else {
-        RequireEsTable(_retriever, index);
+        RequireEsTable(Lookup(), index);
         indices.push_back(index);
       }
     }
@@ -320,31 +315,28 @@ class AliasChanges {
 
   void DropIndices(const EsAliasAction& action) {
     for (const auto& index : action.indices) {
-      auto& table = RequireEsTable(_retriever, index);
-      duckdb::Check<duckdb::AclMode::Drop>(_context, _role, table).Require();
-      DropEntry(_context, duckdb::CatalogType::TABLE_ENTRY, table.name);
+      RequireEsTable(Lookup(), index);
+      Drop(duckdb::ObjectType::Table, index);
     }
   }
 
   void Load() {
-    for (auto& [name, members] : EsNames{_retriever}.aliases) {
-      std::erase_if(members, [](const catalog::EsAliasMember& member) {
-        return !NamedAlias::IsMember(member);
-      });
+    EsNames names{Lookup()};
+    for (auto& [name, members] : names.aliases) {
       _before.emplace(name, members);
       _after.emplace(name, std::move(members));
     }
   }
 
   void Add(const EsAliasAction& action) {
+    const auto lookup = Lookup();
     for (const auto& index : action.indices) {
-      auto& table = RequireEsTable(_retriever, index);
+      const auto table = RequireEsTable(lookup, index);
       RequireOwned(table);
-      const auto wrong =
-        action.filter.empty()
-          ? std::string{}
-          : network::http::es::QueryError(action.filter,
-                                          EsMappings(_context, table, true));
+      const auto wrong = action.filter.empty()
+                           ? std::string{}
+                           : network::http::es::QueryError(
+                               action.filter, EsMappings(table, true));
       for (const auto& name : action.aliases) {
         ValidateAliasName(name);
         if (!wrong.empty()) {
@@ -352,7 +344,7 @@ class AliasChanges {
             ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
             ERR_MSG("failed to parse filter for alias [", name, "]: ", wrong));
         }
-        if (!_before.contains(name) && FindEsRelation(_retriever, name)) {
+        if (!_before.contains(name) && FindEsRelation(lookup, name)) {
           ThrowInvalidAliasName(
             name,
             "an index, data stream, ESQL view, or ESQL dataset exists with the "
@@ -361,8 +353,7 @@ class AliasChanges {
         auto& members = _after[name];
         auto member = Find(members, table);
         if (member == members.end()) {
-          member = members.insert(
-            member, {duckdb::Identifier{kEsSchema}, table.name, {}, {}});
+          member = members.insert(member, {.table = table.object->header.oid});
         }
         member->is_write_index = action.is_write_index;
         member->filter = action.filter;
@@ -372,8 +363,9 @@ class AliasChanges {
 
   void Remove(EsAliasAction& action) {
     action.found = false;
+    const auto lookup = Lookup();
     for (const auto& index : action.indices) {
-      const auto& table = RequireEsTable(_retriever, index);
+      const auto table = RequireEsTable(lookup, index);
       for (const auto& name : action.aliases) {
         for (auto& [alias, members] : _before) {
           if ((name != alias && !MatchesPattern(alias, name)) ||
@@ -393,20 +385,16 @@ class AliasChanges {
 
   void Install() {
     for (auto& [name, members] : _after) {
-      absl::c_sort(members, [](const auto& lhs, const auto& rhs) {
-        return lhs.table.GetIdentifierName() < rhs.table.GetIdentifierName();
+      absl::c_sort(members, [&](const auto& lhs, const auto& rhs) {
+        return IndexName(lhs) < IndexName(rhs);
       });
       const auto before = _before.find(name);
-      if (before != _before.end() && Same(before->second, members)) {
+      if (before != _before.end() && before->second == members) {
         continue;
       }
       if (members.empty()) {
         if (before != _before.end()) {
-          auto entry = FindEsRelation(_retriever, name);
-          SDB_ASSERT(entry);
-          duckdb::Check<duckdb::AclMode::Drop>(_context, _role, *entry)
-            .Require();
-          DropEntry(_context, duckdb::CatalogType::VIEW_ENTRY, entry->name);
+          Drop(duckdb::ObjectType::View, name);
         }
         continue;
       }
@@ -418,26 +406,27 @@ class AliasChanges {
  private:
   using Aliases = std::map<std::string, catalog::EsAliasMembers>;
 
-  static bool Same(const catalog::EsAliasMembers& lhs,
-                   const catalog::EsAliasMembers& rhs) {
-    return absl::c_equal(lhs, rhs, [](const auto& a, const auto& b) {
-      return a.table == b.table && a.is_write_index == b.is_write_index &&
-             a.filter == b.filter;
+  static catalog::EsAliasMembers::iterator Find(
+    catalog::EsAliasMembers& members, const catalog::LocalRelation& table) {
+    return absl::c_find_if(members, [&](const auto& member) {
+      return member.table == table.object->header.oid;
     });
   }
 
-  static catalog::EsAliasMembers::iterator Find(
-    catalog::EsAliasMembers& members, const duckdb::TableCatalogEntry& table) {
-    return absl::c_find_if(
-      members, [&](const auto& member) { return member.table == table.name; });
+  catalog::Lookup Lookup() const {
+    return catalog::RunLookup(_context, _scope);
   }
 
-  static void CheckWriteIndex(std::string_view name,
-                              const catalog::EsAliasMembers& members) {
-    std::vector<std::string> writers;
+  const std::string& IndexName(const catalog::EsAliasMember& member) const {
+    return _context.View().Get(member.table).header.name;
+  }
+
+  void CheckWriteIndex(std::string_view name,
+                       const catalog::EsAliasMembers& members) const {
+    std::vector<std::string_view> writers;
     for (const auto& member : members) {
       if (member.is_write_index.value_or(false)) {
-        writers.push_back(member.table.GetIdentifierName());
+        writers.push_back(IndexName(member));
       }
     }
     if (writers.size() > 1) {
@@ -447,31 +436,32 @@ class AliasChanges {
     }
   }
 
-  void RequireOwned(const duckdb::TableCatalogEntry& table) {
-    duckdb::Check<duckdb::AclMode::Own>(_context, _role, table).Require();
+  void RequireOwned(const catalog::LocalRelation& table) const {
+    catalog::Check(_context.View(), catalog::RunRole(_context, _scope),
+                   *table.object, catalog::AclMode::Own)
+      .Require();
+  }
+
+  void Drop(duckdb::ObjectType type, std::string_view name) {
+    RunEsStatement(_context, _scope,
+                   duckdb::DropStatement{{
+                     .type = type,
+                     .objects = {duckdb::ObjectName{InEsSchema(name)}},
+                     .cascade = type == duckdb::ObjectType::Table,
+                   }});
   }
 
   void Create(const std::string& name, const catalog::EsAliasMembers& members) {
     auto info = std::make_unique<duckdb::CreateViewInfo>();
-    info->SetQualifiedName(duckdb::QualifiedName{
-      duckdb::DatabaseManager::GetDefaultDatabase(_context),
-      duckdb::Identifier{kEsSchema}, duckdb::Identifier{name}});
+    info->name = InEsSchema(name);
     info->on_conflict = duckdb::OnCreateConflict::REPLACE_ON_CONFLICT;
     info->security_invoker = true;
-    info->query = catalog::EsAliasQuery(members);
-    auto statement = std::make_unique<duckdb::CreateStatement>();
-    statement->info = std::move(info);
-    duckdb::Planner planner{_context};
-    planner.binder->BindAsFunctionBody(_role);
-    planner.CreatePlan(std::move(statement));
-    EsCatalog(_context).CreateView(_context,
-                                   planner.plan->Cast<duckdb::LogicalCreate>()
-                                     .info->Cast<duckdb::CreateViewInfo>());
+    info->query = catalog::EsAliasQuery(_context.View(), members);
+    RunEsStatement(_context, _scope, duckdb::CreateStatement{std::move(info)});
   }
 
   duckdb::ClientContext& _context;
-  const duckdb::RoleAccess& _role;
-  duckdb::CatalogEntryRetriever _retriever;
+  const catalog::RunScope* _scope;
   Aliases _before;
   Aliases _after;
 };
@@ -650,36 +640,15 @@ std::vector<EsAliasAction> ReadActions(std::string_view body) {
   return actions;
 }
 
-struct EsAliasesState final : duckdb::GlobalTableFunctionState {
-  struct Row {
-    std::string index;
-    std::optional<std::string> alias;
-    std::optional<bool> is_write_index;
-    std::string filter;
-  };
-
-  duckdb::RoleAccess role;
-  std::vector<Row> rows;
-  size_t offset = 0;
-  bool loaded = false;
-
-  static std::unique_ptr<duckdb::GlobalTableFunctionState> Init(
-    duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
-    auto state = std::make_unique<EsAliasesState>();
-    state->role = duckdb::Role(context, input.bound_role);
-    return state;
-  }
-};
-
 struct EsIndicesBindData final : duckdb::TableFunctionData {
   std::string expression;
   std::optional<std::string> aliases;
   EsIndicesOptions options;
-  bool internal = false;
+  std::shared_ptr<const catalog::RunScope> scope;
 };
 
-std::unique_ptr<EsIndicesBindData> BindIndices(
-  duckdb::TableFunctionBindInput& input) {
+std::unique_ptr<duckdb::FunctionData> BindIndices(
+  duckdb::ClientContext&, duckdb::TableFunctionBindInput& input) {
   auto data = std::make_unique<EsIndicesBindData>();
   if (!input.inputs[0].IsNull()) {
     data->expression = input.inputs[0].GetValue<std::string>();
@@ -694,166 +663,110 @@ std::unique_ptr<EsIndicesBindData> BindIndices(
     rest = rest.subspan(1);
   }
   data->options = EsIndicesOptions::Read(rest);
+  if (input.binder) {
+    data->scope = input.binder->GetRunScope();
+  }
   return data;
 }
 
-struct EsIndicesState final : duckdb::GlobalTableFunctionState {
-  duckdb::RoleAccess role;
-  std::vector<EsIndex> indices;
-  size_t offset = 0;
-  bool loaded = false;
-
-  static std::unique_ptr<duckdb::GlobalTableFunctionState> Init(
-    duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
-    auto state = std::make_unique<EsIndicesState>();
-    state->role = duckdb::Role(context, input.bound_role);
-    return state;
+std::unique_ptr<duckdb::FunctionData> BindUpdateAliases(
+  duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input) {
+  if (input.binder) {
+    input.binder->GetStatementProperties().Writes(0);
   }
+  return BindIndices(context, input);
+}
+
+struct EsIndexRow {
+  std::string index;
+  std::string mappings;
+  std::string filters;
+  std::string settings;
 };
 
-std::unique_ptr<duckdb::FunctionData> EsIndicesBind(
-  duckdb::ClientContext&, duckdb::TableFunctionBindInput& input,
-  std::vector<duckdb::LogicalType>& return_types,
-  std::vector<duckdb::Identifier>& names) {
-  names = {"index", "mappings", "filters"};
-  return_types = {duckdb::LogicalType::VARCHAR, duckdb::LogicalType::VARCHAR,
-                  duckdb::LogicalType::VARCHAR};
-  return BindIndices(input);
-}
-
-std::unique_ptr<duckdb::FunctionData> EsSearchedBind(
-  duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input,
-  std::vector<duckdb::LogicalType>& return_types,
-  std::vector<duckdb::Identifier>& names) {
-  auto data = EsIndicesBind(context, input, return_types, names);
-  data->Cast<EsIndicesBindData>().internal = true;
-  return data;
-}
-
-// Empty text is NULL.
-void SetText(duckdb::Vector& column, size_t row, std::string_view text) {
-  if (text.empty()) {
-    duckdb::FlatVector::ValidityMutable(column).SetInvalid(row);
-  } else {
-    SetString(column, row, text);
+template<bool Internal>
+duckdb::ListedRows<EsIndexRow> ListIndices(
+  duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
+  const auto& data = irs::utils::downCast<EsIndicesBindData>(*input.bind_data);
+  std::vector<EsIndexRow> rows;
+  for (auto& [table, filters] :
+       ResolveEsIndices(catalog::RunLookup(context, data.scope.get()),
+                        data.expression, data.options)) {
+    const auto& index = NameOf(table);
+    rows.push_back({
+      .index = index,
+      .mappings = EsMappings(table, Internal),
+      .filters = std::move(filters),
+      .settings =
+        Internal ? std::string{}
+                 : EsSettingsJson(
+                     index, table.object->As<catalog::TableDefinition>().tags),
+    });
   }
+  return rows;
 }
 
-void EsIndicesExecute(duckdb::ClientContext& context,
-                      duckdb::TableFunctionInput& input,
-                      duckdb::DataChunk& output) {
-  auto& state = input.global_state->Cast<EsIndicesState>();
-  const auto& data = input.bind_data->Cast<EsIndicesBindData>();
-  if (!std::exchange(state.loaded, true)) {
-    duckdb::CatalogEntryRetriever retriever{context, state.role};
-    state.indices = ResolveEsIndices(retriever, data.expression, data.options);
+const std::string* FiltersOf(const EsIndexRow& row) {
+  return duckdb::NonEmptyText(row.filters);
+}
+
+const std::string* SettingsOf(const EsIndexRow& row) {
+  return duckdb::NonEmptyText(row.settings);
+}
+
+constexpr std::tuple kIndicesColumns{
+  Col{"index", &EsIndexRow::index},
+  Col{"mappings", &EsIndexRow::mappings},
+  Col{"filters", FiltersOf},
+  Col{"settings", SettingsOf},
+};
+
+struct EsAliasRow {
+  std::string index;
+  std::optional<std::string> alias;
+  std::optional<bool> is_write_index;
+  std::string filter;
+};
+
+const std::string* FilterOf(const EsAliasRow& row) {
+  return duckdb::NonEmptyText(row.filter);
+}
+
+constexpr std::tuple kAliasColumns{
+  Col{"index", &EsAliasRow::index},
+  Col{"alias", &EsAliasRow::alias},
+  Col{"is_write_index", &EsAliasRow::is_write_index},
+  Col{"filter", FilterOf},
+};
+
+duckdb::ListedRows<EsAliasRow> ListAliases(
+  duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
+  const auto& data = irs::utils::downCast<EsIndicesBindData>(*input.bind_data);
+  const auto lookup = catalog::RunLookup(context, data.scope.get());
+  const auto indices = ResolveEsIndices(lookup, data.expression, data.options);
+  const EsNames names{lookup};
+  std::optional<EsAliasFilter> filter;
+  if (data.aliases) {
+    filter.emplace(*data.aliases);
   }
-  const auto count =
-    std::min<size_t>(state.indices.size() - state.offset, STANDARD_VECTOR_SIZE);
-  for (size_t row = 0; row < count; ++row, ++state.offset) {
-    const auto& [table, filters] = state.indices[state.offset];
-    SetString(output.data[0], row, table.name.GetIdentifierName());
-    SetString(output.data[1], row, EsMappings(context, table, data.internal));
-    SetText(output.data[2], row, filters);
-  }
-  output.SetChildCardinality(count);
-}
-
-std::unique_ptr<duckdb::FunctionData> EsAliasesBind(
-  duckdb::ClientContext&, duckdb::TableFunctionBindInput& input,
-  std::vector<duckdb::LogicalType>& return_types,
-  std::vector<duckdb::Identifier>& names) {
-  names = {"index", "alias", "is_write_index", "filter"};
-  return_types = {duckdb::LogicalType::VARCHAR, duckdb::LogicalType::VARCHAR,
-                  duckdb::LogicalType::BOOLEAN, duckdb::LogicalType::VARCHAR};
-  return BindIndices(input);
-}
-
-void EsAliasesExecute(duckdb::ClientContext& context,
-                      duckdb::TableFunctionInput& input,
-                      duckdb::DataChunk& output) {
-  auto& state = input.global_state->Cast<EsAliasesState>();
-  if (!std::exchange(state.loaded, true)) {
-    const auto& data = input.bind_data->Cast<EsIndicesBindData>();
-    duckdb::CatalogEntryRetriever retriever{context, state.role};
-    const auto indices =
-      ResolveEsIndices(retriever, data.expression, data.options);
-    const EsNames names{retriever};
-    std::optional<EsAliasFilter> filter;
-    if (data.aliases) {
-      filter.emplace(*data.aliases);
-    }
-    for (const auto& resolved : indices) {
-      const auto& index = resolved.table.name.GetIdentifierName();
-      bool any = false;
-      for (const auto& [alias, members] : names.aliases) {
-        for (const auto& member : members) {
-          if (NamedAlias::IsMember(member) &&
-              member.table == resolved.table.name &&
-              (!filter || filter->Matches(alias))) {
-            state.rows.emplace_back(index, alias, member.is_write_index,
-                                    member.filter);
-            any = true;
-          }
+  std::vector<EsAliasRow> rows;
+  for (const auto& resolved : indices) {
+    const auto& index = NameOf(resolved.table);
+    bool any = false;
+    for (const auto& [alias, members] : names.aliases) {
+      for (const auto& member : members) {
+        if (member.table == resolved.table.object->header.oid &&
+            (!filter || filter->Matches(alias))) {
+          rows.emplace_back(index, alias, member.is_write_index, member.filter);
+          any = true;
         }
       }
-      if (!any && !filter) {
-        state.rows.emplace_back(index);
-      }
+    }
+    if (!any && !filter) {
+      rows.push_back({.index = index});
     }
   }
-  const auto count =
-    std::min<size_t>(state.rows.size() - state.offset, STANDARD_VECTOR_SIZE);
-  auto* writes = duckdb::FlatVector::GetDataMutable<bool>(output.data[2]);
-  for (size_t row = 0; row < count; ++row, ++state.offset) {
-    const auto& [index, alias, is_write_index, filter] =
-      state.rows[state.offset];
-    SetString(output.data[0], row, index);
-    if (alias) {
-      SetString(output.data[1], row, *alias);
-    } else {
-      duckdb::FlatVector::ValidityMutable(output.data[1]).SetInvalid(row);
-    }
-    if (is_write_index) {
-      writes[row] = *is_write_index;
-    } else {
-      duckdb::FlatVector::ValidityMutable(output.data[2]).SetInvalid(row);
-    }
-    SetText(output.data[3], row, filter);
-  }
-  output.SetChildCardinality(count);
-}
-
-struct EsUpdateAliasesState final : duckdb::GlobalTableFunctionState {
-  duckdb::RoleAccess role;
-  std::vector<EsAliasAction> actions;
-  size_t offset = 0;
-  bool done = false;
-
-  static std::unique_ptr<duckdb::GlobalTableFunctionState> Init(
-    duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
-    auto state = std::make_unique<EsUpdateAliasesState>();
-    state->role = duckdb::Role(context, input.bound_role);
-    return state;
-  }
-};
-
-std::unique_ptr<duckdb::FunctionData> EsUpdateAliasesBind(
-  duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input,
-  std::vector<duckdb::LogicalType>& return_types,
-  std::vector<duckdb::Identifier>& names) {
-  auto data = BindIndices(input);
-  if (input.binder) {
-    input.binder->GetStatementProperties().RegisterDBModify(
-      EsCatalog(context), context,
-      duckdb::DatabaseModificationType::CREATE_CATALOG_ENTRY |
-        duckdb::DatabaseModificationType::DROP_CATALOG_ENTRY |
-        duckdb::DatabaseModificationType::ALTER_TABLE);
-  }
-  names = {"action", "indices", "aliases", "found"};
-  return_types = {duckdb::LogicalType::VARCHAR, duckdb::LogicalType::VARCHAR,
-                  duckdb::LogicalType::VARCHAR, duckdb::LogicalType::BOOLEAN};
-  return data;
+  return rows;
 }
 
 std::string JsonNames(std::span<const std::string> names) {
@@ -869,30 +782,54 @@ std::string JsonNames(std::span<const std::string> names) {
   return std::string{sb.View()};
 }
 
-void EsUpdateAliasesExecute(duckdb::ClientContext& context,
-                            duckdb::TableFunctionInput& input,
-                            duckdb::DataChunk& output) {
-  auto& state = input.global_state->Cast<EsUpdateAliasesState>();
-  if (!std::exchange(state.done, true)) {
-    state.actions =
-      ReadActions(input.bind_data->Cast<EsIndicesBindData>().expression);
-    if (state.actions.empty()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("No action specified"));
+std::string_view ActionOf(const EsAliasAction& action) {
+  return irs::SnakeCaseName(action.type);
+}
+
+std::string IndicesOf(const EsAliasAction& action) {
+  return JsonNames(action.indices);
+}
+
+std::string AliasesOf(const EsAliasAction& action) {
+  return JsonNames(action.aliases);
+}
+
+constexpr std::tuple kActionColumns{
+  Col{"action", ActionOf},
+  Col{"indices", IndicesOf},
+  Col{"aliases", AliasesOf},
+  Col{"found", &EsAliasAction::found},
+};
+
+class UpdatedAliases {
+ public:
+  explicit UpdatedAliases(const EsIndicesBindData& data) : _data{data} {}
+
+  const EsAliasAction* Next(duckdb::ClientContext& context) {
+    if (!_done) {
+      _actions = ReadActions(_data.expression);
+      if (_actions.empty()) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("No action specified"));
+      }
+      ApplyEsAliasActions(context, _data.scope.get(), _actions);
+      _done = true;
     }
-    ApplyEsAliasActions(context, state.role, state.actions);
+    return _next < _actions.size() ? &_actions[_next++] : nullptr;
   }
-  const auto count =
-    std::min<size_t>(state.actions.size() - state.offset, STANDARD_VECTOR_SIZE);
-  auto* found = duckdb::FlatVector::GetDataMutable<bool>(output.data[3]);
-  for (size_t row = 0; row < count; ++row, ++state.offset) {
-    const auto& action = state.actions[state.offset];
-    SetString(output.data[0], row, irs::SnakeCaseName(action.type));
-    SetString(output.data[1], row, JsonNames(action.indices));
-    SetString(output.data[2], row, JsonNames(action.aliases));
-    found[row] = action.found;
-  }
-  output.SetChildCardinality(count);
+  double Progress() const noexcept { return _done ? 100.0 : 0.0; }
+
+ private:
+  const EsIndicesBindData& _data;
+  std::vector<EsAliasAction> _actions;
+  size_t _next = 0;
+  bool _done = false;
+};
+
+UpdatedAliases UpdateAliases(duckdb::ClientContext&,
+                             duckdb::TableFunctionInitInput& input) {
+  return UpdatedAliases{
+    irs::utils::downCast<EsIndicesBindData>(*input.bind_data)};
 }
 
 }  // namespace
@@ -911,18 +848,9 @@ void ThrowMatchesAlias(std::string_view name) {
 }
 
 std::optional<catalog::EsAliasMembers> FindEsAlias(
-  duckdb::CatalogEntryRetriever& retriever, std::string_view name) {
-  const auto entry = FindEsRelation(retriever, name);
-  if (!entry) {
-    return std::nullopt;
-  }
-  auto members = catalog::ReadEsAlias(*entry);
-  if (members) {
-    std::erase_if(*members, [](const catalog::EsAliasMember& member) {
-      return !NamedAlias::IsMember(member);
-    });
-  }
-  return members;
+  const catalog::Lookup& lookup, std::string_view name) {
+  const auto relation = FindEsRelation(lookup, name);
+  return relation ? catalog::ReadEsAlias(*relation->object) : std::nullopt;
 }
 
 EsIndicesOptions EsIndicesOptions::Read(
@@ -935,13 +863,15 @@ EsIndicesOptions EsIndicesOptions::Read(
           .expand_wildcards = duckdb::BooleanValue::Get(arguments[2])};
 }
 
-std::vector<EsIndex> ResolveEsIndices(duckdb::CatalogEntryRetriever& retriever,
+std::vector<EsIndex> ResolveEsIndices(const catalog::Lookup& lookup,
                                       std::string_view expression,
                                       const EsIndicesOptions& options) {
   if (!expression.empty()) {
     if (auto table =
-          FindEsTable(duckdb::AclMode::NoRights, retriever, expression)) {
-      return {{*table, {}}};
+          FindEsTable(lookup, expression, catalog::AclMode::NoRights)) {
+      std::vector<EsIndex> resolved;
+      resolved.push_back({.table = *std::move(table)});
+      return resolved;
     }
   }
   std::vector<std::string_view> parts = absl::StrSplit(expression, ',');
@@ -956,17 +886,18 @@ std::vector<EsIndex> ResolveEsIndices(duckdb::CatalogEntryRetriever& retriever,
   std::optional<EsNames> names;
   const auto matching = [&](std::string_view pattern) {
     if (!names) {
-      names.emplace(retriever);
+      names.emplace(lookup);
     }
     auto tables = names->Matching(pattern);
-    std::erase_if(tables, [&](const duckdb::TableCatalogEntry& table) {
-      return !duckdb::Check<duckdb::AclMode::Select>(
-        retriever.GetContext(), retriever.LookupRole(), table);
+    const auto& view = names->directory ? *names->directory : lookup.View();
+    std::erase_if(tables, [&](const catalog::LocalRelation& table) {
+      return !catalog::Check(view, *lookup.ActsAs().lookups, *table.object,
+                             catalog::AclMode::Select);
     });
     return tables;
   };
 
-  std::map<std::string, duckdb::CatalogEntry*> named;
+  std::map<std::string, catalog::LocalRelation> named;
   for (const auto part : parts) {
     auto name = part;
     const bool exclude = absl::ConsumePrefix(&name, "-");
@@ -982,12 +913,11 @@ std::vector<EsIndex> ResolveEsIndices(duckdb::CatalogEntryRetriever& retriever,
       if (tables.empty() && !exclude && !options.allow_no_indices) {
         ThrowNoSuchIndex(all ? kAll : name);
       }
-      for (const auto table : tables) {
-        const auto& index = table.get().name.GetIdentifierName();
+      for (const auto& table : tables) {
         if (exclude) {
-          named.erase(index);
+          named.erase(NameOf(table));
         } else {
-          named.insert_or_assign(index, &table.get());
+          named.insert_or_assign(NameOf(table), table);
         }
       }
       continue;
@@ -999,13 +929,10 @@ std::vector<EsIndex> ResolveEsIndices(duckdb::CatalogEntryRetriever& retriever,
     if (all) {
       continue;
     }
-    auto entry = FindEsRelation(retriever, name);
-    if (entry && entry->type != duckdb::CatalogType::TABLE_ENTRY &&
-        !catalog::ReadEsAlias(*entry)) {
-      entry = nullptr;
-    }
-    if (entry) {
-      named.insert_or_assign(std::string{name}, entry.get());
+    auto relation = FindEsRelation(lookup, name);
+    if (relation &&
+        (IsTable(*relation) || catalog::ReadEsAlias(*relation->object))) {
+      named.insert_or_assign(std::string{name}, *std::move(relation));
     } else if (!options.ignore_unavailable) {
       ThrowNoSuchIndex(name);
     }
@@ -1018,20 +945,18 @@ std::vector<EsIndex> ResolveEsIndices(duckdb::CatalogEntryRetriever& retriever,
                   absl::c_any_of(names->aliases, [&](const NamedAlias& alias) {
                     return absl::c_any_of(alias.members, is_filtered);
                   });
-  std::map<std::string, duckdb::TableCatalogEntry*> tables;
-  for (const auto& [name, entry] : named) {
-    if (entry->type == duckdb::CatalogType::TABLE_ENTRY) {
-      tables.emplace(name, &entry->Cast<duckdb::TableCatalogEntry>());
+  std::map<std::string, catalog::LocalRelation> tables;
+  for (const auto& [name, relation] : named) {
+    if (IsTable(relation)) {
+      tables.emplace(name, relation);
       continue;
     }
-    const auto members = catalog::ReadEsAlias(*entry);
+    const auto members = catalog::ReadEsAlias(*relation.object);
     filtered |= absl::c_any_of(*members, is_filtered);
     for (const auto& member : *members) {
-      const auto& index = member.table.GetIdentifierName();
-      if (!NamedAlias::IsMember(member) || tables.contains(index)) {
-        continue;
-      }
-      tables.emplace(index, &AliasedTable(retriever, name, member));
+      auto table = AliasedTable(lookup, name, relation, member);
+      auto index = NameOf(table);
+      tables.emplace(std::move(index), std::move(table));
     }
   }
   if (tables.empty() && !options.allow_no_indices) {
@@ -1039,56 +964,61 @@ std::vector<EsIndex> ResolveEsIndices(duckdb::CatalogEntryRetriever& retriever,
   }
   std::vector<EsIndex> resolved;
   resolved.reserve(tables.size());
-  for (const auto& [name, table] : tables) {
-    resolved.emplace_back(*table);
+  for (auto& [name, table] : tables) {
+    resolved.push_back({.table = std::move(table)});
   }
   if (filtered) {
     if (!names) {
-      names.emplace(retriever);
+      names.emplace(lookup);
     }
     ReadFilters(*names, parts, options, resolved);
   }
   return resolved;
 }
 
-EsReadIndex ResolveEsReadIndex(duckdb::CatalogEntryRetriever& retriever,
+EsReadIndex ResolveEsReadIndex(const catalog::Lookup& lookup,
                                std::string_view name) {
-  const auto members = FindEsAlias(retriever, name);
-  if (!members || members->empty()) {
+  const auto alias = FindEsRelation(lookup, name);
+  const auto members =
+    alias ? catalog::ReadEsAlias(*alias->object) : std::nullopt;
+  if (!members) {
     ThrowNoSuchIndex(name);
   }
   if (members->size() > 1) {
+    std::vector<std::string_view> indices;
+    indices.reserve(members->size());
+    for (const auto& member : *members) {
+      indices.push_back(alias->version->Find(member.table)->header.name);
+    }
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("alias [", name, "] has more than one index associated with it [",
-              absl::StrJoin(*members, ", ",
-                            [](std::string* out, const auto& member) {
-                              absl::StrAppend(out,
-                                              member.table.GetIdentifierName());
-                            }),
+              absl::StrJoin(indices, ", "),
               "], can't execute a single index op"));
   }
   const auto& member = members->front();
-  const auto& table = AliasedTable(retriever, name, member);
+  const auto table = AliasedTable(lookup, name, *alias, member);
   return {
-    .index = table.name.GetIdentifierName(),
+    .index = NameOf(table),
     .filters = member.filter.empty() ? std::string{}
                                      : absl::StrCat("[", member.filter, "]"),
-    .oid = table.oid,
+    .oid = table.object->header.oid,
   };
 }
 
-std::string ResolveEsWriteIndex(duckdb::CatalogEntryRetriever& retriever,
+std::string ResolveEsWriteIndex(const catalog::Lookup& lookup,
                                 std::string_view name, bool require_alias) {
-  const auto members = FindEsAlias(retriever, name);
-  if (!members || members->empty()) {
+  const auto alias = FindEsRelation(lookup, name);
+  const auto members =
+    alias ? catalog::ReadEsAlias(*alias->object) : std::nullopt;
+  if (!members) {
     if (require_alias) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_UNDEFINED_TABLE),
         ERR_MSG("no such index [", name, "] and [require_alias] request flag ",
                 "is [true] and [", name, "] is not an alias"));
     }
-    if (FindEsTable(duckdb::AclMode::NoRights, retriever, name)) {
+    if (alias && IsTable(*alias)) {
       return std::string{name};
     }
     ThrowNoSuchIndex(name);
@@ -1106,7 +1036,7 @@ std::string ResolveEsWriteIndex(duckdb::CatalogEntryRetriever& retriever,
               "is_write_index=false or the alias points to multiple indices "
               "without one being designated as a write index"));
   }
-  return AliasedTable(retriever, name, *writer).name.GetIdentifierName();
+  return NameOf(AliasedTable(lookup, name, *alias, *writer));
 }
 
 EsAliasFilter::EsAliasFilter(std::string_view expression) {
@@ -1142,9 +1072,9 @@ std::vector<std::string> EsAliasFilter::Missing(
 }
 
 void ApplyEsAliasActions(duckdb::ClientContext& context,
-                         const duckdb::RoleAccess& role,
+                         const catalog::RunScope* scope,
                          std::span<EsAliasAction> actions) {
-  AliasChanges changes{context, role};
+  AliasChanges changes{context, scope};
   for (auto& action : actions) {
     changes.Resolve(action);
   }
@@ -1228,23 +1158,21 @@ void RegisterEsAliases(duckdb::BuiltinFunctions& loader) {
   for (auto arguments : {std::vector<duckdb::LogicalType>{kVarchar},
                          std::vector<duckdb::LogicalType>{
                            kVarchar, kBoolean, kBoolean, kBoolean}}) {
-    loader.AddFunction(duckdb::TableFunction{"sdb_es_indices", arguments,
-                                             EsIndicesExecute, EsIndicesBind,
-                                             EsIndicesState::Init});
+    loader.AddFunction(
+      duckdb::ListingFunction<kIndicesColumns, ListIndices<false>, BindIndices>(
+        "sdb_es_indices", EsArguments(arguments)));
     // With sdb_es_field_types() as the mappings.
-    loader.AddFunction(duckdb::TableFunction{
-      "sdb_es_searched_indices", arguments, EsIndicesExecute, EsSearchedBind,
-      EsIndicesState::Init});
+    loader.AddFunction(
+      duckdb::ListingFunction<kIndicesColumns, ListIndices<true>, BindIndices>(
+        "sdb_es_searched_indices", EsArguments(arguments)));
     arguments.insert(arguments.begin() + 1, kVarchar);
-    loader.AddFunction(duckdb::TableFunction{
-      "sdb_es_aliases", std::move(arguments), EsAliasesExecute, EsAliasesBind,
-      EsAliasesState::Init});
+    loader.AddFunction(
+      duckdb::ListingFunction<kAliasColumns, ListAliases, BindIndices>(
+        "sdb_es_aliases", EsArguments(arguments)));
   }
-  loader.AddFunction(duckdb::TableFunction{"sdb_es_update_aliases",
-                                           {kVarchar},
-                                           EsUpdateAliasesExecute,
-                                           EsUpdateAliasesBind,
-                                           EsUpdateAliasesState::Init});
+  loader.AddFunction(
+    duckdb::ListingFunction<kActionColumns, UpdateAliases, BindUpdateAliases>(
+      "sdb_es_update_aliases", EsArguments({{kVarchar}})));
 }
 
 }  // namespace sdb::connector

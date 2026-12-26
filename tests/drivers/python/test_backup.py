@@ -491,10 +491,10 @@ def _retained_backup(tmp_path: Path) -> Path:
             conn.execute("INSERT INTO docs SELECT i, 'second' FROM range(1000, 1100) r(i)")
             conn.execute("CHECKPOINT st")
             conn.execute("INSERT INTO docs SELECT i, 'third' FROM range(2000, 2100) r(i)")
-            conn.execute("SET debug_checkpoint_abort = 'before_truncate'")
+            conn.execute("SET sdb_faults = 'checkpoint_abort_before_truncate'")
             with pytest.raises(psycopg.Error, match="Checkpoint aborted before truncate"):
                 conn.execute("CHECKPOINT st")
-            conn.execute("RESET debug_checkpoint_abort")
+            conn.execute("SET sdb_faults = '-checkpoint_abort_before_truncate'")
             conn.execute("INSERT INTO docs SELECT i, 'fourth' FROM range(3000, 3010) r(i)")
             conn.execute("CREATE TABLE pad (id BIGINT, body BYTEA) WITH "
                          "(compaction_interval = 0, "
@@ -527,6 +527,7 @@ def _bodies(server: Serened) -> dict[str, int]:
             "SELECT body, count(*) FROM docs GROUP BY body ORDER BY body").fetchall())
 
 
+@pytest.mark.faults
 def test_backup_restores_rows_held_only_in_the_log(tmp_path: Path) -> None:
     copy = _retained_backup(tmp_path)
     restored = Serened(SERENED_BIN, datadir=str(copy),
@@ -543,6 +544,34 @@ def test_backup_restores_rows_held_only_in_the_log(tmp_path: Path) -> None:
         restored.stop()
 
 
+def test_a_restored_sequence_goes_on_behind_its_values(tmp_path: Path) -> None:
+    source = Serened(SERENED_BIN, datadir_root=str(tmp_path),
+                     log_path=str(tmp_path / "source.log"))
+    copy = tmp_path / "copy"
+    try:
+        source.start()
+        with _connect(source) as conn:
+            conn.execute("CREATE SEQUENCE s")
+            assert conn.execute("SELECT nextval('s'), nextval('s')").fetchone() == (1, 2)
+            conn.execute("SELECT pg_backup_start('sequence')")
+            _copy_tree(Path(source.datadir), copy, random.Random(0))
+            (label,) = conn.execute("SELECT labelfile FROM pg_backup_stop()").fetchone()
+    finally:
+        source.stop()
+
+    (copy / "backup_label").write_text(label)
+    restored = Serened(SERENED_BIN, datadir=str(copy),
+                       log_path=str(tmp_path / "restored.log"))
+    try:
+        restored.start()
+        with _connect(restored) as conn:
+            (value,) = conn.execute("SELECT nextval('s')").fetchone()
+        assert value > 2
+    finally:
+        restored.stop()
+
+
+@pytest.mark.faults
 def test_backup_without_its_snapshot_refuses_to_boot(tmp_path: Path) -> None:
     copy = _retained_backup(tmp_path)
     for pin in (copy / "backups").iterdir():
@@ -556,6 +585,43 @@ def test_backup_without_its_snapshot_refuses_to_boot(tmp_path: Path) -> None:
         assert (copy / "backup_label").is_file()
     finally:
         restored.stop()
+
+
+def test_a_backup_is_not_restored_over_the_log_of_another_server(tmp_path: Path) -> None:
+    wal = tmp_path / "wal"
+    copy = tmp_path / "copy"
+    other = Serened(SERENED_BIN, datadir_root=str(tmp_path),
+                    extra_args=(f"--wal_directory={wal}",),
+                    log_path=str(tmp_path / "other.log"))
+    source = Serened(SERENED_BIN, datadir_root=str(tmp_path),
+                     log_path=str(tmp_path / "source.log"))
+    restored = Serened(SERENED_BIN, datadir=str(copy),
+                       extra_args=(f"--wal_directory={wal}",),
+                       log_path=str(tmp_path / "restored.log"))
+    try:
+        other.start()
+        with _connect(other) as conn:
+            conn.execute("CREATE TABLE t (a INT)")
+            conn.execute("INSERT INTO t VALUES (1)")
+        assert other.graceful_stop() == 0
+        source.start()
+        with _connect(source) as conn:
+            conn.execute("SELECT pg_backup_start('other')")
+            _copy_tree(Path(source.datadir), copy, random.Random(0))
+            (label,) = conn.execute("SELECT labelfile FROM pg_backup_stop()").fetchone()
+        (copy / "backup_label").write_text(label)
+
+        before = {path.name: path.read_bytes() for path in wal.iterdir()}
+        with pytest.raises(RuntimeError, match="belongs to the server"):
+            restored.start()
+        assert {path.name: path.read_bytes() for path in wal.iterdir()} == before
+
+        other.start()
+        with _connect(other) as conn:
+            assert conn.execute("SELECT a FROM t").fetchall() == [(1,)]
+    finally:
+        for server in (restored, source, other):
+            server.stop()
 
 
 def _failed_checkpoint_state(server: Serened) -> tuple[Counter, Counter, int]:
@@ -576,6 +642,7 @@ def _expect_one_warning(log: Path, message: str) -> None:
     assert len(lines) == 1 and "\tWARNING\t" in lines[0], f"{log}: {lines}"
 
 
+@pytest.mark.faults
 @pytest.mark.parametrize("abort", ["before_header", "before_truncate"])
 def test_backup_of_a_database_with_a_failed_checkpoint(tmp_path: Path, abort: str) -> None:
     source = Serened(SERENED_BIN, datadir_root=str(tmp_path),
@@ -594,10 +661,10 @@ def test_backup_of_a_database_with_a_failed_checkpoint(tmp_path: Path, abort: st
             conn.execute("CHECKPOINT fc")
             conn.execute("INSERT INTO t SELECT i, 'unchecked' FROM range(1000, 1500) r(i)")
             conn.execute("INSERT INTO s SELECT i, 'unchecked' FROM range(100, 150) r(i)")
-            conn.execute(f"SET debug_checkpoint_abort = '{abort}'")
+            conn.execute(f"SET sdb_faults = 'checkpoint_abort_{abort}'")
             with pytest.raises(psycopg.Error, match="Checkpoint aborted"):
                 conn.execute("CHECKPOINT fc")
-            conn.execute("RESET debug_checkpoint_abort")
+            conn.execute(f"SET sdb_faults = '-checkpoint_abort_{abort}'")
             conn.execute("INSERT INTO t SELECT i, 'failed' FROM range(1500, 2000) r(i)")
             conn.execute("INSERT INTO s SELECT i, 'failed' FROM range(150, 200) r(i)")
 

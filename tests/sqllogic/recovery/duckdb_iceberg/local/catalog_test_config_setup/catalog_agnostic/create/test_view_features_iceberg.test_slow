@@ -12,7 +12,7 @@ ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password
 statement ok
 Create schema if not exists my_datalake.default_${__DATABASE__};
 
-# description: iceberg view edge cases — creation-time validation, select *, select * exclude, joins, catalog functions
+# description: iceberg view edge cases -- creation-time validation, select *, select * exclude, joins, catalog functions
 
 statement ok
 create schema if not exists my_datalake.default_${__DATABASE__};
@@ -36,14 +36,13 @@ drop view if exists v_deferred;
 statement ok
 drop view if exists v_deferred_alias;
 
-# Iceberg requires a bound output schema, even when no column aliases are supplied.
-statement error DEFER_BINDING is not supported for Iceberg views: an output schema is required
+statement error unrecognized parameter "defer_binding"
 create view v_deferred with (defer_binding) as select 42 as answer;
 
-statement error DEFER_BINDING is not supported for Iceberg views: an output schema is required
+statement error unrecognized parameter "defer_binding"
 create view v_deferred_alias (answer) with (defer_binding) as select 42;
 
-statement error DEFER_BINDING is not supported for Iceberg views: an output schema is required
+statement error unrecognized parameter "defer_binding"
 create view if not exists v_deferred with (defer_binding) as select 42 as answer;
 
 query

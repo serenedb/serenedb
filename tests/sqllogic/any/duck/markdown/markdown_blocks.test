@@ -186,9 +186,10 @@ t
 # `filename` LAST. Consumers read struct children BY INDEX, so a leading field
 # puts the file path at index 0 where every consumer expects `kind` -- shifting
 # every canonical field by one. Asserted as an exact type string so a
-# reordering fails here rather than downstream.
+# reordering fails here rather than downstream. Without quotes: DuckDB puts them around every keyword, SereneDB only
+# where a name needs them.
 query
-SELECT typeof(list(b)) = 'STRUCT(kind VARCHAR, element_type VARCHAR, "content" VARCHAR, "level" INTEGER, "encoding" VARCHAR, attributes MAP(VARCHAR, VARCHAR), element_order INTEGER, filename VARCHAR)[]'
+SELECT replace(typeof(list(b)), '"', '') = 'STRUCT(kind VARCHAR, element_type VARCHAR, content VARCHAR, level INTEGER, encoding VARCHAR, attributes MAP(VARCHAR, VARCHAR), element_order INTEGER, filename VARCHAR)[]'
 FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/data/blocks_basic.md', filename := true) b;
 ----
 t
@@ -196,14 +197,14 @@ t
 # The deprecated alias produces the identical shape -- the parameter name never
 # reaches the data, only the column name and position do.
 query
-SELECT typeof(list(b)) = 'STRUCT(kind VARCHAR, element_type VARCHAR, "content" VARCHAR, "level" INTEGER, "encoding" VARCHAR, attributes MAP(VARCHAR, VARCHAR), element_order INTEGER, filename VARCHAR)[]'
+SELECT replace(typeof(list(b)), '"', '') = 'STRUCT(kind VARCHAR, element_type VARCHAR, content VARCHAR, level INTEGER, encoding VARCHAR, attributes MAP(VARCHAR, VARCHAR), element_order INTEGER, filename VARCHAR)[]'
 FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/data/blocks_basic.md', include_filepath := true) b;
 ----
 t
 
 # Without provenance the shape is the canonical 7-field md_block.
 query
-SELECT typeof(list(b)) = 'STRUCT(kind VARCHAR, element_type VARCHAR, "content" VARCHAR, "level" INTEGER, "encoding" VARCHAR, attributes MAP(VARCHAR, VARCHAR), element_order INTEGER)[]'
+SELECT replace(typeof(list(b)), '"', '') = 'STRUCT(kind VARCHAR, element_type VARCHAR, content VARCHAR, level INTEGER, encoding VARCHAR, attributes MAP(VARCHAR, VARCHAR), element_order INTEGER)[]'
 FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/data/blocks_basic.md') b;
 ----
 t
@@ -314,7 +315,7 @@ t
 #   frontmatter 3, hr 3, special 6, table 1 -- unchanged, no lists
 #
 # Every one of those is what cmark says the file is: <li>x</li> is tight and
-# folds, <li><p>x</p></li> is loose and does not, and <blockquote><p>x</p></…>
+# folds, <li><p>x</p></li> is loose and does not, and <blockquote><p>x</p></...>
 # has a paragraph in it.
 query
 SELECT count(*) FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/data/blocks_*.md') WHERE kind = 'block';

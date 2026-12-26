@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "search/compaction_claims.h"
+#include "search/compaction_claims.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -47,69 +47,50 @@ void CompactionClaims::Claim::Release() noexcept {
   _segments.clear();
 }
 
-auto CompactionClaims::FloorGuard::operator=(FloorGuard&& other) noexcept
-  -> FloorGuard& {
-  if (this != &other) {
-    Release();
-    _claims = std::exchange(other._claims, nullptr);
-    _floor = other._floor;
-  }
-  return *this;
-}
-
-void CompactionClaims::FloorGuard::Release() noexcept {
-  if (!_claims) {
-    return;
-  }
-  absl::MutexLock lock{&_claims->_mutex};
-  _claims->_floor = 0;
-  _claims = nullptr;
-}
-
-bool CompactionClaims::FloorGuard::Arm(
-  const std::atomic_uint64_t& ids) noexcept {
-  SDB_ASSERT(_claims && _floor == kPendingFloor);
-  absl::MutexLock lock{&_claims->_mutex};
-  if (!_claims->_segments.empty()) {
-    return false;
-  }
-  _floor = ids.load(std::memory_order_relaxed);
-  _claims->_floor = _floor;
-  return true;
-}
-
-auto CompactionClaims::ClaimFloor() -> FloorGuard {
+auto CompactionClaims::Take(std::span<const irs::SegmentView> segments,
+                            uint64_t bytes_max, Wanted wanted) -> Claim {
+  irs::Compaction taken;
+  taken.reserve(segments.size());
+  uint64_t bytes = 0;
   absl::MutexLock lock{&_mutex};
-  SDB_ASSERT(_floor == 0);
-  _floor = kPendingFloor;
-  return {*this, kPendingFloor};
+  for (size_t i = 0; i != segments.size(); ++i) {
+    if (bytes_max != 0 && bytes >= bytes_max) {
+      break;
+    }
+    if (wanted(i) && _segments.insert(segments[i].Id()).second) {
+      taken.push_back(&segments[i]);
+      bytes += segments[i].Base().Bytes();
+    }
+  }
+  if (taken.empty()) {
+    return {};
+  }
+  return {this, std::move(taken)};
 }
 
-bool CompactionClaims::Compacting() const {
+bool CompactionClaims::AnyClaimed(std::span<const irs::SegmentView> segments,
+                                  Wanted wanted) const {
   absl::MutexLock lock{&_mutex};
-  return !_segments.empty();
+  for (size_t i = 0; i != segments.size(); ++i) {
+    if (_segments.contains(segments[i].Id()) && wanted(i)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 auto CompactionClaims::Select(const irs::CompactionPolicy& policy,
                               std::span<const irs::SegmentView> segments,
-                              size_t inputs_max) -> Claim {
+                              size_t inputs_max, Wanted wanted) -> Claim {
   absl::MutexLock lock{&_mutex};
-  const auto floor = _floor;
   irs::CompactingSegments unavailable = _segments;
-  if (floor != 0) {
-    for (const auto& segment : segments) {
-      if (segment.Id() <= floor) {
-        unavailable.insert(segment.Id());
-      }
+  for (size_t i = 0; i != segments.size(); ++i) {
+    if (!wanted(i)) {
+      unavailable.insert(segments[i].Id());
     }
   }
   irs::Compaction candidates;
   policy(candidates, segments, unavailable);
-  if (floor != 0) {
-    std::erase_if(candidates, [&](const irs::SegmentView* candidate) {
-      return candidate->Id() <= floor;
-    });
-  }
   uint64_t docs = 0;
   candidates.erase(absl::c_find_if(candidates,
                                    [&](const irs::SegmentView* candidate) {
@@ -126,7 +107,7 @@ auto CompactionClaims::Select(const irs::CompactionPolicy& policy,
     return {};
   }
   for (const auto* candidate : candidates) {
-    if (_segments.contains(candidate->Id())) {
+    if (unavailable.contains(candidate->Id())) {
       return {};
     }
   }

@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/common/types/type_map.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -16,37 +19,29 @@
 namespace duckdb {
 
 struct LogicalTypeHashFunction {
-	uint64_t operator()(const LogicalType &type) const {
-		return (uint64_t)type.Hash();
-	}
+  uint64_t operator()(const LogicalType& type) const {
+    return (uint64_t)type.Hash();
+  }
 };
 
-struct LogicalTypeEquality {
-	bool operator()(const LogicalType &a, const LogicalType &b) const {
-		return a == b;
-	}
-};
+template<typename T>
+using type_map_t =
+  irs::containers::NodeHashMap<LogicalType, T, LogicalTypeHashFunction>;
 
-template <typename T>
-using type_map_t = irs::containers::NodeHashMap<LogicalType, T, LogicalTypeHashFunction, LogicalTypeEquality>;
-
-using type_set_t = irs::containers::NodeHashSet<LogicalType, LogicalTypeHashFunction, LogicalTypeEquality>;
+using type_set_t =
+  irs::containers::NodeHashSet<LogicalType, LogicalTypeHashFunction>;
 
 struct LogicalTypeIdHashFunction {
-	uint64_t operator()(const LogicalTypeId &type_id) const {
-		return duckdb::Hash<uint8_t>((uint8_t)type_id);
-	}
+  uint64_t operator()(const LogicalTypeId& type_id) const {
+    return duckdb::Hash<uint8_t>((uint8_t)type_id);
+  }
 };
 
-struct LogicalTypeIdEquality {
-	bool operator()(const LogicalTypeId &a, const LogicalTypeId &b) const {
-		return a == b;
-	}
-};
+template<typename T>
+using type_id_map_t =
+  irs::containers::NodeHashMap<LogicalTypeId, T, LogicalTypeIdHashFunction>;
 
-template <typename T>
-using type_id_map_t = irs::containers::NodeHashMap<LogicalTypeId, T, LogicalTypeIdHashFunction, LogicalTypeIdEquality>;
+using type_id_set_t =
+  irs::containers::NodeHashSet<LogicalTypeId, LogicalTypeIdHashFunction>;
 
-using type_id_set_t = irs::containers::NodeHashSet<LogicalTypeId, LogicalTypeIdHashFunction, LogicalTypeIdEquality>;
-
-} // namespace duckdb
+}  // namespace duckdb

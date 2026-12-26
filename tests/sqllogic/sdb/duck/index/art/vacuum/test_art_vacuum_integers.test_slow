@@ -29,7 +29,7 @@ statement error
 SELECT base.usage > empty.usage
 FROM base, empty;
 ----
-<REGEX>:.*Table with name base does not exist![\s\S]*
+<REGEX>:.*relation "base" does not exist.*
 
 
 statement ok

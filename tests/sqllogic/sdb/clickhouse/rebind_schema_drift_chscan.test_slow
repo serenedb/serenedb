@@ -1,11 +1,10 @@
 control substitution on
 
-# Auto-recovery from remote schema drift. Unlike clickhouse_clear_cache (which the
-# user must call manually), a COLUMN_NOT_FOUND binder error against a stale cached
-# ClickHouse catalog now clears the caches and retries the bind once
-# (ClickHouseExtensionState::OnPlanningError, the PostgresExtensionState analog).
-# So a column added on the server becomes visible on the NEXT query with no manual
-# cache clear. Unique table (rb_ved) for parallel-run safety.
+# Auto-recovery from remote schema drift. Unlike sdb_clear_server_cache (which the
+# user must call), a name that the known columns of a table don't have makes the
+# server be asked once more before the error. So a column added on the server
+# becomes visible on the NEXT query with no manual cache clear. Unique table
+# (rb_ved) for parallel-run safety.
 
 query
 SELECT count(*) AS n FROM clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'DROP TABLE IF EXISTS default.rb_ved');
@@ -45,9 +44,8 @@ SELECT count(*) AS n FROM clickhouse_execute('host=${CHHOST} port=${CHPORT}',
 n
 1
 
-# Query the NEW column with NO clickhouse_clear_cache(): the COLUMN_NOT_FOUND
-# binder error auto-clears the cache and retries, so the fresh (2-column) schema
-# is read and the query succeeds.
+# Query the NEW column with NO sdb_clear_server_cache(): the columns are read again,
+# and the query succeeds.
 query
 SELECT val FROM chrb.default.rb_ved ORDER BY id;
 ----

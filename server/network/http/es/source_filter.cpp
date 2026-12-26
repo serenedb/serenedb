@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/es/source_filter.h"
+#include "network/http/es/source_filter.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>

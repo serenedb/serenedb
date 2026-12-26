@@ -46,7 +46,7 @@ on:
         required: false
         default: ''
       BUILD_CONFIG:
-        description: 'Internal: PR metadata (set by trigger bot); FLAKY_RUNS runs the changed tests that many times in every config; PG_REGRESS: true also runs PostgreSQL''s regression tests (tests/pg_regress), against serened in every config and against PostgreSQL in perf; BENCH ("all" or benchmark names) benchmarks the build against its merge base, at BENCH_SCALE (a scale, or NAME=SCALE pairs), reported as "serenedb | benchmarks", never the merge check'
+        description: 'Internal: PR metadata (set by trigger bot); FLAKY_RUNS runs the changed tests that many times in every config; PG_REGRESS: true also runs PostgreSQL''s regression tests (tests/pg_regress), against serened in every config and against PostgreSQL in perf; ES_REGRESS: true compares serened with Elasticsearch; BENCH ("all" or benchmark names) benchmarks the build against its merge base, at BENCH_SCALE (a scale, or NAME=SCALE pairs), reported as "serenedb | benchmarks", never the merge check'
         type: string
         required: false
         default: '{}'
@@ -101,11 +101,13 @@ jobs:
           BUILD_CONFIG: ${{ inputs.BUILD_CONFIG }}
         run: |
           PG_REGRESS=$(python3 -c 'import json, os; print(str(json.loads(os.environ["BUILD_CONFIG"] or "{}").get("PG_REGRESS", False)).lower())')
+          ES_REGRESS=$(python3 -c 'import json, os; print(str(json.loads(os.environ["BUILD_CONFIG"] or "{}").get("ES_REGRESS", False)).lower())')
           args=()
           [[ "$SQLSMITH" != true ]] || args+=(--sqlsmith)
           [[ "$EVERYTHING" != true ]] || args+=(--everything)
           [[ "$CORPUS" != true ]] || args+=(--corpus)
           [[ "$PG_REGRESS" != true ]] || args+=(--pg-regress)
+          [[ "$ES_REGRESS" != true ]] || args+=(--es-regress)
           [[ "$RE2" != true ]] || args+=(--re2)
           [[ "$CROARING" != true ]] || args+=(--croaring)
           sanitizer=("${args[@]}")
@@ -439,3 +441,17 @@ jobs:
                 target_url: runUrl,
               });
             }
+
+  rerun-lost:
+    name: Rerun the jobs that lost their AWS VM
+    needs: report
+    if: failure()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Hand the run to rerun-lost.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run rerun-lost.yml --repo "$GITHUB_REPOSITORY" -f run="$GITHUB_RUN_ID" -f attempt="$GITHUB_RUN_ATTEMPT"

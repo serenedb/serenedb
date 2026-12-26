@@ -1,0 +1,179 @@
+# Columns that differ only in case are different ones in every form of a star,
+# and two of one name keep it.
+
+statement ok
+CREATE TABLE csn_t (id INT, "A" INT, a INT);
+
+
+statement ok
+INSERT INTO csn_t VALUES (1, 10, 20);
+
+
+query
+SELECT * FROM csn_t UNPIVOT (v FOR n IN (a));
+----
+id	A	n	v
+1	10	a	20
+
+
+query
+SELECT * FROM csn_t UNPIVOT (v FOR n IN ("A", a)) ORDER BY v;
+----
+id	n	v
+1	A	10
+1	a	20
+
+
+query
+SELECT * REPLACE (a + 100 AS a) FROM csn_t;
+----
+id	A	a
+1	10	120
+
+
+query
+SELECT * EXCLUDE (a) FROM csn_t;
+----
+id	A
+1	10
+
+
+query
+SELECT * EXCLUDE ("A") FROM csn_t;
+----
+id	a
+1	20
+
+
+query
+SELECT * RENAME (a AS b) FROM csn_t;
+----
+id	A	b
+1	10	20
+
+
+query
+SELECT * LIKE 'a' FROM csn_t;
+----
+a
+20
+
+
+query
+SELECT COLUMNS('^A$') FROM csn_t;
+----
+A
+10
+
+
+statement ok
+DROP TABLE csn_t;
+
+
+query
+SELECT (s).* FROM (SELECT 1 AS a, 2 AS a) s;
+----
+a	a
+1	2
+
+
+query
+SELECT unnest(s) FROM (SELECT 1 AS a, 2 AS a) s;
+----
+a	a
+1	2
+
+
+# The name that the second one has inside can't be written in a query.
+query
+SELECT (SELECT "a:1" FROM (SELECT 1 AS a, 2 AS a) t) AS outer_one FROM (SELECT 9 AS "a:1") s;
+----
+outer_one
+9
+
+
+query
+SELECT 1, 2 UNION ALL BY NAME SELECT 3, 4;
+----
+?column?	?column?
+1	2
+3	4
+
+
+# A field stays a field when a column gets the name of its table.
+statement ok
+CREATE TABLE csn_r (id INT, meta VARIANT, x VARCHAR);
+
+
+statement ok
+CREATE VIEW csn_v AS SELECT (meta.x)::varchar AS mx FROM csn_r;
+
+
+statement ok
+INSERT INTO csn_r VALUES (1, '{"x": "field"}'::json::variant, 'column');
+
+
+statement ok
+ALTER TABLE csn_r RENAME COLUMN meta TO csn_r;
+
+
+query
+SELECT mx FROM csn_v;
+----
+mx
+field
+
+
+statement ok
+DROP TABLE csn_r CASCADE;
+
+
+# NEAREST BY is part of a definition like everything else.
+statement ok
+CREATE TABLE csn_p (id INT, e FLOAT[2]);
+
+
+statement ok
+INSERT INTO csn_p VALUES (1, [1, 2]), (2, [5, 5]);
+
+
+statement ok
+CREATE FUNCTION csn_m(k INT) RETURNS TABLE (id INT, near INT) BEGIN ATOMIC
+SELECT a.id, b.id AS near FROM csn_p a JOIN csn_p b NEAREST 1 BY DISTANCE array_distance(a.e, b.e) * k; END;
+
+
+query
+SELECT * FROM csn_m(1) ORDER BY id;
+----
+id	near
+1	1
+2	2
+
+
+statement ok
+CREATE VIEW csn_near AS
+SELECT a.id FROM csn_p a JOIN csn_p b NEAREST 1 BY DISTANCE array_distance(a.e, b.e);
+
+
+statement ok
+ALTER TABLE csn_p RENAME COLUMN e TO f;
+
+
+query
+SELECT * FROM csn_near ORDER BY id;
+----
+id
+1
+2
+
+
+query
+SELECT * FROM csn_m(1) ORDER BY id;
+----
+id	near
+1	1
+2	2
+
+
+statement ok
+DROP TABLE csn_p CASCADE;

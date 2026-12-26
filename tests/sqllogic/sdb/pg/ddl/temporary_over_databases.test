@@ -1,0 +1,161 @@
+# Objects of the session mean what they were made with, whatever database the
+# session goes to.
+
+control substitution on
+
+statement ok
+CREATE DATABASE tod_b_${__DATABASE__};
+
+
+statement ok
+CREATE SEQUENCE tod_seq;
+
+
+statement ok
+CREATE FUNCTION tod_twice(x INT) RETURNS INT LANGUAGE sql AS 'SELECT x * 2';
+
+
+statement ok
+CREATE TABLE tod_base (id INT, v TEXT);
+
+
+statement ok
+INSERT INTO tod_base VALUES (1, 'first');
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY tod_dict AS split_text(case := 'lower');
+
+
+statement ok
+CREATE TEMP TABLE tod_t (
+  id INT DEFAULT nextval('tod_seq'),
+  v INT CHECK (tod_twice(v) < 100),
+  d INT DEFAULT tod_twice(21),
+  g INT GENERATED ALWAYS AS (tod_twice(v)) STORED
+);
+
+
+statement ok
+CREATE TEMP VIEW tod_v AS SELECT * FROM tod_base;
+
+
+statement ok
+CREATE TEMP TABLE tod_text (t TEXT);
+
+
+statement ok
+CREATE INDEX tod_i ON tod_text USING inverted (t tod_dict);
+
+
+statement ok
+INSERT INTO tod_text VALUES ('One two');
+
+
+statement ok
+USE tod_b_${__DATABASE__};
+
+
+# Another table of the same name doesn't matter to them.
+statement ok
+CREATE TABLE tod_base (id INT, v TEXT);
+
+
+statement ok
+INSERT INTO tod_t (v) VALUES (4);
+
+
+statement error new row for relation "tod_t" violates check constraint
+INSERT INTO tod_t (v) VALUES (50);
+
+
+query
+SELECT v, d, g FROM tod_t;
+----
+v	d	g
+4	42	8
+
+
+query
+SELECT * FROM tod_v;
+----
+id	v
+1	first
+
+
+statement ok
+INSERT INTO tod_text VALUES ('one THREE');
+
+
+query
+SELECT count(*) AS n FROM pg_temp.tod_text WHERE t @@ 'one';
+----
+n
+2
+
+
+query
+SELECT count(*) AS n FROM pg_temp.tod_i WHERE t @@ 'three';
+----
+n
+1
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+# Other sessions don't see them, so they can drop what they use.
+connection other
+statement ok
+DROP TABLE tod_base;
+
+
+statement error relation "\S+\.public\.tod_base" does not exist
+SELECT * FROM tod_v;
+
+
+statement ok
+DROP TABLE tod_t, tod_text;
+
+
+statement ok
+DROP DATABASE tod_b_${__DATABASE__};
+
+
+# DETACH is for what the session attached, never for a database, also not for
+# one that another transaction is just making.
+connection s1
+statement ok
+BEGIN;
+
+
+connection s1
+statement ok
+CREATE DATABASE tod_c_${__DATABASE__};
+
+
+statement error
+DETACH tod_c_${__DATABASE__};
+----
+db error: ERROR: "tod_c_<slt:ignore>" is not attached to this session
+
+
+connection s1
+statement ok
+COMMIT;
+
+
+statement error
+DETACH tod_c_${__DATABASE__};
+----
+db error: ERROR: "tod_c_<slt:ignore>" is not attached to this session
+HINT: It is a database of the instance, use DROP DATABASE.
+
+
+statement ok
+CREATE TABLE tod_c_${__DATABASE__}.public.t (x INT);
+
+
+statement ok
+DROP DATABASE tod_c_${__DATABASE__};

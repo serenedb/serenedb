@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/es/common.h"
+#include "network/http/es/common.hpp"
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
@@ -29,8 +29,8 @@
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <utility>
 
-#include "network/pg/wire_frames.h"
-#include "utils/json_builder.h"
+#include "network/pg/wire_frames.hpp"
+#include "utils/json_builder.hpp"
 
 namespace sdb::network::http::es {
 
@@ -118,6 +118,17 @@ void WriteSqlError(HttpResponseWriter& writer, const duckdb::ErrorData& error,
                    std::string_view index) {
   const auto failure = DescribeError(error, index);
   WriteError(writer, failure.status, failure.type, failure.reason);
+}
+
+std::optional<std::string> ReadTextBody(const HttpRequest& request,
+                                        HttpResponseWriter& writer) {
+  auto body = FlattenBody(request.body);
+  if (!irs::utf8_utils::IsValid(body.data(), body.size())) {
+    WriteError(writer, HttpStatus::BadRequest, "parsing_exception",
+               "request body must be valid UTF-8");
+    return std::nullopt;
+  }
+  return body;
 }
 
 }  // namespace sdb::network::http::es

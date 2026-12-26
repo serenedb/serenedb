@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/es_ip.h"
+#include "connector/functions/es_ip.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -26,16 +26,16 @@
 
 #include <algorithm>
 #include <array>
-#include <iresearch/common/bswap.hpp>
+#include <bit>
 #include <iresearch/common/types/uhugeint.hpp>
 #include <iresearch/common/vector_operations/generic_executor.hpp>
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/inet/inet_ipaddress.hpp>
-#include <iresearch/inet/inet_type.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <vector>
 
-#include "connector/functions/es_common.h"
+#include "connector/functions/es_common.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -85,7 +85,7 @@ std::optional<uint128> ReadEsIp(std::string_view text) {
   if (inet_pton(AF_INET6, buffer.data(), halves.data()) != 1) {
     return std::nullopt;
   }
-  return absl::MakeUint128(duckdb::BSwap(halves[0]), duckdb::BSwap(halves[1]));
+  return absl::MakeUint128(std::byteswap(halves[0]), std::byteswap(halves[1]));
 }
 
 std::string EsIpText(uint128 address) {
@@ -167,7 +167,7 @@ void SetEsIp(duckdb::Vector& vec, duckdb::idx_t row, uint128 address) {
 void RegisterEsIp(duckdb::BuiltinFunctions& loader) {
   loader.AddFunction(
     duckdb::ScalarFunction{duckdb::Identifier{kEsIpKeyFunction},
-                           {duckdb::make_inet_type()},
+                           {irs::pg::INET()},
                            duckdb::LogicalType::UHUGEINT,
                            IpKeyFunction});
 }

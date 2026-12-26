@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "init.h"
+#include "init.hpp"
 
 #include <absl/debugging/symbolize.h>
 #include <absl/strings/ascii.h>

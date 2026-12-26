@@ -26,7 +26,7 @@
 #include <string>
 #include <string_view>
 
-#include "connector/functions/es_common.h"
+#include "connector/functions/es_common.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -365,6 +365,23 @@ const auto& FoldingTable() {
   return kTable;
 }
 
+void Fold(std::string_view text, std::string& out) {
+  const auto& table = FoldingTable();
+  const auto* it = reinterpret_cast<const irs::byte_type*>(text.data());
+  const auto* const end = it + text.size();
+  out.clear();
+  while (it != end) {
+    const auto* const start = it;
+    const auto c = irs::utf8_utils::ToChar32(it, end);
+    if (const auto to = table.find(static_cast<char32_t>(c));
+        to != table.end()) {
+      out.append(to->second);
+    } else {
+      out.append(reinterpret_cast<const char*>(start), it - start);
+    }
+  }
+}
+
 void EsAsciiFold(duckdb::DataChunk& args, duckdb::ExpressionState&,
                  duckdb::Vector& result) {
   duckdb::StringVector::AddHeapReference(result, args.data[0]);
@@ -374,25 +391,18 @@ void EsAsciiFold(duckdb::DataChunk& args, duckdb::ExpressionState&,
       if (irs::utf8_utils::IsAscii(text.GetData(), text.GetSize())) [[likely]] {
         return text;
       }
-      const auto& table = FoldingTable();
-      const auto* it = reinterpret_cast<const irs::byte_type*>(text.GetData());
-      const auto* const end = it + text.GetSize();
-      folded.clear();
-      while (it != end) {
-        const auto* const start = it;
-        const auto c = irs::utf8_utils::ToChar32(it, end);
-        if (const auto to = table.find(static_cast<char32_t>(c));
-            to != table.end()) {
-          folded.append(to->second);
-        } else {
-          folded.append(reinterpret_cast<const char*>(start), it - start);
-        }
-      }
+      Fold(text.AsView(), folded);
       return duckdb::StringVector::AddString(result, folded);
     });
 }
 
 }  // namespace
+
+std::string EsAsciiFolded(std::string_view text) {
+  std::string out;
+  Fold(text, out);
+  return out;
+}
 
 void RegisterEsAsciiFold(duckdb::BuiltinFunctions& loader) {
   loader.AddFunction(duckdb::ScalarFunction{"sdb_es_ascii_fold",

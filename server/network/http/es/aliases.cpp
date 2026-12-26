@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/es/aliases.h"
+#include "network/http/es/aliases.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -34,13 +34,13 @@
 #include <string_view>
 #include <vector>
 
-#include "connector/functions/es_write.h"
-#include "network/http/common.h"
-#include "network/http/es/common.h"
-#include "network/http/es/indices.h"
-#include "network/http/prepared_source.h"
-#include "network/http/result_texts.h"
-#include "server/utils/simdjson_sink.h"
+#include "connector/functions/es_write.hpp"
+#include "network/http/common.hpp"
+#include "network/http/es/common.hpp"
+#include "network/http/es/indices.hpp"
+#include "network/http/prepared_source.hpp"
+#include "network/http/result_texts.hpp"
+#include "server/utils/simdjson_sink.hpp"
 
 namespace sdb::network::http::es {
 namespace {

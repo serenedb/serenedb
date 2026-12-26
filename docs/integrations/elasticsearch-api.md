@@ -83,13 +83,13 @@ An index is a table in the `es` schema (see [Indices in SQL](#indices-in-sql)), 
 | Request | Privilege |
 |---|---|
 | `PUT /<index>`, or the first write to a missing index | `CREATE` on the `es` schema, or on the database while `es` does not exist |
-| `PUT /<index>/_mapping`, or a write that adds a field to the mapping | ownership of the index's table |
+| `PUT /<index>/_mapping`, `PUT /<index>/_settings`, or a write that adds a field to the mapping | ownership of the index's table |
 | creating documents | `INSERT` on the index's table |
 | replacing documents | `INSERT`, `UPDATE` and `SELECT` on the index's table |
 | partial updates and upserts | `SELECT` on `_id` and `_source` to read a document, plus replacement privileges to write it |
 | deleting documents | `DELETE` and `SELECT` on the index's table |
 | reading documents, searching | `SELECT` on the index's table |
-| `GET /<index>`, `HEAD /<index>`, `GET /<index>/_mapping` | any privilege on the index's table |
+| `GET /<index>`, `HEAD /<index>`, `GET /<index>/_mapping`, `GET /<index>/_settings` | any privilege on the index's table |
 | `POST /<index>/_refresh` | `MAINTAIN` on the index's table |
 | `DELETE /<index>` | ownership of the index's table |
 | adding, changing or removing an alias | ownership of the index's table, plus `CREATE` on the `es` schema for a new alias or ownership of an existing one |
@@ -147,15 +147,17 @@ curl -s -u postgres: -X PUT http://127.0.0.1:9200/articles \
 - Any other type fails with `400 mapper_parsing_exception` and `No handler for type [...]`. That includes `nested`.
 - An `object` can only be declared with `"enabled": false`, see [Objects and arrays](#objects-and-arrays). A field with `properties` of its own is rejected.
 - A field name cannot contain `.` and cannot be the name of a metadata field, such as `_id` or `_index`.
-- A `text`, `match_only_text`, `keyword` or `wildcard` field can have subfields of the types `keyword` and `wildcard`, see [Subfields](#subfields). A subfield of another type and one under a field of another type fail with `400 mapper_parsing_exception`.
+- A `text`, `match_only_text`, `keyword` or `wildcard` field can have subfields of the types `keyword`, `text` and `wildcard`, see [Subfields](#subfields). A subfield of another type and one under a field of another type fail with `400 mapper_parsing_exception`.
 - A number too large for the `scaling_factor` of its `scaled_float` field, more than 9223372036854775807 after the multiplication, fails the document.
 - A `binary` field cannot be searched, sorted or aggregated, and `exists` does not find it. `"doc_values": true` on it fails with `400 mapper_parsing_exception`.
+- `null_value` works on `keyword`, `long`, `integer`, `double`, `float`, `boolean` and `date` fields, and `copy_to` on all but `dense_vector` fields. On the others they fail with `400 mapper_parsing_exception`.
 - `-0.0` equals `0.0` in queries, sorts and aggregations.
 - `ignore_above` on a `keyword` or `wildcard` field makes longer values count as missing in queries, sorts and aggregations.
 - `numeric_detection` and `dynamic_date_formats` fail with `400 mapper_parsing_exception`, unless they ask for the default behavior.
-- Parameters that would change what a search finds fail with `400 mapper_parsing_exception`: `copy_to`, `null_value`, and an analyzer that is not [supported](#text-analysis). The others that Elasticsearch has for the type are accepted and ignored. A parameter Elasticsearch doesn't have for the type fails too.
+- Parameters that would change an answer fail with `400 mapper_parsing_exception`: `fielddata: true`, `fielddata_frequency_filter`, `script`, `split_queries_on_whitespace: true`, `time_series_dimension: true`, a `locale` other than `en`, an analyzer that is not [supported](#text-analysis), and `null_value` on a subfield. So does a parameter Elasticsearch doesn't have for the type.
+- `index_phrases`, `index_prefixes`, `term_vector`, `eager_global_ordinals`, `position_increment_gap`, `synthetic_source_keep` and `time_series_metric: gauge` are kept and returned, and have no effect.
 - `_routing` with `required`, `_source` with `enabled: false`, `includes` or `excludes`, and `runtime` fields fail with `400 mapper_parsing_exception`. `_meta` is kept and returned.
-- `settings` are accepted and ignored if they don't change what is stored, found or allowed. A setting that does, such as `index.blocks.write`, fails with `400 illegal_argument_exception`, and so do an unknown setting and a malformed value.
+- `settings` are described in [Settings](#settings).
 - A field that appears twice in a document fails the document with `400 document_parsing_exception`. Inside objects, in fields that are not mapped, and where the first value is `null`, the second one is not noticed.
 - A `PUT` without a body creates an index with no fields.
 - An index name uses lowercase letters, digits, `-`, `_`, `+` and `.`, is at most 255 characters long and cannot start with `-`, `_` or `+`.
@@ -169,7 +171,7 @@ Every field is in the [inverted index](../search/index.md) of its index, so a qu
 ```
 
 - Writes are faster and the index is smaller without the field. Queries, sorts and aggregations on it still work and give the same documents, but a query reads the whole column. In a ranked query, every match of a `keyword` or `boolean` field without the index scores `1.0`, as in Elasticsearch.
-- A `text` field with `"index": false` cannot be searched.
+- A `text` field with `"index": false`, or another field with both `"index": false` and `"doc_values": false`, cannot be searched. A query on it fails with `400`, `exists` finds nothing, and a query string without `fields` skips it.
 - `doc_values` is kept and returned. Every field has a column to sort and aggregate by, also with `"doc_values": false`.
 - `index` and `doc_values` cannot change for a field that exists.
 - `norms: false` on a `text` field leaves out the length of its values, so it doesn't count in the score. It cannot change for a field that exists; Elasticsearch lets you turn norms off later.
@@ -254,6 +256,34 @@ A `normalizer` changes the values of a `keyword` field before they are indexed, 
 - `ignore_above` counts the characters of the value as it was given.
 - The normalizer of a field cannot change. A field whose normalizer has other filters fails with `400 mapper_parsing_exception`.
 
+### Values that need care
+
+| Parameter | For | Effect on a write |
+|---|---|---|
+| `null_value` | every type but `text` | an explicit `null` is indexed as this value, a missing field is not |
+| `copy_to` | every type | the value is also indexed in these fields, one name or a list |
+| `ignore_malformed` | numbers, `boolean`, `date` | a value that doesn't fit is skipped, and the document is kept |
+| `coerce` | numbers | with `false`, a string and a fraction for a whole number don't fit the field |
+
+```json
+{
+  "settings": {"index.mapping.ignore_malformed": true},
+  "mappings": {"properties": {
+    "sku": {"type": "keyword", "copy_to": "code", "null_value": "none"},
+    "code": {"type": "keyword"},
+    "price": {"type": "double", "coerce": false}
+  }}
+}
+```
+
+- `_source` always keeps the document as it was sent.
+- The names of the skipped fields are in the column `_ignored` of the index's table.
+- The settings `index.mapping.ignore_malformed` and `index.mapping.coerce` apply to every field that doesn't set the parameter itself.
+- An array never fits a field, also with `ignore_malformed`. See [Objects and arrays](#objects-and-arrays).
+- The target of a `copy_to` can get one value per document. A document that gives it more, from several fields or its own, fails with `400 document_parsing_exception`.
+- A target without a mapping is added like any [new field](#dynamic-mapping).
+- `null_value` cannot change for a field that exists. The others can, and apply to later writes.
+
 ### Dynamic mapping
 
 An index does not have to be declared. The first write creates a missing index, and the first value of a new field that is not `null` adds the field to the mapping:
@@ -327,7 +357,7 @@ Objects and arrays cannot be searched yet. A document that has one in a new fiel
 
 ### Subfields
 
-A `keyword` or `wildcard` subfield reads the same value under another name. Dynamic mapping adds one named `keyword` to each `text` field, and a mapping can declare any number of them under `fields`:
+A subfield reads the same value under another name. Dynamic mapping adds one named `keyword` to each `text` field, and a mapping can declare any number of them under `fields`:
 
 ```json
 {"mappings": {"properties": {"title": {"type": "text", "fields": {"raw": {"type": "keyword", "ignore_above": 256}}}}}}
@@ -340,9 +370,17 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
   -H 'Content-Type: application/json' -d '{"query": {"term": {"author.keyword": "Jane Doe"}}}'
 ```
 
+A `text` subfield splits the value with its own `analyzer`, and has its own `norms`, `index_options`, `similarity` and `search_analyzer`:
+
+```json
+{"mappings": {"properties": {"tag": {"type": "keyword", "fields": {"words": {"type": "text", "analyzer": "whitespace"}}}}}}
+```
+
+One that is added to a field later finds only the documents written after that, as in Elasticsearch.
+
 ### Changing a mapping
 
-`PUT /<index>/_mapping` adds fields to an existing index, and can change `dynamic`, add subfields, change `ignore_above`, set the `value` of a `constant_keyword` that has none and change the `path` of a field alias:
+`PUT /<index>/_mapping` adds fields to an existing index, and can change `dynamic`, add subfields, change `ignore_above`, `copy_to`, `ignore_malformed` and `coerce`, set the `value` of a `constant_keyword` that has none and change the `path` of a field alias:
 
 ```bash
 curl -s -u postgres: -X PUT http://127.0.0.1:9200/articles/_mapping \
@@ -355,6 +393,31 @@ curl -s -u postgres: -X PUT http://127.0.0.1:9200/articles/_mapping \
 ```
 
 A field that exists keeps its type: another one fails with `400 illegal_argument_exception` and changes nothing. Documents written before a field was added have no value for it until they are written again.
+
+### Settings
+
+An index keeps the `settings` it was created with, and `GET /<index>/_settings` returns them. `PUT /<index>/_settings` changes the ones that Elasticsearch can change on an open index. `null` removes a setting:
+
+```bash
+curl -s -u postgres: -X PUT http://127.0.0.1:9200/articles/_settings \
+  -H 'Content-Type: application/json' -d '{"index": {"max_result_window": 50000}}'
+```
+
+```json
+{"acknowledged":true}
+```
+
+| Setting | Effect |
+|---|---|
+| `max_result_window` | the most that `from + size` of a search, or the `size` of a scroll, can be, `10000` by default |
+| `mapping.coerce`, `mapping.ignore_malformed` | see [Values that need care](#values-that-need-care) |
+| `analysis.*` | see [Text analysis](#text-analysis) and [Normalizers](#normalizers) |
+| `similarity.*` | see [Similarity](#similarity) |
+| `refresh_interval` | none: every search sees the documents written before it, also with `-1` |
+| `number_of_shards`, `number_of_replicas`, `codec`, `sort.*`, `mapping.total_fields.limit` | none |
+
+- The other settings of Elasticsearch are kept and have no effect. One that would change what is stored, found or allowed, such as `blocks.write`, fails with `400 illegal_argument_exception`, and so do an unknown setting and a malformed value.
+- `preserve_existing=true` sets only what the index doesn't have yet.
 
 ### Text analysis
 
@@ -391,14 +454,16 @@ curl -s -u postgres: -X PUT http://127.0.0.1:9200/places \
 
 | Request | Answer |
 |---|---|
-| `GET /<index>` | the aliases, the mapping and fixed `settings` |
+| `GET /<index>` | the aliases, the mapping and the settings |
 | `GET /<index>/_mapping` | the mapping, with properties in alphabetical order |
 | `PUT /<index>/_mapping` | adds fields to the mapping |
+| `GET /<index>/_settings` | the [settings](#settings); `/_settings/<names>` picks some, with patterns |
+| `PUT /<index>/_settings` | changes settings |
 | `HEAD /<index>` | `200` if the index exists, `404` if not |
 | `DELETE /<index>` | drops the index with all its documents |
 | `GET /_cat/indices` | one line per index (JSON with `?format=json`); `v` adds the column names and `h=index,docs.count` picks columns |
 
-`GET /<index>`, `HEAD /<index>`, `GET /<index>/_mapping` and `POST /<index>/_refresh` also take [several indices](#searching-several-indices) and aliases. `PUT /<index>/_mapping` takes them too and changes every index or, after an error, none; with `write_index_only=true` it changes only the index that writes through the alias go to. `PUT /<index>` and `DELETE /<index>` take the name of one index.
+`GET /<index>`, `HEAD /<index>`, `GET /<index>/_mapping`, `GET /<index>/_settings` and `POST /<index>/_refresh` also take [several indices](#searching-several-indices) and aliases. `PUT /<index>/_mapping` and `PUT /<index>/_settings` take them too and change every index or, after an error, none; with `write_index_only=true` a mapping changes only in the index that writes through the alias go to. `PUT /<index>` and `DELETE /<index>` take the name of one index.
 
 ## Aliases
 
@@ -718,7 +783,7 @@ The path can name several indices, as in `/articles,notes/_search`:
 |---|---|
 | `query` | the clauses below; without it every document matches |
 | `knn` | the nearest vectors, instead of `query`; see [kNN search](#knn-search) |
-| `size`, `from` | integers, `10` and `0` by default; `from + size` is at most 10000 |
+| `size`, `from` | integers, `10` and `0` by default; `from + size` is at most 10000, or the `max_result_window` in the settings of the index |
 | `sort`, `search_after` | see [Sorting and paging](#sorting-and-paging) |
 | `_source` | the fields to return; see [Choosing fields](#choosing-fields) |
 | `fields`, `docvalue_fields`, `stored_fields` | see [Values of single fields](#values-of-single-fields) |
@@ -768,7 +833,7 @@ A scroll counts every match, and so does `rest_total_hits_as_int=true`. Both ref
 | `prefix` | `{"<field>": "te"}` or `{"<field>": {"value": "te", "case_insensitive": true}}` | on a `keyword` field, values that start with the text; on a `text` field, documents with a term that does |
 | `wildcard` | `{"<field>": "t?s*"}` or `{"<field>": {"value": "t?s*", "case_insensitive": true}}` | the same for a whole value or term, where `?` stands for one character, `*` for any number of them and `\` takes the next character literally |
 | `regexp` | `{"<field>": "te.*"}` or `{"<field>": {"value": "te.*", "flags": "ALL", "case_insensitive": true}}` | the same for a [regular expression](#regular-expressions) |
-| `fuzzy` | `{"<field>": "tset"}` or `{"<field>": {"value": "tset", "fuzziness": 1}}`, with `transpositions` | documents with a term of a `text` field that is close to the text; see [Fuzziness](#fuzziness) |
+| `fuzzy` | `{"<field>": "tset"}` or `{"<field>": {"value": "tset", "fuzziness": 1}}`, with `transpositions` | documents with a term of a `text` or `keyword` field that is close to the text; see [Fuzziness](#fuzziness) |
 | `multi_match` | `{"query": "text", "fields": ["<field>", "<field>^2"]}`, with `type`, `operator` and `fuzziness` | what `match` finds in any of the fields; see [Several fields](#several-fields) |
 | `query_string` | `{"query": "title:search AND views:>100"}` | what a query in the [Lucene syntax](#lucene-syntax) describes |
 | `simple_query_string` | `{"query": "search + engine*", "fields": ["title"]}` | the same for a [simple query](#simple-queries), which has no syntax errors |
@@ -835,7 +900,7 @@ A clause on a `text` field, other than `exists`, is a full-text clause. The rest
 - A closer term scores higher. All terms of a word score by the rarity of the most frequent of them.
 - When two words of a `match` stand for the same term, its score can differ slightly from Elasticsearch, where it depends on the running node.
 - `fuzzy` does not analyze the text, so on a `text` field a capital letter counts as an edit.
-- `fuzziness` on a field other than `text` fails with `400`.
+- `fuzziness` needs a `text` or `keyword` field with an index. On a subfield, on a field with `ignore_above` or a `normalizer`, and on every other field it fails with `400`. So does a scored clause with `fuzziness` on a field with a `similarity`.
 
 ### Regular expressions
 
@@ -967,7 +1032,7 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 - Dates sort by the millisecond when another field follows them.
 - Sorting by a `text` field fails with `400 illegal_argument_exception`. Sort by its `keyword` subfield.
 - Sorting by a field that is not in the mapping fails with `400 query_shard_exception`. Other sort parameters, such as `missing`, fail with `400`.
-- `from` and `size` reach at most 10000 hits deep. Use `search_after` or a [scroll](#scroll) to read further.
+- `from` and `size` reach at most 10000 hits deep, or as deep as the `max_result_window` in the settings of the index. Use `search_after` or a [scroll](#scroll) to read further.
 - `search_after` takes the `sort` values of the last hit of a page, one per field, and returns the hits behind it. Hits with exactly these values are skipped, so end `sort` with a field that is different in every document. `hits.total` and the aggregations still cover every match.
 - `search_after` requires a `sort`, cannot be used with `from`, in a scroll or on a `text` field, and fails with `400` otherwise.
 

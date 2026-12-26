@@ -17,7 +17,7 @@
 ///
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
-#include "connector/functions/es_geo.h"
+#include "connector/functions/es_geo.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/base/casts.h>
@@ -43,10 +43,10 @@
 #include <numbers>
 #include <vector>
 
-#include "connector/functions/es_common.h"
-#include "connector/functions/es_number.h"
-#include "server/utils/simdjson_sink.h"
-#include "utils/json_builder.h"
+#include "connector/functions/es_common.hpp"
+#include "connector/functions/es_number.hpp"
+#include "server/utils/simdjson_sink.hpp"
+#include "utils/json_builder.hpp"
 
 namespace sdb::connector {
 namespace {

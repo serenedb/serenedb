@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/es_similarity.h"
+#include "connector/functions/es_similarity.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
@@ -29,13 +29,12 @@
 
 #include <array>
 #include <cmath>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/shared.hpp>
 #include <utility>
 
-#include "search/scorer_options.h"
+#include "search/scorer_options.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -206,8 +205,8 @@ EsSimilarities::EsSimilarities(std::map<std::string, std::string> configured)
   : _configured{std::make_move_iterator(configured.begin()),
                 std::make_move_iterator(configured.end())} {}
 
-EsSimilarities::EsSimilarities(const duckdb::TableCatalogEntry& table) {
-  for (const auto& [tag, value] : table.tags) {
+EsSimilarities::EsSimilarities(const catalog::Tags& tags) {
+  for (const auto& [tag, value] : tags) {
     if (tag.starts_with(kSimilaritiesTag)) {
       const std::pair<std::string, std::string> parts =
         absl::StrSplit(value, absl::MaxSplits('\n', 1));
@@ -216,7 +215,7 @@ EsSimilarities::EsSimilarities(const duckdb::TableCatalogEntry& table) {
   }
 }
 
-void EsSimilarities::Store(EsTags& tags) const {
+void EsSimilarities::Store(catalog::Tags& tags) const {
   for (const auto& [name, scorer] : _configured) {
     tags[absl::StrCat(kSimilaritiesTag, tags.size())] =
       absl::StrCat(scorer, "\n", name);

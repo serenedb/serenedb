@@ -1,0 +1,177 @@
+# A function that returns a composite type takes it as one value or as one column for each field.
+
+statement ok
+CREATE TABLE sft_t (a INT, b TEXT);
+
+
+statement ok
+INSERT INTO sft_t VALUES (1, 'one'), (2, 'two'), (3, 'three');
+
+
+statement ok
+CREATE FUNCTION sft_all() RETURNS SETOF sft_t LANGUAGE sql AS 'SELECT * FROM sft_t';
+
+
+statement ok
+CREATE FUNCTION sft_from(n INT) RETURNS SETOF sft_t LANGUAGE sql AS 'SELECT x.a, x.b FROM sft_t x WHERE x.a >= $1';
+
+
+statement ok
+CREATE FUNCTION sft_atomic(n INT) RETURNS SETOF sft_t LANGUAGE sql BEGIN ATOMIC SELECT * FROM sft_t WHERE a < n; END;
+
+
+statement ok
+CREATE FUNCTION sft_one() RETURNS sft_t LANGUAGE sql AS 'SELECT 7 AS x, ''seven'' AS y';
+
+
+statement ok
+CREATE FUNCTION sft_both() RETURNS SETOF sft_t LANGUAGE sql AS 'SELECT 1, ''x'' UNION ALL SELECT a, b FROM sft_t WHERE a = 2';
+
+
+statement ok
+CREATE FUNCTION sft_value() RETURNS SETOF sft_t LANGUAGE sql AS 'SELECT ROW(a, b)::sft_t FROM sft_t';
+
+
+statement ok
+CREATE FUNCTION sft_strict(n INT) RETURNS SETOF sft_t LANGUAGE sql STRICT AS 'SELECT * FROM sft_t WHERE a = n';
+
+
+query
+SELECT * FROM sft_all() ORDER BY a;
+----
+a	b
+1	one
+2	two
+3	three
+
+
+query
+SELECT f.b, f.a + 1 AS next FROM sft_from(2) AS f ORDER BY f.a;
+----
+b	next
+two	3
+three	4
+
+
+query
+SELECT p, q FROM sft_atomic(3) AS f(p, q) ORDER BY p;
+----
+p	q
+1	one
+2	two
+
+
+query
+SELECT * FROM sft_one();
+----
+a	b
+7	seven
+
+
+query
+SELECT sft_one() AS value, (sft_one()).b AS field, (sft_one()).*;
+----
+value	field	a	b
+(7,seven)	seven	7	seven
+
+
+query
+SELECT sft_all() AS r ORDER BY r;
+----
+r
+(1,one)
+(2,two)
+(3,three)
+
+
+query
+SELECT * FROM sft_both() ORDER BY a;
+----
+a	b
+1	x
+2	two
+
+
+query
+SELECT * FROM sft_value() ORDER BY a;
+----
+a	b
+1	one
+2	two
+3	three
+
+
+query
+SELECT pg_typeof(sft_one()) AS one, (SELECT pg_typeof(f) FROM sft_value() AS f LIMIT 1) IS NOT NULL AS row;
+----
+one	row
+sft_t	t
+
+
+query
+SELECT count(*) AS none FROM sft_strict(NULL);
+----
+none
+0
+
+
+query
+SELECT t.a, f.b FROM sft_t t, LATERAL sft_from(t.a) AS f WHERE f.a = t.a ORDER BY t.a;
+----
+a	b
+1	one
+2	two
+3	three
+
+
+statement error Final statement returns integer\[\] instead of integer at column 1
+CREATE FUNCTION sft_other() RETURNS SETOF sft_t LANGUAGE sql AS 'SELECT ARRAY[a], b FROM sft_t';
+
+
+statement error return type mismatch in function declared to return sft_t
+CREATE FUNCTION sft_few() RETURNS SETOF sft_t LANGUAGE sql AS 'SELECT a FROM sft_t';
+
+
+statement error Final statement returns too many columns
+CREATE FUNCTION sft_many() RETURNS SETOF sft_t LANGUAGE sql AS 'SELECT a, b, 1 FROM sft_t';
+
+
+# The bodies of a dump are not checked when they are created.
+
+statement ok
+SET check_function_bodies = off;
+
+
+statement ok
+CREATE FUNCTION sft_later() RETURNS SETOF sft_t LANGUAGE sql AS 'SELECT * FROM sft_missing';
+
+
+statement ok
+RESET check_function_bodies;
+
+
+statement ok
+CREATE TABLE sft_missing (x INT, y TEXT);
+
+
+statement ok
+INSERT INTO sft_missing VALUES (5, 'five');
+
+
+query
+SELECT * FROM sft_later();
+----
+a	b
+5	five
+
+
+statement ok
+DROP TABLE sft_missing;
+
+
+statement ok
+DROP FUNCTION sft_all(), sft_from(INT), sft_atomic(INT), sft_one(), sft_both(), sft_value(), sft_strict(INT), sft_later();
+
+
+statement ok
+DROP TABLE sft_t;

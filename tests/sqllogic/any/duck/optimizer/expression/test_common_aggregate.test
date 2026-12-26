@@ -12,7 +12,7 @@ statement ok
 INSERT INTO integers VALUES (1), (2), (3)
 
 statement ok
-PRAGMA explain_output = 'OPTIMIZED_ONLY';
+SET explain_output = 'OPTIMIZED_ONLY';
 
 # however, once we add a null value COUNT(i) is no longer equal to COUNT(*)
 statement ok

@@ -1,0 +1,43 @@
+statement ok
+CREATE TEMP TABLE "interval"(a INT);
+
+
+statement ok
+CREATE TEMP TABLE "timestamp"(a INT);
+
+
+statement ok
+CREATE TEMP TABLE "integer"(a INT);
+
+
+statement ok
+CREATE TEMP TABLE list(a INT);
+
+
+statement ok
+CREATE TEMP TABLE map(a INT);
+
+
+query
+SELECT interval '1 day' AS i, timestamp '2020-01-01' AS t, '5'::integer AS n;
+----
+i	t	n
+1 day	2020-01-01 00:00:00	5
+
+
+query
+SELECT 5 = ANY('{5,6}') AS among_numbers, 5::int4 = ANY('{4,6}') AS among_others, 'a' = ANY('{a,b}') AS among_texts;
+----
+among_numbers	among_others	among_texts
+t	f	t
+
+
+statement ok
+CREATE TEMP VIEW temporary_types_v AS SELECT interval '1 day' AS i, 5 = ANY('{5,6}') AS found;
+
+
+query
+SELECT * FROM temporary_types_v;
+----
+i	found
+1 day	t

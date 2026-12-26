@@ -18,37 +18,21 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/utils/types.h"
+#include "pg/catalog/utils/types.hpp"
 
-#include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
+#include <iresearch/function/type_constructor.hpp>
 #include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <string>
 
-#include "pg/catalog/builtin/builtin.h"
-#include "pg/catalog/utils/lookup.h"
-#include "pg/catalog/utils/session.h"
+#include "catalog/oid.hpp"
+#include "pg/catalog/builtin/builtin.hpp"
+#include "pg/catalog/utils/lookup.hpp"
+#include "pg/catalog/utils/session.hpp"
 
 namespace sdb::pg {
-namespace {
 
 using TypeId = duckdb::LogicalTypeId;
-
-duckdb::LogicalType UserType(const Session& session, uint64_t oid) {
-  if (auto entry = InternalEntryByOid(session, oid);
-      entry && entry->type == duckdb::CatalogType::TYPE_ENTRY) {
-    return entry->Cast<duckdb::TypeCatalogEntry>().user_type;
-  }
-  if (const auto element = ArrayElementOid(session, oid);
-      element != irs::pg::kInvalidOid) {
-    return duckdb::LogicalType::LIST(UserType(session, element));
-  }
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                  ERR_MSG("cache lookup failed for type ", oid));
-}
-
-}  // namespace
 
 ColumnType DescribeColumnType(const duckdb::LogicalType& type) {
   const auto info = irs::pg::CatalogLogical2Pg(type);
@@ -68,7 +52,9 @@ ColumnType DescribeColumnType(const duckdb::LogicalType& type) {
                     .storage = 'x',
                     .collation = 0,
                     .ndims = ndims};
-  if (const auto* builtin = FindBuiltinType(info.oid)) {
+  const auto* builtin =
+    FindBuiltinType(irs::pg::CatalogTypeOid(type.WithBases()));
+  if (builtin) {
     result.len = builtin->len;
     result.byval = builtin->byval;
     result.align = builtin->align;
@@ -105,8 +91,14 @@ duckdb::LogicalType Oid2Type(uint64_t oid, duckdb::ClientContext& context) {
                     ERR_MSG("type ", builtin->name, " is not supported"));
   }
   duckdb::LogicalType type;
-  context.RunFunctionInTransaction(
-    [&] { type = UserType(MakeSession(&context), oid); }, false);
+  context.RunFunctionInTransaction([&] {
+    const auto own = FindOwnType(MakeSession(&context), oid);
+    if (!own.object) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("cache lookup failed for type ", oid));
+    }
+    type = duckdb::TypeOf(*own.object, static_cast<catalog::Oid>(oid));
+  });
   return type;
 }
 

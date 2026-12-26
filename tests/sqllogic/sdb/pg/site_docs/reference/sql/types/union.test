@@ -185,7 +185,7 @@ db error: ERROR: Could not convert string 'ten' to INT32
 statement error
 INSERT INTO customers VALUES ('Ada', 'ada@example.com');
 ----
-db error: ERROR: Type VARCHAR can't be cast as UNION(email VARCHAR, phone VARCHAR). The cast is ambiguous, multiple possible members in target: 'email (VARCHAR)', 'phone (VARCHAR)'. Disambiguate the target type by using the 'union_value(<tag> := <arg>)' function to promote the source value to a single member union before casting.
+db error: ERROR: Type VARCHAR can't be cast as contact_point. The cast is ambiguous, multiple possible members in target: 'email (VARCHAR)', 'phone (VARCHAR)'. Disambiguate the target type by using the 'union_value(<tag> := <arg>)' function to promote the source value to a single member union before casting.
 
 
 # DOCS_TEST: same_type_named

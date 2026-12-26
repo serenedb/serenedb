@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/es_doc.h"
+#include "connector/functions/es_doc.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -26,9 +26,6 @@
 #include <simdjson.h>
 
 #include <cmath>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry_retriever.hpp>
-#include <iresearch/catalog/permissions.hpp>
 #include <iresearch/common/text_parse.hpp>
 #include <iresearch/common/types/date.hpp>
 #include <iresearch/common/types/interval.hpp>
@@ -42,19 +39,22 @@
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/shared.hpp>
 #include <limits>
 #include <utility>
 
-#include "connector/common.h"
-#include "connector/functions/es_common.h"
-#include "connector/functions/es_geo.h"
-#include "connector/functions/es_ip.h"
-#include "connector/functions/es_number.h"
-#include "connector/functions/es_vector.h"
-#include "pg/connection_context.h"
+#include "catalog/definition.hpp"
+#include "catalog/lookup.hpp"
+#include "connector/common.hpp"
+#include "connector/functions/es_common.hpp"
+#include "connector/functions/es_geo.hpp"
+#include "connector/functions/es_ip.hpp"
+#include "connector/functions/es_number.hpp"
+#include "connector/functions/es_vector.hpp"
+#include "pg/connection_context.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -264,7 +264,7 @@ IRS_FORCE_INLINE bool WriteField(duckdb::Vector& vec, duckdb::idx_t row,
                                  simdjson::ondemand::value value,
                                  const EsFieldValue& read,
                                  std::string_view index, std::string_view field,
-                                 const EsFieldRule* rule) {
+                                 const EsFieldRule* rule = nullptr) {
   using JsonType = simdjson::ondemand::json_type;
   const auto id = vec.GetType().id();
 
@@ -453,16 +453,25 @@ std::unique_ptr<duckdb::FunctionData> EsDocBind(
   return data;
 }
 
+struct EsDocState final : duckdb::GlobalTableFunctionState {
+  static std::unique_ptr<duckdb::GlobalTableFunctionState> Init(
+    duckdb::ClientContext&, duckdb::TableFunctionInitInput&) {
+    return std::make_unique<EsDocState>();
+  }
+
+  bool done = false;
+};
+
 void EsDocExecute(duckdb::ClientContext& context,
                   duckdb::TableFunctionInput& input,
                   duckdb::DataChunk& output) {
-  auto& state = input.global_state->Cast<EsOnceState>();
+  auto& state = irs::utils::downCast<EsDocState>(*input.global_state);
   if (state.done) {
     output.SetChildCardinality(0);
     return;
   }
   state.done = true;
-  auto& data = input.bind_data->Cast<EsWriteBindData>();
+  auto& data = irs::utils::downCast<EsWriteBindData>(*input.bind_data);
 
   const auto& body = duckdb::StringValue::Get(*data.sql_body);
   utils::JsonParser json;
@@ -477,17 +486,20 @@ void EsDocExecute(duckdb::ClientContext& context,
 }
 
 // The index reads the parts of a point, whose nulls are their own.
-bool IsPoint(const EsFieldColumn& field) {
-  return field.rule && field.rule->kind == EsFieldRule::Kind::GeoPoint;
+bool IsPoint(const EsFieldTarget& field) {
+  return field.options && field.options->Is(EsFieldRule::Kind::GeoPoint);
 }
 
-bool IsVector(const EsFieldColumn& field) {
-  return field.rule && field.rule->kind == EsFieldRule::Kind::Vector;
+bool IsVector(const EsFieldTarget& field) {
+  return field.options && field.options->Is(EsFieldRule::Kind::Vector);
 }
 
 IRS_NO_INLINE void MeetUnmappedField(const EsWriteBindData& bind,
                                      std::string_view field,
                                      simdjson::ondemand::value value) {
+  if (bind.aliases.contains(EsTopName(field))) {
+    ThrowEsAliasWrite(EsTopName(field));
+  }
   if (bind.dynamic == EsDynamic::Strict) {
     RefuseEsStrict(EsTopName(field));
   }
@@ -496,6 +508,130 @@ IRS_NO_INLINE void MeetUnmappedField(const EsWriteBindData& bind,
       ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
       ERR_MSG("field [", field, "] of index [", bind.index, "] is not mapped"));
   }
+}
+
+bool IsWhole(const duckdb::LogicalType& type) {
+  return type.id() == duckdb::LogicalTypeId::BIGINT ||
+         type.id() == duckdb::LogicalTypeId::INTEGER ||
+         type.id() == duckdb::LogicalTypeId::SMALLINT ||
+         type.id() == duckdb::LogicalTypeId::TINYINT;
+}
+
+// An unsigned_long doesn't coerce in the first place.
+bool Coerces(const duckdb::LogicalType& type) {
+  return IsWhole(type) || type.id() == duckdb::LogicalTypeId::DOUBLE ||
+         type.id() == duckdb::LogicalTypeId::FLOAT;
+}
+
+// Without `coerce`, a number has to be one.
+void RequireUncoerced(const duckdb::LogicalType& type,
+                      simdjson::ondemand::value value, const EsFieldValue& read,
+                      std::string_view index, std::string_view field) {
+  if (!Coerces(type)) {
+    return;
+  }
+  const bool whole = IsWhole(type);
+  double number = 0;
+  if (read.type == simdjson::ondemand::json_type::string ||
+      (whole && read.type == simdjson::ondemand::json_type::number &&
+       value.get_double().get(number) == simdjson::SUCCESS &&
+       number != std::trunc(number))) {
+    ThrowFieldParseError(index, field,
+                         whole ? "an integer, since [coerce] is false"
+                               : "a number, since [coerce] is false");
+  }
+}
+
+// Whether `ignore_malformed` covers the value: it is JSON, and a kind of value
+// that Elasticsearch skips.
+bool IsMalformedValue(const EsFieldOptions& options,
+                      const duckdb::LogicalType& type,
+                      simdjson::ondemand::value value, const EsFieldValue& read,
+                      std::string_view index, std::string_view field) {
+  using JsonType = simdjson::ondemand::json_type;
+  switch (read.type) {
+    case JsonType::string:
+      return true;
+    case JsonType::boolean:
+    case JsonType::number:
+      ScalarText(value, read.type, index, field);
+      return true;
+    case JsonType::object:
+      return type.id() == duckdb::LogicalTypeId::TIMESTAMP ||
+             type.id() == duckdb::LogicalTypeId::TIMESTAMP_NS ||
+             options.Is(EsFieldRule::Kind::GeoPoint);
+    default:
+      return false;
+  }
+}
+
+void SetWritten(const EsFieldColumns::value_type& field, duckdb::Vector& vec,
+                duckdb::idx_t row) {
+  auto& validity = duckdb::FlatVector::ValidityMutable(vec);
+  if (validity.RowIsValid(row)) [[unlikely]] {
+    if (field.second.options && field.second.options->copied_to) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+        ERR_MSG("failed to parse: field [", field.first,
+                "] gets several values, which is not supported yet: a document "
+                "can have one value for the target of a [copy_to]"));
+    }
+    ThrowDuplicateField(field.first);
+  }
+  validity.SetValid(row);
+}
+
+void WriteNull(const EsFieldColumns::value_type& field,
+               duckdb::DataChunk& output, duckdb::idx_t row) {
+  const auto& options = *field.second.options;
+  auto& vec = output.data[field.second.column];
+  if (options.null_value) {
+    SetWritten(field, vec, row);
+    vec.SetValue(row, *options.null_value);
+  } else if (!options.copied_to &&
+             duckdb::FlatVector::Validity(vec).RowIsValid(row)) {
+    ThrowDuplicateField(field.first);
+  }
+}
+
+IRS_NO_INLINE void WriteNullWithOptions(const EsFieldColumns::value_type& field,
+                                        duckdb::DataChunk& output,
+                                        duckdb::idx_t row) {
+  for (const auto* target : field.second.options->targets) {
+    WriteNull(*target, output, row);
+  }
+  WriteNull(field, output, row);
+}
+
+IRS_NO_INLINE void WriteWithOptions(const EsWriteBindData& bind,
+                                    const EsFieldColumns::value_type& field,
+                                    simdjson::ondemand::value value,
+                                    const EsFieldValue& read,
+                                    std::vector<std::string_view>& ignored,
+                                    duckdb::DataChunk& output,
+                                    duckdb::idx_t row) {
+  const auto write = [&](const EsFieldColumns::value_type& to) {
+    auto& vec = output.data[to.second.column];
+    switch (WriteEsField(vec, row, value, read, bind.index, to.first,
+                         to.second.options)) {
+      case EsWritten::Null:
+        break;
+      case EsWritten::Value:
+        SetWritten(to, vec, row);
+        break;
+      case EsWritten::Ignored:
+        ignored.push_back(to.first);
+        break;
+    }
+  };
+  const auto& options = *field.second.options;
+  for (const auto& target : options.unmapped_targets) {
+    MeetUnmappedField(bind, target, value);
+  }
+  for (const auto* target : options.targets) {
+    write(*target);
+  }
+  write(field);
 }
 
 }  // namespace
@@ -516,11 +652,70 @@ EsFieldValue ReadEsField(simdjson::ondemand::value& value,
   return ReadField(value, index, field);
 }
 
-bool WriteEsField(duckdb::Vector& vec, duckdb::idx_t row,
-                  simdjson::ondemand::value value, const EsFieldValue& read,
-                  std::string_view index, std::string_view field,
-                  const EsFieldRule* rule) {
-  return WriteField(vec, row, value, read, index, field, rule);
+EsWritten WriteEsField(duckdb::Vector& vec, duckdb::idx_t row,
+                       simdjson::ondemand::value value,
+                       const EsFieldValue& read, std::string_view index,
+                       std::string_view field, const EsFieldOptions* options) {
+  if (!options) {
+    return WriteField(vec, row, value, read, index, field) ? EsWritten::Value
+                                                           : EsWritten::Null;
+  }
+  try {
+    if (!options->coerce) {
+      RequireUncoerced(vec.GetType(), value, read, index, field);
+    }
+    if (WriteField(vec, row, value, read, index, field,
+                   options->rule ? &*options->rule : nullptr)) {
+      return EsWritten::Value;
+    }
+  } catch (const irs::SqlException&) {
+    if (options->ignore_malformed &&
+        IsMalformedValue(*options, vec.GetType(), value, read, index, field)) {
+      return EsWritten::Ignored;
+    }
+    throw;
+  }
+  if (!options->null_value) {
+    return EsWritten::Null;
+  }
+  vec.SetValue(row, *options->null_value);
+  return EsWritten::Value;
+}
+
+std::optional<EsFieldOptions> EsFieldOptions::Read(
+  std::string_view es_type, const duckdb::LogicalType& type,
+  const catalog::Tags* settings,
+  absl::FunctionRef<std::string_view(std::string_view)> parameter) {
+  const auto is = [&](std::string_view name, std::string_view tag,
+                      std::string_view value) {
+    const auto given = parameter(name);
+    return given.empty() ? settings && settings->contains(std::string{tag})
+                         : given == value;
+  };
+  EsFieldOptions options{.rule = EsFieldRuleOf(es_type, parameter)};
+  options.coerce = !Coerces(type) || !is("coerce", kEsCoerceTag, "false");
+  options.ignore_malformed =
+    type.id() != duckdb::LogicalTypeId::VARCHAR &&
+    type.id() != duckdb::LogicalTypeId::ARRAY &&
+    is("ignore_malformed", kEsIgnoreMalformedTag, "true");
+  options.copy_to = EsCopyTargets(parameter("copy_to"));
+  if (const auto json = parameter("null_value"); !json.empty()) {
+    utils::JsonParser parser;
+    duckdb::Vector vec{type, 1};
+    if (const auto ec = parser.Parse(absl::StrCat("[", json, "]"));
+        ec != simdjson::SUCCESS) {
+      RefuseEsMapping(simdjson::error_message(ec));
+    }
+    simdjson::ondemand::value value = parser.Document().get_array().at(0);
+    const auto read = ReadField(value, "", "null_value");
+    WriteEsField(vec, 0, value, read, "", "null_value", &options);
+    options.null_value = vec.GetValue(0);
+  }
+  if (!options.rule && !options.null_value && options.coerce &&
+      !options.ignore_malformed && options.copy_to.empty()) {
+    return std::nullopt;
+  }
+  return options;
 }
 
 std::unique_ptr<EsWriteBindData> BindEsWriteTarget(
@@ -530,40 +725,42 @@ std::unique_ptr<EsWriteBindData> BindEsWriteTarget(
   auto data = std::make_unique<EsWriteBindData>();
   data->index = std::move(index);
 
-  duckdb::CatalogEntryRetriever own{context};
-  auto table =
-    FindEsTable(duckdb::AclMode::NoRights,
-                binder ? binder->EntryRetriever() : own, data->index);
-  if (!table) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
-                    ERR_MSG("no such index [", data->index, "]"));
-  }
-  irs::containers::ReserveMore(return_types,
-                               table->GetColumns().LogicalColumnCount());
-  irs::containers::ReserveMore(names, table->GetColumns().LogicalColumnCount());
-  size_t i = 0;
+  const auto table =
+    GetEsTable(binder ? binder->GetLookup() : catalog::SessionLookup(context),
+               data->index, catalog::AclMode::NoRights);
+  const auto& definition = table.object->As<catalog::TableDefinition>();
+  const auto& columns = definition.columns;
+  irs::containers::ReserveMore(return_types, columns.size());
+  irs::containers::ReserveMore(names, columns.size());
   std::optional<size_t> id;
   std::optional<size_t> source;
-  for (const auto& column : table->GetColumns().Logical()) {
-    const auto name = column.Name().GetIdentifierName();
-    const bool text = column.Type().id() == duckdb::LogicalTypeId::VARCHAR;
-    return_types.push_back(column.Type());
+  for (size_t i = 0; i != columns.size(); ++i) {
+    const auto& name = columns[i].name;
+    const auto& type = columns[i].type;
+    const bool text = type.id() == duckdb::LogicalTypeId::VARCHAR;
+    return_types.push_back(type);
     names.emplace_back(name);
-    if (text && name == kEsIdColumn) {
+    if (name == kEsIgnoredColumn && type.id() == duckdb::LogicalTypeId::LIST) {
+      data->ignored_column = i;
+    } else if (text && name == kEsIdColumn) {
       id = i;
     } else if (text && name == kEsSourceColumn) {
       source = i;
     } else {
-      auto rule = EsFieldRuleOf(EsColumnType(column), [&](auto parameter) {
-        return EsTag(column, absl::StrCat(kEsParameterTag, parameter));
-      });
-      data->has_vectors |= rule && rule->kind == EsFieldRule::Kind::Vector;
+      auto options = EsFieldOptions::Read(
+        EsColumnType(columns[i]), type, &definition.tags,
+        [&](std::string_view parameter) {
+          return columns[i].tags.empty()
+                   ? std::string_view{}
+                   : EsTag(columns[i],
+                           absl::StrCat(kEsParameterTag, parameter));
+        });
+      data->has_vectors |= options && options->Is(EsFieldRule::Kind::Vector);
       data->field_columns.emplace(
-        name,
-        EsFieldColumn{
-          i, rule ? &data->rules.emplace_back(*std::move(rule)) : nullptr});
+        name, EsFieldTarget{i, options ? &data->field_options.emplace_back(
+                                           *std::move(options))
+                                       : nullptr});
     }
-    ++i;
   }
   if (!id || !source) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -571,11 +768,29 @@ std::unique_ptr<EsWriteBindData> BindEsWriteTarget(
                             "] cannot store documents: it needs text columns [",
                             kEsIdColumn, "] and [", kEsSourceColumn, "]"));
   }
-  data->dynamic = EsDynamicOf(*table);
-  data->disabled_fields = EsDisabledFields(*table);
-  data->aliases = EsFieldAliases(*table);
+  data->dynamic = EsDynamicOf(definition);
+  data->disabled_fields = EsDisabledFields(definition);
+  data->aliases = EsFieldAliases(definition);
   data->id_column = *id;
   data->source_column = *source;
+  // Adds to the options, whose addresses stay.
+  for (size_t n = data->field_options.size(), at = 0; at != n; ++at) {
+    auto& options = data->field_options[at];
+    for (const auto& name : options.copy_to) {
+      const auto target = data->field_columns.find(name);
+      if (target != data->field_columns.end()) {
+        auto& to = target->second;
+        if (!to.options) {
+          to.options = &data->field_options.emplace_back();
+        }
+        to.options->copied_to = true;
+        options.targets.push_back(&*target);
+      } else if (data->dynamic != EsDynamic::False ||
+                 data->aliases.contains(EsTopName(name))) {
+        options.unmapped_targets.push_back(name);
+      }
+    }
+  }
   return data;
 }
 
@@ -592,7 +807,8 @@ std::unique_ptr<EsWriteBindData> BindEsWriteTarget(
     BindEsWriteTarget(context, input.binder, index_arg.GetValue<std::string>(),
                       return_types, names);
   if (input.ref.bind_info) {
-    data->group = &input.ref.bind_info->Cast<EsGroupedSource>().input;
+    data->group =
+      &irs::utils::downCast<EsGroupedSource>(*input.ref.bind_info).input;
   }
   return data;
 }
@@ -633,14 +849,21 @@ void WriteEsDocRow(const EsWriteBindData& bind, EsFieldOrder& fields,
 
   if (row == 0) {
     const auto count = output.GetCapacity();
+    const auto clear = [&](size_t column) {
+      duckdb::FlatVector::ValidityMutable(output.data[column])
+        .SetAllInvalid(count);
+    };
     for (const auto& [name, field] : bind.field_columns) {
-      auto& vec = output.data[field.column];
-      duckdb::FlatVector::ValidityMutable(vec).SetAllInvalid(count);
+      clear(field.column);
       if (IsPoint(field)) {
-        for (auto& part : duckdb::StructVector::GetEntries(vec)) {
+        for (auto& part :
+             duckdb::StructVector::GetEntries(output.data[field.column])) {
           duckdb::FlatVector::ValidityMutable(part).SetAllInvalid(count);
         }
       }
+    }
+    if (bind.ignored_column) {
+      clear(*bind.ignored_column);
     }
   }
 
@@ -655,6 +878,7 @@ void WriteEsDocRow(const EsWriteBindData& bind, EsFieldOrder& fields,
       ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
       ERR_MSG("document for index [", bind.index, "] must be a JSON object"));
   }
+  std::vector<std::string_view> ignored;
   size_t position = 0;
   for (auto field : object) {
     auto& cached = fields[position++ % fields.size()];
@@ -691,43 +915,52 @@ void WriteEsDocRow(const EsWriteBindData& bind, EsFieldOrder& fields,
       ThrowMalformedDocument(bind.index);
     }
     auto& vec = output.data[column->second.column];
+    const auto* options = column->second.options;
     if (bind.has_vectors && IsVector(column->second)) [[unlikely]] {
       // Found in the stored text, which can be another copy.
       const auto offset = source.find('{');
       const auto* const key = raw.raw() - 1;
       const bool null = IsJsonNull(value);
-      if (duckdb::FlatVector::Validity(vec).RowIsValid(row)) {
-        ThrowDuplicateField(column->first);
-      }
       const auto json = null ? absl::StripTrailingAsciiWhitespace(
                                  std::string_view{value.raw_json_token()})
                              : WriteVector(vec, row, value, bind.index,
-                                           column->first, *column->second.rule);
+                                           column->first, *options->rule);
       if (!null) {
-        duckdb::FlatVector::ValidityMutable(vec).SetValid(row);
+        SetWritten(*column, vec, row);
+      } else if (duckdb::FlatVector::Validity(vec).RowIsValid(row)) {
+        ThrowDuplicateField(column->first);
       }
       vectors.push_back(
         source.substr(offset + (key - start), json.data() + json.size() - key));
       continue;
     }
     if (IsJsonNull(value)) {
-      if (duckdb::FlatVector::Validity(vec).RowIsValid(row)) [[unlikely]] {
+      if (options) [[unlikely]] {
+        WriteNullWithOptions(*column, output, row);
+      } else if (duckdb::FlatVector::Validity(vec).RowIsValid(row))
+        [[unlikely]] {
         ThrowDuplicateField(column->first);
       }
-      if (column->second.rule &&
-          column->second.rule->kind == EsFieldRule::Kind::Constant) {
+      if (options && options->Is(EsFieldRule::Kind::Constant)) {
         ThrowFieldParseError(bind.index, column->first, "a value");
       }
       continue;
     }
-    if (WriteField(vec, row, value, ReadField(value, bind.index, column->first),
-                   bind.index, column->first, column->second.rule)) {
-      auto& validity = duckdb::FlatVector::ValidityMutable(vec);
-      if (validity.RowIsValid(row)) [[unlikely]] {
-        ThrowDuplicateField(column->first);
-      }
-      validity.SetValid(row);
+    const auto read = ReadField(value, bind.index, column->first);
+    if (options) [[unlikely]] {
+      WriteWithOptions(bind, *column, value, read, ignored, output, row);
+    } else if (WriteField(vec, row, value, read, bind.index, column->first)) {
+      SetWritten(*column, vec, row);
     }
+  }
+  if (!ignored.empty() && bind.ignored_column) [[unlikely]] {
+    absl::c_sort(ignored);
+    std::vector<duckdb::Value> names;
+    for (const auto name : ignored) {
+      names.emplace_back(std::string{name});
+    }
+    output.data[*bind.ignored_column].SetValue(
+      row, duckdb::Value::LIST(duckdb::LogicalType::VARCHAR, std::move(names)));
   }
   // Trailing content would make the stored _source invalid JSON (and corrupt
   // the GET _doc envelope it gets embedded into verbatim).
@@ -766,6 +999,10 @@ void FailEsDocRow(const EsWriteBindData& bind, EsWriteItem& item,
       }
     }
   }
+  if (bind.ignored_column) {
+    duckdb::FlatVector::ValidityMutable(output.data[*bind.ignored_column])
+      .SetInvalid(row);
+  }
   item.error = std::make_shared<duckdb::ErrorData>(error);
 }
 
@@ -776,7 +1013,7 @@ void RegisterEsDoc(duckdb::BuiltinFunctions& loader) {
                                            {kVarchar, kVarchar, kVarchar},
                                            EsDocExecute,
                                            EsDocBind,
-                                           EsOnceState::Init});
+                                           EsDocState::Init});
 }
 
 }  // namespace sdb::connector

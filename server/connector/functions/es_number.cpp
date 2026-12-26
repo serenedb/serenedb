@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/es_number.h"
+#include "connector/functions/es_number.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -30,7 +30,7 @@
 #include <cmath>
 #include <limits>
 
-#include "utils/json_builder.h"
+#include "utils/json_builder.hpp"
 
 namespace sdb::connector {
 

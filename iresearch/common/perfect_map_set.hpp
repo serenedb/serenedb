@@ -1,34 +1,24 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/common/perfect_map_set.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
+#include <functional>
+
 #include "iresearch/common/types.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
 
 namespace duckdb {
 
-struct PerfectHash {
-	std::size_t operator()(const idx_t &h) const {
-		return h;
-	}
-};
+template<typename T>
+using perfect_map_t = irs::containers::NodeHashMap<idx_t, T, std::identity>;
 
-struct PerfectEquality {
-	bool operator()(const idx_t &a, const idx_t &b) const {
-		return a == b;
-	}
-};
-
-template <typename T>
-using perfect_map_t = irs::containers::NodeHashMap<idx_t, T, PerfectHash, PerfectEquality>;
-
-using perfect_set_t = irs::containers::NodeHashSet<idx_t, PerfectHash, PerfectEquality>;
-
-} // namespace duckdb
+}  // namespace duckdb

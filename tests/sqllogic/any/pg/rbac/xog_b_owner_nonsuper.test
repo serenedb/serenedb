@@ -124,7 +124,7 @@ connection c_babsky user=xog_b_babsky password=xog_b_babsky_pw
 statement error
 SELECT * FROM xog_iceberg;
 ----
-db error: ERROR: Table with name xog_iceberg does not exist!<slt:ignore>
+db error: ERROR: relation "xog_iceberg" does not exist<slt:ignore>
 
 
 # The unrelated role is not the owner, so DROP TABLE is refused with the
@@ -142,7 +142,7 @@ connection c_babsky user=xog_b_babsky password=xog_b_babsky_pw
 statement error
 DROP TABLE xog_iceberg;
 ----
-db error: ERROR: Table with name xog_iceberg does not exist!<slt:ignore>
+db error: ERROR: table "xog_iceberg" does not exist
 
 
 # Even granting the non-owner full DML does not make it the owner: DROP is still

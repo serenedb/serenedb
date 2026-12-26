@@ -37,8 +37,8 @@ connection after_rename_table
 statement error
 SELECT * FROM s1.t_renamed;
 ----
-db error: ERROR: Table with name t_renamed does not exist!
-<slt:ignore>
+db error: ERROR: relation "s1.t_renamed" does not exist
+HINT: Did you mean "s1.t"?
 
 
 # Crash before rename column is persisted
@@ -82,8 +82,8 @@ connection after_rename_view
 statement error
 SELECT * FROM s1.v_renamed;
 ----
-db error: ERROR: Table with name v_renamed does not exist!
-<slt:ignore>
+db error: ERROR: relation "s1.v_renamed" does not exist
+HINT: Did you mean "s1.v"?
 
 
 # Crash before rename function is persisted
@@ -107,8 +107,8 @@ connection after_rename_func
 statement error
 SELECT * FROM s1.f_renamed();
 ----
-db error: ERROR: Table Function with name f_renamed does not exist!
-<slt:ignore>
+db error: ERROR: function "s1.f_renamed" does not exist
+HINT: Did you mean "s1.f"?
 
 
 # Cleanup
@@ -129,11 +129,7 @@ statement ok
 DROP SCHEMA s1;
 
 
-# A committed rename, replayed, and then another alter on top of it. The rows
-# come back at the shape the file describes and every replayed record walks
-# that shape forward -- a rename produces no rows of its own, so a replay that
-# read the shape back off the rows would lose it, and the DROP below would name
-# a column the shape does not have.
+# A committed rename, replayed, and then another alter on top of it.
 connection after_rename_func
 statement ok
 CREATE SCHEMA s2;

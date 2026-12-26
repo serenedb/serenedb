@@ -18,13 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/api.h"
+#include "network/http/api.hpp"
 
 #include <array>
 #include <memory>
 
-#include "network/http/common.h"
-#include "network/http/es/handlers.h"
+#include "network/http/common.hpp"
+#include "network/http/es/handlers.hpp"
 
 namespace sdb::network::http::es {
 namespace {
@@ -66,6 +66,12 @@ constexpr auto kRoutes = std::to_array<Route>({
   {HttpMethod::Put, "/:index/_mappings", Handler<Endpoint::PutMapping>},
   {HttpMethod::Post, "/:index/_mapping", Handler<Endpoint::PutMapping>},
   {HttpMethod::Post, "/:index/_mappings", Handler<Endpoint::PutMapping>},
+  {HttpMethod::Get, "/_settings", Handler<Endpoint::GetSettings>},
+  {HttpMethod::Get, "/_settings/:name", Handler<Endpoint::GetSettings>},
+  {HttpMethod::Get, "/:index/_settings", Handler<Endpoint::GetSettings>},
+  {HttpMethod::Get, "/:index/_settings/:name", Handler<Endpoint::GetSettings>},
+  {HttpMethod::Put, "/_settings", Handler<Endpoint::PutSettings>},
+  {HttpMethod::Put, "/:index/_settings", Handler<Endpoint::PutSettings>},
   {HttpMethod::Post, "/:index/_bulk", Handler<Endpoint::Bulk>},
   {HttpMethod::Put, "/:index/_bulk", Handler<Endpoint::Bulk>},
   {HttpMethod::Post, "/:index/_doc", Handler<Endpoint::Doc>},

@@ -1,0 +1,77 @@
+# Who may read a table may read its partial index, whatever the predicate calls.
+
+statement ok
+CREATE SCHEMA pip_util;
+
+
+statement ok
+CREATE FUNCTION pip_util.is_error(l TEXT) RETURNS BOOLEAN IMMUTABLE LANGUAGE sql AS 'SELECT l = ''error''';
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY pip_words AS split_text(case := 'lower');
+
+
+statement ok
+CREATE TABLE pip_logs (id INT PRIMARY KEY, level TEXT, message TEXT);
+
+
+statement ok
+INSERT INTO pip_logs VALUES (1, 'error', 'disk full'), (2, 'info', 'disk ok');
+
+
+statement ok
+CREATE INDEX pip_errors ON pip_logs USING inverted (id, message pip_words) WHERE pip_util.is_error(level);
+
+
+statement ok
+CREATE ROLE pip_reader;
+
+
+statement ok
+GRANT SELECT ON pip_logs TO pip_reader;
+
+
+statement ok
+SET ROLE pip_reader;
+
+
+query
+SELECT id FROM pip_errors WHERE message @@ 'disk';
+----
+id
+1
+
+
+query
+SELECT id FROM pip_logs WHERE message @@ 'disk' ORDER BY id;
+----
+id
+1
+2
+
+
+statement error
+SELECT pip_util.is_error('error');
+----
+db error: ERROR: function "pip_util.is_error" does not exist<slt:ignore>
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+DROP TABLE pip_logs;
+
+
+statement ok
+DROP SCHEMA pip_util CASCADE;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY pip_words;
+
+
+statement ok
+DROP ROLE pip_reader;

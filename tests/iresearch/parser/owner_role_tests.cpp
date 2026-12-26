@@ -20,11 +20,12 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/parser/parsed_data/alter_table_info.hpp>
+#include <iresearch/parser/parsed_data/alter_info.hpp>
 #include <iresearch/parser/parsed_data/create_tablespace_info.hpp>
 #include <iresearch/parser/parser.hpp>
 #include <iresearch/parser/statement/alter_statement.hpp>
 #include <iresearch/parser/statement/create_statement.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <string_view>
 
 #include "tests_shared.hpp"
@@ -38,8 +39,8 @@ TEST(OwnerRoleTest, DistinguishesIdentifiersFromRoleKeywords) {
   };
   constexpr Owner kOwners[] = {
     {"reporter", "reporter"},
-    {"\"Reporter\"", "Reporter"},
-    {"admin", "\"admin\""},
+    {"\"Reporter\"", "\"Reporter\""},
+    {"admin", "admin"},
     {"current_user", "CURRENT_USER"},
     {"SESSION_USER", "SESSION_USER"},
     {"current_role", "CURRENT_ROLE"},
@@ -55,11 +56,11 @@ TEST(OwnerRoleTest, DistinguishesIdentifiersFromRoleKeywords) {
       SCOPED_TRACE(sql);
       parser.ParseQuery(sql);
       ASSERT_EQ(parser.statements.size(), 1);
-      const auto& alter =
-        parser.statements.front()->Cast<duckdb::AlterStatement>();
-      const auto& permissions =
-        alter.info->Cast<duckdb::AlterPermissionsInfo>();
-      EXPECT_EQ(permissions.new_owner.ToString(), expected);
+      const auto& alter = irs::utils::downCast<duckdb::AlterStatement>(
+        *parser.statements.front());
+      const auto& change =
+        irs::utils::downCast<duckdb::SetOwnerInfo>(*alter.info);
+      EXPECT_EQ(change.owner.ToString(), expected);
     }
     auto parser = duckdb::Parser::GetBuiltinParser();
     const auto sql =
@@ -68,8 +69,9 @@ TEST(OwnerRoleTest, DistinguishesIdentifiersFromRoleKeywords) {
     parser.ParseQuery(sql);
     ASSERT_EQ(parser.statements.size(), 1);
     const auto& create =
-      parser.statements.front()->Cast<duckdb::CreateStatement>();
-    const auto& tablespace = create.info->Cast<duckdb::CreateTablespaceInfo>();
+      irs::utils::downCast<duckdb::CreateStatement>(*parser.statements.front());
+    const auto& tablespace =
+      irs::utils::downCast<duckdb::CreateTablespaceInfo>(*create.info);
     EXPECT_EQ(tablespace.owner.ToString(), expected);
   }
 }

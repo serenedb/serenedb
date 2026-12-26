@@ -73,7 +73,7 @@ SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/binary
 
 # Preference goes to variable set in scan
 statement ok
-PRAGMA binary_as_string=1
+SET binary_as_string=1
 
 query
 SELECT typeof(#1) FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/binary_string.parquet' ,binary_as_string=False) limit 1

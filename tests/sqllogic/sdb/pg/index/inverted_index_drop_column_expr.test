@@ -1,18 +1,8 @@
 # Dropping an unrelated column from a table that carries an inverted index over
 # an EXPRESSION must work, and must leave the index whole.
 #
-# ALTER TABLE ... DROP COLUMN rebuilds the store table, so the batch is
-# DropIndex + DropColumn + CreateIndex, and the CreateIndex re-injects the
-# inverted index. That injection binds the index's expressions, which resolves
-# their functions through the catalog (BoundFunctionExpression::Deserialize ->
-# Catalog::GetEntry) and therefore needs an active transaction on the binding
-# context. ExecuteCreateStoreIndex handed over the bare context instead of going
-# through WithBindContext, so the whole store op died with an INTERNAL
-# "TransactionContext::ActiveTransaction called without active transaction":
-# the column stayed, and the index stopped receiving later inserts.
-#
-# Only expression keys hit it -- a plain column key deserializes nothing -- so
-# the plain case below is the control that was always passing.
+# The column goes, the index still answers, and it receives later inserts. An
+# index over plain columns is the control.
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY dce_dict AS

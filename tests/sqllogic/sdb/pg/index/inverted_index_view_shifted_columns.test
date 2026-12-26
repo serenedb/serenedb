@@ -1,0 +1,185 @@
+control substitution on
+
+# A view over a file keeps its columns, their order and their types, so an index
+# over it means the same columns whatever the file has now.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY ivsc_en AS
+    split_text() | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency, position);
+
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, 'red fox', 'one', 'plain'), (2, 'grey owl', 'two', 'a fox')) AS t(id, body, title, note)) TO '${__TEST_DIR__}/ivsc.parquet' (FORMAT parquet);
+
+
+statement ok
+CREATE VIEW ivsc_v AS SELECT * FROM read_parquet('${__TEST_DIR__}/ivsc.parquet');
+
+
+statement ok
+CREATE INDEX ivsc_idx ON ivsc_v USING inverted(body ivsc_en, (upper(note)) ivsc_en) INCLUDE (title, note);
+
+
+query
+SELECT id, body, title, note FROM ivsc_idx WHERE body @@ 'fox';
+----
+id	body	title	note
+1	red fox	one	plain
+
+
+# The file has the columns in another order, and a new one in front.
+statement ok
+COPY (SELECT * FROM (VALUES ('new', 'a cat', 'three', 'old fox', 3), ('new', 'plain', 'one', 'red fox', 1)) AS t(extra, note, title, body, id)) TO '${__TEST_DIR__}/ivsc.parquet' (FORMAT parquet);
+
+
+query
+SELECT * FROM ivsc_v ORDER BY id;
+----
+id	body	title	note
+1	red fox	one	plain
+3	old fox	three	a cat
+
+
+# The index has what it was built from.
+query
+SELECT title, note FROM ivsc_idx WHERE body @@ 'fox';
+----
+title	note
+one	plain
+
+
+query
+SELECT title, note FROM ivsc_idx WHERE upper(note) @@ 'FOX';
+----
+title	note
+two	a fox
+
+
+statement ok
+REINDEX INDEX ivsc_idx;
+
+
+query
+SELECT * FROM ivsc_idx WHERE body @@ 'fox' ORDER BY id;
+----
+id	body	title	note
+1	red fox	one	plain
+3	old fox	three	a cat
+
+
+query
+SELECT id FROM ivsc_idx WHERE upper(note) @@ 'CAT';
+----
+id
+3
+
+
+# A column that is gone is an error, and the index goes on with what it has.
+statement ok
+COPY (SELECT * FROM (VALUES (4, 'four', 'a fox')) AS t(id, title, note)) TO '${__TEST_DIR__}/ivsc.parquet' (FORMAT parquet);
+
+
+statement error
+SELECT id FROM ivsc_v;
+----
+db error: ERROR: column "body" of relation "read_parquet" does not exist
+
+
+statement error
+REINDEX INDEX ivsc_idx;
+----
+db error: ERROR: column "body" of relation "read_parquet" does not exist
+
+
+query
+SELECT title FROM ivsc_idx WHERE body @@ 'fox' ORDER BY title;
+----
+title
+one
+three
+
+
+query
+SELECT attname, format_type(atttypid, atttypmod) AS type FROM pg_attribute WHERE attrelid = 'ivsc_idx'::regclass ORDER BY attnum;
+----
+attname	type
+body	text
+upper	text
+title	text
+note	text
+
+
+query
+SELECT a.attname FROM pg_depend d JOIN pg_attribute a ON a.attrelid = d.refobjid AND a.attnum = d.refobjsubid
+WHERE d.objid = 'ivsc_idx'::regclass AND d.refobjid = 'ivsc_v'::regclass ORDER BY a.attname;
+----
+attname
+body
+note
+title
+
+
+# Replacing the view adds the new column at the end.
+statement ok
+COPY (SELECT * FROM (VALUES (5, 'blue fox', 'five', 'plain', 'more')) AS t(id, body, title, note, extra)) TO '${__TEST_DIR__}/ivsc.parquet' (FORMAT parquet);
+
+
+statement ok
+CREATE OR REPLACE VIEW ivsc_v AS SELECT * FROM read_parquet('${__TEST_DIR__}/ivsc.parquet');
+
+
+statement ok
+REINDEX INDEX ivsc_idx;
+
+
+query
+SELECT * FROM ivsc_idx WHERE body @@ 'fox';
+----
+id	body	title	note	extra
+5	blue fox	five	plain	more
+
+
+statement error
+SELECT id FROM ivsc_idx WHERE extra @@ 'more';
+----
+db error: ERROR: @@ requires an inverted-indexed column on one side
+HINT: Use: <indexed_col> @@ <tsquery_expr>, or query through the index relation (FROM <index_name>). CREATE INDEX ... USING inverted(<col>) if none exists.
+
+
+statement ok
+DROP VIEW ivsc_v CASCADE;
+
+
+# The ordinality is no column of the file.
+statement ok
+COPY (SELECT * FROM (VALUES (1, 'red fox'), (2, 'grey owl')) AS t(id, body)) TO '${__TEST_DIR__}/ivsc_ord.parquet' (FORMAT parquet);
+
+
+statement ok
+CREATE VIEW ivsc_ord AS SELECT * FROM read_parquet('${__TEST_DIR__}/ivsc_ord.parquet') WITH ORDINALITY AS t(id, words, nr);
+
+
+statement ok
+CREATE INDEX ivsc_ord_idx ON ivsc_ord USING inverted(words ivsc_en);
+
+
+query
+SELECT id, words FROM ivsc_ord_idx WHERE words @@ 'owl';
+----
+id	words
+2	grey owl
+
+
+statement error
+SELECT nr FROM ivsc_ord_idx WHERE words @@ 'owl';
+----
+db error: ERROR: column "nr" of the indexed view is not a column of its source
+
+
+statement ok
+DROP VIEW ivsc_ord CASCADE;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY ivsc_en;

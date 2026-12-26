@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/es/parameters.h"
+#include "network/http/es/parameters.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -34,7 +34,7 @@
 #include <string>
 #include <string_view>
 
-#include "network/http/es/common.h"
+#include "network/http/es/common.hpp"
 
 namespace sdb::network::http::es {
 namespace {
@@ -326,6 +326,18 @@ constexpr auto kPutMapping = std::to_array<Parameter>({
   {"write_index_only", Check::Flag},
 });
 
+constexpr auto kPutSettings = std::to_array<Parameter>({
+  {"allow_no_indices", Check::Boolean},
+  {"expand_wildcards"},
+  {"flat_settings", Check::Flag},
+  {"format", Check::Json},
+  {"ignore_unavailable", Check::Boolean},
+  {"master_timeout", Check::Time},
+  {"preserve_existing", Check::Flag},
+  {"reopen", Check::Off},
+  {"timeout", Check::Time},
+});
+
 constexpr auto kIndex = std::to_array<Parameter>({
   {"allow_no_indices", Check::Boolean},
   {"expand_wildcards"},
@@ -414,7 +426,10 @@ std::span<const Parameter> Parameters(Endpoint endpoint) {
     case Endpoint::IndexExists:
     case Endpoint::IndexInfo:
     case Endpoint::Mapping:
+    case Endpoint::GetSettings:
       return kIndex;
+    case Endpoint::PutSettings:
+      return kPutSettings;
     case Endpoint::Refresh:
       return kRefresh;
     case Endpoint::GetAlias:

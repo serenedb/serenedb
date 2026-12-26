@@ -102,7 +102,7 @@ SELECT current_setting('async_threads')
 
 connection con2
 statement ok
-PRAGMA async_threads = 1
+SET async_threads = 1
 
 connection con2
 query

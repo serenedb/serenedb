@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/es_vector.h"
+#include "connector/functions/es_vector.hpp"
 
 #include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
@@ -45,11 +45,11 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <utility>
 
-#include "connector/functions/es_common.h"
-#include "connector/functions/es_ip.h"
-#include "connector/functions/es_mapping.h"
-#include "server/utils/simdjson_sink.h"
-#include "utils/json_builder.h"
+#include "connector/functions/es_common.hpp"
+#include "connector/functions/es_ip.hpp"
+#include "connector/functions/es_mapping.hpp"
+#include "server/utils/simdjson_sink.hpp"
+#include "utils/json_builder.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -268,8 +268,7 @@ std::unique_ptr<duckdb::Expression> BindWholeSource(
     args.push_back(std::make_unique<duckdb::BoundConstantExpression>(
       duckdb::Value{name.GetIdentifierName()}));
     return duckdb::FunctionBinder{input.context}.BindScalarFunction(
-      duckdb::Identifier{DEFAULT_SCHEMA}, duckdb::Identifier{"struct_extract"},
-      std::move(args));
+      "struct_extract", std::move(args));
   };
   std::vector<std::unique_ptr<duckdb::Expression>> args;
   args.push_back(field(duckdb::Identifier{kEsSourceColumn}));
@@ -286,8 +285,7 @@ std::unique_ptr<duckdb::Expression> BindWholeSource(
     return std::move(args.front());
   }
   return duckdb::FunctionBinder{input.context}.BindScalarFunction(
-    duckdb::Identifier{DEFAULT_SCHEMA},
-    duckdb::Identifier{kWithVectorsFunction}, std::move(args));
+    kWithVectorsFunction, std::move(args));
 }
 
 }  // namespace
@@ -342,9 +340,8 @@ duckdb::LogicalType EsVectorColumn(const EsFieldMapping& field) {
   return duckdb::LogicalType::ARRAY(duckdb::LogicalType::FLOAT, dims);
 }
 
-duckdb::case_insensitive_map_t<duckdb::Value> EsVectorOptions(
-  const EsFieldMapping& field) {
-  duckdb::case_insensitive_map_t<duckdb::Value> options;
+catalog::Options EsVectorOptions(const EsFieldMapping& field) {
+  catalog::Options options;
   options.emplace(
     "metric", duckdb::Value{std::string{
                 absl::c_find_if(kSimilarities, [&](const Similarity& entry) {

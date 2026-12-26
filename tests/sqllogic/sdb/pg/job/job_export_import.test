@@ -42,11 +42,19 @@ CREATE JOB jei.jei_spread EVERY 1 DAY OFFSET 2 HOURS RANDOMIZE FOR 1 HOUR CONCUR
 
 
 statement ok
-CREATE SCHEMA jei.jei_inner;
+CREATE TABLE jei.jei_inner_log (n INT);
 
 
 statement ok
-CREATE JOB jei.jei_inner.jei_nested AFTER 30 MINUTES RANDOMIZE FOR 5 MINUTES AS SELECT 3;
+SET search_path = jei;
+
+
+statement ok
+CREATE JOB jei_pathed AFTER 30 MINUTES RANDOMIZE FOR 5 MINUTES AS INSERT INTO jei_inner_log VALUES (3);
+
+
+statement ok
+RESET search_path;
 
 
 statement ok
@@ -62,8 +70,8 @@ SELECT schema_name, job_name, schedule, suspended, body FROM sdb_jobs() WHERE da
 ----
 schema_name	job_name	schedule	suspended	body
 public	jei_clear	EVERY INTERVAL '01:00:00'	t	TRUNCATE jei_log
-public	jei_hourly	EVERY INTERVAL '01:00:00' OFFSET INTERVAL '00:05:00'	f	INSERT INTO jei_log (VALUES (1))
-jei_inner	jei_nested	AFTER INTERVAL '00:30:00' RANDOMIZE FOR INTERVAL '00:05:00'	f	SELECT 3
+public	jei_hourly	EVERY INTERVAL '01:00:00' OFFSET INTERVAL '00:05:00'	f	INSERT INTO jei_log VALUES (1)
+jei	jei_pathed	AFTER INTERVAL '00:30:00' RANDOMIZE FOR INTERVAL '00:05:00'	f	INSERT INTO jei_inner_log VALUES (3)
 public	jei_paused	AFTER INTERVAL '02:00:00'	t	SELECT 1
 public	jei_runner	AFTER INTERVAL '01:00:00'	t	EXECUTE JOB jei_paused
 jei	jei_spread	EVERY INTERVAL '1 day' OFFSET INTERVAL '02:00:00' RANDOMIZE FOR INTERVAL '01:00:00' CONCURRENT	f	SELECT 2
@@ -78,17 +86,17 @@ query
 SELECT line
 FROM (
     SELECT unnest(string_split(content, chr(10))) AS line
-    FROM read_text('${__TEST_DIR__}/jei/schema.sql')
+    FROM read_text('${__TEST_DIR__}/jei/*.sql')
 )
 WHERE line LIKE 'CREATE JOB %'
 ORDER BY 1;
 ----
 line
-CREATE JOB jei.jei_inner.jei_nested AFTER INTERVAL '00:30:00' RANDOMIZE FOR INTERVAL '00:05:00' AS SELECT 3;
+CREATE JOB jei.jei_pathed AFTER INTERVAL '00:30:00' RANDOMIZE FOR INTERVAL '00:05:00' AS INSERT INTO jei_inner_log VALUES (3);
 CREATE JOB jei.jei_spread EVERY INTERVAL '1 day' OFFSET INTERVAL '02:00:00' RANDOMIZE FOR INTERVAL '01:00:00' CONCURRENT AS SELECT 2;
 CREATE JOB jei.jei_spread_runner AFTER INTERVAL '01:00:00' SUSPENDED AS EXECUTE JOB jei.jei_spread;
 CREATE JOB public.jei_clear EVERY INTERVAL '01:00:00' SUSPENDED AS TRUNCATE jei_log;
-CREATE JOB public.jei_hourly EVERY INTERVAL '01:00:00' OFFSET INTERVAL '00:05:00' AS INSERT INTO jei_log (VALUES (1));
+CREATE JOB public.jei_hourly EVERY INTERVAL '01:00:00' OFFSET INTERVAL '00:05:00' AS INSERT INTO jei_log VALUES (1);
 CREATE JOB public.jei_paused AFTER INTERVAL '02:00:00' SUSPENDED AS SELECT 1;
 CREATE JOB public.jei_runner AFTER INTERVAL '01:00:00' SUSPENDED AS EXECUTE JOB jei_paused;
 
@@ -110,8 +118,8 @@ SELECT schema_name, job_name, schedule, suspended, body FROM sdb_jobs() WHERE da
 ----
 schema_name	job_name	schedule	suspended	body
 public	jei_clear	EVERY INTERVAL '01:00:00'	t	TRUNCATE jei_log
-public	jei_hourly	EVERY INTERVAL '01:00:00' OFFSET INTERVAL '00:05:00'	f	INSERT INTO jei_log (VALUES (1))
-jei_inner	jei_nested	AFTER INTERVAL '00:30:00' RANDOMIZE FOR INTERVAL '00:05:00'	f	SELECT 3
+public	jei_hourly	EVERY INTERVAL '01:00:00' OFFSET INTERVAL '00:05:00'	f	INSERT INTO jei_log VALUES (1)
+jei	jei_pathed	AFTER INTERVAL '00:30:00' RANDOMIZE FOR INTERVAL '00:05:00'	f	INSERT INTO jei_inner_log VALUES (3)
 public	jei_paused	AFTER INTERVAL '02:00:00'	t	SELECT 1
 public	jei_runner	AFTER INTERVAL '01:00:00'	t	EXECUTE JOB jei_paused
 jei	jei_spread	EVERY INTERVAL '1 day' OFFSET INTERVAL '02:00:00' RANDOMIZE FOR INTERVAL '01:00:00' CONCURRENT	f	SELECT 2
@@ -119,7 +127,14 @@ jei	jei_spread_runner	AFTER INTERVAL '01:00:00'	t	EXECUTE JOB jei.jei_spread
 
 
 statement ok
-DROP JOB jei.jei_inner.jei_nested;
+EXECUTE JOB jei.jei_pathed;
+
+
+query
+SELECT n FROM jei.jei_inner_log;
+----
+n
+3
 
 
 statement ok
@@ -137,7 +152,7 @@ DROP JOB jei_paused;
 statement error
 EXECUTE JOB jei_runner;
 ----
-db error: ERROR: Job with name jei_paused does not exist!<slt:ignore>
+db error: ERROR: job "jei_paused" does not exist<slt:ignore>
 
 
 statement ok

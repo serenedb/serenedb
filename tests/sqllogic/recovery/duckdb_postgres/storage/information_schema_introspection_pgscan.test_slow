@@ -3,7 +3,7 @@ control comparemode duckdb
 
 control substitution on
 
-# description: Test pg_use_information_schema_introspection — schema discovery via SQL-standard information_schema instead of pg_catalog
+# description: Test use_information_schema_introspection -- schema discovery via SQL-standard information_schema instead of pg_catalog
 
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
@@ -18,15 +18,9 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
-# baseline ATTACH (pg_catalog path) — collect the table set for comparison
+# baseline ATTACH (pg_catalog path) -- collect the table set for comparison
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS pgc (TYPE POSTGRES)
-
-# default is false; default path is unchanged
-query
-SELECT current_setting('pg_use_information_schema_introspection')
-----
-off
 
 # snapshot schema as obtained the pg way
 statement ok
@@ -36,10 +30,7 @@ statement ok
 DETACH pgc
 
 statement ok
-SET pg_use_information_schema_introspection=true
-
-statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, USE_INFORMATION_SCHEMA_INTROSPECTION true)
 
 # the two paths discover the same tables
 query
@@ -76,7 +67,7 @@ INSERT INTO s.public.is_types VALUES (NULL, NULL, NULL, NULL)
 
 # force a fresh introspection of the new table
 statement ok
-CALL pg_clear_cache()
+CALL sdb_clear_server_cache('s')
 
 query
 SELECT i, name, ts, flag FROM s.public.is_types ORDER BY i NULLS LAST
@@ -85,8 +76,8 @@ SELECT i, name, ts, flag FROM s.public.is_types ORDER BY i NULLS LAST
 NULL	NULL	NULL	NULL
 
 # information_schema reports verbose data_type names; verify the mapping landed
-# on the right DuckDB types (bigint→BIGINT, character varying→VARCHAR,
-# timestamp with time zone→TIMESTAMPTZ (which duckdb then reports back as timestamp with timezone), boolean→BOOLEAN)
+# on the right DuckDB types (bigint->BIGINT, character varying->VARCHAR,
+# timestamp with time zone->TIMESTAMPTZ (which duckdb then reports back as timestamp with timezone), boolean->BOOLEAN)
 query
 SELECT typeof(i), typeof(name), typeof(ts), typeof(flag) FROM s.public.is_types LIMIT 1
 ----
@@ -97,6 +88,3 @@ DROP TABLE s.public.is_types
 
 statement ok
 DETACH s
-
-statement ok
-RESET pg_use_information_schema_introspection

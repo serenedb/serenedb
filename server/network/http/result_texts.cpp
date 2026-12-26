@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/result_texts.h"
+#include "network/http/result_texts.hpp"
 
 #include <iresearch/common/types/column/column_data_collection.hpp>
 #include <iresearch/common/types/string_copy.hpp>
@@ -31,7 +31,7 @@
 #include <optional>
 #include <type_traits>
 
-#include "connector/functions/es_ip.h"
+#include "connector/functions/es_ip.hpp"
 
 namespace sdb::network::http {
 namespace {

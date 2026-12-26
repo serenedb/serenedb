@@ -3,9 +3,6 @@ control comparemode duckdb
 
 # description: Test RENAME TABLE multiple transactions with rename after drop
 
-statement ok
-SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
-
 connection con1
 statement ok
 CREATE TABLE t1(i INTEGER);
@@ -92,7 +89,7 @@ connection con2
 statement error
 SELECT i FROM t2 ORDER BY i
 
-# the error above aborts con2's transaction despite SYNTACTIC_ERRORS_DO_NOT_INVALIDATE: https://github.com/serenedb/serenedb/issues/3574
+# in serened the error above aborts con2's transaction, as in PostgreSQL
 connection con2
 statement error
 SELECT i FROM t3 ORDER BY i
@@ -100,7 +97,6 @@ SELECT i FROM t3 ORDER BY i
 db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
 
 
-# con2's transaction is aborted: https://github.com/serenedb/serenedb/issues/3574
 connection con2
 statement error
 DROP TABLE t3;
@@ -116,7 +112,6 @@ SELECT i FROM t2 ORDER BY i;
 2
 3
 
-# con2's transaction is aborted: https://github.com/serenedb/serenedb/issues/3574
 connection con2
 statement error
 CREATE TABLE t2 (i integer)
@@ -124,7 +119,6 @@ CREATE TABLE t2 (i integer)
 db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
 
 
-# con2's transaction is aborted: https://github.com/serenedb/serenedb/issues/3574
 connection con2
 statement error
 INSERT INTO t2 VALUES (7), (8), (9)
@@ -132,7 +126,6 @@ INSERT INTO t2 VALUES (7), (8), (9)
 db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
 
 
-# con2's transaction is aborted: https://github.com/serenedb/serenedb/issues/3574
 connection con2
 statement error
 SELECT i FROM t2 ORDER BY i
@@ -161,6 +154,7 @@ SELECT i FROM t2 ORDER BY i;
 3
 
 # alter/create collision
+# serened compares the changes of two transactions when they commit, so no statement fails here and both roll back
 
 connection con1
 statement ok
@@ -175,7 +169,7 @@ statement ok
 ALTER TABLE t2 RENAME TO t3
 
 connection con2
-statement error
+statement ok
 CREATE TABLE t3 (i INTEGER)
 
 connection con1
@@ -201,7 +195,7 @@ statement ok
 ALTER TABLE t2 RENAME TO t3
 
 connection con1
-statement error
+statement ok
 ALTER TABLE t2 RENAME TO t4
 
 connection con1
@@ -241,11 +235,11 @@ statement ok
 DROP TABLE e1
 
 connection con1
-statement error
+statement ok
 ALTER TABLE e1 RENAME TO e2
 
 connection con2
-statement error
+statement ok
 ALTER TABLE e2 RENAME TO e1
 
 connection con1

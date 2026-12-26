@@ -20,12 +20,14 @@
 
 #include "iresearch/httpfs/upload.hpp"
 
+#include <absl/base/internal/endian.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/escaping.h>
 
 #include <cstring>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/storage_info.hpp>
 
@@ -199,9 +201,8 @@ Upload::~Upload() = default;
 
 std::string Upload::EncodeChecksum(absl::crc32c_t crc) {
   const auto value = static_cast<uint32_t>(crc);
-  const char bytes[] = {
-    static_cast<char>(value >> 24), static_cast<char>(value >> 16),
-    static_cast<char>(value >> 8), static_cast<char>(value)};
+  char bytes[sizeof(value)];
+  absl::big_endian::Store32(bytes, value);
   return absl::Base64Escape({bytes, sizeof(bytes)});
 }
 
@@ -665,7 +666,7 @@ bool Upload::InBackground() const {
   if (_config.parts_in_flight <= 1) {
     return false;
   }
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(_buffers.GetDatabase());
+  auto& scheduler = Runtime::Get().Scheduler();
   return scheduler.HasWorkers() && scheduler.NumberOfAsyncThreads() != 0;
 }
 
@@ -679,8 +680,7 @@ void Upload::Schedule(Part part) {
     } else {
       if (!_executor) {
         _executor = std::make_unique<duckdb::TaskExecutor>(
-          duckdb::TaskScheduler::GetScheduler(_buffers.GetDatabase()),
-          duckdb::TaskScheduler::CurrentAccount(),
+          Runtime::Get().Scheduler(), duckdb::TaskScheduler::CurrentAccount(),
           duckdb::TaskSchedulerType::ASYNC);
       }
       executor = _executor.get();

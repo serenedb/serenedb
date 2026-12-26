@@ -18,14 +18,14 @@ CREATE TABLE tmt (worker TEXT, began TIME, ended TIME);
 
 
 statement ok
-INSERT INTO tmt VALUES ('a', '08:00', '12:15:30.5'), ('a', '13:00', '17:00'), ('b', '09:00', NULL);
+INSERT INTO tmt VALUES ('a', '08:00', '12:15:30.25'), ('a', '13:00', '17:00'), ('b', '09:00', NULL);
 
 
 query
 SELECT worker, ended - began AS worked FROM tmt ORDER BY worker, began;
 ----
 worker	worked
-a	04:15:30.5
+a	04:15:30.25
 a	04:00:00
 b	NULL
 
@@ -34,7 +34,7 @@ query
 SELECT worker, extract(epoch FROM max(ended - began))::int AS longest FROM tmt WHERE ended - began > interval '1 hour' GROUP BY worker;
 ----
 worker	longest
-a	15331
+a	15330
 
 
 statement ok

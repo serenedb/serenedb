@@ -1,16 +1,8 @@
 control substitution on
 
-# A table's rows are checkpointed under the catalog entry that owns them, and
-# the entry hands duckdb the store table's DataTable. DROP COLUMN replaces that
-# DataTable with a narrower one, so an entry published before the store op runs
-# still carries the wide one -- and the checkpoint then writes a column the
-# definition the boot rebuilds no longer has.
-#
-# Empty at drop time, the checkpoint succeeds and writes two column statistics
-# over a one-column definition: the next open fails outright with "Physical
-# column index 1 out of range", which is what the restart below proves is gone.
-# With rows it fails earlier and louder -- the scan of the dropped column throws
-# and the checkpoint is refused -- so that half is exercised after the restart.
+# What a checkpoint writes about a table after DROP COLUMN has to fit its
+# definition, also when the table is empty: otherwise the next start can't open
+# it. One column goes while the table is empty, one with rows after the restart.
 
 
 statement ok

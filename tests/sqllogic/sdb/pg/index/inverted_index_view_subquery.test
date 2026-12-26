@@ -1,0 +1,188 @@
+control substitution on
+
+# A view of a file that also reads other tables: the index finds the rows in the file, and a
+# refresh reads everything again, because the other tables can have changed.
+statement ok
+CREATE TEXT SEARCH DICTIONARY ivsq_words AS split_text(case := 'lower') WITH (frequency, position);
+
+
+statement ok
+COPY (SELECT i AS id, 'red fox ' || i AS body FROM range(5) t(i)) TO '${__TEST_DIR__}/ivsq.parquet' (FORMAT parquet);
+
+
+statement ok
+CREATE TABLE ivsq_allowed (id INT);
+
+
+statement ok
+INSERT INTO ivsq_allowed VALUES (1);
+
+
+statement ok
+CREATE VIEW ivsq AS
+  SELECT * FROM read_parquet('${__TEST_DIR__}/ivsq.parquet') WHERE id IN (SELECT a.id FROM ivsq_allowed a);
+
+
+statement ok
+CREATE INDEX ivsq_i ON ivsq USING inverted(body ivsq_words);
+
+
+query
+SELECT id, body FROM ivsq_i WHERE body @@ 'fox' ORDER BY id;
+----
+id	body
+1	red fox 1
+
+
+statement ok
+CREATE MACRO ivsq_is_allowed(x) AS EXISTS (SELECT 1 FROM ivsq_allowed a WHERE a.id = x);
+
+
+statement ok
+CREATE VIEW ivsq_macro AS
+  SELECT * REPLACE ((SELECT max(a.id) FROM ivsq_allowed a) AS body)
+  FROM (SELECT id, body FROM read_parquet('${__TEST_DIR__}/ivsq.parquet')) WHERE ivsq_is_allowed(id);
+
+
+statement ok
+CREATE VIEW ivsq_replaced AS
+  SELECT * REPLACE ((SELECT max(a.id) FROM ivsq_allowed a) AS id)
+  FROM read_parquet('${__TEST_DIR__}/ivsq.parquet') WHERE ivsq_is_allowed(id);
+
+
+statement ok
+CREATE INDEX ivsq_macro_i ON ivsq_macro USING inverted(id) INCLUDE (id, body);
+
+
+statement ok
+CREATE INDEX ivsq_replaced_i ON ivsq_replaced USING inverted(body ivsq_words) INCLUDE (id);
+
+
+query
+SELECT id, body FROM ivsq_macro_i ORDER BY id;
+----
+id	body
+1	1
+
+
+query
+SELECT id, body FROM ivsq_replaced_i WHERE body @@ 'fox' ORDER BY body;
+----
+id	body
+1	red fox 1
+
+
+statement ok
+INSERT INTO ivsq_allowed VALUES (3);
+
+
+statement ok
+REINDEX INDEX ivsq_i;
+
+
+statement ok
+REINDEX INDEX ivsq_macro_i;
+
+
+statement ok
+REINDEX INDEX ivsq_replaced_i;
+
+
+query
+SELECT id, body FROM ivsq_i WHERE body @@ 'fox' ORDER BY id;
+----
+id	body
+1	red fox 1
+3	red fox 3
+
+
+query
+SELECT id, body FROM ivsq_macro_i ORDER BY id;
+----
+id	body
+1	3
+3	3
+
+
+query
+SELECT id, body FROM ivsq_replaced_i WHERE body @@ 'fox' ORDER BY body;
+----
+id	body
+3	red fox 1
+3	red fox 3
+
+
+query
+SELECT DISTINCT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND starts_with(index_name, 'ivsq_');
+----
+action
+rebuild
+
+
+# A value that looks at the rows of all files: one more file changes the numbers of the others.
+statement ok
+COPY (SELECT * FROM (VALUES (10, 'red'), (20, 'grey')) AS t(id, body)) TO '${__TEST_DIR__}/ivsq_b.parquet' (FORMAT parquet);
+
+
+statement ok
+CREATE VIEW ivsq_numbered AS
+  SELECT * REPLACE (row_number() OVER (ORDER BY id) AS id) FROM read_parquet('${__TEST_DIR__}/ivsq_?.parquet');
+
+
+statement ok
+CREATE INDEX ivsq_numbered_i ON ivsq_numbered USING inverted(body ivsq_words) INCLUDE (id);
+
+
+query
+SELECT id, body FROM ivsq_numbered_i ORDER BY id;
+----
+id	body
+1	red
+2	grey
+
+
+statement ok
+COPY (SELECT 5 AS id, 'blue' AS body) TO '${__TEST_DIR__}/ivsq_a.parquet' (FORMAT parquet);
+
+
+statement ok
+REINDEX INDEX ivsq_numbered_i;
+
+
+query
+SELECT id, body FROM ivsq_numbered_i ORDER BY id;
+----
+id	body
+1	blue
+2	red
+3	grey
+
+
+query
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'ivsq_numbered_i';
+----
+action
+rebuild
+
+
+statement ok
+REINDEX INDEX ivsq_numbered_i;
+
+
+query
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'ivsq_numbered_i' ORDER BY finish_time DESC LIMIT 1;
+----
+action
+up_to_date
+
+
+statement ok
+DROP VIEW ivsq_numbered CASCADE;
+
+
+statement ok
+DROP TABLE ivsq_allowed CASCADE;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY ivsq_words;

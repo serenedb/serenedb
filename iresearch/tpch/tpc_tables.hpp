@@ -1,0 +1,106 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+
+#include "catalog/object.h"
+#include "connector/row_checks.h"
+#include "connector/search_sink_rows.h"
+#include "iresearch/common/enums/on_create_conflict.hpp"
+#include "iresearch/common/types.hpp"
+#include "iresearch/common/types/data_chunk.hpp"
+#include "iresearch/function/table_function.hpp"
+#include "iresearch/main/client_context.hpp"
+#include "iresearch/parser/parsed_data/create_table_info.hpp"
+#include "iresearch/parser/qualified_name.hpp"
+
+namespace duckdb {
+
+struct TpcOptions {
+  QualifiedName TableNamed(std::string_view table) const;
+
+  double sf = 0;
+  QualifiedName place;
+  std::string suffix;
+  uint32_t children = 1;
+  std::optional<uint32_t> step;
+  bool overwrite = false;
+  bool keys = false;
+};
+
+class TpcGenerator {
+ public:
+  virtual ~TpcGenerator() = default;
+
+  virtual bool GenerateNext() = 0;
+  virtual double Progress() const = 0;
+  virtual bool CanYield() const { return true; }
+};
+
+struct TpcTable {
+  TpcTable(ClientContext& context, const sdb::catalog::Object& table)
+    : rules{context, nullptr, table}, sink{context, table} {}
+
+  void Finish(ClientContext& context) {
+    sdb::connector::FinishSearchSink(context, sink);
+  }
+
+  sdb::connector::RowRules rules;
+  sdb::connector::SearchSinkTable sink;
+};
+
+class TpcRows final {
+ public:
+  TpcRows(ClientContext& context, TpcTable& table)
+    : _context{context}, _table{table}, _checker{context, table.rules} {}
+
+  void Append(DataChunk& rows) {
+    _checker.Check(rows);
+    _rows.Append(_context, _table.sink, rows);
+  }
+  void Seal() { _rows.Seal(); }
+  void Combine() { _rows.Combine(_context, _table.sink); }
+
+ private:
+  ClientContext& _context;
+  TpcTable& _table;
+  sdb::connector::RowChecker _checker;
+  sdb::connector::SearchSinkRows _rows;
+};
+
+TpcOptions BindTpcOptions(ClientContext& context,
+                          const TableFunctionBindInput& input);
+
+std::unique_ptr<CreateTableInfo> NewTpcTable(
+  QualifiedName name, std::span<const char* const> columns,
+  std::span<const LogicalType> types, OnCreateConflict on_conflict);
+void CreateTpcTable(ClientContext& context,
+                    std::unique_ptr<CreateTableInfo> table);
+const sdb::catalog::Object& TpcTableNamed(ClientContext& context,
+                                          const QualifiedName& name);
+
+}  // namespace duckdb

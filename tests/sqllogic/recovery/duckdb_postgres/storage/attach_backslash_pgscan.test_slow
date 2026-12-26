@@ -15,19 +15,16 @@ statement ok
 DETACH pg_admin_${__DATABASE__};
 
 statement ok
-SET pg_use_binary_copy=false;
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s1 (TYPE POSTGRES, USE_BINARY_COPY false)
 
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s1 (TYPE POSTGRES)
+CREATE OR REPLACE TABLE s1.public.varchar_data(v VARCHAR);
 
 statement ok
-CREATE OR REPLACE TABLE s1.varchar_data(v VARCHAR);
-
-statement ok
-INSERT INTO s1.varchar_data VALUES ('\42\'), ('"quoted value \ with backslashes ''\"');
+INSERT INTO s1.public.varchar_data VALUES ('\42\'), ('"quoted value \ with backslashes ''\"');
 
 query rowsort
-SELECT * FROM s1.varchar_data
+SELECT * FROM s1.public.varchar_data
 ----
 "quoted value \\ with backslashes '\\"
 \\42\\

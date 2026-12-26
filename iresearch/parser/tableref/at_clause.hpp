@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 
 namespace duckdb {
@@ -18,11 +19,11 @@ public:
 	AtClause(Identifier unit, std::unique_ptr<ParsedExpression> expr);
 
 public:
-	const Identifier &Unit() {
+	const Identifier &Unit() const {
 		return unit;
 	}
-	std::unique_ptr<ParsedExpression> &ExpressionMutable() {
-		return expr;
+	auto &GetExpression(this auto &self) {
+		return self.expr;
 	}
 
 	std::string ToString() const;

@@ -374,10 +374,9 @@ statement ok
 DROP TABLE vedernikoff_x_t2;
 
 
-# A column DEFAULT nextval(...) added via ALTER TABLE ADD COLUMN registers the
-# sequence dependency through the ALTER (ReplaceObject) path, not CREATE. The
-# drop must still see it: no-CASCADE errors, CASCADE clears only the default and
-# keeps the column with its data.
+# The same for a DEFAULT nextval(...) that ALTER TABLE ADD COLUMN brought:
+# no-CASCADE errors, CASCADE clears only the default and keeps the column with
+# its data.
 statement ok
 CREATE SEQUENCE vedernikoff_pudge_seq;
 

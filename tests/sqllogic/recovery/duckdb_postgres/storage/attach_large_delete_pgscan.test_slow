@@ -18,28 +18,28 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES);
 
 statement ok
-DROP TABLE IF EXISTS s.large_delete;
+DROP TABLE IF EXISTS s.public.large_delete;
 
 statement ok
-CREATE TABLE s.large_delete(i INTEGER);
+CREATE TABLE s.public.large_delete(i INTEGER);
 
 statement ok
-INSERT INTO s.large_delete SELECT * FROM generate_series(0,999999);
+INSERT INTO s.public.large_delete SELECT * FROM generate_series(0,999999);
 
 query
-SELECT COUNT(*) FROM s.large_delete;
+SELECT COUNT(*) FROM s.public.large_delete;
 ----
 1000000
 
 statement count 500000
-DELETE FROM s.large_delete WHERE i%2=0;
+DELETE FROM s.public.large_delete WHERE i%2=0;
 
 query
-SELECT COUNT(*) FROM s.large_delete;
+SELECT COUNT(*) FROM s.public.large_delete;
 ----
 500000
 
 query
-SELECT SUM(i) FROM s.large_delete;
+SELECT SUM(i) FROM s.public.large_delete;
 ----
 250000000000

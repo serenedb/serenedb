@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/engine/registry.h"
+#include "pg/catalog/engine/registry.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -33,16 +33,16 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/builtin.h"
-#include "catalog/builtin_text.h"
-#include "catalog/definition.h"
-#include "pg/catalog/builtin/builtin.h"
-#include "pg/catalog/engine/scan_function.h"
-#include "pg/catalog/engine/system_table.h"
-#include "pg/catalog/functions/functions.h"
-#include "pg/catalog/tables/tables.h"
-#include "pg/catalog/views/system_views.h"
-#include "pg/types/register.h"
+#include "catalog/builtin.hpp"
+#include "catalog/builtin_text.hpp"
+#include "catalog/definition.hpp"
+#include "pg/catalog/builtin/builtin.hpp"
+#include "pg/catalog/engine/scan_function.hpp"
+#include "pg/catalog/engine/system_table.hpp"
+#include "pg/catalog/functions/functions.hpp"
+#include "pg/catalog/tables/tables.hpp"
+#include "pg/catalog/views/system_views.hpp"
+#include "pg/types/register.hpp"
 
 using sdb::catalog::Grant;
 using sdb::catalog::Kind;

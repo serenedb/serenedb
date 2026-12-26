@@ -29,6 +29,7 @@
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/pg/types/logical.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -136,7 +137,7 @@ struct PgBackupStopState final : duckdb::GlobalTableFunctionState {
 void PgBackupStopExecute(duckdb::ClientContext& context,
                          duckdb::TableFunctionInput& data,
                          duckdb::DataChunk& output) {
-  auto& state = data.global_state->Cast<PgBackupStopState>();
+  auto& state = irs::utils::downCast<PgBackupStopState>(*data.global_state);
   if (std::exchange(state.emitted, true)) {
     output.SetCardinalityUnsafe(0);
     return;

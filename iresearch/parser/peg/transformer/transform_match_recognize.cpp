@@ -19,6 +19,7 @@
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 #include "iresearch/parser/tableref/match_recognize_ref.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -500,7 +501,7 @@ static idx_t QuantifierCount(
       "Pattern quantifier bounds must be integer constants");
   }
   auto value =
-    number_literal->Cast<ConstantExpression>().GetLiteral().ToValue();
+    downCast<ConstantExpression>(*number_literal).GetLiteral().ToValue();
   if (!value.DefaultTryCastAs(LogicalType::UBIGINT)) {
     throw ParserException(
       "Pattern quantifier bounds must be non-negative integers");

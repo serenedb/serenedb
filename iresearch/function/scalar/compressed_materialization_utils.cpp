@@ -15,6 +15,7 @@
 #include "iresearch/function/scalar/operator_functions.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -60,7 +61,7 @@ optional_ptr<const Expression> CMUtils::GetWrappedInput(
   if (expression.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return nullptr;
   }
-  auto& function = expression.Cast<BoundFunctionExpression>();
+  auto& function = downCast<BoundFunctionExpression>(expression);
   if (function.GetChildren().empty() ||
       GetExpressionType(function) == CMExpressionType::NONE) {
     return nullptr;

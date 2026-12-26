@@ -49,6 +49,7 @@
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/string_distance.hpp"
@@ -270,7 +271,7 @@ std::unique_ptr<ParsedExpression> RowIdOf(const Binding& binding) {
   if (binding.GetBindingType() != BindingType::TABLE) {
     return nullptr;
   }
-  const auto& table = binding.Cast<TableBinding>();
+  const auto& table = downCast<TableBinding>(binding);
   const auto row_id = table.RowIdColumn();
   if (!row_id.IsValid()) {
     return nullptr;
@@ -297,7 +298,7 @@ bool Pads(const LogicalOperator& op, idx_t side) {
     case LogicalOperatorType::LOGICAL_ASOF_JOIN:
     case LogicalOperatorType::LOGICAL_ANY_JOIN:
     case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN: {
-      const auto type = op.Cast<LogicalJoin>().join_type;
+      const auto type = downCast<LogicalJoin>(op).join_type;
       return type == JoinType::OUTER ||
              type == (side == 0 ? JoinType::RIGHT : JoinType::LEFT);
     }
@@ -792,7 +793,7 @@ Identifier BindContext::ShownName(const ParsedExpression& item,
   }
   switch (item.GetExpressionType()) {
     case ExpressionType::COLUMN_REF:
-      return GetColumnDisplayName(item.Cast<ColumnRefExpression>());
+      return GetColumnDisplayName(downCast<ColumnRefExpression>(item));
     case ExpressionType::STRUCT_EXTRACT:
       return Identifier{item.GetColumnName()};
     case ExpressionType::FUNCTION: {
@@ -924,7 +925,7 @@ std::vector<StarColumn> BindContext::ApplyLists(
     return std::move(list).Finish();
   }
   const auto copy = star.Copy();
-  auto& found = copy->Cast<StarExpression>();
+  auto& found = downCast<StarExpression>(*copy);
   found.SetNamesInLists(spelled);
   if (auto recorder = binder.GetRecorder(); recorder && star.node != 0) {
     for (const auto& [written, found_as] : spelled) {
@@ -944,7 +945,7 @@ std::vector<StarColumn> BindContext::ColumnsOfStar(const StarExpression& star) {
     const auto& names = table.GetColumnNames();
     const auto* relation =
       star.SkipsGenerated() && table.GetBindingType() == BindingType::TABLE
-        ? &table.Cast<TableBinding>()
+        ? &downCast<TableBinding>(table)
         : nullptr;
     for (idx_t i = 0; i < names.size(); ++i) {
       if (!table.IsHidden(i) && !(relation && relation->columns[i].generated)) {

@@ -17,6 +17,7 @@
 #include "iresearch/execution/operator/scan/physical_column_data_scan.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -25,7 +26,7 @@ static void GatherDelimScans(
   std::vector<std::reference_wrapper<const PhysicalOperator>>& delim_scans,
   idx_t delim_index) {
   if (op.type == PhysicalOperatorType::DELIM_SCAN) {
-    auto& scan = op.Cast<PhysicalColumnDataScan>();
+    auto& scan = downCast<PhysicalColumnDataScan>(op);
     scan.delim_index = optional_idx(delim_index);
     delim_scans.push_back(op);
   }
@@ -57,7 +58,7 @@ PhysicalOperator& PhysicalPlanGenerator::PlanDelimJoin(
     distinct_expressions;
   for (auto& delim_expr : op.duplicate_eliminated_columns) {
     D_ASSERT(delim_expr->GetExpressionType() == ExpressionType::BOUND_REF);
-    auto& bound_ref = delim_expr->Cast<BoundReferenceExpression>();
+    auto& bound_ref = downCast<BoundReferenceExpression>(*delim_expr);
     delim_types.push_back(bound_ref.GetReturnType());
     distinct_groups.push_back(std::make_unique<BoundReferenceExpression>(
       bound_ref.GetReturnType(), bound_ref.Index()));

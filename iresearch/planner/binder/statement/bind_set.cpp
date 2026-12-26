@@ -21,6 +21,7 @@
 #include "iresearch/planner/expression_binder/constant_binder.hpp"
 #include "iresearch/planner/operator/logical_reset.hpp"
 #include "iresearch/planner/operator/logical_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -126,13 +127,13 @@ BoundStatement Binder::Bind(ResetVariableStatement& stmt) {
 BoundStatement Binder::Bind(SetStatement& stmt) {
   switch (stmt.set_type) {
     case SetType::SET: {
-      auto& set_stmt = stmt.Cast<SetVariableStatement>();
+      auto& set_stmt = downCast<SetVariableStatement>(stmt);
       return Bind(set_stmt);
     }
     case SetType::TRANSACTION:
-      return Bind(stmt.Cast<SetTransactionStatement>());
+      return Bind(downCast<SetTransactionStatement>(stmt));
     case SetType::RESET: {
-      auto& set_stmt = stmt.Cast<ResetVariableStatement>();
+      auto& set_stmt = downCast<ResetVariableStatement>(stmt);
       return Bind(set_stmt);
     }
     default:

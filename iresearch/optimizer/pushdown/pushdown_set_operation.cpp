@@ -17,6 +17,7 @@
 #include "iresearch/planner/operator/logical_empty_result.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_set_operation.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -44,7 +45,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSetOperation(
   D_ASSERT(op->type == LogicalOperatorType::LOGICAL_UNION ||
            op->type == LogicalOperatorType::LOGICAL_EXCEPT ||
            op->type == LogicalOperatorType::LOGICAL_INTERSECT);
-  auto& setop = op->Cast<LogicalSetOperation>();
+  auto& setop = downCast<LogicalSetOperation>(*op);
 
   for (auto& child : op->children) {
     auto child_bindings = child->GetColumnBindings();
@@ -111,7 +112,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSetOperation(
       case LogicalOperatorType::LOGICAL_EXCEPT:
         if (op->children[0]->type == LogicalOperatorType::LOGICAL_PROJECTION) {
           // union or except with empty right child: return left child
-          auto& projection = op->children[0]->Cast<LogicalProjection>();
+          auto& projection = downCast<LogicalProjection>(*op->children[0]);
           projection.table_index = setop.table_index;
           return std::move(op->children[0]);
         }

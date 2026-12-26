@@ -18,40 +18,48 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/optimizer/distance_checks.hpp"
+#include "iresearch/optimizer/execution_rewrites.hpp"
 
 #include "iresearch/function/scalar/distance_check.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
-void DistanceChecks::VisitOperator(LogicalOperator& op) {
+void ExecutionRewrites::VisitOperator(LogicalOperator& op) {
   LogicalOperatorVisitor::VisitOperator(op);
   if (op.type != LogicalOperatorType::LOGICAL_GET) {
     return;
   }
-  auto& filters = op.Cast<LogicalGet>().table_filters;
+  auto& filters = downCast<LogicalGet>(op).table_filters;
   for (auto& entry : filters) {
-    VisitExpression(&entry.Filter().Cast<ExpressionFilter>().expr);
+    VisitExpression(&downCast<ExpressionFilter>(entry.Filter()).expr);
   }
   for (const auto& filter : filters.GetMultiColumnFilters()) {
-    VisitExpression(&filter->Cast<ExpressionFilter>().expr);
+    VisitExpression(&downCast<ExpressionFilter>(*filter).expr);
   }
 }
 
-std::unique_ptr<Expression> DistanceChecks::VisitReplace(
+std::unique_ptr<Expression> ExecutionRewrites::VisitReplace(
   BoundFunctionExpression& expr, std::unique_ptr<Expression>*) {
-  if (!BoundComparisonExpression::IsComparison(expr)) {
+  std::unique_ptr<Expression> rewritten;
+  if (BoundComparisonExpression::IsComparison(expr)) {
+    rewritten = DistanceCheck::TryCreate(expr);
+  } else if (const auto rewrite =
+               expr.Function().GetExecutionRewriteCallback()) {
+    rewritten = rewrite(expr);
+  }
+  if (!rewritten) {
     return nullptr;
   }
-  auto check = DistanceCheck::TryCreate(expr);
-  if (check && expr.HasAlias()) {
-    check->SetAlias(expr.GetAlias());
+  if (expr.HasAlias()) {
+    rewritten->SetAlias(expr.GetAlias());
   }
-  return check;
+  VisitExpressionChildren(*rewritten);
+  return rewritten;
 }
 
 }  // namespace duckdb

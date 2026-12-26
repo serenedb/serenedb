@@ -1,0 +1,49 @@
+control substitution on
+
+
+statement ok
+CREATE SERVER sfad_${__DATABASE__} FOREIGN DATA WRAPPER postgres_fdw OPTIONS (host '${PGHOST}', port '${PGPORT}', dbname 'postgres', user '${PGUSER}');
+
+
+statement ok
+USE sfad_${__DATABASE__};
+
+
+query
+SELECT (SELECT count(*) > 0 FROM pg_show_all_settings()) AS settings,
+       (SELECT count(*) > 0 FROM pg_config()) AS config,
+       (SELECT count(*) > 0 FROM pg_hba_file_rules()) AS hba,
+       (SELECT count(*) FROM pg_ident_file_mappings()) AS ident;
+----
+settings	config	hba	ident
+t	t	t	0
+
+
+statement ok
+PREPARE sfad_names AS SELECT name FROM pg_prepared_statement() WHERE from_sql;
+
+
+query
+EXECUTE sfad_names;
+----
+name
+sfad_names
+
+
+query
+SELECT name FROM pg_prepared_statements WHERE from_sql;
+----
+name
+sfad_names
+
+
+statement ok
+DEALLOCATE sfad_names;
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP SERVER sfad_${__DATABASE__};

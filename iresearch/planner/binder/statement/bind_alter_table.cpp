@@ -289,7 +289,7 @@ struct Child {
 
 bool IsNull(const ParsedExpression& expression) {
   return expression.GetExpressionClass() == ExpressionClass::CONSTANT &&
-         expression.Cast<ConstantExpression>().GetLiteral().IsNull();
+         downCast<ConstantExpression>(expression).GetLiteral().IsNull();
 }
 
 std::unique_ptr<Expression> BindCheck(Binder& binder, const Object& table,
@@ -1041,13 +1041,13 @@ class AddRules final : public Command {
   }
 
   void Take(GlobalSinkState& state, DataChunk&) const final {
-    irs::utils::downCast<ViolationState>(state).found.store(
-      true, std::memory_order_relaxed);
+    downCast<ViolationState>(state).found.store(true,
+                                                std::memory_order_relaxed);
   }
 
   void Run(ClientContext& context, GlobalSinkState* taken) const final {
-    const bool found = irs::utils::downCast<ViolationState>(*taken).found.load(
-      std::memory_order_relaxed);
+    const bool found =
+      downCast<ViolationState>(*taken).found.load(std::memory_order_relaxed);
     context.Transaction().Writes().VerifyRules(context, _after, _rules, !found);
     Change change{context, _scope.get()};
     change.Put(change.Get(_after.header.oid), _after.definition);
@@ -1067,7 +1067,7 @@ std::unique_ptr<LogicalOperator> PlanViolations(Binder& binder,
                                                 std::span<const Oid> rules) {
   BaseTableRef ref{name};
   auto rows = binder.BindTarget(ref, TableRefUse::DML_TARGET).plan;
-  auto& get = rows->Cast<LogicalGet>();
+  auto& get = downCast<LogicalGet>(*rows);
   const auto& definition = after.As<TableDefinition>();
   std::vector<column_t> stored;
   for (column_t i = 0; i != definition.columns.size(); ++i) {

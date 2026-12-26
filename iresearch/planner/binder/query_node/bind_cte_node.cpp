@@ -48,6 +48,7 @@
 #include "iresearch/planner/subquery/recursive_dependent_join_planner.hpp"
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/system_compiler.hpp"
@@ -79,14 +80,14 @@ void CollectReferences(const LogicalOperator& plan,
                        absl::btree_set<idx_t>& ctes) {
   StackDepth::Check();
   if (plan.type == LogicalOperatorType::LOGICAL_CTE_REF) {
-    ctes.insert(plan.Cast<LogicalCTERef>().cte_index.index);
+    ctes.insert(downCast<LogicalCTERef>(plan).cte_index.index);
   }
   for (const auto& child : plan.children) {
     CollectReferences(*child, ctes);
   }
   if (plan.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE ||
       plan.type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE) {
-    ctes.erase(plan.Cast<LogicalCTE>().table_index.index);
+    ctes.erase(downCast<LogicalCTE>(plan).table_index.index);
   }
 }
 
@@ -109,7 +110,7 @@ bool ReadsKnownData(const LogicalOperator& plan,
     case LogicalOperatorType::LOGICAL_GET:
       return absl::c_any_of(
         uses.Data(), [&](const sdb::catalog::UsedData& used) {
-          return used.scan == plan.Cast<LogicalGet>().table_index;
+          return used.scan == downCast<LogicalGet>(plan).table_index;
         });
     case LogicalOperatorType::LOGICAL_DUMMY_SCAN:
     case LogicalOperatorType::LOGICAL_EMPTY_RESULT:
@@ -138,21 +139,21 @@ BoundStatement Binder::BindNode(QueryNode& node) {
 BoundStatement Binder::BindMain(QueryNode& node) {
   switch (node.type) {
     case QueryNodeType::SELECT_NODE:
-      return BindNode(node.Cast<SelectNode>());
+      return BindNode(downCast<SelectNode>(node));
     case QueryNodeType::RECURSIVE_CTE_NODE:
-      return BindNode(node.Cast<RecursiveCTENode>());
+      return BindNode(downCast<RecursiveCTENode>(node));
     case QueryNodeType::SET_OPERATION_NODE:
-      return BindNode(node.Cast<SetOperationNode>());
+      return BindNode(downCast<SetOperationNode>(node));
     case QueryNodeType::UPDATE_QUERY_NODE:
-      return BindNode(node.Cast<UpdateQueryNode>());
+      return BindNode(downCast<UpdateQueryNode>(node));
     case QueryNodeType::DELETE_QUERY_NODE:
-      return BindNode(node.Cast<DeleteQueryNode>());
+      return BindNode(downCast<DeleteQueryNode>(node));
     case QueryNodeType::INSERT_QUERY_NODE:
-      return BindNode(node.Cast<InsertQueryNode>());
+      return BindNode(downCast<InsertQueryNode>(node));
     case QueryNodeType::MERGE_QUERY_NODE:
-      return BindNode(node.Cast<MergeQueryNode>());
+      return BindNode(downCast<MergeQueryNode>(node));
     case QueryNodeType::COPY_QUERY_NODE:
-      return BindNode(node.Cast<CopyQueryNode>());
+      return BindNode(downCast<CopyQueryNode>(node));
     default:
       SDB_UNREACHABLE();
   }

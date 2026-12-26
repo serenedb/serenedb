@@ -13,6 +13,7 @@
 #include "iresearch/core_functions/scalar/struct_functions.hpp"
 #include "iresearch/execution/expression_executor_state.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -36,7 +37,7 @@ struct StructKeysBindData : public FunctionData {
   }
 
   bool Equals(const FunctionData& other) const override {
-    auto& o = other.Cast<StructKeysBindData>();
+    auto& o = downCast<StructKeysBindData>(other);
     // Compare type and flag (content is derived from them)
     return type == o.type;
   }
@@ -51,9 +52,8 @@ static void StructKeysFunction(DataChunk& args, ExpressionState& state,
   const auto& input = args.data[0];
   const idx_t count = args.size();
 
-  auto& data = state.expr.Cast<BoundFunctionExpression>()
-                 .BindInfo()
-                 ->Cast<StructKeysBindData>();
+  auto& data = downCast<StructKeysBindData>(
+    *downCast<BoundFunctionExpression>(state.expr).BindInfo());
   auto& keys_vector = data.keys_vector;
 
   // If the input is a constant, we must return a CONSTANT_VECTOR

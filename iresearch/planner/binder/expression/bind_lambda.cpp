@@ -23,6 +23,7 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -121,7 +122,7 @@ void ExpressionBinder::TransformCapturedLambdaColumn(
   const std::vector<LogicalType>& function_child_types) {
   // check if the original expression is a lambda parameter
   if (original->GetExpressionClass() == ExpressionClass::BOUND_LAMBDA_REF) {
-    auto& bound_lambda_ref = original->Cast<BoundLambdaRefExpression>();
+    auto& bound_lambda_ref = downCast<BoundLambdaRefExpression>(*original);
     auto alias = bound_lambda_ref.GetAlias();
 
     // refers to a lambda parameter outside the current lambda function
@@ -202,7 +203,7 @@ std::unique_ptr<Expression> ExpressionBinder::CaptureLambdaColumns(
       expr.GetExpressionClass() == ExpressionClass::BOUND_LAMBDA_REF) {
     if (expr.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
       // Search for UNNEST.
-      auto& column_binding = expr.Cast<BoundColumnRefExpression>().Binding();
+      auto& column_binding = downCast<BoundColumnRefExpression>(expr).Binding();
       ThrowIfUnnestInLambda(column_binding);
     }
 

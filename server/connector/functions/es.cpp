@@ -336,7 +336,7 @@ class RunOnce {
 template<auto Run>
 RunOnce<Run> ListOnce(duckdb::ClientContext&,
                       duckdb::TableFunctionInitInput& input) {
-  return RunOnce<Run>{input.bind_data->Cast<EsIndexBindData>()};
+  return RunOnce<Run>{irs::utils::downCast<EsIndexBindData>(*input.bind_data)};
 }
 
 constexpr std::tuple kAcknowledged{Col{"acknowledged", std::identity{}}};
@@ -507,7 +507,7 @@ constexpr std::tuple kIndexColumns{
 
 duckdb::ListedRows<EsIndexRow> ListEsIndexes(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
-  const auto& data = input.bind_data->Cast<EsIndexBindData>();
+  const auto& data = irs::utils::downCast<EsIndexBindData>(*input.bind_data);
   const auto lookup = catalog::RunLookup(context, data.scope.get());
   const auto place = lookup.Scope().place;
   const auto directory = pg::DirectoryView(context, place);
@@ -873,13 +873,13 @@ struct EsDocState final : duckdb::GlobalTableFunctionState {
 void EsDocExecute(duckdb::ClientContext& context,
                   duckdb::TableFunctionInput& input,
                   duckdb::DataChunk& output) {
-  auto& state = input.global_state->Cast<EsDocState>();
+  auto& state = irs::utils::downCast<EsDocState>(*input.global_state);
   if (state.done) {
     output.SetChildCardinality(0);
     return;
   }
   state.done = true;
-  auto& data = input.bind_data->Cast<EsWriteBindData>();
+  auto& data = irs::utils::downCast<EsWriteBindData>(*input.bind_data);
 
   utils::JsonParser json;
   if (const auto ec =
@@ -1029,7 +1029,7 @@ struct EsBulkState final : duckdb::GlobalTableFunctionState {
 
   static std::unique_ptr<duckdb::GlobalTableFunctionState> Init(
     duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
-    const auto& data = input.bind_data->Cast<EsWriteBindData>();
+    const auto& data = irs::utils::downCast<EsWriteBindData>(*input.bind_data);
     auto state = std::make_unique<EsBulkState>();
     state->body = {data.body.data(), data.body_size};
     state->limit = data.body.data() + data.body.size();
@@ -1109,7 +1109,7 @@ duckdb::OperatorPartitionData EsBulkPartitionData(
                     ERR_MSG("es_bulk: partition columns are not supported"));
   }
   return duckdb::OperatorPartitionData{
-    input.local_state->Cast<EsBulkLocalState>().chunk};
+    irs::utils::downCast<EsBulkLocalState>(*input.local_state).chunk};
 }
 
 [[noreturn]] void ThrowMalformedAction(size_t line, std::string_view detail) {
@@ -1300,9 +1300,9 @@ bool Claim(EsBulkState& state, EsBulkLocalState& local,
 
 void EsBulkExecute(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
                    duckdb::DataChunk& output) {
-  auto& state = input.global_state->Cast<EsBulkState>();
-  auto& local = input.local_state->Cast<EsBulkLocalState>();
-  const auto& data = input.bind_data->Cast<EsWriteBindData>();
+  auto& state = irs::utils::downCast<EsBulkState>(*input.global_state);
+  auto& local = irs::utils::downCast<EsBulkLocalState>(*input.local_state);
+  const auto& data = irs::utils::downCast<EsWriteBindData>(*input.bind_data);
 
   if (local.active && !state.failure.Before(local.chunk)) {
     local.pos = local.end;

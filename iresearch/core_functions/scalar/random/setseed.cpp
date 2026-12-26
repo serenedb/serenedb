@@ -18,6 +18,7 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -36,8 +37,8 @@ struct SetseedBindData : public FunctionData {
 };
 
 void SetSeedFunction(DataChunk& args, ExpressionState& state, Vector& result) {
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-  auto& info = func_expr.BindInfo()->Cast<SetseedBindData>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  auto& info = downCast<SetseedBindData>(*func_expr.BindInfo());
   auto& input = args.data[0];
   input.Flatten();
 

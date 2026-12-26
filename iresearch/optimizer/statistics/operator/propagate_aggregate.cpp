@@ -40,6 +40,7 @@
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/string_stats.hpp"
 #include "iresearch/storage/storage_index.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -105,7 +106,7 @@ bool IsSafeMinMaxCast(const LogicalType& source, const LogicalType& target) {
 
 bool TryGetMinMaxColumnInfo(const Expression& expr, MinMaxColumnInfo& info) {
   if (expr.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
-    const auto& col_ref = expr.Cast<BoundColumnRefExpression>();
+    const auto& col_ref = downCast<BoundColumnRefExpression>(expr);
     info.binding = col_ref.Binding();
     info.input_type = col_ref.GetReturnType().Base();
     info.result_type = info.input_type;
@@ -114,12 +115,12 @@ bool TryGetMinMaxColumnInfo(const Expression& expr, MinMaxColumnInfo& info) {
   if (!BoundCastExpression::IsCast(expr)) {
     return false;
   }
-  const auto& cast = expr.Cast<BoundFunctionExpression>();
+  const auto& cast = downCast<BoundFunctionExpression>(expr);
   const auto& cast_child = BoundCastExpression::Child(cast);
   if (cast_child.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
     return false;
   }
-  const auto& col_ref = cast_child.Cast<BoundColumnRefExpression>();
+  const auto& col_ref = downCast<BoundColumnRefExpression>(cast_child);
   auto input_type = col_ref.GetReturnType().Base();
   if (!IsSafeMinMaxCast(input_type, BoundCastExpression::TargetType(cast))) {
     return false;
@@ -222,7 +223,7 @@ void StatisticsPropagator::TryExecuteAggregates(
       // not an aggregate
       return;
     }
-    auto& aggr_expr = aggr_ref->Cast<BoundAggregateExpression>();
+    auto& aggr_expr = downCast<BoundAggregateExpression>(*aggr_ref);
     if (aggr_expr.GetFilter()) {
       // aggregate has a filter - bail
       return;
@@ -259,7 +260,7 @@ void StatisticsPropagator::TryExecuteAggregates(
   std::reference_wrapper<LogicalOperator> child_ref = *aggr.children[0];
   while (child_ref.get().type == LogicalOperatorType::LOGICAL_PROJECTION) {
     for (auto& column_info : min_max_columns) {
-      auto& proj = child_ref.get().Cast<LogicalProjection>();
+      auto& proj = downCast<LogicalProjection>(child_ref.get());
       auto& expr = proj.GetExpression(column_info.binding);
       MinMaxColumnInfo projection_info;
       if (!TryGetMinMaxColumnInfo(expr, projection_info)) {
@@ -282,7 +283,7 @@ void StatisticsPropagator::TryExecuteAggregates(
   if (aggr.children[0]->HasVolatileExpressions()) {
     return;
   }
-  auto& get = child_ref.get().Cast<LogicalGet>();
+  auto& get = downCast<LogicalGet>(child_ref.get());
   if (!get.function.get_partition_stats) {
     // GET does not support getting the partition stats
     return;
@@ -461,7 +462,8 @@ void StatisticsPropagator::TryExecuteAggregates(
     auto proj_index = optimizer.binder.GenerateTableIndex();
     std::vector<std::unique_ptr<Expression>> proj_expressions;
     for (idx_t i = 0; i < aggr.expressions.size(); i++) {
-      auto& aggr_expr = aggr.expressions[i]->Cast<BoundAggregateExpression>();
+      auto& aggr_expr =
+        downCast<BoundAggregateExpression>(*aggr.expressions[i]);
       auto& fun_name = aggr_expr.Function().GetName();
 
       // Reference to the aggregate output column
@@ -578,14 +580,14 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
       distinct_validity = TupleDataValidityType::CAN_HAVE_NULL_VALUES;
       break;
     }
-    auto& aggr_expr = aggr_ref->Cast<BoundAggregateExpression>();
+    auto& aggr_expr = downCast<BoundAggregateExpression>(*aggr_ref);
     for (const auto& child : aggr_expr.GetChildren()) {
       if (child->GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
         // Bail if bound aggregate child is not a colref
         distinct_validity = TupleDataValidityType::CAN_HAVE_NULL_VALUES;
         break;
       }
-      const auto& col_ref = child->Cast<BoundColumnRefExpression>();
+      const auto& col_ref = downCast<BoundColumnRefExpression>(*child);
       auto it = statistics_map.find(col_ref.Binding());
       if (it == statistics_map.end() || !it->second ||
           it->second->CanHaveNull()) {

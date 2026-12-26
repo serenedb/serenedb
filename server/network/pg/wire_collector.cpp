@@ -32,6 +32,7 @@
 #include <iresearch/main/prepared_statement_data.hpp>
 #include <iresearch/main/query_result.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <optional>
 #include <vector>
 
@@ -84,8 +85,10 @@ class PhysicalPgWireCollector final : public duckdb::PhysicalResultCollector {
   duckdb::SinkResultType Sink(duckdb::ExecutionContext& context,
                               duckdb::DataChunk& chunk,
                               duckdb::OperatorSinkInput& input) const override {
-    auto& ctx = *input.global_state.Cast<PgWireCollectorGlobalState>().ctx;
-    auto& lstate = input.local_state.Cast<PgWireCollectorLocalState>();
+    auto& ctx =
+      *irs::utils::downCast<PgWireCollectorGlobalState>(input.global_state).ctx;
+    auto& lstate =
+      irs::utils::downCast<PgWireCollectorLocalState>(input.local_state);
     if (!lstate.encoder) {
       lstate.encoder.emplace(context.client, ctx, types);
       if (ctx.row_encoding != RowEncoding::DataRow) {
@@ -147,8 +150,10 @@ class PhysicalPgWireCollector final : public duckdb::PhysicalResultCollector {
   duckdb::SinkCombineResultType Combine(
     duckdb::ExecutionContext& context,
     duckdb::OperatorSinkCombineInput& input) const override {
-    auto& ctx = *input.global_state.Cast<PgWireCollectorGlobalState>().ctx;
-    auto& lstate = input.local_state.Cast<PgWireCollectorLocalState>();
+    auto& ctx =
+      *irs::utils::downCast<PgWireCollectorGlobalState>(input.global_state).ctx;
+    auto& lstate =
+      irs::utils::downCast<PgWireCollectorLocalState>(input.local_state);
     if (lstate.encoder) {
       Seal(ctx, lstate);
     }
@@ -279,7 +284,7 @@ class PhysicalPgWireCollector final : public duckdb::PhysicalResultCollector {
 duckdb::PhysicalOperator& ExecutedPlan(duckdb::PhysicalOperator& root) {
   auto* op = &root;
   while (op->type == duckdb::PhysicalOperatorType::EXECUTE) {
-    op = &op->Cast<duckdb::PhysicalExecute>().plan;
+    op = &irs::utils::downCast<duckdb::PhysicalExecute>(*op).plan;
   }
   return *op;
 }

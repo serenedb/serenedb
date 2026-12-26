@@ -14,6 +14,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include "iresearch/common/types/column/column_data_collection.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -69,7 +70,7 @@ ProgressData NaturalSortGlobalSinkState::GetSinkProgress(
 
 SinkFinalizeType NaturalSort::Finalize(
   ClientContext& client, OperatorSinkFinalizeInput& finalize) const {
-  auto& gsink = finalize.global_state.Cast<NaturalSortGlobalSinkState>();
+  auto& gsink = downCast<NaturalSortGlobalSinkState>(finalize.global_state);
 
   // Did we get any data?
   return gsink.count ? SinkFinalizeType::READY
@@ -79,7 +80,7 @@ SinkFinalizeType NaturalSort::Finalize(
 ProgressData NaturalSort::GetSinkProgress(ClientContext& client,
                                           GlobalSinkState& gstate,
                                           const ProgressData source) const {
-  auto& gsink = gstate.Cast<NaturalSortGlobalSinkState>();
+  auto& gsink = downCast<NaturalSortGlobalSinkState>(gstate);
   return gsink.GetSinkProgress(client, source);
 }
 
@@ -113,8 +114,8 @@ NaturalSortLocalSinkState::NaturalSortLocalSinkState(
 SinkResultType NaturalSort::Sink(ExecutionContext& context,
                                  DataChunk& input_chunk,
                                  OperatorSinkInput& sink) const {
-  auto& gstate = sink.global_state.Cast<NaturalSortGlobalSinkState>();
-  auto& lstate = sink.local_state.Cast<NaturalSortLocalSinkState>();
+  auto& gstate = downCast<NaturalSortGlobalSinkState>(sink.global_state);
+  auto& lstate = downCast<NaturalSortLocalSinkState>(sink.local_state);
   gstate.count += input_chunk.size();
 
   lstate.unsorted->Append(lstate.unsorted_append, input_chunk);
@@ -123,8 +124,8 @@ SinkResultType NaturalSort::Sink(ExecutionContext& context,
 
 SinkCombineResultType NaturalSort::Combine(
   ExecutionContext& context, OperatorSinkCombineInput& combine) const {
-  auto& gstate = combine.global_state.Cast<NaturalSortGlobalSinkState>();
-  auto& lstate = combine.local_state.Cast<NaturalSortLocalSinkState>();
+  auto& gstate = downCast<NaturalSortGlobalSinkState>(combine.global_state);
+  auto& lstate = downCast<NaturalSortLocalSinkState>(combine.local_state);
 
   // Only one partition, so need a global lock.
   absl::MutexLock glock(gstate.lock);
@@ -197,7 +198,7 @@ std::unique_ptr<LocalSinkState> NaturalSort::GetLocalSinkState(
 std::unique_ptr<GlobalSourceState> NaturalSort::GetGlobalSourceState(
   ClientContext& client, GlobalSinkState& sink) const {
   return std::make_unique<NaturalSortGlobalSourceState>(
-    client, sink.Cast<NaturalSortGlobalSinkState>());
+    client, downCast<NaturalSortGlobalSinkState>(sink));
 }
 
 std::unique_ptr<LocalSourceState> NaturalSort::GetLocalSourceState(
@@ -207,7 +208,7 @@ std::unique_ptr<LocalSourceState> NaturalSort::GetLocalSourceState(
 
 const NaturalSort::ChunkRows& NaturalSort::GetHashGroups(
   GlobalSourceState& gstate) const {
-  auto& gsource = gstate.Cast<NaturalSortGlobalSourceState>();
+  auto& gsource = downCast<NaturalSortGlobalSourceState>(gstate);
   return gsource.chunk_rows;
 }
 
@@ -215,7 +216,7 @@ SourceResultType NaturalSort::MaterializeColumnData(
   ExecutionContext& execution, idx_t hash_bin,
   OperatorSourceInput& source) const {
   D_ASSERT(hash_bin == 0);
-  auto& gsource = source.global_state.Cast<NaturalSortGlobalSourceState>();
+  auto& gsource = downCast<NaturalSortGlobalSourceState>(source.global_state);
   auto& gsink = gsource.gsink;
   auto& hash_group = *gsink.hash_group;
 
@@ -226,7 +227,7 @@ SourceResultType NaturalSort::MaterializeColumnData(
 
 NaturalSort::HashGroupPtr NaturalSort::GetColumnData(
   idx_t hash_bin, OperatorSourceInput& source) const {
-  auto& gsource = source.global_state.Cast<NaturalSortGlobalSourceState>();
+  auto& gsource = downCast<NaturalSortGlobalSourceState>(source.global_state);
   auto& gsink = gsource.gsink;
   auto& hash_group = *gsink.hash_group;
 

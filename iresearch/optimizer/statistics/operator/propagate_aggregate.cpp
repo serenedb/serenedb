@@ -12,6 +12,8 @@
 #include <absl/algorithm/container.h>
 
 #include <memory>
+#include <optional>
+#include <span>
 #include <vector>
 
 #include "iresearch/common/assert.hpp"
@@ -45,10 +47,19 @@
 namespace duckdb {
 namespace {
 
-struct MinMaxColumnInfo {
+enum class SumOf : uint8_t {
+  NOTHING,
+  VALUES,
+  BYTES,
+  CHARACTERS,
+};
+
+struct AggregatedColumnInfo {
+  idx_t aggr_idx;
   ColumnBinding binding;
   LogicalType input_type;
   LogicalType result_type;
+  SumOf sum_of = SumOf::NOTHING;
 };
 
 struct ValueComparator {
@@ -104,7 +115,7 @@ bool IsSafeMinMaxCast(const LogicalType& source, const LogicalType& target) {
          max_type == target;
 }
 
-bool TryGetMinMaxColumnInfo(const Expression& expr, MinMaxColumnInfo& info) {
+bool TryGetColumnInfo(const Expression& expr, AggregatedColumnInfo& info) {
   if (expr.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
     const auto& col_ref = downCast<BoundColumnRefExpression>(expr);
     info.binding = col_ref.Binding();
@@ -128,6 +139,53 @@ bool TryGetMinMaxColumnInfo(const Expression& expr, MinMaxColumnInfo& info) {
   info.binding = col_ref.Binding();
   info.input_type = std::move(input_type);
   info.result_type = BoundCastExpression::TargetType(cast);
+  return true;
+}
+
+bool TryGetLengthInfo(const Expression& expr, AggregatedColumnInfo& info) {
+  if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
+    return false;
+  }
+  const auto& function = downCast<BoundFunctionExpression>(expr);
+  const auto& name = function.Function().GetName();
+  const bool in_bytes = name == "octet_length" || name == "strlen";
+  const bool in_characters = name == "length" || name == "len" ||
+                             name == "char_length" ||
+                             name == "character_length";
+  if (!in_bytes && !in_characters) {
+    return false;
+  }
+  const auto& children = function.GetChildren();
+  if (children.size() != 1 || children[0]->GetReturnType().IsNamed() ||
+      !TryGetColumnInfo(*children[0], info)) {
+    return false;
+  }
+  const bool is_text = info.input_type.id() == LogicalTypeId::VARCHAR;
+  if (!is_text && info.input_type.id() != LogicalTypeId::BLOB) {
+    return false;
+  }
+  info.result_type = function.GetReturnType();
+  if (info.sum_of != SumOf::NOTHING) {
+    info.sum_of = in_characters && is_text ? SumOf::CHARACTERS : SumOf::BYTES;
+  }
+  return true;
+}
+
+bool TryGetColumnOrLengthInfo(const Expression& expr,
+                              AggregatedColumnInfo& info) {
+  return TryGetColumnInfo(expr, info) || TryGetLengthInfo(expr, info);
+}
+
+bool TrySkipProjection(LogicalProjection& proj, AggregatedColumnInfo& info,
+                       bool (*try_get_info)(const Expression&,
+                                            AggregatedColumnInfo&)) {
+  auto below = info;
+  if (!try_get_info(proj.GetExpression(info.binding), below) ||
+      !IsSafeMinMaxCast(below.result_type, info.input_type)) {
+    return false;
+  }
+  below.result_type = std::move(info.result_type);
+  info = std::move(below);
   return true;
 }
 
@@ -187,6 +245,49 @@ StatsValue TryGetValueFromStats(const PartitionStatistics& stats,
   return StatsValue::FOUND;
 }
 
+bool HasAnswer(const BaseStatistics& stats, const AggregatedColumnInfo& info) {
+  if (!stats.ValueCount().IsValid()) {
+    return false;
+  }
+  if (info.sum_of == SumOf::NOTHING) {
+    return true;
+  }
+  const bool sums_lengths =
+    stats.GetStatsType() == StatisticsType::STRING_STATS;
+  return stats.Sum() && sums_lengths == (info.sum_of != SumOf::VALUES) &&
+         (info.sum_of != SumOf::CHARACTERS ||
+          !StringStats::CanContainUnicode(stats));
+}
+
+std::optional<Value> TryGetCountOrSum(
+  std::span<const PartitionStatistics> partitions,
+  const StorageIndex& storage_index, const AggregatedColumnInfo& info,
+  const LogicalType& result_type) {
+  idx_t count = 0;
+  hugeint_t sum = 0;
+  for (const auto& partition : partitions) {
+    if (partition.count_type == CountType::COUNT_APPROXIMATE ||
+        !partition.partition_row_group) {
+      return std::nullopt;
+    }
+    const auto stats =
+      partition.partition_row_group->GetColumnStatistics(storage_index);
+    if (!stats || !HasAnswer(*stats, info)) {
+      return std::nullopt;
+    }
+    count += stats->ValueCount().GetIndex();
+    if (info.sum_of != SumOf::NOTHING &&
+        !Hugeint::TryAddInPlace(sum, *stats->Sum())) {
+      return std::nullopt;
+    }
+  }
+  if (info.sum_of == SumOf::NOTHING) {
+    return Value::BIGINT(NumericCast<int64_t>(count));
+  }
+  return count == 0 ? Value(result_type)
+                    : Value::HUGEINT(sum).WithType(result_type);
+}
+
 bool GroupingSetCanIntroduceNull(const LogicalAggregate& aggr,
                                  idx_t group_idx) {
   if (aggr.grouping_sets.empty()) {
@@ -212,10 +313,11 @@ void StatisticsPropagator::TryExecuteAggregates(
   if (aggr.expressions.empty()) {
     return;
   }
-  // check if all aggregates are COUNT(*), MIN or MAX
+  // check if all aggregates are COUNT, SUM, MIN or MAX
   std::vector<idx_t> count_star_idxs;
-  std::vector<MinMaxColumnInfo> min_max_columns;
+  std::vector<AggregatedColumnInfo> min_max_columns;
   std::vector<std::unique_ptr<ValueComparator>> comparators;
+  std::vector<AggregatedColumnInfo> count_sum_columns;
 
   for (idx_t i = 0; i < aggr.expressions.size(); i++) {
     auto& aggr_ref = aggr.expressions[i];
@@ -237,8 +339,8 @@ void StatisticsPropagator::TryExecuteAggregates(
       if (aggr_expr.GetChildren().size() != 1) {
         return;
       }
-      MinMaxColumnInfo column_info;
-      if (!TryGetMinMaxColumnInfo(*aggr_expr.GetChildren()[0], column_info)) {
+      AggregatedColumnInfo column_info{.aggr_idx = i};
+      if (!TryGetColumnInfo(*aggr_expr.GetChildren()[0], column_info)) {
         return;
       }
       min_max_columns.push_back(column_info);
@@ -250,8 +352,23 @@ void StatisticsPropagator::TryExecuteAggregates(
       comparators.push_back(std::move(comparator));
     } else if (fun_name == "count_star") {
       count_star_idxs.push_back(i);
+    } else if (fun_name == "count" || fun_name == "sum" ||
+               fun_name == "sum_no_overflow") {
+      if (aggr_expr.IsDistinct() || aggr_expr.GetChildren().size() != 1) {
+        return;
+      }
+      const auto& child = *aggr_expr.GetChildren()[0];
+      AggregatedColumnInfo column_info{
+        .aggr_idx = i,
+        .sum_of = fun_name == "count" ? SumOf::NOTHING : SumOf::VALUES};
+      if ((column_info.sum_of == SumOf::VALUES &&
+           child.GetReturnType().IsNamed()) ||
+          !TryGetColumnOrLengthInfo(child, column_info)) {
+        return;
+      }
+      count_sum_columns.push_back(std::move(column_info));
     } else {
-      // aggregate is not count star, min or max - bail
+      // aggregate is not count, sum, min or max - bail
       return;
     }
   }
@@ -259,19 +376,16 @@ void StatisticsPropagator::TryExecuteAggregates(
   // skip any projections
   std::reference_wrapper<LogicalOperator> child_ref = *aggr.children[0];
   while (child_ref.get().type == LogicalOperatorType::LOGICAL_PROJECTION) {
+    auto& proj = downCast<LogicalProjection>(child_ref.get());
     for (auto& column_info : min_max_columns) {
-      auto& proj = downCast<LogicalProjection>(child_ref.get());
-      auto& expr = proj.GetExpression(column_info.binding);
-      MinMaxColumnInfo projection_info;
-      if (!TryGetMinMaxColumnInfo(expr, projection_info)) {
+      if (!TrySkipProjection(proj, column_info, TryGetColumnInfo)) {
         return;
       }
-      if (!IsSafeMinMaxCast(projection_info.result_type,
-                            column_info.input_type)) {
+    }
+    for (auto& column_info : count_sum_columns) {
+      if (!TrySkipProjection(proj, column_info, TryGetColumnOrLengthInfo)) {
         return;
       }
-      column_info.binding = projection_info.binding;
-      column_info.input_type = projection_info.input_type;
     }
     child_ref = *child_ref.get().children[0];
   }
@@ -292,6 +406,19 @@ void StatisticsPropagator::TryExecuteAggregates(
     // only use row group statistics if we query the whole table
     return;
   }
+  if (!count_sum_columns.empty() && get.table_filters.HasFilters()) {
+    return;
+  }
+  for (const auto& column_info : count_sum_columns) {
+    const auto entry = statistics_map.find(column_info.binding);
+    if (entry == statistics_map.end()) {
+      if (column_info.sum_of != SumOf::NOTHING) {
+        return;
+      }
+    } else if (!HasAnswer(*entry->second, column_info)) {
+      return;
+    }
+  }
 
   // we can do the rewrite! get the stats - with filters, per row group, which a
   // partial precomputation scans or skips; without, whatever partitions the
@@ -299,6 +426,7 @@ void StatisticsPropagator::TryExecuteAggregates(
   GetPartitionStatsInput input(get.function, get.bind_data.get());
   input.row_groups =
     get.table_filters.HasFilters() && get.function.set_partitions_to_scan;
+  D_ASSERT(count_sum_columns.empty() || !input.row_groups);
   auto partition_stats = get.function.get_partition_stats(context, input);
   if (partition_stats.empty()) {
     // no partition stats found
@@ -317,8 +445,7 @@ void StatisticsPropagator::TryExecuteAggregates(
     }
   }
 
-  std::vector<LogicalType> types;
-  std::vector<std::unique_ptr<Expression>> agg_results;
+  std::vector<std::unique_ptr<Expression>> agg_results(aggr.expressions.size());
   bool need_to_scan = false;
   std::vector<idx_t> scan_partition_indices;
   // we can keep execute eager aggregate if all partitions could be either
@@ -420,9 +547,8 @@ void StatisticsPropagator::TryExecuteAggregates(
             break;
         }
       }
-      types.push_back(agg_result.type());
-      auto expr = std::make_unique<BoundConstantExpression>(agg_result);
-      agg_results.push_back(std::move(expr));
+      agg_results[min_max_columns[agg_idx].aggr_idx] =
+        std::make_unique<BoundConstantExpression>(agg_result);
     }
   }
   if (!count_star_idxs.empty()) {
@@ -436,14 +562,24 @@ void StatisticsPropagator::TryExecuteAggregates(
       count += stats.count;
     }
     for (const auto count_star_idx : count_star_idxs) {
-      auto count_result = std::make_unique<BoundConstantExpression>(
+      agg_results[count_star_idx] = std::make_unique<BoundConstantExpression>(
         Value::BIGINT(NumericCast<int64_t>(count)));
-      agg_results.emplace(
-        agg_results.begin() + NumericCast<int64_t>(count_star_idx),
-        std::move(count_result));
-      types.insert(types.begin() + NumericCast<int64_t>(count_star_idx),
-                   LogicalType::BIGINT);
     }
+  }
+  for (const auto& column_info : count_sum_columns) {
+    StorageIndex storage_index;
+    if (!get.TryGetStorageIndex(get.GetColumnIndex(column_info.binding),
+                                storage_index)) {
+      return;
+    }
+    auto result =
+      TryGetCountOrSum(partition_stats, storage_index, column_info,
+                       aggr.expressions[column_info.aggr_idx]->GetReturnType());
+    if (!result) {
+      return;
+    }
+    agg_results[column_info.aggr_idx] =
+      std::make_unique<BoundConstantExpression>(std::move(*result));
   }
 
   if (need_to_scan) {
@@ -519,7 +655,9 @@ void StatisticsPropagator::TryExecuteAggregates(
   }
 
   // Set column names
+  std::vector<LogicalType> types;
   for (idx_t expr_idx = 0; expr_idx < agg_results.size(); expr_idx++) {
+    types.push_back(agg_results[expr_idx]->GetReturnType());
     agg_results[expr_idx]->SetAlias(aggr.expressions[expr_idx]->GetAlias());
   }
 

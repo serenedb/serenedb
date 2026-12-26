@@ -10,6 +10,10 @@ VACUUM (FLUSH_TABLE) rr;
 statement ok
 INSERT INTO rr SELECT i, 'b' || i FROM generate_series(300000, 300099) g(i);
 
+statement ok
+SET disabled_optimizers = 'statistics_propagation';
+
+
 query
 SELECT count(*) AS n, sum(id) AS s FROM rr;
 ----

@@ -146,7 +146,8 @@ std::shared_ptr<ColumnPatch::Chunk> MergeChunk(const duckdb::LogicalType& type,
     chunk->stats = old->stats.Copy();
   }
   const duckdb::Vector added{values, values_at, values_at + rows.size()};
-  chunk->stats.Merge(ChunkStatistics(type, added, rows.size()));
+  chunk->stats.Merge(ChunkStatistics(type, added, rows.size()),
+                     duckdb::StatsMergeType::EXPAND_BOUNDS);
   chunk->bytes = ChunkBytes(*chunk);
   return chunk;
 }
@@ -624,14 +625,14 @@ void ColumnPatch::MergeStats(uint64_t first, uint64_t last,
     }
     if (group_row >= first &&
         group_row + (uint64_t{1} << kGroupRowShift) <= last) {
-      stats.Merge(it->second->stats);
+      stats.Merge(it->second->stats, duckdb::StatsMergeType::EXPAND_BOUNDS);
       continue;
     }
     for (size_t c = 0; c < kGroupChunks; ++c) {
       const auto& chunk = it->second->chunks[c];
       const uint64_t chunk_row = group_row + (uint64_t{c} << kChunkShift);
       if (chunk && chunk_row < last && chunk_row + kChunkRows > first) {
-        stats.Merge(chunk->stats);
+        stats.Merge(chunk->stats, duckdb::StatsMergeType::EXPAND_BOUNDS);
       }
     }
   }

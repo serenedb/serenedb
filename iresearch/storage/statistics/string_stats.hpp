@@ -19,7 +19,6 @@
 #include "iresearch/common/enums/filter_propagate_result.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/types/string_type.hpp"
-#include "iresearch/storage/statistics/stats_merge_type.hpp"
 
 namespace duckdb {
 
@@ -89,8 +88,6 @@ struct StringStats {
   static uint32_t MaxStringLength(const BaseStatistics& stats);
   //! Returns the minimum string length if it is known
   static optional_idx MinStringLength(const BaseStatistics& stats);
-  //! Returns the total string length if known
-  static optional_idx TotalStringLength(const BaseStatistics& stats);
   //! Whether or not the strings can contain unicode
   static bool CanContainUnicode(const BaseStatistics& stats);
   //! Returns the min value
@@ -143,11 +140,9 @@ struct StringStats {
                      StringStatsType type);
   static void SetMax(BaseStatistics& stats, const string_t& value,
                      StringStatsType type);
-  static void Merge(BaseStatistics& stats, const BaseStatistics& other,
-                    StatsMergeType merge_type = StatsMergeType::MERGE_STATS);
+  static void Merge(BaseStatistics& stats, const BaseStatistics& other);
   static void Merge(BaseStatistics& stats, const StatsWriter<string_t>& other);
-  static void Merge(BaseStatistics& stats, const StringStatsData& other_data,
-                    StatsMergeType merge_type = StatsMergeType::MERGE_STATS);
+  static void Merge(BaseStatistics& stats, const StringStatsData& other_data);
   static void Verify(const BaseStatistics& stats, const Vector& vector,
                      const SelectionVector& sel, idx_t count);
   static void Copy(BaseStatistics& stats, const BaseStatistics& other);

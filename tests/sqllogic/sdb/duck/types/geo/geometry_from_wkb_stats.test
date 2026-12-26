@@ -30,7 +30,7 @@ VACUUM (FLUSH_TABLE) lines_wkb
 query
 SELECT stats(vertex_extract(ST_GeomFromWKB(wkb), 'x')) FROM lines_wkb LIMIT 1;
 ----
-{"has_no_null":false,"has_null":true}
+{"null_count":null,"value_count":0}
 
 statement ok
 CREATE TABLE poly_wkb(wkb BLOB);
@@ -46,7 +46,7 @@ VACUUM (FLUSH_TABLE) poly_wkb
 query
 SELECT stats(vertex_extract(ST_GeomFromWKB(wkb), 'x')) FROM poly_wkb LIMIT 1;
 ----
-{"has_no_null":false,"has_null":true}
+{"null_count":null,"value_count":0}
 
 # A single point type is detected, so vertex extraction is NOT folded away (a point can produce a valid ordinate).
 statement ok
@@ -64,7 +64,7 @@ VACUUM (FLUSH_TABLE) pts_wkb
 query
 SELECT stats(vertex_extract(ST_GeomFromWKB(wkb), 'x')) FROM pts_wkb LIMIT 1;
 ----
-{"has_no_null":true,"has_null":true}
+{"null_count":null,"value_count":null}
 
 # The ZM flags in the header are detected too: a column of plain XY points has no Z ordinate, so 'z' folds to NULL
 
@@ -72,7 +72,7 @@ SELECT stats(vertex_extract(ST_GeomFromWKB(wkb), 'x')) FROM pts_wkb LIMIT 1;
 query
 SELECT stats(vertex_extract(ST_GeomFromWKB(wkb), 'z')) FROM pts_wkb LIMIT 1;
 ----
-{"has_no_null":false,"has_null":true}
+{"null_count":null,"value_count":0}
 
 # ... whereas a column of POINT Z carries a Z ordinate, so 'z' is not folded.
 statement ok
@@ -90,7 +90,7 @@ VACUUM (FLUSH_TABLE) pts_z_wkb
 query
 SELECT stats(vertex_extract(ST_GeomFromWKB(wkb), 'z')) FROM pts_z_wkb LIMIT 1;
 ----
-{"has_no_null":true,"has_null":true}
+{"null_count":null,"value_count":null}
 
 # When several geometry types are present the headers of the min/max blob differ, so the type set falls back to unknown
 # and nothing can be folded, even though a non-point type is in the mix.
@@ -110,7 +110,7 @@ VACUUM (FLUSH_TABLE) mixed_wkb
 query
 SELECT stats(vertex_extract(ST_GeomFromWKB(wkb), 'x')) FROM mixed_wkb LIMIT 1;
 ----
-{"has_no_null":true,"has_null":true}
+{"null_count":null,"value_count":null}
 
 # Big-endian WKB (byte order 0x00) is handled too
 statement ok
@@ -141,7 +141,7 @@ true	false
 query
 SELECT stats(vertex_extract(ST_GeomFromWKB(wkb), 'x')) FROM be_lines_wkb LIMIT 1;
 ----
-{"has_no_null":false,"has_null":true}
+{"null_count":null,"value_count":0}
 
 # A structurally valid but truncated (bodyless) LINESTRING header is too short to be a valid geometry
 statement ok
@@ -165,7 +165,7 @@ VACUUM (FLUSH_TABLE) empty_ls_wkb
 query
 SELECT stats(vertex_extract(ST_GeomFromWKB(wkb), 'x')) FROM empty_ls_wkb LIMIT 1;
 ----
-{"has_no_null":false,"has_null":true}
+{"null_count":null,"value_count":0}
 
 # The truncation check uses the true min length over every row, not the lexicographic min's prefix length.
 # Here the truncated 6-byte blob sorts AFTER the valid one, so it is not the min blob - yet min_string_length
@@ -220,4 +220,4 @@ SELECT vertex_extract(ST_GeomFromWKB(wkb), 'm') FROM ewkb_point_m;
 query
 SELECT stats(vertex_extract(ST_GeomFromWKB(wkb), 'z')) FROM ewkb_point_m LIMIT 1;
 ----
-{"has_no_null":false,"has_null":true}
+{"null_count":null,"value_count":0}

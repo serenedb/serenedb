@@ -113,14 +113,12 @@ void CheckColumnRanges(const ColumnMeta& meta, uint64_t data_size) {
 
 void ReadColumns(duckdb::BinaryDeserializer& in, uint64_t size,
                  SegmentMeta& meta) {
-  in.ReadOptionalList(
-    kSegColumns, "columns",
-    [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
-      list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
-        CheckColumnRanges(meta.columns.emplace_back(DeserializeColumnMeta(obj)),
-                          size);
-      });
-    });
+  in.ReadOptionalObjects(kSegColumns, "columns", meta.columns,
+                         [&](duckdb::BinaryDeserializer& obj) {
+                           auto column = DeserializeColumnMeta(obj);
+                           CheckColumnRanges(column, size);
+                           return column;
+                         });
   in.ReadOptionalList(
     kSegRowGroupStarts, "row_group_starts",
     [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
@@ -253,27 +251,19 @@ void ReadIndex(duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream,
     kSegTerms, "terms", [&](duckdb::BinaryDeserializer& terms) {
       meta.terms = term_dict::ReadTerms(terms, stream, files.Size(kIdxFile));
     });
-  in.ReadOptionalList(
-    kSegNorms, "norms",
-    [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
-      list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
-        meta.norms.push_back(DeserializeNormColumn(obj, files.Size(kNrmFile)));
-      });
+  in.ReadOptionalObjects(
+    kSegNorms, "norms", meta.norms, [&](duckdb::BinaryDeserializer& obj) {
+      return DeserializeNormColumn(obj, files.Size(kNrmFile));
     });
 #ifndef IRESEARCH_NO_VECTOR
-  in.ReadOptionalList(
-    kSegHnsw, "hnsw",
-    [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
-      list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
-        meta.hnsw.push_back(ReadHnsw(obj, files.Size(kIdxFile)));
-      });
-    });
-  in.ReadOptionalList(
-    kSegIvf, "ivf", [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
-      list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
-        meta.ivf.push_back(ReadIvf(obj, files.Size(kIdxFile)));
-      });
-    });
+  in.ReadOptionalObjects(kSegHnsw, "hnsw", meta.hnsw,
+                         [&](duckdb::BinaryDeserializer& obj) {
+                           return ReadHnsw(obj, files.Size(kIdxFile));
+                         });
+  in.ReadOptionalObjects(kSegIvf, "ivf", meta.ivf,
+                         [&](duckdb::BinaryDeserializer& obj) {
+                           return ReadIvf(obj, files.Size(kIdxFile));
+                         });
 #endif
 }
 
@@ -372,10 +362,11 @@ SegmentMeta ParseSegmentMeta(const SegmentFiles& files, std::string_view bytes,
 }
 
 duckdb::MemoryStream WriteSegment(FileTracker& tracker,
-                                  format_utils::MetaWriter parts) {
+                                  format_utils::MetaWriter parts,
+                                  compression::Method method) {
   auto body = format_utils::Serialized(parts);
   auto out = format_utils::PrepareOutput(tracker, kSegFile);
-  format_utils::PackMeta(*out, body);
+  format_utils::PackMeta(*out, body, method);
   out->Write(absl::little_endian::FromHost32(out->Checksum()));
   const auto size = out->Position();
   tracker.Closed(kSegFile, size, out->Close());

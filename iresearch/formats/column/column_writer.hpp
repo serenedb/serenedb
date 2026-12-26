@@ -233,7 +233,7 @@ class ColumnWriter final {
 
   bool Compress(const duckdb::LogicalType& type, const WriteRows& rows,
                 duckdb::CompressionType method, codecs::ColumnTuning& tuning,
-                std::vector<ColumnBlockMeta>& sink);
+                std::vector<ColumnBlockMeta>& sink, bool has_sum = false);
 
   bool Enabled(duckdb::CompressionType method,
                const duckdb::LogicalType& type) const noexcept;

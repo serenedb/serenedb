@@ -742,12 +742,14 @@ ParquetStatisticsUtils::TransformColumnStatistics(
   // null count is generic
   if (row_group_stats) {
     row_group_stats->Set(StatsInfo::CAN_HAVE_NULL_AND_VALID_VALUES);
-    if (parquet_stats.__isset.null_count && parquet_stats.null_count == 0) {
-      row_group_stats->Set(StatsInfo::CANNOT_HAVE_NULL_VALUES);
+    const auto rows = column_chunk.meta_data.num_values;
+    if (const auto nulls = parquet_stats.null_count;
+        parquet_stats.__isset.null_count && nulls >= 0 && nulls <= rows) {
+      row_group_stats->SetCounts(static_cast<idx_t>(nulls),
+                                 static_cast<idx_t>(rows - nulls));
     }
-    if (parquet_stats.__isset.null_count &&
-        parquet_stats.null_count == column_chunk.meta_data.num_values) {
-      row_group_stats->Set(StatsInfo::CANNOT_HAVE_VALID_VALUES);
+    if (schema.max_repeat != 0) {
+      row_group_stats->ResetAdditiveStatistics();
     }
   }
   return row_group_stats;

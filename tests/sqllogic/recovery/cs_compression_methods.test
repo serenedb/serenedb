@@ -17,6 +17,10 @@ statement ok
 CREATE INDEX cs_unc_idx ON cs_unc USING inverted(txt cs_eng)
   INCLUDE (pk, v included (compression = 'uncompressed'));
 
+statement ok
+SET disabled_optimizers = 'statistics_propagation';
+
+
 query
 SELECT count(*) AS n, sum(v) AS s FROM cs_unc_idx;
 ----
@@ -272,6 +276,11 @@ SELECT 1;
 
 # Post-restart: rerun the same aggregate per codec. Any divergence here
 # means the codec wrote bytes that don't round-trip from the `.cs` file.
+
+connection after_crash
+statement ok
+SET disabled_optimizers = 'statistics_propagation';
+
 
 connection after_crash
 query

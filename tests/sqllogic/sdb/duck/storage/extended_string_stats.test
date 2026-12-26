@@ -15,6 +15,10 @@ create table test as from (values
 	) t(s)
 	;
 
+# a merge in the background counts the lengths again, so it only happens where the file asks for it
+statement ok
+ALTER TABLE test SET (compaction_interval = 0);
+
 # serened writes a table's rows out a few seconds after its last write, and its statistics before that are less
 # exact (https://github.com/serenedb/serenedb/issues/3745), so the file writes the table out before it reads it
 statement ok
@@ -48,6 +52,14 @@ query
 select s.total_string_length from (select stats(s) s from test limit 1)
 ----
 NULL
+
+statement ok
+VACUUM (COMPACT_TABLE) test;
+
+query
+select s.total_string_length from (select stats(s) s from test limit 1)
+----
+59
 
 # test deleting and re-inserting
 statement ok

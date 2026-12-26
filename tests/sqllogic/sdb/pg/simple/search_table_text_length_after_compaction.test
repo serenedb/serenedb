@@ -1,0 +1,47 @@
+statement ok
+CREATE TABLE sttc (id INTEGER PRIMARY KEY, payload TEXT) WITH (compaction_interval = 0)
+
+statement ok
+INSERT INTO sttc SELECT i, 'orig' || i FROM range(10, 100) r(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) sttc
+
+query
+SELECT DISTINCT (stats(payload)).total_string_length AS total FROM sttc
+----
+total
+540
+
+statement ok
+UPDATE sttc SET payload = 'longer' || id WHERE id < 20
+
+query
+SELECT DISTINCT (stats(payload)).total_string_length AS total FROM sttc
+----
+total
+NULL
+
+statement ok
+INSERT INTO sttc SELECT i, 'orig' || i FROM range(100, 200) r(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) sttc
+
+statement ok
+VACUUM (COMPACT_TABLE) sttc
+
+query
+SELECT DISTINCT (stats(payload)).total_string_length AS total FROM sttc
+----
+total
+1260
+
+query
+SELECT sum(octet_length(payload)) AS total FROM sttc
+----
+total
+1260
+
+statement ok
+DROP TABLE sttc

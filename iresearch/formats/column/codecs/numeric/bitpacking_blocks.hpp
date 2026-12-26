@@ -35,6 +35,7 @@
 
 #include "iresearch/formats/column/codecs/numeric/numeric_kernels.hpp"
 #include "iresearch/formats/column/codecs/numeric/numeric_layout.hpp"
+#include "iresearch/utils/cpu_features.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 
 namespace irs::codecs::numeric {
@@ -109,6 +110,36 @@ BlockBounds<V> BoundsOf(const V* values, size_t count) noexcept {
     hi = std::max(hi, static_cast<Ordered>(values[i]));
   }
   return {static_cast<V>(lo), static_cast<V>(hi)};
+}
+
+template<typename V>
+struct BlockMeasure {
+  BlockBounds<V> bounds;
+  uint32_t changes = 0;
+};
+
+template<bool kSigned, typename V>
+BlockMeasure<V> MeasureBlock(const V* values, size_t count) noexcept {
+  using Ordered = std::conditional_t<kSigned, std::make_signed_t<V>, V>;
+  using Count = std::conditional_t<sizeof(V) == 1, uint16_t, V>;
+  const bool one_value =
+    values[0] == values[count - 1] &&
+    std::memcmp(values, values + 1, (count - 1) * sizeof(V)) == 0;
+  if (one_value) {
+    return {.bounds = {values[0], values[0]}};
+  }
+  return WithAvx512([&]() IRS_FORCE_INLINE -> BlockMeasure<V> {
+    auto lo = static_cast<Ordered>(values[0]);
+    auto hi = lo;
+    Count changes = 0;
+    for (size_t i = 1; i < count; ++i) {
+      lo = std::min(lo, static_cast<Ordered>(values[i]));
+      hi = std::max(hi, static_cast<Ordered>(values[i]));
+      changes += values[i] != values[i - 1];
+    }
+    return {.bounds = {static_cast<V>(lo), static_cast<V>(hi)},
+            .changes = static_cast<uint32_t>(changes)};
+  });
 }
 
 template<typename V>

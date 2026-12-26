@@ -244,6 +244,10 @@ db error: ERROR: 'optimize_top_k' expects a scorer function call, got 'bm25'
 HINT: Use e.g. 'tfidf()' or 'bm25(1.2, 0.75)'
 
 
+statement ok
+SET disabled_optimizers = 'statistics_propagation';
+
+
 query
 SELECT count(*), sum(id) FROM sc_on;
 ----

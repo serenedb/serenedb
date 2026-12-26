@@ -261,18 +261,7 @@ bool NumericStats::IsConstant(const BaseStatistics& stats) {
       "IsConstant() called on statistics that does not have min and max");
   }
   return VisitPhysicalType(stats.GetType().InternalType(), [&]<typename T>() {
-    const auto min = GetMinUnsafe<T>(stats);
-    const auto max = GetMaxUnsafe<T>(stats);
-    if (GreaterThan::Operation(max, min)) {
-      return false;
-    }
-    if constexpr (std::is_floating_point_v<T>) {
-      // -0.0 == 0.0, so a zero range is only constant if both bounds have the
-      // same sign
-      return min != T(0) || std::signbit(min) == std::signbit(max);
-    } else {
-      return true;
-    }
+    return IsConstant(GetMinUnsafe<T>(stats), GetMaxUnsafe<T>(stats));
   });
 }
 
@@ -599,6 +588,13 @@ child_list_t<Value> NumericStats::ToStruct(const BaseStatistics& stats) {
   if (NumericStats::HasMinMax(stats)) {
     result.emplace_back("min", NumericStats::MinOrNull(stats));
     result.emplace_back("max", NumericStats::MaxOrNull(stats));
+  }
+  const auto& type = stats.GetType();
+  if (const auto sum = stats.Sum(); sum && BaseStatistics::CanHaveSum(type)) {
+    result.emplace_back("sum", type.id() == LogicalTypeId::DECIMAL
+                                 ? Value::DECIMAL(*sum, DecimalType::MaxWidth(),
+                                                  DecimalType::GetScale(type))
+                                 : Value::HUGEINT(*sum));
   }
   return result;
 }

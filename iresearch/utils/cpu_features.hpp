@@ -74,6 +74,16 @@ CpuFeatures DetectCpuFeatures(const long* startup_stack) noexcept;
 
 inline bool HasAvx512() noexcept { return gCpuFeatures.avx512; }
 
+template<typename F>
+IRS_TARGET_AVX512 auto CallAvx512(const F& f) {
+  return f();
+}
+
+template<typename F>
+auto WithAvx512(const F& f) {
+  return HasAvx512() ? CallAvx512(f) : f();
+}
+
 inline bool HasAvx512Vbmi2() noexcept { return gCpuFeatures.avx512_vbmi2; }
 
 inline bool HasAvx512Vpopcntdq() noexcept {

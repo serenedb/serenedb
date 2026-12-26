@@ -1,0 +1,720 @@
+statement ok
+CREATE TABLE sto (i1 TINYINT, i2 SMALLINT, i4 INTEGER, i8 BIGINT, i16 HUGEINT, u1 UTINYINT, u2 USMALLINT, u4 UINTEGER, u8 UBIGINT,
+    d4 DECIMAL(4,1), d9 DECIMAL(9,2), d18 DECIMAL(18,3), d38 DECIMAL(38,4))
+  WITH (compaction_interval = 0)
+
+statement ok
+INSERT INTO sto SELECT i % 256 - 128, i % 65536 - 32768, i * 100000 - 77, i * 1000000000000 - 5, i::HUGEINT * 1000000000000000000000,
+    i % 256, i % 65536, i * 400000, 18446744073709551615 - i, (i % 1000) / 10.0, i / 100.0, i / 1000.0, i * 1.5
+  FROM range(1, 5001) r(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) sto
+
+statement ok
+INSERT INTO sto SELECT i % 256 - 128, i % 65536 - 32768, i * 100000 - 77, i * 1000000000000 - 5, i::HUGEINT * 1000000000000000000000,
+    i % 256, i % 65536, i * 400000, 18446744073709551615 - i, (i % 1000) / 10.0, i / 100.0, i / 1000.0, i * 1.5
+  FROM range(5001, 9001) r(i)
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(i1), sum(i2), sum(i4), sum(i8), sum(i16) FROM sto
+----
+QUERY PLAN
+COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT sum(i1), sum(i2), sum(i4), sum(i8), sum(i16) FROM sto
+----
+sum	sum	sum	sum	sum
+-8780	-254407500	4050449307000	40504499999999955000	40504500000000000000000000000
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(u1), sum(u2), sum(u4), sum(u8) FROM sto
+----
+QUERY PLAN
+COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT sum(u1), sum(u2), sum(u4), sum(u8) FROM sto
+----
+sum	sum	sum	sum
+1143220	40504500	16201800000000	166020696663385924030500
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(d4), sum(d9), sum(d18), sum(d38) FROM sto
+----
+QUERY PLAN
+COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT sum(d4), sum(d9), sum(d18), sum(d38) FROM sto
+----
+sum	sum	sum	sum
+449550.0	405045.00	40504.500	60756750.0000
+
+query
+SELECT pg_typeof(sum(i1)), pg_typeof(sum(i8)), pg_typeof(sum(u8)), pg_typeof(sum(d9)), pg_typeof(avg(i4)), pg_typeof(count(i4)) FROM sto
+----
+pg_typeof	pg_typeof	pg_typeof	pg_typeof	pg_typeof	pg_typeof
+numeric	numeric	numeric	numeric	double precision	bigint
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*), avg(i4), min(i4), sum(i4 + 1), sum(i4 + 2), max(i4), count(i4), sum(i4), sum(i4) FROM sto
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: "count_star(), \\"/\\"(CAST(#1 AS DOUBLE), CAST(#8 AS DOUBLE)), min(i4), \\"+\\"(#3, \\"*\\"(CAST(#9 AS HUGEINT), CAST(1 AS HUGEINT))), \\"+\\"(#4, \\"*\\"(CAST(#10 AS HUGEINT), CAST(2 AS HUGEINT))), max(i4), count(i4), sum(i4), sum(i4)"
+  COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT count(*), avg(i4), min(i4), sum(i4 + 1), sum(i4 + 2), max(i4), count(i4), sum(i4), sum(i4) FROM sto
+----
+count	avg	min	sum	sum	max	count	sum	sum
+9000	450049923	99923	4050449316000	4050449325000	899999923	9000	4050449307000	4050449307000
+
+statement ok
+SET disabled_optimizers = 'statistics_propagation'
+
+query
+SELECT sum(i1), sum(i2), sum(i4), sum(i8), sum(i16) FROM sto
+----
+sum	sum	sum	sum	sum
+-8780	-254407500	4050449307000	40504499999999955000	40504500000000000000000000000
+
+query
+SELECT sum(u1), sum(u2), sum(u4), sum(u8) FROM sto
+----
+sum	sum	sum	sum
+1143220	40504500	16201800000000	166020696663385924030500
+
+query
+SELECT sum(d4), sum(d9), sum(d18), sum(d38) FROM sto
+----
+sum	sum	sum	sum
+449550.0	405045.00	40504.500	60756750.0000
+
+query
+SELECT pg_typeof(sum(i1)), pg_typeof(sum(i8)), pg_typeof(sum(u8)), pg_typeof(sum(d9)), pg_typeof(avg(i4)), pg_typeof(count(i4)) FROM sto
+----
+pg_typeof	pg_typeof	pg_typeof	pg_typeof	pg_typeof	pg_typeof
+numeric	numeric	numeric	numeric	double precision	bigint
+
+query
+SELECT count(*), avg(i4), min(i4), sum(i4 + 1), sum(i4 + 2), max(i4), count(i4), sum(i4), sum(i4) FROM sto
+----
+count	avg	min	sum	sum	max	count	sum	sum
+9000	450049923	99923	4050449316000	4050449325000	899999923	9000	4050449307000	4050449307000
+
+statement ok
+RESET disabled_optimizers
+
+statement ok
+CREATE TABLE sto_edge (k INTEGER, lo BIGINT, hi BIGINT, both_ends BIGINT, u UBIGINT, same SMALLINT, small SMALLINT, h HUGEINT, big HUGEINT, n NUMERIC, runs NUMERIC, r BIGINT, rn BIGINT) WITH (compaction_interval = 0)
+
+statement ok
+INSERT INTO sto_edge SELECT i, -9223372036854775808, 9223372036854775807, CASE WHEN i % 2 = 0 THEN -9223372036854775808 ELSE 9223372036854775807 END, 18446744073709551615, -7,
+    CASE WHEN i % 1000 = 0 THEN 1 ELSE 0 END, i::HUGEINT * i - 5000, 100000000000000000000000000000000000000, i / 8.0 - 100, (i // 1000) % 9 + 0.5, hash(i)::HUGEINT - 9223372036854775808::HUGEINT,
+    CASE WHEN hash(i) % 3 <> 0 THEN hash(i)::HUGEINT - 9223372036854775808::HUGEINT END
+  FROM range(0, 200000) r(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) sto_edge
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(lo), sum(hi), sum(both_ends), sum(u), sum(same), sum(small), sum(h), sum(n), sum(runs), sum(r), sum(rn), count(rn) FROM sto_edge
+----
+QUERY PLAN
+COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT sum(lo), sum(hi), sum(both_ends), sum(u), sum(same), sum(small), sum(h), sum(n), sum(runs), sum(r), sum(rn), count(rn) FROM sto_edge
+----
+sum	sum	sum	sum	sum	sum	sum	sum	sum	sum	sum	count
+-1844674407370955161600000	1844674407370955161400000	-100000	3689348814741910323000000	-1400000	200	2666645666700000	2479987500.0000000000	893000.0000000000	63010397522915010664	-964135962172892721545	133517
+
+statement ok
+SET disabled_optimizers = 'statistics_propagation'
+
+query
+SELECT sum(lo), sum(hi), sum(both_ends), sum(u), sum(same), sum(small), sum(h), sum(n), sum(runs), sum(r), sum(rn), count(rn) FROM sto_edge
+----
+sum	sum	sum	sum	sum	sum	sum	sum	sum	sum	sum	count
+-1844674407370955161600000	1844674407370955161400000	-100000	3689348814741910323000000	-1400000	200	2666645666700000	2479987500.0000000000	893000.0000000000	63010397522915010664	-964135962172892721545	133517
+
+statement ok
+RESET disabled_optimizers
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(big) FROM sto_edge
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum(#0)
+  IRESEARCH_SCAN (est=200000) Table: sto_edge; Projections: big
+
+query error
+SELECT sum(big) FROM sto_edge
+----
+db error: ERROR: Overflow in HUGEINT multiplication: 100000000000000000000000000000000000000 * <slt:ignore>
+
+
+statement ok
+CREATE TABLE sto_null (k INTEGER, n INTEGER, b BIGINT, x NUMERIC, rare SMALLINT, late INTEGER, none INTEGER, signed_x NUMERIC, wide HUGEINT, t TEXT, ts TIMESTAMP, o BOOLEAN, f DOUBLE, u UUID, l INTEGER[]) WITH (compaction_interval = 0)
+
+statement ok
+INSERT INTO sto_null SELECT i, CASE WHEN i % 10 <> 0 THEN i END, CASE WHEN i % 2 = 0 THEN i * 1000000007 END, CASE WHEN i % 3 = 0 THEN i / 4.0 END, CASE WHEN i % 100 = 0 THEN i % 1000 END, CASE WHEN i >= 3000 THEN i END, NULL,
+    CASE WHEN i % 4 <> 0 THEN i / 8.0 - 300 END, CASE WHEN i >= 10 AND i % 3 <> 0 THEN (i - 3000)::HUGEINT * 100000000000000000000000 END, CASE WHEN i % 4 <> 0 THEN 'text of row ' || i END, CASE WHEN i % 5 <> 0 THEN TIMESTAMP '2026-01-01' + INTERVAL (i) SECOND END, CASE WHEN i % 6 <> 0 THEN i % 2 = 0 END, CASE WHEN i % 7 <> 0 THEN i / 2.0 END,
+    CASE WHEN i % 8 <> 0 THEN ('00000000-0000-0000-0000-' || lpad(i::TEXT, 12, '0'))::UUID END, CASE WHEN i % 9 <> 0 THEN [i, NULL] END
+  FROM range(0, 5000) r(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) sto_null
+
+statement ok
+INSERT INTO sto_null SELECT i, CASE WHEN i % 10 <> 0 THEN i END, CASE WHEN i % 2 = 0 THEN i * 1000000007 END, CASE WHEN i % 3 = 0 THEN i / 4.0 END, CASE WHEN i % 100 = 0 THEN i % 1000 END, CASE WHEN i >= 3000 THEN i END, NULL,
+    CASE WHEN i % 4 <> 0 THEN i / 8.0 - 300 END, CASE WHEN i >= 10 AND i % 3 <> 0 THEN (i - 3000)::HUGEINT * 100000000000000000000000 END, CASE WHEN i % 4 <> 0 THEN 'text of row ' || i END, CASE WHEN i % 5 <> 0 THEN TIMESTAMP '2026-01-01' + INTERVAL (i) SECOND END, CASE WHEN i % 6 <> 0 THEN i % 2 = 0 END, CASE WHEN i % 7 <> 0 THEN i / 2.0 END,
+    CASE WHEN i % 8 <> 0 THEN ('00000000-0000-0000-0000-' || lpad(i::TEXT, 12, '0'))::UUID END, CASE WHEN i % 9 <> 0 THEN [i, NULL] END
+  FROM range(5000, 7000) r(i)
+
+query
+EXPLAIN (FORMAT compact) SELECT count(n), sum(n), avg(n), sum(n + 10), sum(b), avg(x), sum(rare), count(rare), sum(late), sum(none), count(none), avg(none), sum(signed_x), count(signed_x), sum(wide), count(wide) FROM sto_null
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: "count(n), sum(n), \\"/\\"(CAST(#2 AS DOUBLE), CAST(#16 AS DOUBLE)), \\"+\\"(#3, \\"*\\"(CAST(#19 AS HUGEINT), CAST(10 AS HUGEINT))), sum(b), \\"/\\"(CAST(#5 AS DOUBLE), CAST(#17 AS DOUBLE)), sum(rare), count(rare), sum(late), sum(none), count(none), \\"/\\"(CAST(#11 AS DOUBLE), CAST(#18 AS DOUBLE)), sum(signed_x), count(signed_x), sum(wide), count(wide)"
+  COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT count(n), sum(n), avg(n), sum(n + 10), sum(b), avg(x), sum(rare), count(rare), sum(late), sum(none), count(none), avg(none), sum(signed_x), count(signed_x), sum(wide), count(wide) FROM sto_null
+----
+count	sum	avg	sum	sum	avg	sum	count	sum	sum	count	avg	sum	count	sum	count
+6300	22050000	3500	22113000	12246500085725500	874.875	31500	70	19998000	NULL	0	NULL	721875.0000000000	5250	234864000000000000000000000000	4660
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*), count(k), count(t), count(ts), count(o), count(f), count(u), min(k), max(ts) FROM sto_null
+----
+QUERY PLAN
+COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT count(*), count(k), count(t), count(ts), count(o), count(f), count(u), min(k), max(ts) FROM sto_null
+----
+count	count	count	count	count	count	count	min	max
+7000	7000	5250	5600	5833	6000	6125	0	2026-01-01 01:56:39
+
+statement ok
+SET disabled_optimizers = 'statistics_propagation'
+
+query
+SELECT count(n), sum(n), avg(n), sum(n + 10), sum(b), avg(x), sum(rare), count(rare), sum(late), sum(none), count(none), avg(none), sum(signed_x), count(signed_x), sum(wide), count(wide) FROM sto_null
+----
+count	sum	avg	sum	sum	avg	sum	count	sum	sum	count	avg	sum	count	sum	count
+6300	22050000	3500	22113000	12246500085725500	874.875	31500	70	19998000	NULL	0	NULL	721875.0000000000	5250	234864000000000000000000000000	4660
+
+query
+SELECT count(*), count(k), count(t), count(ts), count(o), count(f), count(u), min(k), max(ts) FROM sto_null
+----
+count	count	count	count	count	count	count	min	max
+7000	7000	5250	5600	5833	6000	6125	0	2026-01-01 01:56:39
+
+statement ok
+RESET disabled_optimizers
+
+query
+EXPLAIN (FORMAT compact) SELECT count(l) FROM sto_null
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
+  IRESEARCH_SCAN (est=7000) Table: sto_null; Projections: l
+
+query
+SELECT count(l) FROM sto_null
+----
+count
+6222
+
+query
+EXPLAIN (FORMAT compact) SELECT count(t), max(t) FROM sto_null
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0), max(#0)
+  IRESEARCH_SCAN (est=7000) Table: sto_null; Projections: t
+
+query
+SELECT count(t), max(t) FROM sto_null
+----
+count	max
+5250	text of row 999
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(n), count(DISTINCT k % 7) FROM sto_null
+----
+QUERY PLAN
+CTE (est=1) CTE Name: __aggregate_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=7000) Table: sto_null; Projections: n, k
+  CROSS_PRODUCT
+    UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+      PROJECTION (est=7000) Projections: n
+        CTE_SCAN (est=7000) CTE Index: 7
+    UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+      PROJECTION (est=3500) Projections: 42
+        PERFECT_HASH_GROUP_BY (est=3500) Groups: #0
+          PROJECTION (est=7000) Projections: CAST((k % 7) AS TINYINT)
+            CTE_SCAN (est=7000) CTE Index: 7
+
+query
+SELECT sum(n), count(DISTINCT k % 7) FROM sto_null
+----
+sum	count
+22050000	7
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(DISTINCT n) FROM sto_null
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+  PROJECTION (est=3500) Projections: CAST(#0 AS INTEGER)
+    PERFECT_HASH_GROUP_BY (est=3500) Groups: #0
+      PROJECTION (est=7000) Projections: CAST(n AS SMALLINT)
+        IRESEARCH_SCAN (est=7000) Table: sto_null; Projections: n
+
+query
+SELECT sum(DISTINCT n) FROM sto_null
+----
+sum
+22050000
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(n) FILTER (WHERE k > 10) FROM sto_null
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0) FILTER (WHERE #1) Filter: #1
+  PROJECTION (est=7000) Projections: n, (k > 10)
+    IRESEARCH_SCAN (est=7000) Table: sto_null; Projections: k, n
+
+query
+SELECT sum(n) FILTER (WHERE k > 10) FROM sto_null
+----
+sum
+22049955
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(n) FROM sto_null WHERE k > 6990
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+  IRESEARCH_SCAN (est=1400) Table: sto_null; Projections: n; Column Filter: (k > 6990)
+
+query
+SELECT sum(n) FROM sto_null WHERE k > 6990
+----
+sum
+62955
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(f), sum(n) FROM sto_null
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum(#0), sum_no_overflow(#1)
+  IRESEARCH_SCAN (est=7000) Table: sto_null; Projections: f, n
+
+query
+SELECT sum(f), sum(n) FROM sto_null
+----
+sum	sum
+10500000	22050000
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(-n) FROM sto_null
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+  PROJECTION (est=7000) Projections: -(n)
+    IRESEARCH_SCAN (est=7000) Table: sto_null; Projections: n
+
+query
+SELECT sum(-n) FROM sto_null
+----
+sum
+-22050000
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(n * 2) FROM sto_null
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+  PROJECTION (est=7000) Projections: (n * 2)
+    IRESEARCH_SCAN (est=7000) Table: sto_null; Projections: n
+
+query
+SELECT sum(n * 2) FROM sto_null
+----
+sum
+44100000
+
+query
+EXPLAIN (FORMAT compact) SELECT k % 2 AS g, sum(n) FROM sto_null GROUP BY g ORDER BY g
+----
+QUERY PLAN
+PROJECTION (est=3500) Projections: CAST(#0 AS INTEGER), CAST(#1 AS HUGEINT)
+  ORDER_BY (est=3500) Order By: g ASC
+    PROJECTION (est=3500) Projections: #0, CAST(sum(n) AS INTEGER)
+      PERFECT_HASH_GROUP_BY (est=3500) Groups: #0; Aggregates: sum_no_overflow(#1)
+        PROJECTION (est=7000) Projections: CAST(g AS TINYINT), n
+          IRESEARCH_SCAN (est=7000) Table: sto_null; Projections: k, n
+
+query
+SELECT k % 2 AS g, sum(n) FROM sto_null GROUP BY g ORDER BY g
+----
+g	sum
+0	9800000
+1	12250000
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(n) FROM sto_null WHERE k >= 0
+----
+QUERY PLAN
+COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT sum(n) FROM sto_null WHERE k >= 0
+----
+sum
+22050000
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(n) AS total FROM sto_null HAVING sum(n) > 1000
+----
+QUERY PLAN
+FILTER (est=0) Expression: (sum(n) > 1000)
+  COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT sum(n) AS total FROM sto_null HAVING sum(n) > 1000
+----
+total
+22050000
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(n) AS total FROM sto_null HAVING count(n) < 10
+----
+QUERY PLAN
+PROJECTION (est=0) Projections: #1
+  FILTER (est=0) Expression: (count(n) < 10)
+    COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT sum(n) AS total FROM sto_null HAVING count(n) < 10
+----
+total
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(n) - (SELECT sum(late) FROM sto_null) AS diff FROM sto_null
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: diff
+  CROSS_PRODUCT
+    COLUMN_DATA_SCAN (est=1)
+    COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT sum(n) - (SELECT sum(late) FROM sto_null) AS diff FROM sto_null
+----
+diff
+2052000
+
+statement ok
+CREATE VIEW sto_view AS SELECT n AS amount, t AS name FROM sto_null
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(amount), avg(amount), count(name) FROM sto_view
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: "sum(amount), \\"/\\"(CAST(#1 AS DOUBLE), CAST(#3 AS DOUBLE)), count(name)"
+  COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT sum(amount), avg(amount), count(name) FROM sto_view
+----
+sum	avg	count
+22050000	3500	5250
+
+query
+EXPLAIN (FORMAT compact) WITH c AS (SELECT n, b FROM sto_null) SELECT sum(b), avg(n) FROM c
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: "sum(b), \\"/\\"(CAST(#1 AS DOUBLE), CAST(#2 AS DOUBLE))"
+  COLUMN_DATA_SCAN (est=1)
+
+query
+WITH c AS (SELECT n, b FROM sto_null) SELECT sum(b), avg(n) FROM c
+----
+sum	avg
+12246500085725500	3500
+
+statement ok
+CREATE DOMAIN sto_amount AS INTEGER CHECK (VALUE >= 0)
+
+statement ok
+CREATE DOMAIN sto_label AS TEXT
+
+statement ok
+CREATE TABLE sto_types (k INTEGER, big BIGNUM, huge_text BIGNUM, yes BOOLEAN, r REAL, f DOUBLE, uh UHUGEINT, vec INTEGER[64], pair STRUCT(x INTEGER, name TEXT), spent INTERVAL, at TIME, day DATE, price MONEY, amount sto_amount, label sto_label)
+  WITH (compaction_interval = 0)
+
+statement ok
+INSERT INTO sto_types SELECT i, i::BIGNUM, repeat('9', 40)::BIGNUM, i % 3 = 0, i / 4.0, i / 2.0, i, list_resize([i::INTEGER], 64, 1)::INTEGER[64], {'x': i::INTEGER, 'name': 'n' || i}, to_seconds(i), TIME '10:00:00', DATE '2026-01-01' + i::INTEGER, (i / 4.0)::MONEY, i::INTEGER, 'label ' || i
+  FROM range(0, 3000) r(i)
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(big)::TEXT FROM sto_types
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: CAST(sum(big) AS VARCHAR)
+  UNGROUPED_AGGREGATE (est=1) Aggregates: sum(#0)
+    IRESEARCH_SCAN (est=3000) Table: sto_types; Projections: big
+
+query
+SELECT sum(big)::TEXT, sum(huge_text)::TEXT, count(big), count(huge_text) FROM sto_types
+----
+sum	sum	count	count
+4498500	29999999999999999999999999999999999999997000	3000	3000
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(yes), sum(r), sum(f), avg(r), avg(f) FROM sto_types
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: "sum(yes), sum(CAST(r AS DOUBLE)), sum(f), \\"/\\"(#1, CAST(#3 AS DOUBLE)), \\"/\\"(#2, CAST(#3 AS DOUBLE))"
+  UNGROUPED_AGGREGATE (est=1) Aggregates: sum(#0), sum(#1), sum(#2), count_star()
+    PROJECTION (est=3000) Projections: yes, CAST(r AS DOUBLE), f
+      IRESEARCH_SCAN (est=3000) Table: sto_types; Projections: yes, r, f
+
+query
+SELECT sum(yes), sum(r), sum(f), avg(r), avg(f) FROM sto_types
+----
+sum	sum	sum	avg	avg
+1000	1124625	2249250	374.875	749.75
+
+query
+EXPLAIN (FORMAT compact) SELECT count(big), count(yes), count(r), count(f), count(uh), count(vec), count(pair), count(spent), count(at), count(day) FROM sto_types
+----
+QUERY PLAN
+COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT count(big), count(yes), count(r), count(f), count(uh), count(vec), count(pair), count(spent), count(at), count(day) FROM sto_types
+----
+count	count	count	count	count	count	count	count	count	count
+3000	3000	3000	3000	3000	3000	3000	3000	3000	3000
+
+query
+SELECT sum(vec[1]), sum(vec[64]), sum(pair.x), count(pair.name) FROM sto_types
+----
+sum	sum	sum	count
+4498500	3000	4498500	3000
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(uh)::TEXT FROM sto_types
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: CAST(sum(CAST(uh AS DOUBLE)) AS VARCHAR)
+  UNGROUPED_AGGREGATE (est=1) Aggregates: sum(#0)
+    PROJECTION (est=3000) Projections: CAST(uh AS DOUBLE)
+      IRESEARCH_SCAN (est=3000) Table: sto_types; Projections: uh
+
+query
+SELECT sum(uh)::TEXT FROM sto_types
+----
+sum
+4498500
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(price), avg(price), count(price) FROM sto_types
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: "sum(price), \\"/\\"(#1, CAST(#2 AS DOUBLE)), count(price)"
+  UNGROUPED_AGGREGATE (est=1) Aggregates: sum(#0), sum(#1), count_star()
+    PROJECTION (est=3000) Projections: price, CAST(price AS DOUBLE)
+      IRESEARCH_SCAN (est=3000) Table: sto_types; Projections: price
+
+query
+SELECT sum(price), pg_typeof(sum(price)), avg(price), count(price) FROM sto_types
+----
+sum	pg_typeof	avg	count
+$1,124,625.00	money	374.875	3000
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(amount), avg(amount), count(amount), sum(length(label)), avg(octet_length(label)), count(label) FROM sto_types
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: "sum(CAST(amount AS INTEGER)), \\"/\\"(CAST(#1 AS DOUBLE), CAST(#6 AS DOUBLE)), count(amount), sum(length(CAST(label AS VARCHAR))), \\"/\\"(CAST(#4 AS DOUBLE), CAST(#7 AS DOUBLE)), count(label)"
+  COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT sum(amount), avg(amount), count(amount), sum(length(label)), avg(octet_length(label)), count(label) FROM sto_types
+----
+sum	avg	count	sum	avg	count
+4498500	1499.5	3000	28890	9.63	3000
+
+statement ok
+VACUUM (FLUSH_TABLE) sto_types
+
+statement ok
+INSERT INTO sto_types (k, big) VALUES (3000, repeat('9', 160000)::BIGNUM), (3001, NULL)
+
+query
+SELECT length(sum(big)::TEXT), right(sum(big)::TEXT, 7), count(big), sum(yes), sum(f), sum(vec[1]), sum(pair.x) FROM sto_types
+----
+length	right	count	sum	sum	sum	sum
+160001	4498499	3001	1000	2249250	4498500	4498500
+
+query
+SELECT count(*) FROM sto_types WHERE pair.x = 2999
+----
+count
+1
+
+statement ok
+DELETE FROM sto_types WHERE k = 3000
+
+statement ok
+VACUUM (FLUSH_TABLE) sto_types
+
+statement ok
+VACUUM (COMPACT_TABLE) sto_types
+
+query
+SELECT sum(big)::TEXT, count(big), sum(k), sum(yes), sum(f), sum(vec[1]), sum(pair.x), sum(price), sum(amount), sum(length(label)) FROM sto_types
+----
+sum	count	sum	sum	sum	sum	sum	sum	sum	sum
+4498500	3000	4501501	1000	2249250	4498500	4498500	$1,124,625.00	4498500	28890
+
+statement ok
+CREATE TABLE sto_bounds (a HUGEINT, b NUMERIC, c HUGEINT, d NUMERIC, none HUGEINT) WITH (compaction_interval = 0)
+
+statement ok
+INSERT INTO sto_bounds VALUES (5, 1.5, -5, -1.5, NULL), (7, 2.5, -7, -2.5, NULL), (NULL, NULL, NULL, NULL, NULL)
+
+query
+EXPLAIN (FORMAT compact) SELECT min(a), max(a), sum(a), min(b), max(b), sum(b), min(c), max(c), sum(c), min(d), max(d), sum(d), min(none), sum(none), count(none) FROM sto_bounds
+----
+QUERY PLAN
+COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT min(a), max(a), sum(a), min(b), max(b), sum(b), min(c), max(c), sum(c), min(d), max(d), sum(d), min(none), sum(none), count(none) FROM sto_bounds
+----
+min	max	sum	min	max	sum	min	max	sum	min	max	sum	min	sum	count
+5	7	12	1.5000000000	2.5000000000	4.0000000000	-7	-5	-12	-2.5000000000	-1.5000000000	-4.0000000000	NULL	NULL	0
+
+query
+SELECT stats(a)::VARCHAR AS a, stats(CASE WHEN a > 5 THEN a ELSE c END)::VARCHAR AS either, stats(coalesce(a, c))::VARCHAR AS first FROM sto_bounds LIMIT 1
+----
+a	either	first
+{'max': 7, 'min': 5, 'null_count': 1, 'sum': 12, 'value_count': 2}	{'max': 7, 'min': -7, 'null_count': NULL, 'value_count': NULL}	{'max': 7, 'min': -7, 'null_count': NULL, 'value_count': NULL}
+
+query
+SELECT stats(a)::VARCHAR AS a FROM sto_bounds WHERE a > 5
+----
+a
+{'max': 7, 'min': 5, 'null_count': 0, 'value_count': NULL}
+
+statement ok
+DROP TABLE sto_bounds
+
+statement ok
+CREATE TABLE sto_money (price MONEY) WITH (compaction_interval = 0)
+
+statement ok
+INSERT INTO sto_money VALUES ('1.25'), ('2.50'), (NULL)
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(price) FROM sto_money
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum(#0)
+  IRESEARCH_SCAN (est=3) Table: sto_money; Projections: price
+
+query
+SELECT sum(price), pg_typeof(sum(price)) FROM sto_money
+----
+sum	pg_typeof
+$3.75	money
+
+query
+EXPLAIN (FORMAT compact) SELECT count(price) FROM sto_money
+----
+QUERY PLAN
+COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT count(price) FROM sto_money
+----
+count
+2
+
+query
+SELECT sum(price::NUMERIC), count(price::NUMERIC) FROM sto_money
+----
+sum	count
+3.7500000000	2
+
+statement ok
+VACUUM (FLUSH_TABLE) sto_money
+
+query
+SELECT sum(price) FROM sto_money
+----
+sum
+$3.75
+
+statement ok
+INSERT INTO sto_money VALUES ('92233720368547758.07'), ('92233720368547758.07')
+
+statement error
+SELECT sum(price) FROM sto_money
+----
+db error: ERROR: money out of range
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sto_money
+
+statement error
+SELECT sum(price) FROM sto_money
+----
+db error: ERROR: money out of range
+
+
+statement error
+CREATE TABLE sto_money_sum AS SELECT sum(price) AS total FROM sto_money
+----
+db error: ERROR: money out of range
+
+
+query
+SELECT sum(price::NUMERIC) FROM sto_money
+----
+sum
+184467440737095519.8900000000
+
+statement ok
+DROP TABLE sto_money
+
+statement ok
+DROP TABLE sto_types
+
+statement ok
+DROP DOMAIN sto_amount
+
+statement ok
+DROP DOMAIN sto_label
+
+statement ok
+DROP TABLE sto
+
+statement ok
+DROP TABLE sto_edge
+
+statement ok
+DROP VIEW sto_view
+
+statement ok
+DROP TABLE sto_null

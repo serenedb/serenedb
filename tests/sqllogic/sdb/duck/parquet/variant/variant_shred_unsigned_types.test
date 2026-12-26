@@ -35,6 +35,6 @@ t
 query
 select stats(obj.field1) from '${__TEST_DIR__}/${type}_variant.parquet' limit 1;
 ----
-{"has_no_null":true,"has_null":true,"shredding_state":"INCONSISTENT"}
+{"null_count":null,"shredding_state":"INCONSISTENT","value_count":null}
 
 endloop

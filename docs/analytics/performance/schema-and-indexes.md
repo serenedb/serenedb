@@ -99,6 +99,8 @@ For the order of an index and a load, see [Performance](../../search/visibility-
 
 SereneDB keeps a [zonemap](https://en.wikipedia.org/wiki/Block_Range_Index), also called a min-max index, for the columns of every [general-purpose data type](../../reference/sql/types/index.md#general-purpose-data-types). A zonemap holds the smallest and largest value of each block of rows. Filters in scans and some aggregations use them. With a condition such as `WHERE column1 = 123`, a scan skips every block whose range can't contain the value: a block with values from 1000 to 2000 is skipped for `= 123` and for `< 400`.
 
+With its smallest and largest value a block keeps its number of `NULL`s and, for integers and `DECIMAL`s, the exact sum of its values, or for texts and `BLOB`s the sum of their lengths in bytes. `count`, `sum`, `avg`, `min` and `max` of a whole table, and `sum` and `avg` of the `octet_length` of its texts, use these [without reading the column](../../search/visibility-and-maintenance.md#performance).
+
 ### The effect of ordering on zonemaps
 
 Zonemaps work best on ordered columns. In the worst case, a column holds a random number in each row, every block spans nearly the whole range of values, and SereneDB can skip almost none of them. If queries filter selectively on some columns, insert the data sorted by those columns. A partial order still helps. Timestamp columns are often ordered already, since rows tend to arrive in time order.

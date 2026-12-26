@@ -14,51 +14,59 @@
 #include <absl/base/internal/endian.h>
 
 #include <limits>
+#include <optional>
 #include <type_traits>
 
 #include "iresearch/common/types/string_type.hpp"
+#include "iresearch/common/types/validity_range.hpp"
+#include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/main/error_manager.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/geometry_stats.hpp"
 #include "iresearch/storage/statistics/numeric_stats.hpp"
+#include "iresearch/storage/statistics/numeric_sum.hpp"
 #include "iresearch/storage/statistics/string_stats.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
 
 struct BaseStatsWriter {
-  void SetHasNull() { has_null = true; }
-  void SetHasValid() { has_valid = true; }
+  void AddNulls(idx_t count = 1) { null_count += count; }
+  void AddValues(idx_t count = 1) { value_count += count; }
 
-  bool HasStats() const { return has_null || has_valid; }
+  bool HasStats() const { return null_count != 0 || value_count != 0; }
 
-  bool AnyValid() const { return has_valid; }
+  bool AnyValid() const { return value_count != 0; }
 
   void ClearBase() {
-    has_null = false;
-    has_valid = false;
+    null_count = 0;
+    value_count = 0;
   }
 
-  void MergeBase(BaseStatistics& other) const {
-    if (has_null) {
-      other.SetHasNullFast();
-    }
-    if (has_valid) {
-      other.SetHasNoNullFast();
-    }
+  void MergeBase(BaseStatistics& other,
+                 std::optional<hugeint_t> sum = std::nullopt) const {
+    other.AddCounts(null_count, value_count, sum);
   }
 
  private:
-  bool has_null = false;
-  bool has_valid = false;
+  idx_t null_count = 0;
+  idx_t value_count = 0;
 };
 
 template<typename T>
 struct StatsWriter : public BaseStatsWriter {
-  explicit StatsWriter() { Clear(); }
+  explicit StatsWriter(bool has_sum = false) {
+    if (has_sum) {
+      sum = 0;
+    }
+    Clear();
+  }
 
   inline void Clear() {
     ClearBase();
+    if (sum) {
+      sum = 0;
+    }
     if constexpr (std::is_floating_point_v<T>) {
       min = std::numeric_limits<T>::quiet_NaN();
     } else {
@@ -68,16 +76,37 @@ struct StatsWriter : public BaseStatsWriter {
   }
 
   void Update(T new_value) {
-    SetHasValid();
+    AddValues();
     UpdateMinMax(new_value);
+  }
+
+  void AddRows(const T* values, const ValidityMask& validity, idx_t from,
+               idx_t to) {
+    const auto valid = CountValid(validity, from, to);
+    AddValues(valid);
+    AddNulls(to - from - valid);
+    if constexpr (SUMMABLE<T>) {
+      const auto part =
+        sum ? SumOfValues(values, validity, from, to) : std::nullopt;
+      if (!part || !Hugeint::TryAddInPlace(*sum, *part)) {
+        sum.reset();
+      }
+    }
+  }
+
+  void AddRows(const Vector& rows) {
+    AddRows(FlatVector::GetData<T>(rows), FlatVector::Validity(rows), 0,
+            rows.size());
   }
 
   void UpdateMinMax(T new_value) {
     NumericStats::UpdateValue(new_value, min, max);
   }
 
+  bool IsConstant() const { return NumericStats::IsConstant(min, max); }
+
   void Merge(BaseStatistics& target) const {
-    MergeBase(target);
+    MergeBase(target, sum);
     if (AnyValid()) {
       target.UpdateNumericStats<T>(min);
       target.UpdateNumericStats<T>(max);
@@ -85,6 +114,7 @@ struct StatsWriter : public BaseStatsWriter {
   }
 
  private:
+  std::optional<hugeint_t> sum;
   T min;
   T max;
 };
@@ -133,6 +163,7 @@ struct StatsWriter<string_t> : public BaseStatsWriter {
 
   inline void Clear() {
     ClearBase();
+    total_string_length = 0;
     if (is_geometry) {
       geometry_stats.SetEmpty();
     } else {
@@ -142,12 +173,11 @@ struct StatsWriter<string_t> : public BaseStatsWriter {
       has_unicode = false;
       max_string_length = 0;
       min_string_length = StringStatsData::MAXIMUM_MIN_STRING_LENGTH;
-      total_string_length = 0;
     }
   }
 
   inline void Update(const string_t& value) {
-    SetHasValid();
+    AddValues();
     if (is_geometry) {
       geometry_stats.Update(value);
       return;
@@ -207,12 +237,12 @@ struct StatsWriter<string_t> : public BaseStatsWriter {
       Update(value);
       return;
     }
-    SetHasValid();
+    AddValues();
     total_string_length += value.GetSize();
   }
 
   void Merge(BaseStatistics& other) const {
-    MergeBase(other);
+    MergeBase(other, Hugeint::Convert(total_string_length));
     if (is_geometry) {
       GeometryStats::GetDataUnsafe(other).Merge(geometry_stats);
     } else {

@@ -49,11 +49,10 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 # only nulls, so no min/max
-# serened's stats() returns a VARIANT, which it sends to the client as JSON, so its booleans are false and true
 query
-select s.has_no_null from (select s.fully_shredded.child_stats.stats s from (select stats(col) s from tbl limit 1));
+select s.value_count from (select s.fully_shredded.child_stats.stats s from (select stats(col) s from tbl limit 1));
 ----
-false
+0
 
 query
 select count(*) from tbl where col is null
@@ -64,9 +63,9 @@ select count(*) from tbl where col is null
 # the column holds only NULLs, so its lists have no elements, and serened, as DuckDB 2.0.1, finds no NULL among them;
 # DuckDB's test skips this record
 query
-select s.has_null from (select s.fully_shredded.child_stats.stats s from (select stats(col) s from tbl limit 1));
+select s.null_count from (select s.fully_shredded.child_stats.stats s from (select stats(col) s from tbl limit 1));
 ----
-false
+0
 
 # -------------------------- Shred 'tbl' on INTEGER[] --------------------------
 

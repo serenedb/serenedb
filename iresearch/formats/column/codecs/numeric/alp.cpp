@@ -785,11 +785,9 @@ class AlpCompressionState {
       FlushSegment();
     }
 
-    if (_nulls_idx) {
-      _stats_writer.SetHasNull();
-    }
+    _stats_writer.AddNulls(_nulls_idx);
+    _stats_writer.AddValues(_vector_idx - _nulls_idx);
     if (_vector_idx != _nulls_idx) {
-      _stats_writer.SetHasValid();
       for (idx_t i = 0; i < _vector_idx; ++i) {
         _stats_writer.UpdateMinMax(_input_vector[i]);
       }

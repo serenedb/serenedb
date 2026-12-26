@@ -671,40 +671,29 @@ bool TopNWindowElimination::CanOptimize(LogicalOperator& op) {
       return false;
   }
 
-  auto& left = BoundComparisonExpression::LeftMutable(filter_comparison);
-  if (left->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
+  ColumnBinding row_number;
+  if (!ExtractSingleBinding(
+        &BoundComparisonExpression::LeftMutable(filter_comparison), row_number,
+        true)) {
     return false;
   }
-  VisitExpression(&left);
 
   std::reference_wrapper<LogicalOperator> child = *filter.children[0];
   while (child.get().type == LogicalOperatorType::LOGICAL_PROJECTION) {
     auto& projection = child.get().Cast<LogicalProjection>();
-    if (column_references.size() != 1) {
-      column_references.clear();
+    D_ASSERT(row_number.table_index == projection.table_index);
+    if (!ExtractSingleBinding(&projection.expressions[row_number.column_index],
+                              row_number, true)) {
       return false;
     }
-
-    const auto current_column_ref = column_references.begin()->first;
-    column_references.clear();
-    D_ASSERT(current_column_ref.table_index == projection.table_index);
-    VisitExpression(&projection.expressions[current_column_ref.column_index]);
-
     child = *child.get().children[0];
   }
-
-  if (column_references.size() != 1) {
-    column_references.clear();
-    return false;
-  }
-  const auto filter_col_idx = column_references.begin()->first.table_index;
-  column_references.clear();
 
   if (child.get().type != LogicalOperatorType::LOGICAL_WINDOW) {
     return false;
   }
   const auto& window = child.get().Cast<LogicalWindow>();
-  if (window.window_index != filter_col_idx) {
+  if (window.window_index != row_number.table_index) {
     return false;
   }
   const auto& first_window_expr =

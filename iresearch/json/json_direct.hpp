@@ -393,6 +393,11 @@ public:
 	}
 	[[gnu::noinline]] bool OtherShape(simdjson::ondemand::value &value, simdjson::ondemand::json_type type,
 	                                  JsonShape &shape);
+	[[gnu::always_inline]] bool Accepts(simdjson::ondemand::value &value) {
+		JSONCheckVisitor checker;
+		return ABSL_PREDICT_TRUE(!value.visit(checker)) ||
+		       parser.ParseValue(value, value.raw_json_token().data(), document_end);
+	}
 	bool Fail(std::string message);
 	bool FailExpected(const char *expected, simdjson::ondemand::value &value);
 	const JSONNode *ErrorNode(std::string_view text);

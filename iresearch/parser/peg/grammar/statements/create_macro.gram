@@ -12,11 +12,16 @@ ScalarMacroDefinition <- Expression
 TableMacroDefinition <- 'TABLE' SelectStatementInternal
 
 MacroParameters <- List(MacroParameter)
-MacroParameter <- NamedParameter / DefaultParameter / ModeParameter / SimpleParameter
+MacroParameter <- NamedParameter / DefaultParameter / ParameterSignature
 DefaultParameter <- ParameterSignature ParameterDefault Expression
-ParameterSignature <- ModeParameter / SimpleParameter
+ParameterSignature <- NameModeParameter / ModeParameter / PlainParameter
 ParameterDefault <- 'DEFAULT' / '='
-ModeParameter <- FuncArgMode TypeFuncName Type?
+NameModeParameter <- TypeFuncName FuncArgMode Type
+ModeParameter <- FuncArgMode PlainParameter
+PlainParameter <- TypedParameter / LoneParameter / SimpleParameter
+TypedParameter <- TypeOrName Type
+LoneParameter <- TypeOrName
+TypeOrName <- Type
 SimpleParameter <- TypeFuncName Type?
 
 FunctionResult <- ReturnsTable / ReturnsSet / ReturnsType
@@ -40,7 +45,7 @@ FunctionDecorator <-
 VolatilityClause <- 'IMMUTABLE' / 'STABLE' / 'VOLATILE'
 StrictClause <- 'STRICT' / ('RETURNS' 'NULL' 'ON' 'NULL' 'INPUT')
 NotStrictClause <- 'CALLED' 'ON' 'NULL' 'INPUT'
-LanguageClause <- 'LANGUAGE' Identifier
+LanguageClause <- 'LANGUAGE' ColIdOrString
 SecurityClause <- 'EXTERNAL'? 'SECURITY' SecurityRole
 SecurityRole <- 'DEFINER' / 'INVOKER'
 CostClause <- 'COST' NumberLiteral

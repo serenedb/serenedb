@@ -40,9 +40,7 @@ ColumnType DescribeColumnType(const duckdb::LogicalType& type) {
   const auto* element = &type;
   while (element->id() != TypeId::MAP && irs::pg::IsArrayDimension(*element)) {
     ++ndims;
-    element = element->id() == TypeId::LIST
-                ? &duckdb::ListType::GetChildType(*element)
-                : &duckdb::ArrayType::GetChildType(*element);
+    element = &duckdb::ListOrArrayChildType(*element);
   }
   ColumnType result{.oid = info.oid,
                     .typmod = info.typmod,

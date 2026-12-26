@@ -1,0 +1,26 @@
+statement ok
+SET threads = 4
+
+query
+SELECT count(*) AS groups, count(DISTINCT g) AS different_groups, sum(c) AS counted_rows
+FROM (
+  SELECT i // 100 AS g, count(*) AS c
+  FROM (SELECT unnest(generate_series(0, 1499999)) AS i)
+  GROUP BY g
+  HAVING count(*) > 0
+)
+----
+groups	different_groups	counted_rows
+15000	15000	1500000
+
+query
+SELECT CASE WHEN i < 1200000 THEN i // 100 ELSE 20000 + (i - 1200000) // 3000 END AS g, count(*) AS c
+FROM (SELECT unnest(generate_series(0, 1499999)) AS i)
+GROUP BY g
+ORDER BY c DESC, g
+LIMIT 3
+----
+g	c
+20000	3000
+20001	3000
+20002	3000

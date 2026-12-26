@@ -161,12 +161,14 @@ bool SelectNode::Equals(const QueryNode* other_p) const {
 
 std::unique_ptr<QueryNode> SelectNode::Copy() const {
   auto result = std::make_unique<SelectNode>();
+  result->select_list.reserve(select_list.size());
   for (auto& child : select_list) {
     result->select_list.push_back(child->Copy());
   }
   result->from_table = from_table ? from_table->Copy() : nullptr;
   result->where_clause = where_clause ? where_clause->Copy() : nullptr;
   // groups
+  result->groups.group_expressions.reserve(groups.group_expressions.size());
   for (auto& group : groups.group_expressions) {
     result->groups.group_expressions.push_back(group->Copy());
   }

@@ -91,7 +91,7 @@ class BlockStream {
   static constexpr uint32_t kWarmBlocks = 32;
   static constexpr uint32_t kFirstWindow = 4;
   static constexpr uint32_t kLastWindow =
-    duckdb::InputFile::MAX_HINT / duckdb::PageResidency::PAGE_SIZE;
+    duckdb::InputFile::MAX_HINT / duckdb::PageResidency::kPageSize;
 
   static void FetchLines(const TermReaderImpl& field, uint32_t block) noexcept {
     constexpr uint64_t kLine = 64;
@@ -101,7 +101,7 @@ class BlockStream {
     }
     const uint64_t begin = field.BlockOffset(block);
     const uint64_t end = std::min(field.BlockOffset(block + 1),
-                                  begin + duckdb::PageResidency::PAGE_SIZE);
+                                  begin + duckdb::PageResidency::kPageSize);
     for (uint64_t at = begin; at < end; at += kLine) {
       __builtin_prefetch(base + at, 0, 2);
     }
@@ -111,7 +111,7 @@ class BlockStream {
     const uint64_t offset = field.BlockOffset(block);
     const uint64_t size = field.BlockOffset(block + 1) - offset;
     const uint64_t touched =
-      std::min<uint64_t>(size, duckdb::PageResidency::PAGE_SIZE);
+      std::min<uint64_t>(size, duckdb::PageResidency::kPageSize);
     if (block >= _warm.from && block < _warm.to &&
         duckdb::PageResidency::Epoch() == _warm.epoch) {
       _warm.read += touched;

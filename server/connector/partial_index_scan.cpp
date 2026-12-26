@@ -80,12 +80,17 @@ void FilterPartialIndexScan(duckdb::ClientContext& context,
 }  // namespace
 
 void FilterPartialIndexScans(duckdb::ClientContext& context,
-                             duckdb::LogicalOperator& plan) {
-  for (auto& child : plan.children) {
-    FilterPartialIndexScans(context, *child);
-    if (child->type == duckdb::LogicalOperatorType::LOGICAL_GET) {
-      FilterPartialIndexScan(context, child);
-    }
+                             std::unique_ptr<duckdb::LogicalOperator>& plan) {
+  const auto type = plan->type;
+  if (type == duckdb::LogicalOperatorType::LOGICAL_PREPARE ||
+      type == duckdb::LogicalOperatorType::LOGICAL_EXECUTE) {
+    return;
+  }
+  for (auto& child : plan->children) {
+    FilterPartialIndexScans(context, child);
+  }
+  if (type == duckdb::LogicalOperatorType::LOGICAL_GET) {
+    FilterPartialIndexScan(context, plan);
   }
 }
 

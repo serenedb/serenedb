@@ -20,45 +20,6 @@
 
 namespace duckdb {
 
-//! The ConstantFoldingExpressionMatcher matches on any scalar expression (i.e.
-//! Expression::IsFoldable is true)
-class ConstantFoldingExpressionMatcher : public FoldableConstantMatcher {
- public:
-  explicit ConstantFoldingExpressionMatcher(ExpressionRewriter& rewriter)
-    : rewriter(rewriter) {}
-
-  bool Match(
-    Expression& expr,
-    std::vector<std::reference_wrapper<Expression>>& bindings) override {
-    // we also do not match on ConstantExpressions, because we cannot fold those
-    // any further
-    if (expr.GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
-      return false;
-    }
-    if (rewriter.ChildNotFoldable() || !expr.IsFoldable()) {
-      rewriter.MarkNotFoldable();
-      return false;
-    }
-    return FoldableConstantMatcher::Match(expr, bindings);
-  }
-  bool CanMatch(ExpressionClass expression_class,
-                ExpressionType expression_type,
-                optional_ptr<const Identifier> function_name) const override {
-    return expression_type != ExpressionType::VALUE_CONSTANT &&
-           FoldableConstantMatcher::CanMatch(expression_class, expression_type,
-                                             function_name);
-  }
-
- private:
-  ExpressionRewriter& rewriter;
-};
-
-ConstantFoldingRule::ConstantFoldingRule(ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
-  auto op = std::make_unique<ConstantFoldingExpressionMatcher>(rewriter);
-  root = std::move(op);
-}
-
 static bool EvaluatesEveryChild(const Expression& expr) {
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::BOUND_FUNCTION:
@@ -76,14 +37,13 @@ static bool EvaluatesEveryChild(const Expression& expr) {
 }
 
 std::unique_ptr<Expression> ConstantFoldingRule::Apply(
-  LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  ExpressionRewriter& rewriter, LogicalOperator& op,
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& root = bindings[0].get();
-  // the root is a scalar expression that we have to fold
-  D_ASSERT(root.IsFoldable() &&
-           root.GetExpressionType() != ExpressionType::VALUE_CONSTANT);
-
+  if (rewriter.ChildNotFoldable() || !root.IsFoldable()) {
+    rewriter.MarkNotFoldable();
+    return nullptr;
+  }
   if (rewriter.ChildThrows() && EvaluatesEveryChild(root)) {
     rewriter.MarkThrows();
     return nullptr;
@@ -91,7 +51,7 @@ std::unique_ptr<Expression> ConstantFoldingRule::Apply(
   // use an ExpressionExecutor to execute the expression
   Value result_value;
   auto fold_result =
-    ExpressionExecutor::EvaluateFoldable(GetContext(), root, result_value);
+    ExpressionExecutor::EvaluateFoldable(rewriter.context, root, result_value);
   if (fold_result == ExpressionExecutor::FoldResult::THROWS) {
     rewriter.MarkThrows();
   }

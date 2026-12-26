@@ -89,11 +89,6 @@ void CheckNamesIn(const Change& change, const Object& object,
   }
 }
 
-void RefuseOwnName(const CatalogView& view, Object another) {
-  another.header.oid ^= 1;
-  CheckNewNames(view, another);
-}
-
 void Reown(Header& header, Oid before, Oid after) {
   ReplaceOwner(header.grants, before, after);
   for (auto& part : header.parts) {
@@ -135,7 +130,7 @@ void Rename(Change& change, const Object& object, std::string new_name) {
   if (set == NameSet::Functions || set == NameSet::Dictionaries) {
     CheckNamesIn(change, renamed, view.Get(view.SchemaOf(object)));
   } else if (renamed.header.name == object.header.name) {
-    RefuseOwnName(view, object);
+    ThrowHasThisName(view, object);
   }
   change.PutNamed(std::move(renamed));
 }

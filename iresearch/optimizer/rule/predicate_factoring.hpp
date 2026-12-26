@@ -17,14 +17,25 @@ namespace duckdb {
 
 //! The Predicate Factoring rule extracts predicates on a common column from
 //! disjunctive or conjunctive clauses
-class PredicateFactoringRule : public Rule {
+class PredicateFactoringRule final : public Rule {
  public:
-  explicit PredicateFactoringRule(ExpressionRewriter& rewriter);
+  constexpr PredicateFactoringRule() : Rule{kPattern} {}
 
-  std::unique_ptr<Expression> Apply(
-    LogicalOperator& op,
-    std::vector<std::reference_wrapper<Expression>>& bindings,
-    bool& changes_made, bool is_root) override;
+  std::unique_ptr<Expression> Apply(ExpressionRewriter& rewriter,
+                                    LogicalOperator& op,
+                                    ExpressionBindings& bindings,
+                                    bool& changes_made,
+                                    bool is_root) const final;
+
+ private:
+  static constexpr ExpressionPattern kPart[] = {
+    {.classes = Classes(ExpressionClass::BOUND_CONJUNCTION)},
+  };
+  static constexpr ExpressionPattern kPattern{
+    .classes = Classes(ExpressionClass::BOUND_CONJUNCTION),
+    .children = kPart,
+    .match = ExpressionPattern::Children::SomeInAnyOrder,
+  };
 };
 
 }  // namespace duckdb

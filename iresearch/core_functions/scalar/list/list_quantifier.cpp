@@ -38,7 +38,10 @@ LogicalType BindQuantifierLambda(ClientContext&,
 }
 
 std::string QuantifierToString(FunctionToStringInput& input) {
-  return input.GetChild(1).Cast<BoundLambdaExpression>().LambdaExpr()->ToString();
+  return input.GetChild(1)
+    .Cast<BoundLambdaExpression>()
+    .LambdaExpr()
+    ->ToString();
 }
 
 ScalarFunction MakeQuantifier(scalar_function_t execute) {

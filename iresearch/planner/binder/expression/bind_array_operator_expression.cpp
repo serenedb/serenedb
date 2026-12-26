@@ -24,7 +24,7 @@
 #include <iterator>
 #include <utility>
 
-#include "catalog/builtin.h"
+#include "catalog/builtin.hpp"
 #include "iresearch/core_functions/scalar/list_functions.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
@@ -83,9 +83,9 @@ bool ReadsElement(const Expression& expression, ColumnBinding element) {
   if (expression.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
     return expression.Cast<BoundColumnRefExpression>().Binding() == element;
   }
-  return ExpressionIterator::AnyChild(
-    expression,
-    [&](const Expression& child) { return ReadsElement(child, element); });
+  return ExpressionIterator::AnyChild(expression, [&](const Expression& child) {
+    return ReadsElement(child, element);
+  });
 }
 
 void ReplaceElement(std::unique_ptr<Expression>& expression,
@@ -207,12 +207,11 @@ std::unique_ptr<Expression> CallForElements(
   const bool is_any = quantifier == ArrayQuantifier::Any;
   std::vector<std::unique_ptr<Expression>> captures;
   CaptureOperands(predicate, element, captures);
-  ReplaceElement(
-    predicate, element,
-    BoundReferenceExpression{
-      Identifier{absl::StrCat(is_any ? "ANY (" : "ALL (", array->ToString(),
-                              ")")},
-      ListType::GetChildType(array->GetReturnType()), 0});
+  ReplaceElement(predicate, element,
+                 BoundReferenceExpression{
+                   Identifier{absl::StrCat(is_any ? "ANY (" : "ALL (",
+                                           array->ToString(), ")")},
+                   ListType::GetChildType(array->GetReturnType()), 0});
   std::vector<std::unique_ptr<Expression>> arguments;
   arguments.push_back(std::move(array));
   arguments.push_back(std::make_unique<BoundLambdaExpression>(
@@ -317,14 +316,13 @@ BindResult ExpressionBinder::BindExpression(ArrayOperatorExpression& expr,
       context, std::move(array),
       LogicalType::LIST(LogicalType::NormalizeType(left_type)));
   }
-  array =
-    BoundCastExpression::AddArrayCastToList(context, std::move(array));
+  array = BoundCastExpression::AddArrayCastToList(context, std::move(array));
   if (array->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
     throw ParameterNotResolvedException();
   }
   if (array->GetReturnType().id() != LogicalTypeId::LIST) {
-    throw BinderException(
-      expr, "op ANY/ALL (array) requires array on right side");
+    throw BinderException(expr,
+                          "op ANY/ALL (array) requires array on right side");
   }
 
   const auto element_type = ListType::GetChildType(array->GetReturnType());

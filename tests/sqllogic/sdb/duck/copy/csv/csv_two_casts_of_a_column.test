@@ -5,28 +5,28 @@ statement ok
 COPY (SELECT 123.45 AS c) TO '${__TEST_DIR__}/csv_two_casts.csv' (FORMAT csv, HEADER);
 
 
-query
+query rowsort
 SELECT CAST(CAST(c AS DECIMAL(9, 2)) AS TEXT) AS nested, CAST(c AS DECIMAL(9, 0)) AS output FROM read_csv('${__TEST_DIR__}/csv_two_casts.csv');
 ----
 nested	output
 123.45	123
 
 
-query
+query rowsort
 SELECT CAST(c AS DECIMAL(9, 0)) AS output, CAST(CAST(c AS DECIMAL(9, 2)) AS TEXT) AS nested FROM read_csv('${__TEST_DIR__}/csv_two_casts.csv');
 ----
 output	nested
 123	123.45
 
 
-query
+query rowsort
 SELECT CAST(round(CAST(c AS DECIMAL(9, 2)), 1) AS TEXT) AS nested, CAST(c AS DECIMAL(9, 0)) AS output FROM read_csv('${__TEST_DIR__}/csv_two_casts.csv');
 ----
 nested	output
 123.5	123
 
 
-query
+query rowsort
 SELECT CAST(TRY_CAST(c AS DECIMAL(9, 0)) AS TEXT) AS nested, CAST(c AS DECIMAL(9, 0)) AS output FROM read_csv('${__TEST_DIR__}/csv_two_casts.csv');
 ----
 nested	output
@@ -37,7 +37,7 @@ statement ok
 COPY (SELECT 7 AS c UNION ALL SELECT 8) TO '${__TEST_DIR__}/csv_two_casts_int.csv' (FORMAT csv, HEADER);
 
 
-query
+query rowsort
 SELECT CAST(CAST(c AS INTEGER) + 1 AS TEXT) AS nested, CAST(c AS TEXT) AS output FROM read_csv('${__TEST_DIR__}/csv_two_casts_int.csv');
 ----
 nested	output
@@ -45,7 +45,7 @@ nested	output
 9	8
 
 
-query
+query rowsort
 SELECT file_row_number::TEXT > '' AS nested, file_index::TEXT AS output, c::SMALLINT AS c FROM read_csv('${__TEST_DIR__}/csv_two_casts_int.csv');
 ----
 nested	output	c
@@ -57,7 +57,7 @@ statement ok
 CREATE TABLE csv_two_casts AS SELECT CAST(CAST(c AS DECIMAL(9, 2)) AS TEXT) AS nested, CAST(c AS DECIMAL(9, 0)) AS output FROM read_csv('${__TEST_DIR__}/csv_two_casts.csv');
 
 
-query
+query rowsort
 SELECT * FROM csv_two_casts;
 ----
 nested	output
@@ -68,7 +68,7 @@ statement ok
 DROP TABLE csv_two_casts;
 
 
-query
+query rowsort
 EXPLAIN (FORMAT compact) SELECT CAST(CAST(c AS SMALLINT) AS TEXT), CAST(c AS SMALLINT) FROM read_csv('${__TEST_DIR__}/csv_two_casts_int.csv');
 ----
 QUERY PLAN
@@ -76,7 +76,7 @@ PROJECTION (est=1) Projections: CAST(#0 AS VARCHAR), #0
   READ_CSV (est=1) Function: READ_CSV; Projections: c
 
 
-query
+query rowsort
 EXPLAIN (FORMAT compact) SELECT CAST(CAST(c AS TEXT) AS BYTEA), CAST(c AS SMALLINT) FROM read_csv('${__TEST_DIR__}/csv_two_casts_int.csv');
 ----
 QUERY PLAN
@@ -84,7 +84,7 @@ PROJECTION (est=1) Projections: CAST(CAST(c AS VARCHAR) AS BLOB), CAST(c AS SMAL
   READ_CSV (est=1) Function: READ_CSV; Projections: c
 
 
-query
+query rowsort
 EXPLAIN (FORMAT compact) SELECT CAST(CAST(c AS SMALLINT) + 1 AS TEXT) FROM read_csv('${__TEST_DIR__}/csv_two_casts_int.csv');
 ----
 QUERY PLAN

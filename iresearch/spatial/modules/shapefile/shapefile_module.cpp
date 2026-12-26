@@ -1,8 +1,7 @@
 #include "iresearch/common/vector/map_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/spatial/modules/shapefile/shapefile_module.hpp"
-#include "iresearch/spatial/geometry/geometry_serialization.hpp"
-#include "iresearch/spatial/geometry/sgl.hpp"
+#include "iresearch/spatial/geometry/geometry_local_state.hpp"
 #include "iresearch/spatial/spatial_types.hpp"
 #include "iresearch/spatial/util/function_builder.hpp"
 
@@ -332,12 +331,7 @@ struct ST_ReadSHP {
 			sgl::geometry geom;
 			OP::Convert(geom, shape, arena);
 
-			// Serialize into a blob
-			const auto size = Serde::GetRequiredSize(geom);
-			auto blob = StringVector::EmptyString(result, size);
-			Serde::Serialize(geom, blob.GetDataWriteable(), size);
-			blob.Finalize();
-			result_data[row] = blob;
+			result_data[row] = GeometryLocalState::Serialize(result, geom);
 		}
 	}
 

@@ -285,6 +285,7 @@ add_library(
     search/top_terms_selector_test.cpp
     search/vector_similarity_query_test.cpp
     search/verified_batch_test.cpp
+    search/wide_phrase_test.cpp
     search/wildcard_filter_test.cpp
     search/wildcard_ngram_filter_test.cpp
     storage/buffer_pool_test.cpp

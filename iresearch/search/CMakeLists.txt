@@ -17,6 +17,7 @@ target_sources(
         detail/compiled_phrase.cpp
         detail/exclusion_of.cpp
         detail/pattern_cache.cpp
+        detail/phrase_hits.cpp
         detail/row_values.cpp
         detail/term_acceptor.cpp
         detail/token_phrase.cpp

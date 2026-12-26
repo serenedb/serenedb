@@ -81,8 +81,12 @@ class PhraseBound {
 
   template<typename Slots>
   const BlockIndex* Index(Slots& slots) {
-    auto* const leaf = _source && _stored ? slots.BoundLeaf() : nullptr;
-    return leaf ? leaf->Blocks() : nullptr;
+    if constexpr (requires { slots.BoundLeaf(); }) {
+      auto* const leaf = _source && _stored ? slots.BoundLeaf() : nullptr;
+      return leaf ? leaf->Blocks() : nullptr;
+    } else {
+      return nullptr;
+    }
   }
 
   template<typename Slots>

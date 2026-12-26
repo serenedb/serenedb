@@ -690,6 +690,7 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
   auto query = std::make_unique<VariadicPhraseQuery>(
     segment, std::move(state), std::move(positions), boost, options.slop());
   query->SetStats(ctx.Record());
+  query->client = ctx.client;
   return query;
 }
 

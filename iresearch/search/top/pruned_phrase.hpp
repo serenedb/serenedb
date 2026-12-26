@@ -45,6 +45,8 @@ class PrunedPhrase : public Root {
 
   using Inputs = irs::detail::SlotsScore<Slots>;
 
+  static constexpr bool kGates = requires(Slots& slots) { slots.Gate(); };
+  static constexpr bool kBounds = requires(Slots& slots) { slots.BoundLeaf(); };
   static constexpr uint32_t kWindow = 64;
   static constexpr uint32_t kMaxInterval = 64;
   static constexpr uint32_t kPassShare = 2;
@@ -61,7 +63,9 @@ class PrunedPhrase : public Root {
       _fetcher{*args.fetcher},
       _admit{table},
       _normed{field_limits::valid(field.meta().norm)} {
-    _slots.Gate();
+    if constexpr (kGates) {
+      _slots.Gate();
+    }
   }
 
   void Run(doc_id_t min, doc_id_t max, LoserScoreCollector& collector) final {
@@ -105,26 +109,33 @@ class PrunedPhrase : public Root {
   }
 
   doc_id_t SkipBlocks(doc_id_t doc, score_t threshold) {
-    const auto* const index = _bound.Index(_slots);
-    if (!index) {
+    if constexpr (!kBounds) {
       _block_last = doc_limits::kEOF;
       return doc;
+    } else {
+      const auto* const index = _bound.Index(_slots);
+      if (!index) {
+        _block_last = doc_limits::kEOF;
+        return doc;
+      }
+      const auto first = _slots.BoundLeaf()->LeafBlock();
+      const auto b = FirstCompetitive(
+        *index, first, threshold,
+        [&](uint32_t r) { return RunScore(*index, r); },
+        [&](uint32_t k) { return _bound.Score(_slots, index->Bound(k)); });
+      if (b == first) {
+        _block_last = index->Last(b);
+        return doc;
+      }
+      if (b == index->Size()) {
+        return doc_limits::kEOF;
+      }
+      if (b >= _hint_at &&
+          (_hint_at != 0 || !_slots.BoundLeaf()->InMemory(b))) {
+        HintCompetitive(*index, b, threshold);
+      }
+      return _slots.Seek(index->Last(b - 1) + 1);
     }
-    const auto first = _slots.BoundLeaf()->LeafBlock();
-    const auto b = FirstCompetitive(
-      *index, first, threshold, [&](uint32_t r) { return RunScore(*index, r); },
-      [&](uint32_t k) { return _bound.Score(_slots, index->Bound(k)); });
-    if (b == first) {
-      _block_last = index->Last(b);
-      return doc;
-    }
-    if (b == index->Size()) {
-      return doc_limits::kEOF;
-    }
-    if (b >= _hint_at && (_hint_at != 0 || !_slots.BoundLeaf()->InMemory(b))) {
-      HintCompetitive(*index, b, threshold);
-    }
-    return _slots.Seek(index->Last(b - 1) + 1);
   }
 
   IRS_NO_INLINE void HintCompetitive(const BlockIndex& index, uint32_t b,
@@ -169,9 +180,13 @@ class PrunedPhrase : public Root {
   doc_id_t BoundFirst(doc_id_t doc, doc_id_t end,
                       LoserScoreCollector& collector, Batch& batch) {
     FlushBatch(collector, batch);
-    doc = Resolve(_slots.Gating(), [&]<bool Gating> IRS_FORCE_INLINE {
-      return Bound<Gating>(doc, end, collector);
-    });
+    if constexpr (kGates) {
+      doc = Resolve(_slots.Gating(), [&]<bool Gating> IRS_FORCE_INLINE {
+        return Bound<Gating>(doc, end, collector);
+      });
+    } else {
+      doc = Bound<false>(doc, end, collector);
+    }
     if (_seen >= kWindow) {
       if (_passed * kPassShare > _seen) {
         _interval = std::min(2 * _interval, kMaxInterval);
@@ -255,8 +270,9 @@ class PrunedPhrase : public Root {
   IRS_NO_INLINE void RaiseLeastFreq(score_t threshold) {
     if (_bound.Bounded()) {
       for (; _least_freq != kLeastFreqCap; ++_least_freq) {
-        _least_score = _bound.ScoreOf(
-          {.freq = _least_freq, .norm = _normed ? _least_freq : 1});
+        _least_score =
+          _bound.ScoreOf({.freq = _least_freq,
+                          .norm = _normed ? _slots.LeastNorm(_least_freq) : 1});
         if (_least_score > threshold) {
           return;
         }

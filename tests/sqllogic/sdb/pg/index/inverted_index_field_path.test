@@ -123,7 +123,7 @@ query
 SELECT pg_get_indexdef('fp_struct_idx'::regclass) AS def, pg_get_indexdef('fp_struct_idx'::regclass, 2, false) AS key
 ----
 def	key
-CREATE INDEX fp_struct_idx ON public.fp_struct USING inverted (id, (s.f))	(s.f)
+CREATE INDEX fp_struct_idx ON public.fp_struct USING inverted (id, ((s).f))	((s).f)
 
 query
 SELECT indkey::TEXT AS indkey, indexprs IS NULL AS no_exprs FROM pg_index WHERE indexrelid = 'fp_struct_idx'::regclass

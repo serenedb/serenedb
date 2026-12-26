@@ -169,7 +169,9 @@ Groups GroupKeys::Look(uint64_t begin, uint64_t end,
     if (!entered && !InMemory(begin, end)) {
       return Groups::Unknown;
     }
-    if (!Knows(begin, end) && paused(_attempts.looks, end)) {
+    const auto unread = FirstUnread(begin, end);
+    if (unread != end &&
+        paused(_attempts.looks, std::max(end, unread + STANDARD_VECTOR_SIZE))) {
       return Groups::Several;
     }
     if (!OneRun(begin, end)) {
@@ -219,7 +221,7 @@ GroupKeys::Proof GroupKeys::Prove(uint64_t begin, uint64_t end) const {
 }
 
 bool GroupKeys::InMemory(uint64_t begin, uint64_t end) const {
-  if (Knows(begin, end)) {
+  if (FirstUnread(begin, end) == end) {
     return true;
   }
   std::vector<duckdb::FileRange> ranges;
@@ -232,15 +234,15 @@ bool GroupKeys::InMemory(uint64_t begin, uint64_t end) const {
          });
 }
 
-bool GroupKeys::Knows(uint64_t begin, uint64_t end) const {
+uint64_t GroupKeys::FirstUnread(uint64_t begin, uint64_t end) const {
   while (begin < end) {
     const auto* window = Find(begin);
     if (!window) {
-      return false;
+      return begin;
     }
     begin = window->end;
   }
-  return true;
+  return end;
 }
 
 const GroupKeys::Window* GroupKeys::Find(uint64_t row) const {
@@ -253,7 +255,7 @@ const GroupKeys::Window* GroupKeys::Find(uint64_t row) const {
 }
 
 bool GroupKeys::OneRun(uint64_t begin, uint64_t end) {
-  if (end - begin > STANDARD_VECTOR_SIZE && !Knows(begin, end) &&
+  if (end - FirstUnread(begin, end) > STANDARD_VECTOR_SIZE &&
       !SameEnds(begin, end)) {
     _attempts.looks.Fail(_rows_before + end, STANDARD_VECTOR_SIZE);
     return false;
@@ -271,7 +273,7 @@ bool GroupKeys::OneRun(uint64_t begin, uint64_t end) {
                                duckdb::Value::NotDistinctFrom);
     if (!joined || window->NextStart(row) < std::min(end, window->end)) {
       if (read != 0) {
-        _attempts.looks.Fail(_rows_before + end, read);
+        _attempts.looks.Fail(_rows_before + window->end, read);
       }
       return false;
     }

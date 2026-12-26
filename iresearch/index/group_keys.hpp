@@ -116,7 +116,7 @@ class GroupKeys {
   KeyScan& Scan();
   const Window* Find(uint64_t row) const;
   const Window& ReadAround(uint64_t row);
-  bool Knows(uint64_t begin, uint64_t end) const;
+  uint64_t FirstUnread(uint64_t begin, uint64_t end) const;
 
   const SegmentView& _segment;
   const SummaryScope& _scope;

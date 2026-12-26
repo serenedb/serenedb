@@ -66,7 +66,7 @@ def parse_args(argv):
                          "against PostgreSQL when the run has the postgres suite; --suite postgres "
                          "--pg-regress runs only the latter")
     ap.add_argument("--es-regress", action="store_true",
-                    help="also compare Elasticsearch bulk requests on serened and Elasticsearch")
+                    help="also compare the answers of serened and Elasticsearch to the same requests")
     ap.add_argument("--biglake", action="store_true",
                     help="run the iceberg tests against Google BigLake (needs BIGLAKE_* env)")
     ap.add_argument("--long-tests", action="store_true",

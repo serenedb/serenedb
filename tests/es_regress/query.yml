@@ -1,0 +1,162 @@
+setup:
+  - do:
+      indices.create:
+        index: art
+        body:
+          mappings:
+            properties:
+              title: {type: text}
+              tag: {type: keyword}
+              views: {type: long}
+              posted: {type: date}
+  - do:
+      bulk:
+        index: art
+        body:
+          - {index: {_id: "1"}}
+          - {title: quick brown fox, tag: a, views: 5, posted: "2026-09-01"}
+          - {index: {_id: "2"}}
+          - {title: lazy dog, tag: b, views: 50}
+          - {index: {_id: "3"}}
+          - {title: quick dog, tag: a, views: 500}
+          - {index: {_id: "4"}}
+          - {title: the quick quick dog and the lazy fox, tag: c, views: 7, posted: "2026-10-01T12:30:00Z"}
+  - do: {indices.refresh: {index: art}}
+
+"Full-text queries":
+  - do: {search: {index: art, body: {query: {match: {title: dog}}}}}
+  - match: {hits.total.value: 3}
+  - do: {search: {index: art, body: {query: {match: {title: {query: lazy fox, operator: and}}}, sort: [{views: asc}]}}}
+  - match: {hits.hits.0._id: "4"}
+  - do: {search: {index: art, body: {query: {match: {title: {query: lazi, fuzziness: AUTO}}}, sort: [{views: asc}]}}}
+  - match: {hits.total.value: 2}
+  - do:
+      search: {index: art, body: {query: {match: {title: {query: quick lazy fox, minimum_should_match: 2}}}, sort: [{views: asc}]}}
+  - do: {search: {index: art, body: {query: {match_phrase: {title: quick dog}}, sort: [{views: asc}]}}}
+  - match: {hits.total.value: 2}
+  - do: {search: {index: art, body: {query: {match_phrase: {title: {query: quick fox, slop: 1}}}, sort: [{views: asc}]}}}
+  - match: {hits.hits.0._id: "1"}
+  - do: {search: {index: art, body: {query: {match_phrase_prefix: {title: quick d}}, sort: [{views: asc}]}}}
+  - do: {search: {index: art, body: {query: {multi_match: {query: lazy, fields: [title, tag]}}, sort: [{views: asc}]}}}
+  - do: {search: {index: art, body: {query: {query_string: {query: "title:lazy AND views:>10"}}, sort: [{views: asc}]}}}
+  - match: {hits.hits.0._id: "2"}
+  - do: {search: {index: art, body: {query: {simple_query_string: {query: lazy -fox, fields: [title], default_operator: and}}}}}
+  - match: {hits.hits.0._id: "2"}
+
+"Exact-value queries":
+  - do: {search: {index: art, body: {query: {term: {tag: a}}, sort: [{views: asc}]}}}
+  - match: {hits.total.value: 2}
+  - do: {search: {index: art, body: {query: {term: {title: Quick}}}}}
+  - match: {hits.total.value: 0}
+  - do: {search: {index: art, body: {query: {terms: {tag: [a, c]}}, sort: [{views: asc}]}}}
+  - match: {hits.total.value: 3}
+  - do: {search: {index: art, body: {query: {ids: {values: ["1", "3", "9"]}}, sort: [{views: asc}]}}}
+  - match: {hits.total.value: 2}
+  - do: {search: {index: art, body: {query: {exists: {field: posted}}, sort: [{views: asc}]}}}
+  - match: {hits.total.value: 2}
+  - do: {search: {index: art, body: {query: {prefix: {tag: a}}, sort: [{views: asc}]}}}
+  - do: {search: {index: art, body: {query: {wildcard: {title: "qu*k"}}, sort: [{views: asc}]}}}
+  - match: {hits.total.value: 3}
+  - do: {search: {index: art, body: {query: {regexp: {tag: "[ab]"}}, sort: [{views: asc}]}}}
+  - do: {search: {index: art, body: {query: {fuzzy: {title: quikc}}, sort: [{views: asc}]}}}
+  - do: {search: {index: art, body: {query: {match_none: {}}}}}
+  - match: {hits.total.value: 0}
+
+"Ranges":
+  - do: {search: {index: art, body: {query: {range: {views: {gte: 7, lt: 500}}}, sort: [{views: asc}]}}}
+  - match: {hits.total.value: 2}
+  - do: {search: {index: art, body: {query: {range: {posted: {gte: "2026-09-02"}}}, sort: [{views: asc}]}}}
+  - match: {hits.hits.0._id: "4"}
+  - do: {search: {index: art, body: {query: {range: {posted: {gte: now-100y, lt: now+100y}}}, sort: [{views: asc}]}}}
+  - match: {hits.total.value: 2}
+  - do: {search: {index: art, body: {query: {range: {posted: {lte: "2026-10-01||/d"}}}, sort: [{views: asc}]}}}
+  - match: {hits.total.value: 2}
+  - do: {search: {index: art, body: {query: {range: {posted: {lt: 01/10/2026, format: dd/MM/yyyy}}}, sort: [{views: asc}]}}}
+  - match: {hits.total.value: 1}
+
+"Boolean queries":
+  - do:
+      search: {index: art, body: {query: {bool: {must: [{term: {tag: a}}], should: [{match: {title: fox}}]}}}}
+  - match: {hits.hits.0._id: "1"}
+  - do:
+      search:
+        index: art
+        body: {query: {bool: {filter: {range: {views: {gt: 5}}}, must_not: [{term: {tag: b}}]}}, sort: [{views: asc}]}
+  - match: {hits.total.value: 2}
+  - do:
+      search:
+        index: art
+        body:
+          query: {bool: {should: [{term: {tag: a}}, {match: {title: fox}}, {match: {title: lazy}}], minimum_should_match: 2}}
+          sort: [{views: asc}]
+  - match: {hits.total.value: 2}
+  - do: {search: {index: art, body: {query: {constant_score: {filter: {term: {tag: a}}, boost: 2}}}}}
+  - match: {hits.max_score: 2.0}
+  - do: {search: {index: art, body: {query: {match: {title: {query: fox, boost: 3}}}}}}
+
+"Sorting and paging":
+  - do: {search: {index: art, body: {sort: [{tag: desc}, {views: asc}]}}}
+  - match: {hits.hits.0.sort: [c, 7]}
+  - do: {search: {index: art, body: {sort: [{posted: {order: asc, missing: _first}}, {views: asc}]}}}
+  - match: {hits.hits.0._id: "2"}
+  - do: {search: {index: art, body: {sort: [{posted: desc}, {views: asc}]}}}
+  - match: {hits.hits.0.sort.0: 1790857800000}
+  - do: {search: {index: art, body: {sort: views, from: 1, size: 2}}}
+  - match: {hits.hits.0._id: "4"}
+  - do: {search: {index: art, body: {sort: [{views: asc}], size: 2, search_after: [7]}}}
+  - match: {hits.hits.0._id: "2"}
+  - do: {search: {index: art, body: {size: 0}}}
+  - match: {hits.hits: []}
+  - do: {search: {index: art, body: {track_total_hits: false, sort: [{views: asc}]}}}
+  - is_false: hits.total
+  - do: {search: {index: art, body: {query: {match: {title: dog}}, min_score: 100}}}
+  - match: {hits.total.value: 0}
+  - do: {catch: bad_request, search: {index: art, body: {sort: [{absent: asc}]}}}
+  - do: {catch: bad_request, search: {index: art, body: {sort: [{title: asc}]}}}
+
+"What a hit contains":
+  - do: {search: {index: art, body: {_source: false, sort: [{views: asc}]}}}
+  - is_false: hits.hits.0._source
+  - do: {search: {index: art, body: {_source: [tag], sort: [{views: asc}]}}}
+  - match: {hits.hits.0._source: {tag: a}}
+  - do: {search: {index: art, body: {_source: {excludes: ["t*"]}, sort: [{views: asc}]}}}
+  - do: {search: {index: art, body: {fields: [tag, posted], _source: false, sort: [{views: asc}]}}}
+  - match: {hits.hits.0.fields.tag: [a]}
+  - do: {search: {index: art, body: {docvalue_fields: [views], _source: false, sort: [{views: asc}]}}}
+  - do: {search: {index: art, body: {version: true, seq_no_primary_term: true, sort: [{views: asc}]}}}
+  - do: {search: {index: art, body: {query: {match: {title: dog}}, highlight: {fields: {title: {}}}, sort: [{views: asc}]}}}
+  - match: {hits.hits.1.highlight.title: ["lazy <em>dog</em>"]}
+
+"Aggregations":
+  - do: {search: {index: art, body: {size: 0, aggs: {tags: {terms: {field: tag}}}}}}
+  - match: {aggregations.tags.buckets.0: {key: a, doc_count: 2}}
+  - do: {search: {index: art, body: {size: 0, aggs: {tags: {terms: {field: tag}, aggs: {mean: {avg: {field: views}}}}}}}}
+  - match: {aggregations.tags.buckets.0.mean.value: 252.5}
+  - do:
+      search:
+        index: art
+        body:
+          size: 0
+          query: {term: {tag: a}}
+          aggs: {low: {min: {field: views}}, high: {max: {field: views}}, all: {sum: {field: views}}, n: {value_count: {field: views}}, u: {cardinality: {field: tag}}}
+  - match: {aggregations.all.value: 505.0}
+  - do: {search: {index: art, body: {size: 0, aggs: {months: {date_histogram: {field: posted, calendar_interval: month}}}}}}
+  - match: {aggregations.months.buckets.0.doc_count: 1}
+  - do: {search: {index: art, body: {size: 0, aggs: {s: {stats: {field: views}}}}}}
+  - do: {search: {index: art, body: {size: 0, aggs: {h: {histogram: {field: views, interval: 100}}}}}}
+  - do: {search: {index: art, body: {size: 0, aggs: {r: {range: {field: views, ranges: [{to: 10}, {from: 10}]}}}}}}
+  - do: {search: {index: art, body: {size: 0, aggs: {f: {filter: {term: {tag: a}}, aggs: {v: {max: {field: views}}}}}}}}
+
+"Malformed searches":
+  - do: {catch: bad_request, search: {index: art, body: {query: {nope: {}}}}}
+  - match: {error.type: parsing_exception}
+  - do: {catch: bad_request, search: {index: art, body: {nope: 1}}}
+  - match: {error.type: parsing_exception}
+  - do: {catch: bad_request, search: {index: art, body: {query: {match: {title: {query: a, nope: 1}}}}}}
+  - do: {catch: bad_request, search: {index: art, body: {query: {term: {views: abc}}}}}
+  - do: {catch: bad_request, search: {index: art, body: {query: {range: {posted: {gte: someday}}}}}}
+  - do: {catch: bad_request, search: {index: art, body: {size: -5}}}
+  - do: {catch: bad_request, search: {index: art, body: {from: 9999, size: 10}}}
+  - do: {catch: bad_request, search: {index: art, body: {aggs: {x: {nope: {}}}}}}
+  - do: {search: {index: art, body: {query: {term: {absent: x}}}}}
+  - match: {hits.total.value: 0}

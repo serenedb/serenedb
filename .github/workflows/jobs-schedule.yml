@@ -20,7 +20,7 @@ on:
         type: boolean
         default: false
       ES_REGRESS:
-        description: "Compare serened with Elasticsearch on the same bulk requests"
+        description: "Compare the answers of serened and Elasticsearch to the same requests"
         type: boolean
         default: false
 

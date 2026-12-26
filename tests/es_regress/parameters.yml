@@ -1,0 +1,74 @@
+setup:
+  - do:
+      indices.create:
+        index: art
+        body: {mappings: {properties: {title: {type: text}, tag: {type: keyword}, views: {type: long}}}}
+  - do:
+      bulk:
+        index: art
+        body: [{index: {_id: "1"}}, {title: quick fox, tag: a, views: 5}, {index: {_id: "2"}}, {title: lazy dog, tag: b, views: 50}, {index: {_id: "3"}}, {title: quick dog, tag: a, views: 500}]
+  - do: {indices.refresh: {index: art}}
+
+"A search written in the URL":
+  - do: {request: {method: GET, path: /art/_search, q: "title:lazy"}}
+  - match: {hits.hits.0._id: "2"}
+  - do: {request: {method: GET, path: /art/_search, sort: "views:desc"}}
+  - match: {hits.hits.0._id: "3"}
+  - do: {request: {method: GET, path: /art/_search, sort: "views:asc", size: 1, from: 1}}
+  - match: {hits.hits.0._id: "2"}
+  - do: {request: {method: GET, path: /art/_search, sort: views, _source: "false"}}
+  - is_false: hits.hits.0._source
+  - do: {request: {method: GET, path: /art/_search, sort: views, _source: tag}}
+  - do: {request: {method: GET, path: /art/_search, sort: views, _source_includes: tag}}
+  - match: {hits.hits.0._source: {tag: a}}
+  - do: {request: {method: GET, path: /art/_search, sort: views, _source_excludes: "t*"}}
+  - match: {hits.hits.0._source: {views: 5}}
+  - do: {request: {method: GET, path: /art/_search, sort: views, rest_total_hits_as_int: "true"}}
+  - match: {hits.total: 3}
+  - do: {request: {method: GET, path: /art/_search, sort: views, track_total_hits: "false"}}
+  - is_false: hits.total
+  - do: {request: {method: GET, path: /art/_search, sort: views, version: "true", seq_no_primary_term: "true"}}
+  - do: {request: {method: POST, path: /art/_search, size: 1, body: {size: 3, sort: [{views: asc}]}}}
+  - length: {hits.hits: 1}
+
+"A count and a read written in the URL":
+  - do: {request: {method: GET, path: /art/_count, q: "title:quick"}}
+  - match: {count: 2}
+  - do: {request: {method: GET, path: /art/_doc/1, _source: "false"}}
+  - is_false: _source
+  - do: {request: {method: GET, path: /art/_doc/1, _source_includes: tag}}
+  - match: {_source: {tag: a}}
+  - do: {request: {method: GET, path: /art/_source/1, _source_excludes: title}}
+  - match: {$body: {tag: a, views: 5}}
+  - do: {catch: conflict, request: {method: GET, path: /art/_doc/1, version: 7}}
+
+"Unknown and invalid parameters are refused":
+  - do: {catch: bad_request, request: {method: GET, path: /art/_search, bogus: 1}}
+  - match: {error.type: illegal_argument_exception}
+  - do: {catch: bad_request, request: {method: GET, path: /art/_search, size: abc}}
+  - do: {catch: bad_request, request: {method: GET, path: /art/_search, sort: absent}}
+  - do: {catch: bad_request, request: {method: GET, path: /art/_count, bogus: 1}}
+  - do: {catch: bad_request, request: {method: GET, path: /art/_doc/1, bogus: 1}}
+  - do: {catch: bad_request, request: {method: GET, path: /art, bogus: 1}}
+  - do: {catch: bad_request, request: {method: GET, path: /art/_mapping, bogus: 1}}
+  - do: {catch: bad_request, request: {method: GET, path: /_cat/indices, bogus: 1}}
+  - do: {catch: bad_request, request: {method: POST, path: /art/_refresh, bogus: 1}}
+  - do: {catch: bad_request, request: {method: PUT, path: /other, bogus: 1}}
+  - do: {catch: bad_request, request: {method: DELETE, path: /art, bogus: 1}}
+  - do: {indices.exists: {index: other}}
+  - is_false: ""
+  - do: {count: {index: art}}
+  - match: {count: 3}
+
+"A refused write leaves nothing behind":
+  - do: {catch: bad_request, request: {method: PUT, path: /art/_doc/w1, bogus: 1, body: {tag: z}}}
+  - do: {catch: bad_request, request: {method: PUT, path: /art/_doc/w2, refresh: invalid, body: {tag: z}}}
+  - do: {catch: bad_request, request: {method: PUT, path: /art/_doc/w3, timeout: invalid, body: {tag: z}}}
+  - do: {catch: conflict, request: {method: PUT, path: /art/_doc/1, op_type: create, body: {tag: z}}}
+  - do: {catch: missing, request: {method: PUT, path: /art/_doc/w4, require_alias: "true", body: {tag: z}}}
+  - do: {catch: bad_request, request: {method: POST, path: /art/_bulk, bogus: 1, body: "{\"index\":{\"_id\":\"w5\"}}\n{\"tag\":\"z\"}\n"}}
+  - do: {request: {method: POST, path: /art/_bulk, require_alias: "true", body: "{\"index\":{\"_id\":\"w6\"}}\n{\"tag\":\"z\"}\n"}}
+  - match: {items.0.index.status: 404}
+  - do: {indices.refresh: {index: art}}
+  - do: {count: {index: art, body: {query: {term: {tag: z}}}}}
+  - match: {count: 0}

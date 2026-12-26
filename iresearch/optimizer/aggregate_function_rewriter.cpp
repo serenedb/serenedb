@@ -481,11 +481,10 @@ void AggregateFunctionRewriter::Optimize(std::unique_ptr<LogicalOperator>& op) {
   static constexpr AvgRewriteRule kAvg;
   static constexpr SumRewriteRule kSum;
   static constexpr ListRewriteRule kList;
-  static constexpr const AggregateRewriteRule* kRules[] = {&kAvg, &kSum,
-                                                           &kList};
   // Run each rule as an independent pass so that transformations by an earlier
   // rule affect later rules
-  for (const auto* rule : kRules) {
+  for (const auto* rule : std::initializer_list<const AggregateRewriteRule*>{
+         &kAvg, &kSum, &kList}) {
     AggregateFunctionRewriterInternal rewriter(optimizer, *rule);
     rewriter.Optimize(op);
   }

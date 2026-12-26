@@ -15,6 +15,7 @@
 #include <absl/cleanup/cleanup.h>
 #include <absl/time/clock.h>
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <limits>
@@ -200,27 +201,16 @@ bool ExpressionRewriter::ApplyRule(LogicalOperator& op,
   return false;
 }
 
-static void CollectChildren(
-  Expression& expr,
-  std::vector<std::reference_wrapper<std::unique_ptr<Expression>>>& children) {
-  children.clear();
-  ExpressionIterator::EnumerateChildren(
-    expr,
-    [&](std::unique_ptr<Expression>& child) { children.push_back(child); });
-}
-
 std::unique_ptr<Expression> ExpressionRewriter::ApplyRules(
   LogicalOperator& op, std::unique_ptr<Expression> expr, bool& changes_made,
   bool is_root) {
   auto stack = std::exchange(_stack, {});
-  auto children = std::exchange(_children, {});
   const absl::Cleanup keep = [&] {
     stack.clear();
-    children.clear();
     _stack = std::move(stack);
-    _children = std::move(children);
   };
-  stack.push_back({expr, is_root, is_root, false});
+  stack.push_back(
+    {.place = &expr, .is_root = is_root, .in_root_conjunction = is_root});
 
   while (!stack.empty()) {
     SDB_IF_FAILURE("slow_expression_rewrite") {
@@ -228,7 +218,7 @@ std::unique_ptr<Expression> ExpressionRewriter::ApplyRules(
     }
     context.InterruptCheck();
     auto& frame = stack.back();
-    auto& current_expr = frame.expr.get();
+    auto& current_expr = *frame.place;
     D_ASSERT(current_expr);
     if (!frame.children_visited) {
       frame.children_visited = true;
@@ -236,22 +226,28 @@ std::unique_ptr<Expression> ExpressionRewriter::ApplyRules(
       frame.child_not_foldable = false;
       // Rewrite the subtree bottom-up so parent rules see already-simplified
       // children.
-      CollectChildren(*current_expr, children);
-      const auto parent = current_expr.get();
-      const optional_idx parent_frame(stack.size() - 1);
       const bool in_root_conjunction =
-        frame.in_root_conjunction &&
-        parent->GetExpressionClass() == ExpressionClass::BOUND_CONJUNCTION;
-      for (idx_t i = children.size(); i > 0; i--) {
-        stack.push_back({children[i - 1], false, in_root_conjunction, false,
-                         parent, parent_frame});
-      }
+        frame.in_root_conjunction && current_expr->GetExpressionClass() ==
+                                       ExpressionClass::BOUND_CONJUNCTION;
+      const auto first_child = stack.size();
+      ExpressionIterator::EnumerateChildren(
+        *current_expr, [&](std::unique_ptr<Expression>& child) {
+          stack.push_back({
+            .place = &child,
+            .parent = first_child - 1,
+            .in_root_conjunction = in_root_conjunction,
+          });
+        });
+      std::reverse(stack.begin() + static_cast<ptrdiff_t>(first_child),
+                   stack.end());
       continue;
     }
     if (RewriteLambdaBody(op, *current_expr)) {
       changes_made = true;
     }
-    current_parent = frame.parent;
+    auto* parent =
+      frame.parent.IsValid() ? &stack[frame.parent.GetIndex()] : nullptr;
+    current_parent = parent ? parent->place->get() : nullptr;
     in_root_conjunction = frame.in_root_conjunction;
     child_throws = frame.child_throws;
     child_not_foldable = frame.child_not_foldable;
@@ -262,10 +258,9 @@ std::unique_ptr<Expression> ExpressionRewriter::ApplyRules(
       frame.children_visited = false;
       continue;
     }
-    if (frame.parent_frame.IsValid()) {
-      auto& parent_frame = stack[frame.parent_frame.GetIndex()];
-      parent_frame.child_throws |= throws;
-      parent_frame.child_not_foldable |= not_foldable;
+    if (parent) {
+      parent->child_throws |= throws;
+      parent->child_not_foldable |= not_foldable;
     }
     stack.pop_back();
   }

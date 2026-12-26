@@ -14,7 +14,7 @@
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/optimizer/rule.hpp"
+#include "iresearch/optimizer/expression_pattern.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
 
 namespace duckdb {
@@ -50,12 +50,11 @@ class ExpressionRewriter : public LogicalOperatorVisitor {
 
  private:
   struct Frame {
-    std::reference_wrapper<std::unique_ptr<Expression>> expr;
-    bool is_root;
-    bool in_root_conjunction;
-    bool children_visited;
-    optional_ptr<Expression> parent;
-    optional_idx parent_frame;
+    std::unique_ptr<Expression>* place = nullptr;
+    optional_idx parent;
+    bool is_root = false;
+    bool in_root_conjunction = false;
+    bool children_visited = false;
     bool child_throws = false;
     bool child_not_foldable = false;
   };
@@ -79,7 +78,6 @@ class ExpressionRewriter : public LogicalOperatorVisitor {
   bool not_foldable = false;
   bool derives_filters = true;
   std::vector<Frame> _stack;
-  std::vector<std::reference_wrapper<std::unique_ptr<Expression>>> _children;
   ExpressionBindings _bindings;
 };
 

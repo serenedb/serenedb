@@ -14,11 +14,10 @@
 #include <memory>
 
 #include "iresearch/optimizer/expression_pattern.hpp"
+#include "iresearch/optimizer/expression_rewriter.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 
 namespace duckdb {
-
-class ExpressionRewriter;
 
 class Rule {
  public:

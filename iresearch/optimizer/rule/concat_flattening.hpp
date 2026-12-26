@@ -12,10 +12,9 @@
 #pragma once
 
 #include "iresearch/optimizer/rule.hpp"
+#include "iresearch/planner/expression/bound_function_expression.hpp"
 
 namespace duckdb {
-
-class BoundFunctionExpression;
 
 class ConcatFlatteningRule final : public Rule {
  public:

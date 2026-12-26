@@ -121,8 +121,7 @@ void SortRows(benchmark::State& state) {
     for (size_t i = 0; i < n; ++i) {
       rows[i] = {words[i], i};
     }
-    benchmark::DoNotOptimize(buffer.Sort(
-      n, irs::ordering::OneWord{[](const WordRow& row) { return row.word; }}));
+    benchmark::DoNotOptimize(buffer.Sort(n, irs::ordering::kByWord));
   }
   Count(state, n);
 }

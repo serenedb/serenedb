@@ -84,9 +84,7 @@ duckdb::OperatorResultType LookupFunction(duckdb::ExecutionContext& context,
     rows[r] = {.word = static_cast<uint64_t>(addresses[r].GetValue()),
                .row = r};
   }
-  const auto order = l.rows.Sort(
-    count, irs::ordering::OneWord{
-             [](const irs::ordering::WordRow& row) { return row.word; }});
+  const auto order = l.rows.Sort(count, irs::ordering::kByWord);
   l.hits.resize(count);
   for (duckdb::idx_t r = 0; r < count; ++r) {
     l.hits[r] = {.doc = RowPositionDoc(order[r].word),

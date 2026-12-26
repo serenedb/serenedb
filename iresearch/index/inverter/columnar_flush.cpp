@@ -242,9 +242,7 @@ void ScatteredField::RankLiveTerms(std::span<const duckdb::string_t> entries) {
   for (size_t i = 0; i < n; ++i) {
     terms[i].word = absl::big_endian::Load64(entries[terms[i].row].GetData());
   }
-  _ranked = _s->terms.Sort(
-    n,
-    ordering::OneWord{[](const ordering::WordRow& term) { return term.word; }});
+  _ranked = _s->terms.Sort(n, ordering::kByWord);
 }
 
 uint64_t ScatteredField::PrefixSums() {

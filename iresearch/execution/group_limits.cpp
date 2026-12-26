@@ -760,11 +760,11 @@ GroupLimiter CheapestLimiter(const LimitedInput& input) {
   };
   constexpr size_t kMost = std::numeric_limits<size_t>::max();
   constexpr std::array kNanosecondsPerRow{
-    Costs{1, true, false, 0.8, 34, 4.7, 3.1, 3.4, 6.8, 0.3, 18, 3.2},
-    Costs{2, true, false, 0.8, 61, 24, 2.7, 1.8, 18, 2.7, 24, 3.6},
-    Costs{4, true, true, 1.2, 56, 13, 2.6, 1.5, 20, 3.1, 18, 3.8},
-    Costs{kMost, false, true, 1.1, 98, 13, 2.9, 1.7, 8.2, 3.2, 30, 3.9},
-    Costs{kMost, true, true, 4.3, 450, 42, 2.2, 5.5, 77, 5.6, 160, 9.1},
+    Costs{1, true, false, 1.2, 21, 4.7, 2.1, 3.4, 4.2, 0.2, 18, 3},
+    Costs{2, true, false, 0.63, 47, 26, 3.8, 2, 15, 2.8, 25, 3.2},
+    Costs{4, true, true, 1.1, 54, 12, 2.7, 1.6, 17, 6.3, 16, 4},
+    Costs{kMost, false, true, 0.81, 100, 15, 3.2, 1.5, 16, 8.1, 29, 4.2},
+    Costs{kMost, true, true, 3.2, 460, 38, 3, 4.3, 68, 7.6, 150, 7.2},
   };
   constexpr double kNarrowRowBytes = 32;
   constexpr double kPartOfMerge = 0.4;
@@ -815,7 +815,8 @@ GroupLimiter CheapestLimiter(const LimitedInput& input) {
                          input.rare_part * rare * without_limit;
 
   const bool takes_first = !input.in_key_order && of_first_groups <= of_none;
-  if (of_bound <= (takes_first ? of_first_groups : of_none)) {
+  if (input.has_bound &&
+      of_bound <= (takes_first ? of_first_groups : of_none)) {
     return GroupLimiter::Bound;
   }
   return takes_first ? GroupLimiter::FirstGroups : GroupLimiter::None;
@@ -835,7 +836,7 @@ void RowSample::Find(duckdb::hash_t hash, const Use& use) const {
   size_t at = hash >> std::countl_zero(_mask);
   auto held = _slots[at].load(std::memory_order_relaxed);
   while (true) {
-    if (held != 0 && (held & ~kCount) != TagOf(hash)) {
+    if (held != 0 && (held & ~kRepeats) != TagOf(hash)) {
       at = (at + 1) & _mask;
       held = _slots[at].load(std::memory_order_relaxed);
     } else if (use(_slots[at], held)) {
@@ -846,14 +847,14 @@ void RowSample::Find(duckdb::hash_t hash, const Use& use) const {
 
 void RowSample::Add(std::span<const duckdb::hash_t> hashes, size_t rows) {
   const auto some = hashes.first(std::min(hashes.size(), _most_of_chunk));
-  std::array<int64_t, kCount> more{};
+  std::array<int64_t, kMostCounted> more{};
   for (const auto hash : some) {
     Find(hash, [&](Slot& slot, uint16_t& held) {
-      const auto seen = held & kCount;
-      if (seen == kCount) {
+      const size_t seen = TimesSeen(held);
+      if (seen == kMostCounted) {
         return true;
       }
-      const auto sees = static_cast<uint16_t>(TagOf(hash) + seen + 1);
+      const auto sees = static_cast<uint16_t>(TagOf(hash) + seen);
       if (!slot.compare_exchange_weak(held, sees, std::memory_order_relaxed)) {
         return false;
       }
@@ -875,19 +876,19 @@ void RowSample::Add(std::span<const duckdb::hash_t> hashes, size_t rows) {
 bool RowSample::IsFrequent(duckdb::hash_t hash) const {
   bool is_frequent = false;
   Find(hash, [&](const Slot&, uint16_t held) {
-    is_frequent = (held & kCount) == kCount;
+    is_frequent = TimesSeen(held) >= kOften;
     return true;
   });
   return is_frequent;
 }
 
 RowSample::Groups RowSample::Seen() const {
-  const auto count = [&](size_t i) {
-    return static_cast<size_t>(
-      std::max<int64_t>(_groups[i].load(std::memory_order_relaxed), 0));
-  };
-  return {
-    .seen_once = count(0), .seen_twice = count(1), .seen_often = count(2)};
+  Groups groups;
+  absl::c_transform(
+    _groups, groups.seen.begin(), [](const std::atomic<int64_t>& count) {
+      return std::max<int64_t>(count.load(std::memory_order_relaxed), 0);
+    });
+  return groups;
 }
 
 bool RowSample::KnowsEnough() const {
@@ -897,12 +898,12 @@ bool RowSample::KnowsEnough() const {
   constexpr size_t kMostForFewRare = 4;
   const auto groups = Seen();
   const size_t sampled = _sampled.load(std::memory_order_relaxed);
-  if (groups.seen_twice >= kEnoughSeenTwice ||
-      groups.seen_once + groups.seen_twice + groups.seen_often >= _wanted) {
+  if (groups.Twice() >= kEnoughSeenTwice ||
+      absl::c_accumulate(groups.seen, size_t{0}) >= _wanted) {
     return true;
   }
   const double pairs =
-    static_cast<double>(groups.RareSeen()) *
+    static_cast<double>(groups.RareRows()) *
     static_cast<double>(_rows.load(std::memory_order_relaxed));
   return sampled >= kLeast && (pairs >= kEnoughPairs * _input_rows ||
                                sampled >= kMostForFewRare * _wanted);
@@ -911,19 +912,19 @@ bool RowSample::KnowsEnough() const {
 double RowSample::RarePart() const {
   const auto sampled = _sampled.load(std::memory_order_relaxed);
   return std::min(
-    1.0, static_cast<double>(Seen().RareSeen()) / static_cast<double>(sampled));
+    1.0, static_cast<double>(Seen().RareRows()) / static_cast<double>(sampled));
 }
 
 double RowSample::RowsPerRareGroup() const {
   const auto groups = Seen();
-  if (groups.seen_once == 0) {
+  if (groups.Once() == 0) {
     return _input_rows;
   }
-  const auto seen_again = 2 * static_cast<double>(groups.seen_twice) /
-                          static_cast<double>(groups.seen_once);
-  return std::max(1.0,
-                  seen_again * _input_rows /
-                    static_cast<double>(_rows.load(std::memory_order_relaxed)));
+  return DrawsPerRareValue(
+    {.once = static_cast<double>(groups.Once()),
+     .twice = static_cast<double>(groups.Twice()),
+     .thrice = static_cast<double>(groups.Thrice())},
+    _input_rows / static_cast<double>(_rows.load(std::memory_order_relaxed)));
 }
 
 std::vector<duckdb::data_ptr_t> FirstRows(

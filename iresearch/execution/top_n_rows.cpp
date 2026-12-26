@@ -38,6 +38,7 @@ namespace irs {
 namespace {
 
 constexpr size_t kCutsPerLimit = 4;
+constexpr size_t kLeastRowsToDrop = 5 * STANDARD_VECTOR_SIZE;
 
 }  // namespace
 
@@ -172,7 +173,8 @@ void TopNRows::Cut() {
   _uncut = 0;
   const std::string last = _columns.SortKeyOf(_rows, _best.back().row);
   _known.Boundary().Update(duckdb::string_t{last});
-  if (_rows.size() >= 2 * _limit + STANDARD_VECTOR_SIZE) {
+  if (_rows.size() >=
+      std::max<size_t>(2 * _limit + STANDARD_VECTOR_SIZE, kLeastRowsToDrop)) {
     DropCutRows();
   }
   _rows_at_cut = _rows.size();

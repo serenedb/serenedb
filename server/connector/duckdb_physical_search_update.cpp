@@ -187,8 +187,8 @@ duckdb::SinkResultType SereneDBSearchUpdate::Sink(
     order.clear();
     irs::containers::ReserveMore(order, num_rows);
     for (duckdb::idx_t i = 0; i < num_rows; ++i) {
-      order.emplace_back(static_cast<uint64_t>(positions.GetValueUnsafe(i)),
-                         static_cast<duckdb::sel_t>(i));
+      order.push_back(
+        {.word = static_cast<uint64_t>(positions.GetValueUnsafe(i)), .row = i});
     }
     search::PatchSegmentRows(
       lstate.patches, _patched,

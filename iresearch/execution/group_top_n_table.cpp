@@ -210,6 +210,7 @@ class GroupTopNRun {
 
  private:
   std::unique_ptr<GroupedAggregateHashTable> CreateTable() const;
+  idx_t MostGroups() const;
   void Grow();
   void MakeRoom();
   void Clean();
@@ -220,6 +221,7 @@ class GroupTopNRun {
   const GroupTopNTable& top_n;
   const irs::GroupBound& bound;
   const idx_t threads;
+  const idx_t cached_bytes;
   irs::BoundedGroups bounded;
   std::unique_ptr<GroupedAggregateHashTable> table;
   const double most_groups;
@@ -239,6 +241,9 @@ GroupTopNRun::GroupTopNRun(ClientContext& context_p,
     top_n(top_n_p),
     bound(bound_p),
     threads(TaskScheduler::QueryThreads(context)),
+    cached_bytes(
+      parts == 1 ? irs::CpuGroups::OfProcess().LeastCacheBytesPerThread(threads)
+                 : irs::CpuGroups::OfProcess().CacheBytes() / parts),
     bounded(BufferAllocator::Get(context), bound_p, threads, parts),
     table(CreateTable()),
     most_groups(static_cast<double>(bound.limit) / static_cast<double>(parts)) {
@@ -264,7 +269,7 @@ template<typename GROUPS>
 void GroupTopNRun::Sink(GROUPS& groups, const std::vector<idx_t>& filter,
                         const idx_t rows_in_bound) {
   const auto count = groups.Count();
-  const auto is_full = table->Count() + count > table->ResizeThreshold();
+  const auto is_full = table->Count() + count > MostGroups();
   if (!bound.boundary.Key().HasValue()) {
     if (is_full) {
       Grow();
@@ -323,6 +328,16 @@ idx_t GroupTopNRun::SharableBytes() const {
   return bytes <= BYTES_OF_CORE_CACHE && rows_of_thread >= MANY_ROWS_OF_THREAD
            ? 0
            : bytes;
+}
+
+idx_t GroupTopNRun::MostGroups() const {
+  static constexpr double MANY_ROWS_OF_THREAD = 8;
+  const auto rows_of_thread =
+    expected_rows_per_group / static_cast<double>(threads);
+  return knows_groups && rows_of_thread >= MANY_ROWS_OF_THREAD
+           ? GroupedAggregateHashTable::RoomyThreshold(table->Capacity(),
+                                                       cached_bytes)
+           : table->ResizeThreshold();
 }
 
 void GroupTopNRun::Grow() {
@@ -614,8 +629,7 @@ void GroupTopNGlobalSinkState::StartJudging(const GroupTopNTable& top_n) {
   const auto may_take_first_groups =
     top_n.TableOfFirstGroups() && input.rows != 0;
   if (may_take_first_groups) {
-    sample = std::make_unique<irs::RowSample>(static_cast<double>(input.rows),
-                                              threads);
+    sample = std::make_unique<irs::RowSample>(input.LikelyRows(), threads);
   }
   limited_by.store(
     may_take_first_groups ? LimitedBy::UNDECIDED : LimitedBy::BOUND,
@@ -638,14 +652,15 @@ LimitedBy GroupTopNGlobalSinkState::Judge(ClientContext& context,
   }
   const auto rare_part = sample->RarePart();
   const auto rows_per_group = sample->RowsPerRareGroup();
-  const auto rare_rows = rare_part * static_cast<double>(input.rows);
+  const auto expected_groups = rare_part * input.LikelyRows() / rows_per_group;
   const auto part_of_groups =
-    static_cast<double>(bound.limit) * rows_per_group / rare_rows;
+    static_cast<double>(bound.limit) / expected_groups;
   const auto cheapest = irs::CheapestLimiter(
     {.threads = threads,
      .threads_share_cores = cpus.ShareCores(threads),
      .is_partitioned = false,
      .in_key_order = false,
+     .has_bound = true,
      .row_bytes = top_n.GetLayout().GetRowWidth(),
      .rare_part = rare_part,
      .rows_per_group = rows_per_group,
@@ -662,8 +677,8 @@ LimitedBy GroupTopNGlobalSinkState::Judge(ClientContext& context,
     temporary_memory_state->SetZero();
     first_groups =
       top_n.TableOfFirstGroups()->GetGlobalSinkState(context, input);
-    RadixPartitionedHashTable::DecideLimit(
-      *first_groups, cheapest == irs::GroupLimiter::FirstGroups);
+    RadixPartitionedHashTable::DecideLimit(*first_groups, cheapest,
+                                           expected_groups);
   }
   limited_by.store(limiter, std::memory_order_release);
   return limiter;

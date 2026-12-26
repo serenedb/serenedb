@@ -55,6 +55,23 @@ TEST(CpuGroupsTest, HyperThreadsAndCoresOfACacheAreNeighbours) {
   }
 }
 
+TEST(CpuGroupsTest, AThreadHasAShareOfTheCaches) {
+  std::vector<CpuGroups::Cpu> cpus;
+  for (int64_t cpu = 0; cpu != 16; ++cpu) {
+    cpus.push_back({.id = cpu, .core = cpu % 8, .cache = cpu % 8 / 4 * 4});
+  }
+  const CpuGroups groups{cpus, 1024};
+  EXPECT_EQ(1024, groups.CacheBytesPerThread(1));
+  EXPECT_EQ(1024, groups.CacheBytesPerThread(2));
+  EXPECT_EQ(512, groups.CacheBytesPerThread(4));
+  EXPECT_EQ(128, groups.CacheBytesPerThread(16));
+  EXPECT_EQ(1024, groups.LeastCacheBytesPerThread(1));
+  EXPECT_EQ(512, groups.LeastCacheBytesPerThread(2));
+  EXPECT_EQ(256, groups.LeastCacheBytesPerThread(4));
+  EXPECT_EQ(256, groups.LeastCacheBytesPerThread(8));
+  EXPECT_EQ(128, groups.LeastCacheBytesPerThread(16));
+}
+
 TEST(CpuGroupsTest, ALargeCacheHasSeveralGroups) {
   std::vector<CpuGroups::Cpu> cpus;
   for (int64_t cpu = 0; cpu != 20; ++cpu) {

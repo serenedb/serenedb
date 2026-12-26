@@ -40,6 +40,9 @@ class PartitionedSort : public SortStrategy {
                             OperatorSinkFinalizeInput& finalize) const override;
   void Synchronize(ClientContext& client, const GlobalSinkState& source,
                    GlobalSinkState& target) const override;
+  ProgressData GetSinkProgress(
+    const GlobalSinkState& gstate,
+    const ProgressData& source_progress) const override;
 
  public:
   //===--------------------------------------------------------------------===//

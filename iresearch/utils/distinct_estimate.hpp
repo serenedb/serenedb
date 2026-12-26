@@ -64,6 +64,35 @@ inline double RareValues(const DistinctSeen& before, const DistinctSeen& now,
   });
 }
 
+struct TimesDrawn {
+  double once = 0;
+  double twice = 0;
+  double thrice = 0;
+};
+
+inline double DrawsPerRareValue(const TimesDrawn& seen, double growth) {
+  constexpr double kMostUneven = 0.95;
+  constexpr double kDeviations = 2;
+  const double again = 2 * seen.twice / seen.once;
+  const double draws_if_even = std::max(1.0, again * growth);
+  const double thrice = seen.thrice - kDeviations * std::sqrt(seen.thrice);
+  if (thrice <= 0) {
+    return draws_if_even;
+  }
+  const double uneven = std::min(kMostUneven, 3 * thrice / seen.twice - again);
+  if (uneven <= 0) {
+    return draws_if_even;
+  }
+  const double shape = again / uneven - 1;
+  const double spread = uneven / (1 - uneven);
+  const double decay = std::log1p(growth * spread);
+  const double values =
+    seen.once / uneven * std::pow(1 + spread, shape) *
+    (shape == 0 ? decay : -std::expm1(-shape * decay) / shape);
+  return std::clamp((seen.once + 2 * seen.twice) * growth / values, 1.0,
+                    draws_if_even);
+}
+
 class DistinctLooks {
  public:
   bool IsDue(const DistinctSeen& now) const {
@@ -75,6 +104,7 @@ class DistinctLooks {
       _before = std::exchange(_last, now);
     }
   }
+  bool Compares() const { return _before.draws != 0; }
   double RareValues(const DistinctSeen& now, double most) const {
     const bool is_last_far = 2 * now.draws >= 3 * _last.draws;
     return irs::RareValues(is_last_far ? _last : _before, now,

@@ -54,7 +54,7 @@ class PartitionedSortGlobalSinkState : public GlobalSinkState {
   //! The inner sort strategy
   SortStrategy& child_strategy;
   //! The partitioned sunk data. With partitioning there may be more than one
-  absl::Mutex lock;
+  mutable absl::Mutex lock;
   value_map_t<GlobalStatePtr> strategy_sinks;
   std::vector<optional_ptr<GlobalSinkState>> bin_sinks;
 };
@@ -227,6 +227,24 @@ void PartitionedSort::Synchronize(ClientContext& client,
   auto& src = source.Cast<PartitionedSortGlobalSinkState>();
   auto& tgt = target.Cast<PartitionedSortGlobalSinkState>();
   tgt.SyncPartitioning(client, src);
+}
+
+//===--------------------------------------------------------------------===//
+// GetSinkProgress
+//===--------------------------------------------------------------------===//
+ProgressData PartitionedSort::GetSinkProgress(
+  const GlobalSinkState& gstate, const ProgressData& source_progress) const {
+  const auto& gsink = gstate.Cast<PartitionedSortGlobalSinkState>();
+  const absl::MutexLock guard{gsink.lock};
+  if (gsink.strategy_sinks.empty()) {
+    return source_progress;
+  }
+  ProgressData progress;
+  for (const auto& [partition, strategy_sink] : gsink.strategy_sinks) {
+    progress.Add(
+      gsink.child_strategy.GetSinkProgress(*strategy_sink, source_progress));
+  }
+  return progress;
 }
 
 //===--------------------------------------------------------------------===//

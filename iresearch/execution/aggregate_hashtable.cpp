@@ -330,6 +330,25 @@ idx_t GroupedAggregateHashTable::GetCapacityForCount(idx_t count) {
     LossyNumericCast<uint64_t>(static_cast<double>(count) * LOAD_FACTOR));
 }
 
+idx_t GroupedAggregateHashTable::RoomyThreshold(const idx_t capacity,
+                                                const idx_t cached_bytes) {
+  static constexpr idx_t SLOTS_PER_ENTRY = 4;
+  static constexpr idx_t PARTS_OF_CACHE = 4;
+  const auto larger_slots = 2 * capacity * sizeof(ht_entry_t);
+  return PARTS_OF_CACHE * larger_slots <= cached_bytes
+           ? capacity / SLOTS_PER_ENTRY
+           : ResizeThreshold(capacity);
+}
+
+idx_t GroupedAggregateHashTable::GetRoomyCapacity(const idx_t count,
+                                                  const idx_t cached_bytes) {
+  auto capacity = GetCapacityForCount(count);
+  while (count > RoomyThreshold(capacity, cached_bytes)) {
+    capacity *= 2;
+  }
+  return capacity;
+}
+
 static idx_t MinimumCapacityForCount(idx_t count) {
   return std::bit_ceil(
     LossyNumericCast<uint64_t>(static_cast<double>(count) *

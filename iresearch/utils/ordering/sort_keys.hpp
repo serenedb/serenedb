@@ -85,7 +85,7 @@ template<typename WordOf>
 struct OneWord : OneWordKeys {
   [[no_unique_address]] WordOf word_of;
 
-  explicit OneWord(WordOf word) : word_of{word} {}
+  constexpr explicit OneWord(WordOf word) : word_of{word} {}
 
   template<typename T>
   auto Word(const T& item, size_t) const {
@@ -98,6 +98,8 @@ struct OneWord : OneWordKeys {
     };
   }
 };
+
+inline constexpr OneWord kByWord{[](const WordRow& row) { return row.word; }};
 
 template<typename WordOf>
 struct TwoWords : InlineKeys {

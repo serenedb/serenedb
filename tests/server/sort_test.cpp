@@ -38,6 +38,7 @@
 #include <iresearch/common/optional_idx.hpp>
 #include <iresearch/common/sorting/key_vectors.hpp>
 #include <iresearch/common/sorting/keyed_rows.hpp>
+#include <iresearch/common/sorting/partitioned_sort.hpp>
 #include <iresearch/common/sorting/row_format.hpp>
 #include <iresearch/common/sorting/row_merge.hpp>
 #include <iresearch/common/sorting/row_pieces.hpp>
@@ -2107,6 +2108,42 @@ TEST_F(SortTest, TheProgressCountsWhatIsLeftToSort) {
   EXPECT_DOUBLE_EQ(1, sort->GetSinkProgress(*sink, all).ProgressDone());
 }
 
+TEST_F(SortTest, TheProgressIsThatOfAllPartitions) {
+  const auto table = RowsAndTheirPlaces();
+  const duckdb::ProgressData half{.done = 50, .total = 100};
+  auto& context = *_connection.context;
+  const auto nodes = NodesOf(table, {{1, duckdb::OrderType::ASCENDING,
+                                      duckdb::OrderByNullType::NULLS_LAST}});
+  const auto partitions = duckdb::OperatorPartitionInfo::PartitionColumns({0});
+  std::unique_ptr<duckdb::PartitionedSort> sort;
+  context.RunFunctionInTransaction([&] {
+    sort = std::make_unique<duckdb::PartitionedSort>(context, nodes,
+                                                     table.types, partitions);
+  });
+  const auto sink = sort->GetGlobalSinkState(context);
+  EXPECT_DOUBLE_EQ(0.5, sort->GetSinkProgress(*sink, half).ProgressDone());
+  OnThreads(1, [&](size_t, duckdb::ExecutionContext& execution) {
+    duckdb::InterruptState interrupt;
+    const auto local = sort->GetLocalSinkState(execution);
+    duckdb::OperatorSinkInput input{*sink, *local, interrupt};
+    for (size_t i = 0; i < table.chunks.size(); ++i) {
+      if (i % (table.chunks.size() / 3) == 0) {
+        duckdb::OperatorSinkNextBatchInput next{*sink, *local, interrupt};
+        sort->NextBatch(execution, next);
+        local->partition_info.partition_data = {
+          duckdb::ColumnPartitionData{Value::BIGINT(static_cast<int64_t>(i))}};
+      }
+      sort->Sink(execution, *table.chunks[i], input);
+    }
+    const auto done = sort->GetSinkProgress(*sink, half).ProgressDone();
+    EXPECT_GE(done, 0.25);
+    EXPECT_LT(done, 0.5);
+    duckdb::OperatorSinkCombineInput combine{*sink, *local, interrupt};
+    sort->Combine(execution, combine);
+  });
+  EXPECT_DOUBLE_EQ(0.5, sort->GetSinkProgress(*sink, half).ProgressDone());
+}
+
 TEST_F(SortTest, TextsWithABoundOfTheirLength) {
   _has_statistics = true;
   std::mt19937_64 rng{9};
@@ -2534,6 +2571,29 @@ TEST_F(SortTest, TheTopOfTextsWithABoundOfTheirLength) {
                   {1, direction, duckdb::OrderByNullType::NULLS_FIRST}},
                  3, 100, 6000);
       }
+    });
+  }
+}
+
+TEST_F(SortTest, ALongTextThatIsAKeyInBothDirections) {
+  constexpr size_t kRows = 16 * STANDARD_VECTOR_SIZE;
+  Run("SET threads = 4");
+  Run("SET memory_limit = '100MB'");
+  std::mt19937_64 rng{48};
+  const auto table = TableOf(
+    {LogicalType::UBIGINT, LogicalType::VARCHAR}, kRows, [&](size_t, size_t) {
+      return Value{
+        absl::StrCat(TextFrom(rng, 12), std::string(1400 + rng() % 9, 'x'))};
+    });
+  for (const bool falls : {false, true}) {
+    SCOPED_TRACE(falls);
+    const auto first = OrderOf(falls);
+    const auto second = OrderOf(!falls);
+    const std::vector<Order> orders{{1, first.order_type, first.null_type},
+                                    {1, second.order_type, second.null_type}};
+    InMemoryAndThroughFiles([&] {
+      CheckOnce(table, orders, {0, 1}, 4);
+      CheckOnce(table, orders, {0, 1}, 4, STANDARD_VECTOR_SIZE);
     });
   }
 }

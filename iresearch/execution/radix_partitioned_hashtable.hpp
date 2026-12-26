@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "iresearch/execution/group_limits.hpp"
 #include "iresearch/execution/grouping_set_table.hpp"
 
 namespace duckdb {
@@ -40,7 +41,8 @@ class RadixPartitionedHashTable final : public GroupingSetTable {
   void ResetLocalSinkState(ExecutionContext& context, GlobalSinkState& gstate,
                            LocalSinkState& lstate) const;
 
-  static void DecideLimit(GlobalSinkState& gstate, bool cuts_groups);
+  static void DecideLimit(GlobalSinkState& gstate, irs::GroupLimiter limiter,
+                          double expected_groups);
   void TakeTable(GlobalSinkState& gstate, LocalSinkState& lstate,
                  std::unique_ptr<GroupedAggregateHashTable> table) const;
   SinkResultType Sink(ExecutionContext& context, DataChunk& chunk,

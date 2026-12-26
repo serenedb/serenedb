@@ -15,6 +15,7 @@
 #include <absl/numeric/int128.h>
 
 #include <algorithm>
+#include <cmath>
 #include <numeric>
 #include <utility>
 
@@ -25,6 +26,7 @@
 #include "iresearch/function/partition_stats.hpp"
 #include "iresearch/optimizer/expression_heuristics.hpp"
 #include "iresearch/optimizer/join_filter_pushdown_optimizer.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
@@ -93,32 +95,59 @@ static bool ReadsRowsOf(const LogicalOperator& op, const LogicalGet& scan) {
   return child == &scan;
 }
 
-idx_t RowGroupPruner::CostAboveScan(const LogicalAggregate& aggregate) {
-  idx_t cost = 0;
-  const auto add_cost = [&](const std::unique_ptr<Expression>& expression) {
-    cost = std::saturating_add(cost, ExpressionHeuristics::Cost(*expression));
-  };
-  for (const auto& expression : aggregate.expressions) {
-    absl::c_for_each(expression->Cast<BoundAggregateExpression>().GetChildren(),
-                     add_cost);
+static idx_t CostOf(
+  const std::vector<std::unique_ptr<Expression>>& expressions) {
+  return absl::c_accumulate(
+    expressions, idx_t(0),
+    [](const idx_t cost, const std::unique_ptr<Expression>& expression) {
+      return std::saturating_add(cost, ExpressionHeuristics::Cost(*expression));
+    });
+}
+
+static optional_idx CostDownTo(const LogicalOperator& op,
+                               const LogicalGet& scan) {
+  static constexpr idx_t COST_OF_OPERATOR = 200;
+  if (&op == &scan) {
+    return 0;
   }
-  for (auto child = aggregate.children[0].get();
-       child->type == LogicalOperatorType::LOGICAL_PROJECTION;
-       child = child->children[0].get()) {
-    absl::c_for_each(child->expressions, add_cost);
+  for (const auto& child : op.children) {
+    const auto below = CostDownTo(*child, scan);
+    if (!below.IsValid()) {
+      continue;
+    }
+    const auto computes_only =
+      op.type == LogicalOperatorType::LOGICAL_PROJECTION ||
+      op.type == LogicalOperatorType::LOGICAL_FILTER ||
+      op.type == LogicalOperatorType::LOGICAL_UNION;
+    return std::saturating_add(
+      below.GetIndex(),
+      std::saturating_add(CostOf(op.expressions),
+                          computes_only ? 0 : COST_OF_OPERATOR));
   }
-  return cost;
+  return optional_idx();
+}
+
+idx_t RowGroupPruner::CostAboveScan(const LogicalAggregate& aggregate,
+                                    const LogicalGet& scan) {
+  const auto cost = CostDownTo(*aggregate.children[0], scan);
+  return absl::c_accumulate(
+    aggregate.expressions, cost.IsValid() ? cost.GetIndex() : 0,
+    [](const idx_t sum, const std::unique_ptr<Expression>& expression) {
+      return std::saturating_add(
+        sum,
+        CostOf(expression->Cast<BoundAggregateExpression>().GetChildren()));
+    });
 }
 
 static idx_t CostOfKeptRows(ClientContext& context, LogicalOperator& groups,
-                            const idx_t limit) {
+                            const LogicalGet& scan, const idx_t limit) {
   static constexpr idx_t COST_OF_UPDATE = 5;
   static constexpr idx_t COST_OF_OWN_MEMORY = 50;
   if (groups.type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
     return 0;
   }
   auto& aggregate = groups.Cast<LogicalAggregate>();
-  auto cost = RowGroupPruner::CostAboveScan(aggregate);
+  auto cost = RowGroupPruner::CostAboveScan(aggregate, scan);
   for (const auto& expression : aggregate.expressions) {
     const auto& function =
       expression->Cast<BoundAggregateExpression>().Function();
@@ -168,7 +197,8 @@ bool RowGroupPruner::TryOptimize(LogicalOperator& op) const {
   // Only reorder row groups if there are no additional limit operators since
   // they could modify the order
   optional_idx group_limit;
-  idx_t cost_above = 0;
+  optional_ptr<LogicalOperator> groups;
+  idx_t kept_groups = 0;
   std::reference_wrapper<LogicalOperator> current_op = *logical_order;
   while (!current_op.get().children.empty()) {
     if (current_op.get().children.size() > 1) {
@@ -187,8 +217,8 @@ bool RowGroupPruner::TryOptimize(LogicalOperator& op) const {
         op_type == LogicalOperatorType::LOGICAL_SAMPLE) {
       group_limit = GroupsOfRows(current_op, row_limit, row_offset);
       if (group_limit.IsValid()) {
-        cost_above =
-          CostOfKeptRows(context, current_op, group_limit.GetIndex());
+        groups = current_op.get();
+        kept_groups = group_limit.GetIndex();
       }
       row_limit.SetInvalid();
       row_offset.SetInvalid();
@@ -230,7 +260,8 @@ bool RowGroupPruner::TryOptimize(LogicalOperator& op) const {
   if (!options) {
     return false;
   }
-  options->cost_above = cost_above;
+  options->cost_above =
+    groups ? CostOfKeptRows(context, *groups, *logical_get, kept_groups) : 0;
   logical_get->SetScanOrder(context, std::move(options));
 
   return true;
@@ -332,7 +363,7 @@ bool RowGroupPruner::OrderScan(ClientContext& context, LogicalOperator& groups,
     optional_idx(), 0, 0, false,
     returns_its_keys ? optional_idx(limit) : optional_idx());
   options->keeps_any_groups = true;
-  options->cost_above = CostOfKeptRows(context, groups, limit);
+  options->cost_above = CostOfKeptRows(context, groups, *logical_get, limit);
   logical_get->SetScanOrder(context, std::move(options));
   return true;
 }
@@ -370,24 +401,31 @@ class KeyStatistics {
     }
   }
 
-  OrderType CheaperEnd(const double needed_part) const {
-    static constexpr idx_t COST_AGAINST_STORED_ORDER = 16;
-    static constexpr idx_t COST_OF_LARGEST_IN_UNKNOWN_ORDER = 4;
+  OrderType CheaperEnd(const double needed_part,
+                       const double part_read_at_once) const {
+    static constexpr idx_t EXTRA_AGAINST_STORED_ORDER = 15;
+    static constexpr double COST_OF_LARGEST = 1.5;
     idx_t rises = 0;
     idx_t falls = 0;
     for (idx_t i = 1; i < ranges.size(); i++) {
       rises += ranges[i - 1].first < ranges[i].first;
       falls += ranges[i].first < ranges[i - 1].first;
     }
-    auto smallest = RowGroupsToRead(OrderType::ASCENDING, needed_part);
-    auto largest = RowGroupsToRead(OrderType::DESCENDING, needed_part);
-    if (falls > 2 * rises) {
-      smallest *= COST_AGAINST_STORED_ORDER;
-    } else {
-      largest *= rises > 2 * falls ? COST_AGAINST_STORED_ORDER
-                                   : COST_OF_LARGEST_IN_UNKNOWN_ORDER;
-    }
-    return largest < smallest ? OrderType::DESCENDING : OrderType::ASCENDING;
+    const auto read_at_once = LossyNumericCast<idx_t>(
+      std::ceil(part_read_at_once * static_cast<double>(ranges.size())));
+    const auto cost = [&](const OrderType order_type,
+                          const bool is_against_stored_order) {
+      const auto row_groups = RowGroupsToRead(order_type, needed_part);
+      const auto extra =
+        is_against_stored_order
+          ? EXTRA_AGAINST_STORED_ORDER * std::min(row_groups, read_at_once)
+          : 0;
+      return static_cast<double>(row_groups + extra);
+    };
+    const auto smallest = cost(OrderType::ASCENDING, falls > 2 * rises);
+    const auto largest = cost(OrderType::DESCENDING, rises > 2 * falls);
+    return COST_OF_LARGEST * largest < smallest ? OrderType::DESCENDING
+                                                : OrderType::ASCENDING;
   }
 
   double PartRead(const OrderModifiers& order, const double needed_part) const {
@@ -519,6 +557,7 @@ optional_ptr<LogicalGet> RowGroupPruner::FindGroupScan(
 GroupLimitOrder RowGroupPruner::FindGroupLimitOrder(ClientContext& context,
                                                     LogicalAggregate& aggregate,
                                                     const double needed_part) {
+  const auto threads = TaskScheduler::QueryThreads(context);
   std::vector<std::pair<optional_ptr<LogicalGet>, SampledRowGroups>> scans;
   GroupLimitOrder best;
   const auto reads_more_than_needed = [&] {
@@ -544,8 +583,12 @@ GroupLimitOrder RowGroupPruner::FindGroupLimitOrder(ClientContext& context,
     }
     const auto& row_groups = known->second;
     const KeyStatistics statistics(row_groups.listed, storage_index);
-    const OrderModifiers modifiers(statistics.CheaperEnd(needed_part),
-                                   OrderByNullType::NULLS_LAST);
+    const auto part_read_at_once =
+      static_cast<double>(threads) /
+      static_cast<double>(std::max(row_groups.count, threads));
+    const OrderModifiers modifiers(
+      statistics.CheaperEnd(needed_part, part_read_at_once),
+      OrderByNullType::NULLS_LAST);
     const auto part_read = statistics.PartRead(modifiers, needed_part);
     if (best.row_groups == 0 || part_read < best.part_read) {
       best = {group, modifiers, part_read, row_groups.count};

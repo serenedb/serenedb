@@ -184,11 +184,13 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   static idx_t InitialCapacity();
   //! Capacity that can hold 'count' entries without resizing
   static idx_t GetCapacityForCount(idx_t count);
+  static idx_t GetRoomyCapacity(idx_t count, idx_t cached_bytes);
   //! Current capacity of the HT
   idx_t Capacity() const;
   //! Threshold at which to resize the HT
   idx_t ResizeThreshold() const;
   static idx_t ResizeThreshold(idx_t capacity);
+  static idx_t RoomyThreshold(idx_t capacity, idx_t cached_bytes);
 
   //! Add the given data to the HT, computing the aggregates grouped by the
   //! data in the group chunk. When resize = true, aggregates will not be

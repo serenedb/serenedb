@@ -50,6 +50,12 @@ class CpuGroups {
   size_t Count() const { return _count; }
   size_t Cores() const { return _cores; }
   size_t CacheBytes() const { return _cache_bytes; }
+  size_t CacheBytesPerThread(size_t threads) const {
+    return std::min(threads, _count) * _cache_bytes / threads;
+  }
+  size_t LeastCacheBytesPerThread(size_t threads) const {
+    return _cache_bytes / std::max(std::min(threads, _cores), threads / _count);
+  }
   bool ShareCores(size_t threads) const { return threads > _count * _cores; }
 
   Seat SeatOf(int64_t cpu) const;

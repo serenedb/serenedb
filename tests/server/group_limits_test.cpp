@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <iresearch/common/allocator.hpp>
@@ -305,6 +306,29 @@ TEST(DistinctEstimateTest, LooksAtTheSameTableAgreeOnceFrequentValuesRepeat) {
   const auto all_new =
     estimates([i = uint64_t{0}]() mutable { return i++ / 3; }, {20'000});
   EXPECT_LE(0.99 * kMost, all_new[0]);
+}
+
+TEST(DistinctEstimateTest, UnevenValuesAreManyMoreThanTheirRepeatsTell) {
+  constexpr double kGrowth = 2000;
+  const auto values_of = [&](const irs::TimesDrawn& seen) {
+    return (seen.once + 2 * seen.twice) * kGrowth /
+           irs::DrawsPerRareValue(seen, kGrowth);
+  };
+  EXPECT_NEAR(20'000, values_of({3350, 340, 25}), 2'000);
+  EXPECT_NEAR(1'000'000, values_of({14'140, 100, 0}), 25'000);
+  EXPECT_NEAR(1'000'000, values_of({14'140, 100, 2}), 25'000);
+  EXPECT_GT(values_of({2250, 150, 48}), 400'000);
+  EXPECT_LT(values_of({2250, 150, 48}), 4'000'000);
+  double last = 0;
+  for (const double thrice : {25, 30, 40, 60, 90, 140}) {
+    SCOPED_TRACE(thrice);
+    const double values = values_of({1500, 150, thrice});
+    EXPECT_GE(values, last);
+    EXPECT_LE(values, 1800 * kGrowth);
+    last = values;
+  }
+  EXPECT_EQ(1, irs::DrawsPerRareValue({5000, 0, 0}, kGrowth));
+  EXPECT_NEAR(1, irs::DrawsPerRareValue({5000, 0, 9}, kGrowth), 0.01);
 }
 
 TEST(DistinctEstimateTest, RowsWithinABoundThatTightensWithEveryNewValue) {
@@ -602,6 +626,24 @@ duckdb::AggregateObject CountOfRows() {
           sizeof(int64_t),
           duckdb::AggregateType::NON_DISTINCT,
           duckdb::PhysicalType::INT64};
+}
+
+TEST(AggregateHashTableTest, SlotsStayFreeWhileTheyFitTheCache) {
+  using Table = duckdb::GroupedAggregateHashTable;
+  constexpr duckdb::idx_t kCachedBytes = duckdb::idx_t{32} << 20;
+  for (const duckdb::idx_t count :
+       {5'000, 60'000, 170'000, 340'000, 690'000, 5'000'000}) {
+    SCOPED_TRACE(count);
+    const auto least = Table::GetCapacityForCount(count);
+    const auto capacity = Table::GetRoomyCapacity(count, kCachedBytes);
+    EXPECT_LE(count, Table::RoomyThreshold(capacity, kCachedBytes));
+    EXPECT_GE(capacity, least);
+    EXPECT_TRUE(capacity == least ||
+                capacity * sizeof(duckdb::ht_entry_t) <= kCachedBytes / 4);
+    EXPECT_EQ(least, Table::GetRoomyCapacity(count, 0));
+  }
+  EXPECT_LT(Table::GetCapacityForCount(170'000),
+            Table::GetRoomyCapacity(170'000, kCachedBytes));
 }
 
 TEST(AggregateHashTableTest, EntriesOfADictionaryFindTheirGroupsAfterTheyMove) {
@@ -1153,7 +1195,7 @@ TEST(LimitedInputTest, TheCheapestLimiterDependsOnTheRowsPerGroup) {
     {0, 1e7, 1, 0, 0, Bound, Bound},
     {0.1, 1.6, 0.16, 0, 0, Bound, FirstGroups},
     {0.1, 1.6, 0.05, 0, 0, Bound, Bound},
-    {0.1, 1.6, 0.05, 1, 0, FirstGroups, FirstGroups},
+    {0.1, 1.6, 0.16, 1, 0, None, FirstGroups},
   });
   for (const auto& input : cases) {
     SCOPED_TRACE(&input - cases.data());
@@ -1165,6 +1207,7 @@ TEST(LimitedInputTest, TheCheapestLimiterDependsOnTheRowsPerGroup) {
           .threads_share_cores = threads_share_cores,
           .is_partitioned = false,
           .in_key_order = false,
+          .has_bound = true,
           .row_bytes = 32,
           .rare_part = input.rare_part,
           .rows_per_group = input.rows_per_group,
@@ -1204,6 +1247,7 @@ TEST(LimitedInputTest,
                     .threads_share_cores = threads_share_cores,
                     .is_partitioned = true,
                     .in_key_order = in_key_order,
+                    .has_bound = true,
                     .row_bytes = 32,
                     .rare_part = 1,
                     .rows_per_group = input.rows_per_group,
@@ -1267,6 +1311,29 @@ TEST(RowSampleTest, RowsPerGroupLeaveFrequentGroupsOut) {
   sample.Add(few, few.size());
   EXPECT_EQ(0, sample.RarePart());
   EXPECT_EQ(kInputRows, sample.RowsPerRareGroup());
+}
+
+TEST(RowSampleTest, KeysWithALongTailAreNotTakenForFew) {
+  constexpr double kInputRows = 10'000'000;
+  constexpr double kKeys = 1'000'000;
+  constexpr size_t kMostTimesOff = 5;
+  for (size_t seed = 0; seed != 20; ++seed) {
+    SCOPED_TRACE(seed);
+    Rng rng{100 + seed};
+    std::uniform_real_distribution<double> part;
+    irs::RowSample sample{kInputRows, 1};
+    while (!sample.KnowsEnough()) {
+      std::array<duckdb::hash_t, STANDARD_VECTOR_SIZE> hashes;
+      absl::c_generate(hashes, [&] {
+        return duckdb::Hash(static_cast<uint64_t>(std::pow(kKeys, part(rng))));
+      });
+      sample.Add(hashes, hashes.size());
+    }
+    const double groups =
+      sample.RarePart() * kInputRows / sample.RowsPerRareGroup();
+    EXPECT_GT(groups, kKeys / kMostTimesOff);
+    EXPECT_LT(groups, kKeys * kMostTimesOff);
+  }
 }
 
 TEST(RowSampleTest, AChunkGivesOnlyTheShareOfItsThread) {

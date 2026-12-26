@@ -41,6 +41,8 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/log.hpp>
+#include <iresearch/utils/ordering/radix_sort.hpp>
+#include <iresearch/utils/ordering/sort_keys.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iterator>
@@ -284,22 +286,23 @@ void MarkKept(duckdb::ClientContext& context, const KeySpec& spec,
                       return column.id == id;
                     })->type);
   }
-  std::vector<std::pair<uint64_t, uint32_t>> order;
+  std::vector<irs::ordering::WordRow> order;
   order.reserve(references.size());
   const auto positions = row_ids.Values<int64_t>();
   for (uint32_t row = 0; row != references.size(); ++row) {
-    order.emplace_back(static_cast<uint64_t>(positions.GetValueUnsafe(row)),
-                       row);
+    order.push_back(
+      {.word = static_cast<uint64_t>(positions.GetValueUnsafe(row)),
+       .row = row});
   }
-  absl::c_sort(order);
+  irs::ordering::RadixSortInPlace(std::span{order}, irs::ordering::kByWord);
   connector::ConstraintKeyEncoder encoder{context, spec.key};
   for (size_t next = 0; next != order.size();) {
-    const auto segment = connector::RowPositionIndex(order[next].first);
+    const auto segment = connector::RowPositionIndex(order[next].word);
     irs::DocumentMaskBuilder docs;
     for (auto row = next; row != order.size() && connector::RowPositionIndex(
-                                                   order[row].first) == segment;
+                                                   order[row].word) == segment;
          ++row) {
-      docs.Add(connector::RowPositionDoc(order[row].first));
+      docs.Add(connector::RowPositionDoc(order[row].word));
     }
     const auto rows = std::move(docs).Finish();
     ScanRows(context, segments[segment], &rows, spec.key.columns, types,
@@ -307,7 +310,7 @@ void MarkKept(duckdb::ClientContext& context, const KeySpec& spec,
                ForEachChunkKey(chunk, spec.key.columns, encoder,
                                static_cast<irs::doc_id_t>(next),
                                [&](std::string_view key, irs::doc_id_t at) {
-                                 auto& reference = references[order[at].second];
+                                 auto& reference = references[order[at].row];
                                  reference.kept = reference.key == key;
                                });
                next += chunk.size();

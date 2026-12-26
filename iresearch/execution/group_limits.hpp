@@ -26,6 +26,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <bit>
 #include <cstddef>
@@ -402,6 +403,7 @@ struct LimitedInput {
   bool threads_share_cores;
   bool is_partitioned;
   bool in_key_order;
+  bool has_bound;
   size_t row_bytes;
   double rare_part;
   double rows_per_group;
@@ -432,18 +434,25 @@ class RowSample {
  private:
   using Slot = std::atomic<uint16_t>;
 
-  static constexpr uint16_t kCount = 3;
+  static constexpr uint16_t kRepeats = 3;
+  static constexpr size_t kMostCounted = kRepeats + 1;
+  static constexpr size_t kOften = 3;
 
   struct Groups {
-    size_t seen_once;
-    size_t seen_twice;
-    size_t seen_often;
+    std::array<size_t, kMostCounted> seen;
 
-    size_t RareSeen() const { return seen_once + 2 * seen_twice; }
+    size_t Once() const { return seen[0]; }
+    size_t Twice() const { return seen[1]; }
+    size_t Thrice() const { return seen[2]; }
+    size_t RareRows() const { return Once() + 2 * Twice(); }
   };
 
   static uint16_t TagOf(duckdb::hash_t hash) {
-    return static_cast<uint16_t>(hash & ~duckdb::hash_t{kCount});
+    const auto tag = static_cast<uint16_t>(hash & ~duckdb::hash_t{kRepeats});
+    return std::max<uint16_t>(tag, kRepeats + 1);
+  }
+  static size_t TimesSeen(uint16_t held) {
+    return held == 0 ? 0 : (held & kRepeats) + size_t{1};
   }
 
   template<typename Use>
@@ -457,7 +466,7 @@ class RowSample {
   const std::unique_ptr<Slot[]> _slots;
   ABSL_CACHELINE_ALIGNED std::atomic<size_t> _sampled{0};
   std::atomic<size_t> _rows{0};
-  std::array<std::atomic<int64_t>, kCount> _groups{};
+  std::array<std::atomic<int64_t>, kMostCounted> _groups{};
 };
 
 std::vector<duckdb::data_ptr_t> FirstRows(

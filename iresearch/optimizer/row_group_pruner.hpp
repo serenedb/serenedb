@@ -50,7 +50,8 @@ class RowGroupPruner {
   static GroupLimitOrder FindGroupLimitOrder(ClientContext& context,
                                              LogicalAggregate& aggregate,
                                              double needed_part);
-  static idx_t CostAboveScan(const LogicalAggregate& aggregate);
+  static idx_t CostAboveScan(const LogicalAggregate& aggregate,
+                             const LogicalGet& scan);
   static double EstimatePartRead(ClientContext& context,
                                  LogicalOperator& groups,
                                  const ColumnBinding& key,

@@ -242,9 +242,9 @@ duckdb::SinkResultType SereneDBSearchUpsert::Sink(
   gstate.arbiter->Replace(
     chunk, column_ids,
     [&](duckdb::idx_t row, const search::KeyHolder& holder) {
-      order.emplace_back(
-        MakeRowPosition(static_cast<uint32_t>(holder.segment), holder.doc),
-        static_cast<duckdb::sel_t>(row));
+      order.push_back({.word = MakeRowPosition(
+                         static_cast<uint32_t>(holder.segment), holder.doc),
+                       .row = row});
     },
     lstate.conflict);
   if (order.empty()) {

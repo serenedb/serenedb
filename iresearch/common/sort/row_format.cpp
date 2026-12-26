@@ -152,7 +152,9 @@ KeyBounds RowFormat::BoundsOf(data_ptr_t row, data_ptr_t heap,
     }
     const size_t offset = Layout().GetOffsets()[column];
     const auto stored = duckdb::Load<duckdb::string_t>(row + offset);
-    if (stored.IsInlined()) {
+    const bool is_repeated = absl::c_any_of(
+      texts, [&](const Text& text) { return text.offset == offset; });
+    if (stored.IsInlined() || is_repeated) {
       continue;
     }
     Text text{

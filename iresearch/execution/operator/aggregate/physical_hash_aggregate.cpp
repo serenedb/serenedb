@@ -21,6 +21,7 @@
 #include "iresearch/execution/group_top_n_table.hpp"
 #include "iresearch/execution/operator/aggregate/distinct_aggregate_data.hpp"
 #include "iresearch/execution/operator/projection/physical_projection.hpp"
+#include "iresearch/execution/operator/scan/physical_table_scan.hpp"
 #include "iresearch/function/scalar/compressed_materialization_utils.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/base_pipeline_event.hpp"
@@ -230,6 +231,22 @@ PhysicalHashAggregate::PhysicalHashAggregate(
   }
 }
 
+static bool KnowsRows(ClientContext& context, const PhysicalOperator& op) {
+  if (op.type == PhysicalOperatorType::PROJECTION) {
+    return KnowsRows(context, op.children[0]);
+  }
+  if (op.type != PhysicalOperatorType::TABLE_SCAN) {
+    return false;
+  }
+  const auto& scan = op.Cast<PhysicalTableScan>();
+  const auto table =
+    scan.function.cardinality
+      ? scan.function.cardinality(context, scan.bind_data.get())
+      : nullptr;
+  return table && table->has_max_cardinality &&
+         scan.estimated_cardinality >= table->max_cardinality;
+}
+
 //===--------------------------------------------------------------------===//
 // Sink
 //===--------------------------------------------------------------------===//
@@ -238,7 +255,9 @@ class HashAggregateGlobalSinkState : public GlobalSinkState {
   HashAggregateGlobalSinkState(const PhysicalHashAggregate& op,
                                ClientContext& context)
     : op(op) {
-    AggregateInput input{op.InputCardinality(), op.groupings.size()};
+    AggregateInput input{.rows = op.InputCardinality(),
+                         .tables = op.groupings.size(),
+                         .knows_rows = KnowsRows(context, op.children[0])};
     for (const auto& grouping : op.groupings) {
       input.tables +=
         grouping.HasDistinct() ? grouping.distinct_data->TableCount() : 0;

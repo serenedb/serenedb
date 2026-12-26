@@ -52,7 +52,7 @@ query
 SELECT set_bit(B'0000', 1, 1) AS bits, set_bit('\x00'::bytea, 1, 1) AS bytes;
 ----
 bits	bytes
-0100	\x02
+0100	\\x02
 
 
 statement error (22023)

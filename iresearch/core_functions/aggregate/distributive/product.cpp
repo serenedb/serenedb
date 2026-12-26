@@ -29,7 +29,15 @@ struct ProductState {
 			mantissa = product;
 			return;
 		}
-		MultiplyScaled(factor);
+		ProductState scaled = *this;
+		scaled.MultiplyScaled(factor);
+		*this = scaled;
+	}
+
+	double Value() const {
+		constexpr int64_t LARGEST = std::numeric_limits<int>::max();
+		return exponent == 0 ? mantissa
+		                     : std::ldexp(mantissa, static_cast<int>(std::clamp(exponent, -LARGEST, LARGEST)));
 	}
 
 private:
@@ -85,8 +93,7 @@ struct ProductFunction : public ClusteredStateCopy {
 			finalize_data.ReturnNull();
 			return;
 		}
-		constexpr int64_t largest = std::numeric_limits<int>::max();
-		target = std::ldexp(state.mantissa, static_cast<int>(std::clamp(state.exponent, -largest, largest)));
+		target = state.Value();
 	}
 
 	template <class INPUT_TYPE, class STATE, class OP>

@@ -35,6 +35,7 @@
 #include <iresearch/storage/table/row_group_reorderer.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/down_cast.hpp>
+#include <iresearch/utils/math_utils.hpp>
 #include <optional>
 #include <vector>
 
@@ -404,6 +405,20 @@ bool EveryRowQualifies(const ScanGlobalState& g) {
   return true;
 }
 
+uint64_t WindowsFor(const ScanGlobalState& g, uint64_t rows) {
+  uint64_t windows = 0;
+  for (const auto seg : g.segment_order) {
+    const auto& sub = g.reader[seg];
+    const uint64_t live = sub.LiveDocs();
+    if (const auto found = std::min(rows, live)) {
+      windows +=
+        irs::math::DivCeil64(found * sub.Docs(), live * STANDARD_VECTOR_SIZE);
+      rows -= found;
+    }
+  }
+  return windows;
+}
+
 }  // namespace
 
 void ScanUnits::SortRun(const ScanGlobalState& g,
@@ -627,6 +642,10 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   }
   if (single) {
     parallel = 1;
+  }
+  if (g.row_limit.IsValid() && !bind.partitions_to_scan &&
+      EveryRowQualifies(g)) {
+    parallel = std::min(parallel, WindowsFor(g, g.row_limit.GetIndex()));
   }
   g.workers = static_cast<uint32_t>(std::clamp<uint64_t>(
     std::min(threads, parallel), 1, std::numeric_limits<uint32_t>::max()));

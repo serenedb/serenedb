@@ -334,7 +334,11 @@ IRS_FORCE_INLINE uint32_t ChainHeads(const fsst::Decoder<Impl>& fsst,
                                      const char* in, const Chain& chain,
                                      uint32_t rows, uint32_t want,
                                      ScratchVector<char>& buf, Visit&& visit) {
-  auto* out = Reserve(buf, want + fsst::kPrefixSlack);
+  const uint64_t room = want + fsst::kPrefixSlack;
+  if (buf.size() < room) {
+    buf.clear();
+  }
+  auto* out = Reserve(buf, room);
   const auto walk = [&](uint32_t used, auto need_of,
                         auto visits) IRS_FORCE_INLINE {
     uint64_t size = 0;

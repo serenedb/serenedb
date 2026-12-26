@@ -1,0 +1,18 @@
+# stats() writes the bounds of a BYTEA column as a cast to text does.
+statement ok
+CREATE TABLE sob_t AS SELECT x FROM (VALUES ('\xaabb'::BYTEA), ('\x00'), ('\x41')) v(x);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sob_t;
+
+
+query
+SELECT s.min::TEXT AS min, s.max::TEXT AS max, (SELECT min(x)::TEXT FROM sob_t) AS smallest, (SELECT max(x)::TEXT FROM sob_t) AS largest FROM (SELECT stats(x) AS s FROM sob_t LIMIT 1);
+----
+min	max	smallest	largest
+\\x00	\\xaabb	\\x00	\\xaabb
+
+
+statement ok
+DROP TABLE sob_t;

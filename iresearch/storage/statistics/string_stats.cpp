@@ -11,6 +11,7 @@
 
 #include "iresearch/storage/statistics/string_stats.hpp"
 
+#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 
 #include <bit>
@@ -787,8 +788,14 @@ child_list_t<Value> StringStats::ToStruct(const BaseStatistics& stats) {
   child_list_t<Value> result;
   auto& string_data = GetDataUnsafe(stats);
   if (HasMinMax(stats)) {
-    result.emplace_back("min", Blob::ToString(string_data.min));
-    result.emplace_back("max", Blob::ToString(string_data.max));
+    const bool is_blob = stats.GetType().id() == LogicalTypeId::BLOB;
+    const auto text_of = [&](const string_t& bound) {
+      return is_blob
+               ? absl::StrCat("\\x", absl::BytesToHexString(bound.AsView()))
+               : Blob::ToString(bound);
+    };
+    result.emplace_back("min", text_of(string_data.min));
+    result.emplace_back("max", text_of(string_data.max));
   }
   result.emplace_back("has_unicode", Value::BOOLEAN(string_data.has_unicode));
   if (string_data.HasMinStringLength()) {

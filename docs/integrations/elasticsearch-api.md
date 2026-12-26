@@ -53,7 +53,7 @@ The listener targets the Elasticsearch 9.6.0 REST API for the operations on this
 
 ## Authentication
 
-Every request needs credentials, from the local machine too. A request without them or with wrong ones gets `401` with a `WWW-Authenticate: Basic` challenge, and a `Bearer` one too where an `oauth` or `jwt` rule applies.
+By default, every request needs credentials, including local requests. A request without them or with invalid credentials gets `401` with a `WWW-Authenticate: Basic` challenge, and a `Bearer` one too where an `oauth` or `jwt` rule applies.
 
 The `Authorization` header carries a catalog role and its [password](../operate/security/client-authentication.md#passwords), the same credentials `psql` uses, as base64 of `<role>:<password>` after any of these schemes, or a token alone after `Bearer`:
 
@@ -75,6 +75,26 @@ A login follows the server's [client authentication rules](../operate/security/c
 ```bash
 curl -s -H "Authorization: ApiKey $(printf 'postgres:' | base64)" http://127.0.0.1:9200/_cat/indices
 ```
+
+### A feeder on a private network
+
+Some clients omit credentials on `HEAD` and `PUT` but send their hostname as the Basic username on writes. Give the feeder its own login matching that username. For a fresh database and a client named `feeder`, run the following as an administrator.
+
+```sql
+CREATE ROLE feeder LOGIN;
+CREATE SCHEMA es;
+GRANT USAGE, CREATE ON SCHEMA es TO feeder;
+```
+
+Add a rule before the password rules for the feeder's address, replacing `192.0.2.10` with the source address the server sees. A `trust` rule accepts any password for that role. The same rule applies to PostgreSQL connections, so restrict network access to both ports.
+
+```text
+host postgres feeder 192.0.2.10/32 trust
+```
+
+On the private HTTP listener, use `?api=es&anonymous_role=feeder`. Clients without credentials now use the same role as `Basic` requests from `feeder`. A different username must pass its own authentication rules. Check the effective role with `GET /_security/_authenticate`.
+
+In Docker, leave `SERENEDB_HOST_AUTH_METHOD` unset and supply a rules file with `--hba_config`. Setting the variable to `trust` lets every reachable client use any login role and still leaves requests without a username unauthenticated unless the listener has an `anonymous_role`. Keep the listener off public networks. Anyone admitted as `feeder` can read, change and delete its indices.
 
 ## Privileges
 

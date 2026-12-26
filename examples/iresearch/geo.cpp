@@ -37,11 +37,11 @@
 #include <string>
 #include <vector>
 
-#include "examples.h"
+#include "examples.hpp"
 #include "s2/s2latlng.h"
 #include "s2/s2loop.h"
 #include "s2/s2polygon.h"
-#include "segments.h"
+#include "segments.hpp"
 
 // This example demonstrates iresearch's S2-based geospatial filters:
 //   1. Index a corpus of points (GeoJSON) with the geojson analyzer

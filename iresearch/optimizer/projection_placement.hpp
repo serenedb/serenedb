@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/optimizer/projection_placement.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -17,15 +20,16 @@ class LogicalOperator;
 class Optimizer;
 
 class ProjectionPlacementOptimizer {
-public:
-	ProjectionPlacementOptimizer(Optimizer &optimizer,
-	                             column_binding_map_t<std::unique_ptr<BaseStatistics>> &statistics_map);
+ public:
+  ProjectionPlacementOptimizer(
+    Optimizer& optimizer,
+    column_binding_map_t<std::unique_ptr<BaseStatistics>>& statistics_map);
 
-	void Optimize(std::unique_ptr<LogicalOperator> &plan);
+  void Optimize(std::unique_ptr<LogicalOperator>& plan);
 
-private:
-	Optimizer &optimizer;
-	column_binding_map_t<std::unique_ptr<BaseStatistics>> &statistics_map;
+ private:
+  Optimizer& optimizer;
+  column_binding_map_t<std::unique_ptr<BaseStatistics>>& statistics_map;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

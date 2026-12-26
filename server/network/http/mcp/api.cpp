@@ -18,13 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/api.h"
+#include "network/http/api.hpp"
 
 #include <array>
 #include <memory>
 
-#include "network/http/common.h"
-#include "network/http/mcp/handlers.h"
+#include "network/http/common.hpp"
+#include "network/http/mcp/handlers.hpp"
 
 namespace sdb::network::http::mcp {
 namespace {

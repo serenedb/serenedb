@@ -23,6 +23,7 @@
 
 #include <absl/algorithm/container.h>
 
+#include <array>
 #include <bit>
 #include <iresearch/index/field_meta.hpp>
 #include <iresearch/index/iterators.hpp>
@@ -689,6 +690,28 @@ struct Estimated : public irs::FilterWithType<Estimated> {
   mutable bool evaluated = false;
   uint32_t est{};
   uint32_t est_min{};
+};
+
+struct Scoring : public irs::FilterWithType<Scoring> {
+  irs::QueryBuilder::ptr PrepareSegment(
+    const irs::SegmentView& segment,
+    const irs::PrepareContext& ctx) const final {
+    (ctx.counts_only ? counted : prepared) = true;
+    return irs::All{}.PrepareSegment(segment, {});
+  }
+
+  irs::PrepareCollector::ptr MakeCollectorImpl(const irs::Scorer* scorer,
+                                               irs::StatsArena& stats,
+                                               uint32_t threads) const final {
+    if (constant) {
+      return std::make_unique<irs::AllCollector>(scorer, stats);
+    }
+    return std::make_unique<irs::SlotsCollector>(scorer, 1, stats, threads);
+  }
+
+  bool constant = false;
+  mutable bool prepared = false;
+  mutable bool counted = false;
 };
 
 }  // namespace detail
@@ -1527,6 +1550,79 @@ TEST(boolean_query_estimation, bounds_and_matches) {
     EXPECT_EQ(400, query->EstimateMin());
     EXPECT_EQ(585, query->EstimateMatches());
     EXPECT_EQ(800, query->EstimateMax());
+  }
+}
+
+TEST(boolean_query_prepare, a_clause_is_skipped_once_nothing_can_match) {
+  tests::EmptySegment segment{1000};
+  const auto prepared = [&](irs::BooleanFilter& root, irs::Occur occur) {
+    const auto& clause = AddChild<detail::Estimated>(root, occur);
+    root.PrepareSegment(segment, {});
+    return clause.evaluated;
+  };
+
+  for (const auto occur : irs::kAllOccur) {
+    SCOPED_TRACE(testing::Message("occur ") << static_cast<int>(occur));
+    irs::BooleanFilter root;
+    AddChild<irs::Empty>(root, irs::Occur::Must);
+    EXPECT_FALSE(prepared(root, occur));
+  }
+
+  {
+    irs::BooleanFilter root;
+    AddChild<irs::Empty>(root, irs::Occur::Should);
+    AsDisjunction(root);
+    EXPECT_FALSE(prepared(root, irs::Occur::MustNot));
+    EXPECT_TRUE(prepared(root, irs::Occur::Should));
+    EXPECT_TRUE(prepared(root, irs::Occur::MustNot));
+  }
+
+  {
+    irs::BooleanFilter root;
+    EXPECT_TRUE(prepared(root, irs::Occur::Must));
+    EXPECT_TRUE(prepared(root, irs::Occur::MustNot));
+    AddChild<irs::All>(root, irs::Occur::MustNot);
+    EXPECT_FALSE(prepared(root, irs::Occur::MustNot));
+  }
+}
+
+TEST(boolean_query_prepare,
+     a_scored_clause_only_counts_once_nothing_can_match) {
+  tests::EmptySegment segment{1000};
+  const irs::BM25 scorer;
+  const auto add = [](irs::BooleanFilter& to,
+                      bool constant) -> const detail::Scoring& {
+    auto& clause = AddChild<detail::Scoring>(to, irs::Occur::Must);
+    clause.constant = constant;
+    return clause;
+  };
+
+  for (const bool matches : {true, false}) {
+    SCOPED_TRACE(testing::Message("matches ") << matches);
+    irs::BooleanFilter root;
+    if (matches) {
+      AddChild<irs::All>(root, irs::Occur::Must);
+    } else {
+      AddChild<irs::Empty>(root, irs::Occur::Must);
+    }
+    auto& mixed = AddBool(root, irs::Occur::Must);
+    auto& constants = AddBool(root, irs::Occur::Must);
+    const std::array counting{&add(root, false), &add(mixed, false)};
+    const std::array constant{&add(root, true), &add(mixed, true),
+                              &add(constants, true)};
+
+    irs::StatsArena stats{duckdb::Allocator::DefaultAllocator()};
+    const irs::PreparedCollector collector{root, scorer, stats, 1};
+    root.PrepareSegment(segment, {.collector = collector.Get()});
+
+    for (const auto* const clause : counting) {
+      EXPECT_EQ(matches, clause->prepared);
+      EXPECT_EQ(!matches, clause->counted);
+    }
+    for (const auto* const clause : constant) {
+      EXPECT_EQ(matches, clause->prepared);
+      EXPECT_FALSE(clause->counted);
+    }
   }
 }
 

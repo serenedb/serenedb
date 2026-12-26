@@ -29,50 +29,50 @@
 namespace duckdb {
 
 struct HashPartition {
-	hash_t hash;
-	idx_t count = 0;
-	idx_t begin = 0;
+  hash_t hash;
+  idx_t count = 0;
+  idx_t begin = 0;
 };
 
 class HashPartitionTable {
-	static constexpr uint32_t EMPTY = std::numeric_limits<uint32_t>::max();
+  static constexpr uint32_t EMPTY = std::numeric_limits<uint32_t>::max();
 
-	struct Slot {
-		hash_t hash = 0;
-		uint32_t partition = EMPTY;
-	};
+  struct Slot {
+    hash_t hash = 0;
+    uint32_t partition = EMPTY;
+  };
 
-public:
-	static constexpr idx_t BYTES_PER_PARTITION = sizeof(HashPartition) + 4 * sizeof(Slot);
+ public:
+  static constexpr idx_t BYTES_PER_PARTITION =
+    sizeof(HashPartition) + 4 * sizeof(Slot);
 
-	HashPartitionTable() : slots(INITIAL_SLOTS) {
-	}
+  HashPartitionTable() : slots(INITIAL_SLOTS) {}
 
-	uint32_t Find(const hash_t hash) {
-		const auto partition = slots[SlotOf(hash)].partition;
-		return partition != EMPTY ? partition : Add(hash);
-	}
-	void Prefetch(const hash_t hash) const {
-		__builtin_prefetch(&slots[hash & (slots.size() - 1)]);
-	}
-	void Clear();
+  uint32_t Find(const hash_t hash) {
+    const auto partition = slots[SlotOf(hash)].partition;
+    return partition != EMPTY ? partition : Add(hash);
+  }
+  void Prefetch(const hash_t hash) const {
+    __builtin_prefetch(&slots[hash & (slots.size() - 1)]);
+  }
+  void Clear();
 
-	std::vector<HashPartition> partitions;
+  std::vector<HashPartition> partitions;
 
-private:
-	static constexpr idx_t INITIAL_SLOTS = 256;
+ private:
+  static constexpr idx_t INITIAL_SLOTS = 256;
 
-	idx_t SlotOf(const hash_t hash) const {
-		const auto mask = slots.size() - 1;
-		auto slot = hash & mask;
-		while (slots[slot].partition != EMPTY && slots[slot].hash != hash) {
-			slot = (slot + 1) & mask;
-		}
-		return slot;
-	}
-	uint32_t Add(hash_t hash);
+  idx_t SlotOf(const hash_t hash) const {
+    const auto mask = slots.size() - 1;
+    auto slot = hash & mask;
+    while (slots[slot].partition != EMPTY && slots[slot].hash != hash) {
+      slot = (slot + 1) & mask;
+    }
+    return slot;
+  }
+  uint32_t Add(hash_t hash);
 
-	std::vector<Slot> slots;
+  std::vector<Slot> slots;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

@@ -1,59 +1,79 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/execution/radix_partitioned_hashtable.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
 #include "iresearch/execution/grouping_set_table.hpp"
 
 namespace duckdb {
+
 class GlobalSinkState;
 class LocalSinkState;
 
 struct AggregatePartition;
 
 class RadixPartitionedHashTable final : public GroupingSetTable {
-public:
-	RadixPartitionedHashTable(GroupingSet &grouping_set, const GroupedAggregateData &op,
-	                          TupleDataValidityType group_validity);
+ public:
+  RadixPartitionedHashTable(GroupingSet& grouping_set,
+                            const GroupedAggregateData& op,
+                            TupleDataValidityType group_validity);
 
-public:
-	void AddParams(InsertionOrderPreservingMap<std::string> &result) const;
+ public:
+  void AddParams(InsertionOrderPreservingMap<std::string>& result) const;
 
-public:
-	//! Sink Interface
-	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context, const AggregateInput &input) const;
-	std::unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const;
-	void ResetGlobalSinkState(ClientContext &context, GlobalSinkState &gstate, idx_t thread_count) const;
-	void ResetLocalSinkState(ExecutionContext &context, GlobalSinkState &gstate, LocalSinkState &lstate) const;
+ public:
+  //! Sink Interface
+  std::unique_ptr<GlobalSinkState> GetGlobalSinkState(
+    ClientContext& context, const AggregateInput& input) const;
+  std::unique_ptr<LocalSinkState> GetLocalSinkState(
+    ExecutionContext& context) const;
+  void ResetGlobalSinkState(ClientContext& context, GlobalSinkState& gstate,
+                            idx_t thread_count) const;
+  void ResetLocalSinkState(ExecutionContext& context, GlobalSinkState& gstate,
+                           LocalSinkState& lstate) const;
 
-	static void DecideLimit(GlobalSinkState &gstate, bool cuts_groups);
-	void TakeTable(GlobalSinkState &gstate, LocalSinkState &lstate, std::unique_ptr<GroupedAggregateHashTable> table) const;
-	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input,
-	                    DataChunk &aggregate_input_chunk, const std::vector<idx_t> &filter) const;
-	SinkResultType SinkGroups(ExecutionContext &context, DataChunk &groups, OperatorSinkInput &input,
-	                          DataChunk &payload, const std::vector<idx_t> &filter) const;
-	void Combine(ExecutionContext &context, GlobalSinkState &gstate, LocalSinkState &lstate) const;
-	void Finalize(ClientContext &context, GlobalSinkState &gstate) const;
-	static void SetMultiScan(GlobalSinkState &sink);
+  static void DecideLimit(GlobalSinkState& gstate, bool cuts_groups);
+  void TakeTable(GlobalSinkState& gstate, LocalSinkState& lstate,
+                 std::unique_ptr<GroupedAggregateHashTable> table) const;
+  SinkResultType Sink(ExecutionContext& context, DataChunk& chunk,
+                      OperatorSinkInput& input,
+                      DataChunk& aggregate_input_chunk,
+                      const std::vector<idx_t>& filter) const;
+  SinkResultType SinkGroups(ExecutionContext& context, DataChunk& groups,
+                            OperatorSinkInput& input, DataChunk& payload,
+                            const std::vector<idx_t>& filter) const;
+  void Combine(ExecutionContext& context, GlobalSinkState& gstate,
+               LocalSinkState& lstate) const;
+  void Finalize(ClientContext& context, GlobalSinkState& gstate) const;
+  static void SetMultiScan(GlobalSinkState& sink);
 
-public:
-	//! Source interface
-	std::unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const;
-	std::unique_ptr<LocalSourceState> GetLocalSourceState(ExecutionContext &context) const;
-	void ResetGlobalSourceState(ClientContext &context, GlobalSourceState &gstate) const;
-	void ResetLocalSourceState(ExecutionContext &context, LocalSourceState &lstate) const;
+ public:
+  //! Source interface
+  std::unique_ptr<GlobalSourceState> GetGlobalSourceState(
+    ClientContext& context) const;
+  std::unique_ptr<LocalSourceState> GetLocalSourceState(
+    ExecutionContext& context) const;
+  void ResetGlobalSourceState(ClientContext& context,
+                              GlobalSourceState& gstate) const;
+  void ResetLocalSourceState(ExecutionContext& context,
+                             LocalSourceState& lstate) const;
 
-	SourceResultType GetData(ExecutionContext &context, DataChunk &chunk, GlobalSinkState &sink,
-	                         OperatorSourceInput &input) const;
+  SourceResultType GetData(ExecutionContext& context, DataChunk& chunk,
+                           GlobalSinkState& sink,
+                           OperatorSourceInput& input) const;
 
-	ProgressData GetProgress(ClientContext &context, GlobalSinkState &sink_p, GlobalSourceState &gstate) const;
+  ProgressData GetProgress(ClientContext& context, GlobalSinkState& sink_p,
+                           GlobalSourceState& gstate) const;
 
-	idx_t MaxThreads(GlobalSinkState &sink) const;
+  idx_t MaxThreads(GlobalSinkState& sink) const;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

@@ -20,47 +20,43 @@
 
 #pragma once
 
+#include <atomic>
+
 #include "iresearch/execution/operator/aggregate/aggregate_object.hpp"
 #include "iresearch/parallel/shared_steps.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 
-#include <atomic>
-
 namespace duckdb {
 
 class WindowTreeStates {
-public:
-	WindowTreeStates(ClientContext &client, const AggregateObject &aggr);
-	~WindowTreeStates();
+ public:
+  WindowTreeStates(ClientContext& client, const AggregateObject& aggr);
+  ~WindowTreeStates();
 
-	WindowTreeStates(const WindowTreeStates &) = delete;
-	WindowTreeStates &operator=(const WindowTreeStates &) = delete;
+  WindowTreeStates(const WindowTreeStates&) = delete;
+  WindowTreeStates& operator=(const WindowTreeStates&) = delete;
 
-	void Allocate(const idx_t count) {
-		states.resize(count * state_size);
-	}
-	void Initialize(SharedSteps &steps, idx_t step);
+  void Allocate(const idx_t count) { states.resize(count * state_size); }
+  void Initialize(SharedSteps& steps, idx_t step);
 
-	data_ptr_t GetStatePtr(const idx_t idx) {
-		return states.data() + idx * state_size;
-	}
-	const_data_ptr_t GetStatePtr(const idx_t idx) const {
-		return states.data() + idx * state_size;
-	}
+  data_ptr_t GetStatePtr(const idx_t idx) {
+    return states.data() + idx * state_size;
+  }
+  const_data_ptr_t GetStatePtr(const idx_t idx) const {
+    return states.data() + idx * state_size;
+  }
 
-private:
-	idx_t Count() const {
-		return states.size() / state_size;
-	}
-	template <typename OP>
-	void VisitBatches(idx_t begin, idx_t end, OP &&op);
+ private:
+  idx_t Count() const { return states.size() / state_size; }
+  template<typename OP>
+  void VisitBatches(idx_t begin, idx_t end, OP&& op);
 
-	const AggregateObject aggr;
-	const idx_t state_size;
-	ArenaAllocator allocator;
-	irs::ScratchVector<data_t> states;
-	std::atomic<bool> initialized {false};
+  const AggregateObject aggr;
+  const idx_t state_size;
+  ArenaAllocator allocator;
+  irs::ScratchVector<data_t> states;
+  std::atomic<bool> initialized{false};
 };
 
-} // namespace duckdb
+}  // namespace duckdb

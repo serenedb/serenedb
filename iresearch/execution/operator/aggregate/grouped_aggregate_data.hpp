@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/execution/operator/aggregate/grouped_aggregate_data.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -18,60 +21,69 @@
 namespace duckdb {
 
 class GroupedAggregateData {
-public:
-	static idx_t MostUnpartitionedGroups(ClientContext &context, bool keys_in_order = false);
+ public:
+  static idx_t MostUnpartitionedGroups(ClientContext& context,
+                                       bool keys_in_order = false);
 
-	GroupedAggregateData() {
-	}
-	//! The groups
-	std::vector<std::unique_ptr<Expression>> groups;
-	//! The set of GROUPING functions
-	std::vector<std::vector<ProjectionIndex>> grouping_functions;
-	//! The group types
-	std::vector<LogicalType> group_types;
-	std::vector<std::unique_ptr<BaseStatistics>> group_stats;
+  GroupedAggregateData() {}
+  //! The groups
+  std::vector<std::unique_ptr<Expression>> groups;
+  //! The set of GROUPING functions
+  std::vector<std::vector<ProjectionIndex>> grouping_functions;
+  //! The group types
+  std::vector<LogicalType> group_types;
+  std::vector<std::unique_ptr<BaseStatistics>> group_stats;
 
-	//! The aggregates that have to be computed
-	std::vector<std::unique_ptr<Expression>> aggregates;
-	//! The payload types
-	std::vector<LogicalType> payload_types;
-	//! The aggregate return types
-	std::vector<LogicalType> aggregate_return_types;
-	//! Pointers to the aggregates
-	std::vector<BoundAggregateExpression *> bindings;
-	idx_t filter_count;
-	GroupLimit group_limit;
-	optional_idx minimum_aggregate;
-	int64_t minimum = 0;
-	ExpressionType minimum_comparison = ExpressionType::INVALID;
-	Value minimum_value;
+  //! The aggregates that have to be computed
+  std::vector<std::unique_ptr<Expression>> aggregates;
+  //! The payload types
+  std::vector<LogicalType> payload_types;
+  //! The aggregate return types
+  std::vector<LogicalType> aggregate_return_types;
+  //! Pointers to the aggregates
+  std::vector<BoundAggregateExpression*> bindings;
+  idx_t filter_count;
+  GroupLimit group_limit;
+  optional_idx minimum_aggregate;
+  int64_t minimum = 0;
+  ExpressionType minimum_comparison = ExpressionType::INVALID;
+  Value minimum_value;
 
-public:
-	idx_t GroupCount() const;
-	bool StopsAtLimit() const {
-		return aggregates.empty() && group_limit.TakesFirstGroups();
-	}
-	bool KeepsValues() const;
+ public:
+  idx_t GroupCount() const;
+  bool StopsAtLimit() const {
+    return aggregates.empty() && group_limit.TakesFirstGroups();
+  }
+  bool KeepsValues() const;
 
-	const std::vector<std::vector<ProjectionIndex>> &GetGroupingFunctions() const;
+  const std::vector<std::vector<ProjectionIndex>>& GetGroupingFunctions() const;
 
-	static bool CanLimitGroups(const std::vector<std::unique_ptr<Expression>> &groups,
-	                           const std::vector<std::unique_ptr<Expression>> &aggregates,
-	                           const std::vector<GroupingSet> &grouping_sets, bool has_grouping_functions);
-	static bool LimitFitsInMemory(ClientContext &context, idx_t limit);
-	static bool LimitCutsGroups(ClientContext &context, idx_t limit, idx_t groups);
-	static bool TopCutsGroups(ClientContext &context, idx_t limit, idx_t groups, bool keys_in_order);
+  static bool CanLimitGroups(
+    const std::vector<std::unique_ptr<Expression>>& groups,
+    const std::vector<std::unique_ptr<Expression>>& aggregates,
+    const std::vector<GroupingSet>& grouping_sets, bool has_grouping_functions);
+  static bool LimitFitsInMemory(ClientContext& context, idx_t limit);
+  static bool LimitCutsGroups(ClientContext& context, idx_t limit,
+                              idx_t groups);
+  static bool TopCutsGroups(ClientContext& context, idx_t limit, idx_t groups,
+                            bool keys_in_order);
 
-	void InitializeGroupby(std::vector<std::unique_ptr<Expression>> groups, std::vector<std::unique_ptr<Expression>> expressions,
-	                       std::vector<std::vector<ProjectionIndex>> grouping_functions);
+  void InitializeGroupby(
+    std::vector<std::unique_ptr<Expression>> groups,
+    std::vector<std::unique_ptr<Expression>> expressions,
+    std::vector<std::vector<ProjectionIndex>> grouping_functions);
 
-	//! Initialize a GroupedAggregateData object for use with distinct aggregates
-	void InitializeDistinct(const std::unique_ptr<Expression> &aggregate, const std::vector<std::unique_ptr<Expression>> *groups_p);
+  //! Initialize a GroupedAggregateData object for use with distinct aggregates
+  void InitializeDistinct(
+    const std::unique_ptr<Expression>& aggregate,
+    const std::vector<std::unique_ptr<Expression>>* groups_p);
 
-private:
-	void InitializeDistinctGroups(const std::vector<std::unique_ptr<Expression>> *groups);
-	void InitializeGroupbyGroups(std::vector<std::unique_ptr<Expression>> groups);
-	void SetGroupingFunctions(std::vector<std::vector<ProjectionIndex>> &functions);
+ private:
+  void InitializeDistinctGroups(
+    const std::vector<std::unique_ptr<Expression>>* groups);
+  void InitializeGroupbyGroups(std::vector<std::unique_ptr<Expression>> groups);
+  void SetGroupingFunctions(
+    std::vector<std::vector<ProjectionIndex>>& functions);
 };
 
-} // namespace duckdb
+}  // namespace duckdb

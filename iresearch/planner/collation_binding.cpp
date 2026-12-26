@@ -29,8 +29,8 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/builtin.h"
-#include "catalog/lookup.h"
+#include "catalog/builtin.hpp"
+#include "catalog/lookup.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/main/builtins.hpp"
@@ -60,11 +60,11 @@ bool IsBinary(std::string_view collation) {
 
 const CollationDefinition& FindCollation(ClientContext& context,
                                          std::string_view name) {
-  const auto* object = sdb::catalog::Builtins::Get().Find(
-    sdb::catalog::Kind::Collation, name);
+  const auto* object =
+    sdb::catalog::Builtins::Get().Find(sdb::catalog::Kind::Collation, name);
   if (!object) {
-    sdb::catalog::SessionLookup(context).Get(
-      sdb::catalog::NameSet::Collations, {.name = Identifier{name}});
+    sdb::catalog::SessionLookup(context).Get(sdb::catalog::NameSet::Collations,
+                                             {.name = Identifier{name}});
   }
   return object->As<CollationDefinition>();
 }
@@ -165,14 +165,13 @@ Expressions ExtractFields(ClientContext& context, const Expression& element,
     for (idx_t i = 0; i < UnionType::GetMemberCount(type); ++i) {
       values.push_back(
         Call(context, "union_extract", element.Copy(),
-             std::make_unique<BoundConstantExpression>(Value{
-               UnionType::GetMemberName(type, i).GetIdentifierName()})));
+             std::make_unique<BoundConstantExpression>(
+               Value{UnionType::GetMemberName(type, i).GetIdentifierName()})));
     }
     return values;
   }
-  const std::string_view function = type.id() == LogicalTypeId::TUPLE
-                                      ? "struct_extract"
-                                      : "struct_extract_at";
+  const std::string_view function =
+    type.id() == LogicalTypeId::TUPLE ? "struct_extract" : "struct_extract_at";
   for (idx_t i = 0; i < StructType::GetChildCount(type); ++i) {
     values.push_back(Call(context, function, element.Copy(),
                           std::make_unique<BoundConstantExpression>(
@@ -247,8 +246,8 @@ bool ExpressionBinder::PushCollation(ClientContext& context,
       case LogicalTypeId::LIST:
         return PushIntoList(context, source, ListType::GetChildType(type), use);
       case LogicalTypeId::MAP:
-        return !is_sort_key && PushIntoList(context, source,
-                                            ListType::GetChildType(type), use);
+        return !is_sort_key &&
+               PushIntoList(context, source, ListType::GetChildType(type), use);
       case LogicalTypeId::ARRAY:
         return PushIntoList(context, source, ArrayType::GetChildType(type),
                             use);

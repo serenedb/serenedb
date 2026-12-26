@@ -228,15 +228,13 @@ SortedPiece RowUnit::TakeFirst(size_t count, bool streams, Rows rows) {
   const bool in_blocks = rows == Rows::InBlocks;
   const bool stay_together =
     _is_in_order && count == _size && !_format.RowsStay() && !in_blocks;
-  const bool stay =
-    !stay_together && !in_blocks && 2 * count > _size &&
-    (_format.RowsStay() || rows == Rows::Collected);
+  const bool stay = !stay_together && !in_blocks && 2 * count > _size &&
+                    (_format.RowsStay() || rows == Rows::Collected);
   const size_t texts =
     stay || count == _size ? _heap.Used() : _format.HeapBytes(count, row_of);
   const bool moves_texts =
-    in_blocks ||
-    (!stay && !stay_together &&
-     texts <= std::max(count * kMostMoved, _heap.Used() / 2));
+    in_blocks || (!stay && !stay_together &&
+                  texts <= std::max(count * kMostMoved, _heap.Used() / 2));
   const bool holds_words =
     rows != Rows::Collected &&
     count * _format.Width() + texts > count * ABSL_CACHELINE_SIZE;

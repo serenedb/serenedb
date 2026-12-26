@@ -20,32 +20,34 @@
 
 #pragma once
 
+#include <array>
+
 #include "iresearch/common/clustered_aggregate.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/function/aggregate_function.hpp"
 
-#include <array>
-
 namespace duckdb {
 
 class AggregateRuns {
-public:
-	static void Update(const BoundAggregateFunction &function, DataChunk &arguments, AggregateInputData &input,
-	                   data_ptr_t state);
+ public:
+  static void Update(const BoundAggregateFunction& function,
+                     DataChunk& arguments, AggregateInputData& input,
+                     data_ptr_t state);
 
-	void Add(const idx_t row, const data_ptr_t state) {
-		starts[runs] = UnsafeNumericCast<sel_t>(row);
-		states[runs++] = state;
-	}
-	void Update(const BoundAggregateFunction &function, DataChunk &arguments, AggregateInputData &input);
+  void Add(const idx_t row, const data_ptr_t state) {
+    starts[runs] = UnsafeNumericCast<sel_t>(row);
+    states[runs++] = state;
+  }
+  void Update(const BoundAggregateFunction& function, DataChunk& arguments,
+              AggregateInputData& input);
 
-private:
-	idx_t runs = 0;
-	std::array<sel_t, STANDARD_VECTOR_SIZE + 1> starts;
-	std::array<data_ptr_t, STANDARD_VECTOR_SIZE> states;
-	Vector row_states {LogicalType::POINTER};
-	ClusteredAggrState clustering;
+ private:
+  idx_t runs = 0;
+  std::array<sel_t, STANDARD_VECTOR_SIZE + 1> starts;
+  std::array<data_ptr_t, STANDARD_VECTOR_SIZE> states;
+  Vector row_states{LogicalType::POINTER};
+  ClusteredAggrState clustering;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

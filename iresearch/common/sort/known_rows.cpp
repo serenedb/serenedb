@@ -61,9 +61,12 @@ void KnownRows::Take(Point& point) {
   _unpublished += point.rows;
   _rows += point.rows;
   _points.push_back(std::move(point));
-  std::ranges::push_heap(_points, {}, &Point::key);
+  const auto comes_first = [](const Point& lhs, const Point& rhs) {
+    return lhs.key < rhs.key;
+  };
+  absl::c_push_heap(_points, comes_first);
   while (_rows - _points.front().rows >= _limit) {
-    std::ranges::pop_heap(_points, {}, &Point::key);
+    absl::c_pop_heap(_points, comes_first);
     _rows -= _points.back().rows;
     _points.pop_back();
   }
@@ -114,16 +117,17 @@ double BatchKeys::PartUpTo(const duckdb::DataChunk& rows,
                            double quantile_of_others,
                            std::span<const uint8_t> are_asked) {
   const auto items = Load(rows, 0);
-  const auto asked = std::ranges::partition(items, [&](const auto& item) {
-    return are_asked[item.row] == 0;
-  });
-  const auto others = items.first(items.size() - asked.size());
+  const auto first_asked = absl::c_partition(
+    items, [&](const auto& item) { return are_asked[item.row] == 0; });
+  const auto others = items.first(first_asked - items.begin());
+  const auto asked = items.subspan(others.size());
   if (others.empty() || asked.empty()) {
     return 0;
   }
-  const auto rank = std::min(
-    static_cast<size_t>(quantile_of_others * static_cast<double>(others.size())),
-    others.size() - 1);
+  const auto rank =
+    std::min(static_cast<size_t>(quantile_of_others *
+                                 static_cast<double>(others.size())),
+             others.size() - 1);
   ordering::SelectRows(others.data(), others.size(), rank, _keys.SortKeys());
   const auto up_to = absl::c_count_if(
     asked, [&, is_less = Less()](const ordering::WordRow& item) {
@@ -183,14 +187,15 @@ std::span<const ordering::WordRow> BatchKeys::RowsOfFirstGroups(
 }
 
 std::vector<duckdb::sel_t> BatchKeys::SortFirst(
-  const duckdb::DataChunk& rows, size_t begin,
-  ordering::StopCheck check_stop) {
+  const duckdb::DataChunk& rows, size_t begin, ordering::StopCheck check_stop) {
   const auto items = Load(rows, begin);
   const auto keys = _keys.SortKeys();
   const size_t count = std::min(items.size(), _limit);
   const bool is_in_order =
-    std::ranges::adjacent_find(items, std::greater_equal{},
-                               &ordering::WordRow::word) == items.end();
+    absl::c_adjacent_find(
+      items, [](const ordering::WordRow& lhs, const ordering::WordRow& rhs) {
+        return lhs.word >= rhs.word;
+      }) == items.end();
   if (!is_in_order && count != items.size()) {
     ordering::SelectRows(items.data(), items.size(), count - 1, keys);
   }

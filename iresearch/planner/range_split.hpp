@@ -27,14 +27,14 @@
 namespace duckdb {
 
 struct RangeSplit {
-	struct Range {
-		Value min;
-		Value max;
-		idx_t count;
-	};
+  struct Range {
+    Value min;
+    Value max;
+    idx_t count;
+  };
 
-	idx_t key = 0;
-	std::vector<Range> ranges;
+  idx_t key = 0;
+  std::vector<Range> ranges;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

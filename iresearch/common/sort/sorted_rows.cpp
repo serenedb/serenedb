@@ -179,9 +179,8 @@ SortedRows::SortedRows(duckdb::ClientContext& context, const RowFormat& format,
     _most_held = bytes <= memory ? memory : memory / 2;
     _part_pages.resize(_parts);
   } else if (_size != 0) {
-    _items =
-      duckdb::BufferAllocator::Get(duckdb::MemoryTag::ORDER_BY)
-        .Allocate(_size * sizeof(Item));
+    _items = duckdb::BufferAllocator::Get(duckdb::MemoryTag::ORDER_BY)
+               .Allocate(_size * sizeof(Item));
   }
 }
 

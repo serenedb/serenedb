@@ -32,9 +32,9 @@
 #include <iresearch/utils/string.hpp>
 #include <vector>
 
-#include "connector/constraint_keys.h"
-#include "connector/scan/scan_bind.h"
-#include "connector/scan/scan_function.h"
+#include "connector/constraint_keys.hpp"
+#include "connector/scan/scan_bind.hpp"
+#include "connector/scan/scan_function.hpp"
 
 namespace sdb::connector {
 namespace {

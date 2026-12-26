@@ -19,8 +19,11 @@ add_library_unity(
   temporary_compression.cpp
   temporary_file_manager.cpp
   storage_index.cpp
-  storage_info.cpp)
+  storage_info.cpp
+)
 target_compile_options(duckdb_storage PRIVATE -Wno-thread-safety-analysis)
 set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_storage>
-    PARENT_SCOPE)
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_storage>
+    PARENT_SCOPE
+)

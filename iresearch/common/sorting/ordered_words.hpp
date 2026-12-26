@@ -47,9 +47,9 @@ inline constexpr size_t kOrderedWords = sizeof(T) > sizeof(uint64_t) ? 2 : 1;
 template<typename T>
 using OrderedWordOf = std::conditional_t<
   sizeof(T) == sizeof(uint8_t), uint8_t,
-  std::conditional_t<sizeof(T) == sizeof(uint16_t), uint16_t,
-                     std::conditional_t<sizeof(T) == sizeof(uint32_t), uint32_t,
-                                        uint64_t>>>;
+  std::conditional_t<
+    sizeof(T) == sizeof(uint16_t), uint16_t,
+    std::conditional_t<sizeof(T) == sizeof(uint32_t), uint32_t, uint64_t>>>;
 
 template<typename Visit>
 void VisitOrderedWord(size_t bytes, const Visit& visit) {
@@ -89,7 +89,8 @@ IRS_FORCE_INLINE inline uint64_t OrderedWord(const T& value) {
     return duckdb::Radix::EncodeDouble(value);
   } else if constexpr (std::is_signed_v<T>) {
     using Word = OrderedWordOf<T>;
-    constexpr auto kSignOfValue = static_cast<Word>(Word{1} << (8 * sizeof(T) - 1));
+    constexpr auto kSignOfValue =
+      static_cast<Word>(Word{1} << (8 * sizeof(T) - 1));
     return static_cast<Word>(static_cast<Word>(value) ^ kSignOfValue);
   } else {
     return value;

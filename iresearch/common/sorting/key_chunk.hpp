@@ -91,8 +91,7 @@ class ChunkValues {
     VisitOrderedWord(source.word_bytes, [&]<typename Word>() {
       use([part = source.part](uint64_t handle) {
         const void* const words = KeyChunk::Of(handle).Source(part).words;
-        return uint64_t{
-          static_cast<const Word*>(words)[KeyChunk::At(handle)]};
+        return uint64_t{static_cast<const Word*>(words)[KeyChunk::At(handle)]};
       });
     });
   }

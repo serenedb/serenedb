@@ -20,6 +20,8 @@
 
 #include "iresearch/common/sorting/key_vectors.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <vector>
 
@@ -197,7 +199,7 @@ bool KeyVectors::WidenRanges(size_t begin, size_t end) {
     return false;
   }
   auto ranges = MeasureRanges(begin, end);
-  if (std::ranges::equal(_ranges, ranges, Includes)) {
+  if (absl::c_equal(_ranges, ranges, Includes)) {
     return false;
   }
   for (size_t i = 0; i < ranges.size(); ++i) {

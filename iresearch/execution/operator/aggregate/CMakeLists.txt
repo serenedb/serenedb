@@ -9,7 +9,10 @@ add_library_unity(
   physical_perfecthash_aggregate.cpp
   physical_ungrouped_aggregate.cpp
   physical_window.cpp
-  physical_streaming_window.cpp)
+  physical_streaming_window.cpp
+)
 set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_operator_aggregate>
-    PARENT_SCOPE)
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_operator_aggregate>
+    PARENT_SCOPE
+)

@@ -1,10 +1,5 @@
-#!/usr/bin/env python3
-import os
+"""Point at the abseil, fast_float or iresearch counterpart of a call our C++ doesn't use."""
 import re
-import sys
-
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from fix_enum_trailing_comma import blanked  # noqa: E402
 
 RANGES_WITH_ABSL = (
     "adjacent_find", "all_of", "any_of", "binary_search", "contains",
@@ -28,10 +23,12 @@ RANGES_WITH_ABSL = (
 
 BANNED = [
     (
+        ("std::ranges::",),
         re.compile(r"\bstd::ranges::(" + "|".join(RANGES_WITH_ABSL) + r")\s*\("),
         "absl::c_{name} (a projection becomes a lambda)",
     ),
     (
+        ("std::unordered_", "_hash_map", "_hash_set"),
         re.compile(
             r"\b(std::unordered_(?:multi)?(?:map|set)"
             r"|absl::(?:flat|node)_hash_(?:map|set))\b"
@@ -39,6 +36,7 @@ BANNED = [
         "irs::containers::FlatHashMap, FlatHashSet, NodeHashMap or NodeHashSet",
     ),
     (
+        ("unordered_", "absl/container/"),
         re.compile(
             r"#\s*include\s*<(unordered_(?:map|set)"
             r"|absl/container/(?:flat|node)_hash_(?:map|set)\.h)>"
@@ -46,14 +44,17 @@ BANNED = [
         "the iresearch/utils/containers header",
     ),
     (
+        ("printf",),
         re.compile(r"(?<![\w:])(?:std::)?(v?(?:f|s|sn)?printf)\s*\("),
         "absl::StrFormat, absl::StrAppendFormat, absl::FPrintF or absl::SNPrintF",
     ),
     (
+        ("std::vformat", "std::format", "std::print"),
         re.compile(r"\bstd::(v?format(?:_to(?:_n)?)?|print(?:ln)?)\s*\("),
         "absl::StrFormat or absl::StrAppendFormat (fmt only where neither fits)",
     ),
     (
+        ("sto", "strto", "from_chars", "ato", "scanf"),
         re.compile(
             r"(?<![\w:])(?:std::)?(sto(?:i|l|ll|ul|ull|f|d|ld)|from_chars"
             r"|ato(?:i|l|ll|f)|strto(?:l|ll|ul|ull|f|d|ld)|v?(?:f|s)?scanf)"
@@ -62,6 +63,7 @@ BANNED = [
         "fast_float::from_chars",
     ),
     (
+        ("absl::call_once", "absl::once_flag"),
         re.compile(r"\b(absl::(?:call_once|once_flag))\b"),
         "irs::Lazy or irs::BlockingOnce (a thread that waits for a function that "
         "throws is never woken by absl)",
@@ -77,34 +79,11 @@ EXCEPTIONS: dict[str, set[str]] = {
 }
 
 
-def check_file(path: str) -> list[str]:
-    try:
-        with open(path, encoding="utf-8", errors="replace") as f:
-            content = f.read()
-    except OSError as e:
-        return [f"cannot read: {e}"]
-
-    sh = blanked(content)
-    allowed = EXCEPTIONS.get(path, set())
-    errors = []
-    for regex, instead in BANNED:
-        for m in regex.finditer(sh):
-            if m.group(1) in allowed:
-                continue
-            line = sh.count("\n", 0, m.start()) + 1
-            errors.append(
-                f"line {line}: use {instead.format(name=m.group(1))} "
-                f"instead of {m.group(1)}"
-            )
-    return errors
-
-
-failed = 0
-for path in sys.argv[1:]:
-    errors = check_file(path)
-    for e in errors:
-        print(f"{path}: {e}", file=sys.stderr)
-    if errors:
-        failed += 1
-
-sys.exit(1 if failed else 0)
+def check(source):
+    allowed = EXCEPTIONS.get(source.path, ())
+    for words, regex, instead in BANNED:
+        if not any(word in source.text for word in words):
+            continue
+        for m in regex.finditer(source.code):
+            if m.group(1) not in allowed:
+                yield source.line(m.start()), f"use {instead.format(name=m.group(1))} instead of {m.group(1)}"

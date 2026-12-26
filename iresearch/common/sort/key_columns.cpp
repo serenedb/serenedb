@@ -237,8 +237,7 @@ void KeyColumns::Reorder(size_t begin, std::span<const uint32_t> order) {
   ScratchVector<uint8_t> room;
   const auto reorder = [&]<typename T>(T* values) {
     T* const from = values + begin;
-    T* const to =
-      reinterpret_cast<T*>(RoomFor(room, order.size() * sizeof(T)));
+    T* const to = reinterpret_cast<T*>(RoomFor(room, order.size() * sizeof(T)));
     for (size_t i = 0; i < order.size(); ++i) {
       to[i] = from[order[i]];
     }

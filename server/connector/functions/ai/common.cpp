@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/ai/common.h"
+#include "connector/functions/ai/common.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/match.h>
@@ -51,12 +51,12 @@
 #include <tuple>
 #include <utility>
 
-#include "catalog/definition.h"
-#include "catalog/secret.h"
-#include "catalog/view.h"
-#include "pg/connection_context.h"
-#include "server/utils/simdjson_sink.h"
-#include "utils/json_builder.h"
+#include "catalog/definition.hpp"
+#include "catalog/secret.hpp"
+#include "catalog/view.hpp"
+#include "pg/connection_context.hpp"
+#include "server/utils/simdjson_sink.hpp"
+#include "utils/json_builder.hpp"
 
 namespace sdb::connector::ai {
 namespace {

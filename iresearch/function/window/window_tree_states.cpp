@@ -25,44 +25,52 @@
 
 namespace duckdb {
 
-WindowTreeStates::WindowTreeStates(ClientContext &client, const AggregateObject &aggr)
-    : aggr(aggr), state_size(aggr.function.GetStateSize(aggr.GetFunctionData())), allocator(Allocator::Get(client)) {
-}
+WindowTreeStates::WindowTreeStates(ClientContext& client,
+                                   const AggregateObject& aggr)
+  : aggr(aggr),
+    state_size(aggr.function.GetStateSize(aggr.GetFunctionData())),
+    allocator(Allocator::Get(client)) {}
 
 WindowTreeStates::~WindowTreeStates() {
-	if (!initialized.load(std::memory_order_relaxed) || !aggr.function.HasStateDestructorCallback()) {
-		return;
-	}
-	AggregateInputData aggr_input_data(aggr, allocator);
-	VisitBatches(0, Count(), [&](Vector &batch, const idx_t count) {
-		aggr.function.GetStateDestructorCallback()(batch, aggr_input_data, count);
-	});
+  if (!initialized.load(std::memory_order_relaxed) ||
+      !aggr.function.HasStateDestructorCallback()) {
+    return;
+  }
+  AggregateInputData aggr_input_data(aggr, allocator);
+  VisitBatches(0, Count(), [&](Vector& batch, const idx_t count) {
+    aggr.function.GetStateDestructorCallback()(batch, aggr_input_data, count);
+  });
 }
 
-void WindowTreeStates::Initialize(SharedSteps &steps, const idx_t step) {
-	static constexpr idx_t UNIT_STATES = 16 * STANDARD_VECTOR_SIZE;
-	steps.Run(step, irs::math::DivCeil64(Count(), UNIT_STATES), [&](const idx_t unit) {
-		const auto begin = unit * UNIT_STATES;
-		AggregateStateInput state_input(aggr.function, aggr.GetFunctionData());
-		VisitBatches(begin, std::min<idx_t>(begin + UNIT_STATES, Count()), [&](Vector &batch, const idx_t count) {
-			aggr.function.GetStateInitCallback()(state_input, FlatVector::GetDataMutable<data_ptr_t>(batch), count);
-		});
-	});
-	initialized.store(true, std::memory_order_relaxed);
+void WindowTreeStates::Initialize(SharedSteps& steps, const idx_t step) {
+  static constexpr idx_t UNIT_STATES = 16 * STANDARD_VECTOR_SIZE;
+  steps.Run(
+    step, irs::math::DivCeil64(Count(), UNIT_STATES), [&](const idx_t unit) {
+      const auto begin = unit * UNIT_STATES;
+      AggregateStateInput state_input(aggr.function, aggr.GetFunctionData());
+      VisitBatches(begin, std::min<idx_t>(begin + UNIT_STATES, Count()),
+                   [&](Vector& batch, const idx_t count) {
+                     aggr.function.GetStateInitCallback()(
+                       state_input,
+                       FlatVector::GetDataMutable<data_ptr_t>(batch), count);
+                   });
+    });
+  initialized.store(true, std::memory_order_relaxed);
 }
 
-template <typename OP>
-void WindowTreeStates::VisitBatches(const idx_t begin, const idx_t end, OP &&op) {
-	Vector batch(LogicalType::POINTER);
-	const auto pointers = FlatVector::GetDataMutable<data_ptr_t>(batch);
-	for (auto first = begin; first < end; first += STANDARD_VECTOR_SIZE) {
-		const auto count = std::min<idx_t>(end - first, STANDARD_VECTOR_SIZE);
-		for (idx_t i = 0; i < count; ++i) {
-			pointers[i] = GetStatePtr(first + i);
-		}
-		FlatVector::SetSize(batch, count);
-		op(batch, count);
-	}
+template<typename OP>
+void WindowTreeStates::VisitBatches(const idx_t begin, const idx_t end,
+                                    OP&& op) {
+  Vector batch(LogicalType::POINTER);
+  const auto pointers = FlatVector::GetDataMutable<data_ptr_t>(batch);
+  for (auto first = begin; first < end; first += STANDARD_VECTOR_SIZE) {
+    const auto count = std::min<idx_t>(end - first, STANDARD_VECTOR_SIZE);
+    for (idx_t i = 0; i < count; ++i) {
+      pointers[i] = GetStatePtr(first + i);
+    }
+    FlatVector::SetSize(batch, count);
+    op(batch, count);
+  }
 }
 
-} // namespace duckdb
+}  // namespace duckdb

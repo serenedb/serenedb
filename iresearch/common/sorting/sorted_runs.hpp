@@ -77,9 +77,7 @@ class SortedRuns {
 
   struct Merging {
     Merging(const KeyColumns::Parts& parts, std::span<const size_t> ends)
-      : plan{KeyArrays{}, parts},
-        source{plan, ends},
-        merge{source, buffers} {}
+      : plan{KeyArrays{}, parts}, source{plan, ends}, merge{source, buffers} {}
 
     Plan plan;
     Source source;

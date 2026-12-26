@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/remote_files.h"
+#include "catalog/remote_files.hpp"
 
 #include <absl/algorithm/container.h>
 

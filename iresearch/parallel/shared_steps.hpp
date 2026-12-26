@@ -20,104 +20,107 @@
 
 #pragma once
 
-#include "iresearch/common/error_data.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/fault_points.hpp"
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/utils/relax.hpp"
-
 #include <absl/base/thread_annotations.h>
 #include <absl/synchronization/mutex.h>
 
 #include <atomic>
 #include <vector>
 
+#include "iresearch/common/error_data.hpp"
+#include "iresearch/common/exception.hpp"
+#include "iresearch/common/fault_points.hpp"
+#include "iresearch/common/typedefs.hpp"
+#include "iresearch/utils/relax.hpp"
+
 namespace duckdb {
 
 class SharedSteps {
-public:
-	explicit SharedSteps(const idx_t count) : steps(count) {
-	}
+ public:
+  explicit SharedSteps(const idx_t count) : steps(count) {}
 
-	template <class OP>
-	void Run(const idx_t step_idx, const idx_t units, OP &&operation) {
-		auto &step = steps[step_idx];
-		RunOpenUnits(step, units, operation);
-		if (!SpinsUntilOver(step)) {
-			const absl::ReaderMutexLock guard(lock, absl::Condition(&IsOver, &step));
-		}
-		ThrowIfFailed();
-	}
+  template<typename OP>
+  void Run(const idx_t step_idx, const idx_t units, OP&& operation) {
+    auto& step = steps[step_idx];
+    RunOpenUnits(step, units, operation);
+    if (!SpinsUntilOver(step)) {
+      const absl::ReaderMutexLock guard(lock, absl::Condition(&IsOver, &step));
+    }
+    ThrowIfFailed();
+  }
 
-	template <class OP>
-	bool Help(const idx_t step_idx, const idx_t units, OP &&operation) {
-		auto &step = steps[step_idx];
-		RunOpenUnits(step, units, operation);
-		const auto is_over = IsOver(&step);
-		ThrowIfFailed();
-		return is_over;
-	}
+  template<typename OP>
+  bool Help(const idx_t step_idx, const idx_t units, OP&& operation) {
+    auto& step = steps[step_idx];
+    RunOpenUnits(step, units, operation);
+    const auto is_over = IsOver(&step);
+    ThrowIfFailed();
+    return is_over;
+  }
 
-private:
-	struct Step {
-		std::atomic<idx_t> started {0};
-		std::atomic<idx_t> finished {0};
-		std::atomic<bool> is_over {false};
-	};
+ private:
+  struct Step {
+    std::atomic<idx_t> started{0};
+    std::atomic<idx_t> finished{0};
+    std::atomic<bool> is_over{false};
+  };
 
-	template <class OP>
-	void RunOpenUnits(Step &step, const idx_t units, OP &&operation) {
-		idx_t finished = 0;
-		try {
-			for (idx_t unit; (unit = step.started.fetch_add(1, std::memory_order_relaxed)) < units; ++finished) {
-				SDB_IF_FAILURE("shared_step_fails") {
-					throw IOException("intentional debug error");
-				}
-				operation(unit);
-			}
-		} catch (std::exception &ex) {
-			const absl::MutexLock guard(lock);
-			error = ErrorData(ex);
-			has_failed.store(true, std::memory_order_relaxed);
-			step.is_over.store(true, std::memory_order_release);
-			throw;
-		}
+  template<typename OP>
+  void RunOpenUnits(Step& step, const idx_t units, OP&& operation) {
+    idx_t finished = 0;
+    try {
+      for (idx_t unit; (unit = step.started.fetch_add(
+                          1, std::memory_order_relaxed)) < units;
+           ++finished) {
+        SDB_IF_FAILURE("shared_step_fails") {
+          throw IOException("intentional debug error");
+        }
+        operation(unit);
+      }
+    } catch (std::exception& ex) {
+      const absl::MutexLock guard(lock);
+      error = ErrorData(ex);
+      has_failed.store(true, std::memory_order_relaxed);
+      step.is_over.store(true, std::memory_order_release);
+      throw;
+    }
 
-		const auto is_last = [&] {
-			return step.finished.fetch_add(finished, std::memory_order_acq_rel) + finished >= units;
-		};
-		if ((finished != 0 || units == 0) && is_last()) {
-			const absl::MutexLock guard(lock);
-			step.is_over.store(true, std::memory_order_release);
-		}
-	}
+    const auto is_last = [&] {
+      return step.finished.fetch_add(finished, std::memory_order_acq_rel) +
+               finished >=
+             units;
+    };
+    if ((finished != 0 || units == 0) && is_last()) {
+      const absl::MutexLock guard(lock);
+      step.is_over.store(true, std::memory_order_release);
+    }
+  }
 
-	void ThrowIfFailed() {
-		if (has_failed.load(std::memory_order_relaxed)) {
-			const absl::MutexLock guard(lock);
-			error.Throw();
-		}
-	}
+  void ThrowIfFailed() {
+    if (has_failed.load(std::memory_order_relaxed)) {
+      const absl::MutexLock guard(lock);
+      error.Throw();
+    }
+  }
 
-	static bool IsOver(const Step *step) {
-		return step->is_over.load(std::memory_order_acquire);
-	}
+  static bool IsOver(const Step* step) {
+    return step->is_over.load(std::memory_order_acquire);
+  }
 
-	static bool SpinsUntilOver(const Step &step) {
-		static constexpr idx_t MOST_SPINS = 256;
-		for (idx_t spin = 0; spin < MOST_SPINS; ++spin) {
-			if (IsOver(&step)) {
-				return true;
-			}
-			irs::Relax();
-		}
-		return false;
-	}
+  static bool SpinsUntilOver(const Step& step) {
+    static constexpr idx_t MOST_SPINS = 256;
+    for (idx_t spin = 0; spin < MOST_SPINS; ++spin) {
+      if (IsOver(&step)) {
+        return true;
+      }
+      irs::Relax();
+    }
+    return false;
+  }
 
-	absl::Mutex lock;
-	std::vector<Step> steps;
-	std::atomic<bool> has_failed {false};
-	ErrorData error ABSL_GUARDED_BY(lock);
+  absl::Mutex lock;
+  std::vector<Step> steps;
+  std::atomic<bool> has_failed{false};
+  ErrorData error ABSL_GUARDED_BY(lock);
 };
 
-} // namespace duckdb
+}  // namespace duckdb

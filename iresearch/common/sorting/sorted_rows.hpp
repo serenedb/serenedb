@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <absl/container/flat_hash_map.h>
 #include <absl/synchronization/mutex.h>
 
 #include <algorithm>
@@ -42,6 +41,7 @@
 #include "iresearch/storage/buffer/buffer_handle.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/temporary_file_manager.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/ordering/sort_keys.hpp"
 
@@ -174,7 +174,7 @@ class SortedRows::Reader {
   size_t _begin = 0;
   size_t _size = 0;
   size_t _page = 0;
-  absl::flat_hash_map<size_t, duckdb::BufferHandle> _held;
+  containers::FlatHashMap<size_t, duckdb::BufferHandle> _held;
   duckdb::AllocatedData _compressed;
 };
 

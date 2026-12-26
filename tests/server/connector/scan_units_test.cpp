@@ -32,7 +32,7 @@
 #include <thread>
 #include <vector>
 
-#include "connector/scan/scan_state.h"
+#include "connector/scan/scan_state.hpp"
 #include "gtest/gtest.h"
 
 namespace sdb::connector {

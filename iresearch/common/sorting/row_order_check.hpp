@@ -32,57 +32,55 @@
 namespace duckdb {
 
 class RowOrderCheck {
-public:
-	struct Steps {
-		idx_t up = 0;
-		idx_t down = 0;
-	};
+ public:
+  struct Steps {
+    idx_t up = 0;
+    idx_t down = 0;
+  };
 
-	RowOrderCheck(std::span<const LogicalType> types, std::span<const OrderModifiers> modifiers,
-	              std::span<const column_t> columns, idx_t partition_keys);
+  RowOrderCheck(std::span<const LogicalType> types,
+                std::span<const OrderModifiers> modifiers,
+                std::span<const column_t> columns, idx_t partition_keys);
 
-	void Compare(const DataChunk &rows);
+  void Compare(const DataChunk& rows);
 
-	const Steps &Partitions() const {
-		return partitions;
-	}
-	const Steps &Orders() const {
-		return orders;
-	}
-	Steps Rows(const bool flips_partitions) const {
-		return flips_partitions ? Steps {partitions.down + orders.up, partitions.up + orders.down}
-		                        : Steps {partitions.up + orders.up, partitions.down + orders.down};
-	}
+  const Steps& Partitions() const { return partitions; }
+  const Steps& Orders() const { return orders; }
+  Steps Rows(const bool flips_partitions) const {
+    return flips_partitions
+             ? Steps{partitions.down + orders.up, partitions.up + orders.down}
+             : Steps{partitions.up + orders.up, partitions.down + orders.down};
+  }
 
-	idx_t BreakBegin(bool flips_partitions) const;
-	bool IsPeer(const idx_t row) const {
-		return steps[row - 1] == 0;
-	}
+  idx_t BreakBegin(bool flips_partitions) const;
+  bool IsPeer(const idx_t row) const { return steps[row - 1] == 0; }
 
-private:
-	static constexpr int8_t ORDER_STEP = 1;
-	static constexpr int8_t PARTITION_STEP = 2;
+ private:
+  static constexpr int8_t ORDER_STEP = 1;
+  static constexpr int8_t PARTITION_STEP = 2;
 
-	struct Key {
-		Key(std::span<const LogicalType> type, std::span<const OrderModifiers> modifiers);
+  struct Key {
+    Key(std::span<const LogicalType> type,
+        std::span<const OrderModifiers> modifiers);
 
-		DataChunk values;
-		irs::KeyColumns words;
-	};
+    DataChunk values;
+    irs::KeyColumns words;
+  };
 
-	bool HasPeers() const;
-	void CompareKey(Key &key, const Vector &values, idx_t count, int8_t step);
-	template <typename WordOf>
-	void AddSteps(WordOf word_of, int8_t step);
-	void AddTextSteps(const irs::ordering::KeyPart<irs::KeyArrays::Source> &text, int8_t step);
+  bool HasPeers() const;
+  void CompareKey(Key& key, const Vector& values, idx_t count, int8_t step);
+  template<typename WordOf>
+  void AddSteps(WordOf word_of, int8_t step);
+  void AddTextSteps(const irs::ordering::KeyPart<irs::KeyArrays::Source>& text,
+                    int8_t step);
 
-	const std::vector<column_t> columns;
-	const idx_t partition_keys;
-	std::vector<std::unique_ptr<Key>> keys;
-	idx_t pairs = 0;
-	std::array<int8_t, STANDARD_VECTOR_SIZE> steps;
-	Steps partitions;
-	Steps orders;
+  const std::vector<column_t> columns;
+  const idx_t partition_keys;
+  std::vector<std::unique_ptr<Key>> keys;
+  idx_t pairs = 0;
+  std::array<int8_t, STANDARD_VECTOR_SIZE> steps;
+  Steps partitions;
+  Steps orders;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

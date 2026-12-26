@@ -164,8 +164,8 @@ KeyedRows::KeyedRows(std::span<const duckdb::BoundOrderByNode> orders,
       input = expression.Cast<duckdb::BoundReferenceExpression>().Index();
     }
     const duckdb::OrderModifiers modifiers{order.type, order.null_order};
-    const bool has_null = texts == Texts::Whole || !order.stats ||
-                          order.stats->CanHaveNull();
+    const bool has_null =
+      texts == Texts::Whole || !order.stats || order.stats->CanHaveNull();
     _order_types.push_back(type);
     _order_modifiers.push_back(modifiers);
     if (IsEncodedKey(type)) {
@@ -229,7 +229,8 @@ KeyedRows::KeyedRows(std::span<const duckdb::BoundOrderByNode> orders,
 }
 
 std::optional<size_t> KeyedRows::EncodedOrder(size_t column) const {
-  const auto computed = std::ranges::find(_computed, column, &Column::column);
+  const auto computed = absl::c_find_if(
+    _computed, [&](const Column& each) { return each.column == column; });
   return computed != _computed.end() &&
              IsEncodedKey(_order_types[computed->from])
            ? std::optional{computed->from}
@@ -243,7 +244,8 @@ size_t KeyedRows::AddColumn(const duckdb::LogicalType& type) {
 }
 
 std::optional<size_t> KeyedRows::ExactColumn(size_t encoded) const {
-  const auto exact = std::ranges::find(_exact, encoded, &Exact::encoded);
+  const auto exact = absl::c_find_if(
+    _exact, [&](const Exact& each) { return each.encoded == encoded; });
   return exact != _exact.end() ? std::optional{exact->column} : std::nullopt;
 }
 

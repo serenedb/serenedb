@@ -199,11 +199,13 @@ class RowMerge {
     struct RunPages {
       RunPages(const RowMerge& merge, const SpilledRun& run, size_t first,
                size_t end, duckdb::AllocatedData first_page)
-        : run{run},
-          first{first},
-          end{end},
-          reader{merge._context, merge._allocator, merge._format,        run,
-                 first,          end,              std::move(first_page)} {}
+        : run{run}, first{first}, end{end}, reader{merge._context,
+                                                   merge._allocator,
+                                                   merge._format,
+                                                   run,
+                                                   first,
+                                                   end,
+                                                   std::move(first_page)} {}
 
       const SpilledRun& run;
       size_t first;

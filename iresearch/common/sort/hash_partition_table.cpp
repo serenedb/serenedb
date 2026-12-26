@@ -23,21 +23,21 @@
 namespace duckdb {
 
 uint32_t HashPartitionTable::Add(const hash_t hash) {
-	const auto partition = static_cast<uint32_t>(partitions.size());
-	partitions.emplace_back(hash);
-	if (partitions.size() * 2 > slots.size()) {
-		slots.assign(slots.size() * 4, Slot());
-		for (uint32_t i = 0; i < partition; ++i) {
-			slots[SlotOf(partitions[i].hash)] = {partitions[i].hash, i};
-		}
-	}
-	slots[SlotOf(hash)] = {hash, partition};
-	return partition;
+  const auto partition = static_cast<uint32_t>(partitions.size());
+  partitions.emplace_back(hash);
+  if (partitions.size() * 2 > slots.size()) {
+    slots.assign(slots.size() * 4, Slot());
+    for (uint32_t i = 0; i < partition; ++i) {
+      slots[SlotOf(partitions[i].hash)] = {partitions[i].hash, i};
+    }
+  }
+  slots[SlotOf(hash)] = {hash, partition};
+  return partition;
 }
 
 void HashPartitionTable::Clear() {
-	partitions.clear();
-	slots.assign(slots.size(), Slot());
+  partitions.clear();
+  slots.assign(slots.size(), Slot());
 }
 
-} // namespace duckdb
+}  // namespace duckdb

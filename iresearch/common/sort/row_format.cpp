@@ -164,8 +164,8 @@ KeyBounds RowFormat::BoundsOf(data_ptr_t row, data_ptr_t heap,
     const size_t kept = std::max(most_text, kLeastText);
     if (text.bytes.size() > kept + kBehindAll.size() &&
         text.bytes.substr(kept, kBehindAll.size()) < kBehindAll) {
-      const bool falls = _columns.KeyModifiers()[i].order_type ==
-                         duckdb::OrderType::DESCENDING;
+      const bool falls =
+        _columns.KeyModifiers()[i].order_type == duckdb::OrderType::DESCENDING;
       text.bytes = text.bytes.substr(0, kept);
       (falls ? text.least_tail : text.most_tail) = kBehindAll;
       is_cut = true;
@@ -183,8 +183,8 @@ KeyBounds RowFormat::BoundsOf(data_ptr_t row, data_ptr_t heap,
     data_ptr_t end = to + _keys_width;
     for (const Text& text : texts) {
       const auto* const begin = duckdb::const_char_ptr_cast(end);
-      end = std::ranges::copy(text.bytes, end).out;
-      end = std::ranges::copy(text.*tail, end).out;
+      end = absl::c_copy(text.bytes, end);
+      end = absl::c_copy(text.*tail, end);
       const auto size = text.bytes.size() + (text.*tail).size();
       duckdb::Store(duckdb::string_t{begin, static_cast<uint32_t>(size)},
                     to + text.offset);
@@ -243,10 +243,10 @@ std::vector<ordering::KeyBits::Field> RowFormat::StartFields(
     fields.push_back(same(range.words[1].least));
     fields.push_back(same(uint64_t{nulls_first != all_null}));
   }
-  PlanFor(ranges).VisitStart([&](const RowWords::Source& source,
-                                 const ordering::KeyBits::Field& field) {
-    fields[RowWords::PartOf(source.key, source.part)] = field;
-  });
+  PlanFor(ranges).VisitStart(
+    [&](const RowWords::Source& source, const ordering::KeyBits::Field& field) {
+      fields[RowWords::PartOf(source.key, source.part)] = field;
+    });
   return fields;
 }
 

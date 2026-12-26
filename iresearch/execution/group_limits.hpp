@@ -192,9 +192,8 @@ class SharedSlots {
   void Clear(size_t unit) {
     const size_t before = BytesBefore();
     const auto slot_at = [&](size_t bytes) {
-      return _slots +
-             (std::clamp(bytes, before, before + Bytes()) - before) /
-               sizeof(Slot);
+      return _slots + (std::clamp(bytes, before, before + Bytes()) - before) /
+                        sizeof(Slot);
     };
     std::uninitialized_value_construct(slot_at(unit * UnitBytes()),
                                        slot_at((unit + 1) * UnitBytes()));
@@ -412,7 +411,11 @@ struct LimitedInput {
   double saved_work;
 };
 
-enum class GroupLimiter : uint8_t { Bound, FirstGroups, None };
+enum class GroupLimiter : uint8_t {
+  Bound,
+  FirstGroups,
+  None,
+};
 
 GroupLimiter CheapestLimiter(const LimitedInput& input);
 
@@ -578,8 +581,8 @@ class GroupsInBound {
 
 class BoundedGroups {
  public:
-  BoundedGroups(duckdb::Allocator& allocator, GroupBound& bound,
-                size_t threads, size_t parts = 1);
+  BoundedGroups(duckdb::Allocator& allocator, GroupBound& bound, size_t threads,
+                size_t parts = 1);
 
   void AddTo(duckdb::GroupedAggregateHashTable& table, GroupsInBound& groups,
              const std::vector<duckdb::idx_t>& filter) {

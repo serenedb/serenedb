@@ -224,7 +224,8 @@ void RowSorter::AskForMemory() {
   const size_t wanted = _used + _spilling + CollectingBytes();
   if (wanted > _memory->GetRemainingSize()) {
     AskFor(_context, *_memory, 2 * wanted);
-  } else if (wanted > std::min<size_t>(_asked_until, _memory->GetReservation())) {
+  } else if (wanted >
+             std::min<size_t>(_asked_until, _memory->GetReservation())) {
     _memory->UpdateReservation(_context);
   } else {
     return;
@@ -389,9 +390,8 @@ size_t RowSorter::MissingMemory(const Local& local) const {
     return 0;
   }
   const size_t rows = absl::c_accumulate(
-    local.pieces, size_t{0}, [](size_t rows, const SortedPiece& piece) {
-      return rows + piece.size;
-    });
+    local.pieces, size_t{0},
+    [](size_t rows, const SortedPiece& piece) { return rows + piece.size; });
   const size_t unit_rows = std::min(rows, local.unit_size.rows);
   return duckdb::BufferPool::Get().MissingFor(
     _context, CollectingBytes(unit_rows) + KeptBytes());
@@ -556,9 +556,8 @@ RowSorter::SpillPlan RowSorter::PlanJoin() {
 }
 
 void RowSorter::StartJob(SpillPlan plan) {
-  if (plan.disk_is_full &&
-      duckdb::BufferPool::Get().MissingFor(_context, 2 * CollectingBytes()) !=
-        0) {
+  if (plan.disk_is_full && duckdb::BufferPool::Get().MissingFor(
+                             _context, 2 * CollectingBytes()) != 0) {
     const absl::MutexLock lock{&_mutex};
     plan = TakePieces(std::min<size_t>(_pieces.size(), 1));
   }
@@ -669,10 +668,9 @@ void RowSorter::WritePart(Local& local, const SpillPart& part) {
     const absl::MutexLock lock{&_mutex};
     _failed = true;
   };
-  RunWriter writer{
-    _context, _format,
-    part.job->files->FileOf(part.part, part.job->merge->Parts()),
-    part.job->page_bytes};
+  RunWriter writer{_context, _format,
+                   part.job->files->FileOf(part.part, part.job->merge->Parts()),
+                   part.job->page_bytes};
   RowMerge::Scan scan{*part.job->merge, part.part, local.buffers};
   scan.WritePages(writer);
   scan.Finish();

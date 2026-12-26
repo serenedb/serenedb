@@ -1,14 +1,15 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/function/create_sort_key.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
-
-#include "iresearch/function/function_set.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
@@ -16,62 +17,79 @@
 
 #include <span>
 
+#include "iresearch/function/function_set.hpp"
+
 namespace duckdb {
 
 class Expression;
 
 struct OrderModifiers {
-	OrderModifiers() = default;
-	OrderModifiers(OrderType order_type, OrderByNullType null_type) : order_type(order_type), null_type(null_type) {
-	}
+  OrderModifiers() = default;
+  OrderModifiers(OrderType order_type, OrderByNullType null_type)
+    : order_type(order_type), null_type(null_type) {}
 
-	OrderType order_type = OrderType::ASCENDING;
-	OrderByNullType null_type = OrderByNullType::NULLS_LAST;
+  OrderType order_type = OrderType::ASCENDING;
+  OrderByNullType null_type = OrderByNullType::NULLS_LAST;
 
-	bool operator==(const OrderModifiers &other) const = default;
+  bool operator==(const OrderModifiers& other) const = default;
 
-	static OrderModifiers Parse(const std::string &val) {
-		auto lcase = absl::StrReplaceAll(absl::AsciiStrToLower(val), {{"_", " "}});
-		OrderType order_type;
-		if (absl::StartsWith(lcase, "asc")) {
-			order_type = OrderType::ASCENDING;
-		} else if (absl::StartsWith(lcase, "desc")) {
-			order_type = OrderType::DESCENDING;
-		} else {
-			throw BinderException("create_sort_key modifier must start with either ASC or DESC");
-		}
-		OrderByNullType null_type;
-		if (absl::EndsWith(lcase, "nulls first")) {
-			null_type = OrderByNullType::NULLS_FIRST;
-		} else if (absl::EndsWith(lcase, "nulls last")) {
-			null_type = OrderByNullType::NULLS_LAST;
-		} else {
-			throw BinderException("create_sort_key modifier must end with either NULLS FIRST or NULLS LAST");
-		}
-		return OrderModifiers(order_type, null_type);
-	}
+  static OrderModifiers Parse(const std::string& val) {
+    auto lcase = absl::StrReplaceAll(absl::AsciiStrToLower(val), {{"_", " "}});
+    OrderType order_type;
+    if (absl::StartsWith(lcase, "asc")) {
+      order_type = OrderType::ASCENDING;
+    } else if (absl::StartsWith(lcase, "desc")) {
+      order_type = OrderType::DESCENDING;
+    } else {
+      throw BinderException(
+        "create_sort_key modifier must start with either ASC or DESC");
+    }
+    OrderByNullType null_type;
+    if (absl::EndsWith(lcase, "nulls first")) {
+      null_type = OrderByNullType::NULLS_FIRST;
+    } else if (absl::EndsWith(lcase, "nulls last")) {
+      null_type = OrderByNullType::NULLS_LAST;
+    } else {
+      throw BinderException(
+        "create_sort_key modifier must end with either NULLS FIRST or NULLS "
+        "LAST");
+    }
+    return OrderModifiers(order_type, null_type);
+  }
 };
 
 struct CreateSortKeyHelpers {
-	static void CreateSortKey(DataChunk &input, const std::vector<OrderModifiers> &modifiers, Vector &result);
-	static idx_t CreateSortKey(const LogicalType &type, const_data_ptr_t value, OrderModifiers modifiers,
-	                           data_ptr_t result);
-	static void AppendSortKey(const LogicalType &type, const_data_ptr_t value, OrderModifiers modifiers,
-	                          std::string &key);
-	static void CreateSortKey(const Vector &input, OrderModifiers modifiers, Vector &result);
-	static bool CreateSortKey(const Vector &input, idx_t count, OrderModifiers modifiers, Vector &result);
-	static bool IsNullSortKey(const_data_ptr_t data, OrderByNullType null_order);
-	static idx_t DecodeSortKey(string_t sort_key, Vector &result, idx_t result_idx, OrderModifiers modifiers);
-	static void DecodeSortKeys(std::span<const string_t> sort_keys, Vector &result, OrderModifiers modifiers);
-	static void DecodeSortKey(string_t sort_key, DataChunk &result, idx_t result_idx,
-	                          const std::vector<OrderModifiers> &modifiers);
-	static void CreateSortKeyWithValidity(const Vector &input, Vector &result, const OrderModifiers &modifiers);
-	static void CreateSortKeyWithValidity(const Vector &input, Vector &result, const OrderModifiers &modifiers,
-	                                      idx_t count);
-	static void CopyValidity(const Vector &input, idx_t count, Vector &result);
+  static void CreateSortKey(DataChunk& input,
+                            const std::vector<OrderModifiers>& modifiers,
+                            Vector& result);
+  static idx_t CreateSortKey(const LogicalType& type, const_data_ptr_t value,
+                             OrderModifiers modifiers, data_ptr_t result);
+  static void AppendSortKey(const LogicalType& type, const_data_ptr_t value,
+                            OrderModifiers modifiers, std::string& key);
+  static void CreateSortKey(const Vector& input, OrderModifiers modifiers,
+                            Vector& result);
+  static bool CreateSortKey(const Vector& input, idx_t count,
+                            OrderModifiers modifiers, Vector& result);
+  static bool IsNullSortKey(const_data_ptr_t data, OrderByNullType null_order);
+  static idx_t DecodeSortKey(string_t sort_key, Vector& result,
+                             idx_t result_idx, OrderModifiers modifiers);
+  static void DecodeSortKeys(std::span<const string_t> sort_keys,
+                             Vector& result, OrderModifiers modifiers);
+  static void DecodeSortKey(string_t sort_key, DataChunk& result,
+                            idx_t result_idx,
+                            const std::vector<OrderModifiers>& modifiers);
+  static void CreateSortKeyWithValidity(const Vector& input, Vector& result,
+                                        const OrderModifiers& modifiers);
+  static void CreateSortKeyWithValidity(const Vector& input, Vector& result,
+                                        const OrderModifiers& modifiers,
+                                        idx_t count);
+  static void CopyValidity(const Vector& input, idx_t count, Vector& result);
 
-	static void CreateExactSortKey(const Vector &input, idx_t count, OrderModifiers modifiers, Vector &result);
-	static void CreateExactSortKey(DataChunk &input, const std::vector<OrderModifiers> &modifiers, Vector &result);
+  static void CreateExactSortKey(const Vector& input, idx_t count,
+                                 OrderModifiers modifiers, Vector& result);
+  static void CreateExactSortKey(DataChunk& input,
+                                 const std::vector<OrderModifiers>& modifiers,
+                                 Vector& result);
 };
 
-} // namespace duckdb
+}  // namespace duckdb

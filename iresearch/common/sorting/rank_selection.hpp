@@ -307,17 +307,16 @@ class RankSelection {
     if (shares.size() == 1) {
       return sizes;
     }
-    ParallelFor(_context, math::DivCeil64(sizes.size(), kPartsTogether),
-                [&](size_t i) {
-                  const size_t begin = i * kPartsTogether;
-                  const size_t end =
-                    std::min(begin + kPartsTogether, sizes.size());
-                  for (const Share& share : shares.subspan(1)) {
-                    for (size_t part = begin; part < end; ++part) {
-                      sizes[part] += share.sizes[part];
-                    }
-                  }
-                });
+    ParallelFor(
+      _context, math::DivCeil64(sizes.size(), kPartsTogether), [&](size_t i) {
+        const size_t begin = i * kPartsTogether;
+        const size_t end = std::min(begin + kPartsTogether, sizes.size());
+        for (const Share& share : shares.subspan(1)) {
+          for (size_t part = begin; part < end; ++part) {
+            sizes[part] += share.sizes[part];
+          }
+        }
+      });
     return sizes;
   }
 

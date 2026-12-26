@@ -20,43 +20,41 @@
 
 #pragma once
 
+#include <bit>
+#include <cstring>
+
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
 
-#include <bit>
-#include <cstring>
-
 namespace duckdb {
 
-template <typename T>
+template<typename T>
 struct ArenaValue {
-	T value;
+  T value;
 
-	void Assign(ArenaAllocator &allocator, const T &val) {
-		value = val;
-	}
+  void Assign(ArenaAllocator& allocator, const T& val) { value = val; }
 };
 
-template <>
+template<>
 struct ArenaValue<string_t> {
-	string_t value;
-	idx_t capacity = 0;
-	data_ptr_t data = nullptr;
+  string_t value;
+  idx_t capacity = 0;
+  data_ptr_t data = nullptr;
 
-	void Assign(ArenaAllocator &allocator, const string_t &val) {
-		value = val;
-		if (val.IsInlined()) {
-			return;
-		}
-		const auto size = val.GetSize();
-		if (capacity < size) {
-			capacity = std::bit_ceil(size);
-			data = allocator.Allocate(capacity);
-		}
-		std::memcpy(data, val.GetPointer(), size);
-		value.SetPointer(char_ptr_cast(data));
-	}
+  void Assign(ArenaAllocator& allocator, const string_t& val) {
+    value = val;
+    if (val.IsInlined()) {
+      return;
+    }
+    const auto size = val.GetSize();
+    if (capacity < size) {
+      capacity = std::bit_ceil(size);
+      data = allocator.Allocate(capacity);
+    }
+    std::memcpy(data, val.GetPointer(), size);
+    value.SetPointer(char_ptr_cast(data));
+  }
 };
 
-} // namespace duckdb
+}  // namespace duckdb

@@ -50,7 +50,8 @@ bool FloorMayRise(const PrunedMergeInput& input, const PrunedMergePlan& plan) {
           static_cast<double>(input.pruning.Floor()) > input.mean_amount);
 }
 
-bool GroupsFitTable(const PrunedMergeInput& input, const PrunedMergePlan& plan) {
+bool GroupsFitTable(const PrunedMergeInput& input,
+                    const PrunedMergePlan& plan) {
   return static_cast<double>(plan.rows) <=
          plan.rows_per_group * static_cast<double>(input.table_groups);
 }
@@ -105,7 +106,8 @@ PrunedMergePlan PlanMerge(const PrunedMergeInput& input,
   return plan;
 }
 
-PrunedMerge::PrunedMerge(const PrunedMergeInput& input, const PrunedMergePlan& plan,
+PrunedMerge::PrunedMerge(const PrunedMergeInput& input,
+                         const PrunedMergePlan& plan,
                          duckdb::GroupedAggregateHashTable& table,
                          std::unique_ptr<duckdb::TupleDataCollection>& rows,
                          duckdb::ValidityMask& alive)

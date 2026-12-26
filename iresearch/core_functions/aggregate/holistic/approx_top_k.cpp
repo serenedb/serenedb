@@ -1,7 +1,24 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include <absl/algorithm/container.h>
+
+#include <bit>
+#include <optional>
+#include <span>
+
 #include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/vector_iterator.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
+#include "iresearch/common/vector/vector_iterator.hpp"
 #include "iresearch/core_functions/aggregate/histogram_helpers.hpp"
 #include "iresearch/core_functions/aggregate/holistic_functions.hpp"
 #include "iresearch/function/aggregate/arena_value.hpp"
@@ -10,649 +27,702 @@
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/utils/dispatch.hpp"
 
-#include <optional>
-
-#include <absl/algorithm/container.h>
-#include <bit>
-#include <span>
-
 namespace duckdb {
-
 namespace {
 
 static constexpr int64_t MAX_APPROX_K = 1000000;
 
 struct ApproxTopKString {
-	ApproxTopKString() : str(UINT32_C(0)), hash(0) {
-	}
-	ApproxTopKString(string_t str_p, hash_t hash_p) : str(str_p), hash(hash_p) {
-	}
+  ApproxTopKString() : str(UINT32_C(0)), hash(0) {}
+  ApproxTopKString(string_t str_p, hash_t hash_p) : str(str_p), hash(hash_p) {}
 
-	string_t str;
-	hash_t hash;
+  string_t str;
+  hash_t hash;
 };
 
 struct ApproxTopKHash {
-	std::size_t operator()(const ApproxTopKString &k) const {
-		return k.hash;
-	}
+  std::size_t operator()(const ApproxTopKString& k) const { return k.hash; }
 };
 
 struct ApproxTopKEquality {
-	bool operator()(const ApproxTopKString &a, const ApproxTopKString &b) const {
-		return Equals::Operation(a.str, b.str);
-	}
+  bool operator()(const ApproxTopKString& a, const ApproxTopKString& b) const {
+    return Equals::Operation(a.str, b.str);
+  }
 };
 
-template <typename T>
-using approx_topk_map_t = irs::containers::NodeHashMap<ApproxTopKString, T, ApproxTopKHash, ApproxTopKEquality>;
+template<typename T>
+using approx_topk_map_t =
+  irs::containers::NodeHashMap<ApproxTopKString, T, ApproxTopKHash,
+                               ApproxTopKEquality>;
 
-// approx top k algorithm based on "A parallel space saving algorithm for frequent items and the Hurwitz zeta
-// distribution" arxiv link -  https://arxiv.org/pdf/1401.0702
-// together with the filter extension (Filtered Space-Saving) from "Estimating Top-k Destinations in Data Streams"
+// approx top k algorithm based on "A parallel space saving algorithm for
+// frequent items and the Hurwitz zeta distribution" arxiv link -
+// https://arxiv.org/pdf/1401.0702 together with the filter extension (Filtered
+// Space-Saving) from "Estimating Top-k Destinations in Data Streams"
 struct ApproxTopKValue {
-	//! The counter
-	idx_t count = 0;
-	//! Index in the values array
-	idx_t index = 0;
-	ArenaValue<string_t> key;
-	hash_t hash = 0;
-	ArenaValue<string_t> *value = nullptr;
+  //! The counter
+  idx_t count = 0;
+  //! Index in the values array
+  idx_t index = 0;
+  ArenaValue<string_t> key;
+  hash_t hash = 0;
+  ArenaValue<string_t>* value = nullptr;
 
-	ApproxTopKString Key() const {
-		return ApproxTopKString(key.value, hash);
-	}
-	string_t Value() const {
-		return value ? value->value : string_t(UINT32_C(0));
-	}
+  ApproxTopKString Key() const { return ApproxTopKString(key.value, hash); }
+  string_t Value() const {
+    return value ? value->value : string_t(UINT32_C(0));
+  }
 
-	void Assign(const ApproxTopKString &new_key, const string_t &new_value, ArenaAllocator &allocator) {
-		key.Assign(allocator, new_key.str);
-		hash = new_key.hash;
-		if (!value && new_value.GetSize() != 0) {
-			value = allocator.Make<ArenaValue<string_t>>();
-		}
-		if (value) {
-			value->Assign(allocator, new_value);
-		}
-	}
+  void Assign(const ApproxTopKString& new_key, const string_t& new_value,
+              ArenaAllocator& allocator) {
+    key.Assign(allocator, new_key.str);
+    hash = new_key.hash;
+    if (!value && new_value.GetSize() != 0) {
+      value = allocator.Make<ArenaValue<string_t>>();
+    }
+    if (value) {
+      value->Assign(allocator, new_value);
+    }
+  }
 };
 
 struct InternalApproxTopKState {
-	// the top-k data structure has two components
-	// a list of k values sorted on "count" (i.e. values[0] has the lowest count)
-	// a lookup map: string_t -> idx in "values" array
-	std::unique_ptr<ApproxTopKValue[]> stored_values;
-	std::vector<std::reference_wrapper<ApproxTopKValue>> values;
-	approx_topk_map_t<std::reference_wrapper<ApproxTopKValue>> lookup_map;
-	std::vector<idx_t> filter;
-	idx_t k = 0;
-	idx_t capacity = 0;
-	idx_t filter_mask;
+  // the top-k data structure has two components
+  // a list of k values sorted on "count" (i.e. values[0] has the lowest count)
+  // a lookup map: string_t -> idx in "values" array
+  std::unique_ptr<ApproxTopKValue[]> stored_values;
+  std::vector<std::reference_wrapper<ApproxTopKValue>> values;
+  approx_topk_map_t<std::reference_wrapper<ApproxTopKValue>> lookup_map;
+  std::vector<idx_t> filter;
+  idx_t k = 0;
+  idx_t capacity = 0;
+  idx_t filter_mask;
 
-	void Initialize(idx_t kval) {
-		static constexpr idx_t MONITORED_VALUES_RATIO = 3;
-		static constexpr idx_t FILTER_RATIO = 8;
+  void Initialize(idx_t kval) {
+    static constexpr idx_t MONITORED_VALUES_RATIO = 3;
+    static constexpr idx_t FILTER_RATIO = 8;
 
-		D_ASSERT(values.empty());
-		D_ASSERT(lookup_map.empty());
-		k = kval;
-		if (k > MAX_APPROX_K) {
-			throw InvalidInputException("Requested 'k' (%d) is bigger than accepted max (%d)", kval, MAX_APPROX_K);
-		}
-		capacity = kval * MONITORED_VALUES_RATIO;
-		stored_values = std::make_unique_for_overwrite<ApproxTopKValue[]>(capacity);
-		values.reserve(capacity);
+    D_ASSERT(values.empty());
+    D_ASSERT(lookup_map.empty());
+    k = kval;
+    if (k > MAX_APPROX_K) {
+      throw InvalidInputException(
+        "Requested 'k' (%d) is bigger than accepted max (%d)", kval,
+        MAX_APPROX_K);
+    }
+    capacity = kval * MONITORED_VALUES_RATIO;
+    stored_values = std::make_unique_for_overwrite<ApproxTopKValue[]>(capacity);
+    values.reserve(capacity);
 
-		// we scale the filter based on the amount of values we are monitoring
-		idx_t filter_size = std::bit_ceil(capacity * FILTER_RATIO);
-		filter_mask = filter_size - 1;
-		filter.resize(filter_size);
-	}
+    // we scale the filter based on the amount of values we are monitoring
+    idx_t filter_size = std::bit_ceil(capacity * FILTER_RATIO);
+    filter_mask = filter_size - 1;
+    filter.resize(filter_size);
+  }
 
-	void InsertOrReplaceEntry(const ApproxTopKString &key, const string_t &new_value, AggregateInputData &aggr_input,
-	                          idx_t increment = 1) {
-		if (values.size() < capacity) {
-			D_ASSERT(increment > 0);
-			// we can always add this entry
-			auto &val = stored_values[values.size()];
-			val.index = values.size();
-			values.push_back(val);
-		}
-		auto &value = values.back().get();
-		if (value.count > 0) {
-			// the capacity is reached - we need to replace an entry
+  void InsertOrReplaceEntry(const ApproxTopKString& key,
+                            const string_t& new_value,
+                            AggregateInputData& aggr_input,
+                            idx_t increment = 1) {
+    if (values.size() < capacity) {
+      D_ASSERT(increment > 0);
+      // we can always add this entry
+      auto& val = stored_values[values.size()];
+      val.index = values.size();
+      values.push_back(val);
+    }
+    auto& value = values.back().get();
+    if (value.count > 0) {
+      // the capacity is reached - we need to replace an entry
 
-			// we use the filter as an early out
-			// based on the hash - we find a slot in the filter
-			// instead of monitoring the value immediately, we add to the slot in the filter
-			// ONLY when the value in the filter exceeds the current min value, we start monitoring the value
-			// this speeds up the algorithm as switching monitor values means we need to erase/insert in the hash table
-			auto &filter_value = filter[key.hash & filter_mask];
-			if (filter_value + increment < value.count) {
-				// if the filter has a lower count than the current min count
-				// we can skip adding this entry (for now)
-				filter_value += increment;
-				return;
-			}
-			// the filter exceeds the min value - start monitoring this value
-			// erase the existing entry from the map
-			// and set the filter for the minimum value back to the current minimum value
-			filter[value.hash & filter_mask] = value.count;
-			lookup_map.erase(value.Key());
-		}
-		value.Assign(key, new_value, aggr_input.allocator);
-		lookup_map.emplace(value.Key(), value);
-		IncrementCount(value, increment);
-	}
+      // we use the filter as an early out
+      // based on the hash - we find a slot in the filter
+      // instead of monitoring the value immediately, we add to the slot in the
+      // filter ONLY when the value in the filter exceeds the current min value,
+      // we start monitoring the value this speeds up the algorithm as switching
+      // monitor values means we need to erase/insert in the hash table
+      auto& filter_value = filter[key.hash & filter_mask];
+      if (filter_value + increment < value.count) {
+        // if the filter has a lower count than the current min count
+        // we can skip adding this entry (for now)
+        filter_value += increment;
+        return;
+      }
+      // the filter exceeds the min value - start monitoring this value
+      // erase the existing entry from the map
+      // and set the filter for the minimum value back to the current minimum
+      // value
+      filter[value.hash & filter_mask] = value.count;
+      lookup_map.erase(value.Key());
+    }
+    value.Assign(key, new_value, aggr_input.allocator);
+    lookup_map.emplace(value.Key(), value);
+    IncrementCount(value, increment);
+  }
 
-	void IncrementCount(ApproxTopKValue &value, idx_t increment = 1) {
-		value.count += increment;
-		// maintain sortedness of "values"
-		// swap while we have a higher count than the next entry
-		while (value.index > 0 && values[value.index].get().count > values[value.index - 1].get().count) {
-			// swap the elements around
-			auto &left = values[value.index];
-			auto &right = values[value.index - 1];
-			std::swap(left.get().index, right.get().index);
-			std::swap(left, right);
-		}
-	}
+  void IncrementCount(ApproxTopKValue& value, idx_t increment = 1) {
+    value.count += increment;
+    // maintain sortedness of "values"
+    // swap while we have a higher count than the next entry
+    while (value.index > 0 && values[value.index].get().count >
+                                values[value.index - 1].get().count) {
+      // swap the elements around
+      auto& left = values[value.index];
+      auto& right = values[value.index - 1];
+      std::swap(left.get().index, right.get().index);
+      std::swap(left, right);
+    }
+  }
 
-	void Verify() const {
+  void Verify() const {
 #ifdef DEBUG
-		if (values.empty()) {
-			D_ASSERT(lookup_map.empty());
-			return;
-		}
-		D_ASSERT(values.size() <= capacity);
-		for (idx_t k = 0; k < values.size(); k++) {
-			auto &val = values[k].get();
-			D_ASSERT(val.count > 0);
-			// verify map exists
-			auto entry = lookup_map.find(val.Key());
-			D_ASSERT(entry != lookup_map.end());
-			// verify the index is correct
-			D_ASSERT(val.index == k);
-			if (k > 0) {
-				// sortedness
-				D_ASSERT(val.count <= values[k - 1].get().count);
-			}
-		}
-		D_ASSERT(lookup_map.size() == values.size());
+    if (values.empty()) {
+      D_ASSERT(lookup_map.empty());
+      return;
+    }
+    D_ASSERT(values.size() <= capacity);
+    for (idx_t k = 0; k < values.size(); k++) {
+      auto& val = values[k].get();
+      D_ASSERT(val.count > 0);
+      // verify map exists
+      auto entry = lookup_map.find(val.Key());
+      D_ASSERT(entry != lookup_map.end());
+      // verify the index is correct
+      D_ASSERT(val.index == k);
+      if (k > 0) {
+        // sortedness
+        D_ASSERT(val.count <= values[k - 1].get().count);
+      }
+    }
+    D_ASSERT(lookup_map.size() == values.size());
 #endif
-	}
+  }
 };
 
 struct ApproxTopKState {
-	InternalApproxTopKState *state;
+  InternalApproxTopKState* state;
 
-	InternalApproxTopKState &GetState() {
-		if (!state) {
-			state = new InternalApproxTopKState();
-		}
-		return *state;
-	}
+  InternalApproxTopKState& GetState() {
+    if (!state) {
+      state = new InternalApproxTopKState();
+    }
+    return *state;
+  }
 
-	const InternalApproxTopKState &GetState() const {
-		if (!state) {
-			throw InternalException("No state available");
-		}
-		return *state;
-	}
+  const InternalApproxTopKState& GetState() const {
+    if (!state) {
+      throw InternalException("No state available");
+    }
+    return *state;
+  }
 };
 
 struct ApproxTopKOperation {
-	static void Operation(ApproxTopKState &aggr_state, const string_t &key, const string_t &value,
-	                      AggregateInputData &aggr_input, const Vector &top_k_vector, idx_t offset) {
-		auto &state = aggr_state.GetState();
-		if (state.values.empty()) {
-			static constexpr int64_t MAX_APPROX_K = 1000000;
-			// not initialized yet - initialize the K value and set all counters to 0
-			auto top_k_format = top_k_vector.Values<int64_t>();
-			auto top_k_entry = top_k_format[offset];
-			if (!top_k_entry.IsValid()) {
-				throw InvalidInputException("Invalid input for approx_top_k: k value cannot be NULL");
-			}
-			auto kval = top_k_entry.GetValue();
-			if (kval <= 0) {
-				throw InvalidInputException("Invalid input for approx_top_k: k value must be > 0");
-			}
-			if (kval >= MAX_APPROX_K) {
-				throw InvalidInputException("Invalid input for approx_top_k: k value must be < %d", MAX_APPROX_K);
-			}
-			state.Initialize(UnsafeNumericCast<idx_t>(kval));
-		}
-		ApproxTopKString topk_string(key, Hash(key));
-		auto entry = state.lookup_map.find(topk_string);
-		if (entry != state.lookup_map.end()) {
-			// the input is monitored - increment the count
-			state.IncrementCount(entry->second.get());
-		} else {
-			// the input is not monitored - replace the first entry with the current entry and increment
-			state.InsertOrReplaceEntry(topk_string, value, aggr_input);
-		}
-	}
+  static void Operation(ApproxTopKState& aggr_state, const string_t& key,
+                        const string_t& value, AggregateInputData& aggr_input,
+                        const Vector& top_k_vector, idx_t offset) {
+    auto& state = aggr_state.GetState();
+    if (state.values.empty()) {
+      static constexpr int64_t MAX_APPROX_K = 1000000;
+      // not initialized yet - initialize the K value and set all counters to 0
+      auto top_k_format = top_k_vector.Values<int64_t>();
+      auto top_k_entry = top_k_format[offset];
+      if (!top_k_entry.IsValid()) {
+        throw InvalidInputException(
+          "Invalid input for approx_top_k: k value cannot be NULL");
+      }
+      auto kval = top_k_entry.GetValue();
+      if (kval <= 0) {
+        throw InvalidInputException(
+          "Invalid input for approx_top_k: k value must be > 0");
+      }
+      if (kval >= MAX_APPROX_K) {
+        throw InvalidInputException(
+          "Invalid input for approx_top_k: k value must be < %d", MAX_APPROX_K);
+      }
+      state.Initialize(UnsafeNumericCast<idx_t>(kval));
+    }
+    ApproxTopKString topk_string(key, Hash(key));
+    auto entry = state.lookup_map.find(topk_string);
+    if (entry != state.lookup_map.end()) {
+      // the input is monitored - increment the count
+      state.IncrementCount(entry->second.get());
+    } else {
+      // the input is not monitored - replace the first entry with the current
+      // entry and increment
+      state.InsertOrReplaceEntry(topk_string, value, aggr_input);
+    }
+  }
 
-	template <class STATE, class OP>
-	static void Combine(const STATE &aggr_source, STATE &aggr_target, AggregateInputData &aggr_input) {
-		if (!aggr_source.state) {
-			// source state is empty
-			return;
-		}
-		auto &source = aggr_source.GetState();
-		auto &target = aggr_target.GetState();
-		if (source.values.empty()) {
-			// source is empty
-			return;
-		}
-		source.Verify();
-		auto min_source = source.values.size() < source.capacity ? 0 : source.values.back().get().count;
-		idx_t min_target;
-		if (target.values.empty()) {
-			min_target = 0;
-			target.Initialize(source.k);
-		} else {
-			if (source.k != target.k) {
-				throw NotImplementedException("Approx Top K - cannot combine approx_top_K with different k values. "
-				                              "K values must be the same for all entries within the same group");
-			}
-			min_target = target.values.size() < target.capacity ? 0 : target.values.back().get().count;
-		}
-		// for all entries in target
-		// check if they are tracked in source
-		//     if they do - add the tracked count
-		//     if they do not - add the minimum count
-		for (idx_t target_idx = 0; target_idx < target.values.size(); target_idx++) {
-			auto &val = target.values[target_idx].get();
-			auto source_entry = source.lookup_map.find(val.Key());
-			idx_t increment = min_source;
-			if (source_entry != source.lookup_map.end()) {
-				increment = source_entry->second.get().count;
-			}
-			if (increment == 0) {
-				continue;
-			}
-			target.IncrementCount(val, increment);
-		}
-		// now for each entry in source, if it is not tracked by the target, at the target minimum
-		for (auto &source_entry : source.values) {
-			auto &source_val = source_entry.get();
-			auto target_entry = target.lookup_map.find(source_val.Key());
-			if (target_entry != target.lookup_map.end()) {
-				// already tracked - no need to add anything
-				continue;
-			}
-			auto new_count = source_val.count + min_target;
-			idx_t increment;
-			if (target.values.size() >= target.capacity) {
-				idx_t current_min = target.values.empty() ? 0 : target.values.back().get().count;
-				D_ASSERT(target.values.size() == target.capacity);
-				// target already has capacity values
-				// check if we should insert this entry
-				if (new_count <= current_min) {
-					// if we do not we can skip this entry
-					continue;
-				}
-				increment = new_count - current_min;
-			} else {
-				// target does not have capacity entries yet
-				// just add this entry with the full count
-				increment = new_count;
-			}
-			target.InsertOrReplaceEntry(source_val.Key(), source_val.Value(), aggr_input, increment);
-		}
-		// copy over the filter
-		D_ASSERT(source.filter.size() == target.filter.size());
-		for (idx_t filter_idx = 0; filter_idx < source.filter.size(); filter_idx++) {
-			target.filter[filter_idx] += source.filter[filter_idx];
-		}
-		target.Verify();
-	}
+  template<typename STATE, typename OP>
+  static void Combine(const STATE& aggr_source, STATE& aggr_target,
+                      AggregateInputData& aggr_input) {
+    if (!aggr_source.state) {
+      // source state is empty
+      return;
+    }
+    auto& source = aggr_source.GetState();
+    auto& target = aggr_target.GetState();
+    if (source.values.empty()) {
+      // source is empty
+      return;
+    }
+    source.Verify();
+    auto min_source = source.values.size() < source.capacity
+                        ? 0
+                        : source.values.back().get().count;
+    idx_t min_target;
+    if (target.values.empty()) {
+      min_target = 0;
+      target.Initialize(source.k);
+    } else {
+      if (source.k != target.k) {
+        throw NotImplementedException(
+          "Approx Top K - cannot combine approx_top_K with different k values. "
+          "K values must be the same for all entries within the same group");
+      }
+      min_target = target.values.size() < target.capacity
+                     ? 0
+                     : target.values.back().get().count;
+    }
+    // for all entries in target
+    // check if they are tracked in source
+    //     if they do - add the tracked count
+    //     if they do not - add the minimum count
+    for (idx_t target_idx = 0; target_idx < target.values.size();
+         target_idx++) {
+      auto& val = target.values[target_idx].get();
+      auto source_entry = source.lookup_map.find(val.Key());
+      idx_t increment = min_source;
+      if (source_entry != source.lookup_map.end()) {
+        increment = source_entry->second.get().count;
+      }
+      if (increment == 0) {
+        continue;
+      }
+      target.IncrementCount(val, increment);
+    }
+    // now for each entry in source, if it is not tracked by the target, at the
+    // target minimum
+    for (auto& source_entry : source.values) {
+      auto& source_val = source_entry.get();
+      auto target_entry = target.lookup_map.find(source_val.Key());
+      if (target_entry != target.lookup_map.end()) {
+        // already tracked - no need to add anything
+        continue;
+      }
+      auto new_count = source_val.count + min_target;
+      idx_t increment;
+      if (target.values.size() >= target.capacity) {
+        idx_t current_min =
+          target.values.empty() ? 0 : target.values.back().get().count;
+        D_ASSERT(target.values.size() == target.capacity);
+        // target already has capacity values
+        // check if we should insert this entry
+        if (new_count <= current_min) {
+          // if we do not we can skip this entry
+          continue;
+        }
+        increment = new_count - current_min;
+      } else {
+        // target does not have capacity entries yet
+        // just add this entry with the full count
+        increment = new_count;
+      }
+      target.InsertOrReplaceEntry(source_val.Key(), source_val.Value(),
+                                  aggr_input, increment);
+    }
+    // copy over the filter
+    D_ASSERT(source.filter.size() == target.filter.size());
+    for (idx_t filter_idx = 0; filter_idx < source.filter.size();
+         filter_idx++) {
+      target.filter[filter_idx] += source.filter[filter_idx];
+    }
+    target.Verify();
+  }
 
-	template <class STATE>
-	static void Destroy(STATE &state, AggregateInputData &aggr_input_data) {
-		delete state.state;
-	}
+  template<typename STATE>
+  static void Destroy(STATE& state, AggregateInputData& aggr_input_data) {
+    delete state.state;
+  }
 
-	static bool IgnoreNull() {
-		return true;
-	}
+  static bool IgnoreNull() { return true; }
 };
 
-template <typename OP, bool HAS_KEY>
+template<typename OP, bool HAS_KEY>
 struct ApproxTopKInput {
-	ApproxTopKInput(const Vector &value_vector, const Vector &key_vector) {
-		OP::PrepareData(value_vector, value_state, values);
-		if constexpr (HAS_KEY) {
-			auto &sort_keys = key_state.emplace(LogicalType::BLOB, std::max<idx_t>(key_vector.size(), 1));
-			CreateSortKeyHelpers::CreateSortKey(key_vector, OrderModifiers(), sort_keys);
-			sort_keys.ToUnifiedFormat(keys);
-		}
-	}
+  ApproxTopKInput(const Vector& value_vector, const Vector& key_vector) {
+    OP::PrepareData(value_vector, value_state, values);
+    if constexpr (HAS_KEY) {
+      auto& sort_keys = key_state.emplace(
+        LogicalType::BLOB, std::max<idx_t>(key_vector.size(), 1));
+      CreateSortKeyHelpers::CreateSortKey(key_vector, OrderModifiers(),
+                                          sort_keys);
+      sort_keys.ToUnifiedFormat(keys);
+    }
+  }
 
-	bool IsValid(idx_t row) const {
-		return values.validity.RowIsValid(values.sel->get_index(row));
-	}
-	string_t Key(idx_t row) const {
-		return String(HAS_KEY ? keys : values, row);
-	}
-	string_t Value(idx_t row) const {
-		return HAS_KEY ? String(values, row) : string_t(UINT32_C(0));
-	}
+  bool IsValid(idx_t row) const {
+    return values.validity.RowIsValid(values.sel->get_index(row));
+  }
+  string_t Key(idx_t row) const { return String(HAS_KEY ? keys : values, row); }
+  string_t Value(idx_t row) const {
+    return HAS_KEY ? String(values, row) : string_t(UINT32_C(0));
+  }
 
-private:
-	static string_t String(const UnifiedVectorFormat &format, idx_t row) {
-		return UnifiedVectorFormat::GetData<string_t>(format)[format.sel->get_index(row)];
-	}
+ private:
+  static string_t String(const UnifiedVectorFormat& format, idx_t row) {
+    return UnifiedVectorFormat::GetData<string_t>(
+      format)[format.sel->get_index(row)];
+  }
 
-	decltype(OP::CreateExtraState()) value_state = OP::CreateExtraState();
-	std::optional<Vector> key_state;
-	UnifiedVectorFormat values;
-	UnifiedVectorFormat keys;
+  decltype(OP::CreateExtraState()) value_state = OP::CreateExtraState();
+  std::optional<Vector> key_state;
+  UnifiedVectorFormat values;
+  UnifiedVectorFormat keys;
 };
 
-template <typename OP, bool HAS_KEY>
-void ApproxTopKUpdate(Vector inputs[], AggregateInputData &aggr_input, idx_t input_count, Vector &state_vector,
-                      idx_t count) {
-	const ApproxTopKInput<OP, HAS_KEY> input(inputs[0], inputs[input_count - 1]);
-	auto states = state_vector.Values<ApproxTopKState *>();
-	for (idx_t i = 0; i < count; i++) {
-		if (input.IsValid(i)) {
-			ApproxTopKOperation::Operation(*states[i].GetValue(), input.Key(i), input.Value(i), aggr_input, inputs[1],
-			                               i);
-		}
-	}
+template<typename OP, bool HAS_KEY>
+void ApproxTopKUpdate(Vector inputs[], AggregateInputData& aggr_input,
+                      idx_t input_count, Vector& state_vector, idx_t count) {
+  const ApproxTopKInput<OP, HAS_KEY> input(inputs[0], inputs[input_count - 1]);
+  auto states = state_vector.Values<ApproxTopKState*>();
+  for (idx_t i = 0; i < count; i++) {
+    if (input.IsValid(i)) {
+      ApproxTopKOperation::Operation(*states[i].GetValue(), input.Key(i),
+                                     input.Value(i), aggr_input, inputs[1], i);
+    }
+  }
 }
 
-template <typename OP, bool HAS_KEY>
-void WriteApproxTopKValue(const ApproxTopKValue &value, Vector &result, idx_t offset) {
-	OP::template HistogramFinalize<string_t>(HAS_KEY ? value.Value() : value.key.value, result, offset);
+template<typename OP, bool HAS_KEY>
+void WriteApproxTopKValue(const ApproxTopKValue& value, Vector& result,
+                          idx_t offset) {
+  OP::template HistogramFinalize<string_t>(
+    HAS_KEY ? value.Value() : value.key.value, result, offset);
 }
 
-template <typename OP, bool HAS_KEY>
-void ApproxTopKFinalize(Vector &state_vector, AggregateFinalizeInputData &, Vector &result, idx_t count, idx_t offset) {
-	auto states = state_vector.Values<ApproxTopKState *>();
+template<typename OP, bool HAS_KEY>
+void ApproxTopKFinalize(Vector& state_vector, AggregateFinalizeInputData&,
+                        Vector& result, idx_t count, idx_t offset) {
+  auto states = state_vector.Values<ApproxTopKState*>();
 
-	auto old_len = ListVector::GetListSize(result);
-	idx_t new_entries = 0;
-	// figure out how much space we need
-	for (idx_t i = 0; i < count; i++) {
-		auto &state = states[i].GetValue()->GetState();
-		if (state.values.empty()) {
-			continue;
-		}
-		// get up to k values for each state
-		// this can be less of fewer unique values were found
-		new_entries += std::min<idx_t>(state.values.size(), state.k);
-	}
-	// reserve space in the list vector
-	ListVector::Reserve(result, old_len + new_entries);
-	auto list_entries = FlatVector::Writer<list_entry_t>(result, count, offset);
-	auto &child_data = ListVector::GetChildMutable(result);
+  auto old_len = ListVector::GetListSize(result);
+  idx_t new_entries = 0;
+  // figure out how much space we need
+  for (idx_t i = 0; i < count; i++) {
+    auto& state = states[i].GetValue()->GetState();
+    if (state.values.empty()) {
+      continue;
+    }
+    // get up to k values for each state
+    // this can be less of fewer unique values were found
+    new_entries += std::min<idx_t>(state.values.size(), state.k);
+  }
+  // reserve space in the list vector
+  ListVector::Reserve(result, old_len + new_entries);
+  auto list_entries = FlatVector::Writer<list_entry_t>(result, count, offset);
+  auto& child_data = ListVector::GetChildMutable(result);
 
-	idx_t current_offset = old_len;
-	for (idx_t i = 0; i < count; i++) {
-		auto &state = states[i].GetValue()->GetState();
-		if (state.values.empty()) {
-			list_entries.WriteNull();
-			continue;
-		}
-		list_entry_t list_entry;
-		list_entry.offset = current_offset;
-		for (idx_t val_idx = 0; val_idx < std::min<idx_t>(state.values.size(), state.k); val_idx++) {
-			auto &val = state.values[val_idx].get();
-			D_ASSERT(val.count > 0);
-			WriteApproxTopKValue<OP, HAS_KEY>(val, child_data, current_offset);
-			current_offset++;
-		}
-		list_entry.length = current_offset - list_entry.offset;
-		list_entries.WriteValue(list_entry);
-	}
-	D_ASSERT(current_offset == old_len + new_entries);
-	ListVector::SetListSize(result, current_offset);
-	result.Verify();
+  idx_t current_offset = old_len;
+  for (idx_t i = 0; i < count; i++) {
+    auto& state = states[i].GetValue()->GetState();
+    if (state.values.empty()) {
+      list_entries.WriteNull();
+      continue;
+    }
+    list_entry_t list_entry;
+    list_entry.offset = current_offset;
+    for (idx_t val_idx = 0;
+         val_idx < std::min<idx_t>(state.values.size(), state.k); val_idx++) {
+      auto& val = state.values[val_idx].get();
+      D_ASSERT(val.count > 0);
+      WriteApproxTopKValue<OP, HAS_KEY>(val, child_data, current_offset);
+      current_offset++;
+    }
+    list_entry.length = current_offset - list_entry.offset;
+    list_entries.WriteValue(list_entry);
+  }
+  D_ASSERT(current_offset == old_len + new_entries);
+  ListVector::SetListSize(result, current_offset);
+  result.Verify();
 }
 
 //===--------------------------------------------------------------------===//
 // State Export
 //===--------------------------------------------------------------------===//
-//! Exported state: STRUCT(k, values LIST(STRUCT(value, count)), filter) - the monitored values (descending count)
-//! and the Filtered Space-Saving counters. Values are decoded to the input type on export, re-encoded on import.
-AggregateStateLayout ApproxTopKGetStateType(AggregateLayoutInput &input) {
-	auto &arguments = input.function.GetArguments();
-	child_list_t<LogicalType> value_children;
-	value_children.emplace_back("value", arguments[0]);
-	value_children.emplace_back("count", LogicalType::UBIGINT);
-	if (arguments.size() > 2) {
-		value_children.emplace_back("key", arguments[2]);
-	}
+//! Exported state: STRUCT(k, values LIST(STRUCT(value, count)), filter) - the
+//! monitored values (descending count) and the Filtered Space-Saving counters.
+//! Values are decoded to the input type on export, re-encoded on import.
+AggregateStateLayout ApproxTopKGetStateType(AggregateLayoutInput& input) {
+  auto& arguments = input.function.GetArguments();
+  child_list_t<LogicalType> value_children;
+  value_children.emplace_back("value", arguments[0]);
+  value_children.emplace_back("count", LogicalType::UBIGINT);
+  if (arguments.size() > 2) {
+    value_children.emplace_back("key", arguments[2]);
+  }
 
-	child_list_t<LogicalType> children;
-	children.emplace_back("k", LogicalType::UBIGINT);
-	children.emplace_back("values", LogicalType::LIST(LogicalType::STRUCT(std::move(value_children))));
-	children.emplace_back("filter", LogicalType::LIST(LogicalType::UBIGINT));
+  child_list_t<LogicalType> children;
+  children.emplace_back("k", LogicalType::UBIGINT);
+  children.emplace_back(
+    "values",
+    LogicalType::LIST(LogicalType::STRUCT(std::move(value_children))));
+  children.emplace_back("filter", LogicalType::LIST(LogicalType::UBIGINT));
 
-	AggregateStateLayout layout;
-	layout.type = LogicalType::STRUCT(std::move(children));
-	layout.total_state_size = AlignValue<idx_t>(sizeof(ApproxTopKState));
-	return layout;
+  AggregateStateLayout layout;
+  layout.type = LogicalType::STRUCT(std::move(children));
+  layout.total_state_size = AlignValue<idx_t>(sizeof(ApproxTopKState));
+  return layout;
 }
 
-template <typename OP, bool HAS_KEY>
-void ApproxTopKExportState(Vector &state_vector, AggregateFinalizeInputData &aggr_input_data, Vector &result,
-                           idx_t count, idx_t offset) {
-	auto states = state_vector.Values<ApproxTopKState *>();
+template<typename OP, bool HAS_KEY>
+void ApproxTopKExportState(Vector& state_vector,
+                           AggregateFinalizeInputData& aggr_input_data,
+                           Vector& result, idx_t count, idx_t offset) {
+  auto states = state_vector.Values<ApproxTopKState*>();
 
-	auto &mask = FlatVector::ValidityMutable(result);
-	auto &fields = StructVector::GetEntries(result);
-	auto k_data = FlatVector::GetDataMutable<uint64_t>(fields[0]);
-	auto &value_lists = fields[1];
-	auto &filter_lists = fields[2];
-	auto &k_validity = FlatVector::ValidityMutable(fields[0]);
-	auto &value_validity = FlatVector::ValidityMutable(value_lists);
-	auto &filter_validity = FlatVector::ValidityMutable(filter_lists);
-	auto value_entries = FlatVector::ScatterWriter<list_entry_t>(value_lists);
-	auto filter_entries = FlatVector::ScatterWriter<list_entry_t>(filter_lists);
-	idx_t total_values = ListVector::GetListSize(value_lists);
-	idx_t total_filters = ListVector::GetListSize(filter_lists);
-	for (idx_t i = 0; i < count; i++) {
-		const idx_t row = offset + i;
-		auto state_ptr = states[i].GetValue()->state;
-		value_entries[row].offset = total_values;
-		filter_entries[row].offset = total_filters;
-		if (!state_ptr || state_ptr->values.empty()) {
-			// no values have been added to this state - export NULL (children of a NULL struct must also be NULL)
-			mask.SetInvalid(row);
-			k_validity.SetInvalid(row);
-			value_validity.SetInvalid(row);
-			filter_validity.SetInvalid(row);
-			value_entries[row].length = 0;
-			filter_entries[row].length = 0;
-			k_data[row] = 0;
-			continue;
-		}
-		k_data[row] = state_ptr->k;
-		value_entries[row].length = state_ptr->values.size();
-		filter_entries[row].length = state_ptr->filter.size();
-		total_values += state_ptr->values.size();
-		total_filters += state_ptr->filter.size();
-	}
+  auto& mask = FlatVector::ValidityMutable(result);
+  auto& fields = StructVector::GetEntries(result);
+  auto k_data = FlatVector::GetDataMutable<uint64_t>(fields[0]);
+  auto& value_lists = fields[1];
+  auto& filter_lists = fields[2];
+  auto& k_validity = FlatVector::ValidityMutable(fields[0]);
+  auto& value_validity = FlatVector::ValidityMutable(value_lists);
+  auto& filter_validity = FlatVector::ValidityMutable(filter_lists);
+  auto value_entries = FlatVector::ScatterWriter<list_entry_t>(value_lists);
+  auto filter_entries = FlatVector::ScatterWriter<list_entry_t>(filter_lists);
+  idx_t total_values = ListVector::GetListSize(value_lists);
+  idx_t total_filters = ListVector::GetListSize(filter_lists);
+  for (idx_t i = 0; i < count; i++) {
+    const idx_t row = offset + i;
+    auto state_ptr = states[i].GetValue()->state;
+    value_entries[row].offset = total_values;
+    filter_entries[row].offset = total_filters;
+    if (!state_ptr || state_ptr->values.empty()) {
+      // no values have been added to this state - export NULL (children of a
+      // NULL struct must also be NULL)
+      mask.SetInvalid(row);
+      k_validity.SetInvalid(row);
+      value_validity.SetInvalid(row);
+      filter_validity.SetInvalid(row);
+      value_entries[row].length = 0;
+      filter_entries[row].length = 0;
+      k_data[row] = 0;
+      continue;
+    }
+    k_data[row] = state_ptr->k;
+    value_entries[row].length = state_ptr->values.size();
+    filter_entries[row].length = state_ptr->filter.size();
+    total_values += state_ptr->values.size();
+    total_filters += state_ptr->filter.size();
+  }
 
-	ListVector::Reserve(value_lists, total_values);
-	ListVector::Reserve(filter_lists, total_filters);
-	auto &value_structs = ListVector::GetChildMutable(value_lists);
-	auto &value_fields = StructVector::GetEntries(value_structs);
-	auto &value_child = value_fields[0];
-	auto count_data = FlatVector::GetDataMutable<uint64_t>(value_fields[1]);
-	auto filter_data = FlatVector::GetDataMutable<uint64_t>(ListVector::GetChildMutable(filter_lists));
-	for (idx_t i = 0; i < count; i++) {
-		const idx_t row = offset + i;
-		auto state_ptr = states[i].GetValue()->state;
-		if (!state_ptr || state_ptr->values.empty()) {
-			continue;
-		}
-		auto &state = *state_ptr;
-		// write the values (in descending count order) - decoding them back to the input type
-		idx_t value_offset = value_entries[row].offset;
-		for (auto &val_ref : state.values) {
-			auto &val = val_ref.get();
-			WriteApproxTopKValue<OP, HAS_KEY>(val, value_child, value_offset);
-			if constexpr (HAS_KEY) {
-				HistogramGenericFunctor::HistogramFinalize(val.key.value, value_fields[2], value_offset);
-			}
-			count_data[value_offset] = val.count;
-			value_offset++;
-		}
-		for (idx_t filter_idx = 0; filter_idx < state.filter.size(); filter_idx++) {
-			filter_data[filter_entries[row].offset + filter_idx] = state.filter[filter_idx];
-		}
-	}
-	ListVector::SetListSize(value_lists, total_values);
-	ListVector::SetListSize(filter_lists, total_filters);
-	FlatVector::SetSize(fields[0], offset + count);
-	FlatVector::SetSize(value_lists, offset + count);
-	FlatVector::SetSize(filter_lists, offset + count);
-	FlatVector::SetSize(result, offset + count);
+  ListVector::Reserve(value_lists, total_values);
+  ListVector::Reserve(filter_lists, total_filters);
+  auto& value_structs = ListVector::GetChildMutable(value_lists);
+  auto& value_fields = StructVector::GetEntries(value_structs);
+  auto& value_child = value_fields[0];
+  auto count_data = FlatVector::GetDataMutable<uint64_t>(value_fields[1]);
+  auto filter_data = FlatVector::GetDataMutable<uint64_t>(
+    ListVector::GetChildMutable(filter_lists));
+  for (idx_t i = 0; i < count; i++) {
+    const idx_t row = offset + i;
+    auto state_ptr = states[i].GetValue()->state;
+    if (!state_ptr || state_ptr->values.empty()) {
+      continue;
+    }
+    auto& state = *state_ptr;
+    // write the values (in descending count order) - decoding them back to the
+    // input type
+    idx_t value_offset = value_entries[row].offset;
+    for (auto& val_ref : state.values) {
+      auto& val = val_ref.get();
+      WriteApproxTopKValue<OP, HAS_KEY>(val, value_child, value_offset);
+      if constexpr (HAS_KEY) {
+        HistogramGenericFunctor::HistogramFinalize(
+          val.key.value, value_fields[2], value_offset);
+      }
+      count_data[value_offset] = val.count;
+      value_offset++;
+    }
+    for (idx_t filter_idx = 0; filter_idx < state.filter.size(); filter_idx++) {
+      filter_data[filter_entries[row].offset + filter_idx] =
+        state.filter[filter_idx];
+    }
+  }
+  ListVector::SetListSize(value_lists, total_values);
+  ListVector::SetListSize(filter_lists, total_filters);
+  FlatVector::SetSize(fields[0], offset + count);
+  FlatVector::SetSize(value_lists, offset + count);
+  FlatVector::SetSize(filter_lists, offset + count);
+  FlatVector::SetSize(result, offset + count);
 }
 
-template <typename OP, bool HAS_KEY>
-void ApproxTopKImportState(AggregateImportInputData &input) {
-	const auto &layout = input.layout;
-	const auto count = input.input_vec.size();
-	// the input can be any vector type (e.g. dictionary-encoded from a compressed scan) - flatten it so the
-	// struct/list children can be read by position
-	Vector input_vec(input.input_vec, 0, count);
-	input_vec.Flatten();
-	const auto dest_buffer = input.dest_buffer;
-	auto &allocator = input.allocator;
-	const auto validity = input_vec.Validity();
-	const auto &fields = StructVector::GetEntries(input_vec);
-	auto k_data = FlatVector::GetData<uint64_t>(fields[0]);
-	auto &value_lists = fields[1];
-	auto &filter_lists = fields[2];
-	auto value_entries = FlatVector::GetData<list_entry_t>(value_lists);
-	auto filter_entries = FlatVector::GetData<list_entry_t>(filter_lists);
-	auto &value_structs = ListVector::GetChild(value_lists);
-	const auto &value_fields = StructVector::GetEntries(value_structs);
+template<typename OP, bool HAS_KEY>
+void ApproxTopKImportState(AggregateImportInputData& input) {
+  const auto& layout = input.layout;
+  const auto count = input.input_vec.size();
+  // the input can be any vector type (e.g. dictionary-encoded from a compressed
+  // scan) - flatten it so the struct/list children can be read by position
+  Vector input_vec(input.input_vec, 0, count);
+  input_vec.Flatten();
+  const auto dest_buffer = input.dest_buffer;
+  auto& allocator = input.allocator;
+  const auto validity = input_vec.Validity();
+  const auto& fields = StructVector::GetEntries(input_vec);
+  auto k_data = FlatVector::GetData<uint64_t>(fields[0]);
+  auto& value_lists = fields[1];
+  auto& filter_lists = fields[2];
+  auto value_entries = FlatVector::GetData<list_entry_t>(value_lists);
+  auto filter_entries = FlatVector::GetData<list_entry_t>(filter_lists);
+  auto& value_structs = ListVector::GetChild(value_lists);
+  const auto& value_fields = StructVector::GetEntries(value_structs);
 
-	// encode the values - this maps them to the same representation the state stores (e.g. as sort keys)
-	const ApproxTopKInput<OP, HAS_KEY> values(value_fields[0], value_fields.back());
-	auto count_data = FlatVector::GetData<uint64_t>(value_fields[1]);
-	auto filter_data = FlatVector::GetData<uint64_t>(ListVector::GetChild(filter_lists));
+  // encode the values - this maps them to the same representation the state
+  // stores (e.g. as sort keys)
+  const ApproxTopKInput<OP, HAS_KEY> values(value_fields[0],
+                                            value_fields.back());
+  auto count_data = FlatVector::GetData<uint64_t>(value_fields[1]);
+  auto filter_data =
+    FlatVector::GetData<uint64_t>(ListVector::GetChild(filter_lists));
 
-	for (idx_t i = 0; i < count; i++) {
-		auto &state = *reinterpret_cast<ApproxTopKState *>(dest_buffer + i * layout.total_state_size);
-		state.state = nullptr;
-		if (!validity.IsValid(i)) {
-			// NULL input - leave the state empty
-			continue;
-		}
-		auto internal_state = std::make_unique<InternalApproxTopKState>();
-		auto &target = *internal_state;
-		target.Initialize(k_data[i]);
-		if (value_entries[i].length > target.capacity || filter_entries[i].length != target.filter.size()) {
-			throw InvalidInputException("Invalid approx_top_k state - "
-			                            "the values/filter sizes do not match the k value");
-		}
-		// insert the values - these are ordered by descending count, keeping "values" sorted
-		for (idx_t value_idx = 0; value_idx < value_entries[i].length; value_idx++) {
-			const auto idx = value_entries[i].offset + value_idx;
-			if (!values.IsValid(idx)) {
-				throw InvalidInputException("Invalid approx_top_k state - the state values cannot be NULL");
-			}
+  for (idx_t i = 0; i < count; i++) {
+    auto& state = *reinterpret_cast<ApproxTopKState*>(
+      dest_buffer + i * layout.total_state_size);
+    state.state = nullptr;
+    if (!validity.IsValid(i)) {
+      // NULL input - leave the state empty
+      continue;
+    }
+    auto internal_state = std::make_unique<InternalApproxTopKState>();
+    auto& target = *internal_state;
+    target.Initialize(k_data[i]);
+    if (value_entries[i].length > target.capacity ||
+        filter_entries[i].length != target.filter.size()) {
+      throw InvalidInputException(
+        "Invalid approx_top_k state - "
+        "the values/filter sizes do not match the k value");
+    }
+    // insert the values - these are ordered by descending count, keeping
+    // "values" sorted
+    for (idx_t value_idx = 0; value_idx < value_entries[i].length;
+         value_idx++) {
+      const auto idx = value_entries[i].offset + value_idx;
+      if (!values.IsValid(idx)) {
+        throw InvalidInputException(
+          "Invalid approx_top_k state - the state values cannot be NULL");
+      }
 
-			auto &val = target.stored_values[target.values.size()];
-			val.index = target.values.size();
-			target.values.push_back(val);
+      auto& val = target.stored_values[target.values.size()];
+      val.index = target.values.size();
+      target.values.push_back(val);
 
-			const auto key = values.Key(idx);
-			val.Assign(ApproxTopKString(key, Hash(key)), values.Value(idx), allocator);
-			if (!target.lookup_map.emplace(val.Key(), val).second) {
-				throw InvalidInputException("Invalid approx_top_k state - the state values must be unique");
-			}
-			val.count = count_data[idx];
-			if (val.count == 0) {
-				throw InvalidInputException("Invalid approx_top_k state - the state values must have a count > 0");
-			}
-			if (value_idx > 0 && val.count > target.values[value_idx - 1].get().count) {
-				throw InvalidInputException(
-				    "Invalid approx_top_k state - the state values must be ordered by descending count");
-			}
-		}
-		const std::span filter(filter_data + filter_entries[i].offset, filter_entries[i].length);
-		if (target.values.size() < target.capacity && absl::c_any_of(filter, [](const auto value) { return value != 0; })) {
-			throw InvalidInputException(
-			    "Invalid approx_top_k state - the filter must be empty unless the state holds 3 * k values");
-		}
-		absl::c_copy(filter, target.filter.begin());
-		target.Verify();
-		state.state = internal_state.release();
-	}
+      const auto key = values.Key(idx);
+      val.Assign(ApproxTopKString(key, Hash(key)), values.Value(idx),
+                 allocator);
+      if (!target.lookup_map.emplace(val.Key(), val).second) {
+        throw InvalidInputException(
+          "Invalid approx_top_k state - the state values must be unique");
+      }
+      val.count = count_data[idx];
+      if (val.count == 0) {
+        throw InvalidInputException(
+          "Invalid approx_top_k state - the state values must have a count > "
+          "0");
+      }
+      if (value_idx > 0 &&
+          val.count > target.values[value_idx - 1].get().count) {
+        throw InvalidInputException(
+          "Invalid approx_top_k state - the state values must be ordered by "
+          "descending count");
+      }
+    }
+    const std::span filter(filter_data + filter_entries[i].offset,
+                           filter_entries[i].length);
+    if (target.values.size() < target.capacity &&
+        absl::c_any_of(filter, [](const auto value) { return value != 0; })) {
+      throw InvalidInputException(
+        "Invalid approx_top_k state - the filter must be empty unless the "
+        "state holds 3 * k values");
+    }
+    absl::c_copy(filter, target.filter.begin());
+    target.Verify();
+    state.state = internal_state.release();
+  }
 }
 
-template <typename OP, bool HAS_KEY>
-void SetApproxTopKCallbacks(BoundAggregateFunction &function) {
-	function.SetStateUpdateCallback(ApproxTopKUpdate<OP, HAS_KEY>);
-	function.SetStateFinalizeCallback(ApproxTopKFinalize<OP, HAS_KEY>);
-	function.SetExportAggregateStateCallback(ApproxTopKExportState<OP, HAS_KEY>);
-	function.SetImportAggregateStateCallback(ApproxTopKImportState<OP, HAS_KEY>);
+template<typename OP, bool HAS_KEY>
+void SetApproxTopKCallbacks(BoundAggregateFunction& function) {
+  function.SetStateUpdateCallback(ApproxTopKUpdate<OP, HAS_KEY>);
+  function.SetStateFinalizeCallback(ApproxTopKFinalize<OP, HAS_KEY>);
+  function.SetExportAggregateStateCallback(ApproxTopKExportState<OP, HAS_KEY>);
+  function.SetImportAggregateStateCallback(ApproxTopKImportState<OP, HAS_KEY>);
 }
 
-std::unique_ptr<FunctionData> ApproxTopKBind(BindAggregateFunctionInput &input) {
-	auto &function = input.GetBoundFunction();
-	auto &arguments = input.GetArguments();
-	for (auto &arg : arguments) {
-		if (arg->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-			throw ParameterNotResolvedException();
-		}
-	}
-	//	k must be constant
-	auto k = input.GetConstant(1);
-	const auto type = arguments[0]->GetReturnType();
-	auto key = arguments[0]->Copy();
-	const bool has_key =
-	    ExpressionBinder::PushCollation(input.GetClientContext(), key, type, CollationType::EQUALITY_COLLATIONS);
-	irs::Resolve(has_key, [&]<bool HAS_KEY> {
-		if (type.id() == LogicalTypeId::VARCHAR) {
-			SetApproxTopKCallbacks<HistogramStringFunctor, HAS_KEY>(function);
-		} else {
-			SetApproxTopKCallbacks<HistogramGenericFunctor, HAS_KEY>(function);
-		}
-	});
-	// resolve the (originally ANY) value argument type so the exported state layout uses the actual input type
-	function.GetArguments()[0] = type;
-	function.SetReturnType(LogicalType::LIST(type));
-	if (has_key) {
-		function.GetArguments().push_back(key->GetReturnType());
-		arguments.push_back(std::move(key));
-	}
-	return nullptr;
+std::unique_ptr<FunctionData> ApproxTopKBind(
+  BindAggregateFunctionInput& input) {
+  auto& function = input.GetBoundFunction();
+  auto& arguments = input.GetArguments();
+  for (auto& arg : arguments) {
+    if (arg->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
+      throw ParameterNotResolvedException();
+    }
+  }
+  // k must be constant
+  auto k = input.GetConstant(1);
+  const auto type = arguments[0]->GetReturnType();
+  auto key = arguments[0]->Copy();
+  const bool has_key = ExpressionBinder::PushCollation(
+    input.GetClientContext(), key, type, CollationType::EQUALITY_COLLATIONS);
+  irs::Resolve(has_key, [&]<bool HAS_KEY> {
+    if (type.id() == LogicalTypeId::VARCHAR) {
+      SetApproxTopKCallbacks<HistogramStringFunctor, HAS_KEY>(function);
+    } else {
+      SetApproxTopKCallbacks<HistogramGenericFunctor, HAS_KEY>(function);
+    }
+  });
+  // resolve the (originally ANY) value argument type so the exported state
+  // layout uses the actual input type
+  function.GetArguments()[0] = type;
+  function.SetReturnType(LogicalType::LIST(type));
+  if (has_key) {
+    function.GetArguments().push_back(key->GetReturnType());
+    arguments.push_back(std::move(key));
+  }
+  return nullptr;
 }
 
-std::unique_ptr<FunctionExpression> ApproxTopKUnbind(AggregateFunctionUnbindInput &input) {
-	auto &function = input.expression.Function();
-	input.children.resize(function.GetLogicalArguments().size());
-	return FunctionExpression::Builtin(function.GetDefinition()->name, std::move(input.children),
-	                                   sdb::catalog::Kind::Aggregate);
+std::unique_ptr<FunctionExpression> ApproxTopKUnbind(
+  AggregateFunctionUnbindInput& input) {
+  auto& function = input.expression.Function();
+  input.children.resize(function.GetLogicalArguments().size());
+  return FunctionExpression::Builtin(function.GetDefinition()->name,
+                                     std::move(input.children),
+                                     sdb::catalog::Kind::Aggregate);
 }
 
-} // namespace
+}  // namespace
 
 AggregateFunction ApproxTopKFun::GetFunction() {
-	using STATE = ApproxTopKState;
-	using OP = ApproxTopKOperation;
-	using VALUES = HistogramGenericFunctor;
-	auto fun = AggregateFunction(
-	    "approx_top_k", {}, LogicalType::LIST(LogicalType::ANY), AggregateFunction::StateSize<STATE>,
-	    AggregateFunction::StateInitialize<STATE, OP>, ApproxTopKUpdate<VALUES, false>,
-	    AggregateFunction::StateCombine<STATE, OP>, ApproxTopKFinalize<VALUES, false>, nullptr, ApproxTopKBind,
-	    AggregateFunction::StateDestroy<STATE, OP>);
-	fun.GetSignature().AddParameter("val", LogicalTypeId::ANY).AddParameter("k", LogicalType::BIGINT);
-	fun.SetStateExportCallbacks(ApproxTopKGetStateType, ApproxTopKExportState<VALUES, false>,
-	                            ApproxTopKImportState<VALUES, false>);
-	fun.SetUnbindCallback(ApproxTopKUnbind);
-	return fun;
+  using STATE = ApproxTopKState;
+  using OP = ApproxTopKOperation;
+  using VALUES = HistogramGenericFunctor;
+  auto fun = AggregateFunction(
+    "approx_top_k", {}, LogicalType::LIST(LogicalType::ANY),
+    AggregateFunction::StateSize<STATE>,
+    AggregateFunction::StateInitialize<STATE, OP>,
+    ApproxTopKUpdate<VALUES, false>, AggregateFunction::StateCombine<STATE, OP>,
+    ApproxTopKFinalize<VALUES, false>, nullptr, ApproxTopKBind,
+    AggregateFunction::StateDestroy<STATE, OP>);
+  fun.GetSignature()
+    .AddParameter("val", LogicalTypeId::ANY)
+    .AddParameter("k", LogicalType::BIGINT);
+  fun.SetStateExportCallbacks(ApproxTopKGetStateType,
+                              ApproxTopKExportState<VALUES, false>,
+                              ApproxTopKImportState<VALUES, false>);
+  fun.SetUnbindCallback(ApproxTopKUnbind);
+  return fun;
 }
 
-} // namespace duckdb
+}  // namespace duckdb

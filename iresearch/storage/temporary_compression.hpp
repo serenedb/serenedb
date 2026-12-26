@@ -30,40 +30,43 @@
 namespace duckdb {
 
 class TemporaryCompression {
-public:
-	enum class Codec : uint8_t {
-		NONE,
-		LZ4,
-		ZSTD_1,
-		ZSTD_3,
-		ZSTD_5,
-	};
+ public:
+  enum class Codec : uint8_t {
+    NONE,
+    LZ4,
+    ZSTD_1,
+    ZSTD_3,
+    ZSTD_5,
+  };
 
-	explicit TemporaryCompression(const Codec weakest) : weakest(static_cast<size_t>(weakest)) {
-	}
+  explicit TemporaryCompression(const Codec weakest)
+    : weakest(static_cast<size_t>(weakest)) {}
 
-	Codec Choose(MemoryTag tag);
-	void Note(MemoryTag tag, Codec codec, bool shrank, idx_t bytes, int64_t compress_ns, int64_t write_ns);
+  Codec Choose(MemoryTag tag);
+  void Note(MemoryTag tag, Codec codec, bool shrank, idx_t bytes,
+            int64_t compress_ns, int64_t write_ns);
 
-	static idx_t Compress(Codec codec, const_data_ptr_t from, idx_t size, data_ptr_t to, idx_t room);
-	static bool Decompress(Codec codec, const_data_ptr_t from, idx_t stored_size, data_ptr_t to, idx_t size);
+  static idx_t Compress(Codec codec, const_data_ptr_t from, idx_t size,
+                        data_ptr_t to, idx_t room);
+  static bool Decompress(Codec codec, const_data_ptr_t from, idx_t stored_size,
+                         data_ptr_t to, idx_t size);
 
-private:
-	static constexpr size_t CODECS = static_cast<size_t>(Codec::ZSTD_5) + 1;
+ private:
+  static constexpr size_t CODECS = static_cast<size_t>(Codec::ZSTD_5) + 1;
 
-	struct Cost {
-		std::atomic<int64_t> compress {0};
-		std::atomic<int64_t> write {0};
-	};
+  struct Cost {
+    std::atomic<int64_t> compress{0};
+    std::atomic<int64_t> write{0};
+  };
 
-	bool LeavesOut(MemoryTag tag);
-	int64_t WeightedTotal(size_t codec) const;
+  bool LeavesOut(MemoryTag tag);
+  int64_t WeightedTotal(size_t codec) const;
 
-	const size_t weakest;
-	std::array<Cost, CODECS> costs;
-	std::atomic<size_t> best {static_cast<size_t>(Codec::LZ4)};
-	std::atomic<idx_t> choices {0};
-	std::array<std::atomic<idx_t>, MEMORY_TAG_COUNT> misses {};
+  const size_t weakest;
+  std::array<Cost, CODECS> costs;
+  std::atomic<size_t> best{static_cast<size_t>(Codec::LZ4)};
+  std::atomic<idx_t> choices{0};
+  std::array<std::atomic<idx_t>, MEMORY_TAG_COUNT> misses{};
 };
 
-} // namespace duckdb
+}  // namespace duckdb

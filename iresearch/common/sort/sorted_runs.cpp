@@ -45,8 +45,8 @@ void SortedRuns::Source::Locate(std::span<ordering::InputRows> rows,
   }
 }
 
-void SortedRuns::Source::LoadLocated(
-  std::span<const ordering::InputRows> rows, Item* items) const {
+void SortedRuns::Source::LoadLocated(std::span<const ordering::InputRows> rows,
+                                     Item* items) const {
   size_t count = 0;
   for (const auto& each : rows) {
     count += each.count;

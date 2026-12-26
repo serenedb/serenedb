@@ -1,0 +1,55 @@
+show-column-names false
+hash-threshold 100
+
+statement ok
+CREATE TABLE uasp_head AS SELECT -1::BIGINT AS x;
+
+
+statement ok
+CREATE TABLE uasp_rows AS SELECT (i * 7919) % 400000 AS x FROM generate_series(0::BIGINT, 399999) AS g(i);
+
+
+query
+SELECT x FROM uasp_head UNION ALL (SELECT x FROM uasp_rows ORDER BY x);
+----
+400001 values hashing to 1a7f18b21ff6284699334ace115771e7
+
+
+query
+SELECT x FROM uasp_head UNION ALL (SELECT x FROM uasp_rows ORDER BY x DESC) UNION ALL SELECT x FROM uasp_head;
+----
+400002 values hashing to b9cb6c5f006d8771b34de3cd93dff90c
+
+
+query
+SELECT x FROM uasp_head UNION ALL (SELECT x FROM uasp_rows ORDER BY x DESC LIMIT 300000);
+----
+300001 values hashing to cb655cc785d6143ac3d15cf5bada8f01
+
+
+query
+SELECT x FROM (SELECT x FROM uasp_head UNION ALL (SELECT x FROM uasp_rows ORDER BY x)) q WHERE x % 2 = 0;
+----
+200000 values hashing to a19cc037943fcb4cadcc72b64d21e0ff
+
+
+query
+SELECT x FROM uasp_head UNION ALL (SELECT x FROM uasp_rows ORDER BY x) LIMIT 3 OFFSET 300000;
+----
+299999
+300000
+300001
+
+
+query
+WITH q AS MATERIALIZED (SELECT x FROM uasp_head UNION ALL (SELECT x FROM uasp_rows ORDER BY x)) SELECT x FROM q;
+----
+400001 values hashing to 1a7f18b21ff6284699334ace115771e7
+
+
+statement ok
+DROP TABLE uasp_rows;
+
+
+statement ok
+DROP TABLE uasp_head;

@@ -40,13 +40,19 @@ OrderPreservationType PhysicalPlanGenerator::OrderPreservationRecursive(
     return op.SourceOrder();
   }
   const bool is_cte = op.type == PhysicalOperatorType::CTE;
+  auto result = OrderPreservationType::INSERTION_ORDER;
   for (idx_t i = is_cte ? 1 : 0; i < op.children.size(); i++) {
     const auto order = OrderPreservationRecursive(op.children[i]);
-    if (order != OrderPreservationType::INSERTION_ORDER) {
+    const bool later_child_may_fix_order =
+      op.type == PhysicalOperatorType::UNION &&
+      order == OrderPreservationType::NO_ORDER;
+    if (later_child_may_fix_order) {
+      result = order;
+    } else if (order != OrderPreservationType::INSERTION_ORDER) {
       return order;
     }
   }
-  return OrderPreservationType::INSERTION_ORDER;
+  return result;
 }
 
 bool PhysicalPlanGenerator::PreserveInsertionOrder(ClientContext& context,

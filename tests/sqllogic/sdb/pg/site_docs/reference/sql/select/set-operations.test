@@ -28,6 +28,21 @@ x
 1
 2
 
+# DOCS_TEST: sorted_part
+
+# DOCS_TEST_BODY
+
+query
+SELECT 'city' AS line
+UNION ALL
+(SELECT city FROM (VALUES ('Seattle'), ('Berlin'), ('Amsterdam')) AS t(city) ORDER BY city);
+----
+line
+city
+Amsterdam
+Berlin
+Seattle
+
 # DOCS_TEST: example_003
 
 # DOCS_TEST_BODY

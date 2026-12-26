@@ -241,7 +241,7 @@ connection c_owner user=efs_owner password=efs_pw
 statement error
 CREATE FUNCTION efs_probe_mine() RETURNS int LANGUAGE sql AS 'SELECT max(v) FROM efs_mine';
 ----
-db error: ERROR: Table with name efs_mine does not exist!<slt:ignore>
+db error: ERROR: relation "efs_mine" does not exist<slt:ignore>
 
 
 statement ok
@@ -326,7 +326,7 @@ connection c_user user=efs_user password=efs_pw
 statement error
 SELECT efs_invoker();
 ----
-db error: ERROR: Table with name efs_secret does not exist!<slt:ignore>
+db error: ERROR: relation "efs_secret" does not exist<slt:ignore>
 
 
 connection c_user user=efs_user password=efs_pw
@@ -358,7 +358,7 @@ connection c_user user=efs_user password=efs_pw
 statement error
 SELECT efs_definer_arg((SELECT max(v) FROM efs_secret));
 ----
-db error: ERROR: Table with name efs_secret does not exist!<slt:ignore>
+db error: ERROR: relation "efs_secret" does not exist<slt:ignore>
 
 
 connection c_user user=efs_user password=efs_pw
@@ -414,7 +414,7 @@ connection c_user user=efs_user password=efs_pw
 statement error
 SELECT nextval('efs_seq');
 ----
-db error: ERROR: Sequence with name efs_seq does not exist!<slt:ignore>
+db error: ERROR: relation "efs_seq" does not exist<slt:ignore>
 
 
 connection c_user user=efs_user password=efs_pw
@@ -439,7 +439,7 @@ connection c_user user=efs_user password=efs_pw
 statement error
 SELECT has_table_privilege('efs_secret', 'SELECT');
 ----
-db error: ERROR: relation "efs_secret" does not exist
+db error: ERROR: relation "efs_secret" does not exist<slt:ignore>
 
 
 skipif postgres
@@ -543,7 +543,7 @@ connection c_user user=efs_user password=efs_pw
 statement error
 SELECT v FROM efs_definer_rows((SELECT max(v) FROM efs_secret));
 ----
-db error: ERROR: Table with name efs_secret does not exist!<slt:ignore>
+db error: ERROR: relation "efs_secret" does not exist<slt:ignore>
 
 
 connection c_user user=efs_user password=efs_pw
@@ -583,7 +583,7 @@ connection c_user user=efs_user password=efs_pw
 statement error
 SELECT efs_private();
 ----
-db error: ERROR: Scalar Function with name efs_private does not exist!<slt:ignore>
+db error: ERROR: function "efs_private" does not exist<slt:ignore>
 
 
 onlyif postgres
@@ -599,7 +599,7 @@ connection c_user user=efs_user password=efs_pw
 statement error
 SELECT m FROM efs_view;
 ----
-db error: ERROR: Table with name efs_secret does not exist!<slt:ignore>
+db error: ERROR: relation "efs_secret" does not exist<slt:ignore>
 
 
 connection c_user user=efs_user password=efs_pw

@@ -20,7 +20,6 @@
 
 #include "iresearch/search/filters/resolve_field.hpp"
 
-#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/parallel_for.hpp"
 
 namespace irs {
@@ -103,7 +102,7 @@ void PrefetchSegments(
     fetching |= prefetch(segments.back(), false);
   }
   if (fetching) {
-    ParallelFor(IoWorkers(Runtime::Get().Db()), segments.size(),
+    ParallelFor(IoWorkers(), segments.size(),
                 [&](size_t i) { prefetch(segments[i], true); });
   }
 }

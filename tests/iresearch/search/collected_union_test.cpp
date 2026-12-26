@@ -274,7 +274,7 @@ class CollectedUnionTest : public ::testing::Test {
   }
 
  private:
-  tests::IndexDir _dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir _dir{TestEnv::MemoryRoot()};
   tests::Reader _reader;
 };
 
@@ -304,7 +304,7 @@ irs::Filter::ptr BooleanOf(size_t min_match, Clauses&&... clauses) {
 TEST(CollectedUnionSizeTest, AFewRowsOfALargeSegmentAreReadFromTheirTerms) {
   constexpr doc_id_t kStep = 100000;
   constexpr doc_id_t kTerms = 64;
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   std::vector<std::string> words;
   Docs expected;
   for (doc_id_t i = 0; i != kTerms; ++i) {

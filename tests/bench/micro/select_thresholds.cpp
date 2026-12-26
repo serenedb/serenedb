@@ -56,7 +56,6 @@
 #include <iresearch/formats/format_utils.hpp>
 #include <iresearch/index/segment_meta.hpp>
 #include <iresearch/index/segment_reader.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <memory>
 #include <string>
 #include <utility>
@@ -67,8 +66,6 @@ namespace {
 constexpr irs::field_id kField = 0;
 constexpr std::string_view kSegName = "bench_seg";
 constexpr std::string_view kRoot = "memory://bench";
-
-duckdb::DatabaseInstance& CsDb() { return irs::Runtime::Get().Db(); }
 
 struct Shape {
   const char* name;
@@ -105,7 +102,7 @@ struct Blk {
 
 std::unique_ptr<Blk> BuildBlk(const Shape& shape, uint64_t w) {
   auto blk = std::make_unique<Blk>();
-  duckdb::Connection con{CsDb()};
+  duckdb::Connection con;
   const auto sql = std::string{"SELECT "} + shape.expr + " AS v FROM range(" +
                    std::to_string(w) + ") t(i)";
   auto qr = con.Query(sql);
@@ -119,7 +116,7 @@ std::unique_ptr<Blk> BuildBlk(const Shape& shape, uint64_t w) {
   uint64_t col_size = 0;
   {
     irs::FileTracker tracker{blk->fs, kRoot, kSegName};
-    irs::ColWriter writer{CsDb(), tracker, irs::WriteTier::Merge};
+    irs::ColWriter writer{tracker, irs::WriteTier::Merge};
     auto& cw = writer.OpenColumn(kField, col_type);
     uint64_t pos = 0;
     while (auto chunk = qr->Fetch()) {
@@ -137,11 +134,10 @@ std::unique_ptr<Blk> BuildBlk(const Shape& shape, uint64_t w) {
       irs::WriteSegment(tracker, {}, [&](duckdb::BinarySerializer& out) {
         irs::WriteSegmentColumns(out, *reader);
       });
-    meta = irs::ReadSegment(CsDb(), tracker.Written(0), std::move(seg_file));
+    meta = irs::ReadSegment(tracker.Written(0), std::move(seg_file));
     col_size = tracker.Written(0).Size(irs::kColFile);
   }
   blk->reader = std::make_unique<irs::SegmentReader>(
-    CsDb(),
     irs::format_utils::OpenInput(
       blk->fs, kRoot, irs::FileName(kSegName, irs::kColFile), col_size, {},
       duckdb::MappedFileAccess::SEQUENTIAL),

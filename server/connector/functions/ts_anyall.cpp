@@ -19,14 +19,16 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <iresearch/analysis/token_sinks.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
 
-#include "connector/functions/ts_query_codec.h"
-#include "search.h"
+#include "connector/functions/ts_query_codec.hpp"
+#include "search.hpp"
 #include "ts_common.hpp"
 
 namespace sdb::connector {
@@ -48,12 +50,12 @@ bool IsTokenizeListCall(const duckdb::Expression& expr) {
   if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_FUNCTION) {
     return false;
   }
-  const auto& f = expr.Cast<duckdb::BoundFunctionExpression>();
+  const auto& f = irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
   if (f.Function().GetName().GetIdentifierName() != kTSQTokenize) {
     return false;
   }
   return f.GetReturnType().id() == duckdb::LogicalTypeId::LIST &&
-         IsTSQueryStructType(duckdb::ListType::GetChildType(f.GetReturnType()));
+         irs::pg::IsTsquery(duckdb::ListType::GetChildType(f.GetReturnType()));
 }
 
 void FromTokenizeListInAnyAllOf(
@@ -98,7 +100,7 @@ void FromTokenizeListInAnyAllOf(
       ERR_HINT(kSyntaxHint));
   }
   bool use_identity = false;
-  catalog::Tokenizer::TokenizerWrapper override_wrapper;
+  irs::analysis::TokenizerPool::Lease override_wrapper;
   if (tokenize_call.GetChildren().size() == 2) {
     std::string analyzer_name;
     GetVarcharArg(*tokenize_call.GetChildren()[1], analyzer_name,
@@ -106,9 +108,8 @@ void FromTokenizeListInAnyAllOf(
     if (analyzer_name == irs::KeywordTokenizer::type_name()) {
       use_identity = true;
     } else {
-      override_wrapper =
-        AcquireTokenizer(ctx.client_context, *ctx.role, ctx.search_path,
-                         analyzer_name, FieldInput(column_info));
+      override_wrapper = AcquireTokenizer(
+        ctx.client_context, ctx.scope, analyzer_name, FieldInput(column_info));
       if (!override_wrapper) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
@@ -198,7 +199,8 @@ void ExtractAnyAllOfArgs(
   if (list_expr.GetExpressionClass() ==
       duckdb::ExpressionClass::BOUND_CONSTANT) {
     const auto& val =
-      list_expr.Cast<duckdb::BoundConstantExpression>().GetValue();
+      irs::utils::downCast<duckdb::BoundConstantExpression>(list_expr)
+        .GetValue();
     if (val.IsNull()) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("list arg must not be NULL"),
@@ -214,7 +216,8 @@ void ExtractAnyAllOfArgs(
     }
   } else if (list_expr.GetExpressionClass() ==
              duckdb::ExpressionClass::BOUND_FUNCTION) {
-    const auto& list_fn = list_expr.Cast<duckdb::BoundFunctionExpression>();
+    const auto& list_fn =
+      irs::utils::downCast<duckdb::BoundFunctionExpression>(list_expr);
     const auto& list_fn_name = list_fn.Function().GetName().GetIdentifierName();
     if (list_fn_name != "list_value" && list_fn_name != "array_value") {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -261,7 +264,9 @@ void FromAnyAllOf(BoolTarget parent, const FilterContext& ctx,
       IsTokenizeListCall(*func.GetChildren()[0])) {
     FromTokenizeListInAnyAllOf(
       parent, ctx, column_info, func,
-      func.GetChildren()[0]->Cast<duckdb::BoundFunctionExpression>(), is_any);
+      irs::utils::downCast<duckdb::BoundFunctionExpression>(
+        *func.GetChildren()[0]),
+      is_any);
     return;
   }
   std::vector<const duckdb::Expression*> args;

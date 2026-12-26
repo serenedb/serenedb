@@ -253,7 +253,7 @@ TEST(SqlTokenizerTest, bindErrors) {
 }
 
 TEST(SqlTokenizerTest, userMacroRejected) {
-  duckdb::Connection conn{irs::Runtime::Get().Db()};
+  duckdb::Connection conn;
   auto res = conn.Query("CREATE DATABASE sql_tok_userdb");
   ASSERT_FALSE(res->HasError()) << res->GetError();
   res = conn.Query(

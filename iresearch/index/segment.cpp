@@ -119,18 +119,20 @@ Segment::Parts MakeParts(const SegmentDirectory& directory, uint8_t kinds) {
   return parts;
 }
 
-SegmentMeta ReadMeta(const SegmentDirectory& directory,
-                     const SegmentFiles& files) {
+SegmentMeta ReadMeta(
+  const SegmentDirectory& directory, const SegmentFiles& files,
+  std::optional<duckdb::RenumberType> renumber = std::nullopt) {
   return ReadSegment(
-    directory.Db(), files,
-    OpenSegmentFile(directory.Fs(), directory.Root(), files, kSegFile));
+    files, OpenSegmentFile(directory.Fs(), directory.Root(), files, kSegFile),
+    renumber);
 }
 
 std::shared_ptr<const SegmentReader> OpenReader(
-  const SegmentDirectory& directory, const SegmentFiles& files) {
+  const SegmentDirectory& directory, const SegmentFiles& files,
+  std::optional<duckdb::RenumberType> renumber = std::nullopt) {
   return std::make_shared<const SegmentReader>(
-    directory.Db(), directory.Fs(), directory.Root(), files,
-    ReadMeta(directory, files), directory.Hnsw());
+    directory.Fs(), directory.Root(), files,
+    ReadMeta(directory, files, renumber), directory.Hnsw());
 }
 
 }  // namespace
@@ -274,7 +276,10 @@ std::shared_ptr<const Segment> Segment::Reopen() const {
 }
 
 const SegmentReader& Segment::Reader() const {
-  return *_reader.Get([&] { return OpenReader(Directory(), _entry.files); });
+  return *_reader.Get([&] {
+    const auto& directory = Directory();
+    return OpenReader(directory, _entry.files, directory.Renumber());
+  });
 }
 
 const TermReader* Segment::Field(field_id field, DictRef dict) const {

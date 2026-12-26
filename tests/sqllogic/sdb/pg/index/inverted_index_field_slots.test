@@ -401,10 +401,10 @@ QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: slot_json_idx; Lookup: search; Projections: id
   Index Filter:
     Not
-      Terms {Field: "(\\"content\\" -> 'val')(numeric)"; Values: 42}
-      Terms {Field: "(\\"content\\" -> 'val')(null)"}
-      Terms {Field: "(\\"content\\" -> 'val')(json null)"}
-      Terms {Field: "(\\"content\\" -> 'val')(text numeric)"; Values: 42}
+      Terms {Field: (content -> 'val')(numeric); Values: 42}
+      Terms {Field: (content -> 'val')(null)}
+      Terms {Field: (content -> 'val')(json null)}
+      Terms {Field: (content -> 'val')(text numeric); Values: 42}
 
 query
 SELECT id FROM slot_json_idx WHERE (content->'val')::double IS NULL ORDER BY id;
@@ -427,8 +427,8 @@ QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: slot_json_idx; Lookup: search; Projections: id
   Index Filter:
     Or
-      Terms {Field: "(\\"content\\" -> 'val')(null)"}
-      Terms {Field: "(\\"content\\" -> 'val')(json null)"}
+      Terms {Field: (content -> 'val')(null)}
+      Terms {Field: (content -> 'val')(json null)}
 
 query
 SELECT id FROM slot_json_idx WHERE (content->'val')::double IS NOT NULL ORDER BY id;

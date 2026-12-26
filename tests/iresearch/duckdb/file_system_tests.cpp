@@ -45,9 +45,9 @@
 #include <iresearch/common/virtual_file_system.hpp>
 #include <iresearch/main/client_context_file_opener.hpp>
 #include <iresearch/main/connection.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/parallel/task_executor.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -148,8 +148,8 @@ TEST_F(FileSystemTest, LocalFileOperations) {
 }
 
 TEST_F(FileSystemTest, RecursiveListFilesReturnsOnlyFiles) {
-  auto db = tests::NewInstance();
-  duckdb::Connection con{db};
+  duckdb::Connection con;
+  tests::BeginStatement(*con.context);
   auto& fs = FileSystem::GetFileSystem(*con.context);
   const auto root = (test_dir() / "list_files_recursive").string();
   if (fs.DirectoryExists(root)) {
@@ -194,8 +194,8 @@ TEST_F(FileSystemTest, CharacterDevicesWriteSequentially) {
 #endif
 
 TEST_F(FileSystemTest, SingleRemovalKeepsDirectoryContents) {
-  auto db = tests::NewInstance();
-  duckdb::Connection con{db};
+  duckdb::Connection con;
+  tests::BeginStatement(*con.context);
   auto& fs = FileSystem::GetFileSystem(*con.context);
   const auto directory = (test_dir() / "try_remove_empty_directory").string();
   if (fs.DirectoryExists(directory)) {
@@ -297,8 +297,8 @@ TEST_F(FileSystemTest, DirectoryOperationsReportTargetOwnership) {
 }
 
 TEST_F(FileSystemTest, DirectoryOperationsForwardFileOpener) {
-  // The embedded catalog supports SQL and home_directory is session-local.
-  duckdb::Connection con{tests::Database()};
+  // home_directory is session-local.
+  duckdb::Connection con;
   duckdb::ClientContextFileOpener opener{*con.context};
   auto fs = FileSystem::CreateLocal();
   const auto home = (test_dir() / "extended_directory_opener").string();
@@ -321,9 +321,23 @@ TEST_F(FileSystemTest, DirectoryOperationsForwardFileOpener) {
   fs->RemoveDirectory(home);
 }
 
+class WithoutExternalAccess {
+ public:
+  WithoutExternalAccess() {
+    _settings.Set(_index, duckdb::Value::BOOLEAN(false));
+  }
+  ~WithoutExternalAccess() { _settings.Clear(_index); }
+
+ private:
+  duckdb::GlobalUserSettings& _settings =
+    irs::Runtime::Get().Config().user_settings;
+  const uint32_t _index =
+    duckdb::RuntimeConfig::GetOptionByName("enable_external_access")->index;
+};
+
 TEST_F(FileSystemTest, RecursiveCreationChecksEveryAncestor) {
-  auto db = tests::NewInstance();
-  duckdb::Connection con{db};
+  duckdb::Connection con;
+  tests::BeginStatement(*con.context);
   duckdb::ClientContextFileOpener opener{*con.context};
   auto fs = FileSystem::CreateLocal();
   TestOpenerFileSystem guarded{*fs, opener};
@@ -332,31 +346,24 @@ TEST_F(FileSystemTest, RecursiveCreationChecksEveryAncestor) {
     fs->RemoveDirectory(base);
   }
   const auto allowed = FileSystem::JoinPath(base, "parent", "allowed");
-  ASSERT_NO_THROW(
-    con
-      .Query(absl::StrCat("SET allowed_directories = [",
-                          duckdb::Value{allowed}.ToSQLString(), "]"))
-      ->ThrowIfError());
-  ASSERT_NO_THROW(
-    con.Query("SET enable_external_access = false")->ThrowIfError());
+  const tests::ScopedSetting directories{
+    "allowed_directories", duckdb::Value::LIST({duckdb::Value{allowed}})};
+  const WithoutExternalAccess closed;
   const auto target = FileSystem::JoinPath(allowed, "child");
-  EXPECT_ANY_THROW(guarded.CreateDirectoryExtended(
-    target, {.mode = CreateDirectoryMode::RECURSIVE}));
+  EXPECT_THROW(guarded.CreateDirectoryExtended(
+                 target, {.mode = CreateDirectoryMode::RECURSIVE}),
+               duckdb::PermissionException);
   EXPECT_FALSE(fs->DirectoryExists(base));
 }
 
 TEST_F(FileSystemTest, InternalFileSystemBypassesExternalAccessRestriction) {
-  auto db = tests::NewInstance();
-  duckdb::Connection con{db};
-  auto& internal = db.instance->GetInternalFileSystem();
+  auto& internal = irs::Runtime::Get().InternalFiles();
   const auto directory = (test_dir() / "internal_file_system").string();
   if (internal.DirectoryExists(directory)) {
     internal.RemoveDirectory(directory);
   }
-  ASSERT_NO_THROW(
-    con.Query("SET enable_external_access = false")->ThrowIfError());
-  EXPECT_ANY_THROW(
-    FileSystem::GetFileSystem(*db.instance).CreateDirectory(directory));
+  const WithoutExternalAccess closed;
+  EXPECT_ANY_THROW(irs::Runtime::Get().Files().CreateDirectory(directory));
   internal.CreateDirectory(directory);
   ASSERT_TRUE(internal.DirectoryExists(directory));
   internal.RemoveDirectory(directory);
@@ -442,8 +449,7 @@ TEST_F(FileSystemTest, ModificationTimesKeepFractionalSeconds) {
     auto handle = fs->OpenFile(path, FileFlags::FILE_FLAGS_READ);
     EXPECT_EQ(handle->Stats().version_tag, second->version_tag);
   }
-  // read_blob is registered in the embedded server's catalog.
-  duckdb::Connection con{tests::Database()};
+  duckdb::Connection con;
   auto result =
     con.Query(absl::StrCat("SELECT epoch_us(last_modified) FROM read_blob(",
                            duckdb::Value{path}.ToSQLString(), ")"));
@@ -545,15 +551,12 @@ class PrefixFileSystem final : public duckdb::LocalFileSystem {
 };
 
 TEST_F(FileSystemTest, PathLookupsDuringRegistration) {
-  duckdb::DBConfig config;
-  config.options.maximum_threads = 5;
-  auto db = tests::NewInstance(config);
+  const tests::ScopedSetting threads{"threads", duckdb::Value::BIGINT(5)};
   VirtualFileSystem vfs;
   constexpr idx_t kSystems = 16;
   std::atomic<bool> done{false};
   std::atomic<idx_t> shrunk{0};
-  duckdb::TaskExecutor executor{
-    duckdb::TaskScheduler::GetScheduler(*db.instance)};
+  duckdb::TaskExecutor executor{irs::Runtime::Get().Scheduler()};
   {
     // Let the executor drain even if registration fails while readers run.
     absl::Cleanup stop = [&] { done.store(true); };
@@ -697,7 +700,7 @@ TEST_F(FileSystemTest, CompressionRegistrationAndLookup) {
     flags.SetCompression(compression);
     auto handle = vfs.OpenFile(path, flags, nullptr);
     ASSERT_TRUE(handle);
-    EXPECT_TRUE(handle->Cast<FakeCompressFileHandle>().internal);
+    EXPECT_TRUE(irs::utils::downCast<FakeCompressFileHandle>(*handle).internal);
   }
   flags.SetCompression(FileCompressionType{"nonexistent_compress"});
   EXPECT_ANY_THROW(vfs.OpenFile(path, flags, nullptr));
@@ -749,8 +752,8 @@ TEST_F(FileSystemTest, ScatteredReadReportsEachPublishedTargetOnce) {
   EXPECT_EQ(b, expected);
   EXPECT_EQ(c, (decltype(c){14, 15}));
 
-  auto db = tests::NewInstance();
-  duckdb::Connection con{db};
+  duckdb::Connection con;
+  tests::BeginStatement(*con.context);
   duckdb::ClientContextFileOpener opener{*con.context};
   auto fs = FileSystem::CreateLocal();
   VirtualFileSystem vfs;

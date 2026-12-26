@@ -34,11 +34,13 @@
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/planner/expression/bound_lambda_expression.hpp>
+#include <iresearch/planner/expression/bound_reference_expression.hpp>
 #include <iresearch/planner/expression_iterator.hpp>
+#include <iresearch/planner/operator/logical_filter.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <utility>
-
-#include "connector/column_id.h"
+#include <vector>
 
 namespace sdb::connector {
 namespace {
@@ -63,29 +65,30 @@ void ClearSource(duckdb::Expression& expr) {
   expr.SetAlias("");
   expr.SetQueryLocation(duckdb::optional_idx{});
   if (expr.GetExpressionClass() == duckdb::ExpressionClass::BOUND_LAMBDA) {
-    auto& lambda = expr.Cast<duckdb::BoundLambdaExpression>();
+    auto& lambda = irs::utils::downCast<duckdb::BoundLambdaExpression>(expr);
     lambda.SetLambdaExpr(WithoutSource(*lambda.LambdaExpr()));
+    lambda.SetParameterNames({});
   } else if (expr.GetExpressionClass() ==
              duckdb::ExpressionClass::BOUND_FUNCTION) {
-    expr.Cast<duckdb::BoundFunctionExpression>().IsOperatorMutable() = false;
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(expr)
+      .IsOperatorMutable() = false;
   }
 }
 
+const duckdb::TableIndex kRow{0};
+
 std::unique_ptr<duckdb::Expression> NormalizeBoundExpression(
-  const duckdb::Expression& expr, duckdb::idx_t table_id,
-  std::span<const ColumnId> col_index_to_id, duckdb::ClientContext& context) {
+  const duckdb::Expression& expr, std::span<const ColumnId> col_index_to_id,
+  duckdb::ClientContext& context) {
   auto copy = duckdb::Optimizer::OptimizeExpression(context, expr.Copy());
   duckdb::ExpressionIterator::EnumerateExpression(
     copy, [&](duckdb::Expression& e) {
       ClearSource(e);
       if (e.GetExpressionClass() == duckdb::ExpressionClass::BOUND_COLUMN_REF) {
-        auto& cref = e.Cast<duckdb::BoundColumnRefExpression>();
+        auto& cref = irs::utils::downCast<duckdb::BoundColumnRefExpression>(e);
         const auto idx = cref.Binding().column_index.GetIndex();
         SDB_ASSERT(idx < col_index_to_id.size());
-        const auto col_id = col_index_to_id[idx];
-        cref.BindingMutable() = duckdb::ColumnBinding(
-          duckdb::TableIndex(table_id),
-          duckdb::ProjectionIndex(static_cast<duckdb::idx_t>(col_id)));
+        cref.BindingMutable() = RowBinding(col_index_to_id[idx]);
       }
     });
   return copy;
@@ -93,21 +96,24 @@ std::unique_ptr<duckdb::Expression> NormalizeBoundExpression(
 
 }  // namespace
 
+duckdb::ColumnBinding RowBinding(ColumnId column) {
+  return {kRow, duckdb::ProjectionIndex{column}};
+}
+
 std::unique_ptr<duckdb::Expression> ResolveOverChunk(
-  const duckdb::Expression& bound_expr, const duckdb::DataChunk& chunk,
-  duckdb::idx_t table_id, std::span<const ColumnId> slot_to_col_id) {
+  const duckdb::Expression& normalized, const duckdb::DataChunk& chunk,
+  std::span<const ColumnId> slot_to_col_id) {
   SDB_ASSERT(chunk.ColumnCount() >= slot_to_col_id.size());
   std::vector<duckdb::ColumnBinding> bindings;
   std::vector<duckdb::LogicalType> types;
   bindings.reserve(slot_to_col_id.size());
   types.reserve(slot_to_col_id.size());
   for (duckdb::idx_t slot = 0; slot < slot_to_col_id.size(); ++slot) {
-    bindings.emplace_back(duckdb::TableIndex(table_id),
-                          duckdb::ProjectionIndex(slot_to_col_id[slot]));
+    bindings.push_back(RowBinding(slot_to_col_id[slot]));
     types.emplace_back(chunk.data[slot].GetType());
   }
   duckdb::ColumnBindingResolver resolver{std::move(bindings), std::move(types)};
-  auto resolved = bound_expr.Copy();
+  auto resolved = normalized.Copy();
   resolver.VisitExpression(&resolved);
   return resolved;
 }
@@ -117,32 +123,48 @@ std::unique_ptr<duckdb::Expression> DeserializeBoundExpression(
   duckdb::MemoryStream stream(
     reinterpret_cast<duckdb::data_ptr_t>(const_cast<char*>(bytes.data())),
     bytes.size());
-  duckdb::bound_parameter_map_t params;
-  return duckdb::BinaryDeserializer::Deserialize<duckdb::Expression>(
-    stream, context, params);
+  duckdb::BinaryDeserializer deserializer{stream};
+  deserializer.Set<duckdb::ClientContext&>(context);
+  return deserializer.Deserialize<duckdb::Expression>();
 }
 
-EvaluatedExpression::EvaluatedExpression(
-  const duckdb::Expression& bound_expr, duckdb::DataChunk& chunk,
-  duckdb::idx_t table_id, std::span<const ColumnId> slot_to_col_id,
-  duckdb::ClientContext& context)
-  : _expression{ResolveOverChunk(bound_expr, chunk, table_id, slot_to_col_id)},
-    _executor{context, *_expression},
-    _result{_expression->GetReturnType(), chunk.size()} {
-  _executor.ExecuteExpression(chunk, _result);
+IndexedExpression::Prepared::Prepared(
+  duckdb::ClientContext& context,
+  std::unique_ptr<duckdb::Expression> over_chunk)
+  : expression{std::move(over_chunk)}, executor{context, *expression} {
+  result.Initialize(context, std::vector{expression->GetReturnType()});
+}
+
+IndexedExpression::IndexedExpression(duckdb::ClientContext& context,
+                                     std::string_view normalized,
+                                     irs::field_id field)
+  : _context{&context},
+    _normalized{DeserializeBoundExpression(normalized, context)},
+    _field{field} {}
+
+duckdb::Vector& IndexedExpression::Evaluate(
+  duckdb::DataChunk& chunk, std::span<const ColumnId> slot_to_col_id) {
+  if (!_prepared) {
+    _prepared = std::make_unique<Prepared>(
+      *_context, ResolveOverChunk(*_normalized, chunk, slot_to_col_id));
+  }
+  auto& result = _prepared->result;
+  result.Reset();
+  _prepared->executor.ExecuteExpression(chunk, result.data.front());
+  return result.data.front();
 }
 
 namespace {
 
-void ExpandStoredExpressions(
-  std::unique_ptr<duckdb::Expression>& expr,
-  const catalog::InvertedIndexConfig& stored_expressions,
-  duckdb::ClientContext& context) {
+void ExpandStoredExpressions(std::unique_ptr<duckdb::Expression>& expr,
+                             const search::IndexConfig& stored_expressions,
+                             duckdb::ClientContext& context) {
   if (expr->GetExpressionClass() == duckdb::ExpressionClass::BOUND_COLUMN_REF) {
-    const auto stored = stored_expressions.StoredExpression(
-      static_cast<ColumnId>(expr->Cast<duckdb::BoundColumnRefExpression>()
-                              .Binding()
-                              .column_index.GetIndex()));
+    const auto stored =
+      stored_expressions.StoredExpression(static_cast<ColumnId>(
+        irs::utils::downCast<duckdb::BoundColumnRefExpression>(*expr)
+          .Binding()
+          .column_index.GetIndex()));
     if (!stored.empty()) {
       expr = DeserializeBoundExpression(stored, context);
     }
@@ -157,15 +179,41 @@ void ExpandStoredExpressions(
 }  // namespace
 
 std::string NormalizedExpression(
-  const duckdb::Expression& expr, duckdb::idx_t table_id,
-  std::span<const ColumnId> col_index_to_id, duckdb::ClientContext& context,
-  const catalog::InvertedIndexConfig* stored_expressions) {
-  auto normalized =
-    NormalizeBoundExpression(expr, table_id, col_index_to_id, context);
+  const duckdb::Expression& expr, std::span<const ColumnId> col_index_to_id,
+  duckdb::ClientContext& context,
+  const search::IndexConfig* stored_expressions) {
+  auto normalized = NormalizeBoundExpression(expr, col_index_to_id, context);
   if (stored_expressions && stored_expressions->StoresExpressions()) {
     ExpandStoredExpressions(normalized, *stored_expressions, context);
   }
   return SerializeBoundExpression(*normalized);
+}
+
+std::vector<std::string> NormalizedConjuncts(
+  std::unique_ptr<duckdb::Expression> condition,
+  std::span<const ColumnId> col_index_to_id, duckdb::ClientContext& context) {
+  std::vector<std::unique_ptr<duckdb::Expression>> conjuncts;
+  conjuncts.push_back(duckdb::BoundCastExpression::AddCastToType(
+    context, std::move(condition), duckdb::LogicalType::BOOLEAN));
+  duckdb::LogicalFilter::SplitPredicates(conjuncts);
+  std::vector<std::string> texts;
+  texts.reserve(conjuncts.size());
+  for (const auto& conjunct : conjuncts) {
+    texts.push_back(NormalizedExpression(*conjunct, col_index_to_id, context));
+  }
+  return texts;
+}
+
+std::unique_ptr<duckdb::Expression> OverColumns(
+  std::unique_ptr<duckdb::Expression> over_row) {
+  duckdb::ExpressionIterator::VisitExpressionMutable<
+    duckdb::BoundReferenceExpression>(
+    over_row, [](const duckdb::BoundReferenceExpression& column,
+                 std::unique_ptr<duckdb::Expression>& reference) {
+      reference = std::make_unique<duckdb::BoundColumnRefExpression>(
+        column.GetReturnType(), RowBinding(column.Index()));
+    });
+  return over_row;
 }
 
 namespace {
@@ -179,9 +227,17 @@ bool DependsOnSession(const duckdb::LogicalType& type) {
   });
 }
 
+bool TextFollowsSettings(const duckdb::LogicalType& type) {
+  return duckdb::TypeVisitor::Contains(type, [](const duckdb::LogicalType& t) {
+    return t.id() == duckdb::LogicalTypeId::BLOB ||
+           t.id() == duckdb::LogicalTypeId::FLOAT ||
+           t.id() == duckdb::LogicalTypeId::DOUBLE;
+  });
+}
+
 bool PinsTimeZone(const duckdb::BoundFunctionExpression& func) {
   return func.GetChildren().size() == 2 &&
-         func.Function().GetName().GetIdentifierName() == "timezone";
+         func.Function().GetName() == "timezone";
 }
 
 }  // namespace
@@ -189,10 +245,11 @@ bool PinsTimeZone(const duckdb::BoundFunctionExpression& func) {
 bool ComputedFromRowAlone(const duckdb::Expression& expr) {
   if (expr.GetExpressionClass() == duckdb::ExpressionClass::BOUND_LAMBDA) {
     return ComputedFromRowAlone(
-      *expr.Cast<duckdb::BoundLambdaExpression>().LambdaExpr());
+      *irs::utils::downCast<duckdb::BoundLambdaExpression>(expr).LambdaExpr());
   }
   if (expr.GetExpressionClass() == duckdb::ExpressionClass::BOUND_FUNCTION) {
-    const auto& func = expr.Cast<duckdb::BoundFunctionExpression>();
+    const auto& func =
+      irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
     if (DependsOnSession(func.GetReturnType()) ||
         (!PinsTimeZone(func) &&
          absl::c_any_of(func.GetChildren(), [](const auto& arg) {
@@ -201,9 +258,7 @@ bool ComputedFromRowAlone(const duckdb::Expression& expr) {
       return false;
     }
     if (duckdb::BoundCastExpression::IsCast(func) &&
-        duckdb::TypeVisitor::Contains(
-          duckdb::BoundCastExpression::SourceType(func),
-          duckdb::LogicalTypeId::BLOB) &&
+        TextFollowsSettings(duckdb::BoundCastExpression::SourceType(func)) &&
         duckdb::TypeVisitor::Contains(func.GetReturnType(),
                                       duckdb::LogicalTypeId::VARCHAR)) {
       return false;

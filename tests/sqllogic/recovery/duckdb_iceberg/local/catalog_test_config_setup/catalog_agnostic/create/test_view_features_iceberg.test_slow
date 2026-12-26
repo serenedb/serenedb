@@ -12,7 +12,7 @@ ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password
 statement ok
 Create schema if not exists my_datalake.default_${__DATABASE__};
 
-# description: iceberg view edge cases — creation-time validation, select *, select * exclude, joins, catalog functions
+# description: iceberg view edge cases -- creation-time validation, select *, select * exclude, joins, catalog functions
 
 statement ok
 create schema if not exists my_datalake.default_${__DATABASE__};

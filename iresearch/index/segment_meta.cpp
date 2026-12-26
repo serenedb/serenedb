@@ -108,9 +108,8 @@ void CheckColumnRanges(const ColumnMeta& meta, uint64_t data_size) {
   }
 }
 
-void ReadColumns(duckdb::BinaryDeserializer& in, duckdb::DatabaseInstance& db,
-                 uint64_t size, SegmentMeta& meta) {
-  in.Set<duckdb::DatabaseInstance&>(db);
+void ReadColumns(duckdb::BinaryDeserializer& in, uint64_t size,
+                 SegmentMeta& meta) {
   in.ReadOptionalList(
     kSegColumns, "columns",
     [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
@@ -131,7 +130,6 @@ void ReadColumns(duckdb::BinaryDeserializer& in, duckdb::DatabaseInstance& db,
       }
       meta.row_group_starts.push_back(start);
     });
-  in.Unset<duckdb::DatabaseInstance>();
 }
 
 #ifndef IRESEARCH_NO_VECTOR
@@ -359,8 +357,9 @@ std::shared_ptr<duckdb::InputFile> OpenSegmentFile(duckdb::FileSystem& fs,
     files.Tag(kind), duckdb::MappedFileAccess::RANDOM);
 }
 
-SegmentMeta ReadSegment(duckdb::DatabaseInstance& db, const SegmentFiles& files,
-                        std::shared_ptr<duckdb::InputFile> file) {
+SegmentMeta ReadSegment(const SegmentFiles& files,
+                        std::shared_ptr<duckdb::InputFile> file,
+                        std::optional<duckdb::RenumberType> renumber) {
   const auto size = files.Size(kSegFile);
   if (size < kSizeBytes + kChecksumBytes) {
     Truncated(files);
@@ -384,7 +383,10 @@ SegmentMeta ReadSegment(duckdb::DatabaseInstance& db, const SegmentFiles& files,
   format_utils::UnpackMeta(
     [&] { return SegFile(files); }, bytes,
     [&](duckdb::BinaryDeserializer& in, duckdb::InputFileReader&) {
-      ReadColumns(in, db, files.Size(kColFile), meta);
+      if (renumber) {
+        in.Set(*renumber);
+      }
+      ReadColumns(in, files.Size(kColFile), meta);
       ReadIndex(in, files, meta);
     });
   if (std::max(meta.terms.fields.End(), meta.norms.End()) > size - groups) {

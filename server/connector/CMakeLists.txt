@@ -2,17 +2,21 @@ target_sources(
     sereneserver
     PRIVATE
         constraint_keys.cpp
-        primary_key.cpp
+        relation_plan.cpp
+        row_checks.cpp
         row_position_deduplicator.cpp
+        segment_info.cpp
+        table_write.cpp
         explain_output.cpp
         vector_explain.cpp
         offsets_collector.cpp
         search_sink_rows.cpp
         search_sink_writer.cpp
-        search_table_backfill.cpp
-        duckdb_storage_extension.cpp
+        fill_table.cpp
+        table_rewrite.cpp
         index_expression.cpp
-        inverted_index_bind.cpp
+        index_form.cpp
+        index_options.cpp
         search_filter_builder.cpp
         geo_filter_builder.cpp
         inet_filter_builder.cpp
@@ -46,11 +50,12 @@ target_sources(
         full_scanner.cpp
         index_source_factory.cpp
         index_source_view.cpp
-        iresearch_replacement_scan.cpp
+        partial_index_scan.cpp
         index_source_native.cpp
         index_source_external_lookup.cpp
         view_fast_path.cpp
-        view_index_bind.cpp
+        index_rows.cpp
+        build_index.cpp
         duckdb_copy_filesystem.cpp
         duckdb_physical_search_delete.cpp
         duckdb_physical_search_insert.cpp
@@ -60,13 +65,10 @@ target_sources(
         copy_from_batches.cpp
         copy_options.cpp
         copy_to_file.cpp
-        duckdb_physical_create_index.cpp
-        duckdb_index_utils.cpp
-        duckdb_reindex_function.cpp
+        reindex.cpp
         reindex_removes.cpp
+        equality_deletes.cpp
         file_manifest.cpp
-        duckdb_vacuum_function.cpp
-        duckdb_physical_search_truncate.cpp
         highlight/highlight_options.cpp
         highlight/memory_index.cpp
 )

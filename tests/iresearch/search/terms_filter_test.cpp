@@ -732,7 +732,7 @@ TEST(TermsToReadTest, EachConditionNamesTheTermsItWalks) {
     words.emplace_back(absl::StrCat(std::string_view{&letter, 1},
                                     absl::Dec(row, absl::kZeroPad3)));
   }
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   auto session = dir.Session();
   {
     auto rows = session.Insert(kWords);

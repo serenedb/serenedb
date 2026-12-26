@@ -253,8 +253,8 @@ Norms NormsOf(const irs::Segment& segment, irs::field_id field) {
 }
 
 struct MergeCase {
-  tests::IndexDir sources{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir sources{TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   std::vector<irs::WrittenSegment> written;
   tests::Reader reader;
 };
@@ -294,7 +294,7 @@ class PathFieldsTest : public ::testing::TestWithParam<bool> {};
 }  // namespace
 
 TEST_P(PathFieldsTest, FindsTheFieldOfEachPath) {
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   const auto segment = Write(dir, GetParam(), [](irs::SegmentSession& session) {
     auto rows = session.Insert(3);
     const auto row = rows.DocId();
@@ -351,7 +351,7 @@ TEST_P(PathFieldsTest, FindsTheFieldOfEachPath) {
 }
 
 TEST_P(PathFieldsTest, ASegmentWithoutPathsHasNoPathDictionary) {
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   const auto segment = Write(dir, GetParam(), [](irs::SegmentSession& session) {
     auto rows = session.Insert(1);
     PathOf(rows, kDoc, "name");
@@ -381,7 +381,7 @@ TEST_P(PathFieldsTest, KeepsEveryByteOfAPath) {
     return absl::StrCat(root, "-", path);
   };
 
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   const auto segment =
     Write(dir, GetParam(), [&](irs::SegmentSession& session) {
       auto rows = session.Insert(static_cast<irs::doc_id_t>(std::size(paths)));
@@ -412,7 +412,7 @@ TEST_P(PathFieldsTest, HoldsMorePathsThanRows) {
   const auto path = [](uint32_t i) { return absl::StrCat("path", i); };
   for (const uint32_t count : {1U, 2U, 128U, 129U, 1000U}) {
     SCOPED_TRACE(count);
-    tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
     const auto segment =
       Write(dir, GetParam(), [&](irs::SegmentSession& session) {
         auto rows = session.Insert(2);
@@ -440,7 +440,7 @@ TEST_P(PathFieldsTest, HoldsMorePathsThanRows) {
 }
 
 TEST_P(PathFieldsTest, KeepsNormsUnderThePathField) {
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   const auto segment = Write(dir, GetParam(), [](irs::SegmentSession& session) {
     Repeat tokens;
     auto rows = session.Insert(3);
@@ -585,7 +585,7 @@ INSTANTIATE_TEST_SUITE_P(Written, PathFieldsTest, ::testing::Bool(),
                          });
 
 TEST(PathFieldsSessionTest, KeepsAPathsFieldThroughTheSession) {
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   auto session = dir.Session();
   irs::field_id a = irs::field_limits::invalid();
   irs::field_id b = irs::field_limits::invalid();
@@ -627,7 +627,7 @@ TEST(PathFieldsSessionTest, KeepsAPathsFieldThroughTheSession) {
 }
 
 TEST(PathFieldsSessionTest, RefusesAPathThatNamesTwoFields) {
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   const auto key = KeyOf(kDoc, "name");
   const auto segment = Write(dir, false, [&](irs::SegmentSession& session) {
     auto rows = session.Insert(2);
@@ -646,7 +646,7 @@ TEST(PathFieldsSessionTest, RefusesAPathThatNamesTwoFields) {
 }
 
 TEST(PathFieldsSessionTest, FindsNoPathInASegmentWithoutAny) {
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   const auto segment = Write(dir, false, [&](irs::SegmentSession& session) {
     auto rows = session.Insert(1);
     Tag(rows, "a", rows.DocId());
@@ -659,7 +659,7 @@ TEST(PathFieldsSessionTest, FindsNoPathInASegmentWithoutAny) {
 }
 
 TEST(PathFieldsSessionTest, MergeDropsAPathWhoseRowsAreDeleted) {
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   {
     auto session = dir.Session();
     {
@@ -698,7 +698,7 @@ TEST(PathFieldsSessionTest, MergeDropsAPathWhoseRowsAreDeleted) {
 }
 
 TEST(PathFieldsSessionTest, MergeDropsThePathsOfADroppedField) {
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   {
     auto session = dir.Session();
     {
@@ -725,7 +725,7 @@ TEST(PathFieldsSessionTest, MergeDropsThePathsOfADroppedField) {
 }
 
 TEST(PathFieldsSessionTest, MergesAMergedSegmentAgain) {
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   const auto write = [&](std::string_view path, std::string_view value) {
     auto session = dir.Session();
     {
@@ -761,7 +761,7 @@ TEST(PathFieldsSessionTest, MergesAMergedSegmentAgain) {
 TEST(PathFieldsSessionTest, MergeRefusesABrokenPathDictionary) {
   for (const bool short_key : {true, false}) {
     SCOPED_TRACE(short_key);
-    tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
     const auto key = short_key ? std::string{"short"} : KeyOf(kDoc, "name");
     {
       auto session = dir.Session();
@@ -779,7 +779,7 @@ TEST(PathFieldsSessionTest, MergeRefusesABrokenPathDictionary) {
       dir.Commit(session);
     }
     const auto reader = dir.Read();
-    tests::IndexDir merged_dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+    tests::IndexDir merged_dir{TestEnv::MemoryRoot()};
     const tests::IndexOptions options;
     irs::MergeWriter merger{merged_dir.Directory(), options.Writer()};
     merger.Reset(reader);
@@ -796,7 +796,7 @@ TEST(PathFieldsSessionTest, HoldsAHundredThousandPaths) {
   }
   constexpr uint32_t kCount = 100'000;
   const auto path = [](uint32_t i) { return absl::StrCat("path", i); };
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   const auto segment = Write(dir, false, [&](irs::SegmentSession& session) {
     auto rows = session.Insert(2);
     for (uint32_t i = 0; i != kCount; ++i) {

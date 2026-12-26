@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "search/store_version.h"
+#include "search/store_version.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/functional/function_ref.h>
@@ -30,7 +30,6 @@
 #include <iresearch/common/type_util.hpp>
 #include <iresearch/common/types/hyperloglog.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/filters/resolve_field.hpp>
 #include <iresearch/storage/statistics/numeric_stats.hpp>
 #include <iresearch/storage/statistics/string_stats.hpp>
@@ -214,10 +213,11 @@ std::shared_ptr<const irs::DocumentMask> PatchedRows::Rows() const {
 StoreVersion::StoreVersion(const StoreVersion& other)
   : entries{other.entries},
     moved{other.moved},
-    config{other.config},
+    layout{other.layout},
     manifest{other.manifest},
     tick{other.tick},
-    layout{other.layout},
+    written{other.written},
+    arranged{other.arranged},
     memory_end{other.memory_end} {}
 
 void StoreVersion::SealView() {
@@ -429,7 +429,7 @@ void StoreVersion::Open() const {
   if (absl::c_all_of(_views, Opened)) {
     return;
   }
-  irs::ParallelFor(irs::IoWorkers(irs::Runtime::Get().Db()), _views.size(),
+  irs::ParallelFor(irs::IoWorkers(), _views.size(),
                    [&](size_t i) { _views[i].Base().Reader(); });
 }
 

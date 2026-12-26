@@ -471,7 +471,7 @@ class CastFilterTest : public ::testing::Test {
                 count->Finish());
   }
 
-  tests::IndexDir _dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir _dir{TestEnv::MemoryRoot()};
   tests::Reader _reader;
 };
 

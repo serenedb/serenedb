@@ -45,6 +45,7 @@
 #include <iresearch/search/filters/granular_range_filter.hpp>
 #include <iresearch/search/filters/range_filter.hpp>
 #include <iresearch/search/scorers/constant_score.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/json_leaf.hpp>
 #include <limits>
 #include <memory>
@@ -67,7 +68,7 @@ JsonAccessor JsonAccessorOf(const duckdb::Expression& expr) {
       duckdb::BoundCastExpression::IsCast(expr)) {
     return JsonAccessor::None;
   }
-  const auto& name = expr.Cast<duckdb::BoundFunctionExpression>()
+  const auto& name = irs::utils::downCast<duckdb::BoundFunctionExpression>(expr)
                        .Function()
                        .GetName()
                        .GetIdentifierName();
@@ -203,7 +204,7 @@ bool ResolveOperand(const FilterContext& ctx, const duckdb::Expression& expr,
   while (duckdb::BoundCastExpression::IsCast(*cur)) {
     operand.casts.push_back(&cur->GetReturnType());
     cur = &duckdb::BoundCastExpression::Child(
-      cur->Cast<duckdb::BoundFunctionExpression>());
+      irs::utils::downCast<duckdb::BoundFunctionExpression>(*cur));
   }
   operand.text = GivesText(JsonAccessorOf(*cur));
   return FoldJsonPath(ctx.column_getter, *cur, operand.info) &&
@@ -227,7 +228,8 @@ struct RangeCondition {
 
 const duckdb::Value* ConstantOf(const duckdb::Expression& expr) {
   return expr.GetExpressionClass() == duckdb::ExpressionClass::BOUND_CONSTANT
-           ? &expr.Cast<duckdb::BoundConstantExpression>().GetValue()
+           ? &irs::utils::downCast<duckdb::BoundConstantExpression>(expr)
+                .GetValue()
            : nullptr;
 }
 
@@ -298,10 +300,11 @@ bool ReadBoolean(const duckdb::Expression& expr, RangeCondition& out) {
                                   duckdb::Value::BOOLEAN(true)};
   const bool negated =
     expr.GetExpressionType() == duckdb::ExpressionType::OPERATOR_NOT;
-  out.input =
-    negated
-      ? expr.Cast<duckdb::BoundOperatorExpression>().GetChildren()[0].get()
-      : &expr;
+  out.input = negated
+                ? irs::utils::downCast<duckdb::BoundOperatorExpression>(expr)
+                    .GetChildren()[0]
+                    .get()
+                : &expr;
   const auto& value = kValues[!negated];
   out.ranges.emplace_back(&value, &value);
   return duckdb::BoundCastExpression::IsCast(*out.input);
@@ -309,13 +312,16 @@ bool ReadBoolean(const duckdb::Expression& expr, RangeCondition& out) {
 
 bool ReadCondition(const duckdb::Expression& expr, RangeCondition& out) {
   if (duckdb::BoundComparisonExpression::IsComparison(expr)) {
-    return ReadComparison(expr.Cast<duckdb::BoundFunctionExpression>(), out);
+    return ReadComparison(
+      irs::utils::downCast<duckdb::BoundFunctionExpression>(expr), out);
   }
   switch (expr.GetExpressionType()) {
     case duckdb::ExpressionType::COMPARE_BETWEEN:
-      return ReadBetween(expr.Cast<duckdb::BoundFunctionExpression>(), out);
+      return ReadBetween(
+        irs::utils::downCast<duckdb::BoundFunctionExpression>(expr), out);
     case duckdb::ExpressionType::COMPARE_IN:
-      return ReadIn(expr.Cast<duckdb::BoundOperatorExpression>(), out);
+      return ReadIn(irs::utils::downCast<duckdb::BoundOperatorExpression>(expr),
+                    out);
     default:
       return ReadBoolean(expr, out);
   }
@@ -585,14 +591,15 @@ bool FoldJsonPath(const ColumnGetter& columns, const duckdb::Expression& expr,
     duckdb::ListType::GetChildType(expr.GetReturnType()).IsJSONType();
   if (elements) {
     cur = &duckdb::BoundCastExpression::Child(
-      expr.Cast<duckdb::BoundFunctionExpression>());
+      irs::utils::downCast<duckdb::BoundFunctionExpression>(expr));
   }
   for (auto accessor = JsonAccessorOf(*cur); accessor != JsonAccessor::None;
        accessor = JsonAccessorOf(*cur)) {
     if (GivesText(accessor) && (elements || !chain.empty())) {
       return false;
     }
-    const auto& func = cur->Cast<duckdb::BoundFunctionExpression>();
+    const auto& func =
+      irs::utils::downCast<duckdb::BoundFunctionExpression>(*cur);
     chain.emplace_back(&func, accessor);
     cur = func.GetChildren()[0].get();
   }
@@ -601,7 +608,7 @@ bool FoldJsonPath(const ColumnGetter& columns, const duckdb::Expression& expr,
   }
   if (duckdb::BoundCastExpression::IsCast(*cur)) {
     cur = &duckdb::BoundCastExpression::Child(
-      cur->Cast<duckdb::BoundFunctionExpression>());
+      irs::utils::downCast<duckdb::BoundFunctionExpression>(*cur));
   }
   const auto* col_ref = TryGetColumnRef(*cur);
   if (!col_ref) {
@@ -633,8 +640,9 @@ bool FoldJsonPath(const ColumnGetter& columns, const duckdb::Expression& expr,
   SetPath(info, std::move(path), layout);
   info.null_path = null_path;
   info.json_null = elements;
-  info.try_cast = elements && duckdb::BoundCastExpression::IsTryCast(
-                                expr.Cast<duckdb::BoundFunctionExpression>());
+  info.try_cast =
+    elements && duckdb::BoundCastExpression::IsTryCast(
+                  irs::utils::downCast<duckdb::BoundFunctionExpression>(expr));
   info.logical_type = expr.GetReturnType();
   info.nullable = true;
   return true;

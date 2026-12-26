@@ -3,8 +3,7 @@ control comparemode duckdb
 
 # description: Test case insensitive binding of columns
 
-# serened binds a table's columns as PostgreSQL does, where DuckDB ignores case: an unquoted name is folded to
-# lower case, and a name finds only the column spelled exactly as it is
+# we can bind case insensitive column names
 
 statement ok
 CREATE TABLE test ("HeLlO" INTEGER)
@@ -12,107 +11,60 @@ CREATE TABLE test ("HeLlO" INTEGER)
 statement ok
 INSERT INTO test VALUES (1)
 
-statement error
+# lowercase names are aliased
+statement ok
 SELECT HeLlO FROM test
-----
-db error: ERROR: Referenced column "hello" not found in FROM clause!
-Candidate bindings: "HeLlO"
 
-
-statement error
+statement ok
 SELECT hello FROM test
-----
-db error: ERROR: Referenced column "hello" not found in FROM clause!
-Candidate bindings: "HeLlO"
-
 
 statement ok
 SELECT "HeLlO" FROM test
 
-statement error
+statement ok
 SELECT "HELLO" FROM test
-----
-db error: ERROR: Referenced column "HELLO" not found in FROM clause!
-Candidate bindings: "HeLlO"
 
-
-statement error
+statement ok
 SELECT "HELLo" FROM test
-----
-db error: ERROR: Referenced column "HELLo" not found in FROM clause!
-Candidate bindings: "HeLlO"
 
-
-# alias() would show the column's own name, but neither name finds the column
-query error
+# verify that the column name of the original column is returned
+query
 SELECT alias(HeLlO) FROM test
 ----
-db error: ERROR: Referenced column "hello" not found in FROM clause!
-Candidate bindings: "HeLlO"
+HeLlO
 
-
-query error
+query
 SELECT alias(hello) FROM test
 ----
-db error: ERROR: Referenced column "hello" not found in FROM clause!
-Candidate bindings: "HeLlO"
+HeLlO
 
-
-# nor does HeLlO inside a subquery
-query error
+# verify that an alias here still works
+query
 SELECT alias(x) FROM (SELECT HeLlO as x FROM test) tbl;
 ----
-db error: ERROR: Referenced column "hello" not found in FROM clause!
-Candidate bindings: "HeLlO"
+x
 
-
-# the table name in front of the column changes nothing
-statement error
+# verify that it also works when we specify the table-name explicitly
+statement ok
 SELECT test.HeLlO FROM test
-----
-db error: ERROR: Table "test" does not have a column named "hello"
-Candidate bindings: "HeLlO"
 
-
-statement error
+statement ok
 SELECT test.hello FROM test
-----
-db error: ERROR: Table "test" does not have a column named "hello"
-Candidate bindings: "HeLlO"
-
 
 statement ok
 SELECT test."HeLlO" FROM test
 
-statement error
+statement ok
 SELECT test."HELLO" FROM test
-----
-db error: ERROR: Table "test" does not have a column named "HELLO"
-Candidate bindings: "HeLlO"
 
-
-statement error
+statement ok
 SELECT test."HELLo" FROM test
-----
-db error: ERROR: Table "test" does not have a column named "HELLo"
-Candidate bindings: "HeLlO"
 
-
-statement error
+statement ok
 UPDATE test SET hello=3
-----
-db error: ERROR: Referenced update column hello not found in table!
 
-Did you mean: "HeLlO"
-
-
-statement error
+statement ok
 UPDATE test SET HeLlO=3
-----
-db error: ERROR: Referenced update column hello not found in table!
-
-Did you mean: "HeLlO"
-
 
 statement ok
 DROP TABLE test
@@ -121,7 +73,7 @@ DROP TABLE test
 statement ok
 CREATE TABLE test("HeLlO" INTEGER, "HELLO" INTEGER)
 
-# one such column in each of two tables: a quoted name finds only its own, so none is ambiguous
+# conflicts can come from different sources!
 statement ok
 CREATE TABLE test1("HeLlO" INTEGER)
 
@@ -130,10 +82,19 @@ CREATE TABLE test2("HELLO" INTEGER)
 
 statement error
 SELECT HeLlO FROM test1, test2
+----
+db error: ERROR: column reference "hello" is ambiguous
+HINT: Several names differ only in case. Write the one you mean with quotes.
+
 
 statement error
 SELECT hello FROM test1, test2
+----
+db error: ERROR: column reference "hello" is ambiguous
+HINT: Several names differ only in case. Write the one you mean with quotes.
 
+
+# the exact name goes first in serened, so none is ambiguous
 statement ok
 SELECT "HeLlO" FROM test1, test2
 
@@ -143,81 +104,44 @@ SELECT "HELLO" FROM test1, test2
 statement error
 SELECT "HELLo" FROM test1, test2
 
-# with the table name in front, the name still has to match exactly
-statement error
+# in this case we can eliminate the conflict by specifically selecting the source
+statement ok
 SELECT test1.HeLlO FROM test1, test2
-----
-db error: ERROR: Table "test1" does not have a column named "hello"
-Candidate bindings: "HeLlO"
 
-
-statement error
+statement ok
 SELECT test1.hello FROM test1, test2
-----
-db error: ERROR: Table "test1" does not have a column named "hello"
-Candidate bindings: "HeLlO"
-
 
 statement ok
 SELECT test1."HeLlO" FROM test1, test2
 
-statement error
+statement ok
 SELECT test1."HELLO" FROM test1, test2
-----
-db error: ERROR: Table "test1" does not have a column named "HELLO"
-Candidate bindings: "HeLlO"
 
-
-statement error
+statement ok
 SELECT test1."HELLo" FROM test1, test2
-----
-db error: ERROR: Table "test1" does not have a column named "HELLo"
-Candidate bindings: "HeLlO"
 
-
-statement error
+statement ok
 SELECT test2.HeLlO FROM test1, test2
-----
-db error: ERROR: Table "test2" does not have a column named "hello"
-Candidate bindings: "HELLO"
 
-
-statement error
+statement ok
 SELECT test2.hello FROM test1, test2
-----
-db error: ERROR: Table "test2" does not have a column named "hello"
-Candidate bindings: "HELLO"
 
-
-statement error
+statement ok
 SELECT test2."HeLlO" FROM test1, test2
-----
-db error: ERROR: Table "test2" does not have a column named "HeLlO"
-Candidate bindings: "HELLO"
-
 
 statement ok
 SELECT test2."HELLO" FROM test1, test2
 
-statement error
+statement ok
 SELECT test2."HELLo" FROM test1, test2
-----
-db error: ERROR: Table "test2" does not have a column named "HELLo"
-Candidate bindings: "HELLO"
 
-
-statement error
+statement ok
 SELECT * FROM test1 JOIN test2 USING (hello)
-----
-db error: ERROR: Column "hello" does not exist on left side of join!
 
-
-statement error
+query
 SELECT hello FROM (SELECT 42) tbl("HeLlO")
 ----
-db error: ERROR: Referenced column "hello" not found in FROM clause!
-Candidate bindings: "HeLlO"
-
+42
 
 # MixedCase is folded to mixedcase when the table is made, so that is the name the copy keeps
 statement ok

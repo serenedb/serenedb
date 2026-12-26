@@ -23,7 +23,6 @@
 #include <absl/functional/function_ref.h>
 
 #include <algorithm>
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <iresearch/common/optional_ptr.hpp>
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
@@ -208,7 +207,6 @@ IRS_FORCE_INLINE bool ForEachValidRun(const duckdb::UnifiedVectorFormat& fmt,
 struct BindContext {
   duckdb::ClientContext& client;
   absl::FunctionRef<bool(const duckdb::Expression&)> row_alone;
-  duckdb::optional_ptr<const duckdb::SchemaCatalogEntry> schema;
 };
 
 struct MakeContext {

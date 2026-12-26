@@ -91,8 +91,6 @@ constexpr irs::field_id kField = 0;
 constexpr std::string_view kSeg = "bench_seg";
 constexpr std::string_view kRoot = "memory://bench";
 
-duckdb::DatabaseInstance& CsDb() { return irs::Runtime::Get().Db(); }
-
 struct Column {
   duckdb::LogicalType type;
   std::vector<std::unique_ptr<duckdb::Vector>> vectors;
@@ -110,7 +108,7 @@ const Column& Data() {
       std::fprintf(stderr, "set SDB_BENCH_PARQUET and SDB_BENCH_COLUMN\n");
       std::abort();
     }
-    duckdb::Connection con{CsDb()};
+    duckdb::Connection con;
     con.Query("SET threads = 1");
     const char* offset = std::getenv("SDB_BENCH_OFFSET");
     auto result =
@@ -329,11 +327,10 @@ irs::SegmentFiles ColFiles(duckdb::FileSystem& fs, std::string_view root) {
 }
 
 void OpenReader(ColSeg& seg) {
-  auto& fs = duckdb::FileSystem::GetFileSystem(CsDb());
+  auto& fs = irs::Runtime::Get().Files();
   const auto files = ColFiles(fs, seg.path.string());
-  auto meta = irs::ReadSegment(CsDb(), files, seg.meta);
+  auto meta = irs::ReadSegment(files, seg.meta);
   seg.reader = std::make_unique<irs::SegmentReader>(
-    CsDb(),
     irs::format_utils::OpenInput(
       fs, seg.path.string(), irs::FileName(kSeg, irs::kColFile),
       files.Size(irs::kColFile), {}, duckdb::MappedFileAccess::RANDOM),
@@ -427,7 +424,7 @@ struct Built {
 std::shared_ptr<const irs::SegmentReader> ColWrite(irs::FileTracker& tracker,
                                                    const ColArm& arm) {
   const auto& data = Data();
-  irs::ColWriter w{CsDb(), tracker, Tier()};
+  irs::ColWriter w{tracker, Tier()};
   auto& cw = w.OpenColumn(
     kField, data.type,
     {.row_group_size = RowGroupSize(),
@@ -455,9 +452,8 @@ Built Measure(duckdb::FileSystem& fs, std::string_view root,
               std::shared_ptr<duckdb::InputFile> seg, const ColArm& arm) {
   const auto& data = Data();
   const auto files = ColFiles(fs, root);
-  auto meta = irs::ReadSegment(CsDb(), files, std::move(seg));
+  auto meta = irs::ReadSegment(files, std::move(seg));
   irs::SegmentReader reader{
-    CsDb(),
     irs::format_utils::OpenInput(fs, root, irs::FileName(kSeg, irs::kColFile),
                                  files.Size(irs::kColFile), {},
                                  duckdb::MappedFileAccess::SEQUENTIAL),
@@ -689,7 +685,7 @@ void Verify(const ColArm& arm, const ColSeg& seg) {
     }
   }
   const auto filter = MakeFilter(false);
-  duckdb::Connection con{CsDb()};
+  duckdb::Connection con;
   auto filter_state =
     duckdb::TableFilterState::Initialize(*con.context, *filter);
   auto st = seg.col->InitScan(ctx);
@@ -789,7 +785,7 @@ ColSeg& GetColSeg(const ColArm* arm) {
   if (!slot) {
     slot = std::make_unique<ColSeg>();
     MakeSegDirectory(*slot, *arm);
-    auto& fs = duckdb::FileSystem::GetFileSystem(CsDb());
+    auto& fs = irs::Runtime::Get().Files();
     const auto root = slot->path.string();
     irs::FileTracker tracker{fs, root, kSeg};
     slot->meta = ColBuild(tracker, *arm);
@@ -938,7 +934,7 @@ void ColFilter(benchmark::State& state, const ColArm* arm, bool like) {
   auto& seg = GetColSeg(arm);
   const auto rows = Data().rows;
   const auto filter = MakeFilter(like);
-  duckdb::Connection con{CsDb()};
+  duckdb::Connection con;
   auto filter_state =
     duckdb::TableFilterState::Initialize(*con.context, *filter);
   uint64_t kept = 0;

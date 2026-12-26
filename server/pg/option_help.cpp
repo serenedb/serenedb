@@ -18,12 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/option_help.h"
+#include "pg/option_help.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
 #include <algorithm>
+#include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string_distance.hpp>
@@ -134,9 +135,7 @@ std::string_view FindClosestName(std::span<const std::string_view> known_names,
   for (const auto known : known_names) {
     const uint64_t distance =
       irs::AlignmentDistance(irs::TextUnit::Byte, name, known, limit);
-    if (distance == 0) {
-      return known;
-    }
+    SDB_ASSERT(distance != 0);
     if (distance <= limit) {
       best = known;
       limit = distance - 1;

@@ -28,8 +28,8 @@
 #include <string>
 #include <vector>
 
-#include "catalog/entry/inverted_index.h"
-#include "connector/term_dict.h"
+#include "connector/column_id.hpp"
+#include "connector/term_dict.hpp"
 
 namespace irs {
 

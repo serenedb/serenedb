@@ -38,10 +38,8 @@
 //      blowup (memoize/packrat or fix the offending rule). This is the decisive
 //      grammar-blowup-vs-fixed-cost test.
 //
-// Prepare mirrors the server's path (pg_wire_session RunSimpleQuery /
-// pg_comm_task) on a plain in-memory DuckDB connection -- parsing SELECT-style
-// literals needs no SereneDB catalog state, and the patched grammar is compiled
-// into the linked duckdb.
+// Prepare mirrors the server's path (pg_wire_session RunSimpleQuery) on a
+// connection of the embedded engine.
 //
 // Flat profile of a single case, e.g.:
 //   perf record -g --call-graph fp -- \
@@ -62,26 +60,16 @@
 #include <iresearch/parser/peg/compiled_grammar.hpp>
 #include <iresearch/parser/query_node/select_node.hpp>
 #include <iresearch/parser/statement/select_statement.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <memory>
 #include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "test_resources.hpp"
-
 namespace {
 
 using Queries = std::vector<std::string>;
-
-constinit std::unique_ptr<duckdb::DuckDB> gDb;
-
-duckdb::DuckDB& Db() {
-  if (!gDb) {
-    gDb = std::make_unique<duckdb::DuckDB>(tests::NewInstance());
-  }
-  return *gDb;
-}
 
 // "SELECT 1, 1, ... " with n projection items -- a token count that grows
 // linearly in n while keeping the grammar shape trivial, so parse-time growth
@@ -199,12 +187,6 @@ Queries ReadNumbered(std::string_view prefix, int count) {
   return queries;
 }
 
-duckdb::ParserOptions Options() {
-  auto options = duckdb::ParserOptions::Builtin();
-  options.identifier_case_mode = duckdb::IdentifierCaseMode::LOWERCASE;
-  return options;
-}
-
 bool Check(benchmark::State& state, const duckdb::ParserOptions& options,
            const Queries& queries, size_t statements) {
   try {
@@ -232,7 +214,7 @@ void Parse(benchmark::State& state, const Queries& queries,
     state.SkipWithError("cannot read the SQL files of the benchmark");
     return;
   }
-  const auto options = Options();
+  const duckdb::ParserOptions options;
   if (!Check(state, options, queries, statements)) {
     return;
   }
@@ -248,7 +230,7 @@ void Parse(benchmark::State& state, const Queries& queries,
 }
 
 void ParseMalformed(benchmark::State& state) {
-  const auto options = Options();
+  const duckdb::ParserOptions options;
   const std::string query = "select (((((((((((((;";
   for (auto _ : state) {
     duckdb::Parser parser{options};
@@ -272,8 +254,7 @@ void GrammarConstruction(benchmark::State& state) {
 // Parse + bind + plan (ExtractStatements + Prepare) -- the full per-statement
 // cost the simple/extended path pays before execution.
 void Prepare(benchmark::State& state, std::string sql) {
-  duckdb::Connection con{Db()};
-  con.Query("SET preserve_identifier_case = 'lowercase';");
+  duckdb::Connection con;
   for (auto _ : state) {
     auto prepared = con.Prepare(sql);
     benchmark::DoNotOptimize(prepared.get());
@@ -281,16 +262,17 @@ void Prepare(benchmark::State& state, std::string sql) {
 }
 
 void BindLiterals(benchmark::State& state, std::string sql) {
-  duckdb::Connection con{Db()};
+  duckdb::Connection con;
   auto stmts = con.ExtractStatements(sql);
-  const auto& select_list = stmts[0]
-                              ->Cast<duckdb::SelectStatement>()
-                              .node->Cast<duckdb::SelectNode>()
-                              .select_list;
+  const auto& select_list =
+    irs::utils::downCast<duckdb::SelectNode>(
+      *irs::utils::downCast<duckdb::SelectStatement>(*stmts[0]).node)
+      .select_list;
   for (auto _ : state) {
     for (const auto& expr : select_list) {
-      auto value =
-        expr->Cast<duckdb::ConstantExpression>().GetLiteral().ToValue();
+      auto value = irs::utils::downCast<duckdb::ConstantExpression>(*expr)
+                     .GetLiteral()
+                     .ToValue();
       benchmark::DoNotOptimize(value);
     }
   }
@@ -370,7 +352,6 @@ BENCHMARK_CAPTURE(BindLiterals, bind_huge_n64,
 static int Main(int argc, char** argv) {
   sdb::bench::InitEngine();
   const int rc = sdb::bench::RunBenchmarks(argc, argv);
-  gDb.reset();
   sdb::bench::StopEngine();
   return rc;
 }

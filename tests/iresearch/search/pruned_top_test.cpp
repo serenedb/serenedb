@@ -485,7 +485,7 @@ class PrunedTopTest : public tests::IndexTestBase {
   void DropCaches() {
     tests::DropScriptedMappings();
     if (_cold_store) {
-      auto& cache = duckdb::ExternalFileCache::Get(dir().Db());
+      auto& cache = irs::Runtime::Get().FileCache();
       cache.SetEnabled(false);
       cache.SetEnabled(true);
     }
@@ -748,7 +748,7 @@ class PrunedTopTest : public tests::IndexTestBase {
     _cold = true;
     std::optional<duckdb::Connection> store;
     if (std::get<0>(GetParam()).name == "sim") {
-      store.emplace(dir().Db());
+      store.emplace();
       store->Query(
         "SET GLOBAL external_file_cache_remote_max_block_size = 65536");
       store->Query(

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "replication/pg_replication_client.h"
+#include "replication/pg_replication_client.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
@@ -32,28 +32,12 @@
 
 #include <algorithm>
 #include <chrono>
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/trigger_catalog_entry.hpp>
+#include <iresearch/common/enums/trigger_type.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/types/column/column_data_collection.hpp>
-#include <iresearch/execution/operator/helper/physical_set.hpp>
-#include <iresearch/main/attached_database.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/connection.hpp>
-#include <iresearch/main/database_manager.hpp>
-#include <iresearch/main/settings.hpp>
-#include <iresearch/parser/constraints/foreign_key_constraint.hpp>
-#include <iresearch/parser/constraints/unique_constraint.hpp>
-#include <iresearch/parser/expression/columnref_expression.hpp>
-#include <iresearch/parser/parsed_data/alter_sequence_info.hpp>
-#include <iresearch/parser/parsed_data/alter_table_info.hpp>
-#include <iresearch/parser/statement/alter_statement.hpp>
-#include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/pg/types/pg_lsn.hpp>
-#include <iresearch/planner/binder.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
@@ -61,20 +45,27 @@
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
-#include <iresearch/utils/static_strings.hpp>
+#include <limits>
+#include <magic_enum/magic_enum.hpp>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <utility>
 
-#include "catalog/catalog.h"
-#include "catalog/entry/subscription.h"
-#include "catalog/transaction.h"
-#include "iresearch/utils/down_cast.hpp"
-#include "pg/connection_context.h"
-#include "pg/sql_utils.h"
-#include "replication/repl_source.h"
-#include "replication/settings.h"
-#include "replication/worker_slots.h"
+#include "catalog/definition.hpp"
+#include "catalog/kind.hpp"
+#include "catalog/relation.hpp"
+#include "catalog/session.hpp"
+#include "catalog/statement/table.hpp"
+#include "catalog/transaction.hpp"
+#include "catalog/view.hpp"
+#include "connector/relation_plan.hpp"
+#include "pg/connection_context.hpp"
+#include "pg/sql_utils.hpp"
+#include "replication/repl_source.hpp"
+#include "replication/settings.hpp"
+#include "replication/subscription_engine.hpp"
+#include "replication/worker_slots.hpp"
 
 namespace sdb::replication {
 namespace {
@@ -85,6 +76,7 @@ constexpr size_t kGroupTxns = 10000;
 constexpr size_t kOutboxBytes = 1 << 20;
 constexpr size_t kOutboxMessages = 4096;
 constexpr size_t kMaxStatements = 1024;
+constexpr size_t kNotSent = std::numeric_limits<size_t>::max();
 constexpr int64_t kGroupMicros = 100000;
 
 int64_t SteadyMicros() {
@@ -106,88 +98,43 @@ std::string PublicationList(const std::vector<std::string>& publications) {
                        });
 }
 
-std::vector<size_t> ReferencedFirstOrder(
-  const std::vector<duckdb::optional_ptr<duckdb::TableCatalogEntry>>& locals) {
-  const size_t n = locals.size();
-  std::vector<duckdb::Identifier> schemas(n);
-  irs::containers::FlatHashMap<std::pair<std::string_view, std::string_view>,
-                               size_t>
-    index;
-  index.reserve(n);
-  for (size_t i = 0; i < n; ++i) {
-    if (locals[i]) {
-      schemas[i] = locals[i]->ParentSchemaName();
-      index.try_emplace(
-        std::pair{std::string_view{schemas[i].GetIdentifierName()},
-                  std::string_view{locals[i]->name.GetIdentifierName()}},
-        i);
+bool FiresForReplica(duckdb::TriggerFiring firing) {
+  return firing == duckdb::TriggerFiring::REPLICA ||
+         firing == duckdb::TriggerFiring::ALWAYS;
+}
+
+std::vector<std::vector<size_t>> SentKeys(const catalog::LocalRelation& table,
+                                          std::span<const size_t> sent) {
+  std::vector<std::vector<size_t>> keys;
+  for (const auto& key : connector::KeysOf(table)) {
+    std::vector<size_t> positions;
+    positions.reserve(key.columns.size());
+    for (const auto column : key.columns) {
+      positions.push_back(sent[column]);
+    }
+    if (!absl::c_linear_search(positions, kNotSent)) {
+      keys.push_back(std::move(positions));
     }
   }
-  std::vector<std::vector<size_t>> references(n);
-  for (size_t i = 0; i < n; ++i) {
-    if (!locals[i]) {
-      continue;
-    }
-    for (const auto& constraint : locals[i]->GetConstraints()) {
-      if (constraint->type != duckdb::ConstraintType::FOREIGN_KEY) {
-        continue;
-      }
-      const auto& info = constraint->Cast<duckdb::ForeignKeyConstraint>().info;
-      if (info.type != duckdb::ForeignKeyType::FK_TYPE_FOREIGN_KEY_TABLE) {
-        continue;
-      }
-      const auto& schema = info.schema.empty() ? schemas[i] : info.schema;
-      const auto it =
-        index.find(std::pair{std::string_view{schema.GetIdentifierName()},
-                             std::string_view{info.table.GetIdentifierName()}});
-      if (it != index.end()) {
-        references[i].push_back(it->second);
-      }
-    }
-  }
-  std::vector<size_t> order;
-  order.reserve(n);
-  std::vector<uint8_t> state(n, 0);
-  std::vector<std::pair<size_t, size_t>> stack;
-  for (size_t start = 0; start < n; ++start) {
-    if (state[start] != 0) {
-      continue;
-    }
-    state[start] = 1;
-    stack.emplace_back(start, 0);
-    while (!stack.empty()) {
-      auto& [node, cursor] = stack.back();
-      const auto& referenced = references[node];
-      while (cursor < referenced.size() && state[referenced[cursor]] != 0) {
-        ++cursor;
-      }
-      if (cursor == referenced.size()) {
-        state[node] = 2;
-        order.push_back(node);
-        stack.pop_back();
-        continue;
-      }
-      const auto next = referenced[cursor++];
-      state[next] = 1;
-      stack.emplace_back(next, 0);
-    }
-  }
-  return order;
+  return keys;
 }
 
 }  // namespace
 
-PgReplicationClient::PgReplicationClient(ReplicationTarget target)
-  : SyncSession{std::move(target)}, _flushed_lsn{_target.start_lsn} {
+PgReplicationClient::PgReplicationClient(ReplicationTarget target,
+                                         SubscriptionState& state)
+  : SyncSession{std::move(target)},
+    _state{state},
+    _flushed_lsn{_target.start_lsn} {
   for (auto& outbox : _outboxes) {
     outbox.messages.reserve(kOutboxMessages + 1);
   }
-  _relation_index.reserve(_target.relations.size());
-  for (size_t i = 0; i < _target.relations.size(); ++i) {
-    const auto& relation = _target.relations[i];
-    _relation_index.try_emplace(std::pair{std::string_view{relation.schema},
-                                          std::string_view{relation.table}},
-                                i);
+  _relation_index.reserve(_target.tables.size());
+  for (size_t i = 0; i < _target.tables.size(); ++i) {
+    const auto& table = _target.tables[i].table;
+    _relation_index.try_emplace(
+      std::pair{std::string_view{table.schema}, std::string_view{table.name}},
+      i);
   }
 }
 
@@ -234,12 +181,11 @@ void PgReplicationClient::RunClient() {
       absl::Cleanup finish = [this] { _stream.Finish(); };
       Feeder();
     }
-    FinishApply();
+    RollbackBlock();
   }
   if (const auto& error = LastError(); !error.errmsg.empty()) {
     SDB_WARN(
-      REPLICATION, "subscription '", _target.subscription_name,
-      "': ", error.errmsg,
+      REPLICATION, "subscription '", _target.name, "': ", error.errmsg,
       error.errdetail.empty() ? "" : absl::StrCat(" (", error.errdetail, ")"),
       error.context.empty() ? "" : absl::StrCat("; ", error.context));
   }
@@ -248,20 +194,17 @@ void PgReplicationClient::RunClient() {
 
 bool PgReplicationClient::SyncTables() {
   _sync_tables.clear();
-  for (size_t i = 0; i < _target.relations.size(); ++i) {
-    const auto& relation = _target.relations[i];
-    if (relation.state != 'r') {
-      _sync_tables.push_back({.schema = relation.schema,
-                              .table = relation.table,
-                              .relation = i,
-                              .sync_id = relation.sync_id});
+  for (size_t i = 0; i < _target.tables.size(); ++i) {
+    const auto& table = _target.tables[i];
+    if (table.state != 'r') {
+      _sync_tables.push_back({.name = table.table, .position = i});
     }
   }
   if (_sync_tables.empty()) {
     return true;
   }
-  SDB_INFO(REPLICATION, "subscription '", _target.subscription_name,
-           "' synchronizing ", _sync_tables.size(), " table(s)");
+  SDB_INFO(REPLICATION, "subscription '", _target.name, "' synchronizing ",
+           _sync_tables.size(), " table(s)");
   const auto wanted = static_cast<uint32_t>(
     std::min<size_t>(std::max<uint64_t>(MaxSyncWorkersPerSubscription(), 1),
                      _sync_tables.size()));
@@ -308,9 +251,10 @@ bool PgReplicationClient::DescribeTables() {
     index;
   index.reserve(_sync_tables.size());
   for (size_t i = 0; i < _sync_tables.size(); ++i) {
-    index.emplace(std::pair{std::string_view{_sync_tables[i].schema},
-                            std::string_view{_sync_tables[i].table}},
-                  i);
+    const auto& table = _sync_tables[i].name;
+    index.emplace(
+      std::pair{std::string_view{table.schema}, std::string_view{table.name}},
+      i);
   }
   struct Listed {
     std::string_view first;
@@ -326,10 +270,11 @@ bool PgReplicationClient::DescribeTables() {
         state.matched == _sync_tables[i].columns.size()) {
       return true;
     }
-    Fail(ERRCODE_FEATURE_NOT_SUPPORTED,
-         absl::StrCat("cannot use different column lists for table \"",
-                      _sync_tables[i].schema, ".", _sync_tables[i].table,
-                      "\" in different publications"));
+    Fail(
+      ERRCODE_FEATURE_NOT_SUPPORTED,
+      absl::StrCat("cannot use different column lists for table \"",
+                   _sync_tables[i].name.schema, ".", _sync_tables[i].name.name,
+                   "\" in different publications"));
     return false;
   };
   for (size_t row = 0; row < rows.Rows(); ++row) {
@@ -390,7 +335,7 @@ bool PgReplicationClient::DescribeTables() {
 }
 
 std::string PgReplicationClient::SyncSlotName() const {
-  return absl::StrFormat("pg_%u_sync_%016x", _target.subscription_oid,
+  return absl::StrFormat("pg_%u_sync_%016x", _target.subscription,
                          absl::Uniform<uint64_t>(absl::BitGen{}));
 }
 
@@ -446,10 +391,10 @@ bool PgReplicationClient::SyncParallel(size_t workers) {
                 .lsn = *consistent_point,
                 .binary = _target.binary && _publisher.ServerVersion() >= 16,
                 .done = std::vector<uint8_t>(_sync_tables.size(), 0)};
-  auto relations = std::exchange(_target.relations, {});
+  auto tables = std::exchange(_target.tables, {});
   auto target = _target;
-  _target.relations = std::move(relations);
-  target.conninfo.hosts = {_publisher.Host()};
+  _target.tables = std::move(tables);
+  target.connection.hosts = {_publisher.Host()};
   std::vector<std::unique_ptr<TableSyncWorker>> sessions;
   sessions.reserve(workers);
   for (size_t i = 0; i < workers; ++i) {
@@ -499,9 +444,9 @@ bool PgReplicationClient::SyncParallel(size_t workers) {
 }
 
 void PgReplicationClient::MarkSynced(const SyncTable& table, uint64_t lsn) {
-  auto& relation = _target.relations[table.relation];
-  relation.state = 'r';
-  relation.lsn = lsn;
+  auto& synced = _target.tables[table.position];
+  synced.state = 'r';
+  synced.position = lsn;
 }
 
 bool PgReplicationClient::StartReplication() {
@@ -523,15 +468,16 @@ bool PgReplicationClient::StartReplication() {
     command.append(", streaming 'on'");
   }
   if (version >= 16) {
-    absl::StrAppend(&command, ", origin ", pg::QuoteLiteral(_target.origin));
+    absl::StrAppend(&command, ", origin ",
+                    pg::QuoteLiteral(magic_enum::enum_name(_target.origin)));
   }
   command.append(")");
   if (!_publisher.StartCopyBoth(command)) {
     Fail(_publisher.Error());
     return false;
   }
-  SDB_INFO(REPLICATION, "subscription '", _target.subscription_name,
-           "' streaming from ", irs::pg::FormatLsn(_target.start_lsn));
+  SDB_INFO(REPLICATION, "subscription '", _target.name, "' streaming from ",
+           irs::pg::FormatLsn(_target.start_lsn));
   return true;
 }
 
@@ -642,8 +588,8 @@ bool PgReplicationClient::CancelEager() {
 }
 
 void PgReplicationClient::Feeder() {
-  for (const auto& relation : _target.relations) {
-    _max_sync_lsn = std::max(_max_sync_lsn, relation.lsn);
+  for (const auto& table : _target.tables) {
+    _max_sync_lsn = std::max(_max_sync_lsn, table.position);
   }
   _last_activity = SteadyMicros();
   _next_tick = _last_activity + kFeedbackTickMicros;
@@ -732,9 +678,7 @@ bool PgReplicationClient::Receive(std::string_view payload, bool in_place) {
         const auto start =
           std::get<StreamStartMessage>(DecodePgOutput(message));
         _streamed_xid = start.xid;
-        if (_spools
-              .try_emplace(start.xid, duckdb::BufferManager::GetBufferManager(
-                                        irs::Runtime::Get().Db()))
+        if (_spools.try_emplace(start.xid, irs::Runtime::Get().Buffers())
               .second &&
             start.first_segment) {
           _eager_candidate = start.xid;
@@ -834,7 +778,7 @@ bool PgReplicationClient::Receive(std::string_view payload, bool in_place) {
     }
     return ok;
   } catch (const std::exception& ex) {
-    SDB_WARN(REPLICATION, "subscription '", _target.subscription_name,
+    SDB_WARN(REPLICATION, "subscription '", _target.name,
              "' cannot process message: ", ex.what());
   }
   return false;
@@ -910,7 +854,7 @@ void PgReplicationClient::ReplicationLoop() {
   uint64_t reported = _flushed_lsn.load(std::memory_order_relaxed);
   for (;;) {
     while (!_stream.Ready() && !Interrupted()) {
-      if (!_in_txn) {
+      if (!InBlock()) {
         _apply_idle.store(true, std::memory_order_release);
         if (const auto flushed = _flushed_lsn.load(std::memory_order_relaxed);
             flushed != reported) {
@@ -952,18 +896,6 @@ void PgReplicationClient::ReplicationLoop() {
   }
 }
 
-void PgReplicationClient::UpdateDefinition(
-  absl::FunctionRef<void(duckdb::CreateSubscriptionInfo&)> edit) {
-  const auto& current = RequireSubscription();
-  auto definition =
-    irs::utils::downCast<duckdb::CreateSubscriptionInfo>(current.GetInfo());
-  edit(*definition);
-  duckdb::ReplaceDefinitionInfo alter{std::move(definition)};
-  alter.SetQualifiedName(duckdb::QualifiedName(current.name));
-  auto& catalog = Catalog();
-  catalog.Alter(catalog.GetCatalogTransaction(*_conn->context), alter);
-}
-
 const RelInfo* PgReplicationClient::Relation(uint32_t relation_id) const {
   auto it = _relations.find(relation_id);
   return it == _relations.end() ? nullptr : &it->second;
@@ -971,99 +903,51 @@ const RelInfo* PgReplicationClient::Relation(uint32_t relation_id) const {
 
 void PgReplicationClient::OnRelation(const RelationMessage& message) {
   RelInfo info;
-  info.schema =
-    message.namespace_name.empty() ? "pg_catalog" : message.namespace_name;
-  info.table = message.relation_name;
-  if (const auto it = _relation_index.find(
-        std::pair{std::string_view{info.schema}, std::string_view{info.table}});
+  info.name = {
+    .schema = message.namespace_name.empty()
+                ? "pg_catalog"
+                : std::string{message.namespace_name},
+    .name = std::string{message.relation_name},
+  };
+  if (const auto it = _relation_index.find(std::pair{
+        std::string_view{info.name.schema}, std::string_view{info.name.name}});
       it != _relation_index.end()) {
-    const auto& relation = _target.relations[it->second];
-    info.ready = relation.state == 'r';
-    info.sync_lsn = relation.lsn;
+    const auto& synced = _target.tables[it->second];
+    info.ready = synced.state == 'r';
+    info.sync_lsn = synced.position;
   }
   _conn->context->RunFunctionInTransaction([&] {
-    auto table = LookupTable(info.schema, info.table);
+    const auto& table = LookupTable(info.name);
     if (!table) {
       return;
     }
+    const auto& view = _conn->context->View();
+    const auto& definition = table->As<catalog::TableDefinition>();
     info.mapped = true;
-    info.owner = table->permissions.owner;
-    table->ScanTriggers(
-      table->ParentCatalog().GetCatalogTransaction(*_conn->context),
-      [&](duckdb::CatalogEntry& entry) {
-        info.triggers =
-          info.triggers || entry.Cast<duckdb::TriggerCatalogEntry>().Fires(
-                             duckdb::ReplicationRole::REPLICA);
-      });
-    const auto& locals = table->GetColumns();
+    info.owner = table->header.owner;
+    view.ForEachIn(table->header.oid, catalog::NameSet::Triggers,
+                   [&](std::string_view, const catalog::ObjectPtr& trigger) {
+                     info.triggers |= FiresForReplica(
+                       trigger->As<catalog::TriggerDefinition>().firing);
+                   });
     info.columns.reserve(message.columns.size());
+    std::vector<size_t> sent(definition.columns.size(), kNotSent);
     for (const auto& remote : message.columns) {
+      const auto position = info.columns.size();
       auto& column = info.columns.emplace_back(
         RelColumn{.name = std::string{remote.name}, .is_key = remote.is_key});
-      const duckdb::Identifier name{remote.name};
-      if (!locals.ColumnExists(name)) {
+      const auto* local = catalog::ColumnNamed(definition, remote.name);
+      if (!local) {
         info.missing_columns.push_back(column.name);
-        continue;
-      }
-      const auto& local = locals.GetColumn(name);
-      if (local.Generated()) {
+      } else if (local->IsGenerated()) {
         info.generated_columns.push_back(column.name);
       } else {
-        column.type = local.Type();
+        sent[local - definition.columns.data()] = position;
+        column.type = local->type;
       }
     }
-    const auto add_unique = [&](const auto& names) {
-      std::vector<size_t> positions;
-      positions.reserve(names.size());
-      for (const auto& name : names) {
-        const auto it = absl::c_find_if(
-          info.columns,
-          [&](const RelColumn& column) { return column.name == name; });
-        if (it == info.columns.end()) {
-          return;
-        }
-        positions.push_back(it - info.columns.begin());
-      }
-      if (!positions.empty()) {
-        info.unique_keys.push_back(std::move(positions));
-      }
-    };
-    for (const auto& constraint : table->GetConstraints()) {
-      if (constraint->type != duckdb::ConstraintType::UNIQUE) {
-        continue;
-      }
-      const auto& unique = constraint->Cast<duckdb::UniqueConstraint>();
-      std::vector<std::string_view> names;
-      if (unique.HasIndex()) {
-        names.push_back(
-          locals.GetColumn(unique.GetIndex()).Name().GetIdentifierName());
-      } else {
-        names.reserve(unique.GetColumnNames().size());
-        for (const auto& name : unique.GetColumnNames()) {
-          names.push_back(name.GetIdentifierName());
-        }
-      }
-      add_unique(names);
-    }
-    table->ParentSchema(*_conn->context)
-      .Scan(*_conn->context, duckdb::CatalogType::INDEX_ENTRY,
-            [&](duckdb::CatalogEntry& entry) {
-              const auto& index = entry.Cast<duckdb::IndexCatalogEntry>();
-              if (!index.IsUnique() || index.table_oid != table->oid) {
-                return;
-              }
-              std::vector<std::string_view> names;
-              for (const auto& expression : index.parsed_expressions) {
-                if (expression->GetExpressionClass() !=
-                    duckdb::ExpressionClass::COLUMN_REF) {
-                  return;
-                }
-                names.push_back(expression->Cast<duckdb::ColumnRefExpression>()
-                                  .GetColumnName()
-                                  .GetIdentifierName());
-              }
-              add_unique(names);
-            });
+    info.unique_keys =
+      SentKeys({.version = &view.Stored(), .object = table.get()}, sent);
   });
   _stmts.EraseIf(
     [&](const StmtKey& key) { return key.relid == message.relation_id; });
@@ -1074,10 +958,10 @@ void PgReplicationClient::CheckRelation(const RelInfo& relation) const {
   if (!relation.mapped) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-      ERR_MSG("logical replication target relation \"", relation.schema, ".",
-              relation.table, "\" does not exist"));
+      ERR_MSG("logical replication target relation \"", relation.name.schema,
+              ".", relation.name.name, "\" does not exist"));
   }
-  CheckTargetColumns(relation.schema, relation.table, relation.missing_columns,
+  CheckTargetColumns(relation.name, relation.missing_columns,
                      relation.generated_columns);
 }
 
@@ -1121,7 +1005,7 @@ bool PgReplicationClient::ApplyMessage(const PgOutputMessage& message) {
     return true;
   }
   const auto* relation = Relation(*relation_id);
-  if (relation == nullptr) {
+  if (!relation) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
       ERR_MSG("no relation map entry for remote relation ID ", *relation_id));
@@ -1136,7 +1020,7 @@ bool PgReplicationClient::ApplyMessage(const PgOutputMessage& message) {
       ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
       ERR_MSG("invalid logical replication message: malformed tuple for "
               "relation \"",
-              relation->schema, ".", relation->table, "\""));
+              relation->name.schema, ".", relation->name.name, "\""));
   }
   _batch.relid = *relation_id;
   _batch.rel = relation;
@@ -1155,30 +1039,13 @@ void PgReplicationClient::BeginTxn(const BeginMessage& message) {
              "at LSN ",
              irs::pg::FormatLsn(message.final_lsn));
   }
-  if (!_in_txn) {
-    _txn_state->Arm();
-    _in_txn = true;
-  }
+  OpenBlock();
 }
 
 void PgReplicationClient::RollbackTxn() {
   SDB_ASSERT(_pending_txns == 0);
   _remote_txn = false;
-  if (_in_txn) {
-    _in_txn = false;
-    _txn_state->Rollback();
-  }
-}
-
-void PgReplicationClient::PushRemoteLsn(uint64_t end_lsn) {
-  auto& context = *_conn->context;
-  if (!context.transaction.HasActiveTransaction()) {
-    return;
-  }
-  if (auto* subscription = VisibleSubscription()) {
-    catalog::SessionOf(context, _database->GetCatalog())
-      .PushReplicationLsn(*subscription, end_lsn);
-  }
+  RollbackBlock();
 }
 
 bool PgReplicationClient::CommitTxn(const CommitMessage& message) {
@@ -1186,9 +1053,11 @@ bool PgReplicationClient::CommitTxn(const CommitMessage& message) {
   const bool skipped = _skipping;
   _skipping = false;
   if (skipped) {
-    UpdateDefinition([](duckdb::CreateSubscriptionInfo& definition) {
-      definition.skip_lsn = 0;
+    _conn->context->RunFunctionInTransaction([&] {
+      Advance({.skip = catalog::ProgressSwap<uint64_t>{
+                 .expected = _target.skip_lsn, .value = 0}});
     });
+    _state.Skipped();
     _target.skip_lsn = 0;
     SDB_INFO(REPLICATION,
              "logical replication completed skipping transaction at LSN ",
@@ -1206,8 +1075,8 @@ bool PgReplicationClient::CommitTxn(const CommitMessage& message) {
 }
 
 void PgReplicationClient::GroupCommit(const CommitMessage& message) {
-  if (_in_txn) {
-    PushRemoteLsn(message.end_lsn);
+  if (_conn->context->Session().HasTransaction()) {
+    Advance({.position = message.end_lsn});
   }
   if (_pending_txns++ == 0) {
     _pending_since = SteadyMicros();
@@ -1273,7 +1142,7 @@ bool PgReplicationClient::Reorder(std::span<const PgOutputMessage> messages) {
       return false;
     }
     const auto* relation = Relation(*relation_id);
-    if (relation == nullptr || !relation->mapped || relation->triggers ||
+    if (!relation || !relation->mapped || relation->triggers ||
         !relation->ready || first_lsn < relation->sync_lsn ||
         !relation->missing_columns.empty() ||
         !relation->generated_columns.empty()) {
@@ -1323,12 +1192,8 @@ bool PgReplicationClient::FlushCommit() {
     return true;
   }
   _pending_txns = 0;
-  if (_in_txn) {
-    _in_txn = false;
-    if (auto error = _txn_state->Commit()) {
-      ApplyFailed(std::move(*error));
-      return false;
-    }
+  if (!CommitBlock()) {
+    return false;
   }
   if (_pending_lsn > _flushed_lsn.load(std::memory_order_relaxed)) {
     _flushed_lsn.store(_pending_lsn, std::memory_order_relaxed);
@@ -1337,98 +1202,43 @@ bool PgReplicationClient::FlushCommit() {
 }
 
 void PgReplicationClient::ApplyTruncate(const TruncateMessage& message) {
-  auto& context = *_conn->context;
-  std::vector<std::reference_wrapper<duckdb::TableCatalogEntry>> tables;
-  std::vector<duckdb::idx_t> owners;
-  const auto add = [&](duckdb::TableCatalogEntry& table, duckdb::idx_t owner) {
-    if (absl::c_none_of(tables, [&](const auto& member) {
-          return member.get().oid == table.oid;
-        })) {
-      tables.emplace_back(table);
-      owners.push_back(owner);
+  std::vector<catalog::PublishedTable> tables;
+  tables.reserve(message.relation_ids.size());
+  catalog::Oid owner = 0;
+  for (const auto relation_id : message.relation_ids) {
+    const auto* relation = Relation(relation_id);
+    if (!relation || !ApplyChanges(*relation)) {
+      continue;
     }
-  };
-  std::vector<std::pair<std::string, std::string>> names;
-  std::vector<duckdb::QualifiedName> sequences;
-  context.RunFunctionInTransaction([&] {
-    for (const auto relation_id : message.relation_ids) {
-      const auto* relation = Relation(relation_id);
-      if (relation == nullptr || !ApplyChanges(*relation)) {
-        continue;
-      }
-      CheckRelation(*relation);
-      if (auto table = LookupTable(relation->schema, relation->table)) {
-        add(*table, relation->owner);
-      }
-    }
-    for (size_t i = 0; message.cascade && i < tables.size(); ++i) {
-      for (auto& referencing : tables[i].get().ReferencingTables(context)) {
-        add(referencing, referencing.get().permissions.owner);
-      }
-    }
-    irs::containers::ReserveMore(names, tables.size());
-    for (auto& table : tables) {
-      names.emplace_back(table.get().ParentSchemaName().GetIdentifierName(),
-                         table.get().name.GetIdentifierName());
-      if (message.restart_identity) {
-        auto truncated =
-          duckdb::Binder::TruncateIdentitySequences(context, table);
-        irs::containers::ReserveMore(sequences, truncated.size());
-        for (auto& sequence : truncated) {
-          sequences.push_back(std::move(sequence));
-        }
-      }
-    }
-  });
-  std::vector<std::pair<std::string_view, std::string_view>> group(
-    names.begin(), names.end());
-  std::vector<duckdb::optional_ptr<duckdb::TableCatalogEntry>> locals;
-  locals.reserve(tables.size());
-  for (auto& table : tables) {
-    locals.emplace_back(&table.get());
+    CheckRelation(*relation);
+    owner = tables.empty() || owner == relation->owner ? relation->owner : 0;
+    tables.push_back(relation->name);
   }
-  for (auto& sequence : sequences) {
-    auto statement = std::make_unique<duckdb::AlterStatement>();
-    statement->info = std::make_unique<duckdb::RestartSequenceInfo>(
-      duckdb::AlterEntryData(std::move(sequence),
-                             duckdb::OnEntryNotFound::THROW_EXCEPTION),
-      std::optional<int64_t>());
-    auto prepared = _conn->Prepare(std::move(statement));
-    if (prepared->HasError()) {
-      prepared->GetErrorObject().Throw();
-    }
-    RunPrepared(*prepared);
+  if (tables.empty()) {
+    return;
   }
-  const auto order = ReferencedFirstOrder(locals);
-  for (const auto i : std::views::reverse(order)) {
-    UseRole(owners[i]);
-    auto prepared =
-      _conn->Prepare(BuildTruncate(names[i].first, names[i].second, group));
-    if (prepared->HasError()) {
-      prepared->GetErrorObject().Throw();
-    }
-    RunPrepared(*prepared);
+  UseRole(owner);
+  auto prepared = _conn->Prepare(BuildTruncate(tables, message));
+  if (prepared->HasError()) {
+    prepared->GetErrorObject().Throw();
   }
+  RunPrepared(*prepared);
 }
 
 std::string PgReplicationClient::ApplyContext() const {
   const auto* relation = _batch.rel;
   const auto op = _batch.shape.op;
   const char* type = op == 'I' ? "INSERT" : op == 'U' ? "UPDATE" : "DELETE";
-  return absl::StrCat("processing remote data for replication origin \"pg_",
-                      _target.subscription_oid, "\" during message type \"",
-                      type, "\" for replication target relation \"",
-                      relation->schema, ".", relation->table,
-                      "\" in transaction ", _xid, ", finished at ",
-                      irs::pg::FormatLsn(_final_lsn));
+  return absl::StrCat(
+    "processing remote data for replication origin \"pg_", _target.subscription,
+    "\" during message type \"", type, "\" for replication target relation \"",
+    relation->name.schema, ".", relation->name.name, "\" in transaction ", _xid,
+    ", finished at ", irs::pg::FormatLsn(_final_lsn));
 }
 
 bool PgReplicationClient::MultipleUniqueConflicts(
   duckdb::ColumnDataCollection& rows) {
-  if (_in_txn) {
-    _txn_state->Rollback();
-    _in_txn = false;
-  }
+  RollbackBlock();
   auto probe = BuildUniqueConflictProbe(_batch, rows);
   if (!probe) {
     return false;
@@ -1455,8 +1265,8 @@ bool PgReplicationClient::RunBatch() {
       return result;
     };
     auto prepared = _conn->Prepare(
-      BuildReplStatement(shape.op, relation.schema, relation.table,
-                         names(shape.keys), names(shape.cols), shape.full));
+      BuildReplStatement(shape.op, relation.name, names(shape.keys),
+                         names(shape.cols), shape.full));
     if (prepared->HasError()) {
       prepared->GetErrorObject().Throw();
     }
@@ -1476,8 +1286,7 @@ bool PgReplicationClient::RunBatch() {
     for (const auto i : shape.cols) {
       types.push_back(relation.columns[i].type);
     }
-    retained.emplace(duckdb::BufferManager::GetBufferManager(*_conn->context),
-                     std::move(types));
+    retained.emplace(irs::Runtime::Get().Buffers(), std::move(types));
     _batch.retained = &*retained;
   }
   absl::Cleanup release = [this] { _batch.retained = nullptr; };
@@ -1502,8 +1311,8 @@ bool PgReplicationClient::RunBatch() {
       }
       error.errdetail = std::move(error.errmsg);
       error.errmsg =
-        absl::StrCat("conflict detected on relation \"", relation.schema, ".",
-                     relation.table, "\": conflict=", conflict);
+        absl::StrCat("conflict detected on relation \"", relation.name.schema,
+                     ".", relation.name.name, "\": conflict=", conflict);
     }
     if (error.errmsg.empty()) {
       error.errcode = ERRCODE_INTERNAL_ERROR;
@@ -1518,8 +1327,8 @@ bool PgReplicationClient::RunBatch() {
     const bool update = shape.op == 'U';
     (update ? _conflicts.update_missing : _conflicts.delete_missing)
       .fetch_add(missing, std::memory_order_relaxed);
-    SDB_INFO(REPLICATION, "conflict detected on relation \"", relation.schema,
-             ".", relation.table,
+    SDB_INFO(REPLICATION, "conflict detected on relation \"",
+             relation.name.schema, ".", relation.name.name,
              "\": conflict=", update ? "update_missing" : "delete_missing",
              " (", missing, " row(s)); ", ApplyContext());
   }

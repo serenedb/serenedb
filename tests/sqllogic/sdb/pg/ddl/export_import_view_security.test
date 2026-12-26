@@ -55,8 +55,8 @@ WHERE line LIKE 'CREATE VIEW%'
 ORDER BY 1;
 ----
 line
-CREATE VIEW public.by_invoker WITH (security_invoker = true) AS SELECT v FROM public."secret";
-CREATE VIEW public.by_owner AS SELECT v FROM public."secret";
+CREATE VIEW public.by_invoker WITH (security_invoker = true) AS SELECT v FROM public.secret;
+CREATE VIEW public.by_owner AS SELECT v FROM public.secret;
 
 
 statement ok

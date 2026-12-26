@@ -18,10 +18,10 @@ statement ok
 CREATE DATABASE db32;
 
 statement ok
-CREATE TABLE db31.tbl AS SELECT 42 AS x, 3 AS y;
+CREATE TABLE db31.public.tbl AS SELECT 42 AS x, 3 AS y;
 
 statement ok
-CREATE MACRO db31.two_x_plus_y(x, y) AS 2 * x + y;
+CREATE MACRO db31.public.two_x_plus_y(x, y) AS 2 * x + y;
 
 # DOCS_TEST_BODY
 

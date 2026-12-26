@@ -62,7 +62,7 @@ class RowsAheadTest : public ::testing::Test {
       out->WriteData(block.data(), block.size());
     }
     out->Close();
-    auto& cache = duckdb::ExternalFileCache::Get(irs::Runtime::Get().Db());
+    auto& cache = irs::Runtime::Get().FileCache();
     cache.SetEnabled(false);
     cache.SetEnabled(true);
     _file = _dir.Open("blocks", duckdb::MappedFileAccess::NORMAL);
@@ -118,7 +118,7 @@ class RowsAheadTest : public ::testing::Test {
   size_t _looked_up = 0;
 
  private:
-  tests::IndexDir _dir{irs::Runtime::Get().Db(), Root()};
+  tests::IndexDir _dir{Root()};
 };
 
 TEST_F(RowsAheadTest, nothing_is_asked_for_before_the_start) {

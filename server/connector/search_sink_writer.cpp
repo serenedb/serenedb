@@ -18,11 +18,10 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "search_sink_writer.hpp"
+#include "connector/search_sink_writer.hpp"
 
 #include <absl/algorithm/container.h>
 
-#include <cstdio>
 #include <iresearch/analysis/geo_tokenizer.hpp>
 #include <iresearch/analysis/token_type.hpp>
 #include <iresearch/analysis/wildcard_tokenizer.hpp>
@@ -38,12 +37,8 @@
 #include <iterator>
 #include <span>
 
-#include "catalog/catalog.h"
-#include "connector/common.h"
-#include "connector/constraint_keys.h"
-#include "connector/inet_terms.h"
-#include "connector/primary_key.h"
-#include "connector/term_dict.h"
+#include "connector/common.hpp"
+#include "connector/term_dict.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -273,9 +268,9 @@ bool SearchSinkInsertBaseImpl::InvertDictionary(
 
 SearchSinkInsertBaseImpl::SearchSinkInsertBaseImpl(
   irs::SegmentSession& trx, TokenizerProvider&& tokenizer_provider,
-  EntryInfoProvider&& entry_info_provider, catalog::PkColumnKind pk,
+  EntryInfoProvider&& entry_info_provider, search::PkColumnKind pk,
   std::vector<IndexedExpression>&& indexed_exprs,
-  const catalog::InvertedIndexConfig* config,
+  const search::IndexConfig* config,
   std::vector<ConstraintKeyEncoder>&& constraint_keys)
   : _tokenizer_provider{std::move(tokenizer_provider)},
     _entry_info_provider{std::move(entry_info_provider)},
@@ -287,16 +282,16 @@ SearchSinkInsertBaseImpl::SearchSinkInsertBaseImpl(
     return;
   }
   for (const auto& key : config->keys) {
-    if (!irs::field_limits::valid(key.column_id)) {
+    if (!irs::field_limits::valid(key.column)) {
       continue;
     }
-    const auto* entry = config->FindEntry(key.field_id);
+    const auto* entry = config->FindEntry(key.field);
     if (!entry || !entry->IsTermDict()) {
       continue;
     }
-    auto& fields = _terms_by_column[key.column_id];
-    if (!absl::c_linear_search(fields, key.field_id)) {
-      fields.push_back(key.field_id);
+    auto& fields = _terms_by_column[key.column];
+    if (!absl::c_linear_search(fields, key.field)) {
+      fields.push_back(key.field);
     }
   }
 }
@@ -1126,7 +1121,7 @@ void SearchSinkInsertBaseImpl::SwitchFieldImpl(irs::field_id field_id,
   }
 }
 
-catalog::ColumnTokenizer& SearchSinkInsertBaseImpl::ResolveTokenizer(
+search::ColumnTokenizer& SearchSinkInsertBaseImpl::ResolveTokenizer(
   irs::field_id field_id) {
   auto& tokenizer = _tokenizer_cache.try_emplace(field_id).first->second;
   if (!tokenizer.analyzer) {
@@ -1145,7 +1140,7 @@ void SearchSinkInsertBaseImpl::InitImpl(size_t batch_size,
   // at the flushed segment while the terms land in the fresh one.
   _column_writers.clear();
   _pk_column_writer = nullptr;
-  if (_pk == catalog::PkColumnKind::Has && pk) {
+  if (_pk == search::PkColumnKind::Has && pk) {
     _pk_column_writer =
       EnsureColumnWriter(term_dict::kPKFieldId, pk->GetType());
     AppendPkColumn(*pk, batch_size);
@@ -1215,7 +1210,7 @@ void SearchSinkInsertBaseImpl::Field::PrepareForKeywordStringValue() {
 }
 
 void SearchSinkInsertBaseImpl::Field::PrepareForStringValue(
-  catalog::ColumnTokenizer& column_analyzer, irs::DictRef value_dict) {
+  search::ColumnTokenizer& column_analyzer, irs::DictRef value_dict) {
   index_features = column_analyzer.features;
   dict = value_dict;
   SDB_ASSERT(column_analyzer.analyzer);
@@ -1242,7 +1237,7 @@ void SearchSinkInsertBaseImpl::Field::PrepareForNumericValue(
 }
 
 void SearchSinkInsertBaseImpl::Field::PrepareForJsonValue(
-  catalog::ColumnTokenizer& column_analyzer, irs::DictLayout layout) {
+  search::ColumnTokenizer& column_analyzer, irs::DictLayout layout) {
   SDB_ASSERT(irs::IsJson(layout));
   PrepareForStringValue(column_analyzer,
                         {.layout = layout, .member = irs::DictMember::Strings});
@@ -1251,46 +1246,38 @@ void SearchSinkInsertBaseImpl::Field::PrepareForJsonValue(
                    : irs::field_limits::invalid();
 }
 
-SearchTableInsertSink MakeSearchTableInsertSink(
-  irs::SegmentSession& trx, const search::Store& shard,
-  duckdb::Catalog& catalog, duckdb::ClientContext& context) {
-  SDB_PARK_ONCE_ON_FAILURE("search_insert_sink_before_config");
-  auto [config, version] = shard.ConfigToWrite();
-  SDB_PARK_ONCE_ON_FAILURE("search_insert_sink_after_config");
+std::unique_ptr<SearchSinkInsertBaseImpl> MakeTableSink(
+  irs::SegmentSession& trx, const search::Layout& layout,
+  duckdb::ClientContext& context) {
+  const auto& config = layout.Config();
   std::vector<IndexedExpression> indexed_exprs;
   for (const auto& key : config->keys) {
-    if (key.normalized_expression.empty() || !config->WritesField(key)) {
+    if (key.expression.empty() || !config->WritesField(key)) {
       continue;
     }
-    indexed_exprs.emplace_back(
-      DeserializeBoundExpression(key.normalized_expression, context),
-      key.field_id);
+    indexed_exprs.emplace_back(context, key.expression, key.field);
   }
   std::vector<ConstraintKeyEncoder> constraint_keys;
   constraint_keys.reserve(config->constraint_keys.size());
   for (const auto& key : config->constraint_keys) {
-    constraint_keys.emplace_back(context, shard.GetId(), key);
+    constraint_keys.emplace_back(context, key);
   }
-  auto tokenizers = [dicts =
-                       catalog::IndexTokenizers{context, catalog, config}](
-                      irs::field_id id) { return dicts.Acquire(id); };
-  auto entry_of = [config](irs::field_id field_id) {
-    const auto* entry = config->FindEntry(field_id);
-    return entry ? entry : AllStoredEntry();
-  };
-  trx.SetFieldOptions(config);
-  return {.sink = std::make_unique<SearchSinkInsertBaseImpl>(
-            trx, std::move(tokenizers), std::move(entry_of),
-            catalog::PkColumnKind::None, std::move(indexed_exprs), config.get(),
-            std::move(constraint_keys)),
-          .version = version};
+  return std::make_unique<SearchSinkInsertBaseImpl>(
+    trx,
+    [&context, config](irs::field_id field) {
+      return config->Acquire(context, field);
+    },
+    [config](irs::field_id field) {
+      const auto* entry = config->FindEntry(field);
+      return entry ? entry : AllStoredEntry();
+    },
+    search::PkColumnKind::None, std::move(indexed_exprs), config.get(),
+    std::move(constraint_keys));
 }
 
 void WriteChunkToSearchSink(SearchSinkInsertBaseImpl& sink,
                             duckdb::DataChunk& chunk,
                             std::span<const ColumnId> column_ids,
-                            duckdb::idx_t table_id,
-                            duckdb::ClientContext& context,
                             std::span<const ColumnId> copied, bool index) {
   const auto num_rows = chunk.size();
   sink.InitImpl(num_rows);
@@ -1311,11 +1298,9 @@ void WriteChunkToSearchSink(SearchSinkInsertBaseImpl& sink,
     sink.FinishImpl();
     return;
   }
-  for (const auto& indexed_expr : sink.IndexedExpressions()) {
-    EvaluatedExpression evaluated{*indexed_expr.normalized_expr, chunk,
-                                  table_id, column_ids, context};
-    auto& result = evaluated.Result();
-    sink.SwitchExpressionImpl(indexed_expr.field_id, result.GetType(), result,
+  for (auto& expression : sink.IndexedExpressions()) {
+    const auto& values = expression.Evaluate(chunk, column_ids);
+    sink.SwitchExpressionImpl(expression.Field(), values.GetType(), values,
                               num_rows);
   }
   for (auto& key : sink.ConstraintKeys()) {

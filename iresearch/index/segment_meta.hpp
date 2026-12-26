@@ -23,9 +23,10 @@
 #include <cstdint>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/common/serializer/binary_serializer.hpp>
+#include <iresearch/common/serializer/deserializer.hpp>
 #include <iresearch/common/serializer/memory_stream.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -72,7 +73,8 @@ std::shared_ptr<duckdb::InputFile> OpenSegmentFile(duckdb::FileSystem& fs,
                                                    const SegmentFiles& files,
                                                    uint8_t kind);
 
-SegmentMeta ReadSegment(duckdb::DatabaseInstance& db, const SegmentFiles& files,
-                        std::shared_ptr<duckdb::InputFile> file);
+SegmentMeta ReadSegment(
+  const SegmentFiles& files, std::shared_ptr<duckdb::InputFile> file,
+  std::optional<duckdb::RenumberType> renumber = std::nullopt);
 
 }  // namespace irs

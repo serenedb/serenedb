@@ -27,9 +27,9 @@
 #include <string>
 #include <vector>
 
-#include "../search_test_utils.h"
+#include "../search_test_utils.hpp"
 #include "connector/search_sink_writer.hpp"
-#include "search/table_keys.h"
+#include "search/table_keys.hpp"
 
 namespace sdb::search {
 namespace {
@@ -44,7 +44,7 @@ TEST(TableKeysTest, LongKeysSplitIntoEvenParts) {
     return absl::StrCat("tenant/", absl::Dec(row, absl::kZeroPad8),
                         std::string(200, 'k'));
   };
-  ::tests::IndexDir dir{test::EngineDb(), test::MemoryRoot("table_keys")};
+  ::tests::IndexDir dir{test::MemoryRoot("table_keys")};
   auto session = dir.Session();
   for (irs::doc_id_t first = 0; first != kRows; first += kBatch) {
     auto rows = session.Insert(kBatch);

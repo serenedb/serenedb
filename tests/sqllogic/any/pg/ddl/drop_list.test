@@ -32,8 +32,7 @@ onlyif serenedb
 statement error
 DROP TABLE dropl_c, dropl_missing;
 ----
-db error: ERROR: Table with name dropl_missing does not exist!
-Did you mean "dropl_c"?
+db error: ERROR: table "dropl_missing" does not exist
 
 
 query
@@ -514,7 +513,7 @@ skipif postgres
 statement error
 DROP VIEW dropl_va, dropl_vb CASCADE;
 ----
-db error: ERROR: View with name dropl_vb does not exist!<slt:ignore>
+db error: ERROR: view "dropl_vb" does not exist
 
 
 statement ok

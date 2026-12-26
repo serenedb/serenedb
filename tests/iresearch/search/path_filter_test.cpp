@@ -266,7 +266,7 @@ class PathRowsTest : public ::testing::Test {
   void Open() { _reader = _dir.Read(); }
 
  private:
-  tests::IndexDir _dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir _dir{TestEnv::MemoryRoot()};
   tests::Reader _reader;
 };
 
@@ -607,7 +607,7 @@ class CandidatesLimitTest : public ::testing::Test {
   }
 
  private:
-  tests::IndexDir _dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir _dir{TestEnv::MemoryRoot()};
   tests::Reader _reader;
 };
 

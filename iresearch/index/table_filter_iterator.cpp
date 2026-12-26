@@ -40,6 +40,7 @@
 #include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/lower_bound.hpp"
 
 namespace irs {
@@ -217,7 +218,7 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
       .reader = reader,
       .field = spec.field,
       .filter = spec.filter,
-      .expr = &spec.filter->Cast<duckdb::ExpressionFilter>(),
+      .expr = &utils::downCast<duckdb::ExpressionFilter>(*spec.filter),
       .is_dynamic = spec.is_dynamic,
       .null_check = spec.null_check,
       .list_like = list_like,
@@ -288,7 +289,7 @@ void ColFilterChain::FinishBind() {
   if (_rows.empty() && _cols.size() == 1) {
     const auto& c = _cols.front();
     const auto& executor =
-      c.state->Cast<duckdb::ExpressionFilterState>().fast_executor;
+      utils::downCast<duckdb::ExpressionFilterState>(*c.state).fast_executor;
     if (executor && executor->FiltersMasks() && !c.nested && !c.list_like &&
         !c.row_gather && !c.extract && c.output_slots.empty() &&
         c.null_check == NullCheckKind::None) {
@@ -482,7 +483,8 @@ IRS_FORCE_INLINE duckdb::idx_t ColFilterChain::EvaluateRow(Row& row,
     }
   }
   chunk.SetChildCardinality(count);
-  auto& executor = *row.state->Cast<duckdb::ExpressionFilterState>().executor;
+  auto& executor =
+    *utils::downCast<duckdb::ExpressionFilterState>(*row.state).executor;
   return executor.SelectExpression(chunk, _row_sel);
 }
 
@@ -612,7 +614,7 @@ bool ColFilterChain::AdmitRow(uint64_t row) {
       f.point_heap =
         !duckdb::TypeIsConstantSize(f.reader->Type().InternalType());
       auto& executor =
-        f.state->Cast<duckdb::ExpressionFilterState>().fast_executor;
+        utils::downCast<duckdb::ExpressionFilterState>(*f.state).fast_executor;
       if (executor && executor->FiltersValues()) {
         f.point_filter = executor.get();
       }

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/ai/common.h"
+#include "connector/functions/ai/common.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/match.h>
@@ -28,32 +28,35 @@
 
 #include <algorithm>
 #include <chrono>
-#include <iresearch/catalog/catalog_transaction.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/execution/expression_executor_state.hpp>
 #include <iresearch/http/settings.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/client_context_file_opener.hpp>
-#include <iresearch/main/database.hpp>
+#include <iresearch/main/config.hpp>
 #include <iresearch/main/secret/secret.hpp>
-#include <iresearch/main/secret/secret_manager.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/parallel/task.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/parallel/task_scheduler_token.hpp>
+#include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/settings.hpp>
 #include <tuple>
 #include <utility>
 
-#include "query/config.h"
-#include "server/utils/simdjson_sink.h"
-#include "utils/json_builder.h"
+#include "catalog/definition.hpp"
+#include "catalog/secret.hpp"
+#include "catalog/view.hpp"
+#include "pg/connection_context.hpp"
+#include "server/utils/simdjson_sink.hpp"
+#include "utils/json_builder.hpp"
 
 namespace sdb::connector::ai {
 namespace {
@@ -61,14 +64,11 @@ namespace {
 constexpr uint64_t kMaxRetryDelayMs = 60'000;
 constexpr size_t kMaxErrorBody = 256;
 
-std::string ReadStringSetting(duckdb::ClientContext& context,
-                              std::string_view name) {
-  duckdb::Value value;
-  if (!context.TryGetCurrentSetting(duckdb::Identifier{name}, value) ||
-      value.IsNull()) {
-    return {};
-  }
-  return value.ToString();
+template<typename Source>
+std::string DefaultSecretIn(const Source& source, const Api& api) {
+  using duckdb::Settings;
+  return duckdb::StringValue::Get(
+    Settings::Find(source, Settings::IndexOf(api.default_secret)).value);
 }
 
 bool IsSuccess(uint16_t status) { return status >= 200 && status < 300; }
@@ -220,49 +220,51 @@ uint64_t RetryDelayMs(uint32_t initial_ms, uint32_t attempt,
                   kMaxRetryDelayMs);
 }
 
+void CheckSecretUse(const EndpointRef& ref, std::string_view name) {
+  if (!ref.superuser &&
+      DefaultSecretIn(irs::Runtime::Get().Config(), *ref.api) != name) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+      ERR_MSG(ref.fn, ": permission denied for secret '", name, "'"),
+      ERR_HINT("Only roles with the SUPERUSER attribute may use a secret "
+               "other than the server-wide ",
+               ref.api->default_secret, "."));
+  }
+}
+
+catalog::ObjectPtr DefaultSecret(duckdb::ClientContext& context,
+                                 const EndpointRef& ref) {
+  const auto name = DefaultSecretIn(context, *ref.api);
+  if (name.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(ref.fn, ": no secret given"),
+                    ERR_HINT("Pass secret_name := '<name>' or SET ",
+                             ref.api->default_secret, " = '<name>'."));
+  }
+  CheckSecretUse(ref, name);
+  return catalog::GetSecretByName(context, ref.secrets, name);
+}
+
 Endpoint ResolveEndpoint(duckdb::ClientContext& context,
                          const EndpointRef& ref) {
   const auto& api = *ref.api;
   const std::string_view fn = ref.fn;
-  const auto name = ref.secret_name
-                      ? *ref.secret_name
-                      : ReadStringSetting(context, api.default_secret);
-  if (name.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG(fn, ": no secret given"),
-                    ERR_HINT("Pass secret_name := '<name>' or SET ",
-                             api.default_secret, " = '<name>'."));
+  const auto secret = ref.secret != 0 ? context.View().Find(ref.secret)
+                                      : DefaultSecret(context, ref);
+  const std::string_view name = secret->header.name;
+  if (ref.secret != 0) {
+    CheckSecretUse(ref, name);
   }
-  if (!ref.superuser) {
-    const auto shared = GetGlobalSetting(duckdb::DBConfig::GetConfig(context),
-                                         api.default_secret);
-    if (shared.IsNull() || shared.ToString() != name) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
-        ERR_MSG(fn, ": permission denied for secret '", name, "'"),
-        ERR_HINT("Only roles with the SUPERUSER attribute may use a secret "
-                 "other than the server-wide ",
-                 api.default_secret, "."));
-    }
-  }
-  auto& secret_manager = duckdb::SecretManager::Get(context);
-  auto txn = duckdb::CatalogTransaction::GetSystemCatalogTransaction(context);
-  auto entry = secret_manager.GetSecretByName(txn, name);
-  if (!entry || !entry->secret) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-                    ERR_MSG(fn, ": secret '", name, "' not found"));
-  }
-  const auto actual = entry->secret->GetType().GetIdentifierName();
+  const auto& actual = secret->As<catalog::SecretDefinition>().type;
   if (actual != api.secret_type) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
                     ERR_MSG(fn, ": secret '", name, "' has type '", actual,
                             "', expected '", api.secret_type, "'"));
   }
-  const auto& kv =
-    irs::utils::downCast<const duckdb::KeyValueSecret>(*entry->secret);
+  const auto values = catalog::ValuesOf(&context, *secret);
   auto get = [&](std::string_view key, std::string_view fallback) {
     duckdb::Value v;
-    if (kv.TryGetValue(duckdb::Identifier{key}, v) && !v.IsNull()) {
+    if (values->TryGetValue(duckdb::Identifier{key}, v) && !v.IsNull()) {
       if (auto value = v.ToString(); !value.empty()) {
         return value;
       }
@@ -271,7 +273,7 @@ Endpoint ResolveEndpoint(duckdb::ClientContext& context,
   };
   auto base_url = get("base_url", api.base_url);
   if (IsInsecureEndpoint(base_url) &&
-      !irs::GetBoolSetting(context, "sdb_ai_allow_insecure_endpoint")) {
+      !duckdb::Settings::Get<"sdb_ai_allow_insecure_endpoint", bool>(context)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG(fn, ": secret '", name, "' uses the insecure endpoint",
@@ -574,11 +576,11 @@ AIExecution Execution(duckdb::ClientContext& context, const EndpointRef& ref) {
 
 void AIExecute(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                duckdb::Vector& result) {
-  const auto& bind = state.expr.Cast<duckdb::BoundFunctionExpression>()
-                       .BindInfo()
-                       ->Cast<AIFunctionData>();
-  const auto& exec = duckdb::ExecuteFunctionState::GetFunctionState(state)
-                       ->Cast<AILocalState>()
+  const auto& bind = irs::utils::downCast<AIFunctionData>(
+    *irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr)
+       .BindInfo());
+  const auto& exec = irs::utils::downCast<AILocalState>(
+                       *duckdb::ExecuteFunctionState::GetFunctionState(state))
                        .exec;
   auto work = bind.Start(exec, args);
   RunWork(exec, *work);
@@ -589,7 +591,8 @@ std::unique_ptr<duckdb::FunctionLocalState> AIInitLocal(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression&,
   duckdb::FunctionData* bind_data) {
   return std::make_unique<AILocalState>(
-    state.GetContext(), bind_data->Cast<AIFunctionData>().endpoint);
+    state.GetContext(),
+    irs::utils::downCast<AIFunctionData>(*bind_data).endpoint);
 }
 
 }  // namespace
@@ -630,6 +633,34 @@ std::optional<std::string> FoldString(const duckdb::BindFunctionInput& input,
     return std::nullopt;
   }
   return value->ToString();
+}
+
+EndpointRef BindEndpoint(const duckdb::BindFunctionInput& input,
+                         duckdb::optional_ptr<duckdb::Binder> binder,
+                         std::string_view fn, const Api& api,
+                         duckdb::idx_t secret_name,
+                         std::optional<std::string> model) {
+  auto& context = input.GetClientContext();
+  EndpointRef ref{
+    .fn = std::string{fn},
+    .api = &api,
+    .model = std::move(model),
+    .superuser = (binder ? binder->Role() : context.Role()).superuser,
+  };
+  if (binder) {
+    ref.secrets = binder->Scope().secrets;
+  }
+  if (const auto name = FoldString(input, secret_name, fn, "secret_name")) {
+    CheckSecretUse(ref, *name);
+    ref.secret =
+      binder
+        ? binder
+            ->GetNamed(catalog::NameSet::Secrets, *name,
+                       catalog::AclMode::NoRights)
+            .header.oid
+        : catalog::GetSecretByName(context, ref.secrets, *name)->header.oid;
+  }
+  return ref;
 }
 
 void LoadEndpoint(duckdb::ClientContext& context, const EndpointRef& ref) {
@@ -794,7 +825,8 @@ size_t Limiter::Available() {
 }
 
 AIQuery& AIQuery::Get(duckdb::ClientContext& context) {
-  auto& query = *context.registered_state->GetOrCreate<AIQuery>("sdb_ai_query");
+  auto& query = *ConnectionContext::Get(context).ai_query.Get(
+    [] { return std::make_shared<AIQuery>(); });
   if (!query._active.load(std::memory_order_acquire)) {
     absl::MutexLock lock{&query._mutex};
     if (!query._active.load(std::memory_order_relaxed)) {
@@ -805,36 +837,29 @@ AIQuery& AIQuery::Get(duckdb::ClientContext& context) {
 }
 
 void AIQuery::Begin(duckdb::ClientContext& context) {
+  using duckdb::Settings;
   settings = {
-    .max_calls = irs::GetIntSetting(context, "sdb_ai_max_api_calls_per_query"),
+    .max_calls =
+      Settings::Get<"sdb_ai_max_api_calls_per_query", uint32_t>(context),
     .max_output_tokens =
-      irs::GetIntSetting(context, "sdb_ai_max_output_tokens_per_query"),
-    .max_retries = irs::GetIntSetting(context, "sdb_ai_max_retries"),
+      Settings::Get<"sdb_ai_max_output_tokens_per_query", uint32_t>(context),
+    .max_retries = Settings::Get<"sdb_ai_max_retries", uint32_t>(context),
     .retry_delay_ms =
-      irs::GetIntSetting(context, "sdb_ai_retry_initial_delay_ms"),
-    .timeout = irs::GetIntSetting(context, "sdb_ai_request_timeout"),
+      Settings::Get<"sdb_ai_retry_initial_delay_ms", uint32_t>(context),
+    .timeout = Settings::Get<"sdb_ai_request_timeout", uint32_t>(context),
     .concurrency =
-      irs::GetIntSetting(context, "sdb_ai_max_concurrent_requests"),
+      Settings::Get<"sdb_ai_max_concurrent_requests", uint32_t>(context),
     .embedding_batch =
-      irs::GetIntSetting(context, "sdb_ai_embedding_max_batch_size"),
-    .throw_on_error = irs::GetBoolSetting(context, "sdb_ai_throw_on_error"),
+      Settings::Get<"sdb_ai_embedding_max_batch_size", uint32_t>(context),
+    .throw_on_error = Settings::Get<"sdb_ai_throw_on_error", bool>(context),
     .throw_on_quota =
-      irs::GetBoolSetting(context, "sdb_ai_throw_on_quota_exceeded"),
+      Settings::Get<"sdb_ai_throw_on_quota_exceeded", bool>(context),
   };
   _calls.store(0, std::memory_order_relaxed);
   _output_tokens.store(0, std::memory_order_relaxed);
   limiter.Reset(settings.concurrency);
   _targets.clear();
   _active.store(true, std::memory_order_release);
-}
-
-void AIQuery::QueryBegin(duckdb::ClientContext& context) {
-  absl::MutexLock lock{&_mutex};
-  Begin(context);
-}
-
-void AIQuery::QueryEnd(duckdb::ClientContext&) {
-  _active.store(false, std::memory_order_release);
 }
 
 const AIQuery::Target& AIQuery::Resolve(duckdb::ClientContext& context,

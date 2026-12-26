@@ -224,6 +224,17 @@ ab
 
 
 statement ok
+CREATE FUNCTION efsp_a.efsp_settings() RETURNS TABLE (a text, b text, c text) LANGUAGE SQL SET search_path = efsp_a AS $$SELECT current_setting('search_path'), setting, source FROM pg_catalog.pg_settings WHERE name = 'search_path'$$;
+
+
+query
+SELECT a, b, c, current_setting('search_path') AS outside FROM efsp_a.efsp_settings();
+----
+a	b	c	outside
+efsp_a	efsp_a	session	efsp_b, public
+
+
+statement ok
 RESET search_path;
 
 
@@ -296,35 +307,19 @@ connection c_user user=efsp_user password=efsp_pw
 statement error
 SELECT v FROM efsp_a.t;
 ----
-db error: ERROR: Table with name "efsp_a.t" does not exist because schema "efsp_a" does not exist.<slt:ignore>
+db error: ERROR: relation "efsp_a.t" does not exist<slt:ignore>
 
 
-onlyif postgres
 statement error
 SELECT efsp_echo(v) OVER () FROM efsp_a.t;
 ----
 db error: ERROR: OVER specified, but efsp_echo is not a window function nor an aggregate function
 
 
-skipif postgres
-statement error
-SELECT efsp_echo(v) OVER () FROM efsp_a.t;
-----
-db error: ERROR: Window function macro bodies must contain exactly one aggregate function
-
-
-onlyif postgres
 statement error
 SELECT efsp_definer() OVER () FROM efsp_a.t;
 ----
 db error: ERROR: OVER specified, but efsp_definer is not a window function nor an aggregate function
-
-
-skipif postgres
-statement error
-SELECT efsp_definer() OVER () FROM efsp_a.t;
-----
-db error: ERROR: Window function macro bodies must contain exactly one aggregate function
 
 
 onlyif postgres

@@ -29,7 +29,7 @@
 #include <iresearch/utils/string.hpp>
 
 #include "connector/json_filter_builder.hpp"
-#include "string.h"
+#include "string.hpp"
 #include "ts_common.hpp"
 
 namespace sdb::connector {

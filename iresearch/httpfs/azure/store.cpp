@@ -35,11 +35,13 @@
 #include <iresearch/cloud/xml_reader.hpp>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/types/uuid.hpp>
-#include <iresearch/main/database_file_opener.hpp>
+
+#include "catalog/secret.hpp"
 
 namespace irs::httpfs::azure {
 namespace {
 
+constexpr const char* kSecretTypes[] = {"azure"};
 constexpr std::string_view kVersion = "2023-11-03";
 constexpr std::string_view kCreateId = "x-ms-meta-duckdb_create_id";
 constexpr uint64_t kMaxBlock = uint64_t{4000} << 20;
@@ -133,12 +135,13 @@ AzureStore::AzureStore(Config config, Service service, Url url,
     _url{std::move(url)},
     _root{_url.Root()},
     _refresh_path{std::move(refresh_path)},
+    _unused_secret{sdb::catalog::WhySecretIsUnused(
+      duckdb::FileOpener::TryGetClientContext(opener).get_mutable(),
+      kSecretTypes, _refresh_path)},
+    _session{opener},
     _layout{layout} {
   _options = _config->options;
   _options.follow_redirects = false;
-  if (auto db = duckdb::FileOpener::TryGetDatabase(opener)) {
-    _db = db->shared_from_this();
-  }
 }
 
 std::shared_ptr<const Config> AzureStore::Settings() const {
@@ -290,22 +293,19 @@ bool AzureStore::Refresh(const Config& failed, const void* used) {
     auto fresh = failed.tokens->Refresh(stale);
     return fresh && (!stale || fresh->value != stale->value);
   }
-  auto db = _db.lock();
-  if (!db) {
-    return false;
-  }
-  duckdb::DatabaseFileOpener opener{*db};
-  auto config = Resolve(&opener, _refresh_path, _url, _service);
-  if (config.SameAuth(failed)) {
-    return false;
-  }
-  auto options = _options;
-  options.proxy = std::move(config.options.proxy);
-  config.options = std::move(options);
-  config.refreshed = true;
-  absl::MutexLock lock{&_mutex};
-  _config = std::make_shared<const Config>(std::move(config));
-  return true;
+  return _session.With([&](duckdb::FileOpener& opener) {
+    auto config = Resolve(&opener, _refresh_path, _url, _service);
+    if (config.SameAuth(failed)) {
+      return false;
+    }
+    auto options = _options;
+    options.proxy = std::move(config.options.proxy);
+    config.options = std::move(options);
+    config.refreshed = true;
+    absl::MutexLock lock{&_mutex};
+    _config = std::make_shared<const Config>(std::move(config));
+    return true;
+  });
 }
 
 std::string AzureStore::Explain(const Call& call,
@@ -346,6 +346,9 @@ std::string AzureStore::Explain(const Call& call,
     if (!message.empty()) {
       absl::StrAppend(&result, ": ", message);
     }
+  }
+  if (failure.status == 401 || failure.status == 403) {
+    result += _unused_secret;
   }
   return result + Store::Explain(call, failure);
 }

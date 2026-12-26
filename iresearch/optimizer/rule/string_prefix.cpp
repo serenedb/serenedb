@@ -1,193 +1,230 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/optimizer/rule/string_prefix.hpp"
 
+#include <limits>
+
+#include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
-#include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/optimizer/expression_rewriter.hpp"
 #include "iresearch/optimizer/matcher/expression_matcher.hpp"
 #include "iresearch/optimizer/matcher/type_matcher_id.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
-
-#include <limits>
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
-static std::unique_ptr<Expression> RewriteAsEquality(std::unique_ptr<Expression> input, const Value &constant) {
-	return BoundComparisonExpression::Create(ExpressionType::COMPARE_EQUAL, std::move(input),
-	                                         std::make_unique<BoundConstantExpression>(constant));
+static std::unique_ptr<Expression> RewriteAsEquality(
+  std::unique_ptr<Expression> input, const Value& constant) {
+  return BoundComparisonExpression::Create(
+    ExpressionType::COMPARE_EQUAL, std::move(input),
+    std::make_unique<BoundConstantExpression>(constant));
 }
 
-static std::unique_ptr<BoundConstantExpression> RewriteAsNull(const BoundFunctionExpression &comparison) {
-	return std::make_unique<BoundConstantExpression>(Value(comparison.GetReturnType()));
+static std::unique_ptr<BoundConstantExpression> RewriteAsNull(
+  const BoundFunctionExpression& comparison) {
+  return std::make_unique<BoundConstantExpression>(
+    Value(comparison.GetReturnType()));
 }
 
-StringPrefixRule::StringPrefixRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
-	auto op = std::make_unique<ComparisonExpressionMatcher>();
-	op->expr_type = std::make_unique<SpecificExpressionTypeMatcher>(ExpressionType::COMPARE_EQUAL);
-	op->policy = SetMatcher::Policy::UNORDERED;
+StringPrefixRule::StringPrefixRule(ExpressionRewriter& rewriter)
+  : Rule(rewriter) {
+  auto op = std::make_unique<ComparisonExpressionMatcher>();
+  op->expr_type = std::make_unique<SpecificExpressionTypeMatcher>(
+    ExpressionType::COMPARE_EQUAL);
+  op->policy = SetMatcher::Policy::UNORDERED;
 
-	auto func = std::make_unique<FunctionExpressionMatcher>();
-	static const case_insensitive_set_view_t slice_functions {"left", "array_slice", "list_slice", "substring",
-	                                                          "substr"};
-	func->function = std::make_unique<ManyFunctionMatcher>(&slice_functions);
-	func->type = std::make_unique<TypeMatcherId>(LogicalTypeId::VARCHAR);
+  auto func = std::make_unique<FunctionExpressionMatcher>();
+  static constexpr std::string_view kSliceFunctions[]{
+    "left", "array_slice", "list_slice", "substring", "substr"};
+  func->function = std::make_unique<ManyFunctionMatcher>(kSliceFunctions);
+  func->type = std::make_unique<TypeMatcherId>(LogicalTypeId::VARCHAR);
 
-	func->matchers.push_back(std::make_unique<ExpressionMatcher>());
-	func->matchers.push_back(std::make_unique<ConstantExpressionMatcher>());
+  func->matchers.push_back(std::make_unique<ExpressionMatcher>());
+  func->matchers.push_back(std::make_unique<ConstantExpressionMatcher>());
 
-	// Allow both two-argument and three-argument prefix extraction functions
-	func->policy = SetMatcher::Policy::SOME_ORDERED;
-	op->matchers.push_back(std::move(func));
+  // Allow both two-argument and three-argument prefix extraction functions
+  func->policy = SetMatcher::Policy::SOME_ORDERED;
+  op->matchers.push_back(std::move(func));
 
-	auto constant = std::make_unique<ConstantExpressionMatcher>();
-	constant->type = std::make_unique<TypeMatcherId>(LogicalTypeId::VARCHAR);
-	op->matchers.push_back(std::move(constant));
+  auto constant = std::make_unique<ConstantExpressionMatcher>();
+  constant->type = std::make_unique<TypeMatcherId>(LogicalTypeId::VARCHAR);
+  op->matchers.push_back(std::move(constant));
 
-	root = std::move(op);
+  root = std::move(op);
 }
 
-InstrPrefixRule::InstrPrefixRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
-	auto op = std::make_unique<ComparisonExpressionMatcher>();
-	op->expr_type = std::make_unique<SpecificExpressionTypeMatcher>(ExpressionType::COMPARE_EQUAL);
-	op->policy = SetMatcher::Policy::UNORDERED;
+InstrPrefixRule::InstrPrefixRule(ExpressionRewriter& rewriter)
+  : Rule(rewriter) {
+  auto op = std::make_unique<ComparisonExpressionMatcher>();
+  op->expr_type = std::make_unique<SpecificExpressionTypeMatcher>(
+    ExpressionType::COMPARE_EQUAL);
+  op->policy = SetMatcher::Policy::UNORDERED;
 
-	auto func = std::make_unique<FunctionExpressionMatcher>();
-	static const case_insensitive_set_view_t position_functions {"instr", "position", "strpos"};
-	func->function = std::make_unique<ManyFunctionMatcher>(&position_functions);
-	func->type = std::make_unique<TypeMatcherId>(LogicalTypeId::BIGINT);
-	func->matchers.push_back(std::make_unique<ExpressionMatcher>());
-	func->matchers.push_back(std::make_unique<ConstantExpressionMatcher>());
-	func->policy = SetMatcher::Policy::ORDERED;
-	op->matchers.push_back(std::move(func));
+  auto func = std::make_unique<FunctionExpressionMatcher>();
+  static constexpr std::string_view kPositionFunctions[]{"instr", "position",
+                                                         "strpos"};
+  func->function = std::make_unique<ManyFunctionMatcher>(kPositionFunctions);
+  func->type = std::make_unique<TypeMatcherId>(LogicalTypeId::BIGINT);
+  func->matchers.push_back(std::make_unique<ExpressionMatcher>());
+  func->matchers.push_back(std::make_unique<ConstantExpressionMatcher>());
+  func->policy = SetMatcher::Policy::ORDERED;
+  op->matchers.push_back(std::move(func));
 
-	auto constant = std::make_unique<ConstantExpressionMatcher>();
-	constant->type = std::make_unique<TypeMatcherId>(LogicalTypeId::BIGINT);
-	op->matchers.push_back(std::move(constant));
+  auto constant = std::make_unique<ConstantExpressionMatcher>();
+  constant->type = std::make_unique<TypeMatcherId>(LogicalTypeId::BIGINT);
+  op->matchers.push_back(std::move(constant));
 
-	root = std::move(op);
+  root = std::move(op);
 }
 
-std::unique_ptr<Expression> StringPrefixRule::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
-                                               bool &changes_made, bool is_root) {
-	const auto &comparison = bindings[0].get().Cast<BoundFunctionExpression>();
-	auto &func = bindings[1].get().Cast<BoundFunctionExpression>();
-	const auto &constant = bindings[4].get().Cast<BoundConstantExpression>();
-	auto &children = func.GetChildrenMutable();
+std::unique_ptr<Expression> StringPrefixRule::Apply(
+  LogicalOperator& op,
+  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
+  bool is_root) {
+  const auto& comparison = downCast<BoundFunctionExpression>(bindings[0].get());
+  auto& func = downCast<BoundFunctionExpression>(bindings[1].get());
+  const auto& constant = downCast<BoundConstantExpression>(bindings[4].get());
+  auto& children = func.GetChildrenMutable();
 
-	if (constant.GetValue().IsNull()) {
-		return std::make_unique<BoundConstantExpression>(Value(comparison.GetReturnType()));
-	}
+  if (constant.GetValue().IsNull()) {
+    return std::make_unique<BoundConstantExpression>(
+      Value(comparison.GetReturnType()));
+  }
 
-	int64_t num_characters;
-	auto &function_name = func.Function().GetName();
-	if (function_name == "left") {
-		D_ASSERT(children.size() == 2);
-		auto &count = children[1]->Cast<BoundConstantExpression>().GetValue();
-		if (count.IsNull()) {
-			return RewriteAsNull(comparison);
-		}
-		num_characters = count.GetValue<int64_t>();
-		// Left counts from the end for negative values. Larger values must preserve the error.
-		if (num_characters < 0 || num_characters > std::numeric_limits<uint32_t>::max()) {
-			return nullptr;
-		}
-	} else if (function_name == "substring" || function_name == "substr") {
-		D_ASSERT(children.size() == 2 || children.size() == 3);
-		auto &start = children[1]->Cast<BoundConstantExpression>().GetValue();
-		if (start.IsNull()) {
-			return RewriteAsNull(comparison);
-		}
-		if (start.GetValue<int64_t>() != 1) {
-			return nullptr;
-		}
-		if (children.size() == 2) {
-			// substr(s, 1) is the same as comparing the entire string
-			return RewriteAsEquality(std::move(children[0]), constant.GetValue());
-		}
-		if (children[2]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
-			return nullptr;
-		}
-		auto &length = children[2]->Cast<BoundConstantExpression>().GetValue();
-		if (length.IsNull()) {
-			return RewriteAsNull(comparison);
-		}
-		num_characters = length.GetValue<int64_t>();
-		if (num_characters < 0 || num_characters > std::numeric_limits<uint32_t>::max()) {
-			return nullptr;
-		}
-	} else {
-		// s[x:y] -> array_slice(s, x, y)
-		D_ASSERT(function_name == "array_slice" || function_name == "list_slice");
-		D_ASSERT(children.size() == 3);
-		if (children[2]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
-			return nullptr;
-		}
+  int64_t num_characters;
+  auto& function_name = func.Function().GetName();
+  if (function_name == "left") {
+    D_ASSERT(children.size() == 2);
+    auto& count = downCast<BoundConstantExpression>(*children[1]).GetValue();
+    if (count.IsNull()) {
+      return RewriteAsNull(comparison);
+    }
+    num_characters = count.GetValue<int64_t>();
+    // Left counts from the end for negative values. Larger values must preserve
+    // the error.
+    if (num_characters < 0 ||
+        num_characters > std::numeric_limits<uint32_t>::max()) {
+      return nullptr;
+    }
+  } else if (function_name == "substring" || function_name == "substr") {
+    D_ASSERT(children.size() == 2 || children.size() == 3);
+    auto& start = downCast<BoundConstantExpression>(*children[1]).GetValue();
+    if (start.IsNull()) {
+      return RewriteAsNull(comparison);
+    }
+    if (start.GetValue<int64_t>() != 1) {
+      return nullptr;
+    }
+    if (children.size() == 2) {
+      // substr(s, 1) is the same as comparing the entire string
+      return RewriteAsEquality(std::move(children[0]), constant.GetValue());
+    }
+    if (children[2]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
+      return nullptr;
+    }
+    auto& length = downCast<BoundConstantExpression>(*children[2]).GetValue();
+    if (length.IsNull()) {
+      return RewriteAsNull(comparison);
+    }
+    num_characters = length.GetValue<int64_t>();
+    if (num_characters < 0 ||
+        num_characters > std::numeric_limits<uint32_t>::max()) {
+      return nullptr;
+    }
+  } else {
+    // s[x:y] -> array_slice(s, x, y)
+    D_ASSERT(function_name == "array_slice" || function_name == "list_slice");
+    D_ASSERT(children.size() == 3);
+    if (children[2]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
+      return nullptr;
+    }
 
-		auto &begin = children[1]->Cast<BoundConstantExpression>().GetValue();
-		if (begin.IsNull()) {
-			return RewriteAsNull(comparison);
-		}
-		if (begin.type().id() != LogicalTypeId::LIST) {
-			// s[0:] == s[1:]
-			const auto begin_index = begin.GetValue<int64_t>();
-			if (begin_index != 0 && begin_index != 1) {
-				return nullptr;
-			}
-		}
+    auto& begin = downCast<BoundConstantExpression>(*children[1]).GetValue();
+    if (begin.IsNull()) {
+      return RewriteAsNull(comparison);
+    }
+    if (begin.type().id() != LogicalTypeId::LIST) {
+      // s[0:] == s[1:]
+      const auto begin_index = begin.GetValue<int64_t>();
+      if (begin_index != 0 && begin_index != 1) {
+        return nullptr;
+      }
+    }
 
-		auto &end = children[2]->Cast<BoundConstantExpression>().GetValue();
-		if (end.IsNull()) {
-			return RewriteAsNull(comparison);
-		}
-		if (end.type().id() == LogicalTypeId::LIST) {
-			return RewriteAsEquality(std::move(children[0]), constant.GetValue());
-		}
-		num_characters = end.GetValue<int64_t>();
-		if (num_characters < 0) {
-			return nullptr;
-		}
-	}
+    auto& end = downCast<BoundConstantExpression>(*children[2]).GetValue();
+    if (end.IsNull()) {
+      return RewriteAsNull(comparison);
+    }
+    if (end.type().id() == LogicalTypeId::LIST) {
+      return RewriteAsEquality(std::move(children[0]), constant.GetValue());
+    }
+    num_characters = end.GetValue<int64_t>();
+    if (num_characters < 0) {
+      return nullptr;
+    }
+  }
 
-	const auto constant_str = StringValue::Get(constant.GetValue());
-	const auto constant_length =
-	    Length<string_t, int64_t>(string_t(constant_str.c_str(), NumericCast<uint32_t>(constant_str.size())));
+  const auto constant_str = StringValue::Get(constant.GetValue());
+  const auto constant_length = Length<string_t, int64_t>(
+    string_t(constant_str.c_str(), NumericCast<uint32_t>(constant_str.size())));
 
-	// The constant is longer than the extracted prefix, so the comparison can only be FALSE
-	if (constant_length > num_characters) {
-		return ExpressionRewriter::ConstantOrNull(GetContext(), std::move(children[0]), Value::BOOLEAN(false));
-	}
+  // The constant is longer than the extracted prefix, so the comparison can
+  // only be FALSE
+  if (constant_length > num_characters) {
+    return ExpressionRewriter::ConstantOrNull(
+      GetContext(), std::move(children[0]), Value::BOOLEAN(false));
+  }
 
-	// A prefix extraction can only return fewer than n characters if it returns the entire string.
-	if (constant_length < num_characters) {
-		return RewriteAsEquality(std::move(children[0]), constant.GetValue());
-	}
+  // A prefix extraction can only return fewer than n characters if it returns
+  // the entire string.
+  if (constant_length < num_characters) {
+    return RewriteAsEquality(std::move(children[0]), constant.GetValue());
+  }
 
-	// Convert to prefix comparison
-	std::vector<std::unique_ptr<Expression>> prefix_children;
-	prefix_children.emplace_back(std::move(children[0]));
-	prefix_children.emplace_back(std::make_unique<BoundConstantExpression>(constant.GetValue()));
-	return BindBuiltinScalarFunction(GetContext(), PrefixFun::Name, std::move(prefix_children));
+  // Convert to prefix comparison
+  std::vector<std::unique_ptr<Expression>> prefix_children;
+  prefix_children.emplace_back(std::move(children[0]));
+  prefix_children.emplace_back(
+    std::make_unique<BoundConstantExpression>(constant.GetValue()));
+  return BindBuiltinScalarFunction(GetContext(), PrefixFun::Name,
+                                   std::move(prefix_children));
 }
 
-std::unique_ptr<Expression> InstrPrefixRule::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
-                                              bool &changes_made, bool is_root) {
-	auto &func = bindings[1].get().Cast<BoundFunctionExpression>();
-	auto &needle = bindings[3].get().Cast<BoundConstantExpression>();
-	auto &position = bindings[4].get().Cast<BoundConstantExpression>();
+std::unique_ptr<Expression> InstrPrefixRule::Apply(
+  LogicalOperator& op,
+  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
+  bool is_root) {
+  auto& func = downCast<BoundFunctionExpression>(bindings[1].get());
+  auto& needle = downCast<BoundConstantExpression>(bindings[3].get());
+  auto& position = downCast<BoundConstantExpression>(bindings[4].get());
 
-	// If requested position is 1, rewrite as prefix comparison.
-	if (position.GetValue().IsNull() || position.GetValue().GetValue<int64_t>() != 1) {
-		return nullptr;
-	}
+  // If requested position is 1, rewrite as prefix comparison.
+  if (position.GetValue().IsNull() ||
+      position.GetValue().GetValue<int64_t>() != 1) {
+    return nullptr;
+  }
 
-	auto &children = func.GetChildrenMutable();
-	D_ASSERT(children.size() == 2);
-	std::vector<std::unique_ptr<Expression>> prefix_children;
-	prefix_children.emplace_back(std::move(children[0]));
-	prefix_children.emplace_back(std::make_unique<BoundConstantExpression>(needle.GetValue()));
-	return BindBuiltinScalarFunction(GetContext(), PrefixFun::Name, std::move(prefix_children));
+  auto& children = func.GetChildrenMutable();
+  D_ASSERT(children.size() == 2);
+  std::vector<std::unique_ptr<Expression>> prefix_children;
+  prefix_children.emplace_back(std::move(children[0]));
+  prefix_children.emplace_back(
+    std::make_unique<BoundConstantExpression>(needle.GetValue()));
+  return BindBuiltinScalarFunction(GetContext(), PrefixFun::Name,
+                                   std::move(prefix_children));
 }
 
-} // namespace duckdb
+}  // namespace duckdb

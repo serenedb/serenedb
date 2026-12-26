@@ -1,42 +1,51 @@
-#include "iresearch/parser/query_node/copy_query_node.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/parser/parsed_data/copy_info.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/strings/match.h>
+#include "iresearch/parser/query_node/copy_query_node.hpp"
+
+#include <absl/strings/strip.h>
+
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 
-CopyQueryNode::CopyQueryNode(std::unique_ptr<ParseInfo> info_p)
-    : QueryNode(QueryNodeType::COPY_QUERY_NODE), info(irs::utils::downCast<CopyInfo>(std::move(info_p))) {
-}
-
-CopyQueryNode::~CopyQueryNode() = default;
-
 std::string CopyQueryNode::ToString() const {
-	D_ASSERT(info);
-	auto result = info->ToString();
-	if (absl::EndsWith(result, ";")) {
-		result.pop_back();
-	}
-	return result;
+  return std::string{absl::StripSuffix(info->ToString(), ";")};
 }
 
-bool CopyQueryNode::Equals(const QueryNode *other_p) const {
-	if (this == other_p) {
-		return true;
-	}
-	if (!QueryNode::Equals(other_p)) {
-		return false;
-	}
-	auto &other = other_p->Cast<CopyQueryNode>();
-	return info->Equals(*other.info);
+bool CopyQueryNode::Equals(const QueryNode* other) const {
+  return this == other || (QueryNode::Equals(other) &&
+                           info->Equals(*downCast<CopyQueryNode>(*other).info));
 }
 
 std::unique_ptr<QueryNode> CopyQueryNode::Copy() const {
-	auto result = std::make_unique<CopyQueryNode>(info->Copy());
-	CopyProperties(*result);
-	return std::move(result);
+  auto result = std::make_unique<CopyQueryNode>(info->Copy());
+  CopyProperties(*result);
+  return result;
 }
 
-} // namespace duckdb
+void CopyQueryNode::Serialize(Serializer& serializer) const {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG("COPY is not allowed in a stored definition"));
+}
+
+}  // namespace duckdb

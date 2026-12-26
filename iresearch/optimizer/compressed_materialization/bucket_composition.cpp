@@ -21,6 +21,7 @@
 #include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/optimizer/bucket_composition.hpp"
+#include "iresearch/optimizer/matcher/function_matcher.hpp"
 
 #include "iresearch/common/enums/date_part_specifier.hpp"
 #include "iresearch/common/error_data.hpp"
@@ -234,7 +235,7 @@ bool TryGetInteger(const Value &value, int64_t &result) {
 }
 
 std::string_view FunctionName(const Expression &expr) {
-	return expr.Cast<BoundFunctionExpression>().Function().GetName().GetIdentifierName();
+	return PrimaryName(expr.Cast<BoundFunctionExpression>());
 }
 
 std::unique_ptr<Expression> ReplaceColumn(std::unique_ptr<Expression> expr, std::unique_ptr<Expression> &replacement) {
@@ -254,7 +255,7 @@ public:
 	NumericBucketRewrite(ClientContext &context_p, const Expression &expr_p, Expression &column_p)
 	    : context(context_p), expr(expr_p.Copy()), column(column_p), type(expr_p.GetReturnType()),
 	      signed_zero(type.IsFloating() && expr_p.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
-	                  NameIn(FunctionName(expr_p), {"ceil", "ceiling", "trunc", "round"})) {
+	                  NameIn(FunctionName(expr_p), {"ceil", "trunc", "round"})) {
 	}
 
 	idx_t InputIndex() const override {
@@ -406,7 +407,7 @@ bool IsMonotone(const Folder &folder, Expression &expr, optional_ptr<Expression>
 		if (children.size() == 1 && name == "-" && ArithmeticWraps(expr.Cast<BoundFunctionExpression>())) {
 			return false;
 		}
-		if (children.size() == 1 && NameIn(name, {"-", "floor", "ceil", "ceiling", "trunc", "round", "ln", "log",
+		if (children.size() == 1 && NameIn(name, {"-", "floor", "ceil", "trunc", "round", "ln", "log",
 		                                          "log2", "log10", "sqrt", "exp", "cbrt", "sign"})) {
 			return IsMonotone(folder, *children[0], column, columns);
 		}
@@ -426,7 +427,7 @@ bool IntegerValued(const Folder &folder, const Expression &expr) {
 	}
 	auto &children = expr.Cast<BoundFunctionExpression>().GetChildren();
 	const auto &name = FunctionName(expr);
-	if (NameIn(name, {"floor", "ceil", "ceiling", "sign"})) {
+	if (NameIn(name, {"floor", "ceil", "sign"})) {
 		return true;
 	}
 	if (NameIn(name, {"round", "trunc"})) {

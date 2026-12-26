@@ -23,7 +23,7 @@ bool IsConstantExtract(optional_ptr<Expression> parent) {
 		return false;
 	}
 	auto &extract = parent->Cast<BoundFunctionExpression>();
-	auto &name = extract.Function().GetName();
+	const auto name = PrimaryName(extract);
 	return (name == "list_extract" || name == "array_extract") && extract.GetChildren()[1]->IsFoldable();
 }
 
@@ -31,7 +31,7 @@ bool IsConstantExtract(optional_ptr<Expression> parent) {
 
 ListTransformUnrollingRule::ListTransformUnrollingRule() {
 	auto func = std::make_unique<FunctionExpressionMatcher>(
-	    FunctionMatcher {{"list_transform", "array_transform", "list_apply", "array_apply", "apply"},
+	    FunctionMatcher {{"list_transform"},
 	                     {LogicalTypeId::LIST, LogicalTypeId::ANY}});
 	func->policy = SetMatcher::Policy::SOME;
 	root = std::move(func);
@@ -47,7 +47,7 @@ std::unique_ptr<Expression> ListTransformUnrollingRule::Apply(ExpressionRewriter
 	}
 	auto &list = children[0]->Cast<BoundFunctionExpression>();
 	auto &elements = list.GetChildrenMutable();
-	if (list.Function().GetName() != "list_value" || elements.empty() ||
+	if (PrimaryName(list) != "list_value" || elements.empty() ||
 	    (elements.size() != 1 && !IsConstantExtract(rewriter.CurrentParent()))) {
 		return nullptr;
 	}

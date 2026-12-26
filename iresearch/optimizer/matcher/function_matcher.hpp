@@ -21,6 +21,11 @@
 
 namespace duckdb {
 
+class BoundFunctionExpression;
+
+//! The name of the function that an alias such as add stands for, or the function's own name
+std::string_view PrimaryName(const BoundFunctionExpression &function);
+
 //! Matches the overloads of some functions, under any of their names, whose first arguments have the given types,
 //! LogicalTypeId::ANY for any type
 class FunctionMatcher {

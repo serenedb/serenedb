@@ -2,7 +2,7 @@
 
 #include "iresearch/planner/expression/bound_lambda_expression.hpp"
 
-#include "catalog/builtin.h"
+#include "iresearch/optimizer/matcher/function_matcher.hpp"
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/types.hpp"
@@ -23,15 +23,7 @@ bool IsTargetListFunction(const BoundFunctionExpression &expr, std::string_view 
 	if (expr.GetChildren().size() < 2 || expr.GetChildren()[1]->GetExpressionClass() != ExpressionClass::BOUND_LAMBDA) {
 		return false;
 	}
-	if (expr.Function().GetName() == target_name) {
-		D_ASSERT(expr.GetChildren()[0]->GetReturnType().id() == LogicalTypeId::LIST ||
-		         expr.GetChildren()[0]->GetReturnType().id() == LogicalTypeId::SQLNULL);
-		return true;
-	}
-
-	const auto *builtin =
-	    sdb::catalog::Builtins::Get().Find(sdb::catalog::Kind::ScalarFunction, expr.Function().GetName());
-	return builtin && builtin->As<sdb::catalog::ScalarFunctionDefinition>().alias_of == target_name;
+	return PrimaryName(expr) == target_name;
 }
 
 bool IsStructPack(const BoundFunctionExpression &expr) {

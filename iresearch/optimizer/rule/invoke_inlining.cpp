@@ -45,7 +45,7 @@ bool IsConstructor(const Expression &expr) {
 		return false;
 	}
 	auto &function = expr.Cast<BoundFunctionExpression>();
-	auto &name = function.Function().GetName();
+	const auto name = PrimaryName(function);
 	return (name == "list_value" || name == "struct_pack") && !function.GetChildren().empty();
 }
 
@@ -61,7 +61,7 @@ bool IsInvokedConstructor(const Expression &expr) {
 }
 
 bool IsConstantExtract(const BoundFunctionExpression &function) {
-	auto &name = function.Function().GetName();
+	const auto name = PrimaryName(function);
 	return (name == "list_extract" || name == "array_extract" || name == "struct_extract") &&
 	       function.GetChildren()[1]->GetExpressionClass() == ExpressionClass::BOUND_CONSTANT;
 }

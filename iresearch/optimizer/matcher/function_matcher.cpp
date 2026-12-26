@@ -1,6 +1,7 @@
 #include "iresearch/optimizer/matcher/function_matcher.hpp"
 
 #include "catalog/builtin.h"
+#include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
@@ -42,6 +43,16 @@ std::vector<std::string_view> WithAliases(std::span<const std::string_view> name
 }
 
 } // namespace
+
+std::string_view PrimaryName(const BoundFunctionExpression &function) {
+	const std::string_view name = function.Function().GetName().GetIdentifierName();
+	const auto *builtin = sdb::catalog::Builtins::Get().Find(sdb::catalog::Kind::ScalarFunction, name);
+	if (!builtin) {
+		return name;
+	}
+	const std::string_view alias_of = builtin->As<sdb::catalog::ScalarFunctionDefinition>().alias_of;
+	return alias_of.empty() ? name : alias_of;
+}
 
 FunctionMatcher::FunctionMatcher(std::span<const std::string_view> names, std::span<const LogicalTypeId> arguments) {
 	_overloads.emplace_back(WithAliases(names), std::vector(arguments.begin(), arguments.end()));

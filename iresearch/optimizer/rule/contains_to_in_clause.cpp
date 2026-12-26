@@ -9,7 +9,7 @@ namespace duckdb {
 
 ContainsToInClauseRule::ContainsToInClauseRule() {
 	auto func = std::make_unique<FunctionExpressionMatcher>(
-	    FunctionMatcher {{"contains", "list_contains", "list_has", "array_contains", "array_has"},
+	    FunctionMatcher {{"contains", "list_contains"},
 	                     {LogicalTypeId::LIST, LogicalTypeId::ANY}});
 	func->matchers.push_back(std::make_unique<FoldableConstantMatcher>());
 	func->matchers.push_back(std::make_unique<ExpressionMatcher>());

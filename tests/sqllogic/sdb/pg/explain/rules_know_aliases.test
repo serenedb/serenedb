@@ -38,6 +38,31 @@ EXPLAIN (FORMAT compact) SELECT list_element([id, id + 1], 2) AS a, list_extract
 
 
 query
+EXPLAIN (FORMAT compact) SELECT id FROM rka_t WHERE add(id, 1) = 5 AND subtract(id, 1) < 10;
+----
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM rka_t WHERE id + 1 = 5 AND id - 1 < 10;
+----
+
+
+query
+EXPLAIN (FORMAT compact) SELECT add(id, 0) AS a, subtract(id, 0) AS b, multiply(id, 1) AS c, divide(id, 1) AS d, id + 0 AS e FROM rka_t;
+----
+
+
+query
+EXPLAIN (FORMAT compact) SELECT list_apply(list_pack(id), x -> x + 1) AS a, apply([id], x -> x + 1) AS b, list_transform([id], x -> x + 1) AS c FROM rka_t;
+----
+
+
+query
+SELECT add(7, 0) AS a, add(7, 2) AS b, subtract(7, 2) AS c, multiply(7, 0) AS d, divide(7, 2) AS e, divide(7, 0) IS NULL AS f, mod(7, 4) AS g;
+----
+
+
+query
 SELECT count(*) FILTER (WHERE regexp_like(body, 'shipped')) AS shipped, count(*) FILTER (WHERE regexp_like(body, '^order 7', 'i')) AS sevens, sum(datepart('year', d)) = sum(extract(year FROM d)) AS years FROM rka_t;
 ----
 shipped	sevens	years

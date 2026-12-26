@@ -22,7 +22,7 @@ DateTruncSimplificationRule::DateTruncSimplificationRule() {
 	auto op = std::make_unique<ComparisonExpressionMatcher>();
 
 	auto lhs = std::make_unique<FunctionExpressionMatcher>(
-	    FunctionMatcher {{"date_trunc", "datetrunc"}, {LogicalTypeId::VARCHAR, LogicalTypeId::ANY}});
+	    FunctionMatcher {{"date_trunc"}, {LogicalTypeId::VARCHAR, LogicalTypeId::ANY}});
 	lhs->matchers.push_back(std::make_unique<ConstantExpressionMatcher>(NullConstant::Skip));
 	lhs->matchers.push_back(std::make_unique<ExpressionMatcher>());
 	lhs->policy = SetMatcher::Policy::ORDERED;

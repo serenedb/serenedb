@@ -30,7 +30,7 @@ StringPrefixRule::StringPrefixRule() {
 
 	auto func = std::make_unique<FunctionExpressionMatcher>(
 	    FunctionMatcher {{"left", "substring", "substr"}, {LogicalTypeId::VARCHAR, LogicalTypeId::BIGINT}}.Or(
-	        {"array_slice", "list_slice"}, {LogicalTypeId::VARCHAR, LogicalTypeId::ANY, LogicalTypeId::ANY}));
+	        {"list_slice"}, {LogicalTypeId::VARCHAR, LogicalTypeId::ANY, LogicalTypeId::ANY}));
 	func->type = std::make_unique<TypeMatcherId>(LogicalTypeId::VARCHAR);
 
 	func->matchers.push_back(std::make_unique<ExpressionMatcher>());
@@ -53,7 +53,7 @@ InstrPrefixRule::InstrPrefixRule() {
 	op->policy = SetMatcher::Policy::UNORDERED;
 
 	auto func = std::make_unique<FunctionExpressionMatcher>(
-	    FunctionMatcher {{"instr", "position", "strpos"}, {LogicalTypeId::VARCHAR, LogicalTypeId::VARCHAR}});
+	    FunctionMatcher {{"instr"}, {LogicalTypeId::VARCHAR, LogicalTypeId::VARCHAR}});
 	func->type = std::make_unique<TypeMatcherId>(LogicalTypeId::BIGINT);
 	func->matchers.push_back(std::make_unique<ExpressionMatcher>());
 	func->matchers.push_back(std::make_unique<ConstantExpressionMatcher>(NullConstant::Skip));

@@ -36,6 +36,7 @@
 #include "iresearch/common/query_location.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/parser/qualified_name.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -135,10 +136,15 @@ class NameIndex final {
   std::vector<NameMatch> Match(std::span<const std::string_view> names) const;
 
  private:
+  template<typename T>
+  using ByName =
+    irs::containers::FlatHashMap<Identifier, T, IdentifierHashFunction,
+                                 IdentifierEquality>;
+
   void AddFolded(const Identifier& name);
 
-  identifier_map_t<size_t> _positions;
-  identifier_map_t<Identifier> _folded;
+  ByName<size_t> _positions;
+  ByName<Identifier> _folded;
 };
 
 std::vector<Identifier> SpellLike(std::span<const Identifier> known,

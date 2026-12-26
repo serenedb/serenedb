@@ -103,6 +103,25 @@ vrd.vm	vrd.meat	2	n
 vrd.vn	vrd.meat	0	n
 
 
+# A column belongs to its own table, also when another name differs only in case.
+statement ok
+CREATE TABLE vrd."BONE" (id int, len int);
+
+
+statement ok
+CREATE VIEW vrd.vcase AS SELECT x.len FROM vrd."BONE" x CROSS JOIN vrd.bone y;
+
+
+query
+SELECT d.refobjid::regclass::text AS ref, d.refobjsubid
+FROM pg_rewrite r JOIN pg_depend d ON d.classid = 'pg_rewrite'::regclass AND d.objid = r.oid
+WHERE r.ev_class = 'vrd.vcase'::regclass AND d.deptype = 'n' ORDER BY d.refobjsubid;
+----
+ref	refobjsubid
+vrd.bone	0
+vrd."BONE"	2
+
+
 statement ok
 CREATE SEQUENCE vrd.s2;
 
@@ -166,6 +185,46 @@ GROUP BY 1, 2;
 ----
 refclass	deptype	n
 pg_proc	n	1
+
+
+# What names the row type of a table depends on the type, not on the table.
+statement ok
+CREATE VIEW vrd.vrow AS SELECT (ROW(1, 2)::vrd.meat)::text AS r;
+
+
+statement ok
+CREATE VIEW vrd.vcol AS SELECT ROW(1, 2)::vrd.meat AS r;
+
+
+statement ok
+CREATE FUNCTION vrd.herd() RETURNS SETOF vrd.meat LANGUAGE sql AS 'SELECT * FROM vrd.meat';
+
+
+query
+SELECT d.classid::regclass::text AS class,
+       CASE d.classid
+         WHEN 'pg_class'::regclass THEN d.objid::regclass::text
+         WHEN 'pg_proc'::regclass THEN d.objid::regproc::text
+         ELSE (SELECT ev_class::regclass::text FROM pg_rewrite WHERE oid = d.objid)
+       END AS obj,
+       d.objsubid, d.deptype
+FROM pg_depend d
+WHERE d.refclassid = 'pg_type'::regclass AND d.refobjid = 'vrd.meat'::regtype AND d.deptype = 'n'
+ORDER BY 1, 2;
+----
+class	obj	objsubid	deptype
+pg_class	vrd.vcol	1	n
+pg_proc	vrd.herd	0	n
+pg_rewrite	vrd.vcol	0	n
+pg_rewrite	vrd.vrow	0	n
+
+
+query
+SELECT count(*) AS on_table FROM pg_rewrite r JOIN pg_depend d ON d.classid = 'pg_rewrite'::regclass AND d.objid = r.oid
+WHERE r.ev_class = 'vrd.vrow'::regclass AND d.refobjid = 'vrd.meat'::regclass;
+----
+on_table
+0
 
 
 query

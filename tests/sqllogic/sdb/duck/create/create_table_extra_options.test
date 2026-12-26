@@ -74,7 +74,7 @@ CREATE TABLE iceberg_table (
   id int,
   data string,
   category string)
-SORTED BY (date)
+SORTED BY (data)
 WITH (
   location='s3://amzn-s3-demo-bucket/iceberg-folder',
   table_type='ICEBERG',

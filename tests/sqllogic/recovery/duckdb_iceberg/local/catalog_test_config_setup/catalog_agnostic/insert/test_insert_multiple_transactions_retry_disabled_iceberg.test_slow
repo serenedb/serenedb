@@ -30,7 +30,23 @@ CALL set_iceberg_table_properties('my_datalake.default_${__DATABASE__}.multi_tra
 
 connection con1
 statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+connection con1
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+connection con1
+statement ok
 begin
+
+connection con2
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+connection con2
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
 
 connection con2
 statement ok
@@ -52,7 +68,7 @@ connection con2
 statement error
 commit
 ----
-<REGEX>:.*Conflict_409.*
+<REGEX>:.*HTTP 409 \(Conflict\).*
 
 
 query

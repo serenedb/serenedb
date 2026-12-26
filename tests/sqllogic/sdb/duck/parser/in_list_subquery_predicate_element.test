@@ -107,13 +107,13 @@ t
 
 # the parsed expression must keep the inner predicate
 statement ok
-CREATE MACRO m_in() AS false IN (1 IN (SELECT 2))
+CREATE VIEW m_in AS SELECT false IN (1 IN (SELECT 2)) AS v
 
 query
-SELECT macro_definition FROM sdb_functions() WHERE database_name = current_database() AND function_name = 'm_in'
+SELECT definition FROM pg_views WHERE viewname = 'm_in'
 ----
-macro_definition
-(false IN ((1 = ANY(SELECT 2))))
+definition
+SELECT (false IN ((1 = ANY(SELECT 2)))) AS v;
 
 # table reproducer from the issue
 statement ok

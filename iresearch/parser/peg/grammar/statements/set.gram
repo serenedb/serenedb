@@ -1,6 +1,6 @@
 SetStatement <- 'SET' SetAssignmentOrTimeZone
 VariableAssignment <- '$' Identifier ':=' Expression
-SetAssignmentOrTimeZone <- SetSessionCharacteristics / SetScopedSessionAuthorization / SetSessionAuthorization / SetTransactionIsolation / SetRole / SetSchema / StandardAssignment / SetTimeZone
+SetAssignmentOrTimeZone <- SetSessionCharacteristics / SetScopedSessionAuthorization / SetSessionAuthorization / SetTransaction / SetRole / SetSchema / StandardAssignment / SetTimeZone
 
 ResetStatement <- 'RESET' ResetTarget
 ResetTarget <- ResetAll / ResetAliasedSetting / SetVariableOrSetting
@@ -15,8 +15,8 @@ ResetAliasedSetting <- ('TRANSACTION' 'ISOLATION' 'LEVEL') / ('SESSION' 'AUTHORI
 StandardAssignment <- SetVariableOrSetting SetAssignment
 SetVariableOrSetting <- SetVariable / SetSetting
 SetTimeZone <- SettingScope? 'TIME' 'ZONE' ZoneValue
-SetTransactionIsolation <- 'TRANSACTION' 'ISOLATION' 'LEVEL' IsolationLevel
-SetSessionCharacteristics <- 'SESSION' 'CHARACTERISTICS' 'AS' 'TRANSACTION' 'ISOLATION' 'LEVEL' IsolationLevel
+SetTransaction <- 'TRANSACTION' TransactionModes
+SetSessionCharacteristics <- 'SESSION' 'CHARACTERISTICS' 'AS' 'TRANSACTION' TransactionModes
 # PG: SET ROLE / SESSION AUTHORIZATION accept NonReservedWord_or_Sconst or DEFAULT.
 # RoleSpec reuses the Zone* leaf rules (DEFAULT -> DefaultExpression, string /
 # identifier -> string-typed ConstantExpression) so the choice auto-forwards.

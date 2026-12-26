@@ -13,36 +13,42 @@ CREATE DATABASE db2;
 
 connection con1
 statement ok
-CREATE TABLE db2.tbl (i INTEGER, j INTEGER);
+CREATE TABLE db2.public.tbl (i INTEGER, j INTEGER);
 
 connection con1
 statement ok
-INSERT INTO db2.tbl VALUES (1, 2), (3,4);
+INSERT INTO db2.public.tbl VALUES (1, 2), (3,4);
 
 connection con1
 statement ok
 USE db1;
 
-# serened's default schema is public, as in PostgreSQL
+# serened's default search path is the one of PostgreSQL
 connection con1
 query
 SELECT CURRENT_SETTING('search_path');
 ----
-public
+"$user", public
 
 connection con2
 statement ok
 USE db2;
 
 # drop catalog db1, which con1 is using
+# serened refuses to drop a database that a session uses, as PostgreSQL does, so it never goes away under con1
 connection con2
-statement ok
+statement error
 DROP DATABASE db1;
+----
+db error: ERROR: database "db1" is being accessed by other users
+DETAIL: There is 1 other session using the database.
+HINT: Processes: <slt:ignore>.
+
 
 # querying to an attached catalog should work (with non-fully qualified name)
 connection con1
 query rowsort
-FROM db2.tbl;
+FROM db2.public.tbl;
 ----
 1	2
 3	4
@@ -58,17 +64,19 @@ FROM db2.public.tbl;
 # creating a new table in db2 works
 connection con1
 statement ok
-CREATE TABLE db2.tbl2 AS SELECT 42;
+CREATE TABLE db2.public.tbl2 AS SELECT 42;
 
 # error message should say that the table does not exist
 connection con1
-statement error Table with name non_existent_table does not exist!
-FROM db2.non_existent_table;
+statement error relation "db2.public.non_existent_table" does not exist
+FROM db2.public.non_existent_table;
 
 # querying within the detached catalog fails
+# db1 is still there, and it has no tables
 connection con1
-statement error Catalog "db1" does not exist!
+query
 SHOW TABLES;
+----
 
 # swithcing to another catalog should work
 connection con1
@@ -80,4 +88,13 @@ connection con1
 query
 SELECT CURRENT_SETTING('search_path');
 ----
-public
+"$user", public
+
+# no session uses db1 any more
+connection con2
+statement ok
+DROP DATABASE db1;
+
+connection con1
+statement error database "db1" does not exist
+USE db1;

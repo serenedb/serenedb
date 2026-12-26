@@ -1,27 +1,26 @@
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/parser/tableref/column_data_ref.hpp"
 #include "iresearch/planner/operator/logical_column_data_get.hpp"
+#include "iresearch/planner/table_binding.hpp"
 
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
 BoundStatement Binder::Bind(ColumnDataRef &ref) {
-	auto &collection = *ref.collection;
-	auto types = collection.Types();
-
-	BoundStatement result;
-	result.names = std::move(ref.expected_names);
-	result.names.reserve(types.size());
-	for (idx_t i = result.names.size(); i < types.size(); i++) {
-		result.names.emplace_back(absl::StrCat("column", i + 1));
+	auto types = ref.collection->Types();
+	ColumnNames names {.bound = std::move(ref.expected_names)};
+	names.bound.reserve(types.size());
+	for (idx_t i = names.bound.size(); i < types.size(); i++) {
+		names.bound.emplace_back(absl::StrCat("column", i + 1));
 	}
-	result.types = types;
-	auto bind_index = GenerateTableIndex();
-	bind_context.AddGenericBinding(bind_index, ref.alias, result.names, types);
-
-	result.plan =
-	    std::make_unique<LogicalColumnDataGet>(bind_index, std::move(types), std::move(ref.collection));
+	const auto index = GenerateTableIndex();
+	auto binding =
+	    std::make_unique<Binding>(BindingType::BASE, ref.alias, types,
+	                              AliasColumnNames(ref.alias, std::move(names), ref.column_name_alias), index);
+	BoundStatement result {.types = types, .names = binding->GetColumnDisplayNames()};
+	bind_context.AddBinding(std::move(binding));
+	result.plan = std::make_unique<LogicalColumnDataGet>(index, std::move(types), std::move(ref.collection));
 	return result;
 }
 

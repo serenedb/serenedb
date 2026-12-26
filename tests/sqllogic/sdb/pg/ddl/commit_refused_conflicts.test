@@ -30,8 +30,7 @@ connection t1
 statement error
 UPDATE crc_t SET v = 100 WHERE id = 1;
 ----
-db error: ERROR: table "crc_t" was altered by a concurrent transaction
-HINT: Retry the transaction.
+db error: ERROR: could not serialize access due to concurrent update of "crc_t"
 
 
 connection t1
@@ -92,15 +91,14 @@ CREATE TABLE crc_side2 (a INTEGER);
 
 connection t2
 statement ok
-ALTER TABLE crc_t DROP COLUMN c;
+ALTER TABLE crc_t ADD COLUMN d INTEGER;
 
 
 connection t1
 statement error
 INSERT INTO crc_t VALUES (4, 4, 4);
 ----
-db error: ERROR: table "crc_t" was altered by a concurrent transaction
-HINT: Retry the transaction.
+db error: ERROR: could not serialize access due to concurrent update of "crc_t"
 
 
 connection t1

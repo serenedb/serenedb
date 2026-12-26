@@ -17,12 +17,12 @@
 #include "iresearch/execution/operator/csv_scanner/set_columns.hpp"
 #include "iresearch/formats/range_lines.hpp"
 
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace duckdb {
-class InternalAppender;
 class CSVFileScan;
-class CSVRejectsTable;
 struct ReadCSVData;
 struct MultiFileBindData;
 
@@ -57,7 +57,8 @@ public:
 	         const std::string &fixes, std::string_view current_path);
 	CSVError(std::string error_message, CSVErrorType type, LinesPerBoundary error_info);
 	//! Produces error messages for column name -> type mismatch.
-	static CSVError ColumnTypesError(identifier_map_t<idx_t> sql_types_per_column, const std::vector<Identifier> &names);
+	static CSVError ColumnTypesError(const identifier_map_t<idx_t> &sql_types_per_column,
+	                                 const std::vector<Identifier> &names);
 	//! Produces error messages for casting errors
 	static CSVError CastError(const CSVReaderOptions &options, const std::string &column_name, std::string &cast_error,
 	                          idx_t column_idx, std::string &csv_row, LinesPerBoundary error_info, idx_t row_byte_position,
@@ -122,6 +123,12 @@ public:
 	std::string copy_value;
 };
 
+struct RejectedRow {
+	const CSVError *error = nullptr;
+	std::string_view kind;
+	idx_t line = 0;
+};
+
 class CSVErrorHandler {
 public:
 	explicit CSVErrorHandler(bool ignore_errors = false, idx_t reject_tolerance = 0);
@@ -144,8 +151,7 @@ public:
 	void SetIgnoreErrors(bool ignore_errors);
 	idx_t GetSize();
 
-	void FillRejectsTable(InternalAppender &errors_appender, idx_t file_idx, idx_t scan_idx, const CSVFileScan &file,
-	                      CSVRejectsTable &rejects, const std::vector<Identifier> &column_names, idx_t limit);
+	std::vector<RejectedRow> Rejected(idx_t limit);
 
 private:
 	//! Private methods should always be locked by parent method.

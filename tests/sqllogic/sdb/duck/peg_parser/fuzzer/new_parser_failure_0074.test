@@ -58,5 +58,5 @@ statement error Unknown ordered aggregate
 SELECT array_agg(col0) WITHIN GROUP (ORDER BY col0) FILTER (WHERE TRUE) FROM t;
 
 # the ordered-set aggregate renaming only applies to plain aggregates, so the window form fails in the binder (as in 1.5.x)
-statement error Aggregate Function with name percentile_cont does not exist
+statement error function "percentile_cont" does not exist
 SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY col0) OVER () FROM t;

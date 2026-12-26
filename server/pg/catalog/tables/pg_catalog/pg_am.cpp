@@ -31,6 +31,7 @@ constexpr auto kAm = Shape<kPgAmSql, const SystemAccessMethod>(
 
 }  // namespace
 
-SystemTable gPgAm = SystemTableOf<StaticTable<kAm, kSystemAccessMethods>>();
+constinit const SystemTable gPgAm =
+  SystemTableOf<StaticTable<kAm, kSystemAccessMethods>>();
 
 }  // namespace sdb::pg

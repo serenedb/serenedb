@@ -188,7 +188,7 @@ std::optional<idx_t> GroupRuns::Select(DataChunk& groups, idx_t most) {
     for (idx_t word = 0; word < words; word++) {
       runs += UnsafeNumericCast<idx_t>(std::popcount(_bits[word]));
     }
-    if (runs > most) {
+    if (runs > most || runs == count) {
       return std::nullopt;
     }
   }

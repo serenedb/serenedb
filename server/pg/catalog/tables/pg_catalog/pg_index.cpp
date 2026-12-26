@@ -25,10 +25,10 @@
 #include <string>
 #include <vector>
 
-#include "catalog/print.h"
-#include "pg/catalog/tables/tables.h"
-#include "pg/catalog/utils/columns.h"
-#include "pg/catalog/utils/types.h"
+#include "catalog/print.hpp"
+#include "pg/catalog/tables/tables.hpp"
+#include "pg/catalog/utils/columns.hpp"
+#include "pg/catalog/utils/types.hpp"
 
 using sdb::catalog::Constraint;
 using sdb::catalog::Kind;

@@ -30,54 +30,57 @@ namespace duckdb {
 
 static constexpr idx_t LINEAR_SCAN_LIMIT = 32;
 
-bool ListDistinctStrings::TryExecute(DataChunk &args, Vector &result) {
-	auto &input = args.data[0];
-	auto &child_type = ListType::GetChildType(input.GetType());
-	if (child_type.id() != LogicalTypeId::VARCHAR || !StringType::GetCollation(child_type).empty() ||
-	    input.GetVectorType() == VectorType::DICTIONARY_VECTOR) {
-		return false;
-	}
-	StringVector::AddHeapReference(ListVector::GetChildMutable(result), ListVector::GetChild(input));
-	auto lists = input.Values<VectorListType<string_t>>();
-	auto writer = FlatVector::Writer<VectorListType<string_t>>(result, args.size());
-	std::vector<string_t> seen;
-	string_set_t seen_set;
-	for (idx_t row = 0; row < args.size(); row++) {
-		auto entry = lists[row];
-		if (!entry.IsValid()) {
-			writer.WriteNull();
-			continue;
-		}
-		auto list = writer.WriteDynamicList();
-		const auto length = entry.GetListLength();
-		const bool linear = length <= LINEAR_SCAN_LIMIT;
-		seen.clear();
-		seen_set.clear();
-		for (idx_t i = 0; i < length; i++) {
-			auto element = entry.GetChildValue(i);
-			if (!element.IsValid()) {
-				continue;
-			}
-			auto value = element.GetValue();
-			if (linear) {
-				bool duplicate = false;
-				for (auto &previous : seen) {
-					if (previous == value) {
-						duplicate = true;
-						break;
-					}
-				}
-				if (duplicate) {
-					continue;
-				}
-				seen.push_back(value);
-			} else if (!seen_set.insert(value).second) {
-				continue;
-			}
-			list.WriteElement().WriteStringRef(value);
-		}
-	}
-	return true;
+bool ListDistinctStrings::TryExecute(DataChunk& args, Vector& result) {
+  auto& input = args.data[0];
+  auto& child_type = ListType::GetChildType(input.GetType());
+  if (child_type.id() != LogicalTypeId::VARCHAR ||
+      !StringType::GetCollation(child_type).empty() ||
+      input.GetVectorType() == VectorType::DICTIONARY_VECTOR) {
+    return false;
+  }
+  StringVector::AddHeapReference(ListVector::GetChildMutable(result),
+                                 ListVector::GetChild(input));
+  auto lists = input.Values<VectorListType<string_t>>();
+  auto writer =
+    FlatVector::Writer<VectorListType<string_t>>(result, args.size());
+  std::vector<string_t> seen;
+  string_set_t seen_set;
+  for (idx_t row = 0; row < args.size(); row++) {
+    auto entry = lists[row];
+    if (!entry.IsValid()) {
+      writer.WriteNull();
+      continue;
+    }
+    auto list = writer.WriteDynamicList();
+    const auto length = entry.GetListLength();
+    const bool linear = length <= LINEAR_SCAN_LIMIT;
+    seen.clear();
+    seen_set.clear();
+    for (idx_t i = 0; i < length; i++) {
+      auto element = entry.GetChildValue(i);
+      if (!element.IsValid()) {
+        continue;
+      }
+      auto value = element.GetValue();
+      if (linear) {
+        bool duplicate = false;
+        for (auto& previous : seen) {
+          if (previous == value) {
+            duplicate = true;
+            break;
+          }
+        }
+        if (duplicate) {
+          continue;
+        }
+        seen.push_back(value);
+      } else if (!seen_set.insert(value).second) {
+        continue;
+      }
+      list.WriteElement().WriteStringRef(value);
+    }
+  }
+  return true;
 }
 
-} // namespace duckdb
+}  // namespace duckdb

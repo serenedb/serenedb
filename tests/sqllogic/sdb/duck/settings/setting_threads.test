@@ -15,7 +15,8 @@ SET threads TO '-1'
 statement error
 SET threads TO 'blabla'
 ----
-<REGEX>:.*Failed to cast value.*
+db error: ERROR: invalid value for parameter "threads": "blabla"
+HINT: The parameter has the type BIGINT.
 
 
 statement error

@@ -6,7 +6,7 @@ db error: ERROR: parameter "row_security" requires a Boolean value
 
 
 statement error
-SET LOCAL check_function_bodies = 2;
+SET LOCAL check_function_bodies = 'perhaps';
 ----
 db error: ERROR: parameter "check_function_bodies" requires a Boolean value
 

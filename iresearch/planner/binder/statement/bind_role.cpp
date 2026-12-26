@@ -166,8 +166,8 @@ std::string CheckedName(ClientContext& context, const RoleAccess& role,
 void CheckValue(ClientContext& context, std::string_view name,
                 std::string_view value) {
   if (const auto* option = RuntimeConfig::GetOptionByName(name)) {
-    static_cast<void>(
-      Value{std::string{value}}.CastAs(context, option->type));
+    static_cast<void>(Settings::ValueOf(context, option->name, option->type,
+                                        Value{std::string{value}}));
   }
 }
 

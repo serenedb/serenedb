@@ -1432,7 +1432,7 @@ JsonRecordResult JsonScan::DirectProperties(simdjson::ondemand::value &value, id
 			return JsonRecordResult::DECODED;
 		}
 		if (pass == JsonDirectPass::OTHERS || !transform_options.strict_cast) {
-			return ValidateJSONValue(value) ? JsonRecordResult::SYNTAX : JsonRecordResult::DECODED;
+			return decoder.Accepts(value) ? JsonRecordResult::DECODED : JsonRecordResult::SYNTAX;
 		}
 		decoder.FailExpected("OBJECT", value);
 		return DecodeStatus(decoder.Failure());

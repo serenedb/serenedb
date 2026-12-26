@@ -21,7 +21,8 @@
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
-#include "iresearch/utils/merge_slot.hpp"
+#include "iresearch/utils/pairwise_merge.hpp"
+#include "iresearch/utils/weighted_part.hpp"
 
 namespace duckdb {
 
@@ -106,8 +107,9 @@ PhysicalPerfectHashAggregate::CreateHT(Allocator& allocator,
 //===--------------------------------------------------------------------===//
 class PerfectHashAggregateGlobalState : public GlobalSinkState {
  public:
+  irs::PairwiseMerge<irs::WeightedPart<PerfectAggregateHashTable>> merge;
   //! The global aggregate hash table
-  irs::MergeSlot<PerfectAggregateHashTable> ht;
+  std::unique_ptr<PerfectAggregateHashTable> ht;
 };
 
 class PerfectHashAggregateLocalState : public LocalSinkState {
@@ -191,7 +193,8 @@ SinkCombineResultType PhysicalPerfectHashAggregate::Combine(
     return SinkCombineResultType::FINISHED;
   }
 
-  gstate.ht.Add(std::move(lstate.ht));
+  gstate.merge.Add({std::move(lstate.ht)},
+                   irs::WeightedPart<PerfectAggregateHashTable>::Merge);
 
   return SinkCombineResultType::FINISHED;
 }
@@ -203,8 +206,9 @@ SinkFinalizeType PhysicalPerfectHashAggregate::Finalize(
   Pipeline& pipeline, Event& event, ClientContext& context,
   OperatorSinkFinalizeInput& input) const {
   auto& gstate = input.global_state.Cast<PerfectHashAggregateGlobalState>();
+  gstate.ht = gstate.merge.Take().value;
   if (!gstate.ht) {
-    gstate.ht.Add(CreateHT(Allocator::Get(context), context));
+    gstate.ht = CreateHT(Allocator::Get(context), context);
   }
   return SinkFinalizeType::READY;
 }

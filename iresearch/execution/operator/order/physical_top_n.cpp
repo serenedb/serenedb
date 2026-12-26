@@ -25,7 +25,8 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/planner/filter/table_filter_function_helpers.hpp"
-#include "iresearch/utils/merge_slot.hpp"
+#include "iresearch/utils/pairwise_merge.hpp"
+#include "iresearch/utils/weighted_part.hpp"
 #include "pdqsort.h"
 
 namespace duckdb {
@@ -586,10 +587,12 @@ class TopNGlobalSinkState : public GlobalSinkState {
                      op.dynamic_filter) {
     // no other heap has more rows, so this one takes them in: one thread keeps
     // the order of equal keys
-    heap.Add(CreateTopNHeap(context, op), op.limit + op.offset);
+    merge.Add({CreateTopNHeap(context, op), op.limit + op.offset},
+              irs::WeightedPart<TopNHeap>::Merge);
   }
 
-  irs::MergeSlot<TopNHeap> heap;
+  irs::PairwiseMerge<irs::WeightedPart<TopNHeap>> merge;
+  std::unique_ptr<TopNHeap> heap;
   SortKeyBoundary boundary_value;
 };
 
@@ -636,7 +639,8 @@ SinkCombineResultType PhysicalTopN::Combine(
   auto& lstate = input.local_state.Cast<TopNLocalSinkState>();
 
   const auto rows = lstate.heap->Count();
-  gstate.heap.Add(std::move(lstate.heap), rows);
+  gstate.merge.Add({std::move(lstate.heap), rows},
+                   irs::WeightedPart<TopNHeap>::Merge);
 
   return SinkCombineResultType::FINISHED;
 }
@@ -649,6 +653,7 @@ SinkFinalizeType PhysicalTopN::Finalize(
   OperatorSinkFinalizeInput& input) const {
   auto& gstate = input.global_state.Cast<TopNGlobalSinkState>();
   // global finalize: compute the final top N
+  gstate.heap = gstate.merge.Take().value;
   gstate.heap->Finalize();
   return SinkFinalizeType::READY;
 }

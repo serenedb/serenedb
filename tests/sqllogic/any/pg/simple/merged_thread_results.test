@@ -216,3 +216,45 @@ SELECT (SELECT count(*) FROM (SELECT i FROM spread LIMIT 300000 OFFSET 200000) A
 ----
 inside	over_the_end	behind
 300000	100000	0
+
+
+query
+SELECT count(*) AS n, count(DISTINCT small) AS kinds FROM (SELECT DISTINCT small FROM spread LIMIT 5) AS picked;
+----
+n	kinds
+5	5
+
+
+query
+SELECT count(*) AS n, min(small) AS low, max(small) AS high FROM (SELECT DISTINCT small FROM spread LIMIT 100) AS picked;
+----
+n	low	high
+7	0	6
+
+
+query
+SELECT count(*) AS n, sum(i)::BIGINT AS total FROM (SELECT DISTINCT i FROM spread WHERE i % 60000 = 0 LIMIT 100) AS picked;
+----
+n	total
+10	3300000
+
+
+query
+SELECT count(*) AS n, count(DISTINCT i) AS kinds FROM (SELECT DISTINCT i FROM spread WHERE i % 60000 = 0 LIMIT 6 OFFSET 2) AS picked;
+----
+n	kinds
+6	6
+
+
+query
+SELECT count(*) AS n FROM (SELECT DISTINCT small, gaps FROM spread WHERE i < 0 LIMIT 5) AS picked;
+----
+n
+0
+
+
+query
+SELECT count(*) AS n FROM (SELECT DISTINCT small FROM spread LIMIT 0) AS picked;
+----
+n
+0

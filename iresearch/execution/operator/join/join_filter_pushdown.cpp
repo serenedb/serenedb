@@ -217,8 +217,7 @@ void JoinFilterPushdownInfo::Sink(DataChunk& chunk,
 
 void JoinFilterPushdownInfo::Combine(JoinFilterGlobalState& gstate,
                                      JoinFilterLocalState& lstate) const {
-  gstate.global_aggregate_state->combined.Add(
-    std::move(lstate.local_aggregate_state->state));
+  gstate.global_aggregate_state->Combine(*lstate.local_aggregate_state);
 }
 
 static idx_t InFilterMaxBuildScanCount(idx_t dynamic_or_filter_threshold) {

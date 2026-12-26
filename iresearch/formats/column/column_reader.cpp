@@ -616,11 +616,6 @@ duckdb::idx_t ColumnReader::ScanVector(ScanState& s, duckdb::Vector& result,
       }
       s.st.offset_in_column += scan_count;
       remaining -= scan_count;
-      const auto rows = result_offset + scan_count;
-      if (result_offset != base_result_offset && result.size() != 0 &&
-          result.size() < rows) {
-        duckdb::FlatVector::SetSize(result, rows);
-      }
     }
     if (remaining > 0) {
       if (!NextSegment(s.window)) {
@@ -960,6 +955,7 @@ void ColumnReader::GatherDense(ScanState& s, uint64_t anchor,
     return;
   }
   ColumnReader::ScanCount(s, out, span, 0);
+  duckdb::FlatVector::SetSize(out, span);
   out.Slice(sel, hits);
 }
 

@@ -39,7 +39,8 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/temporary_memory_manager.hpp"
-#include "iresearch/utils/merge_slot.hpp"
+#include "iresearch/utils/pairwise_merge.hpp"
+#include "iresearch/utils/weighted_part.hpp"
 #include "iresearch/utils/simd.hpp"
 #include "pdqsort.h"
 
@@ -387,7 +388,7 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   //! Uncombined exported data, aligned one-to-one with the partitions of
   //! uncombined_data
   std::vector<std::unique_ptr<ColumnDataCollection>> uncombined_exported_data;
-  irs::MergeSlot<RadixHTSinkData> sink_data;
+  irs::PairwiseMerge<irs::WeightedPart<RadixHTSinkData>> sink_data;
   std::vector<std::unique_ptr<PartitionedTupleData>> spare_data
     ABSL_GUARDED_BY(lock);
   //! Allocators used during the Sink/Finalize
@@ -1572,7 +1573,8 @@ void RadixPartitionedHashTable::Combine(ExecutionContext& context,
       gstate.stored_allocators.back()->AllocationSize();
   }
   gstate.sink_data.Add(
-    std::make_unique<RadixHTSinkData>(std::move(lstate.abandoned_data)));
+    {std::make_unique<RadixHTSinkData>(std::move(lstate.abandoned_data))},
+    irs::WeightedPart<RadixHTSinkData>::Merge);
   if (!lstate.abandoned_exported_data.empty()) {
     const absl::MutexLock guard{gstate.lock};
     if (gstate.uncombined_exported_data.empty()) {
@@ -1612,7 +1614,7 @@ void RadixPartitionedHashTable::Finalize(ClientContext& context,
   const absl::MutexLock guard{gstate.lock};
   D_ASSERT(!gstate.finalized);
 
-  if (const auto sink_data = gstate.sink_data.Take()) {
+  if (const auto sink_data = gstate.sink_data.Take().value) {
     gstate.uncombined_data = std::move(sink_data->data);
     absl::c_move(sink_data->spare_data, std::back_inserter(gstate.spare_data));
   }

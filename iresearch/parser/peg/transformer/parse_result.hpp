@@ -150,7 +150,6 @@ class ParseResult {
   bool AllowsDownCast() const {
     return T::TYPE == ParseResultType::INVALID || type == T::TYPE;
   }
-  [[noreturn]] void ThrowCastError(ParseResultType target) const;
   [[noreturn]] static void ThrowChildIndexError();
   [[noreturn]] static void ThrowEmptyOptionalError();
 

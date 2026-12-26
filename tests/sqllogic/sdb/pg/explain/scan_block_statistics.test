@@ -731,6 +731,20 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
 
 
 query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT turn % 2, min(id), sum(octet_length(note)) FROM sbx_few GROUP BY 1;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    PROJECTION (est=500, rows=2, time=0.000000s) Projections: CAST(#0 AS INTEGER), min(id), sum(octet_length(note))
+      PERFECT_HASH_GROUP_BY (est=500, rows=2, time=0.000000s) Groups: #0; Aggregates: min(#1), sum_no_overflow(#2)
+        PROJECTION (est=1000, rows=1000, time=0.000000s) Projections: CAST((turn % 2) AS TINYINT), id, octet_length(note)
+          TABLE_SCAN (est=1000, rows=1000, time=0.000000s) Table: sbx_few; Projections: turn, id, octet_length(note)
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+
+query
 EXPLAIN (ANALYZE, FORMAT compact) SELECT one, min(id), sum(octet_length(note)) FROM sbx_few GROUP BY one;
 ----
 QUERY PLAN

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/log.h"
+#include "catalog/log.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>

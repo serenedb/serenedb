@@ -27,7 +27,7 @@
 #include <string_view>
 #include <utility>
 
-#include "catalog/secret.h"
+#include "catalog/secret.hpp"
 #include "iresearch/main/secret/secret.hpp"
 
 namespace duckdb {

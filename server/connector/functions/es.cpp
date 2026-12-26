@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/es.h"
+#include "connector/functions/es.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/functional/function_ref.h>
@@ -67,18 +67,18 @@
 #include <optional>
 #include <string_view>
 
-#include "catalog/definition.h"
-#include "catalog/lookup.h"
-#include "catalog/relation.h"
-#include "catalog/rights.h"
-#include "catalog/view.h"
-#include "connector/common.h"
-#include "connector/table_columns.h"
-#include "pg/catalog/utils/lookup.h"
-#include "pg/connection_context.h"
-#include "search/index_form.h"
-#include "search/store.h"
-#include "server/utils/simdjson_sink.h"
+#include "catalog/definition.hpp"
+#include "catalog/lookup.hpp"
+#include "catalog/relation.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/view.hpp"
+#include "connector/common.hpp"
+#include "connector/table_columns.hpp"
+#include "pg/catalog/utils/lookup.hpp"
+#include "pg/connection_context.hpp"
+#include "search/index_form.hpp"
+#include "search/store.hpp"
+#include "server/utils/simdjson_sink.hpp"
 
 namespace sdb::connector {
 namespace {

@@ -27,11 +27,11 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/oid.h"
-#include "catalog/rights.h"
-#include "catalog/session.h"
-#include "catalog/source.h"
-#include "catalog/statement/role.h"
+#include "catalog/oid.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/session.hpp"
+#include "catalog/source.hpp"
+#include "catalog/statement/role.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/settings.hpp"
@@ -40,8 +40,8 @@
 #include "iresearch/planner/binder/statement/ddl.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "network/credentials.h"
-#include "query/config.h"
+#include "network/credentials.hpp"
+#include "query/config.hpp"
 
 namespace duckdb {
 
@@ -166,8 +166,7 @@ std::string CheckedName(ClientContext& context, const RoleAccess& role,
 void CheckValue(ClientContext& context, std::string_view name,
                 std::string_view value) {
   if (const auto* option = RuntimeConfig::GetOptionByName(name)) {
-    static_cast<void>(
-      Value{std::string{value}}.CastAs(context, option->type));
+    static_cast<void>(Value{std::string{value}}.CastAs(context, option->type));
   }
 }
 
@@ -177,10 +176,9 @@ void ResetAll(const Change& change, SettingsChange& settings) {
     return;
   }
   for (const auto& [name, value] : now->values) {
-    if (Settings::MayChange(
-          change.Role(),
-          Settings::GetAccess(name).value_or(SettingAccess{}),
-          SetScope::SESSION)) {
+    if (Settings::MayChange(change.Role(),
+                            Settings::GetAccess(name).value_or(SettingAccess{}),
+                            SetScope::SESSION)) {
       settings.reset.push_back(name);
     }
   }
@@ -210,32 +208,31 @@ BoundStatement BindCreateRole(Binder& binder, CreateRoleInfo& info) {
   Writes(binder, oid);
   return BindChange(
     binder, kCommand,
-    [header = NewHeader(checked, Kind::Role, oid, 0,
-                        std::string{info.name.name}),
+    [header =
+       NewHeader(checked, Kind::Role, oid, 0, std::string{info.name.name}),
      attributes = info.attributes, on_conflict = info.on_conflict,
      in_roles = OidsOf(binder, info.in_roles),
      members = OidsOf(binder, info.members),
      admins = OidsOf(binder, info.admins)](Change& change) {
-      const auto* made = Create(
-        change, {
-                  .object = {.header = header,
-                             .definition = Defined(change, header.name, {},
-                                                   attributes)},
-                  .on_conflict = on_conflict,
-                });
+      const auto* made =
+        Create(change, {
+                         .object = {.header = header,
+                                    .definition = Defined(change, header.name,
+                                                          {}, attributes)},
+                         .on_conflict = on_conflict,
+                       });
       if (!made) {
         return;
       }
       const auto grant = [&](const Object& role, const Object& member,
                              bool admin) {
-        ChangeMembership(
-          change,
-          {
-            .role = role,
-            .member = member,
-            .grantor = GrantorOfMembership(change, role, nullptr, false),
-            .admin = admin,
-          });
+        ChangeMembership(change, {
+                                   .role = role,
+                                   .member = member,
+                                   .grantor = GrantorOfMembership(
+                                     change, role, nullptr, false),
+                                   .admin = admin,
+                                 });
       };
       for (const auto role : in_roles) {
         grant(change.Get(role), *made, false);
@@ -265,11 +262,10 @@ BoundStatement BindAlterRole(Binder& binder, AlterRoleInfo& info) {
   }
   Writes(binder, oid);
   return BindChange(
-    binder, "ALTER_ROLE",
-    [oid, attributes = info.attributes](Change& change) {
+    binder, "ALTER_ROLE", [oid, attributes = info.attributes](Change& change) {
       const auto& now = change.Get(oid);
-      change.Put(now, Defined(change, now.header.name,
-                              now.As<RoleDefinition>(), attributes));
+      change.Put(now, Defined(change, now.header.name, now.As<RoleDefinition>(),
+                              attributes));
       if (Has(attributes.clear, sdb::catalog::RoleOption::Superuser)) {
         CheckServersOf(change, oid);
       }
@@ -290,12 +286,12 @@ BoundStatement BindAlterSettings(Binder& binder, AlterSettingsInfo& info) {
   if (!info.database.empty()) {
     const ObjectName name{QualifiedName{info.database}};
     settings.database =
-      FindTarget(binder, {
-                           .type = ObjectType::Database,
-                           .name = name,
-                           .use = info.role.empty() ? AclMode::Own
-                                                    : AclMode::NoRights,
-                         })
+      FindTarget(binder,
+                 {
+                   .type = ObjectType::Database,
+                   .name = name,
+                   .use = info.role.empty() ? AclMode::Own : AclMode::NoRights,
+                 })
         .object->header.oid;
     if (sdb::catalog::IsSession(settings.database)) {
       THROW_SQL_ERROR(
@@ -402,11 +398,10 @@ BoundStatement BindAlterOwned(Binder& binder, AlterOwnedInfo& info) {
   }
   Writes(binder, sdb::catalog::kBootstrapRole);
   if (!info.new_owner) {
-    return BindChange(binder, "DROP_OWNED",
-                      [roles = std::move(roles), database,
-                       cascade = info.cascade](Change& change) {
-                        DropOwned(change, roles, database, cascade);
-                      });
+    return BindChange(
+      binder, "DROP_OWNED",
+      [roles = std::move(roles), database, cascade = info.cascade](
+        Change& change) { DropOwned(change, roles, database, cascade); });
   }
   const auto& new_owner = *FindRole(binder, *info.new_owner);
   Check(view, caller, new_owner, AclMode::SetRole).Require();

@@ -20,13 +20,13 @@
 
 #include <utility>
 
-#include "catalog/definition.h"
-#include "catalog/lookup.h"
-#include "catalog/object.h"
-#include "catalog/rights.h"
-#include "catalog/sequence.h"
-#include "catalog/session.h"
-#include "catalog/transaction.h"
+#include "catalog/definition.hpp"
+#include "catalog/lookup.hpp"
+#include "catalog/object.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/sequence.hpp"
+#include "catalog/session.hpp"
+#include "catalog/transaction.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/function/scalar/sequence_functions.hpp"
@@ -153,9 +153,9 @@ std::unique_ptr<FunctionLocalState> Init(ExpressionState& state,
     .Require();
   if (Op::kWrites && context.Transaction().ReadOnly() &&
       !catalog::IsSession(sequence.header.oid)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_READ_ONLY_SQL_TRANSACTION),
-                    ERR_MSG("cannot execute ", Op::kName,
-                            "() in a read-only transaction"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_READ_ONLY_SQL_TRANSACTION),
+      ERR_MSG("cannot execute ", Op::kName, "() in a read-only transaction"));
   }
   return std::make_unique<SequenceState>(context, sequence);
 }
@@ -177,8 +177,7 @@ void ExecuteNext(DataChunk& args, ExpressionState& state, Vector& result) {
   }
   const auto count = args.size();
   auto writer = FlatVector::Writer<int64_t>(result, count);
-  const auto& definition =
-    sequence->sequence.As<catalog::SequenceDefinition>();
+  const auto& definition = sequence->sequence.As<catalog::SequenceDefinition>();
   if (count == 1 || definition.cycle) {
     for (idx_t i = 0; i < count; ++i) {
       writer.WriteValue(

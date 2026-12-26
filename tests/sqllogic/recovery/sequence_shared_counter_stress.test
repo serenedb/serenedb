@@ -159,9 +159,17 @@ statement count 100
 INSERT INTO scs_ids SELECT nextval('scs_seq_renamed'), 'after restart' FROM generate_series(1, 100);
 
 
+# The restarted sequence can give the numbers of these rows again.
 connection w1
-statement ok
+statement error
 COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "scs_seq_renamed"
+
+
+connection w1
+statement count 1000
+INSERT INTO scs_ids SELECT nextval('scs_seq_renamed'), 'w1 again' FROM generate_series(1, 1000);
 
 
 connection w2
@@ -174,7 +182,7 @@ query
 SELECT nextval('scs_seq_renamed') AS n;
 ----
 n
-2000100
+2001100
 
 
 connection default
@@ -197,20 +205,20 @@ query
 SELECT count(*) AS n, count(DISTINCT id) AS d, max(id) AS m FROM scs_ids;
 ----
 n	d	m
-601100	601100	2000099
+601100	601100	2001099
 
 
 connection after_crash
 query
-SELECT min(id) AS lo, max(id) AS hi FROM scs_ids WHERE src = 'w1 pending';
+SELECT src, min(id) AS lo, max(id) AS hi FROM scs_ids WHERE src LIKE 'w1 %' GROUP BY src;
 ----
-lo	hi
-900003	901002
+src	lo	hi
+w1 again	2000100	2001099
 
 
 connection after_crash
 query
-SELECT nextval('scs_seq_renamed') > 2000099 AS above, obj_description('scs_seq_renamed'::regclass) AS c;
+SELECT nextval('scs_seq_renamed') > 2001099 AS above, obj_description('scs_seq_renamed'::regclass) AS c;
 ----
 above	c
 t	two

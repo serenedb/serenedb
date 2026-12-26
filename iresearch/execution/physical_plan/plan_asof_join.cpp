@@ -1,4 +1,3 @@
-#include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
 #include "iresearch/execution/operator/aggregate/physical_streaming_window.hpp"
@@ -13,8 +12,6 @@
 #include "iresearch/function/window/rows_functions.hpp"
 #include "iresearch/function/window/value_functions.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/function/function_binder.hpp"
-#include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
@@ -118,10 +115,8 @@ optional_ptr<PhysicalOperator> PhysicalPlanGenerator::PlanAsOfLoopJoin(LogicalCo
 		join_op.conditions.emplace_back(std::move(predicate));
 	}
 
-	auto binder = Binder::CreateBinder(context);
-	FunctionBinder function_binder(*binder);
 	auto asof_idx = op.conditions.size();
-	std::string arg_min_max;
+	Identifier arg_min_max;
 	for (idx_t i = 0; i < op.conditions.size(); ++i) {
 		const auto &cond = op.conditions[i];
 		if (!cond.IsComparison()) {
@@ -179,14 +174,6 @@ optional_ptr<PhysicalOperator> PhysicalPlanGenerator::PlanAsOfLoopJoin(LogicalCo
 		return nullptr;
 	}
 
-	auto arg_min_max_func = Catalog::GetBuiltinEntry(context, CatalogType::SCALAR_FUNCTION_ENTRY,
-	                                                 Identifier(arg_min_max), OnEntryNotFound::RETURN_NULL);
-	//	Can't find the arg_min/max aggregate we need, so give up before we break anything.
-	if (!arg_min_max_func || arg_min_max_func->type != CatalogType::AGGREGATE_FUNCTION_ENTRY) {
-		return nullptr;
-	}
-	auto &arg_min_max_entry = arg_min_max_func->Cast<AggregateFunctionCatalogEntry>();
-
 	// PhysicalHashAggregate requires that the arguments to aggregate functions be bound references,
 	// so we Project the (shared) ordering argument on the end of the join results.
 	std::vector<std::unique_ptr<Expression>> comp_list;
@@ -240,15 +227,11 @@ optional_ptr<PhysicalOperator> PhysicalPlanGenerator::PlanAsOfLoopJoin(LogicalCo
 			child_types.emplace_back(child->GetReturnType());
 		}
 
-		auto &func = arg_min_max_entry;
-		ErrorData error;
-		auto best_function = function_binder.BindFunction(func.name, func.functions, child_types, error);
-		if (!best_function.IsValid()) {
+		const auto arg_min_max_function = TryGetBuiltinAggregateFunction(context, arg_min_max, child_types);
+		if (!arg_min_max_function) {
 			return nullptr;
 		}
-		const auto &bound_function = func.functions.GetFunctionByOffset(best_function.GetIndex());
-		auto aggr_expr = function_binder.BindAggregateFunction(bound_function, std::move(aggr_children), nullptr,
-		                                                       AggregateType::NON_DISTINCT);
+		auto aggr_expr = arg_min_max_function->Bind(context, std::move(aggr_children));
 		D_ASSERT(col_type == aggr_expr->GetReturnType());
 		if (!HasOnlyReferenceChildren(*aggr_expr)) {
 			return nullptr;

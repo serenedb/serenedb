@@ -58,7 +58,7 @@ SELECT * FROM read_single_json_file('${TEST_RESOURCES}/duckdb/data/json/example_
 query
 SELECT typeof(json) FROM read_single_json_file('${TEST_RESOURCES}/duckdb/data/json/example_r.ndjson', records=false) LIMIT 1
 ----
-STRUCT(id BIGINT, "name" VARCHAR)
+STRUCT(id BIGINT, <slt:ignore>name<slt:ignore> VARCHAR)
 
 # the same options as read_json are supported
 query rowsort

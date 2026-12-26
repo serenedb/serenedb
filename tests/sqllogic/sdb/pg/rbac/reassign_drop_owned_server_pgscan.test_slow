@@ -59,11 +59,16 @@ statement ok
 DROP OWNED BY rdxs_super2;
 
 
+# A server belongs to the instance, like a database. DROP OWNED keeps both.
 query
 SELECT count(*) AS servers FROM pg_foreign_server WHERE srvname = 'rdxs_srv';
 ----
 servers
-0
+1
+
+
+statement ok
+DROP SERVER rdxs_srv;
 
 
 statement ok

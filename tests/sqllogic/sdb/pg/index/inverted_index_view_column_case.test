@@ -1,3 +1,6 @@
+# A view over a file reader may spell its columns in a different case than the
+# file does. Materialising a real column through the index must resolve the
+# view's names the same way.
 control substitution on
 
 
@@ -14,7 +17,7 @@ statement ok
 CREATE TEXT SEARCH DICTIONARY view_column_case_en AS keyword() WITH (frequency, position, norm);
 
 statement ok
-CREATE VIEW view_column_case_v AS SELECT "Timestamp" AS Ts, "Body" AS Body FROM read_parquet('${__TEST_DIR__}/view_column_case.parquet');
+CREATE VIEW view_column_case_v AS SELECT timestamp AS Ts, body AS Body FROM read_parquet('${__TEST_DIR__}/view_column_case.parquet');
 
 statement ok
 CREATE INDEX view_column_case_idx ON view_column_case_v USING inverted ((split_by_non_alpha(Body, case := 'lower')) view_column_case_en) INCLUDE (Ts);
@@ -40,6 +43,8 @@ c
 20
 
 
+# A quoted mixed-case column of the view is a searchable key as well as an
+# included one, and the unquoted name resolves to the same column.
 statement count 10
 COPY (SELECT i AS "AdvEngineID", 'http://example.com/' || i AS "URL" FROM range(1, 11) t(i))
 TO '${__TEST_DIR__}/view_column_case_quoted.parquet' (FORMAT PARQUET);
@@ -61,12 +66,8 @@ statement ok
 CREATE INDEX view_column_case_quoted_included ON view_column_case_quoted_v USING inverted ("AdvEngineID" included());
 
 
-statement error
+statement ok
 CREATE INDEX view_column_case_unquoted_num ON view_column_case_quoted_v USING inverted (AdvEngineID);
-----
-db error: ERROR: Referenced column "advengineid" not found in FROM clause!
-Candidate bindings: "AdvEngineID"
-
 
 
 query
@@ -83,8 +84,8 @@ URL
 http://example.com/7
 
 
-statement error
-SELECT AdvEngineID FROM view_column_case_quoted_num WHERE AdvEngineID = 9;
+query
+SELECT AdvEngineID FROM view_column_case_unquoted_num WHERE AdvEngineID = 9;
 ----
-db error: ERROR: Referenced column "advengineid" not found in FROM clause!
-Candidate bindings: "AdvEngineID"
+AdvEngineID
+9

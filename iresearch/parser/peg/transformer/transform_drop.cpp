@@ -1,258 +1,231 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/parser/parsed_data/drop_info.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
-#include "iresearch/parser/parsed_data/extra_drop_info.hpp"
-#include "iresearch/parser/tableref/basetableref.hpp"
+#include "iresearch/parser/statement/drop_statement.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
+namespace {
 
-std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformDropStatement(PEGTransformer &transformer,
-                                                                       std::unique_ptr<DropStatement> drop_entries,
-                                                                       const std::optional<bool> &drop_behavior) {
-	if (drop_behavior) {
-		if (drop_entries->info->type == CatalogType::SECRET_ENTRY) {
-			throw ParserException("CASCADE and RESTRICT are not supported for DROP SECRET");
-		}
-		drop_entries->info->cascade = *drop_behavior;
-	}
-	return std::move(drop_entries);
+DropInfo Drop(ObjectType type, const std::optional<bool>& if_exists,
+              const std::vector<QualifiedName>& names) {
+  DropInfo info{.type = type};
+  info.objects.reserve(names.size());
+  for (const auto& name : names) {
+    info.objects.push_back(PEGTransformerFactory::NameOf(type, name));
+  }
+  info.if_exists = if_exists.value_or(false);
+  return info;
 }
 
-std::unique_ptr<DropStatement> PEGTransformerFactory::MakeDropStatement(std::unique_ptr<DropInfo> info,
-                                                                   std::vector<QualifiedName> names) {
-	for (auto &name : names) {
-		info->objects.push_back(ObjectReference {std::move(name)});
-	}
-	auto result = std::make_unique<DropStatement>();
-	result->info = std::move(info);
-	return result;
+}  // namespace
+
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformDropStatement(
+  PEGTransformer& transformer, DropInfo info,
+  const std::optional<bool>& cascade) {
+  if (cascade && info.type == ObjectType::Secret) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("CASCADE and RESTRICT are not supported for DROP SECRET"));
+  }
+  info.cascade = cascade.value_or(false);
+  return std::make_unique<DropStatement>(std::move(info));
 }
 
-std::unique_ptr<DropStatement> PEGTransformerFactory::TransformDropTable(PEGTransformer &transformer,
-                                                                    const CatalogType &table_or_view,
-                                                                    const std::optional<bool> &if_exists,
-                                                                    std::vector<std::unique_ptr<BaseTableRef>> base_table_name) {
-	auto info = std::make_unique<DropInfo>();
-	info->type = table_or_view;
-	info->if_not_found = if_exists ? OnEntryNotFound::RETURN_NULL : OnEntryNotFound::THROW_EXCEPTION;
-	std::vector<QualifiedName> names;
-	for (auto &base_table : base_table_name) {
-		names.push_back(base_table->GetQualifiedName());
-	}
-	return MakeDropStatement(std::move(info), std::move(names));
+DropInfo PEGTransformerFactory::TransformDropTable(
+  PEGTransformer& transformer, const ObjectType& type,
+  const std::optional<bool>& if_exists,
+  std::vector<std::unique_ptr<BaseTableRef>> tables) {
+  std::vector<QualifiedName> names;
+  names.reserve(tables.size());
+  for (const auto& table : tables) {
+    names.push_back(table->GetQualifiedName());
+  }
+  return Drop(type, if_exists, names);
 }
 
-CatalogType PEGTransformerFactory::TransformMaterializedViewEntry(PEGTransformer &transformer) {
-	throw NotImplementedException("Cannot drop MATERIALIZED VIEW yet");
+ObjectType PEGTransformerFactory::TransformTableOrView(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  return ObjectTypeOf(parse_result);
 }
 
-bool PEGTransformerFactory::TransformFunctionTypeMacroKeyword(PEGTransformer &transformer) {
-	return false;
+DropInfo PEGTransformerFactory::TransformDropMacroTable(
+  PEGTransformer& transformer, const std::optional<bool>& if_exists,
+  const std::vector<ObjectName>& macros) {
+  return {.type = ObjectType::TableMacro,
+          .objects = macros,
+          .if_exists = if_exists.value_or(false)};
 }
 
-bool PEGTransformerFactory::TransformFunctionTypeFunction(PEGTransformer &transformer) {
-	return false;
+DropInfo PEGTransformerFactory::TransformDropFunction(
+  PEGTransformer& transformer, const ObjectType& type,
+  const std::optional<bool>& if_exists,
+  const std::vector<ObjectName>& routines) {
+  return {.type = type,
+          .objects = routines,
+          .if_exists = if_exists.value_or(false)};
 }
 
-bool PEGTransformerFactory::TransformFunctionTypeProcedure(PEGTransformer &transformer) {
-	return true;
+ObjectType PEGTransformerFactory::TransformRoutineOrMacro(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  return ObjectTypeOf(parse_result);
 }
 
-bool PEGTransformerFactory::TransformFunctionTypeRoutine(PEGTransformer &transformer) {
-	return false;
+DropInfo PEGTransformerFactory::TransformDropSchema(
+  PEGTransformer& transformer, const std::optional<bool>& if_exists,
+  const std::vector<QualifiedName>& names) {
+  return Drop(ObjectType::Schema, if_exists, names);
 }
 
-static void AddDroppedRoutines(PEGTransformer &transformer, ListParseResult &drop, DropInfo &info) {
-	info.if_not_found =
-	    drop.Child<OptionalParseResult>(1).HasResult() ? OnEntryNotFound::RETURN_NULL : OnEntryNotFound::THROW_EXCEPTION;
-	for (auto &routine : PEGTransformerFactory::ExtractParseResultsFromList(drop.GetChild(2))) {
-		info.objects.push_back(PEGTransformerFactory::TransformRoutineReference(transformer, routine));
-	}
+DropInfo PEGTransformerFactory::TransformDropIndex(
+  PEGTransformer& transformer, const std::optional<bool>& if_exists,
+  const std::vector<QualifiedName>& names) {
+  return Drop(ObjectType::Index, if_exists, names);
 }
 
-std::unique_ptr<DropStatement> PEGTransformerFactory::TransformDropTableFunction(PEGTransformer &transformer,
-                                                                            ParseResult &parse_result) {
-	auto &list_pr = parse_result.Cast<ListParseResult>();
-	auto result = std::make_unique<DropStatement>();
-	auto &info = *result->info;
-	info.type = CatalogType::TABLE_MACRO_ENTRY;
-	info.is_macro = true;
-	AddDroppedRoutines(transformer, list_pr, info);
-	return result;
+QualifiedName PEGTransformerFactory::TransformQualifiedIndexNameString(
+  PEGTransformer& transformer, const Identifier& name) {
+  return name;
 }
 
-// DropFunction <- FunctionTypeMacro IfExists? List(DropFunctionItem)
-std::unique_ptr<DropStatement> PEGTransformerFactory::TransformDropFunction(PEGTransformer &transformer,
-                                                                       ParseResult &parse_result) {
-	auto &list_pr = parse_result.Cast<ListParseResult>();
-	auto result = std::make_unique<DropStatement>();
-	auto &info = *result->info;
-	info.type = CatalogType::MACRO_ENTRY;
-	// FunctionTypeMacro forwards a bool meaning is_procedure (PROCEDURE vs FUNCTION/MACRO).
-	auto &kind = list_pr.Child<ListParseResult>(0);
-	info.is_procedure = transformer.Transform<bool>(kind);
-	const auto &keyword = kind.Child<ChoiceParseResult>(0).GetResult().Name();
-	info.is_macro = keyword == "FunctionTypeMacroKeyword";
-	info.is_routine = keyword == "FunctionTypeRoutine";
-	AddDroppedRoutines(transformer, list_pr, info);
-	return result;
-}
-
-std::unique_ptr<DropStatement> PEGTransformerFactory::TransformDropSchema(PEGTransformer &transformer,
-                                                                     const std::optional<bool> &if_exists,
-                                                                     const std::vector<QualifiedName> &qualified_name) {
-	auto info = std::make_unique<DropInfo>();
-	info->if_not_found = if_exists ? OnEntryNotFound::RETURN_NULL : OnEntryNotFound::THROW_EXCEPTION;
-	info->type = CatalogType::SCHEMA_ENTRY;
-	return MakeDropStatement(std::move(info), qualified_name);
-}
-
-std::unique_ptr<DropStatement> PEGTransformerFactory::TransformDropIndex(PEGTransformer &transformer,
-                                                                    const std::optional<bool> &if_exists,
-                                                                    const std::vector<QualifiedName> &qualified_index_name) {
-	auto info = std::make_unique<DropInfo>();
-	info->type = CatalogType::INDEX_ENTRY;
-	info->if_not_found = if_exists ? OnEntryNotFound::RETURN_NULL : OnEntryNotFound::THROW_EXCEPTION;
-	return MakeDropStatement(std::move(info), qualified_index_name);
-}
-
-QualifiedName PEGTransformerFactory::TransformQualifiedIndexNameString(PEGTransformer &transformer,
-                                                                       const Identifier &index_name) {
-	QualifiedName result(index_name);
-	return result;
-}
-
-QualifiedName PEGTransformerFactory::TransformSchemaReservedIndex(PEGTransformer &transformer,
-                                                                  const Identifier &schema_qualification,
-                                                                  const Identifier &reserved_index_name) {
-	QualifiedName result({schema_qualification}, reserved_index_name);
-	return result;
+QualifiedName PEGTransformerFactory::TransformSchemaReservedIndex(
+  PEGTransformer& transformer, const Identifier& schema,
+  const Identifier& name) {
+  return QualifiedName::FromParts({schema, name});
 }
 
 QualifiedName PEGTransformerFactory::TransformCatalogReservedSchemaIndex(
-    PEGTransformer &transformer, const Identifier &catalog_qualification,
-    const Identifier &reserved_schema_qualification, const Identifier &reserved_index_name) {
-	QualifiedName result(catalog_qualification, reserved_schema_qualification, reserved_index_name);
-	return result;
+  PEGTransformer& transformer, const Identifier& catalog,
+  const std::vector<Identifier>& schemas, const Identifier& name) {
+  return JoinParts(catalog, schemas, name);
 }
 
-std::unique_ptr<DropStatement>
-PEGTransformerFactory::TransformDropSequence(PEGTransformer &transformer, const std::optional<bool> &if_exists,
-                                             const std::vector<QualifiedName> &qualified_sequence_name) {
-	auto info = std::make_unique<DropInfo>();
-	info->if_not_found = if_exists ? OnEntryNotFound::RETURN_NULL : OnEntryNotFound::THROW_EXCEPTION;
-	info->type = CatalogType::SEQUENCE_ENTRY;
-	return MakeDropStatement(std::move(info), qualified_sequence_name);
+DropInfo PEGTransformerFactory::TransformDropSequence(
+  PEGTransformer& transformer, const std::optional<bool>& if_exists,
+  const std::vector<QualifiedName>& names) {
+  return Drop(ObjectType::Sequence, if_exists, names);
 }
 
-Identifier PEGTransformerFactory::TransformCollationName(PEGTransformer &transformer, const Identifier &identifier) {
-	return identifier;
+DropInfo PEGTransformerFactory::TransformDropCollation(
+  PEGTransformer& transformer, const std::optional<bool>& if_exists,
+  const std::vector<Identifier>& names) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG("Cannot drop collation yet"));
 }
 
-std::unique_ptr<DropStatement> PEGTransformerFactory::TransformDropCollation(PEGTransformer &transformer,
-                                                                        const std::optional<bool> &if_exists,
-                                                                        const std::vector<Identifier> &collation_name) {
-	throw NotImplementedException("Cannot drop collation yet");
-	/*
-	auto result = make_uniq<DropStatement>();
-	auto info = make_uniq<DropInfo>();
-	if (collation_name.size() > 1) {
-	    throw NotImplementedException("Can only drop one object at a time");
-	}
-	auto collation = collation_name[0];
-	info->catalog = INVALID_CATALOG;
-	info->schema = INVALID_SCHEMA;
-	info->name = collation;
-	info->if_not_found = if_exists ? OnEntryNotFound::RETURN_NULL : OnEntryNotFound::THROW_EXCEPTION;
-	info->type = CatalogType::COLLATION_ENTRY;
-	result->info = std::move(info);
-	return result;
-	*/
+DropInfo PEGTransformerFactory::TransformDropType(
+  PEGTransformer& transformer, const ObjectType& type,
+  const std::optional<bool>& if_exists,
+  const std::vector<QualifiedName>& names) {
+  return Drop(type, if_exists, names);
 }
 
-std::unique_ptr<DropStatement> PEGTransformerFactory::TransformDropType(PEGTransformer &transformer,
-                                                                   const std::optional<bool> &if_exists,
-                                                                   const std::vector<QualifiedName> &qualified_type_name) {
-	auto info = std::make_unique<DropInfo>();
-	info->if_not_found = if_exists ? OnEntryNotFound::RETURN_NULL : OnEntryNotFound::THROW_EXCEPTION;
-	info->type = CatalogType::TYPE_ENTRY;
-	return MakeDropStatement(std::move(info), qualified_type_name);
+ObjectType PEGTransformerFactory::TransformTypeOrDomain(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  return ObjectTypeOf(parse_result);
 }
 
-std::unique_ptr<DropStatement> PEGTransformerFactory::TransformDropDomain(PEGTransformer &transformer,
-                                                                     const std::optional<bool> &if_exists,
-                                                                     const std::vector<QualifiedName> &qualified_type_name) {
-	auto result = TransformDropType(transformer, if_exists, qualified_type_name);
-	result->info->is_domain = true;
-	return result;
+DropInfo PEGTransformerFactory::TransformDropNamed(
+  PEGTransformer& transformer, const ObjectType& type,
+  const std::optional<bool>& if_exists,
+  const std::vector<QualifiedName>& names) {
+  return Drop(type, if_exists, names);
 }
 
-bool PEGTransformerFactory::TransformCascadeDropBehavior(PEGTransformer &transformer) {
-	return true;
+ObjectType PEGTransformerFactory::TransformJobOrDictionary(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  return ObjectTypeOf(parse_result);
 }
 
-bool PEGTransformerFactory::TransformRestrictDropBehavior(PEGTransformer &transformer) {
-	return false;
+DropInfo PEGTransformerFactory::TransformDropSecret(
+  PEGTransformer& transformer, const std::optional<bool>& persistent,
+  const std::optional<bool>& if_exists, const Identifier& name) {
+  auto info = Drop(ObjectType::Secret, if_exists, {name});
+  info.persistent = persistent;
+  return info;
 }
 
-bool PEGTransformerFactory::TransformIfExists(PEGTransformer &transformer) {
-	return true;
+DropInfo PEGTransformerFactory::TransformDropTrigger(
+  PEGTransformer& transformer, const std::optional<bool>& if_exists,
+  const Identifier& name, std::unique_ptr<BaseTableRef> table) {
+  auto info = Drop(ObjectType::Trigger, if_exists, {name});
+  info.table = table->GetQualifiedName();
+  return info;
 }
 
-std::unique_ptr<DropStatement> PEGTransformerFactory::TransformDropSecret(PEGTransformer &transformer,
-                                                                     const std::optional<SecretPersistType> &temporary,
-                                                                     const std::optional<bool> &if_exists,
-                                                                     const Identifier &secret_name,
-                                                                     const std::optional<Identifier> &drop_secret_storage) {
-	auto result = std::make_unique<DropStatement>();
-	auto info = std::make_unique<DropInfo>();
-	info->type = CatalogType::SECRET_ENTRY;
-	auto extra_drop_info = std::make_unique<ExtraDropSecretInfo>();
-	if (temporary) {
-		extra_drop_info->persist_mode = *temporary;
-	}
-
-	info->if_not_found = if_exists ? OnEntryNotFound::RETURN_NULL : OnEntryNotFound::THROW_EXCEPTION;
-	info->objects.push_back(ObjectReference {QualifiedName(secret_name)});
-	if (drop_secret_storage) {
-		if (extra_drop_info->persist_mode == SecretPersistType::TEMPORARY) {
-			throw ParserException("Can not combine TEMPORARY with specifying a storage for drop secret");
-		}
-		extra_drop_info->secret_storage = drop_secret_storage->GetIdentifierName();
-	}
-	info->extra_drop_info = std::move(extra_drop_info);
-	result->info = std::move(info);
-	return result;
+DropInfo PEGTransformerFactory::TransformDropPlace(
+  PEGTransformer& transformer, const ObjectType& type,
+  const std::optional<bool>& if_exists,
+  const std::vector<QualifiedName>& names) {
+  return Drop(type, if_exists, names);
 }
 
-Identifier PEGTransformerFactory::TransformDropSecretStorage(PEGTransformer &transformer,
-                                                             const Identifier &identifier) {
-	return identifier;
+ObjectType PEGTransformerFactory::TransformDroppedPlaceType(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  return ObjectTypeOf(parse_result);
 }
 
-std::unique_ptr<DropStatement> PEGTransformerFactory::TransformDropTrigger(PEGTransformer &transformer,
-                                                                      const std::optional<bool> &if_exists,
-                                                                      const Identifier &trigger_name,
-                                                                      std::unique_ptr<BaseTableRef> base_table_name) {
-	auto result = std::make_unique<DropStatement>();
-	auto info = std::make_unique<DropInfo>();
-	info->type = CatalogType::TRIGGER_ENTRY;
-	info->if_not_found = if_exists ? OnEntryNotFound::RETURN_NULL : OnEntryNotFound::THROW_EXCEPTION;
-	info->objects.push_back(ObjectReference {QualifiedName(trigger_name)});
-
-	auto extra_info = std::make_unique<ExtraDropTriggerInfo>();
-	extra_info->base_table = std::move(base_table_name);
-	info->extra_drop_info = std::move(extra_info);
-
-	result->info = std::move(info);
-	return result;
+DropInfo PEGTransformerFactory::TransformDropDatabase(
+  PEGTransformer& transformer, const std::optional<bool>& if_exists,
+  const QualifiedName& name, const std::optional<bool>& force) {
+  auto info = Drop(ObjectType::Database, if_exists, {name});
+  info.force = force.value_or(false);
+  return info;
 }
 
-std::unique_ptr<DropStatement> PEGTransformerFactory::TransformDropJob(PEGTransformer &transformer,
-                                                                  const std::optional<bool> &if_exists,
-                                                                  const std::vector<QualifiedName> &qualified_name) {
-	auto info = std::make_unique<DropInfo>();
-	info->type = CatalogType::JOB_ENTRY;
-	info->if_not_found = if_exists ? OnEntryNotFound::RETURN_NULL : OnEntryNotFound::THROW_EXCEPTION;
-	return MakeDropStatement(std::move(info), qualified_name);
+bool PEGTransformerFactory::TransformDropDatabaseForce(
+  PEGTransformer& transformer) {
+  return true;
 }
 
-} // namespace duckdb
+DropInfo PEGTransformerFactory::TransformDropRole(
+  PEGTransformer& transformer, std::string_view kind,
+  const std::optional<bool>& if_exists, const std::vector<RoleSpec>& roles) {
+  std::vector<QualifiedName> names;
+  names.reserve(roles.size());
+  for (const auto& role : roles) {
+    if (role.type != RoleSpecType::NAME || role.IsPublic()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("cannot use special role specifier in DROP ROLE"));
+    }
+    names.emplace_back(role.name);
+  }
+  return Drop(ObjectType::Role, if_exists, names);
+}
+
+bool PEGTransformerFactory::TransformCascadeDropBehavior(
+  PEGTransformer& transformer) {
+  return true;
+}
+
+bool PEGTransformerFactory::TransformRestrictDropBehavior(
+  PEGTransformer& transformer) {
+  return false;
+}
+
+bool PEGTransformerFactory::TransformIfExists(PEGTransformer& transformer) {
+  return true;
+}
+
+}  // namespace duckdb

@@ -185,7 +185,7 @@ static auto ArrayBinaryFoldStats(ClientContext &context, FunctionStatisticsInput
 		return new_stats.ToUnique();
 	}
 
-	input.expr.FunctionMutable().GetProperties().SetErrorMode(FunctionErrors::CANNOT_ERROR);
+	input.expr.FunctionMutable().SetErrorMode(FunctionErrors::CANNOT_ERROR);
 
 	return new_stats.ToUnique();
 }

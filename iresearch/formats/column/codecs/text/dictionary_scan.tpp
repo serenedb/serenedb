@@ -476,6 +476,8 @@ struct DictionaryScan final : SegmentScanState {
         .dictionary = owner.get(),
         .owner =
           std::shared_ptr<const duckdb::DictionaryEntry>{cached, owner.get()},
+        .cache = cache_slot.cache,
+        .key = SegmentCacheKey(cache_slot.cache_id, cache_slot.file_offset),
         .size = cached->GetEstimatedCacheMemory(),
         .rows = entries.header.row_count,
         .text_length = entries.header.raw_bytes / count,

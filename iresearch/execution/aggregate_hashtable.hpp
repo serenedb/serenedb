@@ -234,6 +234,7 @@ public:
 	void Repartition();
 	std::shared_ptr<ArenaAllocator> GetAggregateAllocator();
 	void ReferToStrings(StringReferenceLimits &limits, optional_ptr<Pipeline> pipeline, idx_t threads);
+	void KeepTextHashes(const DataChunk &groups);
 	void DropStringReferences();
 	StringReferences &GetStringReferences() {
 		return string_references;

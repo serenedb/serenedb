@@ -9,14 +9,36 @@
 #pragma once
 
 #include "iresearch/common/types/vector.hpp"
+#include "iresearch/storage/object_cache.hpp"
+
+#include <atomic>
+#include <string>
 
 namespace duckdb {
 
 class DictionaryEntry;
 
+class TextHashes final : public ObjectCacheEntry {
+public:
+	explicit TextHashes(idx_t size);
+
+	idx_t GetEstimatedCacheMemory() const final {
+		return hashes.size() * sizeof(hash_t);
+	}
+	void HashAll(const Vector &texts);
+	Vector Get(const Vector &input, const SelectionVector *rows, idx_t count);
+
+private:
+	absl::Mutex lock;
+	Vector hashes;
+	std::atomic<bool> complete {false};
+};
+
 struct CachedTexts {
 	const DictionaryEntry *dictionary;
 	std::weak_ptr<const DictionaryEntry> owner;
+	GlobalObjectCache::Handle cache;
+	std::string key;
 	idx_t size;
 	idx_t rows;
 	idx_t text_length;
@@ -39,6 +61,8 @@ public:
 	//! For caching the hashes of a child buffer (mutable: cache is logically const)
 	mutable absl::Mutex cached_hashes_lock;
 	mutable std::unique_ptr<Vector> cached_hashes;
+	mutable std::shared_ptr<TextHashes> text_hashes;
+	mutable bool looked_for_text_hashes = false;
 	std::shared_ptr<const CachedTexts> cached_texts;
 };
 
@@ -175,6 +199,9 @@ struct DictionaryVector {
 		return vector.Buffer().Cast<DictionaryBuffer>().GetEntry().global_dictionary;
 	}
 	static const Vector &GetCachedHashes(const Vector &input);
+	static std::shared_ptr<TextHashes> FindTextHashes(const Vector &input);
+	static std::shared_ptr<TextHashes> GetTextHashes(const Vector &input);
+	static void KeepHashes(const Vector &input);
 };
 
 } // namespace duckdb

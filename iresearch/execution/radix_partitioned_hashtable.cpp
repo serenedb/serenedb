@@ -1130,6 +1130,7 @@ void RadixPartitionedHashTable::Sink(ExecutionContext &context, DataChunk &chunk
 	}
 
 	auto &ht = *lstate.ht;
+	ht.KeepTextHashes(group_chunk);
 	if (op.group_limit.limit.IsValid() && (gstate.group_bound || op.group_limit.columns.empty())) {
 		idx_t admitted;
 		optional_ptr<GroupLimitBoundSink> bound;

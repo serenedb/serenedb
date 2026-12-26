@@ -1,0 +1,91 @@
+# description: groups, distinct counts, hashes and joins over texts of 32 bytes to 64 KB of a cached dictionary find the same as over the same texts made by an expression, with filters that leave all, half and few rows of a block
+
+control substitution on
+
+
+statement ok
+CREATE MACRO ctv_text(i) AS repeat(md5((i % 683)::TEXT), (1 + i % 683 * 3)::INTEGER);
+
+
+statement ok
+CREATE TABLE ctv (i INTEGER, t TEXT USING COMPRESSION dict_lz4);
+
+
+statement ok
+INSERT INTO ctv SELECT i, ctv_text(i) FROM range(3000) r(i);
+
+
+statement ok
+CHECKPOINT;
+
+
+query
+SELECT bool_and(compression = 'DICT_LZ4') AS dictionary FROM pragma_storage_info('ctv') WHERE column_name = 't' AND segment_type <> 'VALIDITY';
+----
+dictionary
+t
+
+
+loop run 0 3
+
+query
+SELECT count(*) AS rows, min(length(t)) AS shortest, max(length(t)) AS longest FROM ctv;
+----
+rows	shortest	longest
+3000	32	65504
+
+endloop
+
+
+foreach threads 1 4
+
+statement ok
+SET threads = ${threads};
+
+
+foreach filter true i%2=0 i%20=1
+
+query
+SELECT count(*) AS different FROM (
+  SELECT t, count(*) AS c, sum(i) AS s FROM ctv WHERE ${filter} GROUP BY t
+  EXCEPT ALL SELECT ctv_text(i), count(*), sum(i) FROM ctv WHERE ${filter} GROUP BY 1);
+----
+different
+0
+
+
+query
+SELECT count(*) AS different FROM (
+  SELECT t, count(DISTINCT i % 7) AS c FROM ctv WHERE ${filter} GROUP BY t
+  EXCEPT ALL SELECT ctv_text(i), count(DISTINCT i % 7) FROM ctv WHERE ${filter} GROUP BY 1);
+----
+different
+0
+
+
+query
+SELECT count(*) AS different FROM (
+  SELECT t, count(*) AS c FROM (SELECT DISTINCT i % 7 AS n, t FROM ctv WHERE ${filter}) GROUP BY t
+  EXCEPT ALL SELECT t, count(*) FROM (SELECT DISTINCT i % 7 AS n, ctv_text(i) AS t FROM ctv WHERE ${filter}) GROUP BY t);
+----
+different
+0
+
+
+query
+SELECT count(*) FILTER (WHERE hash(t) <> hash(ctv_text(i))) AS different, count(DISTINCT t) = count(DISTINCT ctv_text(i)) AS same_distinct FROM ctv WHERE ${filter};
+----
+different	same_distinct
+0	t
+
+
+query
+SELECT count(*) = (SELECT count(*) FROM ctv WHERE ${filter}) AS same_rows, count(*) FILTER (WHERE b.t <> ctv_text(b.i)) AS different
+FROM (SELECT i FROM ctv) a JOIN (SELECT i, t FROM ctv WHERE ${filter}) b ON a.i = b.i;
+----
+same_rows	different
+t	0
+
+endloop
+
+endloop

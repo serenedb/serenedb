@@ -188,6 +188,12 @@ void GroupedAggregateHashTable::ReferToStrings(StringReferenceLimits &limits, co
 	partitioned_append.chunk_state.string_references = string_references;
 }
 
+void GroupedAggregateHashTable::KeepTextHashes(const DataChunk &groups) {
+	if (partitioned_append.chunk_state.string_references && string_references.MayRefer(groups)) {
+		absl::c_for_each(groups.data, DictionaryVector::KeepHashes);
+	}
+}
+
 void GroupedAggregateHashTable::DropStringReferences() {
 	partitioned_append.chunk_state.string_references = nullptr;
 	string_references.Clear();
@@ -720,7 +726,12 @@ optional_idx GroupedAggregateHashTable::AddDictionaryGroups(DataChunk &groups, D
 }
 
 static void SliceDictionary(Vector &result, Vector &input, const SelectionVector &entries, const idx_t count) {
-	const auto &entry = input.Buffer().Cast<DictionaryBuffer>().GetEntry();
+	auto &dictionary = input.BufferMutable().Cast<DictionaryBuffer>();
+	const auto &entry = dictionary.GetEntry();
+	if (DictionaryVector::FindTextHashes(input)) {
+		result.Dictionary(dictionary.GetEntryPtr(), entries, count);
+		return;
+	}
 	result.Slice(entry.data, entries, count);
 	if (entry.cached_texts) {
 		result.BufferMutable().Cast<DictionaryBuffer>().GetEntry().cached_texts = entry.cached_texts;

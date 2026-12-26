@@ -167,6 +167,63 @@ std::shared_ptr<DictionaryEntry> DictionaryVector::CreateReusableGlobalDictionar
 	return entry;
 }
 
+static bool NeedsFewTexts(const Vector &input) {
+	const auto &entry = input.Buffer().Cast<DictionaryBuffer>().GetEntry();
+	const auto expected_rows = input.size() * entry.cached_texts->rows / STANDARD_VECTOR_SIZE;
+	return 4 * expected_rows < entry.data.size();
+}
+
+static const std::shared_ptr<TextHashes> &FindKeptHashes(const DictionaryEntry &entry)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(entry.cached_hashes_lock) {
+	if (!entry.text_hashes && entry.cached_texts && !entry.looked_for_text_hashes) {
+		const auto &texts = *entry.cached_texts;
+		entry.text_hashes = GlobalObjectCache::Get().Get<TextHashes>(texts.cache, texts.key);
+		entry.looked_for_text_hashes = true;
+	}
+	return entry.text_hashes;
+}
+
+std::shared_ptr<TextHashes> DictionaryVector::FindTextHashes(const Vector &input) {
+	const auto &entry = input.Buffer().Cast<DictionaryBuffer>().GetEntry();
+	const absl::MutexLock guard(entry.cached_hashes_lock);
+	return FindKeptHashes(entry);
+}
+
+std::shared_ptr<TextHashes> DictionaryVector::GetTextHashes(const Vector &input) {
+	const auto &entry = input.Buffer().Cast<DictionaryBuffer>().GetEntry();
+	const absl::MutexLock guard(entry.cached_hashes_lock);
+	if (!FindKeptHashes(entry) && entry.cached_texts && !entry.cached_hashes && NeedsFewTexts(input)) {
+		entry.text_hashes = std::make_shared<TextHashes>(entry.data.size());
+	}
+	if (entry.text_hashes && !NeedsFewTexts(input)) {
+		entry.text_hashes->HashAll(entry.data);
+	}
+	return entry.text_hashes;
+}
+
+void DictionaryVector::KeepHashes(const Vector &input) {
+	if (input.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
+		return;
+	}
+	const auto &entry = input.Buffer().Cast<DictionaryBuffer>().GetEntry();
+	if (!entry.cached_texts) {
+		return;
+	}
+	const absl::MutexLock guard(entry.cached_hashes_lock);
+	auto &cache = GlobalObjectCache::Get();
+	const auto &texts = *entry.cached_texts;
+	if (!FindKeptHashes(entry)) {
+		if (!cache.CanAdmit(texts.cache, entry.data.size() * sizeof(hash_t), true)) {
+			return;
+		}
+		entry.text_hashes = std::make_shared<TextHashes>(entry.data.size());
+		cache.Put(texts.cache, texts.key, entry.text_hashes);
+	}
+	if (!NeedsFewTexts(input)) {
+		entry.text_hashes->HashAll(entry.data);
+	}
+}
+
 const Vector &DictionaryVector::GetCachedHashes(const Vector &input) {
 	D_ASSERT(CanCacheHashes(input));
 

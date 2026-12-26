@@ -1,4 +1,5 @@
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/common/multi_file/table_function_multi_file.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/map_vector.hpp"
 #include "iresearch/spatial/modules/osm/osm_module.hpp"
@@ -12,7 +13,6 @@
 #include "iresearch/parser/tableref/table_function_ref.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/formats/block_codecs.hpp"
-#include "iresearch/formats/copy_options.hpp"
 #include "iresearch/formats/protobuf.hpp"
 #include "iresearch/formats/row_input.hpp"
 #include "iresearch/spatial/spatial_types.hpp"
@@ -39,7 +39,7 @@ int32_t ReadInt32BigEndian(data_ptr_t ptr) {
 struct BindData final : TableFunctionData {
 	OpenFileInfo file_name;
 
-	explicit BindData(std::string file_name) : file_name(std::move(file_name)) {
+	explicit BindData(OpenFileInfo file_name) : file_name(std::move(file_name)) {
 	}
 };
 
@@ -91,11 +91,7 @@ std::unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInpu
 	names.push_back("ref_types");
 
 	// Create bind data
-	auto file_name = StringValue::Get(input.inputs[0]);
-	context.CheckFileAccess(file_name, RoleCapability::ReadServerFiles);
-	auto result = std::make_unique<BindData>(std::move(file_name));
-	result->file_name.SetReadCompression(TakeReadCompression(input.named_parameters, false));
-	return result;
+	return std::make_unique<BindData>(TableFunctionFileBindInput::GetFile(context, input));
 }
 
 enum class FileBlockType { Header, Data };

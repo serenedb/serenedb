@@ -27,9 +27,6 @@ public:
 	bool OnDiskFile(FileHandle &handle) override {
 		return false;
 	};
-	bool CanSeek(FileHandle &) override {
-		return false;
-	}
 	bool WritesMayBlock(FileHandle &handle) override;
 	bool IsPipe(const std::string &filename, optional_ptr<FileOpener> opener) override {
 		return true;

@@ -109,7 +109,6 @@ static std::unique_ptr<FunctionData> ReadSingleParquetFileBind(ClientContext &co
 
 	// the named parameters of this function are those of the multi-file parquet reader
 	ParquetOptions options(context);
-	options.file_compression = result->file.ReadCompression();
 	for (auto &kv : input.named_parameters) {
 		ParquetScanFunction::ParseOption(context, kv.first, kv.second, options);
 	}

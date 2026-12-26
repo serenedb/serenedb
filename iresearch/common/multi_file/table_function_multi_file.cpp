@@ -563,32 +563,29 @@ std::optional<std::pair<Identifier, LogicalType>> TableFunctionMultiFileWrapper:
 	return std::make_pair(option->name, option->type);
 }
 
-bool TableFunctionMultiFileWrapper::ParseNamedParameter(const Identifier &key, const Value &val,
+void TableFunctionMultiFileWrapper::ParseNamedParameter(const Identifier &key, const Identifier &name, const Value &val,
                                                         TableFunctionFileReaderOptions &options,
                                                         optional_ptr<FileSystem> codecs) const {
-	auto declared_option = GetDeclaredOption(function, key);
-	if (!declared_option) {
-		return false;
-	}
 	if (key == "file_compression" || (key == "compression" && settings.compression_is_file_compression)) {
 		auto mode = ParseFileCompressionOption(val, key, codecs);
 		if (options.read_compression) {
 			options.read_compression->CheckReadOption(mode);
 		}
 		options.read_compression = std::move(mode);
-		return true;
+		return;
 	}
 	// under the name of the option, whichever alias was used
-	options.named_parameters[declared_option->first] = val;
-	return true;
+	options.named_parameters[name] = val;
 }
 
 bool TableFunctionMultiFileWrapper::ParseOption(ClientContext &context, const Identifier &key, const Value &val,
                                                 MultiFileOptions &file_options,
                                                 TableFunctionFileReaderOptions &options) const {
-	if (!ParseNamedParameter(key, val, options, FileSystem::GetFileSystem(context))) {
+	auto declared_option = GetDeclaredOption(function, key);
+	if (!declared_option) {
 		return false;
 	}
+	ParseNamedParameter(key, declared_option->first, val, options, FileSystem::GetFileSystem(context));
 	if (!settings.sample_files_parameter.empty() && key == settings.sample_files_parameter) {
 		// this parameter of the wrapped function also sets how many files are sampled to determine the schema - a
 		// value we cannot use is left to the function to report, in its own words, when it binds
@@ -603,7 +600,8 @@ bool TableFunctionMultiFileWrapper::ParseCopyOption(const Identifier &key, const
 	if (!declared_option) {
 		return false;
 	}
-	return ParseNamedParameter(key, CopyOptionValue(key, declared_option->second, values), options);
+	ParseNamedParameter(key, declared_option->first, CopyOptionValue(key, declared_option->second, values), options);
+	return true;
 }
 
 Value TableFunctionMultiFileWrapper::CopyOptionValue(const Identifier &key, const LogicalType &type,

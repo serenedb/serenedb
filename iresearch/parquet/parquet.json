@@ -80,9 +80,6 @@
   },
   {
     "class": "ParquetOptionsSerialization",
-    "finalize_deserialization": [
-      "result.parquet_options.file_compression = std::move(file_compression);"
-    ],
     "includes": [
       "iresearch/parquet/parquet_reader.hpp"
     ],
@@ -149,9 +146,7 @@
         "id": 110,
         "name": "file_compression",
         "type": "std::string",
-        "default": "FileCompressionType::AUTO_DETECT.ToString()",
-        "serialize_property": "parquet_options.file_compression.ToString()",
-        "deserialize_skip_assign": true
+        "status": "deleted"
       }
     ],
     "pointer_type": "none"

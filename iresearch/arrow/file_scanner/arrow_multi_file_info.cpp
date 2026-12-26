@@ -1,5 +1,5 @@
 #include "iresearch/arrow/file_scanner/arrow_file_scan.hpp"
-#include "iresearch/formats/copy_options.hpp"
+#include "iresearch/formats/utf8_validation.hpp"
 
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
 #include "iresearch/utils/containers/reserve.hpp"

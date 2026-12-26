@@ -536,9 +536,9 @@ public:
 	static Value CopyOptionValue(const Identifier &key, const LogicalType &type, const std::vector<Value> &values);
 
 private:
-	//! Parse a named parameter of the wrapped function - returns false if the function has no such parameter
-	bool ParseNamedParameter(const Identifier &key, const Value &val, TableFunctionFileReaderOptions &options,
-	                         optional_ptr<FileSystem> codecs = nullptr) const;
+	//! Parse a named parameter of the wrapped function
+	void ParseNamedParameter(const Identifier &key, const Identifier &name, const Value &val,
+	                         TableFunctionFileReaderOptions &options, optional_ptr<FileSystem> codecs = nullptr) const;
 	//! Release the per-file bind data that is only needed while combining schemas
 	static void ReleaseBindData(const std::vector<std::shared_ptr<BaseUnionData>> &union_data);
 

@@ -401,10 +401,6 @@ bool CompressedFileSystem::OnDiskFile(FileHandle &handle) {
 	return compressed_file.child_handle->OnDiskFile();
 }
 
-bool CompressedFileSystem::CanSeek(FileHandle &) {
-	return false;
-}
-
 void CompressedFileSystem::AbortFileWrite(FileHandle &handle) {
 	handle.Cast<CompressedFile>().AbortCompressedWrite();
 }

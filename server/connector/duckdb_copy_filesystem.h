@@ -68,7 +68,6 @@ class SereneDBCopyFileSystem final : public duckdb::FileSystem {
                                          duckdb::FileOpener* opener) final;
 
   int64_t GetFileSize(duckdb::FileHandle& handle) final;
-  bool CanSeek(duckdb::FileHandle&) final { return false; }
   bool OnDiskFile(duckdb::FileHandle& handle) final { return false; }
   bool WritesMayBlock(duckdb::FileHandle& handle) final { return false; }
   void FileSync(duckdb::FileHandle& handle) final {}

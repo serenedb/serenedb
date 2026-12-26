@@ -150,13 +150,17 @@ TEST_F(FileCompressionTest, RegisteredCodec) {
   auto db = tests::NewInstance();
   auto& fs = db.instance->GetFileSystem();
   fs.RegisterCompressionFilesystem(std::make_unique<RegisteredGzip>());
-  auto path = (test_dir() / "data.bin").string();
-  auto writer = fs.OpenFile(path, FileFlags::FILE_FLAGS_WRITE |
-                                    FileFlags::FILE_FLAGS_FILE_CREATE_NEW |
-                                    FileCompressionType::GZIP);
+  auto write_gzip = [&](const std::string& filename, std::string data) {
+    auto path = (test_dir() / filename).string();
+    auto writer = fs.OpenFile(path, FileFlags::FILE_FLAGS_WRITE |
+                                      FileFlags::FILE_FLAGS_FILE_CREATE_NEW |
+                                      FileCompressionType::GZIP);
+    writer->Write(data.data(), data.size());
+    writer->Close();
+    return path;
+  };
   std::string input = "id\n42\n";
-  writer->Write(input.data(), input.size());
-  writer->Close();
+  auto path = write_gzip("data.bin", input);
   auto reader = fs.OpenFile(
     path, FileFlags::FILE_FLAGS_READ | FileCompressionType("registered_gzip"));
   std::string result(input.size(), '\0');
@@ -166,19 +170,20 @@ TEST_F(FileCompressionTest, RegisteredCodec) {
   Connection connection{db};
   for (std::string option : {"compression", "file_compression"}) {
     for (std::string function : {"read_csv", "read_json"}) {
-      auto name = (test_dir() / (function + option + ".data")).string();
-      auto output = fs.OpenFile(name, FileFlags::FILE_FLAGS_WRITE |
-                                        FileFlags::FILE_FLAGS_FILE_CREATE_NEW |
-                                        FileCompressionType::GZIP);
-      std::string rows = function == "read_csv" ? "id\n42\n" : "{\"id\":42}\n";
-      output->Write(rows.data(), rows.size());
-      output->Close();
+      auto name = write_gzip(function + option + ".data",
+                             function == "read_csv" ? input : "{\"id\":42}\n");
       auto query = connection.Query("SELECT id FROM " + function + "('" + name +
                                     "', " + option + "='registered_gzip')");
       ASSERT_FALSE(query->HasError()) << query->GetError();
       EXPECT_EQ(query->Collection().GetValue(0, 0).GetValue<int64_t>(), 42);
     }
   }
+  constexpr char header[] = "\x00\x00\x00\x0d\x0a\x09OSMHeader\x18\x02\x0a\x00";
+  auto osm = write_gzip("empty.pbf", {header, sizeof(header) - 1});
+  auto query = connection.Query("SELECT count(*) FROM ST_ReadOSM('" + osm +
+                                "', file_compression='registered_gzip')");
+  ASSERT_FALSE(query->HasError()) << query->GetError();
+  EXPECT_EQ(query->Collection().GetValue(0, 0).GetValue<int64_t>(), 0);
 }
 
 TEST_F(FileCompressionTest, SeekabilityThroughCache) {

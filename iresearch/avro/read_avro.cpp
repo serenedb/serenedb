@@ -1,5 +1,5 @@
 #include "iresearch/avro/read_avro.hpp"
-#include "iresearch/formats/copy_options.hpp"
+#include "iresearch/formats/utf8_validation.hpp"
 
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/avro/avro_reader.hpp"

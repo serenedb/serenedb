@@ -81,7 +81,6 @@ public:
 	DUCKDB_API int64_t GetFileSize(FileHandle &handle) override;
 
 	DUCKDB_API bool OnDiskFile(FileHandle &handle) override;
-	DUCKDB_API bool CanSeek(FileHandle &) override;
 	DUCKDB_API void AbortFileWrite(FileHandle &handle) override;
 
 	//! The compression scheme provided by this filesystem, e.g. "gzip"

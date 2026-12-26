@@ -1170,7 +1170,6 @@ ParquetReader::ParquetReader(ClientContext &context_p, OpenFileInfo file_p, Parq
       allocator(BufferAllocator::Get(context_p)), parquet_options(std::move(parquet_options_p)),
       projection_expressions(std::move(projection_expressions_p)) {
 	auto flags = FileFlags::FILE_FLAGS_READ;
-	file.SetReadCompression(parquet_options.file_compression);
 	if (!FileSystem::IsRemoteFile(file.path)) {
 		flags |= FileFlags::FILE_FLAGS_PARALLEL_ACCESS;
 	}

@@ -762,6 +762,12 @@ FileType LocalFileSystem::GetFileType(FileHandle &handle) {
 	return handle.Cast<UnixFileHandle>().Type();
 }
 
+bool LocalFileSystem::CanSeek(FileHandle &handle) {
+	auto &file = handle.Cast<UnixFileHandle>();
+	absl::call_once(file.check_seek, [&] { file.seekable = lseek(file.fd, 0, SEEK_CUR) != -1; });
+	return file.seekable;
+}
+
 FileMetadata LocalFileSystem::Stats(FileHandle &handle) {
 	auto file_metadata = handle.Cast<UnixFileHandle>().Stats();
 	file_metadata.version_tag = VersionTagFromMetadata(file_metadata);
@@ -2128,6 +2134,10 @@ FileType LocalFileSystem::GetFileType(FileHandle &handle) {
 	return file_metadata.file_type;
 }
 
+bool LocalFileSystem::CanSeek(FileHandle &handle) {
+	return GetFileType(handle) == FileType::FILE_TYPE_REGULAR;
+}
+
 FileMetadata LocalFileSystem::Stats(FileHandle &handle) {
 	HANDLE hFile = handle.Cast<WindowsFileHandle>().fd;
 	auto file_metadata = StatsInternal(hFile, handle.GetPath());
@@ -2410,16 +2420,6 @@ void LocalFileSystem::AbortFileWrite(FileHandle &handle) {
 	if (remove_path) {
 		TryRemoveFile(path);
 	}
-}
-
-bool LocalFileSystem::CanSeek(FileHandle &handle) {
-#ifdef _WIN32
-	return ::GetFileType(handle.Cast<WindowsFileHandle>().fd) == FILE_TYPE_DISK;
-#else
-	auto &file = handle.Cast<UnixFileHandle>();
-	absl::call_once(file.check_seek, [&] { file.seekable = lseek(file.fd, 0, SEEK_CUR) != -1; });
-	return file.seekable;
-#endif
 }
 
 FileWriteMode LocalFileSystem::GetWriteMode(FileHandle &handle) {

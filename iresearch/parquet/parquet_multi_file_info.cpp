@@ -1,6 +1,6 @@
 #include "iresearch/parquet/parquet_multi_file_info.hpp"
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"
-#include "iresearch/formats/copy_options.hpp"
+#include "iresearch/formats/utf8_validation.hpp"
 #include "iresearch/main/client_context.hpp"
 
 #include <stdint.h>

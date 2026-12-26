@@ -118,10 +118,6 @@ public:
 		return duckdb::FileType::FILE_TYPE_FIFO;
 	}
 
-	bool CanSeek(duckdb::FileHandle &) override {
-		return false;
-	}
-
 	bool OnDiskFile(duckdb::FileHandle &handle) override {
 		return false;
 	}

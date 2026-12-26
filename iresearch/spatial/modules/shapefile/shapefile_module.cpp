@@ -8,7 +8,6 @@
 
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
 #include "iresearch/common/types/date.hpp"
-#include "iresearch/formats/copy_options.hpp"
 #include "iresearch/formats/shapefile.hpp"
 #include "iresearch/function/replacement_scan.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"

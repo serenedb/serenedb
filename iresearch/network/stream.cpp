@@ -438,7 +438,9 @@ std::string EndPointBinding(X509* certificate) {
   if (der_size <= 0) {
     return {};
   }
-  std::string binding(EVP_MAX_MD_SIZE, '\0');
+  std::string binding;
+  binding.resize_and_overwrite(EVP_MAX_MD_SIZE,
+                               [](char*, size_t n) { return n; });
   unsigned int size = 0;
   const int ok = EVP_Digest(der, static_cast<size_t>(der_size),
                             reinterpret_cast<unsigned char*>(binding.data()),
@@ -583,10 +585,7 @@ asio_ns::error_code Stream::AwaitWritable() {
   size_t unused = 0;
   return Await(
     [&](auto&& handler) {
-      _socket.async_wait(
-        asio_ns::socket_base::wait_write,
-        [handler = std::forward<decltype(handler)>(handler)](
-          const asio_ns::error_code& ec) mutable { handler(ec, 0); });
+      WaitWritable(std::forward<decltype(handler)>(handler));
     },
     unused);
 }
@@ -1265,6 +1264,29 @@ bool Stream::Write() {
   _outgoing.clear();
   _outgoing_begin = 0;
   return written;
+}
+
+Stream::Status Stream::WriteUntil(Clock::time_point until) {
+  while (true) {
+    const auto status = TryWrite();
+    if (status != Status::Again) {
+      return status;
+    }
+    size_t unused = 0;
+    bool expired = false;
+    const auto ec = AwaitUntil(
+      [&](auto&& handler) {
+        WaitWritable(std::forward<decltype(handler)>(handler));
+      },
+      until, unused, expired);
+    if (expired) {
+      return Status::Again;
+    }
+    if (ec) {
+      Fail("Send failure", ec);
+      return Status::Failed;
+    }
+  }
 }
 
 bool Stream::Alive() {

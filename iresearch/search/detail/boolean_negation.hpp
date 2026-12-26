@@ -46,4 +46,22 @@ Result<Family> NegationMaker<Family, Ctx>::Make(
   }
 }
 
+template<typename Family, typename Ctx>
+Result<Family> ScoredNegationMaker<Family, Ctx>::Make(
+  std::span<const PostingClause> excludes,
+  std::span<const QueryBuilder::ptr> exclude_filters,
+  const SegmentView& segment, const Ctx& ctx, ScoreMergeType merge,
+  score_t absorbed) {
+  return BuildNegationWindow<Result<Family>>(
+    excludes, exclude_filters, segment,
+    [&]<typename Lead, typename Excludes>(auto&& lead,
+                                          auto&& excluded) -> Result<Family> {
+      return Family::template MakeWindow<Lead, utils::Empty, utils::Empty,
+                                         Excludes>(
+        ctx, merge, Scored{merge, absorbed}, std::forward<decltype(lead)>(lead),
+        std::forward_as_tuple(), std::forward_as_tuple(),
+        std::forward<decltype(excluded)>(excluded));
+    });
+}
+
 }  // namespace irs::detail::builder

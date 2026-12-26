@@ -1,0 +1,33 @@
+control substitution on
+
+foreach limit 9223372036854775807 10000000000000 9223372036855 315360000001
+
+statement ok
+SET max_execution_time = ${limit};
+
+
+query
+SELECT 1 AS one;
+----
+one
+1
+
+
+query
+SELECT count(*) AS n FROM range(100000) t(i);
+----
+n
+100000
+
+
+query
+SELECT current_setting('max_execution_time') = '${limit}' AS kept;
+----
+kept
+t
+
+
+statement ok
+RESET max_execution_time;
+
+endloop

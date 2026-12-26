@@ -104,7 +104,7 @@ In this dataset `day` is a `DATE`, and the leading zeros make `warehouse` a `VAR
 
 Use it for folders such as `month=01`, and for timestamps in folders that `COPY` writes, where the space and the colons are [percent-encoded](#null-and-special-characters-in-folder-names).
 
-The names in `hive_types` must match the folder names, including their letter case. A name that isn't a partition key fails the query, and so does a value that doesn't convert to the type:
+A name in `hive_types` finds its partition key in any letter case, such as `year` for the folder `Year=2025`. A key with exactly this name goes first. A name that isn't a partition key fails the query, and so does a value that doesn't convert to the type:
 
 <SqlLogicTest id="data/partitioned-files/hive_types_errors" />
 
@@ -130,7 +130,7 @@ The names in `hive_types` must match the folder names, including their letter ca
 
 <a id="handling-slashes-in-columns"></a>
 
-A slash or another special character in the name of a partition column is percent-encoded in the folder name too. When SereneDB reads the folders back, the column keeps the encoded name, here `sales%2Fregion`. Rename such a column with `AS` before you write it:
+A slash or another special character in the name of a partition column is percent-encoded in the folder name too. When SereneDB reads the folders back, it decodes the name:
 
 <SqlLogicTest id="data/partitioned-files/column_name_slash" />
 
@@ -142,7 +142,7 @@ A slash or another special character in the name of a partition column is percen
 
 <SqlLogicTest id="data/partitioned-files/write" />
 
-`PARTITION_BY` takes only column names. A name that isn't a column fails the statement:
+`PARTITION_BY` takes only column names. To partition by a computed value, compute it in the query and name its column, as above: an expression in `PARTITION_BY` fails the statement. So does a name that isn't a column:
 
 <SqlLogicTest id="data/partitioned-files/write_missing_column" />
 

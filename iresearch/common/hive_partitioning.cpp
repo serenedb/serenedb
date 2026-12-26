@@ -133,7 +133,7 @@ absl::btree_map<std::string, std::string> HivePartitioning::Parse(std::string_vi
 			// separator
 			if (candidate_partition && equality_sign > partition_start) {
 				// we found a partition with an equality sign
-				std::string key(filename.substr(partition_start, equality_sign - partition_start));
+				auto key = Unescape(filename.substr(partition_start, equality_sign - partition_start));
 				std::string value(filename.substr(equality_sign + 1, c - equality_sign - 1));
 				result.insert(std::make_pair(std::move(key), std::move(value)));
 			}

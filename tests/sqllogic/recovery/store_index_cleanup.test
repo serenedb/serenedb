@@ -3,9 +3,6 @@
 # to create one, and dropping the table must all leave nothing behind: no index
 # naming a relation that is gone, and no index the relation namespace does not
 # know about.
-#
-# The probes ask for hidden objects because an index does not enumerate as a
-# user relation.
 
 # --- secondary index ---
 statement ok
@@ -21,7 +18,7 @@ CREATE INDEX sic_sec_idx ON sic_sec (a);
 
 
 query
-SELECT schema_name, index_name, is_unique FROM sdb_indexes(include_hidden := true)
+SELECT schema_name, index_name, is_unique FROM sdb_indexes()
 WHERE table_name = 'sic_sec';
 ----
 schema_name	index_name	is_unique
@@ -33,7 +30,7 @@ DROP INDEX sic_sec_idx;
 
 
 query
-SELECT count(*) AS n FROM sdb_indexes(include_hidden := true)
+SELECT count(*) AS n FROM sdb_indexes()
 WHERE table_name = 'sic_sec';
 ----
 n
@@ -62,7 +59,7 @@ CREATE INDEX sic_inv_idx ON sic_inv USING inverted (txt sic_kw);
 query
 SELECT
   (SELECT count(*) FROM pg_class WHERE relname = 'sic_inv_idx' AND relkind = 'i') AS relation,
-  (SELECT count(*) FROM sdb_indexes(include_hidden := true)
+  (SELECT count(*) FROM sdb_indexes()
    WHERE table_name = 'sic_inv') AS listed;
 ----
 relation	listed
@@ -76,7 +73,7 @@ DROP INDEX sic_inv_idx;
 query
 SELECT
   (SELECT count(*) FROM pg_class WHERE relname = 'sic_inv_idx' AND relkind = 'i') AS relation,
-  (SELECT count(*) FROM sdb_indexes(include_hidden := true)
+  (SELECT count(*) FROM sdb_indexes()
    WHERE table_name = 'sic_inv') AS listed;
 ----
 relation	listed
@@ -97,7 +94,7 @@ CREATE UNIQUE INDEX sic_dup_idx ON sic_dup (a);
 
 
 query
-SELECT count(*) AS n FROM sdb_indexes(include_hidden := true)
+SELECT count(*) AS n FROM sdb_indexes()
 WHERE table_name = 'sic_dup';
 ----
 n
@@ -114,7 +111,7 @@ DROP TABLE sic_inv;
 
 
 query
-SELECT count(*) AS n FROM sdb_indexes(include_hidden := true)
+SELECT count(*) AS n FROM sdb_indexes()
 WHERE database_name = current_database()
   AND table_name NOT IN (SELECT relname FROM pg_class WHERE relkind = 'r');
 ----
@@ -123,7 +120,7 @@ n
 
 
 query
-SELECT count(*) AS n FROM sdb_indexes(include_hidden := true)
+SELECT count(*) AS n FROM sdb_indexes()
 WHERE database_name = current_database()
   AND index_name NOT IN (SELECT relname FROM pg_class WHERE relkind = 'i');
 ----

@@ -32,28 +32,28 @@ statement error
 SELECT i::UBIGINT FROM hugeints WHERE i>=0 ORDER BY i
 
 query
-SELECT TRY_CAST(i AS UTINYINT) FROM hugeints ORDER BY i
+SELECT TRY_CAST(i AS UTINYINT) FROM hugeints ORDER BY hugeints.i
 ----
 NULL
 0
 NULL
 
 query
-SELECT TRY_CAST(i AS USMALLINT) FROM hugeints ORDER BY i
+SELECT TRY_CAST(i AS USMALLINT) FROM hugeints ORDER BY hugeints.i
 ----
 NULL
 0
 NULL
 
 query
-SELECT TRY_CAST(i AS UINTEGER) FROM hugeints ORDER BY i
+SELECT TRY_CAST(i AS UINTEGER) FROM hugeints ORDER BY hugeints.i
 ----
 NULL
 0
 NULL
 
 query
-SELECT TRY_CAST(i AS UBIGINT) FROM hugeints ORDER BY i
+SELECT TRY_CAST(i AS UBIGINT) FROM hugeints ORDER BY hugeints.i
 ----
 NULL
 0
@@ -61,40 +61,40 @@ NULL
 
 # -> signed
 statement error
-SELECT i::TINYINT FROM hugeints ORDER BY i
+SELECT i::TINYINT FROM hugeints ORDER BY hugeints.i
 
 query
-SELECT TRY_CAST(i AS TINYINT) FROM hugeints ORDER BY i
+SELECT TRY_CAST(i AS TINYINT) FROM hugeints ORDER BY hugeints.i
 ----
 NULL
 0
 NULL
 
 statement error
-SELECT i::SMALLINT FROM hugeints ORDER BY i
+SELECT i::SMALLINT FROM hugeints ORDER BY hugeints.i
 
 query
-SELECT TRY_CAST(i AS SMALLINT) FROM hugeints ORDER BY i
+SELECT TRY_CAST(i AS SMALLINT) FROM hugeints ORDER BY hugeints.i
 ----
 NULL
 0
 NULL
 
 statement error
-SELECT i::INTEGER FROM hugeints ORDER BY i
+SELECT i::INTEGER FROM hugeints ORDER BY hugeints.i
 
 query
-SELECT TRY_CAST(i AS INTEGER) FROM hugeints ORDER BY i
+SELECT TRY_CAST(i AS INTEGER) FROM hugeints ORDER BY hugeints.i
 ----
 NULL
 0
 NULL
 
 statement error
-SELECT i::BIGINT FROM hugeints ORDER BY i
+SELECT i::BIGINT FROM hugeints ORDER BY hugeints.i
 
 query
-SELECT TRY_CAST(i AS BIGINT) FROM hugeints ORDER BY i
+SELECT TRY_CAST(i AS BIGINT) FROM hugeints ORDER BY hugeints.i
 ----
 NULL
 0
@@ -102,14 +102,14 @@ NULL
 
 # -> float
 query
-SELECT i::FLOAT FROM hugeints ORDER BY i
+SELECT i::FLOAT FROM hugeints ORDER BY hugeints.i
 ----
 -1.7014118e+38
 0
 1.7014118e+38
 
 query
-SELECT i::DOUBLE FROM hugeints ORDER BY i
+SELECT i::DOUBLE FROM hugeints ORDER BY hugeints.i
 ----
 -1.7014118346046923e+38
 0
@@ -117,7 +117,7 @@ SELECT i::DOUBLE FROM hugeints ORDER BY i
 
 # -> bool
 query
-SELECT i::BOOL FROM hugeints ORDER BY i
+SELECT i::BOOL FROM hugeints ORDER BY hugeints.i
 ----
 t
 f
@@ -125,7 +125,7 @@ t
 
 # -> varchar
 query
-SELECT i::VARCHAR FROM hugeints ORDER BY i
+SELECT i::VARCHAR FROM hugeints ORDER BY hugeints.i
 ----
 -170141183460469231731687303715884105728
 0
@@ -151,40 +151,40 @@ NULL
 
 # -> decimal casts
 statement error
-SELECT i::DECIMAL(3,0)::HUGEINT FROM hugeints ORDER BY i
+SELECT i::DECIMAL(3,0)::HUGEINT FROM hugeints ORDER BY hugeints.i
 
 statement error
-SELECT i::DECIMAL(9,0)::HUGEINT FROM hugeints ORDER BY i
+SELECT i::DECIMAL(9,0)::HUGEINT FROM hugeints ORDER BY hugeints.i
 
 statement error
-SELECT i::DECIMAL(18,0)::HUGEINT FROM hugeints ORDER BY i
+SELECT i::DECIMAL(18,0)::HUGEINT FROM hugeints ORDER BY hugeints.i
 
 statement error
-SELECT i::DECIMAL(38,0)::HUGEINT FROM hugeints ORDER BY i
+SELECT i::DECIMAL(38,0)::HUGEINT FROM hugeints ORDER BY hugeints.i
 
 query
-SELECT TRY_CAST(i AS DECIMAL(3,0))::HUGEINT FROM hugeints ORDER BY i
+SELECT TRY_CAST(i AS DECIMAL(3,0))::HUGEINT FROM hugeints ORDER BY hugeints.i
 ----
 NULL
 0
 NULL
 
 query
-SELECT TRY_CAST(i AS DECIMAL(9,0))::HUGEINT FROM hugeints ORDER BY i
+SELECT TRY_CAST(i AS DECIMAL(9,0))::HUGEINT FROM hugeints ORDER BY hugeints.i
 ----
 NULL
 0
 NULL
 
 query
-SELECT TRY_CAST(i AS DECIMAL(18,0))::HUGEINT FROM hugeints ORDER BY i
+SELECT TRY_CAST(i AS DECIMAL(18,0))::HUGEINT FROM hugeints ORDER BY hugeints.i
 ----
 NULL
 0
 NULL
 
 query
-SELECT TRY_CAST(i AS DECIMAL(38,0))::HUGEINT FROM hugeints ORDER BY i
+SELECT TRY_CAST(i AS DECIMAL(38,0))::HUGEINT FROM hugeints ORDER BY hugeints.i
 ----
 NULL
 0

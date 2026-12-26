@@ -12,7 +12,7 @@ CREATE DATABASE dfu_own;
 
 
 statement ok
-CREATE TABLE dfu_own.flip AS
+CREATE TABLE dfu_own.public.flip AS
   SELECT s, ord FROM (
     SELECT i AS ord, substr(md5(i::VARCHAR), 1, 12) AS s FROM range(33000) t1(i)
     UNION ALL
@@ -34,7 +34,7 @@ SELECT count(*) AS n,
            WHEN ord < 33000 THEN substr(md5(ord::VARCHAR), 1, 12)
            WHEN ord = 33000 THEN substr(md5('b1')||md5('b2')||md5('b3')||md5('b4')||md5('b5')||md5('b6'), 1, 160)
            ELSE substr(md5('0'), 1, 12) END) AS rows_match
-  FROM dfu_own.flip;
+  FROM dfu_own.public.flip;
 ----
 n	rows_match
 34601	t
@@ -43,7 +43,7 @@ n	rows_match
 # the column is stored with an fsst codec
 query
 SELECT bool_and(compression IN ('DICT_FSST', 'FSST')) AS fsst
-  FROM pragma_storage_info('dfu_own.flip', include_segment_info=true)
+  FROM pragma_storage_info('dfu_own.public.flip', include_segment_info=true)
   WHERE column_name = 's' AND segment_type = 'VARCHAR';
 ----
 fsst
@@ -51,7 +51,7 @@ t
 
 
 statement ok
-DROP TABLE dfu_own.flip;
+DROP TABLE dfu_own.public.flip;
 
 
 statement ok

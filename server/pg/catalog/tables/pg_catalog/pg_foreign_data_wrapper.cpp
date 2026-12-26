@@ -18,9 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/names.h"
-#include "pg/catalog/tables/tables.h"
-#include "pg/catalog/utils/acl.h"
+#include "catalog/names.hpp"
+#include "pg/catalog/tables/tables.hpp"
+#include "pg/catalog/utils/acl.hpp"
 
 using sdb::catalog::Kind;
 using sdb::catalog::Object;

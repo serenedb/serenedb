@@ -406,6 +406,19 @@ def test_check_sql_plans_without_running(conn):
     assert not is_error and text.startswith("Valid.")
 
 
+@pytest.mark.parametrize("sql", [
+    "GRANT SELECT ON orders TO agent",
+    "REVOKE SELECT ON orders FROM agent",
+    "COMMENT ON TABLE orders IS 'x'",
+    "ANALYZE orders",
+    "DISCARD ALL",
+    "CREATE ROLE agent",
+])
+def test_check_sql_takes_a_statement_without_a_plan(conn, sql):
+    text, is_error = call_tool(conn, "check_sql", {"sql": sql})
+    assert not is_error and text.startswith("Valid"), text
+
+
 def test_check_sql_reports_the_server_error(conn):
     text, is_error = call_tool(conn, "check_sql", {"sql": "SELEC 1"})
     assert not is_error

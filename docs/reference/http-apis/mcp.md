@@ -102,7 +102,7 @@ When the docs miss the name, the reply says `No documented object named:` and th
 
 ### `check_sql`
 
-`check_sql` plans one statement with `EXPLAIN` and never runs it, so a `DELETE` it checks deletes nothing. A statement that plans returns `Valid. The plan:` and the plan. A statement the server rejects returns `Invalid:` and the server's error with its hint:
+`check_sql` plans one statement with `EXPLAIN` and never runs it, so a `DELETE` it checks deletes nothing. A statement that plans returns `Valid. The plan:` and the plan. For a statement that `EXPLAIN` does not take, such as `GRANT` or `COMMENT ON`, it checks only the syntax and returns `Valid syntax.` A statement the server rejects returns `Invalid:` and the server's error with its hint:
 
 ```bash
 curl -s -u postgres: http://127.0.0.1:8080/mcp -H 'Content-Type: application/json' \

@@ -199,13 +199,17 @@ void PipelineTokenizer::ChainSink::Consume(TokenBatch& batch, DocRuns runs) {
 
 void PipelineTokenizer::ChainSink::PassThrough(TokenBatch& batch, DocRuns runs,
                                                const uint64_t* valid) {
-  if (!valid) {
+  const bool splits_row =
+    runs.tail_open || (runs.size() != 0 && runs[0].doc == _open_doc);
+  const bool moves_positions =
+    splits_row && !_in_dense && _out_layout != TokenLayout::Terms;
+  if (!valid && !moves_positions) {
     _through->Consume(batch, runs);
     return;
   }
   ResolveValues(
     [&](auto layout_tag, auto explicit_pos) IRS_FORCE_INLINE {
-      Compact<layout_tag(), explicit_pos()>(batch, runs, valid);
+      Compact<layout_tag(), explicit_pos()>(batch, runs, _valid);
     },
     _out_layout, !_in_dense);
   _through->Consume(batch, {{_cruns.get(), runs.size()}, runs.tail_open});

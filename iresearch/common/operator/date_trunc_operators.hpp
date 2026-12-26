@@ -120,10 +120,12 @@ struct DateTrunc {
       case DatePartSpecifier::CENTURY:
         unit.unit = DateTruncUnit::Unit::MONTHS;
         unit.width = Interval::MONTHS_PER_CENTURY;
+        unit.anchor = Interval::MONTHS_PER_YEAR;
         return true;
       case DatePartSpecifier::MILLENNIUM:
         unit.unit = DateTruncUnit::Unit::MONTHS;
         unit.width = Interval::MONTHS_PER_MILLENIUM;
+        unit.anchor = Interval::MONTHS_PER_YEAR;
         return true;
       default:
         return false;
@@ -262,6 +264,11 @@ struct DateTrunc {
     return true;
   }
 
+  static int64_t YearsStart(int32_t days, int64_t years, int64_t first_year) {
+    return YearStart(
+      FloorDiv(ToYearDay(days).year - first_year, years) * years + first_year);
+  }
+
   static inline int64_t MonthIndex(int64_t days) {
     if (DateTruncTable::Contains(days)) {
       return int64_t(DateTruncTable::FIRST_YEAR) * Interval::MONTHS_PER_YEAR +
@@ -290,7 +297,7 @@ struct DateTrunc {
 
   struct MillenniumOperator {
     static inline int64_t Days(int32_t days) {
-      return YearStart((ToYearDay(days).year / 1000) * 1000);
+      return YearsStart(days, 1000, 1);
     }
 
     template<typename TA, typename TR>
@@ -301,11 +308,19 @@ struct DateTrunc {
 
   struct CenturyOperator {
     static inline int64_t Days(int32_t days) {
-      int64_t start = 0;
-      if (TryTableMonthStart(days, Interval::MONTHS_PER_CENTURY, start)) {
-        return start;
+      constexpr int32_t year_1901 = DateTruncTable::FIRST_DAY + 365;
+      constexpr int32_t year_2001 = year_1901 + 36525;
+      constexpr int32_t year_2101 = year_2001 + 36524;
+      if (days >= year_1901 && days < year_2101) [[likely]] {
+        return days < year_2001 ? year_1901 : year_2001;
       }
-      return YearStart((ToYearDay(days).year / 100) * 100);
+      const int64_t offset = int64_t(days) - year_2001;
+      const int64_t cycle_start =
+        FloorDiv(offset, int64_t(Date::DAYS_PER_YEAR_INTERVAL)) *
+        Date::DAYS_PER_YEAR_INTERVAL;
+      const int64_t century =
+        std::min<int64_t>((offset - cycle_start) / 36524, 3);
+      return year_2001 + cycle_start + century * 36524;
     }
 
     template<typename TA, typename TR>
@@ -320,7 +335,7 @@ struct DateTrunc {
       if (TryTableMonthStart(days, Interval::MONTHS_PER_DECADE, start)) {
         return start;
       }
-      return YearStart((ToYearDay(days).year / 10) * 10);
+      return YearsStart(days, 10, 0);
     }
 
     template<typename TA, typename TR>

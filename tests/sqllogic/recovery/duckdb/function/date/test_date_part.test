@@ -86,7 +86,7 @@ SELECT date_part(s, DATE '1992-01-01') FROM dates;
 query rowsort
 SELECT date_part('year', d) FROM dates;
 ----
--43
+-44
 1992
 1992
 1992
@@ -98,7 +98,7 @@ NULL
 query rowsort
 SELECT date_part('isoyear', d) FROM dates;
 ----
--43
+-44
 1992
 1992
 1992
@@ -180,7 +180,7 @@ SELECT date_part(s, TIMESTAMP '1992-01-01') FROM dates;
 query rowsort
 SELECT date_part('year', d::TIMESTAMP) FROM dates;
 ----
--43
+-44
 1992
 1992
 1992
@@ -192,7 +192,7 @@ NULL
 query rowsort
 SELECT date_part('isoyear', d::TIMESTAMP) FROM dates;
 ----
--43
+-44
 1992
 1992
 1992
@@ -355,7 +355,7 @@ Wednesday
 query rowsort
 SELECT YEARWEEK(d) FROM dates;
 ----
--4311
+-4411
 199201
 199210
 199219
@@ -519,7 +519,7 @@ ORDER BY 1;
 ----
 NULL	NULL
 -infinity	(,,,)
-0044-03-15 BC	(-43,3,15,-63517824000)
+0044-03-15 BC	(-44,3,15,-63517824000)
 1992-01-01	(1992,1,1,694224000)
 1992-03-03	(1992,3,3,699580800)
 1992-05-05	(1992,5,5,705024000)
@@ -535,7 +535,7 @@ ORDER BY 1;
 ----
 NULL	NULL
 -infinity	(,,,,)
-0044-03-15 BC	(0,-1,-1,-4,1)
+0044-03-15 BC	(0,-1,-1,-5,1)
 1992-01-01	(1,2,20,199,1)
 1992-03-03	(1,2,20,199,1)
 1992-05-05	(1,2,20,199,2)
@@ -572,7 +572,7 @@ ORDER BY 1;
 ----
 NULL	NULL
 -infinity	(,,)
-0044-03-15 BC	(-43,11,-4311)
+0044-03-15 BC	(-44,11,-4411)
 1992-01-01	(1992,1,199201)
 1992-03-03	(1992,10,199210)
 1992-05-05	(1992,19,199219)

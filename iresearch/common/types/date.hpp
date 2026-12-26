@@ -154,8 +154,8 @@ class Date {
   static date_t FromDate(int32_t year, int32_t month, int32_t day);
   static bool TryFromDate(int32_t year, int32_t month, int32_t day,
                           date_t& result) {
-    const auto shifted =
-      static_cast<uint32_t>(year - (EPOCH_YEAR - YEAR_INTERVAL));
+    const auto shifted = static_cast<uint32_t>(year) -
+                         static_cast<uint32_t>(EPOCH_YEAR - YEAR_INTERVAL);
     if (shifted >= 2 * YEAR_INTERVAL || month < 1 || month > 12 || day < 1) {
       return TryFromDateSlow(year, month, day, result);
     }
@@ -199,6 +199,13 @@ class Date {
   static int32_t EpochDays(date_t date);
   //! Convert the epoch number of days to a date_t
   static date_t EpochDaysToDate(int32_t epoch);
+
+  static constexpr int32_t ToAstronomicalYear(int32_t year) {
+    return year + (year < 0);
+  }
+  static constexpr int32_t FromAstronomicalYear(int32_t year) {
+    return year > 0 ? year : year - 1;
+  }
 
   //! Extract year of a date entry
   static int32_t ExtractYear(date_t date);

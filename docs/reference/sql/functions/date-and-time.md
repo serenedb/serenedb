@@ -37,7 +37,7 @@ To turn values into text with a format string and back, see [date formatting](./
 
 ## Current date and time
 
-The current date and time are those of the moment the current transaction started, so every call in a transaction returns the same value. Only `statement_timestamp()` returns the start of the current statement. Dates and times without an offset are in the [session time zone](#set-the-session-time-zone).
+The current date and time are those of the moment the current transaction started, so every call in a transaction returns the same value. Only `statement_timestamp()` returns the start of the current statement, and `clock_timestamp()` and `timeofday()` the time of the call. Dates and times without an offset are in the [session time zone](#set-the-session-time-zone).
 
 | Function | Aliases | Returns | Description |
 | :--- | :--- | :--- | :--- |
@@ -47,8 +47,8 @@ The current date and time are those of the moment the current transaction starte
 | `localtime` | `current_localtime` | `TIME` | The time of day in the session time zone. |
 | `localtimestamp` | `current_localtimestamp` | `TIMESTAMP` | The date and time of day in the session time zone. |
 | `statement_timestamp()` | | `TIMESTAMPTZ` | The moment the current statement started. |
-| `clock_timestamp()` | | `TIMESTAMPTZ` | The moment the current transaction started, as `now()`. In PostgreSQL it returns the current time. |
-| `timeofday()` | | `TEXT` | The moment the current transaction started, as text such as `Mon Dec 14 09:37:17 2026 UTC`. The time is in the session time zone, though the text always ends in `UTC`. |
+| `clock_timestamp()` | | `TIMESTAMPTZ` | The time of the call. It moves on during a statement, so each row can get another value. |
+| `timeofday()` | | `TEXT` | The time of the call, in the session time zone, as text such as `Mon Dec 14 09:37:17.662522 2026 UTC`. For a time zone other than UTC the text ends in the offset, such as `+01`. |
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/current" hideResult />
 
@@ -134,7 +134,7 @@ To join a `DATE` and a `TIME`, add them: the result is a `TIMESTAMP`, as in [Add
 
 #### make_date(year, month, day)
 
-Returns the `DATE` with the given year, month and day.
+Returns the `DATE` with the given year, month and day. A negative year is a year BC, as `year(value)` returns it.
 
 #### make_date(days)
 
@@ -460,7 +460,7 @@ Centuries and millennia start in the years that end in 01:
 
 #### year(value) {#yeardate}
 
-Returns the year.
+Returns the year. Years BC are negative and there is no year 0: 1 BC is -1.
 
 #### quarter(value) {#quarterdate}
 
@@ -634,7 +634,7 @@ A `DATE` truncates to a `TIMESTAMP`: cast the result to get a `DATE` back. An `I
 
 #### date_trunc(part, value) {#date_truncpart-timestamp}
 
-Returns the value rounded down to the start of the part. The part is one of the parts from `millennium` to `microsecond` in [Part names](#part-names), or `isoyear`. Weeks and ISO years start on a Monday. A century starts with a year that ends in 00 and a millennium with one that ends in 000, such as 2000-01-01, while the `century` and `millennium` parts count from 2001. The value is a date, a timestamp or an interval, and a `TIMESTAMPTZ` is rounded in the session time zone. When the clocks go back, each of the two repeated hours keeps its own start. Also called `datetrunc`.
+Returns the value rounded down to the start of the part. The part is one of the parts from `millennium` to `microsecond` in [Part names](#part-names), or `isoyear`. Weeks and ISO years start on a Monday. A century starts with a year that ends in 01 and a millennium with one that ends in 001, such as 2001-01-01, as the `century` and `millennium` parts count them. The value is a date, a timestamp or an interval, and a `TIMESTAMPTZ` is rounded in the session time zone. When the clocks go back, each of the two repeated hours keeps its own start. Also called `datetrunc`.
 
 #### date_trunc(part, timestamptz, timezone)
 
@@ -759,9 +759,8 @@ Add an interval to move a date or a timestamp, and subtract two values to get th
 | `DATE + TIME` | `TIMESTAMP` |
 | `DATE + TIMETZ` | `TIMESTAMPTZ` |
 | `TIMESTAMP + INTERVAL`, `TIMESTAMP - INTERVAL` | `TIMESTAMP` |
-| `TIMESTAMP - TIMESTAMP` | `INTERVAL` |
+| `TIMESTAMP - TIMESTAMP`, `TIMESTAMPTZ - TIMESTAMPTZ` | `INTERVAL`, the elapsed time in days of 24 hours |
 | `TIMESTAMPTZ + INTERVAL`, `TIMESTAMPTZ - INTERVAL` | `TIMESTAMPTZ`, counted in the session time zone |
-| `TIMESTAMPTZ - TIMESTAMPTZ` | `INTERVAL`, with whole days counted in the session time zone |
 | `TIME + INTERVAL`, `TIME - INTERVAL` | `TIME`, wrapping around midnight |
 | `TIMETZ + INTERVAL`, `TIMETZ - INTERVAL` | `TIMETZ` |
 | `INTERVAL + INTERVAL`, `INTERVAL - INTERVAL` | `INTERVAL` |
@@ -818,7 +817,7 @@ Returns how many boundaries of the part lie between `startdate` and `enddate`, a
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/date_diff" />
 
-The part is one of the parts from `millennium` to `microsecond` in [Part names](#part-names), or `isoyear`. A century starts with a year that ends in 00 and a millennium with one that ends in 000, as in `date_trunc`. The two values are dates, timestamps or times of day, and for times of day the part is one of `hour` to `microsecond`. `TIMESTAMPTZ` values are compared in the session time zone, and their hours and smaller parts count elapsed time: when the clocks go forward at night, midnight to 6 o'clock is 5 hours.
+The part is one of the parts from `millennium` to `microsecond` in [Part names](#part-names), or `isoyear`. A century starts with a year that ends in 01 and a millennium with one that ends in 001, as in `date_trunc`. The two values are dates, timestamps or times of day, and for times of day the part is one of `hour` to `microsecond`. `TIMESTAMPTZ` values are compared in the session time zone, and their hours and smaller parts count elapsed time: when the clocks go forward at night, midnight to 6 o'clock is 5 hours.
 
 Between two times of day:
 
@@ -912,7 +911,7 @@ Returns true when a `DATE`, `TIMESTAMP` or `TIMESTAMPTZ` is `infinity` or `-infi
 
 ### Infinite values
 
-A `DATE`, `TIMESTAMP` or `TIMESTAMPTZ` can be `infinity` or `-infinity`. Adding or subtracting days or an interval leaves such a value as it is. Functions that return a date or a timestamp, such as `greatest`, `date_trunc` and `time_bucket`, return the infinite value too:
+A `DATE`, `TIMESTAMP` or `TIMESTAMPTZ` can be `infinity` or `-infinity`. Adding or subtracting days or an interval leaves such a value as it is, and the difference of two dates or timestamps is an error when one is infinite. Functions that return a date or a timestamp, such as `greatest`, `date_trunc` and `time_bucket`, return the infinite value too:
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/infinite_values" />
 
@@ -948,6 +947,7 @@ Set `TimeZone` to a time zone name, and `RESET TimeZone` to go back to the defau
 
 - `timestamp AT TIME ZONE zone` reads the `TIMESTAMP` as the wall-clock time in `zone` and returns that moment as a `TIMESTAMPTZ`.
 - `timestamptz AT TIME ZONE zone` returns the wall-clock time in `zone` at that moment, as a `TIMESTAMP`.
+- `date AT TIME ZONE zone` does the same for the start of the day in the session time zone.
 - `timetz AT TIME ZONE zone` returns the same moment as a `TIMETZ` with the offset `zone` has on the current date.
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/at_time_zone" />
@@ -974,7 +974,7 @@ Reads the `TIMESTAMP` as the wall-clock time in `zone` and returns that moment a
 
 #### timezone(zone, timestamptz) {#timezonetext-timestamptz}
 
-Returns the wall-clock time in `zone` at that moment, as a `TIMESTAMP`. Same as `timestamptz AT TIME ZONE zone`.
+Returns the wall-clock time in `zone` at that moment, as a `TIMESTAMP`. Same as `timestamptz AT TIME ZONE zone`. A `DATE` stands for the start of the day in the session time zone.
 
 #### timezone(zone, timetz)
 
@@ -992,7 +992,7 @@ Adding days, months or years to a `TIMESTAMPTZ` keeps the wall-clock time in the
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/dst" />
 
-Subtracting one `TIMESTAMPTZ` from another counts whole days in the session time zone and the rest as elapsed time. So noon to noon across the change is `1 day`, even though only 23 hours pass:
+Subtracting one `TIMESTAMPTZ` from another gives the elapsed time, the same in every time zone. So noon to noon across the change is 23 hours, while [`age`](#age) counts the day of the session time zone:
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/dst_subtract" />
 

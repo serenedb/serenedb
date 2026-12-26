@@ -60,22 +60,12 @@ struct ICUDateTrunc : public ICUDateFunc {
     calendar->Set(CAL_WEEK_OF_YEAR, 1);
   }
 
-  static void TruncDecade(Calendar* calendar, uint64_t& micros) {
-    const auto yyyy = ExtractField(calendar, CAL_YEAR) / 10;
+  template<int32_t YEARS, int32_t FIRST_YEAR>
+  static void TruncYears(Calendar* calendar, uint64_t& micros) {
+    const auto period =
+      DateTrunc::FloorDiv(ExtractField(calendar, CAL_YEAR) - FIRST_YEAR, YEARS);
     TruncYear(calendar, micros);
-    calendar->Set(CAL_YEAR, yyyy * 10);
-  }
-
-  static void TruncCentury(Calendar* calendar, uint64_t& micros) {
-    const auto yyyy = ExtractField(calendar, CAL_YEAR) / 100;
-    TruncYear(calendar, micros);
-    calendar->Set(CAL_YEAR, yyyy * 100);
-  }
-
-  static void TruncMillenium(Calendar* calendar, uint64_t& micros) {
-    const auto yyyy = ExtractField(calendar, CAL_YEAR) / 1000;
-    TruncYear(calendar, micros);
-    calendar->Set(CAL_YEAR, yyyy * 1000);
+    calendar->Set(CAL_YEAR, period * YEARS + FIRST_YEAR);
   }
 
   static void TruncEra(Calendar* calendar, uint64_t& micros) {
@@ -262,11 +252,11 @@ ICUDateFunc::part_trunc_t ICUDateFunc::TruncationFactory(
     case DatePartSpecifier::ERA:
       return ICUDateTrunc::TruncEra;
     case DatePartSpecifier::MILLENNIUM:
-      return ICUDateTrunc::TruncMillenium;
+      return ICUDateTrunc::TruncYears<1000, 1>;
     case DatePartSpecifier::CENTURY:
-      return ICUDateTrunc::TruncCentury;
+      return ICUDateTrunc::TruncYears<100, 1>;
     case DatePartSpecifier::DECADE:
-      return ICUDateTrunc::TruncDecade;
+      return ICUDateTrunc::TruncYears<10, 0>;
     case DatePartSpecifier::YEAR:
       return ICUDateTrunc::TruncYear;
     case DatePartSpecifier::QUARTER:

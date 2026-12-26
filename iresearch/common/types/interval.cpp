@@ -28,6 +28,7 @@
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/time.hpp"
 #include "iresearch/common/types/timestamp.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 namespace {
@@ -777,11 +778,13 @@ interval_t Interval::GetAge(timestamp_t timestamp_1, timestamp_t timestamp_2) {
 }
 
 [[noreturn, gnu::noinline]] void Interval::ThrowInfiniteDifference() {
-  throw InvalidInputException("Cannot subtract infinite timestamps");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                  ERR_MSG("Cannot subtract infinite timestamps"));
 }
 
 [[noreturn, gnu::noinline]] void Interval::ThrowDifferenceRange() {
-  throw ConversionException("Timestamp difference is out of bounds");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                  ERR_MSG("Timestamp difference is out of bounds"));
 }
 
 [[noreturn, gnu::noinline]] void Interval::ThrowMonthDayMillisRange() {

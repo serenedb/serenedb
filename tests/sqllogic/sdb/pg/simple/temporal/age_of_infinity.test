@@ -1,0 +1,40 @@
+statement ok
+SET TimeZone = 'America/New_York';
+
+
+query
+SELECT age(TIMESTAMPTZ 'infinity') AS one, age(TIMESTAMPTZ '-infinity') AS negative, age(TIMESTAMPTZ 'infinity', TIMESTAMPTZ 'infinity') AS both,
+       age(TIMESTAMPTZ 'infinity', TIMESTAMPTZ '2024-01-01') AS first, age(TIMESTAMPTZ '2024-01-01', TIMESTAMPTZ '-infinity') AS second;
+----
+one	negative	both	first	second
+NULL	NULL	NULL	NULL	NULL
+
+
+query
+SELECT t, age(t, '2024-01-01') AS zoned, age(t::TIMESTAMP, '2024-01-01'::TIMESTAMP) AS local
+FROM (VALUES (1, TIMESTAMPTZ '2024-03-01'), (2, 'infinity'), (3, '-infinity'), (4, NULL)) v(i, t) ORDER BY i;
+----
+t	zoned	local
+2024-03-01 00:00:00-05	2 mons	2 mons
+infinity	NULL	NULL
+-infinity	NULL	NULL
+NULL	NULL	NULL
+
+
+statement ok
+SET calendar = 'japanese';
+
+
+query
+SELECT age(TIMESTAMPTZ 'infinity') AS one, age(TIMESTAMPTZ 'infinity', TIMESTAMPTZ '2024-01-01') AS two, age(TIMESTAMPTZ '2024-01-01', TIMESTAMPTZ '2024-03-01') AS back;
+----
+one	two	back
+NULL	NULL	-2 mons
+
+
+statement ok
+RESET calendar;
+
+
+statement ok
+RESET TimeZone;

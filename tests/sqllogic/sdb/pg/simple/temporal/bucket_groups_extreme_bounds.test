@@ -13,6 +13,21 @@ CREATE TABLE ext AS SELECT ts, ts::TIMESTAMPTZ AS tstz, v FROM (VALUES
 	(NULL, 8)) t(ts, v);
 
 statement ok
+CREATE VIEW ext_later AS SELECT * FROM ext WHERE v > 1;
+
+statement error
+SELECT date_trunc('decade', ts) AS k, count(*) AS c FROM ext GROUP BY 1;
+----
+db error: ERROR: Date and time not in timestamp range
+
+
+statement error
+SELECT date_trunc('millennium', ts) AS k, count(*) AS c FROM ext GROUP BY 1;
+----
+db error: ERROR: Date and time not in timestamp range
+
+
+statement ok
 SET disabled_optimizers = '';
 
 statement ok
@@ -26,9 +41,9 @@ UNION ALL SELECT 'month' AS shape, (date_trunc('month', ts))::VARCHAR AS k, coun
 UNION ALL SELECT 'year' AS shape, (date_trunc('year', ts))::VARCHAR AS k, count(*) AS c, sum(v) AS s
 	FROM ext GROUP BY 1, 2
 UNION ALL SELECT 'decade' AS shape, (date_trunc('decade', ts))::VARCHAR AS k, count(*) AS c, sum(v) AS s
-	FROM ext GROUP BY 1, 2
+	FROM ext_later GROUP BY 1, 2
 UNION ALL SELECT 'millennium' AS shape, (date_trunc('millennium', ts))::VARCHAR AS k, count(*) AS c, sum(v) AS s
-	FROM ext GROUP BY 1, 2
+	FROM ext_later GROUP BY 1, 2
 UNION ALL SELECT 'quarter hour' AS shape, (time_bucket(INTERVAL '15 minutes', ts))::VARCHAR AS k, count(*) AS c, sum(v) AS s
 	FROM ext GROUP BY 1, 2
 UNION ALL SELECT 'bucket day' AS shape, (time_bucket(INTERVAL '1 day', ts))::VARCHAR AS k, count(*) AS c, sum(v) AS s
@@ -78,9 +93,9 @@ UNION ALL SELECT 'month' AS shape, (date_trunc('month', ts))::VARCHAR AS k, coun
 UNION ALL SELECT 'year' AS shape, (date_trunc('year', ts))::VARCHAR AS k, count(*) AS c, sum(v) AS s
 	FROM ext GROUP BY 1, 2
 UNION ALL SELECT 'decade' AS shape, (date_trunc('decade', ts))::VARCHAR AS k, count(*) AS c, sum(v) AS s
-	FROM ext GROUP BY 1, 2
+	FROM ext_later GROUP BY 1, 2
 UNION ALL SELECT 'millennium' AS shape, (date_trunc('millennium', ts))::VARCHAR AS k, count(*) AS c, sum(v) AS s
-	FROM ext GROUP BY 1, 2
+	FROM ext_later GROUP BY 1, 2
 UNION ALL SELECT 'quarter hour' AS shape, (time_bucket(INTERVAL '15 minutes', ts))::VARCHAR AS k, count(*) AS c, sum(v) AS s
 	FROM ext GROUP BY 1, 2
 UNION ALL SELECT 'bucket day' AS shape, (time_bucket(INTERVAL '1 day', ts))::VARCHAR AS k, count(*) AS c, sum(v) AS s
@@ -123,7 +138,7 @@ SELECT count(*) AS rows, count(DISTINCT shape) AS shapes,
 FROM ext_on;
 ----
 rows	shapes	lost	gained
-160	23	0	0
+158	23	0	0
 
 query
 SELECT shape, count(*) AS keys, min(c) AS min_rows, max(c) AS max_rows, sum(s) AS total
@@ -137,10 +152,10 @@ cast date	7	1	2	36
 cast time	5	1	3	36
 coordinates	7	1	2	36
 day	7	1	2	36
-decade	7	1	2	36
+decade	6	1	2	35
 epoch bin	8	1	1	36
 hour	8	1	1	36
-millennium	6	1	3	36
+millennium	5	1	3	35
 month	7	1	2	36
 quarter hour	8	1	1	36
 strftime date	7	1	2	36

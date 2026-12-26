@@ -1390,11 +1390,14 @@ bool DateBucketRewrite::TryBucketRange(const BaseStatistics& stats,
   if (min < lower || max > limit) {
     return false;
   }
-  if (max_year_span &&
-      DateTrunc::ToYearDay(DateTrunc::ToDays(timestamp_t(max))).year -
-          DateTrunc::ToYearDay(DateTrunc::ToDays(timestamp_t(min))).year >=
-        max_year_span) {
-    return false;
+  if (max_year_span) {
+    const auto first_year =
+      DateTrunc::ToYearDay(DateTrunc::ToDays(timestamp_t(min))).year;
+    const auto last_year =
+      DateTrunc::ToYearDay(DateTrunc::ToDays(timestamp_t(max))).year;
+    if (first_year < 0 || last_year - first_year >= max_year_span) {
+      return false;
+    }
   }
   return spec.TryBucket(min, min_bucket) && spec.TryBucket(max, max_bucket);
 }

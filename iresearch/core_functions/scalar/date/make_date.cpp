@@ -33,14 +33,28 @@ void MakeDateFromEpoch(DataChunk& input, ExpressionState& state,
   result.Reinterpret(input.data[0]);
 }
 
-struct MakeDateOperator {
-  template<typename YYYY, typename MM, typename DD, typename RESULT_TYPE>
-  static RESULT_TYPE Operation(YYYY yyyy, MM mm, DD dd) {
-    return Date::FromDate(Cast::Operation<YYYY, int32_t>(yyyy),
-                          Cast::Operation<MM, int32_t>(mm),
-                          Cast::Operation<DD, int32_t>(dd));
+template<typename T>
+[[noreturn]] IRS_NO_INLINE void ThrowDateOutOfRange(T year, T month, T day) {
+  for (const auto field : {year, month, day}) {
+    Cast::Operation<T, int32_t>(field);
   }
-};
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
+    ERR_MSG(absl::StrFormat("date field value out of range: %d-%02d-%02d", year,
+                            month, day)));
+}
+
+template<typename T>
+date_t FromDateCast(T year, T month, T day) {
+  date_t result;
+  if (!Date::TryFromDate(
+        Date::ToAstronomicalYear(Cast::Operation<T, int32_t>(year)),
+        Cast::Operation<T, int32_t>(month), Cast::Operation<T, int32_t>(day),
+        result)) {
+    ThrowDateOutOfRange(year, month, day);
+  }
+  return result;
+}
 
 template<typename T>
 void ExecuteMakeDate(DataChunk& input, ExpressionState& state, Vector& result) {
@@ -49,19 +63,8 @@ void ExecuteMakeDate(DataChunk& input, ExpressionState& state, Vector& result) {
   const auto& mm = input.data[1];
   const auto& dd = input.data[2];
 
-  TernaryExecutor::Execute<T, T, T, date_t>(
-    yyyy, mm, dd, result, MakeDateOperator::Operation<T, T, T, date_t>);
-}
-
-template<typename T>
-date_t FromDateCast(T year, T month, T day) {
-  date_t result;
-  if (!Date::TryFromDate(Cast::Operation<T, int32_t>(year),
-                         Cast::Operation<T, int32_t>(month),
-                         Cast::Operation<T, int32_t>(day), result)) {
-    throw ConversionException("Date out of range: %d-%d-%d", year, month, day);
-  }
-  return result;
+  TernaryExecutor::Execute<T, T, T, date_t>(yyyy, mm, dd, result,
+                                            FromDateCast<T>);
 }
 
 template<typename T>
@@ -104,8 +107,10 @@ struct MakeTimeOperator {
       std::round((ss - ss_32) * Interval::MICROS_PER_SEC));
 
     if (!Time::IsValidTime(hh_32, mm_32, ss_32, micros)) {
-      throw ConversionException("Time out of range: %d:%d:%d.%d", hh_32, mm_32,
-                                ss_32, micros);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
+        ERR_MSG(absl::StrFormat("time field value out of range: %d:%02d:%02g",
+                                hh_32, mm_32, ss)));
     }
     return Time::FromTime(hh_32, mm_32, ss_32, micros);
   }
@@ -120,17 +125,6 @@ void ExecuteMakeTime(DataChunk& input, ExpressionState& state, Vector& result) {
 
   TernaryExecutor::Execute<T, T, double, dtime_t>(
     yyyy, mm, dd, result, MakeTimeOperator::Operation<T, T, double, dtime_t>);
-}
-
-template<typename T>
-[[noreturn]] IRS_NO_INLINE void ThrowDateOutOfRange(T year, T month, T day) {
-  for (const auto field : {year, month, day}) {
-    Cast::Operation<T, int32_t>(field);
-  }
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
-    ERR_MSG(absl::StrFormat("date field value out of range: %d-%02d-%02d", year,
-                            month, day)));
 }
 
 [[noreturn]] IRS_NO_INLINE void ThrowTimeOutOfRange() {
@@ -150,7 +144,7 @@ struct MakeTimestampOperator {
     date_t date;
     if (!std::in_range<int32_t>(year) || !std::in_range<int32_t>(month) ||
         !std::in_range<int32_t>(day) ||
-        !Date::TryFromDate(static_cast<int32_t>(year),
+        !Date::TryFromDate(Date::ToAstronomicalYear(static_cast<int32_t>(year)),
                            static_cast<int32_t>(month),
                            static_cast<int32_t>(day), date)) {
       ThrowDateOutOfRange(year, month, day);

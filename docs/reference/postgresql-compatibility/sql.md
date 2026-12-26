@@ -395,8 +395,8 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | *                      | Yes           |                          |
 | /                      | Yes           |                          |
 | age                    | Yes           |                          |
-| clock_timestamp        | Partial       | Returns the start time of the transaction, as `now()` does |
-| pg_sleep_for           | Partial       | Also `pg_sleep_until`, which counts from the start of the transaction, so later in a transaction it sleeps past the given time |
+| clock_timestamp        | Yes           |                          |
+| pg_sleep_for           | Yes           | Also `pg_sleep_until`    |
 | current_date           | Yes           |                          |
 | current_time           | Partial       | A precision is not accepted: `current_time(2)` fails |
 | current_timestamp      | Partial       | A precision is not accepted: `current_timestamp(3)` fails |
@@ -412,14 +412,14 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | justify_interval       | Yes           |                          |
 | localtime              | Partial       | A precision is not accepted: `localtime(1)` fails |
 | localtimestamp         | Partial       | A precision is not accepted: `localtimestamp(0)` fails |
-| make_date              | Yes           |                          |
+| make_date              | Yes           | The year 0 is 1 BC, where PostgreSQL gives an error |
 | make_interval          | Yes           |                          |
 | make_time              | Yes           |                          |
 | make_timestamp         | Yes           |                          |
 | make_timestamptz       | Yes           | With time zone name      |
 | now                    | Yes           |                          |
 | statement_timestamp    | Yes           |                          |
-| timeofday              | Partial       | Returns the start time of the transaction in whole seconds, in the session's time zone but labelled `UTC` |
+| timeofday              | Partial       | A time zone other than UTC is written as its offset, such as `+01`, instead of an abbreviation such as `CET` |
 | timestamp              | Yes           | Also `timestamptz`: the casts as functions, and `timestamp(value, precision)` rounds to the precision |
 | transaction_timestamp  | Yes           |                          |
 | to_timestamp           | Yes               |                          |

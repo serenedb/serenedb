@@ -42,15 +42,29 @@ select epoch(timestamp '294247-01-10 04:00:54.775806'), epoch(timestamp '290309-
 
 control comparemode exact
 
+onlyif duckdb
 query
 select year(timestamp '294247-01-10 04:00:54.775806'), year(timestamp '290309-12-22 (BC) 00:00:00')
 ----
 294247	-290308
 
+skipif duckdb
+query
+select year(timestamp '294247-01-10 04:00:54.775806'), year(timestamp '290309-12-22 (BC) 00:00:00')
+----
+294247	-290309
+
+onlyif duckdb
 query
 select decade(timestamp '294247-01-10 04:00:54.775806'), decade(timestamp '290309-12-22 (BC) 00:00:00')
 ----
 29424	-29030
+
+skipif duckdb
+query
+select decade(timestamp '294247-01-10 04:00:54.775806'), decade(timestamp '290309-12-22 (BC) 00:00:00')
+----
+29424	-29031
 
 query
 select monthname(timestamp '294247-01-10 04:00:54.775806'), monthname(timestamp '290309-12-22 (BC) 00:00:00')

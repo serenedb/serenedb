@@ -32,6 +32,8 @@ struct ICUDateFunc {
     BindData(const std::string& tz_setting, const std::string& cal_setting);
     BindData(const BindData& other);
 
+    static std::unique_ptr<BindData> Gregorian(ClientContext& context);
+
     std::string tz_setting;
     std::string cal_setting;
     CalendarPtr calendar;
@@ -101,6 +103,8 @@ struct ICUDateFunc {
 
   //! Binds a default calendar object for use by the function
   static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput& input);
+  static std::unique_ptr<FunctionData> BindGregorian(
+    BindScalarFunctionInput& input);
   //! Initializes a CalendarCacheState from the function's BindData
   static std::unique_ptr<FunctionLocalState> InitCalendarCache(
     ExpressionState& state, const BoundFunctionExpression& expr,

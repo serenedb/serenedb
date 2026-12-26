@@ -50,8 +50,7 @@ date_t ICUMakeDate::Operation(Calendar* calendar, timestamp_tz_t instant) {
 }
 
 date_t ICUMakeDate::ToDate(ClientContext& context, timestamp_tz_t instant) {
-  ICUDateFunc::BindData data(context);
-  return Operation(data.calendar.get(), instant);
+  return Operation(BindData::Gregorian(context)->calendar.get(), instant);
 }
 
 bool ICUMakeDate::CastToDate(Vector& source, Vector& result, idx_t count,
@@ -108,7 +107,7 @@ static std::unique_ptr<ICUDateFunc::CastData> BindCastToDateData(
       "has been disabled  - use \"AT TIME ZONE ...\"");
   }
   return std::make_unique<ICUDateFunc::CastData>(
-    std::make_unique<ICUDateFunc::BindData>(*input.context));
+    ICUDateFunc::BindData::Gregorian(*input.context));
 }
 
 BoundCastInfo ICUMakeDate::BindCastToDate(BindCastInput& input,
@@ -136,8 +135,8 @@ struct ICUMakeTimestampTZFunc : public ICUDateFunc {
   template<typename T>
   static inline timestamp_tz_t Operation(Calendar* calendar, T yyyy, T mm, T dd,
                                          T hr, T mn, double ss) {
-    const auto year = Cast::Operation<T, int32_t>(
-      AddOperator::Operation<T, T, T>(yyyy, (yyyy < 0)));
+    const auto year =
+      Date::ToAstronomicalYear(Cast::Operation<T, int32_t>(yyyy));
     const auto month = Cast::Operation<T, int32_t>(
       SubtractOperatorOverflowCheck::Operation<T, T, T>(mm, 1));
     const auto day = Cast::Operation<T, int32_t>(dd);

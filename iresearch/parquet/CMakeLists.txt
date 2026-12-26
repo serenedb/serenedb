@@ -1,4 +1,3 @@
-
 include_directories(${CMAKE_SOURCE_DIR}/third_party/parquet)
 
 add_subdirectory(decoder)
@@ -24,6 +23,7 @@ set(PARQUET_EXTENSION_FILES
     parquet_column_schema.cpp
     parquet_geometry.cpp
     zstd_file_system.cpp
-    ${CMAKE_SOURCE_DIR}/third_party/parquet/parquet_types.cpp)
+    ${CMAKE_SOURCE_DIR}/third_party/parquet/parquet_types.cpp
+)
 
 build_extension_library(parquet ${PARQUET_EXTENSION_FILES})

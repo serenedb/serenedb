@@ -1,3 +1,14 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/optimizer/rule/struct_extract_struct_pack_folding.hpp"
 
 #include "iresearch/function/scalar/struct_utils.hpp"
@@ -7,37 +18,43 @@
 
 namespace duckdb {
 
-StructExtractStructPackFoldingRule::StructExtractStructPackFoldingRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
-	auto func = std::make_unique<FunctionExpressionMatcher>();
-	// a bracket subscript on a struct binds to the "array_extract" overload - fold both the same way
-	static constexpr std::string_view kFunctions[] {"struct_extract", "array_extract"};
-	func->function = std::make_unique<ManyFunctionMatcher>(kFunctions);
-	func->policy = SetMatcher::Policy::ORDERED;
-	auto packed = std::make_unique<FunctionExpressionMatcher>();
-	packed->function = std::make_unique<SpecificFunctionMatcher>("struct_pack");
-	packed->policy = SetMatcher::Policy::SOME;
-	func->matchers.push_back(std::move(packed));
-	func->matchers.push_back(std::make_unique<ExpressionMatcher>());
-	root = std::move(func);
+StructExtractStructPackFoldingRule::StructExtractStructPackFoldingRule(
+  ExpressionRewriter& rewriter)
+  : Rule(rewriter) {
+  auto func = std::make_unique<FunctionExpressionMatcher>();
+  // a bracket subscript on a struct binds to the "array_extract" overload -
+  // fold both the same way
+  static constexpr std::string_view kFunctions[]{"struct_extract",
+                                                 "array_extract"};
+  func->function = std::make_unique<ManyFunctionMatcher>(kFunctions);
+  func->policy = SetMatcher::Policy::ORDERED;
+  auto packed = std::make_unique<FunctionExpressionMatcher>();
+  packed->function = std::make_unique<SpecificFunctionMatcher>("struct_pack");
+  packed->policy = SetMatcher::Policy::SOME;
+  func->matchers.push_back(std::move(packed));
+  func->matchers.push_back(std::make_unique<ExpressionMatcher>());
+  root = std::move(func);
 }
 
-std::unique_ptr<Expression> StructExtractStructPackFoldingRule::Apply(LogicalOperator &op,
-                                                                 std::vector<std::reference_wrapper<Expression>> &bindings,
-                                                                 bool &changes_made, bool is_root) {
-	auto &extract = bindings[0].get().Cast<BoundFunctionExpression>();
-	auto &packed = bindings[1].get().Cast<BoundFunctionExpression>();
-	auto &bind_info = extract.BindInfo();
-	if (!bind_info) {
-		return nullptr;
-	}
-	auto &extract_data = bind_info->Cast<StructExtractBindData>();
-	auto &packed_children = packed.GetChildrenMutable();
-	if (extract_data.index >= packed_children.size()) {
-		return nullptr;
-	}
-	// struct_extract(struct_pack(e0, .., en), ki) is equivalent to ei
-	auto result = std::move(packed_children[extract_data.index]);
-	return BoundCastExpression::AddCastToType(GetContext(), std::move(result), extract.Function().GetReturnType());
+std::unique_ptr<Expression> StructExtractStructPackFoldingRule::Apply(
+  LogicalOperator& op,
+  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
+  bool is_root) {
+  auto& extract = bindings[0].get().Cast<BoundFunctionExpression>();
+  auto& packed = bindings[1].get().Cast<BoundFunctionExpression>();
+  auto& bind_info = extract.BindInfo();
+  if (!bind_info) {
+    return nullptr;
+  }
+  auto& extract_data = bind_info->Cast<StructExtractBindData>();
+  auto& packed_children = packed.GetChildrenMutable();
+  if (extract_data.index >= packed_children.size()) {
+    return nullptr;
+  }
+  // struct_extract(struct_pack(e0, .., en), ki) is equivalent to ei
+  auto result = std::move(packed_children[extract_data.index]);
+  return BoundCastExpression::AddCastToType(GetContext(), std::move(result),
+                                            extract.Function().GetReturnType());
 }
 
-} // namespace duckdb
+}  // namespace duckdb

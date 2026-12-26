@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/scan/deferred_check.h"
+#include "connector/scan/deferred_check.hpp"
 
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
@@ -28,7 +28,7 @@
 #include <iresearch/utils/down_cast.hpp>
 #include <utility>
 
-#include "connector/scan/scan_state.h"
+#include "connector/scan/scan_state.hpp"
 
 namespace sdb::connector {
 

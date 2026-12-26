@@ -28,10 +28,10 @@ public:
 	std::string ToString(const LogicalType &type, idx_t count) const override;
 	Value GetValue(const LogicalType &type, idx_t index) const override;
 	bool TrySerialize(Serializer &serializer, const LogicalType &type, bool compressed_serialization) const override;
-	static std::shared_ptr<VectorBuffer> Deserialize(Deserializer &deserializer, const LogicalType &type, idx_t count);
+	static irs::RefPtr<VectorBuffer> Deserialize(Deserializer &deserializer, const LogicalType &type, idx_t count);
 
 protected:
-	std::shared_ptr<VectorBuffer> FlattenSliceInternal(const LogicalType &type, const SelectionVector &sel,
+	irs::RefPtr<VectorBuffer> FlattenSliceInternal(const LogicalType &type, const SelectionVector &sel,
 	                                              idx_t count) const override;
 };
 

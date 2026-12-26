@@ -49,7 +49,7 @@ FullScanner::FullScanner(
   irs::ColFilterStateCache& states, bool share_payloads)
   : _ctx{std::make_shared<irs::ReadContext>(segment.Base().Reader())},
     _context{context} {
-  _sel_data = std::make_shared<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
+  _sel_data = irs::MakeRef<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
   _sel.Initialize(_sel_data);
   _multi.reserve(multi.size());
   for (const auto& check : multi) {

@@ -30,11 +30,11 @@ namespace {
 
 using duckdb::idx_t;
 
-std::shared_ptr<duckdb::SelectionData> Scratch(
-  std::shared_ptr<duckdb::SelectionData>& scratch, idx_t count) {
+irs::RefPtr<duckdb::SelectionData> Scratch(
+  irs::RefPtr<duckdb::SelectionData>& scratch, idx_t count) {
   if (!scratch ||
       scratch->owned_data.GetSize() < count * sizeof(duckdb::sel_t)) {
-    scratch = std::make_shared<duckdb::SelectionData>(
+    scratch = irs::MakeRef<duckdb::SelectionData>(
       std::max<idx_t>(count, STANDARD_VECTOR_SIZE));
   }
   return scratch;

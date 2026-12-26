@@ -150,43 +150,36 @@ uint64_t DistinctEntries(std::span<const EntryAt> order) noexcept {
   return distinct;
 }
 
-void ReferenceOnce(HeapReference& reference, const duckdb::Vector& source,
-                   duckdb::Vector& result) {
-  const auto& heap = source.GetBufferRef()->GetAuxiliaryData();
+namespace {
+
+template<typename MakeHolder>
+void AddOnce(const void* source, duckdb::Vector& result, MakeHolder&& holder) {
   if (const auto& held = result.GetBufferRef()->GetAuxiliaryData();
-      heap.get() == reference.source && held &&
-      held.get() == reference.target && !reference.target_weak.expired()) {
+      held && held->last_source == source) {
     return;
   }
-  duckdb::StringVector::AddAuxiliaryData(
-    result, duckdb::ImmutableStrings::Reference(heap));
-  const auto& held = result.GetBufferRef()->GetAuxiliaryData();
-  reference.target_weak = held;
-  reference.target = held.get();
-  reference.source = heap.get();
+  duckdb::StringVector::AddAuxiliaryData(result, holder());
+  result.GetBufferRef()->GetAuxiliaryData()->last_source = source;
 }
 
-void ReferenceFrame(FrameLink& link,
-                    const std::shared_ptr<const FrameBytes>& frame,
+}  // namespace
+
+void ReferenceOnce(const duckdb::Vector& source, duckdb::Vector& result) {
+  const auto& heap = source.GetBufferRef()->GetAuxiliaryData();
+  AddOnce(heap.get(), result,
+          [&] { return duckdb::ImmutableStrings::Reference(heap); });
+}
+
+void ReferenceFrame(const std::shared_ptr<const FrameBytes>& frame,
                     duckdb::Vector& result) {
-  if (const auto& held = result.GetBufferRef()->GetAuxiliaryData();
-      frame.get() == link.frame && held && held.get() == link.target &&
-      !link.target_weak.expired()) {
-    return;
-  }
-  duckdb::StringVector::AddAuxiliaryData(
-    result, std::make_unique<FrameReference>(frame));
-  const auto& held = result.GetBufferRef()->GetAuxiliaryData();
-  link.target_weak = held;
-  link.target = held.get();
-  link.frame = frame.get();
+  AddOnce(frame.get(), result,
+          [&] { return std::make_unique<FrameReference>(frame); });
 }
 
 void EmitDecoded(const DecodedDictionary& decoded,
-                 std::span<const EntryAt> order, duckdb::Vector& result,
-                 HeapReference& reference) {
+                 std::span<const EntryAt> order, duckdb::Vector& result) {
   const auto& dictionary = decoded.Dictionary()->data;
-  ReferenceOnce(reference, dictionary, result);
+  ReferenceOnce(dictionary, result);
   const auto* values = duckdb::FlatVector::GetData<string_t>(dictionary);
   auto* out = duckdb::FlatVector::GetDataMutable<string_t>(result);
   for (size_t i = 0; i < order.size(); ++i) {

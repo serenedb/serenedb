@@ -77,7 +77,7 @@ void ValidityMask::Resize(idx_t new_size) {
 	if (validity_mask) {
 		auto new_size_count = EntryCount(new_size);
 		auto old_size_count = EntryCount(old_size);
-		auto new_validity_data = std::make_shared<ValidityBuffer>(new_size);
+		auto new_validity_data = irs::MakeRef<ValidityBuffer>(new_size);
 		auto new_owned_data = new_validity_data->owned_data.get();
 		for (idx_t entry_idx = 0; entry_idx < old_size_count; entry_idx++) {
 			new_owned_data[entry_idx] = validity_mask[entry_idx];

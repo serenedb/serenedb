@@ -16,6 +16,7 @@
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/selection_vector.hpp"
+#include "iresearch/common/vector/dictionary_vector.hpp"
 #include <memory>
 #include "iresearch/planner/table_filter.hpp"
 #include "iresearch/planner/table_filter_state.hpp"
@@ -23,7 +24,6 @@
 namespace duckdb {
 class ColumnReader;
 struct TableFilterState;
-class DictionaryEntry;
 class ResizeableBuffer;
 class Vector;
 
@@ -56,7 +56,7 @@ private:
 	SelectionVector valid_sel;
 	SelectionVector dictionary_selection_vector;
 	idx_t dictionary_size;
-	std::shared_ptr<DictionaryEntry> dictionary;
+	irs::RefPtr<DictionaryEntry> dictionary;
 	std::unique_ptr<TableFilterCache> filter_cache;
 	bool filter_rejects_null = false;
 	bool can_have_nulls;

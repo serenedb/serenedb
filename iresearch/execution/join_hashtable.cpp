@@ -56,16 +56,16 @@ static bool IsFound(data_ptr_t found) {
 	return LoadRacy(*reinterpret_cast<const bool *>(found));
 }
 
-const std::shared_ptr<DictionaryEntry> &DictionaryOwnershipCache::GetEntry(idx_t column,
-                                                                      const std::shared_ptr<DictionaryEntry> &entry) {
+const irs::RefPtr<DictionaryEntry> &DictionaryOwnershipCache::GetEntry(idx_t column,
+                                                                      const irs::RefPtr<DictionaryEntry> &entry) {
 	D_ASSERT(column < column_count);
 	if (!entries) {
-		entries = std::make_unique<std::shared_ptr<DictionaryEntry>[]>(column_count);
+		entries = std::make_unique<irs::RefPtr<DictionaryEntry>[]>(column_count);
 	}
 	auto &local_entry = entries[column];
-	if (local_entry.get() != entry.get()) {
-		auto owner = std::make_shared<std::shared_ptr<DictionaryEntry>>(entry);
-		local_entry = std::shared_ptr<DictionaryEntry>(std::move(owner), entry.get());
+	const auto &origin = entry->origin ? entry->origin : entry;
+	if (!local_entry || local_entry->origin != origin) {
+		local_entry = irs::MakeRef<DictionaryEntry>(origin);
 	}
 	return local_entry;
 }
@@ -3238,7 +3238,7 @@ void JoinHashTable::ProbeAndSpill(ScanStructure &scan_structure, DataChunk &prob
 	// Probe keys and output can retain this selection until the next batch has already started.
 	SelectionVector true_sel(STANDARD_VECTOR_SIZE);
 	auto &false_sel = probe_state.spill_false_sel;
-	if (false_sel.sel_data().use_count() != 1) {
+	if (!false_sel.sel_data() || !false_sel.sel_data()->Unique()) {
 		false_sel.Initialize(STANDARD_VECTOR_SIZE);
 	}
 	const auto true_count =

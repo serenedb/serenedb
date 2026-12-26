@@ -48,6 +48,7 @@ DuckDB and its extensions are part of `iresearch/`, and their code is our code n
 - Pointers, smart pointers and `std::optional` test as booleans (`if (p)`, `if (!opt)`) and dereference with `*`; never `!= nullptr`, `has_value()` or `value()`.
 - `std::optional` only where no value can mean "none": an empty vector or a null pointer usually can.
 - `std::unique_ptr` for ownership, `std::shared_ptr` only for real shared ownership, `make_unique`/`make_shared`; no raw owning pointers; references where ownership doesn't matter; no `&&` for trivially copyable types.
+- An object that gets and loses owners per batch, as a vector's buffers do, counts them itself: `irs::RefCounted`, held by `irs::RefPtr` (`iresearch/utils/ref_ptr.hpp`). It has no weak owners.
 - Errors are `THROW_SQL_ERROR` (`check-no-raw-throw` rejects any other `throw` in `server/` except a rethrow, `irs::SqlException` and `duckdb::NotImplementedException`).
 - Cleanup on every way out is an `absl::Cleanup` declared before the call, never `catch (...) { Clean(); throw; }`.
 - `SDB_ASSERT(cond)`, without a message, states an invariant, also where a comment would; `SDB_ENSURE`/`SDB_VERIFY` only for guarantees that are hard to see locally. A condition that can really fail gets real handling. Its condition has no side effects: only `SDB_DEV` builds evaluate it, so work done inside it silently vanishes from release builds.

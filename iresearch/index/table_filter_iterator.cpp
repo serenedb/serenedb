@@ -252,7 +252,7 @@ void ColFilterChain::FinishBind() {
     }
   }
   if (!Empty() && !_sel_data) {
-    _sel_data = std::make_shared<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
+    _sel_data = irs::MakeRef<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
   }
   // Reordering must not evaluate a throwing expression on rows an earlier
   // filter would have excluded (duckdb's AdaptiveFilter applies the same

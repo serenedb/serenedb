@@ -47,7 +47,7 @@ public:
 	explicit DictionaryOwnershipCache(idx_t column_count) : column_count(column_count) {
 	}
 
-	const std::shared_ptr<DictionaryEntry> &GetEntry(idx_t column, const std::shared_ptr<DictionaryEntry> &entry);
+	const irs::RefPtr<DictionaryEntry> &GetEntry(idx_t column, const irs::RefPtr<DictionaryEntry> &entry);
 	void Reset();
 
 	SelectionVector &GetNullSelection(idx_t count) {
@@ -60,7 +60,7 @@ public:
 private:
 	const idx_t column_count;
 	//! Allocated once on first use; resetting owners does not invalidate references to these slots.
-	std::unique_ptr<std::shared_ptr<DictionaryEntry>[]> entries;
+	std::unique_ptr<irs::RefPtr<DictionaryEntry>[]> entries;
 	SelectionVector null_selection;
 };
 
@@ -111,7 +111,7 @@ struct DictSurvivingColumn {
 	//! Byte width of the narrowed dict-index slot (1/2/4), 0 when the column is stored at native width
 	uint8_t index_width = 0;
 	//! Self-owned copy of the upstream dictionary plus one trailing NULL slot; set iff narrowed
-	std::shared_ptr<DictionaryEntry> entry;
+	irs::RefPtr<DictionaryEntry> entry;
 	//! Id of the upstream dictionary the column was narrowed against; later chunks must carry the same id
 	std::string upstream_id;
 
@@ -616,7 +616,7 @@ private:
 			return reinterpret_cast<const data_ptr_t *>(next_pointers.get());
 		}
 
-		std::vector<std::shared_ptr<DictionaryEntry>> columns;
+		std::vector<irs::RefPtr<DictionaryEntry>> columns;
 		//! Original chain links, indexed by the dictionary position embedded in each row.
 		AllocatedData next_pointers;
 		bool has_nested = false;

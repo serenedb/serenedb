@@ -297,6 +297,7 @@ add_library(
     utils/bitset_tests.cpp
     utils/blocking_once_test.cpp
     utils/lazy_test.cpp
+    utils/ref_ptr_test.cpp
     utils/compression_test.cpp
     utils/crypto_hash_test.cpp
     utils/fsst_batch_tests.cpp

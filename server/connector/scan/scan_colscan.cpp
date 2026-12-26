@@ -144,7 +144,7 @@ void RunColScan(duckdb::ClientContext&, duckdb::TableFunctionInput&,
                 ScanGlobalState& g, ColScanLocalState& l,
                 duckdb::DataChunk& output) {
   if (!l.live_sel_data) {
-    l.live_sel_data = std::make_shared<duckdb::SelectionData>(
+    l.live_sel_data = irs::MakeRef<duckdb::SelectionData>(
       STANDARD_VECTOR_SIZE + irs::doc_limits::kDocsSlack);
   }
   for (;;) {

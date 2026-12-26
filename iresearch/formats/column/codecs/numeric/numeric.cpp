@@ -1759,7 +1759,7 @@ class WideDictionaryReader {
     return f(*_runs);
   }
 
-  const std::shared_ptr<duckdb::DictionaryEntry>& Dictionary(
+  const irs::RefPtr<duckdb::DictionaryEntry>& Dictionary(
     const duckdb::LogicalType& type) {
     if (!_dictionary) {
       _dictionary =
@@ -1803,7 +1803,7 @@ class WideDictionaryReader {
   std::vector<uint8_t> _verdicts;
   uint32_t _accepted = 0;
   std::shared_ptr<duckdb::SelectionVector> _sel;
-  std::shared_ptr<duckdb::DictionaryEntry> _dictionary;
+  irs::RefPtr<duckdb::DictionaryEntry> _dictionary;
 };
 
 template<typename R>

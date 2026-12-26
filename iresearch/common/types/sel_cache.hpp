@@ -15,7 +15,7 @@ namespace duckdb {
 
 //! Selection vector cache used for caching vector slices
 struct SelCache {
-	irs::containers::NodeHashMap<sel_t *, std::shared_ptr<VectorBuffer>> cache;
+	irs::containers::NodeHashMap<sel_t *, irs::RefPtr<VectorBuffer>> cache;
 };
 
 } // namespace duckdb

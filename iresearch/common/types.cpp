@@ -239,7 +239,6 @@ const LogicalTypeInfo &LogicalType::AdoptNewTypeInfo(LogicalTypeId id, std::uniq
 		throw InternalException("Invalid LogicalType %d", static_cast<uint8_t>(id));
 	}
 	type_info->id = id;
-	type_info->ref_count = 1;
 	return *type_info.release();
 }
 

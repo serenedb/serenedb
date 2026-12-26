@@ -25,8 +25,6 @@ SelectionData::SelectionData(idx_t count) {
 #endif
 }
 
-SelectionData::~SelectionData() = default;
-
 namespace {
 constexpr idx_t WORD_ROWS = 64;
 
@@ -106,8 +104,8 @@ void SelectionVector::Sort(idx_t count) {
 
 // LCOV_EXCL_STOP
 
-std::shared_ptr<SelectionData> SelectionVector::Slice(const SelectionVector &sel, idx_t count) const {
-	auto data = std::make_shared<SelectionData>(count);
+irs::RefPtr<SelectionData> SelectionVector::Slice(const SelectionVector &sel, idx_t count) const {
+	auto data = irs::MakeRef<SelectionData>(count);
 	auto result_ptr = reinterpret_cast<sel_t *>(data->owned_data.get());
 	// for every element, we perform result[i] = target[new[i]]
 	for (idx_t i = 0; i < count; i++) {

@@ -88,7 +88,7 @@ void VectorArrayBuffer::VerifyInternal(const LogicalType &type, const SelectionV
 	// FIXME: verify NULL-ness in child
 }
 
-std::shared_ptr<VectorBuffer> VectorArrayBuffer::Flatten(const LogicalType &type) const {
+irs::RefPtr<VectorBuffer> VectorArrayBuffer::Flatten(const LogicalType &type) const {
 	if (vector_type == VectorType::FLAT_VECTOR) {
 		// already flat - recursively flatten the child vector
 		child->Flatten();
@@ -97,7 +97,7 @@ std::shared_ptr<VectorBuffer> VectorArrayBuffer::Flatten(const LogicalType &type
 	return FlattenSlice(type, *FlatVector::IncrementalSelectionVector(), Size());
 }
 
-std::shared_ptr<VectorBuffer> VectorArrayBuffer::FlattenSliceInternal(const LogicalType &type, const SelectionVector &sel,
+irs::RefPtr<VectorBuffer> VectorArrayBuffer::FlattenSliceInternal(const LogicalType &type, const SelectionVector &sel,
                                                                  idx_t count) const {
 	// now flatten the child vector
 	auto target_child_size = count * array_size;
@@ -116,7 +116,7 @@ std::shared_ptr<VectorBuffer> VectorArrayBuffer::FlattenSliceInternal(const Logi
 	child_result->Flatten(child_sel, target_child_size);
 
 	// construct the result
-	auto result = std::make_shared<VectorArrayBuffer>(std::move(child_result), array_size, capacity_t(count));
+	auto result = irs::MakeRef<VectorArrayBuffer>(std::move(child_result), array_size, capacity_t(count));
 
 	// copy over the validity
 	auto &result_validity = result->GetValidityMask();
@@ -126,19 +126,19 @@ std::shared_ptr<VectorBuffer> VectorArrayBuffer::FlattenSliceInternal(const Logi
 	return result;
 }
 
-std::shared_ptr<VectorBuffer> VectorArrayBuffer::SliceInternal(const LogicalType &type, idx_t offset, idx_t end) {
+irs::RefPtr<VectorBuffer> VectorArrayBuffer::SliceInternal(const LogicalType &type, idx_t offset, idx_t end) {
 	auto count = count_t(end - offset);
 	auto new_child = std::make_unique<Vector>(*child, offset * array_size, end * array_size);
 
-	auto result = std::make_shared<VectorArrayBuffer>(std::move(new_child), array_size, capacity_t(count));
+	auto result = irs::MakeRef<VectorArrayBuffer>(std::move(new_child), array_size, capacity_t(count));
 	result->GetValidityMask().Slice(validity, offset, count);
 	result->SetVectorSize(count);
 	return result;
 }
 
-std::shared_ptr<VectorBuffer> VectorArrayBuffer::ConstantSliceInternal(const LogicalType &type, count_t count) {
+irs::RefPtr<VectorBuffer> VectorArrayBuffer::ConstantSliceInternal(const LogicalType &type, count_t count) {
 	auto child_vector = std::make_unique<Vector>(Vector::Ref(*child));
-	auto result = std::make_shared<VectorArrayBuffer>(std::move(child_vector), array_size, capacity_t(1ULL));
+	auto result = irs::MakeRef<VectorArrayBuffer>(std::move(child_vector), array_size, capacity_t(1ULL));
 	result->GetValidityMask().Set(0, validity.RowIsValid(0));
 	result->SetVectorType(VectorType::CONSTANT_VECTOR);
 	result->SetVectorSize(count);

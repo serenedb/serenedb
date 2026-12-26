@@ -98,6 +98,9 @@ static bool AddIntervalPart(std::string_view input, interval_t &result, DatePart
 		if (!IntervalTryAddition<int32_t>(input, result.months, number, Interval::MONTHS_PER_QUARTER, error_message)) {
 			return false;
 		}
+		if (fraction == 0) {
+			break;
+		}
 		// Reduce to fraction of a month
 		int32_t month = static_cast<int32_t>(fraction * Interval::MONTHS_PER_QUARTER);
 		if (!IntervalTryAddition<int32_t>(input, result.months, month, 1, error_message)) {
@@ -113,6 +116,9 @@ static bool AddIntervalPart(std::string_view input, interval_t &result, DatePart
 		if (!IntervalTryAddition<int32_t>(input, result.months, number, 1, error_message)) {
 			return false;
 		}
+		if (fraction == 0) {
+			break;
+		}
 		int32_t day = static_cast<int32_t>(fraction * Interval::DAYS_PER_MONTH);
 		if (!IntervalTryAddition<int32_t>(input, result.days, day, 1, error_message)) {
 			return false;
@@ -125,13 +131,17 @@ static bool AddIntervalPart(std::string_view input, interval_t &result, DatePart
 	}
 	case DatePartSpecifier::DAY:
 		if (!IntervalTryAddition<int32_t>(input, result.days, number, 1, error_message) ||
-		    !IntervalTryAddition<int64_t>(input, result.micros, 0, Interval::MICROS_PER_DAY, error_message, fraction)) {
+		    (fraction != 0 &&
+		     !IntervalTryAddition<int64_t>(input, result.micros, 0, Interval::MICROS_PER_DAY, error_message, fraction))) {
 			return false;
 		}
 		break;
 	case DatePartSpecifier::WEEK: {
 		if (!IntervalTryAddition<int32_t>(input, result.days, number, Interval::DAYS_PER_WEEK, error_message)) {
 			return false;
+		}
+		if (fraction == 0) {
+			break;
 		}
 		// Reduce to fraction of a day
 		int32_t day = static_cast<int32_t>(fraction * Interval::DAYS_PER_WEEK);
@@ -329,7 +339,7 @@ private:
 		}
 		if (end == '.') {
 			const auto fraction = TakeFraction();
-			digits += fraction.size() - 1;
+			digits += fraction.size();
 			next.fraction = FractionOf(fraction);
 		}
 		if (digits == 0 || (!rest.empty() && IsNumberPart(rest[0])) || number_before) {
@@ -348,20 +358,29 @@ private:
 	}
 
 	bool ReadTime(bool negative) {
-		idx_t size = 0;
-		while (size < rest.size() && IsNumberPart(rest[size])) {
-			size++;
-		}
-		const auto text = TakeFirst(size);
 		dtime_t time;
-		idx_t pos;
-		if (!Time::TryConvertInterval(text.data(), text.size(), pos, time) || pos != text.size() ||
-		    !FinishNumber(DatePartSpecifier::DAY)) {
+		if (!ConvertTime(rest, time)) {
+			idx_t size = 0;
+			while (size < rest.size() && IsNumberPart(rest[size])) {
+				size++;
+			}
+			if (size == rest.size() || !ConvertTime(TakeFirst(size), time)) {
+				return false;
+			}
+		} else {
+			rest = {};
+		}
+		if (!FinishNumber(DatePartSpecifier::DAY)) {
 			return false;
 		}
 		has_time = true;
 		last = Field::VALUE;
 		return IntervalTryAddition<int64_t>(input, result.micros, negative ? -time.value : time.value, 1, error_message);
+	}
+
+	static bool ConvertTime(std::string_view text, dtime_t &time) {
+		idx_t pos;
+		return Time::TryConvertInterval(text.data(), text.size(), pos, time) && pos == text.size();
 	}
 
 	bool ReadMonths(int64_t years, bool negative) {
@@ -405,7 +424,27 @@ private:
 			}
 			number_before.reset();
 		}
-		return AddPart(unit, number.whole, number.fraction, name);
+		const auto micros = result.micros;
+		if (!AddPart(unit, number.whole, number.fraction, name)) {
+			return false;
+		}
+		if (has_time && !IsTimeUnit(unit)) {
+			result.micros = micros;
+		}
+		return true;
+	}
+
+	static bool IsTimeUnit(DatePartSpecifier unit) {
+		switch (unit) {
+		case DatePartSpecifier::HOUR:
+		case DatePartSpecifier::MINUTE:
+		case DatePartSpecifier::SECOND:
+		case DatePartSpecifier::MILLISECONDS:
+		case DatePartSpecifier::MICROSECONDS:
+			return true;
+		default:
+			return false;
+		}
 	}
 
 	bool Negate() {
@@ -430,22 +469,36 @@ private:
 				found = false;
 				continue;
 			}
-			IsoNumber next;
-			if (!TakeIsoNumber(next)) {
+			const auto text = rest;
+			const bool negative = TakeSign();
+			int64_t whole;
+			idx_t digits;
+			if (!TakeDigits(whole, digits)) {
 				return false;
 			}
-			const auto designator = Next();
-			if (designator == '\0' || designator == 'T' || designator == '-' || designator == ':') {
-				if (found || !(in_time ? AddIsoTime(next) : AddIsoDate(next))) {
+			auto part = PartOf(Next(), in_time);
+			if (part && digits != 0) {
+				if (!AddPart(*part, negative ? -whole : whole)) {
 					return false;
 				}
-				continue;
+			} else {
+				rest = text;
+				IsoNumber next;
+				if (!TakeIsoNumber(next)) {
+					return false;
+				}
+				part = PartOf(Next(), in_time);
+				if (!part) {
+					if (found || !(in_time ? AddIsoTime(next) : AddIsoDate(next))) {
+						return false;
+					}
+					continue;
+				}
+				if (!AddIso(*part, next)) {
+					return false;
+				}
 			}
 			rest.remove_prefix(1);
-			const auto part = PartOf(designator, in_time);
-			if (!part || !AddIso(*part, next)) {
-				return false;
-			}
 			found = true;
 		}
 		return true;

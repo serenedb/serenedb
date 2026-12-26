@@ -179,8 +179,11 @@ public:
 		auto source_type_entry = source_type_entries.find(source);
 		if (source_type_entry != source_type_entries.end()) {
 			auto entry = GetTargetEntry(source_type_entry->second, target);
-			if (entry || !HasFamilyKey(source.id())) {
+			if (entry) {
 				return entry;
+			}
+			if (!HasFamilyKey(source.id())) {
+				return source.IsNamed() && target.IsJSONType() ? GetEntry(source.WithoutName(), target) : nullptr;
 			}
 		}
 		source_type_entry = RelaxedTypeMatch(source_type_entries, source);

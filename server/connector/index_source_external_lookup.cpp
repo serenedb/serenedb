@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/index_source_external_lookup.h"
+#include "connector/index_source_external_lookup.hpp"
 
 #include <iresearch/common/vector/struct_vector.hpp>
 #include <iresearch/common/vector_operations/vector_operations.hpp>
@@ -32,9 +32,9 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/source.h"
-#include "catalog/transaction.h"
-#include "catalog/view.h"
+#include "catalog/source.hpp"
+#include "catalog/transaction.hpp"
+#include "catalog/view.hpp"
 
 namespace sdb::connector {
 

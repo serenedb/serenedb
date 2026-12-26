@@ -220,7 +220,7 @@ void CopyInBatches::Nudge() {
 
 bool CopyInBatches::Ended() const {
   Guard guard{_waiters.lock};
-  return _finished || _aborted;
+  return _taken == _pushed && (_finished || _aborted);
 }
 
 CopyBatchLease CopyInBatches::Next() {

@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/pg/copy_in_stream.hpp>
 #include <iresearch/utils/assert.hpp>
@@ -157,6 +158,7 @@ void CopyInStream::Pull(duckdb::idx_t offset, duckdb::idx_t end) const {
     }
     auto lease = _batches.Next();
     if (!lease) {
+      SDB_PARK_ONCE_ON_FAILURE("pause_copy_take_empty");
       absl::MutexLock lock{&_lock};
       if (_batches.Ended()) {
         _finished = true;

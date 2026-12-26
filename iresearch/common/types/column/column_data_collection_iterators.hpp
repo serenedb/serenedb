@@ -40,7 +40,7 @@ private:
 		DUCKDB_API void Next();
 
 		DUCKDB_API ColumnDataChunkIterator &operator++();
-		DUCKDB_API bool operator!=(const ColumnDataChunkIterator &other) const;
+		DUCKDB_API bool operator==(const ColumnDataChunkIterator &other) const;
 		DUCKDB_API DataChunk &operator*() const;
 	};
 

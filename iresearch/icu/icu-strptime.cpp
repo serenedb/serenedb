@@ -3,7 +3,6 @@
 #include "iresearch/icu/icu-datefunc.hpp"
 #include "iresearch/icu/icu-helpers.hpp"
 
-#include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/operator/subtract.hpp"
@@ -51,8 +50,7 @@ struct ICUStrptime : public ICUDateFunc {
 		ICUStrptimeBindData(ClientContext &context, std::vector<StrpTimeFormat> formats_p)
 		    : BindData(context), formats(std::move(formats_p)) {
 		}
-		ICUStrptimeBindData(const ICUStrptimeBindData &other) : BindData(other), formats(other.formats) {
-		}
+		ICUStrptimeBindData(const ICUStrptimeBindData &other) = default;
 
 		std::vector<StrpTimeFormat> formats;
 
@@ -322,10 +320,7 @@ struct ICUStrptime : public ICUDateFunc {
 
 		// Fall back to faster, non-TZ parsing
 		bound_function.SetBindCallback(bind_strptime);
-		auto argument_names = input.GetArgumentNames();
-		BindScalarFunctionInput new_input(context, bound_function, arguments, *argument_names,
-		                                  input.HasBinder() ? &input.GetBinder() : nullptr);
-		return bound_function.GetBindCallback()(new_input);
+		return bind_strptime(input);
 	}
 
 	static void TailPatch(const Identifier &name, BuiltinFunctions &loader, const std::vector<LogicalType> &types) {

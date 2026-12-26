@@ -20,11 +20,8 @@ BEGIN;
 
 
 connection s2
-statement error
+statement ok
 CREATE INDEX icrr_b ON icrr USING inverted (b);
-----
-db error: ERROR: table "icrr" is being changed by another transaction
-HINT: Retry once that transaction commits or rolls back.
 
 
 connection s1
@@ -66,8 +63,17 @@ id
 
 
 connection after_crash
+query ok retry 40 backoff 250ms
+SELECT id FROM icrr_b WHERE c @@ 'alpha';
+----
+id
+1
+
+
+connection after_crash
 query
 SELECT indexname FROM pg_indexes WHERE tablename = 'icrr' ORDER BY indexname;
 ----
 indexname
+icrr_b
 icrr_c

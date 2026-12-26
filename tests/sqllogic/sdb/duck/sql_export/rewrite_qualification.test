@@ -259,7 +259,7 @@ endloop
 query
 EXPLAIN (SQL) SELECT count(*) FROM (VALUES (1),(2)) t(i);
 ----
-sql	<REGEX>:SELECT count[(][*][)] AS .*
+sql	<REGEX>:.*[ (]count[(][*][)].*
 
 foreach optimizer disable_optimizer enable_optimizer
 

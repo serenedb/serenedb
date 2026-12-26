@@ -46,7 +46,7 @@ skipif postgres
 statement error
 ALTER VIEW avo_missing OWNER TO avo_r;
 ----
-db error: ERROR: View with name avo_missing does not exist!
+db error: ERROR: relation "avo_missing" does not exist<slt:ignore>
 
 
 statement ok

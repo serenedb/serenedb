@@ -1,14 +1,14 @@
 #include "iresearch/avro/avro_binary.hpp"
 
 #include "iresearch/formats/byte_cursor.hpp"
-#include "iresearch/common/bswap.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 
 #include <absl/base/attributes.h>
+#include <absl/base/internal/endian.h>
 
 #define ZLIB_CONST
+#include <limits>
 #include <zlib.h>
 
 namespace duckdb {
@@ -44,14 +44,6 @@ void AppendLong(std::string &out, int64_t value) {
 void AppendBytes(std::string &out, std::string_view value) {
 	AppendLong(out, NumericCast<int64_t>(value.size()));
 	out += value;
-}
-
-uint32_t LoadBigEndian(const char *data) {
-	return BSwapIfLE(Load<uint32_t>(const_data_ptr_cast(data)));
-}
-
-void StoreBigEndian(uint32_t value, data_ptr_t out) {
-	Store<uint32_t>(BSwapIfLE(value), out);
 }
 
 [[noreturn]] void ThrowCorrupt(BlockCodec codec, std::string_view detail) {
@@ -108,7 +100,7 @@ bool AvroParseHeader(const char *data, idx_t size, AvroHeader &header) {
 				break;
 			}
 			if (count < 0) {
-				if (count == NumericLimits<int64_t>::Minimum()) {
+				if (count == std::numeric_limits<int64_t>::min()) {
 					throw InvalidInputException("Avro file header has an invalid metadata count");
 				}
 				count = -count;
@@ -178,7 +170,7 @@ idx_t AvroDecompressor::Decompress(BlockCodec codec, const char *data, idx_t siz
 	                                error)) {
 		ThrowCorrupt(codec, error);
 	}
-	if (codec == BlockCodec::SNAPPY && crc32_z(0, out.get(), length) != LoadBigEndian(data + compressed)) {
+	if (codec == BlockCodec::SNAPPY && crc32_z(0, out.get(), length) != absl::big_endian::Load32(data + compressed)) {
 		ThrowCorrupt(codec, "CRC32 checksum mismatch");
 	}
 	return length;
@@ -206,7 +198,7 @@ idx_t AvroCompressor::Compress(const char *data, idx_t size, data_ptr_t out, idx
 	const idx_t checksum = codec == BlockCodec::SNAPPY ? sizeof(uint32_t) : 0;
 	auto length = compressor->Compress(const_data_ptr_cast(data), size, out, capacity - checksum);
 	if (checksum) {
-		StoreBigEndian(static_cast<uint32_t>(crc32_z(0, const_data_ptr_cast(data), size)), out + length);
+		absl::big_endian::Store32(out + length, static_cast<uint32_t>(crc32_z(0, const_data_ptr_cast(data), size)));
 		length += checksum;
 	}
 	return length;

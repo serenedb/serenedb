@@ -141,12 +141,29 @@ id
 67
 
 
-statement error
+# The index follows the dictionary that it uses.
+statement ok
 ALTER TEXT SEARCH DICTIONARY beast_dict SET SCHEMA mrbeast;
+
+
+statement count 1
+INSERT INTO feastables.videos VALUES (68, 'feastables bar');
+
+
+query
+SELECT id FROM feastables.videos_idx WHERE title @@ ts_phrase('feastables') ORDER BY id;
 ----
-db error: ERROR: Cannot alter entry "beast_dict" because there are entries that depend on it.
-index "videos_idx" depends on tokenizer "beast_dict".
-Drop the dependent entries first and recreate them after the change.
+id
+7
+67
+68
+
+
+query
+SELECT indexdef LIKE '%(title mrbeast.beast_dict)%' AS follows FROM pg_indexes WHERE indexname = 'videos_idx';
+----
+follows
+t
 
 
 statement ok
@@ -199,12 +216,20 @@ statement ok
 CREATE TABLE mrbeast.fans (tier mrbeast.tier);
 
 
-statement error
+statement ok
 ALTER TYPE mrbeast.tier SET SCHEMA feastables;
+
+
+query
+SELECT format_type(atttypid, atttypmod) AS type FROM pg_attribute
+WHERE attrelid = 'mrbeast.fans'::regclass AND attname = 'tier';
 ----
-db error: ERROR: Cannot alter entry "tier" because there are entries that depend on it.
-table "fans" depends on type "tier".
-Drop the dependent entries first and recreate them after the change.
+type
+feastables.tier
+
+
+statement count 1
+INSERT INTO mrbeast.fans VALUES ('gold');
 
 
 statement ok
@@ -225,7 +250,7 @@ CREATE TYPE feastables.int4 AS ENUM ('six');
 statement error
 ALTER TYPE mrbeast.int4 SET SCHEMA feastables;
 ----
-db error: ERROR: type "int4" already exists
+db error: ERROR: type "int4" already exists in schema "feastables"
 
 
 statement ok
@@ -303,7 +328,7 @@ feastables	tally	CREATE TRIGGER tally_log AFTER INSERT ON feastables.tally FOR E
 statement error
 ALTER VIEW pg_catalog.pg_tables SET SCHEMA feastables;
 ----
-db error: ERROR: Cannot alter entry "pg_tables" because it is an internal system entry
+db error: ERROR: permission denied: "pg_tables" is a system catalog
 
 
 statement ok
@@ -325,8 +350,8 @@ ALTER VIEW mrbeast.far_bars SET SCHEMA feastables;
 statement error
 DROP TABLE atss_far_${__DATABASE__}.public.chocolate;
 ----
-db error: ERROR: cannot drop table chocolate because other objects depend on it
-DETAIL: view feastables.far_bars depends on table chocolate
+db error: ERROR: cannot drop table atss_far_<slt:ignore>.public.chocolate because other objects depend on it
+DETAIL: view feastables.far_bars depends on table atss_far_<slt:ignore>.public.chocolate
 HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
@@ -365,9 +390,13 @@ statement ok
 DROP SCHEMA feastables CASCADE;
 
 
+# The dictionary that moved into the schema goes with it.
 statement ok
 DROP SCHEMA mrbeast CASCADE;
 
 
-statement ok
-DROP TEXT SEARCH DICTIONARY beast_dict;
+query
+SELECT count(*) AS dictionaries FROM pg_ts_dict WHERE dictname IN ('beast_dict', 'chocolate_dict');
+----
+dictionaries
+0

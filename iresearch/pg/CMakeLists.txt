@@ -15,10 +15,8 @@ target_sources(
         copy_batch_builder.cpp
         copy_in_batches.cpp
         copy_in_stream.cpp
-        definition_text.cpp
         deserialize.cpp
         encoding.cpp
-        hooks.cpp
         input_error.cpp
         pg_value_decoder.cpp
         serialize.cpp

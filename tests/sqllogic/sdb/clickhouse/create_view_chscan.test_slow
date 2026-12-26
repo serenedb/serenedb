@@ -5,20 +5,18 @@ control substitution on
 # (`chv`.`db`.`t`); that three-part name is stripped to `db`.`t` before the CREATE
 # VIEW is sent, since ClickHouse resolves only db.table.
 #
-# Supported: single-table views (projection / filter / aggregate), subquery
-# predicates, CREATE OR REPLACE, CREATE VIEW IF NOT EXISTS. Multi-table JOIN views
-# are NOT supported: DuckDB renders a parenthesized join (FROM (a JOIN b)) that the
-# ClickHouse SQL dialect rejects -- such a CREATE VIEW returns a clean CH error.
+# Supported: single-table views (projection / filter / aggregate, incl. COUNT(*)
+# which DuckDB renders as count_star() and we rewrite to count()), subquery
+# predicates, CREATE OR REPLACE, CREATE VIEW IF NOT EXISTS.
 #
-# The connector surfaces a ClickHouse view as a scannable TABLE entry (a scan
-# connector must not expand a remote view's query locally), so a created view is
-# read like a table and dropped with DROP TABLE, not DROP VIEW.
+# A view of ClickHouse is read there like a table (its query is never expanded
+# here), and it is a view for DDL: DROP VIEW drops it.
 
 statement ok
 ATTACH 'host=${CHHOST} port=${CHPORT} database=default' AS chv (TYPE clickhouse);
 
 statement ok
-DROP TABLE IF EXISTS chv.default.cv_filter;
+DROP VIEW IF EXISTS chv.default.cv_filter;
 
 statement ok
 DROP TABLE IF EXISTS chv.default.cv_src;
@@ -51,18 +49,18 @@ n	total
 3	60
 
 statement ok
-CREATE VIEW chv.default.cv_calls AS SELECT id, trim(val) AS t, trim(BOTH 'c' FROM val) AS b, count(*) OVER () AS n FROM chv.default.cv_src;
+CREATE VIEW chv.default.cv_calls AS SELECT id, trim(val) AS t, trim(BOTH 'c' FROM val) AS b, nullif(qty, 10) AS nu, greatest(qty, 15) AS g, count(*) OVER () AS n FROM chv.default.cv_src;
 
 query
-SELECT id, t, b, n FROM chv.default.cv_calls ORDER BY id;
+SELECT id, t, b, nu, g, n FROM chv.default.cv_calls ORDER BY id;
 ----
-id	t	b	n
-1	a	a	3
-2	b	b	3
-3	c	(empty)	3
+id	t	b	nu	g	n
+1	a	a	NULL	15	3
+2	b	b	20	20	3
+3	c	(empty)	30	30	3
 
 statement ok
-DROP TABLE chv.default.cv_calls;
+DROP VIEW chv.default.cv_calls;
 
 # 3) subquery-predicate view (the nested SELECT's refs are catalog-stripped too)
 statement ok
@@ -108,14 +106,21 @@ CREATE VIEW chv.default.cv_cross AS SELECT id FROM chv2.default.cv_src;
 statement ok
 DETACH chv2;
 
-statement ok
+statement error
 DROP TABLE chv.default.cv_filter;
+----
+db error: ERROR: "cv_filter" is not a table
+HINT: Use DROP VIEW to remove a view.
+
 
 statement ok
-DROP TABLE chv.default.cv_agg;
+DROP VIEW chv.default.cv_filter;
 
 statement ok
-DROP TABLE chv.default.cv_sub;
+DROP VIEW chv.default.cv_agg;
+
+statement ok
+DROP VIEW chv.default.cv_sub;
 
 statement ok
 DROP TABLE chv.default.cv_src;

@@ -86,6 +86,14 @@ CREATE VIEW v14 AS SELECT id, 'it''s //' || n / 2 AS "a//b" FROM samples;
 
 
 statement ok
+CREATE VIEW keywords AS SELECT id, nullif(n, 1) AS nu, greatest(n, 2) AS g, least(n, 2) AS l, (n, 2) = ROW(7, 2) AS r FROM samples;
+
+
+statement ok
+CREATE VIEW ordered_sets AS SELECT mode() WITHIN GROUP (ORDER BY n / 100) AS m, percentile_cont(0.5) WITHIN GROUP (ORDER BY n) AS c, percentile_disc(0.5) WITHIN GROUP (ORDER BY n DESC) FILTER (WHERE id > 1) AS d, quantile_cont(n, 0.5) AS q FROM samples;
+
+
+statement ok
 CREATE VIEW reader AS SELECT id, "?column?" AS fits FROM v01;
 
 
@@ -120,21 +128,23 @@ query
 SELECT viewname, definition FROM pg_views WHERE schemaname = 'public' ORDER BY viewname;
 ----
 viewname	definition
-reader	SELECT id, "?column?" AS fits FROM public.v01;
-v01	SELECT id, (a ~ p) FROM public.samples;
-v02	SELECT id, (NOT (a ~* '^X')) FROM public.samples;
-v03	SELECT id, (a ~ p) FROM public.samples;
-v04	SELECT id, (a LIKE 'a!_%' ESCAPE '!') FROM public.samples;
-v05	SELECT id, (NOT (a ILIKE 'A!_%' ESCAPE '!')) FROM public.samples;
-v06	SELECT id, (a SIMILAR TO '(x|a_)%') FROM public.samples;
-v07	SELECT id, (NOT (a SIMILAR TO 'a#_%' ESCAPE '#')) FROM public.samples;
-v08	SELECT id, (j #> '{a}') FROM public.samples;
-v09	SELECT id, (j #>> '{a,b}') FROM public.samples;
-v10	SELECT id, (n / 2) FROM public.samples;
-v11	SELECT count(*), max(count(*)) OVER () AS most FROM public.samples GROUP BY (n / 100) ORDER BY 1;
-v12	SELECT id, TRIM(BOTH FROM a), TRIM(BOTH 'x' FROM a) AS stripped, count(*) OVER () AS total FROM public.samples;
-v13	SELECT id, EXISTS(SELECT 1 FROM (SELECT (p ~ '^x') AS m) AS q WHERE q.m) FROM public.samples WHERE ((n / 7) = ANY(SELECT (14 / n)));
-v14	SELECT id, ('it''s //' || (n / 2)) AS "a//b" FROM public.samples;
+keywords	SELECT id, NULLIF(n, 1) AS nu, GREATEST(n, 2) AS g, LEAST(n, 2) AS l, (ROW(n, 2) = ROW(7, 2)) AS r FROM samples;
+ordered_sets	SELECT mode() WITHIN GROUP (ORDER BY (n / 100)) AS m, percentile_cont(0.5) WITHIN GROUP (ORDER BY n) AS c, percentile_disc(0.5) WITHIN GROUP (ORDER BY n DESC) FILTER (WHERE (id > 1)) AS d, quantile_cont(n, 0.5) AS q FROM samples;
+reader	SELECT id, "?column?" AS fits FROM v01;
+v01	SELECT id, (a ~ p) FROM samples;
+v02	SELECT id, (NOT (a ~* '^X')) FROM samples;
+v03	SELECT id, (a ~ p) FROM samples;
+v04	SELECT id, (a LIKE 'a!_%' ESCAPE '!') FROM samples;
+v05	SELECT id, (NOT (a ILIKE 'A!_%' ESCAPE '!')) FROM samples;
+v06	SELECT id, (a SIMILAR TO '(x|a_)%') FROM samples;
+v07	SELECT id, (NOT (a SIMILAR TO 'a#_%' ESCAPE '#')) FROM samples;
+v08	SELECT id, (j #> '{a}') FROM samples;
+v09	SELECT id, (j #>> '{a,b}') FROM samples;
+v10	SELECT id, (n / 2) FROM samples;
+v11	SELECT count(*), max(count(*)) OVER () AS most FROM samples GROUP BY (n / 100) ORDER BY 1;
+v12	SELECT id, TRIM(BOTH FROM a), TRIM(BOTH 'x' FROM a) AS stripped, count(*) OVER () AS total FROM samples;
+v13	SELECT id, EXISTS(SELECT 1 FROM (SELECT (p ~ '^x') AS m) AS q WHERE q.m) FROM samples WHERE ((n / 7) = ANY(SELECT (14 / n)));
+v14	SELECT id, ('it''s //' || (n / 2)) AS "a//b" FROM samples;
 
 
 query
@@ -149,7 +159,7 @@ query
 SELECT a.attname, pg_get_expr(d.adbin, d.adrelid) AS def FROM pg_attrdef d JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum WHERE d.adrelid = 'samples'::regclass ORDER BY 1;
 ----
 attname	def
-half	CAST((n / 2) AS INTEGER)
+half	(n / 2)
 key	(CAST('{"a":{"b":"new"}}' AS jsonb) #>> '{a,b}')
 
 
@@ -176,6 +186,22 @@ id	v08	v09	v10	btrim	stripped	total	fits
 1	{"b":"x"}	x	3	xylophone	ylophone	3	t
 2	{"b":[1,2]}	[1,2]	-3	a_b	a_b	3	t
 3	NULL	NULL	0	NULL	NULL	3	NULL
+
+
+query
+SELECT * FROM keywords ORDER BY id;
+----
+id	nu	g	l	r
+1	7	7	2	t
+2	-7	2	-7	f
+3	NULL	2	1	f
+
+
+query
+SELECT * FROM ordered_sets;
+----
+m	c	d	q
+0	1	1	1
 
 
 query

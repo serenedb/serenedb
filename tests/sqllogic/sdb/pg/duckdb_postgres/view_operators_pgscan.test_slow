@@ -43,6 +43,14 @@ statement ok
 CREATE VIEW vop_${__DATABASE__}.vop_ops.grouped AS SELECT n / 50 AS g, count(*) AS c FROM vop_${__DATABASE__}.vop_ops.samples WHERE a ~ 'x' GROUP BY n / 50 HAVING count(*) > 0;
 
 
+statement ok
+CREATE VIEW vop_${__DATABASE__}.vop_ops.keywords AS SELECT id, nullif(n, 7) AS nu, greatest(n, 0) AS g, least(n, 0) AS l, (id, n) = ROW(1, 7) AS r FROM vop_${__DATABASE__}.vop_ops.samples;
+
+
+statement ok
+CREATE VIEW vop_${__DATABASE__}.vop_ops.ordered_sets AS SELECT mode() WITHIN GROUP (ORDER BY n / 50) AS m, percentile_cont(0.5) WITHIN GROUP (ORDER BY n) AS c, percentile_disc(0.5) WITHIN GROUP (ORDER BY n DESC) FILTER (WHERE id > 1) AS d FROM vop_${__DATABASE__}.vop_ops.samples;
+
+
 query
 SELECT * FROM vop_${__DATABASE__}.vop_ops.regex ORDER BY id;
 ----
@@ -76,6 +84,22 @@ SELECT * FROM vop_${__DATABASE__}.vop_ops.grouped ORDER BY g;
 g	c
 0	1
 1	1
+
+
+query
+SELECT * FROM vop_${__DATABASE__}.vop_ops.keywords ORDER BY id;
+----
+id	nu	g	l	r
+1	NULL	7	0	t
+2	-7	0	-7	f
+3	99	99	0	f
+
+
+query
+SELECT * FROM vop_${__DATABASE__}.vop_ops.ordered_sets;
+----
+m	c	d
+0	7	99
 
 
 query

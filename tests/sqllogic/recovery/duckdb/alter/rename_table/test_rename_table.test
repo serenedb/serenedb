@@ -79,13 +79,13 @@ INSERT INTO temp_tbl VALUES (42);
 query
 SELECT table_name, database_name, temporary FROM sdb_tables() WHERE table_name='temp_tbl'
 ----
-temp_tbl	temp	t
+temp_tbl	pg_temp	t
 
 statement ok
-ALTER TABLE temp.temp_tbl RENAME TO temp_tbl_renamed
+ALTER TABLE pg_temp.temp_tbl RENAME TO temp_tbl_renamed
 
 # verify temporary flag preserved after rename
 query
 SELECT table_name, database_name, temporary FROM sdb_tables() WHERE table_name='temp_tbl_renamed'
 ----
-temp_tbl_renamed	temp	t
+temp_tbl_renamed	pg_temp	t

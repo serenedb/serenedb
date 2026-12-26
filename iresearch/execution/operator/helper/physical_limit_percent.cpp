@@ -1,6 +1,6 @@
 #include "iresearch/execution/operator/helper/physical_limit_percent.hpp"
 
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/execution/operator/helper/physical_limit.hpp"
@@ -76,8 +76,8 @@ SinkResultType PhysicalLimitPercent::Sink(ExecutionContext &context, DataChunk &
 		} else {
 			limit_percent = 100.0;
 		}
-		if (limit_percent < 0.0) {
-			throw BinderException("Percentage value(%f) can't be negative", limit_percent);
+		if (Value::IsNan(limit_percent) || limit_percent < 0 || limit_percent > 100) {
+			throw OutOfRangeException("Limit percent out of range, should be between 0% and 100%");
 		}
 		state.is_limit_set = true;
 	}
@@ -86,7 +86,7 @@ SinkResultType PhysicalLimitPercent::Sink(ExecutionContext &context, DataChunk &
 		offset = PhysicalLimit::GetLimitValue(val, 0);
 	}
 
-	if (!PhysicalLimit::HandleOffset(chunk, state.current_offset, offset.GetIndex(), NumericLimits<idx_t>::Maximum())) {
+	if (!PhysicalLimit::HandleOffset(chunk, state.current_offset, offset.GetIndex(), std::numeric_limits<idx_t>::max())) {
 		return SinkResultType::NEED_MORE_INPUT;
 	}
 
@@ -159,9 +159,6 @@ SourceResultType PhysicalLimitPercent::GetDataInternal(ExecutionContext &context
 		idx_t count = gstate.data.Count();
 		if (count > 0) {
 			count += offset.GetIndex();
-		}
-		if (Value::IsNan(percent_limit) || percent_limit < 0 || percent_limit > 100) {
-			throw OutOfRangeException("Limit percent out of range, should be between 0% and 100%");
 		}
 		auto limit_percentage = idx_t(percent_limit / 100.0 * double(count));
 		if (limit_percentage > count) {

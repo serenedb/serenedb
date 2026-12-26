@@ -24,14 +24,15 @@ statement ok
 SELECT * FROM sdb_constraints;
 
 # This file's tables only; constraint_index only orders the rows, as it counts serened's internal constraints too.
+# serened adds the NOT NULL of a primary key together with the key.
 query
 SELECT table_name, constraint_type, UNNEST(constraint_column_names) col_name FROM sdb_constraints WHERE database_name = current_database() AND schema_name = 'public' ORDER BY table_name, constraint_index, col_name
 ----
 fk_integers	FOREIGN KEY	j
 fk_integers_2	FOREIGN KEY	k
+integers	NOT NULL	i
 integers	PRIMARY KEY	i
 integers	CHECK	i
-integers	NOT NULL	i
 test	UNIQUE	i
 test	CHECK	i
 test	CHECK	k

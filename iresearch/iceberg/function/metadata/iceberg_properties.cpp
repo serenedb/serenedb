@@ -29,8 +29,8 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/oid.h"
-#include "catalog/source.h"
+#include "catalog/oid.hpp"
+#include "catalog/source.hpp"
 #include "iresearch/function/table/listing_function.hpp"
 #include "iresearch/iceberg/catalog/iceberg_change.hpp"
 #include "iresearch/iceberg/catalog/iceberg_names.hpp"

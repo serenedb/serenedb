@@ -1,59 +1,68 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/planner/operator/logical_join.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
 #include "iresearch/common/enums/join_type.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/planner/logical_operator.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 
 namespace duckdb {
 
 //! LogicalJoin represents a join between two relations
 class LogicalJoin : public LogicalOperator {
-public:
-	LogicalPlanSQLExportResult ToSQL(LogicalPlanSQLExportContext &context,
-	                                 const LogicalPlanVerificationPath &path) override;
+ public:
+  LogicalPlanSQLExportResult ToSQL(
+    LogicalPlanSQLExportContext& context,
+    const LogicalPlanVerificationPath& path) override;
 
-	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_INVALID;
+  static constexpr const LogicalOperatorType TYPE =
+    LogicalOperatorType::LOGICAL_INVALID;
 
-public:
-	explicit LogicalJoin(JoinType type, LogicalOperatorType logical_type = LogicalOperatorType::LOGICAL_JOIN);
+ public:
+  explicit LogicalJoin(JoinType type, LogicalOperatorType logical_type =
+                                        LogicalOperatorType::LOGICAL_JOIN);
 
-public:
-	//! Gets the set of table references that are reachable from this node
-	static void GetTableReferences(LogicalOperator &op, irs::containers::NodeHashSet<TableIndex> &bindings);
-	static void GetExpressionBindings(const Expression &expr, irs::containers::NodeHashSet<TableIndex> &bindings);
-	//! Moves the state shared by all logical joins when replacing one join operator with another
-	static void MoveJoinState(LogicalJoin &source, LogicalJoin &target);
+ public:
+  //! Gets the set of table references that are reachable from this node
+  static void GetTableReferences(
+    LogicalOperator& op, irs::containers::NodeHashSet<TableIndex>& bindings);
+  static void GetExpressionBindings(
+    const Expression& expr, irs::containers::NodeHashSet<TableIndex>& bindings);
+  //! Moves the state shared by all logical joins when replacing one join
+  //! operator with another
+  static void MoveJoinState(LogicalJoin& source, LogicalJoin& target);
 
-	bool HasProjectionMap() const override {
-		return !left_projection_map.empty() || !right_projection_map.empty();
-	}
+  bool HasProjectionMap() const override {
+    return !left_projection_map.empty() || !right_projection_map.empty();
+  }
 
-	//! The type of the join (INNER, OUTER, etc...)
-	JoinType join_type;
-	//! Table index used to refer to the MARK column (in case of a MARK join)
-	TableIndex mark_index {};
-	//! The columns of the LHS that are output by the join
-	std::vector<ProjectionIndex> left_projection_map;
-	//! The columns of the RHS that are output by the join
-	std::vector<ProjectionIndex> right_projection_map;
+  //! The type of the join (INNER, OUTER, etc...)
+  JoinType join_type;
+  //! Table index used to refer to the MARK column (in case of a MARK join)
+  TableIndex mark_index{};
+  //! The columns of the LHS that are output by the join
+  std::vector<ProjectionIndex> left_projection_map;
+  //! The columns of the RHS that are output by the join
+  std::vector<ProjectionIndex> right_projection_map;
 
-public:
-	std::vector<ColumnBinding> GetColumnBindings() override;
-	std::vector<TableIndex> GetTableIndex() const override;
-	std::string GetName() const override;
+ public:
+  std::vector<ColumnBinding> GetColumnBindings() override;
+  std::vector<TableIndex> GetTableIndex() const override;
+  std::string GetName() const override;
 
-protected:
-	void ResolveTypes() override;
-	optional_ptr<LogicalOperator> GetBindingChild() override;
-	void DeriveColumnBindings(std::vector<ColumnBinding> &bindings) override;
+ protected:
+  void ResolveTypes() override;
+  optional_ptr<LogicalOperator> GetBindingChild() override;
+  void DeriveColumnBindings(std::vector<ColumnBinding>& bindings) override;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

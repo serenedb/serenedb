@@ -73,6 +73,10 @@ void Attach(std::vector<ZoneDay>& days, int64_t& next, int64_t first,
     next, std::min<int64_t>(last + 1, DateTruncTable::DAY_COUNT));
 }
 
+bool IsBefore(int64_t instant, const ZoneDay& day) {
+  return instant < day.transition;
+}
+
 }  // namespace
 
 ZoneLUT::ZoneLUT(const TimeZone& tz) {
@@ -194,11 +198,8 @@ ZoneOffsets ZoneLUT::Offsets(int64_t first, int64_t last) const {
   if (fixed) {
     return {fixed_offset, fixed_offset, fixed_offset, 0};
   }
-  const auto before = [](int64_t instant, const ZoneDay& day) {
-    return instant < day.transition;
-  };
-  auto next = absl::c_upper_bound(transitions, first, before);
-  const auto end = absl::c_upper_bound(transitions, last, before);
+  auto next = absl::c_upper_bound(transitions, first, IsBefore);
+  const auto end = absl::c_upper_bound(transitions, last, IsBefore);
   if (DayIndex(last) >= DateTruncTable::DAY_COUNT) {
     next = std::min(next, transitions.end() -
                             std::min<ptrdiff_t>(std::ssize(transitions), 2));
@@ -220,6 +221,17 @@ ZoneOffsets ZoneLUT::Offsets(int64_t first, int64_t last) const {
     }
   }
   return result;
+}
+
+bool ZoneLUT::TryCommonOffset(int64_t first, int64_t last,
+                              int64_t& offset) const {
+  int64_t last_offset = 0;
+  if (!TryOffset(first, offset) || !TryOffset(last, last_offset) ||
+      offset != last_offset) {
+    return false;
+  }
+  const auto next = absl::c_upper_bound(transitions, first, IsBefore);
+  return next == transitions.end() || next->transition > last;
 }
 
 bool ZoneLUT::OriginDaysSupported(int64_t origin_day, int64_t lo_day,

@@ -29,10 +29,10 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/builtin.h"
-#include "catalog/definition.h"
-#include "catalog/kind.h"
-#include "catalog/oid.h"
+#include "catalog/builtin.hpp"
+#include "catalog/definition.hpp"
+#include "catalog/kind.hpp"
+#include "catalog/oid.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/function/copy_function.hpp"

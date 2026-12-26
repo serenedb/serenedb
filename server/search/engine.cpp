@@ -19,7 +19,7 @@
 /// Copyright holder is ArangoDB GmbH, Cologne, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "search/engine.h"
+#include "search/engine.hpp"
 
 #include <algorithm>
 #include <iresearch/common/fault_points.hpp>
@@ -31,12 +31,12 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <utility>
 
-#include "catalog/transactions.h"
-#include "pg/connection_context.h"
-#include "query/config.h"
-#include "query/config_variable_names.h"
-#include "search/task.h"
-#include "search/wal_recovery.h"
+#include "catalog/transactions.hpp"
+#include "pg/connection_context.hpp"
+#include "query/config.hpp"
+#include "query/config_variable_names.hpp"
+#include "search/task.hpp"
+#include "search/wal_recovery.hpp"
 
 namespace sdb::search {
 namespace {

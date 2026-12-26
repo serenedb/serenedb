@@ -50,8 +50,8 @@ FileColumns::FileColumns(std::span<const MultiFileColumnDefinition> of_file,
 FileColumns::Positions FileColumns::OtherSpellings() const {
   Positions others;
   const auto is_lower = [](std::string_view name) { return !HasCapital(name); };
-  if (absl::c_all_of(_of_file,
-                     [&](const auto& column) { return is_lower(column.name); }) &&
+  if (absl::c_all_of(
+        _of_file, [&](const auto& column) { return is_lower(column.name); }) &&
       absl::c_all_of(_of_scan, [&](const auto& column) {
         return is_lower(NameInFile(column));
       })) {

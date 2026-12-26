@@ -38,13 +38,13 @@
 #include <string_view>
 #include <vector>
 
-#include "catalog/definition.h"
-#include "catalog/object.h"
-#include "catalog/oid.h"
-#include "catalog/relation.h"
-#include "catalog/view.h"
+#include "catalog/definition.hpp"
+#include "catalog/object.hpp"
+#include "catalog/oid.hpp"
+#include "catalog/relation.hpp"
+#include "catalog/view.hpp"
 #include "connector/relation_column.hpp"
-#include "search/conflict_target.h"
+#include "search/conflict_target.hpp"
 
 namespace sdb::connector {
 

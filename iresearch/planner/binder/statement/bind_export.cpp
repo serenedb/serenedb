@@ -170,7 +170,7 @@ class Exporter final {
     const LogicalType* lost = nullptr;
     const auto is_lost = [&](const LogicalType& part) {
       const auto written =
-        _format.written_type(part, CopyToType::EXPORT_DATABASE);
+        _format.written_type(_context, part, CopyToType::EXPORT_DATABASE);
       if (written && written->id() == LogicalTypeId::INVALID) {
         lost = &part;
       }

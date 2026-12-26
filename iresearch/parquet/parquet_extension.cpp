@@ -576,7 +576,8 @@ bool IsLossyInExport(const LogicalType& type) {
          type.id() == LogicalTypeId::TIME_TZ;
 }
 
-std::optional<LogicalType> ParquetWrittenType(const LogicalType& type,
+std::optional<LogicalType> ParquetWrittenType(ClientContext&,
+                                              const LogicalType& type,
                                               CopyToType copy_to_type) {
   const bool is_export = copy_to_type == CopyToType::EXPORT_DATABASE;
   if (is_export && type.id() != LogicalTypeId::VARIANT &&

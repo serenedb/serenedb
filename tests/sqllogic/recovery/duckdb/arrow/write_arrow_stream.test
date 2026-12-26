@@ -33,13 +33,18 @@ SELECT sum((test.time = written.time)::INTEGER) FROM test INNER JOIN written ON 
 ----
 15487
 
-# Dictionaries, nested ones too, are rejected until DictionaryBatch messages get written
 statement ok
 CREATE TYPE mood AS ENUM ('happy', 'sad');
 
-statement error Arrow IPC output does not support ENUM values
+statement ok
 COPY (SELECT 'happy'::mood AS m) TO '${__TEST_DIR__}/enum.arrows' (FORMAT ARROWS, COMPRESSION ZSTD);
 
+query
+SELECT m, typeof(m) FROM read_arrow('${__TEST_DIR__}/enum.arrows');
+----
+happy	VARCHAR
+
+# Dictionaries, nested ones too, are rejected until DictionaryBatch messages get written
 statement error Arrow IPC output does not support ENUM values
 FROM to_arrow_ipc((SELECT {'m': 'happy'::mood}), compression := 'lz4');
 

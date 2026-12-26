@@ -16,8 +16,8 @@
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
+#include "iresearch/planner/operator/logical_join.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
@@ -201,7 +201,7 @@ void ProjectionPullup::PullUpNonColrefProjection(
     // instead of null.
     if (parent_op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
         parent_op.type == LogicalOperatorType::LOGICAL_ANY_JOIN) {
-      auto& join = downCast<LogicalComparisonJoin>(parent_op);
+      auto& join = downCast<LogicalJoin>(parent_op);
       if (join.join_type == JoinType::LEFT ||
           join.join_type == JoinType::RIGHT ||
           join.join_type == JoinType::OUTER) {
@@ -361,25 +361,25 @@ void ProjectionPullup::VisitPathOperator(std::unique_ptr<LogicalOperator>& op) {
     }
     case LogicalOperatorType::LOGICAL_ANY_JOIN:
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
-      auto& comp_join = downCast<LogicalComparisonJoin>(*op);
-      if (comp_join.join_type == JoinType::MARK ||
-          comp_join.join_type == JoinType::SINGLE) {
+      auto& join = downCast<LogicalJoin>(*op);
+      if (join.join_type == JoinType::MARK ||
+          join.join_type == JoinType::SINGLE) {
         break;  // bail
       }
 
       // We can pull through this operator, add it to the stack
       parents.push_back(*op);
-      if (comp_join.join_type == JoinType::SEMI ||
-          comp_join.join_type == JoinType::ANTI) {
+      if (join.join_type == JoinType::SEMI ||
+          join.join_type == JoinType::ANTI) {
         // LHS: can pull through
-        VisitChild(comp_join, 0);
+        VisitChild(join, 0);
 
         // RHS: Cannot pull through. Add a projection "barrier"
-        InsertProjectionBelowOp(op, comp_join.children[1], false);
+        InsertProjectionBelowOp(op, join.children[1], false);
       } else {
         // All other joins: recurse normally on both sides
-        VisitChild(comp_join, 0);
-        VisitChild(comp_join, 1);
+        VisitChild(join, 0);
+        VisitChild(join, 1);
       }
 
       PopParents(*op);

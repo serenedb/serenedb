@@ -135,6 +135,7 @@ NewObject MakeTable(Binder& binder, const CreateTableInfo& info,
     database ? database->As<sdb::catalog::DatabaseDefinition>().options
              : sdb::catalog::Options{},
     EvaluateOptions(binder, info.options, "table option"));
+  definition.tags = info.tags;
   definition.tablespace = TablespaceFor(
     binder, info.tablespace, database ? database->header.oid : 0,
     place.in.temporary ? "temporary objects cannot be placed in a tablespace"

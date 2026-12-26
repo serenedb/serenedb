@@ -23,6 +23,7 @@
 #include <simdjson.h>
 
 #include <array>
+#include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
@@ -35,10 +36,16 @@
 #include <vector>
 
 #include "connector/functions/es_bulk.hpp"
+#include "connector/functions/es_common.hpp"
 
 namespace sdb::connector {
 
-using EsFieldColumns = irs::containers::FlatHashMap<std::string, size_t>;
+struct EsFieldColumn {
+  size_t column = 0;
+  std::optional<size_t> keyword;
+};
+
+using EsFieldColumns = irs::containers::FlatHashMap<std::string, EsFieldColumn>;
 using EsFieldOrder = std::array<const EsFieldColumns::value_type*, 16>;
 
 struct EsWriteBindData final : duckdb::TableFunctionData {
@@ -49,6 +56,7 @@ struct EsWriteBindData final : duckdb::TableFunctionData {
   EsFieldColumns field_columns;
   size_t id_column = 0;
   size_t source_column = 0;
+  EsDynamic dynamic = EsDynamic::False;
 };
 
 inline void ValidateEsDocId(std::string_view id) {
@@ -70,15 +78,17 @@ inline bool IsJsonNull(simdjson::ondemand::value& value) {
   return value.is_null().get(null) == simdjson::SUCCESS && null;
 }
 
+bool ParseEsDate(std::string_view text, duckdb::timestamp_t& ts);
+
 std::unique_ptr<EsWriteBindData> BindEsWriteTarget(
   duckdb::ClientContext& context, duckdb::optional_ptr<duckdb::Binder> binder,
   std::string index, std::vector<duckdb::LogicalType>& return_types,
-  std::vector<duckdb::Identifier>& names);
+  std::vector<duckdb::Identifier>& names, bool maps_fields = false);
 
 std::unique_ptr<EsWriteBindData> BindEsWriteTarget(
   duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input,
   std::vector<duckdb::LogicalType>& return_types,
-  std::vector<duckdb::Identifier>& names);
+  std::vector<duckdb::Identifier>& names, bool maps_fields = false);
 
 void WriteEsDocRow(const EsWriteBindData& bind, EsFieldOrder& fields,
                    simdjson::ondemand::document& doc, std::string_view id,

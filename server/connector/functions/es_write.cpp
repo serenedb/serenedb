@@ -175,6 +175,18 @@ void MatchReturnedIds(std::span<EsWriteItem*> items, EsWriteGroup::Ids& lookup,
   }
 }
 
+bool IsStaleMapping(const duckdb::ErrorData& error) {
+  switch (irs::pg::ToSqlError(error).errcode) {
+    case ERRCODE_UNDEFINED_TABLE:
+    case ERRCODE_UNDEFINED_SCHEMA:
+    case ERRCODE_UNDEFINED_COLUMN:
+    case ERRCODE_T_R_SERIALIZATION_FAILURE:
+      return true;
+    default:
+      return false;
+  }
+}
+
 class SqlWriter final : public EsWriter {
  public:
   SqlWriter(duckdb::ClientContext& context, const catalog::RunScope* scope)
@@ -190,6 +202,8 @@ class SqlWriter final : public EsWriter {
     auto statement = DeleteStatement(items, args);
     return Execute(std::move(statement), std::move(args));
   }
+
+  bool MapFields(const EsBulkInput&) final { return false; }
 
   Query Execute(std::unique_ptr<duckdb::SQLStatement> statement, Args args) {
     const auto binder = duckdb::BinderToRun(_context, _scope);
@@ -278,24 +292,22 @@ int ResultErrcode(duckdb::QueryResult& result) {
            : ERRCODE_SUCCESSFUL_COMPLETION;
 }
 
-yaclib::Task<> EsWriter::ApplyInserts(Group items, EsWriteGroup::Ids& pending,
-                                      const char* limit, size_t bytes) {
-  const EsBulkInput input{
-    .body = _body, .limit = limit, .group = items, .bytes = bytes};
+yaclib::Task<std::optional<duckdb::ErrorData>> EsWriter::TryInserts(
+  const EsBulkInput& input, EsWriteGroup::Ids& pending) {
+  const auto items = input.group;
   const auto run = [&](EsInsertMode mode) {
-    return ExecuteInsert({items.front()->index, mode, EsBulkIsParallel(bytes)},
-                         input);
+    return ExecuteInsert(
+      {items.front()->index, mode, EsBulkIsParallel(input.bytes)}, input);
   };
   const bool create = items.front()->action == EsAction::Create;
   if (_insert_first) {
     const auto inserted = co_await run(EsInsertMode::Insert);
     if (!inserted->HasError()) {
-      co_return {};
+      co_return std::nullopt;
     }
     if (ResultErrcode(*inserted) != ERRCODE_UNIQUE_VIOLATION ||
         (create && items.size() == 1)) {
-      FailGroup(items, inserted->GetErrorObject());
-      co_return {};
+      co_return inserted->GetErrorObject();
     }
   }
   std::optional<duckdb::ErrorData> refused;
@@ -306,14 +318,36 @@ yaclib::Task<> EsWriter::ApplyInserts(Group items, EsWriteGroup::Ids& pending,
     written = co_await run(EsInsertMode::Ignore);
   }
   if (written->HasError()) {
-    FailGroup(items, written->GetErrorObject());
-    co_return {};
+    co_return written->GetErrorObject();
   }
   MatchReturnedIds(items, pending, *written);
   if (written->RowCount() != items.size()) {
-    FailGroup(items, refused ? *refused : AlreadyExists());
+    co_return refused ? *refused : AlreadyExists();
   }
-  co_return {};
+  co_return std::nullopt;
+}
+
+yaclib::Task<> EsWriter::ApplyInserts(Group items, EsWriteGroup::Ids& pending,
+                                      const char* limit, size_t bytes) {
+  const EsBulkInput input{
+    .body = _body, .limit = limit, .group = items, .bytes = bytes};
+  constexpr int kMappingChanges = 4;
+  for (int change = 0;; ++change) {
+    const auto error = co_await TryInserts(input, pending);
+    if (!error) {
+      co_return {};
+    }
+    try {
+      if (change == kMappingChanges || !IsStaleMapping(*error) ||
+          !MapFields(input)) {
+        FailGroup(items, *error);
+        co_return {};
+      }
+    } catch (const std::exception& ex) {
+      FailGroup(items, duckdb::ErrorData{ex});
+      co_return {};
+    }
+  }
 }
 
 std::unique_ptr<duckdb::DeleteStatement> EsWriter::DeleteStatement(Group items,
@@ -428,6 +462,9 @@ yaclib::Task<> EsWriter::ApplyBulk(
       case ERRCODE_DATA_EXCEPTION:
       case ERRCODE_INVALID_PARAMETER_VALUE:
       case ERRCODE_INVALID_TEXT_REPRESENTATION:
+      case ERRCODE_INVALID_COLUMN_DEFINITION:
+      case ERRCODE_UNDEFINED_COLUMN:
+      case ERRCODE_UNDEFINED_SCHEMA:
       case ERRCODE_UNDEFINED_TABLE:
       case ERRCODE_INVALID_NAME:
       case ERRCODE_INSUFFICIENT_PRIVILEGE:

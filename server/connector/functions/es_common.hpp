@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/parser/qualified_name.hpp>
@@ -28,6 +29,7 @@
 #include <string>
 #include <string_view>
 
+#include "catalog/definition.hpp"
 #include "catalog/lookup.hpp"
 #include "catalog/relation.hpp"
 #include "catalog/rights.hpp"
@@ -38,6 +40,15 @@ namespace sdb::connector {
 inline constexpr std::string_view kEsSchema = "es";
 inline constexpr std::string_view kEsIdColumn = "_id";
 inline constexpr std::string_view kEsSourceColumn = "_source";
+inline constexpr std::string_view kEsKeywordSuffix = ".keyword";
+
+enum class EsDynamic : uint8_t {
+  False,
+  True,
+  Strict,
+};
+
+EsDynamic EsDynamicOf(const catalog::TableDefinition& table);
 
 struct EsIndexBindData final : duckdb::TableFunctionData {
   std::string index;

@@ -115,6 +115,10 @@ class EsWriter {
  private:
   virtual Query ExecuteInsert(EsInsert insert, const EsBulkInput& input) = 0;
   virtual Query ExecuteDelete(Group items) = 0;
+  // False: the error stands.
+  virtual bool MapFields(const EsBulkInput& input) = 0;
+  yaclib::Task<std::optional<duckdb::ErrorData>> TryInserts(
+    const EsBulkInput& input, EsWriteGroup::Ids& pending);
   yaclib::Task<> ApplyInserts(Group items, EsWriteGroup::Ids& pending,
                               const char* limit, size_t bytes);
   yaclib::Task<> ApplyDeletes(Group items, EsWriteGroup::Ids& pending);

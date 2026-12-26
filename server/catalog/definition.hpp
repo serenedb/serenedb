@@ -64,6 +64,7 @@ struct IndexForm;
 namespace sdb::catalog {
 
 using Options = absl::btree_map<std::string, duckdb::Value, std::less<>>;
+using Tags = absl::btree_map<std::string, std::string, std::less<>>;
 using StoredExpression = std::shared_ptr<const duckdb::ParsedExpression>;
 using StoredQuery = std::shared_ptr<const duckdb::QueryNode>;
 
@@ -263,6 +264,7 @@ struct TableDefinition : Definition {
   Oid tablespace = 0;
   Oid row_type = 0;
   Oid array_type = 0;
+  Tags tags;
 };
 
 inline const Column* ColumnOf(const TableDefinition& table, Oid oid) noexcept {

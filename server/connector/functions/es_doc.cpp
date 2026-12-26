@@ -21,8 +21,10 @@
 #include "connector/functions/es_doc.hpp"
 
 #include <absl/strings/ascii.h>
+#include <absl/strings/strip.h>
 #include <fast_float/fast_float.h>
 #include <simdjson.h>
+#include <simdutf.h>
 
 #include <iresearch/common/text_parse.hpp>
 #include <iresearch/common/types/timestamp.hpp>
@@ -224,13 +226,7 @@ bool WriteDocField(duckdb::Vector& vec, duckdb::idx_t row,
           ThrowFieldParseError(index, field, "epoch milliseconds");
         }
       } else {
-        bool has_offset = false;
-        duckdb::string_t tz{nullptr, 0};
-        if (read.type != JsonType::string ||
-            duckdb::Timestamp::TryConvertTimestampTZ(
-              read.text.data(), read.text.size(), ts, /*use_offset=*/true,
-              has_offset, tz) != duckdb::TimestampCastResult::SUCCESS ||
-            tz.GetSize() != 0) {
+        if (read.type != JsonType::string || !ParseEsDate(read.text, ts)) {
           ThrowFieldParseError(index, field,
                                "an ISO-8601 date or epoch milliseconds");
         }
@@ -240,6 +236,28 @@ bool WriteDocField(duckdb::Vector& vec, duckdb::idx_t row,
     }
     default:
       ThrowFieldParseError(index, field, "a supported type");
+  }
+}
+
+[[noreturn]] IRS_NO_INLINE void ThrowUnmappedField(EsDynamic dynamic,
+                                                   std::string_view field) {
+  if (dynamic == EsDynamic::Strict) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_DEFINITION),
+                    ERR_MSG("mapping set to strict, dynamic introduction of [",
+                            field, "] within [_doc] is not allowed"));
+  }
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                  ERR_MSG("unmapped field [", field, "]"));
+}
+
+void SkipUnmappedField(auto& field, EsDynamic dynamic, std::string_view index,
+                       std::string_view key) {
+  simdjson::ondemand::value value;
+  if (field.value().get(value) != simdjson::SUCCESS) {
+    ThrowFieldParseError(index, key, "a JSON value");
+  }
+  if (dynamic == EsDynamic::Strict || !IsJsonNull(value)) {
+    ThrowUnmappedField(dynamic, key);
   }
 }
 
@@ -296,17 +314,30 @@ void EsDocExecute(duckdb::ClientContext& context,
 
 }  // namespace
 
+bool ParseEsDate(std::string_view text, duckdb::timestamp_t& ts) {
+  bool has_offset = false;
+  duckdb::string_t tz{nullptr, 0};
+  return duckdb::Timestamp::TryConvertTimestampTZ(
+           text.data(), text.size(), ts, /*use_offset=*/true, has_offset, tz) ==
+           duckdb::TimestampCastResult::SUCCESS &&
+         tz.GetSize() == 0;
+}
+
 std::unique_ptr<EsWriteBindData> BindEsWriteTarget(
   duckdb::ClientContext& context, duckdb::optional_ptr<duckdb::Binder> binder,
   std::string index, std::vector<duckdb::LogicalType>& return_types,
-  std::vector<duckdb::Identifier>& names) {
+  std::vector<duckdb::Identifier>& names, bool maps_fields) {
   auto data = std::make_unique<EsWriteBindData>();
   data->index = std::move(index);
 
   const auto table =
     GetEsTable(binder ? binder->GetLookup() : catalog::SessionLookup(context),
                data->index, catalog::AclMode::NoRights);
-  const auto& columns = table.object->As<catalog::TableDefinition>().columns;
+  const auto& definition = table.object->As<catalog::TableDefinition>();
+  const auto& columns = definition.columns;
+  if (maps_fields) {
+    data->dynamic = EsDynamicOf(definition);
+  }
   irs::containers::ReserveMore(return_types, columns.size());
   irs::containers::ReserveMore(names, columns.size());
   std::optional<size_t> id;
@@ -321,8 +352,12 @@ std::unique_ptr<EsWriteBindData> BindEsWriteTarget(
       id = i;
     } else if (text && name == kEsSourceColumn) {
       source = i;
+    } else if (auto field = std::string_view{name};
+               text && absl::ConsumeSuffix(&field, kEsKeywordSuffix) &&
+               data->field_columns.contains(field)) {
+      data->field_columns.find(field)->second.keyword = i;
     } else {
-      data->field_columns.emplace(name, i);
+      data->field_columns.emplace(name, EsFieldColumn{.column = i});
     }
   }
   if (!id || !source) {
@@ -339,7 +374,7 @@ std::unique_ptr<EsWriteBindData> BindEsWriteTarget(
 std::unique_ptr<EsWriteBindData> BindEsWriteTarget(
   duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input,
   std::vector<duckdb::LogicalType>& return_types,
-  std::vector<duckdb::Identifier>& names) {
+  std::vector<duckdb::Identifier>& names, bool maps_fields) {
   const auto& index_arg = input.inputs[0];
   if (index_arg.IsNull()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -347,7 +382,7 @@ std::unique_ptr<EsWriteBindData> BindEsWriteTarget(
   }
   return BindEsWriteTarget(context, input.binder,
                            index_arg.GetValue<std::string>(), return_types,
-                           names);
+                           names, maps_fields);
 }
 
 void WriteEsDocRow(const EsWriteBindData& bind, EsFieldOrder& fields,
@@ -371,9 +406,13 @@ void WriteEsDocRow(const EsWriteBindData& bind, EsFieldOrder& fields,
 
   if (row == 0) {
     const auto count = output.GetCapacity();
-    for (const auto& [name, column] : bind.field_columns) {
-      duckdb::FlatVector::ValidityMutable(output.data[column])
+    for (const auto& [name, field] : bind.field_columns) {
+      duckdb::FlatVector::ValidityMutable(output.data[field.column])
         .SetAllInvalid(count);
+      if (field.keyword) {
+        duckdb::FlatVector::ValidityMutable(output.data[*field.keyword])
+          .SetAllInvalid(count);
+      }
     }
   }
 
@@ -398,6 +437,9 @@ void WriteEsDocRow(const EsWriteBindData& bind, EsFieldOrder& fields,
       }
       const auto it = bind.field_columns.find(key);
       if (it == bind.field_columns.end()) {
+        if (bind.dynamic != EsDynamic::False) {
+          SkipUnmappedField(field, bind.dynamic, bind.index, key);
+        }
         continue;  // unmapped field: lives only in _source
       }
       column = &*it;
@@ -413,9 +455,21 @@ void WriteEsDocRow(const EsWriteBindData& bind, EsFieldOrder& fields,
     if (IsJsonNull(value)) {
       continue;
     }
-    auto& vec = output.data[column->second];
+    const auto& target = column->second;
+    auto& vec = output.data[target.column];
     if (WriteDocField(vec, row, value, bind.index, column->first)) {
       duckdb::FlatVector::ValidityMutable(vec).SetValid(row);
+      if (target.keyword) {
+        constexpr size_t kIgnoreAbove = 256;
+        const auto text =
+          duckdb::FlatVector::GetData<duckdb::string_t>(vec)[row].AsView();
+        if (text.size() <= kIgnoreAbove ||
+            simdutf::count_utf8(text.data(), text.size()) <= kIgnoreAbove) {
+          auto& keyword = output.data[*target.keyword];
+          SetString(keyword, row, text);
+          duckdb::FlatVector::ValidityMutable(keyword).SetValid(row);
+        }
+      }
     }
   }
   // Trailing content would make the stored _source invalid JSON (and corrupt

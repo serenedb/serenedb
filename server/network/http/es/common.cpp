@@ -70,6 +70,9 @@ EsError DescribeError(const duckdb::ErrorData& error, std::string_view index) {
     case ERRCODE_INVALID_TEXT_REPRESENTATION:
       return {HttpStatus::BadRequest, "mapper_parsing_exception",
               std::move(data.errmsg)};
+    case ERRCODE_INVALID_COLUMN_DEFINITION:
+      return {HttpStatus::BadRequest, "strict_dynamic_mapping_exception",
+              std::move(data.errmsg)};
     case ERRCODE_UNIQUE_VIOLATION:
       return {HttpStatus::Conflict, "version_conflict_engine_exception",
               std::move(data.errmsg)};

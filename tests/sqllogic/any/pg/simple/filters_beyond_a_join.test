@@ -1,4 +1,4 @@
-# A filter on one side of a join or EXCEPT says nothing about rows of the other side that have no match, nor about equal values that differ.
+# A filter derived from another one never fails on a value that the query doesn't compute, and keeps equal values that differ apart.
 statement ok
 CREATE TABLE fbj_a (id INT, k TEXT);
 
@@ -166,6 +166,15 @@ SELECT a.v, b.v FROM fbj_ia a JOIN fbj_ib b ON a.v = b.v WHERE date_part('month'
 ----
 v	v
 1 mon	30 days
+
+
+query
+SELECT (SELECT count(*) FROM (SELECT b, row_number() OVER (PARTITION BY ln(b)) FROM (VALUES (1.0::FLOAT8), (2.0::FLOAT8)) t(b)) s WHERE b > 0) AS ln,
+  (SELECT count(*) FROM (SELECT b, row_number() OVER (PARTITION BY sqrt(b)) FROM (VALUES (1.0::FLOAT8), (2.0::FLOAT8)) t(b)) s WHERE b > -1) AS sqrt,
+  (SELECT count(*) FROM (SELECT b, row_number() OVER (PARTITION BY ln(b)) FROM (VALUES (0.0::FLOAT8), (1.0::FLOAT8), (2.0::FLOAT8)) t(b) WHERE b > 0) s WHERE b > 1) AS below;
+----
+ln	sqrt	below
+2	2	1
 
 
 statement ok

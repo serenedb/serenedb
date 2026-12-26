@@ -104,6 +104,9 @@ std::unique_ptr<Filter> CreateAuxiliaryFilter(const Expression &partition, const
 	auto c_b = partition_func.Copy();
 	c_b->Cast<BoundFunctionExpression>().GetChildrenMutable()[0] = children[const_idx]->Copy();
 	auto aux_comp = BoundComparisonExpression::Create(aux_type, std::move(e_b), std::move(c_b));
+	if (aux_comp->CanThrow()) {
+		return nullptr;
+	}
 	auto aux_filter = std::make_unique<Filter>(std::move(aux_comp));
 	aux_filter->ExtractBindings();
 	aux_filter->ExtractBarrier();

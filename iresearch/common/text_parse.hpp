@@ -392,7 +392,9 @@ struct TextParse {
 
 	static bool DecimalSyntax(const char *value, idx_t size, char separator) {
 		DecimalSyntaxState syntax;
-		return ScanNumberText<DecimalSyntaxDigits>(value, size, separator, true, syntax);
+		hugeint_t integer;
+		return ScanNumberText<DecimalSyntaxDigits>(value, size, separator, true, syntax) ||
+		       IntegerSlow<TextForm::Postgres, hugeint_t, false>(value, size, integer).failure != TextFailure::SYNTAX;
 	}
 
 	template <class FORM>
@@ -1227,6 +1229,13 @@ private:
 		state.scale = scale;
 		if (ScanNumberText<DecimalDigits>(value, size, separator, true, state)) {
 			out = state.result;
+			return Parsed(size);
+		}
+		hugeint_t integer;
+		const auto limit = Hugeint::POWERS_OF_TEN[width - scale];
+		if (IntegerSlow<TextForm::Postgres, hugeint_t, false>(value, size, integer).Ok() && integer < limit &&
+		    integer > -limit) {
+			out = Hugeint::Cast<T>(integer * Hugeint::POWERS_OF_TEN[scale]);
 			return Parsed(size);
 		}
 		return Failed(DecimalSyntax(value, size, separator) ? TextFailure::RANGE : TextFailure::SYNTAX, size);

@@ -34,7 +34,7 @@ namespace irs {
 namespace {
 
 constexpr uint32_t kPageShift =
-  static_cast<uint32_t>(std::countr_zero(duckdb::PageResidency::PAGE_SIZE));
+  static_cast<uint32_t>(std::countr_zero(duckdb::PageResidency::kPageSize));
 
 }  // namespace
 

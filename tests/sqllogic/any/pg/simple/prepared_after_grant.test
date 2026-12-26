@@ -1,0 +1,85 @@
+# A prepared statement is planned again when a right that it missed at first
+# makes one of its names mean something else.
+
+control substitution on
+
+statement ok
+CREATE ROLE pag_r_${__DATABASE__};
+
+statement ok
+CREATE SCHEMA pag_s;
+
+statement ok
+CREATE TABLE pag_s.pag_t (v TEXT);
+
+statement ok
+INSERT INTO pag_s.pag_t VALUES ('schema');
+
+statement ok
+CREATE TABLE pag_t (v TEXT);
+
+statement ok
+INSERT INTO pag_t VALUES ('public');
+
+statement ok
+GRANT SELECT ON pag_s.pag_t, public.pag_t TO pag_r_${__DATABASE__};
+
+statement ok
+SET ROLE pag_r_${__DATABASE__};
+
+statement ok
+SET search_path = pag_s, public;
+
+statement ok
+PREPARE pag_p AS SELECT v FROM pag_t;
+
+query
+EXECUTE pag_p;
+----
+v
+public
+
+statement ok
+RESET ROLE;
+
+statement ok
+GRANT USAGE ON SCHEMA pag_s TO pag_r_${__DATABASE__};
+
+statement ok
+SET ROLE pag_r_${__DATABASE__};
+
+query
+EXECUTE pag_p;
+----
+v
+schema
+
+statement ok
+RESET ROLE;
+
+statement ok
+REVOKE USAGE ON SCHEMA pag_s FROM pag_r_${__DATABASE__};
+
+statement ok
+SET ROLE pag_r_${__DATABASE__};
+
+query
+EXECUTE pag_p;
+----
+v
+public
+
+statement ok
+RESET ROLE;
+
+statement ok
+RESET search_path;
+
+statement ok
+DROP SCHEMA pag_s CASCADE;
+
+statement ok
+DROP TABLE pag_t;
+
+statement ok
+DROP ROLE pag_r_${__DATABASE__};

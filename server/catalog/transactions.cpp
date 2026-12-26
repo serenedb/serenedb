@@ -283,6 +283,9 @@ void Transactions::Write(const Placed& placed,
 
 void Transactions::Publish(Tick commit, bool catalog, bool wait) {
   SDB_ASSERT(commit - LastCommit() < kPublishRing);
+  if (catalog) {
+    GarbageQueued(commit);
+  }
   _ready[commit % kPublishRing].store(commit << 1 | uint64_t{catalog},
                                       std::memory_order_seq_cst);
   auto published = _last_commit.load(std::memory_order_seq_cst);
@@ -313,9 +316,6 @@ void Transactions::Publish(Tick commit, bool catalog, bool wait) {
   }
   if (wait) {
     AwaitPublished(commit);
-  }
-  if (catalog) {
-    GarbageQueued();
   }
   AfterCommit();
 }
@@ -488,21 +488,21 @@ void Transactions::PlaceLeft() noexcept {
   }
 }
 
-Tick Transactions::Acquire(std::atomic<Tick>& slot) const noexcept {
+Tick Transactions::Acquire(std::atomic<Tick>& slot) noexcept {
   auto snapshot = _last_commit.load(std::memory_order_acquire);
+  slot.store(snapshot, std::memory_order_seq_cst);
   for (;;) {
-    slot.store(snapshot, std::memory_order_seq_cst);
     const auto published = _last_commit.load(std::memory_order_seq_cst);
     if (published == snapshot) {
       return snapshot;
     }
-    snapshot = published;
+    slot.store(published, std::memory_order_seq_cst);
+    Ended(std::exchange(snapshot, published));
   }
 }
 
 void Transactions::Ended(Tick snapshot) noexcept {
-  if (_garbage_pending.load(std::memory_order_seq_cst) &&
-      snapshot <= _oldest.load(std::memory_order_seq_cst)) {
+  if (snapshot < _awaits_below.load(std::memory_order_seq_cst)) {
     RequestCollect();
   }
 }
@@ -546,16 +546,17 @@ bool Transactions::Drained(uint64_t parity) {
   return drained;
 }
 
-void Transactions::AdvanceEpoch() {
+bool Transactions::AdvanceEpoch() {
   absl::MutexLock lock{&_walk_mutex};
   for (int flips = 0; flips < 2; ++flips) {
     const auto epoch = _epoch.load(std::memory_order_relaxed);
     if (!Drained((epoch + 1) & 1)) {
-      return;
+      return flips != 0;
     }
     _epoch.store(epoch + 1, std::memory_order_seq_cst);
     _safe_epoch.store(epoch - 1, std::memory_order_release);
   }
+  return true;
 }
 
 Transactions::Running Transactions::RunningSnapshots() {
@@ -630,14 +631,9 @@ Tick Transactions::RefreshOldest() {
   return std::max(cached, oldest);
 }
 
-void Transactions::GarbageQueued() noexcept {
-  _garbage_queued.fetch_add(1, std::memory_order_release);
-  _garbage_pending.store(true, std::memory_order_seq_cst);
-}
-
 void Transactions::AfterCommit() noexcept {
-  if (_garbage_queued.load(std::memory_order_relaxed) !=
-      _garbage_seen.load(std::memory_order_relaxed)) {
+  if (_garbage_commit.load(std::memory_order_relaxed) >
+      _collected_commit.load(std::memory_order_relaxed)) {
     RequestCollect();
   }
 }
@@ -691,10 +687,9 @@ void Transactions::CollectGarbage() {
   if (lifecycle::IsStopping()) {
     return;
   }
-  _garbage_seen.store(_garbage_queued.load(std::memory_order_acquire),
-                      std::memory_order_relaxed);
   for (auto oldest = RefreshOldest();;) {
     const auto running = RunningSnapshots();
+    _collected_commit.store(running.published, std::memory_order_relaxed);
     const auto sessions = OwnedObjects();
     _catalog->Prune(running.snapshots, running.published);
     for (const auto& objects : sessions) {
@@ -704,23 +699,31 @@ void Transactions::CollectGarbage() {
     search::PruneVersions(running.snapshots, running.published, running.stores);
     AdvanceEpoch();
     SDB_PARK_ONCE_ON_FAILURE("catalog_collect_before_free");
-    bool pending = false;
+    bool walked = false;
+    bool held = false;
     const auto free = [&](search::VersionChain<CatalogVersion>& chain) {
-      pending = chain.FreeRetired() || chain.HasOlder() || pending;
+      walked = chain.FreeRetired() || walked;
+      held = chain.HasOlder() || held;
     };
     free(*_catalog);
     for (const auto& objects : sessions) {
       free(objects->chain);
     }
-    pending = search::FreeVersions() || pending;
-    pending = pending || search::ReleasedPending();
-    _garbage_pending.store(pending, std::memory_order_seq_cst);
-    if (!pending) {
+    walked = search::FreeVersions() || walked;
+    held = held || search::ReleasedPending();
+    const auto awaits_below = [&] -> Tick {
+      if (walked) {
+        return kNoSnapshot;
+      }
+      return held ? oldest + 1 : 0;
+    }();
+    _awaits_below.store(awaits_below, std::memory_order_seq_cst);
+    if (awaits_below == 0) {
       SDB_PARK_ONCE_ON_FAILURE("collect_garbage_done");
       return;
     }
     const auto again = RefreshOldest();
-    if (again <= oldest) {
+    if (again <= oldest && !(walked && AdvanceEpoch())) {
       return;
     }
     oldest = again;

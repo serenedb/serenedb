@@ -439,11 +439,13 @@ ProgressValue Transaction::ProgressOf(const Object& object) const {
 void Transaction::Took(const Object& sequence, Lsn place) {
   const auto* counter = &sequence.RunningAs<Counter>();
   const auto is_same = [&](const Drawn& drawn) {
-    return drawn.counter == counter;
+    return drawn.counter.get() == counter;
   };
   if ((_drawn.empty() || !is_same(_drawn.back())) &&
       absl::c_none_of(_drawn, is_same)) {
-    _drawn.emplace_back(counter, sequence.header.oid);
+    _drawn.emplace_back(
+      std::static_pointer_cast<const Counter>(sequence.running),
+      sequence.header.oid);
   }
   _sequences_place = std::max(_sequences_place, place);
 }

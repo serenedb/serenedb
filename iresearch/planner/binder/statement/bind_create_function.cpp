@@ -226,7 +226,7 @@ class FunctionMaker final {
                     {.place = StoredPlace::ParameterDefault,
                      .holder = _function,
                      .target = parameter.type.value_or(LogicalType::ANY),
-                     .parameter = parameter.name},
+                     .name = parameter.name},
                     *value, _place.session_object)
             .tree;
       }

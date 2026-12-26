@@ -90,6 +90,12 @@ BoundCastInfo CastFunctionSet::GetCastFunction(
     }
   }
 
+  if (source.id() == LogicalTypeId::VARCHAR && source.IsNamed() &&
+      !source.IsJSONType()) {
+    return DefaultCasts::Reinterpreting(
+      GetCastFunction(source.WithoutName(), target, get_input));
+  }
+
   // Built-in casts inherit generic propagation unless they provide a more
   // specific callback.
   auto result = bind_cast(default_bind_function);
@@ -205,8 +211,16 @@ struct MapCastInfo : public BindCastInfo {
     auto source_type_entry = source_type_entries.find(source);
     if (source_type_entry != source_type_entries.end()) {
       auto entry = GetTargetEntry(source_type_entry->second, target);
-      if (entry || !HasFamilyKey(source.id())) {
+      if (entry) {
         return entry;
+      }
+    }
+    if (!HasFamilyKey(source.id())) {
+      if (source.IsNamed() && target.IsJSONType()) {
+        return GetEntry(source.WithoutName(), target);
+      }
+      if (source_type_entry != source_type_entries.end()) {
+        return nullptr;
       }
     }
     source_type_entry = RelaxedTypeMatch(source_type_entries, source);
@@ -311,6 +325,14 @@ struct MapCastInfo : public BindCastInfo {
   std::array<std::bitset<256>, 256> unnamed_target_ids;
   std::array<irs::containers::FlatHashSet<sdb::catalog::Oid>, 256> target_oids;
 };
+
+bool CastFunctionSet::HasCast(ClientContext& context, const LogicalType& source,
+                              const LogicalType& target) {
+  GetCastFunctionInput input(context);
+  return !GetCastFunction(source, target.IsDomain() ? target.Base() : target,
+                          input)
+            .IsNullCast();
+}
 
 bool CastFunctionSet::HasRegisteredCast(const LogicalType& source,
                                         const LogicalType& target) const {

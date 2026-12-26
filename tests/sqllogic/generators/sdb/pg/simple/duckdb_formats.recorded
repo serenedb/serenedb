@@ -309,28 +309,14 @@ d5f701400b101276
 	5	NULL	NULL
 9e95dde92e54952a
 	id	v	a
-	1	"\\\\x01\\\\x02"	["\\\\x01\\\\x02",null]
-	2	""	["",null]
-	3	"a b"	["a b",null]
-	4	"\\\\x5C\\\\x27\\\\xFF"	["\\\\x5C\\\\x27\\\\xFF",null]
+	1	"\\\\x0102"	["\\\\x0102",null]
+	2	"\\\\x"	["\\\\x",null]
+	3	"\\\\x612062"	["\\\\x612062",null]
+	4	"\\\\x5c27ff"	["\\\\x5c27ff",null]
 	5	NULL	NULL
 6f90ba7a12ad304d
 	v	a
 	VARCHAR	VARCHAR
-7e0015901d298dab
-	id	v	a	same
-	1	\\x5c7830315c783032	[\\x5c7830315c783032, NULL]	f
-	2	\\x	[\\x, NULL]	t
-	3	\\x612062	[\\x612062, NULL]	t
-	4	\\x5c7835435c7832375c784646	[\\x5c7835435c7832375c784646, NULL]	f
-	5	NULL	NULL	t
-9a38d235b51bb642
-	id	v	a	same
-	1	\\x5c7830315c783032	[\\x5c7830315c783032, NULL]	f
-	2	\\x	[\\x, NULL]	t
-	3	\\x612062	[\\x612062, NULL]	t
-	4	\\x5c7835435c7832375c784646	[\\x5c7835435c7832375c784646, NULL]	f
-	5	NULL	NULL	t
 277bf251d68ecdb3
 	v	a
 	VARCHAR	VARCHAR[]
@@ -576,28 +562,28 @@ e40145f94b2b6290
 	2	NULL	NULL
 d10014ab02bd61a1
 	id	v	a
-	1	8796814508547	[8796814508547,null]
+	1	"08:00:2b:01:02:03"	["08:00:2b:01:02:03",null]
 	2	NULL	NULL
 1eb4db78f014b954
 	v	a
 	VARCHAR	VARCHAR
 1da3c24682a0b7fd
 	v	a
-	BIGINT	BIGINT[]
+	VARCHAR	VARCHAR[]
 8a0472ca54ef2509
 	id	v	a
 	1	08:00:2b:01:02:03:04:05	['08:00:2b:01:02:03:04:05', NULL]
 	2	NULL	NULL
 05334b4e75e0f8b5
 	id	v	a
-	1	576508035632137221	[576508035632137221,null]
+	1	"08:00:2b:01:02:03:04:05"	["08:00:2b:01:02:03:04:05",null]
 	2	NULL	NULL
 07ed2d3b8a97a017
 	v	a
 	VARCHAR	VARCHAR
 6ef5dc19ff655ca3
 	v	a
-	BIGINT	BIGINT[]
+	VARCHAR	VARCHAR[]
 00139ed85b04cfed
 	id	v	a
 	1	$12.34	[$12.34, NULL]
@@ -830,28 +816,28 @@ e1810f0c0749e523
 	2	NULL	NULL
 ef353423a09b9677
 	id	v	a
-	1	65538	[65538,null]
+	1	"(1,2)"	["(1,2)",null]
 	2	NULL	NULL
 1e898d3fb84502e8
 	v	a
 	VARCHAR	VARCHAR
 584ebcbde3185231
 	v	a
-	BIGINT	BIGINT[]
+	VARCHAR	VARCHAR[]
 d8ac5035fe3e46c6
 	id	v	a
 	1	16/B374D848	[16/B374D848, NULL]
 	2	NULL	NULL
 d9801bcb6691686e
 	id	v	a
-	1	97500059720	[97500059720,null]
+	1	"16/B374D848"	["16/B374D848",null]
 	2	NULL	NULL
 6f8ecbb82457bbf3
 	v	a
 	VARCHAR	VARCHAR
 04845e1a791bde52
 	v	a
-	BIGINT	BIGINT[]
+	VARCHAR	VARCHAR[]
 c1b7ede516c5225a
 	id	v	a
 	1	1	[1, NULL]
@@ -859,15 +845,15 @@ c1b7ede516c5225a
 	3	NULL	NULL
 52a3763e8db2f81e
 	id	v	a
-	1	1	[1,null]
-	2	4294967295	[4294967295,null]
+	1	"1"	["1",null]
+	2	"4294967295"	["4294967295",null]
 	3	NULL	NULL
 bb6a9cba10eed4e9
 	v	a
 	BIGINT	VARCHAR
 31d968756f3c5ef3
 	v	a
-	BIGINT	BIGINT[]
+	VARCHAR	VARCHAR[]
 a50c64ffffd0c357
 	id	v	a
 	1	1	[1, NULL]
@@ -875,15 +861,15 @@ a50c64ffffd0c357
 	3	NULL	NULL
 bcd8c29bd64d3615
 	id	v	a
-	1	1	[1,null]
-	2	4294967295	[4294967295,null]
+	1	"1"	["1",null]
+	2	"4294967295"	["4294967295",null]
 	3	NULL	NULL
 0dd498585a92d20d
 	v	a
 	BIGINT	VARCHAR
 c613367d535a691f
 	v	a
-	BIGINT	BIGINT[]
+	VARCHAR	VARCHAR[]
 668acb610f9abd3f
 	id	v	a
 	1	1	[1, NULL]
@@ -891,15 +877,15 @@ c613367d535a691f
 	3	NULL	NULL
 95e839012b68f525
 	id	v	a
-	1	1	[1,null]
-	2	18446744073709551615	[18446744073709551615,null]
+	1	"1"	["1",null]
+	2	"18446744073709551615"	["18446744073709551615",null]
 	3	NULL	NULL
 d827d486a1f40a7c
 	v	a
 	HUGEINT	VARCHAR
 0ce46045a12ebcf4
 	v	a
-	HUGEINT	HUGEINT[]
+	VARCHAR	VARCHAR[]
 a00a639b4b57530b
 	id	v	a
 	1	1	[1, NULL]
@@ -907,15 +893,15 @@ a00a639b4b57530b
 	3	NULL	NULL
 370675fbec9249dd
 	id	v	a
-	1	1	[1,null]
-	2	4294967295	[4294967295,null]
+	1	"1"	["1",null]
+	2	"4294967295"	["4294967295",null]
 	3	NULL	NULL
 40f1fa4c9f3ac89f
 	v	a
 	BIGINT	VARCHAR
 ec5bf4df4b331135
 	v	a
-	BIGINT	BIGINT[]
+	VARCHAR	VARCHAR[]
 069a8953e12f0127
 	id	v	a
 	1	<a>1</a>	[<a>1</a>, NULL]
@@ -971,15 +957,15 @@ ee675d6ec116e57f
 	3	NULL	NULL
 73293b88a932011c
 	id	v	a
-	1	[1,2]	[[1,2],null]
-	2	[3]	[[3],null]
+	1	["1","2"]	[["1","2"],null]
+	2	["3"]	[["3"],null]
 	3	NULL	NULL
 d41d845be2a3b18b
 	v	a
 	VARCHAR	VARCHAR
 caf3e5fab20210f5
 	v	a
-	BIGINT[]	BIGINT[][]
+	VARCHAR[]	VARCHAR[][]
 e448644f61d28668
 	id	v	a
 	1	3 4	[3 4, NULL]
@@ -1019,15 +1005,15 @@ c2f002e319ae4564
 	3	NULL	NULL
 eaaedeb043bf78d1
 	id	v	a
-	1	1259	[1259,null]
-	2	0	[0,null]
+	1	"pg_class"	["pg_class",null]
+	2	"-"	["-",null]
 	3	NULL	NULL
 ab3d1b4ba1edf6b9
 	v	a
 	VARCHAR	VARCHAR
 893d4078d838f252
 	v	a
-	BIGINT	BIGINT[]
+	VARCHAR	VARCHAR[]
 04bec1ab1e73c043
 	id	v	a
 	1	integer	[integer, NULL]
@@ -1035,15 +1021,15 @@ ab3d1b4ba1edf6b9
 	3	NULL	NULL
 9e923c9e8dae1994
 	id	v	a
-	1	23	[23,null]
-	2	0	[0,null]
+	1	"integer"	["integer",null]
+	2	"-"	["-",null]
 	3	NULL	NULL
 e0da17f2098eb197
 	v	a
 	VARCHAR	VARCHAR
 d7edb2a928080bc0
 	v	a
-	BIGINT	BIGINT[]
+	VARCHAR	VARCHAR[]
 f703c0aad59b23a1
 	id	v	a
 	1	now	[now, NULL]
@@ -1051,15 +1037,15 @@ f703c0aad59b23a1
 	3	NULL	NULL
 b5ac9c4d8968b1f4
 	id	v	a
-	1	1299	[1299,null]
-	2	0	[0,null]
+	1	"now"	["now",null]
+	2	"-"	["-",null]
 	3	NULL	NULL
 ed26a5771f4acb5c
 	v	a
 	VARCHAR	VARCHAR
 f0d321f6248bcb88
 	v	a
-	BIGINT	BIGINT[]
+	VARCHAR	VARCHAR[]
 806e476f413b568d
 	id	v	a
 	1	now()	['now()', NULL]
@@ -1067,15 +1053,15 @@ f0d321f6248bcb88
 	3	NULL	NULL
 787241bdf8f286c4
 	id	v	a
-	1	1299	[1299,null]
-	2	0	[0,null]
+	1	"now()"	["now()",null]
+	2	"-"	["-",null]
 	3	NULL	NULL
 1fa44d521f43c8b2
 	v	a
 	VARCHAR	VARCHAR
 a5934b46d1868a03
 	v	a
-	BIGINT	BIGINT[]
+	VARCHAR	VARCHAR[]
 f7dcf55e7fe72377
 	id	v	a
 	1	pg_catalog	[pg_catalog, NULL]
@@ -1083,15 +1069,15 @@ f7dcf55e7fe72377
 	3	NULL	NULL
 8d1e7529006f5679
 	id	v	a
-	1	11	[11,null]
-	2	0	[0,null]
+	1	"pg_catalog"	["pg_catalog",null]
+	2	"-"	["-",null]
 	3	NULL	NULL
 972b0e0fc47de2ea
 	v	a
 	VARCHAR	VARCHAR
 91f1efef4d5b3e1d
 	v	a
-	BIGINT	BIGINT[]
+	VARCHAR	VARCHAR[]
 5529804f7be5e88f
 	id	v	a
 	1	postgres	[postgres, NULL]
@@ -1099,15 +1085,15 @@ f7dcf55e7fe72377
 	3	NULL	NULL
 bdd50b409844943f
 	id	v	a
-	1	10	[10,null]
-	2	0	[0,null]
+	1	"postgres"	["postgres",null]
+	2	"-"	["-",null]
 	3	NULL	NULL
 d50423f745346738
 	v	a
 	VARCHAR	VARCHAR
 e5ffb6eb7168b1be
 	v	a
-	BIGINT	BIGINT[]
+	VARCHAR	VARCHAR[]
 f36307fcdae463e2
 	id	v	a
 	1	"C"	['"C"', NULL]
@@ -1115,71 +1101,71 @@ f36307fcdae463e2
 	3	NULL	NULL
 c6db58602f8e82cd
 	id	v	a
-	1	950	[950,null]
-	2	0	[0,null]
+	1	"\\"C\\""	["\\"C\\"",null]
+	2	"-"	["-",null]
 	3	NULL	NULL
 961d34c4217bcaf5
 	v	a
 	VARCHAR	VARCHAR
 40853aa36cbbf08d
 	v	a
-	BIGINT	BIGINT[]
+	VARCHAR	VARCHAR[]
 a29afb92303c057d
 	id	v	a
 	1	-	[-, NULL]
 	2	NULL	NULL
 7dce1c3656d98226
 	id	v	a
-	1	0	[0,null]
+	1	"-"	["-",null]
 	2	NULL	NULL
 bab3a9bf58cc2e95
 	v	a
 	VARCHAR	VARCHAR
 3fd9457dcaf3033a
 	v	a
-	BIGINT	BIGINT[]
+	VARCHAR	VARCHAR[]
 877ab970ca515836
 	id	v	a
 	1	-	[-, NULL]
 	2	NULL	NULL
 9d301b5bbf6008c0
 	id	v	a
-	1	0	[0,null]
+	1	"-"	["-",null]
 	2	NULL	NULL
 ce62d6a712ea5891
 	v	a
 	VARCHAR	VARCHAR
 fe9c0c68588ee027
 	v	a
-	BIGINT	BIGINT[]
+	VARCHAR	VARCHAR[]
 afd8018a99db918b
 	id	v	a
 	1	0	[0, NULL]
 	2	NULL	NULL
 4b8ed013ed441252
 	id	v	a
-	1	0	[0,null]
+	1	"0"	["0",null]
 	2	NULL	NULL
 46441a0cd3322daa
 	v	a
 	BIGINT	VARCHAR
 33bfd5efa335f587
 	v	a
-	BIGINT	BIGINT[]
+	VARCHAR	VARCHAR[]
 a1a79550d09fa594
 	id	v	a
 	1	0	[0, NULL]
 	2	NULL	NULL
 0531beb4326ba2cf
 	id	v	a
-	1	0	[0,null]
+	1	"0"	["0",null]
 	2	NULL	NULL
 ea26ccf0ba04e7f9
 	v	a
 	BIGINT	VARCHAR
 2a227f09dd7e09d1
 	v	a
-	BIGINT	BIGINT[]
+	VARCHAR	VARCHAR[]
 94896e4288bc9582
 	id	v	a
 	1	1	[1, NULL]

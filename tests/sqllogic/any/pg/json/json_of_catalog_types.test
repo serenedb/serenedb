@@ -1,0 +1,42 @@
+# The types of the system catalogs are their text in JSON, whatever they are stored
+# as.
+
+query
+SELECT to_json('pg_class'::regclass) AS class, to_json('int4'::regtype) AS type, to_json(1259::oid) AS oid, to_json('123'::xid) AS xid, to_json('123'::xid8) AS xid8;
+----
+class	type	oid	xid	xid8
+"pg_class"	"integer"	"1259"	"123"	"123"
+
+query
+SELECT to_json('08:00:2b:01:02:03'::macaddr) AS mac, to_json('08:00:2b:01:02:03:04:05'::macaddr8) AS mac8, to_json('0/16B3748'::pg_lsn) AS lsn, to_json('(1,2)'::tid) AS tid;
+----
+mac	mac8	lsn	tid
+"08:00:2b:01:02:03"	"08:00:2b:01:02:03:04:05"	"0/16B3748"	"(1,2)"
+
+query
+SELECT to_json('\xdeadbeef'::bytea) AS bytes, to_json(ARRAY['\x01'::bytea]) AS list;
+----
+bytes	list
+"\\\\xdeadbeef"	["\\\\x01"]
+
+query
+SELECT to_json('1 2'::int2vector) AS numbers, to_json('25 23'::oidvector) AS oids, to_json(ARRAY['pg_class'::regclass]) AS list, to_json('x'::name) AS name;
+----
+numbers	oids	list	name
+[1,2]	["25","23"]	["pg_class"]	"x"
+
+query
+SELECT row_to_json(t) AS row FROM (SELECT 'pg_class'::regclass AS c, 1::oid AS o, 2 AS n, '\x01'::bytea AS b) t;
+----
+row
+{"c":"pg_class","o":"1","n":2,"b":"\\\\x01"}
+
+# A text of any kind has to be JSON to become JSON.
+statement error
+SELECT 'x'::name::json;
+
+query
+SELECT '{"a": 1}'::name::json ->> 'a' AS a;
+----
+a
+1

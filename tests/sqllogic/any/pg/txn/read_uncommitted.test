@@ -1,0 +1,58 @@
+# READ UNCOMMITTED is accepted and reads as READ COMMITTED does.
+
+statement ok
+CREATE TABLE ruc_t (a INT);
+
+statement ok
+BEGIN ISOLATION LEVEL READ UNCOMMITTED;
+
+query
+SHOW transaction_isolation;
+----
+transaction_isolation
+read uncommitted
+
+query
+SELECT count(*) AS n FROM ruc_t;
+----
+n
+0
+
+connection writer
+statement ok
+BEGIN;
+
+connection writer
+statement ok
+INSERT INTO ruc_t VALUES (1);
+
+query
+SELECT count(*) AS n FROM ruc_t;
+----
+n
+0
+
+connection writer
+statement ok
+COMMIT;
+
+query
+SELECT count(*) AS n FROM ruc_t;
+----
+n
+1
+
+statement ok
+COMMIT;
+
+statement ok
+SET default_transaction_isolation = 'read uncommitted';
+
+query
+SHOW transaction_isolation;
+----
+transaction_isolation
+read uncommitted
+
+statement ok
+RESET default_transaction_isolation;

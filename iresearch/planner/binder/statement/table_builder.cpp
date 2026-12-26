@@ -336,10 +336,13 @@ void TableBuilder::SetValue(Column& column, const ParsedExpression& value) {
         return StoredPlace::ColumnDefault;
     }
   }();
-  auto stored = Store(
-    _binder,
-    {.place = place, .holder = _table, .target = column.type, .view = &After()},
-    value);
+  auto stored = Store(_binder,
+                      {.place = place,
+                       .holder = _table,
+                       .target = column.type,
+                       .name = column.name,
+                       .view = &After()},
+                      value);
   if (!session_object) {
     session_object = stored.session_object.get();
   }

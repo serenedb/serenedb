@@ -256,11 +256,10 @@ void Visit(Is<SequenceDefinition> auto& sequence, auto& visitor) {
 
 void Visit(Is<TypeDefinition> auto& type, auto& visitor) {
   visitor.Part(type.array_type);
+  visitor.Type(type.type);
   if (!type.domain) {
-    visitor.Structure(type.type);
     return;
   }
-  visitor.Type(type.type);
   visitor.Part(type.domain->not_null_oid);
   visitor.Tree(type.domain->default_value);
   for (auto& check : type.domain->checks) {
@@ -320,7 +319,6 @@ struct NothingReader {
   void In(Oid) {}
   void Type(const duckdb::LogicalType&) {}
   void TypeOfDay(const duckdb::LogicalType&) {}
-  void Structure(const duckdb::LogicalType&) {}
   void Tree(const auto&) {}
   void Form(const auto&) {}
 };
@@ -356,18 +354,15 @@ class UseReader {
   void Type(const duckdb::LogicalType& type) {
     if (type.IsNamed()) {
       Refer(type.Oid());
-    } else {
-      Structure(type);
+      return;
     }
-  }
-  void TypeOfDay(const duckdb::LogicalType&) {}
-  void Structure(const duckdb::LogicalType& type) {
     duckdb::TypeVisitor::AnyChild(
       type, [&](std::string_view, const duckdb::LogicalType& child) {
         Type(child);
         return false;
       });
   }
+  void TypeOfDay(const duckdb::LogicalType&) {}
 
   void Tree(const auto& tree) {
     if (tree) {
@@ -459,7 +454,6 @@ class Renumber {
       [](const auto&) { return nullptr; });
   }
   void TypeOfDay(duckdb::LogicalType& type) const { Type(type); }
-  void Structure(duckdb::LogicalType& type) const { Type(type); }
 
   template<typename T>
   void Tree(std::shared_ptr<const T>& tree) const {
@@ -513,7 +507,6 @@ class Retype : public NothingReader {
       changed = true;
     }
   }
-  void Structure(duckdb::LogicalType& type) { Type(type); }
 
   bool changed = false;
 

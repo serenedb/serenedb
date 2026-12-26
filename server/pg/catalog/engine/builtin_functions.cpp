@@ -55,6 +55,7 @@ struct PgProcIdentity {
   std::string_view argtypes;
   duckdb::idx_t oid;
   duckdb::idx_t setof;
+  char volatility;
 };
 
 constexpr PgProcIdentity kPgProcIdentities[] = {
@@ -300,6 +301,7 @@ BuiltinFunctions::BuiltinFunctions() {
     if (pg && !matched.test(pg->oid)) {
       matched.set(pg->oid);
       function.oid = pg->oid;
+      function.volatility = pg->volatility;
       if (FindBuiltinType(static_cast<int64_t>(pg->setof))) {
         function.rettype = pg->setof;
         function.retset = true;

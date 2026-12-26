@@ -7,8 +7,6 @@ CAUSES = {
     "union_text": "The text of a UNION value does not say which member holds it, so it reads back as the "
                   "VARCHAR member",
     "json_space": "The JSON files hold a json value without the whitespace the value keeps",
-    "json_blob": "to_json writes a BLOB as its escaped text, and the JSON reader takes that text as the "
-                 "bytes",
 }
 
 ALL = {"csv", "csv list", "csv sequential", "ndjson", "json array"}
@@ -43,7 +41,7 @@ TYPES = [
     ("char(3)", ["'ab'", "'a,'"]),
     ("name", ["'abc'", "'a b'"]),
     ('"char"', ["'a'", "','"]),
-    ("bytea", ["unhex('0102')", "''", "'a b'", "unhex('5c27ff')"], {"json_blob": JSON}),
+    ("bytea", ["unhex('0102')", "''", "'a b'", "unhex('5c27ff')"]),
     ("date", ["'2024-01-02'", "'infinity'"]),
     ("time", ["'01:02:03'", "'23:59:59.999999'"]),
     ("timetz", ["'01:02:03+02'", "'23:00:00-05:30'"]),

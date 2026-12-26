@@ -40,12 +40,22 @@ INSERT INTO unit VALUES (5,0);
 #True
 #False
 
+onlyif duckdb
 statement ok
 CREATE TABLE tbl (
 	price INTEGER,
 	total_profit DATE AS (price * 5),
 );
 
+# As in PostgreSQL the expression needs a cast to the type of its column.
+skipif duckdb
+statement error column "total_profit" is of type date but default expression is of type integer
+CREATE TABLE tbl (
+	price INTEGER,
+	total_profit DATE AS (price * 5),
+);
+
+onlyif duckdb
 statement error
 INSERT INTO tbl VALUES (5);
 ----

@@ -245,7 +245,7 @@ id	half	key
 statement error
 INSERT INTO samples (id, a) VALUES (4, 'A1');
 ----
-db error: ERROR: CHECK constraint failed on table "samples" with expression CHECK((a ~ '^[a-z_]+$'))
+<REGEX>:(?s).*violates check constraint "samples_a_check".*
 
 
 endloop

@@ -129,8 +129,7 @@ std::unique_ptr<IcebergColumnDefinition> NewColumn(
               " requires Iceberg format-version ", needed, ", the table uses ",
               format));
   }
-  const auto value =
-    EvaluateDefault(context, column.value.get(), column.type);
+  const auto value = EvaluateDefault(context, column.value.get(), column.type);
   if (format < duckdb::kIcebergV3 && !value.IsNull()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -142,9 +141,9 @@ std::unique_ptr<IcebergColumnDefinition> NewColumn(
       static_cast<duckdb::idx_t>(format)));
 }
 
-const IcebergColumnDefinition& SourceOf(
-  const duckdb::ParsedExpression& key, const IcebergTableSchema& schema,
-  duckdb::IcebergTransform& transform) {
+const IcebergColumnDefinition& SourceOf(const duckdb::ParsedExpression& key,
+                                        const IcebergTableSchema& schema,
+                                        duckdb::IcebergTransform& transform) {
   std::vector<std::reference_wrapper<const IcebergColumnDefinition>> sources;
   transform = duckdb::IcebergTransform::FromExpression(key, schema, sources);
   if (sources.size() != 1) {
@@ -170,18 +169,17 @@ duckdb::IcebergPartitionSpec PartitionOf(
   return spec;
 }
 
-duckdb::IcebergSortOrder SortOf(
-  duckdb::ClientContext& context,
-  std::span<const duckdb::ParsedSortKey> keys,
-  const IcebergTableSchema& schema) {
+duckdb::IcebergSortOrder SortOf(duckdb::ClientContext& context,
+                                std::span<const duckdb::ParsedSortKey> keys,
+                                const IcebergTableSchema& schema) {
   duckdb::IcebergSortOrder order{keys.empty() ? duckdb::UNSORTED_SORT_ORDER_ID
                                               : duckdb::INITIAL_SORT_ORDER_ID};
   order.fields.reserve(keys.size());
   for (const auto& key : keys) {
     auto& field = order.fields.emplace_back();
-    field.source_id =
-      SourceOf(*key.expression, schema, field.transform).id;
-    const auto direction = duckdb::RuntimeConfig::ResolveOrder(context, key.order);
+    field.source_id = SourceOf(*key.expression, schema, field.transform).id;
+    const auto direction =
+      duckdb::RuntimeConfig::ResolveOrder(context, key.order);
     field.direction =
       direction == duckdb::OrderType::ASCENDING ? "asc" : "desc";
     field.null_order =
@@ -214,9 +212,8 @@ void ReuseFields(const IcebergTableMetadata& metadata,
     } else {
       for (const auto& [_, known] : metadata.partition_specs) {
         for (const auto& candidate : known.fields) {
-          if (same(candidate) &&
-              (!found ||
-               candidate.partition_field_id < found->partition_field_id)) {
+          if (same(candidate) && (!found || candidate.partition_field_id <
+                                              found->partition_field_id)) {
             found = &candidate;
           }
         }
@@ -236,9 +233,8 @@ const duckdb::IcebergSortOrderField* SortedBy(
     return nullptr;
   }
   const auto& fields = metadata.GetLatestSortOrder().fields;
-  const auto it = absl::c_find_if(fields, [&](const auto& field) {
-    return field.source_id == column;
-  });
+  const auto it = absl::c_find_if(
+    fields, [&](const auto& field) { return field.source_id == column; });
   return it == fields.end() ? nullptr : &*it;
 }
 
@@ -249,9 +245,9 @@ std::string DescribeSort(const IcebergTableMetadata& metadata,
                       ", null_order: ", field.null_order);
 }
 
-std::optional<std::string> WhyNoChange(
-  const IcebergTableMetadata& metadata, const IcebergColumnDefinition& column,
-  const duckdb::LogicalType& type) {
+std::optional<std::string> WhyNoChange(const IcebergTableMetadata& metadata,
+                                       const IcebergColumnDefinition& column,
+                                       const duckdb::LogicalType& type) {
   if (const auto* field = SortedBy(metadata, column.id)) {
     return absl::StrCat(
       " (there is a sort order that refers to the column (sort_order_id: ",
@@ -301,11 +297,10 @@ std::optional<std::string> WhyNoChange(
           ", partition_field_id: ", field->partition_field_id, "))");
       }
       if (metadata.iceberg_version < duckdb::kIcebergV3) {
-        return absl::StrCat(" (DATE to ",
-                            type.id() == LogicalTypeId::TIMESTAMP
-                              ? "TIMESTAMP"
-                              : "TIMESTAMP_NS",
-                            " is an Iceberg V3 feature)");
+        return absl::StrCat(
+          " (DATE to ",
+          type.id() == LogicalTypeId::TIMESTAMP ? "TIMESTAMP" : "TIMESTAMP_NS",
+          " is an Iceberg V3 feature)");
       }
       return std::nullopt;
     }
@@ -359,8 +354,8 @@ class Alteration final {
       ThrowNotForTables("ADD COLUMN for Nested Types");
     }
     auto ids = Ids();
-    auto column = NewColumn(_context, add.column, false,
-                            _metadata.iceberg_version, ids);
+    auto column =
+      NewColumn(_context, add.column, false, _metadata.iceberg_version, ids);
     if (nested) {
       parent->AddChild(std::move(column));
     } else {
@@ -395,9 +390,8 @@ class Alteration final {
       DropField(*schema, drop.column, column->name);
     } else {
       CheckUnused(*column);
-      std::erase_if(schema->columns, [&](const auto& known) {
-        return known.get() == column;
-      });
+      std::erase_if(schema->columns,
+                    [&](const auto& known) { return known.get() == column; });
       if (schema->columns.empty()) {
         Refuse(ERRCODE_FEATURE_NOT_SUPPORTED, "Cannot drop column: table '",
                _table, "' only has one column remaining!");
@@ -654,9 +648,8 @@ int32_t TakeNewFormat(duckdb::ClientContext& context,
               duckdb::Settings::Get<duckdb::IcebergDefaultFormatVersionSetting>(
                 context));
   if (format < 1) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("The lowest supported iceberg version is 1!"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("The lowest supported iceberg version is 1!"));
   }
   if (format > duckdb::MAX_ICEBERG_FORMAT_VERSION) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -798,8 +791,8 @@ std::string CreateViewBody(const catalog::RemoteObject& view) {
 void AlterTable(duckdb::ClientContext& context, IcebergChange& change,
                 const duckdb::AlterTableInfo& info) {
   for (const auto& action : info.actions) {
-    std::visit(
-      [&](const auto& what) { Alteration{context, change}.Do(what); }, action);
+    std::visit([&](const auto& what) { Alteration{context, change}.Do(what); },
+               action);
   }
 }
 
@@ -818,14 +811,14 @@ void CommentOn(IcebergChange& change, const duckdb::CommentInfo& comment) {
   auto schema = change.Metadata().GetLatestSchema().Copy();
   auto column = schema->GetMutableFromPath({comment.column}, nullptr);
   if (!column) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-                    ERR_MSG("Column with name '", comment.column,
-                            "' does not exist on the table '",
-                            change.Path().back(),
-                            "', COMMENT ON COLUMN failed"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_MSG("Column with name '", comment.column,
+              "' does not exist on the table '", change.Path().back(),
+              "', COMMENT ON COLUMN failed"));
   }
-  column->doc = comment.comment.empty() ? std::nullopt
-                                        : std::optional{comment.comment};
+  column->doc =
+    comment.comment.empty() ? std::nullopt : std::optional{comment.comment};
   change.SetSchema(std::move(schema), {});
 }
 

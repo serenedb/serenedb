@@ -40,10 +40,10 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/session.h"
-#include "catalog/transaction.h"
-#include "catalog/transactions.h"
-#include "objects.h"
+#include "catalog/session.hpp"
+#include "catalog/transaction.hpp"
+#include "catalog/transactions.hpp"
+#include "objects.hpp"
 
 namespace sdb::catalog {
 namespace {

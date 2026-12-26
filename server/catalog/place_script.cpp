@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/place_script.h"
+#include "catalog/place_script.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -35,12 +35,12 @@
 #include <utility>
 #include <variant>
 
-#include "catalog/definition.h"
-#include "catalog/kind.h"
-#include "catalog/print.h"
-#include "catalog/references.h"
-#include "catalog/search_path.h"
-#include "catalog/sequence.h"
+#include "catalog/definition.hpp"
+#include "catalog/kind.hpp"
+#include "catalog/print.hpp"
+#include "catalog/references.hpp"
+#include "catalog/search_path.hpp"
+#include "catalog/sequence.hpp"
 
 namespace sdb::catalog {
 namespace {

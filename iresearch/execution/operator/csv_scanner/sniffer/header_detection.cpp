@@ -21,6 +21,7 @@
 #include "iresearch/main/query_result.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
 #include "iresearch/parser/simplified_token.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/utf8_character_utils.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
@@ -123,7 +124,7 @@ static std::string NormalizeColumnName(const std::string& col_name) {
 
 static void ReplaceNames(
   std::vector<Identifier>& detected_names, CSVStateMachine& state_machine,
-  irs::containers::NodeHashMap<idx_t, std::vector<LogicalType>>&
+  irs::containers::FlatHashMap<idx_t, std::vector<LogicalType>>&
     best_sql_types_candidates_per_column_idx,
   CSVReaderOptions& options, const MultiFileOptions& file_options,
   const std::vector<HeaderValue>& best_header_row,
@@ -258,7 +259,7 @@ bool EmptyHeader(const std::string& col_name, bool is_null, bool normalize) {
 std::vector<Identifier> CSVSniffer::DetectHeaderInternal(
   ClientContext& context, std::vector<HeaderValue>& best_header_row,
   CSVStateMachine& state_machine, const SetColumns& set_columns,
-  irs::containers::NodeHashMap<idx_t, std::vector<LogicalType>>&
+  irs::containers::FlatHashMap<idx_t, std::vector<LogicalType>>&
     best_sql_types_candidates_per_column_idx,
   CSVReaderOptions& options, const MultiFileOptions& file_options,
   CSVErrorHandler& error_handler) {

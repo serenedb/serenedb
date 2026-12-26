@@ -12,8 +12,8 @@
 #pragma once
 
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -31,9 +31,9 @@ struct ValueEquality {
 
 template<typename T>
 using value_map_t =
-  irs::containers::NodeHashMap<Value, T, ValueHashFunction, ValueEquality>;
+  irs::containers::FlatHashMap<Value, T, ValueHashFunction, ValueEquality>;
 
 using value_set_t =
-  irs::containers::NodeHashSet<Value, ValueHashFunction, ValueEquality>;
+  irs::containers::FlatHashSet<Value, ValueHashFunction, ValueEquality>;
 
 }  // namespace duckdb

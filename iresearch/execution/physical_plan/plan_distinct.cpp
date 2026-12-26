@@ -20,6 +20,7 @@
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/operator/logical_distinct.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -33,7 +34,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalDistinct& op) {
   auto& types = child.get().GetTypes();
   std::vector<std::unique_ptr<Expression>> groups, aggregates, projections;
   idx_t group_count = distinct_targets.size();
-  irs::containers::NodeHashMap<idx_t, idx_t> group_by_references;
+  irs::containers::FlatHashMap<idx_t, idx_t> group_by_references;
   std::vector<LogicalType> aggregate_types;
   // creates one group per distinct_target
   for (idx_t i = 0; i < distinct_targets.size(); i++) {

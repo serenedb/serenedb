@@ -27,6 +27,8 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/table_filter.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -41,10 +43,10 @@ struct PartitioningColumnValue {
   std::string value;
 };
 
-static irs::containers::NodeHashMap<ProjectionIndex, PartitioningColumnValue>
+static irs::containers::FlatHashMap<ProjectionIndex, PartitioningColumnValue>
 GetKnownColumnValues(const std::string& filename,
                      const HivePartitioningFilterInfo& filter_info) {
-  irs::containers::NodeHashMap<ProjectionIndex, PartitioningColumnValue> result;
+  irs::containers::FlatHashMap<ProjectionIndex, PartitioningColumnValue> result;
 
   auto& column_map = filter_info.column_map;
   if (filter_info.filename_enabled) {
@@ -73,7 +75,7 @@ GetKnownColumnValues(const std::string& filename,
 // Takes an expression and converts a list of known column_refs to constants
 static void ConvertKnownColRefToConstants(
   ClientContext& context, std::unique_ptr<Expression>& expr,
-  const irs::containers::NodeHashMap<ProjectionIndex, PartitioningColumnValue>&
+  const irs::containers::FlatHashMap<ProjectionIndex, PartitioningColumnValue>&
     known_column_values,
   TableIndex table_index) {
   if (expr->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
@@ -230,7 +232,7 @@ void HivePartitioning::ApplyFiltersToFileList(
   std::vector<OpenFileInfo> pruned_files;
   std::vector<bool> have_preserved_filter(filters.size(), false);
   std::vector<std::unique_ptr<Expression>> pruned_filters;
-  irs::containers::NodeHashSet<idx_t> filters_applied_to_files;
+  irs::containers::FlatHashSet<idx_t> filters_applied_to_files;
   auto table_index = info.table_index;
 
   if ((!filter_info.filename_enabled && !filter_info.hive_enabled) ||

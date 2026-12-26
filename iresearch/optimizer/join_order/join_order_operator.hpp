@@ -18,7 +18,7 @@
 #include "iresearch/optimizer/join_order/join_relation_set.hpp"
 #include "iresearch/planner/column_binding.hpp"
 #include "iresearch/planner/joinside.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -95,7 +95,7 @@ class JoinOrderConflictDetector {
   static void Build(
     std::vector<std::unique_ptr<JoinOrderOperator>>& operators,
     JoinRelationSetManager& set_manager,
-    const irs::containers::NodeHashMap<TableIndex, RelationIndex>&
+    const irs::containers::FlatHashMap<TableIndex, RelationIndex>&
       relation_mapping,
     optional_ptr<ClientContext> context = nullptr);
   static bool IsApplicable(const JoinOrderOperator& op,

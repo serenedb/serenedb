@@ -22,7 +22,7 @@
 #include "iresearch/common/serializer/memory_stream.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "parquet_types.h"
 
 namespace duckdb {
@@ -47,7 +47,7 @@ class ParquetKeys {
 
  private:
   mutable absl::Mutex mutex;
-  irs::containers::NodeHashMap<std::string, std::string> keys
+  irs::containers::FlatHashMap<std::string, std::string> keys
     ABSL_GUARDED_BY(mutex);
 };
 

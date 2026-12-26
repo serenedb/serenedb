@@ -20,6 +20,7 @@
 #include "iresearch/common/vector/vector_iterator.hpp"
 #include "iresearch/core_functions/aggregate/histogram_helpers.hpp"
 #include "iresearch/core_functions/aggregate/holistic_functions.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 namespace {
@@ -46,7 +47,7 @@ struct ApproxTopKEquality {
 
 template<typename T>
 using approx_topk_map_t =
-  irs::containers::NodeHashMap<ApproxTopKString, T, ApproxTopKHash,
+  irs::containers::FlatHashMap<ApproxTopKString, T, ApproxTopKHash,
                                ApproxTopKEquality>;
 
 // approx top k algorithm based on "A parallel space saving algorithm for

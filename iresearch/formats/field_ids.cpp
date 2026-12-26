@@ -20,7 +20,7 @@
 #include "iresearch/common/name_lookup.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -103,7 +103,7 @@ void GenerateFieldID(ChildFieldIDs& field_ids, idx_t& field_id,
 }
 
 void ParseFieldIDs(const Value& field_ids_value, ChildFieldIDs& field_ids,
-                   irs::containers::NodeHashSet<uint32_t>& unique_field_ids,
+                   irs::containers::FlatHashSet<uint32_t>& unique_field_ids,
                    const child_list_t<LogicalType>& columns,
                    const char* element) {
   NameIndex known;
@@ -228,7 +228,7 @@ ChildFieldIDs FieldID::Parse(const Value& input,
   for (idx_t i = 0; i < names.size(); i++) {
     columns.emplace_back(names[i], types[i]);
   }
-  irs::containers::NodeHashSet<uint32_t> unique_field_ids;
+  irs::containers::FlatHashSet<uint32_t> unique_field_ids;
   ParseFieldIDs(input, result, unique_field_ids, columns, element);
   return result;
 }

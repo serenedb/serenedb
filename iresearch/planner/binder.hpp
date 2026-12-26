@@ -80,7 +80,6 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "search/conflict_target.hpp"
 
 namespace re2 {
@@ -289,8 +288,8 @@ struct BodyScope {
   bool trigger_body = false;
   irs::containers::NodeHashMap<const sdb::catalog::Definition*, MacroBodyUse>
     uses;
-  irs::containers::NodeHashMap<sdb::catalog::Oid, Value> constants;
-  irs::containers::FlatHashMap<sdb::catalog::Oid, BodyScope*> bodies;
+  irs::containers::FlatHashMap<sdb::catalog::Oid, Value> constants;
+  irs::containers::NodeHashMap<sdb::catalog::Oid, BodyScope*> bodies;
 };
 
 struct UnfoldedQuery {
@@ -442,7 +441,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   CorrelatedColumns correlated_columns;
   Identifier alias;
   optional_ptr<DummyBinding> macro_binding;
-  irs::containers::NodeHashMap<TableIndex, LogicalOperator*> recursive_ctes;
+  irs::containers::FlatHashMap<TableIndex, LogicalOperator*> recursive_ctes;
 
   BoundStatement Bind(SQLStatement& statement);
   BoundStatement Bind(QueryNode& node);

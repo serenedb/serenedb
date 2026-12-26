@@ -28,7 +28,6 @@
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/httpfs/store.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
 #include <memory>
 #include <string>
 
@@ -84,7 +83,7 @@ class MetadataCache final {
  private:
   const bool _global;
   absl::Mutex _mutex;
-  containers::NodeHashMap<std::string, ObjectMeta> _entries
+  containers::FlatHashMap<std::string, ObjectMeta> _entries
     ABSL_GUARDED_BY(_mutex);
 };
 

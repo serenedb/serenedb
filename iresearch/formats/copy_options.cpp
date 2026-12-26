@@ -33,6 +33,7 @@
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 #include "pg/sql_utils.hpp"
 
@@ -1210,7 +1211,7 @@ InvalidInputException CopyError(std::string_view sqlstate,
                                 std::string_view context,
                                 std::string_view detail,
                                 std::string_view hint) {
-  irs::containers::NodeHashMap<std::string, std::string> extra_info{
+  irs::containers::FlatHashMap<std::string, std::string> extra_info{
     {"sqlstate", std::string{sqlstate}}};
   if (!context.empty()) {
     extra_info.emplace("context", context);

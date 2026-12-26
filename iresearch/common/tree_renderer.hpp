@@ -17,7 +17,7 @@
 #include "iresearch/common/render_tree.hpp"
 #include "iresearch/common/tree_renderer/base_tree_renderer.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -79,7 +79,7 @@ class TreeRenderer {
   //! setting values. Unrecognized settings are ignored - they may be intended
   //! for a different renderer.
   virtual void Configure(
-    const irs::containers::NodeHashMap<std::string, Value>& settings) {}
+    const irs::containers::FlatHashMap<std::string, Value>& settings) {}
 
   virtual bool UsesRawKeyNames() { return false; }
   virtual void Render(const ProfilingNode& op, BaseTreeRenderer& ss) {}

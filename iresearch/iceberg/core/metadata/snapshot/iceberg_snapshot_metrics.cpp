@@ -23,6 +23,7 @@
 #include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
 #include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest_list.hpp"
 #include "iresearch/iceberg/core/metadata/snapshot/iceberg_snapshot.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 namespace {
@@ -139,7 +140,7 @@ IcebergSnapshotMetrics::IcebergSnapshotMetrics(
 }
 
 IcebergSnapshotMetrics::IcebergSnapshotMetrics(
-  const irs::containers::NodeHashMap<std::string, std::string>&
+  const irs::containers::FlatHashMap<std::string, std::string>&
     snapshot_summary) {
   bool file_size_metrics_are_valid = true;
   for (idx_t i = 0; i < SNAPSHOT_METRIC_KEYS_SIZE; i++) {
@@ -379,9 +380,9 @@ void IcebergSnapshotMetrics::SetTotalFilesSize(int64_t total_files_size) {
   metrics[IcebergSnapshotMetricType::TOTAL_FILES_SIZE] = total_files_size;
 }
 
-irs::containers::NodeHashMap<std::string, std::string>
+irs::containers::FlatHashMap<std::string, std::string>
 IcebergSnapshotMetrics::ToString() const {
-  irs::containers::NodeHashMap<std::string, std::string> result;
+  irs::containers::FlatHashMap<std::string, std::string> result;
   for (auto& entry : metrics) {
     result[MetricsTypeToString(entry.first)] = absl::StrCat(entry.second);
   }

@@ -35,7 +35,7 @@
 #include "iresearch/icu/icu_origin_day.hpp"
 #include "iresearch/icu/icu_timebucket_fast.hpp"
 #include "iresearch/icu/icu_zone_lut.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -376,7 +376,7 @@ struct ICUScalarFast {
       return false;
     }
     const auto& lut = *info.lut;
-    irs::containers::NodeHashMap<std::string, std::unique_ptr<StrfTimeFormat>>
+    irs::containers::FlatHashMap<std::string, std::unique_ptr<StrfTimeFormat>>
       cache;
     string_t last_spec;
     optional_ptr<StrfTimeFormat> last_format;

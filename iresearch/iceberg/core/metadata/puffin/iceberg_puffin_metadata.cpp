@@ -15,6 +15,7 @@
 
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/json_document.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 namespace {
@@ -25,12 +26,12 @@ constexpr idx_t FOOTER_TRAILER_SIZE =
 constexpr idx_t FOOTER_FIXED_SIZE = sizeof(PUFFIN_MAGIC) + FOOTER_TRAILER_SIZE;
 
 std::string ParseProperties(
-  std::optional<irs::containers::NodeHashMap<std::string, std::string>>& target,
+  std::optional<irs::containers::FlatHashMap<std::string, std::string>>& target,
   JSONValue properties_val) {
   if (!properties_val.IsObject()) {
     return "properties is not an object";
   }
-  irs::containers::NodeHashMap<std::string, std::string> properties;
+  irs::containers::FlatHashMap<std::string, std::string> properties;
   std::string error;
   properties_val.IterateObject([&](std::string_view key, JSONValue val) {
     if (!val.IsString()) {

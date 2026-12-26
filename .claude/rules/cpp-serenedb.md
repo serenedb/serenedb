@@ -67,7 +67,7 @@ DuckDB and its extensions are part of `iresearch/`, and their code is our code n
 - A `duckdb::string_t` becomes a view only through its own `AsView()` (`std::string_view`) or `AsBytesView()` (`irs::bytes_view`), and a view becomes a `string_t` only through its constructor (`duckdb::string_t{view}`; a byte view through `irs::ViewCast<char>`): never a conversion helper of our own or an inline `{s.GetData(), s.GetSize()}`.
 - Never build a temporary key: absl containers take the `string_view` you have in `find`, `contains`, `operator[]`, `at`, `try_emplace`, `insert_or_assign` and `erase` (`std::map`/`std::set`: [cpp.md](cpp.md)).
 - One lookup per key: `try_emplace` or `operator[]`, never `find` and then insert.
-- Hash containers are absl's (`irs::containers::FlatHashMap`/`FlatHashSet`, `NodeHashMap` when references must survive inserts), never `std::unordered_*` (`check-banned-calls`) or `std::hash`; `absl::btree_*` over `std::map`/`std::set` unless iterators must survive changes.
+- Hash containers are absl's, never `std::unordered_*` (`check-banned-calls`) or `std::hash`: `irs::containers::FlatHashMap`/`FlatHashSet`, and `NodeHashMap`/`NodeHashSet` only where a reference to an element must survive an insert (a slot that is filled after a recursive call is one) or an element, key and value together, is larger than 128 bytes, which `FlatHashMap` rejects; `absl::btree_*` over `std::map`/`std::set` unless iterators must survive changes.
 
 ## Concurrency
 

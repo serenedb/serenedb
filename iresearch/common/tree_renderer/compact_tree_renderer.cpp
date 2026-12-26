@@ -24,6 +24,7 @@
 #include "iresearch/main/query_profiler.hpp"
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/planner/logical_operator.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -34,7 +35,7 @@ void CompactTreeRenderer::Render(const ProfilingNode& op,
 }
 
 void CompactTreeRenderer::Configure(
-  const irs::containers::NodeHashMap<std::string, Value>& settings) {
+  const irs::containers::FlatHashMap<std::string, Value>& settings) {
   for (auto& entry : settings) {
     if (absl::EqualsIgnoreCase(entry.first, "deterministic")) {
       deterministic =

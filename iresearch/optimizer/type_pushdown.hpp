@@ -18,7 +18,8 @@
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -31,12 +32,12 @@ struct GetAnalysis {
    * "expression" is nullptr iff column is used with a different expression
    * or without expression in the query plan.
    */
-  irs::containers::NodeHashMap<ProjectionIndex, const Expression*> col_to_expr;
+  irs::containers::FlatHashMap<ProjectionIndex, const Expression*> col_to_expr;
 
   idx_t StorageIndex(ProjectionIndex idx) const;
 };
 
-using Analyses = irs::containers::NodeHashMap<TableIndex, GetAnalysis>;
+using Analyses = irs::containers::FlatHashMap<TableIndex, GetAnalysis>;
 
 /*
  * SELECT CAST(col AS T) FROM '*.csv' yields a PROJECTION CAST(col) -> GET (csv)
@@ -57,7 +58,7 @@ using Analyses = irs::containers::NodeHashMap<TableIndex, GetAnalysis>;
  * Storing a pointer is fine because the plan outlives the optimizer pass.
  */
 using Projections =
-  irs::containers::NodeHashMap<TableIndex, LogicalProjection*>;
+  irs::containers::FlatHashMap<TableIndex, LogicalProjection*>;
 
 /**
  * Collect CAST(col) expressions. If "col" is used without CAST in "plan",
@@ -69,7 +70,7 @@ struct CastCollect final : LogicalOperatorVisitor {
   // Casts that are direct outputs of a clean projection over a GET. Only these
   // start a pushdown candidate; a nested cast may push down a different value.
   // See test/sql/copy/csv/auto/test_large_integer_detection.test
-  irs::containers::NodeHashSet<const Expression*> top_level_casts;
+  irs::containers::FlatHashSet<const Expression*> top_level_casts;
 
   CastCollect(Analyses& analyses, const Projections& projections);
   void VisitOperator(LogicalOperator& op) override;

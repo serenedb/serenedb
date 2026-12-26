@@ -23,6 +23,7 @@
 #include "iresearch/formats/csv_grammar.hpp"
 #include "iresearch/formats/value_parsers.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -377,7 +378,7 @@ void CSVSniffer::DetectDateAndTimeStampFormats(CSVStateMachine& candidate,
 
 void CSVSniffer::SniffTypes(
   DataChunk& data_chunk, CSVStateMachine& state_machine,
-  irs::containers::NodeHashMap<idx_t, std::vector<LogicalType>>&
+  irs::containers::FlatHashMap<idx_t, std::vector<LogicalType>>&
     info_sql_types_candidates,
   idx_t start_idx_detection) {
   const idx_t chunk_size = data_chunk.size();
@@ -487,7 +488,7 @@ void CSVSniffer::DetectTypes() {
   // columns...
   for (auto& candidate_cc : candidates) {
     auto& sniffing_state_machine = candidate_cc->GetStateMachine();
-    irs::containers::NodeHashMap<idx_t, std::vector<LogicalType>>
+    irs::containers::FlatHashMap<idx_t, std::vector<LogicalType>>
       info_sql_types_candidates;
     for (idx_t i = 0; i < max_columns_found; i++) {
       info_sql_types_candidates[i] =

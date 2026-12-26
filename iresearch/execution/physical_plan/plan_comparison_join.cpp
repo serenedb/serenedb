@@ -30,6 +30,7 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/joinside.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {
 

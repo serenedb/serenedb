@@ -189,6 +189,7 @@ CPP = f'''//////////////////////////////////////////////////////////////////////
 #include "duckdb/common/case_insensitive_map.hpp"
 #include "duckdb/common/string_map_set.hpp"
 #include "duckdb/common/string_util.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 #ifdef SDB_ENABLE_TRIVIAL_BIMAP
 #include "duckdb/common/trivial_map.hpp"
 #endif  // SDB_ENABLE_TRIVIAL_BIMAP

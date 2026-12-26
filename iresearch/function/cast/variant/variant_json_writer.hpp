@@ -28,7 +28,7 @@
 #include "iresearch/common/types/variant.hpp"
 #include "iresearch/common/types/variant_iterator.hpp"
 #include "iresearch/formats/value_text.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -67,7 +67,7 @@ class VariantJSONWriter {
   optional_ptr<ClientContext> context;
   std::shared_ptr<const TimestampTzZone> zone;
   std::unique_ptr<ScalarText> scalars[256];
-  irs::containers::NodeHashMap<uint32_t, std::unique_ptr<ScalarText>> decimals;
+  irs::containers::FlatHashMap<uint32_t, std::unique_ptr<ScalarText>> decimals;
   std::vector<char> scalar_buffer;
   std::vector<
     std::unique_ptr<std::vector<std::pair<std::string_view, uint32_t>>>>

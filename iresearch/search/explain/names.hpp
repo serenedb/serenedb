@@ -26,7 +26,7 @@
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/iterators.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/string.hpp"
 
 namespace irs::explain {
@@ -63,7 +63,7 @@ class TermNames {
     bstring term;
   };
 
-  containers::NodeHashMap<PostingKey, std::vector<Name>> _names;
+  containers::FlatHashMap<PostingKey, std::vector<Name>> _names;
 };
 
 }  // namespace irs::explain

@@ -17,7 +17,7 @@
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/validity_mask.hpp"
 #include "iresearch/function/table/arrow/arrow_type_info.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -56,7 +56,7 @@ class ArrowTypeExtensionData {
   LogicalType GetInternalType() const;
 
   //! This function returns possible extension types to given DuckDB types
-  static irs::containers::NodeHashMap<
+  static irs::containers::FlatHashMap<
     idx_t, const std::shared_ptr<ArrowTypeExtensionData>>
   GetExtensionTypes(ClientContext& context,
                     const std::vector<LogicalType>& duckdb_types);
@@ -136,7 +136,7 @@ class ArrowType {
 };
 
 using arrow_column_map_t =
-  irs::containers::NodeHashMap<idx_t, std::shared_ptr<ArrowType>>;
+  irs::containers::FlatHashMap<idx_t, std::shared_ptr<ArrowType>>;
 
 struct ArrowTableSchema {
  public:

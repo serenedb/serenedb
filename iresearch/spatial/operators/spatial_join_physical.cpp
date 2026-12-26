@@ -41,6 +41,7 @@
 #include "iresearch/spatial/spatial_types.hpp"
 #include "iresearch/spatial/util/math.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
@@ -574,7 +575,7 @@ PhysicalSpatialJoin::PhysicalSpatialJoin(
   // Here we reorder the layout so that join keys are first, and the payload
   // columns. For right outer, the match column is added at the end
 
-  irs::containers::NodeHashMap<idx_t, idx_t> conditions_in_layout;
+  irs::containers::FlatHashMap<idx_t, idx_t> conditions_in_layout;
   // TODO: Loop over multiple conds
   if (build_side_key->GetExpressionClass() == ExpressionClass::BOUND_REF) {
     conditions_in_layout.emplace(

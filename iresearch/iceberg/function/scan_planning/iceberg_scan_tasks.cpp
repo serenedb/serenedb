@@ -16,6 +16,7 @@
 #include "iresearch/iceberg/function/scan_planning/iceberg_scan_task_codec.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/thread_context.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -42,7 +43,7 @@ struct IcebergScanTasksGlobalState : public GlobalTableFunctionState {
   std::shared_ptr<IcebergTaskExecutor> active;
   //! Cache bound filters by SQL text for this execution; all tasks share the
   //! same schema.
-  irs::containers::NodeHashMap<std::string, std::unique_ptr<Expression>>
+  irs::containers::FlatHashMap<std::string, std::unique_ptr<Expression>>
     row_filters;
 
   idx_t MaxThreads() const override { return MAX_THREADS; }

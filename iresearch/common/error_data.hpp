@@ -15,6 +15,7 @@
 #include <string>
 
 #include "iresearch/common/exception.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -46,7 +47,7 @@ class ErrorData {
 
   //! Returns true, if this error data contains an exception, else false.
   inline bool HasError() const { return initialized; }
-  const irs::containers::NodeHashMap<std::string, std::string>& ExtraInfo()
+  const irs::containers::FlatHashMap<std::string, std::string>& ExtraInfo()
     const {
     return extra_info;
   }
@@ -70,7 +71,7 @@ class ErrorData {
   std::string raw_message;
   std::string final_message;
   //! Extra exception info
-  irs::containers::NodeHashMap<std::string, std::string> extra_info;
+  irs::containers::FlatHashMap<std::string, std::string> extra_info;
   //! Original exception
   std::exception_ptr exception_ptr;
 

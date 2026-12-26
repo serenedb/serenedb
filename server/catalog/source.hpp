@@ -45,7 +45,6 @@
 #include <iresearch/planner/tableref/bound_at_clause.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/pg/sql_error.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
@@ -274,7 +273,7 @@ struct RemoteNameEqual {
 
 template<typename T>
 using RemoteNames =
-  irs::containers::NodeHashMap<RemoteName, T, RemoteNameHash, RemoteNameEqual>;
+  irs::containers::FlatHashMap<RemoteName, T, RemoteNameHash, RemoteNameEqual>;
 
 using RemoteList = std::vector<std::shared_ptr<const RemoteObject>>;
 
@@ -490,7 +489,7 @@ class Sources final {
  private:
   std::atomic<bool> _any{false};
   absl::Mutex _mutex;
-  irs::containers::NodeHashMap<std::string, std::weak_ptr<Source>> _sources
+  irs::containers::FlatHashMap<std::string, std::weak_ptr<Source>> _sources
     ABSL_GUARDED_BY(_mutex);
 };
 

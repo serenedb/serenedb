@@ -141,6 +141,7 @@
 #include "iresearch/shell/shell_manual.hpp"
 #include "iresearch/shell/shell_renderer.hpp"
 #include "iresearch/shell/shell_state.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/error_mapping.hpp"
 #include "iresearch/utils/posix.hpp"
@@ -1764,7 +1765,7 @@ static std::string ErrorToJSON(ErrorData& error,
                                const irs::pg::SqlErrorData& parts) {
   auto type = error.Type();
   auto message = parts.errmsg;
-  irs::containers::NodeHashMap<std::string, std::string> fields;
+  irs::containers::FlatHashMap<std::string, std::string> fields;
   if (type != duckdb::ExceptionType::INVALID) {
     error.ConvertErrorToJSON();
     fields = StringUtil::ParseJSONMap(error.RawMessage(), true);
@@ -1978,7 +1979,7 @@ bool ShellState::ImportData(const std::vector<std::string>& args) {
   }
   std::string table_name;
   std::string file_name;
-  irs::containers::NodeHashMap<std::string, std::string> generic_parameters;
+  irs::containers::FlatHashMap<std::string, std::string> generic_parameters;
   std::string function;
 
   for (idx_t i = 1; i < args.size(); i++) {
@@ -2029,7 +2030,7 @@ bool ShellState::ImportData(const std::vector<std::string>& args) {
   if (function.empty()) {
     // derive function to use from file extension
     // FIXME: get this list from the system somehow
-    irs::containers::NodeHashMap<std::string, std::string> function_map;
+    irs::containers::FlatHashMap<std::string, std::string> function_map;
     function_map[".parquet"] = "read_parquet";
     function_map[".csv"] = "read_csv";
     function_map[".tsv"] = "read_csv";

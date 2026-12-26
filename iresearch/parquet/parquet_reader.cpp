@@ -83,6 +83,7 @@
 #include "iresearch/storage/statistics/numeric_stats.hpp"
 #include "iresearch/storage/statistics/string_stats.hpp"
 #include "iresearch/storage/storage_index.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "parquet_types.h"
@@ -1374,7 +1375,7 @@ ParquetReader::ParquetReader(
   ClientContext& context_p, OpenFileInfo file_p,
   ParquetOptions parquet_options_p,
   std::shared_ptr<ParquetFileMetadataCache> metadata_p,
-  irs::containers::NodeHashMap<idx_t, ParquetReaderProjectionExpression>
+  irs::containers::FlatHashMap<idx_t, ParquetReaderProjectionExpression>
     projection_expressions_p)
   : BaseFileReader(std::move(file_p)),
     fs(CachingFileSystem::Get(context_p)),

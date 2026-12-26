@@ -12,6 +12,7 @@
 #pragma once
 
 #include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -29,7 +30,7 @@ struct IcebergPartitionConstants {
   //! Missing, NULL, and untyped values are omitted. SQL encoding supplies typed
   //! NULLs where required; readers preserve their normal missing-column
   //! defaults.
-  static irs::containers::NodeHashMap<int32_t, Value> Resolve(
+  static irs::containers::FlatHashMap<int32_t, Value> Resolve(
     int32_t spec_id, const std::vector<IcebergPartitionInfo>& partition_values,
     const IcebergTableMetadata& metadata, const IcebergTableSchema& schema);
 };

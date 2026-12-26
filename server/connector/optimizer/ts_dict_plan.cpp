@@ -1491,7 +1491,7 @@ bool TryPushdownTsDictFacet(
 
 std::unique_ptr<duckdb::LogicalOperator> CopyTsDictSourceChain(
   duckdb::LogicalOperator& top, duckdb::Binder& binder,
-  irs::containers::NodeHashMap<duckdb::TableIndex, duckdb::TableIndex>&
+  irs::containers::FlatHashMap<duckdb::TableIndex, duckdb::TableIndex>&
     index_map) {
   if (top.type == duckdb::LogicalOperatorType::LOGICAL_GET) {
     auto& get = irs::utils::downCast<duckdb::LogicalGet>(top);
@@ -1558,7 +1558,7 @@ bool TrySplitMixedTsDictAggregates(
   if (!aggr.groups.empty() || aggr.children.size() != 1) {
     return false;
   }
-  irs::containers::NodeHashMap<duckdb::TableIndex, duckdb::TableIndex>
+  irs::containers::FlatHashMap<duckdb::TableIndex, duckdb::TableIndex>
     index_map;
   auto doc_child = CopyTsDictSourceChain(*aggr.children[0], binder, index_map);
   if (!doc_child) {

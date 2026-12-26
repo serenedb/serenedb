@@ -46,6 +46,7 @@
 #include "iresearch/common/vector/unified_vector_format.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
 #include "iresearch/function/variant/variant_shredding.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -148,7 +149,7 @@ static void CreateMetadata(UnifiedVariantVectorData& variant, Vector& metadata,
 
 namespace {
 
-static irs::containers::NodeHashSet<VariantLogicalType> GetVariantType(
+static irs::containers::FlatHashSet<VariantLogicalType> GetVariantType(
   const LogicalType& type) {
   if (type.id() == LogicalTypeId::ANY) {
     return {};
@@ -205,13 +206,13 @@ struct ParquetVariantShreddingState : public VariantShreddingState {
       variant_types(GetVariantType(type)) {}
 
  public:
-  const irs::containers::NodeHashSet<VariantLogicalType>& GetVariantTypes()
+  const irs::containers::FlatHashSet<VariantLogicalType>& GetVariantTypes()
     override {
     return variant_types;
   }
 
  private:
-  irs::containers::NodeHashSet<VariantLogicalType> variant_types;
+  irs::containers::FlatHashSet<VariantLogicalType> variant_types;
 };
 
 struct ParquetVariantShredding : public VariantShredding {

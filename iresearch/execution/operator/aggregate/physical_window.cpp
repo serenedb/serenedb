@@ -26,6 +26,8 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
@@ -61,7 +63,7 @@ struct WindowSourceTask {
 class WindowHashGroup {
  public:
   using HashGroupPtr = std::unique_ptr<ColumnDataCollection>;
-  using OrderMasks = irs::containers::NodeHashMap<idx_t, ValidityMask>;
+  using OrderMasks = irs::containers::FlatHashMap<idx_t, ValidityMask>;
   using ExecutorGlobalStatePtr = std::unique_ptr<GlobalSinkState>;
   using ExecutorGlobalStates = std::vector<ExecutorGlobalStatePtr>;
   using ExecutorLocalStatePtr = std::unique_ptr<LocalSinkState>;

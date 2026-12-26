@@ -12,7 +12,7 @@
 #pragma once
 
 #include "iresearch/optimizer/column_binding_replacer.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -31,8 +31,8 @@ class PairDependentFullOuterJoinPlanner {
     Binder& binder, std::unique_ptr<Expression> condition,
     std::unique_ptr<LogicalOperator> left,
     std::unique_ptr<LogicalOperator> right,
-    const irs::containers::NodeHashSet<TableIndex>& left_bindings,
-    const irs::containers::NodeHashSet<TableIndex>& right_bindings);
+    const irs::containers::FlatHashSet<TableIndex>& left_bindings,
+    const irs::containers::FlatHashSet<TableIndex>& right_bindings);
 };
 
 }  // namespace duckdb

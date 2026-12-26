@@ -29,6 +29,7 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/temporary_memory_manager.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -89,7 +90,7 @@ Sort::Sort(ClientContext& client_context_p,
 
   // Create mapping from input column to key (so we won't duplicate columns in
   // key/payload)
-  irs::containers::NodeHashMap<idx_t, idx_t> input_column_to_key;
+  irs::containers::FlatHashMap<idx_t, idx_t> input_column_to_key;
   for (idx_t key_idx = 0; key_idx < orders.size(); key_idx++) {
     const auto& key_order_expr = *orders[key_idx].expression;
     if (key_order_expr.GetExpressionClass() == ExpressionClass::BOUND_REF) {

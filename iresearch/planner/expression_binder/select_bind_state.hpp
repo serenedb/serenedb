@@ -19,6 +19,8 @@
 #include "iresearch/planner/bound_query_node.hpp"
 #include "iresearch/planner/bound_statement.hpp"
 #include "iresearch/planner/logical_operator.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -35,9 +37,9 @@ struct SelectBindState {
   std::vector<std::unique_ptr<ParsedExpression>> unbound_groups;
   parsed_expression_map_t<ProjectionIndex> group_map;
   NameIndex group_alias_map;
-  irs::containers::NodeHashMap<ProjectionIndex, ProjectionIndex>
+  irs::containers::FlatHashMap<ProjectionIndex, ProjectionIndex>
     collated_groups;
-  irs::containers::NodeHashSet<idx_t> used_group_aliases;
+  irs::containers::FlatHashSet<idx_t> used_group_aliases;
   std::vector<ColumnSource> sources;
 
  public:
@@ -75,11 +77,11 @@ struct SelectBindState {
                      NameMatch match) const;
 
   //! The set of referenced aliases
-  irs::containers::NodeHashSet<idx_t> referenced_aliases;
+  irs::containers::FlatHashSet<idx_t> referenced_aliases;
   //! The set of expressions that is volatile
-  irs::containers::NodeHashSet<idx_t> volatile_expressions;
+  irs::containers::FlatHashSet<idx_t> volatile_expressions;
   //! The set of expressions that contains a subquery
-  irs::containers::NodeHashSet<idx_t> subquery_expressions;
+  irs::containers::FlatHashSet<idx_t> subquery_expressions;
   //! Column indices after expansion of Expanded expressions (e.g.
   //! UNNEST(STRUCT) clauses)
   std::vector<ProjectionIndex> expanded_column_indices;

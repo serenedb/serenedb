@@ -17,7 +17,7 @@
 #include <vector>
 
 #include "iresearch/common/file_system.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -30,14 +30,14 @@ struct IcebergPuffinBlobMetadata {
   int64_t offset = 0;
   int64_t length = 0;
   std::optional<std::string> compression_codec;
-  std::optional<irs::containers::NodeHashMap<std::string, std::string>>
+  std::optional<irs::containers::FlatHashMap<std::string, std::string>>
     properties;
 };
 
 struct IcebergPuffinFileMetadata {
  public:
   std::vector<IcebergPuffinBlobMetadata> blobs;
-  std::optional<irs::containers::NodeHashMap<std::string, std::string>>
+  std::optional<irs::containers::FlatHashMap<std::string, std::string>>
     properties;
 };
 

@@ -269,7 +269,10 @@ class ConnectionContext final : public duckdb::ClientContext {
   SideChannel _side_channel;
   std::atomic<NoticeNode*> _notices{nullptr};
   std::shared_ptr<pg::ProgressSource> _progress;
-  duckdb::case_insensitive_map_t<ChangedSetting> _changed_settings;
+  irs::containers::NodeHashMap<std::string, ChangedSetting,
+                               duckdb::CaseInsensitiveStringHashFunction,
+                               duckdb::CaseInsensitiveStringEquality>
+    _changed_settings;
   uint64_t _published_settings = 0;
   uint32_t _internal_statements = 0;
   bool _query_in_transaction = false;

@@ -61,7 +61,7 @@ struct MultiFileIndexMapping {
 
  public:
   MultiFileLocalIndex index;
-  irs::containers::NodeHashMap<MultiFileGlobalIndex,
+  irs::containers::FlatHashMap<MultiFileGlobalIndex,
                                std::unique_ptr<MultiFileIndexMapping>>
     child_mapping;
 };
@@ -98,7 +98,7 @@ struct MultiFileColumnMap {
 };
 
 struct ResultColumnMapping {
-  irs::containers::NodeHashMap<MultiFileGlobalIndex, MultiFileColumnMap>
+  irs::containers::FlatHashMap<MultiFileGlobalIndex, MultiFileColumnMap>
     global_to_local;
   std::string error;
 
@@ -188,7 +188,7 @@ struct FieldIdMapper : public ColumnMapper {
   }
 
  private:
-  irs::containers::NodeHashMap<int32_t, MultiFileLocalIndex> field_id_map;
+  irs::containers::FlatHashMap<int32_t, MultiFileLocalIndex> field_id_map;
 };
 
 struct NameMapper : public ColumnMapper {
@@ -310,7 +310,7 @@ static ColumnMapResult MapColumnList(
     mapper.Create(local_column.children, global_column.children);
   child_list_t<Value> column_mapping;
   std::unique_ptr<Expression> default_expression;
-  irs::containers::NodeHashMap<idx_t, std::reference_wrapper<const ColumnIndex>>
+  irs::containers::FlatHashMap<idx_t, std::reference_wrapper<const ColumnIndex>>
     selected_children;
   if (global_index.HasChildren()) {
     //! FIXME: is this expected for lists??
@@ -388,7 +388,7 @@ static ColumnMapResult MapColumnList(
 
 static ColumnMapResult MapColumnMapComponent(
   ClientContext& context,
-  const irs::containers::NodeHashMap<
+  const irs::containers::FlatHashMap<
     idx_t, std::reference_wrapper<const ColumnIndex>>& selected_children,
   const ColumnIndex& global_index, const ColumnMapper& nested_mapper,
   idx_t component_idx, const MultiFileColumnDefinition& component,
@@ -452,7 +452,7 @@ static ColumnMapResult MapColumnMap(
     mapper.Create(local_key_value.children, global_column.children);
   child_list_t<Value> column_mapping;
   std::vector<std::unique_ptr<Expression>> default_expressions;
-  irs::containers::NodeHashMap<idx_t, std::reference_wrapper<const ColumnIndex>>
+  irs::containers::FlatHashMap<idx_t, std::reference_wrapper<const ColumnIndex>>
     selected_children;
   if (global_index.HasChildren()) {
     //! FIXME: is this expected for maps??
@@ -566,7 +566,7 @@ static ColumnMapResult MapColumnStruct(
 
   child_list_t<Value> column_mapping;
   std::vector<std::unique_ptr<Expression>> default_expressions;
-  irs::containers::NodeHashMap<idx_t, std::reference_wrapper<const ColumnIndex>>
+  irs::containers::FlatHashMap<idx_t, std::reference_wrapper<const ColumnIndex>>
     selected_children;
   if (global_index.HasChildren()) {
     for (auto& index : global_index.GetChildIndexes()) {

@@ -21,6 +21,7 @@
 #include "iresearch/function/copy_function.hpp"
 #include "iresearch/parallel/scan_read_ahead.hpp"
 #include "iresearch/parser/tableref/table_function_ref.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -87,7 +88,7 @@ struct TableFunctionFileInitInput {
   //! from the types the function bound to. Only set for functions that declare
   //! "supports_cast_map" - the function converts to these types while reading,
   //! rather than having the conversion applied to its output
-  optional_ptr<const irs::containers::NodeHashMap<column_t, LogicalType>>
+  optional_ptr<const irs::containers::FlatHashMap<column_t, LogicalType>>
     cast_map;
   //! (Optional) The index each of the filters has in the scan - a function that
   //! keeps state per filter across the files of a scan (like an adaptive filter
@@ -96,7 +97,7 @@ struct TableFunctionFileInitInput {
   //! (Optional) Expressions the function must evaluate on the columns of its
   //! file before the filters are applied - used when a filter could not be
   //! expressed in the types the file stores
-  optional_ptr<const irs::containers::NodeHashMap<ProjectionIndex,
+  optional_ptr<const irs::containers::FlatHashMap<ProjectionIndex,
                                                   BaseFileReaderExpression>>
     expression_map;
   //! (Optional) The rows that were deleted from this file, which the function
@@ -108,7 +109,7 @@ struct TableFunctionFileInitInput {
   //! index they are projected in to the virtual column id wanted there. A
   //! virtual column gets an index of its own, past the columns the function
   //! bound
-  optional_ptr<const irs::containers::NodeHashMap<column_t, column_t>>
+  optional_ptr<const irs::containers::FlatHashMap<column_t, column_t>>
     virtual_columns;
   //! The file this function reads, its index within the scan, and the files the
   //! scan reads in total. TableFunctionInitInput::op is the operator all those
@@ -467,7 +468,7 @@ class TableFunctionFileReader : public BaseFileReader {
   optional_idx cardinality;
   //! The virtual columns that are read, as a map of the index they are
   //! projected in to their virtual column id
-  irs::containers::NodeHashMap<column_t, column_t> virtual_columns;
+  irs::containers::FlatHashMap<column_t, column_t> virtual_columns;
   //! The key-value metadata the wrapped function reported for this file
   InsertionOrderPreservingMap<Value> metadata;
   //! The operator this file is scanned for, and the files that scan reads

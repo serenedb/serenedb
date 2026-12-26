@@ -13,6 +13,7 @@
 
 #include "iresearch/parser/expression_map.hpp"
 #include "iresearch/planner/expression_binder.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -31,7 +32,7 @@ class FunctionalDependencies {
   hash_t Visit(const Expression& expression, bool& dependent) const;
 
  private:
-  irs::containers::NodeHashMap<
+  irs::containers::FlatHashMap<
     hash_t, std::vector<std::reference_wrapper<const Expression>>>
     dependencies;
 };

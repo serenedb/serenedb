@@ -13,6 +13,7 @@
 
 #include "iresearch/common/arrow/arrow_type_extension.hpp"
 #include "iresearch/common/arrow/arrow_wrapper.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -50,10 +51,10 @@ class ArrowSchemaMetadata {
 
  private:
   //! The unordered map that holds the metadata
-  irs::containers::NodeHashMap<std::string, std::string> schema_metadata_map;
+  irs::containers::FlatHashMap<std::string, std::string> schema_metadata_map;
   //! The extension metadata, parsed into a flat key -> value map, currently
   //! only used for internal types in arrow.opaque
-  irs::containers::NodeHashMap<std::string, std::string> extension_metadata_map;
+  irs::containers::FlatHashMap<std::string, std::string> extension_metadata_map;
 };
 
 }  // namespace duckdb

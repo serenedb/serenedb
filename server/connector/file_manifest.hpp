@@ -27,7 +27,6 @@
 #include <iresearch/search/filters/filter.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/string.hpp>
 #include <memory>
 #include <optional>
@@ -56,7 +55,7 @@ struct FileManifestEntry {
 };
 
 struct FileManifest {
-  irs::containers::NodeHashMap<uint64_t, FileManifestEntry> entries;
+  irs::containers::FlatHashMap<uint64_t, FileManifestEntry> entries;
   // Iceberg: the indexed snapshot id (everything else -- the sequence
   // baseline, the diff -- resolves from the table metadata by it). 0 for
   // the stat regime.

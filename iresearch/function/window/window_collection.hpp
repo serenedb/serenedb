@@ -15,6 +15,7 @@
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -24,7 +25,7 @@ class WindowCollection {
   using ColumnDataCollectionPtr = std::unique_ptr<ColumnDataCollection>;
   using ColumnDataCollectionSpec =
     std::pair<idx_t, optional_ptr<ColumnDataCollection>>;
-  using ColumnSet = irs::containers::NodeHashSet<column_t>;
+  using ColumnSet = irs::containers::FlatHashSet<column_t>;
 
   WindowCollection(BufferManager& buffer_manager, idx_t count,
                    const std::vector<LogicalType>& types);

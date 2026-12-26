@@ -14,6 +14,7 @@
 #include "iresearch/common/enums/tuple_data_layout_enums.hpp"
 #include "iresearch/common/types/validity_mask.hpp"
 #include "iresearch/execution/operator/aggregate/aggregate_object.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -136,7 +137,7 @@ class TupleDataLayout {
   //! The sort key type associated with orders
   SortKeyType sort_key_type;
   //! Structs are a recursive TupleDataLayout
-  std::unique_ptr<irs::containers::NodeHashMap<idx_t, TupleDataLayout>>
+  std::unique_ptr<irs::containers::FlatHashMap<idx_t, TupleDataLayout>>
     struct_layouts;
   //! The width of the validity header
   idx_t flag_width;

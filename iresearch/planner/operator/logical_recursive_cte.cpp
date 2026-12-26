@@ -14,6 +14,7 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/main/config.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -59,7 +60,7 @@ void LogicalRecursiveCTE::ResolveTypes() {
     return;
   }
 
-  irs::containers::NodeHashSet<ProjectionIndex> key_idx;
+  irs::containers::FlatHashSet<ProjectionIndex> key_idx;
   for (auto& key_target : key_targets) {
     D_ASSERT(key_target->GetExpressionType() ==
              ExpressionType::BOUND_COLUMN_REF);

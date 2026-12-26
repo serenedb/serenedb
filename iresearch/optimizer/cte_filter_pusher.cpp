@@ -20,6 +20,7 @@
 #include "iresearch/planner/operator/logical_cteref.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_materialized_cte.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -66,7 +67,7 @@ CTEFilterPusher::CTEFilterPusher(Optimizer& optimizer_p)
 
 static void CollectReferencedCTEs(
   const LogicalOperator& op,
-  irs::containers::NodeHashSet<TableIndex>& referenced_ctes) {
+  irs::containers::FlatHashSet<TableIndex>& referenced_ctes) {
   if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
     referenced_ctes.insert(downCast<LogicalCTERef>(op).cte_index);
   }
@@ -83,7 +84,7 @@ std::unique_ptr<LogicalOperator> CTEFilterPusher::Optimize(
   }
   // Scalar producer pushdown must preserve markers referenced by CTE consumers.
   FilterPushdown pushdown(optimizer);
-  irs::containers::NodeHashSet<TableIndex> referenced_bindings;
+  irs::containers::FlatHashSet<TableIndex> referenced_bindings;
   pushdown.CheckMarkToSemi(*op, referenced_bindings);
 
   std::vector<std::reference_wrapper<MaterializedCTEInfo>> candidates;
@@ -103,7 +104,7 @@ std::unique_ptr<LogicalOperator> CTEFilterPusher::Optimize(
     if (!CanPushFilter(info)) {
       continue;
     }
-    irs::containers::NodeHashSet<TableIndex> referenced_ctes;
+    irs::containers::FlatHashSet<TableIndex> referenced_ctes;
     CollectReferencedCTEs(*info.materialized_cte.children[0], referenced_ctes);
     PushFilterIntoCTE(info);
     RefreshDefinition(info, referenced_ctes);
@@ -136,7 +137,7 @@ std::unique_ptr<LogicalOperator> CTEFilterPusher::Optimize(
 
 void CTEFilterPusher::RefreshDefinition(
   MaterializedCTEInfo& info,
-  const irs::containers::NodeHashSet<TableIndex>& referenced_ctes) {
+  const irs::containers::FlatHashSet<TableIndex>& referenced_ctes) {
   for (auto& cte_index : referenced_ctes) {
     auto entry = cte_info_map.find(cte_index);
     if (entry == cte_info_map.end()) {

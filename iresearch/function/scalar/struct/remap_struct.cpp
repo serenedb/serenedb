@@ -22,6 +22,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_parameter_expression.hpp"
 #include "iresearch/storage/statistics/struct_stats.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -530,7 +531,7 @@ struct RemapEntry {
   static child_list_t<LogicalType> RemapCastChildren(
     const child_list_t<LogicalType>& source_children,
     const identifier_map_t<RemapEntry>& remap_map,
-    const irs::containers::NodeHashMap<idx_t, std::string>& source_name_map) {
+    const irs::containers::FlatHashMap<idx_t, std::string>& source_name_map) {
     child_list_t<LogicalType> new_source_children;
     for (idx_t source_idx = 0; source_idx < source_children.size();
          source_idx++) {
@@ -560,7 +561,7 @@ struct RemapEntry {
 
   static LogicalType RemapCast(const LogicalType& type,
                                const identifier_map_t<RemapEntry>& remap_map) {
-    irs::containers::NodeHashMap<idx_t, std::string> source_name_map;
+    irs::containers::FlatHashMap<idx_t, std::string> source_name_map;
     for (auto& entry : remap_map) {
       if (entry.second.index.IsValid()) {
         source_name_map.emplace(entry.second.index.GetIndex(), entry.first);

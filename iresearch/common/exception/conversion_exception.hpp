@@ -14,6 +14,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/query_location.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -25,7 +26,7 @@ class ConversionException : public Exception {
                                const std::string& msg);
 
   explicit ConversionException(
-    const irs::containers::NodeHashMap<std::string, std::string>& extra_info,
+    const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
     const std::string& msg);
 
   template<typename... ARGS>

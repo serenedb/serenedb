@@ -24,6 +24,8 @@
 #include "iresearch/spatial/spatial_types.hpp"
 #include "iresearch/spatial/util/binary_reader.hpp"
 #include "iresearch/spatial/util/function_builder.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
@@ -234,7 +236,7 @@ class MVTValueSet {
  private:
   // Unordered map is pointer-stable, so we can store references in the order
   // vector
-  irs::containers::NodeHashMap<MVTValue, uint32_t, MVTValueHash, MVTValueEq>
+  irs::containers::FlatHashMap<MVTValue, uint32_t, MVTValueHash, MVTValueEq>
     map;
   std::vector<std::reference_wrapper<const MVTValue>> vec;
 };
@@ -984,7 +986,7 @@ struct ST_AsMVT {
       }
     }
 
-    irs::containers::NodeHashSet<LogicalTypeId> valid_property_types = {
+    irs::containers::FlatHashSet<LogicalTypeId> valid_property_types = {
       LogicalTypeId::VARCHAR, LogicalTypeId::FLOAT,  LogicalTypeId::DOUBLE,
       LogicalTypeId::INTEGER, LogicalTypeId::BIGINT, LogicalTypeId::BOOLEAN};
 

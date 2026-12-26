@@ -19,7 +19,7 @@
 #include "iresearch/optimizer/rule/in_clause_simplification.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/expression/list.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -129,7 +129,7 @@ std::unique_ptr<Expression> InEnumSimplificationRule::Apply(
   std::vector<std::unique_ptr<Expression>> in_children;
   in_children.emplace_back(enum_expr->Copy());
 
-  irs::containers::NodeHashSet<uint64_t> matched_enum_values{};
+  irs::containers::FlatHashSet<uint64_t> matched_enum_values{};
   for (idx_t i = 1; i < children.size(); ++i) {
     auto& child = *children[i];
     auto& v = downCast<BoundConstantExpression>(child).GetValue();

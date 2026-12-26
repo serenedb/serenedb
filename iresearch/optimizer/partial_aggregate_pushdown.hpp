@@ -14,6 +14,7 @@
 #include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -46,7 +47,7 @@ class PartialAggregatePushdown : public LogicalOperatorVisitor {
  private:
   Optimizer& optimizer;
   column_binding_map_t<ColumnBinding> replacement_map;
-  irs::containers::NodeHashSet<TableIndex> final_projections;
+  irs::containers::FlatHashSet<TableIndex> final_projections;
 };
 
 }  // namespace duckdb

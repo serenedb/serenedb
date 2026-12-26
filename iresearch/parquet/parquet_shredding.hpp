@@ -19,7 +19,7 @@
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/types/variant.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -34,7 +34,7 @@ struct ChildShreddingTypes {
   ChildShreddingTypes Copy() const;
 
  public:
-  std::unique_ptr<irs::containers::NodeHashMap<std::string, ShreddingType>>
+  std::unique_ptr<irs::containers::FlatHashMap<std::string, ShreddingType>>
     types;
 };
 

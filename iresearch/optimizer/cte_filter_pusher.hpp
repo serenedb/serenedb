@@ -17,7 +17,7 @@
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/table_index.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -60,7 +60,7 @@ class CTEFilterPusher {
   void FindCandidates(LogicalOperator& op);
   void RefreshDefinition(
     MaterializedCTEInfo& info,
-    const irs::containers::NodeHashSet<TableIndex>& referenced_ctes);
+    const irs::containers::FlatHashSet<TableIndex>& referenced_ctes);
   bool CanPushFilter(MaterializedCTEInfo& info);
   bool HasValidDependency(const MaterializedCTEInfo& info);
   //! Creates an OR filter and pushes it into a materialized CTE

@@ -49,7 +49,7 @@
 #include "iresearch/planner/operator/logical_column_data_get.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -204,7 +204,7 @@ BoundStatement Binder::BindDescribe(ShowRef& ref) {
   ColumnDataAppendState append;
   collection->InitializeAppend(append);
 
-  irs::containers::NodeHashMap<const LogicalGet*, Described> scans;
+  irs::containers::FlatHashMap<const LogicalGet*, Described> scans;
   for (idx_t i = 0; i < query.types.size(); ++i) {
     const auto [scan, position] = FindBaseColumn(*query.plan, bindings[i]);
     bool not_null = false;

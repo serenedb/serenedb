@@ -24,6 +24,7 @@
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/list_stats.hpp"
 #include "iresearch/storage/statistics/struct_stats.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -687,7 +688,7 @@ bool VariantStats::MergeShredding(const BaseStatistics& stats,
       StructType::GetChildTypes(other_typed_value_type);
 
     //! Map field name to index, for 'other'
-    irs::containers::NodeHashMap<std::string, idx_t> key_to_index;
+    irs::containers::FlatHashMap<std::string, idx_t> key_to_index;
     for (idx_t i = 0; i < other_object_children.size(); i++) {
       auto& other_object_child = other_object_children[i];
       key_to_index.emplace(other_object_child.first.GetIdentifierName(), i);

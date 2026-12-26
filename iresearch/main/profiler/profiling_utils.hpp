@@ -16,6 +16,7 @@
 #include "iresearch/common/profiler.hpp"
 #include "iresearch/main/profiler/gathered_metrics.hpp"
 #include "iresearch/main/profiler/profiling_node.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -99,7 +100,7 @@ struct QueryMetrics {
     return total_memory_allocated.load();
   }
 
-  const irs::containers::NodeHashMap<std::string, idx_t>& GetMetricTimings()
+  const irs::containers::FlatHashMap<std::string, idx_t>& GetMetricTimings()
     const {
     return string_timings;
   }
@@ -142,7 +143,7 @@ struct QueryMetrics {
 
  private:
   // String-keyed timings for optimizer, storage and phase timing metrics
-  irs::containers::NodeHashMap<std::string, idx_t> string_timings;
+  irs::containers::FlatHashMap<std::string, idx_t> string_timings;
 
  public:
   // Declared after string_timings so it is destroyed first; its destructor

@@ -96,7 +96,7 @@ namespace sdb::optimizer {
 
 std::optional<duckdb::TableIndex> SingleReferencedTableIndex(
   const duckdb::Expression& expr) {
-  irs::containers::NodeHashSet<duckdb::TableIndex> bindings;
+  irs::containers::FlatHashSet<duckdb::TableIndex> bindings;
   duckdb::LogicalJoin::GetExpressionBindings(expr, bindings);
   if (bindings.size() != 1) {
     return std::nullopt;

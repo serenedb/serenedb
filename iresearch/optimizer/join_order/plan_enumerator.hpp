@@ -22,8 +22,8 @@
 #include "iresearch/parser/expression_map.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
 
 namespace duckdb {
 
@@ -69,14 +69,14 @@ class PlanEnumerator {
 
   bool EnumerateCmpRecursive(
     JoinRelationSet& left, JoinRelationSet& right,
-    irs::containers::NodeHashSet<RelationIndex>& exclusion_set);
+    irs::containers::FlatHashSet<RelationIndex>& exclusion_set);
   //! Emit a relation set node
   bool EmitCSG(JoinRelationSet& node);
   //! Enumerate the possible connected subgraphs that can be joined together in
   //! the join graph
   bool EnumerateCSGRecursive(
     JoinRelationSet& node,
-    irs::containers::NodeHashSet<RelationIndex>& exclusion_set);
+    irs::containers::FlatHashSet<RelationIndex>& exclusion_set);
   //! Solve the join order exactly using dynamic programming. Returns true if it
   //! was completed successfully (i.e. did not time-out)
   bool SolveJoinOrderExactly();
@@ -106,7 +106,7 @@ class PlanEnumerator {
     idx_t, std::vector<std::reference_wrapper<JoinRelationSet>>>
     neighbor_set_cache;
 
-  irs::containers::NodeHashSet<std::string> join_nodes_in_full_plan;
+  irs::containers::FlatHashSet<std::string> join_nodes_in_full_plan;
 };
 
 }  // namespace duckdb

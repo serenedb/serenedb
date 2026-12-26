@@ -25,14 +25,14 @@
 
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/vector/unified_vector_format.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
 
 struct Labels final : GlobalSinkState {
-  irs::containers::NodeHashSet<std::string> seen;
+  irs::containers::FlatHashSet<std::string> seen;
   std::vector<std::string_view> in_order;
 };
 

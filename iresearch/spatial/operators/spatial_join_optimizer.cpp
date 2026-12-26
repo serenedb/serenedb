@@ -32,6 +32,7 @@
 #include "iresearch/spatial/operators/spatial_join_logical.hpp"
 #include "iresearch/spatial/spatial_types.hpp"
 #include "iresearch/spatial/util/distance_extract.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -88,8 +89,8 @@ static std::unique_ptr<Expression> GetInversePredicate(
 
 static bool IsSpatialJoinPredicate(
   const std::unique_ptr<Expression>& expr,
-  const irs::containers::NodeHashSet<TableIndex>& left_bindings,
-  const irs::containers::NodeHashSet<TableIndex>& right_bindings,
+  const irs::containers::FlatHashSet<TableIndex>& left_bindings,
+  const irs::containers::FlatHashSet<TableIndex>& right_bindings,
   bool& needs_flipping) {
   const auto total_side =
     JoinSide::GetJoinSide(*expr, left_bindings, right_bindings);
@@ -243,8 +244,8 @@ static bool TrySwapComparisonJoin(OptimizerPassInput& input,
   // Get the table indexes that are reachable from the left and right children
   const auto& left_child = cmp_join.children[0];
   const auto& right_child = cmp_join.children[1];
-  irs::containers::NodeHashSet<TableIndex> left_bindings;
-  irs::containers::NodeHashSet<TableIndex> right_bindings;
+  irs::containers::FlatHashSet<TableIndex> left_bindings;
+  irs::containers::FlatHashSet<TableIndex> right_bindings;
   LogicalJoin::GetTableReferences(*left_child, left_bindings);
   LogicalJoin::GetTableReferences(*right_child, right_bindings);
 
@@ -333,8 +334,8 @@ static void TrySwapAnyJoin(OptimizerPassInput& input,
   // Get the table indexes that are reachable from the left and right children
   auto& left_child = any_join.children[0];
   auto& right_child = any_join.children[1];
-  irs::containers::NodeHashSet<TableIndex> left_bindings;
-  irs::containers::NodeHashSet<TableIndex> right_bindings;
+  irs::containers::FlatHashSet<TableIndex> left_bindings;
+  irs::containers::FlatHashSet<TableIndex> right_bindings;
   LogicalJoin::GetTableReferences(*left_child, left_bindings);
   LogicalJoin::GetTableReferences(*right_child, right_bindings);
 

@@ -18,7 +18,7 @@
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/optimizer/join_order/filter_info.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -102,7 +102,7 @@ struct JoinEqualityPredicateEdge {
 struct JoinEqualityClass {
   idx_t index = DConstants::INVALID_INDEX;
   column_binding_set_t columns;
-  irs::containers::NodeHashSet<RelationIndex> relations;
+  irs::containers::FlatHashSet<RelationIndex> relations;
   std::vector<JoinEqualityPredicateEdge> edges;
 };
 

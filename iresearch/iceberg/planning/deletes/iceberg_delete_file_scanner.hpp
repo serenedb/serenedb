@@ -14,11 +14,12 @@
 #include "iresearch/iceberg/core/deletes/iceberg_delete_data.hpp"
 #include "iresearch/iceberg/core/deletes/iceberg_delete_file.hpp"
 #include "iresearch/iceberg/core/deletes/iceberg_equality_delete.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
 using position_delete_map_t =
-  irs::containers::NodeHashMap<std::string, std::shared_ptr<IcebergDeleteData>>;
+  irs::containers::FlatHashMap<std::string, std::shared_ptr<IcebergDeleteData>>;
 
 struct IcebergDeletePlan {
   //! Equality-delete values are materialized separately from positional
@@ -94,7 +95,7 @@ class IcebergDeleteExecutionState {
   position_delete_map_t positional_delete_data;
   //! File identities select buckets; complete descriptors retain scan
   //! semantics.
-  irs::containers::NodeHashMap<
+  irs::containers::FlatHashMap<
     IcebergFileIdentity,
     std::vector<std::pair<IcebergDeleteFile,
                           std::shared_ptr<IcebergDeleteFileLoadState>>>>

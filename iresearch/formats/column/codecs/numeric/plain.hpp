@@ -282,6 +282,26 @@ class PlainReader final : public FrameReader<T> {
     return rows;
   }
 
+  uint64_t ExtendDirect(uint64_t row, uint64_t count,
+                        const Extension& extension, uint64_t* out) {
+    SDB_ASSERT(count <= this->_f.row_count - row);
+    if (!this->Packed() || this->Holds(row) || row % kBlockValues != 0 ||
+        count < kBlockValues) {
+      return 0;
+    }
+    const auto block = this->BlockAt(row);
+    if (block.delta || block.bits == 0 || block.bits > kMostExtendedBits) {
+      return 0;
+    }
+    auto shifted = extension;
+    shifted.base += block.base * extension.scale;
+    UnpackExtend(
+      block.bits,
+      this->template BlockWords<U>(block.packed, block.bits, kBlockValues),
+      shifted, out);
+    return kBlockValues;
+  }
+
   const T* StoredRows(uint64_t row, uint64_t count) {
     if (this->Packed() || For() || this->Shuffled() ||
         (this->_f.flags & kNumericScaled) != 0) {

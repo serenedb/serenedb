@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 
 #include <cstdint>
+#include <iresearch/common/hugeint.hpp>
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/types/date.hpp>
@@ -43,6 +44,7 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/shared.hpp>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -104,7 +106,7 @@ struct Int8Range {
 };
 
 struct NumRange {
-  using Element = int64_t;
+  using Element = duckdb::hugeint_t;
   static constexpr std::string_view kName = "numrange";
   static constexpr std::string_view kMultirangeName = "nummultirange";
   static constexpr bool kDiscrete = false;
@@ -739,50 +741,76 @@ bool OnSpanRight(const Range<T>& left, const Multirange<T>& right) {
   return Apply(left, Span(right));
 }
 
-template<typename V>
-V Field(const duckdb::RecursiveUnifiedVectorFormat& range, duckdb::idx_t child,
-        duckdb::idx_t index) {
-  const auto& unified = range.children[child].unified;
-  return duckdb::UnifiedVectorFormat::GetData<V>(
-    unified)[unified.sel->get_index(index)];
-}
+template<typename T>
+class RangeReader : RangeFlagsReader {
+ public:
+  explicit RangeReader(const duckdb::RecursiveUnifiedVectorFormat& range)
+    : RangeFlagsReader{range},
+      _lower{range, kRangeLowerChild},
+      _upper{range, kRangeUpperChild} {}
+
+  Range<T> operator[](duckdb::idx_t index) const {
+    const bool lower_finite = _lower_finite[index];
+    return {
+      .lower = {.value = _lower[index],
+                .infinite = !lower_finite,
+                .inclusive = lower_finite && !_lower_exclusive[index],
+                .lower = true},
+      .upper = {.value = _upper[index],
+                .infinite = _upper_infinite[index],
+                .inclusive = _upper_inclusive[index],
+                .lower = false},
+      .empty = !_nonempty[index],
+    };
+  }
+
+ private:
+  FieldReader<T> _lower;
+  FieldReader<T> _upper;
+};
 
 template<typename T>
-Range<T> ReadRange(const duckdb::RecursiveUnifiedVectorFormat& range,
-                   duckdb::idx_t index) {
-  const bool lower_finite = Field<bool>(range, kRangeLowerFiniteChild, index);
-  return {
-    .lower = {.value = Field<T>(range, kRangeLowerChild, index),
-              .infinite = !lower_finite,
-              .inclusive =
-                lower_finite &&
-                !Field<bool>(range, kRangeLowerExclusiveChild, index),
-              .lower = true},
-    .upper = {.value = Field<T>(range, kRangeUpperChild, index),
-              .infinite = Field<bool>(range, kRangeUpperInfiniteChild, index),
-              .inclusive = Field<bool>(range, kRangeUpperInclusiveChild, index),
-              .lower = false},
-    .empty = !Field<bool>(range, kRangeNonemptyChild, index),
-  };
-}
+class RangeWriter {
+ public:
+  explicit RangeWriter(duckdb::Vector& vector)
+    : RangeWriter{duckdb::StructVector::GetEntries(vector)} {}
 
-template<typename T>
-void StoreValue(duckdb::Vector& vector, duckdb::idx_t row,
-                const Range<T>& range) {
-  auto& children = duckdb::StructVector::GetEntries(vector);
-  const auto store = [&]<typename V>(duckdb::idx_t child, V value) {
-    duckdb::FlatVector::GetDataMutable<V>(children[child])[row] = value;
-  };
-  const bool lower = !range.empty && !range.lower.infinite;
-  const bool upper = !range.empty && !range.upper.infinite;
-  store(kRangeNonemptyChild, !range.empty);
-  store(kRangeLowerFiniteChild, lower);
-  store(kRangeLowerChild, lower ? range.lower.value : T{});
-  store(kRangeLowerExclusiveChild, lower && !range.lower.inclusive);
-  store(kRangeUpperInfiniteChild, !range.empty && range.upper.infinite);
-  store(kRangeUpperChild, upper ? range.upper.value : T{});
-  store(kRangeUpperInclusiveChild, upper && range.upper.inclusive);
-}
+  void operator()(duckdb::idx_t row, const Range<T>& range) const {
+    const bool lower = !range.empty && !range.lower.infinite;
+    const bool upper = !range.empty && !range.upper.infinite;
+    _nonempty[row] = !range.empty;
+    _lower_finite[row] = lower;
+    _lower[row] = lower ? range.lower.value : T{};
+    _lower_exclusive[row] = lower && !range.lower.inclusive;
+    _upper_infinite[row] = !range.empty && range.upper.infinite;
+    _upper[row] = upper ? range.upper.value : T{};
+    _upper_inclusive[row] = upper && range.upper.inclusive;
+  }
+
+ private:
+  explicit RangeWriter(std::vector<duckdb::Vector>& children)
+    : _nonempty{Data<bool>(children, kRangeNonemptyChild)},
+      _lower_finite{Data<bool>(children, kRangeLowerFiniteChild)},
+      _lower{Data<T>(children, kRangeLowerChild)},
+      _lower_exclusive{Data<bool>(children, kRangeLowerExclusiveChild)},
+      _upper_infinite{Data<bool>(children, kRangeUpperInfiniteChild)},
+      _upper{Data<T>(children, kRangeUpperChild)},
+      _upper_inclusive{Data<bool>(children, kRangeUpperInclusiveChild)} {}
+
+  template<typename V>
+  IRS_FORCE_INLINE static V* Data(std::vector<duckdb::Vector>& children,
+                                  duckdb::idx_t child) {
+    return duckdb::FlatVector::GetDataMutable<V>(children[child]);
+  }
+
+  bool* _nonempty;
+  bool* _lower_finite;
+  T* _lower;
+  bool* _lower_exclusive;
+  bool* _upper_infinite;
+  T* _upper;
+  bool* _upper_inclusive;
+};
 
 template<typename T>
 void StoreValue(duckdb::Vector& vector, duckdb::idx_t row,
@@ -790,26 +818,62 @@ void StoreValue(duckdb::Vector& vector, duckdb::idx_t row,
   StoreList<Range<T>>(vector, row, ranges);
 }
 
-template<typename T>
-Multirange<T> ReadMultirange(const duckdb::RecursiveUnifiedVectorFormat& format,
-                             duckdb::idx_t index) {
-  const auto entry = duckdb::UnifiedVectorFormat::GetData<duckdb::list_entry_t>(
-    format.unified)[index];
-  const auto& ranges = format.children[0];
-  Multirange<T> result;
-  result.reserve(entry.length);
-  for (duckdb::idx_t i = 0; i < entry.length; ++i) {
-    result.push_back(
-      ReadRange<T>(ranges, ranges.unified.sel->get_index(entry.offset + i)));
-  }
-  return result;
+inline duckdb::RecursiveUnifiedVectorFormat RecursiveFormat(
+  const duckdb::Vector& vector) {
+  duckdb::RecursiveUnifiedVectorFormat format;
+  duckdb::Vector::RecursiveToUnifiedFormat(vector, format);
+  return format;
 }
 
 template<typename T>
-using RangeArg = RecursiveArg<Range<T>, ReadRange<T>>;
+class RangeArg {
+ public:
+  explicit RangeArg(const duckdb::Vector& vector)
+    : _format{RecursiveFormat(vector)}, _ranges{_format} {}
+
+  std::optional<Range<T>> operator[](duckdb::idx_t row) const {
+    const auto index = _format.unified.sel->get_index(row);
+    if (!_format.unified.validity.RowIsValid(index)) {
+      return std::nullopt;
+    }
+    return _ranges[index];
+  }
+
+ private:
+  duckdb::RecursiveUnifiedVectorFormat _format;
+  RangeReader<T> _ranges;
+};
 
 template<typename T>
-using MultirangeArg = RecursiveArg<Multirange<T>, ReadMultirange<T>>;
+class MultirangeArg {
+ public:
+  explicit MultirangeArg(const duckdb::Vector& vector)
+    : _format{RecursiveFormat(vector)},
+      _entries{duckdb::UnifiedVectorFormat::GetData<duckdb::list_entry_t>(
+        _format.unified)},
+      _sel{_format.children[0].unified.sel},
+      _ranges{_format.children[0]} {}
+
+  std::optional<Multirange<T>> operator[](duckdb::idx_t row) const {
+    const auto index = _format.unified.sel->get_index(row);
+    if (!_format.unified.validity.RowIsValid(index)) {
+      return std::nullopt;
+    }
+    const auto entry = _entries[index];
+    Multirange<T> result;
+    result.reserve(entry.length);
+    for (duckdb::idx_t i = 0; i < entry.length; ++i) {
+      result.push_back(_ranges[_sel->get_index(entry.offset + i)]);
+    }
+    return result;
+  }
+
+ private:
+  duckdb::RecursiveUnifiedVectorFormat _format;
+  const duckdb::list_entry_t* _entries;
+  const duckdb::SelectionVector* _sel;
+  RangeReader<T> _ranges;
+};
 
 struct RangeCastData final : duckdb::BoundCastData {
   explicit RangeCastData(duckdb::BoundCastInfo element)
@@ -845,12 +909,17 @@ bool TextToRange(duckdb::Vector& source, duckdb::Vector& result,
       duckdb::FlatVector::Writer<duckdb::string_t>(lower_text, count);
     auto uppers =
       duckdb::FlatVector::Writer<duckdb::string_t>(upper_text, count);
-    const auto write = [](auto& writer, const ParsedRange& range,
-                          uint8_t infinite, const std::string& bound) {
-      if (range.flags & (kRangeEmpty | infinite)) {
+    const auto write = [](auto& writer, uint8_t flags, uint8_t infinite,
+                          const ParsedBound& bound) {
+      if (flags & (kRangeEmpty | infinite)) {
         writer.WriteNull();
+        return;
+      }
+      const auto text = duckdb::string_t::Unsafe(bound.text);
+      if (bound.escaped) {
+        writer.WriteValue(text);
       } else {
-        writer.WriteValue(duckdb::string_t::Unsafe(bound));
+        writer.WriteStringRef(text);
       }
     };
     ParsedRange range;
@@ -861,8 +930,8 @@ bool TextToRange(duckdb::Vector& source, duckdb::Vector& result,
         auto error = ParseRange(text.GetValue().AsView(), range);
         if (!error) {
           flags[row] = range.flags;
-          write(lowers, range, kRangeLowerInfinite, range.lower);
-          write(uppers, range, kRangeUpperInfinite, range.upper);
+          write(lowers, range.flags, kRangeLowerInfinite, range.lower);
+          write(uppers, range.flags, kRangeUpperInfinite, range.upper);
           continue;
         }
         InputError(std::move(*error), parameters);
@@ -880,6 +949,7 @@ bool TextToRange(duckdb::Vector& source, duckdb::Vector& result,
   converted &= CastElements(upper_text, upper_values, count, parameters);
   const ScalarArg<T> lowers{lower_values};
   const ScalarArg<T> uppers{upper_values};
+  const RangeWriter<T> store{result};
   for (duckdb::idx_t row = 0; row < count; ++row) {
     if (duckdb::FlatVector::IsNull(result, row)) {
       continue;
@@ -902,7 +972,7 @@ bool TextToRange(duckdb::Vector& source, duckdb::Vector& result,
       duckdb::FlatVector::SetNull(result, row, true);
       continue;
     }
-    StoreValue(result, row, range);
+    store(row, range);
   }
   return converted;
 }
@@ -913,3 +983,12 @@ bool RangeToText(duckdb::Vector& source, duckdb::Vector& result,
 void RegisterMultiranges(duckdb::CastFunctionSet& casts, Functions& functions);
 
 }  // namespace irs::pg::ranges
+namespace irs::pg {
+
+template<typename T>
+class ResultWriter<ranges::Range<T>> : public ranges::RangeWriter<T> {
+ public:
+  using ranges::RangeWriter<T>::RangeWriter;
+};
+
+}  // namespace irs::pg

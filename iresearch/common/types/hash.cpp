@@ -19,7 +19,6 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/types/interval.hpp"
 #include "iresearch/common/types/string_type.hpp"
-#include "iresearch/common/types/uhugeint.hpp"
 
 namespace duckdb {
 
@@ -28,17 +27,6 @@ hash_t Hash(const char* val, size_t size) { return 0; }
 
 hash_t Hash(uint8_t* val, size_t size) { return 0; }
 #else
-template<>
-hash_t Hash(hugeint_t val) {
-  return MurmurHash64(val.lower) ^
-         MurmurHash64(static_cast<uint64_t>(val.upper));
-}
-
-template<>
-hash_t Hash(uhugeint_t val) {
-  return MurmurHash64(val.lower) ^ MurmurHash64(val.upper);
-}
-
 template<typename T>
 struct FloatingPointEqualityTransform {
   static void OP(T& val) {

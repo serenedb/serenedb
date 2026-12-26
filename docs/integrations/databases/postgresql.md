@@ -96,7 +96,7 @@ The columns of an attached table, and of the result of `postgres_query`, take th
 | `date`, `time`, `time with time zone`, `timestamp`, `timestamp with time zone`, `interval` | the same types |
 | `"char"`, `name`, `oid`, `tid`, `xid`, `xid8`, `cid`, `pg_lsn`, `int2vector`, `oidvector`, `refcursor`, `xml`, `money`, `inet`, `cidr`, `macaddr`, `macaddr8` | the same types |
 | `point`, `line`, `lseg`, `box`, `path`, `polygon`, `circle` | the same types |
-| `int4range`, `int8range`, `numrange`, `tsrange`, `tstzrange`, `daterange` and their multiranges | the same types; the bounds of a `numrange` are `DECIMAL(18, 3)` |
+| `int4range`, `int8range`, `numrange`, `tsrange`, `tstzrange`, `daterange` and their multiranges | the same types; the bounds of a `numrange` are `DECIMAL(38, 10)` |
 | arrays | arrays of the element type, one level per dimension |
 | enum types | `ENUM` |
 | composite types | `STRUCT` with the type's fields |

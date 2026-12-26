@@ -2326,8 +2326,8 @@ bool DeserializeTextRange(DeserializeContext& ctx, std::string_view data,
            DecodeChild(ctx, children[child].GetType(), VarFormat::Text, text,
                        children[child], row);
   };
-  return bound(kRangeLowerChild, kRangeLowerInfinite, range.lower) &&
-         bound(kRangeUpperChild, kRangeUpperInfinite, range.upper) &&
+  return bound(kRangeLowerChild, kRangeLowerInfinite, range.lower.text) &&
+         bound(kRangeUpperChild, kRangeUpperInfinite, range.upper.text) &&
          FinishRange(vec, row, range.flags);
 }
 

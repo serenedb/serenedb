@@ -141,6 +141,40 @@ Value Wide(const LogicalType& type, uint64_t g) {
   }
 }
 
+Value AcrossLowWord(const LogicalType& type, uint64_t g) {
+  const auto step = g % 64;
+  if (type.id() == duckdb::LogicalTypeId::HUGEINT) {
+    return Value::HUGEINT(duckdb::hugeint_t{static_cast<int64_t>(step) - 32});
+  }
+  return Value::UHUGEINT(
+    step < 32
+      ? duckdb::uhugeint_t{0, std::numeric_limits<uint64_t>::max() - 31 + step}
+      : duckdb::uhugeint_t{1, step - 32});
+}
+
+Value AcrossInt64Edge(int64_t upper, uint64_t g) {
+  return Value::HUGEINT(
+    duckdb::hugeint_t{upper, (uint64_t{1} << 63) - 32 + g % 64});
+}
+
+Value BelowInt64AcrossLowWord(uint64_t g) {
+  const auto step = g % 64;
+  return Value::HUGEINT(step < 32
+                          ? duckdb::hugeint_t{-2, uint64_t{0} - 32 + step}
+                          : duckdb::hugeint_t{-1, step - 32});
+}
+
+Value PastLowWord(const LogicalType& type, uint64_t g) {
+  return Value::UHUGEINT(duckdb::uhugeint_t{1, g % 64}).DefaultCastAs(type);
+}
+
+Value ScaledOffset(const LogicalType& type, uint64_t g, uint64_t factor) {
+  const int64_t lowest =
+    type.id() == duckdb::LogicalTypeId::HUGEINT ? -1024 : 0;
+  return Int(type, (lowest + static_cast<int64_t>(g % 2048)) *
+                     static_cast<int64_t>(factor));
+}
+
 class ColCodecPathsTest : public TestBase {
  protected:
   static std::vector<Value> Expected(const Case& c) {
@@ -640,6 +674,45 @@ TEST_F(ColCodecPathsTest, BitpackingReadsEveryIntegerTypeInEveryMode) {
     Check({name("wide"), type, COMPRESSION_BITPACKING, Periodic,
            [&](uint64_t g) { return Wide(type, g); }, /*stored=*/false});
     const auto size = duckdb::GetTypeIdSize(type.InternalType());
+    if (size == sizeof(duckdb::hugeint_t)) {
+      Check({name("offsets across the low word"), type, COMPRESSION_BITPACKING,
+             Periodic, [&](uint64_t g) { return AcrossLowWord(type, g); }});
+      Check({name("offsets scaled by a 32-bit factor"), type,
+             COMPRESSION_BITPACKING, Periodic,
+             [&](uint64_t g) { return ScaledOffset(type, g, 1000); }});
+      Check({name("offsets scaled by a 64-bit factor"), type,
+             COMPRESSION_BITPACKING, Periodic, [&](uint64_t g) {
+               return ScaledOffset(type, g, uint64_t{1} << 33);
+             }});
+      Check({name("offsets wider than 32 bits"), type, COMPRESSION_BITPACKING,
+             Periodic, [&](uint64_t g) {
+               return Int(type, static_cast<int64_t>(Mix(g) >> 24));
+             }});
+      Check({name("offsets wider than 32 bits scaled by a 32-bit factor"), type,
+             COMPRESSION_BITPACKING, Periodic, [&](uint64_t g) {
+               return Int(type, static_cast<int64_t>((Mix(g) >> 28) * 1000));
+             }});
+      Check({name("offsets past the low word under one high word"), type,
+             COMPRESSION_BITPACKING, Periodic,
+             [&](uint64_t g) { return PastLowWord(type, g); }});
+    }
+    if (type.id() == duckdb::LogicalTypeId::HUGEINT) {
+      Check({name("offsets across the int64 maximum"), type,
+             COMPRESSION_BITPACKING, Periodic,
+             [&](uint64_t g) { return AcrossInt64Edge(0, g); }});
+      Check({name("offsets across the int64 minimum"), type,
+             COMPRESSION_BITPACKING, Periodic,
+             [&](uint64_t g) { return AcrossInt64Edge(-1, g); }});
+      Check({name("offsets across the low word below the int64 range"), type,
+             COMPRESSION_BITPACKING, Periodic,
+             [&](uint64_t g) { return BelowInt64AcrossLowWord(g); }});
+      Check({name("offsets below zero"), type, COMPRESSION_BITPACKING, Periodic,
+             [&](uint64_t g) {
+               return Int(type, static_cast<int64_t>(g % 64) - 64);
+             }});
+      Check({name("offsets from zero"), type, COMPRESSION_BITPACKING, Periodic,
+             [&](uint64_t g) { return Int(type, g % 64); }});
+    }
     if (size <= sizeof(int64_t)) {
       Check({name("near the maximum"), type, COMPRESSION_BITPACKING, Periodic,
              [&](uint64_t g) { return NearMaximum(type, Mix(g) % 28); }});

@@ -35,6 +35,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <type_traits>
 
 namespace irs::pg {
 
@@ -43,6 +44,7 @@ class ScalarArg {
  public:
   explicit ScalarArg(const duckdb::Vector& vector) {
     vector.ToUnifiedFormat(_format);
+    _data = duckdb::UnifiedVectorFormat::GetData<T>(_format);
   }
 
   std::optional<T> operator[](duckdb::idx_t row) const {
@@ -50,11 +52,12 @@ class ScalarArg {
     if (!_format.validity.RowIsValid(index)) {
       return std::nullopt;
     }
-    return duckdb::UnifiedVectorFormat::GetData<T>(_format)[index];
+    return _data[index];
   }
 
  private:
   duckdb::UnifiedVectorFormat _format;
+  const T* _data = nullptr;
 };
 
 template<typename T, auto Read>
@@ -82,13 +85,35 @@ void StoreValue(duckdb::Vector& result, duckdb::idx_t row, const T& value) {
 }
 
 template<typename T>
+class ResultWriter {
+ public:
+  explicit ResultWriter(duckdb::Vector& result) : _result{result} {}
+
+  void operator()(duckdb::idx_t row, const T& value) const {
+    StoreValue(_result, row, value);
+  }
+
+ private:
+  duckdb::Vector& _result;
+};
+
+template<typename T>
+struct StoredType : std::type_identity<T> {};
+
+template<typename T>
+struct StoredType<std::optional<T>> : std::type_identity<T> {};
+
+template<typename T>
+using Stored = StoredType<std::remove_cvref_t<T>>::type;
+
+template<typename T>
 void StoreList(duckdb::Vector& list, duckdb::idx_t row,
                std::span<const T> values) {
   const auto offset = duckdb::ListVector::GetListSize(list);
   duckdb::ListVector::Reserve(list, offset + values.size());
-  auto& child = duckdb::ListVector::GetChildMutable(list);
+  const ResultWriter<T> store{duckdb::ListVector::GetChildMutable(list)};
   for (size_t i = 0; i < values.size(); ++i) {
-    StoreValue(child, offset + i, values[i]);
+    store(offset + i, values[i]);
   }
   duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(list)[row] = {
     offset, values.size()};
@@ -96,15 +121,16 @@ void StoreList(duckdb::Vector& list, duckdb::idx_t row,
 }
 
 template<typename T>
-void Store(duckdb::Vector& result, duckdb::idx_t row, const T& value) {
-  StoreValue(result, row, value);
+void Store(const ResultWriter<T>& store, duckdb::Vector&, duckdb::idx_t row,
+           const T& value) {
+  store(row, value);
 }
 
 template<typename T>
-void Store(duckdb::Vector& result, duckdb::idx_t row,
-           const std::optional<T>& value) {
+void Store(const ResultWriter<T>& store, duckdb::Vector& result,
+           duckdb::idx_t row, const std::optional<T>& value) {
   if (value) {
-    StoreValue(result, row, *value);
+    store(row, *value);
   } else {
     duckdb::FlatVector::SetNull(result, row, true);
   }
@@ -114,9 +140,10 @@ template<typename Arg, auto Apply>
 void Map(const duckdb::Vector& source, duckdb::Vector& result,
          duckdb::idx_t count) {
   const Arg arg{source};
+  const ResultWriter<Stored<decltype(Apply(*arg[0]))>> store{result};
   for (duckdb::idx_t row = 0; row < count; ++row) {
     if (const auto value = arg[row]) {
-      Store(result, row, Apply(*value));
+      Store(store, result, row, Apply(*value));
     } else {
       duckdb::FlatVector::SetNull(result, row, true);
     }
@@ -141,11 +168,13 @@ void Binary(duckdb::DataChunk& args, duckdb::ExpressionState&,
             duckdb::Vector& result) {
   const Left left{args.data[0]};
   const Right right{args.data[1]};
+  const ResultWriter<Stored<decltype(Apply(*left[0], *right[0]))>> store{
+    result};
   for (duckdb::idx_t row = 0; row < args.size(); ++row) {
     const auto l = left[row];
     const auto r = right[row];
     if (l && r) {
-      Store(result, row, Apply(*l, *r));
+      Store(store, result, row, Apply(*l, *r));
     } else {
       duckdb::FlatVector::SetNull(result, row, true);
     }

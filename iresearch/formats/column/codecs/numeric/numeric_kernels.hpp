@@ -134,13 +134,13 @@ template<size_t N>
 using U8x16s = std::array<U8x16, N>;
 
 inline U8x16 EvenBytes(U8x16 a, U8x16 b) noexcept {
-  return __builtin_shufflevector(a, b, 0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20,
-                                 22, 24, 26, 28, 30);
+  return simd::Shuffle<0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28,
+                       30>(a, b);
 }
 
 inline U8x16 OddBytes(U8x16 a, U8x16 b) noexcept {
-  return __builtin_shufflevector(a, b, 1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21,
-                                 23, 25, 27, 29, 31);
+  return simd::Shuffle<1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29,
+                       31>(a, b);
 }
 
 template<size_t kStored>
@@ -635,6 +635,82 @@ IRS_FORCE_INLINE void Unpack(unsigned bits, const LaneWord<U>* IRS_RESTRICT in,
                              U* IRS_RESTRICT out, U base) noexcept {
   SDB_ASSERT(bits <= kMaxBits<U>);
   kUnpackBlocks<U>[bits](in, out, base);
+}
+
+struct Extension {
+  uint64_t base = 0;
+  uint64_t scale = 1;
+  uint64_t high = 0;
+  bool sign_extend = false;
+};
+
+inline constexpr unsigned kMostExtendedBits = 32;
+
+template<bool kSignExtend>
+IRS_FORCE_INLINE void StoreExtended(uint64_t* out, simd::U64x4 value,
+                                    uint64_t high) noexcept {
+  const auto highs =
+    kSignExtend
+      ? std::bit_cast<simd::U64x4>(std::bit_cast<simd::I64x4>(value) < 0)
+      : simd::U64x4{} + high;
+  simd::Store(out, simd::ZipInHalves<uint64_t, false>(value, highs));
+  simd::Store(out + 4, simd::ZipInHalves<uint64_t, true>(value, highs));
+}
+
+template<unsigned W, unsigned J, bool kSignExtend>
+IRS_FORCE_INLINE void UnpackExtendStep(const uint64_t* IRS_RESTRICT in,
+                                       const Extension& extension,
+                                       uint64_t* IRS_RESTRICT out) noexcept {
+  constexpr unsigned kWordBits = 64;
+  constexpr unsigned kBit = J * W;
+  constexpr unsigned kWord = kBit / kWordBits;
+  constexpr unsigned kShift = kBit % kWordBits;
+  constexpr uint64_t kMask = (uint64_t{1} << W) - 1;
+  auto v = simd::Load<simd::U64x4>(in + kWord * kLanes<uint64_t>) >> kShift;
+  if constexpr (kShift + W > kWordBits) {
+    v |= simd::Load<simd::U64x4>(in + (kWord + 1) * kLanes<uint64_t>)
+         << (kWordBits - kShift);
+  }
+  const auto packed = Opaque(simd::Shuffle<0, 2, 1, 3>(v)) & kMask;
+  StoreExtended<kSignExtend>(
+    out + 2 * J * kLanes<uint64_t>,
+    packed * (extension.scale & 0xFFFFFFFF) + extension.base, extension.high);
+}
+
+template<unsigned W, bool kSignExtend>
+void UnpackExtendBlock(const uint64_t* IRS_RESTRICT in, Extension extension,
+                       uint64_t* IRS_RESTRICT out) noexcept {
+  constexpr unsigned kRows = kBlockValues / kLanes<uint64_t>;
+  constexpr unsigned kHalf = kLanes<uint64_t> / 2;
+  for (unsigned l = 0; l < kLanes<uint64_t>; l += kHalf) {
+    [&]<unsigned... J>(std::integer_sequence<unsigned, J...>) IRS_FORCE_INLINE {
+      ((UnpackExtendStep<W, J, kSignExtend>(in + l, extension, out + 2 * l),
+        UnpackExtendStep<W, J, kSignExtend>(in + l + 4, extension,
+                                            out + 2 * l + 8)),
+       ...);
+    }(std::make_integer_sequence<unsigned, kRows>{});
+  }
+}
+
+consteval auto ExtendedBits() noexcept {
+  std::array<unsigned, kMostExtendedBits> bits{};
+  for (unsigned i = 0; i != bits.size(); ++i) {
+    bits[i] = i + 1;
+  }
+  return bits;
+}
+
+using ExtendedBitsAxis = ArrayAxis<ExtendedBits()>;
+
+inline void UnpackExtend(unsigned bits, const uint64_t* IRS_RESTRICT in,
+                         const Extension& extension,
+                         uint64_t* IRS_RESTRICT out) noexcept {
+  Resolve<BoolAxis>(
+    extension.sign_extend, [&]<bool kSignExtend>() IRS_FORCE_INLINE {
+      Resolve<ExtendedBitsAxis>(bits, [&]<unsigned kBits>() IRS_FORCE_INLINE {
+        UnpackExtendBlock<kBits, kSignExtend>(in, extension, out);
+      });
+    });
 }
 
 }  // namespace irs::codecs::numeric

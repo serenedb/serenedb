@@ -629,7 +629,7 @@ struct RecordBinCore {
 struct RangeBinCore {
   static void Render(SerializationContext& context, const RUVF& vdata,
                      duckdb::idx_t row) {
-    const auto flags = ReadRangeFlags(vdata, row);
+    const auto flags = RangeFlagsReader{vdata}[row];
     *context.writer->Alloc(1) = flags;
     const auto& cache = GetSerializersCache(context, vdata.logical_type);
     const auto bound = [&](duckdb::idx_t child, uint8_t infinite) {
@@ -1539,11 +1539,11 @@ class RangeNode final : public TextNode {
                               self._upper_sizes.data());
     }
     const duckdb::VectorRows rows{self._data->unified};
+    const RangeFlagsReader flags_of{*self._data};
     size_t trash = 1;
     for (duckdb::idx_t i = 0; i < count; ++i) {
       const auto idx = rows.Index(begin + i);
-      const auto flags =
-        rows.Valid(idx) ? ReadRangeFlags(*self._data, idx) : kNullRange;
+      const auto flags = rows.Valid(idx) ? flags_of[idx] : kNullRange;
       self._flags[i] = flags;
       const bool lower = Writes(flags, kRangeLowerInfinite);
       const bool upper = Writes(flags, kRangeUpperInfinite);

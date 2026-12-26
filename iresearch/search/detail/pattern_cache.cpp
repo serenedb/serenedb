@@ -145,14 +145,11 @@ PatternCache& PatternCache::Instance() {
 
 std::shared_ptr<const RegexpAcceptor> PatternCache::Get(bytes_view pattern,
                                                         PatternKind kind) {
-  if (_capacity.load(std::memory_order_relaxed) == 0) {
-    return Compile(pattern, kind);
-  }
   auto key = KeyOf(pattern, kind);
   {
     absl::MutexLock lock{_mutex};
-    if (const auto it = _index.find(key); it != _index.end()) {
-      return TouchLocked(it->second);
+    if (auto acceptor = FindLocked(key)) {
+      return acceptor;
     }
   }
 
@@ -160,17 +157,23 @@ std::shared_ptr<const RegexpAcceptor> PatternCache::Get(bytes_view pattern,
   const size_t bytes = acceptor->MemoryUsage() + key.size();
 
   absl::MutexLock lock{_mutex};
-  if (const auto it = _index.find(key); it != _index.end()) {
-    return TouchLocked(it->second);
-  }
-  if (_capacity.load(std::memory_order_relaxed) == 0) {
-    return acceptor;
+  if (auto compiled = FindLocked(key)) {
+    return compiled;
   }
   _entries.push_front(Entry{std::move(key), acceptor, bytes});
   _index.emplace(_entries.front().key, _entries.begin());
   _bytes += bytes;
   EvictLocked();
   return acceptor;
+}
+
+std::shared_ptr<const RegexpAcceptor> PatternCache::FindLocked(
+  std::string_view key) {
+  if (const auto it = _index.find(key); it != _index.end()) {
+    return TouchLocked(it->second);
+  }
+  const auto it = _used.find(key);
+  return it != _used.end() ? it->second.lock() : nullptr;
 }
 
 std::shared_ptr<const RegexpAcceptor> PatternCache::TouchLocked(
@@ -190,6 +193,13 @@ void PatternCache::EvictLocked() {
     auto& victim = _entries.back();
     _index.erase(victim.key);
     _bytes -= victim.bytes;
+    if (victim.acceptor.use_count() > 1) {
+      if (_used.size() >= _sweep_at) {
+        absl::erase_if(_used, [](auto& used) { return used.second.expired(); });
+        _sweep_at = 2 * _used.size();
+      }
+      _used.insert_or_assign(std::move(victim.key), victim.acceptor);
+    }
     _entries.pop_back();
   }
 }
@@ -218,6 +228,7 @@ void PatternCache::Clear() {
   absl::MutexLock lock{_mutex};
   _index.clear();
   _entries.clear();
+  _used.clear();
   _bytes = 0;
 }
 

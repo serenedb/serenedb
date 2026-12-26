@@ -357,6 +357,7 @@ struct FunctionProperties {
   bool requires_ordered_execution = false;
   bool parallel_unsafe = false;
   bool lazy_arguments = false;
+  bool planner_only = false;
 };
 
 template<typename Properties>

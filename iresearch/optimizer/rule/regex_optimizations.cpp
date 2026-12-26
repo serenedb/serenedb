@@ -18,7 +18,6 @@
 #include <span>
 #include <string_view>
 
-#include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/scalar/regexp.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
@@ -47,6 +46,18 @@ RegexOptimizationRule::RegexOptimizationRule(ExpressionRewriter& rewriter)
 namespace {
 
 using re2::Regexp;
+
+struct Release {
+  void operator()(Regexp* regexp) const { regexp->Decref(); }
+};
+
+std::unique_ptr<Regexp, Release> Parse(const std::string& pattern,
+                                       const re2::RE2::Options& options) {
+  re2::RegexpStatus status;
+  const auto flags = static_cast<Regexp::ParseFlags>(options.ParseFlags());
+  return std::unique_ptr<Regexp, Release>(
+    Regexp::Parse(pattern, flags, &status));
+}
 
 struct SimplifiedRegexp {
   enum class Form : uint8_t {
@@ -177,33 +188,23 @@ std::unique_ptr<Expression> RegexOptimizationRule::Apply(
       return nullptr;
     }
   }
-  auto regexp_bind_data =
-    downCast<RegexpMatchesBindData>(*root.BindInfo().get());
-
-  auto constant_value =
-    ExpressionExecutor::EvaluateScalar(GetContext(), constant_expr);
-  D_ASSERT(constant_value.type() == constant_expr.GetReturnType());
-
-  re2::RE2::Options parsed_options = regexp_bind_data.options;
-
   if (constant_expr.GetValue().IsNull()) {
     return std::make_unique<BoundConstantExpression>(
       Value(root.GetReturnType()));
   }
-  auto patt_str = StringValue::Get(constant_value);
-
-  // the constant_expr is a scalar expression that we have to fold
-  if (!constant_expr.IsFoldable()) {
+  auto& bind_data = downCast<RegexpMatchesBindData>(*root.BindInfoMutable());
+  if (bind_data.needs_regexp) {
     return nullptr;
-  };
-
-  re2::RE2 pattern(patt_str, parsed_options);
-  if (!pattern.ok()) {
+  }
+  const auto regexp =
+    Parse(StringValue::Get(constant_expr.GetValue()), bind_data.options);
+  if (!regexp) {
     return nullptr;  // this should fail somewhere else
   }
 
-  auto simplified = Simplify(*pattern.Regexp());
+  auto simplified = Simplify(*regexp);
   if (simplified.form == SimplifiedRegexp::Form::REGEXP) {
+    bind_data.needs_regexp = true;
     return nullptr;
   }
   auto& children = root.GetChildrenMutable();
@@ -277,12 +278,11 @@ std::unique_ptr<Expression> RegexpReplaceExtractRule::Apply(
   group_index = replace_str[1] - '0';
 
   const auto& pattern = bind_data.constant_string;
-  re2::RE2 compiled(re2::StringPiece(pattern.c_str(), pattern.size()),
-                    bind_data.options);
-  if (!compiled.ok() || !RegexpHasWholeTextAnchors(compiled.Regexp())) {
+  const auto regexp = Parse(pattern, bind_data.options);
+  if (!regexp || !RegexpHasWholeTextAnchors(regexp.get())) {
     return nullptr;
   }
-  if (group_index > compiled.NumberOfCapturingGroups()) {
+  if (group_index > regexp->NumCaptures()) {
     // leave reporting the invalid back-reference to regexp_replace
     return nullptr;
   }

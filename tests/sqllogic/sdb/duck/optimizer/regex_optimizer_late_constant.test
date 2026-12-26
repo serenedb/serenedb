@@ -1,0 +1,98 @@
+# A pattern that turns constant only after binding is simplified, compiled and
+# refused as one written as a constant is.
+
+statement ok
+CREATE TABLE t (s VARCHAR);
+
+
+statement ok
+INSERT INTO t VALUES ('abc'), ('xabc'), ('abcx'), ('ab'), (NULL);
+
+
+query
+SELECT s,
+       regexp_matches(s, CASE WHEN true THEN '^abc' ELSE s END) AS begins,
+       regexp_matches(s, CASE WHEN true THEN 'BC$' ELSE s END, 'i') AS ends,
+       regexp_matches(s, CASE WHEN true THEN '^a.?c$' ELSE s END) AS matches
+FROM t ORDER BY s;
+----
+s	begins	ends	matches
+ab	f	f	f
+abc	t	t	t
+abcx	t	f	f
+xabc	f	t	f
+NULL	NULL	NULL	NULL
+
+
+query
+EXPLAIN SELECT regexp_matches(s, CASE WHEN true THEN '^abc' ELSE s END) FROM t;
+----
+QUERY PLAN
+╭─ PROJECTION ──────────────────╮
+│ Projections: prefix(s, 'abc') │
+│ ~5 rows                       │
+╰───────────────┬───────────────╯
+╭─ IRESEARCH_SCAN ──────────────╮
+│ Table: t                      │
+│ Projections: s                │
+│ ~5 rows                       │
+╰───────────────────────────────╯
+
+
+query
+EXPLAIN SELECT regexp_matches(s, CASE WHEN true THEN 'abc' ELSE s END) FROM t;
+----
+QUERY PLAN
+╭─ PROJECTION ────────────────────╮
+│ Projections: contains(s, 'abc') │
+│ ~5 rows                         │
+╰────────────────┬────────────────╯
+╭─ IRESEARCH_SCAN ────────────────╮
+│ Table: t                        │
+│ Projections: s                  │
+│ ~5 rows                         │
+╰─────────────────────────────────╯
+
+
+query
+EXPLAIN SELECT regexp_matches(s, CASE WHEN true THEN '^a.?c$' ELSE s END) FROM t;
+----
+QUERY PLAN
+╭─ PROJECTION ─────────────────────────────╮
+│ Projections: regexp_matches(s, '^a.?c$') │
+│ ~5 rows                                  │
+╰─────────────────────┬────────────────────╯
+╭─ IRESEARCH_SCAN ────┴────────────────────╮
+│ Table: t                                 │
+│ Projections: s                           │
+│ ~5 rows                                  │
+╰──────────────────────────────────────────╯
+
+
+statement error
+SELECT regexp_matches(s, CASE WHEN true THEN '(' ELSE s END) FROM t;
+----
+db error: ERROR: invalid regular expression: missing ): (
+
+
+statement ok
+PREPARE matches AS SELECT s FROM t WHERE regexp_matches(s, $1) ORDER BY s;
+
+
+query
+EXECUTE matches('^a.?c$');
+----
+s
+abc
+
+
+query
+EXECUTE matches('^abc');
+----
+s
+abc
+abcx
+
+
+statement ok
+DEALLOCATE matches;

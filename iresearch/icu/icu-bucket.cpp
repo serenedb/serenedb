@@ -20,10 +20,12 @@
 
 #include "iresearch/icu/icu-bucket.hpp"
 
+#include <absl/functional/overload.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/strip.h>
 
 #include "iresearch/common/operator/add.hpp"
+#include "iresearch/common/operator/bucket_batch.hpp"
 #include "iresearch/common/operator/date_trunc_operators.hpp"
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/operator/subtract.hpp"
@@ -144,13 +146,21 @@ struct ICUBucket : public ICUDateFunc {
 		return day;
 	}
 
+	struct InstantBucket : BucketNumberBatch {
+		using BucketNumberBatch::operator();
+
+		int64_t operator()(int64_t micros) const {
+			return DateTrunc::FloorDiv(micros - anchor, width);
+		}
+	};
+
 	template <class FUNC>
 	static void DispatchBucket(const ZoneLUT &lut, const BucketSpec &spec, FUNC &&func) {
 		const auto width = spec.width;
 		const auto anchor = spec.anchor;
 		switch (spec.kind) {
 		case BucketSpec::Kind::INSTANT:
-			func([&](int64_t micros) { return DateTrunc::FloorDiv(micros - anchor, width); });
+			func(InstantBucket {{width, anchor}});
 			break;
 		case BucketSpec::Kind::LOCAL_TIME:
 			func([&](int64_t micros) { return DateTrunc::FloorDiv(LocalMicros(lut, micros) - anchor, width); });
@@ -294,8 +304,9 @@ struct ICUBucket : public ICUDateFunc {
 		const auto spec = GetBucketSpec(args);
 		const auto &lut = *info.lut;
 		DispatchBucket(lut, spec, [&](auto bucket) {
-			UnaryExecutor::Execute<timestamp_tz_t, int64_t>(args.data[1], result, args.size(),
-			                                                [&](timestamp_tz_t input) { return bucket(input.value); });
+			UnaryExecutor::Execute<timestamp_tz_t, int64_t>(
+			    args.data[1], result, args.size(),
+			    absl::Overload {bucket, [&](timestamp_tz_t input) { return bucket(input.value); }});
 		});
 	}
 

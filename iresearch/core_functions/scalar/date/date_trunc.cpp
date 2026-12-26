@@ -22,16 +22,6 @@ struct DateTruncBinaryOperator {
 };
 
 template <typename TA, typename TR>
-void DateTruncUnaryExecutor(DatePartSpecifier type, const Vector &left, Vector &result) {
-	DateTrunc::Dispatch(type, [&](auto op) {
-		UnaryExecutor::Execute<TA, TR>(left, result, [](TA input) {
-			return Value::IsFinite(input) ? decltype(op)::template Operation<TA, TR>(input)
-			                              : Cast::template Operation<TA, TR>(input);
-		});
-	});
-}
-
-template <typename TA, typename TR>
 void DateTruncFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	D_ASSERT(args.ColumnCount() == 2);
 	const auto &part_arg = args.data[0];
@@ -43,7 +33,7 @@ void DateTruncFunction(DataChunk &args, ExpressionState &state, Vector &result) 
 			throw InternalException("DateTrunc called with constant NULL part");
 		}
 		const auto type = GetDatePartSpecifier(ConstantVector::GetData<string_t>(part_arg)->GetString());
-		DateTruncUnaryExecutor<TA, TR>(type, date_arg, result);
+		DateTruncFast::Execute<TA, TR>(type, date_arg, result, args.size());
 	} else {
 		BinaryExecutor::ExecuteStandard<string_t, TA, TR, DateTruncBinaryOperator>(part_arg, date_arg, result);
 	}

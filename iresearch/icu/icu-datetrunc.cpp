@@ -103,12 +103,12 @@ struct ICUDateTrunc : public ICUDateFunc {
 		const auto *zone = info.zone.get();
 		DatePartSpecifier part;
 		if (ICUConstantArgs::TryGetPart(args.data[0], part) && !IsCalendarUnit(zone, part)) {
+			if (!zone || !DateTrunc::CoversMinutes(part)) {
+				DateTruncFast::Execute<timestamp_t, timestamp_t>(part, args.data[1], result, args.size());
+				return;
+			}
 			DateTrunc::Dispatch(part, [&](auto op) {
 				using OP = decltype(op);
-				if (TRUNCATES_INSTANTS<OP> || !zone) {
-					DateTruncFast::Function<timestamp_t, timestamp_t, OP>(args, state, result);
-					return;
-				}
 				UnaryExecutor::Execute<timestamp_tz_t, timestamp_tz_t>(
 				    args.data[1], result, args.size(), [zone](timestamp_tz_t input) __attribute__((always_inline)) {
 					    return input.IsFinite() ? TruncateLocal<OP>(*zone, input) : input;

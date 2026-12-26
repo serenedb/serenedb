@@ -1,5 +1,6 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/operator/add.hpp"
+#include "iresearch/common/operator/bucket_batch.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/operator/date_trunc_operators.hpp"
 #include "iresearch/common/operator/subtract.hpp"
@@ -9,9 +10,12 @@
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/vector_operations/binary_executor.hpp"
 #include "iresearch/common/vector_operations/ternary_executor.hpp"
+#include "iresearch/common/vector_operations/unary_executor.hpp"
 #include "iresearch/function/scalar/date_bucket_rewrite.hpp"
 #include "iresearch/core_functions/scalar/date_functions.hpp"
 #include "iresearch/core_functions/scalar/zoned_date_functions.hpp"
+
+#include <absl/functional/overload.h>
 
 namespace duckdb {
 
@@ -25,6 +29,17 @@ timestamp_t ToBucketTimestamp(const T &t) {
 template <>
 timestamp_t ToBucketTimestamp(const dtime_t &t) {
 	return Timestamp::FromDatetime(date_t::epoch(), t);
+}
+
+template <typename T>
+bool TryToBucketTimestamp(const T &t, timestamp_t &result) {
+	return TryCast::Operation(t, result);
+}
+
+template <>
+bool TryToBucketTimestamp(const dtime_t &t, timestamp_t &result) {
+	result = timestamp_t(t.value);
+	return true;
 }
 
 template <typename T>
@@ -58,12 +73,8 @@ dtime_t FromBucketDate(const date_t &t) {
 }
 
 struct TimeBucket {
-	// Use 2000-01-03 00:00:00 (Monday) as origin when bucket_width is days, hours, ... for TimescaleDB compatibility
-	// There are 10959 days between 1970-01-01 and 2000-01-03
-	constexpr static const int64_t DEFAULT_ORIGIN_MICROS = 10959 * Interval::MICROS_PER_DAY;
-	// Use 2000-01-01 as origin when bucket_width is months, years, ... for TimescaleDB compatibility
-	// There are 360 months between 1970-01-01 and 2000-01-01
-	constexpr static const int32_t DEFAULT_ORIGIN_MONTHS = 360;
+	constexpr static const int64_t DEFAULT_ORIGIN_MICROS = DateTrunc::BUCKET_ORIGIN_MICROS;
+	constexpr static const int32_t DEFAULT_ORIGIN_MONTHS = DateTrunc::BUCKET_ORIGIN_MONTHS;
 
 	enum struct BucketWidthType : uint8_t { CONVERTIBLE_TO_MICROS, CONVERTIBLE_TO_MONTHS, UNCLASSIFIED };
 
@@ -276,26 +287,12 @@ void TimeBucketFunction(DataChunk &args, ExpressionState &state, Vector &result)
 		if (ConstantVector::IsNull(bucket_width_arg)) {
 			throw InternalException("DateSub called with constant NULL part");
 		}
-		interval_t bucket_width = *ConstantVector::GetData<interval_t>(bucket_width_arg);
-		TimeBucket::BucketWidthType bucket_width_type = TimeBucket::ClassifyBucketWidth(bucket_width);
-		switch (bucket_width_type) {
-		case TimeBucket::BucketWidthType::CONVERTIBLE_TO_MICROS:
-			BinaryExecutor::Execute<interval_t, T, T>(
-			    bucket_width_arg, ts_arg, result,
-			    TimeBucket::WidthConvertibleToMicrosBinaryOperator::Operation<interval_t, T, T>);
-			break;
-		case TimeBucket::BucketWidthType::CONVERTIBLE_TO_MONTHS:
-			BinaryExecutor::Execute<interval_t, T, T>(
-			    bucket_width_arg, ts_arg, result,
-			    TimeBucket::WidthConvertibleToMonthsBinaryOperator::Operation<interval_t, T, T>);
-			break;
-		case TimeBucket::BucketWidthType::UNCLASSIFIED:
-			BinaryExecutor::Execute<interval_t, T, T>(bucket_width_arg, ts_arg, result,
-			                                          TimeBucket::BinaryOperator::Operation<interval_t, T, T>);
-			break;
-		default:
-			throw NotImplementedException("Bucket type not implemented for TIME_BUCKET");
-		}
+		const auto bucket_width = *ConstantVector::GetData<interval_t>(bucket_width_arg);
+		const auto bucket = [&](T ts) {
+			return TimeBucket::BinaryOperator::Operation<interval_t, T, T>(bucket_width, ts);
+		};
+		UnaryExecutor::Execute<T, T>(ts_arg, result, args.size(),
+		                             absl::Overload {bucket, BucketStartBatch(DateTrunc::BucketUnit(bucket_width))});
 	} else {
 		BinaryExecutor::Execute<interval_t, T, T>(bucket_width_arg, ts_arg, result,
 		                                          TimeBucket::BinaryOperator::Operation<interval_t, T, T>);
@@ -310,31 +307,22 @@ void TimeBucketOffsetFunction(DataChunk &args, ExpressionState &state, Vector &r
 	const auto &ts_arg = args.data[1];
 	const auto &offset_arg = args.data[2];
 
-	if (bucket_width_arg.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-		if (ConstantVector::IsNull(bucket_width_arg)) {
-			throw InternalException("TimeBucketOffset called with constant NULL bucket width");
+	const bool constant_width = bucket_width_arg.GetVectorType() == VectorType::CONSTANT_VECTOR;
+	if (constant_width && ConstantVector::IsNull(bucket_width_arg)) {
+		throw InternalException("TimeBucketOffset called with constant NULL bucket width");
+	}
+	if (constant_width && offset_arg.GetVectorType() == VectorType::CONSTANT_VECTOR &&
+	    !ConstantVector::IsNull(offset_arg)) {
+		const auto bucket_width = *ConstantVector::GetData<interval_t>(bucket_width_arg);
+		const auto offset = *ConstantVector::GetData<interval_t>(offset_arg);
+		auto unit = DateTrunc::BucketUnit(bucket_width);
+		if (unit && !DateTrunc::TryShift(*unit, offset)) {
+			unit.reset();
 		}
-		interval_t bucket_width = *ConstantVector::GetData<interval_t>(bucket_width_arg);
-		TimeBucket::BucketWidthType bucket_width_type = TimeBucket::ClassifyBucketWidth(bucket_width);
-		switch (bucket_width_type) {
-		case TimeBucket::BucketWidthType::CONVERTIBLE_TO_MICROS:
-			TernaryExecutor::Execute<interval_t, T, interval_t, T>(
-			    bucket_width_arg, ts_arg, offset_arg, result,
-			    TimeBucket::OffsetWidthConvertibleToMicrosTernaryOperator::Operation<interval_t, T, interval_t, T>);
-			break;
-		case TimeBucket::BucketWidthType::CONVERTIBLE_TO_MONTHS:
-			TernaryExecutor::Execute<interval_t, T, interval_t, T>(
-			    bucket_width_arg, ts_arg, offset_arg, result,
-			    TimeBucket::OffsetWidthConvertibleToMonthsTernaryOperator::Operation<interval_t, T, interval_t, T>);
-			break;
-		case TimeBucket::BucketWidthType::UNCLASSIFIED:
-			TernaryExecutor::Execute<interval_t, T, interval_t, T>(
-			    bucket_width_arg, ts_arg, offset_arg, result,
-			    TimeBucket::OffsetTernaryOperator::Operation<interval_t, T, interval_t, T>);
-			break;
-		default:
-			throw NotImplementedException("Bucket type not implemented for TIME_BUCKET");
-		}
+		const auto bucket = [&](T ts) {
+			return TimeBucket::OffsetTernaryOperator::Operation<interval_t, T, interval_t, T>(bucket_width, ts, offset);
+		};
+		UnaryExecutor::Execute<T, T>(ts_arg, result, args.size(), absl::Overload {bucket, BucketStartBatch(unit)});
 	} else {
 		TernaryExecutor::Execute<interval_t, T, interval_t, T>(
 		    bucket_width_arg, ts_arg, offset_arg, result,
@@ -356,27 +344,19 @@ void TimeBucketOriginFunction(DataChunk &args, ExpressionState &state, Vector &r
 		    !Value::IsFinite(*ConstantVector::GetData<T>(origin_arg))) {
 			ConstantVector::SetNull(result, count_t(args.size()));
 		} else {
-			interval_t bucket_width = *ConstantVector::GetData<interval_t>(bucket_width_arg);
-			TimeBucket::BucketWidthType bucket_width_type = TimeBucket::ClassifyBucketWidth(bucket_width);
-			switch (bucket_width_type) {
-			case TimeBucket::BucketWidthType::CONVERTIBLE_TO_MICROS:
-				TernaryExecutor::Execute<interval_t, T, T, T>(
-				    bucket_width_arg, ts_arg, origin_arg, result,
-				    TimeBucket::OriginWidthConvertibleToMicrosTernaryOperator::Operation<interval_t, T, T, T>);
-				break;
-			case TimeBucket::BucketWidthType::CONVERTIBLE_TO_MONTHS:
-				TernaryExecutor::Execute<interval_t, T, T, T>(
-				    bucket_width_arg, ts_arg, origin_arg, result,
-				    TimeBucket::OriginWidthConvertibleToMonthsTernaryOperator::Operation<interval_t, T, T, T>);
-				break;
-			case TimeBucket::BucketWidthType::UNCLASSIFIED:
-				TernaryExecutor::Execute<interval_t, T, T, T>(
-				    bucket_width_arg, ts_arg, origin_arg, result,
-				    TimeBucket::OriginTernaryOperator::Operation<interval_t, T, T, T>);
-				break;
-			default:
-				throw NotImplementedException("Bucket type not implemented for TIME_BUCKET");
+			const auto bucket_width = *ConstantVector::GetData<interval_t>(bucket_width_arg);
+			const auto origin = *ConstantVector::GetData<T>(origin_arg);
+			auto unit = DateTrunc::BucketUnit(bucket_width);
+			timestamp_t origin_ts;
+			if (unit && TryToBucketTimestamp(origin, origin_ts)) {
+				DateTrunc::SetOrigin(*unit, origin_ts);
+			} else {
+				unit.reset();
 			}
+			const auto bucket = [&](T ts) {
+				return *TimeBucket::OriginTernaryOperator::Operation<interval_t, T, T, T>(bucket_width, ts, origin);
+			};
+			UnaryExecutor::Execute<T, T>(ts_arg, result, args.size(), absl::Overload {bucket, BucketStartBatch(unit)});
 		}
 	} else {
 		TernaryExecutor::Execute<interval_t, T, T, T>(

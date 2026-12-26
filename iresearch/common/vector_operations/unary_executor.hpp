@@ -24,6 +24,13 @@ struct UnaryOperatorWrapper {
 	static inline RESULT_TYPE Operation(const INPUT_TYPE &input, ValidityMask &mask, idx_t idx, DATA_TYPE &data) {
 		return OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input);
 	}
+
+	template <class OP, class INPUT_TYPE, class RESULT_TYPE, class DATA_TYPE>
+	static bool Batch(const INPUT_TYPE *input, idx_t count, RESULT_TYPE *result, DATA_TYPE &)
+	    requires requires { OP::Batch(input, count, result); }
+	{
+		return OP::Batch(input, count, result);
+	}
 };
 
 struct UnaryLambdaWrapper {
@@ -40,12 +47,26 @@ struct UnaryLambdaWrapper {
 			return data(input);
 		}
 	}
+
+	template <class FUNC, class INPUT_TYPE, class RESULT_TYPE, class DATA_TYPE>
+	static bool Batch(const INPUT_TYPE *input, idx_t count, RESULT_TYPE *result, DATA_TYPE &data)
+	    requires requires { data(input, count, result); }
+	{
+		return data(input, count, result);
+	}
 };
 
 struct GenericUnaryWrapper {
 	template <class OP, class INPUT_TYPE, class RESULT_TYPE, class DATA_TYPE>
 	static inline RESULT_TYPE Operation(const INPUT_TYPE &input, ValidityMask &mask, idx_t idx, DATA_TYPE &data) {
 		return OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input, mask, idx, data);
+	}
+
+	template <class OP, class INPUT_TYPE, class RESULT_TYPE, class DATA_TYPE>
+	static bool Batch(const INPUT_TYPE *input, idx_t count, RESULT_TYPE *result, DATA_TYPE &data)
+	    requires requires { OP::Batch(input, count, result, data); }
+	{
+		return OP::Batch(input, count, result, data);
 	}
 };
 
@@ -61,6 +82,8 @@ template <class INPUT_TYPE, class RESULT_TYPE, class OPWRAPPER, class OP, class 
 struct UnaryScalarAdapter {
 	static constexpr bool ADDS_NULLS = CAN_ADD_NULLS;
 
+	DATA_TYPE &data;
+
 	explicit UnaryScalarAdapter(DATA_TYPE &data_p) : data(data_p) {
 	}
 
@@ -68,7 +91,11 @@ struct UnaryScalarAdapter {
 		return OPWRAPPER::template Operation<OP, INPUT_TYPE, RESULT_TYPE>(input, mask, idx, data);
 	}
 
-	DATA_TYPE &data;
+	bool Batch(const INPUT_TYPE *input, idx_t count, RESULT_TYPE *result)
+	    requires requires { OPWRAPPER::template Batch<OP>(input, count, result, data); }
+	{
+		return OPWRAPPER::template Batch<OP>(input, count, result, data);
+	}
 };
 
 template <class INPUT_TYPE, class FUNC>

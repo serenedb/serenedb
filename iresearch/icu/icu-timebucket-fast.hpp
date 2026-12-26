@@ -21,6 +21,7 @@
 #pragma once
 
 #include "iresearch/common/operator/add.hpp"
+#include "iresearch/common/operator/bucket_batch.hpp"
 #include "iresearch/common/operator/date_trunc_operators.hpp"
 #include "iresearch/common/operator/subtract.hpp"
 #include "iresearch/common/types/interval.hpp"
@@ -28,6 +29,8 @@
 #include "iresearch/icu/icu-constant-args.hpp"
 #include "iresearch/icu/icu-origin-day.hpp"
 #include "iresearch/icu/icu-zone-lut.hpp"
+
+#include <absl/functional/overload.h>
 
 namespace duckdb {
 
@@ -56,6 +59,8 @@ struct ICUTimeBucketFast {
 	}
 
 	struct FixedBucket {
+		static constexpr auto UNIT = DateTruncUnit::Unit::MICROS;
+
 		int64_t origin;
 		int64_t width;
 
@@ -69,7 +74,9 @@ struct ICUTimeBucketFast {
 	};
 
 	struct MonthBucket {
-		int64_t origin_month;
+		static constexpr auto UNIT = DateTruncUnit::Unit::MONTHS;
+
+		int64_t origin;
 		int64_t width;
 
 		[[gnu::always_inline]] inline bool operator()(int64_t ts, int64_t &bucket) const {
@@ -77,8 +84,7 @@ struct ICUTimeBucketFast {
 				return false;
 			}
 			const auto months =
-			    DateTrunc::FloorDiv(DateTrunc::MonthIndex(timestamp_t(ts)) - origin_month, width) * width +
-			    origin_month;
+			    DateTrunc::FloorDiv(DateTrunc::MonthIndex(timestamp_t(ts)) - origin, width) * width + origin;
 			bucket = DateTrunc::MonthIndexStart(months).value;
 			return true;
 		}
@@ -111,10 +117,22 @@ struct ICUTimeBucketFast {
 		return kind != Kind::NONE;
 	}
 
-	template <class FUN>
-	static bool Execute(Vector &ts_arg, Vector &result, idx_t count, FUN &&fun) {
+	struct CoveredBatch {
+		BucketStartBatch buckets;
+
+		bool operator()(const timestamp_tz_t *input, idx_t count, timestamp_tz_t *starts) const {
+			bool covered = true;
+			for (idx_t row = 0; row < count; row++) {
+				covered &= InRange(input[row].value);
+			}
+			return covered && buckets(input, count, starts);
+		}
+	};
+
+	template <class FUN, class... BATCH>
+	static bool Execute(Vector &ts_arg, Vector &result, idx_t count, FUN &&fun, const BATCH &...batch) {
 		bool covered = true;
-		UnaryExecutor::Execute<timestamp_tz_t, timestamp_tz_t>(ts_arg, result, count, [&](timestamp_tz_t ts) {
+		const auto execute_row = [&](timestamp_tz_t ts) {
 			if (!ts.IsFinite()) {
 				return ts;
 			}
@@ -124,8 +142,16 @@ struct ICUTimeBucketFast {
 				return ts;
 			}
 			return timestamp_tz_t(bucket);
-		});
+		};
+		UnaryExecutor::Execute<timestamp_tz_t, timestamp_tz_t>(ts_arg, result, count,
+		                                                       absl::Overload {execute_row, batch...});
 		return covered;
+	}
+
+	template <class BUCKET>
+	static bool ExecuteBuckets(Vector &ts_arg, Vector &result, idx_t count, const BUCKET &bucket) {
+		return Execute(ts_arg, result, count, bucket,
+		               CoveredBatch {BucketStartBatch(DateTruncUnit {BUCKET::UNIT, bucket.width, bucket.origin})});
 	}
 
 	static bool Dispatch(Kind kind, interval_t width, int64_t origin, Vector &ts_arg, Vector &result, idx_t count) {
@@ -135,10 +161,10 @@ struct ICUTimeBucketFast {
 		switch (kind) {
 		case Kind::MICROS:
 		case Kind::DAYS:
-			return Execute(ts_arg, result, count, FixedBucket {origin, FixedWidth(kind, width)});
+			return ExecuteBuckets(ts_arg, result, count, FixedBucket {origin, FixedWidth(kind, width)});
 		case Kind::MONTHS:
-			return Execute(ts_arg, result, count,
-			               MonthBucket {DateTrunc::MonthIndex(timestamp_t(origin)), width.months});
+			return ExecuteBuckets(ts_arg, result, count,
+			                      MonthBucket {DateTrunc::MonthIndex(timestamp_t(origin)), width.months});
 		default:
 			return false;
 		}

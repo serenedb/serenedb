@@ -215,6 +215,9 @@ void FilterCombiner::GenerateEquivalentFilters(
     candidate_columns;
   ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
     filter, [&](const BoundColumnRefExpression& col) {
+      if (!col.GetReturnType().EqualValuesAreIdentical()) {
+        return;
+      }
       auto entry = equivalence_set_map.find(col);
       if (entry == equivalence_set_map.end()) {
         return;
@@ -239,6 +242,9 @@ void FilterCombiner::GenerateEquivalentFilters(
       }
       auto equivalent =
         ExpressionIterator::ReplaceExpression(filter, col, item.get());
+      if (equivalent->CanThrow()) {
+        continue;
+      }
       equivalent->SetRewriteGuard(RewriteGuard::DERIVED);
       callback(std::move(equivalent));
     }

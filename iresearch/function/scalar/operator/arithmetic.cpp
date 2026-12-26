@@ -1521,11 +1521,26 @@ scalar_function_t GetBinaryFunctionZeroCheck(PhysicalType type) {
 }
 
 template<typename OP>
+void SetDivisionErrorMode(BindScalarFunctionInput& input) {
+  const auto divisor = input.TryGetConstant(1);
+  if (!divisor || divisor->IsNull() || *divisor == 0) {
+    return;
+  }
+  const auto& type = divisor->type();
+  if (std::is_same_v<OP, DivideOperator> && type.IsIntegral() &&
+      type.IsSigned() && *divisor == -1) {
+    return;
+  }
+  input.GetBoundFunction().SetErrorMode(FunctionErrors::CANNOT_ERROR);
+}
+
+template<typename OP>
 std::unique_ptr<FunctionData> BindDivisionByZero(
   BindScalarFunctionInput& input) {
   auto& bound_function = input.GetBoundFunction();
   bound_function.SetFunctionCallback(GetBinaryFunctionZeroCheck<OP>(
     bound_function.GetReturnType().InternalType()));
+  SetDivisionErrorMode<OP>(input);
   return nullptr;
 }
 
@@ -1547,9 +1562,11 @@ std::unique_ptr<FunctionData> BindBinaryFloatingPoint(
   if (Settings::Get<IeeeFloatingPointOpsSetting>(context)) {
     bound_function.SetFunctionCallback(GetScalarBinaryFunction<OP>(
       bound_function.GetReturnType().InternalType()));
+    bound_function.SetErrorMode(FunctionErrors::CANNOT_ERROR);
   } else {
     bound_function.SetFunctionCallback(GetBinaryFunctionZeroCheck<OP>(
       bound_function.GetReturnType().InternalType()));
+    SetDivisionErrorMode<OP>(input);
   }
   return nullptr;
 }
@@ -1741,6 +1758,7 @@ static std::unique_ptr<FunctionData> BindDecimalModulo(
   auto& result_type = bound_function.GetReturnType();
   bound_function.SetFunctionCallback(
     GetBinaryFunctionZeroCheck<OP>(result_type.InternalType()));
+  SetDivisionErrorMode<OP>(input);
   return std::move(bind_data);
 }
 

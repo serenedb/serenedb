@@ -578,16 +578,12 @@ WHERE (body @@ 'zzz'::tsquery::score('constant(1)') AND (id < 3)::score(NULL))
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: obs_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
   Index Filter:
-    And
-      Or
-        And
-          Terms {Field: body(string); Values: 'zzz' [constant(value=1)]}
-          Granular Range {Field: id(numeric); Range: <3; Score: unscored}
-        And
-          Terms {Field: tag(string); Values: 'dog' [constant(value=1)]}
-          Granular Range {Field: id(numeric); Range: >1; Score: unscored}
-      Or {Score: unscored}
+    Or
+      And
+        Terms {Field: body(string); Values: 'zzz' [constant(value=1)]}
         Granular Range {Field: id(numeric); Range: <3; Score: unscored}
+      And
+        Terms {Field: tag(string); Values: 'dog' [constant(value=1)]}
         Granular Range {Field: id(numeric); Range: >1; Score: unscored}
 
 

@@ -109,7 +109,8 @@ static void ExtractDisjunctedPredicates(
                                 binding_map);
   } else {
     ColumnBinding single_binding;
-    if (GetSingleColumnBinding(expression, single_binding)) {
+    if (!expression.CanThrow() &&
+        GetSingleColumnBinding(expression, single_binding)) {
       binding_map[single_binding].push_back(expression);
     }
   }

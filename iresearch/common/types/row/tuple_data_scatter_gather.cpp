@@ -966,10 +966,10 @@ static void TupleDataStructScatter(
 
   // Set validity of the STRUCT in this layout
   if (validity.CanHaveNull()) {
-    D_ASSERT(layout.CanHaveNull());
     for (idx_t i = 0; i < append_count; i++) {
       const auto source_idx = source_sel.get_index(append_sel.get_index(i));
       if (!validity.RowIsValid(source_idx)) {
+        D_ASSERT(layout.CanHaveNull());
         ValidityBytes(target_locations[i], layout.ColumnCount())
           .SetInvalidUnsafe(entry_idx, idx_in_entry);
       }

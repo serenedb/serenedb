@@ -1,0 +1,150 @@
+# A filter derived from another one never fails on a value that the query doesn't compute, and keeps equal values that differ apart.
+statement ok
+CREATE TABLE fbj_a (id INT, k TEXT);
+
+
+statement ok
+CREATE TABLE fbj_b (id INT, k TEXT);
+
+
+statement ok
+INSERT INTO fbj_a VALUES (1, '20'), (2, '5');
+
+
+statement ok
+INSERT INTO fbj_b VALUES (1, '20'), (3, 'x');
+
+
+query
+SELECT (SELECT count(*) FROM fbj_a a JOIN fbj_b b ON a.id = b.id AND a.k = b.k WHERE a.k::INT = 20) AS inner_join,
+  (SELECT count(*) FROM fbj_a a LEFT JOIN fbj_b b ON a.id = b.id AND a.k = b.k WHERE a.k::INT = 5) AS left_join,
+  (SELECT count(*) FROM (SELECT * FROM fbj_a WHERE k::INT > 1) a JOIN fbj_b b USING (id, k)) AS inside;
+----
+inner_join	left_join	inside
+1	1	1
+
+
+query
+SELECT k FROM (SELECT k FROM fbj_a EXCEPT SELECT k FROM fbj_b) t WHERE k::INT = 5;
+----
+k
+5
+
+
+query
+SELECT k FROM (SELECT k FROM fbj_b EXCEPT SELECT 'x') t WHERE k::INT = 20;
+----
+k
+20
+
+
+query
+SELECT k FROM (SELECT k FROM fbj_b EXCEPT ALL SELECT 'x') t WHERE k::INT = 20;
+----
+k
+20
+
+
+query
+SELECT k FROM (SELECT k FROM fbj_a UNION SELECT k FROM fbj_a) t WHERE k::INT = 20;
+----
+k
+20
+
+
+statement ok
+CREATE TABLE fbj_za (id INT, v FLOAT8, l FLOAT8[]);
+
+
+statement ok
+CREATE TABLE fbj_zb (id INT, v FLOAT8, l FLOAT8[]);
+
+
+statement ok
+INSERT INTO fbj_za VALUES (1, '0', '{0}'), (2, '7', '{7}');
+
+
+statement ok
+INSERT INTO fbj_zb VALUES (1, '-0', '{-0}'), (2, '7', '{7}');
+
+
+query
+SELECT a.v, b.v FROM fbj_za a JOIN fbj_zb b ON a.v = b.v WHERE a.v::TEXT = '0';
+----
+v	v
+0	-0
+
+
+query
+SELECT a.l, b.l FROM fbj_za a JOIN fbj_zb b ON a.l = b.l ORDER BY a.id;
+----
+l	l
+{0}	{-0}
+{7}	{7}
+
+
+query
+SELECT a.l, b.l, count(*) FROM fbj_za a JOIN fbj_zb b ON a.l = b.l GROUP BY a.l, b.l ORDER BY 3, 1;
+----
+l	l	count
+{0}	{-0}	1
+{7}	{7}	1
+
+
+query
+SELECT v FROM (SELECT v FROM fbj_za EXCEPT SELECT v FROM fbj_zb) t WHERE v::TEXT = '0';
+----
+v
+
+
+query
+SELECT v FROM (SELECT v FROM fbj_za EXCEPT SELECT v FROM fbj_zb WHERE id = 1) t WHERE v > 0;
+----
+v
+7
+
+
+statement ok
+DROP TABLE fbj_za, fbj_zb;
+
+
+statement ok
+CREATE TABLE fbj_ia (v INTERVAL);
+
+
+statement ok
+CREATE TABLE fbj_ib (v INTERVAL);
+
+
+statement ok
+INSERT INTO fbj_ia VALUES ('1 month');
+
+
+statement ok
+INSERT INTO fbj_ib VALUES ('30 days');
+
+
+query
+SELECT v FROM (SELECT v FROM fbj_ia EXCEPT SELECT v FROM fbj_ib) t WHERE date_part('month', v) = 1;
+----
+v
+
+
+query
+SELECT a.v, b.v FROM fbj_ia a JOIN fbj_ib b ON a.v = b.v WHERE date_part('month', a.v) = 1;
+----
+v	v
+1 mon	30 days
+
+
+query
+SELECT (SELECT count(*) FROM (SELECT b, row_number() OVER (PARTITION BY ln(b)) FROM (VALUES (1.0::FLOAT8), (2.0::FLOAT8)) t(b)) s WHERE b > 0) AS ln,
+  (SELECT count(*) FROM (SELECT b, row_number() OVER (PARTITION BY sqrt(b)) FROM (VALUES (1.0::FLOAT8), (2.0::FLOAT8)) t(b)) s WHERE b > -1) AS sqrt,
+  (SELECT count(*) FROM (SELECT b, row_number() OVER (PARTITION BY ln(b)) FROM (VALUES (0.0::FLOAT8), (1.0::FLOAT8), (2.0::FLOAT8)) t(b) WHERE b > 0) s WHERE b > 1) AS below;
+----
+ln	sqrt	below
+2	2	1
+
+
+statement ok
+DROP TABLE fbj_a, fbj_b, fbj_ia, fbj_ib;

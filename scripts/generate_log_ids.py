@@ -21,6 +21,8 @@ import re
 import string
 import sys
 
+from sources import ROOT, files_with
+
 ALPHABET = string.ascii_letters + string.digits + "+/"
 ID_LEN = 4
 PLACEHOLDER = "xxxxx"
@@ -31,26 +33,20 @@ LOG_MACRO_RE = re.compile(
     r'(?:_IF)?)\s*\(\s*"([^"]*)"'
 )
 
-EXCLUDE_DIRS = {"third_party", "build", "build_clangd", "build_bench"}
 
 
-def find_cpp_files(root):
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in EXCLUDE_DIRS]
-        for f in filenames:
-            if f.endswith((".cpp", ".hpp", ".tpp", ".h")):
-                yield os.path.join(dirpath, f)
+def read_cpp_files():
+    for path in files_with(("SDB_",), ("iresearch", "server", "tests", "examples"), (".cpp", ".hpp")):
+        path = os.path.join(ROOT, path)
+        with open(path, encoding="utf-8") as f:
+            yield path, f.read()
 
 
-def collect_existing_ids(root):
+def collect_ids():
     ids = {}  # id -> [(file, line)]
-    for path in find_cpp_files(root):
-        with open(path) as f:
-            for i, line in enumerate(f, 1):
-                for m in LOG_MACRO_RE.finditer(line):
-                    log_id = m.group(2)
-                    if log_id != PLACEHOLDER:
-                        ids.setdefault(log_id, []).append((path, i))
+    for path, text in read_cpp_files():
+        for m in LOG_MACRO_RE.finditer(text):
+            ids.setdefault(m.group(2), []).append((path, text.count("\n", 0, m.start(2)) + 1))
     return ids
 
 
@@ -61,8 +57,9 @@ def generate_id(existing):
             return new_id
 
 
-def cmd_check(root):
-    existing = collect_existing_ids(root)
+def cmd_check():
+    existing = collect_ids()
+    placeholders = existing.pop(PLACEHOLDER, [])
     errors = 0
 
     # Check duplicates
@@ -74,13 +71,9 @@ def cmd_check(root):
             errors += 1
 
     # Check placeholders
-    for path in find_cpp_files(root):
-        with open(path) as f:
-            for i, line in enumerate(f, 1):
-                for m in LOG_MACRO_RE.finditer(line):
-                    if m.group(2) == PLACEHOLDER:
-                        print(f"Placeholder ID \"{PLACEHOLDER}\": {path}:{i}")
-                        errors += 1
+    for path, line in placeholders:
+        print(f"Placeholder ID \"{PLACEHOLDER}\": {path}:{line}")
+        errors += 1
 
     if errors:
         print(f"\n{errors} issue(s) found")
@@ -89,15 +82,11 @@ def cmd_check(root):
     return 0
 
 
-def cmd_fix(root):
-    existing = collect_existing_ids(root)
-    used = set(existing.keys())
+def cmd_fix():
+    used = set(collect_ids())
     replaced = 0
 
-    for path in find_cpp_files(root):
-        with open(path) as f:
-            content = f.read()
-
+    for path, content in read_cpp_files():
         def replacer(m):
             nonlocal replaced
             if m.group(2) == PLACEHOLDER:
@@ -109,7 +98,7 @@ def cmd_fix(root):
 
         new_content = LOG_MACRO_RE.sub(replacer, content)
         if new_content != content:
-            with open(path, "w") as f:
+            with open(path, "w", encoding="utf-8") as f:
                 f.write(new_content)
 
     print(f"Replaced {replaced} placeholder IDs")
@@ -131,15 +120,14 @@ def main():
     parser.add_argument("--check", action="store_true", help="Check for duplicates/placeholders")
     parser.add_argument("--fix", action="store_true", help="Replace placeholder IDs with unique ones")
     parser.add_argument("--generate", type=int, metavar="N", help="Generate N new unique IDs")
-    parser.add_argument("--root", default=".", help="Project root directory")
     args = parser.parse_args()
 
     if args.generate:
         return cmd_generate(args.generate)
     elif args.fix:
-        return cmd_fix(args.root)
+        return cmd_fix()
     elif args.check:
-        return cmd_check(args.root)
+        return cmd_check()
     else:
         parser.print_help()
         return 1

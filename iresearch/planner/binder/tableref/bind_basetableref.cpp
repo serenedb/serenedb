@@ -30,9 +30,9 @@
 #include <variant>
 #include <vector>
 
-#include "catalog/definition.h"
-#include "catalog/plan_uses.h"
-#include "catalog/search_path.h"
+#include "catalog/definition.hpp"
+#include "catalog/plan_uses.hpp"
+#include "catalog/search_path.hpp"
 #include "connector/relation_plan.hpp"
 #include "iresearch/common/name_lookup.hpp"
 #include "iresearch/execution/expression_executor.hpp"
@@ -600,8 +600,7 @@ std::span<const ViewColumn> Binder::ColumnsOfView(
   });
 }
 
-std::vector<LogicalType> Binder::TypesOfView(
-  const sdb::catalog::Object& view) {
+std::vector<LogicalType> Binder::TypesOfView(const sdb::catalog::Object& view) {
   const auto& owner = OwnerOf(view);
   auto acting = scope->lookup.ActsAs();
   acting.lookups = &owner;

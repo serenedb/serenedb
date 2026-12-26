@@ -25,6 +25,7 @@
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 #include "iresearch/parser/statement/explain_statement.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -61,7 +62,7 @@ JobBodyClause PEGTransformerFactory::TransformJobStatement(
     Refuse("cannot have parameters");
   }
   const auto& run = statement->type == StatementType::EXPLAIN_STATEMENT
-                      ? *statement->Cast<ExplainStatement>().stmt
+                      ? *downCast<ExplainStatement>(*statement).stmt
                       : *statement;
   if (run.type == StatementType::TRANSACTION_STATEMENT) {
     Refuse("body cannot be a transaction statement");

@@ -28,8 +28,8 @@
 #include <iterator>
 #include <limits>
 
-#include "catalog/rights.h"
-#include "catalog/search_path.h"
+#include "catalog/rights.hpp"
+#include "catalog/search_path.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
@@ -39,6 +39,7 @@
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 #include "iresearch/parser/statement/alter_statement.hpp"
 #include "iresearch/parser/statement/set_statement.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -91,10 +92,9 @@ std::string SettingText(const ParsedExpression& value) {
 AclMode RightOf(std::string_view keyword, ObjectType type) {
   const auto right = sdb::catalog::ParsePrivilege(keyword, KindOf(type));
   if (!right) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_GRANT_OPERATION),
-      ERR_MSG("invalid privilege type ", keyword, " for ",
-              sdb::catalog::RightsOf(KindOf(type)).noun));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_GRANT_OPERATION),
+                    ERR_MSG("invalid privilege type ", keyword, " for ",
+                            sdb::catalog::RightsOf(KindOf(type)).noun));
   }
   return *right;
 }
@@ -102,8 +102,9 @@ AclMode RightOf(std::string_view keyword, ObjectType type) {
 void AddColumns(std::vector<ColumnRights>& columns,
                 const PrivilegeClause& privilege, AclMode right) {
   for (const auto& column : privilege.columns) {
-    const auto it = absl::c_find_if(
-      columns, [&](const ColumnRights& entry) { return entry.column == column; });
+    const auto it = absl::c_find_if(columns, [&](const ColumnRights& entry) {
+      return entry.column == column;
+    });
     if (it == columns.end()) {
       columns.push_back({.column = column, .rights = right});
     } else {
@@ -127,8 +128,9 @@ ParsedGrant GrantOf(std::span<const PrivilegeClause> privileges,
     if (of_defaults || type != ObjectType::Table) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_GRANT_OPERATION),
-        ERR_MSG(of_defaults ? "default privileges cannot be set for columns"
-                            : "column privileges are only valid for relations"));
+        ERR_MSG(of_defaults
+                  ? "default privileges cannot be set for columns"
+                  : "column privileges are only valid for relations"));
     }
     const auto right =
       sdb::catalog::ParsePrivilege(privilege.keyword, Kind::Table);
@@ -289,7 +291,7 @@ RoleAttributes PEGTransformerFactory::TransformPasswordOption(
 int64_t PEGTransformerFactory::TransformConnectionLimit(
   PEGTransformer& transformer, const bool& negative,
   std::unique_ptr<ParsedExpression> number) {
-  const auto& literal = number->Cast<ConstantExpression>().GetLiteral();
+  const auto& literal = downCast<ConstantExpression>(*number).GetLiteral();
   const uint64_t most = negative ? 1 : std::numeric_limits<int32_t>::max();
   if (!literal.holds_magnitude || literal.magnitude > most) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -383,15 +385,15 @@ SettingsClause PEGTransformerFactory::TransformSetClause(
     return {.change = std::move(change)};
   }
   if (!absl::EqualsIgnoreCase(name, "search_path")) {
-    change.value = absl::StrJoin(
-      values, ", ", [](std::string* out, const auto& value) {
+    change.value =
+      absl::StrJoin(values, ", ", [](std::string* out, const auto& value) {
         out->append(SettingText(*value));
       });
     return {.change = std::move(change)};
   }
   const auto statement =
     TransformStandardAssignment(transformer, {.name = name}, std::move(values));
-  const auto& path = *statement->Cast<SetVariableStatement>().value;
+  const auto& path = *downCast<SetVariableStatement>(*statement).value;
   if (path.GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -418,7 +420,7 @@ PEGTransformerFactory::TransformAlterDefaultPrivilegesStmt(
   const std::optional<std::vector<RoleSpec>>& roles,
   const std::optional<std::vector<QualifiedName>>& schemas,
   std::unique_ptr<AlterInfo> action) {
-  auto& info = action->Cast<DefaultPrivilegesInfo>();
+  auto& info = downCast<DefaultPrivilegesInfo>(*action);
   if (roles) {
     info.roles = *roles;
   }
@@ -532,7 +534,7 @@ std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformRevokeMembership(
 std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformRevokeMemberOption(
   PEGTransformer& transformer, std::string_view option,
   std::unique_ptr<AlterInfo> membership) {
-  OptionOf(membership->Cast<MembershipInfo>(), option) = false;
+  OptionOf(downCast<MembershipInfo>(*membership), option) = false;
   return membership;
 }
 
@@ -631,7 +633,8 @@ PEGTransformerFactory::TransformReassignOwnedStatement(
   return std::make_unique<AlterStatement>(std::move(info));
 }
 
-std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformDropOwnedStatement(
+std::unique_ptr<SQLStatement>
+PEGTransformerFactory::TransformDropOwnedStatement(
   PEGTransformer& transformer, const std::vector<RoleSpec>& roles,
   const std::optional<bool>& cascade) {
   auto info = std::make_unique<AlterOwnedInfo>();
@@ -655,8 +658,8 @@ std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterRowSecurityStmt(
   ThrowNoRowSecurity();
 }
 
-DropInfo PEGTransformerFactory::TransformDropPolicy(
-  PEGTransformer& transformer, ParseResult& parse_result) {
+DropInfo PEGTransformerFactory::TransformDropPolicy(PEGTransformer& transformer,
+                                                    ParseResult& parse_result) {
   ThrowNoRowSecurity();
 }
 

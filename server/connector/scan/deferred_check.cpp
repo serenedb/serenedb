@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/scan/deferred_check.h"
+#include "connector/scan/deferred_check.hpp"
 
 #include <algorithm>
 #include <iresearch/index/segment_view.hpp>
@@ -29,7 +29,7 @@
 #include <iresearch/utils/down_cast.hpp>
 #include <utility>
 
-#include "connector/scan/scan_state.h"
+#include "connector/scan/scan_state.hpp"
 
 namespace sdb::connector {
 
@@ -100,7 +100,8 @@ void AddDeferredChecks(ScanGlobalState& state,
   const auto first_throwing = std::find_if(
     filters.begin(), added, [](const ScanGlobalState::ColFilter& cf) {
       return !cf.is_score &&
-             cf.filter->Cast<duckdb::ExpressionFilter>().expr->CanThrow();
+             irs::utils::downCast<duckdb::ExpressionFilter>(*cf.filter)
+               .expr->CanThrow();
     });
   std::rotate(first_throwing, added, filters.end());
 }

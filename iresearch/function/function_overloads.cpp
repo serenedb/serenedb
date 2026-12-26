@@ -33,6 +33,7 @@
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/function/cast_rules.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -40,11 +41,11 @@ namespace duckdb {
 namespace {
 
 idx_t PositionalCount(std::span<const ArgumentType> arguments) {
-  return static_cast<idx_t>(
-    absl::c_find_if(
-      arguments,
-      [](const ArgumentType& argument) { return !argument.name.empty(); }) -
-    arguments.begin());
+  return static_cast<idx_t>(absl::c_find_if(arguments,
+                                            [](const ArgumentType& argument) {
+                                              return !argument.name.empty();
+                                            }) -
+                            arguments.begin());
 }
 
 bool HoldsNamedType(const LogicalType& type) {
@@ -221,8 +222,9 @@ ArgumentType ArgumentTypeOf(std::string_view name, const LogicalType& type,
 ArgumentType ArgumentTypeOf(std::string_view name, const Expression& argument) {
   const auto& type = argument.GetReturnType();
   return argument.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT
-           ? ArgumentTypeOf(name, type,
-                            argument.Cast<BoundConstantExpression>().GetValue())
+           ? ArgumentTypeOf(
+               name, type,
+               downCast<BoundConstantExpression>(argument).GetValue())
            : ArgumentType{.name = name, .type = &type};
 }
 
@@ -377,27 +379,24 @@ void ThrowUnknownParameter(const Identifier& name,
   const auto closest = ClosestParameter(functions, argument);
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
-    ERR_MSG(
-      "Invalid named parameter \"", argument, "\" for function ", name, "\n",
-      closest, closest.empty() ? "" : "\n",
-      parameters.empty()
-        ? "Function does not accept any named parameters."
-        : absl::StrCat("Candidates:\n",
-                       absl::StrJoin(parameters, "",
-                                     [](std::string* out, const auto& each) {
-                                       absl::StrAppend(out, "    ", each.first,
-                                                       " ",
-                                                       each.second->ToString(),
-                                                       "\n");
-                                     }))),
+    ERR_MSG("Invalid named parameter \"", argument, "\" for function ", name,
+            "\n", closest, closest.empty() ? "" : "\n",
+            parameters.empty()
+              ? "Function does not accept any named parameters."
+              : absl::StrCat("Candidates:\n",
+                             absl::StrJoin(
+                               parameters, "",
+                               [](std::string* out, const auto& each) {
+                                 absl::StrAppend(out, "    ", each.first, " ",
+                                                 each.second->ToString(), "\n");
+                               }))),
     CURSOR_POS(location.CursorPosition()));
 }
 
 NamedPlaces::NamedPlaces(const FunctionSignature& signature, idx_t positional,
                          idx_t named)
   : _signature{signature},
-    _positional{
-      std::min(positional, signature.GetPositionalParameterCount())} {
+    _positional{std::min(positional, signature.GetPositionalParameterCount())} {
   _names.reserve(named);
 }
 

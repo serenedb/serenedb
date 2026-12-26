@@ -22,26 +22,31 @@
 
 #include <absl/algorithm/container.h>
 
+#include <initializer_list>
+#include <string_view>
+
 #include "iresearch/function/scalar/date_bucket_rewrite.hpp"
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/planner/expression.hpp"
-
-#include <initializer_list>
-#include <string_view>
 
 namespace duckdb {
 
 class ClientContext;
 
-inline bool NameIn(std::string_view name, std::initializer_list<std::string_view> names) {
-	return absl::c_linear_search(names, name);
+inline bool NameIn(std::string_view name,
+                   std::initializer_list<std::string_view> names) {
+  return absl::c_linear_search(names, name);
 }
 
-bool TryFoldConstant(ClientContext &context, const Expression &expr, Value &value);
-std::unique_ptr<Expression> &BucketRewriteInput(Expression &group, idx_t index);
-std::unique_ptr<BucketRewrite> GetHookedBucketRewrite(ClientContext &context, const Expression &group);
-std::vector<std::unique_ptr<BucketRewrite>> CompositeBucketRewrites(ClientContext &context, Expression &group);
-std::vector<std::unique_ptr<BucketRewrite>> CoordinateBucketRewrites(ClientContext &context,
-                                                           const std::vector<std::reference_wrapper<Expression>> &groups);
+bool TryFoldConstant(ClientContext& context, const Expression& expr,
+                     Value& value);
+std::unique_ptr<Expression>& BucketRewriteInput(Expression& group, idx_t index);
+std::unique_ptr<BucketRewrite> GetHookedBucketRewrite(ClientContext& context,
+                                                      const Expression& group);
+std::vector<std::unique_ptr<BucketRewrite>> CompositeBucketRewrites(
+  ClientContext& context, Expression& group);
+std::vector<std::unique_ptr<BucketRewrite>> CoordinateBucketRewrites(
+  ClientContext& context,
+  const std::vector<std::reference_wrapper<Expression>>& groups);
 
-} // namespace duckdb
+}  // namespace duckdb

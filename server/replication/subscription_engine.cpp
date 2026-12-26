@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "replication/subscription_engine.h"
+#include "replication/subscription_engine.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
@@ -37,12 +37,12 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/kind.h"
-#include "catalog/transaction.h"
-#include "catalog/transactions.h"
-#include "catalog/view.h"
-#include "pg/connection_context.h"
-#include "replication/settings.h"
+#include "catalog/kind.hpp"
+#include "catalog/transaction.hpp"
+#include "catalog/transactions.hpp"
+#include "catalog/view.hpp"
+#include "pg/connection_context.hpp"
+#include "replication/settings.hpp"
 
 namespace sdb::replication {
 namespace {

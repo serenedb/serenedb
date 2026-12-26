@@ -1,122 +1,140 @@
-#include "iresearch/storage/arena_allocator.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/common/assert.hpp"
-#include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/storage/arena_allocator.hpp"
 
 #include <algorithm>
 #include <bit>
 #include <utility>
 
+#include "iresearch/common/assert.hpp"
+#include "iresearch/common/numeric_utils.hpp"
+
 namespace duckdb {
 
-ArenaAllocator::ArenaAllocator(Allocator &allocator, idx_t initial_capacity)
-    : allocator(allocator), initial_capacity(initial_capacity) {
+ArenaAllocator::ArenaAllocator(Allocator& allocator, idx_t initial_capacity)
+  : allocator(allocator), initial_capacity(initial_capacity) {}
+
+ArenaAllocator::ArenaAllocator(ArenaAllocator&& other)
+  : ArenaAllocator(other.allocator, other.initial_capacity) {
+  other.Move(*this);
 }
 
-ArenaAllocator::ArenaAllocator(ArenaAllocator &&other) : ArenaAllocator(other.allocator, other.initial_capacity) {
-	other.Move(*this);
-}
-
-ArenaAllocator::~ArenaAllocator() {
-	Destroy();
-}
+ArenaAllocator::~ArenaAllocator() { Destroy(); }
 
 void ArenaAllocator::AllocateNewBlock(idx_t min_size) {
-	Allocator::CheckAllocationSize(min_size);
-	// start off with either (1) initial capacity (if we have no block) or (2) capacity of the previous block
-	idx_t capacity = head ? std::bit_floor(head->maximum_size + sizeof(ArenaChunk)) : initial_capacity;
-	// capacity of the previous block can be bigger than the max capacity if we allocate len > max capacity
-	// for new blocks - try to set it back to the max capacity
-	if (capacity > ARENA_ALLOCATOR_MAX_CAPACITY) {
-		capacity = ARENA_ALLOCATOR_MAX_CAPACITY;
-	}
-	// if we are below the max capacity - double the size of the block
-	if (capacity < ARENA_ALLOCATOR_MAX_CAPACITY) {
-		capacity *= 2;
-	}
-	capacity = std::max(capacity, std::bit_ceil(min_size));
-	if (capacity < min_size + sizeof(ArenaChunk)) {
-		capacity += sizeof(ArenaChunk);
-	}
-	capacity = AlignValue(capacity);
-	auto *chunk = new (allocator.AllocateData(capacity))
-	    ArenaChunk {.next = head, .maximum_size = capacity - sizeof(ArenaChunk), .used = 0};
-	if (head) {
-		head->used = static_cast<idx_t>(position - head->Data());
-	}
-	head = chunk;
-	position = head->Data();
-	end = position + head->maximum_size;
-	allocated_size += capacity;
+  Allocator::CheckAllocationSize(min_size);
+  // start off with either (1) initial capacity (if we have no block) or (2)
+  // capacity of the previous block
+  idx_t capacity = head
+                     ? std::bit_floor(head->maximum_size + sizeof(ArenaChunk))
+                     : initial_capacity;
+  // capacity of the previous block can be bigger than the max capacity if we
+  // allocate len > max capacity for new blocks - try to set it back to the max
+  // capacity
+  if (capacity > ARENA_ALLOCATOR_MAX_CAPACITY) {
+    capacity = ARENA_ALLOCATOR_MAX_CAPACITY;
+  }
+  // if we are below the max capacity - double the size of the block
+  if (capacity < ARENA_ALLOCATOR_MAX_CAPACITY) {
+    capacity *= 2;
+  }
+  capacity = std::max(capacity, std::bit_ceil(min_size));
+  if (capacity < min_size + sizeof(ArenaChunk)) {
+    capacity += sizeof(ArenaChunk);
+  }
+  capacity = AlignValue(capacity);
+  auto* chunk = new (allocator.AllocateData(capacity)) ArenaChunk{
+    .next = head, .maximum_size = capacity - sizeof(ArenaChunk), .used = 0};
+  if (head) {
+    head->used = static_cast<idx_t>(position - head->Data());
+  }
+  head = chunk;
+  position = head->Data();
+  end = position + head->maximum_size;
+  allocated_size += capacity;
 }
 
-void ArenaAllocator::FreeChunks(ArenaChunk *chunk) {
-	while (chunk) {
-		const auto size = sizeof(ArenaChunk) + chunk->maximum_size;
-		ASAN_UNPOISON_MEMORY_REGION(chunk, size);
-		const auto next = chunk->next;
-		allocator.FreeData(data_ptr_cast(chunk), size);
-		chunk = next;
-	}
+void ArenaAllocator::FreeChunks(ArenaChunk* chunk) {
+  while (chunk) {
+    const auto size = sizeof(ArenaChunk) + chunk->maximum_size;
+    ASAN_UNPOISON_MEMORY_REGION(chunk, size);
+    const auto next = chunk->next;
+    allocator.FreeData(data_ptr_cast(chunk), size);
+    chunk = next;
+  }
 }
 
-data_ptr_t ArenaAllocator::Reallocate(data_ptr_t pointer, idx_t old_size, idx_t size) {
-	if (!pointer) {
-		D_ASSERT(old_size == 0);
-		return Allocate(size);
-	}
-	if (old_size == size) {
-		// nothing to do
-		return pointer;
-	}
+data_ptr_t ArenaAllocator::Reallocate(data_ptr_t pointer, idx_t old_size,
+                                      idx_t size) {
+  if (!pointer) {
+    D_ASSERT(old_size == 0);
+    return Allocate(size);
+  }
+  if (old_size == size) {
+    // nothing to do
+    return pointer;
+  }
 
-	if (pointer + old_size == position && (size < old_size || size - old_size <= static_cast<idx_t>(end - position))) {
-		// passed pointer is the head pointer, and the diff fits on the current chunk
-		position = pointer + size;
-		ASAN_UNPOISON_MEMORY_REGION(pointer, size);
-		return pointer;
-	}
-	// The allocation may belong to an earlier chunk or another arena.
-	auto result = Allocate(size);
-	memcpy(result, pointer, std::min(old_size, size));
-	return result;
+  if (pointer + old_size == position &&
+      (size < old_size ||
+       size - old_size <= static_cast<idx_t>(end - position))) {
+    // passed pointer is the head pointer, and the diff fits on the current
+    // chunk
+    position = pointer + size;
+    ASAN_UNPOISON_MEMORY_REGION(pointer, size);
+    return pointer;
+  }
+  // The allocation may belong to an earlier chunk or another arena.
+  auto result = Allocate(size);
+  memcpy(result, pointer, std::min(old_size, size));
+  return result;
 }
 
-data_ptr_t ArenaAllocator::ReallocateAligned(data_ptr_t pointer, idx_t old_size, idx_t size) {
-	return Reallocate(pointer, old_size, AlignAllocation(size));
+data_ptr_t ArenaAllocator::ReallocateAligned(data_ptr_t pointer, idx_t old_size,
+                                             idx_t size) {
+  return Reallocate(pointer, old_size, AlignAllocation(size));
 }
 
 void ArenaAllocator::FreeOlderChunks() {
-	FreeChunks(std::exchange(head->next, nullptr));
-	allocated_size = sizeof(ArenaChunk) + head->maximum_size;
+  FreeChunks(std::exchange(head->next, nullptr));
+  allocated_size = sizeof(ArenaChunk) + head->maximum_size;
 }
 
 void ArenaAllocator::Destroy() {
-	FreeChunks(std::exchange(head, nullptr));
-	position = EMPTY;
-	end = EMPTY;
-	allocated_size = 0;
+  FreeChunks(std::exchange(head, nullptr));
+  position = EMPTY;
+  end = EMPTY;
+  allocated_size = 0;
 }
 
-void ArenaAllocator::Move(ArenaAllocator &other) {
-	D_ASSERT(!other.head);
-	D_ASSERT(allocator.Budget() == other.allocator.Budget());
-	other.position = std::exchange(position, EMPTY);
-	other.end = std::exchange(end, EMPTY);
-	other.head = std::exchange(head, nullptr);
-	other.initial_capacity = initial_capacity;
-	other.allocated_size = std::exchange(allocated_size, 0);
+void ArenaAllocator::Move(ArenaAllocator& other) {
+  D_ASSERT(!other.head);
+  D_ASSERT(allocator.Budget() == other.allocator.Budget());
+  other.position = std::exchange(position, EMPTY);
+  other.end = std::exchange(end, EMPTY);
+  other.head = std::exchange(head, nullptr);
+  other.initial_capacity = initial_capacity;
+  other.allocated_size = std::exchange(allocated_size, 0);
 }
 
 idx_t ArenaAllocator::SizeInBytes() const {
-	if (!head) {
-		return 0;
-	}
-	auto total_size = static_cast<idx_t>(position - head->Data());
-	for (const auto *chunk = head->next; chunk; chunk = chunk->next) {
-		total_size += chunk->used;
-	}
-	return total_size;
+  if (!head) {
+    return 0;
+  }
+  auto total_size = static_cast<idx_t>(position - head->Data());
+  for (const auto* chunk = head->next; chunk; chunk = chunk->next) {
+    total_size += chunk->used;
+  }
+  return total_size;
 }
 
-} // namespace duckdb
+}  // namespace duckdb

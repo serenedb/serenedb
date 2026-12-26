@@ -15,14 +15,14 @@ SET enable_external_access=false
 
 # we can modify any database that was attached prior to
 statement ok
-CREATE TABLE a1.test (a INTEGER PRIMARY KEY, b INTEGER);
+CREATE TABLE a1.public.test (a INTEGER PRIMARY KEY, b INTEGER);
 
 statement ok
 CHECKPOINT a1
 
 # however, we cannot attach new database files
 statement ok
-CREATE TABLE a2.test (a INTEGER PRIMARY KEY, b INTEGER);
+CREATE TABLE a2.public.test (a INTEGER PRIMARY KEY, b INTEGER);
 
 statement ok
 CHECKPOINT a2

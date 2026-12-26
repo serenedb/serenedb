@@ -1,6 +1,5 @@
 #include "iresearch/optimizer/rule/string_prefix.hpp"
 
-#include "iresearch/common/limits.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
@@ -10,6 +9,8 @@
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+
+#include <limits>
 
 namespace duckdb {
 
@@ -28,9 +29,8 @@ StringPrefixRule::StringPrefixRule(ExpressionRewriter &rewriter) : Rule(rewriter
 	op->policy = SetMatcher::Policy::UNORDERED;
 
 	auto func = std::make_unique<FunctionExpressionMatcher>();
-	static const case_insensitive_set_view_t slice_functions {"left", "array_slice", "list_slice", "substring",
-	                                                          "substr"};
-	func->function = std::make_unique<ManyFunctionMatcher>(&slice_functions);
+	static constexpr std::string_view kSliceFunctions[] {"left", "array_slice", "list_slice", "substring", "substr"};
+	func->function = std::make_unique<ManyFunctionMatcher>(kSliceFunctions);
 	func->type = std::make_unique<TypeMatcherId>(LogicalTypeId::VARCHAR);
 
 	func->matchers.push_back(std::make_unique<ExpressionMatcher>());
@@ -53,8 +53,8 @@ InstrPrefixRule::InstrPrefixRule(ExpressionRewriter &rewriter) : Rule(rewriter) 
 	op->policy = SetMatcher::Policy::UNORDERED;
 
 	auto func = std::make_unique<FunctionExpressionMatcher>();
-	static const case_insensitive_set_view_t position_functions {"instr", "position", "strpos"};
-	func->function = std::make_unique<ManyFunctionMatcher>(&position_functions);
+	static constexpr std::string_view kPositionFunctions[] {"instr", "position", "strpos"};
+	func->function = std::make_unique<ManyFunctionMatcher>(kPositionFunctions);
 	func->type = std::make_unique<TypeMatcherId>(LogicalTypeId::BIGINT);
 	func->matchers.push_back(std::make_unique<ExpressionMatcher>());
 	func->matchers.push_back(std::make_unique<ConstantExpressionMatcher>());
@@ -89,7 +89,7 @@ std::unique_ptr<Expression> StringPrefixRule::Apply(LogicalOperator &op, std::ve
 		}
 		num_characters = count.GetValue<int64_t>();
 		// Left counts from the end for negative values. Larger values must preserve the error.
-		if (num_characters < 0 || num_characters > NumericLimits<uint32_t>::Maximum()) {
+		if (num_characters < 0 || num_characters > std::numeric_limits<uint32_t>::max()) {
 			return nullptr;
 		}
 	} else if (function_name == "substring" || function_name == "substr") {
@@ -113,7 +113,7 @@ std::unique_ptr<Expression> StringPrefixRule::Apply(LogicalOperator &op, std::ve
 			return RewriteAsNull(comparison);
 		}
 		num_characters = length.GetValue<int64_t>();
-		if (num_characters < 0 || num_characters > NumericLimits<uint32_t>::Maximum()) {
+		if (num_characters < 0 || num_characters > std::numeric_limits<uint32_t>::max()) {
 			return nullptr;
 		}
 	} else {

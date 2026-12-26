@@ -13,8 +13,6 @@
 #include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 
-#include <algorithm>
-
 namespace duckdb {
 
 bool IsRegularCharacter(data_t c) {
@@ -54,25 +52,6 @@ void Blob::ToString(string_t blob, char *output) {
 		}
 	}
 	D_ASSERT(str_idx == GetStringSize(blob));
-}
-
-std::string Blob::ToSQLString(std::string_view bytes, std::string_view type) {
-	if (std::ranges::all_of(bytes, IsRegularCharacter)) {
-		return absl::StrCat("'", bytes, "'::", type);
-	}
-	// PostgreSQL bytea input treats every digit after a leading \x as hex.
-	constexpr std::string_view kPrefix = "'\\x";
-	constexpr std::string_view kSuffix = "'::";
-	const auto size = kPrefix.size() + 2 * bytes.size();
-	std::string sql;
-	sql.reserve(size + kSuffix.size() + type.size());
-	sql.resize_and_overwrite(size, [&](char *out, size_t length) {
-		kPrefix.copy(out, kPrefix.size());
-		absl::BytesToHexStringInternal<true>(const_data_ptr_cast(bytes.data()), out + kPrefix.size(), bytes.size());
-		return length;
-	});
-	absl::StrAppend(&sql, kSuffix, type);
-	return sql;
 }
 
 std::string Blob::ToString(string_t blob) {
@@ -139,7 +118,8 @@ std::string Blob::ToBlob(string_t str) {
 }
 
 std::string Blob::ToBlob(string_t str, CastParameters &parameters) {
-	std::string result(GetBlobSize(str, parameters), '\0');
+	std::string result;
+	result.resize_and_overwrite(GetBlobSize(str, parameters), [](char *, size_t n) { return n; });
 	Blob::ToBlob(str, data_ptr_cast(result.data()));
 	return result;
 }

@@ -1,0 +1,108 @@
+# A function that calls an aggregate macro aggregates in each call.
+
+statement ok
+CREATE MACRO mfb_sum(x) AS sum(x);
+
+
+statement ok
+CREATE FUNCTION mfb_of_one(x INT) RETURNS BIGINT LANGUAGE sql AS 'SELECT mfb_sum(x)';
+
+
+query
+SELECT mfb_of_one(v) AS each FROM (VALUES (1), (2)) t(v) ORDER BY each;
+----
+each
+1
+2
+
+
+query
+SELECT mfb_sum(v) AS all FROM (VALUES (1), (2)) t(v);
+----
+all
+3
+
+
+# USER in a macro is the current user, whatever columns the caller has.
+
+statement ok
+CREATE MACRO mfb_user() AS user;
+
+
+statement ok
+CREATE MACRO mfb_user_query() AS (SELECT user WHERE true);
+
+
+statement ok
+CREATE MACRO mfb_user_rows() AS TABLE SELECT user;
+
+
+statement ok
+CREATE MACRO mfb_user_default(x := user) AS x;
+
+
+query
+SELECT mfb_user() = current_user AS value, mfb_user_query() = current_user AS query, mfb_user_default() = current_user AS default_value, "user" FROM (SELECT 'x' AS "user") s;
+----
+value	query	default_value	user
+t	t	t	x
+
+
+query
+SELECT r."user" = current_user AS rows FROM (SELECT 'x' AS "user") s, LATERAL mfb_user_rows() r;
+----
+rows
+t
+
+
+# A default is computed by each call that leaves the argument out.
+
+statement ok
+CREATE MACRO mfb_now(x := now()) AS x;
+
+
+statement ok
+CREATE MACRO mfb_random(x := random()) AS x;
+
+
+statement ok
+SELECT pg_sleep(0.01);
+
+
+query
+SELECT mfb_now() = now() AS now, (SELECT count(DISTINCT v) FROM (SELECT mfb_random() AS v FROM range(10)) s) AS values;
+----
+now	values
+t	10
+
+
+statement ok
+DROP MACRO mfb_now;
+
+
+statement ok
+DROP MACRO mfb_random;
+
+
+statement ok
+DROP MACRO mfb_user;
+
+
+statement ok
+DROP MACRO mfb_user_query;
+
+
+statement ok
+DROP MACRO mfb_user_default;
+
+
+statement ok
+DROP MACRO TABLE mfb_user_rows;
+
+
+statement ok
+DROP FUNCTION mfb_of_one;
+
+
+statement ok
+DROP MACRO mfb_sum;

@@ -69,10 +69,4 @@ constexpr const T* FindSystemObject(const std::array<T, N>& objects,
   return nullptr;
 }
 
-constexpr uint64_t TypeArrayOid(uint64_t element_oid) {
-  return element_oid - 1;
-}
-
-constexpr uint64_t TypeElementOid(uint64_t array_oid) { return array_oid + 1; }
-
 }  // namespace irs::pg

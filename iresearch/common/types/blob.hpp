@@ -11,8 +11,6 @@
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/types.hpp"
 
-#include <string_view>
-
 namespace duckdb {
 struct CastParameters;
 
@@ -31,7 +29,6 @@ public:
 	DUCKDB_API static void ToString(string_t blob, char *output);
 	//! Convert a blob object to a string
 	DUCKDB_API static std::string ToString(string_t blob);
-	static std::string ToSQLString(std::string_view bytes, std::string_view type);
 
 	//! Returns the blob size of a string -> blob conversion
 	DUCKDB_API static bool TryGetBlobSize(string_t str, idx_t &result_size, CastParameters &parameters);

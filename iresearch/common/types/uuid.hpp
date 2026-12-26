@@ -13,6 +13,8 @@
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/string_type.hpp"
 
+#include <absl/base/internal/endian.h>
+
 namespace duckdb {
 class RandomEngine;
 
@@ -38,8 +40,8 @@ public:
 	//! Convert 16-byte binary data to UUID (hugeint_t)
 	static hugeint_t FromBlob(const_data_ptr_t input) {
 		hugeint_t result;
-		result.upper = static_cast<int64_t>(BSwapIfLE(Load<uint64_t>(input)) ^ (uint64_t(1) << 63));
-		result.lower = BSwapIfLE(Load<uint64_t>(input + sizeof(uint64_t)));
+		result.upper = static_cast<int64_t>(absl::big_endian::Load64(input) ^ (uint64_t(1) << 63));
+		result.lower = absl::big_endian::Load64(input + sizeof(uint64_t));
 		return result;
 	}
 	//! Convert UUID (hugeint_t) to 16-byte binary data

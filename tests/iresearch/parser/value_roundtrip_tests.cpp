@@ -59,7 +59,7 @@ void ExpectSameValue(const Value& actual, const Value& expected) {
 class ValueRoundTripTest : public ::testing::Test {
  protected:
   Value Eval(std::unique_ptr<duckdb::ParsedExpression> expression) {
-    _connection.BeginTransaction();
+    tests::BeginStatement(*_connection.context);
     absl::Cleanup rollback = [this] { _connection.Rollback(); };
     auto& context = *_connection.context;
     auto binder = duckdb::Binder::CreateBinder(context);
@@ -108,7 +108,7 @@ class ValueRoundTripTest : public ::testing::Test {
     return rendered;
   }
 
-  duckdb::Connection _connection{tests::Database()};
+  duckdb::Connection _connection;
 };
 
 TEST_F(ValueRoundTripTest, RendersOnlyExactLiteralsWithoutCasts) {
@@ -117,23 +117,23 @@ TEST_F(ValueRoundTripTest, RendersOnlyExactLiteralsWithoutCasts) {
   };
   check(Value::INTEGER(5), "5");
   check(Value::INTEGER(-5), "-5");
-  check(Value::BIGINT(5), "CAST(5 AS BIGINT)");
+  check(Value::BIGINT(5), "CAST(5 AS bigint)");
   check(Value::BIGINT(std::numeric_limits<int64_t>::min()),
         "-9223372036854775808");
-  check(Value::TINYINT(5), "CAST(5 AS TINYINT)");
-  check(Value::UBIGINT(5), "CAST(5 AS UBIGINT)");
+  check(Value::TINYINT(5), "CAST(5 AS tinyint)");
+  check(Value::UBIGINT(5), "CAST(5 AS ubigint)");
   check(Value::BOOLEAN(true), "true");
   check(Value{"it's"}, "'it''s'");
   check(Value(), "NULL");
-  check(Value{LogicalType::DATE}, "CAST(NULL AS DATE)");
-  check(Value::DOUBLE(1.5), "CAST(1.5 AS DOUBLE)");
-  check(Value::DATE(duckdb::date_t::epoch()), "CAST('1970-01-01' AS DATE)");
+  check(Value{LogicalType::DATE}, "CAST(NULL AS date)");
+  check(Value::DOUBLE(1.5), "CAST(1.5 AS double)");
+  check(Value::DATE(duckdb::date_t::epoch()), "CAST('1970-01-01' AS date)");
   check(Value::BLOB_RAW(std::string_view{"\x00\xff", 2}), "X'00FF'");
   check(Value::BIT("0101"), "B'0101'");
   // SereneDB identifies built-ins in the expression tree, so their SQL
   // needs no DuckDB "system".main catalog qualification.
   check(Value::LIST(LogicalType::INTEGER, {}),
-        "CAST(list_value() AS INTEGER[])");
+        "CAST(list_value() AS integer[])");
   check(
     Value::LIST(LogicalType::INTEGER, {Value::INTEGER(1), Value::INTEGER(2)}),
     "list_value(1, 2)");

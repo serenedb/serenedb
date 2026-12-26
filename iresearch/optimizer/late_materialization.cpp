@@ -17,7 +17,6 @@
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/main/client_config.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/settings.hpp"

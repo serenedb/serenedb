@@ -38,7 +38,7 @@ struct HbaRows {
   std::vector<HbaRule> rows = network::pg::hba::RenderHbaRules(*ruleset);
 };
 
-SystemRows<HbaRule> LoadHbaRules(SystemScan&) {
+SystemRows<HbaRule> LoadHbaRules(duckdb::ClientContext&) {
   auto holder = std::make_shared<const HbaRows>();
   const std::span<const HbaRule> rows = holder->rows;
   return {rows, std::move(holder)};
@@ -65,6 +65,7 @@ constexpr auto kRule = Shape<kPgHbaFileRulesSql, const HbaRule>(
 
 }  // namespace
 
-SystemTable gPgHbaFileRules = SystemTableOf<ArrayTable<kRule, &LoadHbaRules>>();
+constinit const SystemTable gPgHbaFileRules =
+  SystemTableOf<ArrayTable<kRule, &LoadHbaRules>>();
 
 }  // namespace sdb::pg

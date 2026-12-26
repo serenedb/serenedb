@@ -1,0 +1,156 @@
+# A prepared statement is planned again when a GRANT lets its names lead to something else.
+control substitution on
+
+statement ok
+CREATE ROLE psag_${__DATABASE__};
+
+
+statement ok
+CREATE SCHEMA psag_tables;
+
+
+statement ok
+CREATE SCHEMA psag_functions;
+
+
+statement ok
+CREATE TABLE psag_tables.psag_t AS SELECT 'schema' AS v;
+
+
+statement ok
+CREATE TABLE public.psag_t AS SELECT 'public' AS v;
+
+
+statement ok
+CREATE FUNCTION psag_functions.psag_f(INT) RETURNS TEXT LANGUAGE sql AS 'SELECT ''schema''';
+
+
+statement ok
+CREATE FUNCTION public.psag_f(INT) RETURNS TEXT LANGUAGE sql AS 'SELECT ''public''';
+
+
+statement ok
+GRANT SELECT ON psag_tables.psag_t, public.psag_t TO psag_${__DATABASE__};
+
+
+statement ok
+GRANT CREATE ON SCHEMA psag_tables TO psag_${__DATABASE__};
+
+
+statement ok
+GRANT USAGE ON SCHEMA psag_functions TO psag_${__DATABASE__};
+
+
+statement ok
+REVOKE EXECUTE ON FUNCTION psag_functions.psag_f(INT) FROM PUBLIC;
+
+
+statement ok
+SET ROLE psag_${__DATABASE__};
+
+
+statement ok
+SET search_path = psag_tables, psag_functions, public;
+
+
+statement ok
+PREPARE psag_table AS SELECT v FROM psag_t;
+
+
+statement ok
+PREPARE psag_function AS SELECT psag_f(1) AS f;
+
+
+query
+EXECUTE psag_table;
+----
+v
+public
+
+
+query
+EXECUTE psag_function;
+----
+f
+public
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+GRANT USAGE ON SCHEMA psag_tables TO psag_${__DATABASE__};
+
+
+statement ok
+GRANT EXECUTE ON FUNCTION psag_functions.psag_f(INT) TO psag_${__DATABASE__};
+
+
+statement ok
+SET ROLE psag_${__DATABASE__};
+
+
+query
+EXECUTE psag_table;
+----
+v
+schema
+
+
+query
+EXECUTE psag_function;
+----
+f
+schema
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+REVOKE EXECUTE ON FUNCTION psag_functions.psag_f(INT) FROM psag_${__DATABASE__};
+
+
+statement ok
+SET ROLE psag_${__DATABASE__};
+
+
+query
+EXECUTE psag_function;
+----
+f
+public
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+RESET search_path;
+
+
+statement ok
+DROP TABLE public.psag_t;
+
+
+statement ok
+DROP FUNCTION public.psag_f(INT);
+
+
+statement ok
+DROP SCHEMA psag_tables CASCADE;
+
+
+statement ok
+DROP SCHEMA psag_functions CASCADE;
+
+
+statement ok
+DROP OWNED BY psag_${__DATABASE__};
+
+
+statement ok
+DROP ROLE psag_${__DATABASE__};

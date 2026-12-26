@@ -1,0 +1,52 @@
+# A stored text that names an array type by its element, such as 'mood[]'::regtype, is printed that way.
+statement ok
+CREATE TYPE noat_mood AS ENUM ('sad', 'happy');
+
+
+statement ok
+CREATE TABLE noat_t (a INT, r regtype DEFAULT 'noat_mood[]'::regtype);
+
+
+statement ok
+CREATE VIEW noat_v AS SELECT 'noat_mood[]'::regtype AS a, '_noat_mood'::regtype AS b, 'noat_mood'::regtype AS c, 'noat_t[]'::regtype AS d, 'int4[]'::regtype AS e, 'noat_mood []'::regtype AS f;
+
+
+query
+SELECT pg_get_viewdef('noat_v') AS def;
+----
+def
+
+
+query
+SELECT pg_get_expr(adbin, adrelid) AS def FROM pg_attrdef WHERE adrelid = 'noat_t'::regclass;
+----
+def
+
+
+query
+SELECT * FROM noat_v;
+----
+a	b	c	d	e	f
+noat_mood[]	noat_mood[]	noat_mood	noat_t[]	integer[]	noat_mood[]
+
+
+statement ok
+ALTER TYPE noat_mood RENAME TO noat_feeling;
+
+
+query
+SELECT pg_get_viewdef('noat_v') AS def;
+----
+def
+
+
+statement ok
+DROP VIEW noat_v;
+
+
+statement ok
+DROP TABLE noat_t;
+
+
+statement ok
+DROP TYPE noat_feeling;

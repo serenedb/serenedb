@@ -60,7 +60,7 @@ class PlanUses final {
   void NoteOwner(const CatalogView& view, const Object& object);
   void NoteName(const CatalogVersion& version, const NameView& name, Oid found);
   void NoteFunctions(const CatalogVersion& version, Oid schema,
-                     std::string_view name);
+                     std::string_view name, bool sees);
   void NoteList(const CatalogView& view, Oid referenced, Kind kind);
   void NoteRight(const RoleAccess& role, const Object& object, AclMode use);
   void NoteRight(const RoleAccess& role, const Object& relation,

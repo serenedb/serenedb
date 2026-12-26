@@ -226,13 +226,13 @@ bool ResultNeedsCast(const LogicalType& result, const LogicalType& declared) {
 }
 
 optional_idx CostOf(std::span<const catalog::Object* const> overloads,
+                    const catalog::ArgumentNames& arguments,
                     std::span<const LogicalType> types) {
   auto& casts = CastFunctionSet::Get();
   optional_idx result;
   for (const auto* function : overloads) {
     const auto& definition = function->As<catalog::FunctionDefinition>();
-    const auto places = catalog::PlacesOf(
-      definition, {.count = static_cast<uint32_t>(types.size())});
+    const auto places = catalog::PlacesOf(definition, arguments);
     const auto cost =
       places ? CostOf(casts, definition, *places, types) : optional_idx{};
     if (cost.IsValid() &&

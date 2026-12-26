@@ -1839,10 +1839,14 @@ void CurrentNames::Write(duckdb::ConstantExpression& constant) {
       text = text.contains('(') ? _printer.Signature(*object)
                                 : _printer.Name(*object);
       return;
-    default:
-      text =
-        absl::StrCat(_printer.NameOf(*object, oid).ToString(),
-                     std::string_view{text}.substr(duckdb::EndOfName(text)));
+    default: {
+      const std::string rest = text.substr(duckdb::EndOfName(text));
+      const bool names_element = !absl::StripAsciiWhitespace(rest).empty();
+      text = absl::StrCat(
+        _printer.NameOf(*object, names_element ? object->header.oid : oid)
+          .ToString(),
+        rest);
+    }
   }
 }
 

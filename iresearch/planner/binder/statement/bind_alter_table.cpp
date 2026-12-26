@@ -492,16 +492,23 @@ class TableAlteration final {
                                  column.type, RowBinder::kDefault);
       if (value->IsFoldable()) {
         ExpressionExecutor::EvaluateScalar(_context, *value, true);
+        return;
+      }
+      if (!BoundCastExpression::IsCast(*value) ||
+          !BoundCastExpression::GetBoundCast(
+             value->Cast<BoundFunctionExpression>())
+             .IsNullCast()) {
+        return;
       }
     } catch (const std::exception& e) {
       if (ErrorData{e}.Type() == ExceptionType::INTERRUPT) {
         throw;
       }
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-                      ERR_MSG("default for column \"", column.name,
-                              "\" cannot be cast automatically to type ",
-                              TypeName(column.type)));
     }
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                    ERR_MSG("default for column \"", column.name,
+                            "\" cannot be cast automatically to type ",
+                            TypeName(column.type)));
   }
 
   std::string TypeName(const LogicalType& type) const {

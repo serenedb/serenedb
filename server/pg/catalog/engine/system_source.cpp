@@ -73,8 +73,8 @@ bool FindsObjects(const SystemIndex& index) noexcept {
 }
 
 const ObjectPtr& Holding(const catalog::CatalogVersion& version, Oid oid) {
-  const auto& object = version.Find(oid);
-  return object ? object : version.Find(version.ObjectOfPart(oid));
+  const auto& object = version.Holding(oid);
+  return object ? object : version.HoldingColumn(oid);
 }
 
 void DropRepeated(std::vector<SystemFound>& found) {

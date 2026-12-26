@@ -1,0 +1,65 @@
+# A function of an earlier schema that can't take the call doesn't hide one of a later schema, and naming an argument doesn't change which function is called.
+statement ok
+CREATE SCHEMA fasp_1;
+
+
+statement ok
+CREATE SCHEMA fasp_2;
+
+
+statement ok
+CREATE FUNCTION fasp_1.g(a INT, b INT) RETURNS INT LANGUAGE sql RETURN 1;
+
+
+statement ok
+CREATE FUNCTION fasp_1.g(a DATE) RETURNS INT LANGUAGE sql RETURN 2;
+
+
+statement ok
+CREATE FUNCTION fasp_2.g(a INT, b INT DEFAULT 0) RETURNS INT LANGUAGE sql RETURN 3;
+
+
+statement ok
+CREATE FUNCTION fasp_1.h(a INT) RETURNS INT LANGUAGE sql RETURN 1;
+
+
+statement ok
+CREATE FUNCTION fasp_1.h(b DATE) RETURNS INT LANGUAGE sql RETURN 2;
+
+
+statement ok
+CREATE FUNCTION fasp_2.h(b INT) RETURNS INT LANGUAGE sql RETURN 3;
+
+
+statement ok
+CREATE FUNCTION fasp_1.to_hex(value SMALLINT) RETURNS TEXT LANGUAGE sql RETURN 'mine';
+
+
+statement ok
+SET search_path = fasp_1, fasp_2;
+
+
+query
+SELECT g(1) AS g1, g(1, 2) AS g2, g(DATE '2024-01-01') AS g3, h(b => 1) AS h1, h(a => 1) AS h2, h(1) AS h3, h(b => DATE '2024-01-01') AS h4;
+----
+g1	g2	g3	h1	h2	h3	h4
+3	1	2	3	1	1	2
+
+
+query
+SELECT to_hex(1::SMALLINT) AS positional, to_hex(value => 1::SMALLINT) AS named, to_hex(255) AS builtin;
+----
+positional	named	builtin
+mine	mine	ff
+
+
+statement ok
+RESET search_path;
+
+
+statement ok
+DROP SCHEMA fasp_1 CASCADE;
+
+
+statement ok
+DROP SCHEMA fasp_2 CASCADE;

@@ -157,12 +157,15 @@ bool Takes(const Object& function, const ArgumentNames& arguments) {
   });
 }
 
-bool IsHidden(const Object& function, std::span<const Object* const> earlier) {
+bool IsHidden(const Object& function, std::span<const Object* const> earlier,
+              const ArgumentNames& arguments) {
   const auto* own = function.If<FunctionDefinition>();
   return own && absl::c_any_of(earlier, [&](const Object* other) {
            const auto* before = other->If<FunctionDefinition>();
-           return before && FunctionName({}, before->parameters) ==
-                              FunctionName({}, own->parameters);
+           return before &&
+                  FunctionName({}, before->parameters) ==
+                    FunctionName({}, own->parameters) &&
+                  Takes(*other, arguments);
          });
 }
 
@@ -888,18 +891,18 @@ Functions Search::FindFunctionsOnce(const ArgumentNames& arguments) {
         return false;
       }
     }
-    if (_context.uses) {
-      _context.uses->NoteFunctions(*in.version, schema, name);
-    }
     bool sees = false;
     bool takes = false;
     in.version->ForEachFunction(schema, name, [&](const ObjectPtr& function) {
       sees = sees || _names.Sees(*function);
       takes = takes || Takes(*function, arguments);
-      if (!IsHidden(*function, std::span{found}.first(before))) {
+      if (!IsHidden(*function, std::span{found}.first(before), arguments)) {
         found.push_back(function.get());
       }
     });
+    if (_context.uses) {
+      _context.uses->NoteFunctions(*in.version, schema, name, sees);
+    }
     if (!sees) {
       found.resize(before);
       return false;

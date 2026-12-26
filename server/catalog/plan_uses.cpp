@@ -49,7 +49,8 @@ bool Same(const SearchPathPtr& used, const SearchPathPtr& now) noexcept {
 
 template<typename T, typename Key>
 void Deduplicate(std::vector<T>& values, Key&& key) {
-  absl::c_sort(values, [&](const T& a, const T& b) { return key(a) < key(b); });
+  absl::c_stable_sort(
+    values, [&](const T& a, const T& b) { return key(a) < key(b); });
   const auto [first, last] = std::ranges::unique(
     values, [&](const T& a, const T& b) { return key(a) == key(b); });
   values.erase(first, last);
@@ -125,9 +126,10 @@ void PlanUses::NoteName(const CatalogVersion& version, const NameView& name,
 }
 
 void PlanUses::NoteFunctions(const CatalogVersion& version, Oid schema,
-                             std::string_view name) {
+                             std::string_view name, bool sees) {
   if (&version == _stored || &version == _session) {
-    auto found = OverloadsOf(version, schema, name);
+    auto found =
+      sees ? OverloadsOf(version, schema, name) : std::vector<Oid>{};
     for (const auto oid : found) {
       NoteObject(*version.Find(oid));
     }
@@ -195,6 +197,11 @@ void PlanUses::NoteSetting(std::string_view name, const duckdb::Value& value) {
 void PlanUses::Finish(duckdb::ClientContext& context) {
   Deduplicate(_objects, [](const UsedObject& used) { return used.oid; });
   Deduplicate(_owners);
+  const auto unseen_first = [](const auto& a, const auto& b) {
+    return a.found < b.found;
+  };
+  absl::c_sort(_names, unseen_first);
+  absl::c_sort(_functions, unseen_first);
   Deduplicate(_names, [](const UsedName& used) {
     return std::pair{used.session, static_cast<NameView>(used.name)};
   });

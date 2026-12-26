@@ -1,0 +1,40 @@
+# The type of a column can't change to one that its default has no cast to, also when the default isn't a constant.
+statement ok
+CREATE TABLE atovd_t (id SERIAL, r INT DEFAULT (random() * 10)::INT, c INT DEFAULT 5, x INT);
+
+
+statement error
+ALTER TABLE atovd_t ALTER COLUMN id TYPE DATE USING DATE '2020-01-01';
+----
+db error: ERROR: default for column "id" cannot be cast automatically to type date
+
+
+statement error
+ALTER TABLE atovd_t ALTER COLUMN r TYPE DATE USING DATE '2020-01-01';
+----
+db error: ERROR: default for column "r" cannot be cast automatically to type date
+
+
+statement error
+ALTER TABLE atovd_t ALTER COLUMN c TYPE DATE USING DATE '2020-01-01';
+----
+db error: ERROR: default for column "c" cannot be cast automatically to type date
+
+
+statement ok
+ALTER TABLE atovd_t ALTER COLUMN id TYPE BIGINT, ALTER COLUMN r TYPE NUMERIC;
+
+
+statement ok
+INSERT INTO atovd_t (x) VALUES (1);
+
+
+query
+SELECT id, r BETWEEN 0 AND 10 AS r, c, x FROM atovd_t;
+----
+id	r	c	x
+1	t	5	1
+
+
+statement ok
+DROP TABLE atovd_t;

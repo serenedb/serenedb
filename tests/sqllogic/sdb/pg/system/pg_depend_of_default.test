@@ -1,0 +1,38 @@
+# A row of pg_depend for a column default is found by the oid of the default.
+statement ok
+CREATE TABLE pdod_t (a INT DEFAULT 1, b SERIAL);
+
+
+statement ok
+SET VARIABLE pdod_a = (SELECT oid::BIGINT FROM pg_attrdef WHERE adrelid = 'pdod_t'::regclass AND adnum = 1);
+
+
+statement ok
+SET VARIABLE pdod_b = (SELECT oid::BIGINT FROM pg_attrdef WHERE adrelid = 'pdod_t'::regclass AND adnum = 2);
+
+
+query
+SELECT classid::regclass, refclassid::regclass, refobjid::regclass, refobjsubid, deptype FROM pg_depend WHERE objid = getvariable('pdod_a')::oid;
+----
+classid	refclassid	refobjid	refobjsubid	deptype
+pg_attrdef	pg_class	pdod_t	1	a
+
+
+query
+SELECT classid::regclass, refclassid::regclass, refobjid::regclass, refobjsubid, deptype FROM pg_depend WHERE objid = getvariable('pdod_b')::oid ORDER BY refobjsubid;
+----
+classid	refclassid	refobjid	refobjsubid	deptype
+pg_attrdef	pg_class	pdod_t_b_seq	0	n
+pg_attrdef	pg_class	pdod_t	2	a
+
+
+query
+SELECT (SELECT count(*) FROM pg_class WHERE oid = getvariable('pdod_a')::oid) AS class, (SELECT count(*) FROM pg_type WHERE oid = getvariable('pdod_a')::oid) AS type,
+  (SELECT count(*) FROM pg_attrdef WHERE oid = getvariable('pdod_a')::oid) AS attrdef;
+----
+class	type	attrdef
+0	0	1
+
+
+statement ok
+DROP TABLE pdod_t;

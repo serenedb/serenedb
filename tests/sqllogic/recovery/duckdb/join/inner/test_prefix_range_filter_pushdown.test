@@ -373,13 +373,13 @@ statement ok
 CREATE DATABASE prf_row_group_bug WITH (ROW_GROUP_SIZE = 2048);
 
 statement ok
-CREATE OR REPLACE TABLE prf_row_group_bug.prf_probe_small (
+CREATE OR REPLACE TABLE prf_row_group_bug.public.prf_probe_small (
 	k SMALLINT,
 	g SMALLINT
 );
 
 statement ok
-INSERT INTO prf_row_group_bug.prf_probe_small VALUES
+INSERT INTO prf_row_group_bug.public.prf_probe_small VALUES
 	(1, 0), (2, 0),
 	(3, 0), (4, 0),
 	(5, 0), (6, 0);
@@ -398,7 +398,7 @@ INSERT INTO prf_build_row_group_bug VALUES
 
 query
 SELECT b.k, p.k
-FROM prf_row_group_bug.prf_probe_small p
+FROM prf_row_group_bug.public.prf_probe_small p
 RIGHT JOIN prf_build_row_group_bug b USING (k)
 ORDER BY ALL;
 ----

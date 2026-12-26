@@ -237,30 +237,30 @@ statement ok
 CREATE DATABASE mem;
 
 statement ok
-CREATE TABLE mem.dim AS SELECT * FROM dim
+CREATE TABLE mem.public.dim AS SELECT * FROM dim
 
 statement ok
-CREATE TABLE mem.fact AS SELECT id, k FROM fact ORDER BY id LIMIT 100
+CREATE TABLE mem.public.fact AS SELECT id, k FROM fact ORDER BY id LIMIT 100
 
 query
-SELECT count(*) FROM mem.fact f JOIN mem.dim d ON f.k = d.k
+SELECT count(*) FROM mem.public.fact f JOIN mem.public.dim d ON f.k = d.k
 ----
 100
 
 # fallback: perfect-hash join takes over for small contiguous INTEGER keys
 statement ok
-CREATE TABLE mem.dim_i (k INTEGER PRIMARY KEY, name VARCHAR)
+CREATE TABLE mem.public.dim_i (k INTEGER PRIMARY KEY, name VARCHAR)
 
 statement ok
-INSERT INTO mem.dim_i VALUES (1,'one'),(2,'two'),(3,'three')
+INSERT INTO mem.public.dim_i VALUES (1,'one'),(2,'two'),(3,'three')
 
 statement ok
-CREATE TABLE mem.fact_i (k INTEGER)
+CREATE TABLE mem.public.fact_i (k INTEGER)
 
 statement ok
-INSERT INTO mem.fact_i SELECT (i % 3) + 1 FROM range(300) t(i)
+INSERT INTO mem.public.fact_i SELECT (i % 3) + 1 FROM range(300) t(i)
 
 query
-SELECT count(*) FROM mem.fact_i f JOIN mem.dim_i d ON f.k = d.k
+SELECT count(*) FROM mem.public.fact_i f JOIN mem.public.dim_i d ON f.k = d.k
 ----
 300

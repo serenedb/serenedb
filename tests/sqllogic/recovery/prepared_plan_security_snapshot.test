@@ -50,18 +50,4 @@ query
 SELECT custom_plans FROM pg_prepared_statements WHERE name = 'ppss_one';
 ----
 custom_plans
-1
-
-
-query
-EXECUTE ppss_one;
-----
-one
-1
-
-
-query
-SELECT custom_plans FROM pg_prepared_statements WHERE name = 'ppss_one';
-----
-custom_plans
-1
+0

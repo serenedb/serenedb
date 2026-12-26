@@ -186,7 +186,7 @@ SELECT id
 FROM orders
 WHERE total < 15;
 ----
-db error: ERROR: Schema with name public does not exist!
+db error: ERROR: cannot create temporary relation in non-temporary schema
 
 
 # DOCS_TEST: recursive
@@ -237,7 +237,29 @@ WHERE schemaname = 'public'
   AND viewname = 'customer_totals';
 ----
 definition
-SELECT customer, count_star() AS order_count, sum(total) AS spent FROM public.orders GROUP BY customer;
+SELECT customer, count(*) AS order_count, sum(total) AS spent FROM orders GROUP BY customer;
+
+# DOCS_TEST: definition_operators
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE VIEW first_customers AS
+SELECT id, total / 2 AS half
+FROM orders
+WHERE customer ~ '^[A-B]'
+  AND customer NOT LIKE '%!_%' ESCAPE '!';
+
+query
+SELECT pg_get_viewdef('first_customers'::regclass) AS definition;
+----
+definition
+SELECT id, (total / 2) AS half FROM orders WHERE ((customer ~ '^[A-B]') AND (NOT (customer LIKE '%!_%' ESCAPE '!')));
+
+# DOCS_TEST: definition_operators_drop
+
+statement ok
+DROP VIEW first_customers;
 
 # DOCS_TEST: rename_column
 
@@ -266,7 +288,24 @@ ALTER TABLE orders DROP COLUMN total;
 db error: ERROR: cannot drop column total of table orders because other objects depend on it
 DETAIL: view open_orders depends on column total of table orders
 view customer_totals depends on column total of table orders
+view pg_temp.large_orders depends on column total of table orders
 HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+# DOCS_TEST: alter_type
+
+# DOCS_TEST_BODY
+
+statement ok
+ALTER TABLE orders ALTER COLUMN total TYPE NUMERIC(12, 2);
+
+query
+SELECT column_name, data_type, numeric_precision
+FROM information_schema.columns
+WHERE table_name = 'open_orders' AND column_name = 'total';
+----
+column_name	data_type	numeric_precision
+total	numeric	12
 
 
 # DOCS_TEST: star
@@ -280,6 +319,19 @@ FROM orders;
 
 statement ok
 ALTER TABLE orders ADD COLUMN note TEXT;
+
+query
+SELECT *
+FROM all_orders
+WHERE id = 1;
+----
+id	client	status	total
+1	Ana	open	20.00
+
+statement ok
+CREATE OR REPLACE VIEW all_orders AS
+SELECT *
+FROM orders;
 
 query
 SELECT *
@@ -304,7 +356,7 @@ DROP VIEW order_archive;
 statement error
 DELETE FROM open_orders;
 ----
-db error: ERROR: Can only delete from base table
+db error: ERROR: cannot delete from view "open_orders"
 
 
 statement error

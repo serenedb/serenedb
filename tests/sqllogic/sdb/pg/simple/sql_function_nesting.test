@@ -302,7 +302,7 @@ nested	direct
 mood ok	mood sad
 
 statement ok
-CREATE FUNCTION sfn_window_sum(x bigint) RETURNS bigint LANGUAGE sql RETURN sum(x)
+CREATE MACRO sfn_window_sum(x bigint) RETURNS bigint AS sum(x)
 
 statement ok
 CREATE MACRO sfn_typed_twice(x BIGINT) AS x + x
@@ -442,7 +442,7 @@ statement ok
 DROP MACRO sfn_typed_twice
 
 statement ok
-DROP FUNCTION sfn_window_sum
+DROP MACRO sfn_window_sum
 
 statement ok
 DROP MACRO sfn_pick_mood

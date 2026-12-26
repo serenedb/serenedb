@@ -27,14 +27,13 @@
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/main/client_context.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/utils/settings.hpp>
 #include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include "query/config.h"
 #include "server/utils/stack_trace.h"
 
 namespace sdb::connector {
@@ -67,9 +66,10 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> StackTraceInit(
   auto result = std::make_unique<StackTraceState>();
   {
     duckdb::TaskScheduler::BlockingScope blocking;
-    result->stacks =
-      CollectStacks(context, std::chrono::milliseconds{irs::GetIntSetting(
-                               context, "sdb_stack_trace_timeout")});
+    result->stacks = CollectStacks(
+      context,
+      std::chrono::milliseconds{
+        duckdb::Settings::Get<"sdb_stack_trace_timeout", uint32_t>(context)});
   }
   context.InterruptCheck();
   return result;
@@ -105,8 +105,7 @@ void StackTraceExecute(duckdb::ClientContext& context,
 
 }  // namespace
 
-void RegisterStackTraceFunction(duckdb::DatabaseInstance& db) {
-  duckdb::BuiltinFunctions loader{db};
+void RegisterStackTraceFunction(duckdb::BuiltinFunctions& loader) {
   duckdb::TableFunction function{
     kSdbStackTrace, {}, StackTraceExecute, StackTraceBind, StackTraceInit};
   function.required_capability = duckdb::RoleCapability::Superuser;

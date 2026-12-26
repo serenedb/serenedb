@@ -61,6 +61,10 @@ struct QueryLocation {
 		return offset + length;
 	}
 
+	int CursorPosition() const {
+		return IsValid() ? static_cast<int>(offset) + 1 : -1;
+	}
+
 	//! Bridge back to optional_idx (start offset only) for legacy single-position consumers
 	optional_idx GetOffset() const {
 		return IsValid() ? optional_idx(offset) : optional_idx();

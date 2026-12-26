@@ -2,23 +2,23 @@
 
 #include "append_info.h"
 #include "config.h"
+#include "dsdgen_helpers.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/planner/binder.hpp"
 #include "iresearch/storage/storage_info.hpp"
 #include "porting.h"
 
-#include <cstring>
 #include <memory>
 #include <string>
 
 using namespace tpcds;
 
-tpcds_append_information::tpcds_append_information(duckdb::ClientContext &context_p, duckdb::TableCatalogEntry &table,
-                                                   duckdb::TableAppend &append)
-    : context(context_p), sink(append.NewSink()), types(table.GetTypes()) {
+tpcds_append_information::tpcds_append_information(duckdb::ClientContext &context, duckdb::TpcTable &table,
+                                                   int table_id)
+    : table_def(GetTDefByNumber(table_id)) {
+	sink.emplace(context, table);
+	const auto &types = table.sink.types;
 	append_types.reserve(types.size());
 	decimal_scales.reserve(types.size());
 	for (auto &type : types) {
@@ -113,9 +113,9 @@ void tpcds_append_information::Close() {
 	}
 }
 
-void tpcds_append_information::Combine(duckdb::TableAppend &append) {
+void tpcds_append_information::Combine() {
 	if (sink) {
-		append.Combine(*sink);
+		sink->Combine();
 		sink.reset();
 	}
 }

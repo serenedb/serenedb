@@ -43,16 +43,16 @@ i	j
 6	6
 
 # insert NULL value in PRIMARY KEY is not allowed
-# serened reports a NOT NULL violation in DuckDB's words: https://github.com/serenedb/serenedb/issues/2874
 statement error
 INSERT INTO numbers VALUES (NULL, 4);
 ----
-<REGEX>:.*(null value in column "i" of relation "numbers" violates not-null constraint|NOT NULL constraint failed: numbers\.i).*
+db error: ERROR: null value in column "i" of relation "numbers" violates not-null constraint
+DETAIL: Failing row contains (null, 4).
 
 
 # update NULL is also not allowed
-# serened reports a NOT NULL violation in DuckDB's words: https://github.com/serenedb/serenedb/issues/2874
 statement error
 UPDATE numbers SET i=NULL;
 ----
-<REGEX>:.*(null value in column "i" of relation "numbers" violates not-null constraint|NOT NULL constraint failed: numbers\.i).*
+db error: ERROR: null value in column "i" of relation "numbers" violates not-null constraint
+DETAIL: Failing row contains (null, <slt:ignore>).

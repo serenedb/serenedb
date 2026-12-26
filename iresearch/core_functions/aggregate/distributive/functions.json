@@ -8,7 +8,7 @@
     },
     {
         "name": "arg_min",
-        "parameters": "arg,val,N",
+        "parameters": "arg,val,n",
         "description": "Finds the row with the minimum val. Calculates the non-NULL arg expression at that row.",
         "example": "arg_min(A, B)",
         "type": "aggregate_function_set",
@@ -23,14 +23,14 @@
     },
     {
         "name": "arg_min_nulls_last",
-        "parameters": "arg,val,N",
+        "parameters": "arg,val,n",
         "description": "Finds the rows with N minimum vals, including nulls. Calculates the arg expression at that row.",
         "example": "arg_min_null_val(A, B, N)",
         "type": "aggregate_function_set"
     },
     {
         "name": "arg_max",
-        "parameters": "arg,val,N",
+        "parameters": "arg,val,n",
         "description": "Finds the row with the maximum val. Calculates the non-NULL arg expression at that row.",
         "example": "arg_max(A, B)",
         "type": "aggregate_function_set",
@@ -45,7 +45,7 @@
     },
     {
         "name": "arg_max_nulls_last",
-        "parameters": "arg,val,N",
+        "parameters": "arg,val,n",
         "description": "Finds the rows with N maximum vals, including nulls. Calculates the arg expression at that row.",
         "example": "arg_min_null_val(A, B, N)",
         "type": "aggregate_function_set"

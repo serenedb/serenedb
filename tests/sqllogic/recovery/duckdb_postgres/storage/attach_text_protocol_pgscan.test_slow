@@ -18,25 +18,24 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
 
 statement ok
-DROP TABLE IF EXISTS s.text_protocol
+DROP TABLE IF EXISTS s.public.text_protocol
 
 statement ok
-CREATE TABLE s.text_protocol(i INTEGER, s VARCHAR)
+CREATE TABLE s.public.text_protocol(i INTEGER, s VARCHAR)
 
 statement ok
-INSERT INTO s.text_protocol VALUES (42, 'hello'), (NULL, NULL)
+INSERT INTO s.public.text_protocol VALUES (42, 'hello'), (NULL, NULL)
 
 statement ok
 DETACH s
 
-# the protocol is resolved at ATTACH time and applies to every scan of the database:
-# both regular table scans and postgres_query (which is what CONNECT runs)
+# the option applies to every scan of the database: regular table scans and postgres_query
 
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, USE_TEXT_PROTOCOL true)
 
 query
-SELECT * FROM s.text_protocol ORDER BY i
+SELECT * FROM s.public.text_protocol ORDER BY i
 ----
 42	hello
 NULL	NULL
@@ -54,7 +53,7 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, USE_TEXT_PROTOCOL false)
 
 query
-SELECT * FROM s.text_protocol ORDER BY i
+SELECT * FROM s.public.text_protocol ORDER BY i
 ----
 42	hello
 NULL	NULL
@@ -72,7 +71,7 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, USE_TEXT_PROTOCOL 'auto')
 
 query
-SELECT * FROM s.text_protocol ORDER BY i
+SELECT * FROM s.public.text_protocol ORDER BY i
 ----
 42	hello
 NULL	NULL
@@ -86,13 +85,13 @@ NULL	NULL
 statement ok
 DETACH s
 
-# an explicit option at ATTACH time overrides the pg_use_text_protocol setting
+# it can be changed while the database is attached
 
 statement ok
-SET pg_use_text_protocol=true
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, USE_TEXT_PROTOCOL true)
 
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, USE_TEXT_PROTOCOL false)
+ALTER SERVER s OPTIONS (SET use_text_protocol 'false')
 
 query
 SELECT * FROM postgres_query('s', 'SELECT * FROM text_protocol ORDER BY i')
@@ -103,14 +102,15 @@ NULL	NULL
 statement ok
 DETACH s
 
-statement ok
-RESET pg_use_text_protocol
-
-statement error Invalid value "maybe" for use_text_protocol, expected TRUE, FALSE or AUTO
+statement error
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, USE_TEXT_PROTOCOL 'maybe')
+----
+db error: ERROR: invalid value for option "use_text_protocol": "maybe"
+HINT: Available values: auto, true, false.
+
 
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
 
 statement ok
-DROP TABLE IF EXISTS s.text_protocol
+DROP TABLE IF EXISTS s.public.text_protocol

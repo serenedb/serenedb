@@ -1,3 +1,14 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/parser/peg/matcher_factory.hpp"
 #include "iresearch/parser/peg/peg_parser.hpp"
 #include "iresearch/parser/peg/matcher/list.hpp"

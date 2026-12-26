@@ -1,3 +1,14 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
 // REGR_SXX(y, x)
 // Returns REGR_COUNT(y, x) * VAR_POP(x) for non-null pairs.
 // REGR_SYY(y, x)

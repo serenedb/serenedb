@@ -1,3 +1,14 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/parser/peg/tokenizer/parser_tokenizer.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/marked_name.hpp"

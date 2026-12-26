@@ -1,8 +1,16 @@
-//===--------------------------------------------------------------------===//
-// copy.cpp
-// Description: This file contains the implementation of the different copy
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+// This file contains the implementation of the different copy
 // functions
-//===--------------------------------------------------------------------===//
 
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"

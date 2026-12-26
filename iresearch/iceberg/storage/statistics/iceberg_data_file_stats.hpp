@@ -1,9 +1,21 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
 //===----------------------------------------------------------------------===//
 //! Shared helpers for populating Iceberg data-file column metrics from COPY
 //! RETURN_STATS. Used by INSERT and iceberg_rewrite_data_files.
 //===----------------------------------------------------------------------===//
 
-#pragma once
 
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/main/client_context.hpp"

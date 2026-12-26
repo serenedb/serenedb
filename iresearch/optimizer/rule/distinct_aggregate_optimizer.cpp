@@ -1,3 +1,14 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/optimizer/rule/distinct_aggregate_optimizer.hpp"
 #include "iresearch/optimizer/expression_rewriter.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"

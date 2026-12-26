@@ -1,7 +1,15 @@
-//===--------------------------------------------------------------------===//
-// hash.cpp
-// Description: This file contains the vectorized hash implementations
-//===--------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+// This file contains the vectorized hash implementations
 
 #include "iresearch/common/vector/array_vector.hpp"
 #include "iresearch/common/vector/constant_vector.hpp"

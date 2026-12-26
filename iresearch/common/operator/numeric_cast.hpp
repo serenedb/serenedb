@@ -1,16 +1,20 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/common/operator/numeric_cast.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
 
 //! NOTE: This file should not be included directly.
 //! NOTE: When included directly, this file produces 'unused static method' warnings/errors.
 //! NOTE: The methods in this file should be used through the TryCast:: methods defined in 'cast_operators.hpp'.
 
-#pragma once
 
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/types/bit.hpp"

@@ -1,12 +1,18 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
 // Iceberg scalar functions: iceberg_bucket and iceberg_truncate
-//
 // These implement the Iceberg partition transform algorithms as callable SQL
 // functions, matching the spec at:
 // https://iceberg.apache.org/spec/#appendix-b-32-bit-hash-requirements
-//===----------------------------------------------------------------------===//
 
 #include "iresearch/iceberg/function/iceberg_functions.hpp"
 #include "iresearch/iceberg/core/expression/iceberg_hash.hpp"

@@ -1,15 +1,19 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// core/expression/iceberg_hash.hpp
-//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
 // Iceberg-compatible hashing functions for bucket partitioning
 // Based on Apache Iceberg specification:
 // https://iceberg.apache.org/spec/#appendix-b-32-bit-hash-requirements
-//
-//===----------------------------------------------------------------------===//
-
-#pragma once
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/limits.hpp"

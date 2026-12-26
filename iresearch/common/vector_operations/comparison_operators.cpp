@@ -1,8 +1,16 @@
-//===--------------------------------------------------------------------===//
-// comparison_operators.cpp
-// Description: This file contains the implementation of the comparison
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+// This file contains the implementation of the comparison
 // operations == != >= <= > <
-//===--------------------------------------------------------------------===//
 
 #include "iresearch/common/operator/comparison_operators.hpp"
 

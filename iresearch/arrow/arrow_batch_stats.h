@@ -1,10 +1,15 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB - arrow
-//
-// arrow_batch_stats.h
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
 
 // Computes, while an Arrow IPC file or stream is written (or from one already written),
 // the per-file record batch statistics RETURN_STATS reports, in particular
@@ -38,7 +43,6 @@
 //   * loading batch i releases batch i - 1 field by field, so at most two adjacent
 //     batches are resident at once
 
-#pragma once
 
 #include "iresearch/common/helper.hpp"
 #include "iresearch/formats/arrow_ipc.hpp"

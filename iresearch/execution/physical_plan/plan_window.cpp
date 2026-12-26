@@ -1,3 +1,14 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/execution/operator/aggregate/physical_streaming_window.hpp"
 #include "iresearch/execution/operator/aggregate/physical_window.hpp"
 #include "iresearch/execution/operator/projection/physical_projection.hpp"

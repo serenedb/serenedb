@@ -1,3 +1,16 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
 //===----------------------------------------------------------------------===//
 //                         DuckDB
 //
@@ -6,7 +19,6 @@
 //
 //===----------------------------------------------------------------------===/
 
-#pragma once
 
 #include "iresearch/storage/external_file_cache/caching_file_system.hpp"
 #include "iresearch/storage/external_file_cache/file_buffer_handle_group.hpp"

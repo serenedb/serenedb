@@ -1,8 +1,16 @@
-//===--------------------------------------------------------------------===//
-// null_operators.cpp
-// Description: This file contains the implementation of the
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+// This file contains the implementation of the
 // IS NULL/NOT IS NULL operators
-//===--------------------------------------------------------------------===//
 
 #include "iresearch/common/vector/constant_vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"

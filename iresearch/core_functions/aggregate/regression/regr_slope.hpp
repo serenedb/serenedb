@@ -1,3 +1,16 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
 // REGR_SLOPE(y, x)
 // Returns the slope of the linear regression line for non-null pairs in a group.
 // It is computed for non-null pairs using the following formula:
@@ -6,7 +19,6 @@
 //! Input : Any numeric type
 //! Output : Double
 
-#pragma once
 #include "iresearch/core_functions/aggregate/algebraic/stddev.hpp"
 #include "iresearch/core_functions/aggregate/algebraic/covar.hpp"
 

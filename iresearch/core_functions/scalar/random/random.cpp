@@ -86,10 +86,9 @@ void RandomFunction(DataChunk& args, ExpressionState& state, Vector& result) {
     ExecuteFunctionState::GetFunctionState(state)->Cast<RandomLocalState>();
 
   result.SetVectorType(VectorType::FLAT_VECTOR);
-  auto result_data = FlatVector::Writer<double>(result, args.size());
-  for (idx_t i = 0; i < args.size(); i++) {
-    result_data.WriteValue(lstate.random_engine.NextRandom());
-  }
+  FlatVector::SetSize(result, args.size());
+  lstate.random_engine.NextRandom(FlatVector::GetDataMutable<double>(result),
+                                  args.size());
 }
 
 std::unique_ptr<FunctionLocalState> RandomInitLocalState(
@@ -108,10 +107,10 @@ void GenerateUUIDv4Function(DataChunk& args, ExpressionState& state,
     ExecuteFunctionState::GetFunctionState(state)->Cast<RandomLocalState>();
 
   result.SetVectorType(VectorType::FLAT_VECTOR);
-  auto result_data = FlatVector::Writer<hugeint_t>(result, args.size());
-  for (idx_t i = 0; i < args.size(); i++) {
-    result_data.WriteValue(UUIDv4::GenerateRandomUUID(lstate.random_engine));
-  }
+  FlatVector::SetSize(result, args.size());
+  UUIDv4::GenerateRandomUUIDs(lstate.random_engine,
+                              FlatVector::GetDataMutable<hugeint_t>(result),
+                              args.size());
 }
 
 void GenerateUUIDv7Function(DataChunk& args, ExpressionState& state,

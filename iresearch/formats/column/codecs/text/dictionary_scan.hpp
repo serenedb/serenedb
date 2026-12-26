@@ -734,6 +734,14 @@ struct Outputs<LeafT, ColumnOutput::Values> {
     }
   }
 
+  template<typename Entry>
+  void DecodeForCache(idx_t rows, bool decodes, Entry entry_at) {
+    if (WillBeCached()) {
+      EnsureEntries({.count = rows, .span = rows, .decodes = decodes},
+                    entry_at);
+    }
+  }
+
   bool SecondRead() {
     if (!second_read) {
       second_read = SecondTouch(cache_slot);
@@ -741,8 +749,10 @@ struct Outputs<LeafT, ColumnOutput::Values> {
     return *second_read;
   }
 
+  bool WillBeCached() { return !Ready() && room && SecondRead(); }
+
   bool ReadsEncoded(bool few = false) {
-    return kMeasuresCodes<Leaf> && !Ready() && (few || !(room && SecondRead()));
+    return kMeasuresCodes<Leaf> && !Ready() && (few || !WillBeCached());
   }
 
   template<typename Before>
@@ -1052,6 +1062,7 @@ struct Outputs {
   static constexpr bool kFilters = !kSlices;
   static constexpr uint64_t kDecodedRowCost =
     kReadsText<O> ? 1 : ABSL_CACHELINE_SIZE / sizeof(string_t);
+  static constexpr uint64_t kWalk = kReadsChains<Leaf> ? kMeanChainWalk : 1;
 
   Outputs(const ColumnSegment& segment, duckdb::BufferHandle handle)
     : strings{segment, std::move(handle)},
@@ -1082,40 +1093,37 @@ struct Outputs {
   }
 
   bool RowsPayWhole(const RowsAsked& asked) {
-    if (asked.few && strings.room &&
-        strings.entries.header.row_count > 2 * STANDARD_VECTOR_SIZE) {
-      return false;
-    }
-    const bool encoded = ReadsEncoded(asked);
-    if (kSlices && encoded) {
-      return HeadsPay(asked);
-    }
-    const uint64_t row_cost = kFromSizes<Leaf, O> ? kGroup
-                              : encoded           ? kMeanChainWalk
-                                                  : kDecodedRowCost;
-    const uint64_t rows = strings.entries.header.entry_count / row_cost;
-    return (encoded && asked.decodes) ||
-           (asked.seen >= rows &&
-            asked.rest * asked.count >= rows * asked.span);
-  }
-
-  bool HeadsPay(const RowsAsked& asked) const {
-    static constexpr uint64_t kDecodedForRow =
-      kReadsChains<Leaf> ? kMeanChainWalk : 1;
     const auto& h = strings.entries.header;
     const uint64_t entries = h.entry_count;
-    const uint64_t length = h.raw_bytes / entries;
-    const uint64_t head = std::min(length, column.TextBytes());
-    const uint64_t rows = asked.rest * asked.count / asked.span;
-    const uint64_t heads = entries * (head + 2 * kFrameRowCost);
-    if (asked.decodes) {
-      return heads <= entries * (length + kFrameRowCost) + rows * kFrameRowCost;
+    const uint64_t rest = asked.rest * asked.count / asked.span;
+    const uint64_t rows = std::min(rest, asked.seen);
+    if (!ReadsEncoded(asked)) {
+      return rows * (kFromSizes<Leaf, O> ? kGroup : kDecodedRowCost) >= entries;
     }
-    return heads <= std::min(rows, asked.seen) *
-                      (kDecodedForRow * length + kSingleRowCost);
+    if (strings.WillBeCached()) {
+      return false;
+    }
+    const uint64_t length = h.raw_bytes / entries;
+    const uint64_t whole = entries * (length + kFrameRowCost);
+    const uint64_t one_by_one = rows * (kWalk * length + kSingleRowCost);
+    if constexpr (kSlices) {
+      const uint64_t head = std::min(length, column.TextBytes());
+      const uint64_t heads = entries * (head + 2 * kFrameRowCost);
+      return heads <=
+             (asked.decodes ? whole + rest * kFrameRowCost : one_by_one);
+    } else {
+      return asked.decodes || whole <= one_by_one;
+    }
   }
 
   bool FiltersAtOnce() const noexcept { return kFromSizes<Leaf, O> || Ready(); }
+
+  template<typename Entry>
+  void DecodeForCache(idx_t rows, bool decodes, Entry entry_at) {
+    if constexpr (!kFromSizes<Leaf, O>) {
+      strings.DecodeForCache(rows, decodes, entry_at);
+    }
+  }
 
   template<bool kSurvivors = false, typename Entry, typename Row>
   void Write(const RowsAsked& asked, Entry entry_at, Row row_at,
@@ -1243,15 +1251,20 @@ struct DictionaryScan final : SegmentScanState {
       streams{dictionary.Strings().entries.streams} {}
 
   const duckdb::SelectionVector& Codes(idx_t start, idx_t count) {
-    UnpackCodes(start, count);
-    return *code_sel;
-  }
-
-  const duckdb::SelectionVector& Codes(idx_t start, idx_t span,
-                                       const duckdb::SelectionVector& rows,
-                                       idx_t row_count) {
-    UnpackCodes(start, span);
-    code_sel->SliceInPlace(rows, row_count);
+    if (!code_sel || code_sel_size < count) {
+      code_sel_size = count;
+      code_sel = std::make_shared<duckdb::SelectionVector>(count);
+    }
+    auto* codes = code_sel->data();
+    code_frames.Visit([&](auto& reader) { reader.Read(start, count, codes); });
+    duckdb::sel_t max_code = 0;
+    for (idx_t i = 0; i < count; ++i) {
+      max_code = std::max(max_code, codes[i]);
+    }
+    if (max_code >= dict_count) [[unlikely]] {
+      ThrowCorrupted("text", "dictionary code is out of range");
+    }
+    batch_max = max_code;
     return *code_sel;
   }
 
@@ -1283,15 +1296,17 @@ struct DictionaryScan final : SegmentScanState {
               const duckdb::SelectionVector& sel, idx_t sel_count,
               duckdb::ScanVectorType scan_type) {
     SDB_ASSERT(!streams);
-    const auto& codes =
-      Codes(state.GetPositionInSegment(), vector_count, sel, sel_count);
     const bool flat = scan_type == duckdb::ScanVectorType::SCAN_FLAT_VECTOR;
-    const auto block_rows = dictionary.Strings().entries.header.row_count;
     const bool decodes =
-      state.few_rows ? !*state.few_rows &&
-                         vector_count * 2 >=
-                           std::min<uint64_t>(block_rows, STANDARD_VECTOR_SIZE)
-                     : !flat && sel_count * 4 >= vector_count;
+      state.few_rows
+        ? !*state.few_rows && vector_count * 2 >= STANDARD_VECTOR_SIZE
+        : !flat && sel_count * 4 >= vector_count;
+    const auto& codes = Codes(state.GetPositionInSegment(), vector_count);
+    if (state.few_rows && !*state.few_rows) {
+      dictionary.DecodeForCache(vector_count, decodes,
+                                [&](idx_t i) { return codes.get_index(i); });
+    }
+    code_sel->SliceInPlace(sel, sel_count);
     const auto asked = Ask(state, sel_count, vector_count, decodes);
     if (!flat && ServesWhole(asked)) {
       result.Dictionary(dictionary.Whole(), codes, sel_count);
@@ -1400,23 +1415,6 @@ struct DictionaryScan final : SegmentScanState {
 
   bool ServesWhole(const RowsAsked& asked) {
     return dictionary.Ready() || dictionary.WholePays(asked);
-  }
-
-  void UnpackCodes(idx_t start, idx_t count) {
-    if (!code_sel || code_sel_size < count) {
-      code_sel_size = count;
-      code_sel = std::make_shared<duckdb::SelectionVector>(count);
-    }
-    auto* codes = code_sel->data();
-    code_frames.Visit([&](auto& reader) { reader.Read(start, count, codes); });
-    duckdb::sel_t max_code = 0;
-    for (idx_t i = 0; i < count; ++i) {
-      max_code = std::max(max_code, codes[i]);
-    }
-    if (max_code >= dict_count) [[unlikely]] {
-      ThrowCorrupted("text", "dictionary code is out of range");
-    }
-    batch_max = max_code;
   }
 
   Dictionary dictionary;

@@ -983,28 +983,51 @@ bool ColumnReader::SelectsAcross(const ScanState& s,
   return true;
 }
 
+namespace {
+
+duckdb::idx_t RunsEnd(const duckdb::SelectionVector& sel, duckdb::idx_t i,
+                      duckdb::idx_t end) noexcept {
+  for (auto k = i; k < end;) {
+    const auto run = column_internal::ConsecutiveRows(sel, k, end);
+    if (run > codecs::kSparseRows) {
+      return k == i ? k + run : k;
+    }
+    k += run;
+  }
+  return end;
+}
+
+}  // namespace
+
 void ColumnReader::SelectAcross(ScanState& s,
                                 const duckdb::SelectionVector& sel,
                                 duckdb::idx_t hits, duckdb::idx_t span,
                                 duckdb::Vector& out, duckdb::idx_t at) const {
   out.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
   auto& piece = column_internal::Allocated(s.piece);
-  s.st.few_rows =
-    hits * 4 < span && ReadShare(s) * 4 < 1 && FewRuns(sel, hits, span);
+  const bool few_runs = FewRuns(sel, hits, span);
   duckdb::idx_t row = 0;
   for (duckdb::idx_t i = 0; i < hits;) {
     SkipRows(s, sel.get_index(i) - row);
     row = sel.get_index(i);
     BeginScanVector(s);
-    const auto rows = std::min<duckdb::idx_t>(span - row, RowsLeft(s));
+    const auto& segment = *s.segments.back();
+    auto rows = std::min<duckdb::idx_t>(span - row, RowsLeft(s));
     auto end = i + 1;
     while (end < hits && sel.get_index(end) - row < rows) {
       ++end;
     }
+    s.st.few_rows = false;
+    if (few_runs && codecs::IsText(segment.codec) &&
+        codecs::ShapeOf(segment.codec) == codecs::Shape::Dictionary) {
+      end = RunsEnd(sel, i, end);
+      const auto run = sel.get_index(end - 1) + 1 - row;
+      s.st.few_rows = run != end - i || run <= codecs::kSparseRows;
+      rows = *s.st.few_rows ? rows : run;
+    }
     for (auto k = i; k < end; ++k) {
       piece.set_index(k - i, sel.get_index(k) - row);
     }
-    const auto& segment = *s.segments.back();
     segment.function.select(segment, s.st, rows, out, at + i, piece, end - i,
                             duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
     s.st.rows_read += end - i;

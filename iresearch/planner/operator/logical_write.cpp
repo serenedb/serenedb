@@ -25,9 +25,9 @@
 #include <string>
 #include <variant>
 
-#include "catalog/definition.h"
+#include "catalog/definition.hpp"
 #include "connector/relation_plan.hpp"
-#include "connector/table_columns.h"
+#include "connector/table_columns.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/main/config.hpp"
 

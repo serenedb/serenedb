@@ -67,8 +67,6 @@ static bool SupportsPairDependentRewrite(JoinType join_type) {
     case JoinType::RIGHT:
     case JoinType::SEMI:
     case JoinType::ANTI:
-    case JoinType::RIGHT_SEMI:
-    case JoinType::RIGHT_ANTI:
     case JoinType::OUTER:
       return true;
     default:
@@ -163,15 +161,6 @@ bool RecursiveDependentJoinPlanner::TryRewritePairDependentJoinCondition(
       op = RestoreJoinOutput(binder, std::move(op), expected_bindings,
                              replacements);
       return true;
-    case JoinType::RIGHT_SEMI:
-    case JoinType::RIGHT_ANTI: {
-      auto normalized_type =
-        join_type == JoinType::RIGHT_SEMI ? JoinType::SEMI : JoinType::ANTI;
-      op = PlanPairDependentLateralJoin(binder, std::move(right),
-                                        std::move(left), std::move(condition),
-                                        right_bindings, normalized_type);
-      return true;
-    }
     case JoinType::OUTER: {
       auto result = PairDependentFullOuterJoinPlanner::Plan(
         binder, std::move(condition), std::move(left), std::move(right),

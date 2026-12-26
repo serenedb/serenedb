@@ -9,8 +9,6 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/algorithm/container.h>
-
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
@@ -234,8 +232,7 @@ void LogicalComparisonJoin::ExtractJoinConditions(
         continue;
       }
     }
-    if (side == JoinSide::BOTH || type == JoinType::MARK ||
-        type == JoinType::RIGHT_SEMI || type == JoinType::RIGHT_ANTI) {
+    if (side == JoinSide::BOTH || type == JoinType::MARK) {
       if (IsComparisonExpression(*expr) &&
           IsJoinTypeCondition(ref_type, expr->GetExpressionType()) &&
           CreateJoinCondition(*expr, left_bindings, right_bindings,
@@ -282,21 +279,6 @@ std::unique_ptr<LogicalOperator> LogicalComparisonJoin::CreateJoin(
   std::unique_ptr<LogicalOperator> left_child,
   std::unique_ptr<LogicalOperator> right_child,
   std::vector<JoinCondition> conditions) {
-  const bool emits_right_only =
-    type == JoinType::RIGHT_SEMI || type == JoinType::RIGHT_ANTI;
-  const bool has_equality = absl::c_any_of(
-    conditions,
-    [](const JoinCondition& condition) { return condition.IsEquality(); });
-  if (emits_right_only && !has_equality) {
-    type = InverseJoinType(type);
-    std::swap(left_child, right_child);
-    for (auto& condition : conditions) {
-      if (condition.IsComparison()) {
-        condition.Swap();
-      }
-    }
-  }
-
   // separate comparison and non-comparison conditions for validation
   std::vector<JoinCondition> comparison_conditions;
   std::vector<JoinCondition> non_comparison_conditions;
@@ -527,6 +509,10 @@ std::unique_ptr<LogicalOperator> Binder::CreatePlan(BoundJoinRef& ref) {
       return LogicalPositionalJoin::Create(std::move(left), std::move(right));
     default:
       break;
+  }
+  if (ref.type == JoinType::RIGHT_SEMI || ref.type == JoinType::RIGHT_ANTI) {
+    ref.type = InverseJoinType(ref.type);
+    std::swap(left, right);
   }
   auto has_dependent_condition = ref.ref_type == JoinRefType::REGULAR &&
                                  ref.type != JoinType::INNER &&

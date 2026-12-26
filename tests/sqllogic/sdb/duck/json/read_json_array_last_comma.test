@@ -128,7 +128,7 @@ COPY (SELECT '{"type":"FeatureCollection","features":[{"type":"Feature","propert
 
 
 query
-SELECT ST_AsText(geom) AS geom, n FROM '${__TEST_DIR__}/last_comma.geojson';
+SELECT ST_AsText(geometry) AS point, n FROM '${__TEST_DIR__}/last_comma.geojson';
 ----
-geom	n
+point	n
 POINT(1 2)	1

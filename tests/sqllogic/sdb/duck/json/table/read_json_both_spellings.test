@@ -51,7 +51,8 @@ COPY (SELECT '{"id": 1, "N": "x"}') TO '${__TEST_DIR__}/spelling_that_counts.jso
 statement error
 SELECT id, n FROM read_json('${__TEST_DIR__}/spelling_that_counts.json', columns = {'id': 'INTEGER', 'n': 'INTEGER'});
 ----
-db error: ERROR: <slt:ignore>Could not convert string "x" to INTEGER<slt:ignore>
+db error: ERROR: JSON transform error in file "<slt:ignore>/spelling_that_counts.json", in line 1: Could not convert string '"x"' to INTEGER
+Try setting 'auto_detect' to true, specifying 'format' or 'records' manually, or setting 'ignore_errors' to true.
 
 
 query
@@ -66,5 +67,28 @@ COPY (SELECT '{"type":"FeatureCollection","features":[{"type":"Feature","propert
 
 
 query
-SELECT * EXCLUDE (geom) FROM '${__TEST_DIR__}/spellings.geojson';
+SELECT * EXCLUDE (geometry) FROM '${__TEST_DIR__}/spellings.geojson';
 ----
+
+
+# json_transform and casts take the same key.
+query
+SELECT i, json_transform(j, '{"n": "INTEGER", "s": {"a": "INTEGER", "b": "INTEGER"}}') AS transformed, TRY_CAST(j AS STRUCT(n INTEGER, s STRUCT(a INTEGER, b INTEGER))) AS tried
+FROM (VALUES
+  (1, '{"N": "x", "n": 1, "S": {"a": 1, "b": 5}, "s": {"a": 3, "b": null}}'::JSON),
+  (2, '{"n": 1, "N": "x", "s": {"a": 3, "b": 4}, "S": 5}'),
+  (3, '{"N": "x", "S": {"a": 1, "B": 5}}'),
+  (4, '{"N": 2, "S": {"a": "x", "b": 5}}')
+) t(i, j) ORDER BY i;
+----
+
+
+query
+SELECT i, j::STRUCT(n INTEGER) AS s FROM (VALUES (1, '{"N": "x", "n": 1}'::JSON), (2, '{"n": 2, "N": "x"}'), (3, '{"N": 3}')) t(i, j) ORDER BY i;
+----
+
+
+statement error
+SELECT '{"N": "x"}'::JSON::STRUCT(n INTEGER);
+----
+db error: ERROR: Could not convert string '"x"' to INTEGER

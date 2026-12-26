@@ -228,6 +228,8 @@ idx_t PlanJsonNode(std::vector<JsonDirectNode> &nodes, const LogicalType &type, 
 	}
 }
 
+using JsonFieldFailures = std::vector<std::pair<idx_t, std::string>>;
+
 class JsonDirectDecoder {
 public:
 	JsonDirectDecoder(const std::vector<JsonDirectNode> &nodes, JSONTransformOptions &options, JSONTreeParser &parser,
@@ -323,7 +325,7 @@ public:
 	       bool unknown_error, bool duplicate_error, JsonObjectError &pending, std::string_view &pending_key,
 	       INTERCEPT &&intercept, SKIP &&skip, TAKE &&take) {
 		idx_t position = 0;
-		std::vector<std::pair<idx_t, std::string>> folded_failures;
+		JsonFieldFailures folded_failures;
 		for (auto field_result : object) {
 			simdjson::ondemand::field field;
 			if (std::move(field_result).get(field)) {
@@ -362,21 +364,38 @@ public:
 				continue;
 			}
 			const auto column = hint->column;
-			const auto status = take(column, field, use == JsonKeyUse::REPLACE);
+			const bool folded = found[column] == JsonKeyMap::FOLDED;
+			const auto status = ABSL_PREDICT_FALSE(folded && keep_going)
+			                        ? TakeFolded(column, field, take, folded_failures)
+			                        : take(column, field, use == JsonKeyUse::REPLACE);
 			if (ABSL_PREDICT_FALSE(status != JsonFieldsEnd::DONE)) {
-				if (status != JsonFieldsEnd::CONVERSION || found[column] != JsonKeyMap::FOLDED) {
+				if (!folded || status != JsonFieldsEnd::CONVERSION) {
 					return status;
 				}
 				folded_failures.emplace_back(column, std::move(options.error_message));
 			}
 		}
 		for (auto &[column, message] : folded_failures) {
-			if (found[column] == JsonKeyMap::FOLDED) {
-				options.error_message = std::move(message);
-				return JsonFieldsEnd::CONVERSION;
+			if (found[column] == JsonKeyMap::FOLDED && !Fail(std::move(message))) {
+				return EndOf(Failure());
 			}
 		}
 		return JsonFieldsEnd::DONE;
+	}
+	template <class TAKE>
+	[[gnu::noinline]] JsonFieldsEnd TakeFolded(idx_t column, simdjson::ondemand::field &field, TAKE &take,
+	                                           JsonFieldFailures &failures) {
+		const bool earlier_failed = std::exchange(failed, false);
+		auto earlier_error = std::exchange(first_error, {});
+		const auto earlier_row = first_error_row;
+		const auto status = take(column, field, false);
+		if (failed) {
+			failures.emplace_back(column, std::move(first_error));
+		}
+		failed = earlier_failed;
+		first_error = std::move(earlier_error);
+		first_error_row = earlier_row;
+		return status;
 	}
 	static JsonFieldsEnd EndOf(JsonDecodeStatus status) {
 		switch (status) {

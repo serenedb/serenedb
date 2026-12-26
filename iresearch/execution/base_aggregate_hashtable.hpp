@@ -27,8 +27,6 @@ protected:
 
 	static bool AllAggregatesClustered(const std::vector<AggregateObject> &aggregates);
 	static idx_t CountAggregatesClustered(const std::vector<AggregateObject> &aggregates);
-	static idx_t SetDictionaryAddresses(const uintptr_t entries[], const SelectionVector &offsets, idx_t row,
-	                                    idx_t count, uintptr_t addresses[]);
 
 	Allocator &allocator;
 	BufferManager &buffer_manager;

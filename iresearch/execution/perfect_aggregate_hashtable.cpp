@@ -174,15 +174,16 @@ bool PerfectAggregateHashTable::FindDictionaryStates(const Vector &group) {
 	const auto &offsets = DictionaryVector::SelVector(group);
 	const auto address_data = FlatVector::GetDataMutable<uintptr_t>(addresses);
 	const auto new_states = FlatVector::GetDataMutable<data_ptr_t>(new_state_addresses);
+	const auto entry_groups = dictionary_groups.data();
+	const auto entry_addresses = dictionary_addresses.data();
 	idx_t new_count = 0;
-	idx_t row = 0;
-	while ((row = SetDictionaryAddresses(dictionary_addresses.data(), offsets, row, count, address_data)) < count) {
-		auto entry = offsets.get_index(row);
-		do {
-			dictionary_addresses[entry] = FindState(dictionary_groups[entry], new_states, new_count);
-			address_data[row] = dictionary_addresses[entry];
-			row++;
-		} while (row < count && !dictionary_addresses[entry = offsets.get_index(row)]);
+#pragma clang loop unroll_count(4)
+	for (idx_t row = 0; row < count; row++) {
+		const auto entry = offsets.get_index(row);
+		if (!entry_addresses[entry]) [[unlikely]] {
+			entry_addresses[entry] = FindState(entry_groups[entry], new_states, new_count);
+		}
+		address_data[row] = entry_addresses[entry];
 	}
 	InitializeNewStates(new_count);
 	return true;

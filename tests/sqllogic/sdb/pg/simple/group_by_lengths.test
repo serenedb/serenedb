@@ -279,3 +279,42 @@ groups	rows	lo	hi
 
 statement ok
 DROP TABLE gbl_urls;
+
+
+# an aggregate fails over a chunk with one group: the states of every group are freed, each once
+statement ok
+CREATE TABLE gbl_one (g TEXT, n BIGINT, bit INT) WITH (compaction_interval = 0, row_group_size = 10240);
+
+
+statement ok
+INSERT INTO gbl_one SELECT 'group ' || i // 10240, i, CASE WHEN i < 300000 THEN 1 ELSE 99 END FROM range(307200) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gbl_one;
+
+
+statement ok
+SET threads = 1;
+
+
+query error
+SELECT g, approx_top_k(n, 2), mode(n), histogram(n % 10), median(n), bitstring_agg(bit, 0, 10) FROM gbl_one GROUP BY g;
+----
+db error: ERROR: Value 99 is outside of provided min and max range (0 <-> 10)
+
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE len(top) = 2 AND cardinality(digits) = 10 AND middle = first + 5119.5) AS right
+FROM (SELECT approx_top_k(n, 2) AS top, histogram(n % 10) AS digits, median(n) AS middle, min(n) AS first FROM gbl_one GROUP BY g);
+----
+groups	right
+30	30
+
+
+statement ok
+RESET threads;
+
+
+statement ok
+DROP TABLE gbl_one;

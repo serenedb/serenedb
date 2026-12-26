@@ -578,6 +578,19 @@ GroupedAggregateHashTable::AggregateDictionaryState::AggregateDictionaryState()
     : hashes(LogicalType::HASH), new_dictionary_pointers(LogicalType::POINTER), unique_entries(STANDARD_VECTOR_SIZE) {
 }
 
+static idx_t SetDictionaryAddresses(const uintptr_t entries[], const SelectionVector &offsets, idx_t row, idx_t count,
+                                    uintptr_t addresses[]) {
+#pragma clang loop unroll_count(4)
+	for (; row < count; row++) {
+		const auto address = entries[offsets.get_index(row)];
+		if (!address) [[unlikely]] {
+			break;
+		}
+		addresses[row] = address;
+	}
+	return row;
+}
+
 template <class SLICE>
 optional_idx GroupedAggregateHashTable::AddDictionaryGroups(DataChunk &groups, DataChunk &payload,
                                                             const std::vector<idx_t> &filter, idx_t dict_size,
@@ -815,14 +828,14 @@ optional_idx GroupedAggregateHashTable::TryAddConstantGroups(DataChunk &groups, 
 
 	// process the aggregates
 	const auto aggregate_address = FlatVector::GetData<uintptr_t>(new_dictionary_pointers)[0] + layout_ptr->GetAggrOffset();
-	FlatVector::GetDataMutable<uintptr_t>(state.addresses)[0] = aggregate_address;
 	FlatVector::SetSize(state.addresses, row_count);
-	state.addresses.SetVectorType(VectorType::CONSTANT_VECTOR);
+	if (!clustered_state.all_clustered) {
+		std::fill_n(FlatVector::GetDataMutable<uintptr_t>(state.addresses), row_count, aggregate_address);
+	}
 	ClusteredAggr clustered;
 	clustered.SetSingleRun(reinterpret_cast<data_ptr_t>(aggregate_address), row_count);
 	RowOperations::UpdateStatesClustered(state.row_state, aggregates, &filter_set, &filter, state.addresses, payload,
 	                                     clustered, clustered_state.all_clustered);
-	state.addresses.SetVectorType(VectorType::FLAT_VECTOR);
 	Verify();
 
 	return new_group_count;

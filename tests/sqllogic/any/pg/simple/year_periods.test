@@ -333,6 +333,18 @@ statement ok
 RESET TimeZone;
 
 
+query
+SELECT d, date_trunc('century', d::timestamp) AS century FROM (VALUES (date '2400-12-31'), ('2401-01-01'), ('1600-12-31'), ('1601-01-01'), ('0401-12-31 BC'), ('0400-01-01 BC')) t(d);
+----
+d	century
+0400-01-01 BC	0400-01-01 00:00:00 BC
+0401-12-31 BC	0500-01-01 00:00:00 BC
+1600-12-31	1501-01-01 00:00:00
+1601-01-01	1601-01-01 00:00:00
+2400-12-31	2301-01-01 00:00:00
+2401-01-01	2401-01-01 00:00:00
+
+
 statement ok
 DROP TABLE steps;
 

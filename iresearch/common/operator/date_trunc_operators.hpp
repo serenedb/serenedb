@@ -295,7 +295,11 @@ struct DateTrunc {
 			if (days >= year_1901 && days < year_2101) [[likely]] {
 				return days < year_2001 ? year_1901 : year_2001;
 			}
-			return YearsStart(days, 100, 1);
+			const int64_t offset = int64_t(days) - year_2001;
+			const int64_t cycle_start =
+			    FloorDiv(offset, int64_t(Date::DAYS_PER_YEAR_INTERVAL)) * Date::DAYS_PER_YEAR_INTERVAL;
+			const int64_t century = std::min<int64_t>((offset - cycle_start) / 36524, 3);
+			return year_2001 + cycle_start + century * 36524;
 		}
 
 		template <class TA, class TR>

@@ -275,16 +275,34 @@ bool PatchesColumns(duckdb::ClientContext& context, const LocalRelation& local,
                           "\" is a system catalog"));
 }
 
+std::vector<duckdb::idx_t> ReturnedInputs(const catalog::TableDefinition& table,
+                                          const duckdb::LogicalInsert& insert) {
+  std::vector<duckdb::idx_t> inputs;
+  inputs.reserve(insert.returned.size());
+  for (const auto& column : insert.returned) {
+    inputs.push_back(
+      column.IsVirtualColumn()
+        ? duckdb::DConstants::INVALID_INDEX
+        : absl::c_count_if(
+            std::span{table.columns}.first(column.GetPrimaryIndex()),
+            [](const catalog::Column& before) {
+              return before.content != catalog::Column::Content::Virtual;
+            }));
+  }
+  return inputs;
+}
+
 duckdb::PhysicalOperator& PlanInsert(duckdb::ClientContext& context,
                                      duckdb::PhysicalPlanGenerator& planner,
                                      const catalog::Object& table,
                                      duckdb::LogicalInsert& insert,
                                      duckdb::PhysicalOperator& child) {
   const auto* scope = insert.scope.get();
+  auto returned = ReturnedInputs(table.As<catalog::TableDefinition>(), insert);
   if (insert.action_type == duckdb::OnConflictAction::THROW) {
     auto& result = planner.Make<SereneDBSearchInsert>(
       table, RowRules{context, scope, table}, std::move(insert.types),
-      insert.estimated_cardinality, insert.return_chunk);
+      insert.estimated_cardinality, std::move(returned));
     result.children.emplace_back(child);
     ShareScanPayloads(child);
     return result;
@@ -305,7 +323,7 @@ duckdb::PhysicalOperator& PlanInsert(duckdb::ClientContext& context,
                        : RowRules{context, scope, table};
   auto& result = planner.Make<SereneDBSearchUpsert>(
     table, std::move(rules), std::move(insert.types),
-    insert.estimated_cardinality, insert.return_chunk, replace, in_place,
+    insert.estimated_cardinality, std::move(returned), replace, in_place,
     std::move(insert.conflict_target), std::move(patched));
   result.children.emplace_back(child);
   return result;
@@ -422,13 +440,10 @@ std::unique_ptr<duckdb::MergeIntoOperator> PlanMergeAction(
                                 duckdb::TableIndex{0}};
       del.expressions = RowIdReferences(merge, input);
       del.return_chunk = merge.return_chunk;
-      del.return_columns.reserve(merge.delete_return_columns.size());
+      if (del.return_chunk) {
+        del.returned = del.RowColumns();
+      }
       for (const auto column : merge.delete_return_columns) {
-        if (column == duckdb::DConstants::INVALID_INDEX) {
-          del.return_columns.push_back(column);
-          continue;
-        }
-        del.return_columns.push_back(del.expressions.size());
         del.expressions.push_back(
           std::make_unique<duckdb::BoundReferenceExpression>(
             input.types[column], column));
@@ -447,6 +462,9 @@ std::unique_ptr<duckdb::MergeIntoOperator> PlanMergeAction(
                                    duckdb::TableIndex{0}};
       insert.columns = std::move(action.columns);
       insert.return_chunk = merge.return_chunk;
+      if (insert.return_chunk) {
+        insert.returned = insert.RowColumns();
+      }
       plan(insert, source);
       if (std::holds_alternative<LocalRelation>(merge.relation)) {
         irs::utils::downCast<SereneDBSearchInsert>(*result->op)

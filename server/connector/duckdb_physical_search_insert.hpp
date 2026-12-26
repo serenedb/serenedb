@@ -45,7 +45,8 @@ class SereneDBSearchInsert : public TableWrite {
  public:
   SereneDBSearchInsert(duckdb::PhysicalPlan& plan, const catalog::Object& table,
                        RowRules rules, std::vector<duckdb::LogicalType> types,
-                       duckdb::idx_t estimated_cardinality, bool return_chunk);
+                       duckdb::idx_t estimated_cardinality,
+                       std::vector<duckdb::idx_t> returned);
 
   std::string GetName() const override { return "INSERT"; }
 
@@ -70,6 +71,7 @@ class SereneDBSearchInsert : public TableWrite {
 
  protected:
   const RowRules _rules;
+  const std::vector<duckdb::idx_t> _returned;
   search::KeyConflict _conflict = search::KeyConflict::Unique;
 };
 
@@ -77,9 +79,9 @@ class SereneDBSearchUpsert final : public SereneDBSearchInsert {
  public:
   SereneDBSearchUpsert(duckdb::PhysicalPlan& plan, const catalog::Object& table,
                        RowRules rules, std::vector<duckdb::LogicalType> types,
-                       duckdb::idx_t estimated_cardinality, bool return_chunk,
-                       bool replace, bool in_place,
-                       search::ConflictTarget target,
+                       duckdb::idx_t estimated_cardinality,
+                       std::vector<duckdb::idx_t> returned, bool replace,
+                       bool in_place, search::ConflictTarget target,
                        std::vector<PatchedColumn> patched);
 
   duckdb::InsertionOrderPreservingMap<std::string> ParamsToString() const final;

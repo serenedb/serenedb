@@ -85,6 +85,7 @@ An index is a table in the `es` schema (see [Indices in SQL](#indices-in-sql)), 
 | `PUT /<index>` | `CREATE` on the `es` schema, or on the database while `es` does not exist |
 | creating documents | `INSERT` on the index's table |
 | replacing documents | `INSERT`, `UPDATE` and `SELECT` on the index's table |
+| partial updates and upserts | `SELECT` on `_id` and `_source` to read a document, plus replacement privileges to write it |
 | deleting documents | `DELETE` and `SELECT` on the index's table |
 | reading documents, searching | `SELECT` on the index's table |
 | `GET /<index>`, `HEAD /<index>`, `GET /<index>/_mapping` | any privilege on the index's table |
@@ -161,6 +162,7 @@ SELECT ts_lexize('es.standard', 'The Café RUNNING runs');
 | `PUT /<index>/_doc/<id>` | add or replace the document under that ID. `POST` works too |
 | `PUT /<index>/_create/<id>` | add a document only if the ID is unused. `POST` works too |
 | `DELETE /<index>/_doc/<id>` | remove one document |
+| `POST /<index>/_update/<id>` | merge fields into a document or supply a document to insert if the ID is missing |
 | `POST /<index>/_doc` | one document under a generated 20-character ID |
 | `POST /<index>/_bulk` | many documents from NDJSON; `PUT` works too |
 | `POST /_bulk` | write to the index each action names in `_index` |
@@ -196,6 +198,22 @@ A mapped field takes a single JSON value. An array fails with `400 document_pars
 
 `null` leaves the column NULL, and so does an empty string for any type other than `text` and `keyword`.
 
+### Partial updates
+
+To mark an article as reviewed while keeping its title, tags and view count, send just the fields to change in `doc`.
+
+```bash
+curl -s -u postgres: -X POST http://127.0.0.1:9200/articles/_update/1 \
+  -H 'Content-Type: application/json' \
+  -d '{"doc":{"reviewed":true}}'
+```
+
+- Objects merge recursively. Arrays and scalar values replace the old value. Setting a field to `null` keeps the key in `_source` and clears its mapped column.
+- A change returns `200 updated`. Sending the same fields again returns `200 noop`. Add `"detect_noop":false` alongside `doc` to write the document even when the fields match.
+- A missing ID returns `404 document_missing_exception`. Add `"doc_as_upsert":true` to insert `doc`, or supply a separate `upsert` object to insert instead. Both return `201 created`. An existing document always takes its changes from `doc`.
+- Changes that several requests make to the same document at the same time all apply. An update that keeps losing to other writers fails with `429 es_rejected_execution_exception`. `retry_on_conflict` is accepted and has no effect.
+- Fields the request leaves out keep their exact text in `_source`, including the digits of large numbers.
+
 ### Bulk requests
 
 ```bash
@@ -214,10 +232,10 @@ EOF
 
 `draft` is not in the mapping, so it lives only in `_source`.
 
-- Follow `index` or `create` with a document line. A `delete` action needs an `_id` and takes just one line. End the last line with a newline.
+- Follow `index` or `create` with a document line. Follow `update` with the same request body as a [partial update](#partial-updates). A `delete` takes just one line. End the last line with a newline.
 - Each action can set `_index`. The index in the URL supplies the default. One request can write to several indices, and operations on the same ID in an index run in order.
 - A number or boolean in `_id` becomes its text representation. A missing or null `_id` on `index` or `create` generates a 20-character URL-safe ID. Generated IDs can share a prefix. Use the full ID for lookups and deletes.
-- An empty ID string fails that item. Unsupported action parameters, such as `pipeline` and `version`, and missing delete IDs fail the request before any write. `routing` and `_type` are accepted and have no effect. A parameter set to `null` counts as missing.
+- An empty ID string fails that item. Unsupported action parameters, such as `pipeline` and `version`, and missing `_id` values on `delete` or `update` fail the request before any write. `routing`, `_type` and `retry_on_conflict` are accepted and have no effect. A parameter set to `null` counts as missing.
 - Malformed action lines fail the request before any write. A valid request returns HTTP `200` with one result per action in request order. Check `errors` and each item's `status` and `error` before retrying. Other items can succeed when a document fails to parse or a `create` conflicts. If an ID in the request exists already and the role lacks `SELECT` on `_id`, every document for that index fails with `status: 403`.
 - Deleting a missing ID returns an item with `status: 404` and `result: not_found` and does not set `errors`. Deleting from a missing index sets `errors`.
 
@@ -227,7 +245,7 @@ Use `sdb_es_bulk_actions(default_index, ndjson)` to check a bulk request without
 
 <SqlLogicTest id="integrations/elasticsearch-api/bulk_actions" />
 
-Within each index, repeating an ID starts another batch so that writes to that ID stay in order. `batch_start` gives the ordinal of the first action in the batch. A delete has a NULL `_source`. An empty ID on an index or create action has an `error` and a NULL `batch_start`. Invalid action lines fail the whole query.
+Within each index, repeating an ID starts another batch so that writes to that ID stay in order. `batch_start` gives the ordinal of the first action in the batch. For an update, `_source` holds the update request body. A delete has a NULL `_source`. An empty ID has an `error` and a NULL `batch_start`. Invalid action lines fail the whole query.
 
 The function reads the action metadata and returns document lines as supplied. It does not check document mappings, index privileges or conflicts with stored documents. An omitted ID produces a fresh ID on every execution, including a later HTTP write.
 
@@ -237,7 +255,7 @@ Use `sdb_es_apply_bulk(default_index, ndjson)` to write documents to existing in
 
 <SqlLogicTest id="integrations/elasticsearch-api/apply_bulk" />
 
-Each row gives the request ordinal, action, index, document ID, result and error. The result is `created`, `updated`, `deleted` or `not_found`. A failed item has a NULL result and an error message. A malformed action fails the whole statement before any writes.
+Each row gives the request ordinal, action, index, document ID, result and error. The result is `created`, `updated`, `noop`, `deleted` or `not_found`. A failed item has a NULL result and an error message. A malformed action fails the whole statement before any writes.
 
 The function runs with your privileges and requires `SELECT` on `_id` in addition to the write privileges listed above. The writes participate in the SQL transaction. Use `ROLLBACK` to undo successful actions. Filtering the output or limiting the rows you read can hide action results, and a query that needs no rows, such as one with `LIMIT 0`, writes nothing. Use the inspection function to preview a request.
 
@@ -258,11 +276,11 @@ The rest of the statement sees the indices as they were before the function ran.
 | `GET /<index>/_source/<id>` | the document alone; a missing ID answers `404` |
 | `POST /<index>/_mget` | the documents for `{"ids": [...]}` or `{"docs": [{"_id": ...}]}`, in request order, each with its own `found`; `GET` works too |
 
-`_source` is the document exactly as it was sent. The fields `_version` and `_seq_no` are fixed at `1` and `0`. Do not use them for concurrency control.
+`_source` is the document as sent for an index or create request and the full merged document after an update. The fields `_version` and `_seq_no` are fixed at `1` and `0`. Do not use them for concurrency control.
 
 ## Indices in SQL
 
-An index is a table in the `es` schema of the listener's database. The table has `_id` as its primary key, one column per mapped field in alphabetical order and `_source`, which holds the document as sent. The `text` fields are indexed together in an [inverted index](../search/index.md) named `<index>$text`.
+An index is a table in the `es` schema of the listener's database. The table has `_id` as its primary key, one column per mapped field in alphabetical order and `_source`, which holds the full document. The `text` fields are indexed together in an [inverted index](../search/index.md) named `<index>$text`.
 
 ```text
 postgres=# \d es.articles
@@ -543,7 +561,7 @@ None of them reflects the real state of the server.
 
 ## What is not supported
 
-- Partial updates, `_update`, `_update_by_query`, `_delete_by_query` and conditional writes.
+- Scripted updates, `_update_by_query`, `_delete_by_query` and conditional writes.
 - Creating an index on first write, dynamic mapping and mapping changes.
 - `object` and `nested` fields, arrays, other field types, analyzers and multi-fields.
 - Searches across several indices, index patterns, aliases, index templates, `_msearch` and `_analyze`.
@@ -572,6 +590,7 @@ Errors use the Elasticsearch envelope:
 | 403 | `security_exception` | the role lacks a [privilege](#privileges) the request needs |
 | 404 | `index_not_found_exception` | the index does not exist |
 | 404 | `resource_not_found_exception` | `_source/<id>` for a missing document |
+| 404 | `document_missing_exception` | an update for a missing document without an upsert |
 | 404 | `search_context_missing_exception` | a scroll ID that does not decode |
 | 409 | `version_conflict_engine_exception` | a create-only write uses an existing ID |
 | 429 | `es_rejected_execution_exception` | the role or the listener's database has reached its `CONNECTION LIMIT`; other writers kept changing the same documents |

@@ -159,7 +159,7 @@ class CopyHandler final : public HttpHandler {
     std::unique_ptr<duckdb::QueryResult> result;
     try {
       for (auto& statement : sql.ExtractStatements(FlattenBody(request.body))) {
-        result = co_await context.RunStatement(std::move(statement), nullptr);
+        result = co_await context.RunStatement(std::move(statement));
         if (result->HasError()) {
           break;
         }

@@ -27,6 +27,7 @@
 
 #include "catalog/relation.hpp"
 #include "catalog/scope.hpp"
+#include "iresearch/common/column_index.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 
@@ -38,6 +39,7 @@ class LogicalWrite : public LogicalOperator {
   std::vector<TableIndex> GetTableIndex() const final { return {table_index}; }
   std::string GetName() const final;
   void Serialize(Serializer& serializer) const final;
+  std::vector<ColumnIndex> RowColumns() const;
 
   sdb::catalog::Relation relation;
   std::shared_ptr<const sdb::catalog::RunScope> scope;
@@ -53,6 +55,7 @@ class LogicalWrite : public LogicalOperator {
       scope{std::move(scope)},
       table_index{table_index} {}
 
+  const LogicalType& ColumnType(column_t column) const;
   std::vector<LogicalType> RowTypes() const;
 };
 

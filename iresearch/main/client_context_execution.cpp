@@ -897,12 +897,15 @@ void ClientContext::RunToEnd(std::shared_ptr<PreparedStatementData> prepared) {
     PhysicalResultCollector::GetResultCollector(*this, *prepared);
   StartExecutor(std::move(prepared), parameters, std::move(collector));
   auto& executor = GetExecutor();
-  for (auto state = executor.ExecuteTask(); !IsTerminal(state);
-       state = executor.ExecuteTask()) {
+  auto state = executor.ExecuteTask();
+  for (; !IsTerminal(state); state = executor.ExecuteTask()) {
     if (state == QueryResultState::BLOCKED ||
         state == QueryResultState::NO_TASKS_AVAILABLE) {
       executor.WaitForTask();
     }
+  }
+  if (state == QueryResultState::EXECUTION_ERROR) {
+    executor.ThrowException();
   }
 }
 
@@ -990,11 +993,14 @@ QueryResultState ClientContext::ExecuteTaskInternal(
       throw InterruptException();
     }
     const auto state = executor.ExecuteTask(std::move(on_reschedule));
-    UpdateProgress(state);
-    return state;
+    if (state != QueryResultState::EXECUTION_ERROR) {
+      UpdateProgress(state);
+      return state;
+    }
   } catch (const std::exception& ex) {
     return FailQuery(result, ErrorData{ex});
   }
+  return FailQuery(result, executor.GetError());
 }
 
 QueryResultState ClientContext::FailQuery(BaseQueryResult& result,

@@ -308,10 +308,13 @@ bool IsSearchStub(const duckdb::BoundFunctionExpression& call) {
       target && (*target == &SearchStubFn || *target == &ScorerStubFn)) {
     return true;
   }
-  const auto tsquery = MakeTSQueryType();
-  return call.GetReturnType() == tsquery ||
+  const auto is_tsquery = [](const duckdb::LogicalType& type) {
+    return type.id() == duckdb::LogicalTypeId::STRUCT &&
+           type == MakeTSQueryType();
+  };
+  return is_tsquery(call.GetReturnType()) ||
          absl::c_any_of(call.GetChildren(), [&](const auto& child) {
-           return child->GetReturnType() == tsquery;
+           return is_tsquery(child->GetReturnType());
          });
 }
 

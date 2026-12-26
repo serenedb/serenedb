@@ -74,9 +74,12 @@ struct SearchUpsertLocalState final : SearchInsertLocalState {
 
 void AppendChunk(duckdb::ExecutionContext& context,
                  SearchInsertGlobalState& gstate,
-                 SearchInsertLocalState& lstate, duckdb::DataChunk& chunk) {
+                 SearchInsertLocalState& lstate,
+                 std::span<const duckdb::idx_t> returned,
+                 duckdb::DataChunk& chunk) {
   lstate.rows.Append(context.client, gstate.table, chunk);
-  lstate.written.Add(chunk);
+  lstate.written.Add(chunk, returned,
+                     [](duckdb::Vector&) { SDB_UNREACHABLE(); });
 }
 
 }  // namespace
@@ -102,10 +105,11 @@ void AppendRows(duckdb::ClientContext& context, const catalog::Object& table,
 SereneDBSearchInsert::SereneDBSearchInsert(
   duckdb::PhysicalPlan& plan, const catalog::Object& table, RowRules rules,
   std::vector<duckdb::LogicalType> types, duckdb::idx_t estimated_cardinality,
-  bool return_chunk)
+  std::vector<duckdb::idx_t> returned)
   : TableWrite{plan, table.header.oid, std::move(types), estimated_cardinality,
-               return_chunk},
-    _rules{std::move(rules)} {}
+               !returned.empty()},
+    _rules{std::move(rules)},
+    _returned{std::move(returned)} {}
 
 std::unique_ptr<duckdb::GlobalSinkState>
 SereneDBSearchInsert::GetGlobalSinkState(duckdb::ClientContext& context) const {
@@ -135,7 +139,7 @@ duckdb::SinkResultType SereneDBSearchInsert::Sink(
   }
   ReportProgress(context.client, chunk);
   lstate.checker.Check(chunk);
-  AppendChunk(context, gstate, lstate, chunk);
+  AppendChunk(context, gstate, lstate, _returned, chunk);
   return duckdb::SinkResultType::NEED_MORE_INPUT;
 }
 
@@ -166,14 +170,14 @@ duckdb::SinkFinalizeType SereneDBSearchInsert::Finalize(
 SereneDBSearchUpsert::SereneDBSearchUpsert(
   duckdb::PhysicalPlan& plan, const catalog::Object& table, RowRules rules,
   std::vector<duckdb::LogicalType> types, duckdb::idx_t estimated_cardinality,
-  bool return_chunk, bool replace, bool in_place, search::ConflictTarget target,
-  std::vector<PatchedColumn> patched)
+  std::vector<duckdb::idx_t> returned, bool replace, bool in_place,
+  search::ConflictTarget target, std::vector<PatchedColumn> patched)
   : SereneDBSearchInsert{plan,
                          table,
                          std::move(rules),
                          std::move(types),
                          estimated_cardinality,
-                         return_chunk},
+                         std::move(returned)},
     _replace{replace},
     _in_place{in_place},
     _target{std::move(target)},
@@ -233,7 +237,7 @@ duckdb::SinkResultType SereneDBSearchUpsert::Sink(
     if (kept != chunk.size()) {
       chunk.Slice(lstate.kept, kept);
     }
-    AppendChunk(context, gstate, lstate, chunk);
+    AppendChunk(context, gstate, lstate, _returned, chunk);
     return duckdb::SinkResultType::NEED_MORE_INPUT;
   }
   Rows replaced;
@@ -280,27 +284,18 @@ duckdb::SinkResultType SereneDBSearchUpsert::Sink(
 void SereneDBSearchUpsert::AddWritten(WrittenRows& written,
                                       duckdb::DataChunk& chunk,
                                       const Rows& replaced) const {
-  const auto columns = chunk.ColumnCount();
-  if (!written.returned || columns == GetTypes().size()) {
-    written.Add(chunk);
-    return;
-  }
-  duckdb::Vector action{duckdb::LogicalType::VARCHAR, chunk.size()};
-  auto* actions = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(action);
-  for (duckdb::idx_t row = 0; row != chunk.size(); ++row) {
-    actions[row] = duckdb::MergeActionName(
-      replaced[row] ? duckdb::MergeActionType::MERGE_UPDATE
-                    : duckdb::MergeActionType::MERGE_INSERT);
-  }
-  duckdb::FlatVector::SetSize(action, chunk.size());
-  duckdb::DataChunk rows;
-  rows.InitializeEmpty(GetTypes());
-  for (duckdb::idx_t column = 0; column != columns; ++column) {
-    rows.data[column].Reference(chunk.data[column]);
-  }
-  rows.data[columns].Reference(action);
-  rows.SetCardinalityUnsafe(chunk.size());
-  written.Add(rows);
+  written.Add(chunk, _returned, [&](duckdb::Vector& column) {
+    duckdb::Vector action{duckdb::LogicalType::VARCHAR, chunk.size()};
+    auto* actions =
+      duckdb::FlatVector::GetDataMutable<duckdb::string_t>(action);
+    for (duckdb::idx_t row = 0; row != chunk.size(); ++row) {
+      actions[row] = duckdb::MergeActionName(
+        replaced[row] ? duckdb::MergeActionType::MERGE_UPDATE
+                      : duckdb::MergeActionType::MERGE_INSERT);
+    }
+    duckdb::FlatVector::SetSize(action, chunk.size());
+    column.Reference(action);
+  });
 }
 
 duckdb::SinkCombineResultType SereneDBSearchUpsert::Combine(

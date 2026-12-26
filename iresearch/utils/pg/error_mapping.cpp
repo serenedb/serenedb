@@ -207,13 +207,8 @@ SqlErrorData ToSqlError(const std::exception& exception) {
 }
 
 SqlErrorData ToSqlError(const duckdb::ErrorData& error) {
-  try {
-    error.Throw();
-  } catch (const irs::SqlException& e) {
-    return e.error();
-  } catch (...) {
-  }
-  return DuckErrorToSqlData(error);
+  const auto* sql = error.SqlError();
+  return sql ? *sql : DuckErrorToSqlData(error);
 }
 
 bool IsCausedByValue(const std::exception& exception) {

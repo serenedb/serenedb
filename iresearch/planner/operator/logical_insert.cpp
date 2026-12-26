@@ -23,9 +23,8 @@
 namespace duckdb {
 
 std::vector<ColumnBinding> LogicalInsert::GetColumnBindings() {
-  return GenerateColumnBindings(
-    table_index,
-    return_chunk ? RowTypes().size() + returning_virtual_columns.size() : 1);
+  return GenerateColumnBindings(table_index,
+                                return_chunk ? returned.size() : 1);
 }
 
 void LogicalInsert::ResolveTypes() {
@@ -33,9 +32,12 @@ void LogicalInsert::ResolveTypes() {
     types = {LogicalType::BIGINT};
     return;
   }
-  types = RowTypes();
-  types.resize(types.size() + returning_virtual_columns.size(),
-               LogicalType::VARCHAR);
+  types.reserve(returned.size());
+  for (const auto& column : returned) {
+    types.push_back(column.IsVirtualColumn()
+                      ? LogicalType::VARCHAR
+                      : ColumnType(column.GetPrimaryIndex()));
+  }
 }
 
 }  // namespace duckdb

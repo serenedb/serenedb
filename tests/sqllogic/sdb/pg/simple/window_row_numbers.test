@@ -470,8 +470,7 @@ query
 EXPLAIN (FORMAT compact) INSERT INTO created SELECT row_number() OVER (), i FROM numbered RETURNING id;
 ----
 QUERY PLAN
-PROJECTION (est=381428) Projections: id
-  INSERT
-    PROJECTION (est=381428) Projections: #1, i
-      STREAMING_WINDOW (est=381428) Projections: row_number() OVER ()
-        IRESEARCH_SCAN (est=381428) Table: numbered; Projections: i
+INSERT
+  PROJECTION (est=381428) Projections: #1, i
+    STREAMING_WINDOW (est=381428) Projections: row_number() OVER ()
+      IRESEARCH_SCAN (est=381428) Table: numbered; Projections: i

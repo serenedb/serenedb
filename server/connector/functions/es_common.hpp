@@ -60,5 +60,6 @@ void RegisterEsIndexFunctions(duckdb::BuiltinFunctions& loader);
 void RegisterEsDoc(duckdb::BuiltinFunctions& loader);
 void RegisterEsBulk(duckdb::BuiltinFunctions& loader);
 void RegisterEsActions(duckdb::BuiltinFunctions& loader);
+void RegisterEsUpdate(duckdb::BuiltinFunctions& loader);
 
 }  // namespace sdb::connector

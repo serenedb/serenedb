@@ -234,6 +234,15 @@ _id	result
 3	deleted
 1	not_found
 
+query
+SELECT _id, result, error
+FROM sdb_es_apply_bulk('slt_apply_numbers', '{"update":{"_id":"1"}}
+{"doc":{}}
+');
+----
+_id	result	error
+1	NULL	table [slt_apply_numbers] cannot store documents: it needs text columns [_id] and [_source]
+
 statement ok
 DROP TABLE es.slt_apply_numbers;
 

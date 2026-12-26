@@ -35,13 +35,10 @@
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/term_ranking.hpp"
 
 namespace irs {
 namespace {
-
-constexpr size_t kRadixThreshold = 2048;
-constexpr uint32_t kRekeyMinShared = 4;
-constexpr uint32_t kRekeyMaxSkip = 64;
 
 [[noreturn]] void ThrowDesyncedLog(field_id field, std::string_view what) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
@@ -87,41 +84,6 @@ template<typename T>
 IRS_FORCE_INLINE T Get(T* const* blocks, uint64_t i) noexcept {
   return blocks[i >> ScatterScratch::kBlockShift]
                [i & ScatterScratch::kBlockMask];
-}
-
-template<uint32_t kBits, uint32_t kPasses, typename T, typename Key>
-void RadixSort(std::vector<T>& items, std::vector<T>& spare,
-               std::vector<uint32_t>& counts, Key key) {
-  constexpr size_t kBuckets = size_t{1} << kBits;
-  constexpr uint64_t kMask = kBuckets - 1;
-  const size_t n = items.size();
-  spare.reserve(n);
-  spare.resize(n);
-  counts.assign(kPasses * kBuckets, 0);
-  for (const auto& item : items) {
-    const uint64_t k = key(item);
-    for (uint32_t pass = 0; pass < kPasses; ++pass) {
-      ++counts[pass * kBuckets + ((k >> (kBits * pass)) & kMask)];
-    }
-  }
-  const uint64_t probe = key(items[0]);
-  for (uint32_t pass = 0; pass < kPasses; ++pass) {
-    const uint32_t shift = kBits * pass;
-    auto* const c = counts.data() + pass * kBuckets;
-    if (c[(probe >> shift) & kMask] == n) {
-      continue;
-    }
-    uint32_t sum = 0;
-    for (size_t b = 0; b < kBuckets; ++b) {
-      const auto count = c[b];
-      c[b] = sum;
-      sum += count;
-    }
-    for (const auto& item : items) {
-      spare[c[(static_cast<uint64_t>(key(item)) >> shift) & kMask]++] = item;
-    }
-    items.swap(spare);
-  }
 }
 
 constexpr uint32_t kDocRadixBits = 11;
@@ -300,66 +262,8 @@ void ScatteredField::RankLiveTerms(std::span<const duckdb::string_t> entries) {
   if (ranked.size() < 2) {
     return;
   }
-  RekeyPastSharedPrefix(entries, min_key, max_key);
-  const auto by_term = [&](const ScatterScratch::RankedTerm& lhs,
-                           const ScatterScratch::RankedTerm& rhs) {
-    const auto& lt = entries[lhs.id];
-    const auto& rt = entries[rhs.id];
-    return lt != rt ? lt < rt : lhs.id < rhs.id;
-  };
-  const auto less = [&](const ScatterScratch::RankedTerm& lhs,
-                        const ScatterScratch::RankedTerm& rhs) {
-    return lhs.key != rhs.key ? lhs.key < rhs.key : by_term(lhs, rhs);
-  };
-  if (absl::c_is_sorted(ranked, less)) {
-    return;
-  }
-  if (ranked.size() < kRadixThreshold) {
-    absl::c_sort(ranked, less);
-    return;
-  }
-  RadixSortByKey();
-  for (size_t lo = 0, n = ranked.size(); lo < n;) {
-    size_t hi = lo + 1;
-    while (hi < n && ranked[hi].key == ranked[lo].key) {
-      ++hi;
-    }
-    if (hi - lo > 1 &&
-        !std::is_sorted(ranked.begin() + lo, ranked.begin() + hi, by_term)) {
-      std::sort(ranked.begin() + lo, ranked.begin() + hi, by_term);
-    }
-    lo = hi;
-  }
-}
-
-void ScatteredField::RadixSortByKey() {
-  RadixSort<16, sizeof(uint64_t) / 2>(
-    _s->ranked, _s->ranked_alt, _s->radix_counts,
-    [](const ScatterScratch::RankedTerm& term) noexcept { return term.key; });
-}
-
-void ScatteredField::RekeyPastSharedPrefix(
-  std::span<const duckdb::string_t> entries, uint64_t min_key,
-  uint64_t max_key) {
-  auto& ranked = _s->ranked;
-  uint32_t skip = 0;
-  while (skip < kRekeyMaxSkip && max_key != 0) {
-    const uint64_t diff = min_key ^ max_key;
-    const auto shared =
-      diff ? static_cast<uint32_t>(std::countl_zero(diff)) / 8 : 8;
-    if (shared < kRekeyMinShared) {
-      break;
-    }
-    skip += shared;
-    min_key = std::numeric_limits<uint64_t>::max();
-    max_key = 0;
-    for (auto& term : ranked) {
-      const auto key = HeadAt(entries[term.id].AsBytesView(), skip);
-      term.key = key;
-      min_key = std::min(min_key, key);
-      max_key = std::max(max_key, key);
-    }
-  }
+  RankTerms(ranked, _s->ranked_alt, _s->radix_counts, min_key, max_key,
+            [&](uint32_t id) -> const auto& { return entries[id]; });
 }
 
 uint64_t ScatteredField::PrefixSums() {

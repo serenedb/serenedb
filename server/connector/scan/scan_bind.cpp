@@ -25,11 +25,13 @@
 
 #include <cmath>
 #include <iresearch/common/fault_points.hpp>
+#include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/execution/operator/scan/physical_table_scan.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/main/settings.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
+#include <iresearch/planner/expression_iterator.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/search/filters/all_filter.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
@@ -189,19 +191,21 @@ bool PinsKey(const ScanBindData& bind, const DeferredClaim& claim,
   return absl::c_any_of(
     claim.conjuncts,
     [&](const std::shared_ptr<const duckdb::Expression>& conjunct) {
-      if (conjunct->GetExpressionType() !=
-            duckdb::ExpressionType::COMPARE_EQUAL ||
-          !duckdb::BoundComparisonExpression::IsComparison(*conjunct)) {
+      const bool equality =
+        conjunct->GetExpressionType() ==
+          duckdb::ExpressionType::COMPARE_EQUAL &&
+        duckdb::BoundComparisonExpression::IsComparison(*conjunct);
+      if (!equality && (kinds != KeyKinds::All || !IsListContains(*conjunct))) {
         return false;
       }
-      const auto& comparison =
-        irs::utils::downCast<duckdb::BoundFunctionExpression>(*conjunct);
-      const auto& left = duckdb::BoundComparisonExpression::Left(comparison);
-      const auto& right = duckdb::BoundComparisonExpression::Right(comparison);
+      const auto& args =
+        irs::utils::downCast<duckdb::BoundFunctionExpression>(*conjunct)
+          .GetChildren();
       const bool column_left =
-        left.GetExpressionClass() == duckdb::ExpressionClass::BOUND_COLUMN_REF;
-      const auto& column = column_left ? left : right;
-      const auto& value = column_left ? right : left;
+        equality && args[0]->GetExpressionClass() ==
+                      duckdb::ExpressionClass::BOUND_COLUMN_REF;
+      const auto& column = *args[column_left ? 0 : 1];
+      const auto& value = *args[column_left ? 1 : 0];
       if (column.GetExpressionClass() !=
             duckdb::ExpressionClass::BOUND_COLUMN_REF ||
           !value.IsScalar() || value.IsVolatile()) {
@@ -380,6 +384,17 @@ std::unique_ptr<AnnFilter> MakeAnnFilter(
   o->index_part = std::move(index_part);
   o->has_column_part = has_column_part;
   return f;
+}
+
+void RequireConstants(duckdb::ClientContext& context,
+                      const duckdb::Expression& expr) {
+  if (expr.IsFoldable()) {
+    duckdb::ExpressionExecutor::EvaluateScalar(context, expr);
+    return;
+  }
+  duckdb::ExpressionIterator::EnumerateChildren(
+    expr,
+    [&](const duckdb::Expression& child) { RequireConstants(context, child); });
 }
 
 }  // namespace
@@ -699,6 +714,9 @@ DeferredBuild BuildDeferredFilter(duckdb::ClientContext& context,
   const auto status =
     MakeSearchFilter(*root, conjuncts, getter, context, expr_getter, &scorers);
   if (!status.ok()) {
+    for (const auto& conjunct : conjuncts) {
+      RequireConstants(context, *conjunct);
+    }
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(status.message()));
   }

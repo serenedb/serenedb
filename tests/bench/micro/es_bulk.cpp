@@ -151,6 +151,41 @@ void BulkMetadata(benchmark::State& state, Shape shape) {
   bulk.Report(state);
 }
 
+void BulkUpdate(benchmark::State& state, std::string_view request,
+                int64_t stored, int64_t written) {
+  using namespace sdb::connector;
+  constexpr size_t kItems = 500;
+  duckdb::Connection connection{irs::Runtime::Get().Db()};
+  std::string body{request};
+  body.resize(request.size() + simdjson::SIMDJSON_PADDING);
+  std::vector<std::string> ids;
+  std::vector<EsWriteItem> items(kItems);
+  std::vector<EsWriteItem*> group;
+  for (size_t i = 0; i < kItems; ++i) {
+    ids.push_back(std::to_string(i));
+  }
+  for (size_t i = 0; i < kItems; ++i) {
+    items[i] = {.index = "bench_bulk",
+                .id = ids[i],
+                .source = {body.data(), request.size()},
+                .action = EsAction::Update};
+    group.push_back(&items[i]);
+  }
+  const EsItemsById known;
+  const EsBulkInput input{
+    .limit = body.data() + body.size(), .group = group, .ids = &known};
+  auto query = connection.Prepare(absl::StrCat(
+    "SELECT count(_id) FROM es_update_source('bench_bulk', (SELECT i::VARCHAR, "
+    R"('{"title":"SereneDB","year":2024,"info":{"tags":["a","b"],)"
+    R"("count":12}}' FROM range()",
+    stored, ") r(i)))"));
+  auto& session = sdb::ConnectionContext::Get(*connection.context);
+  session.SetSideChannel(&input);
+  Scan(state, *query, written);
+  session.SetSideChannel<const EsBulkInput>(nullptr);
+  state.SetItemsProcessed(state.iterations() * kItems);
+}
+
 void BulkDelete(benchmark::State& state, bool list) {
   duckdb::Connection connection;
   std::string sql = "DELETE FROM es.bench_bulk WHERE ";
@@ -229,6 +264,17 @@ void BulkInsert(benchmark::State& state, int first, int step, int count) {
 void InsertThreads(benchmark::Benchmark* bench) {
   bench->Threads(1)->Threads(8)->UseRealTime();
 }
+
+BENCHMARK_CAPTURE(BulkUpdate, changed, R"({"doc":{"year":2026}})", 500, 500)
+  ->Apply(InsertThreads);
+BENCHMARK_CAPTURE(BulkUpdate, nested, R"({"doc":{"info":{"count":13}}})", 500,
+                  500)
+  ->Apply(InsertThreads);
+BENCHMARK_CAPTURE(BulkUpdate, noop, R"({"doc":{"year":2024}})", 500, 0)
+  ->Apply(InsertThreads);
+BENCHMARK_CAPTURE(BulkUpdate, upsert,
+                  R"({"doc":{"year":2026},"doc_as_upsert":true})", 0, 500)
+  ->Apply(InsertThreads);
 
 BENCHMARK_CAPTURE(BulkInsert, disjoint, 200000, 2, 500)->Apply(InsertThreads);
 BENCHMARK_CAPTURE(BulkInsert, overlapping, 100001, 2, 500)

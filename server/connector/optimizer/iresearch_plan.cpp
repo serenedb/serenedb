@@ -1955,6 +1955,13 @@ duckdb::Value ShapeValue(const duckdb::LogicalType& type) {
       return duckdb::Value::BOOLEAN(true);
     case duckdb::LogicalTypeId::VARCHAR:
       return duckdb::Value("a");
+    case duckdb::LogicalTypeId::LIST: {
+      const auto& child = duckdb::ListType::GetChildType(type);
+      if (!child.IsNested()) {
+        return duckdb::Value::LIST(child, {ShapeValue(child)});
+      }
+      break;
+    }
     case duckdb::LogicalTypeId::UUID:
       return duckdb::Value::UUID(duckdb::hugeint_t{1});
     case duckdb::LogicalTypeId::ENUM:

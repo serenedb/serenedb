@@ -170,6 +170,24 @@ id
 
 
 statement ok
+PREPARE ptg_list(integer[]) AS SELECT id FROM ptg_t WHERE list_contains($1, id) ORDER BY id;
+
+
+query
+EXECUTE ptg_list([4, 99999, NULL, 3, 4]);
+----
+id
+3
+4
+
+
+query
+EXECUTE ptg_list([]);
+----
+id
+
+
+statement ok
 PREPARE ptg_expr(integer) AS SELECT x FROM ptg_t WHERE id = $1 + 1;
 
 
@@ -254,6 +272,7 @@ ptg_del	2	0
 ptg_expr	1	0
 ptg_in	2	1
 ptg_like	0	1
+ptg_list	2	0
 ptg_point	8	0
 ptg_range	2	0
 ptg_wide	2	0
@@ -293,6 +312,22 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
                 Terms {Field: id(numeric); Values: 4, 5}
             Index Filter Execute: Total: 0µs; Rows: 2
               docs::BooleanWindow {Plans: 1; Calls: 1; Plan: 0µs; Time: 0µs; Rows: 2}
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) EXECUTE ptg_list([5, 4]);
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    ORDER_BY (est=20, rows=2, time=0.000000s) Order By: id ASC
+      TABLE_SCAN (est=20, rows=2, time=0.000000s) Table: ptg_t; Projections: id
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 3 of 3
+          Or {Posting Lists: 2; Estimated Matches: 2; Postings: 2; Time: 0µs}
+            Terms {Field: id(numeric); Values: 4, 5}
+        Index Filter Execute: Total: 0µs; Rows: 2
+          docs::BooleanWindow {Plans: 1; Calls: 1; Plan: 0µs; Time: 0µs; Rows: 2}
 
 
 query

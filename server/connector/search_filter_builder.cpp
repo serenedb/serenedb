@@ -31,6 +31,7 @@
 #include <iresearch/analysis/wildcard_tokenizer.hpp>
 #include <iresearch/common/extension_type_info.hpp>
 #include <iresearch/common/value_operations/value_operations.hpp>
+#include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/function/cast/default_casts.hpp>
 #include <iresearch/function/scalar/regexp.hpp>
 #include <iresearch/index/iterators.hpp>
@@ -74,6 +75,7 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/system_compiler.hpp>
+#include <iresearch/utils/term_ranking.hpp>
 #include <iresearch/utils/wildcard_utils.hpp>
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
@@ -444,18 +446,33 @@ void AddBools(BoolTarget parent, const SearchColumnInfo& info,
 irs::BooleanFilter& AddTermSet(BoolTarget parent, irs::field_id field,
                                irs::DictRef dict, std::span<irs::bstring> terms,
                                size_t min_match) {
-  auto& node = AddFilter<irs::BooleanFilter>(parent);
-  absl::c_sort(terms);
-  terms = terms.subspan(
-    0, static_cast<size_t>(std::unique(terms.begin(), terms.end()) -
-                           terms.begin()));
-  const bool all = min_match >= terms.size();
-  const auto occur = all ? irs::Occur::Must : irs::Occur::Should;
-  for (auto& term : terms) {
-    node.Add(
-      irs::TermClause{.field = field, .dict = dict, .term = std::move(term)},
-      occur);
+  std::vector<irs::RankedTerm> ranked;
+  ranked.reserve(terms.size());
+  uint64_t min_key = std::numeric_limits<uint64_t>::max();
+  uint64_t max_key = 0;
+  for (const auto& term : terms) {
+    const auto key = irs::HeadAt(term, 0);
+    min_key = std::min(min_key, key);
+    max_key = std::max(max_key, key);
+    ranked.push_back({key, static_cast<uint32_t>(ranked.size())});
   }
+  std::vector<irs::RankedTerm> spare;
+  std::vector<uint32_t> counts;
+  irs::RankTerms(ranked, spare, counts, min_key, max_key, [&](uint32_t id) {
+    return duckdb::string_t{irs::ViewCast<char>(irs::bytes_view{terms[id]})};
+  });
+  std::vector<irs::TermClause> clauses;
+  clauses.reserve(terms.size());
+  for (const auto& [_, id] : ranked) {
+    if (clauses.empty() || clauses.back().term != terms[id]) {
+      clauses.push_back(
+        {.field = field, .dict = dict, .term = std::move(terms[id])});
+    }
+  }
+  auto& node = AddFilter<irs::BooleanFilter>(parent);
+  const bool all = min_match >= clauses.size();
+  node.Bucket(all ? irs::Occur::Must : irs::Occur::Should).terms =
+    std::move(clauses);
   if (!all) {
     SetMinMatch(node, min_match);
   }
@@ -560,6 +577,20 @@ bool ContainsIndexOnlyPredicate(const duckdb::Expression& expr) {
                .GetName()
                .GetIdentifierName());
   });
+}
+
+bool IsListContains(const duckdb::Expression& expr) {
+  if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_FUNCTION) {
+    return false;
+  }
+  const auto& func =
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
+  const auto& args = func.GetChildren();
+  return func.Function().GetName().GetIdentifierName() == "list_contains" &&
+         args.size() == 2 &&
+         args[0]->GetReturnType().id() == duckdb::LogicalTypeId::LIST &&
+         duckdb::ListType::GetChildType(args[0]->GetReturnType()) ==
+           args[1]->GetReturnType();
 }
 
 // Term-surface comparison shapes: comparisons plus the scalar pattern
@@ -1079,7 +1110,9 @@ absl::Status FromBinaryEq(BoolTarget filter, const FilterContext& ctx,
   }
 
   const bool negated = ctx.negated != not_equal;
-  const auto exact = ExactColumnValue(column_info->logical_type, *const_val);
+  duckdb::Value cast;
+  const auto* exact =
+    ExactColumnValue(column_info->logical_type, *const_val, cast);
   if (!exact) {
     AddFilter<irs::Empty>(negated ? NegateScoped(filter, *column_info)
                                   : filter);
@@ -1273,18 +1306,13 @@ absl::Status FromBetween(BoolTarget filter, const FilterContext& ctx,
   return absl::OkStatus();
 }
 
-template<bool GenericVersion>
-absl::Status FromIn(BoolTarget filter, const FilterContext& ctx,
-                    const duckdb::BoundOperatorExpression& op_expr) {
-  SDB_ASSERT(op_expr.GetChildren().size() >= 2);
-  if (const auto* column = FindInetColumn(ctx, *op_expr.GetChildren()[0])) {
-    return FromInetIn(filter, ctx, *column, op_expr);
-  }
-
-  const auto* column_info =
-    FindColumnInfoForExpr(ctx, *op_expr.GetChildren()[0]);
+template<typename ValueAt>
+absl::Status FromInValues(BoolTarget filter, const FilterContext& ctx,
+                          const duckdb::Expression& probe, size_t count,
+                          ValueAt value_at) {
+  const auto* column_info = FindColumnInfoForExpr(ctx, probe);
   if (!column_info) {
-    column_info = FindKeyColumnInfo(ctx, *op_expr.GetChildren()[0]);
+    column_info = FindKeyColumnInfo(ctx, probe);
   }
   if (!column_info) {
     return absl::InvalidArgumentError(
@@ -1294,27 +1322,24 @@ absl::Status FromIn(BoolTarget filter, const FilterContext& ctx,
     return s;
   }
 
-  if constexpr (GenericVersion) {
-    if (auto s = LooksUpKey(*column_info)
-                   ? absl::OkStatus()
-                   : RequireKeywordAnalyzed(
-                       *column_info,
-                       "Use `col @@ ts_any('a', 'b', ...)` (tokenised) or `col "
-                       "@@ ts_any('a'::tokenize('keyword'), ...)` (raw).");
-        !s.ok()) {
-      return s;
-    }
+  if (auto s = LooksUpKey(*column_info)
+                 ? absl::OkStatus()
+                 : RequireKeywordAnalyzed(
+                     *column_info,
+                     "Use `col @@ ts_any('a', 'b', ...)` (tokenised) or `col "
+                     "@@ ts_any('a'::tokenize('keyword'), ...)` (raw).");
+      !s.ok()) {
+    return s;
   }
 
-  // Collect constant values from children[1..]. NULL elements never
-  // satisfy the IN, but they keep NOT IN from ever being TRUE (the
-  // conjunct `x != NULL` is UNKNOWN), so under negation they force the
-  // empty result.
+  // Collect the constant values. NULL elements never satisfy the IN, but
+  // they keep NOT IN from ever being TRUE (the conjunct `x != NULL` is
+  // UNKNOWN), so under negation they force the empty result.
   std::vector<const duckdb::Value*> values;
-  values.reserve(op_expr.GetChildren().size() - 1);
+  values.reserve(count);
   bool has_null = false;
-  for (size_t i = 1; i < op_expr.GetChildren().size(); ++i) {
-    const auto* val = TryGetConstant(*op_expr.GetChildren()[i]);
+  for (size_t i = 0; i < count; ++i) {
+    const auto* val = value_at(i);
     if (!val) {
       return absl::InvalidArgumentError(
         "Failed to evaluate IN value as constant");
@@ -1366,8 +1391,10 @@ absl::Status FromIn(BoolTarget filter, const FilterContext& ctx,
   std::vector<irs::bstring> terms;
   terms.reserve(values.size());
   irs::TermClause clause;
+  duckdb::Value cast;
   for (const auto* value : values) {
-    const auto exact = ExactColumnValue(column_info->logical_type, *value);
+    const auto* exact =
+      ExactColumnValue(column_info->logical_type, *value, cast);
     if (!exact) {
       continue;
     }
@@ -1388,6 +1415,18 @@ absl::Status FromIn(BoolTarget filter, const FilterContext& ctx,
   node.SetBoost(ctx.boost);
   node.SetScorer(LeafScorer(*column_info));
   return absl::OkStatus();
+}
+
+absl::Status FromIn(BoolTarget filter, const FilterContext& ctx,
+                    const duckdb::BoundOperatorExpression& op_expr) {
+  const auto& children = op_expr.GetChildren();
+  SDB_ASSERT(children.size() >= 2);
+  if (const auto* column = FindInetColumn(ctx, *children[0])) {
+    return FromInetIn(filter, ctx, *column, op_expr);
+  }
+  return FromInValues(
+    filter, ctx, *children[0], children.size() - 1,
+    [&](size_t i) { return TryGetConstant(*children[i + 1]); });
 }
 
 std::unique_ptr<duckdb::BoundFunctionExpression> MakeTSQueryCall(
@@ -1654,6 +1693,19 @@ absl::Status FromFunctionExpression(
   const duckdb::BoundFunctionExpression& func) {
   std::string_view name = func.Function().GetName().GetIdentifierName();
   std::span args = func.GetChildren();
+
+  if (!ctx.negated && IsListContains(func) && args[0]->IsFoldable() &&
+      !FindInetColumn(ctx, *args[1])) {
+    duckdb::Value list;
+    if (duckdb::ExpressionExecutor::TryEvaluateFoldable(
+          ctx.client_context, *args[0], list,
+          duckdb::NumericLimits<duckdb::idx_t>::Maximum()) &&
+        !list.IsNull()) {
+      const auto& elements = duckdb::ListValue::GetChildren(list);
+      return FromInValues(filter, ctx, *args[1], elements.size(),
+                          [&](size_t i) { return &elements[i]; });
+    }
+  }
 
   if (name == kTSQueryMatch) {
     // Anything that fails inside `@@` would otherwise fall through to
@@ -2534,11 +2586,11 @@ absl::Status FromOperatorExpression(
       return FromIsNull(filter, sub_ctx, op_expr);
     }
     case duckdb::ExpressionType::COMPARE_IN:
-      return FromIn<true>(filter, ctx, op_expr);
+      return FromIn(filter, ctx, op_expr);
     case duckdb::ExpressionType::COMPARE_NOT_IN: {
       FilterContext sub_ctx = ctx;
       sub_ctx.negated = !ctx.negated;
-      return FromIn<true>(filter, sub_ctx, op_expr);
+      return FromIn(filter, sub_ctx, op_expr);
     }
     default:
       return absl::UnimplementedError(
@@ -3050,16 +3102,18 @@ bool TryEncodeTerm(irs::DictLayout layout, const duckdb::LogicalType& type,
 
 }  // namespace
 
-std::optional<duckdb::Value> ExactColumnValue(const duckdb::LogicalType& type,
-                                              const duckdb::Value& value) {
+const duckdb::Value* ExactColumnValue(const duckdb::LogicalType& type,
+                                      const duckdb::Value& value,
+                                      duckdb::Value& storage) {
   if (!term_dict::IsNumeric(type.id())) {
-    return value;
+    return &value;
   }
   auto cast = CastToColumn(value, type);
   if (cast.outside != 0 || CastOrder(cast.value, value) != 0) {
-    return std::nullopt;
+    return nullptr;
   }
-  return std::move(cast.value);
+  storage = std::move(cast.value);
+  return &storage;
 }
 
 void AddNumericRange(BoolTarget target, const FilterContext& ctx,

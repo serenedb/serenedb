@@ -1198,12 +1198,12 @@ BoundStatement Binder::BindInsert(InsertQueryNode& node, WriteTarget target) {
   }
   insert->return_chunk = true;
   const auto index = insert->table_index;
-  auto returned = target.RowColumns();
+  auto& returned = insert->returned;
   auto result = BindReturning(std::move(node.returning_list),
                               WrittenRows(node, target, index, returned));
   ReturnVirtual(node, target, index, returned, result);
-  for (auto i = target.rows.size(); i < returned.size(); ++i) {
-    insert->returning_virtual_columns.push_back(returned[i].GetPrimaryIndex());
+  if (returned.empty() && !target.rows.empty()) {
+    returned.emplace_back(target.rows.front());
   }
   result.plan->AddChild(std::move(insert));
   return result;

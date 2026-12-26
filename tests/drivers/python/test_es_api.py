@@ -362,6 +362,244 @@ def test_bulk_create_spanning_existing_ids(conn, index):
         assert _request(conn, "GET", f"/{index}/_doc/{key}")[1]["_source"]["year"] == 1
 
 
+@pytest.mark.parametrize("as_bulk", [True, False], ids=["bulk", "single"])
+def test_es9_update_sequence(client, index, as_bulk):
+    def update(**request):
+        if as_bulk:
+            response = client.bulk(index=index, refresh=True, operations=[
+                {"update": {"_id": "article"}}, request])
+            assert response["errors"] is False, response
+            return response["items"][0]["update"]["result"]
+        return client.update(index=index, id="article", refresh=True, **request)["result"]
+
+    doc = {"title": "Original", "year": 2024, "author": "Ann"}
+    assert update(doc=doc, doc_as_upsert=True) == "created"
+    assert update(doc={"year": 2024}) == "noop"
+    assert update(doc={"year": 2024}, detect_noop=False) == "updated"
+    assert update(doc={"year": 2026, "author": None, "extra": "Added"}) == "updated"
+    assert client.get(index=index, id="article")["_source"] == {
+        "title": "Original", "year": 2026, "author": None, "extra": "Added"}
+    assert client.count(index=index, query={"term": {"year": 2026}})["count"] == 1
+    assert update(doc={"title": "Revised"}, upsert={"title": "Not used"}) == "updated"
+    assert client.count(index=index, query={"match": {"title": "original"}})["count"] == 0
+    assert client.count(index=index, query={"match": {"title": "revised"}})["count"] == 1
+
+
+def test_es9_update_missing(client, index):
+    from elasticsearch import NotFoundError
+
+    with pytest.raises(NotFoundError) as exc:
+        client.update(index=index, id="missing", doc={"year": 1})
+    assert exc.value.body["error"]["type"] == "document_missing_exception"
+    assert client.update(index=index, id="a", doc={"year": 2},
+                         upsert={"year": 1})["result"] == "created"
+    assert client.get(index=index, id="a")["_source"] == {"year": 1}
+    assert client.update(index=index, id="b", doc={"title": "First"},
+                         doc_as_upsert=True)["result"] == "created"
+    assert client.get(index=index, id="b")["_source"] == {"title": "First"}
+
+
+def test_es9_mixed_updates(client, index):
+    reply = client.bulk(index=index, refresh=True, operations=[
+        {"index": {"_id": "a"}}, {"title": "A", "year": 2024},
+        {"update": {"_id": "a"}}, {"doc": {"year": 2025}},
+        {"update": {"_id": "b"}}, {"doc": {"year": 1}},
+        {"update": {"_id": "c"}}, {"doc": {"year": 2}, "doc_as_upsert": True},
+        {"update": {"_id": "d"}}, {"doc": {}, "upsert": {"year": 3}},
+        {"update": {"_id": "a"}}, {"doc": {"year": "wrong"}},
+        {"update": {"_id": "c"}}, {"doc": {"year": 2}},
+        {"delete": {"_id": "d"}},
+        {"update": {"_id": "d"}}, {"doc": {"title": "D"}, "doc_as_upsert": True}])
+    assert reply["errors"] is True
+    rows = [next(iter(row.values())) for row in reply["items"]]
+    assert [(r["status"], r.get("result") or r["error"]["type"]) for r in rows] == [
+        (201, "created"), (200, "updated"), (404, "document_missing_exception"),
+        (201, "created"), (201, "created"), (400, "document_parsing_exception"),
+        (200, "noop"), (200, "deleted"), (201, "created")]
+    docs = client.mget(index=index, ids=["a", "b", "c", "d"])["docs"]
+    assert [doc.get("_source") for doc in docs] == [
+        {"title": "A", "year": 2025}, None, {"year": 2}, {"title": "D"}]
+
+
+def test_es9_update_siblings(client, index):
+    size = 2600
+    assert helpers.bulk(client, ({"_index": index, "_id": str(i),
+                                  "title": f"book {i}", "year": i} for i in range(size)))[0] == size
+    actions = ({"_index": index, "_op_type": "update", "_id": str(i),
+                "doc": {"year": i + 10}} for i in reversed(range(size)))
+    assert helpers.bulk(client, actions, chunk_size=size, refresh=True)[0] == size
+    docs = client.mget(index=index, ids=[str(i) for i in range(size)])["docs"]
+    assert [doc["_source"] for doc in docs] == [
+        {"title": f"book {i}", "year": i + 10} for i in range(size)]
+
+
+@pytest.fixture()
+def source_only_index(client):
+    name = "drv_es_update_objects"
+    client.indices.create(index=name, mappings={"dynamic": False})
+    try:
+        yield name
+    finally:
+        client.indices.delete(index=name)
+
+
+@pytest.mark.parametrize("as_bulk", [True, False], ids=["bulk", "single"])
+def test_es9_update_objects(client, source_only_index, as_bulk):
+    index = source_only_index
+    client.index(index=index, id="a", document={
+        "owner": {"name": "A", "props": {"x": 1, "y": True}}, "tags": ["old"], "key": 1})
+    changes = {"owner": {"props": {"x": None, "z": 2}}, "tags": ["new"], "key": {"k": 3}}
+    if as_bulk:
+        result = client.bulk(index=index, operations=[{"update": {"_id": "a"}}, {"doc": changes}])
+        assert result["items"][0]["update"]["result"] == "updated"
+    else:
+        assert client.update(index=index, id="a", doc=changes)["result"] == "updated"
+    assert client.get(index=index, id="a")["_source"] == {
+        "owner": {"name": "A", "props": {"x": None, "y": True, "z": 2}},
+        "tags": ["new"], "key": {"k": 3}}
+    assert client.update(index=index, id="a", doc=changes)["result"] == "noop"
+
+
+def test_es9_update_concurrency(client, index):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    writers, rounds = 6, 20
+    client.index(index=index, id="shared", document={})
+    barrier = Barrier(writers, timeout=10)
+
+    def update(writer):
+        barrier.wait()
+        for i in range(rounds):
+            change = {"doc": {f"{writer}-{i}": i}, "doc_as_upsert": True}
+            if writer % 2:
+                reply = client.update(index=index, id="shared", **change)
+                assert reply["result"] == "updated"
+            else:
+                reply = client.bulk(index=index, operations=[
+                    {"update": {"_id": "shared"}}, change,
+                    {"update": {"_id": f"own-{writer}"}}, change])
+                assert not reply["errors"], reply
+
+    with ThreadPoolExecutor(max_workers=writers) as pool:
+        list(pool.map(update, range(writers)))
+    assert client.get(index=index, id="shared")["_source"] == {
+        f"{writer}-{i}": i for writer in range(writers) for i in range(rounds)}
+    for writer in range(0, writers, 2):
+        assert client.get(index=index, id=f"own-{writer}")["_source"] == {
+            f"{writer}-{i}": i for i in range(rounds)}
+
+
+@pytest.mark.parametrize("invalid", [
+    {"doc": []}, {}, {"doc_as_upsert": True}, {"doc": {}, "upsert": 3},
+    {"doc": {}, "detect_noop": 42}, {"unexpected": True},
+])
+def test_es9_update_invalid(client, index, invalid):
+    from elasticsearch import BadRequestError
+
+    client.index(index=index, id="keep", document={"title": "Original"})
+    with pytest.raises(BadRequestError):
+        client.perform_request("POST", f"/{index}/_update/keep", body=invalid,
+                               headers={"content-type": "application/json"})
+    assert client.get(index=index, id="keep")["_source"] == {"title": "Original"}
+
+
+@pytest.mark.parametrize("method,route,params", [
+    ("POST", "_update", "if_seq_no=444&if_primary_term=2"),
+    ("POST", "_update", "op_type=create"),
+    ("PUT", "_doc", "if_seq_no=444&if_primary_term=2"),
+    ("DELETE", "_doc", "version=1234"),
+])
+def test_unsupported_write_conditions(client, index, method, route, params):
+    from elasticsearch import BadRequestError
+
+    client.index(index=index, id="keep", document={"year": 2025})
+    body = {"doc": {"year": 2026}} if route == "_update" else {"year": 2026}
+    with pytest.raises(BadRequestError):
+        client.perform_request(method, f"/{index}/{route}/keep?{params}",
+                               body=None if method == "DELETE" else body,
+                               headers={"content-type": "application/json"})
+    assert client.get(index=index, id="keep")["_source"] == {"year": 2025}
+
+
+def test_es9_update_retry_on_conflict(client, index):
+    client.index(index=index, id="a", document={"year": 2025})
+    reply = client.update(index=index, id="a", doc={"year": 2026}, retry_on_conflict=3)
+    assert reply["result"] == "updated"
+    reply = client.bulk(operations=[
+        {"update": {"_index": index, "_id": "a", "retry_on_conflict": 1}},
+        {"doc": {"title": "Ada"}}])
+    assert [item["update"]["status"] for item in reply["items"]] == [200]
+    assert client.get(index=index, id="a")["_source"] == {"year": 2026, "title": "Ada"}
+
+
+@pytest.mark.parametrize("as_bulk", [False, True])
+def test_update_keeps_source_text(conn, index, as_bulk):
+    stored = ('{ "big":12345678901234567890123, "f" : 0.1000000000000000055511151231257827,'
+              ' "u":"\\u0041\\/", "o":{"z":1.50,"e":{}, "a":[1, 2.0]},"year":2000}')
+
+    def send(method, path, body=None):
+        conn.request(method, f"/{index}/{path}", body=body,
+                     headers={"Content-Type": "application/json"})
+        return conn.getresponse().read().decode()
+
+    def source():
+        return send("GET", "_doc/a").split('"_source":')[1][:-1]
+
+    def update(patch):
+        body = '{"doc":' + patch + '}'
+        if as_bulk:
+            reply = json.loads(send("POST", "_bulk", '{"update":{"_id":"a"}}\n' + body + '\n'))
+            return reply["items"][0]["update"]["result"]
+        return json.loads(send("POST", "_update/a", body))["result"]
+
+    send("PUT", "_doc/a", stored)
+    for old, new, patch in [
+            ('"year":2000', '"year":2001', '{"year":2001}'),
+            ('90123,', '90124,', '{"big":12345678901234567890124}'),
+            ('"z":1.50', '"z":1.51', '{"o":{"z":1.51}}'),
+            ('"e":{}', '"e":{"n":1e400}', '{"o":{"e":{"n":1e400}}}'),
+            ('2.0]}', '2.0],"new":[ 1 ]}', '{"o":{"new":[ 1 ]}}')]:
+        assert update(patch) == "updated"
+        stored = stored.replace(old, new)
+        assert source() == stored
+        assert update(patch) == "noop"
+        assert source() == stored
+    assert update('{"u":"A/","o":{"a":[1,2.0]}}') == "noop"
+    assert source() == stored
+
+
+def test_update_missing_index(client):
+    from elasticsearch import NotFoundError
+
+    name = "drv_es_missing_update"
+    with pytest.raises(NotFoundError) as exc:
+        client.update(index=name, id="a", doc={"year": 1}, doc_as_upsert=True)
+    assert exc.value.body["error"]["type"] == "index_not_found_exception"
+    assert not client.indices.exists(index=name)
+
+
+def test_es9_update_many_fields(client, source_only_index):
+    name = source_only_index
+    before = {f"key-{i}": i for i in range(50)}
+    change = {f"key-{i}": i + 10 for i in range(20, 72)}
+    key = 'une "clé" \\'
+    client.index(index=name, id=key, document={"fields": before})
+    operations = [{"update": {"_index": name, "_id": key}}, {"doc": {"fields": change}}]
+    reply = client.bulk(operations=operations + operations)
+    assert [item["update"]["result"] for item in reply["items"]] == ["updated", "noop"]
+    assert client.get(index=name, id=key)["_source"] == {"fields": before | change}
+
+
+def test_update_reject_script(client, index):
+    from elasticsearch import BadRequestError
+
+    client.index(index=index, id="keep", document={"year": 2025})
+    with pytest.raises(BadRequestError):
+        client.update(index=index, id="keep", script="ctx._source.year++")
+    assert client.get(index=index, id="keep")["_source"] == {"year": 2025}
+
+
 def test_es9_bulk_mutations(client, index):
     other = "drv_es_second"
     client.indices.create(index=other, **MAPPINGS)
@@ -651,6 +889,10 @@ def test_es9_empty_id(client, index, op):
 @pytest.mark.parametrize("meta", [
     {"delete": {}},
     {"delete": {"_id": None}},
+    {"update": {}},
+    {"update": {"_id": None}},
+    {"update": {"_id": "a" * 513}},
+    {"update": {"_id": "bad", "if_seq_no": 5}},
     {"index": {"_id": "é" * 257}},
     {"index": {"_id": "a" * 513}},
     {"create": {"_id": "a" * 513}},
@@ -661,7 +903,9 @@ def test_es9_reject_invalid_batch(client, index, meta):
     from elasticsearch import BadRequestError
 
     operations = [{"index": {"_id": "before"}}, {"year": 2024}, meta]
-    if "delete" not in meta:
+    if "update" in meta:
+        operations.append({"doc": {"year": 2025}})
+    elif "delete" not in meta:
         operations.append({"year": 2025})
     with pytest.raises(BadRequestError) as exc:
         client.bulk(index=index, refresh=True, operations=operations)
@@ -669,7 +913,7 @@ def test_es9_reject_invalid_batch(client, index, meta):
     assert not client.exists(index=index, id="before")
 
 
-@pytest.mark.parametrize("op", ["index", "create", "delete"])
+@pytest.mark.parametrize("op", ["index", "create", "delete", "update"])
 def test_es9_unknown_metadata(client, index, op):
     from elasticsearch import BadRequestError
 
@@ -1025,6 +1269,8 @@ def test_bulk_after_index_recreated(conn):
         status, body = _bulk(conn, name, '{"index":{"_id":"a"}}\n{"year":1}\n',
                              refresh=True)
         assert status == 200 and body["errors"] is False
+        status, body = _request(conn, "POST", f"/{name}/_update/a", {"doc": {"year": 2}})
+        assert status == 200 and body["result"] == "updated"
         _request(conn, "DELETE", f"/{name}")
         status, _ = _request(conn, "PUT", f"/{name}", {
             "mappings": {"properties": {"code": {"type": "keyword"}}}})
@@ -1033,12 +1279,20 @@ def test_bulk_after_index_recreated(conn):
                              refresh=True)
         assert status == 200, body
         assert body["items"][0]["index"]["_id"] == "b"
+        status, body = _request(conn, "POST", f"/{name}/_update/a", {"doc": {"code": "z"}})
+        assert status == 404 and body["error"]["type"] == "document_missing_exception"
+        status, body = _request(conn, "POST", f"/{name}/_update/b", {"doc": {"code": "y"}})
+        assert status == 200 and body["result"] == "updated"
+        status, body = _request(conn, "GET", f"/{name}/_source/b")
+        assert status == 200 and body == {"code": "y"}
         status, body = _request(conn, "GET", f"/{name}/_count")
         assert body["count"] == 1
         _request(conn, "DELETE", f"/{name}")
         status, body = _bulk(conn, name, '{"index":{}}\n{"code":"y"}\n')
         assert status == 200 and body["errors"]
         assert body["items"][0]["index"]["error"]["type"] == "index_not_found_exception"
+        status, body = _request(conn, "POST", f"/{name}/_update/b", {"doc": {"code": "z"}})
+        assert status == 404 and body["error"]["type"] == "index_not_found_exception"
     finally:
         _request(conn, "DELETE", f"/{name}")
 
@@ -1212,6 +1466,24 @@ def test_doc_into_table_without_document_columns(conn):
             assert body["error"]["type"] == "illegal_argument_exception"
             assert pg.execute("SELECT count(*) FROM es.drv_es_plain").fetchone() == (0,)
         pg.execute("DROP TABLE es.drv_es_plain")
+
+
+def test_delete_from_table_with_number_ids(conn):
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute("CREATE SCHEMA IF NOT EXISTS es")
+        pg.execute("DROP TABLE IF EXISTS es.drv_es_numbers")
+        pg.execute("CREATE TABLE es.drv_es_numbers (_id BIGINT PRIMARY KEY, _source TEXT)")
+        pg.execute("INSERT INTO es.drv_es_numbers SELECT i, '{}' FROM generate_series(1, 6) g(i)")
+        for doc_id, status, result in (("1", 200, "deleted"), ("002", 200, "deleted"), ("1", 404, "not_found")):
+            found, body = _request(conn, "DELETE", f"/drv_es_numbers/_doc/{doc_id}")
+            assert (found, body["result"]) == (status, result)
+        assert _request(conn, "DELETE", "/drv_es_numbers/_doc/x")[0] == 400
+        _, body = _bulk(
+            conn, "drv_es_numbers", "".join('{"delete":{"_id":"%s"}}\n' % doc_id for doc_id in ("3", "9", "4"))
+        )
+        assert [item["delete"]["status"] for item in body["items"]] == [200, 404, 200]
+        assert pg.execute("SELECT array_agg(_id ORDER BY _id) FROM es.drv_es_numbers").fetchone() == ([5, 6],)
+        pg.execute("DROP TABLE es.drv_es_numbers")
 
 
 def test_writes_after_columns_change(conn, index):
@@ -2104,6 +2376,41 @@ def test_run_as_runs_the_request_as_another_role():
             pg.execute(f"DROP ROLE {login}")
             pg.execute(f"DROP ROLE {target}")
             pg.execute(f'DROP ROLE "{group}"')
+
+
+def test_update_after_revoke(client, index):
+    import http.client
+
+    role = "drv_es_update_writer"
+    client.index(index=index, id="a", document={"year": 1})
+    kept = http.client.HTTPConnection(HOST, PORT, timeout=600)
+    auth = base64.b64encode(f"{role}:drv_es_pw".encode()).decode()
+
+    def update(year):
+        kept.request("POST", f"/{index}/_update/a",
+                     headers={"Authorization": f"Basic {auth}", "Content-Type": "application/json"},
+                     body=json.dumps({"doc": {"year": year}}))
+        response = kept.getresponse()
+        return response.status, json.loads(response.read())
+
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute(f"DROP ROLE IF EXISTS {role}")
+        pg.execute(f"CREATE ROLE {role} LOGIN PASSWORD 'drv_es_pw'")
+        try:
+            pg.execute(f"GRANT USAGE ON SCHEMA es TO {role}")
+            pg.execute(f"GRANT INSERT, SELECT, UPDATE ON es.{index} TO {role}")
+            for year in (2, 3):
+                status, body = update(year)
+                assert status == 200 and body["result"] == "updated", body
+            pg.execute(f"REVOKE UPDATE ON es.{index} FROM {role}")
+            status, body = update(4)
+            assert status == 403 and body["error"]["type"] == "security_exception", body
+            assert client.get(index=index, id="a")["_source"] == {"year": 3}
+        finally:
+            kept.close()
+            pg.execute(f"REVOKE ALL ON es.{index} FROM {role}")
+            pg.execute(f"REVOKE USAGE ON SCHEMA es FROM {role}")
+            pg.execute(f"DROP ROLE {role}")
 
 
 def test_run_as_on_a_cached_bulk_statement_after_revoke_is_403(index):

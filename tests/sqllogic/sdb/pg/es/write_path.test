@@ -308,7 +308,7 @@ SELECT count(*) FROM es.slt_es_w;
 count
 3
 
-statement error es_bulk_source can only be called by the Elasticsearch _bulk endpoint
+statement error es_bulk_source can only be called by the Elasticsearch API
 INSERT INTO es.slt_es_w SELECT * FROM es_bulk_source('slt_es_w');
 
 statement count 1
@@ -351,12 +351,11 @@ query
 EXPLAIN (FORMAT compact) DELETE FROM es.slt_es_w WHERE list_contains(ARRAY['x','a','b','c','d','e','f']::varchar[], _id) RETURNING _id;
 ----
 QUERY PLAN
-PROJECTION (est=2) Projections: _id
-  DELETE Table: slt_es_w; Row Ids: ASSUME_UNIQUE
-    IRESEARCH_SCAN (est=2) Table: slt_es_w
-      Index Filter:
-        Or
-          Terms {Field: _id(string); Values: 'a', 'b', 'c', 'd', 'e', 'f', 'x'}
+DELETE Table: slt_es_w; Row Ids: ASSUME_UNIQUE
+  IRESEARCH_SCAN (est=2) Table: slt_es_w
+    Index Filter:
+      Or
+        Terms {Field: _id(string); Values: 'a', 'b', 'c', 'd', 'e', 'f', 'x'}
 
 query
 DELETE FROM es.slt_es_w WHERE list_contains(ARRAY['x','a','b','c','d','e','f']::varchar[], _id) RETURNING _id;

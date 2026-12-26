@@ -22,7 +22,7 @@
 #include <iresearch/parser/parsed_data/transaction_info.hpp>
 #include <optional>
 
-#include "catalog/transaction.h"
+#include "catalog/transaction.hpp"
 #include "test_resources.hpp"
 
 namespace {

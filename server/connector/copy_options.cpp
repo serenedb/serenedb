@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/copy_options.h"
+#include "connector/copy_options.hpp"
 
 #include <absl/algorithm/container.h>
 

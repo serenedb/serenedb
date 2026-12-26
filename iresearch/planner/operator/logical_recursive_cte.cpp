@@ -31,7 +31,7 @@ std::vector<TableIndex> LogicalRecursiveCTE::GetTableIndex() const {
 
 std::string LogicalRecursiveCTE::GetName() const {
 #ifdef DEBUG
-	if (DBConfigOptions::debug_print_bindings) {
+	if (RuntimeOptions::debug_print_bindings) {
 		return absl::StrCat(LogicalOperator::GetName(), " #", table_index.index);
 	}
 #endif

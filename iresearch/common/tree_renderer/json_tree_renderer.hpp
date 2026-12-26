@@ -23,8 +23,7 @@ class JSONTreeRenderer : public TreeRenderer {
 public:
 	explicit JSONTreeRenderer() {
 	}
-	~JSONTreeRenderer() override {
-	}
+	~JSONTreeRenderer() override = default;
 
 public:
 	void Render(const ProfilingNode &op, BaseTreeRenderer &ss) override;

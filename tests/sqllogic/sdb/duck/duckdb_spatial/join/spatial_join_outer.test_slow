@@ -32,7 +32,7 @@ FROM
 # First pass, disable extension optimizer
 #-----------------------------------------------------------------------------------------------------------------------
 statement ok
-pragma disabled_optimizers='spatial_join'
+SET disabled_optimizers='spatial_join'
 
 # Ensure we get the right plans
 
@@ -89,7 +89,7 @@ SELECT * FROM lhs FULL OUTER JOIN rhs ON st_intersects(lhs.geom, rhs.geom);
 # Second pass, enable extension optimizer
 #-----------------------------------------------------------------------------------------------------------------------
 statement ok
-pragma disabled_optimizers=''
+SET disabled_optimizers=''
 
 # Ensure we get the right plans
 

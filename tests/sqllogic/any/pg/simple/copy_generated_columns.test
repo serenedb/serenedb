@@ -1,0 +1,56 @@
+control substitution on
+
+
+statement ok
+CREATE TABLE cgc (a int, g int GENERATED ALWAYS AS (a * 2) STORED, c int);
+
+
+statement ok
+INSERT INTO cgc (a, c) VALUES (1, 10), (2, NULL);
+
+
+statement count 2
+COPY cgc TO '${__TEST_DIR__}/copy_generated_columns.csv' (FORMAT csv, HEADER);
+
+
+statement ok
+CREATE TABLE cgc_text (line text);
+
+
+statement ok
+COPY cgc_text FROM '${__TEST_DIR__}/copy_generated_columns.csv' (FORMAT text);
+
+
+query rowsort
+SELECT line FROM cgc_text;
+----
+line
+1,10
+2,
+a,c
+
+
+statement count 2
+COPY cgc FROM '${__TEST_DIR__}/copy_generated_columns.csv' (FORMAT csv, HEADER MATCH);
+
+
+query
+SELECT * FROM cgc ORDER BY a;
+----
+a	g	c
+1	2	10
+1	2	10
+2	4	NULL
+2	4	NULL
+
+
+statement ok
+COPY (SELECT 3) TO '${__TEST_DIR__}/copy_generated_columns.csv' (FORMAT csv);
+
+
+statement error missing data for column "c"
+COPY cgc FROM '${__TEST_DIR__}/copy_generated_columns.csv' (FORMAT csv);
+
+
+statement ok
+DROP TABLE cgc, cgc_text;

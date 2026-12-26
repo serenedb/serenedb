@@ -1,0 +1,140 @@
+# What a check, a generated column or an index keeps of its text: the parameter
+# of a lambda stays a parameter, also when it is read with a field.
+
+statement ok
+CREATE TABLE lrt (l STRUCT(a INT, b INT)[], k INT, g BIGINT GENERATED ALWAYS AS (list_sum(list_transform(l, lambda x: x.a + k))) STORED,
+                  CHECK (len(list_filter(l, lambda x: x.a > 0)) > 0));
+
+
+statement ok
+CREATE INDEX lrt_i ON lrt ((list_sum(list_transform(l, lambda x: x.b + k))));
+
+
+query
+SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid = 'lrt'::regclass;
+----
+definition
+CHECK ((len(list_filter(l, (lambda x: (x.a > 0)))) > 0))
+
+
+statement ok
+INSERT INTO lrt VALUES ([{'a': 1, 'b': 2}, {'a': 3, 'b': 4}], 10);
+
+
+statement error
+INSERT INTO lrt VALUES ([{'a': 0, 'b': 2}], 10);
+----
+db error: ERROR: new row for relation "lrt" violates check constraint "lrt_l_check"
+DETAIL: Failing row contains ([{'a': 0, 'b': 2}], 10, 10).
+
+
+statement ok
+ALTER TABLE lrt RENAME COLUMN k TO kk;
+
+
+statement ok
+INSERT INTO lrt VALUES ([{'a': 5, 'b': 6}], 20);
+
+
+query
+SELECT kk, g FROM lrt WHERE list_sum(list_transform(l, lambda x: x.b + kk)) > 0 ORDER BY kk;
+----
+kk	g
+10	24
+20	25
+
+
+statement ok
+DROP TABLE lrt;
+
+
+# A generated column can read another one that is written after it, also through
+# the row or in another case, but never itself.
+statement ok
+CREATE TABLE lrg (a INT, b INT GENERATED ALWAYS AS (total * 2) VIRTUAL, c INT GENERATED ALWAYS AS ((lrg).b + 1) VIRTUAL, "Total" INT GENERATED ALWAYS AS (a + 1) VIRTUAL);
+
+
+statement ok
+INSERT INTO lrg VALUES (1), (2);
+
+
+query
+SELECT * FROM lrg ORDER BY a;
+----
+a	b	c	Total
+1	4	5	2
+2	6	7	3
+
+
+statement ok
+DROP TABLE lrg;
+
+
+statement error
+CREATE TABLE lrg (a INT, "Total" INT GENERATED ALWAYS AS (total + 1) VIRTUAL);
+----
+db error: ERROR: cannot use generated column "Total" in column generation expression
+DETAIL: This would cause the generated column to depend on its own value.
+
+
+statement error
+CREATE TABLE lrg (a INT, g TEXT GENERATED ALWAYS AS (lrg::text) VIRTUAL);
+----
+db error: ERROR: cannot use whole-row variable in column generation expression
+DETAIL: This would cause the generated column to depend on its own value.
+
+
+# A field that is called like a generated column is a field.
+statement ok
+CREATE TABLE lrf (s STRUCT(u INT, w INT), u INT GENERATED ALWAYS AS (s.u + 1) VIRTUAL);
+
+
+statement ok
+INSERT INTO lrf VALUES ({'u': 1, 'w': 2});
+
+
+query
+SELECT u FROM lrf;
+----
+u
+2
+
+
+statement ok
+DROP TABLE lrf;
+
+
+# A table named like one of its columns.
+statement ok
+CREATE TABLE lrn (a INT, n INT, CHECK (lrn IS NOT NULL), CHECK (row_to_json(lrn)::text <> '{"a":0,"n":0}'));
+
+
+statement error
+CREATE INDEX lrn_i ON lrn (lrn);
+----
+db error: ERROR: column "lrn" does not exist
+
+
+statement error
+CREATE INDEX lrn_i ON lrn ((public.lrn));
+----
+db error: ERROR: column "lrn" does not exist
+
+
+statement ok
+ALTER TABLE lrn RENAME TO a;
+
+
+statement ok
+INSERT INTO a VALUES (1, 0);
+
+
+statement error
+INSERT INTO a VALUES (0, 0);
+----
+db error: ERROR: new row for relation "a" violates check constraint "lrn_check1"
+DETAIL: Failing row contains (0, 0).
+
+
+statement ok
+DROP TABLE a;

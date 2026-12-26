@@ -1,0 +1,59 @@
+# description: Dates and timestamps before year 1 print with a trailing BC, counted from 1 BC
+
+statement ok
+SET TimeZone = 'UTC';
+
+
+query
+SELECT DATE '0001-01-01' - 1 AS last_bc, DATE '0001-01-01' - 400 AS earlier, TIMESTAMP '0001-01-01 00:00:00' - INTERVAL '1 day' AS ts;
+----
+last_bc	earlier	ts
+0001-12-31 BC	0002-11-28 BC	0001-12-31 00:00:00 BC
+
+
+query
+SELECT '4713-11-24 BC'::date AS d, '0001-12-31 23:59:59.999999 BC'::timestamp AS ts, '0044-03-15 12:00:00+00 BC'::timestamptz AS tz, '10000-01-01'::date AS five_digits, '0001-01-01'::date AS first_ad;
+----
+d	ts	tz	five_digits	first_ad
+4713-11-24 BC	0001-12-31 23:59:59.999999 BC	0044-03-15 12:00:00+00 BC	10000-01-01	0001-01-01
+
+
+query
+SELECT ARRAY['0044-03-15 BC'::date, NULL, '2024-01-01'] AS d, ARRAY['0044-03-15 12:00:00 BC'::timestamp] AS ts, ARRAY[ARRAY['0044-03-15 BC'::date], ARRAY['2024-01-01'::date]] AS nested;
+----
+d	ts	nested
+{"0044-03-15 BC",NULL,2024-01-01}	{"0044-03-15 12:00:00 BC"}	{{"0044-03-15 BC"},{2024-01-01}}
+
+
+query
+SELECT daterange('0044-03-15 BC', '0044-03-20 BC') AS d, tsrange('0044-03-15 12:00:00 BC', '2024-01-01') AS ts, datemultirange(daterange('0044-03-15 BC', '0044-03-20 BC')) AS many;
+----
+d	ts	many
+["0044-03-15 BC","0044-03-20 BC")	["0044-03-15 12:00:00 BC","2024-01-01 00:00:00")	{["0044-03-15 BC","0044-03-20 BC")}
+
+
+skipif pg-wire-extended
+query
+SELECT ROW('0044-03-15 BC'::date, '0044-03-15 12:00:00 BC'::timestamp, 1) AS r;
+----
+r
+("0044-03-15 BC","0044-03-15 12:00:00 BC",1)
+
+
+query
+SELECT '0044-03-15 BC'::date = '0044-03-15 12:00:00 BC'::timestamp::date AS same_day, '0044-03-15 BC'::date < '0043-03-15 BC'::date AS earlier;
+----
+same_day	earlier
+t	t
+
+
+statement ok
+SET TimeZone = 'America/New_York';
+
+
+skipif pg-wire-extended
+query
+SELECT '0044-03-15 12:00:00+00 BC'::timestamptz AS tz, ARRAY['0044-03-15 12:00:00+00 BC'::timestamptz] AS a;
+----
+tz	a
+0044-03-15 07:03:58-04:56:02 BC	{"0044-03-15 07:03:58-04:56:02 BC"}

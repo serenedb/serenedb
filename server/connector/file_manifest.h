@@ -31,12 +31,10 @@
 #include <iresearch/utils/string.hpp>
 #include <memory>
 #include <optional>
-#include <roaring/roaring.hh>
 #include <string>
 #include <vector>
 
 #include "connector/view_fast_path.h"
-#include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {
 
@@ -95,8 +93,10 @@ void FillFileIdentity(duckdb::ClientContext& context,
 std::vector<duckdb::OpenFileInfo> ListSourceFiles(
   const duckdb::MultiFileList& list);
 
-search::FileManifest CaptureManifest(duckdb::ClientContext& context,
-                                     duckdb::MultiFileBindData& bind);
+int64_t SnapshotOf(const duckdb::MultiFileList& list);
+
+std::shared_ptr<const search::FileManifest> CaptureManifest(
+  duckdb::ClientContext& context, const duckdb::MultiFileList& list);
 
 // True when `snapshot_id` is the list's pinned snapshot or one of its
 // ancestors. False = the indexed snapshot left the table's history
@@ -139,9 +139,6 @@ class IcebergObserve {
   struct DeleteMask {
     uint64_t file_id;
     std::shared_ptr<const roaring::api::roaring64_bitmap_t> rows;
-    std::shared_ptr<
-      const irs::containers::NodeHashMap<int32_t, roaring::Roaring>>
-      dv;
   };
 
   bool TryMask(size_t listing_idx, const search::FileManifestEntry& entry,

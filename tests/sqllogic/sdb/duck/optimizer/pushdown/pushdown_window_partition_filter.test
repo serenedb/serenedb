@@ -160,7 +160,7 @@ explain
 FROM avg_price
 WHERE l_linenumber IS DISTINCT FROM 20;
 ----
-logical_opt	<REGEX>:.*IRESEARCH_SCAN.*Column Filter:.* IS DISTINCT FROM make_date.20.*
+logical_opt	<REGEX>:.*IRESEARCH_SCAN.*Column Filter:.* IS DISTINCT FROM '1970-01-21'::DATE.*
 
 # as above
 query

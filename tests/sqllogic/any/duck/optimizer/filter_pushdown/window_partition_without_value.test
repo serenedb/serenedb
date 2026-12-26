@@ -72,20 +72,20 @@ d	n
 
 
 query
-SELECT x, n
+SELECT x::INTEGER AS x, n
 FROM (SELECT a.x, count(*) OVER (PARTITION BY sqrt(a.x)) AS n FROM wpwv_a a JOIN wpwv_b b ON a.x = b.x) w
 WHERE x > 5;
 ----
 x	n
-9.0	1
+9	1
 
 
 query
-SELECT x, n FROM (SELECT x, count(*) OVER (PARTITION BY sqrt(x)) AS n FROM wpwv_b) w WHERE x > -5 ORDER BY x;
+SELECT x::INTEGER AS x, n FROM (SELECT x, count(*) OVER (PARTITION BY sqrt(x)) AS n FROM wpwv_b) w WHERE x > -5 ORDER BY x;
 ----
 x	n
-4.0	1
-9.0	1
+4	1
+9	1
 
 
 statement ok

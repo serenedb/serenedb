@@ -124,11 +124,17 @@ std::unique_ptr<Filter> CreateAuxiliaryFilter(ClientContext &context, const Expr
 		const auto type = e_b->GetReturnType();
 		e_b = MakeUnary(ExpressionType::OPERATOR_TRY, type, std::move(e_b));
 	}
-	auto without_value = MakeUnary(ExpressionType::OPERATOR_IS_NULL, LogicalType::BOOLEAN, e_b->Copy());
-	auto aux_comp = BoundComparisonExpression::Create(aux_type, std::move(e_b),
+	std::unique_ptr<Expression> without_value;
+	if (aux_type != ExpressionType::COMPARE_DISTINCT_FROM) {
+		without_value = MakeUnary(ExpressionType::OPERATOR_IS_NULL, LogicalType::BOOLEAN, e_b->Copy());
+	}
+	auto aux_expr = BoundComparisonExpression::Create(aux_type, std::move(e_b),
 	                                                  std::make_unique<BoundConstantExpression>(std::move(bound)));
-	auto aux_filter = std::make_unique<Filter>(std::make_unique<BoundConjunctionExpression>(
-	    ExpressionType::CONJUNCTION_OR, std::move(aux_comp), std::move(without_value)));
+	if (without_value) {
+		aux_expr = std::make_unique<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_OR, std::move(aux_expr),
+		                                                        std::move(without_value));
+	}
+	auto aux_filter = std::make_unique<Filter>(std::move(aux_expr));
 	aux_filter->ExtractBindings();
 	aux_filter->ExtractBarrier();
 

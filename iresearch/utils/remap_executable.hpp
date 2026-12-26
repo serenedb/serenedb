@@ -21,18 +21,20 @@
 #pragma once
 
 #include <cstddef>
+#include <stop_token>
 #include <string>
+
+#include "iresearch/utils/start_table.hpp"
 
 namespace irs {
 
 struct ExecutableRemap {
-  size_t remapped = 0;
-  size_t locked = 0;
-  size_t populated = 0;
-  std::string skipped;
+  size_t moved = 0;
+  std::string stopped;
 };
 
-ExecutableRemap RemapExecutable(bool remap_text, size_t threads);
+ExecutableRemap RemapExecutable(bool remap_text, const StartTable& table = {},
+                                std::stop_token stop = {});
 
 bool SetAllocatorBackgroundThreads(bool enabled);
 

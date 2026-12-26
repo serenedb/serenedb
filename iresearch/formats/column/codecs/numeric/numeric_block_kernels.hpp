@@ -186,9 +186,9 @@ IRS_FORCE_INLINE IRS_TARGET_AVX512_VBMI2 simd::U32x16 JoinWideStack(
 }
 
 template<typename U, unsigned W>
-IRS_TARGET_AVX512_VBMI2 void PackWideStacks(const U* IRS_RESTRICT in,
-                                            LaneWord<U>* IRS_RESTRICT out,
-                                            U base) noexcept {
+IRS_TARGET_AVX512_VBMI2 void PackBlockWide(const U* IRS_RESTRICT in,
+                                           LaneWord<U>* IRS_RESTRICT out,
+                                           U base) noexcept {
   using Stack = LaneRow<U>;
   constexpr unsigned kRows = kStackRows<U>;
   constexpr size_t kCount = bitpack::kLaneCount<U, bitpack::kWideBytes>;
@@ -223,7 +223,7 @@ template<typename U, bool kAvx512, uint32_t W>
 consteval PackBlockKernel<U> PackBlockOf() noexcept {
 #if defined(__x86_64__)
   if constexpr (kAvx512 && kPacked<U, W> && kStackRows<U> > 1) {
-    return &PackWideStacks<U, W>;
+    return &PackBlockWide<U, W>;
   } else if constexpr (kAvx512 && kPacked<U, W>) {
     return &PackBlockAvx512<U, W>;
   }
@@ -284,8 +284,9 @@ IRS_TARGET_AVX512_VBMI2 void UnpackBlockAvx512(
 }
 
 template<typename U, unsigned W>
-IRS_TARGET_AVX512_VBMI2 void UnpackWideStacks(
-  const LaneWord<U>* IRS_RESTRICT in, U* IRS_RESTRICT out, U base) noexcept {
+IRS_TARGET_AVX512_VBMI2 void UnpackBlockWide(const LaneWord<U>* IRS_RESTRICT in,
+                                             U* IRS_RESTRICT out,
+                                             U base) noexcept {
   using Stack = LaneRow<U>;
   constexpr unsigned kRows = kStackRows<U>;
   constexpr size_t kCount = bitpack::kLaneCount<U, bitpack::kWideBytes>;
@@ -332,7 +333,7 @@ template<typename U, bool kAvx512, uint32_t W>
 consteval UnpackBlockKernel<U> UnpackBlockOf() noexcept {
 #if defined(__x86_64__)
   if constexpr (kAvx512 && kPacked<U, W> && kStackRows<U> > 1) {
-    return &UnpackWideStacks<U, W>;
+    return &UnpackBlockWide<U, W>;
   } else if constexpr (kAvx512 && kPacked<U, W>) {
     return &UnpackBlockAvx512<U, W>;
   }

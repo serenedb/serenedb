@@ -23,7 +23,7 @@
 
 #include <absl/flags/flag.h>
 
-#include <cstddef>
+#include <atomic>
 #include <cstdlib>
 #include <exception>
 #include <iresearch/common/error_data.hpp>
@@ -32,9 +32,10 @@
 #include <iresearch/runtime/async_runtime.hpp>
 #include <iresearch/utils/crash_handler.hpp>
 #include <iresearch/utils/log.hpp>
-#include <iresearch/utils/number_of_cores.hpp>
 #include <iresearch/utils/remap_executable.hpp>
 #include <memory>
+#include <stop_token>
+#include <thread>
 #include <utility>
 
 #include "app/command.h"
@@ -51,14 +52,14 @@
 #include "storage/storage.h"
 
 ABSL_FLAG(bool, remap_executable, SDB_REMAP_EXECUTABLE,
-          "Copy the server's machine code into anonymous huge-page memory at "
-          "startup, so the first queries after a cold start pay no code page "
-          "faults and the code runs from huge pages. Off, the machine code is "
-          "locked in memory instead, or pre-read where locking is not "
-          "permitted. Read-only data is pre-read either way. perf symbolizes "
-          "the remapped code from the /tmp/perf-<pid>.map the server writes "
-          "when started with IRS_PERF_MAP=1. On by default in Release builds, "
-          "and off in the others.");
+          "Move the machine code the server uses into anonymous huge-page "
+          "memory while it starts, so the code runs from huge pages. Off, the "
+          "code stays in the pages of the executable. Released packages read "
+          "it in the background either way, so the first queries after a cold "
+          "start don't wait for it. perf symbolizes the moved code from the "
+          "/tmp/perf-<pid>.map the server writes when started with "
+          "IRS_PERF_MAP=1. On by default in Release builds, and off in the "
+          "others.");
 
 namespace sdb::app {
 namespace {
@@ -90,9 +91,20 @@ int Serve() {
 
 int RunWithEngine(int argc, char* argv[], absl::FunctionRef<int()> body) {
   ParseOptions(argc, argv);
-  const auto remap =
-    irs::RemapExecutable(absl::GetFlag(FLAGS_remap_executable),
-                         static_cast<size_t>(irs::CountLogicalCores()));
+  irs::ExecutableRemap remap;
+  std::atomic_flag remapped_or_log_open;
+  const auto log_remap = [&] {
+    if (remapped_or_log_open.test_and_set()) {
+      SDB_DEBUG(STARTUP, remap.moved >> 20,
+                " MB of machine code moved into huge pages",
+                remap.stopped.empty() ? "" : "; stopped: ", remap.stopped);
+    }
+  };
+  std::jthread load_code{[&](std::stop_token stop) {
+    remap = irs::RemapExecutable(absl::GetFlag(FLAGS_remap_executable),
+                                 SdbStartTable, std::move(stop));
+    log_remap();
+  }};
   duckdb::RegisterBuiltins(false);
   irs::AsyncRuntime runtime{&server::query::ConfigureServer};
   SDB_INFO(STARTUP, "starting SereneDB ", SERENEDB_VERSION);
@@ -101,11 +113,7 @@ int RunWithEngine(int argc, char* argv[], absl::FunctionRef<int()> body) {
     std::make_unique<connector::SereneDBCopyFileSystem>());
 
   InitProcess(argv[0]);
-  SDB_DEBUG(STARTUP, "executable memory: ", remap.remapped >> 20,
-            " MB of machine code remapped into anonymous huge-page memory, ",
-            remap.locked >> 20, " MB locked, ", remap.populated >> 20,
-            " MB pre-read",
-            remap.skipped.empty() ? "" : "; remap skipped: ", remap.skipped);
+  log_remap();
   auto rc = EXIT_FAILURE;
   try {
     irs::CrashHandler::installCrashHandler();
@@ -119,6 +127,8 @@ int RunWithEngine(int argc, char* argv[], absl::FunctionRef<int()> body) {
     SDB_ERROR(GENERAL,
               "serened terminated because of an exception of unknown type");
   }
+  load_code.request_stop();
+  load_code.join();
   SDB_INFO(GENERAL, "SereneDB is shut down");
   return rc;
 }

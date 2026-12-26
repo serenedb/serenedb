@@ -254,7 +254,7 @@ option(
 
 option(
     SDB_REMAP_EXECUTABLE
-    "default of the server's --remap_executable, which copies its machine code into huge pages at startup; on in Release builds"
+    "default of the server's --remap_executable, which moves the machine code it uses into huge pages while it starts; on in Release builds"
     ${SDB_RELEASE_DEFAULT}
 )
 
@@ -271,6 +271,24 @@ option(
 )
 
 option(SDB_STATIC "link executables statically" OFF)
+
+if(
+    SDB_LTO
+    AND SDB_STATIC
+    AND CMAKE_SYSTEM_NAME STREQUAL "Linux"
+    AND NOT CMAKE_CROSSCOMPILING
+    AND NOT SDB_GEN_PGO
+    AND NOT SDB_GEN_CS_PGO
+)
+    set(SDB_ORDER_FUNCTIONS_DEFAULT ON)
+else()
+    set(SDB_ORDER_FUNCTIONS_DEFAULT OFF)
+endif()
+option(
+    SDB_ORDER_FUNCTIONS
+    "link serenedb twice, the second time with its functions in the order a training run of the first binary used them, which traces that binary with ptrace; on in static LTO builds for the machine they are built on"
+    ${SDB_ORDER_FUNCTIONS_DEFAULT}
+)
 
 option(
     SDB_VTUNE

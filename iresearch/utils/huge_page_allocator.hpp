@@ -29,6 +29,8 @@ namespace irs {
 
 #ifdef __linux__
 
+inline constexpr size_t kHugePage = size_t{2} << 20;
+
 void* AllocateHugePages(size_t bytes);
 void FreeHugePages(void* p, size_t bytes) noexcept;
 

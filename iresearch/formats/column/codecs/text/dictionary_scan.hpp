@@ -534,8 +534,10 @@ struct RowsAsked {
   bool decodes = false;
   bool few = false;
 
-  uint64_t Expected() const noexcept {
-    return std::min(rest * count / span, seen);
+  uint64_t InBlock() const noexcept { return rest * count / span; }
+  uint64_t Expected() const noexcept { return std::min(InBlock(), seen); }
+  bool Dense() const noexcept {
+    return decodes && count * 2 > STANDARD_VECTOR_SIZE;
   }
 };
 
@@ -602,8 +604,7 @@ struct Outputs<LeafT, ColumnOutput::Values> {
     if (!asked.decodes && !Ready()) {
       return false;
     }
-    return !uncut ||
-           (asked.decodes && asked.count * 2 > STANDARD_VECTOR_SIZE) ||
+    return !uncut || asked.Dense() ||
            asked.Expected() >= entries.header.entry_count;
   }
 
@@ -1119,9 +1120,7 @@ struct Outputs {
   }
 
   bool ServesWhole(const RowsAsked& asked) {
-    return Ready() ||
-           (!kFromSizes<Leaf, O> && asked.decodes &&
-            asked.count * 2 > STANDARD_VECTOR_SIZE) ||
+    return Ready() || (!kFromSizes<Leaf, O> && asked.Dense()) ||
            RowsPayWhole(asked);
   }
 
@@ -1143,9 +1142,7 @@ struct Outputs {
     if (h.frame_count == 0) {
       return true;
     }
-    if (counted != 0) {
-      rows = rows * distinct / counted;
-    }
+    rows = Different(rows);
     if constexpr (kSlices) {
       const auto head = HeadBytes(h, column);
       return entries * (head + head / 2 + kSingleRowCost) <=
@@ -1153,6 +1150,10 @@ struct Outputs {
     } else {
       return asked.decodes || LengthsPayWhole<Leaf>(h, rows);
     }
+  }
+
+  uint64_t Different(uint64_t rows) const noexcept {
+    return counted != 0 ? rows * distinct / counted : rows;
   }
 
   uint64_t ValuesCost(const RowsAsked& asked, uint64_t rows) const noexcept {
@@ -1166,8 +1167,7 @@ struct Outputs {
           ? rows * (h.raw_bytes / entries + kSingleRowCost)
           : std::min<uint64_t>(rows, h.frame_count) * whole / h.frame_count;
     }
-    const bool dense = asked.decodes && asked.count * 2 > STANDARD_VECTOR_SIZE;
-    const auto cut = dense ? entries : std::min(rows, entries);
+    const auto cut = asked.Dense() ? entries : std::min(rows, entries);
     return read + cut * 2 * kFrameRowCost;
   }
 
@@ -1220,7 +1220,9 @@ struct Outputs {
     const auto* marked = Marks().data();
     lengths.resize(entries.header.entry_count);
     entries.OpenFrames();
-    const bool singles = strings.ReadsSingles(asked);
+    const bool singles =
+      strings.ReadsSingles(asked) ||
+      !LengthsPayWhole<Leaf>(entries.header, Different(asked.InBlock()));
     uint32_t frame = kNoFrame;
     for (idx_t i = 0; i < asked.count; ++i) {
       const auto entry = static_cast<uint32_t>(entry_at(i));
@@ -1510,7 +1512,7 @@ struct DictionaryScan final : SegmentScanState {
     }
     const auto& codes = Codes(state.GetPositionInSegment(), vector_count);
     if (lazy) {
-      FilterTouchedEntries(expr, codes, vector_count, sel, sel_count,
+      FilterTouchedEntries(state, expr, codes, vector_count, sel, sel_count,
                            filter_state);
     } else if (!every_row) {
       sel_count = verdicts.KeepAccepted(codes, sel, sel_count, vector_count);
@@ -1541,7 +1543,8 @@ struct DictionaryScan final : SegmentScanState {
       asked, entry_at, [&](idx_t i) { return sel.get_index(i); }, result);
   }
 
-  void FilterTouchedEntries(const duckdb::Expression& expr,
+  void FilterTouchedEntries(const ColumnScanState& state,
+                            const duckdb::Expression& expr,
                             const duckdb::SelectionVector& codes, idx_t span,
                             duckdb::SelectionVector& rows, idx_t& count,
                             duckdb::TableFilterState& filter_state) {
@@ -1549,7 +1552,7 @@ struct DictionaryScan final : SegmentScanState {
         !pending.empty()) {
       duckdb::Vector candidates{dictionary.Type(), pending.size()};
       dictionary.Write(
-        {.count = pending.size(), .span = span},
+        Ask(state, pending.size(), span, false),
         [&](idx_t i) { return pending[i]; }, [](idx_t i) { return i; },
         candidates);
       duckdb::FlatVector::SetSize(candidates, pending.size());

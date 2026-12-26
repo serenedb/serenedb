@@ -560,15 +560,17 @@ void PerfectAggregateHashTable::Destroy() {
 
   // iterate over all initialised slots of the hash table
   RowOperationsState row_state(*aggregate_allocator);
-  VisitGroups(0, [&](idx_t group) {
-    data_pointers[count++] = data + group * tuple_size;
+  for (idx_t i = 0; i < total_groups; i++) {
+    if (!group_is_set[i]) {
+      continue;
+    }
+    data_pointers[count++] = data + i * tuple_size;
     if (count == STANDARD_VECTOR_SIZE) {
       FlatVector::SetSize(addresses, count);
       RowOperations::DestroyStates(row_state, *layout_ptr, addresses);
       count = 0;
     }
-    return true;
-  });
+  }
   FlatVector::SetSize(addresses, count);
   RowOperations::DestroyStates(row_state, *layout_ptr, addresses);
 }

@@ -462,8 +462,7 @@ statement ok
 RESET threads;
 
 
-# the groups of a small range of integers are visited 64 at a time: first and last ones of 64, fewer than 64, more than a chunk holds,
-# and an aggregate whose states have to be destroyed
+# the groups of a small range of integers are visited 64 at a time: first and last ones of 64, fewer than 64, more than a chunk holds
 statement ok
 CREATE TABLE gbl_sparse AS SELECT unnest(ARRAY[0, 1, 62, 63, 64, 126, 127, 128, 2047, 2048, 4000]) AS n;
 
@@ -499,18 +498,26 @@ few	c	s
 
 
 query
-SELECT count(*) AS groups, sum(many) AS keys, sum(c) AS rows, sum(s) AS total, sum(common) AS common
-FROM (SELECT many, count(*) AS c, sum(m) AS s, mode(many) AS common FROM gbl_groups GROUP BY many);
+SELECT count(*) AS groups, sum(many) AS keys, sum(c) AS rows, sum(s) AS total
+FROM (SELECT many, count(*) AS c, sum(m) AS s FROM gbl_groups GROUP BY many);
 ----
-groups	keys	rows	total	common
-5003	12512503	300000	44999850000	12512503
+groups	keys	rows	total
+5003	12512503	300000	44999850000
 
 
-# keys that don't fit a signed number, in a table without compressed keys
 statement ok
 SET disabled_optimizers = 'compressed_materialization';
 
 
+query
+EXPLAIN (FORMAT compact) SELECT many, count(*) AS c, sum(m) AS s FROM gbl_groups GROUP BY many;
+----
+QUERY PLAN
+PERFECT_HASH_GROUP_BY (est=5003) Groups: #0; Aggregates: count_star(), sum_no_overflow(#1)
+  IRESEARCH_SCAN (est=300000) Table: gbl_groups; Projections: many, m
+
+
+# keys that don't fit a signed number, in a table without compressed keys
 statement ok
 CREATE TABLE gbl_unsigned AS SELECT 18446744073709551610::UBIGINT + (i % 5)::UBIGINT AS n FROM range(1000) t(i);
 

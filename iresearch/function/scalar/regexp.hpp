@@ -11,6 +11,7 @@
 #include "iresearch/function/function_set.hpp"
 #include "re2/re2.h"
 #include "iresearch/function/built_in_functions.hpp"
+#include "iresearch/function/scalar/like_matcher.hpp"
 #include "re2/stringpiece.h"
 
 namespace duckdb {
@@ -26,7 +27,20 @@ void ParseGroupNameList(const std::string &function_name, const Value &list_val,
                         RE2::Options &options, bool require_constant_pattern, std::vector<std::string> &out_names,
                         child_list_t<LogicalType> &out_struct_children);
 
+static constexpr idx_t MATCHES_PER_INTERRUPT_CHECK = 1 << 10;
+
 idx_t AdvanceOneUTF8Basic(const duckdb_re2::StringPiece &input, idx_t base);
+inline bool NextMatch(const duckdb_re2::RE2 &pattern, const duckdb_re2::StringPiece &input, idx_t &position,
+                      duckdb_re2::StringPiece *groups, int group_count) {
+	if (!pattern.Match(input, position, input.size(), duckdb_re2::RE2::UNANCHORED, groups, group_count)) {
+		return false;
+	}
+	position = static_cast<idx_t>(groups[0].data() + groups[0].size() - input.data());
+	if (groups[0].empty()) {
+		position += AdvanceOneUTF8Basic(input, position);
+	}
+	return true;
+}
 //! Throws if a regex result is not valid UTF-8
 void VerifyUTF8Result(const char *data, idx_t size);
 void VerifyUTF8Result(const duckdb_re2::RE2 &pattern, const char *data, idx_t size);
@@ -173,6 +187,57 @@ public:
 	duckdb_re2::StringPiece *group_buffer;
 };
 
+class RegexLiteral {
+public:
+	static std::optional<RegexLiteral> FromPattern(const duckdb_re2::RE2 &pattern);
+
+	bool IsAnchored() const {
+		return at_start || at_end;
+	}
+
+	IRS_FORCE_INLINE bool MatchAnchored(const duckdb_re2::StringPiece &input, idx_t &position,
+	                                    duckdb_re2::StringPiece &match) const {
+		if (position > input.size() || input.size() - position < size) {
+			return false;
+		}
+		const auto found = at_end ? input.size() - size : position;
+		return input.data()[found] == first && MatchAt(input, found, position, match);
+	}
+
+	auto Search() const {
+		const auto text = const_uchar_ptr_cast(segment.pattern.data());
+		return [text, size = size, &finder = segment.finder](const auto &input, auto &position, auto &match)
+		           IRS_FORCE_INLINE {
+			if (position > input.size() || input.size() - position < size) {
+				return false;
+			}
+			const auto rest = const_uchar_ptr_cast(input.data()) + position;
+			const auto offset = FindStrInStr(rest, input.size() - position, text, size, finder);
+			if (offset == DConstants::INVALID_INDEX) {
+				return false;
+			}
+			match = input.substr(position + offset, size);
+			position += offset + size;
+			return true;
+		};
+	}
+
+private:
+	RegexLiteral(std::string text, bool at_start, bool at_end)
+	    : segment(std::move(text)), size(segment.pattern.size()), first(segment.pattern.front()), at_start(at_start),
+	      at_end(at_end) {
+	}
+
+	bool MatchAt(const duckdb_re2::StringPiece &input, idx_t found, idx_t &position,
+	             duckdb_re2::StringPiece &match) const;
+
+	LikeSegment segment;
+	idx_t size;
+	char first;
+	bool at_start;
+	bool at_end;
+};
+
 struct RegexLocalState : public FunctionLocalState {
 	explicit RegexLocalState(RegexpBaseBindData &info, bool extract_all = false)
 	    : constant_pattern(duckdb_re2::StringPiece(info.constant_string.c_str(), info.constant_string.size()),
@@ -187,6 +252,7 @@ struct RegexLocalState : public FunctionLocalState {
 			}
 		}
 		D_ASSERT(info.constant_pattern);
+		literal = RegexLiteral::FromPattern(constant_pattern);
 	}
 
 	RE2::SequentialMatcher &Matcher(int nsubmatch) {
@@ -198,6 +264,7 @@ struct RegexLocalState : public FunctionLocalState {
 	}
 
 	RE2 constant_pattern;
+	std::optional<RegexLiteral> literal;
 	//! Used by regexp_extract_all to pre-allocate the args
 	RegexStringPieceArgs group_buffer;
 	std::string rewrite;
@@ -233,6 +300,33 @@ struct RegexPatternCacheState : public FunctionLocalState {
 
 std::unique_ptr<FunctionLocalState> RegexInitLocalState(ExpressionState &state, const BoundFunctionExpression &expr,
                                                    FunctionData *bind_data);
+
+class RegexRowPattern {
+public:
+	explicit RegexRowPattern(ExpressionState &state);
+
+	duckdb_re2::RE2 &Get(const string_t &pattern) {
+		return constant ? *constant : cache->Get(regexp_util::CreateStringPiece(pattern));
+	}
+
+	template <class FUNC>
+	auto WithNextMatch(const string_t &pattern, FUNC &&func) {
+		if (!literal) {
+			return func([&regex = Get(pattern)](const auto &input, auto &position, auto &match)
+			                IRS_FORCE_INLINE { return regexp_util::NextMatch(regex, input, position, &match, 1); });
+		}
+		if (literal->IsAnchored()) {
+			return func([&text = *literal](auto &...args) IRS_FORCE_INLINE { return text.MatchAnchored(args...); });
+		}
+		return func(literal->Search());
+	}
+
+private:
+	optional_ptr<duckdb_re2::RE2> constant;
+	optional_ptr<const RegexLiteral> literal;
+	optional_ptr<RegexPatternCache> cache;
+};
+
 std::unique_ptr<FunctionData> RegexpMatchesBind(BindScalarFunctionInput &input);
 
 } // namespace duckdb

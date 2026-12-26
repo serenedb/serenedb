@@ -112,7 +112,10 @@ D& BuiltinFunctions::Merge(Set functions) {
       function = std::move(renamed);
     }
   }
-  definition->functions.Merge(std::move(functions));
+  if (!definition->functions.Merge(std::move(functions))) {
+    throw InternalException(
+      "A function %s with the same parameters is already registered", name);
+  }
   return *definition;
 }
 

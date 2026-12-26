@@ -5849,76 +5849,6 @@ struct ST_Intersects {
 };
 
 //======================================================================================================================
-// ST_Intersects_Extent
-//======================================================================================================================
-
-struct ST_Intersects_Extent {
-
-	//------------------------------------------------------------------------------------------------------------------
-	// GEOMETRY
-	//------------------------------------------------------------------------------------------------------------------
-	static void Execute(DataChunk &args, ExpressionState &state, Vector &result) {
-		auto &lstate = LocalState::ResetAndGet(state);
-
-		BinaryExecutor::Execute<string_t, string_t, bool>(
-		    args.data[0], args.data[1], result, args.size(), [&](const string_t &lhs_blob, const string_t &rhs_blob) {
-			    // TODO: In the future we should store if the geom is
-			    // empty/vertex count in the blob
-			    sgl::geometry lhs_geom;
-			    lstate.Deserialize(lhs_blob, lhs_geom);
-
-			    sgl::extent_xy lhs_ext = sgl::extent_xy::smallest();
-			    if (sgl::ops::get_total_extent_xy(lhs_geom, lhs_ext) == 0) {
-				    return false;
-			    }
-
-			    sgl::geometry rhs_geom;
-			    lstate.Deserialize(rhs_blob, rhs_geom);
-
-			    sgl::extent_xy rhs_ext = sgl::extent_xy::smallest();
-			    if (sgl::ops::get_total_extent_xy(rhs_geom, rhs_ext) == 0) {
-				    return false;
-			    }
-
-			    return lhs_ext.intersects(rhs_ext);
-		    });
-	}
-
-	//------------------------------------------------------------------------------------------------------------------
-	// Documentation
-	//------------------------------------------------------------------------------------------------------------------
-	static constexpr auto DESCRIPTION = R"(
-	    Returns true if the extent of two geometries intersects
-	)";
-
-	// TODO: Add examples
-	static constexpr auto EXAMPLE = "";
-
-	//------------------------------------------------------------------------------------------------------------------
-	// Register
-	//------------------------------------------------------------------------------------------------------------------
-	static void Register(BuiltinFunctions &loader) {
-		FunctionBuilder::RegisterScalar(loader, "ST_Intersects_Extent", [](ScalarFunctionBuilder &func) {
-			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
-				variant.AddParameter("geom1", LogicalType::GEOMETRY());
-				variant.AddParameter("geom2", LogicalType::GEOMETRY());
-				variant.SetReturnType(LogicalType::BOOLEAN);
-
-				variant.SetBind(GeoTypes::PropagateCRS<BindGeometryPredicateOperands<true>>);
-				variant.SetInit(LocalState::Init);
-				variant.SetFunction(Execute);
-				variant.SetFilterPrune(GeometryPredicatePruneCallback<GeometryPredicateBBox::INTERSECTS>);
-			});
-
-			func.SetDescription(DESCRIPTION);
-			func.SetExample(EXAMPLE);
-
-			func.SetCategory("relation");
-		});
-	}
-};
-
-//======================================================================================================================
 // ST_IsClosed
 //======================================================================================================================
 
@@ -8818,7 +8748,6 @@ void RegisterSpatialScalarFunctions(BuiltinFunctions &loader) {
 	ST_InteriorRingN::Register(loader);
 	ST_InterpolatePoint::Register(loader);
 	ST_Intersects::Register(loader);
-	ST_Intersects_Extent::Register(loader);
 	ST_IsClosed::Register(loader);
 	ST_IsEmpty::Register(loader);
 	ST_Length::Register(loader);

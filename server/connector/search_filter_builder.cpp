@@ -579,13 +579,11 @@ bool IsStrictComparisonShape(const duckdb::Expression& expr) {
       break;
   }
   if (expr.GetExpressionClass() == duckdb::ExpressionClass::BOUND_FUNCTION) {
-    const auto& name =
+    const auto name =
       irs::utils::downCast<duckdb::BoundFunctionExpression>(expr)
         .Function()
-        .GetName()
-        .GetIdentifierName();
-    return name == "~~" || name == "prefix" || name == "starts_with" ||
-           name == "^@";
+        .GetPrimaryName();
+    return name == "~~" || name == "prefix" || name == "^@";
   }
   return false;
 }
@@ -1629,12 +1627,9 @@ const irs::containers::FlatHashMap<std::string_view, StringBuiltin>
   kBuiltinBuilder = {
     {"contains", {&BuildTSContainsLike, &BuildTSContainsLike}},
     {"^@", {&BuildTSStartsWith, &BuildTSStartsWithLike}},
-    {"starts_with", {&BuildTSStartsWith, &BuildTSStartsWithLike}},
     {"prefix", {&BuildTSStartsWith, &BuildTSStartsWithLike}},
     {"suffix", {&BuildTSEndsWithLike, &BuildTSEndsWithLike}},
-    {"ends_with", {&BuildTSEndsWithLike, &BuildTSEndsWithLike}},
     {"regexp_matches", {&BuildTSRegexp, &BuildTSRegexp}},
-    {"regexp_like", {&BuildTSRegexp, &BuildTSRegexp}},
     {"regexp_full_match", {&BuildTSFullRegexp, &BuildTSFullRegexp}},
     {"~~", {&BuildTSLike, &BuildTSLike, true}},
     {"~~*", {&BuildTSILike, &BuildTSILike, true}},
@@ -1651,7 +1646,7 @@ const irs::containers::FlatHashMap<std::string_view, std::string_view>
 absl::Status FromFunctionExpression(
   BoolTarget filter, const FilterContext& ctx,
   const duckdb::BoundFunctionExpression& func) {
-  std::string_view name = func.Function().GetName().GetIdentifierName();
+  std::string_view name = func.Function().GetPrimaryName();
   std::span args = func.GetChildren();
 
   if (name == kTSQueryMatch) {
@@ -1704,7 +1699,8 @@ absl::Status FromFunctionExpression(
         .options;
     if (options.literal() || options.dot_nl()) {
       return absl::UnimplementedError(
-        absl::StrCat(name, ": only the case options are indexed"));
+        absl::StrCat(func.Function().GetName().GetIdentifierName(),
+                     ": only the case options are indexed"));
     }
     case_insensitive = !options.case_sensitive();
     args = args.subspan(0, 2);

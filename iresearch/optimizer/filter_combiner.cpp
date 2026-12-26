@@ -653,9 +653,8 @@ FilterPushdownResult FilterCombiner::TryPushdownPrefixFilter(
     return FilterPushdownResult::NO_PUSHDOWN;
   }
   auto& func = downCast<BoundFunctionExpression>(expr);
-  auto& function_name = func.Function().GetName();
-  if (function_name != "prefix" && function_name != "starts_with" &&
-      function_name != "^@") {
+  const auto function_name = func.Function().GetPrimaryName();
+  if (function_name != "prefix" && function_name != "^@") {
     return FilterPushdownResult::NO_PUSHDOWN;
   }
   if (func.GetChildren()[0]->GetExpressionClass() !=

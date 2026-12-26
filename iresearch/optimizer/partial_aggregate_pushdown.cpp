@@ -688,7 +688,7 @@ static bool DEEstimateCollapse(const LogicalComparisonJoin& join,
 }
 
 static bool DECanRepeatAggregateState(const BoundAggregateExpression& aggr) {
-  auto& name = aggr.Function().GetName();
+  const auto name = aggr.Function().GetPrimaryName();
   if (name == "decimal_average") {
     return false;
   }

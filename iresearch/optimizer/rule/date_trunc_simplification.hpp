@@ -110,9 +110,10 @@ class DateTruncSimplificationRule final : public Rule {
     const LogicalType& return_type);
 
  private:
-  static constexpr std::string_view kFunctions[] = {"date_trunc", "datetrunc"};
+  static constexpr std::string_view kFunctions[] = {"date_trunc"};
   static constexpr ExpressionPattern kArguments[] = {
-    {.classes = Classes(ExpressionClass::BOUND_CONSTANT)},
+    {.classes = Classes(ExpressionClass::BOUND_CONSTANT),
+     .is = ExpressionPattern::Is::NotNull},
     {},
   };
   static constexpr ExpressionPattern kSides[] = {

@@ -16,7 +16,6 @@ static constexpr int32_t INITIAL_SORT_ORDER_ID = 1;
 struct IcebergSortOrderField {
 public:
 	static IcebergSortOrderField ParseFromJson(const rest_api_objects::SortField &field);
-	JSONMutableValue ToJSON(JSONWriter &writer) const;
 
 public:
 	//! the source id of the field (field_id)
@@ -39,7 +38,7 @@ public:
 public:
 	static IcebergSortOrder ParseFromJson(const rest_api_objects::SortOrder &sort_order_spec);
 	bool IsSorted() const;
-	JSONMutableValue ToJSON(JSONWriter &writer) const;
+	rest_api_objects::SortOrder ToRESTObject() const;
 	bool Equals(const IcebergSortOrder &other) const;
 
 public:

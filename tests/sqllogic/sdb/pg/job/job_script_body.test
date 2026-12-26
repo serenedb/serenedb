@@ -176,8 +176,7 @@ CREATE JOB jsb_failing AFTER 1 HOUR AS $$INSERT INTO jsb_log VALUES (1, 'kept');
 statement error
 EXECUTE JOB jsb_failing;
 ----
-db error: ERROR: Table with name jsb_missing does not exist!
-Did you mean "jsb_log"?
+db error: ERROR: relation "jsb_missing" does not exist<slt:ignore>
 
 
 query
@@ -205,8 +204,7 @@ CREATE JOB jsb_atomic AFTER 1 HOUR AS $$BEGIN; INSERT INTO jsb_log VALUES (1, 'r
 statement error
 EXECUTE JOB jsb_atomic;
 ----
-db error: ERROR: Table with name jsb_missing does not exist!
-Did you mean "jsb_log"?
+db error: ERROR: relation "jsb_missing" does not exist<slt:ignore>
 
 
 query
@@ -265,7 +263,7 @@ DROP TABLE jsb_d;
 statement error
 EXECUTE JOB jsb_truncate_gone;
 ----
-db error: ERROR: Table with name jsb_d does not exist!<slt:ignore>
+db error: ERROR: relation "jsb_d" does not exist<slt:ignore>
 
 
 statement ok
@@ -291,21 +289,34 @@ statement ok
 DROP TABLE jsb_c;
 
 
-statement error
+statement ok
 CREATE JOB jsb_bare AFTER 1 HOUR AS TRUNCATE jsb_a, jsb_b;
-----
-db error: ERROR: CREATE JOB body cannot be a statement that runs as several statements, unless it is quoted: AS $$ ... $$
 
 
 statement ok
-CREATE JOB jsb_single AFTER 1 HOUR AS $$ select 1; $$;
+EXECUTE JOB jsb_bare;
+
+
+query
+SELECT body, replace(sql, current_database() || '.', '') AS sql FROM sdb_jobs() WHERE database_name = current_database() AND job_name = 'jsb_bare';
+----
+body	sql
+TRUNCATE jsb_a, jsb_b	CREATE JOB public.jsb_bare AFTER INTERVAL '01:00:00' AS TRUNCATE jsb_a, jsb_b;
+
+
+statement ok
+DROP JOB jsb_bare;
+
+
+statement ok
+CREATE JOB jsb_single AFTER 1 HOUR AS $$select 1;$$;
 
 
 query
 SELECT body, replace(sql, current_database() || '.', '') AS sql FROM sdb_jobs() WHERE database_name = current_database() AND job_name = 'jsb_single';
 ----
 body	sql
-SELECT 1	CREATE JOB public.jsb_single AFTER INTERVAL '01:00:00' AS SELECT 1;
+select 1;	CREATE JOB public.jsb_single AFTER INTERVAL '01:00:00' AS 'select 1;';
 
 
 statement error
@@ -327,7 +338,7 @@ db error: ERROR: syntax error at or near "2"
 
 
 statement error
-CREATE JOB jsb_commit AFTER 1 HOUR AS $$COMMIT$$;
+CREATE JOB jsb_commit AFTER 1 HOUR AS COMMIT;
 ----
 db error: ERROR: CREATE JOB body cannot be a transaction statement
 
@@ -412,7 +423,7 @@ query
 SELECT body FROM sdb_jobs() WHERE database_name = current_database() AND job_name = 'jsb_single';
 ----
 body
-SELECT 1
+select 1;
 
 
 statement ok
@@ -476,7 +487,7 @@ query
 SELECT trim(replace(body, chr(10), ' ')) AS body FROM sdb_jobs() WHERE database_name = current_database() AND job_name = 'jsb_commented';
 ----
 body
-INSERT INTO jsb_log VALUES (40, 'commented'); /* the second step */ INSERT INTO jsb_log VALUES (41, 'commented');
+-- the first step INSERT INTO jsb_log VALUES (40, 'commented'); /* the second step */ INSERT INTO jsb_log VALUES (41, 'commented');
 
 
 statement ok

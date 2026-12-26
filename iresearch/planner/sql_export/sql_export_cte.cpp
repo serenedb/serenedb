@@ -1,6 +1,5 @@
 #include "iresearch/planner/sql_export/logical_plan_sql_exporter_internal.hpp"
 #include "iresearch/planner/logical_plan_sql_exporter.hpp"
-#include "iresearch/main/settings.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/parser/query_node/recursive_cte_node.hpp"
 #include "iresearch/planner/operator/logical_recursive_cte.hpp"
@@ -81,11 +80,7 @@ LogicalPlanSQLExportResult LogicalCTERef::ToSQL(LogicalPlanSQLExportContext &exp
 std::unique_ptr<SelectNode> LogicalPlanSQLExportContext::CreateNamedSource(const Identifier &name,
                                                                       const std::vector<LogicalPlanSQLExportField> &fields,
                                                                       bool recurring) {
-	auto table = std::make_unique<BaseTableRef>();
-	table->SetTable(name);
-	if (recurring) {
-		table->SetQualifiedName(Identifier(), Identifier("recurring"), name);
-	}
+	auto table = std::make_unique<BaseTableRef>(recurring ? QualifiedName("recurring", name) : QualifiedName(name));
 	table->alias = NextRelationAlias();
 	auto select = std::make_unique<SelectNode>();
 	for (idx_t i = 0; i < fields.size(); i++) {
@@ -144,7 +139,6 @@ LogicalPlanSQLExportResult LogicalRecursiveCTE::ExportSQLDefinition(LogicalPlanS
 		query->aliases.push_back(LogicalPlanSQLExportHelpers::FieldIdentifier(i));
 	}
 	BoundExpressionSQLExportContext key_context;
-	key_context.client_context = &export_context.GetClientContext();
 	key_context.resolve_binding = [&](const ColumnBinding &binding) -> std::optional<ResolvedSQLColumnReference> {
 		if (binding.table_index != cte.table_index || binding.column_index.GetIndex() >= cte.internal_types.size()) {
 			return {};
@@ -227,8 +221,7 @@ LogicalPlanSQLExportContext::ExportNamedProducer(LogicalOperator &op, const Logi
 LogicalPlanSQLExportResult LogicalRecursiveCTE::ToSQL(LogicalPlanSQLExportContext &export_context,
                                                       const LogicalPlanVerificationPath &path) {
 	auto &cte = *this;
-	if (Optimizer::OptimizerDisabled(export_context.GetClientContext(), OptimizerType::CTE_INLINING) ||
-	    Settings::Get<DebugDisableOptimizerSetting>(export_context.GetClientContext())) {
+	if (Optimizer::OptimizerDisabled(export_context.GetClientContext(), OptimizerType::CTE_INLINING)) {
 		return LogicalPlanSQLExportResult::Failure({LogicalPlanSQLExportHelpers::PlanUnsupportedFeature(
 		    path, "recursive_cte_materialization",
 		    "The SQL wrapper requires CTE inlining to preserve recursive evaluation")});

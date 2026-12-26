@@ -8,7 +8,6 @@
 
 #pragma once
 
-#include "iresearch/common/limits.hpp"
 #include "iresearch/parser/group_by_node.hpp"
 #include "iresearch/parser/result_modifier.hpp"
 #include "iresearch/planner/bound_statement.hpp"
@@ -109,8 +108,11 @@ public:
 		return expression;
 	}
 
+	BoundLimitNode Copy() const {
+		return {type, constant_integer, constant_percentage, expression ? expression->Copy() : nullptr};
+	}
+
 	void Serialize(Serializer &serializer) const;
-	static BoundLimitNode Deserialize(Deserializer &deserializer);
 
 private:
 	LimitNodeType type = LimitNodeType::UNSET;

@@ -28,6 +28,7 @@
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/types/vector_cache.hpp"
 #include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/icu/icu-datefunc.hpp"
 #include "iresearch/optimizer/bucket_composition.hpp"
 #include "iresearch/optimizer/expression_rewriter.hpp"
 #include "iresearch/planner/expression/bound_between_expression.hpp"
@@ -41,6 +42,7 @@
 
 #include <cmath>
 #include <cstring>
+#include <numeric>
 
 namespace duckdb {
 
@@ -62,11 +64,11 @@ struct Domain {
 	static int64_t DoubleKey(double value) {
 		int64_t bits;
 		memcpy(&bits, &value, sizeof(bits));
-		return bits < 0 ? bits ^ NumericLimits<int64_t>::Maximum() : bits;
+		return bits < 0 ? bits ^ std::numeric_limits<int64_t>::max() : bits;
 	}
 
 	static double KeyDouble(int64_t key) {
-		const int64_t bits = key < 0 ? key ^ NumericLimits<int64_t>::Maximum() : key;
+		const int64_t bits = key < 0 ? key ^ std::numeric_limits<int64_t>::max() : key;
 		double value;
 		memcpy(&value, &bits, sizeof(value));
 		return value;
@@ -135,26 +137,32 @@ struct MonotoneFunction {
 	idx_t min_arguments;
 	idx_t max_arguments;
 	InfinityRule infinity;
+	bool counts_years = false;
 };
 
 constexpr MonotoneFunction MONOTONE_FUNCTIONS[] = {
-    {"date_trunc", 1, 2, NumericLimits<idx_t>::Maximum(), InfinityRule::PRESERVED},
-    {"datetrunc", 1, 2, NumericLimits<idx_t>::Maximum(), InfinityRule::PRESERVED},
-    {"date_bin", 1, 2, NumericLimits<idx_t>::Maximum(), InfinityRule::PRESERVED},
+    {"date_trunc", 1, 2, std::numeric_limits<idx_t>::max(), InfinityRule::PRESERVED},
+    {"datetrunc", 1, 2, std::numeric_limits<idx_t>::max(), InfinityRule::PRESERVED},
+    {"date_bin", 1, 2, std::numeric_limits<idx_t>::max(), InfinityRule::PRESERVED},
     {"time_bucket", 1, 2, 4, InfinityRule::PRESERVED},
     {"last_day", 0, 1, 1, InfinityRule::NULLED},
     {"epoch", 0, 1, 1, InfinityRule::NULLED},
     {"epoch_ms", 0, 1, 1, InfinityRule::NULLED},
     {"epoch_us", 0, 1, 1, InfinityRule::NULLED},
     {"epoch_ns", 0, 1, 1, InfinityRule::NULLED},
-    {"year", 0, 1, 1, InfinityRule::NULLED},
-    {"isoyear", 0, 1, 1, InfinityRule::NULLED},
-    {"decade", 0, 1, 1, InfinityRule::NULLED},
-    {"century", 0, 1, 1, InfinityRule::NULLED},
-    {"millennium", 0, 1, 1, InfinityRule::NULLED},
+    {"year", 0, 1, 1, InfinityRule::NULLED, true},
+    {"isoyear", 0, 1, 1, InfinityRule::NULLED, true},
+    {"decade", 0, 1, 1, InfinityRule::NULLED, true},
+    {"century", 0, 1, 1, InfinityRule::NULLED, true},
+    {"millennium", 0, 1, 1, InfinityRule::NULLED, true},
 };
 
-bool MonotoneDatePart(const Expression &part) {
+bool IsGregorian(const BoundFunctionExpression &func, const Expression &input) {
+	return input.GetReturnType().id() != LogicalTypeId::TIMESTAMP_TZ ||
+	       func.BindInfo()->Cast<ICUDateFunc::BindData>().IsGregorian();
+}
+
+bool MonotoneDatePart(const Expression &part, bool gregorian) {
 	if (part.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
 		return false;
 	}
@@ -172,6 +180,7 @@ bool MonotoneDatePart(const Expression &part) {
 	case DatePartSpecifier::DECADE:
 	case DatePartSpecifier::CENTURY:
 	case DatePartSpecifier::MILLENNIUM:
+		return gregorian;
 	case DatePartSpecifier::EPOCH:
 		return true;
 	default:
@@ -269,11 +278,14 @@ optional_idx StepInput(const Expression &expr, InfinityRule &infinity, bool &fol
 		    !OthersFoldable(children, monotone->input_index)) {
 			return optional_idx();
 		}
+		if (monotone->counts_years && !IsGregorian(func, *children[monotone->input_index])) {
+			return optional_idx();
+		}
 		infinity = monotone->infinity;
 		return function_step(optional_idx(monotone->input_index));
 	}
 	if (NameIn(name, {"date_part", "datepart"})) {
-		if (children.size() != 2 || !MonotoneDatePart(*children[0])) {
+		if (children.size() != 2 || !MonotoneDatePart(*children[0], IsGregorian(func, *children[1]))) {
 			return optional_idx();
 		}
 		infinity = InfinityRule::NULLED;
@@ -493,8 +505,8 @@ bool ZoneMonotone(ClientContext &context, Evaluator &evaluator, const Domain &do
 	if (!MonotonePredicateRule::zone_transitions) {
 		return false;
 	}
-	int64_t from = NumericLimits<int64_t>::Maximum();
-	int64_t to = NumericLimits<int64_t>::Minimum();
+	int64_t from = std::numeric_limits<int64_t>::max();
+	int64_t to = std::numeric_limits<int64_t>::min();
 	for (auto boundary : {bounds.lower, bounds.upper}) {
 		if (!boundary.found) {
 			continue;
@@ -506,8 +518,8 @@ bool ZoneMonotone(ClientContext &context, Evaluator &evaluator, const Domain &do
 		return true;
 	}
 	std::vector<int64_t> transitions;
-	if (!MonotonePredicateRule::zone_transitions(context, from - TRANSITION_MARGIN, to + TRANSITION_MARGIN,
-	                                             transitions)) {
+	if (!MonotonePredicateRule::zone_transitions(context, std::saturating_sub(from, TRANSITION_MARGIN),
+	                                             std::saturating_add(to, TRANSITION_MARGIN), transitions)) {
 		return false;
 	}
 	std::vector<int64_t> keys;

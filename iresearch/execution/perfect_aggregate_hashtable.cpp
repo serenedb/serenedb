@@ -12,6 +12,7 @@
 #include "iresearch/execution/perfect_aggregate_hashtable.hpp"
 
 #include <algorithm>
+#include <limits>
 
 #include "iresearch/common/clustered_aggregate.hpp"
 #include "iresearch/common/numeric_utils.hpp"
@@ -86,46 +87,146 @@ using GroupAxis =
               PhysicalType::INT64, PhysicalType::UINT8, PhysicalType::UINT16,
               PhysicalType::UINT32, PhysicalType::UINT64>;
 
+constexpr auto kRightBelow = std::numeric_limits<uintptr_t>::max();
+
 template<bool kFirst, typename T>
-uintptr_t AddColumn(const UnifiedVectorFormat& column, const Value& min,
-                    idx_t bits, idx_t count, uintptr_t* groups) {
-  const auto* data = UnifiedVectorFormat::GetData<T>(column);
-  const auto lowest = static_cast<uintptr_t>(min.GetValueUnsafe<T>());
-  uintptr_t seen = 0;
-  const auto group_of = [&](T value) IRS_FORCE_INLINE {
-    const auto offset = static_cast<uintptr_t>(value) - lowest;
-    seen |= offset | (offset + 1);
-    return offset + 1;
-  };
-  const auto add = [&](idx_t row, uintptr_t group) IRS_FORCE_INLINE {
-    groups[row] = kFirst ? group : (groups[row] << bits) + group;
-  };
-  if (column.validity.CanHaveNull()) {
-    for (idx_t i = 0; i < count; i++) {
-      const auto index = column.sel->get_index(i);
-      add(i, column.validity.RowIsValid(index) ? group_of(data[index]) : 0);
-    }
-  } else if (!column.sel->IsSet()) {
-    for (idx_t i = 0; i < count; i++) {
-      add(i, group_of(data[i]));
-    }
-  } else {
-    for (idx_t i = 0; i < count; i++) {
-      add(i, group_of(data[column.sel->get_index(i)]));
+class GroupNumbers {
+ public:
+  GroupNumbers(T min, idx_t bits, uintptr_t* groups)
+    : _groups{groups}, _bits{bits}, _min{min}, _low{min}, _high{min} {}
+
+  void Add(const T* values, idx_t from, idx_t count) {
+    auto* groups = _groups + from;
+    const auto bits = _bits;
+    const auto below = Below();
+    if constexpr (sizeof(T) == sizeof(uintptr_t)) {
+      uintptr_t seen = 0;
+      for (idx_t i = 0; i < count; i++) {
+        const auto group = static_cast<uintptr_t>(values[i]) - below;
+        seen |= group | (group - 1);
+        Join(groups[i], bits, group);
+      }
+      _seen |= seen;
+    } else {
+      auto low = _low;
+      auto high = _high;
+      for (idx_t i = 0; i < count; i++) {
+        low = std::min(low, values[i]);
+        high = std::max(high, values[i]);
+      }
+      _low = low;
+      _high = high;
+      for (idx_t i = 0; i < count; i++) {
+        Join(groups[i], bits, static_cast<uintptr_t>(values[i]) - below);
+      }
     }
   }
-  return seen;
+
+  void Add(const T* values, validity_t valid, idx_t from, idx_t count) {
+    auto* groups = _groups + from;
+    const auto bits = _bits;
+    const auto below = Below();
+    uintptr_t seen = 0;
+    for (idx_t i = 0; i < count; i++) {
+      const auto keep = uintptr_t{0} - (valid >> i & 1);
+      const auto offset =
+        (static_cast<uintptr_t>(values[i]) - below - 1) & keep;
+      const auto group = offset - keep;
+      seen |= offset | group;
+      Join(groups[i], bits, group);
+    }
+    _seen |= seen;
+  }
+
+  bool Outside() const {
+    const auto below = Below();
+    return ((_seen | (static_cast<uintptr_t>(_low) - below - 1) |
+             (static_cast<uintptr_t>(_high) - below)) >>
+            _bits) != 0;
+  }
+
+ private:
+  uintptr_t Below() const { return static_cast<uintptr_t>(_min) - 1; }
+
+  static IRS_FORCE_INLINE void Join(uintptr_t& groups, idx_t bits,
+                                    uintptr_t group) {
+    groups = kFirst ? group : (groups << bits) + group;
+  }
+
+  uintptr_t* _groups;
+  uintptr_t _seen = 0;
+  idx_t _bits;
+  T _min;
+  T _low;
+  T _high;
+};
+
+template<bool kFirst, typename T>
+bool AddColumn(const UnifiedVectorFormat& column, const Value& min, idx_t bits,
+               idx_t count, uintptr_t* groups) {
+  GroupNumbers<kFirst, T> numbers{min.GetValueUnsafe<T>(), bits, groups};
+  const auto* data = UnifiedVectorFormat::GetData<T>(column);
+  const auto* sel = column.sel->data();
+  const auto& validity = column.validity;
+  const bool nullable = validity.CanHaveNull();
+  if (!sel && !nullable) {
+    numbers.Add(data, 0, count);
+    return numbers.Outside();
+  }
+  const idx_t step =
+    nullable ? ValidityMask::BITS_PER_VALUE : STANDARD_VECTOR_SIZE;
+  T picked[STANDARD_VECTOR_SIZE];
+  for (idx_t from = 0; from < count; from += step) {
+    const auto rows = std::min(step, count - from);
+    const auto* values = data + from;
+    if (sel) {
+      for (idx_t i = 0; i < rows; i++) {
+        picked[i] = data[sel[from + i]];
+      }
+      values = picked;
+    }
+    if (!nullable) {
+      numbers.Add(values, from, rows);
+      continue;
+    }
+    const auto every = ~validity_t{0} >> (ValidityMask::BITS_PER_VALUE - rows);
+    auto valid = validity_t{0};
+    if (sel) {
+      for (idx_t i = 0; i < rows; i++) {
+        valid |= validity_t{validity.RowIsValidUnsafe(sel[from + i])} << i;
+      }
+    } else {
+      valid = validity.GetValidityEntry(from / step) & every;
+    }
+    if (valid == every) {
+      numbers.Add(values, from, rows);
+    } else {
+      numbers.Add(values, valid, from, rows);
+    }
+  }
+  return numbers.Outside();
 }
 
 template<bool kFirst>
-uintptr_t AddColumn(const Vector& column, const Value& min, idx_t bits,
-                    idx_t count, uintptr_t* groups) {
+bool AddColumn(const Vector& column, const Value& min, idx_t bits, idx_t count,
+               uintptr_t* groups) {
   UnifiedVectorFormat format;
   column.ToUnifiedFormat(format);
   return irs::Resolve<GroupAxis>(
     column.GetType().InternalType(), [&]<typename T> {
       return AddColumn<kFirst, T>(format, min, bits, count, groups);
     });
+}
+
+[[noreturn]] IRS_NO_INLINE void ThrowOutside(uintptr_t group, idx_t groups) {
+  throw InvalidInputException(
+    "Perfect hash aggregate: aggregate group %llu exceeded total groups "
+    "%llu. This "
+    "likely means that the statistics in your data source are corrupt.\n* "
+    "PRAGMA "
+    "disable_optimizer to disable optimizations that rely on correct "
+    "statistics",
+    group, groups);
 }
 
 }  // namespace
@@ -136,21 +237,15 @@ void PerfectAggregateHashTable::FindGroupIds(DataChunk& groups, idx_t count) {
   for (idx_t i = 0; i < groups.ColumnCount(); i++) {
     const auto& column = groups.data[i];
     const auto bits = required_bits[i];
-    const auto seen =
+    const bool wrong =
       i == 0 ? AddColumn<true>(column, group_minima[i], bits, count, ids)
              : AddColumn<false>(column, group_minima[i], bits, count, ids);
-    if (seen >> bits) [[unlikely]] {
+    if (wrong) [[unlikely]] {
       AddColumn<true>(column, group_minima[i], bits, count, ids);
       const auto* outside = std::find_if(
         ids, ids + count, [&](uintptr_t group) { return group >> bits; });
-      throw InvalidInputException(
-        "Perfect hash aggregate: aggregate group %llu exceeded total groups "
-        "%llu. This "
-        "likely means that the statistics in your data source are corrupt.\n* "
-        "PRAGMA "
-        "disable_optimizer to disable optimizations that rely on correct "
-        "statistics",
-        outside == ids + count ? seen : *outside, idx_t{1} << bits);
+      ThrowOutside(outside == ids + count ? kRightBelow : *outside,
+                   idx_t{1} << bits);
     }
   }
 }
@@ -183,15 +278,14 @@ bool PerfectAggregateHashTable::FindDictionaryStates(const Vector& group) {
     dictionary_addresses.assign(entries, 0);
     dictionary_groups.resize(entries);
     const auto& values = DictionaryVector::Child(group);
-    const auto seen = AddColumn<true>(values, group_minima[0], required_bits[0],
-                                      entries, dictionary_groups.data());
-    if (seen >> required_bits[0]) {
+    if (AddColumn<true>(values, group_minima[0], required_bits[0], entries,
+                        dictionary_groups.data())) {
       UnifiedVectorFormat format;
       values.ToUnifiedFormat(format);
       for (idx_t entry = 0; entry < entries; entry++) {
         if (!dictionary_groups[entry] &&
             format.validity.RowIsValid(format.sel->get_index(entry))) {
-          dictionary_groups[entry] = total_groups;
+          dictionary_groups[entry] = kRightBelow;
         }
       }
     }
@@ -208,9 +302,9 @@ bool PerfectAggregateHashTable::FindDictionaryStates(const Vector& group) {
   for (idx_t row = 0; row < count; row++) {
     const auto entry = offsets.get_index(row);
     if (!entry_addresses[entry]) [[unlikely]] {
-      if (entry_groups[entry] >= total_groups) {
+      if (entry_groups[entry] >= total_groups) [[unlikely]] {
         InitializeNewStates(new_count);
-        return false;
+        ThrowOutside(entry_groups[entry], total_groups);
       }
       entry_addresses[entry] =
         uintptr_t(SetGroup(entry_groups[entry], new_states, new_count));

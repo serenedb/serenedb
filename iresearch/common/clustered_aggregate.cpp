@@ -203,8 +203,19 @@ bool ClusteredAggr::TryClustered(const uint64_t* group_ids, sel_t count,
     return st.tab[hash] = s;
   };
 
+  auto take_run = [&](SlotTab& st, Slot& cur, uint64_t gid, sel_t pos, sel_t hi)
+                    IRS_FORCE_INLINE {
+                      const auto first = pos;
+                      auto* out = st.slice + cur.val.bitfields.cursor;
+                      do {
+                        *out++ = pos++;
+                      } while (pos < hi && (group_ids[pos] & GID_MASK) == gid);
+                      cur.val.i64 += pos - first;
+                      return pos;
+                    };
+
   auto mixed_loop = [&](SlotTab& st, Slot cur, sel_t lo, sel_t hi) {
-    for (sel_t pos = lo; pos < hi; pos++) {
+    for (sel_t pos = lo; pos < hi;) {
       uint64_t gid = group_ids[pos] & GID_MASK;
       if (cur.val.bitfields.gid != gid) [[unlikely]] {  // no sequential match?
         flush(st, cur);                                 // flush previous list
@@ -213,8 +224,7 @@ bool ClusteredAggr::TryClustered(const uint64_t* group_ids, sel_t count,
                 ? s  // hot key found
                 : new_run(st, gid, static_cast<uint64_t>(st.seq - st.slice));
       }
-      st.slice[cur.val.bitfields.cursor] = pos;
-      cur.val.i64++;
+      pos = take_run(st, cur, gid, pos, hi);
     }
     if (lo < hi) {
       flush(st, cur);
@@ -226,15 +236,14 @@ bool ClusteredAggr::TryClustered(const uint64_t* group_ids, sel_t count,
   // new_run so that the worst-case run count fits in the per-cursor HALF_VEC
   // budget even when every position is a transition.
   auto merge_loop = [&](SlotTab& st, Slot cur, sel_t lo, sel_t hi) {
-    for (sel_t pos = lo; pos < hi; pos++) {
+    for (sel_t pos = lo; pos < hi;) {
       uint64_t gid = group_ids[pos] & GID_MASK;
       if (cur.val.bitfields.gid != gid)
         [[unlikely]] {   // just check sequentially
         flush(st, cur);  // flush previous list
         cur = new_run(st, gid, static_cast<uint64_t>(st.seq - st.slice));
       }
-      st.slice[cur.val.bitfields.cursor] = pos;
-      cur.val.i64++;
+      pos = take_run(st, cur, gid, pos, hi);
     }
     if (lo < hi) {
       flush(st, cur);

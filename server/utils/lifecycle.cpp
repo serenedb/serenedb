@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "server/utils/lifecycle.h"
+#include "server/utils/lifecycle.hpp"
 
 #ifdef __APPLE__
 #include <fcntl.h>

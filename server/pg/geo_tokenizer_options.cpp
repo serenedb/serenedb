@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/geo_tokenizer_options.h"
+#include "pg/geo_tokenizer_options.hpp"
 
 #include <iresearch/analysis/geo_tokenizer.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>

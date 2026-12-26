@@ -59,8 +59,8 @@
 #include <type_traits>
 #include <utility>
 
-#include "connector/functions/ts_query_codec.h"
-#include "pg/catalog/functions/pg_catalog/regproc.h"
+#include "connector/functions/ts_query_codec.hpp"
+#include "pg/catalog/functions/pg_catalog/regproc.hpp"
 
 namespace irs::pg {
 

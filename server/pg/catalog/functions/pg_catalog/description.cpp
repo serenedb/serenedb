@@ -24,13 +24,13 @@
 #include <optional>
 #include <string_view>
 
-#include "catalog/builtin.h"
-#include "catalog/kind.h"
-#include "pg/catalog/functions/functions.h"
-#include "pg/catalog/oids.h"
-#include "pg/catalog/utils/columns.h"
-#include "pg/catalog/utils/comments.h"
-#include "pg/catalog/utils/lookup.h"
+#include "catalog/builtin.hpp"
+#include "catalog/kind.hpp"
+#include "pg/catalog/functions/functions.hpp"
+#include "pg/catalog/oids.hpp"
+#include "pg/catalog/utils/columns.hpp"
+#include "pg/catalog/utils/comments.hpp"
+#include "pg/catalog/utils/lookup.hpp"
 
 using sdb::catalog::Kind;
 using sdb::catalog::NameSet;

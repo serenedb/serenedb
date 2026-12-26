@@ -98,7 +98,8 @@ IndexColumnsClause PEGTransformerFactory::TransformIncludeClause(
 ParsedIndexKey PEGTransformerFactory::TransformIncludedColumn(
   PEGTransformer& transformer, const Identifier& column,
   std::optional<OpclassClause> opclass) {
-  ParsedIndexKey key{.expression = std::make_unique<ColumnRefExpression>(column)};
+  ParsedIndexKey key{.expression =
+                       std::make_unique<ColumnRefExpression>(column)};
   if (opclass) {
     key.opclass = std::move(opclass->name);
     key.options = std::move(opclass->options);
@@ -144,9 +145,8 @@ OpclassClause PEGTransformerFactory::TransformIndexOpclass(
 ParsedOptions PEGTransformerFactory::TransformIndexOpclassOptions(
   PEGTransformer& transformer,
   std::optional<std::vector<OptionClause>> options) {
-  return options
-           ? TransformRelOptionList(transformer, std::move(*options))
-           : ParsedOptions{};
+  return options ? TransformRelOptionList(transformer, std::move(*options))
+                 : ParsedOptions{};
 }
 
 OptionClause PEGTransformerFactory::TransformIndexOpclassOption(
@@ -219,8 +219,8 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformDefArgKeyword(
 }
 
 std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformDefArgStringLiteral(
-  PEGTransformer& transformer, std::string literal) {
+PEGTransformerFactory::TransformDefArgStringLiteral(PEGTransformer& transformer,
+                                                    std::string literal) {
   return ConstantExpression::String(std::move(literal));
 }
 

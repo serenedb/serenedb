@@ -91,12 +91,6 @@ idx_t WrapScalarInto(std::vector<char> &buffer, const char *json, idx_t len) {
 	return WrapJSONScalar(buffer.data(), json, len);
 }
 
-std::string JsonStringText(const string_t &text) {
-	JSONStringWriter writer(JSONCommon::WRITE_FLAG);
-	writer.String(text.AsView());
-	return JSONCommon::Truncate(writer.View(), 50);
-}
-
 } // namespace
 
 std::string JsonObjectErrorMessage(JsonObjectError error, std::string_view object, std::string_view key) {
@@ -1343,23 +1337,16 @@ bool JsonDirectDecoder::FinishGeometry(idx_t id, idx_t count) {
 	auto strings = FlatVector::GetData<string_t>(*state.strings);
 	auto &string_validity = FlatVector::Validity(*state.strings);
 	auto results = reinterpret_cast<string_t *>(state.data);
+	auto &heap = StringVector::GetStringHeap(*state.target);
+	std::string error;
 	bool success = true;
 	for (idx_t i = 0; i < count; i++) {
 		if (!string_validity.RowIsValid(i)) {
 			continue;
 		}
-		std::string error;
-		try {
-			if (Geometry::FromString(strings[i], results[i], *state.target, true)) {
-				state.validity->SetValid(i);
-				continue;
-			}
-		} catch (const InvalidInputException &ex) {
-			ErrorData error_data(ex);
-			error = error_data.RawMessage();
-		}
-		if (error.empty()) {
-			error = CastStringExceptionText(JsonStringText(strings[i]), "GEOMETRY");
+		if (Geometry::TryFromString(strings[i], results[i], heap, error)) {
+			state.validity->SetValid(i);
+			continue;
 		}
 		state.validity->SetInvalid(i);
 		if (success && options.strict_cast) {

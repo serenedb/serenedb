@@ -14,6 +14,7 @@ CREATE TABLE sbx (
   ts TIMESTAMP,
   shard INTEGER,
   name TEXT,
+  owner TEXT,
   url TEXT USING COMPRESSION fsst,
   title TEXT USING COMPRESSION fsst,
   note TEXT USING COMPRESSION lz4,
@@ -24,7 +25,7 @@ CREATE TABLE sbx (
 # Eight row groups with several blocks of URLs each; the tenant changes inside row groups 2, 4 and 7. Titles are empty or missing in the first half, and not ASCII in the first quarter.
 statement ok
 INSERT INTO sbx
-SELECT i, i // 20000, DATE '2026-01-01' + (i // 8192)::INTEGER, TIMESTAMP '2026-01-01' + to_seconds(i * 10), i % 4, 'tenant ' || (i // 20000),
+SELECT i, i // 20000, DATE '2026-01-01' + (i // 8192)::INTEGER, TIMESTAMP '2026-01-01' + to_seconds(i * 10), i % 4, 'tenant ' || (i // 20000), 'the owner of tenant ' || (i // 20000),
        'https://example.com/' || md5(i::TEXT) || md5((i + 1)::TEXT) || md5((i + 2)::TEXT) || repeat('x', i % 23),
        CASE WHEN i < 16384 AND i % 5 = 0 THEN 'заголовок ' || i WHEN i < 32768 AND i % 11 = 0 THEN NULL WHEN i < 32768 AND i % 7 = 0 THEN ''
             ELSE 'title ' || i END,
@@ -319,6 +320,12 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
           Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
           Column Filter:
             Dynamic Column {Field: tenant; Check: optional: Dynamic Filter (tenant <= ?)}
+
+
+# The bounds of these keys are cut off and prove nothing, so the scan looks at the keys themselves.
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT owner, min(id), max(id), sum(octet_length(url)) FROM sbx GROUP BY owner;
+----
 
 
 # Neither the statistics nor a look at small blocks tell the groups of this key.

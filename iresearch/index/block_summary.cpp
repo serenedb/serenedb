@@ -55,24 +55,37 @@ bool HoldsOnlyNonEmpty(const duckdb::BaseStatistics& stats) {
 
 BlockSummary::BlockSummary(const SegmentView& segment,
                            const ColumnReader& column, const ScanColumn& output,
-                           Answer answer, const ColFilterChain& filters,
-                           GroupKeys& keys, SummaryCounts* counts)
-  : _segment{segment},
+                           Answer answer, GroupKeys& keys,
+                           SummaryCounts* counts)
+  : BlockChoice{column.DataBlocks().size()},
+    _segment{segment},
     _column{column},
     _output{output},
     _bounds{answer == Answer::Bounds},
-    _filters{filters},
     _keys{keys},
-    _counts{counts},
-    _reads(column.DataBlocks().size(), Read::Unknown) {}
+    _counts{counts} {}
+
+void BlockSummary::FinishBind(const ColFilterChain& filters) {
+  for (const auto& filter : filters.Cols()) {
+    if (filter.choice == this && KeepsNonEmpty(filter)) {
+      _keeps_non_empty = true;
+    } else {
+      _others.push_back({.column = &filter});
+    }
+  }
+}
 
 void BlockSummary::BeginUnit(uint64_t begin, uint64_t end) {
+  _unit_end = end;
+  if (begin == end) {
+    return;
+  }
   const CoveringBlocks blocks{&_column, begin, end};
   if (blocks.first.begin != begin) {
-    _reads[blocks.first.block] = Read::Rows;
+    reads[blocks.first.block] = BlockRead::Rows;
   }
   if (blocks.last.end != end) {
-    _reads[blocks.last.block] = Read::Rows;
+    reads[blocks.last.block] = BlockRead::Rows;
   }
   if (_counts) {
     _counts->blocks += blocks.Blocks().size();
@@ -83,100 +96,113 @@ BlockSource BlockSummary::Enter(size_t block) {
   const auto read = Decide(block, true);
   if (_counts && block >= _counted) {
     _counted = block + 1;
-    _counts->answered += read != Read::Rows;
+    _counts->answered += read != BlockRead::Rows;
   }
   return SourceOf(read);
 }
 
-BlockSummary::Read BlockSummary::Decide(size_t block, bool entered) {
-  auto& read = _reads[block];
-  if (read != Read::Unknown) {
-    return read;
+BlockRead BlockSummary::Decide(size_t block, bool entered) {
+  if (reads[block] != BlockRead::Unknown) {
+    return reads[block];
   }
+  const auto blocks = _column.DataBlocks();
   const auto begin = _column.DataBlockFirstRow(block);
   const auto end = _column.DataBlockFirstRow(block + 1);
+  const auto read = Allows(blocks[block]);
+  if (read == BlockRead::Rows) {
+    auto next = block + 1;
+    while (next != blocks.size() &&
+           _column.DataBlockFirstRow(next) < _unit_end &&
+           Allows(blocks[next]) == BlockRead::Rows) {
+      ++next;
+    }
+    return Reject(block, _column.DataBlockFirstRow(next));
+  }
+  if (const auto row = FailsUntil(begin, end); row != 0) {
+    return Reject(block, row);
+  }
   const auto proof = _keys.OneGroup(begin, end);
   if (proof == GroupKeys::Proof::None) {
-    return read = Read::Rows;
+    return Reject(block, _keys.ProofEnd());
   }
-  const auto& meta = _column.DataBlocks()[block];
-  const auto passing = Passing(meta.statistics, begin, end);
   const auto* deleted = _segment.Deleted();
-  if (!Answers(meta, passing) ||
-      (deleted && deleted->CountInRange(begin, end) != 0)) {
-    return read = Read::Rows;
+  if (deleted && deleted->CountInRange(begin, end) != 0) {
+    return Reject(block, end);
   }
   if (proof == GroupKeys::Proof::Rows) {
     if (!entered && !_keys.InMemory(begin, end)) {
-      return Read::Rows;
+      return BlockRead::Rows;
+    }
+    if (!_keys.Pays(begin, end, Needs(blocks[block]))) {
+      return Reject(block, _keys.Resume());
     }
     if (!_keys.OneRun(begin, end)) {
-      return read = Read::Rows;
+      return Reject(block, end);
     }
   }
-  return read = passing;
+  return reads[block] = read;
 }
 
-bool BlockSummary::Passes(const ColFilterChain::Col& filter, Passed& passed,
-                          uint64_t begin, uint64_t end) {
-  const auto& reader = *filter.reader;
-  if (filter.nested || end > reader.RowCount()) {
-    return false;
-  }
-  if (begin < passed.block.begin || begin >= passed.block.end) {
-    passed.block = reader.Locate(begin, passed.block);
-    passed.every_row = PassesEveryRow(filter, passed.block.block);
-  }
-  bool every_row = passed.every_row;
-  for (auto block = passed.block.block + 1;
-       every_row && reader.DataBlockFirstRow(block) < end; ++block) {
-    every_row = PassesEveryRow(filter, block);
-  }
-  return every_row;
-}
-
-BlockSummary::Read BlockSummary::Passing(const duckdb::BaseStatistics& stats,
-                                         uint64_t begin, uint64_t end) {
-  const auto filters = _filters.Cols();
-  _passed.resize(filters.size());
-  auto read = Read::Nothing;
-  for (size_t i = 0; i != filters.size(); ++i) {
-    const auto& filter = filters[i];
-    if (filter.choice == this && !_keeps_non_empty) {
-      _keeps_non_empty = KeepsNonEmpty(filter);
+BlockRead BlockSummary::Reject(size_t block, uint64_t until) {
+  until = std::min(until, _unit_end);
+  do {
+    if (reads[block] == BlockRead::Unknown) {
+      reads[block] = BlockRead::Rows;
     }
-    if (filter.choice == this && *_keeps_non_empty) {
-      if (!HoldsOnlyNonEmpty(stats)) {
-        read = Read::Survivors;
-      }
-    } else if (!Passes(filter, _passed[i], begin, end)) {
-      return Read::Rows;
-    }
-  }
-  return read;
+  } while (++block != reads.size() && _column.DataBlockFirstRow(block) < until);
+  return BlockRead::Rows;
 }
 
-bool BlockSummary::Answers(const ColumnBlockMeta& block, Read read) const {
+BlockRead BlockSummary::Allows(const ColumnBlockMeta& block) const {
   const auto& stats = block.statistics;
-  if (read == Read::Rows || !stats.CanHaveNoNull()) {
-    return false;
-  }
-  if (read == Read::Survivors) {
+  auto read = BlockRead::Nothing;
+  if (_keeps_non_empty && !HoldsOnlyNonEmpty(stats)) {
     const auto& codec = *block.codec;
     if (_bounds || _column.Patched() ||
         !codec.Functions(ColumnOutput::NonZeroLength).prefix_bytes ||
         codec.Functions(ColumnOutput::ByteLength).prefix_bytes) {
-      return false;
+      return BlockRead::Rows;
     }
+    read = BlockRead::Survivors;
   } else if (stats.CanHaveNull() ||
              (_bounds && _column.Patched() && !_output.Derived())) {
-    return false;
+    return BlockRead::Rows;
   }
-  return codecs::HoldRows(stats, _output, _bounds);
+  return stats.CanHaveNoNull() && codecs::HoldRows(stats, _output, _bounds)
+           ? read
+           : BlockRead::Rows;
 }
 
-BlockSource BlockSummary::SourceOf(Read read) const {
-  if (read == Read::Nothing) {
+uint64_t BlockSummary::FailsUntil(uint64_t begin, uint64_t end) {
+  for (auto& [column, checked, passes] : _others) {
+    const auto& reader = *column->reader;
+    if (column->nested || end > reader.RowCount()) {
+      return _unit_end;
+    }
+    for (auto row = begin; row < end; row = checked.end) {
+      if (row < checked.begin || row >= checked.end) {
+        checked = reader.Locate(row, checked);
+        passes = PassesEveryRow(*column, checked.block);
+      }
+      if (!passes) {
+        return checked.end;
+      }
+    }
+  }
+  return 0;
+}
+
+duckdb::FileRange BlockSummary::Needs(const ColumnBlockMeta& block) const {
+  const auto output = _output.ForBlock(block.statistics).Output();
+  return {.offset = block.file_offset,
+          .size = block.codec->Functions(output).prefix_bytes
+                    ? std::min<uint64_t>(block.byte_size,
+                                         block.tuple_count * sizeof(uint32_t))
+                    : block.byte_size};
+}
+
+BlockSource BlockSummary::SourceOf(BlockRead read) const {
+  if (read == BlockRead::Nothing) {
     return {
       .column = _output,
       .functions =
@@ -184,7 +210,7 @@ BlockSource BlockSummary::SourceOf(Read read) const {
       .unread = true,
     };
   }
-  if (read == Read::Survivors) {
+  if (read == BlockRead::Survivors) {
     return {
       .column = ScanColumn{ColumnOutput::NonZeroLength},
       .functions = &codecs::NonEmptyStatisticsRows(),

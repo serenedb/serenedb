@@ -78,11 +78,11 @@ CREATE SECURE VIEW sbs_first AS SELECT tenant, url FROM sbs WHERE id < 30000;
 
 # Keys that repeat for more rows than a look at them remembers, and change inside their blocks.
 statement ok
-CREATE TABLE sbs_long (id INTEGER, part INTEGER, title TEXT USING COMPRESSION fsst, n INTEGER) WITH (compaction_interval = 0);
+CREATE TABLE sbs_long (id INTEGER, part INTEGER, title TEXT USING COMPRESSION fsst, n INTEGER, pair STRUCT(a INTEGER)) WITH (compaction_interval = 0);
 
 
 statement ok
-INSERT INTO sbs_long SELECT i, i // 90000, 'title ' || repeat('x', i % 40) || i, i % 1000 FROM range(300000) r(i) ORDER BY i;
+INSERT INTO sbs_long SELECT i, i // 90000, 'title ' || repeat('x', i % 40) || i, i % 1000, {'a': i % 3} FROM range(300000) r(i) ORDER BY i;
 
 
 statement ok
@@ -438,6 +438,17 @@ part	s	hi	first	last	n	c
 1	2825000	51	90000	179999	999	90000
 2	2835000	51	180000	269999	999	90000
 3	945000	51	270000	299999	999	30000
+
+
+query
+SELECT part, sum(octet_length(title)) AS s, min(id) AS first, count(*) AS c
+FROM sbs_long WHERE pair.a = 1 AND title <> '' GROUP BY part ORDER BY part;
+----
+part	s	first	c
+0	911298	1	30000
+1	941667	90001	30000
+2	945000	180001	30000
+3	315000	270001	10000
 
 
 query

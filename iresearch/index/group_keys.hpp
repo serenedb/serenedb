@@ -46,8 +46,10 @@ class GroupKeys {
   ~GroupKeys();
 
   Proof OneGroup(uint64_t begin, uint64_t end);
-  bool HoldsProofs(uint64_t begin, uint64_t end);
+  uint64_t ProofEnd() const noexcept { return _proof_end; }
   bool InMemory(uint64_t begin, uint64_t end) const;
+  bool Pays(uint64_t begin, uint64_t end, const duckdb::FileRange& block) const;
+  uint64_t Resume() const noexcept { return _read + _vain; }
   bool OneRun(uint64_t begin, uint64_t end);
 
  private:
@@ -69,6 +71,7 @@ class GroupKeys {
   };
 
   Proof Prove(uint64_t begin, uint64_t end) const;
+  bool ChangesInside(uint64_t begin, uint64_t end) const;
   Run Look(uint64_t begin, uint64_t end);
   void ReadRows(uint64_t end);
 
@@ -77,12 +80,15 @@ class GroupKeys {
   duckdb::ClientContext& _context;
   std::vector<const ColumnReader*> _columns;
   std::vector<BlockWindow> _blocks;
+  uint64_t _row_bytes = 0;
+  uint64_t _proof_end = 0;
   containers::FlatHashMap<uint64_t, Proof> _proofs;
   containers::FlatHashMap<uint64_t, Run> _looks;
   std::unique_ptr<Rows> _rows;
   std::vector<Window> _windows;
   uint64_t _first = 0;
   uint64_t _read = 0;
+  uint64_t _vain = STANDARD_VECTOR_SIZE;
 };
 
 }  // namespace irs

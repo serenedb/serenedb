@@ -225,11 +225,6 @@ class ColFilterChain {
   bool AttachOutputSlot(irs::field_id field, duckdb::idx_t slot,
                         const irs::ScanColumn& output,
                         irs::BlockChoice* choice = nullptr);
-  void UseChoices(bool use) noexcept {
-    for (auto& c : _cols) {
-      c.scan.choice = use ? c.choice : nullptr;
-    }
-  }
   // Allocates the private scratches of filter-only columns; call once after
   // every AttachOutputSlot.
   void FinishBind();

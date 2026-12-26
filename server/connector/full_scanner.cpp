@@ -96,7 +96,7 @@ FullScanner::FullScanner(
         holds_statistics(column_reader, projection.type)) {
       summary =
         &_summaries.emplace_back(segment, *column_reader, projection.output,
-                                 projection.answer, _filters, *_keys, counts);
+                                 projection.answer, *_keys, counts);
     }
     // A projected column that is also a filter column materializes as part of
     // its filter step (decode once into this slot, then Slice) -- record the
@@ -124,25 +124,12 @@ FullScanner::FullScanner(
                      : column_reader->InitScan(*_ctx));
     b.state->column = projection.output;
     b.state->read_share = read_share;
-    b.choice = summary;
+    b.state->choice = summary;
   }
 
   _filters.FinishBind();
-}
-
-void FullScanner::BeginUnit(uint64_t begin, uint64_t end) {
-  if (_summaries.empty() || begin == end) {
-    return;
-  }
-  const bool choose = _keys->HoldsProofs(begin, end);
   for (auto& summary : _summaries) {
-    summary.BeginUnit(begin, end);
-  }
-  _filters.UseChoices(choose);
-  for (auto& b : _bound) {
-    if (b.choice) {
-      b.state->choice = choose ? b.choice : nullptr;
-    }
+    summary.FinishBind(_filters);
   }
 }
 

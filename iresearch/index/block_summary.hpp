@@ -23,7 +23,6 @@
 #include <atomic>
 #include <cstdint>
 #include <iresearch/storage/statistics/base_statistics.hpp>
-#include <optional>
 #include <vector>
 
 #include "iresearch/formats/column/column_reader.hpp"
@@ -42,8 +41,7 @@ struct SummaryCounts {
 class BlockSummary final : public BlockChoice {
  public:
   BlockSummary(const SegmentView& segment, const ColumnReader& column,
-               const ScanColumn& output, Answer answer,
-               const ColFilterChain& filters, GroupKeys& keys,
+               const ScanColumn& output, Answer answer, GroupKeys& keys,
                SummaryCounts* counts);
 
   BlockSource Expect(size_t block) final {
@@ -51,39 +49,32 @@ class BlockSummary final : public BlockChoice {
   }
   BlockSource Enter(size_t block) final;
 
+  void FinishBind(const ColFilterChain& filters);
   void BeginUnit(uint64_t begin, uint64_t end);
 
  private:
-  enum class Read : uint8_t {
-    Unknown,
-    Rows,
-    Survivors,
-    Nothing,
+  struct Filter {
+    const ColFilterChain::Col* column = nullptr;
+    BlockWindow checked;
+    bool passes = false;
   };
 
-  struct Passed {
-    BlockWindow block;
-    bool every_row = false;
-  };
-
-  Read Decide(size_t block, bool entered);
-  Read Passing(const duckdb::BaseStatistics& stats, uint64_t begin,
-               uint64_t end);
-  static bool Passes(const ColFilterChain::Col& filter, Passed& passed,
-                     uint64_t begin, uint64_t end);
-  bool Answers(const ColumnBlockMeta& block, Read read) const;
-  BlockSource SourceOf(Read read) const;
+  BlockRead Decide(size_t block, bool entered);
+  BlockRead Reject(size_t block, uint64_t until);
+  BlockRead Allows(const ColumnBlockMeta& block) const;
+  uint64_t FailsUntil(uint64_t begin, uint64_t end);
+  duckdb::FileRange Needs(const ColumnBlockMeta& block) const;
+  BlockSource SourceOf(BlockRead read) const;
 
   const SegmentView& _segment;
   const ColumnReader& _column;
   const ScanColumn _output;
   const bool _bounds;
-  const ColFilterChain& _filters;
   GroupKeys& _keys;
   SummaryCounts* const _counts;
-  std::vector<Read> _reads;
-  std::vector<Passed> _passed;
-  std::optional<bool> _keeps_non_empty;
+  std::vector<Filter> _others;
+  bool _keeps_non_empty = false;
+  uint64_t _unit_end = 0;
   size_t _counted = 0;
 };
 

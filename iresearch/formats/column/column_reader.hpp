@@ -126,11 +126,21 @@ struct BlockSource {
   bool unread = false;
 };
 
+enum class BlockRead : uint8_t {
+  Unknown,
+  Rows,
+  Survivors,
+  Nothing,
+};
+
 struct BlockChoice {
+  explicit BlockChoice(size_t blocks) : reads(blocks) {}
   virtual ~BlockChoice() = default;
 
   virtual BlockSource Expect(size_t block) = 0;
   virtual BlockSource Enter(size_t block) = 0;
+
+  std::vector<BlockRead> reads;
 };
 
 class ColumnReader {
@@ -488,11 +498,16 @@ class ColumnReader {
     const auto& m = _segments[block];
     return m.codec->Functions(column.ForBlock(m.statistics).Output());
   }
+  static bool Chooses(size_t block, const ScanState& s) noexcept {
+    return s.choice && s.choice->reads[block] != BlockRead::Rows;
+  }
   static BlockSource ExpectBlock(size_t block, const ScanState& s) {
-    return s.choice ? s.choice->Expect(block) : BlockSource{.column = s.column};
+    return Chooses(block, s) ? s.choice->Expect(block)
+                             : BlockSource{.column = s.column};
   }
   static BlockSource EnterBlock(size_t block, const ScanState& s) {
-    return s.choice ? s.choice->Enter(block) : BlockSource{.column = s.column};
+    return Chooses(block, s) ? s.choice->Enter(block)
+                             : BlockSource{.column = s.column};
   }
   const codecs::DecompressionFunction& Functions(size_t block,
                                                  const ScanState& s) const {

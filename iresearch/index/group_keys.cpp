@@ -30,6 +30,8 @@
 #include <iresearch/optimizer/statistics_propagator.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/storage/statistics/base_statistics.hpp>
+#include <iresearch/storage/statistics/numeric_stats.hpp>
+#include <iresearch/storage/statistics/string_stats.hpp>
 #include <limits>
 
 #include "iresearch/formats/column/covering_blocks.hpp"
@@ -41,6 +43,21 @@ namespace {
 bool OneValue(const duckdb::BaseStatistics& stats) {
   duckdb::Value value;
   return duckdb::StatisticsPropagator::TryInferConstantBounds(stats, value);
+}
+
+bool BoundsDiffer(const duckdb::BaseStatistics& stats) {
+  using duckdb::NumericStats;
+  using duckdb::StringStats;
+  switch (stats.GetStatsType()) {
+    case duckdb::StatisticsType::NUMERIC_STATS:
+      return NumericStats::HasMinMax(stats) &&
+             NumericStats::Min(stats) != NumericStats::Max(stats);
+    case duckdb::StatisticsType::STRING_STATS:
+      return StringStats::HasMinMax(stats) &&
+             StringStats::Min(stats) != StringStats::Max(stats);
+    default:
+      return false;
+  }
 }
 
 }  // namespace
@@ -56,6 +73,7 @@ GroupKeys::GroupKeys(const SegmentView& segment, const SummaryScope& scope,
   : _scope{scope}, _ctx{ctx}, _context{context}, _blocks(scope.keys.size()) {
   for (const auto& key : scope.keys) {
     _columns.push_back(segment.Column(key.field));
+    _row_bytes += duckdb::GetTypeIdSize(key.type.InternalType());
   }
 }
 
@@ -63,33 +81,38 @@ GroupKeys::~GroupKeys() = default;
 
 GroupKeys::Proof GroupKeys::OneGroup(uint64_t begin, uint64_t end) {
   uint64_t first = 0;
+  _proof_end = std::numeric_limits<uint64_t>::max();
   for (size_t i = 0; i != _columns.size(); ++i) {
     auto& block = _blocks[i];
     block = _columns[i]->Locate(begin, block);
-    if (block.end < end) {
-      return Prove(begin, end);
-    }
     first = std::max(first, block.begin);
+    _proof_end = std::min(_proof_end, block.end);
   }
-  const auto [known, added] = _proofs.try_emplace(first);
-  if (added) {
-    known->second = Prove(begin, end);
+  auto proof = Proof::None;
+  if (_proof_end < end) {
+    proof = Prove(begin, end);
+  } else {
+    const auto [known, added] = _proofs.try_emplace(first);
+    if (added) {
+      known->second = Prove(begin, end);
+    }
+    proof = known->second;
   }
-  return known->second;
+  return proof == Proof::Rows && _proof_end <= end && ChangesInside(begin, end)
+           ? Proof::None
+           : proof;
 }
 
-bool GroupKeys::HoldsProofs(uint64_t begin, uint64_t end) {
-  while (begin < end) {
-    auto next = end;
-    for (const auto* column : _columns) {
-      next = std::min(next, column->Locate(begin).end);
-    }
-    if (OneGroup(begin, next) != Proof::None) {
-      return true;
-    }
-    begin = next;
-  }
-  return false;
+bool GroupKeys::ChangesInside(uint64_t begin, uint64_t end) const {
+  return absl::c_any_of(_columns, [&](const auto* column) {
+    const CoveringBlocks blocks{column, begin, end};
+    auto block = blocks.first.block;
+    return absl::c_any_of(blocks.Blocks(), [&](const auto& meta) {
+      const auto first = column->DataBlockFirstRow(block);
+      return first >= begin && column->DataBlockFirstRow(++block) <= end &&
+             BoundsDiffer(meta.statistics);
+    });
+  });
 }
 
 GroupKeys::Proof GroupKeys::Prove(uint64_t begin, uint64_t end) const {
@@ -129,6 +152,16 @@ bool GroupKeys::InMemory(uint64_t begin, uint64_t end) const {
          });
 }
 
+bool GroupKeys::Pays(uint64_t begin, uint64_t end,
+                     const duckdb::FileRange& block) const {
+  const bool known = begin >= _first && end <= _read;
+  if (known || begin >= Resume() || _vain * _row_bytes <= block.size) {
+    return true;
+  }
+  const auto* file = _ctx.File();
+  return file && block.size != 0 && !file->IsResident(block.offset, block.size);
+}
+
 bool GroupKeys::OneRun(uint64_t begin, uint64_t end) {
   if (begin < _first || begin >= _read) {
     const auto known = _looks.find(begin);
@@ -145,7 +178,11 @@ bool GroupKeys::OneRun(uint64_t begin, uint64_t end) {
     }
     _looks[begin] = run;
   }
-  return run.end >= end;
+  if (run.end < end) {
+    return false;
+  }
+  _vain = 0;
+  return true;
 }
 
 uint64_t GroupKeys::Window::NextStart(uint64_t row) const noexcept {
@@ -223,6 +260,7 @@ void GroupKeys::ReadRows(uint64_t end) {
     window.starts.front() &= ~uint64_t{1};
   }
   _read += count;
+  _vain += count;
 }
 
 }  // namespace irs

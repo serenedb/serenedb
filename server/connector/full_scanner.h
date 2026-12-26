@@ -71,7 +71,11 @@ class FullScanner {
 
   double ReadShare() const noexcept { return irs::LargestReadShare(_bound); }
 
-  void BeginUnit(uint64_t begin, uint64_t end);
+  void BeginUnit(uint64_t begin, uint64_t end) {
+    for (auto& summary : _summaries) {
+      summary.BeginUnit(begin, end);
+    }
+  }
 
   // Zonemap skip for the bulk loop: no row before the returned end can pass
   // the pushed filters (0 = no skip), so the caller jumps the scan cursor.
@@ -116,7 +120,6 @@ class FullScanner {
     bool is_list_like = false;
     std::unique_ptr<irs::ColumnReader::ScanState> state;
     std::unique_ptr<irs::ExtractBinding> extract;
-    irs::BlockChoice* choice = nullptr;
   };
 
   std::shared_ptr<irs::ReadContext> _ctx;

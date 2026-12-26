@@ -188,6 +188,15 @@ ZoneOffsets ZoneLUT::Offsets(int64_t first, int64_t last) const {
 	return result;
 }
 
+bool ZoneLUT::TryCommonOffset(int64_t first, int64_t last, int64_t &offset) const {
+	int64_t last_offset = 0;
+	if (!TryOffset(first, offset) || !TryOffset(last, last_offset) || offset != last_offset) {
+		return false;
+	}
+	const auto next = std::ranges::upper_bound(transitions, first, {}, &ZoneDay::transition);
+	return next == transitions.end() || next->transition > last;
+}
+
 bool ZoneLUT::OriginDaysSupported(int64_t origin_day, int64_t lo_day, int64_t hi_day) const {
 	if (fixed) {
 		return true;

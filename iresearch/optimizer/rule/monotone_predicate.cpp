@@ -131,6 +131,7 @@ struct Chain {
   std::reference_wrapper<Expression> root;
   std::reference_wrapper<Expression> input;
   std::vector<idx_t> path;
+  std::vector<std::string> zones;
   InfinityRule infinity = InfinityRule::PRESERVED;
   bool folds = false;
 
@@ -270,8 +271,26 @@ bool OthersFoldable(const std::vector<std::unique_ptr<Expression>>& children,
   return true;
 }
 
+bool AddZones(const std::vector<std::unique_ptr<Expression>>& children,
+              idx_t input_index, std::vector<std::string>& zones) {
+  for (idx_t i = input_index + 1; i < children.size(); i++) {
+    if (children[i]->GetReturnType().id() != LogicalTypeId::VARCHAR) {
+      continue;
+    }
+    if (children[i]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
+      return false;
+    }
+    const auto& zone = children[i]->Cast<BoundConstantExpression>().GetValue();
+    if (zone.IsNull()) {
+      return false;
+    }
+    zones.push_back(StringValue::Get(zone));
+  }
+  return true;
+}
+
 optional_idx StepInput(const Expression& expr, InfinityRule& infinity,
-                       bool& folds) {
+                       bool& folds, std::vector<std::string>& zones) {
   const auto function_step = [&folds](optional_idx index) {
     folds = folds || index.IsValid();
     return index;
@@ -304,6 +323,9 @@ optional_idx StepInput(const Expression& expr, InfinityRule& infinity,
     }
     if (monotone->counts_years &&
         !IsGregorian(func, *children[monotone->input_index])) {
+      return optional_idx();
+    }
+    if (!AddZones(children, monotone->input_index, zones)) {
       return optional_idx();
     }
     infinity = monotone->infinity;
@@ -346,7 +368,7 @@ bool Analyse(Expression& expr, Chain& chain) {
   std::reference_wrapper<Expression> current(expr);
   while (true) {
     InfinityRule infinity = InfinityRule::PRESERVED;
-    auto index = StepInput(current.get(), infinity, chain.folds);
+    auto index = StepInput(current.get(), infinity, chain.folds, chain.zones);
     if (!index.IsValid()) {
       break;
     }
@@ -538,8 +560,9 @@ struct Bounds {
   Boundary upper;
 };
 
-bool ZoneMonotone(ClientContext& context, Evaluator& evaluator,
-                  const Domain& domain, const Bounds& bounds) {
+bool ZoneMonotone(ClientContext& context, const std::vector<std::string>& zones,
+                  Evaluator& evaluator, const Domain& domain,
+                  const Bounds& bounds) {
   if (domain.type.id() != LogicalTypeId::TIMESTAMP_TZ) {
     return true;
   }
@@ -560,7 +583,7 @@ bool ZoneMonotone(ClientContext& context, Evaluator& evaluator,
   }
   std::vector<int64_t> transitions;
   if (!MonotonePredicateRule::zone_transitions(
-        context, std::saturating_sub(from, TRANSITION_MARGIN),
+        context, zones, std::saturating_sub(from, TRANSITION_MARGIN),
         std::saturating_add(to, TRANSITION_MARGIN), transitions)) {
     return false;
   }
@@ -765,7 +788,7 @@ struct Search {
   }
 
   bool Verified(const Bounds& bounds) {
-    return ZoneMonotone(context, evaluator, domain, bounds);
+    return ZoneMonotone(context, chain.zones, evaluator, domain, bounds);
   }
 
   ClientContext& context;

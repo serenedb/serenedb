@@ -26,8 +26,9 @@ namespace duckdb {
 
 class MonotonePredicateRule : public Rule {
  public:
-  using zone_transitions_t = bool (*)(ClientContext& context, int64_t from,
-                                      int64_t to,
+  using zone_transitions_t = bool (*)(ClientContext& context,
+                                      const std::vector<std::string>& zones,
+                                      int64_t from, int64_t to,
                                       std::vector<int64_t>& transitions);
 
   explicit MonotonePredicateRule(ExpressionRewriter& rewriter);

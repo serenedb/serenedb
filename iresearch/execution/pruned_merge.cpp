@@ -69,7 +69,7 @@ size_t PrunedMergeInput::CapacityFor(size_t groups) const {
 }
 
 PrunedMergePlan PlanMerge(const PrunedMergeInput& input,
-                    duckdb::TupleDataCollection& rows) {
+                          duckdb::TupleDataCollection& rows) {
   auto& bins = input.bins;
   PrunedMergePlan plan{
     .rows = rows.Count(),

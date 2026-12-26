@@ -30,6 +30,7 @@
 #include <future>
 #include <iresearch/common/enums/destroy_buffer_upon.hpp>
 #include <iresearch/common/enums/memory_tag.hpp>
+#include <iresearch/common/exception.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/file_buffer.hpp>
 #include <iresearch/common/file_open_flags.hpp>
@@ -254,6 +255,26 @@ TEST_F(BufferManagerPinsTest, WritesOneTemporaryCopyOnlyIfItFits) {
     block.reset();
     ASSERT_EQ(buffers.GetUsedSwap(), 0);
   }
+}
+
+TEST_F(BufferManagerPinsTest, LowerSwapLimitRemovesCopiesButNoData) {
+  StandardBufferManager buffers{
+    (test_dir() / "buffer_manager_limit_tmp").string()};
+  auto data = MakeBlock(buffers, 5);
+  auto copy = MakeCopyBlock(buffers, 3);
+  Unload(data->GetMemory());
+  const auto spilled = buffers.GetUsedSwap();
+  ASSERT_GT(spilled, 0);
+  Unload(copy->GetMemory());
+  const auto used = buffers.GetUsedSwap();
+  ASSERT_GT(used, spilled);
+
+  ASSERT_THROW(buffers.SetSwapLimit(spilled - 1), duckdb::OutOfMemoryException);
+  ASSERT_EQ(buffers.GetUsedSwap(), used);
+
+  buffers.SetSwapLimit(spilled);
+  ASSERT_EQ(buffers.GetUsedSwap(), spilled);
+  ASSERT_EQ(buffers.Pin(data).Ptr()[0], BlockByte(5));
 }
 
 TEST_F(BufferManagerPinsTest, DiscardDropsBufferAndCopyAndAllowsReload) {

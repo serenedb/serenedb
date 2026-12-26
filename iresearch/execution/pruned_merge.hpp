@@ -67,7 +67,7 @@ struct PrunedMergePlan {
 };
 
 PrunedMergePlan PlanMerge(const PrunedMergeInput& input,
-                    duckdb::TupleDataCollection& rows);
+                          duckdb::TupleDataCollection& rows);
 
 class PrunedMerge {
  public:

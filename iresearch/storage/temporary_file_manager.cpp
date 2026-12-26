@@ -3,6 +3,8 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
+#include <algorithm>
+
 #include "iresearch/common/exception.hpp"
 
 #include "iresearch/utils/containers/node_hash_set.hpp"
@@ -440,7 +442,7 @@ idx_t TemporaryFileManager::GetTotalUsedSpaceInBytes() const {
 }
 
 optional_idx TemporaryFileManager::GetMaxSwapSpace() const {
-	return max_swap_space;
+	return max_swap_space.load(std::memory_order_relaxed);
 }
 
 static idx_t GetDefaultMax(const std::string &path) {
@@ -466,6 +468,9 @@ void TemporaryFileManager::SetMaxSwapSpace(optional_idx limit) {
 	}
 
 	auto current_size_on_disk = GetTotalUsedSpaceInBytes();
+	if (copies) {
+		current_size_on_disk -= std::min(current_size_on_disk, copies->Bytes());
+	}
 	if (current_size_on_disk > new_limit) {
 		auto used = StringUtil::BytesToHumanReadableString(current_size_on_disk);
 		auto max = StringUtil::BytesToHumanReadableString(new_limit);
@@ -476,13 +481,17 @@ To get usage information of the temp_directory, use 'CALL sdb_temporary_files();
 		)",
 		    used, max);
 	}
-	max_swap_space = new_limit;
+	max_swap_space.store(new_limit, std::memory_order_relaxed);
+	if (copies) {
+		copies->TryMakeRoom(0);
+	}
 }
 
 idx_t TemporaryFileManager::Room() const {
 	const auto droppable = copies ? copies->Bytes() : 0;
 	const auto used = GetTotalUsedSpaceInBytes();
-	return max_swap_space - std::min(max_swap_space, used - std::min(used, droppable));
+	const auto limit = max_swap_space.load(std::memory_order_relaxed);
+	return limit - std::min(limit, used - std::min(used, droppable));
 }
 
 void TemporaryFileManager::IncreaseSizeOnDisk(idx_t bytes) {
@@ -490,7 +499,7 @@ void TemporaryFileManager::IncreaseSizeOnDisk(idx_t bytes) {
 		return;
 	}
 	auto used = StringUtil::BytesToHumanReadableString(GetTotalUsedSpaceInBytes());
-	auto max = StringUtil::BytesToHumanReadableString(max_swap_space);
+	auto max = StringUtil::BytesToHumanReadableString(max_swap_space.load(std::memory_order_relaxed));
 	auto data_size = StringUtil::BytesToHumanReadableString(bytes);
 	throw OutOfMemoryException(R"(failed to offload data block of size %s (%s/%s used).
 This limit was set by the 'max_temp_directory_size' setting.
@@ -502,7 +511,7 @@ You can adjust this setting, by using (for example) SET max_temp_directory_size=
 bool TemporaryFileManager::TryIncreaseSizeOnDisk(idx_t bytes) {
 	auto used = GetTotalUsedSpaceInBytes();
 	do {
-		if (used + bytes > max_swap_space) {
+		if (used + bytes > max_swap_space.load(std::memory_order_relaxed)) {
 			return false;
 		}
 	} while (!size_on_disk.compare_exchange_weak(used, used + bytes, std::memory_order_relaxed));

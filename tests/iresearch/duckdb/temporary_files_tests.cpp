@@ -43,6 +43,7 @@
 #include <iresearch/storage/buffer/temporary_file_information.hpp>
 #include <iresearch/storage/standard_buffer_manager.hpp>
 #include <iresearch/storage/storage_info.hpp>
+#include <iresearch/storage/temporary_compression.hpp>
 #include <memory>
 #include <span>
 #include <string>
@@ -70,6 +71,17 @@ uint8_t NoiseByte(duckdb::idx_t offset) {
   x *= 0xBF58476D1CE4E5B9ULL;
   x ^= x >> 32;
   return static_cast<uint8_t>(x | 1);
+}
+
+bool IsOneCompressedBlock(std::span<const uint8_t> stored, size_t block_bytes) {
+  using Compression = duckdb::TemporaryCompression;
+  std::vector<uint8_t> block(block_bytes);
+  return absl::c_any_of(
+    std::array{Compression::Codec::LZ4, Compression::Codec::ZSTD_1},
+    [&](Compression::Codec codec) {
+      return Compression::Decompress(codec, stored.data(), stored.size(),
+                                     block.data(), block.size());
+    });
 }
 
 }  // namespace
@@ -100,9 +112,9 @@ TEST_F(TemporaryFilesTest, CompressedBlockWritesOnlyItsCompressedBytes) {
       ++compressed_blocks;
       auto handle =
         fs.OpenFile(files[0].path, duckdb::FileFlags::FILE_FLAGS_READ);
-      duckdb::idx_t payload = 0;
-      handle->Read(&payload, sizeof(payload), 0);
-      EXPECT_EQ(handle->GetFileSize(), sizeof(payload) + payload);
+      std::vector<uint8_t> stored(handle->GetFileSize());
+      handle->Read(stored.data(), stored.size(), 0);
+      EXPECT_TRUE(IsOneCompressedBlock(stored, bytes.size()));
     }
 
     auto reloaded = buffer_manager.Pin(block);

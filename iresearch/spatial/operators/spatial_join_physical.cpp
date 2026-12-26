@@ -32,6 +32,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <bit>
+#include <cmath>
 #include <span>
 
 namespace duckdb {
@@ -160,26 +162,10 @@ public:
 		// Generate hilbert curve values
 		// TODO: Parallelize this with tasks when the number of items is large?
 
-		constexpr auto max_hilbert = std::numeric_limits<uint16_t>::max();
-		const auto hw = max_hilbert / (tree_box.max.x - tree_box.min.x);
-		const auto hh = max_hilbert / (tree_box.max.y - tree_box.min.y);
-
-		static constexpr uint32_t ITEM_BITS = 32;
 		auto curve_mem = allocator.Allocate(sizeof(uint64_t) * item_count);
 		const std::span curve(reinterpret_cast<uint64_t *>(curve_mem.get()), item_count);
-		for (idx_t i = 0; i < item_count; i++) {
-			const auto &node_box = box_array[i];
-
-			const auto hx = static_cast<uint32_t>(hw * ((node_box.min.x + node_box.max.x) / 2 - tree_box.min.x));
-			const auto hy = static_cast<uint32_t>(hh * ((node_box.min.y + node_box.max.y) / 2 - tree_box.min.y));
-
-			curve[i] = uint64_t(sgl::math::hilbert_encode(16, hx, hy)) << ITEM_BITS | i;
-		}
-
-		const auto code = [](uint64_t item) {
-			return item >> ITEM_BITS;
-		};
-		irs::ordering::RadixSortInPlace(curve, irs::ordering::OneWord(code));
+		absl::c_iota(curve, uint64_t(0));
+		SortByCurve(curve);
 		irs::ordering::RearrangeInPlace(curve, Leaves {box_array.data(), row_array.data()});
 
 		size_t layer_idx = 0;
@@ -295,6 +281,8 @@ public:
 	}
 
 private:
+	static constexpr uint32_t CODE_SHIFT = 32;
+
 	struct Leaves {
 		struct Item {
 			Box box;
@@ -316,6 +304,57 @@ private:
 		Box *boxes;
 		data_ptr_t *rows;
 	};
+
+	static bool IsFinite(const PointXY<float> &point) {
+		return std::isfinite(point.x) && std::isfinite(point.y);
+	}
+
+	PointXY<float> CenterOf(const uint64_t key) const {
+		const auto &box = box_array[static_cast<uint32_t>(key)];
+		return {box.min.x / 2 + box.max.x / 2, box.min.y / 2 + box.max.y / 2};
+	}
+
+	void SetCurveCodes(const std::span<uint64_t> keys) const {
+		Box bounds;
+		for (const auto key : keys) {
+			if (const auto center = CenterOf(key); IsFinite(center)) {
+				bounds.Stretch(center);
+			}
+		}
+
+		const auto x_scale = sgl::math::hilbert_scale<double>(bounds.min.x, bounds.max.x);
+		const auto y_scale = sgl::math::hilbert_scale<double>(bounds.min.y, bounds.max.y);
+		for (auto &key : keys) {
+			auto code = std::numeric_limits<uint32_t>::max();
+			if (const auto center = CenterOf(key); IsFinite(center)) {
+				const auto x = static_cast<uint16_t>(x_scale * (double {center.x} - bounds.min.x));
+				const auto y = static_cast<uint16_t>(y_scale * (double {center.y} - bounds.min.y));
+				code = sgl::math::hilbert_encode(x, y);
+			}
+			key = uint64_t {code} << CODE_SHIFT | static_cast<uint32_t>(key);
+		}
+	}
+
+	void SortByCurve(const std::span<uint64_t> keys) const {
+		SetCurveCodes(keys);
+		const auto code = [](uint64_t key) {
+			return key >> CODE_SHIFT;
+		};
+		irs::ordering::RadixSortInPlace(keys, irs::ordering::OneWord(code));
+
+		for (size_t cell = 0; cell + node_size < keys.size(); cell++) {
+			if (code(keys[cell]) != code(keys[cell + node_size])) {
+				continue;
+			}
+			const auto cell_end =
+			    std::ranges::upper_bound(keys.begin() + cell, keys.end(), code(keys[cell]), {}, code);
+			const auto cell_keys = keys.subspan(cell, cell_end - keys.begin() - cell);
+			if (cell_keys.size() < keys.size()) {
+				SortByCurve(cell_keys);
+			}
+			cell += cell_keys.size() - 1;
+		}
+	}
 
 	void AddNode(const Box &box, const uint32_t first_child) {
 		child_array[current_position - item_count] = first_child;
@@ -753,12 +792,6 @@ SinkFinalizeType PhysicalSpatialJoin::Finalize(Pipeline &pipeline, Event &event,
 			bbox.min.y = ymin_data[row_idx];
 			bbox.max.x = xmax_data[row_idx];
 			bbox.max.y = ymax_data[row_idx];
-
-			if (std::isnan(bbox.min.x) || std::isnan(bbox.min.y) || std::isnan(bbox.max.x) || std::isnan(bbox.max.y)) {
-				// Skip geometries with NaN bounds: they can never satisfy a spatial predicate.
-				// A NaN box would corrupt every union it participates in, silently dropping matches of other rows.
-				continue;
-			}
 
 			if (has_const_distance) {
 				// If this is a ST_DWithin join, we need to expand the bounding box by the constant distance

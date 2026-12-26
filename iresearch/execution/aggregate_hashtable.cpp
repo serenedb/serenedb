@@ -1961,10 +1961,10 @@ IRS_FORCE_INLINE bool GroupedAggregateHashTable::RowKeys::AreEqual(const const_d
 
 void GroupedAggregateHashTable::AdoptRows(const std::span<const data_ptr_t> rows, const idx_t row_count) {
 	static constexpr idx_t PREFETCHED_ROWS = 16;
+	static constexpr idx_t MOST_PREFETCHED_BYTES = 512;
 	if (Count() + row_count > ResizeThreshold()) {
 		Resize(std::max(capacity * 2, MinimumCapacityForCount(Count() + row_count)));
 	}
-	static constexpr idx_t MOST_PREFETCHED_BYTES = 512;
 	const auto &keys = merge_buffers->keys;
 	const auto prefetched_bytes = std::min(layout_ptr->GetRowWidth(), MOST_PREFETCHED_BYTES);
 	const auto groups = FlatVector::GetDataMutable<data_ptr_t>(merge_buffers->addresses);

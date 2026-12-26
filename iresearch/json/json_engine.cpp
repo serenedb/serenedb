@@ -1459,13 +1459,7 @@ JsonRecordResult JsonScan::DirectProperties(simdjson::ondemand::value &value, id
 	    object, global.property_keys, property_hints, found, false, duplicate_error, pending, pending_key,
 	    [](ondemand::field &, std::string_view) { return JsonFieldIntercept::NONE; },
 	    [](ondemand::field &) { return true; },
-	    [&](idx_t column) {
-		    if (!skips[column] && vectors[column]) {
-			    decoder.Null(global.column_nodes[column], row);
-		    }
-		    return true;
-	    },
-	    [&](idx_t column, ondemand::field &field) __attribute__((always_inline)) {
+	    [&](idx_t column, ondemand::field &field) {
 		    if (skips[column] || !vectors[column]) {
 			    return true;
 		    }
@@ -1474,6 +1468,9 @@ JsonRecordResult JsonScan::DirectProperties(simdjson::ondemand::value &value, id
 	    });
 	if (end == JsonFieldsEnd::SYNTAX) {
 		return JsonRecordResult::SYNTAX;
+	}
+	if (end == JsonFieldsEnd::TWO_SPELLINGS) {
+		return JsonRecordResult::TWO_SPELLINGS;
 	}
 	if (end == JsonFieldsEnd::STOPPED) {
 		return DecodeStatus(decoder.Failure());
@@ -1503,18 +1500,47 @@ JsonRecordResult JsonScan::DirectRecord(const char *json, idx_t len, idx_t reada
 	if (!OpenRecord(json, len, readable, document, object, opened)) {
 		return opened != JsonRecordResult::DECODED ? opened : NonObjectRecord(json, len, readable, row, pass, vectors);
 	}
-	if (global.has_properties) {
-		return CheckedFields(document, object, json, len, readable, row, pass, vectors);
+	auto found = direct_found.Data();
+	memset(found, 0, vectors.size());
+	auto result = global.has_properties
+	                  ? CheckedFields(document, object, json, len, readable, row, pass, vectors)
+	                  : DirectFields<false>(document, object, json, len, readable, row, pass, vectors);
+	if (result == JsonRecordResult::RETRY) {
+		document.rewind();
+		if (document.get_object().get(object)) {
+			return JsonRecordResult::SYNTAX;
+		}
+		memset(found, 0, vectors.size());
+		result = CheckedFields(document, object, json, len, readable, row, pass, vectors);
 	}
-	const auto result = DirectFields<false>(document, object, json, len, readable, row, pass, vectors);
-	if (result != JsonRecordResult::RETRY) {
+	if (result != JsonRecordResult::TWO_SPELLINGS && result != JsonRecordResult::CONVERSION) {
+		return result;
+	}
+	document.rewind();
+	if (document.get_object().get(object) || !FindTwoSpellings(object, vectors.size())) {
 		return result;
 	}
 	document.rewind();
 	if (document.get_object().get(object)) {
 		return JsonRecordResult::SYNTAX;
 	}
+	NullRow(row, pass, vectors);
 	return CheckedFields(document, object, json, len, readable, row, pass, vectors);
+}
+
+bool JsonScan::FindTwoSpellings(simdjson::ondemand::object &object, idx_t column_count) {
+	auto found = direct_found.Data();
+	return decoder.FindTwoSpellings(
+	    object, global.keys, found, column_count, [&](simdjson::ondemand::field &field) {
+		    simdjson::ondemand::object properties;
+		    if (!global.has_properties || field.escaped_key() != "properties" ||
+		        std::move(field).value().get_object().get(properties)) {
+			    return false;
+		    }
+		    decoder.NoteSpellings(properties, global.property_keys, found,
+		                          [](simdjson::ondemand::field &) { return false; });
+		    return true;
+	    });
 }
 
 JsonRecordResult JsonScan::ContainerValue(const char *json, idx_t len, idx_t readable, idx_t row, JsonDirectPass pass,
@@ -1560,7 +1586,6 @@ JsonRecordResult JsonScan::DirectFields(simdjson::ondemand::document &document, 
 	const idx_t column_count = vectors.size();
 	const uint8_t *skips = global.PassSkips(pass);
 	auto found = direct_found.Data();
-	memset(found, 0, column_count);
 	const bool unknown_error = pass != JsonDirectPass::OTHERS && direct_unknown_error;
 	const bool duplicate_error = pass != JsonDirectPass::OTHERS && direct_duplicate_error;
 	const bool walking = pass == JsonDirectPass::FILTERS && !global.walk.empty();
@@ -1583,23 +1608,15 @@ JsonRecordResult JsonScan::DirectFields(simdjson::ondemand::document &document, 
 		    return JsonFieldIntercept::NONE;
 	    },
 	    [](ondemand::field &) { return true; },
-	    [&](idx_t column) {
-		    if (rejected) {
-			    return CHECKS;
-		    }
-		    if (!skips[column] && vectors[column]) {
-			    decoder.Null(global.column_nodes[column], row);
-		    }
-		    return true;
-	    },
-	    [&](idx_t column, ondemand::field &field) __attribute__((always_inline)) {
+	    [&](idx_t column, ondemand::field &field) {
 		    if (rejected || skips[column] || !vectors[column]) {
 			    return true;
 		    }
 		    auto value = std::move(field).value();
-		    if (walking && global.walked[column] && !(CHECKS && found[column] == JsonKeyMap::FOLDED)) {
+		    if (walking && global.walked[column]) {
 			    std::string_view raw;
 			    if (value.raw_json().get(raw)) {
+				    stopped = JsonRecordResult::SYNTAX;
 				    return false;
 			    }
 			    raw = TrimJSONToken(raw);
@@ -1623,20 +1640,27 @@ JsonRecordResult JsonScan::DirectFields(simdjson::ondemand::document &document, 
 				    status = decoder.DecodeDocument(global.column_nodes[column], walk_parser, &direct_memory,
 				                                    raw.data(), raw.size(), raw_readable, row);
 			    }
-			    if (status == JsonDecodeStatus::CONVERSION) {
-				    return decoder.Fail(std::move(transform_options.error_message));
+			    if (status != JsonDecodeStatus::DECODED) {
+				    stopped = DecodeStatus(status);
+				    return false;
 			    }
-			    return status == JsonDecodeStatus::DECODED;
+			    return true;
 		    }
-		    return decoder.Decode(global.column_nodes[column], value, row);
+		    if (!decoder.Decode(global.column_nodes[column], value, row)) {
+			    stopped = DecodeStatus(decoder.Failure());
+			    return false;
+		    }
+		    return true;
 	    });
 	switch (end) {
 	case JsonFieldsEnd::STOPPED:
-		return stopped == JsonRecordResult::DECODED ? DecodeStatus(decoder.Failure()) : stopped;
+		return stopped;
 	case JsonFieldsEnd::SYNTAX:
 		return JsonRecordResult::SYNTAX;
 	case JsonFieldsEnd::RETRY:
 		return JsonRecordResult::RETRY;
+	case JsonFieldsEnd::TWO_SPELLINGS:
+		return JsonRecordResult::TWO_SPELLINGS;
 	default:
 		break;
 	}

@@ -50,7 +50,7 @@ struct JsonWalkTree {
 	std::vector<idx_t> predicates;
 };
 
-enum class JsonRecordResult : uint8_t { DECODED, REJECTED, SYNTAX, CONVERSION, RETRY };
+enum class JsonRecordResult : uint8_t { DECODED, REJECTED, SYNTAX, CONVERSION, RETRY, TWO_SPELLINGS };
 
 struct JsonScanFilter {
 	idx_t output_column;
@@ -177,6 +177,7 @@ private:
 	                              const std::vector<Vector *> &vectors);
 	JsonRecordResult ContainerValue(const char *json, idx_t len, idx_t readable, idx_t row, JsonDirectPass pass,
 	                                const std::vector<Vector *> &vectors);
+	[[gnu::noinline]] bool FindTwoSpellings(simdjson::ondemand::object &object, idx_t column_count);
 	[[gnu::noinline]] JsonRecordResult CheckedFields(simdjson::ondemand::document &document,
 	                                                 simdjson::ondemand::object &object, const char *json, idx_t len,
 	                                                 idx_t readable, idx_t row, JsonDirectPass pass,

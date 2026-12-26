@@ -111,7 +111,7 @@ void JsonKeyMap::Add(const std::string &name, idx_t column) {
 
 void JsonKeyMap::Classify(std::string_view key, JsonKeyHint &hint) const {
 	hint.column = DConstants::INVALID_INDEX;
-	hint.strength = OTHER;
+	hint.strength = UNKNOWN;
 	auto exact = keys.find(key);
 	if (exact != keys.end()) {
 		hint.column = exact->second;
@@ -440,16 +440,6 @@ bool JsonDirectDecoder::Fail(std::string message) {
 	return false;
 }
 
-bool JsonDirectDecoder::Settle(JsonFieldFailures &folded_failures, const uint8_t *found) {
-	folded_failures.reverse();
-	for (auto &[column, message] : folded_failures) {
-		if (found[column] == JsonKeyMap::FOLDED && !Fail(std::move(message))) {
-			return false;
-		}
-	}
-	return true;
-}
-
 JsonDecodeStatus JsonDirectDecoder::Failure() {
 	if (conversion) {
 		conversion = false;
@@ -680,7 +670,10 @@ bool JsonDirectDecoder::Struct(idx_t id, ondemand::value &value, idx_t row) {
 	}
 	state.validity->SetValid(row);
 	auto found = state.found.Data();
-	memset(found, 0, state.found.Size());
+	if (ABSL_PREDICT_TRUE(!state.spellings_known)) {
+		memset(found, 0, state.found.Size());
+	}
+	const bool failed_before = failed;
 	JsonObjectError pending = JsonObjectError::NONE;
 	std::string_view pending_key;
 	const bool unknown_error = node.unknown_key_error && options.error_unknown_key;
@@ -691,16 +684,13 @@ bool JsonDirectDecoder::Struct(idx_t id, ondemand::value &value, idx_t row) {
 		    auto child = std::move(field).value();
 		    return Accepts(child);
 	    },
-	    [&](idx_t column) {
-		    Null(node.children[column], row);
-		    return true;
-	    },
-	    [&](idx_t column, ondemand::field &field) __attribute__((always_inline)) {
+	    [&](idx_t column, ondemand::field &field) {
 		    auto child = std::move(field).value();
 		    return Decode(node.children[column], child, row);
 	    });
 	if (end != JsonFieldsEnd::DONE) {
-		return false;
+		return !state.spellings_known && (end == JsonFieldsEnd::TWO_SPELLINGS || conversion) &&
+		       StructOfTwoSpellings(id, value.raw_json_token().data(), row, failed_before);
 	}
 	if (pending == JsonObjectError::NONE && options.error_missing_key) {
 		for (idx_t i = 0; i < node.children.size(); i++) {
@@ -715,6 +705,33 @@ bool JsonDirectDecoder::Struct(idx_t id, ondemand::value &value, idx_t row) {
 		return Fail(JsonObjectErrorMessage(pending, ErrorValue(value), pending_key));
 	}
 	return true;
+}
+
+bool JsonDirectDecoder::StructOfTwoSpellings(idx_t id, const char *json, idx_t row, bool failed_before) {
+	auto &state = states[id];
+	const auto size = JsonContainerEnd(json, NumericCast<idx_t>(document_end - json));
+	ondemand::parser object_parser;
+	ondemand::document document;
+	ondemand::object object;
+	ondemand::value value;
+	if (size == DConstants::INVALID_INDEX || ReserveJSONParser(object_parser, size) ||
+	    object_parser.iterate(json, size, NumericCast<idx_t>(readable_end - json)).get(document) ||
+	    document.get_object().get(object) ||
+	    !FindTwoSpellings(object, nodes[id].keys, state.found.Data(), state.found.Size(),
+	                      [](ondemand::field &) { return false; })) {
+		return false;
+	}
+	document.rewind();
+	if (document.get_value().get(value)) {
+		return false;
+	}
+	conversion = false;
+	failed = failed_before;
+	Null(id, row);
+	state.spellings_known = true;
+	const bool decoded = Struct(id, value, row);
+	state.spellings_known = false;
+	return decoded;
 }
 
 bool JsonDirectDecoder::List(idx_t id, ondemand::value &value, idx_t row) {

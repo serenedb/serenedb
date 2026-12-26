@@ -167,9 +167,9 @@ query
 SELECT indexdef FROM pg_indexes WHERE tablename = 'fp_q' ORDER BY indexname
 ----
 indexdef
-CREATE INDEX fp_q_case ON public.fp_q USING inverted (id, (CAST(meta.x AS varchar)))
-CREATE INDEX fp_q_db ON public.fp_q USING inverted (id, (CAST(meta.x AS varchar)))
-CREATE INDEX fp_q_schema ON public.fp_q USING inverted (id, (CAST(meta.x AS varchar)))
+CREATE INDEX fp_q_case ON public.fp_q USING inverted (id, (CAST((meta).x AS varchar)))
+CREATE INDEX fp_q_db ON public.fp_q USING inverted (id, (CAST((meta).x AS varchar)))
+CREATE INDEX fp_q_schema ON public.fp_q USING inverted (id, (CAST((meta).x AS varchar)))
 
 statement ok
 CREATE VIEW fp_q_v AS SELECT id, meta FROM fp_q
@@ -181,7 +181,7 @@ query
 SELECT pg_get_indexdef('fp_q_v_idx'::regclass, 2, false) AS key
 ----
 key
-(CAST(meta.x AS varchar))
+(CAST((meta).x AS varchar))
 
 # A view's reference keeps the table it names across a column rename.
 

@@ -20,21 +20,22 @@
 
 #include <array>
 #include <iresearch/pg/types/mapping.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "catalog/names.h"
-#include "connector/table_columns.h"
-#include "pg/catalog/engine/scan_function.h"
-#include "pg/catalog/tables/tables.h"
-#include "pg/catalog/utils/acl.h"
-#include "pg/catalog/utils/columns.h"
-#include "pg/catalog/utils/lookup.h"
-#include "pg/catalog/utils/types.h"
-#include "search/index_form.h"
+#include "catalog/names.hpp"
+#include "connector/table_columns.hpp"
+#include "pg/catalog/engine/scan_function.hpp"
+#include "pg/catalog/tables/tables.hpp"
+#include "pg/catalog/utils/acl.hpp"
+#include "pg/catalog/utils/columns.hpp"
+#include "pg/catalog/utils/lookup.hpp"
+#include "pg/catalog/utils/types.hpp"
+#include "search/index_form.hpp"
 
 using sdb::catalog::Kind;
 using sdb::catalog::Object;
@@ -207,7 +208,8 @@ class PgAttribute final : public SystemTableScan<kPgAttributeSql> {
 
   void Row(const Object& object,
            const catalog::SystemTableDefinition& definition) {
-    const auto& info = definition.scan.function_info->Cast<SystemTableInfo>();
+    const auto& info =
+      irs::utils::downCast<SystemTableInfo>(*definition.scan.function_info);
     const auto& sql = info.table.Sql();
     for (size_t i = 0; i < sql.columns.size(); ++i) {
       const auto& column = sql.columns[i];

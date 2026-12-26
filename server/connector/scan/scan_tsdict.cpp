@@ -30,12 +30,13 @@
 #include <iresearch/search/docs/family.hpp>
 #include <iresearch/search/fill/make.hpp>
 #include <iresearch/search/queries/term_state.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
-#include "connector/scan/scan_plan.h"
-#include "connector/scan/scan_state.h"
-#include "connector/term_dict.h"
+#include "connector/scan/scan_plan.hpp"
+#include "connector/scan/scan_state.hpp"
+#include "connector/term_dict.hpp"
 
 namespace sdb::connector {
 
@@ -751,7 +752,7 @@ std::unique_ptr<duckdb::LocalTableFunctionState> MakeTsDictLocal(
 void RunTsDictScan(duckdb::ClientContext&, ScanGlobalState& g,
                    duckdb::LocalTableFunctionState& lstate,
                    duckdb::DataChunk& output) {
-  auto& l = lstate.Cast<TsDictLocalState>();
+  auto& l = irs::utils::downCast<TsDictLocalState>(lstate);
   for (;;) {
     duckdb::idx_t collected = 0;
     bool exhausted = false;

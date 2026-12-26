@@ -22,15 +22,15 @@
 
 #include "iresearch/iceberg/function/iceberg_functions.hpp"
 #include "iresearch/iceberg/function/iceberg_listing.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
 
 constexpr std::tuple kColumns{
-  Col{"manifest_path",
-      [](const auto& row) -> const auto& {
-        return row.manifest->manifest_path;
-      }},
+  Col{
+    "manifest_path",
+    [](const auto& row) -> const auto& { return row.manifest->manifest_path; }},
   Col{"manifest_sequence_number",
       [](const auto& row) { return row.manifest->sequence_number; }},
   Col{"manifest_content",
@@ -67,7 +67,7 @@ constexpr std::tuple kColumns{
 };
 
 ListedFiles List(ClientContext&, TableFunctionInitInput& input) {
-  return ListedFiles{input.bind_data->Cast<ListedScan>()};
+  return ListedFiles{downCast<ListedScan>(*input.bind_data)};
 }
 
 }  // namespace

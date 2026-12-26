@@ -21,11 +21,11 @@
 #include <magic_enum/magic_enum.hpp>
 #include <tuple>
 
-#include "catalog/builtin.h"
-#include "catalog/definition.h"
-#include "catalog/lookup.h"
-#include "catalog/secret.h"
-#include "catalog/view.h"
+#include "catalog/builtin.hpp"
+#include "catalog/definition.hpp"
+#include "catalog/lookup.hpp"
+#include "catalog/secret.hpp"
+#include "catalog/view.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/function/table/listing_function.hpp"
 #include "iresearch/function/table/system_functions.hpp"
@@ -34,6 +34,7 @@
 #include "iresearch/main/prepared_statement_data.hpp"
 #include "iresearch/main/secret/secret.hpp"
 #include "iresearch/main/settings.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -102,7 +103,7 @@ constexpr std::tuple kSecretColumns{
 
 ListedRows<ListedSecret> ListSecrets(ClientContext& context,
                                      TableFunctionInitInput& input) {
-  const auto display = input.bind_data->Cast<SecretsBindData>().display;
+  const auto display = downCast<SecretsBindData>(*input.bind_data).display;
   std::vector<ListedSecret> rows;
   const auto add = [&](std::string_view, const catalog::ObjectPtr& secret) {
     rows.push_back({secret.get(), display});
@@ -127,8 +128,7 @@ std::unique_ptr<FunctionData> BindWhichSecret(ClientContext&,
 }
 
 constexpr std::tuple kWhichSecretColumns{
-  Col{"name",
-      [](const auto& row) -> const auto& { return row->header.name; }},
+  Col{"name", [](const auto& row) -> const auto& { return row->header.name; }},
   Col{"persistent",
       [](const auto& row) -> std::string_view {
         return catalog::IsSession(row->header.oid) ? "TEMPORARY" : "PERSISTENT";
@@ -137,7 +137,7 @@ constexpr std::tuple kWhichSecretColumns{
 
 ListedRows<catalog::ObjectPtr> ListWhichSecret(ClientContext& context,
                                                TableFunctionInitInput& input) {
-  const auto& data = input.bind_data->Cast<WhichSecretBindData>();
+  const auto& data = downCast<WhichSecretBindData>(*input.bind_data);
   std::vector<catalog::ObjectPtr> rows;
   if (auto secret = catalog::FindSecret(&context, catalog::SecretsOf::Session,
                                         data.type, data.path)) {
@@ -291,7 +291,8 @@ constexpr std::tuple kSettingColumns{
   Col{"description", [](const auto& row) { return row.option->description; }},
   Col{"input_type",
       [](const auto& row) { return row.option->type.ToString(); }},
-  Col{"scope", [](const auto& row) { return magic_enum::enum_name(row.scope); }},
+  Col{"scope",
+      [](const auto& row) { return magic_enum::enum_name(row.scope); }},
   Col{"aliases", &ListedSetting::aliases},
   Col{"typed_value",
       [](ClientContext& context, const auto& row) {
@@ -303,7 +304,7 @@ constexpr std::tuple kSettingColumns{
 ListedRows<ListedSetting> ListSettings(ClientContext& context,
                                        TableFunctionInitInput& input) {
   static const auto kNames = RuntimeConfig::GetOptionNames();
-  const auto& data = input.bind_data->Cast<SettingsBindData>();
+  const auto& data = downCast<SettingsBindData>(*input.bind_data);
   const auto& role = catalog::RunRole(context, input.scope);
   std::vector<ListedSetting> rows;
   for (const std::string_view name : kNames) {
@@ -395,9 +396,8 @@ TableFunction SdbPreparedStatements() {
 }
 
 TableFunction SdbSettings() {
-  auto function =
-    ListingFunction<kSettingColumns, ListSettings, BindSettings>(
-      "sdb_settings");
+  auto function = ListingFunction<kSettingColumns, ListSettings, BindSettings>(
+    "sdb_settings");
   function.GetSignature().WithTypedKwargs("options", [](TypedKwargs& options) {
     options.Add("debug", LogicalType::BOOLEAN)
       .Add("deprecated", LogicalType::BOOLEAN);

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/ts_lexize.h"
+#include "connector/functions/ts_lexize.hpp"
 
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/list_vector.hpp>
@@ -29,18 +29,19 @@
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
 #include <magic_enum/magic_enum.hpp>
 
-#include "connector/common.h"
+#include "connector/common.hpp"
 #include "connector/functions/list_token_sink.hpp"
-#include "connector/functions/search.h"
-#include "connector/functions/tokenizer_functions.h"
+#include "connector/functions/search.hpp"
+#include "connector/functions/tokenizer_functions.hpp"
 #include "connector/functions/ts_common.hpp"
-#include "connector/geo_validate.h"
-#include "pg/tsdictionary.h"
+#include "connector/geo_validate.hpp"
+#include "pg/tsdictionary.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -56,7 +57,10 @@ irs::analysis::TokenizerPool::Lease AcquireForRows(
   const duckdb::LogicalType& element) {
   auto& ctx = state.GetContext();
   const auto* dictionary = FindDictionary(
-    ctx, state.expr.Cast<duckdb::BoundFunctionExpression>().Scope().get(),
+    ctx,
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr)
+      .Scope()
+      .get(),
     dict_name);
   if (!dictionary) {
     ThrowNoDictionary(dict_name);

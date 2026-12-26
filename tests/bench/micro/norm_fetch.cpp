@@ -35,7 +35,7 @@
 #include <utility>
 #include <vector>
 
-#include "executor.h"
+#include "executor.hpp"
 #include "iresearch/formats/column/norm_column_reader.hpp"
 #include "iresearch/formats/column/norm_writer.hpp"
 #include "iresearch/formats/norm_reader_impl.hpp"

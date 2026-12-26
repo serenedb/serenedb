@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/utils/acl.h"
+#include "pg/catalog/utils/acl.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/container/inlined_vector.h>
@@ -34,6 +34,7 @@
 #include <iresearch/parser/qualified_name.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>
@@ -46,19 +47,19 @@
 #include <variant>
 #include <vector>
 
-#include "catalog/builtin.h"
-#include "catalog/names.h"
-#include "catalog/privileges.h"
-#include "catalog/relation.h"
-#include "catalog/rights.h"
-#include "catalog/session.h"
-#include "pg/catalog/engine/builtin_functions.h"
-#include "pg/catalog/functions/functions.h"
-#include "pg/catalog/functions/pg_catalog/regproc.h"
-#include "pg/catalog/oids.h"
-#include "pg/catalog/utils/columns.h"
-#include "pg/catalog/utils/comments.h"
-#include "pg/catalog/utils/lookup.h"
+#include "catalog/builtin.hpp"
+#include "catalog/names.hpp"
+#include "catalog/privileges.hpp"
+#include "catalog/relation.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/session.hpp"
+#include "pg/catalog/engine/builtin_functions.hpp"
+#include "pg/catalog/functions/functions.hpp"
+#include "pg/catalog/functions/pg_catalog/regproc.hpp"
+#include "pg/catalog/oids.hpp"
+#include "pg/catalog/utils/columns.hpp"
+#include "pg/catalog/utils/comments.hpp"
+#include "pg/catalog/utils/lookup.hpp"
 
 using irs::pg::ACLITEM;
 using irs::pg::OID;
@@ -690,9 +691,9 @@ class PrivilegeCheck final : public duckdb::FunctionLocalState {
                  const duckdb::BoundFunctionExpression& expr)
     : _session{context, expr.Scope().get()},
       _view{_session.View()},
-      _kind{
-        expr.Function().GetExtraFunctionInfo().Cast<PrivilegeKindInfo>().kind} {
-  }
+      _kind{irs::utils::downCast<PrivilegeKindInfo>(
+              expr.Function().GetExtraFunctionInfo())
+              .kind} {}
 
   void Execute(duckdb::DataChunk& args, duckdb::Vector& result) {
     _role_name.reset();
@@ -902,8 +903,8 @@ class PrivilegeCheck final : public duckdb::FunctionLocalState {
 void ExecutePrivilegeCheck(duckdb::DataChunk& args,
                            duckdb::ExpressionState& state,
                            duckdb::Vector& result) {
-  duckdb::ExecuteFunctionState::GetFunctionState(state)
-    ->Cast<PrivilegeCheck>()
+  irs::utils::downCast<PrivilegeCheck>(
+    *duckdb::ExecuteFunctionState::GetFunctionState(state))
     .Execute(args, result);
 }
 

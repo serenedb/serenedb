@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/statement/table.h"
+#include "catalog/statement/table.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -33,6 +33,7 @@
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <magic_enum/magic_enum.hpp>
@@ -42,14 +43,14 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/names.h"
-#include "catalog/references.h"
-#include "catalog/statement/describe.h"
-#include "catalog/statement/drop.h"
-#include "catalog/tree.h"
-#include "query/config.h"
-#include "query/config_variable_names.h"
-#include "search/scorer_options.h"
+#include "catalog/names.hpp"
+#include "catalog/references.hpp"
+#include "catalog/statement/describe.hpp"
+#include "catalog/statement/drop.hpp"
+#include "catalog/tree.hpp"
+#include "query/config.hpp"
+#include "query/config_variable_names.hpp"
+#include "search/scorer_options.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -138,7 +139,8 @@ void RenameIn(StoredExpression& tree, Oid column, std::string_view name) {
                       duckdb::ExpressionClass::COLUMN_REF) {
                     return;
                   }
-                  auto& reference = node.Cast<duckdb::ColumnRefExpression>();
+                  auto& reference =
+                    irs::utils::downCast<duckdb::ColumnRefExpression>(node);
                   if (reference.column == column) {
                     reference.ColumnNamesMutable()[reference.ColumnPart()] =
                       duckdb::Identifier{name};

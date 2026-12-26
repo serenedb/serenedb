@@ -23,6 +23,7 @@
 #include <iresearch/function/table/catalog_listing.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -31,14 +32,14 @@
 #include <tuple>
 #include <vector>
 
-#include "catalog/builtin.h"
-#include "catalog/names.h"
-#include "catalog/session.h"
-#include "pg/catalog/engine/scan_function.h"
-#include "pg/catalog/functions/functions.h"
-#include "pg/catalog/oids.h"
-#include "pg/catalog/utils/columns.h"
-#include "pg/catalog/utils/lookup.h"
+#include "catalog/builtin.hpp"
+#include "catalog/names.hpp"
+#include "catalog/session.hpp"
+#include "pg/catalog/engine/scan_function.hpp"
+#include "pg/catalog/functions/functions.hpp"
+#include "pg/catalog/oids.hpp"
+#include "pg/catalog/utils/columns.hpp"
+#include "pg/catalog/utils/lookup.hpp"
 
 using sdb::catalog::Object;
 using sdb::catalog::Oid;
@@ -232,8 +233,9 @@ class Dependencies final {
     input.scope = _scope;
     _state = _scan.function.init_global(context, input);
     if (_chunk.ColumnCount() == 0) {
-      _chunk.Initialize(
-        context, _scan.function.function_info->Cast<SystemTableInfo>().types);
+      _chunk.Initialize(context, irs::utils::downCast<SystemTableInfo>(
+                                   *_scan.function.function_info)
+                                   .types);
     }
   }
 

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/engine/scan_function.h"
+#include "pg/catalog/engine/scan_function.hpp"
 
 #include <algorithm>
 #include <iresearch/common/serializer/serializer.hpp>
@@ -30,16 +30,17 @@
 #include <iresearch/storage/statistics/node_statistics.hpp>
 #include <iresearch/storage/statistics/numeric_stats.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <string>
 #include <utility>
 
-#include "connector/column_id.h"
+#include "connector/column_id.hpp"
 
 namespace sdb::pg {
 namespace {
 
 const SystemTableInfo& InfoOf(const duckdb::FunctionData& bind_data) {
-  return bind_data.Cast<SystemTableBindData>().info;
+  return irs::utils::downCast<SystemTableBindData>(bind_data).info;
 }
 
 std::unique_ptr<duckdb::NodeStatistics> Cardinality(
@@ -125,7 +126,7 @@ duckdb::virtual_column_map_t VirtualColumns(
 void Serialize(duckdb::Serializer& serializer,
                const duckdb::optional_ptr<duckdb::FunctionData> bind_data,
                const duckdb::BoundTableFunction&) {
-  const auto& bind = bind_data->Cast<SystemTableBindData>();
+  const auto& bind = irs::utils::downCast<SystemTableBindData>(*bind_data);
   serializer.WriteProperty(
     100, "table", static_cast<catalog::Oid>(bind.info.table.Sql().oid));
   serializer.WriteProperty(101, "place", bind.place);
@@ -135,7 +136,7 @@ std::unique_ptr<duckdb::FunctionData> BindFunction(
   duckdb::ClientContext&, duckdb::TableFunctionBindInput& input,
   std::vector<duckdb::LogicalType>& types,
   std::vector<duckdb::Identifier>& names) {
-  const auto& info = input.info->Cast<SystemTableInfo>();
+  const auto& info = irs::utils::downCast<SystemTableInfo>(*input.info);
   const auto columns = info.table.Sql().columns;
   types = info.types;
   irs::containers::ReserveMore(names, columns.size());
@@ -177,7 +178,8 @@ SystemTableInfo::SystemTableInfo(const SystemTable& table) : table{table} {
 }
 
 const SystemTable& TableOf(const catalog::SystemTableDefinition& definition) {
-  return definition.scan.function_info->Cast<SystemTableInfo>().table;
+  return irs::utils::downCast<SystemTableInfo>(*definition.scan.function_info)
+    .table;
 }
 
 duckdb::TableFunction MakeTableScan(const SystemTable& table) {
@@ -201,7 +203,8 @@ connector::RelationScan ScanOf(duckdb::ClientContext&,
   return {
     .function = scan,
     .bind_data = std::make_unique<SystemTableBindData>(
-      scan.function_info->Cast<SystemTableInfo>(), relation.place),
+      irs::utils::downCast<SystemTableInfo>(*scan.function_info),
+      relation.place),
   };
 }
 

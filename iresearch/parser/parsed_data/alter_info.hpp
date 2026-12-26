@@ -62,17 +62,6 @@ struct AlterInfo {
   virtual std::unique_ptr<AlterInfo> Copy() const = 0;
   virtual std::string ToString() const = 0;
 
-  template<typename Info>
-  Info& Cast() {
-    SDB_ASSERT(type == Info::kType);
-    return static_cast<Info&>(*this);
-  }
-  template<typename Info>
-  const Info& Cast() const {
-    SDB_ASSERT(type == Info::kType);
-    return static_cast<const Info&>(*this);
-  }
-
   AlterType type;
 };
 

@@ -25,7 +25,6 @@
 #include <string>
 
 #include "iresearch/common/enums/statement_type.hpp"
-#include "iresearch/common/exception.hpp"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/query_location.hpp"
 #include "iresearch/utils/down_cast.hpp"
@@ -43,7 +42,7 @@ class SQLStatement {
   template<typename Statement>
   auto& Cast(this auto& self) {
     SDB_ASSERT(self.type == Statement::TYPE);
-    return irs::utils::downCast<Statement>(self);
+    return downCast<Statement>(self);
   }
 
   StatementType type;

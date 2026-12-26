@@ -27,7 +27,7 @@
 #include <memory>
 #include <utility>
 
-#include "connector/scan/deferred_check.h"
+#include "connector/scan/deferred_check.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -44,9 +44,10 @@ struct WildcardCheckState final : duckdb::FunctionLocalState {
 
 void CheckWildcard(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                    duckdb::Vector& result) {
-  const auto& matcher = duckdb::ExecuteFunctionState::GetFunctionState(state)
-                          ->Cast<WildcardCheckState>()
-                          .matcher;
+  const auto& matcher =
+    irs::utils::downCast<WildcardCheckState>(
+      *duckdb::ExecuteFunctionState::GetFunctionState(state))
+      .matcher;
   duckdb::UnaryExecutor::Execute<duckdb::string_t, bool>(
     args.data[0], result, args.size(), [&](duckdb::string_t terms) {
       return irs::MatchStoredTerms(matcher, terms.AsBytesView());

@@ -21,6 +21,7 @@
 #include "iresearch/parser/parsed_data/alter_info.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 #include "iresearch/parser/statement/alter_statement.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -39,7 +40,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCommentStatement(
   PEGTransformer& transformer, std::unique_ptr<AlterInfo> info,
   const Value& comment) {
   if (!comment.IsNull()) {
-    info->Cast<CommentInfo>().comment = StringValue::Get(comment);
+    downCast<CommentInfo>(*info).comment = StringValue::Get(comment);
   }
   return std::make_unique<AlterStatement>(std::move(info));
 }

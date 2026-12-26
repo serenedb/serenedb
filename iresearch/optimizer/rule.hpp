@@ -18,8 +18,7 @@ class Rule {
 public:
 	explicit Rule(ExpressionRewriter &rewriter) : rewriter(rewriter) {
 	}
-	virtual ~Rule() {
-	}
+	virtual ~Rule() = default;
 
 	//! The expression rewriter this rule belongs to
 	ExpressionRewriter &rewriter;

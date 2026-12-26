@@ -21,11 +21,11 @@ CREATE MACRO eab_msum(x) AS sum(x);
 
 
 statement ok
-CREATE FUNCTION eab_dsum(x bigint) RETURNS bigint LANGUAGE sql SECURITY DEFINER RETURN sum(x);
+CREATE MACRO eab_dsum(x bigint) RETURNS bigint SECURITY DEFINER AS sum(x);
 
 
 statement ok
-CREATE FUNCTION eab_psum(x bigint) RETURNS bigint LANGUAGE sql SET search_path = public RETURN sum(x);
+CREATE MACRO eab_psum(x bigint) RETURNS bigint SET search_path = public AS sum(x);
 
 
 statement ok
@@ -134,11 +134,11 @@ DROP MACRO eab_msum;
 
 
 statement ok
-DROP FUNCTION eab_dsum(bigint);
+DROP MACRO eab_dsum;
 
 
 statement ok
-DROP FUNCTION eab_psum(bigint);
+DROP MACRO eab_psum;
 
 
 statement ok

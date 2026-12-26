@@ -21,30 +21,22 @@
 #pragma once
 
 #include <cstdint>
+#include <iresearch/pg/conninfo.hpp>
 #include <optional>
 
 #include "network/listen_spec.h"
 
 namespace sdb::network {
 
-enum class SslMode : uint8_t {
-  Disable,
-  Allow,
-  Prefer,
-  Require,
-  VerifyCa,
-  VerifyFull,
-};
-
 struct PgListenOptions final : ListenOptions {
-  SslMode sslmode = SslMode::Prefer;
+  irs::pg::SslMode sslmode = irs::pg::SslMode::Prefer;
   std::optional<uint16_t> unix_port;
 };
 
 const PgListenOptions& PgOptions(const ListenSpec& spec);
 
-bool RequireTls(SslMode mode);
+bool RequireTls(irs::pg::SslMode mode);
 
-bool RequireClientCert(SslMode mode);
+bool RequireClientCert(irs::pg::SslMode mode);
 
 }  // namespace sdb::network

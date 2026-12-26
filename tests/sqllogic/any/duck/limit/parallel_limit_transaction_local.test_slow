@@ -5,7 +5,7 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 statement ok
-PRAGMA threads=8
+SET threads=8
 
 statement ok
 CREATE TABLE integers AS SELECT * FROM range(5000000) tbl(i);

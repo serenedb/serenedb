@@ -88,6 +88,6 @@ for zone in ("Europe/Berlin", "America/Havana", "Asia/Tokyo", "Australia/Lord_Ho
     t.statement(f"SET TimeZone = '{zone}';")
     t.query(f"SELECT '{zone}', date_trunc('day', {at})::VARCHAR, ({at})::DATE::VARCHAR, strftime({at}, "
             "'%Y-%m-%d %H:%M %z'), count(*) FROM (SELECT year(tstz), month(tstz), count(*) FROM dst GROUP BY 1, 2);",
-            ["?column?", "date_trunc", "text", "strftime", "count"])
+            ["?column?", "date_trunc", "varchar", "strftime", "count"])
 
 t.write()

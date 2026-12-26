@@ -5,15 +5,15 @@ control substitution on
 query
 select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/case_sensitive_names/default.db/case_sensitive_names/metadata/00001-a7a3a44c-4aac-4619-bebd-11be37b27351.metadata.json', allow_moved_paths = true) order by all;
 ----
-user_id	uSeR_Id:1
+user_id	uSeR_Id
 1	user_1
 2	user_2
 3	user_3
 
 query
-select "uSeR_Id:1" from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/case_sensitive_names/default.db/case_sensitive_names/metadata/00001-a7a3a44c-4aac-4619-bebd-11be37b27351.metadata.json', allow_moved_paths = true) order by all;
+select "uSeR_Id" from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/case_sensitive_names/default.db/case_sensitive_names/metadata/00001-a7a3a44c-4aac-4619-bebd-11be37b27351.metadata.json', allow_moved_paths = true) order by all;
 ----
-uSeR_Id:1
+uSeR_Id
 user_1
 user_2
 user_3
@@ -22,7 +22,7 @@ query
 select column_name from (describe from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/case_sensitive_names/default.db/case_sensitive_names/metadata/00001-a7a3a44c-4aac-4619-bebd-11be37b27351.metadata.json', allow_moved_paths = true)) order by all;
 ----
 column_name
-uSeR_Id:1
+uSeR_Id
 user_id
 
 # A snapshot file at the table root has data and metadata next to it.
@@ -32,9 +32,9 @@ ln -s "$root/data" "$__TEST_DIR__/data" && ln -s "$root/metadata" "$__TEST_DIR__
 cp "$root/metadata/00001-a7a3a44c-4aac-4619-bebd-11be37b27351.metadata.json" "$__TEST_DIR__/pinned.metadata.json"
 
 query
-SELECT user_id, "uSeR_Id:1" FROM iceberg_scan('${__TEST_DIR__}/pinned.metadata.json', allow_moved_paths = true) ORDER BY user_id;
+SELECT user_id, "uSeR_Id" FROM iceberg_scan('${__TEST_DIR__}/pinned.metadata.json', allow_moved_paths = true) ORDER BY user_id;
 ----
-user_id	uSeR_Id:1
+user_id	uSeR_Id
 1	user_1
 2	user_2
 3	user_3

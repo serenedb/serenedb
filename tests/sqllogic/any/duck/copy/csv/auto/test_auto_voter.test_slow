@@ -13,7 +13,7 @@ SELECT COUNT(*) FROM voters;
 5300
 
 query
-SELECT COUNT(*) FROM "${TEST_RESOURCES}/duckdb/data/csv/real/voter.tsv";
+SELECT COUNT(*) FROM '${TEST_RESOURCES}/duckdb/data/csv/real/voter.tsv';
 ----
 5300
 

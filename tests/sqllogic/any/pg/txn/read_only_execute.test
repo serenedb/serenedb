@@ -1,0 +1,35 @@
+statement ok
+CREATE TABLE roe_t (a INT);
+
+
+statement ok
+PREPARE roe_insert AS INSERT INTO roe_t VALUES (1);
+
+
+statement ok
+BEGIN READ ONLY;
+
+
+statement error
+EXECUTE roe_insert;
+----
+db error: ERROR: cannot execute INSERT in a read-only transaction
+
+
+statement ok
+ROLLBACK;
+
+
+statement ok
+EXECUTE roe_insert;
+
+
+query
+SELECT count(*) AS n FROM roe_t;
+----
+n
+1
+
+
+statement ok
+DEALLOCATE roe_insert;

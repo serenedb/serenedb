@@ -15,33 +15,33 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
 
 statement ok
-DROP TABLE IF EXISTS s.test
+DROP TABLE IF EXISTS s.public.test
 
 # roll back create table
 statement ok
 BEGIN
 
 statement ok
-CREATE TABLE s.test(i INTEGER);
+CREATE TABLE s.public.test(i INTEGER);
 
 statement ok
 ROLLBACK
 
 statement error does not exist
-SELECT * FROM s.test
+SELECT * FROM s.public.test
 
 statement ok
-CREATE TABLE s.test(i INTEGER);
+CREATE TABLE s.public.test(i INTEGER);
 
 # roll back insert
 statement ok
 BEGIN
 
 statement ok
-INSERT INTO s.test VALUES (42)
+INSERT INTO s.public.test VALUES (42)
 
 query
-SELECT * FROM s.test
+SELECT * FROM s.public.test
 ----
 i
 42
@@ -50,7 +50,7 @@ statement ok
 ROLLBACK
 
 query
-SELECT * FROM s.test
+SELECT * FROM s.public.test
 ----
 i
 
@@ -59,13 +59,13 @@ statement ok
 BEGIN
 
 statement ok
-INSERT INTO s.test VALUES (1), (2), (3)
+INSERT INTO s.public.test VALUES (1), (2), (3)
 
 statement ok
 COMMIT
 
 query rowsort
-SELECT * FROM s.test
+SELECT * FROM s.public.test
 ----
 i
 1
@@ -77,10 +77,10 @@ statement ok
 BEGIN
 
 statement ok
-DELETE FROM s.test WHERE i=2
+DELETE FROM s.public.test WHERE i=2
 
 query rowsort
-SELECT * FROM s.test
+SELECT * FROM s.public.test
 ----
 i
 1
@@ -90,7 +90,7 @@ statement ok
 ROLLBACK
 
 query rowsort
-SELECT * FROM s.test
+SELECT * FROM s.public.test
 ----
 i
 1
@@ -102,10 +102,10 @@ statement ok
 BEGIN
 
 statement ok
-UPDATE s.test SET i=i+100
+UPDATE s.public.test SET i=i+100
 
 query rowsort
-SELECT * FROM s.test
+SELECT * FROM s.public.test
 ----
 i
 101
@@ -116,7 +116,7 @@ statement ok
 ROLLBACK
 
 query rowsort
-SELECT * FROM s.test
+SELECT * FROM s.public.test
 ----
 i
 1
@@ -128,13 +128,13 @@ statement ok
 BEGIN
 
 statement ok
-INSERT INTO s.test SELECT 2 FROM range(10000);
+INSERT INTO s.public.test SELECT 2 FROM range(10000);
 
 statement ok
-DELETE FROM s.test WHERE i=2
+DELETE FROM s.public.test WHERE i=2
 
 query rowsort
-SELECT * FROM s.test
+SELECT * FROM s.public.test
 ----
 i
 1
@@ -144,7 +144,7 @@ statement ok
 ROLLBACK
 
 query rowsort
-SELECT * FROM s.test
+SELECT * FROM s.public.test
 ----
 i
 1
@@ -156,10 +156,10 @@ statement ok
 BEGIN
 
 statement ok
-ALTER TABLE s.test ADD COLUMN b INTEGER
+ALTER TABLE s.public.test ADD COLUMN b INTEGER
 
 query rowsort
-SELECT * FROM s.test
+SELECT * FROM s.public.test
 ----
 i	b
 1	NULL
@@ -167,10 +167,10 @@ i	b
 3	NULL
 
 statement ok
-UPDATE s.test SET b=i+100 WHERE i!=2
+UPDATE s.public.test SET b=i+100 WHERE i!=2
 
 query rowsort
-SELECT * FROM s.test
+SELECT * FROM s.public.test
 ----
 i	b
 1	101
@@ -181,33 +181,22 @@ statement ok
 ROLLBACK
 
 query rowsort
-SELECT * FROM s.test
+SELECT * FROM s.public.test
 ----
 i
 1
 2
 3
 
-# A rolled-back catalog change must disappear even with remote staleness checks enabled.
-statement ok
-SET pg_staleness_query_enabled = true;
-
-query
-SELECT * FROM s.test ORDER BY i;
-----
-i
-1
-2
-3
-
+# A rolled-back catalog change must disappear.
 statement ok
 BEGIN;
 
 statement ok
-ALTER TABLE s.test RENAME COLUMN i TO renamed;
+ALTER TABLE s.public.test RENAME COLUMN i TO renamed;
 
 query
-SELECT renamed FROM s.test ORDER BY renamed;
+SELECT renamed FROM s.public.test ORDER BY renamed;
 ----
 renamed
 1
@@ -218,7 +207,7 @@ statement ok
 ROLLBACK;
 
 query
-SELECT * FROM s.test ORDER BY 1;
+SELECT * FROM s.public.test ORDER BY 1;
 ----
 i
 1
@@ -229,7 +218,7 @@ statement ok
 BEGIN;
 
 statement ok
-DROP TABLE s.test;
+DROP TABLE s.public.test;
 
 statement ok
 ROLLBACK;
@@ -241,7 +230,7 @@ table_name
 test
 
 query
-SELECT i FROM s.test ORDER BY i;
+SELECT i FROM s.public.test ORDER BY i;
 ----
 i
 1

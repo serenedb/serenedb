@@ -254,7 +254,7 @@ statement ok
 DROP SEQUENCE ob_def_a_seq CASCADE
 
 
-statement error (null value in column "r" of relation "ob_def" violates not-null constraint|NOT NULL constraint failed: ob_def\.r)
+statement error null value in column "r" of relation "ob_def" violates not-null constraint
 INSERT INTO ob_def (b) VALUES (1)
 
 

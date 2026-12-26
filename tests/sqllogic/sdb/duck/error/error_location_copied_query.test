@@ -34,8 +34,7 @@ db error: ERROR: Column "a" does not exist on right side of join!
 statement error
 CREATE VIEW v AS SELECT * FROM missing_table
 ----
-db error: ERROR: Table with name missing_table does not exist!
-Did you mean "sdb_tables"?
+db error: ERROR: relation "missing_table" does not exist<slt:ignore>
 
 
 # the query as parsed is the reference for each pivot below
@@ -84,5 +83,5 @@ statement error
 db error: ERROR: Column "a" does not exist on right side of join!
 
 
-statement error Table with name v does not exist
+statement error relation "v" does not exist
 FROM v

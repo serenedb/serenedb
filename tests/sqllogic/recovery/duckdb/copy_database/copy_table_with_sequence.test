@@ -34,7 +34,7 @@ statement ok
 drop table tbl;
 
 query rowsort
-select * from backup.tbl;
+select * from backup.public.tbl;
 ----
 1
 2
@@ -43,7 +43,7 @@ select * from backup.tbl;
 query error
 select currval('backup.public.seq');
 ----
-db error: ERROR: currval: sequence is not yet defined in this session
+db error: ERROR: currval of sequence "seq" is not yet defined in this session
 
 
 # the copied sequence went on from 2

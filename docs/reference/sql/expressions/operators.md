@@ -211,16 +211,18 @@ Operators with a higher precedence apply first. From the highest to the lowest:
 | Precedence | Operators |
 | --- | --- |
 | 1 | `::` |
-| 2 | `^` and `**` |
-| 3 | `*`, `/`, `//` and `%` |
-| 4 | `+` and `-` |
-| 5 | Other operators, such as text concatenation and `@>` |
-| 6 | `BETWEEN`, `IN`, `LIKE`, `ILIKE` and `SIMILAR TO` |
-| 7 | `=`, `<>`, `<`, `<=`, `>` and `>=` |
-| 8 | `IS` tests, `ISNULL` and `NOTNULL` |
-| 9 | `NOT` |
-| 10 | `AND` |
-| 11 | `OR` |
+| 2 | `COLLATE` |
+| 3 | `AT TIME ZONE` |
+| 4 | `^` and `**` |
+| 5 | `*`, `/`, `//` and `%` |
+| 6 | `+` and `-` |
+| 7 | Other operators, such as text concatenation and `@>` |
+| 8 | `BETWEEN`, `IN`, `LIKE`, `ILIKE` and `SIMILAR TO` |
+| 9 | `=`, `<>`, `<`, `<=`, `>` and `>=` |
+| 10 | `IS` tests, `ISNULL` and `NOTNULL` |
+| 11 | `NOT` |
+| 12 | `AND` |
+| 13 | `OR` |
 
 Arithmetic operators of the same precedence apply from left to right. In this example, `AND` applies before `OR`, and a comparison before `NOT`:
 

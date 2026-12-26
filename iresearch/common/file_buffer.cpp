@@ -10,8 +10,6 @@
 #include "iresearch/storage/storage_info.hpp"
 #include "iresearch/utils/assert.hpp"
 
-#include <cstring>
-
 namespace duckdb {
 
 FileBuffer::FileBuffer(BlockAllocator &allocator, FileBufferType type, uint64_t user_size, idx_t block_header_size)
@@ -128,14 +126,6 @@ void FileBuffer::Write(QueryContext context, FileHandle &handle, const uint64_t 
 	D_ASSERT(type != FileBufferType::TINY_BUFFER);
 	D_ASSERT(owns_internal_buffer);
 	handle.Write(context, internal_buffer, internal_size, location);
-}
-
-void FileBuffer::Initialize(DebugInitialize initialize) {
-	if (initialize == DebugInitialize::NO_INITIALIZE) {
-		return;
-	}
-	uint8_t value = initialize == DebugInitialize::DEBUG_ZERO_INITIALIZE ? 0 : 0xFF;
-	memset(internal_buffer, value, internal_size);
 }
 
 } // namespace duckdb

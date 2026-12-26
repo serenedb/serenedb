@@ -1,10 +1,10 @@
 #pragma once
 
 #include "iresearch/common/file_system.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include <optional>
 #include <string>
 #include <vector>
-#include "iresearch/common/case_insensitive_map.hpp"
 
 #include <variant>
 
@@ -19,13 +19,13 @@ public:
 	int64_t offset = 0;
 	int64_t length = 0;
 	std::optional<std::string> compression_codec;
-	std::optional<case_insensitive_map_t<std::string>> properties;
+	std::optional<irs::containers::NodeHashMap<std::string, std::string>> properties;
 };
 
 struct IcebergPuffinFileMetadata {
 public:
 	std::vector<IcebergPuffinBlobMetadata> blobs;
-	std::optional<case_insensitive_map_t<std::string>> properties;
+	std::optional<irs::containers::NodeHashMap<std::string, std::string>> properties;
 };
 
 struct IcebergPuffinFileFooter {

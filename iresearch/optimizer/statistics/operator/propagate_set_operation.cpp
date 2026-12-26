@@ -15,7 +15,7 @@ void StatisticsPropagator::AddCardinalities(std::unique_ptr<NodeStatistics> &sta
 	stats->estimated_cardinality += new_stats.estimated_cardinality;
 	auto new_max =
 	    Hugeint::Add(NumericCast<int64_t>(stats->max_cardinality), NumericCast<int64_t>(new_stats.max_cardinality));
-	if (new_max < NumericLimits<int64_t>::Maximum()) {
+	if (new_max < std::numeric_limits<int64_t>::max()) {
 		int64_t result;
 		if (!Hugeint::TryCast<int64_t>(new_max, result)) {
 			throw InternalException("Overflow in cast in statistics propagation");

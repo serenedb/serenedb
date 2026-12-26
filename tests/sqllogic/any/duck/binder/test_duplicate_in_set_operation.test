@@ -27,4 +27,4 @@ from (
 A
 
 statement ok
-pragma explain_output='physical_only';
+SET explain_output='physical_only';

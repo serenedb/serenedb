@@ -157,12 +157,15 @@ bool Takes(const Object& function, const ArgumentNames& arguments) {
   });
 }
 
-bool IsHidden(const Object& function, std::span<const Object* const> earlier) {
+bool IsHidden(const Object& function, std::span<const Object* const> earlier,
+              const ArgumentNames& arguments) {
   const auto* own = function.If<FunctionDefinition>();
   return own && absl::c_any_of(earlier, [&](const Object* other) {
            const auto* before = other->If<FunctionDefinition>();
-           return before && FunctionName({}, before->parameters) ==
-                              FunctionName({}, own->parameters);
+           return before &&
+                  FunctionName({}, before->parameters) ==
+                    FunctionName({}, own->parameters) &&
+                  Takes(*other, arguments);
          });
 }
 
@@ -205,6 +208,7 @@ class Search final {
     return *_names.ActsAs().privileges;
   }
 
+  bool Sees(const Object& object) const;
   template<typename Find>
   bool FindOrIgnoreCase(Find&& find);
   std::string_view OtherSpelling(const CatalogVersion& version, Oid scope,
@@ -294,6 +298,14 @@ void Search::Took(const Object& object) const {
   Use(object, _asked.use);
 }
 
+bool Search::Sees(const Object& object) const {
+  const bool sees = _names.Sees(object);
+  if (!sees && _context.uses) {
+    _context.uses->NoteMissing(Lookups(), object, AclMode::See);
+  }
+  return sees;
+}
+
 template<typename Find>
 bool Search::FindOrIgnoreCase(Find&& find) {
   if (find()) {
@@ -316,7 +328,7 @@ std::string_view Search::OtherSpelling(const CatalogVersion& version, Oid scope,
   version.ForEachIn(
     scope, set, [&](std::string_view name, const ObjectPtr& object) {
       if (is_exact || name == found || !absl::EqualsIgnoreCase(name, written) ||
-          !_names.Sees(*object)) {
+          !Sees(*object)) {
         return;
       }
       is_exact = name == written;
@@ -345,9 +357,8 @@ const Object* Search::Probe(const CatalogVersion& version, const NameView& name,
         *part = oid;
       }
     }
-    if (!_names.Sees(*found)) {
+    if (!Sees(*found)) {
       found = nullptr;
-      oid = 0;
     }
   }
   if (_context.uses) {
@@ -381,7 +392,7 @@ const Object* Search::PlaceNamed(std::string_view name, bool temporary) {
 
 const Object* Search::CurrentPlace() const {
   const auto& place = _view.Find(_scope.place);
-  if (!place || !_names.Sees(*place)) {
+  if (!place || !Sees(*place)) {
     return nullptr;
   }
   Entered(*place);
@@ -495,8 +506,12 @@ PrivilegeCheck Search::Usable(const SchemaPlace& in) const {
     return {};
   }
   auto check = Check(_view, Lookups(), object, AclMode::Usage);
-  if (check && _context.uses) {
-    _context.uses->NoteRight(Lookups(), object, AclMode::Usage);
+  if (_context.uses) {
+    if (check) {
+      _context.uses->NoteRight(Lookups(), object, AclMode::Usage);
+    } else {
+      _context.uses->NoteMissing(Lookups(), object, AclMode::Usage);
+    }
   }
   return check;
 }
@@ -517,14 +532,7 @@ std::optional<SchemaPlace> Search::OfEntry(const PathEntry& entry) {
     const auto* place = PlaceNamed(entry.place, false);
     return place ? SchemaIn(*place, schema) : std::nullopt;
   }();
-  if (!found || Usable(*found)) {
-    return found;
-  }
-  if (_context.uses && found->schema) {
-    _context.uses->NoteName(*found->version,
-                            {found->place, NameSet::Schemas, schema}, 0);
-  }
-  return std::nullopt;
+  return !found || Usable(*found) ? found : std::nullopt;
 }
 
 const std::optional<SchemaPlace>& Search::OnPath(size_t index) {
@@ -894,9 +902,9 @@ Functions Search::FindFunctionsOnce(const ArgumentNames& arguments) {
     bool sees = false;
     bool takes = false;
     in.version->ForEachFunction(schema, name, [&](const ObjectPtr& function) {
-      sees = sees || _names.Sees(*function);
+      sees = sees || Sees(*function);
       takes = takes || Takes(*function, arguments);
-      if (!IsHidden(*function, std::span{found}.first(before))) {
+      if (!IsHidden(*function, std::span{found}.first(before), arguments)) {
         found.push_back(function.get());
       }
     });

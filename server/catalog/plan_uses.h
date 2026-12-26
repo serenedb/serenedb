@@ -63,6 +63,7 @@ class PlanUses final {
                      std::string_view name);
   void NoteList(const CatalogView& view, Oid referenced, Kind kind);
   void NoteRight(const RoleAccess& role, const Object& object, AclMode use);
+  void NoteMissing(const RoleAccess& role, const Object& object, AclMode use);
   void NoteRight(const RoleAccess& role, const Object& relation,
                  std::span<const Oid> columns, AclMode use);
   void NoteRemote(Oid server, uint64_t number);
@@ -136,6 +137,7 @@ class PlanUses final {
     Oid role_database = 0;
     Oid object = 0;
     AclMode use = AclMode::NoRights;
+    bool is_missing = false;
     bool of_columns = false;
     std::vector<Oid> columns;
   };
@@ -166,9 +168,13 @@ class PlanUses final {
   bool SameObjects(const CatalogView& view) const;
   bool SameNames(const CatalogView& view) const;
   bool SameSettings(duckdb::ClientContext& context) const;
-  bool HasRights(const CatalogView& view) const;
+  bool SameRights(const CatalogView& view) const;
   bool SameRemotes(duckdb::ClientContext& context) const;
   bool SameData(duckdb::ClientContext& context) const;
+
+  const Object* Known(Oid oid) const noexcept {
+    return (IsSession(oid) ? *_session : *_stored).Find(oid).get();
+  }
 
   Numbers _numbers;
   const CatalogVersion* _stored;

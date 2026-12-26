@@ -103,7 +103,7 @@ void PlanUses::NoteObject(const Object& object) {
   if (IsBuiltin(oid)) {
     return;
   }
-  const auto& known = (IsSession(oid) ? *_session : *_stored).Find(oid);
+  const auto* known = Known(oid);
   if (known && known->definition == object.definition) {
     _objects.emplace_back(oid, object.definition.get());
   }
@@ -152,11 +152,19 @@ void PlanUses::NoteRight(const RoleAccess& role, const Object& object,
   }
 }
 
+void PlanUses::NoteMissing(const RoleAccess& role, const Object& object,
+                           AclMode use) {
+  const auto oid = object.header.oid;
+  if (Known(oid) == &object) {
+    _rights.emplace_back(role.role, role.database, oid, use, true);
+  }
+}
+
 void PlanUses::NoteRight(const RoleAccess& role, const Object& relation,
                          std::span<const Oid> columns, AclMode use) {
   if (!role.IsSystem()) {
     _rights.emplace_back(role.role, role.database, relation.header.oid, use,
-                         true,
+                         false, true,
                          std::vector<Oid>{columns.begin(), columns.end()});
   }
 }
@@ -274,16 +282,15 @@ bool PlanUses::SameSettings(duckdb::ClientContext& context) const {
          });
 }
 
-bool PlanUses::HasRights(const CatalogView& view) const {
+bool PlanUses::SameRights(const CatalogView& view) const {
   return absl::c_all_of(_rights, [&](const UsedRight& used) {
     const auto& object = view.Find(used.object);
-    if (!object) {
-      return false;
-    }
     const auto* role = view.Role(used.role, used.role_database);
-    return role && (used.of_columns
-                      ? Check(view, *role, *object, used.columns, used.use)
-                      : Check(view, *role, *object, used.use));
+    const bool is_given =
+      object && role &&
+      (used.of_columns ? Check(view, *role, *object, used.columns, used.use)
+                       : Check(view, *role, *object, used.use));
+    return is_given != used.is_missing;
   });
 }
 
@@ -322,7 +329,7 @@ bool PlanUses::Holds(duckdb::ClientContext& context) {
   if (now != _numbers) {
     const auto& view = context.View();
     if (_reads_elsewhere || !SameSession(now) || !SameObjects(view) ||
-        !SameNames(view) || !SameSettings(context) || !HasRights(view)) {
+        !SameNames(view) || !SameSettings(context) || !SameRights(view)) {
       return false;
     }
     _numbers = std::move(now);

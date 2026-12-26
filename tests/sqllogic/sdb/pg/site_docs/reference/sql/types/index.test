@@ -393,6 +393,7 @@ statement error
 SELECT E'\u00e';
 ----
 db error: ERROR: invalid Unicode escape
+HINT: Unicode escapes must be \uXXXX or \UXXXXXXXX.
 
 
 statement error

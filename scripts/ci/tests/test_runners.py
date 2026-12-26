@@ -52,11 +52,16 @@ class FakeCloud:
         self.machines, self.alive = dict(machines or boxes()), list(vms)
         self.room, self.no_capacity = {"spot": spot, "on-demand": on_demand}, no_capacity
         self.started, self.terminated, self.forgotten, self.relabelled = [], [], [], {}
+        self.settled, self.looks = False, 0
+
+    def calls_left(self):
+        return 5000
 
     def jobs(self, everywhere):
         return list(self.waiting)
 
     def runners(self):
+        self.looks += 1
         return dict(self.machines)
 
     def vms(self):
@@ -159,6 +164,18 @@ def test_an_offline_box_loses_the_labels_too_and_a_first_box_always_has_them():
                                 stiralka={"custom": frozenset({"stiralka", "linux-amd64", "build"})}))
     runners.serve(CONFIG, cloud, T0)
     assert cloud.relabelled == {"parilka-1": MANAGED, "stiralka-1": {"test", "test-s3"}}
+
+
+def test_with_nothing_waiting_it_asks_no_more_than_it_must():
+    cloud = FakeCloud([(BUILD, T0)], boxes(stiralka=BUSY), spot=0)
+    runners.serve(CONFIG, cloud, T0)
+    assert cloud.relabelled == {"ranetka-1": MANAGED} and not cloud.settled
+    cloud.waiting = []
+    for _ in range(3):
+        assert runners.serve(CONFIG, cloud, T0 + 60) == 0
+    assert cloud.settled and cloud.looks == 2
+    runners.serve(CONFIG, cloud, T0 + 300, everywhere=True)
+    assert cloud.looks == 3
 
 
 def test_a_box_that_left_ci_is_no_trouble():
@@ -308,6 +325,8 @@ def test_a_key_of_another_format_is_an_error():
 
 
 class Answer(io.BytesIO):
+    headers = {"X-RateLimit-Remaining": "4321"}
+
     def __enter__(self):
         return self
 
@@ -403,6 +422,7 @@ def test_waiting_jobs_come_from_the_queued_runs_and_now_and_then_from_the_runnin
     assert cloud.jobs(False) == [{"labels": frozenset(BUILD), "since": since}]
     assert sorted(map(sorted, (found["labels"] for found in cloud.jobs(True)))) == [sorted(BUILD), sorted(TEST)]
     assert sum(path == "app/installations/7/access_tokens" for _, path, _, _ in cloud.web.calls) == 1
+    assert cloud.calls_left() == "4321"
     assert {auth for _, path, _, auth in cloud.web.calls if path.startswith("repos/")} == {"Bearer installation"}
 
 

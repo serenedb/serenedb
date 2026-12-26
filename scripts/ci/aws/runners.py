@@ -64,6 +64,8 @@ def served(config, labels):
 def serve(config, cloud, now, everywhere=False):
     boxes = config["boxes"]
     jobs = sorted(cloud.jobs(everywhere), key=lambda job: job["since"])
+    if not jobs and not everywhere and cloud.settled:
+        return 0
     runners = cloud.runners()
     vms = cloud.vms()
     dead = {vm["id"] for vm in vms if now - vm["since"] > LONGEST_JOB or never_came_up(runners, vm, now)}
@@ -127,7 +129,9 @@ def serve(config, cloud, now, everywhere=False):
                 cloud.label(box, labels)
     cloud.forget([r for r in runners.values() if r["name"].startswith("aws-") and not r["online"] and not r["busy"]],
                  {vm["runner"] for vm in vms}, now)
-    print(json.dumps({"waiting": len(jobs), "vms": len(vms), "lent": sorted(lent), "without a machine": left}))
+    cloud.settled = not lent
+    print(json.dumps({"waiting": len(jobs), "vms": len(vms), "lent": sorted(lent), "without a machine": left,
+                      "GitHub calls left": cloud.calls_left()}))
     return left
 
 
@@ -172,7 +176,7 @@ def base64url(data):
 class GitHub:
     def __init__(self, app_id, key, org, urlopen=urllib.request.urlopen, sleep=time.sleep):
         self.app_id, self.key, self.org, self.urlopen, self.sleep = app_id, key, org, urlopen, sleep
-        self.kept = {}
+        self.kept, self.calls_left = {}, None
 
     def app_token(self):
         now = int(time.time())
@@ -200,6 +204,8 @@ class GitHub:
         for attempt in range(3):
             try:
                 with self.urlopen(request, timeout=10) as answer:
+                    if token is None:
+                        self.calls_left = answer.headers.get("X-RateLimit-Remaining")
                     text = answer.read()
                     return json.loads(text) if text else None
             except urllib.error.HTTPError as e:
@@ -234,7 +240,10 @@ class Cloud:
         self.config, self.github, self.ec2, self.ssm = config, github, ec2, ssm
         self.name, self.subnets = name, subnets
         self.org = f"orgs/{config['org']}/actions/runners"
-        self.recent, self.gone = {}, {}
+        self.recent, self.gone, self.settled = {}, {}, False
+
+    def calls_left(self):
+        return self.github.calls_left
 
     def jobs(self, everywhere):
         states = ("queued", "in_progress") if everywhere else ("queued",)

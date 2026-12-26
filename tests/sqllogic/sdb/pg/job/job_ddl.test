@@ -664,13 +664,13 @@ db error: ERROR: job schedule offset must not be negative, got -00:01:00
 statement error
 CREATE JOB jd_invalid EVERY 100000000 YEARS AS SELECT 1;
 ----
-db error: ERROR: <slt:ignore>timestamp out of range<slt:ignore>
+db error: ERROR: <slt:ignore>Date and time not in timestamp range<slt:ignore>
 
 
 statement error
 CREATE JOB jd_invalid AFTER 100000000 YEARS AS SELECT 1;
 ----
-db error: ERROR: <slt:ignore>timestamp out of range<slt:ignore>
+db error: ERROR: <slt:ignore>Date and time not in timestamp range<slt:ignore>
 
 
 query

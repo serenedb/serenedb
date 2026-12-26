@@ -459,7 +459,7 @@ bool Timestamp::TryFromDatetime(date_t date, dtime_tz_t timetz, timestamp_t &res
 }
 
 [[noreturn, gnu::noinline]] void Timestamp::ThrowDatetimeRange() {
-	throw ConversionException("Date and time not in timestamp range");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Date and time not in timestamp range"));
 }
 
 void Timestamp::Convert(timestamp_t timestamp, date_t &out_date, dtime_t &out_time) {

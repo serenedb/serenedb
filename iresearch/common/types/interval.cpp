@@ -744,7 +744,7 @@ timestamp_t Interval::AddCalendar(timestamp_t left, interval_t right) {
 	time = Interval::Add(time, right, date);
 	timestamp_t result;
 	if (!added || !Timestamp::TryFromDatetime(date, time, result)) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("timestamp out of range"));
+		Timestamp::ThrowDatetimeRange();
 	}
 	return result;
 }

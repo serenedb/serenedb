@@ -18,7 +18,6 @@
 #include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/function.hpp"
 #include "iresearch/optimizer/expression_rewriter.hpp"
-#include "iresearch/optimizer/matcher/expression_matcher.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
@@ -30,32 +29,9 @@
 
 namespace duckdb {
 
-DateTruncSimplificationRule::DateTruncSimplificationRule(
-  ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
-  auto op = std::make_unique<ComparisonExpressionMatcher>();
-
-  auto lhs = std::make_unique<FunctionExpressionMatcher>();
-  static constexpr std::string_view kDateTruncFunctions[]{"date_trunc",
-                                                          "datetrunc"};
-  lhs->function = std::make_unique<ManyFunctionMatcher>(kDateTruncFunctions);
-  lhs->matchers.push_back(std::make_unique<ConstantExpressionMatcher>());
-  lhs->matchers.push_back(std::make_unique<ExpressionMatcher>());
-  lhs->policy = SetMatcher::Policy::ORDERED;
-
-  auto rhs = std::make_unique<ConstantExpressionMatcher>();
-
-  op->matchers.push_back(std::move(lhs));
-  op->matchers.push_back(std::move(rhs));
-  op->policy = SetMatcher::Policy::UNORDERED;
-
-  root = std::move(op);
-}
-
 std::unique_ptr<Expression> DateTruncSimplificationRule::Apply(
-  LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  ExpressionRewriter& rewriter, LogicalOperator& op,
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& expr = downCast<BoundFunctionExpression>(bindings[0].get());
   auto comparison_type = expr.GetExpressionType();
   auto& left = BoundComparisonExpression::LeftMutable(expr);
@@ -91,13 +67,14 @@ std::unique_ptr<Expression> DateTruncSimplificationRule::Apply(
 
   // date_trunc preserves temporal infinities, so only remove the function call.
   if (IsInfinity(rhs.GetValue())) {
-    ReplaceDateTruncWithColumn(column_side, constant_side, column_part);
+    ReplaceDateTruncWithColumn(rewriter.context, column_side, constant_side,
+                               column_part);
     changes_made = true;
     return nullptr;
   }
 
   // Check whether trunc(date_part, constant_rhs) = constant_rhs.
-  const bool is_truncated = DateIsTruncated(date_part, rhs);
+  const bool is_truncated = DateIsTruncated(rewriter.context, date_part, rhs);
 
   switch (rhs_comparison_type) {
     case ExpressionType::COMPARE_EQUAL:
@@ -145,16 +122,17 @@ std::unique_ptr<Expression> DateTruncSimplificationRule::Apply(
                 Value::BOOLEAN(false));
             }
             return ExpressionRewriter::ConstantOrNull(
-              GetContext(), column_part.Copy(), Value::BOOLEAN(false));
+              rewriter.context, column_part.Copy(), Value::BOOLEAN(false));
           }
 
-          auto trunc = CreateTrunc(date_part, rhs, column_part.GetReturnType());
+          auto trunc = CreateTrunc(rewriter.context, date_part, rhs,
+                                   column_part.GetReturnType());
           if (!trunc) {
             return nullptr;
           }
 
-          auto trunc_add =
-            CreateTruncAdd(date_part, rhs, column_part.GetReturnType());
+          auto trunc_add = CreateTruncAdd(rewriter.context, date_part, rhs,
+                                          column_part.GetReturnType());
           if (!trunc_add) {
             return nullptr;
           }
@@ -231,16 +209,17 @@ std::unique_ptr<Expression> DateTruncSimplificationRule::Apply(
                 Value::BOOLEAN(true));
             }
             return ExpressionRewriter::ConstantOrNull(
-              GetContext(), column_part.Copy(), Value::BOOLEAN(true));
+              rewriter.context, column_part.Copy(), Value::BOOLEAN(true));
           }
 
-          auto trunc = CreateTrunc(date_part, rhs, column_part.GetReturnType());
+          auto trunc = CreateTrunc(rewriter.context, date_part, rhs,
+                                   column_part.GetReturnType());
           if (!trunc) {
             return nullptr;
           }
 
-          auto trunc_add =
-            CreateTruncAdd(date_part, rhs, column_part.GetReturnType());
+          auto trunc_add = CreateTruncAdd(rewriter.context, date_part, rhs,
+                                          column_part.GetReturnType());
           if (!trunc_add) {
             return nullptr;
           }
@@ -288,8 +267,8 @@ std::unique_ptr<Expression> DateTruncSimplificationRule::Apply(
         if (!is_truncated) {
           // Create date_trunc(part, date_add(rhs, INTERVAL 1 part)) and fold
           // the constant.
-          auto trunc =
-            CreateTruncAdd(date_part, rhs, column_part.GetReturnType());
+          auto trunc = CreateTruncAdd(rewriter.context, date_part, rhs,
+                                      column_part.GetReturnType());
           if (!trunc) {
             return nullptr;  // Something went wrong---don't do the
                              // optimization.
@@ -300,7 +279,8 @@ std::unique_ptr<Expression> DateTruncSimplificationRule::Apply(
         } else {
           // If the RHS is already truncated (i.e.  date_trunc(part, rhs) =
           // rhs), then we can use it as-is.
-          ReplaceDateTruncWithColumn(column_side, constant_side, column_part);
+          ReplaceDateTruncWithColumn(rewriter.context, column_side,
+                                     constant_side, column_part);
         }
 
         changes_made = true;
@@ -318,8 +298,8 @@ std::unique_ptr<Expression> DateTruncSimplificationRule::Apply(
       {
         // Create date_trunc(part, date_add(rhs, INTERVAL 1 part)) and fold the
         // constant.
-        auto trunc =
-          CreateTruncAdd(date_part, rhs, column_part.GetReturnType());
+        auto trunc = CreateTruncAdd(rewriter.context, date_part, rhs,
+                                    column_part.GetReturnType());
         if (!trunc) {
           return nullptr;  // Something went wrong---don't do the optimization.
         }
@@ -403,13 +383,13 @@ std::string DateTruncSimplificationRule::DatePartToFunc(
 }
 
 std::unique_ptr<Expression> DateTruncSimplificationRule::CreateTrunc(
-  const BoundConstantExpression& date_part, const BoundConstantExpression& rhs,
-  const LogicalType& return_type) {
+  ClientContext& context, const BoundConstantExpression& date_part,
+  const BoundConstantExpression& rhs, const LogicalType& return_type) {
   std::vector<std::unique_ptr<Expression>> args;
   args.emplace_back(date_part.Copy());
   args.emplace_back(rhs.Copy());
-  auto trunc = BindBuiltinScalarExpression(rewriter.context, "date_trunc",
-                                           std::move(args));
+  auto trunc =
+    BindBuiltinScalarExpression(context, "date_trunc", std::move(args));
 
   // Ensure that the RHS type matches the column type.
   if (trunc->GetReturnType().id() != return_type.id()) {
@@ -419,8 +399,7 @@ std::unique_ptr<Expression> DateTruncSimplificationRule::CreateTrunc(
 
   if (trunc->IsFoldable()) {
     Value result;
-    if (!ExpressionExecutor::TryEvaluateFoldable(rewriter.context, *trunc,
-                                                 result)) {
+    if (!ExpressionExecutor::TryEvaluateFoldable(context, *trunc, result)) {
       return trunc;
     }
 
@@ -431,8 +410,8 @@ std::unique_ptr<Expression> DateTruncSimplificationRule::CreateTrunc(
 }
 
 std::unique_ptr<Expression> DateTruncSimplificationRule::CreateTruncAdd(
-  const BoundConstantExpression& date_part, const BoundConstantExpression& rhs,
-  const LogicalType& return_type) {
+  ClientContext& context, const BoundConstantExpression& date_part,
+  const BoundConstantExpression& rhs, const LogicalType& return_type) {
   DatePartSpecifier part =
     GetDatePartSpecifier(StringValue::Get(date_part.GetValue()));
   const std::string interval_func_name = DatePartToFunc(part);
@@ -447,20 +426,19 @@ std::unique_ptr<Expression> DateTruncSimplificationRule::CreateTruncAdd(
   auto constant_param =
     std::make_unique<BoundConstantExpression>(Value::INTEGER(1));
   args1.emplace_back(std::move(constant_param));
-  auto interval = BindBuiltinScalarExpression(
-    rewriter.context, interval_func_name, std::move(args1));
+  auto interval =
+    BindBuiltinScalarExpression(context, interval_func_name, std::move(args1));
 
   std::vector<std::unique_ptr<Expression>> args2;
   args2.emplace_back(rhs.Copy());
   args2.emplace_back(std::move(interval));
-  auto add =
-    BindBuiltinScalarExpression(rewriter.context, "+", std::move(args2));
+  auto add = BindBuiltinScalarExpression(context, "+", std::move(args2));
 
   std::vector<std::unique_ptr<Expression>> args3;
   args3.emplace_back(date_part.Copy());
   args3.emplace_back(std::move(add));
-  auto trunc = BindBuiltinScalarExpression(rewriter.context, "date_trunc",
-                                           std::move(args3));
+  auto trunc =
+    BindBuiltinScalarExpression(context, "date_trunc", std::move(args3));
 
   // Ensure that the RHS type matches the column type.
   if (trunc->GetReturnType().id() != return_type.id()) {
@@ -470,8 +448,7 @@ std::unique_ptr<Expression> DateTruncSimplificationRule::CreateTruncAdd(
 
   if (trunc->IsFoldable()) {
     Value result;
-    if (!ExpressionExecutor::TryEvaluateFoldable(rewriter.context, *trunc,
-                                                 result)) {
+    if (!ExpressionExecutor::TryEvaluateFoldable(context, *trunc, result)) {
       return trunc;
     }
 
@@ -482,7 +459,7 @@ std::unique_ptr<Expression> DateTruncSimplificationRule::CreateTruncAdd(
 }
 
 bool DateTruncSimplificationRule::DateIsTruncated(
-  const BoundConstantExpression& date_part,
+  ClientContext& context, const BoundConstantExpression& date_part,
   const BoundConstantExpression& rhs) {
   // If the rhs is null, then the date is "truncated" in the sense that
   // date_trunc(..., NULL) is also NULL.
@@ -491,14 +468,13 @@ bool DateTruncSimplificationRule::DateIsTruncated(
   }
 
   // Create the node date_trunc(date_part, rhs).
-  auto trunc = CreateTrunc(date_part, rhs, rhs.GetReturnType());
+  auto trunc = CreateTrunc(context, date_part, rhs, rhs.GetReturnType());
 
   Value trunc_result, result;
-  if (!ExpressionExecutor::TryEvaluateFoldable(rewriter.context, *trunc,
-                                               trunc_result)) {
+  if (!ExpressionExecutor::TryEvaluateFoldable(context, *trunc, trunc_result)) {
     return false;
   }
-  if (!ExpressionExecutor::TryEvaluateFoldable(rewriter.context, rhs, result)) {
+  if (!ExpressionExecutor::TryEvaluateFoldable(context, rhs, result)) {
     return false;
   }
 
@@ -524,25 +500,25 @@ bool DateTruncSimplificationRule::IsInfinity(const Value& value) {
 }
 
 void DateTruncSimplificationRule::ReplaceDateTruncWithColumn(
-  std::unique_ptr<Expression>& column_side,
+  ClientContext& context, std::unique_ptr<Expression>& column_side,
   std::unique_ptr<Expression>& constant_side,
   const BoundColumnRefExpression& column_part) {
   column_side = column_part.Copy();
   if (constant_side->GetReturnType().id() !=
       column_side->GetReturnType().id()) {
-    constant_side =
-      CastAndEvaluate(std::move(constant_side), column_side->GetReturnType());
+    constant_side = CastAndEvaluate(context, std::move(constant_side),
+                                    column_side->GetReturnType());
   }
 }
 
 std::unique_ptr<Expression> DateTruncSimplificationRule::CastAndEvaluate(
-  std::unique_ptr<Expression> rhs, const LogicalType& return_type) {
+  ClientContext& context, std::unique_ptr<Expression> rhs,
+  const LogicalType& return_type) {
   auto cast = BoundCastExpression::AddDefaultCastToType(std::move(rhs),
                                                         return_type, true);
   if (cast->IsFoldable()) {
     Value result;
-    if (!ExpressionExecutor::TryEvaluateFoldable(rewriter.context, *cast,
-                                                 result)) {
+    if (!ExpressionExecutor::TryEvaluateFoldable(context, *cast, result)) {
       return cast;
     }
 

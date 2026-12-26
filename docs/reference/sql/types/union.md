@@ -101,6 +101,12 @@ The cast fails when the target lacks one of the members, even if no value holds 
 | `UNION(a INTEGER, b TEXT, c DATE)` | `UNION(a INTEGER, b TEXT)` | Fails, because the target has no `c` |
 | `UNION(a INTEGER, b TEXT, d DATE)` | `UNION(a INTEGER, b TEXT, c DATE)` | Fails, because the target has no `d` |
 
+### Combine two UNION types {#combining-unions}
+
+Where values of two `UNION` types meet, in a `UNION ALL`, a `CASE`, a `COALESCE` or a list, the result has the members of both types. Members of the same name become one, with a type that holds the values of both:
+
+<SqlLogicTest id="reference/sql/types/union/combine_types" />
+
 ### Cast a UNION to text or JSON {#to-text-and-json}
 
 Cast to text, a `UNION` value becomes the text of its member, without the tag. `to_json` and a cast to `JSON` give an object with the tag as its key:

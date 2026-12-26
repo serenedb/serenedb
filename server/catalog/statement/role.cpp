@@ -77,6 +77,13 @@ std::vector<Granted> MembershipsIn(const Change& change, Oid role) {
   return granted;
 }
 
+const Object* FindMembership(const Change& change, Oid role, Oid member,
+                             Oid grantor) {
+  const auto name = MembershipName(role, member, grantor);
+  return change.Find(
+    change.After().Stored().Find(NameView{0, NameSet::Memberships, name}));
+}
+
 std::vector<RoleEdge> EdgesOf(const Change& change, Oid member) {
   std::vector<RoleEdge> edges{std::from_range,
                               change.View().Stored().Roles().EdgesOf(member)};
@@ -222,19 +229,24 @@ void NoticeMembership(Change& change, const MembershipChange& membership,
 }
 
 void RevokeMembership(Change& change, const MembershipChange& membership) {
-  const auto granted = MembershipsIn(change, membership.role.header.oid);
-  const auto it = absl::c_find_if(granted, [&](const Granted& candidate) {
-    return candidate.membership->member == membership.member.header.oid &&
-           candidate.membership->grantor == membership.grantor;
-  });
-  if (it == granted.end()) {
+  const auto role = membership.role.header.oid;
+  const auto* own = FindMembership(change, role, membership.member.header.oid,
+                                   membership.grantor);
+  if (!own) {
     NoticeMembership(change, membership, "has not been granted", true);
     return;
   }
+  const auto& now = own->As<MembershipDefinition>();
+  const auto granted =
+    now.admin_option
+      ? MembershipsIn(change, role)
+      : std::vector<Granted>{{.object = own, .membership = &now}};
   RevokePlanner planner{granted, membership.cascade};
   const bool only_options =
     membership.admin || membership.inherit || membership.set;
   if (!only_options || membership.admin) {
+    const auto it = absl::c_find_if(
+      granted, [&](const Granted& each) { return each.object == own; });
     planner.Revoke(static_cast<size_t>(it - granted.begin()), only_options);
   }
   for (size_t i = 0; i < granted.size(); ++i) {
@@ -243,7 +255,7 @@ void RevokeMembership(Change& change, const MembershipChange& membership) {
       change.Drop(object.header.oid);
       continue;
     }
-    const bool named = granted[i].object == it->object;
+    const bool named = granted[i].object == own;
     if (planner.plans[i] == RevokePlan::Keep && !(named && only_options)) {
       continue;
     }
@@ -268,25 +280,22 @@ void GrantMembership(Change& change, const MembershipChange& membership) {
   if (BelongsTo(change, role, member)) {
     ThrowMemberOf(membership.role.header.name, membership.member.header.name);
   }
-  const auto granted = MembershipsIn(change, role);
   if (membership.admin.value_or(false) &&
       membership.grantor != kBootstrapRole) {
     if (member == kBootstrapRole) {
       ThrowBackToGrantor();
     }
+    const auto granted = MembershipsIn(change, role);
     RevokePlanner planner{granted, true};
     planner.RevokeFrom(member);
     if (!planner.Administers(membership.grantor)) {
       ThrowBackToGrantor();
     }
   }
-  const auto it = absl::c_find_if(granted, [&](const Granted& candidate) {
-    return candidate.membership->member == member &&
-           candidate.membership->grantor == membership.grantor;
-  });
+  const auto* own = FindMembership(change, role, member, membership.grantor);
   auto definition = std::make_shared<MembershipDefinition>();
-  if (it != granted.end()) {
-    *definition = *it->membership;
+  if (own) {
+    *definition = own->As<MembershipDefinition>();
   } else {
     definition->role = role;
     definition->member = member;
@@ -299,21 +308,21 @@ void GrantMembership(Change& change, const MembershipChange& membership) {
   definition->inherit_option =
     membership.inherit.value_or(definition->inherit_option);
   definition->set_option = membership.set.value_or(definition->set_option);
-  if (it == granted.end()) {
+  if (!own) {
     change.Put({
       .header = {.oid = change.NewOid(false), .kind = Kind::Membership},
       .definition = std::move(definition),
     });
     return;
   }
-  const auto& before = *it->membership;
+  const auto& before = own->As<MembershipDefinition>();
   if (before.admin_option == definition->admin_option &&
       before.inherit_option == definition->inherit_option &&
       before.set_option == definition->set_option) {
     NoticeMembership(change, membership, "has already been granted", false);
     return;
   }
-  change.Put(*it->object, std::move(definition));
+  change.Put(*own, std::move(definition));
 }
 
 class RoleUses {

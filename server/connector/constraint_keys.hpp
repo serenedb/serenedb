@@ -79,6 +79,8 @@ class ConstraintKeyEncoder {
   const duckdb::Vector& Encode(duckdb::DataChunk& chunk,
                                std::span<const ColumnId> column_ids);
 
+  void ForgetSlots() noexcept { _prepared.reset(); }
+
   std::vector<duckdb::Value> ValuesOf(duckdb::DataChunk& chunk,
                                       std::span<const ColumnId> column_ids,
                                       duckdb::idx_t row) const;

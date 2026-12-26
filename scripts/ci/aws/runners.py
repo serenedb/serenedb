@@ -20,6 +20,7 @@ QUOTA_ERRORS = {"MaxSpotInstanceCountExceeded", "VcpuLimitExceeded"}
 HANDOVER = 20
 PAUSE = 15
 LONGEST_PASS = 40
+NEWS = 120
 BOOT = 300
 BENCH_BOOT = 900
 LONGEST_JOB = 12 * 3600
@@ -240,7 +241,7 @@ class Cloud:
         self.config, self.github, self.ec2, self.ssm = config, github, ec2, ssm
         self.name, self.subnets = name, subnets
         self.org = f"orgs/{config['org']}/actions/runners"
-        self.recent, self.gone, self.settled = {}, {}, False
+        self.recent, self.gone, self.told, self.settled = {}, {}, {}, False
 
     def calls_left(self):
         return self.github.calls_left
@@ -251,10 +252,23 @@ class Cloud:
         with ThreadPoolExecutor(8) as pool:
             runs = {run["jobs_url"].removeprefix(f"{API}/") for found in pool.map(
                 lambda path: self.github.pages(path, "workflow_runs"), lists) for run in found}
+            news = {job["run"] for job in self.told.values()} - runs
             found = [job for got in pool.map(lambda path: self.github.pages(path, "jobs"), sorted(runs)) for job in got]
+            found += [job for got in pool.map(self.jobs_of_news, sorted(news)) for job in got]
+        states = {job["id"]: job["status"] for job in found}
+        self.told = {i: job for i, job in self.told.items()
+                     if states.get(i, "queued") == "queued" and time.time() - epoch(job["created_at"]) < NEWS}
+        waiting = self.told | {job["id"]: job for job in found if job["status"] == "queued"}
         jobs = [{"labels": frozenset(label.lower() for label in job["labels"]), "since": epoch(job["created_at"])}
-                for job in found if job["status"] == "queued"]
+                for job in waiting.values()]
         return [job for job in jobs if served(self.config, job["labels"])]
+
+    def jobs_of_news(self, path):
+        try:
+            return self.github.pages(path, "jobs")
+        except (RuntimeError, OSError):
+            traceback.print_exc()
+            return []
 
     def runners(self):
         return {runner["name"]: {
@@ -362,8 +376,11 @@ def webhook(config, event, secret, wake):
         note = json.loads(body)
         job = note["workflow_job"]
         freed = note["action"] == "completed" and job.get("runner_name") in config["boxes"]["after_spot"]
-        if freed or note["action"] == "queued" and served(config, frozenset(label.lower() for label in job["labels"])):
-            wake(f"{job['id']}-{job.get('run_attempt', 1)}-{note['action']}")
+        waits = note["action"] == "queued" and served(config, frozenset(label.lower() for label in job["labels"]))
+        if freed or waits:
+            told = {"id": job["id"], "labels": job["labels"], "created_at": job["created_at"],
+                    "run": f"{job['run_url'].removeprefix(f'{API}/')}/jobs"}
+            wake(f"{job['id']}-{job.get('run_attempt', 1)}-{note['action']}", {"waits": told} if waits else {})
     return {"statusCode": 202}
 
 
@@ -391,8 +408,8 @@ class App:
     def parameter(self, name):
         return self.ssm.get_parameter(Name=f"{self.prefix}/{name}", WithDecryption=True)["Parameter"]["Value"]
 
-    def wake(self, why):
-        self.sqs.send_message(QueueUrl=self.queue, MessageBody=why, MessageGroupId="pass", MessageDeduplicationId=why)
+    def wake(self, why, news):
+        self.sqs.send_message(QueueUrl=self.queue, MessageBody=json.dumps(news), MessageGroupId="pass", MessageDeduplicationId=why)
 
     def handle(self, event, context):
         if "hook" in event:
@@ -400,6 +417,8 @@ class App:
                              token=self.github.app_token())
             return {"hook": event["hook"]}
         if "Records" in event:
+            news = [json.loads(record["body"]).get("waits") for record in event["Records"]]
+            self.cloud.told |= {job["id"]: job for job in news if job}
             return {"without a machine": keep_serving(self.config, self.cloud, lambda: context.get_remaining_time_in_millis() / 1000)}
         return webhook(self.config, event, self.secret, self.wake)
 

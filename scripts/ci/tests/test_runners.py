@@ -334,8 +334,8 @@ class Answer(io.BytesIO):
         return False
 
 
-def job(status, labels, created="2026-12-26T10:00:00Z"):
-    return {"status": status, "labels": labels, "created_at": created}
+def job(status, labels, created="2026-12-26T10:00:00Z", number=0):
+    return {"id": number or abs(hash((status, *labels))), "status": status, "labels": labels, "created_at": created}
 
 
 class FakeGitHub:
@@ -424,6 +424,37 @@ def test_waiting_jobs_come_from_the_queued_runs_and_now_and_then_from_the_runnin
     assert sum(path == "app/installations/7/access_tokens" for _, path, _, _ in cloud.web.calls) == 1
     assert cloud.calls_left() == "4321"
     assert {auth for _, path, _, auth in cloud.web.calls if path.startswith("repos/")} == {"Bearer installation"}
+
+
+def test_a_job_github_told_about_waits_even_while_its_lists_do_not_show_it(cloud, capsys):
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    path = "repos/org/one/actions/runs/7/jobs"
+    lists, shown = cloud.web.answer, []
+    cloud.web.answer = lambda short, full: {"jobs": list(shown)} if short == path else {"workflow_runs": []} if short.endswith("/runs") else lists(short, full)
+
+    def tell(number=70, created=now):
+        cloud.told[number] = {"id": number, "labels": ["linux-amd64", "Test-S3"], "created_at": created, "run": path}
+    assert cloud.jobs(False) == []
+    tell()
+    waits = [{"labels": frozenset(TEST), "since": runners.epoch(now)}]
+    assert cloud.jobs(False) == waits
+    shown.append(job("queued", ["linux-amd64", "test-s3"], now, 70))
+    assert cloud.jobs(False) == waits
+    shown[0]["status"] = "in_progress"
+    assert cloud.jobs(False) == [] and cloud.told == {}
+    tell(71, "2026-12-26T10:00:00Z")
+    assert cloud.jobs(False) == [] and cloud.told == {}
+    tell(72)
+    cloud.github.token()
+    cloud.github.repositories()
+    answered = cloud.web.urlopen
+
+    def gone(request, timeout):
+        if request.full_url.startswith(f"https://api.github.com/{path}"):
+            raise urllib.error.HTTPError("u", 404, "x", {}, io.BytesIO(b"no such run"))
+        return answered(request, timeout)
+    cloud.github.urlopen = gone
+    assert cloud.jobs(False) == waits and "no such run" in capsys.readouterr().err
 
 
 def test_runners_are_read_page_by_page_and_only_their_own_labels_change(cloud):
@@ -541,7 +572,8 @@ def service(monkeypatch):
 
 
 def note(action, labels, event="workflow_job", secret="secret", encode=False, **extra):
-    body = json.dumps({"action": action, "workflow_job": {"id": 9, "labels": labels, **extra}})
+    body = json.dumps({"action": action, "workflow_job": {
+        "id": 9, "labels": labels, "created_at": "2026-12-26T10:00:00Z", "run_url": "https://api.github.com/repos/o/r/actions/runs/7", **extra}})
     signature = "sha256=" + hmac.new(secret.encode(), body.encode(), hashlib.sha256).hexdigest()
     return {"requestContext": {}, "headers": {"X-GitHub-Event": event, "X-Hub-Signature-256": signature},
             "isBase64Encoded": encode, "body": base64.b64encode(body.encode()).decode() if encode else body}
@@ -559,7 +591,9 @@ def note(action, labels, event="workflow_job", secret="secret", encode=False, **
 ])
 def test_github_wakes_the_service_for_our_jobs_only(service, event, status, woken):
     assert service.handle(event, None) == {"statusCode": status}
-    assert [ask["MessageBody"] for ask in service.sent] == woken
+    assert [ask["MessageDeduplicationId"] for ask in service.sent] == woken
+    told = {"id": 9, "labels": ["linux-amd64", "build"], "created_at": "2026-12-26T10:00:00Z", "run": "repos/o/r/actions/runs/7/jobs"}
+    assert [json.loads(ask["MessageBody"]) for ask in service.sent] == [{"waits": told} if why.endswith("queued") else {} for why in woken]
     assert all(ask["MessageGroupId"] == "pass" and ask["QueueUrl"] == "queue" for ask in service.sent)
 
 
@@ -583,7 +617,9 @@ class Clock:
 def test_a_wake_up_looks_until_every_job_has_a_machine(service, monkeypatch):
     seen = []
     monkeypatch.setattr(runners, "keep_serving", lambda config, cloud, remaining: seen.append(remaining()) or 0)
-    assert service.handle({"Records": [{}]}, Clock(120)) == {"without a machine": 0} and seen == [120]
+    records = [{"body": json.dumps(body)} for body in ({"source": "aws.events"}, {"waits": {"id": 5, "run": "x"}}, {})]
+    assert service.handle({"Records": records}, Clock(120)) == {"without a machine": 0} and seen == [120]
+    assert service.cloud.told == {5: {"id": 5, "run": "x"}}
 
 
 def test_it_looks_again_while_a_job_waits_and_after_an_error(monkeypatch, capsys):

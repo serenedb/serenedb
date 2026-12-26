@@ -85,13 +85,22 @@ std::string BytesOf(const Object& object) {
           stream.GetPosition()};
 }
 
-ObjectPtr Sequence() {
+ObjectPtr Sequence(std::string name = "numbers") {
   SequenceDefinition definition;
   definition.type = duckdb::LogicalType::BIGINT;
   definition.max = 100;
   definition.counter = kCounter;
-  return test::Make<SequenceDefinition>(kSequence, kSchema, "numbers",
+  return test::Make<SequenceDefinition>(kSequence, kSchema, std::move(name),
                                         std::move(definition));
+}
+
+RecordBuffer RenamedSequence() {
+  const auto before = Sequence();
+  const auto after = Sequence("renamed");
+  const ObjectChange change{.before = before.get(), .after = after.get()};
+  RecordWriter writer;
+  writer.Changes({&change, 1});
+  return std::move(writer).Finish();
 }
 
 ObjectPtr Tablespace() {
@@ -176,6 +185,15 @@ TEST(RecordTest, APutReplacesAndADropForgets) {
   EXPECT_FALSE(version->Find(kSequence));
 }
 
+TEST(RecordTest, AChangeIsOneOfTheObjectItIsFor) {
+  LogContents contents;
+  Read(contents, Changes({Sequence()}));
+  Read(contents, RenamedSequence());
+  const auto& sequence = *contents.objects.at(kSequence);
+  EXPECT_EQ(sequence.header.name, "renamed");
+  EXPECT_EQ(sequence.As<SequenceDefinition>().max, 100);
+}
+
 TEST(RecordTest, TheLastStateOfACounterCounts) {
   LogContents contents;
   auto objects = Place();
@@ -241,6 +259,10 @@ TEST(RecordTest, WhatIsMissingIsADamagedLog) {
             std::string::npos);
   EXPECT_NE(Refusal([&] {
               Read(contents, RowsRecord(kSequence, {}));
+            }).find("the WAL is damaged"),
+            std::string::npos);
+  EXPECT_NE(Refusal([&] {
+              Read(contents, RenamedSequence());
             }).find("the WAL is damaged"),
             std::string::npos);
   Read(contents, Changes({test::Make<SchemaDefinition>(kSchema, kPlace, "s")}));
@@ -339,6 +361,7 @@ TEST(RecordTest, SomeRecordsChangeNothing) {
   EXPECT_FALSE(inert(CountersRecord({&state, 1})));
   EXPECT_FALSE(inert(Changes(Place())));
   EXPECT_FALSE(inert(Changes({}, {kSchema})));
+  EXPECT_FALSE(inert(RenamedSequence()));
   EXPECT_FALSE(inert(RowsRecord(kSequence, {})));
 }
 

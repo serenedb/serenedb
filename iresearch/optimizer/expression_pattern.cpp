@@ -29,7 +29,6 @@
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
@@ -43,15 +42,12 @@ Expressions ChildrenOf(const Expression& expr) {
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::BOUND_FUNCTION:
       return downCast<BoundFunctionExpression>(expr).GetChildren();
-    case ExpressionClass::BOUND_OPERATOR:
-      return downCast<BoundOperatorExpression>(expr).GetChildren();
     case ExpressionClass::BOUND_CONJUNCTION:
       return downCast<BoundConjunctionExpression>(expr).GetChildren();
     case ExpressionClass::BOUND_AGGREGATE:
       return downCast<BoundAggregateExpression>(expr).GetChildren();
     default:
-      SDB_ASSERT(false);
-      return {};
+      SDB_UNREACHABLE();
   }
 }
 

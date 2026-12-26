@@ -28,3 +28,34 @@ SELECT coalesce(NULL::UNION(a SMALLINT, b VARCHAR), union_value(a := 70000)::UNI
 ----
 u
 70000
+
+# A text of any kind goes into the member of its own type, else into a text.
+statement ok
+CREATE DOMAIN utc_text AS text;
+
+query
+SELECT 'x'::name::UNION(t text) AS only_text, union_tag('x'::name::UNION(n name, t text)) AS own, union_tag('x'::text::UNION(n name, t text)) AS plain,
+       'x'::utc_text::UNION(d utc_text, t text) AS of_domain, 'x'::"char"::UNION(t text) AS of_char;
+----
+only_text	own	plain	of_domain	of_char
+x	n	t	x	x
+
+query
+SELECT relname::UNION(n name, t text) AS relname FROM pg_class WHERE oid = 'pg_class'::regclass;
+----
+relname
+pg_class
+
+query
+SELECT u FROM (SELECT union_value(a := 1) AS u UNION ALL SELECT union_value(a := 2)) t ORDER BY u;
+----
+u
+1
+2
+
+statement error
+SELECT union_value(a := 1) UNION ALL SELECT union_value(a := DATE '2020-01-01');
+
+# A UNION has at most 256 members.
+statement error
+SELECT NULL::UNION(a1 INT, a2 INT, a3 INT, a4 INT, a5 INT, a6 INT, a7 INT, a8 INT, a9 INT, a10 INT, a11 INT, a12 INT, a13 INT, a14 INT, a15 INT, a16 INT, a17 INT, a18 INT, a19 INT, a20 INT, a21 INT, a22 INT, a23 INT, a24 INT, a25 INT, a26 INT, a27 INT, a28 INT, a29 INT, a30 INT, a31 INT, a32 INT, a33 INT, a34 INT, a35 INT, a36 INT, a37 INT, a38 INT, a39 INT, a40 INT, a41 INT, a42 INT, a43 INT, a44 INT, a45 INT, a46 INT, a47 INT, a48 INT, a49 INT, a50 INT, a51 INT, a52 INT, a53 INT, a54 INT, a55 INT, a56 INT, a57 INT, a58 INT, a59 INT, a60 INT, a61 INT, a62 INT, a63 INT, a64 INT, a65 INT, a66 INT, a67 INT, a68 INT, a69 INT, a70 INT, a71 INT, a72 INT, a73 INT, a74 INT, a75 INT, a76 INT, a77 INT, a78 INT, a79 INT, a80 INT, a81 INT, a82 INT, a83 INT, a84 INT, a85 INT, a86 INT, a87 INT, a88 INT, a89 INT, a90 INT, a91 INT, a92 INT, a93 INT, a94 INT, a95 INT, a96 INT, a97 INT, a98 INT, a99 INT, a100 INT, a101 INT, a102 INT, a103 INT, a104 INT, a105 INT, a106 INT, a107 INT, a108 INT, a109 INT, a110 INT, a111 INT, a112 INT, a113 INT, a114 INT, a115 INT, a116 INT, a117 INT, a118 INT, a119 INT, a120 INT, a121 INT, a122 INT, a123 INT, a124 INT, a125 INT, a126 INT, a127 INT, a128 INT, a129 INT, a130 INT) UNION ALL SELECT NULL::UNION(b1 INT, b2 INT, b3 INT, b4 INT, b5 INT, b6 INT, b7 INT, b8 INT, b9 INT, b10 INT, b11 INT, b12 INT, b13 INT, b14 INT, b15 INT, b16 INT, b17 INT, b18 INT, b19 INT, b20 INT, b21 INT, b22 INT, b23 INT, b24 INT, b25 INT, b26 INT, b27 INT, b28 INT, b29 INT, b30 INT, b31 INT, b32 INT, b33 INT, b34 INT, b35 INT, b36 INT, b37 INT, b38 INT, b39 INT, b40 INT, b41 INT, b42 INT, b43 INT, b44 INT, b45 INT, b46 INT, b47 INT, b48 INT, b49 INT, b50 INT, b51 INT, b52 INT, b53 INT, b54 INT, b55 INT, b56 INT, b57 INT, b58 INT, b59 INT, b60 INT, b61 INT, b62 INT, b63 INT, b64 INT, b65 INT, b66 INT, b67 INT, b68 INT, b69 INT, b70 INT, b71 INT, b72 INT, b73 INT, b74 INT, b75 INT, b76 INT, b77 INT, b78 INT, b79 INT, b80 INT, b81 INT, b82 INT, b83 INT, b84 INT, b85 INT, b86 INT, b87 INT, b88 INT, b89 INT, b90 INT, b91 INT, b92 INT, b93 INT, b94 INT, b95 INT, b96 INT, b97 INT, b98 INT, b99 INT, b100 INT, b101 INT, b102 INT, b103 INT, b104 INT, b105 INT, b106 INT, b107 INT, b108 INT, b109 INT, b110 INT, b111 INT, b112 INT, b113 INT, b114 INT, b115 INT, b116 INT, b117 INT, b118 INT, b119 INT, b120 INT, b121 INT, b122 INT, b123 INT, b124 INT, b125 INT, b126 INT, b127 INT, b128 INT, b129 INT, b130 INT);
